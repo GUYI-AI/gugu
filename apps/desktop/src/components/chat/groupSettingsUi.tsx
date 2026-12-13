@@ -1,33 +1,29 @@
-import { platform } from '@/platform'
-import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
 import type { CSSProperties, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { motion } from 'framer-motion'
 import { DUR_FAST_MS, tween } from '@/styles/motion'
 import { ChevronLeft, ChevronRight } from '@/lib/icons'
-import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
 import { useBackLayer } from '../ui/sheetStack'
 import { Switch } from '../ui/Switch'
-import { useToast } from '../toastContext'
-import { Copy } from '@/lib/icons'
 import {
   settingsRowStyle,
   settingsCenteredRowStyle,
   settingsRowTitleStyle,
   settingsRowSubtitleStyle,
-  settingsSectionLabelStyle,
 } from './groupSettingsStyles'
-import { isProjectGroupChat } from '../../lib/groupMemberPermissions'
 
-// @@@6418 群设置抽屉各页共用的小件(页头 / 导航行 / 开关行 / 邀请链接)。几何在 groupSettingsStyles.ts。
+// @@@6418 群设置抽屉各页共用的小件(页头 / 导航行 / 开关行)。几何在 groupSettingsStyles.ts。
 
 const headStyle: CSSProperties = {
-  height: 'var(--pane-header-h)', padding: '0 24px', fontSize: 'var(--font-heading)', fontWeight: 600, borderBottom: '1px solid var(--border)',
-  display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4, flexShrink: 0, color: 'var(--text-primary)',
+  height: 'var(--pane-header-h)', padding: '0 16px', fontSize: 'var(--font-title)', lineHeight: 'var(--lh-title)', fontWeight: 600,
+  display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4, flexShrink: 0, color: 'var(--fg)',
 }
-const subpageHeadStyle: CSSProperties = { ...headStyle, padding: '0 24px 0 14px' }
+const subpageHeadStyle: CSSProperties = { ...headStyle, padding: '0 16px 0 8px' }
 // Mobile keeps its natural height and 44px back target; desktop uses the shared pane-header height.
+// @@@panel-chrome The bottom rule stays on the phone only: a pushed phone page (back arrow) separates its fixed
+// head from the scrolling page with a rule, like the conversation head and the other pushed pages; root pages have
+// none. On desktop the head sits under the tab strip, where the only line is the pane seam, so it has no rule.
 const mobileHeadStyle: CSSProperties = { ...headStyle, height: 'auto', padding: '6px 12px 6px 4px', gap: 2, borderBottom: '1px solid var(--border)' }
 // 标题区撑满返回与动作之间:成员页的话题改名框(flex:1)要住得下。
 const headTitleStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 4, flex: 1, minWidth: 0 }
@@ -40,14 +36,15 @@ const closeStyle: CSSProperties = {
 const navRowStyle: CSSProperties = {
   ...settingsCenteredRowStyle, cursor: 'pointer', margin: '0 -8px', padding: '13px 8px', borderRadius: 'var(--radius-control)',
 }
+const fieldRowStyle: CSSProperties = { ...navRowStyle, cursor: 'default' }
 const navTitleStyle: CSSProperties = { ...settingsRowTitleStyle, flexShrink: 0 }
 const navValueStyle: CSSProperties = {
   flex: 1, minWidth: 0, display: 'flex', justifyContent: 'flex-end', alignItems: 'center',
   // 行尾的值(「未设置协作规则」、成员数)是信息:可读次级字;❌ text-tertiary(= faint,3.35 / 3.12)。
-  fontSize: 'var(--font-body)', color: 'var(--muted-fg)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+  // Keep controls unclipped: the members row's 「+」 draws its touch area past this box.
+  fontSize: 'var(--font-body)', color: 'var(--muted-fg)', textAlign: 'end', overflowWrap: 'anywhere',
 }
-const navValueTextStyle: CSSProperties = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
-const chevronStyle: CSSProperties = { color: 'var(--text-tertiary)', flexShrink: 0 }
+const chevronStyle: CSSProperties = { color: 'var(--faint-fg)', flexShrink: 0 }
 const switchStyle: CSSProperties = { marginTop: 2 }
 const pageStyle: CSSProperties = { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }
 // 二级页从 x:16 滑入,这段位移要裁在栈里:外层抽屉是滚动容器(overflowY:auto ⇒ x 也是 auto),不裁则每进一次
@@ -105,30 +102,30 @@ export function SettingsPageHead({ title, onBack, onClose, action, mobile }: {
   )
 }
 
-/** 进入下一层的行:标题 + 右侧摘要 + chevron。 */
+/** 进入下一层的行:标题 + 右侧摘要 + chevron。没有 onClick 时是字段行:值本身是控件(备注输入框),不带 chevron。 */
 export function SettingsNavRow({ title, value, onClick, testId }: {
   title: string
   value?: ReactNode
-  onClick: () => void
+  onClick?: () => void
   testId?: string
 }) {
   return (
-    <div className="gg-row" role="button" tabIndex={0} data-testid={testId} style={navRowStyle} onClick={onClick}
-      onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onClick() } }}>
+    <div className={onClick ? 'gg-row' : undefined} role={onClick ? 'button' : undefined} tabIndex={onClick ? 0 : undefined} data-testid={testId}
+      style={onClick ? navRowStyle : fieldRowStyle} onClick={onClick}
+      onKeyDown={onClick ? (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onClick() } } : undefined}>
       <span style={navTitleStyle}>{title}</span>
-      <span style={navValueStyle}>{typeof value === 'string' ? <span style={navValueTextStyle}>{value}</span> : value}</span>
-      <ChevronRight size={16} style={chevronStyle} />
+      <span style={navValueStyle}>{typeof value === 'string' ? <span className="min-w-0 line-clamp-2 text-start">{value}</span> : value}</span>
+      {onClick ? <ChevronRight size={16} style={chevronStyle} /> : null}
     </div>
   )
 }
 
-export function SettingsToggleRow({ title, description, ariaLabel, checked, onChange, disabled }: {
+export function SettingsToggleRow({ title, description, ariaLabel, checked, onChange }: {
   title: string
   description?: string
   ariaLabel: string
   checked: boolean
   onChange: (next: boolean) => void
-  disabled?: boolean
 }) {
   return (
     <div style={settingsRowStyle}>
@@ -136,62 +133,7 @@ export function SettingsToggleRow({ title, description, ariaLabel, checked, onCh
         <div style={settingsRowTitleStyle}>{title}</div>
         {description ? <div style={settingsRowSubtitleStyle}>{description}</div> : null}
       </div>
-      <Switch checked={checked} onCheckedChange={onChange} aria-label={ariaLabel} disabled={disabled} style={switchStyle} />
-    </div>
-  )
-}
-
-const linkBlockStyle: CSSProperties = { padding: '0 0 12px' }
-const linkBoxStyle: CSSProperties = {
-  display: 'flex', alignItems: 'center', gap: 8, border: '1px solid var(--border-strong)', borderRadius: 'var(--radius-control)', padding: '9px 11px',
-}
-const linkTextStyle: CSSProperties = {
-  flex: 1, minWidth: 0, fontSize: 'var(--font-body)', color: 'var(--muted-fg)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-}
-const posterButtonStyle: CSSProperties = { marginTop: 10, width: '100%' }
-
-/** 群设置一级页上给普通成员的那一块邀请链接(没有链接 = 不画)。项目群不拉人(gugu-dev#181):只说原因。 */
-export function MemberInviteLink({ chatId, inviteLink, onOpenPoster }: { chatId: string; inviteLink: string | null | undefined; onOpenPoster: () => void }) {
-  const { t } = useTranslation('messaging')
-  if (isProjectGroupChat(chatId)) return <div data-testid="project-group-no-invite" style={settingsRowSubtitleStyle}>{t('group.projectGroupNoInvite')}</div>
-  if (!inviteLink) return null
-  return (
-    <>
-      <div style={settingsSectionLabelStyle}>{t('group.settings.inviteLink')}</div>
-      <GroupInviteLinkBlock inviteLink={inviteLink} onOpenPoster={onOpenPoster} />
-    </>
-  )
-}
-
-/**
- * 邀请链接 + 复制 + 生成海报(#1164-G2 / #445)。开关是群主/管理员的事(在「群管理」里),
- * 但**链接本身所有成员都能拿来分享**(改版前的抽屉就是这样),所以这一块两处都用:
- * 群管理页给管理者、一级页给普通成员。开关关掉时调用方不渲染它 —— 那时链接对加入无效。
- */
-export function GroupInviteLinkBlock({ inviteLink, onOpenPoster }: { inviteLink: string; onOpenPoster: () => void }) {
-  const { t } = useTranslation('messaging')
-  const { toast } = useToast()
-  return (
-    <div data-testid="group-invite-link" style={linkBlockStyle}>
-      <div style={linkBoxStyle}>
-        <span style={linkTextStyle}>{inviteLink}</span>
-        <Button
-          variant="primary"
-          size="sm"
-          onClick={async () => {
-            try {
-              await platform.writeClipboardText(inviteLink)
-              toast(t('group.settings.inviteCopied'), 'success')
-            } catch (error) {
-              toast(t('actions.copyFailed', { ns: 'common' }), 'error', safeFailureLine(String((error as Error)?.message ?? error)))
-            }
-          }}
-        >
-          <Copy size={12} />
-          {t('group.settings.copyLink')}
-        </Button>
-      </div>
-      <Button variant="secondary" size="md" style={posterButtonStyle} onClick={onOpenPoster}>{t('group.settings.sharePoster')}</Button>
+      <Switch checked={checked} onCheckedChange={onChange} aria-label={ariaLabel} style={switchStyle} />
     </div>
   )
 }

@@ -18,9 +18,10 @@ import type {
   ServerSshInstallPrompt,
   ServerSshInstallState,
   ServerSshInstallStepId,
-} from '../../../src/lib/serverSshInstall'
-import { SERVER_SSH_INSTALL_LOG_LINES, SERVER_SSH_INSTALL_STEPS } from '../../../src/lib/serverSshInstall'
+} from '../../../shared/server-ssh-install'
+import { SERVER_SSH_INSTALL_LOG_LINES, SERVER_SSH_INSTALL_STEPS } from '../../../shared/server-ssh-install'
 import type { DesktopPackage } from './desktop-download'
+import { existingIdentityScript, parseExistingIdentity, safeSshText, sshAccountLabel, type ExistingDeviceLookup } from './existing-account'
 import {
   archFromUname,
   buildSshArgs,
@@ -33,8 +34,6 @@ import {
   installedProtocolUnreadable,
   installedServerTooOld,
   installFromUploadScript,
-  incomingManifestScript,
-  incomingUploadCommand,
   installScript,
   isAuthenticatedLine,
   isCloudUnreachable,
@@ -45,11 +44,7 @@ import {
   loginScript,
   oneLineInstallCommand,
   manifestUrl,
-  matchApplyScript,
-  matchReportScript,
   MIN_FREE_KB,
-  parseMatchOutput,
-  parseMatchReport,
   parseDownloadProgress,
   machineLimitFromLoginError,
   machineNameFromTarget,
@@ -61,7 +56,6 @@ import {
   serviceWarnings,
   unsupportedPlatform,
   uploadCommand,
-  versionedManifestUrl,
   installScriptUrl,
   type ProbeResult,
   type SshTarget,
@@ -83,13 +77,13 @@ export type SpawnSsh = (
   },
 ) => Promise<SshRunResult>
 
-export type MachineForGrant = { hostname: string; platform: string; arch: string; user: string }
+type MachineForGrant = { hostname: string; platform: string; arch: string; user: string }
 export type MintGrant = (
   machine: MachineForGrant,
 ) => Promise<{ deviceCode: string } | { error: 'notSignedIn' | 'grantFailed'; detail?: string }>
 
 /** 本机下载(那台机器上不了网时)。`onProgress` 报真实字节。 */
-export type DesktopDownload = (options: {
+type DesktopDownload = (options: {
   manifestUrl: string
   /** #6264 要的是指定的那一版:manifestUrl 取不到 / 不是这一版时再看它(通道清单),还不是就算失败。 */
   fallbackManifestUrl?: string
@@ -105,6 +99,10 @@ export type SshInstallDeps = {
   desktopDownload: DesktopDownload
   /** 桌面此刻登着的账号 id(看它是不是已经登在那台机器上);不知道时 null。 */
   currentUserId: () => Promise<string | null>
+  /** Resolve an existing row only; never create an identity or issue a login grant. */
+  existingDevice?: ExistingDeviceLookup
+  /** Persist a same-account SSH mapping before reporting that it was claimed. */
+  rememberExistingDevice?: (deviceId: string, userId: string) => Promise<void>
   /** ControlMaster 套接字路径;null = 不复用连接(Windows)。 */
   controlPath: string | null
   /** 复用连接收尾后留多久;用的是这台机器那条共享连接时一直留着('yes'),装完直接开终端不用再输密码。 */
@@ -119,25 +117,14 @@ export type SshInstallDeps = {
   timeouts?: Partial<typeof DEFAULT_TIMEOUTS>
   /**
    * install = 人在「添加一台机器」里点的(五步走完、登上此刻的账号);
-   * upgrade = 设备连接发现那台机器的 server 版本对不上,后台请它把这个账号换成匹配的那一版(装由那台机器的守护进程装,
-   * 这里只报版本、传字节、等它换过去;不登录;没人可问,要密码就停 —— BatchMode)。
+   * upgrade = no prepared update is available, so reuse the full installation path without logging in (BatchMode).
    */
   mode?: 'install' | 'upgrade'
-  /**
-   * #6264 upgrade 模式要的:那台机器上是哪个账号、这台桌面是哪一版。只换这一个账号(❌ 整台换、❌ 影响同机别的账号)。
-   */
-  match?: { accountUserId: string; desktop: { id: string; version: string; protocol: number } }
-  /** upgrade 模式:人点了「现在重启更新」,有 agent 在跑也当场换。 */
+  /** Human confirmation can interrupt work; automatic upgrade remains idle-only. */
   now?: boolean
 }
 
-/** `match-version --apply` 的退出码(match-version-cli.ts):守护进程装那一版失败了 / 它连不上下载站、要包的字节。 */
-const APPLY_INSTALL_FAILED_EXIT = 6
-const APPLY_NEEDS_BYTES_EXIT = 7
-/** 这个账号有 agent 在跑,守护进程等它空闲再换。 */
-const APPLY_WAITING_IDLE_EXIT = 8
-
-export const DEFAULT_TIMEOUTS = {
+const DEFAULT_TIMEOUTS = {
   /** 第一次连接 + 看一眼系统,总时长(不算等人回答的时间)。 */
   connect: CONNECT_TIMEOUT_MS,
   /** 下载 / 上传 / 安装:这么久没有任何输出就算卡死(进度每秒一行,正常不会这么安静)。 */
@@ -156,7 +143,7 @@ class StepFailure extends Error {
   }
 }
 
-export function initialInstallState(runId: string, target: string): ServerSshInstallState {
+function initialInstallState(runId: string, target: string): ServerSshInstallState {
   return {
     runId,
     target,
@@ -210,7 +197,7 @@ export class InstallRun {
 
   /** 往「查看详情」里追加一段原始输出(去颜色码、去我们自己的机器可读行),只留最后若干行。 */
   appendLog(chunk: string): void {
-    const lines = logLines(chunk)
+    const lines = logLines(safeSshText(chunk))
     if (!lines.length) return
     this.update((draft) => {
       draft.log.push(...lines)
@@ -229,12 +216,12 @@ function describeMachine(probe: ProbeResult, currentUserId: string | null): Serv
     hostname: probe.hostname,
     user: probe.user,
     installedVersion: probe.installedVersion,
-    others: signedIn.filter((account) => account.userId !== currentUserId).map((account) => account.email ?? account.userId),
+    others: signedIn.filter((account) => account.userId !== currentUserId).map(sshAccountLabel),
     alreadySignedIn: currentUserId !== null && signedIn.some((account) => account.userId === currentUserId),
   }
 }
 
-export async function runSshInstall(target: SshTarget, run: InstallRun, deps: SshInstallDeps): Promise<ServerSshInstallState> {
+export async function runSshInstall(target: SshTarget, run: InstallRun, deps: SshInstallDeps): Promise<ServerSshInstallState & { awaitingConfirmation?: true }> {
   const timeouts = { ...DEFAULT_TIMEOUTS, ...deps.timeouts }
   const upgradeOnly = deps.mode === 'upgrade'
   const scriptArgs = buildSshArgs(target, { controlPath: deps.controlPath, persist: deps.controlPersist, batch: upgradeOnly })
@@ -255,6 +242,7 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
       limit: { kind: 'total' | 'idle'; ms: number }
       timeoutReason: ServerSshInstallFailureReason
       onStdout?: (chunk: string) => void
+      sensitiveOutput?: boolean
     },
   ): Promise<SshRunResult> => {
     if (deps.signal.aborted) throw new StepFailure('cancelled')
@@ -285,12 +273,12 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
         signal: call.signal,
         onStdout: (chunk) => {
           activity()
-          run.appendLog(chunk)
+          if (!options.sensitiveOutput) run.appendLog(chunk)
           options.onStdout?.(chunk)
         },
         onStderr: (chunk) => {
           activity()
-          run.appendLog(chunk)
+          if (!options.sensitiveOutput) run.appendLog(chunk)
           if (!authenticated && isAuthenticatedLine(chunk)) {
             authenticated = true
             markConnected()
@@ -337,10 +325,11 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
   }
 
   const probe = async (limit: { kind: 'total' | 'idle'; ms: number }, timeoutReason: ServerSshInstallFailureReason): Promise<ProbeResult> => {
-    const result = await ssh(probeScript(), { limit, timeoutReason })
+    const result = await ssh(probeScript(), { limit, timeoutReason, sensitiveOutput: true })
     const parsed = parseProbeOutput(result.stdout)
     // 认证通过、脚本也跑了,却读不到标记:对方的登录脚本把我们的脚本吞了或改了(`exec zsh`、往 stdin 读东西)。
     if (!parsed) throw new StepFailure('shellStartup', lastLines(`${result.stdout}\n${result.stderr}`))
+    if (parsed.statusError) throw new StepFailure('unknown', parsed.statusError)
     return parsed
   }
 
@@ -357,36 +346,6 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
   }
 
 
-  /**
-   * 那台机器连不上下载站(它自己下载时记下的):本机下好这一版、经 SSH 放进它的 `versions/.incoming/`(先包、后清单行),由它的守护进程去装。
-   * 桌面 ❌ 在那边装:换版装东西的只有守护进程一个。
-   */
-  const uploadIncoming = async (version: string, pinnedManifest: string, channelManifest: string): Promise<void> => {
-    run.appendLog(`── 那台机器连不上下载站,改由本机下载 ${version} 后传过去 ──`)
-    run.setStep('download', { progress: { phase: 'download', done: 0, total: null } })
-    let pkg: DesktopPackage
-    try {
-      pkg = await deps.desktopDownload({
-        manifestUrl: pinnedManifest,
-        fallbackManifestUrl: channelManifest,
-        expectVersion: version,
-        installUrl: installScriptUrl(deps.downloadBase, deps.channel),
-        signal: deps.signal,
-        onProgress: (done, total) => setProgress({ phase: 'download', done, total }),
-      })
-    } catch (error) {
-      if (deps.signal.aborted) throw new StepFailure('cancelled')
-      throw new StepFailure('desktopDownloadFailed', error instanceof Error ? error.message : String(error))
-    }
-    run.setStep('download', { progress: { phase: 'upload', done: 0, total: pkg.size } })
-    const uploaded = await ssh(
-      { file: pkg.file, onProgress: (bytes) => setProgress({ phase: 'upload', done: bytes, total: pkg.size }) },
-      { args: buildSshArgs(target, { controlPath: deps.controlPath, persist: deps.controlPersist, batch: true, remoteCommand: incomingUploadCommand(version) }), limit: { kind: 'idle', ms: timeouts.idle }, timeoutReason: 'timeout' },
-    )
-    if (uploaded.code !== 0) throw new StepFailure('uploadFailed', lastLines(`${uploaded.stdout}\n${uploaded.stderr}`))
-    const marked = await ssh(incomingManifestScript(version, pkg.sha256), { limit: { kind: 'total', ms: timeouts.step }, timeoutReason: 'timeout' })
-    if (marked.code !== 0) throw new StepFailure('uploadFailed', lastLines(`${marked.stdout}\n${marked.stderr}`))
-  }
 
   try {
     // ① 连接 + ② 识别系统:同一次 ssh,认证通过那一刻切到「识别系统」。
@@ -395,13 +354,14 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
     let found = await probe({ kind: 'total', ms: timeouts.connect }, 'connectTimeout')
     markConnected() // ssh 没打「Authenticated to」(老版本 / Windows)时,拿到结果就算连上了。
     current = 'detect'
-    const userId = await deps.currentUserId().catch(() => null)
+    const userId = await deps.currentUserId()
+    if (!userId) throw new StepFailure('notSignedIn')
     run.update((draft) => {
       draft.machine = describeMachine(found, userId)
     })
     const unsupported = unsupportedPlatform(found)
     if (unsupported) {
-      throw new StepFailure(unsupported, [found.distro || found.os, found.arch, found.libc].filter(Boolean).join(' · '))
+      throw new StepFailure(unsupported, [found.distro || found.os, found.arch, found.libc].filter(Boolean).join(', '))
     }
     // 装着一份、却问不出它说哪一版协议(那条命令崩溃 / 超时 / 没权限):照实报,❌ 当太旧去重装。
     if (installedProtocolUnreadable(found)) throw new StepFailure('versionCheckFailed', found.protocolError ?? undefined)
@@ -409,58 +369,19 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
     // root 装的 = 智能体以管理员身份跑、能改整台机器。照装(用户可能就是要这样),但当场写明,❌ 只在 install.sh 里打一句。
     if (found.user === 'root') run.update((draft) => void draft.warnings.push({ kind: 'runsAsRoot' }))
 
-    // #6264 后台升级 = 这个账号换成和这台桌面匹配的那一版,只动这一个账号。装那一版的只有那台机器上的守护进程
-    // (server-account-converge.ts):这里只报版本、请它换、等它换过去;它说连不上下载站,就把包的字节传进它的 incoming 再请一次。
-    if (upgradeOnly) {
-      // 不认得 match-version 的 server(#6504 之前的开发构建,发布过的版本都认得):❌ 替它整台重装,请人在那台机器上重装。
-      if (!found.supportsMatch) {
+    // Check the OS user's account before an installer or service command can change the installation.
+    if (found.accounts.some(account => account.userId !== userId)) {
+      const server = found.accounts.filter(account => account.userId !== userId).map(sshAccountLabel).join(', ')
+      throw new StepFailure('accountMismatch', `This system user is already signed in to another Gugu account (${server}). Sign out on that server or use another system user.`, { accountMismatch: { server } })
+    }
+
+    // A version signal is not consent to restart work through the fallback installer.
+    if (upgradeOnly && !deps.now) {
+      if (found.protocolCheck === 'unknownCommand') {
         throw new StepFailure('serverTooOld', oneLineInstallCommand(deps.downloadBase, deps.channel, found.fetcher === 'wget' ? 'wget' : 'curl'))
       }
-      if (!deps.match) throw new StepFailure('unknown', 'this desktop could not tell which version it is')
-      current = 'download'
-      const reported = await ssh(matchReportScript({ accountUserId: deps.match.accountUserId, desktopId: deps.match.desktop.id, ...deps.match.desktop }), {
-        limit: { kind: 'total', ms: timeouts.step },
-        timeoutReason: 'timeout',
-      })
-      const report = reported.code === 0 ? parseMatchReport(reported.stdout) : null
-      if (!report) throw new StepFailure('installFailed', lastLines(`${reported.stdout}\n${reported.stderr}`))
-      run.update((draft) => void (draft.match = { target: report.target, running: report.running }))
-      if (report.target === report.running) {
-        // 已经是目标版本(这台桌面比同账号另一台旧,或者本来就对得上):什么也不换。
-        run.setStep('download', { status: 'skipped', skippedBecause: 'alreadyInstalled', version: report.target })
-        run.setStep('service', { status: 'skipped', skippedBecause: 'alreadyRunning' })
-        run.setStep('login', { status: 'skipped', skippedBecause: 'alreadySignedIn' })
-        run.update((draft) => void (draft.finished = true))
-        return run.snapshot()
-      }
-      if (report.installed) {
-        run.setStep('download', { status: 'skipped', skippedBecause: 'alreadyInstalled', version: report.target })
-      } else {
-        if (found.freeKb !== null && found.freeKb < MIN_FREE_KB) throw new StepFailure('diskFull', `${Math.round(found.freeKb / 1024)} MB`)
-        run.setStep('download', { status: 'running', via: 'remote', version: report.target, ...(report.running ? { upgradeFrom: report.running } : {}) })
-      }
-      run.appendLog(`── 这个账号换到 ${report.target} ──`)
-      const match = deps.match
-      const apply = () => ssh(matchApplyScript({ accountUserId: match.accountUserId, version: report.target, now: deps.now === true }), {
-        // 没装的那一版由守护进程先下载、试跑(match-version 自己最多等 10 分钟)。
-        limit: { kind: 'total', ms: 11 * 60_000 },
-        timeoutReason: 'timeout',
-      })
-      let applied = await apply()
-      if (applied.code === APPLY_NEEDS_BYTES_EXIT) {
-        run.setStep('download', { via: 'desktop' })
-        await uploadIncoming(report.target, versionedManifestUrl(deps.downloadBase, report.target, found), manifestUrl(deps.downloadBase, deps.channel, found))
-        applied = await apply()
-      }
-      if (applied.code === APPLY_WAITING_IDLE_EXIT) throw new StepFailure('agentsRunning', lastLines(applied.stderr))
-      if (applied.code !== 0 || parseMatchOutput(applied.stdout)?.switched !== report.target) {
-        throw new StepFailure(applied.code === APPLY_INSTALL_FAILED_EXIT ? 'installFailed' : 'serviceFailed', lastLines(`${applied.stdout}\n${applied.stderr}`))
-      }
-      if (!report.installed) run.setStep('download', { status: 'done', version: report.target })
-      run.setStep('service', { status: 'done', ...(report.running ? { replaces: report.running } : {}) })
-      run.setStep('login', { status: 'skipped', skippedBecause: 'alreadySignedIn' })
-      run.update((draft) => void (draft.finished = true))
-      return run.snapshot()
+      run.update(draft => { draft.finished = true })
+      return { ...run.snapshot(), awaitingConfirmation: true }
     }
 
     // ③ 下载:已经装过、这台桌面跟它说得上话 ⇒ 不重装。重装会立刻改 current 指针,绕过「空闲时才切版本」(behavior 第 5 条),
@@ -518,7 +439,7 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
       }
       if (viaDesktop) {
         // 那台机器上不了网(或没有 curl / wget):本机下好、经 SSH 传过去。
-        run.appendLog(`── 那台机器连不上下载站,改由本机下载后传过去 ──`)
+        run.appendLog(`── 该设备无法连接下载站,改由本机下载后传输 ──`)
         run.setStep('download', { via: 'desktop', progress: { phase: 'download', done: 0, total: null } })
         let pkg: DesktopPackage
         try {
@@ -584,10 +505,40 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
       run.setStep('service', { status: 'done' })
     }
 
+    if (upgradeOnly) {
+      run.setStep('login', { status: 'skipped', skippedBecause: 'alreadySignedIn' })
+      run.update(draft => { draft.finished = true })
+      return run.snapshot()
+    }
+
     // ⑤ 登录:登上桌面此刻登着的那个人。凭证以桌面自己的身份向云端要,经标准输入递过去。
     current = 'login'
     run.setStep('login', { status: 'running' })
     run.appendLog('── 登录 ──')
+    if (found.accounts.some(account => account.userId === userId)) {
+      const readIdentity = async () => {
+        const reply = await ssh(existingIdentityScript(), { limit: { kind: 'total', ms: timeouts.step }, timeoutReason: 'timeout', sensitiveOutput: true })
+        if (reply.code !== 0) throw new StepFailure('loginFailed', `Could not read the existing server identity (exit ${reply.code}): ${lastLines(`${reply.stdout}\n${reply.stderr}`)}`)
+        return parseExistingIdentity(reply.stdout, userId)
+      }
+      const identity = await readIdentity()
+      if (!deps.existingDevice || !deps.rememberExistingDevice) throw new StepFailure('loginFailed', 'Existing server identity lookup is unavailable')
+      if (await deps.currentUserId() !== userId) throw new StepFailure('notSignedIn', 'The desktop account changed while adding this machine')
+      const deviceId = await deps.existingDevice({ userId, machineId: identity.machineId, signal: deps.signal })
+      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(deviceId)) throw new StepFailure('loginFailed', 'The existing device ID is empty or invalid')
+      const verified = await readIdentity()
+      if (verified.machineId !== identity.machineId) throw new StepFailure('loginFailed', 'The server installation changed while adding this machine')
+      if (await deps.currentUserId() !== userId) throw new StepFailure('notSignedIn', 'The desktop account changed while adding this machine')
+      deps.signal.throwIfAborted()
+      await deps.rememberExistingDevice(deviceId, userId)
+      deps.signal.throwIfAborted()
+      run.setStep('login', { status: 'skipped', skippedBecause: 'alreadySignedIn' })
+      run.update(draft => {
+        draft.result = { userId, deviceId, email: verified.email ? sshAccountLabel({ userId, email: verified.email }) : null, others: [], hostname: found.hostname, alreadySignedIn: true }
+        draft.finished = true
+      })
+      return run.snapshot()
+    }
     if (!found.supportsGrant) throw new StepFailure('serverTooOld', found.installedVersion ?? undefined)
     const grant = await deps.mintGrant({
       hostname: found.hostname,
@@ -596,7 +547,7 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
       user: found.user,
     })
     if ('error' in grant) throw new StepFailure(grant.error, grant.detail)
-    const login = await ssh(loginScript(grant.deviceCode, machineNameFromTarget(target)), { limit: { kind: 'total', ms: timeouts.step }, timeoutReason: 'timeout' })
+    const login = await ssh(loginScript(grant.deviceCode, machineNameFromTarget(target)), { limit: { kind: 'total', ms: timeouts.step }, timeoutReason: 'timeout', sensitiveOutput: true })
     const outcome = parseLoginOutput(login.stdout)
     if (!outcome.ok) {
       // #6264 这个账号的咕咕 server 数到上限了:说清哪条上限、用了几台,界面就地给「升级会员 / 移除一台机器」。
@@ -609,8 +560,8 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
     const machine = run.snapshot().machine
     run.update((draft) => {
       draft.result = {
-        email: outcome.email,
-        others: outcome.others,
+        email: outcome.email ? sshAccountLabel({ userId: outcome.userId, email: outcome.email }) : null,
+        others: outcome.others.map(safeSshText),
         hostname: found.hostname,
         userId: outcome.userId,
         deviceId: outcome.deviceId,
@@ -619,17 +570,18 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
       draft.finished = true
     })
   } catch (error) {
-    const failure = error instanceof StepFailure ? error : new StepFailure('unknown', error instanceof Error ? error.message : String(error))
+    const failure = deps.signal.aborted ? new StepFailure('cancelled') : error instanceof StepFailure ? error : new StepFailure('unknown', error instanceof Error ? error.message : String(error))
+    const detail = failure.detail ? safeSshText(failure.detail) : undefined
     const step = current
     run.setStep(step, { status: 'failed' })
-    if (failure.detail) run.appendLog(failure.detail)
+    if (detail) run.appendLog(detail)
     const left = leftover()
     run.update((draft) => {
       draft.prompt = null
       draft.failure = {
         step,
         reason: failure.reason,
-        ...(failure.detail ? { detail: failure.detail } : {}),
+        ...(detail ? { detail } : {}),
         ...failure.extra,
         ...(left ? { leftover: left } : {}),
       }

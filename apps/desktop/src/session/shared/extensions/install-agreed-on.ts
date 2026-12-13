@@ -2,11 +2,11 @@ import { isInstallRefused, type AttachmentInstallRefused } from './attachment-in
 import type { HandedConsent } from './install-consent-flow';
 
 /** What an install answers (`installFromMarket`, `installAttachment`, an agent's `app_install` there), as far as installing with a yes given elsewhere reads it. */
-export type InstallAnswer<D extends Handed = Handed> = { success: boolean; error?: string; data?: D };
+type InstallAnswer<D extends Handed = Handed> = { success: boolean; error?: string; data?: D };
 type Handed = { outcome?: string; installed?: boolean; ask?: { manifestDigest: string }; asks?: boolean; reason?: string };
 
 /** The yes, decided between the two steps: the package agreed to (its digest, and where they ticked), or why not. */
-export type Agreement = { digest: string } | { declined: string };
+type Agreement = { digest: string } | { declined: string };
 
 /**
  * owner 10-16「装的时候一次选好装到哪几台」: the package the person said yes to, on another of their computers, by that

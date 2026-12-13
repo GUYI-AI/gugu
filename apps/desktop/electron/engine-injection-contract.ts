@@ -34,13 +34,7 @@ import type { ModelAccessProtocol } from '@gugu/core/shared/agentModelSelection'
 import { createLogger } from './lib/logger'
 
 export type {
-  CredentialCarrier,
-  CredentialSink,
-  InjectionProcess,
-  InjectionSurface,
-  ModelSlot,
-  TokenLifetime,
-  TokenReuseProbe,
+  InjectionSurface
 } from '@gugu/session-core/agents/plugins'
 
 /**
@@ -153,7 +147,7 @@ export function platformRidesAdapterProcessEnv(
   launch: {
     spawnEnv: Record<string, string>
     settingsDocumentPath: string | null
-    platformProvider: { baseUrl: string; apiKey: string } | null
+    platformProvider: { baseUrl: string; apiKey: string; apiKeyCommand?: string } | null
     /**
      * 这家方言按协议表拿到的中转原话(宿主 `buildAcpModelCapability` 写进声明的那份)。
      * 有它时第三闸对的是**它的值**,而不是 `platformProvider.baseUrl` —— 后者是 OpenAI 面带 `/v1`
@@ -175,7 +169,8 @@ export function platformRidesAdapterProcessEnv(
   const carries = (needle: string): boolean => values.some((value) => value.includes(needle))
   const needles = launch.platformSettingsEnv && Object.keys(launch.platformSettingsEnv).length > 0
     ? Object.values(launch.platformSettingsEnv)
-    : [launch.platformProvider.baseUrl, launch.platformProvider.apiKey]
+    // A ticket-command session carries the command, not a key (its `apiKey` is empty).
+    : [launch.platformProvider.baseUrl, launch.platformProvider.apiKeyCommand ?? launch.platformProvider.apiKey]
   return needles.every(carries)
 }
 
@@ -213,7 +208,7 @@ export function shouldReuseHeldPlatformToken(
 /**
  * 这一格需不需要一份 0600 的 settings 文档。
  *
- * 只有 claude 那一档需要:用户 `~/.claude/settings.json` 的 `env` 块在启动时被写进进程环境,压得住
+ * Qoder 用文档定义终端模型。Claude 则是因为用户 `~/.claude/settings.json` 的 `env` 块在启动时被写进进程环境,压得住
  * 我们导出的一切,只有 `--settings` 那一层压得住它。两个界面都要 —— 终端会话把路径挂上 argv,
  * Chat UI 把路径放进 `_meta` 交给适配器,同一份文档、同一个理由。
  */
@@ -231,6 +226,11 @@ export function settingsDocumentGoesOnVisibleClientArgv(
   contract: EngineInjectionContract | null,
 ): boolean {
   return contract ? hasCredentialSink(contract, 'visibleClient', 'settingsDocumentFile') : false
+}
+
+// Unlike Claude and CodeBuddy, a document-only terminal must never inherit the relay environment.
+export function terminalSettingsOnly(contract: EngineInjectionContract | null): boolean {
+  return contract?.credentialSinks.length === 1 && settingsDocumentGoesOnVisibleClientArgv(contract)
 }
 
 /**

@@ -3,13 +3,40 @@
  * 两处说同一件事,❌ 各写一套。纯函数,读的只是那台机器随心跳报上来的几项(老宿主不报 = 不知道,不下结论)。
  */
 import type { DeviceCapabilities } from '../shared/types/chat'
+/** Old supervisors must explicitly report support; a version string cannot grant an override. */
+export function serverSupportsConfirmedRestart(capabilities: Pick<DeviceCapabilities, 'server_confirmed_restart'> | null | undefined): boolean {
+  return capabilities?.server_confirmed_restart === true
+}
+
+/** Account activity older than this cannot block an update or supply a busy count. */
+export const SERVER_ACTIVITY_STALE_MS = 60_000
+
+/** 「下载中」最多这么久不更新就当它已经不在下载了(守护进程可能半路没了)。 */
+const SERVER_UPDATE_DOWNLOADING_STALE_MS = 2 * 60 * 60 * 1000
+/** 「就绪、等空闲」「正在切换」每 30 秒续写一次;超过这么久没续写 = 守护进程已不在等,不再报。 */
+const SERVER_UPDATE_READY_STALE_MS = 10 * 60 * 1000
+/** #6264「更新没成功」守护进程每分钟续写;同样超过这么久没续写 = 它已不在,不再报。 */
+const SERVER_UPDATE_FAILED_STALE_MS = SERVER_UPDATE_READY_STALE_MS
+
+/**
+ * How long a reported server update stays true without being written again. The server applies it to its own update
+ * file before each heartbeat; a desktop applies it to the heartbeat (`last_seen_at`) that last carried the report,
+ * because a machine that died mid-update never reports again.
+ */
+export function serverUpdateStaleMs(state: 'downloading' | 'ready' | 'switching' | 'failed'): number {
+  return state === 'downloading' ? SERVER_UPDATE_DOWNLOADING_STALE_MS : state === 'failed' ? SERVER_UPDATE_FAILED_STALE_MS : SERVER_UPDATE_READY_STALE_MS
+}
 
 /**
  * 桌面↔server 这条线说的协议版本。有不兼容的改动时加一;server 同时报「桌面至少要哪一版」。
  * 照 VS Code / Zed 的「客户端与 server 版本对不上就明说」(Zed 发了旧客户端不认的消息直接断线:zed#42474),
  * 只是不要求逐版本相等 —— server 自动升级、桌面自动升级,两边总有先后。
  */
-export const REMOTE_PROTOCOL_VERSION = 15
+// 20: a stream's head names the version it streams, so a first read names none. 19 adds
+// `file.stream` / `files.stream` on a device link (raw `D` frames). A desktop reads a linked machine's file only as that
+// stream; the server still answers `file.read` parts for 18 desktops (MIN_CLIENT_PROTOCOL). 18 adds the task input
+// admission decision.
+export const REMOTE_PROTOCOL_VERSION = 20
 /**
  * server 报给桌面:桌面的协议版本低于它 = 这台电脑上的咕咕太旧。
  *
@@ -66,16 +93,28 @@ export const REMOTE_PROTOCOL_VERSION = 15
  * 14: the saved-login form is removed (#848); the later remote-browser removal keeps this window, and removed RPC
  *     methods use the normal unknown-method response.
  * 15: canonical file patches. sessionTimeline sends one patch tool entity with structured changes and raw patch bytes.
+ * 16: task inputs carry folder-file references; attachment sends require this version rather than silently losing files.
+ * 17: durable task attachment upload/status/commit verbs; editor saves are unchanged.
+ * 18: task input replies report accepted/rejected/uncertain independently of diagnostic codes.
+ * 19: a device link streams a file: `file.stream` (a held version) and `files.stream` (a working copy's file), answered by raw
+ *     `D` frames, then its reply. `files.stream` joined 19 before any release carried 19.
+ * 20: a stream's head (`<type>.head`) says the size and etag it streams, so the desktop's first read names no version (no
+ *     zero-byte read before it). A 19 server refuses a stream with no etag, so the desktop needs 20 (MIN_SERVER_PROTOCOL;
+ *     owner 11-26: a machine below it is upgraded when the desktop reaches it, over SSH as for any version mismatch). The
+ *     server still answers 18 and 19 desktops (their zero-byte read and pinned streams), so MIN_CLIENT_PROTOCOL stays.
  *
  * 向下兼容一档(owner 10-28,换版打断 7 条车道之后):两边只差一档时照常连,由**新的一侧**降级 ——
- * 15 ↔ 14 的改文件实体由 session-record/contract.ts 的 protocol14FileChanges 在线上换算(宿主按开窗时对端报的协议、
- * 客户端按宿主答的协议);14 的界面看到的是它自己的改文件卡。开窗时按那台机器的协议报 hello(`helloProtocol`):
+ * 16 ↔ 15 的文字与窗口照常互通;附件输入要求 16，旧宿主明确拒绝。14 的改文件降级在升到 16 时移除。
+ * 开窗时按那台机器的协议报 hello(`helloProtocol`):
  * 老宿主见到更高的号会当成版本信号、要求当场换版,有 agent 在跑也照换。差两档以上才说「太旧」。
  * 下一次加一时,两个下沿跟着抬到新号减一,并删掉上一档的降级。
  */
-export const MIN_CLIENT_PROTOCOL = 14
-/** 桌面 / 手机自己的要求:那台机器报的协议版本低于它 = 那台机器上的咕咕太旧(同样向下兼容一档)。 */
-export const MIN_SERVER_PROTOCOL = 14
+export const MIN_CLIENT_PROTOCOL = 18
+/**
+ * 桌面 / 手机自己的要求:那台机器报的协议版本低于它 = 那台机器上的咕咕太旧。20 不留降级一档:19 的 server 不认不带 etag 的
+ * 读,而这台桌面的第一次读不带(见上 20)。
+ */
+export const MIN_SERVER_PROTOCOL = 20
 
 /** 开窗时报给那台机器的协议:它比这台低、但还在兼容的一档里,就照它的报(见上);说不出 = 报自己的。纯函数。 */
 export function helloProtocol(serverProtocol: number | null | undefined, own = REMOTE_PROTOCOL_VERSION, minServer = MIN_SERVER_PROTOCOL): number {
@@ -136,13 +175,15 @@ export function formatBytes(bytes: number): string {
 }
 
 /** #6264 设备行点「重试」换到匹配版本的那条设备调用(界面也要用,所以放在不碰文件系统的这里)。 */
-export const VERSION_RETRY_RPC = 'server.versionMatch.retry'
+// A distinct verb cannot be interpreted by an older server as an unconfirmed busy override.
+export const VERSION_RETRY_RPC = 'server.versionMatch.retryWhenIdle'
+/** Older clients use this verb. New servers treat it as idle-only, never as confirmation. */
+export const LEGACY_VERSION_RETRY_RPC = 'server.versionMatch.retry'
+export const VERSION_RESTART_RPC = 'server.versionMatch.restartConfirmed'
+/** Read the current interruption count before presenting a restart confirmation. */
+export const VERSION_ACTIVITY_RPC = 'server.versionMatch.activity'
 
-/**
- * #6264 报给那台机器的「这是哪一台桌面」:设备编号 + 版本。设备编号跟着硬件走,同一台电脑上的正式版、Beta、
- * 开发实例是同一个编号 —— 只按编号记,两个版本会互相覆盖,账号在两版之间来回切(实测 d22 每十几秒切一次)。
- * 带上版本各记一条,那台机器照旧取最新的那一版(同一账号按新的一边跑)。
- */
-export function desktopReportId(deviceId: string, version: string): string {
-  return `${deviceId}:${version.replace(/[^A-Za-z0-9_-]/g, '_')}`.slice(0, 128)
-}
+/** Version-independent controls implemented by the server's existing update handlers. */
+export const SERVER_UPDATE_CONTROL_RPCS: ReadonlySet<string> = new Set([
+  VERSION_RETRY_RPC, LEGACY_VERSION_RETRY_RPC, VERSION_RESTART_RPC, VERSION_ACTIVITY_RPC,
+])

@@ -1,4 +1,5 @@
 import { accessTokenExpirySeconds, userIdFromSupabaseAccessToken } from '@gugu/core/cloud/runtimeAuthProvider';
+import { serverNow } from '@gugu/core/shared/serverClock';
 import type { ExtensionCapability } from './manifest';
 import {
   FRAME_TYPE,
@@ -48,7 +49,7 @@ import {
 
 /** A task working copy's documents (the desktop's local file service) are named `wc:<key>@<gen>`. */
 export const LOCAL_DOC_PREFIX = 'wc:';
-export const isLocalDoc = (docName: string) => docName.startsWith(LOCAL_DOC_PREFIX);
+const isLocalDoc = (docName: string) => docName.startsWith(LOCAL_DOC_PREFIX);
 
 export interface Grant {
   /** One read of the entry's decorations after the page has painted. Gone when requested or when the grant ends. */
@@ -120,7 +121,7 @@ export interface FileSyncPlatform {
   awaitLocalReturn?(docName: string, back: () => void): () => void;
   /** The signed-in account's access token, or null when signed out. */
   token(): Promise<string | null>;
-  hasCapability(extensionId: string, capability: ExtensionCapability): boolean;
+  hasCapability(appId: string, capability: ExtensionCapability): boolean;
   warn(message: string, data?: Record<string, unknown>): void;
   /** One line per step of a page's way into its open files (hello → up, the connection's open / close): 摩擦单 F28. */
   note?(message: string, data?: Record<string, unknown>): void;
@@ -146,8 +147,6 @@ const identityKey = (asAgent: string | null) => asAgent ?? '';
 type Owner = { kind: 'page'; page: PageSync } | { kind: 'will'; will: Will };
 
 const SUBPROTOCOL = 'gugu-files.v1';
-/** A token closer than this to expiry does not take new open files: the service verifies it at each Auth. */
-const TOKEN_MIN_REMAINING_MS = 10 * 60_000;
 const PING_INTERVAL_MS = 15_000;
 const PONG_TIMEOUT_MS = 10_000;
 const IDLE_CLOSE_MS = 30_000;
@@ -218,7 +217,9 @@ export class SyncConnection {
   }
 
   get acceptsNewFiles(): boolean {
-    return this.state !== 'closed' && this.expiresAt - Date.now() > TOKEN_MIN_REMAINING_MS;
+    // The auth coordinator owns refresh; reopening with the same still-valid token cannot renew it.
+    // A JWT's `exp` is on the backend's clock (`@@@server-clock`).
+    return this.state !== 'closed' && this.expiresAt > serverNow();
   }
 
   send(frame: Uint8Array): void {
@@ -280,6 +281,13 @@ export class SyncConnection {
 }
 
 export class FileSyncRelay {
+  private readonly pageReleaseListeners = new Set<(pageId: number, docNames?: (grant: Grant) => boolean) => void>();
+
+  /** The existing page/revocation lifetime also owns read-only stored snapshots. */
+  onPageRelease(listener: (pageId: number, docNames?: (grant: Grant) => boolean) => void): () => void {
+    this.pageReleaseListeners.add(listener);
+    return () => { this.pageReleaseListeners.delete(listener); };
+  }
   private readonly pages = new Map<number, PageSync>();
   /** The connection new open files go to, per identity (`identityKey`). */
   private readonly currents = new Map<string, SyncConnection>();
@@ -303,10 +311,10 @@ export class FileSyncRelay {
    * A page's open files state, over the port the platform made for it. The platform delivers the
    * page's messages to `fromPage` and calls `pageGone` when the page's document ends.
    */
-  attachPage(id: number, extensionId: string, port: PagePort, detach?: () => void): PageSync {
+  attachPage(id: number, appId: string, port: PagePort, detach?: () => void): PageSync {
     const page: PageSync = {
       id,
-      extensionId,
+      extensionId: appId,
       port,
       grants: new Map(),
       keys: new Map(),
@@ -356,6 +364,7 @@ export class FileSyncRelay {
    * the connections here and now: a person taken out of a group is cut off at once (真源原则 9).
    */
   revoke(id: number, reason: SyncRevokeReason | null, docNames?: (grant: Grant) => boolean): Promise<void> {
+    if (reason !== null) for (const listener of this.pageReleaseListeners) listener(id, docNames);
     const page = this.pages.get(id);
     if (!page) return Promise.resolve();
     const letGo: Promise<void>[] = [];
@@ -426,9 +435,9 @@ export class FileSyncRelay {
     this.dropGrant(page, docName);
   }
 
-  revokeExtension(extensionId: string, reason: SyncRevokeReason): void {
+  revokeApp(appId: string, reason: SyncRevokeReason): void {
     for (const page of this.pages.values()) {
-      if (page.extensionId === extensionId) this.revoke(page.id, reason);
+      if (page.extensionId === appId) this.revoke(page.id, reason);
     }
   }
 
@@ -586,6 +595,7 @@ export class FileSyncRelay {
 
   /** The page is gone: finish what it handed over, close its connections, keep its wills. */
   pageGone(id: number): void {
+    for (const listener of this.pageReleaseListeners) listener(id);
     const page = this.pages.get(id);
     if (!page) return;
     this.pages.delete(id);
@@ -662,12 +672,12 @@ export class FileSyncRelay {
     return this.ensureFor(null);
   }
 
-  /** The socket new open files of this identity go to — opening one when there is none, or the token is ending. */
+  /** The socket new open files of this identity go to — opening one when there is none, or the token has expired. */
   ensureFor(asAgent: string | null): SyncConnection | null {
     const current = this.currents.get(identityKey(asAgent));
     if (current?.acceptsNewFiles) return current;
     if (!this.opening.has(identityKey(asAgent))) void this.openSocket(asAgent);
-    return current?.state === 'open' || current?.state === 'connecting' ? current : null;
+    return null;
   }
 
   private async openSocket(asAgent: string | null): Promise<void> {

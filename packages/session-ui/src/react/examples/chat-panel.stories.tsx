@@ -21,8 +21,8 @@ import type {
   ContextMentionProvider,
   MentionItem,
 } from '../components/chat-composer';
-import type { ComposerPermissionRequest } from '../components/chat-composer/permission-band';
-import { basename, fileIconClass } from '../components/prompt-editor/mention-pill-helpers';
+import type { ComposerPermissionRequest } from '../components/chat-composer/approval-card';
+import { basename } from '../components/prompt-editor/mention-pill-helpers';
 import type { PromptEditorRef } from '../components/prompt-editor/types';
 import { Box } from '../primitives/box';
 import { Button } from '../primitives/button';
@@ -122,13 +122,11 @@ const chatMentionProvider: MentionProvider = {
   resolve(token: string) {
     const match = MOCK_FILES.find((f) => f.label === token || f.name === token);
     if (!match) return null;
-    const iconClass = match.kind === 'file' ? (fileIconClass(match.label) ?? undefined) : undefined;
     return {
       id: match.id,
       label: match.label,
       name: match.name ?? basename(match.label),
       kind: match.kind,
-      iconClass,
     };
   },
 };
@@ -167,7 +165,7 @@ function storyTurn(id: string, seq: number, item: ChatItem): TranscriptTurn {
 
 // Create a shared ChatContext for all stories in this module.
 // In a real app this would be a singleton created once at app startup.
-const storyChatContext = createChatContext({ mentionProvider: chatMentionProvider });
+const storyChatContext = createChatContext({ locale: () => 'en-US', mentionProvider: chatMentionProvider });
 
 function LiveChatPanel({
   notice,
@@ -322,7 +320,6 @@ function LiveChatPanel({
         composer="slot"
         className={cx(sx({ position: 'absolute', inset: '0' }))}
         stickToBottom
-        pinUserMessages
         padTop={PAD_TOP}
         onReady={handleReady}
         onAtBottomChange={setAtBottom}

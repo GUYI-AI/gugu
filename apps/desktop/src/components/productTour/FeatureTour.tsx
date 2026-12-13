@@ -1,23 +1,19 @@
 import { messageForUser } from '@/lib/userFacingError';
 import { rendererLogger } from '@/lib/log';
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useReleaseMediaOnUnmount } from '@/hooks/useReleaseMediaOnUnmount'
 import { Dialog } from '../ui/Dialog'
 import { Button } from '../ui/Button'
 import { TOUR_FILMS } from './catalog'
-import split from '../../assets/product-tour/feature-1.webm'
-import contacts from '../../assets/product-tour/feature-3.webm'
-import report from '../../assets/product-tour/feature-4.webm'
-import splitPoster from '../../assets/product-tour/feature-1.webp'
-import contactsPoster from '../../assets/product-tour/feature-3.webp'
-import reportPoster from '../../assets/product-tour/feature-4.webp'
 
 // Keep each film's media together: removing a chapter must not shift another film's captions.
-const films = [
-  { src: split, poster: splitPoster, captions: new URL('../../assets/product-tour/feature-1.vtt', import.meta.url).href, chapterStarts: [0, 1.45, 4.3, 5.6, 8.2, 12.5] },
-  { src: contacts, poster: contactsPoster, captions: new URL('../../assets/product-tour/feature-3.vtt', import.meta.url).href, chapterStarts: [0, 2.3, 4.5, 7.2, 11.8] },
-  { src: report, poster: reportPoster, captions: new URL('../../assets/product-tour/feature-4.vtt', import.meta.url).href, chapterStarts: [0, 4.2, 7.5, 14, 17] },
-]
+// Only the desktop plays the tour (FirstRunGate), so the web and phone builds leave the films out.
+const films = __GUGU_TARGET__ === 'electron' ? [
+  { src: new URL('../../assets/product-tour/feature-1.webm', import.meta.url).href, poster: new URL('../../assets/product-tour/feature-1.webp', import.meta.url).href, captions: new URL('../../assets/product-tour/feature-1.vtt', import.meta.url).href, chapterStarts: [0, 1.45, 4.3, 5.6, 8.2, 12.5] },
+  { src: new URL('../../assets/product-tour/feature-3.webm', import.meta.url).href, poster: new URL('../../assets/product-tour/feature-3.webp', import.meta.url).href, captions: new URL('../../assets/product-tour/feature-3.vtt', import.meta.url).href, chapterStarts: [0, 2.3, 4.5, 7.2, 11.8] },
+  { src: new URL('../../assets/product-tour/feature-4.webm', import.meta.url).href, poster: new URL('../../assets/product-tour/feature-4.webp', import.meta.url).href, captions: new URL('../../assets/product-tour/feature-4.vtt', import.meta.url).href, chapterStarts: [0, 4.2, 7.5, 14, 17] },
+] : []
 
 export function FeatureTour({ index, children, onSelect, onClose }: { index: number; children: ReactNode; onSelect: (index: number) => void; onClose: () => void }) {
   const { t } = useTranslation('productTour')
@@ -26,7 +22,7 @@ export function FeatureTour({ index, children, onSelect, onClose }: { index: num
   // Only the explicit tour controls are allowed to finish the tour; otherwise
   // a save transition could be mistaken for the user dismissing the tour.
   return <Dialog.Root open onOpenChange={() => {}}>
-    <Dialog.Portal><Dialog.Backdrop className="product-tour-feature-backdrop" /><Dialog.Viewport className="product-tour-feature-viewport">
+    <Dialog.Portal><div className="product-tour-feature-layer"><Dialog.Backdrop className="product-tour-feature-backdrop" /><Dialog.Viewport className="product-tour-feature-viewport">
       <Dialog.Popup className="product-tour-feature">
         <header className="product-tour-feature-header">
           <span>{t('featureHeader')}</span>
@@ -45,7 +41,7 @@ export function FeatureTour({ index, children, onSelect, onClose }: { index: num
           {children}
         </div>
       </Dialog.Popup>
-    </Dialog.Viewport></Dialog.Portal>
+    </Dialog.Viewport></div></Dialog.Portal>
   </Dialog.Root>
 }
 
@@ -58,16 +54,7 @@ function FeatureFilm({ index }: { index: number }) {
   const [failed, setFailed] = useState('')
   const [autoplay] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
   const [playing, setPlaying] = useState(autoplay)
-  useEffect(() => {
-    if (!playing) return
-    let frame: number
-    const updateProgress = () => {
-      if (video.current) setTime(video.current.currentTime)
-      frame = requestAnimationFrame(updateProgress)
-    }
-    frame = requestAnimationFrame(updateProgress)
-    return () => cancelAnimationFrame(frame)
-  }, [playing])
+  useReleaseMediaOnUnmount(video)
   const chapter = Math.max(0, film.chapterStarts.findLastIndex((start) => time >= start))
   const replay = () => {
     const player = video.current

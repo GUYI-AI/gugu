@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { resolveSessionRuntimeCompatible, SessionRuntimeCompatibilityError } from './session-runtime-compatibility';
+import { describe, expect, it, vi } from 'vitest';
+import { harnessVersionSupported, resolveSessionRuntimeCompatible, SessionRuntimeCompatibilityError } from './session-runtime-compatibility';
 import type { IExecutionContext } from '../../exec';
 import type { SessionBundleDescriptor } from './capabilities/session-bundle';
 
@@ -37,6 +37,8 @@ function recordingContext(stdout: string): {
   const options: Record<string, unknown>[] = [];
   const context = {
     supportsLocalSpawn: true,
+    // A local context resolves symlinks in-process (LocalExecutionContext); the probe adds no `realpath` call.
+    realpath: async (path: string) => path,
     exec: async (command: string, args: string[] = [], opts: Record<string, unknown> = {}) => {
       calls.push({ command, args });
       options.push(opts);
@@ -103,6 +105,7 @@ describe('resolveSessionRuntimeCompatible', () => {
     const envs: (Record<string, string> | undefined)[] = [];
     const context = {
       supportsLocalSpawn: true,
+      realpath: async (path: string) => path,
       exec: async (_command: string, _args: string[] = [], opts: { env?: Record<string, string> } = {}) => {
         envs.push(opts.env);
         return { stdout: 'codex-cli 0.145.0', stderr: '' } as never;
@@ -201,6 +204,57 @@ function nodeRuntimeDescriptor(): SessionBundleDescriptor {
 }
 
 describe('resolveSessionRuntimeCompatible — 经 node 起的家拿到的必须是 JS 入口 (#6390)', () => {
+  it('uses the Node pinned by a managed Windows launcher even when Node is absent from PATH', async () => {
+    const { context, calls } = recordingContext('v24.21.0');
+    context.findWindowsCommandPaths = async () => [];
+    const exec = context.exec;
+    context.exec = (command, args, options) => command === 'which'
+      ? Promise.resolve({ stdout: '', stderr: '' })
+      : exec(command, args, options);
+    const shim = 'C:\\gugu\\agents\\mise-bin\\pi.cmd';
+    const packageShim = 'C:\\gugu\\agents\\pi\\bin\\pi.cmd';
+    const entry = 'C:\\gugu\\agents\\pi\\dist\\cli.js';
+    const node = 'C:\\gugu\\agents\\mise\\data\\installs\\node\\24.21.0\\node.exe';
+    const shims = new Map([
+      [shim, '@echo off\r\nset "PATH=C:\\gugu\\agents\\mise\\data\\installs\\node\\24.21.0;%PATH%"\r\n"C:\\gugu\\agents\\pi\\bin\\pi.cmd" %*\r\n'],
+      [packageShim, '@echo off\r\nnode "%~dp0..\\dist\\cli.js" %*\r\n'],
+    ]);
+
+    await expect(resolveSessionRuntimeCompatible({
+      providerId: 'pi',
+      surface: 'tui',
+      descriptor: nodeRuntimeDescriptor(),
+      executable: shim,
+      executionContext: context,
+      platform: 'win32',
+      windowsShimReader: {
+        readShim: (path) => shims.get(path) ?? null,
+        exists: (path) => path === node || path === entry || shims.has(path),
+      },
+    })).resolves.toMatchObject({ executable: entry, runtimeExecutable: node });
+    expect(calls).toEqual([{ command: node, args: ['--version'] }]);
+  });
+
+  it('says how to install Node.js when the Windows launcher and PATH cannot supply it', async () => {
+    const { context, calls } = recordingContext('v24.21.0');
+    context.findWindowsCommandPaths = async () => [];
+    const entry = 'C:\\pi\\dist\\cli.js';
+
+    await expect(resolveSessionRuntimeCompatible({
+      providerId: 'pi',
+      surface: 'tui',
+      descriptor: nodeRuntimeDescriptor(),
+      executable: entry,
+      executionContext: context,
+      platform: 'win32',
+      windowsShimReader: { readShim: () => null, exists: (path) => path === entry },
+    })).rejects.toMatchObject({
+      code: 'runtime-node-not-found',
+      message: expect.stringMatching(/Install a supported Node\.js version.*add it to PATH.*retry/),
+    });
+    expect(calls).toEqual([]);
+  });
+
   it('Windows 上读不出壳里 JS 入口的 .cmd:响亮失败,❌ 把壳交给 node,也不去探版本', async () => {
     const { context, calls } = recordingContext('v24.14.0');
     const shim = 'C:\\nonexistent-gugu-6390\\agents\\mise-bin\\pi.cmd';
@@ -288,14 +342,22 @@ describe('resolveSessionRuntimeCompatible — 版本号读法', () => {
     expect(thrown!.supportedFloor).toBe('0.21.5');
   });
 
-  it('第一行也不止一个版本号:不猜,unparseable', async () => {
+  it('第一行也不止一个版本号:不猜 —— 读不懂不拦,照常启动、版本记为未知、留一条 warn', async () => {
     const { context } = recordingContext('tool 1.2.3 (bundled 4.5.6)\nother 7.8.9');
-    const thrown = await resolveSessionRuntimeCompatible({
-      providerId: 'hermes', surface: 'acp', descriptor: hermesDescriptor, executable: '/x',
-      executionContext: context,
-    }).then(() => null, (error: unknown) => error as SessionRuntimeCompatibilityError);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const resolved = await resolveSessionRuntimeCompatible({
+        providerId: 'hermes', surface: 'acp', descriptor: hermesDescriptor, executable: '/x',
+        executionContext: context,
+      });
 
-    expect(thrown!.code).toBe('runtime-version-unparseable');
+      expect(resolved).toEqual({ executable: '/x', harnessVersion: null });
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0][0])).toContain('version not recognized, starting anyway');
+      expect(String(warn.mock.calls[0][0])).toContain('tool 1.2.3 (bundled 4.5.6) other 7.8.9');
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 
@@ -381,5 +443,29 @@ describe('resolveSessionRuntimeCompatible — POSIX 上咕咕自己的 sh 启动
     }).then(() => null, (error: unknown) => error as SessionRuntimeCompatibilityError);
 
     expect(thrown!.code).toBe('runtime-entry-unresolved');
+  });
+});
+
+describe('harnessVersionSupported', () => {
+  const declared: Pick<SessionBundleDescriptor, 'runtimeCompatibility'> = { runtimeCompatibility: {
+    'acp': { kind: 'semver-supported-floor', supportedFloor: '0.136.0', versionArgs: ['--version'] },
+    'app-server': [
+      { kind: 'semver-supported-floor', supportedFloor: '0.153.0', versionArgs: ['--version'] },
+      { kind: 'semver-supported-floor', supportedFloor: '99.0.0', versionArgs: ['--version'], runtime: 'node' },
+    ],
+    'tui': { kind: 'semver-supported-ranges', supportedRanges: ['<1.0.0'], versionArgs: ['--version'] },
+  } };
+  it('meets every declared harness requirement, as session start checks each surface; interpreter floors excluded', () => {
+    expect(harnessVersionSupported(declared, '0.160.0')).toBe(true);
+    // Meets the acp floor but not app-server's: a session on that surface would not start.
+    expect(harnessVersionSupported(declared, '0.145.0')).toBe(false);
+    // Over every floor but outside the tui range.
+    expect(harnessVersionSupported(declared, '1.2.0')).toBe(false);
+  });
+  it('is true with nothing declared and null without a readable version', () => {
+    expect(harnessVersionSupported({}, '1.0.0')).toBe(true);
+    expect(harnessVersionSupported(undefined, '1.0.0')).toBe(true);
+    expect(harnessVersionSupported(declared, null)).toBeNull();
+    expect(harnessVersionSupported(declared, 'nightly')).toBeNull();
   });
 });

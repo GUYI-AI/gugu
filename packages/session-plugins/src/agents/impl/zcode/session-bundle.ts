@@ -11,6 +11,7 @@ import {
   sessionMcpProtocolServers,
 } from '../../helpers/session-mcp';
 import { sessionContextPrompt } from '../../helpers/session-bundle';
+import { definedEnv, dropRemoteMcpAuthorizationEnv } from '../../helpers/session-bundle-env';
 
 /**
  * ZCode(智谱)只开聊天面板腿。
@@ -33,12 +34,12 @@ import { sessionContextPrompt } from '../../helpers/session-bundle';
 export const zcodeSessionBundleDescriptor = {
   injectionMode: 'runtime',
   platform: harnessPlatform,
-  // 平台令牌在桥进程环境里那份 provider 表中(桥启动时落成它自己的 0600 文件),spawn 后换不了值 ⇒ 到期按原形态重开。
+  // 桥进程环境里那份 provider 表写的是宿主回环中转与宿主口令(桥启动时落成它自己的 0600 文件);网关令牌留在宿主,
+  // 到期在中转上续 / 换,桥与后端都不重开。
   // 跨计费路(平台 ↔ 用户自己的 provider)起一条新的:同一条会话换计费路没量过,❌ 不凭推断声明 `preserve`。
   credentialLifecycle: {
     'acp': {
-      delivery: 'child-process-env',
-      originalProcessRefresh: 'unsupported',
+      delivery: 'credential-proxy',
       recovery: 'reopen',
       inferenceOwner: 'provider-process',
       reopenEntry: 'host-session-reload',
@@ -100,7 +101,7 @@ function autonomyViaAcpModes(): Degradation {
 }
 
 /** ZCode provider 表里咕咕那一家的 id;`ZCODE_PROVIDER` 把桥的模型菜单钉在它上面。 */
-export const ZCODE_PLATFORM_PROVIDER_ID = 'gugu-platform';
+const ZCODE_PLATFORM_PROVIDER_ID = 'gugu-platform';
 
 /**
  * 平台会话交给桥的事实:一整份 ZCode 个人 provider 表(`ZCODE_PERSONAL_PROVIDER_CONFIG_CONTENT`),加上把模型菜单
@@ -121,39 +122,60 @@ export function zcodePlatformEnv(model: SessionModelCapability | null | undefine
   const selected = model.model?.trim();
   const platform = model.platformProvider;
   if (!platform || !selected) return {};
-  const ids = [...new Set([selected, ...(model.platformModels ?? []).map((entry) => entry.id)])];
+  return zcodeProviderTableEnv({
+    providerId: model.providerName ?? ZCODE_PLATFORM_PROVIDER_ID,
+    apiKey: platform.apiKey,
+    apiType: model.wireProtocol ?? harnessPlatform.wireProtocol,
+    baseUrl: platform.baseUrl,
+    selected,
+    modelIds: [...new Set([selected, ...(model.platformModels ?? []).map((entry) => entry.id)])],
+  });
+}
+
+/**
+ * 一份只有一家 provider 的 ZCode 个人 provider 表(`ZCODE_PERSONAL_PROVIDER_CONFIG_CONTENT`)+ 把菜单钉在它上面的
+ * `ZCODE_PROVIDER`。平台会话(`zcodePlatformEnv`)与 API Key 连接(./api-key-connection.ts)同一个形状。
+ */
+function zcodeProviderTableEnv(input: {
+  providerId: string;
+  apiKey: string;
+  apiType: 'anthropic-messages' | 'openai-chat-completions' | 'openai-responses';
+  baseUrl: string;
+  selected: string;
+  modelIds: readonly string[];
+}): Record<string, string> {
   const table = {
     schemaVersion: 1,
     config: {
       providerConfigRules: {
         providerRules: [{
-          providerId: ZCODE_PLATFORM_PROVIDER_ID,
+          providerId: input.providerId,
           config: {
             group: 'standard-personal',
-            access: { type: 'api-key', apiKey: platform.apiKey },
-            api: { type: harnessPlatform.wireProtocol, baseUrl: platform.baseUrl },
-            personalModelIds: ids,
+            access: { type: 'api-key', apiKey: input.apiKey },
+            api: { type: input.apiType, baseUrl: input.baseUrl },
+            personalModelIds: [...input.modelIds],
           },
         }],
       },
       modelConfigRules: {
-        providerModelRules: ids.map((modelId) => ({
-          providerId: ZCODE_PLATFORM_PROVIDER_ID,
+        providerModelRules: input.modelIds.map((modelId) => ({
+          providerId: input.providerId,
           modelId,
           config: { properties: {} },
         })),
         manualProviderModelRules: [],
       },
       defaultModelSelection: {
-        providerId: ZCODE_PLATFORM_PROVIDER_ID,
-        modelId: selected,
+        providerId: input.providerId,
+        modelId: input.selected,
         options: { reasoningLevel: 'disabled' },
       },
     },
   };
   return {
     ZCODE_PERSONAL_PROVIDER_CONFIG_CONTENT: JSON.stringify(table),
-    ZCODE_PROVIDER: ZCODE_PLATFORM_PROVIDER_ID,
+    ZCODE_PROVIDER: input.providerId,
   };
 }
 
@@ -164,14 +186,10 @@ export function materializeZcodeSessionBundle(
   if (!zcodeSessionBundleDescriptor.surfaces.includes(ctx.surface as never)) {
     throw new Error(`ZCode session adapter does not support surface '${ctx.surface}'`);
   }
-  const env = Object.fromEntries(
-    Object.entries(bundle.env).filter((entry): entry is [string, string] => entry[1] !== undefined)
-  );
+  const env = definedEnv(bundle.env);
   const mcpServers = sessionMcpProtocolServers(bundle, 'ZCode');
   // Authorization 只进 MCP 的 header,❌ 再以环境变量交给 harness 进程。
-  for (const server of bundle.mcpServers) {
-    if (server.transport !== 'stdio' && server.authorizationEnv) delete env[server.authorizationEnv];
-  }
+  dropRemoteMcpAuthorizationEnv(env, bundle.mcpServers);
   const prompt = sessionContextPrompt(bundle.promptBlocks);
   const modelEnv = zcodePlatformEnv(bundle.model);
   const loaded = { status: 'loaded' as const };

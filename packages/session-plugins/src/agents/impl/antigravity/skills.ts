@@ -1,5 +1,6 @@
 import type { AvailableCommand } from '@agentclientprotocol/sdk';
 import type { AcpCommandDiscoveryContext } from '@gugu/session-core/agents/plugins';
+import { ANTIGRAVITY_SKILLS } from './session-bundle';
 
 /**
  * Antigravity 的用户 skill → 「/」面板(#6335)。
@@ -19,7 +20,7 @@ import type { AcpCommandDiscoveryContext } from '@gugu/session-core/agents/plugi
  * (https://antigravity.google/docs/skills.md:「Activation: if a skill looks relevant to your task,
  *  the agent reads the full SKILL.md content」)。所以面板只需要把名字发出去。
  *
- * ## 扫哪几处 —— 服务自己写死的四处,一处不多
+ * ## 扫哪几处 —— 服务自己写死的四处,一处不多(声明在 `ANTIGRAVITY_SKILLS`,描述符与这里共用)
  *
  * 出处是服务自带的 `resolve_skills_paths(cwd)`(1.2.1 包内 Python 源码):写死四处,原样交给 SDK 的
  * `skills_paths`,❌ 不读 `config/skills.json`(那是 agy CLI 的 Go 语言服务器 `ScanSkillsConfigFile` 的功能,
@@ -34,12 +35,6 @@ import type { AcpCommandDiscoveryContext } from '@gugu/session-core/agents/plugi
  * `$GEMINI_HOME` 缺省是 `~/.gemini`(stderr「Gemini home resolved to … (from $GEMINI_HOME)」)。
  * env 取的是**启动它的那一份**,所以用户自己挪了根、或咕咕托管了根,扫的都是它真在读的那处。
  */
-export const ANTIGRAVITY_SKILL_ROOTS = [
-  { scope: 'workspace', relative: '.agents/skills' },
-  { scope: 'workspace', relative: '.gemini/skills' },
-  { scope: 'global', relative: 'config/skills' },
-  { scope: 'global', relative: 'antigravity-cli/skills' },
-] as const;
 
 export async function discoverAntigravitySkills(
   ctx: AcpCommandDiscoveryContext
@@ -48,8 +43,11 @@ export async function discoverAntigravitySkills(
   const commands: AvailableCommand[] = [];
   const seen = new Set<string>();
   // 工作区排前:同名时工作区那份压过全局那份(与别家「更近的作用域赢」同向)。
-  for (const root of ANTIGRAVITY_SKILL_ROOTS) {
-    const base = joinPath(root.scope === 'workspace' ? ctx.cwd : geminiHome, root.relative);
+  const roots = [
+    ...ANTIGRAVITY_SKILLS.project.map((relative) => joinPath(ctx.cwd, relative)),
+    ...ANTIGRAVITY_SKILLS.configRoot.map((relative) => joinPath(geminiHome, relative)),
+  ];
+  for (const base of roots) {
     for (const folder of (await ctx.fs.listDirs(base)).sort()) {
       const text = await ctx.fs.readText(joinPath(base, folder, 'SKILL.md'));
       if (text === null) continue;

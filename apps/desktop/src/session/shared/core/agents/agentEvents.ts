@@ -1,3 +1,5 @@
+import { defineEvent } from '@shared/lib/ipc/events';
+
 export type AgentEventType =
   | 'notification'
   | 'stop'
@@ -13,10 +15,8 @@ export type AgentEventType =
 // spec agent-status-vocabulary —— 状态词表只在 core 定义一次,这里只是转出。
 import type { AgentWaitKind } from '@gugu/core/shared/agentStatus';
 export type {
-  AgentBackgroundWork,
   AgentStatus,
   AgentStatusDetail,
-  AgentStatusReading,
   AgentWaitKind,
 } from '@gugu/core/shared/agentStatus';
 
@@ -36,6 +36,8 @@ export interface AgentEvent {
   payload: {
     notificationType?: NotificationType;
     message?: string;
+    /** Model that reported a failure; used only to scope its acknowledgement. */
+    modelId?: string;
     lastAssistantMessage?: string;
     /** `stop` / `background`: background tasks still doing work (see CanonicalHookEvent). */
     backgroundTasks?: number;
@@ -54,5 +56,5 @@ export interface AgentEvent {
   };
 }
 
-export type SoundEvent = 'needs_attention' | 'task_complete';
-
+/** A provider's capabilities on this machine changed after boot (an ACP handshake's fork reading); re-read agents. */
+export const agentCapabilitiesChangedChannel = defineEvent<{ providerId: string }>('agent:capabilities-changed');

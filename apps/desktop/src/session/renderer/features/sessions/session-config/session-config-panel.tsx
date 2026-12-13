@@ -9,11 +9,10 @@ interface Tab {
 
 interface SessionConfigPanelProps {
   tabs: Tab[];
-  defaultTab?: string;
 }
 
-export function SessionConfigPanel({ tabs, defaultTab }: SessionConfigPanelProps) {
-  const [activeTab, setActiveTab] = useState<string>(defaultTab ?? tabs[0]?.value ?? '');
+export function SessionConfigPanel({ tabs }: SessionConfigPanelProps) {
+  const [activeTab, setActiveTab] = useState<string>(tabs[0]?.value ?? '');
 
   const currentContent = tabs.find((t) => t.value === activeTab)?.content ?? null;
 

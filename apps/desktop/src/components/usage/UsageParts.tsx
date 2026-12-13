@@ -13,16 +13,16 @@ import { PAGE_SIZES, pageNumbers, stringToColor } from '../../lib/usage/table'
 
 export type Tone = 'info' | 'success' | 'warning' | 'chart-2' | 'chart-4'
 
-export function IconBadge({ icon, tone, size = 'sm' }: { icon: ReactNode; tone: Tone; size?: 'sm' | 'stat' }) {
+function IconBadge({ icon, tone, size = 'sm' }: { icon: ReactNode; tone: Tone; size?: 'sm' | 'stat' }) {
   return <span className="na-icon-badge" data-tone={tone} data-size={size} aria-hidden="true">{icon}</span>
 }
 
-export type StatItem = { key: string; title: string; value: string; icon: ReactNode; tone: Tone; description?: string }
+type StatItem = { key: string; title: string; value: string; icon: ReactNode; tone: Tone; description?: string }
 
 /** 统计条:一条带竖分隔的横排数字格。 */
 export function StatStrip({ items, testId }: { items: StatItem[]; testId?: string }) {
   return (
-    <div className="na-stats" data-testid={testId}>
+    <div className="na-stats gg-settings-surface" data-testid={testId}>
       <div className="na-stats-grid" data-cols={items.length}>
         {items.map((item) => (
           <div className="na-stat" key={item.key} data-testid={testId ? `${testId}-${item.key}` : undefined}>
@@ -40,17 +40,17 @@ export function StatStrip({ items, testId }: { items: StatItem[]; testId?: strin
 }
 
 /** 图表卡:头部(图标 + 标题 + 总计 + 右侧切换)+ 固定高度的图区。 */
-export function ChartCard({ icon, tone, title, total, actions, children, testId }: {
-  icon: ReactNode; tone: Tone; title: string; total?: string; actions?: ReactNode; children: ReactNode; testId?: string
+export function ChartCard({ icon, tone, title, total, totalLabel, actions, children, testId }: {
+  icon: ReactNode; tone: Tone; title: string; total?: string; totalLabel?: string; actions?: ReactNode; children: ReactNode; testId?: string
 }) {
   const { t } = useTranslation('settings')
   return (
-    <div className="na-card" data-testid={testId}>
+    <div className="na-card gg-settings-surface" data-testid={testId}>
       <div className="na-card-head">
         <div className="na-card-title">
           <IconBadge icon={icon} tone={tone} />
           <b>{title}</b>
-          {total !== undefined && <span>{t('usage.na.total')}{total}</span>}
+          {total !== undefined && <span>{totalLabel ?? t('usage.na.total')}{total}</span>}
         </div>
         {actions}
       </div>

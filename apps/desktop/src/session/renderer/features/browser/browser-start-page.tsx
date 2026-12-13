@@ -1,7 +1,8 @@
 import { Globe, Server } from '@/lib/icons'
-import { PaneEmptyStateAction, type WorkspacePanelAction } from '../sessions/pane-empty-state';
+import { useShortcutTitle } from '@renderer/lib/ui/shortcut';
+import type { WorkspacePanelAction } from '../sessions/pane-empty-state';
+import { START_TILE_GRID, StartTile } from './browser-workspace-start-page';
 import * as styles from './browser-start-page.css';
-import { Button } from '@renderer/lib/ui/button';
 import type { ProjectsTranslate } from '@renderer/localization/messages-projects';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
@@ -15,34 +16,22 @@ export function BrowserStartPage({
   onOpenUrl: (url: string) => void;
 }) {
   const { translate } = useSessionMessages();
+  const shortcutTitle = useShortcutTitle();
   const localUrls = devServerUrls.filter(isLocalUrl);
   const order = ['review', 'terminal', 'files', 'side-session', 'browser', 'ports'];
-  const tools = actions.filter((action) => action.section !== 'extensions')
-    .sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
-  const apps = actions.filter((action) => action.section === 'extensions');
+  const tiles = [...actions.filter((action) => action.section !== 'apps')
+    .sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)), ...actions.filter((action) => action.section === 'apps')];
 
   return (
     <div className={styles.startPage}>
       <div className={styles.content}>
-        {tools.length > 0 && <section className={styles.section}>
-          <h2 className={styles.heading}>{translate('browser.tools')}</h2>
-          <div className={styles.tools}>
-            {tools.map((entry) => <PaneEmptyStateAction key={entry.id}
-              className={styles.tool} icon={entry.icon} label={entry.id === 'browser' ? translate('browser.newPage') : entry.label}
-              shortcutSettingsKey={entry.shortcutSettingsKey} disabled={entry.disabled}
-              title={entry.title} onClick={entry.onClick} />)}
-          </div>
-        </section>}
-        {apps.length > 0 && <section className={styles.section}>
-          <h2 className={styles.heading}>{translate('extensions.appsSection')}</h2>
-          <div className={styles.apps}>
-            {apps.map((entry) => <Button key={entry.id} variant="ghost" className={styles.app}
-              disabled={entry.disabled} title={entry.title ?? entry.label} onClick={entry.onClick}>
-              <span className={styles.appIcon}>{entry.icon}</span>
-              <span className="w-full truncate text-center">{entry.label}</span>
-            </Button>)}
-          </div>
-        </section>}
+        {tiles.length > 0 && <div className={START_TILE_GRID}>
+          {tiles.map((entry) => {
+            const label = entry.id === 'browser' ? translate('browser.newPage') : entry.label;
+            return <StartTile key={entry.id} icon={entry.icon} label={label} disabled={entry.disabled}
+              title={shortcutTitle(entry.title ?? label, entry.shortcutSettingsKey)} onClick={entry.onClick} />;
+          })}
+        </div>}
         {localUrls.length > 0 && (
           <>
             <div className="flex items-center justify-between">
@@ -61,9 +50,7 @@ export function BrowserStartPage({
                   className="group hover:bg-row-hover flex min-h-14 w-full items-center gap-3 rounded-md px-3 py-2 text-left"
                   onClick={() => onOpenUrl(url)}
                 >
-                  {/* 裸图标,不塞进染色 tile(design.md Reject:icons dropped into tinted tiles)——
-                      2026-09-22 去掉框/填底/蓝墨:图标的蓝不表达任何状态,真正的在线信号是
-                      右侧那个圆点(见下,C-05)。 */}
+                  {/* These URLs are discovered addresses, not confirmed server-health signals. */}
                   <Globe className="size-4 shrink-0 text-foreground-muted" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium text-foreground">
@@ -75,7 +62,6 @@ export function BrowserStartPage({
                       {formatServerAddress(url)}
                     </span>
                   </span>
-                  <span className="size-2 shrink-0 rounded-full bg-foreground-info" />
                 </button>
               ))}
             </div>
@@ -86,7 +72,7 @@ export function BrowserStartPage({
   );
 }
 
-export function formatServerAddress(url: string): string {
+function formatServerAddress(url: string): string {
   try {
     const parsed = new URL(url);
     return parsed.port ? `${parsed.hostname}:${parsed.port}` : parsed.hostname;

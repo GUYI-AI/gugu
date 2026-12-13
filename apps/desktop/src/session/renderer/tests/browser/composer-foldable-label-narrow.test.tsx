@@ -7,8 +7,6 @@ import { ChatComposer } from '@gugu/session-ui/react/components'
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider'
 import { composerModelOptions } from '@renderer/features/sessions/session-config/platform-model-options'
 import { modelProviderIcon } from '@renderer/features/sessions/session-config/model-provider-icon'
-import { publishDefaultTaskAgent } from '@/lib/composerVerbBridge'
-import type { AgentIconAsset } from '@shared/core/agents/agent-payload'
 import { icon as codexIcon } from '../../../../../../../packages/session-plugins/src/agents/impl/codex/icon'
 // 主题层与同目录 composer-narrow-pane-7052 同一套。
 import '@gugu/session-ui/styles/global'
@@ -23,15 +21,9 @@ vi.mock('@renderer/lib/stores/use-agents', async (original) => ({
   useAgentIcon: (id: string) => (id === 'codex' ? codexIcon : null),
 }))
 
-const { SessionComposerVerbs } = await import('@renderer/features/sessions/session-verb-dock')
 const { composerVerbLook } = await import('@renderer/features/sessions/composer-verb-tag')
 
-/**
- * 分屏后会话那一格只剩两百来宽(10-28 实测:窗口 800、两块并排,会话框 213px):
- * 底排的阶梯收到最后一档,模型只剩厂商图形,可宿主塞进来的「新任务」那颗还整段写着字,压在模型图形和发送键上;
- * 输入行最前那枚「新任务 ×」把编辑区挤到 30px。
- * 判据:框窄到底排最后一档时,这两处的字收掉、标还在(composer-foldable-label);底排里谁也不压谁。框宽时字照旧在。
- */
+/** Verify the session toolbar and the task draft tag stay readable in narrow panes. */
 
 const MODELS = () =>
   composerModelOptions(
@@ -62,7 +54,6 @@ beforeEach(async () => {
   container.className = 'gugu-skin'
   document.body.appendChild(container)
   root = createRoot(container)
-  publishDefaultTaskAgent({ id: 'codex', icon: codexIcon as AgentIconAsset })
 })
 
 afterEach(async () => {
@@ -70,7 +61,6 @@ afterEach(async () => {
   container?.remove()
   root = null
   container = null
-  publishDefaultTaskAgent(null)
   await i18n.changeLanguage(previousLanguage)
 })
 
@@ -90,12 +80,11 @@ async function renderComposer(width: number, { tag }: { tag: boolean }) {
         onModelChange={() => {}}
         agentOptions={[{ id: 'codex', name: 'Codex', icon: <svg width="14" height="14" /> }]}
         selectedAgent="codex"
-        // 会话里 agent 已经定了(锁着,档 5 让位);新任务的框里还能选。
+        // 会话里 agent 已经定了(锁着,档 5 让位);新建智能体的框里还能选。
         agentLocked={!tag}
         permissionModeOptions={{ full: { name: '完全访问', destructive: true } }}
         selectedPermissionMode="full"
-        leading={tag ? composerVerbLook('task', { label: '新任务', onCancel: () => {}, testId: 'tag' }).tag('codex') : undefined}
-        toolbarExtra={tag ? undefined : <SessionComposerVerbs sessionId="s-1" draft="" onCarried={() => {}} />}
+        leading={tag ? composerVerbLook('task', { label: '新建智能体', onCancel: () => {}, testId: 'tag' }).tag('codex') : undefined}
         onAttach={() => {}}
         onSubmit={() => {}}
         onStop={() => {}}
@@ -113,43 +102,55 @@ async function renderComposer(width: number, { tag }: { tag: boolean }) {
   }
 }
 
-describe('窄框里宿主塞进来的「新任务」收成标', () => {
-  it('会话底排 213px:「新任务」只剩 agent 的标,不压模型图形和发送键', async () => {
-    await renderComposer(213, { tag: false })
-    const verb = document.querySelector('[data-testid="session-verb-task"]')!
-    expect(verb.getAttribute('aria-label')).toBe(verb.getAttribute('title'))
-    expect(shown(verb.querySelector('svg, img')), '标还在').toBe(true)
-    expect(shown(verb.querySelector('[data-slot="composer-foldable-label"]')), '字收掉').toBe(false)
-    const visible = [...document.querySelectorAll<HTMLElement>(`${TOOLBAR} button`)]
-      .map((el) => el.getBoundingClientRect())
-      .filter((box) => box.width > 0 && box.height > 0)
-      .sort((a, b) => a.left - b.left)
-    const bar = document.querySelector(TOOLBAR)!.getBoundingClientRect()
-    for (let i = 1; i < visible.length; i++) {
-      expect(visible[i].left, `第 ${i} 颗压到前一颗`).toBeGreaterThanOrEqual(visible[i - 1].right - 1)
-    }
-    expect(visible.at(-1)!.right).toBeLessThanOrEqual(bar.right + 0.5)
-  })
-
-  it('会话底排宽:「新任务」照旧写着字', async () => {
+describe('session composer in a narrow pane', () => {
+  it('narrowed in one step (a fold landing), the row folds before that frame paints: no labels over each other', async () => {
     await renderComposer(640, { tag: false })
-    expect(shown(document.querySelector('[data-testid="session-verb-task"] [data-slot="composer-foldable-label"]'))).toBe(true)
+    expect(document.querySelector(TOOLBAR)!.getAttribute('data-disclosure')).toBe('0')
+    // Observers run in creation order, after the composer's own and before paint: what this one sees is what gets painted.
+    const painted = await new Promise<{ level: string | null; overlaps: number }>((resolve) => {
+      const observer = new ResizeObserver(() => {
+        observer.disconnect()
+        const visible = [...document.querySelectorAll<HTMLElement>(`${TOOLBAR} button`)]
+          .map((el) => el.getBoundingClientRect())
+          .filter((box) => box.width > 0 && box.height > 0)
+          .sort((a, b) => a.left - b.left)
+        const bar = document.querySelector(TOOLBAR)!.getBoundingClientRect()
+        let overlaps = visible.at(-1)!.right > bar.right + 0.5 ? 1 : 0
+        for (let i = 1; i < visible.length; i++) if (visible[i].left < visible[i - 1].right - 1) overlaps++
+        resolve({ level: document.querySelector(TOOLBAR)!.getAttribute('data-disclosure'), overlaps })
+      })
+      requestAnimationFrame(() => {
+        container!.style.width = '213px'
+        observer.observe(document.querySelector(TOOLBAR)!)
+      })
+    })
+    expect(painted.overlaps, `buttons over each other in the painted frame (level ${painted.level})`).toBe(0)
   })
 
-  it('没有默认 agent(没有标):字不收,❌ 收成一颗空按钮', async () => {
-    publishDefaultTaskAgent(null)
+  it('会话底排宽:锁着的 harness 标在模型左边、不灰,模型那格不再画厂商图形', async () => {
+    await renderComposer(640, { tag: false })
+    const harness = document.querySelector<HTMLElement>(`${TOOLBAR} button[disabled][aria-label]:has(svg)`)!
+    expect(shown(harness), 'harness 标在').toBe(true)
+    expect(getComputedStyle(harness).opacity).toBe('1')
+    const model = document.querySelector('[data-testid="composer-model-trigger"]')!
+    expect(harness.getBoundingClientRect().right).toBeLessThanOrEqual(model.getBoundingClientRect().left)
+    expect(shown(model.querySelector('[role="img"]')), '厂商图形收掉').toBe(false)
+  })
+
+  it('会话底排 213px:harness 标让位,模型只剩厂商图形', async () => {
     await renderComposer(213, { tag: false })
-    const verb = document.querySelector('[data-testid="session-verb-task"]')!
-    expect(verb.querySelector('[data-slot="composer-foldable-label"]')).toBeNull()
-    expect(verb.textContent).toContain('新任务')
+    const model = document.querySelector('[data-testid="composer-model-trigger"]')!
+    expect(shown(model.querySelector('[role="img"]')), '厂商图形回来').toBe(true)
+    expect(shown(document.querySelector(`${TOOLBAR} button[disabled][aria-label]:has(svg)`))).toBe(false)
   })
 
-  it('输入行最前那枚「新任务 ×」在窄框里只剩标和 ×,编辑区不被挤没', async () => {
+  it('输入行最前那枚「新建智能体 ×」在窄框里只剩标和 ×,编辑区不被挤没', async () => {
     await renderComposer(192, { tag: true })
     const tag = document.querySelector('[data-testid="tag-verb"]')!
-    expect(tag.getAttribute('title')).toBe('新任务')
+    expect(tag.getAttribute('title')).toBe('新建智能体')
     expect(shown(tag.querySelector('[data-slot="composer-foldable-label"]'))).toBe(false)
     expect(shown(document.querySelector('[data-testid="tag-cancel"]'))).toBe(true)
+    expect(tag.firstElementChild!.getBoundingClientRect().left - tag.getBoundingClientRect().left).toBe(6)
     // 父版实测编辑区只剩 30px,placeholder 一行两个字。
     const editor = document.querySelector('[data-testid="prompt-editor"]')!.getBoundingClientRect()
     expect(editor.width).toBeGreaterThan(80)

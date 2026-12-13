@@ -3,12 +3,13 @@
 // fetchThreadMessages option。auth：service_role 或调用者是该 chat 成员。
 // fail-loud：失败/返非数组即抛（调用方 deviceCommandRuntime 告警 + 不阻塞投递、下次重试，不静默吞）。
 // （原居 groupRouter/deliveryGate.ts；#2008 product spec 移除整个 groupRouter 评分层后迁出独立成文件。）
+import { egress } from '../shared/egress'
 import { getSupabaseAnonKey, getSupabaseUrl } from './config'
 import type { ThreadMessageRow } from '../local/agent/threadBootstrap'
 
 // 公共 PostgREST RPC POST helper：拼 URL + headers，返回 Response。
 function postIdentityRpc(accessToken: string, fnName: string, body: unknown): Promise<Response> {
-  return fetch(`${getSupabaseUrl().replace(/\/+$/, '')}/rest/v1/rpc/${fnName}`, {
+  return egress.fetch(`${getSupabaseUrl().replace(/\/+$/, '')}/rest/v1/rpc/${fnName}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -29,7 +30,9 @@ export async function fetchThreadMessagesViaRest(
   if (!accessToken) throw new Error('fetchThreadMessagesViaRest: no accessToken')
   const resp = await postIdentityRpc(accessToken, 'get_thread_messages', { p_chat_id: chatId, p_thread_root_id: threadRootId })
   if (!resp.ok) throw new Error(`get_thread_messages ${resp.status}`)
-  const data = (await resp.json()) as Array<{ sender_user_id: string; content: string; created_at: string }> | null
+  const data = (await resp.json()) as Array<{ sender_user_id: string | null; content: string; created_at: string; seq?: number }> | null
   if (!Array.isArray(data)) throw new Error('get_thread_messages returned non-array')
-  return data.map((r) => ({ senderUserId: r.sender_user_id, content: r.content, createdAt: r.created_at }))
+  // `seq` came with gugu-supabase 20261129120000; a backend before it returns the other three columns only.
+  return data.map((r) => ({ senderUserId: r.sender_user_id, content: r.content, createdAt: r.created_at,
+    ...(Number.isSafeInteger(r.seq) ? { seq: r.seq } : {}) }))
 }

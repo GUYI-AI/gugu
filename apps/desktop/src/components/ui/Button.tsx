@@ -23,12 +23,12 @@ const buttonVariants = cva(
     // pointerup/mouseup 四条 trusted 事件都到,`click` 一条都没有,`onClick` 从不执行,
     // 而 `dispatchEvent('click')` 与 Enter 都能发)。让 svg/path 退出命中测试,down 与 up 的
     // target 就永远是**稳定的那个 button 元素自己**,对图标内部任何 DOM 抖动免疫。
-    // (这里刻意不写那个标签的字面量:scripts/check-ui-visual-spec.mjs 按正则数 rawButtons,
+    // (这里刻意不写那个标签的字面量:scripts/checks/check-ui-visual-spec.mts 按正则数 rawButtons,
     //  连注释一起数,写了会把 mainRenderer 的棘轮顶高一格。)
-    // ❌ 别改 `packages/session-ui/src/icons.tsx`:那是 `scripts/gen-icons.mjs` 的生成物。
+    // ❌ 别改 `packages/session-ui/src/icons.tsx`:那是 `scripts/build/gen-icons.mjs` 的生成物。
     '[&_svg]:pointer-events-none',
     'rounded-[var(--radius-control)] border border-transparent',
-    'font-[inherit] text-[length:var(--font-body)] font-[var(--font-weight-medium)] leading-none',
+    'font-[inherit] text-[length:var(--font-body)] font-[var(--font-weight-medium)] leading-[var(--lh-body)]',
     controlTransition,
     disabledState,
   ),
@@ -41,7 +41,7 @@ const buttonVariants = cva(
           pressedSolidState,
         ),
         secondary: cn(
-          'border-[var(--border-strong)] bg-transparent text-[var(--text-primary)]',
+          'border-[var(--border-strong)] bg-transparent text-[var(--fg)]',
           '[&:hover:not([data-disabled])]:bg-[var(--hover)]',
           pressedSurfaceState,
         ),
@@ -52,7 +52,7 @@ const buttonVariants = cva(
         ),
         danger: cn(
           // 实底危险按钮那一对(tokens.css --danger-solid):白字 6.47;❌ --danger 当底(白字 3.76),❌ --primary-fg(暗色下是深灰)。
-          'bg-[var(--danger-solid)] text-[var(--danger-solid-fg)]',
+          'bg-[var(--danger-solid)] text-[var(--color-white)]',
           '[&:hover:not([data-disabled])]:opacity-[0.88]',
           pressedSolidState,
         ),
@@ -87,7 +87,7 @@ const buttonVariants = cva(
 export type ButtonVariant = NonNullable<VariantProps<typeof buttonVariants>['variant']>
 export type ButtonSize = NonNullable<VariantProps<typeof buttonVariants>['size']>
 
-export interface ButtonProps extends Omit<ButtonPrimitive.Props, 'className' | 'style' | 'children'> {
+interface ButtonProps extends Omit<ButtonPrimitive.Props, 'className' | 'style' | 'children'> {
   children: ReactNode
   className?: string
   style?: CSSProperties

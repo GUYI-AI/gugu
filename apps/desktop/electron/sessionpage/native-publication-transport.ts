@@ -1,0 +1,62 @@
+import { LocalDeviceIdUnreadableError, readCachedDeviceId, type LocalDeviceIdResolver } from '@gugu/core/cloud/deviceRuntime';
+import { SessionInputAdmissionError } from '@gugu/core/shared/sessionInputAdmission';
+import { localAgentForSession } from './sessionpage-session-agent';
+import { makeChatClient } from '../supabase';
+import type { SessionpageIdentityAuthSnapshot } from './sessionpage-identity-host';
+import type { NativePublication, NativePublicationContext } from '../session/main/core/sessions/native-publication-journal';
+
+export function createNativePublicationTransport(deps: {
+  getAuth(): Promise<SessionpageIdentityAuthSnapshot | null>;
+  resolveDeviceId: LocalDeviceIdResolver;
+  ensureAgentAddress(input: { sessionId: string; projectId: string }): Promise<{ chatId: string; agentUserId: string }>;
+  env: NodeJS.ProcessEnv;
+}) {
+  const context = async (sessionId: string): Promise<NativePublicationContext | null> => {
+    const auth = await deps.getAuth();
+    if (!auth) return null;
+    // Offline admission uses the owner/tier-scoped cache; publication revalidates device identity on the server.
+    // An already registered device must admit offline. Cache its actual ID under owner and tier to avoid cross-account identities.
+    const deviceId = await readCachedDeviceId(deps.env, auth.userId).catch(async (error: unknown) => {
+      if (!String(error).includes('device.json missing')) throw error;
+      try {
+        return await deps.resolveDeviceId({ reportUnreadable: true });
+      } catch (error) {
+        if (error instanceof LocalDeviceIdUnreadableError) {
+          throw new SessionInputAdmissionError(error.message, 'rejected', error.code);
+        }
+        throw error;
+      }
+    });
+    if (!deviceId) throw new Error('Native personal-message device is unavailable');
+    const agent = await localAgentForSession(sessionId, deps.env, auth.userId);
+    if ((await deps.getAuth())?.userId !== auth.userId) throw new Error('Native publication account changed during admission');
+    return { ownerUserId: auth.userId, deviceId, ...(agent?.gugu_user_id ? { agentUserId: agent.gugu_user_id } : {}) };
+  };
+  const requireContext = async (entry: NativePublication) => {
+    const current = await context(entry.sessionId);
+    if (!current || current.ownerUserId !== entry.ownerUserId || current.deviceId !== entry.deviceId
+      || entry.agentUserId && current.agentUserId !== entry.agentUserId) throw new Error('Native publication owner or binding changed');
+  };
+  return {
+    context,
+    async address(entry: NativePublication) {
+      await requireContext(entry);
+      const address = await deps.ensureAgentAddress(entry);
+      await requireContext({ ...entry, ...address });
+      return address;
+    },
+    async publish(entry: NativePublication & { chatId: string; agentUserId: string }) {
+      await requireContext(entry);
+      const auth = await deps.getAuth();
+      if (auth?.userId !== entry.ownerUserId) throw new Error('Native publication account changed before publishing');
+      const { data, error }: { data: Record<string, unknown> | null; error: { code: string; message: string } | null } = await makeChatClient(auth.accessToken).rpc('publish_native_conversation_message', {
+        p_device_id: entry.deviceId, p_agent_user_id: entry.agentUserId, p_session_id: entry.sessionId,
+        p_message_id: entry.id, p_chat_id: entry.chatId, p_occurred_at: entry.occurredAt,
+      });
+      if (error) throw new Error(`Native personal-message publication failed: ${error.message}`, { cause: { code: error.code, message: error.message } });
+      if (!data || data.chat_id !== entry.chatId || typeof data.already !== 'boolean'
+        || typeof data.account_revision !== 'string' || !/^(0|[1-9][0-9]*)$/.test(data.account_revision)) throw new Error('Invalid native publication receipt');
+      return { accountRevision: data.account_revision, already: data.already };
+    },
+  };
+}

@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Eye, EyeOff, Server } from '@/lib/icons'
-import type { ServerSshInstallPrompt } from '../../../lib/serverSshInstall'
+import type { ServerSshInstallPrompt } from '../../../../shared/server-ssh-install'
 import { cn } from '../../../lib/cn'
 import { Button } from '../../ui/Button'
 import { Field } from '../../ui/Field'
@@ -16,10 +16,10 @@ import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 // 同一张卡片,两种摆法(variant):
 // - inline:长在「添加一台机器」那一块、卸载确认页里 —— callout(一条色线 + 密度底,见 ./callout),
 //   上下文(装到哪台机器)页面上已经写着,卡片里 ❌ 再说一遍;
-// - floating:浮在远端终端 / 远端浏览器上 —— 照 Zed 的 RemoteConnectionModal
+// - floating:在横幅位上(连接提问)、浮在远端浏览器上 —— 照 Zed 的 RemoteConnectionModal
 //   (zed-industries/zed crates/remote_connection/src/remote_connection.rs):
-//   顶上一行「哪台机器」,中间一条输入带,底下一行状态 + 按钮;形状与咕咕的命令面板同一套
-//   (浮层 --radius-xl + 唯一那档 lift,分段只靠 hairline)。浮层上 ❌ 墨色粗竖线、❌ 卡片外另挂一颗说明胶囊。
+//   「哪台机器」、一条输入带、一行状态 + 按钮,平铺不画分隔线(外壳归调用处,见 SshPromptFrame)。
+//   ❌ 墨色粗竖线、❌ 卡片外另挂一颗说明胶囊。
 // 标题前 ❌ 摆钥匙 / 盾牌图标 —— 标题那句话已经说清在问什么。
 
 const text = 'text-[length:var(--font-body)] leading-[1.5]'
@@ -28,7 +28,7 @@ const caption = 'text-[length:var(--font-caption)] leading-[1.5]'
 export type SshPromptVariant = 'inline' | 'floating'
 
 /** floating 卡片顶上那一行:哪台机器(`name`)+ 在连什么(`detail`,如 `alice@box:22`、「转发 3000 端口」)。 */
-export type SshPromptContext = { name: string; detail?: string | null }
+type SshPromptContext = { name: string; detail?: string | null }
 
 export function SshPromptCard(props: {
   prompt: ServerSshInstallPrompt
@@ -50,7 +50,7 @@ export function SshPromptCard(props: {
   // 换了一个问题(新 id)= 一张新卡片:输入、显示/隐藏、「已提交」都从头来。
   // 调用处有的没给 key(卸载页),所以在这里按 id 重挂,❌ 指望每个调用处都记得。
   // 「以后不用再输密码」那个勾例外:密码输错、再问一遍时它还是人上次勾的样子(Tabby 的 Remember 也跟着同一个框走)。
-  const [installKey, setInstallKey] = useState(false)
+  const [installKey, setInstallKey] = useState(true)
   return <SshPromptBody key={props.prompt.id} {...props} installKey={installKey} onInstallKeyChange={setInstallKey} />
 }
 
@@ -109,17 +109,17 @@ function SshPromptBody({
       <dl className={cn(caption, 'm-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1')}>
         {key.host && (
           <>
-            <dt className="text-[var(--faint-fg)]">{t('devices.addServer.prompt.host')}</dt>
+            <dt className="text-[var(--muted-fg)]">{t('devices.addServer.prompt.host')}</dt>
             <dd className="m-0 break-all font-mono text-[var(--fg)]">{key.host}</dd>
           </>
         )}
         {key.keyType && (
           <>
-            <dt className="text-[var(--faint-fg)]">{t('devices.addServer.prompt.keyType')}</dt>
+            <dt className="text-[var(--muted-fg)]">{t('devices.addServer.prompt.keyType')}</dt>
             <dd className="m-0 font-mono text-[var(--fg)]">{key.keyType}</dd>
           </>
         )}
-        <dt className="text-[var(--faint-fg)]">{t('devices.addServer.prompt.fingerprint')}</dt>
+        <dt className="text-[var(--muted-fg)]">{t('devices.addServer.prompt.fingerprint')}</dt>
         <dd className="m-0 select-all break-all font-mono text-[var(--fg)]" data-testid="add-server-fingerprint">{key.fingerprint}</dd>
       </dl>
     ) : (
@@ -127,8 +127,8 @@ function SshPromptBody({
     )
     const buttons = !busy && (
       <>
-        <Button size="sm" onClick={() => answer(null)}>{t('devices.addServer.prompt.rejectHost')}</Button>
-        <Button size="sm" variant="primary" autoFocus onClick={() => answer('yes')}>{t('devices.addServer.prompt.trustHost')}</Button>
+        <Button size="sm" autoFocus onClick={() => answer(null)}>{t('devices.addServer.prompt.rejectHost')}</Button>
+        <Button size="sm" variant="primary" onClick={() => answer('yes')}>{t('devices.addServer.prompt.trustHost')}</Button>
       </>
     )
     const title = <div className={cn(text, 'font-semibold text-[var(--fg)]')}>{t('devices.addServer.prompt.hostKeyTitle')}</div>
@@ -175,36 +175,24 @@ function SshPromptBody({
       <div className={calloutClassName('ask')} data-testid="add-server-prompt-notice">
         {title}
         {label}
-        <div className={cn(caption, 'text-[var(--faint-fg)]')}>{waiting}</div>
+        <div className={cn(caption, 'text-[var(--muted-fg)]')}>{waiting}</div>
       </div>
     )
   }
 
-  const title =
-    prompt.kind === 'password'
-      ? prompt.subject
-        ? t('devices.addServer.prompt.passwordFor', { subject: prompt.subject })
-        : t('devices.addServer.prompt.passwordTitle')
-      : prompt.kind === 'passphrase'
-        ? t('devices.addServer.prompt.passphraseTitle')
-        : t('devices.addServer.prompt.otpTitle')
+  const title = prompt.kind === 'password' && prompt.subject
+    ? t('devices.addServer.prompt.passwordFor', { subject: prompt.subject })
+    : t(`devices.addServer.prompt.${prompt.kind}Title`)
   const subtitle =
     prompt.kind === 'passphrase' && prompt.subject
       ? t('devices.addServer.prompt.passphraseFor', { subject: prompt.subject })
       : prompt.kind === 'otp'
         ? prompt.label
         : null
-  const retry =
-    prompt.retry &&
-    (prompt.kind === 'password'
-      ? t('devices.addServer.prompt.retryPassword')
-      : prompt.kind === 'passphrase'
-        ? t('devices.addServer.prompt.retryPassphrase')
-        : t('devices.addServer.prompt.retryOtp'))
+  const kindSuffix = { password: 'Password', passphrase: 'Passphrase', otp: 'Otp' } as const
+  const retry = prompt.retry && t(`devices.addServer.prompt.retry${kindSuffix[prompt.kind]}`)
   const note = prompt.kind !== 'otp' ? t('devices.addServer.prompt.secretNote') : null
-  const submit = !busy && (
-    <Button size="sm" variant="primary" type="submit">{t('devices.addServer.prompt.submit')}</Button>
-  )
+  const actions = <>{cancelButton}{!busy && <Button size="sm" variant="primary" type="submit">{t('devices.addServer.prompt.submit')}</Button>}</>
 
   const input = (
     <Field.Input
@@ -212,13 +200,7 @@ function SshPromptBody({
       variant={floating ? 'bare' : 'default'}
       type={visible ? 'text' : 'password'}
       value={value}
-      placeholder={
-        prompt.kind === 'password'
-          ? t('devices.addServer.prompt.placeholderPassword')
-          : prompt.kind === 'passphrase'
-            ? t('devices.addServer.prompt.placeholderPassphrase')
-            : t('devices.addServer.prompt.placeholderOtp')
-      }
+      placeholder={t(`devices.addServer.prompt.placeholder${kindSuffix[prompt.kind]}`)}
       disabled={busy}
       spellCheck={false}
       autoCapitalize="off"
@@ -278,12 +260,7 @@ function SshPromptBody({
         testId={`add-server-prompt-${prompt.kind}`}
         onKeyDown={onEscape}
         status={connecting || note}
-        actions={
-          <>
-            {cancelButton}
-            {submit}
-          </>
-        }
+        actions={actions}
       >
         <Field.Root className="gap-1">
           <Field.Label className={cn(text, 'font-semibold text-[var(--fg)]')}>{title}</Field.Label>
@@ -317,22 +294,17 @@ function SshPromptBody({
       </Field.Root>
       {keyOption}
       {/* 添加机器:不要了就点底下那颗「取消」(整次安装一起停);那里 ❌ 再摆一颗意思不同的「取消」。 */}
-      <div className={cn(caption, 'flex items-center justify-end gap-2 text-[var(--faint-fg)]')}>
-        {connecting || (
-          <>
-            {cancelButton}
-            {submit}
-          </>
-        )}
+      <div className={cn(caption, 'flex items-center justify-end gap-2 text-[var(--muted-fg)]')}>
+        {connecting || actions}
       </div>
     </form>
   )
 }
 
 /**
- * floating 卡片的骨架(Zed RemoteConnectionModal 的三段):哪台机器 / 问题本身 / 状态 + 按钮。
- * 只画内容分段;浮层本身(圆角、lift、底色、定位)归调用处的浮卡(会话页 RemoteFloatingCard)。
- * 直连终端「指纹变了」那张拒绝卡片也用它,两张卡片长成一家。
+ * floating 的骨架(Zed RemoteConnectionModal 的三段):哪台机器 / 问题本身 / 状态 + 按钮。
+ * 平铺:❌ 分隔线、❌ 自带内边距 —— 外壳归调用处(横幅位 = lib/notices 的常驻那一条,它的标题就是机器名,不再给 context;
+ * 远端浏览器上的 RemoteFloatingCard)。两处长成同一个样子:一句话 + 一行按钮。
  */
 export function SshPromptFrame({
   context,
@@ -359,23 +331,23 @@ export function SshPromptFrame({
   const Tag = as
   return (
     <Tag
-      className="flex flex-col"
+      className="flex flex-col gap-2"
       data-testid={testId}
       onSubmit={onSubmit}
       onKeyDown={onKeyDown}
       role={role}
     >
       {context && (
-        <div className="flex min-w-0 items-center gap-2 border-b border-[var(--border)] px-4 py-2" data-testid="ssh-prompt-context">
+        <div className="flex min-w-0 items-center gap-2" data-testid="ssh-prompt-context">
           <Server aria-hidden className="size-3.5 shrink-0 text-[var(--faint-fg)]" />
           <span className={cn(text, 'max-w-[60%] shrink-0 truncate font-[var(--font-weight-medium)] text-[var(--fg)]')}>{context.name}</span>
           {context.detail && <span className={cn(caption, 'min-w-0 truncate text-[var(--muted-fg)]')}>{context.detail}</span>}
         </div>
       )}
-      <div className="flex flex-col gap-2 px-4 py-3">{children}</div>
+      <div className="flex flex-col gap-2">{children}</div>
       {(status || actions) && (
-        <div className="flex min-h-[calc(var(--control-h-sm)+16px)] items-center justify-between gap-3 border-t border-[var(--border)] px-4 py-2">
-          <div className={cn(caption, 'min-w-0 flex-1 text-[var(--faint-fg)]')}>{status}</div>
+        <div className="flex min-h-[var(--control-h-sm)] items-center justify-between gap-3">
+          <div className={cn(caption, 'min-w-0 flex-1 text-[var(--muted-fg)]')}>{status}</div>
           {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
         </div>
       )}

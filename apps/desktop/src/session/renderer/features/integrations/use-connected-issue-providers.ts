@@ -4,7 +4,7 @@ import { isIssueIntegration } from './integration-display';
 import { useIntegrationsContext } from './integrations-provider';
 import { isProviderUsable, type ProviderContext } from './provider-utils';
 
-export interface UseConnectedIssueProvidersResult {
+interface UseConnectedIssueProvidersResult {
   connectedProviders: IssueProviderType[];
   hasAnyIssueIntegration: boolean;
   isProviderUsable: (provider: IssueProviderType) => boolean;
@@ -18,7 +18,7 @@ export function useConnectedIssueProviders(
 
   const connectedProviders = useMemo(
     () =>
-      integrations
+      !integrations || !connectionStatus ? [] : integrations
         .filter(isIssueIntegration)
         .map((integration) => integration.id)
         .filter((provider) => isProviderUsable(connectionStatus[provider], context)),
@@ -26,7 +26,7 @@ export function useConnectedIssueProviders(
   );
 
   const checkUsable = useMemo(
-    () => (provider: IssueProviderType) => isProviderUsable(connectionStatus[provider], context),
+    () => (provider: IssueProviderType) => isProviderUsable(connectionStatus?.[provider], context),
     [connectionStatus, context]
   );
 

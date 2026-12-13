@@ -28,7 +28,7 @@ import {
  */
 const AUTH_PATH = '.local/share/mimocode/auth.json';
 const RELOCATION_VARS = ['MIMOCODE_HOME', 'XDG_DATA_HOME'];
-export const MIMO_CONSOLE_URL = 'https://platform.xiaomimimo.com/';
+const MIMO_CONSOLE_URL = 'https://platform.xiaomimimo.com/';
 
 type KeyClass = 'pay-as-you-go' | 'token-plan' | 'token-plan-team' | 'unknown';
 
@@ -41,7 +41,7 @@ function classifyKey(providerId: string, key: unknown): KeyClass {
   return providerId.startsWith('xiaomi-token-plan') ? 'token-plan' : 'unknown';
 }
 
-export async function readMimocodePlan(ctx: AgentAuthContext): Promise<SubscriptionPlanReading> {
+async function readMimocodePlan(ctx: AgentAuthContext): Promise<SubscriptionPlanReading> {
   const relocated = relocatedAway(ctx, RELOCATION_VARS);
   if (relocated) return relocatedReading(relocated);
 
@@ -73,7 +73,7 @@ export async function readMimocodePlan(ctx: AgentAuthContext): Promise<Subscript
   }
 }
 
-export async function readMimocodeUsage(
+async function readMimocodeUsage(
   _ctx: AgentAuthContext,
   plan: SubscriptionPlanReading
 ): Promise<SubscriptionUsageReading> {

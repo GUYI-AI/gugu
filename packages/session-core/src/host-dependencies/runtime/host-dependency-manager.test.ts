@@ -5,10 +5,31 @@ import { HostDependencyManager } from './host-dependency-manager';
 import { createReplicaLedger, EMPTY_MANAGED_INSTALL_DIRS } from './ledger';
 import type { InstallMethodDetector } from './method-detection';
 import { nextHostDependency, probeAndSettle } from './test-support';
-import { normalizeSelection } from './types';
+import { normalizeSelection, resolveActiveInstallation } from './types';
 import type { DependencyDescriptor, InstallRecord, Provenance } from './types';
 
 describe('bounded inventory probes', () => {
+  it('publishes a provider preparation failure without losing healthy inventory, then clears it on repair', async () => {
+    let broken = true;
+    const dependencies: DependencyDescriptor[] = ['antigravity', 'claude'].map(id => ({
+      id, name: id, category: 'agent', commands: [id], skipVersionProbe: true,
+    }));
+    const manager = new HostDependencyManager(makeCtx(async (_cmd, args) => ({
+      stdout: '/bin/' + (args.at(-1) ?? 'fixture'), stderr: '',
+    })), { dependencies, installMethodDetector: unknownDetector,
+      resolveProbeEnv: async descriptor => {
+        if (broken && descriptor.id === 'antigravity') throw new Error('antigravity configuration copy failed');
+        return { PATH: '/bin' };
+      },
+    });
+    await manager.probeAll();
+    expect(manager.get('antigravity')).toMatchObject({ status: 'error', error: 'antigravity configuration copy failed' });
+    expect(manager.get('claude')).toMatchObject({ status: 'available' });
+    await expect(manager.isPathResolutionConsistent('antigravity')).resolves.toBe(false);
+    broken = false; await manager.probeAll();
+    expect(manager.get('antigravity')).toMatchObject({ status: 'available' });
+    expect(manager.get('antigravity')?.error).toBeUndefined();
+  });
   it.each(['all', 'category'] as const)('limits %s discovery, including installation enumeration, to two runtimes', async (kind) => {
     const dependencies = Array.from({ length: 5 }, (_, index): DependencyDescriptor => ({
       id: `runtime-${index}`, name: `Runtime ${index}`, category: 'agent', commands: [`runtime-${index}`],
@@ -193,6 +214,189 @@ const unknownDetector: InstallMethodDetector = {
   invalidate: () => {},
 };
 
+describe('Windows installer registrations', () => {
+  const registered = 'C:\\工具 Bundle\\Example\\resources\\cli.cjs';
+  const defaultPath = 'C:\\Users\\test\\Programs\\Example\\resources\\cli.cjs';
+  const declaredDefault = '%LOCALAPPDATA%\\Programs\\Example\\resources\\cli.cjs';
+  const commandOnPath = 'C:\\bin\\example.cmd';
+  const dependency: DependencyDescriptor = {
+    id: 'example',
+    name: 'Example',
+    category: 'agent',
+    commands: ['example'],
+    skipVersionProbe: true,
+    knownPaths: {
+      windows: [{ registryKey: 'example-installer', relativePath: 'resources\\cli.cjs' }, declaredDefault],
+    },
+  };
+
+  it.each([
+    { pathHit: commandOnPath, registryHit: registered, defaultHit: null, expected: commandOnPath },
+    { pathHit: null, registryHit: registered, defaultHit: null, expected: registered },
+    { pathHit: null, registryHit: null, defaultHit: defaultPath, expected: defaultPath },
+    { pathHit: null, registryHit: defaultPath.toUpperCase(), defaultHit: defaultPath, expected: defaultPath.toUpperCase() },
+    { pathHit: null, registryHit: null, defaultHit: null, expected: null },
+  ])('reports $expected in both the status and installation list', async ({ pathHit, registryHit, defaultHit, expected }) => {
+    const ctx = makeCtx(async () => { throw new Error('discovery must not execute the CLI'); });
+    ctx.findWindowsCommandPaths = vi.fn(async (command) => {
+      const hit = command === 'example' ? pathHit : command === declaredDefault ? defaultHit : null;
+      return hit ? [hit] : [];
+    });
+    ctx.findWindowsRegisteredPaths = vi.fn(async () => registryHit ? [registryHit] : []);
+    const manager = new HostDependencyManager(ctx, {
+      platform: 'windows',
+      dependencies: [dependency],
+      installMethodDetector: unknownDetector,
+    });
+
+    const state = await manager.probe('example', { waitForInstallations: true });
+
+    expect(state).toMatchObject({ path: expected, status: expected ? 'available' : 'missing' });
+    expect(manager.getHostDependency('example')?.installations.map((installation) => installation.realpath))
+      .toEqual(expected ? [expected] : []);
+    if (pathHit) expect(ctx.findWindowsRegisteredPaths).not.toHaveBeenCalled();
+    else expect(ctx.findWindowsRegisteredPaths).toHaveBeenCalledWith('example-installer', 'resources\\cli.cjs', undefined);
+    expect(ctx.exec).not.toHaveBeenCalled();
+  });
+});
+
+describe('programKind node-script: a same-named native program on PATH is not the CLI', () => {
+  const known = '/opt/Example/resources/cli.cjs';
+  const dependency: DependencyDescriptor = {
+    id: 'example',
+    name: 'Example',
+    category: 'agent',
+    commands: ['example'],
+    skipVersionProbe: true,
+    programKind: 'node-script',
+    knownPaths: { linux: [known] },
+  };
+  const files: Record<string, { real: string; head: string }> = {
+    '/usr/bin/example': { real: '/opt/Example/example', head: '\u007fELF\u0002\u0001\u0001' },
+    '/home/u/.local/bin/example': { real: '/home/u/.local/lib/node_modules/example-cli/bin/example', head: '#!/usr/bin/env node\n' },
+  };
+
+  it.each([
+    { path: ['/usr/bin/example'], expected: known },
+    { path: ['/usr/bin/example', '/home/u/.local/bin/example'], expected: '/home/u/.local/bin/example' },
+    { path: ['/home/u/.local/bin/example', '/usr/bin/example'], expected: '/home/u/.local/bin/example' },
+    { path: [], expected: known },
+  ])('PATH $path → $expected, in both the status and installation list', async ({ path, expected }) => {
+    const ctx = makeCtx(async (command: string, args: string[]) => {
+      if (command === 'which' && args[0] === '-a' && args[1] === 'example') {
+        if (!path.length) throw new Error('not found');
+        return { stdout: path.join('\n') + '\n', stderr: '' };
+      }
+      if (command === 'which' && args[0] === known) return { stdout: known + '\n', stderr: '' };
+      if (command === 'realpath') return { stdout: (files[args[0]!]?.real ?? args[0]) + '\n', stderr: '' };
+      if (command === 'head') {
+        const entry = Object.values(files).find((file) => file.real === args.at(-1));
+        if (entry) return { stdout: entry.head, stderr: '' };
+      }
+      throw new Error('unexpected ' + command + ' ' + args.join(' '));
+    });
+    const manager = new HostDependencyManager(ctx, { platform: 'linux', dependencies: [dependency], installMethodDetector: unknownDetector });
+
+    const state = await manager.probe('example', { waitForInstallations: true });
+
+    expect(state).toMatchObject({ path: expected, status: 'available' });
+    const active = manager.getHostDependency('example')?.installations.find((installation) => installation.isActive);
+    expect(active?.pathEntry).toBe(expected);
+    expect(manager.getHostDependency('example')?.installations.map((installation) => installation.pathEntry)).not.toContain('/usr/bin/example');
+  });
+});
+
+// The OpenCode desktop app installs `OpenCode.exe` into `%LOCALAPPDATA%\Programs\ai.opencode.desktop`; when that directory
+// is on PATH, `opencode` finds the Electron app. Run with `--version` or `acp` it raises its window instead of answering.
+describe('an Electron desktop app of the same name on PATH is not the CLI', () => {
+  const desktop = 'C:\\Users\\test\\AppData\\Local\\Programs\\ai.opencode.desktop\\opencode.exe';
+  const desktopMarker = 'C:\\Users\\test\\AppData\\Local\\Programs\\ai.opencode.desktop\\LICENSE.electron.txt';
+  const cli = 'C:\\Users\\test\\.local\\bin\\opencode.exe';
+  const dependency: DependencyDescriptor = {
+    id: 'opencode', name: 'OpenCode', category: 'agent', commands: ['opencode'], versionArgs: ['--version'],
+  };
+
+  it.each([
+    { path: [desktop], expected: null },
+    { path: [desktop, cli], expected: cli },
+    { path: [cli, desktop], expected: cli },
+  ])('PATH $path → $expected, and the desktop app is never run', async ({ path, expected }) => {
+    const ctx = makeCtx(async (command: string, args: string[]) => {
+      if (command === desktop) throw new Error('the desktop app must not be run');
+      if (command === cli && args[0] === '--version') return { stdout: 'opencode v2.4.3\n', stderr: '' };
+      throw new Error('unexpected ' + command + ' ' + args.join(' '));
+    });
+    ctx.findWindowsCommandPaths = vi.fn(async (command: string) =>
+      command === 'opencode' ? path : command === desktopMarker ? [desktopMarker] : []);
+    const manager = new HostDependencyManager(ctx, { platform: 'windows', dependencies: [dependency], installMethodDetector: unknownDetector });
+
+    const state = await manager.probe('opencode', { waitForInstallations: true });
+
+    expect(state).toMatchObject({ path: expected, status: expected ? 'available' : 'missing' });
+    expect(manager.getHostDependency('opencode')?.installations.map((installation) => installation.realpath))
+      .toEqual(expected ? [expected] : []);
+    // ❌ `resources\app.asar` as the marker. This suite runs in plain Node, where an .asar is a file like any other, so an
+    // app.asar check passes here; the product runs discovery inside Electron, whose fs reads an .asar as a directory:
+    // `fs.statSync('…\ai.opencode.desktop\resources\app.asar')` under gugu's own Electron 45.3.4 (ELECTRON_RUN_AS_NODE)
+    // printed `isFile=false isDir=true`, and the packaged app kept running the desktop app. Only a plain file works.
+    expect(vi.mocked(ctx.findWindowsCommandPaths!).mock.calls.map(([command]) => command).filter((command) => /\.asar$/i.test(command)))
+      .toEqual([]);
+  });
+});
+
+// gugu-dev#1963: without the developer tools macOS's /usr/bin/git is an xcrun stub; running it fails and opens the system
+// install prompt. Discovery decides that from `xcode-select -p` and the directory it names, never by running the stub.
+describe('macOS /usr/bin/git stub without the developer tools is no git', () => {
+  const git: DependencyDescriptor = { id: 'git', name: 'Git', category: 'core', commands: ['git'], versionArgs: ['--version'] };
+  const brew = '/opt/homebrew/bin/git';
+  const stub = '/usr/bin/git';
+  const clt = '/Library/Developer/CommandLineTools';
+
+  it.each([
+    { name: 'no developer directory selected', path: [stub], developerDir: null, toolThere: false, expected: null },
+    { name: 'developer directory selected but deleted', path: [stub], developerDir: clt, toolThere: false, expected: null },
+    { name: 'developer tools installed', path: [stub], developerDir: clt, toolThere: true, expected: stub },
+    { name: 'Homebrew git ahead of the stub, no tools', path: [brew, stub], developerDir: null, toolThere: false, expected: brew },
+    { name: 'stub ahead of Homebrew git, no tools', path: [stub, brew], developerDir: null, toolThere: false, expected: brew },
+  ])('$name → $expected', async ({ path, developerDir, toolThere, expected }) => {
+    const ctx = makeCtx(async (command: string, args: string[]) => {
+      if (command === 'which' && args[0] === '-a' && args[1] === 'git') return { stdout: path.join('\n') + '\n', stderr: '' };
+      if (command === 'xcode-select' && args[0] === '-p') {
+        if (!developerDir) throw new Error('xcode-select: error: unable to get active developer directory');
+        return { stdout: developerDir + '\n', stderr: '' };
+      }
+      if (command === 'test' && args[0] === '-x') {
+        if (toolThere && args[1] === `${developerDir}${stub}`) return { stdout: '', stderr: '' };
+        throw new Error('exit 1');
+      }
+      if (command === 'realpath') return { stdout: args[0] + '\n', stderr: '' };
+      if ((command === stub || command === brew) && args[0] === '--version') return { stdout: 'git version 2.39.5\n', stderr: '' };
+      throw new Error('unexpected ' + command + ' ' + args.join(' '));
+    });
+    const manager = new HostDependencyManager(ctx, { platform: 'macos', dependencies: [git], installMethodDetector: unknownDetector });
+
+    const state = await manager.probe('git', { waitForInstallations: true });
+
+    expect(state).toMatchObject(expected ? { path: expected, status: 'available' } : { status: 'missing' });
+    const executed = vi.mocked(ctx.exec).mock.calls.map(([command]) => command);
+    if (!toolThere) expect(executed).not.toContain(stub);
+    expect(manager.getHostDependency('git')?.installations.map((installation) => installation.pathEntry))
+      .toEqual(expected ? [expected] : []);
+  });
+
+  it('is the real /usr/bin/git on Linux, with no xcode-select', async () => {
+    const ctx = makeCtx(async (command: string, args: string[]) => {
+      if (command === 'which') return { stdout: stub + '\n', stderr: '' };
+      if (command === 'realpath') return { stdout: args[0] + '\n', stderr: '' };
+      if (command === stub) return { stdout: 'git version 2.43.0\n', stderr: '' };
+      throw new Error('unexpected ' + command);
+    });
+    const manager = new HostDependencyManager(ctx, { platform: 'linux', dependencies: [git], installMethodDetector: unknownDetector });
+    await expect(manager.probe('git', { waitForInstallations: true })).resolves.toMatchObject({ path: stub, status: 'available' });
+    expect(vi.mocked(ctx.exec).mock.calls.map(([command]) => command)).not.toContain('xcode-select');
+  });
+});
+
 /**
  * A detector stub that returns npm confirmed provenance.
  * Used for tests verifying npm-confirmed manageable installs.
@@ -279,6 +483,39 @@ describe('HostDependencyManager cached path invalidation', () => {
   });
 });
 
+describe('HostDependencyManager detection reads the current PATH', () => {
+  it('re-reads the PATH before every detection round, so a CLI installed after startup is found', async () => {
+    // The context's PATH as it was at startup has no codex; the user's current PATH does.
+    let pathHasCodex = false;
+    const ctx = makeCtx(async (command, args = []) => {
+      if (command === 'which' && args.at(-1) === 'codex' && pathHasCodex) return { stdout: '/home/u/.npm-global/bin/codex\n', stderr: '' };
+      if (command === 'realpath') return { stdout: `${args[0]}\n`, stderr: '' };
+      if (command === '/home/u/.npm-global/bin/codex') return { stdout: 'codex-cli 1.2.3\n', stderr: '' };
+      throw new Error('missing');
+    }, { refreshShellEnv: async () => { pathHasCodex = true; } });
+    const manager = new HostDependencyManager(ctx, { dependencies: TEST_DEPENDENCIES, installMethodDetector: unknownDetector });
+
+    await manager.probe('codex');
+    expect(manager.get('codex')?.status).toBe('missing');
+
+    await manager.probeAll();
+    expect(ctx.refreshShellEnv).toHaveBeenCalledTimes(1);
+    expect(manager.get('codex')).toMatchObject({ status: 'available', path: '/home/u/.npm-global/bin/codex' });
+  });
+
+  it('keeps how `--version` failed, so the panel can say it', async () => {
+    const ctx = makeCtx(async (command, args = []) => {
+      if (command === 'which' && args.at(-1) === 'codex') return { stdout: '/bin/codex\n', stderr: '' };
+      if (command === '/bin/codex') throw Object.assign(new Error('exit 1'), { code: 1, stdout: '', stderr: '' });
+      throw new Error('missing');
+    });
+    const manager = new HostDependencyManager(ctx, { dependencies: TEST_DEPENDENCIES, installMethodDetector: unknownDetector });
+
+    await manager.probe('codex');
+    expect(manager.get('codex')).toMatchObject({ status: 'error', path: '/bin/codex', failure: { exitCode: 1, timedOut: false } });
+  });
+});
+
 describe('HostDependencyManager probe env (#6186)', () => {
   it.each(['macos', 'linux', 'windows'] as const)('discovers a newly installed agent using the latest host ledger on %s (#465)', async (platform) => {
     const bin = platform === 'windows' ? 'C:\\gugu\\agents\\mise-bin\\codex.cmd' : '/gugu/agents/mise-bin/codex';
@@ -294,7 +531,8 @@ describe('HostDependencyManager probe env (#6186)', () => {
     vi.mocked(ctx.exec).mockImplementation(async (command, args = [], options = {}) => {
       if (command === 'realpath') return { stdout: `${args[0]}\n`, stderr: '' };
       if (options.env?.PATH !== installedEnv.PATH) throw new Error('not found in inherited PATH');
-      if (command === 'which' || command === 'where') return { stdout: `${bin}\n`, stderr: '' };
+      // `where` also looks for a desktop app's `LICENSE.electron.txt` next to the hit; there is none.
+      if ((command === 'which' || command === 'where') && !String(args.at(-1)).endsWith('LICENSE.electron.txt')) return { stdout: `${bin}\n`, stderr: '' };
       if (command === bin) return { stdout: 'codex-cli 1.2.3\n', stderr: '' };
       throw new Error('unexpected command');
     });
@@ -376,6 +614,7 @@ describe('HostDependencyManager install', () => {
       err({
         type: 'command-failed' as const,
         message: 'default runner should not be called',
+        cause: 'default runner should not be called',
         output: '',
         exitCode: 1,
       }),
@@ -396,92 +635,11 @@ describe('HostDependencyManager install', () => {
     });
   });
 
-  /**
-   * 下载那一段失败 ⇒ 换下一个源重试一次(#6157)。
-   *
-   * 源的先后由应用层测速排出来(`install-source-race.ts`),这一层只按给定顺序试 ——
-   * 所以这里喂的是一个写死的顺序,判的是「它会不会换、换几次、换到哪一条」。
-   */
-  describe('下载失败换源重试一次', () => {
-    const twoSources: DependencyDescriptor[] = [
-      {
-        id: 'codex',
-        name: 'Codex',
-        category: 'agent',
-        commands: ['codex'],
-        versionArgs: ['--version'],
-        installCommands: {
-          macos: [
-            { method: 'npm', registry: 'alpha', command: 'install --registry=alpha', recommended: true },
-            { method: 'npm', registry: 'beta', command: 'install --registry=beta' },
-          ],
-        },
-      },
-    ];
-
-    function manager(run: ReturnType<typeof vi.fn>) {
-      return new HostDependencyManager(missingCtx, {
-        dependencies: twoSources,
-        platform: 'macos',
-        runInstallCommand: run as never,
-      });
-    }
-
-    it('第一个源在下载那一段挂了 ⇒ 用第二个源再来一次', async () => {
-      const run = vi.fn(async (command: string) =>
-        command.includes('alpha')
-          ? err({ type: 'command-failed' as const, message: 'boom', output: 'sha512 mismatch', stage: 'download' })
-          : ok<void>(),
-      );
-      await manager(run).install('codex', undefined, { registries: ['alpha', 'beta'] });
-
-      expect(run.mock.calls.map((call) => call[0])).toEqual([
-        'install --registry=alpha',
-        'install --registry=beta',
-      ]);
-    });
-
-    it('阴控:装完之后才挂的失败不换源 —— 换了也一样', async () => {
-      // 没有这一条,上面那条绿也可能只是因为「失败就无脑重试」。启动器写不进去、版本对不上
-      // 这类失败与源无关,再下一遍只是把同一件事做两遍。
-      const run = vi.fn(async () =>
-        err({ type: 'command-failed' as const, message: 'boom', output: 'launcher publish failed' }),
-      );
-      const result = await manager(run).install('codex', undefined, { registries: ['alpha', 'beta'] });
-
-      expect(run).toHaveBeenCalledTimes(1);
-      expect(result.success).toBe(false);
-    });
-
-    it('取消不重试 —— 用户按的是取消', async () => {
-      const run = vi.fn(async () =>
-        err({ type: 'cancelled' as const, message: 'Installation cancelled.', output: '', stage: 'download' }),
-      );
-      await manager(run).install('codex', undefined, { registries: ['alpha', 'beta'] });
-
-      expect(run).toHaveBeenCalledTimes(1);
-    });
-
-    it('只重试一次 —— 三个候选也只试前两个', async () => {
-      const run = vi.fn(async () =>
-        err({ type: 'stalled' as const, message: 'no progress', output: '', idleMs: 60_000, stage: 'download' }),
-      );
-      await manager(run).install('codex', undefined, { registries: ['alpha', 'beta', 'alpha'] });
-
-      expect(run).toHaveBeenCalledTimes(2);
-    });
-
-    it('用户在高级里指名了源就只试那一个 —— ❌ 不许悄悄换成别的', async () => {
-      const run = vi.fn(async (command: string) =>
-        err({ type: 'command-failed' as const, message: 'boom', output: command, stage: 'download' }),
-      );
-      await manager(run).install('codex', undefined, {
-        registry: 'beta',
-        registries: ['alpha', 'beta'],
-      });
-
-      expect(run.mock.calls.map((call) => call[0])).toEqual(['install --registry=beta']);
-    });
+  it('delegates a download failure exactly once to the host installer', async () => {
+    const run = vi.fn(async () => err({ type: 'command-failed' as const, message: 'failed', cause: 'failed', output: '', stage: 'download' }));
+    const manager = new HostDependencyManager(missingCtx, { dependencies: TEST_DEPENDENCIES, runInstallCommand: run });
+    await manager.install('codex');
+    expect(run).toHaveBeenCalledTimes(1);
   });
 
   it('returns an error result for unknown dependency ids', async () => {
@@ -570,8 +728,8 @@ describe('HostDependencyManager install', () => {
         version: null,
       }),
     );
-    // Primary path-resolution which must happen synchronously.
-    expect(ctx.exec).toHaveBeenCalledWith('which', ['path-only-agent'], { timeout: 5000, env: undefined });
+    // Primary path resolution: every PATH hit, so discovery can skip one that is not the program.
+    expect(ctx.exec).toHaveBeenCalledWith('which', ['-a', 'path-only-agent'], { timeout: 5000, env: undefined });
     // The binary itself must never be executed during dependency probing.
     expect(ctx.exec).not.toHaveBeenCalledWith('/bin/path-only-agent', expect.anything(), expect.anything());
   });
@@ -1406,6 +1564,41 @@ describe('HostDependencyManager enumeration', () => {
     );
   });
 
+  it.each([
+    ['0.145.0', '0.176.0', 'mise'],
+    ['0.156.0', '0.176.0', 'mise'],
+    ['0.177.0', '0.176.0', 'local'],
+    ['0.176.0', '0.176.0', 'local'],
+    ['unknown', '0.176.0', 'mise'],
+    ['0.176.0', 'unknown', 'local'],
+  ])('publishes a single automatic Codex source (local %s; managed %s)', async (localVersion, managedVersion, winner) => {
+    const local = '/usr/bin/codex', managed = '/app-managed/bin/codex';
+    const versionCalls: string[] = [];
+    const manager = new HostDependencyManager(makeCtx(async (cmd, args = []) => {
+      if (cmd === 'which') return { stdout: args[0] === '-a' ? `${managed}\n${local}` : managed, stderr: '' };
+      if (cmd === 'realpath') return { stdout: args[0] ?? '', stderr: '' };
+      if (args[0] === '--version') {
+        const isLocal = cmd === local;
+        versionCalls.push(isLocal ? 'local' : 'mise');
+        return { stdout: `codex-cli ${isLocal ? localVersion : managedVersion}`, stderr: '' };
+      }
+      throw new Error(`Unexpected: ${cmd} ${args.join(' ')}`);
+    }), {
+      dependencies: TEST_DEPENDENCIES,
+      installMethodDetector: {
+        detect: async path => path === managed ? { kind: 'mise', confidence: 'confirmed', ours: true } : { kind: 'unknown', confidence: 'inferred' },
+        invalidate: () => {},
+      },
+      getInstallRecord: async () => ({ realpath: managed, version: managedVersion, method: 'mise' }),
+    });
+    await probeAndSettle(manager, 'codex');
+    const state = manager.getHostDependency('codex')!;
+    const chosen = resolveActiveInstallation(state.installations, state.used);
+    expect(chosen?.realpath).toBe(winner === 'local' ? local : managed);
+    expect(state.installations.filter(row => row.isActive)).toEqual([chosen]);
+    expect(versionCalls.sort()).toEqual(['local', 'mise']);
+  });
+
   it('enumerates multiple installations from which -a and dedupes by realpath', async () => {
     const BREW_PATH = '/opt/homebrew/bin/codex';
     const BREW_REAL = '/opt/homebrew/Cellar/codex/1.0.0/bin/codex';
@@ -1958,7 +2151,7 @@ describe('HostDependencyManager 探测失败的副本', () => {
 });
 
 describe('mise migration of an application-owned legacy copy', () => {
-  it('forwards cancellation and verifies the new stable entry instead of the unchanged legacy path', async () => {
+  it.each([undefined, 'npmmirror'])('forwards intent/actual source and verifies the new entry (explicit=%s)', async (registry) => {
     const legacy = '/managed/npm/codex';
     const stable = '/managed/mise-bin/codex';
     let installed = false;
@@ -1974,15 +2167,15 @@ describe('mise migration of an application-owned legacy copy', () => {
     });
     const signal = new AbortController().signal;
     const onProgress = vi.fn();
-    const run = vi.fn(async () => { installed = true; return ok<void>(); });
+    const run = vi.fn(async () => { installed = true; return ok({ registry: registry ?? 'huawei' }); });
     const manager = new HostDependencyManager(ctx, {
       platform: 'linux',
       dependencies: [{
         id: 'codex', name: 'Codex', category: 'agent', commands: ['codex'],
-        installCommands: { linux: [{ method: 'mise', replaces: ['npm'], registry: 'npmmirror', command: 'mise install http:gugu-codex', target: { kind: 'mise', package: '@openai/codex', binary: 'codex', backend: { kind: 'platform-archive', executables: {} } } }] },
+        installCommands: { linux: ['official', 'npmmirror', 'huawei'].map(source => ({ method: 'mise', replaces: ['npm'], registry: source, recommended: source === 'official', command: 'mise install http:gugu-codex', target: { kind: 'mise', package: '@openai/codex', binary: 'codex', backend: { kind: 'platform-archive', executables: {} } } })) },
         updates: { kind: 'supported', releaseSource: { kind: 'npm', package: '@openai/codex' }, update: { kind: 'package-manager' } },
       }],
-      getSelection: async () => ({ kind: 'pinned', realpath: legacy, registry: 'npmmirror' }),
+      getSelection: async () => ({ kind: 'pinned', realpath: legacy, ...(registry ? { registry } : {}) }),
       runInstallCommand: run,
       installMethodDetector: {
         detect: async (file) => ({ kind: file === stable ? 'mise' : 'npm', confidence: 'confirmed', ours: true }),
@@ -1994,9 +2187,10 @@ describe('mise migration of an application-owned legacy copy', () => {
     expect(manager.getHostDependency('codex')?.installations.length).toBeGreaterThan(0);
     const result = await manager.update('codex', undefined, { signal, onProgress });
     expect(result.success).toBe(true);
+    expect(manager.getHostDependency('codex')?.installations.find(copy => copy.realpath === stable)?.provenance.registry).toBe(registry ?? 'huawei');
     expect(run).toHaveBeenCalledWith('mise install http:gugu-codex', {
       signal, onProgress,
-      mise: { operation: 'update', registry: 'npmmirror', selectedPath: legacy, target: expect.objectContaining({ kind: 'mise' }) },
+      mise: { operation: 'update', source: registry ? { kind: 'explicit', registry } : { kind: 'automatic', fallbackRegistry: 'official', registries: ['official', 'npmmirror', 'huawei'] }, minimumVersion: '1.0.0', selectedPath: legacy, target: expect.objectContaining({ kind: 'mise' }) },
     });
   });
 });

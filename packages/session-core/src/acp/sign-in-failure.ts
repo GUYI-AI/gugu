@@ -39,15 +39,37 @@ const CLAUDE_SIGN_IN_ERROR_KINDS: ReadonlySet<string> = new Set(['authentication
  */
 const CODEX_UNCLASSIFIED_401 = /\bunauthorized \(401\)/i;
 
+const AUTH_ERROR_TYPE = /auth|credential|sign.?in|login/i;
+
+/** Codex can report this refresh failure without an HTTP/auth classification. */
+export function isCodexRefreshTokenRevoked(cause: SerializedError): boolean {
+  const data = cause.data;
+  const message = data && typeof data === 'object' && !Array.isArray(data)
+    ? (data as Record<string, unknown>).message : undefined;
+  return [cause.message, message].some(value => typeof value === 'string' && /\brefresh token (?:was |has been )?revoked\b/i.test(value));
+}
+
 /**
- * 这次被拒是不是「这家在这台机器上的登录不能用了」(#6264)—— 认结构化信号,❌ 不按句子猜。
- * 唯一的例外是 codex 自己没分类的那一步(见 `CODEX_UNCLASSIFIED_401`),也只认它写出的状态码。
+ * The ACP code, unless the harness names another error in `data.errorType`: Kiro uses -32000 for its own typed failures
+ * too (`ModelRegistryUnavailableError`, `McpServersNotReadyError`, ...), while its sign-in refusal carries no `data`.
+ * A type that names authentication is still a sign-in failure, whichever harness sent it.
+ */
+export function isAcpAuthRequired(cause: { code?: unknown; data?: unknown }): boolean {
+  if (cause.code !== ACP_AUTH_REQUIRED_CODE) return false;
+  const errorType = (cause.data as { errorType?: unknown } | null | undefined)?.errorType;
+  return typeof errorType !== 'string' || AUTH_ERROR_TYPE.test(errorType);
+}
+
+/**
+ * 这次被拒是不是「这家在这台机器上的登录不能用了」(#6264)—— 优先认结构化信号。
+ * codex 未分类时,只认明确的 unauthorized (401) 或 refresh token revoked;不泛猜登录指令。
  *
- * 句子会漂(同一件事 codex 有「could not be refreshed」「was revoked」「was already used」三种说法,
+ * 句子会漂(同一件事 codex 有「could not be refreshed」「was already used」等说法,
  * claude 有「Not logged in」「Session expired」),而协议码与错误分类是对方明确给出的契约。
  */
 export function isSignInFailure(cause: SerializedError): boolean {
-  if (cause.code === ACP_AUTH_REQUIRED_CODE) return true;
+  if (isCodexRefreshTokenRevoked(cause)) return true;
+  if (isAcpAuthRequired(cause)) return true;
   const data = cause.data;
   if (!data || typeof data !== 'object' || Array.isArray(data)) return false;
   const record = data as Record<string, unknown>;
@@ -59,4 +81,19 @@ export function isSignInFailure(cause: SerializedError): boolean {
   // 序列化只留一层原始值(`toSerializedError`),嵌套的 `{ httpConnectionFailed: { httpStatusCode: 401 } }`
   // 到不了这里;平铺出来的状态码照认。
   return record.httpStatusCode === 401;
+}
+
+/**
+ * #3939 Whether the address refused the key this turn carried (HTTP 401/403). It only means something for a key the person typed
+ * (a custom model): there is no sign-in to this harness to renew, only the key to change. The signals are structured, as in
+ * `isSignInFailure`: the ACP auth code, Claude's SDK error kind, or the HTTP status that Gugu's Codex bridge lifts to
+ * `data.httpStatusCode` (`withCodexHttpStatus`).
+ */
+export function isKeyRefusal(cause: SerializedError): boolean {
+  if (isAcpAuthRequired(cause)) return true;
+  const data = cause.data;
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return false;
+  const record = data as Record<string, unknown>;
+  if (record.httpStatusCode === 401 || record.httpStatusCode === 403) return true;
+  return record.errorKind === 'authentication_failed';
 }

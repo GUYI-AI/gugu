@@ -5,9 +5,12 @@ export * from './api/queries';
 export * from './api/runtime-contract';
 export * from './errors';
 export * from './models';
+export { flattenSelectOptions } from './models/select-options';
+export { withDeclaredCategories } from './reducer/config-derive';
 export * from './provider-session';
 export type * from './session-protocol';
 export { decodeSessionUpdate, decodeV2SessionUpdate, decodeConfigOptions, decodePermissionRequest } from './transport/decode';
+export { guguToolEvent, withGuguToolNames, type GuguToolSpelling } from './transport/gugu-tool-identity';
 export { serializePayload, projectToolContent } from './models/tool-payload';
 export { createToolCallItem } from './reducer/item-fold';
 export * from './reducer/index';
@@ -19,6 +22,8 @@ export {
   type RecentActionSummary,
 } from './recent-actions';
 export { runningBackgroundCommands, type RunningBackgroundCommand } from './background-commands';
-export { ACP_AUTH_REQUIRED_CODE, isSignInFailure } from './sign-in-failure';
+export { ACP_AUTH_REQUIRED_CODE, isAcpAuthRequired, isKeyRefusal, isSignInFailure, isCodexRefreshTokenRevoked } from './sign-in-failure';
+export { upstreamSaid } from './upstream-said';
+export { isSessionContextText, withoutSessionContext } from './session-context';
 export { createRequestActivity, type RequestActivityAgent } from './transport/request-activity';
 export { providerRejectedMissingSession } from './transport/missing-session';

@@ -1,18 +1,18 @@
-import { Archive, History, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpToLine, ChevronDown, ChevronUp, ExternalLink, FileDiff, Files, FolderOpen, FolderPlus, Globe, Library, MessageSquare, MessageSquarePlus, MessageSquareShare, Palette, Pin, RefreshCw, Settings, SquarePlus, SquareTerminal, Terminal, TextCursorInput, UserPlus, Users, Clock, type IconComponent } from '@/lib/icons'
-import { Columns2, GitPullRequest, PanelBottom, PanelRight } from 'lucide-react'
+import { Archive, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpToLine, ChevronDown, ChevronUp, ExternalLink, FileDiff, Files, FolderOpen, FolderPlus, Globe, Library, MessageSquare, MessageSquarePlus, MessageSquareShare, Palette, Pin, RefreshCw, Settings, SquareTerminal, Terminal, TextCursorInput, UserPlus, Users, Zap, Clock, type IconComponent } from '@/lib/icons'
+import { Columns2, GitPullRequest, PanelBottom, PanelRight } from '@/lib/icons'
 
 /**
  * Maps the string iconKey tokens defined in src/shared/commands.ts to their
  * IconComponent components. The shared layer stays free of renderer imports — it
  * stores only the string key, and the renderer resolves it here.
  */
-export const COMMAND_ICONS = {
+const COMMAND_ICONS = {
   settings: Settings,
   'folder-plus': FolderPlus,
-  history: History,
+  history: Archive,
   'folder-open': FolderOpen,
   library: Library,
-  'square-plus': SquarePlus,
+  bolt: Zap,
   'arrow-left': ArrowLeft,
   'arrow-right': ArrowRight,
   'message-square-plus': MessageSquarePlus,
@@ -41,8 +41,6 @@ export const COMMAND_ICONS = {
   'user-plus': UserPlus,
   clock: Clock,
 } satisfies Record<string, IconComponent>;
-
-export type CommandIconKey = keyof typeof COMMAND_ICONS;
 
 export function getCommandIcon(iconKey: string | undefined): IconComponent | undefined {
   if (!iconKey) return undefined;

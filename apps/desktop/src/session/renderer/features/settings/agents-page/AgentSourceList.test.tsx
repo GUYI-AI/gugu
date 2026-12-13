@@ -1,0 +1,147 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
+import type { HostDependencyInstallation } from '@renderer/lib/stores/use-agent-installation-statuses';
+import type { Installation } from '@shared/core/agents/agent-payload';
+import { AgentSourceList } from './AgentSourceList';
+
+let root: Root, container: HTMLDivElement;
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+  vi.unstubAllGlobals();
+});
+const program: Installation = {
+  id: '/bin/test-engine',
+  realpath: '/bin/test-engine',
+  pathEntry: '/bin/test-engine',
+  isActive: true,
+  manageable: false,
+  provenance: { kind: 'homebrew', confidence: 'confirmed' },
+  status: 'available',
+  version: '0.160.0',
+  latestVersion: '0.167.0',
+  updateAvailable: true
+};
+function vm(overrides: Partial<HostDependencyInstallation> = {}): HostDependencyInstallation {
+  return {
+    data: null,
+    installations: [],
+    used: undefined,
+    installProgress: null,
+    cancelInstall: vi.fn(async () => true),
+    status: 'missing',
+    isInstalling: false,
+    isUpdating: false,
+    isUninstalling: false,
+    lastInstallError: null,
+    lastUpdateError: null,
+    lastInstallSucceededAt: null,
+    statusFailure: null,
+    installingMethod: undefined,
+    installingRegistry: undefined,
+    updatingMethod: undefined,
+    uninstallingMethod: undefined,
+    install: vi.fn(async () => {}),
+    update: vi.fn(async () => {}),
+    uninstall: vi.fn(async () => {}),
+    setUsed: vi.fn(async () => {}),
+    refresh: vi.fn(async () => {}),
+    fetchLatestVersion: vi.fn(async () => {}),
+    probeOverride: vi.fn(async () => null),
+    ...overrides
+  };
+}
+async function render(model = vm(), local?: Installation, onUpdate?: () => void) {
+  const install = vi.fn();
+  await act(async () =>
+    root.render(
+      <SessionLocalizationProvider>
+        <AgentSourceList
+          vm={model}
+          agent={undefined}
+          inUse={local ? 'local' : null}
+          active={local}
+          local={local}
+          managed={undefined}
+          busy={model.isInstalling || model.isUpdating || model.isUninstalling}
+          hasUpdate={!!local?.updateAvailable}
+          onSelect={vi.fn()}
+          install={install}
+          upgrade={onUpdate ?? (local?.updateAvailable ? install : undefined)}
+        />
+      </SessionLocalizationProvider>
+    )
+  );
+  return install;
+}
+function button(label: string) {
+  return [...container.querySelectorAll('button')].find((el) => el.textContent === label)!;
+}
+it('offers installation when no program is installed', async () => {
+  const install = await render();
+  expect(container.textContent).toContain('Not installed');
+  expect(container.querySelector('[role="radiogroup"]')).toBeNull();
+  await act(async () => button('Install').click());
+  expect(install).toHaveBeenCalledOnce();
+});
+it('keeps progress and cancellation on the installation row and removes source selection while busy', async () => {
+  const model = vm({
+    isInstalling: true,
+    installProgress: {
+      providerId: 'codex',
+      phase: 'downloading',
+      bytesDone: 38,
+      bytesTotal: 100,
+      elapsedMs: 1000
+    }
+  });
+  await render(model);
+  expect(container.querySelector('[role="radiogroup"] input:enabled')).toBeNull();
+  expect(container.querySelector('[data-testid="install-progress-determinate"]')).not.toBeNull();
+  await act(async () => button('Cancel').click());
+  expect(model.cancelInstall).toHaveBeenCalledOnce();
+  expect(button('Cancel').disabled).toBe(true);
+});
+it('keeps an installation failure inline as the tool said it, with its log folded', async () => {
+  const cause = 'Failed to install http:gugu-agent@1: connection reset';
+  await render(
+    vm({ lastInstallError: { message: cause, diagnostic: 'WARN attempt 1 failed\nERROR ' + cause } })
+  );
+  expect(container.querySelector('[role="alert"] p')?.textContent).toBe(cause);
+  expect(container.querySelector('details pre')?.textContent).toBe('WARN attempt 1 failed\nERROR ' + cause);
+  expect(container.querySelector('details')?.open).toBe(false);
+  expect(button('Retry')).toBeDefined();
+});
+it('shows both versions and installs a managed copy instead of updating a user-owned binary', async () => {
+  const model = vm({ status: 'available', installations: [program] });
+  const install = await render(model, program);
+  const row = container.querySelector('[data-testid="agent-installation-row"]');
+  expect(row?.textContent).toContain('0.160.0');
+  expect(row?.textContent).toContain('0.167.0');
+  await act(async () => button('Upgrade').click());
+  expect(install).toHaveBeenCalledOnce();
+  expect(model.update).not.toHaveBeenCalled();
+  expect(model.uninstall).not.toHaveBeenCalled();
+});
+
+it('repairs the displayed installation failure when an older update failure also exists', async () => {
+  const update = vi.fn();
+  const install = await render(vm({ lastInstallError: { message: 'Installation failed', diagnostic: null }, lastUpdateError: { message: 'Old update failure', diagnostic: null } }), undefined, update);
+  await act(async () => button('Retry').click());
+  expect(install).toHaveBeenCalledOnce();
+  expect(update).not.toHaveBeenCalled();
+});
+it('does not label a missing recorded binary as a failed-to-start binary', async () => {
+  await render(vm(), { ...program, status: 'missing', version: null });
+  expect(container.querySelector('[data-testid="agent-installation-row"]')?.textContent).toContain('Not installed');
+  expect(container.textContent).not.toContain('Fails to start');
+});

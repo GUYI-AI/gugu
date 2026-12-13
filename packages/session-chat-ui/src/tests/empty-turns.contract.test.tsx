@@ -12,7 +12,7 @@ const empty = (id: string): TranscriptTurn => ({ id, seq: 0, initiator: 'agent',
   outcome: { kind: 'done' }, items: [{ kind: 'message', id: `${id}-silence`, seq: 0, role: 'assistant', text: '[NO_REPLY]' }],
 });
 function mount() {
-  const context = createChatContext();
+  const context = createChatContext({ locale: () => 'en-US' });
   context.setLayout({ preset: 'double', userGutter: 72, agentConversation: true });
   const state = createChatState(context);
   const host = document.createElement('div');
@@ -47,6 +47,16 @@ describe('historical empty turns across transcript tiers', () => {
     state.transcript.history.seed([empty('old'), empty('live')]);
     await until('the empty completed last turn is shown', () => !!head('live'));
     expect(head('old')).toBeNull();
+  });
+
+  it.each(['failed', 'unknown'] as const)('draws no reply line under a last message that never reached the agent (%s)', async state => {
+    const view = mount();
+    const lost: TranscriptTurn = { id: 'pending:lost:turn', seq: 1, initiator: 'user', startedAt: 5000,
+      items: [{ kind: 'message', id: 'lost', seq: 0, role: 'user', text: 'Are you there?' }] };
+    view.state.session.setPendingMessages([{ id: 'lost', text: 'Are you there?', sentAt: 5000, held: true, delivery: { state } }]);
+    view.state.transcript.history.seed([empty('old'), lost]);
+    await until('the message says it was not sent', () => !!view.host.textContent?.includes('Failed to send'));
+    expect(view.head(lost.id)).toBeNull();
   });
 
   it('keeps the day boundary when hiding the previous empty turn across tiers', async () => {

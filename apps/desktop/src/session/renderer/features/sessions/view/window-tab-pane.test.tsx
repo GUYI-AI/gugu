@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 // 一条会话在会话页里的那一份:ready ⇔ provisioned 且挂着工作区(闲置回收把它挂起成 unprovisioned、清掉工作区)。
-const store = vi.hoisted(() => ({ current: null as null | { state: string; workspaceId: string | null; viewModel: unknown } }));
+const store = vi.hoisted(() => ({ current: null as null | { state: string; workspaceId: string | null; viewModel: unknown; data: { projectId: string } } }));
 vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({
   getSessionPageStore: () => store.current ?? undefined,
   sessionViewKind: (s: { state: string } | undefined) => (!s ? 'missing' : s.state === 'provisioned' ? 'ready' : 'idle'),
@@ -25,10 +25,11 @@ vi.mock('@renderer/features/tabs/pane-content', async () => {
   };
 });
 vi.mock('@renderer/features/tabs/pane-context', () => ({ PaneProvider: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
-vi.mock('@renderer/app/aux-window-host', () => ({ auxLeadingReserve: () => 0, PutBackButton: () => null }));
+vi.mock('@renderer/app/aux-window-chrome', () => ({ auxLeadingReserve: () => 0 }));
 vi.mock('@renderer/lib/components/titlebar/shell-titlebar', () => ({ ShellTitlebarDragRegion: () => null }));
 vi.mock('../titlebar-actions', () => ({ TabBarActionRow: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock('../view/session-main-column', () => ({ SessionMainColumn: () => null }));
+vi.mock('../../live-window/DesktopLiveWindowHeader', () => ({ DesktopLiveWindowHeader: () => null }));
 vi.mock('../session-tab-registry', () => ({ sessionTabView: { TabLayoutProvider: ({ children }: { children: React.ReactNode }) => <>{children}</> } }));
 vi.mock('../use-cloud-computer-gate', () => ({ useCloudComputerGate: () => null }));
 vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({ remoteHostsStore: {} }));
@@ -56,7 +57,7 @@ describe('a tab opened in its own window, while its session leaves ready', () =>
     vi.stubGlobal('document', dom.window.document);
     const group = { pane: { tabOrder: ['t1'], reorderTabs: vi.fn() } };
     store.current = observable(
-      { state: 'provisioned', workspaceId: 'ws-1', viewModel: { paneLayout: { windowPanes: new Map([['pane-1', group]]) } } },
+      { state: 'provisioned', workspaceId: 'ws-1', data: { projectId: 'p' }, viewModel: { paneLayout: { windowPanes: new Map([['pane-1', group]]) } } },
       { viewModel: observable.ref }
     );
     root = createRoot(dom.window.document.getElementById('root')!);
@@ -82,7 +83,7 @@ describe('a tab opened in its own window, while its session leaves ready', () =>
       )
     ).not.toThrow();
     expect(query('tab-content')).toBeNull();
-    expect(query('loading')?.textContent).toBe('task.settingUpWorkspace');
+    expect(query('loading')?.textContent).toBe('session.settingUpWorkspace');
 
     act(() =>
       runInAction(() => {

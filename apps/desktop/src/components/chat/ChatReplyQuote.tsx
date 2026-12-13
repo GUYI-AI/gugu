@@ -1,12 +1,12 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Reply } from '@/lib/icons'
+import { PhoneChatReply, Reply } from '@/lib/icons'
 import { IconButton } from '../ui/IconButton'
 import { Popover } from '../ui/Popover'
 import { Tooltip } from '../ui/Tooltip'
 import './chat-reply-quote.css'
 
-export type ReplyQuoteDisclosure = { showMarker: boolean; mobile: boolean }
+export type ReplyQuoteDisclosure = { showMarker: boolean; mobile: boolean; phoneChat?: boolean }
 
 /** A reply target is disclosed only from its mark, never by hovering the whole message. */
 export function ChatReplyQuote({ disclosure, onJump, children }: {
@@ -16,9 +16,9 @@ export function ChatReplyQuote({ disclosure, onJump, children }: {
 }) {
   const { t } = useTranslation('messaging')
   if (!disclosure.showMarker) return null
-  const mark = <IconButton size="sm" className="gg-chat-reply-jump" aria-label={t('message.showQuoted')}
+  const mark = <IconButton size="sm" className="gg-chat-reply-jump" data-phone-chat-reply={disclosure.phoneChat || undefined} aria-label={t('message.showQuoted')}
     onClick={(event) => { event.stopPropagation(); if (!disclosure.mobile) onJump?.() }}>
-    <Reply aria-hidden />
+    {disclosure.phoneChat ? <PhoneChatReply aria-hidden /> : <Reply aria-hidden />}
   </IconButton>
   const preview = <div className="gg-chat-reply-preview">{children}</div>
   return <span className="gg-chat-reply-quote" data-chat-reply-quote data-marker="true" data-mobile={disclosure.mobile}>

@@ -11,19 +11,16 @@ import {
 } from '@renderer/features/sessions/session-view-context';
 import { rpc } from '@renderer/lib/ipc';
 import { pastePromptInjection } from '@renderer/lib/pty/prompt-injection';
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuTrigger,
-} from '@renderer/lib/ui/context-menu';
+import { ContextMenu, MenuItem } from '@/components/ui/Menu';
 import { AddContextPopover } from '../context-bar/add-context-popover';
 import { buildSessionContextActions, type ContextAction } from '../context-bar/context-actions';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
+import { Unknown } from '@/components/ui/Unknown';
 
 interface ContextBarProps {
   sessionId: string | undefined;
-  hideTrigger?: boolean;
+  /** null: not read yet. */
+  hideTrigger?: boolean | null;
   /** 同一行「添加上下文」左边的东西(这个任务的定时芯片)。这一行被隐藏时它自己撑起这一行,❌ 跟着消失。 */
   leading?: ReactNode;
 }
@@ -43,9 +40,6 @@ export const ContextBar = observer(function ContextBar({
   const session = getRegisteredSessionData(projectId, pageSessionId);
   const { value: promptLibrary, isSaving: isSavingPromptLibrary } = usePromptLibrary();
   const activeSession = sessionId ? sessions.ptySessions.get(sessionId) : undefined;
-  const activeSessionStore = sessionId
-    ? sessions.sessions.get(sessionId)
-    : undefined;
   const activeSessionId = activeSession?.ptySessionId;
   const canApplyContext = Boolean(activeSessionId);
   const hasSession = sessions.sessions.size > 0;
@@ -68,7 +62,6 @@ export const ContextBar = observer(function ContextBar({
     if (!activeSessionId || !text) return;
 
     await pastePromptInjection({
-      providerId: activeSessionStore?.data.providerId,
       text,
       forceBracketedPaste: true,
       sendInput: (data) => rpc.pty.sendInput(activeSessionId, data),
@@ -91,7 +84,7 @@ export const ContextBar = observer(function ContextBar({
       actions={hideTrigger ? popoverActions : actions}
       disabled={!canApplyContext || isSavingPromptLibrary}
       emptyMessage={canApplyContext ? undefined : translate('contextBar.noActiveSession')}
-      hideTrigger={hideTrigger}
+      hideTrigger={hideTrigger === true}
       hotkeyEnabled={hideTrigger ? true : undefined}
       isActivePane={isActivePane}
       onApplyAction={handleApplyAction}
@@ -100,8 +93,12 @@ export const ContextBar = observer(function ContextBar({
   );
 
   // h-8 = 这一行只有芯片时也和带「添加上下文」时一样高。
-  const rowClassName = 'flex h-8 w-full items-center justify-center gap-2 bg-background-secondary-1 px-4 pb-2';
+  const rowClassName = 'flex h-8 w-full items-center justify-center gap-2 bg-[var(--chat-bg)] px-4 pb-2';
   const leadingRow = leading ? <div className={rowClassName}>{leading}</div> : null;
+
+  if (hideTrigger === null) {
+    return hasVisibleContextBar || leading ? <div className={rowClassName}>{leading}<Unknown className="h-6 w-24" /></div> : null;
+  }
 
   if (hideTrigger) {
     return (
@@ -115,18 +112,18 @@ export const ContextBar = observer(function ContextBar({
   if (!hasVisibleContextBar) return leadingRow;
 
   return (
-    <ContextMenu open={menuOpen} onOpenChange={setMenuOpen}>
-      <ContextMenuTrigger>
+    <ContextMenu.Root open={menuOpen} onOpenChange={setMenuOpen}>
+      <ContextMenu.Trigger>
         <div className={rowClassName}>
           {leading}
           <div className="shrink-0">{contextPopover}</div>
         </div>
-      </ContextMenuTrigger>
-      <ContextMenuContent finalFocus={false}>
-        <ContextMenuItem disabled={isSavingInterfaceSettings} onClick={hideContextBar}>
+      </ContextMenu.Trigger>
+      <ContextMenu.Content finalFocus={false}>
+        <MenuItem disabled={isSavingInterfaceSettings} onClick={hideContextBar}>
           {translate('contextBar.hide')}
-        </ContextMenuItem>
-      </ContextMenuContent>
-    </ContextMenu>
+        </MenuItem>
+      </ContextMenu.Content>
+    </ContextMenu.Root>
   );
 });

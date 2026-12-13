@@ -13,6 +13,8 @@ const mocks = vi.hoisted(() => ({
   baseline: [] as SessionpageSessionSummary[],
   backgroundWatch: false,
   setBackgroundWatch: vi.fn(async (_label: string | null) => undefined),
+  subscribed: vi.fn(),
+  foreground: null as null | (() => void),
 }))
 
 // 提醒不该再碰提示条 —— 这个 mock 在这里是**探针**:它被调用一次就说明第二个通道又长回来了。
@@ -22,29 +24,41 @@ vi.mock('@/platform', () => ({
     get systemPermissions() { return mocks.systemPermissions },
     capabilities: { get backgroundWatch() { return mocks.backgroundWatch } },
     setBackgroundWatch: (label: string | null) => mocks.setBackgroundWatch(label),
-    subscribeAppForeground: () => () => undefined,
+    subscribeAppForeground: (callback: () => void) => {
+      mocks.foreground = callback
+      return () => { if (mocks.foreground === callback) mocks.foreground = null }
+    },
     showNotification: (...args: unknown[]) => mocks.showNotification(...args),
   },
 }))
 // 假宿主:订上那一刻推一份整的(协议 8);`mocks.onList` 再推一份整的(合并时整份就是它)。
-vi.mock('../../../apps/desktop/src/mobile/agent-watch/sessionpage-rpc', () => ({
+vi.mock('../../../apps/desktop/src/components/session-watch/sessionpage-rpc', () => ({
   subscribeSessionsList: async () => { mocks.onList?.({ sessions: mocks.baseline }) },
   unsubscribeSessionsList: async () => undefined,
   onLinkChange: () => () => undefined,
   onAgentIdentity: () => () => undefined,
   subscribeSessionsListEvents: (
-    _deviceId: string,
+    deviceId: string,
     subscriptionId: string,
     onEvent: (event: { subscriptionId: string; full: { projects: []; sessions: readonly SessionpageSessionSummary[] } }) => void,
   ) => {
+    mocks.subscribed(deviceId)
     mocks.onList = (result) => onEvent({ subscriptionId, full: { projects: [], sessions: result.sessions } })
     return () => undefined
   },
 }))
 
+const { writeDevicePreferences } = await import('../../../apps/desktop/src/lib/devicePreferences')
+
 const { useAgentWatchAlerts, useAgentWatchFocus } = await import('../../../apps/desktop/src/mobile/agent-watch/useAgentWatchAlerts')
 
 const device = { device_id: 'machine-1', is_online: true, capabilities: {} } as unknown as Device
+const READINGS: Record<string, SessionpageSessionSummary['status']> = {
+  working: { status: 'working', detail: 'running' },
+  idle: { status: 'idle', detail: null },
+  needs_approval: { status: 'needs_user', detail: 'approval' },
+  error: { status: 'error', detail: null },
+}
 const session = (agentStatus: string): SessionpageSessionSummary => ({
   conversationId: 'conversation-1',
   projectId: 'project-1',
@@ -52,6 +66,7 @@ const session = (agentStatus: string): SessionpageSessionSummary => ({
   harness: 'claude',
   runtime: 'acp',
   agentStatus,
+  status: READINGS[agentStatus],
   lastInteractedAt: '2026-09-15T00:00:00.000Z',
   supported: true,
 } as SessionpageSessionSummary)
@@ -61,14 +76,19 @@ function WatchingPage({ focus }: { focus: { deviceId: string; sessionId: string 
   useAgentWatchFocus(focus)
   return null
 }
-function Probe({ focus, page = true }: { focus: { deviceId: string; sessionId: string } | null; page?: boolean }) {
-  useAgentWatchAlerts([device])
+function Probe({ focus, page = true, devices = [device] }: {
+  focus: { deviceId: string; sessionId: string } | null
+  page?: boolean
+  devices?: readonly Device[]
+}) {
+  useAgentWatchAlerts(devices)
   return page ? createNode(WatchingPage, { focus }) : null
 }
 
 let harness: ReturnType<typeof createReactHarness>
 beforeEach(() => {
   harness = createReactHarness()
+  writeDevicePreferences({ chatSound: true })
   mocks.toast.mockReset()
   mocks.showNotification.mockReset().mockResolvedValue({ success: true, displayed: true })
   mocks.systemPermissions = ['notifications']
@@ -76,6 +96,8 @@ beforeEach(() => {
   mocks.baseline = [session('working')]
   mocks.backgroundWatch = false
   mocks.setBackgroundWatch.mockClear()
+  mocks.subscribed.mockClear()
+  mocks.foreground = null
 })
 afterEach(() => { harness.cleanup() })
 
@@ -114,6 +136,13 @@ describe('agent watch alert delivery', () => {
       expect(mocks.toast).not.toHaveBeenCalled()
     })
   }
+
+  it('follows the existing sound switch without suppressing the banner', async () => {
+    setVisibility('hidden')
+    writeDevicePreferences({ chatSound: false })
+    await mountAndAsk()
+    expect(mocks.showNotification).toHaveBeenCalledWith(expect.objectContaining({ silent: true }))
+  })
 
   it('a turn finishing or erroring is a state change and posts nothing (owner 10-30)', async () => {
     setVisibility('hidden')
@@ -159,5 +188,25 @@ describe('agent watch alert delivery', () => {
     expect(mocks.setBackgroundWatch.mock.calls.some((call) => call[0] === null), 'no tab switch may drop it').toBe(false)
     await harness.render(null)
     expect(mocks.setBackgroundWatch.mock.calls.at(-1)?.[0], 'logging out (root unmount) drops it').toBeNull()
+  })
+
+  it('keeps both online subscriptions when heartbeat order changes', async () => {
+    const second = { ...device, device_id: 'machine-2' }
+    await harness.render(createNode(Probe, { focus: null, devices: [device, second] }))
+    expect(mocks.subscribed.mock.calls).toEqual([['machine-1'], ['machine-2']])
+
+    await harness.render(createNode(Probe, { focus: null, devices: [second, device] }))
+    expect(mocks.subscribed.mock.calls).toEqual([['machine-1'], ['machine-2']])
+  })
+
+  it('reconnects on native foreground and releases that listener when the watch root unmounts', async () => {
+    await mount()
+    expect(mocks.subscribed.mock.calls).toEqual([['machine-1']])
+
+    await act(async () => { mocks.foreground?.() })
+    expect(mocks.subscribed.mock.calls).toEqual([['machine-1'], ['machine-1']])
+
+    await harness.render(null)
+    expect(mocks.foreground).toBeNull()
   })
 })

@@ -10,7 +10,7 @@
  *   createChatView(opts)   — per-mount DOM owner (virtualizer, scroll, scheduler).
  *
  * Quick start:
- *   const ctx  = createChatContext({ highlighter });
+ *   const ctx  = createChatContext({ locale, highlighter });
  *   const st   = createChatState(ctx);
  *   const view = createChatView({ context: ctx, state: st, parent, composer: 'slot' });
  *   st.transcript.history.seed(items);
@@ -24,15 +24,16 @@
 
 import './styles/global.css';
 import '@gugu/session-shared/animation-visibility.css';
+import '@gugu/session-shared/running-glyph.css';
 
 // ── Core API ──────────────────────────────────────────────────────────────────
 
 export { createChatContext } from './chat-context';
-export type { ChatContext, ChatContextOptions } from './chat-context';
+export type { ChatActor, ChatContext, ChatContextOptions } from './chat-context';
 export type { ChatTranslator, ChatTranslationSubscriber, ChatTranslationValues } from './localization';
 
 export { connectSession, createChatState, tailMode, pinTopMode } from './state/chat-state';
-export { pendingPromptTurn } from './state/pending-prompt';
+export { pendingPromptTurn, pendingPromptLanded } from './state/pending-prompt';
 export type {
   ChatState,
   ChatStateOptions,
@@ -40,12 +41,14 @@ export type {
   HeightmapStore,
   ChatSessionState,
   ChatSessionSnapshot,
+  FileReading,
   PendingPrompt,
   ConnectSessionSource,
   ConnectSessionOptions,
 } from './state/chat-state';
 
 export { createChatView } from './chat-view';
+export { mountRecordedFileDiff, type RecordedDiffAnnotationSlot } from './components/rows/tools/diff/recorded-file-diff';
 export { resolveConversationMessageReference } from './state/conversation-messages';
 export type {
   ChatView,
@@ -63,7 +66,6 @@ export type {
   ChatItem,
   ChatMessage,
   ChatAttachment,
-  ChatImageAttachment,
   ChatToolCall,
   ChatThinking,
   ChatFileOpToolCall,
@@ -72,7 +74,8 @@ export type {
   ChatResourceLink,
   ResourceTarget,
   OpenedOutput,
-  OpenedOutputItem,
+  TurnOutput,
+  TurnOutputsItem,
   ChatPlan,
   ChatPlanEntry,
   PlanEntryStatus,
@@ -87,6 +90,8 @@ export type {
   AcpPermissionRequest,
   PlanState,
   SessionPlans,
+  StartPhase,
+  StartWord,
 } from './model';
 
 // ── Transcript API ────────────────────────────────────────────────────────────
@@ -123,13 +128,14 @@ export type {
 
 // ── Command provider ──────────────────────────────────────────────────────────
 
-export type { CommandProvider, ChatCommandMeta } from './core/markdown/command-provider';
 
 // ── Commands + scroll helpers ─────────────────────────────────────────────────
 
 export { CHAT_VIEW_COMMANDS } from './commands';
+export type { ViewportProtection } from './core/viewport-protection';
 export type {
   ChatCommands,
+  RecordedFileChange,
   ChatViewCommand,
   ChatViewCommandId,
   ScrollToItemOptions,
@@ -143,6 +149,7 @@ export type {
  */
 export { collectSubagentRoster } from './lib/subagent-roster';
 export { formatElapsed } from './lib/format-elapsed';
+export { sessionFileChanges, type SessionFileChange } from './state/file-change-summary';
 export type { SubagentRosterEntry } from './lib/subagent-roster';
 
 /**

@@ -1,5 +1,6 @@
 import type { TerminalState } from '@gugu/session-core/acp/client';
 import type { DeliveryMessagePresentation } from '../state/delivery-presentation';
+import type { AgentActivityEvent, AgentActivityGroup } from '../state/agent-activity';
 /**
  * Render-unit primitives — the flat virtualization model.
  *
@@ -32,7 +33,7 @@ import type { DeliveryMessagePresentation } from '../state/delivery-presentation
 
 import type { Component } from 'solid-js';
 import type { ChatTranslator } from '@session-chat/localization';
-import type { AcpPermissionRequest, ChatItem, SessionPlans, SyntheticItem, SessionCondition } from '@session-chat/model';
+import type { AcpPermissionRequest, ChatItem, SessionPlans, SyntheticItem, SessionCondition, TurnProcessItem } from '@session-chat/model';
 import type { BackgroundTasks } from '@session-chat/state/chat-state';
 import type { ChatCaches } from './caches';
 import type { MeasureCtx, RenderCtx } from './define';
@@ -74,6 +75,7 @@ export type GroupRole = 'solo' | 'first' | 'middle' | 'last';
  * `chrome`    — optional group chrome carried from the ItemSegmenter, stamped
  *               by flatten(); undefined for solo legacy units.
  */
+
 export type RenderUnit<D = unknown> = {
   id: string;
   itemId: string;
@@ -83,12 +85,22 @@ export type RenderUnit<D = unknown> = {
   groupRole: GroupRole;
   gapBefore: number;
   chrome?: GroupChrome;
+  /** Visible rows of one speaker utterance share this key across transcript tiers. */
+  conversationUtterance?: string;
   /** Agent conversation block ownership; process steps and reply keep one chronological owner. */
   conversationProcessOwner?: string;
+  /** The paragraph (段落) this row draws part of, for render-verify (state/rv-marker.ts `ParagraphMarker`). */
+  rvParagraph?: { id: string; open: boolean };
   /** Nested measured rows owned by a bounded native viewport. */
   children?: readonly RenderUnit[];
   /** The fold toggles this unit is emitted behind, outermost first (set only under `revealAllFolds`). */
   folds?: readonly FoldGate[];
+  /** Flat children keep the original renderers/virtualization behind one activity header. */
+  activityFold?: string;
+  /** A row of the exchange that stays on screen while it is folded (a reply's outputs to the viewer): not behind its gate. */
+  activityPinned?: true;
+  activityEvent?: AgentActivityEvent;
+  activityGroup?: AgentActivityGroup;
 };
 
 /** A ViewState toggle and the value that must be stored for what sits behind it to be emitted. */
@@ -127,16 +139,31 @@ export type SegmentItem = ChatItem | SyntheticItem;
  * cheap even if called on every tick.
  */
 export type SegmentCtx = {
+  /** Live row presentation. A settled group receives separate, materialized structural inputs. */
+  rowPresentation?: SegmentCtx;
+  actor?: import('../chat-context').ChatContext['actor'];
+  chatName?: import('../chat-context').ChatContext['chatName'];
+  chatKind?: import('../chat-context').ChatContext['chatKind'];
+  viewerId?: string;
+  nativePublicationFailures?: ReadonlySet<string>;
   deliveredMessage?: (id: string) => DeliveryMessagePresentation | undefined;
+  /** A chat-folder file's pixel size, once its host has read it (`ChatState.session.setFolderFileSizes`). */
+  folderFileSize?: (itemId: string) => { width: number; height: number } | undefined;
   agentConversation?: boolean;
+  /** `ChatLayout.phone`. */
+  phone?: boolean;
   caches: ChatCaches;
   expanded: (id: string) => boolean;
   active: boolean;
+  /** These turns will not change again (the committed tier): work that depends on one turn alone is kept by turn object. */
+  settled?: boolean;
   /** Latest logical turn across committed and active tiers; its empty acknowledgement remains visible. */
   latestTurnId?: string;
   plan: () => SessionPlans | null;
   translate: ChatTranslator;
   pendingToolCallIds: () => Set<string>;
+  /** A running subagent's text so far, by its launch call; the card itself gets it only when it settles (#2500). */
+  liveSubagent?: (toolCallId: string) => { output?: string; reasoning?: string } | undefined;
   /** 这次调用正在等的那条审批请求（计划审批卡拿它画选项）；没在等 ⇒ undefined。 */
   permissionFor?: (toolCallId: string) => AcpPermissionRequest | undefined;
   terminalSnapshot: (terminalId: string) => TerminalState | null;
@@ -145,37 +172,19 @@ export type SegmentCtx = {
    * 只有**最后一档**（active 档）读它 —— 它是贴在列表末尾的一行，不是历史。
    */
   condition?: () => SessionCondition | null;
+  /** The pending prompt's session is still starting: its live line says so. */
+  pendingStarting?: () => TurnProcessItem['starting'];
   /**
    * 此刻还在跑的后台任务,连同那张单子展开着没有。同样只有**最后一档**读它 —— 它贴在列表末尾,不是历史。
    * 一条都没有 ⇒ null。
    */
   backgroundTasks?: () => (BackgroundTasks & { expanded: boolean }) | null;
-  /**
-   * 一轮的过程行折到一个 `turn-process` 头后面（#4874）。宿主按布局档位决定
-   * （Base 视图开、经典关）。
-   *
-   * ⚠️ 名字里没有 `settled`：**正在跑的那一轮也折**（#4981 #12）。上游
-   * `elements-tool-timeline` 的 `streaming` 是这条时间线自己的一个 prop —— 它在
-   * 整个回合期间都在，只是把标签从 `restingLabel`（N 步 · M 个文件）换成会微光的
-   * `activeLabel`（工作中）。owner 验收截图（2026-09-05）里正是相反的样子：上面
-   * 一摞折好的头，最底下吊着两行没人认领的裸工具行。
-   */
-  foldTurnProcess?: boolean;
   /** 某个 `turn-process` 头当前是否展开；缺省一律折叠。 */
   isTurnProcessExpanded?: (processId: string) => boolean;
+  /** 读者展开过的对话气泡(`conversationBubbleKey`);它下面的尾行有「收起全文」,决定下一行的间距。 */
+  isBubbleExpanded?: (bubbleKey: string) => boolean;
   /** Emit everything behind process headers and tool runs as if open (in-conversation find). */
   revealAllFolds?: boolean;
-  /**
-   * 用户在被停止的收尾行上按过「丢弃」。为 true 时这一轮**只留用户那条指令**，
-   * agent 写到一半的输出与收尾行本身都不再进入这一档 —— 上游 stopped-run 的 Discard
-   * 删掉的正是那条被取消的助手消息。
-   *
-   * ⚠️ 它记在**视图状态**里（与折叠同一套 per-id 开关），因此作用域是「这一次看」：
-   * 重开会话会从 provider 重放，那一轮会回来。这不是遗漏 —— ACP 里没有删除 turn 的动词
-   * （agent 面九个方法读过，`forkSession` 也只按会话整条分叉），所以任何本地实现都到不了
-   * 「模型也忘了」。上游的独立用法给的正是这个语义：discard = 把它从**你自己的列表**里拿掉。
-   */
-  isTurnDiscarded?: (turnId: string) => boolean;
 };
 
 // ── UnitDef ───────────────────────────────────────────────────────────────────
@@ -192,7 +201,7 @@ export type SegmentCtx = {
  *              cur.top) and assigns the result to the lower unit's `gapBefore`.
  *              Falls back to `density.turnGap` when absent. Turn boundaries
  *              resolve to 8px via the user message's margin (top: 8, bottom: 8).
- * `estimate` — O(1) height heuristic for off-screen units at setCount/prepend.
+ * `estimate` — O(1) height heuristic for off-screen units at setCount.
  *              Falls back to `genericEstimate` when omitted.
  * `measure`  — exact height (px); called only for visible units.
  *              Returns a number — no Measured<L> tree.
@@ -235,11 +244,6 @@ export function defineUnit<D, V extends Record<string, number> = {}>(
   return def;
 }
 
-/** Identity factory for ItemSegmenter — enables TypeScript inference. */
-export function defineSegmenter(seg: ItemSegmenter): ItemSegmenter {
-  return seg;
-}
-
 // ── unit() helper ─────────────────────────────────────────────────────────────
 
 /**
@@ -267,6 +271,33 @@ export function unit<D>(
     groupRole: 'solo',
     gapBefore: opts.gapBefore ?? 0,
   };
+}
+
+type Projection = { field: string; read: (...args: never[]) => unknown; inputs: readonly unknown[] };
+const projections = new WeakMap<object, Projection>();
+
+/** A displayed value shared by the renderer, measurement and find. Its inputs can be compared without reading it. */
+export function presentedField<T extends object, K extends keyof T & string, A extends unknown[]>(
+  record: T, field: K, read: (...args: A) => T[K], args: A, inputs: readonly unknown[] = args,
+): T {
+  Object.defineProperty(record, field, { enumerable: true, configurable: true, get: () => read(...args) });
+  projections.set(record, { field, read, inputs });
+  return record;
+}
+
+export function projectedToolUnit<T extends SegmentItem, D>(kind: string, source: T, read: (source: T, ctx: SegmentCtx) => D, ctx: SegmentCtx): RenderUnit<D> {
+  const presentation = ctx.rowPresentation ?? ctx;
+  return presentedField(unit<D>(kind, source, undefined as D, { key: 'self' }), 'data', read, [source, presentation], [source, presentation.caches]);
+}
+
+/** Preserve row-scoped reads when adding layout metadata. */
+export function withUnitFields<T extends object>(record: T, fields: Partial<T>): T {
+  const projection = projections.get(record);
+  if (!projection) return { ...record, ...fields };
+  const result = Object.defineProperties({}, Object.getOwnPropertyDescriptors(record)) as T;
+  Object.assign(result, fields);
+  projections.set(result, projection);
+  return result;
 }
 
 // ── unitReservedHeight ────────────────────────────────────────────────────────
@@ -318,4 +349,47 @@ export function unitContainsItem(unit: RenderUnit | undefined, id: string): bool
 export function* unitItemIds(unit: RenderUnit): IterableIterator<string> {
   yield unit.itemId;
   for (const child of unit.children ?? []) yield* unitItemIds(child);
+}
+
+/**
+ * @@@stable-active-units — the running turn is segmented again on every update, so every unit comes out as a new object.
+ * Keyed lists (`<For>`) remount on identity, and an update would rebuild and re-measure every step of the turn: per
+ * update O(steps), per turn O(steps²) (a long live turn froze the renderer). A unit whose content did not change keeps
+ * the previous tick's object, so only the units that changed move. Nested `children` are kept first, in place (they
+ * are this tick's fresh arrays), so an unchanged step inside a growing step list keeps its object too.
+ */
+export function keepUnchangedUnits(previous: readonly RenderUnit[], next: RenderUnit[]): RenderUnit[] {
+  if (previous.length === 0) return next;
+  const before = new Map<string, RenderUnit>();
+  const index = (units: readonly RenderUnit[]) => {
+    for (const unit of units) {
+      before.set(unit.id, unit);
+      if (unit.children) index(unit.children);
+    }
+  };
+  index(previous);
+  const keep = (unit: RenderUnit): RenderUnit => {
+    const old = before.get(unit.id);
+    if (old === unit) return old;
+    if (unit.children) {
+      const children = unit.children as RenderUnit[];
+      for (let i = 0; i < children.length; i++) children[i] = keep(children[i]);
+    }
+    return old && sameValue(old, unit) ? old : unit;
+  };
+  return next.map(keep);
+}
+
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null || Array.isArray(a) !== Array.isArray(b)) return false;
+  // Opaque values (Maps, dates, host objects) only match by identity.
+  if (!Array.isArray(a) && (Object.getPrototypeOf(a) !== Object.prototype || Object.getPrototypeOf(b) !== Object.prototype)) return false;
+  const left = projections.get(a), right = projections.get(b);
+  if (left || right) {
+    if (!left || !right || left.field !== right.field || left.read !== right.read || !sameValue(left.inputs, right.inputs)) return false;
+  }
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  return keys.every((key) => Object.hasOwn(b, key) && ((left && key === left.field) || sameValue((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key])));
 }

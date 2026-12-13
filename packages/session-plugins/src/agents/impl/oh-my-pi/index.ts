@@ -15,7 +15,7 @@ import {
 const OH_MY_PI_EXTENSION_PATH = '.omp/extensions/gugu-hook.ts';
 const OH_MY_PI_EXTENSION_ARG = `./${OH_MY_PI_EXTENSION_PATH}`;
 
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'oh-my-pi',
     name: 'Oh My Pi',
@@ -113,10 +113,3 @@ export const provider = registerPluginBehavior(plugin, {
     legacyRelativePaths: ['.omp/extensions/emdash-hook.ts'],
   }),
 });
-
-export {
-  OH_MY_PI_ACP_SOURCE,
-  OH_MY_PI_ACP_VERSION,
-  materializeOhMyPiSessionBundle,
-  ohMyPiSessionBundleDescriptor,
-} from './session-bundle';

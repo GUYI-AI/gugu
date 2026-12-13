@@ -5,8 +5,10 @@
  * Pure TypeScript — no remark/unified dependencies.
  */
 
-/** Discriminator for the three inline-chip syntax forms. */
-export type MentionSyntax = 'at-bare' | 'at-bracket' | 'slash';
+import { bracketedMention } from '@gugu/core/shared/markdownLiteral';
+
+/** Discriminator for the two inline-chip syntax forms. */
+export type MentionSyntax = 'at-bare' | 'at-bracket';
 
 /** Semantic category for a mention, mirrors the composer's MentionKind. */
 export type MentionKind = 'file' | 'issue' | 'symbol' | 'custom';
@@ -22,18 +24,6 @@ export type MentionKind = 'file' | 'issue' | 'symbol' | 'custom';
  * Use as: `new RegExp(AT_BARE_PATTERN, 'g')`
  */
 export const AT_BARE_PATTERN = String.raw`@((?:[\w/\-:()]|\.(?=[\w/\-:()]))+)`;
-
-/**
- * Pattern source for /-command tokens.
- *
- * Matches only at line start or after whitespace to avoid matching path
- * separators and URLs (e.g. path/to/file, https://example.com/path).
- *
- * Examples matched: /web  /search-files  /explain
- *
- * Use as: `new RegExp(SLASH_PATTERN, 'g')`
- */
-export const SLASH_PATTERN = String.raw`(?:^|(?<=\s))\/([\w-]+)`;
 
 const WINDOWS_DRIVE_PATH = /^[A-Za-z]:[\\/]/;
 
@@ -139,16 +129,45 @@ function findClosingParen(line: string, start: number): number {
 }
 
 /**
- * Characters that require an angle-bracket URL destination in CommonMark.
- * Bare link destinations forbid spaces and unbalanced parentheses.
+ * A draft's words, then its pills: a line apart, or a blank line when the words end in a `> ` quote — a quote's
+ * last line would otherwise run on into the pills and take them in.
  */
-const NEEDS_ANGLE = /[\s()]/;
+export function draftWithPills(text: string, pills: string): string {
+  if (!text || !pills) return text || pills;
+  return `${text}${/(^|\n)>[^\n]*$/.test(text) ? '\n\n' : '\n'}${pills}`;
+}
 
 /**
- * A label inside `@[…]`: a lone `]` ends the link text and the whole mention is lost (App 引用 pill 实测 10-14: `a]b`,
- * `图 2]` drew no pill at all), so brackets and backslashes are escaped; remark reads the label back unescaped.
+ * A cite of working-copy files, as an App's draft names them (`refs`): its words (a note the App wrote, if any), then one
+ * @file pill per ref, named by the file and its place (`a.md (Lines 3–4)`). The pill's link is where the cited lines are
+ * read; the picked words are not repeated beside it. The Files App's cite and the host's file preview both come here.
  */
-const bracketLabel = (label: string) => label.replace(/[\\[\]]/g, (c) => `\\${c}`);
+export function fileCiteDraft(words: string, refs: readonly { file: { id: string }; label?: unknown }[]): string {
+  return fileCite(words, refs).draft;
+}
+
+/** The same cite in its parts too, for a host that shows it before sending: the draft, and each pill's label. */
+export function fileCite(words: string, refs: readonly { file: { id: string }; label?: unknown }[]): { draft: string; pills: string[] } {
+  return pillCite(words, refs.map(({ file, label }) => {
+    const name = file.id.replace(/\\/g, '/').split('/').pop() ?? file.id;
+    return { label: typeof label === 'string' && label ? `${name} (${label})` : name, target: file.id };
+  }));
+}
+
+/** A cite whose pills are already named and pointed (a chat folder's files: the folder's name, a `gugu-file://` link). */
+export function pillCite(words: string, pills: readonly { label: string; target: string }[]): { draft: string; pills: string[] } {
+  return { draft: draftWithPills(words.trim(), pills.map(pill => stringifyMention({ ...pill, kind: 'file' })).join(' ')), pills: pills.map(pill => pill.label) };
+}
+
+/**
+ * A file pill's label read back as `fileCite` wrote it: the name, then its place (` (Lines 3–4)`, or ` · 第 4 行` in older
+ * messages), the place with its leading space. Every pill that draws a file label cuts it here, so a long name gives way
+ * and the place stays whole. A place is the bracket pair that ends the label; a bracket inside a name ends in its extension.
+ */
+export function fileLabelParts(label: string): { name: string; place: string } {
+  const cut = / \([^()]+\)$/.exec(label)?.index ?? label.indexOf(' · ');
+  return cut > 0 ? { name: label.slice(0, cut), place: label.slice(cut) } : { name: label, place: '' };
+}
 
 /**
  * Produce the canonical text form of a mention for use as the serialized
@@ -169,13 +188,25 @@ export function stringifyMention(m: {
   target?: string;
   kind: MentionKind | null;
 }): string {
-  if (m.kind === 'custom' && m.target && m.target !== m.label) {
-    const dest = NEEDS_ANGLE.test(m.target) ? `<${m.target}>` : m.target;
-    return `@[${bracketLabel(m.label)}](${dest})`;
-  }
-  if ((m.kind === 'file' || m.kind === 'issue') && m.target) {
-    const dest = NEEDS_ANGLE.test(m.target) ? `<${m.target}>` : m.target;
-    return `@[${bracketLabel(m.label)}](${dest})`;
+  if (m.target && (m.kind === 'file' || m.kind === 'issue' || (m.kind === 'custom' && m.target !== m.label))) {
+    return bracketedMention(m.label, m.target);
   }
   return `@${m.target ?? m.label}`;
+}
+
+// CJK sentence punctuation ends a bare URL: GFM autolinks would otherwise swallow `。` / `，` into the link.
+export const CJK_URL_STOPS = new Set('。．，、？！：；（）【】「」『』〈〉《》');
+/**
+ * Any gugu scheme as written in text — gugu-file / gugu-chat / gugu-widget, and a build's own (`gugu://session/<id>`, …).
+ * Which of them is a link is parseGuguLink's call alone; no list of kinds is kept here.
+ */
+export const GUGU_SCHEME = String.raw`gugu(?:-[a-z0-9-]+)?:\/\/`;
+/** gugu's own links as an agent writes them bare. */
+export const GUGU_LINK_IN_TEXT = new RegExp(String.raw`${GUGU_SCHEME}[^\s()[\]<>"'\x60]+`, 'gi');
+
+/** The raw URL's end according to the sent-message grammar; the suffix stays prose. */
+export function trimBareGuguLink(text: string): string {
+  const chars = [...text];
+  const stop = chars.findIndex((ch) => CJK_URL_STOPS.has(ch));
+  return (stop < 0 ? text : chars.slice(0, stop).join('')).replace(/[.,:;!?]+$/, '');
 }

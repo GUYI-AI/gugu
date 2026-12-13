@@ -1,4 +1,4 @@
-import { mkdir, readFile } from 'node:fs/promises'
+import { mkdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   DEFAULT_AGENT_TYPE,
@@ -8,6 +8,7 @@ import {
 } from '../../agentTypes'
 import { atomicWriteText, ensureStateDirs, stateDir } from './paths'
 import { acquireStateLock } from './fileLocks'
+import { archiveAgentRecord } from './agentOwner'
 
 export { DEFAULT_AGENT_TYPE, normalizeAgentType, VALID_AGENT_TYPES, type AgentType }
 
@@ -25,7 +26,6 @@ export interface LocalAgentRecord {
 }
 
 export interface LocalAgentUpdate {
-  name?: string | null
   agent_type?: string | null
   path?: string | null
   gugu_user_id?: string | null
@@ -73,12 +73,46 @@ async function loadAgentsPayload(env: NodeJS.ProcessEnv = process.env): Promise<
   }
 }
 
+/**
+ * Readers share one parse of the roster per file version: on a machine with many agents the file is large, and
+ * `listAgents` sits under every per-session identity lookup. The version is the file's inode, size and mtime — writes
+ * from any process (atomic rename) change it. The records are shared by every reader until then, so readers don't
+ * mutate them; writers (under the lock) read their own copy with loadAgentsPayload.
+ */
+let rosterCache: { file: string; version: string; agents: Promise<readonly LocalAgentRecord[]> } | null = null
+
+async function readRoster(env: NodeJS.ProcessEnv): Promise<readonly LocalAgentRecord[]> {
+  const file = agentsFile(env)
+  const info = await stat(file).catch((err: unknown) => {
+    if (err instanceof Error && 'code' in err && err.code === 'ENOENT') return null
+    throw err
+  })
+  if (!info) return []
+  const version = `${info.ino}:${info.size}:${info.mtimeMs}`
+  if (rosterCache?.file !== file || rosterCache.version !== version) {
+    const agents = loadAgentsPayload(env).then((payload) => payload.agents)
+    rosterCache = { file, version, agents }
+    agents.catch(() => { if (rosterCache?.agents === agents) rosterCache = null })
+  }
+  return rosterCache.agents
+}
+
+type AgentsSavedListener = (agents: readonly LocalAgentRecord[]) => void
+const agentsSavedListeners = new Set<AgentsSavedListener>()
+
+/** Every roster write lands here; projections of the roster (task names) rebuild from it. */
+export function onAgentsSaved(listener: AgentsSavedListener): () => void {
+  agentsSavedListeners.add(listener)
+  return () => { agentsSavedListeners.delete(listener) }
+}
+
 async function saveAgentsPayload(
   payload: AgentsPayload,
   env: NodeJS.ProcessEnv = process.env
 ): Promise<void> {
   await ensureStateDirs(env)
   await atomicWriteText(agentsFile(env), JSON.stringify(payload, null, 2))
+  for (const listener of agentsSavedListeners) listener(payload.agents)
 }
 
 async function acquireAgentsLock(env: NodeJS.ProcessEnv): Promise<() => Promise<void>> {
@@ -92,7 +126,7 @@ export async function listAgents(
   env: NodeJS.ProcessEnv = process.env,
   options: { includeGuests?: boolean } = {}
 ): Promise<LocalAgentRecord[]> {
-  const all = (await loadAgentsPayload(env)).agents
+  const all = await readRoster(env)
   // By default, exclude guest records (status='guest', no gugu_user_id) so callers that iterate
   // over real agents are never surprised by unactivated placeholders. Pass includeGuests:true
   // for paths that explicitly need to see or manage guest records.
@@ -110,7 +144,7 @@ export async function listAgents(
  */
 export type AgentSelector = { guguUserId: string } | { providerSessionId: string }
 
-export function agentMatchesSelector(agent: LocalAgentRecord, selector: AgentSelector): boolean {
+function agentMatchesSelector(agent: LocalAgentRecord, selector: AgentSelector): boolean {
   if ('guguUserId' in selector) {
     return Boolean(selector.guguUserId) && agent.gugu_user_id === selector.guguUserId
   }
@@ -189,9 +223,6 @@ export async function updateAgent(
       if (key === 'agent_type') {
         rejectNullRequiredAgentField(key, value)
         agent.agent_type = normalizeAgentType(String(value))
-      } else if (key === 'name') {
-        rejectNullRequiredAgentField(key, value)
-        agent.name = String(value)
       } else if (key === 'path') {
         rejectNullRequiredAgentField(key, value)
         agent.path = String(value)
@@ -213,6 +244,44 @@ export async function updateAgent(
     }
     await saveAgentsPayload(payload, env)
     return agent
+  } finally {
+    await release()
+  }
+}
+
+/**
+ * The only writer of an agent's name on the roster (the local mirror of its identity name).
+ * - `local`: renamed on this device; pending until published.
+ * - `published`: the cloud accepted `name`; clears pending if the name is still the one published.
+ * - `cloud`: the cloud identity's name observed (another device, provisioning, refusal); never
+ *   replaces a pending local name.
+ * Returns whether the stored name changed.
+ */
+export async function writeAgentName(
+  guguUserId: string,
+  name: string,
+  origin: 'local' | 'published' | 'cloud',
+  env: NodeJS.ProcessEnv = process.env
+): Promise<boolean> {
+  const next = name.trim()
+  if (!next) throw new Error(`Agent '${guguUserId}' cannot be given an empty name`)
+  const release = await acquireAgentsLock(env)
+  try {
+    const payload = await loadAgentsPayload(env)
+    const agent = payload.agents.find((item) => item.gugu_user_id === guguUserId)
+    if (!agent) throw new Error(`Agent '${guguUserId}' does not exist`)
+    const pending = agent.cache?.name_pending === true
+    if (origin === 'cloud' && pending) return false
+    if (origin === 'published' && agent.name !== next) return false
+    const before = agent.name
+    agent.name = origin === 'published' ? agent.name : next
+    const cache = { ...(agent.cache ?? {}) }
+    if (origin === 'local') cache.name_pending = true
+    else delete cache.name_pending
+    agent.cache = cache
+    if (before === agent.name && pending === (cache.name_pending === true)) return false
+    await saveAgentsPayload(payload, env)
+    return before !== agent.name
   } finally {
     await release()
   }
@@ -242,6 +311,34 @@ export async function removeAgents(
     payload.agents = payload.agents.filter((agent) => !match(agent))
     await saveAgentsPayload(payload, env)
     return removed
+  } finally {
+    await release()
+  }
+}
+
+/** Archive matching roster rows under the existing roster lock, retaining their bindings. */
+export async function archiveAgents(match: (agent: LocalAgentRecord) => boolean, env: NodeJS.ProcessEnv = process.env): Promise<LocalAgentRecord[]> {
+  const release = await acquireAgentsLock(env)
+  try {
+    const payload = await loadAgentsPayload(env)
+    const archived = payload.agents.filter((agent) => agent.status !== 'archived' && match(agent))
+    for (const agent of archived) archiveAgentRecord(agent)
+    if (archived.length) await saveAgentsPayload(payload, env)
+    return archived
+  } finally {
+    await release()
+  }
+}
+
+/** Return matching archived roster rows to idle under the roster lock: the restore counterpart of archiveAgents. */
+export async function restoreArchivedAgents(match: (agent: LocalAgentRecord) => boolean, env: NodeJS.ProcessEnv = process.env): Promise<LocalAgentRecord[]> {
+  const release = await acquireAgentsLock(env)
+  try {
+    const payload = await loadAgentsPayload(env)
+    const restored = payload.agents.filter((agent) => agent.status === 'archived' && match(agent))
+    for (const agent of restored) agent.status = 'idle'
+    if (restored.length) await saveAgentsPayload(payload, env)
+    return restored
   } finally {
     await release()
   }

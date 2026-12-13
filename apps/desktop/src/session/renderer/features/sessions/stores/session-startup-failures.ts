@@ -1,9 +1,9 @@
 // 会话启动失败账本 —— 「这条会话的 hydrate 以什么理由停在了失败态」在 renderer 侧的唯一记录处(#4602)。
 //
-// 为什么不是一条 toast:sonner 的 <Toaster/> 只挂在会话页 Workspace 根上,而对话页「新建 Agent」时
-// 这棵树渲染的是 composer 根、用户切走 tab 时又是 display-hidden。toast 发进一棵没人看的树,等于没发 ——
-// 用户面对一个既不回复也不报错的私聊。所以失败事实先写进这份账本,任务页内容区那一格与对话页的 DM 横幅
-// 都只是它的读者;谁在场谁显示,❌ 不由发失败的一方猜用户在哪。两个读者说同一句(`describe`,#7103)。
+// 为什么不是一条全局提示:启动失败是**这条会话**的状态,不是一件全局的事 —— 它该显示在这条会话所在的地方,
+// 而用户此刻在不在那儿、在哪一面(任务页、对话页的 DM),发失败的一方不知道。所以失败事实先写进这份账本,
+// 任务页内容区那一格与对话页的 DM 横幅都只是它的读者;谁在场谁显示,❌ 不由发失败的一方猜用户在哪。
+// 两个读者说同一句(`describe`,#7103)。
 //
 // 与主进程 durable 状态的关系:startSession 的 try 内失败(POST /session 超时、没有该腿的物化器、grant
 // 持有人不符…)主进程会经 emitSessionSpawnFailure 落 agent_status='error'(侧栏失败标记),但那份投影
@@ -15,7 +15,7 @@
 // AcpChatStore.loadError,不经本账本。
 //
 // 跨 bundle:gugu 主渲染层与本页是同一文档里的两棵 React 树、两份 module graph,module 级单例跨不过去。
-// 出口沿用既有做法 —— 一个 window 全局适配对象(与 __GUGU_CREATE_CONTEXT__ / __EMDASH_SET_EMBED_VIEW__
+// 出口沿用既有做法 —— 一个 window 全局适配对象(与 __EMDASH_SET_EMBED_VIEW__
 // 同一种边界),由 embedded.tsx 在**每次**入口求值时装上(热更新会重新求值入口模块,装晚了就会指向上一份
 // module 实例的空 Map);独立打开的 session-embedded.html 不装,账本照常工作。
 //
@@ -43,7 +43,7 @@ export interface SessionStartupFailure {
 type Entry = SessionStartupFailure & { retry: () => void };
 
 /** 交给另一棵树读的那一面:只读快照 + 订阅 + 重试。写入口不出边界。 */
-export interface SessionStartupFailureBridge {
+interface SessionStartupFailureBridge {
   snapshot(): readonly SessionStartupFailure[];
   subscribe(listener: () => void): () => void;
   /** Rehydrate; false means the entry disappeared during a legitimate race. */
@@ -52,7 +52,7 @@ export interface SessionStartupFailureBridge {
   describe(message: string, origin?: 'gugu'): { text: string; retryable: boolean };
 }
 
-export const SESSION_STARTUP_FAILURE_BRIDGE_KEY = '__EMDASH_SESSION_STARTUP_FAILURES__';
+const SESSION_STARTUP_FAILURE_BRIDGE_KEY = '__EMDASH_SESSION_STARTUP_FAILURES__';
 
 const entries = new Map<string, Entry>();
 const listeners = new Set<() => void>();
@@ -114,7 +114,7 @@ export const sessionStartupFailures = {
   },
 };
 
-export const sessionStartupFailureBridge: SessionStartupFailureBridge = {
+const sessionStartupFailureBridge: SessionStartupFailureBridge = {
   snapshot: sessionStartupFailures.snapshot,
   subscribe: sessionStartupFailures.subscribe,
   retry: sessionStartupFailures.retry,

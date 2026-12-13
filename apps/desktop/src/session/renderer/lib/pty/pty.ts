@@ -5,7 +5,7 @@ import type { WebLinksAddon } from '@xterm/addon-web-links';
 import type { WebglAddon } from '@xterm/addon-webgl';
 import type { ITerminalOptions, Terminal } from '@xterm/xterm';
 import { events, rpc } from '@renderer/lib/ipc';
-import { confirmOpenExternalLink } from '@renderer/lib/open-external-link';
+import { openWebLink, webLinkTarget } from '@renderer/lib/open-web-link';
 import { cssColorToHex, cssVar } from '@renderer/utils/cssVars';
 import { log } from '@renderer/utils/logger';
 import { ptyDataChannel } from '@shared/core/pty/ptyEvents';
@@ -48,8 +48,8 @@ export const TERMINAL_PADDING_PX = 8;
  * 几十上百像素,上屏后还停在那里。clip 不可滚,浏览器无从滚它。拼音浮层本身怎么摆见 composition-fit.ts。
  */
 export const TERMINAL_CONTAINER_OVERFLOW = 'clip';
-export const TERMINAL_LINE_HEIGHT = 1.2;
-export const TERMINAL_LETTER_SPACING = 0;
+const TERMINAL_LINE_HEIGHT = 1.2;
+const TERMINAL_LETTER_SPACING = 0;
 
 /**
  * 字色与底色太接近时,xterm 把字自动调深/调浅到这个对比度(WCAG 公式,1 = 不调)。
@@ -97,12 +97,25 @@ export function readXtermCssVars(): ITerminalOptions['theme'] {
   };
 }
 
-export function buildTheme(theme?: SessionTheme): ITerminalOptions['theme'] {
+function buildTheme(theme?: SessionTheme): ITerminalOptions['theme'] {
   const resolved = readXtermCssVars();
   for (const [key, cssVarName] of Object.entries(theme?.override ?? {})) {
     (resolved as Record<string, string>)[key] = cssColorToHex(cssVar(cssVarName));
   }
   return resolved;
+}
+
+/**
+ * App 主题下终端的默认字色 / 底色报给宿主,主进程的屏幕拿它应答 OSC 10/11(@@@color-report,pty-screen.ts)。
+ * 主题提供者挂上 / 换主题时报,每个终端建起来时也报一次(挂上那一刻样式可能还没就位:变量为空就不报,❌ 报黑色)。
+ */
+function reportTerminalColors(): void {
+  if (!cssVar('--xterm-fg') || !cssVar('--xterm-bg')) return;
+  const { foreground, background } = buildTheme() ?? {};
+  if (!foreground || !background) return;
+  void rpc.pty.setReportColors({ foreground, background }).then((result) => {
+    if (!result.success) log.warn('pty: session host rejected terminal colors', { error: result.error });
+  }, (error: unknown) => log.warn('pty: failed to report terminal colors', { error: String(error) }));
 }
 
 // @@@xterm-on-demand — xterm 随第一个终端加载，不随应用启动加载。这个文件经任务页的 store 链静态可达，
@@ -194,6 +207,8 @@ export class FrontendPty {
   /** 挂在界面上没有(mount / unmount),以及所在的页露没露着(setShown)。两者都成立才用 WebGL。 */
   private mounted = false;
   private shown = true;
+  /** The pane measured this terminal's grid, or (undefined) gave up measuring: TerminalManagerStore.createTerminal starts a new shell on it. */
+  onGridMeasured: ((dims?: { cols: number; rows: number }) => void) | null = null;
   /** Last { cols, rows } sent to rpc.pty.resize(). Used by PaneSizingContext to skip redundant IPC calls. */
   lastSentDims: { cols: number; rows: number } | null = null;
   /**
@@ -259,11 +274,9 @@ export class FrontendPty {
       allowProposedApi: true,
       scrollOnUserInput: false,
       linkHandler: {
-        activate: (_event: MouseEvent, text: string) => {
-          if (!isPrimaryMouseButton(_event)) return;
-          confirmOpenExternalLink(text, (error) => {
-            log.warn('FrontendPty: failed to open external link', { text, error });
-          });
+        activate: (event: MouseEvent, text: string) => {
+          if (!isPrimaryMouseButton(event)) return;
+          openWebLink(text, webLinkTarget(event));
         },
       },
       theme: buildTheme(theme),
@@ -273,7 +286,7 @@ export class FrontendPty {
     const webLinksAddon = new lib.WebLinksAddon((event, uri) => {
       if (!isPrimaryMouseButton(event)) return;
       event.preventDefault();
-      confirmOpenExternalLink(uri);
+      openWebLink(uri, webLinkTarget(event));
     });
 
     this.terminal.loadAddon(webLinksAddon);
@@ -304,19 +317,26 @@ export class FrontendPty {
     this.terminal.parser.registerCsiHandler({ intermediates: '$', final: 'p' }, replyDecrqm(''));
     this.terminal.parser.registerCsiHandler({ prefix: '?', intermediates: '$', final: 'p' }, replyDecrqm('?'));
 
+    // @@@color-report — 默认字色 / 底色的查询(OSC 10/11 `?`)由主进程那块屏幕当场应答(pty-screen.ts),这里只吞掉。
+    // 这里再答一份,就是经 IPC、排在界面主线程上的那份迟到的应答,会作为按键落进 TUI 的输入框。
+    for (const ident of [10, 11]) {
+      this.terminal.parser.registerOscHandler(ident, (data) => data === '?');
+    }
+    reportTerminalColors();
+
     this.terminal.parser.registerOscHandler(52, (data) => {
       const text = decodeOsc52ClipboardData(data);
       if (text === null) return false;
 
       void rpc.app.clipboardWriteText(text).catch((error) => {
         log.error('FrontendPty: failed to write OSC 52 clipboard payload', { error });
-        toast({ title: translateSessionMessage('task.copyFailed'), description: messageForUser(error), tier: 'error' });
+        toast({ title: translateSessionMessage('session.copyFailed'), description: messageForUser(error), tier: 'error' });
       });
       return true;
     });
 
-    // xterm emits terminal protocol replies (OSC color reports, cursor position,
-    // device attributes) through onData. Agent TUIs query these during startup,
+    // xterm emits terminal protocol replies (cursor position, device attributes)
+    // through onData; color reports come from the main-process screen (@@@color-report). Agent TUIs query these during startup,
     // before the visible pane mounts and installs its keyboard handler.
     this.inputDisposable = this.terminal.onData((data) => {
       if (this.replayingHistory) return;
@@ -576,7 +596,7 @@ export class FrontendPty {
   }
 
   /**
-   * 所在的页还在不在屏幕上。任务页会把最近开过的几页留着不卸(recent-session-pages,藏起来时 PageShownContext 为 false)。
+   * 所在的页还在不在屏幕上。任务页会把最近开过的几页留着不卸(recent-session-pages,藏起来时 SurfaceShownContext 为 false)。
    * 藏起来时 GL 上下文留着:切回来不必重建字形贴图(mac1 实测,两个任务来回切,每次都拆了重建时点击到上屏 p50
    * 115ms,DOM 渲染器 80ms,留着 70ms)。留着的个数由 @@@webgl-hot-terminals 封顶。
    */
@@ -721,6 +741,7 @@ export function getFrontendPty(ptySessionId: string): FrontendPty | undefined {
 
 /** Apply a theme to all live terminals. Called on app-level theme change. */
 export function applyThemeToAll(theme?: SessionTheme): void {
+  if (!theme) reportTerminalColors();
   for (const pty of FrontendPty.all) {
     if (theme) {
       pty.setTheme(theme);

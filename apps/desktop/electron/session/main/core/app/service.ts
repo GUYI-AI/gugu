@@ -1,15 +1,18 @@
-import { exec } from 'node:child_process';
+import { exec } from '@gugu/core/local/childProcess';
 import { readFile, realpath, stat, writeFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
-import { extname, isAbsolute, join, resolve, sep } from 'node:path';
+import { availableParallelism, homedir } from 'node:os';
+import { dirname, extname, isAbsolute, join, sep } from 'node:path';
 import type { IDisposable, IInitializable } from '@gugu/session-shared';
 import { app, clipboard, dialog, shell } from 'electron';
-import { getMainWindow } from '@main/app/window';
-import { showContentContextMenu } from '../../../../content-context-menu';
+import { dialogWindowFor, getMainWindow } from '@main/app/window';
+import { showContentContextMenu } from '@main/core/context-menu/content-context-menu';
+import { defaultDownloadPath } from '@main/core/download-path';
 import { textContextMenuItems } from '@shared/text-context-menu';
+import { isWebLink, linkMenuEntries } from '@shared/link-menu';
+import { sessionHostCopy } from '@main/core/host-copy';
 import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
-import { buildExternalToolEnv } from '@main/utils/childProcessEnv';
+import { buildExternalToolEnv } from '../../../../foundation/external-tool-env';
 import {
   appPasteChannel,
   appRedoChannel,
@@ -17,10 +20,13 @@ import {
   terminalContextMenuActionChannel,
   type TerminalContextMenuAction,
 } from '@shared/events/appEvents';
+import { appSettingsService } from '@main/core/settings/settings-service';
 import {
   getAppById,
   getResolvedLabel,
   OPEN_IN_APPS,
+  openInMenuApps,
+  TERMINAL_OPEN_IN_APP_IDS,
   type OpenInAppId,
   type PlatformConfig,
   type PlatformKey,
@@ -37,22 +43,35 @@ import {
   resolveWindowsVsProductPath,
   spawnDetachedCommand,
 } from './utils';
+import { mapWithConcurrency } from '@gugu/session-plugins/integrations';
 import { systemSettingsUrl } from '../../../../../shared/system-settings-urls';
 
 const FONT_CACHE_TTL_MS = 5 * 60 * 1_000;
-const MAX_AUDIO_FILE_BYTES = 20 * 1024 * 1024;
+const INSTALLED_APPS_FRESH_MS = 5 * 60 * 1_000;
+/**
+ * Programs checked at once, each with its own probe processes (`mdfind`, `osascript`, `where`). One after another a scan
+ * took 2.7-11 s on a Mac; all 28 at once ran 52 processes and ~430% CPU. Four at once: ~1 s, at most 8 processes, ~250%.
+ * Half the cores on a smaller machine, where four would be most of it.
+ */
+const INSTALLED_APP_CHECKS_AT_ONCE = Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2)));
 
-const AUDIO_MIME_TYPES: Record<string, string> = {
-  '.aac': 'audio/aac',
-  '.flac': 'audio/flac',
-  '.m4a': 'audio/mp4',
-  '.mp3': 'audio/mpeg',
-  '.oga': 'audio/ogg',
-  '.ogg': 'audio/ogg',
-  '.opus': 'audio/ogg',
-  '.wav': 'audio/wav',
-  '.webm': 'audio/webm',
-};
+async function anyInstalledProbe(
+  values: string[], check: (value: string) => Promise<boolean>,
+): Promise<boolean> {
+  for (const value of values) {
+    if (await check(value)) return true;
+  }
+  return false;
+}
+
+async function checkPlatformApp(config: PlatformConfig | undefined, platform: PlatformKey): Promise<boolean> {
+  if (config?.bundleIds && await anyInstalledProbe(config.bundleIds, checkMacApp)) return true;
+  if (config?.appNames && await anyInstalledProbe(config.appNames, checkMacAppByName)) return true;
+  if (config?.checkCommands && await anyInstalledProbe(config.checkCommands, checkCommand)) return true;
+  if (config?.mdfindQuery && platform === 'darwin' && await checkMacMdfindQuery(config.mdfindQuery)) return true;
+  if (config?.winVswhere && platform === 'win32') return checkWindowsVisualStudio();
+  return false;
+}
 
 /**
  * @@@electron44-clipboard (#4394) — electron 44 起 clipboard.writeText 返回 Promise。
@@ -181,60 +200,37 @@ class AppService implements IInitializable, IDisposable {
     }
   }
 
-  async checkInstalledApps(): Promise<Record<string, boolean>> {
+  /** What 「Open in」 lists for a file, in the order of the project tab's menu: installed, not hidden in settings, the default first. */
+  async openInMenu(): Promise<Array<{ id: OpenInAppId; label: string }>> {
+    const [installed, openIn, terminal] = await Promise.all([this.checkInstalledApps(), appSettingsService.get('openIn'), appSettingsService.get('terminal')]);
     const platform = process.platform as PlatformKey;
-    const availability: Record<string, boolean> = {};
+    return openInMenuApps({ installed, hidden: openIn.hidden, terminalEnabled: terminal.enabled === true, defaultApp: openIn.default }).map((app) => ({ id: app.id, label: getResolvedLabel(app, platform) }));
+  }
 
-    for (const openInApp of Object.values(OPEN_IN_APPS)) {
+  /** Each check starts a process per program: pages ask often, what is installed rarely changes. */
+  private installedApps: { at: number; scan: Promise<Record<string, boolean>> } | null = null;
+
+  checkInstalledApps(): Promise<Record<string, boolean>> {
+    if (this.installedApps && Date.now() - this.installedApps.at < INSTALLED_APPS_FRESH_MS) return this.installedApps.scan;
+    const scan = this.scanInstalledApps();
+    this.installedApps = { at: Date.now(), scan };
+    scan.catch(() => { this.installedApps = null; });
+    return scan;
+  }
+
+  private async scanInstalledApps(): Promise<Record<string, boolean>> {
+    const platform = process.platform as PlatformKey;
+    return Object.fromEntries(await mapWithConcurrency(Object.values(OPEN_IN_APPS), INSTALLED_APP_CHECKS_AT_ONCE, async (openInApp): Promise<[string, boolean]> => {
       const platformConfig = openInApp.platforms[platform];
-      if (!platformConfig && !openInApp.alwaysAvailable) {
-        availability[openInApp.id] = false;
-        continue;
-      }
-      if (openInApp.alwaysAvailable) {
-        availability[openInApp.id] = true;
-        continue;
-      }
+      if (openInApp.alwaysAvailable) return [openInApp.id, true];
+      if (!platformConfig) return [openInApp.id, false];
       try {
-        let isAvailable = false;
-        if (platformConfig?.bundleIds) {
-          for (const bundleId of platformConfig.bundleIds) {
-            if (await checkMacApp(bundleId)) {
-              isAvailable = true;
-              break;
-            }
-          }
-        }
-        if (!isAvailable && platformConfig?.appNames) {
-          for (const appName of platformConfig.appNames) {
-            if (await checkMacAppByName(appName)) {
-              isAvailable = true;
-              break;
-            }
-          }
-        }
-        if (!isAvailable && platformConfig?.checkCommands) {
-          for (const cmd of platformConfig.checkCommands) {
-            if (await checkCommand(cmd)) {
-              isAvailable = true;
-              break;
-            }
-          }
-        }
-        if (!isAvailable && platformConfig?.mdfindQuery && platform === 'darwin') {
-          isAvailable = await checkMacMdfindQuery(platformConfig.mdfindQuery);
-        }
-        if (!isAvailable && platformConfig?.winVswhere && platform === 'win32') {
-          isAvailable = await checkWindowsVisualStudio();
-        }
-        availability[openInApp.id] = isAvailable;
+        return [openInApp.id, await checkPlatformApp(platformConfig, platform)];
       } catch (error) {
         log.error(`Error checking installed app ${openInApp.id}:`, error);
-        availability[openInApp.id] = false;
+        return [openInApp.id, false];
       }
-    }
-
-    return availability;
+    }));
   }
 
   async openExternal(url: string): Promise<void> {
@@ -335,7 +331,6 @@ class AppService implements IInitializable, IDisposable {
     }
     const selectionText = args.selectionText ?? '';
     const linkText = args.linkText?.trim() ?? '';
-    const hasLink = linkText.length > 0;
     const emitAction = (action: TerminalContextMenuAction) => {
       events.emit(terminalContextMenuActionChannel, { requestId: args.requestId, action });
     };
@@ -343,13 +338,17 @@ class AppService implements IInitializable, IDisposable {
       selectionText,
       actions: {
         copy: () => copyTextFireAndForget(selectionText),
-        ...(hasLink ? { copyLink: () => copyTextFireAndForget(linkText) } : {}),
         paste: () => emitAction('paste'),
         selectAll: () => emitAction('select-all'),
         clear: () => emitAction('clear'),
       },
-    }), {
-      window: getMainWindow() ?? undefined,
+    }, isWebLink(linkText) ? linkMenuEntries(sessionHostCopy().linkMenu, (action) => {
+      if (action === 'copy-link') copyTextFireAndForget(linkText);
+      else if (action === 'open-link-system') return this.openExternal(linkText);
+      // Gugu's browser opens beside the terminal: the renderer that asked knows its pane.
+      else emitAction('open-link');
+    }) : []), {
+      window: dialogWindowFor(getMainWindow()) ?? undefined,
       x: Math.round(args.x),
       y: Math.round(args.y),
     });
@@ -454,11 +453,16 @@ class AppService implements IInitializable, IDisposable {
       // Fall through to the `devenv {{path}}` openCommands fallback (devenv on PATH).
     }
 
+    // A file's program runs in its folder and takes the file; a terminal is given the folder: `open -a Terminal <file>` runs the file.
+    const isDirectory = (await stat(target)).isDirectory();
+    const cwd = isDirectory ? target : dirname(target);
+    const opened = TERMINAL_OPEN_IN_APP_IDS.has(appId) ? cwd : target;
+
     if (platformConfig?.openUrls) {
       for (const urlTemplate of platformConfig.openUrls) {
         const url = urlTemplate
-          .replace('{{path_url}}', encodeURIComponent(target))
-          .replace('{{path}}', target);
+          .replace('{{path_url}}', encodeURIComponent(opened))
+          .replace('{{path}}', opened);
         try {
           await shell.openExternal(url);
           return;
@@ -475,13 +479,14 @@ class AppService implements IInitializable, IDisposable {
       process.platform !== 'win32' ? `'${p.replace(/'/g, "'\\''")}'` : `"${p.replace(/"/g, '""')}"`;
     const commands: string[] = platformConfig?.openCommands ?? [];
     const command = commands
-      .map((cmd) => cmd.replace('{{path}}', quoted(target)).replace('{{path_raw}}', target))
+      .map((cmd) => cmd.replace('{{path}}', quoted(opened)).replace('{{path_raw}}', opened))
       .join(' || ');
 
     if (!command) throw new Error('Unsupported platform or app');
 
     await new Promise<void>((resolve, reject) => {
-      exec(command, { cwd: target, env: buildExternalToolEnv() }, (err) => {
+      // 「用 X 打开」:起的是要人看见的那个程序。
+      exec(command, { cwd, env: buildExternalToolEnv(), windowsHide: false }, (err) => {
         if (err) return reject(err);
         resolve();
       });
@@ -497,31 +502,11 @@ class AppService implements IInitializable, IDisposable {
     if (process.env.GUGU_SESSION_TEST_HOOKS === '1' && process.env.GUGU_SELECT_DIRECTORY_PATH) {
       return process.env.GUGU_SELECT_DIRECTORY_PATH;
     }
-    const result = await dialog.showOpenDialog(getMainWindow()!, {
+    const result = await dialog.showOpenDialog(dialogWindowFor(getMainWindow())!, {
       title: args.title,
       properties: ['openDirectory'],
       message: args.message,
       defaultPath: args.defaultPath,
-    });
-    if (result.canceled) return undefined;
-    return result.filePaths[0];
-  }
-
-  async openSelectAudioFileDialog(args: {
-    title: string;
-    message: string;
-  }): Promise<string | undefined> {
-    const result = await dialog.showOpenDialog(getMainWindow()!, {
-      title: args.title,
-      properties: ['openFile'],
-      message: args.message,
-      filters: [
-        {
-          name: 'Audio',
-          extensions: ['aac', 'flac', 'm4a', 'mp3', 'oga', 'ogg', 'opus', 'wav', 'webm'],
-        },
-        { name: 'All files', extensions: ['*'] },
-      ],
     });
     if (result.canceled) return undefined;
     return result.filePaths[0];
@@ -532,9 +517,9 @@ class AppService implements IInitializable, IDisposable {
     defaultPath: string;
     content: string | AsyncIterable<string>;
   }): Promise<string | undefined> {
-    const result = await dialog.showSaveDialog(getMainWindow()!, {
+    const result = await dialog.showSaveDialog(dialogWindowFor(getMainWindow())!, {
       title: args.title,
-      defaultPath: args.defaultPath,
+      defaultPath: defaultDownloadPath(args.defaultPath),
       filters: [
         { name: 'JSON', extensions: ['json'] },
         { name: 'All files', extensions: ['*'] },
@@ -545,45 +530,6 @@ class AppService implements IInitializable, IDisposable {
     return result.filePath;
   }
 
-  /** 下载别的机器上的文件 / 文件夹时的两个对话框(见 remote-downloads.ts)。 */
-  async showDownloadSaveDialog(defaultPath: string): Promise<string | undefined> {
-    const result = await dialog.showSaveDialog(getMainWindow()!, { defaultPath });
-    return result.canceled || !result.filePath ? undefined : result.filePath;
-  }
-
-  async showDownloadDirectoryDialog(defaultPath: string): Promise<string | undefined> {
-    const result = await dialog.showOpenDialog(getMainWindow()!, {
-      defaultPath,
-      properties: ['openDirectory', 'createDirectory'],
-    });
-    return result.canceled ? undefined : result.filePaths[0];
-  }
-
-  downloadsDir(): string {
-    return app.getPath('downloads');
-  }
-
-  async readAudioFileDataUrl(filePath: string): Promise<string> {
-    if (!filePath || typeof filePath !== 'string') throw new Error('Invalid audio path');
-
-    const resolvedPath = await realpath(resolve(filePath));
-    const resolvedHome = resolve(homedir());
-    const homePrefix = resolvedHome.endsWith(sep) ? resolvedHome : `${resolvedHome}${sep}`;
-    if (!resolvedPath.startsWith(homePrefix) && resolvedPath !== resolvedHome) {
-      throw new Error('Audio file must be located within the user home directory');
-    }
-
-    const extension = extname(filePath).toLowerCase();
-    const mimeType = AUDIO_MIME_TYPES[extension];
-    if (!mimeType) throw new Error('Unsupported audio file type');
-
-    const fileStat = await stat(resolvedPath);
-    if (!fileStat.isFile()) throw new Error('Audio path is not a file');
-    if (fileStat.size > MAX_AUDIO_FILE_BYTES) throw new Error('Audio file is larger than 20 MB');
-
-    const file = await readFile(resolvedPath);
-    return `data:${mimeType};base64,${file.toString('base64')}`;
-  }
 }
 
 export const appService = new AppService();

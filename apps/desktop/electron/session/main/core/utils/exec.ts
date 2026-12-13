@@ -1,7 +1,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, windowsSystemProgram } from '@gugu/core/local/childProcess';
+import { parseRegExportValue } from '@gugu/core/local/windowsRegistry';
+import { MAC_DEVELOPER_TOOL_STUBS } from '@gugu/session-core/deps/runtime';
 
 function windowsExecutableExtensions(env: NodeJS.ProcessEnv): string[] {
   const pathExt = env.PATHEXT || '.COM;.EXE;.BAT;.CMD';
@@ -36,23 +38,8 @@ function findExecutableOnPath(name: string, env: NodeJS.ProcessEnv = process.env
   return null;
 }
 
-/**
- * One string value out of a `reg export` file. The file is UTF-16LE whatever the system code page,
- * and escapes `\` and `"` inside the quoted value.
- */
-export function parseRegExportString(exported: string, name: string): string | null {
-  const prefix = `"${name}"="`;
-  for (const rawLine of exported.split(/\r?\n/)) {
-    const line = rawLine.trimEnd();
-    if (line.startsWith(prefix) && line.endsWith('"')) {
-      return line.slice(prefix.length, -1).replace(/\\(.)/g, '$1');
-    }
-  }
-  return null;
-}
-
 function readGitForWindowsInstallPath(env: NodeJS.ProcessEnv): string | null {
-  const reg = env.SystemRoot ? path.join(env.SystemRoot, 'System32', 'reg.exe') : 'reg.exe';
+  const reg = windowsSystemProgram('reg.exe', env);
   for (const root of ['HKLM', 'HKCU']) {
     // `reg query` prints in the console code page: decoded as UTF-8, a non-ASCII install path (GBK
     // on zh-CN) came back garbled, and its localized "key not found" error leaked onto our stderr.
@@ -62,9 +49,8 @@ function readGitForWindowsInstallPath(env: NodeJS.ProcessEnv): string | null {
       const file = path.join(dir, 'git-for-windows.reg');
       execFileSync(reg, ['export', `${root}\\SOFTWARE\\GitForWindows`, file, '/y'], {
         stdio: ['ignore', 'pipe', 'pipe'],
-        windowsHide: true,
       });
-      const installPath = parseRegExportString(fs.readFileSync(file, 'utf16le'), 'InstallPath');
+      const installPath = parseRegExportValue(fs.readFileSync(file, 'utf16le'), 'InstallPath')?.value;
       if (installPath) return installPath;
     } catch {
       // The key is absent when Git for Windows is not installed for this scope.
@@ -75,9 +61,20 @@ function readGitForWindowsInstallPath(env: NodeJS.ProcessEnv): string | null {
   return null;
 }
 
+/** `xcode-select -p`: the macOS developer directory the `/usr/bin` stubs forward to; null when none is selected. */
+function readMacDeveloperDir(env: NodeJS.ProcessEnv): string | null {
+  try {
+    return execFileSync('xcode-select', ['-p'], { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null;
+  } catch {
+    return null;
+  }
+}
+
 export function resolveGitBin(
   env: NodeJS.ProcessEnv = process.env,
-  gitForWindowsInstallPath = readGitForWindowsInstallPath
+  gitForWindowsInstallPath = readGitForWindowsInstallPath,
+  macDeveloperDir = readMacDeveloperDir,
+  platform: NodeJS.Platform = process.platform
 ): string {
   const pathGit = findExecutableOnPath('git', env);
   const registeredGit =
@@ -97,16 +94,25 @@ export function resolveGitBin(
     '/usr/local/bin/git',
     '/usr/bin/git',
   ].filter(Boolean) as string[];
+  // @@@mac-git-stub - without the developer tools, macOS's /usr/bin/git fails and opens the system install prompt
+  // (MAC_DEVELOPER_TOOL_STUBS). It is never run here: it stands for the developer directory's git, and when that is
+  // missing the result is that missing path, so a spawn fails as "Git is not installed" (ENOENT), ❌ falls back to
+  // `git`, which PATH resolves to the stub again.
+  let missingStubTarget: string | null = null;
   for (const p of candidates) {
     try {
-      if (fs.existsSync(p)) return p;
+      if (!fs.existsSync(p)) continue;
+      if (platform !== 'darwin' || !MAC_DEVELOPER_TOOL_STUBS.has(p)) return p;
+      const target = path.posix.join(macDeveloperDir(env) ?? '/Library/Developer/CommandLineTools', p);
+      if (fs.existsSync(target)) return p;
+      missingStubTarget ??= target;
     } catch {}
   }
-  return 'git';
+  return missingStubTarget ?? 'git';
 }
 
 /** Initial fallback path for Git before the host dependency probe completes. */
-export const GIT_EXECUTABLE = resolveGitBin();
+const GIT_EXECUTABLE = resolveGitBin();
 
 let localGitExecutableOverride: string | null = null;
 const remoteGitExecutableOverrides = new Map<string, string>();

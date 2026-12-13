@@ -25,16 +25,18 @@ const picker = () => document.querySelector<HTMLElement>('[data-slot="composer-m
 const nextFrames = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
 
 describe('@ mention picker dismissal', () => {
+  const onSend = vi.fn(async () => {})
+  const render = (hidden: boolean) => root!.render(
+    <LocalizationProvider>
+      <ChatMessageComposer onSend={onSend} isGroupChat groupMembers={members} hidden={hidden} />
+    </LocalizationProvider>,
+  )
   beforeEach(() => {
     setLocalePreference('zh-CN')
     host = document.createElement('div')
     document.body.appendChild(host)
     root = createRoot(host)
-    root.render(
-      <LocalizationProvider>
-        <ChatMessageComposer onSend={vi.fn(async () => {})} isGroupChat groupMembers={members} />
-      </LocalizationProvider>,
-    )
+    render(false)
   })
 
   afterEach(() => {
@@ -55,5 +57,43 @@ describe('@ mention picker dismissal', () => {
 
     expect(picker()).toBeNull()
     expect((textarea.element() as HTMLElement).innerText).toBe('@')
+  })
+
+  // The picker is portaled out of the composer host. A phone chat left for the chat list stays mounted with its
+  // composer hidden; the open @ list used to stay on screen over the list. It hides with the composer, and comes back
+  // with it, the draft's @ still there.
+  it('hides with its composer and comes back with it', async () => {
+    const textarea = page.getByTestId('chat-composer')
+    await textarea.click()
+    await userEvent.keyboard('@')
+    await until('mention picker opens', () => picker() !== null)
+
+    render(true)
+    await until('picker hidden with the composer', () => picker() === null)
+    await nextFrames()
+    expect(picker()).toBeNull()
+
+    render(false)
+    await until('picker back with the composer', () => picker() !== null)
+    expect((textarea.element() as HTMLElement).innerText).toBe('@')
+  })
+
+  // A session page switched away from keeps its composer mounted inside a container that is no longer laid out, and
+  // nothing tells the composer: its open / list stayed over the next session's page (owner 12-06). The menus show only
+  // while the editor itself is laid out, whoever hides it.
+  it('hides while the page around the composer is a hidden retained surface', async () => {
+    const textarea = page.getByTestId('chat-composer')
+    await textarea.click()
+    await userEvent.keyboard('@')
+    await until('mention picker opens', () => picker() !== null)
+
+    // The way a session page switched away from is hidden (retainedSurface): no resize delivery reaches it.
+    host!.style.contentVisibility = 'hidden'
+    await until('picker hidden with its container', () => picker() === null)
+    await nextFrames()
+    expect(picker()).toBeNull()
+
+    host!.style.contentVisibility = ''
+    await until('picker back with its container', () => picker() !== null)
   })
 })

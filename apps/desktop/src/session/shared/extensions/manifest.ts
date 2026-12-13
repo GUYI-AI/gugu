@@ -1,8 +1,15 @@
 import { z } from 'zod';
-import { EXTENSION_API_VERSION } from './bridge-protocol';
-import { networkHostAllowed } from './partition';
+import { APP_CREDENTIAL_HEADERS, APP_CREDENTIALS_API_VERSION, siteHosts } from './app-credentials';
+import { WIDGET_HEIGHT_MIN, WIDGET_HEIGHT_MAX } from '@gugu/core/shared/ui/widgetModels';
+import { EXTENSION_API_VERSION, EXTENSION_TOOL_CONFINEMENT_API_VERSION } from './bridge-protocol';
+import { networkHostAllowed } from './network-host';
 import { APP_PLATFORMS } from './app-platforms';
-import { claimTakes } from './file-openers';
+import { claimedSuffixes, claimTakes } from './file-claims';
+import { withoutRetiredWords } from './retired-words';
+import { INSTRUCTIONS_MAX_CHARS, SUBTITLE_MAX_CHARS } from './app-listing';
+import { BINDING_ACTION_API_VERSION, BINDING_ACTION_CAPABILITY, BINDING_NAME, CONVERSATION_BINDING_ACTIONS } from './unread-binding';
+import { PHONE_BINDING_API_VERSION } from './phone-binding';
+import { HOST_LINK_MAX, HOST_LINKS, HOST_LINKS_API_VERSION } from './host-links';
 
 /**
  * Extension (App) manifest — the `manifest.json` at the root of an
@@ -20,7 +27,7 @@ export { EXTENSION_API_VERSION };
  * gugu. Both are compatibility facts, not「the bundle is broken」— the market keeps
  * them apart (see shared/extensions/market.ts `compatOf`).
  */
-export const EXTENSION_API_VERSION_MIN_SUPPORTED = 3;
+export const EXTENSION_API_VERSION_MIN_SUPPORTED = 25;
 
 // `engines.gugu`: the oldest gugu this bundle runs on, as a lower bound only.
 // Same idea as VS Code's `engines.vscode` (`^1.8.0`), narrowed to the two spellings
@@ -31,11 +38,14 @@ export const ENGINES_RANGE_PATTERN = /^(>=|\^)(\d+\.\d+\.\d+)$/;
 // and must split back unambiguously.
 const EXTENSION_ID_PATTERN = /^[a-z0-9][a-z0-9-]{1,63}$/;
 const TAB_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
+/** A prompt an App offers (`contributes.prompts`): plain text the person inserts and sends. */
+const promptTextSchema = z.string().trim().min(1).max(2000);
 const VERSION_PATTERN = /^\d+\.\d+\.\d+$/;
 // A shelf category is a slug, not a label: the host maps known ones to words in
 // the user's language and shows an unknown one as-is, so authors can add their
 // own without the schema having to know every category first.
 const CATEGORY_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
+const LOCALE_PATTERN = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/;
 // Bare lowercase hostname with at least two labels; leftmost label may be the
 // wildcard `*.`. No scheme, port, or path — the manifest names hosts, the
 // enforcement layer decides protocols.
@@ -110,8 +120,8 @@ const tabCommandSchema = z.strictObject({
 /**
  * A local program this extension runs as an MCP server for the agents on this machine
  * (owner 2026-09-24 chose「扩展可以自带一个本机程序当 MCP server」). It runs with the
- * person's full rights — which is why the install sheet shows the exact command and it
- * sits behind its own consent (`agents:tools`), revocable on its own.
+ * person's full rights when it uses command form or an older API. New tools modules
+ * are host-confined; both forms have their own revocable consent (`agents:tools`).
  *
  * `command`: `node` runs on gugu's own runtime (nobody has to install Node); a path
  * starting with `./` is a program inside the bundle; anything else is looked up on PATH
@@ -121,7 +131,7 @@ const tabCommandSchema = z.strictObject({
 const MCP_SERVER_NAME_PATTERN = /^[a-z][a-z0-9-]{0,31}$/;
 const mcpServerName = z.string().regex(MCP_SERVER_NAME_PATTERN, { message: `must match ${String(MCP_SERVER_NAME_PATTERN)}` });
 const mcpServerEnv = z.record(z.string().regex(/^[A-Z_][A-Z0-9_]*$/), z.string().max(4096)).optional();
-export const mcpServerContributionSchema = z.union([
+const mcpServerContributionSchema = z.union([
   z.strictObject({
     name: mcpServerName,
     // `node`, `./<in-bundle>` or a bare PATH name — ❌ an absolute path or `..`: that names
@@ -135,8 +145,9 @@ export const mcpServerContributionSchema = z.union([
   /*
    * 摩擦单 F77 A module of the bundle whose every export is an MCP tool (the Tool's fields plus `run(args, { agent })`):
    * gugu runs it on its own runtime and speaks MCP for it — the App writes its tools, never the protocol, and who called
-   * comes from gugu's gateway alone (app-runtime/tools-host.ts). The same consent as a command: it runs on this computer
-   * with the person's rights. No name (摩擦单 F119): it is the App's, and its tools are `<App id>__<tool>`.
+   * comes from gugu's gateway alone (app-runtime/tools-host.ts). It needs agents:tools consent and runs
+   * under host confinement from EXTENSION_TOOL_CONFINEMENT_API_VERSION. No name (摩擦单 F119):
+   * it is the App's, and its tools are `<App id>__<tool>`.
    */
   z.strictObject({
     tools: z.string().regex(/^(?!.*\.\.)[A-Za-z0-9_][A-Za-z0-9._/-]*\.m?js$/, {
@@ -144,7 +155,10 @@ export const mcpServerContributionSchema = z.union([
     }),
     env: mcpServerEnv,
   }),
-  /** Native resources stay in the host; the App owns their install, consent and agent scope. */
+  /**
+   * Outdated versions of gugu's own Browser Use and Computer Use Apps: a program gugu once hosted itself. Kept so such an
+   * installed manifest still parses; its program runs nothing and says the App needs an update (extension-programs).
+   */
   z.strictObject({ name: mcpServerName, host: z.enum(['browser-use', 'computer-use']) }),
   // L11 R9: two strict shapes fail as one "Invalid input" — say both, and why a tools module has no name.
 ], { error: 'a program is {"tools":"tools.js"} (no name: it is the App\'s) or {"name","command","args"?}' });
@@ -158,6 +172,7 @@ const CLAIMED_NAME = /^[a-z0-9_*+-][a-z0-9._*+ -]{0,127}$/;
  * - a file name (摩擦单 F82): `todo.md`, or with `*` for any run of characters, `todo-*.md` — more specific than
  *   any suffix, so an App can take one file of a repository without taking every `.md`. `*.x` IS the suffix `.x`:
  *   written as the suffix.
+ * - `*`: any file, behind every other claim: what opens a file nothing else takes, whatever its name (`Makefile`, `.env`).
  */
 const fileClaimSchema = z
   .string()
@@ -175,7 +190,7 @@ const fileClaimSchema = z
       ctx.addIssue({ code: 'custom', message: `"${claim}" needs its dot: a dot-led lowercase suffix, like ".${claim}"` });
     } else if (/^\*+\.[a-z0-9][a-z0-9.+-]*$/.test(claim)) {
       ctx.addIssue({ code: 'custom', message: `"${claim}" is the suffix "${claim.replace(/^\*+/, '')}": write the suffix` });
-    } else if (!/[^*]/.test(claim)) {
+    } else if (!/[^*]/.test(claim) && claim !== '*') {
       ctx.addIssue({ code: 'custom', message: 'a file name needs more than "*"' });
     }
   });
@@ -198,15 +213,14 @@ export const opensFilesSchema = z
   .refine((claims) => claims.session !== undefined || claims.chat !== undefined, {
     message: 'declare the files of at least one context: "session" or "chat"',
   });
-export type ExtensionOpensFiles = z.infer<typeof opensFilesSchema>;
 
 const tabContributionSchema = z.strictObject({
   /** Stable machine name; combined with the extension id into the tab kind. */
   name: z.string().regex(TAB_NAME_PATTERN, {
     message: `must match ${String(TAB_NAME_PATTERN)}`,
-  }),
+  }).describe('`[a-z0-9-]`, up to 32. The tab\'s kind is `<App id>.<name>`.'),
   /** Human-facing tab title. */
-  title: z.string().trim().min(1).max(48),
+  title: z.string().trim().min(1).max(48).describe('What people see, up to 48 characters.'),
   /**
    * The page THIS tab draws. Absent falls back to the manifest's own `entry`.
    *
@@ -220,12 +234,14 @@ const tabContributionSchema = z.strictObject({
    * tab, where the manifest-level entry already says it: making it required would
    * break them all to state something they already state.
    */
-  entry: bundlePathSchema.optional(),
+  entry: bundlePathSchema.optional().describe('Its page.'),
+  /** API 26: this tab may also appear in a message, with this default height. */
+  widget: z.strictObject({ height: z.number().int().min(WIDGET_HEIGHT_MIN).max(WIDGET_HEIGHT_MAX) }).optional().describe('`{ "height": 64–520 }`: this tab can be sent as a message card.'),
   /**
    * A host-owned page; no HTML is loaded from the App for this tab.
    * `settings`: the App's configuration / status page, one per App.
    */
-  hostPage: z.enum(['settings']).optional(),
+  hostPage: z.enum(['settings']).optional().describe('`settings`: gugu\'s own page for your settings and status, with no HTML of yours.'),
   /**
    * One page of this tab in each task, belonging to that task for its whole life — the way a group's page belongs to
    * its group (behavior tab-extensions「每个任务一份的页签」, #7317). For a page that shows what happens in one task, like
@@ -233,7 +249,7 @@ const tabContributionSchema = z.strictObject({
    *
    * A page's place, not a data level: what the App keeps, and how it divides it, stays the App's own business.
    */
-  perSession: z.literal(true).optional(),
+  perSession: z.literal(true).optional().describe('`true`: one page in each session, never moved between them. Not with `opensFiles`.'),
   /**
    * Bundle-relative raster icon for this tab. Optional; without one the tab
    * is drawn with the App's own `icon`, and only with neither the generic mark.
@@ -246,7 +262,7 @@ const tabContributionSchema = z.strictObject({
    *
    * ❌ SVG — a document format with script and external references in it.
    */
-  icon: bundlePathSchema.optional(),
+  icon: bundlePathSchema.optional().describe('Its own PNG.'),
   /**
    * The files this tab offers to open (behavior tab-extensions:「认领某类文件的打开方式」), by
    * suffix — lowercase, dot-led — and by where the file lives (真源 §2.4, 主人 09-29):
@@ -265,37 +281,38 @@ const tabContributionSchema = z.strictObject({
    * matcher, and the first question a matcher raises is what a claim on
    * `../../etc/*` means. The narrow thing answers the spec's case.
    */
-  opensFiles: opensFilesSchema.optional(),
+  opensFiles: opensFilesSchema.optional().describe('The files it opens, by where they are: `{ "chat": [".vote.json"], "session": ["TODO.md"] }`.'),
   /**
    * API 14 (owner 10-24: one App's one resource is one tab): the file this tab shows when the App is opened in a chat — a
-   * name at the top of that chat's folder (`"协作看板.board.json"`), one of this tab's `opensFiles.chat` claims. The host
+   * name (`"协作看板.board.json"`) kept in that chat's hidden `.appdata/<App id>/` folder (owner 12-07), one of this tab's
+   * `opensFiles.chat` claims; a chat from before keeps it elsewhere by that name, and opening moves it in. The host
    * finds it before any of the App runs, made empty the first time (`{}` for JSON, which the App fills): so the App opened
    * from the chat and that file opened from the folder are one tab. Without it, the App in a chat is its own page.
    */
-  chatFile: z.string().trim().min(1).max(128).regex(/^[^/\\]+$/, { message: 'a file name at the top of the chat folder, without folders' }).optional(),
+  chatFile: z.string().trim().min(1).max(128).regex(/^[^/\\]+$/, { message: 'a file name, without folders (it is kept in the chat folder\'s .appdata/<App id>/)' }).optional().describe('The one file it shows when opened in a chat, kept for you out of sight.'),
   /**
    * API 16 (owner 10-26): how wide (px) this tab's page is beside a chat or a task's conversation — a form of rows about 360,
    * a list about 480. The host gives it that much, at most half, until the person drags the divider. None: the page is the
    * conversation's peer, half each.
    */
-  sideWidth: z.number().int().min(280).max(960).optional(),
+  sideWidth: z.number().int().min(280).max(960).optional().describe('Its width beside a chat, 280 to 960 px; none: half.'),
   /**
    * The icon of each kind of file this tab opens, by its claim in `opensFiles`: `{ ".md": "md.png" }` — what a file list
    * draws next to such a file (owner 10-17: a markdown file drawn with the folder App's own icon reads as a folder). The
    * same rules as `icon`: raster, re-encoded by the host. A claim without one is drawn with the host's generic file mark,
    * never the App's icon.
    */
-  fileIcons: z.record(z.string().trim().toLowerCase(), bundlePathSchema).optional(),
+  fileIcons: z.record(z.string().trim().toLowerCase(), bundlePathSchema).optional().describe('A PNG for a claim: `{ ".vote.json": "vote.png" }`.'),
   /**
    * Entries added to this tab's own right-click menu, after the host's own.
    * Capped because a context menu that scrolls is not a menu.
    */
-  menu: z.array(tabCommandSchema).max(8).optional(),
+  menu: z.array(tabCommandSchema).max(8).optional().describe('Up to 8 `{ "id", "title" }` in the tab\'s right-click menu.'),
   /**
    * Buttons drawn in this tab's own header strip. Same cap and the same reason:
    * this is the extension's corner of the window, not a place to grow a ribbon.
    */
-  toolbar: z.array(tabCommandSchema).max(6).optional(),
+  toolbar: z.array(tabCommandSchema).max(6).optional().describe('Up to 6 in its header.'),
 });
 
 /**
@@ -328,6 +345,17 @@ export const EXTENSION_CAPABILITIES = [
   // Which chats the person is in, who is in them, and their messages — only the ones they can see there: `gugu.chats`,
   // `gugu.messages`.
   'chat:read',
+  // Only the unread signal of the one conversation selected in the host's App permissions.
+  'chat:unread',
+  // That same selected conversation (#1927, API 40), never another: its chat-folder files listed and read, read only
+  // (`gugu.bindings.list` / `read`) — and a draft put into its composer, which the person sends or not (`dispatch` to
+  // `{ binding }`). Each needs its binding action declared, and `chat:unread`, the binding itself.
+  'chat:files',
+  'chat:draft',
+  // #1928 (API 43): when that conversation is the person's private one with an agent of theirs, that agent's schedules —
+  // listed (`gugu.bindings.schedules`), and changed through the host's own schedule store (`controlSchedule`).
+  'chat:schedules',
+  'chat:schedules:control',
   /*
    * Seeing the agents at work (behavior tab-extensions:「agent 的可见与可控」).
    *
@@ -367,18 +395,48 @@ export const EXTENSION_CAPABILITIES = [
    * (superRefine),于是「给 agent 加了东西却没问过用户」在清单层就写不出来。
    */
   'agents:tools',
+  // Scripts the person approved one by one, run on this computer and on machines they reach over SSH (`gugu.runScript`).
+  'scripts:run:all-machines',
+  // 读写这个人的提示词(输入框 `/` 里「我的」那一组):`gugu.prompts`。只有装了它的 App 的 agent 才碰得到,默认谁都没有。
+  'prompts',
   // 发系统横幅。横幅是咕咕唯一的提醒通道,扩展借用它就要在装的时候说出来。
   'notifications',
 ] as const;
 
 export type ExtensionCapability = (typeof EXTENSION_CAPABILITIES)[number];
 
+/** Each word as the App guide says it to who writes the manifest; the person reads the install sheet's own words. */
+export const CAPABILITY_SAYS: Readonly<Record<ExtensionCapability, string>> = {
+  'files:read': 'the files of any chat the person is in, and of this computer\'s sessions',
+  'files:read:all-machines': 'sessions on their other computers too',
+  'files:write': 'making and changing those files. It does not give reading',
+  'chat:relay': '`dispatch` to a member of a chat, as the person',
+  'chat:read': 'which chats the person is in, who is in them, and what was said there',
+  'chat:unread': 'the unread mark of the one conversation the person chose for you',
+  'chat:files': 'that conversation\'s files, only read',
+  'chat:draft': 'a draft into that conversation\'s composer',
+  'chat:schedules': 'the schedules of the agent that conversation is with',
+  'chat:schedules:control': 'changing them; with `chat:schedules`',
+  'agents:read': 'the agents you started, and how they are doing',
+  'agents:read:all': 'every agent on this computer',
+  'agents:read:all-machines': 'on all their computers',
+  'agents:history': 'what the agents you started said',
+  'agents:history:all': 'what every agent on this computer said, and recorded command-line sessions',
+  'agents:control': 'starting agents, telling and stopping the ones you started',
+  'agents:control:all': 'any agent on this computer',
+  'agents:control:all-machines': 'on all their computers',
+  'agents:tools': 'your programs and skills, given to the agents on this computer. Declared exactly when you contribute either',
+  'scripts:run:all-machines': 'running scripts the person approved, on this computer and machines they reach over SSH',
+  prompts: 'the person\'s own prompts, read and changed',
+  notifications: 'banners',
+};
+
 /** How far an `agents:*` word reaches, narrowest first: the App's own agents, this machine's, all machines'. */
 export const AGENT_REACH = ['own', 'all', 'all-machines'] as const;
 export type AgentReach = (typeof AGENT_REACH)[number];
 
 /** A word's family (`agents:read`) and its reach (`agents:read:all` → `all`); a word without a reach suffix is `own`. */
-export function capabilityReach(word: string): { family: string; reach: AgentReach } {
+function capabilityReach(word: string): { family: string; reach: AgentReach } {
   for (const reach of ['all-machines', 'all'] as const) {
     if (word.endsWith(`:${reach}`)) return { family: word.slice(0, -(reach.length + 1)), reach };
   }
@@ -416,6 +474,13 @@ export function grantedReach(granted: readonly string[], family: string): AgentR
  * 曾经有过一个 `isExtensionCapability`,导出了、谁也没调用。
  */
 
+/**
+ * How many capabilities one manifest may list: a sanity bound on the manifest, not a permission (each is still consented
+ * to and withdrawn on its own, from the closed list above). It was 12 when no binding had actions; the conversation
+ * binding's actions each bring a capability of their own (15 today), so the assistant App alone lists 14.
+ */
+const EXTENSION_CAPABILITIES_MAX = 24;
+
 const permissionsSchema = z.strictObject({
   /**
    * Abilities this extension asks for. Each is consented to and revoked on its
@@ -427,9 +492,31 @@ const permissionsSchema = z.strictObject({
    */
   capabilities: z
     .array(z.enum(EXTENSION_CAPABILITIES))
-    .max(12)
-    .optional(),
-  /** Hostnames this extension's webview may reach. Anything else is blocked. */
+    .max(EXTENSION_CAPABILITIES_MAX)
+    .optional().describe('The words below.'),
+  /** Object declarations are permission requests, never caller-selected account or chat IDs. */
+  bindings: z.array(z.strictObject({
+    name: z.string().regex(BINDING_NAME),
+    kind: z.literal('conversation'),
+    // `unread` is the binding itself; `files` / `draft` (API 40) add to it. Each at most once.
+    actions: z.array(z.enum(CONVERSATION_BINDING_ACTIONS)).min(1).max(CONVERSATION_BINDING_ACTIONS.length)
+      .refine((actions) => actions.includes('unread') && new Set(actions).size === actions.length, {
+        message: 'a conversation binding has the unread action, and each action once',
+      }),
+  })).length(1).optional().describe('One conversation the person chooses for you: `[{ "name", "kind": "conversation", "actions" }]`.'),
+  /**
+   * API 61 (app-credentials.ts): saved credentials the App's requests may carry, one per website. The person picks which
+   * of their saved ones in the App's permissions; the password only ever goes into the declared header of a request the
+   * host sends (`gugu.credentials`) to a host in `network` that the credential serves.
+   */
+  credentials: z.array(z.strictObject({
+    site: z.string().regex(/^(?!-)[a-z0-9-]{1,63}(?:\.(?!-)[a-z0-9-]{1,63})+$/, { message: 'must be a bare lowercase hostname' }),
+    header: z.enum(APP_CREDENTIAL_HEADERS),
+    format: z.string().max(64).refine((format) => format.split('{value}').length === 2 && !/[\r\n]/.test(format), { message: 'names {value} once, on one line' }),
+  })).min(1).max(4)
+    .refine((list) => new Set(list.map((entry) => entry.site)).size === list.length, { message: 'one declaration per website' })
+    .optional().describe('Up to 4 saved credentials, one a website: `[{ "site", "header", "format" }]`. `header`: `Authorization`, `X-API-Key`, `Private-Token` or `X-Auth-Token`; `format` names `{value}` once.'),
+  /** Hostnames its pages and host-confined tools may reach. Anything else is blocked. */
   network: z
     .array(
       z
@@ -442,38 +529,32 @@ const permissionsSchema = z.strictObject({
         })
     )
     .max(16)
-    .optional(),
+    .optional().describe('Up to 16 bare hostnames, a leading `*.` allowed: https and wss there, nothing else.'),
 });
 
 export const extensionManifestSchema = z
   .strictObject({
     id: z.string().regex(EXTENSION_ID_PATTERN, {
       message: `must match ${String(EXTENSION_ID_PATTERN)} (no dots — '.' separates id and tab name in tab kinds)`,
-    }),
+    }).describe('`[a-z0-9-]`, 2 to 64. Never changed once people have it.'),
     /** Human-facing extension name. */
-    name: z.string().trim().min(1).max(64),
+    name: z.string().trim().min(1).max(64).describe('What people see.'),
     /** Required when publishing or installing; installed older Apps remain readable at runtime. */
-    platforms: z.array(z.enum(APP_PLATFORMS)).optional(),
+    platforms: z.array(z.enum(APP_PLATFORMS)).optional().describe('`desktop`, `phone` or both: where people open it. On a phone, programs and agents run on the computers.'),
+    /** Which language the base `name` / `subtitle` / `examples` are written in (BCP 47), as Chrome's `default_locale`. */
+    defaultLocale: z.string().regex(LOCALE_PATTERN, { message: 'must be a BCP 47 tag' }).describe('The language the words here are in, as `zh-CN`.'),
     /**
-     * What it does, for the market card and the detail sheet. Optional: every
-     * bundle that exists predates it, and a manifest is not less valid for not
-     * selling itself. Capped because a card clamps at three lines — anything a
-     * reader has to scroll belongs in the bundle's own page. Refs #5265.
+     * 名字下面那一句(市场的行、精选卡的大字、产品页头):这个 App 是什么,一行写得下。上架必填(app-listing.ts),没写就不画,❌ 回落。
+     * 人读的正文是 `store/about.md`,agent 读的那一行是 `contributes.instructions`。
      */
-    description: z.string().trim().min(1).max(280).optional(),
-    /**
-     * 名字下面那一句(市场的行、精选卡的大字、产品页头):这个 App 是什么,一行写得下。没写就用 description 的第一句。
-     * 30 字封顶:中文 20 字左右、英文 30 个字符就是一行。写了它就要声明 `apiVersion` 8(下面 superRefine):只认得 7 的客户端
-     * (0.2.57-beta.113.1 / 115.1,与新版共用 0.2.57 这个 x.y.z)于是拿到这个 App 给 7 的上一版,❌ 拿到一份它的 schema 拒收的 manifest。
-     */
-    subtitle: z.string().trim().min(1).max(30).optional(),
+    subtitle: z.string().trim().min(1).max(SUBTITLE_MAX_CHARS).optional().describe('One line under the name, up to 30 characters.'),
     /**
      * 「对 agent 说」(#7059):产品页上一两句示例说法,点一句 = 新建任务、这句已填好。写给人看、照它说给 agent,
      * 所以短;App 自己写,跟代码一起改版本(索引仓只放官方定的事)。用到它的版本要 `engines.gugu >= 0.2.53`。
      */
-    examples: z.array(z.string().trim().min(1).max(80)).min(1).max(3).optional(),
+    examples: z.array(z.string().trim().min(1).max(80)).min(1).max(3).optional().describe('1 to 3 things to say to an agent with it, up to 80 characters; a click starts a task with one.'),
     /** Who made it, as shown under the name. Not verified — the host never claims it is. */
-    author: z.string().trim().min(1).max(64).optional(),
+    author: z.string().trim().min(1).max(64).optional().describe('Shown under the name, not verified.'),
     /** Shelf categories, as slugs (see CATEGORY_PATTERN). */
     categories: z
       .array(
@@ -481,8 +562,8 @@ export const extensionManifestSchema = z
       )
       .min(1)
       .max(4)
-      .optional(),
-    version: z.string().regex(VERSION_PATTERN, { message: 'must be a semver core "x.y.z"' }),
+      .optional().describe('1 to 4 slugs. Sections are `research`, `productivity`, `developer`; any other goes under Other.'),
+    version: z.string().regex(VERSION_PATTERN, { message: 'must be a semver core "x.y.z"' }).describe('`x.y.z`.'),
     /**
      * Bridge/manifest contract revision. Bump only with a migration story.
      *
@@ -501,14 +582,9 @@ export const extensionManifestSchema = z
             message: `apiVersion ${value} needs a newer gugu (this build supports up to ${EXTENSION_API_VERSION})`,
           });
         } else if (value < EXTENSION_API_VERSION_MIN_SUPPORTED) {
-          ctx.addIssue({
-            code: 'custom',
-            // What to do, said wherever an older manifest is refused (installed list, install, app_install / app_check): an
-            // agent rewrites it as app_create writes Apps today — no table of what changed since 1 or 2 (owner 10-06).
-            message: `apiVersion ${value} is an older App interface; ask an agent to rewrite the App for apiVersion ${EXTENSION_API_VERSION} as app_create writes Apps.`,
-          });
+          ctx.addIssue({ code: 'custom', message: olderInterface(value) });
         }
-      }),
+      }).describe('The API you wrote it for. An older gugu is given your last version for its own.'),
     /**
      * The oldest gugu this bundle runs on — `{ "gugu": ">=0.2.40" }` or `"^0.2.40"`.
      * Optional for hand-installed folders; the market requires it at publish time,
@@ -522,37 +598,48 @@ export const extensionManifestSchema = z
           message: 'must be ">=x.y.z" or "^x.y.z" (a lower bound on the gugu version)',
         }),
       })
-      .optional(),
+      .optional().describe('`{ "gugu": ">=x.y.z" }`: the oldest gugu it runs on. The market picks by it.'),
     /**
      * Bundle-relative raster icon for the extension itself (the card, the detail
      * sheet, the installed list, and each tab that has no icon of its own). Same rules and the same decode/re-encode path as
      * a tab's `icon`; ❌ SVG.
      */
-    icon: bundlePathSchema.optional(),
+    icon: bundlePathSchema.optional().describe('A PNG in the folder. ❌ SVG.'),
     /** Where to read more / where the source lives. https only; drawn as links. */
-    homepage: httpsUrlSchema.optional(),
-    repository: httpsUrlSchema.optional(),
+    homepage: httpsUrlSchema.optional().describe('An https page, shown as a link.'),
+    repository: httpsUrlSchema.optional().describe('Its source, https, shown as a link.'),
     /** SPDX identifier or a short licence name, as text. Not verified. */
-    license: z.string().trim().min(1).max(64).optional(),
+    license: z.string().trim().min(1).max(64).optional().describe('A short name.'),
     /**
-     * Per-locale name and description, keyed by BCP 47 tag (`en`, `zh-CN`). The
-     * base `name` / `description` stay required and single-string, so a bundle
-     * that never heard of this field is unchanged; a reader in a listed locale
-     * gets that text, everyone else gets the base.
+     * The human-facing text in other languages, keyed by BCP 47 tag (`en`, `zh-CN`); the base fields are in
+     * `defaultLocale`. A reader in a listed language gets that text, everyone else the base.
      */
     localized: z
       .record(
-        z.string().regex(/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/, { message: 'must be a BCP 47 tag' }),
+        z.string().regex(LOCALE_PATTERN, { message: 'must be a BCP 47 tag' }),
         z.strictObject({
           name: z.string().trim().min(1).max(64).optional(),
-          description: z.string().trim().min(1).max(280).optional(),
-          subtitle: z.string().trim().min(1).max(30).optional(),
+          subtitle: z.string().trim().min(1).max(SUBTITLE_MAX_CHARS).optional(),
           examples: z.array(z.string().trim().min(1).max(80)).min(1).max(3).optional(),
+          /** API 25: a tab's title and its toolbar commands' titles in this language, by tab name and command id. */
+          tabs: z
+            .record(
+              z.string().regex(TAB_NAME_PATTERN),
+              z.strictObject({
+                title: z.string().trim().min(1).max(48).optional(),
+                toolbar: z.record(z.string().regex(TAB_NAME_PATTERN), z.string().trim().min(1).max(32)).optional(),
+              })
+            )
+            .optional(),
+          /** API 34: a prompt's title and text in this language, by prompt name; the text falls back to the base one. */
+          prompts: z
+            .record(z.string().regex(TAB_NAME_PATTERN), z.strictObject({ title: z.string().trim().min(1).max(48).optional(), prompt: promptTextSchema.optional() }))
+            .optional(),
         })
       )
-      .optional(),
+      .optional().describe('The words in other languages, by tag: `name`, `subtitle`, `examples`, `tabs.<tab>.title`, `tabs.<tab>.toolbar.<id>`, `prompts.<name>`.'),
     /** Bundle-relative HTML entry loaded into the sandboxed webview. */
-    entry: bundlePathSchema.optional(),
+    entry: bundlePathSchema.optional().describe('The page a tab without its own `entry` shows.'),
     /** User-editable configuration rendered by the host, passed to programs as GUGU_APP_SETTINGS. */
     settings: z.array(z.discriminatedUnion('type', [
       z.strictObject({ key: z.string().regex(/^[a-z][a-zA-Z0-9_]{0,63}$/), title: z.string().trim().min(1).max(80),
@@ -563,7 +650,7 @@ export const extensionManifestSchema = z
         description: z.string().max(280).optional(), type: z.literal('select'),
         options: z.array(z.strictObject({ value: z.string().min(1).max(128), title: z.string().trim().min(1).max(80) })).min(1).max(32),
         default: z.string().max(128).optional() }),
-    ])).min(1).max(32).optional(),
+    ])).min(1).max(32).optional().describe('Up to 32 fields gugu draws and keeps: `{ key, title, type, description?, default? }`. `type`: `string`, `boolean`, or `select` with `options: [{ value, title }]`.'),
     /**
      * 常驻后台页 —— 一个扩展**一个**实例,与它的启用状态同生死,跟有没有 tab 开着无关。
      *
@@ -577,30 +664,65 @@ export const extensionManifestSchema = z
      * 申请它要在安装时明说(见 permissions:「会在后台一直运行」),因为用户点头的是
      * 「这个东西会一直开着」,不是「这个东西有个页面」。
      */
-    background: z.strictObject({ entry: bundlePathSchema }).optional(),
-    permissions: permissionsSchema.optional(),
+    background: z.strictObject({ entry: bundlePathSchema }).optional().describe('`{ "entry": "background.html" }`: one hidden page for the whole App, running while it is on.'),
+    permissions: permissionsSchema.optional().describe('What you ask for.'),
     contributes: z.strictObject({
-      tabs: z.array(tabContributionSchema).min(1).max(8).default([{ name: 'settings', title: 'Settings', hostPage: 'settings' }]),
-      mcpServers: z.array(mcpServerContributionSchema).min(1).max(4).optional(),
+      tabs: z.array(tabContributionSchema).min(1).max(8).default([{ name: 'settings', title: 'Settings', hostPage: 'settings' }]).describe('1 to 8 pages.'),
+      unreadSource: z.strictObject({ binding: z.string().regex(BINDING_NAME) }).optional().describe('`{ "binding" }`: that conversation\'s unread shows as a red dot on your App.'),
+      mcpServers: z.array(mcpServerContributionSchema).min(1).max(4).optional().describe('Your programs: `[{ "tools": "tools.js" }]`, or up to 4 of `{ "name", "command", "args"?, "env"? }`.'),
       /**
        * Bundle-relative folder of Agent Skills (`<skill>/SKILL.md`), handed to every agent
        * session as-is — text the agent reads, nothing gugu runs.
        */
-      skills: bundlePathSchema.optional(),
-      /** Standing behavior delivered in the session platform prompt, independently of skill discovery. */
-      agentInstructions: z.string().trim().min(1).max(8000).optional(),
+      skills: bundlePathSchema.optional().describe('A folder of `<skill>/SKILL.md`.'),
+      /**
+       * The App's one standing line for agents: placed whole as its line in every session's `<gugu_apps>`, never cut.
+       * Required with programs or skills, refused without. Longer standing behavior is a skill whose description says when to read it.
+       */
+      instructions: z.string().trim().min(1).max(INSTRUCTIONS_MAX_CHARS).optional().describe('Your one line in every session, up to 160 characters: the tools that matter, and when to read which skill. Required with programs or skills, refused without (a message card may have it).'),
       /**
        * The App's own choice of how its programs' tools reach agents (owner 10-06「本身一个 app 自己初始化的时候也给自己
        * 抉择啊」): listed in every new session's tool list instead of the catalog (D-10's default). Read once, at the
        * first install — after that it is the person's switch, which no upgrade turns.
        */
-      toolsListed: z.literal(true).optional(),
-    }),
+      toolsListed: z.literal(true).optional().describe('`true`: ask, at the first install, for your tools to be in every session\'s own list. The person can switch it.'),
+      /**
+       * API 34: plain-text prompts this App offers in the composer's `/` menu, under its name. Only text the person
+       * inserts, reads and sends themselves — so no capability: nothing runs, nothing is sent on the App's behalf.
+       */
+      prompts: z.array(z.strictObject({ name: z.string().regex(TAB_NAME_PATTERN), title: z.string().trim().min(1).max(48), prompt: promptTextSchema })).min(1).max(8).optional().describe('Up to 8 `{ "name", "title", "prompt" }` in the composer\'s `/` menu, which the person edits and sends. API 34.'),
+      /**
+       * API 35: the tab that holds settings this App draws itself. Its settings page links to it, not embeds it: permissions,
+       * agents, versions and uninstalling stay the host's. Fields the host can draw belong in `settings`.
+       */
+      settingsTab: z.string().regex(TAB_NAME_PATTERN).optional().describe('The tab with settings you draw yourself: your settings page links to it, and it is not offered as a page. API 35.'),
+      /**
+       * API 52 (host-links.ts): gugu's own pages this App points at, drawn by the host as entries on the App's host page.
+       * A closed `<family>:<page>` set; `library:` is the first family, the prefix leaves room for others.
+       */
+      hostLinks: z.array(z.enum(HOST_LINKS)).min(1).max(HOST_LINK_MAX).optional().describe('Up to 4 of gugu\'s own pages your tools work on, each drawn as an entry with its own name. API 52.'),
+    }).describe('What you bring.'),
   })
   .superRefine((manifest, ctx) => {
-    const managed = manifest.contributes.tabs.some((tab) => tab.hostPage);
-    if ((managed || manifest.settings) && manifest.apiVersion < 5) {
-      ctx.addIssue({ code: 'custom', path: ['apiVersion'], message: 'host pages and settings require apiVersion 5' });
+    const language = (tag: string) => tag.split('-')[0];
+    for (const [tag, entry] of Object.entries(manifest.localized ?? {})) {
+      if (language(tag) === language(manifest.defaultLocale)) {
+        ctx.addIssue({ code: 'custom', path: ['localized', tag], message: `the base fields are already in ${manifest.defaultLocale} (defaultLocale)` });
+      }
+      for (const name of Object.keys(entry.prompts ?? {})) {
+        if (!manifest.contributes.prompts?.some((prompt) => prompt.name === name)) ctx.addIssue({ code: 'custom', path: ['localized', tag, 'prompts', name], message: `this App has no prompt named ${name}` });
+      }
+      // A localized tab or command is one the App has: a name or id it does not declare is a typo, said so.
+      for (const [name, text] of Object.entries(entry.tabs ?? {})) {
+        const tab = manifest.contributes.tabs.find((candidate) => candidate.name === name);
+        if (!tab) {
+          ctx.addIssue({ code: 'custom', path: ['localized', tag, 'tabs', name], message: `this App has no tab named ${name}` });
+          continue;
+        }
+        for (const id of Object.keys(text.toolbar ?? {})) {
+          if (!tab.toolbar?.some((command) => command.id === id)) ctx.addIssue({ code: 'custom', path: ['localized', tag, 'tabs', name, 'toolbar', id], message: `tab ${name} has no toolbar command ${id}` });
+        }
+      }
     }
     if (!manifest.entry && !manifest.contributes.tabs.some((tab) => tab.entry) && !manifest.contributes.mcpServers && !manifest.contributes.skills) {
       ctx.addIssue({ code: 'custom', path: ['entry'], message: 'an App without HTML must give agents programs or skills' });
@@ -625,6 +747,9 @@ export const extensionManifestSchema = z
         ctx.addIssue({ code: 'custom', path: ['contributes', 'tabs', index, 'entry'], message: 'an HTML tab needs its entry or the App entry' });
       }
       // A file's tab is already one page per file, and the settings page is one per App: neither has a task of its own.
+      if (tab.widget && (manifest.apiVersion < 26 || tab.hostPage || tab.perSession || tab.opensFiles || tab.chatFile)) {
+        ctx.addIssue({ code: 'custom', path: ['contributes', 'tabs', index, 'widget'], message: 'widget requires apiVersion 26 and cannot combine with hostPage, perSession, opensFiles or chatFile' });
+      }
       if (tab.perSession && (tab.hostPage === 'settings' || tab.opensFiles)) {
         ctx.addIssue({ code: 'custom', path: ['contributes', 'tabs', index, 'perSession'], message: 'a page per task cannot be the host settings page or open files' });
       }
@@ -634,21 +759,67 @@ export const extensionManifestSchema = z
           ctx.addIssue({ code: 'custom', path: ['contributes', 'tabs', index, 'fileIcons', claim], message: `"${claim}" is not one of this tab's opensFiles claims (${claims.join(', ') || 'none'}): fileIcons are keyed by them` });
         }
       }
-      if (tab.sideWidth !== undefined && manifest.apiVersion < 16) ctx.addIssue({ code: 'custom', path: ['apiVersion'], message: 'sideWidth requires apiVersion 16' });
       if (tab.chatFile !== undefined) {
-        if (manifest.apiVersion < 14) ctx.addIssue({ code: 'custom', path: ['apiVersion'], message: 'chatFile requires apiVersion 14' });
         const chatClaims = claimedSuffixes(tab, 'chat');
         if (!chatClaims.some((claim) => claimTakes(claim, tab.chatFile!))) {
           ctx.addIssue({ code: 'custom', path: ['contributes', 'tabs', index, 'chatFile'], message: `"${tab.chatFile}" is not a file this tab opens in a chat (its opensFiles.chat: ${chatClaims.join(', ') || 'none'})` });
         }
       }
     }
+    const settingsTab = manifest.contributes.settingsTab;
+    if (settingsTab !== undefined) {
+      if (manifest.apiVersion < 35) ctx.addIssue({ code: 'custom', path: ['contributes', 'settingsTab'], message: 'settingsTab requires apiVersion 35' });
+      const tab = manifest.contributes.tabs.find((candidate) => candidate.name === settingsTab);
+      if (!tab) ctx.addIssue({ code: 'custom', path: ['contributes', 'settingsTab'], message: `this App has no tab named ${settingsTab}` });
+      else if (!isOwnPage(manifest, tab) || tab.widget || tab.hostPage || tab.perSession) ctx.addIssue({ code: 'custom', path: ['contributes', 'settingsTab'], message: 'settingsTab must name a page of its own, not a host page, a card, a file opener or a per-task tab' });
+    }
+    const hostLinks = manifest.contributes.hostLinks ?? [];
+    if (hostLinks.length > 0 && manifest.apiVersion < HOST_LINKS_API_VERSION) ctx.addIssue({ code: 'custom', path: ['contributes', 'hostLinks'], message: `hostLinks require apiVersion ${HOST_LINKS_API_VERSION}` });
+    if (new Set(hostLinks).size !== hostLinks.length) ctx.addIssue({ code: 'custom', path: ['contributes', 'hostLinks'], message: 'duplicate host link' });
+    const prompts = manifest.contributes.prompts ?? [];
+    if (prompts.length > 0 && manifest.apiVersion < 34) ctx.addIssue({ code: 'custom', path: ['contributes', 'prompts'], message: 'prompts require apiVersion 34' });
+    if (new Set(prompts.map((prompt) => prompt.name)).size !== prompts.length) ctx.addIssue({ code: 'custom', path: ['contributes', 'prompts'], message: 'duplicate prompt name' });
+    if (manifest.permissions?.credentials && manifest.apiVersion < APP_CREDENTIALS_API_VERSION) ctx.addIssue({ code: 'custom', path: ['permissions', 'credentials'], message: `credentials require apiVersion ${APP_CREDENTIALS_API_VERSION}` });
+    for (const [index, credential] of (manifest.permissions?.credentials ?? []).entries()) {
+      // A credential is only ever sent to a host of its website the App may reach: name one, or it could never go anywhere.
+      if (!siteHosts(manifest.permissions?.network ?? [], credential.site).length) ctx.addIssue({ code: 'custom', path: ['permissions', 'credentials', index, 'site'], message: `network names no host of ${credential.site}: the credential could never be sent` });
+    }
+    if ((manifest.permissions?.capabilities ?? []).includes('prompts') && manifest.apiVersion < 34) ctx.addIssue({ code: 'custom', path: ['permissions', 'capabilities'], message: '"prompts" requires apiVersion 34' });
     if (manifest.contributes.tabs.filter((tab) => tab.chatFile !== undefined).length > 1) {
       ctx.addIssue({ code: 'custom', path: ['contributes', 'tabs'], message: 'one tab at most names the file it shows in a chat (chatFile)' });
     }
     // 同时声明窄的和宽的是自相矛盾的:安装清单要照哪一条写给用户看?默默取宽的
     // 那个,等于让「默认最小」在一个笔误上悄悄失效。当场判错。
     const declared = manifest.permissions?.capabilities ?? [];
+    const unreadBinding = manifest.permissions?.bindings?.[0];
+    if (manifest.contributes.unreadSource && manifest.contributes.unreadSource.binding !== unreadBinding?.name) {
+      ctx.addIssue({ code: 'custom', path: ['contributes', 'unreadSource'], message: 'unreadSource must name the declared conversation unread binding' });
+    }
+    if (Boolean(unreadBinding) !== declared.includes('chat:unread')) {
+      ctx.addIssue({ code: 'custom', path: ['permissions', 'bindings'], message: 'chat:unread requires exactly one conversation binding with the unread action, and the binding requires chat:unread' });
+    }
+    // API 49 (phone-binding.ts): a phone answers the binding from 49; an App listing the phone with a binding says so.
+    if (unreadBinding && manifest.platforms?.includes('phone') && manifest.apiVersion < PHONE_BINDING_API_VERSION) {
+      ctx.addIssue({ code: 'custom', path: ['platforms'], message: `a conversation binding on a phone requires apiVersion ${PHONE_BINDING_API_VERSION}` });
+    }
+    if (unreadBinding && manifest.apiVersion < 37) {
+      ctx.addIssue({ code: 'custom', path: ['apiVersion'], message: 'conversation unread bindings require apiVersion 37' });
+    }
+    // #1927: an extra action of the binding and its capability come together, as `unread` and `chat:unread` do, from the
+    // API version the action came in.
+    for (const action of Object.keys(BINDING_ACTION_API_VERSION) as (keyof typeof BINDING_ACTION_API_VERSION)[]) {
+      const capability = BINDING_ACTION_CAPABILITY[action];
+      if ((unreadBinding?.actions.includes(action) ?? false) !== declared.includes(capability)) {
+        ctx.addIssue({ code: 'custom', path: ['permissions', 'bindings'], message: `${capability} requires the conversation binding's "${action}" action, and the action requires ${capability}` });
+      }
+      if (unreadBinding?.actions.includes(action) && manifest.apiVersion < BINDING_ACTION_API_VERSION[action]) {
+        ctx.addIssue({ code: 'custom', path: ['apiVersion'], message: `the conversation binding's "${action}" action requires apiVersion ${BINDING_ACTION_API_VERSION[action]}` });
+      }
+    }
+    // #1928 (43): control decides on the revisions it read, so it comes with `schedules` (the pairing and API are above).
+    if (unreadBinding?.actions.includes('schedules:control') && !unreadBinding.actions.includes('schedules')) {
+      ctx.addIssue({ code: 'custom', path: ['permissions', 'bindings'], message: 'the conversation binding\'s "schedules:control" action requires its "schedules" action' });
+    }
     const byFamily = new Map<string, string>();
     for (const word of declared) {
       const { family } = capabilityReach(word);
@@ -657,7 +828,7 @@ export const extensionManifestSchema = z
         ctx.addIssue({
           code: 'custom',
           path: ['permissions', 'capabilities'],
-          message: `"${other}" 与 "${word}" 是同一个能力的两档 —— 只声明一档`,
+          message: `"${other}" and "${word}" are two levels of the same capability; declare only one`,
         });
       }
       byFamily.set(family, word);
@@ -671,26 +842,19 @@ export const extensionManifestSchema = z
       });
     }
     const servers = manifest.contributes.mcpServers ?? [];
-    if (servers.some((server) => 'host' in server) && manifest.apiVersion < 5) {
-      ctx.addIssue({ code: 'custom', path: ['apiVersion'], message: 'host MCP programs require apiVersion 5' });
+    const extendsAgents = servers.length > 0 || manifest.contributes.skills !== undefined;
+    if (extendsAgents && manifest.contributes.instructions === undefined) {
+      ctx.addIssue({ code: 'custom', path: ['contributes', 'instructions'], message: `an App that gives agents programs or skills says in one line (≤ ${INSTRUCTIONS_MAX_CHARS} characters) what it gives them: its line in every session's <gugu_apps>` });
     }
-    if ((declared as readonly string[]).includes('chat:read') && manifest.apiVersion < 6) {
-      ctx.addIssue({ code: 'custom', path: ['apiVersion'], message: 'chat:read requires apiVersion 6' });
+    if (!extendsAgents && !manifest.contributes.tabs.some(tab => tab.widget) && manifest.contributes.instructions !== undefined) {
+      ctx.addIssue({ code: 'custom', path: ['contributes', 'instructions'], message: 'instructions tell agents about the App\'s programs or skills, and there are none' });
     }
-    const subtitled = manifest.subtitle !== undefined || Object.values(manifest.localized ?? {}).some((text) => text.subtitle !== undefined);
-    if (subtitled && manifest.apiVersion < 8) {
-      ctx.addIssue({ code: 'custom', path: ['apiVersion'], message: 'subtitle requires apiVersion 8' });
-    }
-    if (manifest.contributes.agentInstructions && servers.length === 0) {
-      ctx.addIssue({ code: 'custom', path: ['contributes', 'agentInstructions'], message: 'standing instructions require an MCP program' });
-    }
-    const extendsAgents = servers.length > 0 || manifest.contributes.skills !== undefined || manifest.contributes.agentInstructions !== undefined;
     const offersTools = (declared as readonly string[]).includes('agents:tools');
     if (extendsAgents && !offersTools) {
       ctx.addIssue({
         code: 'custom',
         path: ['permissions', 'capabilities'],
-        message: 'an App that gives agents MCP servers, skills or standing instructions must declare "agents:tools", so the install sheet says so',
+        message: 'an App that gives agents MCP servers or skills must declare "agents:tools", so the install sheet says so',
       });
     }
     if (offersTools && !extendsAgents) {
@@ -698,7 +862,7 @@ export const extensionManifestSchema = z
         code: 'custom',
         path: ['permissions', 'capabilities'],
         // app_create takes these same fields, in its manifest (S1), so one name serves both.
-        message: '"agents:tools" is declared but there are no contributes.mcpServers, contributes.skills or contributes.agentInstructions',
+        message: '"agents:tools" is declared but there are no contributes.mcpServers or contributes.skills',
       });
     }
     if (manifest.contributes.toolsListed && servers.length === 0) {
@@ -737,12 +901,17 @@ export type ExtensionManifest = z.infer<typeof extensionManifestSchema>;
 export type ExtensionTabContribution = ExtensionManifest['contributes']['tabs'][number];
 export type ExtensionMcpServerContribution = NonNullable<ExtensionManifest['contributes']['mcpServers']>[number];
 
+/** Shared by process descriptors, install checks and consent: command programs remain unrestricted. */
+export function isConfinedToolProgram(apiVersion: number | undefined, server: { tools: string } | { name: string }): boolean {
+  return apiVersion !== undefined && apiVersion >= EXTENSION_TOOL_CONFINEMENT_API_VERSION && 'tools' in server;
+}
+
 /** A program's name among its App's (F119: a tools module is the App's own, so it is named after the App). */
 export function programName(server: { name: string } | { tools: string }, appId: string): string {
   return 'tools' in server ? appId : server.name;
 }
 
-/** A host program as the install sheet names it: gugu's own capability, not a command. */
+/** An outdated version's host program as the install sheet names it: not a command. */
 export function hostProgramLine(host: 'browser-use' | 'computer-use'): string {
   return host === 'browser-use' ? 'Gugu Browser Use' : 'Gugu Computer Use';
 }
@@ -754,7 +923,7 @@ export function programLine(server: ExtensionMcpServerContribution): string {
 
 export class ExtensionManifestError extends Error {
   constructor(public readonly issues: string[]) {
-    super(`Invalid App manifest:\n- ${issues.join('\n- ')}`);
+    super(`Invalid App manifest: ${issues.join('; ')}`);
     this.name = 'ExtensionManifestError';
   }
 }
@@ -766,10 +935,22 @@ function formatIssues(error: z.ZodError): string[] {
   });
 }
 
+/**
+ * What to do, said wherever an older manifest is refused (installed list, install, app_install): an agent
+ * rewrites it as app_create writes Apps today — no table of what changed since (owner 10-06).
+ */
+const olderInterface = (apiVersion: number) =>
+  `apiVersion ${apiVersion} is an older App interface; ask an agent to rewrite the App for apiVersion ${EXTENSION_API_VERSION} as app_create writes Apps.`;
+
 export function safeParseExtensionManifest(
   raw: unknown
 ): { ok: true; manifest: ExtensionManifest } | { ok: false; issues: string[] } {
-  const result = extensionManifestSchema.safeParse(raw);
+  // A manifest for an older interface is judged by that alone: the rest of this schema is a later contract it never
+  // promised to keep, so listing each field it lacks would read as a list of fixes instead of the one thing to do.
+  const declared = (raw as { apiVersion?: unknown } | null)?.apiVersion;
+  if (typeof declared === 'number' && declared < EXTENSION_API_VERSION_MIN_SUPPORTED) return { ok: false, issues: [`apiVersion: ${olderInterface(declared)}`] };
+  // Words the host retired are dropped first (retired-words.ts): an installed App that still declares one keeps parsing.
+  const result = extensionManifestSchema.safeParse(withoutRetiredWords(raw));
   if (result.success) return { ok: true, manifest: result.data };
   return { ok: false, issues: formatIssues(result.error) };
 }
@@ -793,8 +974,8 @@ export function isValidExtensionId(value: string): boolean {
  */
 export type ExtensionTabKind = `${string}.${string}`;
 
-export function extensionTabKind(extensionId: string, tabName: string): ExtensionTabKind {
-  return `${extensionId}.${tabName}`;
+export function extensionTabKind(appId: string, tabName: string): ExtensionTabKind {
+  return `${appId}.${tabName}`;
 }
 
 export function parseExtensionTabKind(
@@ -802,11 +983,11 @@ export function parseExtensionTabKind(
 ): { extensionId: string; tabName: string } | null {
   const separator = kind.indexOf('.');
   if (separator === -1) return null;
-  const extensionId = kind.slice(0, separator);
+  const appId = kind.slice(0, separator);
   const tabName = kind.slice(separator + 1);
-  if (!EXTENSION_ID_PATTERN.test(extensionId)) return null;
+  if (!EXTENSION_ID_PATTERN.test(appId)) return null;
   if (!TAB_NAME_PATTERN.test(tabName)) return null;
-  return { extensionId, tabName };
+  return { extensionId: appId, tabName };
 }
 
 /**
@@ -868,6 +1049,15 @@ export function declaredContexts(tab: Parameters<typeof claimedSuffixes>[0]): Fi
   return (['session', 'chat'] as const).filter((context) => claimedSuffixes(tab, context).length > 0);
 }
 
+/**
+ * Whether a task's 「+」 and the command list offer a tab as a page. A tab that opens files has nothing to show without one. A
+ * tab with `widget` is the App's card in a message, unless it is all the App has. Only those lists: the rail and every open
+ * read the App's main tab (`mainTabOf`), so a published App keeps its place there.
+ */
+export function isOwnPage(manifest: Pick<ExtensionManifest, 'contributes'>, tab: ExtensionManifest['contributes']['tabs'][number]): boolean {
+  return declaredContexts(tab).length === 0 && (!tab.widget || manifest.contributes.tabs.length === 1);
+}
+
 /** Whether the App has something to open in a chat: a page of its own (it opens in any chat), or a tab of chat files. */
 export function opensInChats(manifest: ExtensionManifest): boolean {
   return manifest.contributes.tabs.some((tab) => {
@@ -876,13 +1066,5 @@ export function opensInChats(manifest: ExtensionManifest): boolean {
   });
 }
 
-/**
- * What `tab` claims in `context`: suffixes (`.csv`) and, since 摩擦单 F82, file names (`todo.md`, `todo-*.md`),
- * lowercased — matched and ranked by `fileOpenersFor` (file-openers.ts).
- */
-export function claimedSuffixes(
-  tab: { opensFiles?: { session?: readonly string[]; chat?: readonly string[] } },
-  context: FileOpenContext
-): readonly string[] {
-  return tab.opensFiles?.[context] ?? [];
-}
+/** What a tab claims in a context: defined in file-claims.ts, part of this contract. */
+export { claimedSuffixes };

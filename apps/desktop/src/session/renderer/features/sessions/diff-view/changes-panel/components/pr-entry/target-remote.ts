@@ -1,7 +1,7 @@
 import type { GitRemote } from '@gugu/session-core/git';
 import { parseRepositoryRef, type RepositoryRef } from '@shared/repository-ref';
 
-export type TargetRemote = {
+type TargetRemote = {
   remote: GitRemote;
   repository: RepositoryRef;
 };

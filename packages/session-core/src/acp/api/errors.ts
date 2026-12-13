@@ -41,9 +41,8 @@ export const authRequiredErrorSchema = failedErrorSchema('auth_required');
 export const providerSessionMissingErrorSchema = failedErrorSchema('provider_session_missing');
 export const promptFailedErrorSchema = failedErrorSchema('prompt_failed');
 export const cancelFailedErrorSchema = failedErrorSchema('cancel_failed');
-export const stopFailedErrorSchema = failedErrorSchema('stop_failed');
-export const stopPendingErrorSchema = plainTagErrorSchema('stop_pending');
-export const stopTaskFailedErrorSchema = failedErrorSchema('stop_task_failed');
+const stopFailedErrorSchema = failedErrorSchema('stop_failed');
+export const stopSessionFailedErrorSchema = failedErrorSchema('stop_task_failed');
 export const setConfigFailedErrorSchema = failedErrorSchema('set_config_failed');
 export const setModeFailedErrorSchema = failedErrorSchema('set_mode_failed');
 
@@ -59,7 +58,7 @@ export const acpStartSessionErrorSchema = z.union([
   invalidStateErrorSchema,
 ]);
 export const acpResumeSessionErrorSchema = acpStartSessionErrorSchema;
-export const acpStopSessionErrorSchema = z.union([stopFailedErrorSchema, stopPendingErrorSchema]);
+export const acpStopSessionErrorSchema = stopFailedErrorSchema;
 export const acpSendPromptErrorSchema = z.union([
   sessionNotFoundErrorSchema,
   invalidStateErrorSchema,
@@ -80,7 +79,7 @@ export const acpCancelTurnErrorSchema = z.union([invalidStateErrorSchema, cancel
 export const acpStopBackgroundTaskErrorSchema = z.union([
   sessionNotFoundErrorSchema,
   invalidStateErrorSchema,
-  stopTaskFailedErrorSchema,
+  stopSessionFailedErrorSchema,
 ]);
 export const acpSetModelOptionErrorSchema = z.union([
   sessionNotFoundErrorSchema,

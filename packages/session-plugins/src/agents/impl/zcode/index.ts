@@ -11,6 +11,7 @@ import { resolveNodeInterpreter, type NodeVersionRequirement } from '../../helpe
 import { ZCODE_PERMISSION_MODES } from './permission-modes';
 import { icon } from './icon';
 import { materializeZcodeSessionBundle, zcodeSessionBundleDescriptor } from './session-bundle';
+import { zcodeMcpAdapter } from './mcp';
 
 /**
  * 跑桥与 ZCode 后端的 Node:ZCode 仓根 `package.json` 的 `engines.node` 是 `>=24.0.0`(mise 钉 24.14.0),
@@ -24,9 +25,9 @@ const NODE_FOR_ZCODE: NodeVersionRequirement = { major: 24, minor: 0 };
  *  · macOS:dmg 里 `ZCode.app/Contents/Resources/glm/zcode.cjs`,拖进 /Applications(2026-10-17 mac1 挂载读到);
  *  · Linux:deb 落 `/opt/ZCode/resources/glm/zcode.cjs`(`dpkg-deb -c` 读到;rpm 同一个 electron-builder 布局);
  *    AppImage 没有固定位置,由用户手动指定;
- *  · Windows:electron-builder NSIS 的按用户安装位置 `%LOCALAPPDATA%\Programs\ZCode`(未实测,与 zcode-acp
- *    README 列的位置一致)。
- * PATH 上的 `zcode`(官方 `build:zcode` 发行包或社区 zcode-app-cli 装出来的那个命令)先认。
+ *  · Windows:ZCode 4.0.0's NSIS installer writes InstallLocation under Software\\268ce9e6-a30b-5890-ad18-d4b3ebba5377
+ *    (observed with the official installer). The default is %LOCALAPPDATA%\\Programs\\ZCode.
+ * PATH 上的 `zcode`(官方 `build:zcode` 发行包或社区 zcode-app-cli 装出来的那个命令)先认 —— 只认 Node 脚本(`programKind`)。
  *
  * `skipVersionProbe`:它是一份要解释器来跑的脚本,直接执行就得靠用户 PATH 上恰好有一个够新的 node
  * (Windows 上根本执行不了)。咕咕不在探测时跑它;运行时由咕咕交给桥的 Node 来跑(见下方 `buildSpawn`)。
@@ -36,9 +37,14 @@ const zcodeDependency = recognisedDependency({
   knownPaths: {
     macos: ['/Applications/ZCode.app/Contents/Resources/glm/zcode.cjs', '~/Applications/ZCode.app/Contents/Resources/glm/zcode.cjs'],
     linux: ['/opt/ZCode/resources/glm/zcode.cjs'],
-    windows: ['%LOCALAPPDATA%\\Programs\\ZCode\\resources\\glm\\zcode.cjs'],
+    windows: [
+      { registryKey: '268ce9e6-a30b-5890-ad18-d4b3ebba5377', relativePath: 'resources\\glm\\zcode.cjs' },
+      '%LOCALAPPDATA%\\Programs\\ZCode\\resources\\glm\\zcode.cjs',
+    ],
   },
   skipVersionProbe: true,
+  // The ZCode 4.0 .deb links its Electron app as `/usr/bin/zcode`; that is not the CLI, so discovery skips it.
+  programKind: 'node-script',
   installDocs: 'https://zcode.z.ai/en/docs/install',
 });
 
@@ -55,38 +61,30 @@ const zcodeMemory = {
   ],
 } satisfies AgentMemoryDescriptor;
 
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'zcode',
     name: 'ZCode',
+    publisher: '智谱',
     description: 'Zhipu ZCode coding agent, driven through its own app-server protocol by an ACP bridge.',
     websiteUrl: 'https://zcode.z.ai',
   },
   {
     sessionBundle: zcodeSessionBundleDescriptor,
-    /**
-     * 思考档 = 桥报的 configOption `thought`(category `thought_level`)的取值,逐字:low / high / max
-     * (`session/new` 实测;GLM-5.3 的推理档就是这三档,不能关)。
-     */
-    effort: {
-      kind: 'selectable',
-      effortOptions: {
-        low: { name: '低', description: '快速回应，推理较浅' },
-        high: { name: '高', description: '更深的推理，适合复杂问题' },
-        max: { name: '最高', description: '最深的推理，适合疑难问题' },
-      },
-    },
+    // The bridge's thought option describes the selected model, including personal providers.
+    effort: { kind: 'model-catalog' },
     acp: {
       kind: 'supported',
       /**
        * 三维都走 `session/set_config_option`(桥报 `model` / `mode` / `thought` 三个 configOption),
        * 应答带回新的 `currentValue`(实测 `mode=build` → 读回 `build`)⇒ `ack-read-back`。
-       * 忙时一律 `reject`:运行中改配置在 app-server 里「影响下一轮」,这一层没量过,❌ 先声明更松的。
+       * 一轮在跑时(#4846 矩阵,zcode 4.1.2,按效果量):`mode` 当轮生效(同一轮后面的写文件被 plan 拦下)⇒ `apply`;
+       * `model` / `thought` 应答当场读回,但这一轮仍是旧值、下一轮才换 ⇒ 当场发。
        */
       liveSettings: {
-        model: { channel: 'acp-config-option', ack: 'ack-read-back', busy: 'reject', reloadRequired: false, recovery: 'none' },
-        permission: { channel: 'acp-config-option', ack: 'ack-read-back', busy: 'reject', reloadRequired: false, recovery: 'none' },
-        effort: { channel: 'acp-config-option', ack: 'ack-read-back', busy: 'reject', reloadRequired: false, recovery: 'none' },
+        model: { channel: 'acp-config-option', ack: 'ack-read-back', reloadRequired: false, recovery: 'none' },
+        permission: { channel: 'acp-config-option', ack: 'ack-read-back', reloadRequired: false, recovery: 'none' },
+        effort: { channel: 'acp-config-option', configId: 'thought', ack: 'ack-read-back', reloadRequired: false, recovery: 'none' },
       },
     },
     autoApprove: {
@@ -123,6 +121,7 @@ export const plugin = definePlugin(
 );
 
 export const provider = registerPluginBehavior(plugin, {
+  mcp: zcodeMcpAdapter(),
   sessionBundle: { materialize: materializeZcodeSessionBundle, platformModel },
   acp: {
     // 咕咕维护的构建 @gugu-acp/zcode-acp(上游 william0wang/zcode-acp + 补丁,shuxueshuxue/gugu-acp
@@ -149,5 +148,3 @@ export const provider = registerPluginBehavior(plugin, {
     connect: (io, toClient) => connectStdioAcp(io, toClient),
   },
 });
-
-export { materializeZcodeSessionBundle, zcodeSessionBundleDescriptor } from './session-bundle';

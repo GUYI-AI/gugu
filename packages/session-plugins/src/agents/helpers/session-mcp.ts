@@ -25,7 +25,7 @@ export function sessionMcpStdioConfig(
 }
 
 /** ACP session/new shape for a stdio server. Values stay as child-env references. */
-export function sessionMcpStdioProtocol(
+function sessionMcpStdioProtocol(
   server: Extract<SessionMcpServer, { transport: 'stdio' }>,
 ): Extract<McpServer, { command: string }> & { type: 'stdio' } {
   // ACP v1 models stdio as an untagged variant, while Gugu's start envelope keeps an

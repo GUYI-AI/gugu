@@ -1,6 +1,6 @@
 import type { PromptEditorRef } from '@gugu/session-ui/react/components'
 
-export type DraftWrite = string | { at: 'start' | 'end'; text: string }
+type DraftWrite = string | { at: 'start' | 'end'; text: string } | { clearIf: string; preserveSuffix?: true }
 type DraftEditor = () => PromptEditorRef | null
 type DraftStore = { drafts: Record<string, string>; setDraft: (chatId: string, update: (text: string) => string) => void }
 
@@ -22,6 +22,27 @@ export function createDraftWriter(store: () => DraftStore) {
     },
     writeDraft(chatId: string | null | undefined, write: DraftWrite) {
       const mounted = [...editors.get(chatId ?? null) ?? []].map((resolve) => resolve()).filter((editor) => editor !== null)
+      // A durable send settles the shared slot, including a composer opened while it was pending.
+      // Read the current document of this slot, not the editor instance that began the send.
+      if (typeof write !== 'string' && 'clearIf' in write) {
+        const consume = (text: string) => {
+          const trimmed = write.preserveSuffix ? text.trim() : text
+          if (trimmed === write.clearIf) return ''
+          return write.preserveSuffix && write.clearIf && trimmed.startsWith(write.clearIf)
+            ? trimmed.slice(write.clearIf.length).trim() : text
+        }
+        if (mounted.length) {
+          const current = mounted.at(-1)!.getText()
+          const next = consume(current)
+          if (current === next && current !== write.clearIf) return
+          for (const editor of mounted) {
+            const text = editor.getText(), remaining = consume(text)
+            if (text !== remaining) editor.setText(remaining)
+          }
+          if (chatId) store().setDraft(chatId, () => next)
+        } else if (chatId) store().setDraft(chatId, consume)
+        return
+      }
       if (mounted.length) {
         for (const editor of mounted) {
           if (typeof write === 'string') editor.setText(write)

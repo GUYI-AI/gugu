@@ -1,0 +1,64 @@
+/* Import page: only what the settings primitives don't already draw. */
+.gg-data-import { --import-ease: cubic-bezier(.4, 0, .2, 1); }
+
+.gg-import-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-sm);
+}
+.gg-import-toolbar .gg-segtab { transition-duration: 100ms; transition-timing-function: var(--import-ease); }
+
+/* Source icon: the same 32px tile the navigation rows use. */
+.gg-import-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--control-h-md);
+  height: var(--control-h-md);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+}
+
+/* Folded-out rows line up with the source name, not with its icon. */
+.gg-import-details { padding-inline-start: calc(var(--control-h-md) + var(--spacing-2xl)); border-top: 1px solid var(--border); }
+.gg-import-details > .gg-settings-row { min-height: 44px; padding-block: var(--spacing-sm); }
+.gg-import-details .gg-settings-row-title .gg-settings-row-value { margin-inline-start: var(--spacing-xs); }
+
+.gg-import-chevron { transition: transform var(--dur-med) var(--import-ease); }
+.gg-import-chevron[data-open] { transform: rotate(180deg); }
+
+.gg-import-meta { font-size: var(--font-caption); color: var(--text-secondary); }
+.gg-import-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  color: var(--text-secondary);
+  font-size: var(--font-caption);
+  font-variant-numeric: tabular-nums;
+}
+.gg-import-action { display: grid; justify-items: end; align-items: center; }
+.gg-import-action > * { grid-area: 1 / 1; }
+.gg-import-cancel { opacity: 0; pointer-events: none; }
+[data-cancellable]:is(:hover, [data-kbd-focus-within]) .gg-import-progress { opacity: 0; }
+[data-cancellable]:is(:hover, [data-kbd-focus-within]) .gg-import-cancel { opacity: 1; pointer-events: auto; }
+
+.gg-import-scope { display: grid; gap: var(--spacing-sm); padding: var(--spacing-lg); }
+.gg-import-scope-header,
+.gg-import-checkbox,
+.gg-import-scope-actions { display: flex; gap: var(--spacing-sm); align-items: center; justify-content: space-between; }
+.gg-import-scope-header h3 { font-size: var(--font-body); font-weight: var(--font-weight-semibold); }
+.gg-import-checkbox { padding: var(--spacing-sm); border-radius: var(--radius-control); cursor: pointer; }
+.gg-import-checkbox:hover { background: var(--hover); }
+.gg-import-checkbox [role="checkbox"] {
+  display: grid; place-items: center; width: 16px; height: 16px;
+  border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+}
+.gg-import-checkbox [data-checked] { background: var(--primary); color: var(--primary-fg); }
+.gg-import-scope-actions { justify-content: end; margin-top: var(--spacing-sm); }
+
+@media (prefers-reduced-motion: reduce) {
+  .gg-import-chevron, .gg-import-toolbar .gg-segtab { transition: none; }
+}
+/* Sources are rows of one group: the hairline between them survives the fold-out element in between. */
+.gg-settings-card > .gg-import-source:not(:first-child) { border-top: 1px solid var(--border-color); }

@@ -1,26 +1,45 @@
-import { createChatContext, DEFAULT_CONFIG, type ChatConfig, type ChatContext } from '@gugu/session-chat-ui';
-import { reaction } from 'mobx';
-import { installedExtensionsStore } from '@renderer/features/extensions/installed-extensions-store';
+import { folderPictureSize } from '@/components/markdown/pictureBox';
+import { createChatContext, DEFAULT_CONFIG } from '@gugu/session-chat-ui/headless';
+import type { ChatConfig, ChatContext } from '@gugu/session-chat-ui';
+import { subscribeLocale } from '@/i18n';
+import { installedApps, LOCAL_HOST, peekInstalledApps } from '@renderer/features/apps/installed-apps';
 import { readSelfIdentityBridge } from '@/lib/selfIdentityBridge';
-import { rpc } from '@renderer/lib/ipc';
-import { advertisedCommandProvider } from './advertised-command-provider';
+import { integrationsCatalog } from '@/components/connections/connection-replicas';
+import { LOCAL_HOST_KEY } from '@renderer/features/library/library-host';
 import { senderAvatarUrl, subscribeSenderAvatars } from './sender-avatar';
 import { SESSION_CHAT_FONT_STACK } from './font-stack';
 import { chatMentionProvider, registerIssueMentionIcons } from './chat-mention-provider';
-import { subscribeSessionLocale, translateSessionMessage } from '../../localization/locale-store';
-import { subscribeChatSummaries } from '@/lib/chatSummariesBridge';
+import { getSessionLocaleSnapshot, subscribeSessionLocale, translateSessionMessage } from '../../localization/locale-store';
+import { readChatSummary, resolveChatId, subscribeChatNames } from '@/lib/chatSummariesBridge';
 import { chatDisplayName } from './chat-name';
+import { chatActor } from './actor-identity';
+import { billingLinksAvailable } from '@/lib/appLinks';
+import { scaledTextPx } from '@/mobile/textScale';
+
+// 手机消息正文 15/20,与气泡的 --font-prose-phone(tokens.css)同一档。
+const PHONE_CHAT_BODY_PX = 15;
 
 let shared: ChatContext | null = null;
 let didPreloadIssueMentionIcons = false;
 
-export const SESSION_CHAT_CONFIG: ChatConfig = {
-  ...DEFAULT_CONFIG,
-  fonts: {
-    sans: [...SESSION_CHAT_FONT_STACK.sans],
-    mono: [...SESSION_CHAT_FONT_STACK.mono],
-  },
-};
+// The transcript measures text on a canvas from these numbers, so they take the system font size the same way CSS does
+// (@@@text-scale, mobile/textScale.ts). Read when a context is created; a change of the setting reloads the page.
+function sessionChatConfig(phone: boolean): ChatConfig {
+  const scale = (px: number) => phone ? scaledTextPx(px) : px;
+  const roles = Object.fromEntries(Object.entries(DEFAULT_CONFIG.roles).map(([name, role]) => {
+    const original = phone && name.startsWith('body') ? PHONE_CHAT_BODY_PX : role.size;
+    const size = scale(original);
+    return [name, { ...role, size, lineHeight: role.lineHeight * (size / original) }];
+  })) as ChatConfig['roles'];
+  return {
+    ...DEFAULT_CONFIG,
+    roles,
+    fonts: {
+      sans: [...SESSION_CHAT_FONT_STACK.sans],
+      mono: [...SESSION_CHAT_FONT_STACK.mono],
+    },
+  };
+}
 
 /**
  * Create the process-long ChatContext. Call once from the renderer bootstrap
@@ -43,12 +62,17 @@ export function initSharedChatContext(): ChatContext {
  * own: layout lives on the context (`ChatTranscript`'s `layout` prop sets it), so setting it on the shared one
  * would restyle every other transcript in the window (the phone's delivery cards, thinking rows).
  */
-export function createSessionChatContext(): ChatContext {
+export function createSessionChatContext(phone = window.__guguFontScale !== undefined): ChatContext {
   return createChatContext({
-    config: SESSION_CHAT_CONFIG,
+    actor: chatActor,
+    folderFileSize: folderPictureSize,
+    subscribeActors: subscribeSenderAvatars,
+    locale: () => getSessionLocaleSnapshot().resolvedLocale,
+    config: sessionChatConfig(phone),
     mentionProvider: chatMentionProvider,
-    commandProvider: advertisedCommandProvider,
-    translator: translateSessionMessage,
+    translator: (key, values) => translateSessionMessage(
+      key === 'transcript.creditsExhausted' && !billingLinksAvailable()
+        ? 'transcript.creditsExhaustedReadonly' : key, values),
     subscribeTranslator: subscribeSessionLocale,
     // #5048 「我是谁」经 window.__GUGU_SELF_IDENTITY__ 从咕咕壳送进来;桥缺席(独立打开的会话页)= 没人,
     // 投递卡退回信封事实。懒读:桥由 gugu 的 App 在登录态变化时装/更新。
@@ -58,12 +82,21 @@ export function createSessionChatContext(): ChatContext {
     // session:<id> 画这条会话的属主 agent(宿主花名册回答会话 → agent),所以两张表变了都要重读。
     senderAvatar: (fromId) => senderAvatarUrl(fromId),
     subscribeSenderAvatars,
-    // App 代发的投递卡写 App 的名字:这台装着的 App、界面语言(store 的 appName);没装就是 null,卡上写 id。
-    appName: (appId) => installedExtensionsStore.appName(appId) ?? null,
-    subscribeAppNames: (listener) => reaction(() => [installedExtensionsStore.manifests, installedExtensionsStore.locale], listener),
-    // 群里来的投递写群名(项目群就是项目名,见 chat-name.ts);认不出来是 null,卡上只说「来自群聊」。
+    // App 代发的投递卡写 App 的名字:这台装着的 App、界面语言(store 的 appName);没装就是 null,卡上写 id;
+    // 装着的还没读到就是 undefined,卡先不写这一段,下面的订阅读到后补上。
+    appName: (appId) => {
+      const installed = peekInstalledApps(LOCAL_HOST);
+      return installed ? installed.appName(appId) : undefined;
+    },
+    subscribeAppNames: (listener) => {
+      const stopList = installedApps.subscribe([LOCAL_HOST], () => listener());
+      const stopLocale = subscribeLocale(listener);
+      return () => { stopList(); stopLocale(); };
+    },
+    // 群里来的投递写群名(见 chat-name.ts);认不出来是 null,卡上只说「来自群聊」。
     chatName: chatDisplayName,
-    subscribeChatNames: subscribeChatSummaries,
+    chatKind: id => readChatSummary(resolveChatId(id) ?? id)?.kind ?? null,
+    subscribeChatNames,
   });
 }
 
@@ -82,7 +115,7 @@ function preloadIssueMentionIcons(): void {
   // 那一抛越过下面的 catch,把 initSharedChatContext 整个抛掉 —— 手机上第一次展开的思考行因此一直空白,
   // 第二次才好(第二次 didPreload 已为真,跳过了这一步;2026-10-02 真机)。
   void Promise.resolve()
-    .then(() => rpc.integrations.list())
+    .then(() => integrationsCatalog.fetch(LOCAL_HOST_KEY, getSessionLocaleSnapshot().resolvedLocale))
     .then(registerIssueMentionIcons)
     .catch(() => {
       // IntegrationsProvider also refreshes the registry after React mounts.

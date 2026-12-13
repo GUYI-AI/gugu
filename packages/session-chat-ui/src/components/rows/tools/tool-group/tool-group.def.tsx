@@ -30,12 +30,10 @@ import { withWidth, withWidthCtx } from '@session-chat/core/layout/box';
 import type { UnitDef } from '@session-chat/core/units';
 import { defineUnit } from '@session-chat/core/units';
 import type { ItemNode } from '@session-chat/state/flatten';
-import { pxTokens } from '@session-chat/styles/px-tokens';
-import { assignInlineVars } from '@vanilla-extract/dynamic';
 import type { JSX } from 'solid-js';
 import { For, Show, createMemo } from 'solid-js';
 import type { ChatItem, ChatSubagentToolCall, ChatToolCall } from '@session-chat/model';
-import { toolGroupCardVars, toolGroupChildStack, toolGroupRoot } from './tool-group.css';
+import { toolGroupChildStack, toolGroupRoot } from './tool-group.css';
 import {
   SUBAGENT_HEADER_GAP,
   SUBAGENT_INDICATOR_W,
@@ -44,7 +42,7 @@ import {
 
 // ── Vars ──────────────────────────────────────────────────────────────────────
 
-export type ToolGroupVars = {
+type ToolGroupVars = {
   /** Max height (px) of the collapsed preview window. */
   windowH: number;
   /** Vertical gap (px) between consecutive children. */
@@ -61,7 +59,7 @@ const TOOL_GROUP_VARS: ToolGroupVars = {
 // Direct imports of leaf defs avoids a circular dependency on unit-registry.ts.
 // Only tool-family kinds can appear as children.
 
-// oxlint-disable-next-line typescript/no-explicit-any -- registry boundary
+// registry boundary
 const CHILD_DEFS: Record<string, UnitDef<any, any>> = {
   tool: toolUnitDef,
   subagent: subagentUnitDef,
@@ -146,8 +144,8 @@ function ChildLeaf(props: { node: ItemNode; ctx: RenderCtx; vars: ToolGroupVars 
   const def = CHILD_DEFS[props.node.item.kind];
   if (!def) return null;
   // Assign to a PascalCase local so JSX treats it as a component call.
-  // oxlint-disable-next-line typescript/no-explicit-any -- registry boundary
-  const Renderer = def.Render as (p: { data: ChatItem; ctx: RenderCtx; vars: any }) => JSX.Element;
+  // registry boundary
+  const Renderer = def.Render as (p: { data: ChatItem; ctx: RenderCtx; vars: unknown }) => JSX.Element;
   return <Renderer data={props.node.item} ctx={props.ctx} vars={def.vars ?? {}} />;
 }
 
@@ -250,7 +248,7 @@ function ToolGroupRender(props: { data: ItemNode; ctx: RenderCtx; vars: ToolGrou
   return (
     <div
       class={toolGroupRoot}
-      style={assignInlineVars(toolGroupCardVars, pxTokens({ height: totalH() }))}
+      style={{ height: `${totalH()}px` }}
     >
       <Show
         when={isSubagent()}

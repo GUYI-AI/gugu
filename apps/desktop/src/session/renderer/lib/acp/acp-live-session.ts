@@ -1,3 +1,4 @@
+import { action, observable } from 'mobx';
 import type { HistoryCursor } from '@gugu/session-core/acp/client';
 import {
   agentStateSchema,
@@ -8,8 +9,6 @@ import {
   sessionStateSchema,
   terminalStateSchema,
   transcriptTurnSchema,
-  type AttachmentMimeType,
-  type AttachmentRef,
   type AcpRuntimeError,
   type HistoryPage,
   type PromptDraftUpdate,
@@ -22,16 +21,12 @@ import {
 import type { Result } from '@gugu/session-shared';
 import type { Unsubscribe } from '@gugu/session-shared';
 import { machineRegistry } from '../machine-routing';
-import { ReplicaState, type BlobSource, type LiveClientHandle } from '@gugu/session-wire';
+import { ReplicaState, type LiveClientHandle } from '@gugu/session-wire';
 import { createImmutableMobxStore } from '@gugu/session-wire/util/mobx';
 import { z } from 'zod';
-import {
-  getAcpRuntimeClient,
-  type AcpRuntimeRpcClient,
-  type StartSessionInput,
-} from './runtime-client';
+import { getAcpRuntimeClient, type AcpRuntimeRpcClient } from './runtime-client';
 
-export interface LiveValueSource<T> {
+interface LiveValueSource<T> {
   getSnapshot(): T;
   subscribe(cb: () => void): Unsubscribe;
 }
@@ -59,15 +54,24 @@ export class AcpLiveSession {
   readonly config: ReplicaState<z.infer<typeof sessionConfigStateSchema>>;
   readonly usage: ReplicaState<z.infer<typeof sessionUsageSchema> | null>;
   readonly plan: ReplicaState<z.infer<typeof sessionPlansSchema> | null>;
-  readonly activeTurn: ReplicaState<z.infer<typeof transcriptTurnSchema> | null>;
+  private readonly runningTurn: ReplicaState<z.infer<typeof transcriptTurnSchema> | null> | null;
   readonly agents: ReplicaState<z.infer<typeof agentStateSchema>[]>;
   readonly draft: ReplicaState<z.infer<typeof promptDraftSchema> | null>;
-  readonly terminals: ReplicaState<TerminalState[]>;
+  private readonly runtimeTerminals: ReplicaState<TerminalState[]> | null;
   private disposed = false;
+  private readonly stateAttached = observable.box(false);
+  private readonly configAttached = observable.box(false);
+  private draftSnapshotAttached = false;
+  private draftReadyNotified = false;
+  draftConnectionGeneration = 0;
+  private readonly draftReadyListeners = new Set<() => void>();
+  private readonly connectionUnsubs: Unsubscribe[] = [];
 
   private constructor(
     readonly sessionId: string,
-    private readonly client: AcpRuntimeRpcClient
+    private readonly client: AcpRuntimeRpcClient,
+    /** A side chat draws its transcript from its runtime; every other page draws it from the session's timeline. */
+    transcript: boolean
   ) {
     const key = { sessionId };
     this.agents = createReplicaState(client.session.state(key, 'agents'), z.array(agentStateSchema));
@@ -78,43 +82,95 @@ export class AcpLiveSession {
       sessionUsageSchema.nullable()
     );
     this.plan = createReplicaState(client.session.state(key, 'plan'), sessionPlansSchema.nullable());
-    this.activeTurn = createReplicaState(
+    this.runningTurn = transcript ? createReplicaState(
       client.session.state(key, 'activeTurn'),
       transcriptTurnSchema.nullable()
-    );
+    ) : null;
     this.draft = createReplicaState(
       client.session.state(key, 'draft'),
       promptDraftSchema.nullable()
     );
-    this.terminals = createReplicaState(
+    this.runtimeTerminals = transcript ? createReplicaState(
       client.session.state(key, 'terminals'),
       z.array(terminalStateSchema)
+    ) : null;
+    this.connectionUnsubs.push(
+      client.connection.onDisconnect(action(() => {
+        this.draftConnectionGeneration++;
+        this.stateAttached.set(false);
+        this.configAttached.set(false);
+        this.draftSnapshotAttached = false;
+        this.draftReadyNotified = false;
+      })),
+      this.sessionState.onChange(action((_state, meta) => {
+        if (meta.kind === 'seed') this.stateAttached.set(true);
+        this.notifyDraftReady();
+      })),
+      this.config.onChange(action((_config, meta) => {
+        if (meta.kind === 'seed') this.configAttached.set(true);
+      })),
+      this.draft.onChange((_draft, meta) => {
+        if (meta.kind !== 'seed') return;
+        this.draftSnapshotAttached = true;
+        this.notifyDraftReady();
+      })
     );
   }
 
-  static async create(sessionId: string, input?: StartSessionInput): Promise<AcpLiveSession> {
+  private get stateReady(): boolean {
+    return !this.disposed && this.stateAttached.get()
+      && !['closed', 'lost', 'starting', 'replaying'].includes(this.sessionState.current().lifecycle);
+  }
+
+  // A reconnect keeps the old snapshots readable until both current seeds arrive.
+  get permissionReady(): boolean {
+    return this.stateReady && this.configAttached.get();
+  }
+
+  canSyncDraft(): boolean {
+    return this.stateReady && this.draftSnapshotAttached;
+  }
+
+  onDraftSyncReady(listener: () => void): Unsubscribe {
+    this.draftReadyListeners.add(listener);
+    return () => this.draftReadyListeners.delete(listener);
+  }
+
+  private notifyDraftReady(): void {
+    const ready = this.canSyncDraft();
+    const changed = ready !== this.draftReadyNotified;
+    this.draftReadyNotified = ready;
+    if (ready && changed) for (const listener of this.draftReadyListeners) listener();
+  }
+
+  /**
+   * The runtime's running turn and terminals: only a session attached with `transcript` (a side chat, which has no
+   * timeline) reads them. Any other page reads both from the session's timeline, the one channel of its transcript.
+   */
+  get activeTurn(): ReplicaState<z.infer<typeof transcriptTurnSchema> | null> {
+    if (!this.runningTurn) throw new Error('This session draws its transcript from its timeline, not from the runtime');
+    return this.runningTurn;
+  }
+
+  get terminals(): ReplicaState<TerminalState[]> {
+    if (!this.runtimeTerminals) throw new Error('This session draws its terminals from its timeline, not from the runtime');
+    return this.runtimeTerminals;
+  }
+
+  /** Attach to a session its host's session-life already runs; a page never starts, resumes or stops one. */
+  static async create(sessionId: string, options: { transcript: boolean }): Promise<AcpLiveSession> {
     const client = await getAcpRuntimeClient(machineRegistry.machineOf(sessionId));
-    if (input) {
-      // @@@6183 等的是启动的**结果**,❌ 墙钟。这里曾有 60s(opencode 120s)的客户端预算:负载下
-      // mimocode 冷启动实测 52s,离它只差一口气 —— 而超时之后引擎其实还在起,界面却已宣布失败。
-      // 等待在界面上就是首条消息那一轮的「处理中」(behavior session-page「打开速度」),不需要替用户猜一个上限。
-      const result = await client.startSession({ input });
-      if (!result.success) {
-        throw new AcpStartError(result.error);
-      }
-    }
-    const session = new AcpLiveSession(sessionId, client);
+    const session = new AcpLiveSession(sessionId, client, options.transcript);
     try {
-      // Like startSession above, model attachment waits for its result. A busy
-      // runtime delivering snapshots slowly has not failed to start the engine.
+      // Attachment waits for its result. A busy runtime delivering snapshots slowly has not failed.
       await Promise.all([
         session.sessionState.ready,
         session.config.ready,
         session.usage.ready,
         session.plan.ready,
-        session.activeTurn.ready,
+        session.runningTurn?.ready,
         session.draft.ready,
-        session.terminals.ready,
+        session.runtimeTerminals?.ready,
         session.agents.ready,
       ]);
     } catch (error) {
@@ -125,38 +181,21 @@ export class AcpLiveSession {
     return session;
   }
 
-  async start(input: StartSessionInput): Promise<Result<{ providerSessionId: string }, unknown>> {
-    return this.client.startSession({ input });
+  /**
+   * `changedSince`:只要这个改动游标之后新增或改过的回合(@@@history-change-cursor),忽略 before / limit。
+   * `contentFrom`:那之前的改动轮只要身份(读者自己回库里重读,#2493)。
+   */
+  getHistory(before?: number, limit = 50, changedSince?: HistoryCursor, contentFrom?: number): Promise<Result<HistoryPage, unknown>> {
+    return this.client.getHistory({
+      sessionId: this.sessionId, before, limit,
+      ...(changedSince === undefined ? {} : { changedSince }),
+      ...(changedSince === undefined || contentFrom === undefined ? {} : { contentFrom }),
+    });
   }
 
-  stop(): Promise<Result<void, unknown>> {
-    return this.client.stopSession({ sessionId: this.sessionId });
-  }
-
-  async resume(
-    input: StartSessionInput & { providerSessionId: string }
-  ): Promise<Result<HistoryPage, unknown>> {
-    const result = await this.client.resumeSession({ input });
-    if (!result.success) return result;
-    return {
-      success: true,
-      data: {
-        turns: result.data.turns,
-        nextCursor: result.data.nextCursor,
-        cursor: result.data.cursor,
-        reset: result.data.reset,
-        count: result.data.count,
-      },
-    };
-  }
-
-  /** `changedSince`:只要这个改动游标之后新增或改过的回合(@@@history-change-cursor),忽略 before / limit。 */
-  getHistory(before?: number, limit = 50, changedSince?: HistoryCursor): Promise<Result<HistoryPage, unknown>> {
-    return this.client.getHistory({ sessionId: this.sessionId, before, limit, ...(changedSince === undefined ? {} : { changedSince }) });
-  }
-
-  getToolImage(itemId: string, index: number) {
-    return this.client.getToolImage({ sessionId: this.sessionId, itemId, index });
+  /** 这条会话所在的那条线此刻通着就当场 resolve,断着就等它重连上。 */
+  whenConnected(signal: AbortSignal): Promise<number> {
+    return this.client.connection.whenConnected(signal);
   }
 
   exportTranscript(): Promise<Result<string, unknown>> {
@@ -167,59 +206,8 @@ export class AcpLiveSession {
     return this.client.exportRawAcpLog({ sessionId: this.sessionId });
   }
 
-  uploadAttachment(input: {
-    uploadId?: string;
-    data?: Uint8Array;
-    source?: BlobSource;
-    size?: number;
-    mimeType: AttachmentMimeType;
-    name?: string;
-    originalPath?: string;
-    signal?: AbortSignal;
-    onProgress?: (progress: { sent: number; total?: number }) => void;
-  }): Promise<Result<AttachmentRef, unknown>> {
-    return this.client.uploadAttachment(
-      { originalPath: input.originalPath, uploadId: input.uploadId },
-      {
-        name: input.name ?? 'attachment',
-        mimeType: input.mimeType,
-        size: input.size ?? input.data?.byteLength,
-        source:
-          input.source ?? (input.data ? singleChunk(input.data) : singleChunk(new Uint8Array())),
-      },
-      { signal: input.signal, onProgress: input.onProgress }
-    );
-  }
-
-  downloadAttachment(
-    id: string
-  ): Promise<Result<{ ref: AttachmentRef; data: Uint8Array }, unknown>> {
-    return this.client.downloadAttachment({ id }).then(async (result) => {
-      if (!result.success) return result;
-      return {
-        success: true,
-        data: {
-          ref: result.data.meta,
-          data: await result.data.bytes(),
-        },
-      };
-    });
-  }
-
-  deleteAttachment(id: string): Promise<Result<void, unknown>> {
-    return this.client.deleteAttachment({ id });
-  }
-
-  revertSession(anchor: string) {
-    return this.client.revertSession({ sessionId: this.sessionId, anchor });
-  }
-
-  sendPrompt(prompt: PromptInput): Promise<Result<{ queued: boolean }, unknown>> {
-    return this.client.sendPrompt({ sessionId: this.sessionId, prompt });
-  }
-
-  queuePrompt(prompt: PromptInput): Promise<Result<{ queued: boolean }, unknown>> {
-    return this.client.queuePrompt({ sessionId: this.sessionId, prompt });
+  revertSession(anchor: string, restoreFiles = false) {
+    return this.client.revertSession({ sessionId: this.sessionId, anchor, ...(restoreFiles ? { restoreFiles } : {}) });
   }
 
   editQueuedPrompt(id: string, input: PromptInput, queueEdit?: QueuedPromptEdit | null): Promise<Result<void, unknown>> {
@@ -238,7 +226,7 @@ export class AcpLiveSession {
     return this.client.steerQueuedPrompt({ sessionId: this.sessionId, id });
   }
 
-  cancelTurn(): Promise<Result<void, unknown>> {
+  cancelTurn(): Promise<Result<unknown, unknown>> {
     return this.client.cancelTurn({ sessionId: this.sessionId });
   }
 
@@ -251,7 +239,7 @@ export class AcpLiveSession {
     return this.client.setPromptDraft({ sessionId: this.sessionId, draft });
   }
 
-  setModelOption(dimension: 'model' | 'effort', value: string): Promise<Result<LiveSettingResult, unknown>> {
+  setModelOption(dimension: 'model' | 'effort' | 'fast', value: string): Promise<Result<LiveSettingResult, unknown>> {
     return this.client.setModelOption({ sessionId: this.sessionId, dimension, value });
   }
 
@@ -259,29 +247,19 @@ export class AcpLiveSession {
     return this.client.setModeOption({ sessionId: this.sessionId, value });
   }
 
-  resolvePermission(requestId: string, optionId: string): Promise<Result<void, unknown>> {
-    return this.client.resolvePermission({
-      sessionId: this.sessionId,
-      requestId,
-      optionId,
-    });
-  }
-
   dispose(): void {
+    this.connectionUnsubs.splice(0).forEach(unsubscribe => unsubscribe());
+    this.draftReadyListeners.clear();
     this.disposed = true;
     void this.sessionState.dispose();
     void this.config.dispose();
     void this.usage.dispose();
     void this.plan.dispose();
-    void this.activeTurn.dispose();
+    void this.runningTurn?.dispose();
     void this.draft.dispose();
-    void this.terminals.dispose();
+    void this.runtimeTerminals?.dispose();
     void this.agents.dispose();
   }
-}
-
-async function* singleChunk(data: Uint8Array): AsyncIterable<Uint8Array> {
-  yield data;
 }
 
 function createReplicaState<T>(handle: LiveClientHandle<T>, schema: z.ZodType<T>): ReplicaState<T> {

@@ -2,8 +2,11 @@
 // 纯数据,不带 React —— 各入口(资源库、已安排、设置、导入会话、新建框)同一份换算,组件在 machine-picker.tsx。
 import { detectPlatform } from '@tanstack/react-hotkeys';
 import { formatRelativeTime } from '@/i18n/format';
-import type { HostConnectionState, Translate } from '@renderer/features/remote-hosts/connection-status';
+import { isSshAttention, type SshAttentionState, type HostConnectionState, type Translate } from '@renderer/features/remote-hosts/connection-status';
 import type { RemoteHostDevice } from '@/session/shared/remote-hosts';
+import { orderMachineList } from '@gugu/core/shared/deviceMachines';
+import { deviceAcceptsWork } from '@gugu/core/cloud/cloudComputer';
+import type { Device } from '@gugu/core/shared/types/chat';
 
 export interface MachineChoice {
   id: string;
@@ -17,14 +20,15 @@ export interface MachineChoice {
   notResponding?: boolean;
   /** #6264 远程 SSH 的机器要先登录(侧栏那颗点是「要先登录」)。 */
   needsSignIn?: boolean;
+  sshAttention?: SshAttentionState;
   /** #6264 那台机器的咕咕 server 太旧:正在替它更新 / 没更新成 / 空闲时自己更新(与侧栏同一个判据)。 */
   outdated?: 'updating' | 'failed' | 'idle';
   /** 那台机器报的系统(`linux` / `darwin` / `win32`…);缺席 = 不标。 */
   platform?: string | null;
-  /** 最后一次心跳(ISO);离线的那几台据此写「离线 · X 前」、按新近排。 */
+  /** 最后一次心跳(ISO);离线的那几台据此写「离线 · X 前」。 */
   lastSeenAt?: string | null;
   /** 电脑(本机、另一台咕咕桌面)、服务器(咕咕 server)还是云电脑(#7199,平台托管的咕咕 server)。缺席 = 电脑。 */
-  kind?: 'computer' | 'server' | 'cloudComputer';
+  kind?: 'computer' | 'server' | 'cloudComputer' | 'phone';
   /**
    * #7199 云电脑此刻没醒着:休眠中 / 正在唤醒 / 叫醒没成。❌ 按离线处理 —— 照常可选,选了先叫醒它。醒着 = 缺席(照在线说)。
    */
@@ -37,9 +41,21 @@ export interface MachineChoice {
   hint?: string | null;
 }
 
-/** 这一行此刻接不接活:本机、在线的,或没醒着的云电脑(选了先叫醒)。 */
-export function machineAcceptsWork(machine: Pick<MachineChoice, 'isLocal' | 'isOnline' | 'cloudComputer'>): boolean {
-  return machine.isLocal || machine.isOnline || machine.cloudComputer !== undefined;
+/**
+ * 这一行此刻接不接活:本机、要先登录的远程 SSH 机器(选了先登录),其余照 `deviceAcceptsWork`(在线,或没醒着的云电脑:
+ * 选了先叫醒;叫醒没成的再选一次就是再叫一次)。
+ */
+export function machineAcceptsWork(machine: Pick<MachineChoice, 'isLocal' | 'isOnline' | 'cloudComputer' | 'needsSignIn'>): boolean {
+  const cloud = machine.cloudComputer === 'wake-failed' ? 'asleep' : machine.cloudComputer;
+  return machine.isLocal || machine.needsSignIn === true || deviceAcceptsWork({ is_online: machine.isOnline, cloud_computer: cloud });
+}
+
+/**
+ * An App install can go on it now: it takes work and is awake — a cloud computer still asleep or waking installs nothing
+ * yet (picked, it is woken). The install sheet's ticks and the App card's Install read this one answer.
+ */
+export function machineTakesInstall(machine: Pick<MachineChoice, 'isLocal' | 'isOnline' | 'cloudComputer'>): boolean {
+  return (machine.isLocal || machine.isOnline) && machine.cloudComputer === undefined;
 }
 
 /** 「本机」那一行。系统取这台电脑自己的。 */
@@ -55,26 +71,26 @@ function localPlatform(): string | null {
   }
 }
 
+const updateLabels = new Map<HostConnectionState | null, MachineChoice['outdated']>([
+  ['updating', 'updating'], ['update-failed', 'failed'], ['outdated', 'idle'],
+]);
 /** 名下别的一台机器 → 选择器里的一行。各处(资源库、已安排、设置、导入、新建框)同一份换算。 */
 export function machineChoiceFromHost(
   device: RemoteHostDevice,
   connection: HostConnectionState | null,
   hint?: string | null
 ): MachineChoice {
+  const outdated = updateLabels.get(connection);
+  const attention = isSshAttention(connection) ? connection : null;
   return {
     id: device.id,
     label: device.label,
     isLocal: false,
-    isOnline: device.isOnline,
+    isOnline: device.isOnline && attention === null,
+    ...(attention ? { sshAttention: attention } : {}),
     notResponding: connection === 'reconnecting',
     ...(connection === 'sign-in' ? { needsSignIn: true } : {}),
-    ...(connection === 'updating'
-      ? { outdated: 'updating' as const }
-      : connection === 'update-failed'
-        ? { outdated: 'failed' as const }
-        : connection === 'outdated'
-          ? { outdated: 'idle' as const }
-          : {}),
+    ...(outdated ? { outdated } : {}),
     // 云电脑没醒着:连接状态说得最全(含这一端叫醒没成);调用方没给连接状态时,照设备行上管家说的。
     ...(connection === 'asleep' || connection === 'waking' || connection === 'wake-failed'
       ? { cloudComputer: connection }
@@ -93,24 +109,21 @@ export function machineChoiceFromHost(
   };
 }
 
-/**
- * 机器列表的顺序:本机第一,然后在线的(按名字),最后离线的
- * (最近在线的在前)。离线的照样列着 —— ❌ 不从列表里消失,用户要知道它还在名下。
- */
-export function orderMachines(machines: readonly MachineChoice[]): MachineChoice[] {
-  // 休眠中的云电脑排在在线那一组(休眠中 ≠ 离线)。
-  const rank = (m: MachineChoice) => (m.isLocal ? 0 : m.isOnline || m.cloudComputer ? 1 : 2);
-  const seen = (m: MachineChoice) => {
-    const ms = m.lastSeenAt ? Date.parse(m.lastSeenAt) : Number.NaN;
-    return Number.isFinite(ms) ? ms : 0;
+/** One device row of the account's roster: the phone has no remote-host bridge and lists machines from the roster. */
+export function machineChoiceFromDevice(device: Device): MachineChoice {
+  return {
+    id: device.device_id, label: device.label || device.hostname, isLocal: false, isOnline: device.is_online,
+    platform: device.platform, lastSeenAt: device.last_seen_at,
   };
-  return [...machines].sort(
-    (a, b) => rank(a) - rank(b) || (rank(a) === 2 ? seen(b) - seen(a) : 0) || a.label.localeCompare(b.label)
-  );
+}
+
+/** 机器列表的顺序与设置里的设备列表同一份:本机第一,其余按名字;在线与否只标在行上 —— ❌ 状态一变就挪位置。 */
+export function orderMachines(machines: readonly MachineChoice[], locale: string): MachineChoice[] {
+  return orderMachineList(machines, (m) => ({ local: m.isLocal, label: m.label, id: m.id }), locale);
 }
 
 /** 系统名是产品名(macOS / Linux / Windows),不随语言翻译;认不出的不标。 */
-export function platformHint(platform: string | null | undefined): string | null {
+function platformHint(platform: string | null | undefined): string | null {
   const p = (platform ?? '').toLowerCase();
   if (!p) return null;
   if (p.includes('darwin') || p.includes('mac')) return 'macOS';
@@ -128,14 +141,16 @@ export function machineMeta(
   translate: Translate,
   { withLink = false, nowMs }: { withLink?: boolean; nowMs?: number } = {}
 ): string | null {
+  if (machine.sshAttention) return translate(`remoteHost.ssh.${machine.sshAttention}`);
   if (machine.needsSignIn) return translate('machinePicker.needsSignIn');
   if (machine.outdated === 'updating') return translate('machinePicker.updating');
+  if (machine.outdated === 'failed') return translate('machinePicker.updateFailed');
   if (machine.outdated) return translate('machinePicker.tooOld');
   if (machine.cloudComputer === 'asleep') return translate('machinePicker.asleep');
   if (machine.cloudComputer === 'waking') return translate('machinePicker.waking');
   if (machine.cloudComputer === 'wake-failed') return translate('machinePicker.wakeFailed');
   if (!machine.isLocal && !machine.isOnline) {
-    const ago = machine.lastSeenAt ? formatRelativeTime(machine.lastSeenAt, { nowMs }) : null;
+    const ago = machine.lastSeenAt ? formatRelativeTime(machine.lastSeenAt, { mode: 'elapsed', nowMs }) : null;
     return ago ? translate('machinePicker.offlineSince', { time: ago }) : translate('machinePicker.offline');
   }
   if (machine.notResponding) return translate('machinePicker.notResponding');
@@ -143,6 +158,6 @@ export function machineMeta(
   if (withLink && machine.link) {
     parts.push(translate(machine.link === 'ssh' ? 'machinePicker.linkSsh' : 'machinePicker.linkTunnel'));
   }
-  const text = parts.filter(Boolean).join(' · ');
+  const text = parts.filter(Boolean).join(translate('metadata.separator'));
   return text || null;
 }

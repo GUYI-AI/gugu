@@ -1,6 +1,6 @@
 import type { GitBranchRef } from '@gugu/session-core/git';
 import { ChevronDown, CircleAlert } from '@/lib/icons'
-import { GitBranch, GitPullRequest } from 'lucide-react'
+import { GitBranch, GitPullRequest } from '@/lib/icons'
 import { observer } from 'mobx-react-lite';
 import { useMemo, useState } from 'react';
 import { getGitRepositoryStore } from '@renderer/features/projects/stores/project-selectors';
@@ -33,7 +33,7 @@ import { getTargetRemotes, resolveCreatePrTargetRemote } from './target-remote';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { workspaceRpc } from '@renderer/features/sessions/workspace-backend/workspace-backend';
 
-export type CreatePrModalArgs = {
+type CreatePrModalArgs = {
   projectId: string;
   sessionId: string;
   repositoryUrl: string;
@@ -101,7 +101,7 @@ export const CreatePrModal = observer(function CreatePrModal({
 
   const doCreate = async (push: boolean) => {
     if (!selectedBase?.branch) {
-      setError('Select a base branch before creating the pull request.');
+      setError(translate('pr.selectBaseFirst'));
       return;
     }
     if (!title.trim() || !targetRepositoryUrl) return;
@@ -153,7 +153,7 @@ export const CreatePrModal = observer(function CreatePrModal({
   return (
     <div className="flex max-h-[70vh] flex-col overflow-hidden">
       <DialogHeader>
-        <DialogTitle>{draft ? 'Create Draft PR' : 'Create Pull Request'}</DialogTitle>
+        <DialogTitle>{translate(draft ? 'pr.createDraftTitle' : 'pr.createTitle')}</DialogTitle>
       </DialogHeader>
       <DialogContentArea className="space-y-4">
         {!hasGitHubRemote && (
@@ -167,7 +167,6 @@ export const CreatePrModal = observer(function CreatePrModal({
           <BranchDisplay
             label={translate('pr.headBranch')}
             branchName={branchName}
-            className="rounded-sm"
           />
           {targetRemotes.length > 1 && targetRemote ? (
             <Select value={targetRemote.remote.name} onValueChange={handleTargetRemoteChange}>
@@ -251,18 +250,18 @@ export const CreatePrModal = observer(function CreatePrModal({
           <SplitButton
             size="sm"
             loading={isCreating}
-            loadingLabel="Creating..."
+            loadingLabel={translate('pr.creating')}
             disabled={!hasGitHubRemote || !selectedBase?.branch || !title.trim()}
             actions={[
               {
                 value: 'push-and-create',
-                label: draft ? 'Push & Create Draft' : 'Push & Create PR',
+                label: translate(draft ? 'pr.pushAndCreateDraft' : 'pr.pushAndCreate'),
                 action: () => void doCreate(true),
               },
               {
                 value: 'create-only',
-                label: draft ? 'Create Draft' : 'Create PR',
-                description: 'Skip push and open a PR from the current remote state',
+                label: translate(draft ? 'pr.createDraftShort' : 'pr.create'),
+                description: translate('pr.createOnlyHint'),
                 action: () => void doCreate(false),
               },
             ]}
@@ -273,7 +272,7 @@ export const CreatePrModal = observer(function CreatePrModal({
             onClick={() => void doCreate(false)}
             disabled={!hasGitHubRemote || !selectedBase?.branch || !title.trim() || isCreating}
           >
-            {isCreating ? 'Creating...' : draft ? 'Create Draft' : 'Create PR'}
+            {translate(isCreating ? 'pr.creating' : draft ? 'pr.createDraftShort' : 'pr.create')}
           </ConfirmButton>
         )}
       </DialogFooter>

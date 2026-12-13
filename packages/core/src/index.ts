@@ -41,6 +41,11 @@ export {
 } from './local/agent/transcriptInventory'
 export type { TranscriptInventoryOptions } from './local/agent/transcriptInventory'
 export {
+  TRANSCRIPT_ACCESS_CODES,
+  TranscriptAccessError,
+  type TranscriptAccessCode
+} from './local/agent/transcriptAccessError'
+export {
   TRANSCRIPT_SOURCE_SPECS,
   allTranscriptSourceSpecs,
   requireTranscriptSourceSpec
@@ -57,7 +62,8 @@ export type {
   LocalSessionIndex,
   LocalSessionIndexOptions,
   LocalSessionPage,
-  LocalSessionQuery
+  LocalSessionQuery,
+  ManagedSessions
 } from './local/agent/sessionIndex'
 export { TRANSCRIPT_SOURCE_IDS } from './shared/types/transcripts'
 export type {
@@ -131,12 +137,15 @@ export {
   listAgents,
   matchAgentByProviderSessionId,
   removeAgents,
+  archiveAgents,
+  restoreArchivedAgents,
   updateAgent,
+  writeAgentName,
   type LocalAgentUpdate,
   type LocalAgentRecord
 } from './local/state/agents'
 export {
-  findReapedAgentForSession,
+  listReapedAgentsForSession,
   listReapedAgents,
   recordReapedAgents,
   reapedAgentsFile,
@@ -166,7 +175,7 @@ export {
   type AgentModelSelection,
   type ModelAccessProtocol,
 } from './local/agent/modelAccess'
-// 计费领域层(积分 = 唯一货币、1 积分 = $1 牌价用量,额度窗口 = 一个订阅周期一个池子);
+// 计费领域层(积分 = 唯一货币、1 积分 = ¥1,额度窗口 = 一个订阅周期一个池子);
 // renderer 的 view-model 不在这里。
 export {
   deriveSpendWindow,
@@ -247,6 +256,7 @@ export {
   requireRuntimeAuth,
   runtimeAuthFromSupabaseTokens,
   userIdFromSupabaseAccessToken,
+  loginSessionIdFromSupabaseAccessToken,
   type RefreshingRuntimeAuthProviderInput,
   type RuntimeAuth,
   type RuntimeAuthProvider
@@ -259,16 +269,10 @@ export {
   type ProvisionSessionpageAgentOneTripInput,
   type ProvisionedSessionpageAgentOneTrip
 } from './cloud/ownedAgent'
-export {
-  removeAgentCloudIdentity,
-  removeAgentCloudIdentityViaSupabase,
-  type AgentIdentityRemovalClient,
-  type RemoveAgentCloudIdentityInput,
-  type RemoveAgentCloudIdentityOutcome,
-  type RemoveAgentCloudIdentityViaSupabaseInput
-} from './cloud/agentIdentityRemoval'
+export { permanentlyRemove } from './cloud/agentIdentityRemoval'
 export {
   createDeviceRuntimeHostLoop,
+  readDeviceRuntimeOwner,
   stopRuntimeHostWithTimeout,
   type DeviceRuntimeHost,
   type DeviceRuntimeHostDebugSnapshot,
@@ -312,17 +316,3 @@ export {
   readDeviceSshTarget,
   type SettingsTableClient
 } from './cloud/deviceSshConfig'
-export {
-  readAgentCreateDefaults,
-  rememberAgentCreateDevice,
-  rememberAgentCreateProject
-} from './cloud/agentCreateDefaults'
-export {
-  agentCreateDeviceBlockMessage,
-  parseAgentCreateDefaults,
-  resolveAgentCreateDevice,
-  resolveAgentCreateProject,
-  EMPTY_AGENT_CREATE_DEFAULTS,
-  type AgentCreateDefaults,
-  type AgentCreateDeviceResolution
-} from './shared/ui/agentCreateDefaultsModels'

@@ -41,7 +41,7 @@ export type GitOnError = (context: string, error: unknown) => void;
  * the single commonDir watcher (linked-worktree git dirs live inside it, and the main
  * worktree's git dir *is* it) and routes classified head/status effects to each worktree.
  */
-export type WorktreeWatchRegistration = {
+type WorktreeWatchRegistration = {
   gitDir: string;
   worktree: string;
   onEffects: (effects: WorktreeWatchEffects) => void;
@@ -167,17 +167,10 @@ export class GitRepository implements IGitRepository {
   }
 
   async readBlobAtRef(ref: string, filePath: string): Promise<string | null> {
+    // A missing path is empty in a diff; an invalid ref or failed read is an error.
+    await this.exec.exec(['rev-parse', '--verify', '--end-of-options', `${ref}^{tree}`]);
     this.catFile ??= new CatFileBatch({ exec: this.exec });
-    try {
-      return await this.catFile.readText(`${ref}:${filePath}`);
-    } catch {
-      try {
-        const { stdout } = await this.exec.exec(['show', `${ref}:${filePath}`]);
-        return stdout;
-      } catch {
-        return null;
-      }
-    }
+    return this.catFile.readText(`${ref}:${filePath}`);
   }
 
   subscribe(cb: (update: GitRepoUpdate) => void): Unsubscribe {
@@ -425,7 +418,7 @@ export class GitRepository implements IGitRepository {
         const remoteName = slash === -1 ? upstreamRef : upstreamRef.slice(0, slash);
         branch.remote = remoteByName.get(remoteName) ?? { name: remoteName, url: '' };
       }
-      const divergence = parseDivergence(upstreamTrack ?? '');
+      const divergence = parseDivergence(upstreamTrack);
       if (divergence) {
         Object.assign(branch, { divergence });
       }
@@ -440,7 +433,7 @@ export class GitRepository implements IGitRepository {
     const seen = new Set<string>();
     const remotes: GitRemote[] = [];
 
-    for (const line of stdout.trim().split('\n').filter(Boolean)) {
+    for (const line of stdout.trim().split(/\r?\n/).filter(Boolean)) {
       const match = /^(\S+)\s+(\S+)\s+\((fetch|push)\)$/.exec(line);
       if (!match || match[3] !== 'fetch') continue;
       const name = match[1]!;

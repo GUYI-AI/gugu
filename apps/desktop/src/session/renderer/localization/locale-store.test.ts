@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { i18n } from '@/i18n';
 import { enUSMessages, type SessionMessageLookupKey, zhCNMessages } from './messages';
 import { enUSProjectMessages } from './messages-projects';
+import { enUSAnnotationMessages } from './messages-annotations';
 import { registerSessionLocaleResources, translateSessionMessage } from './locale-store';
 
 const pluralSuffix = /_(zero|one|two|few|many|other)$/;
@@ -26,8 +27,10 @@ function projectConsumerKeys(): string[] {
   const keys = new Set<string>();
 
   // 项目目录之外也有项目词条的读者:侧栏的项目行,和示例项目那一块(#709)。
-  for (const domain of ['browser', 'projects', 'sidebar', 'sample-project']) {
-    for (const path of projectSourceFiles(join(featuresRoot, domain))) {
+  // The machines' home directories (lib/machine-paths.ts) are read by the project dialogs and say so in project words.
+  const extra = [fileURLToPath(new URL('../lib/machine-paths.ts', import.meta.url))];
+  for (const domain of ['browser', 'projects', 'sidebar', ...extra]) {
+    for (const path of domain.endsWith('.ts') ? [domain] : projectSourceFiles(join(featuresRoot, domain))) {
       const source = ts.createSourceFile(
         path,
         readFileSync(path, 'utf8'),
@@ -56,10 +59,11 @@ function projectConsumerKeys(): string[] {
  * 个域最容易复发的那种改动。
  */
 function tabsConsumerKeys(): string[] {
-  const tabsRoot = fileURLToPath(new URL('../features/tabs/', import.meta.url));
+  // The file preview's toolbar lives with the chat's preview panel.
+  const roots = ['../features/', '../../../components/chat/'].map((root) => fileURLToPath(new URL(root, import.meta.url)));
   const keys = new Set<string>();
 
-  for (const path of projectSourceFiles(tabsRoot)) {
+  for (const path of roots.flatMap(projectSourceFiles)) {
     const source = ts.createSourceFile(
       path,
       readFileSync(path, 'utf8'),
@@ -133,6 +137,10 @@ function assertSessionCatalogsAligned(enUS: MessageCatalog, zhCN: MessageCatalog
   }
 
   for (const key of enUSKeys) {
+    // This catalog interpolates `{name}`: a `{{name}}` is never filled in and reaches the screen as written.
+    if (enUS[key].includes('{{') || zhCN[key].includes('{{')) {
+      throw new Error(`Task catalog entry ${key} uses {{…}}; this catalog interpolates {name}`);
+    }
     const enUSVariables = interpolationVariables(enUS[key]);
     const zhCNVariables = interpolationVariables(zhCN[key]);
     if (enUSVariables.join('\0') !== zhCNVariables.join('\0')) {
@@ -175,7 +183,7 @@ describe('task locale resources', () => {
     expect(zhCNCopy).not.toMatch(/Provider|引擎|首轮|咕咕|空壳|诚实的出路|存量/);
     expect(enUSMessages['chat.providerSessionMissingAction']).toBe('Start again');
     expect(zhCNMessages['chat.providerSessionMissingAction']).toBe('重新开始');
-    // #6949: the dead end offers archiving (the button reuses「归档任务」), never deleting.
+    // #6949: the dead end offers archiving (the button reuses「归档 Agent」), never deleting.
     expect(enUSMessages['chat.providerSessionMissingLegacyDescription']).not.toMatch(/delete/i);
     expect(zhCNMessages['chat.providerSessionMissingLegacyDescription']).not.toMatch(/删除/);
   });
@@ -188,6 +196,10 @@ describe('task locale resources', () => {
     expect(() =>
       assertSessionCatalogsAligned(enUS, zhCN)
     ).toThrow('missing in zh-CN [test.parity]');
+  });
+
+  it('identifies a double-brace placeholder this catalog never fills', () => {
+    expect(() => assertSessionCatalogsAligned({ a: 'Failed: {{reason}}' }, { a: '失败：{{reason}}' })).toThrow('uses {{');
   });
 
   it('identifies an interpolation mismatch', () => {
@@ -211,6 +223,16 @@ describe('task locale resources', () => {
     ).toThrow('plural pairing mismatch: en-US missing [test.files_other]');
   });
 
+  it('translates the retired group history setting at the shared error boundary', async () => {
+    const { messageForUser } = await import('@/lib/userFacingError');
+    const error = Object.assign(new Error('隐藏历史功能已下线，设置未更改'), { code: 'GHH01' });
+    registerSessionLocaleResources();
+    await i18n.changeLanguage('en-US');
+    expect(messageForUser(error)).toBe('Hiding group history is no longer available. Your settings were not changed.');
+    await i18n.changeLanguage('zh-CN');
+    expect(messageForUser(error)).toBe('隐藏历史功能已下线，设置未更改');
+  });
+
   it('registers the task namespace and translates synchronously', async () => {
     registerSessionLocaleResources();
     await i18n.changeLanguage('en-US');
@@ -223,25 +245,58 @@ describe('task locale resources', () => {
     );
   });
 
+  it('keeps failed member and skill names in Chinese notices', async () => {
+    registerSessionLocaleResources();
+    await i18n.changeLanguage('zh-CN');
+    expect.soft(translateSessionMessage('expert.teamCreateFailed', { names: '甲、乙' })).toBe('以下成员创建失败：甲、乙');
+    expect.soft(translateSessionMessage('expert.teamGroupFailed')).toContain('消息已保留在输入框中');
+    expect.soft(translateSessionMessage('transcript.sessionNotice.skillUnmounted', { skills: 'PDF' })).toBe('以下技能未能加载：PDF（悬停查看原因）');
+  });
+
+  it('explains that voice transcription resumes on reconnection in both layouts', async () => {
+    registerSessionLocaleResources();
+    await i18n.changeLanguage('zh-CN');
+    expect.soft(translateSessionMessage('voice.offlinePhone')).toBe('已离线，重连后继续转写');
+    expect.soft(translateSessionMessage('voice.offline')).toBe('网络已断开，录音暂存在本机，恢复连接后继续转写');
+  });
+
   it('translates project chrome in both supported locales', async () => {
     registerSessionLocaleResources();
     await i18n.changeLanguage('en-US');
     expect(translateSessionMessage('browser.urlLabel')).toBe('Browser URL');
-    // 原本用 projects.remote.hostFromLocalConfig 当样本;远程项目入口 2026-09-05 下线后
-    // 那个键连同目录一并删了(#5052)。换一个仍在的项目域带插值键,覆盖意图不变:
-    // 「项目域文案在两个 locale 都译得出、且插值真的被替换」。
-    expect(translateSessionMessage('projects.error.notFoundAtPath', { path: '/tmp/build-box' })).toBe(
-      'No project found at /tmp/build-box'
-    );
+    // 样本是一个仍在用的项目域带插值键;覆盖意图:「项目域文案在两个 locale 都译得出、且插值真的被替换」。
+    expect(translateSessionMessage('browser.workspaceRemoveRecent', { label: 'notes.md' })).toBe('Remove notes.md from Recent');
     await i18n.changeLanguage('zh-CN');
     expect(translateSessionMessage('browser.urlLabel')).toBe('浏览器地址');
-    expect(translateSessionMessage('projects.error.notFoundAtPath', { path: '/tmp/build-box' })).toBe(
-      '在 /tmp/build-box 找不到项目'
-    );
+    expect(translateSessionMessage('browser.workspaceRemoveRecent', { label: 'notes.md' })).toBe('从最近打开中移除 notes.md');
   });
 
   it('keeps every project catalog lookup key connected to production code', () => {
     expect(projectConsumerKeys()).toEqual(projectCatalogLookupKeys());
+  });
+
+  it('keeps the shared annotation catalog connected to browser, task, group composer and phone consumers', () => {
+    const roots = ['../features/browser/', '../features/sessions/annotations/', '../features/sessions/diff-view/',
+      '../../../components/preview/', '../../../components/chat/', '../../../components/session-watch/']
+      .map(root => fileURLToPath(new URL(root, import.meta.url)));
+    const keys = new Set<string>();
+    for (const path of roots.flatMap(projectSourceFiles)) {
+      const source = ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true,
+        path.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+      const visit = (node: ts.Node): void => {
+        if (ts.isStringLiteralLike(node) && node.text.startsWith('annotations.')) keys.add(node.text);
+        ts.forEachChild(node, visit);
+      };
+      visit(source);
+    }
+    expect([...keys].sort()).toEqual([...new Set(Object.keys(enUSAnnotationMessages).map((key) => key.replace(pluralSuffix, '')))].sort());
+  });
+
+  it.each([['en-US', '1 comment', '2 comments'], ['zh-CN', '1 条评论', '2 条评论']] as const)('counts one comment and two in %s', async (locale, one, two) => {
+    registerSessionLocaleResources();
+    await i18n.changeLanguage(locale);
+    expect(translateSessionMessage('annotations.count', { count: 1 })).toBe(one);
+    expect(translateSessionMessage('annotations.count', { count: 2 })).toBe(two);
   });
 
   it('keeps every tabs catalog key connected to production code', () => {
@@ -266,6 +321,13 @@ describe('task locale resources', () => {
     await i18n.changeLanguage('zh-CN');
     expect(translateSessionMessage(pluralLookupKey, { count: 1 })).toBe('1 个文件');
     expect(translateSessionMessage(pluralLookupKey, { count: 3 })).toBe('3 个文件');
+  });
+
+  it.each(['en-US', 'zh-CN'] as const)('interpolates cloud update versions without leaving braces in %s', async locale => {
+    await i18n.changeLanguage(locale);
+    const message = translateSessionMessage('integrations.cloudUpdating', { version: '9.8.7' });
+    expect(message).toContain('9.8.7');
+    expect(message).not.toMatch(/[{}]/);
   });
 
   it('fails loudly for a missing task key', () => {

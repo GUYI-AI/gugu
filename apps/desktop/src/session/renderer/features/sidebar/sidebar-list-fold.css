@@ -1,0 +1,38 @@
+/* Only the labels fade (the same latter half of the motion as sidebarRailTextOpacity). The scroll still owns its
+   bottom fade; a horizontal mask on it cut the tint, avatars and focus rings along one straight line. */
+[data-region='sidebar-scroll'] :is(.gg-list-row-body, [data-sidebar-empty-hint]) {
+  mask-image: var(--sidebar-label-mask);
+}
+
+/* The virtualized row retains its original dimensions and hit area; only its fill follows the visible width.
+   ::before stays available for the joined-group frame, and the focus ring stays on the actual row. */
+[data-region='sidebar-scroll'] .gg-list-row.gg-row:is([data-selected], [data-popup-open], :hover, :active) {
+  background: transparent;
+  isolation: isolate;
+}
+[data-region='sidebar-scroll'] .gg-list-row:is([data-selected], [data-popup-open], :hover, :active)::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  clip-path: var(--sidebar-row-clip);
+  pointer-events: none;
+  transition: background var(--dur-fast) var(--ease);
+}
+@media (hover: hover) {
+  [data-region='sidebar-scroll'] .gg-list-row:hover::after { background: var(--hover); }
+}
+[data-region='sidebar-scroll'] .gg-list-row:active::after { background: var(--press); }
+[data-region='sidebar-scroll'] .gg-list-row:is([data-selected], [data-popup-open])::after { background: var(--selected); }
+[data-region='sidebar-scroll'] .gg-list-row[data-join][data-join-on][data-selected]::after {
+  background-color: var(--tab-face);
+}
+@media (hover: hover) {
+  [data-region='sidebar-scroll'] .gg-list-row:is([data-selected], [data-popup-open]):hover::after {
+    background-image: linear-gradient(var(--hover), var(--hover));
+  }
+}
+[data-region='sidebar-scroll'] .gg-list-row:is([data-selected], [data-popup-open]):active::after {
+  background-image: linear-gradient(var(--press), var(--press));
+}

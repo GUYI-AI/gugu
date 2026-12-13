@@ -14,7 +14,7 @@ import {
 } from './session-bundle';
 import { cursorMcpAdapter } from './mcp';
 
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'cursor',
     name: 'Cursor',
@@ -117,8 +117,8 @@ export const provider = registerPluginBehavior(plugin, {
         // `--plan Start in plan mode (shorthand for --mode=plan)` and
         // `--mode <mode> ... choices: "plan", "ask"`. TUI behavior remains
         // unmeasured and the descriptor keeps tui none/none.
-        planFlag: '--plan',
         readOnlyFlag: '--mode ask',
+        nativeModelFlags: ['--model'],
         initialPromptFlag: '',
         resumeFlag: '--resume',
       }),
@@ -126,10 +126,3 @@ export const provider = registerPluginBehavior(plugin, {
   mcp: cursorMcpAdapter(),
   trust: buildCursorTrustBehavior(),
 });
-
-export {
-  CURSOR_ACP_SOURCE,
-  CURSOR_ACP_VERSION,
-  cursorSessionBundleBehavior,
-  cursorSessionBundleDescriptor,
-} from './session-bundle';

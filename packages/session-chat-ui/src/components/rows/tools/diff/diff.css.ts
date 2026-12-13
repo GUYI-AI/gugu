@@ -82,23 +82,17 @@ export const diffDelsCount = style({
   fontSize: vars.typeBodyFontSize,
 });
 /**
- * 行尾那一组(失败原因 / 失败记号 / 等授权记号)的第一个靠右。
+ * 失败原因靠右；没有原因时，失败记号靠右。
  *
  * ❌ 用一个 `flex: 1` 的空格把它们顶过去:失败原因那颗片会长进剩下的地方(`givesWayFirst`),
  * 和空格各分一半 —— 原因在半行处就被截,旁边空着半行(#7316)。auto 外边距只拿伸缩分完之后剩下的,
  * 片先长到自己的宽,剩下的才是空白。
  */
 export const diffPushRight = style({ marginLeft: 'auto' });
-export const diffStatusIcon = style({
+const diffStatusIcon = style({
   display: 'flex',
   flexShrink: 0,
 });
-export const diffPermissionIcon = style([
-  diffStatusIcon,
-  {
-    color: vars.fgPermission,
-  },
-]);
 export const diffErrorIcon = style([
   diffStatusIcon,
   {
@@ -115,7 +109,7 @@ export const diffErrorIcon = style([
  */
 export const diffBodyCard = style({
   background: 'color-mix(in srgb, currentColor 2.5%, transparent)',
-  // Diff rows are measured one source line tall, so wrapping them would make
+  // Transcript preview rows are measured one source line tall, so wrapping them would make
   // the virtualizer's height contract lie. Keep the source line intact and
   // make the body the scroll container instead of clipping the right side of a
   // long path/command.
@@ -169,10 +163,48 @@ export const pdiffLine = style({
   // so it cannot drift from the measured value via a CSS variable.
 });
 
+export const diffMarker = style({
+  color: vars.fgMuted,
+  paddingInlineStart: '8px',
+});
+
 globalStyle(`${pdiffLine} span`, {
   color: 'var(--shiki-light)',
 });
 
 globalStyle(`.emdark ${pdiffLine} span`, {
   color: 'var(--shiki-dark)',
+});
+
+export const annotationControl = style({
+  display: 'inline-flex',
+  width: '2rem',
+  flexShrink: 0,
+  alignItems: 'center',
+  justifyContent: 'center',
+  marginInlineStart: '2px',
+});
+
+/** Recorded panes are not virtualized: wrap visually without creating patch rows. */
+export const wrappedDiffBody = style({});
+
+globalStyle(`${wrappedDiffBody} ${pdiffBody}`, {
+  width: '100%',
+  minWidth: 0,
+});
+
+globalStyle(`${wrappedDiffBody} ${diffLineContent}`, {
+  flex: '1 1 0%',
+  minWidth: 0,
+  whiteSpace: 'pre-wrap',
+  overflowWrap: 'anywhere',
+});
+
+globalStyle(`${wrappedDiffBody} ${diffMarker}, ${wrappedDiffBody} ${annotationControl}`, {
+  flexShrink: 0,
+  alignSelf: 'flex-start',
+});
+
+globalStyle(`[data-patch-row]:not(:hover) ${annotationControl} [data-diff-add-annotation]:not(:focus-visible)`, {
+  opacity: 0,
 });

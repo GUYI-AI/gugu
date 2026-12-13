@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 const repoRoot = resolve(__dirname, '../../..')
 const playwrightCli = join(repoRoot, 'node_modules/playwright/cli.js')
-const reporterPath = join(repoRoot, 'scripts/playwright-collection-guard.mjs')
+const reporterPath = join(repoRoot, 'scripts/test-infra/playwright-collection-guard.mts')
 let fixtureRoot: string
 let configPath: string
 
@@ -17,6 +17,16 @@ function runPlaywright(...args: string[]) {
   })
 }
 
+test.each([[undefined, 0], ['1', 1]] as const)('ci-local retries with CI=%s', (CI, retries) => {
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import config from './playwright.config.mts'
+    import { strictEqual } from 'node:assert'
+    const project = config.projects.find(({ name }) => name === 'ci-local')
+    strictEqual(project.retries ?? config.retries, ${retries})
+  `], { cwd: repoRoot, encoding: 'utf8', env: { ...process.env, CI } })
+  expect(run.status, run.stderr).toBe(0)
+})
+
 describe('Playwright collection guard', () => {
   beforeAll(() => {
     fixtureRoot = mkdtempSync(join(repoRoot, '.playwright-collection-guard-'))
@@ -24,7 +34,7 @@ describe('Playwright collection guard', () => {
     mkdirSync(testsDir)
     configPath = join(fixtureRoot, 'playwright.config.ts')
     writeFileSync(configPath, `
-      import { defineConfig } from '@playwright/test'
+      import { defineConfig } from 'playwright/test'
       export default defineConfig({
         testDir: './tests',
         workers: 1,
@@ -33,7 +43,7 @@ describe('Playwright collection guard', () => {
       })
     `)
     writeFileSync(join(testsDir, 'guard.spec.ts'), `
-      import { expect, test } from '@playwright/test'
+      import { expect, test } from 'playwright/test'
       test('passing control', () => {})
       test('failing control', () => expect(1).toBe(2))
     `)
@@ -50,14 +60,6 @@ describe('Playwright collection guard', () => {
     expect(run.status, output).not.toBe(0)
   })
 
-  test('keeps a passing test green', () => {
-    const run = runPlaywright('--grep=passing control')
-    const output = `${run.stdout}${run.stderr}`
-
-    expect(output).toMatch(/1 passed/)
-    expect(run.status, output).toBe(0)
-  })
-
   test('keeps a failing test red', () => {
     const run = runPlaywright('--grep=failing control')
     const output = `${run.stdout}${run.stderr}`
@@ -66,6 +68,7 @@ describe('Playwright collection guard', () => {
     expect(run.status, output).not.toBe(0)
   })
 
+  // Also the plain passing control: a shard that collects the passing test runs it green, guard silent.
   test('keeps a non-empty shard green', () => {
     const run = runPlaywright('--grep=passing control', '--shard=1/9')
     const output = `${run.stdout}${run.stderr}`
@@ -76,7 +79,7 @@ describe('Playwright collection guard', () => {
   })
 
   test('canonical config installs the guard', () => {
-    const config = readFileSync(join(repoRoot, 'playwright.config.ts'), 'utf8')
-    expect(config).toContain("['./scripts/playwright-collection-guard.mjs']")
+    const config = readFileSync(join(repoRoot, 'playwright.config.mts'), 'utf8')
+    expect(config).toContain("['./scripts/test-infra/playwright-collection-guard.mts']")
   })
 })

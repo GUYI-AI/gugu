@@ -1,10 +1,13 @@
-import { listAgents, type LocalAgentRecord } from '@gugu/core'
-import { AGENT_OWNER_CACHE_KEY, agentMayBelongTo } from '@gugu/core/local/state/agentOwner'
+import { listAgents, updateAgent, type LocalAgentRecord } from '@gugu/core'
+import { AGENT_OWNER_CACHE_KEY, agentOwnerUserId, agentsForOwner } from '@gugu/core/local/state/agentOwner'
+import { AGENT_CLOUD_IDENTITY_STATE_CACHE_KEY } from '@gugu/core/local/state/agentCloudIdentity'
 
 /** Roster cache keys written by the host's session-page provisioning flow. */
 export const SESSIONPAGE_SESSION_CACHE_KEY = 'emdash_session_id'
 export const SESSIONPAGE_PROJECT_CACHE_KEY = 'emdash_project_id'
 export const SESSIONPAGE_GROUP_CHAT_CACHE_KEY = 'sessionpage_group_chat_id'
+/** The person's private chat with the session's agent (provisioning's `DIRECT_CHAT_CACHE_KEY`). */
+export const SESSIONPAGE_DIRECT_CHAT_CACHE_KEY = 'sessionpage_direct_chat_id'
 /**
  * #4277 会话不带账号:这两格让同一条会话在不同账号名下各有各的 agent。
  * - owner:这条记录的 agent 归哪个咕咕账号(缓存云端 identity.users.owner_user_id 这个既有事实;
@@ -20,18 +23,39 @@ function cached(record: LocalAgentRecord | null, key: string): string {
   return typeof value === 'string' ? value : ''
 }
 
+/** The birth chat this agent has not joined, and why: written by sessionpage-birth-group-join when a join fails. */
+export const SESSIONPAGE_BIRTH_JOIN_FAILED_CACHE_KEY = 'sessionpage_birth_group_join_failed'
+
+/** The chat a session was created in, and whether its agent holds a seat there. */
+export type BirthChatSeat = { chatId: string; membership: 'member' | 'unconfirmed'; joinFailure?: string }
+
+/**
+ * Whether this session's agent sits in the chat it was created in — the one rule its opening context and session_get
+ * both read. The roster names the chat only once a join seated the agent there (a join pending approval or refused
+ * leaves it ''), and only after the identity landed (rows from before #5331 carry no state: those landed long ago).
+ * A refused join keeps its reason on the roster. null: the session was created in no chat.
+ */
+export function birthChatSeat(record: LocalAgentRecord | null, bornInChatId: string | null | undefined): BirthChatSeat | null {
+  const seated = cached(record, SESSIONPAGE_GROUP_CHAT_CACHE_KEY).trim()
+  const chatId = seated || bornInChatId?.trim() || ''
+  if (!chatId) return null
+  const landed = !['pending', 'failed'].includes(cached(record, AGENT_CLOUD_IDENTITY_STATE_CACHE_KEY).trim())
+  const failed = record?.cache?.[SESSIONPAGE_BIRTH_JOIN_FAILED_CACHE_KEY] as { chatId?: unknown; reason?: unknown } | undefined
+  const joinFailure = failed?.chatId === chatId && typeof failed.reason === 'string' && failed.reason.trim() ? failed.reason.trim() : undefined
+  return { chatId, membership: seated && landed ? 'member' : 'unconfirmed', ...(joinFailure ? { joinFailure } : {}) }
+}
+
 /** Resolve the local roster identity for a session-page conversation without importing host modules.
  *  #4277 传了 ownerUserId 就按当下账号看:活动行归别家 ⇒ 对这个账号「还没有身份」,返回 null。 */
 export async function localAgentForSession(
   sessionId: string,
   env: NodeJS.ProcessEnv,
   ownerUserId?: string | null,
+  includeParked = false,
 ): Promise<LocalAgentRecord | null> {
-  const agents = await listAgents(env, { includeGuests: true })
-  const candidates = agents.filter((agent) => agent.cache?.[SESSIONPAGE_SESSION_CACHE_KEY] === sessionId)
-  const owned = ownerUserId
-    ? candidates.filter((agent) => agentMayBelongTo(agent, ownerUserId))
-    : candidates
+  const owned = agentsForOwner(await listAgents(env, { includeGuests: true }), ownerUserId, { includeArchived: true })
+    .filter((agent) => agent.cache?.[SESSIONPAGE_SESSION_CACHE_KEY] === sessionId
+      || (includeParked && agent.cache?.[SESSIONPAGE_PARKED_SESSION_CACHE_KEY] === sessionId))
   if (owned.length > 1) {
     throw new Error(
       `session-page identity lookup: session ${sessionId} maps to ${owned.length} canonical identities`,
@@ -41,16 +65,51 @@ export async function localAgentForSession(
 }
 
 /**
- * Every session-page conversation here that has an agent identity → that agent's id, `user:<uuid>`: one roster read. The
- * one id an App names an agent by (F35), as members, presence and a tool call's `ctx.agent` do; the session id stays here.
+ * Every session-page conversation here that has an agent identity → that agent's id, `user:<uuid>`, and the person's private
+ * chat with it (provisioning's `sessionpage_direct_chat_id`; null until its identity is provisioned): one roster read. The one
+ * id an App names an agent by (F35), as members, presence and a tool call's `ctx.agent` do; the chat is the session's
+ * conversation — what its row says (`SessionpageSessionSummary.chatId`), its tab's Apps are in and its tool calls name.
  */
-export async function agentIdsBySession(env: NodeJS.ProcessEnv): Promise<Map<string, string>> {
-  const ids = new Map<string, string>()
-  for (const agent of await listAgents(env, { includeGuests: true })) {
+export async function sessionAgents(env: NodeJS.ProcessEnv): Promise<Map<string, { agentId: string; chatId: string | null }>> {
+  const agents = new Map<string, { agentId: string; chatId: string | null }>()
+  for (const agent of agentsForOwner(await listAgents(env, { includeGuests: true }), null, { includeArchived: true })) {
     const sessionId = cached(agent, SESSIONPAGE_SESSION_CACHE_KEY)
-    if (sessionId && agent.gugu_user_id) ids.set(sessionId, `user:${agent.gugu_user_id}`)
+    if (sessionId && agent.gugu_user_id) agents.set(sessionId, { agentId: `user:${agent.gugu_user_id}`, chatId: cached(agent, SESSIONPAGE_DIRECT_CHAT_CACHE_KEY) || null })
   }
-  return ids
+  return agents
+}
+
+/** `sessionAgents`, the agent ids alone. */
+export async function agentIdsBySession(env: NodeJS.ProcessEnv): Promise<Map<string, string>> {
+  return new Map([...await sessionAgents(env)].map(([sessionId, { agentId }]) => [sessionId, agentId]))
+}
+
+/** The agent's one session on this computer, by the roster's binding (none: it does not live here). */
+export async function boundAppScheduleSession(ownerId: string, agentId: string, env: NodeJS.ProcessEnv): Promise<string | null> {
+  const found = new Set(agentsForOwner(await listAgents(env, { includeGuests: true }), ownerId)
+    .filter((agent) => agent.gugu_user_id === agentId)
+    .map((agent) => agent.cache?.[SESSIONPAGE_SESSION_CACHE_KEY])
+    .filter((id): id is string => typeof id === 'string' && id.length > 0));
+  if (found.size > 1) throw Object.assign(new Error('This agent is bound to more than one session here'), { code: 'failed' });
+  return [...found][0] ?? null;
+}
+
+/**
+ * Exact canonical owner (session-life hydrate): the session's active binding names exactly this account.
+ * Unknown owner is not "possibly this account" here — that wide reading stays with agentsForOwner.
+ */
+export async function sessionOwnedBy(sessionId: string, env: NodeJS.ProcessEnv, userId: string): Promise<boolean> {
+  const active = (await listAgents(env, { includeGuests: true })).filter((agent) => cached(agent, SESSIONPAGE_SESSION_CACHE_KEY) === sessionId)
+  if (active.length > 1) throw new Error(`session-page identity lookup: session ${sessionId} has ${active.length} active bindings`)
+  return active.length === 1 && agentOwnerUserId(active[0]) === userId
+}
+
+/** Creation rollback: remove the binding written for a session whose row could not be written. */
+export async function unbindSessionAgent(sessionId: string, env: NodeJS.ProcessEnv): Promise<void> {
+  for (const agent of (await listAgents(env, { includeGuests: true })).filter((row) => cached(row, SESSIONPAGE_SESSION_CACHE_KEY) === sessionId)) {
+    const { [SESSIONPAGE_SESSION_CACHE_KEY]: _unbound, ...cache } = agent.cache ?? {}
+    await updateAgent({ guguUserId: agent.gugu_user_id }, { cache }, env)
+  }
 }
 
 export async function guguAgentUserIdForSession(
@@ -59,33 +118,4 @@ export async function guguAgentUserIdForSession(
   ownerUserId?: string | null,
 ): Promise<string | null> {
   return (await localAgentForSession(sessionId, env, ownerUserId))?.gugu_user_id ?? null
-}
-
-/**
- * 这条会话所属的项目群（spec ⑨「项目 = 群」）。
- *
- * 读的是 provisioning 盖在花名册记录上的那对绑定 —— 与注入进这条会话自己 system prompt 的
- * `<gugu_project_context>` 块**同一个事实源**，两处的在场判据也逐字相同（项目 id 与群 chat_id
- * 都非空才算有群）。所以「提示词说的默认通道」与「工具回执给的通道」不可能各说各的。
- *
- * ⚠️ 「没有群」有三种,调用方**不该把它们读成同一件事**:无项目（task-home / 隐式 sentinel 项目,
- * provisioning 两格都写空串）是合法常态;而**根本查不到这条会话的花名册记录**是另一回事 ——
- * 那更可能是这条会话还没供给身份、或键名分了家。两者都退回点对点,但只有前者是对的,所以把
- * 原因一起交出去,让读的人能在日志里把它们分开(❌ 不折成一个 `hasGroup:false`)。
- */
-export type SessionpageProjectGroup =
-  | { kind: 'group'; projectId: string; groupChatId: string }
-  | { kind: 'none'; reason: 'no-roster-record' | 'no-project' | 'no-group-yet' }
-
-export async function sessionpageProjectGroupForSession(
-  sessionId: string,
-  env: NodeJS.ProcessEnv,
-): Promise<SessionpageProjectGroup> {
-  const record = await localAgentForSession(sessionId, env)
-  if (!record) return { kind: 'none', reason: 'no-roster-record' }
-  const projectId = cached(record, SESSIONPAGE_PROJECT_CACHE_KEY)
-  if (!projectId) return { kind: 'none', reason: 'no-project' }
-  const groupChatId = cached(record, SESSIONPAGE_GROUP_CHAT_CACHE_KEY)
-  if (!groupChatId) return { kind: 'none', reason: 'no-group-yet' }
-  return { kind: 'group', projectId, groupChatId }
 }

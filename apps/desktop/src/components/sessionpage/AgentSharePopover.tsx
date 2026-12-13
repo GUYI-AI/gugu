@@ -1,3 +1,4 @@
+import { messageForUser } from '@/lib/userFacingError'
 import { platform } from '@/platform'
 import { rendererLogger } from '@/lib/log'
 import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
@@ -14,7 +15,7 @@ import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reaso
 //    行之间没有分隔线,靠节奏与 hover 底呼吸;两条 hairline 只画在表的上下(区段边界是页面唯一欠着的线)。
 //    **整行点一下就复制**,复制图标只在 hover 时露出,复制成功就地换成 ✓ 「已复制」,❌ 飞到右上角的 toast
 //    (那条车道被顶栏动作占着,飞过去就是盖住按钮)。与侧栏身份卡同一套行,一个观感。
-//  ⚠️ 咕咕主体这套 Tailwind 的间距刻度是 xs/sm/md/lg(tailwind.config.cjs),❌ 数字刻度(px-md)在这里是哑类。
+//  间距读 tokens.css 的普通 CSS 变量；xs/sm/md/lg 不注册为 Tailwind spacing 刻度。
 //  · 咕咕号用 mono(design.md:mono 只给「你会敲进去的东西」),标签用正文字。
 //  · 脚:一个动作。有号 → 生成名片海报;没号 → 开启公开并分配咕咕号(咕咕号懒分配:只有开启「公开」时才铸),
 //    说明文字只在没号态出现一句,有号态一个字都没有。
@@ -31,7 +32,7 @@ import { useTranslation } from 'react-i18next'
 import { Check, Copy, X } from '@/lib/icons'
 import { Popover } from '../ui/Popover'
 
-export interface AgentSharePopoverProps {
+interface AgentSharePopoverProps {
   name: string
   /** 未公开的 agent 还没有咕咕号(懒分配);null = 未分配。 */
   guguNumber: number | null
@@ -58,7 +59,7 @@ const actionButton: React.CSSProperties = {
   borderRadius: 'var(--radius-control)',
   border: '1px solid var(--border-color)',
   background: 'var(--input-bg)',
-  color: 'var(--text-primary)',
+  color: 'var(--fg)',
   cursor: 'pointer',
 }
 
@@ -78,8 +79,8 @@ interface ShareRow {
   mono: boolean
 }
 
-// ⚠️ 这个浮层 portal 到 body 下、在 .gugu-skin 作用域**之外**,咕咕主体那套 Tailwind 工具类在这里一个都不生效
-// (实测 pl-md 在 body 上是 0、在 .gugu-skin 里是 12px)。所以布局一律内联样式 + tokens 变量,与本仓其它
+// 这个浮层 portal 到 body 下、在 .gugu-skin 作用域之外；间距直接读普通 CSS 变量,
+// 布局用内联样式 + tokens 变量,与本仓其它
 // 锚定浮层(ReadReceiptPopover 等)同一做法;❌ 别再往这里写 className 布局。
 // 字号只有一个:--font-body(owner 2026-09-21:「文字大小不统一」)—— 标签、值、提示、标题都是它。
 const rowBase: React.CSSProperties = {
@@ -110,7 +111,7 @@ const rowValue: React.CSSProperties = {
   whiteSpace: 'nowrap',
   fontSize: 'var(--font-body)',
   lineHeight: '20px',
-  color: 'var(--text-primary)',
+  color: 'var(--fg)',
 }
 const rowIcon: React.CSSProperties = {
   display: 'flex',
@@ -138,10 +139,22 @@ function ShareRowItem({ row, unassigned, copiedLabel, copyLabel }: {
     if (timer.current) clearTimeout(timer.current)
     timer.current = setTimeout(() => setState(null), COPIED_MS)
   }
+  const { value } = row
+  const copyState = state === null ? 'idle' : state === copiedLabel ? 'copied' : 'failed'
+  const valueStyle: React.CSSProperties = {
+    ...rowValue,
+    ...(row.mono ? { fontFamily: 'var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace)', fontVariantLigatures: 'none' } : null),
+    ...(value === null || copyState !== 'idle' ? { color: 'var(--text-secondary)' } : null),
+    ...(copyState === 'failed' ? { whiteSpace: 'normal', overflowWrap: 'anywhere' } : null),
+  }
+  if (value === null) return <div data-share-row={row.key} style={rowBase}>
+    <span style={rowLabel}>{row.label}</span>
+    <span style={valueStyle}>{unassigned}</span>
+  </div>
+
   const copy = async () => {
-    if (row.value === null) return
     try {
-      await platform.writeClipboardText(row.value)
+      await platform.writeClipboardText(value)
       flash(copiedLabel)
     } catch (error) {
       const reason = String((error as Error)?.message ?? error)
@@ -149,26 +162,11 @@ function ShareRowItem({ row, unassigned, copiedLabel, copyLabel }: {
       flash(safeFailureLine(reason))
     }
   }
-  const valueStyle: React.CSSProperties = {
-    ...rowValue,
-    ...(row.mono ? { fontFamily: 'var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace)', fontVariantLigatures: 'none' } : null),
-    ...(row.value === null || state !== null ? { color: 'var(--text-secondary)' } : null),
-    ...(state !== null && state !== copiedLabel ? { whiteSpace: 'normal', overflowWrap: 'anywhere' } : null),
-  }
-
-  if (row.value === null) {
-    return (
-      <div data-share-row={row.key} style={rowBase}>
-        <span style={rowLabel}>{row.label}</span>
-        <span style={valueStyle}>{unassigned}</span>
-      </div>
-    )
-  }
   return (
     <button
       type="button"
       data-share-row={row.key}
-      data-copy-state={state === null ? 'idle' : state === copiedLabel ? 'copied' : 'failed'}
+      data-copy-state={copyState}
       aria-label={copyLabel}
       onClick={() => void copy()}
       onMouseEnter={() => setHovered(true)}
@@ -181,10 +179,10 @@ function ShareRowItem({ row, unassigned, copiedLabel, copyLabel }: {
       <span style={rowLabel}>{row.label}</span>
       {/* 反馈**就地替换值那一格**,不另占一列:右侧只留 16px 给图标(与侧栏身份卡同一形状)。 */}
       <span aria-live="polite" style={valueStyle}>
-        {state ?? row.value}
+        {state ?? value}
       </span>
       <span style={{ ...rowIcon, opacity: hovered || state !== null ? 1 : 0 }}>
-        {state === copiedLabel ? <Check size={13} /> : <Copy size={13} />}
+        {copyState === 'copied' ? <Check size={13} /> : <Copy size={13} />}
       </span>
     </button>
   )
@@ -232,7 +230,7 @@ export function AgentSharePopover({
     try {
       await onMakePublic()
     } catch (error) {
-      setMakePublicError(error instanceof Error ? error.message : t('agentShare.makePublicFailed'))
+      setMakePublicError(messageForUser(error, { fallback: t('agentShare.makePublicFailed'), scope: 'agents/share-popover' }))
     } finally {
       setMakingPublic(false)
     }
@@ -272,9 +270,9 @@ export function AgentSharePopover({
               width: 320,
               maxWidth: 'calc(100vw - 32px)',
               // @@@share-popover-opaque 浮层底必须**不透明**(owner 实机:「现在透明有点影响观感」)。
-              // --bg-elevated 才是这仓锚定信息浮层的底(暗 #1a1c24 / 亮 #fff,即设计稿的 --popover),
+              // --card 才是这仓锚定信息浮层的底(暗 #1a1c24 / 亮 #fff,即设计稿的 --popover),
               // 与 ReadReceiptPopover、AgentRecentActionPopover 同一个 —— ❌ 别在这里另拍一个颜色。
-              background: 'var(--bg-elevated)',
+              background: 'var(--card)',
               // 举起来的物件:hairline + lift 影都在 --shadow-popover 里,按主题分值;圆角 12(design.md --radius-xl:floating card)。
               boxShadow: 'var(--shadow-popover)',
               borderRadius: 'var(--radius-xl)',
@@ -284,7 +282,7 @@ export function AgentSharePopover({
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 8px 8px 12px' }}>
               <div
                 data-testid="agent-share-name"
-                style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 'var(--font-body)', fontWeight: 600, color: 'var(--text-primary)' }}
+                style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 'var(--font-body)', fontWeight: 600, color: 'var(--fg)' }}
               >
                 {t('agentShare.dialog', { name })}
               </div>

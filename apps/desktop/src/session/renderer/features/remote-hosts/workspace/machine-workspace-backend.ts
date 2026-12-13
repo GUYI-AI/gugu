@@ -21,12 +21,11 @@ import {
   type WorkspaceRpc,
 } from '@renderer/features/sessions/workspace-backend/workspace-backend';
 import { setWorkspaceReachResolver } from '@renderer/features/sessions/workspace-backend/workspace-surface';
-import type { WorkspaceTreeBackend, WorkspaceTreeScope } from '@renderer/features/sessions/workspace-backend/workspace-tree-backend';
 import { events, onMachineEvent, rpc, rpcOn } from '@renderer/lib/ipc';
 import type { EventDefinition } from '@shared/lib/ipc/events';
-import { fileChangesChannel, fileTreeProjectionChannel } from '@shared/core/fs/fsEvents';
+import { fileChangesChannel } from '@shared/core/fs/fsEvents';
 import { gitRepoUpdateChannel, gitWorktreeUpdateChannel } from '@shared/core/git/events';
-import { machineRegistry } from '@renderer/lib/machine-routing';
+import { machineCodec, machineRegistry } from '@renderer/lib/machine-routing';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { log } from '@renderer/utils/logger';
 import { remotePortKey, remotePortLinkChannel, type RemotePortLink, type RemotePortReason } from '@shared/remote-port-link';
@@ -34,18 +33,13 @@ import type { SshPrompt } from '@shared/ssh-prompt';
 import { remoteErrorCode } from '../remote-failure-copy';
 import { hostStatusLabel, machineNoticeLabel } from '../connection-status';
 import { remoteHostsStore } from '../remote-hosts-store';
-import { downloadEntry, uploadItems } from './remote-file-actions';
-import { dropUploadItems, fileUploadItem } from './remote-drop-items';
-import { remoteForLocalPort, watchRemoteForwards } from './remote-forward-cache';
+import { remoteForLocalPort, holdRemotePorts } from './remote-ports-replicas';
 import { remotePageFailureCopy, remotePortFailureText } from './remote-page-copy';
 import { RemotePageSession } from './remote-page-session';
-import { transfersFor } from './remote-transfer-wiring';
 import {
   forwardedUrl,
   presentForwardedUrl,
   remoteLoopbackPort,
-  remoteToolReach,
-  remoteWorkspaceFailure,
   remoteWorkspaceTools,
 } from './remote-workspace-routing';
 
@@ -91,6 +85,7 @@ function machineRpc(deviceId: string): WorkspaceRpc {
         const result = await rpc.workspace.files.createRemotePreview({
           projectId,
           workspaceId,
+          machine: { deviceId, ...machineCodec(deviceId).outbound({ projectId, workspaceId }) },
           root: root.data.path,
           surface: 'pane',
           documentPath: doc.data.path,
@@ -106,38 +101,6 @@ function machineRpc(deviceId: string): WorkspaceRpc {
   return new Proxy(rpc.workspace, {
     get: (target, ns, receiver) => (ns === 'files' ? files : Reflect.get(target, ns, receiver)),
   }) as WorkspaceRpc;
-}
-
-// ── 文件树:增删改名与本机同一套;拖进来 / 上传 / 下载要把字节搬过线 ──────────────────
-
-function machineTree(deviceId: string): WorkspaceTreeBackend {
-  const describe = (error: unknown) => remoteWorkspaceFailure(error, deviceLabel(deviceId), translateSessionMessage);
-  const transfers = (scope: WorkspaceTreeScope) => transfersFor(deviceId, scope.projectId, scope.workspaceId);
-  const upload = async (scope: WorkspaceTreeScope, dir: string, items: Parameters<typeof uploadItems>[2]) => {
-    const done = await uploadItems(transfers(scope), dir, items, deviceLabel(deviceId), describe);
-    // 树里马上看得见(文件监视也会推,但这里不等它)。
-    if (done) await scope.files?.registerDir(dir, true);
-  };
-  return {
-    ...localWorkspaceBackend.tree,
-    // 「在访达中显示」对别的机器上的文件没有意义 —— 换成「下载…」。
-    canReveal: false,
-    importDropped(scope, dir, dataTransfer) {
-      // 必须在这一拍里把拖进来的东西取出来(浏览器在事件结束后就收回 dataTransfer)。
-      const pending = dropUploadItems(dataTransfer);
-      return pending.then((items) => upload(scope, dir, items));
-    },
-    uploadFiles(scope, dir, files) {
-      return upload(scope, dir, files.map((file) => fileUploadItem(file)));
-    },
-    download(scope, entry) {
-      return downloadEntry(
-        transfers(scope),
-        { name: entry.name, path: entry.path, isDirectory: entry.kind === 'directory', size: entry.size ?? 0 }
-      );
-    },
-    transfers: (scope) => transfers(scope).active,
-  };
 }
 
 // ── 浏览器:localhost 转到那台机器,`file:` 从那台机器取 ─────────────────────────────
@@ -168,6 +131,7 @@ class MachineBrowserAttachment implements WorkspaceBrowserAttachment {
         const result = await rpc.workspace.files.createRemotePreview({
           projectId: ctx.projectId,
           workspaceId: ctx.workspaceId,
+          machine: { deviceId, ...machineCodec(deviceId).outbound({ projectId: ctx.projectId, workspaceId: ctx.workspaceId }) },
           root,
           surface: 'browser',
           failureCopy: remotePageFailureCopy(deviceLabel(deviceId)),
@@ -182,7 +146,7 @@ class MachineBrowserAttachment implements WorkspaceBrowserAttachment {
       browserId,
       (url) => this.pages.present(url) ?? presentForwardedUrl(url, (local) => this.remoteForLocal(local))
     );
-    this.stopForwardCache = watchRemoteForwards(deviceId);
+    this.stopForwardCache = holdRemotePorts(deviceId);
     // 页面自己发的 localhost 请求(前端调后端的另一个端口、跳转)也到那台机器(主进程 remote-loopback-requests.ts)。
     void rpc.remotePorts.bindBrowser({ browserId, deviceId, sessionId: ctx.sessionId }).catch(() => undefined);
   }
@@ -299,7 +263,7 @@ function backendFor(deviceId: string): WorkspaceBackend {
       machine: { kind: 'remote', deviceId, label: () => deviceLabel(deviceId) },
       rpc: machineRpc(deviceId),
       browseDirectory: (_workspaceId, path) => rpcOn(deviceId).files.browseDirectory({ type: 'local', path }),
-      tree: machineTree(deviceId),
+      elsewhere: true,
       browser: machineBrowser(deviceId),
       // 终端与本机同一套(那台机器上的 pty,经 rpc 路由过去);只经咕咕云连着的机器不给(❌ 走消息额度)。
       terminal: {
@@ -325,9 +289,9 @@ function backendFor(deviceId: string): WorkspaceBackend {
       },
     };
     backends.set(deviceId, found);
-    // 工作区的事件(文件变了 / 文件树投影 / git 状态)在那台机器上订,由这里在渲染层发出(workspace-backend.ts 抬头):
+    // 工作区的事件(文件变了 / git 状态)在那台机器上订,由这里在渲染层发出(workspace-backend.ts 抬头):
     // 用到那台机器上的工作区时才有这份后端,所以只有打开着的远程项目才收它的文件与 git 推送。
-    for (const event of [fileChangesChannel, fileTreeProjectionChannel, gitWorktreeUpdateChannel, gitRepoUpdateChannel] as EventDefinition<unknown>[]) {
+    for (const event of [fileChangesChannel, gitWorktreeUpdateChannel, gitRepoUpdateChannel] as EventDefinition<unknown>[]) {
       onMachineEvent(deviceId, event, (data) => workspaceEvents.emit(event, data));
     }
   }
@@ -344,18 +308,22 @@ export function ensureMachineWorkspaceBackend(): void {
     const deviceId = machineOfProject(projectId);
     return deviceId ? backendFor(deviceId) : null;
   });
-  // 那台机器此刻够不着:工作区各格照样在,只是说「离线,上次在线 X」(与侧栏同一句);连回来之后自己接上。
+  // The task condition and workspace panels share the observed cause for this device.
   setWorkspaceReachResolver((projectId) => {
     const deviceId = machineOfProject(projectId);
     if (!deviceId) return null;
     const device = remoteHostsStore.device(deviceId);
-    const versionNotice = machineNoticeLabel(device?.notices, deviceLabel(deviceId), translateSessionMessage, { protocolOnly: true });
-    if (versionNotice) return versionNotice;
     const state = remoteHostsStore.connectionState(deviceId);
+    const versionNotice = machineNoticeLabel(device?.notices, deviceLabel(deviceId), translateSessionMessage, {
+      connection: state, protocolOnly: true, serverUpdate: device?.sshLink ? undefined : device?.serverUpdate,
+    });
+    if (versionNotice) return versionNotice;
     if (state === 'connected' || state === 'connecting') return null;
-    // Older desktops report their protocol when opening the link, without heartbeat notices.
-    if (state === 'outdated') return hostStatusLabel(state, deviceLabel(deviceId), device?.lastSeenAt, Date.now(), translateSessionMessage);
-    const reach = remoteToolReach(remoteHostsStore.device(deviceId) ?? null, Date.now(), translateSessionMessage);
-    return reach.ok ? translateSessionMessage('remoteWorkspace.noAnswer', { device: deviceLabel(deviceId) }) : reach.label;
+    if (!device || !state) return translateSessionMessage('remoteHost.status.unreachable', { device: deviceLabel(deviceId) });
+    // Its row says online but its line through Gugu does not answer (an SSH link says why itself).
+    if (state === 'reconnecting' && !device.sshLink) return translateSessionMessage('remoteHost.status.unreachable', { device: deviceLabel(deviceId) });
+    // Every other state is the sentence of the header's own reading (offline, updating, signed out, asleep…),
+    // ❌ a second reading of `isOnline` that calls a machine switching versions "offline".
+    return hostStatusLabel(state, deviceLabel(deviceId), device.lastSeenAt, Date.now(), translateSessionMessage, device.signInExpiredAt);
   });
 }

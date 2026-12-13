@@ -1,4 +1,4 @@
-import type { PlatformCallableRoutes, SessionModelCapability } from './session-bundle'
+import type { PlatformCallableRoutes, PlatformProvider, SessionModelCapability } from './session-bundle'
 
 /**
  * 平台模型的**写法** —— 这一家怎么把「咕咕的模型 + 中转」说给自己听。声明了 `platform: supported` 的家
@@ -23,12 +23,14 @@ export interface PlatformModelInput {
   /** 调试开关:先读这次会话的环境,再读宿主进程的环境。 */
   envOverride(key: string): string | undefined;
   /** 平台会话时的 OpenAI 面中转(`<relay>/v1` + 会话令牌);BYOK / 默认 = undefined。 */
-  platformProvider: { baseUrl: string; apiKey: string } | undefined;
+  platformProvider: PlatformProvider | undefined;
   /** 平台会话时签发响应的原样几样;BYOK / 默认 = null / undefined。 */
   platformAccess:
     | {
         relayUrl: string;
         token: string;
+        /** `credential-helper` sessions: the command that prints a fresh ticket; `token` is then empty. */
+        tokenCommand?: string;
         contextWindow?: number | null;
         reasoningEfforts?: readonly string[] | null;
         callableRoutes?: PlatformCallableRoutes;
@@ -41,6 +43,11 @@ export interface PlatformModelInput {
   contextWindow: number | null | undefined;
   /** 令牌在哪些路由上能调哪些模型(#6921);没有 = `{}`。 */
   callableRoutes: PlatformCallableRoutes;
+  /**
+   * The model the host resolved to review Auto mode on this platform session (a platform id, or a host route alias).
+   * `null` = the host found none: Auto mode is removed from the session. Absent = not resolved by the host.
+   */
+  autoReviewModel?: string | null;
   /**
    * 「把这一家的线协议指向平台中转」那组环境变量 —— core 协议表的原话,宿主按这一家声明的
    * `wireProtocol` 算好递进来(插件看不见 core)。❌ 不在插件里另写一遍变量名。
@@ -69,4 +76,12 @@ export function trimmedValue(value: string | undefined): string | undefined {
  */
 export function positiveWindow(value: number | null | undefined): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+}
+
+/**
+ * Whether this model takes image input: a platform model's model spec `input_image` on its entry of the switchable set.
+ * Models of the user's own connections carry no model spec and are not declared to take images.
+ */
+export function platformModelAcceptsImages(model: Pick<SessionModelCapability, 'platformModels'>, id: string): boolean {
+  return model.platformModels?.some((entry) => entry.id === id && entry.inputImage === true) ?? false;
 }

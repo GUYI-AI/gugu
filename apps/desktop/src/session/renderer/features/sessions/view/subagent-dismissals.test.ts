@@ -11,8 +11,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@renderer/features/sessions/acp/acp-chat-resource-manager', () => ({
   findAcpChatStore: () => mocks.store
 }));
-vi.mock('@gugu/session-chat-ui', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@gugu/session-chat-ui')>()),
+vi.mock('@gugu/session-chat-ui/headless', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@gugu/session-chat-ui/headless')>()),
   collectSubagentRoster: () => mocks.roster
 }));
 
@@ -45,7 +45,7 @@ const ids = (): string[] =>
 describe('#4981 手动收起一张子智能体卡', () => {
   beforeEach(() => {
     resetSubagentDismissals();
-    mocks.store = { transcriptRevision: 0, liveSubagentIds: ['call-a', 'call-b'], chatState: { transcript: { state: { activeTurnSnapshot: null } } } };
+    mocks.store = { runtimeSessionId: CONV, transcriptRevision: 0, liveSubagentIds: ['call-a', 'call-b'], chatState: { transcript: { state: { activeTurnSnapshot: null } } } };
     mocks.roster = [entry('a'), entry('b')];
   });
 
@@ -94,17 +94,18 @@ describe('后台列表只留运行时还在跑的子智能体', () => {
   });
 
   it('登记册里没有的(上一个进程派的)不画', () => {
-    mocks.store = { transcriptRevision: 0, liveSubagentIds: ['call-b'], chatState: { transcript: { state: { activeTurnSnapshot: null } } } };
+    mocks.store = { runtimeSessionId: CONV, transcriptRevision: 0, liveSubagentIds: ['call-b'], chatState: { transcript: { state: { activeTurnSnapshot: null } } } };
     expect(ids()).toEqual(['b']);
   });
 
   it('没挂着活会话 = 一个都不画', () => {
-    mocks.store = { transcriptRevision: 0, liveSubagentIds: [], chatState: { transcript: { state: { activeTurnSnapshot: null } } } };
+    mocks.store = { runtimeSessionId: CONV, transcriptRevision: 0, liveSubagentIds: [], chatState: { transcript: { state: { activeTurnSnapshot: null } } } };
     expect(ids()).toEqual([]);
   });
 
   it('正在跑的这一轮里派的照常画(没有登记册的 harness 也一样)', () => {
     mocks.store = {
+      runtimeSessionId: CONV,
       transcriptRevision: 0,
       liveSubagentIds: [],
       chatState: { transcript: { state: { activeTurnSnapshot: { items: [{ kind: 'tool-group', children: [{ toolCallId: 'call-a' }] }] } } } }

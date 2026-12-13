@@ -1,0 +1,133 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createTestLocalAgent, isolatedGuguEnv } from '../../../support/deviceRuntimeHarness'
+import { listAgents, updateAgent, writeAgentName } from '@gugu/core'
+import { createSessionpageIdentityHost } from '../../../../apps/desktop/electron/sessionpage/sessionpage-identity-host'
+
+const cloud = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn() }))
+vi.mock('../../../../apps/desktop/electron/supabase', () => ({
+  makeIdentityClient: () => ({ rpc: cloud.rpc, from: cloud.from }),
+}))
+
+const receipt = { userId: 'old-agent', removedAt: '2026-10-31T03:00:00Z' }
+const auth = { accessToken: 'test-token', refreshToken: '', userId: 'owner' }
+type HostDeps = Parameters<typeof createSessionpageIdentityHost>[0]
+const host = (env: NodeJS.ProcessEnv, beforeIdentityRemoval?: HostDeps['beforeIdentityRemoval'], overrides?: Partial<HostDeps>) => createSessionpageIdentityHost({
+  beforeIdentityRemoval,
+  env, getAuth: async () => auth, resolveDeviceId: async () => 'device', privateFolderOf: async () => null,
+  sessionFacts: async () => null, listSessionFacts: async () => [],
+  ...overrides,
+})
+const bind = (env: NodeJS.ProcessEnv, key: string, id = 'old-agent') => createTestLocalAgent(env,
+  { gugu_user_id: id }, { cache: { [key]: 'same-task', sessionpage_owner_user_id: 'owner' } })
+
+beforeEach(() => {
+  cloud.rpc.mockReset()
+  cloud.from.mockReset()
+})
+
+describe('shared identity host archival receipt', () => {
+  it('waits for admitted state writes before it removes cloud write authority', async () => {
+    const env = await isolatedGuguEnv('gugu-runtime-remove-drain-')
+    await bind(env, 'emdash_session_id')
+    const draining = Promise.withResolvers<(removed: boolean) => void>()
+    const settle = vi.fn(), pause = vi.fn(() => draining.promise)
+    cloud.rpc.mockResolvedValueOnce({ data: { user_id: receipt.userId, removed_at: receipt.removedAt, remove_social_identity: true }, error: null })
+    const operation = host(env, pause).archive('same-task')
+    await vi.waitFor(() => expect(pause).toHaveBeenCalledOnce())
+    expect(cloud.rpc).not.toHaveBeenCalled()
+    draining.resolve(settle)
+    await expect(operation).resolves.toEqual(receipt)
+    expect(settle).toHaveBeenCalledExactlyOnceWith(true)
+  })
+
+  it.each([true,false])('pauses publication before the removal request and settles confirmation=%s',async success=>{
+    const env=await isolatedGuguEnv('gugu-panel-remove-race-')
+    await bind(env,'emdash_session_id')
+    const settled=vi.fn(),pause=vi.fn(()=>settled)
+    cloud.rpc.mockImplementationOnce(async()=>{
+      expect(pause).toHaveBeenCalledExactlyOnceWith('old-agent')
+      expect(settled).not.toHaveBeenCalled()
+      return success ? {data:{user_id:receipt.userId,removed_at:receipt.removedAt,remove_social_identity:true},error:null}
+        : {data:null,error:{message:'fixture unavailable'}}
+    })
+    const operation=host(env,pause).archive('same-task')
+    if(success) await expect(operation).resolves.toEqual(receipt)
+    else await expect(operation).rejects.toThrow('fixture unavailable')
+    expect(settled).toHaveBeenCalledExactlyOnceWith(success)
+  })
+
+  it('stops the matched publisher for a confirmed remote removal without another archive RPC',async()=>{
+    const env=await isolatedGuguEnv('gugu-panel-remote-remove-');await bind(env,'emdash_session_id')
+    const settle=vi.fn(),pause=vi.fn(()=>settle)
+    await host(env,pause).archive('same-task',receipt)
+    expect(pause).toHaveBeenCalledExactlyOnceWith('old-agent')
+    expect(settle).toHaveBeenCalledExactlyOnceWith(true)
+    expect(cloud.rpc).not.toHaveBeenCalled()
+  })
+
+  it.each(['emdash_session_id', 'sessionpage_parked_session_id'])('accepts an existing cloud receipt for its actual %s binding without another write', async key => {
+    const env = await isolatedGuguEnv('gugu-archive-receipt-')
+    await bind(env, key)
+    await expect(host(env).archive('same-task', receipt)).resolves.toEqual(receipt)
+    expect(cloud.rpc).not.toHaveBeenCalled()
+  })
+
+  it('rejects a stale removed receipt after the same task has a replacement identity', async () => {
+    const env = await isolatedGuguEnv('gugu-archive-new-binding-')
+    await bind(env, 'emdash_session_id', 'new-agent')
+    await expect(host(env).archive('same-task', receipt)).rejects.toThrow('no longer matches')
+    expect(cloud.rpc).not.toHaveBeenCalled()
+  })
+
+  it('gets and validates a receipt through the same archive RPC for an explicit archive', async () => {
+    const env = await isolatedGuguEnv('gugu-archive-cloud-write-')
+    await bind(env, 'emdash_session_id')
+    cloud.rpc.mockResolvedValueOnce({ data: { user_id: receipt.userId, removed_at: receipt.removedAt, remove_social_identity: true }, error: null })
+    await expect(host(env).archive('same-task')).resolves.toEqual(receipt)
+    expect(cloud.rpc).toHaveBeenCalledExactlyOnceWith('archive_user', { p_user_id: 'old-agent', p_remove_social_identity: true })
+    await updateAgent({ guguUserId: 'old-agent' }, { cache: { emdash_session_id: 'same-task', sessionpage_owner_user_id: 'other-owner' } }, env)
+    await expect(host(env).archive('same-task', receipt)).rejects.toThrow('no longer matches')
+    expect(cloud.rpc).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('shared identity host ownership and names', () => {
+  it('uses the current owner and real host device for new attachments', async () => {
+    const env = await isolatedGuguEnv('gugu-attachment-owner-')
+    const getAuth = vi.fn<HostDeps['getAuth']>().mockResolvedValueOnce(null).mockResolvedValue(auth)
+    const resolveDeviceId = vi.fn<HostDeps['resolveDeviceId']>().mockResolvedValueOnce(null).mockResolvedValue('actual-device')
+    const identityHost = host(env, undefined, { getAuth, resolveDeviceId })
+    if (!identityHost.attachmentCreationContext) throw new Error('Missing attachment creation context')
+    await expect(identityHost.attachmentCreationContext()).rejects.toThrow('requires an authenticated owner')
+    expect(resolveDeviceId).not.toHaveBeenCalled()
+    await expect(identityHost.attachmentCreationContext()).rejects.toThrow('requires the actual host device')
+    await expect(identityHost.attachmentCreationContext()).resolves.toEqual({ ownerId: 'owner', deviceId: 'actual-device' })
+  })
+
+  it('keeps a throttled name pending and adopts the saved cloud name after retrying', async () => {
+    const env = await isolatedGuguEnv('gugu-publish-pending-name-')
+    await bind(env, 'emdash_session_id')
+    await writeAgentName('old-agent', 'Local name', 'local', env)
+    const query = {
+      update: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn()
+        .mockResolvedValueOnce({ data: null, error: { message: 'throttled' }, status: 429 })
+        .mockResolvedValueOnce({ data: { display_name: 'Cloud name' }, error: null, status: 200 }),
+    }
+    cloud.from.mockReturnValue(query)
+    const identityHost = host(env)
+    await identityHost.publishPendingNames()
+    const local = async () => (await listAgents(env, { includeGuests: true })).find((entry) => entry.gugu_user_id === 'old-agent')
+    await expect(local()).resolves.toMatchObject({ name: 'Local name', cache: { name_pending: true } })
+    await identityHost.publishPendingNames()
+    expect(await local()).toMatchObject({ name: 'Cloud name' })
+    expect((await local())?.cache?.name_pending).toBeUndefined()
+    expect(query.update).toHaveBeenNthCalledWith(1, { display_name: 'Local name' })
+    expect(query.update).toHaveBeenNthCalledWith(2, { display_name: 'Local name' })
+    expect(query.eq).toHaveBeenCalledWith('owner_user_id', 'owner')
+    await identityHost.publishPendingNames()
+    expect(query.update).toHaveBeenCalledTimes(2)
+  })
+})

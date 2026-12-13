@@ -1,11 +1,14 @@
-import type { AskSource, PendingRequest, QuestionAnswer, Settlement, SessionTimeline, SessionpageSessionRespondRequest, SessionpageSessionRespondResult } from '@gugu/session-core/session-record/contract';
+import type { AskSource, Settlement, SessionTimeline, SessionpageSessionRespondRequest, SessionpageSessionRespondResult } from '@gugu/session-core/session-record/contract';
 import { questionAnswerError } from '@gugu/session-core/session-record';
 import { readAgentQuestionRecords, rememberAgentQuestion, settleAgentQuestionRecord } from '../sessions/agent-question-store';
 import { sessionEvents } from '../sessions/session-events';
-import { readSessionRow, syncAsked, type SessionTimelineResult } from '../session-timeline/service';
+import { readSessionRow } from '../session-timeline/session-rows';
+import { syncAsked } from '../session-timeline/asked-sync';
+import type { SessionTimelineResult } from '../session-timeline/timeline-entries';
 import { log } from '@main/lib/logger';
 import { ASK_SOURCE_SPEC, type AskSourceSpec } from './sources';
 import { registerHumanToolAsk } from './human-tool-wait';
+import { hostAsks, type AskAnswer, type AskEntry } from './host-asks';
 const fail = (code: string, message: string) => ({ ok: false as const, error: { code, message } });
 
 /**
@@ -16,16 +19,8 @@ const fail = (code: string, message: string) => ({ ok: false as const, error: { 
  * answer to the host. Nothing here answers for the person: there is no full-access auto-approve at this layer.
  */
 export type AskResult = AskAnswer | 'withdrawn' | 'timeout' | 'unavailable';
-export type AskAnswer = { optionId: string; by: string; answers?: readonly QuestionAnswer[]; digest?: string };
-type AskEntry = {
-  request: PendingRequest & { origin: NonNullable<PendingRequest['origin']> };
-  /** Why this answer cannot be taken (it stays asked), or null. */
-  refuse?: (answer: AskAnswer) => string | null;
-  answered: (answer: AskAnswer) => void;
-  withdraw: () => void;
-  detach: () => void;
-};
-export const hostAsks = new Map<string, Map<string, AskEntry>>();
+export { hostAsks } from './host-asks';
+export type { AskAnswer } from './host-asks';
 let hostAskLifecycle: Array<() => void> | null = null;
 
 /**
@@ -61,13 +56,13 @@ function reportHostWait(conversationId: string, id: string, open: boolean, sourc
 export function ask(
   conversationId: string,
   request: AskEntry['request'],
-  options: { signal?: AbortSignal; timeoutMs?: number; refuse?: AskEntry['refuse'] }
+  options: { signal?: AbortSignal; timeoutMs?: number; onOpened?: () => void; refuse?: AskEntry['refuse'] }
 ): Promise<AskResult> {
   if (!readSessionRow(conversationId)) return Promise.resolve('unavailable');
   if (options.signal?.aborted) return Promise.resolve('withdrawn');
   if (request.origin.source === 'agent-question') rememberAgentQuestion(conversationId, request);
   const withdrawQuestions = (sessionId: string) => withdrawAll(sessionId, 'agent-question');
-  hostAskLifecycle ??= [sessionEvents.on('session:archived', withdrawQuestions), sessionEvents.on('session:deleted', withdrawQuestions)];
+  hostAskLifecycle ??= [sessionEvents.on('session:archived', withdrawQuestions)];
   return new Promise((resolve) => {
     let unregisterHumanTool = () => undefined as void;
     const asks = hostAsks.get(conversationId) ?? new Map<string, AskEntry>();
@@ -91,7 +86,7 @@ export function ask(
     const spec: AskSourceSpec = ASK_SOURCE_SPEC[request.origin.source];
     const timeoutMs = options.timeoutMs ?? spec.timeoutMs;
     const timer = timeoutMs === undefined ? null : setTimeout(() => aborted('timeout'), timeoutMs);
-    timer?.unref?.();
+    timer?.unref();
     asks.set(request.itemId, { request, ...(options.refuse ? { refuse: options.refuse } : {}), answered: end, withdraw: () => aborted(), detach: () => end('withdrawn', false) });
     if (request.origin.source === 'app-install') {
       unregisterHumanTool = registerHumanToolAsk(conversationId, request.itemId);
@@ -99,6 +94,7 @@ export function ask(
     options.signal?.addEventListener('abort', onAbort, { once: true });
     reportHostWait(conversationId, wait, true, request.origin.source);
     syncAsked(conversationId);
+    options.onOpened?.();
   });
 }
 
@@ -118,7 +114,8 @@ export function respond(
   };
   const refusal = ask.refuse?.(answer);
   if (refusal) return fail('host_ask_refused', refusal);
-  const settled = timeline.settle({ itemId: input.itemId, optionId: input.optionId, by: input.by });
+  const note = current.options?.some(option => option.optionId === input.optionId && option.kind === 'reject_once') && input.note?.trim();
+  const settled = timeline.settle({ itemId: input.itemId, optionId: input.optionId, by: input.by, ...(note ? { note } : {}) });
   if (!settled.ok) return { ok: true, value: { accepted: false, settlement: settled.existing } };
   ask.answered(answer);
   return { ok: true, value: { accepted: true, settlement: settled.settlement } };
@@ -131,6 +128,15 @@ export function respondQuestion(
 ): SessionTimelineResult<SessionpageSessionRespondResult> {
   const ask = hostAsks.get(input.conversationId)?.get(input.itemId);
   if (!ask || current.state !== 'pending') return { ok: true, value: { accepted: false, settlement: current } };
+  if ('discuss' in input) {
+    if (current.canDiscuss !== true) return fail('answer_invalid', 'This host question does not support discussion');
+    try { settleAgentQuestionRecord(input.conversationId, input.itemId, { state: 'resolved', optionId: 'discuss', by: input.by }); }
+    catch (error) { return fail('persist_failed', String(error)); }
+    const settled = timeline.settle({ itemId: input.itemId, optionId: 'discuss', by: input.by });
+    if (!settled.ok) return { ok: true, value: { accepted: false, settlement: settled.existing } };
+    ask.answered({ optionId: 'discuss', by: input.by });
+    return { ok: true, value: { accepted: true, settlement: settled.settlement } };
+  }
   if ('decline' in input) {
     try { settleAgentQuestionRecord(input.conversationId, input.itemId, { state: 'cancelled', optionId: null, by: input.by }); }
     catch (error) { return fail('persist_failed', String(error)); }
@@ -138,6 +144,7 @@ export function respondQuestion(
     ask.answered({ optionId: 'withdrawn', by: input.by });
     return { ok: true, value: { accepted: true, settlement: timeline.getSnapshot({ limit: 1 }).settlements.find(s => s.itemId === input.itemId)! } };
   }
+  if (current.skippable !== true && input.answers.some(answer => answer.skipped === true)) return fail('answer_invalid', 'This host question does not support skipping');
   const invalid = questionAnswerError(current.questions ?? [], input.answers);
   if (invalid) return fail('answer_invalid', invalid);
   try { settleAgentQuestionRecord(input.conversationId, input.itemId, { state: 'resolved', optionId: JSON.stringify(input.answers), by: input.by }); }

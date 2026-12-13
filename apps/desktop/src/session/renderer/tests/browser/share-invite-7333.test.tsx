@@ -1,21 +1,30 @@
 import { act } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { contact, createNode, createReactHarness, deferred, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
+import { openTestImRepository } from '../../../../../../../tests/support/openTestImRepository';
+import { bindRoomsFor } from '../../../../../../../tests/support/rosterCells';
 import { until } from '../../../../../../../tests/support/awaitCondition';
+import { answerRest } from '../../../../../../../tests/support/answerRest';
 import { i18n } from '@/i18n';
 import '@/i18n/registerContactsCatalog';
+import '@/i18n/registerMessagingCatalog';
 import '@/styles/tokens.css';
 
 vi.mock('@gugu/core/cloud/config', async (original) => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }));
 vi.mock('@/lib/agentShare', async (original) => ({ ...(await original<object>()), shareAgentWithFriends: vi.fn() }));
 
 const { GroupInviteCard } = await import('@/components/groups/GroupInviteCard');
-const { GroupInviteQrShare, GroupJoinConfirmDialog, GroupInviteJoinModal } = await import('@/components/contacts/GroupInvite');
+const { GroupInviteRow, GroupJoinConfirmDialog, GroupInviteJoinModal } = await import('@/components/contacts/GroupInvite');
+// app-state-ref is bound when app-state loads; this import loaded app-state only through remote-hosts-store.
+await import('@renderer/lib/stores/app-state');
 const { ShareAgentModal } = await import('@/components/contacts/ShareAgentModal');
 const { shareAgentWithFriends } = await import('@/lib/agentShare');
 const { chatService } = await import('@/lib/chat');
-const { contactsService } = await import('@/lib/contacts');
+/** What looking a group up answers: its row, or the server's error. */
+let lookUp: () => unknown = () => { throw new Error('nothing is looked up here'); };
+answerRest({ active_friendships: () => [], active_users: () => [], contact_overrides: () => [], 'rpc/lookup_public_group': () => lookUp() });
+const lookUpFails = () => Response.json({ code: 'XX000', message: 'lookup_public_group failed' }, { status: 500 });
 type ShareOutcomes = Awaited<ReturnType<typeof shareAgentWithFriends>>;
 const group = { id: 'group-7333', name: '设计讨论', public_id: 7333, member_count: 3, is_member: false, join_mode: 'approval', join_request_status: null } as const;
 let harness: ReturnType<typeof createReactHarness>;
@@ -24,7 +33,7 @@ const tier = (element: Element) => {
   return [Number.parseFloat(style.fontSize), Number.parseFloat(style.lineHeight)];
 };
 const textElement = (root: ParentNode, text: string) => {
-  const element = [...root.querySelectorAll<HTMLElement>('div, span, button')].findLast((item) => item.textContent === text);
+  const element = [...root.querySelectorAll<HTMLElement>('div, span, button, h3, p')].findLast((item) => item.textContent === text);
   if (!element) throw new Error(`Missing rendered text: ${text}`);
   return element;
 };
@@ -54,7 +63,10 @@ describe('share and invite surfaces use the approved roles without changing acti
     const card = harness.container.querySelector<HTMLElement>('[data-state="joinable"]')!;
     expect(getComputedStyle(card).borderRadius).toBe('12px');
     expect(tier(textElement(card, group.name))).toEqual([14, 20]);
-    expect(tier(textElement(card, t('groupInvite.groupSummary', { number: 7333, count: 3 })))).toEqual([12, 18]);
+    const metadata = card.querySelector<HTMLElement>('[data-group-invite-meta]')!;
+    expect(tier(metadata)).toEqual([12, 18]);
+    expect(metadata.children[0]?.textContent).toBe(t('groupInvite.groupNumber', { number: 7333 }));
+    expect(metadata.children[1]?.textContent).toBe(t('groupInvite.memberCount', { count: 3 }));
     const action = page.getByRole('button', { name: t('groupInvite.actionLabel', { action: t('groupInvite.requestJoin'), group: group.name }), exact: true });
     await action.click();
     expect(onJoin).toHaveBeenCalledTimes(1);
@@ -106,31 +118,29 @@ describe('share and invite surfaces use the approved roles without changing acti
     expect(onJoin).not.toHaveBeenCalled();
   });
 
-  it('the QR section waits for the token, renders the actual QR, and copies the same link', async () => {
+  it('the contacts invite row waits for the group, renders the invite sheet\'s actions, and copies the same link', async () => {
     const settings = deferred<Awaited<ReturnType<typeof chatService.getGroupChatSettings>>>();
     const getSettings = vi.spyOn(chatService, 'getGroupChatSettings').mockReturnValue(settings.promise);
     const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
-    await render(createNode(GroupInviteQrShare, { group: { id: group.id, kind: 'group', name: group.name, public_id: 7333, member_count: 3, avatar_url: null, is_muted: false } }));
-    const copyQr = harness.container.querySelector<HTMLButtonElement>('[data-group-invite-qr-copy]')!;
-    expect(copyQr.disabled).toBe(true);
-    expect(copyQr.dataset.qrPayload).toBe('');
+    // The invite row takes the group's roster (for the poster) from the chat projection's roster cell.
+    await openTestImRepository('user-1');
+    onTestFinished(bindRoomsFor('user-1'));
+    await render(createNode(GroupInviteRow, { group: { id: group.id, kind: 'group', name: group.name, public_id: 7333, member_count: 3, avatar_url: null, is_muted: false } }));
+    expect(harness.container.querySelector('[data-testid="group-invite-copy-link"]')).toBeNull();
     await act(async () => settings.resolve({
+      my_role: 'member', can_manage: false, can_dissolve: false, can_archive_topic: false,
       id: group.id, public_id: 7333, creator_user_id: 'user-1', name: group.name, status: 'active', group_prompt: null, default_agent_type: null,
-      join_token: 'invite-fixture-token', description: null, max_members: 100, allow_member_invite: true, invite_link_enabled: true,
-      agent_join_approval: false, join_mode: 'approval', hide_history: false, avatar_url: null, is_discoverable: false,
+      join_token: '0123456789abcdef0123456789abcdef', description: null, max_members: 100, allow_member_invite: true, invite_link_enabled: true,
+      agent_join_approval: false, join_mode: 'approval', avatar_url: null, is_discoverable: false,
       agent_flood_threshold: null, agent_flood_threshold_effective: 5,
     }));
-    await until('the actual QR image loaded', () => !!harness.container.querySelector<HTMLImageElement>('img')?.naturalWidth);
+    await until('the invite actions rendered', () => !!harness.container.querySelector('[data-testid="group-invite-link"][data-layout="bar"]'));
+    expect(harness.container.querySelector('img')).toBeNull();
     expect(getSettings).toHaveBeenCalledWith(group.id);
-    expect(copyQr.disabled).toBe(false);
-    expect(copyQr.getBoundingClientRect().height).toBe(32);
-    const image = harness.container.querySelector<HTMLImageElement>('img')!;
-    expect(image.naturalWidth).toBe(132);
-    expect(tier(textElement(harness.container, t('groupInvite.groupNumber', { number: 7333 })))).toEqual([12, 18]);
-    const payload = copyQr.dataset.qrPayload!;
-    expect(payload).toContain('gugu_qr=');
-    await page.getByRole('button', { name: t('groupInvite.copyLink'), exact: true }).click();
-    expect(writeText).toHaveBeenCalledExactlyOnceWith(payload);
+    const copy = harness.container.querySelector<HTMLButtonElement>('[data-testid="group-invite-copy-link"]')!;
+    expect(copy.title).toBe('https://gugu.nextmind.space/j/?7333.ASNFZ4mrze8BI0VniavN7w');
+    await act(async () => copy.click());
+    expect(writeText).toHaveBeenCalledExactlyOnceWith('https://gugu.nextmind.space/j/?7333.ASNFZ4mrze8BI0VniavN7w');
   });
 
   it('sharing keeps selection through search, disables submit while waiting, and retries only the failed friend', async () => {
@@ -145,30 +155,37 @@ describe('share and invite surfaces use the approved roles without changing acti
     await until('the sharing sheet finished entering', () => dialog.getAnimations({ subtree: true }).every((animation) => animation.playState === 'finished'));
     const invite = textElement(dialog, t('inviteAgent.invite')) as HTMLButtonElement;
     expect(invite.disabled).toBe(true);
-    expect(tier(textElement(dialog, t('inviteAgent.title', { name: agent.display_name })))).toEqual([16, 24]);
-    expect(tier(textElement(dialog, alice.email!))).toEqual([12, 18]);
-    await userEvent.click(dialog.querySelector('[data-share-contact="alice"]')!);
-    await userEvent.click(dialog.querySelector('[data-share-contact="bob"]')!);
+    expect(tier(textElement(dialog, t('inviteAgent.title', { name: agent.display_name })))[0]).toBe(20); // ChatPickSheet's heading, as forwarding's
+    expect(tier(textElement(dialog, alice.email!))).toEqual([14, 20]); // ListRow subtitle: body size, muted colour
+    // Avatar loading/failure changes the row's accessible-name prefix. Keep the
+    // real browser click tied to its stable email instead of a captured full name.
+    await page.getByRole('option', { name: /alice@example\.com/ }).click();
+    await page.getByRole('option', { name: /bob@example\.com/ }).click();
     const search = dialog.querySelector<HTMLInputElement>('input')!;
+    await userEvent.fill(search, 'chenxiaochuan');
+    expect(dialog.querySelectorAll('[data-pick-row]')).toHaveLength(1);
+    expect(dialog.querySelector('[data-pick-row="bob"]')?.getAttribute('aria-selected')).toBe('true');
     await userEvent.fill(search, 'bob@example.com');
-    expect(dialog.querySelectorAll('[data-share-contact]')).toHaveLength(1);
-    expect(dialog.querySelector('[data-share-contact="bob"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(dialog.querySelectorAll('[data-pick-row]')).toHaveLength(1);
+    expect(dialog.querySelector('[data-pick-row="bob"]')?.getAttribute('aria-selected')).toBe('true');
     await userEvent.fill(search, '');
     expect(textElement(dialog, t('inviteAgent.selectedCount', { count: 2 }))).toBeTruthy();
     await userEvent.click(invite);
     await until('sharing is in flight', () => invite.disabled);
     expect(invite.textContent).toBe(t('inviteAgent.processing'));
-    expect((dialog.querySelector(`[aria-label="${t('common.close')}"]`) as HTMLButtonElement).disabled).toBe(true);
+    (dialog.querySelector(`[aria-label="${i18n.t('common.close', { ns: 'messaging' })}"]`) as HTMLButtonElement).click();
+    expect(onClose).not.toHaveBeenCalled();
     expect(shareAgentWithFriends).toHaveBeenCalledWith(agent.id, ['alice', 'bob'], expect.any(String));
     await act(async () => outcomes.resolve([
       { friendUserId: 'alice', status: 'pending' },
       { friendUserId: 'bob', status: 'failed', error: new Error('Network request failed') },
     ]));
-    await until('only the failed friend remains selected', () => dialog.querySelectorAll('[data-share-contact][aria-pressed="true"]').length === 1 && !invite.disabled);
-    expect(dialog.querySelector('[data-share-contact="bob"]')?.getAttribute('aria-pressed')).toBe('true');
-    expect(dialog.querySelector('[data-share-contact="alice"]')?.getAttribute('aria-pressed')).toBe('false');
-    const error = [...dialog.querySelectorAll<HTMLElement>('div')].findLast((element) => element.textContent?.includes(t('inviteAgent.failedFor', { names: bob.display_name })))!;
-    expect(tier(error)).toEqual([14, 20]);
+    await until('only the failed friend remains selected', () => dialog.querySelectorAll('[data-pick-row][aria-selected="true"]').length === 1 && !invite.disabled);
+    expect(dialog.querySelector('[data-pick-row="bob"]')?.getAttribute('aria-selected')).toBe('true');
+    expect(dialog.querySelector('[data-pick-row="alice"]')?.getAttribute('aria-selected')).toBe('false');
+    const error = dialog.querySelector<HTMLElement>('[role="alert"]')!;
+    expect(error.textContent).toContain(t('inviteAgent.failedFor', { names: bob.display_name }));
+    expect(getComputedStyle(error).whiteSpace).not.toBe('nowrap'); // the whole sentence is read: who refused, who failed
     expect(onClose).not.toHaveBeenCalled();
     vi.mocked(shareAgentWithFriends).mockResolvedValueOnce([{ friendUserId: 'bob', status: 'pending' }]);
     await userEvent.click(invite);
@@ -177,8 +194,8 @@ describe('share and invite surfaces use the approved roles without changing acti
   });
 
   it('the lookup dialog keeps loading and error visible and its shared close action usable', async () => {
-    const lookup = deferred<Awaited<ReturnType<typeof contactsService.lookupPublicGroupInvite>>>();
-    vi.spyOn(contactsService, 'lookupPublicGroupInvite').mockReturnValue(lookup.promise);
+    const lookup = deferred<Response>();
+    lookUp = () => lookup.promise;
     const onClose = vi.fn();
     harness = createReactHarness();
     await renderWithAppProviders(harness, createNode(GroupInviteJoinModal, { publicId: 7333, joinToken: 'invite-fixture-token', onClose }), { chat: {} });
@@ -186,11 +203,32 @@ describe('share and invite surfaces use the approved roles without changing acti
     await until('the lookup sheet finished entering', () => dialog.getAnimations({ subtree: true }).every((animation) => animation.playState === 'finished'));
     expect(tier(textElement(dialog, t('groupInvite.joinTitle')))).toEqual([16, 24]);
     expect(tier(textElement(dialog, t('groupInvite.lookingUp')))).toEqual([14, 20]);
-    await act(async () => lookup.resolve({ status: 'lookup_error', group: null }));
-    expect(tier(textElement(dialog, t('groupInvite.lookupFailed')))).toEqual([14, 20]);
+    // A failed lookup is a rejection (contactsService.lookupPublicGroupInvite throws); the dialog says so, with a retry.
+    const failedLine = () => [...dialog.querySelectorAll<HTMLElement>('div')].findLast((element) => element.textContent?.startsWith(t('groupInvite.lookupFailed')));
+    lookUp = lookUpFails;
+    await act(async () => lookup.resolve(lookUpFails()));
+    await until('the failed lookup is said', () => !!failedLine());
+    const failed = failedLine();
+    expect(failed, t('groupInvite.lookupFailed')).toBeTruthy();
+    expect(tier(failed!)).toEqual([14, 20]);
+    expect(t('common.retry')).not.toBe('common.retry');
+    expect(failed!.querySelector('button')?.textContent).toBe(t('common.retry'));
     const close = dialog.querySelector<HTMLButtonElement>(`[aria-label="${t('common.close')}"]`)!;
     expect(close.getBoundingClientRect().height).toBe(32);
     await userEvent.click(close);
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+  it('a group looked up before whose lookup again fails stays drawn and says the failure with a retry', async () => {
+    lookUp = () => [{ ...group, chat_id: group.id, kind: 'group' }];
+    harness = createReactHarness();
+    await renderWithAppProviders(harness, createNode(GroupInviteJoinModal, { publicId: 7334, joinToken: 'invite-fixture-token', onClose: () => undefined }), { chat: {} });
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    await until('the group is drawn', () => dialog.textContent?.includes(group.name) === true);
+    expect(dialog.querySelector('[data-refresh-failed]')).toBeNull();
+    lookUp = lookUpFails;
+    const { publicGroupInvite } = await import('@/lib/groups/publicGroupInvite');
+    await act(async () => { await publicGroupInvite.refresh(7334).catch(() => undefined); });
+    await until('the failed lookup again is said', () => !!dialog.querySelector('[data-refresh-failed]'));
+    expect(dialog.textContent).toContain(group.name);
   });
 });

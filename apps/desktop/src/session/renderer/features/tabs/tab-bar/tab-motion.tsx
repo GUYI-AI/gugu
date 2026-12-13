@@ -1,11 +1,13 @@
 import { type DragEndEvent, type DragMoveEvent, type DropAnimation } from '@dnd-kit/core';
 import { Component, type ReactNode, type RefObject } from 'react';
+import { CHAT_TOOL_DROP_PREFIX } from '../chat-tool-geometry';
+import { revealInRow } from '@/lib/revealInRow';
 import { DUR_MED_MS, EASE } from '@/styles/motion';
 
 type Point = { x: number; y: number };
 
 /** One movement for layout FLIP, making room during a drag, and the overlay's final landing. */
-export function animateTabMove(node: HTMLElement, from: Point, to: Point): Animation | undefined {
+function animateTabMove(node: HTMLElement, from: Point, to: Point): Animation | undefined {
   const view = node.ownerDocument.defaultView;
   if (view?.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   if (Math.abs(from.x - to.x) < 0.5 && Math.abs(from.y - to.y) < 0.5) return;
@@ -31,7 +33,9 @@ export const tabDropAnimation: DropAnimation = async ({ active, dragOverlay }) =
 
 /** A drag preview names its original-order destination, rather than the tab now occupying that screen position. */
 export function tabDropTarget(event: DragEndEvent): string | undefined {
-  return event.active.data.current?.tabReorderTarget ?? (event.over ? String(event.over.id) : undefined);
+  const target = event.over ? String(event.over.id) : undefined;
+  if (target?.startsWith(CHAT_TOOL_DROP_PREFIX)) return target;
+  return event.active.data.current?.tabReorderTarget ?? target;
 }
 
 /** dnd-kit's event delta includes scrolling; the overlay rect retains the actual viewport movement. */
@@ -56,14 +60,14 @@ type Props = { scroller: RefObject<HTMLDivElement | null>; order: string; active
 export class TabStripMotion extends Component<Props> {
   private animations = new Map<HTMLElement, Animation>();
 
-  private revealActiveTab() {
+  /** Brings the active tab into the strip's view. Its scroller (a parent) is attached after this mounts, so the strip's own
+   *  effects call this on mount and on resize (TabBar), ❌ componentDidMount. */
+  revealActiveTab() {
     const { scroller, activeTabId } = this.props;
-    if (!activeTabId) return;
-    scroller.current?.querySelector<HTMLElement>(`[data-tabid="${CSS.escape(activeTabId)}"]`)
-      ?.scrollIntoView({ behavior: 'instant', inline: 'nearest', block: 'nearest' });
+    const row = scroller.current;
+    const tab = row && stripTabNodes(row).find(([id]) => id === activeTabId)?.[1];
+    if (row && tab) revealInRow(row, tab);
   }
-
-  componentDidMount() { this.revealActiveTab(); }
 
   private positions(): Map<string, Point> {
     const scroller = this.props.scroller.current;

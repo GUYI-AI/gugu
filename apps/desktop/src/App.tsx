@@ -1,52 +1,78 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { LoginPage } from './pages/LoginPage'
+import { authCallbacks, startAuthCallbackRouting } from './lib/authCallbacks'
+import { ReferralLinkPrompt } from './components/referralPreview/ReferralLinkPrompt'
+import { watchReferralLinks } from './lib/referral'
+import { googleLogin } from './lib/googleLogin'
+import { LoginMethodChangeNotice } from './components/LoginMethodChangeNotice'
+import { logout } from './lib/authLogout'
 import { MainLayout } from './layouts/MainLayout'
-import { AgentJoinRoute } from './pages/AgentJoinRoute'
 import { AuthContext, type AuthUser } from './store/auth'
 import { ChatProvider } from './store/chat'
 import { setPresenceBusContext } from './lib/agentPresenceStore'
 import { ToastProvider } from './components/Toast'
 import { Tooltip } from './components/ui/Tooltip'
-import { UnfinishedAgentCreateSweeper } from './components/UnfinishedAgentCreateSweeper'
-import { StarterContinuationHost } from './components/StarterContinuationHost'
 import { ShareIntakeHost } from './mobile/share-intake/ShareIntakeHost'
-import { AgentPresencePrewarm } from './components/AgentPresencePrewarm'
 import { AgentStatusFeedBridge } from './components/AgentStatusFeedBridge'
 import { ImagePreviewProvider } from './components/ImagePreviewProvider'
-import { SessionExpiredNotice } from './components/SessionExpiredNotice'
+import { ComposerLinkNames } from './components/chat/ComposerLinkNames'
+import { AndroidChatBackgroundWatch } from './mobile/AndroidChatBackgroundWatch'
 import { FullScreenLoader } from './components/FullScreenLoader'
+import { AgentInstallHost } from './components/firstRun/AgentInstallHost'
 import { FirstRunGate } from './components/firstRun/FirstRunGate'
 import { ShellErrorBoundary } from './components/ShellErrorBoundary'
 import { ReleaseNotesOpener } from './components/ReleaseNotesOpener'
 import { AppModalHost } from './components/appModal/AppModalHost'
 import { ContentContextMenuHost } from './components/ContentContextMenuHost'
 import { ThemeProvider } from './store/theme'
-import { rendererCommandEventName } from './lib/rendererCommandProtocol'
+import { rendererCommandEventName } from '../shared/renderer-command-protocol'
+import { imageCommandHandlers } from './lib/imagePreview'
 import { sessionCoordinator } from './lib/sessionCoordinator'
 import { publishSelfIdentity } from './lib/selfIdentityBridge'
-import { installAssistantPanelHost } from './components/assistant/assistant-panel-host'
+import { installConnectionHost } from './components/connections/connection-host'
+import { usePhoneImeDismiss } from './mobile/usePhoneImeDismiss'
+import { useAndroidNotificationReminder } from './lib/useAndroidNotificationReminder'
+import { TeamAccessGate, TeamProvider } from './features/team/context'
+import { hasTeamAccountMarker } from './features/team/accountKind'
+import './features/team/team.css'
+import { teamInvitation } from './features/team/invitation'
+import { TeamInvitationHandoff } from './features/team/TeamInvitationHandoff'
+import { iosOwnerAvailable } from './mobile/ios-runtime/iosOwnerClient'
+import { startAndroidPush } from './mobile/android-push/startAndroidPush'
+import { startIOSPush } from './mobile/ios-push/startIOSPush'
+import { startIOSOwnerPublication } from './mobile/ios-runtime/startIOSOwnerPublication'
+import { IOSHostRoot } from './mobile/ios-host/IOSHostRoot'
+import { observeAccountClosureV2Recovery } from './components/settings/accountDeletion/accountClosureV2Runtime'
+import { rendererLogger } from './lib/log'
+import { queryClient } from './lib/replica'
+import { takeLegacyLocalStorage } from './lib/viewStateTable'
+import { isAccountClosureV2ErrorCode } from '../shared/account-closure-v2'
 
 import { platform } from './platform'
 import { type RendererRpcHandlers, useRendererRpcHandlers } from './rpc-renderer/rendererRpc'
+import { KeyboardDispatcher } from '@renderer/lib/commands/keyboard-dispatcher'
 
-if (typeof window !== 'undefined') installAssistantPanelHost()
-
-// ── URL-based view detection ───────────────────────────────────────────────────
-
-/** 解析 /join/agent/:id 路径，返回 agentId 或 null */
-function parseAgentJoinRoute(): string | null {
-  const m = window.location.pathname.match(/^\/join\/agent\/([^/?#]+)/)
-  return m ? m[1] : null
-}
+if (typeof window !== 'undefined') installConnectionHost()
+// The renderer's own create-agent flow kept per-owner records here (`gugu:agent-provision:pending:<owner>` to resume a
+// create, `gugu:agent-provision:starter:<owner>` for a preset team's opening message). The server owns creation now and
+// nothing writes these keys: whatever an older version left is removed once, on load.
+takeLegacyLocalStorage((key) => key.startsWith('gugu:agent-provision:'), () => {})
 
 function AuthenticatedProduct({ user }: { user: AuthUser }) {
   const [effectsActive, setEffectsActive] = useState(false)
+  useAndroidNotificationReminder(effectsActive)
   const onShellCommitted = useCallback(() => setEffectsActive(true), [])
+  useEffect(() => {
+    if (!effectsActive || platform.kind !== 'electron' || !platform.capabilities.sessionHost) return
+    const lifespan = new AbortController()
+    void import('./components/settings/data-import/import-sync').then(({ startImportSync }) => startImportSync(user.id, lifespan.signal))
+    return () => lifespan.abort()
+  }, [effectsActive, user.id])
 
   useEffect(() => {
     // @@@3839 只交代**身份**。presence 缓存是按账号划界的,换人(含登出)时 store 自己清空;
-    // 「有哪些 agent 值得预热」由真正知道这件事的会话列表去说(prewarmAgentPresence),
-    // ❌ 不再从这里传一个恒为空、且 store 一个字都不读的 ownedAgentIds。
+    // ❌ 不再从这里传一个恒为空、且 store 一个字都不读的 ownedAgentIds:presence 由画它的界面订阅时去读。
     setPresenceBusContext({ currentUserId: effectsActive ? user.id : null })
     return () => {
       setPresenceBusContext({ currentUserId: null })
@@ -55,30 +81,30 @@ function AuthenticatedProduct({ user }: { user: AuthUser }) {
 
   return (
     <ChatProvider active={effectsActive}>
-      <ImagePreviewProvider>
-        {/* 兜底(#5610 §2.5):主界面 render 抛错降成「这个界面出错了」,ChatProvider 与下面的宿主照常活着。洞不在这里修。 */}
-        <ShellErrorBoundary>
-          <MainLayout
-            user={user}
-            effectsActive={effectsActive}
-            onShellCommitted={onShellCommitted}
-          />
-        </ShellErrorBoundary>
-        <AgentPresencePrewarm />
-        <AgentStatusFeedBridge />
-        {/* 从前挂在已下架的 AgentCreateRetryHost 里,#6299 起直接挂在这里。 */}
-        <StarterContinuationHost active={effectsActive} />
-        <ShareIntakeHost active={effectsActive} />
-        <UnfinishedAgentCreateSweeper active={effectsActive} />
-        <SessionExpiredNotice />
-        <ReleaseNotesOpener />
-        <AppModalHost />
-      </ImagePreviewProvider>
+      <ComposerLinkNames account={user.id}>
+        <ImagePreviewProvider>
+          {/* 兜底(#5610 §2.5):主界面 render 抛错降成「这个界面出错了」,ChatProvider 与下面的宿主照常活着。洞不在这里修。 */}
+          <ShellErrorBoundary feedbackUserId={user.id}>
+            <MainLayout
+              user={user}
+              effectsActive={effectsActive}
+              onShellCommitted={onShellCommitted}
+            />
+          </ShellErrorBoundary>
+          <KeyboardDispatcher />
+          <AgentStatusFeedBridge />
+          <ShareIntakeHost active={effectsActive} />
+          <AndroidChatBackgroundWatch active={effectsActive} />
+          <ReleaseNotesOpener />
+          <AppModalHost />
+        </ImagePreviewProvider>
+      </ComposerLinkNames>
     </ChatProvider>
   )
 }
 
 export default function App() {
+  usePhoneImeDismiss()
 
   const session = useSyncExternalStore(
     sessionCoordinator.subscribe,
@@ -87,32 +113,12 @@ export default function App() {
   )
   const user = session.user
   const loading = session.status === 'boot-restoring'
-  // 退出登录 = 重启 app(owner 拍板 2026-08-26)。
-  // 
-  // 为什么不是「把任务运行时拆掉再装回来」:那个边界看着可拆(bootEmdashModule /
-  // disposeEmdashModule),实际是**一次性闩** —— dispose 用 `??=` 缓存 promise,第二次调
-  // 什么都不做;它也不注销 IPC handler(该文件 removeHandler 0 处命中),拆的是模块级单例,
-  // 还 closeDatabase 却没有对应的再开。硬做成可重入是这个子系统里的立项级改造。
-  // 
-  // 不重启会怎样(都实测过,不是推演):
-  //   1. 会话页整页停在骨架屏 —— 退出登录把它拆了,随后的登录没装回来,只有整页重载能救
-  //      (同账号同 localStorage,只重载:testid 7→20、骨架 20→0)
-  //   2. MCP grant 谁先 hydrate 谁盖章 —— grant 表在主进程内存里,重载渲染层碰不到它,
-  //      换回原账号也解不开,只能重启应用
-  // 
-  // 新进程把这两样一起清干净。代价是切账号会看到 app 重启一次,这是明面上的取舍。
-  const logoutAndRelaunch = async () => {
-    const result = await sessionCoordinator.logout()
-    // 只在真的登出成功后重启:失败路径会把会话恢复回来,这时候重启等于把用户踹出去。
-    if (result.success && platform.capabilities.appRelaunch) await platform.relaunchApp()
-    return result
-  }
   const authContextValue = {
     user,
     loading,
     status: session.status,
     updateUser: sessionCoordinator.updateUser,
-    logout: logoutAndRelaunch,
+    logout,
   }
   useEffect(() => {
     document.title = platform.documentTitle
@@ -121,13 +127,27 @@ export default function App() {
   // #5048 会话页投递卡对「自己发的」消息用本地 profile 显示发信人(spec delivery-envelope)。
   useEffect(() => {
     publishSelfIdentity(user
-      ? { userId: user.id, displayName: user.nickname?.trim() || null, guguNumber: user.gugu_number ?? null }
+      ? { userId: user.id, displayName: user.nickname?.trim() || null, guguNumber: user.gugu_number ?? null, accountKind: user.accountKind }
       : null)
   }, [user])
 
   useEffect(() => {
     return sessionCoordinator.start()
   }, [])
+  useEffect(() => {
+    if (iosOwnerAvailable()) return startIOSOwnerPublication()
+  }, [])
+  useEffect(startIOSPush, [])
+  useEffect(startAndroidPush, [])
+  useEffect(() => observeAccountClosureV2Recovery(error => {
+    const code = (error as { code?: unknown } | null)?.code
+    rendererLogger('account-closure/recovery').warn({ code: isAccountClosureV2ErrorCode(code) ? code : 'closure_unavailable' }, 'Original account closure remains pending')
+  }), [])
+  useEffect(startAuthCallbackRouting, [])
+  useEffect(() => watchReferralLinks(platform.watchOpenedLinks), [])
+  useEffect(() => teamInvitation.start(), [])
+  useEffect(() => { authCallbacks.setAuthenticated(Boolean(session.session)) }, [session.session])
+  useEffect(() => { googleLogin.initialize() }, [])
 
   const authRpcHandlers: RendererRpcHandlers = {
     // #5025 主进程问「现在登录的是谁」时,boot-restoring 期间的 null 不是答案而是「还没恢复完」。
@@ -139,20 +159,9 @@ export default function App() {
   useRendererRpcHandlers(rendererCommandEventName('auth'), 'auth', authRpcHandlers, (reqId, result) => {
     platform.sendRendererCommandResult('auth', reqId, result)
   }, platform.capabilities.rendererCommandBridge, () => platform.sendRendererCommandReady('auth'))
-
-  const agentJoinId = parseAgentJoinRoute()
-  if (agentJoinId !== null) {
-    return (
-      <ThemeProvider>
-        <ToastProvider>
-          <ContentContextMenuHost />
-          <AuthContext.Provider value={authContextValue}>
-            <AgentJoinRoute agentId={agentJoinId} user={user} authLoading={loading} />
-          </AuthContext.Provider>
-        </ToastProvider>
-      </ThemeProvider>
-    )
-  }
+  useRendererRpcHandlers(rendererCommandEventName('images'), 'images', imageCommandHandlers, (reqId, result) => {
+    platform.sendRendererCommandResult('images', reqId, result)
+  }, platform.capabilities.rendererCommandBridge, () => platform.sendRendererCommandReady('images'))
 
   if (loading) {
     return <FullScreenLoader />
@@ -167,6 +176,7 @@ export default function App() {
           <ToastProvider>
             <ContentContextMenuHost />
             <AuthContext.Provider value={authContextValue}>
+              <ReferralLinkPrompt />
               <LoginPage />
             </AuthContext.Provider>
           </ToastProvider>
@@ -181,10 +191,18 @@ export default function App() {
         <ToastProvider>
           <ContentContextMenuHost />
           <AuthContext.Provider value={authContextValue}>
+            <TeamInvitationHandoff />
+            <IOSHostRoot />
+            <ReferralLinkPrompt />
             {/* 新账号先走一遍首次引导(product spec,#7348);老账号 / 走完的直接进主界面 */}
-            <FirstRunGate key={user.id} user={user}>
-              <AuthenticatedProduct key={user.id} user={user} />
-            </FirstRunGate>
+            {/* 启动外壳期间那张候选证可能已过期:等协调器接受了会话再读,不另起刷新 */}
+            {session.status === 'authenticated' && !hasTeamAccountMarker(user) && <LoginMethodChangeNotice key={`login-notice:${user.id}`} userId={user.id} />}
+            {hasTeamAccountMarker(user) ? <TeamProvider key={user.id} user={user}>
+              <TeamAccessGate><AuthenticatedProduct user={user} /></TeamAccessGate>
+              {platform.kind === 'electron' && <QueryClientProvider client={queryClient}><AgentInstallHost /></QueryClientProvider>}
+            </TeamProvider> : <FirstRunGate key={user.id} user={user}>
+              <AuthenticatedProduct user={user} />
+            </FirstRunGate>}
           </AuthContext.Provider>
         </ToastProvider>
       </Tooltip.Provider>

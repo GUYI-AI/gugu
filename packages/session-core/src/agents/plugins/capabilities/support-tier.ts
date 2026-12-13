@@ -58,7 +58,7 @@ import { unitDeliveryIsNativeEverywhere } from './session-bundle'
  * ⚠️ `units.*` 这几格现在也可能是 `{kind:'per-surface', surfaces:{…}}`（按腿分别声明），
  *    所以判 native 一律经 `unitDeliveryIsNativeEverywhere`，❌ 别写 `.kind === 'native'`。
  */
-export interface SupportProbeInput {
+interface SupportProbeInput {
   acp?: { kind?: string }
   mcp?: { kind?: string }
   autoApprove?: { kind?: string; modes?: Readonly<Record<string, unknown>> }
@@ -130,7 +130,7 @@ export function agentSupportTier(capabilities: SupportProbeInput): AgentSupportT
  * 理由与上面那条一样：手写名单会漂 —— 某家的某一维哪天退化了，名单还在，界面继续把它
  * 当「完全适配」卖给用户。从 capabilities 推导 ⇒「能力退化」与「掉出这一档」是同一件事。
  */
-export interface GuguIntegrationProbe {
+interface GuguIntegrationProbe {
   integrated: boolean
   mcp: boolean
   env: boolean

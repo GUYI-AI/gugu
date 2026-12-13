@@ -19,7 +19,7 @@ vi.mock('@main/lib/events', () => ({
   events: { emit: mocks.emit },
 }));
 
-import { setSessionPinned } from './setSessionPinned';
+import { setSessionPinned } from './session-pin-write';
 
 // 桌面侧栏与手机都经这一个写入口改置顶:渲染层收一条变更(手机的列表订阅旁听的也是这一条)。
 describe('setSessionPinned', () => {
@@ -31,8 +31,8 @@ describe('setSessionPinned', () => {
     mocks.emit.mockReset();
     fixture.sqlite.exec(`
       INSERT INTO projects (id, name, path) VALUES ('project-1', 'Project', '/repo');
-      INSERT INTO sessions (id, project_id, title, provider, runtime)
-        VALUES ('conv-1', 'project-1', 'Session', 'codex', 'acp');
+      INSERT INTO sessions (id, project_id, provider, runtime)
+        VALUES ('conv-1', 'project-1', 'codex', 'acp');
     `);
   });
 

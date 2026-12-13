@@ -17,7 +17,6 @@ export type AgentPresencePayload = {
   agentUserId: string
   accountStatus: AgentAccountStatus
   sessionArchivedAt?: string | null
-  sessionLifecycleRevision?: number
   // 在不在线 = 设备行(deviceStatus)+ owner 意图(desiredStatus)。载荷里的 runtime_status / derived_status 不读:
   // desired=online 时它们的 offline 本来就改不了结果,后端也已不再计算 / 不再听它们。
   desiredStatus: 'online' | 'offline' | null
@@ -36,20 +35,25 @@ export type AgentPresencePayload = {
   // 的契约形状(removed 无 live 引擎);'active' 时 null = no agent_profiles row(数据异常) or unknown value →
   // 消费方对 active 载荷 fail loud(不静默省略),对 removed 不误报。
   agentType: AgentType | null
+  /**
+   * 这个 agent 此刻用的模型,写成它的宿主模型清单里那个名字(「Opus 5.5」,❌ Default 这类占位);宿主随读数一起写。
+   * null = 说不出(宿主还不报、占位换不出具体模型、这家没有模型清单):名片 / 成员行那一格就不画。
+   */
+  modelName: string | null
   // @@@recent-actions (#518) - the agent's recent tool-action sequence (names only) for the presence
   recentActions: string[]
   // @@@last-action-at (#437) - the agent's real newest tool-action time (ISO), from the shared runtime
   lastActionAt: string | null
-  windowTitle: string | null
-  pid: number | null
+  /**
+   * 这个 agent 的会话最后一次有动静(开工、停下、等人、出错)的时刻,宿主随读数一起写(会话行的 lastInteractedAt)。
+   * 各端「按最近活动排 agent」读它;null = 宿主还没报过(老宿主)。❌ 拿 lastActionAt 代替:那是近 5 分钟的工具调用。
+   */
+  lastInteractedAt: string | null
   deviceId: string | null
   deviceStatus: 'online' | 'offline' | null
   // @@@host-runtime-capability (#647) - the agent host's gugu runtime capability level. The renderer
   // @@@1402 null = 未上报/未知（旧主机或 payload 未带该字段）→ badge 不亮（不当成 0=已知旧）。
   hostRuntimeCapability: number | null
-  // @@@2175 连续异常 deliver 回合计数(payload 单源函数 COALESCE 到 0);渲染按阈值派生「异常」态。
-  // 缺字段(旧 payload)→ 0 = 不判异常,向后兼容。
-  consecutiveDeliverFailures: number
   updatedAt: string
 }
 
@@ -57,7 +61,6 @@ type RawPresence = {
   agent_user_id?: unknown
   account_status?: unknown
   session_archived_at?: unknown
-  session_lifecycle_revision?: unknown
   desired_status?: unknown
   activity_status?: unknown
   agent_status?: unknown
@@ -65,15 +68,13 @@ type RawPresence = {
   runtime_kind?: unknown
   runtime_label?: unknown
   agent_type?: unknown
+  model_name?: unknown
   recent_actions?: unknown
   last_action_at?: unknown
-  window_title?: unknown
-  pid?: unknown
+  last_interacted_at?: unknown
   device_id?: unknown
   device_status?: unknown
-  device_last_seen_at?: unknown
   host_runtime_capability?: unknown
-  consecutive_deliver_failures?: unknown
   updated_at?: unknown
 }
 
@@ -91,12 +92,6 @@ function asTimestamp(value: unknown): string | null {
 function asNumber(value: unknown): number | null {
   if (typeof value === 'number' && Number.isFinite(value)) return value
   return null
-}
-
-// @@@2175 计数字段:非负整数才可信,其余(缺失/负数/小数/非数)→ null 由调用侧定语义。
-function asNonNegativeInt(value: unknown): number | null {
-  const n = asNumber(value)
-  return n !== null && Number.isInteger(n) && n >= 0 ? n : null
 }
 
 // 库里这两列有 CHECK 约束,词表外的值到不了这里;真到了是协议被破坏 ⇒ `undefined`,整份载荷作废(与其它必填字段
@@ -150,24 +145,20 @@ export function parseAgentPresencePayload(raw: unknown): AgentPresencePayload | 
     agentUserId,
     accountStatus: presence.account_status,
     sessionArchivedAt: asTimestamp(presence.session_archived_at),
-    sessionLifecycleRevision: asNonNegativeInt(presence.session_lifecycle_revision) ?? 0,
     desiredStatus: asOnlineOffline(presence.desired_status),
     activityStatus: isAgentActivityStatus(presence.activity_status) ? presence.activity_status : 'idle',
     status,
     runtimeKind: asString(presence.runtime_kind),
     runtimeLabel: asString(presence.runtime_label),
     agentType: asAgentType(presence.agent_type),
+    modelName: asString(presence.model_name),
     recentActions: asStringArray(presence.recent_actions),
     lastActionAt: asString(presence.last_action_at),
-    windowTitle: asString(presence.window_title),
-    pid: asNumber(presence.pid),
+    lastInteractedAt: asString(presence.last_interacted_at),
     deviceId: asString(presence.device_id),
     deviceStatus: asDeviceStatus(presence.device_status),
     // @@@1402 不要 `?? 0`：未上报 → null（未知）透传，而非伪装成 0（已知旧）→ 否则旧主机/缺字段永远误报 stale。
     hostRuntimeCapability: asNumber(presence.host_runtime_capability),
-    // @@@2175 与 #1402 相反这里 `?? 0` 是对的:0 与缺失同义(都 = 无异常证据,不点灯),不存在误报面。
-    // 负数/非整(畸形)也归 0——灯只由可信计数点亮。
-    consecutiveDeliverFailures: asNonNegativeInt(presence.consecutive_deliver_failures) ?? 0,
     updatedAt,
   }
 }

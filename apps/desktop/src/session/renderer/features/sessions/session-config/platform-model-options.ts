@@ -1,3 +1,5 @@
+import { runtimeModelId } from '@gugu/session-core/models/custom-model';
+import { concreteModelName, isPlaceholderModel, isUserFacingModelId } from '@gugu/session-core/acp/client';
 import type { ComposerModelOption } from '@gugu/session-ui/react/components';
 import { log } from '@renderer/utils/logger';
 import { offeredInModelPicker, type PlatformModelOption } from '@shared/core/agents/platform-model';
@@ -9,13 +11,9 @@ import type { ModelProvider } from './model-provider';
 // 因为黑盒 e2e 也要引它们来定位平台模型那一段,而经本文件引就得连整张 renderer 模块图
 // 一起加载。原路径继续导出,产品侧的 import 一个字不用改。
 export {
-  PLATFORM_BILLING_LABEL_KEY,
-  PLATFORM_GROUP_HEADING_KEY,
-  PLATFORM_GROUP_LABEL_KEY,
   PLATFORM_RATE_KEY,
 } from '@/session/shared/platform-model-labels';
 import {
-  PLATFORM_GROUP_HEADING_KEY,
   PLATFORM_RATE_KEY,
 } from '@/session/shared/platform-model-labels';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
@@ -43,7 +41,7 @@ import {
  * 「×0.7」/「×2.5」。倍率是相对值不是绝对积分数,取不到就返回 null —— 调用方省掉数字,
  * 但「按积分计费」照写:少一个倍率不该让一条目录条目看起来像不花钱。
  */
-export function formatCreditMultiplier(multiplier: number | null): string | null {
+function formatCreditMultiplier(multiplier: number | null): string | null {
   if (multiplier === null || !Number.isFinite(multiplier) || multiplier <= 0) return null;
   return `×${Number(multiplier.toFixed(2))}`;
 }
@@ -55,28 +53,19 @@ export function formatCreditMultiplier(multiplier: number | null): string | null
  * (粗体名 + 灰色小字),而第二行的职责正是「这条与别条的差别」。名字里再挂一个 `×0.7`
  * 等于把同一件事说两遍,还把粗体那行撑长。
  */
-export function platformOptionRowLabel(model: PlatformModelRow): string {
+function platformOptionRowLabel(model: PlatformModelRow): string {
   return model.displayName;
 }
 
-/**
- * 平台条目的**第二行**:只留倍率。
- *
- * ⚠️ `composer.platformModelRate` 原文是整句「咕咕提供的模型,按积分计费(相对倍率 ×0.7)」——
- * 那是**没有组头时**的写法。现在这一段有组头、组头已经把计费口径说过一遍,第二行再抄一遍
- * 只是噪声,而且在 288px 的面板里会被省略号截掉。⇒ 词表那条一并收短成倍率本身
- * (该 key **只有这一处**在用,实测)。
- *
- * 倍率取不到就没有第二行(上游的 description 本来也是可选的),❌ 不猜一个数 ——
- * 「花不花积分」由组头承载,不靠这一行。
- */
-export function platformOptionRowDescription(model: PlatformModelRow): string | undefined {
+/** Keep the localized rate for rows or consumers that show a description. */
+function platformOptionRowDescription(model: PlatformModelRow): string | undefined {
   const multiplier = formatCreditMultiplier(model.creditMultiplier);
   return multiplier ? translateSessionMessage(PLATFORM_RATE_KEY, { multiplier }) : undefined;
 }
 
 function platformComposerOption(model: PlatformModelRow): ComposerModelOption {
   const description = platformOptionRowDescription(model);
+  const creditRate = description && model.creditMultiplier !== null ? `${model.creditMultiplier.toFixed(2)}x` : undefined;
   const efforts = model.reasoningEfforts ? effortNamesLine(model.reasoningEfforts, translateSessionMessage) : null;
   return {
     name: platformOptionRowLabel(model),
@@ -84,17 +73,20 @@ function platformComposerOption(model: PlatformModelRow): ComposerModelOption {
     // `Context 1M tokens` 挂在行的 title 上)—— 咕咕的模型此前是这张下拉里唯一没有它的一档,
     // 而用户要在 ×0.1 与 ×5 之间挑,窗口大小正是他要比的东西之一。
     // ❌ 不另做一套展示:上游(assistant-ui model picker)与本仓 harness 侧用的都是这一格。
-    ...(model.contextWindow === null
-      ? {}
-      : { modelFeatures: { contextWindowSize: model.contextWindow } }),
-    groupLabel: translateSessionMessage(PLATFORM_GROUP_HEADING_KEY),
-    // 底栏那颗按钮和设置面板的「模型」行都用 shortName,那两处看不见组头;留一个「咕咕」
+    ...(model.contextWindow === null && !model.defaultReasoningEffort ? {} : { modelFeatures: {
+      ...(model.contextWindow === null ? {} : { contextWindowSize: model.contextWindow,
+        contextLengths: model.contextLengths, defaultContextLength: model.defaultContextLength }),
+      // gugu-dev#1556 The directory's default level. Switching from a model whose level does not carry over (one with no
+      // levels) arms it, as for the harness's own models, so the restart shows and runs it instead of no level.
+      ...(model.defaultReasoningEffort ? { defaultEffortId: model.defaultReasoningEffort } : {}),
+    } }),
+    // 底栏按钮和设置的「模型」行用 shortName;留一个「咕咕」
     // 前缀,收起状态下也看得出这条会话在花积分。
     shortName: translateSessionMessage('composer.platformModelShortName', {
       model: model.displayName,
     }),
-    // 倍率只在悬浮详情卡里说一次(#7056)。行尾曾经也写过,owner 2026-10-10:「卡片里已经展示过了,右侧就不要再展示了」。
     ...(description ? { description } : {}),
+    ...(creditRate ? { creditRate } : {}),
     ...(efforts ? { facts: [{ label: translateSessionMessage('composer.effort'), value: efforts }] } : {}),
   };
 }
@@ -113,18 +105,22 @@ function platformComposerOption(model: PlatformModelRow): ComposerModelOption {
  * 背后的中转网关)真报了 `platform:` 开头的名字,炸的就是开发者的整个渲染进程,而且谁也改不了
  * 那个 id。所以按**来源**分:静态表照旧炸,外部来的一律记一条并丢掉。
  */
-export function sanitizeHarnessModelOptions(
+function sanitizeHarnessModelOptions(
   harnessOptions: Record<string, ComposerModelOption> | null,
   /** id 是否出自本仓库的插件静态表(可当场修)。默认 false = 外部 harness 报的,永不抛。 */
   options?: { fromStaticTable?: boolean }
 ): Record<string, ComposerModelOption> | null {
   if (!harnessOptions) return null;
+  harnessOptions = concreteHarnessModels(
+    Object.fromEntries(Object.entries(harnessOptions).filter(([id]) => isUserFacingModelId(id)))
+  );
+  if (Object.keys(harnessOptions).length === 0) return null;
   // 判定住在 `@/session/shared/platform-model-id`,两条用户面共用同一处 —— 这里只决定**怎么报**。
   const offending = platformNamespaceCollisions(Object.keys(harnessOptions));
   if (offending.length === 0) return harnessOptions;
   const message =
-    `harness 模型 id 撞上了平台条目前缀 '${PLATFORM_OPTION_PREFIX}':${offending.join(', ')}。` +
-    '改插件里的模型 id,或改 platform-model-options.ts 的前缀 —— 两个命名空间不能重叠。';
+    `harness model ids collide with the platform option prefix '${PLATFORM_OPTION_PREFIX}': ${offending.join(', ')}. ` +
+    'Rename the model id in the plugin, or change the prefix in platform-model-options.ts; the two namespaces must not overlap.';
   if (import.meta.env.DEV && options?.fromStaticTable) throw new Error(message);
   log.warn(message);
   // 丢的就是判定点名的那些 —— ❌ 别在这里再写一次 `startsWith`:那会让同一条规则在同一个函数里
@@ -135,26 +131,55 @@ export function sanitizeHarnessModelOptions(
   );
 }
 
+/**
+ * 占位模型(`default` /「Default (recommended)」/「默认」)不进清单 —— owner 11-24「openai cli 模型默认的模型」
+ * 离谱、11-25「不能有 default 这种模糊的东西」:清单里只放具体的模型名。
+ *
+ * - 它说得出自己是谁(描述开头是一个具体模型名),而那条具体模型就在清单里 ⇒ 只留一个看不见的同名影子
+ *   (`hiddenFromPicker` + `aliasOf`):会话正停在这个别名上时,触发器写具体名字、勾打在那条具体模型上,清单里不重复出现;
+ * - 说得出、但清单里没有那一条(harness 只报了 default)⇒ 这一行改叫那个具体名字;
+ * - 说不出 ⇒ 整条不要。❌ 退回显示 default。
+ */
+function concreteHarnessModels(options: Record<string, ComposerModelOption>): Record<string, ComposerModelOption> {
+  const entries = Object.entries(options);
+  const concrete = entries.filter(([id, option]) => !isPlaceholderModel(runtimeModelId(id) ?? id, option.name));
+  if (concrete.length === entries.length) return options;
+  const names = concrete.map(([, option]) => option.name);
+  return Object.fromEntries(
+    entries.flatMap(([id, option]): [string, ComposerModelOption][] => {
+      if (!isPlaceholderModel(runtimeModelId(id) ?? id, option.name)) return [[id, option]];
+      const { description, ...rest } = option;
+      const name = concreteModelName(description, names);
+      if (!name) return [];
+      const same = concrete.find(([, other]) => other.name === name);
+      return [[id, same ? { ...same[1], hiddenFromPicker: true, aliasOf: same[0] } : { ...rest, name }]];
+    })
+  );
+}
+
 /** 一条模型的一级分类 + 二级厂商 + 图标,贴到 `ComposerModelOption` 上。 */
 function decorate(
   option: ComposerModelOption,
   modelId: string,
   tierLabel: string | null | undefined,
-  icon: ComposerModelDecor['icon']
+  icon: ComposerModelDecor['icon'],
+  providerName: ComposerModelDecor['providerName'],
+  tag?: string | null
 ): ComposerModelOption {
-  const provider = resolveModelProvider(modelId, option.name);
+  const provider = resolveModelProvider(runtimeModelId(modelId) ?? modelId, option.name);
   const node = icon?.(provider);
   return {
     ...option,
+    ...(tag && !option.tag ? { tag } : {}),
     // 已经自带组头的条目不动 —— 平台条目由 `platformComposerOption` 贴过了(走词表),
     // 插件静态表将来若自己分组,那也是它更清楚的分法。
     ...(option.groupLabel || !tierLabel ? {} : { groupLabel: tierLabel }),
-    ...(provider ? { providerLabel: provider.name } : {}),
+    ...(provider ? { providerLabel: providerName ? providerName(provider.name) : provider.name } : {}),
     ...(node ? { icon: node } : {}),
   };
 }
 
-export interface ComposerModelDecor {
+interface ComposerModelDecor {
   /**
    * 用户自己那档的**一级**组头,已翻好的成品串(如「你的 Codex 模型」)。
    *
@@ -164,6 +189,14 @@ export interface ComposerModelDecor {
   ownTierLabel?: string | null;
   /** 厂商 → 图标。不给 = 不画图标(纯数据调用方,如单测与 e2e,不必拖上 React)。 */
   icon?: (provider: ModelProvider | null) => ComposerModelOption['icon'];
+  /** 厂商名 → 当前界面语言下的显示名(英文界面里「智谱」显示 Zhipu)。不给 = 原样。 */
+  providerName?: (name: string) => string;
+  /**
+   * 用户自己那档每一行的标签:这份登录是谁家的 Coding Plan(ChatGPT / Claude),按量 key 写域名
+   * (owner 11-19「自己配置的模型需要标签」、11-25 定)。组头不画了,它是这一档与咕咕模型的唯一分界。
+   * 不给 = 不贴(咕咕的模型永远不贴)。
+   */
+  ownTag?: string | null;
 }
 
 /**
@@ -179,13 +212,13 @@ export interface ComposerModelDecor {
  *
  * **一级 = 这条是谁的**:「你的 Codex 模型」/「咕咕提供的模型 · 按积分计费」—— 它是组头,
  * 也决定顺序。用户先要定的是**这次调用记在谁账上**(花不花积分、凭据归谁管)。
- * **二级 = 厂商**(OpenAI / Anthropic / 智谱 …):它**不分组**,只做筛选药丸与行内 logo。
+ * **二级 = 厂商**(OpenAI / Anthropic / 智谱 …):它**不分组**,只做行内 logo 与搜索词(顶上那排筛选块 owner 11-25 撤了)。
  *
  * ⚠️ 我第一版把这两级做反了(厂商当组头、来源当副标题),owner 原话「你这个分类层次反了」。
  * ❌ 别再把厂商升成组头:厂商横切在两档之上(同一家可以既有你自己的、又有咕咕代付的),
  * 拿它分组会把「谁的」这条更要紧的界线切碎。
  *
- * 顺序:用户自己那档在**前**,咕咕提供的在后(owner 2026-09-05)。插入序即渲染序
+ * 顺序:咕咕模型在前,然后是用户自己的模型。插入序即渲染序
  * (`buildComposerModelGroups` 按相邻同组头切段,不重排)。❌ 不按厂商重排:厂商既然不分组,
  * 重排只会把宿主给的顺序无故打乱。
  */
@@ -202,21 +235,21 @@ export function composerModelOptions(
   const harness = sanitizeHarnessModelOptions(harnessOptions);
   // 只列点得中、跑得起来的(#7056):要会员的、他在设置「模型」页关掉的都不进下拉 —— 见 `offeredInModelPicker`。
   const platformModels = catalogModels.filter(
-    (model) => offeredInModelPicker(model) || model.id === currentPlatformModelId
+    (model) => isUserFacingModelId(model.id) && (offeredInModelPicker(model) || model.id === currentPlatformModelId)
   );
   if (!harness && platformModels.length === 0) return null;
 
   return {
     ...Object.fromEntries(
-      Object.entries(harness ?? {}).map(([id, option]) => [
-        id,
-        decorate(option, id, decor?.ownTierLabel, decor?.icon),
+      platformModels.map((model) => [
+        platformOptionId(model.id),
+        decorate(platformComposerOption(model), model.id, null, decor?.icon, decor?.providerName),
       ])
     ),
     ...Object.fromEntries(
-      platformModels.map((model) => [
-        platformOptionId(model.id),
-        decorate(platformComposerOption(model), model.id, null, decor?.icon),
+      Object.entries(harness ?? {}).map(([id, option]) => [
+        id,
+        decorate(option, id, decor?.ownTierLabel, decor?.icon, decor?.providerName, decor?.ownTag),
       ])
     ),
   };

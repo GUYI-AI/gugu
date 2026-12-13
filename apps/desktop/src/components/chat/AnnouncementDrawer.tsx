@@ -1,23 +1,23 @@
-import { useCallback, useEffect, useState, type CSSProperties, type JSX, type ReactNode } from 'react'
+import { useCallback, useState, type CSSProperties, type JSX, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { GroupAnnouncement } from '@gugu/core/shared/types/chat'
 import { chatService } from '../../lib/chat'
-import { readDisplayIdentities } from '../../lib/identityReadAdapter'
+import { confirmDelete } from '../../lib/confirmDanger'
+import { groupAnnouncements } from '../../lib/groupAnnouncements'
+import { useReplica } from '../../lib/replica'
 import { resolveOrLoud } from '@gugu/core/shared/resolveOrLoud'
-import { rendererLogger } from '../../lib/log'
-
-const announcementLog = rendererLogger('chat/announcements')
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
-import { formatCalendarDay } from '../../lib/calendarTime'
+import { formatCalendarDay } from '@/i18n/format'
 import { Avatar } from '../Avatar'
 import { useChatStore } from '../../store/chatContext'
+import { AwaitingNetwork } from '@/components/connection/LinkDown'
 
 // @@@group-announcements (#986) — 群公告 drawer. Design: #announce-drawer.
 // 只画内容;外壳与页头归宿主:群设置栈里是它的一页,⋯ 菜单开时是一个右栏。Admin-only post/delete; like/edit are visual stubs.
 
-const styleStateCenter: React.CSSProperties = { padding: '24px 0', textAlign: 'center', color: 'var(--text-tertiary)', fontSize: 'var(--font-body)' }
+const styleStateCenter: React.CSSProperties = { padding: '24px 0', textAlign: 'center', color: 'var(--text-secondary)', fontSize: 'var(--font-body)' }
 const panelStyle: CSSProperties = { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }
-const countStyle: CSSProperties = { fontWeight: 400, fontSize: 'var(--font-body)', color: 'var(--text-tertiary)', marginLeft: 2 }
+const countStyle: CSSProperties = { fontWeight: 400, fontSize: 'var(--font-body)', color: 'var(--text-secondary)', marginLeft: 2 }
 const styleInlineError: React.CSSProperties = { fontSize: 'var(--font-caption)', color: 'var(--danger-fg)' }
 
 export function AnnouncementDrawer({
@@ -31,10 +31,14 @@ export function AnnouncementDrawer({
   head: (title: ReactNode) => ReactNode
 }): JSX.Element {
   const { t } = useTranslation('messaging')
-  const { identitiesById, getImRepository } = useChatStore('identitiesById', 'getImRepository')
-  const [announcements, setAnnouncements] = useState<GroupAnnouncement[]>([])
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const { identitiesById } = useChatStore('identitiesById')
+  // One reading per group: unknown draws the loading line (❌「暂无公告」first), and an action re-reads behind the list.
+  const reading = useReplica(groupAnnouncements, [chatId])
+  const announcements = reading.state === 'value' ? reading.value : null
+  const loading = reading.state === 'unknown'
+  const [actionError, setError] = useState<string | null>(null)
+  const readError = loading ? null : reading.error
+  const error = actionError ?? (readError ? String(readError.message ?? readError) : null)
 
   // Composer state
   const [composerOpen, setComposerOpen] = useState(false)
@@ -42,27 +46,7 @@ export function AnnouncementDrawer({
   const [posting, setPosting] = useState(false)
   const [postError, setPostError] = useState<string | null>(null)
 
-  const fetchAnnouncements = useCallback(async () => {
-    setLoading(true)
-    setError(null)
-    try {
-      const rows = await chatService.getAnnouncements(chatId)
-      setAnnouncements(rows)
-      // 作者未必还在群里(退群后没有成员行,投影闭包不再为他索要身份):作者身份随公告一起提交,不去 identitiesById 里碰运气。
-      // 身份读失败只记日志、公告照列 —— 名字缺了由 resolveOrLoud 在显示处响亮,不该把已读到的公告一并丢掉。
-      await getImRepository()
-        .then(async (repository) => repository.putIdentities(await readDisplayIdentities(rows.map((row) => row.authorId))))
-        .catch((err: unknown) => announcementLog.error({ chatId, err }, 'commit announcement author identities failed'))
-    } catch (err) {
-      setError(String((err as Error)?.message ?? err))
-    } finally {
-      setLoading(false)
-    }
-  }, [chatId, getImRepository])
-
-  useEffect(() => {
-    void fetchAnnouncements()
-  }, [fetchAnnouncements])
+  const fetchAnnouncements = useCallback(() => groupAnnouncements.refresh(chatId), [chatId])
 
   const handlePost = useCallback(async () => {
     const text = draft.trim()
@@ -82,8 +66,8 @@ export function AnnouncementDrawer({
   }, [chatId, draft, fetchAnnouncements, posting])
 
   const handleDelete = useCallback(async (announcementId: string) => {
-    const ok = window.confirm(t('announcement.deleteConfirm'))
-    if (!ok) return
+    if (!(await confirmDelete(t('announcement.deleteConfirm')))) return
+    setError(null)
     try {
       await chatService.deleteAnnouncement(announcementId)
       await fetchAnnouncements()
@@ -95,7 +79,10 @@ export function AnnouncementDrawer({
   // @@@announcement-likes (#1115) — 乐观切换点赞，写后 refetch 对账真值（失败回滚）。
   const handleToggleLike = useCallback(async (ann: GroupAnnouncement) => {
     const nextLiked = !ann.likedByMe
-    setAnnouncements((prev) => prev.map((a) =>
+    setError(null)
+    // Bound before the await: a rollback lands in the account that liked (❌ the next one's announcements).
+    const entry = groupAnnouncements.at(chatId)
+    entry.set((prev) => prev?.map((a) =>
       a.id === ann.id
         ? { ...a, likedByMe: nextLiked, likeCount: a.likeCount + (nextLiked ? 1 : -1) }
         : a,
@@ -105,12 +92,12 @@ export function AnnouncementDrawer({
       await fetchAnnouncements()
     } catch (err) {
       // 回滚乐观更新
-      setAnnouncements((prev) => prev.map((a) =>
+      entry.set((prev) => prev?.map((a) =>
         a.id === ann.id ? { ...a, likedByMe: ann.likedByMe, likeCount: ann.likeCount } : a,
       ))
       setError(String((err as Error)?.message ?? err))
     }
-  }, [fetchAnnouncements])
+  }, [chatId, fetchAnnouncements])
 
   // @@@announcement-edit (#1115) — admin 改公告正文，写后 refetch；抛错给卡片内联编辑器处理。
   const handleEdit = useCallback(async (announcementId: string, content: string) => {
@@ -120,6 +107,7 @@ export function AnnouncementDrawer({
 
   // @@@announcement-pin (#1164 G3) — admin 切置顶/取消置顶，写后 refetch 重排（getAnnouncements 已 pinned 优先）。
   const handleTogglePin = useCallback(async (announcementId: string, nextPinned: boolean) => {
+    setError(null)
     try {
       await chatService.setAnnouncementPinned(announcementId, nextPinned)
       await fetchAnnouncements()
@@ -133,14 +121,14 @@ export function AnnouncementDrawer({
       {head(
         <>
           {t('announcement.title')}
-          {announcements.length > 0 ? (
-            <span style={countStyle}>· {announcements.length}</span>
+          {announcements && announcements.length > 0 ? (
+            <span style={countStyle}> {announcements.length}</span>
           ) : null}
         </>,
       )}
 
       {/* Body (.d-body) */}
-      <div style={{ flex: 1, overflowY: 'auto', padding: '20px 24px 24px' }}>
+      <div style={{ flex: 1, overflowY: 'auto', padding: 'var(--spacing-lg) var(--spacing-lg) var(--spacing-2xl)' }}>
 
         {/* 发布公告 button — admin only */}
         {isAdmin ? (
@@ -177,7 +165,7 @@ export function AnnouncementDrawer({
               borderRadius: 'var(--radius-surface)',
               padding: 13,
               marginBottom: 16,
-              background: 'var(--bg-elevated)',
+              background: 'var(--card)',
             }}
           >
             <textarea
@@ -194,7 +182,7 @@ export function AnnouncementDrawer({
                 outline: 'none',
                 background: 'transparent',
                 fontSize: 'var(--font-body)',
-                color: 'var(--text-primary)',
+                color: 'var(--fg)',
                 lineHeight: 1.65,
                 fontFamily: 'inherit',
               }}
@@ -211,7 +199,7 @@ export function AnnouncementDrawer({
                   padding: '0 12px',
                   border: '1px solid var(--border-subtle)',
                   borderRadius: 'var(--radius-document)',
-                  background: 'var(--bg-primary)',
+                  background: 'var(--bg)',
                   color: 'var(--text-secondary)',
                   fontSize: 'var(--font-body)',
                   cursor: 'pointer',
@@ -228,8 +216,8 @@ export function AnnouncementDrawer({
                   padding: '0 14px',
                   border: 'none',
                   borderRadius: 'var(--radius-document)',
-                  background: posting || !draft.trim() ? 'var(--bg-elevated)' : 'var(--primary)',
-                  color: posting || !draft.trim() ? 'var(--text-tertiary)' : 'var(--primary-fg)',
+                  background: posting || !draft.trim() ? 'var(--card)' : 'var(--primary)',
+                  color: posting || !draft.trim() ? 'var(--faint-fg)' : 'var(--primary-fg)',
                   fontSize: 'var(--font-body)',
                   fontWeight: 600,
                   cursor: posting || !draft.trim() ? 'default' : 'pointer',
@@ -242,11 +230,11 @@ export function AnnouncementDrawer({
         ) : null}
 
         {/* Loading / error / empty states */}
-        {loading && <div style={styleStateCenter}>{t('announcement.loading')}</div>}
+        {loading && <div style={styleStateCenter}><AwaitingNetwork>{t('announcement.loading')}</AwaitingNetwork></div>}
         {!loading && error && <div style={styleInlineError}>{error}</div>}
-        {!loading && !error && announcements.length === 0 && <div style={styleStateCenter}>{t('announcement.empty')}</div>}
+        {announcements && !error && announcements.length === 0 && <div style={styleStateCenter}>{t('announcement.empty')}</div>}
         {/* Announcement cards (.ann-card) */}
-        {!loading && !error && announcements.length > 0 && announcements.map((ann) => {
+        {announcements && !error && announcements.length > 0 && announcements.map((ann) => {
           return (
             <AnnouncementCard
               key={ann.id}
@@ -349,7 +337,7 @@ function AnnouncementCard({
           style={{
             fontSize: 'var(--font-body)',
             fontWeight: 600,
-            color: 'var(--text-primary)',
+            color: 'var(--fg)',
             overflow: 'hidden',
             textOverflow: 'ellipsis',
             whiteSpace: 'nowrap',
@@ -382,8 +370,8 @@ function AnnouncementCard({
               fontSize: 'var(--font-body)',
               lineHeight: 1.65,
               fontFamily: 'inherit',
-              color: 'var(--text-primary)',
-              background: 'var(--bg-elevated)',
+              color: 'var(--fg)',
+              background: 'var(--card)',
               border: '1px solid var(--border-subtle)',
               borderRadius: 'var(--radius-document)',
               padding: '7px 9px',
@@ -407,7 +395,7 @@ function AnnouncementCard({
               data-testid="announcement-edit-save"
               onClick={() => void saveEdit()}
               disabled={savingEdit || !editDraft.trim()}
-              style={{ height: 26, padding: '0 12px', border: 'none', borderRadius: 'var(--radius-document)', background: savingEdit || !editDraft.trim() ? 'var(--bg-elevated)' : 'var(--primary)', color: savingEdit || !editDraft.trim() ? 'var(--text-tertiary)' : 'var(--primary-fg)', fontSize: 'var(--font-body)', fontWeight: 600, cursor: savingEdit || !editDraft.trim() ? 'default' : 'pointer' }}
+              style={{ height: 26, padding: '0 12px', border: 'none', borderRadius: 'var(--radius-document)', background: savingEdit || !editDraft.trim() ? 'var(--card)' : 'var(--primary)', color: savingEdit || !editDraft.trim() ? 'var(--faint-fg)' : 'var(--primary-fg)', fontSize: 'var(--font-body)', fontWeight: 600, cursor: savingEdit || !editDraft.trim() ? 'default' : 'pointer' }}
             >
               {savingEdit ? t('common.saving') : t('common.save')}
             </button>
@@ -418,7 +406,7 @@ function AnnouncementCard({
           style={{
             fontSize: 'var(--font-body)',
             lineHeight: 1.65,
-            color: 'var(--text-primary)',
+            color: 'var(--fg)',
             wordBreak: 'break-word',
           }}
         >
@@ -436,7 +424,7 @@ function AnnouncementCard({
         }}
       >
         {/* Date (.ac-date) */}
-        <span style={{ fontSize: 'var(--font-caption)', color: 'var(--text-tertiary)' }}>
+        <span style={{ fontSize: 'var(--font-caption)', color: 'var(--text-secondary)' }}>
           {formatCalendarDay(announcement.createdAt)}
         </span>
 

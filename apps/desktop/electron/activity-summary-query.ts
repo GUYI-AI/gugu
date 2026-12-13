@@ -1,18 +1,17 @@
 import { randomUUID } from 'node:crypto'
 import { Cron } from 'croner'
 import { z } from 'zod'
-import { activityQuerySchema } from '@shared/core/activity'
+import { activityQuerySchema } from './foundation/activity-contract'
 import { getLocalTimeZone, getOwnerTimeZoneContext, type OwnerTimeZoneContext } from '@shared/core/automations/timezone'
 import { createActivityDeviceQuery, type ActivityQueryDeps } from './activity-device-query'
 
 const inputSchema = z.object({
   since: z.string().datetime({ offset: true }).optional(), until: z.string().datetime({ offset: true }).optional(),
   time_zone: z.string().min(1).optional(), details: z.boolean().optional(),
-  session_id: z.string().min(1).max(512).optional(), project_id: z.string().min(1).max(512).optional(),
+  session_id: z.string().min(1).max(512).optional(),
   limit: z.number().int().min(1).max(200).optional(), cursor: z.string().max(4096).optional(),
 }).strict()
 type Timeline = Awaited<ReturnType<ReturnType<typeof createActivityDeviceQuery>>>
-type Event = Timeline['events'][number]
 type Summary = { device_id: string; device_label: string | null; session_id: string; session_name: string | null;
   first_activity: string; last_activity: string; first_time_basis: 'event' | 'observed'; last_time_basis: 'event' | 'observed';
   recorded_turns: number; event_count: number; last_status: string | null; last_detail: string | null;
@@ -41,13 +40,9 @@ function today(at: number, zone: string): string {
   return midnight.toISOString()
 }
 function summaries(timeline: Timeline, zone: string): Summary[] {
-  const groups = new Map<string, Event[]>()
-  for (const event of timeline.events) {
-    if (!event.session_id) continue
-    const key = JSON.stringify([event.device_id, event.session_id])
-    const group = groups.get(key) ?? []
-    group.push(event); groups.set(key, group)
-  }
+  const groups = Map.groupBy(timeline.events, event =>
+    event.session_id ? JSON.stringify([event.device_id, event.session_id]) : null)
+  groups.delete(null)
   return [...groups.values()].map(events => {
     const first = events[0], last = events.at(-1)!
     const status = events.findLast(event => event.status !== undefined || event.lifecycle !== undefined)
@@ -63,6 +58,20 @@ function summaries(timeline: Timeline, zone: string): Summary[] {
   })
 }
 
+function readHeldSnapshot(cursor: string, held: ReadonlyMap<string, Held>, deps: ActivityQueryDeps,
+  deviceSet: string, q: Pick<z.infer<typeof inputSchema>, 'since' | 'until' | 'time_zone'>,
+  signature: (since: string, until: string, timeZone: string) => string) {
+  let decoded: unknown
+  try { decoded = JSON.parse(Buffer.from(cursor, 'base64url').toString()) } catch { throw new Error('Invalid activity cursor') }
+  const { id, offset } = z.object({ id: z.string().uuid(), offset: z.number().int().positive() }).strict().parse(decoded)
+  const previous = held.get(id)
+  if (!previous || previous.scope !== deps.scope || previous.deviceSet !== deviceSet
+    || previous.signature !== signature(q.since ?? previous.since, q.until ?? previous.until, q.time_zone ?? previous.zone)) {
+    throw new Error('Activity cursor expired or does not match this caller, device set or query; start a new query')
+  }
+  return { id, offset, snapshot: previous }
+}
+
 /** A complete metadata read precedes session pagination. Raw events are opt-in;
  * coverage gaps and device failures remain visible on every summary page. */
 export function createActivitySummaryQuery(options: { now?: () => number; timeZone?: () => string; timeoutMs?: number } = {}) {
@@ -72,40 +81,29 @@ export function createActivitySummaryQuery(options: { now?: () => number; timeZo
   return async (action: Record<string, unknown>, deps: ActivityQueryDeps, signal: AbortSignal) => {
     signal.throwIfAborted()
     const { action: _, device, ...input } = action
-    const q = inputSchema.parse(input)
+    const { cursor, limit, ...q } = inputSchema.parse(input)
     const zone = q.time_zone ?? options.timeZone?.() ?? getLocalTimeZone()
     new Intl.DateTimeFormat('en-US', { timeZone: zone }) // invalid zones fail before any device access
     const available = await deps.devices()
     const deviceSet = JSON.stringify(available.map(d => d.device_id).sort())
-    const { cursor, limit } = q
     const signature = (since: string, until: string, timeZone: string) => JSON.stringify([
-      device ?? null, since, until, q.session_id ?? null, q.project_id ?? null, q.details === true || !!q.session_id, timeZone,
+      device ?? null, since, until, q.session_id ?? null, q.details === true || !!q.session_id, timeZone,
     ])
     for (const [id, value] of held) if (value.expires <= now()) held.delete(id)
     let id: string, offset = 0, snapshot: Held
     if (cursor) {
-      let decoded: unknown
-      try { decoded = JSON.parse(Buffer.from(cursor, 'base64url').toString()) } catch { throw new Error('Invalid activity cursor') }
-      const c = z.object({ id: z.string().uuid(), offset: z.number().int().positive() }).strict().parse(decoded)
-      id = c.id; offset = c.offset
-      const previous = held.get(id)
-      if (!previous || previous.scope !== deps.scope || previous.deviceSet !== deviceSet
-        || previous.signature !== signature(q.since ?? previous.since, q.until ?? previous.until, q.time_zone ?? previous.zone)) {
-        throw new Error('Activity cursor expired or does not match this caller, device set or query; start a new query')
-      }
-      snapshot = previous
+      ({ id, offset, snapshot } = readHeldSnapshot(cursor, held, deps, deviceSet, q, signature))
     } else {
       const at = now()
-      const query = activityQuerySchema.parse({ session_id: q.session_id, project_id: q.project_id,
+      const query = activityQuerySchema.parse({ session_id: q.session_id,
         since: q.since ?? today(at, zone), until: q.until ?? new Date(at).toISOString(), limit: 200 })
-      // Only the journal's query keys cross to a device. Presentation is local.
-      const native = { since: query.since, until: query.until, session_id: query.session_id, project_id: query.project_id, limit: 200 }
+      // Only the validated journal query crosses to a device.
+      const request = { action: 'activity_list', device, ...query }
       const scoped = { ...deps, devices: async () => available }
-      const timeline = await read({ action: 'activity_list', device, ...native }, scoped, signal)
-      let next = timeline.next_cursor
-      while (next) {
+      const timeline = await read(request, scoped, signal)
+      for (let next = timeline.next_cursor; next;) {
         signal.throwIfAborted()
-        const page = await read({ action: 'activity_list', device, ...native, cursor: next }, scoped, signal)
+        const page = await read({ ...request, cursor: next }, scoped, signal)
         timeline.events.push(...page.events); next = page.next_cursor
       }
       snapshot = { scope: deps.scope, signature: signature(query.since, query.until, zone), deviceSet, expires: now() + 300_000, timeline,

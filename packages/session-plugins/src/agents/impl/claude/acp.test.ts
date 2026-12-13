@@ -5,6 +5,7 @@ import {
   readFileSync,
   rmSync,
   symlinkSync,
+  writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -67,6 +68,7 @@ describe('claude acp capability', () => {
       'cursor',
       'devin',
       'droid',
+      'dsh',
       'gemini',
       'grok',
       'hermes',
@@ -111,6 +113,34 @@ describe('claude acp behavior', () => {
     it('passes CLAUDE_CODE_EXECUTABLE from ctx.cli', () => {
       const result = acpBehavior().buildSpawn(spawnCtx);
       expect(result.env?.CLAUDE_CODE_EXECUTABLE).toBe('/usr/local/bin/claude');
+    });
+
+    // Windows 上用户手写的 claude.cmd:先 set 再调 claude.exe。适配器 spawn 不了 .cmd,交出 exe,壳设的变量叠进适配器环境;
+    // 壳里有读不全的设置(未定义变量)也照样交出 exe —— 与从前一样能起,只是不带那一条。
+    it('Windows wrapper: hands the adapter claude.exe and carries the wrapper settings', () => {
+      const dir = mkdtempSync(join(tmpdir(), 'gugu-claude-wrapper-'));
+      const exe = `${dir}\\claude.exe`; // 壳里 `%~dp0claude.exe` 的展开(Windows 分隔符)
+      writeFileSync(exe, '');
+      const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+      Object.defineProperty(process, 'platform', { value: 'win32' });
+      try {
+        const write = (body: string[]) => {
+          const cli = join(dir, 'claude.cmd');
+          writeFileSync(cli, ['@echo off', ...body, ''].join('\r\n'));
+          return acpBehavior().buildSpawn({ ...spawnCtx, cli, env: { PATH: 'C:\\Windows' } });
+        };
+        const set = write(['set ANTHROPIC_BASE_URL=https://proxy.example', '"%~dp0claude.exe" %*', 'set RC=%ERRORLEVEL%', 'if errorlevel 1 pause']);
+        expect(set.executable).toBe(exe);
+        expect(set.env).toMatchObject({ CLAUDE_CODE_EXECUTABLE: exe, ANTHROPIC_BASE_URL: 'https://proxy.example' });
+
+        const unreadable = write(['set X=%NOT_DEFINED%', '"%~dp0claude.exe" %*']);
+        expect(unreadable.env?.CLAUDE_CODE_EXECUTABLE).toBe(exe);
+        expect(unreadable.env?.X).toBeUndefined();
+      } finally {
+        Object.defineProperty(process, 'platform', platform);
+        rmSync(dir, { recursive: true, force: true });
+        rmSync(exe, { force: true });
+      }
     });
 
     it('sets ELECTRON_RUN_AS_NODE=1', () => {
@@ -258,41 +288,31 @@ describe('claude acp vendor boundary', () => {
     }
   });
 
-  it('ships the UltraCode adapter mapping and toggles it independently from ordinary effort', async () => {
-    const effortEntry = vendorAgentEntry().replace(/acp-agent\.js$/, 'session-effort.js');
-    const vendor = await import(pathToFileURL(effortEntry).href) as {
-      effortFlagSettings(value: string | undefined, previous: string | undefined): {
-        ultracode?: boolean;
-        effortLevel: string | null;
-      };
+  it('ships the UltraCode effort row and turns ultracode off when the row is left', async () => {
+    const dist = dirname(vendorAgentEntry());
+    const vendor = await import(pathToFileURL(join(dist, 'session-effort.js')).href) as {
+      effortFlagSettings(value: string | undefined, ultracode: boolean): { ultracode?: boolean; effortLevel: string | null };
       buildEffortConfigOption(
         modelInfos: Array<{ value: string; supportsEffort: boolean; supportedEffortLevels: string[] }>,
         currentModelId: string,
         currentEffortLevel: string | undefined,
         useRecommendedValue: boolean,
+        ultracode?: { supported: boolean },
       ): { currentValue?: unknown; options?: Array<{ value: string }> } | undefined;
     };
-    expect(vendor.effortFlagSettings('ultracode', 'high')).toEqual({
-      ultracode: true,
-      effortLevel: null,
-    });
-    // 离开 UltraCode 必须在同一次 flag update 里显式关掉它。
-    expect(vendor.effortFlagSettings('high', 'ultracode')).toEqual({
-      ultracode: false,
-      effortLevel: 'high',
-    });
-    expect(vendor.effortFlagSettings('default', 'ultracode')).toEqual({
-      ultracode: false,
-      effortLevel: null,
-    });
+    // 1.7.x rides upstream's ultracode session state: the row turns it on and clears an ordinary effort pin in one write,
+    // and an ordinary effort keeps it on while the session has it.
+    expect(vendor.effortFlagSettings(undefined, true)).toEqual({ ultracode: true, effortLevel: null });
+    expect(vendor.effortFlagSettings('high', false)).toEqual({ effortLevel: 'high' });
+    // 离开 UltraCode 必须在同一次 flag update 里显式关掉它(1.7.x: the effort handler's leavingUltracode branch).
+    const agent = readFileSync(vendorAgentEntry(), 'utf8');
+    expect(agent).toContain('{ ...effortFlagSettings(value, false), ultracode: false }');
 
-    const xhigh = [{ value: 'sonnet', supportsEffort: true, supportedEffortLevels: ['low', 'xhigh'] }];
-    const effortOption = vendor.buildEffortConfigOption(xhigh, 'sonnet', 'ultracode', false);
+    const levels = [{ value: 'sonnet', supportsEffort: true, supportedEffortLevels: ['low', 'xhigh'] }];
+    const effortOption = vendor.buildEffortConfigOption(levels, 'sonnet', 'ultracode', false, { supported: true });
     expect(effortOption?.currentValue).toBe('ultracode');
     expect(effortOption?.options?.map((option) => option.value)).toContain('ultracode');
-
-    const noXhigh = [{ value: 'sonnet', supportsEffort: true, supportedEffortLevels: ['low', 'high'] }];
-    const noXhighOption = vendor.buildEffortConfigOption(noXhigh, 'sonnet', undefined, false);
-    expect(noXhighOption?.options?.map((option) => option.value)).not.toContain('ultracode');
+    const unsupported = vendor.buildEffortConfigOption(levels, 'sonnet', undefined, false, { supported: false });
+    expect(unsupported?.options?.map((option) => option.value)).not.toContain('ultracode');
   });
 });

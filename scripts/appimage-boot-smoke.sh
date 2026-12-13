@@ -10,7 +10,7 @@
 #     → 手动 --appimage-extract 后显式设 APPDIR 再跑。
 #  2. ❌ --ozone-platform=headless:electron 28 在 ci-device 上 Chromium 初始化段 segfault。
 #     → xvfb-run 虚拟显示(ci-device 已装;缺失 fail-loud)。
-# 日志契约:main.ts 的 boot OK / FAILED 文案改动须同步本脚本 grep。
+# 日志契约:apps/desktop/electron/sessionpage-boot-continuation.ts 的 boot OK、main.ts 的 FAILED 文案改动须同步本脚本 grep。
 #  ⚠ 打包版默认不写 stdout(#2382 起按 app.isPackaged 静音)→ 本脚本显式 GUGU_LOG_STDOUT=1,并同时接受
 #    落盘文件里的同一行。改这两处任一,先想清楚这条断言还找不找得到那行。
 # 用法: bash scripts/appimage-boot-smoke.sh <AppImage> [timeout-sec=120]
@@ -70,7 +70,7 @@ for i in $(seq 1 "$TIMEOUT"); do
     # createLogger 早于 main.ts 给目录),app 照样活、boot OK 照样打,只是**一行都不落盘、一声不响**
     # —— 单测照不出来(它们都先调 initLogging),只有真启动的产物能。实翻车一次,别再回退。
     if [ -z "$LOGFILE" ]; then
-      echo "::error::app 起来了但没有日志文件(userData/logs/gugu-main.log 不存在或为空)——日志基座的初始化顺序坏了,见 docs/logging.md 纪律③。主进程输出尾:"
+      echo "::error::app 起来了但没有日志文件(userData/logs/gugu-main.log 不存在或为空)——日志基座的初始化顺序坏了,见 docs/guides/logging.md 纪律③。主进程输出尾:"
       tail -40 "$LOG"
       exit 1
     fi

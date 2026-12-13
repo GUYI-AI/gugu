@@ -25,8 +25,8 @@ const MAX_ICON_BYTES = 512 * 1024;
 export function iconTypeRefusal(relativePath: string): string | null {
   const name = relativePath.toLowerCase();
   const dot = name.lastIndexOf('.');
-  const extension = dot > name.lastIndexOf('/') ? name.slice(dot) : '';
-  return (ICON_EXTENSIONS as readonly string[]).includes(extension) ? null : `icon must be one of ${ICON_EXTENSIONS.join(', ')}`;
+  const app = dot > name.lastIndexOf('/') ? name.slice(dot) : '';
+  return (ICON_EXTENSIONS as readonly string[]).includes(app) ? null : `icon must be one of ${ICON_EXTENSIONS.join(', ')}`;
 }
 
 /** Why a file of this size cannot be an icon, or null. */

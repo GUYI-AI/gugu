@@ -7,16 +7,15 @@
 // `invoke('sessionpage:…')`——逃出类型系统的正是这几条,网页版把宿主与壳物理拆开后全部无人应答。
 //
 // 规则:通道名只在本文件出现一次;会话页与壳的源码里 ❌ 裸 `invoke('…')` 字面量
-// (scripts/check-session-shell-port.mjs 守着,判语法形状不判清单)。桌面版 main 的 handler 与网页版壳
+// (scripts/checks/check-session-shell-port.mjs 守着,判语法形状不判清单)。桌面版 main 的 handler 与网页版壳
 // 的应答表都引这份常量,漏一条是编译期 / lint 期的事,不是上线后的 `No handler registered`。
+import type { FeedbackContext } from '../../../../../shared/feedback-attachments'
 
 export const SESSION_SHELL_CHANNELS = {
   /** 这条会话绑定的是哪个咕咕 agent(null = 还没有身份 → 分享入口置灰)。 */
   agentCard: 'sessionpage:agent-card',
   /** 本机绑定索引上**全部**「会话 → agent id」并加入 canonical display_name,一次读完(侧栏身份卡用,#6092)。 */
   agentNames: 'sessionpage:agent-names',
-  /** 改这条会话的 agent 名(云端 display_name + 本机花名册一起,#6091);返回改后的那一行。 */
-  renameAgent: 'sessionpage:rename-agent',
   /** 请壳打开它已有的分享名片(SharePosterDialog);没身份时由壳说明原因。 */
   shareAgent: 'sessionpage:share-agent',
   /** 请壳打开它已有的问题反馈(侧栏那一个);报障只有这一处,会话页不另建通路。 */
@@ -26,15 +25,19 @@ export const SESSION_SHELL_CHANNELS = {
   /** 会话页资产没载入 = 应用级顶级错误,交给壳 fail loud。 */
   fatalBoot: 'sessionpage:fatal-boot',
   sessionPeers: 'sessionpage:session-peers',
+  /** The birth chat this session's agent has not joined (null = none pending). */
+  birthGroupJoin: 'sessionpage:birth-group-join',
+  /** Try that join again; answers what is still pending (null = joined, or the group queued it for approval). */
+  retryBirthGroupJoin: 'sessionpage:retry-birth-group-join',
 } as const
 
-export type SessionShellChannel = (typeof SESSION_SHELL_CHANNELS)[keyof typeof SESSION_SHELL_CHANNELS]
+type SessionShellChannel = (typeof SESSION_SHELL_CHANNELS)[keyof typeof SESSION_SHELL_CHANNELS]
 
 export const SESSION_PRIVATE_AGENT_ERROR = 'SESSION_PRIVATE_EXTERNAL_AGENT'
 
 const SHELL_CHANNEL_SET: ReadonlySet<string> = new Set(Object.values(SESSION_SHELL_CHANNELS))
 
-export function isSessionShellChannel(channel: string): channel is SessionShellChannel {
+function isSessionShellChannel(channel: string): channel is SessionShellChannel {
   return SHELL_CHANNEL_SET.has(channel)
 }
 
@@ -67,8 +70,12 @@ export interface SessionShellAgentName {
  */
 export interface SessionShellPeer {
   sessionId: string
+  /** The task's one name (its host's `taskName`): what every surface shows for this session. */
+  title: string
   identity: { users: { id: string; display_name: string; gugu_number: number | null; session_archived_at?: string | null } }
   engine: string
+  /** Its session's last interaction (the sidebar's lastInteractedAt): what the agent order reads (compareByRecentActivity). */
+  last_active_at: string | null
 }
 
 /**
@@ -83,14 +90,15 @@ export function agentNamesFromPeers(peers: readonly Pick<SessionShellPeer, 'sess
   }))
 }
 
-export interface SessionShellRenameAgentInput {
-  sessionId: string
-  name: string
-}
-
 export interface SessionShellAgentAddressInput {
   projectId: string
   sessionId: string
+}
+
+/** An agent born in a chat that could not join it: which chat, and the database's answer. */
+export interface SessionShellBirthGroupJoin {
+  chatId: string
+  reason: string
 }
 
 export interface SessionShellAgentAddress {
@@ -102,19 +110,19 @@ export interface SessionShellPort {
   agentCard(sessionId: string): Promise<SessionShellAgentCard | null>
   /** 已绑定身份的会话才在列;没有身份的会话不出现(❌ 不回一个空名字占位)。 */
   agentNames(): Promise<SessionShellAgentName[]>
-  /** 改会话的 agent 名。没身份 / 不归当前账号 / 云端拒绝 → 抛,由调用方就地呈现。 */
-  renameAgent(input: SessionShellRenameAgentInput): Promise<SessionShellAgentName>
   /**
    * true = 壳已接手打开分享;false = 壳已向用户说明为何不能分享。
    * `card`:#6264 会话在别的机器上时,名片由那台机器答,壳只负责画(缺席 = 壳自己按会话查)。
    */
   shareAgent(sessionId: string, card?: SessionShellAgentCard | null): Promise<boolean>
-  /** true = 壳已打开问题反馈。 */
-  openFeedback(): Promise<boolean>
+  /** true = 壳已打开问题反馈。`context`:报的是哪个会话的哪一轮(从出错那一轮打开时才有)。 */
+  openFeedback(context?: FeedbackContext): Promise<boolean>
   ensureAgentAddress(input: SessionShellAgentAddressInput): Promise<SessionShellAgentAddress>
   fatalBoot(message: string): Promise<void>
   /** 这台机器上有咕咕身份的会话(名册那一份);别的机器上的从会话目录读,❌ 经这一口逐台去问。 */
   sessionPeers(sessionId?: string): Promise<SessionShellPeer[]>
+  birthGroupJoin(sessionId: string): Promise<SessionShellBirthGroupJoin | null>
+  retryBirthGroupJoin(sessionId: string): Promise<SessionShellBirthGroupJoin | null>
 }
 
 export type SessionShellInvoke = (channel: string, ...args: unknown[]) => Promise<unknown>
@@ -123,7 +131,7 @@ export type SessionShellInvoke = (channel: string, ...args: unknown[]) => Promis
  * 「这个形态的壳不提供这条能力」—— 一个**已知状态**,调用方按状态处理(入口置灰、走别的路),
  * ❌ 与「查询故障」混为一谈。跨传输后原型会丢,所以按 name 判,不按 instanceof。
  */
-export class SessionShellUnsupportedError extends Error {
+class SessionShellUnsupportedError extends Error {
   override readonly name = 'SessionShellUnsupportedError'
   constructor(readonly channel: SessionShellChannel) {
     super(`session shell does not answer ${channel} in this form`)
@@ -159,11 +167,10 @@ function agentNames(value: unknown): SessionShellAgentName[] {
   })
 }
 
-/** 改名的回执少一格就是没改成:❌ 把一个残缺回执当成功往界面上写。 */
-function requireAgentName(value: unknown): SessionShellAgentName {
-  const name = agentNameOrNull(value)
-  if (!name) throw new Error('Session-page shell did not return the renamed agent')
-  return name
+function birthGroupJoinOrNull(value: unknown): SessionShellBirthGroupJoin | null {
+  const join = value as Partial<SessionShellBirthGroupJoin> | null | undefined
+  if (!join?.chatId) return null
+  return { chatId: join.chatId, reason: join.reason ?? '' }
 }
 
 function cardOrNull(value: unknown): SessionShellAgentCard | null {
@@ -178,10 +185,9 @@ export function createSessionShellPort(invoke: SessionShellInvoke): SessionShell
     agentCard: async (sessionId) =>
       cardOrNull(await invoke(SESSION_SHELL_CHANNELS.agentCard, sessionId)),
     agentNames: async () => agentNames(await invoke(SESSION_SHELL_CHANNELS.agentNames)),
-    renameAgent: async (input) => requireAgentName(await invoke(SESSION_SHELL_CHANNELS.renameAgent, input)),
     shareAgent: async (sessionId, card) =>
       (await invoke(SESSION_SHELL_CHANNELS.shareAgent, sessionId, ...(card === undefined ? [] : [card]))) === true,
-    openFeedback: async () => (await invoke(SESSION_SHELL_CHANNELS.openFeedback)) === true,
+    openFeedback: async (context) => (await invoke(SESSION_SHELL_CHANNELS.openFeedback, ...(context ? [context] : []))) === true,
     ensureAgentAddress: async (input) =>
       requireAddress(await invoke(SESSION_SHELL_CHANNELS.ensureAgentAddress, input)),
   fatalBoot: async (message) => {
@@ -189,6 +195,9 @@ export function createSessionShellPort(invoke: SessionShellInvoke): SessionShell
     },
     // 只答本机(同一个构建的主进程);那边对不一致的名册已经响亮地抛错,❌ 这里再定一条悄悄丢行的规矩。
     sessionPeers: async (...args) => (await invoke(SESSION_SHELL_CHANNELS.sessionPeers, ...args)) as SessionShellPeer[],
+    birthGroupJoin: async (sessionId) => birthGroupJoinOrNull(await invoke(SESSION_SHELL_CHANNELS.birthGroupJoin, sessionId)),
+    retryBirthGroupJoin: async (sessionId) =>
+      birthGroupJoinOrNull(await invoke(SESSION_SHELL_CHANNELS.retryBirthGroupJoin, sessionId)),
   }
 }
 
@@ -198,12 +207,13 @@ export type SessionShellAnswers = Partial<SessionShellPort>
 const ANSWER_BY_CHANNEL: Record<SessionShellChannel, keyof SessionShellPort> = {
   [SESSION_SHELL_CHANNELS.agentCard]: 'agentCard',
   [SESSION_SHELL_CHANNELS.agentNames]: 'agentNames',
-  [SESSION_SHELL_CHANNELS.renameAgent]: 'renameAgent',
   [SESSION_SHELL_CHANNELS.shareAgent]: 'shareAgent',
   [SESSION_SHELL_CHANNELS.openFeedback]: 'openFeedback',
   [SESSION_SHELL_CHANNELS.ensureAgentAddress]: 'ensureAgentAddress',
   [SESSION_SHELL_CHANNELS.fatalBoot]: 'fatalBoot',
   [SESSION_SHELL_CHANNELS.sessionPeers]: 'sessionPeers',
+  [SESSION_SHELL_CHANNELS.birthGroupJoin]: 'birthGroupJoin',
+  [SESSION_SHELL_CHANNELS.retryBirthGroupJoin]: 'retryBirthGroupJoin',
 }
 
 /**

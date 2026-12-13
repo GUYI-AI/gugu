@@ -15,7 +15,7 @@ import { cn } from '@renderer/utils/utils';
  * 之后,搜索行那个 `<div>` 量到 8、`新建任务` 那个 `<button>` 量到 0)。#3512 修好的是
  * session-chat-ui 那条**未分层**的 reset,不是这一条。❌ 别再试图把留白搬回行。
  */
-export const sidebarGroupInsetX = 'px-3';
+const sidebarGroupInsetX = 'px-3';
 
 /**
  * 内容列 —— 侧栏里所有可读内容的左缘,list body 之内再让开 8px(合计 20px)。
@@ -24,10 +24,8 @@ export const sidebarGroupInsetX = 'px-3';
  * 唯独顶部那一组动作行(搜索 / 新建任务 / 导入会话 / 已安排 / 设置)的图标停在 list body 的
  * 边上(12px),于是整组比它下面的所有东西向左突出 8px —— owner 圈的「不统一」就是这 8px。
  *
- * ⚠️ **树里的行(项目行 / 会话行 / 状态分组标题)不在这一列上了**(2026-09-07,owner 拍板给折叠
- * 箭头开恒宽车道,并要求项目行与会话行同形)。它们让出车道之后落在更右边,数由
- * `sidebar-row-metrics.ts` 算,❌ 别把它们改回来对齐这里 —— 那等于把车道又填掉。
- * 这一列现在管的是**分区级**的东西:分区标题,以及顶部/底部那几行动作。
+ * 会话行不在这一列上:它们的左内距由 `sidebar-row-metrics.ts` 算。
+ * 这一列管的是**分区级**的东西:分区标题,以及顶部/底部那几行动作。
  *
  * 行本身吃不下内距(见上),所以它加在行内的**内容容器**上:底色与光标 ring 仍然铺满整行,
  * 内容对齐到公共列。
@@ -43,20 +41,10 @@ export const sidebarRowContentInsetX = 'pl-2';
  */
 export const sidebarGroupHeaderClass = 'group/ghdr flex h-8 items-center justify-between pr-2 pl-5';
 
-/** 一条会话正拖在这一行上、松手就挂过去(或回到根):罩上落点那一层,同这屏分块 / 插 @ 的落点(use-session-drop-target)。 */
-export const sidebarDropTargetClass = 'bg-foreground/10 ring-1 ring-inset ring-foreground/20';
-
-/**
- * 分区头那一条通栏(左右贴着侧栏边),行却缩进 12px、带圆角:落点那一层画在头里面缩进的一块上,与下面的行同宽同形。
- * 用伪元素画,头本身的排版一像素不动。
- */
-export const sidebarHeaderDropTargetClass =
-  'relative isolate before:pointer-events-none before:absolute before:-z-10 before:inset-y-0 before:inset-x-3 before:rounded-md before:bg-foreground/10 before:ring-1 before:ring-inset before:ring-foreground/20';
-
 /**
  * 分区头标题(置顶 / 项目 / 任务)的角色 —— MicroLabel 自带 text-xs,咕咕字阶只有 14/12,
  * 这里落在 14 档(text-sm)。三个分区头引用同一个常量,❌ 各写一遍手抄同一串覆盖类:
- * 手抄三份正是「项目」曾经掉队成 12px、和「任务」的 14px 不一致的成因(见 projects-group-label)。
+ * 手抄三份正是「项目」曾经掉队成 12px、和「任务」的 14px 不一致的成因。
  */
 export const sidebarGroupTitleClass = 'font-medium text-sm text-foreground-muted';
 
@@ -64,23 +52,7 @@ export const sidebarGroupTitleClass = 'font-medium text-sm text-foreground-muted
 export const sidebarCountClass = 'text-xs leading-none tabular-nums text-foreground-muted select-none';
 
 /**
- * 分区头右侧的小图标钮(排序 / 新建项目 / 新建任务)与顶条折叠钮共用的一种视觉。
- *
- * 两件事在这里定死:**字形 16px**,与行内图标同一档(改动前是 12px / 14px / 16px 三档);
- * **hover 底色取 `background-tertiary-*`**,即侧栏那一族 —— 改动前它们 hover 到
- * `background-1`(主壳那一族),画在 `bg-background-tertiary` 的侧栏上是另一个产品的按钮。
- *
- * @@@sidebar-ink-tiers — 静止态字色是 `foreground-muted`,与它同一行的分区头标签同档(10-28 从 passive 提上来:
- * passive = --faint-fg,标题和这排图标在侧栏上只有 2.96〜3.89:1;muted 5.22〜6.10,仍比行字浅一档)。
- * 上一轮把标签从 tertiary-passive(#7B7B7B)提到 passive(#9A9AA2)时漏了这些图标,结果
- * **图标比它自己的标题还深**:标签退成了背景,图标没退,一行里两个层级。
- * hover/展开仍到 `foreground-tertiary`(最深),交互反馈没丢。
- */
-export const sidebarHeaderIconButtonClass =
-  'flex size-6 shrink-0 items-center justify-center rounded-md text-foreground-muted transition-colors hover:bg-row-hover hover:text-foreground-tertiary active:bg-row-press aria-expanded:bg-row-selected aria-expanded:hover:bg-row-selected aria-expanded:active:bg-row-selected aria-expanded:hover:state-hover-layer aria-expanded:active:state-press-layer aria-expanded:text-foreground-tertiary [&_svg]:size-4';
-
-/**
- * 行尾键帽的显隐 —— 指针落到这一行(或键盘停在这一行)才淡入,静止态不画。
+ * 行尾键帽的显隐 —— 指针落到这一行(或键盘停在这一行)才出现,静止态不画。
  *
  * 为什么不常驻:侧栏里挂键帽的是搜索、资源库、设置三行,三行同时在屏上,于是同一副 ⌘ 方块
  * 在一条竖线上重复三遍,成了永久家具。而键帽回答的那个问题(「这一项的键位是什么」)只在
@@ -94,12 +66,12 @@ export const sidebarHeaderIconButtonClass =
  * ⚠️ 用它的行必须自己声明 `group/row`,与会话行 / 项目行同一个组名,❌ 别另起一个。
  */
 export const sidebarRowShortcutClass =
-  'opacity-0 transition-opacity duration-[var(--dur-fast,120ms)] ease-out group-hover/row:opacity-100 group-focus-visible/row:opacity-100';
+  'opacity-0 group-hover/row:opacity-100 group-row-kbd-focus:opacity-100';
 
 /**
  * 行尾动作(置顶 / 归档)与它底下那格时间的显隐 —— **两者互为补集**,所以配方写在一起。
  *
- * 判据只有两条:**指针落在这一行**,或**这两枚钮里有一枚真的拿到了焦点**。
+ * 判据只有两条:**指针落在这一行**,或**键盘焦点落在这两枚钮之一**(鼠标点过留下的焦点不算,@@@focus-modality)。
  *
  * ❌ 不认「这一行是键盘光标」,❌ 不认「这一行被选中」。#5642 想守的是「看不见却能 Enter 触发归档」,
  * 而焦点那一条已经守住了它 —— 按不到看不见的按钮,因为 Tab 到它的同一刻它就现形了。
@@ -112,16 +84,16 @@ export const sidebarRowShortcutClass =
  * 一层亮的条件就是另一层灭的条件,不会再出现两层同时缺席的缝。
  *
  * 两层都保留挂载以便键盘能到达按钮;只有此刻可见的那层参与宽度布局。
- * 静止时标题只让出时间/状态的宽度,悬浮或按钮获得焦点时才让出动作的实际宽度。
+ * 静止时标题只让出时间/状态的宽度,悬浮或键盘焦点落在钮上时才让出动作的实际宽度。
  */
 export const sidebarRowActionsSlotClass =
   'group/row-actions relative ml-2 flex h-6 shrink-0 items-center justify-end';
 
 export const sidebarRowHoverActionsClass =
-  'pointer-events-none absolute inset-y-0 right-0 z-10 flex translate-x-1 items-center justify-end gap-1 opacity-0 transition-opacity duration-[var(--dur-fast,120ms)] ease-out group-hover/row:relative group-hover/row:pointer-events-auto group-hover/row:translate-x-0 group-hover/row:opacity-100 group-focus-within/row-actions:relative group-focus-within/row-actions:pointer-events-auto group-focus-within/row-actions:translate-x-0 group-focus-within/row-actions:opacity-100';
+  'pointer-events-none absolute inset-y-0 right-0 z-10 flex translate-x-1 items-center justify-end gap-1 opacity-0 group-hover/row:relative group-hover/row:pointer-events-auto group-hover/row:translate-x-0 group-hover/row:opacity-100 group-row-actions-kbd-focus:relative group-row-actions-kbd-focus:pointer-events-auto group-row-actions-kbd-focus:translate-x-0 group-row-actions-kbd-focus:opacity-100';
 
 export const sidebarRowRestActionsClass =
-  'pointer-events-none inset-y-0 right-0 flex shrink-0 items-center justify-end opacity-100 transition-opacity duration-[var(--dur-fast,120ms)] group-hover/row:absolute group-hover/row:opacity-0 group-focus-within/row-actions:absolute group-focus-within/row-actions:opacity-0';
+  'pointer-events-none inset-y-0 right-0 flex shrink-0 items-center justify-end opacity-100 group-hover/row:absolute group-hover/row:opacity-0 group-row-actions-kbd-focus:absolute group-row-actions-kbd-focus:opacity-0';
 
 export const SidebarContainer = React.forwardRef<
   HTMLDivElement,
@@ -135,7 +107,7 @@ export const SidebarContainer = React.forwardRef<
 ));
 SidebarContainer.displayName = 'SidebarContainer';
 
-export const SidebarHeader = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
+const SidebarHeader = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
   ({ className, ...props }, ref) => (
     <div ref={ref} className={cn('flex flex-col gap-1 border-b-0', className)} {...props} />
   )
@@ -161,14 +133,6 @@ export const SidebarGroup = React.forwardRef<HTMLDivElement, React.HTMLAttribute
 );
 SidebarGroup.displayName = 'SidebarGroup';
 
-export const SidebarGroupContent = React.forwardRef<
-  HTMLDivElement,
-  React.HTMLAttributes<HTMLDivElement>
->(({ className, ...props }, ref) => (
-  <div ref={ref} className={cn('grid gap-0.5', className)} {...props} />
-));
-SidebarGroupContent.displayName = 'SidebarGroupContent';
-
 // list body —— 它拥有这一组的横向留白(见 sidebarGroupInsetX)。
 export const SidebarMenu = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
   ({ className, ...props }, ref) => (
@@ -177,7 +141,7 @@ export const SidebarMenu = React.forwardRef<HTMLDivElement, React.HTMLAttributes
 );
 SidebarMenu.displayName = 'SidebarMenu';
 
-export const SidebarItemMiniButton = React.forwardRef<
+const SidebarItemMiniButton = React.forwardRef<
   HTMLButtonElement,
   React.ButtonHTMLAttributes<HTMLButtonElement>
 >(({ className, ...props }, ref) => (
@@ -213,24 +177,28 @@ SidebarItemMiniButton.displayName = 'SidebarItemMiniButton';
 //      选中行是蓝 tint 7%(#f1f6fe)。同一个「选中」,侧栏比主体深五倍。
 //   ② 按下 == 选中 —— active: 与 data-[active=true]: 以前同取 tertiary-2,按一下就长得像选中。
 //   ③ 明暗不一致 —— tertiary-1/2 浅色映到 neutral-4/5、暗色映到 background-1/2,而暗色下
-//      --card 与 --bg-elevated 同色 ⇒ 暗色里 hover/按下/选中**三态同一个色**,全都分不出。
+//      --card 与 --card 同色 ⇒ 暗色里 hover/按下/选中**三态同一个色**,全都分不出。
 // 叠色还顺带解决「行已选中时行内小钮要不要再深一档」——叠色天然叠加,不需要特例。
 // #7333 视觉规范:侧栏是导航 ⇒ 行是胶囊(rounded-full = --radius-capsule);键盘焦点走全局 :focus-visible 环,
 // 不再在这里压掉(outline 跟着胶囊圆角走)。
+// 行的悬浮底色、行尾钮的显隐都即时切换,❌ 别加 transition:指针扫过一列行时,每换一行就是几帧过渡,
+// 主线程跟着连续出帧,每帧再把在跑的转圈指示器全部重算一遍样式(Air 实测占侧栏悬浮时样式失效的 22%)。
 const sidebarMenuItemClass =
-  'flex w-full font-normal h-8 text-foreground-tertiary-rest rounded-full items-center hover:bg-row-hover active:bg-row-press hover:text-foreground-tertiary gap-2 text-sm transition-colors data-[active=true]:bg-row-selected data-[active=true]:hover:bg-row-selected data-[active=true]:active:bg-row-selected data-[active=true]:text-foreground-tertiary data-[active=true]:hover:state-hover-layer data-[active=true]:active:state-press-layer';
+  'flex w-full font-normal h-8 text-foreground-tertiary-rest rounded-full items-center hover:bg-row-hover active:bg-row-press hover:text-foreground-tertiary gap-2 text-sm data-[active=true]:bg-row-selected data-[active=true]:hover:bg-row-selected data-[active=true]:active:bg-row-selected data-[active=true]:text-foreground-tertiary data-[active=true]:hover:state-hover-layer data-[active=true]:active:state-press-layer';
 
 interface SidebarMenuButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   isActive?: boolean;
+  /** 所在的行可以被拖走时打开,同下面 SidebarMenuAction 的 allowNativeDrag(#2548 内层侧栏的话题行)。 */
+  allowNativeDrag?: boolean;
 }
 export const SidebarMenuButton = React.forwardRef<HTMLButtonElement, SidebarMenuButtonProps>(
-  ({ className, isActive, ...props }, ref) => (
+  ({ className, isActive, allowNativeDrag, ...props }, ref) => (
     <button
       ref={ref}
       data-slot="button"
       data-active={isActive || undefined}
       className={cn(sidebarMenuItemClass, className)}
-      onMouseDown={(e) => e.preventDefault()}
+      onMouseDown={allowNativeDrag ? undefined : (e) => e.preventDefault()}
       {...props}
     />
   )

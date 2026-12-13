@@ -35,19 +35,22 @@ describe('client and installed backend session archival contract', () => {
       expect(await call(archiveAt, null, 1)).toMatchObject({ agent_user_id: agent, revision: 1 })
       const payload = (await db.query('SELECT identity.build_agent_presence_payload($1) AS payload', [agent])).rows[0].payload
       const presence = parseAgentPresencePayload(payload)!
-      expect(presence.sessionLifecycleRevision).toBe(1)
+      expect((await db.query('SELECT session_lifecycle_revision FROM identity.users WHERE id=$1', [agent])).rows[0].session_lifecycle_revision).toBe('1')
       expect(presence.sessionArchivedAt).not.toBeNull()
       const reachability = deriveAgentReachability({ accountStatus: presence.accountStatus, desiredStatus: presence.desiredStatus,
         sessionArchivedAt: presence.sessionArchivedAt, deviceOnline: true })
       expect(presentAgentStatus({ reachability, reading: { status: 'working', detail: 'running' } }))
         .toEqual({ label: 'archived', tone: 'archived', animate: false, emphasis: false })
-      await db.query(`INSERT INTO chat.messages(id,chat_id,sender_user_id,content,to_user_ids)
-        VALUES($1,$2,$3,'Archived marker',$4)`, [message, group, owner, [agent]])
+      // Messages carry the interval's own instants: in one transaction now() is the transaction start on the database
+      // clock, while the interval comes from this process's clock, so a default created_at can land on either side of it.
+      await db.query(`INSERT INTO chat.messages(id,chat_id,sender_user_id,content,to_user_ids,created_at)
+        VALUES($1,$2,$3,'Archived marker',$4,$5)`, [message, group, owner, [agent], archiveAt])
       expect((await db.query('SELECT reason FROM chat.message_agent_delivery_blocks WHERE message_id=$1', [message])).rows)
         .toEqual([{ reason: 'agent_archived' }])
-      await call(null, new Date().toISOString(), 2)
-      await db.query(`INSERT INTO chat.messages(id,chat_id,sender_user_id,content,to_user_ids)
-        VALUES($1,$2,$3,'Restored marker',$4)`, [fresh, group, owner, [agent]])
+      const restoreAt = new Date().toISOString()
+      await call(null, restoreAt, 2)
+      await db.query(`INSERT INTO chat.messages(id,chat_id,sender_user_id,content,to_user_ids,created_at)
+        VALUES($1,$2,$3,'Restored marker',$4,$5)`, [fresh, group, owner, [agent], restoreAt])
       await db.query('SET LOCAL ROLE authenticated')
       expect((await db.query('SELECT id FROM identity.pull_agent_inbox_v2($1)', [agent])).rows).toEqual([{ id: fresh }])
       await db.query('RESET ROLE')

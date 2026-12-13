@@ -1,0 +1,1 @@
+Moved to [docs/guides/apps/ui/settings.md](ui/settings.md); parts of it to [docs/guides/apps/index.md](index.md), [docs/guides/apps/agents.md](agents.md), [docs/guides/apps/computer/programs.md](computer/programs.md).

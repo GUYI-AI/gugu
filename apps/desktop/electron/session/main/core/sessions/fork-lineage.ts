@@ -1,8 +1,8 @@
-import { createReadStream } from 'node:fs';
+import { createReadStream, type Dirent } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import { createInterface } from 'node:readline';
+import { readJsonlLines } from '@gugu/core/local/jsonl.mjs';
 import { nativeHomeRoots } from '@gugu/session-core/agents/plugins/helpers';
 import { requireNativeHome } from '@gugu/session-plugins/agents';
 
@@ -11,7 +11,7 @@ const SESSION_FILE_RE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a
 /** Reading a multi-hundred-MB transcript for lineage is wasteful; the copied ancestor
  * prefix sits at the head of the file, so a capped scan still ranks parents correctly.
  * Only used to rank several same-root candidates when a new fork appears — never per sweep. */
-export const TRANSCRIPT_UUID_SCAN_MAX_LINES = 5000;
+const TRANSCRIPT_UUID_SCAN_MAX_LINES = 5000;
 
 /**
  * Claude Code archives transcripts under `<config>/projects/<slug>/<sessionId>.jsonl`,
@@ -31,14 +31,10 @@ export type SessionTranscriptFile = {
   filePath: string;
 };
 
-export type SessionTranscript = SessionTranscriptFile & {
-  mtimeMs: number;
-};
-
 /** List `<uuid>.jsonl` session transcript files in a Claude project dir — names only, no
  * stat. A missing dir means no Claude sessions ran in this workspace yet — normal. */
 export async function listProviderSessionTranscriptFiles(dir: string): Promise<SessionTranscriptFile[]> {
-  let entries;
+  let entries: Dirent[];
   try {
     entries = await readdir(dir, { withFileTypes: true });
   } catch (error) {
@@ -55,16 +51,6 @@ export async function listProviderSessionTranscriptFiles(dir: string): Promise<S
   return files;
 }
 
-/** List `<uuid>.jsonl` session transcripts with their mtimes. */
-export async function listSessionTranscripts(dir: string): Promise<SessionTranscript[]> {
-  const files = await listProviderSessionTranscriptFiles(dir);
-  const transcripts: SessionTranscript[] = [];
-  for (const file of files) {
-    transcripts.push({ ...file, mtimeMs: (await stat(file.filePath)).mtimeMs });
-  }
-  return transcripts;
-}
-
 /** 首条消息之前只有几行元数据(mode / queue-operation 之类);读到这么多行还没见到消息就当它还没有。 */
 const TRANSCRIPT_HEAD_SCAN_MAX_LINES = 50;
 
@@ -75,7 +61,7 @@ export type SessionTranscriptHead = {
    * 无关,不必再往下读。
    */
   rootUuid: string;
-  /** SDK fork(ACP 会话)直接在记录里写明来源会话;CLI / TUI fork 不写,为 null。 */
+  /** 记录里写明的来源会话(SDK fork,以及 claude 2.1.330 TUI 的 `/branch`);没写的(较早的 CLI fork)为 null,靠锚认父亲。 */
   forkedFromProviderSessionId: string | null;
 };
 
@@ -86,7 +72,7 @@ export type SessionTranscriptHead = {
 export async function readTranscriptHead(filePath: string): Promise<SessionTranscriptHead | null> {
   // 开头几行都不长,小块读就够;默认 64 KB 一块会把用不上的正文也读进来。
   const stream = createReadStream(filePath, { encoding: 'utf8', highWaterMark: 16 * 1024 });
-  const lines = createInterface({ input: stream, crlfDelay: Infinity });
+  const lines = readJsonlLines(stream);
   let seen = 0;
   try {
     for await (const rawLine of lines) {
@@ -111,7 +97,6 @@ export async function readTranscriptHead(filePath: string): Promise<SessionTrans
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw error;
   } finally {
-    lines.close();
     stream.destroy();
   }
   return null;
@@ -127,7 +112,7 @@ export async function readTranscriptUuids(
   // Stream line-by-line and stop at the cap — readFile would materialize the whole
   // transcript in main-process memory, defeating the cap's purpose.
   const stream = createReadStream(filePath, { encoding: 'utf8' });
-  const lines = createInterface({ input: stream, crlfDelay: Infinity });
+  const lines = readJsonlLines(stream);
   let seen = 0;
   try {
     for await (const rawLine of lines) {
@@ -143,15 +128,13 @@ export async function readTranscriptUuids(
       }
     }
   } finally {
-    lines.close();
     stream.destroy();
   }
   return uuids;
 }
 
-export type ForkParentCandidate = {
+type ForkParentCandidate = {
   sessionId: string;
-  title: string;
   uuids: Set<string>;
   lastInteractedAt: string | null;
 };
@@ -203,7 +186,23 @@ export class TranscriptAnchorIndex {
     { offset: number; remainder: Buffer; firstUuid: string | null; anchors: Set<string> }
   >();
 
+  private readonly inFlight = new Map<string, Promise<Set<string>>>();
+
   async anchorsOf(filePath: string): Promise<Set<string>> {
+    // Several session scans share this index. Serialize each file so its offset and
+    // incomplete line belong to one reader; queued callers still stat newly appended bytes.
+    const previous = this.inFlight.get(filePath);
+    const current = (previous?.catch(() => undefined) ?? Promise.resolve())
+      .then(() => this.readAnchors(filePath));
+    this.inFlight.set(filePath, current);
+    try {
+      return await current;
+    } finally {
+      if (this.inFlight.get(filePath) === current) this.inFlight.delete(filePath);
+    }
+  }
+
+  private async readAnchors(filePath: string): Promise<Set<string>> {
     let size: number;
     try {
       size = (await stat(filePath)).size;
@@ -219,6 +218,12 @@ export class TranscriptAnchorIndex {
     if (size === entry.offset) return entry.anchors;
 
     const current = entry;
+    const checkpoint = {
+      offset: current.offset,
+      remainder: current.remainder,
+      firstUuid: current.firstUuid,
+      anchors: new Set(current.anchors),
+    };
     const stream = createReadStream(filePath, { start: current.offset, end: size - 1 });
     try {
       for await (const chunk of stream) {
@@ -234,6 +239,13 @@ export class TranscriptAnchorIndex {
       }
       current.offset = size;
     } catch (error) {
+      // Bytes and anchors from an incomplete read are not committed. Keep the Set
+      // identity while restoring the last complete state before a queued retry.
+      current.offset = checkpoint.offset;
+      current.remainder = checkpoint.remainder;
+      current.firstUuid = checkpoint.firstUuid;
+      current.anchors.clear();
+      for (const anchor of checkpoint.anchors) current.anchors.add(anchor);
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return current.anchors;
       throw error;
     } finally {

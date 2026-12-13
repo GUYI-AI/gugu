@@ -5,7 +5,7 @@
  * Each `acquire()` call consumes one token; if none are available the call
  * waits until one becomes available.
  */
-export class RateLimiter {
+class RateLimiter {
   private tokens: number;
   private lastRefill: number;
 
@@ -18,18 +18,17 @@ export class RateLimiter {
   }
 
   async acquire(): Promise<void> {
-    this._refill();
+    for (;;) {
+      this._refill();
 
-    if (this.tokens >= 1) {
-      this.tokens -= 1;
-      return;
+      if (this.tokens >= 1) {
+        this.tokens -= 1;
+        return;
+      }
+
+      const waitMs = Math.ceil(((1 - this.tokens) / this.refillRate) * 1000);
+      await new Promise<void>((resolve) => setTimeout(resolve, waitMs));
     }
-
-    // Calculate wait time until one token is available
-    const waitMs = Math.ceil(((1 - this.tokens) / this.refillRate) * 1000);
-    await new Promise<void>((resolve) => setTimeout(resolve, waitMs));
-    this._refill();
-    this.tokens = Math.max(0, this.tokens - 1);
   }
 
   private _refill(): void {

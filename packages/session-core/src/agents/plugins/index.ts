@@ -56,6 +56,7 @@ const metadataSchema = z.object({
   id: z.string(),
   name: z.string(),
   description: z.string(),
+  publisher: z.string().optional(),
   websiteUrl: z.string(),
   compatibleVersions: z.string().optional(),
 });
@@ -119,11 +120,12 @@ export {
 // Capability behavior interfaces — needed for dts portability
 export type {
   IAcpBehavior,
+  AcpErrorExplanation,
   AcpBridgeSource,
   AcpCommandDiscoveryContext,
   AcpStorageForkContext,
-  AcpTurnEndContext,
-  AcpSessionPrepareContext,
+  AcpRevert,
+  AcpRevertPoint,
   AcpSpawnContext,
   AcpSpawnResult,
   AcpProcessIo,
@@ -131,22 +133,23 @@ export type {
   AcpClientFactory,
   AcpClient,
   AcpPermissionParams,
+  AcpReviewContext,
   LiveSettingCapability,
   LiveSettingChannel,
   LiveSettingDimension,
   LiveSettingsCapability,
 } from './capabilities/acp';
-export { UNSUPPORTED_LIVE_SETTINGS, liveSettingsCapabilitySchema } from './capabilities/acp';
+export { UNSUPPORTED_LIVE_SETTINGS, liveSettingsCapabilitySchema, guguBridgeRevert, guguBridgeRevertSince, guguRevertPoint } from './capabilities/acp';
 export type {
   AgentAuthContext,
   AgentAuthDescriptor,
   AgentAuthMethod,
   AgentAuthStatus,
-  AgentProgramAuthDescriptor,
   HarnessModelCredentialStatus,
   IAgentAuthBehavior,
-  IAgentProgramAuthBehavior,
 } from './capabilities/auth';
+
+export { apiKeyConnectionEndpoint } from './capabilities/api-key-connection';
 export type { HarnessPresence, HarnessPresenceFile, HarnessPresenceStatus, HooksDescriptor, IHooksBehavior } from './capabilities/hooks';
 export type {
   ISubscriptionBehavior,
@@ -197,11 +200,15 @@ export type {
 } from './capabilities/platform';
 export { PLATFORM_NOT_WIRED } from './capabilities/platform';
 export type { IPlatformModelBehavior, PlatformModelInput, PlatformModelLoad } from './capabilities/platform-model';
-export { PLATFORM_PROVIDER_NAME, positiveWindow, trimmedValue } from './capabilities/platform-model';
+export { PLATFORM_PROVIDER_NAME, platformModelAcceptsImages, positiveWindow, trimmedValue } from './capabilities/platform-model';
 export type { IPlugins } from './capabilities/plugins';
 export type {
   AgentConfigRoot,
+  AgentHomeGroupId,
+  AgentHomeImportPath,
+  AgentHomeImportGroup,
   NativeHome,
+  HarnessSkills,
   ShellEnv,
   AgentFirstRunState,
   AgentFirstRunStateContext,
@@ -221,6 +228,7 @@ export type {
   JsonMerge,
   ModelConfigDialect,
   PlatformCallableRoutes,
+  PlatformProvider,
   RetiredArtifact,
   SessionAutonomyCapability,
   SessionBundleDescriptor,
@@ -256,6 +264,7 @@ export {
   EVIDENCE_CITATION_PATTERN,
   citedEvidenceSchema,
   harnessSelfUpdateLaunch,
+  harnessPinnedEnv,
   hasCitedEvidence,
   matchesRuntimeCompatibility,
   requiredExactRuntimeCompatibility,
@@ -333,6 +342,7 @@ export {
   resolveSessionRuntimeCompatible,
   assertSessionSurfaceDeclared,
   clearRuntimeVersionProbeCache,
+  harnessVersionSupported,
   HarnessStartupError,
   SessionRuntimeCompatibilityError,
   type SessionRuntimeResolution,

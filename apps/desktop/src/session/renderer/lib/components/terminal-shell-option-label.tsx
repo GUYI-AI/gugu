@@ -1,5 +1,5 @@
 import { Terminal } from '@/lib/icons'
-import { htmlProp } from '@/lib/innerHtml'
+import { htmlProp } from '../../../../lib/platform/innerHtml'
 import fishIcon from '@session-assets/images/shells/fish.svg?raw';
 import { Badge } from '@renderer/lib/ui/badge';
 import { cn } from '@renderer/utils/utils';

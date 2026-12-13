@@ -1,6 +1,6 @@
 import { useGroupDisplayName } from '../../hooks/useGroupDisplayName'
 import { useTranslation } from 'react-i18next'
-import type { GroupAvatarMember, GroupJoinMode } from '@gugu/core/shared/types/chat'
+import type { GroupJoinMode } from '@gugu/core/shared/types/chat'
 import { Avatar } from '../Avatar'
 import { Button } from '../ui/Button'
 
@@ -15,20 +15,8 @@ export interface GroupInviteCardGroup {
   avatar_url?: string | null
   description?: string | null
   creator_name?: string | null
-  // @@@group-avatar-tile — 群头像组合的成员格。产品对「群的脸」只有一个定义：显式群头像原样投影，
-  // 从未设过则用成员组合表达（presets 不变量）——这张卡是这条链路的第四个 surface，不是它的例外。
-  // 数据源没带成员格时留 undefined：组合分支不开，落回可诊断空态，❌ 不给群编一张生成脸。
-  member_avatars?: GroupAvatarMember[]
 }
-export type GroupInviteCardState =
-  | 'joinable'
-  | 'joined'
-  | 'pending'
-  | 'invite_only'
-  | 'invite_link_closed'
-  | 'failed'
-  | 'link_required'
-export interface GroupInviteCardProps {
+interface GroupInviteCardProps {
   group: GroupInviteCardGroup
   density?: 'inline' | 'list'
   inviteLinkEnabled?: boolean
@@ -40,7 +28,7 @@ export interface GroupInviteCardProps {
   className?: string
   testId?: string
 }
-function cardState(group: GroupInviteCardGroup, inviteLinkEnabled: boolean, joinTokenAvailable: boolean, joinError: string | null): GroupInviteCardState {
+function cardState(group: GroupInviteCardGroup, inviteLinkEnabled: boolean, joinTokenAvailable: boolean, joinError: string | null) {
   if (group.is_member) return 'joined'
   if (group.join_request_status === 'pending') return 'pending'
   if (!inviteLinkEnabled) return 'invite_link_closed'
@@ -66,8 +54,9 @@ export function GroupInviteCard({
   const state = cardState(group, inviteLinkEnabled, joinTokenAvailable, joinError)
   const requestApproval = group.join_mode === 'approval'
   const actionable = (state === 'joinable' || state === 'failed') && onJoin != null
-  const stateLabel: Record<GroupInviteCardState, string> = {
-    joinable: requestApproval ? t('groupInvite.requestJoin') : t('groupInvite.join'),
+  const actionLabel = t(requestApproval ? 'groupInvite.requestJoin' : 'groupInvite.join')
+  const stateLabel = {
+    joinable: actionLabel,
     joined: t('groupInvite.joined'),
     pending: t('groupInvite.pendingApproval'),
     invite_only: t('groupInvite.inviteOnly'),
@@ -75,8 +64,7 @@ export function GroupInviteCard({
     failed: t('groupInvite.joinFailed'),
     link_required: t('groupInvite.scanToJoin'),
   }
-  const actionLabel = requestApproval ? t('groupInvite.requestJoin') : t('groupInvite.join')
-  const busyLabel = requestApproval ? t('groupInvite.requesting') : t('groupInvite.joining')
+  const busyLabel = t(requestApproval ? 'groupInvite.requesting' : 'groupInvite.joining')
   const inline = density === 'inline'
   return (
     <div
@@ -84,28 +72,17 @@ export function GroupInviteCard({
       data-testid={testId}
       data-state={state}
       data-density={density}
-      style={{ display: 'flex', alignItems: 'center', gap: 12, width: '100%', minWidth: 0, padding: inline ? 12 : '12px 0', border: inline ? '1px solid var(--border-subtle)' : 'none', borderBottom: inline ? 'none' : '1px solid var(--border-subtle)', borderRadius: inline ? 'var(--radius-surface)' : 0, background: inline ? 'var(--bg-elevated)' : 'transparent' }}
+      style={{ display: 'flex', alignItems: 'center', gap: 12, width: '100%', minWidth: 0, padding: inline ? 12 : '12px 0', border: inline ? '1px solid var(--border-subtle)' : 'none', borderBottom: inline ? 'none' : '1px solid var(--border-subtle)', borderRadius: inline ? 'var(--radius-surface)' : 0, background: inline ? 'var(--card)' : 'transparent' }}
     >
-      <Avatar avatarUrl={group.avatar_url ?? null} seed={group.id ?? String(group.public_id)} name={name} variant="group" size={inline ? 40 : 36} memberAvatars={group.member_avatars} />
+      <Avatar avatarUrl={group.avatar_url ?? null} seed={group.id ?? String(group.public_id)} name={name} variant="group" size={inline ? 40 : 36} />
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ color: 'var(--text-primary)', fontSize: 'var(--font-body)', fontWeight: 600, lineHeight: 'var(--lh-body)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        <div style={{ color: 'var(--fg)', fontSize: 'var(--font-body)', fontWeight: 600, lineHeight: 'var(--lh-body)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {name}
         </div>
-        <div style={{ color: 'var(--text-secondary)', fontSize: 'var(--font-caption)', lineHeight: 'var(--lh-caption)', marginTop: 2 }}>
-          {t('groupInvite.groupSummary', { number: group.public_id, count: group.member_count })}
+        <div data-group-invite-meta="" className="flex flex-wrap gap-x-2" style={{ color: 'var(--text-secondary)', fontSize: 'var(--font-caption)', lineHeight: 'var(--lh-caption)', marginTop: 2 }}>
+          <span>{t('groupInvite.groupNumber', { number: group.public_id })}</span>{' '}<span>{t('groupInvite.memberCount', { count: group.member_count })}</span>
         </div>
-        {group.creator_name ? (
-          <div style={{ color: 'var(--text-tertiary)', fontSize: 'var(--font-caption)', lineHeight: 'var(--lh-caption)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t('groupInvite.creator', { name: group.creator_name })}</div>
-        ) : null}
-        {group.description ? (
-          <div style={{ color: 'var(--text-secondary)', fontSize: 'var(--font-body)', lineHeight: 'var(--lh-body)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{group.description}</div>
-        ) : null}
-        {state === 'invite_link_closed' ? (
-          <div className="gg-group-hint" style={{ color: 'var(--text-tertiary)', fontSize: 'var(--font-body)', lineHeight: 'var(--lh-body)', marginTop: 3 }}>{t('groupInvite.inviteLinkClosedHint')}</div>
-        ) : null}
-        {state === 'failed' && joinError ? (
-          <div className="gg-group-join-error" role="alert" data-testid="group-join-error" style={{ color: 'var(--danger-fg)', fontSize: 'var(--font-body)', lineHeight: 'var(--lh-body)', marginTop: 4 }}>{joinError}</div>
-        ) : null}
+        {renderDetails()}
       </div>
       {actionable ? (
         <Button
@@ -129,4 +106,21 @@ export function GroupInviteCard({
       )}
     </div>
   )
+
+  function renderDetails() {
+    return <>
+      {group.creator_name ? (
+        <div style={{ color: 'var(--text-secondary)', fontSize: 'var(--font-caption)', lineHeight: 'var(--lh-caption)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t('groupInvite.creator', { name: group.creator_name })}</div>
+      ) : null}
+      {group.description ? (
+        <div style={{ color: 'var(--text-secondary)', fontSize: 'var(--font-body)', lineHeight: 'var(--lh-body)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{group.description}</div>
+      ) : null}
+      {state === 'invite_link_closed' ? (
+        <div className="gg-group-hint" style={{ color: 'var(--text-secondary)', fontSize: 'var(--font-body)', lineHeight: 'var(--lh-body)', marginTop: 3 }}>{t('groupInvite.inviteLinkClosedHint')}</div>
+      ) : null}
+      {state === 'failed' && joinError ? (
+        <div className="gg-group-join-error" role="alert" data-testid="group-join-error" style={{ color: 'var(--danger-fg)', fontSize: 'var(--font-body)', lineHeight: 'var(--lh-body)', marginTop: 4 }}>{joinError}</div>
+      ) : null}
+    </>
+  }
 }

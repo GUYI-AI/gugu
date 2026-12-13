@@ -2,8 +2,8 @@
 // ACP bridge for Hermes over `hermes serve` — the tui_gateway JSON-RPC that Hermes Desktop / TUI / Dashboard use.
 // Gugu is a Hermes desktop client: sessions, per-session model / reasoning / approvals, steering, slash commands
 // and history are Hermes' own, through the same calls its desktop makes. Design: builds/hermes/SERVE-BRIDGE-DESIGN.md.
-import { createInterface } from 'node:readline';
-import { hermesPromptText as promptText } from '../../../../packages/session-core/src/acp/hermes-prompt.ts';
+import { createJsonlReader } from '../../../../packages/core/src/local/jsonl.mjs';
+import { nativePromptText as promptText } from '../../../../packages/session-core/src/acp/native-prompt.ts';
 import { platformModelFacts } from './codex-model-catalog.mjs';
 import { connectGateway, GatewayError, type Gateway, type GatewayEvent } from './hermes-serve/gateway.ts';
 import {
@@ -39,15 +39,19 @@ if (!hermesBin) {
   process.exit(2);
 }
 const platformBaseUrl = process.env.GUGU_HERMES_PLATFORM_BASE_URL?.trim() ?? '';
-const platformKey = process.env.GUGU_HERMES_PLATFORM_KEY?.trim() ?? '';
+const platformKeyCommand = process.env.GUGU_HERMES_PLATFORM_KEY_COMMAND?.trim() ?? '';
+const connectionKey = process.env.GUGU_HERMES_PLATFORM_KEY?.trim() ?? '';
 const platformModel = process.env.GUGU_HERMES_PLATFORM_MODEL?.trim() ?? '';
-const platformRelay = platformBaseUrl && platformKey ? { baseUrl: platformBaseUrl, apiKey: platformKey } : null;
+if (platformKeyCommand && connectionKey) throw new Error('Hermes requires a single model credential source');
+const platformRelay = platformBaseUrl && (platformKeyCommand || connectionKey)
+  ? { baseUrl: platformBaseUrl, ...(platformKeyCommand ? { keyCommand: platformKeyCommand } : { apiKey: connectionKey }) }
+  : null;
 const platformFacts = process.env.GUGU_PLATFORM_MODELS?.trim() ? platformModelFacts(process.env.GUGU_PLATFORM_MODELS) : null;
 
 /** The child env: everything this bridge was given, minus what is the bridge's own input. */
 function serveEnv(): NodeJS.ProcessEnv {
   const env = { ...process.env };
-  for (const key of ['GUGU_HERMES_BIN', 'GUGU_HERMES_PLATFORM_BASE_URL', 'GUGU_HERMES_PLATFORM_KEY', 'GUGU_HERMES_PLATFORM_MODEL', 'GUGU_PLATFORM_MODELS']) {
+  for (const key of ['GUGU_HERMES_BIN', 'GUGU_HERMES_PLATFORM_BASE_URL', 'GUGU_HERMES_PLATFORM_KEY_COMMAND', 'GUGU_HERMES_PLATFORM_KEY', 'GUGU_HERMES_PLATFORM_MODEL', 'GUGU_PLATFORM_MODELS']) {
     delete env[key];
   }
   return env;
@@ -94,6 +98,8 @@ type PendingPrompt = {
   joined: unknown[];
   streamedText: boolean;
   streamedReasoning: boolean;
+  /** Hermes' row id for this prompt's user message (`persisted_turn.user_row_id`), from the first turn it ran. */
+  userRowId?: number;
 };
 /** ACP prompts not answered yet, in submit order — Hermes runs turns in that order (FIFO attribution). */
 const prompts: PendingPrompt[] = [];
@@ -124,7 +130,7 @@ async function ensureGateway(mcpServers: AcpMcpServer[] | undefined): Promise<Ga
     starting = (async () => {
       serve = await startServe({
         bin: hermesBin as string,
-        overlay: managedOverlay(mcpServers ?? [], platformRelay),
+        overlay: managedOverlay(mcpServers ?? [], platformRelay, process.env),
         env: serveEnv(),
         onExit: (code, signal) => {
           // Before READY the failure reaches the request that started serve; after it, the session is gone.
@@ -304,7 +310,9 @@ async function runSlash(gw: Gateway, prompt: PendingPrompt, command: string, sub
 function settle(prompt: PendingPrompt, result: Json | null, error?: Json) {
   const index = prompts.indexOf(prompt);
   if (index >= 0) prompts.splice(index, 1);
-  for (const acpId of [prompt.acpId, ...prompt.joined]) respond(acpId, result, error);
+  // Only the prompt that opened the turn wrote its user row; a prompt Hermes folded into it is answered without one.
+  respond(prompt.acpId, result && prompt.userRowId !== undefined ? { ...result, userMessageId: String(prompt.userRowId) } : result, error);
+  for (const acpId of prompt.joined) respond(acpId, result, error);
 }
 
 async function handlePrompt(id: unknown, params: Json) {
@@ -347,15 +355,19 @@ async function onTurnComplete(payload: Json) {
   turnRunning = false;
   current = null;
   for (const steer of heldSteers.splice(0)) steer.resolve('promptRequired');
-  if (turn && !turn.streamedText && typeof payload.text === 'string' && payload.text) {
+  const status = payload.status;
+  if (status !== 'error' && turn && !turn.streamedText && typeof payload.text === 'string' && payload.text) {
     sessionUpdate({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: payload.text } });
   }
-  if (turn && !turn.streamedReasoning && typeof payload.reasoning === 'string' && payload.reasoning) {
+  if (status !== 'error' && turn && !turn.streamedReasoning && typeof payload.reasoning === 'string' && payload.reasoning) {
     sessionUpdate({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: payload.reasoning } });
   }
   const usage = usageUpdate(payload.usage);
   if (usage) sessionUpdate(usage);
   if (!turn) return;
+  // The record (`state.db` messages) keeps this row under the same id: the prompt's answer names it (`userMessageId`).
+  const userRowId = (payload.persisted_turn as Json | undefined)?.user_row_id;
+  if (turn.userRowId === undefined && typeof userRowId === 'number') turn.userRowId = userRowId;
   if (turn.steers.length > 0 && (await steerLeftOver(turn))) {
     // The model's last step had no tool call: Hermes hands the steer back and runs it as the next turn
     // (`turn_finalizer` pending_steer → queue). That turn still answers this ACP prompt.
@@ -365,13 +377,8 @@ async function onTurnComplete(payload: Json) {
     turn.streamedReasoning = false;
     return;
   }
-  const status = payload.status;
   if (status === 'error') {
-    settle(turn, null, {
-      code: -32603,
-      message: String(payload.error || payload.failure_reason || 'Hermes turn failed'),
-      data: { errorSurface: payload.error_surface ?? null },
-    });
+    settle(turn, null, { code: -32603, message: 'Hermes turn failed' });
   } else {
     settle(turn, { stopReason: status === 'interrupted' ? 'cancelled' : 'end_turn' });
   }
@@ -474,17 +481,17 @@ function onEvent({ type, runtimeSessionId, payload }: GatewayEvent) {
     case 'subagent.complete': {
       const parent = [...runningTools].filter(([, name]) => name === 'delegate_task');
       if (parent.length !== 1) return;
-      const line = [payload.goal, payload.status, payload.summary ?? payload.text].filter(Boolean).join(' · ');
+      const line = [payload.goal, payload.status, payload.summary ?? payload.text].filter(Boolean).join(', ');
       sessionUpdate({ sessionUpdate: 'tool_call_update', toolCallId: parent[0]![0], content: [{ type: 'content', content: { type: 'text', text: String(line) } }] });
       return;
     }
     case 'error':
       announceAgentBuilt();
-      process.stderr.write(`[hermes-serve-acp] hermes error: ${String(payload.message ?? '')}\n`);
+      process.stderr.write('[hermes-serve-acp] hermes error\n');
       return;
     case 'notification.show':
       if (payload.level === 'error' || payload.level === 'warn') {
-        process.stderr.write(`[hermes-serve-acp] hermes ${String(payload.level)}: ${String(payload.text ?? '')}\n`);
+        process.stderr.write(`[hermes-serve-acp] hermes ${payload.level}\n`);
       }
       return;
     default:
@@ -542,7 +549,7 @@ async function onServerRequest(method: string, params: Json): Promise<Json> {
   }
   // sudo / secret / vault / preview / terminal.read / window.read / tour / display.install.sudo: nothing in Gugu
   // answers these, and an empty value is Hermes' own "declined".
-  process.stderr.write(`[hermes-serve-acp] declined hermes request ${method}\n`);
+  process.stderr.write('[hermes-serve-acp] declined hermes request\n');
   return { value: '' };
 }
 
@@ -632,13 +639,13 @@ function handleNotification(method: string) {
 }
 
 let settingsQueue: Promise<void> = Promise.resolve();
-const reader = createInterface({ input: process.stdin, crlfDelay: Infinity });
+const reader = createJsonlReader({ input: process.stdin });
 reader.on('line', (line) => {
   let message: Json;
   try {
     message = JSON.parse(line) as Json;
   } catch {
-    process.stderr.write(`[hermes-serve-acp] non-JSON ACP input: ${line.slice(0, 200)}\n`);
+    process.stderr.write('[hermes-serve-acp] non-JSON ACP input\n');
     return;
   }
   if (message.id !== undefined && !message.method) {
@@ -654,13 +661,12 @@ reader.on('line', (line) => {
     handleNotification(method);
     return;
   }
-  const run = () => handleRequest(message.id, method, (message.params ?? {}) as Json).catch((error: Error & { code?: number; data?: unknown }) => {
+  const run = () => handleRequest(message.id, method, (message.params ?? {}) as Json).catch((error: Error & { code?: number }) => {
     const prompt = prompts.find((entry) => entry.acpId === message.id);
     if (prompt) prompts.splice(prompts.indexOf(prompt), 1);
     respond(message.id, null, {
       code: error instanceof GatewayError || typeof error.code === 'number' ? (error.code as number) : -32603,
       message: error.message || String(error),
-      ...(error.data !== undefined ? { data: error.data } : {}),
     });
   });
   // Settings apply one at a time: model and effort read and write the same selection.

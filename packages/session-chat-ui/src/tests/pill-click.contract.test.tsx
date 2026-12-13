@@ -1,7 +1,7 @@
 /** @jsxImportSource solid-js */
 /**
  * App 引用 pill (148 17:03): a file pill in the transcript is read the way a link is. One pointing at a group's file
- * (`gugu-file://<id>?v=…#<at>`) opens there with its place, through the same `onOpenLink` a link
+ * (`gugu-file://<id>#<at>`) opens there with its place, through the same `onOpenLink` a link
  * takes; a pill naming a path on this computer still goes to the host as a file mention. Clicked for real, on the
  * product's own parse → html block → click chain (link-sim.contract.test.tsx's mount, copied: it is private there).
  */
@@ -64,10 +64,10 @@ describe('a file pill opens the way its link does (App 引用 pill)', () => {
       onOpenLink: (href) => { const target = parseGuguLink(href); if (!target) return false; groupOpens.push(target); return true },
       onClickMention: (arg) => mentions.push({ id: arg.id, kind: arg.kind }),
     }
-    const pill = stringifyMention({ label: '演示稿 · 第 3 页 · 标题', target: `gugu-file://${ITEM}?v=7#slide=3&shape=12`, kind: 'file' })
+    const pill = stringifyMention({ label: '演示稿 · 第 3 页 · 标题', target: `gugu-file://${ITEM}#slide=3&shape=12`, kind: 'file' })
     const local = stringifyMention({ label: 'a.ts', target: '/work/a.ts', kind: 'file' })
     expect(await clickChips(`改这里 ${pill} 和 ${local}`, commands)).toBe(2)
-    expect(groupOpens).toEqual([{ kind: 'file', itemId: ITEM, version: 7, at: { slide: '3', shape: '12' } }])
+    expect(groupOpens).toEqual([{ kind: 'file', itemId: ITEM, at: { slide: '3', shape: '12' } }])
     expect(mentions).toEqual([{ id: '/work/a.ts', kind: 'file' }])
   })
 

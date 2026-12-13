@@ -5,8 +5,8 @@ import type { TabEntry, TabHandle, TabProvider, TabViewContext } from '@renderer
 import { createTabProvider } from '@renderer/features/tabs/core/tab-provider-registry';
 import { registeredTabView } from '@renderer/features/tabs/core/tab-views';
 import type { SessionTabContext } from '@renderer/features/tabs/core/session-tab-context';
-import { normalizeBrowserProfileSelection } from '@shared/browser';
-import type { BrowserSessionSnapshot } from '@shared/browser';
+import { BROWSER_DEFAULT_URL, normalizeBrowserProfileSelection } from '@shared/browser';
+import type { BrowserProfileSelection, BrowserSessionSnapshot } from '@shared/browser';
 import { BrowserTabBarItem, BrowserTabBarItemDragPreview } from './browser-tab-item';
 import { BrowserTabResource } from './browser-tab-resource';
 
@@ -17,12 +17,18 @@ export interface BrowserState {
   browserId: string;
   /** Session snapshot — kept current by BrowserTabResource's MobX reaction. */
   session: BrowserSessionSnapshot;
+  workspaceStart?: true;
   /** 转发的端口活不过应用重启(别的机器上的会话):❌ 从快照里复活一个地址栏指着没人监听的本机端口的页签。 */
   ephemeral?: true;
 }
 
-export interface BrowserOpenArgs {
+interface BrowserOpenArgs {
   initialUrl?: string;
+  workspaceStart?: true;
+  /** A page main already holds (one a tab opened, @@@opened-page-tab): the tab takes it under this id. */
+  browserId?: string;
+  /** The opening tab's profile: the opened page already lives in its partition. */
+  profileId?: BrowserProfileSelection;
 }
 
 export const browserTabProvider: TabProvider<
@@ -33,8 +39,11 @@ export const browserTabProvider: TabProvider<
 > = createTabProvider({
   kind: 'browser',
   resourceKey: (s: BrowserState) => s.browserId,
+  // Every open is a new browser session: where it shows is remembered for the kind.
+  placementKey: () => 'browser',
+  // The blank page draws the start page (browser-pane `showStartPage`): what it opens is not somewhere to come back from.
+  startPage: (s: BrowserState) => (browserSessionStore.getSession(s.browserId)?.currentUrl ?? s.session.currentUrl) === BROWSER_DEFAULT_URL,
   // 两个网页并排:两页都在这一层里各摆一边,❌ 另一页单独挂一份(挪过去 = 重新加载)。
-  placesPairItself: true,
   isPersistent: (s: BrowserState) => !s.ephemeral,
 
   // No mount: multi. Each open creates a fresh browser session.
@@ -45,20 +54,27 @@ export const browserTabProvider: TabProvider<
    */
   onBeforeOpen(args: BrowserOpenArgs, ctx: TabViewContext): BrowserState | null {
     const sessionCtx = ctx as SessionTabContext;
+    const chatId = ctx.place?.kind === 'chat' ? ctx.place.chatId : undefined;
     const browserSettings = getAppSettingValueSnapshot('browser');
     const profileId = normalizeBrowserProfileSelection(
-      browserSettings?.defaultProfileId,
+      args.profileId ?? browserSettings?.defaultProfileId,
       browserSettings?.profiles
     );
     const session = browserSessionStore.createSession({
-      projectId: sessionCtx.projectId,
-      workspaceId: sessionCtx.workspaceId,
-      sessionId: sessionCtx.sessionId,
+      projectId: chatId ? 'chat' : sessionCtx.projectId,
+      workspaceId: chatId ?? sessionCtx.workspaceId,
+      sessionId: chatId ? '' : sessionCtx.sessionId,
       profileId,
       initialUrl: args.initialUrl,
+      ...(args.browserId && { browserId: args.browserId }),
     });
-    const persistent = workspaceBackend(sessionCtx.projectId).browser.persistent;
-    return persistent ? { browserId: session.browserId, session } : { browserId: session.browserId, session, ephemeral: true };
+    const persistent = !!chatId || workspaceBackend(sessionCtx.projectId).browser.persistent;
+    return {
+      browserId: session.browserId,
+      session,
+      ...(args.workspaceStart && { workspaceStart: true }),
+      ...(!persistent && { ephemeral: true }),
+    };
   },
 
   initialize(
@@ -66,6 +82,7 @@ export const browserTabProvider: TabProvider<
     handle: TabHandle,
     ctx: TabViewContext
   ): BrowserTabResource {
+    if (ctx.place?.kind === 'chat') return new BrowserTabResource(entry, handle);
     const sessionCtx = ctx as SessionTabContext;
     return new BrowserTabResource(entry, handle, (browserId) =>
       workspaceBackend(sessionCtx.projectId).browser.attach(browserId, sessionCtx),

@@ -1,13 +1,18 @@
 // @vitest-environment jsdom
-import { act } from 'react'
+import { act, useLayoutEffect } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Device } from '@gugu/core/shared/types/chat'
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import { AgentWatchPage, AgentWatchRoot } from '../../../apps/desktop/src/mobile/agent-watch/AgentWatchPage'
 import { useAgentWatchAlerts, useAgentWatchFocus } from '../../../apps/desktop/src/mobile/agent-watch/useAgentWatchAlerts'
-import { useLiveDeviceSessions, type DeviceSessions } from '../../../apps/desktop/src/session/shared/remote-sessions/session-directory'
+import { useLiveDeviceSessions, type DeviceSessions } from '../../../apps/desktop/src/session/renderer/lib/remote-sessions/session-directory'
 import { useDevicesStore } from '../../../apps/desktop/src/store/devicesContext'
+import { sheetStack } from '../../../apps/desktop/src/components/ui/sheetStack'
 import { createNode, createReactHarness } from '../../support/testHarness'
+import { PhoneLayer } from '../../../apps/desktop/src/mobile/PhoneLayer'
+import { useAppShowSession } from '../../../apps/desktop/src/mobile/agent-watch/useAppShowSession'
+import { APP_SHOW_SESSION_EVENT } from '../../../apps/desktop/src/session/shared/extensions/app-runtime-protocol'
+import { createShellTabStore, useShellTabOf } from '../../../apps/desktop/src/lib/shellTab'
 
 vi.mock('../../../apps/desktop/src/mobile/local-agent/usePhoneAgentDirectory', () => ({ usePhoneAgentDirectory: vi.fn() }))
 
@@ -27,35 +32,14 @@ vi.mock('../../../apps/desktop/src/store/devicesContext', () => ({
   useDevicesStore: vi.fn(() => ({ devices: deviceStore.devices })),
 }))
 vi.mock('../../../apps/desktop/src/mobile/agent-watch/useAgentWatchAlerts', () => ({
-  requestAlertPermissionOnce: vi.fn(),
   useAgentWatchAlerts: vi.fn(),
   useAgentWatchFocus: vi.fn(),
 }))
-vi.mock('../../../apps/desktop/src/session/shared/remote-sessions/session-directory', async (original) => ({
+vi.mock('../../../apps/desktop/src/session/renderer/lib/remote-sessions/session-directory', async (original) => ({
   // The real rules (rowOpens) — only the live reads are stood in for.
-  ...(await original<typeof import('../../../apps/desktop/src/session/shared/remote-sessions/session-directory')>()),
+  ...(await original<typeof import('../../../apps/desktop/src/session/renderer/lib/remote-sessions/session-directory')>()),
   useLiveDeviceSessions: vi.fn(() => ({})),
-  useAgentNames: () => new Map(),
-  agentOfSession: () => undefined,
 }))
-vi.mock('../../../apps/desktop/src/mobile/agent-watch/MachinesPage', async () => {
-  const React = await vi.importActual<typeof import('react')>('react')
-  return {
-    // 只剩「新建会话先选机器」这一件事。
-    MachinesPage: ({
-      onBack,
-      onOpenDevice,
-    }: {
-      onBack: () => void
-      onOpenDevice: (device: Device) => void
-    }) => React.createElement(
-      'div',
-      { 'data-testid': 'pick-machine' },
-      React.createElement('button', { type: 'button', 'data-testid': 'machines-back', onClick: onBack }, 'back'),
-      React.createElement('button', { type: 'button', 'data-testid': 'open-device', onClick: () => onOpenDevice(deviceStore.devices[0]) }, 'open'),
-    ),
-  }
-})
 vi.mock('../../../apps/desktop/src/mobile/agent-watch/ProjectsPage', async () => {
   const React = await vi.importActual<typeof import('react')>('react')
   return {
@@ -66,10 +50,10 @@ vi.mock('../../../apps/desktop/src/mobile/agent-watch/ProjectsPage', async () =>
     }: {
       onOpenSession: (deviceId: string, next: SessionpageSessionSummary) => void
       onCreate?: () => void
-      reveal?: { deviceId: string; sessionId: string }
+      reveal?: { deviceId: string; sessionId: string } | { projectId: string }
     }) => React.createElement(
       'div',
-      { 'data-testid': 'projects', 'data-reveal': reveal ? `${reveal.deviceId}|${reveal.sessionId}` : undefined },
+      { 'data-testid': 'projects', 'data-reveal': reveal ? ('projectId' in reveal ? reveal.projectId : `${reveal.deviceId}|${reveal.sessionId}`) : undefined },
       React.createElement('button', { type: 'button', 'data-testid': 'open-session', onClick: () => onOpenSession('device-1', session) }, 'open'),
       // 跨机器的子会话:画在父会话的项目分区里,住在另一台机器上。
       React.createElement('button', { type: 'button', 'data-testid': 'open-remote-child', onClick: () => onOpenSession('device-2', { ...session, conversationId: 'child-on-2' }) }, 'open child'),
@@ -79,12 +63,12 @@ vi.mock('../../../apps/desktop/src/mobile/agent-watch/ProjectsPage', async () =>
     ),
   }
 })
-vi.mock('../../../apps/desktop/src/mobile/agent-watch/SessionTimelinePage', async () => {
+vi.mock('../../../apps/desktop/src/components/session-watch/SessionTimelinePage', async () => {
   const React = await vi.importActual<typeof import('react')>('react')
   return {
     SessionTimelinePage: ({ onBack, session: shown }: { onBack: () => void; session: SessionpageSessionSummary }) => React.createElement(
       'button',
-      { type: 'button', 'data-testid': 'timeline-back', 'data-agent-status': shown.agentStatus, onClick: onBack },
+      { type: 'button', 'data-testid': 'timeline-back', 'data-agent-status': shown.agentStatus, 'data-session-id': shown.conversationId, onClick: onBack },
       'back',
     ),
   }
@@ -92,19 +76,18 @@ vi.mock('../../../apps/desktop/src/mobile/agent-watch/SessionTimelinePage', asyn
 vi.mock('../../../apps/desktop/src/mobile/agent-watch/CreateSessionPage', async () => {
   const React = await vi.importActual<typeof import('react')>('react')
   return {
+    // 新建页自己定项目与机器;建成时交出建在哪台上。
     CreateSessionPage: ({
-      device,
       onBack,
       onCreated,
     }: {
-      device: Device
       onBack: () => void
-      onCreated: (session: SessionpageSessionSummary, firstPrompt: string) => void
+      onCreated: (device: Device, session: SessionpageSessionSummary, firstPrompt: { id: string; text: string; sentAt: number } | undefined) => void
     }) => React.createElement(
       'div',
-      { 'data-testid': 'create', 'data-device-id': device.device_id },
+      { 'data-testid': 'create' },
       React.createElement('button', { type: 'button', 'data-testid': 'create-back', onClick: onBack }, 'back'),
-      React.createElement('button', { type: 'button', 'data-testid': 'create-done', onClick: () => onCreated(device.capabilities.host_kind === 'phone' ? { ...session, conversationId: 'made', supported: true, agent: { userId: 'phone-agent' } } : { ...session, conversationId: 'made' }, 'hello') }, 'done'),
+      React.createElement('button', { type: 'button', 'data-testid': 'create-done', onClick: () => { const device = deviceStore.devices[0]!; onCreated(device, device.capabilities.host_kind === 'phone' ? { ...session, conversationId: 'made', supported: true, agent: { userId: 'phone-agent' } } : { ...session, conversationId: 'made' }, { id: 'first-prompt', text: 'hello', sentAt: 0 }) } }, 'done'),
     ),
   }
 })
@@ -126,7 +109,10 @@ beforeEach(() => {
   }]
   mockedUseDevicesStore.mockImplementation(() => ({ devices: deviceStore.devices } as ReturnType<typeof useDevicesStore>))
 })
-afterEach(() => harness.cleanup())
+afterEach(() => {
+  harness.cleanup()
+  delete (window as Window & { __guguNativeBackHandled?: boolean }).__guguNativeBackHandled
+})
 
 // 安卓壳的返回键:派发原生壳用的同一个事件,读它有没有被接住。
 function nativeBack(): boolean {
@@ -136,6 +122,96 @@ function nativeBack(): boolean {
 }
 
 describe('AgentWatchPage native back routing', () => {
+  it.each([false, true])('commits the external target with task-layer activation, without a Projects frame (view transitions: %s)', async (supportsTransitions) => {
+    const visibleCommits: string[] = []
+    // Like the browser, defer the transition callback until after the old-page snapshot.
+    const transition = vi.fn(() => ({ finished: Promise.resolve(), skipTransition: vi.fn() }))
+    const previous = Object.getOwnPropertyDescriptor(document, 'startViewTransition')
+    const previousMedia = window.matchMedia
+    window.matchMedia = vi.fn(() => ({ matches: false }) as MediaQueryList)
+    Object.defineProperty(document, 'startViewTransition', { configurable: true, value: supportsTransitions ? transition : undefined })
+    const pager = document.createElement('div')
+    pager.dataset.mobileTabPager = ''
+    document.body.appendChild(pager)
+    const tabs = createShellTabStore('chats')
+    const Shell = () => {
+      const active = useShellTabOf(tabs) === 'tasks'
+      const openRequest = useAppShowSession(() => tabs.set('tasks'))
+      useLayoutEffect(() => {
+        if (active) visibleCommits.push(harness.container.querySelector('[data-testid="timeline-back"]') ? 'timeline' : 'projects')
+      })
+      return createNode(PhoneLayer, { open: active }, createNode(AgentWatchPage, { active, openRequest, onExit: () => tabs.set('chats') }))
+    }
+    try {
+      await harness.render(createNode(Shell, {}))
+      await act(async () => { window.dispatchEvent(new CustomEvent(APP_SHOW_SESSION_EVENT, { detail: { deviceId: 'device-1', session } })) })
+      expect(visibleCommits).toEqual(['timeline'])
+      expect(harness.container.querySelector('[data-testid="projects"]')).toBeNull()
+      expect(transition).not.toHaveBeenCalled()
+    } finally {
+      pager.remove()
+      window.matchMedia = previousMedia
+      if (previous) Object.defineProperty(document, 'startViewTransition', previous)
+      else Reflect.deleteProperty(document, 'startViewTransition')
+    }
+  })
+
+  it('keeps explicit project location requests on Projects', async () => {
+    const props = { active: true, onExit: vi.fn(), onRouteChange: vi.fn() }
+    await harness.render(createNode(AgentWatchPage, { ...props, openRequest: null }))
+    await harness.render(createNode(AgentWatchPage, { ...props, openRequest: { projectId: 'project-1' } }))
+    expect(harness.container.querySelector('[data-testid="projects"]')?.getAttribute('data-reveal')).toBe('project-1')
+    expect(harness.container.querySelector('[data-testid="timeline-back"]')).toBeNull()
+    expect(props.onRouteChange).toHaveBeenLastCalledWith('projects')
+  })
+
+  it('does not let a delayed earlier page transition overwrite a newer external destination', async () => {
+    const updates: Array<() => void> = []
+    const skip = vi.fn()
+    let finish = () => {}
+    const finished = new Promise<void>(resolve => { finish = resolve })
+    const previous = Object.getOwnPropertyDescriptor(document, 'startViewTransition')
+    const previousMedia = window.matchMedia
+    window.matchMedia = vi.fn(() => ({ matches: false }) as MediaQueryList)
+    Object.defineProperty(document, 'startViewTransition', { configurable: true, value: (update: () => void) => {
+      updates.push(update)
+      return { finished, skipTransition: skip }
+    } })
+    const pager = document.createElement('div')
+    pager.dataset.mobileTabPager = ''
+    document.body.appendChild(pager)
+    const props = { active: true, onExit: vi.fn(), onRouteChange: vi.fn() }
+    try {
+      await harness.render(createNode(AgentWatchPage, { ...props, openRequest: null }))
+      await act(async () => { (harness.container.querySelector('[data-testid="create-agent"]') as HTMLButtonElement).click() })
+      expect(updates).toHaveLength(1)
+      await harness.render(createNode(AgentWatchPage, { ...props, openRequest: { deviceId: 'device-1', session } }))
+      expect(harness.container.querySelector('[data-testid="timeline-back"]')).toBeTruthy()
+      expect(skip, 'the old page snapshot must not keep animating over the new destination').toHaveBeenCalledOnce()
+      await act(async () => { updates[0]!() })
+      expect(harness.container.querySelector('[data-testid="create"]')).toBeNull()
+      expect(harness.container.querySelector('[data-testid="timeline-back"]')).toBeTruthy()
+      expect(props.onRouteChange).toHaveBeenLastCalledWith('timeline')
+    } finally {
+      finish()
+      pager.remove()
+      window.matchMedia = previousMedia
+      if (previous) Object.defineProperty(document, 'startViewTransition', previous)
+      else Reflect.deleteProperty(document, 'startViewTransition')
+    }
+  })
+
+  it('keeps missing-device external targets on the fallback root and exits in one back step', async () => {
+    const props = { active: true, onExit: vi.fn(), onRouteChange: vi.fn() }
+    await harness.render(createNode(AgentWatchPage, { ...props, openRequest: null }))
+    await harness.render(createNode(AgentWatchPage, { ...props, openRequest: { deviceId: 'removed-device', session } }))
+    expect(harness.container.querySelector('[data-testid="projects"]')).toBeTruthy()
+    expect(harness.container.querySelector('[data-testid="timeline-back"]')).toBeNull()
+    expect(props.onRouteChange).toHaveBeenLastCalledWith('projects')
+    await act(async () => { expect(nativeBack()).toBe(true) })
+    expect(props.onExit).toHaveBeenCalledOnce()
+  })
+
   it('restores root navigation and watch focus when the opened device is removed', async () => {
     const onExit = vi.fn()
     const onRouteChange = vi.fn()
@@ -261,7 +337,8 @@ describe('AgentWatchPage native back routing', () => {
     expect(harness.container.querySelector('[data-testid="projects"]'), 'coming back lands on the root').toBeTruthy()
   })
 
-  it('walks + → machine picker → create, and each step back lands one step earlier', async () => {
+  // DESIGN 点击路径 4a:「+」直接进新建页(项目、机器是页上带默认值的两行),❌ 先进选机器页。
+  it('walks + straight to create, and back lands on the project list', async () => {
     const onExit = vi.fn()
     const onRouteChange = vi.fn()
     await harness.render(createNode(AgentWatchPage, { active: true, onExit, onRouteChange }))
@@ -269,68 +346,142 @@ describe('AgentWatchPage native back routing', () => {
     await act(async () => {
       (harness.container.querySelector('[data-testid="create-agent"]') as HTMLButtonElement).click()
     })
-    expect(harness.container.querySelector('[data-testid="pick-machine"]')).toBeTruthy()
-    expect(onRouteChange).toHaveBeenLastCalledWith('pick-machine')
-    await act(async () => {
-      (harness.container.querySelector('[data-testid="open-device"]') as HTMLButtonElement).click()
-    })
-    expect(harness.container.querySelector('[data-testid="create"]')?.getAttribute('data-device-id')).toBe('device-1')
+    // CreateSessionPage is React.lazy: it renders once its chunk resolves.
+    await act(async () => { await import('../../../apps/desktop/src/mobile/agent-watch/CreateSessionPage') })
+    expect(harness.container.querySelector('[data-testid="create"]')).toBeTruthy()
     expect(onRouteChange).toHaveBeenLastCalledWith('create')
     await act(async () => {
       expect(nativeBack()).toBe(true)
       await Promise.resolve()
     })
-    expect(harness.container.querySelector('[data-testid="pick-machine"]'), 'create goes back to the picker').toBeTruthy()
-    await act(async () => {
-      expect(nativeBack()).toBe(true)
-      await Promise.resolve()
-    })
-    expect(harness.container.querySelector('[data-testid="projects"]'), 'the picker goes back to the project list').toBeTruthy()
+    expect(harness.container.querySelector('[data-testid="projects"]'), 'create goes back to the project list').toBeTruthy()
     expect(onExit).not.toHaveBeenCalled()
   })
 
   it('a created session lands in its timeline; back from there is the project list', async () => {
     await harness.render(createNode(AgentWatchPage, { active: true, onExit: vi.fn() }))
     await act(async () => { (harness.container.querySelector('[data-testid="create-agent"]') as HTMLButtonElement).click() })
-    await act(async () => { (harness.container.querySelector('[data-testid="open-device"]') as HTMLButtonElement).click() })
+    // CreateSessionPage is React.lazy: it renders once its chunk resolves.
+    await act(async () => { await import('../../../apps/desktop/src/mobile/agent-watch/CreateSessionPage') })
     await act(async () => { (harness.container.querySelector('[data-testid="create-done"]') as HTMLButtonElement).click() })
     expect(harness.container.querySelector('[data-testid="timeline-back"]')).toBeTruthy()
     await act(async () => { (harness.container.querySelector('[data-testid="timeline-back"]') as HTMLButtonElement).click() })
     expect(harness.container.querySelector('[data-testid="projects"]')).toBeTruthy()
   })
 
-  it('#6784 an outside create request (contacts「新建 Agent」) opens the machine picker, each time', async () => {
+  it('#6784 an outside create request (contacts「新建智能体」) opens the create page, each time', async () => {
     const props = { active: true, onExit: vi.fn() }
     await harness.render(createNode(AgentWatchPage, { ...props, createRequest: 3 }))
     expect(harness.container.querySelector('[data-testid="projects"]'), 'mounting with a count is not a request').toBeTruthy()
     await harness.render(createNode(AgentWatchPage, { ...props, createRequest: 4 }))
-    expect(harness.container.querySelector('[data-testid="pick-machine"]')).toBeTruthy()
-    await act(async () => { (harness.container.querySelector('[data-testid="machines-back"]') as HTMLButtonElement).click() })
-    expect(harness.container.querySelector('[data-testid="projects"]')).toBeTruthy()
+    await act(async () => { await import('../../../apps/desktop/src/mobile/agent-watch/CreateSessionPage') })
+    expect(harness.container.querySelector('[data-testid="create"]')).toBeTruthy()
+    await act(async () => { (harness.container.querySelector('[data-testid="create-back"]') as HTMLButtonElement).click() })
+    expect(props.onExit).toHaveBeenCalledOnce()
+    expect(harness.container.querySelector('[data-testid="projects"]'), 'an external entry never visited Projects').toBeNull()
     await harness.render(createNode(AgentWatchPage, { ...props, createRequest: 5 }))
-    expect(harness.container.querySelector('[data-testid="pick-machine"]'), 'a second tap asks again').toBeTruthy()
+    expect(harness.container.querySelector('[data-testid="create"]'), 'a second tap opens it again').toBeTruthy()
+  })
+
+  it.each([
+    ['header', false], ['native', false], ['header', true], ['native', true],
+  ] as const)('returns an externally created Agent through %s Back without inventing a Projects parent (phone host: %s)', async (method, phone) => {
+    if (phone) deviceStore.devices = [{ ...deviceStore.devices[0]!, capabilities: { terminals: [], runtimes: ['pi'], host_kind: 'phone' } }]
+    const onExit = vi.fn()
+    const props = { onExit, onRouteChange: vi.fn() }
+    await harness.render(createNode(AgentWatchPage, { ...props, active: false, createRequest: 0 }))
+    await harness.render(createNode(AgentWatchPage, { ...props, active: true, createRequest: 1 }))
+    await act(async () => { await import('../../../apps/desktop/src/mobile/agent-watch/CreateSessionPage') })
+    await act(async () => { (harness.container.querySelector('[data-testid="create-done"]') as HTMLButtonElement).click() })
+    expect(harness.container.querySelector('[data-testid="timeline-back"]')?.getAttribute('data-session-id')).toBe('made')
+    expect(harness.container.querySelector('[data-testid="create"]')).toBeNull()
+    expect(harness.container.querySelector('[data-testid="projects"]')).toBeNull()
+    await act(async () => {
+      if (method === 'native') expect(nativeBack()).toBe(true)
+      else (harness.container.querySelector('[data-testid="timeline-back"]') as HTMLButtonElement).click()
+    })
+    expect(onExit).toHaveBeenCalledOnce()
+    expect(harness.container.querySelector('[data-testid="projects"]'), 'Back hands control to the actual shell entry').toBeNull()
+  })
+
+  it('system Back cancels external creation directly into its shell origin', async () => {
+    const props = { active: true, onExit: vi.fn() }
+    await harness.render(createNode(AgentWatchPage, { ...props, createRequest: 0 }))
+    await harness.render(createNode(AgentWatchPage, { ...props, createRequest: 1 }))
+    await act(async () => { await import('../../../apps/desktop/src/mobile/agent-watch/CreateSessionPage') })
+    expect(harness.container.querySelector('[data-testid="create"]')).toBeTruthy()
+    await act(async () => { expect(nativeBack()).toBe(true) })
+    expect(props.onExit).toHaveBeenCalledOnce()
+    expect(harness.container.querySelector('[data-testid="projects"]')).toBeNull()
+  })
+
+  it.each(['cancel', 'complete'] as const)('preserves a visited Agent and Projects route when creation is opened within the watch layer: %s', async outcome => {
+    const props = { active: true, onExit: vi.fn(), createFromCurrentRoute: true }
+    await harness.render(createNode(AgentWatchPage, { ...props, createRequest: 0 }))
+    await act(async () => { (harness.container.querySelector('[data-testid="open-session"]') as HTMLButtonElement).click() })
+    await harness.render(createNode(AgentWatchPage, { ...props, createRequest: 1 }))
+    await act(async () => { await import('../../../apps/desktop/src/mobile/agent-watch/CreateSessionPage') })
+    // Reopening creation must replace the current form, rather than retaining it as a Back destination.
+    await harness.render(createNode(AgentWatchPage, { ...props, createRequest: 2 }))
+    await act(async () => { (harness.container.querySelector(`[data-testid="create-${outcome === 'cancel' ? 'back' : 'done'}"]`) as HTMLButtonElement).click() })
+    if (outcome === 'complete') {
+      expect(harness.container.querySelector('[data-testid="timeline-back"]')?.getAttribute('data-session-id')).toBe('made')
+      await act(async () => { expect(nativeBack()).toBe(true) })
+    }
+    expect(harness.container.querySelector('[data-testid="timeline-back"]')?.getAttribute('data-session-id')).toBe(session.conversationId)
+    expect(harness.container.querySelector('[data-testid="create"]')).toBeNull()
+    await act(async () => { expect(nativeBack()).toBe(true) })
+    expect(harness.container.querySelector('[data-testid="projects"]')).toBeTruthy()
+    expect(props.onExit).not.toHaveBeenCalled()
+    await act(async () => { expect(nativeBack()).toBe(true) })
+    expect(props.onExit).toHaveBeenCalledOnce()
+  })
+
+  it('Back from an external creation shortcut exits the watch layer', async () => {
+    const onExit = vi.fn()
+    await harness.render(createNode(AgentWatchPage, { active: true, onExit, createRequest: 0 }))
+    await harness.render(createNode(AgentWatchPage, { active: true, onExit, createRequest: 1 }))
+    await act(async () => { await import('../../../apps/desktop/src/mobile/agent-watch/CreateSessionPage') })
+
+    await act(async () => { (harness.container.querySelector('[data-testid="create-back"]') as HTMLButtonElement).click() })
+
+    expect(onExit).toHaveBeenCalledOnce()
+    expect(harness.container.querySelector('[data-testid="projects"]')).toBeNull()
   })
 
   // gugu.showSession on the phone: the row an App named opens as a tap on it does — even an offline machine's (the row is
-  // its digest, as the list shows it). Back lands on the project list.
+  // its digest, as the list shows it). The external entry has no synthetic project parent.
   it("an App's showSession opens the row it named, from another tab too; the same request once, a new one again", async () => {
     deviceStore.devices = [...deviceStore.devices, { ...deviceStore.devices[0], device_id: 'device-2', label: 'ThinkPad', is_online: false }]
     const focus = vi.mocked(useAgentWatchFocus)
     focus.mockClear()
     const asked = { deviceId: 'device-2', session: { ...session, conversationId: 'on-2' } }
+    const onExit = vi.fn()
     await harness.render(createNode(AgentWatchPage, { active: false, onExit: vi.fn(), openRequest: null }))
     expect(harness.container.querySelector('[data-testid="projects"]')).toBeTruthy()
     // The shell brings the project tab forward and hands the request over in one go (useAppShowSession).
-    await harness.render(createNode(AgentWatchPage, { active: true, onExit: vi.fn(), openRequest: asked }))
+    const before = sheetStack.length
+    await harness.render(createNode(AgentWatchPage, { active: true, onExit, openRequest: asked }))
+    expect(sheetStack).toHaveLength(before + 1)
     expect(harness.container.querySelector('[data-testid="timeline-back"]')).toBeTruthy()
     expect(focus.mock.calls.at(-1)?.[0]).toEqual({ deviceId: 'device-2', sessionId: 'on-2' })
     await act(async () => { (harness.container.querySelector('[data-testid="timeline-back"]') as HTMLButtonElement).click() })
-    expect(harness.container.querySelector('[data-testid="projects"]'), 'back: the project list, as after a tap').toBeTruthy()
-    expect(harness.container.querySelector('[data-testid="projects"]')?.getAttribute('data-reveal'), 'a plain back does not re-locate').toBeNull()
+    expect(onExit).toHaveBeenCalledOnce()
+    await harness.render(createNode(AgentWatchPage, { active: false, onExit, openRequest: asked }))
+    expect(sheetStack).toHaveLength(before)
     await harness.render(createNode(AgentWatchPage, { active: true, onExit: vi.fn(), openRequest: asked }))
     expect(harness.container.querySelector('[data-testid="projects"]'), 'the same request is not asked again').toBeTruthy()
     await harness.render(createNode(AgentWatchPage, { active: true, onExit: vi.fn(), openRequest: { ...asked } }))
     expect(harness.container.querySelector('[data-testid="timeline-back"]'), 'a new one is').toBeTruthy()
+  })
+
+  it('system back exits a directly opened session in one step without visiting Projects', async () => {
+    const onExit = vi.fn()
+    await harness.render(createNode(AgentWatchPage, { active: false, onExit, openRequest: null }))
+    await harness.render(createNode(AgentWatchPage, { active: true, onExit, openRequest: { deviceId: 'device-1', session } }))
+    await act(async () => { expect(nativeBack()).toBe(true) })
+    expect(onExit).toHaveBeenCalledOnce()
+    expect(harness.container.querySelector('[data-testid="projects"]')).toBeNull()
   })
 
   // An offline machine's row comes from its heartbeat and does not open (the list greys it out): an App naming it lands the
@@ -355,8 +506,8 @@ describe('phone creation reuses the existing route', () => {
     const props = { active: true, onExit: vi.fn() }
     await harness.render(createNode(AgentWatchPage, { ...props, createRequest: 0 }))
     await harness.render(createNode(AgentWatchPage, { ...props, createRequest: 1 }))
-    await act(async () => { (harness.container.querySelector('[data-testid="open-device"]') as HTMLButtonElement).click() })
-    expect(harness.container.querySelector('[data-testid="create"]')?.getAttribute('data-device-id')).toBe('device-1')
+    await act(async () => { await import('../../../apps/desktop/src/mobile/agent-watch/CreateSessionPage') })
+    expect(harness.container.querySelector('[data-testid="create"]')).toBeTruthy()
     expect(harness.container.querySelector('[data-testid="phone-agent-page"]')).toBeNull()
     await act(async () => { (harness.container.querySelector('[data-testid="create-done"]') as HTMLButtonElement).click() })
     expect(harness.container.querySelector('[data-testid="timeline-back"]')).toBeTruthy()

@@ -1,5 +1,5 @@
+import { standardEffortLabels } from '../../helpers/reasoning-effort-labels';
 import { platformModel } from './platform-model';
-import { hermesPromptMeta } from '@gugu/session-core/acp/hermes-prompt';
 import {
   definePlugin,
   registerPluginBehavior,
@@ -17,6 +17,7 @@ import {
   materializeHermesSessionBundle,
 } from './session-bundle';
 import { icon } from './icon';
+import { HERMES_LOGIN_METHOD_ID, hermesAuthStatus } from './auth';
 import { hermesSubscription } from './subscription';
 import { hermesMcpAdapter } from './mcp';
 
@@ -45,10 +46,11 @@ const hermesMemory = {
   ],
 } satisfies AgentMemoryDescriptor;
 
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'hermes',
     name: 'Hermes Agent',
+    publisher: 'Nous Research',
     description:
       'Nous Research terminal agent with interactive chat, model-provider routing, skills, and session workflows.',
     websiteUrl: 'https://hermes-agent.nousresearch.com/docs/',
@@ -57,6 +59,23 @@ export const plugin = definePlugin(
     sessionBundle: hermesSessionBundleDescriptor,
     // 「订阅」页(product spec):Hermes 本身免费，读它接的是哪家;Nous 余量只有 Hermes 自己报(./subscription.ts)。
     subscription: { kind: 'supported', usageRefresh: 'on-open' },
+    auth: {
+      kind: 'supported',
+      methods: [
+        {
+          kind: 'cli-login',
+          id: HERMES_LOGIN_METHOD_ID,
+          name: 'Nous Portal',
+          // #2507 Hermes 自家账号(Nous Portal)。`hermes login` 已删,登录改走 `hermes auth add <provider>`;
+          // nous 是设备码:打印 portal 链接(码带在链接里)+ 码,轮询到授权完成,不靠本机回跳、不用回填
+          // (2026.9.24 隔离 HERMES_HOME 实跑)。写进的是用户自己的 `$HERMES_HOME/auth.json` —— 与 `hermes serve`
+          // 跑会话用的同一处。本机让它自己开浏览器;别的机器加 `--no-browser`。
+          args: ['auth', 'add', 'nous', '--type', 'oauth'],
+          headlessArgs: ['auth', 'add', 'nous', '--type', 'oauth', '--no-browser'],
+          description: 'Runs `hermes auth add nous` with your Nous Portal account.',
+        },
+      ],
+    },
     vendorAccount: {
       kind: 'not-required',
       evidence:
@@ -73,10 +92,7 @@ export const plugin = definePlugin(
       effortOptions: {
         none: { name: '关闭', description: '这一轮不做额外推理' },
         minimal: { name: '最低', description: '只做必要的简短推理' },
-        low: { name: '低', description: '快速回应，推理较浅' },
-        medium: { name: '中', description: '兼顾速度与推理深度，适合日常任务' },
-        high: { name: '高', description: '更深的推理，适合复杂问题' },
-        xhigh: { name: '极高', description: '超高推理深度，适合疑难问题' },
+        ...standardEffortLabels,
         max: { name: '最高', description: '最大推理深度，留给最难的问题' },
         ultra: { name: '超量', description: '比最高还深;线路不支持时 Hermes 压回它能送的最高一档' },
       },
@@ -89,28 +105,25 @@ export const plugin = definePlugin(
        * is one session-scoped `config.set` there, the call Hermes Desktop's composer makes; none writes the
        * user's config.yaml. The answer echoes the applied value ⇒ `ack-read-back`. Hermes applies all three from
        * the next model request; a model switch while a turn runs (or on a compute-host session) is `deferred`
-       * to the next turn ⇒ `busy: 'queue-next-turn'`. Phase 0 readings (v2026.9.24 and main ddde0670):
+       * to the next turn ⇒ sent at once. Phase 0 readings (v2026.9.24 and main ddde0670):
        * builds/hermes/SERVE-BRIDGE-DESIGN.md.
        */
       liveSettings: {
         model: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
         },
         permission: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
         },
         effort: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
         },
@@ -133,6 +146,10 @@ export const plugin = definePlugin(
             kind: 'proxied',
             prefix: 'mcp__gugu__',
             proxyTool: 'tool_call',
+            // `tool_call {calls: [{name, arguments}]}` (`tools/tool_search.py` bridge_tool_schemas, same commit).
+            callsArg: 'calls',
+            toolArg: 'name',
+            argsArg: 'arguments',
             evidence:
               'NousResearch/hermes-agent@6f7a7991bb `tools/tool_search.py`:MCP 工具只以名字出现在 tool_search 清单里,'
               + '经 tool_call 调用;裸 ACP 实测 0.21.0–0.21.5 与 main 均收到 tools/call(2026-09-28)',
@@ -172,11 +189,12 @@ export const plugin = definePlugin(
 );
 
 export const provider = registerPluginBehavior(plugin, {
+  auth: { checkStatus: hermesAuthStatus },
   sessionBundle: { materialize: materializeHermesSessionBundle, platformModel },
   subscription: hermesSubscription,
   mcp: hermesMcpAdapter(),
   acp: {
-    historyRecovery: { canonicalReplay: true, promptMeta: hermesPromptMeta },
+    historyRecovery: { canonicalReplay: true },
     // Gugu's own bridge to `hermes serve` (the backend Hermes Desktop uses), built with the app; the host
     // resolves its entry (#6394). It drives the user's own `hermes`: their HERMES_HOME, providers and sessions.
     bridge: { kind: 'app-runtime', file: 'hermes-serve-acp.mjs' },
@@ -196,8 +214,3 @@ export const provider = registerPluginBehavior(plugin, {
       }),
   },
 });
-
-export {
-  hermesSessionBundleDescriptor,
-  materializeHermesSessionBundle,
-} from './session-bundle';

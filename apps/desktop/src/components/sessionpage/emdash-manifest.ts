@@ -7,7 +7,7 @@
 // embedded.tsx 里那句 `import 'sonner/dist/styles.css'` 的注释写明它就是为了「让 sonner 的 CSS
 // 落进 host 会注进 shadow root 的构建 CSS」——取一张的写法让这个修复静默失效,会话页的 toast
 // 一直渲染成裸 <ol>。❌ 不要退回 querySelector:表的张数由 vite 的 chunk 切分决定,不是契约。
-export interface EmdashManifestRefs {
+interface EmdashManifestRefs {
   /** 全部带 src 的 module script。Vite dev 会在应用入口之前注入 /@vite/client。 */
   moduleScripts: string[]
   /** 全部 stylesheet 的 href,文档序即层叠序。 */
@@ -16,7 +16,7 @@ export interface EmdashManifestRefs {
 
 export type EmdashManifestTransport = 'vite-dev' | 'built'
 
-export interface RequiredEmdashManifestRefs {
+interface RequiredEmdashManifestRefs {
   script: string
   stylesheets: string[]
 }

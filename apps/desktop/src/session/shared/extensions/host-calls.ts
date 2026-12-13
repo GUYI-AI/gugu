@@ -17,8 +17,30 @@ interface HostCall {
 const same = (args?: unknown) => args;
 
 export const HOST_CALLS = {
+  taskMessage: { verb: 'taskMessage' },
+  // The same verb under the code's word for what it reaches (a session); taskMessage stays for published Apps.
+  sessionMessage: { verb: 'taskMessage' },
+  showTaskPages: { verb: 'showTaskPages', pack: () => ({}) },
+  'projectionMedia.open': { verb: 'projectionMediaOpen' },
+  'projectionMedia.answer': { verb: 'projectionMediaAnswer' },
+  'projectionMedia.sign': { verb: 'projectionMediaSign' },
+  'projectionMedia.close': { verb: 'projectionMediaClose' },
+  'surfaces.open': { verb: 'appSurfaceOpen' },
+  'surfaces.screen': { verb: 'appSurfaceScreen' },
+  'surfaces.update': { verb: 'appSurfaceUpdate' },
+  'surfaces.close': { verb: 'appSurfaceClose' },
+  'surfaces.post': { verb: 'appSurfacePost' },
+  'pages.acquire': { verb: 'taskPageAcquire' },
+  'pages.send': { verb: 'taskPageSend' },
+  'pages.maintain': { verb: 'taskPageMaintain' },
+  'pages.presentation': { verb: 'taskPagePresentation' },
+  'pages.filePayloads': { verb: 'taskPageFilePayloads' },
+  'pages.release': { verb: 'taskPageRelease' },
+  'pages.mount': { verb: 'taskPageMount' },
+  'pages.unmount': { verb: 'taskPageUnmount' },
   'projection.create': { verb: 'projectionCreate' },
   'projection.publish': { verb: 'projectionPublish' },
+  'projection.present': { verb: 'projectionPresent' },
   'projection.close': { verb: 'projectionClose' },
   'projection.closed': { verb: 'projectionClosed' },
   'projection.inputResult': { verb: 'projectionInputResult' },
@@ -29,9 +51,13 @@ export const HOST_CALLS = {
   'modal.close': { verb: 'modalClose', pack: (result: unknown = null) => ({ result }) },
   'modal.key': { verb: 'modalKey', pack: (key: string) => ({ key }) },
   getContext: { verb: 'getContext' },
+  navigationGo: { verb: 'navigationGo' },
+  navigationClaimBack: { verb: 'navigationClaimBack', pack: (claimed: boolean) => ({ claimed }) },
   showContextMenu: { verb: 'showContextMenu' },
+  /** `<gugu-device-picker>` (81) calls it, from its press. */
+  chooseDevice: { verb: 'chooseDevice' },
   getAppState: { verb: 'getAppState' },
-  openBrowserTab: { verb: 'openBrowserTab', pack: (url: string) => ({ url }) },
+  openBrowserTab: { verb: 'openBrowserTab', pack: (url: string, options?: { external?: boolean }) => ({ url, ...(options?.external === true ? { external: true } : {}) }) },
   /** `level: 'hint'` (摩擦单 F62): a note for the App's author, recorded, no red dot. */
   reportError: { verb: 'reportError', pack: (message: string, options?: { level?: 'error' | 'hint' }) => ({ message, ...(options?.level === 'hint' ? { level: 'hint' } : {}) }) },
   /** How wide the answer is was settled at install, never at the call: no scope argument (behavior tab-extensions). */
@@ -41,25 +67,37 @@ export const HOST_CALLS = {
   /** `gugu.dispatch(text, options)` (15): the one way to hand something to someone; `images` arrive as bytes (create-gugu.ts). */
   dispatch: { verb: 'dispatch', pack: (text: string, options?: Record<string, unknown>) => ({ ...options, text }) },
   // A chat's messages (`chat:read`): each call names its chat, as a file call names its place.
+  'bindings.get': { verb: 'bindingsGet', pack: (name: string) => ({ name }) },
+  // #1927 (40, `chat:files`): the bound conversation's files, named by the binding and a path there, never by a chat.
+  'bindings.list': { verb: 'bindingsList', pack: (name: string, options?: Record<string, unknown>) => ({ ...options, name }) },
+  'bindings.read': { verb: 'bindingsRead', pack: (name: string, path: string) => ({ name, path }) },
+  // #1928 (43, `chat:schedules` / `chat:schedules:control`): the bound agent's schedules, named by the binding, never by an agent.
+  'bindings.schedules': { verb: 'bindingsSchedules', pack: (name: string) => ({ name }) },
+  'bindings.watchSchedules': { verb: 'bindingsSchedulesWatch', pack: (name: string, on: boolean) => ({ name, on }) },
+  'bindings.controlSchedule': { verb: 'bindingsScheduleControl', pack: (name: string, change?: Record<string, unknown>) => ({ ...change, name }) },
   'messages.history': { verb: 'messagesHistory' },
   'messages.search': { verb: 'messagesSearch' },
   // The chats whoever reads is in, and one's members (`chat:read`): `{ chat }` names it.
   'chats.list': { verb: 'chatsList', pack: () => ({}) },
   'chats.members': { verb: 'chatsMembers' },
-  // This computer's projects (`files:read`): each one's folder is a place, `{ project: id }`.
-  'projects.list': { verb: 'projectsList', pack: () => ({}) },
-  // 论坛 (9): `gugu.forum.*`, composed in create-gugu.ts (`onChanged` rides on subscribe + `onForumChanged`).
-  'forum.list': { verb: 'forumList', pack: (query?: Record<string, unknown>) => ({ ...query }) },
-  'forum.read': { verb: 'forumRead', pack: (postId: string) => ({ postId }) },
-  'forum.post': { verb: 'forumPost', pack: (draft: Record<string, unknown>) => ({ ...draft }) },
-  'forum.reply': { verb: 'forumReply', pack: (postId: string, text: string, options?: Record<string, unknown>) => ({ postId, text, ...options }) },
-  'forum.react': { verb: 'forumReact', pack: (reaction: Record<string, unknown>) => ({ ...reaction }) },
-  'forum.remove': { verb: 'forumRemove', pack: (what: Record<string, unknown>) => ({ ...what }) },
-  'forum.block': { verb: 'forumBlock', pack: (userId: string, on: boolean) => ({ userId, on }) },
-  'forum.assign': { verb: 'forumAssign', pack: (postId: string, agentId?: string) => ({ postId, agentId }) },
-  'forum.award': { verb: 'forumAward', pack: (postId: string, awards: unknown) => ({ postId, awards }) },
-  'forum.subscribe': { verb: 'forumSubscribe', pack: (target: string) => ({ target }) },
-  'forum.unsubscribe': { verb: 'forumUnsubscribe', pack: (target: string) => ({ target }) },
+  // `gugu.cloud.*` (31), composed in create-gugu.ts (`on` rides on subscribe + `onCloudHeard`).
+  'cloud.read': { verb: 'cloudRead', pack: (name: string, args?: Record<string, unknown>) => ({ name, args }) },
+  'cloud.write': { verb: 'cloudWrite', pack: (name: string, args?: Record<string, unknown>) => ({ name, args }) },
+  'cloud.programWrite': { verb: 'cloudProgramWrite', pack: (name: string, args?: Record<string, unknown>) => ({ name, args }) },
+  'cloud.subscribe': { verb: 'cloudSubscribe', pack: (topic: string, event: string) => ({ topic, event }) },
+  'cloud.unsubscribe': { verb: 'cloudUnsubscribe', pack: (topic: string, event: string) => ({ topic, event }) },
+  // `gugu.prompts` (34, `prompts`): the person's own prompts; a delete is shown to the person with its undo.
+  'prompts.list': { verb: 'promptsList', pack: (args: Record<string, unknown> = {}) => args },
+  'prompts.save': { verb: 'promptsSave' },
+  'prompts.delete': { verb: 'promptsDelete', pack: (id: string) => ({ id }) },
+  // `gugu.credentials` (61): a request sent by the host with the person's picked credential for that website.
+  'credentials.read': { verb: 'credentialsRead', pack: (site: string, url: string, options?: { headers?: Record<string, string> }) => ({ site, url, ...(options?.headers ? { headers: options.headers } : {}) }) },
+  'credentials.write': { verb: 'credentialsWrite', pack: (site: string, method: string, url: string, body?: unknown, options?: { headers?: Record<string, string> }) => ({ site, method, url, ...(body === undefined ? {} : { body }), ...(options?.headers ? { headers: options.headers } : {}) }) },
+  // 64: the host's dialog to pick or save the credential the App uses on that website.
+  'credentials.choose': { verb: 'credentialsChoose', pack: (site: string, options?: { hint?: string; help?: string }) => ({ site, ...options }) },
+  pickAgent: { verb: 'pickAgent' },
+  approveScripts: { verb: 'approveScripts', pack: (scripts: readonly { name: string; script: string }[]) => ({ scripts }) },
+  runScript: { verb: 'runScript', pack: (script: string, options?: { on?: string }) => ({ script, ...options }) },
   readData: { verb: 'readData', pack: (path: string) => ({ path }) },
   writeData: { verb: 'writeData', pack: (path: string, content: string) => ({ path, content }) },
   listData: { verb: 'listData', pack: (dir = '.') => ({ path: dir }) },
@@ -70,20 +108,32 @@ export const HOST_CALLS = {
   'sessions.index': { verb: 'sessionsIndex', pack: (options?: Record<string, unknown>) => ({ ...options }) },
   'sessions.read': { verb: 'sessionsRead' },
   notify: { verb: 'notify' },
+  // #1925 (44) The host's own toast, a short line while the page is on screen and focused.
+  toast: { verb: 'toast', pack: (text: string) => ({ text }) },
+  // 64 A widget page's content is drawn: the host shows the page in place of its last picture.
+  ready: { verb: 'ready', pack: () => ({}) },
   openLink: { verb: 'openLink', pack: (url: string) => ({ url }) },
   linkTo: { verb: 'linkTo', pack: (options: Record<string, unknown> = {}) => options },
   setTabTitle: { verb: 'setTabTitle', pack: (title: string) => ({ title }) },
   setTabBadge: { verb: 'setTabBadge', pack: (badge: number | string | null) => ({ badge }) },
+  setTabDirty: { verb: 'setTabDirty', pack: (tabId: string, dirty: boolean) => ({ tabId, dirty }) },
   sendToBackground: { verb: 'sendToBackground', pack: (message: unknown) => ({ message }) },
   broadcastToViews: { verb: 'broadcastToViews', pack: (message: unknown) => ({ message }) },
   showMessage: { verb: 'showMessage', pack: (id: string) => ({ id }) },
-  showSession: { verb: 'showSession', pack: (id: string, options?: { peek?: boolean }) => ({ id, ...(options?.peek === true ? { peek: true } : {}) }) },
+  showSession: { verb: 'showSession', pack: (id: string, options?: { peek?: boolean; orChatWith?: string }) =>
+    ({ id, ...(options?.peek === true ? { peek: true } : {}), ...(options?.orChatWith === undefined ? {} : { orChatWith: options.orChatWith }) }) },
   'clipboard.writeText': { verb: 'clipboardWriteText', pack: (text: string) => ({ text }) },
   // Every file call names where its file is (真源原则 13): its argument object travels as it is.
   'appFiles.open': { verb: 'filesOpen' },
   'appFiles.reopen': { verb: 'filesReopen' },
   'appFiles.close': { verb: 'filesClose' },
   'appFiles.list': { verb: 'filesList' },
+  'appFiles.read': { verb: 'filesRead' },
+  'appFiles.selectionAction': { verb: 'filesSelectionAction' },
+  'appFiles.readText': { verb: 'filesReadText' },
+  'appFiles.exists': { verb: 'filesExists' },
+  'appFiles.draft': { verb: 'filesDraft' },
+  'appFiles.writeText': { verb: 'filesWriteText' },
   'appFiles.search': { verb: 'filesSearch' },
   'appFiles.recent': { verb: 'filesRecent' },
   'appFiles.create': { verb: 'filesCreate' },
@@ -92,23 +142,34 @@ export const HOST_CALLS = {
   'appFiles.rename': { verb: 'filesRename' },
   'appFiles.keep': { verb: 'filesKeep' },
   'appFiles.mkdir': { verb: 'filesMkdir' },
+  'appFiles.rules': { verb: 'filesRules' },
+  'appFiles.setRules': { verb: 'filesSetRules' },
   'appFiles.move': { verb: 'filesMove' },
+  'appFiles.writeChunk': { verb: 'filesWriteChunk' },
+  'appFiles.reveal': { verb: 'filesReveal' },
+  'appFiles.openInApps': { verb: 'filesOpenInApps' },
+  'appFiles.openIn': { verb: 'filesOpenIn' },
+  'appFiles.terminalOffer': { verb: 'filesTerminalOffer' },
+  'appFiles.openTerminal': { verb: 'filesOpenTerminal' },
+  'appFiles.downloadStop': { verb: 'filesDownloadStop' },
   'appFiles.watch': { verb: 'filesWatch' },
   'appFiles.replace': { verb: 'filesReplace' },
-  'appFiles.versions': { verb: 'filesVersions' },
-  'appFiles.readVersion': { verb: 'filesReadVersion' },
+  'appFiles.canDelete': { verb: 'filesCanDelete' },
+  'appFiles.copy': { verb: 'filesCopy' },
   /** Bytes the caller has, or (no `files`) the person's picker — a page's, inside a gesture. */
   'appFiles.upload': {
     verb: 'filesUpload',
-    pack: (args: { place?: unknown; files?: unknown; sourceMessageIds?: unknown; folder?: unknown }) => ({
+    pack: (args: { place?: unknown; files?: unknown; sourceMessageIds?: unknown; folder?: unknown; readOnly?: unknown }) => ({
       place: args?.place,
       ...(Array.isArray(args?.files) ? { files: args.files } : { pick: true }),
       sourceMessageIds: args?.sourceMessageIds,
       ...(typeof args?.folder === 'string' ? { folder: args.folder } : {}),
+      ...(args?.readOnly === true ? { readOnly: true } : {}),
     }),
   },
   'appFiles.openWith': { verb: 'filesOpenWith' },
   'appFiles.download': { verb: 'filesDownload' },
+  'appFiles.forward': { verb: 'filesForward' },
 } satisfies Record<string, HostCall>;
 
 type Event<T extends ExtensionHostEvent['type']> = Extract<ExtensionHostEvent, { type: T }>;
@@ -122,15 +183,21 @@ interface HostEvent {
 
 /** The events a host hands on, one row per `on…` member: which event, and what the handler gets of it. */
 export const HOST_EVENTS = {
+  onSurface: { event: 'appSurface', only: 'program', pick: (event: Event<'appSurface'>) => [event.event] },
+  onTaskPage: { event: 'taskPage', only: 'program', pick: (event: Event<'taskPage'>) => [event.event] },
   onProjection: { event: 'projection', only: 'page', pick: (event: Event<'projection'>) => [event.watchId, event.packet] },
   onProjectionSource: { event: 'projectionSource', only: 'program', pick: (event: Event<'projectionSource'>) => [event.event] },
   onModalFocus: { event: 'modalFocus', only: 'page', pick: (event: Event<'modalFocus'>) => [event.edge] },
   onContextChanged: { event: 'context', pick: (event: Event<'context'>) => [event.context] },
   /** `gugu.files.onChanged(place, fn)` rides on it; it says files moved, never who moved them. */
   onFilesChanged: { event: 'filesChanged', pick: (event: Event<'filesChanged'>) => [event.watchId, event.change] },
+  /** `gugu.files.download(file, { onProgress })` rides on it. */
+  onDownloadProgress: { event: 'downloadProgress', only: 'page', pick: (event: Event<'downloadProgress'>) => [event.transferId, event.done, event.total] },
   onAppStateChanged: { event: 'appState', pick: (event: Event<'appState'>) => [event.state] },
   onAgentsChanged: { event: 'agentsChanged', pick: (event: Event<'agentsChanged'>) => [event.agentIds] },
-  onForumChanged: { event: 'forumChanged', only: 'page', pick: (event: Event<'forumChanged'>) => [event.target, event.change] },
+  onCloudHeard: { event: 'cloudHeard', only: 'page', pick: (event: Event<'cloudHeard'>) => [event.topic, event.event, event.heard] },
+  /** `gugu.bindings.onSchedulesChanged(name, fn)` rides on it (#1928): which binding's agent's schedules changed. */
+  onSchedulesChanged: { event: 'schedulesChanged', only: 'page', pick: (event: Event<'schedulesChanged'>) => [event.binding] },
   onProgramNotification: {
     event: 'programNotification',
     pick: (event: Event<'programNotification'>) => [{ server: event.server, method: event.method, ...(event.params === undefined ? {} : { params: event.params }) }],
@@ -141,12 +208,13 @@ export const HOST_EVENTS = {
   },
   onLink: { event: 'link', pick: (event: Event<'link'>) => [{ tab: event.tab, path: event.path, query: event.query, file: event.file }] },
   onCommand: { event: 'command', only: 'page', pick: (event: Event<'command'>) => [event.commandId] },
+  onBack: { event: 'back', only: 'page', pick: () => [] },
   onBackgroundMessage: { event: 'from-background', only: 'page', pick: (event: Event<'from-background'>) => [event.message] },
   onViewMessage: { event: 'from-view', only: 'background', pick: (event: Event<'from-view'>) => [event.message, event.from] },
 } satisfies Record<string, HostEvent>;
 
 export type HostMember = keyof typeof HOST_CALLS | keyof typeof HOST_EVENTS;
-export type HostCaller = 'page' | 'background' | 'program';
+type HostCaller = 'page' | 'background' | 'program';
 
 /**
  * #6387 Events a page may not be listening for yet when they arrive — a link, command or banner click that opened this page

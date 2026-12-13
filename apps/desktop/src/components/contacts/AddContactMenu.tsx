@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { InviteFriendsMenuItem, ReferralSharePreview } from '../referralPreview/ReferralPreview'
 import { useTranslation } from 'react-i18next'
 import { ListChecks, UserPlus, Users } from '@/lib/icons'
 import { DropdownMenu, MenuItem } from '../ui/Menu'
@@ -18,7 +19,7 @@ import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
  *
  * 形状照会话列表那颗「+」（ChatListPanel 的 PlusMenuItems），❌ 别另发明一套下拉。
  */
-export function AddContactMenu({
+function AddContactMenu({
   mobile,
   onAddContact,
   onJoinGroup,
@@ -29,6 +30,7 @@ export function AddContactMenu({
 }) {
   const { t } = useTranslation('contacts')
   const [open, setOpen] = useState(false)
+  const [inviteOpen, setInviteOpen] = useState(false)
 
   const pick = (run: () => void) => () => {
     setOpen(false)
@@ -36,6 +38,7 @@ export function AddContactMenu({
   }
 
   return (
+    <>
     <DropdownMenu.Root open={open} modal={false} onOpenChange={setOpen}>
       <DropdownMenu.Trigger
         className="gg-icon-btn gg-ghost gg-pressable window-no-drag-region"
@@ -48,35 +51,35 @@ export function AddContactMenu({
       >
         <UserPlus />
       </DropdownMenu.Trigger>
-      {open ? (
-        <DropdownMenu.Content
-          aria-label={t('panel.addContact')}
-          side="bottom"
-          align="end"
-          sideOffset={4}
-          className="min-w-[160px]"
-          // 菜单默认会在关闭时把焦点还给触发按钮 —— 那正好盖掉落地页搜索框的 autoFocus,
-          // 于是「点菜单进去还得再点一下输入框」。选完就该能直接打字,所以这里不收口焦点。
-          // (实测:不设这个,关闭后 activeElement 是 contacts-add-menu-button。)
-          finalFocus={false}
+      <DropdownMenu.Content
+        aria-label={t('panel.addContact')}
+        side="bottom"
+        align="end"
+        sideOffset={4}
+        // 菜单默认会在关闭时把焦点还给触发按钮 —— 那正好盖掉落地页搜索框的 autoFocus,
+        // 于是「点菜单进去还得再点一下输入框」。选完就该能直接打字,所以这里不收口焦点。
+        // (实测:不设这个,关闭后 activeElement 是 contacts-add-menu-button。)
+        finalFocus={false}
+      >
+        <MenuItem
+          data-testid="contacts-add-menu-contact"
+          icon={<UserPlus size={15} />}
+          onClick={pick(onAddContact)}
         >
-          <MenuItem
-            data-testid="contacts-add-menu-contact"
-            icon={<UserPlus size={15} />}
-            onClick={pick(onAddContact)}
-          >
-            {t('panel.addContact')}
-          </MenuItem>
-          <MenuItem
-            data-testid="contacts-add-menu-group"
-            icon={<Users size={15} />}
-            onClick={pick(onJoinGroup)}
-          >
-            {t('joinGroup.title')}
-          </MenuItem>
-        </DropdownMenu.Content>
-      ) : null}
+          {t('panel.addContact')}
+        </MenuItem>
+        <MenuItem
+          data-testid="contacts-add-menu-group"
+          icon={<Users size={15} />}
+          onClick={pick(onJoinGroup)}
+        >
+          {t('joinGroup.title')}
+        </MenuItem>
+        <InviteFriendsMenuItem onSelect={pick(() => setInviteOpen(true))} />
+      </DropdownMenu.Content>
     </DropdownMenu.Root>
+    {inviteOpen && <ReferralSharePreview onClose={() => setInviteOpen(false)} />}
+    </>
   )
 }
 
@@ -101,16 +104,28 @@ export function ContactsHeaderActions({
   onEnterSelectionMode: () => void
   onSelectAddFriend: (mode: 'contact' | 'group') => void
 }) {
+  // 「多选」和「完成」是两颗钮,切换时旧的那颗卸掉 —— 键盘焦点在它上面的话会掉到 body。换过去之后接到新的那颗上。
+  const toggle = useRef<HTMLButtonElement>(null)
+  const hadFocus = useRef(false)
+  useLayoutEffect(() => {
+    if (hadFocus.current) toggle.current?.focus()
+    hadFocus.current = false
+  }, [selectionMode])
+  const keepFocus = (run: () => void) => (event: { currentTarget: Element }) => {
+    hadFocus.current = document.activeElement === event.currentTarget
+    run()
+  }
   if (selectionMode) {
     return (
       <Button
+        ref={toggle}
         variant="ghost"
         size="sm"
         className="text-[var(--primary)]"
         title={labels.selectModeDone}
         aria-label={labels.selectModeDone}
         data-testid={AUTOMATION_TEST_IDS.contactsSelectModeDoneButton}
-        onClick={onFinishSelectionMode}
+        onClick={keepFocus(onFinishSelectionMode)}
       >
         {labels.selectModeDone}
       </Button>
@@ -119,10 +134,11 @@ export function ContactsHeaderActions({
   return (
     <>
       <UiIconButton
+        ref={toggle}
         title={labels.selectMode}
         aria-label={labels.selectMode}
         data-testid={AUTOMATION_TEST_IDS.contactsSelectModeButton}
-        onClick={onEnterSelectionMode}
+        onClick={keepFocus(onEnterSelectionMode)}
       >
         <ListChecks />
       </UiIconButton>

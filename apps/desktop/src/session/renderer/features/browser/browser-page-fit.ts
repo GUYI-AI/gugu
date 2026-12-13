@@ -39,7 +39,7 @@ import type { BrowserPageHandle } from './browser-page-handle';
  *   视口一起放大,缩过之后量到的是「缩放后的页面」。只量一次、只存原始值,拖宽拖窄都回得去。
  */
 
-export async function measureBrowserPageLayout(page: BrowserPageHandle): Promise<BrowserPageLayout | null> {
+async function measureBrowserPageLayout(page: BrowserPageHandle): Promise<BrowserPageLayout | null> {
   try {
     return await page.measureLayout();
   } catch {

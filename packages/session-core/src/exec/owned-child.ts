@@ -1,11 +1,6 @@
-import {
-  execFile,
-  spawn,
-  type ChildProcess,
-  type ChildProcessWithoutNullStreams,
-  type SpawnOptions,
-} from 'node:child_process';
-import path from 'node:path';
+import type { ChildProcess, ChildProcessWithoutNullStreams, SpawnOptions } from 'node:child_process';
+// 相对 `.ts` 路径同下:这份源码会被 node 直接跑。
+import { execFile, spawn, windowsSystemProgram } from '../../../core/src/local/childProcess.ts';
 import type { Readable } from 'node:stream';
 // `.ts` 全路径:codex ACP 桥(runtime/codex-app-server-acp.mjs)在单测里由 node 直接跑这份源码。
 import { planDirectSpawn } from './windows-launcher.ts';
@@ -15,7 +10,11 @@ import { planDirectSpawn } from './windows-launcher.ts';
  *
  * - POSIX:`detached: true` 让子进程自成一组,信号发给 `-pid`(整组);组已不在就退回只发给它本身。
  *   不 detached 的子进程与宿主同组,只能发给它本身。
- * - Windows:没有进程组,`child.kill()` 只结束 `child.pid` 这一个进程。停止 = 在**活根**上异步
+ * - Windows:`detached` 一律不传给 spawn。那里它不是进程组,而是 `DETACHED_PROCESS`:子进程没有控制台,
+ *   CREATE_NO_WINDOW 被系统忽略 ⇒ 它再起的每个控制台孙进程(git、reg、where…)各弹一个新黑框;包了
+ *   cmd.exe / powershell.exe 时连输出都接不到管道上(2026-09-16 win-dev 实测 `codex.cmd --version`:
+ *   detached:true 时 exit 0、stdout 空)。不 detached ⇒ 子进程拿到一个隐藏的控制台,孙进程继承它。
+ *   没有进程组,`child.kill()` 只结束 `child.pid` 这一个进程。停止 = 在**活根**上异步
  *   `taskkill /T /F`,它沿父子链走完整棵树。根已退出时不再按它的 pid 发任何东西(pid 可能已被复用)。
  *   taskkill 一律异步起:同步 spawn 会挂住调用它的线程,而调用方包括 Electron 主进程的退出停机。
  *
@@ -28,7 +27,8 @@ export interface OwnedChild<C extends ChildProcess = ChildProcess> {
   kill(signal?: NodeJS.Signals): void;
   /**
    * 停整树并等到它停下:POSIX 先 SIGTERM,`graceMs` 内没停就 SIGKILL;Windows 活根上 taskkill /T /F,
-   * 再等根退出。到期没停下、或 taskkill 在根仍存活时失败 ⇒ reject。同一个 handle 只停一次。
+   * 再等根退出。到期没停下、或 taskkill 在根仍存活时失败 ⇒ reject,带上 taskkill 自己的话。
+   * 正在进行的那一次由并发的调用共用;结束了的(成了或败了)不复用 —— 下一次 stop 重新看、重新停。
    */
   stop(options?: { graceMs?: number; killMs?: number }): Promise<void>;
 }
@@ -61,20 +61,30 @@ export function spawnOwnedChild(
   { onError, platform = process.platform, ...spawnOptions }: OwnedChildOptions
 ): OwnedChild {
   const launch = planDirectSpawn(command, args, { env: spawnOptions.env, platform });
-  const child = spawn(launch.command, launch.args, { ...spawnOptions, ...launch.spawnOverrides });
-  child.on('error', onError);
-  const exited = new Promise<void>((resolve) => child.on('exit', () => resolve()));
   const windows = platform === 'win32';
   const group = !windows && spawnOptions.detached === true;
+  const child = spawn(launch.command, launch.args, {
+    ...spawnOptions,
+    ...(launch.env ? { env: launch.env } : {}),
+    ...launch.spawnOverrides,
+    detached: group,
+  });
+  child.on('error', onError);
+  const pid = child.pid;
+  if (pid === undefined) {
+    const stopped = Promise.resolve();
+    return { child, kill() {}, stop: () => stopped };
+  }
+  const exited = new Promise<void>((resolve) => child.on('exit', () => resolve()));
   const hasExited = (): boolean => child.exitCode != null || child.signalCode != null;
   /** 根已退出,且(成组时)组里也没人了 —— 此后这个 pid / pgid 可能被复用,不再对它发任何信号。 */
-  const isSettled = (): boolean => hasExited() && !(group && processAlive(-child.pid!));
+  const isSettled = (): boolean => hasExited() && !(group && processAlive(-pid));
 
   const signal = (sig: NodeJS.Signals): void => {
-    if (child.pid === undefined || isSettled()) return;
+    if (isSettled()) return;
     if (group) {
       try {
-        process.kill(-child.pid, sig);
+        process.kill(-pid, sig);
         return;
       } catch {
         // 组已经没了(或只剩组长):退回只发给它本身。
@@ -83,14 +93,17 @@ export function spawnOwnedChild(
     child.kill(sig);
   };
 
-  /** 一个 handle 只起一次 taskkill:`kill()` 与随后的 `stop()` 等的是同一次。 */
+  /**
+   * 一个**还在跑**的 taskkill 由 `kill()` 与随后的 `stop()` 共用;它一结束就不再记着。
+   * gd#2348:失败曾被记住,于是此后每次停都拿回第一次的失败、再也不跑 taskkill —— 一次 5 s 超时
+   * 让适配器活了 22 小时,它的会话每次启动都报 stop_pending。根还活着,下一次停就再跑一次。
+   */
   let treeKill: Promise<void> | undefined;
   const killTree = (): Promise<void> => {
-    const pid = child.pid;
-    if (pid === undefined || hasExited()) return Promise.resolve();
+    if (hasExited()) return Promise.resolve();
     treeKill ??= taskkillTree(pid).catch((error: unknown) => {
       if (!hasExited() && processAlive(pid)) throw error;
-    });
+    }).finally(() => { treeKill = undefined; });
     return treeKill;
   };
 
@@ -106,46 +119,55 @@ export function spawnOwnedChild(
 
   let stopping: Promise<void> | undefined;
   const stop = async ({ graceMs = 2_000, killMs = 2_000 } = {}): Promise<void> => {
-    if (child.pid === undefined) return;
     if (windows) {
       await killTree();
       if (!(await settled(graceMs + killMs))) {
-        throw new Error(`process tree ${child.pid} still running ${graceMs + killMs}ms after taskkill`);
+        throw new Error(`process tree ${pid} still running ${graceMs + killMs}ms after taskkill`);
       }
       return;
     }
     signal('SIGTERM');
     if (await settled(graceMs)) return;
     signal('SIGKILL');
-    if (await settled(killMs)) return;
-    throw new Error(`${group ? 'process group' : 'process'} ${child.pid} still running after SIGTERM and SIGKILL`);
+    if (!(await settled(killMs))) throw new Error(`${group ? 'process group' : 'process'} ${pid} still running after SIGTERM and SIGKILL`);
   };
 
   return {
     child,
     kill(sig = 'SIGTERM') {
-      if (!windows) {
-        signal(sig);
-        return;
-      }
+      if (!windows) return signal(sig);
       killTree().catch((error: unknown) => onError(error as Error));
     },
     stop(stopOptions) {
-      stopping ??= stop(stopOptions);
+      // Shared while it runs; a stop that ended (stopped or failed) is not replayed: the next one looks again.
+      stopping ??= stop(stopOptions).finally(() => { stopping = undefined; });
       return stopping;
     },
   };
 }
 
 function taskkillTree(pid: number): Promise<void> {
-  // 按系统目录取绝对路径:PATH 上同名的别的东西不该被当成 taskkill。
-  const taskkill = path.win32.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe');
+  const taskkill = windowsSystemProgram('taskkill.exe');
   return new Promise((resolve, reject) => {
-    execFile(taskkill, ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 5_000 }, (error, _stdout, stderr) => {
-      if (error) reject(new Error(`taskkill /T /F ${pid} failed: ${error.message} ${String(stderr).trim()}`));
+    execFile(taskkill, ['/PID', String(pid), '/T', '/F'], { timeout: 5_000 }, (error, stdout, stderr) => {
+      if (error) reject(new Error(`taskkill /T /F ${pid} failed: ${taskkillFailure(error, stdout, stderr)}`));
       else resolve();
     });
   });
+}
+
+/**
+ * Why taskkill failed, in its own words: its exit code (or that our 5 s timeout killed it) and what it printed.
+ * `execFile`'s message alone ("Command failed: …") reads the same for a refusal and for a timeout.
+ */
+export function taskkillFailure(
+  error: { code?: unknown; killed?: boolean; signal?: unknown; status?: unknown },
+  stdout: unknown,
+  stderr: unknown,
+): string {
+  const exit = error.killed ? `timed out and was killed (${String(error.signal)})` : `exit ${String(error.code ?? error.status)}`;
+  const printed = [String(stdout ?? '').trim(), String(stderr ?? '').trim()].filter(Boolean).join(' | ');
+  return `${exit}; ${printed || 'printed nothing'}`;
 }
 
 /** 信号 0 只问存在与否(负 pid = 整组);EPERM = 存在但不归我们发信号。 */

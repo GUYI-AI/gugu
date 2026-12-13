@@ -1,6 +1,6 @@
 // spec session-injection「认领者是注册表,不是具名 import」:本文件拥有 live 认领者注册表与
 // owner 交接编排(prepare/promote/demote/restore)。编排对认领者只讲释放契约
-// (`unregisterAgent(id, onReleased?)` / `releaseAgentClaim(id)`),❌ 不按家分支、不具名 import
+// (`unregisterAgent(id, onReleased?)` / `releaseAgentClaim(id, preserveSessionId?)`),❌ 不按家分支、不具名 import
 // 任何一家 harness 的 adapter —— 加一家原生控制通道 = 它的 adapter 自己调 registerSessionpageDeliveryTarget,
 // 本文件零 diff。仅有的两个具名依赖是内核角色:`emdashAgentRegistry`(ACP 兼容 owner)与 local-session
 // (耐久离线 blocker,`sessionpage/local-session-delivery.ts` 的 ownership 事实)。
@@ -50,7 +50,7 @@ function liveDeliveryClaimants(): SessionpageDeliveryTarget[] {
 // ⚠️ 不另开一份同形的类型:`EmdashAgentRegistration` 本来就是这个 claim 句柄(它的字段注释写着
 // 「Delivery claimant handle」+「The conversation whose control channel this claimant owns」),
 // 两份必然漂。这里只给这个概念一个名字。
-export type SessionpageDeliveryClaim = EmdashAgentRegistration
+type SessionpageDeliveryClaim = EmdashAgentRegistration
 
 /** 各家 harness 自己的原生控制通道 —— 内核的两个角色按定义是占位,交接要交的就是它们。 */
 function nativeDeliveryClaimants(): SessionpageDeliveryTarget[] {
@@ -62,13 +62,13 @@ function nativeDeliveryClaimants(): SessionpageDeliveryTarget[] {
 /**
  * 这条 claim 的**原生控制通道**属主此刻是不是已经 live —— 本判断的唯一产地,交接与清场都只读它。
  *
- * `liveSessionIdByAgent` 报的是产品 conversation(@@@4629 那一格订下的口径),所以它正好是这把
+ * `boundSessionIdByAgent` 报的是产品 conversation(@@@4629 那一格订下的口径),所以它正好是这把
  * 钥匙的另一半:相等 ⇒ 认领这条 claim 的就是它自己。ACP 兼容 owner 与 local-session 离线
  * blocker 不算属主 —— 它们是等原生通道起来的占位,本来就该被交接掉。
  */
-export function nativeOwnerHoldsSessionpageDeliveryClaim(claim: SessionpageDeliveryClaim): boolean {
+function nativeOwnerHoldsSessionpageDeliveryClaim(claim: SessionpageDeliveryClaim): boolean {
   return nativeDeliveryClaimants()
-    .some((target) => target.liveSessionIdByAgent(claim.guguAgentUserId) === claim.sessionId)
+    .some((target) => target.boundSessionIdByAgent(claim.guguAgentUserId) === claim.sessionId)
 }
 
 // 内核角色在此登记;各 harness 的原生认领者(claude rendezvous / codex app-server / 未来新家)
@@ -82,8 +82,8 @@ registerSessionpageDeliveryTarget(localSessionDeliveryTarget)
  * The offline owner is installed first, so there is no owner=0 gap. Every live claimant with a
  * synchronous release point is then cleared; an async-release claimant (app-server 类) reaches this
  * function only as its own release callback, so its entry is already gone. Ordinary delivery
- * therefore remains pending/fail-loud and cannot fall through to gugu-native ACP; the destructive
- * reaper is the only caller that removes this claimant permanently.
+ * therefore remains pending/fail-loud and cannot fall through to gugu-native ACP; identity removal
+ * (releaseAgentLocalFootprint) is the only caller that removes this claimant permanently.
  */
 export function restoreSessionpageOfflineDeliveryOwner(
   blocker: EmdashAgentRegistration,
@@ -178,7 +178,7 @@ export async function prepareSessionpageDeliveryOwner(
       && !target.releaseAgentClaim
       && target.unregisterAgent,
   )
-  const holder = asyncClaimants.find((target) => target.liveSessionIdByAgent(agentUserId) !== null) ?? null
+  const holder = asyncClaimants.find((target) => target.boundSessionIdByAgent(agentUserId) !== null) ?? null
   if (!holder) installCompatibilityOwner()
   await Promise.all(asyncClaimants.map((target) =>
     target.unregisterAgent!(agentUserId, target === holder ? installCompatibilityOwner : undefined),
@@ -255,18 +255,18 @@ export async function runSessionpagePtyTeardownSteps({
  * 旧属主」与「清掉这条会话自己的属主」在调用点上完全同形(#5415 就是后者)。这条 claim 自己的原生
  * 属主不在释放面里;要连它一起清,那是删身份,走下面那个具名的破坏性边界。
  */
-export async function releaseSessionpageDeliveryClaimsExcept(claim: SessionpageDeliveryClaim): Promise<void> {
+async function releaseSessionpageDeliveryClaimsExcept(claim: SessionpageDeliveryClaim): Promise<void> {
   // 保住的只有「认领这条 claim 的原生通道」那一个 —— ACP 兼容 owner 即使记着同一条 conversation
   // 也照清:它是占位,交接要交的就是它。
   const ownersOfThisClaim = new Set(
     nativeDeliveryClaimants()
-      .filter((target) => target.liveSessionIdByAgent(claim.guguAgentUserId) === claim.sessionId),
+      .filter((target) => target.boundSessionIdByAgent(claim.guguAgentUserId) === claim.sessionId),
   )
   const pending: Array<void | Promise<void>> = []
   for (const target of liveDeliveryClaimants()) {
     if (ownersOfThisClaim.has(target)) continue
     // 同步释放点先清完,异步处置(app-server 类)再一起等 —— 与释放契约同序,不留跨 await 的旧认领。
-    if (target.releaseAgentClaim) target.releaseAgentClaim(claim.guguAgentUserId)
+    if (target.releaseAgentClaim) target.releaseAgentClaim(claim.guguAgentUserId, claim.sessionId)
     else if (target.unregisterAgent) pending.push(target.unregisterAgent(claim.guguAgentUserId))
   }
   await Promise.all(pending)

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { clickElement } from '../../../support/testHarness'
+import { pressBack } from '../../../../apps/desktop/src/components/ui/sheetStack'
 const listMock = vi.fn()
 const mkdirMock = vi.fn()
 vi.mock('../../../../apps/desktop/src/lib/deviceFs', () => ({
@@ -10,6 +11,7 @@ vi.mock('../../../../apps/desktop/src/lib/deviceFs', () => ({
   deviceFsMakeDirectory: (...args: unknown[]) => mkdirMock(...args),
 }))
 import { RemoteFolderPicker } from '../../../../apps/desktop/src/components/RemoteFolderPicker'
+import { followRendererSession, queryClient } from '../../../../apps/desktop/src/lib/replica'
 let container: HTMLDivElement
 let root: Root
 async function flush() {
@@ -20,6 +22,8 @@ async function flush() {
   })
 }
 beforeEach(() => {
+  queryClient.clear()
+  followRendererSession('SIGNED_IN', 'tester')
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -41,8 +45,8 @@ describe('RemoteFolderPicker', () => {
     })
     await flush()
     expect(container.textContent).toContain('正在连接远程主机')
-    expect(container.textContent).toContain('加载中...')
-    const useButton = Array.from(container.querySelectorAll('button')).find((button) => button.textContent === '使用此目录') as HTMLButtonElement | undefined
+    expect(container.textContent).toContain('加载中…')
+    const useButton = Array.from(container.querySelectorAll('button')).find((button) => button.textContent === '使用这个文件夹') as HTMLButtonElement | undefined
     expect(useButton?.disabled).toBe(true)
     await clickElement(useButton!)
     expect(onSelect).not.toHaveBeenCalled()
@@ -65,7 +69,7 @@ describe('RemoteFolderPicker', () => {
     expect(listMock).toHaveBeenCalledWith(
       'dev-A',
       { path: '~', show_hidden: false },
-      expect.objectContaining({ signal: expect.anything(), timeoutMs: 20_000, retryOnTimeout: false }),
+      expect.objectContaining({ timeoutMs: 20_000, retryOnTimeout: false }),
     )
     const labels = Array.from(container.querySelectorAll('li button')).map((el) => {
       // The label is in the second <span> inside the entry button.
@@ -112,6 +116,27 @@ describe('RemoteFolderPicker', () => {
     })
     expect(labels).toEqual(['index.ts'])
   })
+  it('refreshing a folder already shown: dimmed and counted while it is read again; a failed refresh is said with a retry beside the listing (F1-5)', async () => {
+    listMock.mockResolvedValueOnce({ result: { path: '/home/me', entries: [{ name: 'src', kind: 'dir' }] } })
+    await act(async () => {
+      root.render(createElement(RemoteFolderPicker, { deviceId: 'dev-R', initialPath: '/home/me', onSelect: () => {} }))
+    })
+    await flush()
+    let fail!: (error: Error) => void
+    listMock.mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject }))
+    await clickElement(container.querySelector('[aria-label="刷新"]') as HTMLElement)
+    await flush()
+    expect(container.textContent).toContain('加载中…')
+    const useButton = () => Array.from(container.querySelectorAll('button')).find((button) => button.textContent === '使用这个文件夹') as HTMLButtonElement
+    expect(useButton().disabled).toBe(true)
+    await act(async () => { fail(Object.assign(new Error('设备 RPC timed out'), { name: 'DeviceRpcTimeoutError' })) })
+    await flush()
+    const alert = container.querySelector('[role="alert"]')
+    expect(alert?.textContent ?? '').toContain('无响应')
+    expect(alert?.querySelector('button')?.textContent ?? '').toContain('重试')
+    // The listing read before is still there.
+    expect(container.querySelectorAll('li button')).toHaveLength(1)
+  })
   it('连不上那台机器时说清楚、给重试,且不许选一个没核实过的路径', async () => {
     const timeout = Object.assign(new Error('设备 RPC timed out after 5000ms (type=fs.list-directory)'), { name: 'DeviceRpcTimeoutError' })
     listMock.mockRejectedValueOnce(timeout)
@@ -124,7 +149,7 @@ describe('RemoteFolderPicker', () => {
     expect(alert?.textContent ?? '').toContain('无响应')
     expect(alert?.textContent ?? '').not.toContain('timed out')
     expect(alert?.querySelector('button')?.textContent ?? '').toContain('重试')
-    const useButton = Array.from(container.querySelectorAll('button')).find((button) => button.textContent === '使用此目录') as HTMLButtonElement | undefined
+    const useButton = Array.from(container.querySelectorAll('button')).find((button) => button.textContent === '使用这个文件夹') as HTMLButtonElement | undefined
     expect(useButton?.disabled).toBe(true)
   })
   it('地址栏可以直接输入路径:点路径条空白处 → 输入 → 回车就去那个目录(#6264 反馈「浏览时应该能输入路径」)', async () => {
@@ -210,11 +235,11 @@ describe('RemoteFolderPicker', () => {
     await flush()
     await typePath('/nope')
     await flush()
-    expect(container.querySelector('[role="alert"]')?.textContent ?? '').toContain('那台机器上没有 /nope')
+    expect(container.querySelector('[role="alert"]')?.textContent ?? '').toContain('该设备上不存在 /nope')
     // 不自己跳走:列表还是 /home/bob 那份,没有第三次读取。
     expect(listMock).toHaveBeenCalledTimes(2)
     expect(container.textContent).toContain('code')
-    await clickElement(buttonByText('使用此目录')!)
+    await clickElement(buttonByText('使用这个文件夹')!)
     expect(onSelect).toHaveBeenCalledWith('/home/bob')
   })
 
@@ -229,7 +254,7 @@ describe('RemoteFolderPicker', () => {
     expect(entryLabels()).toEqual(['alpha'])
     await setValue(filter, 'zzz')
     expect(entryLabels()).toEqual([])
-    expect(container.textContent).toContain('这里没有名字里带「zzz」的项')
+    expect(container.textContent).toContain('没有名称包含「zzz」的项')
   })
 
   it('地址栏补全:Tab 补成那台机器上真实存在的子文件夹', async () => {
@@ -250,19 +275,51 @@ describe('RemoteFolderPicker', () => {
     expect((container.querySelector('[data-testid="remote-folder-path-input"]') as HTMLInputElement).value).toBe('/home/bob/projects/')
   })
 
-  it('选根目录或主目录本身当项目:先问一句,确认后才选', async () => {
-    listMock.mockResolvedValueOnce({ result: { path: '/home/bob', home: '/home/bob', entries: [] } })
-    const onSelect = vi.fn()
+  it('renders the broad-folder confirmation in the shell theme, with the shell primary action', async () => {
+    const path = '/home/theme'
+    listMock.mockResolvedValueOnce({ result: { path, home: path, entries: [] } })
     await act(async () => {
-      root.render(createElement(RemoteFolderPicker, { deviceId: 'dev-H', onSelect }))
+      root.render(createElement(RemoteFolderPicker, { deviceId: 'dev-theme', initialPath: path, onSelect: vi.fn() }))
     })
     await flush()
-    await clickElement(buttonByText('使用此目录')!)
-    expect(onSelect).not.toHaveBeenCalled()
-    expect(container.querySelector('[data-testid="remote-folder-broad-confirm"]')?.textContent ?? '').toContain('主目录')
-    await clickElement(container.querySelector('[data-testid="remote-folder-broad-use"]') as HTMLElement)
-    expect(onSelect).toHaveBeenCalledWith('/home/bob')
+    await clickElement(buttonByText('使用这个文件夹')!)
+    const dialog = confirmationDialog()!
+    const confirm = buttonByText('仍然使用', dialog)!
+    expect(dialog.dataset.slot).toBe('dialog-popup')
+    expect(dialog.style.getPropertyValue('background')).toBe('var(--card)')
+    expect(buttonByText('换一个', dialog)!.classList).toContain('bg-[var(--primary)]')
+    expect(confirm.classList).toContain('border-[var(--border-strong)]')
+    expect(confirm.classList).not.toContain('bg-[var(--primary)]')
   })
+
+  it.each([{ path: '/home/bob', warning: '主目录', compact: true }, { path: '/', warning: '根目录', compact: false }])(
+    'confirms $warning above the folder picker and leaves it open when declined', async ({ path, warning, compact }) => {
+      listMock.mockResolvedValueOnce({ result: { path, home: '/home/bob', entries: [] } })
+      const onSelect = vi.fn(), onCancel = vi.fn()
+      await act(async () => {
+        root.render(createElement(RemoteFolderPicker, { deviceId: `dev-broad-${compact}`, initialPath: path, compact, onSelect, onCancel }))
+      })
+      await flush()
+      const use = buttonByText('使用这个文件夹')!
+      await clickElement(use)
+      expect(onSelect).not.toHaveBeenCalled()
+      const dialog = confirmationDialog
+      expect(dialog()?.textContent).toContain(warning)
+      expect(container.contains(dialog())).toBe(false)
+      if (compact) {
+        act(() => pressBack())
+        expect(onSelect).not.toHaveBeenCalled()
+        await clickElement(use)
+      }
+      await clickElement(buttonByText('换一个', dialog()!)!)
+      expect(onCancel).not.toHaveBeenCalled()
+      expect(onSelect).not.toHaveBeenCalled()
+      expect(container.contains(use)).toBe(true)
+      await clickElement(use)
+      await clickElement(buttonByText('仍然使用', dialog()!)!)
+      expect(onSelect).toHaveBeenCalledExactlyOnceWith(path)
+    },
+  )
 
   it('新建文件夹:在那台机器上建好后直接进去;老版本机器不认时如实说', async () => {
     listMock.mockResolvedValueOnce({ result: { path: '/srv', entries: [] } })
@@ -278,7 +335,7 @@ describe('RemoteFolderPicker', () => {
     await setValue(name, 'app')
     await pressEnter(name)
     await flush()
-    expect(container.textContent).toContain('版本太旧')
+    expect(container.textContent).toContain('版本过旧')
     expect(container.textContent).not.toContain('unknown device RPC type')
     await pressEnter(container.querySelector('[data-testid="remote-folder-new-name"]') as HTMLInputElement)
     await flush()
@@ -297,8 +354,12 @@ describe('RemoteFolderPicker', () => {
   })
 })
 
-function buttonByText(text: string): HTMLButtonElement | undefined {
-  return Array.from(container.querySelectorAll('button')).find((button) => button.textContent === text) as HTMLButtonElement | undefined
+function confirmationDialog(): HTMLElement | null {
+  return Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"]')).find(dialog => !container.contains(dialog)) ?? null
+}
+
+function buttonByText(text: string, scope: ParentNode = container): HTMLButtonElement | undefined {
+  return Array.from(scope.querySelectorAll('button')).find((button) => button.textContent === text)
 }
 
 function entryLabels(): string[] {

@@ -10,7 +10,7 @@ import {
 } from '@gugu/session-core/deps/runtime';
 import { clearResolvedPathCache } from '@main/core/sessions/impl/resolve-agent-executable';
 import { clearRuntimeVersionProbeCache } from '@main/core/agents/session-runtime-compatibility';
-import { resolveLocalAgentSpawnEnv } from '@main/core/agents/agent-run-context';
+import { resolveLocalAgentSpawnEnv } from '@main/core/agents/agent-spawn-env';
 import { LocalExecutionContext } from '@main/core/execution-context/local-execution-context';
 import { setGitExecutableOverride } from '@main/core/utils/exec';
 import { log } from '@main/lib/logger';
@@ -19,13 +19,13 @@ import { agentUpdateService } from './agent-update-service';
 import { hostDependencyLedgerFor, localManagedInstallDirs } from './host-dependency-ledger';
 import { createLocalInstallCommandRunner } from './install-runner';
 import { readManagedLauncherRelease } from './mise-installer';
-import { ensureUserBinDirsInPath } from '@main/utils/userEnv';
+import { ensureUserBinDirsInPath, refreshUserPath } from '@main/utils/userEnv';
 import { AGENT_DEPENDENCIES, getDependencyDescriptor } from './registry';
 
 type DesktopDependencyManager = HostDependencyManager<LocalExecutionContext>;
 
 const offeredAgentDependencies = AGENT_DEPENDENCIES.filter((dependency) =>
-  listPlugins().some((provider) => provider.metadata.id === (dependency.ownerId ?? dependency.id))
+  listPlugins().some((provider) => provider.metadata.id === dependency.id)
 );
 
 function syncGitExecutable(event: DependencyStatusUpdatedEvent): void {
@@ -89,10 +89,9 @@ export const localDependencyManager = new HostDependencyManager(localExecutionCo
   // 量一家 agent 的版本,用的就是它真跑起来时那份环境(#5702)。从前用的是通用外部工具环境 ——
   // 于是「面板上显示装没装 / 什么版本」和按下开始之后的那次运行,各在一个环境里,而且不报错。
   // 实测(2026-09-16 MBP):`<bin> --version` 跑的是选中那份,但读不到设置里为这一家填的变量。
-  // 伴随程序(#6335)跑起来就是属主那一家的某条腿 ⇒ 环境按属主算(`getPlugin('antigravity-cli')` 会抛)。
   resolveProbeEnv: (descriptor) =>
     descriptor.category === 'agent'
-      ? resolveLocalAgentSpawnEnv(descriptor.ownerId ?? descriptor.id)
+      ? resolveLocalAgentSpawnEnv(descriptor.id, 'version-probe')
       : Promise.resolve(undefined),
   // 不能执行的家(ACP 注册表那一形态,#6335):咕咕装的那份,版本读启动器上的发行标记。
   readManagedVersion: readManagedLauncherRelease,
@@ -130,9 +129,9 @@ async function agentPathsStillConsistent(manager: DesktopDependencyManager): Pro
   if (entry.inFlight) return entry.inFlight;
   if (Date.now() - entry.checkedAt < REVALIDATE_INTERVAL_MS) return true;
 
-  entry.inFlight = Promise.all(
-    offeredAgentDependencies.map((dependency) => revalidate.call(manager, dependency.id))
-  )
+  // The PATH check is a detection too: against the PATH as it is now, so a CLI installed elsewhere shows up.
+  entry.inFlight = refreshUserPath()
+    .then(() => Promise.all(offeredAgentDependencies.map((dependency) => revalidate.call(manager, dependency.id))))
     .then((consistent) => consistent.every(Boolean))
     .finally(() => {
       entry.checkedAt = Date.now();
@@ -150,6 +149,12 @@ export async function getDependencyManager(): Promise<DesktopDependencyManager> 
 export async function ensureAgentDependenciesProbed(
   manager: DesktopDependencyManager
 ): Promise<void> {
+  // Phase-one rows are not completed probes. Join the owner’s running inventory first.
+  const existing = agentProbePromises.get(manager);
+  if (existing) {
+    await existing;
+    return;
+  }
   if (offeredAgentDependencies.every((dependency) => manager.get(dependency.id) !== undefined)) {
     // A defined state is only a cache entry, not proof that the executable is
     // still on disk. Revalidate the cheap PATH presence bit so removing or
@@ -158,9 +163,10 @@ export async function ensureAgentDependenciesProbed(
     if (await agentPathsStillConsistent(manager)) return;
   }
 
-  const existing = agentProbePromises.get(manager);
-  if (existing) {
-    await existing;
+  // Another caller may have started the inventory while this caller awaited PATH validation.
+  const revalidated = agentProbePromises.get(manager);
+  if (revalidated) {
+    await revalidated;
     return;
   }
 

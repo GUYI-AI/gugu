@@ -62,6 +62,11 @@ export const acpStartInputSchema = z.object({
   sourceSessionId: z.string().optional(),
   /** Provider session to fork through ACP session/fork. Never persisted under conversationId. */
   forkFromProviderSessionId: z.string().optional(),
+  /**
+   * The persistent fork continues this same conversation and agent (a billing-route switch), not a new
+   * agent: no fork handoff, and the host's resume facts (no replay, turn numbering) apply as on a resume.
+   */
+  forkKeepsAgent: z.boolean().optional(),
   projectId: z.string(),
   providerId: z.string(),
   workspaceId: z.string(),
@@ -73,6 +78,7 @@ export const acpStartInputSchema = z.object({
   model: z.string().nullable(),
   /** Reasoning-effort level picked before the session existed; applied right after the model. */
   effort: z.string().nullable().optional(),
+  fastMode: z.boolean().optional(),
   /** Permission choice made before the ACP session exposed its provider-owned mode ids (咕咕的档位). */
   permissionMode: z.enum(GUGU_PERMISSION_MODES).optional(),
   initialQueue: z.array(promptInputSchema).optional(),
@@ -108,7 +114,8 @@ export const startSessionCommandSchema = z.object({ input: acpStartInputSchema }
 export const resumeSessionCommandSchema = z.object({
   input: acpStartInputSchema.extend({ providerSessionId: z.string() }),
 });
-export const stopSessionCommandSchema = z.object({ sessionId: z.string(), onlyIfIdle: z.boolean().optional() });
+// `forgetLost`: the engine session was replaced, so a lost record is dropped instead of kept for reconnect.
+export const stopSessionCommandSchema = z.object({ sessionId: z.string(), onlyIfIdle: z.boolean().optional(), forgetLost: z.boolean().optional() });
 export const sendPromptCommandSchema = z.object({
   sessionId: z.string(),
   prompt: promptInputSchema,
@@ -148,7 +155,10 @@ export const steerQueuedPromptCommandSchema = z.object({
   sessionId: z.string(),
   id: z.string(),
 });
-export const cancelTurnCommandSchema = z.object({ sessionId: z.string() });
+/** turnId: stop only that turn (`SessionState.activeTurnId` as the caller read it); once it ended there is nothing to stop. */
+export const cancelTurnCommandSchema = z.object({
+  sessionId: z.string(), turnId: z.string().optional(), personStop: z.literal(true).optional(),
+});
 /** #5117 停一个后台任务;`taskId` 是派发它那次调用的 tool_use id(或供应商的 task id)。 */
 export const stopBackgroundTaskCommandSchema = z.object({
   sessionId: z.string(),
@@ -156,7 +166,7 @@ export const stopBackgroundTaskCommandSchema = z.object({
 });
 export const setModelOptionCommandSchema = z.object({
   sessionId: z.string(),
-  dimension: z.enum(['model', 'effort']),
+  dimension: z.enum(['model', 'effort', 'fast']),
   value: z.string(),
 });
 export const setModeOptionCommandSchema = z.object({

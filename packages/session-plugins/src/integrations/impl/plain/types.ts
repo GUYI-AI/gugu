@@ -1,8 +1,3 @@
-import type {
-  PlainClient as PlainSdkClient,
-  SearchThreadsQuery,
-  ThreadModel,
-} from '@team-plain/graphql';
 import z from 'zod';
 import { credentialString } from '../../helpers/credentials';
 
@@ -12,12 +7,24 @@ export const plainCredentialsSchema = z.object({
 
 export type PlainCredentials = z.infer<typeof plainCredentialsSchema>;
 
-export type PlainClient = PlainSdkClient;
+/** The thread fields read from Plain's GraphQL API (`PLAIN_THREAD_FIELDS`). */
+export type PlainThread = {
+  id: string;
+  ref: string;
+  title: string;
+  description?: string | null;
+  previewText?: string | null;
+  priority: number;
+  status: string;
+  updatedAt: { iso8601: string };
+};
 
-export type PlainSearchThread =
-  SearchThreadsQuery['searchThreads']['edges'][number]['node']['thread'];
+export type PlainCustomer = {
+  fullName: string;
+  identities: Array<{ __typename: string; email?: string }>;
+};
 
-export type PlainThread = ThreadModel | PlainSearchThread;
+export type PlainThreadWithCustomer = PlainThread & { customer: PlainCustomer };
 
 export type PlainVerifiedConnection = {
   credentials: PlainCredentials;

@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import type { BaseModalProps } from '@renderer/lib/modal/modal-provider';
-import { mono } from '@renderer/lib/ui/assistant-ui/surfaces';
 import { Button } from '@renderer/lib/ui/button';
 import { ConfirmButton } from '@renderer/lib/ui/confirm-button';
 import { DialogContentArea, DialogFooter, DialogHeader, DialogTitle } from '@renderer/lib/ui/dialog';
@@ -10,6 +9,8 @@ import { Textarea } from '@renderer/lib/ui/textarea';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { cn } from '@renderer/utils/utils';
 import { libraryMcpConflict, parseLibraryMcpJson, type LibraryMcpParseResult, type LibraryMcpServer } from '@shared/mcp-library';
+
+const mono = 'font-mono text-tiny tracking-tight';
 
 type McpServerModalArgs = {
   /** 编辑这一台;不给 = 添加(一次可以粘几台)。 */

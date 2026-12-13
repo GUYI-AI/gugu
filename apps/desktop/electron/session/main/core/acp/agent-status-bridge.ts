@@ -5,9 +5,11 @@ import { z } from 'zod';
 import { agentHookService } from '@main/core/agent-hooks/agent-hook-service';
 import { learnHarnessConfigRoot } from '@main/core/agent-hooks/harness-config-roots';
 import { agentStatusWriter } from '@main/core/agent-status/agent-status-writer';
-import { isAppFocused } from '@main/core/agent-hooks/app-focus';
 import { log } from '@main/lib/logger';
 import { applyHarnessTitle } from '../sessions/renameSession';
+import { announceSessionModelChanged } from '../sessions/session-model-events';
+import { recordReportedSessionModel } from '../sessions/session-reported-model';
+import { observeSessionRecordLocation } from '../sessions/session-record-location';
 import { SessionActivityObserver } from '../activity/session-observation';
 import {
   applyContextUsageChange,
@@ -30,9 +32,12 @@ class AcpAgentStatusBridge {
    * 库只在第一次见到这条会话时读一次。会话停掉(摘要消失)就忘掉,下次起来重读。
    */
   private readonly recordedUsage = new Map<string, ContextReading | null>();
+  /** Per-session summary watchers (the session-life ACP leg reads its exit from these). */
+  private readonly watchers = new Map<string, Set<(summary: SessionSummary | undefined) => void>>();
   private processExitUnsubscribe: Unsubscribe | null = null;
   private replica: ReplicaState<SessionSummaryList> | null = null;
   private attaching = false;
+  private executionDisconnectedAt = 0;
   /** 接的过程中又起来了一个运行时:这一次接完,它若不是接上的那个,再接一次。 */
   private queuedRuntime: object | null = null;
   private spawnedUnsubscribe: Unsubscribe | null = null;
@@ -66,7 +71,7 @@ class AcpAgentStatusBridge {
       return;
     }
     void this.attach()
-      .catch((error) => {
+      .catch((error: unknown) => {
         // 不重试:下一个起来的运行时会再叫到这里(会话启动就会拉起它)。
         log.warn('ACP agent status bridge failed to attach; it attaches when the runtime next comes up', {
           error: String(error),
@@ -79,9 +84,27 @@ class AcpAgentStatusBridge {
       });
   }
 
+  /** Every later summary of this session; `undefined` = the runtime no longer lists it. */
+  watch(sessionId: string, listener: (summary: SessionSummary | undefined) => void): Unsubscribe {
+    let set = this.watchers.get(sessionId);
+    if (!set) this.watchers.set(sessionId, set = new Set());
+    set.add(listener);
+    return () => { set.delete(listener); if (!set.size) this.watchers.delete(sessionId); };
+  }
+
+  private notify(sessionId: string, summary: SessionSummary | undefined): void {
+    for (const listener of [...(this.watchers.get(sessionId) ?? [])]) listener(summary);
+  }
+
   /** 此刻运行时里的 ACP 会话摘要(按 conversationId),只读。闲置回收按它找「进程还在」的会话。 */
   current(): ReadonlyMap<string, SessionSummary> {
     return this.summaries;
+  }
+
+  /** Only the already-followed runtime, not the retained UI summaries across worker restart. */
+  currentLive(sessionId: string): SessionSummary | undefined {
+    const summary = this.replica?.current()[sessionId];
+    return summary && summary.updatedAt > this.executionDisconnectedAt ? summary : undefined;
   }
 
   private async attach(): Promise<void> {
@@ -91,8 +114,9 @@ class AcpAgentStatusBridge {
       this.detach();
       const handle = await initializeAcpRuntimeProcess();
       this.processExitUnsubscribe = handle.process.onExit((exit) => {
+        this.executionDisconnectedAt = Date.now();
         if (exit.willRestart) return;
-        void this.resetAll().catch((error) => {
+        void this.resetAll().catch((error: unknown) => {
           log.warn('ACP agent status bridge failed to reset statuses on disconnect', {
             error: String(error),
           });
@@ -135,10 +159,21 @@ class AcpAgentStatusBridge {
       if (summary.title && summary.title !== previous?.title) this.applyTitle(summary);
       // harness 报来的会话记录路径:与终端腿的 hook 走同一个入口,认出它实际用的配置目录(见 harness-config-roots)。
       if (summary.transcriptPath && summary.transcriptPath !== previous?.transcriptPath) {
+        this.recordLocation(summary);
         learnHarnessConfigRoot({ sessionId: summary.sessionId, providerId: summary.providerId, report: { transcript_path: summary.transcriptPath } });
       }
       this.applyContextUsage(summary);
       this.summaries.set(summary.sessionId, summary);
+      // #3938 A session the runtime now holds has options to name its model from; a harness may also switch on its own.
+      if (!previous || (summary.modelId ?? null) !== (previous.modelId ?? null) || summary.modelSource !== previous.modelSource) {
+        if (summary.modelId) {
+          void recordReportedSessionModel(summary.sessionId, summary.modelId, summary.modelSource).catch((error: unknown) => {
+            log.error('ACP agent status bridge failed to record the reported model', { sessionId: summary.sessionId, error: String(error) });
+          });
+        }
+        announceSessionModelChanged(summary.sessionId);
+      }
+      if (summary !== previous) this.notify(summary.sessionId, summary);
     }
 
     for (const [sessionId, summary] of [...this.summaries]) {
@@ -147,7 +182,13 @@ class AcpAgentStatusBridge {
       this.summaries.delete(sessionId);
       this.activity.forget(sessionId);
       this.recordedUsage.delete(sessionId);
+      this.notify(sessionId, undefined);
     }
+  }
+
+  private recordLocation(summary: SessionSummary): void {
+    if (!summary.providerSessionId || !summary.transcriptPath) return;
+    observeSessionRecordLocation(summary.sessionId, summary.providerId, summary.providerSessionId, summary.transcriptPath);
   }
 
   /**
@@ -171,17 +212,15 @@ class AcpAgentStatusBridge {
    * 显式命名的会话不动,首轮兜底与 harness 上一次的名会被盖掉。
    */
   private applyTitle(summary: SessionSummary): void {
-    try {
-      applyHarnessTitle(summary.sessionId, summary.title ?? '');
-    } catch (error) {
+    void applyHarnessTitle(summary.sessionId, summary.title ?? '').catch((error: unknown) => {
       log.warn('ACP agent status bridge failed to apply the harness session title', {
         sessionId: summary.sessionId,
         error: String(error),
       });
-    }
+    });
   }
 
-  /** 一轮落定时把最后那份上下文读数记进会话记录,换了模型就作废 —— 判据在 `contextUsageChange`。 */
+  /** 一轮落定时把最后那份上下文读数记进会话记录(换了模型不作废,新模型报了读数再覆盖)—— 判据在 `contextUsageChange`。 */
   private applyContextUsage(summary: SessionSummary): void {
     try {
       const { sessionId } = summary;
@@ -190,7 +229,7 @@ class AcpAgentStatusBridge {
         : readRecordedContextUsage(sessionId);
       const change = contextUsageChange(recorded, summary);
       // 影子记**判过的结论**,不论写没写成(行没了 / 不是通用模式):❌ 下一份摘要再判一遍、再撞一次库。
-      this.recordedUsage.set(sessionId, change ? (change.kind === 'write' ? change.reading : null) : recorded);
+      this.recordedUsage.set(sessionId, change ? change.reading : recorded);
       if (change) applyContextUsageChange(sessionId, change);
     } catch (error) {
       log.warn('ACP agent status bridge failed to record the session context usage', {
@@ -203,19 +242,12 @@ class AcpAgentStatusBridge {
   private applyActions(actions: AcpAgentStatusAction[]): void {
     for (const action of actions) {
       if (action.kind === 'event') {
-        agentHookService.emitAgentEvent(action.event, isAppFocused());
+        agentHookService.emitAgentEvent(action.event);
       } else {
-        void agentStatusWriter
-          .interrupt({
-            sessionId: action.sessionId,
-            projectId: action.projectId,
-          })
-          .catch((error) => {
-            log.warn('ACP agent status bridge failed to reset session status', {
-              sessionId: action.sessionId,
-              error: String(error),
-            });
-          });
+        const { sessionId, projectId } = action;
+        void agentStatusWriter.interrupt({ sessionId, projectId }).catch((error: unknown) => {
+          log.warn('ACP agent status bridge failed to reset session status', { sessionId, error: String(error) });
+        });
       }
     }
   }
@@ -224,14 +256,7 @@ class AcpAgentStatusBridge {
     const summaries = [...this.summaries.values()];
     this.summaries.clear();
     this.recordedUsage.clear();
-    await Promise.all(
-      summaries.map((summary) =>
-        agentStatusWriter.interrupt({
-          sessionId: summary.sessionId,
-          projectId: summary.projectId,
-        })
-      )
-    );
+    await Promise.all(summaries.map(({ sessionId, projectId }) => agentStatusWriter.interrupt({ sessionId, projectId })));
   }
 }
 

@@ -34,60 +34,12 @@ import { noopLogger } from '@gugu/session-shared/logger';
 import { createScope } from '@gugu/session-wire/util';
 import { type Mock, vi } from 'vitest';
 import { awaitPending } from '../../../../tests/support/awaitFact';
-import type { AgentTerminalHooks } from './agent-ports/terminal-manager';
 import type { AcpRuntime } from './runtime/runtime';
 import { SessionCell } from './session/cell';
 import type { AcpRuntimeDeps, AcpStartInput } from './runtime/types';
 
-/**
- * Creates recording terminal hooks.
- * `emitted(field)` returns all objects emitted via that method.
- */
-export function createRecordingListener() {
-  const terminalCreated: {
-    sessionId: string;
-    terminalId: string;
-    command: string;
-    args: string[];
-    cwd: string;
-  }[] = [];
-  const terminalOutput: {
-    sessionId: string;
-    terminalId: string;
-    chunk: string;
-    truncated: boolean;
-  }[] = [];
-  const terminalExit: {
-    sessionId: string;
-    terminalId: string;
-    exitStatus: AcpTerminalExit;
-  }[] = [];
-  const terminalReleased: { sessionId: string; terminalId: string }[] = [];
-
-  const listener: AgentTerminalHooks = {
-    onTerminalCreated: (e) => terminalCreated.push(e),
-    onTerminalOutput: (e) => terminalOutput.push(e),
-    onTerminalExit: (e) => terminalExit.push(e),
-    onTerminalReleased: (e) => terminalReleased.push(e),
-  };
-
-  return {
-    listener,
-    terminalCreated,
-    terminalOutput,
-    terminalExit,
-    terminalReleased,
-    clear() {
-      terminalCreated.length = 0;
-      terminalOutput.length = 0;
-      terminalExit.length = 0;
-      terminalReleased.length = 0;
-    },
-  };
-}
-
 /** The agent-side methods the runtime calls through the connection. */
-export type FakeAcpAgentMethod =
+type FakeAcpAgentMethod =
   | 'initialize'
   | 'newSession'
   | 'loadSession'
@@ -124,6 +76,7 @@ export class FakeAcpAgent implements AcpAgentApi {
   });
   newSession: Mock = vi.fn().mockResolvedValue({ sessionId: 'session-1' });
   loadSession: Mock = vi.fn().mockResolvedValue({});
+  resumeSession: Mock = vi.fn().mockResolvedValue({});
   unstable_forkSession: Mock = vi.fn().mockResolvedValue({ sessionId: 'forked-session' });
   closeSession: Mock = vi.fn().mockResolvedValue({});
   cancel: Mock = vi.fn().mockResolvedValue({});
@@ -143,31 +96,18 @@ export class FakeAcpAgent implements AcpAgentApi {
     connect: (_io, toClient) => {
       if (this.nativeState) {
         const observed = this.observed();
-        // As connectStdioAcpV2: a native receipt that misses its admission deadline is cancelled and rejected.
         const api = new Proxy(observed, { get: (target, property) => property === 'steer'
           // As connectStdioAcpV2: native steering is the negotiated `_session/steering` request.
           ? async (params: PromptRequest) => (await target.extMethod!('_session/steering', { ...params,
             _meta: { steering: { idleBehavior: 'promptRequired', delivery: 'next' } } })).outcome as 'injected' | 'promptRequired'
-          : property !== 'prompt' ? Reflect.get(target, property)
-          : (params: PromptRequest, dispatch?: Parameters<AcpAgentApi['prompt']>[1]) => {
-            const receipt = target.prompt(params, dispatch);
-            const timeoutMs = dispatch?.admissionTimeoutMs;
-            if (timeoutMs === undefined) return receipt;
-            let timer: ReturnType<typeof setTimeout> | undefined;
-            return Promise.race([receipt, new Promise<never>((_resolve, reject) => {
-              timer = setTimeout(() => {
-                void target.cancel({ sessionId: params.sessionId });
-                reject(Object.assign(new Error(`Native prompt admission timed out after ${timeoutMs}ms`), { code: 'prompt_admission_timeout' }));
-              }, timeoutMs);
-            })]).finally(() => clearTimeout(timer));
-          } });
+          : Reflect.get(target, property) });
         this.capturedClient = toClient(api);
         return api;
       }
       const boundary = createRequestActivity(this.observed() as never, params => client.sessionEvent(params));
       const client: AcpClient = toClient(boundary.agent);
       // Provider events reach the client through the v1 ingress, as connectStdioAcp delivers them.
-      this.capturedClient = { ...client, sessionEvent: (params) => { boundary.observe(params.sessionId, params.event); client.sessionEvent(params); } };
+      this.capturedClient = { ...client, sessionEvent: (params) => { boundary.observe(params.sessionId); client.sessionEvent(params); } };
       return boundary.agent;
     },
   };
@@ -274,7 +214,7 @@ export class FakeAcpTerminalProcess extends EventEmitter implements AcpTerminalP
   }
 }
 
-export class FakeAcpProcessHandle extends EventEmitter implements AcpProcessHandle {
+class FakeAcpProcessHandle extends EventEmitter implements AcpProcessHandle {
   readonly stdin = new PassThrough();
   readonly stdout = new PassThrough();
   readonly stderr = new PassThrough();
@@ -282,6 +222,8 @@ export class FakeAcpProcessHandle extends EventEmitter implements AcpProcessHand
   /** 假 handle 背后没有真进程 ⇒ 明确 null,❌ 不编一个假 pid。 */
   readonly pid: number | null = null;
   readonly kill = vi.fn<(signal?: NodeJS.Signals) => void>((signal = 'SIGTERM') => this.emitExit(null, signal));
+  /** Stops the way `kill` does: the fake exits on the signal. A test makes it refuse with `mockRejectedValueOnce`. */
+  readonly stop = vi.fn<() => Promise<void>>(async () => { this.kill('SIGTERM'); });
   /**
    * @@@5405 假 handle 背后没有真树 ⇒ 默认报 0,但它是**可观察**的:退出边必须先收树再把
    * 「进程没了」报出去,而那条顺序只有在能看见这次调用发生在哪一步之前时才判得出来。
@@ -312,9 +254,8 @@ export class FakeAcpProcessHandle extends EventEmitter implements AcpProcessHand
 }
 
 // Alias for backward compat.
-export { FakeAcpProcessHandle as FakeChildProcess };
 
-export const fakeAcpFs: AcpFs = {
+const fakeAcpFs: AcpFs = {
   readFile: vi.fn().mockResolvedValue(''),
   writeFile: vi.fn().mockResolvedValue(undefined),
   mkdir: vi.fn().mockResolvedValue(undefined),
@@ -386,7 +327,7 @@ export class FakeAcpProcessHost implements AcpProcessHost {
   }
 }
 
-export class FakePtyProcess implements PtyProcess {
+class FakePtyProcess implements PtyProcess {
   readonly write = vi.fn<(data: string) => void>();
   readonly resize = vi.fn<(cols: number, rows: number) => void>();
   readonly kill = vi.fn<() => void>();
@@ -410,7 +351,7 @@ export class FakePtyProcess implements PtyProcess {
   }
 }
 
-export class FakePtySpawner implements PtySpawner {
+class FakePtySpawner implements PtySpawner {
   readonly specs: PtySpawnSpec[] = [];
   readonly processes: FakePtyProcess[] = [];
 
@@ -431,6 +372,8 @@ type AcpHarnessOptions = Partial<AcpRuntimeDeps> & {
   /** 该家自己声明的原生档 ↔ 咕咕四档对应表。不给 = 没声明表,整条路退回按 id 猜。 */
   autoApproveModes?: ProviderPermissionModeMap;
   bundleAutonomy?: 'native' | 'per-surface-acp' | 'none';
+  /** 该家声明的三维实时设置;不给 = 三维都走 ACP setter(`TEST_LIVE_SETTINGS`)。 */
+  liveSettings?: LiveSettingsCapability;
   /** agent 自己报状态:它讲 ACP v2(initialize 答 `protocolVersion: 2`)。 */
   nativeState?: boolean;
 };
@@ -441,21 +384,18 @@ const TEST_LIVE_SETTINGS: LiveSettingsCapability = {
   model: {
     channel: 'acp-config-option',
     ack: 'ack',
-    busy: 'queue-next-turn',
     reloadRequired: false,
     recovery: 'none',
   },
   permission: {
     channel: 'acp-config-option',
     ack: 'ack',
-    busy: 'queue-next-turn',
     reloadRequired: false,
     recovery: 'none',
   },
   effort: {
     channel: 'acp-config-option',
     ack: 'ack',
-    busy: 'queue-next-turn',
     reloadRequired: false,
     recovery: 'none',
   },
@@ -471,6 +411,7 @@ export function testPluginHost(
     /** 该家的 `sessionBundle.units.autonomy` 是否由会话包自己兑现（spawn 时物化）。
      *  `per-surface-acp` = grok 的真实形状：per-surface，只有 acp 那条 native。 */
     bundleAutonomy?: 'native' | 'per-surface-acp' | 'none';
+    liveSettings?: LiveSettingsCapability;
   } = {}
 ): AgentPluginHost {
   const providerId = options.providerId ?? 'claude';
@@ -487,9 +428,9 @@ export function testPluginHost(
       acp: options.acpBehavior
         ? {
             kind: 'supported',
-            liveSettings: TEST_LIVE_SETTINGS,
+            liveSettings: options.liveSettings ?? TEST_LIVE_SETTINGS,
           }
-        : { kind: 'none', liveSettings: TEST_LIVE_SETTINGS },
+        : { kind: 'none', liveSettings: options.liveSettings ?? TEST_LIVE_SETTINGS },
       autoApprove: {
         // 缺省不声明权限阶梯:运行时对每个输入都解析出显式档(#7366),假 agent 又不报档位 ——
         // 不声明就没有档要下发。给了档位表(`autoApproveModes`)或显式 `autoApprove: 'supported'` 才算声明。
@@ -573,6 +514,7 @@ export function makeAcpHarness(options: AcpHarnessOptions = {}) {
     autoApprove,
     autoApproveModes,
     bundleAutonomy,
+    liveSettings,
     nativeState,
     ...depOverrides
   } = options;
@@ -601,6 +543,7 @@ export function makeAcpHarness(options: AcpHarnessOptions = {}) {
         autoApprove,
         autoApproveModes,
         bundleAutonomy,
+        liveSettings,
         authProvider: authProvider ?? {
           name: 'Claude Code',
           auth: { kind: 'none' },
@@ -707,11 +650,13 @@ export function makeStartInput(
     cwd: '/tmp/workspace',
     providerSessionId: null,
     model: null,
+    // The host always resolves the recorded tier before the runtime sees the input (runtime-process/host.ts).
+    permissionMode: 'edit',
     runContext: {
       cli: { kind: 'resolved', path: '/usr/local/bin/claude' },
       env: { HOME: '/home/test', PATH: '/bin' },
       configRootEnv: {},
-      selfUpdateEnv: {},
+      pinnedEnv: {},
       extraArgs: [],
     },
     ...overrides,
@@ -725,11 +670,10 @@ export function makeStartInput(
 export function requestActivityCell(
   agent: FakeAcpAgent,
   deps: Omit<ConstructorParameters<typeof SessionCell>[0], 'agent'>,
-  options: { interruptAtToolBoundary?: boolean } = {},
 ): SessionCell {
-  const boundary = createRequestActivity(agent.observed() as never, ({ event }) => cell.push(event), options);
+  const boundary = createRequestActivity(agent.observed() as never, ({ event }) => cell.push(event));
   const cell = new SessionCell({ ...deps, agent: boundary.agent });
   const push = cell.push.bind(cell);
-  cell.push = (event) => { boundary.observe(deps.acpSessionId, event); push(event); };
+  cell.push = (event, submitted) => { boundary.observe(deps.acpSessionId); push(event, submitted); };
   return cell;
 }

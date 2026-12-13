@@ -1,3 +1,5 @@
+import { testAttachmentUploads } from '../../../support/attachmentUploadHost'
+import { readFileSync } from 'node:fs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { RuntimeAuthExpiredError, type RuntimeAuthProvider } from '@gugu/core'
 import type { GuguMcpContext } from '../../../../apps/desktop/electron/acp-engine-utils'
@@ -24,7 +26,6 @@ vi.mock('../../../../apps/desktop/electron/engine-launch', () => ({
 
 vi.mock('../../../../apps/desktop/electron/supabase', () => ({
   // #5331 供给链改走 Chromium 连接池;单测里没有 electron,留 undefined ⇒ 退回全局 fetch。
-  electronFetch: undefined,
   makeIdentityClient: (accessToken: string) => {
     mocks.identityTokens.push(accessToken)
     return {
@@ -81,8 +82,8 @@ const deepConsumers = [
   {
     name: 'new MCP bridge',
     run: async (context: AcpEngineRuntimeContext) => {
-      await buildSocialBridge(context, 'agent-b', null, {
-        host: recordingMcpHost,
+      await buildSocialBridge(context, 'agent-b', {
+        host: recordingMcpHost, attachments: testAttachmentUploads(),
         grantKey: 'native:b',
       })
       return lastMcpToken()
@@ -97,14 +98,35 @@ beforeEach(() => {
 })
 
 describe('host-scoped task runtime credentials (#1755 slice 1)', () => {
+  it('every ACP and PTY bridge receives the same device attachment host: one builder, used by all three', () => {
+    const terminalHost = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage-pty-start.ts', import.meta.url), 'utf8')
+    // The session page MCP injector (chat session and side-chat fork) lives beside main.ts.
+    const injector = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage-mcp-injector.ts', import.meta.url), 'utf8')
+    const files = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage/desktop-file-host.ts', import.meta.url), 'utf8')
+    const builder = files.match(/^ {2}(?:function |const )sessionSocialBridge\b[\s\S]*?^ {2}\}\)?$/m)?.[0]
+    expect(builder).toMatch(/attachments:\s*attachmentUploads\b/)
+    // The chat session, its side-chat fork and the terminal session: each bridge is the builder's, none a copy of its own.
+    expect([...injector.matchAll(/socialBridgeDeps:\s*\{\s*\.\.\.sessionSocialBridge\(/g)]).toHaveLength(2)
+    expect(terminalHost).toMatch(/socialBridge\(info, host\)\s*\{[^}]*return sessionSocialBridge\(/)
+  })
+
+  it('rejects a bridge without its attachment host before granting tools', async () => {
+    await expect(buildSocialBridge(fixedContext('A'), 'agent-a', {
+      host: recordingMcpHost, grantKey: 'missing-uploads',
+      // @ts-expect-error Exercise a malformed runtime dependency as well as the required type.
+      attachments: undefined,
+    })).rejects.toThrow('Device attachment upload host is required')
+    expect(mocks.mcpContexts).toEqual([])
+  })
+
   it('A/B interleaving keeps engine, identity, and MCP on their own provider', async () => {
     const A = fixedContext('A')
     const B = fixedContext('B')
 
     await buildAgentIdentityBootstrap(A, 'agent-a')
     await buildAgentIdentityBootstrap(B, 'agent-b')
-    await buildSocialBridge(A, 'agent-a', null, { host: recordingMcpHost, grantKey: 'native:a' })
-    await buildSocialBridge(B, 'agent-b', null, { host: recordingMcpHost, grantKey: 'native:b' })
+    await buildSocialBridge(A, 'agent-a', { host: recordingMcpHost, attachments: testAttachmentUploads(), grantKey: 'native:a' })
+    await buildSocialBridge(B, 'agent-b', { host: recordingMcpHost, attachments: testAttachmentUploads(), grantKey: 'native:b' })
 
     expect(mocks.identityTokens).toEqual(['A_TOKEN', 'B_TOKEN'])
     await expect(Promise.all(mocks.mcpContexts.map((context) => {

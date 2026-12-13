@@ -19,7 +19,7 @@ import { usePtyPaneResize } from './use-pty-pane-resize';
 
 // ── Context interface ─────────────────────────────────────────────────────────
 
-export interface PaneSizingContextValue {
+interface PaneSizingContextValue {
   /**
    * Observable box: the current cols/rows computed by the per-pane controller.
    * Mounted terminals subscribe to this to resize their xterm grid without

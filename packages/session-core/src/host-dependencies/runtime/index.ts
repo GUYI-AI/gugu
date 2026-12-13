@@ -31,7 +31,6 @@ export {
   type DependencyId,
   type DependencyInstallError,
   type DependencyInstallResult,
-  type DependencyProbeOptions,
   type DependencyState,
   type DependencyStatus,
   type DependencyStatusMap,
@@ -60,12 +59,17 @@ export {
   type HostDependencyManagerOptions,
   type InstallCommandRunner,
 } from './host-dependency-manager';
+export { installSourceIntent } from './install-source-intent';
+export type { InstallSourceIntent, InstallCommandOutcome } from './types';
 export {
+  isDesktopAppExecutable,
+  MAC_DEVELOPER_TOOL_STUBS,
   resolveAllCommandPaths,
   resolveCommandPath,
   resolveRealpath,
   runVersionProbe,
-  versionLineOf,
+  versionProbeArgs,
+  versionTextOf,
   withProbeSwitches,
 } from './probe';
 export {
@@ -73,13 +77,4 @@ export {
   parseHarnessRuntimeVersion,
   type HarnessRuntimeIdentity,
 } from './harness-runtime-diagnostics';
-export {
-  agentProgramFor,
-  agentProgramsOf,
-  authProgramRole,
-  buildDescriptorFromProvider,
-  buildDescriptorsFromProvider,
-  type AgentProgram,
-  type AgentProgramPart,
-  type AgentProgramRole,
-} from '../descriptor-from-provider';
+export { buildDescriptorFromProvider } from '../descriptor-from-provider';

@@ -8,7 +8,7 @@
  *
  * 推理档也是**逐模型**的目录事实(`billing.platform_models.reasoning_efforts`,#6447):glm-5.3 只认
  * low/high/max,claude-opus-5 到 max。交给 codex 之前收窄到 codex 自己的词表(`CODEX_EFFORT_OPTIONS`):
- * 目录的取值来自 models.dev,一个 codex 不认识的档名会让它拒掉整份 catalog。
+ * 目录的取值是模型规格(人在中台填;models.dev ❌ 来源,只是中台里的参考),一个 codex 不认识的档名会让它拒掉整份 catalog。
  * 目录没有这条事实(null)与目录说没有这根轴(`[]`)对 codex 是同一件事 —— 这个模型不给档位;
  * ❌ 不拿一张全局表替它编(那正是 #6447 修掉的东西)。
  */

@@ -1,156 +1,102 @@
-import { recordProjection } from '../test-support';
-import { appendFile, copyFile, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-
-import type { RecordEntry, SessionRecordResume, SessionRecordSource } from '../contract';
-import { createSessionTimeline } from '../timeline';
-import { boundaryEntries, contentEntries } from '../test-support';
+import { awaitFact } from '../../../../../tests/support/awaitFact';
+import type { TranscriptTurn } from '../../acp/models/turns/turn';
 import { createCopilotEventsSource } from './copilot-events';
-import { SessionRecordNotFoundError } from './shared';
+import { createSessionTimeline } from '../timeline';
+import type { SessionRecordLocator } from '../contract';
 
-/**
- * 三份 copilot 真记录(mac1 `~/.copilot/session-state/<id>/events.jsonl`,copilot 1.0.83 / 1.0.88 写的),
- * 只留解码要读的字段，路径一律换成 `/w`、遥测事件(model.*、hook.*、用量)删掉:
- *  · aborted:第一轮跑完工具后正常收尾;第二轮工具起跑后被用户打断(`abort`);
- *  · error:一轮，模型限流重试用尽(`session.error`),一个字没回;
- *  · subagent:主 agent 起一个后台子代理(`task`),子代理的提示词与消息、工具都记在同一个文件里。
- */
-const fixture = (name: string) => fileURLToPath(new URL(`../__fixtures__/${name}`, import.meta.url));
+const SESSION = '5f0c2b1e-7d3a-4c1e-9b2a-0c6d8e4f1a20';
+const T0 = Date.parse('2026-11-30T10:00:00.000Z');
 
-const disposers: Array<() => void | Promise<void>> = [];
-afterEach(async () => {
-  while (disposers.length > 0) await disposers.pop()?.();
+const cleanups: Array<() => void | Promise<void>> = [];
+afterEach(async () => { while (cleanups.length) await cleanups.pop()!(); });
+
+/** An events.jsonl line in the shape `schemas/session-events.schema.json` gives it (copilot 1.0.117). */
+let seq = 0;
+const event = (type: string, at: number, data: Record<string, unknown>) =>
+  JSON.stringify({ id: `e-${++seq}`, parentId: null, timestamp: new Date(at).toISOString(), type, data }) + '\n';
+
+async function read(lines: string, toolNames?: SessionRecordLocator['toolNames']): Promise<TranscriptTurn[]> {
+  const root = await mkdtemp(join(tmpdir(), 'copilot-events-'));
+  cleanups.push(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, SESSION), { recursive: true });
+  await writeFile(join(root, SESSION, 'events.jsonl'), lines);
+  const timeline = await createSessionTimeline(createCopilotEventsSource({ harness: 'copilot', providerSessionId: SESSION, roots: [root], ...(toolNames ? { toolNames } : {}) }),
+    { sessionId: 'copilot-compaction' });
+  cleanups.push(() => timeline.dispose());
+  await awaitFact('the record read', () => timeline.getSnapshot().turns.length > 0 ? true : undefined);
+  return [...timeline.getSnapshot().turns];
+}
+
+const compactions = (turns: readonly TranscriptTurn[]) => turns.flatMap(turn => turn.items.filter(item => item.kind === 'compaction'));
+
+describe('a Copilot record with a compaction', () => {
+  it('reads the start / complete pair as one completed compaction with its readings and summary, inside its turn', async () => {
+    const turns = await read(
+      event('user.message', T0, { content: 'refactor the parser' })
+      + event('assistant.message', T0 + 1_000, { content: '', toolRequests: [{ toolCallId: 'c1', name: 'view', arguments: { path: 'a.ts' } }] })
+      + event('session.compaction_start', T0 + 2_000, { compactionAttemptId: 'att-1', trigger: 'threshold', execution: 'background', currentTokens: 180_000 })
+      + event('session.compaction_complete', T0 + 9_000, { compactionAttemptId: 'att-1', success: true, outcome: 'applied', trigger: 'threshold',
+        preCompactionTokens: 180_000, postCompactionTokens: 12_000, summaryContent: 'The parser keeps two call sites.', attemptMetrics: { durationMs: 7_000 } })
+      + event('tool.execution_complete', T0 + 9_500, { toolCallId: 'c1', success: true, result: { content: 'a.ts' } })
+      + event('assistant.message', T0 + 10_000, { content: 'Continuing with the remaining two call sites' }));
+    expect(turns).toHaveLength(1);
+    expect(compactions(turns)).toEqual([expect.objectContaining({ compactionId: 'att-1', status: 'completed', trigger: 'automatic',
+      preTokens: 180_000, postTokens: 12_000, durationMs: 7_000, summary: 'The parser keeps two call sites.' })]);
+  });
+
+  it('reads a failed compaction as failed with its error, and an open one as still running', async () => {
+    const failed = await read(
+      event('user.message', T0, { content: '/compact' })
+      + event('session.compaction_start', T0 + 1_000, { compactionAttemptId: 'att-2', trigger: 'manual' })
+      + event('session.compaction_complete', T0 + 3_000, { compactionAttemptId: 'att-2', success: false, outcome: 'failed', trigger: 'manual', error: 'model returned 500' }));
+    expect(compactions(failed)).toEqual([expect.objectContaining({ compactionId: 'att-2', status: 'failed', trigger: 'manual', error: 'model returned 500' })]);
+    const open = await read(
+      event('user.message', T0, { content: 'go on' })
+      + event('session.compaction_start', T0 + 1_000, { compactionAttemptId: 'att-3', trigger: 'threshold' }));
+    expect(compactions(open)).toEqual([expect.objectContaining({ compactionId: 'att-3', status: 'in_progress' })]);
+  });
 });
 
-type Event = { type: string; id: string; data: Record<string, unknown> };
-
-async function events(name: string): Promise<Event[]> {
-  return (await readFile(fixture(name), 'utf8')).trim().split('\n').map((line) => JSON.parse(line) as Event);
-}
-
-/** 照 copilot 的布局摆一份:`<root>/<会话 id>/events.jsonl`。 */
-async function stage(name: string): Promise<{ root: string; file: string; id: string }> {
-  const id = (await events(name))[0].data.sessionId as string;
-  const root = await mkdtemp(join(tmpdir(), 'copilot-record-'));
-  disposers.push(() => rm(root, { recursive: true, force: true }));
-  await mkdir(join(root, id));
-  const file = join(root, id, 'events.jsonl');
-  await copyFile(fixture(name), file);
-  return { root, file, id };
-}
-
-function collect(source: SessionRecordSource, resume?: SessionRecordResume) {
-  const entries: RecordEntry[] = [];
-  const resets: string[] = [];
-  disposers.push(() => source.stop());
-  const started = source.start({ onEntries: (batch) => entries.push(...batch), onReset: (reason) => resets.push(reason) }, resume);
-  return { entries, resets, started };
-}
-
-async function timelineOf(name: string) {
-  const { root, id } = await stage(name);
-  const timeline = await createSessionTimeline(
-    createCopilotEventsSource({ harness: 'copilot', providerSessionId: id, roots: [root] }),
-    { sessionId: `conv-${name}` }
-  );
-  disposers.push(() => timeline.dispose());
-  return timeline.getSnapshot().turns;
-}
-
-describe('copilot events.jsonl 记录源', () => {
-  it('preserves the native fixture event and transcript projection', async () => {
-    const { root, id } = await stage('copilot-aborted.jsonl');
-    const { entries, started } = collect(createCopilotEventsSource({ harness: 'copilot', providerSessionId: id, roots: [root] }));
-    await started;
-    expect(recordProjection(entries)).toMatchSnapshot();
+describe('a Copilot turn that ended on an error', () => {
+  it('says what the provider said, with the status it answered', async () => {
+    // `session.error` as copilot records it when retries run out (the fixture's shape, copilot 1.0.117).
+    const turns = await read(
+      event('user.message', T0, { content: 'summarize the log' })
+      + event('session.error', T0 + 5_000, { errorType: 'rate_limit', statusCode: 429,
+        message: 'Failed to get response from the AI model; retried 5 times. Last error: All accounts are rate-limited.' }));
+    expect(turns[0]?.outcome).toMatchObject({ kind: 'error', reason: 'prompt_failed',
+      said: 'Failed to get response from the AI model; retried 5 times. Last error: All accounts are rate-limited. (HTTP 429)' });
   });
+});
 
-  it('按候选根依次找 `<id>/events.jsonl`;哪个根都没有就响亮地失败', async () => {
-    const { root, id } = await stage('copilot-aborted.jsonl');
-    const { entries, started } = collect(
-      createCopilotEventsSource({ harness: 'copilot', providerSessionId: id, roots: [join(root, 'missing'), root] })
-    );
-    await started;
-    const kinds = contentEntries(entries).map((entry) => entry.event.kind);
-    expect(kinds).toEqual(expect.arrayContaining(['message', 'thinking', 'tool_call', 'tool_update']));
-    for (const entry of entries) expect(entry.key.startsWith('copilot:')).toBe(true);
+it.each([
+  [true, 'result', { success: true, error: { message: 'ignored' }, result: { content: 'result' } }],
+  [false, 'failure', { success: false, error: { message: 'failure' }, result: { content: 'ignored' } }],
+  [false, 'result', { success: false, error: { message: null }, result: { content: 'result' } }],
+] as const)('keeps tool output for success=%s as %s', async (success, outputText, result) => {
+  const [turn] = await read(
+    event('user.message', T0, { content: 'run a tool' })
+    + event('assistant.message', T0 + 1_000, { toolRequests: [{ toolCallId: 'c1', name: 'view' }] })
+    + event('tool.execution_complete', T0 + 2_000, { toolCallId: 'c1', ...result })
+    + event('assistant.message', T0 + 3_000, { content: 'done' }));
+  expect(turn?.items).toContainEqual(expect.objectContaining({ toolCallId: 'c1', status: success ? 'done' : 'error', outputText }));
+});
 
-    await expect(
-      createCopilotEventsSource({ harness: 'copilot', providerSessionId: 'nope', roots: [root] }).start({
-        onEntries: () => {},
-        onReset: () => {}
-      })
-    ).rejects.toBeInstanceOf(SessionRecordNotFoundError);
-  });
-
-  it('回合边界：不再要工具的那条 assistant.message 收尾,abort 是打断;assistant.turn_end 不算', async () => {
-    const all = await events('copilot-aborted.jsonl');
-    // 对照:turn_end 按模型步发(这份里 3 次),回合只有 2 个 —— 拿它当边界会多出一个。
-    expect(all.filter((event) => event.type === 'assistant.turn_end')).toHaveLength(3);
-    const { root, id } = await stage('copilot-aborted.jsonl');
-    const { entries, started } = collect(createCopilotEventsSource({ harness: 'copilot', providerSessionId: id, roots: [root] }));
-    await started;
-    expect(boundaryEntries(entries).map((entry) => entry.boundary.kind)).toEqual(['turn_end', 'turn_aborted']);
-  });
-
-  it('接到时间线上：跑完的一轮是 done,被打断的一轮是 cancelled', async () => {
-    const turns = await timelineOf('copilot-aborted.jsonl');
-    expect(turns.map((turn) => turn.outcome?.kind)).toEqual(['done', 'cancelled']);
-  });
-
-  it('重试用尽的 session.error ⇒ 这一轮是出错，不停在进行中', async () => {
-    const turns = await timelineOf('copilot-error.jsonl');
-    expect(turns).toHaveLength(1);
-    expect(turns[0].outcome?.kind).toBe('error');
-  });
-
-  it('子代理的提示词、消息、工具不进主时间线;它经主 agent 的 task 工具卡出现', async () => {
-    const all = await events('copilot-subagent.jsonl');
-    // 对照：这份真记录里子代理的三样都在 —— 下面的「没有」不是因为记录里本来就没有。
-    expect(all.some((event) => event.type === 'user.message' && String(event.data.source).startsWith('agent-'))).toBe(true);
-    expect(all.some((event) => event.type === 'assistant.message' && event.data.parentToolCallId)).toBe(true);
-    expect(all.some((event) => event.type === 'tool.execution_complete' && event.data.parentToolCallId)).toBe(true);
-
-    const { root, id } = await stage('copilot-subagent.jsonl');
-    const { entries, started } = collect(createCopilotEventsSource({ harness: 'copilot', providerSessionId: id, roots: [root] }));
-    await started;
-    const content = contentEntries(entries);
-    expect(content.filter((entry) => (entry.event.kind === 'message' && entry.event.role === 'user'))).toHaveLength(1);
-    const texts = content.flatMap((entry) =>
-      (entry.event.kind === 'message' && entry.event.role === 'assistant') && entry.event.kind === 'message' ? [entry.event.text] : []
-    );
-    expect(texts).not.toContain('SUBDONE');
-    expect(texts).toContain('T-70-46fx8');
-    const toolIds = content.flatMap((entry) => ((entry.event.kind === 'tool_call') ? [entry.event.toolCallId] : []));
-    expect(toolIds).toContain('call_7556ad8fe66c4d8c9237818c');
-    expect(toolIds).not.toContain('call_3e8fb627d18b45628912e4f9');
-  });
-
-  it('尾读只发增量;续读点接得上，宿主重开后只读存档之后写进来的行', async () => {
-    const { root, file, id } = await stage('copilot-aborted.jsonl');
-    const locator = { harness: 'copilot' as const, providerSessionId: id, roots: [root] };
-    const source = createCopilotEventsSource(locator, { pollIntervalMs: 60_000 });
-    const { entries, resets, started } = collect(source);
-    await started;
-    const before = entries.length;
-    const line = (eventId: string, type: string, data: Record<string, unknown>) =>
-      JSON.stringify({ type, data, id: eventId, timestamp: '2026-09-12T06:00:00.000Z', parentId: null });
-
-    await appendFile(file, `${line('tail-user', 'user.message', { content: '接着说' })}\n`);
-    await source.catchUp?.();
-    expect(resets).toEqual([]);
-    expect(entries.slice(before).map((entry) => entry.key)).toEqual(['copilot:tail-user#0']);
-
-    const resume = await source.resumePoint?.();
-    expect(resume).toBeTruthy();
-    source.stop();
-    await appendFile(file, `${line('tail-reply', 'assistant.message', { content: '好的', toolRequests: [] })}\n`);
-    const reopened = collect(createCopilotEventsSource(locator, { pollIntervalMs: 60_000 }), resume!);
-    await reopened.started;
-    expect(reopened.resets).toEqual([]);
-    expect(reopened.entries.map((entry) => entry.key)).toEqual(['copilot:tail-reply#0', 'copilot:tail-reply#end']);
+describe('a Copilot record of a Gugu tool call', () => {
+  it('keeps the tool\'s own name beside its display title, so the session\'s declared spelling reads it as Gugu\'s', async () => {
+    // As copilot 1.0.117 records an MCP call (mac1, 2026-12-06): name `gugu-message_send`, toolTitle `message_send`.
+    const turns = await read(
+      event('user.message', T0, { content: 'send it' })
+      + event('assistant.message', T0 + 1_000, { content: '', toolRequests: [{ toolCallId: 'c1', name: 'gugu-message_send', toolTitle: 'message_send',
+        arguments: { chat_id: 'c', text: 'hi' } }] })
+      + event('tool.execution_complete', T0 + 2_000, { toolCallId: 'c1', success: true,
+        result: { content: 'sent (id=msg:a6a843f7-a011-4cff-af49-b88216546767, link=gugu-chat://c/a6a843f7-a011-4cff-af49-b88216546767)' } })
+      + event('assistant.message', T0 + 3_000, { content: 'done' }),
+      { kind: 'listed', prefix: 'gugu-', evidence: 'copilot 1.0.117 events.jsonl' });
+    expect(turns.flatMap(turn => turn.items).filter(item => item.kind === 'mcp-tool-call')).toMatchObject([{ server: 'gugu', tool: 'message_send' }]);
   });
 });

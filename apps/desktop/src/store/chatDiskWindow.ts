@@ -1,7 +1,21 @@
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { mergeMessagesById } from '@gugu/core/shared/ui/messageListModels'
-import { readMessageWindow, type AccountImRepository } from '../lib/imRepository'
+import type { AccountImRepository } from '../lib/imRepository'
 import { trimToMessageWindow } from './chatMessageWindow'
+import { messageWindow, publishMessageWindows } from '../lib/messageWindows'
+import type { ChatWindowCache } from './chatWindowCache'
+
+/** What the message store commits (messageIngest) reaches every viewport, conversations not open yet included. */
+export function bindMessageWindows(accountId: string, cache: ChatWindowCache): void {
+  publishMessageWindows(accountId, (chatId, rows, deletedIds, behind) => {
+    if (!rows) cache.delete(chatId)
+    else if (!deletedIds) {
+      if (behind) cache.leaveBehind(chatId, behind)
+      cache.set(chatId, rows)
+    }
+    else if (cache.rows(chatId).some(row => deletedIds.includes(row.id))) cache.update(chatId, previous => previous.filter(row => !deletedIds.includes(row.id)))
+  })
+}
 
 /**
  * 盘上(L2)的消息窗 → 这条会话现在就能画的行。盘读是同步的:仓库开着时,点开一条会话的**同一帧**
@@ -9,14 +23,14 @@ import { trimToMessageWindow } from './chatMessageWindow'
  *
  * - 按 chat_id 过滤 + 裁到窗口(防串会话,与内存缓存同一契约)。
  * - 内存里只有未落定的乐观行(outbox)不算已缓存:与盘上的窗合并。
- * - 内存里已有落定行 ⇒ null:更新的网络数据优先,迟到的盘读不许覆盖它。
+ * - L1 已有落定行时不回灌迟到的盘窗;账号新消息由上面的提交订阅推入同一 L1。
  */
-export function paintableDiskWindow(repository: AccountImRepository, chatId: string, live: MessageItem[] | undefined): { rows: MessageItem[]; hasMoreOlder: boolean } | null {
-  if (live?.some((message) => message.seq >= 0)) return null
-  const cached = readMessageWindow(repository, chatId)
-  const rows = cached ? trimToMessageWindow(cached.messages.filter((message) => message.chat_id === chatId)) : []
-  if (!cached || rows.length === 0) return null
-  return { rows: trimToMessageWindow(mergeMessagesById(live ?? [], rows, chatId)), hasMoreOlder: cached.hasMoreOlder }
+function paintableDiskWindow(repository: AccountImRepository, chatId: string, live: MessageItem[] | undefined): { rows: MessageItem[]; hasMoreOlder: boolean } | null {
+  if (live?.some(message => message.seq >= 0)) return null
+  const local = messageWindow(repository.accountId, chatId) ?? []
+  const rows = trimToMessageWindow(local.filter((message) => message.chat_id === chatId))
+  if (rows.length === 0) return null
+  return { rows: trimToMessageWindow(mergeMessagesById(live ?? [], rows, chatId)), hasMoreOlder: (local[0]?.seq ?? 1) > 1 }
 }
 
 /** 盘上的窗能画就写进内存缓存(同一份判定),返回写进去的那份;画不了返回 null、缓存不动。 */

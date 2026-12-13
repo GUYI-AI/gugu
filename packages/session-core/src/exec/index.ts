@@ -9,12 +9,14 @@ export { execInProcessGroup, type ProcessGroupExecOptions } from './process-grou
 export { spawnOwnedChild, type OwnedChild, type OwnedChildOptions } from './owned-child';
 export {
   diskFileStamp,
+  cmdShimArgs,
   diskWindowsShimReader,
-  escapeCmdCommand,
-  escapeCmdShimArgument,
+  findWindowsCommandPaths,
   planDirectSpawn,
-  resolveWindowsHandoffExecutable,
+  planShellLine,
+  resolveWindowsHandoffLaunch,
   type DirectSpawnPlan,
+  type WindowsHandoffLaunch,
   type WindowsHandoffOptions,
   type WindowsLauncherOverrides,
 } from './windows-launcher';

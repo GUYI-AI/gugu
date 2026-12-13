@@ -2,50 +2,37 @@ import type { DeviceActionsSummary } from '../deviceActions'
 import type { AgentType } from '@gugu/core/agentTypes'
 import type { AgentStatusView } from '../agentStatus'
 import type { CloudComputerPresence, DeviceHostInfo } from './deviceHost'
-import type { DeviceProject } from './deviceProject'
-import type { AgentFailureReason } from '../agentQuotaReason'
+import type { SystemNotice } from '../ui/systemNotice'
+import type { FileMetadata } from '../fileResolver'
 export type { AgentType } from '@gugu/core/agentTypes'
 
 // @@@1514 channel 概念已抹除(collapse 进 group)：公开 agent 好友会话原是独立 'channel' kind，
 // 因其本就多成员 + owner/admin/member 角色 + 共用 group_agent_states(结构即 group)而并入 group。
-// 'ai' = 本机自己的 agent 1:1 会话，与 channel 无关，保留。
 // @@@5856 'topic' = 话题：从一条已有消息长出来的独立工作线，有自己的成员名单（product spec）。
 // 它在会话列表里**缩进挂在来源那条线底下**，❌ 不占一行平级的会话——source_chat_id 既是溯源指针也是归属。
-export type ChatKind = 'dm' | 'group' | 'ai' | 'topic'
+export type ChatKind = 'dm' | 'group' | 'topic'
 export type ChatStatus = 'active' | 'stopped' | 'paused' | 'archived'
 export type MessageContentType = 'text' | 'card' | 'system' | 'attachment' | 'widget'
 export type MessageDeliveryStatus = 'delivered' | 'read'
 export type GroupMemberType = 'human' | 'agent'
 export type NotificationLevel = 'all' | 'important' | 'none'
 
-// @@@group-avatar-tile — 群头像组合的一格。产品对「群的脸」只有一个定义：显式群头像原样投影，
-// 从未设过则由成员组合表达（presets 不变量）。每格必须带**稳定 id**——它既是 key 也是该成员没上传
-// 头像时生成默认脸的 seed；姓名永不当 seed。所有渲染群头像的 surface 都喂这一种结构。
-export type GroupAvatarMember = {
-  id: string
-  name: string
-  avatar: string | null
-}
+/** A message position in a conversation's main line. */
+export type ChatMessagePosition = { message_id: string; seq: number }
 
-export type ChatUnreadLocator = {
-  stream_id: string
-  stream_kind: 'main' | 'thread'
-  thread_root_id: string | null
-  message_id: string | null
-  message_seq: number | null
-  unread_count: number
-  /**
-   * 未读里叫到你的条数:点名你、@all,或回复你说的那条(服务端 list_unread_locators.addressed_count)。手动标未读算 1。
-   * 缺 = 后端早于 gugu-supabase#73,或这一行是那之前的版本落的盘:按全部未读算(unreadForYou)。
-   */
-  addressed_count?: number
-  cursor_seq: number
-  version: number
-  is_marked_unread: boolean
+export type ChatCallPreview = ChatMessagePosition & {
+  chat_id: string
+  created_at: string
+  preview: string
+  is_sticker?: boolean
 }
 
 export interface ChatItem {
   id: string
+  native_personal_activity_at?: string | null
+  native_personal_activity_revision?: string
+  /** Hidden on this device (chatModels.applyConversationHides); never from the server. */
+  hidden?: boolean
   public_id?: number | null
   kind: ChatKind
   status: ChatStatus
@@ -54,27 +41,34 @@ export interface ChatItem {
   /** Private group display name owned by the signed-in account. */
   alias?: string | null
   avatar?: string | null
-  member_user_ids?: string[]
   name: string
   // @@@2264 会话排序的 canonical activity 投影底座:无消息的会话以创建时刻参与排序(chatActivityAt),
   // 必填 —— 每个构造点都得给出,排序键永不缺失。
   created_at: string
   last_message_at: string | null
   last_message_preview: string | null
-  /** The last message is an agent's failure row: the list says this reason in the viewer's language, not the preview. */
-  last_message_failure?: AgentFailureReason | null
-  unread_count: number
-  /** The server-owned stream/message locator for the first unread projection. */
-  unread_locator?: ChatUnreadLocator | null
+  last_message_is_sticker?: boolean
+  /** The last message is a system row with a marker: the list says it in the viewer's language, not as stored. */
+  last_message_notice?: SystemNotice | null
+  /** The last message is several files sent at once (#2581): the list says how many, in the viewer's language. */
+  last_message_send_group_size?: number | null
+  /** The first unread message after my read position (delivery contract §2); null = nothing unread. */
+  first_unread: ChatMessagePosition | null
+  /**
+   * The unread messages that call on me: in a room, naming me, @all or a reply to what I said; in a dm every
+   * message from the other side.
+   */
+  calls: number
+  /** The first unread message that names me, @all or replies to me (in any kind); opening lands here. */
+  first_call: ChatMessagePosition | null
+  /** Latest unread explicit call in this stream. Older cached rows acquire it on refresh. */
+  latest_call?: ChatCallPreview | null
   pinned_message_id: string | null
   last_read_seq: number
-  /** Durable manual-unread bit from this member's read-state row. */
-  is_marked_unread?: boolean
-  /** Monotonic version selecting the whole {cursor, manual mark, unread projection} tuple. */
-  read_state_version?: number
-  member_updated_at?: string | null
   next_message_seq: number
   is_pinned?: boolean
+  /** My seat's settings version: pin and mute are as of it; a local pin or mute is held until a row reaches it. */
+  settings_version?: number
   is_muted?: boolean
   notification_level?: NotificationLevel
   /** 我在这条线里的角色(chat_members.role);只有投影装配的群 / 话题行带它。 */
@@ -98,6 +92,13 @@ export interface TopicSummary {
   is_participant: boolean
 }
 
+/**
+ * Why the server kept a message but refused it to one addressed agent: its task was archived (it can be restored), or its
+ * identity was removed (it cannot). The server may add reasons before this client knows them: any other string is still a
+ * refusal of a message that IS in the chat, shown as plain "not delivered" — never a send failure (#2383).
+ */
+export type MessageDeliveryRefusalReason = 'agent_archived' | 'identity_removed' | (string & Record<never, never>)
+
 export interface MessageItem {
   id: string
   chat_id: string
@@ -108,32 +109,65 @@ export interface MessageItem {
   is_whisper?: boolean
   // App 用 gugu.dispatch 以人的名义发的那一行:App 的 id(= manifest id);其余 null(#6835)。
   via_app?: string | null
+  /** #3934 a group webhook posted this row (sender_user_id is null): the webhook's id and its current name. */
+  via_webhook?: string | null
+  via_webhook_name?: string | null
   /** Public AI-sent marker; the source identity is visible only to the human sender. */
   sent_by_agent?: boolean
   agent_sender?: { id: string | null; name: string } | null
-  /** #7290 附件消息指向群文件夹的条目与版本(新式附件;老式的字节在正文的 [URL] 里)。条目删了 ⇒ item 为 null、正文还在。 */
+  /** The conversation's event number of this message's latest change, as the server read it (absent on local drafts). */
+  ev?: number
+  /** #7290 附件消息指向群文件夹的条目(新式附件;老式的字节在正文的 [URL] 里)。条目删了 ⇒ item 为 null、正文还在。 */
   file_item_id?: string | null
-  file_version?: number | null
   /** #7290 悄悄话的附件:不进群文件夹,直接指字节;能读这条消息的人才签得到链接。 */
   file_blob_id?: string | null
+  /** Presentation only, set explicitly by the attachment writer. Older rows have no marker. */
+  is_sticker?: boolean
+  /** A file an agent handed its owner in the task timeline (an owner notification): it stays in that session's folder on
+   * the session's machine and is read the way that session's timeline reads it. `session_id`: filled in by the host. */
+  session_file?: { path: string; sha256: string; session_id?: string | null } | null
+  /** Authorized pinned-file display metadata; original reads still use the file resolver. */
+  file_metadata?: FileMetadata | null
+  /**
+   * The image's pixel size as this reader knows it: measured when it was picked to send, else as the file's metadata last
+   * named it. A row whose metadata the server left unresolved (a channel row written by a server job) keeps it, so the
+   * places drawn for the image never change (mergeMessageState).
+   */
+  image_dimensions?: { width: number; height: number }
+  /** #2581 Files sent at once: the rows of one send share this id and are one message on screen. */
+  send_group_id?: string | null
+  /** #2581 How many files that send holds (2–10), so a reader knows when it has them all. */
+  send_group_size?: number | null
+  /** Comments sent beside the words (a page, an HTML file, a diff): drawn as cards; agents read their promptText. */
+  annotations?: import('../turnAnnotations').TurnAnnotation[] | null
   seq: number
   content: string | null
+  /** The row is in the conversation but a field could not be read: why. It keeps its place behind a placeholder; the reason goes to the log and the error summary, not to the screen. */
+  unreadable?: string
   content_type: MessageContentType
   reply_to_message_id: string | null
   reply_to_sender_user_id?: string | null
   reply_to_content?: string | null
   retracted_at: string | null
   created_at: string
-  reactions: ReactionGroup[]
+  /** Absent = a body-only row (messages_view has no reactions); it does not speak for the reactions already known. */
+  reactions?: ReactionGroup[]
   is_mine: boolean
   delivered: boolean
   delivery_status: MessageDeliveryStatus | null
   // @@@per-message-read (#598) - user_ids of recipients that have read THIS message (from message_deliveries
   // 'read' rows), independent of the monotonic last_read_seq watermark. Drives precise directed read receipts.
   readers?: string[]
-  delivery_blocks?: Array<{ agent_user_id: string; reason: 'agent_archived' }>
-  local_send_state?: 'sending' | 'failed' | 'unknown' | null
+  delivery_blocks?: Array<{ agent_user_id: string; reason: MessageDeliveryRefusalReason }>
+  local_send_state?: 'sending' | 'failed' | null
   local_send_error?: string | null
+  local_send_retryable?: boolean
+  /** Sender-device timeline position, retained locally after a resend; seq stays authoritative for delivery and reads. */
+  /** Sender-device place of this file in its send (0-based), kept after confirmation: the album keeps one order while its rows confirm. */
+  local_send_index?: number
+  local_timeline?: { afterSeq: number; createdAt: string }
+  /** A new-agent card drawn from its send before the host writes it (@@@pending-agent-card); the host's row of this id takes over; its harness when known. */
+  local_agent_card?: true | string
   forwarded_from_message_id?: string | null
   // @@@threads (#957) — 非空 = 此消息是某话题(thread_root_id 指向的 root)下的回复；
   // 主时间线过滤掉这些(不刷屏主线)、thread 视图按 root 聚合。root 消息本身 thread_root_id 为 null。
@@ -146,8 +180,8 @@ export interface MessageItem {
   edited_at?: string | null
 }
 
-/** queued = persisted, but an agent it wakes has not taken it yet (shared/ui/systemNotice.ts queuedMessageIds). */
-export type MessageSendState = 'sending' | 'queued' | 'sent' | 'delivered' | 'read' | 'failed' | 'unknown'
+/** The whole message's state. That no running instance holds one agent it wakes is that agent's own fact (shared/ui/systemNotice.ts deliveryWaits), said beside the bubble and in the read list. */
+export type MessageSendState = 'sending' | 'sent' | 'delivered' | 'read' | 'failed'
 
 export interface ReactionGroup {
   emoji: string
@@ -155,8 +189,6 @@ export interface ReactionGroup {
   my_reaction: boolean
 }
 
-export type GroupTaskStatus = 'proposal' | 'todo' | 'running' | 'review' | 'done' | 'cancelled'
-export type GroupTaskPriority = 'P1' | 'P2' | 'P3'
 export type AgentAccountStatus = 'active' | 'removed'
 export type AgentDesiredStatus = 'online' | 'offline'
 export type AgentRuntimeStatus = 'starting' | 'online' | 'offline'
@@ -167,22 +199,13 @@ export type AgentActivityStatus = 'idle' | 'running'
  * pending(spec agent-status)。「进程在不在内存」不让用户感知:没有活 runtime 但可达 = idle,会话正在起 = working。
  * 它是 `presentAgentStatus` 的输出折出来的(`displayStatusOf`),❌ 另有推导;文案与颜色读完整的 presentation。
  */
-export type AgentDisplayStatus = 'pending' | 'idle' | 'working' | 'parked' | 'needs_user' | 'offline' | 'archived' | 'removed' | 'error'
+export type AgentDisplayStatus = 'pending' | 'starting' | 'resuming' | 'idle' | 'working' | 'parked' | 'needs_user' | 'offline' | 'archived' | 'removed' | 'error'
 export type AgentConversationActivityStatus =
   | Extract<AgentRuntimeStatus, 'starting'>
   | AgentActivityStatus
 export type GroupMemberRole = 'owner' | 'admin' | 'member'
 export type GroupMemberRoleInput = GroupMemberRole
 export type DeviceStatus = 'online' | 'offline'
-
-export interface GroupSchedulerState {
-  chat_id: string
-  paused: boolean
-  queue_count: number
-  blocked_count: number
-  summary: string | null
-  updated_at: string
-}
 
 export interface GroupMemberItem {
   id: string
@@ -192,6 +215,10 @@ export interface GroupMemberItem {
 }
 
 export interface GroupChatSettings {
+  my_role: GroupMemberRole | null
+  can_manage: boolean
+  can_dissolve: boolean
+  can_archive_topic: boolean
   id: string
   public_id?: number | null
   creator_user_id: string | null
@@ -211,8 +238,6 @@ export interface GroupChatSettings {
   agent_join_approval: boolean
   // @@@group-join-mode (#1018 step3 #858) — open(直接加入) / approval(需审批) / invite_only(仅邀请)
   join_mode: GroupJoinMode
-  // @@@hide-history (#1018 step4 #860) — 开启后仅对此后入群者隐藏加入前历史（future-only）
-  hide_history: boolean
   // @@@group-avatar (#1164 G1) — 群头像公共 URL（chats.avatar_url）；null = 未设，回落首字母占位。
   avatar_url: string | null
   // @@@1175 — 群主 opt-in「公开到广场」：true 才进 Explore 公开群发现（按名称/简介/创建者可被搜到）。默认 false=私有。
@@ -252,8 +277,6 @@ export interface UpdateGroupChatSettingsInput {
   invite_link_enabled?: boolean
   agent_join_approval?: boolean
   join_mode?: GroupJoinMode
-  // @@@hide-history (#1018 step4 #860) — 切换 future-only 历史门控
-  hide_history?: boolean
   // @@@1175 — 切换「公开到广场」（Explore 公开群发现 opt-in）
   is_discoverable?: boolean
   // @@@5856 改这条线自己的 agent 数量线；null = 交回去继承。DB 触发器会当场按新线过一遍。
@@ -297,12 +320,6 @@ export interface Device {
    */
   session_digest?: DeviceSessionSummary[]
   /**
-   * #113 账号上记着的这台机器上的项目与文件夹(identity.device_projects,那台机器自己写)。这台机器离线时,
-   * 各端照这一份列它的项目与文件夹。缺席 = 这一端还没读到过账号上的那份(由用到的地方说「读不到」);
-   * 读到了而那台机器没记过项目 = 空列表。
-   */
-  projects?: DeviceProject[]
-  /**
    * #7199 这一行是这个账号的云电脑时,它此刻的样子(休眠中 / 正在唤醒 / 运行中)。库里没有这一列:客户端按云电脑管家
    * 的 /state 补上(管家给的 deviceId 认是哪一行)。睡着时 `is_online` 照实为 false,但 ❌ 按离线处理 —— 见
    * `deviceAcceptsWork`。不是云电脑 = 缺席。
@@ -312,9 +329,11 @@ export interface Device {
 
 /** 摘要里的一条会话。只有状态，没有正文 —— 「内容不在手机落库」那条边界没有放开。 */
 export interface DeviceSessionSummary {
-  nativeInputVersion?: 1
+  nativeInputVersion?: 1 | 2
+  /** Client identity survives host queue admission and provider transcript IDs. */
+  nativeInputIdentity?: true
+  nativeInputSteering?: true
   runtime?: 'acp' | 'pty' | 'unknown'
-  nativeUnreadCount?: number
   conversationId: string
   projectId: string
   projectName: string
@@ -332,8 +351,12 @@ export interface DeviceSessionSummary {
    * 手机端见到 undefined 画中性态，❌ 不补默认值冒充事实。
    */
   isPinned?: boolean
+  /** #2548 固定到左侧栏(桌面左侧栏另有一行);同上,缺席 = 老宿主不报。 */
+  isPinnedToSidebar?: boolean
   unseen?: boolean
   parentConversationId?: string | null
+  /** The originating group, topic or DM. Null confirms no birth chat. Older hosts omit it. */
+  bornInChatId?: string | null
   /**
    * 这条会话的 agent(`identity.users.id`,不带 `user:` 前缀;没有身份 = null)。#7199 才加:机器离线时
    * 任务区也要认得出哪条是个人助理自己的(它不进任务区)。缺席 = 老宿主不报,❌ 当成「没有 agent」。
@@ -356,7 +379,7 @@ export interface DeviceCapabilities extends Partial<DeviceHostInfo> {
   actions?: DeviceActionsSummary
 }
 
-export type GuguSettingsScope = 'user' | `device:${string}` | `chat:${string}`
+export type GuguSettingsScope = 'user' | 'prompts' | `device:${string}` | `chat:${string}`
 
 export interface GuguSettingsRow {
   scope: GuguSettingsScope
@@ -364,7 +387,7 @@ export interface GuguSettingsRow {
   updated_at: string
 }
 
-export type DeviceCommandStatus = 'pending' | 'running' | 'done' | 'error'
+type DeviceCommandStatus = 'pending' | 'running' | 'done' | 'error'
 
 export interface DeviceCommand {
   id: string
@@ -379,7 +402,7 @@ export interface CreateAgentOnDeviceResult {
   chatId: string
 }
 
-export type AgentRuntimeType = 'terminal' | 'powershell'
+type AgentRuntimeType = 'terminal' | 'powershell'
 
 export interface CreateAgentOptions {
   /** Death-bind: every agent is created on exactly one device. */
@@ -418,57 +441,15 @@ export interface AgentConversationActivity {
 // ❌ 不要再加第三档:再加之前先说得出它与这两档在**行为**上的区别。
 export type ListenMode = 'passive' | 'active'
 export const LISTEN_MODES: ListenMode[] = ['passive', 'active']
-export function isListenMode(v: unknown): v is ListenMode {
-  return v === 'passive' || v === 'active'
-}
 
 export interface GroupAgentItem extends GroupMemberItem {
-  client: string | null
-  model_source: string | null
-  tools: string[]
-  permission_scope: string | null
-  current_task_id: string | null
-  current_task_title: string | null
-  last_action: string | null
-  last_active_at: string | null
   // #857 Listen Mode：默认 active（新成员），存量 passive。
   listen_mode: ListenMode
 }
 
-export interface GroupTaskItem {
-  id: string
-  chat_id: string
-  title: string
-  status: GroupTaskStatus
-  owner_agent_user_id: string | null
-  reviewer_agent_user_id: string | null
-  priority: GroupTaskPriority
-  progress: number
-  last_scheduler_summary: string | null
-  sort_order: number
-  created_at: string
-  updated_at: string
-}
-
-export interface GroupOutputItem {
-  id: string
-  chat_id: string
-  task_id: string | null
-  name: string
-  file_type: string | null
-  asset_id: string | null
-  url: string | null
-  produced_by_user_id: string | null
-  size_label: string | null
-  created_at: string
-}
-
 export interface GroupCollabSnapshot {
-  scheduler: GroupSchedulerState
   humans: GroupMemberItem[]
   agents: GroupAgentItem[]
-  tasks: GroupTaskItem[]
-  outputs: GroupOutputItem[]
 }
 
 // @@@group-announcements (#986) — 群公告 posted by owner/admin in a group chat.

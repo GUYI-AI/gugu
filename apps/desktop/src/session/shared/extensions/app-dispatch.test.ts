@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { parseMarkdown } from '@gugu/session-shared/markdown/dialect';
 
 /**
  * `gugu.dispatch` (15, owner 10-25「全部统一」): one verb, one answer for the desktop and the phone (`app-send-core.ts`), the
@@ -31,7 +32,7 @@ vi.mock('@gugu/core/cloud/supabase', () => ({
 
 const { dispatchFromApp } = await import('./app-send-core');
 const { dispatchCallOf, dispatchNeeds, dispatchNeedsGesture, dispatchOffers } = await import('./app-dispatch-core');
-const { EXTENSION_API_VERSION, callRefusal } = await import('./bridge-protocol');
+const { EXTENSION_API_VERSION, callRefusal, gestureRefusal } = await import('./bridge-protocol');
 
 const account = async () => ({ token: 'page-token', userId: OWNER });
 const chat = { id: GROUP, name: 'A群', members: [{ id: `user:${AGENT}`, name: '小咕', kind: 'agent' as const }, { id: `user:${OWNER}`, name: '我', kind: 'human' as const }] };
@@ -54,7 +55,7 @@ const phone = (picked: unknown = null) => {
 };
 
 describe('the verb row: what a call needs', () => {
-  it('this build is 22', () => expect(EXTENSION_API_VERSION).toBe(22));
+  it('supports dispatch from API 27', () => expect(EXTENSION_API_VERSION).toBeGreaterThanOrEqual(27));
 
   it('the person picks, or only a draft goes down: no capability, but their gesture; a named target: what its delivery needed', () => {
     expect(dispatchNeeds({})).toBeNull();
@@ -67,15 +68,25 @@ describe('the verb row: what a call needs', () => {
     expect(dispatchNeedsGesture({ to: { agent: `user:${AGENT}` } })).toBe(false);
   });
 
+  it.each([false, true])('message pages use the same gesture decision on either host: %s', gesture => {
+    const caller = { kind: 'page' as const, has: () => true, gesture, widget: true };
+    for (const args of [{ text: 'draft', draft: true, to: { chat: GROUP } }, { text: 'named', to: { agent: `user:${AGENT}` } }]) {
+      expect(callRefusal('dispatch', args, caller)).toEqual(gesture ? null : gestureRefusal('dispatch'));
+    }
+    for (const method of ['cloudWrite', 'pickAgent', 'filesForward']) {
+      expect(callRefusal(method, {}, caller)).toEqual(gesture ? null : gestureRefusal(method));
+    }
+  });
+
   it('at the door: no chat:relay refuses a named member, not the sheet; a program never opens the sheet', () => {
     const has = () => false;
-    expect(callRefusal('dispatch', { to: { chat: GROUP, member: `user:${AGENT}` }, text: 'x' }, { kind: 'page', has })).toMatchObject({ code: 'denied', message: expect.stringContaining('chat:relay') });
-    expect(callRefusal('dispatch', { text: 'x' }, { kind: 'page', has, gesture: true })).toBeNull();
-    expect(callRefusal('dispatch', { text: 'x' }, { kind: 'page', has, gesture: false })).toMatchObject({ code: 'denied', message: expect.stringContaining('gesture') });
+    expect(callRefusal('dispatch', { to: { chat: GROUP, member: `user:${AGENT}` }, text: 'x' }, { kind: 'page', widget: false, has, gesture: true })).toMatchObject({ code: 'denied', message: expect.stringContaining('chat:relay') });
+    expect(callRefusal('dispatch', { text: 'x' }, { kind: 'page', widget: false, has, gesture: true })).toBeNull();
+    expect(callRefusal('dispatch', { text: 'x' }, { kind: 'page', widget: false, has, gesture: false })).toMatchObject({ code: 'denied', message: expect.stringContaining('gesture') });
     expect(callRefusal('dispatch', { text: 'x' }, { kind: 'program', has })).toMatchObject({ code: 'denied' });
     expect(callRefusal('dispatch', { to: { agent: `user:${AGENT}` }, text: 'x' }, { kind: 'program', has: () => true })).toBeNull();
     // The old verbs are not verbs any more.
-    for (const gone of ['compose', 'send', 'messageAgent', 'spawnAgent']) expect(callRefusal(gone, {}, { kind: 'page', has })).toMatchObject({ code: 'invalid' });
+    for (const gone of ['compose', 'send', 'messageAgent', 'spawnAgent']) expect(callRefusal(gone, {}, { kind: 'page', widget: false, has, gesture: true })).toMatchObject({ code: 'invalid' });
   });
 
   it('what goes with which target is said where it does not', () => {
@@ -84,6 +95,7 @@ describe('the verb row: what a call needs', () => {
     expect(() => dispatchCallOf({ text: 'x', draft: true, to: { new: true } })).toThrow(/A draft goes into a composer/);
     expect(() => dispatchCallOf({ text: 'x', visible: true, to: { agent: `user:${AGENT}` } })).toThrow(/visible is for a member/);
     expect(() => dispatchCallOf({ text: 'x', delivery: 'queue', to: { chat: GROUP, member: `user:${AGENT}` } })).toThrow(/delivery and key are for one of your agents/);
+    expect(() => dispatchCallOf({ text: 'x', key: 'k', to: { agent: `user:${AGENT}` } })).toThrow(/needs delivery: 'queue' or 'defer'/);
     expect(() => dispatchCallOf({ text: 'x', images: [] })).toThrow(/images go only into a chat/);
     expect(() => dispatchCallOf({ text: 'x', to: { agent: AGENT } })).toThrow(/user:<uuid>/);
     expect(() => dispatchCallOf({ text: 'x', offer: ['everyone'] })).toThrow(/offer is a list/);
@@ -92,7 +104,27 @@ describe('the verb row: what a call needs', () => {
     expect(() => dispatchCallOf({ text: 'x', to: { new: true }, spawn: { transport: 'tty' } })).toThrow(/spawn.transport/);
     expect(() => dispatchCallOf({ text: 'x', to: { new: true }, spawn: { title: 7 } })).toThrow(/spawn.title is a non-empty string/);
     expect(() => dispatchCallOf({ text: 'x', to: { new: true }, spawn: { birthGroup: GROUP } })).toThrow(/no birthGroup/);
+    // API 73: the folder is `cwd`; an older App's `project` is told where it went, never taken as something else.
+    expect(() => dispatchCallOf({ text: 'x', to: { new: true }, spawn: { project: '/w' } })).toThrow(/spawn.project is gone \(API 73\): spawn.cwd/);
+    expect(dispatchCallOf({ text: 'x', to: { new: true }, spawn: { chat: 'not_in_any_chat', cwd: '/w' } }).spawn).toEqual({ chat: 'not_in_any_chat', cwd: '/w' });
     expect(dispatchCallOf({ text: 'x', to: { new: true }, spawn: { chat: GROUP, title: 'Card', transport: 'acp', model: null } }).spawn).toEqual({ chat: GROUP, title: 'Card', transport: 'acp' });
+  });
+
+  it('#1927 `{ binding }`: a draft with no refs or images (files go in attach, 50), needing chat:draft and the person’s gesture', () => {
+    expect(dispatchNeeds({ draft: true, to: { binding: 'main' } })).toBe('chat:draft');
+    // Not a draft is still the binding's: refused at the door without chat:draft, then said wrong by the call.
+    expect(dispatchNeeds({ to: { binding: 'main' } })).toBe('chat:draft');
+    expect(dispatchNeedsGesture({ draft: true, to: { binding: 'main' } })).toBe(true);
+    expect(dispatchCallOf({ text: ' Ask ', draft: true, to: { binding: 'main' } })).toMatchObject({ text: 'Ask', draft: true, to: { binding: 'main' } });
+    expect(() => dispatchCallOf({ text: 'x', to: { binding: 'main' } })).toThrow(/only a draft/);
+    expect(() => dispatchCallOf({ text: 'x', draft: true, to: { binding: 'main', chat: GROUP } })).toThrow(/names the conversation alone/);
+    expect(() => dispatchCallOf({ text: 'x', draft: true, to: { binding: 'Main' } })).toThrow(/declared conversation binding/);
+    expect(() => dispatchCallOf({ text: 'x', draft: true, to: { binding: 'main' }, refs: [{ file: { chat: GROUP, id: GROUP } }] })).toThrow(/carries no refs or images/);
+    expect(() => dispatchCallOf({ text: 'x', draft: true, to: { binding: 'main' }, images: [] })).toThrow(/carries no refs or images/);
+    const page = (has: boolean, gesture = true) => ({ kind: 'page' as const, widget: false, gesture, has: (word: string) => has && word === 'chat:draft' });
+    expect(callRefusal('dispatch', { text: 'x', draft: true, to: { binding: 'main' } }, page(true))).toBeNull();
+    expect(callRefusal('dispatch', { text: 'x', draft: true, to: { binding: 'main' } }, page(false))).toMatchObject({ code: 'denied', message: expect.stringContaining('chat:draft') });
+    expect(callRefusal('dispatch', { text: 'x', draft: true, to: { binding: 'main' } }, page(true, false))).toEqual(gestureRefusal('dispatch'));
   });
 
   it('what the sheet offers by default, and what a host without the person’s agents leaves out', () => {
@@ -118,6 +150,13 @@ describe('dispatchFromApp (the shared answer)', () => {
     expect(rpcs.at(-1)).toMatchObject({ p_to_user_ids: [AGENT], p_is_whisper: false, p_via_app: 'dinner-vote', p_content: '@小咕 your move' });
   });
 
+  it('visible member messages preserve a leading fence on the desktop and phone shared send path', async () => {
+    const { platform } = phone();
+    const text = '```html-render\n<div>chart</div>\n```';
+    await dispatchFromApp(platform, 'dinner-vote', { text, visible: true, to: { chat: GROUP, member: `user:${AGENT}` } }, { chat, preselect: null });
+    expect(parseMarkdown(rpcs.at(-1)!.p_content as string).children[1]).toMatchObject({ type: 'code', lang: 'html-render', value: '<div>chart</div>' });
+  });
+
   it('worked by the person’s agent (owner 10-14): written as that agent', async () => {
     const WORKER = '33333333-3333-4333-8333-333333333333';
     const { platform } = phone();
@@ -135,11 +174,31 @@ describe('dispatchFromApp (the shared answer)', () => {
     expect(rpcs.at(-1)).toMatchObject({ p_content: 'host this round', p_is_whisper: true });
   });
 
+  it('a draft from a page in a topic goes into the topic, the conversation on screen, not its group\'s composer', async () => {
+    const TOPIC = '55555555-5555-4555-8555-555555555555';
+    const { platform, drafts } = phone({ to: { chat: GROUP }, text: 'look at this' });
+    const sent = await dispatchFromApp(platform, 'files', { text: 'look', draft: true }, { chat, preselect: null, conversation: { chat: TOPIC, files: GROUP } });
+    expect(drafts).toEqual([expect.objectContaining({ chatId: TOPIC, text: 'look at this\n' })]);
+    expect(sent).toEqual({ to: { chat: TOPIC } });
+  });
+
   it('cancelled in the sheet: nothing goes, the App hears so', async () => {
     const { platform } = phone(null);
     const before = rpcs.length;
     await expect(dispatchFromApp(platform, 'x', { text: 'hi' }, { chat, preselect: null })).resolves.toEqual({ cancelled: true });
     expect(rpcs.length).toBe(before);
+  });
+
+  it('a lazy roster is read only for the picker, and the person is still excluded', async () => {
+    const { platform, asked } = phone(null);
+    const readMembers = vi.fn(async () => chat.members);
+    const here = { chat: { ...chat, members: [] }, preselect: null, readMembers };
+    await dispatchFromApp(platform, 'x', { text: 'hi' }, here);
+    expect(readMembers).toHaveBeenCalledOnce();
+    expect((asked.at(-1) as { chat: { members: { id: string }[] } }).chat.members.map((member) => member.id)).toEqual([`user:${AGENT}`]);
+    readMembers.mockClear();
+    await dispatchFromApp(platform, 'x', { text: 'hi', to: { chat: GROUP, member: `user:${AGENT}` } }, here);
+    expect(readMembers).not.toHaveBeenCalled();
   });
 
   it('a draft into a chat: the chat shell takes it, nothing is sent', async () => {
@@ -148,6 +207,13 @@ describe('dispatchFromApp (the shared answer)', () => {
     await expect(dispatchFromApp(platform, 'x', { text: 'hello', draft: true, to: { chat: GROUP } }, { chat, preselect: null })).resolves.toEqual({ to: { chat: GROUP } });
     expect(drafts.at(-1)).toMatchObject({ chatId: GROUP, text: 'hello\n' });
     expect(rpcs.length).toBe(before);
+  });
+
+  it('#1927 a binding reaching the shared answer unresolved (no host resolves it there): refused, nothing drafted or sent', async () => {
+    const { platform, drafts, asked } = phone();
+    const before = rpcs.length;
+    await expect(dispatchFromApp(platform, 'x', { text: 'hello', draft: true, to: { binding: 'main' } }, { chat, preselect: null })).rejects.toMatchObject({ code: 'denied' });
+    expect([drafts, asked, rpcs.length - before]).toEqual([[], [], 0]);
   });
 
   it('a platform without the person’s agents (the phone): the sheet offers none, a named one is not found here', async () => {

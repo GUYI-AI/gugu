@@ -16,7 +16,43 @@ import { fallbackToken } from './command-token';
 import type { MentionKind } from '@gugu/session-shared/markdown';
 import type { Node } from '@tiptap/pm/model';
 import { markdownMentionReferences } from '@gugu/session-shared/markdown/dialect';
-import type { ContextMentionProvider, MentionItem } from './types';
+import type { DraftLinkName, LinkPillKind } from './link-resolver';
+import type { ContextMentionProvider, MentionItem, MentionRole } from './types';
+
+/** A `mention` node's attrs (`extensions/mention.ts` addAttributes; written by `mentionInsertContent`). */
+export interface MentionAttrs {
+  id: string | null;
+  label: string | null;
+  name: string | null;
+  kind: string | null;
+  role: MentionRole | null;
+  engine: string | null;
+  title: string | null;
+  pending: boolean;
+  annotation: string | null;
+  linkSource: string | null;
+  linkMark: LinkPillKind | null;
+}
+
+/** A `slashCommand` node's attrs (`extensions/slash-command.ts` addAttributes). */
+interface SlashCommandAttrs {
+  id: string | null;
+  name: string | null;
+  token: string | null;
+  kind: 'prompt' | null;
+}
+
+/** An `inlineImage` node's attrs (`extensions/inline-image.ts`); every insert sets `id`. */
+export interface InlineImageAttrs {
+  id: string;
+  src: string | null;
+  name: string | null;
+}
+
+/** The initial empty textblock; blank lines and hard breaks are already user input. */
+export function isEmptyPromptDocument(doc: Node): boolean {
+  return doc.childCount === 1 && doc.firstChild?.isTextblock === true && doc.firstChild.content.size === 0;
+}
 
 export function mentionInsertContent(item: MentionItem) {
   return [{ type: 'mention', attrs: {
@@ -25,6 +61,61 @@ export function mentionInsertContent(item: MentionItem) {
     title: item.role === 'agent' || item.kind === 'file' ? item.description ?? null : null,
     pending: item.pending ?? false, annotation: item.annotation ?? null,
   } }, { type: 'text', text: ' ' }];
+}
+
+/** A host can echo identical draft text, but it can also be asking to update a regular @ mention's metadata. */
+export function retainDraftLinkNames(current: Node, next: Node): boolean {
+  const mentions = (doc: Node) => {
+    const ordinary: Node[] = [];
+    let namedLinks = false;
+    doc.descendants((node) => {
+      if (node.type.name !== 'mention') return;
+      if (typeof (node.attrs as MentionAttrs).linkSource === 'string') namedLinks = true;
+      else ordinary.push(node);
+    });
+    return { ordinary, namedLinks };
+  };
+  const a = mentions(current);
+  if (!a.namedLinks) return false;
+  const b = mentions(next);
+  return a.ordinary.length === b.ordinary.length && a.ordinary.every((node, i) => node.eq(b.ordinary[i]!));
+}
+
+/** An inline link that sends and copies the exact link source, without sending its resolved display name. */
+export function linkMentionAttrs(href: string, { name, mark, title }: DraftLinkName, linkSource: string) {
+  return { id: href, label: href, name, kind: 'link', linkMark: mark, title, linkSource };
+}
+
+export function mentionText(attrs: MentionAttrs): string {
+  return attrs.linkSource ?? serializeMentionLabel(attrs.label ?? attrs.id ?? '', attrs.kind, attrs.name);
+}
+
+/** An inline image in the text: the host's attachment id, at the picture's place (`extensions/inline-image.ts`). */
+export function inlineImageMarker(id: string): string {
+  return `![image](gugu-attachment:${id})`;
+}
+
+const INLINE_IMAGE_MARKER = /!\[image\]\(gugu-attachment:([^)\s]+)\)/g;
+
+/** The words alone: each inline image taken out, with the space around it (a chat sends its pictures beside the words). */
+export function withoutInlineImages(text: string): string {
+  return text.replace(/[ \t]*!\[image\]\(gugu-attachment:[^)\s]+\)[ \t]*/g, (marker, offset: number, whole: string) => {
+    const before = whole[offset - 1], after = whole[offset + marker.length];
+    return before === undefined || before === '\n' || after === undefined || after === '\n' ? '' : ' ';
+  });
+}
+
+/** The text cut at its inline images, in order: what a conversation sends as words and pictures in place. */
+export function inlineImageParts(text: string): Array<{ text: string } | { imageId: string }> {
+  const parts: Array<{ text: string } | { imageId: string }> = [];
+  let cursor = 0;
+  for (const match of text.matchAll(INLINE_IMAGE_MARKER)) {
+    if (match.index > cursor) parts.push({ text: text.slice(cursor, match.index) });
+    parts.push({ imageId: match[1] });
+    cursor = match.index + match[0].length;
+  }
+  if (cursor < text.length) parts.push({ text: text.slice(cursor) });
+  return parts;
 }
 
 /**
@@ -56,16 +147,16 @@ export function serializeMentionLabel(
  */
 export function serializeNode(node: Node): string {
   if (node.type.name === 'mention') {
-    const label = (node.attrs.label as string | null) ?? (node.attrs.id as string | null) ?? '';
-    const name = node.attrs.name as string | null;
-    return serializeMentionLabel(label, node.attrs.kind as string | null, name);
+    return mentionText(node.attrs as MentionAttrs);
   }
 
   if (node.type.name === 'slashCommand') {
-    const token = node.attrs.token as string | null;
+    const token = (node.attrs as SlashCommandAttrs).token;
     if (token) return token;
-    return fallbackToken((node.attrs.name as string | null) ?? (node.attrs.id as string | null) ?? '');
+    return fallbackToken((node.attrs as SlashCommandAttrs).name ?? (node.attrs as SlashCommandAttrs).id ?? '');
   }
+
+  if (node.type.name === 'inlineImage') return inlineImageMarker((node.attrs as InlineImageAttrs).id);
 
   if (node.type.name === 'hardBreak') {
     return '\n';
@@ -102,6 +193,10 @@ export function serializeDoc(doc: Node): string {
   return paragraphs.join('\n').replace(/\n+$/, '');
 }
 
+function textAndImages(text: string): Array<{ type: string; text?: string; attrs?: Record<string, unknown> }> {
+  return inlineImageParts(text).map((part) => 'imageId' in part ? { type: 'inlineImage', attrs: { id: part.imageId } } : { type: 'text', text: part.text });
+}
+
 /**
  * The inverse of {@link serializeDoc} for plain text: one paragraph per line.
  *
@@ -112,7 +207,7 @@ export function plainTextDoc(text: string, resolve?: ContextMentionProvider['res
   const normalized = text.replace(/\r\n/g, '\n');
   const lines = normalized.length > 0 ? normalized.split('\n') : [''];
   let offset = 0;
-  const references = resolve ? markdownMentionReferences(normalized) : [];
+  const references = markdownMentionReferences(normalized);
   return {
     type: 'doc',
     content: lines.map((line) => {
@@ -120,13 +215,15 @@ export function plainTextDoc(text: string, resolve?: ContextMentionProvider['res
       let cursor = 0;
       for (const ref of references) {
         if (ref.start < offset || ref.end > offset + line.length) continue;
-        const item = resolve?.(ref.target, ref.label);
+        const item = resolve?.(ref.target, ref.label) ?? (/^(?:\/|[A-Za-z]:[\\/]).*[\\/]SKILL\.md$/.test(ref.target)
+          ? { id: ref.target, label: ref.target, name: ref.label, kind: 'file' as const } : null);
         if (!item) continue;
-        if (ref.start > offset + cursor) content.push({ type: 'text', text: line.slice(cursor, ref.start - offset) });
-        content.push(mentionInsertContent(item)[0]);
+        if (ref.start > offset + cursor) content.push(...textAndImages(line.slice(cursor, ref.start - offset)));
+        // Restoring enriches presentation, while preserving the serialized bracket label.
+        content.push(mentionInsertContent({ ...item, name: ref.label })[0]);
         cursor = ref.end - offset;
       }
-      if (cursor < line.length) content.push({ type: 'text', text: line.slice(cursor) });
+      if (cursor < line.length) content.push(...textAndImages(line.slice(cursor)));
       offset += line.length + 1;
       return { type: 'paragraph', ...(content.length ? { content } : {}) };
     }),

@@ -12,6 +12,8 @@ vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: mocks.toast }));
 vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({ getSessionView: vi.fn() }));
 vi.mock('@renderer/lib/modal/modal-provider', () => ({ showModal: vi.fn() }));
 vi.mock('@renderer/lib/stores/app-state', () => ({ appState: { navigation: { currentViewId: 'home' } } }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ appState: (await import('@renderer/lib/stores/app-state')).appState, bindAppState: () => {} }));
 vi.mock('@renderer/localization/locale-store', () => ({ translateSessionMessage: (key: string) => key }));
 
 vi.mock('@renderer/features/sessions/session-view-context', () => ({
@@ -36,12 +38,15 @@ vi.mock('@renderer/lib/ui/tooltip', () => ({
   TooltipContent: () => null,
 }));
 
+const { followRendererSession, queryClient } = await import('@/lib/replica');
 const { TabContent: RemotePortsTabContent } = await import('@renderer/features/remote-hosts/workspace/remote-ports-tab-view');
 
 let container: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
   vi.clearAllMocks();
+  queryClient.clear();
+  followRendererSession('SIGNED_IN', 'tester');
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -78,8 +83,8 @@ describe('the ports list (a session on an SSH machine)', () => {
     await act(async () => openButton()!.click());
 
     expect(mocks.showPage.mock.calls).toEqual([
-      ['http://localhost:5173/', { preview: false, reload: false }],
-      ['http://localhost:5173/', { preview: false, reload: false }],
+      ['http://localhost:5173/', { reload: false }],
+      ['http://localhost:5173/', { reload: false }],
     ]);
     expect(mocks.open).not.toHaveBeenCalled();
   });

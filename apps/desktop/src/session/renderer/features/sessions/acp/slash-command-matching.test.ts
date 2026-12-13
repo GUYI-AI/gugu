@@ -1,41 +1,54 @@
 import { describe, expect, it } from 'vitest';
-import type { CommandItem } from '@gugu/session-ui/react/components';
-import { filterSlashCommands } from './slash-command-matching';
 
-function command(name: string, description?: string): CommandItem {
-  return {
-    id: name,
-    name,
-    ...(description ? { description } : {}),
-    behavior: 'insert',
-  };
-}
+import { advertisedCommandItems, catalogCommandItems, groupSlashItems } from './slash-command-matching';
 
-describe('slash command matching', () => {
-  it('puts the strongest match first instead of reversing match quality', () => {
-    const commands = [
-      command('review-branch', 'Review the current branch'),
-      command('review'),
-      command('summarize', 'Review and summarize the current thread'),
-    ];
-
-    expect(filterSlashCommands(commands, 'review').map((item) => item.name)).toEqual([
-      'review',
-      'review-branch',
-      'summarize',
-    ]);
+// gugu-dev#1644: before an agent has a session, the `/` menu offers its harness's commands from the probed catalog, in the
+// same shape a running session's commands take (the token the agent receives, the hint of what follows).
+describe('catalogCommandItems', () => {
+  it('offers a ready catalog\'s commands as a session offers its own', () => {
+    expect(catalogCommandItems({ kind: 'ready', models: [], selected: null, efforts: [], selectedEffort: null, commands: [
+      { name: 'goal', description: 'Set a goal', input: { hint: '[--tokens N] <goal>' } }, { name: '$skill', description: 'A skill' }] }))
+      .toEqual([
+        { id: 'goal', name: 'goal', token: '/goal', description: 'Set a goal', behavior: 'insert', inputHint: '[--tokens N] <goal>' },
+        { id: '$skill', name: '$skill', token: '$skill', description: 'A skill', behavior: 'insert' },
+      ]);
   });
 
-  it('keeps provider order for an empty query and equal match ranks', () => {
-    const commands = [command('review-alpha'), command('review-beta')];
+  it('offers them while the harness wants a sign-in too (a person on Gugu\'s models never signs in there)', () => {
+    expect(catalogCommandItems({ kind: 'auth-required', authMethods: [], efforts: [], selectedEffort: null, commands: [{ name: 'goal', description: 'Set a goal' }] })
+      .map((item) => item.token)).toEqual(['/goal']);
+  });
 
-    expect(filterSlashCommands(commands, '').map((item) => item.name)).toEqual([
-      'review-alpha',
-      'review-beta',
+  it('offers nothing for a catalog that is not ready or heard no commands', () => {
+    expect(catalogCommandItems({ kind: 'unknown' })).toEqual([]);
+    expect(catalogCommandItems({ kind: 'ready', models: [], selected: null, efforts: [], selectedEffort: null })).toEqual([]);
+  });
+});
+
+describe('advertisedCommandItems', () => {
+  it('offers a name advertised twice once, as first advertised (a skill under config/skills and a plugin)', () => {
+    const items = advertisedCommandItems([
+      { name: 'grill-with-docs', description: 'from config/skills' },
+      { name: 'grilling', description: 'Grill' },
+      { name: 'grill-with-docs', description: 'from config/plugins/dev/skills' },
     ]);
-    expect(filterSlashCommands(commands, 'review').map((item) => item.name)).toEqual([
-      'review-alpha',
-      'review-beta',
+    expect(items.map((item) => [item.id, item.description])).toEqual([
+      ['grill-with-docs', 'from config/skills'],
+      ['grilling', 'Grill'],
     ]);
   });
+});
+
+it('groups exact advertised skills, scanned references and all prompts with one menu structure', () => {
+  const plus = { id: 'manage', name: 'Manage prompts', behavior: 'execute', sectionAction: true } as const;
+  const all = groupSlashItems([
+    { id: 'file', name: 'My scan', behavior: 'insert', fileReference: { id: '/test/SKILL.md', label: '/test/SKILL.md', kind: 'file' } },
+    ...advertisedCommandItems([{ name: '$inspect', description: 'A skill' }, { name: 'skill-in-name', description: 'A command' }]),
+  ], [plus, { id: 'app-prompt', name: 'From app', behavior: 'insert', kind: 'prompt', token: 'Contents' }],
+  { commands: 'Commands', skills: 'Skills', prompts: 'Prompts' });
+  expect(all.map(item => [item.id, item.section])).toEqual([
+    ['skill-in-name', 'Commands'], ['file', 'Skills'], ['$inspect', 'Skills'], ['manage', 'Prompts'], ['app-prompt', 'Prompts'],
+  ]);
+  expect(all[3]).toMatchObject(plus);
+  expect(all[4]?.token).toBe('Contents');
 });

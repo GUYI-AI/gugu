@@ -4,18 +4,18 @@
 // out only the ways an App page has; a re-render keeps its root; an image naming a file is read once through the page's
 // own gugu.files and drawn in its chip. The stylesheet and the browser's layout are judged on the product (mac1 A/B), not here.
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { until } from '../../../../../tests/support/awaitCondition';
 import { renderer } from './markdown-entry';
 
 const gugu = {
   openLink: vi.fn(async (_url: string) => undefined),
   reportError: vi.fn(async (_message: string) => undefined),
-  openBrowserTab: vi.fn(async (_url: string) => undefined),
+  openBrowserTab: vi.fn(async (_url: string, _options?: { external?: boolean }) => undefined),
   clipboard: { writeText: vi.fn(async (_text: string) => undefined) },
   files: {
     openWith: vi.fn(async (_file: unknown, _options?: unknown) => undefined),
     open: vi.fn(async (_file: unknown): Promise<unknown> => undefined),
-    readVersion: vi.fn(async (_file: unknown, _n: number): Promise<unknown> => undefined),
-    onChanged: vi.fn((_place: unknown, _handler: (change: { kind: string; entries?: { id: string; version?: number | null }[]; gone?: string[] }) => void) => () => undefined),
+    onChanged: vi.fn((_place: unknown, _handler: (change: { kind: string; entries?: { id: string; updatedAt?: string | null }[]; gone?: string[] }) => void) => () => undefined),
   },
 };
 const render = renderer(gugu);
@@ -27,9 +27,9 @@ function rendered(text: string, options?: unknown): HTMLElement {
   return box;
 }
 
-const click = (element: Element | null) => {
+const click = (element: Element | null, modifiers: MouseEventInit = {}) => {
   if (!element) throw new Error('nothing to click');
-  const event = new MouseEvent('click', { bubbles: true, cancelable: true });
+  const event = new MouseEvent('click', { bubbles: true, cancelable: true, ...modifiers });
   element.dispatchEvent(event);
   return event;
 };
@@ -117,7 +117,7 @@ describe('gugu.markdown(): the shared dialect', () => {
     expect(copy?.getAttribute('aria-label')).toBe('复制');
     click(copy);
     expect(gugu.clipboard.writeText).toHaveBeenCalledWith('pnpm release\n');
-    await vi.waitFor(() => expect(copy?.hasAttribute('data-copied')).toBe(true));
+    await until('the copy button marks itself copied', () => copy?.hasAttribute('data-copied') === true);
     expect(gugu.openLink).not.toHaveBeenCalled();
     // A page without the host's clipboard draws no copy button (there is no other way to the clipboard).
     const bare = document.createElement('article');
@@ -129,7 +129,7 @@ describe('gugu.markdown(): the shared dialect', () => {
 
   it('code is coloured with the transcript highlighter: one span per token, carrying the dual-theme vars', async () => {
     const box = rendered('```ts\nexport function greet(name: string) {\n  return name\n}\n```');
-    await vi.waitFor(() => expect(box.querySelectorAll('pre code span[style*="--shiki-light"]').length).toBeGreaterThan(3));
+    await until('the code is highlighted', () => box.querySelectorAll('pre code span[style*="--shiki-light"]').length, (spans) => spans > 3);
     expect(box.querySelector('pre code')?.textContent).toBe('export function greet(name: string) {\n  return name\n}\n');
   });
 });
@@ -178,7 +178,7 @@ describe('gugu.markdown(): links, the ways an App page has out', () => {
         '## 安装 步骤',
         '',
         '[跳](#安装-步骤) [网](https://example.com/x) [群文件](gugu-file://0b6d3a52-5a3e-4b70-9f0e-1d2c3b4a5f60)',
-        '[第5页](gugu-file://0b6d3a52-5a3e-4b70-9f0e-1d2c3b4a5f60?v=3#page=5)',
+        '[第5页](gugu-file://0b6d3a52-5a3e-4b70-9f0e-1d2c3b4a5f60#page=5)',
         '[旁边](./todo.md) [上一层](../readme.md#top) [邮件](mailto:a@b.c) [坏](javascript:alert(1))',
       ].join('\n'),
       { file }
@@ -192,7 +192,25 @@ describe('gugu.markdown(): links, the ways an App page has out', () => {
     expect(click(link(root, '跳')).defaultPrevented).toBe(true);
     expect(scrolled).toHaveBeenCalledOnce();
     expect(click(link(root, '网')).defaultPrevented).toBe(true);
-    expect(gugu.openBrowserTab).toHaveBeenCalledWith('https://example.com/x');
+    expect(gugu.openBrowserTab).toHaveBeenCalledExactlyOnceWith('https://example.com/x');
+  });
+
+  it.each([{ metaKey: true }, { ctrlKey: true }])('a modified web click opens the system browser: %j', (modifiers) => {
+    const root = box();
+    expect(click(link(root, '网'), modifiers).defaultPrevented).toBe(true);
+    expect(gugu.openBrowserTab).toHaveBeenCalledExactlyOnceWith('https://example.com/x', { external: true });
+  });
+
+  it.each([{ metaKey: true }, { ctrlKey: true }])('modified resource/file/anchor links keep their own routing: %j', (modifiers) => {
+    const root = box();
+    const scrolled = vi.spyOn(root.querySelector('h2')!, 'scrollIntoView');
+    click(link(root, '跳'), modifiers);
+    click(link(root, '群文件'), modifiers);
+    click(link(root, '旁边'), modifiers);
+    expect(scrolled).toHaveBeenCalledOnce();
+    expect(gugu.openLink).toHaveBeenCalledExactlyOnceWith('gugu-file://0b6d3a52-5a3e-4b70-9f0e-1d2c3b4a5f60');
+    expect(gugu.files.openWith).toHaveBeenCalledExactlyOnceWith({ chat: 'chat-1', name: 'notes/todo.md' });
+    expect(gugu.openBrowserTab).not.toHaveBeenCalled();
   });
 
   it('a resource link uses openLink; relative files still open beside this file', () => {
@@ -214,7 +232,7 @@ describe('gugu.markdown(): links, the ways an App page has out', () => {
     click(link(root, '第5页'));
     click(link(root, '群文件'));
     expect(gugu.openLink.mock.calls).toEqual([
-      ['gugu-file://0b6d3a52-5a3e-4b70-9f0e-1d2c3b4a5f60?v=3#page=5'],
+      ['gugu-file://0b6d3a52-5a3e-4b70-9f0e-1d2c3b4a5f60#page=5'],
       ['gugu-file://0b6d3a52-5a3e-4b70-9f0e-1d2c3b4a5f60'],
     ]);
     expect(gugu.files.openWith).not.toHaveBeenCalled();
@@ -254,8 +272,8 @@ describe('gugu.markdown(): links, the ways an App page has out', () => {
 describe('gugu.markdown(): an image naming a file is drawn in its chip, read through gugu.files', () => {
   const PICTURE = '0b6d3a52-5a3e-4b70-9f0e-1d2c3b4a5f61';
   const doc = (chat: string) => ({ chat, id: 'd-1', name: 'readme.md', path: 'docs/readme.md' });
-  const stored = (id: string, chat: string, version = 1, contentType = 'image/png') => ({
-    type: 'binary', entry: { id, chat, version, contentType }, blob: async () => new Blob(['png'], { type: contentType }), close: vi.fn(),
+  const stored = (id: string, chat: string, updatedAt = 't1', contentType = 'image/png') => ({
+    type: 'binary', entry: { id, chat, name: 'pic.png', updatedAt, contentType }, blob: async () => new Blob(['png'], { type: contentType }), close: vi.fn(),
   });
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
   let made = 0;
@@ -283,6 +301,19 @@ describe('gugu.markdown(): an image naming a file is drawn in its chip, read thr
     expect(gugu.files.openWith).toHaveBeenCalledExactlyOnceWith({ chat: 'chat-a', name: 'docs/p.png' });
   });
 
+  it('a picture drawn opens as the named image it was read as, never as a bare link the host must look up first', async () => {
+    const picture = async (ref: unknown) => stored((ref as { id?: string }).id ?? 'p-1', 'chat-a');
+    gugu.files.open.mockImplementationOnce(picture).mockImplementationOnce(picture);
+    const box = document.createElement('article');
+    document.body.append(box);
+    const linked = '0b6d3a52-5a3e-4b70-9f0e-1d2c3b4a5f62';
+    renderer(gugu)(box, `![图](shot.png) ![链](gugu-file://${linked})`, { file: doc('chat-a') });
+    await settle();
+    for (const img of box.querySelectorAll('a.gg-md-image > img.gg-md-img')) expect(click(img).defaultPrevented).toBe(true);
+    expect(gugu.openLink).not.toHaveBeenCalled();
+    expect(gugu.files.openWith.mock.calls).toEqual([[{ chat: 'chat-a', name: 'docs/shot.png' }], [{ id: linked, name: 'pic.png' }]]);
+  });
+
   it("one it cannot read says the host's reason in its chip, no broken picture; the reading again comes with another document", async () => {
     gugu.files.open.mockRejectedValueOnce(new Error('Studio is offline. This file opens when it is back online.'));
     const box = document.createElement('article');
@@ -303,7 +334,7 @@ describe('gugu.markdown(): an image naming a file is drawn in its chip, read thr
   });
 
   it('a web picture, a path above the folder and a file that is no picture stay the chips they were, nothing read for the first two', async () => {
-    const text = stored('t-1', 'chat-c', 1, 'text/markdown');
+    const text = stored('t-1', 'chat-c', 't1', 'text/markdown');
     gugu.files.open.mockResolvedValueOnce(text);
     const box = rendered('![w](https://example.com/w.png) ![up](../../x.png) ![t](notes.md)', { file: doc('chat-c') });
     await settle();
@@ -313,26 +344,17 @@ describe('gugu.markdown(): an image naming a file is drawn in its chip, read thr
     expect([...box.querySelectorAll('a.gg-md-image')].map((a) => a.hasAttribute('data-gg-image'))).toEqual([false, false, false]);
   });
 
-  it('a kept version (?v=) is read as that version', async () => {
-    gugu.files.readVersion.mockResolvedValueOnce(new Blob(['png'], { type: 'image/png' }));
-    const box = rendered(`![v3](gugu-file://${PICTURE}?v=3)`, { file: doc('chat-d') });
-    await settle();
-    expect(gugu.files.readVersion).toHaveBeenCalledExactlyOnceWith({ id: PICTURE }, 3);
-    expect(gugu.files.open).not.toHaveBeenCalled();
-    expect(box.querySelector('img.gg-md-img')).not.toBeNull();
-  });
-
-  it("a new version of the picture's file, heard from its chat, is drawn where the document is open", async () => {
-    gugu.files.open.mockResolvedValueOnce(stored('n-1', 'chat-e', 1)).mockResolvedValueOnce(stored('n-1', 'chat-e', 2));
+  it("a change to the picture's file (its updatedAt), heard from its chat, is drawn where the document is open", async () => {
+    gugu.files.open.mockResolvedValueOnce(stored('n-1', 'chat-e', 't1')).mockResolvedValueOnce(stored('n-1', 'chat-e', 't2'));
     const box = rendered('![n](live.png)', { file: doc('chat-e') });
     await settle();
     const first = box.querySelector('img')!.getAttribute('src');
     expect(gugu.files.onChanged).toHaveBeenCalledOnce();
     const [place, hear] = gugu.files.onChanged.mock.calls[0]!;
     expect(place).toEqual({ chat: 'chat-e' });
-    hear({ kind: 'entries', entries: [{ id: 'other', version: 9 }, { id: 'n-1', version: 1 }], gone: [] });
+    hear({ kind: 'entries', entries: [{ id: 'other', updatedAt: 't9' }, { id: 'n-1', updatedAt: 't1' }], gone: [] });
     expect(gugu.files.open).toHaveBeenCalledOnce();
-    hear({ kind: 'entries', entries: [{ id: 'n-1', version: 2 }], gone: [] });
+    hear({ kind: 'entries', entries: [{ id: 'n-1', updatedAt: 't2' }], gone: [] });
     await settle();
     expect(gugu.files.open).toHaveBeenCalledTimes(2);
     expect(box.querySelector('img')!.getAttribute('src')).not.toBe(first);

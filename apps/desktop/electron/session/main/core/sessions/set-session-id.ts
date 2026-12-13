@@ -1,11 +1,11 @@
 import { err, ok, type BaseError, type Result } from '@gugu/session-shared';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { events } from '@main/lib/events';
 import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
 
-export type SetProviderSessionIdError = BaseError<'empty-session-id' | 'session-not-found'>;
+type SetProviderSessionIdError = BaseError<'empty-session-id' | 'session-not-found'>;
 
 /**
  * Writes the agent-facing session id and publishes the same fact to live renderers.
@@ -16,7 +16,8 @@ export type SetProviderSessionIdError = BaseError<'empty-session-id' | 'session-
  */
 export async function setProviderSessionId(
   sessionId: string,
-  providerSessionId: string
+  providerSessionId: string,
+  expected?: string | null
 ): Promise<Result<void, SetProviderSessionIdError>> {
   const trimmed = providerSessionId.trim();
   if (!trimmed) return err({ type: 'empty-session-id' });
@@ -24,7 +25,8 @@ export async function setProviderSessionId(
   const rows = await db
     .update(sessions)
     .set({ providerSessionId: trimmed, updatedAt: new Date().toISOString() })
-    .where(eq(sessions.id, sessionId))
+    .where(and(eq(sessions.id, sessionId), expected === undefined ? undefined
+      : expected === null ? isNull(sessions.providerSessionId) : eq(sessions.providerSessionId, expected)))
     .returning({
       projectId: sessions.projectId,
     });

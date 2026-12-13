@@ -1,7 +1,7 @@
 /**
  * #7342 状态桥把最后那份上下文读数记进会话记录 —— 性能那一半的合同:
  * 摘要每个 token 都来一份,而库只在**第一次见到这条会话时读一次**、**每轮落定写一次**;
- * 换了模型作废一次;会话停掉(摘要消失)就忘掉影子,下次起来重读。
+ * 换了模型不作废(owner 2026-11-27),新模型报了读数再写;会话停掉(摘要消失)就忘掉影子,下次起来重读。
  * 判据本身(写 / 作废 / 不动)在 record-context-usage.db.test.ts,这里用真的那一份。
  * 能判假:去掉桥里的影子、每份摘要都读库,前两条当场红(mac1 实测)。
  */
@@ -26,8 +26,7 @@ vi.mock('@gugu/session-wire', async (importOriginal) => ({
   },
 }));
 vi.mock('@main/core/agent-hooks/agent-hook-service', () => ({ agentHookService: { emitAgentEvent: () => {} } }));
-vi.mock('@main/core/agent-status/agent-status-writer', () => ({ agentStatusWriter: { interrupt: async () => {} } }));
-vi.mock('@main/core/agent-hooks/app-focus', () => ({ isAppFocused: () => false }));
+vi.mock('@main/core/agent-status/agent-status-writer', () => ({ agentStatusWriter: { interrupt: store.interrupt } }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), error: vi.fn() } }));
 vi.mock('../sessions/renameSession', () => ({ applyHarnessTitle: () => {} }));
 vi.mock('@main/db/client', () => ({ db: {} }));
@@ -37,7 +36,11 @@ const store = vi.hoisted(() => ({
   reads: [] as string[],
   writes: [] as Array<{ sessionId: string; change: unknown }>,
   recorded: null as unknown,
+  interrupt: vi.fn(async (_target: { sessionId: string; projectId: string }) => {}),
+  onExit: undefined as ((exit: { willRestart: boolean }) => void) | undefined,
+  models: vi.fn(async (_sessionId: string, _modelId: string, _source?: 'harness' | 'gugu') => {}),
 }));
+vi.mock('../sessions/session-reported-model', () => ({ recordReportedSessionModel: store.models }));
 vi.mock('../sessions/record-context-usage', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../sessions/record-context-usage')>()),
   readRecordedContextUsage: (sessionId: string) => {
@@ -49,7 +52,12 @@ vi.mock('../sessions/record-context-usage', async (importOriginal) => ({
 
 vi.mock('./controller', () => ({
   initializeAcpRuntimeProcess: async () => ({
-    process: { onExit: () => () => {} },
+    process: {
+      onExit: (listener: NonNullable<typeof store.onExit>) => {
+        store.onExit = listener;
+        return () => { store.onExit = undefined; };
+      },
+    },
     client: { sessions: { state: () => ({ value: {} }) } },
   }),
   onAcpRuntimeSpawned: () => () => {},
@@ -101,6 +109,41 @@ describe('#7342 状态桥记上下文读数', () => {
     store.reads.length = 0;
     store.writes.length = 0;
     store.recorded = null;
+    store.models.mockClear();
+    store.interrupt.mockClear();
+  });
+
+  it('resets the reported session and project on disappearance or terminal runtime exit', async () => {
+    const { bridge, push } = await attachedBridge();
+    push({ [SESSION]: summary({}), other: summary({ sessionId: 'other', projectId: 'project-2' }) });
+    push({ other: summary({ sessionId: 'other', projectId: 'project-2' }) });
+    expect(store.interrupt.mock.calls).toEqual([[{ sessionId: SESSION, projectId: 'project-1' }]]);
+
+    store.onExit!({ willRestart: true });
+    expect(store.interrupt).toHaveBeenCalledTimes(1);
+    store.onExit!({ willRestart: false });
+    await settle();
+    expect(store.interrupt.mock.calls).toEqual([
+      [{ sessionId: SESSION, projectId: 'project-1' }],
+      [{ sessionId: 'other', projectId: 'project-2' }],
+    ]);
+    expect(bridge.current().size).toBe(0);
+    bridge.dispose();
+  });
+
+  it('#2038 records the runtime model on attach and on provider-driven changes, without a startup choice', async () => {
+    const { bridge, push } = await attachedBridge();
+    push({ [SESSION]: summary({ modelId: null }) });
+    expect(store.models).not.toHaveBeenCalled();
+    push({ [SESSION]: summary({ modelId: 'gpt-6.2-sol' }) });
+    push({ [SESSION]: summary({ modelId: 'gpt-6.2-sol', updatedAt: 1 }) });
+    push({ [SESSION]: summary({ modelId: 'gpt-6.2-astra' }) });
+    push({ [SESSION]: summary({ modelId: null, lifecycle: 'closed' }) });
+    expect(store.models.mock.calls).toEqual([
+      [SESSION, 'gpt-6.2-sol', undefined],
+      [SESSION, 'gpt-6.2-astra', undefined],
+    ]);
+    bridge.dispose();
   });
 
   it('流式中一个字都不写;一轮落定写一次;同一份再来不再写;库只读一次', async () => {
@@ -125,17 +168,16 @@ describe('#7342 状态桥记上下文读数', () => {
     bridge.dispose();
   });
 
-  it('热切之后:记录里旧模型那份作废一次,新读数到了再写', async () => {
+  it('热切之后:记录里旧模型那份留着(owner 2026-11-27),新模型报了读数再写', async () => {
     store.recorded = { used: 40_000, size: 200_000, modelId: 'gpt-5.5' };
     const { bridge, push } = await attachedBridge();
     const old = { contextTokens: 40_000, contextSize: 200_000, contextModelId: 'gpt-5.5' };
     push({ [SESSION]: summary({ ...old, modelId: 'gpt-5.5-mini' }) });
     push({ [SESSION]: summary({ ...old, modelId: 'gpt-5.5-mini', updatedAt: 1 }) });
-    expect(store.writes.map((w) => w.change)).toEqual([{ kind: 'clear' }]);
+    expect(store.writes.map((w) => w.change)).toEqual([]);
 
     push({ [SESSION]: summary({ contextTokens: 41_000, contextSize: 128_000, contextModelId: 'gpt-5.5-mini', modelId: 'gpt-5.5-mini' }) });
     expect(store.writes.map((w) => w.change)).toEqual([
-      { kind: 'clear' },
       { kind: 'write', reading: { used: 41_000, size: 128_000, modelId: 'gpt-5.5-mini' } },
     ]);
     bridge.dispose();

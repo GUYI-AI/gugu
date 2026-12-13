@@ -1,9 +1,9 @@
-import { sessionLeaveDestination } from '@renderer/features/sessions/leave-session-view';
 import { getSessionManagerStore } from '@renderer/features/sessions/stores/session-selectors';
 import { projectPresence } from '@renderer/features/projects/project-presence';
-import { readAssistantShellBridge } from '@/lib/assistantShellBridge';
-import { isAssistantSession } from '@renderer/features/assistant/assistant-lineage';
-import { sessionAgentNames } from '@renderer/features/sessions/stores/session-agent-names';
+import { isRetiredAssistantAgent } from '@gugu/core/shared/retiredAssistant';
+import { openRetiredAssistantChat, retiredAssistantChatId } from '@/lib/retiredAssistantRoutes';
+import { readShellIdentityBridge } from '@/lib/shellIdentity';
+import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings';
 import type { GuardResult } from '@renderer/app/view-registry';
 
 /**
@@ -25,10 +25,6 @@ export function sessionViewCanActivate(params: unknown): GuardResult {
   if (typeof projectId !== 'string' || typeof sessionId !== 'string') {
     return { ok: false, redirect: 'home' };
   }
-  const identity = sessionAgentNames.identityFor(sessionId);
-  if (isAssistantSession({ agent: identity ? { userId: identity.agentUserId } : null }, readAssistantShellBridge()?.getSnapshot()?.assistant?.id)) {
-    return { ok: false, redirect: 'assistant' };
-  }
   // 项目「还不知道」(别的机器上的、那台的清单还没到)先放行:清单到了会再跑一次守卫(project-presence.ts)。
   if (projectPresence(projectId) === 'deleted') return { ok: false, redirect: 'home' };
   // 任务列表还没加载出来时这里只能放行,即使 sessionManager 已经存在 —— 所以项目挂载、
@@ -40,9 +36,15 @@ export function sessionViewCanActivate(params: unknown): GuardResult {
     // 什么都不画的空白。和「任务不存在」同样处理 —— 退回去,而不是让人对着空白。
     const archived = Boolean(session?.data.archivedAt);
     if (archived || (!session && sessionManager.listState === 'read')) {
-      const destination = sessionLeaveDestination(projectId);
-      return { ok: false, redirect: destination.viewId, params: destination.params };
+      return { ok: false, redirect: 'new-session' };
     }
+  }
+  // Old task links and saved layouts of the retired assistant's own session open its chat as any chat, never the blank
+  // 新建任务 page (lib/retiredAssistantRoutes.ts).
+  if (isRetiredAssistantAgent(sessionAgentBindings.bindingFor(sessionId)?.agentUserId, readShellIdentityBridge()?.getSnapshot()?.retiredAssistant?.id)) {
+    // Opened once this navigation has settled: a chat opened from inside the guard would navigate inside a navigation.
+    if (retiredAssistantChatId()) queueMicrotask(() => openRetiredAssistantChat());
+    return { ok: false, redirect: 'home' };
   }
   return { ok: true };
 }

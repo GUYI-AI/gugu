@@ -5,17 +5,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const issuePlatformModelAccess = vi.fn()
 const revokePlatformModelAccess = vi.fn(async (..._args: unknown[]) => undefined)
 const fetchMock = vi.fn()
+const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }
+let failureReason = 'membership-required'
 
-vi.mock('electron', () => ({ net: { fetch: (...args: unknown[]) => fetchMock(...args) } }))
 vi.mock('../../../../apps/desktop/electron/model-access', () => ({
   issuePlatformModelAccess: (...args: unknown[]) => issuePlatformModelAccess(...args),
   revokePlatformModelAccess: (...args: unknown[]) => revokePlatformModelAccess(...args),
-  modelAccessFailureReason: () => 'membership-required',
+  modelAccessFailureReason: () => failureReason,
 }))
 vi.mock('../../../../apps/desktop/electron/lib/logger', () => ({
-  createLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }),
+  createLogger: () => log,
 }))
 
+const { installEgress, createEgress } = await import('@gugu/core/shared/egress')
+installEgress(createEgress({ name: 'test', fetch: (...args: unknown[]) => fetchMock(...args) as Promise<Response>, webSocket: () => { throw new Error('no socket in this test') }, classify: () => null }))
 const { createSessionTitleNamer } = await import('../../../../apps/desktop/electron/session-title-namer')
 
 const LONG = '帮我看看为什么登录之后又跳回首页了，应该是 auth.ts 里 verifyLoginOtp 那块的问题'
@@ -25,19 +28,20 @@ function ticket(overrides: Record<string, unknown> = {}) {
 }
 
 function reply(status: number, body: unknown) {
-  return { ok: status >= 200 && status < 300, status, json: async () => body }
+  return Response.json(body, { status })
 }
 
 let clock = Date.parse('2026-10-16T19:00:00Z')
-const applyTitle = vi.fn((..._args: unknown[]) => true)
+const applyTitle = vi.fn(async (..._args: unknown[]) => true)
 const awaitAgentIdentity = vi.fn(async (_agentUserId: string) => undefined)
 let state = { fallback: true, firstUtterance: LONG as string | undefined }
 let model: string | null = 'glm-5.3-flash'
 let instructions = ''
+let signedIn = true
 
 function namer() {
   return createSessionTitleNamer({
-    authProvider: () => ({}) as never,
+    authProvider: () => signedIn ? ({}) as never : null,
     awaitAgentIdentity,
     titleSettings: async () => ({ model, instructions }),
     titleState: () => state,
@@ -51,17 +55,44 @@ beforeEach(() => {
   state = { fallback: true, firstUtterance: LONG }
   model = 'glm-5.3-flash'
   instructions = ''
-  applyTitle.mockReset().mockReturnValue(true)
+  signedIn = true
+  failureReason = 'membership-required'
+  Object.values(log).forEach(method => method.mockClear())
+  applyTitle.mockReset().mockResolvedValue(true)
   awaitAgentIdentity.mockReset().mockResolvedValue(undefined)
   issuePlatformModelAccess.mockReset().mockResolvedValue(ticket())
   revokePlatformModelAccess.mockClear()
-  fetchMock.mockReset().mockResolvedValue(reply(200, { choices: [{ message: { content: '{"title": "verifyLoginOtp 登录后跳回首页"}' } }] }))
+  fetchMock.mockReset().mockImplementation(async () => reply(200, { choices: [{ message: { content: '{"title": "verifyLoginOtp 登录后跳回首页"}' } }] }))
 })
 afterEach(() => {
   vi.useRealTimers()
 })
 
 describe('起名', () => {
+  it.each([
+    ['搜索一下南京天气', '搜索一下南京天气'],
+    ['  修复登录跳转  ', '修复登录跳转'],
+    ['  南京\n  天气\t ', '南京 天气'],
+  ])('短首轮 %j 直接成为自动名,不等待云端身份或调用模型', async (firstUtterance, title) => {
+    state = { fallback: true, firstUtterance }
+    const n = namer()
+    n.sessionCreated({ id: 'short' })
+    await expect(n.agentProvisioned('short', 'agent-short')).resolves.toBe('named')
+    expect(applyTitle).toHaveBeenCalledWith('short', title)
+    expect(awaitAgentIdentity).not.toHaveBeenCalled()
+    expect(issuePlatformModelAccess).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it.each([' \n\t ', '？！……', '😀🎉', 'ℹ️', '1️⃣'])('无可用文字的首轮 %j 保持默认名', async firstUtterance => {
+    state = { fallback: true, firstUtterance }
+    const n = namer()
+    n.sessionCreated({ id: 'empty' })
+    await expect(n.agentProvisioned('empty', 'agent-empty')).resolves.toBe('too-short')
+    expect(applyTitle).not.toHaveBeenCalled()
+    expect(issuePlatformModelAccess).not.toHaveBeenCalled()
+  })
+
   it('新建的会话拿到身份后以它的名义签票,把首轮交给设置里的模型,落下起出来的名,结掉票', async () => {
     const n = namer()
     n.sessionCreated({ id: 's1', createdAt: '2026-10-16 19:00:00' })
@@ -126,11 +157,11 @@ describe('起名', () => {
     expect(issuePlatformModelAccess).not.toHaveBeenCalled()
   })
 
-  it('设置里关掉了、标题已不是兜底、首轮太短:都不签票', async () => {
+  it('设置里关掉了、已有名字、首轮没有可用文字:都不签票', async () => {
     for (const [setup, outcome] of [
       [() => { model = null }, 'disabled'],
       [() => { state = { fallback: false, firstUtterance: LONG } }, 'not-fallback'],
-      [() => { state = { fallback: true, firstUtterance: '你好' } }, 'too-short'],
+      [() => { state = { fallback: true, firstUtterance: '  ' } }, 'too-short'],
     ] as const) {
       model = 'glm-5.3-flash'
       state = { fallback: true, firstUtterance: LONG }
@@ -142,15 +173,36 @@ describe('起名', () => {
     expect(issuePlatformModelAccess).not.toHaveBeenCalled()
   })
 
+  it('短首轮落名时仍尊重先到的人为或自动名', async () => {
+    state = { fallback: true, firstUtterance: '南京天气' }
+    applyTitle.mockResolvedValue(false)
+    const n = namer()
+    n.sessionCreated({ id: 'short' })
+    await expect(n.agentProvisioned('short', 'agent-short')).resolves.toBe('superseded')
+    expect(issuePlatformModelAccess).not.toHaveBeenCalled()
+  })
+
+  it.each(['disabled', 'not-fallback', 'too-short', 'signed-out', 'not-pending'] as const)('记录不发请求的起名结局 %s', async outcome => {
+    if (outcome === 'disabled') model = null
+    if (outcome === 'not-fallback') state.fallback = false
+    if (outcome === 'too-short') state.firstUtterance = '  '
+    if (outcome === 'signed-out') signedIn = false
+    const n = namer()
+    if (outcome !== 'not-pending') n.sessionCreated({ id: 's1' })
+    await expect(n.agentProvisioned('s1', 'agent-1')).resolves.toBe(outcome)
+    expect(log.info).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 's1', outcome }), 'session title: finished')
+    expect(issuePlatformModelAccess).not.toHaveBeenCalled()
+  })
+
   it('模型回来时人已经改了名 / harness 已经起了名:不收,票照样结掉', async () => {
-    applyTitle.mockReturnValue(false)
+    applyTitle.mockResolvedValue(false)
     const n = namer()
     n.sessionCreated({ id: 's1' })
     await expect(n.agentProvisioned('s1', 'agent-1')).resolves.toBe('superseded')
     expect(revokePlatformModelAccess).toHaveBeenCalledTimes(1)
   })
 
-  it('签不出票(没积分 / 没登录)、模型要会员、网关 402/403:安静地留着当前标题', async () => {
+  it('签不出票(要会员)、模型要会员、网关 402/403:安静地留着当前标题', async () => {
     issuePlatformModelAccess.mockRejectedValueOnce(new Error('insufficient credits'))
     let n = namer()
     n.sessionCreated({ id: 'a' })
@@ -177,6 +229,17 @@ describe('起名', () => {
     expect(revokePlatformModelAccess).toHaveBeenCalledTimes(3)
   })
 
+  it('起名的模型签不出票(下架、不在 Chat Completions 上):是故障,记 warn,不当成「不给」', async () => {
+    // 2026-12-05 测试库:glm-5.3-flash 被停用,签票回 409 model_unavailable,每一条新会话都起名失败却只记了 info。
+    failureReason = 'model-unavailable'
+    issuePlatformModelAccess.mockRejectedValueOnce(new Error('model route is unavailable'))
+    const n = namer()
+    n.sessionCreated({ id: 's1' })
+    await expect(n.agentProvisioned('s1', 'agent-1')).resolves.toBe('failed')
+    expect(log.warn).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 's1', reason: 'model-unavailable' }), 'session title: could not get a platform ticket, keeping the current title')
+    expect(applyTitle).not.toHaveBeenCalled()
+  })
+
   it('别的 4xx / 5xx 是真故障,不当成「不给」', async () => {
     fetchMock.mockResolvedValueOnce(reply(400, { error: { message: 'bad request', code: 'invalid_value' } }))
     const n = namer()
@@ -192,7 +255,41 @@ describe('起名', () => {
     expect(applyTitle).not.toHaveBeenCalled()
   })
 
-  it('5 秒预算到了还没回:放弃,票结掉,标题不动', async () => {
+  it.each([
+    ['Payment webhook retries', 'named'],
+    ['CSV export quoted commas in fields', 'named'], // 34 wide
+    ['Payment webhook retry double charge flow', 'named'], // 40 wide
+    ['Payment webhook retry double charge fixes', 'unusable'], // 41 wide
+    ['登录跳转', 'named'],
+    ['登录页反复跳回自己的问题排查与修复方案', 'named'], // 19 字 = 38 wide
+    ['登录页反复跳回自己的问题排查与修复方案说明', 'unusable'], // 21 字 = 42 wide
+  ])('起出来的名按显示宽度量(汉字 2、其余 1,上限 40):%j → %s,❌ 截成半句', async (title, outcome) => {
+    fetchMock.mockResolvedValueOnce(reply(200, { choices: [{ message: { content: JSON.stringify({ title }) } }] }))
+    const n = namer()
+    n.sessionCreated({ id: 's1' })
+    await expect(n.agentProvisioned('s1', 'agent-1')).resolves.toBe(outcome)
+    if (outcome === 'named') expect(applyTitle).toHaveBeenCalledWith('s1', title)
+    else expect(applyTitle).not.toHaveBeenCalled()
+  })
+
+  it.each([false, true])('处理 12 秒才返回的标题，已有名字=%s', async (renamed) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => {
+      setTimeout(() => resolve(reply(200, { choices: [{ message: { content: '{"title": "登录跳转"}' } }] })), 12_000)
+    }))
+    const n = namer()
+    n.sessionCreated({ id: 's1' })
+    const outcome = n.agentProvisioned('s1', 'agent-1')
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(applyTitle).not.toHaveBeenCalled()
+    if (renamed) applyTitle.mockResolvedValueOnce(false)
+    await vi.advanceTimersByTimeAsync(2_000)
+    await expect(outcome).resolves.toBe(renamed ? 'superseded' : 'named')
+    expect(applyTitle).toHaveBeenCalledExactlyOnceWith('s1', '登录跳转')
+    expect(revokePlatformModelAccess).toHaveBeenCalledTimes(1)
+  })
+
+  it('30 秒预算到了还没回:放弃,票结掉,标题不动', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     fetchMock.mockImplementationOnce((_url: string, init: RequestInit) => new Promise((_, reject) => {
       init.signal?.addEventListener('abort', () => reject(new Error('aborted')))
@@ -200,7 +297,10 @@ describe('起名', () => {
     const n = namer()
     n.sessionCreated({ id: 's1' })
     const outcome = n.agentProvisioned('s1', 'agent-1')
-    await vi.advanceTimersByTimeAsync(5_000)
+    await vi.advanceTimersByTimeAsync(29_999)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(revokePlatformModelAccess).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
     await expect(outcome).resolves.toBe('timeout')
     expect(applyTitle).not.toHaveBeenCalled()
     expect(revokePlatformModelAccess).toHaveBeenCalledWith(expect.anything(), 'access-1')
@@ -213,7 +313,7 @@ describe('起名', () => {
     const n = namer()
     n.sessionCreated({ id: 's1' })
     const outcome = n.agentProvisioned('s1', 'agent-1')
-    await vi.advanceTimersByTimeAsync(5_000)
+    await vi.advanceTimersByTimeAsync(30_000)
     await expect(outcome).resolves.toBe('timeout')
     resolveIssue(ticket({ accessSessionId: 'late' }))
     await vi.advanceTimersByTimeAsync(0)

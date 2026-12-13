@@ -2,23 +2,24 @@ import { useGroupDisplayName } from '../../hooks/useGroupDisplayName'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useContactsStore } from '../../store/contactsContext'
-import { useChatStore } from '../../store/chatContext'
+import { isGroupInvitationNote } from '@gugu/core/cloud/groupChat'
 import { decideGroupInvitation, type GroupInvitation } from '../../lib/groupInvitations'
 import { rendererLogger } from '../../lib/log'
 import { messageForUser } from '../../lib/userFacingError'
 import { Avatar } from '../Avatar'
-import { Button } from '../ui/Button'
+import { DetailFooter, RequestRow } from '../requests/RequestRow'
+import { RequestDetailSheet } from '../requests/RequestDetailSheet'
 
 const invitationLog = rendererLogger('contacts/group-invitations')
 
-function GroupInvitationRow({ invitation }: { invitation: GroupInvitation }) {
+export function GroupInvitationRow({ invitation }: { invitation: GroupInvitation }) {
   const { t } = useTranslation('contacts')
   const { refreshRequests } = useContactsStore()
   const groupName = useGroupDisplayName({ id: invitation.chat_id, name: invitation.group_name })
-  const { refreshChats } = useChatStore('refreshChats')
   const busyRef = useRef(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [open, setOpen] = useState(false)
 
   async function decide(accept: boolean) {
     if (busyRef.current) return
@@ -27,13 +28,10 @@ function GroupInvitationRow({ invitation }: { invitation: GroupInvitation }) {
     setError(null)
     try {
       await decideGroupInvitation(invitation.id, accept)
-      if (accept) {
-        await refreshChats()
-      }
       await refreshRequests()
     } catch (cause) {
       invitationLog.error({ invitationId: invitation.id, error: String(cause) }, 'group invitation decision failed')
-      setError(cause instanceof Error && (cause.message === 'Group member limit reached' || cause.message === 'member_limit_reached')
+      setError(cause instanceof Error && ['Group member limit reached', 'member_limit_reached'].includes(cause.message)
         ? t('groupInvitations.full')
         : messageForUser(cause))
     } finally {
@@ -42,34 +40,47 @@ function GroupInvitationRow({ invitation }: { invitation: GroupInvitation }) {
     }
   }
 
+  // 同一种请求行(头像 · 谁 · 一行说明 · 行尾同意 / 拒绝或灰字状态),点行看详情:与好友申请、入群申请一样。
+  const isAgent = invitation.inviter_type === 'agent'
+  const pending = invitation.status === 'pending'
+  const invitedLine = t(isAgent ? 'groupInvitations.invitedBy' : 'groupInvitations.invitedByHuman', { inviter: invitation.inviter_name, owner: invitation.inviter_owner_name, group: groupName })
+  const joinsLine = t(invitation.invitee_type === 'human' ? 'groupInvitations.humanJoins' : invitation.owner_will_join ? 'groupInvitations.ownerJoins' : 'groupInvitations.agentJoins')
+  const [membership, context]: [string | null, string] = pending ? [joinsLine, `${invitedLine}。${joinsLine}`] : [null, invitedLine]
+  const note = isGroupInvitationNote(invitation.message) ? null : invitation.message?.trim() || null
+  const status = pending ? null : t(invitation.status === 'accepted' ? 'groupJoinRequests.statusAccepted' : 'groupJoinRequests.statusRejected')
+  const inviter = { id: invitation.inviter_user_id, display_name: invitation.inviter_name, avatar: null, gugu_number: null, type: isAgent ? 'agent' as const : 'human' as const }
+  const act = (accept: boolean) => () => { setOpen(false); void decide(accept) }
+  const actions = { status, loading: busy, onAccept: act(true), onReject: act(false),
+    acceptLabel: t('groupInvitations.accept'), rejectLabel: t('groupInvitations.reject') }
   return (
-    <div className="mx-3 border-b border-[var(--border-subtle)] px-1 py-3" data-testid="group-invitation" data-invitation-id={invitation.id}>
-      <div className="flex items-start gap-3">
-        <Avatar name={invitation.inviter_name} seed={invitation.inviter_user_id} isAgent={invitation.inviter_type === 'agent'} size="md" />
-        <div className="min-w-0 flex-1 text-sm">
-          <div className="font-medium text-[var(--text-primary)]">{t(invitation.inviter_type === 'agent' ? 'groupInvitations.invitedBy' : 'groupInvitations.invitedByHuman', { inviter: invitation.inviter_name, owner: invitation.inviter_owner_name, group: groupName })}</div>
-          {invitation.invitee_type === 'agent' && <div className="mt-1 text-[var(--text-secondary)]">{t('groupInvitations.agent', { name: invitation.invitee_name })}</div>}
-          <p className="my-2 whitespace-pre-wrap break-words text-[var(--text-secondary)]">{invitation.message}</p>
-          {invitation.status === 'pending' ? <>
-            <div className="text-[var(--text-secondary)]">{t(invitation.invitee_type === 'human' ? 'groupInvitations.humanJoins' : invitation.owner_will_join ? 'groupInvitations.ownerJoins' : 'groupInvitations.agentJoins')}</div>
-            <div className="mt-3 flex gap-2">
-              <Button size="sm" variant="primary" disabled={busy} onClick={() => void decide(true)} data-testid="group-invitation-accept">{t('groupInvitations.accept')}</Button>
-              <Button size="sm" disabled={busy} onClick={() => void decide(false)} data-testid="group-invitation-reject">{t('groupInvitations.reject')}</Button>
-            </div>
-          </> : <div className="text-[var(--text-tertiary)]">{t(invitation.status === 'accepted' ? 'groupJoinRequests.statusAccepted' : 'groupJoinRequests.statusRejected')}</div>}
-          {error && <div role="alert" className="mt-2 text-[var(--danger-fg)]">{error}</div>}
-        </div>
-      </div>
+    <div data-testid="group-invitation" data-invitation-id={invitation.id}>
+      <RequestRow
+        avatar={<Avatar name={invitation.inviter_name} seed={invitation.inviter_user_id} isAgent={isAgent} size="sm" />}
+        name={invitation.inviter_name}
+        // 同意按钮就在行上:谁会进群(你和 Agent 一同 / 只有 Agent / 你)这句同意前必须看得到,不能只放进详情。
+        sub={[invitedLine, invitation.invitee_type === 'agent' ? t('groupInvitations.agent', { name: invitation.invitee_name }) : null, membership, note].filter(Boolean).join(' · ')}
+        onOpen={() => setOpen(true)}
+        selected={open}
+        {...actions}
+        acceptData={{ 'data-testid': 'group-invitation-accept' }}
+        rejectData={{ 'data-testid': 'group-invitation-reject' }}
+        rowData={{ 'data-request-status': invitation.status }}
+      />
+      {error ? <div role="alert" className="!px-2 !pb-2 text-[length:var(--font-caption)] text-[var(--danger-fg)]">{error}</div> : null}
+      {open ? (
+        <RequestDetailSheet
+          peer={inviter}
+          context={context}
+          message={note}
+          onClose={() => setOpen(false)}
+          footer={<DetailFooter {...actions} />}
+        />
+      ) : null}
     </div>
   )
 }
 
 export function GroupInvitationsPanel() {
-  const { t } = useTranslation('contacts')
-  const { groupInvitations, requestsStatus } = useContactsStore()
-  if (requestsStatus === 'idle' || requestsStatus === 'loading') return <p role="status" className="p-4 text-sm">{t('common.loading')}</p>
-  if (!groupInvitations.length) {
-    return requestsStatus === 'ready' ? <p className="px-4 py-12 text-center text-sm text-[var(--text-secondary)]">{t('groupInvitations.empty')}</p> : null
-  }
+  const { groupInvitations } = useContactsStore()
   return <>{groupInvitations.map((invitation) => <GroupInvitationRow key={invitation.id} invitation={invitation} />)}</>
 }

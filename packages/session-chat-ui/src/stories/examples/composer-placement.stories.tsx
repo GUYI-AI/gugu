@@ -25,7 +25,7 @@ function ComposerPlacementDemo() {
   let composerEl: HTMLFormElement | null = null;
   let sent = false;
 
-  const context = createChatContext({ theme: DEFAULT_THEME });
+  const context = createChatContext({ locale: () => 'en-US', theme: DEFAULT_THEME });
   const state = createChatState(context);
 
   const toggleMessage = () => {
@@ -71,7 +71,6 @@ function ComposerPlacementDemo() {
       composer: 'slot',
       composerPlacement: 'center',
       stickToBottom: true,
-      pinUserMessages: true,
       onViewMounted(v) {
         if (v.heroSlot) {
           heroEl = document.createElement('div');

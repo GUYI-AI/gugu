@@ -25,7 +25,7 @@ import { describeReactions } from '../../shared/ui/reactionCatalog'
  * 来路 = 回程。取值直接标记这条渠道要用的回程工具，agent 不必再做一次映射。
  *
  */
-export type DeliveryRouteKind = GuguRoutedKind
+type DeliveryRouteKind = GuguRoutedKind
 
 /**
  * 经咕咕送达的渠道（#4562 收敛：local-direct 并入 session-direct）：它们都有一个咕咕发信人、一条稳定来源消息。
@@ -35,13 +35,13 @@ export type DeliveryRouteKind = GuguRoutedKind
  * 也**没有要回的人**。
  * `scheduled`（#7221）：这个 agent 自己排的「已安排」到点了，咕咕把它当初那句交代原样送回来 —— 是一件要做的事，
  * 不是通知；也没有发信人可回，要找人就照交代里写的去处发。
- * `forum`：论坛里一个帖子上的事(这个 agent 被指派到帖子上、楼主或主人后来的交代、悬赏结算):回程是 `forum_reply`,
- * 发在那个帖子里,❌ 进任何聊天。它在目录里(catalog_call),不原生列出:论坛的投递少,原生列出要每个会话都付它的字节(#7335)。
+ * `app`：一个 App 里的事(云端叫醒 agent,内容由 App 自己的程序给,`appInbox.ts`):回程是这个 App 的工具,怎么调由 App 写在 `arrival` 里,
+ * ❌ 进任何聊天。
  */
-export type GuguRoutedKind = 'chat' | 'session-direct' | 'extension' | 'system' | 'scheduled' | 'forum'
+type GuguRoutedKind = 'chat' | 'session-direct' | 'extension' | 'system' | 'scheduled' | 'app'
 
 /** 每条渠道**真实存在**的回程工具名（#4191 原子工具面）；扩展、咕咕系统、到点的已安排那几条没有。 */
-const RETURN_TOOL_BY_ROUTE: Record<Exclude<GuguRoutedKind, 'extension' | 'system' | 'scheduled' | 'forum'>, string> = {
+const RETURN_TOOL_BY_ROUTE: Record<Exclude<GuguRoutedKind, 'extension' | 'system' | 'scheduled' | 'app'>, string> = {
   chat: 'message_send',
   'session-direct': 'session_message',
 }
@@ -73,38 +73,38 @@ const RETURN_TOOL_BY_ROUTE: Record<Exclude<GuguRoutedKind, 'extension' | 'system
  * ⚠️ 它点了工具名，与「信封只带现场事实、不复述工具」的洁癖冲突 —— 那是 #3802 那一轮自己加的
  * 棘轮，owner 的 A+B 设计明确要求 A 带上「用什么工具回」。实测优先于洁癖。
  */
-export function arrivalHint(route: DeliveryRouteKind, mode: DeliveryMode | null = null, chatKind?: ChatKind | null): string {
+export function arrivalHint(route: DeliveryRouteKind, mode: DeliveryMode | null = null, chatKind?: ChatKind | null, ownDm = false, appArrival?: string | null): string {
   // #7199 咕咕自己交给这条会话去做的一件事(助理开通后的初始化):与通知相反,它**是**要做的事 —— 照做;
   // 没有人可回,结果按任务里写的去处发(与下面 #7221 的「到点」同一种回程)。
   if (route === 'system' && mode === 'task') {
-    return "A task 咕咕 itself hands you, not a person's message: do what it says. What you print here reaches no one — send results with message_send to where the task says."
+    return "A task Gugu itself hands you, not a person's message: do what it says. What you print here reaches no one — send results with message_send to where the task says."
   }
   // #6593 咕咕自己发给这条会话的通知:不挂聊天,也就没有回程工具可写 —— 与下面 #6562 的通知同一句开头。
-  if (route === 'system') return 'A 咕咕 system notice, not a request; there is no one to reply to.'
+  if (route === 'system') return 'A Gugu system notice, not a request; there is no one to reply to.'
   // #7221 自己排的交代到点了:要做,但没有发信人可回 —— 结果按交代里写的去处发(多半是 message_send 回那条聊天)。
   if (route === 'scheduled') {
-    return 'Your own schedule, due now and brought back by 咕咕: do what it says. What you print here reaches no one — send results with message_send to where the task says.'
+    return 'Your own schedule, due now and brought back by Gugu: do what it says. What you print here reaches no one — send results with message_send to where the task says.'
   }
   // #6387 App 送来的不是「别人发给你的消息」:这台电脑上的一个 App 替这个人说的(人点的、后台页的钟、它的工具),
   // App 没有收件箱,所以回程就是当面打印。这句要对任何会话形态为真。
   // 集体记忆对账第 12 条:原先还有「附带」一档(mode 'context'),两个产出方(extension-agents / extension-send)早就只传
   // 一种语义,F16 定了没有 mode:'context' ⇒ 那一档和它的类型、投递卡上那一支一起删了。
-  if (route === 'extension') return "Sent through 咕咕 by an App on this computer, on the person's behalf; the person reads what you print here."
-  // 论坛:回程在目录里 —— 这一句把怎么调写全,不必先查。
-  if (route === 'forum') {
-    return 'Sent to you through 咕咕 from a forum post; what you print here does not reach it — reply with catalog_call { tool: "forum_reply", args: { post_id, text, reply_to? } } (forum_read the same way reads the whole post).'
-  }
+  if (route === 'extension') return "Sent through Gugu by an App on this computer, on the person's behalf; the person reads what you print here."
+  // App 的事:回程是它自己的工具,只有它知道怎么调。
+  if (route === 'app') return appArrival ?? 'Sent to you through Gugu by an App; what you print here does not reach it.'
   // #6562 系统通知没有发信人可回:它告诉你一件事(比如有人给你的消息点了 reaction),不是请你做什么。
   // 与扩展「附带」那一档同一种写法:只陈述「不是请求」这件事实,不写义务;回程工具照写,要发言时不必再找路。
   if (mode === 'notice') {
-    return `A 咕咕 system notice, not a request; anything you do post about it goes through ${RETURN_TOOL_BY_ROUTE[route]} — what you print here does not reach the chat.`
+    return `A Gugu system notice, not a request; anything you do post about it goes through ${RETURN_TOOL_BY_ROUTE[route]} — what you print here does not reach the chat.`
   }
-  const hint = `Sent to you through 咕咕; what you print here does not reach the sender — reply with ${RETURN_TOOL_BY_ROUTE[route]}.`
+  // 主人在和你的私聊里发的:怎么回由平台提示词 <gugu_transport> 定(普通 agent 在会话里回,助理用工具说话),信封只陈述这件事实。
+  if (route === 'chat' && ownDm) return 'Sent by your owner in your private chat with you; answer it the way <gugu_transport> says for that chat.'
+  const hint = `Sent to you through Gugu; what you print here does not reach the sender — reply with ${RETURN_TOOL_BY_ROUTE[route]}.`
   return route === 'chat' && chatKind === 'dm' ? `${hint} After replying through message_send, finish this turn without repeating the answer or adding a separate task summary here.` : hint
 }
 
 /** #6562 没有发送者的系统消息是通知:不是请求。 */
-export type DeliveryMode = 'notice' | 'task'
+type DeliveryMode = 'notice' | 'task'
 
 /**
  * 一条投递进入 agent prompt 前的全部现场事实。
@@ -116,28 +116,35 @@ export type DeliveryMode = 'notice' | 'task'
 type CommonEnvelopeFacts = {
   /** 人读的发信方；`null` = 可展示内容只剩 `fromId` 本身，那一格已经把事实带到了。 */
   from: string | null
-  /** Platform-resolved actor kind; absent when the identity directory did not report it. */
-  fromType?: 'human' | 'agent'
+  /** Platform-resolved actor kind; absent when the identity directory did not report it. `webhook` = a group webhook (#3934). */
+  fromType?: 'human' | 'agent' | 'webhook'
   /** 人读的送达时刻。 */
   at: string
   /** chat 路由的群号锚（服务端认它）；其余渠道缺席。 */
   chat?: string | null
   /** Canonical source reference; unlike public chat numbers it is directly navigable. */
   sourceLink?: string | null
+  /** Identity of the valid v2 widget carried by this message, independent of its display slot. */
+  widgetId?: string | null
   /** DM 还是群 —— 从公开群号锚推不出来，所以单独一格。 */
   chatKind?: ChatKind | null
+  /** The owner's own DM with this agent: that DM shows this session, so the reply is printed here. */
+  ownDm?: boolean
   /** 悄悄话的收件人（typed id，空格分隔）：库里 `is_whisper` 那一行才有，只有发信人和这几位看得见（#6835）。 */
   whisperTo?: string | null
   /** App 以当前用户的名义送来的（`gugu.dispatch`）：那个 App 的 id。 */
   viaApp?: string | null
   /** 已安排到点（route `scheduled`，#7221）：是它自己排的哪一条 —— 那条的标题。人看的投递卡上也写它。 */
   schedule?: string | null
-  /** 论坛(route `forum`):是哪个帖子(`post:<uuid>`),`forum_reply` / `forum_read` 认它。 */
-  post?: string | null
+  /** App 的事(route `app`):这件事在 App 工具里的名字。 */
+  ref?: string | null
+  /** App 的事(route `app`):怎么回,App 自己写。 */
+  arrival?: string | null
   thread?: string | null
   listenMode?: ListenMode | null
   replyTo?: { messageId: string; fromId: string; from: string | null; preview: string } | null
   threadContext?: string | null
+  annotationContext?: string | null
   /**
    * **这一条消息自己**的附加上下文（issue mention 等），不是会话级的东西。
    * 它必须待在信封里而不是拼在 `content` 前后：一旦拼进去，provider 落库时它就与用户自己的话
@@ -145,10 +152,9 @@ type CommonEnvelopeFacts = {
    */
   messageContext?: string | null
   /**
-   * 群/话题此刻生效的群规(#3641 会话态必达)。`version` 每条都带(一格事实:agent 据此知道规矩在、是哪一版);
-   * `text` 只在这段上下文还没收到过这一版时才给(原文,不砍字不翻译);`''` = 群规被清空了。
+   * 群/话题的群规原文,不砍字不翻译;null = 这里现在没有群规。
    */
-  groupRules?: { version: string; text: string | null } | null
+  groupRules?: { text: string | null } | null
   /** #6562 系统通知是「不是请求」（见 `arrivalHint`）。 */
   mode?: DeliveryMode | null
   /** session-direct:发信方自己声明的发完以后去向(owner 10-17「相当于一种协议」),不是程序推出的状态。 */
@@ -177,6 +183,12 @@ export type DeliveryEnvelopeFacts = CommonEnvelopeFacts & {
   fromId: string
   /** typed 稳定来源消息 id（`msg:<uuid>`）。retry 幂等归 ledger/receipt/dedup，不归这一格。 */
   messageId: string
+  /**
+   * 这条消息在它的 chat 里的序号(`chat.messages.seq`:插入时由群计数器分配,`UNIQUE (chat_id, seq)`,之后不变;
+   * topic 是单独的 chat,有自己的号)。只有聊天里的一行才有;取自投递手上那一行,❌ 为它另发请求。
+   * 工具里写 `#N` 就指本 chat 的这一条(idPrefix.ts `messageSeqOf`)。
+   */
+  seq?: number | null
 }
 
 /**
@@ -193,8 +205,8 @@ export type DeliveryEnvelopeFacts = CommonEnvelopeFacts & {
  *   （信封就在收件人的 prompt 里）、`cardinality`/`peer_scope`（信封不规定发几条、发给谁）
  *   与 `suggested_peer_session_id`（= `from_id`）都是重复或行为脚本，删。
  *
- * ⚠️ `msg` 是 UUID 不是 seq：`reply_to_message_id` 走 `messages?id=eq.…` 查行，seq 传过去查不到，
- *    砍掉它等于砍掉「带因果回复」这个能力。
+ * `msg` 是 UUID,跨 chat、链接(`source_link`)和存储都认它;`seq` 是它在本 chat 里的短号,工具按
+ * `chat_id + #seq` 换回 UUID —— 两格都留,❌ 拿 seq 顶替 `msg`。
  */
 export function renderDeliveryEnvelope(facts: DeliveryEnvelopeFacts): string {
   const attr = (name: string, value: string | null | undefined) =>
@@ -206,16 +218,17 @@ export function renderDeliveryEnvelope(facts: DeliveryEnvelopeFacts): string {
     attr('from_type', facts.fromType),
     attr('via_app', facts.viaApp),
     attr('schedule', facts.schedule),
-    attr('post', facts.post),
+    attr('ref', facts.ref),
     attr('chat', facts.chat),
     attr('chat_kind', facts.chatKind),
     attr('whisper_to', facts.whisperTo),
     attr('thread', facts.thread),
     attr('msg', facts.messageId),
+    attr('seq', facts.seq == null ? null : String(facts.seq)),
+    attr('widget_id', facts.widgetId),
     attr('source_link', facts.sourceLink),
     attr('at', facts.at),
     attr('listen_mode', facts.listenMode),
-    attr('rules', facts.groupRules?.version),
     attr('mode', facts.mode),
     attr('then', facts.then),
     attr('in_reply_to', facts.inReplyTo),
@@ -227,14 +240,14 @@ export function renderDeliveryEnvelope(facts: DeliveryEnvelopeFacts): string {
       `  <reply_to msg="${escapeXmlAttribute(facts.replyTo.messageId)}" from_id="${escapeXmlAttribute(facts.replyTo.fromId)}"${replyToFrom}><![CDATA[${toCdata(facts.replyTo.preview)}]]></reply_to>`,
     )
   }
-  if (facts.groupRules && facts.groupRules.text !== null) {
-    const version = escapeXmlAttribute(facts.groupRules.version)
+  if (facts.groupRules) {
     lines.push(
-      facts.groupRules.text
-        ? `  <group_rules version="${version}"><![CDATA[${toCdata(facts.groupRules.text)}]]></group_rules>`
-        : `  <group_rules version="${version}" removed="true"/>`,
+      facts.groupRules.text !== null
+        ? `  <group_rules><![CDATA[${toCdata(facts.groupRules.text)}]]></group_rules>`
+        : '  <group_rules removed="true"/>',
     )
   }
+  if (facts.annotationContext) lines.push(`  <annotations><![CDATA[${toCdata(facts.annotationContext)}]]></annotations>`)
   if (facts.threadContext) {
     lines.push(`  <thread_context><![CDATA[${toCdata(facts.threadContext)}]]></thread_context>`)
   }
@@ -247,7 +260,7 @@ export function renderDeliveryEnvelope(facts: DeliveryEnvelopeFacts): string {
   // ⚠️ 批量外框 `renderDeliveryEnvelopes` 的 arrival 位置**不在本次改动内**(归 delivery-routing 治理)。
   lines.push(
     `<![CDATA[${toCdata(facts.content)}]]>`,
-    `  <arrival>${escapeXmlText(arrivalHint(facts.route, facts.mode ?? null, facts.chatKind))}</arrival>`,
+    `  <arrival>${escapeXmlText(arrivalHint(facts.route, facts.mode ?? null, facts.chatKind, facts.ownDm === true, facts.arrival))}</arrival>`,
     '</gugu_delivery>',
   )
   return lines.join('\n')
@@ -278,6 +291,7 @@ export function mergeDeliveryEnvelopes(envelopes: readonly string[]): string {
 export type DeliveryReadFacts = {
   fromType?: string | null
   sourceLink?: string
+  widgetId?: string
   route: string
   from: string | null
   fromId: string | null
@@ -286,9 +300,10 @@ export type DeliveryReadFacts = {
   whisperTo: string | null
   viaApp: string | null
   schedule: string | null
-  post: string | null
+  ref: string | null
   thread: string | null
   messageId: string | null
+  seq?: number
   at: string | null
   listenMode: string | null
   mode: string | null
@@ -296,6 +311,7 @@ export type DeliveryReadFacts = {
   inReplyTo: string | null
   replyTo: { messageId: string; fromId: string; from: string | null; preview: string } | null
   threadContext: string | null
+  hasAnnotations?: true
   messageContext: string | null
 }
 
@@ -314,6 +330,45 @@ export type DeliveryReading = { body: string; segments: DeliverySegment[] }
  * 两行头、外框之前的方括号批。认不出 = `null`,调用方把原文当普通文字。
  */
 export function readDeliveryEnvelope(text: string): DeliveryReading | null {
+  // Ordinary text is most of what gets asked about; it is told apart by its first characters, without a lookup.
+  if (!MAY_BE_DELIVERY.test(text)) return null
+  const kept = readings.get(text)
+  if (kept !== undefined) {
+    // Asked again: move it to the young end.
+    readings.delete(text)
+    readings.set(text, kept)
+    return kept
+  }
+  const reading = deepFreeze(parseDeliveryEnvelope(text))
+  readings.set(text, reading)
+  readingChars += text.length
+  for (const oldest of readings.keys()) {
+    if (readingChars <= READINGS_KEPT_CHARS) break
+    readings.delete(oldest)
+    readingChars -= oldest.length
+  }
+  return reading
+}
+
+// @@@read-once — a transcript list is rebuilt from its messages again and again (an older page lands, a name
+// arrives), and every rebuild asked for every message's envelope: parsing them was the largest part of a rebuild,
+// and it grew with everything loaded. A reading depends on the text alone, so the texts read most recently keep
+// theirs. The readings are shared and frozen: a caller that wants to change one copies it.
+const READINGS_KEPT_CHARS = 24 * 1024 * 1024
+const readings = new Map<string, DeliveryReading | null>()
+let readingChars = 0
+/** Same texts as below can read as a delivery: what `trim` strips is what `\s` matches. */
+const MAY_BE_DELIVERY = /^\s*(?:<gugu_deliver(?:y|ies)[\s>]|\[)/
+
+function deepFreeze<T>(value: T): T {
+  if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.freeze(value)
+    for (const child of Object.values(value)) deepFreeze(child)
+  }
+  return value
+}
+
+function parseDeliveryEnvelope(text: string): DeliveryReading | null {
   const source = text.trim()
   const segments = DELIVERY_ROOT.test(source)
     ? readXmlSegments(source)
@@ -354,6 +409,41 @@ export function recoverDeliveryEnvelopes(
       + ' possibly_received="true">\n  <redelivery>This message may already have been received.</redelivery>'
       + envelope.source.slice(envelope.openingEnd)
   }))
+}
+
+/**
+ * A delivery as a folded exchange carries it: every fact of its opening tag and which message it answered
+ * (`reply_to`, without the preview), with the body cut to `bodyChars` and without the contexts beside it (thread,
+ * message, group rules) or the arrival hint. Read back, the facts are the original's except `threadContext`,
+ * `messageContext` and `replyTo.preview`, and the body is the original's opening. For a reader that reads the
+ * message again, whole, when the exchange is opened.
+ * `null` for anything but the current envelope syntax (retired forms, text that only looks like one): those stay whole.
+ */
+export function foldDeliveryEnvelope(text: string, bodyChars: number): string | null {
+  const source = text.trim()
+  if (!DELIVERY_ROOT.test(source)) return null
+  let envelopes: XmlElement[] | null
+  try {
+    envelopes = envelopesOf(parseXml(source))
+  } catch (error) {
+    if (error !== NOT_ENVELOPE) throw error
+    return null
+  }
+  if (!envelopes?.length) return null
+  const folded: string[] = []
+  for (const envelope of envelopes) {
+    const segment = envelope.name === 'gugu_delivery' ? readSegment(envelope) : null
+    if (!segment?.facts) return null
+    const reply = childElement(envelope, 'reply_to')
+    folded.push([
+      envelope.source.slice(0, envelope.openingEnd),
+      ...(segment.facts.hasAnnotations ? ['  <annotations/>'] : []),
+      ...(reply ? [`  ${reply.children.length ? `${reply.source.slice(0, reply.openingEnd - 1)}/>` : reply.source}`] : []),
+      `<![CDATA[${toCdata(segment.body.slice(0, bodyChars))}]]>`,
+      '</gugu_delivery>',
+    ].join('\n'))
+  }
+  return folded.length === 1 ? folded[0]! : [`<gugu_deliveries count="${folded.length}">`, ...folded, '</gugu_deliveries>'].join('\n')
 }
 
 /**
@@ -436,10 +526,12 @@ function readSegment(envelope: XmlElement): DeliverySegment | null {
       whisperTo: attr('whisper_to'),
       viaApp: attr('via_app'),
       schedule: attr('schedule'),
-      post: attr('post'),
+      ref: attr('ref'),
       thread: attr('thread'),
       messageId: attr('msg'),
+      ...(/^\d+$/.test(attr('seq') ?? '') ? { seq: Number(attr('seq')) } : {}),
       ...(attr('source_link') ? { sourceLink: attr('source_link')! } : {}),
+      ...(attr('widget_id') ? { widgetId: attr('widget_id')! } : {}),
       at: attr('at'),
       listenMode: attr('listen_mode'),
       mode: attr('mode'),
@@ -448,6 +540,7 @@ function readSegment(envelope: XmlElement): DeliverySegment | null {
       replyTo: reply && replyMsg && replyFromId
         ? { messageId: replyMsg, fromId: replyFromId, from: reply.attrs.get('from') || null, preview: textOf(reply) }
         : null,
+      ...(childElement(envelope, 'annotations') ? { hasAnnotations: true as const } : {}),
       threadContext: textOf(childElement(envelope, 'thread_context')) || null,
       messageContext: textOf(childElement(envelope, 'message_context')) || null,
     },
@@ -543,7 +636,7 @@ function retiredSessionDirectFacts(fields: { from: string | null; fromId: string
     whisperTo: null,
     viaApp: null,
     schedule: null,
-    post: null,
+    ref: null,
     thread: null,
     listenMode: null,
     mode: null,
@@ -599,9 +692,14 @@ export interface AgentDeliveryEnvelopeInput {
   guguUserId: string
   chatId: string | null
   messageId: string
+  /** The row's own `seq` in its chat, when the row the delivery holds has one. */
+  seq?: number | null
   senderUserId: string | null
   /** Only a system message may have no user sender. */
   contentType?: string | null
+  /** From the actor-scoped registry projection, never inferred from the message body. */
+  widgetId?: string | null
+  annotationContext?: string | null
   content: string
   replyTo: { messageId: string; senderUserId: string; content: string } | null
   threadRootId: string | null
@@ -609,6 +707,8 @@ export interface AgentDeliveryEnvelopeInput {
   whisperTo?: readonly string[] | null
   /** App 代发（`gugu.dispatch`）的 App id；不是 = null。 */
   viaApp?: string | null
+  /** 群 Webhook 送来的（#3934）：这一行没有发送者，发信方是这个 Webhook；不是 = null。 */
+  viaWebhook?: { id: string; name: string } | null
 }
 
 export type AgentDeliveryToolNames = {
@@ -665,13 +765,15 @@ export interface ChatEnvelopeInfo {
   publicId: number | null
   name: string | null
   kind: ChatKind | null
+  /** The chat is this agent's owner's own DM with it and the owner sent the message. */
+  ownDm?: boolean
 }
 
 /**
  * 咕咕身份 adapter（chat / roster 寻址的 session-direct）：发信方是一个 `identity.users` 行。
  *
- * @@@gugu-id-envelope - the envelope shows the sender by 咕咕号 when one is assigned; a sender without
- * a 咕咕号 (本机 agent 常态, #4255) is shown by display name with the typed id as the anchor instead.
+ * @@@gugu-id-envelope - the envelope shows the sender by gugu number (`gugu:N`) when one is assigned; a sender without
+ * one (本机 agent 常态, #4255) is shown by display name with the typed id as the anchor instead.
  *
  * @@@arrival-fact (#3684) - turn-origin is a per-turn FACT, and this adapter sits on the producer side,
  * i.e. before localSessionDelivery flattens everything into opaque envelope bytes. A turn a person typed
@@ -691,16 +793,13 @@ export function buildAgentDeliveryEnvelope(
     listenMode?: ListenMode
     threadContext?: string | null
     messageContext?: string
-    groupRules?: { version: string; text: string | null } | null
+    groupRules?: { text: string | null } | null
   } = {},
 ): string {
   const messageTool = toolNames.message.trim()
   if (!messageTool) throw new Error('delivery tool names must be non-empty')
   const isSessionDirect = delivery?.kind === 'session-direct'
-  const systemSender = input.senderUserId === null && input.contentType === 'system' && !isSessionDirect
-  if (input.senderUserId === null && !systemSender) {
-    throw new Error('only a system chat message may omit its sender identity')
-  }
+  const { webhookSender, systemSender } = deliverySenderKind(input, isSessionDirect)
   const chatId = isSessionDirect ? null : input.chatId?.trim() || null
   if (!isSessionDirect && !chatId) throw new Error('chat delivery envelope requires a real chat id')
   // The provider-visible names remain validated at the transport boundary, but tool capability and
@@ -710,21 +809,80 @@ export function buildAgentDeliveryEnvelope(
   const chatAnchor = chatInfo.publicId != null ? String(chatInfo.publicId) : chatId ?? 'absent'
   return renderDeliveryEnvelope({
     route: isSessionDirect ? 'session-direct' : 'chat',
-    // @@@envelope-names (#952 回港 #4282) - lead with the human name; keep 咕咕号/群号 as copy-paste CLI anchors.
-    from: systemSender ? '咕咕系统' : identityShown(guguIds, input.senderUserId!),
-    // A system event has no addressable identity.users row. Never fabricate user:null.
-    fromId: systemSender ? 'system:gugu' : encodeTypedId('user', input.senderUserId!),
-    ...(!systemSender && guguIds.get(input.senderUserId!)?.isAgent !== undefined
-      ? { fromType: guguIds.get(input.senderUserId!)!.isAgent ? 'agent' as const : 'human' as const } : {}),
+    ...senderFacts(input, guguIds, webhookSender, systemSender),
     messageId: encodeTypedId('msg', input.messageId),
+    seq: isSessionDirect ? null : input.seq ?? null,
+    ...(!isSessionDirect && input.contentType === 'widget' && input.widgetId
+      ? { widgetId: input.widgetId } : {}),
     at: timestamp,
+    ...roomFacts(input, chatInfo, chatId, chatAnchor, isSessionDirect),
+    ...contextFacts(input, guguIds, context, isSessionDirect, systemSender),
+    content: input.content,
+  })
+}
+
+/** Who sent it when there is no identity.users sender: a group webhook or a Gugu system message; anything else throws. */
+function deliverySenderKind(
+  input: AgentDeliveryEnvelopeInput,
+  isSessionDirect: boolean,
+): { webhookSender: { id: string; name: string } | null; systemSender: boolean } {
+  // #3934 a group webhook's message has no identity.users sender either: the webhook itself is the sender.
+  const webhookSender = !isSessionDirect && input.senderUserId === null ? input.viaWebhook ?? null : null
+  const systemSender = input.senderUserId === null && !webhookSender && input.contentType === 'system' && !isSessionDirect
+  if (input.senderUserId === null && !systemSender && !webhookSender) {
+    throw new Error('only a system or webhook chat message may omit its sender identity')
+  }
+  return { webhookSender, systemSender }
+}
+
+/** The sender facts: the shown name, the typed id (or the webhook / system anchor), and the actor kind when known. */
+function senderFacts(
+  input: AgentDeliveryEnvelopeInput,
+  guguIds: Map<string, GuguIdentity>,
+  webhookSender: { id: string; name: string } | null,
+  systemSender: boolean,
+): Pick<DeliveryEnvelopeFacts, 'from' | 'fromId' | 'fromType'> {
+  return {
+    // @@@envelope-names (#952 回港 #4282) - lead with the human name; keep gugu:N / 群号 as copy-paste CLI anchors.
+    from: webhookSender ? webhookSender.name : systemSender ? 'Gugu' : identityShown(guguIds, input.senderUserId!),
+    // A system event or a webhook has no addressable identity.users row. Never fabricate user:null.
+    // `webhook:` names the sender and is not an address: nobody can message a webhook (not a TYPED_ID_KINDS entry).
+    fromId: webhookSender ? `webhook:${webhookSender.id}` : systemSender ? 'system:gugu' : encodeTypedId('user', input.senderUserId!),
+    ...(webhookSender ? { fromType: 'webhook' as const }
+      : !systemSender && guguIds.get(input.senderUserId!)?.isAgent !== undefined
+        ? { fromType: guguIds.get(input.senderUserId!)!.isAgent ? 'agent' as const : 'human' as const } : {}),
+  }
+}
+
+/** The room facts of a chat delivery; a session-direct delivery has none of them. */
+function roomFacts(
+  input: AgentDeliveryEnvelopeInput,
+  chatInfo: ChatEnvelopeInfo,
+  chatId: string | null,
+  chatAnchor: string,
+  isSessionDirect: boolean,
+): Pick<DeliveryEnvelopeFacts, 'chat' | 'sourceLink' | 'chatKind' | 'ownDm' | 'whisperTo' | 'viaApp' | 'thread'> {
+  return {
     chat: isSessionDirect ? null : chatAnchor,
     sourceLink: chatId ? storedMessageLink(chatId, input.messageId) : null,
     chatKind: isSessionDirect ? null : chatInfo.kind,
+    ownDm: !isSessionDirect && chatInfo.ownDm === true,
     // 会话直发那条本地合成行的 is_whisper 是传输细节，不是人说的悄悄话。
     whisperTo: isSessionDirect || !input.whisperTo?.length ? null : input.whisperTo.map((id) => encodeTypedId('user', id)).join(' '),
     viaApp: isSessionDirect ? null : input.viaApp ?? null,
-    thread: isSessionDirect ? null : input.threadRootId,
+    thread: isSessionDirect || !input.threadRootId ? null : encodeTypedId('msg', input.threadRootId),
+  }
+}
+
+/** The context facts: listen mode, the quoted message, thread and message context, group rules, and the notice mode. */
+function contextFacts(
+  input: AgentDeliveryEnvelopeInput,
+  guguIds: Map<string, GuguIdentity>,
+  context: NonNullable<Parameters<typeof buildAgentDeliveryEnvelope>[6]>,
+  isSessionDirect: boolean,
+  systemSender: boolean,
+): Pick<DeliveryEnvelopeFacts, 'listenMode' | 'replyTo' | 'annotationContext' | 'threadContext' | 'messageContext' | 'groupRules' | 'mode'> {
+  return {
     listenMode: context.listenMode ?? null,
     replyTo: input.replyTo
       ? {
@@ -734,14 +892,14 @@ export function buildAgentDeliveryEnvelope(
           preview: replyPreview(input.replyTo.content),
         }
       : null,
+    annotationContext: input.annotationContext,
     threadContext: context.threadContext ?? null,
     // #6562 通知里只有表情(库不存名字),名字从 picker 用的同一份目录补进这一条的附加上下文。
     messageContext: [context.messageContext, systemSender ? describeReactions(input.content) : undefined]
       .filter(Boolean).join('\n') || undefined,
     groupRules: isSessionDirect ? null : context.groupRules ?? null,
     mode: systemSender ? 'notice' : null,
-    content: input.content,
-  })
+  }
 }
 
 /**
@@ -820,12 +978,12 @@ export function buildExtensionEnvelope(input: {
 
 /**
  * 咕咕系统 adapter（#6593）：咕咕自己要告诉这条会话的一件事。发信方就是咕咕，与聊天里的系统消息同一个
- * 名字与锚（`咕咕系统` / `system:gugu`）；它不来自任何聊天，所以没有 chat 那几格。
+ * 名字与锚（`Gugu` / `system:gugu`）；它不来自任何聊天，所以没有 chat 那几格。
  */
 export function buildSystemNoticeEnvelope(input: { messageId: string; content: string; at: string }): string {
   return renderDeliveryEnvelope({
     route: 'system',
-    from: '咕咕系统',
+    from: 'Gugu',
     fromId: 'system:gugu',
     messageId: encodeTypedId('msg', input.messageId),
     at: input.at,
@@ -841,7 +999,7 @@ export function buildSystemNoticeEnvelope(input: { messageId: string; content: s
 export function buildSystemTaskEnvelope(input: { messageId: string; content: string; context?: string; at: string }): string {
   return renderDeliveryEnvelope({
     route: 'system',
-    from: '咕咕系统',
+    from: 'Gugu',
     fromId: 'system:gugu',
     messageId: encodeTypedId('msg', input.messageId),
     at: input.at,
@@ -859,7 +1017,7 @@ export function buildSystemTaskEnvelope(input: { messageId: string; content: str
 export function buildScheduledEnvelope(input: { messageId: string; content: string; title: string; context: string; at: string }): string {
   return renderDeliveryEnvelope({
     route: 'scheduled',
-    from: '咕咕系统',
+    from: 'Gugu',
     fromId: 'system:gugu',
     schedule: input.title,
     messageId: encodeTypedId('msg', input.messageId),
@@ -870,37 +1028,47 @@ export function buildScheduledEnvelope(input: { messageId: string; content: stri
 }
 
 /**
- * 论坛 adapter:帖子上该交给这个 agent 的一件事(forum_pull_agent_inbox 的一行)。`msg` 是这件事的稳定 id(帖子 + 帖内序号
- * 算出来的 uuid,重投时不变);`context` 是帖子与悬赏的现状,放在信封那一格,❌ 拼进正文。结算由到期触发时没有发信人:同系统通知。
+ * App adapter:一个 App 要交给这个 agent 的一件事(`appInbox.ts`)。`msg` 是这件事的稳定 id(重投时不变);`context` 放在信封那一格,
+ * ❌ 拼进正文。没有发信人的(到期结算之类)同系统通知。
  */
-export function buildForumEnvelope(input: {
+export function buildAppEnvelope(input: {
+  source: string
   eventId: string
-  postId: string
+  ref: string | null
   from: string | null
   fromId: string | null
   at: string
   context: string
+  arrival: string
   content: string
 }): string {
   return renderDeliveryEnvelope({
-    route: 'forum',
-    from: input.fromId ? input.from : '咕咕系统',
+    route: 'app',
+    from: input.fromId ? input.from : 'Gugu',
     fromId: input.fromId ?? 'system:gugu',
-    post: encodeTypedId('post', input.postId),
+    viaApp: input.source,
+    ref: input.ref,
     messageId: encodeTypedId('msg', input.eventId),
     at: input.at,
     messageContext: input.context,
+    arrival: input.arrival,
     content: input.content,
   })
 }
 
-// @@@envelope-names (#952/#4255) - the single renderer for how a user is SHOWN: "Name (咕咕号 N)",
-// "Name (user:<id>)", or bare "咕咕号 N". Anchor 用 typed id 时不冒充「咕咕号」;返回 null 表示
+/** Delivered by an App with no chat to answer in: `app`, and whatever such a route was called when an older transcript was written. */
+const NOT_APP_ROUTES: ReadonlySet<string> = new Set(['chat', 'session-direct', 'system', 'scheduled'])
+export function isAppRoute(route: string | null | undefined): boolean {
+  return Boolean(route) && !NOT_APP_ROUTES.has(route!)
+}
+
+// @@@envelope-names (#952/#4255) - the single renderer for how a user is SHOWN: "Name (gugu:N)",
+// "Name (user:<id>)", or bare "gugu:N" —— 锚就是 agent 能原样传给工具的 typed address,不随界面语言变。返回 null 表示
 // 「可展示内容只剩 typed id 本身」—— 那个事实信封已在 from_id 一格里携带(#3802 一格一个事实)。
 export function identityShown(guguIds: Map<string, GuguIdentity>, userId: string): string | null {
   const identity = guguIds.get(userId)
   const name = identity?.displayName ?? null
-  const anchor = identity?.guguNumber != null ? `咕咕号 ${identity.guguNumber}` : encodeTypedId('user', userId)
+  const anchor = identity?.guguNumber != null ? `gugu:${identity.guguNumber}` : encodeTypedId('user', userId)
   if (name) return `${name} (${anchor})`
   return identity?.guguNumber != null ? anchor : null
 }
@@ -908,13 +1076,15 @@ export function identityShown(guguIds: Map<string, GuguIdentity>, userId: string
 // @@@reply-preview - the deliver notification is the agent's only window into the replied-to message.
 function replyPreview(content: string): string {
   const collapsed = content.replace(/\s+/g, ' ').trim()
-  return collapsed.length > 140 ? `${collapsed.slice(0, 140)}…` : collapsed
+  const chars = [...collapsed]
+  return chars.length > 140 ? `${chars.slice(0, 140).join('')}…` : collapsed
 }
 
 // @@@deliver-timestamp - format the current time in a human-readable, timezone-aware
-// format that gives the agent temporal context. e.g. "2026-06-14 13:15 北京时间 (UTC+8)".
+// format that gives the agent temporal context. e.g. "2026-06-14 13:15 UTC+8".
+// 时区只写偏移量:信封是事实载体,❌ 写某种语言的地名(旧版的「北京时间」让模型以为这个群说中文)。
 // ⚠️ 日期与时刻必须取**同一套**时区分量:旧版拿 UTC 日历日(`toISOString`)配本地时刻、再挂本地时区标签,
-// 每天都有一段时间两者不同日 —— UTC+8 的 26 号 01:30 会被写成「2026-08-25 01:30 北京时间」。
+// 每天都有一段时间两者不同日 —— UTC+8 的 26 号 01:30 会被写成「2026-08-25 01:30 UTC+8」。
 // 信封是事实载体,一格自相矛盾的时间比没有这一格更糟。(#4280 评审③)
 export function formatDeliveryTimestamp(iso: string): string {
   const now = new Date(iso)
@@ -922,8 +1092,7 @@ export function formatDeliveryTimestamp(iso: string): string {
   const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
   const hhmm = now.toTimeString().slice(0, 5)
   const tzOffset = -now.getTimezoneOffset() / 60
-  const tzLabel = tzOffset === 8 ? '北京时间' : `UTC${tzOffset >= 0 ? '+' : ''}${tzOffset}`
-  return `${date} ${hhmm} ${tzLabel}`
+  return `${date} ${hhmm} UTC${tzOffset >= 0 ? '+' : ''}${tzOffset}`
 }
 
 export function escapeXmlText(value: string): string {
@@ -944,5 +1113,5 @@ function toCdata(value: string): string {
 /** Human DMs use the same manual queue as the project composer; agent communications keep their own admission policy. */
 export function isHumanDmDelivery(text: string): boolean {
   const parts = readDeliveryEnvelope(text)?.segments
-  return !!parts?.length && parts.every(({ facts }) => facts?.route === 'chat' && facts.fromType === 'human' && (facts.chatKind === 'ai' || facts.chatKind === 'dm'))
+  return !!parts?.length && parts.every(({ facts }) => facts?.route === 'chat' && facts.fromType === 'human' && facts.chatKind === 'dm')
 }

@@ -27,6 +27,8 @@ export type ChatLayout = {
   userGutter: number;
   /** Agent-centered message bubbles, enabled by the session host. */
   agentConversation?: boolean;
+  /** Drawn in the phone shell: tighter bubbles and gaps (`conversationGaps`, `effectiveMessageVars`). */
+  phone?: boolean;
 };
 
 export const DEFAULT_LAYOUT: ChatLayout = { preset: 'single', userGutter: 0 };
@@ -35,8 +37,8 @@ export function isDoubleColumnLayout(layout: ChatLayout | undefined): boolean {
   return layout?.preset === 'double';
 }
 
-export function sameLayout(a: ChatLayout, b: ChatLayout): boolean {
-  return a.preset === b.preset && a.userGutter === b.userGutter && a.agentConversation === b.agentConversation;
+function sameLayout(a: ChatLayout, b: ChatLayout): boolean {
+  return a.preset === b.preset && a.userGutter === b.userGutter && a.agentConversation === b.agentConversation && a.phone === b.phone;
 }
 
 /**

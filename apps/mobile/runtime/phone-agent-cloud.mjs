@@ -1,11 +1,16 @@
+import { expressionRpcFault } from '../../../packages/core/src/shared/ui/agentExpressionCompatibility.ts'
 import { createClient } from '@supabase/supabase-js'
 import { uuid } from './phone-agent-store.mjs'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { phoneRequestFailure, phoneRequestOperation } from './phone-agent-network.mjs'
+import { anySignal } from '../../../packages/core/src/shared/anySignal.ts'
+import { serverNow, withServerClock } from '../../../packages/core/src/shared/serverClock.ts'
 
-export function jwtClaims(token) {
+function jwtClaims(token) {
   try { return JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8')) } catch { throw new Error('owner access token is malformed') }
 }
+/** A session's `expires_at` is on this device's clock, like the WebView sessions it is handed to; a JWT's `exp` is on the backend's. */
+const localExpiry = (claims) => Math.floor(Number(claims.exp) - (serverNow() - Date.now()) / 1000)
 const permanentAuthCodes = new Set(['session_not_found', 'session_expired', 'refresh_token_not_found', 'refresh_token_already_used', 'user_not_found', 'user_banned'])
 async function authHttpError(response, operation) {
   const body = await response.json().catch(() => ({}))
@@ -15,9 +20,12 @@ async function authHttpError(response, operation) {
 }
 
 /** Node is the phone's sole refresh authority; data clients never own a GoTrue session. */
-export function createPhoneAgentCloud(config, onSession, fetcher = fetch, { onRequestFailure = () => undefined } = {}) {
+export function createPhoneAgentCloud(config, onSession, fetcherImpl = fetch, { onRequestFailure = () => undefined } = {}) {
+  // Every answer from the backend tunes this runtime's `serverNow()` (`@@@server-clock`).
+  const fetcher = withServerClock(fetcherImpl)
   const url = new URL(config.supabaseUrl)
-  if (url.protocol !== 'https:') throw new Error('Supabase URL must use HTTPS')
+  const local = config.allowLocalHttp === true && url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]', '10.0.2.2'].includes(url.hostname)
+  if (!(url.protocol === 'https:' || local) || url.username || url.password || url.search || url.hash) throw new Error('Supabase URL must use HTTPS')
   const root = url.href.replace(/\/$/, '')
   const ownerId = uuid(config.ownerId, 'ownerId')
   let current = null
@@ -34,7 +42,7 @@ export function createPhoneAgentCloud(config, onSession, fetcher = fetch, { onRe
     // Timers created during issuance (for example model renewal) outlive preparation.
     const scope = context?.active ? context : null
     const timeout = scope ? Math.max(1, Math.min(12_000, scope.deadline - Date.now())) : 30_000
-    const signal = AbortSignal.any([init.signal, scope?.signal, AbortSignal.timeout(timeout)].filter(Boolean))
+    const signal = anySignal([init.signal, scope?.signal, AbortSignal.timeout(timeout)])
     const operation = phoneRequestOperation(input, init)
     try {
       signal.throwIfAborted()
@@ -43,7 +51,8 @@ export function createPhoneAgentCloud(config, onSession, fetcher = fetch, { onRe
         const failure = phoneRequestFailure(null, response.status)
         const retryAfter = response.headers.get('retry-after')
         if (retryAfter) {
-          const retryAt = /^\d+(?:\.\d+)?$/.test(retryAfter) ? Date.now() + Number(retryAfter) * 1_000 : Date.parse(retryAfter)
+          // An HTTP-date is on the backend's clock; `retryAt` is on this device's.
+          const retryAt = /^\d+(?:\.\d+)?$/.test(retryAfter) ? Date.now() + Number(retryAfter) * 1_000 : Date.parse(retryAfter) - serverNow() + Date.now()
           if (Number.isFinite(retryAt) && retryAt > Date.now()) failure.retryAt = retryAt
         }
         if (scope) scope.failure = failure
@@ -82,8 +91,10 @@ export function createPhoneAgentCloud(config, onSession, fetcher = fetch, { onRe
     const claims = jwtClaims(session.access_token)
     if (claims.sub !== ownerId) throw new Error('owner token does not belong to this phone host')
     // A delayed WebView configure must never put a rotated token back.
-    if (!verified && current && Number(claims.iat ?? 0) < Number(jwtClaims(current.access_token).iat ?? 0)) return false
-    if (!verified && current && claims.iat === jwtClaims(current.access_token).iat && session.access_token !== current.access_token) return false
+    if (!verified && current) {
+      const previous = jwtClaims(current.access_token)
+      if (Number(claims.iat ?? 0) < Number(previous.iat ?? 0) || (claims.iat === previous.iat && session.access_token !== current.access_token)) return false
+    }
     let user = session.user
     if (!verified || !user) {
       const response = await timedFetch(`${root}/auth/v1/user`, { headers: headers(session.access_token) })
@@ -91,7 +102,8 @@ export function createPhoneAgentCloud(config, onSession, fetcher = fetch, { onRe
       user = await response.json()
       if (user.id !== ownerId) throw new Error('authenticated owner mismatch')
     }
-    current = { ...session, user, token_type: session.token_type ?? 'bearer', expires_at: session.expires_at ?? claims.exp, expires_in: Math.max(0, Number(session.expires_at ?? claims.exp) - Math.floor(Date.now() / 1000)) }
+    const expiresAt = session.expires_at ?? localExpiry(claims)
+    current = { ...session, user, token_type: session.token_type ?? 'bearer', expires_at: expiresAt, expires_in: Math.max(0, Number(expiresAt) - Math.floor(Date.now() / 1000)) }
     terminalError = null
     await onSession(current)
     if (realtime) await realtime.setAuth(current.access_token)
@@ -111,7 +123,10 @@ export function createPhoneAgentCloud(config, onSession, fetcher = fetch, { onRe
         if (error.permanent) { terminalError = error; clearTimeout(refreshTimer) }
         throw error
       }
-      const next = await response.json()
+      // @@@local-clock-expiry (as authBoundedFetch on desktop) — GoTrue's `expires_at` is the backend's clock; this
+      // session is compared with this device's clock here and in the WebView, so derive it from `expires_in` at receipt.
+      const { expires_at: _serverClock, ...next } = await response.json()
+      if (Number.isFinite(Number(next.expires_in))) next.expires_at = Math.floor(Date.now() / 1000) + Number(next.expires_in)
       await adopt(next, true)
       return current
     })().finally(() => { refreshing = null })
@@ -132,8 +147,13 @@ export function createPhoneAgentCloud(config, onSession, fetcher = fetch, { onRe
   const identity = client.schema('identity')
   const chat = client.schema('chat')
   const rpc = async (schema, name, args) => {
-    const { data, error } = await (schema === 'identity' ? identity : chat).rpc(name, args)
-    if (error) throw new Error(`${name}: ${error.message}`)
+    const { data, error, status } = await (schema === 'identity' ? identity : chat).rpc(name, args)
+    if (error) {
+      const failure = new Error(`${name}: ${error.message}`)
+      const metadata = expressionRpcFault(schema, name, status, error)
+      if (metadata) failure.expressionRpcFault = metadata
+      throw failure
+    }
     return data
   }
   return {
@@ -144,21 +164,17 @@ export function createPhoneAgentCloud(config, onSession, fetcher = fetch, { onRe
       catch (error) { throw context.failure ? Object.assign(new Error(`phone preparation request failed: ${context.failure.category}`), context.failure) : error }
       finally { context.active = false }
     },
-    attachmentEndpoint: async () => ({ supabaseUrl: root, anonKey: config.supabaseAnonKey, token: await token(), fetch: timedFetch }),
+    attachmentEndpoint: async () => ({ supabaseUrl: root, anonKey: config.supabaseAnonKey, token: await token(), fetch: timedFetch, signedParts: true }),
     async start() {
       const claims = jwtClaims(config.accessToken)
       if (claims.sub !== ownerId) throw new Error('owner token does not belong to this phone host')
-      if (Number(claims.exp) * 1_000 <= Date.now()) {
-        current = { access_token: config.accessToken, refresh_token: config.refreshToken, expires_at: claims.exp }
-        await refresh()
-      } else {
-        try { await adopt({ access_token: config.accessToken, refresh_token: config.refreshToken, expires_at: config.expiresAt }) }
-        catch (error) {
-          if (error.code !== 'bad_jwt') throw error
-          current = { access_token: config.accessToken, refresh_token: config.refreshToken, expires_at: claims.exp }
-          await refresh()
-        }
+      const expired = Number(claims.exp) * 1_000 <= serverNow()
+      if (!expired) {
+        try { await adopt({ access_token: config.accessToken, refresh_token: config.refreshToken, expires_at: config.expiresAt }); return current }
+        catch (error) { if (error.code !== 'bad_jwt') throw error }
       }
+      current = { access_token: config.accessToken, refresh_token: config.refreshToken, expires_at: localExpiry(claims) }
+      await refresh()
       return current
     },
     async configure(next) {

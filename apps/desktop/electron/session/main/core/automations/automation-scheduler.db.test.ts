@@ -4,10 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppDb } from '@main/db/client';
 import type { AutomationRun } from '@shared/core/automations/automation-run';
 import { AutomationScheduler, type SchedulerCallbacks } from './automation-scheduler';
-import { insertRun, setAutomationEnabled, skipQueuedCronRuns, softDeleteAutomation } from './repo';
-import { setSessionAdmissionPreparation } from '../sessions/session-admission-preparation';
+import { insertRun, listAutomationRunCleanupTargets } from './repo';
 import { markRunDone } from './run-transitions';
 import type { AutomationRunExecutor } from './runtime';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { archiveAgents, createAgent, updateAgent } from '@gugu/core/local/state/agents';
+import { loadSessionNames } from '../sessions/session-name';
 
 // Stop client.ts from opening the real Electron DB at import time.
 // All domain code (repo, run-transitions) will read this getter and get the fixture DB.
@@ -81,8 +85,8 @@ function seedAutomationSession(
 ): void {
   fixture.sqlite
     .prepare(
-      `INSERT INTO sessions (id, project_id, title, automation_run_id)
-       VALUES (?, 'project-1', 'Automation session', ?)`
+      `INSERT INTO sessions (id, project_id, automation_run_id)
+       VALUES (?, 'project-1', ?)`
     )
     .run(id, runId);
 }
@@ -204,7 +208,6 @@ function recordingCallbacks() {
 let fixture: Awaited<ReturnType<typeof openFixture>>;
 
 beforeEach(async () => {
-  setSessionAdmissionPreparation(null);
   vi.useFakeTimers();
   fixture = await openFixture('empty');
   mocks.db = fixture.db;
@@ -212,7 +215,6 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await vi.advanceTimersByTimeAsync(0);
-  setSessionAdmissionPreparation(null);
   fixture.close();
   mocks.db = undefined;
   vi.useRealTimers();
@@ -242,6 +244,46 @@ describe('AutomationScheduler recovery', () => {
     expect(getRunRow(fixture, run.id)?.status).toBe('failed');
 
     expect(getRunRow(fixture, run.id)?.error).toContain('interrupted_by_restart');
+  });
+
+  it('settles a creation interrupted after the session commit without starting it again', async () => {
+    seedProject(fixture);
+    const id = seedAutomation(fixture);
+    const run = await insertTestRun(id, { status: 'creating_session', startedAt: Date.now() });
+    seedAutomationSession(fixture, run.id, 'committed');
+    const execute = vi.fn(doneExecutor);
+    const scheduler = new AutomationScheduler(makeCallbacks(), execute);
+    scheduler.start();
+    await scheduler.drainQueue();
+    scheduler.stop();
+
+    expect(getRunRow(fixture, run.id)?.status).toBe('failed');
+    expect(getRunRow(fixture, run.id)?.error).toContain('interrupted_by_restart');
+    expect(await listAutomationRunCleanupTargets(id)).toContainEqual(
+      expect.objectContaining({ runId: run.id, sessionId: 'committed', status: 'failed' })
+    );
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('leaves a committed creation alone when restarting the timer with its worker still active', async () => {
+    seedProject(fixture);
+    const run = await insertTestRun(seedAutomation(fixture));
+    const record = recordingCallbacks();
+    const { executor, release } = makeHeldExecutor();
+    const scheduler = new AutomationScheduler(record.callbacks, executor);
+    scheduler.start();
+    await record.reached(run.id, 'creating_session');
+    seedAutomationSession(fixture, run.id);
+    scheduler.stop();
+    scheduler.start();
+    await scheduler.drainQueue();
+    scheduler.stop();
+
+    const status = getRunRow(fixture, run.id)?.status;
+    release();
+    await record.reached(run.id, 'done');
+    expect(status).toBe('creating_session');
+    expect(record.steps.map((step) => step.status)).toEqual(['creating_session', 'done']);
   });
 
   it('leaves healthy queued runs untouched during recovery', async () => {
@@ -288,6 +330,66 @@ describe('AutomationScheduler bootstrap self-healing', () => {
     await scheduler.reload();
 
     expect(countRunsByStatus(fixture, 'scheduled', 'automation-1')).toBe(1);
+  });
+
+  it('skips an expired queued cron and restores its missing successor on the first bootstrap', async () => {
+    vi.setSystemTime(Date.UTC(2026, 4, 15, 12));
+    seedProject(fixture);
+    const id = seedAutomation(fixture);
+    // Crashed between queuing yesterday's run and scheduling today's.
+    const run = await insertTestRun(id, {
+      scheduledAt: Date.UTC(2026, 4, 14, 9),
+      deadlineAt: Date.UTC(2026, 4, 15, 9),
+    });
+    const execute = vi.fn(doneExecutor);
+    await new AutomationScheduler(makeCallbacks(), execute).reload();
+
+    expect(execute).not.toHaveBeenCalled();
+    expect(getRunRow(fixture, run.id)?.status).toBe('skipped');
+    expect(getRunRow(fixture, run.id)?.error).toContain('deadline_exceeded');
+    expect(fixture.sqlite.prepare("SELECT scheduled_at FROM automation_runs WHERE status = 'scheduled'").all())
+      .toEqual([{ scheduled_at: Date.UTC(2026, 4, 16, 9) }]);
+  });
+
+  it.each([0, -1000])('preserves a daily schedule across a full pool (start offset %i ms)', async (offset) => {
+    const cutoff = Date.UTC(2026, 4, 15, 9);
+    vi.setSystemTime(cutoff + offset);
+    seedProject(fixture);
+    const id = seedAutomation(fixture);
+    const target = await insertTestRun(id, {
+      scheduledAt: Date.UTC(2026, 4, 14, 9),
+      deadlineAt: cutoff,
+    });
+
+    // Older weekly runs hold every slot until two seconds after the daily deadline.
+    const weekly = { expr: '0 8 * * 4', tz: 'UTC' };
+    for (let i = 0; i < 4; ++i) {
+      const blocker = seedAutomation(fixture, { id: 'weekly-' + i, triggerConfig: JSON.stringify(weekly) });
+      await insertTestRun(blocker, {
+        scheduledAt: Date.UTC(2026, 4, 14, 8),
+        deadlineAt: Date.UTC(2026, 4, 21, 8),
+        triggerConfigSnapshot: weekly,
+      });
+    }
+    const record = recordingCallbacks();
+    const { executor, release } = makeHeldExecutor();
+    const execute = vi.fn(executor);
+    const scheduler = new AutomationScheduler(record.callbacks, execute);
+    scheduler.start();
+    await record.when(() => record.steps.filter(r => r.status === 'creating_session').length === 4);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(execute).toHaveBeenCalledTimes(4);
+    expect(getRunRow(fixture, target.id)?.status).toBe('queued');
+
+    await vi.advanceTimersByTimeAsync(2000 - offset);
+    release();
+    await record.reached(target.id, 'skipped');
+    await vi.advanceTimersByTimeAsync(120000);
+    scheduler.stop();
+    expect(getRunRow(fixture, target.id)?.error).toContain('deadline_exceeded');
+    expect(execute.mock.calls.some(([, run]) => run.id === target.id)).toBe(false);
+    expect(fixture.sqlite.prepare("SELECT scheduled_at FROM automation_runs WHERE automation_id = ? AND status = 'scheduled'").all(id))
+      .toEqual([{ scheduled_at: Date.UTC(2026, 4, 16, 9) }]);
   });
 
   it('is idempotent — calling reload() twice creates no duplicates', async () => {
@@ -567,87 +669,47 @@ describe('AutomationScheduler worker error handling', () => {
 });
 
 
-describe('assistant panel changes before schedule execution', () => {
+describe('schedules of agent tasks', () => {
   function assistantSchedule(id: string, sessionId: string) {
     seedAutomation(fixture,{ id });
     fixture.sqlite.prepare('UPDATE automations SET agent_session_id = ? WHERE id = ?').run(sessionId,id);
   }
 
-  it('applies a saved deletion before taking scheduler locks or starting a queued run', async () => {
-    seedProject(fixture);
-    assistantSchedule('removed','assistant-session');
-    const run = await insertTestRun('removed');
-    const executor = vi.fn(doneExecutor);
-    const scheduler = new AutomationScheduler(makeCallbacks(),executor);
-    setSessionAdmissionPreparation(async (sessionId,text) => {
-      expect(sessionId).toBe('assistant-session');
-      expect(await scheduler.beginAutomationDeletion('removed')).toBe(true);
-      await skipQueuedCronRuns('removed','automation_deleted');
-      await softDeleteAutomation('removed');
-      scheduler.endAutomationDeletion('removed');
-      return { text,assistantPanel: true,accepted: async () => {} };
-    });
-    await scheduler.drainQueue();
-    expect(executor).not.toHaveBeenCalled();
-    expect(getRunRow(fixture,run.id)?.status).toBe('skipped');
+  it('starts when a schedule belongs to an archived task, named by its archived identity', async () => {
+    const env = { GUGU_HOME: await mkdtemp(join(tmpdir(), 'scheduler-archived-task-')) };
+    try {
+      // A bound task carries no pending-bind name: its one name is the roster identity's, here archived with the task.
+      await createAgent({ name: 'Archived helper', agent_type: 'claude-code', path: '/w', prompt: '', gugu_user_id: 'agent-archived' }, env);
+      await updateAgent({ guguUserId: 'agent-archived' }, {
+        cache: { emdash_session_id: 'archived-session', sessionpage_owner_user_id: 'owner-1' },
+      }, env);
+      await archiveAgents((agent) => agent.gugu_user_id === 'agent-archived', env);
+      await loadSessionNames(env);
+      vi.setSystemTime(Date.UTC(2026, 4, 15, 12, 0, 0));
+      seedProject(fixture);
+      fixture.sqlite.prepare(`INSERT INTO sessions (id, project_id, archived_at) VALUES ('archived-session', 'project-1', '2026-05-01T00:00:00.000Z')`).run();
+      assistantSchedule('archived-task-schedule', 'archived-session');
+      await new AutomationScheduler(makeCallbacks(), doneExecutor).reload();
+
+      expect(countRunsByStatus(fixture, 'scheduled', 'archived-task-schedule')).toBe(1);
+    } finally {
+      await rm(env.GUGU_HOME, { recursive: true, force: true });
+      await loadSessionNames(env);
+    }
   });
 
-  it('applies a saved disable before claiming queued work', async () => {
+  it('runs other due work when a schedule belongs to a task that resolves no name', async () => {
+    // One task's missing name must not stop the machine's scheduler.
     seedProject(fixture);
-    assistantSchedule('disabled','assistant-session');
-    const run = await insertTestRun('disabled');
-    const executor = vi.fn(doneExecutor);
-    setSessionAdmissionPreparation(async (_sessionId,text) => {
-      await setAutomationEnabled('disabled',false);
-      await skipQueuedCronRuns('disabled','disabled');
-      return { text,assistantPanel: true,accepted: async () => {} };
-    });
-    await new AutomationScheduler(makeCallbacks(),executor).drainQueue();
-    expect(executor).not.toHaveBeenCalled();
-    expect(getRunRow(fixture,run.id)?.status).toBe('skipped');
-  });
-
-  it('keeps a temporarily blocked reminder queued, runs unrelated work and retries after recovery', async () => {
-    seedProject(fixture);
-    assistantSchedule('blocked','assistant-session');
-    seedAutomation(fixture,{ id: 'ordinary' });
-    const blocked = await insertTestRun('blocked');
+    fixture.sqlite.prepare(`INSERT INTO sessions (id, project_id) VALUES ('nameless-session', 'project-1')`).run();
+    assistantSchedule('nameless-task-schedule', 'nameless-session');
+    seedAutomation(fixture, { id: 'ordinary' });
     const ordinary = await insertTestRun('ordinary');
-    const completed = Promise.withResolvers<void>();
-    let recovered = false;
-    const executor: AutomationRunExecutor = async (automation,run,onStep) => {
-      if (!recovered) expect(automation.id).toBe('ordinary');
-      const result = await doneExecutor(automation,run,onStep); completed.resolve(); return result;
-    };
-    setSessionAdmissionPreparation(async () => { throw new Error('memory/deleted-note: LOCAL_DELETE_DENIED'); });
     const record = recordingCallbacks();
-    const scheduler = new AutomationScheduler(record.callbacks,executor);
-    await scheduler.drainQueue();
-    await completed.promise;
-    expect(getRunRow(fixture,blocked.id)).toMatchObject({ status: 'queued' });
-    expect(getRunRow(fixture,ordinary.id)?.status).toBe('done');
-    recovered = true;
-    setSessionAdmissionPreparation(async (_sessionId,text) => ({ text,accepted: async () => {},assistantPanel: true }));
-    await scheduler.drainQueue();
-    await record.reached(blocked.id,'done');
-    expect(getRunRow(fixture,blocked.id)?.status).toBe('done');
+
+    await new AutomationScheduler(record.callbacks, doneExecutor).drainQueue();
+    await record.reached(ordinary.id, 'done');
+
+    expect(getRunRow(fixture, ordinary.id)?.status).toBe('done');
   });
-});
-
-
-it('bounds a stalled assistant preparation so an unrelated due task can still start', async () => {
-  seedProject(fixture);
-  seedAutomation(fixture,{ id: 'hung' });
-  fixture.sqlite.prepare('UPDATE automations SET agent_session_id = ? WHERE id = ?').run('hung-session','hung');
-  await insertTestRun('hung');
-  seedAutomation(fixture,{ id: 'independent' });
-  const independent = await insertTestRun('independent');
-  const executor = vi.fn(doneExecutor);
-  setSessionAdmissionPreparation(async () => new Promise(() => {}));
-  const scheduler = new AutomationScheduler(makeCallbacks(),executor);
-  const draining = scheduler.drainQueue();
-  await vi.advanceTimersByTimeAsync(3500);
-  expect(executor).toHaveBeenCalledOnce();
-  await draining;
-  expect(getRunRow(fixture,independent.id)?.status).toBe('done');
 });

@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { liveTransformSessionName } from '@renderer/utils/sessionNames';
 
-export type SessionNameState = {
+type SessionNameState = {
   /** The user's typed value — may be empty if they haven't typed anything yet. */
   sessionName: string;
   /** The generated name shown as placeholder when the input is empty. */

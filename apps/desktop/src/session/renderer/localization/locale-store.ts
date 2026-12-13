@@ -3,11 +3,8 @@ import {
   i18n,
   registerLocaleNamespace,
   subscribeLocale,
-  type SupportedLocale,
-} from '@/i18n';
+} from '@/i18n/runtime';
 import { enUSMessages, type SessionMessageKey, zhCNMessages } from './messages';
-
-export type SessionLocale = SupportedLocale;
 export type SessionMessageValues = Readonly<Record<string, string | number>>;
 
 let registered = false;
@@ -26,6 +23,11 @@ export function getSessionLocaleSnapshot() {
 }
 
 export const subscribeSessionLocale = subscribeLocale;
+
+/** Whether a string the host sent is one of our message keys (the host speaks in keys; a harness's own words are not). */
+export function isSessionMessageKey(value: string): value is SessionMessageKey {
+  return Object.hasOwn(enUSMessages, value);
+}
 
 export function translateSessionMessage(
   messageKey: SessionMessageKey | string,

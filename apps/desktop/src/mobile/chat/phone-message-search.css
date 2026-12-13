@@ -1,0 +1,9 @@
+/* The native phone shell also runs on wide iPads. Its chrome follows the shell, not a width breakpoint. */
+[data-phone-message-search] [data-testid='global-search'] {
+  height: 100%;
+  min-height: 0;
+  max-height: none;
+}
+
+[data-phone-message-search] [data-search-close] { display: block; }
+[data-phone-message-search] [data-search-keyboard-hints] { display: none; }

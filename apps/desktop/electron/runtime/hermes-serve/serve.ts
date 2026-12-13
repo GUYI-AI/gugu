@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { spawnOwnedChild, type OwnedChild } from '../../../../../packages/session-core/src/exec/owned-child.ts';
+import { contextThresholdTokens, contextWindowOverride } from '../../../../../packages/session-core/src/models/context-threshold.ts';
 import { HERMES_TRANSPORT } from '../../../../../packages/session-plugins/src/agents/impl/hermes/platform.ts';
 import { PLATFORM_PROVIDER, type Json } from './mapping.ts';
 
@@ -22,10 +23,11 @@ export type AcpMcpServer = {
   env?: { name?: string; value?: string }[];
 };
 
-export type PlatformRelay = { baseUrl: string; apiKey: string };
+/** The gateway and the command that prints a fresh ticket for it (`{"access_token","expires_in"}`), run by hermes per request. */
+type PlatformRelay = { baseUrl: string } & ({ keyCommand: string } | { apiKey: string });
 
 /** Secret values never enter the overlay file: it names `${GUGU_HERMES_SECRET_<n>}`, the value rides serve's env. */
-export function managedOverlay(servers: readonly AcpMcpServer[], platform: PlatformRelay | null): { config: Json; env: Record<string, string> } {
+export function managedOverlay(servers: readonly AcpMcpServer[], platform: PlatformRelay | null, preferences: NodeJS.ProcessEnv = {}): { config: Json; env: Record<string, string> } {
   const env: Record<string, string> = {};
   const secret = (value: string) => {
     const name = `GUGU_HERMES_SECRET_${Object.keys(env).length}`;
@@ -47,13 +49,19 @@ export function managedOverlay(servers: readonly AcpMcpServer[], platform: Platf
     }
   }
   const config: Json = { mcp_servers: mcp };
+  const window = contextWindowOverride(preferences);
+  const threshold = contextThresholdTokens(preferences, window);
+  if (window) config.model = { context_length: window };
+  if (threshold) config.compression = { threshold: 1, threshold_tokens: threshold };
   if (platform) {
-    env.GUGU_HERMES_PLATFORM_KEY = platform.apiKey;
+    if ('apiKey' in platform) env.GUGU_HERMES_PLATFORM_KEY = platform.apiKey;
     config.providers = {
       [PLATFORM_PROVIDER]: {
         name: 'Gugu',
         base_url: platform.baseUrl,
-        api_key: '${GUGU_HERMES_PLATFORM_KEY}',
+        // Minted per request (cached until its `expires_in`), never a static key: the host renews or rotates the lease
+        // behind it. The command names only a 0600 data file and a loopback URL; the secret is in the file.
+        ...('keyCommand' in platform ? { key_cmd: platform.keyCommand } : { api_key: '${GUGU_HERMES_PLATFORM_KEY}' }),
         // Named providers default to Chat Completions; the protocol is the plugin's declared one (Phase 0: Responses).
         transport: HERMES_TRANSPORT,
       },
@@ -81,8 +89,11 @@ function writeManagedDir(overlay: Json, env: NodeJS.ProcessEnv): string {
     if (existsSync(orgConfigPath)) {
       const orgConfig = (parseYaml(readFileSync(orgConfigPath, 'utf8')) ?? {}) as Json;
       merged = { ...orgConfig };
-      for (const key of ['mcp_servers', 'providers'] as const) {
-        if (overlay[key]) merged[key] = { ...(overlay[key] as Json), ...((orgConfig[key] as Json | undefined) ?? {}) };
+      for (const key of ['mcp_servers', 'providers', 'model', 'compression'] as const) {
+        if (!overlay[key]) continue;
+        const orgValue = orgConfig[key];
+        merged[key] = orgValue === undefined || (typeof orgValue === 'object' && orgValue !== null && !Array.isArray(orgValue))
+          ? { ...(overlay[key] as Json), ...orgValue as Json | undefined } : orgValue;
       }
     }
     if (existsSync(join(org, '.env'))) cpSync(join(org, '.env'), join(dir, '.env'));
@@ -111,15 +122,13 @@ export async function startServe(opts: {
     HERMES_DASHBOARD_SESSION_TOKEN: token,
     HERMES_PARENT_PID: String(process.pid),
   };
-  const loopback = '127.0.0.1,localhost,::1';
-  env.NO_PROXY = [env.NO_PROXY, loopback].filter(Boolean).join(',');
-  env.no_proxy = env.NO_PROXY;
   let child: OwnedChild | null = null;
   const cleanup = () => rmSync(managedDir, { recursive: true, force: true });
   try {
     const port = await new Promise<number>((resolve, reject) => {
       child = spawnOwnedChild(opts.bin, ['serve', '--isolated', '--host', '127.0.0.1', '--port', '0'], {
-        stdio: ['ignore', 'pipe', 'pipe'],
+        // Vendor stderr can echo a freshly minted key the bridge never sees. Report the exit code, not that stream.
+        stdio: ['ignore', 'pipe', 'ignore'],
         env,
         onError: reject,
       });
@@ -130,7 +139,6 @@ export async function startServe(opts: {
         const ready = /^HERMES_(?:BACKEND|DASHBOARD)_READY port=(\d+)/m.exec(buffered);
         if (ready) resolve(Number(ready[1]));
       });
-      proc.stderr?.on('data', (chunk: Buffer) => process.stderr.write(chunk));
       proc.on('exit', (code, signal) => {
         cleanup();
         reject(new Error(`hermes serve exited before it was ready (code=${code} signal=${signal})`));

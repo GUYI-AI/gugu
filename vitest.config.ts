@@ -1,15 +1,19 @@
-import { defineConfig } from 'vitest/config'
+import { configDefaults, defineConfig, type TestProjectInlineConfiguration } from 'vitest/config'
 import { availableParallelism, loadavg } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
+import { readFileSync } from 'node:fs'
 import solid from 'vite-plugin-solid'
 import { vanillaExtractPlugin } from '@vanilla-extract/vite-plugin'
 import { playwright } from '@vitest/browser-playwright'
 import { emdashAliasEntries } from './apps/desktop/electron/sessionpage/emdash-aliases.mjs'
-import { WorkerAttributionReporter } from './scripts/vitest-worker-attribution-reporter'
-import { lockfileScopedModuleCacheDir } from './scripts/vitest-module-cache-dir'
+import { WorkerAttributionReporter } from './scripts/test-infra/vitest-worker-attribution-reporter'
+import { lockfileScopedModuleCacheDir } from './scripts/test-infra/vitest-module-cache-dir'
+import { provenance } from './packages/session-chat-ui/src/tests/render-verify/provenance'
+import { DurationSequencer } from './scripts/test-infra/vitest-duration-sequencer'
 import { LAZY_LANG_MODULES } from './packages/session-chat-ui/src/core/highlight/lazy-langs'
+import { pdfjsResources } from './scripts/build/pdfjs-resources.mts'
 
 // The Mac Studio CI slots all share one 32-core host, and vitest sizes its worker pool from the
 // core count of the *machine*, not of the slot. Eight slots left uncapped therefore ask for roughly
@@ -36,21 +40,22 @@ import { LAZY_LANG_MODULES } from './packages/session-chat-ui/src/core/highlight
 // ❌ 别用 CLI `--maxWorkers` 去调:各 project `extends: true` 继承了根上的 maxWorkers,而 vitest 按
 //    project.config.maxWorkers 优先解析,CLI 值被静默忽略(实测 worker 进程数不变)。
 
-function shardTotal(argv: readonly string[]): number {
+function shardOf(argv: readonly string[]): { index: number; total: number } {
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]
     const value = arg === '--shard' ? argv[i + 1] : arg.startsWith('--shard=') ? arg.slice(8) : undefined
-    const total = Number(value?.split('/')[1])
-    if (Number.isInteger(total) && total >= 1) return total
+    const [index, total] = (value?.split('/') ?? []).map(Number)
+    if (Number.isInteger(index) && Number.isInteger(total) && total >= 1) return { index, total }
   }
-  return 1
+  return { index: 1, total: 1 }
 }
+const shard = shardOf(process.argv)
 
 function slotWorkerCap(): number | undefined {
   const slots = Number(process.env.GUGU_CI_SLOT_COUNT)
   if (!process.env.GUGU_CI_SLOT_ID || !Number.isInteger(slots) || slots < 1) return undefined
   const cores = availableParallelism()
-  const shards = shardTotal(process.argv)
+  const shards = shard.total
   const floor = Math.max(1, Math.floor(cores / slots))
   const budget = Number(process.env.GUGU_CI_WORKER_BUDGET)
   if (!Number.isInteger(budget) || budget < 1) return floor
@@ -68,7 +73,7 @@ function slotWorkerCap(): number | undefined {
 const maxWorkers = ((globalThis as typeof globalThis & { __guguVitestMaxWorkers?: number }).__guguVitestMaxWorkers ??= slotWorkerCap())
 
 // @@@fs-module-cache (#6270) — 单测分片的时间大头不是跑用例,是**每个文件重新 transform + import**
-// (隔离模式下每个测试文件一个新 worker,vite 在主进程里把 TS 逐个转一遍)。vitest 4.1 的
+// (每个测试文件都从一份空的模块表开始,见 @@@shared-worker;vite 在主进程里把 TS 逐个转一遍)。vitest 4.1 的
 // `experimental.fsModuleCache` 把转好的模块按「文件内容 + 配置」的哈希落盘,下一次直接读。
 // CI 槽跨 job 保留 node_modules(#2570),缓存就放在 node_modules/.experimental-vitest-cache 里,
 // 所以同一个槽的下一个 PR 只需要重转它改过的文件。
@@ -80,6 +85,16 @@ const maxWorkers = ((globalThis as typeof globalThis & { __guguVitestMaxWorkers?
 const unitModuleCache = process.env.GUGU_CI_SLOT_ID || process.env.GUGU_VITEST_MODULE_CACHE === '1'
   ? { experimental: { fsModuleCache: true, fsModuleCachePath: lockfileScopedModuleCacheDir(__dirname) } }
   : {}
+
+// @@@shared-worker — the unit projects run their test files one after another in the same worker. A new worker per file
+// imported every package under node_modules again for that one file; on a full test:unit that was most of the run
+// (6 workers, three back-to-back pairs: test:unit wall 192–406 s → 147 s, CPU −27–45 %). tests/support/file-start-reset.ts
+// runs first in each file and puts back, by name, what a file can change on the worker; a file removes what it adds
+// itself (see there). The browser projects are not in this: they reload their page per file.
+const sharedWorker = (...setupFiles: string[]) => ({
+  isolate: false,
+  setupFiles: [resolve(__dirname, 'tests/support/file-start-reset.ts'), ...setupFiles, resolve(__dirname, 'tests/support/file-start-globals.ts')],
+})
 
 // Tests must not depend on a gitignored .env.local. Provide dummy Supabase
 // config so env-driven client creation (no hardcoded fallback) does not throw
@@ -106,6 +121,11 @@ const alias = [
     replacement: fileURLToPath(new URL('./packages/core/src', import.meta.url)),
   },
   { find: '@', replacement: fileURLToPath(new URL('./apps/desktop/src', import.meta.url)) },
+  // Pi modules the phone runtime reuses but Pi does not export: the same name build-mobile-agent.mjs bundles.
+  {
+    find: '@earendil-works/pi-coding-agent/exif-orientation',
+    replacement: fileURLToPath(new URL('./apps/mobile/node_modules/@earendil-works/pi-coding-agent/dist/utils/exif-orientation.js', import.meta.url)),
+  },
   // lottie 只声明在 apps/desktop/package.json ⇒ 从 `tests/**` 用裸说明符**解析不到**它
   // (实撞:Cannot find package 'lottie-web/build/player/lottie_light')。而 vitest 是按
   // **解析后的模块 id** 匹配 mock 的 ⇒ 写在仓根 setup 里的 `vi.mock('lottie-web/…')` 会注册在
@@ -154,15 +174,66 @@ const BROWSER_CASE_CAP_MS = 60_000
 // 拿到同一个 instances 数组,于是第二个就报 `The project name "session-browser (chromium)" was
 // already defined`(实测)。instance 的 name 还会**整个取代**派生出来的 project 名,所以它必须
 // 既彼此唯一、又不能和外层 project 同名 —— 统一加 `-chromium` 后缀。
-const browserOptions = (name: string) => ({
+// @@@shard-ports (GUYI-AI/gugu-dev#1834) — the browser server of each project binds 127.0.0.1, not "localhost": the
+// page's URL is the server's own address, so it cannot reach a same-numbered server in the other address family. The
+// shard runner (scripts/test-infra/vitest-browser-shards.mjs) hands every shard its own free port per project; that
+// port is pinned with strictPort, so a port taken in between fails at startup instead of serving another run's
+// pages. A direct `vitest` run without the runner keeps vitest's default port and its fallback.
+const browserApiPorts: Record<string, number> = JSON.parse(process.env.GUGU_BROWSER_API_PORTS || '{}')
+const browserApi = (name: string) => browserApiPorts[name]
+  ? { host: '127.0.0.1', port: browserApiPorts[name], strictPort: true }
+  : { host: '127.0.0.1' }
+
+// Chromium's touch emulation changes the whole page. Disabling it resets maxTouchPoints
+// but leaves (hover: hover) and (pointer: fine) false, even in the next Vitest iframe.
+// Give each file that toggles it a fresh page while keeping it in the same project and shard.
+const browserOptions = (name: string, isolated: string[] = []) => ({
   enabled: true as const,
-  provider: playwright(),
+  api: browserApi(name),
+  provider: playwright({ contextOptions: { locale: 'en-US' } }),
   headless: true,
-  instances: [{ browser: 'chromium' as const, name: `${name}-chromium` }],
+  instances: [
+    { browser: 'chromium' as const, name: `${name}-chromium`, exclude: [...configDefaults.exclude, ...isolated] },
+    ...isolated.map(file => ({ browser: 'chromium' as const, name: `${name}-${file.split('/').pop()}`, include: [file] })),
+  ],
+  // @@@pointer-park — the mouse belongs to the page, and the files of one worker run one after another in that page:
+  // where one file's last `userEvent.hover` left it, the next file's rows mount under it and `:hover` reveals what a
+  // test reads at rest (CI: a bubble's time/copy at opacity 1). tests/support/browser-pointer-reset.ts parks it off the
+  // page before every test.
+  commands: {
+    parkPointer: async ({ page }: { page: { mouse: { move: (x: number, y: number) => Promise<void> } } }) => { await page.mouse.move(-1, -1) },
+    // render-verify reports open with the code they judged (tests/render-verify/provenance.ts); git runs on this side.
+    rvProvenance: async () => provenance(),
+  },
 })
+
+// @@@collect-rest — the `rest` project excludes what every other project includes, so it collects exactly the test
+// files nothing else does. Computed rather than listed, so a new project or include cannot reopen the gap.
+function collectRest(rest: string, projects: TestProjectInlineConfiguration[]): TestProjectInlineConfiguration[] {
+  const elsewhere = projects.filter((p) => p.test?.name !== rest).flatMap((p) => p.test?.include ?? [])
+  return projects.map((p) => p.test?.name === rest
+    ? { ...p, test: { ...p.test, exclude: [...(p.test.exclude ?? []), ...elsewhere] } }
+    : p)
+}
 
 export default defineConfig({
   resolve: { alias },
+  // Build-time constants vite.config.mts bakes from a file (not from the environment), so tests see the same value.
+  define: {
+    // Tests render the desktop renderer (the default GUGU_TARGET).
+    __GUGU_TARGET__: JSON.stringify('electron'),
+    __GUGU_MARKET_URL__: JSON.stringify(
+      (JSON.parse(readFileSync(fileURLToPath(new URL('./apps/desktop/electron/updateFeeds.json', import.meta.url)), 'utf-8')) as { market: string }).market,
+    ),
+  },
+  // Dependency archives are workspace inputs for installation, not source to watch in every test collector.
+  server: { watch: { ignored: ['**/.ci-cache/**'] } },
+  // @@@shard-cache-dir — 同一份 checkout 上并发的几个 `--shard` 进程各自一份 vite 缓存。
+  // vite 的依赖预构建按进程各自跑、跑完把结果目录**改名顶替**共享的 deps 目录再删掉旧的
+  // (vite 6.4.1 dep-*.js 里 optimizer 的 commit),别的进程正在从旧目录供模块 ⇒ 浏览器里
+  // `Failed to fetch dynamically imported module`。冷缓存下 16 片实测 4 个文件这样挂掉。
+  // 分片一份目录,谁也顶替不到谁;不分片时照旧用 vite 默认目录。
+  ...(shard.total > 1 ? { cacheDir: `node_modules/.vite/shard-${shard.index}` } : {}),
   // React 的 JSX 由 vite 内建的 esbuild 按 tsconfig(`jsx: react-jsx`)转,**不要**在这里挂
   // @vitejs/plugin-react:测试跑在 dev-server 模式下,它会注入 React Refresh 运行时,
   // 那段代码上来就读 document —— node 环境的 project 于是在收集期就 `document is not defined`。
@@ -173,12 +244,14 @@ export default defineConfig({
   plugins: [vanillaExtractPlugin()],
   test: {
     reporters: ['default', new WorkerAttributionReporter()],
+    // `--shard` over the four unit projects splits by measured duration (the file's header); other runs keep vitest's.
+    sequence: { sequencer: DurationSequencer },
     // Direct `vitest`/IDE launches must enforce the same exact Node pin as the package scripts.
     // The setup only validates the process; it never switches toolchains or changes PATH.
     // 第二项:每次运行一个专属临时根,结束删净(#6272),原因见文件头。
     globalSetup: [
-      resolve(__dirname, 'scripts/vitest-node-version-guard.ts'),
-      resolve(__dirname, 'scripts/vitest-run-tmp-root.ts'),
+      resolve(__dirname, 'scripts/test-infra/vitest-node-version-guard.ts'),
+      resolve(__dirname, 'scripts/test-infra/vitest-run-tmp-root.ts'),
     ],
     ...(maxWorkers === undefined ? {} : { maxWorkers }),
     // @@@no-case-budget (#4357 / #5955) — 用例与钩子**不设**墙钟上限(0 = 不限)。
@@ -190,7 +263,9 @@ export default defineConfig({
     // ❌ 别改回一个数:那等于把同一条曲线往右推,下一次负载更高时它照样制造红。
     testTimeout: 0,
     hookTimeout: 0,
-    projects: [
+    // Every project extends this root: byte arrays compare as bytes, not element by element (see the file).
+    setupFiles: [resolve(__dirname, 'tests/support/byte-equality.ts')],
+    projects: collectRest('gugu', [
       {
         // 咕咕自身的单测。
         // 环境默认 node,不是 jsdom:实测这 463 个文件里只有 28% 碰 DOM,而 jsdom 每个文件要多付
@@ -201,16 +276,21 @@ export default defineConfig({
         test: {
           name: 'gugu',
           ...unitModuleCache,
+          ...sharedWorker('tests/support/setup.ts'),
           environment: 'node',
-          setupFiles: ['tests/support/setup.ts'],
           // 收 .tsx:只收 .ts 会把每个 React 用例逼成 createElement 写法,而
           // `createElement(C, props, children)` 的三参重载绕过 props 类型 ——
           // vitest 跑得过、tsgo 报 children is missing(#3201 实际踩到)。写成
           // JSX 的话这个错误根本表达不出来。当前无 .test.tsx,放宽是纯增量。
-          include: ['tests/**/*.test.{ts,tsx}'],
-          // tests/unit/scripts 归 `tooling`(见下),不进产品单测分片。
-          // tests/contract 要一份 gugu-supabase 检出(与迁移完的库),归 `supabase-contract`(见下)。
-          exclude: ['tests/integration/**/*.test.ts', 'tests/unit/scripts/**', 'tests/contract/**'],
+          // @@@collect-rest (GUYI-AI/gugu-dev#2264) — this project collects every test file wherever it lives, minus what
+          // another project includes (collectRest below adds their includes to this exclude). A test placed outside
+          // every other project's directories therefore still runs here, instead of being collected by nothing.
+          // tests/unit/scripts thus goes to `tooling`, tests/contract to `supabase-contract`, tests/integration to
+          // `gugu-integration`. A file another project includes but excludes by name stays uncollected: that is the
+          // named exclusion (session-main's local-pty.integration.test.ts).
+          include: ['**/*.test.{ts,tsx}'],
+          // Dependencies and hidden directories (nested worktrees, caches) are not this repository's tests.
+          exclude: ['**/node_modules/**', '**/.*/**'],
           env: guguTestEnv,
         },
       },
@@ -254,6 +334,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'tooling',
+          ...sharedWorker(),
           environment: 'node',
           include: ['tests/unit/scripts/**/*.test.{ts,tsx}'],
           env: guguTestEnv,
@@ -267,10 +348,10 @@ export default defineConfig({
         test: {
           name: 'session-packages',
           ...unitModuleCache,
+          ...sharedWorker('packages/session-core/vitest.setup.ts'),
           environment: 'node',
           include: ['packages/session-*/src/**/*.test.ts', 'packages/session-*/tooling/**/*.test.ts'],
           exclude: ['packages/session-chat-ui/**'],
-          setupFiles: ['packages/session-core/vitest.setup.ts'],
         },
       },
       {
@@ -281,14 +362,22 @@ export default defineConfig({
           name: 'session-main',
           ...unitModuleCache,
           environment: 'node',
+          // The task page's model catalog derives from the account's catalog (lib/agentModelReplicas.ts), whose read module
+          // creates the Supabase client at import: the same dummy config as the other projects.
+          env: guguTestEnv,
           // @@@2633 兜底 GUGU_SESSION_DB_FILE —— 见 session-tooling/vitest-node-setup.ts 里的完整说明。
           // 少了它,import 期就打开数据库的模块会在收集期崩(electron 的 app 在这里是 undefined)。
-          setupFiles: [resolve(__dirname, 'apps/desktop/session-tooling/vitest-node-setup.ts')],
+          // @@@file-flush — see vitest-file-flush.ts: these suites asked for ~2.9k physical flushes per run.
+          ...sharedWorker(
+            resolve(__dirname, 'apps/desktop/session-tooling/vitest-node-setup.ts'),
+            resolve(__dirname, 'apps/desktop/session-tooling/vitest-file-flush.ts'),
+          ),
           include: [
             'apps/desktop/electron/session/**/*.test.ts',
             // ACP 适配器(dist-electron/runtime 里跑的那几个 .mjs)从前没有任何 project 收它们,
             // 于是那一层一条判据都放不下 —— 图片附件被适配器丢掉这件事因此没有闸拦住(#5269)。
             'apps/desktop/electron/runtime/**/*.test.ts',
+            'apps/desktop/electron/foundation/**/*.test.ts',
             // .tsx 同收:渲染层的 node 用例也有写 JSX 的(agent-icon.test.tsx 从前因为后缀没被任何 project 收)。
             'apps/desktop/src/session/**/*.test.{ts,tsx}',
           ],
@@ -312,6 +401,8 @@ export default defineConfig({
         test: {
           name: 'session-main-db',
           environment: 'node',
+          // @@@file-flush — see vitest-file-flush.ts: ~8.5k physical flushes per run, the mac CI's main stall.
+          ...sharedWorker(resolve(__dirname, 'apps/desktop/session-tooling/vitest-file-flush.ts'), resolve(__dirname, 'apps/desktop/session-tooling/vitest-egress-setup.ts')),
           include: [
             'apps/desktop/electron/session/main/core/**/*.db.test.ts',
             'apps/desktop/electron/session/main/db/*.db.test.ts',
@@ -349,7 +440,7 @@ export default defineConfig({
         extends: true,
         // 这个 project 的用例会引到 chat-ui(终端/会话视图),所以同样要 Solid 的编译。
         // 它本来就跑在浏览器里,不受「solid 插件把 transformMode 设成 web」的影响。
-        plugins: [solidPlugin()],
+        plugins: [solidPlugin(), pdfjsResources()],
         // 这些依赖必须预先声明。Vite 只在启动时扫一遍依赖,跑到一半才第一次遇见的
         // 会触发重新预构建 + **整页重载** —— 页面一刷,正在跑的测试连同已挂载的 React 树
         // 一起没了,报出来的却是「找不到元素」这类离根因十万八千里的错。
@@ -358,6 +449,8 @@ export default defineConfig({
             'react/jsx-dev-runtime',
             'react/jsx-runtime',
             '@tanstack/react-query',
+            '@tanstack/hotkeys',
+            '@tanstack/react-hotkeys',
             // vanilla-extract 的运行时助手是注入进编译后的 .css.ts 的,vite 的首轮依赖扫描
             // 看不见它们 —— 不预声明就会跑到一半才发现、触发重新预构建 + 整页重载。
             '@vanilla-extract/recipes/createRuntimeFn',
@@ -375,7 +468,10 @@ export default defineConfig({
             // #6264 浏览器页里的 SSH 提问卡(SshPromptCard)经 ui/Field 引了它:PR#6504 CI 原文同上
             //   ✨ new dependencies optimized: @base-ui/react/field → reloading → 5818 / 5846 整个文件挂不上行。
             '@base-ui/react/field',
-            // #6325 会话页投递卡的头像投影经 @/lib/dicebearAvatar 引了 DiceBear(没上传头像时的生成脸)。
+            // The model import form uses the shared provider combobox; discover it before tests mount React.
+            '@base-ui/react/autocomplete',
+            '@base-ui/react/combobox',
+            // #6325 会话页投递卡的头像投影经 @/lib/identityFace 引了 DiceBear(没上传头像时的生成脸)。
             // CI 冷缓存上它跑到一半才被发现 ⇒ 预构建 + 整页重载 ⇒ 两份 React,5818 整个文件 Invalid hook call、行永远挂不上。
             '@dicebear/core',
             '@dicebear/collection',
@@ -384,9 +480,9 @@ export default defineConfig({
             // #6544 确认框几何判据挂真 Dialog + Checkbox(ConfirmActionDialog 的页脚)。
             '@base-ui/react/dialog',
             '@base-ui/react/checkbox',
-            // #6699 表格全屏浮层 × 窗口 chrome 的几何判据:Streamdown 本身 + 真 WindowControls(标题栏行的菜单栏 / 菜单 / 图标钮)。
-            'streamdown',
+            // 真 WindowControls(标题栏行的菜单栏 / 菜单 / 图标钮)。
             '@base-ui/react/menubar',
+            '@base-ui/react/combobox',
             '@base-ui/react/menu',
             '@base-ui/react/button',
             // #6908 手机弹层几何判据挂真 MemberProfileCard,它引了分享海报(SharePosterDialog → qrcode)。CI 原文:
@@ -406,13 +502,18 @@ export default defineConfig({
         },
         test: {
           name: 'session-browser',
+          globalSetup: ['tests/support/sharePosterAvatarServer.ts'],
           env: guguTestEnv,
           testTimeout: BROWSER_CASE_CAP_MS,
           hookTimeout: BROWSER_CASE_CAP_MS,
           // 串行跑。默认并行时多个测试文件共用同一个浏览器同时跑,终端那几个文件测的是
           // 字元格尺寸与 resize 时序 —— 旁边只要有个吃 CPU 的组件测试文件,它们就整片超时。
           fileParallelism: false,
-          browser: browserOptions('session-browser'),
+          browser: browserOptions('session-browser', [
+            'apps/desktop/src/session/renderer/tests/browser/workspace-block-menu-reachability-1147.test.ts',
+            'apps/desktop/src/session/renderer/tests/browser/html-render-phone-height.test.tsx',
+          ]),
+          setupFiles: ['tests/support/browser-locale-reset.ts', 'tests/support/browser-replica-reset.ts', 'tests/support/browser-pointer-reset.ts', 'tests/support/browser-focus-modality.ts'],
           include: ['apps/desktop/src/session/renderer/tests/browser/**/*.test.{ts,tsx}'],
         },
       },
@@ -427,7 +528,7 @@ export default defineConfig({
           include: ['packages/session-chat-ui/src/**/*.test.ts'],
           // 显式给一项含 jest-dom 的 setupFiles,vite-plugin-solid 就不会再注入一个 /@fs/
           // 绝对路径(那个路径在 jsdom 环境的用例里加载不了)。
-          setupFiles: ['packages/session-chat-ui/src/tests/jest-dom-setup.ts'],
+          ...sharedWorker('packages/session-chat-ui/src/tests/jest-dom-setup.ts'),
           css: false,
           benchmark: { include: [] },
         },
@@ -438,8 +539,19 @@ export default defineConfig({
         plugins: [solidPlugin()],
         optimizeDeps: {
           include: [
+            'libsodium-wrappers',
+            '@supabase/supabase-js',
+            // The first-arrival contract uses the shared desktop/mobile host projector.
+            // Its error localization imports React; prebundle it before the browser starts.
+            'react/jsx-dev-runtime',
+            'react/jsx-runtime',
             '@vanilla-extract/recipes/createRuntimeFn',
             '@vanilla-extract/sprinkles/createRuntimeSprinkles',
+            // The ACP capability's revert availability compares agent versions with semver. Undeclared, CI found it
+            // mid-run (new dependencies optimized: semver → reloading) and loaded a second Solid.
+            'semver',
+            // Same mid-run reload for ts-pattern (dev 12-12: "dependency optimized: ts-pattern"); 15 files then failed to load.
+            'ts-pattern',
             // #6563 代码块按需 import 的 shiki 语法;不预声明,PR#6568 CI 在这里同样半路重载。
             ...LAZY_LANG_MODULES,
           ],
@@ -450,12 +562,12 @@ export default defineConfig({
           hookTimeout: BROWSER_CASE_CAP_MS,
           browser: browserOptions('session-chat-ui-browser'),
           include: ['packages/session-chat-ui/src/**/*.contract.test.tsx'],
-          setupFiles: ['packages/session-chat-ui/src/tests/contract-setup.ts'],
+          setupFiles: ['packages/session-chat-ui/src/tests/contract-setup.ts', 'tests/support/browser-pointer-reset.ts'],
           benchmark: {
             include: ['packages/session-chat-ui/src/**/*.bench.ts'],
           },
         },
       },
-    ],
+    ]),
   },
 })

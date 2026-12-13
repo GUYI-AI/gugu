@@ -1,0 +1,14 @@
+diff --git a/dist/node/chunks/node.js b/dist/node/chunks/node.js
+index e4a001f..12c06ce 100644
+--- a/dist/node/chunks/node.js
++++ b/dist/node/chunks/node.js
+@@ -29647,7 +29647,8 @@ function rolldownScanPlugin(environment, depImports, missing, entries, jsxOption
+ 						let ext = path.extname(id).slice(1);
+ 						if (ext === "mjs") ext = "js";
+ 						return {
+-							moduleType: "js",
++							// The transpile keeps JSX when optimizeDeps.rolldownOptions.transform.jsx is "preserve" (vite-plugin-solid sets it).
++							moduleType: ext === "jsx" || ext === "tsx" ? "jsx" : "js",
+ 							code: await doTransformGlobImport(code, id, ext)
+ 						};
+ 					}

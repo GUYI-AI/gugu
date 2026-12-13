@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { ConfirmationDialog } from '@gugu/session-ui/react/components';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
@@ -18,7 +19,7 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
  * (曾经还有一个「额外后果」枚举,唯一的值是 claude 关一台 = 咕咕接管整份 MCP 清单。那条 strict 机制
  * 10-07 换成了 claude 自己的 `disallowedTools`,只摘被关的那台,这句后果连同枚举一起删了。)
  */
-export type SessionReloadReason = 'model-switch' | 'mcp-toggle' | 'manual';
+export type SessionReloadReason = 'model-switch' | 'mcp-toggle' | 'permission-switch' | 'manual';
 
 /**
  * @@@history-not-replayed 已撤(2026-09-07)—— 记着它为什么错,免得下一个人照原样加回来。
@@ -36,7 +37,7 @@ export type SessionReloadReason = 'model-switch' | 'mcp-toggle' | 'manual';
  * ⇒ 要把它加回来,先按 **provider 逐家**量一遍,并把可见域写进类型名或注释里。
  */
 
-export interface SessionReloadConfirmProps {
+interface SessionReloadConfirmProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   reason: SessionReloadReason;
@@ -44,42 +45,60 @@ export interface SessionReloadConfirmProps {
   target: string;
   /** 重开进行中 —— 两个按钮都禁用,标题换成「正在重连…」。 */
   isReloading?: boolean;
+  /**
+   * 要重启的那个智能体的名字 —— 只有换权限用:代价是「重启它、几秒后接着来」,有回复在跑时打断它、再按新档接着回复,
+   * 用户要知道重启的是谁。
+   */
+  agentName?: string;
   onConfirm: () => void | Promise<void>;
   onCancel?: () => void;
 }
 
 /**
- * 确认钮说的是**用户这一下会发生什么**:打断正在跑的那一轮 + 他要的那个动作。
+ * 确认钮说的是**用户这一下要的那个动作**。多数时候并没有回复在跑,按钮 ❌ 再写「中断并…」;
+ * 「在跑的那一轮会被打断」由正文按「如果有」说。
  * ⚠️ owner 2026-09-23:原来的「重开并继续」会被读成「要重开一个新会话吗」,于是不敢点 ——
  * 实际上对话是接着的。❌ 别在按钮和标题里再用「重开」这个词。
  */
 const ACTION_KEYS = {
   'model-switch': 'chat.reloadConfirmActionSwitch',
   'mcp-toggle': 'chat.reloadConfirmActionApply',
+  'permission-switch': 'chat.reloadConfirmActionPermission',
   manual: 'chat.reloadConfirmActionRestart',
 } as const satisfies Record<SessionReloadReason, string>;
 
 export function SessionReloadConfirm({
   open,
   onOpenChange,
-  reason,
-  target,
-  isReloading = false,
   onConfirm,
   onCancel,
+  ...shown
 }: SessionReloadConfirmProps) {
   const { translate } = useSessionMessages();
+  // 关的那一下还有一段退场动画,而调用方关的方式就是把目标清掉 —— 不留住的话,退场那几帧画的是「换成 ?」。
+  // ⇒ 开着时记下来,关着时画最后开着那一刻的内容。
+  const lastOpen = useRef(shown);
+  if (open) lastOpen.current = shown;
+  const { reason, target, isReloading = false, agentName = '' } = open ? shown : lastOpen.current;
   // `manual` 的标题**就是那个动作自己的名字**(「重启本会话」),不看 target:菜单上写什么,确认框抬头就是什么。
   // 另外两种是「把 X 换成 Y」的半句,宾语才是 target。
+  // 换权限:一轮在跑时也能点 —— 确认后重启打断正在进行的回复,再按新档接着回复(与换模型同一条路),正文照实说。
+  const permission = reason === 'permission-switch';
   const title = isReloading
-    ? translate('chat.reloadInProgress')
+    ? permission
+      ? translate('chat.reloadInProgressPermission', { agentName })
+      : translate('chat.reloadInProgress')
     : reason === 'manual'
-      ? translate('task.manualReload')
+      ? translate('session.manualReload')
       : translate(
-          reason === 'mcp-toggle' ? 'chat.reloadConfirmTitleMcp' : 'chat.reloadConfirmTitleModel',
+          reason === 'mcp-toggle'
+            ? 'chat.reloadConfirmTitleMcp'
+            : permission ? 'chat.reloadConfirmTitlePermission' : 'chat.reloadConfirmTitleModel',
           { target },
         );
-  const body = translate('chat.reloadConfirmBody');
+  const body = permission
+    ? translate('chat.reloadConfirmBodyPermission', { agentName })
+    : translate('chat.reloadConfirmBody');
   return (
     <ConfirmationDialog
       open={open}

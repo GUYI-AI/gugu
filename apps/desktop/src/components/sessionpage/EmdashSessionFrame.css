@@ -57,14 +57,14 @@
 }
 
 .gg-session-frame-error-title {
-  color: var(--text-primary);
+  color: var(--fg);
   font-size: var(--font-title);
   font-weight: var(--font-weight-semibold);
 }
 
 .gg-session-frame-error-copy {
   max-width: 34ch;
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
   font-size: var(--font-body);
   line-height: 1.6;
 }

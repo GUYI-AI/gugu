@@ -1,31 +1,35 @@
-import type { ExtensionHostContext } from '@shared/extensions/bridge-protocol';
-import { ICONS, timePhrase } from './ui-core';
+import type { ChooseDeviceArgs, ExtensionHostContext, ExtensionMember } from '@shared/extensions/bridge-protocol';
+import { applyThemeColors } from '../theme-colors';
+import { formatCalendarDate } from '@gugu/session-shared/format';
+import { FILE_ICON_VIEWBOX, fileMark, folderMark } from '@gugu/session-shared/file-marks';
+import tileCss from '@gugu/session-shared/file-tile.css?raw';
+import { deviceWords, ICONS, ICON_SVG_ATTRIBUTES, timePhrase } from './ui-core';
+import { attributesOf, type HostElementName } from './ui-elements';
 
 /**
  * `/_gugu/<ver>/ui.js` — the host's components for App pages, loaded right after gugu.js (which writes its tag), with
- * ui.css. Only what plain HTML cannot do, or what needs the host's data:
- *
- *   <gugu-icon name="bell">                  gugu's own Solar icons, named as lucide names them (bell, users, trash-2…)
- *   <gugu-avatar user="user:…" name>         a member's face (with `name`: and their name); an agent's carries ⚡
- *   <gugu-time datetime="2026-10-05T08:30">  「刚刚 / 3 分钟前 / 08:20 / 昨天 14:20 / 10月3日」, kept current
- *   <gugu-empty icon="archive">…</gugu-empty> an empty state around the App's own words and button
+ * ui.css. Only what plain HTML cannot do, or what needs the host's data.
+ * What each element takes is its row in ui-elements.ts.
  *
  * And the theme: `<html data-gugu-theme>` follows `context.themeMode`, which picks the palette in ui.css (gugu.js has set
  * it already, before the first paint, where the host knows it then: `GuguHost.theme`).
  *
  * Insides are drawn in shadow DOM: an App's `render()` (the template's patching redraw) sees only the empty element
  * and never strips the icon or the face as a child it did not write. ui.css sizes and places the elements (the App can
- * change that); `::part(svg | face | img | badge | name | icon)` reach inside.
+ * change that); `::part(svg | face | img | name | icon | tile | glyph)` reach inside.
  */
 
-type Context = Partial<Pick<ExtensionHostContext, 'locale' | 'themeMode' | 'chat'>>;
+type Context = Partial<Pick<ExtensionHostContext, 'locale' | 'themeMode' | 'themeColors' | 'typographyScale' | 'chat' | 'device'>>;
 interface PageGugu {
+  chats?: { members(args: { chat: string }): Promise<{ members: ExtensionMember[] }> };
   getContext?: () => Promise<Context>;
   onContextChanged?: (handler: (context: Context) => void) => unknown;
+  chooseDevice?: (at: ChooseDeviceArgs) => Promise<void>;
   reportError?: (message: string, options?: { level?: 'error' | 'hint' }) => Promise<void>;
 }
 
 const host = (): PageGugu | undefined => (window as unknown as { gugu?: PageGugu }).gugu;
+const apiVersion = Number(document.querySelector<HTMLScriptElement>('script[data-gugu-api-version]')?.dataset.guguApiVersion ?? 25);
 
 const esc = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const sheet = (css: string) => {
@@ -35,7 +39,11 @@ const sheet = (css: string) => {
 };
 const svgOf = (name: string) => {
   const body = ICONS.get(name);
-  return body ? `<svg part="svg" viewBox="0 0 24 24" aria-hidden="true">${body}</svg>` : '';
+  const attributes = Object.entries(ICON_SVG_ATTRIBUTES.get(name) ?? {}).map(([key, value]) => {
+    const attribute = key === 'className' ? 'class' : key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+    return ` ${attribute}="${esc(value)}"`;
+  }).join('');
+  return body ? `<svg part="svg" viewBox="0 0 24 24" aria-hidden="true"${attributes}>${body}</svg>` : '';
 };
 
 // ── The context: one read shared by every element, replaced when the host pushes a new one ───────────────────────────
@@ -47,7 +55,27 @@ function context(): Promise<Context> {
     .then((value) => value ?? {});
   return current;
 }
-function setTheme(themeMode: Context['themeMode']): void {
+let requestedMembers: { chatId: string; read: Promise<ExtensionMember[]>; members?: ExtensionMember[] } | null = null;
+async function chatMembers(user: string | null): Promise<ExtensionMember[] | undefined> {
+  const chat = (await context()).chat;
+  if (apiVersion <= 26) return chat?.members;
+  if (!chat) return undefined;
+  if (requestedMembers?.chatId !== chat.id || (requestedMembers.members && !requestedMembers.members.some((member) => member.id === user))) {
+    const reading: NonNullable<typeof requestedMembers> = { chatId: chat.id, read: host()!.chats!.members({ chat: chat.id }).then(({ members }) => members) };
+    requestedMembers = reading;
+    void reading.read.then((members) => { reading.members = members; }, () => {
+      if (requestedMembers === reading) requestedMembers = null;
+    });
+  }
+  return requestedMembers.read;
+}
+function setTheme({ themeMode, themeColors, typographyScale }: Context): void {
+  applyThemeColors(themeColors);
+  if (typographyScale) {
+    const root = document.documentElement.style;
+    root.setProperty('--text-scale', String(typographyScale.body));
+    root.setProperty('--title-scale', String(typographyScale.title));
+  }
   if ((themeMode === 'light' || themeMode === 'dark') && document.documentElement.dataset.guguTheme !== themeMode) {
     document.documentElement.dataset.guguTheme = themeMode;
   }
@@ -56,8 +84,8 @@ function setTheme(themeMode: Context['themeMode']): void {
 // ── <gugu-icon> ─────────────────────────────────────────────────────────────────────────────────────────────────────
 const iconSheet = sheet(':host{display:inline-block}svg{display:block;width:100%;height:100%}');
 const warned = new Set<string>();
-export class GuguIcon extends HTMLElement {
-  static observedAttributes = ['name', 'label'];
+class GuguIcon extends HTMLElement {
+  static observedAttributes = attributesOf('gugu-icon');
   static get names(): string[] {
     return [...ICONS.keys()];
   }
@@ -74,7 +102,7 @@ export class GuguIcon extends HTMLElement {
     if (!ICONS.has(name) && !warned.has(name)) {
       warned.add(name);
       const near = [...ICONS.keys()].filter((known) => name && (known.includes(name) || name.includes(known))).slice(0, 6);
-      // A hint for the App's author (app_check reads it back), never a failure of the page.
+      // A hint for the App's author (an agent reads it in the tab's logs), never a failure of the page.
       void host()?.reportError?.(
         `gugu: <gugu-icon name="${name}">: no such icon.${near.length ? ` Close: ${near.join(', ')}.` : ''} All names: customElements.get('gugu-icon').names`,
         { level: 'hint' },
@@ -102,17 +130,11 @@ const avatarSheet = sheet(`
 .sm { width: var(--em-avatar-sm); height: var(--em-avatar-sm); }
 .md { width: var(--em-avatar-md); height: var(--em-avatar-md); }
 .lg { width: var(--em-avatar-lg); height: var(--em-avatar-lg); }
-.badge { position: absolute; right: -2px; bottom: -2px; width: 30%; height: 30%; min-width: 12px; min-height: 12px; display: grid; place-items: center;
-  border-radius: 50%; background: var(--em-background); color: var(--em-foreground); }
-.badge svg { width: 78%; height: 78%; }
-.xs .badge { display: none; }
 .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bolt { flex: none; width: 12px; height: 12px; margin-inline-start: -4px; color: currentColor; }
-.bolt svg { display: block; width: 100%; height: 100%; }
 `);
 const avatars = new Set<GuguAvatar>();
-export class GuguAvatar extends HTMLElement {
-  static observedAttributes = ['user', 'size', 'name', 'label'];
+class GuguAvatar extends HTMLElement {
+  static observedAttributes = attributesOf('gugu-avatar');
   private turn = 0;
   connectedCallback(): void {
     avatars.add(this);
@@ -128,10 +150,11 @@ export class GuguAvatar extends HTMLElement {
     const turn = ++this.turn;
     const root = this.shadowRoot ?? this.attachShadow({ mode: 'open' });
     root.adoptedStyleSheets = [avatarSheet];
-    const members = (await context()).chat?.members;
+    const user = this.getAttribute('user');
+    const members = apiVersion >= 27 && !user ? undefined : await chatMembers(user).catch(() => undefined);
     if (turn !== this.turn) return;
-    // Only the chat's members come with the context (with their face: the uploaded one, or the default face from the
-    // stable id). Anyone else is not drawn as a person the page knows: a neutral figure, named by `label`.
+    // Only the chat's members are known here (with their uploaded face or the default face from the stable id).
+    // Anyone else is drawn as a neutral figure, named by `label`.
     const member = members?.find((m) => m.id === this.getAttribute('user'));
     const name = member?.name ?? this.getAttribute('label') ?? '';
     const size = SIZES.has(this.getAttribute('size') ?? '') ? this.getAttribute('size')! : 'sm';
@@ -139,8 +162,8 @@ export class GuguAvatar extends HTMLElement {
     const face = member?.avatar ? `<img part="img" src="${esc(member.avatar)}" alt="">` : svgOf('user');
     const showName = this.hasAttribute('name');
     root.innerHTML =
-      `<span part="face" class="face ${size}">${face}${agent ? `<span class="badge" part="badge">${svgOf('zap')}</span>` : ''}</span>` +
-      (showName ? `<span part="name" class="name">${esc(name)}</span>${agent ? `<span class="bolt">${svgOf('zap')}</span>` : ''}` : '');
+      `<span part="face" class="face ${size}">${face}</span>` +
+      (showName ? `<span part="name" class="name">${esc(name)}</span>` : '');
     if (showName) {
       this.removeAttribute('role');
       this.removeAttribute('aria-label');
@@ -159,8 +182,8 @@ function when(value: string | null): Date | null {
   const date = /^\d+$/.test(value) ? new Date(Number(value)) : new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;
 }
-export class GuguTime extends HTMLElement {
-  static observedAttributes = ['datetime'];
+class GuguTime extends HTMLElement {
+  static observedAttributes = attributesOf('gugu-time');
   connectedCallback(): void {
     times.add(this);
     ticker ??= setInterval(() => {
@@ -184,7 +207,7 @@ export class GuguTime extends HTMLElement {
     const zh = String(locale ?? navigator.language).toLowerCase().startsWith('zh');
     const date = when(this.getAttribute('datetime'));
     root.innerHTML = date
-      ? `<time datetime="${esc(date.toISOString())}" title="${esc(date.toLocaleString(zh ? 'zh-CN' : 'en-US', { hour12: false }))}">${esc(timePhrase(date, new Date(), zh))}</time>`
+      ? `<time datetime="${esc(date.toISOString())}" title="${esc(formatCalendarDate(date, zh ? 'zh-CN' : 'en-US', { includeYear: true }))}">${esc(timePhrase(date, new Date(), zh))}</time>`
       : '';
   }
 }
@@ -197,8 +220,8 @@ const emptySheet = sheet(`
 ::slotted(strong) { color: var(--em-foreground); font-weight: 500; }
 ::slotted(small) { color: var(--em-foreground-muted); }
 `);
-export class GuguEmpty extends HTMLElement {
-  static observedAttributes = ['icon'];
+class GuguEmpty extends HTMLElement {
+  static observedAttributes = attributesOf('gugu-empty');
   connectedCallback(): void {
     this.draw();
   }
@@ -213,19 +236,120 @@ export class GuguEmpty extends HTMLElement {
   }
 }
 
+// ── <gugu-file-mark> ────────────────────────────────────────────────────────────────────────────────────────────────
+// The host's own icons and tile (`file-marks.ts`, `file-tile.css`): a file looks the same in an App as on the host.
+// Drawn in its colour (`--em-file-<colour>`); with `tile`, on the same colour's wash. With `folder` (`open`): a folder
+// (API 63), drawn in currentColor so an App's own CSS can colour it (ui.css gives it --em-file-mute).
+const fileMarkSheet = sheet(`:host{display:inline-block}svg{display:block;width:100%;height:100%}${tileCss}`);
+class GuguFileMark extends HTMLElement {
+  static observedAttributes = attributesOf('gugu-file-mark');
+  connectedCallback(): void {
+    this.draw();
+  }
+  attributeChangedCallback(): void {
+    if (this.isConnected) this.draw();
+  }
+  private draw(): void {
+    const root = this.shadowRoot ?? this.attachShadow({ mode: 'open' });
+    root.adoptedStyleSheets = [fileMarkSheet];
+    const folder = this.hasAttribute('folder');
+    const mark = folder ? folderMark(this.hasAttribute('open')) : fileMark(this.getAttribute('name') ?? '', this.getAttribute('mime') ?? undefined);
+    const color = folder ? 'currentColor' : mark.color.replace('--file-', '--em-file-');
+    const glyph = (cls: string) => `<svg part="glyph" class="${cls}" viewBox="${FILE_ICON_VIEWBOX}" fill="none" aria-hidden="true">${mark.body}</svg>`;
+    root.innerHTML = this.hasAttribute('tile')
+      ? `<span part="tile" class="gg-file-tile" style="--gg-file-tile: ${color}; --gg-file-tile-wash: var(--em-file-tile-wash)">${glyph('gg-file-tile-glyph')}</span>`
+      : `<span part="mark" style="display:contents;color:${color}">${glyph('')}</span>`;
+    this.setAttribute('aria-hidden', 'true');
+    this.dataset.fileIcon = mark.id;
+  }
+}
+
+// ── <gugu-device-picker> ────────────────────────────────────────────────────────────────────────────────────────────
+// The page holds only the pressed box and the picked computer (`context.device`); the list is the host's, drawn over the page.
+const deviceSheet = sheet(`
+:host { display: inline-flex; }
+button { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; height: 28px; padding: 0 8px; border: 0;
+  border-radius: var(--em-radius-md); background: transparent; color: inherit; font: inherit; cursor: pointer; }
+button:hover, button[aria-expanded='true'] { background: var(--em-hover); }
+button:active { background: var(--em-press); }
+button:focus-visible { outline: 2px solid var(--em-accent-9); outline-offset: 1px; }
+svg { flex: none; width: 14px; height: 14px; }
+.name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.offline { flex: none; color: var(--em-foreground-muted); }
+`);
+const devicePickers = new Set<GuguDevicePicker>();
+class GuguDevicePicker extends HTMLElement {
+  private picked: string | undefined;
+  private drawn = false;
+  /** `device:<id>` of the picked computer; undefined: this one. */
+  get value(): string | undefined { return this.picked; }
+  connectedCallback(): void {
+    devicePickers.add(this);
+    void this.draw();
+  }
+  disconnectedCallback(): void {
+    devicePickers.delete(this);
+  }
+  async draw(): Promise<void> {
+    const { device, locale } = await context();
+    // A phone has no list to open, and no computer of its own to stand for.
+    this.hidden = !host()?.chooseDevice;
+    if (this.hidden) return;
+    const words = deviceWords(locale?.startsWith('zh') ?? false);
+    const name = device?.name ?? words.here;
+    let button = this.shadowRoot?.querySelector('button');
+    if (!button) {
+      const root = this.attachShadow({ mode: 'open' });
+      root.adoptedStyleSheets = [deviceSheet];
+      button = root.appendChild(document.createElement('button'));
+      button.type = 'button';
+      button.part.add('button');
+      button.ariaHasPopup = 'menu';
+      button.ariaExpanded = 'false';
+      button.addEventListener('click', () => void this.choose());
+    }
+    button.innerHTML = `${svgOf('monitor')}<span part="name" class="name">${esc(name)}</span>` +
+      (device && !device.online ? `<span class="offline">${words.offline}</span>` : '') + svgOf('chevron-down');
+    button.title = name;
+    const changed = this.drawn && this.picked !== device?.id;
+    this.drawn = true;
+    this.picked = device?.id;
+    if (changed) this.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  private async choose(): Promise<void> {
+    const button = this.shadowRoot!.querySelector('button')!;
+    const { x, y, width, height } = button.getBoundingClientRect();
+    button.ariaExpanded = 'true';
+    try {
+      await host()!.chooseDevice!({ x, y, width, height, viewport: window.innerWidth });
+    } catch (error) {
+      void host()?.reportError?.(error instanceof Error ? error.message : String(error));
+    } finally {
+      button.ariaExpanded = 'false';
+    }
+  }
+}
+
+const ELEMENTS: Record<HostElementName, CustomElementConstructor> = {
+  'gugu-icon': GuguIcon,
+  'gugu-avatar': GuguAvatar,
+  'gugu-time': GuguTime,
+  'gugu-empty': GuguEmpty,
+  'gugu-file-mark': GuguFileMark,
+  'gugu-device-picker': GuguDevicePicker,
+};
+
 function install(): void {
   if (customElements.get('gugu-icon')) return;
-  customElements.define('gugu-icon', GuguIcon);
-  customElements.define('gugu-avatar', GuguAvatar);
-  customElements.define('gugu-time', GuguTime);
-  customElements.define('gugu-empty', GuguEmpty);
-  void context().then((value) => setTheme(value.themeMode));
+  for (const [name, element] of Object.entries(ELEMENTS)) customElements.define(name, element);
+  void context().then(setTheme);
   // The host pushes a new context when the theme, the language or the members change: everything follows.
   host()?.onContextChanged?.((next) => {
     current = Promise.resolve(next ?? {});
-    setTheme(next?.themeMode);
+    setTheme(next ?? {});
     for (const avatar of avatars) void avatar.draw();
     for (const time of times) void time.draw();
+    for (const picker of devicePickers) void picker.draw();
   });
 }
 

@@ -3,15 +3,15 @@ import { openFixture } from '@tooling/utils/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppDb } from '@main/db/client';
 import type { AutomationRun } from '@shared/core/automations/automation-run';
-import { executeAgentDelivery } from './actions/deliverToAgent';
-import { agentScheduleChangeText, restoreAgentSchedules, runAgentScheduleAction, tellAgentScheduleChanged } from './agent-schedules';
+import { executeAgentDelivery, MAX_SCHEDULE_DELIVERY_RECOVERIES, setAgentScheduleDelivery, type AgentScheduleDeliveryDeps } from './actions/deliverToAgent';
+import { runAgentScheduleAction } from './agent-schedules';
+import { agentScheduleChangeText, tellAgentScheduleChanged } from './agent-schedule-notice';
 import { AutomationScheduler, type SchedulerCallbacks } from './automation-scheduler';
-import { deleteSession } from '@main/core/sessions/deleteSession';
-import { sessionEvents } from '@main/core/sessions/session-events';
-import { projectEvents } from '@main/core/projects/project-events';
+import { archiveSession } from '@main/core/sessions/archiveSession';
 import { AutomationsService } from './automations-service';
-import { closeSpentOneTimeAutomation, getAutomation, insertRun } from './repo';
+import { closeSpentOneTimeAutomation, getAutomation, insertRun, startCreatingSession } from './repo';
 import { setOwnerTimeZoneContext } from '@shared/core/automations/timezone';
+import { SessionDirectDeliveryError } from '@main/core/sessions/sendMessage';
 
 // #7221 agent 给自己排的已安排:建、看、取消、到点送回、建它的会话不在了。读写的是真库(迁移跑到最新),
 // 投递的那一头(会话编排的 messageSessionFrom)换成记录器 —— 它本身由 session_message 那套测试守。
@@ -27,7 +27,7 @@ vi.mock('@main/db/client', () => ({
   },
 }));
 vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));
-vi.mock('@main/core/sessions/deleteSession', () => ({ deleteSession: vi.fn() }));
+vi.mock('@main/core/sessions/archiveSession', () => ({ archiveSession: vi.fn() }));
 // 人建的那种到点开会话;这里只走 agent 那一支,开会话那一整套不必拖进来。
 vi.mock('./actions/sessionCreate', () => ({ executeSessionCreate: vi.fn() }));
 vi.mock('@main/core/sessions/session-orchestration', () => ({
@@ -51,7 +51,7 @@ function seedProjectAndSessions(): void {
     .run();
   for (const id of [AGENT.sessionId, OTHER.sessionId]) {
     fixture.sqlite
-      .prepare(`INSERT INTO sessions (id, project_id, title) VALUES (?, 'project-1', ?)`)
+      .prepare(`INSERT INTO sessions (id, project_id, config) VALUES (?, 'project-1', json_object('version', '1', 'type', 'pty', 'agentDisplayName', ?))`)
       .run(id, id === AGENT.sessionId ? '个人助理' : 'Other');
   }
 }
@@ -87,12 +87,13 @@ function recordingCallbacks() {
 }
 
 beforeEach(async () => {
+  setAgentScheduleDelivery(mocks.messageSessionFrom);
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
   fixture = await openFixture('empty');
   mocks.db = fixture.db;
   mocks.messageSessionFrom.mockReset();
-  mocks.messageSessionFrom.mockResolvedValue({ id: 'delivered-1' });
+  mocks.messageSessionFrom.mockResolvedValue({ id: 'delivered-1', status: 'delivered' });
   service = new AutomationsService();
   seedProjectAndSessions();
 });
@@ -170,7 +171,7 @@ describe('schedule_create / schedule_list / schedule_cancel', () => {
     await expect(runAgentScheduleAction(AGENT, { action: 'schedule_cancel', schedule_id: mineId })).resolves.toEqual({ schedule_id: mineId, cancelled: true });
     expect(await getAutomation(scheduleIdOf(mine))).toBeNull();
     // 取消只删这一条和它的运行记录;建它的会话不是运行建出来的,原样留着。
-    expect(deleteSession).not.toHaveBeenCalled();
+    expect(archiveSession).not.toHaveBeenCalled();
     expect(fixture.sqlite.prepare('SELECT id FROM sessions WHERE id = ?').get(AGENT.sessionId)).toBeTruthy();
     // 剩下的是别人那条 09:00。
     expect(keeperNextDue()).toBe(Date.UTC(2026, 9, 15, 1, 0, 0));
@@ -251,6 +252,22 @@ describe('到点送回建它的会话', () => {
     expect(listed.schedules[0]).toMatchObject({ active: false, next_run_at: null, last_run: { status: 'done' } });
   });
 
+  it('does not finish a schedule whose stable message is queued but has not been admitted', async () => {
+    const { id, run } = await dueOneTimeRun();
+    const automation = (await getAutomation(id))!;
+    const started = await insertRun({ automationId: id, triggerConfigSnapshot: run.triggerConfigSnapshot,
+      agentConfigSnapshot: run.agentConfigSnapshot, scheduledAt: run.scheduledAt,
+      status: 'creating_session', triggerKind: 'cron', startedAt: Date.now() });
+    const result = await executeAgentDelivery(automation, started, () => {}, {
+      sessionPresent: async () => true,
+      deliver: async () => ({ id: 'stable-reminder', status: 'queued' as const }),
+    });
+    expect(result.success).toBe(false);
+    expect(fixture.sqlite.prepare('SELECT status, finished_at FROM automation_runs WHERE id=?').get(started.id))
+      .toMatchObject({ status: 'queued', finished_at: null });
+    expect(await closeSpentOneTimeAutomation(id, Date.now())).toBe(false);
+  });
+
   it('重复的:送完照常预排下一次', async () => {
     const created = await runAgentScheduleAction(AGENT, { action: 'schedule_create', prompt: 'agenda', cron: '0 8 * * *', tz: 'Asia/Shanghai' });
     vi.setSystemTime(Date.UTC(2026, 9, 15, 0, 0, 30));
@@ -259,6 +276,97 @@ describe('到点送回建它的会话', () => {
     await record.when(() => record.steps.some((run) => run.status === 'done'));
     await record.when(() => keeperNextDue() === Date.UTC(2026, 9, 16, 0, 0, 0));
     expect((await getAutomation(scheduleIdOf(created)))?.enabled).toBe(true);
+  });
+
+  it('waits through busy queue drains with one identity and does not spend startup retries', async () => {
+    const { id, run } = await dueOneTimeRun();
+    const automation = (await getAutomation(id))!;
+    let current = await insertRun({ automationId: id, triggerConfigSnapshot: run.triggerConfigSnapshot,
+      agentConfigSnapshot: run.agentConfigSnapshot, scheduledAt: run.scheduledAt,
+      status: 'creating_session', triggerKind: 'cron', startedAt: Date.now() });
+    const deliver = vi.fn().mockResolvedValue({ id: 'same-pending', status: 'queued', recovery: { state: 'waiting' } });
+    const deps = { sessionPresent: async () => true, deliver };
+    for (let i = 0; i < 5; i++) {
+      expect((await executeAgentDelivery(automation, current, () => {}, deps)).success).toBe(false);
+      current = (await startCreatingSession(current.id))!;
+      expect(current.error).toBeNull();
+    }
+    deliver.mockResolvedValue({ id: 'same-pending', status: 'delivered' });
+    expect((await executeAgentDelivery(automation, current, () => {}, deps)).success).toBe(true);
+    expect(new Set(deliver.mock.calls.map(call => call[4].id))).toEqual(new Set([current.id]));
+    expect(fixture.sqlite.prepare('SELECT status, error FROM automation_runs WHERE id=?').get(current.id))
+      .toEqual({ status: 'done', error: null });
+  });
+
+  it('persists a bounded recovery budget across new scheduler attempts and exposes the last failure', async () => {
+    const { id, run } = await dueOneTimeRun();
+    const automation = (await getAutomation(id))!;
+    let current = await insertRun({ automationId: id, triggerConfigSnapshot: run.triggerConfigSnapshot,
+      agentConfigSnapshot: run.agentConfigSnapshot, scheduledAt: run.scheduledAt,
+      status: 'creating_session', triggerKind: 'cron', startedAt: Date.now() });
+    const reservations: boolean[] = [];
+    const deliver = vi.fn<AgentScheduleDeliveryDeps['deliver']>(async (_session, _envelope, _text, _scope, _receipt, reserve) => {
+      const allowed = await reserve('channel could not resume');
+      reservations.push(allowed);
+      return { id: 'stable-failed-start', status: 'queued',
+        recovery: { state: allowed ? 'started' : 'needed', cause: 'channel could not resume' } };
+    });
+    const deps = { sessionPresent: async () => true, deliver };
+    for (let i = 0; i < MAX_SCHEDULE_DELIVERY_RECOVERIES; i++) {
+      await executeAgentDelivery(automation, current, () => {}, deps);
+      current = (await startCreatingSession(current.id))!;
+      expect(current.error?.deliveryRecoveryAttempts).toBe(i + 1);
+    }
+    await executeAgentDelivery(automation, current, () => {}, deps);
+    const failed = fixture.sqlite.prepare('SELECT status, error FROM automation_runs WHERE id=?').get(current.id) as { status: string; error: string };
+    expect(failed.status).toBe('failed');
+    expect(JSON.parse(failed.error)).toMatchObject({ code: 'delivery_recovery_exhausted',
+      deliveryRecoveryAttempts: MAX_SCHEDULE_DELIVERY_RECOVERIES });
+    expect(JSON.parse(failed.error).message).toContain('channel could not resume');
+    expect(JSON.parse(failed.error).message).toContain('remains queued');
+    expect(reservations).toEqual([true, true, true, false]);
+    expect(new Set(deliver.mock.calls.map(call => call[4].id))).toEqual(new Set([current.id]));
+  });
+
+  // YG2224: a terminal session that is woken but never admitted answered every tick with SESSION_DIRECT_NOT_LIVE, and
+  // the run went back to queued without spending a startup reservation, so the scheduler restarted it every minute.
+  it('spends the startup budget when the woken session is not admitted, then fails', async () => {
+    const { id, run } = await dueOneTimeRun();
+    const automation = (await getAutomation(id))!;
+    let current = await insertRun({ automationId: id, triggerConfigSnapshot: run.triggerConfigSnapshot,
+      agentConfigSnapshot: run.agentConfigSnapshot, scheduledAt: run.scheduledAt,
+      status: 'creating_session', triggerKind: 'cron', startedAt: Date.now() });
+    const deliver = vi.fn<AgentScheduleDeliveryDeps['deliver']>(async (sessionId) => {
+      throw new SessionDirectDeliveryError(sessionId, 'the session was reopened but was not admitted');
+    });
+    const deps = { sessionPresent: async () => true, deliver };
+    {
+      for (let i = 0; i < MAX_SCHEDULE_DELIVERY_RECOVERIES; i++) {
+        expect((await executeAgentDelivery(automation, current, () => {}, deps)).success).toBe(false);
+        current = (await startCreatingSession(current.id))!;
+        expect(current.error).toMatchObject({ code: 'delivery_not_admitted', deliveryRecoveryAttempts: i + 1 });
+        if (i === 0) expect(current.error?.message).toContain('was not admitted');
+      }
+      expect((await executeAgentDelivery(automation, current, () => {}, deps)).success).toBe(false);
+      const failed = fixture.sqlite.prepare('SELECT status, error FROM automation_runs WHERE id=?').get(current.id) as { status: string; error: string };
+      expect(failed.status).toBe('failed');
+      expect(JSON.parse(failed.error)).toMatchObject({ code: 'delivery_recovery_exhausted', deliveryRecoveryAttempts: MAX_SCHEDULE_DELIVERY_RECOVERIES });
+      expect(JSON.parse(failed.error).message).toContain('automatic startup recovery stopped');
+      expect(await startCreatingSession(current.id)).toBeNull();
+    }
+  });
+
+  it('does not retry an uncertain delivery or mark it admitted', async () => {
+    const { id, run } = await dueOneTimeRun();
+    const automation = (await getAutomation(id))!;
+    const started = await insertRun({ automationId: id, triggerConfigSnapshot: run.triggerConfigSnapshot,
+      agentConfigSnapshot: run.agentConfigSnapshot, scheduledAt: run.scheduledAt,
+      status: 'creating_session', triggerKind: 'cron', startedAt: Date.now() });
+    const deliver = vi.fn().mockRejectedValue(Object.assign(new Error('receipt outcome unknown'), { code: 'SESSION_DIRECT_OUTCOME_UNKNOWN' }));
+    await executeAgentDelivery(automation, started, () => {}, { sessionPresent: async () => true, deliver });
+    expect(fixture.sqlite.prepare('SELECT status FROM automation_runs WHERE id=?').pluck().get(started.id)).toBe('failed');
+    expect(await startCreatingSession(started.id)).toBeNull();
+    expect(deliver).toHaveBeenCalledOnce();
   });
 
   it.each([
@@ -313,7 +421,7 @@ describe('到点送回建它的会话', () => {
     expect(mocks.messageSessionFrom).toHaveBeenCalledTimes(1);
     expect(fixture.sqlite.prepare('SELECT enabled FROM automations WHERE id=?').pluck().get(id)).toBe(1);
     expect(fixture.sqlite.prepare("SELECT status FROM automation_runs WHERE automation_id=? AND status <> 'scheduled'").pluck().get(id)).toBe('queued');
-    mocks.messageSessionFrom.mockResolvedValue({ id: 'accepted' });
+    mocks.messageSessionFrom.mockResolvedValue({ id: 'accepted', status: 'delivered' });
     vi.setSystemTime(Date.now() + 2000);
     await scheduler.drainQueue();
     await record.when(() => record.steps.some(row => row.status === 'done'));
@@ -327,7 +435,7 @@ describe('到点送回建它的会话', () => {
     const started = await insertRun({ automationId: id,triggerConfigSnapshot: run.triggerConfigSnapshot,
       agentConfigSnapshot: run.agentConfigSnapshot,scheduledAt: run.scheduledAt,status: 'creating_session',triggerKind: 'cron',startedAt: Date.now() });
     const deliver = vi.fn().mockRejectedValueOnce(Object.assign(new Error('面板状态暂时不可用。'),{ code: 'SESSION_DIRECT_NOT_LIVE' }))
-      .mockResolvedValue({ id: 'native-admitted' });
+      .mockResolvedValue({ id: 'native-admitted', status: 'delivered' });
     const deps = { sessionPresent: async () => true,deliver };
     expect((await executeAgentDelivery(automation,started,() => {},deps)).success).toBe(false);
     expect(fixture.sqlite.prepare('SELECT status, finished_at FROM automation_runs WHERE id=?').get(started.id)).toMatchObject({ status: 'queued',finished_at: null });
@@ -355,18 +463,20 @@ describe('一次性过了那一刻就收口', () => {
     expect(enabledOf(id)).toBe(0);
   });
 
-  it('送到一半应用退出:重启时那次记 interrupted_by_restart,这条一次性随之关掉', async () => {
+  it('requeues an interrupted agent delivery instead of closing its one-time schedule', async () => {
     const id = await oneTime();
     vi.setSystemTime(NOW + 4 * 60_000);
     fixture.sqlite
       .prepare(`UPDATE automation_runs SET status = 'creating_session', started_at = ? WHERE automation_id = ?`)
       .run(NOW + 3 * 60_000, id);
     const record = recordingCallbacks();
+    mocks.messageSessionFrom.mockResolvedValue({ id: 'queued-before-interruption', status: 'queued' });
     const scheduler = new AutomationScheduler(record.callbacks);
     scheduler.start();
-    await record.when(() => enabledOf(id) === 0);
+    await record.when(() => record.steps.some(run => run.automationId === id && (run.status === 'queued' || run.status === 'failed')));
     scheduler.stop();
-    expect(record.steps.find((run) => run.automationId === id)?.error).toMatchObject({ code: 'interrupted_by_restart' });
+    expect(record.steps.find((run) => run.automationId === id)?.status).toBe('queued');
+    expect(enabledOf(id)).toBe(1);
     expect(keeperNextDue()).toBeNull();
   });
 
@@ -392,53 +502,6 @@ describe('一次性过了那一刻就收口', () => {
 });
 
 // #7199 助理搬家:旧家那台上它排的「已安排」,在新家那台、它那条会话上重排。
-describe('restoreAgentSchedules(搬家重排)', () => {
-  const TARGET = AGENT;
-
-  it('重复的与一次性未到点的重排到新会话上;管家的「下一次到期」查询读得到;关着的保持关着', async () => {
-    const result = await restoreAgentSchedules(TARGET, [
-      { name: '早报', prompt: '读今天的日程,发给主人', triggerConfig: { expr: '0 8 * * *', tz: 'Asia/Shanghai' }, enabled: true },
-      { name: '喝水', prompt: '提醒喝水', triggerConfig: { expr: '', tz: 'Asia/Shanghai', at: NOW + 3 * 60_000 }, enabled: true },
-      { name: '暂停的', prompt: '周报', triggerConfig: { expr: '0 17 * * 5', tz: 'Asia/Shanghai' }, enabled: false },
-    ]);
-
-    expect(result).toEqual({ restored: 3, skipped: [] });
-    const listed = (await runAgentScheduleAction(TARGET, { action: 'schedule_list' })) as {
-      schedules: Array<{ title: string; active: boolean }>;
-    };
-    expect(listed.schedules.map((row) => `${row.title}:${row.active}`)).toEqual(['早报:true', '喝水:true', '暂停的:false']);
-    expect(keeperNextDue()).toBe(NOW + 3 * 60_000);
-  });
-
-  it('幂等:同一批再来一次不翻倍;已过点的一次性不排并说出来', async () => {
-    const batch = [
-      { name: '早报', prompt: '读今天的日程', triggerConfig: { expr: '0 8 * * *', tz: 'Asia/Shanghai' }, enabled: true },
-      { name: '过期的', prompt: '昨天的提醒', triggerConfig: { expr: '', tz: 'Asia/Shanghai', at: NOW - 60_000 }, enabled: true },
-    ];
-    expect(await restoreAgentSchedules(TARGET, batch)).toEqual({
-      restored: 1,
-      skipped: [{ name: '过期的', reason: 'never-fires' }],
-    });
-    expect(await restoreAgentSchedules(TARGET, batch)).toEqual({
-      restored: 0,
-      skipped: [
-        { name: '早报', reason: 'exists' },
-        { name: '过期的', reason: 'never-fires' },
-      ],
-    });
-    const listed = (await runAgentScheduleAction(TARGET, { action: 'schedule_list' })) as { schedules: unknown[] };
-    expect(listed.schedules).toHaveLength(1);
-  });
-
-  it('只排在目标会话上,不碰同机别的会话已有的', async () => {
-    await runAgentScheduleAction(OTHER, { action: 'schedule_create', prompt: '读今天的日程', cron: '0 8 * * *', tz: 'Asia/Shanghai' });
-    const result = await restoreAgentSchedules(TARGET, [
-      { name: '早报', prompt: '读今天的日程', triggerConfig: { expr: '0 8 * * *', tz: 'Asia/Shanghai' }, enabled: true },
-    ]);
-    expect(result.restored).toBe(1);
-  });
-});
-
 describe('人动了它排的那条,告诉它(owner 10-19 B)', () => {
   it('存下来不叫醒(defer),同一条只留最后一句;信封是咕咕系统的通知,带 schedule id', async () => {
     const created = await runAgentScheduleAction(AGENT, { action: 'schedule_create', prompt: 'look at CI', title: '检查 CI 结果', at: '2026-10-15T07:00', tz: 'Asia/Shanghai' });
@@ -511,20 +574,7 @@ describe('人动了它排的那条,告诉它(owner 10-19 B)', () => {
   });
 });
 
-describe('orphaned agent schedules (#933)', () => {
-  it('cleans a truly missing agent on list load through ordinary run cleanup and is idempotent', async () => {
-    const orphan = scheduleIdOf(await runAgentScheduleAction(AGENT, { action: 'schedule_create', prompt: 'orphan', at: '2026-10-15T07:00', tz: 'Asia/Shanghai' }, service));
-    const retained = scheduleIdOf(await runAgentScheduleAction(OTHER, { action: 'schedule_create', prompt: 'keep', at: '2026-10-15T07:00', tz: 'Asia/Shanghai' }, service));
-    // A completed one-time schedule without an agent target is not an orphan, even without a project.
-    fixture.sqlite.prepare('UPDATE automations SET agent_session_id = NULL, project_id = NULL, enabled = 0 WHERE id = ?').run(retained);
-    fixture.sqlite.prepare('DELETE FROM sessions WHERE id = ?').run(AGENT.sessionId);
-    expect((await service.listAutomations()).map(row => row.id)).toEqual([retained]);
-    expect(await getAutomation(orphan)).toBeNull();
-    expect(fixture.sqlite.prepare('SELECT id FROM automation_runs WHERE automation_id = ?').all(orphan)).toEqual([]);
-    expect((await service.listAutomations()).map(row => row.id)).toEqual([retained]);
-    expect((await getAutomation(retained))?.enabled).toBe(false);
-  });
-
+describe('archived agent schedules (#933)', () => {
   it('retains archived schedules and history unchanged and shows them again after Restore', async () => {
     const id = scheduleIdOf(await runAgentScheduleAction(AGENT, { action: 'schedule_create', prompt: 'restore', cron: '0 8 * * *', tz: 'Asia/Shanghai' }, service));
     const before = fixture.sqlite.prepare('SELECT * FROM automations WHERE id = ?').get(id);
@@ -537,38 +587,5 @@ describe('orphaned agent schedules (#933)', () => {
     fixture.sqlite.prepare('UPDATE sessions SET archived_at = NULL WHERE id = ?').run(AGENT.sessionId);
     expect((await service.listAutomations()).map(row => row.id)).toEqual([id]);
     expect(fixture.sqlite.prepare('SELECT * FROM automations WHERE id = ?').get(id)).toEqual(before);
-  });
-
-  it('keeps an orphan with an active run and reports the existing deletion refusal', async () => {
-    const id = scheduleIdOf(await runAgentScheduleAction(AGENT, { action: 'schedule_create', prompt: 'active', at: '2026-10-15T07:00', tz: 'Asia/Shanghai' }, service));
-    const run = (await service.getNextScheduledRun(id))!;
-    await insertRun({ automationId: id, triggerConfigSnapshot: run.triggerConfigSnapshot,
-      agentConfigSnapshot: run.agentConfigSnapshot, scheduledAt: run.scheduledAt, status: 'creating_session',
-      triggerKind: 'cron', startedAt: NOW });
-    fixture.sqlite.prepare('DELETE FROM sessions WHERE id = ?').run(AGENT.sessionId);
-    await expect(service.listAutomations()).rejects.toThrow('automation_runs_active');
-    expect(await getAutomation(id)).not.toBeNull();
-    expect(fixture.sqlite.prepare('SELECT deleted_at FROM automations WHERE id = ?').get(id)).toEqual({ deleted_at: null });
-  });
-
-  it.each(['session', 'project'] as const)('cleans after a real %s deletion event even without opening the list', async (kind) => {
-    const id = scheduleIdOf(await runAgentScheduleAction(AGENT, { action: 'schedule_create', prompt: 'cascade', at: '2026-10-15T07:00', tz: 'Asia/Shanghai' }, service));
-    // Exercise the real lifecycle emitter while keeping this database test out of the scheduler's timer loop.
-    const start = vi.spyOn(AutomationScheduler.prototype, 'start').mockImplementation(() => {});
-    try {
-      service.start();
-      if (kind === 'session') {
-        fixture.sqlite.prepare('DELETE FROM sessions WHERE id = ?').run(AGENT.sessionId);
-        sessionEvents._emit('session:deleted', AGENT.sessionId);
-      } else {
-        fixture.sqlite.prepare('DELETE FROM projects WHERE id = ?').run('project-1');
-        projectEvents._emit('project:deleted', 'project-1');
-      }
-      await vi.waitFor(async () => expect(await getAutomation(id)).toBeNull());
-      expect(fixture.sqlite.prepare('SELECT id FROM automation_runs WHERE automation_id = ?').all(id)).toEqual([]);
-    } finally {
-      service.stop();
-      start.mockRestore();
-    }
   });
 });

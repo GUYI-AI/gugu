@@ -1,258 +1,84 @@
-import { FolderOpen, Play } from '@/lib/icons'
-import React from 'react';
+import { useState } from 'react';
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key';
-import { rpc } from '@renderer/lib/ipc';
-import { Button } from '@renderer/lib/ui/button';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@renderer/lib/ui/select';
+import { events, rpc } from '@renderer/lib/ipc';
 import { Switch } from '@/components/ui/Switch';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@renderer/lib/ui/tooltip';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { configureSoundPlayer, soundPlayer } from '@renderer/utils/soundPlayer';
-import { PRODUCT_NAME } from '@shared/app-identity';
-import type { NotificationSettings } from '@shared/core/app-settings';
-import { ResetToDefaultButton } from './ResetToDefaultButton';
-import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsPrimitives';
+import { LOCAL_HOST, useInstalledApps } from '@renderer/features/apps/installed-apps';
+import { appsApiOf, INSTALLED, unwrap } from '@renderer/features/apps/apps-api';
+import { appsInventoryChangedChannel } from '@shared/extensions/marketEvents';
+import { localizedManifestText } from '@shared/extensions/catalog';
+import { messageForUser } from '@/lib/userFacingError';
+import { Unknown } from '@/components/ui/Unknown';
+import { replica, useReplica } from '@/lib/replica';
+import { SettingSwitch } from './SettingControls';
+import { SettingsGroup, SettingsNote, SettingsRow } from '@/components/settings/SettingsPrimitives';
 
-const getFileName = (path: string): string => {
-  const trimmed = path.trim();
-  if (!trimmed) return '';
-  const parts = trimmed.split(/[/\\]/);
-  return parts[parts.length - 1] || trimmed;
-};
+/** Per-App permissions a host's owner took back; only this desktop's is kept. */
+export const revokedPermissions = replica({
+  name: 'extensionRevokedPermissions',
+  tags: [INSTALLED],
+  scope: 'device',
+  read: async (_owner: string, hostKey: string) => unwrap(await appsApiOf(hostKey).revoked(), 'The permissions taken back'),
+  persist: { maxBytes: 1024, maxEntries: 1 },
+});
+events.on(appsInventoryChangedChannel, () => { void revokedPermissions.refresh(LOCAL_HOST); });
 
-function PreviewSoundButton({
-  path,
-  disabled,
-}: {
-  path: string;
-  disabled?: boolean;
-}): React.JSX.Element {
+function AppNotificationPermissions() {
   const { translate } = useSessionMessages();
-  return (
-    <TooltipProvider delay={150}>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              className="text-foreground-muted hover:text-foreground"
-              disabled={disabled}
-              onClick={() => soundPlayer.preview(path)}
-              aria-label={translate('notifications.previewSound')}
-            >
-              <Play className="size-3.5" />
-            </Button>
-          }
-        />
-        <TooltipContent side="top">{translate('notifications.preview')}</TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
-  );
+  const revoked = useReplica(revokedPermissions, [LOCAL_HOST]);
+  const installed = useInstalledApps(LOCAL_HOST);
+  const [pending, setPending] = useState<Record<string, boolean>>({});
+  const [error, setError] = useState<string | null>(null);
+
+  const grant = async (appId: string, granted: boolean) => {
+    setPending((now) => ({ ...now, [appId]: true }));
+    try {
+      // Same IPC as the App product page: the bridge reads this grant on every call.
+      const result = await rpc.extensions.setPermissionGranted({ extensionId: appId, permission: 'notifications', granted });
+      if (!result.success || !result.data) throw new Error(result.error);
+      revokedPermissions.at(LOCAL_HOST).set((now) => ({ ...now, [appId]: result.data!.revoked }));
+      setError(null);
+    } catch (cause) {
+      setError(messageForUser(cause));
+    } finally {
+      setPending((now) => ({ ...now, [appId]: false }));
+    }
+  };
+  const readError = revoked.state === 'error' ? messageForUser(revoked.error) : installed.state === 'error' ? messageForUser(installed.error) : null;
+  // What is installed not known yet: one row's placeholder under the heading (❌ the section absent, then inserted).
+  if (installed.state === 'unknown') {
+    return <SettingsGroup title={translate('notifications.apps')}>
+      <SettingsRow title={<Unknown className="w-24" />} control={<Unknown className="h-5 w-8 flex-none rounded-[var(--radius-capsule)]" />} />
+    </SettingsGroup>;
+  }
+  const listed = installed.state === 'value' ? installed.value : null;
+  const apps = listed ? listed.manifests.filter((app) => app.permissions?.capabilities?.includes('notifications')) : null;
+  if (apps !== null && apps.length === 0 && !error && !readError) return null;
+  return <SettingsGroup title={translate('notifications.apps')}>
+    {apps?.map((app) => {
+      const name = localizedManifestText(app, listed!.locale).name;
+      return <SettingsRow key={app.id} title={name} control={revoked.state === 'value' ? <Switch
+        aria-label={name}
+        checked={!revoked.value[app.id]?.includes('notifications')}
+        disabled={pending[app.id]}
+        onCheckedChange={(checked) => { void grant(app.id, checked); }}
+      /> : <Unknown className="h-5 w-8 flex-none rounded-[var(--radius-capsule)]" />} />;
+    })}
+    {(error ?? readError) && <SettingsNote tone="danger">{error ?? readError}</SettingsNote>}
+  </SettingsGroup>;
 }
 
-const NotificationSettingsCard: React.FC = () => {
-  const {
-    value: notifications,
-    update,
-    isLoading: loading,
-    isFieldOverridden,
-    resetField,
-  } = useAppSettingsKey('notifications');
+export default function NotificationSettingsCard() {
+  const notifications = useAppSettingsKey('notifications');
   const { translate } = useSessionMessages();
-
-  const currentNotifications: NotificationSettings = notifications ?? {
-    enabled: true,
-    sound: true,
-    customSoundPath: '',
-    osNotifications: true,
-    soundFocusMode: 'always',
-  };
-  const customSoundPath = currentNotifications.customSoundPath?.trim() ?? '';
-  // 总开关关着时其余几行一起变淡、点不动(总开关那一行除外)。
-  const dimmed = notifications?.enabled ? undefined : 'pointer-events-none opacity-33';
-
-  const updateNotifications = (partial: Partial<NotificationSettings>) => {
-    configureSoundPlayer({ ...currentNotifications, ...partial });
-    update(partial);
-  };
-
-  const resetNotificationField = <K extends keyof NotificationSettings>(
-    field: K,
-    value: NotificationSettings[K]
-  ) => {
-    configureSoundPlayer({ ...currentNotifications, [field]: value });
-    resetField(field);
-  };
-
-  const chooseCustomSound = async () => {
-    const result = await rpc.app.openSelectAudioFileDialog({
-      title: translate('notifications.chooseSoundDialogTitle'),
-      message: translate('notifications.chooseSoundDialogMessage'),
-    });
-    if (result) updateNotifications({ customSoundPath: result });
-  };
-
-  return (
+  const off = notifications.settings.state === 'value' && !notifications.settings.value.value.enabled;
+  return <>
     <SettingsGroup>
-      <SettingsRow
-        title={translate('notifications.title')}
-        description={translate('notifications.description')}
-        control={
-          <>
-            <ResetToDefaultButton
-              visible={isFieldOverridden('enabled')}
-              defaultLabel={translate('reset.on')}
-              onReset={() => resetField('enabled')}
-              disabled={loading}
-            />
-            <Switch
-              checked={notifications?.enabled ?? true}
-              disabled={loading}
-              onCheckedChange={(next) => updateNotifications({ enabled: next })}
-            />
-          </>
-        }
-      />
-        <SettingsRow
-          className={dimmed}
-          title={translate('notifications.sound')}
-          control={
-            <>
-              <ResetToDefaultButton
-                visible={isFieldOverridden('sound')}
-                defaultLabel={translate('reset.on')}
-                onReset={() => resetNotificationField('sound', true)}
-                disabled={loading}
-              />
-              {!customSoundPath && <PreviewSoundButton path="" disabled={loading} />}
-              <Switch
-                checked={notifications?.sound ?? true}
-                disabled={loading}
-                onCheckedChange={(next) => updateNotifications({ sound: next })}
-              />
-            </>
-          }
-        />
-
-        <SettingsRow
-          className={dimmed}
-          title={translate('notifications.customSound')}
-          control={
-            <>
-              <ResetToDefaultButton
-                visible={isFieldOverridden('customSoundPath')}
-                defaultLabel={translate('reset.builtIn')}
-                onReset={() => resetNotificationField('customSoundPath', '')}
-                disabled={loading}
-              />
-              {customSoundPath && <PreviewSoundButton path={customSoundPath} disabled={loading} />}
-              <TooltipProvider delay={150}>
-                <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="text-foreground-muted max-w-56 bg-transparent font-normal"
-                        disabled={loading}
-                        onClick={chooseCustomSound}
-                        aria-label={
-                          customSoundPath
-                            ? translate('notifications.changeCustomSound')
-                            : translate('notifications.chooseCustomSound')
-                        }
-                      >
-                        <FolderOpen className="size-3.5 shrink-0" />
-                        {/* @@@raw path — 已选文件名是用户数据,原样显示。 */}
-                        <span className="truncate">
-                          {customSoundPath
-                            ? getFileName(customSoundPath)
-                            : translate('notifications.chooseFile')}
-                        </span>
-                      </Button>
-                    }
-                  />
-                  {customSoundPath && (
-                    <TooltipContent side="top" className="break-all">
-                      {customSoundPath}
-                    </TooltipContent>
-                  )}
-                </Tooltip>
-              </TooltipProvider>
-            </>
-          }
-        />
-
-        <SettingsRow
-          className={dimmed}
-          title={translate('notifications.soundTiming')}
-          control={
-            <>
-              <ResetToDefaultButton
-                visible={isFieldOverridden('soundFocusMode')}
-                defaultLabel={translate('reset.always')}
-                onReset={() => resetNotificationField('soundFocusMode', 'always')}
-                disabled={loading}
-              />
-              <Select
-                value={notifications?.soundFocusMode ?? 'always'}
-                onValueChange={(next) =>
-                  updateNotifications({ soundFocusMode: next as 'always' | 'unfocused' })
-                }
-              >
-                <SelectTrigger className="w-auto shrink-0 gap-2 [&>span]:line-clamp-none">
-                  {/* Base UI 的 SelectValue 不给文案就画原值(always),这里画与选项同一句。 */}
-                  <SelectValue>
-                    {translate(
-                      (notifications?.soundFocusMode ?? 'always') === 'unfocused'
-                        ? 'notifications.soundUnfocused'
-                        : 'notifications.soundAlways'
-                    )}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent className="min-w-max">
-                  <SelectItem value="always">{translate('notifications.soundAlways')}</SelectItem>
-                  <SelectItem value="unfocused">
-                    {translate('notifications.soundUnfocused')}
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </>
-          }
-        />
-
-        <SettingsRow
-          className={dimmed}
-          title={translate('notifications.osNotifications')}
-          description={translate('notifications.osNotificationsDescription', {
-            appName: PRODUCT_NAME,
-          })}
-          control={
-            <>
-              <ResetToDefaultButton
-                visible={isFieldOverridden('osNotifications')}
-                defaultLabel={translate('reset.on')}
-                onReset={() => resetNotificationField('osNotifications', true)}
-                disabled={loading}
-              />
-              <Switch
-                checked={notifications?.osNotifications ?? true}
-                disabled={loading}
-                onCheckedChange={(next) => updateNotifications({ osNotifications: next })}
-              />
-            </>
-          }
-        />
+      <SettingsRow title={translate('notifications.title')} description={translate('notifications.description')}
+        control={<SettingSwitch api={notifications} field="enabled" resetLabel={translate('reset.on')} label={translate('notifications.title')} />} />
+      <SettingsRow title={translate('notifications.sound')}
+        control={<SettingSwitch api={notifications} field="sound" resetLabel={translate('reset.on')} label={translate('notifications.sound')} disabled={off} />} />
     </SettingsGroup>
-  );
-};
-
-export default NotificationSettingsCard;
+    <AppNotificationPermissions />
+  </>;
+}

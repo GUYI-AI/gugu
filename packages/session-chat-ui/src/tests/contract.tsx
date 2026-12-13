@@ -22,17 +22,19 @@ import type { ChatCommands } from '@session-chat/commands';
 import { CachesContext } from '@session-chat/components/contexts/CachesContext';
 import { CommandsContext } from '@session-chat/components/contexts/CommandsContext';
 import { ThemeContext } from '@session-chat/components/contexts/ThemeContext';
+import { ChatTranslationProvider, defaultChatTranslator } from '@session-chat/localization';
 import type { BlockDef } from '@session-chat/components/rows/markdown/block-def';
 import { createChatCaches } from '@session-chat/core/caches';
 import type { ThemeVarKey } from '@session-chat/core/config';
 import type { MeasureCtx, Measured, RenderCtx } from '@session-chat/core/define';
 import type { BlockLeafLayout } from '@session-chat/core/layout/layout-types';
 import type { Block } from '@session-chat/core/markdown/document';
+import type { MentionProvider } from '@session-chat/core/markdown/mention-provider';
 import type { ChatTheme } from '@session-chat/core/theme';
 import { DEFAULT_THEME } from '@session-chat/core/theme';
 import type { UnitDef } from '@session-chat/core/units';
 import { vars } from '@session-chat/styles/theme.css';
-import { type JSX } from 'solid-js';
+import { createSignal, type JSX } from 'solid-js';
 import { render } from 'solid-js/web';
 import { afterEach } from 'vitest';
 
@@ -72,16 +74,22 @@ export function makeContractCtx(opts: {
   isCollapsed?: (id: string) => boolean;
   expanded?: (id: string) => boolean;
   expandedId?: string | null;
+  /** What the page says an `@` names; the render's own caches parse with it too. */
+  mentionProvider?: MentionProvider;
 }): ContractCtx {
+  const caches = createChatCaches(undefined, opts.mentionProvider);
+  if (opts.mentionProvider) mentionProviders.set(caches, opts.mentionProvider);
   return {
     theme: opts.theme ?? DEFAULT_THEME,
     width: opts.width ?? 640,
     isCollapsed: opts.isCollapsed ?? (() => false),
     expanded: opts.expanded ?? (() => false),
-    caches: createChatCaches(),
+    caches,
     expandedId: opts.expandedId,
   };
 }
+
+const mentionProviders = new WeakMap<object, MentionProvider>();
 
 /**
  * Mount a native `UnitDef.Render` in a fixed-width container, wait one rAF,
@@ -107,7 +115,12 @@ export async function renderAndMeasureUnit<D, V extends Record<string, number>>(
    * control without a callback must also measure the same either way, and
    * leaving this out is how that half of the contract gets read.
    */
-  commands: ChatCommands = {}
+  commands: ChatCommands = {},
+  /**
+   * The data the row ends up with: mounted with `data`, the row keeps its place while its data turns into this after
+   * the first paint, as a transcript row does while its message grows. Measured and read on this one.
+   */
+  grownTo?: D
 ): Promise<HeightContractReading> {
   // Mirror the native UnitRow path: expanded(id) = isCollapsed(id).
   const measureCtx: MeasureCtx = {
@@ -116,8 +129,9 @@ export async function renderAndMeasureUnit<D, V extends Record<string, number>>(
     expanded: ctx.isCollapsed,
   };
   const defVars = (def.vars ?? {}) as V;
-  const computed = def.measure(data, measureCtx, defVars);
-  const renderCaches = createChatCaches();
+  const computed = def.measure(grownTo ?? data, measureCtx, defVars);
+  const [current, setCurrent] = createSignal(data);
+  const renderCaches = createChatCaches(undefined, mentionProviders.get(ctx.caches));
   const renderMeasureCtx: MeasureCtx = { ...measureCtx, caches: renderCaches };
   const renderCtx: RenderCtx = {
     viewState: { isCollapsed: ctx.isCollapsed },
@@ -130,15 +144,17 @@ export async function renderAndMeasureUnit<D, V extends Record<string, number>>(
   let dispose: (() => void) | undefined;
 
   try {
-    // oxlint-disable-next-line typescript/no-explicit-any -- JSX typed per-def; safe at boundary
+    // JSX typed per-def; safe at boundary
     const Comp = def.Render as (p: any) => JSX.Element;
     dispose = render(
       () => (
         <ThemeContext.Provider value={() => ctx.theme}>
           <CachesContext.Provider value={renderCaches}>
-            <CommandsContext.Provider value={() => commands}>
-              <Comp data={data} ctx={renderCtx} vars={defVars} />
-            </CommandsContext.Provider>
+            <ChatTranslationProvider value={{ translate: ctx.translate ?? defaultChatTranslator, locale: () => 'en-US' }}>
+              <CommandsContext.Provider value={() => commands}>
+                <Comp data={current()} ctx={renderCtx} vars={defVars} />
+              </CommandsContext.Provider>
+            </ChatTranslationProvider>
           </CachesContext.Provider>
         </ThemeContext.Provider>
       ),
@@ -146,6 +162,10 @@ export async function renderAndMeasureUnit<D, V extends Record<string, number>>(
     );
 
     await nextPaint();
+    if (grownTo !== undefined) {
+      setCurrent(() => grownTo);
+      await nextPaint();
+    }
 
     const child = host.firstElementChild as HTMLElement | null;
     return {

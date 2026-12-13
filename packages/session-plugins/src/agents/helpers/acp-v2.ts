@@ -8,21 +8,10 @@ import type {
 import * as v2 from '@agentclientprotocol/sdk/experimental/v2';
 import type { AcpAgentApi, AcpClientFactory, AcpProcessIo } from '@gugu/session-core/agents/plugins';
 import { nodeReadableToWeb } from './acp-stdio';
+import { cooperativeAcpMessages } from './acp-work-slice';
 import { decodePermissionRequest, decodeV2SessionUpdate, decodeConfigOptions, type NormalizedEvent } from '@gugu/session-core/acp';
 
-/**
- * ACP v2 over stdio, behind the same `AcpAgentApi` the host drives every adapter through.
- *
- * Protocol only: nothing here knows which harness is on the other end. The extensions the host
- * uses on any adapter (`_session/steering`, `_session/async_task/stop`) are plain extension
- * requests (`extMethod`), and their updates pass through unchanged.
- *
- * Prompt responses are native message receipts. Foreground idle is delivered independently;
- * neither receipt order nor the number of requests defines a foreground cycle.
- *
- * Config options and commands still map their setup shapes. Message, plan, patch and terminal
- * entities pass through unchanged; the host owns their presentation snapshots.
- */
+/** ACP v2 stdio adapter. Native prompt receipts and foreground updates arrive independently. */
 export function connectStdioAcpV2(
   io: AcpProcessIo, toClient: AcpClientFactory,
   decode: (update: v2.SessionUpdate) => NormalizedEvent = decodeV2SessionUpdate,
@@ -36,14 +25,10 @@ export function connectStdioAcpV2(
 
   const app = v2
     .client({ name: 'gugu' })
-    .onNotification(v2.methods.client.session.update, ({ params }) => {
-      const { sessionId, update } = params;
-      deliver(sessionId, update);
-    })
+    .onNotification(v2.methods.client.session.update, ({ params }) => deliver(params.sessionId, params.update))
     .onRequest(v2.methods.client.session.requestPermission, async ({ params }) =>
-      client.requestPermission(decodePermissionRequest(params)),
-    );
-  const connection = app.connect(stream);
+      client.requestPermission(decodePermissionRequest(params)));
+  const connection = app.connect({ ...stream, readable: cooperativeAcpMessages(stream.readable) });
   const agent = connection.agent;
 
   const api: AcpAgentApi = {
@@ -79,16 +64,9 @@ export function connectStdioAcpV2(
       return { sessionId: response.sessionId, ...setupResponse(response) };
     },
     listSessions: (params) => agent.request(v2.methods.agent.session.list, params),
+    // The native receipt is the admission; it has no host deadline (a busy agent may take it late).
     async prompt(params, dispatch) {
-      const request = agent.request(v2.methods.agent.session.prompt, params as v2.PromptRequest);
-      const timeoutMs = dispatch?.admissionTimeoutMs;
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const receipt = await (timeoutMs === undefined ? request : Promise.race([request, new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => {
-          void agent.notify(v2.methods.agent.session.cancel, { sessionId: params.sessionId }).catch(() => undefined);
-          reject(Object.assign(new Error(`Native prompt admission timed out after ${timeoutMs}ms`), { code: 'prompt_admission_timeout' }));
-        }, timeoutMs);
-      })]).finally(() => clearTimeout(timer)));
+      const receipt = await agent.request(v2.methods.agent.session.prompt, params as v2.PromptRequest);
       return { status: 'accepted', requestId: dispatch?.requestId ?? crypto.randomUUID(), ...receipt };
     },
     cancel: (params) => agent.notify(v2.methods.agent.session.cancel, params),
@@ -101,8 +79,8 @@ export function connectStdioAcpV2(
     },
     extMethod: (method, params) => agent.request<Record<string, unknown>>(method as v2.ExtensionMethod, params),
     async setSessionConfigOption(params) {
-      // v2 tags every value; v1 tags only the boolean one.
-      const response = await agent.request(v2.methods.agent.session.setConfigOption, {
+      // v2 tags every value. Keep the empty-list fallback at the wire boundary.
+      const response: { configOptions?: readonly unknown[] | null } = await agent.request(v2.methods.agent.session.setConfigOption, {
         type: 'id',
         ...params,
       } as v2.SetSessionConfigOptionRequest);
@@ -110,9 +88,7 @@ export function connectStdioAcpV2(
     },
     closeSession: (params) => agent.request(v2.methods.agent.session.close, params),
   };
-  // The handlers above run only once messages arrive, after this line.
   const client = toClient(api);
-
   return api;
 }
 
@@ -161,6 +137,8 @@ function initializeResponse(response: v2.InitializeResponse): InitializeResponse
       },
       sessionCapabilities: {
         ...(session?.fork ? { fork: {} } : {}),
+        // Adapter extensions of session setup (e.g. initial config values) are declared here.
+        ...(session?._meta ? { _meta: session._meta } : {}),
         // `session/list` and `session/close` are v2's baseline.
         close: {},
         list: {},

@@ -1,10 +1,10 @@
-import type { ColumnType, ItemsQuery } from '@mondaydotcomorg/api';
-import type { MondayClient } from '../../../integrations/impl/monday/types';
-import { ITEMS_ORDER_BY_DESC, ITEMS_RULE_CONTAINS_TEXT } from './sdk-values';
+import { mondayRequest } from '../../../integrations/impl/monday/client';
+import type { MondayCredentials } from '../../../integrations/impl/monday/types';
 
 export type MondayColumnValue = {
   id: string;
-  type: ColumnType;
+  /** Monday's column type, e.g. `text`, `long_text`, `doc`, `direct_doc`. */
+  type: string;
   text?: string | null;
   value?: unknown;
 };
@@ -52,18 +52,24 @@ const ITEMS_FIELDS = `
   column_values { id type text value }
 `;
 
-const ORDER_BY_UPDATED_AT_DESC = {
-  column_id: '__last_updated__',
-  direction: ITEMS_ORDER_BY_DESC,
+/** The part of Monday's `ItemsQuery` input this search sends. */
+export type MondayItemsQueryParams = {
+  rules: Array<{ column_id: string; compare_value: string[]; operator: 'contains_text' }>;
+  order_by: Array<{ column_id: string; direction: 'asc' | 'desc' }>;
 };
 
-export function searchItemsQueryParams(term: string): ItemsQuery {
+const ORDER_BY_UPDATED_AT_DESC = {
+  column_id: '__last_updated__',
+  direction: 'desc',
+} as const;
+
+export function searchItemsQueryParams(term: string): MondayItemsQueryParams {
   return {
     rules: [
       {
         column_id: 'name',
         compare_value: [term],
-        operator: ITEMS_RULE_CONTAINS_TEXT,
+        operator: 'contains_text',
       },
     ],
     order_by: [ORDER_BY_UPDATED_AT_DESC],
@@ -71,20 +77,20 @@ export function searchItemsQueryParams(term: string): ItemsQuery {
 }
 
 export async function queryMondayBoards(
-  client: MondayClient,
+  credentials: MondayCredentials,
   limit: number,
-  queryParams: ItemsQuery
+  queryParams: MondayItemsQueryParams
 ): Promise<MondayBoard[]> {
   const query = `query ($limit: Int!, $queryParams: ItemsQuery) {
     boards(limit: 20) { id name url items_page(limit: $limit, query_params: $queryParams) { items { ${ITEMS_FIELDS} } } }
   }`;
 
-  const data = await client.request<MondayBoardsQuery>(query, { limit, queryParams });
+  const data = await mondayRequest<MondayBoardsQuery>(credentials, query, { limit, queryParams });
   return data.boards;
 }
 
 export async function queryMondayItem(
-  client: MondayClient,
+  credentials: MondayCredentials,
   identifier: string
 ): Promise<MondayItemWithContext | undefined> {
   const query = `query ($itemId: [ID!]!) {
@@ -97,17 +103,17 @@ export async function queryMondayItem(
     }
   }`;
 
-  const data = await client.request<MondayItemsQuery>(query, { itemId: [identifier] });
+  const data = await mondayRequest<MondayItemsQuery>(credentials, query, { itemId: [identifier] });
   return data.items[0];
 }
 
 export async function exportMondayDocMarkdown(
-  client: MondayClient,
+  credentials: MondayCredentials,
   docId: string
 ): Promise<string | undefined> {
   const query = `query ($docId: ID!) {
     export_markdown_from_doc(docId: $docId) { markdown }
   }`;
-  const data = await client.request<MondayDocExportQuery>(query, { docId });
+  const data = await mondayRequest<MondayDocExportQuery>(credentials, query, { docId });
   return data.export_markdown_from_doc?.markdown?.trim() || undefined;
 }

@@ -67,10 +67,11 @@ vi.mock('../../../../apps/desktop/src/lib/firstRun', () => ({
   readFirstRunProgress: vi.fn(async () => ({ stage: 'done', occupation: null })),
   writeOccupation: vi.fn(),
   finishFirstRun: vi.fn(),
-  requestAssistantSetupHandoff: vi.fn(),
-  takeAssistantOpenRequest: vi.fn(() => false),
-  takeAssistantStartAtHome: vi.fn(() => false),
   readOccupation: vi.fn(async () => null),
+}))
+
+vi.mock('../../../../apps/desktop/src/session/renderer/lib/agent-config/runtime-client', () => ({
+  getAgentConfigRuntimeClient: vi.fn(async () => ({ scanAgentHomes: async () => ({ success: true, data: [] }) })),
 }))
 
 vi.mock('../../../../apps/desktop/src/store/theme', async () => {
@@ -108,7 +109,6 @@ vi.mock('../../../../apps/desktop/src/layouts/MainLayout', async () => {
       }, [onShellCommitted, user.id])
       useOwnerProbe('contacts', effectsActive, user.id)
       useOwnerProbe('devices', effectsActive, user.id)
-      useOwnerProbe('low-balance-billing', effectsActive, user.id)
       useOwnerProbe('sidebar-billing', effectsActive, user.id)
       return React.createElement('main', {
         ref: rootRef,
@@ -155,53 +155,12 @@ vi.mock('../../../../apps/desktop/src/store/devices', async () => {
   }
 })
 
-vi.mock('../../../../apps/desktop/src/components/LowBalanceBanner', async () => {
-  const React = await vi.importActual<typeof import('react')>('react')
-  return {
-    LowBalanceBanner: ({ user }: { user: SessionUser | null }) => {
-      useOwnerProbe('low-balance-billing', user !== null, user?.id ?? null)
-      return React.createElement(React.Fragment)
-    },
-  }
-})
-
-vi.mock('../../../../apps/desktop/src/components/Sidebar', async () => {
-  const React = await vi.importActual<typeof import('react')>('react')
-  return {
-    Sidebar: ({ effectsActive }: { effectsActive?: boolean }) => {
-      useOwnerProbe('sidebar-billing', effectsActive !== false)
-      return React.createElement('div', { className: 'gg-sidebar-rail' })
-    },
-  }
-})
-
-vi.mock('../../../../apps/desktop/src/components/StarterContinuationHost', async () => {
-  const React = await vi.importActual<typeof import('react')>('react')
-  return {
-    StarterContinuationHost: ({ active = true }: { active?: boolean }) => {
-      useOwnerProbe('starter-continuation', active)
-      return React.createElement(React.Fragment)
-    },
-  }
-})
-
-vi.mock('../../../../apps/desktop/src/components/UnfinishedAgentCreateSweeper', async () => {
-  const React = await vi.importActual<typeof import('react')>('react')
-  return {
-    UnfinishedAgentCreateSweeper: ({ active = true }: { active?: boolean }) => {
-      useOwnerProbe('unfinished-sweep', active)
-      return React.createElement(React.Fragment)
-    },
-  }
-})
-
 vi.mock('../../../../apps/desktop/src/components/UpdateBanner', () => ({ UpdateBanner: () => null }))
 vi.mock('../../../../apps/desktop/src/pages/LoginPage', () => ({ LoginPage: () => createNode('div', null, 'login') }))
-vi.mock('../../../../apps/desktop/src/pages/AgentJoinRoute', () => ({ AgentJoinRoute: () => null }))
 
 vi.mock('../../../../apps/desktop/src/lib/contacts', () => ({
   contactsService: {
-    getContacts: vi.fn(async () => {
+    getFriendIds: vi.fn(async () => {
       probe.calls.push({ accountId: probe.session.user?.id ?? null, owner: 'app-contacts' })
       return []
     }),
@@ -226,11 +185,11 @@ vi.mock('../../../../apps/desktop/src/components/sessionpage/EmdashSessionFrame'
   EmdashSessionFrame: () => null,
   prewarmEmdashAssets: vi.fn(),
 }))
-vi.mock('../../../../apps/desktop/src/layouts/ResizableChatListPane', () => ({ ResizableChatListPane: () => null }))
 vi.mock('../../../../apps/desktop/src/store/contactsContext', () => ({
   useContactsStore: () => ({ contacts: [], pendingRequests: [] }),
 }))
-vi.mock('../../../../apps/desktop/src/store/chatContext', () => ({
+vi.mock('../../../../apps/desktop/src/store/chatContext', async (importOriginal) => ({
+  useChatStoreReader: (await importOriginal<typeof import('../../../../apps/desktop/src/store/chatContext')>()).useChatStoreReader,
   useChatStore: () => ({
     activeChatId: null,
     chats: [],
@@ -239,8 +198,9 @@ vi.mock('../../../../apps/desktop/src/store/chatContext', () => ({
     upsertChat: vi.fn(),
   }),
 }))
-vi.mock('../../../../apps/desktop/src/lib/notificationSettings', () => ({
-  useNotificationSettings: () => ({ messages: false, requests: false }),
+vi.mock('../../../../apps/desktop/src/lib/devicePreferences', async (importOriginal) => ({
+  ...await importOriginal<object>(),
+  useDevicePreferences: () => ({ chatMessages: false, chatSound: false }),
 }))
 
 function setSessionUser(user: SessionUser | null) {
@@ -296,8 +256,8 @@ describe('authenticated product activation', () => {
       await Promise.resolve()
     })
     const expectedOwners = [
-      'chat', 'contacts', 'devices', 'low-balance-billing',
-      'presence', 'sidebar-billing', 'starter-continuation', 'unfinished-sweep',
+      'chat', 'contacts', 'devices',
+      'presence', 'sidebar-billing',
     ]
     expect(probe.calls.map((call) => call.owner).sort()).toEqual(expectedOwners)
     expect(probe.calls.every((call) => call.accountId === 'account-b' || call.accountId === null)).toBe(true)

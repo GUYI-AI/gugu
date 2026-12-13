@@ -28,7 +28,7 @@ import {
 } from '@gugu/core/cloud/deviceRpcProtocol'
 import type { DeviceRpcAskerContext, PublishDeviceRpcEvent, PublishDeviceRpcReply } from '@gugu/core/cloud/deviceRpcResponder'
 import { MIN_CLIENT_PROTOCOL, REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/serverMachineHealth'
-import type { ElectronManagedRealtimeChannel } from './realtime-channel'
+import type { ElectronManagedRealtimeChannel, ElectronRealtimeSocket } from './realtime-channel'
 import { sendBroadcast, subscribeAuthenticatedElectronRealtimeChannel } from './realtime-channel'
 
 type RpcChannel = {
@@ -38,7 +38,7 @@ type RpcChannel = {
 }
 
 type RpcSupabaseClient<TChannel> = {
-  realtime: { setAuth: () => unknown | Promise<unknown> }
+  realtime: ElectronRealtimeSocket
   channel: (topic: string, options: { config: { private: boolean; broadcast: { self: boolean; ack: boolean } } }) => TChannel
   removeChannel: (channel: TChannel) => unknown
 }
@@ -53,7 +53,7 @@ export type DeviceRpcAskerLimits = {
   queueChars: number
 }
 
-export const DEVICE_RPC_ASKER_LIMITS: DeviceRpcAskerLimits = {
+const DEVICE_RPC_ASKER_LIMITS: DeviceRpcAskerLimits = {
   maxAskers: 32,
   idleMs: 5 * 60_000,
   queueFrames: 4_096,
@@ -91,7 +91,7 @@ type Asker = {
   subscription: Promise<(() => Promise<void>) | null>
 }
 
-export type DeviceRpcAskers = {
+type DeviceRpcAskers = {
   /** 共用 topic 上来的一声报到。 */
   attach(request: DeviceRpcRequestEnvelope): void
   /** 在每条订上了的线上发一条 alive。 */

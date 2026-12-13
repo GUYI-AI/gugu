@@ -3,7 +3,7 @@ import type { MentionKind, MentionSyntax } from '@gugu/session-shared/markdown';
  * MdastMention — custom mdast node produced by the `remarkInlineMentions`
  * transform plugin.
  *
- * The plugin folds `@[label](target)` link nodes and splits `@bare` / `/command`
+ * The plugin folds `@[label](target)` link nodes and splits `@bare`
  * text spans into these nodes so `treeToBlocks` can project them as chips
  * without re-running regex scanning.
  */
@@ -25,10 +25,6 @@ export interface MdastMention extends Node {
   title?: string;
   /** Harness identity used by local-agent mention DOM consumers. */
   engine?: string;
-  /** Optional devicon CSS class for the pill icon. */
-  iconClass?: string;
   /** Optional host icon image URL for the pill icon. */
   iconUrl?: string;
-  /** Tone override — 'command' for slash chips. */
-  tone?: string;
 }

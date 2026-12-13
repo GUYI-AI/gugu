@@ -1,40 +1,64 @@
-import { useEffect, type Dispatch, type RefObject, type SetStateAction } from 'react';
-import type { AppDetailLink } from '@gugu/core/shared/ui/guguLink';
+import { useEffect, useRef, type RefObject } from 'react';
 import { readCachedDevices } from '@/store/devicesCache';
 import { messageForUser } from '@/lib/userFacingError';
-import type { ExtensionsHost } from '@renderer/features/extensions/extensions-host';
-import type { ExtensionDetailSubject } from '@renderer/features/extensions/panel/app-product-page';
+import type { AppsHost } from '@renderer/features/apps/apps-host';
+import { useInstalledApps } from '@renderer/features/apps/installed-apps';
+import { marketEntry } from '@renderer/features/apps/market-replicas';
+import type { MarketSubject } from '@renderer/features/settings/components/apps-settings-derive';
 import { toast } from '@renderer/lib/hooks/use-toast';
+import type { AppsLocation } from './apps-location';
 
-/** Navigation opens a detail once; background market refreshes do not reopen a page the person left. */
-export function useAppDetailRequest({ target, ready, host, setDetail, detail, rootRef }: {
-  target?: AppDetailLink; ready: boolean; host: ExtensionsHost;
-  setDetail: Dispatch<SetStateAction<ExtensionDetailSubject | null>>; detail: ExtensionDetailSubject | null;
+/**
+ * The App page a location names, made drawable: a link names only the App, so this settles which page (its settings
+ * when installed here, else its market page) and reads the market page's subject when the list has not got it. A page
+ * already settled and drawn asks nothing, so background market refreshes do not reopen a page the person left.
+ */
+export function useAppDetailRequest({ page, deviceId, ready, host, hasSubject, onPage, onSubject, rootRef }: {
+  page: AppsLocation['detail']; deviceId?: string; ready: boolean; host: AppsHost;
+  hasSubject: (appId: string) => boolean;
+  onPage: (page: 'manage' | 'market') => void;
+  onSubject: (subject: MarketSubject) => void;
   rootRef: RefObject<HTMLDivElement | null>;
 }) {
+  // What is installed on that host, read when the request is taken (a later list does not reopen the page).
+  const installedReading = useInstalledApps(host.key);
+  const apps = installedReading.state === 'value' ? installedReading.value : null;
+  const appsRef = useRef(apps);
+  appsRef.current = apps;
+  const known = apps !== null;
+  const appId = page?.extensionId;
+  const settled = page?.page === 'manage' || (page?.page === 'market' && !!appId && hasSubject(appId));
   useEffect(() => {
-    if (!target || !ready) return;
+    const installedApps = appsRef.current;
+    if (!page || !ready || settled || !installedApps) return;
     let cancelled = false;
     const open = async () => {
-      if (target.deviceId) {
-        const local = readCachedDevices().some((row) => row.device_id === target.deviceId && row.is_current_device);
-        if (host.key !== (local ? 'local' : `remote:${target.deviceId}`)) throw new Error('The App link names another device; reopen the link or reconnect that device.');
+      if (deviceId) {
+        const local = readCachedDevices().some((row) => row.device_id === deviceId && row.is_current_device);
+        if (host.key !== (local ? 'local' : `remote:${deviceId}`)) throw new Error('The App link names another device; reopen the link or reconnect that device.');
       }
-      const installed = host.store.manifests.find((row) => row.id === target.extensionId);
-      if (target.variant && !installed) throw new Error('The installed App is no longer available on this device.');
-      const result = await host.api.marketEntry({ extensionId: target.extensionId });
+      const installed = page.page ? undefined : installedApps.manifests.find((row) => row.id === page.extensionId);
+      if (page.variant && !installed) throw new Error('The installed App is no longer available on this device.');
+      if (installed) {
+        onPage('manage');
+        // The same App's page may already be showing, scrolled down: asking for it again starts at the top.
+        rootRef.current?.scrollIntoView({ block: 'start' });
+        return;
+      }
+      const entry = await marketEntry.fetch(host.key, page.extensionId);
       if (cancelled) return;
-      const item = result.success ? result.data : undefined;
-      if (!item && !installed) throw new Error(result.error ?? 'This App is no longer in the market.');
-      setDetail({ manifest: item?.manifest ?? installed!, installed, cloud: item?.cloud ?? null, installRef: item?.ref });
+      if (!entry) throw new Error('This App is no longer in the market.');
+      onSubject({ manifest: entry.manifest, cloud: entry.cloud, installRef: entry.ref });
+      if (!page.page) onPage('market');
     };
     void open().catch((error: unknown) => { if (!cancelled) toast({ title: messageForUser(error), variant: 'destructive' }); });
     return () => { cancelled = true; };
-  }, [target, ready, host, setDetail]);
-  const variants = target ? host.store.variants[target.extensionId] : undefined;
+    // A new page (another App, or a link settled) is a new request; the callbacks are the card's, fresh each render.
+  }, [appId, page?.page, settled, ready, known, host, deviceId]);
+  const variants = appId && apps ? apps.variants[appId] : undefined;
   useEffect(() => {
-    if (target?.variant && detail?.manifest.id === target.extensionId) {
-      rootRef.current?.querySelector(`[data-testid="app-variant-${target.variant}"]`)?.scrollIntoView({ block: 'center' });
+    if (page?.variant && page.page === 'manage') {
+      rootRef.current?.querySelector(`[data-testid="app-variant-${page.variant}"]`)?.scrollIntoView({ block: 'center' });
     }
-  }, [target, detail, variants, rootRef]);
+  }, [page?.variant, page?.page, variants, rootRef]);
 }

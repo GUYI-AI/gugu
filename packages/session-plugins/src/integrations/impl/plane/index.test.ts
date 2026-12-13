@@ -1,23 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { replayFetch } from '../../../../tooling/fixtures/http/replay-fetch';
 import type { IntegrationHostContext } from '../../host';
+import projectsList from './fixtures/projects-list.json';
+import usersMe from './fixtures/users-me.json';
 import { provider } from './index';
 
-const planeSdk = vi.hoisted(() => ({
-  constructor: vi.fn(),
-  projectsList: vi.fn(),
-  usersMe: vi.fn(),
-}));
-
-vi.mock('@makeplane/plane-node-sdk', () => ({
-  PlaneClient: class {
-    projects = { list: planeSdk.projectsList };
-    users = { me: planeSdk.usersMe };
-
-    constructor(config: unknown) {
-      planeSdk.constructor(config);
-    }
-  },
-}));
+// Fixtures are the response shapes of Plane's REST API reference (api/v1); not recorded from a live workspace.
 
 const auth = provider.behavior.auth;
 if (!auth) throw new Error('Plane integration plugin has no auth behavior');
@@ -35,12 +23,11 @@ const host: IntegrationHostContext = {
 
 describe('plane integration verify', () => {
   afterEach(() => {
-    planeSdk.constructor.mockReset();
-    planeSdk.projectsList.mockReset();
-    planeSdk.usersMe.mockReset();
+    vi.restoreAllMocks();
   });
 
   it('rejects invalid API base URLs before making any request', async () => {
+    const replay = replayFetch([]);
     const result = await auth.verify(host, {
       apiBaseUrl: 'plane.example.com',
       workspaceSlug: 'my-team',
@@ -51,12 +38,14 @@ describe('plane integration verify', () => {
       connected: false,
       error: expect.objectContaining({ message: 'A valid Plane API base URL is required.' }),
     });
-    expect(planeSdk.constructor).not.toHaveBeenCalled();
+    expect(replay.requests).toEqual([]);
   });
 
   it('validates and returns normalized self-hosted credentials', async () => {
-    planeSdk.usersMe.mockResolvedValue({ display_name: 'Ada Lovelace' });
-    planeSdk.projectsList.mockResolvedValue({ results: [] });
+    const replay = replayFetch([
+      { url: 'https://plane.example.com/api/v1/users/me/', response: usersMe },
+      { url: 'https://plane.example.com/api/v1/workspaces/my-team/projects/?limit=1', response: projectsList },
+    ]);
 
     const result = await auth.verify(host, {
       apiBaseUrl: 'https://plane.example.com/',
@@ -66,7 +55,7 @@ describe('plane integration verify', () => {
 
     expect(result).toEqual({
       connected: true,
-      displayName: 'Ada Lovelace',
+      displayName: 'ada',
       displayDetail: 'my-team on plane.example.com',
       credentials: {
         apiBaseUrl: 'https://plane.example.com',
@@ -74,36 +63,38 @@ describe('plane integration verify', () => {
         apiKey: 'plane_api_token',
       },
     });
-
-    expect(planeSdk.constructor).toHaveBeenCalledWith({
-      apiKey: 'plane_api_token',
-      baseUrl: 'https://plane.example.com',
-    });
-    expect(planeSdk.usersMe).toHaveBeenCalledWith();
-    expect(planeSdk.projectsList).toHaveBeenCalledWith('my-team', { limit: 1 });
+    replay.expectAllReplayed();
+    expect(replay.requests.map((request) => request.headers.get('x-api-key'))).toEqual([
+      'plane_api_token',
+      'plane_api_token',
+    ]);
   });
 
-  it('falls back to the email for the display name', async () => {
-    planeSdk.usersMe.mockResolvedValue({ email: 'ada@example.com' });
-    planeSdk.projectsList.mockResolvedValue({ results: [] });
+  it('falls back to the full name, then the email, for the display name', async () => {
+    replayFetch([
+      { url: 'https://api.plane.so/api/v1/users/me/', response: { ...usersMe, display_name: '' } },
+      { url: 'https://api.plane.so/api/v1/workspaces/my-team/projects/?limit=1', response: projectsList },
+      { url: 'https://api.plane.so/api/v1/users/me/', response: { email: 'ada@example.com' } },
+      { url: 'https://api.plane.so/api/v1/workspaces/my-team/projects/?limit=1', response: projectsList },
+    ]);
+    const credentials = { apiBaseUrl: 'https://api.plane.so', workspaceSlug: 'my-team', apiKey: 'stored-token' };
 
-    const result = await auth.verify(host, {
-      apiBaseUrl: 'https://api.plane.so',
-      workspaceSlug: 'my-team',
-      apiKey: 'stored-token',
-    });
-
-    expect(result).toEqual(
-      expect.objectContaining({
-        connected: true,
-        displayName: 'ada@example.com',
-        displayDetail: 'my-team on api.plane.so',
-      })
+    expect(await auth.verify(host, credentials)).toEqual(
+      expect.objectContaining({ connected: true, displayName: 'Ada Lovelace', displayDetail: 'my-team on api.plane.so' })
+    );
+    expect(await auth.verify(host, credentials)).toEqual(
+      expect.objectContaining({ connected: true, displayName: 'ada@example.com' })
     );
   });
 
   it('maps authentication failures to a friendly error', async () => {
-    planeSdk.usersMe.mockRejectedValue(httpError('Invalid API key', 401));
+    replayFetch([
+      {
+        url: 'https://api.plane.so/api/v1/users/me/',
+        status: 401,
+        response: { detail: 'Given API token is not valid' },
+      },
+    ]);
 
     const result = await auth.verify(host, {
       apiBaseUrl: 'https://api.plane.so',
@@ -117,7 +108,3 @@ describe('plane integration verify', () => {
     });
   });
 });
-
-function httpError(message: string, statusCode: number): Error & { statusCode: number } {
-  return Object.assign(new Error(message), { statusCode });
-}

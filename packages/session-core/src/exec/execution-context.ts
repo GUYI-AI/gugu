@@ -43,6 +43,19 @@ export interface IExecutionContext {
    */
   readonly supportsLocalSpawn: boolean;
 
+  /**
+   * Windows only: where `command` is on this machine, found in-process along PATH × PATHEXT
+   * (`findWindowsCommandPaths`). `null` = this context cannot look itself (not on Windows, or not local);
+   * callers then fall back to `where`, whose console-code-page output garbles non-ASCII paths.
+   */
+  findWindowsCommandPaths?(command: string, env?: Record<string, string>): Promise<string[] | null>;
+
+  /** Existing files relative to a Windows installer's InstallLocation under HKCU/HKLM Software. */
+  findWindowsRegisteredPaths?(registryKey: string, relativePath: string, env?: Record<string, string>): Promise<string[]>;
+
+  /** The canonical path of `path` (symlinks followed), resolved in-process. Absent = callers run `realpath`. */
+  realpath?(path: string): Promise<string>;
+
   /** Run a command and buffer all output. Rejects on non-zero exit code. */
   exec(
     command: string,

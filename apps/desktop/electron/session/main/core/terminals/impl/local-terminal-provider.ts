@@ -175,9 +175,15 @@ export class LocalTerminalProvider implements TerminalProvider {
           tmuxEnabled,
           tmuxSessionName: tmuxEnabled ? makeTmuxSessionName(ptySessionId) : undefined,
         };
+    const childEnv = {
+      ...buildTerminalEnv({ shellProfile }),
+      ...(await getTerminalColorEnv()),
+      ...this.sessionEnvVars,
+    };
     const resolved = resolveLocalPtySpawn({
       platform: process.platform,
       env: process.env,
+      childEnv,
       intent,
     });
 
@@ -191,12 +197,7 @@ export class LocalTerminalProvider implements TerminalProvider {
       command: resolved.command,
       args: resolved.args,
       cwd: resolved.cwd,
-      env: {
-        ...buildTerminalEnv({ shellProfile }),
-        ...(await getTerminalColorEnv()),
-        ...this.sessionEnvVars,
-        ...resolved.env,
-      },
+      env: { ...childEnv, ...resolved.env },
       cols: initialSize.cols,
       rows: initialSize.rows,
     });
@@ -217,7 +218,7 @@ export class LocalTerminalProvider implements TerminalProvider {
               port: server.port,
               urlPath: server.urlPath,
             })
-            .catch((error) => {
+            .catch((error: unknown) => {
               log.warn('LocalTerminalProvider: preview target registration failed', {
                 terminalId: terminal.id,
                 error: String(error),
@@ -269,7 +270,7 @@ export class LocalTerminalProvider implements TerminalProvider {
             shellIntent,
             metadata,
             policy
-          ).catch((e) => {
+          ).catch((e: unknown) => {
             log.error('LocalTerminalProvider: respawn failed', {
               terminalId: terminal.id,
               error: String(e),

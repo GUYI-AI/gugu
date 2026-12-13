@@ -4,12 +4,13 @@
  *
  * These run in Chromium via @vitest/browser-playwright so they have real DOM
  * layout and Solid's reactive scheduler. They guard against regressions in the
- * Monaco-style model-swap introduced in the ChatView setModel refactor.
+ * Editor-style model-swap introduced in the ChatView setModel refactor.
  */
 
 import { DEFAULT_THEME } from '@session-chat/core/theme';
 import { describe, expect, it } from 'vitest';
 import { createChatContext } from '@session-chat/chat-context';
+import type { SupportedLocale } from '@gugu/session-shared/format';
 import { createChatView } from '@session-chat/chat-view';
 import { generateMockTranscript } from '@session-chat/mock-transcript';
 import type { ChatMessage, TranscriptTurn } from '@session-chat/model';
@@ -25,8 +26,40 @@ const nextPaint = (): Promise<void> =>
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 describe('createChatView', () => {
+  it('updates an old history date in place when the host locale changes', async () => {
+    let locale: SupportedLocale = 'en-US';
+    let changed!: () => void;
+    const ctx = createChatContext({
+      locale: () => locale,
+      subscribeTranslator: (listener) => { changed = listener; return () => {}; },
+      theme: DEFAULT_THEME,
+    });
+    const state = createChatState(ctx);
+    const oldYear = new Date().getFullYear() - 1;
+    const old = new Date(oldYear, 0, 15, 9).getTime();
+    state.transcript.history.seed([{
+      id: 'old-history', seq: 0, initiator: 'user', startedAt: old,
+      items: [{ kind: 'message', id: 'old-message', seq: 0, role: 'user', text: 'History' }],
+    }]);
+    const host = document.createElement('div');
+    host.style.cssText = 'position:fixed;top:0;left:0;width:800px;height:600px;';
+    document.body.appendChild(host);
+    const view = createChatView({ context: ctx, state, parent: host });
+    const text = () => host.querySelector('[data-slot="day-separator-label"]')?.textContent;
+    try {
+      await until('English history date is rendered', () => text() === `Jan 15 ${oldYear} 09:00 AM`);
+      const row = host.querySelector('[data-slot="day-separator"]');
+      locale = 'zh-CN';
+      changed();
+      await until('Chinese history date is rendered', () => text() === `${oldYear}年1月15日 09:00`);
+      expect(host.querySelector('[data-slot="day-separator"]')).toBe(row);
+    } finally {
+      view.dispose(); state.dispose(); ctx.dispose(); host.remove();
+    }
+  });
+
   it('mounts without error', async () => {
-    const ctx = createChatContext({ theme: DEFAULT_THEME });
+    const ctx = createChatContext({ locale: () => 'en-US', theme: DEFAULT_THEME });
     const state = createChatState(ctx);
     state.transcript.history.seed(generateMockTranscript(10, 1));
 
@@ -53,7 +86,7 @@ describe('createChatView', () => {
   });
 
   it('scrolls to top and bottom through the view handle', async () => {
-    const ctx = createChatContext({ theme: DEFAULT_THEME });
+    const ctx = createChatContext({ locale: () => 'en-US', theme: DEFAULT_THEME });
     const state = createChatState(ctx);
     state.transcript.history.seed(generateMockTranscript(80, 10));
 
@@ -81,46 +114,8 @@ describe('createChatView', () => {
     document.body.removeChild(host);
   });
 
-  it('aligns pinned user messages with the measured transcript column', async () => {
-    const ctx = createChatContext({ theme: DEFAULT_THEME });
-    const state = createChatState(ctx);
-    state.transcript.history.seed(generateMockTranscript(80, 11));
-
-    const host = document.createElement('div');
-    host.style.cssText = 'position:fixed;top:0;left:0;width:800px;height:320px;';
-    document.body.appendChild(host);
-
-    const view = createChatView({ context: ctx, state, parent: host, pinUserMessages: true });
-    await nextPaint();
-
-    view.scrollToBottom();
-    // The stuck row is the user card drawn at the scroller's top edge.
-    const pinnedCardEl = () => {
-      const top = host.querySelector<HTMLElement>('[data-chat-scroll]')!.getBoundingClientRect().top;
-      return [...host.querySelectorAll<HTMLElement>('[data-user-card]')].find((card) => {
-        const d = card.getBoundingClientRect().top - top;
-        return d >= 0 && d < 24;
-      });
-    };
-    await until('pinned user card appears after scrolling to the bottom', () => pinnedCardEl() != null);
-    const pinnedCard = pinnedCardEl();
-
-    const probe = host.querySelector('[data-chat-width-probe]') as HTMLElement | null;
-    expect(probe).not.toBeNull();
-
-    const pinRect = pinnedCard!.getBoundingClientRect();
-    const probeRect = probe!.getBoundingClientRect();
-    expect(Math.abs(pinRect.left - probeRect.left)).toBeLessThan(1);
-    expect(Math.abs(pinRect.width - probeRect.width)).toBeLessThan(1);
-
-    view.dispose();
-    ctx.dispose();
-    state.dispose();
-    document.body.removeChild(host);
-  });
-
-  it('keeps transcript rows disjoint while the pinned header is active', async () => {
-    const ctx = createChatContext({ theme: DEFAULT_THEME });
+  it('keeps transcript rows disjoint at the bottom', async () => {
+    const ctx = createChatContext({ locale: () => 'en-US', theme: DEFAULT_THEME });
     const state = createChatState(ctx);
     state.transcript.history.seed(generateMockTranscript(24, 17));
 
@@ -128,12 +123,11 @@ describe('createChatView', () => {
     host.style.cssText = 'position:fixed;top:0;left:0;width:800px;height:320px;';
     document.body.appendChild(host);
 
-    const view = createChatView({ context: ctx, state, parent: host, pinUserMessages: true });
+    const view = createChatView({ context: ctx, state, parent: host });
     await nextPaint();
     view.scrollToBottom();
     await nextPaint();
 
-    // A row's own box: a pin lane spans its whole turn, so take the row inside it at its natural place.
     const rows = Array.from(host.querySelectorAll<HTMLElement>('[data-index]'))
       .map((el) => {
         const top = el.getBoundingClientRect().top;
@@ -151,7 +145,7 @@ describe('createChatView', () => {
   });
 
   it('keeps host typography overrides outside measurement-sensitive fragments', async () => {
-    const ctx = createChatContext({ theme: DEFAULT_THEME });
+    const ctx = createChatContext({ locale: () => 'en-US', theme: DEFAULT_THEME });
     const state = createChatState(ctx);
     const message: ChatMessage = {
       kind: 'message',
@@ -202,7 +196,7 @@ describe('createChatView', () => {
 
 describe('ChatView.setModel', () => {
   it('swaps models without throwing', async () => {
-    const ctx = createChatContext({ theme: DEFAULT_THEME });
+    const ctx = createChatContext({ locale: () => 'en-US', theme: DEFAULT_THEME });
     const stateA = createChatState(ctx, { uri: 'conv-a' });
     const stateB = createChatState(ctx, { uri: 'conv-b' });
     stateA.transcript.history.seed(generateMockTranscript(12, 2));
@@ -229,7 +223,7 @@ describe('ChatView.setModel', () => {
   });
 
   it('is a no-op when called with the current model', async () => {
-    const ctx = createChatContext({ theme: DEFAULT_THEME });
+    const ctx = createChatContext({ locale: () => 'en-US', theme: DEFAULT_THEME });
     const stateA = createChatState(ctx, { uri: 'conv-a' });
     stateA.transcript.history.seed(generateMockTranscript(8, 4));
 
@@ -251,7 +245,7 @@ describe('ChatView.setModel', () => {
   });
 
   it('continues rendering streaming updates on the new model after swap', async () => {
-    const ctx = createChatContext({ theme: DEFAULT_THEME });
+    const ctx = createChatContext({ locale: () => 'en-US', theme: DEFAULT_THEME });
     const stateA = createChatState(ctx, { uri: 'conv-a' });
     const stateB = createChatState(ctx, { uri: 'conv-b' });
     stateA.transcript.history.seed(generateMockTranscript(6, 5));
@@ -302,7 +296,7 @@ describe('ChatView.setModel', () => {
   });
 
   it('survives rapid model thrashing without error', async () => {
-    const ctx = createChatContext({ theme: DEFAULT_THEME });
+    const ctx = createChatContext({ locale: () => 'en-US', theme: DEFAULT_THEME });
     const states = Array.from({ length: 3 }, (_, i) => {
       const s = createChatState(ctx, { uri: `conv-${i}` });
       s.transcript.history.seed(generateMockTranscript(10, i + 7));
@@ -338,7 +332,7 @@ describe('ChatView.setModel', () => {
 
 
 it('stops a pinned instruction before an independently sent reply at the unread anchor', async () => {
-  const ctx = createChatContext({ layout: { agentConversation: true, preset: 'double', userGutter: 0 } });
+  const ctx = createChatContext({ locale: () => 'en-US', layout: { agentConversation: true, preset: 'double', userGutter: 0 } });
   const state = createChatState(ctx);
   const sent = Array.from({ length: 10 }, (_, i): ChatMessage => ({
     kind: 'message', id: `call${i}:sent:message${i}`, seq: i + 1, role: 'assistant', text: `H${i + 1}`,
@@ -350,7 +344,7 @@ it('stops a pinned instruction before an independently sent reply at the unread 
   }]);
   const host = document.body.appendChild(document.createElement('div'));
   host.style.cssText = 'position:fixed;top:45px;left:0;width:800px;height:600px;';
-  const view = createChatView({ context: ctx, state, parent: host, pinUserMessages: true });
+  const view = createChatView({ context: ctx, state, parent: host });
   try {
     await nextPaint();
     view.setScrollMode({ kind: 'anchor', itemId: sent[0].id, edge: 'top', offset: -8 });

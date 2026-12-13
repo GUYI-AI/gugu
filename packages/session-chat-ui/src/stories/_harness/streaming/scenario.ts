@@ -33,7 +33,7 @@ function driveEvent(api: TranscriptApi, event: ActiveTurnEvent): void {
 
 // ── Chunk splitting ───────────────────────────────────────────────────────────
 
-export type ChunkMode = 'word' | 'char' | 'line';
+type ChunkMode = 'word' | 'char' | 'line';
 
 /**
  * Split `text` into chunks preserving all whitespace so concatenation always
@@ -318,7 +318,7 @@ export function streamDiff(opts: {
 }
 
 /** A single timed update applied to a running tool call. */
-export type ToolUpdateStep = {
+type ToolUpdateStep = {
   /** Milliseconds to wait after the previous step before applying this update. */
   afterMs: number;
   status?: ToolStatus;

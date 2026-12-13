@@ -25,7 +25,7 @@ import { classifyFileTreeWatchEvents } from './watch/classifier';
 const WATCH_DEBOUNCE_MS = 100;
 const REVALIDATE_INTERVAL_MS = 5 * 60_000;
 
-export type FileTreeOptions = {
+type FileTreeOptions = {
   rootPath: string;
   watcher: IWatchService;
   onError?: FileTreeOnError;
@@ -86,7 +86,7 @@ export class FileTree implements IFileTree {
                 if (!result.success)
                   this.onError(`file-tree refresh ${this.rootPath}`, result.error);
               },
-              (error) => this.onError(`file-tree refresh ${this.rootPath}`, error)
+              (error: unknown) => this.onError(`file-tree refresh ${this.rootPath}`, error)
             );
           }, interval)
         : null;
@@ -104,7 +104,7 @@ export class FileTree implements IFileTree {
       const loaded = await this.runMutation(() => this.loadDirectoryScope(null));
       if (!loaded.success) return err(loaded.error);
       return ok<void>();
-    })().catch((error): Result<void, FileTreeError> => {
+    })().catch((error: unknown): Result<void, FileTreeError> => {
       if (this.readyPromise === readyPromise) {
         this.readyPromise = null;
       }
@@ -151,7 +151,7 @@ export class FileTree implements IFileTree {
     if (this.revalidateTimer) clearInterval(this.revalidateTimer);
     await Promise.all(
       Array.from(this.scopeWatches.values(), (handle) =>
-        handle.release().catch((error) => this.onError(`file-tree unwatch ${this.rootPath}`, error))
+        handle.release().catch((error: unknown) => this.onError(`file-tree unwatch ${this.rootPath}`, error))
       )
     );
     this.scopeWatches.clear();
@@ -419,7 +419,7 @@ export class FileTree implements IFileTree {
     this.resyncRun = run;
     void run.then(
       () => this.finishResyncRun(run),
-      (error) => {
+      (error: unknown) => {
         this.onError(`file-tree resync ${this.rootPath}`, error);
         this.finishResyncRun(run);
       }
@@ -466,7 +466,7 @@ export class FileTree implements IFileTree {
       this.scopeWatches.delete(dirPath);
       void handle
         .release()
-        .catch((error) => this.onError(`file-tree unwatch ${dirPath}`, error));
+        .catch((error: unknown) => this.onError(`file-tree unwatch ${dirPath}`, error));
     }
     for (const dirPath of wanted) this.ensureScopeWatch(dirPath);
   }
@@ -477,7 +477,7 @@ export class FileTree implements IFileTree {
     const handle = this.watcher.watch(
       dirPath,
       (events) => {
-        void this.runMutation(() => this.applyWatchEvents(events)).catch((error) =>
+        void this.runMutation(() => this.applyWatchEvents(events)).catch((error: unknown) =>
           this.onError(`file-tree watch ${dirPath}`, error)
         );
       },
@@ -491,7 +491,7 @@ export class FileTree implements IFileTree {
     // watch-service 是**急切**建 ready 的:订阅失败(目录刚被删/EMFILE/EPERM)时这个 promise
     // 已经 rejected 了。root 那条有人 await,逐层这些没有 —— 不接住就是主进程里一条
     // unhandledRejection。接住之后把这条作废,下一次 reconcile 会重新建。
-    void handle.ready().catch((error) => {
+    void handle.ready().catch((error: unknown) => {
       this.onError(`file-tree watch ${dirPath}`, error);
       if (this.scopeWatches.get(dirPath) === handle) this.scopeWatches.delete(dirPath);
       void handle.release().catch(() => {});

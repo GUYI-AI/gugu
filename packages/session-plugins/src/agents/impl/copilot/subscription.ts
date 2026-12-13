@@ -43,16 +43,18 @@ type Fetched = { kind: 'ok'; user: CopilotUser } | { kind: 'other-login'; messag
 /**
  * 宿主读用量时先读套餐、再读用量 —— 两次都要这一份响应。短时间内复用同一份，❌ 一次读数打两遍 GitHub。
  */
-let recent: { at: number; result: Promise<Fetched> } | null = null;
+// 复用只服务**同一次**读数(宿主先读套餐再读用量,两次共用同一个 ctx 对象)。
+// ⚠️ 从前这一份是模块级的单槽:同一个进程服务多条连接时,10 秒内先读 A 再读 B 会拿到 A 的账号。
+let recent = new WeakMap<AgentAuthContext, { at: number; result: Promise<Fetched> }>();
 const REUSE_MS = 10_000;
 
 function sameToken(ctx: AgentAuthContext, name: string): boolean {
   // `gh` 跑在本进程的环境里(宿主的 exec 不带 ctx.env);只有两边这把令牌一致时，gh 看到的才是 Copilot 用的那把。
-  return (ctx.env?.[name]?.trim() ?? '') === (process.env[name]?.trim() ?? '');
+  return (ctx.env[name]?.trim() ?? '') === (process.env[name]?.trim() ?? '');
 }
 
 /** Copilot 自己 `/login` 存的那一项在不在。判不出(`security` 跑挂了)就说判不出，❌ 当成不在。 */
-async function copilotOwnLogin(ctx: AgentAuthContext): Promise<'present' | 'absent' | 'unknown'> {
+export async function copilotOwnLogin(ctx: AgentAuthContext): Promise<'present' | 'absent' | 'unknown'> {
   if (process.platform !== 'darwin') return 'absent'; // UNVERIFIED:Linux / Windows 上它把 /login 存在哪没有一手读数。
   try {
     await ctx.exec('security', ['find-generic-password', '-s', 'copilot-cli'], { timeout: KEYCHAIN_TIMEOUT_MS });
@@ -63,13 +65,13 @@ async function copilotOwnLogin(ctx: AgentAuthContext): Promise<'present' | 'abse
 }
 
 async function fetchUncached(ctx: AgentAuthContext): Promise<Fetched> {
-  if (ctx.env?.COPILOT_GITHUB_TOKEN?.trim()) {
+  if (ctx.env.COPILOT_GITHUB_TOKEN?.trim()) {
     return { kind: 'other-login', message: 'Copilot 用的是 COPILOT_GITHUB_TOKEN 那把令牌，gh 问到的不一定是同一个账号。' };
   }
   if (!sameToken(ctx, 'GH_TOKEN') || !sameToken(ctx, 'GITHUB_TOKEN')) {
     return { kind: 'other-login', message: 'Copilot 与 gh 用的 GitHub 令牌不是同一把。' };
   }
-  const tokenFromEnv = Boolean(ctx.env?.GH_TOKEN?.trim() || ctx.env?.GITHUB_TOKEN?.trim());
+  const tokenFromEnv = Boolean(ctx.env.GH_TOKEN?.trim() || ctx.env.GITHUB_TOKEN?.trim());
   if (!tokenFromEnv) {
     const own = await copilotOwnLogin(ctx);
     if (own === 'present') {
@@ -88,15 +90,16 @@ async function fetchUncached(ctx: AgentAuthContext): Promise<Fetched> {
 
 function fetchCopilotUser(ctx: AgentAuthContext): Promise<Fetched> {
   const now = Date.now();
-  if (recent && now - recent.at < REUSE_MS) return recent.result;
+  const cached = recent.get(ctx);
+  if (cached && now - cached.at < REUSE_MS) return cached.result;
   const result = fetchUncached(ctx);
-  recent = { at: now, result };
+  recent.set(ctx, { at: now, result });
   return result;
 }
 
 /** 测试用：清掉复用的那一份。 */
 export function resetCopilotSubscriptionCache(): void {
-  recent = null;
+  recent = new WeakMap();
 }
 
 export function copilotPlanName(user: CopilotUser): { plan: string; tierUnknown?: true } {
@@ -108,7 +111,7 @@ export function copilotPlanName(user: CopilotUser): { plan: string; tierUnknown?
   return { plan: 'Copilot', tierUnknown: true };
 }
 
-export function copilotUsageWindows(user: CopilotUser): SubscriptionUsageWindow[] {
+function copilotUsageWindows(user: CopilotUser): SubscriptionUsageWindow[] {
   const snapshots = isRecord(user.quota_snapshots) ? user.quota_snapshots : {};
   const resetRaw = user.quota_reset_date_utc ?? user.quota_reset_date;
   const resetsAt = typeof resetRaw === 'string' ? Date.parse(resetRaw) : NaN;

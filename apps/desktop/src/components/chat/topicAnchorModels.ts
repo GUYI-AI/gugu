@@ -4,11 +4,16 @@
 // 是我做的:话题名默认**截自来源消息的开头**(spec:「建立是一步」的理由之一),而锚点就挂在那条消息底下 ⇒
 // 同一句话在屏幕上连着出现两遍。名字本身没错,错的是**把它再念一遍**。
 // 所以:名字还是自动截出来的那一份时,锚点不写名字,只写「话题」;用户改过名才写名字。
-import type { TopicSummary } from '@gugu/core/shared/types/chat'
+import type { ChatKind, MessageItem, TopicSummary } from '@gugu/core/shared/types/chat'
 import { displayAgentReferences } from '@/lib/mentionMdast'
 
+/** A topic can originate in a group or a DM. Its source may not be listed yet. */
+export function topicBackKey(kind: ChatKind | undefined) {
+  return kind === 'dm' ? 'groupDetails.backToDirect' : kind === 'group' ? 'groupDetails.backToGroup' : 'common.back'
+}
+
 /** The chat UI passes this default to create_topic and uses it to recognize an unchanged automatic name. */
-export const TOPIC_NAME_CUT_LENGTH = 40
+const TOPIC_NAME_CUT_LENGTH = 40
 
 export function topicNameFromMessage(content: string | null | undefined): string | null {
   const firstLine = displayAgentReferences(content ?? '', (_id, label) => `@${label}`).split('\n')[0]?.trim() ?? ''
@@ -19,7 +24,7 @@ export function topicNameFromMessage(content: string | null | undefined): string
 }
 
 /** 名字还是从来源消息截出来的那一份(= 没人改过名)。取不到来源正文时按「改过」处理,宁可多写一遍也不隐瞒。 */
-export function isTopicNameCutFromSource(
+function isTopicNameCutFromSource(
   topicName: string | null | undefined,
   sourceContent: string | null | undefined,
 ): boolean {
@@ -28,7 +33,7 @@ export function isTopicNameCutFromSource(
   return (topicName ?? '').trim() === cut
 }
 
-export type TopicAnchorLine = {
+type TopicAnchorLine = {
   /** 第一段:改过名就是名字,没改过就是「话题」这个词(调用方给,便于 i18n)。 */
   lead: string
   /** 中间几段,按顺序用「 · 」接起来:条数、谁开的、最后动静。空数组表示只有 lead。 */
@@ -65,4 +70,15 @@ export function topicAnchorLine(
   // 一条都还没有、也说不出谁开的 ⇒ 至少说一句,❌ 不留一个光秃秃的「话题」。
   if (segments.length === 0) segments.push(opts.labels.quiet)
   return { lead, segments }
+}
+
+/** Source eligibility matches server privacy rules; outbox waits for local sources. */
+type TopicSourceCandidate =
+  Pick<MessageItem, 'id' | 'seq' | 'local_send_state' | 'is_whisper' | 'retracted_at' | 'content_type'>
+
+export function canSourceTopic(message: TopicSourceCandidate): boolean {
+  // 话题名截自来源正文且对全线可见 ⇒ 悄悄话与撤回不许当来源
+  // (20260919001500 / 20260919003000 两条迁移硬拒)。
+  if (message.is_whisper || message.retracted_at || message.local_send_state === 'failed') return false
+  return true
 }

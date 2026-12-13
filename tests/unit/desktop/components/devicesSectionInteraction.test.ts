@@ -2,14 +2,33 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { notifyManager as readModelNotify } from '@tanstack/react-query'
+import { followRendererSession, queryClient } from '../../../../apps/desktop/src/lib/replica'
+import { deviceRecoveryTarget, openDeviceRecovery } from '@/lib/deviceActionsIntent'
+import { UI_EVENTS } from '@/lib/uiEvents'
 import { DevicesSection } from '@/components/settings/DevicesSection'
+import { signInSshMachine } from '@/lib/sshLinkChannel'
+import type { SshLinkOpenResult } from '../../../../apps/desktop/shared/ssh-link'
 import { Sheet } from '@/components/ui/Sheet'
-import { SessionLocalizationProvider } from '@/session/renderer/localization/localization-provider'
-import { ProjectFolderCard } from '@/session/renderer/features/projects/components/main-panel/project-folder-card'
 import { DevicesContext, type DevicesContextValue } from '@/store/devicesContext'
 import type { Device } from '@gugu/core/shared/types/chat'
+import { SERVER_SSH_MACHINES_CHANNELS, type ServerUninstallStartResponse, type ServerUninstallState } from '../../../../apps/desktop/shared/server-ssh-machines'
 const retryMatch = vi.hoisted(() => vi.fn(async (_deviceId: string) => true))
-vi.mock('@/lib/serverVersionRetry', () => ({ retryServerVersionMatch: retryMatch }))
+const restartNow = vi.hoisted(() => vi.fn(async (_deviceId: string, _version: string, _confirmedRpc: boolean) => ({ requested: true })))
+vi.mock('@/lib/serverVersionRetry', () => ({ retryServerVersionMatch: retryMatch, restartServerVersionNow: restartNow, readServerVersionSwitchBusyAgents: async () => undefined }))
+const archiveBoundAgent = vi.hoisted(() => vi.fn())
+const hostSessions = vi.hoisted(() => ({
+  getSessions: vi.fn(),
+  archiveSession: vi.fn(),
+}))
+vi.mock('@/lib/archiveOwnedAgent', async (original) => ({
+  ...await original<typeof import('@/lib/archiveOwnedAgent')>(),
+  archiveServerBoundAgent: archiveBoundAgent,
+}))
+vi.mock('@renderer/lib/ipc', async (original) => {
+  const actual = await original<typeof import('@renderer/lib/ipc')>()
+  return { ...actual, rpcOn: (id: string | null | undefined) => id === 'srv' ? { sessions: hostSessions } : actual.rpcOn(id) }
+})
 function device(overrides: Partial<Device> = {}): Device {
   return {
     device_id: 'remote',
@@ -47,8 +66,14 @@ function buttonByText(root: ParentNode, text: string): HTMLButtonElement {
   if (!button) throw new Error(`button not found: ${text}`)
   return button as HTMLButtonElement
 }
-async function openMenu(row = 0): Promise<void> {
-  const trigger = container.querySelectorAll<HTMLElement>('[data-testid="settings-device-menu-button"]')[row]!
+async function expandDevice(deviceRow: ParentNode): Promise<void> {
+  const summary = deviceRow.querySelector<HTMLButtonElement>('[data-testid="settings-device-summary"]')!
+  if (summary.getAttribute('aria-expanded') === 'false') await act(async () => { summary.click() })
+}
+async function openMenu(row = 0, scope: ParentNode = container): Promise<void> {
+  const deviceRow = scope.querySelectorAll<HTMLElement>('[data-testid="settings-device-row"]')[row]!
+  await expandDevice(deviceRow)
+  const trigger = deviceRow.querySelector<HTMLElement>('[data-testid="settings-device-menu-button"]')!
   await act(async () => {
     trigger.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
     trigger.click()
@@ -66,7 +91,9 @@ async function openMenuItem(testId: string, row = 0): Promise<void> {
 }
 let container: HTMLDivElement
 let root: Root
-beforeEach(() => {
+beforeEach(() => { readModelNotify.setScheduler((callback) => { callback() }); queryClient.clear(); followRendererSession('SIGNED_IN', 'user-1');
+  restartNow.mockClear()
+  retryMatch.mockClear()
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -77,38 +104,114 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 describe('DevicesSection interaction', () => {
-  it('uses the same device name in Attach and the version dialog, with the tier in the description', async () => {
-    const versions = [device({ device_id: 'old', label: 'Previous install', machine_id: 'same-mac', tier: 'production', is_online: false }),
-      device({ device_id: 'active', label: 'Current install', machine_id: 'same-mac', tier: 'beta' })]
-    const value = store({ devices: versions })
-    const onAttach = vi.fn()
-    const local = { id: null, label: 'This computer', online: true, kind: 'computer' as const }
-    await act(async () => { root.render(createElement(DevicesContext.Provider, { value }, createElement('div', null,
-      createElement(DevicesSection),
-      createElement(SessionLocalizationProvider, { children: createElement(ProjectFolderCard, {
-        projectId: 'p1', projectName: 'Project',
-        folders: { folders: [], loadError: false, unanswered: [], chosen: null, fresh: undefined,
-          choose: vi.fn(), reload: vi.fn(), attach: vi.fn(), detach: vi.fn() },
-        machines: [null], machineOf: () => local,
-        attachMachines: [local, { id: versions[1]!.device_id, label: versions[1]!.label, online: true, kind: 'server' }],
-        onAttach, onDropFolder: vi.fn(),
-      }) })))) })
-    await act(async () => { container.querySelector<HTMLElement>('[data-testid="project-folder-attach"]')!.click() })
-    await flush()
-    const attachRow = document.body.querySelectorAll<HTMLElement>('[data-testid="project-folder-attach-machine"]')[1]!
-    const attachName = attachRow.textContent?.trim()
-    expect(attachName).toBe(versions[1]!.label)
-    await act(async () => { attachRow.click() })
-    expect(onAttach).toHaveBeenCalledWith(versions[1]!.device_id)
-    await openMenuItem('settings-device-remove-versions')
-    const dialog = document.body.querySelector('[data-testid="settings-device-versions-dialog"]')!
-    expect(dialog.querySelector('[data-testid="device-configuration-active"] .gg-settings-row-title')?.textContent).toBe(attachName)
-    for (const version of versions) {
-      const row = dialog.querySelector(`[data-testid="device-configuration-${version.device_id}"]`)!
-      expect(row.querySelector('.gg-settings-row-title')?.textContent).toBe(version.label)
-      expect(row.querySelector('.gg-settings-row-description')?.textContent).toContain(version.tier === 'beta' ? '咕咕 Beta' : '咕咕')
+  it('opens local permissions inside the device and returns keyboard focus there', async () => {
+    const value = store({ devices: [device({ is_current_device: true })] })
+    await act(async () => { root.render(createElement(DevicesContext.Provider, { value }, createElement(DevicesSection))) })
+    const entry = () => container.querySelector<HTMLButtonElement>('[data-testid="settings-device-actions-entry"]')
+    expect(entry()).toBeNull()
+    await expandDevice(container)
+    expect(container.querySelector('.gg-device-expanded')?.contains(entry())).toBe(true)
+    await act(async () => { entry()!.click() })
+    const back = container.querySelector<HTMLButtonElement>('[data-testid="settings-device-actions-back"]')!
+    await act(async () => { back.click() })
+    expect(document.activeElement).toBe(entry())
+    await act(async () => { entry()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    expect(entry()).toBeNull()
+    expect(document.activeElement).toBe(container.querySelector('[data-testid="settings-device-summary"]'))
+  })
+
+  it('opens recovery for the requested endpoint when a different configuration is currently shown', async () => {
+    const value = store({ devices: [
+      device({ device_id: 'online-peer', machine_id: 'shared' }),
+      device({ device_id: 'missing-link', machine_id: 'shared', is_online: false, status: 'offline' }),
+    ] })
+    await act(async () => { root.render(createElement(DevicesContext.Provider, { value }, createElement(DevicesSection))) })
+    expect(container.querySelector('[data-device-id="online-peer"]')).not.toBeNull()
+    const receive = vi.fn((event: Event) => deviceRecoveryTarget.set((event as CustomEvent).detail.deviceId))
+    window.addEventListener(UI_EVENTS.openSettings, receive, { once: true })
+    await act(async () => openDeviceRecovery('missing-link'))
+    expect(receive.mock.calls[0]?.[0]).toHaveProperty('detail', { section: 'devices', deviceId: 'missing-link' })
+    const disclosure = container.querySelector('[data-device-id="missing-link"] [data-testid="settings-device-summary"]')
+    expect(document.activeElement).toBe(disclosure)
+    expect(disclosure?.getAttribute('aria-expanded')).toBe('true')
+    expect(deviceRecoveryTarget.get()).toBeNull()
+  })
+
+  it.each(['action', 'search'])('clears a repeated SSH host key refusal and preserves focus after retry from %s', async focus => {
+    const deviceId = 'rotated-host-' + focus
+    const refused: SshLinkOpenResult = { ok: false, reason: 'hostKeyChanged', hostKey: { host: 'box', fingerprint: 'SHA256:newKey', location: '/test/known_hosts:17' } }
+    const verifiedIdentity = vi.fn(async (_id: string, _fingerprint?: string) => true)
+    const pending = Promise.withResolvers<SshLinkOpenResult>()
+    const signIn = vi.fn().mockResolvedValueOnce(refused).mockReturnValueOnce(pending.promise).mockResolvedValueOnce({ ok: true })
+    const electron = window as unknown as { electronAPI?: unknown }
+    electron.electronAPI = {
+      eventOn: () => () => undefined,
+      invoke: (channel: string, id: string, fingerprint?: string) => {
+        if (channel === 'server-ssh-machines:describe') return Promise.resolve([{ deviceId, display: 'user@box' }])
+        if (channel === 'ssh-link:sign-in') return signIn(id)
+        if (channel === 'ssh-link:verify-identity') return verifiedIdentity(id, fingerprint)
+        return Promise.resolve(null)
+      },
     }
-    expect(value.remove).not.toHaveBeenCalled()
+    try {
+      await signInSshMachine(deviceId)
+      const value = store({ devices: [device({ device_id: deviceId, is_online: false })] })
+      await act(async () => { root.render(createElement(DevicesContext.Provider, { value }, createElement(DevicesSection))) })
+      await flush()
+      const summary = container.querySelector<HTMLElement>('[data-testid="settings-device-summary"]')!
+      const action = () => container.querySelector<HTMLButtonElement>('[data-testid="device-recovery-primary"]')!
+      expect(summary.textContent).toContain('待核对指纹')
+      expect(action()).toBeNull()
+      await act(async () => { summary.click() })
+      await act(async () => { action().click() })
+      expect(action().disabled).toBe(true)
+      await act(async () => { pending.resolve(refused) })
+      expect(container.querySelector('.gg-recovery-fingerprint')?.textContent).toContain('SHA256:newKey')
+      expect(container.querySelector('.gg-device-facts')?.textContent).toContain('/test/known_hosts:17')
+      expect(action().disabled).toBe(true)
+      await act(async () => { container.querySelector<HTMLInputElement>('input[type=checkbox]')!.click() })
+      const search = container.querySelector<HTMLInputElement>('[data-testid="settings-devices-search"]')!
+      await act(async () => {
+        const primary = action()
+        primary.focus()
+        primary.click()
+        if (focus === 'search') search.focus()
+      })
+      expect(summary.textContent).toContain('已连接')
+      expect(document.activeElement).toBe(focus === 'search' ? search : summary)
+      if (focus === 'action') {
+        expect(summary.getAttribute('aria-expanded')).toBe('true')
+        await act(async () => { summary.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+        expect(summary.getAttribute('aria-expanded')).toBe('false')
+        expect(document.activeElement).toBe(summary)
+      }
+      expect(verifiedIdentity.mock.calls).toEqual([[deviceId, refused.hostKey?.fingerprint]])
+      expect(signIn.mock.calls).toEqual([[deviceId], [deviceId], [deviceId]])
+    } finally {
+      delete electron.electronAPI
+    }
+  })
+
+  it.each(['outcome', 'version'])('shows Restarting from the host’s report, offline included, until its %s arrives', async completion => {
+    const capabilities: Device['capabilities'] = { terminals: [], runtimes: [], host_kind: 'server',
+      app_version: '0.3.0', server_confirmed_restart: true,
+      server_update: { state: 'switching', version: '0.3.1' }, server_update_outcome: { kind: 'waiting', request: 42 } }
+    const render = async (patch: Partial<Device> = {}) => {
+      const value = store({ devices: [device({ device_id: 'srv', last_seen_at: new Date().toISOString(), capabilities, ...patch })] })
+      await act(async () => { root.render(createElement(DevicesContext.Provider, { value }, createElement(DevicesSection))) })
+      await flush()
+    }
+    await render()
+    await expandDevice(container)
+    expect(container.querySelector('[data-testid="settings-device-restarting"]')).not.toBeNull()
+    await render({ is_online: false, status: 'offline' })
+    expect(container.querySelector('[data-testid="settings-device-restarting"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="settings-device-update-now"]')).toBeNull()
+    await render({ capabilities: completion === 'version'
+      ? { ...capabilities, app_version: '0.3.1' }
+      : { ...capabilities, server_update_outcome: { kind: 'switched', request: 42 } } })
+    expect(container.querySelector('[data-testid="settings-device-restarting"]')).toBeNull()
+    expect(restartNow).not.toHaveBeenCalled()
   })
 
   it('closes the versions list with its visible Cancel without removing a version', async () => {
@@ -125,18 +228,31 @@ describe('DevicesSection interaction', () => {
     expect(value.remove).not.toHaveBeenCalled()
   })
 
+  it('Escape cancels a device rename and returns to the expanded row inside Settings', async () => {
+    const value = store({ devices: [device({ is_current_device: true })] })
+    const closeSettings = vi.fn()
+    await act(async () => { root.render(createElement(DevicesContext.Provider, { value },
+      createElement(Sheet, { onClose: closeSettings, children: createElement(DevicesSection) }))) })
+    await openMenu(0, document.body)
+    await act(async () => { document.body.querySelector<HTMLElement>('[data-testid="settings-device-rename-button"]')!.click() })
+    const input = document.body.querySelector<HTMLInputElement>('[data-testid="device-rename-input"]')!
+    expect(document.activeElement).toBe(input)
+    await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
+    expect(input.isConnected).toBe(false)
+    expect(value.rename).not.toHaveBeenCalled()
+    expect(closeSettings).not.toHaveBeenCalled()
+    const summary = document.body.querySelector('[data-testid="settings-device-summary"]')
+    expect(summary?.getAttribute('aria-expanded')).toBe('true')
+    expect(document.activeElement).toBe(summary)
+  })
+
   it('Escape closes only the versions list above the settings sheet without removing a version', async () => {
     const value = store({ devices: [device({ device_id: 'old', machine_id: 'same-mac', is_online: false }),
       device({ device_id: 'active', machine_id: 'same-mac', tier: 'beta' })] })
     const closeSettings = vi.fn()
     await act(async () => { root.render(createElement(DevicesContext.Provider, { value },
       createElement(Sheet, { onClose: closeSettings, testId: 'settings-parent', children: createElement(DevicesSection) }))) })
-    await act(async () => {
-      const trigger = document.body.querySelector<HTMLElement>('[data-testid="settings-device-menu-button"]')!
-      trigger.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
-      trigger.click()
-    })
-    await flush()
+    await openMenu(0, document.body)
     await act(async () => { document.body.querySelector<HTMLElement>('[data-testid="settings-device-remove-versions"]')!.click() })
     await flush()
     const dialog = document.body.querySelector('[data-testid="settings-device-versions-dialog"]')!
@@ -153,12 +269,7 @@ describe('DevicesSection interaction', () => {
     const closeSettings = vi.fn()
     await act(async () => { root.render(createElement(DevicesContext.Provider, { value },
       createElement(Sheet, { onClose: closeSettings, testId: 'settings-parent', children: createElement(DevicesSection) }))) })
-    await act(async () => {
-      const trigger = document.body.querySelector<HTMLElement>('[data-testid="settings-device-menu-button"]')!
-      trigger.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
-      trigger.click()
-    })
-    await flush()
+    await openMenu(0, document.body)
     await act(async () => { document.body.querySelector<HTMLElement>('[data-testid="settings-device-remove-versions"]')!.click() })
     await flush()
     const dialog = document.body.querySelector('[data-testid="settings-device-versions-dialog"]')!
@@ -182,8 +293,9 @@ describe('DevicesSection interaction', () => {
       device({ device_id: 'active', machine_id: 'same-mac', tier: 'beta' })] })
     await act(async () => { root.render(createElement(DevicesContext.Provider, { value }, createElement(DevicesSection))) })
     expect(container.querySelectorAll('[data-testid="settings-device-row"]')).toHaveLength(1)
+    await expandDevice(container)
     expect(container.querySelector('[data-testid="settings-device-version-count"]')?.textContent).toBe('2 个版本')
-    await openMenuItem('settings-device-open-actions')
+    await act(async () => { container.querySelector<HTMLElement>('[data-testid="settings-device-open-actions"]')!.click() })
     const configurations = container.querySelector('[data-testid="device-machine-configurations"]')!
     expect(configurations.textContent).toContain('咕咕 Beta')
     expect(configurations.textContent).toContain('acceptance-tasks431')
@@ -263,9 +375,10 @@ describe('DevicesSection interaction', () => {
     await act(async () => { root.render(createElement(DevicesContext.Provider, { value }, createElement(DevicesSection))) })
     const row = (id: string) => container.querySelector(`[data-device-id="${id}"]`) as HTMLElement
     expect(row('new').querySelector('[data-testid="settings-device-replaced"]'), 'the online one is not the one said of').toBeNull()
+    await expandDevice(row('old'))
     const hint = row('old').querySelector<HTMLButtonElement>('[data-testid="settings-device-replaced-hint"]')!
     expect(hint.textContent).toBe('可能已被「GF server」顶替')
-    expect(hint.title).toContain('两台机器也可能本来就同名')
+    expect(hint.title).toContain('两台机器也可能同名')
     await act(async () => { hint.click() })
     expect(row('old').querySelector('[data-testid="settings-device-replaced-why"]')!.textContent).toBe(hint.title)
     await act(async () => { row('old').querySelector<HTMLElement>('[data-testid="settings-device-replaced-remove"]')!.click() })
@@ -296,6 +409,7 @@ describe('DevicesSection interaction', () => {
     })
     await openMenuItem('settings-device-remove-button')
     const dialog = document.body.querySelector('[data-testid="settings-device-remove-dialog"]') as HTMLElement
+    expect(dialog.textContent).toContain('Research Agent')
     const confirmButton = buttonByText(dialog, '移除这台机器')
     expect(confirmButton.disabled).toBe(true)
     const checkbox = dialog.querySelector('input[type="checkbox"]') as HTMLInputElement
@@ -332,15 +446,26 @@ describe('DevicesSection interaction', () => {
       const rows = container.querySelectorAll<HTMLElement>('[data-testid="settings-device-row"]')
       const server = Array.from(rows).find((row) => row.dataset.deviceId === 'srv')!
       expect(server.dataset.kind).toBe('server')
-      expect(server.textContent).toContain('Ubuntu 22.04.5 LTS · arm64')
-      expect(server.textContent).toContain('咕咕 server 0.2.99')
-      expect(server.textContent).toContain('新版本已就绪，等待空闲')
-      expect(server.textContent).toContain('上次在线 3 小时前')
-      expect(server.textContent).toContain('远程 SSH：alice@box:2222')
+      expect(server.textContent).toContain('Ubuntu 22.04.5 LTS，arm64')
+      const summary = server.querySelector<HTMLButtonElement>('[data-testid="settings-device-summary"]')!
+      expect(summary.textContent).not.toContain('新版本已就绪')
+      expect(summary.getAttribute('aria-expanded')).toBe('false')
+      expect(server.querySelectorAll('button')).toHaveLength(1)
+      expect(server.querySelector('[data-testid="settings-device-menu-button"]')).toBeNull()
+      await act(async () => { summary.click() })
+      const expanded = document.getElementById(summary.getAttribute('aria-controls')!)!
+      expect(expanded.querySelector('[data-testid="settings-device-menu-button"]')?.textContent).toBe('设备操作')
+      expect(expanded.querySelector('details')).toBeNull()
+      const details = expanded.querySelector('dl')!
+      expect(details.textContent).toContain('咕咕 server 0.2.99')
+      expect(server.textContent).toContain('新版本已就绪')
+      expect(details.textContent).toContain('上次在线')
+      expect(details.textContent).toContain('3 小时前')
+      expect(details.textContent).toContain('alice@box:2222')
       const me = Array.from(rows).find((row) => row.dataset.deviceId === 'me')!
       expect(me.textContent).toContain('本机')
       expect(me.textContent).not.toContain('远程')
-      // 本机的菜单只有改名,没有移除
+      // 打开本机的设备操作后可以改名，不能移除本机。
       await openMenu(0)
       expect(document.body.querySelector('[data-testid="settings-device-rename-button"]')).not.toBeNull()
       expect(document.body.querySelector('[data-testid="settings-device-remove-button"]')).toBeNull()
@@ -349,12 +474,12 @@ describe('DevicesSection interaction', () => {
     }
   })
 
-  it('#6264 远程隧道的机器换成匹配版本没成:状态行「更新没成功 · 重试」,点了经设备 RPC 请它再试,先说「正在更新」', async () => {
+  it('#6264 远程隧道的机器换成匹配版本没成:「更新失败」只在状态行说一次,展开后一颗「重试」按钮,点了经设备 RPC 请它再试,状态行先说「正在更新」', async () => {
     const value = store({
       devices: [
         device({
           device_id: 'srv', label: 'Linux 1', platform: 'linux',
-          capabilities: { terminals: [], runtimes: [], app_version: '0.3.0', host_kind: 'server', server_update: { state: 'failed', version: '0.2.9' } },
+          capabilities: { terminals: [], runtimes: [], app_version: '0.3.0', host_kind: 'server', remote_protocol: 1, server_update: { state: 'failed', version: '0.2.9' } },
         }),
       ],
     })
@@ -362,16 +487,59 @@ describe('DevicesSection interaction', () => {
       root.render(createElement(DevicesContext.Provider, { value }, createElement(DevicesSection)))
     })
     await flush()
-    const row = container.querySelector<HTMLElement>('[data-testid="settings-device-match-failed"]')!
-    expect(row.textContent).toContain('更新没成功')
+    await expandDevice(container)
+    const row = container.querySelector<HTMLElement>('[data-testid="settings-device-row"]')!
+    const status = () => row.querySelector<HTMLElement>('[data-testid="settings-device-summary"] [role="status"]')!.textContent
+    expect(status()).toContain('更新失败')
+    // 同一件事只说一次:展开区不再写一遍红字,「需要更新」也不再进 Notices。
+    expect(row.textContent!.split('更新失败').length - 1).toBe(1)
+    expect(row.textContent).not.toContain('需要更新')
     // 不再挂一颗「更新中 / 有新版本」的标签。
     expect(container.querySelector('[data-testid="settings-device-update"]')).toBeNull()
-    await act(async () => {
-      container.querySelector<HTMLElement>('[data-testid="settings-device-match-retry"]')!.click()
-    })
+    const retry = container.querySelector<HTMLElement>('[data-testid="settings-device-match-retry"]')!
+    expect(retry.tagName).toBe('BUTTON')
+    await act(async () => { retry.click() })
     await flush()
     expect(retryMatch).toHaveBeenCalledWith('srv')
-    expect(container.querySelector('[data-testid="settings-device-match-failed"]')!.textContent).toContain('正在更新')
+    expect(status()).toContain('正在更新')
+    expect(container.querySelector('[data-testid="settings-device-match-retry"]')).toBeNull()
+  })
+
+  it('起不来的那一版(boot-failed):失败行给「现在重启更新」(确认后走确认重启),❌ 给按了没用的「重试」', async () => {
+    const value = store({
+      devices: [
+        device({
+          device_id: 'srv', label: 'Linux 1', platform: 'linux',
+          capabilities: { terminals: [], runtimes: [], app_version: '0.3.0', host_kind: 'server', server_confirmed_restart: true,
+            server_update: { state: 'failed', version: '0.3.1', scope: 'account', reason: 'boot-failed' } },
+        }),
+      ],
+    })
+    await act(async () => {
+      root.render(createElement(DevicesContext.Provider, { value }, createElement(DevicesSection)))
+    })
+    await flush()
+    await expandDevice(container)
+    expect(container.querySelector('[data-testid="settings-device-match-retry"]')).toBeNull()
+    await act(async () => {
+      container.querySelector<HTMLElement>('[data-testid="settings-device-match-restart-now"]')!.click()
+    })
+    expect(container.querySelector('[data-testid="settings-device-update-now-confirm"]')).not.toBeNull()
+    expect(restartNow).not.toHaveBeenCalled()
+    await act(async () => {
+      container.querySelector<HTMLElement>('[data-testid="settings-device-update-now-yes"]')!.click()
+    })
+    await flush()
+    expect(restartNow).toHaveBeenCalledWith('srv', '0.3.1', true)
+    // 「正在重启」读那台机器自己报的「已接下、等结果」(它接下请求时随即发一拍心跳),❌ 页面记的点击。
+    const accepted = { ...value.devices[0]!, capabilities: { ...value.devices[0]!.capabilities, server_update_outcome: { kind: 'waiting' as const, request: 42 } } }
+    await act(async () => {
+      root.render(createElement(DevicesContext.Provider, { value: { ...value, devices: [accepted] } }, createElement(DevicesSection)))
+    })
+    await flush()
+    const status = container.querySelector<HTMLElement>('[data-testid="settings-device-summary"] [role="status"]')!
+    expect(status.textContent).toContain('正在重启')
+    expect(container.querySelector('[data-testid="settings-device-match-restart-now"]')).toBeNull()
   })
 
   it('#6264 连法只标在咕咕 server 上:SSH 装的「远程 SSH：地址」、只经云端的「远程隧道」;另一台咕咕桌面不标连法', async () => {
@@ -379,10 +547,13 @@ describe('DevicesSection interaction', () => {
     ;(window as unknown as { electronAPI: unknown }).electronAPI = { invoke, eventOn: () => () => undefined }
     try {
       const server = (id: string) => device({ device_id: id, label: id, platform: 'linux', capabilities: { terminals: [], runtimes: [], host_kind: 'server' } })
+      const otherSsh = server('other-ssh')
+      otherSsh.capabilities.connect_via = 'ssh'
       const value = store({
         devices: [
           server('ssh-srv'),
           server('tunnel-srv'),
+          otherSsh,
           device({ device_id: 'other-mac', label: 'Other Mac', platform: 'darwin', capabilities: { terminals: [], runtimes: [], host_kind: 'desktop' } }),
         ],
       })
@@ -391,13 +562,25 @@ describe('DevicesSection interaction', () => {
       })
       await flush()
       const row = (id: string) => container.querySelector<HTMLElement>(`[data-testid="settings-device-row"][data-device-id="${id}"]`)!
-      expect(row('ssh-srv').textContent).toContain('远程 SSH：alice@box')
+      expect(row('ssh-srv').textContent).toContain('SSH')
+      expect(row('ssh-srv').textContent).not.toContain('alice@box')
+      await act(async () => { row('ssh-srv').querySelector<HTMLButtonElement>('[aria-expanded]')!.click() })
+      expect(row('ssh-srv').querySelector('dl')?.textContent).toContain('alice@box')
       expect(row('ssh-srv').textContent).not.toContain('远程隧道')
+      const otherSummary = row('other-ssh').querySelector<HTMLButtonElement>('[aria-expanded]')!
+      expect(otherSummary.textContent).toContain('SSH')
+      await act(async () => { otherSummary.click() })
+      expect(row('other-ssh').textContent).toContain('咕咕云')
+      expect(row('other-ssh').querySelector('[data-testid=device-recovery-primary]')).toBeNull()
       expect(row('tunnel-srv').textContent).toContain('远程隧道')
+      expect(row('tunnel-srv').querySelectorAll('button')).toHaveLength(1)
+      await expandDevice(row('tunnel-srv'))
+      expect(otherSummary.getAttribute('aria-expanded')).toBe('false')
+      expect(row('tunnel-srv').querySelector('dl')?.textContent).toContain('咕咕云')
       expect(row('other-mac').dataset.kind).toBe('desktop')
       expect(row('other-mac').textContent).not.toContain('远程')
       // 「是台什么机器」写成元信息里的一个词,❌ 只靠一枚带 aria-label 的图标(icon standing in for a label)。
-      expect(row('other-mac').querySelector('[data-testid="settings-device-kind"]')?.textContent).toBe('电脑')
+      expect(row('other-mac').querySelector('[data-testid="settings-device-kind"]')?.textContent).toContain('电脑')
     } finally {
       delete (window as unknown as { electronAPI?: unknown }).electronAPI
     }
@@ -421,7 +604,7 @@ describe('DevicesSection interaction', () => {
     await act(async () => {
       root.render(createElement(DevicesContext.Provider, { value: only }, createElement(DevicesSection)))
     })
-    expect(container.querySelector('[data-testid="settings-devices-empty"]')?.textContent).toContain('目前只有这台电脑')
+    expect(container.querySelector('[data-testid="settings-devices-empty"]')?.textContent).toContain('让智能体在上面运行')
     expect(container.querySelector('[data-testid="settings-devices-search"]')).toBeNull()
 
     const many = store({
@@ -445,19 +628,195 @@ describe('DevicesSection interaction', () => {
     expect(ids).toEqual(['gpu'])
   })
 
-  it('#6264 SSH 装上的 server:菜单里有复制地址,与移除分开的「卸载」', async () => {
-    const invoke = vi.fn(async (channel: string) => (channel === 'server-ssh-machines:describe' ? [{ deviceId: 'srv', display: 'alice@box' }] : null))
-    ;(window as unknown as { electronAPI: unknown }).electronAPI = { invoke, eventOn: () => () => undefined }
+  it('keeps an early uninstall inspection and blocks confirmation while another account is signed in', async () => {
+    const channels = SERVER_SSH_MACHINES_CHANNELS
+    const inspecting: ServerUninstallState = {
+      runId: 'uninstall-early', deviceId: 'srv', target: 'owner@fixture', phase: 'inspecting',
+      inspection: null, prompt: null, failure: null,
+    }
+    const start = Promise.withResolvers<ServerUninstallStartResponse>()
+    let pushState: ((state: ServerUninstallState) => void) | undefined
+    const invoke = vi.fn(async (channel: string, _arg?: unknown) => {
+      if (channel === channels.describe) return [{ deviceId: 'srv', display: inspecting.target }]
+      if (channel === channels.uninstallStart) return start.promise
+      return null
+    })
+    const windowWithIpc = window as unknown as { electronAPI?: unknown }
+    windowWithIpc.electronAPI = {
+      invoke,
+      eventOn: (channel: string, listener: (state: ServerUninstallState) => void) => {
+        if (channel === channels.uninstallState) pushState = listener
+        return () => undefined
+      },
+    }
     try {
-      const value = store({ devices: [device({ device_id: 'srv', label: 'Linux 1', capabilities: { terminals: [], runtimes: [], host_kind: 'server' } })] })
+      const value = store({
+        devices: [device({ device_id: 'srv', capabilities: { terminals: [], runtimes: [], host_kind: 'server' } })],
+      })
       await act(async () => {
         root.render(createElement(DevicesContext.Provider, { value }, createElement(DevicesSection)))
       })
       await flush()
-      await openMenu(0)
-      expect(document.body.querySelector('[data-testid="settings-device-copy-address"]')).not.toBeNull()
-      expect(document.body.querySelector('[data-testid="settings-device-remove-button"]')?.textContent).toContain('移除这台机器')
-      expect(document.body.querySelector('[data-testid="settings-device-uninstall-button"]')?.textContent).toContain('卸载咕咕 server')
+      await openMenuItem('settings-device-uninstall-button')
+      const inspection = {
+        installed: true, supported: true, archiveReady: false, home: null, version: null,
+        accounts: [{ email: 'owner@example.test', signedIn: true, you: true }],
+      }
+      await act(async () => {
+        pushState!({
+          ...inspecting, phase: 'confirm',
+          inspection: { ...inspection, accounts: [...inspection.accounts, { email: 'other@example.test', signedIn: true, you: false }] },
+        })
+        start.resolve({ runId: inspecting.runId, state: inspecting })
+      })
+      const dialog = document.body.querySelector<HTMLElement>('[data-testid="settings-device-uninstall-dialog"]')!
+      const confirm = buttonByText(dialog, '卸载')
+      expect(confirm.disabled).toBe(true)
+      await act(async () => { confirm.click() })
+      expect(invoke).not.toHaveBeenCalledWith(channels.uninstallConfirm, inspecting.runId)
+      await act(async () => { pushState!({ ...inspecting, phase: 'confirm', inspection }) })
+      expect(buttonByText(dialog, '卸载').disabled).toBe(false)
+      await act(async () => { buttonByText(dialog, '取消').click() })
+      expect(invoke).toHaveBeenCalledWith(channels.uninstallCancel, inspecting.runId)
+    } finally {
+      delete windowWithIpc.electronAPI
+    }
+  })
+
+  it('archives agents and remaining tasks with bounded concurrency before confirming uninstall', async () => {
+    const confirming: ServerUninstallState = {
+      runId: 'uninstall-1', deviceId: 'srv', target: 'alice@box', phase: 'confirm',
+      inspection: {
+        installed: true, supported: true, archiveReady: false, home: '/home/alice/.gugu-server', version: '1.0',
+        accounts: [{ email: null, signedIn: true, you: true }],
+      },
+      prompt: null, failure: null,
+    }
+    let pushState: ((state: ServerUninstallState) => void) | undefined
+    const invoke = vi.fn(async (channel: string, _arg?: unknown) => {
+      if (channel === 'server-ssh-machines:describe') return [{ deviceId: 'srv', display: 'alice@box' }]
+      if (channel === 'server-ssh-machines:uninstall-start') return { runId: confirming.runId, state: confirming }
+      if (channel === 'server-ssh-machines:uninstall-confirm') return true
+      return null
+    })
+    ;(window as unknown as { electronAPI: unknown }).electronAPI = {
+      invoke,
+      eventOn: (channel: string, callback: (state: ServerUninstallState) => void) => {
+        if (channel === 'server-ssh-machines:uninstall-state') pushState = callback
+        return () => undefined
+      },
+    }
+    const agents = Array.from({ length: 8 }, (_, index) => ({ id: `agent-${index + 1}`, display_name: 'Research Agent', avatar: null }))
+    let bound = agents
+    let activeAgents = 0
+    let failFirst = true
+    const firstArchive = Promise.withResolvers<void>()
+    const finishing = Promise.withResolvers<void>()
+    archiveBoundAgent.mockReset().mockImplementation(async (id: string) => {
+      activeAgents += 1
+      try {
+        await (failFirst ? firstArchive.promise : finishing.promise)
+        if (id === 'agent-1' && failFirst) {
+          failFirst = false
+          throw new Error('Host did not respond')
+        }
+        bound = bound.filter(agent => agent.id !== id)
+      } finally {
+        activeAgents -= 1
+      }
+    })
+    const sessions = Array.from({ length: 8 }, (_, index) => ({ id: `task-${index}`, projectId: 'project-1' }))
+    const finishSessions = Promise.withResolvers<void>()
+    hostSessions.getSessions.mockReset().mockResolvedValue(sessions)
+    hostSessions.archiveSession.mockReset().mockImplementation(async () => {
+      await finishSessions.promise
+      return { archived: [], unreached: [] }
+    })
+    try {
+      const value = store({
+        devices: [device({ device_id: 'srv', label: 'Linux 1', capabilities: { terminals: [], runtimes: [], host_kind: 'server' } })],
+        listBoundAgents: vi.fn(async () => bound),
+      })
+      await act(async () => {
+        root.render(createElement(DevicesContext.Provider, { value }, createElement(DevicesSection)))
+      })
+      await flush()
+      await openMenuItem('settings-device-uninstall-button')
+      const dialog = document.body.querySelector<HTMLElement>('[data-testid="settings-device-uninstall-dialog"]')!
+      expect(value.listBoundAgents).toHaveBeenCalledWith('srv')
+      expect(dialog.textContent).toContain('还有 8 个智能体需要归档')
+      expect(dialog.textContent).toContain('/home/alice/.gugu-server')
+      expect(dialog.textContent).not.toContain('Research Agent')
+      expect(dialog.querySelector('input[type="checkbox"]')).toBeNull()
+
+      const confirms = () => invoke.mock.calls.filter(([channel]) => channel === 'server-ssh-machines:uninstall-confirm')
+      await act(async () => { buttonByText(dialog, '卸载').click() })
+      expect(activeAgents).toBe(6)
+      expect(hostSessions.getSessions).not.toHaveBeenCalled()
+      await act(async () => { firstArchive.resolve(); finishing.resolve() })
+      expect(dialog.textContent).toContain('智能体归档未完成')
+      expect(confirms()).toHaveLength(0)
+      expect(bound.map(agent => agent.id)).toEqual(['agent-1'])
+      await act(async () => { buttonByText(dialog, '卸载').click() })
+      expect(archiveBoundAgent).toHaveBeenLastCalledWith('agent-1')
+      expect(hostSessions.archiveSession).toHaveBeenCalledTimes(6)
+      expect(confirms()).toHaveLength(0)
+      await act(async () => { finishSessions.resolve() })
+      expect(hostSessions.archiveSession).toHaveBeenCalledTimes(8)
+      expect(hostSessions.archiveSession).toHaveBeenCalledWith('project-1', 'task-0', { removeSocialIdentity: true })
+      expect(confirms()).toEqual([['server-ssh-machines:uninstall-confirm', confirming.runId]])
+      expect(value.remove).not.toHaveBeenCalled()
+
+      await act(async () => { pushState!({ ...confirming, phase: 'done' }) })
+      expect(value.remove).not.toHaveBeenCalled()
+      expect(dialog.textContent).toContain('已归档的智能体保留在原机')
+    } finally {
+      delete (window as unknown as { electronAPI?: unknown }).electronAPI
+    }
+  })
+  it('resumes an already archived uninstall without opening an offline task host', async () => {
+    const confirming: ServerUninstallState = {
+      runId: 'resume-uninstall', deviceId: 'srv', target: 'alice@box', phase: 'confirm',
+      inspection: {
+        installed: true, supported: true, archiveReady: true, home: '/Users/alice/.gugu-server', version: '1.0',
+        accounts: [{ email: null, signedIn: true, you: true }],
+      },
+      prompt: null, failure: null,
+    }
+    let pushState: ((state: ServerUninstallState) => void) | undefined
+    const invoke = vi.fn(async (channel: string, _arg?: unknown) => {
+      if (channel === 'server-ssh-machines:describe') return [{ deviceId: 'srv', display: 'alice@box' }]
+      if (channel === 'server-ssh-machines:uninstall-start') return { runId: confirming.runId, state: confirming }
+      if (channel === 'server-ssh-machines:uninstall-confirm') return true
+      return null
+    })
+    ;(window as unknown as { electronAPI: unknown }).electronAPI = {
+      invoke,
+      eventOn: (channel: string, callback: (state: ServerUninstallState) => void) => {
+        if (channel === 'server-ssh-machines:uninstall-state') pushState = callback
+        return () => undefined
+      },
+    }
+    hostSessions.getSessions.mockReset().mockRejectedValue(new Error('Task host is offline'))
+    try {
+      const value = store({
+        devices: [device({ device_id: 'srv', label: 'Remote Mac', is_online: false, status: 'offline',
+          capabilities: { terminals: [], runtimes: [], host_kind: 'server' } })],
+      })
+      await act(async () => {
+        root.render(createElement(DevicesContext.Provider, { value }, createElement(DevicesSection)))
+      })
+      await flush()
+      await openMenuItem('settings-device-uninstall-button')
+      const dialog = document.body.querySelector<HTMLElement>('[data-testid="settings-device-uninstall-dialog"]')!
+      await act(async () => { buttonByText(dialog, '卸载').click() })
+      expect(invoke).toHaveBeenCalledWith('server-ssh-machines:uninstall-confirm', confirming.runId)
+      expect(hostSessions.getSessions).not.toHaveBeenCalled()
+      await act(async () => {
+        pushState!({ ...confirming, phase: 'failed', failure: { reason: 'sshInterrupted', detail: 'ExperimentalWarning: SQLite' } })
+      })
+      expect(dialog.textContent).toContain('卸载完成前 SSH 连接已断开')
+      expect(dialog.textContent).not.toContain('ExperimentalWarning')
     } finally {
       delete (window as unknown as { electronAPI?: unknown }).electronAPI
     }

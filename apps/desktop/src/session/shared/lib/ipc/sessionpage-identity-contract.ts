@@ -7,9 +7,9 @@
 import type {
   SessionShellAgentAddress,
   SessionShellAgentAddressInput,
+  SessionShellBirthGroupJoin,
   SessionShellAgentCard,
   SessionShellAgentName,
-  SessionShellRenameAgentInput,
   SessionShellPeer,
 } from './shell-port'
 import { defineEvent } from './events'
@@ -29,9 +29,9 @@ export type SessionpageIdentityRpc = {
   /** 侧栏身份卡要的那张表:本机花名册上全部「会话 → 显示名 + agent id」(#5818 / #6092)。 */
   agentNames(): Promise<SessionShellAgentName[]>
   sessionPeers(sessionId?: string): Promise<SessionShellPeer[]>
-  /** 改会话的 agent 名(#6091):云端 display_name + 宿主机花名册,一次改完。 */
-  renameAgent(input: SessionShellRenameAgentInput): Promise<SessionShellAgentName>
   ensureAgentAddress(input: SessionShellAgentAddressInput): Promise<SessionShellAgentAddress>
+  birthGroupJoin(sessionId: string): Promise<SessionShellBirthGroupJoin | null>
+  retryBirthGroupJoin(sessionId: string): Promise<SessionShellBirthGroupJoin | null>
 }
 
 export type SessionpageIdentityRouter = { sessionpageIdentity: SessionpageIdentityRpc }
@@ -41,5 +41,8 @@ export type SessionpageIdentityRouter = { sessionpageIdentity: SessionpageIdenti
  * 收发都是这一个定义 —— 载荷形状由类型钉住,任一端改字段名当场编译不过(#6936 曾因原样转发静默断掉)。
  */
 export const sessionpageAgentProvisionedEvent = defineEvent<SessionShellAgentName>('sessionpage-agent-provisioned')
-/** 宿主 → 会话页:某条会话的 agent 改了名(与 provisioned 同形)。 */
-export const sessionpageAgentRenamedEvent = defineEvent<SessionShellAgentName>('sessionpage-agent-renamed')
+
+/** Host → session page: this session's agent could not join the chat it was born in (join), or a retry settled it (null). */
+export const sessionpageBirthGroupJoinEvent = defineEvent<{ conversationId: string; join: SessionShellBirthGroupJoin | null }>(
+  'sessionpage-birth-group-join',
+)

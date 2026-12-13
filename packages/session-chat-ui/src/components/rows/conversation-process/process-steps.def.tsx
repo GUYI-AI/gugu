@@ -6,6 +6,7 @@ import { CONVERSATION_PREVIEW_MAX_H } from '@session-chat/components/engine/row-
 import type { MeasureCtx } from '@session-chat/core/define';
 import { defineUnit, type RenderUnit, type UnitDef } from '@session-chat/core/units';
 import * as styles from './process-steps.css';
+import { paragraphAttributes } from '@session-chat/state/rv-marker';
 
 type ProcessSteps = { id: string; live: boolean; units: readonly RenderUnit[] };
 type Registry = Record<string, UnitDef<unknown, Record<string, number>>>;
@@ -20,11 +21,19 @@ export function createProcessStepsUnitDef(registry: () => Registry) {
     const def = registry()[unit.kind];
     return unit.gapBefore + def.measure(unit.data, childContext(unit, ctx), def.vars ?? {});
   };
-  const contentHeight = (data: ProcessSteps, ctx: MeasureCtx) => data.units.reduce((sum, unit) => sum + height(unit, ctx), 0);
+  /**
+   * The viewport is capped, so only the newest rows up to the cap decide its height. Summing every step re-measured the
+   * whole live turn on each update (O(steps) per update); from the newest end the work stops at the cap.
+   */
+  const cappedHeight = (data: ProcessSteps, ctx: MeasureCtx) => {
+    let sum = 0;
+    for (let i = data.units.length - 1; i >= 0 && sum < CONVERSATION_PREVIEW_MAX_H; i--) sum += height(data.units[i], ctx);
+    return Math.min(CONVERSATION_PREVIEW_MAX_H, sum);
+  };
   return defineUnit<ProcessSteps>({
     kind: 'conversation-process-steps', margin: { top: 0, bottom: 0 },
     estimate: () => CONVERSATION_PREVIEW_MAX_H,
-    measure: (data, ctx) => Math.min(CONVERSATION_PREVIEW_MAX_H, contentHeight(data, ctx)),
+    measure: cappedHeight,
     Render(props) {
       const commands = useCommands();
       let viewport!: HTMLDivElement;
@@ -32,7 +41,7 @@ export function createProcessStepsUnitDef(registry: () => Registry) {
       const [scrolled, setScrolled] = createSignal(false);
       const ctx = () => props.ctx.measureCtx!();
       const memoryKey = () => `${props.data.id}:${props.data.live ? 'live' : 'done'}`;
-      const total = createMemo(() => contentHeight(props.data, ctx()));
+      const total = createMemo(() => cappedHeight(props.data, ctx()));
       const remember = () => {
         if (disposed || !viewport.isConnected) return;
         const memory = ctx().caches.processScrollPositions;
@@ -44,6 +53,8 @@ export function createProcessStepsUnitDef(registry: () => Registry) {
         const key = memoryKey();
         const live = props.data.live;
         const memory = ctx().caches.processScrollPositions;
+        // New steps arrive below the cap too: follow the steps, not only the capped height.
+        void props.data.units;
         total();
         const previous = memory.get(key);
         // Child DOM and the capped height must update before writing scrollTop.
@@ -56,11 +67,11 @@ export function createProcessStepsUnitDef(registry: () => Registry) {
       onCleanup(() => { disposed = true; });
       return <div class={styles.root}>
         <div ref={viewport} class={styles.viewport} data-slot="conversation-process-steps" data-process-id={props.data.id} data-live={props.data.live}
-          style={{ height: `${Math.min(CONVERSATION_PREVIEW_MAX_H, total())}px` }} onScroll={remember}>
+          style={{ height: `${total()}px` }} onScroll={remember}>
           <For each={props.data.units}>{unit => {
             const def = () => registry()[unit.kind];
             const inset = () => unit.chrome?.insetX ?? 0;
-            return <div data-process-step data-item-id={unit.itemId} data-row-kind={unit.kind}
+            return <div data-process-step data-item-id={unit.itemId} data-row-kind={unit.kind} {...paragraphAttributes(unit.rvParagraph)}
               classList={{ 'msg-src-flash': commands().flashMessageId === unit.itemId }}
               style={{ 'padding-top': `${unit.gapBefore}px`, 'padding-inline': `${inset()}px` }}>
               <Dynamic component={def().Render} data={unit.data} vars={def().vars ?? {}}

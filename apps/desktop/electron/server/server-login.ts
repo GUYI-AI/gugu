@@ -15,8 +15,11 @@
  * #6264 机器上限:start 与 poll 都带上这台的 machine_id(与设备行同一个),云端据此判「是不是新机器、超没超上限」。
  * 超了 poll 回 machine_limit(limit / used / max):这里说成人话;桌面那条另打 `LOGIN_ERROR_MARK machine_limit {json}`。
  */
+import { egress } from '@gugu/core/shared/egress'
 import { REMOTE_TUNNEL_OPEN, SERVER_LOGIN_ACTION } from '@gugu/core/cloud/remoteTunnel'
 import os from 'node:os'
+import { rmSync } from 'node:fs'
+import { join } from 'node:path'
 import { app } from 'electron'
 import {
   MACHINE_LIMIT_ERROR,
@@ -28,11 +31,16 @@ import {
   userIdFromSupabaseAccessToken,
   type DeviceHeartbeatTableClient,
 } from '@gugu/core'
-import { adoptDeviceName, type DeviceLabelClient } from '@gugu/core/cloud/devices'
+import { adoptDeviceName, renameDevice, type DeviceLabelClient, type DeviceRpcClient } from '@gugu/core/cloud/devices'
 import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import { writeStoredServerSession } from './server-auth'
-import { accountDataDir, applyAccountEnv, clearSignedOutMark, emailFromAccessToken, listAccounts, writeAccountMeta, writeServerConnectVia } from './server-layout'
+import { prepareAccountLogin, assertAccountLayoutReady, assertAccountLogin } from './server-startup'
+import { UNINSTALL_ARCHIVE_PENDING, UNINSTALL_ARCHIVE_RECEIPT } from './server-names'
+import { LOGIN_ERROR_MARK, LOGIN_RESULT_MARK } from './server-login-marks'
+import { EXIT_CONFIG } from './server-exit'
+import { controllerOwnsUpdates } from './server-package-environment.mts'
+import { accountDataDir, applyAccountEnv, clearSignedOutMark, emailFromAccessToken, readServerAccount, serverHome, writeAccountMeta, writeServerConnectVia } from './server-layout'
 
 type StartResponse = { device_code: string; user_code: string; expires_in: number; interval: number }
 
@@ -67,7 +75,7 @@ function machineInfo(machineId: string | null): Record<string, string> {
 }
 
 async function postJson(url: string, body: unknown): Promise<{ status: number; data: Record<string, unknown> }> {
-  const response = await fetch(url, {
+  const response = await egress.fetch(url, {
     method: 'POST',
     headers: { 'content-type': 'application/json', apikey: getSupabaseAnonKey() },
     body: JSON.stringify(body),
@@ -78,7 +86,7 @@ async function postJson(url: string, body: unknown): Promise<{ status: number; d
 
 /** 用一次性 token_hash 向 GoTrue 换一条全新的会话(access + refresh)。 */
 async function exchangeTokenHash(tokenHash: string, type: string): Promise<{ accessToken: string; refreshToken: string }> {
-  const response = await fetch(`${getSupabaseUrl().replace(/\/$/, '')}/auth/v1/verify`, {
+  const response = await egress.fetch(`${getSupabaseUrl().replace(/\/$/, '')}/auth/v1/verify`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', apikey: getSupabaseAnonKey() },
     body: JSON.stringify({ type, token_hash: tokenHash }),
@@ -96,25 +104,17 @@ async function exchangeTokenHash(tokenHash: string, type: string): Promise<{ acc
  *
  * 用的是账号进程**同一个**解析函数、同一套输入:数据目录已经指到这个账号(applyAccountEnv 之后),
  * tier 与 main.ts 同一个来源(server 入口已设 GUGU_TIER);云端已有这台机器这个人的设备行就沿用它。
- * 解析不出来(网络抖了)⇒ null:装机照旧成功,只是这台机器在这张桌面上暂时只有「通用」。
+ * 读不到就抛错，由调用方决定这次操作是否依赖设备行。
  */
-export async function deviceIdForAccount(userId: string, accessToken: string): Promise<string | null> {
-  try {
-    const heartbeatClient = createGuguSupabaseClient({
-      schema: 'identity',
-      headers: { Authorization: `Bearer ${accessToken}` },
-    }) as unknown as DeviceHeartbeatTableClient
-    return await resolveLocalDeviceId({ userId, heartbeatClient, env: process.env })
-  } catch {
-    return null
-  }
+export async function deviceIdForAccount(userId: string, accessToken: string): Promise<string> {
+  const heartbeatClient = createGuguSupabaseClient({
+    schema: 'identity',
+    headers: { Authorization: `Bearer ${accessToken}` },
+  }) as unknown as DeviceHeartbeatTableClient
+  return await resolveLocalDeviceId({ userId, heartbeatClient, env: process.env })
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-
-/** 桌面经 SSH 读的两行标记。❌ 改名:桌面那边(electron/server/ssh-install)按字面找它们。 */
-export const LOGIN_RESULT_MARK = '__GUGU_LOGIN_RESULT__'
-export const LOGIN_ERROR_MARK = '__GUGU_LOGIN_ERROR__'
 
 type Out = (line: string) => void
 const defaultOut: Out = (l) => process.stdout.write(`${l}\n`)
@@ -132,12 +132,22 @@ async function readFirstStdinLine(): Promise<string> {
 }
 
 /** 远程隧道暂不开放、交互登录被关掉(install.sh 据此不再补一句「登录没完成」)。 */
-export const LOGIN_EXIT_TUNNEL_CLOSED = 3
+const LOGIN_EXIT_TUNNEL_CLOSED = 3
 
 export async function runServerLogin(out: Out = defaultOut, args: readonly string[] = []): Promise<number> {
-  // #6264 人给这台机器的名字(桌面经 SSH 带来的别名,或手敲的 `--name`):两种登法都按它命名。
+  try { assertAccountLayoutReady(serverHome()) }
+  catch (error) { out(error instanceof Error ? error.message : String(error)); return EXIT_CONFIG }
+  const existing = readServerAccount()
+  if (existing?.signedIn) {
+    out(`This server is already signed in as ${existing.email ?? existing.userId}. To sign in again or change accounts, run gugu-server logout first.`)
+    return 1
+  }
   const nameAt = args.indexOf('--name')
   const name = nameAt >= 0 ? args[nameAt + 1]?.trim() || null : null
+  if (nameAt >= 0 && (!name || name.startsWith('--'))) {
+    out('请在 --name 后填写设备名。以 -- 开头的参数用于命令选项。')
+    return 2
+  }
   if (args.includes('--grant-stdin')) {
     const deviceCode = await readFirstStdinLine()
     // device_code 是 base64url;形状不对就当场说,❌ 拿去 poll 换一个含糊的 invalid_request。
@@ -194,42 +204,7 @@ async function pollUntilDone(
     first = false
     const polled = await postJson(functionsUrl('/poll'), { device_code: deviceCode, ...(machineId ? { machine_id: machineId } : {}) })
     if (polled.status === 200 && typeof polled.data.token_hash === 'string') {
-      const tokens = await exchangeTokenHash(polled.data.token_hash, String(polled.data.type ?? 'magiclink'))
-      const userId = userIdFromSupabaseAccessToken(tokens.accessToken)
-      if (!userId) throw new Error('登录令牌里没有用户 id(sub)')
-      const email = emailFromAccessToken(tokens.accessToken)
-      const others = listAccounts().filter((account) => account.signedIn && account.userId !== userId)
-      // 知道是谁之后才把数据目录指到这个账号自己的目录,再落登录态(替身的 userData 第一次读到就缓存住)。
-      applyAccountEnv(userId)
-      writeAccountMeta(userId, email)
-      writeStoredServerSession(tokens)
-      // 重新登上了:之前「登录已失效 / 被移除」的说法作废。
-      clearSignedOutMark(accountDataDir(userId))
-      // #6264 远程 SSH(桌面经 SSH 递来的凭证)/ 远程隧道(一行命令 + 确认页):最近一次登录说了算。
-      // 名字随它一起记:账号进程第一次心跳据此报名字(core/cloud/serverConnectVia.ts serverDeviceLabel)。
-      writeServerConnectVia(accountDataDir(userId), fromGrant ? 'ssh' : 'tunnel', { name })
-      const deviceId = fromGrant || name ? await deviceIdForAccount(userId, tokens.accessToken) : null
-      // 这一行早就有了(重装 / 重新登录)、名字还是库取的 `Linux 2`:换成人给的名字。改不成不挡登录。
-      if (deviceId && name) {
-        const client = createGuguSupabaseClient({ schema: 'identity', headers: { Authorization: `Bearer ${tokens.accessToken}` } })
-        await adoptDeviceName(client as unknown as DeviceLabelClient, deviceId, name).catch(() => false)
-      }
-      if (fromGrant) {
-        out(
-          `${LOGIN_RESULT_MARK}${JSON.stringify({
-            userId,
-            email,
-            others: others.map((account) => account.email ?? account.userId),
-            deviceId,
-          })}`,
-        )
-      }
-      out(`已登录 ${email ?? userId}。`)
-      if (others.length > 0) {
-        out(`同时登录:${others.map((account) => account.email ?? account.userId).join('、')}`)
-      }
-      out('上线后会出现在咕咕的设备列表里。未在后台运行时,执行 gugu-server service install。')
-      return 0
+      return finishApprovedLogin(out, polled.data.token_hash, String(polled.data.type ?? 'magiclink'), fromGrant, name)
     }
     const error = String(polled.data.error ?? '')
     if (error === 'authorization_pending') continue
@@ -259,4 +234,69 @@ async function pollUntilDone(
   if (fromGrant) out(`${LOGIN_ERROR_MARK}expired_token`)
   out('短码已过期,请重新执行 gugu-server login。')
   return 1
+}
+
+async function finishApprovedLogin(
+  out: Out, tokenHash: string, tokenType: string, fromGrant: boolean, name: string | null,
+): Promise<number> {
+  const tokens = await exchangeTokenHash(tokenHash, tokenType)
+  const userId = userIdFromSupabaseAccessToken(tokens.accessToken)
+  if (!userId) throw new Error('登录令牌里没有用户 id(sub)')
+  try { assertAccountLogin(readServerAccount(), userId) }
+  catch (error) { out(error instanceof Error ? error.message : String(error)); return EXIT_CONFIG }
+  const email = emailFromAccessToken(tokens.accessToken)
+  // 知道是谁之后才把数据目录指到这个账号自己的目录,再落登录态(替身的 userData 第一次读到就缓存住)。
+  prepareAccountLogin(serverHome(), userId)
+  applyAccountEnv(userId)
+  rmSync(join(serverHome(), UNINSTALL_ARCHIVE_RECEIPT), { force: true })
+  rmSync(join(serverHome(), UNINSTALL_ARCHIVE_PENDING), { force: true })
+  writeAccountMeta(userId, email)
+  // Save the name before publishing the session: a waiting server can start its heartbeat as soon as the session appears.
+  writeServerConnectVia(accountDataDir(), fromGrant ? 'ssh' : 'tunnel', { name })
+  if (!fromGrant && name) {
+    let deviceId: string
+    try {
+      deviceId = await deviceIdForAccount(userId, tokens.accessToken)
+    } catch (error) {
+      out(`无法登记设备：${error instanceof Error ? error.message : String(error)}。请重新执行 gugu-server login。`)
+      return 1
+    }
+    try {
+      // Use the owner-scoped rename RPC so heartbeats keep the explicit name.
+      const client = createGuguSupabaseClient({ schema: 'identity', headers: { Authorization: `Bearer ${tokens.accessToken}` } })
+      await renameDevice(client as unknown as DeviceRpcClient, deviceId, name)
+    } catch (error) {
+      out(`无法设置设备名 ${JSON.stringify(name)}：${error instanceof Error ? error.message : String(error)}。请重新执行 gugu-server login。`)
+      return 1
+    }
+  }
+  writeStoredServerSession(tokens)
+  // 重新登上了:之前「登录已失效 / 被移除」的说法作废。
+  clearSignedOutMark(accountDataDir())
+  if (fromGrant) {
+    // The desktop supplies an SSH alias as a default, so a stored custom name takes precedence.
+    const deviceId = await deviceIdForAccount(userId, tokens.accessToken).catch(() => null)
+    if (deviceId && name) {
+      const client = createGuguSupabaseClient({ schema: 'identity', headers: { Authorization: `Bearer ${tokens.accessToken}` } })
+      await adoptDeviceName(client as unknown as DeviceLabelClient, deviceId, name).catch(() => false)
+    }
+    out(
+      `${LOGIN_RESULT_MARK}${JSON.stringify({
+        userId,
+        email,
+        others: [],
+        deviceId,
+      })}`,
+    )
+  }
+  out(`已登录 ${email ?? userId}。`)
+  // @@@controller-starts-server - A controller runs `service install` right after login. A process started
+  // here would hold the lock unsupervised with no heartbeat yet, and install must refuse to replace it.
+  if (!controllerOwnsUpdates(serverHome())) {
+    const { restartServerAfterLogin } = await import('./server-service')
+    try { restartServerAfterLogin(out) }
+    catch (error) { out(`Signed in, but the server could not be started: ${String(error)}. Run gugu-server start.`) }
+  }
+  out('上线后会出现在咕咕的设备列表里。')
+  return 0
 }

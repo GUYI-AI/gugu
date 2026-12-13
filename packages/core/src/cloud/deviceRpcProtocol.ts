@@ -1,4 +1,5 @@
 import { unwrapPayload } from './payload'
+import { sessionInputAdmission, type SessionInputAdmission } from '../shared/sessionInputAdmission'
 
 /**
  * Device RPC wire protocol.
@@ -17,7 +18,7 @@ import { unwrapPayload } from './payload'
  * Inbound payload:  { type: `${type}:reply`, request_id, result?, error? }
  */
 
-export type DeviceRpcError = { code: string; message: string }
+export type DeviceRpcError = { code: string; message: string; admission?: SessionInputAdmission }
 
 export type DeviceRpcResponse<T> = {
   result?: T
@@ -31,7 +32,7 @@ export interface DeviceRpcRequestEnvelope {
   payload: unknown
 }
 
-export interface DeviceRpcReplyEnvelope {
+interface DeviceRpcReplyEnvelope {
   type: string
   requestId: string
   result?: unknown
@@ -89,7 +90,7 @@ export function createDeviceRpcRequestEnvelope(
   return { type, request_id: requestId, user_id: userId, payload }
 }
 
-export function parseDeviceRpcRequest(payload: unknown): DeviceRpcRequestEnvelope | null {
+function readDeviceRpcHeader(payload: unknown) {
   const direct = payload && typeof payload === 'object'
     ? (payload as Record<string, unknown>)
     : {}
@@ -103,6 +104,13 @@ export function parseDeviceRpcRequest(payload: unknown): DeviceRpcRequestEnvelop
     (typeof direct.request_id === 'string' && direct.request_id) ||
     ''
   if (!type || !requestId) return null
+  return { direct, inner, type, requestId }
+}
+
+export function parseDeviceRpcRequest(payload: unknown): DeviceRpcRequestEnvelope | null {
+  const header = readDeviceRpcHeader(payload)
+  if (!header) return null
+  const { direct, inner, type, requestId } = header
   const userId =
     (typeof inner.user_id === 'string' && inner.user_id) ||
     (typeof direct.user_id === 'string' && direct.user_id) ||
@@ -129,19 +137,9 @@ export function createDeviceRpcReplyEnvelope(
 }
 
 export function parseDeviceRpcReply(payload: unknown): DeviceRpcReplyEnvelope | null {
-  const direct = payload && typeof payload === 'object'
-    ? (payload as Record<string, unknown>)
-    : {}
-  const inner = unwrapPayload(payload)
-  const type =
-    (typeof inner.type === 'string' && inner.type) ||
-    (typeof direct.type === 'string' && direct.type) ||
-    ''
-  const requestId =
-    (typeof inner.request_id === 'string' && inner.request_id) ||
-    (typeof direct.request_id === 'string' && direct.request_id) ||
-    ''
-  if (!type || !requestId) return null
+  const header = readDeviceRpcHeader(payload)
+  if (!header) return null
+  const { direct, inner, type, requestId } = header
 
   const error = inner.error ?? direct.error
   return {
@@ -153,6 +151,7 @@ export function parseDeviceRpcReply(payload: unknown): DeviceRpcReplyEnvelope | 
         ? {
             code: String((error as Record<string, unknown>).code ?? 'internal_error'),
             message: String((error as Record<string, unknown>).message ?? 'Unknown error'),
+            ...('admission' in error ? { admission: sessionInputAdmission(error) } : {}),
           }
         : undefined,
   }

@@ -1,28 +1,19 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { readFile, realpath, stat } from 'node:fs/promises'
-import { downloadSessionFile } from '../../../packages/core/src/local/agent/sessionFileHandoff.ts'
 import { basename, join } from 'node:path'
-import { receivePhoneDeviceFile } from '../../desktop/electron/phone-device-file.ts'
-import { uploadAttachmentBytes, commitAttachment } from '../../../packages/core/src/cloud/attachmentsApi.ts'
-import { parseAttachmentContent } from '../../../packages/core/src/shared/ui/attachmentModels.ts'
+import { receivePhoneDeviceFile } from '../../desktop/shared/phone-device-file.ts'
+import { placeAttachment, sendAttachments, withUploadedAttachment } from '../../../packages/core/src/cloud/attachmentsApi.ts'
+import { groupFileLink, parseConversationLink, parseGroupFileLink } from '../../../packages/core/src/shared/ui/guguLink.ts'
+import { confirmedStickerReceipt } from '../../../packages/core/src/shared/ui/stickerExpressions.ts'
+import { ATTACHMENTS_FOLDER, attachmentFolderLine } from '../../../packages/core/src/shared/attachmentFolderLine.ts'
 import { createNodeFileResolver, saveFileHandle } from '../../../packages/core/src/local/files/fileSnapshots.ts'
 import { resolveAttachmentMimeType } from '../../../packages/core/src/shared/imageMime.mjs'
 import { phoneArtifactListTool, phoneTextFileTool } from './phone-agent-file-read.mjs'
 import { phoneTextWriteTool } from './phone-agent-file-write.mjs'
-import { createPhoneChatAccess } from './phone-agent-chat.mjs'
 import { stableId, uuid } from './phone-agent-store.mjs'
 
 const result = (data) => ({ content: [{ type: 'text', text: JSON.stringify(data) }], details: data })
 const asResult = (data, id) => data?.ok === false ? { v: 1, call_id: id, ...data } : { v: 1, call_id: id, ok: true, data }
-
-/** The phone admits attachment messages without auto-downloading bytes into the model context. */
-export function phoneInboxAttachmentRow(row) {
-  if (row.contentType !== 'attachment') return row
-  const attachment = parseAttachmentContent(row.content, { id: row.id, file_item_id: row.fileItemId, file_version: row.fileVersion, file_blob_id: row.fileBlobId })
-  if (!attachment) return row
-  const metadata = { source_message_id: `msg:${uuid(row.id, 'attachment message id')}`, file_name: attachment.fileName, mime_type: attachment.mimeType, size: attachment.sizeBytes, kind: attachment.kind, available: attachment.source.kind !== 'gone', ...(attachment.caption ? { caption: attachment.caption } : {}) }
-  return { ...row, content: `聊天附件元数据（文件内容尚未读取）：\n${JSON.stringify(metadata)}\n${metadata.available ? '需要完整文件时，调用 message_download_file，并使用以上 source_message_id；它会按你的实际可见性解析附件。' : '这个附件已删除或不可见，没有文件内容可供读取。'}` }
-}
 
 export async function registerArtifact({ store, agent, file, groups }) {
   file = { ...file, file_path: await realpath(file.file_path) }
@@ -39,7 +30,7 @@ export async function receivePhoneArtifact({ first, args, read, agent, job, sign
   const id = randomUUID()
   const complete = await receivePhoneDeviceFile({ first: asResult(first, id), args, root: join(root, 'artifacts', store.state.ownerId, uuid(agent.sessionId)), signal, read: async (next) => asResult(await read(next), id) })
   if (!complete.ok) throw Object.assign(new Error(complete.message), { code: complete.code })
-  if (!complete.data?.file_path) throw new Error('手机没有返回完整文件')
+  if (!complete.data?.file_path) throw new Error('The phone did not return a complete file')
   const { pictures: _pictures, ...metadata } = complete.data
   const data = await registerArtifact({ store, agent, file: { ...metadata, permissionRequirements: structuredClone(job?.permissionRequirements ?? []) }, groups: [group] })
   if (job) { job.usedGroups = [...new Set([...(job.usedGroups ?? []), group])]; await store.save() }
@@ -48,80 +39,170 @@ export async function receivePhoneArtifact({ first, args, read, agent, job, sign
   return { data, content: [{ type: 'text', text: JSON.stringify(data) }] }
 }
 
-export async function authorizedPhoneArtifact({ agent, job, store, authorize }, path) {
-    if (typeof path !== 'string') throw new Error('file_path 必须使用手机工具或 message_download_file 返回的路径')
+async function authorizedPhoneArtifact({ agent, job, store, authorize }, path) {
+    if (typeof path !== 'string') throw new Error('file_path must be a path returned by a phone tool or download_file')
     const file = Object.values(store.state.artifacts ?? {}).find((entry) => entry.file_path === path && entry.ownerId === store.state.ownerId && entry.agentUserId === agent.agentUserId)
-    if (!file) throw new Error('只能发送你这位手机 Agent 已读取并登记的完整文件，请先用手机媒体读取工具或 message_download_file')
-    if (await realpath(path) !== path) throw new Error('登记文件路径发生变化，未发送')
+    if (!file) throw new Error('You can only send complete files this phone Agent has read and registered; use a phone media read tool or download_file first')
+    if (await realpath(path) !== path) throw new Error('The registered file path changed; not sent')
     const before = await stat(path)
-    if (!before.isFile() || before.size !== file.size) throw new Error('登记文件已变化，未发送')
+    if (!before.isFile() || before.size !== file.size) throw new Error('The registered file changed; not sent')
     const bytes = await readFile(path)
-    if (bytes.length !== before.size || createHash('sha256').update(bytes).digest('hex') !== file.sha256) throw new Error('登记文件内容已变化，未发送')
+    if (bytes.length !== before.size || createHash('sha256').update(bytes).digest('hex') !== file.sha256) throw new Error('The registered file content changed; not sent')
     await authorize([...new Set([...(job.usedGroups ?? []), ...file.groups])], file)
     return { file, bytes }
 }
 
-export function phoneFileTools({ agent, job, cloud, store, env, authorize, emit }) {
-  const access = createPhoneChatAccess({ agent, cloud, store, env })
-  const files = createNodeFileResolver(join(store.directory, 'file-cache'), () => cloud.attachmentEndpoint())
+/** What the phone's file send refuses before anything is read: the arguments it does not take. */
+function refuseFileSendArgs(args) {
+  if (args.file !== undefined || args.stamp !== undefined) throw new Error('message_send on the phone sends a file_path only; a chat file is sent from a computer')
+  if (args.whisper === true) throw new Error('message_send: a file goes to the chat\'s folder, which every member sees; send it openly')
+  if (args.folder !== undefined && typeof args.folder !== 'string') throw new Error('folder is a path from the top (合同/2026); "" the top')
+}
+
+/** The outbox entry's file into the chat's folder (its folder, read-only when asked), kept on the entry once placed. */
+async function placeEntry(entry, { cloud, store, agent, bytes, contentType, checkActor }) {
+  const endpoint = await cloud.attachmentEndpoint()
+  const item = await withUploadedAttachment(endpoint, { bytes, name: entry.fileName, contentType }, { chat_id: entry.chatId, as: agent.agentUserId, request_id: entry.id },
+    async stagingKey => {
+      if (checkActor) await checkActor()
+      return placeAttachment(endpoint, { staging_key: stagingKey, chat_id: entry.chatId, file_name: entry.fileName, folder: entry.folder, as_user_id: agent.agentUserId, content_type: contentType,
+        ...(entry.readOnly ? { read_only: true } : {}) })
+    })
+  if (typeof item?.id !== 'string') throw new Error('The file was not placed in the chat\'s folder')
+  entry.itemId = item.id; entry.status = 'placed'
+  await store.save()
+}
+
+async function readSavedPicture(access, chatId, saved) {
+  if ((await access.facts(chatId))?.kind !== 'group') throw new Error('Saved stickers send only as ordinary group images')
+  if (typeof saved.callId !== 'string' || !saved.callId) throw new Error('Saved sticker delivery needs a tool invocation')
+  const picture = await saved.load()
+  const bytes = new Uint8Array(await picture.arrayBuffer())
+  const hash = createHash('sha256').update(bytes).digest('hex')
+  return { file: { name: picture.name, size: picture.size, groups: [], mime_type: picture.type, sha256: hash, artifact_id: `sticker-content:${hash}` }, bytes }
+}
+
+// Preserve the existing idempotency key for sends that aren't replies.
+const replyIdentity = (replyTo, threadRootId) => replyTo ? [replyTo, threadRootId] : []
+
+/**
+ * @@@one-file-put - message_send's file_path on the phone: the same placement as the desktop's (file_put's): the file goes
+ * into the chat's folder (附件 unless folder says otherwise), then the message names it by reference. Its outbox entry
+ * keeps the folder file once placed, so a retry never places a second.
+ */
+export function phoneFileSender({ access, agent, job, cloud, store, authorize, emit }) {
   const artifact = (path) => authorizedPhoneArtifact({ agent, job, store, authorize }, path)
+  /** One file of a send, in the chat's folder and ready to be named by its message (its outbox entry kept on disk). */
+  const place = async (args, saved) => {
+    refuseFileSendArgs(args)
+    const id = await access.chatId(args.chat_id)
+    const { replyToMessageId: replyTo, threadRootId, recipients: targets } = await access.sendTarget(args, id)
+    const recipients = targets ?? []
+    const { file, bytes } = saved ? await readSavedPicture(access, id, saved) : await artifact(args.file_path)
+    const groups = [...new Set([...(job.usedGroups ?? []), ...file.groups])]
+    await authorize(groups, file)
+    const name = args.file_name?.trim() || file.name || basename(file.file_path)
+    const caption = typeof args.text === 'string' ? args.text : ''
+    const folder = args.folder ?? ATTACHMENTS_FOLDER
+    const sendGroup = args.sendGroup ?? null
+    const messageId = saved ? stableId('phone-saved-sticker', agent.agentUserId, job.id, saved.callId)
+      : stableId('phone-file-message', agent.agentUserId, job.id, id, file.sha256, name, recipients, caption, folder, sendGroup?.id ?? '',
+        ...replyIdentity(replyTo, threadRootId))
+    store.state.fileOutbox ??= {}
+    const entry = store.state.fileOutbox[messageId] ??= { id: messageId, agentUserId: agent.agentUserId, artifactId: file.artifact_id, groups, status: 'pending', chatId: id, fileName: name, folder, recipients, caption, replyToMessageId: replyTo, threadRootId, readOnly: args.read_only === true, sendGroup }
+    if (saved && JSON.stringify([entry.artifactId, entry.chatId, entry.recipients, entry.caption, entry.replyToMessageId, entry.threadRootId])
+      !== JSON.stringify([file.artifact_id, id, recipients, caption, replyTo, threadRootId])) {
+      throw new Error('The saved-sticker invocation was already used with different content or destination')
+    }
+    if (entry.status !== 'sent') {
+      await store.save()
+      const contentType = resolveAttachmentMimeType(name, args.mime_type ?? file.mime_type)
+      if (saved) await saved.checkActor()
+      if (!entry.itemId) await placeEntry(entry, { cloud, store, agent, bytes, contentType, checkActor: saved?.checkActor })
+      // Placing is not delivery. Recheck and refresh the short owner token before the message names the file.
+      await authorize(groups, file); await access.beforeWrite(id, recipients)
+    }
+    return { entry, file, name, messageId, id, isSticker: !!saved }
+  }
+  /** Each placed file's message, written together (one send, one transaction), then its entry marked sent. */
+  const deliver = async (placed) => {
+    const due = placed.filter(({ entry }) => entry.status !== 'sent')
+    if (due.length) {
+      const messages = await sendAttachments(await cloud.attachmentEndpoint(), 'share', due.map(({ entry, messageId, id, isSticker }) => ({ item_id: entry.itemId, message_id: messageId, chat_id: id,
+        sender_user_id: agent.agentUserId, to_user_ids: entry.recipients, reply_to_message_id: entry.replyToMessageId, thread_root_id: entry.threadRootId ?? null,
+        ...(entry.caption.trim() ? { caption: entry.caption } : {}),
+        ...(isSticker ? { is_sticker: true } : {}),
+        ...(entry.sendGroup ? { send_group_id: entry.sendGroup.id, send_group_size: entry.sendGroup.size } : {}) })))
+      due.forEach(({ messageId, entry }, index) => {
+        if (messages[index]?.id !== messageId) throw new Error('The file send receipt does not match the request; check message history before retrying')
+        const sticker = confirmedStickerReceipt(messages[index])
+        if (sticker) entry.stickerReceipt = sticker
+      })
+      const sentAt = new Date().toISOString()
+      for (const { entry } of due) { entry.status = 'sent'; entry.sentAt = sentAt }
+      job.sent = [...new Set([...(job.sent ?? []), ...due.map(({ messageId }) => messageId)])]
+      await store.save()
+      for (const { messageId, id } of due) emit({ type: 'file_sent', sessionId: agent.sessionId, agentUserId: agent.agentUserId, messageId, chatId: id })
+    }
+    return placed.map(({ entry, file, name, messageId, id }) => ({ ok: true, message_id: `msg:${messageId}`, chat_id: id, file_name: name, size: file.size, file: groupFileLink(entry.itemId), ...entry.stickerReceipt }))
+  }
+  const send = async (args) => {
+    const [sent] = await deliver([await place(args)])
+    return result(sent)
+  }
+  send.savedSticker = async (args, callId, load, checkActor) => {
+    const entry = await place(args, { callId, load, checkActor })
+    await checkActor()
+    const [sent] = await deliver([entry])
+    return result(sent)
+  }
+  send.group = async (argsList) => {
+    const placed = []
+    for (const args of argsList) placed.push(await place(args))
+    return await deliver(placed)
+  }
+  return send
+}
+
+function phoneDownloadFileTool({ agent, store, files, folderItem }) {
+  return {
+    name: 'download_file', label: 'Read chat file', description: 'Save one chat file, as it is now, to the private App directory on this phone; returns file_path and sha256, its file link and, unless the file is read-only, the stamp it was read at. The bytes do not enter the text context. For people to look at it, send it as a file; a link in text only mentions it.',
+    parameters: { type: 'object', required: ['file'], properties: { file: { type: 'string', description: 'gugu-file://<item_id> (a folder file), or gugu-chat://<chat_id>/<message_id> (an attachment kept outside the folder, as a whisper\'s)' } } },
+    execute: async (_callId, args, signal) => {
+      const text = String(args.file ?? '').trim()
+      // An attachment kept outside the folder (a whisper's bytes): read by its message; the server lets only its readers.
+      const message = parseConversationLink(text)
+      if (message?.messageId) {
+        const full = await files({ message_id: message.messageId }, { accountId: store.state.ownerId, actorId: agent.agentUserId }, { signal })
+        if (full.status !== 'ready') throw new Error('This file is deleted or not visible')
+        const file = await saveFileHandle(full, join(store.directory, 'downloads', agent.sessionId))
+        const saved = await registerArtifact({ store, agent, groups: [], file: { file_path: file.file_path, name: file.file_name, size: file.size_bytes, sha256: file.sha256, mime_type: file.content_type } })
+        return result({ ...saved, file: text })
+      }
+      const link = parseGroupFileLink(text)
+      if (!link) throw new Error(`file must be a gugu-file://<item_id> or gugu-chat://<chat_id>/<message_id> link, not ${JSON.stringify(args.file)}`)
+      const item = await folderItem(link.itemId)
+      if (!item) throw new Error('This file is deleted or not visible')
+      // The file as it is now (a live text file: its text now), with the stamp file_put hands back (gugu-dev#1865).
+      const full = await files({ item_id: link.itemId }, { accountId: store.state.ownerId, actorId: agent.agentUserId }, { signal })
+      if (full.status !== 'ready') throw new Error('This file is deleted or not visible')
+      const file = await saveFileHandle(full, join(store.directory, 'downloads', agent.sessionId))
+      const saved = await registerArtifact({ store, agent, groups: [], file: { file_path: file.file_path, name: file.file_name, size: file.size_bytes, sha256: file.sha256, mime_type: file.content_type } })
+      const stamp = item.read_only === true ? undefined : full.revision.updated_at
+      return result({ ...saved, file: groupFileLink(link.itemId), ...(stamp ? { stamp } : {}),
+        next: attachmentFolderLine(link.itemId, { stamp, readOnly: item.read_only === true }) })
+    },
+  }
+}
+
+export function phoneFileTools({ agent, job, cloud, store, authorize }) {
+  const files = createNodeFileResolver(join(store.directory, 'file-cache'), () => cloud.attachmentEndpoint())
+  /** A folder file as this agent reads it: its row, or null when the agent may not read it. */
+  const folderItem = async (itemId) => (await cloud.rpc('chat', 'workspace_get_as', { p_item_id: itemId, p_as_user_id: agent.agentUserId }) ?? [])[0] ?? null
   return [
     phoneArtifactListTool({ agent, job, store, authorize }),
     phoneTextFileTool({ agent, job, store, authorize }),
     phoneTextWriteTool({ agent, job, store, authorize, registerArtifact }),
-    {
-      name: 'message_send_file', label: '发送手机文件', description: '以你自己的 Agent 身份，把手机媒体读取或 message_download_file 返回的完整私有文件作为咕咕附件发送。只传 file_path，不传文件内容或base64；发送前重新检查权限、群规、成员和文件hash。',
-      parameters: { type: 'object', required: ['chat_id', 'file_path'], properties: { chat_id: { type: 'string' }, file_path: { type: 'string' }, file_name: { type: 'string' }, mime_type: { type: 'string' }, caption: { type: 'string' }, to_user_ids: { type: 'array', items: { type: 'string' } }, reply_to_message_id: { type: 'string' } } },
-      execute: async (_callId, args) => {
-        const id = await access.chatId(args.chat_id)
-        const recipients = args.to_user_ids ? await Promise.all(args.to_user_ids.map(access.userId)) : []
-        await access.beforeWrite(id, recipients)
-        const { file, bytes } = await artifact(args.file_path)
-        const groups = [...new Set([...(job.usedGroups ?? []), ...file.groups])]
-        await authorize(groups, file)
-        const name = args.file_name?.trim() || file.name || basename(file.file_path)
-        const messageId = stableId('phone-file-message', agent.agentUserId, job.id, id, file.sha256, name, recipients, args.caption ?? '')
-        store.state.fileOutbox ??= {}
-        const entry = store.state.fileOutbox[messageId] ??= { id: messageId, agentUserId: agent.agentUserId, artifactId: file.artifact_id, groups, status: 'pending', chatId: id, fileName: name, recipients, caption: args.caption ?? '', replyToMessageId: args.reply_to_message_id ? uuid(args.reply_to_message_id.replace(/^msg:/, ''), 'reply source') : null }
-        if (entry.status === 'sent') return result({ ok: true, message_id: `msg:${messageId}`, chat_id: id })
-        await store.save()
-        let endpoint = await cloud.attachmentEndpoint()
-        const contentType = resolveAttachmentMimeType(name, args.mime_type ?? file.mime_type)
-        if (!entry.stagingKey) {
-          entry.stagingKey = await uploadAttachmentBytes(endpoint, { bytes, name, contentType }, { chat_id: id, as: agent.agentUserId })
-          await store.save()
-        }
-        // Upload is not delivery. Recheck after uploading and refresh the short owner token before commit.
-        await authorize(groups, file); await access.beforeWrite(id, recipients)
-        endpoint = await cloud.attachmentEndpoint()
-        const message = await commitAttachment(endpoint, { staging_key: entry.stagingKey, message_id: messageId, chat_id: id, sender_user_id: agent.agentUserId, file_name: name, content_type: contentType, to_user_ids: recipients, reply_to_message_id: args.reply_to_message_id ? uuid(args.reply_to_message_id.replace(/^msg:/, ''), 'reply source') : null, thread_root_id: job.route?.chatId === id ? job.route.threadRootId ?? null : null, is_thread_root: false, is_whisper: false, caption: args.caption })
-        if (message.id !== messageId) throw new Error('文件发送回执与请求不一致，请先查看消息历史再重试')
-        entry.status = 'sent'; entry.sentAt = new Date().toISOString()
-        job.sent = [...new Set([...(job.sent ?? []), messageId])]
-        await store.save(); emit({ type: 'file_sent', sessionId: agent.sessionId, agentUserId: agent.agentUserId, messageId, chatId: id })
-        return result({ ok: true, message_id: `msg:${messageId}`, chat_id: id, file_name: name, size: file.size })
-      },
-    },
-    {
-      name: 'message_download_file', label: '读取聊天附件', description: '按聊天消息 source_message_id 或会话消息附件引用 source_attachment_id 下载完整文件到这台手机的 App 私有目录。只返回可供 message_send_file 复用的路径和hash，文件字节不进入文字上下文。',
-      parameters: { type: 'object', properties: { source_message_id: { type: 'string' }, source_attachment_id: { type: 'string' } } },
-      execute: async (_callId, args, signal) => {
-        if (Boolean(args.source_message_id) === Boolean(args.source_attachment_id)) throw new Error('Provide exactly one attachment source')
-        if (args.source_attachment_id) {
-          const file = await downloadSessionFile(await cloud.attachmentEndpoint(), uuid(args.source_attachment_id), agent.agentUserId, join(store.directory, 'downloads', agent.sessionId), signal)
-          return result(await registerArtifact({ store, agent, groups: [], file: { file_path: file.file_path, name: file.file_name, size: file.size_bytes, sha256: file.sha256, mime_type: file.content_type } }))
-        }
-        const id = uuid(String(args.source_message_id).replace(/^msg:/, ''), 'source_message_id')
-        if (await cloud.rpc('chat', 'can_read_message', { p_message_id: id, p_user_id: agent.agentUserId }) !== true) throw new Error('这条附件消息对你不可见')
-        const { data: message, error } = await cloud.chat.from('messages').select('id,chat_id,content,content_type,file_item_id,file_version,file_blob_id').eq('id', id).single()
-        if (error) throw new Error(error.message)
-        const attachment = message.content_type === 'attachment' ? parseAttachmentContent(message.content, message) : null
-        if (!attachment) throw new Error('这条消息没有附件')
-        const full = await files({ message_id: id }, { accountId: store.state.ownerId, actorId: agent.agentUserId }, { signal })
-        if (full.status !== 'ready') throw new Error('这条消息的附件已删除或不可见')
-        const file = await saveFileHandle(full, join(store.directory, 'downloads', agent.sessionId), attachment.fileName)
-        return result(await registerArtifact({ store, agent, groups: [], file: { file_path: file.file_path, name: file.file_name, size: file.size_bytes, sha256: file.sha256, mime_type: file.content_type } }))
-      },
-    },
+    phoneDownloadFileTool({ agent, store, files, folderItem }),
   ]
 }

@@ -1,12 +1,12 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { SettingsGroup, SettingsPage } from '@/components/settings/SettingsPrimitives';
-import type { AssistantHomePlace } from '@/lib/assistantHome';
 import { useLayoutEffect, type ReactNode } from 'react';
 import { UiPortalContainerProvider } from '@gugu/session-ui/react/primitives';
 import { InSettingsPanelProvider, PageHeader } from '@renderer/lib/components/page-header';
 import { modalStore } from '@renderer/lib/modal/modal-store';
-import { queryClient } from '@renderer/lib/query-client';
+import { queryClient } from '@/lib/replica';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
+import { ThemePackSettings } from '@renderer/features/library/themes/themes-library-page';
 import { BrowserSettingsCard } from './BrowserSettingsCard';
 import HiddenToolsSettingsCard from './HiddenToolsSettingsCard';
 import InterfaceSettingsCard from './InterfaceSettingsCard';
@@ -19,20 +19,22 @@ import {
   AutoApproveByDefaultRow,
   AutoGenerateSessionNamesRow,
   AutoTrustWorktreesRow,
+  IdleCompactionRow,
   PreserveSessionNameCapitalizationRow,
   SessionTitleInstructionsRow,
-  SessionTitleModelRow,
 } from './SessionSettingsRows';
 import { SidebarTintRow } from './SidebarTintRow';
 import TerminalSettingsCard from './TerminalSettingsCard';
-import { useTerminalEnabled } from '../use-terminal-enabled';
+import { terminalShown, useTerminalEnabled } from '../use-terminal-enabled';
 import ChatViewCard from './ChatViewCard';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { DeviceScopeProvider } from '@renderer/features/remote-hosts/device-scope-picker';
-import { settingsDeviceStore } from '@renderer/features/remote-hosts/device-scope-store';
 import { DeviceSettingsScope } from './DeviceSettingsScope';
+import { AuxiliaryModelsGroup } from '@/components/settings/AuxiliaryModelsGroup';
 import { SubscriptionsSettingsPage } from '../subscriptions/SubscriptionsSettingsPage';
-import { CloudConnectorsSettings, HomeConnectorsSettings } from '../../assistant/assistant-connectors-settings';
+import { OwnerConnectorsSettings, type PhoneConnectorPresentation } from '@/components/connections/OwnerConnectorsSettings';
+import { PromptLibraryView } from '@renderer/features/library/prompts/prompt-library-view';
+import { ConnectionRouteBoundary } from '@/components/connections/ConnectionRouteBoundary';
+import type { ConnectionRoute } from '@gugu/core/cloud/connectionRouting';
 
 // ---------------------------------------------------------------------------
 // Tab page components
@@ -47,11 +49,11 @@ function GeneralSettingsPage() {
       />
       <SettingsGroup>
         <AutoGenerateSessionNamesRow />
-        <SessionTitleModelRow />
         <SessionTitleInstructionsRow />
         <AutoApproveByDefaultRow />
         <AutoTrustWorktreesRow />
         <PreserveSessionNameCapitalizationRow />
+        <IdleCompactionRow />
       </SettingsGroup>
       <DeviceSettingsScope>
         <MachineSettingsCard />
@@ -64,12 +66,14 @@ function GeneralSettingsPage() {
 function InterfaceSettingsPage() {
   const { translate } = useSessionMessages();
   // 「终端」开关关着:终端那张卡不出现(开关在设置 → 通用)。
-  const terminalEnabled = useTerminalEnabled();
+  const terminalEnabled = terminalShown(useTerminalEnabled());
   return (
     <SettingsPage>
       <PageHeader
         title={translate('settings.interface')}
       />
+      {/* 「主题」在这一页最上面(owner 11-26:从「通用」整块挪来;「通用」里的浅色 / 深色 / 跟随系统不动)。 */}
+      <ThemePackSettings />
       <SettingsGroup>
         <SidebarTintRow />
       </SettingsGroup>
@@ -104,31 +108,34 @@ function BrowserSettingsPage() {
 // ---------------------------------------------------------------------------
 
 /** 设置弹窗里由本页画的那几格(product spec);键与壳的 ActiveSection 同名。 */
-export type SessionSettingsSection = 'sessions' | 'interface' | 'browser' | 'subscriptions' | 'connectors' | 'resource-monitor';
+export type SessionSettingsSection = 'sessions' | 'prompts' | 'interface' | 'browser' | 'subscriptions' | 'connectors' | 'resource-monitor' | 'auxiliary-models';
 
-/** 个别格要壳告诉它的事实(「连接应用」要知道咕咕住的那台云端宿主是谁);其余格不用。 */
+/** What a section needs the shell to tell it (connectors: the owner's route and device); other sections need nothing. */
 export type SessionSettingsContext = {
-  cloudDeviceId?: string | null;
-  /** 咕咕住哪(云上 / 某台电脑);给了就按它读写集成(住电脑 = 那台电脑自己的),不给才退回 cloudDeviceId 那台云端。 */
-  home?: AssistantHomePlace | null;
-  assistantName?: string;
   panelNavigation?: boolean;
+  connectionRoute?: ConnectionRoute;
+  initialConnectorId?: string;
+  connectionDeviceId?: string | null;
+  phoneConnectorCatalog?: PhoneConnectorPresentation;
+  connectOnly?: boolean;
 };
+
+function RoutedConnectors(context: SessionSettingsContext) {
+  const owner = (route: ConnectionRoute) => <OwnerConnectorsSettings route={route} panelNavigation={context.panelNavigation} initialConnectorId={context.initialConnectorId}
+    deviceId={context.connectionDeviceId ?? null} phoneCatalog={context.phoneConnectorCatalog} connectOnly={context.connectOnly} />;
+  if (context.connectionRoute) return owner(context.connectionRoute);
+  return <ConnectionRouteBoundary owner={owner} legacy={null} />;
+}
 
 const SECTION_CONTENT: Record<SessionSettingsSection, (context: SessionSettingsContext) => ReactNode> = {
   sessions: () => <GeneralSettingsPage />,
+  prompts: () => <PromptLibraryView />,
   interface: () => <InterfaceSettingsPage />,
   'resource-monitor': () => <ResourceMonitorSettingsPage />,
   browser: () => <BrowserSettingsPage />,
-  // 订阅与任务里的机器组共用一份机器选择。
-  subscriptions: () => <DeviceScopeProvider store={settingsDeviceStore}><SubscriptionsSettingsPage /></DeviceScopeProvider>,
-  // 咕咕那一组的「连接应用 · 云端」:资源库「集成」的同一份数据,机器钉死在它住的那台(助理 App 的资料页读的也是它)。
-  connectors: ({ cloudDeviceId, home, assistantName, panelNavigation }) =>
-    home ? (
-      <HomeConnectorsSettings home={home} assistantName={assistantName ?? ''} panelNavigation={panelNavigation} />
-    ) : cloudDeviceId ? (
-      <CloudConnectorsSettings cloudDeviceId={cloudDeviceId} assistantName={assistantName ?? ''} />
-    ) : null,
+  subscriptions: () => <SubscriptionsSettingsPage />,
+  'auxiliary-models': () => <AuxiliaryModelsGroup />,
+  connectors: context => <RoutedConnectors {...context} />,
 };
 
 /**
@@ -136,7 +143,7 @@ const SECTION_CONTENT: Record<SessionSettingsSection, (context: SessionSettingsC
  * 只补上它们在本页树里本来就有的几样 —— 同一个 queryClient(设置存取写的就是它的缓存)、本页的文案、
  * 浮层落点(壳给一个在弹窗**里面**的元素:弹窗的焦点圈、点外面关、inert 都按 DOM 包含关系判)。
  * 少补一样,那一格在弹窗里直接渲染失败 —— tests/browser/session-settings-content.test.tsx 逐格渲染钉住。
- * 浏览器的确认框走全局 modalStore,由本页 App 里那一个 ModalRenderer 画;这几格画着的时候让它落进同一个落点。
+ * 浏览器的确认框走全局 modalStore,由 SessionModalHost 画(桌面在本页 App 里,手机在壳里);这几格画着的时候让它落进同一个落点。
  */
 export function SessionSettingsContent({
   section,

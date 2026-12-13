@@ -1,4 +1,4 @@
-import { ChevronsUpDownIcon } from '@/lib/icons'
+import { ComboboxPopover } from '@gugu/session-ui/react/components';
 import { observer } from 'mobx-react-lite';
 import { useState } from 'react';
 import {
@@ -8,8 +8,6 @@ import {
 import { useGitHubRepositoryOwnerSelect } from '@renderer/lib/hooks/useGithubRepositoryOwners';
 import { rpc } from '@renderer/lib/ipc';
 import { type BaseModalProps } from '@renderer/lib/modal/modal-provider';
-import { ComboboxTrigger, ComboboxValue } from '@renderer/lib/ui/combobox';
-import { ComboboxPopover } from '@renderer/lib/ui/combobox-popover';
 import { ConfirmButton } from '@renderer/lib/ui/confirm-button';
 import {
   DialogContentArea,
@@ -24,8 +22,11 @@ import { ModalLayout } from '@renderer/lib/ui/modal-layout';
 import { RadioGroup, RadioGroupItem } from '@renderer/lib/ui/radio-group';
 import { ToggleGroup, ToggleGroupItem } from '@renderer/lib/ui/toggle-group';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
+import { Unknown } from '@/components/ui/Unknown';
+import { ReadFailedLine } from '@renderer/lib/ui/read-failed-line';
+import { refreshFailure } from '@/lib/replica';
 
-export type AddRemoteModalArgs = {
+type AddRemoteModalArgs = {
   projectId: string;
   projectName: string;
   branchName: string;
@@ -67,20 +68,14 @@ export const AddRemoteModal = observer(function AddRemoteModal({
   const settingsLoading =
     !!settingsStore && settingsStore.pageData.data === null && settingsError === null;
 
-  const {
-    owners,
-    owner,
-    isLoading: ownersLoading,
-    errorMessage: ownersErrorMessage,
-    handleOwnerChange,
-  } = useGitHubRepositoryOwnerSelect(githubAccountId);
+  const { owners, owner, retry: retryOwners, handleOwnerChange } = useGitHubRepositoryOwnerSelect(githubAccountId);
+  const ownersFailure = refreshFailure(owners);
   const selectedRemote = getGitRepositoryStore(projectId)?.pushRemote.name ?? 'origin';
   const canSubmitCreateRepository =
     githubAccountId !== null &&
     !settingsLoading &&
-    !ownersLoading &&
     !settingsError &&
-    !ownersErrorMessage &&
+    owners.state === 'value' &&
     repositoryName.trim().length > 0 &&
     !!owner;
   const isValid = tab === 'create' ? canSubmitCreateRepository : url.trim().length > 0;
@@ -92,13 +87,11 @@ export const AddRemoteModal = observer(function AddRemoteModal({
     try {
       if (tab === 'create') {
         if (!githubAccountId) {
-          setError(
-            'Select a GitHub account in project settings before creating a GitHub repository'
-          );
+          setError(translate('remote.selectGitHubAccount'));
           return;
         }
         if (!owner) {
-          setError(ownersErrorMessage ?? 'No repository owner available');
+          setError('No repository owner available');
           return;
         }
 
@@ -228,30 +221,38 @@ export const AddRemoteModal = observer(function AddRemoteModal({
             </Field>
             <Field>
               <FieldLabel>{translate('remote.owner')}</FieldLabel>
-              <ComboboxPopover
-                trigger={
-                  <ComboboxTrigger
-                    render={
-                      <button className="flex h-9 w-full min-w-0 items-center justify-between rounded-md border border-border px-2.5 py-1 text-left text-sm outline-none">
-                        <ComboboxValue />
-                        <ChevronsUpDownIcon className="text-foreground-muted size-4 shrink-0" />
-                      </button>
-                    }
-                  />
-                }
-                items={owners}
-                defaultValue={owner}
-                value={owner}
-                onValueChange={handleOwnerChange}
-              />
+              {owners.state === 'value' ? (
+                <ComboboxPopover
+                  appearance="input"
+                  className="w-full min-w-0"
+                  items={owners.value}
+                  value={owner?.value}
+                  itemToKey={item => item.value}
+                  itemToLabel={item => item.label}
+                  renderTrigger={() => owner?.label}
+                  renderItem={item => item.label}
+                  triggerTitle={() => owner?.label ?? translate('remote.owner')}
+                  searchPlaceholder={translate('common.search')}
+                  onValueChange={key => {
+                    const selected = owners.value.find(item => item.value === key);
+                    if (selected) handleOwnerChange(selected);
+                  }}
+                />
+              ) : githubAccountId !== null && owners.state === 'unknown' ? (
+                <Unknown className="h-9 w-full" />
+              ) : (
+                // No account to list owners of, or they could not be read: the field is there, nothing to choose.
+                <div className="h-9 w-full rounded-md border border-border opacity-50" aria-disabled="true" />
+              )}
               {githubAccountId === null && !settingsLoading && !settingsError && (
                 <p className="text-foreground-muted text-xs">
                   {translate('remote.selectGitHubAccount')}
                 </p>
               )}
               {settingsError && <p className="text-foreground-destructive text-xs">{settingsError}</p>}
-              {ownersErrorMessage && (
-                <p className="text-foreground-destructive text-xs">{ownersErrorMessage}</p>
+              {/* Unreadable, or read before and its re-read failed (the owners read before stay offered). */}
+              {ownersFailure && (
+                <ReadFailedLine className="text-foreground-destructive" message={ownersFailure.message} onRetry={retryOwners} />
               )}
             </Field>
             <Field>

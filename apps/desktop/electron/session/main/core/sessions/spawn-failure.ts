@@ -1,11 +1,12 @@
 import { isProviderSessionMissingError } from '@gugu/session-core/acp';
 import { HarnessStartupError, SessionRuntimeCompatibilityError } from '@gugu/session-core/agents/plugins';
 import { guguCatalogReasonCode, guguReasonInText } from '@gugu/session-core/session-record/contract';
+import { AssistantFileError } from '@gugu/core/shared/assistantFileError';
 import { agentHookService } from '@main/core/agent-hooks/agent-hook-service';
-import { isAppFocused } from '@main/core/agent-hooks/app-focus';
 import { log } from '@main/lib/logger';
 import type { Session } from '@shared/core/sessions/sessions';
 import type { RuntimeUpgradeRequirement } from '@shared/core/sessions/runtime-upgrade';
+import { codexStartupKind, isCodexProviderStartupKind, codexProviderFailureCode, tagCodexStartupFailure } from '@gugu/core/local/codex-startup-failure.mjs';
 
 /**
  * 每条会话**最近一次**启动失败是不是「harness 版本低于下界」(#6341)。
@@ -22,7 +23,7 @@ export function getRuntimeUpgradeRequirement(sessionId: string): RuntimeUpgradeR
 }
 
 /** 沿 `cause` / `AggregateError.errors` 找「版本低于下界」那一个;启动失败被包过几层(describeCodexStartFailure)。 */
-export function findRuntimeVersionUnsupported(error: unknown): SessionRuntimeCompatibilityError | null {
+function findRuntimeVersionUnsupported(error: unknown): SessionRuntimeCompatibilityError | null {
   const seen = new Set<unknown>();
   const queue: unknown[] = [error];
   while (queue.length > 0) {
@@ -47,6 +48,10 @@ export function findRuntimeVersionUnsupported(error: unknown): SessionRuntimeCom
  * 交出去的一律是普通 Error:Electron 按 `error.toString()` 把错交回渲染层,别的类名会跟着上屏。
  */
 export function startupFailureForUser(error: unknown): unknown {
+  const kind = codexStartupKind(error);
+  if (isCodexProviderStartupKind(kind)) {
+    return tagCodexStartupFailure(new Error(codexProviderFailureCode(kind), { cause: error }), kind);
+  }
   const seen = new Set<unknown>();
   const queue: unknown[] = [error];
   while (queue.length > 0) {
@@ -54,6 +59,7 @@ export function startupFailureForUser(error: unknown): unknown {
     if (!current || typeof current !== 'object' || seen.has(current)) continue;
     seen.add(current);
     const spoken = current instanceof HarnessStartupError
+      || current instanceof AssistantFileError
       || current instanceof SessionRuntimeCompatibilityError
       || (current instanceof Error && guguReasonInText(current.message) !== null);
     if (spoken) return new Error((current as Error).message, { cause: error });
@@ -117,7 +123,6 @@ export function emitSessionSpawnFailure(session: Session, error: unknown): void 
       sessionId: session.id,
       timestamp: Date.now(),
       payload: { message },
-    },
-    isAppFocused()
+    }
   );
 }

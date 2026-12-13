@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import type { TopicSummary } from '@gugu/core/shared/types/chat'
 import { ChevronRight, MessageSquare } from '@/lib/icons'
-import { formatCalendarDayTime } from '@/lib/calendarTime'
+import { formatCalendarDay } from '@/i18n/format'
 import { Button } from '../ui/Button'
 import { Chip } from '../ui/Chip'
 import { topicAnchorLine } from './topicAnchorModels'
@@ -41,7 +41,7 @@ const TOPIC_ANCHOR_WRAP_STYLE: Record<'mine' | 'theirs', React.CSSProperties> = 
 }
 // 封顶 —— 横铺一整行就是「另一条消息」的形状了。
 const TOPIC_ANCHOR_MAX_WIDTH = 320
-const TOPIC_ANCHOR_ICON_STYLE: React.CSSProperties = { flexShrink: 0, color: 'var(--text-tertiary)' }
+const TOPIC_ANCHOR_ICON_STYLE: React.CSSProperties = { flexShrink: 0, color: 'var(--faint-fg)' }
 const TOPIC_ANCHOR_LEAD_STYLE: React.CSSProperties = {
   fontSize: 'var(--font-caption)',
   fontWeight: 'var(--font-weight-medium)',
@@ -52,13 +52,13 @@ const TOPIC_ANCHOR_LEAD_STYLE: React.CSSProperties = {
   minWidth: 0,
 }
 const TOPIC_ANCHOR_META_STYLE: React.CSSProperties = {
-  fontSize: 'var(--font-caption)', color: 'var(--text-tertiary)', whiteSpace: 'nowrap', flexShrink: 0,
+  fontSize: 'var(--font-caption)', color: 'var(--text-secondary)', whiteSpace: 'nowrap', flexShrink: 0,
 }
 const TOPIC_ANCHOR_DETAIL_STYLE: React.CSSProperties = {
   ...TOPIC_ANCHOR_META_STYLE, flexBasis: 0, flexGrow: 1, flexShrink: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis',
 }
 
-export type TopicAnchorCardProps = {
+type TopicAnchorCardProps = {
   topics: TopicSummary[]
   /** 来源消息是不是自己发的 —— 决定锚点贴左还是贴右(它是那条气泡的附件)。 */
   isMine: boolean
@@ -109,7 +109,7 @@ function TopicAnchorRow({ topic, side, sourceContent, disambiguate, onOpen, memb
     genericLead: t('topic.anchor.lead'),
     disambiguate,
     openedBy: (topic.creator_user_id ? memberProfiles?.[topic.creator_user_id]?.displayName : null) ?? null,
-    activeAt: topic.last_message_at ? formatCalendarDayTime(topic.last_message_at) : null,
+    activeAt: topic.last_message_at ? formatCalendarDay(topic.last_message_at, { withTime: true }) : null,
     labels: {
       messageCount: (count) => t('topic.anchor.messageCount', { count }),
       openedBy: (name) => t('topic.anchor.openedBy', { name }),
@@ -124,6 +124,7 @@ function TopicAnchorRow({ topic, side, sourceContent, disambiguate, onOpen, memb
       variant="ghost"
       size="sm"
       data-testid="topic-anchor-row"
+      data-pane-opener=""
       data-topic-id={topic.chat_id}
       data-topic-participant={topic.is_participant ? 'true' : 'false'}
       aria-label={summary}

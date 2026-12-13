@@ -38,7 +38,7 @@ const DEFAULT_MATRIX_ROWS: MatrixRow[] = [
   { label: 'Error', status: 'error', error: 'Command failed with exit code 1' },
 ];
 
-export type ToolStateMatrixProps = {
+type ToolStateMatrixProps = {
   /**
    * Build a ChatItem for a given status. The item id must be unique — use a
    * suffix derived from status (e.g. `\`${base}-${status}\``) so each row is
@@ -52,7 +52,7 @@ export type ToolStateMatrixProps = {
   width?: number;
 };
 
-export type ToolNodeStateMatrixProps = {
+type ToolNodeStateMatrixProps = {
   /**
    * Build a ToolNode for a given status. Use the status in the id/toolCallId so
    * each row is independent in the virtualizer.
@@ -65,12 +65,12 @@ export type ToolNodeStateMatrixProps = {
   width?: number;
 };
 
-export type PlanMatrixRow = {
+type PlanMatrixRow = {
   label: string;
   item: ChatItem;
 };
 
-export type PlanStateMatrixProps = {
+type PlanStateMatrixProps = {
   rows: PlanMatrixRow[];
   rowHeight?: number;
   width?: number;
@@ -155,7 +155,7 @@ export function ToolStateMatrix(props: ToolStateMatrixProps) {
       width={width}
       renderRow={(row) => {
         const matrixRow = row as MatrixRow;
-        const ctx = createChatContext({ theme: DEFAULT_THEME });
+        const ctx = createChatContext({ locale: () => 'en-US', theme: DEFAULT_THEME });
         const state = createChatState(ctx);
         onCleanup(() => {
           state.dispose();
@@ -177,7 +177,7 @@ export function ToolStateMatrix(props: ToolStateMatrixProps) {
             items: [{ ...matrixItem, seq: 0 } as TranscriptTurn['items'][number]],
           },
         ]);
-        return <ChatRoot context={ctx} state={state} stickToBottom pinUserMessages />;
+        return <ChatRoot context={ctx} state={state} stickToBottom />;
       }}
     />
   );
@@ -195,7 +195,7 @@ export function ToolNodeStateMatrix(props: ToolNodeStateMatrixProps) {
       width={width}
       renderRow={(row) => {
         const matrixRow = row as MatrixRow;
-        const ctx = createChatContext({ theme: DEFAULT_THEME });
+        const ctx = createChatContext({ locale: () => 'en-US', theme: DEFAULT_THEME });
         const state = createChatState(ctx);
         onCleanup(() => {
           state.dispose();
@@ -220,7 +220,7 @@ export function ToolNodeStateMatrix(props: ToolNodeStateMatrixProps) {
             items: [{ ...matrixItem, seq: 0 } as TranscriptTurn['items'][number]],
           },
         ]);
-        return <ChatRoot context={ctx} state={state} stickToBottom pinUserMessages />;
+        return <ChatRoot context={ctx} state={state} stickToBottom />;
       }}
     />
   );
@@ -237,7 +237,7 @@ export function PlanStateMatrix(props: PlanStateMatrixProps) {
       width={width}
       renderRow={(row) => {
         const planRow = row as PlanMatrixRow;
-        const ctx = createChatContext({ theme: DEFAULT_THEME });
+        const ctx = createChatContext({ locale: () => 'en-US', theme: DEFAULT_THEME });
         const state = createChatState(ctx);
         onCleanup(() => {
           state.dispose();
@@ -251,7 +251,7 @@ export function PlanStateMatrix(props: PlanStateMatrixProps) {
             items: [{ ...planRow.item, seq: 0 } as TranscriptTurn['items'][number]],
           },
         ]);
-        return <ChatRoot context={ctx} state={state} stickToBottom pinUserMessages />;
+        return <ChatRoot context={ctx} state={state} stickToBottom />;
       }}
     />
   );

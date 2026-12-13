@@ -1,4 +1,5 @@
 import { dirname } from 'node:path';
+export { AcpProbeRpcClient } from './probe-rpc';
 import type { Readable, Writable } from 'node:stream';
 import type { TerminalExit } from './models/terminals';
 
@@ -39,6 +40,7 @@ export {
   defaultEngineTreeOps,
   reapEngineTree,
   signalEngineTree,
+  signalProcessDescendantsSync,
   type EngineTreeOps,
   type EngineTreeReap,
 } from './engine-tree';
@@ -71,6 +73,12 @@ export interface AcpProcessHandle {
   onError(cb: (err: Error) => void): void;
   /** Send a termination signal to the process. */
   kill(signal?: NodeJS.Signals): void;
+  /**
+   * Stop the whole tree and resolve once it is gone: POSIX SIGTERM, then SIGKILL after a grace; Windows
+   * `taskkill /T /F` on the live root, run again by every stop while the root lives. Rejects, in the stopper's own
+   * words, when the tree outlives that: a stop is either done or failed for a stated reason, never "still stopping".
+   */
+  stop(): Promise<void>;
   /**
    * @@@5405 结束这个 handle 拥有的**整棵**进程树里还活着的东西,并报告收掉了几个。
    *

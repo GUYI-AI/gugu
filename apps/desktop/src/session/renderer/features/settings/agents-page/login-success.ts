@@ -1,4 +1,6 @@
-import type { AuthStatusModelState } from '@gugu/session-core/workspace-server/agent-config';
+import type { AuthLoginFailureReason, AuthStatusModelState, LoginRefusalReason } from '@gugu/session-core/workspace-server/agent-config';
+import { LoginRefusedError } from '@renderer/lib/acp/login-refused-error';
+import type { SessionTranslate } from '@renderer/localization/use-session-messages';
 
 /**
  * 「**这次**登录成功了吗」—— 登录弹窗关窗的判据(#5705)。
@@ -14,7 +16,7 @@ import type { AuthStatusModelState } from '@gugu/session-core/workspace-server/a
  *
  * 判的其实是「上一次探测的结论」,不是「这次登录的结果」。⇒ 抽成一个纯函数,让这件事可判。
  */
-export type LoginAttemptProgress = {
+type LoginAttemptProgress = {
   /**
    * 挂载那一刻的那一次读数已经过去了。
    *
@@ -71,29 +73,59 @@ export function cancelsLoginOnClose(target: { remote: boolean }): boolean {
 export type AcpLoginView =
   | { phase: 'starting'; fallbackUrl: null }
   | { phase: 'waiting'; fallbackUrl: string | null }
-  | { phase: 'failed'; message: string; fallbackUrl: null };
+  | { phase: 'failed'; failure: LoginFailure; fallbackUrl: null };
+
+type LoginFailureReason = AuthLoginFailureReason | LoginRefusalReason;
+export type LoginFailure = { message: string; reason?: LoginFailureReason | undefined };
+
+const failureCopy = {
+  'spawn-failed': 'agentsPage.loginFailureSpawn',
+  'exited-before-completion': 'agentsPage.loginFailureExit',
+  'browser-timeout': 'agentsPage.loginFailureTimeout',
+  'native-login-refused': 'agentsPage.loginFailureNative',
+  'already-signed-in': 'agentsPage.loginFailureAlreadySignedIn',
+} as const satisfies Record<LoginFailureReason, Parameters<SessionTranslate>[0]>;
+
+/** Start/confirm refusals are deliberate UX messages; transport diagnostics stay in the log. */
+export function loginStartFailure(error: unknown): LoginFailure {
+  return error instanceof LoginRefusedError ? error : { message: '' };
+}
+
+export function loginFailureText(failure: LoginFailure, translate: SessionTranslate): string {
+  return failure.reason ? translate(failureCopy[failure.reason]) : failure.message;
+}
+
+export function signInFailureDetail(translate: SessionTranslate, startFailure: LoginFailure | null, outcome: NonNullable<AuthStatusModelState['login']>['outcome'], exitTail?: string): string | null {
+  if (startFailure?.message || startFailure?.reason) return loginFailureText(startFailure, translate);
+  return outcome?.kind === 'failed' ? loginFailureText(outcome, translate) : exitTail || null;
+}
 
 export function acpLoginView(state: AuthStatusModelState): AcpLoginView {
   const login = state.login;
   if (!login || login.transport !== 'acp-authenticate') return { phase: 'starting', fallbackUrl: null };
   if (login.outcome?.kind === 'failed') {
-    return { phase: 'failed', message: login.outcome.message, fallbackUrl: null };
+    return { phase: 'failed', failure: login.outcome, fallbackUrl: null };
   }
   return { phase: 'waiting', fallbackUrl: login.pendingUrl?.url ?? null };
 }
 
 /**
- * 协议登录「这一趟成了」—— 比 `loginAttemptSucceeded` 多一个条件:**这一趟已经收尾**(`login` 清空)。
+ * 协议登录「这一趟成了」—— 两条路,任一条成立即可:
  *
- * 为什么要多这一条:想「重新登录」的人本来就是 authenticated,而协议登录等浏览器期间登录态会因为
- * 备用链接那一格变化而重发 —— 只看 `authenticated` 的话,弹窗会在他还没去浏览器点的时候就自己关掉。
- * 运行时在这一趟结束、重读到 authenticated 时才把 `login` 清成 null(`updateStatus`),那一刻才算数。
+ *  · 厂商自己对 `authenticate` 回了成功(`login.outcome = succeeded`)。这是一手读数:CodeBuddy 要等
+ *    浏览器那边登完、会话落盘才回包。只靠下面那条的话,登录态判不出(`unknown`)的家 —— 定制品牌、
+ *    读不到凭据文件 —— 浏览器里登完了,弹窗还一直停在「等浏览器」,登录闸也不刷新。
+ *  · 重读到 `authenticated` **且这一趟已经收尾**(`login` 清空)。只看 `authenticated` 不够:想「重新登录」
+ *    的人本来就是 authenticated,而等浏览器期间登录态会因为备用链接那一格变化而重发 —— 弹窗会在他还没去
+ *    浏览器点的时候就自己关掉。运行时在这一趟结束、重读到 authenticated 时才把 `login` 清成 null。
  */
 export function acpLoginAttemptSucceeded(
   state: AuthStatusModelState,
   progress: LoginAttemptProgress
 ): boolean {
-  return loginAttemptSucceeded(state, progress) && state.login === null;
+  if (!progress.sawInitialReading) return false;
+  if (state.login?.transport === 'acp-authenticate' && state.login.outcome?.kind === 'succeeded') return true;
+  return state.status.kind === 'authenticated' && state.login === null;
 }
 
 /**

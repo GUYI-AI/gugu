@@ -9,18 +9,12 @@
  * IMPORTANT — dual-theme contract: any ChatHighlighter implementation MUST call
  * Shiki (or equivalent) with `themes: { light, dark }, defaultColor: false` so
  * the token htmlStyle properties carry `--shiki-light` / `--shiki-dark` vars and
- * rootStyle carries `--shiki-light-bg` / `--shiki-dark-bg`. Code.tsx and
+ * rootStyle carries `--shiki-light-bg` / `--shiki-dark-bg`. markdown.css and
  * diff.module.css consume these exact var names via `.emdark:` variant classes.
  */
 
-import bash from '@shikijs/langs/bash';
-import javascript from '@shikijs/langs/javascript';
-import json from '@shikijs/langs/json';
-import python from '@shikijs/langs/python';
-import typescript from '@shikijs/langs/typescript';
-import type { LanguageRegistration, ThemeRegistrationRaw } from 'shiki/core';
-import { createHighlighterCoreSync } from 'shiki/core';
-import { createJavaScriptRegexEngine } from 'shiki/engine/javascript';
+import { fileLanguage } from '@gugu/session-shared/file-language';
+import type { HighlighterCore, LanguageRegistration, ThemeRegistrationRaw } from 'shiki/core';
 import { BUNDLED_DARK_THEME, BUNDLED_LIGHT_THEME } from './bundled-themes';
 import type { LazyLangId } from './lazy-langs';
 
@@ -48,7 +42,7 @@ export type HighlightResult = {
  * Syntax highlighter adapter contract owned by chat-ui.
  *
  * Implementations MUST emit the dual-theme CSS-var contract consumed by
- * Code.tsx and diff.module.css:
+ * markdown.css and diff.module.css:
  *   token htmlStyle → --shiki-light / --shiki-dark
  *   rootStyle       → --shiki-light-bg / --shiki-dark-bg
  *
@@ -68,19 +62,17 @@ export interface ChatHighlighter {
 
 // ── Language registry ─────────────────────────────────────────────────────────
 
-/** Grammars bundled into the main chunk: highlightable synchronously from the start. */
-const EAGER_LANGS = { typescript, javascript, python, json, bash };
-
 type LangLoader = () => Promise<{ default: LanguageRegistration[] }>;
 
 /**
  * Grammars fetched on first use, each as its own chunk, so they cost nothing
- * until a transcript actually contains that language. Same set as the
- * session renderer's markdown highlighter. The import specifiers must stay
- * literal for the bundler; `satisfies` pins the keys to LAZY_LANG_IDS, which the
- * Vite configs pre-declare.
+ * until a transcript actually contains that language — the shiki core and its
+ * regex engine likewise load with the first grammar, so nothing of shiki is on
+ * the startup path. The import specifiers must stay literal for the bundler;
+ * `satisfies` pins the keys to LAZY_LANG_IDS, which the Vite configs pre-declare.
  */
 const LAZY_LANG_LOADERS: Record<string, LangLoader> = {
+  bash: () => import('@shikijs/langs/bash'),
   c: () => import('@shikijs/langs/c'),
   cpp: () => import('@shikijs/langs/cpp'),
   csharp: () => import('@shikijs/langs/csharp'),
@@ -90,75 +82,74 @@ const LAZY_LANG_LOADERS: Record<string, LangLoader> = {
   go: () => import('@shikijs/langs/go'),
   html: () => import('@shikijs/langs/html'),
   java: () => import('@shikijs/langs/java'),
+  javascript: () => import('@shikijs/langs/javascript'),
+  json: () => import('@shikijs/langs/json'),
   jsx: () => import('@shikijs/langs/jsx'),
   kotlin: () => import('@shikijs/langs/kotlin'),
   markdown: () => import('@shikijs/langs/markdown'),
   php: () => import('@shikijs/langs/php'),
+  python: () => import('@shikijs/langs/python'),
   ruby: () => import('@shikijs/langs/ruby'),
   rust: () => import('@shikijs/langs/rust'),
   sql: () => import('@shikijs/langs/sql'),
   swift: () => import('@shikijs/langs/swift'),
   toml: () => import('@shikijs/langs/toml'),
   tsx: () => import('@shikijs/langs/tsx'),
+  typescript: () => import('@shikijs/langs/typescript'),
   xml: () => import('@shikijs/langs/xml'),
   yaml: () => import('@shikijs/langs/yaml'),
 } satisfies Record<LazyLangId, LangLoader>;
 
-const SUPPORTED_LANGS = new Set([...Object.keys(EAGER_LANGS), ...Object.keys(LAZY_LANG_LOADERS)]);
+const SUPPORTED_LANGS = new Set(Object.keys(LAZY_LANG_LOADERS));
 
-const LANG_ALIASES: Record<string, string> = {
-  ts: 'typescript',
-  js: 'javascript',
-  mjs: 'javascript',
-  cjs: 'javascript',
-  py: 'python',
-  sh: 'bash',
+const shikiAliases: Readonly<Record<string, string>> = {
   shell: 'bash',
-  zsh: 'bash',
   jsonc: 'json',
   json5: 'json',
+  mdx: 'markdown',
   'c++': 'cpp',
-  cs: 'csharp',
   dockerfile: 'docker',
   golang: 'go',
-  htm: 'html',
-  kt: 'kotlin',
-  kts: 'kotlin',
-  md: 'markdown',
-  patch: 'diff',
-  rb: 'ruby',
-  rs: 'rust',
-  yml: 'yaml',
 };
 
 export function resolveAlias(lang: string | undefined): string | undefined {
   if (!lang) return undefined;
-  const lower = lang.toLowerCase();
-  return LANG_ALIASES[lower] ?? (SUPPORTED_LANGS.has(lower) ? lower : undefined);
+  const label = lang.toLowerCase();
+  const id = fileLanguage(label) ?? label;
+  const grammar = shikiAliases[id] ?? id;
+  return SUPPORTED_LANGS.has(grammar) ? grammar : undefined;
 }
 
 // ── Default highlighter implementation ────────────────────────────────────────
 
-type SyncHighlighter = ReturnType<typeof createHighlighterCoreSync>;
-let _defaultHighlighter: SyncHighlighter | null = null;
+let _defaultHighlighter: HighlighterCore | null = null;
+let loadingCore: Promise<HighlighterCore> | null = null;
 
 /** Resolved language ids whose grammar is registered on the singleton. */
-const readyLangs = new Set<string>(Object.keys(EAGER_LANGS));
+const readyLangs = new Set<string>();
 /** In-flight grammar loads, so concurrent blocks share one import. */
 const loadingLangs = new Map<string, Promise<void>>();
 
-function getDefaultShikiHighlighter(): SyncHighlighter {
-  if (!_defaultHighlighter) {
-    _defaultHighlighter = createHighlighterCoreSync({
-      engine: createJavaScriptRegexEngine(),
-      langs: Object.values(EAGER_LANGS),
-      themes: [
-        BUNDLED_LIGHT_THEME as unknown as ThemeRegistrationRaw,
-        BUNDLED_DARK_THEME as unknown as ThemeRegistrationRaw,
-      ],
-    });
-  }
-  return _defaultHighlighter;
+function loadDefaultShikiHighlighter(): Promise<HighlighterCore> {
+  loadingCore ??= Promise.all([import('shiki/core'), import('shiki/engine/javascript')]).then(
+    ([core, engine]) => {
+      _defaultHighlighter = core.createHighlighterCoreSync({
+        engine: engine.createJavaScriptRegexEngine(),
+        langs: [],
+        themes: [
+          BUNDLED_LIGHT_THEME as unknown as ThemeRegistrationRaw,
+          BUNDLED_DARK_THEME as unknown as ThemeRegistrationRaw,
+        ],
+      });
+      return _defaultHighlighter;
+    },
+    (error: unknown) => {
+      // Forget the failed import so a later block can try again.
+      loadingCore = null;
+      throw error;
+    }
+  );
+  return loadingCore;
 }
 
 function loadLanguage(resolvedLang: string): Promise<void> | null {
@@ -167,9 +158,9 @@ function loadLanguage(resolvedLang: string): Promise<void> | null {
   if (!loader) return null;
   let pending = loadingLangs.get(resolvedLang);
   if (!pending) {
-    pending = loader().then(
-      (mod) => {
-        getDefaultShikiHighlighter().loadLanguageSync(mod.default);
+    pending = Promise.all([loadDefaultShikiHighlighter(), loader()]).then(
+      ([highlighter, mod]) => {
+        highlighter.loadLanguageSync(mod.default);
         readyLangs.add(resolvedLang);
         loadingLangs.delete(resolvedLang);
       },
@@ -189,7 +180,8 @@ function loadLanguage(resolvedLang: string): Promise<void> | null {
  * Pure — no internal cache. Caching is handled by ChatCaches in core/caches.ts.
  */
 export function computeHighlightRaw(code: string, resolvedLang: string): HighlightResult {
-  const hl = getDefaultShikiHighlighter();
+  const hl = _defaultHighlighter;
+  if (!hl) throw new Error(`[chat-ui] highlight "${resolvedLang}" before its grammar was loaded`);
   const result = hl.codeToTokens(code, {
     lang: resolvedLang,
     themes: { light: 'em-light', dark: 'em-dark' },
@@ -215,9 +207,8 @@ export function computeHighlightRaw(code: string, resolvedLang: string): Highlig
  * Shiki themes. Used automatically when no highlighter is injected through
  * ChatRootProps.
  *
- * ts/js/python/json/bash are highlightable immediately; the other common
- * languages in LAZY_LANG_LOADERS return null from `highlight()` until `load()`
- * has fetched their grammar.
+ * Every language returns null from `highlight()` until `load()` has fetched
+ * its grammar (and, the first time, the shiki core).
  */
 export function createDefaultHighlighter(): ChatHighlighter {
   return {
@@ -251,4 +242,26 @@ export function paintHighlight(code: HTMLElement, result: HighlightResult): void
       return index > 0 ? [document.createTextNode('\n'), ...tokens] : tokens;
     })
   );
+}
+
+type CodeHighlights = {
+  peekHighlight(code: string, lang: string | undefined): HighlightResult | null;
+  highlightWhenReady(code: string, lang: string | undefined): Promise<HighlightResult | null>;
+};
+
+/**
+ * Colour every fenced block under `root` (sanitized markdown HTML: `pre > code.language-*`), figures aside. A block
+ * highlighted before is coloured at once, so a repaint does not flash plain code; any other once its grammar is loaded.
+ * `growing`: a block still being written, left plain until it is whole (each paint of it is another text).
+ */
+export function highlightCodeBlocks(root: HTMLElement, caches: CodeHighlights, growing: HTMLElement | null = null): void {
+  for (const code of root.querySelectorAll<HTMLElement>('pre > code[class*="language-"]')) {
+    const lang = /language-(\S+)/.exec(code.className)?.[1];
+    // A figure's source is drawn, not read (figures.ts).
+    if (!lang || code.closest('.gg-md-figure')) continue;
+    const text = code.textContent;
+    const cached = caches.peekHighlight(text, lang);
+    if (cached) paintHighlight(code, cached);
+    else if (code !== growing) void caches.highlightWhenReady(text, lang).then((result) => { if (result && code.isConnected) paintHighlight(code, result); });
+  }
 }

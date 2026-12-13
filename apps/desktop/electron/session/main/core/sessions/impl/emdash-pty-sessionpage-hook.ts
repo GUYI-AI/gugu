@@ -29,6 +29,7 @@ export interface EmdashPtySessionpageStartInfo {
    * 拿到的那一套(能力、平台票、rendezvous 通道),宿主 ❌ 再做新起才做的事。
    */
   start: 'fresh' | 'reattach';
+  assertCurrentStart?: () => void;
   /** The first user turn when this fresh session uses the provider's delivery-bridge startup channel. */
   initialPrompt?: string;
   /** Provider-native source session requested by a fork spawn. A host that replaces the provider argv
@@ -36,6 +37,9 @@ export interface EmdashPtySessionpageStartInfo {
   forkFromProviderSessionId?: string;
   /** Provider-native session to resume when this conversation is hydrated after a restart. */
   resumeProviderSessionId?: string;
+  /** A billing-route switch left `resumeProviderSessionId` to be forked onto this start's route as the same agent
+   *  (descriptor `sourceChangeSession: 'fork'`) instead of resumed: the harness refuses that resume on another route. */
+  forkKeepsAgent?: boolean;
   /** Whether the session backend built `baseArgs` as a RESUME argv — i.e. those args already carry the provider's
    *  resume flag. ⚠️ Not the same question as `resumeProviderSessionId`: for providers that do not declare
    *  `sessions.resumeNeedsProviderId`, the session backend still resumes (with a flagless `--continue`-style
@@ -48,8 +52,9 @@ export interface EmdashPtySessionpageStartInfo {
   onProviderSessionId?: (providerSessionId: string) => Promise<void>;
   /** A diverting host observed the harness naming this session (e.g. codex `thread/name/updated`). */
   onHarnessTitle?: (title: string) => void;
+  /** Persist the model actually selected by a diverting native runtime. */
+  onProviderModel?: (modelId: string, source: 'harness' | 'gugu') => void;
   /** Persist the host-owned control endpoint used to resolve future runtime forks. */
-  onProviderSessionEndpoint?: (endpoint: string) => Promise<void>;
   /** The argv the session backend was about to spawn. A host that only needs to ADD a flag (e.g. claude's
    *  `--mcp-config`, so the TUI session gets gugu's tools) appends to these instead of reconstructing the
    *  provider's command — reconstruction drifts the moment the session backend changes a flag. */
@@ -62,6 +67,8 @@ export interface EmdashPtySessionpageStartInfo {
    *  provider's command" this contract exists to avoid, and it drifts the moment a flag changes. */
   model?: string;
   effort?: string;
+  fastMode?: boolean;
+  userSettingsProvided?: boolean;
   /** The composer's permission tier. A diverting host must re-apply it separately because the provider
    *  argv carrying its native flags is replaced wholesale. */
   permissionMode?: GuguPermissionMode;
@@ -112,6 +119,8 @@ export interface EmdashPtyCommandOverride {
    * 写进 pty 的一切都先等着,见 `setPtyStartupGate`。
    */
   startupGate?: Promise<void>;
+  /** Only this exact engine owns the materialized files, not its PTY attachments. */
+  releaseTerminalFiles?: () => Promise<void>;
 }
 
 export type EmdashPtySessionpageHook = (
@@ -157,7 +166,7 @@ export interface EmdashPtyChatStartupRequest {
   messageId: string;
   /** 用户真打的那句话(未裹信封)。 */
   text: string;
-  /** gugu-dev#181:派这件任务的那个对话 —— 首句落成那里的一张任务卡,而不是 agent 私聊里的一条消息。 */
+  /** gugu-dev#181:派这件任务的那个对话 —— 首句落成那里的一张 Agent 卡,而不是 agent 私聊里的一条消息。 */
   taskChatId?: string;
 }
 

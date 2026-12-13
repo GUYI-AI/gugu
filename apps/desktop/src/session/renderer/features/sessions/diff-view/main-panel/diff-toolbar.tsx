@@ -1,5 +1,5 @@
 import { AlignJustify } from '@/lib/icons'
-import { Columns2 } from 'lucide-react'
+import { Columns2 } from '@/lib/icons'
 import { observer } from 'mobx-react-lite';
 import type { DiffTabResource } from '@renderer/features/sessions/diff-view/stores/diff-tab-resource';
 import { useWorkspaceSurface } from '@renderer/features/sessions/session-view-context';
@@ -20,10 +20,10 @@ export const DiffToolbar = observer(function DiffToolbar({ tab }: DiffToolbarPro
   const canPreview = tab.renderer.kind === 'text' && tab.renderer.previewKind !== undefined;
 
   const diffSourceLabel = (() => {
-    if (tab.diffGroup === 'staged') return 'Staged';
-    if (tab.diffGroup === 'disk') return 'Changed';
-    if (tab.diffGroup === 'pr') return 'PR';
-    if (tab.diffGroup === 'git') return 'Git';
+    if (tab.diffGroup === 'staged') return translate('changes.staged');
+    if (tab.diffGroup === 'disk') return translate('changes.changed');
+    if (tab.diffGroup === 'pr') return translate('diff.sourcePr');
+    if (tab.diffGroup === 'git') return translate('diff.sourceGit');
     return undefined;
   })();
 

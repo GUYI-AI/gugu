@@ -1,8 +1,8 @@
 import type { GitChange } from '@gugu/session-core/git';
 import { Plus, Undo2 } from '@/lib/icons'
 import { observer } from 'mobx-react-lite';
-import { toast } from 'sonner';
-import { activeDiffEntry } from '@renderer/features/sessions/diff-view/pane-selectors';
+import { notify } from '@/lib/notices';
+import { activeDiffResource } from '@renderer/features/sessions/diff-view/pane-selectors';
 import {
   useSessionViewContext,
   useWorkspace,
@@ -38,7 +38,7 @@ export const UnstagedSection = observer(function UnstagedSection() {
   const hasChanges = changes.length > 0;
   const hasStagedChanges = git.stagedFileChanges.length > 0;
 
-  const _activeDiff = activeDiffEntry(sessionView.activePane);
+  const _activeDiff = activeDiffResource(sessionView.activePane);
   const activePath = _activeDiff?.diffGroup === 'disk' ? _activeDiff.path : undefined;
 
   const prefetch = usePrefetchDiffModels(projectId, workspaceId, 'disk', HEAD_REF);
@@ -61,7 +61,7 @@ export const UnstagedSection = observer(function UnstagedSection() {
         },
         status: change.status,
       },
-      { preview: true }
+      { intent: 'navigate' }
     );
   };
 
@@ -77,22 +77,21 @@ export const UnstagedSection = observer(function UnstagedSection() {
         },
         status: change.status,
       },
-      { preview: false }
+      { intent: 'newTab' }
     );
   };
 
   const handleDiscardSelection = () => {
     const paths = [...changesView.unstagedSelection];
     showConfirmActionModal({
-      title: 'Discard Files Changes',
+      title: translate('changes.discardSelectedTitle'),
       variant: 'destructive',
-      description:
-        'Are you sure you want to discard the changes to the selected files? This can not be undone.',
+      description: translate('changes.discardSelectedConfirm'),
       onSuccess: () => {
         void (async () => {
           const result = await git.discardFiles(paths);
           if (!result.success) {
-            toast.error(vcsFailureText('discard', result.error, translate, 'changes.discardFailed'));
+            notify({ title: vcsFailureText('discard', result.error, translate, 'changes.discardFailed'), tier: 'error' });
             return;
           }
           changesView.removeUnstagedSelection(paths);
@@ -103,13 +102,13 @@ export const UnstagedSection = observer(function UnstagedSection() {
 
   const handleDiscardAll = () => {
     showConfirmActionModal({
-      title: 'Discard All Changes',
+      title: translate('changes.discardAllChanges'),
       variant: 'destructive',
-      description: 'Are you sure you want to discard all changes? This can not be undone.',
+      description: translate('changes.discardAllConfirm'),
       onSuccess: () =>
         void git.discardAllFiles().then((result) => {
           if (!result.success) {
-            toast.error(vcsFailureText('discard', result.error, translate, 'changes.discardFailed'));
+            notify({ title: vcsFailureText('discard', result.error, translate, 'changes.discardFailed'), tier: 'error' });
           }
         }),
     });
@@ -119,7 +118,7 @@ export const UnstagedSection = observer(function UnstagedSection() {
     const paths = [...changesView.unstagedSelection];
     void git.stageFiles(paths).then((result) => {
       if (!result.success) {
-        toast.error(vcsFailureText('stage', result.error, translate, 'changes.stageFailed'));
+        notify({ title: vcsFailureText('stage', result.error, translate, 'changes.stageFailed'), tier: 'error' });
         return;
       }
       changesView.removeUnstagedSelection(paths);
@@ -129,7 +128,7 @@ export const UnstagedSection = observer(function UnstagedSection() {
   const handleStageAll = () => {
     void git.stageAllFiles().then((result) => {
       if (!result.success) {
-        toast.error(vcsFailureText('stage', result.error, translate, 'changes.stageFailed'));
+        notify({ title: vcsFailureText('stage', result.error, translate, 'changes.stageFailed'), tier: 'error' });
       }
     });
   };

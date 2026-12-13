@@ -5,19 +5,29 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '../ui/Button'
+import { isImeComposing } from '@/lib/ime'
 
 export function DeviceRenameField({ label, onSave, onCancel }: { label: string; onSave: (next: string) => void; onCancel: () => void }) {
   const { t } = useTranslation('settings')
   const [draft, setDraft] = useState(label)
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-[6px]">
+    <div
+      className="flex min-w-0 flex-1 items-center gap-[6px]"
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return
+        event.stopPropagation()
+        if (isImeComposing(event)) return
+        event.preventDefault()
+        onCancel()
+      }}
+    >
       <input
         autoFocus
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => {
+          if (isImeComposing(e)) return
           if (e.key === 'Enter') onSave(draft)
-          if (e.key === 'Escape') onCancel()
         }}
         aria-label={t('devices.menu.rename')}
         data-testid="device-rename-input"

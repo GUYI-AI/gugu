@@ -5,7 +5,9 @@
   "license": "SEE LICENSE IN ../../LICENSE",
   "author": "Gugu",
   "type": "module",
-  "sideEffects": false,
+  "sideEffects": [
+    "./src/live/state/immer-setup.ts"
+  ],
   "exports": {
     "./util/process-runtime": "./src/util/process-runtime/index.ts",
     "./observability": "./src/observability/index.ts",

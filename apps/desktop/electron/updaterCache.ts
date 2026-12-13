@@ -8,10 +8,11 @@
 // 而新版本起来之后,缓存里那份「待装的包」已经是过去式,判据也最硬 —— 它不比正在跑的这一版新。
 //
 // @@@diff-base 清 pending 和弃用的 staged 子目录,保留整个缓存的顶层。那一份是**下一次差分下载的底**:
-//   - Windows NSIS:`installer.exe`,由新版安装器在安装时把自己拷过来(app-builder-lib
+//   - 旧 Windows NSIS:`installer.exe`,由旧版安装器在安装时把自己拷过来(app-builder-lib
 //     templates/nsis/include/installer.nsh 的 `copyFile "$EXEPATH" …\installer.exe`);
 //   - mac zip:`update.zip`,由 MacUpdater 在下载完成时拷过来;
-//   - 两边都还有一份 `current.blockmap`(这一版的块表,省一次下载)。
+//   - 两边原有缓存还可能有 `current.blockmap`(这一版的块表,省一次下载)。
+// #2734 Windows ZIP 安装器与客户端已关闭差分,不再写差分底;这里仍保留历史文件,供旧版/回退兼容。
 // 原先整目录 rmSync,底每次都被删 —— owner 的 Windows 上 61.1/62.1/63.1 三次更新全是
 // `Cannot download differentially … ENOENT installer.exe`,198MB 整包重下(10-08 实测)。
 // 代价:装完之后常驻一份底(Windows ≈200MB、mac ≈172MB);下好待装那段时间是底 + pending 两份,
@@ -42,7 +43,7 @@ function parse(version: string): { core: number[]; pre: string[] } | null {
   if (!match) return null
   return {
     core: [Number(match[1]), Number(match[2]), Number(match[3])],
-    pre: match[4] === undefined ? [] : match[4].split('.'),
+    pre: match.at(4) === undefined ? [] : match[4].split('.'),
   }
 }
 
@@ -62,8 +63,8 @@ function compare(a: { core: number[]; pre: string[] }, b: { core: number[]; pre:
   if (a.pre.length === 0) return 1
   if (b.pre.length === 0) return -1
   for (let i = 0; i < Math.max(a.pre.length, b.pre.length); i += 1) {
-    const x = a.pre[i]
-    const y = b.pre[i]
+    const x = a.pre.at(i)
+    const y = b.pre.at(i)
     if (x === undefined) return -1
     if (y === undefined) return 1
     const bothNumeric = /^\d+$/.test(x) && /^\d+$/.test(y)
@@ -96,7 +97,7 @@ export function shouldPurgeStagedUpdate(stagedVersion: string | null, runningVer
 }
 
 /** pending 里有没有一份「下好了等着装」的记录。有记录却读不出版本,与压根没有记录是两回事。 */
-export function hasStagedInfo(cacheDir: string): boolean {
+function hasStagedInfo(cacheDir: string): boolean {
   return existsSync(join(cacheDir, 'pending', 'update-info.json'))
 }
 

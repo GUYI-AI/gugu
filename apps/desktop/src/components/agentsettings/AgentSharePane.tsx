@@ -1,3 +1,4 @@
+import { messageForUser } from '@/lib/userFacingError'
 import { platform } from '@/platform'
 import { rendererLogger } from '@/lib/log'
 import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
@@ -8,162 +9,69 @@ import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reaso
  * The design clicks "share-act" tab to open the standalone #share-scrim modal.
  * In the gugu pane architecture this content is embedded inside the modal body.
  *
- * Backend wired:
- *   - shareAgentWithFriends           ← 给好友发入群邀请(#6524,与 MCP contact_friend 同一条链)
- *   - useContactsStore().contacts       ← real contacts list, wired
- *   - useAuth().user                    ← real current user, wired
+ * 转发给联系人 tab:打开 ShareAgentModal(与通讯录「分享」同一个弹层,给好友发入群邀请)。
  *
- * 对外分享 tab (external public link / QR) — wired (#1078, #1085):
- *   - 真链接 buildAgentShareUrl(/join/agent/<id>) + 真 QR；未配置公开基址则不展示入口。
- *   - 「开启对外分享」→ contactsService.setAgentPublic (RLS select_public 放行外部读取)。
+ * 对外分享 tab (external link / QR):
+ *   - 「开启 / 关闭对外分享」→ 通讯录 setAgentPublic(true/false),与通讯录名片的「设为公开 / 非公开」同一个动作(公开 = 铸咕咕号,号随之进通讯录)。
+ *   - 链接与 QR 都是这只 agent 的个人短码 /j/?<咕咕号>(qrPayload.ts createGuguQrUrl),与名片海报同一个码。
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import QRCode from 'qrcode'
+import { useQrCode } from '../../lib/qrCode'
 import type { AgentSettingsPaneProps } from './types'
 import { useContactsStore } from '../../store/contactsContext'
-import { useAuth } from '../../store/auth'
-import { describeAgentShare, shareAgentWithFriends } from '../../lib/agentShare'
-import { contactsService } from '../../lib/contacts'
-import { externalShareBaseUrl, buildAgentShareUrl } from './agentShareUrl'
-import type { ContactUser } from '@gugu/core/shared/types/contacts'
+import { createContactQrPayload, createGuguQrUrl } from '@gugu/core/shared/qrPayload'
+import type { ContactUser, ContactWithProfile } from '@gugu/core/shared/types/contacts'
 import { asClass, cx, shareSegmentButtonClass } from './agentSettingsStyles'
-import { Avatar } from '../Avatar'
-import { SearchField } from '../ui/SearchField'
+import { ShareAgentModal } from '../contacts/ShareAgentModal'
 import { Button } from '../ui/Button'
-import { qrColors } from '../../lib/qrColors'
-
-// ─── helpers ─────────────────────────────────────────────────────────────────
-
-function resolvedName(c: ContactUser): string {
-  return c.alias?.trim() || c.display_name
-}
 
 // ─── sub-components ──────────────────────────────────────────────────────────
 
-/** 转发给联系人 tab content */
-function FwdPanel({
-  contacts,
-  agent,
-  ownerName
-}: {
-  contacts: ContactUser[]
-  agent: ContactUser
-  ownerName: string
-}) {
+/** 转发给联系人 tab:打开通讯录「分享」同一个弹层(ShareAgentModal),勾好友后再邀请。 */
+function FwdPanel({ contacts, agent }: { contacts: ContactUser[]; agent: ContactUser }) {
   const { t } = useTranslation('agents')
-  const { t: ct, i18n } = useTranslation('contacts')
-  const [query, setQuery] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [done, setDone] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
-
-  const normalizedQuery = query.trim().toLowerCase()
-  const visible = useMemo(() => {
-    if (!normalizedQuery) return contacts
-    return contacts.filter((c) =>
-      [resolvedName(c), c.display_name, c.alias ?? '', c.email ?? '']
-        .join(' ')
-        .toLowerCase()
-        .includes(normalizedQuery)
-    )
-  }, [contacts, normalizedQuery])
-
-  const handleRowClick = useCallback(
-    async (contact: ContactUser) => {
-      if (busy) return
-      setError(null)
-      setDone(null)
-      setBusy(true)
-      try {
-        const outcomes = await shareAgentWithFriends(
-          agent.id,
-          [contact.id],
-          ct('inviteAgent.invitationNote', { owner: ownerName, agent: agent.display_name })
-        )
-        const report = describeAgentShare(outcomes, () => resolvedName(contact), ct, i18n.language)
-        setDone(report.done.join(' ') || null)
-        setError(report.problem)
-      } finally {
-        setBusy(false)
-      }
-    },
-    [agent.display_name, agent.id, busy, ct, i18n.language, ownerName]
-  )
-
+  const [picking, setPicking] = useState(false)
   return (
     <div className={asClass.shareFwd}>
-      {/* search: .search style="margin:0 0 6px;background:var(--muted)" */}
-      <SearchField
-        className={asClass.shareSearch}
-        placeholder={t('settings.share.search')}
-        value={query}
-        onChange={(event) => setQuery(event.target.value)}
-      />
-
-      {/* list: max-height:260px overflow:auto */}
-      <div className={asClass.shareList}>
-        {visible.length === 0 && (
-          <div className={asClass.shareEmpty}>{t('settings.share.noContacts')}</div>
-        )}
-        {visible.map((contact) => (
-          <div
-            key={contact.id}
-            className={asClass.shareRow}
-            onClick={() => { void handleRowClick(contact) }}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') void handleRowClick(contact) }}
-          >
-            <Avatar name={resolvedName(contact)} avatarUrl={contact.avatar} seed={contact.id} size="sm" />
-            <span className={asClass.shareRowName}>{resolvedName(contact)}</span>
-          </div>
-        ))}
-      </div>
-
-      {error && <div role="alert" className={asClass.shareError}>{error}</div>}
-      {done && !busy && <div role="status" className={asClass.shareBusy}>{done}</div>}
-      {busy && <div className={asClass.shareBusy}>{t('settings.share.forwarding')}</div>}
+      <Button className="w-full" variant="primary" data-testid="agent-share-pick-friends" onClick={() => setPicking(true)}>{t('settings.share.pickFriends')}</Button>
+      {picking && <ShareAgentModal agent={agent} contacts={contacts} onClose={() => setPicking(false)} />}
     </div>
   )
 }
 
 /** 对外分享 tab content — 设计稿 lines 1084-1088。
- *  真链接(指向现有 /join/agent 公开路由)+ 真 QR + 开启时 setAgentPublic(真使 agent 公开,RLS select_public
- *  据此放行外部读取)。未配置公开基址时不提供对外分享入口。 */
-export function ExtPanel({ agent }: { agent: ContactUser }) {
+ *  公开与否、咕咕号来自 AgentSettingsModal 每次渲染从通讯录读的那一份(setAgentPublic 之后由 putIdentities 更新),与 AgentShareHost 的名片同一份数据;
+ *  开关两个方向都走 setAgentPublic。公开且号到了就是个人短码链接 + QR。 */
+export function ExtPanel({ agent }: { agent: ContactWithProfile }) {
   const { t } = useTranslation('agents')
-  const shareUrl = buildAgentShareUrl(externalShareBaseUrl(), agent.id)
-  const [qr, setQr] = useState<string | null>(null)
-  const [isPublic, setIsPublic] = useState(agent.agent_public === true)
-  const [enabling, setEnabling] = useState(false)
+  const { setAgentPublic } = useContactsStore()
+  const number = agent.gugu_number
+  const shareUrl = typeof number === 'number' && Number.isInteger(number) && number > 0
+    ? createGuguQrUrl(createContactQrPayload(number))
+    : null
+  const isPublic = agent.agent_public === true
+  const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
 
-  useEffect(() => {
-    if (!shareUrl || !isPublic) { setQr(null); return }
-    let cancelled = false
-    QRCode.toDataURL(shareUrl, { width: 132, margin: 1, color: qrColors() })
-      .then((url) => { if (!cancelled) setQr(url) })
-      .catch(() => { if (!cancelled) setQr(null) })
-    return () => { cancelled = true }
-  }, [shareUrl, isPublic])
+  const qrReading = useQrCode(shareUrl && isPublic ? shareUrl : null, 132)
+  const qr = qrReading.state === 'value' ? qrReading.value : null
 
-  const handleEnable = useCallback(async () => {
-    if (enabling) return
-    setEnabling(true)
+  const togglePublic = useCallback(async () => {
+    if (saving) return
+    setSaving(true)
     setError(null)
     try {
-      // 真动作:使 agent 公开 → 公开链接据 RLS select_public 可被外部读取。
-      await contactsService.setAgentPublic(agent.id, true)
-      setIsPublic(true)
+      // 公开 = 铸咕咕号;走通讯录的同一个动作,号随之进通讯录,下面的链接就地出现(与名片浮层同一条路)。
+      await setAgentPublic(agent.id, !isPublic)
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('settings.share.enableFailed'))
+      setError(messageForUser(err, { fallback: t(isPublic ? 'agentShare.makePrivateFailed' : 'agentShare.makePublicFailed', { ns: 'common' }), scope: 'agents/share' }))
     } finally {
-      setEnabling(false)
+      setSaving(false)
     }
-  }, [agent.id, enabling, t])
+  }, [agent.id, isPublic, saving, setAgentPublic, t])
 
   const handleCopy = useCallback(async () => {
     if (!shareUrl) return
@@ -179,16 +87,17 @@ export function ExtPanel({ agent }: { agent: ContactUser }) {
     }
   }, [shareUrl])
 
-  if (!shareUrl) return null
-
   if (!isPublic) return (
     <div className={asClass.shareExt}>
-      <Button className="w-full" variant="primary" onClick={() => void handleEnable()} disabled={enabling}>
-        {enabling ? t('settings.share.enabling') : t('settings.share.enable')}
+      <Button className="w-full" variant="primary" onClick={() => void togglePublic()} disabled={saving}>
+        {saving ? t('settings.share.enabling') : t('settings.share.enable')}
       </Button>
       {error && <div role="alert" className={asClass.shareError}>{error}</div>}
     </div>
   )
+
+  // 已公开、号还没同步进通讯录的那一帧:不出半成品链接。
+  if (!shareUrl) return null
 
   const qrElement = qr
     ? <img className={cx(asClass.shareQr, asClass.shareQrImage)} src={qr} alt={t('settings.share.qrAlt')} />
@@ -200,11 +109,11 @@ export function ExtPanel({ agent }: { agent: ContactUser }) {
       <div className={asClass.shareExtCard}>
         {qrElement}
         <div style={{ fontSize: 'var(--font-body)', fontWeight: 600 }}>{t('settings.share.open')}</div>
-        <div style={{ fontSize: 'var(--font-body)', color: 'var(--faint-fg)', marginTop: 3 }}>
+        <div style={{ fontSize: 'var(--font-body)', color: 'var(--muted-fg)', marginTop: 3 }}>
           {t('settings.share.openHint')}
         </div>
       </div>
-      {/* .se-link — 设计稿 line 369;真链接指向 /join/agent 公开路由。
+      {/* .se-link — 设计稿 line 369;个人短码链接。
           明文链接 user-select:text — 复制失败时(#1124)用户可手动选中复制（fail-loud 回退）。 */}
       <div className={asClass.shareLink}>
         <span data-testid="agent-share-link" style={{ userSelect: 'text' }}>{shareUrl}</span>
@@ -212,7 +121,10 @@ export function ExtPanel({ agent }: { agent: ContactUser }) {
           {copied ? t('settings.share.copied') : t('settings.share.copy')}
         </Button>
       </div>
-      {error && <div className={asClass.shareError}>{error}</div>}
+      <Button className="w-full" variant="secondary" data-testid="agent-share-disable" onClick={() => void togglePublic()} disabled={saving}>
+        {t('settings.share.disable')}
+      </Button>
+      {error && <div role="alert" className={asClass.shareError}>{error}</div>}
     </div>
   )
 }
@@ -222,11 +134,9 @@ export function ExtPanel({ agent }: { agent: ContactUser }) {
 export function AgentSharePane({ agent, onClose: _onClose }: AgentSettingsPaneProps) {
   const { t } = useTranslation('agents')
   const { contacts } = useContactsStore()
-  const { user } = useAuth()
 
   // Tab state: 'fwd' | 'ext'
   const [tab, setTab] = useState<'fwd' | 'ext'>('fwd')
-  const canShareExternally = !!buildAgentShareUrl(externalShareBaseUrl(), agent.id)
 
   // Only show human contacts (not agents) for forwarding — filter same as ContactsPanel
   const humanContacts = useMemo(
@@ -240,7 +150,7 @@ export function AgentSharePane({ agent, onClose: _onClose }: AgentSettingsPanePr
       <h3 className={asClass.shareTitle}>{t('settings.share.title')}</h3>
 
       {/* .share-seg */}
-      {canShareExternally && <div className={asClass.shareSegment}>
+      <div className={asClass.shareSegment}>
         <button
           type="button"
           className={shareSegmentButtonClass(tab === 'fwd')}
@@ -248,7 +158,6 @@ export function AgentSharePane({ agent, onClose: _onClose }: AgentSettingsPanePr
         >
           {t('settings.share.forward')}
         </button>
-        {canShareExternally && (
         <button
           type="button"
           className={shareSegmentButtonClass(tab === 'ext')}
@@ -256,18 +165,13 @@ export function AgentSharePane({ agent, onClose: _onClose }: AgentSettingsPanePr
         >
           {t('settings.share.external')}
         </button>
-        )}
-      </div>}
+      </div>
 
       {/* panels */}
-      {tab === 'fwd' && user && (
-        <FwdPanel
-          contacts={humanContacts}
-          agent={agent}
-          ownerName={user.nickname}
-        />
+      {tab === 'fwd' && (
+        <FwdPanel contacts={humanContacts} agent={agent} />
       )}
-      {canShareExternally && tab === 'ext' && (
+      {tab === 'ext' && (
         <ExtPanel agent={agent} />
       )}
     </div>

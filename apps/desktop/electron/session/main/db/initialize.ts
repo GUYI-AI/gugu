@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type BetterSqlite3 from 'better-sqlite3';
 import journal from '@root/drizzle/meta/_journal.json';
+import { databaseSpace, recordDatabaseSpaceChange, type DatabaseSpace } from './space';
 
 // Vite bundles all migration SQL files at build time — no runtime path resolution needed.
 // Each value is the raw SQL string content of the file.
@@ -61,6 +62,7 @@ export function applyMigrations(
     }
     return counts;
   };
+  const spaceBefore = databaseSpace(connection);
   const enforced = connection.pragma('foreign_keys', { simple: true }) === 1;
   connection.pragma('foreign_keys = OFF');
   try {
@@ -87,8 +89,10 @@ export function applyMigrations(
   } finally {
     if (enforced) connection.pragma('foreign_keys = ON');
   }
+  recordDatabaseSpaceChange(connection, pending.map(m => m.tag).join(', '), spaceBefore);
 }
 
+const SEARCH_INDEX_VERSION = '11';
 /**
  * Creates the FTS5 full-text search virtual table used by the command palette.
  * This is managed outside the Drizzle migration system because Drizzle cannot
@@ -96,32 +100,70 @@ export function applyMigrations(
  * table so it can be safely dropped and recreated when the schema changes.
  */
 function ensureSearchIndex(connection: BetterSqlite3.Database): void {
-  // Bump this version string whenever the FTS schema changes — the table is
-  // dropped and recreated, and backfill() + seedCommands() repopulate it.
-  const SEARCH_INDEX_VERSION = '5';
+  let before: DatabaseSpace | undefined;
+  connection.transaction(() => {
+    // Bump this version string whenever the FTS schema changes — the table is
+    // dropped and recreated, and backfill() + seedCommands() repopulate it.
+    // 7: a session is indexed by its one name (session-name.ts), not the dropped `sessions.title` (6 was
+    // already taken by the said-in-tasks search, so installs that built 6 rebuild once more).
+    // 8: turn_text_rows.item_id holds the message's source identity, the one a reveal compares.
+    // 9: extract each turn's identity before expanding its messages, including in live-write triggers.
+    // 10: turn text and the turn index are written from each session's timeline (core/session-index), not session_turns.
+    // 11: search_index.keywords holds the folded name keys (normalizeMentionKey) the palette's query is folded to.
+    const row = connection.prepare(`SELECT value FROM kv WHERE key = 'fts_version'`).get() as
+      | { value: string }
+      | undefined;
 
-  const row = connection.prepare(`SELECT value FROM kv WHERE key = 'fts_version'`).get() as
-    | { value: string }
-    | undefined;
+    if (row?.value !== SEARCH_INDEX_VERSION) {
+      before = databaseSpace(connection);
+      connection.exec(`DROP TABLE IF EXISTS search_index`);
+      ensureSessionIndex(connection);
+      connection.exec(`
+        CREATE VIRTUAL TABLE search_index USING fts5(
+          item_type,
+          item_id    UNINDEXED,
+          project_id UNINDEXED,
+          title,
+          keywords,
+          tokenize = 'trigram case_sensitive 0'
+        )
+      `);
+      connection.prepare("DELETE FROM kv WHERE key IN ('turn_text_backfilled', 'turn_text_backfill_cursor') OR key LIKE 'session-index:%'").run();
+      connection
+        .prepare(
+          `INSERT OR REPLACE INTO kv (key, value, updated_at) VALUES ('fts_version', ?, unixepoch())`
+        )
+        .run(SEARCH_INDEX_VERSION);
+    }
+  })();
+  if (before) recordDatabaseSpaceChange(connection, 'search-index rebuild', before);
+}
 
-  if (row?.value !== SEARCH_INDEX_VERSION) {
-    connection.exec(`DROP TABLE IF EXISTS search_index`);
-    connection.exec(`
-      CREATE VIRTUAL TABLE search_index USING fts5(
-        item_type,
-        item_id    UNINDEXED,
-        project_id UNINDEXED,
-        title,
-        keywords,
-        tokenize = 'trigram case_sensitive 0'
-      )
-    `);
-    connection
-      .prepare(
-        `INSERT OR REPLACE INTO kv (key, value, updated_at) VALUES ('fts_version', ?, unixepoch())`
-      )
-      .run(SEARCH_INDEX_VERSION);
-  }
+/**
+ * What each session's timeline holds, for the readers that ask about sessions not open (core/session-index writes it,
+ * from the timeline, and nothing else does): `session_index_turns`, one row per turn (when, who began it, how it
+ * ended), and `turn_text_rows`, what the person and the agent said in it, with `turn_text` its trigram FTS5 index
+ * (external content). Derived, rebuilt from the records whenever the search index version changes.
+ */
+function ensureSessionIndex(connection: BetterSqlite3.Database): void {
+  connection.exec(`
+    DROP TABLE IF EXISTS turn_text;
+    DROP TABLE IF EXISTS turn_text_rows;
+    DROP TABLE IF EXISTS session_index_turns;
+    CREATE TABLE session_index_turns (session_id TEXT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE, turn_id TEXT NOT NULL, started_at INTEGER,
+      ended_at INTEGER, initiator TEXT, outcome_kind TEXT, outcome_message TEXT, PRIMARY KEY (session_id, turn_id)) WITHOUT ROWID;
+    CREATE INDEX session_index_turns_order ON session_index_turns (session_id, started_at);
+    CREATE TABLE turn_text_rows (id INTEGER PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE, turn_id TEXT NOT NULL,
+      started_at INTEGER, item_id TEXT NOT NULL, role TEXT NOT NULL, text TEXT NOT NULL, activity TEXT, message_time TEXT);
+    CREATE INDEX turn_text_rows_turn ON turn_text_rows (session_id, turn_id);
+    CREATE VIRTUAL TABLE turn_text USING fts5(text, content = 'turn_text_rows', content_rowid = 'id', tokenize = 'trigram case_sensitive 0');
+    CREATE TRIGGER turn_text_rows_insert AFTER INSERT ON turn_text_rows BEGIN
+      INSERT INTO turn_text (rowid, text) VALUES (NEW.id, NEW.text);
+    END;
+    CREATE TRIGGER turn_text_rows_delete AFTER DELETE ON turn_text_rows BEGIN
+      INSERT INTO turn_text (turn_text, rowid, text) VALUES ('delete', OLD.id, OLD.text);
+    END;
+  `);
 }
 
 /**
@@ -132,52 +174,57 @@ function ensureSearchIndex(connection: BetterSqlite3.Database): void {
  * changes without a full Drizzle migration.
  */
 function ensureFileIndex(connection: BetterSqlite3.Database): void {
-  const FILE_INDEX_VERSION = '5';
+  let before: DatabaseSpace | undefined;
+  connection.transaction(() => {
+    const FILE_INDEX_VERSION = '5';
 
-  const row = connection.prepare(`SELECT value FROM kv WHERE key = 'file_index_version'`).get() as
-    | { value: string }
-    | undefined;
+    const row = connection.prepare(`SELECT value FROM kv WHERE key = 'file_index_version'`).get() as
+      | { value: string }
+      | undefined;
 
-  if (row?.value === FILE_INDEX_VERSION) return;
+    if (row?.value === FILE_INDEX_VERSION) return;
 
-  connection.exec(`DROP TABLE IF EXISTS workspace_file_index`);
-  connection.exec(`DROP TABLE IF EXISTS workspace_file_index_rows`);
-  connection.exec(`DROP TABLE IF EXISTS workspace_file_index_meta`);
-  connection.exec(`
-    CREATE TABLE workspace_file_index_rows (
-      rowid        INTEGER PRIMARY KEY,
-      workspace_id TEXT NOT NULL,
-      path         TEXT NOT NULL,
-      filename     TEXT NOT NULL,
-      UNIQUE(workspace_id, path)
-    );
-  `);
-  connection.exec(`
-    CREATE VIRTUAL TABLE workspace_file_index USING fts5(
-      workspace_id UNINDEXED,
-      path,
-      filename,
-      tokenize = 'trigram case_sensitive 0',
-      content = ''
-    )
-  `);
-  connection.exec(`
-    CREATE TABLE workspace_file_index_meta (
-      workspace_id     TEXT PRIMARY KEY,
-      indexed_at       INTEGER NOT NULL,
-      root_path        TEXT NOT NULL,
-      status           TEXT NOT NULL
-        CHECK (status IN ('complete', 'stale', 'truncated')),
-      file_count       INTEGER NOT NULL,
-      truncate_reason  TEXT
-        CHECK (truncate_reason IS NULL OR truncate_reason IN ('maxEntries', 'timeBudget'))
-    )
-  `);
-  connection
-    .prepare(
-      `INSERT OR REPLACE INTO kv (key, value, updated_at) VALUES ('file_index_version', ?, unixepoch())`
-    )
-    .run(FILE_INDEX_VERSION);
+    before = databaseSpace(connection);
+    connection.exec(`DROP TABLE IF EXISTS workspace_file_index`);
+    connection.exec(`DROP TABLE IF EXISTS workspace_file_index_rows`);
+    connection.exec(`DROP TABLE IF EXISTS workspace_file_index_meta`);
+    connection.exec(`
+      CREATE TABLE workspace_file_index_rows (
+        rowid        INTEGER PRIMARY KEY,
+        workspace_id TEXT NOT NULL,
+        path         TEXT NOT NULL,
+        filename     TEXT NOT NULL,
+        UNIQUE(workspace_id, path)
+      );
+    `);
+    connection.exec(`
+      CREATE VIRTUAL TABLE workspace_file_index USING fts5(
+        workspace_id UNINDEXED,
+        path,
+        filename,
+        tokenize = 'trigram case_sensitive 0',
+        content = ''
+      )
+    `);
+    connection.exec(`
+      CREATE TABLE workspace_file_index_meta (
+        workspace_id     TEXT PRIMARY KEY,
+        indexed_at       INTEGER NOT NULL,
+        root_path        TEXT NOT NULL,
+        status           TEXT NOT NULL
+          CHECK (status IN ('complete', 'stale', 'truncated')),
+        file_count       INTEGER NOT NULL,
+        truncate_reason  TEXT
+          CHECK (truncate_reason IS NULL OR truncate_reason IN ('maxEntries', 'timeBudget'))
+      )
+    `);
+    connection
+      .prepare(
+        `INSERT OR REPLACE INTO kv (key, value, updated_at) VALUES ('file_index_version', ?, unixepoch())`
+      )
+      .run(FILE_INDEX_VERSION);
+  })();
+  if (before) recordDatabaseSpaceChange(connection, 'file-index rebuild', before);
 }
 
 /**
@@ -196,8 +243,11 @@ export async function initializeDatabase(
 ): Promise<BetterSqlite3.Database> {
   // Lazily import the app singleton only when no explicit connection is given.
   // This keeps the module importable in non-Electron environments (Vitest).
-  const conn = connection ?? (await import('./client')).sqlite;
+  const conn = connection ?? (await import('./client')).sessionDatabaseConnection();
   conn.pragma('foreign_keys = ON');
+  // Search text was once kept by triggers on session_turns, calling functions no connection registers any more.
+  conn.exec(`DROP TRIGGER IF EXISTS session_turns_text_insert; DROP TRIGGER IF EXISTS session_turns_text_update;
+    DROP TRIGGER IF EXISTS session_turns_text_delete;`);
   applyMigrations(conn, bundledMigrations());
   ensureSearchIndex(conn);
   ensureFileIndex(conn);

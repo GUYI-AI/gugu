@@ -1,9 +1,11 @@
-import { platformModel } from './platform-model';
+import { CLAUDE_AUTH_CONNECTIONS } from '../../connection-capabilities';
+import { claudeSessionFlagSettings, platformModel } from './platform-model';
 import {
   definePlugin,
   registerPluginBehavior,
   type AgentMemoryDescriptor,
   type SessionBundleDescriptor,
+  guguBridgeRevertSince,
 } from '@gugu/session-core/agents/plugins';
 import {
   CLAUDE_GUGU_CAPABILITY_PACKAGE,
@@ -15,15 +17,24 @@ import {
   buildStandardCommand,
   miseDependency,
 } from '@gugu/session-core/agents/plugins/helpers';
-import { resolveWindowsHandoffExecutable } from '@gugu/session-core/exec';
-import { connectStdioAcpV2 } from '../../helpers/acp-v2';
+import { resolveWindowsHandoffLaunch, type WindowsHandoffLaunch } from '@gugu/session-core/exec';
 import { requireBridgeEntry } from '../../helpers/acp-bridge-entry';
 import {
   NODE_FOR_CLAUDE_ACP,
   resolveNodeInterpreter,
 } from '../../helpers/node-interpreter';
-import { createClaudeSessionDecoder } from './acp-transform';
-import { claudeAuthStatus } from './auth';
+import { connectClaudeWithReview } from './auto-review-connection';
+import { claudeReviewConfig, type ClaudeReviewVerdict } from './auto-review';
+import type { AcpReviewContext } from '@gugu/session-core/agents/plugins';
+
+const claudeReviewVerdict = (context: AcpReviewContext | undefined): ClaudeReviewVerdict => ({
+  ...(context?.autoReviewAllowed !== undefined ? { allowed: context.autoReviewAllowed } : {}),
+  ...(context?.autoReviewUnavailable ? { unavailable: true } : {}),
+  ...(context?.autoReviewByHaiku ? { byHaiku: true } : {}),
+  ...(context?.autoReviewer ? { reviewer: context.autoReviewer } : {}),
+  ...(context?.autoReviewReason ? { reason: context.autoReviewReason } : {}),
+});
+import { buildClaudeLoginCommand, claudeAuthStatus } from './auth';
 import { claudeSubscriptionBehavior } from './subscription';
 import { buildClaudeHookConfig } from './hooks';
 import { CLAUDE_PRESENCE_SINCE } from './presence';
@@ -80,7 +91,6 @@ export const CLAUDE_ACP_V2_EXTENSION_MARKERS = {
 } as const;
 
 const CLAUDE_ULTRACODE_EFFORT_ID = 'ultracode';
-const CLAUDE_ULTRACODE_SETTINGS = '{"ultracode":true}';
 
 /**
  * 交给厂商 ACP 适配器的那条 claude 路径 —— 它必须是**那边 spawn 得起来**的东西。
@@ -99,13 +109,17 @@ const CLAUDE_ULTRACODE_SETTINGS = '{"ultracode":true}';
  * ⇒ 翻译不出来就**当场响亮失败**,❌ 不静默回落到 SDK 自带的那份二进制:
  *   那会让用户以为跑的是他自己装的那份 claude。
  */
-function claudeExecutableForAdapter(cli: string): string {
-  const spawnable = resolveWindowsHandoffExecutable(cli);
-  if (spawnable) return spawnable;
+function claudeLaunchForAdapter(cli: string, env: Record<string, string>): WindowsHandoffLaunch {
+  // 壳在调 claude.exe 前设的变量(用户手写的 `set ANTHROPIC_BASE_URL=…`)随 env 交出,叠进适配器的环境,
+  // SDK 起的 claude 照样拿得到 —— 与经壳起时一样。
+  // 读不全的设置不挡启动(适配器这边没有壳可退):与从前一样交出 claude.exe,只是不带那份设置。
+  const launch = resolveWindowsHandoffLaunch(cli, { env, unreadableEnv: 'drop' });
+  if (launch) return launch;
   throw new Error(
-    `Claude Code 解析到的是一个 Windows 壳脚本(${cli}),而 ACP 适配器会直接 spawn 它 —— `
-      + 'Node 在 Windows 上不允许直接执行 .cmd/.bat(CVE-2024-27980),表现是 spawn EINVAL。'
-      + '请安装官方 claude.exe(irm https://claude.ai/install.ps1 | iex),或把 Claude Code 的路径指向 claude.exe。'
+    `Claude Code 解析到的是一个 Windows 启动脚本(${cli}),而 ACP 适配器会直接 spawn 它 —— `
+      + 'Node 在 Windows 上不允许直接执行 .cmd/.bat(CVE-2024-27980)。咕咕只认得「一行调用一个 exe、'
+      + '前面只设固定环境变量」的脚本,这一份读不出要跑的 claude.exe(可能是 node 脚本、条件分支,或引用了未定义的变量)。'
+      + '请把 Claude Code 的路径指向 claude.exe 本身,或安装官方 claude.exe(irm https://claude.ai/install.ps1 | iex)。'
   );
 }
 
@@ -115,6 +129,7 @@ export const plugin = definePlugin(
   {
     id: 'claude',
     name: 'Claude Code',
+    publisher: 'Anthropic',
     description:
       'CLI that uses Anthropic Claude for code edits, explanations, and structured refactors in the terminal.',
     websiteUrl: 'https://code.claude.com/docs/en/quickstart',
@@ -134,26 +149,35 @@ export const plugin = definePlugin(
     },
     acp: {
       kind: 'supported',
+      // Mid-turn (#4846 matrix, CLI 2.1.337 + bridge 1.7.4, by effect): model, effort and mode reach the running
+      // turn's next request ⇒ `apply`. `fast` was not measured; `apply` keeps what it did before (sent at once).
       liveSettings: {
+        // The bridge's ids (session-model.ts MODEL_CONFIG_ID, session-mode.ts MODE_CONFIG_ID): a setup request
+        // carries the initial values under them, before the session has reported its options.
         model: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
+          configId: 'model',
         },
         permission: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
           allowStartupDowngrade: true,
+          configId: 'mode',
         },
         effort: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
+          reloadRequired: false,
+          recovery: 'none',
+        },
+        fast: {
+          channel: 'acp-config-option',
+          ack: 'ack-read-back',
           reloadRequired: false,
           recovery: 'none',
         },
@@ -168,12 +192,12 @@ export const plugin = definePlugin(
       //    Gemini CLI 把这两档并列排进 PLAN < DEFAULT < AUTO_EDIT < YOLO,同一个阶梯。
       // `dontAsk`(预授权工具,其余一律拒)最贴近只读,作别名归进去,这样 agent 处在
       // 该档时界面显示「只读」而不是错报成「编辑」。
-      // ⚠️ `auto`(交给模型分类器判批准/拒绝)**不进阶梯** —— 它不是"能改多少"这条轴上的
-      //    一个刻度,而是"谁来决定"。硬塞进任何一档都是骗人,所以不声明、界面也不摆。
+      // Native auto is a separate review authority, exposed only after executable/model admission.
       modes: CLAUDE_PERMISSION_MODES,
     },
     auth: {
       kind: 'supported',
+      connections: CLAUDE_AUTH_CONNECTIONS,
       methods: [
         {
           kind: 'cli-login',
@@ -184,6 +208,10 @@ export const plugin = definePlugin(
           // (code.claude.com/docs/en/troubleshoot-install「OAuth login fails in WSL2, SSH, or containers」:
           // `claude auth login` 从标准输入读贴回来的码)。
           headlessArgs: ['auth', 'login'],
+          logoutArgs: ['auth', 'logout'],
+          // CLI 打开浏览器走 `$BROWSER`(2.1.293:没设才用 `open`)。登录窗口自己摆链接和「打开授权页」,
+          // 由人决定什么时候打开 ⇒ 让它执行的是 `true`,什么都不开。
+          env: { BROWSER: 'true' },
           description: 'Open the Claude Code CLI sign-in flow in a terminal.',
         },
         {
@@ -264,11 +292,12 @@ export const plugin = definePlugin(
     hooks: {
       kind: 'config',
       scope: 'workspace',
-      supportedEvents: ['start', 'notification', 'stop', 'error', 'wait', 'wait_resolved'],
+      supportedEvents: ['start', 'notification', 'stop', 'error', 'wait', 'wait_resolved', 'session'],
       // hooks 不报打断(Esc):从这个版本起读 claude 自己的会话在场文件补这一条边(presence.ts)。
       presence: { sinceVersion: CLAUDE_PRESENCE_SINCE },
     },
     // `versionLine`:`--version` 里它自己那一行,实测原样「2.1.212 (Claude Code)」(包装器的 banner 在它前面)。
+    // 认不出这一行就是没读到版本;reclaude 只打它自己的版本,探针改问 `cli --version`(`versionProbeArgs`)。
     hostDependency: { ...miseDependency({
       id: 'claude',
       package: '@anthropic-ai/claude-code',
@@ -343,12 +372,17 @@ export const provider = registerPluginBehavior(plugin, {
     materialize: materializeClaudeSessionBundle,
   },
   acp: {
+    // Gugu's own bridge: `_meta.guguRevert` points, `_session/revert`, from 1.7.1 on. An older Claude CLI pairs with an
+    // older bridge, which has neither.
+    revert: guguBridgeRevertSince('1.7.1'),
+    // Its session/load replays the user messages it received: canonical evidence of delivered communications.
+    historyRecovery: { canonicalReplay: true },
     explainError: (cause) => {
       const models = plugin.capabilities.models;
       if (!/Invalid value for config option model/i.test(cause.message ?? '')
         || models.kind !== 'selectable' || !models.userAllowlist) return undefined;
       const { file, pointer } = models.userAllowlist;
-      return `你的 ~/${file} ${pointer.slice(1).split('/').filter(Boolean).join('.')} 排除了该模型。`;
+      return { key: 'chat.modelExcludedByUserAllowlist', params: { setting: `~/${file} ${pointer.slice(1).split('/').filter(Boolean).join('.')}` } };
     },
     /**
      * ❌ 不用 ACP 的 `session/fork`:0.75.1 起它是**存储级**动作(0.81.1 的 `unstable_forkSession` 仍是 SDK forkSession + importSessionToStore) —— 只在 project 目录里分出
@@ -371,6 +405,8 @@ export const provider = registerPluginBehavior(plugin, {
     // (@gugu-acp/claude-agent-acp 1.4.0 dist/acp-agent.js `...userProvidedOptions`)。
     // 10-17 mac1 实测(隔离 HOME,echo 账本):不带它起了 3 台、带它 0 台,`session/new` 照样回模型清单。
     catalogProbeSessionMeta: { claudeCode: { options: { strictMcpConfig: true } } },
+    // Signed out, the adapter still opens the probe session and lists Claude's models; none of them can run.
+    catalogNeedsSignIn: true,
     // 咕咕维护的构建 @gugu-acp/claude-agent-acp,按别名装在 @agentclientprotocol/claude-agent-acp 下;
     // 宿主按用户这份 Claude 的版本从配对表选版本,随包那份不合适就下载配对的那份(#6394)。
     bridge: {
@@ -379,55 +415,61 @@ export const provider = registerPluginBehavior(plugin, {
       entry: 'dist/index.js',
       pairWith: 'claude',
     },
-    buildSpawn: (ctx) => ({
-      // @@@sessionpage claude-acp-node — 解释器在**要用它的这个进程里、这一刻**现解析，并把最低版本
-      // 要求一起说出来（以桥接 package.json 的 engines 为准：Node ≥22，见 NODE_FOR_CLAUDE_ACP）。
-      // ❌ 读一个别处、别的时刻塞进 process.env 的全局：那样「谁先跑」就成了正确性的前提 —— ACP worker
-      // 是独立进程，env 是 spawn 那一刻的快照，宿主的赋值只要晚一步，这里就静悄悄回落到 Electron 自带的
-      // Node 18，界面只剩一句 "ACP connection closed"。够不着就在这里响亮地说清楚要什么、试过谁。
-      //
-      // ⚠️ 这里**故意不传 ctx.env**（= agentEnv）：agentEnv 由宿主的白名单造出来（pty-env.ts `buildAgentEnv`），
-      // `GUGU_NODE_BIN` 根本不在那份 allowlist 上。传 ctx.env 会让显式覆盖项静默失效，
-      // PATH 一侧却一个字都不会变 —— 换句话说：只有坏处。挑出来的是绝对路径，子进程不需要它在 PATH 上。
-      command: resolveNodeInterpreter({
-        require: NODE_FOR_CLAUDE_ACP,
-        purpose: 'claude 的 ACP adapter',
-      }).command,
-      executable: claudeExecutableForAdapter(ctx.cli),
-      // 宿主按 `bridge` 声明解析好的桥:用户这份 Claude 的版本配对出来的那份,或随包的那份(#6394)。
-      args: [requireBridgeEntry(ctx, 'claude')],
-      env: {
-        ELECTRON_RUN_AS_NODE: '1',
-        // Point the adapter's Claude Agent SDK at the host-installed claude
-        // binary instead of the SDK's auto-downloaded native binary.
-        CLAUDE_CODE_EXECUTABLE: claudeExecutableForAdapter(ctx.cli),
-        // 以 root 跑咕咕时,桥会把「完全访问」这一档整个不报 —— 取证与 A/B 见 ./root-bypass.ts。
-        // 非 root 上返回 {},这一行什么都不加。
-        ...claudeAcpRootBypassEnv(),
-      },
-    }),
+    buildSpawn: (ctx) => {
+      const claude = claudeLaunchForAdapter(ctx.cli, ctx.env);
+      return {
+        // @@@sessionpage claude-acp-node — 解释器在**要用它的这个进程里、这一刻**现解析，并把最低版本
+        // 要求一起说出来（以桥接 package.json 的 engines 为准：Node ≥22，见 NODE_FOR_CLAUDE_ACP）。
+        // ❌ 读一个别处、别的时刻塞进 process.env 的全局：那样「谁先跑」就成了正确性的前提 —— ACP worker
+        // 是独立进程，env 是 spawn 那一刻的快照，宿主的赋值只要晚一步，这里就静悄悄回落到 Electron 自带的
+        // Node 18，界面只剩一句 "ACP connection closed"。够不着就在这里响亮地说清楚要什么、试过谁。
+        //
+        // ⚠️ 这里**故意不传 ctx.env**（= agentEnv）：agentEnv 由宿主的白名单造出来（pty-env.ts `buildAgentEnv`），
+        // `GUGU_NODE_BIN` 根本不在那份 allowlist 上。传 ctx.env 会让显式覆盖项静默失效，
+        // PATH 一侧却一个字都不会变 —— 换句话说：只有坏处。挑出来的是绝对路径，子进程不需要它在 PATH 上。
+        command: resolveNodeInterpreter({
+          require: NODE_FOR_CLAUDE_ACP,
+          purpose: 'claude 的 ACP adapter',
+        }).command,
+        executable: claude.program,
+        // 宿主按 `bridge` 声明解析好的桥:用户这份 Claude 的版本配对出来的那份,或随包的那份(#6394)。
+        args: [requireBridgeEntry(ctx, 'claude')],
+        env: {
+          ...claude.env,
+          ELECTRON_RUN_AS_NODE: '1',
+          // Point the adapter's Claude Agent SDK at the host-installed claude
+          // binary instead of the SDK's auto-downloaded native binary.
+          CLAUDE_CODE_EXECUTABLE: claude.program,
+          // 以 root 跑咕咕时,桥会把「完全访问」这一档整个不报 —— 取证与 A/B 见 ./root-bypass.ts。
+          // 非 root 上返回 {},这一行什么都不加。
+          ...claudeAcpRootBypassEnv(),
+        },
+      };
+    },
     // ACP v2:一轮在前台 idle 处结束,后台子智能体不再扣住这一轮的结局(子智能体在跑时下一句不进队列)。
-    connect: (io, toClient) => connectStdioAcpV2(io, toClient, createClaudeSessionDecoder()),
+    filterPermissionConfig: (options, context) => claudeReviewConfig(options, context.cliVersion, claudeReviewVerdict(context)),
+    connect: (io, toClient, context) => connectClaudeWithReview(io, toClient, context?.cliVersion, claudeReviewVerdict(context)),
   },
   auth: {
     checkStatus: claudeAuthStatus,
+    buildLoginCommand: buildClaudeLoginCommand,
   },
   subscription: claudeSubscriptionBehavior(),
   prompt: {
     buildCommand: (ctx) => {
       const ultracode = ctx.effort === CLAUDE_ULTRACODE_EFFORT_ID;
+      const flags = claudeSessionFlagSettings({ fastMode: ctx.fastMode, reasoningEffort: ctx.effort });
+      const settings = flags;
+      // Claude uses only the last --settings value. A caller-owned document must be
+      // composed by its lifetime owner; never overwrite it or copy its credentials to argv.
+      const hasSettingsDocument = (ctx.extraArgs ?? []).some((arg) => arg === '--settings' || arg.startsWith('--settings='));
+      const settingsArgs = Object.keys(settings).length > 0 && !hasSettingsDocument
+        ? ['--settings', JSON.stringify(settings)]
+        : [];
       return buildStandardCommand({
         ...ctx,
-        ...(ultracode
-          ? {
-              effort: undefined,
-              extraArgs: [
-                ...(ctx.extraArgs ?? []),
-                '--settings',
-                CLAUDE_ULTRACODE_SETTINGS,
-              ],
-            }
-          : {}),
+        ...(ultracode ? { effort: undefined } : {}),
+        extraArgs: [...(ctx.extraArgs ?? []), ...settingsArgs],
       }, {
         autoApproveFlag: '--dangerously-skip-permissions',
         // ⚠️ 每一档都显式给,❌ 不靠「不加 flag」:不加 flag 时 claude 自己挑启动档 ——
@@ -435,6 +477,7 @@ export const provider = registerPluginBehavior(plugin, {
         // 只读档于是会静默变成 auto,比用户所选更松。
         readOnlyFlag: '--permission-mode default',
         editFlag: '--permission-mode acceptEdits',
+        aiReviewFlag: '--permission-mode auto',
         // 规划档。❌ 不能拿「不加 flag」(= default = 只读)顶替:只读允许 agent 动手做
         // 只读的事,规划连动手的意图都不产生,只产出方案 —— 顶替会让选了规划的用户拿到只读行为。
         planFlag: '--permission-mode plan',
@@ -454,8 +497,4 @@ export const provider = registerPluginBehavior(plugin, {
   trust: buildClaudeTrustBehavior(),
 });
 
-export {
-  CLAUDE_GUGU_CAPABILITY_PACKAGE,
-  claudeSessionBundleDescriptor,
-  materializeClaudeSessionBundle,
-};
+export { CLAUDE_GUGU_CAPABILITY_PACKAGE };

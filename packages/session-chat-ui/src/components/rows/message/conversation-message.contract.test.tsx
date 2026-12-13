@@ -1,4 +1,5 @@
 /** @jsxImportSource solid-js */
+import { codexReplyText } from '@gugu/core/shared/reasoningText.mjs';
 import { render } from 'solid-js/web';
 import { createSignal } from 'solid-js';
 import { describe, expect, it, vi } from 'vitest';
@@ -8,6 +9,8 @@ import { ThemeContext } from '@session-chat/components/contexts/ThemeContext';
 import { CachesContext } from '@session-chat/components/contexts/CachesContext';
 import { SelfIdentityProvider } from '@session-chat/lib/self-identity';
 import { ConversationProcess } from './ConversationProcess';
+import { ViewShownContext } from '@session-chat/view-visibility';
+import { conversationBubbleKey } from './conversation-body';
 import { createChatCaches } from '@session-chat/core/caches';
 import { DEFAULT_CONFIG, buildChatTheme } from '@session-chat/core/config';
 import type { MeasureCtx, RenderCtx } from '@session-chat/core/define';
@@ -39,7 +42,120 @@ async function mount(raw: ChatMessage, width = 600, commands: ChatCommands = {},
   return { host, item, ctx, update: (next: ChatMessage) => setData(normalizeMessage(next)), dispose: () => { dispose(); host.remove(); } };
 }
 
+it('copies only projected Codex reply text', async () => {
+  const writeClipboardText = vi.fn(async (_text: string) => {});
+  const raw = 'Answer.<oai-mem-citation>synthetic</oai-mem-citation>';
+  const view = await mount({ kind: 'message', id: 'reply', role: 'assistant', text: codexReplyText(raw) }, 600, { writeClipboardText });
+  try {
+    expect(view.host.textContent).toContain('Answer.');
+    expect(view.host.outerHTML).not.toMatch(/synthetic|oai-mem-citation/);
+    view.host.querySelector<HTMLButtonElement>('[data-slot="message-copy"]')!.click();
+    expect(writeClipboardText).toHaveBeenCalledExactlyOnceWith('Answer.');
+  } finally { view.dispose(); }
+});
+
+it('does not render the removed quote-to-composer footer action for a legacy host callback', async () => {
+  const quote = vi.fn();
+  const legacy = { onQuoteMessage: quote, conversationAgentName: () => 'Agent' };
+  const view = await mount({ kind: 'message', id: 'no-composer-quote', sourceItemId: 'stable-source', role: 'assistant', text: 'A short reply', at: 1700000000000 }, 390, legacy);
+  try {
+    const footer = view.host.querySelector('[data-user-message-actions]')!;
+    expect(footer.querySelectorAll('button')).toHaveLength(1);
+    expect(footer.querySelector('[data-slot="message-copy"]')).not.toBeNull();
+    expect(quote).not.toHaveBeenCalled();
+  } finally { view.dispose(); }
+});
+
+it.each([188, 220, 390, 600])('keeps collapse, time and copy in one measured footer and the source mark in the bubble corner at %spx', async width => {
+  const item: ChatMessage = { kind: 'message', id: 'expanded-density', sourceItemId: 'source-expanded', role: 'assistant',
+    text: 'A long Markdown paragraph with **emphasis**.\n\n'.repeat(35), at: 1700000000000,
+    conversationTail: true, conversationPreviousSpeaker: '$agent', sentReplyTo: 'older',
+    conversationReply: { itemId: 'older', text: 'The earlier source', from: 'Peer' } };
+  const legacyQuote = vi.fn();
+  const commands = { onQuoteMessage: legacyQuote, onConversationReply: vi.fn() };
+  const key = conversationBubbleKey(item);
+  const view = await mount(item, width, commands, undefined, { expanded: id => id === key, latestConversationMessageId: 'later' });
+  try {
+    const footer = view.host.querySelector<HTMLElement>('[data-user-message-actions]')!;
+    const controls = [footer.querySelector<HTMLElement>('[data-collapse-id]')!, footer.querySelector<HTMLElement>('time')!,
+      footer.querySelector<HTMLElement>('[data-slot="message-copy"]')!];
+    expect(controls.every(Boolean)).toBe(true);
+    const centers = controls.map(element => { const b = element.getBoundingClientRect(); return b.top + b.height / 2; });
+    expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(1);
+    expect(footer.querySelectorAll('button')).toHaveLength(2);
+    // The source mark sits in the bubble's bottom-right corner, as a chat bubble's reply mark does.
+    const bubble = view.host.querySelector<HTMLElement>('[data-user-card]')!.getBoundingClientRect();
+    const mark = view.host.querySelector<HTMLElement>('[data-user-card] [data-bubble-reply-mark] [data-slot="conversation-quote"]')!.getBoundingClientRect();
+    expect(footer.querySelector('[data-slot="conversation-quote"]')).toBeNull();
+    expect(mark.right).toBeLessThanOrEqual(bubble.right);
+    expect(bubble.right - mark.right).toBeLessThanOrEqual(16);
+    expect(bubble.bottom - mark.bottom).toBeLessThanOrEqual(16);
+    expect(legacyQuote).not.toHaveBeenCalled();
+    expect(footer.scrollWidth).toBeLessThanOrEqual(footer.clientWidth);
+    expect(controls[0].getAttribute('data-collapse-id')).toBe(key);
+    const row = view.host.querySelector<HTMLElement>('[data-agent-conversation-message]')!;
+    expect(Math.abs(row.getBoundingClientRect().height - messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
+  } finally { view.dispose(); }
+});
+
+it('uses the same bounded Markdown preview in the standalone shared transcript', async () => {
+  const text = '| Key | Value |\n| --- | --- |\n' + '| **Opening** | Value |\n'.repeat(30) + 'TAIL_MARKER';
+  const view = await mount({ kind: 'message', id: 'markdown-source', role: 'assistant', text: 'Reply', sentReplyTo: 'source',
+    conversationReply: { itemId: 'source', text, from: 'Peer' } }, 390, { onConversationReply: () => {} });
+  try {
+    view.host.querySelector<HTMLElement>('[data-slot="conversation-quote"]')!.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
+    const preview = document.querySelector<HTMLElement>('[data-conversation-source-markdown]')!;
+    expect(preview.querySelector('table')).not.toBeNull();
+    expect(preview.querySelector('strong')?.textContent).toBe('Opening');
+    expect(preview.textContent).not.toContain('TAIL_MARKER');
+    expect(preview.getBoundingClientRect().height).toBeLessThanOrEqual(54);
+    expect(preview.hasAttribute('data-source-truncated')).toBe(true);
+  } finally { view.dispose(); }
+});
+
+it('draws the reader\'s own delivered message with a file and words once each, at its measured height (#2629)', async () => {
+  // The stored shape of a task started from a chat message: the words in a delivery envelope, the pasted text a folder
+  // file linked after them.
+  const view = await mount({ kind: 'message', id: 'own-delivery', role: 'user',
+    text: '<gugu_delivery route="chat" msg="msg:own" from="Owner" from_id="user:owner" from_type="human" chat="1" chat_kind="group"><![CDATA[Are the results out?\n\n[pasted-text.txt](gugu-file://83f78a54-dd2e-464e-a3f2-63830653f64c)]]></gugu_delivery>' });
+  try {
+    const row = view.host.querySelector<HTMLElement>('[data-agent-conversation-message]')!;
+    expect(row.offsetHeight).toBe(messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!));
+    expect(row.querySelectorAll('[data-attachment-chip]')).toHaveLength(1);
+    expect(row.querySelectorAll('[data-user-card]')).toHaveLength(1);
+    expect(row.textContent!.split('Are the results out?')).toHaveLength(2);
+    const label = row.querySelector('[data-attachment-chip]')!.getBoundingClientRect();
+    expect(label.bottom).toBeLessThanOrEqual(row.querySelector('[data-user-card]')!.getBoundingClientRect().top);
+  } finally { view.dispose(); }
+});
+
 describe('agent-centered conversation bubbles', () => {
+  it('stops the running process clock while its view is hidden and reads the time once when shown again', () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const host = document.createElement('div');
+    document.body.append(host);
+    const [shown, setShown] = createSignal(true);
+    let reads = 0;
+    const measureCtx: MeasureCtx = { theme: buildChatTheme(DEFAULT_CONFIG), caches: createChatCaches(), width: 320, isCollapsed: () => false, expanded: () => false };
+    const dispose = render(() => <ViewShownContext.Provider value={shown}>
+      <CommandsContext.Provider value={() => ({ conversationClock: () => { reads += 1; return 60_000 + reads * 1000; } })}>
+        <ConversationProcess measureCtx={() => measureCtx} process={{ id: 'p', steps: 2, live: true, startedAt: 0 }} anchorId="p" expanded={false} />
+      </CommandsContext.Provider>
+    </ViewShownContext.Provider>, host);
+    try {
+      vi.advanceTimersByTime(3000);
+      const ticking = reads;
+      expect(ticking).toBeGreaterThanOrEqual(3);
+      setShown(false);
+      vi.advanceTimersByTime(10_000);
+      expect(reads - ticking, 'no ticks while hidden').toBe(0);
+      setShown(true);
+      expect(reads - ticking, 'one read on showing').toBe(1);
+      vi.advanceTimersByTime(1000);
+      expect(reads - ticking).toBe(2);
+    } finally { dispose(); host.remove(); vi.useRealTimers(); }
+  });
+
   it('keeps an authorized system notice visible in a closed zero-step process header', () => {
     const host = document.createElement('div');
     host.style.width = '320px';
@@ -70,22 +186,28 @@ describe('agent-centered conversation bubbles', () => {
         expect(row.dataset.side).toBe(role === 'assistant' ? 'left' : 'right');
         expect(Math.abs(row.getBoundingClientRect().height - messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
         const bubble = row.querySelector<HTMLElement>('[data-user-card]')!;
-        const name = row.querySelector<HTMLElement>('span[title]')!;
-        // Explicit native and IM quotes share the existing header on either side.
+        const name = row.querySelector<HTMLElement>('span[title]');
+        // Explicit native and IM quotes keep one place on either side: the header, or the bubble's corner when there is no name.
         expect(row.querySelectorAll('[data-slot="conversation-quote"]')).toHaveLength(1);
         expect(row.textContent).not.toContain('你好↵');
-        expect(bubble.contains(name)).toBe(false);
-        // 时间、复制(、编辑)那一行在气泡下面占着位置,鼠标停上去才显出来(设计稿 `.acts{opacity:0}`,owner 10-28)。
         const actions = row.querySelector<HTMLElement>('[data-user-message-actions]')!;
         expect(actions.querySelectorAll('time')).toHaveLength(1);
-        expect(getComputedStyle(actions.querySelector('button')!).opacity).toBe('0');
         expect(actions.getBoundingClientRect().top).toBeGreaterThanOrEqual(bubble.getBoundingClientRect().bottom - 1);
         if (role === 'assistant') {
           expect(Math.abs(bubble.getBoundingClientRect().left - row.getBoundingClientRect().left)).toBeLessThanOrEqual(1);
-          expect(name.textContent).toBe('Codex 11');
+          expect(bubble.contains(name)).toBe(false);
+          expect(name!.textContent).toBe('Codex 11');
+          // 时间、复制那一行在气泡下面占着位置,鼠标停上去才显出来(设计稿 `.acts{opacity:0}`,owner 10-28)。
+          // At rest: no pointer is over the page when a test starts (tests/support/browser-pointer-reset.ts).
+          const copy = actions.querySelector('button')!;
+          expect(getComputedStyle(copy).opacity).toBe('0');
         } else {
           expect(Math.abs(bubble.getBoundingClientRect().right - row.getBoundingClientRect().right)).toBeLessThanOrEqual(1);
-          expect(name.textContent).toBe('刘威');
+          // What the reader typed here carries no name row (owner 2026-11-07); its quote sits in the bubble's bottom-right
+          // corner, as a chat bubble's reply mark does (owner 2026-12-01).
+          expect(name).toBeNull();
+          expect(actions.querySelector('[data-slot="conversation-quote"]')).toBeNull();
+          expect(bubble.querySelector('[data-bubble-reply-mark] [data-slot="conversation-quote"]')).not.toBeNull();
         }
       } finally { view.dispose(); }
     }
@@ -146,6 +268,26 @@ describe('agent-centered conversation bubbles', () => {
       expect(Math.abs(body.host.getBoundingClientRect().height - messageUnitDef.measure(body.item, body.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
     } finally { body.dispose(); }
   });
+  // A long agent name and a live process both want the head line. They lay out like flex items with flex-wrap: one line
+  // when both fit (600px); otherwise the name keeps its line whole and the process row moves below it (phone widths).
+  // Before, the process took its whole unwrapped width first and the name kept two or three characters.
+  it.each([[320, true], [390, true], [600, false]] as const)('keeps a long name whole at %spx next to a live process (process below: %s), at the measured height', async (width, below) => {
+    const name = 'Apps 详情页去掉右栏（审核卡片与评论入口）';
+    const head = await mount({ kind: 'message', id: 'share:head', role: 'assistant', text: '', at: 1000,
+      conversationProcess: { id: 'share:process', steps: 15, live: true, startedAt: Date.now() - 204_000 }, conversationPart: 'head' },
+    width, { conversationAgentName: () => name });
+    try {
+      const label = head.host.querySelector<HTMLElement>('span[title]')!;
+      expect(label.title).toBe(name);
+      expect(label.scrollWidth, 'the whole name is shown').toBeLessThanOrEqual(label.clientWidth);
+      const process = head.host.querySelector<HTMLElement>('[data-conversation-process]')!.getBoundingClientRect();
+      const nameBox = label.getBoundingClientRect();
+      if (below) expect(process.top).toBeGreaterThanOrEqual(nameBox.bottom - 0.5);
+      else expect(Math.abs((process.top + process.height / 2) - (nameBox.top + nameBox.height / 2))).toBeLessThanOrEqual(1);
+      expect(process.right).toBeLessThanOrEqual(head.host.getBoundingClientRect().right + 0.5);
+      expect(head.host.offsetHeight).toBe(messageUnitDef.measure(head.item, head.ctx, messageUnitDef.vars!));
+    } finally { head.dispose(); }
+  });
   it('shows the incoming sender only, without the quote, delivery chrome or avatars', async () => {
     const view = await mount({ kind: 'message', id: 'delivery', role: 'user', text: '<gugu_delivery route="chat" from="天天" from_id="user:other" chat="group" msg="msg:incoming"><reply_to msg="msg:sent" from_id="user:subject"><![CDATA[天天，你好。]]></reply_to><![CDATA[你好，我在。]]></gugu_delivery>' });
     try {
@@ -169,6 +311,39 @@ describe('agent-centered conversation bubbles', () => {
     } finally { view.dispose(); }
   });
 
+  it('keeps both delivery rows and the open quote when the second reply changes', async () => {
+    const first = '<gugu_delivery route="chat" from="A" from_id="user:a" msg="msg:first"><![CDATA[first body]]></gugu_delivery>';
+    const second = '<gugu_delivery route="chat" from="B" from_id="user:b" msg="msg:second"><reply_to msg="msg:older" from="Other" from_id="user:other"><![CDATA[old preview]]></reply_to><![CDATA[second body]]></gugu_delivery>';
+    const message = { kind: 'message', id: 'batch', role: 'user', text: first + '\n' + second } as const;
+    const reveal = vi.fn();
+    const view = await mount(message, 320, { onConversationReply: reveal });
+    try {
+      const rows = () => view.host.querySelectorAll('[data-agent-conversation-message]');
+      const [a, b] = rows();
+      const arrow = b!.querySelector<HTMLButtonElement>('[data-slot="conversation-quote"]')!;
+      arrow.focus();
+      const preview = () => document.querySelector('[data-slot="conversation-quote-preview"]')?.textContent;
+      expect(preview()).toContain('old preview');
+      const next = { ...message, text: message.text.replace('old preview', 'new preview').replace('second body', 'updated body') };
+      view.update(next);
+      expect(rows()[0]).toBe(a);
+      expect(rows()[1]).toBe(b);
+      expect(b!.textContent).toContain('updated body');
+      expect(document.activeElement).toBe(arrow);
+      expect(preview()).toContain('new preview');
+      expect(Math.abs(view.host.offsetHeight - messageUnitDef.measure(normalizeMessage(next), view.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
+      view.update({ ...message, text: next.text.replace('from="B" from_id="user:b"', 'from="C" from_id="user:c"').replace('msg:older', 'msg:other') });
+      expect(rows()[1]!.querySelector('span[title]')?.textContent).toBe('C');
+      rows()[1]!.querySelector<HTMLButtonElement>('[data-slot="conversation-quote"]')!.click();
+      expect(reveal).toHaveBeenCalledExactlyOnceWith('other');
+      view.update({ ...message, text: first });
+      expect(rows()).toHaveLength(1);
+      expect(rows()[0]!.textContent).toContain('first body');
+      expect(view.host.querySelector('[data-slot="conversation-quote"]')).toBeNull();
+      expect(preview()).toBeUndefined();
+    } finally { view.dispose(); }
+  });
+
   it('keeps each batched message reference attached to its own explicit reply', async () => {
     const reveal = vi.fn();
     const raw = '<gugu_delivery route="chat" from="Peer" from_id="user:peer" msg="msg:first"><![CDATA[first message]]></gugu_delivery>\n'
@@ -181,7 +356,7 @@ describe('agent-centered conversation bubbles', () => {
       const arrow = rows[1]!.querySelector<HTMLButtonElement>('[data-slot="conversation-quote"]')!;
       expect(arrow.textContent).toBe('');
       arrow.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
-      expect(document.querySelector('[data-slot="conversation-quote-preview"]')?.textContent).toBe('Other：original message');
+      expect(document.querySelector('[data-slot="conversation-quote-preview"]')?.textContent).toBe('Other\noriginal message');
       arrow.click(); expect(reveal).toHaveBeenCalledExactlyOnceWith('older');
       expect(Math.abs(view.host.getBoundingClientRect().height - messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
     } finally { view.dispose(); }
@@ -209,7 +384,7 @@ describe('agent-centered conversation bubbles', () => {
   it('writes the step count after the duration on the process line', async () => {
     const view = await mount({ kind: 'message', id: 'counted', role: 'assistant', text: '好了', conversationProcess: { id: 'counted:process', startedAt: 1000, endedAt: 75000, steps: 10 } });
     try {
-      expect(view.host.querySelector('[data-conversation-process]')?.textContent).toBe('1m14s · 10 steps›');
+      expect(view.host.querySelector('[data-conversation-process]')?.textContent).toBe('1m14s, 10 steps›');
     } finally { view.dispose(); }
   });
   it('keeps a zero-body process clock without a disclosure arrow or action', async () => {
@@ -234,21 +409,6 @@ describe('agent-centered conversation bubbles', () => {
     } finally { view.dispose(); }
   });
 
-  it('shows a live timer above the reply and keeps the process expanded', async () => {
-    const view = await mount({ kind: 'message', id: 'live', role: 'assistant', text: '我查一下今天的天气。',
-      conversationProcess: { id: 'live:process', live: true, startedAt: Date.now() - 5000 } });
-    try {
-      const button = view.host.querySelector<HTMLButtonElement>('[data-conversation-process]')!;
-      expect(button.getAttribute('aria-expanded')).toBe('true');
-      expect(button.textContent).toMatch(/[5-9]s/);
-      const before = button.textContent;
-      await new Promise(resolve => setTimeout(resolve, 1100));
-      expect(button.textContent).not.toBe(before);
-      expect(view.host.textContent).not.toContain('已处理');
-      expect(Math.abs(view.host.getBoundingClientRect().height - messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
-    } finally { view.dispose(); }
-  });
-
   it('updates the existing bubble in place while keeping its name and brain control', async () => {
     const initial: ChatMessage = { kind: 'message', id: 'stable-reply', role: 'assistant', text: '我现在去查一查。', streaming: true,
       conversationProcess: { id: 'weather:process', live: true, startedAt: Date.now() - 5000 } };
@@ -270,11 +430,11 @@ describe('agent-centered conversation bubbles', () => {
   });
 
   it('shows only the nickname for the owner of an incoming group delivery', async () => {
-    const view = await mount({ kind: 'message', id: 'own-delivery', role: 'user', text: '<gugu_delivery route="chat" from="刘威 (咕咕号 111179)" from_id="user:owner" msg="msg:hello"><![CDATA[你好]]></gugu_delivery>' });
+    const view = await mount({ kind: 'message', id: 'own-delivery', role: 'user', text: '<gugu_delivery route="chat" from="刘威 (gugu:111179)" from_id="user:owner" msg="msg:hello"><![CDATA[你好]]></gugu_delivery>' });
     try {
       expect(view.host.querySelector('span[title]')?.textContent).toBe('刘威');
       expect(view.host.textContent).not.toContain('111179');
-      expect(view.host.textContent).not.toContain('咕咕号');
+      expect(view.host.textContent).not.toContain('gugu:');
     } finally { view.dispose(); }
   });
 
@@ -311,9 +471,9 @@ describe('agent-centered conversation bubbles', () => {
   });
 
   it.each([
-    [{ from: 'Peer' }, 'Peer：original words'],
-    [{ fromId: 'user:owner' }, '刘威：original words'],
-    [{ self: true }, 'Codex 11：original words'],
+    [{ from: 'Peer' }, 'Peer\noriginal words'],
+    [{ fromId: 'user:owner' }, '刘威\noriginal words'],
+    [{ self: true }, 'Codex 11\noriginal words'],
   ] as const)('uses known source identity %j for an explicit quote', async (identity, expected) => {
     const view = await mount({ kind: 'message', id: 'reply', role: 'assistant', text: 'answer',
       sentReplyTo: 'source', conversationReply: { itemId: 'source', text: 'original words', ...identity } }, 600, { onConversationReply: () => {} });
@@ -403,7 +563,9 @@ describe('agent-centered conversation bubbles', () => {
       // 整行和「发到」都常亮(MBP 验收 10-28:之前整行被原气泡的 hover 规则藏了,「发到」跟着看不见)。
       expect(getComputedStyle(actions).opacity).toBe('1');
       expect(getComputedStyle(note).opacity).toBe('1');
-      expect(getComputedStyle(actions.querySelector('button')!).opacity).toBe('0');
+      // Hidden at rest: no pointer is over the page when a test starts (tests/support/browser-pointer-reset.ts).
+      const copy = actions.querySelector('button')!;
+      expect(getComputedStyle(copy).opacity).toBe('0');
       expect(Math.abs(view.host.getBoundingClientRect().height - messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
     } finally { view.dispose(); }
   });
@@ -459,7 +621,7 @@ describe('conversation density', () => {
       body.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
       expect(document.querySelector('[data-slot="conversation-quote-preview"]')).toBeNull();
       quote.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
-      expect(document.querySelector('[data-slot="conversation-quote-preview"]')?.textContent).toBe('Cleo：原始私聊');
+      expect(document.querySelector('[data-slot="conversation-quote-preview"]')?.textContent).toBe('Cleo\n原始私聊');
       expect(row.getBoundingClientRect().height).toBe(height);
       expect(quote.getBoundingClientRect().left).toBe(before.left);
       expect(document.elementFromPoint(before.left + before.width / 2, before.top + before.height / 2)?.closest('[data-slot="conversation-quote"]')).toBe(quote);
@@ -475,8 +637,8 @@ describe('conversation density', () => {
       quote.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true })); quote.click();
       expect(reveal).not.toHaveBeenCalled();
       const preview = document.querySelector<HTMLDivElement>('[data-slot="conversation-quote-preview"]')!;
-      expect(preview.textContent).toBe('Peer：触摸原文');
-      preview.querySelector('button')!.click(); expect(reveal).toHaveBeenCalledExactlyOnceWith('source');
+      expect(preview.textContent).toBe('Peer\n触摸原文');
+      preview.querySelector<HTMLElement>('[data-slot="conversation-quote-preview-content"]')!.click(); expect(reveal).toHaveBeenCalledExactlyOnceWith('source');
     } finally { view.dispose(); }
   });
   it('truncates long destinations inside each bubble and mounts the existing host tooltip with full text', async () => {
@@ -502,37 +664,39 @@ describe('conversation density', () => {
 it.each([320, 600])('paints a sent file as the existing left-side attachment card, opens its canonical link and measures it at width %s', async width => {
   const onOpenLink = vi.fn();
   const view = await mount({ kind: 'message', id: 'file:sent:receipt', role: 'assistant', text: 'proof.txt',
-    sentAttachment: { messageId: 'receipt', name: 'proof.txt', href: 'gugu-file://proof?v=2' } }, width, { onOpenLink });
+    sentAttachment: { messageId: 'receipt', name: 'proof.txt', href: 'gugu-file://proof' } }, width, { onOpenLink });
   try {
     const row = view.host.querySelector<HTMLElement>('[data-agent-conversation-message]')!;
     const card = row.querySelector<HTMLButtonElement>('[data-attachment-chip]')!;
     expect(row.dataset.side).toBe('left');
     expect(card.dataset.kind).toBe('file');
-    expect(card.textContent).toBe('proof.txt');
+    expect(card.querySelector('.gg-file-row-name')?.textContent).toBe('proof.txt');
     expect(row.querySelector('[data-user-card]'), 'an attachment-only send has no empty text bubble').toBeNull();
     expect(Math.abs(row.getBoundingClientRect().height - messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
     card.click();
-    expect(onOpenLink).toHaveBeenCalledWith('gugu-file://proof?v=2');
+    expect(onOpenLink).toHaveBeenCalledWith('gugu-file://proof');
   } finally { view.dispose(); }
 });
 
 it.each([320, 600])('renders an injected original image instead of local-path instructions at width %s', async width => {
   const messageId = '11111111-2222-4333-8444-555555555555';
-  const raw: ChatMessage = { kind: 'message', id: 'original-image', role: 'user', text: `<gugu_delivery route="chat" from="Owner" from_id="user:owner" msg="msg:${messageId}" chat="chat" chat_kind="dm"><![CDATA[Look at this\n[Folder file gugu-file://proof?v=2 — instructions]\n[Image attached at local path: /private/agent/image.png]]]></gugu_delivery>` };
-  const original = { text: 'Look at this', attachments: [{ id: `gugu-message-file://${messageId}`, name: 'original.png', kind: 'image' as const, href: 'gugu-file://proof?v=2' }] };
+  const raw: ChatMessage = { kind: 'message', id: 'original-image', role: 'user', text: `<gugu_delivery route="chat" from="Owner" from_id="user:owner" msg="msg:${messageId}" chat="chat" chat_kind="dm"><![CDATA[Look at this\n[Folder file gugu-file://proof — instructions]\n[Image attached at local path: /private/agent/image.png]]]></gugu_delivery>` };
+  const original = { text: 'Look at this', attachments: [{ id: `gugu-message-file://${messageId}`, name: 'original.png', kind: 'image' as const, href: 'gugu-file://proof' }] };
   const resolveAttachment = vi.fn(async () => 'data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=');
-  const onOpenLink = vi.fn();
-  const view = await mount(normalizeMessage(raw, () => original), width, { resolveAttachment, onOpenLink });
+  const onOpenLink = vi.fn(), onViewAttachment = vi.fn();
+  const view = await mount(normalizeMessage(raw, () => original), width, { resolveAttachment, onOpenLink, onViewAttachment });
   try {
     await expect.poll(() => view.host.querySelector('[data-attachment-chip] img')?.getAttribute('src')).toContain('data:image/gif');
     const card = view.host.querySelector<HTMLButtonElement>('[data-attachment-chip]')!;
     expect(card.dataset.kind).toBe('image');
-    expect(card.textContent).toBe('original.png');
+    expect(card.title).toBe('original.png');
     expect(view.host.textContent).toContain('Look at this');
     expect(view.host.textContent).not.toContain('/private/agent');
     expect(view.host.textContent).not.toContain('Folder file');
     expect(Math.abs(view.host.getBoundingClientRect().height - messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
-    card.click(); expect(onOpenLink).toHaveBeenCalledWith('gugu-file://proof?v=2');
+    // A picture opens in the viewer out of the thumbnail drawn here, not by following its link.
+    card.click(); expect(onViewAttachment).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ thumb: card.querySelector('img') }));
+    expect(onOpenLink).not.toHaveBeenCalled();
     expect(raw.text).toContain('/private/agent');
   } finally { view.dispose(); }
 
@@ -556,7 +720,7 @@ it('reviewer: a collapsed adjacent quote does not leave an empty repeated-speake
 
 it('reviewer: a sent file without a caption retains exactly one destination', async () => {
   const view = await mount({ kind: 'message', id: 'file:sent:receipt', role: 'assistant', text: 'proof.txt', conversationPart: 'body',
-    sentAttachment: { messageId: 'receipt', name: 'proof.txt', href: 'gugu-file://proof?v=2' },
+    sentAttachment: { messageId: 'receipt', name: 'proof.txt', href: 'gugu-file://proof' },
     sentTo: { kind: 'chat', conversationId: null, threadRootId: null, whisper: false, peer: '验收群' } });
   try {
     expect(view.host.querySelector('[data-attachment-chip]')).not.toBeNull();
@@ -576,7 +740,7 @@ it.each([220, 320, 600])('puts a repeated speaker message reference before its p
     const quote = view.host.querySelector<HTMLButtonElement>('[data-slot="conversation-quote"]')!;
     const process = view.host.querySelector<HTMLElement>('[data-conversation-process]')!;
     expect(quote.textContent).toBe(''); expect(view.host.textContent).not.toContain('旧消息');
-    expect(view.host.querySelector('[data-slot="conversation-reference-separator"]')?.textContent).toBe('·');
+    expect(view.host.querySelector('[data-slot="conversation-reference-separator"]')?.textContent).toBe(' ');
     expect(quote.getBoundingClientRect().right).toBeLessThan(process.getBoundingClientRect().left);
     expect(process.getBoundingClientRect().right).toBeLessThanOrEqual(view.host.getBoundingClientRect().right + 1);
     expect(Math.abs(view.host.getBoundingClientRect().height - messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
@@ -587,7 +751,7 @@ it.each([
   ['file', undefined], ['image', undefined], ['file', '文件说明'], ['image', '图片说明'],
 ] as const)('keeps one destination and measured geometry for a sent %s with caption %s', async (kind, caption) => {
   const view = await mount({ kind: 'message', id: `attachment:sent:${kind}`, role: 'assistant', text: 'proof', conversationPart: 'body',
-    sentAttachment: { messageId: 'receipt', kind, name: kind === 'image' ? 'proof.png' : 'proof.txt', href: 'gugu-file://proof?v=2', caption },
+    sentAttachment: { messageId: 'receipt', kind, name: kind === 'image' ? 'proof.png' : 'proof.txt', href: 'gugu-file://proof', caption },
     sentTo: { kind: 'chat', conversationId: null, threadRootId: null, whisper: false, peer: '很长的目标群名'.repeat(20) } }, 220);
   try {
     expect(view.host.querySelectorAll('[data-attachment-chip]')).toHaveLength(1);
@@ -650,7 +814,7 @@ it.each([188, 220, 320, 390, 600])('destination prefix stays visible and capped 
   } finally { view.dispose(); }
 });
 
-it.each([188, 220, 320, 600])('keeps a repeated speaker reference in the existing time footer at width %s', async width => {
+it.each([188, 220, 320, 600])('keeps a repeated speaker reference in the bubble corner at width %s', async width => {
   for (const source of ['delivery', 'tool', 'native-input'] as const) {
     const reveal = vi.fn(), target = source === 'native-input' ? 'gugu-session://11111111-1111-4111-8111-111111111111?message=original' : 'original';
     const raw: ChatMessage = { kind: 'message', id: `repeat-${source}`, role: source === 'tool' ? 'assistant' : 'user', at: 1700000000000,
@@ -660,32 +824,86 @@ it.each([188, 220, 320, 600])('keeps a repeated speaker reference in the existin
     const view = await mount(raw, width, { onConversationReply: reveal });
     const plain = await mount({ ...raw, conversationReply: undefined, sentReplyTo: undefined }, width);
     try {
-      const row = view.host.querySelector<HTMLElement>('[data-agent-conversation-message]')!, footer = row.querySelector<HTMLElement>('[data-user-message-actions]')!;
-      const reference = footer.querySelector<HTMLElement>('[data-slot="conversation-reference"]')!, arrow = reference.querySelector<HTMLButtonElement>('button')!;
+      const row = view.host.querySelector<HTMLElement>('[data-agent-conversation-message]')!, bubble = row.querySelector<HTMLElement>('[data-user-card]')!;
+      const reference = bubble.querySelector<HTMLElement>('[data-bubble-reply-mark] [data-slot="conversation-reference"]')!, arrow = reference.querySelector<HTMLButtonElement>('button')!;
       expect(row.querySelectorAll('[data-slot="conversation-reference"]')).toHaveLength(1);
       expect(reference).not.toBeNull(); expect(arrow.textContent).toBe('');
       expect(getComputedStyle(reference).opacity).toBe('1'); expect(getComputedStyle(reference).pointerEvents).toBe('auto');
-      const box = arrow.getBoundingClientRect(), time = footer.querySelector('time')!.getBoundingClientRect();
-      expect(box.top).toBeGreaterThanOrEqual(footer.getBoundingClientRect().top - 1);
-      expect(box.bottom).toBeLessThanOrEqual(footer.getBoundingClientRect().bottom + 1);
-      expect(Math.abs((box.top + box.bottom) / 2 - (time.top + time.bottom) / 2)).toBeLessThanOrEqual(1);
+      // In the bubble's bottom-right corner, on the last line's free end: a short message keeps its height.
+      const box = arrow.getBoundingClientRect(), card = bubble.getBoundingClientRect();
+      expect(box.right).toBeLessThanOrEqual(card.right); expect(card.right - box.right).toBeLessThanOrEqual(16);
+      expect(box.bottom).toBeLessThanOrEqual(card.bottom); expect(card.bottom - box.bottom).toBeLessThanOrEqual(16);
       expect(row.getBoundingClientRect().height).toBe(plain.host.firstElementChild!.getBoundingClientRect().height);
       expect(Math.abs(row.getBoundingClientRect().height - messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
       expect(row.textContent).not.toContain('Exact original');
       row.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
       expect(document.querySelector('[data-slot="conversation-quote-preview"]')).toBeNull();
       arrow.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
-      expect(document.querySelector('[data-slot="conversation-quote-preview"]')?.textContent).toBe('Other：Exact original');
+      expect(document.querySelector('[data-slot="conversation-quote-preview"]')?.textContent).toBe('Other\nExact original');
       arrow.click(); expect(reveal).toHaveBeenCalledExactlyOnceWith(target);
       reference.dispatchEvent(new PointerEvent('pointerleave'));
       arrow.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true })); arrow.click();
       expect(reveal).toHaveBeenCalledTimes(1);
-      document.querySelector<HTMLButtonElement>('[data-slot="conversation-quote-preview"] button')!.click();
+      document.querySelector<HTMLElement>('[data-slot="conversation-quote-preview-content"]')!.click();
       expect(reveal).toHaveBeenCalledTimes(2); expect(reveal).toHaveBeenLastCalledWith(target);
     } finally { view.dispose(); plain.dispose(); }
   }
 });
-it('mounts one host source control and cleans it when the reference moves from name to footer', async () => {
+it.each([188, 220, 320, 600])('keeps the bubble reply mark clear of the words and the measured height at width %s', async width => {
+  const texts = ['ok', '一二三四五六七八九十'.repeat(3), 'a line that runs long enough to reach the end of the bubble '.repeat(3), 'first\n\nsecond paragraph', 'see:\n\n```\ncode()\n```'];
+  for (const [index, text] of texts.entries()) {
+    const target = 'gugu-session://11111111-1111-4111-8111-111111111111?message=original';
+    const view = await mount({ kind: 'message', id: `mark-${index}`, role: 'user', at: 1700000000000, text, conversationPreviousSpeaker: '$owner',
+      conversationReply: { itemId: target, text: 'Original', from: 'Other' } }, width, { onConversationReply: () => {} });
+    try {
+      const row = view.host.querySelector<HTMLElement>('[data-agent-conversation-message]')!;
+      expect(Math.abs(row.getBoundingClientRect().height - messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
+      const mark = row.querySelector<HTMLElement>('[data-bubble-reply-mark] [data-slot="conversation-quote"]')!.getBoundingClientRect();
+      // Short of the fold threshold (a folded bubble keeps the mark in its corner, over the fade).
+      expect(row.querySelector('[data-user-card-expandable]')).toBeNull();
+      // The words' own line boxes (text nodes), not the blocks around them, which span the bubble's width.
+      const walker = document.createTreeWalker(row.querySelector<HTMLElement>('[data-conversation-text]')!, NodeFilter.SHOW_TEXT);
+      const lines: DOMRect[] = [];
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const range = document.createRange(); range.selectNodeContents(node);
+        lines.push(...Array.from(range.getClientRects()).filter(rect => rect.width > 0 && rect.height > 0));
+      }
+      expect(lines.length).toBeGreaterThan(0);
+      for (const line of lines) {
+        const apart = line.right <= mark.left + 0.5 || line.left >= mark.right - 0.5 || line.bottom <= mark.top + 0.5 || line.top >= mark.bottom - 0.5;
+        expect(apart, `${JSON.stringify(text)}: the mark overlaps the words`).toBe(true);
+      }
+    } finally { view.dispose(); }
+  }
+});
+it('keeps the reply mark in a folded bubble\'s corner, above its fade', async () => {
+  const target = 'gugu-session://11111111-1111-4111-8111-111111111111?message=original';
+  const view = await mount({ kind: 'message', id: 'mark-folded', role: 'user', at: 1700000000000, text: '这是一条很长的消息，用来验证折叠。\n\n'.repeat(30),
+    conversationPreviousSpeaker: '$owner', conversationReply: { itemId: target, text: 'Original', from: 'Other' } }, 320, { onConversationReply: () => {} });
+  try {
+    const row = view.host.querySelector<HTMLElement>('[data-agent-conversation-message]')!;
+    expect(row.querySelector('[data-user-card-expandable]')).not.toBeNull();
+    expect(Math.abs(row.getBoundingClientRect().height - messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
+    const card = row.querySelector<HTMLElement>('[data-user-card]')!.getBoundingClientRect();
+    const arrow = row.querySelector<HTMLElement>('[data-bubble-reply-mark] [data-slot="conversation-quote"]')!, mark = arrow.getBoundingClientRect();
+    expect(mark.right).toBeLessThanOrEqual(card.right); expect(mark.bottom).toBeLessThanOrEqual(card.bottom);
+    expect(card.bottom - mark.bottom).toBeLessThanOrEqual(16);
+    expect(document.elementFromPoint(mark.left + mark.width / 2, mark.top + mark.height / 2)?.closest('[data-slot="conversation-quote"]')).toBe(arrow);
+  } finally { view.dispose(); }
+});
+it('binds the message menu to the file strip of a message of files alone', async () => {
+  const mountMenu = vi.fn(() => undefined);
+  const view = await mount({ kind: 'message', id: 'files-alone', role: 'user', text: '', at: 1700000000000, conversationPreviousSpeaker: '$owner',
+    attachments: [{ id: 'a', name: 'picture.png', kind: 'image' }] }, 600, { onMessageTextMount: mountMenu });
+  try {
+    expect(view.host.querySelector('[data-user-card]')).toBeNull();
+    const strip = view.host.querySelector<HTMLElement>('.gg-file-rows')!;
+    expect(mountMenu).toHaveBeenCalled();
+    const target = (mountMenu.mock.calls.at(-1) as unknown as [{ root: HTMLElement; menuRoot?: HTMLElement }])[0];
+    expect(target.root).toBe(strip); expect(target.menuRoot).toBe(strip); expect(target.root.isConnected).toBe(true);
+  } finally { view.dispose(); }
+});
+it('mounts one host source control and cleans it when the reference moves from name to bubble', async () => {
   const cleanup = vi.fn(), mountSource = vi.fn(() => cleanup);
   const raw: ChatMessage = { kind: 'message', id: 'host-reference', role: 'assistant', text: 'follow-up', at: 1700000000000,
     sentReplyTo: 'original', conversationReply: { itemId: 'original', text: 'Original', from: 'Other' } };
@@ -696,11 +914,11 @@ it('mounts one host source control and cleans it when the reference moves from n
     await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
     expect(cleanup).toHaveBeenCalledTimes(1); expect(mountSource).toHaveBeenCalledTimes(2);
     expect(view.host.querySelectorAll('[data-slot="conversation-reference"]')).toHaveLength(1);
-    expect(view.host.querySelector('[data-user-message-actions] [data-slot="conversation-reference"]')).not.toBeNull();
+    expect(view.host.querySelector('[data-user-card] [data-bubble-reply-mark] [data-slot="conversation-reference"]')).not.toBeNull();
   } finally { view.dispose(); }
   expect(cleanup).toHaveBeenCalledTimes(2);
 });
-it.each([188, 220, 320])('keeps a completed duration and step count on one line before truncating the sender at width %s', async width => {
+it.each([188, 220, 320])('keeps a completed duration and step count on one line below a sender that does not fit beside it, at width %s', async width => {
   const view = await mount({ kind: 'message', id: 'compact-process', role: 'assistant', text: '', conversationPart: 'head',
     conversationProcess: { id: 'compact-process:work', startedAt: 0, endedAt: 6000, steps: 1 },
     sentReplyTo: 'source', conversationReply: { itemId: 'source', text: 'Original' } }, width, { conversationAgentName: () => 'Claude 1 with a deliberately long sender name' });
@@ -708,14 +926,15 @@ it.each([188, 220, 320])('keeps a completed duration and step count on one line 
     const row = view.host.querySelector<HTMLElement>('[data-agent-conversation-message]')!, header = row.firstElementChild as HTMLElement;
     const process = header.querySelector<HTMLElement>('[data-conversation-process]')!;
     expect(process.getBoundingClientRect().height, 'time and steps are an atomic line').toBe(22);
-    expect(header.getBoundingClientRect().height).toBe(28);
-    expect(process.textContent).toContain('6s · 1 step');
+    expect(view.host.offsetHeight).toBe(messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!));
+    expect(process.getBoundingClientRect().top, 'the process line wraps below the name').toBeGreaterThanOrEqual(header.querySelector<HTMLElement>('[title]')!.getBoundingClientRect().bottom - 0.5);
+    expect(process.textContent).toContain('6s, 1 step');
     expect(process.getBoundingClientRect().right).toBeLessThanOrEqual(row.getBoundingClientRect().right + 1);
     assertVisiblePrefix(header.querySelector<HTMLElement>('[title]')!, header);
   } finally { view.dispose(); }
 });
 
-it.each([390, 600])('reserves background controls beside duration before truncating a long name at width %s', async width => {
+it.each([390, 600])('keeps background controls beside the duration, on the line below a name too long to share it, at width %s', async width => {
   const view = await mount({ kind: 'message', id: 'review-background', role: 'assistant', text: '', conversationPart: 'head',
     conversationProcess: { id: 'review-background:work', startedAt: 0, endedAt: 6000, steps: 1 }, sentReplyTo: 'source', conversationReply: { itemId: 'source', text: 'Original' } },
     width, { conversationAgentName: () => 'Claude 1 with a deliberately long sender name '.repeat(3) }, undefined,
@@ -723,9 +942,28 @@ it.each([390, 600])('reserves background controls beside duration before truncat
   try {
     const process = view.host.querySelector<HTMLElement>('[data-conversation-process]')!.getBoundingClientRect();
     const bg = view.host.querySelector<HTMLElement>('[data-slot="background-tasks-pill"]')!.getBoundingClientRect();
-    expect(Math.abs((process.top + process.bottom) / 2 - (bg.top + bg.bottom) / 2), 'background metadata keeps its existing row before the sender takes remaining width').toBeLessThanOrEqual(1);
-    expect(view.host.getBoundingClientRect().height).toBe(28);
+    expect(Math.abs((process.top + process.bottom) / 2 - (bg.top + bg.bottom) / 2), 'background metadata keeps the process line').toBeLessThanOrEqual(1);
+    expect(process.top, 'the process line wraps below the name').toBeGreaterThanOrEqual(view.host.querySelector<HTMLElement>('[title]')!.getBoundingClientRect().bottom - 0.5);
     expect(bg.right).toBeLessThanOrEqual(view.host.getBoundingClientRect().right + 1);
+    expect(view.host.offsetHeight).toBe(messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!));
+  } finally { view.dispose(); }
+});
+
+it.each([300, 360, 390, 430])('keeps the background pill on one line when it renders a hair wider than it measured, at width %s', async width => {
+  const view = await mount({ kind: 'message', id: 'wider-background', role: 'assistant', text: '', conversationPart: 'head', conversationPreviousSpeaker: '$agent',
+    conversationProcess: { id: 'wider-background:work', live: true, startedAt: Date.now() - 4000, steps: 1 } }, width, {}, undefined,
+    { background: { ownerId: 'wider-background', expanded: false, commands: [], subagents: [{ id: 's', launchToolCallId: 'launch', name: 'Look into it', completedSteps: 0, calls: [], elapsedMs: 4000 }] } });
+  try {
+    // Another font or pixel ratio can paint every glyph a little wider than the canvas measured it; the measure knows nothing of letter-spacing.
+    const wider = document.createElement('style');
+    wider.textContent = '[data-slot="background-tasks-pill"] { letter-spacing: 0.02px; }';
+    view.host.append(wider);
+    const process = view.host.querySelector<HTMLElement>('[data-conversation-process]')!.getBoundingClientRect();
+    const pill = view.host.querySelector<HTMLElement>('[data-slot="background-tasks-pill"]')!;
+    const text = pill.firstElementChild!.getBoundingClientRect();
+    expect(text.height, 'the label is one line').toBe(22);
+    expect(Math.min(process.bottom, text.bottom) - Math.max(process.top, text.top) > 0 && Math.min(process.right, text.right) - Math.max(process.left, text.left) > 0,
+      'the label does not sit on the process header').toBe(false);
     expect(Math.abs(view.host.getBoundingClientRect().height - messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
   } finally { view.dispose(); }
 });

@@ -32,13 +32,3 @@ export function replaceLiveWithOfflineForSession(sessionId: string): boolean {
 export function unregisterLocalSessionDelivery(sessionId: string): void {
   bridge?.unregisterSession(sessionId)
 }
-
-export function recordLocalSessionDeliveryFailureForTest(entry: {
-  sessionId: string
-  providerId: string
-  messageId: string
-  text: string
-  error: string
-}): void {
-  bridge?.recordDeliveryFailure?.(entry)
-}

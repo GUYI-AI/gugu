@@ -1,9 +1,9 @@
+// @vitest-environment jsdom
 import type { ReactElement } from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentIconAsset } from '@shared/core/agents/agent-payload';
-import { AGENT_ICONS_QUERY_KEY } from '../stores/use-agents';
 import { AgentIcon } from './agent-icon';
 
 // 图标读的是主题真值那份存储(host-theme;ThemeProvider 读的也是它),不经会话页的 ThemeContext。
@@ -13,10 +13,10 @@ vi.mock('@renderer/lib/theme/host-theme', async (importOriginal) => ({
   subscribeToHostTheme: () => () => {},
 }));
 
-// 图标表经 `agents.listIcons` 从主进程来(useAgentIcons);这里直接放进 query 缓存,❌ 起 RPC。
+// 图标表随页面打包(agentIconOf 查 `@gugu/session-plugins/agent-icons`);这里换成两枚样本。
 // 两枚样本按行为命名,❌ 借真家的图:哪家有暗色原图、哪家靠反色,随插件的图改
 // (grok 就从「反色」换成了自带暗色原图,这个文件从前按 grok 判反色)。
-const ICONS: Record<string, AgentIconAsset> = {
+const ICONS = vi.hoisted((): Record<string, AgentIconAsset> => ({
   'invert-mark': {
     kind: 'svg',
     invertInDark: true,
@@ -26,13 +26,20 @@ const ICONS: Record<string, AgentIconAsset> = {
     kind: 'svg',
     variants: [{ minSize: 0, light: '<svg data-art="light"></svg>', dark: '<svg data-art="dark"></svg>' }],
   },
-};
+}));
+
+vi.mock('@gugu/session-plugins/agent-icons', () => ({ agentIcons: ICONS }));
 
 function render(node: ReactElement): string {
-  const client = new QueryClient();
-  client.setQueryData(AGENT_ICONS_QUERY_KEY, ICONS);
-  return renderToStaticMarkup(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
+  const container = document.createElement('div');
+  const root = createRoot(container);
+  act(() => root.render(node));
+  const html = container.innerHTML;
+  act(() => root.unmount());
+  return html;
 }
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe('AgentIcon', () => {
   it('renders nothing for an unknown agent id', () => {

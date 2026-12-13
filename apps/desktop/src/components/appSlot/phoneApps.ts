@@ -2,16 +2,19 @@ import { registerPlugin } from '@capacitor/core'
 import { readDisplayIdentities } from '../../lib/identityReadAdapter'
 import { rendererLogger } from '../../lib/log'
 import { redrawImage } from '../../lib/redrawImage'
-import { installedExtensionsStore } from '../../session/renderer/features/extensions/installed-extensions-store'
-import { askInShell, installConsentPrompt, type InstallConsentAsk } from '../../session/renderer/features/extensions/install-consent'
-import { extensionContentSecurityPolicy } from '../../session/shared/extensions/app-csp'
+import { base64ToBytes, bytesToBase64 } from '../../session/shared/lib/base64'
+import { installedApps, marketUpdates as marketUpdatesReplica, PHONE_HOST, type InstalledAppsList } from '../../session/renderer/features/apps/installed-apps'
+import { definePhoneStore, unwrap } from '../../session/renderer/features/apps/apps-api'
+import { askInShell, installConsentPrompt, type InstallConsentAsk } from '../../session/renderer/features/apps/install-consent'
+import { appContentSecurityPolicy } from '../../session/shared/extensions/app-csp'
 import { appDataTooLarge } from '../../session/shared/extensions/app-data'
 import { GUGU_PUBLISHER, publisherOf, type Publisher } from '../../session/shared/extensions/app-identity'
-import { appFrameChannel, appOrigin } from './appOrigin'
-import { ICON_PIXELS, fileIconKey, iconSizeRefusal, iconTypeRefusal } from '../../session/shared/extensions/app-icon'
-import { APP_RUNTIME_FORGET_PAGE, injectAppRuntime, RUNTIME_SCRIPT_TAG } from '../../session/shared/extensions/app-runtime-protocol'
+import { appFrameChannel, appOrigin, gateOrigin } from './appOrigin'
+import { APP_ICON_PIXELS, ICON_PIXELS, fileIconKey, iconSizeRefusal, iconTypeRefusal } from '../../session/shared/extensions/app-icon'
+import { APP_RUNTIME_FORGET_PAGE, APP_RUNTIME_GATE_PAGE, appRuntimeScriptTag, injectAppRuntime } from '../../session/shared/extensions/app-runtime-protocol'
 import {
   attachmentInstallPlan,
+  attachmentSheetSource,
   couldUpdateUnasked,
   grantableBy,
   PACKAGE_MESSAGE_SELECT,
@@ -26,16 +29,18 @@ import {
 import { archiveRefusal, bundleProblems, unpackedTooMuch, type BundleEntry } from '../../session/shared/extensions/bundle-checks'
 import { INSTALL_CONSENT_HUMAN_WINDOW_MS } from '../../session/shared/extensions/host-actions'
 import { agreeThenInstall, type InstallConsent } from '../../session/shared/extensions/install-consent-flow'
-import { extensionTabKind, safeParseExtensionManifest, type ExtensionManifest } from '../../session/shared/extensions/manifest'
+import { extensionTabKind, parseExtensionManifest, safeParseExtensionManifest, type ExtensionManifest } from '../../session/shared/extensions/manifest'
 import { PHONE_CAPABILITIES, requireAppPlatform } from '../../session/shared/extensions/app-platforms'
-import { BUNDLE_SKIP_NAMES, currentMarketHost, type MarketCodeSource, type MarketUpdatesSummary } from '../../session/shared/extensions/market'
+import { BUNDLE_SKIP_NAMES, currentMarketHost, isOfficialMarketSource, type MarketCodeSource, type MarketUpdatesSummary } from '../../session/shared/extensions/market'
 import { autoUpdatesFrom, pinsAutoUpdate } from '../../session/shared/extensions/market-entries'
+import type { AppsAutoUpdated } from '../../session/shared/extensions/marketEvents'
 import { installAsks } from '../../session/shared/extensions/upgrade'
-import { firstRunRecordSchema, isGuguOwnApp, type FirstRunRecord } from '../../session/shared/extensions/first-run'
+import { firstRunRecordSchema, type FirstRunRecord } from '../../session/shared/extensions/first-run'
 import { phoneMarket } from './phoneMarket'
-import feeds from '../../../electron/updateFeeds.json'
 
 declare const __APP_VERSION__: string
+/** The market's base URL, baked from electron/updateFeeds.json (`market`) by vite.config.mts and vitest.config.ts. */
+declare const __GUGU_MARKET_URL__: string
 
 const log = rendererLogger('app-slot/phone-apps')
 
@@ -52,8 +57,8 @@ export { PHONE_CAPABILITIES } from '../../session/shared/extensions/app-platform
  * phone does is keep the files: the shell's App store (GuguAppStorePlugin) holds each version under <id>@<version>, and
  * serves every App from an origin of its own (AppOrigins.java).
  *
- * What is installed is told to `installedExtensionsStore`, the store the desktop fills from main: the card, the group's
- * panel and 「用 X 打开」 read one store on both.
+ * What is installed is told to the `installedExtensions` replica (host `phone`), as the desktop's main fills `local`: the card, the group's
+ * panel and 「用 X 打开」 read one model on both.
  */
 
 interface AppStorePlugin {
@@ -62,6 +67,8 @@ interface AppStorePlugin {
   discard(args: { stage: string } | { dir: string }): Promise<void>
   list(): Promise<{ dirs: string[]; stages: number }>
   readText(args: { dir: string; path: string }): Promise<{ text: string }>
+  /** Any file of an installed version, as base64 (an icon, re-encoded by this page). */
+  read(args: { dir: string; path: string }): Promise<{ base64: string }>
   writeText(args: { dir: string; path: string; text: string }): Promise<void>
   readIndex(): Promise<{ json: string | null }>
   /**
@@ -77,6 +84,16 @@ interface AppStorePlugin {
 }
 const appStore = registerPlugin<AppStorePlugin>('GuguAppStore')
 
+/** What the phone tells of an App installed here (`phoneApps.installRecord`). */
+interface PhoneInstallRecord {
+  origin: 'attachment' | 'market'
+  marketSource: MarketCodeSource | null
+  manifestDigest: string
+  version: string
+  /** Not on the person's 「关闭」 list. */
+  enabled: boolean
+}
+
 /** An App installed from a chat or the market, as the index keeps it. */
 interface InstalledRecord {
   dir: string
@@ -85,6 +102,11 @@ interface InstalledRecord {
   origin?: 'attachment' | 'market'
   /** Who published it, as the server vouched when it was installed (摩擦单 F66). */
   publisher: Publisher
+  /**
+   * Where in the market its code was, as the market recorded it when this version was installed from there (none: from a
+   * chat, or installed before it was kept). Kept as the desktop's record.
+   */
+  marketSource?: MarketCodeSource
   sha256: string
   manifestDigest: string
   installedAt: string
@@ -94,6 +116,8 @@ interface InstalledRecord {
   pages: string[]
   /** Tab kind → the icon, and `fileIconKey` → a file icon (`fileIcons`): re-encoded by this page. */
   icons: Record<string, string>
+  /** The App's own icon (`icon`), re-encoded by this page at the desktop's size; absent: a record written before it was kept. */
+  appIcon?: string | null
 }
 
 /** What the shell serves an App from, and with which policy (read by AppOrigins.java). */
@@ -113,7 +137,7 @@ interface Index {
   firstRun?: FirstRunRecord
   /**
    * The Apps the person switched off (161 10-16: every App has its switch, as on the desktop): the desktop's
-   * `.disabled-extensions.json`, the same list read the same way (`installedExtensionsStore.isEnabled`) — not opened, not
+   * `.disabled-extensions.json`, the same list read the same way (`InstalledApps.isEnabled`) — not opened, not
    * offered for a file, not in a menu; its files, data and what it was allowed stay. Uninstalling takes it off the list:
    * a reinstall arrives switched on.
    */
@@ -138,6 +162,7 @@ async function readShipped(): Promise<ExtensionManifest[]> {
 
 let shipped: ExtensionManifest[] = []
 let shippedIcons: Record<string, string> = {}
+let shippedAppIcons: Record<string, string> = {}
 let index: Index = { version: 1, installed: {}, serve: {} }
 
 /** 「始终用它」 on the phone: kept in this page (the desktop keeps it in main). */
@@ -151,21 +176,27 @@ function rememberedAll(): Record<string, string> {
   }
 }
 
-/** Every page is the gugu page's to frame (frame-ancestors): the phone draws each App in an iframe of it. */
-const cspOf = (manifest: ExtensionManifest) => extensionContentSecurityPolicy(location.origin, manifest.permissions?.network ?? [])
+/**
+ * Every page is the gugu page's to frame, through the App's own gate (frame-ancestors names every ancestor): the phone
+ * draws each App in its gate's iframe, in an iframe of this page.
+ */
+const cspOf = (manifest: ExtensionManifest) => appContentSecurityPolicy(`${location.origin} ${gateOrigin(manifest.id)}`, manifest.permissions?.network ?? [])
 
-function tell(): void {
+/** What is installed here, in the shape main lists it (L9). */
+function listed(): InstalledAppsList {
   const installed = Object.values(index.installed)
   // Each installed App read with the desktop's one check, as the desktop reads its folders: one this build no longer runs
   // (installed under an older apiVersion, say) is not opened — listed as invalid with its refusal as it is, still removable.
   const checked = installed.map((record) => ({ record, parsed: safeParseExtensionManifest(record.manifest) }))
-  installedExtensionsStore.applyList({
+  return {
     extensions: [...shipped, ...checked.flatMap(({ parsed }) => (parsed.ok ? [parsed.manifest] : []))],
     invalid: checked.flatMap(({ record, parsed }) => (parsed.ok ? [] : [{ dirName: record.manifest.id, reason: parsed.issues.join('; ') }])),
     icons: Object.assign({ ...shippedIcons }, ...installed.map((record) => record.icons)) as Record<string, string>,
+    // An App's own icon: a chat's ⋯ list and its settings page draw it, as on the desktop.
+    appIcons: Object.assign({ ...shippedAppIcons }, ...installed.flatMap((record) => (record.appIcon ? [{ [record.manifest.id]: record.appIcon }] : []))) as Record<string, string>,
     // The far-left rail and its dock are the desktop's: the phone has neither.
-    appIcons: {},
     dock: [],
+    hiddenTabs: {},
     disabled: index.disabled ?? [],
     autoUpdateOff: index.autoUpdateOff ?? [],
     // Quit from the rail (#7050): the phone has no rail, and no background to stop.
@@ -179,7 +210,18 @@ function tell(): void {
     ]),
     openWith: rememberedAll(),
     publishers: Object.fromEntries(installed.map((record) => [record.manifest.id, record.publisher])),
-  })
+    unreadable,
+  }
+}
+
+let toldVersions: string | null = null
+function tell(): void {
+  const list = listed()
+  installedApps.set([PHONE_HOST], list)
+  // An App updated by itself (owner 10-19): what the market says of it is read again.
+  const versions = list.extensions.map((manifest) => `${manifest.id}@${manifest.version}`).join(' ')
+  if (toldVersions !== null && versions !== toldVersions) void marketUpdatesReplica.refresh(PHONE_HOST)
+  toldVersions = versions
 }
 
 let loading: Promise<void> | null = null
@@ -204,13 +246,13 @@ const DISABLED_KEY = 'gugu.phoneApps.disabled'
 function lastDisabled(): string[] | null {
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(DISABLED_KEY) ?? 'null')
-    return Array.isArray(parsed) && parsed.every((id) => typeof id === 'string') ? parsed : null
+    return Array.isArray(parsed) && parsed.every((id: unknown) => typeof id === 'string') ? parsed : null
   } catch {
     return null
   }
 }
 
-const isIdList = (value: unknown): value is string[] | undefined => value === undefined || (Array.isArray(value) && value.every((id) => typeof id === 'string'))
+const isIdList = (value: unknown): value is string[] | undefined => value === undefined || (Array.isArray(value) && value.every((id: unknown) => typeof id === 'string'))
 
 /** The index read as it is stored; a part that is not what it should be makes the whole unreadable (thrown). */
 function parseIndex(stored: string): Index {
@@ -248,6 +290,10 @@ let listening = false
 async function load(): Promise<void> {
   shipped = await readShipped()
   shippedIcons = Object.assign({}, ...(await Promise.all(shipped.map((manifest) => iconsOf(manifest, (path) => shippedFile(manifest.id, path), true)))))
+  shippedAppIcons = Object.assign({}, ...(await Promise.all(shipped.map(async (manifest) => {
+    const icon = await appIconOf(manifest, (path) => shippedFile(manifest.id, path))
+    return icon ? { [manifest.id]: icon } : {}
+  }))))
   index = { version: 1, installed: {}, serve: {} }
   unreadable = null
   let stored: string | null = null
@@ -271,7 +317,8 @@ async function load(): Promise<void> {
   }
   for (const record of Object.values(index.installed)) {
     index.serve[record.manifest.id] = { root: `file:${record.dir}`, csp: cspOf(record.manifest) }
-    if (!unreadable && record.runtimeTag !== RUNTIME_SCRIPT_TAG) await retag(record)
+    if (!unreadable && record.runtimeTag !== appRuntimeScriptTag(record.manifest.apiVersion)) await retag(record)
+    if (!unreadable && record.appIcon === undefined) record.appIcon = await appIconOf(record.manifest, (path) => installedFile(record.dir, path))
   }
   if (unreadable) {
     tell()
@@ -303,9 +350,9 @@ function reload(): Promise<void> {
 async function retag(record: InstalledRecord): Promise<void> {
   for (const page of record.pages) {
     const { text } = await appStore.readText({ dir: record.dir, path: page })
-    await appStore.writeText({ dir: record.dir, path: page, text: injectAppRuntime(text.split(record.runtimeTag).join('')) })
+    await appStore.writeText({ dir: record.dir, path: page, text: injectAppRuntime(text.split(record.runtimeTag).join(''), record.manifest.apiVersion) })
   }
-  record.runtimeTag = RUNTIME_SCRIPT_TAG
+  record.runtimeTag = appRuntimeScriptTag(record.manifest.apiVersion)
 }
 
 // ─── install ───────────────────────────────────────────────────────────────
@@ -317,11 +364,6 @@ function hex(buffer: ArrayBuffer): string {
 }
 async function sha256(bytes: Uint8Array): Promise<string> {
   return hex(await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>))
-}
-function base64(bytes: Uint8Array): string {
-  let binary = ''
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-  return btoa(binary)
 }
 
 interface JSZipChunks {
@@ -410,6 +452,21 @@ async function iconsOf(
   return icons
 }
 
+/** The App's own icon (`icon`) at the size the desktop draws it (APP_ICON_PIXELS), or none. */
+async function appIconOf(manifest: ExtensionManifest, read: (path: string) => Promise<Uint8Array | undefined>): Promise<string | null> {
+  return manifest.icon ? iconOf(manifest.icon, await read(manifest.icon), APP_ICON_PIXELS) : null
+}
+
+/** A file of an installed version; one the shell cannot read is logged and drawn as none (the App's letter). */
+async function installedFile(dir: string, path: string): Promise<Uint8Array | undefined> {
+  try {
+    return base64ToBytes((await appStore.read({ dir, path })).base64)
+  } catch (error) {
+    log.warn({ dir, path, error: error instanceof Error ? error.message : String(error) }, 'an installed App file could not be read')
+    return undefined
+  }
+}
+
 /** A shipped App's file, as the build put it next to its manifest (phoneAppsPlugin). */
 async function shippedFile(id: string, path: string): Promise<Uint8Array | undefined> {
   const response = await fetch(`/apps/${id}/${path}`)
@@ -417,11 +474,11 @@ async function shippedFile(id: string, path: string): Promise<Uint8Array | undef
 }
 
 /** A tab's icon as this page re-encodes it (app-icon.ts: the desktop's types, limit and size), or none. */
-async function iconOf(path: string, bytes: Uint8Array | undefined): Promise<string | null> {
+async function iconOf(path: string, bytes: Uint8Array | undefined, size = ICON_PIXELS): Promise<string | null> {
   if (!bytes || iconTypeRefusal(path) || iconSizeRefusal(bytes.byteLength)) return null
   const url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>]))
   try {
-    return await redrawImage(url, { size: ICON_PIXELS, fit: 'fill', type: 'image/png' })
+    return await redrawImage(url, { size, fit: 'fill', type: 'image/png' })
   } finally {
     URL.revokeObjectURL(url)
   }
@@ -434,7 +491,7 @@ function installedHere(id: string): InstalledApp | undefined {
   return record ? { manifest: record.manifest, origin: record.origin ?? 'attachment', publisher: record.publisher, revokedPermissions: [] } : undefined
 }
 
-export type PhoneInstallOutcome = {
+type PhoneInstallOutcome = {
   installed: boolean
   outcome: 'confirmed' | 'declined' | 'dismissed' | 'timeout' | 'held'
   id: string
@@ -467,9 +524,7 @@ async function readPackage(bytes: Uint8Array): Promise<ReadPackage> {
   } catch {
     throw new Error('manifest.json is not valid JSON')
   }
-  const parsed = safeParseExtensionManifest(raw)
-  if (!parsed.ok) throw new Error(`Invalid manifest:\n- ${parsed.issues.join('\n- ')}`)
-  const manifest = parsed.manifest
+  const manifest = parseExtensionManifest(raw)
   requireAppPlatform(manifest, 'phone')
   if (manifest.contributes.tabs.some((tab) => tab.hostPage)) throw new Error('This App needs Gugu Desktop to configure and run its tools.')
   if (manifest.entry && !files.has(manifest.entry)) throw new Error(`The manifest's entry is not in the package: ${manifest.entry}`)
@@ -538,10 +593,10 @@ async function installAttachment(args: AttachmentPackage & { unasked?: boolean; 
     const request: InstallConsentAsk = {
       manifest: grantable,
       manifestDigest,
-      // Another publisher's under the same id is asked in full (摩擦单 F66): the plan says it replaces nothing it knows.
+      // Another publisher's under the same id — or another source's — is asked in full (摩擦单 F66): the plan says it replaces nothing it knows.
       installed: plan.kind === 'ask' ? plan.installed : before?.manifest,
       revokedPermissions: [...(plan.kind === 'ask' ? plan.revokedPermissions : before?.revokedPermissions ?? [])],
-      attachment: { from: publisher.name ?? '', ...(plan.kind === 'ask' && plan.replaces !== undefined ? { replaces: plan.replaces } : {}) },
+      attachment: attachmentSheetSource(publisher.name, plan),
     }
     const done = await agreeThenInstall(request, plan.kind === 'ask', args.consent ?? { kind: 'here' }, () => askHere(request, grantable), () =>
       store(manifest, files, { publisher, sha256: digest, manifestDigest, origin: 'attachment' }))
@@ -556,7 +611,7 @@ async function installAttachment(args: AttachmentPackage & { unasked?: boolean; 
 }
 
 /** What a market install answers, as main's installExtensionFromMarket does (an `ask` for `return`). */
-export type PhoneMarketOutcome =
+type PhoneMarketOutcome =
   | { installed: true; outcome: 'confirmed'; id: string; name: string; version: string; updatedFrom?: string }
   | { installed: false; outcome: 'ask'; id: string; name: string; version: string; ask: InstallConsentAsk; asks: boolean }
   | { installed: false; outcome: 'declined' | 'dismissed' | 'timeout'; id: string; name: string; version: string }
@@ -570,7 +625,7 @@ const MARKET_INDEX_KEY = 'gugu.marketIndex'
  */
 const market = phoneMarket(
   async (relativePath, maxBytes) =>
-    Uint8Array.from(atob((await appStore.marketRead({ path: relativePath, ...(maxBytes ? { maxBytes } : {}) })).base64), (char) => char.charCodeAt(0)),
+    base64ToBytes((await appStore.marketRead({ path: relativePath, ...(maxBytes ? { maxBytes } : {}) })).base64),
   () => currentMarketHost(__APP_VERSION__, 'phone'),
   {
     read: async () => localStorage.getItem(MARKET_INDEX_KEY),
@@ -584,36 +639,51 @@ const market = phoneMarket(
     },
   },
   (error) => log.warn({ error: error instanceof Error ? error.message : String(error) }, 'App market index not refreshed; the one in hand stays'),
-  (relativePath) => new URL(relativePath, feeds.market).href,
+  (relativePath) => new URL(relativePath, __GUGU_MARKET_URL__).href,
 )
 
+type MarketPackage = ReadPackage & { source: MarketCodeSource; releaseNotes: string; releaseNotesLocalized?: Record<string, string> }
+
 /** Packages read for an ask handed back (`return`), kept until the person's yes installs them (`given`): never fetched twice. */
-const held = new Map<string, ReadPackage & { source: MarketCodeSource; releaseNotes: string }>()
+const held = new Map<string, MarketPackage>()
+
+function requireUnattendedMarketInstall(pkg: MarketPackage, installed: ReturnType<typeof installedHere>,
+  over: { manifestDigest: string } | undefined, signed: boolean) {
+  const { manifest } = pkg
+  // Nobody asked: so only gugu's own (its code in gugu's repository, the bytes checked against what the market published
+  // from there), and never over an App here — its update asks as any update does — but its signed release over gugu's
+  // own market copy named by `over` (the #1931 ensure step); never over the person's (from a chat, switched off).
+  if (!isOfficialMarketSource(pkg.source)) throw new Error(`${manifest.id} is not gugu's own App (its code is at ${pkg.source.repo}); only gugu's own go in without asking`)
+  if (!installed) return
+  const refused = notOverGugusCopy(manifest.id, over)
+  if (refused) throw new Error(`${manifest.id} is installed here already; ${refused}`)
+  if (!signed) throw new Error(`${manifest.id}@${manifest.version} is not a signed release; it does not go over the copy here`)
+}
 
 /**
  * An App from the market, installed on this phone — the phone's side of main's installExtensionFromMarket, with its ways
  * to ask: here (none), handed back (`return`, always, `asks` false when there is nothing to agree to), agreed to already
- * (`given`: these bytes only, by their manifest digest), or nobody (`gugu`: gugu's own App put in by gugu itself, the
- * first-run set — only one whose code is in gugu's own repository, and only as a first install). Fetched through the shell and checked against the size
- * and sha256 the market recorded (phoneMarket.ts), read with the desktop's checks, asked about only what a phone can grant,
- * stored as the market's App (gugu's).
+ * (`given`: these bytes only, by digest), or nobody (`gugu`: first run or a named signed update of gugu's own copy).
+ * The shell checks the market's size and SHA-256. The package uses desktop checks, phone grants, and the market publisher.
  */
 async function installFromMarket(args: {
   ref: { extensionId: string; version?: string }
-  consent?: Exclude<InstallConsent, { kind: 'here' }> | { kind: 'gugu' }
+  /** `gugu` with `over`: its signed release over gugu's own market copy here the phone does not trust, named as it was looked at. */
+  consent?: Exclude<InstallConsent, { kind: 'here' }> | { kind: 'gugu'; over?: { version: string; manifestDigest: string } }
 }): Promise<Result<PhoneMarketOutcome>> {
   try {
     await writable()
-    const { extensionId } = args.ref
-    const key = (version: string) => `${extensionId}@${version}`
-    let pkg = args.consent?.kind === 'given' && args.ref.version ? held.get(key(args.ref.version)) : undefined
+    const { extensionId: appId, version } = args.ref
+    const key = (version: string) => `${appId}@${version}`
+    let pkg = args.consent?.kind === 'given' && version ? held.get(key(version)) : undefined
+    let signed = false
     if (!pkg) {
-      const fetched = await market.fetch(extensionId, args.ref.version)
-      pkg = { ...(await readPackage(fetched.bytes)), source: fetched.source, releaseNotes: fetched.releaseNotes }
-      // What is in the package is what the market said it was: else the permissions read are not the ones on its card.
-      if (pkg.manifest.id !== extensionId || pkg.manifest.version !== fetched.version) {
-        throw new Error(`The package holds ${pkg.manifest.id}@${pkg.manifest.version}, not ${extensionId}@${fetched.version}`)
-      }
+      const fetched = await market.fetch(appId, version)
+      signed = fetched.release !== undefined
+      pkg = { ...(await readPackage(fetched.bytes)), source: fetched.source, releaseNotes: fetched.releaseNotes, releaseNotesLocalized: fetched.releaseNotesLocalized }
+      // Check the identity before presenting the package's permissions on the requested App's card.
+      if (pkg.manifest.id !== appId || pkg.manifest.version !== fetched.version)
+        throw new Error(`The package holds ${pkg.manifest.id}@${pkg.manifest.version}, not ${appId}@${fetched.version}`)
     }
     const { manifest } = pkg
     const installed = installedHere(manifest.id)
@@ -622,25 +692,17 @@ async function installFromMarket(args: {
     const grantable = grantableBy(manifest, PHONE_CAPABILITIES)
     const before = installed && grantableBy(installed.manifest, PHONE_CAPABILITIES)
     const { asks } = installAsks({ installed: before, installedOrigin: installed?.origin, revokedPermissions: [], candidate: grantable, origin: 'market' })
-    const request: InstallConsentAsk = {
-      manifest: grantable,
-      manifestDigest: pkg.manifestDigest,
-      installed: before,
-      revokedPermissions: [],
-      market: { source: pkg.source, releaseNotes: pkg.releaseNotes },
-    }
+    const request: InstallConsentAsk = { manifest: grantable, manifestDigest: pkg.manifestDigest, installed: before,
+      revokedPermissions: [], market: { source: pkg.source, releaseNotes: pkg.releaseNotes, releaseNotesLocalized: pkg.releaseNotesLocalized } }
     const summary = { id: manifest.id, name: manifest.name, version: manifest.version }
+    const { files, sha256, manifestDigest, source: marketSource } = pkg
+    const install = () => store(manifest, files, { publisher: { id: GUGU_PUBLISHER }, sha256, manifestDigest, origin: 'market', marketSource })
     if (args.consent?.kind === 'gugu') {
-      // Nobody asked: so only gugu's own (its code in gugu's repository, the bytes checked against what the market published
-      // from there), and never over an App here — its update asks as any update does.
-      if (!isGuguOwnApp(pkg.source)) throw new Error(`${manifest.id} is not gugu's own App (its code is at ${pkg.source.repo}); only gugu's own go in without asking`)
-      if (installed) throw new Error(`${manifest.id} is installed here already; it is not put in again without asking`)
-      await store(manifest, pkg.files, { publisher: { id: GUGU_PUBLISHER }, sha256: pkg.sha256, manifestDigest: pkg.manifestDigest, origin: 'market' })
+      requireUnattendedMarketInstall(pkg, installed, args.consent.over, signed)
+      await install()
       return { success: true, data: { installed: true, outcome: 'confirmed', ...summary } }
     }
-    const got = pkg
-    const done = await agreeThenInstall(request, asks, args.consent ?? { kind: 'here' }, () => askHere(request, grantable), () =>
-      store(manifest, got.files, { publisher: { id: GUGU_PUBLISHER }, sha256: got.sha256, manifestDigest: got.manifestDigest, origin: 'market' }))
+    const done = await agreeThenInstall(request, asks, args.consent ?? { kind: 'here' }, () => askHere(request, grantable), install)
     if (done.outcome === 'ask') {
       held.set(key(manifest.version), pkg)
       return { success: true, data: { installed: false, outcome: 'ask', ...summary, ask: request, asks } }
@@ -648,8 +710,8 @@ async function installFromMarket(args: {
     held.delete(key(manifest.version))
     if (done.outcome !== 'confirmed') return { success: true, data: { installed: false, outcome: done.outcome, ...summary } }
     // An older version than the market gives this phone, picked by the person: it stays, not updated by itself (as on the desktop).
-    const offered = (await market.entries()).find((entry) => entry.manifest.id === extensionId)?.version ?? null
-    if (pinsAutoUpdate(manifest.version, offered)) await writeAutoUpdate(extensionId, false)
+    const offered = (await market.entries()).find((entry) => entry.manifest.id === appId)?.version ?? null
+    if (pinsAutoUpdate(manifest.version, offered)) await writeAutoUpdate(appId, false)
     return { success: true, data: { installed: true, outcome: 'confirmed', ...summary, ...(installed ? { updatedFrom: installed.manifest.version } : {}) } }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
@@ -658,11 +720,21 @@ async function installFromMarket(args: {
   }
 }
 
+/** Why gugu does not put its release over the copy here unasked, or null when `over` names gugu's own market copy, switched on. */
+function notOverGugusCopy(id: string, over: { manifestDigest: string } | undefined): string | null {
+  if (!over) return 'it is not put in again without asking'
+  const record = index.installed[id]
+  if (record?.origin !== 'market') return 'it is not the market\'s copy'
+  if ((index.disabled ?? []).includes(id)) return 'it is switched off'
+  if (record.manifestDigest !== over.manifestDigest) return 'it changed since it was looked at'
+  return null
+}
+
 /** The version lands under <id>@<version> in one rename, then the index points at it; the older one goes at the next start. */
 async function store(
   manifest: ExtensionManifest,
   files: ReadonlyMap<string, Uint8Array>,
-  meta: { publisher: Publisher; sha256: string; manifestDigest: string; origin: 'attachment' | 'market' },
+  meta: { publisher: Publisher; sha256: string; manifestDigest: string; origin: 'attachment' | 'market'; marketSource?: MarketCodeSource },
 ): Promise<void> {
   const dir = `${manifest.id}@${manifest.version}`
   const stage = `stage-${hex(crypto.getRandomValues(new Uint8Array(8)).buffer)}`
@@ -670,9 +742,9 @@ async function store(
   try {
     for (const [path, data] of files) {
       // Every page of the App gets the runtime's line, as the desktop's protocol gives it to every page it serves.
-      const out = HTML.test(path) ? new TextEncoder().encode(injectAppRuntime(new TextDecoder().decode(data))) : data
+      const out = HTML.test(path) ? new TextEncoder().encode(injectAppRuntime(new TextDecoder().decode(data), manifest.apiVersion)) : data
       if (HTML.test(path)) pages.push(path)
-      await appStore.stage({ stage, path, base64: base64(out) })
+      await appStore.stage({ stage, path, base64: bytesToBase64(out) })
     }
     await appStore.commit({ stage, dir })
   } catch (error) {
@@ -680,6 +752,7 @@ async function store(
     throw error
   }
   const icons = await iconsOf(manifest, async (path) => files.get(path))
+  const appIcon = await appIconOf(manifest, async (path) => files.get(path))
   index.installed[manifest.id] = {
     dir,
     manifest,
@@ -687,10 +760,12 @@ async function store(
     sha256: meta.sha256,
     manifestDigest: meta.manifestDigest,
     origin: meta.origin,
+    ...(meta.marketSource ? { marketSource: { repo: meta.marketSource.repo, path: meta.marketSource.path, commit: meta.marketSource.commit } } : {}),
     installedAt: new Date().toISOString(),
-    runtimeTag: RUNTIME_SCRIPT_TAG,
+    runtimeTag: appRuntimeScriptTag(manifest.apiVersion),
     pages,
     icons,
+    appIcon,
   }
   index.serve[manifest.id] = { root: `file:${dir}`, csp: cspOf(manifest) }
   await save()
@@ -720,13 +795,14 @@ async function marketUpdates(): Promise<Result<MarketUpdatesSummary>> {
  * (auto-update-apps.ts; owner 10-19, VS Code's auto update). One that would ask the person (it asks for more) waits for their
  * 「更新」; the update is the one 「更新」 runs (`installFromMarket`, `return` then `given` on these bytes). Each on its own.
  */
-async function autoUpdateOnce(): Promise<void> {
+async function autoUpdateOnce(): Promise<AppsAutoUpdated> {
+  const pass: AppsAutoUpdated = { updated: [], asks: [] }
   const off = new Set(index.autoUpdateOff ?? [])
   const disabled = new Set(index.disabled ?? [])
   const eligible = Object.values(index.installed)
     .filter((record) => record.origin === 'market' && !disabled.has(record.manifest.id) && !off.has(record.manifest.id))
     .map((record) => ({ id: record.manifest.id, version: record.manifest.version }))
-  if (eligible.length === 0) return
+  if (eligible.length === 0) return pass
   const offers = await market.entries()
   for (const update of autoUpdatesFrom(await market.updatesFor(eligible), eligible)) {
     const ref = { extensionId: update.id, version: update.version }
@@ -738,17 +814,30 @@ async function autoUpdateOnce(): Promise<void> {
       candidate: grantableBy(offered.manifest, PHONE_CAPABILITIES), origin: 'market',
     }).asks) {
       log.info(update, 'auto-update: waits for the person (it asks for more)')
+      pass.asks.push(update)
       continue
     }
     const handed = await installFromMarket({ ref, consent: { kind: 'return' } })
     if (!handed.success) continue
     if (handed.data.outcome !== 'ask' || handed.data.asks) {
       log.info({ ...update, outcome: handed.data.outcome }, 'auto-update: waits for the person')
+      if (handed.data.outcome === 'ask') pass.asks.push(update)
       continue
     }
     const done = await installFromMarket({ ref, consent: { kind: 'given', digest: handed.data.ask.manifestDigest } })
-    if (done.success && done.data.installed) log.info(update, 'auto-update: updated')
+    if (done.success && done.data.installed) {
+      log.info(update, 'auto-update: updated')
+      pass.updated.push(update)
+    }
   }
+  return pass
+}
+
+/** Who is told what each pass did (appsHere.ts: the window's notices; this store draws nothing). */
+const autoUpdatedListeners = new Set<(pass: AppsAutoUpdated) => void>()
+function onAutoUpdated(listener: (pass: AppsAutoUpdated) => void): () => void {
+  autoUpdatedListeners.add(listener)
+  return () => autoUpdatedListeners.delete(listener)
 }
 
 let autoUpdating: Promise<void> | null = null
@@ -763,7 +852,11 @@ function autoUpdate(): Promise<void> {
   autoUpdating = (async () => {
     do {
       autoUpdateAgain = false
-      await autoUpdateOnce().catch((error: unknown) => log.warn({ error: error instanceof Error ? error.message : String(error) }, 'auto-update: the pass stopped'))
+      const pass = await autoUpdateOnce().catch((error: unknown) => {
+        log.warn({ error: error instanceof Error ? error.message : String(error) }, 'auto-update: the pass stopped')
+        return null
+      })
+      if (pass && (pass.updated.length > 0 || pass.asks.length > 0)) for (const listener of autoUpdatedListeners) listener(pass)
     } while (autoUpdateAgain)
   })().finally(() => {
     autoUpdating = null
@@ -886,11 +979,11 @@ function setOpenWithDefault(args: { key: string; tabKind: string | null }): Resu
 }
 
 /**
- * Where an App's page is: its own origin (appOrigin.ts — never this page's, which is what makes `allow-same-origin` on
- * its frame harmless), and the page (`entry`, or a tab's own).
+ * Where an App's page is drawn: its gate (appOrigin.ts `gateOrigin`), which frames the page (`entry`, or a tab's own) in
+ * the App's own origin — never this page's, which is what makes `allow-same-origin` on its frame harmless.
  */
 function pageUrl(appId: string, page: string): string {
-  return `${appOrigin(appId)}/${page.replace(/^\/+/, '')}`
+  return `${gateOrigin(appId)}${APP_RUNTIME_GATE_PAGE}?page=${encodeURIComponent(page.replace(/^\/+/, ''))}`
 }
 
 /**
@@ -943,6 +1036,17 @@ export const phoneApps = {
   installFromMarket,
   market,
   marketUpdates,
+  /**
+   * The record of an App installed here (null: not installed, or shipped): where it came from, where in the market its code
+   * was, and the digest of its manifest.
+   */
+  installRecord: (id: string): PhoneInstallRecord | null => {
+    const record = index.installed[id]
+    return record ? {
+      origin: record.origin ?? 'attachment', marketSource: record.marketSource ?? null, manifestDigest: record.manifestDigest,
+      version: record.manifest.version, enabled: !(index.disabled ?? []).includes(id),
+    } : null
+  },
   /** Where an App installed here came from: from the market, or from a chat (null: not installed here). */
   originOf: (id: string): 'attachment' | 'market' | null => {
     const record = index.installed[id]
@@ -951,10 +1055,18 @@ export const phoneApps = {
   uninstall,
   setEnabled,
   setAutoUpdate,
+  onAutoUpdated,
   setOpenWithDefault,
   remembered: (key: string): string | null => rememberedAll()[key] ?? null,
   pageUrl,
   data,
-  /** Every App on this phone that is not shipped: the ones the person can uninstall. */
-  installedFromChats: (): ExtensionManifest[] => Object.values(index.installed).map((record) => record.manifest),
 }
+
+// The replicas of what is installed here and what the market says of it read through this store (installed-extensions.ts).
+definePhoneStore({
+  list: async () => {
+    await ready()
+    return listed()
+  },
+  marketUpdates: async () => unwrap(await marketUpdates(), 'The update check'),
+})

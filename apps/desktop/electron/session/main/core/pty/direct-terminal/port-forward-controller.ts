@@ -2,13 +2,13 @@
  * #6264 端口转发(port-forward.ts)的生产装配 + 渲染层那几问。
  * 连法问的是直连终端同一个宿主(DirectTerminalResolver,purpose = forward),文案由渲染层写。
  */
-import { spawn } from 'node:child_process';
+import { spawn } from '@gugu/core/local/childProcess';
 import net from 'node:net';
 import { err, ok } from '@gugu/session-shared';
 import { events } from '@main/lib/events';
 import { createRPCController } from '@shared/lib/ipc/rpc';
 import { remotePortKey, remotePortLinkChannel } from '@shared/remote-port-link';
-import { remotePortDetectedChannel, remotePortsChangedChannel, type RemotePortsSnapshot } from '@shared/remote-ports';
+import { remotePortsChangedChannel, type RemotePortsSnapshot } from '@shared/remote-ports';
 import { bindRemoteBrowser, setRemoteLoopbackForwarding, unbindRemoteBrowser } from '../../browser/remote-loopback-requests';
 import { directSshResolver } from './controller';
 import { createDetectedPorts } from './detected-ports';
@@ -47,7 +47,7 @@ function canConnect(port: number): Promise<boolean> {
 }
 
 function spawnSsh(command: string, args: string[], env: Record<string, string>): ForwardChild {
-  const child = spawn(command, args, { env, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+  const child = spawn(command, args, { env, stdio: ['ignore', 'ignore', 'pipe'] });
   return {
     onExit: (handler) => {
       child.once('exit', (code, signal) => handler({ exitCode: code, signal }));
@@ -63,7 +63,7 @@ function spawnSsh(command: string, args: string[], env: Record<string, string>):
   };
 }
 
-export const portForwards = createPortForwards({
+const portForwards = createPortForwards({
   resolve: async ({ deviceId, sessionId, localPort, remotePort }) => {
     const resolver = directSshResolver();
     if (!resolver) return null;
@@ -92,9 +92,8 @@ export const portForwards = createPortForwards({
 });
 
 /** #6264 终端 / agent 输出里发现的端口(detected-ports.ts)。 */
-export const detectedPorts = createDetectedPorts({
+const detectedPorts = createDetectedPorts({
   onChanged: (deviceId) => events.emit(remotePortsChangedChannel, { deviceId }, deviceId),
-  onDetected: (entry) => events.emit(remotePortDetectedChannel, entry),
 });
 
 // 远端浏览器页签里页面自己的 localhost 请求(remote-loopback-requests.ts)走同一套转发。

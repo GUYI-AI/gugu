@@ -10,6 +10,7 @@ import {
   sessionMcpProtocolServers,
 } from '../../helpers/session-mcp';
 import { sessionContextPrompt } from '../../helpers/session-bundle';
+import { definedEnv, dropRemoteMcpAuthorizationEnv } from '../../helpers/session-bundle-env';
 
 const VERSION = '0.57.0';
 const unverified = (unit: string): Degradation => ({
@@ -61,11 +62,11 @@ const autonomyViaAcpModes: Degradation = {
 export const geminiSessionBundleDescriptor = {
   injectionMode: 'runtime',
   platform: harnessPlatform,
-  // 平台令牌是适配器进程环境里的 `GEMINI_API_KEY`(三键同进同出),spawn 后换不了值 ⇒ 到期按原形态重开。
+  // `GOOGLE_GEMINI_BASE_URL` 是宿主回环中转的根(不带 /v1),`GEMINI_API_KEY` 是宿主口令,经 `x-goog-api-key` 送到中转;
+  // 网关令牌留在宿主,到期在中转上续 / 换,适配器不重开。
   credentialLifecycle: {
     'acp': {
-      delivery: 'child-process-env',
-      originalProcessRefresh: 'unsupported',
+      delivery: 'credential-proxy',
       recovery: 'reopen',
       inferenceOwner: 'provider-process',
       reopenEntry: 'host-session-reload',
@@ -165,13 +166,9 @@ export function materializeGeminiSessionBundle(
   if (!geminiSessionBundleDescriptor.surfaces.includes(ctx.surface as never)) {
     throw new Error(`Gemini session adapter does not support surface '${ctx.surface}'`);
   }
-  const env = Object.fromEntries(
-    Object.entries(bundle.env).filter((entry): entry is [string, string] => entry[1] !== undefined)
-  );
+  const env = definedEnv(bundle.env);
   const mcpServers = sessionMcpProtocolServers(bundle, 'Gemini');
-  for (const server of bundle.mcpServers) {
-    if (server.transport !== 'stdio' && server.authorizationEnv) delete env[server.authorizationEnv];
-  }
+  dropRemoteMcpAuthorizationEnv(env, bundle.mcpServers);
   const prompt = sessionContextPrompt(bundle.promptBlocks);
   applyModelEnv(bundle, env);
   const loaded = { status: 'loaded' as const };

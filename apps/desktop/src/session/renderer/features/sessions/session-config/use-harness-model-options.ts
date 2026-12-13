@@ -1,4 +1,5 @@
 import { useHarnessModelCatalog } from '@renderer/lib/stores/use-harness-model-catalog';
+import { valueOf } from '@/lib/replica';
 import { useAgents } from '@renderer/lib/stores/use-agents';
 import type { SessionpageLeg } from '@shared/core/sessions/sessions';
 import { harnessCatalogToOptions } from './harness-model-field';
@@ -18,16 +19,18 @@ import { harnessCatalogToOptions } from './harness-model-field';
 export function useHarnessModelOptions(
   providerId: string | null | undefined,
   /** 替哪条腿读(#6246):两条腿的配置根可能不同,清单也就可能不同。 */
-  leg: SessionpageLeg
-): Record<string, { name: string }> | null {
-  const catalog = useHarnessModelCatalog(providerId, leg);
-  const { data: agents } = useAgents();
+  leg: SessionpageLeg,
+  sessionId?: string,
+) {
+  const catalog = useHarnessModelCatalog(providerId, leg, sessionId);
+  const agents = valueOf(useAgents());
   const capabilities = providerId
     ? (agents?.find((agent) => agent.id === providerId)?.capabilities ?? null)
     : null;
   // 与 hook 那侧同一口径：只有「不说 ACP」才用插件静态表。
-  return harnessCatalogToOptions(
+  const options = harnessCatalogToOptions(
     catalog.state,
     capabilities?.models.kind === 'selectable' ? capabilities.models.modelOptions : undefined
   );
+  return { ...catalog, options };
 }

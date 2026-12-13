@@ -17,7 +17,7 @@ import type { TokenDayRow } from './token-fold';
 export const UNKNOWN_ENGINE = 'unknown';
 
 
-export type LocalUsageInputs = {
+type LocalUsageInputs = {
   from: string;
   to: string;
   /** 每条会话一项:引擎与创建时刻。 */

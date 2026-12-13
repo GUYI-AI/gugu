@@ -7,8 +7,23 @@ export function compact(value: number): string {
   return formatNumber(value, { notation: 'compact', maximumFractionDigits: 1 })
 }
 
+function pad(n: number) { return String(n).padStart(2, '0') }
+/** 时间列:YYYY-MM-DD HH:mm:ss,本地时区。 */
+export function stamp(iso: string): string {
+  const d = new Date(iso)
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+}
+
 export function plain(value: number, fractionDigits = 0): string {
   return formatNumber(value, { maximumFractionDigits: fractionDigits })
+}
+
+/** Keep small positive cache shares distinct from an actual zero. */
+export function cachePercent(rate: number | null): string {
+  if (rate === null) return '—'
+  const percent = rate * 100
+  if (percent > 0 && percent < 0.1) return '<0.1%'
+  return `${plain(percent, percent > 0 && percent < 1 ? 1 : 0)}%`
 }
 
 /** 秒 → 「45 分钟」「3.2 小时」「60 小时」。不到 10 小时留一位小数,再多就取整。 */
@@ -28,8 +43,4 @@ export function heightPx(px: number): CSSProperties {
 export function swatch(color: string): CSSProperties {
   return { background: color }
 }
-export function leftPct(fraction: number): CSSProperties {
-  return { left: `${fraction * 100}%` }
-}
-
 export const HEAT_SCALE = [0, 1, 2, 3, 4].map((level) => `var(--usage-heat-${level})`)

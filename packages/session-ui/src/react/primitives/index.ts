@@ -10,14 +10,15 @@ export { ScrollContainer, type ScrollContainerProps } from './scroll-container';
 export { Surface, useSurfaceLevel, type SurfaceProps } from './surface/surface';
 export { Text, type TextProps } from './typography/Text';
 export { Heading, type HeadingProps } from './typography/Heading';
-export { textVariants, type TextVariantProps } from './typography/typography.variants';
+export { textVariants, type TextVariantProps } from './typography/typography.variants.css';
 
 // ── Multi-part namespace consts ───────────────────────────────────────────────
 export { Dialog, type DialogSize } from './dialog';
 export { Popover } from './popover';
 export { DropdownMenu } from './dropdown-menu';
 export { Combobox, useComboboxAnchor } from './combobox/combobox';
-export { InputGroup, type InputGroupAddonAlign } from './input-group';
+export { OpenLayer } from './open-layer';
+export { menuShowsSearch } from './menu-search-rule';
 
 // ── Non-namespaced compound helpers (remain as named exports) ─────────────────
 export {
@@ -53,7 +54,6 @@ export {
 
 // ── Utility / recipe re-exports ───────────────────────────────────────────────
 // 弹层落在哪一层浮层容器,由宿主按树声明(默认 = Base UI 的 document.body)。见 lib/portal-container。
-export { UiPortalContainerProvider, useUiPortalContainer } from '../lib/portal-container';
-export { resolveFileIconClass } from '@gugu/session-chat-ui/file-icons';
+export { UiPortalContainerProvider, useUiPortalContainer, useUiPopupZIndex } from '../lib/portal-container';
 export { controlVariants, type ControlVariantProps } from '@session-ui/styles/recipes/control';
 export { inputVariants, type InputVariantProps } from '@session-ui/styles/recipes/input';

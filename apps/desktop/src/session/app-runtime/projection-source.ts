@@ -1,13 +1,22 @@
 import type { ProjectionFrame, ProjectionInput, ProjectionHostPacket, ProjectionSourceEvent, ProjectionViewerPacket, ProjectionInputOutcome } from '@shared/extensions/projection-protocol';
+import type { ProjectionPresentation } from '@shared/extensions/projection-presentation';
 
 export interface ProjectionHost {
+  getContext?(): Promise<{ workspace?: { deviceId?: string } }>;
+  projectionMedia?: {
+    open(args: { sourceId: string }): Promise<{ id: string; offer: { type: 'offer'; sdp: string } }>;
+    answer(args: { id: string; answer: { type: 'answer'; sdp: string } }): Promise<void>;
+    sign(args: { id: string; data: string }): Promise<string>;
+    close(args: { id: string }): Promise<void>;
+  };
   projection?: {
     create(args: Record<string, never>): Promise<{ id: string }>;
     publish(args: { id: string; frame: ProjectionFrame }): Promise<void>;
+    present?(args: { id: string; presentation: ProjectionPresentation | null }): Promise<void>;
     close(args: { id: string }): Promise<void>;
     closed(args: { id: string; error?: string }): Promise<void>;
     inputResult(args: { id: string; requestId: string; outcome?: ProjectionInputOutcome; error?: string }): Promise<void>;
-    watch(args: { id: string; watchId: string }): Promise<void>;
+    watch(args: { id: string; watchId: string; presentation?: 1 }): Promise<void>;
     unwatch(args: { watchId: string }): Promise<void>;
     send(args: { watchId: string; packet: ProjectionViewerPacket }): Promise<ProjectionInputOutcome | void>;
   };
@@ -46,7 +55,7 @@ export function projectionSources(host: ProjectionHost) {
             for (const request of source.requests.values()) request.abort(new Error('Projection closed'));
             void Promise.resolve().then(() => source.driver.close()).then(
               () => bridge.closed({ id: event.id }),
-              reason => bridge.closed({ id: event.id, error: errorOf(reason) }),
+              (reason: unknown) => bridge.closed({ id: event.id, error: errorOf(reason) }),
             ).catch(() => undefined).finally(() => sources.delete(event.id));
             return;
           }
@@ -58,7 +67,7 @@ export function projectionSources(host: ProjectionHost) {
           if (event.type === 'disconnect') {
             void Promise.resolve().then(() => source.driver.disconnect(event.viewer)).then(
               () => bridge.inputResult({ id: event.id, requestId: event.requestId }),
-              reason => bridge.inputResult({ id: event.id, requestId: event.requestId, error: errorOf(reason) }),
+              (reason: unknown) => bridge.inputResult({ id: event.id, requestId: event.requestId, error: errorOf(reason) }),
             ).catch(() => undefined);
             return;
           }
@@ -69,7 +78,7 @@ export function projectionSources(host: ProjectionHost) {
             return source.driver.input(event.input, { signal: controller.signal, viewer: event.viewer, frame: event.frame });
           }).then(
             outcome => bridge.inputResult({ id: event.id, requestId: event.requestId, ...(outcome ? { outcome } : {}) }),
-            reason => bridge.inputResult({ id: event.id, requestId: event.requestId, error: errorOf(reason) }),
+            (reason: unknown) => bridge.inputResult({ id: event.id, requestId: event.requestId, error: errorOf(reason) }),
           ).catch(() => undefined).finally(() => source.requests.delete(event.requestId));
         });
       }
@@ -84,6 +93,11 @@ export function projectionSources(host: ProjectionHost) {
           const published = ++sequence;
           await bridge.publish({ id, frame: { ...frame, sequence: published } });
           return published;
+        },
+        async present(presentation: ProjectionPresentation | null): Promise<void> {
+          if (source.closing) throw new Error('Projection closed');
+          if (!bridge.present) throw new Error('This host does not support projection presentation');
+          await bridge.present({ id, presentation });
         },
         close: () => bridge.close({ id }),
       });

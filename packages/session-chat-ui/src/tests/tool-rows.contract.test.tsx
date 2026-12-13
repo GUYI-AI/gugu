@@ -15,6 +15,7 @@ import { toolGroupUnitDef } from '@session-chat/components/rows/tools/tool-group
 import { toolGroupChildStack } from '@session-chat/components/rows/tools/tool-group/tool-group.css'
 import { toolUnitDef } from '@session-chat/components/rows/tools/tool/tool.def'
 import { toolName } from '@session-chat/components/rows/tools/tool/tool.css'
+import { runningText } from '@session-chat/styles/effects.css'
 import { chevron as collapseChevron } from '@session-chat/components/primitives/collapse-header.css'
 import { DEFAULT_THEME } from '@session-chat/core/theme'
 import type { ItemNode } from '@session-chat/state/flatten'
@@ -1000,7 +1001,7 @@ afterAll(() => {
  * 靠「只有最后一步在 streaming 时微光」表达状态。gugu 的工具行两个身份都当，只能取一个。
  *
  * ⚠️ 「做完的行没有记号」这句话单独立不住：探针选错元素时它同样为真。所以前三条共用
- * **同一个探针**、只改 `status` 这一个自由度 —— 出错与等授权那两条就是它的阳控，证明这个
+ * **同一个探针**，出错那条是阳控，证明这个
  * 探针确实找得到记号。第四条守的是另一件事：去掉绿勾之后「做完了」还有东西表达
  * （没有微光），而不是把「跑着」和「做完」抹成同一个样子。
  */
@@ -1028,16 +1029,16 @@ describe('#4981 状态记号只留需要看一眼的那些', () => {
     expect((await readMarks(erroredTool)).marks).toBe(1)
   })
 
-  it('阳控：等授权的行仍然画记号', async () => {
-    expect((await readMarks(awaitingTool)).marks).toBe(1)
+  it('#5014：授权卡接管等待提示，工具行不再画盾牌', async () => {
+    expect(await readMarks(awaitingTool)).toEqual({ triggerFound: 1, marks: 0 })
   })
 
-  it('跑着的行靠名字微光说话 —— 「做完了」= 没有微光，不是没有任何区别', async () => {
+  it('跑着的行名字用运行墨色(静止)—— 「做完了」= 回到常态墨色，不是没有任何区别', async () => {
     const shimmerOf = (host: HTMLElement): Record<string, number> => {
       const label = host.querySelector<HTMLElement>(`.${toolName}`)
       return {
         labelFound: label ? 1 : 0,
-        sweep: label?.querySelector('[data-shimmer-text]') ? 1 : 0
+        sweep: label?.classList.contains(runningText) ? 1 : 0
       }
     }
     const running = (
@@ -1047,7 +1048,7 @@ describe('#4981 状态记号只留需要看一眼的那些', () => {
       await renderAndMeasureUnit(toolUnitDef, tool, makeContractCtx({ width: WIDTH }), shimmerOf)
     ).inspected
     expect(running.labelFound, '探针没找到名字那一格').toBe(1)
-    expect(running.sweep, '跑着的行也没有微光 ⇒ 两个状态长得一模一样').toBe(1)
+    expect(running.sweep, '跑着的行没有运行墨色 ⇒ 两个状态长得一模一样').toBe(1)
     expect(done.sweep).toBe(0)
   })
 })

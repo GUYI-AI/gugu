@@ -7,13 +7,13 @@
  * 写成 false:从此归档不再确认,「连同子会话一起归档」的勾选也跟着再没机会出现。
  *
  * 真 Chromium、真 CSS、真组件:要判的是排版算出来的位置,只有真引擎给得出。弹窗宽度照 modal-registry
- * 里 `confirmActionModal` 的 `size: 'xs'`(modal-renderer 的 `sm:max-w-xs`)。两个调用方(归档、
- * 回合中直接发送)× 中英两种语言;中文那两格本来就放得下,是这条判据的阴性对照。
+ * 里 `confirmActionModal` 的 `size: 'xs'`(modal-renderer 的 `sm:max-w-xs`)。中文归档原本就放得下,
+ * 是排版判据的阴性对照。
  */
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
-import { until } from '../../../../../../../tests/support/awaitCondition';
+import { until, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition';
 import { i18n } from '@/i18n';
 import { ConfirmActionDialog } from '@renderer/lib/components/confirm-action-dialog';
 import { Dialog, DialogContent } from '@renderer/lib/ui/dialog';
@@ -28,9 +28,7 @@ import '@/styles/tokens.css';
 import '@renderer/index.css';
 
 // 确认钮上的快捷键键帽来自设置里的 keyboard 覆盖;不给覆盖 = 出厂的 Mod+Enter,和新装的用户一样。
-vi.mock('@renderer/features/settings/use-app-settings-key', () => ({
-  useAppSettingsKey: () => ({ value: undefined }),
-}));
+vi.mock('@renderer/features/settings/use-app-settings-key', async () => { const { fakeAppSettings } = await import('../../../../../../../tests/support/appSettingsDouble'); return { useAppSettingsKey: () => fakeAppSettings({}) } });
 
 let root: Root | null = null;
 let host: HTMLElement | null = null;
@@ -54,23 +52,19 @@ afterEach(async () => {
 });
 
 type Cell = {
-  confirmLabelKey: 'task.archiveTaskConfirm' | 'chat.cancelAndSend';
-  dontAskAgainKey: 'task.archiveDontAskAgain' | 'chat.cancelAndSendDontAskAgain';
+  confirmLabelKey: 'session.archiveTaskConfirm' | 'session.closeSessionOnly';
+  cancelLabelKey?: 'session.closeSessionAndTabs';
+  dontAskAgainKey?: 'session.archiveDontAskAgain';
   variant: 'default' | 'destructive';
-  scopeLabelKey?: 'task.archiveSessionWithChildrenOne';
+  scopeLabelKey?: 'session.archiveSessionWithChildrenOne';
 };
 
 const ARCHIVE: Cell = {
-  confirmLabelKey: 'task.archiveTaskConfirm',
-  dontAskAgainKey: 'task.archiveDontAskAgain',
+  confirmLabelKey: 'session.archiveTaskConfirm',
+  dontAskAgainKey: 'session.archiveDontAskAgain',
   variant: 'default',
 };
-const ARCHIVE_WITH_CHILD: Cell = { ...ARCHIVE, scopeLabelKey: 'task.archiveSessionWithChildrenOne' };
-const SEND_NOW: Cell = {
-  confirmLabelKey: 'chat.cancelAndSend',
-  dontAskAgainKey: 'chat.cancelAndSendDontAskAgain',
-  variant: 'destructive',
-};
+const ARCHIVE_WITH_CHILD: Cell = { ...ARCHIVE, scopeLabelKey: 'session.archiveSessionWithChildrenOne' };
 
 async function mountDialog(locale: 'en-US' | 'zh-CN', cell: Cell) {
   await i18n.changeLanguage(locale);
@@ -82,11 +76,12 @@ async function mountDialog(locale: 'en-US' | 'zh-CN', cell: Cell) {
       <Dialog open>
         <DialogContent className="sm:max-w-xs">
           <ConfirmActionDialog
-            title={translateSessionMessage('task.archiveTaskTitle')}
-            description={translateSessionMessage('task.archiveSessionDescription')}
+            title={translateSessionMessage('session.archiveTaskTitle')}
+            description={translateSessionMessage('session.archiveSessionDescription')}
             confirmLabel={translateSessionMessage(cell.confirmLabelKey)}
+            cancelLabel={cell.cancelLabelKey ? translateSessionMessage(cell.cancelLabelKey) : undefined}
             variant={cell.variant}
-            dontAskAgainLabel={translateSessionMessage(cell.dontAskAgainKey)}
+            dontAskAgainLabel={cell.dontAskAgainKey ? translateSessionMessage(cell.dontAskAgainKey) : undefined}
             scopeLabel={cell.scopeLabelKey ? translateSessionMessage(cell.scopeLabelKey) : undefined}
             onSuccess={() => undefined}
             onClose={() => undefined}
@@ -100,10 +95,10 @@ async function mountDialog(locale: 'en-US' | 'zh-CN', cell: Cell) {
   await until('dialog footer mounted', () => dialogContent()?.querySelector('[data-slot="dialog-footer"]') != null);
   const dialog = dialogContent();
   // 弹窗开场有 zoom-in 动画;等它放完再量(包含关系不受缩放影响,只是省得读到半途的帧)。
-  await Promise.all(dialog!.getAnimations({ subtree: true }).map((animation) => animation.finished));
+  await waitForEntranceSettled(dialog!, { subtree: true });
   const footer = dialog?.querySelector<HTMLElement>('[data-slot="dialog-footer"]');
   const dontAsk = [...(footer?.querySelectorAll<HTMLElement>('label') ?? [])].find((label) =>
-    label.textContent?.includes(translateSessionMessage(cell.dontAskAgainKey))
+    cell.dontAskAgainKey && label.textContent?.includes(translateSessionMessage(cell.dontAskAgainKey))
   );
   const checkbox = dontAsk?.querySelector<HTMLElement>('[data-slot="checkbox"]');
   const buttons = [...(footer?.querySelectorAll<HTMLElement>('[data-slot="button"]') ?? [])];
@@ -123,9 +118,7 @@ function expectInside(inner: HTMLElement, outer: HTMLElement, what: string) {
 const CELLS: Array<[string, 'en-US' | 'zh-CN', Cell]> = [
   ['archive, English', 'en-US', ARCHIVE],
   ['archive with a child session, English', 'en-US', ARCHIVE_WITH_CHILD],
-  ['send now mid-turn, English', 'en-US', SEND_NOW],
   ['archive, Chinese', 'zh-CN', ARCHIVE],
-  ['send now mid-turn, Chinese', 'zh-CN', SEND_NOW],
 ];
 
 it.each(CELLS)('%s: the whole "don\'t ask again" checkbox stays inside the dialog', async (_name, locale, cell) => {
@@ -141,4 +134,12 @@ it.each(CELLS)('%s: the whole "don\'t ask again" checkbox stays inside the dialo
   for (const button of buttons) expectInside(button, dialog!, `button "${button.textContent}"`);
   // 页脚自己也不许横向溢出:溢出就一定有东西被裁,只是这次裁到的不一定是复选框。
   expect(footer!.scrollWidth, 'footer overflows horizontally').toBeLessThanOrEqual(footer!.clientWidth + 1);
+});
+
+it('keeps both close-session choices inside the narrow dialog, with only-session as the default', async () => {
+  const { dialog, footer, buttons } = await mountDialog('en-US', { confirmLabelKey: 'session.closeSessionOnly', cancelLabelKey: 'session.closeSessionAndTabs', variant: 'default' });
+  expect(buttons).toHaveLength(2);
+  for (const button of buttons) expectInside(button, dialog!, button.textContent ?? 'close choice');
+  expect(footer!.scrollWidth).toBeLessThanOrEqual(footer!.clientWidth + 1);
+  expect(buttons[1].textContent).toContain(translateSessionMessage('session.closeSessionOnly'));
 });

@@ -1,30 +1,34 @@
+import { createLogger } from './lib/logger'
+
 export type ElectronManagedRealtimeChannel = {
   unsubscribe?: () => unknown | Promise<unknown>
   subscribe: (callback: (status: string, err?: Error) => void) => ElectronManagedRealtimeChannel
 }
 
 /** 一条订着的私有频道上能发广播的那一面。 */
-export type BroadcastChannel = {
+type BroadcastChannel = {
   send: (message: { type: 'broadcast'; event: string; payload: unknown }) => Promise<unknown>
 }
 
-/**
- * 发一条广播,发不出去就失败。realtime-js 的 `send` 从不 reject:被拒(超过单条上限、限流)或等不到确认时只回
- * 'error' / 'timed out' —— 不在这里变成失败,调用方就当它发出去了,丢掉的那一帧悄无声息(远程会话页按 seq 等它,一直等)。
- */
+/** Convert rejected or unacknowledged sends into errors so callers can account for missing frames. */
 export async function sendBroadcast(channel: BroadcastChannel, event: string, payload: unknown): Promise<void> {
   const result = await channel.send({ type: 'broadcast', event, payload })
   if (result !== 'ok') throw new Error(`broadcast ${event} not delivered: ${String(result)}`)
 }
 
-export type ElectronRealtimeClient = {
-  realtime: {
-    setAuth: () => unknown | Promise<unknown>
-  }
+/** The account's shared Realtime connection, as far as a managed channel needs it. */
+export type ElectronRealtimeSocket = {
+  setAuth: () => unknown | Promise<unknown>
+  isConnected: () => boolean
+  connect: () => unknown
+}
+
+type ElectronRealtimeClient = {
+  realtime: ElectronRealtimeSocket
   removeChannel: (channel: ElectronManagedRealtimeChannel) => unknown
 }
 
-export type ElectronRealtimeChannelStatus =
+type ElectronRealtimeChannelStatus =
   | 'authenticating'
   | 'subscribing'
   | 'subscribed'
@@ -33,7 +37,7 @@ export type ElectronRealtimeChannelStatus =
   | 'error'
   | 'closed'
 
-export type ElectronRealtimeChannelRegistryEntry = {
+type ElectronRealtimeChannelRegistryEntry = {
   id: string
   label: string
   status: ElectronRealtimeChannelStatus
@@ -46,7 +50,10 @@ export type SubscribeElectronRealtimeChannelOptions = {
   label: string
   createChannel?: () => ElectronManagedRealtimeChannel
   onStatus?: (status: string, err?: Error) => void
+  /** Synchronous loss of continuity, before authentication/replacement/removal can await. */
+  onUnavailable?: () => void
   unsubscribeOnStatus?: (status: string, err?: Error) => boolean
+  /** A factory defaults to managed retry unless the caller requests one-shot removal. */
   reconnectOnStatus?: (status: string, err?: Error) => boolean
 }
 
@@ -56,10 +63,14 @@ type InternalElectronRealtimeChannelRegistryEntry = ElectronRealtimeChannelRegis
     createChannel: (() => ElectronManagedRealtimeChannel) | null
     reconnectAttempt: number
     reconnectTimer: ReturnType<typeof setTimeout> | null
+    /** The current physical channel has already been left; a replacement is waiting for an open socket. */
+    left: boolean
     active: boolean
+    attempt: number
     subscribedOnce: boolean
     onStatus: (status: string, err?: Error) => void
-    reconnectOnStatus: (status: string, err?: Error) => boolean
+    onUnavailable: (() => void) | null
+    reconnectOnStatus: ((status: string, err?: Error) => boolean) | null
     unsubscribeOnStatus: (status: string, err?: Error) => boolean
   }
 
@@ -67,24 +78,25 @@ const registry = new Map<string, InternalElectronRealtimeChannelRegistryEntry>()
 const reconnectFlights = new Map<string, Promise<void>>()
 const debugStatusHandlers = new Map<string, (status: string, err?: Error) => void>()
 let nextChannelId = 1
-let paused = false
+let paused = 0
 
 /** Resume authentication owns this barrier; stale tickets must not auto-rejoin. */
 export function pauseElectronRealtimeChannels(): () => void {
-  paused = true
-  for (const id of registry.keys()) clearReconnectTimer(id)
-  return () => { paused = false }
+  paused++
+  for (const [id, entry] of registry) { withdrawContinuity(entry); clearReconnectTimer(id) }
+  let released = false
+  return () => { if (!released) { released = true; paused-- } }
 }
 
 const RECONNECT_DELAYS_MS = [1000, 2000, 5000, 10000, 30000]
+const SOCKET_WAIT_MS = 1000
 
 export async function subscribeAuthenticatedElectronRealtimeChannel(
   client: ElectronRealtimeClient,
   channel: ElectronManagedRealtimeChannel,
   options: SubscribeElectronRealtimeChannelOptions
 ): Promise<() => Promise<void>> {
-  const id = `ert-${nextChannelId}`
-  nextChannelId += 1
+  const id = `ert-${nextChannelId++}`
   const now = Date.now()
   registry.set(id, {
     id,
@@ -98,10 +110,13 @@ export async function subscribeAuthenticatedElectronRealtimeChannel(
     createChannel: options.createChannel ?? null,
     reconnectAttempt: 0,
     reconnectTimer: null,
+    left: false,
     active: true,
+    attempt: 0,
     subscribedOnce: false,
     onStatus: options.onStatus ?? (() => undefined),
-    reconnectOnStatus: options.reconnectOnStatus ?? (() => false),
+    onUnavailable: options.onUnavailable ?? null,
+    reconnectOnStatus: options.reconnectOnStatus ?? null,
     unsubscribeOnStatus: options.unsubscribeOnStatus ?? (() => false)
   })
 
@@ -111,6 +126,7 @@ export async function subscribeAuthenticatedElectronRealtimeChannel(
   return () => {
     const entry = registry.get(id)
     if (!entry) return Promise.resolve()
+    withdrawContinuity(entry)
     entry.active = false
     clearReconnectTimer(id)
     debugStatusHandlers.delete(id)
@@ -120,25 +136,18 @@ export async function subscribeAuthenticatedElectronRealtimeChannel(
 }
 
 export function listElectronRealtimeChannelRegistry(): ElectronRealtimeChannelRegistryEntry[] {
-  return Array.from(registry.values()).map((entry) => ({
-    id: entry.id,
-    label: entry.label,
-    status: entry.status,
-    lastError: entry.lastError,
-    createdAt: entry.createdAt,
-    updatedAt: entry.updatedAt
-  }))
+  return Array.from(registry.values(), ({ id, label, status, lastError, createdAt, updatedAt }) =>
+    ({ id, label, status, lastError, createdAt, updatedAt }),
+  )
 }
 
-/** After an explicit host resume, replace stale physical subscriptions now,
- * without waiting for CHANNEL_ERROR or the normal reconnect backoff. */
+// Physical subscriptions can go stale in sleep without a CHANNEL_ERROR. Resume must not wait for the reconnect backoff.
+/** Replace stale subscriptions immediately on host resume. */
 export async function reconnectElectronRealtimeChannels(): Promise<void> {
   await Promise.all([...registry.keys()].map(id => retryNow(id)))
 }
 
-// TEST-ONLY, env-gated (GUGU_DEVICE_RUNTIME_ACCOUNT_SWITCH_TEST_HOOKS=1). The flag is fixed at
-// Electron process startup, so this module-level assignment is stable for the full runtime.
-// Unset in production -> NOT assigned -> no product surface / no runtime probe.
+// Install the account-switch probe only when the test flag is enabled at startup.
 if (process.env.GUGU_DEVICE_RUNTIME_ACCOUNT_SWITCH_TEST_HOOKS === '1') {
   const testGlobal = globalThis as typeof globalThis & {
     __guguDeviceRuntimeAccountSwitchProbe?: {
@@ -151,7 +160,7 @@ if (process.env.GUGU_DEVICE_RUNTIME_ACCOUNT_SWITCH_TEST_HOOKS === '1') {
 }
 
 export function _resetElectronRealtimeChannelRegistryForTesting(): void {
-  paused = false
+  paused = 0
   for (const entry of registry.values()) {
     if (entry.reconnectTimer) clearTimeout(entry.reconnectTimer)
   }
@@ -161,85 +170,101 @@ export function _resetElectronRealtimeChannelRegistryForTesting(): void {
   nextChannelId = 1
 }
 
-export function debugEmitElectronRealtimeChannelStatus(
-  idOrLabel: string,
-  status: string,
-  errorText?: string
-): ElectronRealtimeChannelRegistryEntry {
-  const entry = registry.get(idOrLabel) ?? Array.from(registry.values()).find((item) => item.label === idOrLabel)
-  if (!entry) throw new Error(`Electron Realtime channel not found: ${idOrLabel}`)
-  const handler = debugStatusHandlers.get(entry.id)
-  if (!handler) throw new Error(`Electron Realtime channel has no active subscribe handler: ${entry.label}`)
-  handler(status, errorText ? new Error(errorText) : undefined)
-  const updated = registry.get(entry.id)
-  if (!updated) throw new Error(`Electron Realtime channel disappeared after debug status: ${entry.label}`)
-  return registryEntry(updated)
+function removeRegistryChannel(id: string): void {
+  const current = registry.get(id)
+  if (!current?.active) return
+  current.active = false
+  safeRemoveChannel(current.client, current.channel, current.label)
+  debugStatusHandlers.delete(id)
+  registry.delete(id)
 }
 
-async function subscribeRegistryEntry(id: string, reconnecting: boolean): Promise<void> {
-  const entry = registry.get(id)
-  if (!entry?.active) return
-  if (paused) { setRegistryStatus(id, 'reconnecting'); return }
-  let subscribed = false
-  let unsubscribeRequested = false
-  const removeCurrentChannel = () => {
-    const current = registry.get(id)
-    if (!current?.active) return
-    current.active = false
-    safeRemoveChannel(current.client, current.channel, current.label)
-    debugStatusHandlers.delete(id)
-    registry.delete(id)
-  }
-
-  setRegistryStatus(id, reconnecting ? 'reconnecting' : 'authenticating')
-  try {
-    // 认证由账号客户端现取;频道重连不能拿创建时的旧令牌覆盖共享连接。
-    await entry.client.realtime.setAuth()
-  } catch (error) {
-    setRegistryStatus(id, 'auth_error', errorMessage(error))
+function handleRegistryJoinFailure(
+  id: string,
+  latest: InternalElectronRealtimeChannelRegistryEntry,
+  name: string,
+  status: string,
+  err: Error | undefined,
+  requestRemoval: () => void
+): void {
+  // Persistent channels retry even the first join. One-shot callers can handle failure themselves.
+  const shouldUnsubscribe = latest.unsubscribeOnStatus(status, err)
+  const shouldReconnect = latest.reconnectOnStatus?.(status, err) ?? (!!latest.createChannel && !shouldUnsubscribe)
+  // A policy observer requires a fresh authenticated attempt; only legacy callers can reuse SDK rejoin.
+  // Legacy callers without an observer may depend on SDK rejoin for attempts we leave in place.
+  if (!latest.onUnavailable && (shouldReconnect || shouldUnsubscribe)) withdrawContinuity(latest)
+  if (shouldReconnect && (latest.subscribedOnce || !shouldUnsubscribe)) {
+    setRegistryStatus(id, name === 'CLOSED' ? 'closed' : 'error', name)
     scheduleReconnect(id)
-    return
+  } else if (shouldUnsubscribe) {
+    requestRemoval()
   }
-  const current = registry.get(id)
-  if (!current?.active || paused) return
-  setRegistryStatus(id, 'subscribing')
-  const subscribedChannel = current.channel
-  const handleSubscribeStatus = (status: string, err?: Error) => {
+}
+
+function registrySubscribeStatusHandler(
+  id: string, attempt: number, subscribedChannel: ElectronManagedRealtimeChannel, requestRemoval: () => void
+) {
+  return (status: string, err?: Error) => {
     const latest = registry.get(id)
-    // A replaced physical channel can report CLOSED during (or even after) its intentional
-    // unsubscribe. It no longer owns this registry entry, so its callback must not schedule
-    // another reconnect for the fresh channel.
-    if (!latest?.active || latest.channel !== subscribedChannel) return
+    // Ignore callbacks from a replaced channel, including CLOSED during intentional unsubscribe.
+    // A retired channel may emit CLOSED during its unsubscribe. Its delayed callback cannot own the replacement registration.
+    if (!latest?.active || paused || latest.attempt !== attempt || latest.channel !== subscribedChannel) return
     const name = statusName(status)
-    if (name === 'CLOSED' && latest.status === 'reconnecting') return
+    const joined = !err && (name === 'SUBSCRIBED' || name.endsWith('.SUBSCRIBED'))
+    if (!joined && latest.onUnavailable) withdrawContinuity(latest)
     latest.onStatus(status, err)
-    if (name === 'SUBSCRIBED' || name.endsWith('.SUBSCRIBED')) {
+    if (joined) {
       clearReconnectTimer(id)
       latest.subscribedOnce = true
       latest.reconnectAttempt = 0
       setRegistryStatus(id, 'subscribed')
       return
     }
-    // One-shot subscriptions may deliberately hand initial failures back to their owner.
-    // Managed persistent channels must retry even when their very first join failed.
-    const shouldUnsubscribe = latest.unsubscribeOnStatus(status, err)
-    if (latest.reconnectOnStatus(status, err) && (latest.subscribedOnce || !shouldUnsubscribe)) {
-      setRegistryStatus(id, name === 'CLOSED' ? 'closed' : 'error', name)
-      scheduleReconnect(id)
-      return
-    }
-    if (!shouldUnsubscribe) return
-    if (subscribed) {
-      removeCurrentChannel()
-      return
-    }
-    unsubscribeRequested = true
+    handleRegistryJoinFailure(id, latest, name, status, err, requestRemoval)
   }
+}
+
+async function subscribeRegistryEntry(id: string, reconnecting: boolean): Promise<void> {
+  const entry = registry.get(id)
+  if (!entry?.active) return
+  if (paused) { setRegistryStatus(id, 'reconnecting'); return }
+
+  const attempt = ++entry.attempt
+  setRegistryStatus(id, reconnecting ? 'reconnecting' : 'authenticating')
+  entry.onUnavailable?.()
+  try {
+    // 认证由账号客户端现取;频道重连不能拿创建时的旧令牌覆盖共享连接。
+    await entry.client.realtime.setAuth()
+  } catch (error) {
+    const latest = registry.get(id)
+    if (latest?.active) {
+      if (latest.attempt === attempt) setRegistryStatus(id, 'auth_error', error instanceof Error ? error.message : String(error))
+      scheduleReconnect(id)
+    }
+    return
+  }
+  const current = registry.get(id)
+  if (!current?.active) return
+  if (paused || current.attempt !== attempt) {
+    scheduleReconnect(id)
+    return
+  }
+
+  setRegistryStatus(id, 'subscribing')
+  const subscribedChannel = current.channel
+  const join = { returned: false, removeRequested: false }
+  const handleSubscribeStatus = registrySubscribeStatusHandler(id, attempt, subscribedChannel, () => {
+    if (join.returned) removeRegistryChannel(id)
+    else join.removeRequested = true
+  })
   debugStatusHandlers.set(id, handleSubscribeStatus)
   subscribedChannel.subscribe(handleSubscribeStatus)
-  subscribed = true
-  if (unsubscribeRequested) removeCurrentChannel()
+  join.returned = true
+  if (join.removeRequested) removeRegistryChannel(id)
 }
+
+const log = createLogger('realtime/channel')
+const SETTLED_STATUSES = new Set<ElectronRealtimeChannelStatus>(['subscribed', 'error', 'auth_error', 'closed'])
 
 function setRegistryStatus(
   id: string,
@@ -248,6 +273,11 @@ function setRegistryStatus(
 ): void {
   const entry = registry.get(id)
   if (!entry) return
+  // One line per change into or out of a joined channel: without the success line, a channel that never came back
+  // looks the same in the log as one that did. An authentication error's text can carry credentials: name only.
+  if (status !== entry.status && SETTLED_STATUSES.has(status)) {
+    log.info({ channel: entry.label, status, ...(lastError && status !== 'auth_error' ? { reason: lastError } : {}) }, 'realtime channel')
+  }
   registry.set(id, {
     ...entry,
     status,
@@ -261,9 +291,7 @@ function scheduleReconnect(id: string): void {
   if (paused || !entry || entry.reconnectTimer || !entry.createChannel) return
   const delay = RECONNECT_DELAYS_MS[Math.min(entry.reconnectAttempt, RECONNECT_DELAYS_MS.length - 1)]
   entry.reconnectAttempt += 1
-  entry.reconnectTimer = setTimeout(() => {
-    void retryNow(id)
-  }, delay)
+  entry.reconnectTimer = setTimeout(() => { void retryNow(id) }, delay)
 }
 
 function clearReconnectTimer(id: string): void {
@@ -288,39 +316,45 @@ async function replacePhysicalChannel(id: string): Promise<void> {
   const entry = registry.get(id)
   if (!entry?.active || !entry.createChannel) return
   clearReconnectTimer(id)
+  withdrawContinuity(entry)
+  const attempt = entry.attempt
   setRegistryStatus(id, 'reconnecting', entry.lastError)
-  if (entry.channel.unsubscribe) {
+  const leaving = registry.get(id)!
+  if (!leaving.left && leaving.channel.unsubscribe) {
+    leaving.left = true
     try {
-      await entry.channel.unsubscribe()
+      await leaving.channel.unsubscribe()
     } catch {
       // Supabase retry should not get stuck because local channel leave failed.
     }
   }
   const fresh = registry.get(id)
   if (!fresh?.active) return
-  const nextChannel = entry.createChannel()
-  fresh.channel = nextChannel
+  if (paused || fresh.attempt !== attempt) {
+    scheduleReconnect(id)
+    return
+  }
+  // Wait for the socket before joining so retries cannot pile up in the SDK send buffer.
+  // A disconnected socket buffers joins. Retrying while disconnected would flush every buffered join on reconnect.
+  if (!fresh.client.realtime.isConnected()) {
+    fresh.client.realtime.connect()
+    fresh.reconnectTimer = setTimeout(() => { void retryNow(id) }, SOCKET_WAIT_MS)
+    return
+  }
+  fresh.channel = entry.createChannel()
+  fresh.left = false
   await subscribeRegistryEntry(id, true)
+}
+
+/** Withdrawn continuity cannot be revived by callbacks from the retired attempt. */
+function withdrawContinuity(entry: InternalElectronRealtimeChannelRegistryEntry): void {
+  entry.attempt++
+  entry.onUnavailable?.()
 }
 
 function statusName(status: unknown): string {
   const value = (status as { value?: unknown } | null)?.value
   return String(value ?? status)
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
-
-function registryEntry(entry: InternalElectronRealtimeChannelRegistryEntry): ElectronRealtimeChannelRegistryEntry {
-  return {
-    id: entry.id,
-    label: entry.label,
-    status: entry.status,
-    lastError: entry.lastError,
-    createdAt: entry.createdAt,
-    updatedAt: entry.updatedAt
-  }
 }
 
 function safeRemoveChannel(

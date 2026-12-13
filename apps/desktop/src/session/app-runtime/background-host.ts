@@ -14,11 +14,11 @@ export function backgroundHost() {
   const post = window.__guguBackgroundPost!;
   let sync: MessagePort | null = null;
   const send = (frame: FrameToHost) => { void post(backgroundWire(frame, true)); };
-  window.addEventListener('message', (event) => {
+  window.addEventListener('message', (event: MessageEvent<unknown>) => {
     if (event.source !== window || event.data !== SYNC_PORT_REQUEST || sync) return;
     const channel = new MessageChannel();
     sync = channel.port1;
-    sync.onmessage = ({ data }) => send({ m: APP_FRAME_MARKER, t: 'sync', data });
+    sync.onmessage = ({ data }: MessageEvent<unknown>) => send({ m: APP_FRAME_MARKER, t: 'sync', data });
     window.postMessage(SYNC_PORT_WINDOW_MESSAGE, '*', [channel.port2]);
   });
   return messageHost({

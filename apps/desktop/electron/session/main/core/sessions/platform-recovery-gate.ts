@@ -1,4 +1,4 @@
-export type PlatformRecoveryReadyResult =
+type PlatformRecoveryReadyResult =
   | { status: 'ready' }
   | { status: 'failed'; error: string }
 

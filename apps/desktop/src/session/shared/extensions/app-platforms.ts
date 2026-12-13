@@ -16,6 +16,13 @@ export const PHONE_CAPABILITY_SUPPORT = {
   'files:write': 'available',
   'chat:relay': 'available',
   'chat:read': 'available',
+  // The conversation binding is the desktop's: a phone binds no App to a conversation (its binding, API 49, bound only the
+  // retired personal assistant's App). Declared for the phone, these refuse the manifest.
+  'chat:unread': 'desktop-only',
+  'chat:files': 'desktop-only',
+  'chat:draft': 'desktop-only',
+  'chat:schedules': 'desktop-only',
+  'chat:schedules:control': 'desktop-only',
   'agents:read': 'available',
   'agents:read:all': 'agent',
   'agents:read:all-machines': 'available',
@@ -25,6 +32,9 @@ export const PHONE_CAPABILITY_SUPPORT = {
   'agents:control:all': 'agent',
   'agents:control:all-machines': 'available',
   'agents:tools': 'agent',
+  'scripts:run:all-machines': 'desktop-only',
+  // The person's prompts are the account's; only an App's program (its agent's tools) reads and writes them.
+  prompts: 'agent',
   notifications: 'desktop-only',
 } as const satisfies Record<ExtensionCapability, 'available' | 'agent' | 'desktop-only'>;
 
@@ -55,7 +65,7 @@ export function appPlatformDeclarationProblems(raw: unknown, target?: AppPlatfor
 export function appPlatformProblems(raw: unknown, target?: AppPlatform): string[] {
   const problems = appPlatformDeclarationProblems(raw, target);
   if (!raw || typeof raw !== 'object') return problems;
-  const manifest = raw as { platforms?: unknown; permissions?: { capabilities?: unknown } };
+  const manifest = raw as { platforms?: unknown; permissions?: { capabilities?: unknown[] } };
   if (Array.isArray(manifest.platforms) && manifest.platforms.includes('phone') && Array.isArray(manifest.permissions?.capabilities)) {
     for (const capability of manifest.permissions.capabilities) {
       if (typeof capability !== 'string' || !Object.hasOwn(PHONE_CAPABILITY_SUPPORT, capability)) {

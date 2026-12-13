@@ -1,61 +1,60 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState, type RefObject } from 'react'
+import { MoreHorizontal } from '@/lib/icons'
 import { useTranslation } from 'react-i18next'
-import { Copy } from '@/lib/icons'
 import { messageMenuModel, type MessageMenuCapabilities } from '@gugu/core/shared/ui/messageMenuModel'
-import { Menu, MenuItem, type MenuAnchorProps } from '../ui/Menu'
+import { DropdownMenu, Menu, MenuFold, MenuItem, MenuSeparator } from '../ui/Menu'
 import { DeferredEmojiQuickPicker } from './messageActionModules'
-import { messageActionItems, type MessageActionTarget } from './messageActionItems'
-
+import { messageActionItems, type MessageActionItem, type MessageActionTarget } from './messageActionItems'
+import { PhoneMessageMenu } from './PhoneMessageMenu'
+import { useMessageStarActions } from './useMessageStarActions'
+import type { StarMessage } from '@/lib/messages/messageStar'
+import { menuLayout } from '../../session/shared/menu-table'
+import { useAuth } from '@/store/auth'
+import { messageStickerAction, type MessageStickerSource } from './sticker-library/messageStickerAction'
 /**
  * The hover menu, bubble context menu and phone long-press menu share message actions and quick reactions.
- * 手机长按贴着气泡弹出(owner 10-26 v7.12:❌ 底部抽屉);传了 selectableText 就多一项「选择文本」,
- * 在同一只浮层里换成可选中的原文,挑一段复制。
+ * 桌面:指针处(`x/y`)/ 工具条 ⋯ 的菜单(不给 x/y:画成 `DropdownMenu.Content`,放在 ⋯ 那颗 Trigger 的 Root 里)。
+ * 手机长按(`lift`):同一份动作,换成「气泡浮起 + 下面一格格图标」那一层(PhoneMessageMenu)。
  */
-export function MsgMoreMenu({ hasHoverBar, onReact, onClose, selectableText, isRetracted, content, hasSelection, onReply, onQuoteSelection, onCopy, onCopyLink, onOpenLink, onForward, onDownload, onKeep, onDelete, onSelect, onOpenTopic, ...anchor }: MenuAnchorProps & MessageActionTarget & MessageMenuCapabilities & {
+export function MsgMoreMenu({ hasHoverBar, onReact, onClose, lift, attachmentMenu, isRetracted, content, hasSelection, onReply, onQuoteSelection, onCommentSelection, onCopy, onSelectText, onCopyLink, onOpenLink, onOpenLinkSystem, onForward, onDownload, stickerSource, onDelete, onSelect, onOpenTopic, onQuoteToComposer, onOpenFile, onEditMessage, onForkSession, star, x, y }: { x?: number; y?: number } & Omit<MessageActionTarget, 'onSaveSticker'> & MessageMenuCapabilities & {
+  star?: StarMessage
+  stickerSource?: MessageStickerSource
   onReact: (emoji: string) => void
   onClose: () => void
-  selectableText?: string
+  /** 手机长按:被按的气泡、手指按下的高度;open=false 时播收起动画。 */
+  lift?: { open: boolean; bubble: RefObject<HTMLElement | null>; touchY: number; mine: boolean }
 }) {
   const { t } = useTranslation('messaging')
+  const { user } = useAuth()
+  const onSaveSticker = messageStickerAction(user?.id, stickerSource)
   const [expanded, setExpanded] = useState(false)
   const { showReactions } = messageMenuModel({ hasHoverBar })
-  const [selecting, setSelecting] = useState(false)
-  const textRef = useRef<HTMLDivElement>(null)
-  // 点「复制」那一下会先清掉选区:选区一变就记下原文里选中的那段。
-  const picked = useRef('')
-  useEffect(() => {
-    if (!selecting) return
-    const remember = () => {
-      const selection = window.getSelection()
-      const inside = !!selection && !!textRef.current?.contains(selection.anchorNode) && textRef.current.contains(selection.focusNode)
-      if (inside && selection.toString()) picked.current = selection.toString()
-    }
-    document.addEventListener('selectionchange', remember)
-    return () => document.removeEventListener('selectionchange', remember)
-  }, [selecting])
-  const target = { isRetracted, content, hasSelection, onReply, onQuoteSelection, onCopy, onCopyLink, onOpenLink, onForward, onDownload, onKeep, onDelete, onSelect, onOpenTopic,
-    onSelectText: selectableText && !isRetracted ? () => setSelecting(true) : undefined }
-  const copyPicked = () => { onCopy?.(picked.current || window.getSelection()?.toString() || undefined); onClose() }
-  return (
-    <Menu {...anchor} minWidth={0} ariaLabel={t('message.actions.more')} onClose={onClose}>
+  const { starred, onStar } = useMessageStarActions(star)
+  const items = messageActionItems({ attachmentMenu, isRetracted, content, hasSelection, onReply, onQuoteSelection, onCommentSelection, onCopy, onSelectText, onCopyLink, onOpenLink, onOpenLinkSystem, onForward, onDownload, onSaveSticker, onDelete, onSelect, onOpenTopic, onQuoteToComposer, onOpenFile, onEditMessage, onForkSession, starred, onStar }, t)
+  // The message table's layout, the same rule as every object menu (menu-table.ts @@@menu-order): the phone draws it as cells.
+  const { top, more } = menuLayout(items)
+  if (lift) {
+    return <PhoneMessageMenu open={lift.open} bubble={lift.bubble} touchY={lift.touchY} mine={lift.mine} top={top} more={more}
+      reactionsDisabled={isRetracted || !showReactions} onReact={onReact} onClose={onClose} />
+  }
+  const row = (item: MessageActionItem) => (
+    <MenuItem key={item.key} icon={<item.icon size={15} />} disabled={item.disabled} danger={item.danger}
+      data-testid={`message-action-${item.key}`}
+      onClick={item.onSelect ? () => { item.onSelect?.(); onClose() } : undefined}>
+      {item.label}
+    </MenuItem>
+  )
+  const body = (
       <div className={showReactions ? 'w-[min(358px,calc(100vw-24px))]' : 'min-w-40'} data-testid="message-action-menu">
-        {selecting ? <>
-          <div ref={textRef} data-testid="message-selection-text" aria-label={t('message.actions.selectText')}
-            className="m-1 max-h-[30vh] overflow-y-auto whitespace-pre-wrap break-words rounded-[var(--radius-control)] bg-[var(--input-bg)] p-2 select-text [-webkit-user-select:text]"
-            onCopy={(event) => { const text = window.getSelection()?.toString(); if (text && onCopy) { event.preventDefault(); onCopy(text); onClose() } }}
-          >{selectableText}</div>
-          {onCopy ? <MenuItem icon={<Copy size={15} />} data-testid="message-action-copy" onClick={copyPicked}>{t('message.actions.copy')}</MenuItem> : null}
-        </> : <>
-          {showReactions && <DeferredEmojiQuickPicker menu disabled={isRetracted} onPick={onReact} onClose={onClose} onExpand={() => setExpanded(true)} />}
-          {!expanded && messageActionItems(target, t).map((item) => (
-            <MenuItem key={item.key} icon={<item.icon size={15} />} disabled={item.disabled} danger={item.danger}
-              data-testid={`message-action-${item.key}`} closeOnClick={!item.keepOpen}
-              onClick={item.onSelect ? () => { item.onSelect?.(); if (!item.keepOpen) onClose() } : undefined}>
-              {item.label}
-            </MenuItem>
-          ))}
+        {showReactions && <DeferredEmojiQuickPicker menu disabled={isRetracted} onPick={onReact} onClose={onClose} onExpand={() => setExpanded(true)} />}
+        {!expanded && <>
+          {showReactions && <MenuSeparator />}
+          {top.map(row)}
+          {more.length > 0 && <MenuFold icon={<MoreHorizontal size={15} />} label={t('message.actions.more')} data-testid="message-action-more">{more.map(row)}</MenuFold>}
         </>}
       </div>
-    </Menu>
   )
+  return x !== undefined && y !== undefined
+    ? <Menu x={x} y={y} ariaLabel={t('message.actions.more')} onClose={onClose}>{body}</Menu>
+    : <DropdownMenu.Content aria-label={t('message.actions.more')}>{body}</DropdownMenu.Content>
 }

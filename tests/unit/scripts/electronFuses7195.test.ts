@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 
 const repoRoot = path.resolve(__dirname, '../../..')
 const require_ = createRequire(import.meta.url)
-const { resolveElectronFuses } = require_('../../../scripts/electron-fuses.cjs') as {
+const { resolveElectronFuses } = require_('../../../scripts/build/electron-fuses.cjs') as {
   resolveElectronFuses: (input: { tier: string }) => Record<string, boolean | undefined>
 }
 
@@ -26,7 +26,7 @@ afterEach(() => vi.unstubAllEnvs())
 
 const TIERS = ['production', 'beta', 'acceptance-abc123']
 
-// @@@7195 Electron Fuses。决策与「为什么没翻」的清单在 scripts/electron-fuses.cjs;这里只钉**危险的翻法**,
+// @@@7195 Electron Fuses。决策与「为什么没翻」的清单在 scripts/build/electron-fuses.cjs;这里只钉**危险的翻法**,
 // 不钉实现本身 —— 每一条都对应「翻了就坏」的真实后果。
 describe('Electron Fuses(#7195)', () => {
   test('正式版关掉 --inspect / SIGUSR1;beta 与验收包保留,dogfood 排障要用', () => {
@@ -41,7 +41,7 @@ describe('Electron Fuses(#7195)', () => {
 
   test('runAsNode 的承重方还在;哪天它们都没了,这条先红,提醒你回来重判这个 fuse', () => {
     for (const rel of [
-      'apps/desktop/electron/engine-downloader.ts', // 用 Electron 当 node 跑随包的 npm
+      'apps/desktop/electron/foundation/engine-downloader.ts', // 用 Electron 当 node 跑随包的 npm
       'apps/desktop/electron/session-host-entry.ts', // 会话宿主进程
       'apps/desktop/electron/server/ssh-askpass.ts', // ssh askpass 小脚本
     ]) {

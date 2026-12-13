@@ -1,8 +1,6 @@
 import type { CommandId } from '@renderer/lib/hooks/useKeyboardShortcuts';
 
-export interface AppCommand {
-  id: CommandId | `extension:${string}`;
-  label?: string;
+export type AppCommand = ({ id: CommandId; label?: string } | { id: `extension:${string}`; label: string }) & {
   description?: string;
   /**
    * When false the palette hides the command and the hotkey dispatcher skips
@@ -16,11 +14,13 @@ export interface AppCommand {
    * handled by dedicated UI controls and would be redundant in the palette.
    */
   hideFromPalette?: boolean;
-  execute: (task?: { projectId: string; sessionId: string }) => void | boolean;
+  execute: (session?: { projectId: string; sessionId: string }) => void | boolean;
 }
 
 export interface CommandProvider {
   scopeId: ScopeId;
+  /** 'shell' = drawn by the gugu shell, outside the task page: it keeps answering while the task page is hidden. */
+  surface?: 'shell';
   /**
    * Called inside commandRegistry's @computed activeCommands — any MobX
    * observable read here is automatically tracked and causes activeCommands

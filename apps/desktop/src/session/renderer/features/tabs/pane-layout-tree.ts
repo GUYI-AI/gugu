@@ -5,7 +5,7 @@ import type { PaneLayoutSnapshotNode } from '@shared/view-state';
  * (spec session-page「一屏几块」:会话里面把页签拖到格子边上 = 再分格,每格一条自己的页签条)。
  *
  * 纯数据、纯函数:每次改动返回一棵新树(PaneLayoutStore 把它当一个整体换掉),所以这里的规矩能脱离 MobX 单测。
- * `horizontal` = 左右并排(一行),`vertical` = 上下叠着(一列)—— 与 react-resizable-panels 的 orientation 同名同义。
+ * `horizontal` = 左右并排(一行),`vertical` = 上下叠着(一列)。
  */
 export type PaneSplitOrientation = 'horizontal' | 'vertical';
 
@@ -15,7 +15,7 @@ export type PaneLayoutNode =
 
 export type PaneEdge = 'left' | 'right' | 'top' | 'bottom';
 
-export const edgeOrientation = (edge: PaneEdge): PaneSplitOrientation =>
+const edgeOrientation = (edge: PaneEdge): PaneSplitOrientation =>
   edge === 'left' || edge === 'right' ? 'horizontal' : 'vertical';
 
 const before = (edge: PaneEdge) => edge === 'left' || edge === 'top';
@@ -31,8 +31,8 @@ export function paneLeaf(paneId: string): PaneLayoutNode {
  * 一棵格子树最少要多宽(`width`)/ 多高(`height`):一格至少 `unit`;顺着这一向排开的几格加起来(外加中间的分界线),
  * 横着那一向叠着的取最宽的那一格。
  */
-export function minExtent(node: PaneLayoutNode, axis: 'width' | 'height', unit: number, gap = 1): number {
-  if (node.type === 'pane') return unit;
+export function minExtent(node: PaneLayoutNode, axis: 'width' | 'height', unit: number | ((paneId: string) => number), gap = 1): number {
+  if (node.type === 'pane') return typeof unit === 'number' ? unit : unit(node.paneId);
   const inner = node.children.map((child) => minExtent(child, axis, unit, gap));
   const along = (node.orientation === 'horizontal') === (axis === 'width');
   return along ? inner.reduce((sum, value) => sum + value, 0) + gap * (inner.length - 1) : Math.max(...inner);
@@ -126,11 +126,11 @@ function removeWithShares(node: PaneLayoutNode, paneId: string): PaneLayoutNode 
   return { ...node, children: kept.map((entry) => entry.child), sizes: normalize(kept.map((entry) => entry.size)) };
 }
 
-/** Sizes that add up to 100, in the same proportions (all zero → even). */
-export function normalize(sizes: readonly number[]): number[] {
+/** Sizes that add up to 100, in the same proportions (all zero → even). Not rounded: a width comes back as it was left. */
+function normalize(sizes: readonly number[]): number[] {
   const total = sizes.reduce((sum, size) => sum + Math.max(0, size), 0);
   if (total <= 0) return evenSizes(sizes.length);
-  const result = sizes.map((size) => Math.floor((Math.max(0, size) / total) * 100));
+  const result = sizes.map((size) => (Math.max(0, size) / total) * 100);
   result[0] += 100 - result.reduce((sum, value) => sum + value, 0);
   return result;
 }
@@ -176,8 +176,8 @@ export function layoutFor(paneIds: readonly string[], saved: PaneLayoutSnapshotN
   return { type: 'split', id: splitId(), orientation: 'horizontal', children: paneIds.map(paneLeaf), sizes };
 }
 
-function restoreNode(node: PaneLayoutSnapshotNode, ids: ReadonlySet<string>): PaneLayoutNode | null {
-  if ('pane' in node) return ids.has(node.pane) ? paneLeaf(node.pane) : null;
+function restoreNode(node: PaneLayoutSnapshotNode, ids: Set<string>): PaneLayoutNode | null {
+  if ('pane' in node) return ids.delete(node.pane) ? paneLeaf(node.pane) : null;
   const kept: { child: PaneLayoutNode; size: number }[] = [];
   node.children.forEach((child, index) => {
     const restored = restoreNode(child, ids);

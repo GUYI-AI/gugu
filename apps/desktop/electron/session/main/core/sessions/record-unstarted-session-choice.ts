@@ -1,9 +1,11 @@
+import type { SessionContextChoice } from '@shared/core/sessions/session-config';
 import { eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { events } from '@main/lib/events';
 import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
 import { forgetSessionPlatformModel, recordSessionPlatformModel } from './platform-model-selection';
+import { effortAfterModelChoice, recordedModelOf } from './effort-after-model-choice';
 
 /**
  * 一条**从没起来过**的会话(没有 provider 会话可续)换模型 / 档位:只把选择落进会话记录。
@@ -18,13 +20,13 @@ import { forgetSessionPlatformModel, recordSessionPlatformModel } from './platfo
  */
 export async function recordUnstartedSessionChoice(input: {
   sessionId: string;
-  runtime: 'acp' | 'pty';
   reason: string;
   model?: string | null;
   modelSource?: 'platform' | 'own';
   resetModel?: boolean;
-  /** 三态:字符串 = 换成这一档;`null` = 删键、回 harness 默认;缺席 = 不碰。只收终端会话。 */
+  /** 三态:字符串 = 换成这一档;`null` = 删键、回 harness 默认;缺席 = 不碰。两条腿首启都按记录里这一档起(ACP 见 readSessionInjectionFacts)。 */
   effort?: string | null;
+  contextChoice?: SessionContextChoice;
 }): Promise<void> {
   const { sessionId, reason } = input;
   const model = typeof input.model === 'string' && input.model.trim() ? input.model.trim() : null;
@@ -36,10 +38,7 @@ export async function recordUnstartedSessionChoice(input: {
       `session ${sessionId} asked to switch to ${model} without saying which billing path it is on (modelSource)`
     );
   }
-  if (input.runtime === 'acp' && input.effort !== undefined) {
-    throw new Error(`session ${sessionId} ACP session takes effort on the live session, not on the record`);
-  }
-  if (!model && !input.resetModel && input.effort === undefined) {
+  if (!model && !input.resetModel && input.effort === undefined && !input.contextChoice) {
     throw new Error(`session ${sessionId} has nothing to record (${reason}); start it normally instead`);
   }
 
@@ -53,17 +52,21 @@ export async function recordUnstartedSessionChoice(input: {
     throw new Error(`session ${sessionId} has no config to update (${reason})`);
   }
   const next: Record<string, unknown> = { ...current };
+  if (input.contextChoice) next.contextChoice = input.contextChoice;
   if (model) {
     if (input.modelSource === 'platform') delete next.model;
     else next.model = model;
   } else if (input.resetModel) {
     delete next.model;
   }
-  const effort = typeof input.effort === 'string' && input.effort.trim() ? input.effort.trim() : null;
-  if (input.effort !== undefined) {
-    if (effort) next.effort = effort;
-    else delete next.effort;
-  }
+  const effort = effortAfterModelChoice({
+    current: current.effort,
+    effort: input.effort,
+    before: await recordedModelOf(sessionId, current),
+    after: model ? { source: input.modelSource === 'platform' ? 'platform' : 'own', modelId: model } : null,
+  });
+  if (effort) next.effort = effort;
+  else delete next.effort;
   await db.update(sessions).set({ config: next as typeof current }).where(eq(sessions.id, sessionId));
   try {
     if (model) {
@@ -77,9 +80,11 @@ export async function recordUnstartedSessionChoice(input: {
   }
 
   // 渲染层通用模式的启动路读的是它手里那份会话(`_startInput` 的 model / effort),不跟上就按旧值起。
-  const changes: { model?: string | null; effort?: string | null } = {};
+  const changes: { model?: string | null; effort?: string | null; contextChoice?: SessionContextChoice } = {};
+  if (input.contextChoice) changes.contextChoice = input.contextChoice;
   if (model || input.resetModel) changes.model = model && input.modelSource === 'own' ? model : null;
-  if (input.effort !== undefined) changes.effort = effort;
+  // A dropped level is a change too: the renderer's start input must not keep the old model's level.
+  if (input.effort !== undefined || (current.effort || undefined) !== effort) changes.effort = effort ?? null;
   if (Object.keys(changes).length > 0) {
     events.emit(sessionChangedChannel, { sessionId, projectId: row.projectId, changes });
   }

@@ -1,0 +1,44 @@
+{
+  "data": {
+    "boards": [
+      {
+        "id": "1234567890",
+        "name": "Roadmap",
+        "url": "https://myteam.monday.com/boards/1234567890",
+        "items_page": {
+          "items": [
+            {
+              "id": "9876543210",
+              "name": "Checkout redesign",
+              "updated_at": "2026-11-20T08:15:00Z",
+              "group": { "title": "This quarter" },
+              "column_values": [
+                { "id": "status", "type": "status", "text": "Working on it", "value": "{\"index\":0}" },
+                { "id": "long_text", "type": "long_text", "text": "Rebuild the checkout flow.", "value": "{\"text\":\"Rebuild the checkout flow.\"}" }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": "1234567891",
+        "name": "Bugs",
+        "url": "https://myteam.monday.com/boards/1234567891",
+        "items_page": {
+          "items": [
+            {
+              "id": "9876543211",
+              "name": "Checkout button misaligned",
+              "updated_at": "2026-12-01T10:00:00Z",
+              "group": { "title": "Open" },
+              "column_values": [
+                { "id": "text", "type": "text", "text": "", "value": null }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "account_id": 9876543
+}

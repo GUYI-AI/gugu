@@ -1,19 +1,26 @@
 import { eq } from 'drizzle-orm';
 import { db, sqlite } from '@main/db/client';
-import { sessions, projects, workspaces } from '@main/db/schema';
+import { sessions, workspaces } from '@main/db/schema';
+import { readProjects } from '../projects/operations/getProjects';
 import { log } from '@main/lib/logger';
 import type { Session } from '@shared/core/sessions/sessions';
-import type {
-  CommandPaletteQuery,
-  SearchItem,
-  SearchItemKind,
-  WorkspaceFileHit,
+import {
+  normalizeMentionKey,
+  type CommandPaletteQuery,
+  type SearchItem,
+  type SearchItemKind,
+  type SessionTurnHit,
+  type WorkspaceFileHit,
 } from '@shared/core/search';
 import type { Project } from '@shared/projects';
 import { sessionEvents } from '../sessions/session-events';
 import { mapSessionRowToSession } from '../sessions/utils';
+import { sessionName } from '../sessions/session-name';
 import { projectEvents } from '../projects/project-events';
+import { searchSessionTurnMatches } from './session-turn-search';
+import { textCondition } from './text-condition';
 import { workspaceFileIndexService } from './workspace-file-index-service';
+import { taskTurnIndexStatus } from '@main/db/search-backfill-state';
 
 type FtsRow = {
   item_type: string;
@@ -25,8 +32,9 @@ type FtsRow = {
 
 type RecentSessionRow = {
   id: string;
-  title: string;
+  agent_display_name: string | null;
   project_id: string;
+  last_interacted_at: string | null;
 };
 
 /** 已下架的 SSH 远程项目(#6264)行原样留在库里、也可能早已写进 search_index:查询时按项目的 workspace_provider 排除。 */
@@ -35,21 +43,31 @@ const LOCAL_PROJECTS_ONLY = `NOT EXISTS (SELECT 1 FROM projects p
     CASE WHEN search_index.item_type = 'project' THEN search_index.item_id END)
     AND p.workspace_provider != 'local')`;
 
+/** What a row is found by: its name and keywords folded as @ matching folds them (normalizeMentionKey); `title` stays as
+ *  shown. The query's words are folded the same way, so case, width and punctuation never decide a match. */
+function nameKeys(title: string, keywords: string): string {
+  return `${normalizeMentionKey(title)} ${normalizeMentionKey(keywords)}`;
+}
+
 class SearchService {
+  taskTurnIndexStatus() { return taskTurnIndexStatus(); }
   initialize(): void {
     projectEvents.on('project:created', (project) => this.upsertProject(project));
     projectEvents.on('project:deleted', (projectId) => this.removeByType('project', projectId));
 
-    sessionEvents.on('session:created', (session) => void this.upsertSession(session));
+    sessionEvents.on('session:created', (session) => {
+      const project = readProjects().find(project => project.id === session.projectId);
+      if (project) this.upsertProject(project);
+      void this.upsertSession(session);
+    });
+    // Every change of a task's one name is announced here (renameSession.ts), bound names included:
+    // a rename, a publish, another device, and the roster projection filling in at sign-in.
     sessionEvents.on('session:renamed', (sessionId) => {
-      const [row] = db.select().from(sessions).where(eq(sessions.id, sessionId)).limit(1).all();
+      const row = db.select().from(sessions).where(eq(sessions.id, sessionId)).limit(1).all().at(0);
       if (row) void this.upsertSession(mapSessionRowToSession(row));
     });
-    // 归档与删除对搜索索引同效:列表里点不到的会话不该还能被搜出来。
+    // 已归档任务离开活动搜索,历史仍保留。
     sessionEvents.on('session:archived', (sessionId) =>
-      this.removeByType('session', sessionId)
-    );
-    sessionEvents.on('session:deleted', (sessionId) =>
       this.removeByType('session', sessionId)
     );
 
@@ -64,36 +82,13 @@ class SearchService {
   search({ query }: CommandPaletteQuery): SearchItem[] {
     if (!query.trim()) return this.recents();
 
-    // Trigram tokenizer requires each term to be at least 3 characters.
-    // Short titles (including CJK) use a literal substring query.
-    const terms = query
-      .trim()
-      .split(/[\s\-_]+/)
-      .filter((t) => t.length >= 3);
-
-    if (terms.length === 0) {
-      const pattern = `%${query.trim().replace(/[\\%_]/g, '\\$&')}%`;
-      return (sqlite.prepare(`SELECT item_type, item_id, project_id, title, 0 AS rank
-        FROM search_index WHERE (title LIKE ? ESCAPE '\\' OR keywords LIKE ? ESCAPE '\\')
-        AND ${LOCAL_PROJECTS_ONLY} LIMIT 30`).all(pattern, pattern) as FtsRow[]).map((row) => ({
-          kind: row.item_type as SearchItemKind, id: row.item_id, projectId: row.project_id,
-          title: row.title, subtitle: '', score: row.rank,
-        }));
-    }
-
-    const ftsQuery = terms.map((t) => `"${t}"`).join(' AND ');
-
+    // Each word folded as the index folds names (normalizeMentionKey): an IME's 「你好？」 finds 「你好?」.
+    const condition = textCondition(query.split(/\s+/).map(normalizeMentionKey).join(' '), 'search_index', ['keywords']);
+    if (!condition) return [];
     let rows: FtsRow[];
     try {
-      rows = sqlite
-        .prepare(
-          `SELECT item_type, item_id, project_id, title, bm25(search_index) AS rank
-           FROM search_index
-           WHERE search_index MATCH ? AND ${LOCAL_PROJECTS_ONLY}
-           ORDER BY rank
-           LIMIT 30`
-        )
-        .all(ftsQuery) as FtsRow[];
+      rows = sqlite.prepare(`SELECT item_type, item_id, project_id, title, ${condition.sql.includes('MATCH') ? 'bm25(search_index)' : '0'} AS rank
+        FROM search_index WHERE ${condition.sql} AND ${LOCAL_PROJECTS_ONLY} ORDER BY rank LIMIT 30`).all(...condition.params) as FtsRow[];
     } catch (e) {
       log.warn('SearchService: FTS query failed', { query, error: String(e) });
       return [];
@@ -112,11 +107,29 @@ class SearchService {
     return results;
   }
 
+  /** What was said in local tasks, newest first: matched off the main thread (session-turn-matches.ts), named here. */
+  async searchSessionTurns(query: string, limit?: number): Promise<SessionTurnHit[]> {
+    const size = Math.min(Math.max(limit ?? 30, 1), 100), hits: SessionTurnHit[] = [];
+    const retained = new Set<string>();
+    for (let offset = 0; hits.length < size; offset += size) {
+      const batch = await searchSessionTurnMatches(query, size, offset);
+      for (const { agentDisplayName, ...match } of batch) {
+        const key = JSON.stringify([match.sessionId, match.itemId]);
+        if (retained.has(key)) continue;
+        retained.add(key);
+        hits.push({ ...match, title: sessionName({ id: match.sessionId, config: { agentDisplayName: agentDisplayName ?? undefined } }) });
+        if (hits.length === size) break;
+      }
+      if (batch.length < size) break;
+    }
+    return hits;
+  }
+
   /** 没有输入时:最近交互的任务。 */
   private recents(): SearchItem[] {
     const rows = sqlite
       .prepare(
-        `SELECT c.id, c.title, c.project_id
+        `SELECT c.id, json_extract(c.config, '$.agentDisplayName') AS agent_display_name, c.project_id, c.last_interacted_at
          FROM sessions c
          WHERE c.archived_at IS NULL AND c.automation_run_id IS NULL
            AND NOT EXISTS (SELECT 1 FROM projects p
@@ -130,7 +143,8 @@ class SearchService {
       kind: 'session' as const,
       id: r.id,
       projectId: r.project_id,
-      title: r.title,
+      title: sessionName({ id: r.id, config: { agentDisplayName: r.agent_display_name ?? undefined } }),
+      lastInteractedAt: r.last_interacted_at,
       subtitle: '',
       score: 0,
     }));
@@ -140,23 +154,17 @@ class SearchService {
   private async upsertSession(session: Session): Promise<void> {
     let branchName: string | undefined;
     if (session.workspaceId) {
-      const [ws] = await db
+      branchName = (await db
         .select({ branchName: workspaces.branchName })
         .from(workspaces)
         .where(eq(workspaces.id, session.workspaceId))
-        .limit(1);
-      branchName = ws?.branchName ?? undefined;
+        .limit(1)).at(0)?.branchName ?? undefined;
     }
     const keywords = [branchName, session.linkedIssue?.identifier, session.linkedIssue?.title]
       .filter(Boolean)
       .join(' ');
     try {
-      sqlite
-        .prepare(
-          `INSERT OR REPLACE INTO search_index(item_type, item_id, project_id, title, keywords)
-           VALUES ('session', ?, ?, ?, ?)`
-        )
-        .run(session.id, session.projectId, session.title, keywords);
+      this.replace('session', session.id, session.projectId, session.title, keywords);
     } catch (e) {
       log.warn('SearchService: upsertSession failed', { sessionId: session.id, error: String(e) });
     }
@@ -164,18 +172,22 @@ class SearchService {
 
   private upsertProject(project: Project): void {
     try {
-      sqlite
-        .prepare(
-          `INSERT OR REPLACE INTO search_index(item_type, item_id, project_id, title, keywords)
-           VALUES ('project', ?, NULL, ?, ?)`
-        )
-        .run(project.id, project.name, project.path);
+      this.replace('project', project.id, null, project.name, project.path);
     } catch (e) {
       log.warn('SearchService: upsertProject failed', {
         projectId: project.id,
         error: String(e),
       });
     }
+  }
+
+  /** FTS5 has no key to replace on: an item's row is deleted before it is written again. */
+  private replace(itemType: SearchItemKind, itemId: string, projectId: string | null, title: string, keywords: string): void {
+    sqlite.transaction(() => {
+      sqlite.prepare('DELETE FROM search_index WHERE item_id = ? AND item_type = ?').run(itemId, itemType);
+      sqlite.prepare('INSERT INTO search_index(item_type, item_id, project_id, title, keywords) VALUES (?, ?, ?, ?, ?)')
+        .run(itemType, itemId, projectId, title, nameKeys(title, keywords));
+    })();
   }
 
   private removeByType(itemType: string, itemId: string): void {
@@ -196,12 +208,12 @@ class SearchService {
 
       if (count > 0) return;
 
-      const allProjects = db.select().from(projects).all();
+      const allProjects = readProjects();
       const allSessions = db
         .select({
           id: sessions.id,
           projectId: sessions.projectId,
-          title: sessions.title,
+          config: sessions.config,
           archivedAt: sessions.archivedAt,
           linkedIssue: sessions.linkedIssue,
           branchName: workspaces.branchName,
@@ -212,17 +224,19 @@ class SearchService {
         .filter((c) => !c.archivedAt);
 
       const upsertStmt = sqlite.prepare(
-        `INSERT OR REPLACE INTO search_index(item_type, item_id, project_id, title, keywords)
+        `INSERT INTO search_index(item_type, item_id, project_id, title, keywords)
          VALUES (?, ?, ?, ?, ?)`
       );
 
+      // Names as they read now: boot loads the roster projection before the search index, and every later
+      // name change arrives as `session:renamed` and is reindexed above.
       sqlite.transaction(() => {
         for (const p of allProjects) {
-          upsertStmt.run('project', p.id, null, p.name, p.path);
+          upsertStmt.run('project', p.id, null, p.name, nameKeys(p.name, p.path));
         }
         for (const c of allSessions) {
           const keywords = [c.branchName, c.linkedIssue?.identifier, c.linkedIssue?.title].filter(Boolean).join(' ');
-          upsertStmt.run('session', c.id, c.projectId, c.title, keywords);
+          upsertStmt.run('session', c.id, c.projectId, sessionName(c), nameKeys(sessionName(c), keywords));
         }
       })();
 

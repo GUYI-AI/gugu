@@ -14,7 +14,7 @@ interface ImportMeta {
   readonly env: ImportMetaEnv
   readonly url: string
   glob(
-    pattern: string,
+    pattern: string | string[],
     options?: { query?: string; import?: string; eager?: boolean },
   ): Record<string, string>
 }

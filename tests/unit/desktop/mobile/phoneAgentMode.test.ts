@@ -2,27 +2,26 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PhoneAgentHostState } from '../../../../apps/desktop/src/mobile/local-agent/nativeAgent'
 
 const test = vi.hoisted(() => ({
-  ownerId: 'mode-owner', state: { ownerId: '', deviceId: '', status: 'ready', ready: true, sessions: [] } as PhoneAgentHostState,
-  configure: vi.fn(), stopHost: vi.fn(), grants: vi.fn(), upsert: vi.fn(), rpcHost: vi.fn(), subscribe: vi.fn(),
+  ownerId: 'mode-owner', authenticated: true, state: { ownerId: '', deviceId: '', status: 'ready', ready: true, sessions: [] } as PhoneAgentHostState,
+  configure: vi.fn(), stopHost: vi.fn(), hostState: vi.fn(), grants: vi.fn(), register: vi.fn(), rpcHost: vi.fn(), subscribe: vi.fn(),
   select: vi.fn(), readEq: vi.fn(), read: vi.fn(), update: vi.fn(), updateEq: vi.fn(), updated: vi.fn(), remove: vi.fn(),
-  deviceInfo: vi.fn(), checkPermissions: vi.fn(),
+  deviceInfo: vi.fn(), checkPermissions: vi.fn(), warn: vi.fn(),
 }))
 // Exercise the external store directly; no React tree is involved in lifecycle ordering.
 vi.mock('react', () => ({ useSyncExternalStore: (_subscribe: unknown, getSnapshot: () => unknown) => getSnapshot() }))
 vi.mock('../../../../apps/desktop/src/mobile/local-agent/nativeAgent', () => ({
   phoneAgentAvailable: () => true,
-  nativeAgent: { configure: test.configure, stopHost: test.stopHost, grants: test.grants, hostState: async () => test.state },
+  nativeAgent: { configure: test.configure, stopHost: test.stopHost, grants: test.grants, hostState: test.hostState },
 }))
 vi.mock('../../../../apps/desktop/src/lib/phoneHostAuth', () => ({ withPhoneHostAuthHandoff: (work: () => Promise<unknown>) => work(), phoneHostSessionForHandoff: (session: unknown) => session }))
-vi.mock('../../../../apps/desktop/src/lib/sessionPublication', () => ({ getRendererSession: () => ({ user: { id: test.ownerId }, access_token: 'test-access', refresh_token: 'test-refresh', expires_at: 123 }), observeRendererSession: () => () => {} }))
+vi.mock('../../../../apps/desktop/src/lib/sessionPublication', () => ({ getRendererSession: () => test.authenticated ? ({ user: { id: test.ownerId }, access_token: 'test-access', refresh_token: 'test-refresh', expires_at: 123 }) : null, observeRendererSession: () => () => {} }))
 vi.mock('@gugu/core/cloud/config', () => ({ getSupabaseUrl: () => 'https://test.invalid', getSupabaseAnonKey: () => 'public-anon' }))
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({
-  identityDb: { from: () => ({ upsert: test.upsert, select: test.select, update: test.update }) },
-  dataClient: { channel: () => ({ on() { return this }, send: async () => 'ok' }) },
+  identityDb: { rpc: (_name: string, args: { p_device: unknown }) => test.register(args.p_device), from: () => ({ select: test.select, update: test.update }) },
 }))
 vi.mock('../../../../apps/desktop/src/lib/chat', () => ({ chatService: { removeDevice: test.remove } }))
-vi.mock('../../../../apps/desktop/src/lib/realtimeChannel', () => ({ subscribeAuthenticatedRealtimeChannel: test.subscribe, unsubscribeAuthenticatedRealtimeChannel: async () => {} }))
-vi.mock('../../../../apps/desktop/src/lib/log', () => ({ rendererLogger: () => ({ warn: vi.fn(), info: vi.fn(), error: vi.fn() }) }))
+vi.mock('../../../../apps/desktop/src/lib/connection', () => ({ listen: test.subscribe, send: async () => 'ok' }))
+vi.mock('../../../../apps/desktop/src/lib/log', () => ({ rendererLogger: () => ({ warn: test.warn, info: vi.fn(), error: vi.fn() }) }))
 vi.mock('../../../../apps/desktop/src/platform', () => ({ platform: {} }))
 vi.mock('../../../../apps/desktop/src/mobile/phone-device/nativePhoneActions', () => ({ nativePhoneActions: {
   deviceInfo: test.deviceInfo,
@@ -36,9 +35,11 @@ vi.mock('../../../../apps/desktop/src/mobile/phone-device/phoneActionCatalog', (
 vi.mock('../../../../apps/desktop/src/mobile/phone-device/phoneActionProvider', () => ({ createPhoneActionProvider: () => ({}), mergeCallRecord: () => [] }))
 vi.mock('../../../../apps/desktop/src/mobile/phone-device/phoneDeviceRpcHost', () => ({ createPhoneDeviceRpcHost: test.rpcHost }))
 
-import { disconnectPhoneDevice, startPhoneDevice, stopPhoneAgentHost, refreshPhoneDevice, PHONE_HEARTBEAT_MS, usePhoneDevice as readSnapshot } from '../../../../apps/desktop/src/mobile/phone-device/phoneDeviceRuntime'
-import { phoneDeviceId, phoneInstallId, setPhoneAgentHostEnabled, setPhoneDeviceEnabled } from '../../../../apps/desktop/src/mobile/phone-device/phoneDeviceSettings'
+import { disconnectPhoneDevice, startPhoneDevice, stopPhoneAgentHost, restartPhoneAgentHost, refreshPhoneDevice, quiescePhoneForAccountClosure, quiesceClosedPhoneOwner, PHONE_HEARTBEAT_MS, phoneOsState, usePhoneDevice as readSnapshot } from '../../../../apps/desktop/src/mobile/phone-device/phoneDeviceRuntime'
+import { phoneDeviceId, phoneInstallId, readPhoneDeviceSettings, setPhoneAgentHostEnabled, setPhoneDeviceEnabled } from '../../../../apps/desktop/src/mobile/phone-device/phoneDeviceSettings'
 
+/** The OS state as the one holder (the phoneOsState replica) has it. */
+const osShown = () => { const reading = phoneOsState.peek(); return reading.state === 'value' ? reading.value : null }
 function deferred<T = void>() { let resolve!: (value: T) => void; const promise = new Promise<T>((done) => { resolve = done }); return { promise, resolve } }
 const start = (hostEnabled: boolean) => startPhoneDevice({ userId: test.ownerId, hostEnabled, noticeLabel: () => 'test', claimNotice: () => () => {} })
 let stop: (() => void) | null = null
@@ -48,10 +49,12 @@ beforeEach(() => {
   vi.stubGlobal('localStorage', { get length() { return values.size }, key: (index: number) => [...values.keys()][index] ?? null, getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value) } })
   phoneInstallId('owned-install', 'owned-registration')
   test.ownerId = crypto.randomUUID()
+  test.authenticated = true
   test.state = { ownerId: test.ownerId, status: 'stopped', ready: false, sessions: [] }
+  test.hostState.mockReset().mockImplementation(async () => test.state)
   test.stopHost.mockResolvedValue(undefined)
   test.grants.mockResolvedValue(undefined)
-  test.upsert.mockResolvedValue({ error: null })
+  test.register.mockImplementation(async (row: { device_id: string }) => ({ data: { device_id: row.device_id, created: true }, error: null }))
   const readQuery = { eq: test.readEq, maybeSingle: test.read }
   test.readEq.mockReturnValue(readQuery)
   test.select.mockReturnValue(readQuery)
@@ -64,10 +67,12 @@ beforeEach(() => {
   test.deviceInfo.mockResolvedValue({ manufacturer: 'Test', brand: 'Test', model: 'Phone', android: '15', sdk: 35, rom: null, device_name: null, app_version: 'test', package: 'app.gugu.chat.test', install_key: 'owned-install', registration_id: 'owned-registration' })
   test.checkPermissions.mockResolvedValue({ calendar: 'granted' })
   test.rpcHost.mockReturnValue({ beat: () => {}, dispose: () => {} })
-  test.subscribe.mockImplementation((create) => create())
+  test.subscribe.mockReturnValue(() => {})
   test.configure.mockImplementation(async (config) => { test.state = { ...test.state, ownerId: config.ownerId, deviceId: config.deviceId }; return test.state })
 })
 afterEach(async () => {
+  test.authenticated = true
+  test.hostState.mockReset().mockImplementation(async () => test.state)
   stop?.(); stop = null
   await stopPhoneAgentHost(test.ownerId)
   vi.useRealTimers()
@@ -75,6 +80,103 @@ afterEach(async () => {
 })
 
 describe('one phone endpoint owns registration and RPC', () => {
+  it('drains original renderer work after native retired Auth without another ordinary native stop', async () => {
+    const owner = test.ownerId
+    setPhoneAgentHostEnabled(owner, true)
+    stop = start(true)
+    await vi.waitFor(() => expect(test.configure).toHaveBeenCalledOnce())
+    test.authenticated = false
+    await quiesceClosedPhoneOwner(owner)
+    expect(readPhoneDeviceSettings(owner)).toMatchObject({ enabled: false, hostEnabled: false })
+    expect(test.stopHost).not.toHaveBeenCalled()
+    stop(); stop = null
+    expect(test.stopHost).not.toHaveBeenCalled()
+  })
+  it('refuses original A cleanup before touching either preference when B is current', async () => {
+    const original = test.ownerId, other = crypto.randomUUID()
+    setPhoneAgentHostEnabled(original, true); setPhoneAgentHostEnabled(other, true)
+    test.ownerId = other
+    test.state = { ...test.state, ownerId: other }
+    await expect(quiesceClosedPhoneOwner(original)).rejects.toMatchObject({ code: 'wrong_local_owner' })
+    expect(readPhoneDeviceSettings(original).hostEnabled).toBe(true)
+    expect(readPhoneDeviceSettings(other).hostEnabled).toBe(true)
+    expect(test.stopHost).not.toHaveBeenCalled()
+  })
+  it('drains renderer publication for V2 while leaving the sealed native stop to native preparation', async () => {
+    setPhoneAgentHostEnabled(test.ownerId, true)
+    stop = start(true)
+    await vi.waitFor(() => expect(test.configure).toHaveBeenCalledOnce())
+    await quiescePhoneForAccountClosure(test.ownerId)
+    expect(readPhoneDeviceSettings(test.ownerId)).toMatchObject({ enabled: false, hostEnabled: false })
+    expect(test.stopHost).not.toHaveBeenCalled()
+    stop(); stop = null
+    expect(test.stopHost).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { data: null, error: { code: 'P0001', message: 'PHONE_DEVICE_ID_CONFLICT' } },
+    { data: { device_id: 'historical-phone-id', created: false }, error: null },
+  ])('does not subscribe or adopt a different binding after an invalid registration receipt: %j', async receipt => {
+    test.register.mockResolvedValue(receipt)
+    setPhoneDeviceEnabled(test.ownerId, true)
+    stop = start(false)
+    await vi.waitFor(() => expect(readSnapshot().link.state).toBe('error'))
+    expect(readSnapshot().deviceId).toBe(phoneDeviceId('owned-registration', test.ownerId))
+    expect(test.subscribe).not.toHaveBeenCalled()
+    expect(test.update).not.toHaveBeenCalled()
+    expect(test.remove).not.toHaveBeenCalled()
+  })
+
+  it('logs a sanitized reason when the periodic native host read fails', async () => {
+    vi.useFakeTimers()
+    setPhoneAgentHostEnabled(test.ownerId, true)
+    stop = start(true)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(test.configure).toHaveBeenCalled()
+    const token = 'SYNTHETIC_TOKEN_MUST_NOT_APPEAR'
+    test.hostState.mockRejectedValueOnce(new Error(`Native host status unavailable: Authorization: Bearer ${token}`))
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(readSnapshot().host?.status).toBe('failed')
+    expect(test.warn).toHaveBeenCalledWith({ error: expect.stringContaining('Native host status unavailable:') }, 'phone agent host status read failed')
+    expect(JSON.stringify(test.warn.mock.calls)).not.toContain(token)
+  })
+
+  it.each([false, true])('restarts after native exit without reading or removing the device row (snapshot unreadable: %s)', async (unreadable) => {
+    const exiting = deferred()
+    setPhoneAgentHostEnabled(test.ownerId, true)
+    if (unreadable) test.hostState.mockRejectedValue(new Error('Invalid host snapshot'))
+    test.stopHost.mockReturnValueOnce(exiting.promise)
+    const restarting = restartPhoneAgentHost(test.ownerId)
+    try {
+      expect(readPhoneDeviceSettings(test.ownerId).hostEnabled).toBe(false)
+      expect(test.stopHost).toHaveBeenCalledWith({ ownerId: test.ownerId, clearCredentials: true })
+      expect(test.remove).not.toHaveBeenCalled()
+      exiting.resolve()
+      await restarting
+      expect(readPhoneDeviceSettings(test.ownerId).hostEnabled).toBe(true)
+      expect(test.hostState).not.toHaveBeenCalled()
+      expect(test.select).not.toHaveBeenCalled()
+      expect(test.update).not.toHaveBeenCalled()
+      expect(test.remove).not.toHaveBeenCalled()
+    } finally { exiting.resolve(); await restarting.catch(() => undefined) }
+  })
+
+  it('reports unknown sessions after explicit stop without deleting the phone address', async () => {
+    test.hostState.mockRejectedValue(new Error('Invalid host snapshot'))
+    setPhoneAgentHostEnabled(test.ownerId, true)
+    await expect(stopPhoneAgentHost(test.ownerId)).rejects.toThrow('Invalid host snapshot')
+    expect(test.stopHost).toHaveBeenCalledWith({ ownerId: test.ownerId, clearCredentials: true })
+    expect(readPhoneDeviceSettings(test.ownerId).hostEnabled).toBe(false)
+    expect(test.remove).not.toHaveBeenCalled()
+  })
+
+  it('retains the phone address when disconnect cannot read its session snapshot', async () => {
+    test.hostState.mockRejectedValue(new Error('Invalid host snapshot'))
+    await expect(disconnectPhoneDevice(test.ownerId)).resolves.toEqual({ removed: false })
+    expect(test.stopHost).toHaveBeenCalledWith({ ownerId: test.ownerId, clearCredentials: true })
+    expect(test.remove).not.toHaveBeenCalled()
+  })
+
   it('does not register or subscribe the action-only endpoint until the native process actually exited', async () => {
     const exiting = deferred()
     test.stopHost.mockReturnValueOnce(exiting.promise)
@@ -82,12 +184,12 @@ describe('one phone endpoint owns registration and RPC', () => {
     stop = start(false)
     try {
       await vi.waitFor(() => expect(test.stopHost).toHaveBeenCalledOnce())
-      expect(test.upsert).not.toHaveBeenCalled()
+      expect(test.register).not.toHaveBeenCalled()
       expect(test.rpcHost).not.toHaveBeenCalled()
       expect(test.subscribe).not.toHaveBeenCalled()
       exiting.resolve()
       await vi.waitFor(() => expect(test.subscribe).toHaveBeenCalledOnce())
-      expect(test.upsert).toHaveBeenCalledOnce()
+      expect(test.register).toHaveBeenCalledOnce()
       expect(test.configure).not.toHaveBeenCalled()
     } finally { exiting.resolve() }
   })
@@ -101,7 +203,7 @@ describe('one phone endpoint owns registration and RPC', () => {
     stop = start(true)
     await vi.waitFor(() => expect(test.configure).toHaveBeenCalledTimes(2))
     expect(test.stopHost).not.toHaveBeenCalled()
-    expect(test.upsert).not.toHaveBeenCalled()
+    expect(test.register).not.toHaveBeenCalled()
     expect(test.rpcHost).not.toHaveBeenCalled()
     const exiting = deferred()
     test.stopHost.mockReturnValueOnce(exiting.promise)
@@ -110,11 +212,11 @@ describe('one phone endpoint owns registration and RPC', () => {
     stop = start(false)
     try {
       await vi.waitFor(() => expect(test.stopHost).toHaveBeenCalledOnce())
-      expect(test.upsert).not.toHaveBeenCalled()
+      expect(test.register).not.toHaveBeenCalled()
       expect(test.subscribe).not.toHaveBeenCalled()
       exiting.resolve()
       await vi.waitFor(() => expect(test.subscribe).toHaveBeenCalledOnce())
-      expect(test.upsert).toHaveBeenCalledOnce()
+      expect(test.register).toHaveBeenCalledOnce()
     } finally { exiting.resolve() }
   })
 
@@ -123,9 +225,13 @@ describe('one phone endpoint owns registration and RPC', () => {
     test.state = { ownerId: test.ownerId, deviceId, ready: false, status: 'stopped', sessions: [{ sessionId: 'session-1', agentUserId: 'agent-1', displayName: 'Phone task', chatId: 'real-dm', status: 'idle', modelId: 'test-model' }] }
     await stopPhoneAgentHost(test.ownerId)
     expect(test.remove).not.toHaveBeenCalled()
-    expect(test.update).toHaveBeenCalledWith(expect.objectContaining({ status: 'offline', capabilities: { host_kind: 'phone', runtimes: [], host_runtime_capability: 0, keep: 'unchanged' } }))
-    expect(test.readEq.mock.calls).toEqual([['user_id', test.ownerId], ['device_id', deviceId]])
-    expect(test.updateEq.mock.calls).toEqual([['user_id', test.ownerId], ['device_id', deviceId]])
+    expect(test.update).toHaveBeenCalledWith(expect.objectContaining({ status: 'offline', capabilities: { host_kind: 'phone', runtimes: [], host_runtime_capability: 1, keep: 'unchanged' } }))
+    // The row is addressed by owner and device; the order the query builder is called in is not behaviour.
+    const filters = { user_id: test.ownerId, device_id: deviceId }
+    expect(Object.fromEntries(test.readEq.mock.calls)).toEqual(filters)
+    expect(test.readEq).toHaveBeenCalledTimes(2)
+    expect(Object.fromEntries(test.updateEq.mock.calls)).toEqual(filters)
+    expect(test.updateEq).toHaveBeenCalledTimes(2)
     await expect(disconnectPhoneDevice(test.ownerId)).resolves.toEqual({ removed: false, retainedForHost: true })
     expect(test.remove).not.toHaveBeenCalled()
   })
@@ -142,17 +248,17 @@ describe('one phone endpoint owns registration and RPC', () => {
     vi.useFakeTimers()
     setPhoneDeviceEnabled(test.ownerId, true)
     stop = start(false)
-    await vi.waitFor(() => expect(test.upsert).toHaveBeenCalledOnce())
+    await vi.waitFor(() => expect(test.register).toHaveBeenCalledOnce())
     const old = deferred<{ calendar: string }>()
     test.checkPermissions.mockReturnValueOnce(old.promise).mockResolvedValue({ calendar: 'denied' })
     vi.advanceTimersByTime(PHONE_HEARTBEAT_MS)
     const refreshed = refreshPhoneDevice()
     try {
-      await vi.waitFor(() => expect(readSnapshot().os?.runtime.calendar).toBe('denied'))
+      await vi.waitFor(() => expect(osShown()?.runtime.calendar).toBe('denied'))
       old.resolve({ calendar: 'granted' })
       await refreshed
-      expect(readSnapshot().os?.runtime.calendar).toBe('denied')
-      expect(test.upsert.mock.lastCall?.[0].capabilities.actions.actions[0].available).toBe(false)
+      expect(osShown()?.runtime.calendar).toBe('denied')
+      expect(test.register.mock.lastCall?.[0].capabilities.actions.actions[0].available).toBe(false)
     } finally { old.resolve({ calendar: 'granted' }); await refreshed }
   })
 
@@ -162,10 +268,10 @@ describe('one phone endpoint owns registration and RPC', () => {
     const first = refreshPhoneDevice()
     try {
       await refreshPhoneDevice()
-      expect(readSnapshot().os?.runtime.calendar).toBe('denied')
+      expect(osShown()?.runtime.calendar).toBe('denied')
       old.resolve({ calendar: 'granted' })
       await first
-      expect(readSnapshot().os?.runtime.calendar).toBe('denied')
+      expect(osShown()?.runtime.calendar).toBe('denied')
     } finally { old.resolve({ calendar: 'granted' }); await first }
   })
 
@@ -176,16 +282,16 @@ describe('one phone endpoint owns registration and RPC', () => {
     setPhoneDeviceEnabled(test.ownerId, true)
     stop = start(false)
     try {
-      await vi.waitFor(() => expect(test.upsert).toHaveBeenCalledOnce())
+      await vi.waitFor(() => expect(test.register).toHaveBeenCalledOnce())
       const running = readSnapshot()
       old.resolve({ calendar: 'granted' })
       await offRead
       expect(readSnapshot()).toEqual(running)
-      expect(readSnapshot().os?.runtime.calendar).toBe('denied')
+      expect(osShown()?.runtime.calendar).toBe('denied')
     } finally { old.resolve({ calendar: 'granted' }); await offRead }
   })
 
-  it('does not let a stopped boot publish OS, info or device identity after a new settings read', async () => {
+  it('does not let a stopped boot publish OS or device identity after a new settings read', async () => {
     const old = deferred<{ calendar: string }>()
     test.checkPermissions.mockReturnValueOnce(old.promise).mockResolvedValue({ calendar: 'denied' })
     setPhoneDeviceEnabled(test.ownerId, true)
@@ -193,12 +299,12 @@ describe('one phone endpoint owns registration and RPC', () => {
     try {
       await vi.waitFor(() => expect(test.checkPermissions).toHaveBeenCalledOnce())
       stop()
-      const stopped = readSnapshot()
       await refreshPhoneDevice()
       old.resolve({ calendar: 'granted' })
       await stopPhoneAgentHost(test.ownerId)
-      expect(readSnapshot()).toMatchObject({ link: { state: 'off' }, os: { runtime: { calendar: 'denied' } }, deviceId: null, info: stopped.info })
-      expect(test.upsert).not.toHaveBeenCalled()
+      expect(readSnapshot()).toMatchObject({ link: { state: 'off' }, deviceId: null })
+      expect(osShown()?.runtime.calendar).toBe('denied')
+      expect(test.register).not.toHaveBeenCalled()
       expect(test.subscribe).not.toHaveBeenCalled()
     } finally { old.resolve({ calendar: 'granted' }) }
   })
@@ -217,8 +323,26 @@ describe('one phone endpoint owns registration and RPC', () => {
       expect(readSnapshot()).toEqual(stopped)
       expect(test.rpcHost).not.toHaveBeenCalled()
       expect(test.checkPermissions).not.toHaveBeenCalled()
-      expect(test.upsert).not.toHaveBeenCalled()
+      expect(test.register).not.toHaveBeenCalled()
     } finally { old.resolve({ install_key: 'stale-install' }) }
+  })
+
+  it('a re-read that fails is the reading\'s failure, ❌ the earlier answer left standing as now', async () => {
+    await refreshPhoneDevice()
+    expect(osShown()?.runtime.calendar).toBe('granted')
+    test.checkPermissions.mockRejectedValue(new Error('the system did not answer'))
+    await expect(refreshPhoneDevice()).rejects.toThrow('the system did not answer')
+    await vi.waitFor(() => {
+      const reading = phoneOsState.peek()
+      expect(reading.state === 'value' ? reading.error?.message : reading.state).toBe('the system did not answer')
+    })
+  })
+
+  it('keeps nothing of the OS state across restarts', async () => {
+    await refreshPhoneDevice()
+    expect(osShown()?.runtime.calendar).toBe('granted')
+    const kept = Array.from({ length: localStorage.length }, (_, index) => localStorage.getItem(localStorage.key(index)!) ?? '')
+    expect(kept.filter((value) => value.includes('phoneOsState'))).toEqual([])
   })
 
   it('lets a foreground refresh wait for boot without superseding or blocking initial registration', async () => {
@@ -234,9 +358,9 @@ describe('one phone endpoint owns registration and RPC', () => {
       expect(test.checkPermissions).toHaveBeenCalledOnce()
       boot.resolve({ calendar: 'granted' })
       await refreshed
-      expect(test.upsert).toHaveBeenCalledOnce()
+      expect(test.register).toHaveBeenCalledOnce()
       expect(test.subscribe).toHaveBeenCalledOnce()
-      expect(readSnapshot().os?.runtime.calendar).toBe('granted')
+      expect(osShown()?.runtime.calendar).toBe('granted')
     } finally { boot.resolve({ calendar: 'granted' }); await refreshed }
   })
 })

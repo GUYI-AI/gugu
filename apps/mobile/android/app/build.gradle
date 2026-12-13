@@ -20,9 +20,16 @@ if (!(guguTier in ["production", "beta"])) {
     throw new GradleException("Unknown GUGU_TIER '${guguTier}' — 安卓只出 production / beta 两种包")
 }
 def guguIsBeta = guguTier == "beta"
+// A bare "node" resolves through the PATH the shared Gradle daemon was started with, not this build's:
+// a daemon started from a shell without node fails every build it serves later. The wrapper
+// (scripts/build/android-gradle-build.sh) passes its node's absolute path.
+def guguNode = providers.gradleProperty("guguNode").getOrNull()
+if (!guguNode || !new File(guguNode).isAbsolute()) {
+    throw new GradleException("guguNode is not an absolute node path — build through scripts/build/android-gradle-build.sh")
+}
 def guguLinkScheme = providers.exec {
     workingDir rootProject.file("../../..")
-    commandLine "node", "--input-type=module", "-e", "import { guguLinkScheme } from './packages/core/src/shared/ui/linkScheme.mjs'; console.log(guguLinkScheme({tier: process.env.GUGU_TIER, devLaunch: false}))"
+    commandLine guguNode, "--input-type=module", "-e", "import { guguLinkScheme } from './packages/core/src/shared/ui/linkScheme.mjs'; console.log(guguLinkScheme({tier: process.env.GUGU_TIER, devLaunch: false}))"
 }.standardOutput.asText.get().trim()
 def guguApplicationId = guguIsBeta ? "app.gugu.chat.beta" : "app.gugu.chat"
 def guguAppLabel = guguIsBeta ? "咕咕 Beta" : "咕咕"
@@ -73,9 +80,16 @@ if (!guguMarketRoot?.startsWith("https://") || !guguMarketRoot.endsWith("/")) {
 // (AndroidManifest 的 autoVerify 那一条;库那一侧的 assetlinks.json 在 nmhjklnm/gugu-supabase deploy/app-links)。
 // 主机 = 这个包连的那个库,由网页构建同一个选库函数给出(GUGU_DB_TARGET / .envs / shell),❌ 在这里另写一份或写死。
 def guguRepoRoot = rootProject.file("../../..")
+def guguClosureBackendAssets = layout.buildDirectory.dir("generated/account-closure-backend/assets")
+def generateClosureBackend = tasks.register("generateAccountClosureBackend", Exec) {
+    workingDir guguRepoRoot
+    commandLine guguNode, "scripts/build/prepare-android-backend.mts"
+    outputs.dir guguClosureBackendAssets
+    outputs.upToDateWhen { false } // environment selection must be revalidated for every build
+}
 def guguDbHost = providers.exec {
     workingDir guguRepoRoot
-    commandLine "node", "scripts/build-env-preflight.mjs", "--print-host"
+    commandLine guguNode, "scripts/build/build-env-preflight.mts", "--print-host"
 }.standardOutput.asText.get().trim()
 if (!(guguDbHost ==~ /^[A-Za-z0-9.-]+(:\d+)?$/)) {
     throw new GradleException("build-env-preflight --print-host 没给出库主机(收到 '${guguDbHost}')")
@@ -83,8 +97,17 @@ if (!(guguDbHost ==~ /^[A-Za-z0-9.-]+(:\d+)?$/)) {
 def guguMarketOverride = System.getenv("GUGU_MARKET_BASE")?.trim()
 def guguDebugMarketRoot = guguMarketOverride ? (guguMarketOverride.endsWith("/") ? guguMarketOverride : guguMarketOverride + "/") : guguMarketRoot
 
+def guguFcmEnabled = file('google-services.json').exists()
+if (guguFcmEnabled) {
+    def config = new JsonSlurper().parse(file('google-services.json'))
+    if (!config.client?.any { it.client_info?.android_client_info?.package_name == guguApplicationId }) {
+        throw new GradleException("FCM configuration does not match the selected Android package")
+    }
+}
+
 android {
     namespace = "app.gugu.chat"
+    sourceSets.main.assets.srcDir(guguClosureBackendAssets)
     compileSdk = rootProject.ext.compileSdkVersion
     buildFeatures.buildConfig = true
     def guguKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
@@ -95,10 +118,13 @@ android {
 
     defaultConfig {
         applicationId guguApplicationId
+        buildConfigField "boolean", "GUGU_FCM_ENABLED", guguFcmEnabled ? "true" : "false"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode guguVersionCode
         versionName guguVersionName
+        // 64-bit ARM only: the phone's Node runtime is arm64-v8a only (runtime/android-node.lock.json).
+        ndk { abiFilters 'arm64-v8a' }
         // 应用名跟着档位走,所以它的唯一出处在这里,不在 res/values/strings.xml
         // (两处都写 = 资源重复,AGP 直接报错;留在 strings.xml 则 beta 与正式版在桌面上同名,
         //  两个图标一模一样,点哪个全靠猜)。manifest 仍按 @string/... 引用,一个字都不用改。
@@ -140,17 +166,20 @@ android {
             buildConfigField "boolean", "GUGU_ALLOW_LOCAL_HTTP", "false"
             buildConfigField "String", "GUGU_MARKET_ROOT", "\"${guguMarketRoot}\""
             manifestPlaceholders.guguUsesCleartextTraffic = false
-            minifyEnabled false
+            minifyEnabled true
+            shrinkResources true
             if (hasGuguReleaseSigning) {
                 signingConfig signingConfigs.release
             }
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
     packagingOptions {
         jniLibs { useLegacyPackaging = true }
     }
 }
+
+tasks.named("preBuild").configure { dependsOn(generateClosureBackend) }
 
 repositories {
     flatDir{
@@ -163,21 +192,28 @@ dependencies {
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core:$androidxCoreVersion"
+    implementation "androidx.webkit:webkit:$androidxWebkitVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
+    implementation project(':mixpush-core')
+    if (guguFcmEnabled) implementation project(':mixpush-fcm')
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
     implementation project(':capacitor-cordova-android-plugins')
 }
 
+// connectedDebugAndroidTest resolves the Android Gradle Plugin's unified test platform (its
+// _internal-unified-test-platform-* configurations) only when it runs, and it needs a device. CI's Gradle cache seeder
+// has no emulator, so it runs this instead; otherwise every emulator job downloads the platform again.
+tasks.register('resolveUnifiedTestPlatform') {
+    def platform = configurations.matching { it.name.startsWith('_internal-unified-test-platform') }
+    doLast {
+        if (platform.isEmpty()) throw new GradleException('no _internal-unified-test-platform-* configurations: the Android Gradle Plugin renamed them')
+        platform.each { it.resolve() }
+    }
+}
+
 apply from: 'capacitor.build.gradle'
 
-try {
-    def servicesJSON = file('google-services.json')
-    if (servicesJSON.text) {
-        apply plugin: 'com.google.gms.google-services'
-    }
-} catch(Exception e) {
-    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
-}
+if (guguFcmEnabled) apply plugin: 'com.google.gms.google-services'

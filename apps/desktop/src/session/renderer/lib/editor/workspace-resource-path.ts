@@ -1,4 +1,6 @@
-export interface WorkspaceResourcePathArgs {
+import { splitAbsolutePath, type AbsoluteParts } from '@shared/preview/preview-url';
+
+interface WorkspaceResourcePathArgs {
   /** Absolute workspace root. Resolution fails closed when this is missing. */
   workspacePath: string | undefined;
   /** Absolute path of the document that references the resource. */
@@ -27,8 +29,12 @@ export function resolveWorkspaceResourcePath(args: WorkspaceResourcePathArgs): s
 
   // `file:` 指的就是本机上的一个文件,和 https:/data: 不是一类,别一起拒掉。
   const fromFileUrl = parseFileUrl(trimmed);
-  const cleanSrc = fromFileUrl ?? trimmed;
-  if (fromFileUrl === null && /^[a-z][a-z0-9+.-]*:/i.test(trimmed)) return null;
+  let cleanSrc = fromFileUrl ?? trimmed;
+  if (fromFileUrl === null) {
+    try { cleanSrc = decodeURIComponent(trimmed).replace(/\\/g, '/'); } catch { /* 保留含字面百分号的路径。 */ }
+  }
+  const driveAbsolute = /^[A-Za-z]:[\\/]/.test(trimmed);
+  if (fromFileUrl === null && !driveAbsolute && /^[a-z][a-z0-9+.-]*:/i.test(trimmed)) return null;
   if (cleanSrc.startsWith('//') || cleanSrc.startsWith('#')) return null;
 
   // 工作区还没就位时一律解析失败 —— 这时判断不了文档在圈里还是圈外,不猜。
@@ -37,11 +43,11 @@ export function resolveWorkspaceResourcePath(args: WorkspaceResourcePathArgs): s
   const containing = splitAbsolutePath(containingFilePath);
   if (!containing) return null;
 
-  const root = splitAbsolutePath(workspacePath.replace(/\/+$/, ''));
+  const root = splitAbsolutePath(workspacePath);
   if (!root) return null;
 
   // `file:` 写的永远是本机绝对路径,不是「工作区根相对」。
-  const machineAbsolute = fromFileUrl !== null;
+  const machineAbsolute = fromFileUrl !== null || driveAbsolute;
 
   if (isUnderRoot(containing, root)) {
     return resolveInsideWorkspace(cleanSrc, containing, root, machineAbsolute);
@@ -58,7 +64,7 @@ function resolveInsideWorkspace(
 ): string | null {
   if (machineAbsolute) {
     const absolute = splitAbsolutePath(cleanSrc);
-    if (!absolute || absolute.prefix !== root.prefix) return null;
+    if (!absolute || !samePathPart(absolute.prefix, root.prefix, root)) return null;
     const flattened = normalizeSegments([], absolute.segments);
     return flattened && isUnderRoot({ prefix: absolute.prefix, segments: flattened }, root)
       ? absolute.prefix + flattened.join('/')
@@ -74,7 +80,7 @@ function resolveInsideWorkspace(
 
   if (normalized.length < root.segments.length) return null;
   for (let index = 0; index < root.segments.length; index += 1) {
-    if (normalized[index] !== root.segments[index]) return null;
+    if (!samePathPart(normalized[index], root.segments[index], root)) return null;
   }
   return root.prefix + normalized.join('/');
 }
@@ -109,9 +115,13 @@ function normalizeSegments(baseSegments: string[], relSegments: string[]): strin
 
 /** 承载文档是不是落在工作区根里面。 */
 function isUnderRoot(containing: AbsoluteParts, root: AbsoluteParts): boolean {
-  if (containing.prefix !== root.prefix) return false;
+  if (!samePathPart(containing.prefix, root.prefix, root)) return false;
   if (containing.segments.length < root.segments.length) return false;
-  return root.segments.every((segment, index) => containing.segments[index] === segment);
+  return root.segments.every((segment, index) => samePathPart(containing.segments[index], segment, root));
+}
+
+function samePathPart(left: string, right: string, root: AbsoluteParts): boolean {
+  return root.prefix === '/' ? left === right : left.toLowerCase() === right.toLowerCase();
 }
 
 /** 承载文档是否在工作区之外 —— 调用方据此决定走 readFile 还是 readExternalFile。 */
@@ -121,7 +131,7 @@ export function isOutsideWorkspace(
 ): boolean {
   const containing = splitAbsolutePath(filePath);
   if (!containing) return false;
-  const root = workspacePath ? splitAbsolutePath(workspacePath.replace(/\/+$/, '')) : null;
+  const root = workspacePath ? splitAbsolutePath(workspacePath) : null;
   // 判断不了就按「在圈里」处理,走那条更保守的读取路径。
   if (!root) return false;
   return !isUnderRoot(containing, root);
@@ -152,19 +162,4 @@ function parseFileUrl(input: string): string | null {
   }
   // `/C:/x` 这种带盘符的,去掉前导斜杠还原成 `C:/x`。
   return /^\/[A-Za-z]:\//.test(decoded) ? decoded.slice(1) : decoded;
-}
-
-type AbsoluteParts = { prefix: string; segments: string[] };
-
-function splitAbsolutePath(input: string): AbsoluteParts | null {
-  const normalized = input.replace(/\\/g, '/');
-  const driveMatch = /^([A-Za-z]:)\//.exec(normalized);
-  if (driveMatch) {
-    const prefix = `${driveMatch[1]}/`;
-    return { prefix, segments: normalized.slice(prefix.length).split('/').filter(Boolean) };
-  }
-  if (normalized.startsWith('/')) {
-    return { prefix: '/', segments: normalized.slice(1).split('/').filter(Boolean) };
-  }
-  return null;
 }

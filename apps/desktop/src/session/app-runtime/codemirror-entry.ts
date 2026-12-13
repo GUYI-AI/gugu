@@ -14,6 +14,12 @@ import { basicSetup, minimalSetup } from 'codemirror';
 import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next';
 import { CONTENT_MENU_EVENT, type ContentMenuRequest } from '@gugu/session-shared/content-menu';
 import * as Y from 'yjs';
+import { markdownLiteral } from '@gugu/core/shared/markdownLiteral';
+import { codeEditing } from '../renderer/lib/codemirror/code-editor';
+import { loadLanguage } from '../renderer/lib/codemirror/languages';
+import { fileLanguage } from '@gugu/session-shared/file-language';
+import { codeHighlighting } from '../renderer/lib/codemirror/theme';
+import { diffHunks, mergeThreeWay } from './apply-from';
 import { guguError } from './host';
 import { imeHold, keepCaretAboveKeyboard, sameLineHold } from './ime-hold';
 import { internals } from './open-file';
@@ -63,6 +69,14 @@ export const codemirror = Object.freeze({
   lezerCommon,
   lezerHighlight,
   lezerMarkdown,
+  /** What an editor of a whole file merges the disk's changes with: the same merge as the host's text models. */
+  mergeThreeWay,
+  diffHunks,
+  /**
+   * The host's code editing: `languageFor(path)` the language id, `load(id)` its package (a chunk of its own, fetched when a
+   * file in that language opens), `editing({ language, dark, editable })` the look, find, completion and keys, undo apart.
+   */
+  code: Object.freeze({ languageFor: (path: string) => fileLanguage(path) ?? 'plaintext', load: loadLanguage, editing: codeEditing, highlighting: codeHighlighting }),
 });
 
 /** What pasting a picture needs of `gugu` (create-gugu.ts hands its own): the page's upload, and its error report. */
@@ -92,7 +106,7 @@ function pictureDrops(view: cmView.EditorView, file: { entry?: { chat?: unknown;
     verbs
       .upload(folder ? { chat, folder } : { chat }, files)
       .then((entries) => {
-        const named = (entries as { id: string; name: string }[]).map((e) => `![${e.name.replace(/[[\]\\]/g, '\\$&')}](gugu-file://${e.id})`);
+        const named = (entries as { id: string; name: string }[]).map((e) => `![${markdownLiteral(e.name)}](gugu-file://${e.id})`);
         if (named.length > 0) view.dispatch({ changes: { from: place.at, insert: named.join('\n') } });
       })
       .catch((error: unknown) => verbs.reportError(error instanceof Error ? error.message : String(error)))
@@ -139,6 +153,7 @@ export function bindCodemirror(view: unknown, file: unknown, verbs?: PictureVerb
       // Undo only undoes this person's typing; ahead of any history() the App's setup brought.
       Prec.highest(keymap.of(yUndoManagerKeymap)),
       EditorState.readOnly.of(inner.readOnly),
+      EditorView.editable.of(!inner.readOnly),
       hold.extension,
       verbs ? pictureDrops(view, file as { entry?: { chat?: unknown; path?: unknown } }, verbs) : [],
     ];

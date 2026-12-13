@@ -4,7 +4,7 @@ import { githubRepositoryResolver } from '@main/core/github/services/github-repo
 import { projectManager } from '@main/core/projects/project-manager';
 import type { ProviderRepositoryResult } from '@shared/provider-repository';
 
-export class ProviderRepositoryService {
+class ProviderRepositoryService {
   async resolveProject(projectId: string): Promise<ProviderRepositoryResult> {
     const project = projectManager.getProject(projectId);
     if (!project) return err({ type: 'no_remote' });

@@ -2,20 +2,21 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { IExecutionContext } from '@gugu/session-core/exec';
 import { log } from '@main/lib/logger';
-import { quoteShellArg } from '@main/utils/shellEscape';
+import { quoteShellArg } from '../../../../foundation/shell-escape';
 
 export const TMUX_SESSION_PREFIX = 'gugu-';
 const TMUX_HISTORY_LIMIT = 100_000;
 
-export type TmuxShellOptions = {
+type TmuxShellOptions = {
   /** Absolute binary path for local spawns; remote commands should leave this unset. */
   binary?: string;
   /** Socket label used to isolate local app sessions from the user's default server. */
   socketLabel?: string;
+  attachOnly?: boolean;
 };
 
 /** tmux 自己管的、按终端算的变量:❌ 从客户端拷(`update-environment` 里不列它们)。 */
-export const TMUX_OWN_ENV = ['TMUX', 'TMUX_PANE', 'TERM', 'COLUMNS', 'LINES', 'SHLVL', 'PWD', 'OLDPWD', '_'] as const;
+const TMUX_OWN_ENV = ['TMUX', 'TMUX_PANE', 'TERM', 'COLUMNS', 'LINES', 'SHLVL', 'PWD', 'OLDPWD', '_'] as const;
 
 /**
  * 新建会话之前,让这个 tmux 服务器按名字从**这次的客户端**拷环境(`update-environment`)。
@@ -29,7 +30,7 @@ export const TMUX_OWN_ENV = ['TMUX', 'TMUX_PANE', 'TERM', 'COLUMNS', 'LINES', 'S
  * 命令行谁都看得见;名字不是秘密)。服务器还没起时这一句失败无妨:那时 new-session 起的服务器全局环境就是这次的。
  * 只在咕咕自己的服务器(有 socketLabel)上改这个选项,❌ 动用户自己的 tmux。
  */
-export function tmuxTakeClientEnvironment(tmux: string): string {
+function tmuxTakeClientEnvironment(tmux: string): string {
   const own = TMUX_OWN_ENV.join('|');
   const names = `$(env | sed -n 's/^\\([A-Za-z_][A-Za-z0-9_]*\\)=.*/\\1/p' | grep -Ev '^(${own})$' | sort -u | tr '\\n' ' ')`;
   return `${tmux} set-option -g update-environment "${names}" 2>/dev/null; `;
@@ -118,7 +119,9 @@ export function buildTmuxShellLine(
   const hideStatus = `${tmux} set-option -t ${quotedName} status off 2>/dev/null || true`;
   const configure = `(${enableMouse}) && (${setHistoryLimit}) && (${enableClipboard}) && (${hideStatus})`;
   const attach = `${tmux} -u attach-session -t ${quotedName}`;
-  const script = `${preflight}; (${checkExists} || ${newSession}) && ${configure} && ${attach}`;
+  // An attach prepared no new settings. Never start a replacement if the target just vanished.
+  const open = options.attachOnly ? checkExists : `(${checkExists} || ${newSession})`;
+  const script = `${preflight}; ${open} && ${configure} && ${attach}`;
   // This string is parsed by the selected outer shell (zsh/bash) before `/bin/sh` sees it.
   // Single-quote the entire script so provider prompts and system envelopes remain data in the
   // selected outer shell. The inner argument quoting above protects the second shell parse.
@@ -183,14 +186,13 @@ export async function listTmuxSessionNames(
   return new Set(stdout.split('\n').map((line) => line.trim()).filter(Boolean));
 }
 
-export async function killTmuxSession(ctx: IExecutionContext, sessionName: string): Promise<void> {
+/** Teardown is best effort; a caller acknowledging Stop needs the command error if the session survives. */
+export async function killTmuxSession(ctx: IExecutionContext, sessionName: string): Promise<void | Error> {
   try {
     const { command, args } = tmuxExecArgs(ctx, ['kill-session', '-t', sessionName]);
     await ctx.exec(command, args);
   } catch (err) {
-    log.debug('killTmuxSession: tmux session not found or already dead', {
-      sessionName,
-      error: String(err),
-    });
+    log.debug('killTmuxSession: command failed', { sessionName, error: String(err) });
+    return err instanceof Error ? err : new Error(String(err));
   }
 }

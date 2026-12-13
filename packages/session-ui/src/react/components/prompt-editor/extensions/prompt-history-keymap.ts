@@ -1,3 +1,4 @@
+import { promptEditorKeys } from '../keyboard-shortcuts';
 /**
  * behavior session-page「键盘导航」: ↑↓ in the composer walk this session's already-sent prompts.
  *
@@ -22,7 +23,7 @@ export interface PromptHistoryBrowse {
 
 export const NOT_BROWSING: PromptHistoryBrowse = { index: -1, draft: '' };
 
-export interface PromptHistoryStep {
+interface PromptHistoryStep {
   browse: PromptHistoryBrowse;
   /** New box contents, or null to consume the key while leaving the box as it is. */
   text: string | null;
@@ -66,7 +67,7 @@ export function stepPromptHistory(
   return { browse: { ...browse, index }, text: history[index] };
 }
 
-export interface PromptHistoryKeymapDeps {
+interface PromptHistoryKeymapDeps {
   /** This session's sent prompts, oldest first. Read on each keypress, never cached. */
   getHistory: () => readonly string[];
   restoreText?: (text: string) => JSONContent;
@@ -137,7 +138,7 @@ export function buildPromptHistoryKeymap({ getHistory, restoreText = plainTextDo
 
     addKeyboardShortcuts() {
       return {
-        ArrowUp: ({ editor }) => {
+        [promptEditorKeys.previous]: ({ editor }) => {
           if (!editor.state.selection.empty) return false;
           if (!atEdgeLine(editor, 'up')) return false;
           const step = stepPromptHistory(

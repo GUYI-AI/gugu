@@ -1,6 +1,6 @@
-import type { DeviceActionsCapability } from '../shared/deviceActions'
+import { DEVICE_ACTION_PROTOCOL_VERSION, type DeviceActionsCapability, type DeviceActionsReadFailure } from '../shared/deviceActions'
 import { createHash, randomUUID } from 'node:crypto'
-import { execFile } from 'node:child_process'
+import { execFile, windowsSystemProgram } from '../local/childProcess'
 import { access, link, mkdir, readFile, unlink, writeFile } from 'node:fs/promises'
 import { hostname, platform } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -28,7 +28,6 @@ import {
   type CommandRunResult,
 } from '../local/terminal/commandRunner'
 import { fetchThreadMessagesViaRest } from './threadMessagesRest'
-import { recordAgentDeliverOutcome, type AgentDeliverOutcomeInput } from '../local/agent/agentDeliverOutcome'
 import { isSaidInChat } from '../local/agent/agentInboxReader'
 import {
   deferDeviceCommand,
@@ -39,8 +38,9 @@ import {
   type DeviceCommandTableClient,
   type ProcessDeviceCommandResult,
 } from './deviceCommands'
-import { dbPayload } from './supabase'
 import { resolveDeviceHostInfo } from './deviceHostInfo'
+import { registerGuguDevice, type DeviceRegistrationClient } from './deviceRegistration'
+import { readServerConnectVia } from './serverConnectVia'
 import { machineDisplayName } from '../device/machineDisplayName'
 import type { DeviceHostInfo } from '../shared/types/deviceHost'
 import {
@@ -63,14 +63,14 @@ export interface DeviceCapabilities {
 }
 
 // @@@host-runtime-capability-value (#647) - bump when a critical host capability lands, then raise the DB
-export const HOST_RUNTIME_CAPABILITY = 1
+const HOST_RUNTIME_CAPABILITY = 1
 
 type DeviceHeartbeatResult = {
   error: { message: string } | null
   data?: { runtimes: string[] | null }[] | null
 }
 
-export interface DeviceHeartbeatTableClient {
+export interface DeviceHeartbeatTableClient extends DeviceRegistrationClient {
   from(table: 'gugu_devices'): {
     upsert(value: never, options: { onConflict: string }): PromiseLike<DeviceHeartbeatResult>
     update(value: { status: 'online' | 'offline'; updated_at: string }): {
@@ -93,7 +93,8 @@ export interface DeviceHeartbeatTableClient {
   rpc(
     fn: 'cleanup_legacy_gugu_devices',
     args: { p_keep_device_id: string; p_hostname: string }
-  ): PromiseLike<DeviceHeartbeatResult>
+  ): PromiseLike<{ error: { message: string } | null }>
+  rpc(...args: Parameters<DeviceRegistrationClient['rpc']>): ReturnType<DeviceRegistrationClient['rpc']>
 }
 
 export interface DeviceCapabilityProbe {
@@ -107,7 +108,7 @@ export interface DeviceCapabilityProbe {
   pathExists?: (path: string, signal?: AbortSignal) => Promise<boolean> | boolean
 }
 
-export interface DeviceCapabilitiesSourceContext {
+interface DeviceCapabilitiesSourceContext {
   signal: AbortSignal
 }
 
@@ -139,7 +140,10 @@ export type DeviceIdCacheWriter = (
  * 「内容不在手机落库」那条边界没有放开。
  */
 export type DeviceSessionDigestEntry = {
-  nativeInputVersion?: 1
+  nativeInputVersion?: 1 | 2
+  /** Client identity survives host queue admission and provider transcript IDs. */
+  nativeInputIdentity?: true
+  nativeInputSteering?: true
   runtime?: 'acp' | 'pty' | 'unknown'
   conversationId: string
   projectId: string
@@ -158,14 +162,18 @@ export type DeviceSessionDigestEntry = {
    * ⚠️ 可选：读侧（`normalizeSessionDigest`）要能接住**老宿主写的、没有这几个键**的旧摘要。
    */
   isPinned?: boolean
+  /** #2548 固定到左侧栏;同上,可选。 */
+  isPinnedToSidebar?: boolean
   unseen?: boolean
   parentConversationId?: string | null
+  /** Birth chat metadata. Explicit null means no chat, omission means unknown. */
+  bornInChatId?: string | null
   /** 这条会话的 agent id(#7199,见 `DeviceSessionSummary.agentUserId`);宿主还没读到花名册时不带。 */
-  agentUserId?: string | null; nativeUnreadCount?: number
+  agentUserId?: string | null
 }
 
-/** 摘要由宿主提供（会话在它手里）。缺省 = 这台机器不报摘要，列写 `[]`。 */
-export type DeviceSessionDigestSource = () => DeviceSessionDigestEntry[]
+/** 摘要由宿主提供（会话在它手里）：最近动过的至多 `limit` 条，新的在前。缺省 = 这台机器不报摘要，列写 `[]`。 */
+export type DeviceSessionDigestSource = (limit: number) => DeviceSessionDigestEntry[]
 /** #7199 这台设备能被调用的动作清单(`capabilities.actions`);缺省 = 不登记(老设备 / 不支持)。 */
 export type DeviceActionsSource = () => DeviceActionsCapability | null
 
@@ -221,26 +229,6 @@ export interface DeviceRuntimeTickInput extends AgentRuntimeBridgeOptions {
   // 那时租约至少还剩 60 s(TTL 90 s、续租周期 30 s)⇒「认领之前实例心跳必新鲜」这条不变量照旧成立。
   // ❌ 缺省不跳:老调用方与测试没有独立续租这条腿,它们的 tick 必须自己续。
   skipInstanceLeaseRenewal?: boolean
-  // #2115 — agent.deliver 命令落终态 error(held 不算)时上抛给宿主:普通 ACP 回合失败以前只落库、
-  // renderer 零观察 → 用户看不到任何失败提示。宿主(electron main)据此发 {type:'error'} 流事件。
-  onAgentDeliverFailure?: (failure: AgentDeliverFailure) => void
-  // @@@2175 — deliver 回合结局记录(连续异常计数,状态灯异常态数据源)。缺省 = 真 RPC
-  // recordAgentDeliverOutcome;测试注入 spy。best-effort:记录失败仅告警,不影响命令流转。
-  // S2b:喂灯点从命令结果迁到读者注入结果(注入成功/批失败/must-reply 违约)。
-  recordDeliverOutcome?: (outcome: AgentDeliverOutcomeInput) => Promise<unknown>
-}
-
-// #2115 — deliver 终态失败的最小路由信息(commandId 供 renderer「重试」CAS error→pending 重排原命令)。
-export interface AgentDeliverFailure {
-  commandId: string
-  /** Original source message; retries of it must not inflate the visible message count. */
-  messageId?: string | null
-  agentUserId: string
-  chatId: string
-  threadRootId: string | null
-  error: string
-  /** Original provider/runtime error when `error` is the sanitized chat disclosure. */
-  cause?: string
 }
 
 export interface DeviceRuntimeTickResult {
@@ -275,7 +263,16 @@ export const DEVICE_COMMAND_DRAIN_RETRY_INTERVAL_MS = 2_000
  */
 export const DEVICE_SUPERVISE_INTERVAL_MS = 30_000
 export const DEVICE_HEARTBEAT_INTERVAL_MS = 30_000
-export const DEVICE_CAPABILITY_TIMEOUT_MS = 10_000
+const DEVICE_CAPABILITY_TIMEOUT_MS = 10_000
+
+export class LocalDeviceIdUnreadableError extends Error {
+  readonly code = 'DEVICE_ID_UNREADABLE'
+
+  constructor(cause: unknown) {
+    super("This computer's device ID could not be read.", { cause })
+    this.name = 'LocalDeviceIdUnreadableError'
+  }
+}
 
 export class DeviceCapabilityTimeoutError extends Error {
   constructor(readonly timeoutMs: number) {
@@ -343,7 +340,11 @@ export async function resolveLocalDeviceId(options: ResolveLocalDeviceIdOptions)
  *
  * 第一次解析出来先登记一次心跳再交出去:create_owned_agent、会话页身份供给拿它当参数,云端得先有这一行。
  * 同一 owner 并发的第一次合成一发。解析不出(没登录、网络)⇒ null,调用方响亮失败;下一次重来。
+ * A caller admitting a send can ask for the hardware read failure separately from the missing registration.
+ * `owner`: a caller bound to one account (the device runtime host) gets null while another account is signed in.
  */
+export type LocalDeviceIdResolver = (options?: { reportUnreadable?: true; owner?: string }) => Promise<string | null>
+
 export function createLocalDeviceIdResolver(options: {
   getAuth: () => Promise<{ accessToken?: string | null; userId?: string | null } | null>
   heartbeatClient: (accessToken: string) => DeviceHeartbeatTableClient
@@ -352,23 +353,24 @@ export function createLocalDeviceIdResolver(options: {
   deviceActions?: DeviceActionsSource
   label?: () => string
   env?: NodeJS.ProcessEnv
+  machineIdentifier?: DeviceMachineIdentifier
   warn: (message: string) => void
-}): () => Promise<string | null> {
+}): LocalDeviceIdResolver {
   const env = options.env ?? process.env
   const byOwner = new Map<string, Promise<string>>()
-  return async () => {
+  return async ({ reportUnreadable, owner } = {}) => {
     try {
       const auth = await options.getAuth()
-      if (!auth?.accessToken || !auth.userId) return null
+      if (!auth?.accessToken || !auth.userId || (owner !== undefined && auth.userId !== owner)) return null
       const userId = auth.userId
       let resolving = byOwner.get(userId)
       if (!resolving) {
         const heartbeatClient = options.heartbeatClient(auth.accessToken)
         resolving = (async () => {
-          const deviceId = await resolveLocalDeviceId({ userId, heartbeatClient, env })
+          const deviceId = await resolveLocalDeviceId({ userId, heartbeatClient, env, machineIdentifier: options.machineIdentifier })
           // @@@5912 心跳不再顺手做 legacy 行清理(清理归宿主的周期闸),这里是一次性的登记写。
           await syncDeviceHeartbeat(heartbeatClient, {
-            userId, deviceId, capabilities: options.capabilities,
+            userId, deviceId, capabilities: options.capabilities, machineIdentifier: options.machineIdentifier,
             ...(options.sessionDigest ? { sessionDigest: options.sessionDigest } : {}),
             ...(options.deviceActions ? { deviceActions: options.deviceActions } : {}),
             ...(options.label ? { label: options.label } : {}),
@@ -380,7 +382,9 @@ export function createLocalDeviceIdResolver(options: {
       }
       return await resolving
     } catch (error) {
-      options.warn(`device id resolve failed: ${(error as Error)?.message ?? String(error)}`)
+      const diagnostic = error instanceof LocalDeviceIdUnreadableError ? error.cause : error
+      options.warn(`device id resolve failed: ${(diagnostic as Error)?.message ?? String(diagnostic)}`)
+      if (reportUnreadable && error instanceof LocalDeviceIdUnreadableError) throw error
       return null
     }
   }
@@ -396,21 +400,31 @@ async function resolveLocalDeviceIdentity(
     throw new Error('resolveLocalDeviceIdentity requires heartbeatClient — cloud is the source of truth')
   }
   const env = options.env ?? process.env
+  const isServer = env.GUGU_SERVER_MODE === '1'
   const timeouts = resolveDeviceOperationTimeouts(options.operationTimeouts)
   const machineId = await runDeviceOperation(
     'device machine identifier',
     timeouts.machineIdentifierMs,
     (signal) => resolveMachineIdentifier(options.machineIdentifier, signal, env),
-  )
+  ).catch(error => {
+    if (isServer) throw error
+    throw new LocalDeviceIdUnreadableError(error)
+  })
   const tier = resolveTier(env)
-  const inherited = await findExistingDeviceIdForUserMachine(
-    options.heartbeatClient,
-    options.userId,
-    machineId,
-    tier,
-    timeouts.deviceLookupMs,
+  // A reservation sets the initial label. An SSH alias is a default for a new row only.
+  const connectVia = isServer ? readServerConnectVia(env.GUGU_TASK_HOST_USER_DATA) : null
+  const sshName = connectVia?.via === 'ssh' ? connectVia.name : undefined
+  const registered = await runDeviceOperation(
+    'device identity registration', timeouts.deviceLookupMs,
+    (signal) => registerGuguDevice(options.heartbeatClient, {
+      device_id: deterministicDeviceId(machineId, options.userId, tier),
+      machine_id: machineId, tier,
+      label: sshName ?? machineDisplayName(), hostname: hostname(), platform: platform(),
+      capabilities: { host_kind: isServer ? 'server' : 'desktop', terminals: [], runtimes: [] },
+      reserve_only: true,
+    }, { signal }),
   )
-  const deviceId = inherited ?? deterministicDeviceId(machineId, options.userId, tier)
+  const deviceId = registered.deviceId
   const cacheWriter = options.deviceIdCacheWriter ?? writeDeviceIdCache
   await runDeviceOperation(
     'device id cache write',
@@ -418,30 +432,6 @@ async function resolveLocalDeviceIdentity(
     (signal) => cacheWriter(deviceFile(env, options.userId), deviceId, { signal }),
   )
   return { deviceId, machineId }
-}
-
-async function findExistingDeviceIdForUserMachine(
-  client: DeviceHeartbeatTableClient,
-  userId: string,
-  machineId: string,
-  tier: string,
-  timeoutMs: number,
-): Promise<string | null> {
-  const result = await runDeviceRequest(
-    'device identity lookup',
-    timeoutMs,
-    () => client
-      .from('gugu_devices')
-      .select('device_id')
-      .eq('user_id', userId)
-      .eq('machine_id', machineId)
-      .eq('tier', tier)
-      .limit(1)
-      .maybeSingle(),
-  )
-  if (result.error) throw new Error(result.error.message)
-  const id = result.data?.device_id
-  return typeof id === 'string' && id.length > 0 ? id : null
 }
 
 // @@@tier-env (#523) - mirrors GUGU_HOME / RPC-port / tmux-socket tier scoping: electron sets GUGU_TIER
@@ -480,9 +470,10 @@ async function resolveMachineIdentifier(
 // 所以 server 在自己的安装目录(GUGU_SERVER_HOME,不是某个账号的目录)里首跑时发一个随机 id:
 //   · 同一次安装的所有账号共用它 —— 设备 id 仍按账号各不相同(哈希里有 userId);
 //   · 重启、升级(只换 versions/ 与 current)都不动它 ⇒ 设备 id 不变;
-//   · 卸载会删掉整个安装目录 ⇒ 重装算一台新机器(旧行 30 天无心跳后由 stale 回收清掉)。
+//   · 卸载会删掉整个安装目录 ⇒ 重装算一台新机器;旧行不会自己消失(stale 回收已于 gugu-supabase 20261110051000 撤掉),
+//     只在主人移除它时删(identity.remove_device)。这期间旧行的账号副本照样写着同一批项目 id,见 machine-routing 的 propose。
 // 桌面(含 Linux 桌面)照旧走硬件标识,已有设备 id 一个字节都不变(见 @@@tier-isolated-device-id)。
-export const SERVER_INSTALL_ID_FILE = 'install-id'
+const SERVER_INSTALL_ID_FILE = 'install-id'
 
 /**
  * 咕咕 server 这一次安装的机器标识(与它设备行上的 machine_id 同一个)。登录前就拿得到:
@@ -592,7 +583,7 @@ export async function machineHardwareIdentifier(signal: AbortSignal, io: Machine
     return io.fallback(signal)
   }
   if (io.platform === 'win32') {
-    const stdout = await io.exec('reg', ['query', 'HKLM\\SOFTWARE\\Microsoft\\Cryptography', '/v', 'MachineGuid'], signal)
+    const stdout = await io.exec(windowsSystemProgram('reg.exe'), ['query', 'HKLM\\SOFTWARE\\Microsoft\\Cryptography', '/v', 'MachineGuid'], signal)
     const m = stdout.match(/MachineGuid\s+REG_SZ\s+([\w-]+)/i)
     if (m) return m[1]
     throw new Error('MachineGuid not found')
@@ -762,20 +753,22 @@ async function resolveDeviceCapabilities(
 function resolveSessionDigest(source: DeviceSessionDigestSource | undefined): DeviceSessionDigestEntry[] {
   if (!source) return []
   try {
-    return source().slice(0, DEVICE_SESSION_DIGEST_LIMIT)
+    return source(DEVICE_SESSION_DIGEST_LIMIT)
   } catch {
     return []
   }
 }
 
-/** 动作清单同样尽力而为:取不到就不登记这一格,❌ 让心跳失败(那会让整台机器在别人眼里下线)。 */
-function resolveDeviceActions(source: DeviceActionsSource | undefined): { actions?: DeviceActionsCapability } {
+/** 动作清单取不到:❌ 让心跳失败(那会让整台机器在别人眼里下线),也 ❌ 当成没有动作 —— 写进日志,行上标明读取失败。 */
+function resolveDeviceActions(source: DeviceActionsSource | undefined): { actions?: DeviceActionsCapability | DeviceActionsReadFailure } {
   if (!source) return {}
   try {
     const actions = source()
     return actions ? { actions } : {}
-  } catch {
-    return {}
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    log.error({ err: message }, 'device actions list read failed')
+    return { actions: { v: DEVICE_ACTION_PROTOCOL_VERSION, read_error: message } }
   }
 }
 
@@ -841,15 +834,23 @@ export async function syncDeviceHeartbeat(
     session_digest: resolveSessionDigest(options.sessionDigest)
   }
   const content = JSON.stringify(registration)
-  const write = (register: boolean) => runDeviceRequest(
-    'device heartbeat write', timeouts.heartbeatUpsertMs, () => register
-      ? client.from('gugu_devices').upsert(dbPayload({ ...registration, ...presence }), { onConflict: 'device_id' })
-      // A missing/cleared registration is restored through the same full upsert.
-      : client.from('gugu_devices').update(presence).eq('device_id', identity.deviceId).select('runtimes:capabilities->runtimes'),
-  )
+  const write = async (register: boolean): Promise<DeviceHeartbeatResult> => {
+    if (register) {
+      await runDeviceOperation('device heartbeat write', timeouts.heartbeatUpsertMs,
+        (signal) => registerGuguDevice(client, { ...registration, session_digest: presence.session_digest },
+          { signal, expectedDeviceId: identity.deviceId }))
+      return { error: null }
+    }
+    return await runDeviceRequest('device heartbeat write', timeouts.heartbeatUpsertMs,
+      () => client.from('gugu_devices').update(presence).eq('device_id', identity.deviceId).select('runtimes:capabilities->runtimes'))
+  }
   try {
     const register = publishedCapabilities?.get(identity.deviceId) !== content
     let result = await write(register)
+    // Presence updates must affect a registration; a cleared row/capability set needs a full atomic registration.
+    if (!result.error && Array.isArray(result.data) && result.data.length === 0) {
+      log.warn({ device: identity.deviceId.slice(-8), write: register ? 'register' : 'update' }, 'device heartbeat write affected 0 rows')
+    }
     if (!result.error && !register && result.data?.[0]?.runtimes == null) result = await write(true)
     if (result.error) throw new Error(result.error.message)
     publishedCapabilities?.set(identity.deviceId, content)
@@ -954,17 +955,6 @@ export async function runDeviceRuntimeTick(
     recoveredOrphans = await recoverOrphanedDeviceCommands(input.commandClient, deviceId, input.operationTimeouts)
   }
   input.onPhase?.('orphans')
-  // @@@2175 deliver 回合结局记录(连续异常计数)best-effort 收口:记录失败仅告警(fail-loud 可 grep),
-  // 绝不影响命令流转——灯是派生信号,数据源写失败不能反过来弄失败回合本身。
-  const recordDeliverOutcomeBestEffort = (outcome: AgentDeliverOutcomeInput): void => {
-    const record = input.recordDeliverOutcome ?? ((o: AgentDeliverOutcomeInput) => recordAgentDeliverOutcome(o, { env }))
-    // record 进 promise 链后再调:注入实现若同步 throw 也被 catch 兜住,不反噬命令流转。
-    void Promise.resolve()
-      .then(() => record(outcome))
-      .catch((e: unknown) =>
-        console.warn(`[device-runtime] #2175 deliver outcome record failed for ${outcome.agentUserId}:`, e)
-      )
-  }
   const commandHandlers: DeviceCommandHandlers = {
       'agent.create': (command, signal) =>
         handleAgentCreateDeviceCommand(
@@ -1008,7 +998,6 @@ export async function runDeviceRuntimeTick(
             // @@@1379 thread bootstrap — 首进 thread 隔离 session 时拉该 thread 历史作上下文 seed。
             fetchThreadMessages: (chatId, threadRootId) => fetchThreadMessagesViaRest(chatId, threadRootId, input.accessToken),
             commandCreatedAt: command.created_at,
-            recordDeliverOutcome: (outcome) => recordDeliverOutcomeBestEffort(outcome),
           },
           env
         )
@@ -1074,15 +1063,14 @@ export async function runDeviceRuntimeTick(
       // #5041 — 同账号同机多实例共享 device_id:只 claim 本实例持有(名册)或没有任何活着的实例持有的 agent 的命令;活着的兄弟
       // 最近执行过的 agent 归它。没有 instanceId 的老调用方/测试没有「兄弟」概念,保持单实例语义(与 claimed_by legacy 同一条线)。
       ...(holdingResolver ? { resolveHolding: holdingResolver } : {}),
-      // #2115 — 只把 agent.deliver 的终态失败上抛(其余命令类型的失败面各归各:create 有 agentCreationLifecycle
-      // 观察,stop 无用户在等)。payload 字段缺失(畸形命令)无从路由到会话 → warn 后跳过,不吞不炸。
+      // agent.deliver 的终态失败:记 #2175 异常回合并进日志(其余命令类型的失败面各归各)。
       onCommandFailed: (command, error, cause, failure) => {
         if (command.type !== 'agent.deliver') return
         const payload = (command.payload ?? {}) as Record<string, unknown>
         const agentUserId = deviceCommandAgentUserId(command)
         const chatId = typeof payload.chat_id === 'string' ? payload.chat_id : ''
-        // #5041 — 无人持有的 agent:handler 已向来源 chat 落了用户可见的披露,这里不再叠通用失败条(它带 Retry,而 Retry 只会
-        // 把同一条送回同一个「无人持有」),也不计入 #2175 的异常回合(agent 没在这台机器上跑,不是它的回合异常)。
+        // #5041 — 无人持有的 agent:handler 已向来源 chat 落了用户可见的披露;不计入 #2175 的异常回合
+        // (agent 没在这台机器上跑,不是它的回合异常)。
         if (isDisclosedUndeliverableAgentCommand(failure)) {
           log.error(
             { commandId: command.id, agentUserId, chatId },
@@ -1090,28 +1078,11 @@ export async function runDeviceRuntimeTick(
           )
           return
         }
-        // @@@2175 终态失败 = 异常回合 +1(held 不进本回调,与「瞬时失败区分」天然对齐)。只需 agentUserId,
-        // 先于下方路由字段检查——缺 chatId 只是发不了会话内提示,计数照记。
-        if (agentUserId) {
-          recordDeliverOutcomeBestEffort({ agentUserId, ok: false })
-        }
-        if (!agentUserId || !chatId) {
-          console.warn(`[device-runtime] agent.deliver ${command.id} failed but payload lacks routing fields — no UI notice`)
-          return
-        }
-        // 编号 17 — 这一批的失败已在来源 chat 落了 system 行(discloseBatchFailure):不再叠第二层失败条(#7125 同一次失败只说一次)。
-        // 未读还在云端游标后,下一个触发自己重拉,Retry 没有可做的;而这条失败条在 agent 恢复以后也从来没人收。
-        if (isSaidInChat(failure)) return
-        const threadRootId = typeof payload.thread_root_id === 'string' && payload.thread_root_id ? payload.thread_root_id : null
-        input.onAgentDeliverFailure?.({
-          commandId: command.id,
-          messageId: typeof payload.message_id === 'string' ? payload.message_id : null,
-          agentUserId,
-          chatId,
-          threadRootId,
-          error,
-          ...(cause ? { cause } : {}),
-        })
+        // The failure's surfaces read the command row (reply_notice + reason + error, `deviceCommands`).
+        log.error(
+          { commandId: command.id, agentUserId, chatId, threadRootId: payload.thread_root_id ?? null, saidInChat: isSaidInChat(failure), err: error, ...(cause ? { cause } : {}) },
+          'agent.deliver failed terminally',
+        )
       },
     }
   )
@@ -1121,7 +1092,7 @@ export async function runDeviceRuntimeTick(
 function defaultCommandExists(runner: CommandRunner, currentPlatform: () => string) {
   return async (command: string, signal?: AbortSignal): Promise<boolean> =>
     (await runner.run(
-      [currentPlatform() === 'win32' ? 'where' : 'which', command],
+      [currentPlatform() === 'win32' ? windowsSystemProgram('where.exe') : 'which', command],
       { signal },
     )).status === 0
 }

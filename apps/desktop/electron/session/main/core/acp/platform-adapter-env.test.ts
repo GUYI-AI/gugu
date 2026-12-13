@@ -28,10 +28,15 @@ const MODEL = 'gugu/glm-5.2'
 const CONTEXT_WINDOW = 262_144
 
 
+/** hermes is a `credential-helper` harness: it gets a ticket command instead of a key. */
+const TICKET_COMMAND = "/bin/sh '/tmp/gugu-platform-credential-1-adapter-env.sh'"
+const accessFor = (engineId: string) => engineId === 'hermes'
+  ? { relayUrl: RELAY_ROOT, token: '', tokenCommand: TICKET_COMMAND, contextWindow: CONTEXT_WINDOW }
+  : { relayUrl: RELAY_ROOT, token: TOKEN, contextWindow: CONTEXT_WINDOW }
 interface Launch {
   spawnEnv: Record<string, string>
   settingsDocumentPath: string | null
-  platformProvider: { baseUrl: string; apiKey: string }
+  platformProvider: { baseUrl: string; apiKey: string; apiKeyCommand?: string }
   platformSettingsEnv: Readonly<Record<string, string>> | null
 }
 
@@ -46,7 +51,7 @@ function launchFor(engineId: string): {
     engineId,
     model: MODEL,
     env: {},
-    platformAccess: { relayUrl: RELAY_ROOT, token: TOKEN, contextWindow: CONTEXT_WINDOW },
+    platformAccess: accessFor(engineId),
   })
   const materialized = materializeModelCapability(capability)
   const spawnEnv = Object.fromEntries(
@@ -79,7 +84,7 @@ describe('platformRidesAdapterProcessEnv', () => {
       // 先钉住输入本身,免得下面那个 true 是「因为别的理由」为真的。
       expect(extraArgs).toEqual([])
       expect(launch.settingsDocumentPath).toBeNull()
-      expect(Object.values(launch.spawnEnv)).toEqual(expect.arrayContaining([TOKEN, RELAY_BASE_URL]))
+      expect(Object.values(launch.spawnEnv)).toEqual(expect.arrayContaining([engineId === 'hermes' ? TICKET_COMMAND : TOKEN, RELAY_BASE_URL]))
 
       expect(platformRidesAdapterProcessEnv(contract, launch)).toBe(true)
     },
@@ -189,7 +194,10 @@ describe('platformRidesAdapterProcessEnv', () => {
       env?: Record<string, string>
     }
 
-    expect(settings.availableModels).toEqual(['gpt-5.6-sol', 'gpt-5.6-luna'])
+    // The reviewer the settings name is always on the allowlist: Claude Code ignores one that is not and reviews
+    // with the session's own model instead (#3940). The picker itself lists only the catalog.
+    expect(settings.availableModels).toEqual(['gpt-5.6-sol', 'gpt-5.6-luna', 'claude-haiku-5-5'])
+    expect(settings.env?.CLAUDE_CODE_AUTO_MODE_MODEL).toBe('claude-haiku-5-5')
     expect(settings.modelPicker?.options).toEqual([
       { model: 'gpt-5.6-sol', label: 'GPT-5.6 Sol' },
       { model: 'gpt-5.6-luna', label: 'GPT-5.6 Luna' },
@@ -222,7 +230,7 @@ describe('platformRidesAdapterProcessEnv', () => {
       env?: Record<string, string>
     }
 
-    expect(settings.availableModels).toEqual(['claude-opus-5[1m]', 'claude-opus-5-5[1m]', 'glm-5.3', 'claude-sonnet-x'])
+    expect(settings.availableModels).toEqual(['claude-opus-5[1m]', 'claude-opus-5-5[1m]', 'glm-5.3', 'claude-sonnet-x', 'claude-haiku-5-5'])
     expect(settings.modelPicker?.options).toEqual([
       { model: 'claude-opus-5[1m]', label: 'Claude Opus 5' },
       { model: 'claude-opus-5-5[1m]', label: 'Claude Opus 5.5' },
@@ -236,6 +244,32 @@ describe('platformRidesAdapterProcessEnv', () => {
       ANTHROPIC_SMALL_FAST_MODEL: 'claude-opus-5[1m]',
     }))
     expect(materialized.spawnEnv?.ANTHROPIC_MODEL).toBe('claude-opus-5[1m]')
+  })
+
+  it('claude:平台会话关掉 Claude Code 拒答后的两种重发(换模型、同模型再来一次),用户自己的 Claude 会话不动', () => {
+    const platform = materializeModelCapability(buildAcpModelCapability({
+      dialect: 'provider-env',
+      engineId: 'claude',
+      model: 'claude-sonnet-5-5',
+      env: {},
+      platformAccess: { relayUrl: RELAY_ROOT, token: TOKEN, contextWindow: CONTEXT_WINDOW },
+      platformModels: [
+        { id: 'claude-sonnet-5-5', displayName: 'Claude Sonnet 5.5' },
+        { id: 'claude-sonnet-5', displayName: 'Claude Sonnet 5' },
+      ],
+    }))
+    const noFallback = { CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK: '1', CLAUDE_CODE_DISABLE_REFUSAL_RETRY: '1' }
+    // Both carriers: the settings document beats a user's settings env block, spawnEnv covers sessions without it.
+    expect((platform.settingsOverride as { env?: Record<string, string> }).env).toEqual(expect.objectContaining(noFallback))
+    expect(platform.spawnEnv).toEqual(expect.objectContaining(noFallback))
+
+    const native = materializeModelCapability(buildAcpModelCapability({
+      dialect: 'provider-env',
+      engineId: 'claude',
+      model: 'claude-sonnet-5-5',
+      env: {},
+    }))
+    for (const key of Object.keys(noFallback)) expect(native.spawnEnv?.[key]).toBeUndefined()
   })
 
   // ── 反例:半份注入 ─────────────────────────────────────────────────────────

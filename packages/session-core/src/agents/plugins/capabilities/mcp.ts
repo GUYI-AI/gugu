@@ -51,7 +51,8 @@ export type McpServerRegistration = {
  * - `listed`:每个工具以 `<prefix><tool>` 直接出现在模型的工具表里,直接调用。
  * - `proxied`:工具不逐个上表,模型经 `proxyTool` 这一个代理工具按名调用(名字仍是 `<prefix><tool>`)。
  * - `server-proxied`:工具不逐个上表,模型经 `proxyTool` 这一个通用工具调,而**目标由两个参数分开给出** ——
- *   `serverArg` 填 server 名(咕咕那台就是 `gugu`)、`toolArg` 填**裸**工具名(`message_send`)。
+ *   `serverArg` 填 server 名(咕咕那台就是 `gugu`;这一腿给它起了别的名字时由 `server` 声明)、`toolArg` 填**裸**
+ *   工具名(`message_send`)。
  *   与 `proxied` 的区别是**没有前缀拼成的全名**:模型眼里根本不存在 `<prefix><tool>` 这个字符串,
  *   ❌ 别为了套进 `proxied` 硬造一个前缀 —— 那是在自述块里教模型一个它的 harness 不认的名字。
  *   首个声明者 Antigravity 终端腿(agy CLI 的 `call_mcp_tool {ServerName, ToolName, Arguments}`)。
@@ -62,7 +63,6 @@ export type McpServerRegistration = {
  * - `unmeasured`:咕咕没量过这家的形态 —— 自述块不写这一行,模型只拿到通用规则。
  *   ⚠️ 这是一句说出口的欠账,❌ 不是默认值;量到了就改成上面几种之一并写 evidence。
  * - `per-surface`:同一家两条腿的形态**不一样**时按腿分别声明(与 `units.*` 的 `per-surface` 同一个意思)。
- *   Antigravity 是例子:聊天面板腿跑 `agy_acp_server`、终端腿跑 `agy`,两个程序,MCP 工具进模型的方式不同。
  *   缺席的那条腿按 `unmeasured` 读 —— ❌ 不从另一条腿借答案。
  *
  * 「延迟装载」不是这里的第三种形态:会话包对咕咕那台 server 声明了 `alwaysLoad`,把它送到
@@ -78,6 +78,11 @@ const surfaceToolNamesSchema = z.discriminatedUnion('kind', [
     kind: z.literal('proxied'),
     prefix: z.string().min(1),
     proxyTool: z.string().min(1),
+    /** The proxy's argument naming the tool (`<prefix><tool>`), and the one carrying that tool's own arguments. */
+    toolArg: z.string().min(1),
+    argsArg: z.string().min(1).optional(),
+    /** The proxy takes a batch: an array of calls under this argument, each shaped `{ [toolArg], [argsArg] }`. */
+    callsArg: z.string().min(1).optional(),
     evidence: z.string().min(1),
   }),
   z.object({
@@ -85,6 +90,8 @@ const surfaceToolNamesSchema = z.discriminatedUnion('kind', [
     proxyTool: z.string().min(1),
     serverArg: z.string().min(1),
     toolArg: z.string().min(1),
+    /** 这一腿的会话里咕咕那台 server 的名字,与默认名不同时才写;旧名那台还可能挂着。 */
+    server: z.string().min(1).optional(),
     evidence: z.string().min(1),
   }),
   z.object({
@@ -112,12 +119,14 @@ export type McpToolNames = z.infer<typeof toolNamesSchema>;
 
 /**
  * 这条腿上咕咕工具在模型眼里的形态 —— 读 `toolNames` 的**唯一**入口,别处 ❌ 自己拆 `per-surface`。
- * 按腿声明而这条腿没写 ⇒ `unmeasured`(欠账照实说,❌ 借另一条腿的答案)。
+ * 不支持 MCP,或按腿声明而这条腿没写 ⇒ `unmeasured`(欠账照实说,❌ 借另一条腿的答案)。
  */
 export function mcpToolNamesOn(
-  toolNames: McpToolNames,
+  mcp: { kind: string; toolNames?: McpToolNames },
   surface: 'acp' | 'tui'
 ): McpSurfaceToolNames {
+  const toolNames = mcp.kind === 'supported' ? mcp.toolNames : undefined;
+  if (!toolNames) return { kind: 'unmeasured' };
   if (toolNames.kind !== 'per-surface') return toolNames;
   return toolNames.surfaces[surface] ?? { kind: 'unmeasured' };
 }

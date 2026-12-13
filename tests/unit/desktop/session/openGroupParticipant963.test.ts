@@ -6,13 +6,17 @@ const state = vi.hoisted(() => ({
 }));
 const ready = observable.box(false);
 vi.mock('@renderer/features/sessions/session-pane-ready', () => ({ sessionPaneReady: () => () => ready.get() }));
-vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({
-  getSessionView: () => ({ paneLayout: { groups: [{ pane: { tabOrder: state.tabs } }], open: state.open } }),
+vi.mock('@renderer/features/sessions/stores/session-selectors', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@renderer/features/sessions/stores/session-selectors')>(),
+  getSessionView: () => ({ paneLayout: { groups: [{ pane: { tabOrder: state.tabs, entries: new Map() } }], open: state.open } }),
   getSessionPageStore: () => undefined,
 }));
 vi.mock('@renderer/features/sessions/stores/session-registry', () => ({
   sessionRegistry: { get: () => ({ sessions: { get: () => ({ data: { runtime: 'acp' } }) } }) },
 }));
+// session-selectors reads the window's store through app-state-ref, which app-state binds when it loads; nothing on this
+// path loads app-state any more, so load it here as the window does.
+import '@renderer/lib/stores/app-state';
 import { screenLayout } from '@renderer/app/screen-layout';
 import { groupParticipantRequests } from '@renderer/features/chats/group-participant-requests';
 import { groupParticipantPanes } from '@renderer/features/chats/group-participant-panes';
@@ -56,7 +60,7 @@ describe('authorized focus notification to participant workspace', () => {
     const request = groupParticipantRequests.prepare(source.chatId, target);
     disposers.push(openRequestedGroupParticipant(target, request.requestId)!);
     runInAction(() => ready.set(true));
-    expect(state.open).toHaveBeenCalledExactlyOnceWith('acp-chat', { sessionId: 'a' }, { preview: false });
+    expect(state.open).toHaveBeenCalledExactlyOnceWith('acp-chat', { sessionId: 'a' }, { from: null, intent: 'newTab' });
     expect(screenLayout.sessions.map(one => one.sessionId)).toEqual(['a']);
   });
 

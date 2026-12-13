@@ -1,4 +1,5 @@
-import { lazy, type ComponentType } from 'react';
+import type { ComponentType } from 'react';
+import { loadedView } from '@/lib/loadedView';
 import type { TabContentProps } from '@renderer/features/tabs/core/tab-provider';
 import { registerTabViews } from '@renderer/features/tabs/core/tab-views';
 import { getAcpChatResourceManager } from './acp/acp-chat-resource-manager';
@@ -15,27 +16,30 @@ const loaders: Record<string, () => Promise<TabViewModule>> = {
   session: () => import('./session-tab-view'),
   'acp-chat': () => import('./acp/acp-chat-tab-view'),
   'side-chat': () => import('./acp/side-chat-tab-view'),
-  'file-browser': () => import('./editor/file-browser-tab-view'),
-  file: () => import('./editor/file-tab-view'),
+  'file-view': () => import('./file-view/file-view-tab-view'),
+  'chat-resource': () => import('./chat-resource-tab-view'),
   review: () => import('./diff-view/review-tab-view'),
   diff: () => import('./diff-view/diff-tab-view'),
+  'recorded-diff': () => import('./diff-view/recorded-diff-tab-view'),
   browser: () => import('../browser/browser-tab-view'),
   terminal: () => import('./terminals/terminal-tab-view'),
   'remote-ports': () => import('../remote-hosts/workspace/remote-ports-tab-view'),
+  'task-page': () => import('../browser/session-app-page-tab-view'),
+  'live-window': () => import('../live-window/live-window-tab-view'),
+  'session-details': () => import('./session-details-tab-view'),
 };
 
 export const SESSION_TAB_VIEW_KINDS = Object.keys(loaders);
 
+// Synchronous once loaded (@@@sync-once-loaded), so prewarming removes the first open's blank page, not only the download.
+const views = Object.fromEntries(Object.entries(loaders).map(([kind, load]) => [kind, loadedView(async () => (await load()).TabContent)]));
+
 export function installSessionTabViews(): void {
   installAcpChatResources(getAcpChatResourceManager);
-  registerTabViews(
-    Object.fromEntries(
-      Object.entries(loaders).map(([kind, load]) => [kind, lazy(() => load().then((m) => ({ default: m.TabContent })))]),
-    ),
-  );
+  registerTabViews(Object.fromEntries(Object.entries(views).map(([kind, { View }]) => [kind, View])));
 }
 
 /** 桌面空闲时把各页签的界面那半先载进来:第一次打开某种页签就不用再等下载、解析。载失败不吞:真打开那一下会再载一次并报错。 */
 export function prewarmSessionTabViews(): void {
-  for (const load of Object.values(loaders)) void load();
+  for (const { ensure } of Object.values(views)) void ensure();
 }

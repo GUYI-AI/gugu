@@ -1,6 +1,15 @@
+import type { SerializedError } from '@gugu/session-shared/result';
 import type { Session } from '@shared/core/sessions/sessions';
 import { defineEvent } from '@shared/lib/ipc/events';
 import type { AgentStatusReading } from '@gugu/core/shared/agentStatus';
+export type TurnSettlement = { sessionId: string; referenceId: string } & (
+  { status: 'persisted' } | { status: 'failed'; cause: SerializedError }
+);
+/** A real terminal turn crossed the durable writer, or that write failed. Never inferred from lifecycle. */
+export const sessionTurnSettledChannel = defineEvent<TurnSettlement>('session:turn-settled');
+/** Main rewrote the new-session memory itself (a switched model's first reply, #3293): the window's copy re-reads. */
+export const newSessionMemoryChangedChannel = defineEvent<Record<string, never>>('session:new-session-memory-changed');
+export const nativePersonalPublicationChannel = defineEvent<{ accountId: string; revision: string }>('session:native-personal-publication');
 
 export type ProviderReviewGate = 'mcp';
 /** 阻塞的种类;它归哪一个活动态由 provider-review-gate.ts 的 PROVIDER_BLOCKER_STATUS 那张表决定。 */
@@ -15,10 +24,14 @@ export const sessionChangedChannel = defineEvent<{
   sessionId: string;
   projectId: string;
   changes: {
-    /** Native personal replies still unseen; independent of the project attention flag. */
-    nativeUnreadCount?: number;
+    /** The native thread reported its persisted record location; readers reopen that source. */
+    nativeRecordPath?: true;
+    /** The host read journal changed; list subscribers reread the unseen reply keys. */
+    nativeUnreadKeys?: true;
     /** The host's native preview changed; list subscribers reread the canonical summary. */
     nativeLastMessage?: true;
+    /** The session's answered-Ask record was written or cleared; list subscribers reread the summary. */
+    lastAnswered?: true;
     /**
      * 这条会话的 provider 会话 id。**`null` = 清空**(这条会话现在没有可续的 provider 会话)。
      *
@@ -46,6 +59,7 @@ export const sessionChangedChannel = defineEvent<{
      * 输入框在没有活会话时画的就是渲染层手里这一份。
      */
     contextUsage?: Session['contextUsage'] | null;
+    contextChoice?: Session['contextChoice'] | null;
     /**
      * 引擎那边有没有这条会话的持久状态(`'missing'` / `'restart_failed'`)。`null` = 去掉了(重来了 / 新开起来了,#7223),
      * 理由同上:用 `undefined` 的话网页宿主那条传输收到的是「什么都没说」,页面一直挂着「已经没有这条会话了」。
@@ -67,6 +81,7 @@ export const sessionChangedChannel = defineEvent<{
       // spec session-graph:归档/恢复只改这一行的这一个字段,渲染端据此收起或放回这一行。
       | 'archivedAt'
       | 'isPinned'
+      | 'isPinnedToSidebar'
     >
   >;
 }>('session:changed');
@@ -74,11 +89,6 @@ export const sessionChangedChannel = defineEvent<{
 export const sessionCreatedChannel = defineEvent<{
   session: Session;
 }>('session:created');
-
-export const sessionDeletedChannel = defineEvent<{
-  sessionId: string;
-  projectId: string;
-}>('session:deleted');
 
 /**
  * spec agent-status-writer —— 一条会话的状态写下之后的那一份输出。写入者是它唯一的来源:进程内读者、
@@ -95,6 +105,11 @@ export type AgentStatusChange = {
   providerBlocker: ProviderBlocker | null;
   /** 声明了的状态来源读不出时的一句原因(spec hook-status-derivation「打断边:会话在场文件」);`null` = 正常。 */
   statusSourceFault: string | null;
+  /**
+   * 这一笔是会话的一次动静(开工、停下、等人、出错)时:动静的时刻(毫秒,与会话行 lastInteractedAt 同一笔写下)。
+   * 快照里是会话行上记着的最后一次;已读之类不是动静的变化不带。
+   */
+  activityAt?: number;
 };
 
 /** 哪些会话不在了(删除、归档、随项目一起走):按会话或项目圈定。 */
@@ -109,12 +124,14 @@ export function sessionInScope(
   return session.projectId === scope.projectId;
 }
 
-export const sessionAgentStatusChangedChannel = defineEvent<
-  AgentStatusChange & {
-    appFocused: boolean;
-    soundEvent?: 'needs_attention' | 'task_complete';
-  }
->('session:agent-status-changed');
+export const sessionAgentStatusChangedChannel = defineEvent<AgentStatusChange>('session:agent-status-changed');
+
+/**
+ * 这条会话有咕咕身份了:名录里记上了它的 agent(`emdash_session_id` 那一格)。会话行上的 `agent` 就是从名录读的,
+ * 但名录不是会话表,改它不会让列表重算 —— 这一声就是那一格自己的那条变化来源(gugu-dev#2322)。
+ * ❌ 用它通知界面「开户了」:那是 `sessionpage-agent-provisioned`,这一声只说列表该重算了。
+ */
+export const sessionAgentBoundChannel = defineEvent<{ sessionId: string; agentUserId: string }>('session:agent-bound');
 
 /** Session-page work failed after the initiating request returned. */
 export const sessionDeliveryFailedChannel = defineEvent<{
@@ -140,3 +157,6 @@ export const sessionStartStageChannel = defineEvent<{
   /** 这一步开始的时刻(ms);`stage` 为 null 时省略。 */
   since?: number;
 }>('session:start-stage');
+
+/** session-life: the single lifecycle projection of an ACP session, published after every transition. */
+export const sessionLifeViewChannel = defineEvent<import('./session-life').LifeView>('session:life-view');

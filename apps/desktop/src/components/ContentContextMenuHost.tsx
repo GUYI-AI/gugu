@@ -1,35 +1,51 @@
 import { detectPlatform, matchesKeyboardEvent } from '@tanstack/react-hotkeys'
-import { useCallback, useEffect, useState } from 'react'
-import { RENDERER_CONTENT_MENU_OPEN, finishRendererContentMenu } from '@/lib/contentContextMenu'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { UiPortalContainerProvider } from '@gugu/session-ui/react/primitives'
+import { RENDERER_CONTENT_MENU_OPEN, RENDERER_MESSAGE_MENU_OPEN, finishRendererContentMenu, type RendererContentContextMenu, type RendererMessageMenu } from '@/lib/contentContextMenu'
 import { desktopIpc } from '@/platform/desktopIpc'
-import { CONTENT_CONTEXT_MENU_ACTION, CONTENT_CONTEXT_MENU_OPEN, type ContentContextMenu } from '@/session/shared/content-context-menu'
+import { CONTENT_CONTEXT_MENU_OPEN, type ContentContextMenu } from '@/session/shared/content-context-menu'
 import { useToast } from './toastContext'
 import { ContentMenu } from './ContentMenu'
-import { MobileFileContextMenu } from './preview/MobileFileContextMenu'
+import { MsgMoreMenu } from './chat/MsgMoreMenu'
+import { useHostLayer } from './HostLayer'
 
 /** Only presentation crosses into the renderer; the host retains the captured action closures. */
 export function ContentContextMenuHost() {
-  const [menu, setMenu] = useState<ContentContextMenu | null>(null)
+  // `fromMain`: opened by the main process for content that may be a native web page view (the in-app browser, file
+  // viewers, Apps, terminals). That menu is drawn in the host layer above native views, so the page never steps aside
+  // (a stepped-aside page swapped for a snapshot flashes on Windows). Menus this document opens itself draw in place.
+  const [menu, setMenu] = useState<(RendererContentContextMenu & { fromMain?: boolean }) | null>(null)
+  const layer = useHostLayer(!!menu?.fromMain)
+  // A lifted (phone) menu stays mounted closed until the next one: its bubble settles back as it closes.
+  const [messageMenu, setMessageMenu] = useState<(RendererMessageMenu & { open: boolean }) | null>(null)
   const { toast } = useToast()
   const finish = useCallback((requestId: string, actionId?: string) => {
     setMenu(current => current?.requestId === requestId ? null : current)
     if (finishRendererContentMenu(requestId, actionId)) return
-    void desktopIpc()?.invoke(CONTENT_CONTEXT_MENU_ACTION, { requestId, actionId })
+    void desktopIpc()?.rpc['content-context-menu:action']({ requestId, actionId })
       .catch(error => toast(String(error), 'error'))
   }, [toast])
 
   useEffect(() => {
-    const open = (event: Event) => setMenu((event as CustomEvent<ContentContextMenu>).detail)
+    const open = (event: Event) => setMenu((event as CustomEvent<RendererContentContextMenu>).detail)
     window.addEventListener(RENDERER_CONTENT_MENU_OPEN, open)
     return () => window.removeEventListener(RENDERER_CONTENT_MENU_OPEN, open)
   }, [])
 
+  useEffect(() => {
+    const open = (event: Event) => setMessageMenu({ ...(event as CustomEvent<RendererMessageMenu>).detail, open: true })
+    window.addEventListener(RENDERER_MESSAGE_MENU_OPEN, open)
+    return () => window.removeEventListener(RENDERER_MESSAGE_MENU_OPEN, open)
+  }, [])
+
   useEffect(() => desktopIpc()?.eventOn(CONTENT_CONTEXT_MENU_OPEN, data => {
-    setMenu(data as ContentContextMenu)
+    setMenu({ ...(data as ContentContextMenu), fromMain: true })
   }), [])
 
+  // Keys and window blur belong to the document the menu is in: in the layer, this window blurs as the layer takes focus.
+  const menuWindow = menu?.fromMain && layer !== undefined ? layer?.ownerDocument.defaultView ?? null : window
   useEffect(() => {
-    if (!menu) return
+    if (!menu || !menuWindow) return
     const platform = detectPlatform()
     const keydown = (event: KeyboardEvent) => {
       if (event.isComposing) return
@@ -39,18 +55,27 @@ export function ContentContextMenuHost() {
       event.stopImmediatePropagation()
       if (item.enabled !== false) finish(menu.requestId, item.id)
     }
-    window.addEventListener('keydown', keydown, true)
+    menuWindow.addEventListener('keydown', keydown, true)
     const blur = () => finish(menu.requestId)
-    window.addEventListener('blur', blur)
+    menuWindow.addEventListener('blur', blur)
     return () => {
-      window.removeEventListener('keydown', keydown, true)
-      window.removeEventListener('blur', blur)
+      menuWindow.removeEventListener('keydown', keydown, true)
+      menuWindow.removeEventListener('blur', blur)
       finish(menu.requestId)
     }
-  }, [finish, menu])
+  }, [finish, menu, menuWindow])
 
   return <>
-    {menu && <ContentMenu key={menu.requestId} menu={menu} onClose={() => finish(menu.requestId)} onAction={actionId => finish(menu.requestId, actionId)} />}
-    <MobileFileContextMenu />
+    {menu && (!menu.fromMain || layer !== null) && <UiPortalContainerProvider value={menu.fromMain ? layer : undefined}>
+      <ContentMenu key={menu.requestId} menu={menu} onClose={() => finish(menu.requestId)} onAction={actionId => finish(menu.requestId, actionId)} />
+    </UiPortalContainerProvider>}
+    {messageMenu && <MessageMenu key={messageMenu.requestId} menu={messageMenu} onClose={() => setMessageMenu(menu => menu?.lift ? { ...menu, open: false } : null)} />}
   </>
+}
+
+/** A timeline message's menu: the chat's own, without reactions (a task has nowhere to put one). */
+function MessageMenu({ menu: { lift, open, ...menu }, onClose }: { menu: RendererMessageMenu & { open: boolean }; onClose: () => void }) {
+  const bubble = useMemo(() => ({ current: lift?.bubble ?? null }), [lift?.bubble])
+  if (lift) return <MsgMoreMenu {...menu} hasHoverBar onReact={() => undefined} onClose={onClose} lift={{ open, bubble, touchY: lift.touchY, mine: lift.mine }} />
+  return open ? <MsgMoreMenu {...menu} hasHoverBar onReact={() => undefined} onClose={onClose} /> : null
 }

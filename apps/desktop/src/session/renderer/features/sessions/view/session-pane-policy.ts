@@ -1,4 +1,4 @@
-import { runInAction } from 'mobx';
+import type { TabEntry } from '@renderer/features/tabs/core/tab-provider';
 import type { sessionTabView } from '../session-tab-registry';
 
 type SessionPaneLayout = ReturnType<typeof sessionTabView.createPaneLayoutStore>;
@@ -22,26 +22,18 @@ export function findChatPaneId(paneLayout: SessionPaneLayout): string | undefine
   )?.paneId;
 }
 
-/**
- * 「开在对话旁边」认的那一枚对话(spec session-page「并排」):这条会话自己的对话页签和它所在那一格。
- * 先认会话自己那枚(页签里记的会话对得上),没有就认正显示着对话的那一格里的对话页签;都没有 = null,照常开。
- */
-export function findConversationAnchor(
-  paneLayout: SessionPaneLayout,
-  sessionId: string
-): { paneId: string; tabId: string } | null {
-  for (const { paneId, pane } of paneLayout.groups) {
-    for (const [tabId, entry] of pane.entries) {
-      if (CHAT_TAB_KINDS.has(entry.kind) && (entry.state as { sessionId?: string } | undefined)?.sessionId === sessionId) {
-        return { paneId, tabId };
-      }
+export function isSessionConversationTab(entry: TabEntry, sessionId: string): boolean {
+  return CHAT_TAB_KINDS.has(entry.kind) && (entry.state as { sessionId?: string } | undefined)?.sessionId === sessionId;
+}
+
+/** Resolve only the named conversation's identity; no active-pane or neighbouring fallback. */
+export function sessionConversationTabId(paneLayout: SessionPaneLayout, sessionId: string): string | null {
+  for (const { pane } of paneLayout.groups) {
+    for (const entry of pane.entries.values()) {
+      if (isSessionConversationTab(entry, sessionId)) return entry.tabId;
     }
   }
-  const paneId = findChatPaneId(paneLayout);
-  const group = paneLayout.groups.find((g) => g.paneId === paneId);
-  const chat = group?.pane.resolvedTabs.find((t) => t.isActive && CHAT_TAB_KINDS.has(t.kind)) ??
-    group?.pane.resolvedTabs.find((t) => CHAT_TAB_KINDS.has(t.kind));
-  return group && chat ? { paneId: group.paneId, tabId: chat.tabId } : null;
+  return null;
 }
 
 /**
@@ -95,26 +87,4 @@ export function closeTabsOfSession(
     for (const tabId of doomed) pane.closeTab(tabId);
   }
   return { displayedInPaneId, chatTabAt };
-}
-
-/**
- * 同一条会话换一种展示(编程 ↔ 通用):关掉它的对话页签,在原来那一格、原来的位置开新种类的那一枚。
- * - **一笔**做完:分两笔的话,中间那一刻这一块可能一枚页签都没有,keepBlockFilled 把它当「关空了」关掉 ——
- *   一屏几块时这块被拿走、整组散掉(开发版实测:并排两块里给一块换展示,组没了)。
- * - **原位**:会话那块的第一枚页签就是会话本身(spec session-page「一屏几块」);新开的页签默认排到最后,
- *   不放回去的话换完它就跑到终端、文件后面。
- */
-export function replaceSessionTab(paneLayout: SessionPaneLayout, sessionId: string, kind: string): void {
-  runInAction(() => {
-    const { chatTabAt } = closeTabsOfSession(paneLayout, sessionId);
-    paneLayout.open(kind, { sessionId }, chatTabAt ? { target: { paneId: chatTabAt.paneId } } : undefined);
-    if (!chatTabAt) return;
-    const pane = paneLayout.groups.find((g) => g.paneId === chatTabAt.paneId)?.pane;
-    if (!pane) return;
-    const from = pane.tabOrder.findIndex((tabId) => {
-      const entry = pane.entries.get(tabId);
-      return entry?.kind === kind && (entry.state as { sessionId?: string } | undefined)?.sessionId === sessionId;
-    });
-    if (from >= 0 && from !== chatTabAt.index) pane.reorderTabs(from, chatTabAt.index);
-  });
 }

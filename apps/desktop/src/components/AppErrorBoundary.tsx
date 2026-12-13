@@ -3,7 +3,7 @@ import { publicAssetPath } from '@gugu/core/shared/ui/publicAssets'
 import { i18n } from '../i18n/runtime'
 
 // @@@packaged-file-assets - Packaged Electron loads dist/index.html via file://, so public assets must not start at filesystem root.
-const APP_LOGO_URL = publicAssetPath('/assets/app/gugu-icon-512.png')
+const APP_LOGO_URL = publicAssetPath('/assets/app/gugu-icon-small.png')
 
 interface AppErrorBoundaryState {
   error: Error | null
@@ -75,8 +75,8 @@ export class AppErrorBoundary extends React.Component<React.PropsWithChildren, A
           minHeight: '100vh',
           padding: 32,
           boxSizing: 'border-box',
-          background: 'var(--bg-primary)',
-          color: 'var(--text-primary)',
+          background: 'var(--bg)',
+          color: 'var(--fg)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -85,19 +85,7 @@ export class AppErrorBoundary extends React.Component<React.PropsWithChildren, A
       >
         {/* @@@2116 - the fallback replaces the whole chrome including the frameless title bar;
             keep a drag strip so the window can still be moved while broken. */}
-        <div
-          style={
-            {
-              position: 'fixed',
-              top: 0,
-              left: 0,
-              right: 0,
-              height: 40,
-              zIndex: 0,
-              WebkitAppRegion: 'drag',
-            } as React.CSSProperties
-          }
-        />
+        <div className="window-drag-region fixed inset-x-0 top-0 z-0 h-10" />
         <div
           style={{
             position: 'relative',
@@ -105,7 +93,7 @@ export class AppErrorBoundary extends React.Component<React.PropsWithChildren, A
             width: 'min(720px, 100%)',
             border: '1px solid var(--border-color)',
             borderRadius: 'var(--radius-xl)',
-            background: 'var(--bg-elevated)',
+            background: 'var(--card)',
             padding: 24,
             boxShadow: 'var(--shadow-popover)',
           }}
@@ -156,7 +144,7 @@ export class AppErrorBoundary extends React.Component<React.PropsWithChildren, A
                   margin: '10px 0 0',
                   padding: 12,
                   borderRadius: 'var(--radius-control)',
-                  background: 'var(--bg-primary)',
+                  background: 'var(--bg)',
                   border: '1px solid var(--border-subtle)',
                   color: 'var(--danger-fg)',
                   whiteSpace: 'pre-wrap',

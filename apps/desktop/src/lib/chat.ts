@@ -1,5 +1,8 @@
+import { heldMessageEv, ingestMessages, visibleMessageRows } from './messageIngest'
+import { ingestFetchedMessagePage } from './chatMessagePages'
 import { dbPayload } from '@gugu/core/cloud/supabase'
-import { createGroupWithInvitations } from '@gugu/core/cloud/groupChat'
+import { createGroupWithInvitations, groupInvitationNote } from '@gugu/core/cloud/groupChat'
+import { managedJoinRequestFromRow, type ManagedGroupJoinRequest } from './groupJoinRequestRow'
 import {
   getDeviceCommand as getCoreDeviceCommand,
   pollDeviceCommandUntilDone,
@@ -13,128 +16,49 @@ import {
   type DeviceRpcClient,
 } from '@gugu/core/cloud/devices'
 import { markLocalDevice } from './device-labels'
-import {
-  dataClient,
-  chatDb,
-  identityDb,
-  getCurrentAuthUserId
-} from './supabase'
+import { chatDb, identityDb, getCurrentAuthUserId } from './supabase'
+import { decimal } from './sync/wire'
 import {
   parseAttachmentContent, type AttachmentKind, type AttachmentSource
 } from '@gugu/core/shared/ui/attachmentModels'
 import { messageItemFromRow, MESSAGES_VIEW_SELECT, type RawMessageRow } from '@gugu/core/cloud/messageItem'
 import { resolveOrLoud } from '@gugu/core/shared/resolveOrLoud'
 import { readDeviceDisplayIdentities, readDisplayIdentities } from './identityReadAdapter'
-import type { DisplayIdentity } from './displayIdentity'
-import { rendererLogger } from './log'
-import { markMemberRead, markMemberUnread } from './chatMemberReadState'
 import { i18n } from '@/i18n'
 import { platform } from '../platform'
-import {
-  normalizeGroupRole
-} from '@gugu/core/shared/enums/groupRoleModels'
+import { normalizeGroupRole } from '@gugu/core/shared/enums/groupRoleModels'
 import { DEFAULT_AGENT_TYPE, nullableAgentType } from '@gugu/core/shared/enums/agentTypeModels'
 import {
   normalizeAgentDisplayName,
   normalizeAgentProjectPath
 } from '@gugu/core/shared/ui/agentModels'
-import { isListenMode } from '@gugu/core/shared/types/chat'
 import type {
   CreateAgentOptions,
   GroupAgentAccount,
   GroupAnnouncement,
   Device,
   DeviceCommand,
-  GroupAgentItem,
   ListenMode,
   GroupChatSettings,
   GroupJoinMode,
-  GroupJoinRequest,
-  GroupCollabSnapshot,
-  GroupMemberItem,
   GroupMemberRoleInput,
   GroupMemberRole,
   ChatStatus,
-  MessageContentType,
   UpdateGroupChatSettingsInput,
-  GroupSchedulerState,
-  GroupTaskItem,
-  GroupTaskPriority,
-  GroupTaskStatus,
-  MessageItem,
-  NotificationLevel
+  MessageItem
 } from '@gugu/core/shared/types/chat'
 import {
-  applyMessageOverlays,
   loadMessageOverlays,
-  revalidateMessageWindow,
   type MessageOverlay,
-  type WindowRevalidation,
 } from './chatMessageRevalidation'
-import {
-  forwardCanonicalMessage,
-  uploadCanonicalGroupAvatar,
-} from './chatCanonicalStorage'
+import { uploadCanonicalGroupAvatar } from './chatCanonicalStorage'
 import { writeIdempotentChatMessage } from './chatMessageWriter'
-import { findTombstonedGroupMemberIds } from './groupMemberIdentity'
-import { readGroupMemberIdentities } from './chatGroupIdentity'
 import { requireThreadCapableChat } from './chatThreadGate'
 import { addGroupAgent, type GroupAgentJoinOutcome, groupJoinError, listMyAgentJoinRequests } from './groupAgentJoinService'
 import { currentGroupAdmin } from './groupAdmin'
 export type {
   MessageOverlay,
-  MessageMutationPatch,
-  WindowRevalidation,
 } from './chatMessageRevalidation'
-const identityLog = rendererLogger('chat/identity')
-
-
-type GroupCollabMemberRow = {
-  user_id: string
-  role: GroupMemberRole | string
-  // #857 Listen Mode：成员的监听档位（chat_members.listen_mode）。
-  listen_mode?: string | null
-}
-
-type GroupCollabTaskRow = {
-  id: string
-  chat_id: string
-  title: string
-  status: GroupTaskStatus
-  owner_agent_user_id: string | null
-  reviewer_agent_user_id: string | null
-  priority: GroupTaskPriority
-  progress: number
-  last_scheduler_summary: string | null
-  sort_order: number
-  created_at: string
-  updated_at: string
-}
-
-type GroupCollabAgentStateRow = {
-  agent_user_id: string
-  client: string | null
-  runtime: string | null
-  model_source: string | null
-  tools: string[] | null
-  permission_scope: string | null
-  current_task_id: string | null
-  last_action: string | null
-  last_active_at: string | null
-}
-
-type GroupCollabOutputRow = {
-  id: string
-  chat_id: string
-  task_id: string | null
-  name: string
-  file_type: string | null
-  asset_id: string | null
-  url: string | null
-  produced_by_user_id: string | null
-  size_label: string | null
-  created_at: string
-}
 
 function normalizeGroupAgentType(
   value: string | null | undefined
@@ -142,8 +66,8 @@ function normalizeGroupAgentType(
   return nullableAgentType(value)
 }
 
-// 群设置行 → GroupChatSettings 的单一映射（get/update 共用，避免 select 列 / 默认值漂移）。
 interface GroupChatSettingsRow {
+  my_role: GroupMemberRole | null; can_manage: boolean; can_dissolve: boolean; can_archive_topic: boolean
   id: string; public_id: number | null; creator_user_id: string | null
   name: string | null
   status: ChatStatus
@@ -156,7 +80,6 @@ interface GroupChatSettingsRow {
   invite_link_enabled: boolean | null
   agent_join_approval: boolean | null
   join_mode: string | null
-  hide_history: boolean | null
   // @@@group-avatar (#1164 G1) — 群头像公共 URL（chats.avatar_url）。
   avatar_url: string | null
   // @@@1175 — 群主 opt-in「公开到广场」：默认 false，只有公开的群才进 Explore 公开群发现。
@@ -172,7 +95,7 @@ function normalizeGroupJoinMode(value: string | null | undefined): GroupJoinMode
 
 function mapGroupChatSettingsRow(row: GroupChatSettingsRow): GroupChatSettings {
   return {
-    id: row.id,
+    id: row.id, my_role: row.my_role, can_manage: row.can_manage, can_dissolve: row.can_dissolve, can_archive_topic: row.can_archive_topic,
     public_id: row.public_id,
     creator_user_id: row.creator_user_id ?? null,
     name: resolveOrLoud(row.name, `group chat name ${row.id}`),
@@ -186,7 +109,6 @@ function mapGroupChatSettingsRow(row: GroupChatSettingsRow): GroupChatSettings {
     invite_link_enabled: row.invite_link_enabled ?? true,
     agent_join_approval: row.agent_join_approval ?? false,
     join_mode: normalizeGroupJoinMode(row.join_mode),
-    hide_history: row.hide_history ?? false,
     avatar_url: row.avatar_url ?? null,
     is_discoverable: row.is_discoverable ?? false,
     agent_flood_threshold: row.agent_flood_threshold ?? null,
@@ -194,64 +116,6 @@ function mapGroupChatSettingsRow(row: GroupChatSettingsRow): GroupChatSettings {
     agent_flood_threshold_effective: row.agent_flood_threshold_effective ?? null,
   }
 }
-function mapGroupCollabAgents(
-  members: GroupMemberItem[],
-  agentStates: GroupCollabAgentStateRow[],
-  tasks: GroupCollabTaskRow[],
-  listenModeByUserId: Map<string, ListenMode>
-): GroupAgentItem[] {
-  const stateByAgentId = new Map(agentStates.map((state) => [state.agent_user_id, state]))
-  const taskTitleById = new Map(tasks.map((task) => [task.id, task.title]))
-  return members
-    .filter((member) => member.type === 'agent')
-    .map((member) => {
-      const state = stateByAgentId.get(member.id)
-      return {
-        ...member,
-        client: state?.client ?? null,
-        model_source: state?.model_source ?? null,
-        tools: state?.tools ?? [],
-        permission_scope: state?.permission_scope ?? null,
-        current_task_id: state?.current_task_id ?? null,
-        current_task_title: state?.current_task_id
-          ? (taskTitleById.get(state.current_task_id) ?? null)
-          : null,
-        last_action: state?.last_action ?? null,
-        last_active_at: state?.last_active_at ?? null,
-        // #857 Listen Mode：从成员查询(chat_members.listen_mode)解析的 map 取，否则默认 active。
-        listen_mode: listenModeByUserId.get(member.id) ?? 'active'
-      }
-    })
-}
-
-function buildGroupCollabScheduler(
-  schedulerRow: GroupSchedulerState | null,
-  chatId: string,
-  tasks: GroupTaskItem[]
-): GroupSchedulerState {
-  const fallbackQueueCount = tasks.filter(
-    (task) => task.status !== 'done' && task.status !== 'cancelled'
-  ).length
-  const fallbackBlockedCount = tasks.filter((task) => task.status === 'review').length
-
-  if (schedulerRow) {
-    return {
-      ...schedulerRow,
-      queue_count: schedulerRow.queue_count ?? fallbackQueueCount,
-      blocked_count: schedulerRow.blocked_count ?? fallbackBlockedCount
-    }
-  }
-
-  return {
-    chat_id: chatId,
-    paused: false,
-    queue_count: fallbackQueueCount,
-    blocked_count: fallbackBlockedCount,
-    summary: null,
-    updated_at: new Date().toISOString()
-  }
-}
-
 const GET_MESSAGES_SOURCES = [
   'initialLoad',
   'loadOlder',
@@ -296,15 +160,6 @@ function deviceRpcClient(): DeviceRpcClient {
 // #1749 设备上绑定的 owned agent（删除设备的级联 UX 用：列出「连同删除」的 agent）。
 export type DeviceBoundAgent = { id: string; display_name: string; avatar: string | null }
 
-/** 群名册的一次权威加载 = 成员快照 + 成员身份,同源同出;调用方必须把 identities 一并提交,否则名册里的 id 在 identitiesById 里查不到(群成员没名字 / 空名字当 @ 匹配 key,#5610)。 */
-export type GroupCollabLoad = { snapshot: GroupCollabSnapshot; identities: DisplayIdentity[] }
-
-/**
- * 名册读到 0 行。@@@5856 这**不是**「没权限」:话题里它的正常含义是「你看得见这条话题,但还不是
- * 它的参与者」(spec:参与靠说话或被 @ 进来)。调用方据此给一句能照做的话,❌ 不是「关掉再打开一次」。
- */
-export class GroupCollabEmptyError extends Error { constructor() { super('Group collab roster is empty for this viewer') } }
-
 export const chatService = {
   /** Per-source counter for getMessages — instrumentation hook for SWR smoke tests.
    *  Incremented on every getMessages call, indexed by required `source` argument. */
@@ -340,18 +195,18 @@ export const chatService = {
       .not('deleted_for_user_ids', 'cs', JSON.stringify([userId]))
     if (ascending) query = query.gt('seq', afterSeq as number)
     else if (typeof beforeSeq === 'number') query = query.lt('seq', beforeSeq)
+    const ev = await heldMessageEv(userId, chatId)
     const { data: msgs, error } = await query.order('seq', { ascending }).limit(limit)
     if (error) throw new Error(error.message)
 
-    if (!msgs?.length) return []
-
-    // messageItemFromRow is the shared mapping. Descending pages (initial/older) reverse to
-    // chronological; ascending newer pages are already chronological. The window owner publishes
-    // these bodies before its bounded overlay revalidation completes.
-    const items = (msgs as RawMessageRow[])
-      .map((row) => messageItemFromRow(row, userId))
-      .filter((m): m is MessageItem => m !== null)
-    return ascending ? items : items.reverse()
+    const rows = await ingestFetchedMessagePage((msgs ?? []) as RawMessageRow[], userId, { ev, chatId, limit, beforeSeq, afterSeq })
+    // An entire network page can be hidden here. An empty display page would end scrolling despite older/newer history.
+    if (!rows.length && limit > 0 && msgs?.length === limit) {
+      const next = Number(msgs.at(-1)?.seq)
+      if (!Number.isSafeInteger(next) || (ascending ? next <= afterSeq! : next >= (beforeSeq ?? Infinity))) throw new Error('Message page did not advance')
+      return chatService.getMessages(chatId, userId, source, limit, ascending ? undefined : next, ascending ? next : undefined)
+    }
+    return rows
   },
 
   /** @@@threads (#957/#2525) — 群话题 root + 回复，按 seq 正序；主线已过滤回复。 */
@@ -366,6 +221,7 @@ export const chatService = {
       throw new Error(`getThreadMessages: invalid thread root id ${JSON.stringify(rootId)}`)
     }
     await requireThreadCapableChat(chatId, 'getThreadMessages')
+    const ev = await heldMessageEv(userId, chatId)
     const { data: msgs, error } = await chatDb
       .from('messages_view')
       .select(MESSAGES_VIEW_SELECT)
@@ -378,11 +234,7 @@ export const chatService = {
       .limit(limit)
     if (error) throw new Error(error.message)
     if (!msgs?.length) return []
-    const items = (msgs as RawMessageRow[])
-      .map((row) => messageItemFromRow(row, userId))
-      .filter((m): m is MessageItem => m !== null)
-    // 降序取最近 limit 条后翻回时间正序(与 getMessages initial 页一致)。
-    return applyMessageOverlays(items.reverse(), userId)
+    return ingestFetchedMessagePage(msgs as RawMessageRow[], userId, { ev, chatId, limit, threadRootId: rootId })
   },
 
   /** @@@threads (#1196 Q2/#2525) — 幂等标记群话题 root；私聊由服务边界拒绝。 */
@@ -398,7 +250,7 @@ export const chatService = {
   async getChatFiles(chatId: string, userId: string): Promise<ChatFileItem[]> {
     const { data, error } = await chatDb
       .from('messages_view')
-      .select('id, sender_user_id, content, created_at, file_item_id, file_version, file_blob_id')
+      .select('id, chat_id, sender_user_id, content, created_at, file_item_id, file_blob_id')
       .eq('chat_id', chatId)
       .eq('content_type', 'attachment')
       .is('deleted_at', null)
@@ -408,7 +260,7 @@ export const chatService = {
       .limit(200)
     if (error) throw new Error(error.message)
     const out: ChatFileItem[] = []
-    for (const row of (data ?? []) as Array<{ id: string; sender_user_id: string; content: string | null; created_at: string; file_item_id: string | null; file_version: number | null; file_blob_id: string | null }>) {
+    for (const row of await visibleMessageRows(userId, (data ?? []) as Array<{ id: string; chat_id: string; sender_user_id: string; content: string | null; created_at: string; file_item_id: string | null; file_blob_id: string | null }>)) {
       const meta = parseAttachmentContent(row.content, row)
       if (!meta) continue
       if (typeof row.sender_user_id !== 'string' || !row.sender_user_id) throw new Error(`History file ${row.id} has no sender identity id`)
@@ -423,23 +275,8 @@ export const chatService = {
   /** @@@msg-cache-incremental (#621) - overlay-only refresh of already-cached message ids (no body
    *  re-fetch). Revalidates reactions / delivery state for the visible window so dropping the per-open
    *  full load doesn't let mutable overlays (which have no realtime for reactions/retract) go stale. */
-  async fetchMessageOverlays(
-    messageIds: string[],
-    userId: string
-  ): Promise<Map<string, MessageOverlay>> {
-    return loadMessageOverlays(messageIds, userId)
-  },
-
-  /** @@@msg-cache (#621/P2/#947) - bounded reopen revalidation over the cached window's ids: reactions +
-   *  delivery overlays AND edit/retract body patches AND which ids still exist for this user (deleted rows
-   *  fall out of `presentIds`). gugu has no realtime for delete/edit/retract, so this single bounded sweep
-   *  keeps the persistent L2 cache correct on reopen WITHOUT a body refetch of new messages. The overlay
-   *  fetch and the body-mutation sweep run in parallel. */
-  async revalidateWindow(
-    messageIds: string[],
-    userId: string
-  ): Promise<WindowRevalidation> {
-    return revalidateMessageWindow(messageIds, userId)
+  async fetchMessageOverlays(messages: readonly Pick<MessageItem, 'id' | 'chat_id'>[], userId: string): Promise<Map<string, MessageOverlay>> {
+    return loadMessageOverlays(messages, userId)
   },
 
   /** Insert a new message. seq and last_message fields are set by DB triggers.
@@ -461,6 +298,7 @@ export const chatService = {
       isThreadRoot?: boolean
       // @@@whisper (#820) — true = 定向私密消息（仅 sender + to_user_ids 可见）。DB CHECK 要求 whisper 必定向。
       isWhisper?: boolean
+      forwardedFromMessageId?: string; annotations?: import('@gugu/session-core/acp/client').TurnAnnotation[]
     } = {}
   ): Promise<MessageItem> {
     if (opts.threadRootId != null || opts.isThreadRoot === true) await requireThreadCapableChat(chatId, 'sendMessage')
@@ -475,81 +313,30 @@ export const chatService = {
       threadRootId: opts.threadRootId ?? null,
       isThreadRoot: opts.isThreadRoot ?? false,
       isWhisper: opts.isWhisper ?? false,
+      forwardedFromMessageId: opts.forwardedFromMessageId, annotations: opts.annotations,
     })
   },
 
-  async deleteMessage(messageId: string): Promise<{ chatId: string; globallyDeleted: boolean }> {
-    const { data, error } = await chatDb.rpc('delete_message', {
-      p_message_id: messageId
-    })
-    if (error) throw new Error(error.message)
-
-    const row = Array.isArray(data) ? data[0] : data
-    if (!row || typeof row.chat_id !== 'string') {
-      throw new Error(`delete_message returned no chat_id for ${messageId}`)
-    }
-
-    return {
-      chatId: row.chat_id,
-      globallyDeleted: Boolean(row.globally_deleted)
-    }
+  async deleteMessage(messageId: string, chatId: string, userId: string): Promise<void> {
+    await ingestMessages(userId, { writes: [{ type: 'delete', chatId, id: messageId }] })
   },
 
-  async clearMessagesForMe(chatId: string): Promise<void> {
-    const { error } = await chatDb.rpc('clear_messages_for_me', {
-      p_chat_id: chatId
-    })
-    if (error) throw new Error(error.message)
-  },
-
-  async setChatPinned(chatId: string, userId: string, pinned: boolean): Promise<void> {
-    const { error } = await chatDb
-      .from('chat_members')
-      .update(dbPayload({ is_pinned: pinned }))
-      .eq('chat_id', chatId)
-      .eq('user_id', userId)
-    if (error) throw new Error(error.message)
-  },
-
-  async setChatNotificationLevel(chatId: string, userId: string, level: NotificationLevel): Promise<void> {
-    const { error } = await chatDb
-      .from('chat_members')
-      .update(dbPayload({ notification_level: level }))
-      .eq('chat_id', chatId)
-      .eq('user_id', userId)
-    if (error) throw new Error(error.message)
-  },
-
-  /** Forward an existing message into another chat using the same insert path. */
-  async forwardMessage(
-    sourceMessageId: string,
-    targetChatId: string,
-    senderId: string
-  ): Promise<{
-    id: string
-    chat_id: string
-    content: string
-    content_type: MessageContentType
-    created_at: string
-  }> {
-    return forwardCanonicalMessage(sourceMessageId, targetChatId, senderId)
-  },
-
-  async getMessageById(messageId: string, userId: string): Promise<MessageItem | null> {
-    const { data: msg, error } = await chatDb
+  async getMessageById(messageId: string, userId: string, signal?: AbortSignal): Promise<MessageItem | null> {
+    const query = chatDb
       .from('messages_view')
       .select(MESSAGES_VIEW_SELECT)
       .eq('id', messageId)
       .is('deleted_at', null).not('deleted_for_user_ids', 'cs', JSON.stringify([userId]))
-      .maybeSingle()
+    const { data: msg, error } = await (signal ? query.abortSignal(signal) : query).maybeSingle()
 
     if (error) throw new Error(error.message)
     if (!msg) return null
-    return messageItemFromRow(msg as RawMessageRow, userId)
+    const item = messageItemFromRow(msg as RawMessageRow, userId)
+    if (!item) return null
+    const [stored] = await ingestMessages(userId, { writes: [{ type: 'put', message: item }] })
+    return stored?.type === 'put' ? stored.message : null
   },
 
-  markRead: markMemberRead,
-  markUnread: markMemberUnread,
 
   /**
    * #1554 解析 DM/ai 单聊对端 user_id。发送时若 activeChat.peer_user_id 未就绪(新开会话
@@ -558,158 +345,13 @@ export const chatService = {
    */
   async getDmPeerUserId(chatId: string, userId: string): Promise<string | null> {
     const { data, error } = await chatDb // 读失败要抛:「没查成」≠「查不到」,吞成 null 会报成「收件人已不可用」
-      .from('chat_members')
+      .from('active_members')
       .select('user_id')
       .eq('chat_id', chatId)
       .neq('user_id', userId)
       .limit(1)
     if (error) throw new Error(error.message)
     return (data as { user_id: string }[] | null)?.[0]?.user_id ?? null
-  },
-
-  async markMessageRead(chatId: string, messageId: string, agentUserId: string): Promise<void> {
-    const { error } = await chatDb.rpc('mark_message_read', {
-      p_chat_id: chatId,
-      p_message_id: messageId,
-      p_agent_user_id: agentUserId
-    })
-    if (error) throw new Error(error.message)
-  },
-
-  /** Toggle an emoji reaction on a message. */
-  async toggleReaction(messageId: string, userId: string, emoji: string): Promise<void> {
-    const { data: existing } = await chatDb
-      .from('message_reactions')
-      .select('id')
-      .eq('message_id', messageId)
-      .eq('user_id', userId)
-      .eq('emoji', emoji)
-      .maybeSingle().throwOnError()
-
-    if (existing) {
-      await chatDb
-        .from('message_reactions')
-        .delete()
-        .eq('message_id', messageId)
-        .eq('user_id', userId)
-        .eq('emoji', emoji).throwOnError()
-    } else {
-      await chatDb.from('message_reactions').insert(
-        dbPayload({
-          id: crypto.randomUUID(),
-          message_id: messageId,
-          user_id: userId,
-          emoji
-        })
-      ).throwOnError()
-    }
-  },
-
-  /**
-   * Returns each OTHER member's last_read_seq, keyed by user_id (the current
-   * user is excluded). Read-receipt rendering intersects this with a message's
-   * recipients (to_user_ids), so a directed group message flips to read once
-   * its recipients — not every member — have read it. For a DM the map holds
-   * just the other person's cursor.
-   */
-  async getOtherMembersReadSeqs(chatId: string, userId: string): Promise<Record<string, number>> {
-    const { data } = await chatDb
-      .from('chat_members')
-      .select('user_id, last_read_seq')
-      .eq('chat_id', chatId)
-      .neq('user_id', userId)
-
-    const seqs: Record<string, number> = {}
-    for (const row of (data as { user_id: string; last_read_seq: number }[] | null) ?? []) {
-      seqs[row.user_id] = row.last_read_seq
-    }
-    return seqs
-  },
-
-  async getGroupCollab(chatId: string): Promise<GroupCollabLoad> {
-    const collabChatDb = dataClient.schema('chat')
-    const collabIdentityDb = dataClient.schema('identity')
-
-    const fetchSnapshotRows = async () => {
-      const [schedulerResult, membersResult, tasksResult, agentStatesResult, outputsResult] =
-        await Promise.all([
-          collabChatDb
-            .from('group_scheduler_states')
-            .select('chat_id, paused, queue_count, blocked_count, summary, updated_at')
-            .eq('chat_id', chatId)
-            .maybeSingle(),
-          collabChatDb.from('chat_members').select('chat_id, user_id, role, listen_mode').eq('chat_id', chatId),
-          collabChatDb
-            .from('group_tasks')
-            .select(
-              'id, chat_id, title, status, owner_agent_user_id, reviewer_agent_user_id, priority, progress, last_scheduler_summary, sort_order, created_at, updated_at'
-            )
-            .eq('chat_id', chatId)
-            .order('sort_order', { ascending: true })
-            .order('updated_at', { ascending: false }),
-          collabChatDb
-            .from('group_agent_states')
-            .select(
-              'chat_id, agent_user_id, client, runtime, model_source, tools, permission_scope, current_task_id, last_action, last_active_at, updated_at'
-            )
-            .eq('chat_id', chatId),
-          collabChatDb
-            .from('group_outputs')
-            .select(
-              'id, chat_id, task_id, name, file_type, asset_id, url, produced_by_user_id, size_label, created_at'
-            )
-            .eq('chat_id', chatId)
-            .order('created_at', { ascending: false })
-            .limit(8)
-        ])
-
-      // 每一张表读失败都照实抛:附属表(调度 / 任务 / agent 状态 / 产出)读错不再当成「空」画出来。
-      // 读不到的这一次,界面留着缓存的名册(useGroupCollabLoader);下一条成员 / 修订事件再读。
-      const read = <T>(label: string, result: { data: T; error: { message: string } | null }) => {
-        if (result.error) throw new Error(`${label}: ${result.error.message}`)
-        return result.data
-      }
-      const members = (read('chat_members', membersResult) ?? []) as GroupCollabMemberRow[]
-      const tasksRaw = (read('group_tasks', tasksResult) ?? []) as GroupCollabTaskRow[]
-      const agentStatesRaw = (read('group_agent_states', agentStatesResult) ?? []) as GroupCollabAgentStateRow[]
-      const outputsRaw = (read('group_outputs', outputsResult) ?? []) as GroupCollabOutputRow[]
-      const schedulerRow = read('group_scheduler_states', schedulerResult) as GroupSchedulerState | null
-
-      const usersById = await readGroupMemberIdentities(members)
-
-      return { schedulerRow, members, tasksRaw, agentStatesRaw, outputsRaw, usersById }
-    }
-
-    const snapshot = await fetchSnapshotRows()
-
-    const { schedulerRow, members, tasksRaw, agentStatesRaw, outputsRaw, usersById } = snapshot
-    if (members.length === 0) {
-      // @@@5856 找茬第八轮:话题里这是稳态不是故障(见 GroupCollabEmptyError)。当成抖动重试的话,
-      // 界面会一边说「名单没加载出来,关掉再打开一次」,一边在锚点卡上写着「N 条 · M 人」——两句都不真。
-      throw new GroupCollabEmptyError()
-    }
-
-    const unresolvedMemberIds = members
-      .map((member) => member.user_id)
-      .filter((userId) => !usersById.has(userId))
-    const removedAgentIds = await findTombstonedGroupMemberIds(
-      unresolvedMemberIds,
-      (userId) => collabIdentityDb.rpc('get_agent_presence', { p_agent_user_id: userId })
-    )
-    const baseMembers = members.map((member) => {
-      const type = usersById.get(member.user_id)?.type ?? (removedAgentIds.has(member.user_id) ? 'agent' : 'human')
-      if (!usersById.has(member.user_id) && type === 'human') identityLog.error({ userId: member.user_id }, '[resolve-fail #1624] group member identity unresolved')
-      return { id: member.user_id, role: normalizeGroupRole(member.role), type, account_status: type === 'agent' ? (removedAgentIds.has(member.user_id) ? 'removed' : 'active') : null } as GroupMemberItem
-    })
-    const humans = baseMembers.filter((member) => member.type !== 'agent')
-    // #857 Listen Mode：从原始成员行建 user_id→listen_mode 映射（DB CHECK 约束保证合法值，非法则回落 active）。
-    const listenModeByUserId = new Map<string, ListenMode>(
-      members.map((m) => [m.user_id, isListenMode(m.listen_mode) ? m.listen_mode : 'active'])
-    )
-    const agents = mapGroupCollabAgents(baseMembers, agentStatesRaw, tasksRaw, listenModeByUserId)
-    const scheduler = buildGroupCollabScheduler(schedulerRow, chatId, tasksRaw)
-    // 名册连同身份一起出门(与 replaceChatRowsAndIdentities 同构):从前 usersById 只用来推 type 就丢掉,下游没有任何写入方。
-    return { snapshot: { scheduler, humans, agents, tasks: tasksRaw, outputs: outputsRaw }, identities: [...usersById.values()] }
   },
 
   async getGroupChatSettings(chatId: string): Promise<GroupChatSettings> {
@@ -744,8 +386,6 @@ export const chatService = {
       }
       patch.join_mode = input.join_mode
     }
-    // @@@hide-history (#1018 step4 #860) — 设置位入 patch（按成员门控位由 DB 触发器在入群时置位）
-    if (input.hide_history !== undefined) patch.hide_history = input.hide_history
     // 公开到广场 opt-in;权限由 update_group_as 统一判定。
     if (input.is_discoverable !== undefined) patch.is_discoverable = input.is_discoverable
     // @@@5856 agent 数量线。null 是合法值(= 交回去继承),所以这里判的是 undefined,❌ 不是 falsy。
@@ -772,7 +412,7 @@ export const chatService = {
     joinToken: string,
     message?: string | null
   ): Promise<'joined' | 'pending'> {
-    const { data, error } = await chatDb.rpc('request_group_join', {
+    const { data, error }: import('@supabase/supabase-js').PostgrestSingleResponse<'joined' | 'pending'> = await chatDb.rpc('request_group_join', {
       p_public_id: publicId,
       p_join_token: joinToken,
       p_message: message?.trim() || null,
@@ -781,31 +421,9 @@ export const chatService = {
     return data === 'joined' ? 'joined' : 'pending'
   },
 
-  // 列出某群的加入请求,含已处理的（仅管理员，RPC 内 can_manage_group_members 校验）。
-  async listGroupJoinRequests(chatId: string): Promise<GroupJoinRequest[]> {
-    const data = await (await currentGroupAdmin()).joinRequests(chatId)
-    const rows = data as Array<{
-      id: string
-      chat_id: string
-      requester_user_id: string
-      requester_name: string | null
-      requester_avatar: string | null
-      message: string | null
-      status: string
-      created_at: string | null
-      requester_type?: string | null; requested_by_user_id?: string | null
-    }>
-    return rows.map((r) => ({
-      id: r.id,
-      chat_id: r.chat_id,
-      requester_user_id: r.requester_user_id,
-      requester_type: r.requester_type === 'agent' ? 'agent' as const : 'human' as const, requested_by_user_id: r.requested_by_user_id ?? null,
-      requester_name: resolveOrLoud(r.requester_name, `friend-request requester ${r.requester_user_id ?? r.chat_id}`),
-      requester_avatar: r.requester_avatar ?? null,
-      message: r.message ?? null,
-      status: r.status === 'accepted' || r.status === 'rejected' ? r.status : 'pending',
-      created_at: r.created_at ?? null,
-    }))
+  /** 我管理的全部群的加入请求,含已处理的,一次读(与逐群那份同权限),每行带上它的群。 */
+  async listManagedGroupJoinRequests(): Promise<ManagedGroupJoinRequest[]> {
+    return (await (await currentGroupAdmin()).managedJoinRequests()).map(managedJoinRequestFromRow)
   },
 
   // 审批一条加入请求（仅管理员）：accept→入群+标 accepted，reject→标 rejected。
@@ -823,11 +441,17 @@ export const chatService = {
     const name = normalizeAgentDisplayName(displayName)
     if (!options.deviceId) throw new Error('Device is required to create an agent')
     const agentType = options.agentType ?? DEFAULT_AGENT_TYPE
-    const projectPath = normalizeAgentProjectPath(options.projectPath) ?? null
+    const projectPath = normalizeAgentProjectPath(options.projectPath, i18n.t('group.settings.agentWorkingFolderError', { ns: 'messaging' }))
     const avatar = options.avatar?.trim() || null
 
     const specialFocus = options.specialFocus?.trim() || null
-    const { data, error } = await identityDb.rpc('create_owned_agent', {
+    const { data, error }: import('@supabase/supabase-js').PostgrestSingleResponse<{
+      id: string
+      gugu_number?: number | null
+      display_name: string
+      avatar: string | null
+      created_at: string | null
+    }[]> = await identityDb.rpc('create_owned_agent', {
       p_display_name: name,
       p_avatar: avatar,
       p_agent_type: agentType,
@@ -839,13 +463,7 @@ export const chatService = {
       p_special_focus: specialFocus
     })
     if (error) throw new Error(error.message)
-    const rows = (data ?? []) as {
-      id: string
-      gugu_number?: number | null
-      display_name: string
-      avatar: string | null
-      created_at: string | null
-    }[]
+    const rows = data ?? []
     const row = rows[0]
     if (!row) throw new Error('Agent was not created')
     return {
@@ -902,7 +520,7 @@ export const chatService = {
   },
 
   listMyAgentJoinRequests,
-  // 主人选择自己 Agent 的档位;数据库核实际 actor,并回执保存值。
+  // 主人或群管理员调群里 Agent 的档位;数据库核实际 actor,并回执保存值。
   async setAgentListenMode(chatId: string, agentUserId: string, mode: ListenMode): Promise<void> {
     await (await currentGroupAdmin()).setListenMode(chatId, agentUserId, mode)
   },
@@ -918,28 +536,28 @@ export const chatService = {
   async inviteGroupMember(chatId: string, userId: string) {
     const admin = await currentGroupAdmin()
     const group = await admin.info(chatId)
-    return admin.invite(chatId, userId, `邀请你加入群聊「${String(group.name)}」。`)
+    return admin.invite(chatId, userId, groupInvitationNote(String(group.name)))
   },
 
   // @@@remove-member - Generic remove (manager removing a member, or an owner taking their own agent out); for agents this also cleans up group_agent_states.
-  async removeGroupMember(chatId: string, userId: string): Promise<void> {
-    await (await currentGroupAdmin()).remove(chatId, userId)
+  // The removed seat's list version (@@@list-v); none when the seat is not a human's (another's agent).
+  async removeGroupMember(chatId: string, userId: string): Promise<string | null> {
+    const row = await (await currentGroupAdmin()).remove(chatId, userId)
+    return row.list_v === null ? null : decimal(row, 'list_v', 'remove_group_member_as')
   },
 
   /**
    * Create a group chat and add all member IDs (creator becomes owner). Returns the new chat ID.
    * groupPrompt(章程)随建群经 SECURITY DEFINER RPC 一次性写入——chats.group_prompt 无客户端 GRANT UPDATE,建群后分开 update 会 RLS 失败(@@@preset-team)。
    */
-  async createGroupChat(name: string, creatorId: string, memberIds: string[], groupPrompt?: string | null) {
+  async createGroupChat(name: string, creatorId: string, memberIds: string[], groupPrompt?: string | null, chatId?: string) {
     const identities = await readDisplayIdentities([...new Set(memberIds)])
     if (identities.length !== new Set(memberIds).size) throw new Error('Selected group member was not found')
-    return createGroupWithInvitations(chatDb, name, creatorId, await getCurrentAuthUserId(), identities, groupPrompt)
+    return createGroupWithInvitations(chatDb, name, creatorId, await getCurrentAuthUserId(), identities, groupPrompt, chatId)
   },
 
-  /** Archive a chat so it disappears from getChats() for every member. */
-  async archiveChat(chatId: string): Promise<void> {
-    await (await currentGroupAdmin()).archive(chatId)
-  },
+  /** Archive the group globally; hiding a row is local to the device (useLocalConversationHiding). */
+  async archiveChat(chatId: string): Promise<string> { return decimal(await (await currentGroupAdmin()).archive(chatId), 'list_v', 'archive_group_as') },
 
   /**
    * Find or create a DM chat between the current user and a target user.
@@ -947,7 +565,7 @@ export const chatService = {
    */
   async getOrCreateDM(currentUserId: string, targetUserId: string): Promise<string> {
     if (!targetUserId || targetUserId === currentUserId) throw new Error('Invalid DM target')
-    const { data, error } = await chatDb.rpc('open_dm', {
+    const { data, error }: import('@supabase/supabase-js').PostgrestSingleResponse<string> = await chatDb.rpc('open_dm', {
       p_target_user_id: targetUserId
     })
     if (error) throw new Error(error.message)
@@ -959,14 +577,14 @@ export const chatService = {
   // @@@group-announcements (#986) — 群公告 CRUD. Pinned announcements sorted first, then newest first.
   // @@@announcement-likes (#1115) — 嵌入点赞行（chat.group_announcement_likes，FK announcement_id），
   //   likeCount = 行数，likedByMe = 当前用户是否在其中。
-  async getAnnouncements(chatId: string): Promise<GroupAnnouncement[]> {
+  async getAnnouncements(chatId: string, signal: AbortSignal): Promise<GroupAnnouncement[]> {
     const myId = await getCurrentAuthUserId()
     const { data, error } = await chatDb
       .from('group_announcements')
       .select('id, chat_id, author_id, content, pinned, created_at, group_announcement_likes(user_id)')
       .eq('chat_id', chatId)
       .order('pinned', { ascending: false })
-      .order('created_at', { ascending: false })
+      .order('created_at', { ascending: false }).abortSignal(signal)
     if (error) throw new Error(error.message)
     // TODO: resolve author profile (display_name + avatar) via a join or lookup
     return (

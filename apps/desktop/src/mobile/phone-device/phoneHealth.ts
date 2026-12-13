@@ -2,7 +2,7 @@
  * #7199 健康 —— 手机上「健康」这一组的几个动作真去读什么、怎么算(原生只把 Health Connect 的记录原样交上来)。
  * 按天合计在原生(系统去重:手表和手机都记了步数不会算两遍);睡眠是原始记录、系统不去重 ——
  * 归到醒来那天、只取一个来源、分期合计,与基线比较、锻炼的中文名都在这里。
- * build* 是纯函数(单测在 tests/unit/desktop/mobile/phoneHealth7199.test.ts);read* 调原生。
+ * build* 是纯函数(单测在 tests/unit/desktop/mobile/phoneHealth.test.ts);read* 调原生。
  */
 import {
   HEALTH_SUMMARY_VERSION,
@@ -172,7 +172,7 @@ export function buildWorkouts(sessions: readonly NativeExerciseSession[], limit 
 
 // ── 合起来:health.summary ────────────────────────────────────────────────────
 
-export interface HealthSummaryInput {
+interface HealthSummaryInput {
   now: number
   /** 交出去的最近几天(含今天)。 */
   days: number
@@ -225,7 +225,7 @@ export function buildHealthSummary(input: HealthSummaryInput): HealthSummary {
       const value = day ? pick(day) : null
       const history = index >= 0 ? all.slice(0, index).map(pick) : []
       const { baseline, status } = cumulative
-        ? { baseline: baselineStatus(key, null, all.slice(0, -1).map(pick)).baseline, status: null }
+        ? { baseline: baselineStatus(key, null, history).baseline, status: null }
         : baselineStatus(key, value, history)
       return {
         key,
@@ -238,8 +238,7 @@ export function buildHealthSummary(input: HealthSummaryInput): HealthSummary {
       }
     })
   const today = localDate(input.now)
-  const lastNight = nights.at(-1) ?? null
-  const firstShown = shown[0]?.date ?? today
+  const lastNight = nights.at(-1), firstShown = shown[0]?.date ?? today
   return {
     v: HEALTH_SUMMARY_VERSION,
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'unknown',

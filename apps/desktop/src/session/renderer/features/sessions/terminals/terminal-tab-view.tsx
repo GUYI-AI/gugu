@@ -12,10 +12,9 @@ import type { TerminalTabResourceView } from './terminal-tab-provider';
 
 export const TabContent = observer(function TerminalTabContent({ host, ctx }: TabContentProps) {
   const { translate } = useSessionMessages();
+  const chatId = ctx.place?.kind === 'chat' ? ctx.place.chatId : null;
   const sessionCtx = ctx as SessionTabContext;
-  const backend = workspaceBackend(sessionCtx.projectId).terminal;
-  const terminalManager = backend.terminals(sessionCtx);
-  const chrome = backend.useChrome?.(sessionCtx);
+  const chrome = chatId ? undefined : workspaceBackend(sessionCtx.projectId).terminal.useChrome?.(sessionCtx);
   const terminalTabs = host.resolvedTabs.filter(
     (tab): tab is ResolvedTab<TerminalTabResourceView> => tab.kind === 'terminal'
   );
@@ -29,15 +28,15 @@ export const TabContent = observer(function TerminalTabContent({ host, ctx }: Ta
     .filter((id): id is string => Boolean(id));
   const failure = activeTerminal?.failure ?? null;
 
-  return (
+  const content = (
     <TerminalPtyContent
-      className="h-full"
+      className={chatId ? 'min-h-0 flex-1' : 'h-full'}
       activeSession={activeSession}
       allPtySessionIds={allPtySessionIds}
       autoFocus={activeTerminal !== null && host.resolvedActiveTabId === activeTab?.tabId}
       remoteFiles={chrome?.remoteFiles}
       overlay={chrome?.overlay}
-      onExit={activeTerminal ? () => activeTerminal.exited() : undefined}
+      onExit={activeTerminal ? (info) => activeTerminal.exited(info) : undefined}
       emptyState={
         // ⚠️ 这一格以前把**两个不同的状态**塞在同一个 EmptyState 里：还没加载完（在等）
         // 与终端已被移除（等不到了）。两者对用户的含义相反，却长着同一张脸 ——
@@ -55,7 +54,7 @@ export const TabContent = observer(function TerminalTabContent({ host, ctx }: Ta
               </Button>
             }
           />
-        ) : terminalManager?.isLoaded && !activeTerminal?.terminal ? (
+        ) : activeTerminal?.isLoaded && !activeTerminal.terminal ? (
           <EmptyState
             icon={<Terminal className="text-foreground-muted h-5 w-5" />}
             label={translate('workspace.terminalUnavailable')}
@@ -71,7 +70,16 @@ export const TabContent = observer(function TerminalTabContent({ host, ctx }: Ta
           </div>
         )
       }
-      workspaceId={sessionCtx.workspaceId}
+      workspaceId={chatId ?? sessionCtx.workspaceId}
     />
+  );
+  if (!chatId) return content;
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="text-foreground-muted border-border shrink-0 border-b px-3 py-1 text-xs" data-testid="folder-terminal-notice">
+        {translate('workspace.folderTerminalNotice')}
+      </div>
+      {content}
+    </div>
   );
 });

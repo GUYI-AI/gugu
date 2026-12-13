@@ -97,7 +97,7 @@ const nestedListQuoteContinuationFlow = [
 ].join('\n')
 const tabStoppedListFlowExit = `- ${TAB}${doubleDollar}\n   ${rawTex}\n   ${doubleDollar}`
 
-export type DollarRunBoundaryFixture = {
+type DollarRunBoundaryFixture = {
   name: string
   markdown: string
   expectedSegments: Array<Record<string, boolean | string>>

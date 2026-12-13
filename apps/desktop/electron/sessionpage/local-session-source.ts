@@ -1,11 +1,12 @@
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { createLocalSessionIndex, engineIdForAgentType, readLocalTranscript, TRANSCRIPT_SOURCE_IDS } from '@gugu/core'
-import type { LocalSessionIndex, TranscriptScanOptions, TranscriptSource } from '@gugu/core'
-import { nativeHomeRoots } from '@gugu/session-core/agents/plugins/helpers'
-import { requireNativeHome } from '@gugu/session-plugins/agents'
+import type { LocalSessionIndex, ManagedSessions, TranscriptScanOptions, TranscriptSource } from '@gugu/core'
+import { nativeHomeRoots, resolveAgentHome } from '@gugu/session-core/agents/plugins/helpers'
+import { pluginRegistry, requireNativeHome } from '@gugu/session-plugins/agents'
 import type { AppSessionRead, AppSessionReadOptions } from '../../src/session/shared/extensions/app-sessions'
 import { sessionPageNumber } from '../../src/session/shared/extensions/app-sessions'
+import { createLocalSessionPreviewClient } from './local-session-preview-client'
 
 // @@@sessionpage 导入本机会话 (spec session-page-import)：宿主侧的实现，注入给会话页。
 //
@@ -30,10 +31,13 @@ type ListParams = {
   hydrateBudgetMs?: number
 }
 
+/** App 读会话时交出的：咕咕自己的任务（见 core `LocalSessionQuery.managed`）。 */
+type GuguSessions = { managed?: ManagedSessions }
+
 /** 与会话页后端侧 `LocalSessionSource` 结构一致；类型在模块边界上按结构对接，不跨包 import。 */
 export type HostLocalSessionSource = {
-  read(params: AppSessionReadOptions): Promise<AppSessionRead>
-  list(params: ListParams): Promise<{
+  read(params: AppSessionReadOptions & GuguSessions): Promise<AppSessionRead>
+  list(params: ListParams & GuguSessions): Promise<{
     rows: Array<{
       engine: LocalSessionEngine
       providerSessionId: string
@@ -54,41 +58,34 @@ export type HostLocalSessionSource = {
     providerSessionId: string
     title: string
     cwd: string | null
-    turnCount: number
+    turnCount: number | null
+    incomplete?: boolean
+    oversizedTail?: boolean
     head: Array<{ role: 'user' | 'assistant'; content: string; createdAt: string | null }>
     tail: Array<{ role: 'user' | 'assistant'; content: string; createdAt: string | null }>
   }>
   dispose(): Promise<void>
 }
 
-/** 预览里首尾各给几轮 —— 够判断「是这条会话、聊到哪了」，又不至于把整段历史搬进弹窗。 */
-const PREVIEW_TURNS = 3
-/** 单轮预览文本的截断长度：确认用途，不是阅读器。 */
-const PREVIEW_TURN_CHARS = 400
-
-function clipTurn(turn: { role: 'user' | 'assistant'; content: string; createdAt: string | null }) {
-  return {
-    role: turn.role,
-    content:
-      turn.content.length > PREVIEW_TURN_CHARS
-        ? `${turn.content.slice(0, PREVIEW_TURN_CHARS)}…`
-        : turn.content,
-    createdAt: turn.createdAt,
-  }
-}
-
-/** 插件 `nativeHome` 的候选,递给看不见插件的 core 扫描层;清单与读取围栏用同一组根。 */
+/** 插件 `nativeHome` 的候选和咕咕托管的那一份,递给看不见插件的 core 扫描层;清单与读取围栏用同一组根。 */
 export function transcriptScanOptions(
   env: Record<string, string | undefined> = process.env,
   osHomeDir: string = homedir(),
 ): TranscriptScanOptions {
   const nativeHomes = {} as Record<TranscriptSource, readonly string[]>
+  const managedHomes = {} as Record<TranscriptSource, readonly string[]>
   for (const source of TRANSCRIPT_SOURCE_IDS) {
     const providerId = engineIdForAgentType(source)
     if (!providerId) throw new Error(`transcript source '${source}' has no engine id`)
     nativeHomes[source] = nativeHomeRoots(requireNativeHome(providerId), env, osHomeDir)
+    const bundle = pluginRegistry.get(providerId)?.capabilities.sessionBundle
+    const managed = bundle && resolveAgentHome({
+      providerId, injectionMode: bundle.injectionMode, configRoot: bundle.configRoot,
+      guguHome: env.GUGU_HOME ?? '', osHomeDir, sourceEnv: env,
+    })
+    managedHomes[source] = managed ? [managed.configRoot] : []
   }
-  return { nativeHomes }
+  return { nativeHomes, managedHomes }
 }
 
 export function createHostLocalSessionSource(userDataPath: string, scanOptions: TranscriptScanOptions = transcriptScanOptions()): HostLocalSessionSource {
@@ -97,6 +94,7 @@ export function createHostLocalSessionSource(userDataPath: string, scanOptions: 
   let disposePromise: Promise<void> | null = null
   const controller = new AbortController()
   const active = new Set<Promise<unknown>>()
+  const previews = createLocalSessionPreviewClient()
 
   const getIndex = (): LocalSessionIndex => {
     if (disposed) throw new Error('Local session source is shutting down')
@@ -125,6 +123,7 @@ export function createHostLocalSessionSource(userDataPath: string, scanOptions: 
         const query = {
           cwd: params.cwd,
           filePath: params.filePath,
+          managed: params.managed,
           offset: params.offset,
           source: params.engine,
           query: params.query,
@@ -157,9 +156,11 @@ export function createHostLocalSessionSource(userDataPath: string, scanOptions: 
 
     read(params) {
       return run(async () => {
-        const indexed = await getIndex().readCachedPage({ source: params.source, filePath: params.filePath, limit: 1 })
+        const indexed = await getIndex().readCachedPage({ source: params.source, filePath: params.filePath, managed: params.managed, limit: 1 })
         if (indexed.rows.length !== 1) throw Object.assign(new Error('Read a filePath returned by sessions.index first'), { code: 'not-found' })
-        const options = { ...scanOptions, signal: controller.signal }
+        const recorded = params.managed?.get(indexed.rows[0].providerSessionId)
+        const recordedFile = recorded?.source === params.source ? recorded.path : undefined
+        const options = { ...scanOptions, recordedFile, signal: controller.signal }
         if (params.view === 'context') return readLocalTranscript(params.filePath, params.source, { ...options, view: 'context' })
         const transcript = await readLocalTranscript(params.filePath, params.source, options)
         const offset = sessionPageNumber(params.offset, 'offset', 0)
@@ -171,32 +172,14 @@ export function createHostLocalSessionSource(userDataPath: string, scanOptions: 
     },
 
     preview(params) {
-      return run(async () => {
-        // readLocalTranscript 自带扫描根围栏：渲染层递上来的路径必须落在该引擎 spec 声明的
-        // 扫描根内（各家原生配置根下的记录目录，见 `transcriptScanOptions`），否则抛错
-        // ——导入面板不能变成任意文件读取器。
-        const transcript = await readLocalTranscript(params.filePath, params.engine, {
-          ...scanOptions,
-          signal: controller.signal,
-        })
-        return {
-          providerSessionId: transcript.providerSessionId,
-          title: transcript.title,
-          cwd: transcript.cwd,
-          turnCount: transcript.turns.length,
-          head: transcript.turns.slice(0, PREVIEW_TURNS).map(clipTurn),
-          // 短会话里首尾会重叠（4 轮时中间两轮要被显示两次）→ 尾段从首段之后开始取。
-          tail: transcript.turns
-            .slice(Math.max(PREVIEW_TURNS, transcript.turns.length - PREVIEW_TURNS))
-            .map(clipTurn)
-        }
-      })
+      return run(() => previews.read({ ...params, scanOptions: { nativeHomes: scanOptions.nativeHomes } }, controller.signal))
     },
 
     dispose() {
       return (disposePromise ??= (async () => {
         disposed = true
         controller.abort()
+        await previews.dispose()
         await Promise.allSettled(Array.from(active))
         await index?.flush()
       })())

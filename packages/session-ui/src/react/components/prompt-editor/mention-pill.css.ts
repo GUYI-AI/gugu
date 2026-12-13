@@ -4,16 +4,18 @@ import { tokenVars } from '@session-ui/theme/tokens.css';
 
 export const pillWrapper = style({
   display: 'inline-block',
+  // One block, as in the sent message. A name longer than the line leaves room for the space typed after it.
+  maxWidth: 'calc(100% - 0.3em)',
   verticalAlign: 'baseline',
 });
 
 export const pill = style({
   position: 'relative',
   display: 'inline-flex',
+  maxWidth: '100%',
   cursor: 'default',
   userSelect: 'none',
   alignItems: 'center',
-  gap: '0.25rem',
   borderRadius: tokenVars.radiusSm,
   paddingLeft: '0.25rem',
   paddingRight: '0.25rem',
@@ -26,7 +28,6 @@ export const pill = style({
 });
 
 export const pillPlain = style({
-  display: 'inline',
   gap: 0,
   borderRadius: 0,
   padding: 0,
@@ -53,6 +54,7 @@ export const pillIconArea = style({
   display: 'flex',
   width: '0.875rem',
   height: '0.875rem',
+  marginInlineEnd: '0.25rem',
   flexShrink: 0,
   alignItems: 'center',
   justifyContent: 'center',
@@ -89,10 +91,47 @@ export const pillSigil = style({
 });
 
 export const pillName = style({
+  // Anchor the chip to its name even when a glyph precedes it.
+  alignSelf: 'baseline',
+  minWidth: 0,
   maxWidth: '200px',
   overflow: 'hidden',
   textOverflow: 'ellipsis',
   whiteSpace: 'nowrap',
+  selectors: { [`${pillPlain} > &`]: { maxWidth: 'none' } },
 });
 
 export const pillAnnotation = style({ marginInlineStart: '0.375rem', fontSize: tokenVars.textTiny, color: vars.foregroundMuted });
+
+/** A saved prompt in the editor, folded (`SlashCommandPill`, kind `prompt`): its title over its first lines; a click unfolds it. */
+export const foldedPrompt = style({
+  display: 'inline-flex',
+  verticalAlign: 'top',
+  flexDirection: 'column',
+  maxWidth: 'min(100%, 28rem)',
+  gap: '0.125rem',
+  margin: '0.125rem 0',
+  padding: '0.375rem 0.625rem',
+  borderRadius: tokenVars.radiusMd,
+  border: `1px solid ${vars.border}`,
+  backgroundColor: vars.surfaceBaseEmphasis,
+  cursor: 'pointer',
+  userSelect: 'none',
+  selectors: {
+    '&:hover': { backgroundColor: vars.surfaceHover },
+    '.ProseMirror-selectednode &': { borderColor: vars.borderPrimary },
+  },
+});
+
+export const foldedPromptTitle = style({ fontSize: tokenVars.textSm, fontWeight: 500, color: vars.foreground });
+
+export const foldedPromptText = style({
+  display: '-webkit-box',
+  WebkitLineClamp: 2,
+  WebkitBoxOrient: 'vertical',
+  overflow: 'hidden',
+  whiteSpace: 'pre-wrap',
+  fontSize: tokenVars.textTiny,
+  lineHeight: tokenVars.textTinyLineHeight,
+  color: vars.foregroundMuted,
+});

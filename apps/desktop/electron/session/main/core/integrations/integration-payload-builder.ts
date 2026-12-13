@@ -5,6 +5,7 @@ import {
 } from '@gugu/session-plugins/integrations';
 import { issuesPluginRegistry } from '@gugu/session-plugins/issues';
 import type { IssueProviderCapabilities } from '@shared/issue-providers';
+import { supportedCliIntegrations, type CliExecutionHost } from '@shared/integration-cli-platform';
 
 function issueCapabilities(integrationId: string): IssueProviderCapabilities {
   const plugin = issuesPluginRegistry.get(integrationId);
@@ -25,7 +26,7 @@ function features(integrationId: string): string[] {
 
 /** Lowercase the leading letter unless the label starts with an acronym. */
 function sentenceCase(label: string): string {
-  if (label.length >= 2 && label[1] === label[1]?.toUpperCase()) return label;
+  if (label.length >= 2 && label[1] === label[1].toUpperCase()) return label;
   return label.charAt(0).toLowerCase() + label.slice(1);
 }
 
@@ -41,7 +42,7 @@ function pick(text: LocalizedText, locale: string | undefined): string {
 type AuthMethod = IntegrationAuthDescriptor['methods'][number];
 
 /** #921 凭据在哪保管:平台;这个安装没有这项平台服务时是这台电脑(连接页按它说)。 */
-export type CustodyOf = (integrationId: string) => 'platform' | 'local' | null;
+type CustodyOf = (integrationId: string) => 'platform' | 'local' | null;
 
 function localizedForm(
   { fields, help, custody, mcp: _localFallback, ...method }: Extract<AuthMethod, { kind: 'form' }>,
@@ -70,6 +71,10 @@ function localizedCli({ prerequisite, ...method }: Extract<AuthMethod, { kind: '
   };
 }
 
+function localizedMcpOAuth({ help, ...method }: Extract<AuthMethod, { kind: 'mcp-oauth' }>, locale: string | undefined) {
+  return { ...method, ...(help ? { help: pick(help, locale) } : {}) };
+}
+
 function localizedAuth(auth: IntegrationAuthDescriptor, locale: string | undefined, custodyHere: 'platform' | 'local' | undefined) {
   return {
     ...auth,
@@ -78,6 +83,8 @@ function localizedAuth(auth: IntegrationAuthDescriptor, locale: string | undefin
         ? localizedForm(method, locale, custodyHere)
         : method.kind === 'cli'
           ? localizedCli(method, locale)
+          : method.kind === 'mcp-oauth'
+            ? localizedMcpOAuth(method, locale)
           : method
     ),
   };
@@ -90,7 +97,7 @@ function localizedAuth(auth: IntegrationAuthDescriptor, locale: string | undefin
  */
 function disconnectCredentialLabel(auth: IntegrationAuthDescriptor, locale: string | undefined): string | undefined {
   const form = auth.methods.find((method) => method.kind === 'form');
-  if (!form || form.kind !== 'form') return undefined;
+  if (!form) return undefined;
   const requiredFields = form.fields.filter((field) => field.required);
   if (requiredFields.length === 1 && requiredFields[0]) {
     const { label } = requiredFields[0];
@@ -99,12 +106,17 @@ function disconnectCredentialLabel(auth: IntegrationAuthDescriptor, locale: stri
   return pick({ en: 'credentials', 'zh-CN': '凭据' }, locale);
 }
 
-export function buildIntegrationListPayload(locale?: string, custodyOf?: CustodyOf) {
-  return integrationPluginRegistry.getAll().map((plugin) => ({
+/** 连上以后 agent 能不能直接用它(见 session-integrations 的 `integrationReachesAgent`)。 */
+type ReachesAgent = (integrationId: string) => boolean;
+
+export function buildIntegrationListPayload(locale?: string, custodyOf?: CustodyOf, reachesAgent?: ReachesAgent,
+  host: CliExecutionHost | null = { platform: process.platform, arch: process.arch }) {
+  return supportedCliIntegrations(integrationPluginRegistry.getAll().map((plugin) => ({
     id: plugin.metadata.id,
     name: plugin.metadata.name,
     description: pick(plugin.metadata.description, locale),
     websiteUrl: plugin.metadata.websiteUrl,
+    catalog: plugin.metadata.catalog,
     features: features(plugin.metadata.id),
     disconnectCredentialLabel: disconnectCredentialLabel(plugin.capabilities.auth, locale),
     capabilities: issueCapabilities(plugin.metadata.id),
@@ -117,5 +129,7 @@ export function buildIntegrationListPayload(locale?: string, custodyOf?: Custody
       prompt: pick(playbook.prompt, locale),
     })),
     multiAccount: plugin.metadata.multiAccount ?? false,
-  }));
+    // 资源库分组用:false = 只在咕咕界面里用(issue 关联、GitHub 的项目与 PR),agent 调不到。没给判定 = 不说。
+    ...(reachesAgent ? { agentUse: reachesAgent(plugin.metadata.id) } : {}),
+  })), host);
 }

@@ -1,12 +1,14 @@
+import type { CustomModelRef } from '@gugu/session-core/models/custom-model';
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import type { ProviderSessionState } from '@gugu/session-core/acp/client';
 import type { GuguPermissionMode, PromptInput } from '@gugu/session-core/acp';
 import type { UnreachedMachine } from '@gugu/session-core/session-record/contract';
 import type { AgentStatus, AgentStatusDetail } from '@shared/core/agents/agentEvents';
 import type { LinkedIssue } from '@shared/core/linked-issue';
-import type { SessionContextUsage, SessionLibraryMcpFact } from '@shared/core/sessions/session-config';
+import type { SessionContextChoice, SessionContextUsage, SessionLibraryMcpFact } from '@shared/core/sessions/session-config';
 
-export const MAX_SESSION_TITLE_LENGTH = 100;
+/** The longest name given from now on, in characters (typed, or a harness title); a generated name is measured by display width instead (session-title-namer). */
+export const MAX_SESSION_TITLE_LENGTH = 40;
 
 /**
  * **这条会话跑成什么** —— 起哪种进程、走哪条通道的运行时事实。
@@ -47,6 +49,17 @@ export function isSessionView(value: unknown): value is SessionView {
 }
 
 /**
+ * #2599 The conversation this session's agent was created from: the group it joined at birth, else the chat whose
+ * composer dispatched it (its Agent card's chat, kept since gugu-dev#181, so agents created before #2599 still read it).
+ * null = not created from a conversation. The left sidebar places the agent by it, never by the groups it joins later.
+ * One rule for the stored row and the renderer's optimistic session, so a just-created agent shows where it lives
+ * before the host's copy arrives (the renderer keeps its optimistic object and ignores the later `session:created`).
+ */
+export function sessionBornInChatId(config: { birthChatId?: string; taskChatId?: string } | null | undefined): string | null {
+  return config?.birthChatId ?? config?.taskChatId ?? null;
+}
+
+/**
  * 展示 ⇄ 运行时。今天一一对应:编程视角跑 pty,通用视角跑 acp ——
  * 一一对应是**当下的事实**,不是定义,所以两个词各留各的位置,翻译只发生在这里。
  */
@@ -63,8 +76,7 @@ export function sessionViewOfRuntime(runtime: SessionRuntime): SessionView {
  * 跨包共用,128 个文件在声明它 ⇒ 值不动)。只在这里互译,❌ 别在调用点再写一遍
  * `x ? 'acp' : 'tui'` —— 那样的三元曾散在五处。
  *
- * 叫「腿」不叫 surface:这个仓的注释一直说「两条腿」,而 surface 在本仓另有所指
- * (`SessionCreationSurface` = 从哪一面发起)。两个 surface 撞在一起正是误解的温床。
+ * 叫「腿」不叫 surface:这个仓的注释一直说「两条腿」。
  */
 export type SessionpageLeg = 'tui' | 'acp';
 
@@ -77,15 +89,17 @@ export function sessionViewOfLeg(leg: SessionpageLeg): SessionView {
 }
 
 /** spec session-fork-share: lineage marker — this conversation was forked from another one. */
+/** The parent session; its name is the parent's own (read live), never copied here. */
 export type SessionForkedFrom = {
   sessionId: string;
-  title: string;
 };
 
 export type InitialQueuePrompt = {
   text: string;
   hiddenContext?: string;
   origin: NonNullable<PromptInput['origin']>;
+  /** A spawn's delegation is a session-direct message from its caller (a task exchange); absent = ordinary. */
+  kind?: 'session-direct';
 };
 
 /**
@@ -121,6 +135,8 @@ export type SessionOrigin =
       kind: 'import';
       /** provider 自己的会话 id:第一次启动就 resume 它,而不是开新的。 */
       providerSessionId: string;
+      /** The record file it was imported from (host-validated): where its record is read, also by background reads. */
+      recordPath?: string;
     }
   | {
       kind: 'resident';
@@ -141,7 +157,12 @@ export type SessionMessage = {
  * this turn, as the next one (at once when idle); `coalesceKey` = a queued message of the same key is replaced, not
  * added to. Only the ACP adapter reads it — a terminal session is refused before anything is sent.
  */
-export type SessionMessageDelivery = { queue: true; coalesceKey?: string; origin?: 'manual'; attachments?: import('@gugu/session-core/acp/client').PromptAttachment[] };
+/** waits: sent while the agent worked, so it shows in the queue above the composer until it goes. queueEdit: the person is
+ * editing it there (nothing goes until they finish). steerIfBusy: sent to go in while the agent works, as the sender asked
+ * (a message that `waits` was not let in). sentNow: the person sent the waiting one now. */
+export type SessionMessageDelivery = { queue: true; steerIfBusy?: true; waits?: true; sentNow?: true; queueEdit?: import('@gugu/session-core/acp/client').QueuedPromptEdit;
+  afterTurn?: true; coalesceKey?: string; origin?: 'manual'; attachments?: import('@gugu/session-core/acp/client').PromptAttachment[];
+  annotations?: import('@gugu/session-core/acp/client').TurnAnnotation[]; pictureSizes?: import('@gugu/session-core/acp/client').PromptInput['pictureSizes'] };
 
 export type PendingRestart = {
   status: 'restart_failed';
@@ -168,6 +189,8 @@ export type Session = {
   resume?: boolean;
   /** 咕咕的权限档;缺席(导入的会话)按编辑档(`resolveSessionPermissionMode`)。 */
   permissionMode?: GuguPermissionMode;
+  /** Planning (`/plan`) over `permissionMode`; leaving plan returns to that tier. ACP only. */
+  planMode?: boolean;
   /**
    * The agent-facing session identifier. Null / absent means the conversation has never spawned.
    * For providers that accept a supplied id (most PTY), this is set to conversation.id before
@@ -181,6 +204,8 @@ export type Session = {
   pendingRestart?: PendingRestart;
   /** Model to pass to the agent CLI. Absent or empty string means use the CLI default. */
   model?: string;
+  /** Read-only projection of the session’s stored custom provider reference. */
+  customModel?: CustomModelRef;
   /**
    * spec `mcp-session-toggle`:用户为这条会话关掉的那几台 MCP server(harness 的配置键)。
    * ⚠️ `[]` 与缺席**不同**:`[]` = 决定过、一台没关;缺席 = 从没碰过。
@@ -194,23 +219,24 @@ export type Session = {
    */
   mcpSessionServers?: string[];
   /** #6387 起进程那一刻由扩展交付进来的 MCP 程序与技能(事实);缺席 = 老会话。 */
-  mcpSessionExtensions?: SessionExtensionDelivery;
+  mcpSessionExtensions?: SessionAppDelivery;
   /** 资源库 → MCP:新建时带上的那几台(名字);两条腿都有。缺席 = 一台都没带。 */
   libraryMcp?: string[];
   /** 资源库那几台这一次起进程时的送达事实(见 session-config 的 `mcpSessionLibrary`)。 */
   mcpSessionLibrary?: SessionLibraryMcpFact;
   /** Reasoning-effort level for that model. Absent means the CLI's own default for it. */
   effort?: string;
+  /** Per-session Fast intent; current native eligibility still applies. */
+  fastMode?: boolean;
+  contextChoice?: SessionContextChoice;
   /** #7342 引擎最后一次报的上下文读数,进程停了也留着(通用模式才有)。缺席 = 还没报过。 */
   contextUsage?: SessionContextUsage;
   /** Initial queued prompts to deliver on first ACP spawn. Only present before sessionId is set. */
   initialQueue?: InitialQueuePrompt[];
   /** Stable id for the first startup-delivered user message. */
   initialMessageId?: string;
-  /** gugu-dev#181: the chat whose composer dispatched this task — its first turn lands there as a task card. */
+  /** gugu-dev#181: the chat whose composer dispatched this task — its first turn lands there as an Agent card. */
   taskChatId?: string;
-  /** Ordinary messages waiting for the declared sessionpage transport to accept them. */
-  messageOutbox?: SessionMessage[];
   agentStatus?: AgentStatus | null;
   /** spec agent-status「附属态」:只给显示;null / 缺席 = 退回基础态的画法。 */
   agentStatusDetail?: AgentStatusDetail | null;
@@ -224,6 +250,11 @@ export type Session = {
   runtime?: SessionRuntime;
   /** spec session-page: pinned conversations gather in the sidebar Pinned section. */
   isPinned?: boolean;
+  /**
+   * #2548 固定到左侧栏: a top-level session whose agent lives in a group or project keeps its own row at the top
+   * of the desktop left list. Independent of `isPinned`.
+   */
+  isPinnedToSidebar?: boolean;
   /** Parent conversation for a locally spawned child session; null/absent means a root session. */
   parentSessionId?: string | null;
   /** Conversation that created this session through the session-management MCP. */
@@ -242,9 +273,11 @@ export type Session = {
    * 「已卸载的那个扩展」is a better answer than silence (behavior tab-extensions).
    */
   spawnedByExtensionId?: string | null;
+  /** #2599 the conversation its agent was created from (SessionpageSessionSummary.bornInChatId): where it lives. */
+  bornInChatId?: string | null;
   /**
    * spec session-graph:归档的归属键是这条会话自己。null = 在会话列表里,时间戳 = 已归档。
-   * 用户看见的入口写的是「归档任务」(他心智里一个 tab 就是一项任务),动的是这一行。
+   * 用户看见的入口写的是「归档 Agent」(界面上一个会话就是一个 Agent),动的是这一行。
    */
   archivedAt?: string | null;
   /** spec session-fork-share: set when this conversation is a fork of another one. */
@@ -255,14 +288,8 @@ export type Session = {
    * pty 分叉没有它 —— 那条在 spawn 时当场用掉,不落库。
    */
   forkFromProviderSessionId?: string;
-  /** Native provider control endpoint recorded by a host-owned session-TUI transport. */
-  providerSessionEndpoint?: string;
-  /**
-   * spec session-runtime-switch:`sessionId` 里那个 id 是引擎自己铸的(而不是咕咕在 spawn 时
-   * 用 `--session-id` 交给它的)。今天唯一的来源是「通用模式换到编程模式」那一次搬迁。
-   * 续跑时据此决定用哪个 id —— 见 `resolveAgentSessionCommandArgs`。
-   */
-  providerMintedSessionId?: boolean;
+  /** The next start forks this (still current) provider session onto the new billing route. See session-config. */
+  forkOnStartProviderSessionId?: string;
   /**
    * spec session-resume:咕咕记着的那句首轮。引擎侧没有这条会话时,它决定了还有没有出路 ——
    * 有它就能照它重来,没有它(存量空壳)就只剩删掉。界面靠它决定摆哪个动作,
@@ -286,15 +313,30 @@ export type ArchivedSessionRef = {
 export type ArchiveOutcome = { archived: ArchivedSessionRef[]; unreached: UnreachedMachine[] };
 
 /**
+ * 「已归档」里的永久删除的回执(owner 2026-11-26),`sessions.permanentlyDeleteSessions(targets ≤50, { withChildren })`。
+ * - 一台机器只报**它自己删掉的**行:`deleted` 是这台机器上删掉的(子会话在前、点名的在后);别的机器上的行(包括
+ *   子会话)由渲染侧直接问那台机器。`withChildren` 只带这台机器上已归档的子会话。
+ * - 幂等:已经被这条路删掉的行再请求一次,照样回在 `deleted` 里(云端那一半同样重放不变)。
+ * - `failed` 是这次没删成的行和原因(闭集 `PermanentDeleteFailure`),一条失败不拦别的。异常原文只进那台机器的主进程日志。
+ * - `unreached`:找子会话时没问到的机器。回执里没提到的行按失败算。
+ */
+export type PermanentDeleteOutcome = { deleted: ArchivedSessionRef[]; unreached: UnreachedMachine[]; failed: Array<ArchivedSessionRef & { reason: PermanentDeleteFailure }> };
+
+/**
+ * 一条没删成的原因,界面按它说话(❌ 回执里带异常原文):
+ * - `not_found`:这台机器上没有这一行(也不是这条路删掉的)。
+ * - `not_archived`:还没归档。
+ * - `cloud_unconfirmed`:云端那一半没确认(没联网或没登录、移出身份失败、删私聊历史失败或回执里没有它)。本机什么都没动,重试即可。
+ * - `restored`:云端删完之后、本机删之前被恢复了。
+ * - `failed`:云端已经删了,本机删这一行时出错。再请求一次能补上(云端重放结果不变)。
+ */
+export type PermanentDeleteFailure = 'not_found' | 'not_archived' | 'cloud_unconfirmed' | 'restored' | 'failed';
+
+/**
  * 改父会话被拒、因为挂上去会成环时,主进程报错原话的开头(agent 的 `session_set_parent` 读到的就是这句)。
  * 侧栏凭它把「成环」与「够不着」分开说:成环可能隔着侧栏看不见的已归档会话,侧栏自己挡不全。
  */
 export const SESSION_PARENT_CYCLE = 'that makes a cycle';
-
-export type RenameSessionParams = {
-  sessionId: string;
-  newTitle: string;
-};
 
 /**
  * ❌ 这里**不再有** CreateConversationParams。
@@ -307,7 +349,7 @@ export type RenameSessionParams = {
  * #6387 What installed extensions put into one session when it started: each MCP program by the
  * name the harness knows it under, each skill by its own name, both with the extension it came from.
  */
-export interface SessionExtensionDelivery {
+export interface SessionAppDelivery {
   servers: { name: string; extensionId: string }[];
   skills: { name: string; extensionId: string }[];
 }

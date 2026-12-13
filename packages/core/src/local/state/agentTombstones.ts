@@ -1,7 +1,7 @@
 // spec session-graph「删除的范围」/ session-addressing-identity:删掉之后任何路都到不了它——而「到不了」
 // 要能说出**为什么**。收回身份时在这里留一块墓碑(本机、有界),让此后指名投递的失败报
 // 「该 agent 已被删除」,而不是一句会被读成配置错误的「不是 mapped local session」。
-// 只记「云端身份确认删除 + 本机花名册已摘除」的那种永久不可达;身份仍在别的设备上的 not-homed 不算删除。
+// 只记「云端身份确认删除」的那种永久不可达;身份仍在别的设备上的 not-homed 不算删除。
 //
 // 墓碑同时按 **conversation id** 记账。会话页会话本身在删除后继续存在(用户的工作不该因为删掉一个联系人
 // 而消失),而 provisioning 的幂等键正是这个 conversation id ——没有这块碑,下一次 session start 找不到花名册
@@ -51,22 +51,19 @@ export async function listReapedAgents(
 }
 
 /**
- * 这条会话页会话的 agent 是否已被 owner 删除。空 id 一律不算命中——`cacheString` 对缺失键返回 ''，
- * 拿它当钥匙会让**每一条**没有会话绑定的墓碑匹配上**每一条**新会话,把整个会话页 provisioning 关死。
+ * 这条会话页会话被移除过的全部身份(每次「归档并移出身份 → 恢复」各留一块)。空 id 一律不算命中——`cacheString`
+ * 对缺失键返回 '',拿它当钥匙会让**每一条**没有会话绑定的墓碑匹配上**每一条**新会话,把整个会话页 provisioning 关死。
  */
-export async function findReapedAgentForSession(
+export async function listReapedAgentsForSession(
   sessionId: string,
   env: NodeJS.ProcessEnv = process.env,
   ownerUserId?: string
-): Promise<ReapedAgentTombstone | null> {
-  if (!sessionId) return null
-  const tombstones = await listReapedAgents(env)
-  return (
-    tombstones.find(
-      (entry) =>
-        entry.conversation_id === sessionId &&
-        (!entry.owner_user_id || !ownerUserId || entry.owner_user_id === ownerUserId)
-    ) ?? null
+): Promise<ReapedAgentTombstone[]> {
+  if (!sessionId) return []
+  return (await listReapedAgents(env)).filter(
+    (entry) =>
+      entry.conversation_id === sessionId &&
+      (!entry.owner_user_id || !ownerUserId || entry.owner_user_id === ownerUserId)
   )
 }
 

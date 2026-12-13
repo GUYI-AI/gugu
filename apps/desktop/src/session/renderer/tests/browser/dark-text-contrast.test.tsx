@@ -2,23 +2,28 @@ import { Fragment, createRef, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import type { GroupCollabSnapshot } from '@gugu/core/shared/types/chat';
-import { chat, contact, createNode, createReactHarness, displayIdentity, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
+import { contact, createNode, createReactHarness, displayIdentity, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
 import { i18n } from '@/i18n';
+import { AUTOMATION_TEST_IDS } from '@/lib/automationDom';
 import '@/i18n/registerMessagingCatalog';
 import '@/i18n/registerContactsCatalog';
 import '@/i18n/registerMainCatalog';
 import { until } from '../../../../../../../tests/support/awaitCondition';
+import { clearAgentModelNameOverrides, setAgentModelNameOverride } from '../../../../../../../tests/support/agentModelNameTestDouble';
 import '@/styles/tokens.css';
 
 vi.mock('@gugu/core/cloud/config', async (original) => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }));
 vi.mock('@/lib/chat', () => import('../../../../../../../tests/support/contactsChatServiceTestDouble'));
 vi.mock('@/store/devicesContext', async (original) => ({ ...(await original<object>()), useDevicesStore: () => ({ devices: [], phones: [] }) }));
 vi.mock('@/hooks/useAgentDisplayStatus', () => import('../../../../../../../tests/support/agentDisplayStatusTestDouble'));
+// #3938 The member panel's model cell reads presence model_name.
+vi.mock('@/hooks/useAgentModelName', () => import('../../../../../../../tests/support/agentModelNameTestDouble'));
 
 const { BubbleTime } = await import('@/components/chat/MessageBubbleChrome');
 const { MemberListPanel } = await import('@/components/chat/MemberListPanel');
 const { ChatHeaderActions } = await import('@/components/chat/ChatHeaderActions');
-const { ChatListPanel } = await import('@/components/ChatListPanel');
+// app-state-ref is bound when app-state loads; this import loaded app-state only through remote-hosts-store.
+await import('@renderer/lib/stores/app-state');
 const { MemberPicker } = await import('@/components/member-picker/MemberPicker');
 
 let harness: ReturnType<typeof createReactHarness>;
@@ -33,6 +38,7 @@ beforeEach(async () => {
 });
 afterEach(() => {
   harness.cleanup();
+  clearAgentModelNameOverrides();
   if (previousTheme === null) document.documentElement.removeAttribute('data-theme');
   else document.documentElement.setAttribute('data-theme', previousTheme);
 });
@@ -96,7 +102,7 @@ async function readable(selector: string) {
 
 describe('dark informational text contrast (#916)', () => {
   it('keeps received bubble timestamps readable on their bubble surface', async () => {
-    harness.container.style.background = 'var(--bubble-other)';
+    harness.container.style.background = 'var(--bubble-agent)';
     await harness.render(createNode(BubbleTime, { iso: '2026-10-29T10:00:00Z', isMine: false, inline: true }));
     await readable('[data-message-time]');
     expect(getComputedStyle(harness.container.querySelector('[data-message-time]')!).fontSize).toBe('12px');
@@ -104,11 +110,10 @@ describe('dark informational text contrast (#916)', () => {
 
   it('keeps member roles, section counts, model metadata and listening modes readable', async () => {
     const snapshot: GroupCollabSnapshot = {
-      scheduler: { chat_id: 'group', paused: false, queue_count: 0, blocked_count: 0, summary: null, updated_at: '2026-10-29T10:00:00Z' },
       humans: [{ id: 'owner', role: 'owner', type: 'human', account_status: null }],
-      agents: [{ id: 'helper', role: 'member', type: 'agent', account_status: 'active', client: 'Codex', model_source: 'Test model', tools: [], permission_scope: null, current_task_id: null, current_task_title: null, last_action: null, last_active_at: null, listen_mode: 'active' }],
-      tasks: [], outputs: [],
+      agents: [{ id: 'helper', role: 'member', type: 'agent', account_status: 'active', listen_mode: 'active' }],
     };
+    setAgentModelNameOverride('helper', 'Test model');
     await renderWithAppProviders(harness, createNode(MemberListPanel, {
       chatId: 'group', chatKind: 'group', snapshot, onReload: vi.fn(async () => {}),
       head: (title: ReactNode, actions: ReactNode) => createNode(Fragment, null, title, actions),
@@ -124,24 +129,21 @@ describe('dark informational text contrast (#916)', () => {
 
   it('gives the header member count a text colour without brightening its icon', async () => {
     await renderWithAppProviders(harness, createNode(ChatHeaderActions, {
-      isGroupChat: false, isRoomChat: true, searchMode: false, folderShown: false,
-      infoShown: false, showHeaderMenu: false, memberCount: 4, moreButtonRef: createRef<HTMLButtonElement>(),
-      onEnterSearchMode: vi.fn(), onOpenFolder: vi.fn(), onCloseWorkspacePanel: vi.fn(),
+      isGroupChat: false, isRoomChat: true,
+      infoShown: false, showHeaderMenu: false, moreButtonRef: createRef<HTMLButtonElement>(),
+      room: { snapshot: {
+        humans: ['one', 'two', 'three', 'four'].map(id => ({ id, role: 'member' as const, type: 'human' as const, account_status: null })),
+        agents: [],
+      }, settings: null, onReload: vi.fn(async () => {}) },
+      onSearch: vi.fn(), onOpenFolder: vi.fn(),
       onOpenInfo: vi.fn(), onCloseInfo: vi.fn(), onToggleHeaderMenu: vi.fn(), onCloseHeaderMenu: vi.fn(),
     }));
-    await readable('[data-member-count]');
-    const icon = harness.container.querySelector('[data-member-count]')!.parentElement!.querySelector('svg')!;
+    const selector = `[data-testid="${AUTOMATION_TEST_IDS.chatHeaderMembersButton}"]`;
+    await readable(selector);
+    const members = harness.container.querySelector(selector)!;
+    expect(members.textContent).toContain('4');
+    const icon = members.querySelector('svg')!;
     expect(getComputedStyle(icon).color).toBe(token('--faint-fg'));
-  });
-
-  it('keeps the folded-topic count readable in the actual chat list', async () => {
-    await renderWithAppProviders(harness, createNode(ChatListPanel, { activeTab: 'chats' }), { chat: {
-      activeChatId: 'group', chats: [
-        chat({ id: 'group', kind: 'group', name: 'Group' }),
-        chat({ id: 'old-topic', kind: 'topic', source_chat_id: 'group', name: 'Old topic', last_message_at: '2020-01-01T00:00:00Z', unread_count: 0 }),
-      ],
-    } });
-    await readable('[data-testid="topic-sunk-section"]');
   });
 
   it('keeps new-group source counts readable on the picker surface', async () => {

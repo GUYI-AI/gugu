@@ -1,12 +1,13 @@
-import { verifiedFileHandle } from '../../../helpers/verifiedFileHandle'
+import { verifiedFileHandle } from '../../../support/verifiedFileHandle'
 import { EXTENSION_API_VERSION } from '../../../../apps/desktop/src/session/shared/extensions/manifest'
 import JSZip from 'jszip'
 import { createHash } from 'node:crypto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { appOrigin } from '../../../../apps/desktop/src/components/appSlot/appOrigin'
-import { extensionContentSecurityPolicy } from '../../../../apps/desktop/src/session/shared/extensions/app-csp'
-import { APP_RUNTIME_FORGET_PAGE, RUNTIME_SCRIPT_TAG } from '../../../../apps/desktop/src/session/shared/extensions/app-runtime-protocol'
+import { appOrigin, gateOrigin } from '../../../../apps/desktop/src/components/appSlot/appOrigin'
+import { appContentSecurityPolicy } from '../../../../apps/desktop/src/session/shared/extensions/app-csp'
+import { APP_RUNTIME_FORGET_PAGE, APP_RUNTIME_GATE_PAGE, appRuntimeScriptTag, RUNTIME_SCRIPT_TAG } from '../../../../apps/desktop/src/session/shared/extensions/app-runtime-protocol'
 import { fileIconKey } from '../../../../apps/desktop/src/session/shared/extensions/app-icon'
+import { messageForUser } from '../../../../apps/desktop/src/lib/userFacingError'
 
 // L9 (摩擦单 F76): the phone's App store (phoneApps.ts) — install, update, uninstall, re-tag, where an App's page is,
 // and its data. The shell's plugin is played here by a map with the Java side's semantics (GuguAppStorePlugin: files
@@ -42,6 +43,10 @@ const shell = vi.hoisted(() => ({
   marketReads: [] as string[],
   /** The cap each market read was asked with (GuguAppStore.marketRead's `maxBytes`; none: the shell's own). */
   marketCaps: [] as (number | undefined)[],
+  /** Each time the store asked the market replica to read again (`marketUpdates.refresh`), by host. */
+  marketAsked: [] as string[],
+  /** What each auto-update pass told its listeners (`onAutoUpdated`; appsHere.ts hands it to the window's notices). */
+  noticed: [] as unknown[],
 }))
 
 vi.mock('@capacitor/core', () => ({
@@ -64,6 +69,11 @@ vi.mock('@capacitor/core', () => ({
     },
     async readText({ dir, path }: { dir: string; path: string }) {
       return { text: Buffer.from(shell.versions.get(dir)!.get(path)!).toString('utf8') }
+    },
+    async read({ dir, path }: { dir: string; path: string }) {
+      const bytes = shell.versions.get(dir)?.get(path)
+      if (!bytes) throw new Error('No such file')
+      return { base64: Buffer.from(bytes).toString('base64') }
     },
     async writeText({ dir, path, text }: { dir: string; path: string; text: string }) {
       shell.versions.get(dir)!.set(path, new Uint8Array(Buffer.from(text, 'utf8')))
@@ -116,25 +126,27 @@ vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({
     },
   },
 }))
-vi.mock('../../../../apps/desktop/src/lib/attachmentBytes', () => ({
+vi.mock('../../../../apps/desktop/src/lib/attachmentBytes', () => (((mocked: Record<string, unknown>) => ({ ...mocked, shownAttachmentBytes: async (source: unknown, progress?: unknown) => { const read = mocked.attachmentBytes as (...args: unknown[]) => Promise<{ status: string }>; const bytes = await read(source, 'shown', undefined, undefined, progress); if (bytes.status !== 'ready') throw new Error(bytes.status); return bytes } }))({
   resolveAttachment: async (source: { kind: string; itemId?: string }) => {
       const card = [...cards.values()].find((entry) => entry.row.file_item_id === source.itemId)
       return card ? verifiedFileHandle(shell.packages.get(card.url)!, {}, async signal => new Uint8Array(await (await fetch(card.url, { signal })).arrayBuffer())) : { status: 'gone', sha256: null }
   },
-}))
+})))
 vi.mock('../../../../apps/desktop/src/lib/log', () => ({
   rendererLogger: () => ({ error: () => undefined, warn: () => undefined, info: () => undefined, debug: () => undefined }),
 }))
-vi.mock('../../../../apps/desktop/src/lib/sessionPublication', () => ({ getRendererAccessToken: () => shell.token }))
+vi.mock('../../../../apps/desktop/src/lib/sessionPublication', () => ({ observeRendererSession: () => () => {}, getRendererAccessToken: () => shell.token }))
 // Every uploader here is a person, so the publisher is the uploader, named as the directory names them (app-identity.ts).
 vi.mock('../../../../apps/desktop/src/lib/identityReadAdapter', () => ({
   readDisplayIdentities: async (ids: string[]) =>
     ids.map((id) => ({ id, type: 'human', owner_user_id: null, display_name: id.startsWith('1111') ? 'Alice' : 'Mallory' })),
 }))
-vi.mock('../../../../apps/desktop/src/session/renderer/features/extensions/installed-extensions-store', () => ({
-  installedExtensionsStore: { applyList: (list: (typeof shell.lists)[number]) => shell.lists.push(list) },
+vi.mock('../../../../apps/desktop/src/session/renderer/features/apps/installed-apps', () => ({
+  PHONE_HOST: 'phone',
+  installedApps: { set: (_args: [string], list: (typeof shell.lists)[number]) => shell.lists.push(list) },
+  marketUpdates: { refresh: async (host: string) => { shell.marketAsked.push(host) } },
 }))
-vi.mock('../../../../apps/desktop/src/session/renderer/features/extensions/install-consent', () => ({
+vi.mock('../../../../apps/desktop/src/session/renderer/features/apps/install-consent', () => ({
   installConsentPrompt: (request: (typeof shell.asked)[number]) => request,
   askInShell: async (prompt: (typeof shell.asked)[number]) => {
     shell.asked.push(prompt)
@@ -148,7 +160,7 @@ function jwt(sub: string): string {
 }
 
 function manifest(id: string, version: string, capabilities: string[] = []) {
-  return { id, name: id === 'vote' ? 'Vote' : 'Workspace', version, apiVersion: EXTENSION_API_VERSION, platforms: ['desktop', 'phone'], entry: 'index.html', permissions: { capabilities }, contributes: { tabs: [{ name: 'main', title: 'Main' }] } }
+  return { id, name: id === 'vote' ? 'Vote' : 'Workspace', version, apiVersion: EXTENSION_API_VERSION, defaultLocale: 'en', platforms: ['desktop', 'phone'], entry: 'index.html', permissions: { capabilities }, contributes: { tabs: [{ name: 'main', title: 'Main' }] } }
 }
 
 /** A card carrying a package `uploader` published: two pages, a script, a data file. Its message id. */
@@ -168,7 +180,6 @@ async function publish(id: string, version: string, uploader = ALICE_UPLOADER, c
       id: messageId,
       content: `[附件] ${id}-${version}.guguext (application/vnd.gugu.extension+zip)\n[Size] 9\n[Kind] file`,
       file_item_id: `item-${messageId}`,
-      file_version: 1,
       file_blob_id: null,
       sender_user_id: uploader,
     },
@@ -194,6 +205,7 @@ beforeEach(() => {
   shell.forgotten = []
   shell.forgetAnswers = true
   shell.dataRemoved = []
+  shell.noticed = []
   shell.token = jwt(ALICE)
   shell.shipped = [manifest('workspace', '1.0.0')]
   shell.packages.clear()
@@ -203,6 +215,7 @@ beforeEach(() => {
   shell.market.clear()
   shell.marketReads = []
   shell.marketCaps = []
+  shell.marketAsked = []
   vi.stubGlobal('__APP_VERSION__', '0.2.60')
   const kept = new Map<string, string>()
   const storage = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => kept.set(key, value) }
@@ -238,11 +251,11 @@ describe('U3 the phone App store: install, update, uninstall, re-tag', () => {
     expect(result).toMatchObject({ success: true, data: { installed: true, outcome: 'confirmed', id: 'vote', version: '1.0.0' } })
     expect(shell.asked).toEqual([])
     expect([...shell.versions.keys()]).toEqual(['vote@1.0.0'])
-    for (const page of ['index.html', 'more/page.html']) expect(text('vote@1.0.0', page).split(RUNTIME_SCRIPT_TAG)).toHaveLength(2)
+    for (const page of ['index.html', 'more/page.html']) expect(text('vote@1.0.0', page).split(appRuntimeScriptTag(EXTENSION_API_VERSION))).toHaveLength(2)
     // After the doctype, before the App's own script (injectAppRuntime).
-    expect(text('vote@1.0.0', 'index.html')).toBe(`<!doctype html>${RUNTIME_SCRIPT_TAG}<title>1.0.0</title><script src="app.js"></script>`)
+    expect(text('vote@1.0.0', 'index.html')).toBe(`<!doctype html>${appRuntimeScriptTag(EXTENSION_API_VERSION)}<title>1.0.0</title><script src="app.js"></script>`)
     expect(text('vote@1.0.0', 'app.js')).toBe("document.title = '1.0.0'")
-    expect(index().serve.vote).toEqual({ root: 'file:vote@1.0.0', csp: extensionContentSecurityPolicy(SHELL, []) })
+    expect(index().serve.vote).toEqual({ root: 'file:vote@1.0.0', csp: appContentSecurityPolicy(`${SHELL} ${gateOrigin('vote')}`, []) })
     // The one store the card, the group's panel and 「用 X 打开」 read on both platforms.
     expect(lastList().extensions.map((app) => app.id)).toEqual(['workspace', 'vote'])
     expect(lastList().origins).toEqual({ workspace: 'preinstalled', vote: 'attachment' })
@@ -261,6 +274,18 @@ describe('U3 the phone App store: install, update, uninstall, re-tag', () => {
 
     await (await start()).ready()
     expect([...shell.versions.keys()]).toEqual(['vote@1.1.0'])
+  })
+
+  // owner 10-19: an App updated while the page is open — what the market offers for it is read again (❌ 「更新到」 the version it has).
+  it('a change of an installed version asks the market again; a change that keeps every version does not', async () => {
+    const apps = await start()
+    await apps.installAttachment({ messageId: await publish('vote', '1.0.0') })
+    shell.marketAsked = []
+    expect(await apps.setEnabled('vote', false)).toEqual({ success: true, data: null })
+    expect(shell.marketAsked).toEqual([])
+    await apps.installAttachment({ messageId: await publish('vote', '1.1.0') })
+    expect(lastList().extensions.find((entry) => entry.id === 'vote')?.version).toBe('1.1.0')
+    expect(shell.marketAsked).toEqual(['phone'])
   })
 
   it('asks about what an update newly asks for — declined, nothing changes', async () => {
@@ -295,6 +320,19 @@ describe('U3 the phone App store: install, update, uninstall, re-tag', () => {
     expect(refused).toMatchObject({ success: false, error: expect.stringContaining('phone does not support notifications') })
     expect(shell.asked).toEqual([])
     expect(index().installed.vote).toBeUndefined()
+  })
+
+  it('refuses a manifest this build does not read with its reason in the one line the person is shown', async () => {
+    const messageId = await publish('vote', '1.0.0')
+    const zip = new JSZip()
+    zip.file('manifest.json', JSON.stringify({ ...manifest('vote', '1.0.0'), contributes: { tabs: [{ name: 'main', title: 'Main' }], instructions: 'x'.repeat(161) } }))
+    zip.file('index.html', '<!doctype html>')
+    shell.packages.set(cards.get(messageId)!.url, await zip.generateAsync({ type: 'uint8array' }))
+    const apps = await start()
+    const refused = await apps.installAttachment({ messageId })
+    expect(refused.success).toBe(false)
+    expect(messageForUser(refused.success ? '' : refused.error)).toContain('contributes.instructions')
+    expect(shell.asked).toEqual([])
   })
 
   it('asks in full when another publisher sends the same id, however little it asks for', async () => {
@@ -412,8 +450,8 @@ describe('U3 the phone App store: install, update, uninstall, re-tag', () => {
     shell.index = JSON.stringify({ version: 1, installed: { vote: record }, serve: {} })
 
     await (await start()).ready()
-    expect(text('vote@1.0.0', 'index.html')).toBe(`<!doctype html>${RUNTIME_SCRIPT_TAG}<script src="app.js"></script>`)
-    expect(index().installed.vote!.runtimeTag).toBe(RUNTIME_SCRIPT_TAG)
+    expect(text('vote@1.0.0', 'index.html')).toBe(`<!doctype html>${appRuntimeScriptTag(EXTENSION_API_VERSION)}<script src="app.js"></script>`)
+    expect(index().installed.vote!.runtimeTag).toBe(appRuntimeScriptTag(EXTENSION_API_VERSION))
 
     // The same line: the page is not written again.
     shell.versions.get('vote@1.0.0')!.set('index.html', new Uint8Array(Buffer.from('untouched')))
@@ -440,7 +478,7 @@ describe('the phone re-encodes file icons beside the tab icons (owner 10-17)', (
     zip.file('md.png', 'vote-md')
     const url = `https://cdn.example.test/${ALICE_UPLOADER}/vote-1.0.0.guguext`
     shell.packages.set(url, await zip.generateAsync({ type: 'uint8array' }))
-    const row = { id: 'm-icons', content: '[附件] vote-1.0.0.guguext (application/vnd.gugu.extension+zip)\n[Size] 9\n[Kind] file', file_item_id: 'item-m-icons', file_version: 1, file_blob_id: null, sender_user_id: ALICE_UPLOADER }
+    const row = { id: 'm-icons', content: '[附件] vote-1.0.0.guguext (application/vnd.gugu.extension+zip)\n[Size] 9\n[Kind] file', file_item_id: 'item-m-icons', file_blob_id: null, sender_user_id: ALICE_UPLOADER }
     cards.set('m-icons', { url, row })
     expect(await apps.installAttachment({ messageId: 'm-icons' })).toMatchObject({ success: true })
     expect((lastList() as unknown as { icons: Record<string, string> }).icons).toEqual({
@@ -463,23 +501,66 @@ describe('the phone draws a tab without an icon of its own with its App\'s (owne
     zip.file('app.png', 'vote-app')
     const url = `https://cdn.example.test/${ALICE_UPLOADER}/vote-1.0.0.guguext`
     shell.packages.set(url, await zip.generateAsync({ type: 'uint8array' }))
-    const row = { id: 'm-app-icon', content: '[附件] vote-1.0.0.guguext (application/vnd.gugu.extension+zip)\n[Size] 9\n[Kind] file', file_item_id: 'item-m-app-icon', file_version: 1, file_blob_id: null, sender_user_id: ALICE_UPLOADER }
+    const row = { id: 'm-app-icon', content: '[附件] vote-1.0.0.guguext (application/vnd.gugu.extension+zip)\n[Size] 9\n[Kind] file', file_item_id: 'item-m-app-icon', file_blob_id: null, sender_user_id: ALICE_UPLOADER }
     cards.set('m-app-icon', { url, row })
     expect(await apps.installAttachment({ messageId: 'm-app-icon' })).toMatchObject({ success: true })
     expect((lastList() as unknown as { icons: Record<string, string> }).icons).toEqual({ 'vote.main': 'png:vote-app' })
   })
 })
 
+// owner 11-05: an App in a chat's ⋯ list drew its first letter on the phone — the phone never told the store any App's own
+// icon (`appIcons`). It re-encodes the App's `icon` as the desktop's main does: a package's at install, a shipped App's at
+// each start, and once, at start, for a package installed before it was kept. (Control: the parent commit, `appIcons` {}.)
+describe('the phone re-encodes each App\'s own icon for the lists that open an App (owner 11-05)', () => {
+  const appIcons = () => (lastList() as unknown as { appIcons: Record<string, string> }).appIcons
+  beforeEach(() => {
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => { const url = `blob:${blobs.size}`; blobs.set(url, blob as Blob); return url })
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined)
+  })
+
+  it('a package\'s at install, a shipped App\'s at start', async () => {
+    shell.shipped = [{ ...manifest('workspace', '1.0.0'), icon: 'icon.png' }]
+    shell.packages.set('/apps/workspace/icon.png', new TextEncoder().encode('shipped-app'))
+    const apps = await start()
+    const zip = new JSZip()
+    zip.file('manifest.json', JSON.stringify({ ...manifest('vote', '1.0.0'), icon: 'app.png' }))
+    zip.file('index.html', '<!doctype html><title>v</title>')
+    zip.file('app.png', 'vote-app')
+    const url = `https://cdn.example.test/${ALICE_UPLOADER}/vote-1.0.0.guguext`
+    shell.packages.set(url, await zip.generateAsync({ type: 'uint8array' }))
+    const row = { id: 'm-own-icon', content: '[附件] vote-1.0.0.guguext (application/vnd.gugu.extension+zip)\n[Size] 9\n[Kind] file', file_item_id: 'item-m-own-icon', file_blob_id: null, sender_user_id: ALICE_UPLOADER }
+    cards.set('m-own-icon', { url, row })
+    expect(await apps.installAttachment({ messageId: 'm-own-icon' })).toMatchObject({ success: true })
+    expect(appIcons()).toEqual({ workspace: 'png:shipped-app', vote: 'png:vote-app' })
+  })
+
+  it('a package installed before its icon was kept: read from its files once, at start, and kept', async () => {
+    shell.versions.set('vote@1.0.0', new Map([['index.html', new Uint8Array(Buffer.from('<p>v</p>'))], ['app.png', new Uint8Array(Buffer.from('vote-app'))]]))
+    const record = { dir: 'vote@1.0.0', manifest: { ...manifest('vote', '1.0.0'), icon: 'app.png' }, publisher: { id: ALICE_UPLOADER, name: 'Alice' }, sha256: '', manifestDigest: '', installedAt: '', runtimeTag: appRuntimeScriptTag(EXTENSION_API_VERSION), pages: ['index.html'], icons: {} }
+    shell.index = JSON.stringify({ version: 1, installed: { vote: record }, serve: {} })
+
+    await (await start()).ready()
+    expect(appIcons()).toEqual({ vote: 'png:vote-app' })
+    expect((index().installed.vote as unknown as { appIcon: string }).appIcon).toBe('png:vote-app')
+
+    // Kept: the next start draws it without reading the file again.
+    shell.versions.get('vote@1.0.0')!.delete('app.png')
+    await (await start()).ready()
+    expect(appIcons()).toEqual({ vote: 'png:vote-app' })
+  })
+})
+
 describe('pageUrl: where an App page is on the phone (L3 review)', () => {
-  it("is the App's own origin, the same whoever is signed in — never the shell page's", async () => {
+  it("is the App's gate, which frames the page in the App's own origin — the same whoever is signed in, never the shell page's", async () => {
     const apps = await start()
     for (const token of [jwt(ALICE), jwt(BOB), null]) {
       shell.token = token
       for (const id of ['vote', 'workspace', 'localhost']) {
         const url = new URL(apps.pageUrl(id, '/more/page.html'))
-        expect(url.origin).toBe(appOrigin(id))
-        expect(url.origin).not.toBe(SHELL)
-        expect(url.pathname).toBe('/more/page.html')
+        expect(url.origin).toBe(gateOrigin(id))
+        expect([SHELL, appOrigin(id)]).not.toContain(url.origin)
+        expect(url.pathname).toBe(APP_RUNTIME_GATE_PAGE)
+        expect(url.searchParams.get('page')).toBe('more/page.html')
       }
     }
   })
@@ -645,34 +726,37 @@ describe('the phone installs Apps from the market', () => {
   }
 
   // owner 10-19: market Apps update by themselves on the phone too (phoneApps `autoUpdate`), as on the desktop.
-  it('keeps an installed API 10 App without platforms readable and updates it; one asking for more waits', async () => {
+  it('moves an installed App written for the older interface to the market version for this one; one asking for more waits', async () => {
     await listAll('notes', [{ version: '1.0.0' }])
     let apps = await start()
     await apps.installFromMarket({ ref: { extensionId: 'notes' } })
     // A phone profile kept by the old client: runtime must not apply the new installation rule to it.
     const kept = JSON.parse(shell.index!)
     const record = kept.installed.notes
-    record.manifest.apiVersion = 10
-    delete record.manifest.platforms
+    record.manifest.apiVersion = 22
+    delete record.manifest.defaultLocale
     const oldManifest = JSON.stringify(record.manifest)
     record.manifestDigest = createHash('sha256').update(oldManifest).digest('hex')
     shell.versions.get(record.dir)!.set('manifest.json', new TextEncoder().encode(oldManifest))
     shell.index = JSON.stringify(kept)
     apps = await start()
+    apps.onAutoUpdated((pass) => shell.noticed.push(pass))
     await apps.ready()
-    expect(lastList().extensions.find((entry) => entry.id === 'notes')).toMatchObject({ apiVersion: 10, version: '1.0.0' })
-    expect(apps.installedFromChats().find((entry) => entry.id === 'notes')?.platforms).toBeUndefined()
+    expect(lastList().extensions.find((entry) => entry.id === 'notes')).toBeUndefined()
 
     await listAll('notes', [{ version: '1.0.0' }, { version: '1.1.0' }])
     expect(await apps.market.refresh()).toMatchObject({ outcome: 'changed' })
     expect(await settle(() => installedDir('notes') === 'notes@1.1.0')).toBe(true)
     expect(shell.asked).toEqual([])
+    expect(await settle(() => shell.noticed.length > 0)).toBe(true)
+    expect(shell.noticed.at(-1)).toEqual({ updated: [{ id: 'notes', from: '1.0.0', version: '1.1.0' }], asks: [] })
 
     await listAll('notes', [{ version: '1.0.0' }, { version: '1.1.0' }, { version: '1.2.0', capabilities: ['files:read'] }])
     await apps.market.refresh()
     await settle(() => false)
     expect(installedDir('notes')).toBe('notes@1.1.0')
     expect(bundleReads()).not.toContain('bundles/notes/1.2.0.zip')
+    expect(shell.noticed.at(-1)).toEqual({ updated: [], asks: [{ id: 'notes', from: '1.1.0', version: '1.2.0' }] })
   })
 
   it('an older version installed stays: 「自动更新」 off, not updated; switched back on, updated at once', async () => {
@@ -701,6 +785,32 @@ describe('the phone installs Apps from the market', () => {
     expect(JSON.parse(shell.index!).installed.notes).toMatchObject({ origin: 'market', manifest: { permissions: { capabilities: ['files:read'] } } })
     const again = await apps.installFromMarket({ ref: { extensionId: 'notes', version: '1.0.0' }, consent: { kind: 'gugu' } })
     expect(!again.success && again.error).toMatch(/installed here already/)
+  })
+
+  // #1931 D2: the ensure step's `over` — only gugu's own market copy, as it looked at it, switched on, and only a signed release.
+  it("`gugu` with `over`: never over the person's copy or one that changed, and only as a signed release", async () => {
+    await list('notes', '1.0.0', ['files:read'])
+    const apps = await start()
+    await apps.installFromMarket({ ref: { extensionId: 'notes', version: '1.0.0' }, consent: { kind: 'gugu' } })
+    const record = apps.installRecord('notes')!
+    expect(record).toMatchObject({ origin: 'market', version: '1.0.0', enabled: true })
+    const over = async (manifestDigest: string) => {
+      const result = await apps.installFromMarket({ ref: { extensionId: 'notes', version: '1.0.0' }, consent: { kind: 'gugu', over: { version: '1.0.0', manifestDigest } } })
+      return !result.success && result.error
+    }
+    expect(await over('0'.repeat(64))).toMatch(/installed here already; it changed since it was looked at/)
+    await apps.setEnabled('notes', false)
+    expect(apps.installRecord('notes')?.enabled).toBe(false)
+    expect(await over(record.manifestDigest)).toMatch(/installed here already; it is switched off/)
+    await apps.setEnabled('notes', true)
+    // The market here lists no signed release for it (its trust table names only the assistant App).
+    expect(await over(record.manifestDigest)).toMatch(/notes@1\.0\.0 is not a signed release; it does not go over the copy here/)
+    expect(installedDir('notes')).toBe('notes@1.0.0')
+    // From a chat: the person's.
+    await apps.uninstall('notes')
+    await apps.installAttachment({ messageId: await publish('notes', '1.0.0') })
+    expect(await over(apps.installRecord('notes')!.manifestDigest)).toMatch(/installed here already; it is not the market's copy/)
+    expect(apps.installRecord('notes')?.origin).toBe('attachment')
   })
 
   it("`gugu`: an App whose code is in someone else's repository is refused, nothing stored", async () => {

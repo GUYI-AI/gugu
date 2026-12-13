@@ -6,8 +6,8 @@ import './settings.css'
 import './settings-content.css'
 
 /**
- * @@@6436 设置内页的排版原语:页 → 说明 → 分组(标题 + 卡片 + 脚注)→ 行。
- * 桌面弹窗与手机「我的」用同一份标记;宽窄差别全在 settings.css,❌ 在内页里写 `mobile ?`。
+ * @@@6436 设置内页的排版原语:分组由标题、内容行和脚注组成。
+ * 桌面弹窗与手机「我的」用同一份标记，布局由设置样式表处理。
  */
 
 export function Toggle({
@@ -40,8 +40,10 @@ export function SettingsNote({ tone, className, children, ...rest }: HTMLAttribu
 }
 
 /** 分组:标题/说明 + 按内容角色排布的行 + 原有反馈。手机沿用卡片边界。 */
-export function SettingsGroup({ title, note, footer, children, className, presentation = 'form', ...rest }: Omit<HTMLAttributes<HTMLElement>, 'title'> & {
+export function SettingsGroup({ title, actions, note, footer, children, className, presentation = 'form', ...rest }: Omit<HTMLAttributes<HTMLElement>, 'title'> & {
   title?: ReactNode
+  /** Commands for the whole group, at the right end of its title. */
+  actions?: ReactNode
   note?: ReactNode
   footer?: ReactNode
   /** Content roles share controls; their composition carries the hierarchy. */
@@ -49,7 +51,7 @@ export function SettingsGroup({ title, note, footer, children, className, presen
 }) {
   return (
     <section {...rest} data-settings-group={presentation} className={cn('gg-settings-group', className)}>
-      {title !== undefined ? <SectionLabel>{title}</SectionLabel> : null}
+      {title !== undefined ? <SectionLabel trailing={actions}>{title}</SectionLabel> : null}
       {note !== undefined ? <SettingsNote>{note}</SettingsNote> : null}
       <div className="gg-settings-card window-no-drag-region">{children}</div>
       {footer}
@@ -63,8 +65,11 @@ export interface SettingsRowProps extends Omit<HTMLAttributes<HTMLDivElement>, '
   description?: ReactNode
   /** 行尾:开关、下拉、按钮、只读值、›。 */
   control?: ReactNode
-  /** 控件比说明还宽(两个按钮、一句话的按钮):窄屏时换到说明下面,而不是把说明挤成省略号。 */
-  stack?: boolean
+  /**
+   * 控件比说明还宽(两个按钮、一句话的按钮):窄屏时换到说明下面,而不是把说明挤成省略号。
+   * 'wrap':控件的宽度随语言变(一个带文字的按钮)—— 窄屏时只有说明留不下约 10rem 才换到下面,放得下就照旧并排。
+   */
+  stack?: boolean | 'wrap'
   /** A labelled editor places its existing control below the label. */
   layout?: 'row' | 'field'
 }
@@ -87,6 +92,14 @@ export function SettingsRow({ leading, title, description, control, stack, layou
         }
       }
     : onKeyDown
+  const body = (
+    <div className="gg-settings-row-body">
+      {title !== undefined ? <div className="gg-settings-row-title">{title}</div> : null}
+      {description !== undefined ? <div className="gg-settings-row-description">{description}</div> : null}
+      {children}
+    </div>
+  )
+  const controlSlot = control !== undefined ? <div className="gg-settings-row-control">{control}</div> : null
   return (
     <div
       role={interactive ? 'button' : undefined}
@@ -95,17 +108,12 @@ export function SettingsRow({ leading, title, description, control, stack, layou
       onClick={onClick}
       onKeyDown={handleKeyDown}
       data-leading={leading !== undefined || undefined}
-      data-stack={stack || undefined}
+      data-stack={stack === 'wrap' ? 'wrap' : stack || undefined}
       data-settings-layout={layout}
       className={cn('gg-settings-row', interactive && 'gg-row', className)}
     >
       {leading !== undefined ? <div className="gg-settings-row-leading">{leading}</div> : null}
-      <div className="gg-settings-row-body">
-        {title !== undefined ? <div className="gg-settings-row-title">{title}</div> : null}
-        {description !== undefined ? <div className="gg-settings-row-description">{description}</div> : null}
-        {children}
-      </div>
-      {control !== undefined ? <div className="gg-settings-row-control">{control}</div> : null}
+      {stack === 'wrap' ? <div className="gg-settings-row-main">{body}{controlSlot}</div> : <>{body}{controlSlot}</>}
     </div>
   )
 }

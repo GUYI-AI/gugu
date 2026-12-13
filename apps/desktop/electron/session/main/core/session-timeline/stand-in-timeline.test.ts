@@ -1,88 +1,45 @@
-import { describe, expect, it } from 'vitest';
-import type { TimelineAfterResult } from '@gugu/session-core/session-record';
-import { createStandInTimeline, standInTurns } from './stand-in-timeline';
+import { describe, expect, it } from 'vitest'
+import { creationMessageId } from '@shared/core/sessions/session-life'
+import { createStandInTimeline } from './stand-in-timeline'
 
-function manualTimers() {
-  const runs = new Map<number, () => void>();
-  let next = 0;
-  return {
-    setInterval: (run: () => void) => {
-      next += 1;
-      runs.set(next, run);
-      return next;
-    },
-    clearInterval: (handle: unknown) => {
-      runs.delete(handle as number);
-    },
-    tick: () => {
-      for (const run of [...runs.values()]) run();
-    },
-    get live() {
-      return runs.size;
-    },
-  };
-}
+/**
+ * gd#2304 — the stand-in, the host's own first pending row and the page's drawn creation turn all mean the same
+ * message. They must carry the same id: anything that reconciles them does it by id, so a second id means the same
+ * words drawn twice (measured on a real build: up to 7.3 s while the agent started).
+ */
+describe('the stand-in timeline names the first message as everything else does', () => {
+  const sessionId = 'conv-1'
+  const firstMessage = 'Build the release notes'
 
-describe('stand-in timeline(没有记录可读的会话照样打得开)', () => {
-  it('快照只有这个人发出去的第一句话;没有就是空转录', () => {
-    const [turn] = standInTurns({ sessionId: 'c1', firstMessage: '  hi @[a.png](/r/a.png) ', createdAt: 1000 });
-    expect(turn).toMatchObject({
-      initiator: 'user',
-      startedAt: 1000,
-      // 了结的一轮:❌ 读作「正在跑」(处理中 / 停止键)。
-      outcome: { kind: 'done' },
-      items: [{ kind: 'message', role: 'user', text: 'hi @[a.png](/r/a.png)', at: 1000 }],
-    });
-    expect(standInTurns({ sessionId: 'c1', firstMessage: null, createdAt: null })).toEqual([]);
-    expect(standInTurns({ sessionId: 'c1', firstMessage: 'x', createdAt: null })[0]).not.toHaveProperty('startedAt');
-  });
+  const userMessageIds = (timeline: ReturnType<typeof createStandInTimeline>) =>
+    timeline.getSnapshot().turns.flatMap(turn => turn.items
+      .filter(item => item.kind === 'message' && item.role === 'user')
+      .map(item => item.id))
 
-  it('同世代取增量:空批;别的世代:reset + 快照', () => {
-    const timeline = createStandInTimeline({ sessionId: 'c1', firstMessage: 'hi', createdAt: null, recordAvailable: () => false });
-    const { cursor } = timeline.getSnapshot();
-    expect(timeline.getAfter(cursor)).toMatchObject({ ok: true, batch: { turns: [] } });
-    expect(timeline.getAfter({ epoch: 'other', seq: 3 })).toMatchObject({ ok: false, reset: 'epoch_changed' });
-    expect(timeline.getOlder({ beforeTurnId: 'x' })).toMatchObject({ turns: [], hasOlder: false });
-  });
+  it('uses the id the message has everywhere else, ❌ one of its own', () => {
+    const id = creationMessageId({ id: sessionId, initialMessageId: undefined }, 0)
+    const timeline = createStandInTimeline({ sessionId, firstMessage, firstMessageId: id, createdAt: 1 })
+    expect(userMessageIds(timeline)).toEqual([id])
+  })
 
-  it('真记录出现(再试一次成功了):订阅的人收到一批换了世代的空增量 = 整份重拉,只推一次', () => {
-    const timers = manualTimers();
-    let available = false;
-    const timeline = createStandInTimeline({
-      sessionId: 'c1',
-      firstMessage: 'hi',
-      createdAt: null,
-      recordAvailable: () => available,
-      setInterval: timers.setInterval,
-      clearInterval: timers.clearInterval,
-    });
-    const seen: TimelineAfterResult[] = [];
-    timeline.subscribe(timeline.getSnapshot().cursor, (result) => seen.push(result));
-    timers.tick();
-    expect(seen).toEqual([]);
-    available = true;
-    timers.tick();
-    timers.tick();
-    expect(seen).toHaveLength(1);
-    expect(seen[0]!.ok && seen[0]!.batch.cursor.epoch).not.toBe(timeline.epoch);
-    expect(timers.live).toBe(0);
-  });
+  // The ordinary path: nothing minted an id at the creation surface, so both sides fall back to the same one.
+  it('with no initialMessageId both sides land on <sessionId>:creation:0', () => {
+    const fromShared = creationMessageId({ id: sessionId, initialMessageId: undefined }, 0)
+    expect(fromShared).toBe(`${sessionId}:creation:0`)
+    const timeline = createStandInTimeline({ sessionId, firstMessage, firstMessageId: fromShared, createdAt: 1 })
+    expect(userMessageIds(timeline)).toEqual([`${sessionId}:creation:0`])
+  })
 
-  it('退订 / 拆掉:定时器一个不留', () => {
-    const timers = manualTimers();
-    const timeline = createStandInTimeline({
-      sessionId: 'c1',
-      firstMessage: 'hi',
-      createdAt: null,
-      recordAvailable: () => false,
-      setInterval: timers.setInterval,
-      clearInterval: timers.clearInterval,
-    });
-    const stop = timeline.subscribe(null, () => undefined);
-    timeline.subscribe(null, () => undefined);
-    stop();
-    expect(timers.live).toBe(1);
-    timeline.dispose();
-    expect(timers.live).toBe(0);
-  });
-});
+  // A creation surface that minted its own id (an Agent card) keeps it, and the stand-in follows.
+  it('an id minted at the creation surface is the one the stand-in uses', () => {
+    const minted = creationMessageId({ id: sessionId, initialMessageId: 'minted-abc' }, 0)
+    expect(minted).toBe('minted-abc')
+    const timeline = createStandInTimeline({ sessionId, firstMessage, firstMessageId: minted, createdAt: 1 })
+    expect(userMessageIds(timeline)).toEqual(['minted-abc'])
+  })
+
+  it('no first message is an empty transcript, as before', () => {
+    const timeline = createStandInTimeline({ sessionId, firstMessage: null, firstMessageId: 'unused', createdAt: 1 })
+    expect(timeline.getSnapshot().turns).toEqual([])
+  })
+})

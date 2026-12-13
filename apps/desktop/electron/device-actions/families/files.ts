@@ -5,13 +5,14 @@
  * 走目录树(递归列目录 / 搜内容 / Spotlight 结果)同样不进没连上的根,也不进 ~/Library(别的 App 的数据,碰了会连弹授权框),
  * 符号链接不跟进去。删除只有「移到废纸篓」;覆盖、替换之前先问人,被替换掉的那个也进废纸篓。
  */
-import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import { DEVICE_ACTION_CONFIRMED_ARG } from '@gugu/core/shared/deviceActions'
+import { privateFilePart } from '@gugu/core/local/files/fileSnapshots'
+import { agentFileBoundary, PRIVATE_PERMISSION_STATE_REFUSAL, requireAgentFileAccess } from '@gugu/core/local/state/agentFileBoundary'
 import {
   MAC_PRIVACY,
   bad,
@@ -55,8 +56,6 @@ const WRITE_MAX = 20 * 1024 * 1024
 const PATCH_MAX = 10 * 1024 * 1024
 const DIFF_MAX = 16 * 1024
 
-// ───────────────────────── 小工具 ─────────────────────────
-
 const lower = (p: string) => p.toLowerCase()
 /** macOS 默认不分大小写:按字面判位置时一律不分(多拒不多放)。 */
 const within = (p: string, dir: string) => lower(p) === lower(dir) || lower(p).startsWith(lower(dir) + path.sep)
@@ -64,7 +63,7 @@ const notConnected = (raw: string, granted: ReadonlySet<string>) =>
   `${raw} is not inside a location connected on this computer (connected: ${grantedRootTitles(granted).join(', ') || 'none'})`
 
 /** 本地时间、带偏移(2026-10-15T14:48:11+08:00):agent 一眼看出是当地几点。 */
-export function isoLocal(date: Date): string {
+function isoLocal(date: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0')
   const offset = -date.getTimezoneOffset()
   const sign = offset >= 0 ? '+' : '-'
@@ -118,8 +117,6 @@ function fileAction(def: Omit<ActionDef, 'group'>): ActionDef {
   }
 }
 
-// ───────────────────────── 位置 ─────────────────────────
-
 /** 按字面判:落在没连上的那个根里 ⇒ 直接拒,❌ 碰盘。只拒、不放 —— 放行由 paths.ts 按真实位置判。 */
 function lexicalRefusal(raw: string, granted: ReadonlySet<string>): string | null {
   const expanded = expandHome(raw)
@@ -142,6 +139,7 @@ async function targetPath(raw: string, granted: ReadonlySet<string>): Promise<Re
 }
 
 interface Scope {
+  privatePaths: Awaited<ReturnType<typeof agentFileBoundary>>
   home: string
   /** 这个真实路径在不在连上了的位置里(只看字面,❌ 碰盘)。 */
   allowed(p: string): boolean
@@ -157,7 +155,9 @@ async function scopeOf(granted: ReadonlySet<string>): Promise<Scope> {
   const home = os.homedir()
   const realHome = await fsp.realpath(home).catch(() => home)
   const named = NAMED.map((r) => ({ r, dir: rootDir(r, realHome) }))
+  const privatePaths = await agentFileBoundary()
   const allowed = (p: string) => {
+    if (privatePaths.excludes(p)) return false
     const hit = named.find(({ dir }) => within(p, dir))
     return hit ? granted.has(hit.r) : granted.has('files.other') && within(p, realHome)
   }
@@ -165,11 +165,20 @@ async function scopeOf(granted: ReadonlySet<string>): Promise<Scope> {
   const roots = [home, realHome, ...NAMED.flatMap((r) => [rootDir(r, home), rootDir(r, realHome)])].map(lower)
   return {
     home: realHome,
+    privatePaths,
     allowed,
     descend: (dir, start) => allowed(dir) && (!within(dir, library) || within(start, library)),
     isRoot: (p) => roots.includes(lower(path.resolve(p))),
     searchDirs: () => (granted.has('files.other') ? [realHome] : named.filter(({ r }) => granted.has(r)).map(({ dir }) => dir)),
   }
+}
+
+async function scopedPaths(paths: string[], scope: Scope): Promise<string[]> {
+  const checked = await Promise.all(paths.filter(scope.allowed).map(async file => {
+    try { await requireAgentFileAccess(file, scope.privatePaths); return file }
+    catch { return null }
+  }))
+  return checked.filter((file): file is string => file !== null)
 }
 
 /**
@@ -189,6 +198,9 @@ async function entryPath(raw: string, granted: ReadonlySet<string>, scope: Scope
   if (!parent.ok) return { ok: false, message: parent.message.startsWith('not found') ? `not found: ${raw}` : notConnected(raw, granted) }
   const entry = path.join(parent.path, path.basename(abs))
   if (scope.isRoot(entry)) return { ok: false, message: rootRefusal }
+  if (scope.privatePaths.overlaps(entry)) return { ok: false, message: PRIVATE_PERMISSION_STATE_REFUSAL }
+  try { await scope.privatePaths.assertIdentity(entry); await scope.privatePaths.assertTree(entry) }
+  catch { return { ok: false, message: PRIVATE_PERMISSION_STATE_REFUSAL } }
   if (!scope.allowed(entry)) return { ok: false, message: notConnected(raw, granted) }
   if (mustExist) {
     try {
@@ -209,8 +221,6 @@ async function lstatOrNull(p: string): Promise<fs.Stats | null> {
     throw error
   }
 }
-
-// ───────────────────────── 读写 ─────────────────────────
 
 async function readHead(file: string, bytes: number): Promise<Buffer> {
   const handle = await fsp.open(file, 'r')
@@ -328,7 +338,7 @@ async function readLines(file: string, start: number, end: number | undefined, m
  * 克隆、复制都不成(比如文件属于别的用户,-p 改不了属主)时退到只保留权限位,并在结果里说 metadataKept: false。
  */
 async function replaceContents(ctx: ActionRunContext, file: string, data: Buffer): Promise<{ metadataKept: boolean }> {
-  const tmp = path.join(path.dirname(file), `.${path.basename(file)}.gugu-${randomUUID().slice(0, 8)}.tmp`)
+  const tmp = privateFilePart(path.dirname(file))
   try {
     let kept = false
     for (const flags of [['-c', '-p'], ['-p']]) {
@@ -386,8 +396,6 @@ function hunk(text: string, index: number, length: number, replacement: string):
   const mark = (prefix: string, block: string) => block.split('\n').map((l) => prefix + l).join('\n')
   return `@@ line ${lineNo} @@\n${mark('-', before)}\n${mark('+', after)}`
 }
-
-// ───────────────────────── Spotlight / 命令行 ─────────────────────────
 
 /** mdls -plist 的输出:一层 dict,值是字符串 / 数字 / 日期 / 布尔 / 字符串数组。 */
 function parseFlatPlist(xml: string): Record<string, unknown> {
@@ -529,8 +537,6 @@ const SECURITY_XATTRS: Record<string, string> = {
   'com.apple.rootless': '系统完整性保护',
 }
 
-// ───────────────────────── 分组 ─────────────────────────
-
 /** 「连接」时真读一次那个文件夹:第一次会弹「允许咕咕访问…文件夹」,读得到才算连上。 */
 function probeRoot(root: FileRoot) {
   return async (ctx: FamilyContext): Promise<Outcome> => {
@@ -566,12 +572,31 @@ function rootGroup(root: FileRoot): ActionGroupDef {
   }
 }
 
-// ───────────────────────── 动作 ─────────────────────────
+/** 目标已经有东西:没说 overwrite 就拒;说了也先问人(被替换的进废纸篓)。 */
+function conflict(args: Args, verb: string, from: string, to: string, existing: fs.Stats): Outcome | null {
+  if (args.overwrite !== true) return bad(`${to} already exists. To replace it, call again with overwrite: true (the person will be asked first; the replaced item goes to the Trash).`)
+  if (args[DEVICE_ACTION_CONFIRMED_ARG] === true) return null
+  return askFirst(
+    `${to} already exists. Ask the person, then call again with overwrite: true and confirmed: true.`,
+    `「${to}」已经有了${existing.isDirectory() ? '（是个文件夹）' : `（${sizeText(existing.size)}）`}，要用${verb}的「${from}」替换它吗？被替换的那个会移到废纸篓。`,
+    { source: from, destination: to, destinationType: typeOf(existing) },
+  )
+}
 
-export function createFilesFamily(options: { findRipgrep?: () => Promise<string | null> } = {}): ActionFamily {
-  const findRipgrep = options.findRipgrep ?? defaultFindRipgrep
+function trashPaths(args: Args): string[] {
+  const value = args.path
+  const list = Array.isArray(value) ? value : [value]
+  return [...new Set(list.filter((p): p is string => typeof p === 'string').map((p) => p.trim()).filter(Boolean))]
+}
 
-  const list = fileAction({
+/** 连上了的位置里带某个标签(或任何标签)的文件。 */
+async function taggedFiles(ctx: ActionRunContext, scope: Scope, name?: string) {
+  const all = await scopedPaths(await spotlight(ctx, scope.searchDirs(), name ? `kMDItemUserTags == "${mdq(name)}"cd` : 'kMDItemUserTags == "*"'), scope)
+  return { files: all.slice(0, 5000), truncated: all.length > 5000 }
+}
+
+const fileActions = {
+  list: () => fileAction({
     name: 'fs.list',
     title: '列目录',
     titleEn: 'List folder',
@@ -637,8 +662,13 @@ export function createFilesFamily(options: { findRipgrep?: () => Promise<string 
           }
           if (!showHidden && name.startsWith('.')) continue
           const full = path.join(dir, name)
+          if (scope.privatePaths.excludes(full)) { skipped++; continue }
           const st = await fsp.lstat(full).catch(() => null)
           if (!st) continue
+          if (st.isFile() && st.nlink > 1) {
+            try { await scope.privatePaths.assertIdentity(full) }
+            catch { skipped++; continue }
+          }
           const type = typeOf(st)
           const blocked = type === 'directory' && !scope.allowed(full)
           if (!pattern || pattern.test(name)) {
@@ -677,9 +707,9 @@ export function createFilesFamily(options: { findRipgrep?: () => Promise<string 
         ...(skipped > 0 ? { skippedFolders: skipped } : {}),
       })
     },
-  })
+  }),
 
-  const read = fileAction({
+  read: () => fileAction({
     name: 'fs.read',
     title: '读文件',
     titleEn: 'Read file',
@@ -755,9 +785,9 @@ export function createFilesFamily(options: { findRipgrep?: () => Promise<string 
         ...(r.truncated ? { note: 'cut at maxBytes: read further with lineStart / lineEnd' } : {}),
       })
     },
-  })
+  }),
 
-  const write = fileAction({
+  write: () => fileAction({
     name: 'fs.write',
     title: '写文件',
     titleEn: 'Write file',
@@ -818,9 +848,9 @@ export function createFilesFamily(options: { findRipgrep?: () => Promise<string 
       else await fsp.writeFile(where.path, data, { flag: 'wx' })
       return ok({ path: where.path, bytesWritten: data.length, created: !existing, mode, ...(metadataKept ? {} : { metadataKept: false }) })
     },
-  })
+  }),
 
-  const patch = fileAction({
+  patch: () => fileAction({
     name: 'fs.patch',
     title: '改文件',
     titleEn: 'Edit file',
@@ -905,9 +935,9 @@ export function createFilesFamily(options: { findRipgrep?: () => Promise<string 
       const kept = dryRun ? true : (await replaceContents(ctx, where.path, Buffer.from(text, 'utf8'))).metadataKept
       return ok({ path: where.path, written: !dryRun, dryRun, edits: results, diff, ...(diffTruncated ? { diffTruncated: true } : {}), ...(kept ? {} : { metadataKept: false }) })
     },
-  })
+  }),
 
-  const mkdir = fileAction({
+  mkdir: () => fileAction({
     name: 'fs.mkdir',
     title: '建文件夹',
     titleEn: 'Create folder',
@@ -935,20 +965,9 @@ export function createFilesFamily(options: { findRipgrep?: () => Promise<string 
       }
       return ok({ path: where.path, alreadyExisted: false })
     },
-  })
+  }),
 
-  /** 目标已经有东西:没说 overwrite 就拒;说了也先问人(被替换的进废纸篓)。 */
-  const conflict = (args: Args, verb: string, from: string, to: string, existing: fs.Stats): Outcome | null => {
-    if (args.overwrite !== true) return bad(`${to} already exists. To replace it, call again with overwrite: true (the person will be asked first; the replaced item goes to the Trash).`)
-    if (args[DEVICE_ACTION_CONFIRMED_ARG] === true) return null
-    return askFirst(
-      `${to} already exists. Ask the person, then call again with overwrite: true and confirmed: true.`,
-      `「${to}」已经有了${existing.isDirectory() ? '（是个文件夹）' : `（${sizeText(existing.size)}）`}，要用${verb}的「${from}」替换它吗？被替换的那个会移到废纸篓。`,
-      { source: from, destination: to, destinationType: typeOf(existing) },
-    )
-  }
-
-  const move = fileAction({
+  move: () => fileAction({
     name: 'fs.move',
     title: '移动或改名',
     titleEn: 'Move or rename',
@@ -998,9 +1017,9 @@ export function createFilesFamily(options: { findRipgrep?: () => Promise<string 
       }
       return ok({ source: src.path, destination: dst.path, replaced: existing !== null && !same })
     },
-  })
+  }),
 
-  const copy = fileAction({
+  copy: () => fileAction({
     name: 'fs.copy',
     title: '复制',
     titleEn: 'Copy',
@@ -1026,8 +1045,11 @@ export function createFilesFamily(options: { findRipgrep?: () => Promise<string 
       const scope = await scopeOf(granted)
       const src = await existingPath(str(args, 'source'), granted)
       if (!src.ok) return bad(src.message)
+      if (scope.privatePaths.overlaps(src.path)) return bad(PRIVATE_PERMISSION_STATE_REFUSAL)
       // 整个个人文件夹里有没连上的根:❌ 整个复制。
       if (lower(src.path) === lower(scope.home)) return bad('cannot copy the whole home folder: copy the folders inside it instead')
+      try { await scope.privatePaths.assertTree(src.path) }
+      catch { return bad(PRIVATE_PERMISSION_STATE_REFUSAL) }
       const dst = await entryPath(str(args, 'destination'), granted, scope, false)
       if (!dst.ok) return bad(dst.message)
       if (dst.path === src.path) return bad('source and destination are the same')
@@ -1057,15 +1079,9 @@ export function createFilesFamily(options: { findRipgrep?: () => Promise<string 
       }
       return ok({ source: src.path, destination: dst.path, cloned, replaced: existing !== null })
     },
-  })
+  }),
 
-  const trashPaths = (args: Args): string[] => {
-    const value = args.path
-    const list = Array.isArray(value) ? value : [value]
-    return [...new Set(list.filter((p): p is string => typeof p === 'string').map((p) => p.trim()).filter(Boolean))]
-  }
-
-  const trash = fileAction({
+  trash: () => fileAction({
     name: 'fs.trash',
     title: '移到废纸篓',
     titleEn: 'Move to Trash',
@@ -1121,9 +1137,9 @@ export function createFilesFamily(options: { findRipgrep?: () => Promise<string 
       if (trashed.length === 0) return fail('execution_failed', `Nothing was trashed: ${errors.join('; ')}`)
       return ok({ trashed, ...(errors.length > 0 ? { errors } : {}) })
     },
-  })
+  }),
 
-  const stat = fileAction({
+  stat: () => fileAction({
     name: 'fs.stat',
     title: '看文件信息',
     titleEn: 'File info',
@@ -1149,7 +1165,8 @@ export function createFilesFamily(options: { findRipgrep?: () => Promise<string 
         ...(link?.isSymbolicLink() ? { linkPath: given, linkTarget: await fsp.readlink(given) } : {}),
         type: typeOf(st),
         size: st.size,
-        created: isoLocal(st.birthtime),
+        // A file system that keeps no creation time reports 1970: none, then.
+        ...(st.birthtimeMs > 0 ? { created: isoLocal(st.birthtime) } : {}),
         modified: isoLocal(st.mtime),
         accessed: isoLocal(st.atime),
         mode: `0${(st.mode & 0o7777).toString(8)}`,
@@ -1179,9 +1196,9 @@ export function createFilesFamily(options: { findRipgrep?: () => Promise<string 
       }
       return ok(data)
     },
-  })
+  }),
 
-  const find = fileAction({
+  find: () => fileAction({
     name: 'fs.find',
     title: '找文件',
     titleEn: 'Find files',
@@ -1226,7 +1243,7 @@ export function createFilesFamily(options: { findRipgrep?: () => Promise<string 
         if (kind) parts.push(kindClause(kind))
         q = parts.join(' && ')
       }
-      const found = (await spotlight(ctx, dirs, q)).filter(scope.allowed)
+      const found = await scopedPaths(await spotlight(ctx, dirs, q), scope)
       const kept = bool(args, 'excludeNoise') === false ? found : found.filter((p) => !isNoise(p))
       // 个人常放东西的地方排前面。
       const priority = ['Downloads', 'Desktop', 'Documents', 'Pictures', 'Movies', 'Music'].map((d) => path.join(scope.home, d))
@@ -1240,9 +1257,9 @@ export function createFilesFamily(options: { findRipgrep?: () => Promise<string 
       }
       return ok({ total: kept.length, results, truncated: kept.length > limit, ...(found.length !== kept.length ? { filteredOut: found.length - kept.length } : {}), searched: dirs })
     },
-  })
+  }),
 
-  const grep = fileAction({
+  grep: (findRipgrep: () => Promise<string | null>) => fileAction({
     name: 'fs.grep',
     title: '搜文件内容',
     titleEn: 'Search file contents',
@@ -1281,13 +1298,26 @@ export function createFilesFamily(options: { findRipgrep?: () => Promise<string 
           .filter((p) => scope.descend(p, where.path))
       }
       if (targets.length === 0) return ok({ total: 0, matches: [], truncated: false })
+      targets = targets.filter(target => !scope.privatePaths.excludes(target))
+      try {
+        for (const target of targets) {
+          await requireAgentFileAccess(target, scope.privatePaths)
+          await scope.privatePaths.assertTree(target, path => scope.privatePaths.excludes(path))
+        }
+      }
+      catch { return bad(PRIVATE_PERMISSION_STATE_REFUSAL) }
       const maxResults = clampInt(num(args, 'maxResults'), 100, 1, 500)
       const context = clampInt(num(args, 'contextLines'), 0, 0, 20)
       const cli = ['--json', '--no-config', '--max-columns', '500', '--max-columns-preview', '--max-filesize', '20M', '-m', String(maxResults)]
+      if (str(args, 'glob')) cli.push('-g', str(args, 'glob'))
+      // rg uses the last matching glob: mandatory exclusions must follow the caller's glob to prevent private reads.
+      for (const root of scope.privatePaths.roots) {
+        const relative = path.relative(where.path, root).split(path.sep).join('/').replace(/([*?[\]{}!\\])/g, '\\$1')
+        if (relative && !relative.startsWith('../')) cli.push('-g', `!**/${relative}`, '-g', `!**/${relative}/**`)
+      }
       if (bool(args, 'caseSensitive') === false) cli.push('-i')
       if (bool(args, 'fixedStrings') === true) cli.push('-F')
       if (context > 0) cli.push('-C', String(context))
-      if (str(args, 'glob')) cli.push('-g', str(args, 'glob'))
       cli.push('--', args.pattern as string, ...targets)
       ctx.note('正在搜文件内容…')
       const r = await ctx.deps.exec(rg, cli, { signal: ctx.signal, timeoutMs: 60_000, maxBuffer: 32 * 1024 * 1024 })
@@ -1310,6 +1340,10 @@ export function createFilesFamily(options: { findRipgrep?: () => Promise<string 
           msg = JSON.parse(line)
         } catch {
           continue
+        }
+        if (msg.data?.path?.text) {
+          try { await requireAgentFileAccess(msg.data.path.text, scope.privatePaths) }
+          catch { current = null; pending = []; continue }
         }
         const lineNumber = msg.data?.line_number ?? 0
         const text = cut((msg.data?.lines?.text ?? '').replace(/\r?\n$/, ''))
@@ -1341,9 +1375,9 @@ export function createFilesFamily(options: { findRipgrep?: () => Promise<string 
         ...(r.code === 2 ? { warnings: r.stderr.trim().slice(0, 500) } : {}),
       })
     },
-  })
+  }),
 
-  const ocr = fileAction({
+  ocr: () => fileAction({
     name: 'fs.ocr',
     title: '识别图中文字',
     titleEn: 'Recognize text (OCR)',
@@ -1388,9 +1422,9 @@ export function createFilesFamily(options: { findRipgrep?: () => Promise<string 
         ...(textCut || linesCut ? { truncated: true } : {}),
       })
     },
-  })
+  }),
 
-  const tags = fileAction({
+  tags: () => fileAction({
     name: 'fs.tags',
     title: 'Finder 标签',
     titleEn: 'Finder tags',
@@ -1442,15 +1476,9 @@ export function createFilesFamily(options: { findRipgrep?: () => Promise<string 
       await reindex(ctx, await onlyFiles([where.path]))
       return ok({ path: where.path, tags: now })
     },
-  })
+  }),
 
-  /** 连上了的位置里带某个标签(或任何标签)的文件。 */
-  const taggedFiles = async (ctx: ActionRunContext, scope: Scope, name?: string) => {
-    const all = (await spotlight(ctx, scope.searchDirs(), name ? `kMDItemUserTags == "${mdq(name)}"cd` : 'kMDItemUserTags == "*"')).filter(scope.allowed)
-    return { files: all.slice(0, 5000), truncated: all.length > 5000 }
-  }
-
-  const registry = fileAction({
+  registry: () => fileAction({
     name: 'fs.tags_registry',
     title: '管理标签',
     titleEn: 'Manage tags',
@@ -1542,9 +1570,9 @@ export function createFilesFamily(options: { findRipgrep?: () => Promise<string 
       await reindex(ctx, await onlyFiles(changed))
       return ok({ ...(action === 'rename' ? { oldName: from, newName: to } : { name: from }), filesModified: changed.length, ...(errors.length > 0 ? { errors } : {}) })
     },
-  })
+  }),
 
-  const volumes = fileAction({
+  volumes: () => fileAction({
     name: 'fs.volumes.list',
     title: '列出磁盘',
     titleEn: 'List volumes',
@@ -1559,9 +1587,9 @@ export function createFilesFamily(options: { findRipgrep?: () => Promise<string 
       if (wanted && list.length === 0) return bad(`no volume is mounted at ${wanted}; mounted: ${r.volumes.map((v) => v.mountPoint).join(', ')}`)
       return ok({ total: list.length, volumes: list })
     },
-  })
+  }),
 
-  const xattr = fileAction({
+  xattr: () => fileAction({
     name: 'fs.xattr',
     title: '扩展属性',
     titleEn: 'Extended attributes',
@@ -1643,10 +1671,19 @@ export function createFilesFamily(options: { findRipgrep?: () => Promise<string 
       if (r.code !== 0) return failed(r)
       return ok({ path: where.path, name, ...(action === 'set' ? { value: args.value } : { deleted: true }) })
     },
-  })
+  }),
+}
 
+export function createFilesFamily(options: { findRipgrep?: () => Promise<string | null> } = {}): ActionFamily {
+  const findRipgrep = options.findRipgrep ?? defaultFindRipgrep
+  const actions = [
+    fileActions.list(), fileActions.read(), fileActions.write(), fileActions.patch(), fileActions.mkdir(),
+    fileActions.move(), fileActions.copy(), fileActions.trash(),
+    fileActions.stat(), fileActions.find(), fileActions.grep(findRipgrep), fileActions.ocr(),
+    fileActions.tags(), fileActions.registry(), fileActions.volumes(), fileActions.xattr(),
+  ]
   return {
     groups: [rootGroup('files.desktop'), rootGroup('files.documents'), rootGroup('files.downloads'), rootGroup('files.other')],
-    actions: [list, read, write, patch, mkdir, move, copy, trash, stat, find, grep, ocr, tags, registry, volumes, xattr],
+    actions,
   }
 }

@@ -14,10 +14,11 @@ import { createRequire } from 'node:module'
 // @@@2299 单一来源:bridge 的 external 清单——app 锚点 probe 逐个真 require,新增 external
 // 自动纳入生产路径探测。
 import { EMDASH_EXTERNAL } from '../apps/desktop/electron/sessionpage/sessionpage-main-build.mjs'
+import { workerFiles } from './build/product-build-entries.mts'
 import {
   assertPtySymbolOutput,
   readPtyGlobalSymbols,
-} from './native-addon-symbols.mjs'
+} from './build/native-addon-symbols.mjs'
 
 const [releaseDir, archListRaw] = process.argv.slice(2)
 if (!releaseDir || !archListRaw) {
@@ -57,7 +58,8 @@ const resourcesDir = process.argv[2]
 const expectedElectron = process.argv[3]
 const expectedArch = process.argv[4]
 const bridgeExternals = process.argv[5].split(',').filter(Boolean)
-// @@@probe-steps (#4357) — 同 scripts/verify-dev-native-probe.cjs:每步开始前往 stderr 报一行,
+const workerFiles = process.argv[6].split(',').filter(Boolean)
+// @@@probe-steps (#4357) — 同 scripts/build/verify-dev-native-probe.cjs:每步开始前往 stderr 报一行,
 // 不设墙钟预算;真挂住由最外层(job 的 timeout-minutes)收场,日志最后一行 step= 就是卡住的位置。
 let currentStep = 'start'
 function step(label, name) {
@@ -86,7 +88,7 @@ function probeNativePtyErrorBoundary(label, req) {
   } catch (error) {
     caught = error
   }
-  if (!caught || !String(caught.message || caught).includes('posix_spawnp failed')) {
+  if (!caught || !String(caught.message || caught).includes('posix_spawn failed')) {
     throw new Error(label + ': node-pty native error 未回到 JavaScript boundary')
   }
 }
@@ -124,7 +126,7 @@ async function probeAnchor(label, req) {
   // 于 node-pty 加载,复现生产主进程的 native-addon 顺序并锁住跨-addon symbol interposition 回归。
   step(label, 'load-watcher')
   const watcher = req('@parcel/watcher')
-  // @@@probe-watch-scope — 同 scripts/verify-dev-native-probe.cjs:订阅当场新建的空目录。
+  // @@@probe-watch-scope — 同 scripts/build/verify-dev-native-probe.cjs:订阅当场新建的空目录。
   // subscribe 恒为递归,拿 os.tmpdir() 当根会把「验 addon 能不能加载」变成「扫整个系统临时目录」,
   // 在 16 槽共享该目录的 CI 机上开销不设上限,是假红来源。空目录不减证明力,代价是常数。
   const watchRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'gugu-packaged-probe-'))
@@ -159,7 +161,7 @@ async function probeAnchor(label, req) {
   const resourcesReal = fs.realpathSync(resourcesDir)
   for (const spec of [
     '@agentclientprotocol/claude-agent-acp/dist/index.js',
-    // #7191 浏览器工具:browser-agent-mcp.ts 运行时 require('@playwright/mcp'),再从它的位置 require('playwright-core')。
+    // server 上 App 的后台页:extension-background.ts 运行时 resolve('@playwright/mcp'),再从它的位置 require('playwright-core')。
     '@playwright/mcp',
   ]) {
     let resolved
@@ -199,9 +201,9 @@ async function main() {
   const distElectron = path.join(resourcesDir, 'app', 'apps', 'desktop', 'dist-electron')
   const mainPath = path.join(distElectron, 'main.js')
   fs.accessSync(mainPath) // 主进程本体在真实 app/ 目录
-  // 任务页主进程 chunk、三个 fork worker 与用量页的 token 扫描线程(#6334)必须与 main.js 同目录真实存在
+  // 任务页主进程 chunk 与 worker-manifest.ts 里的每个 worker 必须与 main.js 同目录真实存在
   // (worker 按本 chunk 同目录解析,见 worker-manifest.ts)
-  for (const sibling of ['emdash-main-bridge.js', 'acp-runtime.js', 'agent-config-runtime.js', 'fs-watch-runtime.js', 'usage-token-scan.js']) {
+  for (const sibling of ['emdash-main-bridge.js', ...workerFiles]) {
     fs.accessSync(path.join(distElectron, sibling))
   }
   await probeAnchor('app-anchor', createRequire(mainPath))
@@ -231,7 +233,7 @@ try {
     }
     assertPtySymbolIsolation(appModulesDir, arch)
     let cmd = bin
-    let args = [probe, resourcesDir, electronPin, arch, EMDASH_EXTERNAL.join(',')]
+    let args = [probe, resourcesDir, electronPin, arch, EMDASH_EXTERNAL.join(','), workerFiles.join(',')]
     if (arch !== process.arch) {
       // 跨架构执行:先 fail-loud 验证翻译层(arm64 宿主验 x64 = Rosetta)可用,再显式 arch 前缀运行。
       try {

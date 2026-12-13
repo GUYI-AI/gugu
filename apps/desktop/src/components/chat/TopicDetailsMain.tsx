@@ -1,0 +1,112 @@
+import { useState, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+import { chatDisplayName } from '@gugu/core/shared/ui/chatModels'
+import type { ChatItem, NotificationLevel } from '@gugu/core/shared/types/chat'
+import { ChevronLeft, LogOut } from '@/lib/icons'
+import { chatService } from '@/lib/chat'
+import { rendererLogger } from '@/lib/log'
+import { messageForUser } from '@/lib/userFacingError'
+import { useChatStore } from '@/store/chatContext'
+import { useRoomCollab } from '../../hooks/useRoomCollab'
+import { DetailsGroupTitle, DetailsHero, DetailsPage, DetailsRow } from '../details/DetailsParts'
+import { Button } from '../ui/Button'
+import { ChatDetailsQuickActions } from './ChatDetailsQuickActions'
+import { ChatManagementActions, PhoneChatDetails } from './ChatManagementActions'
+import { GroupMembersBlock, GroupMembersRow } from './GroupInfoRows'
+import { TopicNameEdit } from './TopicNameEdit'
+import { groupRoleRevision, useGroupChatSettings } from './useGroupChatSettings'
+import { TopicMark } from './TopicMark'
+import { useUnifiedMembers } from './useUnifiedMembers'
+import { Button as ButtonPrimitive } from '@base-ui/react/button'
+
+/**
+ * 话题(第 16 版:点话题 = 换主会话)的「详情」:圆底消息图标 + 话题名(能改的人点了改)+来源对话;话题成员块(进话题成员页);
+ * 搜索聊天记录 / 文件 / 应用 / 回到来源对话;「聊天」一组;红色「退出话题」—— 和话题成员页里把自己移出是同一个动作(只是不再收通知,
+ * 来源群里照样看得见,所以 ❌ 从本地列表抹掉),没有群公告那一组。
+ */
+export function TopicDetailsMain({ chat, currentUserId, membersPage, onClose, onSetNotificationLevel, onTogglePinned }: {
+  chat: ChatItem
+  onClose?: () => void
+  /** The mobile list supplies its own back button. Only the desktop adds a 「‹ 详情」 row. */
+  membersPage: (back: () => void) => ReactNode
+  currentUserId: string | null
+  onSetNotificationLevel: (level: NotificationLevel) => Promise<void>
+  onTogglePinned: (pinned: boolean) => Promise<void>
+}) {
+  const { t } = useTranslation('messaging')
+  const sourceChatId = chat.source_chat_id ?? null
+  const { chats, identitiesById } = useChatStore('chats', 'identitiesById')
+  const source = sourceChatId ? chats.find((row) => row.id === sourceChatId) : undefined
+  const sourceName = source && chatDisplayName(source, identitiesById[source.peer_user_id ?? '']?.display_name)
+  const { snapshot, authorityRevision } = useRoomCollab(chat.id, 'topic', sourceChatId)
+  const { settings } = useGroupChatSettings(chat.id, snapshot ? groupRoleRevision(snapshot, currentUserId) : undefined, authorityRevision)
+  const [page, setPage] = useState<'main' | 'members'>('main')
+  const [confirmLeave, setConfirmLeave] = useState(false)
+  const [leaving, setLeaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const name = chat.name || t('topic.untitled')
+  const memberIds = useUnifiedMembers(snapshot).map((member) => member.id)
+  const total = snapshot ? snapshot.humans.length + snapshot.agents.length : null
+
+  if (page === 'members' && onClose) return membersPage(() => setPage('main'))
+  if (page === 'members') return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <ButtonPrimitive data-testid="topic-details-back" onClick={() => setPage('main')}
+        className="flex h-10 shrink-0 items-center gap-1 px-4 text-[length:var(--font-body)] text-[var(--muted-fg)] hover:text-[var(--fg)]">
+        <ChevronLeft className="size-4" />{t('conversationCard.details')}
+      </ButtonPrimitive>
+      {membersPage(() => setPage('main'))}
+    </div>
+  )
+
+  const leave = async () => {
+    if (!currentUserId || leaving) return
+    setLeaving(true)
+    setError(null)
+    try {
+      await chatService.removeGroupMember(chat.id, currentUserId)
+      setConfirmLeave(false)
+    } catch (err) {
+      rendererLogger('chat/topic-details').error({ error: err, chatId: chat.id }, 'leave topic failed')
+      setError(messageForUser(err))
+    } finally {
+      setLeaving(false)
+    }
+  }
+
+  const hero = (
+    <DetailsHero
+      avatar={<TopicMark size={64} glyph={30} />}
+      name={<TopicNameEdit hero chatId={chat.id} name={name} canEdit={settings?.can_manage === true} />}
+      sub={sourceName ? t(source?.kind === 'dm' ? 'groupDetails.directTopicSource' : 'groupDetails.topicSource', { name: sourceName }) : null}
+    />
+  )
+  const members = { topic: chat, chatId: chat.id, settings, memberIds, total, onOpen: () => setPage('members') }
+  const exit = <>
+    {confirmLeave ? (
+      <div className="mt-2 px-1">
+        <p className="mb-2 text-[length:var(--font-body)] text-[var(--text-secondary)]">{t('topic.leaveHint')}</p>
+        <div className="flex gap-2">
+          <Button variant="danger" size="sm" disabled={leaving} className="flex-1" onClick={() => { void leave() }}>{t('topic.leave')}</Button>
+          <Button variant="secondary" size="sm" disabled={leaving} className="flex-1" onClick={() => setConfirmLeave(false)}>{t('common.cancel')}</Button>
+        </div>
+      </div>
+    ) : currentUserId ? <DetailsRow icon={<LogOut />} label={t('topic.leave')} testId="topic-details-leave" danger onClick={() => setConfirmLeave(true)} /> : null}
+    {error ? <div role="alert" className="px-1 pt-2 text-[length:var(--font-caption)] text-[var(--danger-fg)]">{error}</div> : null}
+  </>
+  const actions = { activeChat: chat, onSetNotificationLevel, onTogglePinned }
+  if (onClose) return <PhoneChatDetails {...actions} onClose={onClose} footer={exit}>
+    {hero}
+    <GroupMembersRow {...members} />
+  </PhoneChatDetails>
+  return (
+    <DetailsPage testId="topic-details">
+      {hero}
+      <GroupMembersBlock {...members} people={null} agents={null} />
+      <ChatDetailsQuickActions chatId={chat.id} kind={chat.kind} sourceChatId={sourceChatId ?? undefined} sourceKind={source?.kind} />
+      <DetailsGroupTitle>{t('group.settings.sectionChat')}</DetailsGroupTitle>
+      <ChatManagementActions {...actions} appearance="details" />
+      {exit}
+    </DetailsPage>
+  )
+}

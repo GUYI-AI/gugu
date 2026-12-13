@@ -5,7 +5,7 @@ import { hasRecordedAnswers, serializePayload, toolOutputText } from '../../acp/
 
 export type RecordContentBlock = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string };
 
-import { RECORD_KEY_BOUNDARY_SUFFIX, type RecordBoundary, type RecordEntry } from '../contract';
+import { RECORD_KEY_BOUNDARY_SUFFIX, type RecordBoundary, type RecordEntry, type RecordLineageNode } from '../contract';
 
 /**
  * 各家记录源共用的小件：可见性出口、轮询节拍、JSON 收敛、逐行解析与分批、边界条、工具调用。
@@ -22,6 +22,12 @@ import { RECORD_KEY_BOUNDARY_SUFFIX, type RecordBoundary, type RecordEntry } fro
 export type RecordSourceWarn = (message: string, detail?: Record<string, unknown>) => void;
 
 export type SessionRecordSourceOptions = {
+  /** The record source owns an event driver; TailReader must not start a watcher or polling timer. */
+  tailDriver?: 'external';
+  /** A bounded historical read; compressed archives are never followed as live files. */
+  readMode?: 'snapshot';
+  /** The parent's primary-file UUID chain. A fork snapshot emits only after its proven common prefix. */
+  parentLineage?: readonly RecordLineageNode[];
   /**
    * 轮询间隔（ms）。
    *
@@ -33,9 +39,11 @@ export type SessionRecordSourceOptions = {
   warn?: RecordSourceWarn;
 };
 
-export const DEFAULT_POLL_INTERVAL_MS = 500;
+const DEFAULT_POLL_INTERVAL_MS = 500;
 
+/** How often a source polls its record (`pollIntervalMs`); 0 when the host drives the tail. */
 export function pollInterval(options: SessionRecordSourceOptions | undefined): number {
+  if (options?.tailDriver === 'external') return 0;
   const value = options?.pollIntervalMs;
   return typeof value === 'number' && value > 0 ? value : DEFAULT_POLL_INTERVAL_MS;
 }
@@ -50,7 +58,7 @@ export function warnOf(options: SessionRecordSourceOptions | undefined): RecordS
  * 时间线会经 Realtime 广播到手机：一个循环引用或一个 undefined
  * 不是「显示得难看一点」，是那一帧整个发不出去。宁可在这里把不认识的东西变成 null。
  */
-export function toJsonValue(value: unknown): unknown {
+function toJsonValue(value: unknown): unknown {
   if (value === null) return null;
   switch (typeof value) {
     case 'string':
@@ -97,7 +105,7 @@ export function parseJson(text: string): Record<string, unknown> | null {
  * 一批 JSONL 行逐行解析成对象交给 `visit`。解析不出对象、或 `visit` 回 false(形状不对)的算坏行，
  * 这一批读完 warn 一次 —— 坏行不进时间线，也不静默:「解析器坏了」和「agent 没说话」要分得开。
  */
-export function forEachJsonLine(
+function forEachJsonLine(
   lines: string[],
   name: string,
   warn: RecordSourceWarn,
@@ -124,7 +132,7 @@ export function emitJsonLines(
   warn: RecordSourceWarn,
   sink: (entries: RecordEntry[]) => void,
   decode: (record: Record<string, unknown>) => RecordEntry[] | null,
-  annotate?: (entries: RecordEntry[], index: number) => void
+  annotate?: (entries: RecordEntry[], index: number) => void,
 ): void {
   let batch: RecordEntry[] = [];
   forEachJsonLine(lines, name, warn, (record, index) => {
@@ -154,12 +162,33 @@ export class SessionRecordNotFoundError extends Error {
   }
 }
 
+/** The record is not written yet: its file is nowhere, or there with its first line still being written. */
+export class SessionRecordNotWrittenError extends SessionRecordNotFoundError {}
+
+export class SessionRecordForkDivergedError extends Error {
+  constructor() {
+    super('Fork history has no provable common UUID prefix');
+    this.name = 'SessionRecordForkDivergedError';
+  }
+}
+
 /**
  * 一条边界记录。`key` 是这一家给收尾那条记录的身份键(`<家>:<id>`),边界条在它后面挂固定后缀 ——
  * 与内容块的 `#<下标>` 不会撞，重读同一份记录得到同一个键。
  */
 export function boundaryEntry(key: string, at: number | undefined, boundary: RecordBoundary): RecordEntry {
   return { key: `${key}${RECORD_KEY_BOUNDARY_SUFFIX}`, ...(at !== undefined ? { at } : {}), boundary };
+}
+
+/**
+ * A turn the harness recorded as failed, with what its record kept the failing side saying (`detail`, word for word)
+ * and the HTTP status recorded beside it. The timeline reads both with the same parser as a live failure
+ * (`upstreamSaid`), so a rebuilt turn says why it failed just as the live one did.
+ */
+export function failedBoundary(said: unknown, status?: unknown): Extract<RecordBoundary, { kind: 'turn_failed' }> {
+  const detail = typeof said === 'string' && said.trim() ? said : undefined;
+  const code = typeof status === 'number' && Number.isInteger(status) ? status : undefined;
+  return { kind: 'turn_failed', ...(detail ? { detail } : {}), ...(code !== undefined ? { status: code } : {}) };
 }
 
 /**
@@ -181,11 +210,14 @@ export function messageEvent(role: 'user' | 'assistant', block: RecordContentBlo
     : { kind: 'ignored' };
 }
 
-/** Native tool invocation, with no intermediate protocol object. */
+/**
+ * Native tool invocation, with no intermediate protocol object. A display title (Copilot's `toolTitle`) keeps the tool's
+ * own name beside it as `toolName`, the way live ingress keeps it: the name is what says whose tool it is.
+ */
 export function toolCallStart(toolCallId: string, name: string, kind: string, input: unknown, title = name): Extract<NormalizedEvent, { kind: 'tool_call' }> {
   const rawInput = serializePayload(toJsonValue(input));
   return {
-    kind: 'tool_call', toolCallId, title, toolKind: kind, status: 'in_progress',
+    kind: 'tool_call', toolCallId, title, ...(title !== name ? { toolName: name } : {}), toolKind: kind, status: 'in_progress',
     parentToolCallId: null, locations: [],
     ...(rawInput !== undefined ? { rawInput } : {}),
   };

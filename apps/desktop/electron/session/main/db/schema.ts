@@ -1,4 +1,5 @@
-import { isNotNull, sql } from 'drizzle-orm';
+import { isNotNull, isNull, sql } from 'drizzle-orm';
+import type { CanonicalPath } from '@gugu/session-shared/canonical-path';
 import {
   index,
   integer,
@@ -16,10 +17,76 @@ import {
 } from '@shared/core/automations/config';
 import { sessionConfig } from '@shared/core/sessions/session-config';
 import { linkedIssue } from '@shared/core/linked-issue';
-import { providerAccountMeta } from '@shared/core/provider-accounts/provider-account-meta';
+import { providerAccountMeta } from '@main/core/provider-accounts/provider-account-meta';
 import type { TerminalShellId } from '@shared/core/terminals/terminal-settings';
 import { workspaceConfig } from '@shared/core/workspaces/workspace-config';
-import { workspaceProviderData } from '@shared/core/workspaces/workspace-provider-data';
+import { workspaceProviderData } from '@main/core/workspaces/workspace-provider-data';
+import type { Hold } from '@gugu/core/local/session-life/types';
+
+/** Durable local IM rows. Their original body is never part of the disposable search schema. */
+export const imMessages = sqliteTable('im_messages', {
+  rowid: integer('rowid').primaryKey(),
+  accountId: text('account_id').notNull(),
+  id: text('id').notNull(),
+  chatId: text('chat_id').notNull(),
+  threadRootId: text('thread_root_id'),
+  seq: integer('seq').notNull(),
+  senderUserId: text('sender_user_id'),
+  createdAt: text('created_at').notNull(),
+  contentType: text('content_type').notNull(),
+  content: text('content'),
+  isWhisper: integer('is_whisper').notNull(),
+  toUserIds: text('to_user_ids').notNull(),
+  fileItemId: text('file_item_id'),
+  rest: text('rest').notNull(),
+}, table => ({
+  key: uniqueIndex('im_messages_account_id').on(table.accountId, table.id),
+  stream: index('im_messages_stream').on(table.accountId, table.chatId, table.threadRootId, table.seq),
+}));
+
+/** Permanent native deletion fence; ordinary cache clearing never removes it. */
+export const imMessageRetiredAccounts = sqliteTable('im_message_retired_accounts', {
+  accountId: text('account_id').primaryKey().notNull(),
+});
+
+/** Which group a topic is under and the view a conversation's rows are of, topics I hold no seat in included. */
+export const imMessageChats = sqliteTable('im_message_chats', {
+  accountId: text('account_id').notNull(),
+  chatId: text('chat_id').notNull(),
+  sourceChatId: text('source_chat_id'),
+  viewV: integer('view_v'),
+}, table => ({
+  key: primaryKey({ columns: [table.accountId, table.chatId] }),
+  source: index('im_message_chats_source').on(table.accountId, table.sourceChatId),
+}));
+
+/** Empty message_id is an authoritative conversation departure; other rows are actual message deletions. */
+export const imMessageTombstones = sqliteTable('im_message_tombstones', {
+  accountId: text('account_id').notNull(),
+  chatId: text('chat_id').notNull(),
+  messageId: text('message_id').notNull(),
+}, table => ({ key: primaryKey({ columns: [table.accountId, table.chatId, table.messageId] }) }));
+
+/** Complete visible sequence intervals, each as of the conversation's event number `ev` it was read at; missing ranges always require a network read. */
+export const imMessageRanges = sqliteTable('im_message_ranges', {
+  accountId: text('account_id').notNull(),
+  chatId: text('chat_id').notNull(),
+  threadRootId: text('thread_root_id').notNull().default(''),
+  fromSeq: integer('from_seq').notNull(),
+  toSeq: integer('to_seq').notNull(),
+  ev: integer('ev').notNull(),
+}, table => ({ key: primaryKey({ columns: [table.accountId, table.chatId, table.threadRootId, table.fromSeq] }) }));
+
+/** What only this account sees about a message (which of my agents sent it), by message id; folded onto the row when read. */
+export const imMessageOverlays = sqliteTable('im_message_overlays', {
+  accountId: text('account_id').notNull(),
+  chatId: text('chat_id').notNull(),
+  messageId: text('message_id').notNull(),
+  agentSender: text('agent_sender').notNull(),
+}, table => ({
+  key: primaryKey({ columns: [table.accountId, table.messageId] }),
+  chat: index('im_message_overlays_chat').on(table.accountId, table.chatId),
+}));
 
 export const activityEvents = sqliteTable('activity_events', {
   seq: integer('seq').primaryKey({ autoIncrement: true }),
@@ -80,7 +147,8 @@ export const projects = sqliteTable(
   {
     id: text('id').primaryKey(),
     name: text('name').notNull(),
-    path: text('path').notNull(),
+    /** In its one spelling on this machine (`@@@canonical-path`): written only as `canonicalPath` made it. */
+    path: text('path').notNull().$type<CanonicalPath>(),
     workspaceProvider: text('workspace_provider').notNull().default('local'), // 'local' | 'ssh'
     baseRef: text('base_ref'),
     // gugu #2358: 非 git 项目标记。base_ref 自 0000 起就 nullable + 读路径 `?? 'main'` 兜底
@@ -95,6 +163,8 @@ export const projects = sqliteTable(
     repositoryWorkspaceId: text('repository_workspace_id'),
     /** The root workspace remains available to historical sessions after its folder is detached. */
     rootFolderDetached: integer('root_folder_detached', { mode: 'boolean' }).notNull().default(false),
+    /** Project removal hides its directory memberships without discarding them. */
+    archivedAt: text('archived_at'),
     /** #609: 'project' = the person created or opened it; 'workspace' = a directory the app keeps for its own needs. */
     kind: text('kind').$type<'project' | 'workspace'>().notNull().default('project'),
     createdAt: text('created_at')
@@ -168,7 +238,8 @@ export const workspaces = sqliteTable(
       onDelete: 'set null',
     }),
     data: versionedJsonColumn(workspaceProviderData)('data'),
-    path: text('path'),
+    /** In its one spelling on this machine (`@@@canonical-path`): written only as `canonicalPath` made it. */
+    path: text('path').$type<CanonicalPath>(),
     config: versionedJsonColumn(workspaceConfig)('config'),
     branchName: text('branch_name'),
     linesAdded: integer('lines_added'),
@@ -326,14 +397,15 @@ export const automations = sqliteTable(
     deletedAt: integer('deleted_at'),
     /**
      * #7221 非空 = agent 给自己排的:到点把 prompt 送回这条会话,不新开会话。
-     * No FK cascade: true deletion uses the automation service's run cleanup/barrier; list load repairs older orphans.
+     * No FK cascade: permanently deleting the session deletes these first, through the automation service's run cleanup/barrier.
      * Archiving retains this identity and its schedule so Restore can show it again.
      */
     agentSessionId: text('agent_session_id'),
   },
   (table) => ({
     projectIdIdx: index('idx_automations_project_id').on(table.projectId),
-    agentSessionIdx: index('idx_automations_agent_session_id').on(table.agentSessionId),
+    // With deleted_at the scheduler's per-minute "which sessions have live schedules" read stays inside the index.
+    agentSessionIdx: index('idx_automations_agent_session_deleted').on(table.agentSessionId, table.deletedAt),
   })
 );
 
@@ -386,9 +458,11 @@ export const sessions = sqliteTable(
     projectId: text('project_id')
       .notNull()
       .references(() => projects.id, { onDelete: 'cascade' }),
-    title: text('title').notNull(),
+    /** Read only by the previous release after a rollback (0043 @@@rollback-title); dropped next release. */
+    legacyTitle: text('title').notNull().default(''),
     provider: text('provider'),
     config: versionedJsonColumn(sessionConfig)('config'),
+    lifeHold: text('life_hold', { mode: 'json' }).$type<Hold | null>(),
     createdAt: text('created_at')
       .notNull()
       .default(sql`CURRENT_TIMESTAMP`),
@@ -405,6 +479,9 @@ export const sessions = sqliteTable(
     // spec session-page: any conversation can be pinned; pinned rows leave their state group
     // and gather in the sidebar's Pinned section.
     isPinned: integer('is_pinned').notNull().default(0),
+    // #2548 固定到左侧栏: a top-level session whose agent lives in a group or project also gets its own row
+    // in the desktop left list. Independent of isPinned, which only orders a session within its own list.
+    isPinnedToSidebar: integer('is_pinned_to_sidebar').notNull().default(0),
     parentSessionId: text('parent_session_id').references(
       (): AnySQLiteColumn => sessions.id,
       { onDelete: 'set null' }
@@ -437,6 +514,11 @@ export const sessions = sqliteTable(
     }),
   },
   (table) => ({
+    // Visibility is asked of this column alone (see archivedAt); live sessions are a small slice of the table. The id
+    // makes it covering: the archival inventory reads every session's id and archivedAt without the rows' config pages.
+    archivedAtIdx: index('idx_sessions_archived_at_id').on(table.archivedAt, table.id),
+    // The run-interval reconcile asks every minute which sessions are working; few are, so it reads only those rows.
+    agentStatusIdx: index('idx_sessions_agent_status').on(table.agentStatus),
     workspaceIdIdx: index('idx_sessions_workspace_id').on(table.workspaceId),
     parentSessionIdIdx: index('idx_sessions_parent_session_id').on(
       table.parentSessionId
@@ -495,47 +577,30 @@ export const messages = sqliteTable(
   })
 );
 
-/**
- * 会话历史的落盘（#5381）。一条已提交的回合一行，`data` 是那一回合的结构化条目
- * （消息 / 思考 / 工具调用），不是渲染好的文本。
- *
- * **为什么必须自己存**：从前会话页不存对话内容，历史唯一来源是恢复时的 ACP `session/load`
- * 重放。而重放完不完整取决于 provider —— 实测 `claude-agent-acp` 在上下文压缩之后只重放最后一次
- * 压缩边界之后的部分（6177 行的会话只推回 46 条），压缩前的消息就永久离开了界面。用户视角是
- * 「我重启了，我消息也丢了」，而这段对话在 agent 侧其实还在。把「用户会不会丢历史」交给
- * 二十多家 provider 各自决定，方向就是错的。
- *
- * **`seq` 由主进程分配，不复用运行时那份**。运行时的回合序号是「在当前这条 cell 里的位置」，
- * 重开会话后它从 0 重数——而重放只包含压缩后的一段，于是新回合的序号会与库里已有的撞号。
- * 写入时取 `max(seq)+1`，序即到达序。
- */
-export const sessionTurns = sqliteTable(
-  'session_turns',
-  {
-    /** `${conversationId}:${seq}` —— 一条会话内唯一，天然幂等。 */
-    id: text('id').primaryKey(),
-    sessionId: text('session_id')
-      .notNull()
-      .references(() => sessions.id, { onDelete: 'cascade' }),
-    /** 主进程分配的到达序，一条会话内单调递增。 */
-    seq: integer('seq').notNull(),
-    /** 运行时那侧的回合 id，仅作诊断与追溯用，❌ 不做跨重启的对齐键。 */
-    turnId: text('turn_id').notNull(),
-    /** 该回合的结构化条目，JSON。 */
-    data: text('data').notNull(),
-    createdAt: text('created_at')
-      .notNull()
-      .default(sql`CURRENT_TIMESTAMP`),
-  },
-  (table) => ({
-    sessionSeqIdx: index('idx_session_turns_session_seq').on(
-      table.sessionId,
-      table.seq
-    ),
-  })
-);
+export const sessionPending = sqliteTable('session_pending', {
+  seq: integer('seq').primaryKey({ autoIncrement: true }),
+  sessionId: text('session_id').notNull().references(() => sessions.id, { onDelete: 'cascade' }),
+  messageId: text('message_id').notNull().references(() => messages.id, { onDelete: 'cascade' }),
+  kind: text('kind', { enum: ['ordinary', 'session-direct', 'inbox-batch'] }).notNull(),
+  state: text('state', { enum: ['queued', 'dispatching', 'accepted', 'failed', 'unknown'] }).notNull(),
+  attempt: integer('attempt'),
+  nativeReceiptId: text('native_receipt_id'),
+  /**
+   * JSON SerializedError, two meanings by state (one fact per row, never both):
+   * - failed: why the row failed (final, reported to its sources);
+   * - queued / dispatching: the row lost its channel once before admission (#552) and was put back; a second loss fails it.
+   */
+  failure: text('failure'),
+  enqueuedAt: text('enqueued_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  settledAt: text('settled_at'),
+}, table => ({ message: uniqueIndex('idx_session_pending_message').on(table.sessionId, table.messageId),
+  queue: index('idx_session_pending_queue').on(table.sessionId, table.state, table.seq) }));
 
-export type SessionTurnRow = typeof sessionTurns.$inferSelect;
+export const sessionPendingSource = sqliteTable('session_pending_source', {
+  seq: integer('seq').notNull().references(() => sessionPending.seq, { onDelete: 'cascade' }),
+  sessionId: text('session_id').notNull(),
+  sourceMessageId: text('source_message_id').notNull(),
+}, table => ({ source: uniqueIndex('idx_session_pending_source_identity').on(table.sessionId, table.sourceMessageId) }));
 
 /**
  * #6334 用量页:一条会话「在干活」(working / needs_user)的一段时间一行,时间是 epoch 毫秒。
@@ -558,6 +623,8 @@ export const sessionRunIntervals = sqliteTable(
       table.sessionId,
       table.endedAt
     ),
+    // The reconcile reads the open intervals every minute; closed ones pile up forever, so index only the open few.
+    openIdx: index('idx_session_run_intervals_open').on(table.endedAt).where(isNull(table.endedAt)),
   })
 );
 
@@ -593,58 +660,6 @@ export const usageTokenFileCache = sqliteTable('usage_token_file_cache', {
   providerSessionId: text('provider_session_id').notNull(),
   data: text('data').notNull(),
 });
-
-/**
- * 输入框里拖/粘进来的附件(#5269)。
- *
- * **字节存一份在我们自己的地盘,❌ 不靠放宽某道访问边界去够别人的地盘。** 从前这些文件落在
- * `$TMPDIR/gugu-dropped-blobs`,消息里那条 mention 就长期指着一个临时文件:退出即清、24 小时
- * 扫一遍,于是历史消息里的附件迟早点不开;而临时目录又在 home 之外,连点开那一下都要给
- * `openPath` 的 home jail 开口子。落进 `<userData>/task-attachments/<会话 id>/` 两件事一起没了。
- * (目录名 `task-attachments` 是磁盘路径,不随概念改名;库里只认 `stored_path`,不按目录名猜归属。)
- *
- * `origin` 分两种,决定这一行**拥不拥有**盘上那个文件:
- * - `copy`      —— 粘贴/剪贴板/长文本收成的 .txt:除了我们没人存着这些字节,所以我们存一份,
- *                  文件归这一行所有,会话删了跟着删。
- * - `reference` —— 用户从访达拖进来的、他自己盘上的文件:那是他的东西,记一条指向就够,
- *                  ❌ 不拷贝(他可能正想让 agent 就地改它,拷贝反而给错了对象)。
- *
- * ⚠️ 行由 FK cascade 连坐删,但**盘上的文件不会跟着走** —— 删会话时要按行的 `stored_path` 显式删文件。
- */
-export const sessionAttachments = sqliteTable(
-  'session_attachments',
-  {
-    id: text('id').primaryKey(),
-    sessionId: text('session_id')
-      .notNull()
-      .references(() => sessions.id, { onDelete: 'cascade' }),
-    /** 用户读的那个名字 —— ❌ 不是盘上的文件名(那个带 uuid)。 */
-    name: text('name').notNull(),
-    mimeType: text('mime_type'),
-    size: integer('size').notNull(),
-    /**
-     * 绝对路径。新行恒指向**我们自己那一份**;`origin='reference'` 的历史行指向用户的文件
-     * (那种行不再产生,见 0028)。
-     */
-    storedPath: text('stored_path').notNull(),
-    /**
-     * 用户自己盘上那个文件在哪(拖进来的才有;粘贴的没有,为 NULL)。
-     *
-     * 它与 `stored_path` 分工明确,❌ 别合并:**发给 agent 的 mention 用 `original_path`**
-     * —— 用户拖一个文件进来往往是想让 agent 就地改它,指向副本就改错了对象;
-     * **消息里的显示与点开用 `stored_path`** —— 副本在 userData 里,永远在、永远够得着,
-     * 而原路径依赖两件我们管不了的事(文件还在不在、在不在 home 里,home 之外 openPath 直接判死)。
-     */
-    originalPath: text('original_path'),
-    origin: text('origin').notNull().$type<'copy' | 'reference'>(),
-    createdAt: text('created_at')
-      .notNull()
-      .default(sql`CURRENT_TIMESTAMP`),
-  },
-  (table) => ({
-    sessionIdIdx: index('idx_session_attachments_session_id').on(table.sessionId),
-  })
-);
 
 export const editorBuffers = sqliteTable(
   'editor_buffers',

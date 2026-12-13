@@ -10,7 +10,6 @@ import { viewStateCache } from '@renderer/lib/stores/view-state-cache';
 import type { Session } from '@shared/core/sessions/sessions';
 import {
   sessionChangedChannel,
-  sessionDeletedChannel,
 } from '@shared/core/sessions/sessionEvents';
 import type { Terminal } from '@shared/core/terminals/terminals';
 import type { SessionViewSnapshot } from '@shared/view-state';
@@ -37,10 +36,6 @@ vi.mock('@renderer/features/sessions/diff-view/diff-tab-item', () => ({
   DiffTabBarItemDragPreview: () => null,
   diffGroupSuffix: (group: string) => `(${group})`,
 }));
-vi.mock('@renderer/features/sessions/session-title-utils', () => ({
-  formatSessionTitleForDisplay: (_providerId: unknown, title: unknown) =>
-    (title as string) ?? 'Conversation',
-}));
 
 // ACP imports chat-ui which calls document.createElement at module load time.
 // Stub out the entire chat-store chain to avoid the DOM dependency in node tests.
@@ -56,6 +51,10 @@ vi.mock('@renderer/features/sessions/acp/acp-chat-panel', () => ({
 }));
 
 // Logger uses window.electronAPI which doesn't exist in the node test environment.
+// The person leaves the session view the moment its archive arrives (leave-session-view decides where to).
+const leaveSessionView = vi.hoisted(() => vi.fn());
+vi.mock('@renderer/features/sessions/leave-session-view', () => ({ leaveSessionView }));
+
 vi.mock('@renderer/utils/logger', () => ({
   log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
@@ -101,13 +100,14 @@ vi.mock('@renderer/lib/ipc', () => {
 
 type FakeTerminalManager = TerminalManagerStore & {
   isLoaded: boolean;
-  createDefaultTerminal: ReturnType<typeof vi.fn>;
+  deleteTerminal: ReturnType<typeof vi.fn>;
 };
 
 class FakeTerminalManagerStore {
   terminals = observable.map<string, TerminalStore>();
+  sessions = new Map<string, never>();
   isLoaded: boolean;
-  createDefaultTerminal = vi.fn().mockResolvedValue(undefined);
+  deleteTerminal = vi.fn().mockResolvedValue(undefined);
   dispose = vi.fn();
 
   constructor({ terminalIds, isLoaded }: { terminalIds: string[]; isLoaded: boolean }) {
@@ -219,17 +219,12 @@ afterEach(() => {
   terminalRegistryEntries().delete('conversation-1');
   workspaceRegistry.release('project-1', 'workspace-1');
   // Clear cache keys written by SessionTabViewPersistor so tests don't pollute each other.
-  viewStateCache.delete('session:conversation-1:tabs');
-  viewStateCache.delete('session:session-persistor:tabs');
+  viewStateCache.write('session:conversation-1:tabs', undefined);
+  viewStateCache.write('session:session-persistor:tabs', undefined);
 });
 
 describe('WorkspaceViewModel terminal drawer snapshot', () => {
-  /**
-   * spec session-graph「归档后收拾现场与删除同一条规则」:归档也让这一行离开会话列表,它的 tab 同样不能
-   * 留在聊天栏里。2026-09-11 产品面实测到的正是漏了这一条 —— 归档掉父会话后聊天栏落到空态,而同 task 里
-   * 那条子会话还活着。判据:两个动词各自的事件都必须走到**同一个**收拾动作上。
-   */
-  it('归档事件与删除事件走同一个收拾动作,且只认这条会话自己的行', () => {
+  it('归档只收起当前任务的页签,其它字段与其它任务不受影响', () => {
     vi.mocked(events.on).mockClear();
     const viewModel = makeViewModel();
     const pick = (channel: unknown) =>
@@ -238,9 +233,7 @@ describe('WorkspaceViewModel terminal drawer snapshot', () => {
         .mock.calls.filter(([c]) => c === channel)
         .at(-1)?.[1] as ((payload: unknown) => void) | undefined;
 
-    const deletedListener = pick(sessionDeletedChannel);
     const changedListener = pick(sessionChangedChannel);
-    expect(deletedListener).toBeTypeOf('function');
     // 阳控:归档那一条监听真的注册了 —— 没注册的话下面的「不抛」什么都不证明。
     expect(changedListener).toBeTypeOf('function');
 
@@ -255,8 +248,12 @@ describe('WorkspaceViewModel terminal drawer snapshot', () => {
       changes: { archivedAt: '2026-09-11 01:00:00' },
     });
     expect(retire).toHaveBeenCalledWith('conversation-1');
+    // The same event takes the person off the view, in the same turn: no frame of the session's blank block
+    // while the archive call is still finishing (removing the agent from groups and contacts).
+    expect(leaveSessionView).toHaveBeenCalledWith('conversation-1');
 
     retire.mockClear();
+    leaveSessionView.mockClear();
     // 阴控 ①:别的字段变化不收拾现场(那一行还在列表里)。
     changedListener?.({
       sessionId: 'conversation-1',
@@ -264,6 +261,7 @@ describe('WorkspaceViewModel terminal drawer snapshot', () => {
       changes: { title: 'renamed' },
     });
     expect(retire).not.toHaveBeenCalled();
+    expect(leaveSessionView).not.toHaveBeenCalled();
 
     // 阴控 ②:别的会话的归档与这个 view model 无关。
     changedListener?.({
@@ -272,112 +270,28 @@ describe('WorkspaceViewModel terminal drawer snapshot', () => {
       changes: { archivedAt: '2026-09-11 01:00:00' },
     });
     expect(retire).not.toHaveBeenCalled();
-
-    // 删除那一条走的是同一个动作 —— 一处收拾,两个动词。
-    deletedListener?.({ sessionId: 'conversation-1', projectId: 'project-1' });
-    expect(retire).toHaveBeenCalledWith('conversation-1');
+    expect(leaveSessionView).not.toHaveBeenCalled();
 
     retire.mockRestore();
     viewModel.dispose();
   });
+});
 
-  it('persists and restores the active terminal drawer item', () => {
-    const source = makeViewModel();
-    source.setTerminalDrawerActiveItem({ kind: 'script', id: 'script-lifecycle-run' });
-
-    const restored = makeViewModel();
-    restored.restoreSnapshot(source.snapshot);
-
-    expect(restored.terminalDrawerActiveItem).toEqual({
-      kind: 'script',
-      id: 'script-lifecycle-run',
-    });
-
-    source.dispose();
-    restored.dispose();
-  });
-
-  it.each([
-    {
-      label: 'leaves a stale empty drawer open while terminal records load',
-      terminalIds: ['terminal-1'],
-      loaded: false,
-      restoredTabs: [],
-      loadAfterRestore: true,
-      removeAfterRestore: false,
-      closesDrawer: false,
-    },
-    {
-      label: 'closes a restored empty drawer after loaded state',
-      terminalIds: [],
-      loaded: true,
-      restoredTabs: [],
-      loadAfterRestore: false,
-      removeAfterRestore: false,
-      closesDrawer: true,
-    },
-    {
-      label: 'closes a restored empty drawer when loading finishes',
-      terminalIds: [],
-      loaded: false,
-      restoredTabs: [],
-      loadAfterRestore: true,
-      removeAfterRestore: false,
-      closesDrawer: true,
-    },
-    {
-      label: 'closes after the last terminal is removed',
-      terminalIds: ['terminal-1'],
-      loaded: true,
-      restoredTabs: ['terminal-1'],
-      loadAfterRestore: false,
-      removeAfterRestore: true,
-      closesDrawer: true,
-    },
-  ])('terminal drawer: $label', async ({
-    terminalIds,
-    loaded,
-    restoredTabs,
-    loadAfterRestore,
-    removeAfterRestore,
-    closesDrawer,
-  }) => {
-    const terminals = makeTerminalManager({ terminalIds, isLoaded: loaded });
+describe('WorkspaceViewModel terminals without a tab', () => {
+  it('ends them once the list has loaded, and keeps the ones a tab still shows', async () => {
+    const terminals = makeTerminalManager({ terminalIds: ['kept', 'orphan'], isLoaded: false });
     terminalRegistryEntries().set('conversation-1', terminals);
-    workspaceRegistry.acquire(
-      'project-1',
-      'workspace-1',
-      '/tmp/emdash-test-workspace',
-      { settings: {} } as never
-    );
-
+    workspaceRegistry.acquire('project-1', 'workspace-1', '/tmp/emdash-test-workspace', { settings: {} } as never);
     const viewModel = makeProvisionedViewModel();
-    viewModel.restoreSnapshot({
-      focusedRegion: 'bottom',
-      isTerminalDrawerOpen: true,
-      terminals: { tabOrder: restoredTabs, activeTabId: restoredTabs[0] },
-    });
+    viewModel.paneLayout.open('terminal', { terminalId: 'kept' }, { from: null, intent: 'newTab' });
     viewModel.initialize();
+    expect(terminals.deleteTerminal).not.toHaveBeenCalled();
 
-    if (loadAfterRestore) {
-      runInAction(() => {
-        terminals.isLoaded = true;
-      });
-    }
-    if (removeAfterRestore) {
-      runInAction(() => {
-        terminals.terminals.delete('terminal-1');
-      });
-    }
-    await Promise.resolve();
+    runInAction(() => {
+      terminals.isLoaded = true;
+    });
 
-    expect(terminals.createDefaultTerminal).not.toHaveBeenCalled();
-    expect(viewModel.isTerminalDrawerOpen).toBe(closesDrawer ? false : true);
-    if (closesDrawer) {
-      expect(viewModel.focusedRegion).toBe('main');
-      expect(viewModel.terminalDrawerActiveItem).toBeUndefined();
-    }
-
+    expect(terminals.deleteTerminal).toHaveBeenCalledExactlyOnceWith('orphan');
     viewModel.dispose();
   });
 });
@@ -405,6 +319,41 @@ describe('WorkspaceViewModel default conversation tab', () => {
 
     expect(sessionTabIds(viewModel)).toEqual(['conversation-1']);
     expect(hydrateSession).toHaveBeenCalledTimes(1);
+
+    viewModel.dispose();
+  });
+
+  // A session this page created is drawn from the send (@@@creation-before-the-host): its conversation is there at once,
+  // ❌ an empty tab picker until the host has prepared it. Its conversation opens nothing on the host until then.
+  it('opens the conversation of a session this page created at its birth, before provision', async () => {
+    // As createSession does it: the page store (and so its view model) first, then its conversations, in one action.
+    let viewModel!: WorkspaceViewModel;
+    runInAction(() => {
+      viewModel = new WorkspaceViewModel({
+        data: makeSession({ workspaceId: 'workspace-1' }), state: 'unregistered', phase: 'creating', bornHere: true,
+      } as unknown as SessionPageStore);
+      sessionRegistry.acquire('conversation-1', 'project-1', [makeSession()]);
+    });
+
+    expect(sessionTabIds(viewModel)).toEqual(['conversation-1']);
+
+    viewModel.dispose();
+  });
+
+  it('a session opened again waits for provision as before', async () => {
+    const sessions = sessionRegistry.acquire('conversation-1', 'project-1', []);
+    vi.spyOn(sessions, 'hydrateSession').mockResolvedValue();
+    vi.spyOn(sessions, 'dehydrateSession').mockResolvedValue();
+    const viewModel = new WorkspaceViewModel({
+      data: makeSession({ workspaceId: 'workspace-1' }), state: 'unprovisioned', phase: 'provision', bornHere: false,
+    } as unknown as SessionPageStore);
+
+    runInAction(() => {
+      addSession(sessions, { id: 'conversation-1' });
+    });
+    await Promise.resolve();
+
+    expect(sessionTabIds(viewModel)).toEqual([]);
 
     viewModel.dispose();
   });
@@ -464,11 +413,7 @@ describe('WorkspaceViewModel default conversation tab', () => {
 
     runInAction(() => {
       addSession(sessions, { id: 'conversation-1' });
-      viewModel.activePane.open(
-        'session',
-        { sessionId: 'conversation-1' },
-        { preview: false }
-      );
+      viewModel.activePane.open('session', { sessionId: 'conversation-1' }, { intent: 'newTab', from: null });
     });
     await Promise.resolve();
 
@@ -527,12 +472,12 @@ describe('WorkspaceViewModel default conversation tab', () => {
     sessionRegistry.acquire('conversation-1', 'project-1', [
       makeSession({ id: 'conversation-1' }),
     ]);
-    viewStateCache.set('session:conversation-1:tabs', {
+    viewStateCache.write('session:conversation-1:tabs', {
       groups: [
         {
           groupId: 'chat',
           tabManager: {
-            tabs: [{ kind: 'session', tabId: 'tab-chat', sessionId: 'conversation-1', isPreview: false }],
+            tabs: [{ kind: 'session', tabId: 'tab-chat', sessionId: 'conversation-1', }],
             activeTabId: 'tab-chat',
           },
         },
@@ -540,8 +485,8 @@ describe('WorkspaceViewModel default conversation tab', () => {
           groupId: 'tools',
           tabManager: {
             tabs: [
-              { kind: 'review', tabId: 'tab-review', sessionId: 'conversation-1', isPreview: false },
-              { kind: 'file-browser', tabId: 'tab-files', isPreview: false },
+              { kind: 'review', tabId: 'tab-review', sessionId: 'conversation-1', },
+              { kind: 'terminal', tabId: 'tab-files', terminalId: 'term-1', },
             ],
             activeTabId: 'tab-files',
           },
@@ -558,8 +503,7 @@ describe('WorkspaceViewModel default conversation tab', () => {
     const panes = viewModel.paneLayout.groups.map(({ pane }) =>
       pane.resolvedTabs.map((tab) => `${tab.isActive ? '*' : ''}${tab.kind}`)
     );
-    expect(panes).toEqual([['*session', '*file-browser', 'review']]);
-    expect(viewModel.paneLayout.groups[0].pane.livePair).toMatchObject({ anchor: 'tab-chat', side: 'tab-files', sideAt: 'right' });
+    expect(panes).toEqual([['*session'], ['review', '*terminal']]);
 
     viewModel.dispose();
   });
@@ -575,11 +519,7 @@ describe('WorkspaceViewModel default conversation tab', () => {
 
     runInAction(() => {
       addSession(sessions, { id: 'conversation-1' });
-      viewModel.activePane.open(
-        'session',
-        { sessionId: 'conversation-1' },
-        { preview: false }
-      );
+      viewModel.activePane.open('session', { sessionId: 'conversation-1' }, { intent: 'newTab', from: null });
     });
     await Promise.resolve();
 
@@ -594,6 +534,36 @@ describe('WorkspaceViewModel default conversation tab', () => {
   });
 });
 
+describe('WorkspaceViewModel chat tool layout', () => {
+  it('anchors the layout to the owned Agent conversation even when another conversation has focus', () => {
+    const viewModel = makeViewModel();
+    const sessions = sessionRegistry.acquire('conversation-1', 'project-1', [
+      makeSession(),
+      makeSession({ id: 'conversation-2' }),
+    ]);
+    vi.spyOn(sessions, 'hydrateSession').mockResolvedValue();
+    vi.spyOn(sessions, 'dehydrateSession').mockResolvedValue();
+    try {
+      const layout = viewModel.paneLayout;
+      const opts = { intent: 'newTab', from: null } as const;
+      const owner = layout.open('session', { sessionId: 'conversation-1' }, opts)!;
+      expect(layout.primaryChatTabId).toBe(owner);
+      expect(layout.chatToolLayout).toBe('empty');
+      const other = layout.open('session', { sessionId: 'conversation-2' }, opts)!;
+      expect(layout.focusedPane.resolvedActiveTabId).toBe(other);
+      expect(layout.primaryChatTabId).toBe(owner);
+      expect(layout.chatToolLayout).toBe('split');
+
+      layout.setChatToolLayout('hidden');
+      layout.focusedPane.closeTab(owner);
+      expect(layout.chatToolLayout).toBeUndefined();
+      expect(layout.stripTabIds).toEqual([other]);
+    } finally {
+      viewModel.dispose();
+    }
+  });
+});
+
 describe('WorkspaceViewModel conversation hydration', () => {
   it('hydrates an opened conversation exactly once', async () => {
     const viewModel = makeViewModel();
@@ -602,22 +572,14 @@ describe('WorkspaceViewModel conversation hydration', () => {
     vi.spyOn(sessions, 'dehydrateSession').mockResolvedValue();
 
     // Hydration happens automatically when the tab is opened (via initialize → acquire).
-    viewModel.activePane.open(
-      'session',
-      { sessionId: 'conversation-1' },
-      { preview: false }
-    );
+    viewModel.activePane.open('session', { sessionId: 'conversation-1' }, { intent: 'newTab', from: null });
 
     expect(hydrateSession).toHaveBeenCalledTimes(1);
     expect(hydrateSession).toHaveBeenCalledWith('conversation-1');
 
     // Opening the same tab again (no-op due to single-mount dedup in the pane) should not
     // hydrate a second time.
-    viewModel.activePane.open(
-      'session',
-      { sessionId: 'conversation-1' },
-      { preview: false }
-    );
+    viewModel.activePane.open('session', { sessionId: 'conversation-1' }, { intent: 'newTab', from: null });
     expect(hydrateSession).toHaveBeenCalledTimes(1);
 
     await Promise.resolve();
@@ -636,20 +598,11 @@ describe('WorkspaceViewModel conversation hydration', () => {
       .mockResolvedValue();
 
     // Open conv-1 as preview; initialize() hydrates it.
-    viewModel.paneLayout.open(
-      'session',
-      { sessionId: 'conversation-1' },
-      { preview: true }
-    );
+    viewModel.paneLayout.open('session', { sessionId: 'conversation-1' }, { intent: 'newTab', from: null });
     await Promise.resolve();
 
-    // Open conv-2 as preview; this retargets the preview slot, disposing conv-1 (dehydrate)
-    // and initializing conv-2 (hydrate).
-    viewModel.paneLayout.open(
-      'session',
-      { sessionId: 'conversation-2' },
-      { preview: true }
-    );
+    // Navigate the existing context: the previous resource is disposed after confirmation.
+    viewModel.activePane.navigate(viewModel.activePane.resolvedActiveTabId!, 'session', { sessionId: 'conversation-2' });
     await Promise.resolve();
 
     expect(dehydrateSession).toHaveBeenCalledTimes(1);
@@ -689,8 +642,7 @@ describe('WorkspaceViewModel conversation hydration', () => {
                   kind: 'session',
                   tabId: 'tab-1',
                   sessionId: 'conversation-1',
-                  isPreview: false,
-                },
+                  },
               ],
             },
           },
@@ -703,8 +655,7 @@ describe('WorkspaceViewModel conversation hydration', () => {
                   kind: 'session',
                   tabId: 'tab-2',
                   sessionId: 'conversation-1',
-                  isPreview: false,
-                },
+                  },
               ],
             },
           },
@@ -723,7 +674,7 @@ describe('WorkspaceViewModel conversation hydration', () => {
     expect(dehydrateSession).not.toHaveBeenCalled();
 
     // Closing the last tab triggers dehydration.
-    group.pane.closeTab('tab-2');
+    viewModel.paneLayout.groups.find(({ pane }) => pane.entries.has('tab-2'))!.pane.closeTab('tab-2');
     expect(dehydrateSession).toHaveBeenCalledTimes(1);
     expect(dehydrateSession).toHaveBeenCalledWith('conversation-1');
 
@@ -742,16 +693,8 @@ describe('WorkspaceViewModel conversation hydration', () => {
       .mockResolvedValue();
 
     // Open two conversations; each initialize() acquires the session.
-    viewModel.activePane.open(
-      'session',
-      { sessionId: 'conversation-1' },
-      { preview: false }
-    );
-    viewModel.activePane.open(
-      'session',
-      { sessionId: 'conversation-2' },
-      { preview: false }
-    );
+    viewModel.activePane.open('session', { sessionId: 'conversation-1' }, { intent: 'newTab', from: null });
+    viewModel.activePane.open('session', { sessionId: 'conversation-2' }, { intent: 'newTab', from: null });
     // Both hydrate() continuations are scheduled as microtasks (mock resolves immediately).
     // Two awaits drain both, bringing each to 'running' state before dispose().
     await Promise.resolve();
@@ -777,11 +720,7 @@ describe('WorkspaceViewModel conversation hydration', () => {
       .mockResolvedValue();
 
     // Open tab; hydrateSession starts but is still pending.
-    viewModel.activePane.open(
-      'session',
-      { sessionId: 'conversation-1' },
-      { preview: false }
-    );
+    viewModel.activePane.open('session', { sessionId: 'conversation-1' }, { intent: 'newTab', from: null });
 
     // Close tab while hydration is still in-flight; release() removes from desired set.
     viewModel.activePane.closeTab(viewModel.activePane.resolvedActiveTabId!);
@@ -815,20 +754,12 @@ describe('WorkspaceViewModel conversation hydration', () => {
       .mockResolvedValue();
 
     // First open: hydration fails.
-    viewModel.activePane.open(
-      'session',
-      { sessionId: 'conversation-1' },
-      { preview: false }
-    );
+    viewModel.activePane.open('session', { sessionId: 'conversation-1' }, { intent: 'newTab', from: null });
     await Promise.resolve();
 
     // Closing and reopening triggers a second initialize() → acquire() → retry.
     viewModel.activePane.closeTab(viewModel.activePane.resolvedActiveTabId!);
-    viewModel.activePane.open(
-      'session',
-      { sessionId: 'conversation-1' },
-      { preview: false }
-    );
+    viewModel.activePane.open('session', { sessionId: 'conversation-1' }, { intent: 'newTab', from: null });
     await Promise.resolve();
 
     expect(hydrateSession).toHaveBeenCalledTimes(2);
@@ -877,14 +808,12 @@ describe('WorkspaceViewModel tab persistence adapter', () => {
     const legacyUnavailableTab = {
       kind: 'runtime-demo',
       tabId: 'runtime-demo-tab',
-      isPreview: false,
       extensionState: { selectedRow: 7 },
     };
     const unavailableTab = {
       kind: 'extension' as const,
       extensionKind: legacyUnavailableTab.kind,
       tabId: legacyUnavailableTab.tabId,
-      isPreview: legacyUnavailableTab.isPreview,
       state: { extensionState: legacyUnavailableTab.extensionState },
     };
     const viewModel = makePersistorViewModel();
@@ -951,118 +880,44 @@ describe('WorkspaceViewModel tab persistence adapter', () => {
 
 });
 
-// owner 10-06: agents opening the same page again stacked a row of identical tabs.
-describe('WorkspaceViewModel showPage', () => {
-  function browserTab(tabId: string, currentUrl: string) {
-    return { tabId, kind: 'browser', isPreview: true, isActive: false, resource: { browserId: `b-${tabId}`, session: { currentUrl } } };
-  }
-  function fakeView(
-    groups: Array<{ paneId: string; tabs: ReturnType<typeof browserTab>[] }>,
-    opts?: { besideConversation?: boolean }
-  ) {
+describe('WorkspaceViewModel source-aware page opens', () => {
+  function fake() {
     const open = vi.fn();
-    const setActiveGroup = vi.fn();
-    // 有没有对话可并排(spec session-page「并排」):showBeside 认出那一枚 = true。
-    const showBeside = vi.fn(() => opts?.besideConversation ?? false);
-    const layoutOpen = vi.fn();
-    const panes = groups.map((g) => ({ paneId: g.paneId, pane: { resolvedTabs: g.tabs, pin: vi.fn(), setActiveTab: vi.fn() } }));
+    const browser = { browserId: 'current-browser' };
+    const activeResourceOfKind = vi.fn(() => browser);
     const view = {
-      paneLayout: { groups: panes, setActiveGroup, showBeside, open: layoutOpen },
-      activePane: { open },
-      setWorkspacePanelCollapsed: vi.fn(),
-      showPage: WorkspaceViewModel.prototype.showPage,
-      openFile: vi.fn(),
+      sessionId: 'session', paneLayout: { open, groups: [], windowPanes: new Map() },
+      activePane: { resolvedActiveTabId: 'source', activeResourceOfKind },
+      showPage: WorkspaceViewModel.prototype.showPage, openFile: vi.fn(),
     } as unknown as WorkspaceViewModel;
-    return { view, open, setActiveGroup, panes, showBeside, layoutOpen };
-  }
-  function watchReload(browserId: string) {
-    const reload = vi.fn();
-    browserControlsRegistry.register(browserId, { adapter: { reload } as never, focusUrl: () => {} });
-    return reload;
+    return { view, open, activeResourceOfKind };
   }
   afterEach(() => browserControlsRegistry.clear());
-
-  it('an agent re-opening an address switches to the tab already showing it and reloads it, instead of stacking a new tab', () => {
-    const { view, open, setActiveGroup, panes } = fakeView([{ paneId: 'left', tabs: [browserTab('t1', 'http://localhost:5173/app/')] }]);
-    const reload = watchReload('b-t1');
-
-    // Scheme / host casing and the trailing slash are the same address.
-    WorkspaceViewModel.prototype.showPage.call(view, 'HTTP://LocalHost:5173/app', { preview: false, reload: true });
-
-    expect(open).not.toHaveBeenCalled();
-    expect(setActiveGroup).toHaveBeenCalledWith('left');
-    expect(panes[0].pane.setActiveTab).toHaveBeenCalledWith('t1');
-    expect(panes[0].pane.pin).toHaveBeenCalledWith('t1');
-    expect(reload).toHaveBeenCalledTimes(1);
+  it('opens through the current context without looking for or moving another tab', () => {
+    const { view, open } = fake();
+    view.showPage('https://example.com/', { reload: false });
+    expect(open).toHaveBeenCalledWith('browser', { initialUrl: 'https://example.com/' }, { from: 'source', intent: 'navigate', activate: true });
   });
-
-  it('a person or an App opening it again only switches to it — nothing on the page is thrown away', () => {
-    const { view, open, panes } = fakeView([{ paneId: 'left', tabs: [browserTab('t1', 'http://localhost:5173/app/')] }]);
-    const reload = watchReload('b-t1');
-    WorkspaceViewModel.prototype.showPage.call(view, 'http://localhost:5173/app/', { preview: false, reload: false });
-
-    expect(open).not.toHaveBeenCalled();
-    expect(panes[0].pane.setActiveTab).toHaveBeenCalledWith('t1');
-    expect(reload).not.toHaveBeenCalled();
+  it.each(['newTab', 'beside'] as const)('preserves an explicit %s browser request', (intent) => {
+    const { view, open } = fake();
+    const options = { reload: false, intent };
+    view.showPage('https://example.com/', options);
+    expect(open).toHaveBeenCalledWith('browser', { initialUrl: 'https://example.com/' }, { from: 'source', intent, activate: true });
   });
-
-  it('finds the tab in whichever pane holds it, and leaves a preview a preview', () => {
-    const { view, open, setActiveGroup, panes } = fakeView([
-      { paneId: 'left', tabs: [browserTab('t1', 'https://example.com/a')] },
-      { paneId: 'right', tabs: [browserTab('t2', 'file:///C:/r/index.html')] },
-    ]);
-    WorkspaceViewModel.prototype.showPage.call(view, 'file:///C:/r/index.html', { preview: true, reload: true });
-
-    expect(open).not.toHaveBeenCalled();
-    expect(setActiveGroup).toHaveBeenCalledWith('right');
-    expect(panes[1].pane.setActiveTab).toHaveBeenCalledWith('t2');
-    expect(panes[1].pane.pin).not.toHaveBeenCalled();
+  it('keeps reload explicit on the active browser', () => {
+    const { view } = fake(); const reload = vi.fn();
+    browserControlsRegistry.register('current-browser', { adapter: { reload } as never, focusUrl() {} });
+    view.showPage('https://example.com/', { reload: false }); expect(reload).not.toHaveBeenCalled();
+    view.showPage('https://example.com/', { reload: true }); expect(reload).toHaveBeenCalledOnce();
   });
-
-  it('opens a new tab when only the query or the hash differs — those are part of the page', () => {
-    for (const [shown, url] of [
-      ['https://example.com/a?v=1', 'https://example.com/a?v=2'],
-      ['https://example.com/a', 'https://example.com/a#section'],
-    ]) {
-      const { view, open } = fakeView([{ paneId: 'left', tabs: [browserTab('t1', shown)] }]);
-      WorkspaceViewModel.prototype.showPage.call(view, url, { preview: false, reload: true });
-      expect(open).toHaveBeenCalledWith('browser', { initialUrl: url }, { preview: false });
-    }
+  it.each(['newTab', 'navigate'] as const)('preserves beside placement for an inactive %s host request', (intent) => {
+    const { view, open } = fake();
+    view.showPage('https://example.com/', { reload: false, intent, beside: true, activate: false });
+    expect(open).toHaveBeenCalledWith('browser', { initialUrl: 'https://example.com/' }, { from: null, intent: 'beside', activate: false });
   });
-
-  it('re-opening a page from Outputs brings the tab showing it beside the conversation, without reloading it', () => {
-    const { view, open, panes, showBeside } = fakeView(
-      [{ paneId: 'left', tabs: [browserTab('t1', 'http://localhost:5173/')] }],
-      { besideConversation: true }
-    );
-    const reload = watchReload('b-t1');
-    WorkspaceViewModel.prototype.reopenOutput.call(view, { kind: 'page', url: 'http://localhost:5173/' });
-
-    expect(open).not.toHaveBeenCalled();
-    // 同一页已经开着 = 请到对话右边,❌ 新开一枚(spec session-page「并排」)。
-    // 人点「输出」= 要看它:并排亮到屏上(reveal)。
-    expect(showBeside).toHaveBeenCalledWith('t1', { reveal: true });
-    expect(panes[0].pane.setActiveTab).not.toHaveBeenCalled();
-    expect(reload).not.toHaveBeenCalled();
-  });
-
-  it('with no conversation to sit beside, re-opening from Outputs switches to the tab as before', () => {
-    const { view, panes } = fakeView([{ paneId: 'left', tabs: [browserTab('t1', 'http://localhost:5173/')] }]);
-    WorkspaceViewModel.prototype.reopenOutput.call(view, { kind: 'page', url: 'http://localhost:5173/' });
-    expect(panes[0].pane.setActiveTab).toHaveBeenCalledWith('t1');
-  });
-
-  it('re-opening a page from Outputs that is no longer open opens it beside the conversation', () => {
-    const { view, open, layoutOpen } = fakeView([{ paneId: 'left', tabs: [] }], { besideConversation: true });
-    WorkspaceViewModel.prototype.reopenOutput.call(view, { kind: 'page', url: 'https://example.com/' });
-    expect(open).not.toHaveBeenCalled();
-    expect(layoutOpen).toHaveBeenCalledWith('browser', { initialUrl: 'https://example.com/' }, { preview: false, beside: true, activate: true });
-  });
-
-  it('opens a new tab when nothing shows that address', () => {
-    const { view, open } = fakeView([{ paneId: 'left', tabs: [] }]);
-    WorkspaceViewModel.prototype.showPage.call(view, 'https://example.com/', { preview: true, reload: true });
-    expect(open).toHaveBeenCalledWith('browser', { initialUrl: 'https://example.com/' }, { preview: true });
+  it('passes files from Outputs through the existing file opener', () => {
+    const { view } = fake(); WorkspaceViewModel.prototype.reopenOutput.call(view, { kind: 'file', path: 'notes.md' });
+    expect(view.openFile).toHaveBeenCalledWith('notes.md', { beside: true });
   });
 });
 

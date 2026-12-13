@@ -6,7 +6,17 @@
  * dependency through the package entry point.
  */
 
+import type { SessionpageOpenedFileChunk, SessionpageOpenedFileReadRequest } from '@gugu/session-core/session-record/contract';
+import type { SessionPatch } from '@gugu/session-core/acp';
+import type { ViewportProtection } from './core/viewport-protection';
 import type { ChatAttachment, ChatMessage, OpenedOutput } from './model';
+
+/** Recorded patch operations for one file on one completed turn's Edited card. */
+export type RecordedFileChange = {
+  turnId: string;
+  path: string;
+  patches: readonly SessionPatch[];
+};
 
 export type ChatViewCommandId = 'chat.scrollToTop' | 'chat.scrollToBottom';
 
@@ -35,20 +45,49 @@ export const CHAT_VIEW_COMMANDS = [
  * via `view.setCommands(commands)`.
  */
 export type ChatCommands = {
+  /**
+   * A row has come on screen from behind a fold (an opened process, an opened exchange), or is drawn from an item its
+   * page held back (`held`). A host whose pages carry turns in their folded form reads that row's turn again, whole, and
+   * puts it in place; the row shows what it has until then. `itemId` is the row's; it starts with its turn's id.
+   */
+  onHeldShown?: (itemId: string) => void;
+  /** Mounted rows and reading intent for residency; never an unread acknowledgement. */
+  onViewportProtection?: (protection: ViewportProtection) => void;
+  /** Open the host's credit page after an authoritative credit exhaustion failure. */
+  onRechargeCredits?: () => void;
+  /** Retry the same durable input identity, in place. */
+  onRetrySend?: (itemId: string) => void;
+  /**
+   * The chat files a painted block's pills link (`gugu-file://…`): the host follows each and hands its name, or why it
+   * cannot be read, to `ChatState.session.setFileReading` whenever that changes; the pills are built with it. The
+   * returned cleanup runs when the block is no longer painted.
+   */
+  onFileLinksShown?: (hrefs: readonly string[]) => void | (() => void);
+  /** The containing surface's existing popup layer, outside the transcript pane. */
+  popupContainer?: () => HTMLElement | undefined;
   /** Mount the host's tooltip or source popover without coupling Solid to the host UI framework. */
-  onTooltipMount?: (target: { root: HTMLElement; text: string; onOpenOriginal?: () => void; originalLabel?: string }) => void | (() => void);
+  onTooltipMount?: (target: { root: HTMLElement; text: string; head?: string; onOpenOriginal?: () => void; originalLabel?: string }) => void | (() => void);
+  /** Mount the host's existing failed-message menu in the measured status line. */
+  onInputSendFailureMount?: (target: { root: HTMLElement; itemId: string; error?: string; reason?: string; retryable: boolean; discardable?: boolean }) => void | (() => void);
+  canDiscardSend?: (itemId: string) => boolean;
+  onDiscardSend?: (itemId: string) => void;
   /** A recycled row supplies live getters; the host returns its DOM-listener cleanup. */
-  onMessageTextMount?: (target: { root: HTMLElement; menuRoot?: HTMLElement; itemId: string; message: () => ChatMessage; sender?: () => string | null }) => void | (() => void);
+  onMessageTextMount?: (target: { root: HTMLElement; menuRoot?: HTMLElement; itemId: string; message: () => ChatMessage; sender?: () => string | null; commands?: () => ChatCommands }) => void | (() => void);
+  /**
+   * A slot for one message the agent sent to people (`ChatMessage.sentMessages`): the host draws it with the chat's
+   * MessageBody inside `root` and reports the drawn size with `ChatState.session.setBodySize(message.id, …)`.
+   */
+  onMessageBodyMount?: (target: { root: HTMLElement; message: import('@gugu/core/shared/types/chat').MessageItem }) => void | (() => void);
   onOpenSender?: (target: import('./lib/sender-target').MessageSenderTarget) => void;
   conversationAgentSession?: () => string | null;
+  /** One piece of a file this session handed to people, read on its machine by the session's own check (an owner notification's file). */
+  readConversationFile?: (request: SessionpageOpenedFileReadRequest) => Promise<SessionpageOpenedFileChunk>;
   /** External agents may expose only their public identity, with no readable session. */
   conversationAgentUserId?: () => string | null;
   /** Recorded-conversation hosts can supply an event clock without freezing the UI scheduler. */
   conversationClock?: () => number;
   /** Display name of the agent owning this transcript, supplied by its host. */
   conversationAgentName?: () => string | null;
-  canQuoteMessage?: (message: ChatMessage) => boolean;
-  onQuoteMessage?: (target: { message: ChatMessage; sender: string }) => void;
   /** Authorized IM system notices stay visible in their process header, even when folded. */
   conversationProcessNotice?: (processId: string) => { id: string; text: string } | null;
   onConversationReply?: (itemId: string) => void;
@@ -65,9 +104,13 @@ export type ChatCommands = {
     text: string;
     pending: boolean;
     canSubmit: boolean;
+    /** What sending will do to the rest of the task, when it does anything. */
+    notice?: string;
     onChange: (text: string) => void;
     onCancel: () => void;
     onSubmit: () => void;
+    /** Present only when the agent can also restore the files changed from this message on. */
+    restoreFiles?: { checked: boolean; onChange: (checked: boolean) => void };
   };
   /**
    * Called when the user clicks a file path in a diff header, file-op row,
@@ -80,6 +123,7 @@ export type ChatCommands = {
     /** The place in it a prose link names (`path#k=v&…`, `#L10`), as a group file's pill carries it (`classifyLink`). */
     at?: Record<string, string>;
   }) => void;
+  onOpenFileChange?: (change: RecordedFileChange) => void;
 
   /**
    * Called when the user clicks an attachment inside a user message bubble ——
@@ -90,24 +134,13 @@ export type ChatCommands = {
   onViewAttachment?: (arg: {
     attachment: ChatAttachment;
     itemId: string;
-    source: 'user-message';
+    source: 'user-message' | 'tool-output';
     /** 被点的那张缩略图(文件 chip 没有)。 */
     thumb?: HTMLElement;
   }) => void;
 
-  /**
-   * 点了工具卡上的一张缩略图:宿主用全 app 那一个看图器打开同一次调用交回来的**全部**图,从被点的这张起
-   * (缩略图只摆前几张,「+N」后面那些靠左右滑到)。
-   */
-  onViewImages?: (arg: {
-    /** 画图用的地址,按交回来的顺序。 */
-    urls: string[];
-    index: number;
-    itemId: string;
-    source: 'tool-result';
-    /** 被点的那张缩略图:看图器从它放大进入。 */
-    thumb?: HTMLElement;
-  }) => void;
+  /** Fetch a tool result image from its own conversation record without loading the other media. */
+  readToolImage?: (itemId: string, index: number) => Promise<{ mimeType: string; data: string } | null>;
 
   /**
    * Resolve an attachment id to a displayable data URL. Used for committed
@@ -115,8 +148,14 @@ export type ChatCommands = {
    */
   resolveAttachment?: (attachment: { id: string; name: string }) => Promise<string | null>;
 
-  /** Fetch one tool picture from its original history source when its thumbnail is shown. */
-  resolveToolImage?: (itemId: string, index: number) => Promise<string | null>;
+  /** A picture this device holds itself (one it sent), drawn in the first frame with no read; null: resolve it. */
+  heldAttachment?: (attachment: { id: string; name: string }) => string | null;
+
+  /**
+   * Where a published video (its file link) is read in ranges, for its first frame as the cover of its output tile.
+   * The tile releases it when it is no longer drawn. Null: no such address (the tile shows no cover).
+   */
+  resolveVideo?: (href: string) => Promise<{ url: string; release: () => void } | null>;
 
   /**
    * Called when the user clicks the stop button on the current user message
@@ -138,15 +177,10 @@ export type ChatCommands = {
    *
    * # ⚠️ 这**不是** retry，也**不是** continue —— 名字必须说实话
    *
-   * 上游 `elements-error-state` 的 retry 在本仓后端**不存在**（协议里没有 rewind / truncate，
-   * 证据链见 `turn-outcome.def.tsx` 顶部）。所以这个回调的语义被刻意收窄成一件**能被证实**的事：
+   * 上游 `elements-error-state` 的 retry 只在 agent 能退回时存在（`_session/revert` 或插件的 `acp.revert` 钩子，那时失败行给的是
+   * `onEditMessage` 的「退回重新编辑」，见 `turn-outcome.def.tsx` 顶部）；不能退回时没有 rewind / truncate。所以这个回调的语义被刻意收窄成一件**能被证实**的事：
    * **把那条指令还给输入框**。要不要真的再跑一次，由用户看过之后自己按发送 ——
    * 副作用的风险归判断得了它的那个人。
-   *
-   * ⚠️ 上游 stopped-run 的 continue 则是**另一回事，且它是能做的** —— 见下面的 `onContinueTurn`。
-   * 本注释此前把 retry 与 continue 并列说成「都不存在」，那句话是**错的**：它把「原样续写被切断的
-   * 那半句」（= rewind，确实没有）与「在同一个活着的会话里接着往下跑」（= 再发一条指令，一直都有）
-   * 混成了一件事。两者的区别在下面那条回调里逐句写明。
    *
    * ⇒ 宿主实现里 ❌ 不许把它接成 `sendPrompt`。接成发送就是把「取回」偷换成「重发」，
    * 那正是这张票拒绝交付的那个会骗人的按钮。
@@ -155,28 +189,17 @@ export type ChatCommands = {
    */
   onRestorePrompt?: (arg: { itemId: string; text: string; source: 'turn-outcome' }) => void;
 
-  /**
-   * 用户在**被停止**的收尾行上按了「继续」（上游 `elements-stopped-run` 的 Continue）。
-   * 宿主应当**向同一个还活着的会话再发一条指令**，让 agent 接着往下跑。
-   *
-   * # 为什么这个能接，而 `onRestorePrompt` 明令不许接成发送
-   *
-   * 两件事的差别不在「发不发」，在**发的是哪一条、发进哪个上下文**：
-   * - `onRestorePrompt` 是把**出错那一轮的原指令**重新发一遍。那一轮抛出来之前 agent 可能
-   *   已经写过文件、调过工具，而协议里没有 rewind ⇒ 再发一次是在一段**已经含着那次失败与
-   *   它的副作用**的上下文后面追加第二条同样的指令。**重发不是重试**，所以那条至今不许接。
-   * - 这个回调发的是一条**新的、意思是「接着往下」的指令**，而 `cancel` 之后会话是活的、
-   *   上下文里带着刚才那半截输出 ⇒ agent 读到的是「你写到一半被打断了，继续」。
-   *   它不假装能原样续写那半句话（那是 rewind，协议里依然没有），它做的就是它说的那件事。
-   *
-   * ⚠️ 参照上游：`aui.message.reload()` 同样**不恢复**被切断的文本，官方文档原话是
-   * “Restarts generation; it does not resume the cut-off text.” ⇒ 「继续 = 在同一轮上重新起跑」
-   * 是上游自己的语义，不是本仓的降级。本仓这条因为发进活会话，实际比 reload 更接近字面的「继续」。
-   *
-   * 与 `onStop` / `onRestorePrompt` 一样，这个回调**同时是控件的开关**：宿主不注入就不渲染按钮。
-   * 只有 `cancelled` 那一支会渲染它 —— 失败 / 中断没有「接着往下」这回事。
-   */
-  onContinueTurn?: (arg: { itemId: string; source: 'turn-outcome' }) => void;
+  /** A failed compaction's 「重试」: the host sends `/compact` again, as the person would type it. */
+  onRetryCompaction?: () => void;
+
+  /** A failed turn's 「报告问题」: the host opens its feedback form about this turn. Not given ⇒ no button. */
+  onReportTurn?: (arg: { turnId: string; startedAt?: number; endedAt?: number; summary: string }) => void;
+
+  /** Explicit native-phone retry starts one new attempt and preserves the old
+   * ledger. This is not provider rewind or retry of an unaccepted message. */
+  onRetryPhoneSession?: (arg: { itemId: string; jobId: string }) => Promise<boolean>;
+  canRetryPhoneSession?: (jobId: string) => boolean;
+
 
   /**
    * 计划审批卡（#7139）上点了一个选项：宿主用会话自己的 `requestId` / `optionId` 答那条待批请求
@@ -192,6 +215,12 @@ export type ChatCommands = {
   describeRefusal?: (guguReason: string) => { text: string; action?: { label: string; run: () => void } };
 
   /**
+   * #1878 「这个模型不支持 Auto」那一行上的按钮:打开输入框的权限档菜单(与模型菜单的 `openRequest` 同一种开法)。
+   * 宿主不注入 ⇒ 那一行只说话、不摆按钮。
+   */
+  onChangePermission?: () => void;
+
+  /**
    * Synchronously classify an `href` from a rendered markdown link.
    * Returns `{ kind: 'workspace-file'; path: string; at? }` for workspace files (`at` the place its `#…` names),
    * `{ kind: 'group-file'; itemId, at? }` for a file of a group (`gugu-file://…`, claimed first by `onOpenLink`; `at` the place a pill points at),
@@ -204,11 +233,23 @@ export type ChatCommands = {
   /** A product link or file pill, handed to the host's common link opener before local paths. */
   onOpenLink?: (href: string) => boolean;
 
+  /** A web link's click, after product links and workspace files have had their own openers. */
+  onOpenWebLink?: (href: string, click: Pick<MouseEvent, 'metaKey' | 'ctrlKey'>) => boolean;
+
+  /** A markdown link clicked whose address the sanitizer removed (a scheme Gugu does not open): the host says it cannot open it. */
+  onUnopenableLink?: () => void;
+
   /**
    * 点了一张附件卡(#7193):agent 用 `session_open_in_tab` 打开过的那份文件 / 网页。宿主重新打开它 ——
    * 桌面与对话顶部「输出」里点那一条同一个动作。不接 = 卡片只看不点。
    */
   onOpenOutput?: (arg: { output: OpenedOutput; itemId: string }) => void;
+
+  /**
+   * An opened image's bytes for its card's thumbnail, read where the file is. null or a failed read: no thumbnail, the
+   * card keeps its icon. Not given: every card keeps its icon.
+   */
+  readOutputImage?: (output: OpenedOutput) => Promise<Blob | null>;
 
   /**
    * 这一份在这一端打不开时,卡上说为什么(手机上那台电脑的 localhost 网页:手机够不着)。
@@ -222,12 +263,14 @@ export type ChatCommands = {
    * 默认是打开在侧边栏」)。不接 = 没有这枚下拉。
    */
   outputOpenMode?: (output: OpenedOutput) => string | null;
-  onOutputMenu?: (arg: { output: OpenedOutput; itemId: string; anchor: HTMLElement }) => void;
+  onOutputMenu?: (arg: { output: OpenedOutput; itemId: string; anchor: HTMLElement; fromFileChange?: boolean }) => void;
 
   /**
-   * Called when the user clicks a Mermaid diagram block preview.
+   * Called when the user clicks a Mermaid diagram block preview. `thumb`: the block's drawn `<svg>`, when drawn.
    */
-  onViewMermaid?: (arg: { chart: string; blockId: string; source: 'mermaid-block' }) => void;
+  onViewMermaid?: (arg: { chart: string; blockId: string; source: 'mermaid-block'; thumb?: HTMLElement | null }) => void;
+  /** Opens a themed SVG figure in the host image viewer. */
+  onViewSvg?: (svg: string, thumb: HTMLImageElement) => void;
 
   /**
    * Called when the user clicks a resolved @-mention chip in the transcript.
@@ -251,6 +294,8 @@ export type ChatCommands = {
    * 宿主不接 ⇒ 没有 ×。
    */
   onDismissBackgroundTask?: (arg: { entryId: string }) => void;
+  /** 列表末尾「当前状态」那一行上按了第 `index` 颗键(`SessionCondition.actions` 的序号);做什么由宿主定。 */
+  onConditionAction?: (arg: { index: number; anchor: HTMLElement }) => void;
 };
 
 export type ScrollToItemOptions = {

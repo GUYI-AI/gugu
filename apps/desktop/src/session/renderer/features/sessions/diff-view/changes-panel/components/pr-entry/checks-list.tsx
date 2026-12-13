@@ -1,5 +1,5 @@
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
-import { CheckCircle2, ExternalLink, MinusCircle, XCircle } from '@/lib/icons'
+import { CheckCircle2, ExternalLink, MinusCircle, RefreshCw, XCircle } from '@/lib/icons'
 import { observer } from 'mobx-react-lite';
 import { useMemo } from 'react';
 import { useSyncCheckRuns } from '@renderer/features/sessions/diff-view/state/use-check-runs';
@@ -13,12 +13,14 @@ import {
   type CheckRunBucket,
 } from '@renderer/utils/github';
 import type { PullRequest, PullRequestComment } from '@shared/core/pull-requests/pull-requests';
+import { retryOf, type Reading } from '@/lib/replica';
+import { Button } from '@renderer/lib/ui/button';
 import { CommentsList } from './comments-list';
-import { buildPullRequestSessionItems } from './pull-request-session';
+import { buildPullRequestSessionItems, type PullRequestSessionItem } from './pull-request-session';
 import { usePullRequestComments } from './use-pull-request-comments';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
-const EMPTY_COMMENTS: PullRequestComment[] = [];
+const NO_COMMENTS: PullRequestComment[] = [];
 
 const bucketOrder: Record<CheckRunBucket, number> = {
   fail: 0,
@@ -28,7 +30,7 @@ const bucketOrder: Record<CheckRunBucket, number> = {
   cancel: 4,
 };
 
-export function BucketIcon({ bucket }: { bucket: CheckRunBucket }) {
+function BucketIcon({ bucket }: { bucket: CheckRunBucket }) {
   switch (bucket) {
     case 'pass':
       return <CheckCircle2 className="size-3.5 shrink-0 text-foreground-success" />;
@@ -42,7 +44,7 @@ export function BucketIcon({ bucket }: { bucket: CheckRunBucket }) {
   }
 }
 
-export function CheckRunItem({ check }: { check: CheckRun }) {
+function CheckRunItem({ check }: { check: CheckRun }) {
   const { translate } = useSessionMessages();
   const bucket = computeCheckBucket(check);
   const duration = formatCheckDuration(
@@ -88,7 +90,7 @@ export function CheckRunItem({ check }: { check: CheckRun }) {
   );
 }
 
-export function ChecksList({ checks }: { checks: CheckRun[] }) {
+function ChecksList({ checks }: { checks: CheckRun[] }) {
   const { translate } = useSessionMessages();
   const sorted = useMemo(
     () =>
@@ -122,14 +124,16 @@ export const PrChecksList = observer(function PrChecksList({
 }) {
   const { translate } = useSessionMessages();
   const { checks } = useSyncCheckRuns(projectId, pr);
-  const commentsQuery = usePullRequestComments(projectId, pr);
-  const comments = commentsQuery.data ?? EMPTY_COMMENTS;
-  const sessionItems = useMemo(
-    () => buildPullRequestSessionItems(pr, comments),
-    [pr, comments]
-  );
+  const comments = usePullRequestComments(projectId, pr);
+  const refreshComments = comments ? retryOf(comments) : undefined;
+  // No number on its host = no comments to read: the description alone.
+  const sessionItems = useMemo((): Reading<PullRequestSessionItem[]> => {
+    if (comments === null) return { state: 'value', value: buildPullRequestSessionItems(pr, NO_COMMENTS), stale: false, error: null };
+    if (comments.state !== 'value') return comments;
+    return { ...comments, value: buildPullRequestSessionItems(pr, comments.value) };
+  }, [pr, comments]);
 
-  if (checks.length === 0 && sessionItems.length === 0 && !commentsQuery.isLoading) {
+  if (checks.length === 0 && sessionItems.state === 'value' && sessionItems.value.length === 0) {
     return (
       <EmptyState
         label={translate('pr.noChecksOrComments')}
@@ -147,12 +151,15 @@ export const PrChecksList = observer(function PrChecksList({
         <ChecksList checks={checks} />
       </section>
       <section>
-        <MicroLabel className="px-3 pb-1">{translate('pr.comments')}</MicroLabel>
-        <CommentsList
-          comments={sessionItems}
-          isLoading={commentsQuery.isLoading}
-          error={commentsQuery.error}
-        />
+        <div className="flex items-center justify-between px-3 pb-1">
+          <MicroLabel>{translate('pr.comments')}</MicroLabel>
+          {refreshComments && (
+            <Button variant="ghost" size="icon-xs" aria-label={translate('pr.refreshComments')} onClick={refreshComments}>
+              <RefreshCw className="size-3" />
+            </Button>
+          )}
+        </div>
+        <CommentsList comments={sessionItems} />
       </section>
     </div>
   );

@@ -2,7 +2,7 @@ import type { ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { onErrorEvent, onErrorEvents } from '@gugu/session-shared';
-import { spawnOwnedChild, type OwnedChild } from '@gugu/session-core/exec';
+import { planShellLine, spawnOwnedChild, type OwnedChild } from '@gugu/session-core/exec';
 import {
   reapEngineTree,
   signalEngineTree,
@@ -13,6 +13,7 @@ import {
   type AcpTerminalProcess,
 } from '@gugu/session-core/acp/node';
 import type { AcpRuntimeProcessHost } from '../runtime/types';
+import { outputPressureGate } from './output-pressure-gate';
 
 class ChildProcessHandle implements AcpProcessHandle {
   private firstError: Error | null = null;
@@ -81,6 +82,17 @@ class ChildProcessHandle implements AcpProcessHandle {
   // 让适配器自成组长(见下),所以负 pid 就是这棵树的地址。
   kill(signal?: NodeJS.Signals): void {
     signalEngineTree(this.owned, signal ?? 'SIGTERM', defaultEngineTreeOps());
+  }
+
+  /**
+   * The signal path first (escaped descendants are read before the group is signalled), then the owned stop's grace
+   * and escalation. An unreadable process table does not skip the escalation; it is reported after it.
+   */
+  async stop(): Promise<void> {
+    let signalFailure: unknown;
+    try { this.kill('SIGTERM'); } catch (error) { signalFailure = error; }
+    await this.owned.stop();
+    if (signalFailure !== undefined) throw signalFailure;
   }
 
   /** @@@5405 退出边上收树 —— 契约见 `AcpProcessHandle.reap`。 */
@@ -156,6 +168,24 @@ const fsPort: AcpFs = {
 
 export class ChildAcpProcessHost implements AcpRuntimeProcessHost {
   readonly fs = fsPort;
+  private readonly outputSources = new Set<(paused: boolean) => void>();
+  private outputPaused = false;
+
+  setOutputPaused(paused: boolean): void {
+    this.outputPaused = paused;
+    for (const gate of this.outputSources) gate(paused);
+  }
+
+  private trackOutput(child: ChildProcess, terminal = false): void {
+    // Provider stderr is diagnostic; a host terminal's stderr is command output.
+    for (const source of [child.stdout, ...(terminal ? [child.stderr] : [])]) {
+      if (!source || child.pid === undefined) continue;
+      const gate = outputPressureGate(source);
+      this.outputSources.add(gate);
+      child.once('exit', () => this.outputSources.delete(gate));
+      gate(this.outputPaused);
+    }
+  }
 
   async spawn(spec: {
     command: string;
@@ -171,14 +201,15 @@ export class ChildAcpProcessHost implements AcpRuntimeProcessHost {
         // @@@5405 POSIX 上自成进程组:child.pid 即组长 pid,这棵树从此有了一个**在组长死后仍然
         // 有效**的地址(父子链会被 SIGKILL 当场摧毁,进程组不会)。没有它,适配器与这个 worker
         // 同组 —— 那时 kill(-pid) 会把 worker 连同其它会话一起收掉,收树这条路根本不存在。
-        // Windows 没有进程组,detached 在那里另有语义(独立控制台),所以只在非 win32 开。
-        detached: process.platform !== 'win32',
+        // Windows 上 spawnOwnedChild 不把 detached 传下去(那里没有进程组,收树靠 taskkill /T)。
+        detached: true,
         onError,
       })
     );
     if (!handle.child.stdin || !handle.child.stdout) {
       throw new Error('ChildAcpProcessHost: failed to spawn process - no stdio streams');
     }
+    this.trackOutput(handle.child);
     return handle;
   }
 
@@ -188,17 +219,23 @@ export class ChildAcpProcessHost implements AcpRuntimeProcessHost {
     env: Record<string, string>;
     cwd: string;
   }): Promise<AcpTerminalProcess> {
+    // No `args`: `command` is a command line for the system shell (see `planShellLine`). With `args` it is a program.
+    const line = spec.args.length === 0 ? planShellLine(spec.command, { env: spec.env }) : null;
     const terminal = new ChildTerminalProcess((onError) =>
-      spawnOwnedChild(spec.command, spec.args, {
+      spawnOwnedChild(line?.command ?? spec.command, line?.args ?? spec.args, {
         cwd: spec.cwd,
         env: spec.env,
         stdio: ['ignore', 'pipe', 'pipe'],
+        ...line?.spawnOverrides,
+        // Its own process group, so a kill reaches what the shell started, not only the shell.
+        detached: true,
         onError,
       })
     );
     if (!terminal.child.stdout) {
       throw new Error('ChildAcpProcessHost: failed to spawn terminal - no stdout stream');
     }
+    this.trackOutput(terminal.child, true);
     return terminal;
   }
 }

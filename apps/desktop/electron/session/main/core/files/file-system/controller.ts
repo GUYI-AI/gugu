@@ -3,24 +3,26 @@ import { err, ok } from '@gugu/session-shared';
 import { events } from '@main/lib/events';
 import { planEventChannel } from '@shared/events/appEvents';
 import { createRPCController } from '@shared/lib/ipc/rpc';
+import { log } from '@main/lib/logger';
 import { resolveWorkspace } from '../../projects/utils';
 import { workspaceFileIndexService } from '@main/core/search/workspace-file-index-service';
 import { fileErrorToMessage, isPermissionDenied } from './file-errors';
 import { readInlineBinaryDataUrl, readWorkspaceImage } from './image-support';
-import { copyLocalFilesToWorkspace } from './local-imports';
 import {
   assertWorkspaceRemoveAllowed,
   assertWorkspaceWriteAllowed,
   resolveWorkspacePath,
 } from './workspace-file-policy';
-import { dirnameMachinePath, isAbsoluteMachinePath, joinMachinePath } from '../path-utils';
-import { createDocumentPreview, createPreview, createRemotePreview, releasePreview, setPreviewDocument } from '../preview-protocol';
+import { isAbsoluteMachinePath, joinMachinePath } from '../path-utils';
+import { createChatFolderPreview, createDocumentPreview, createPreview, createRemotePreview, previewAssetsChanged, releasePreview, setPreviewDocument, type ChatPreviewFiles, type PreviewFailureCopy } from '../preview-protocol';
 import {
   createWorkspaceUploads,
   readWorkspaceChunk,
   WorkspaceTransferError,
   type WorkspaceWriteChunk,
 } from '../workspace-transfer';
+
+import { changedOnItsMachine, machineStreams, workspaceFileRange } from '../machine-file-streams';
 
 const uploads = createWorkspaceUploads();
 /** watchDirectory 的租约:id → 撤掉它。 */
@@ -42,24 +44,22 @@ function isSingleSegmentName(name: string): boolean {
   return trimmed.length > 0 && trimmed === name && name !== '.' && name !== '..' && !/[\\/\0]/.test(name);
 }
 
-function resolveWorkspaceFiles(projectId: string, workspaceId: string) {
-  const env = resolveWorkspace(projectId, workspaceId);
+async function resolveWorkspaceFiles(projectId: string, workspaceId: string) {
+  const env = await resolveWorkspace(projectId, workspaceId);
   if (!env)
     return err({ type: 'not_found' as const, entity: 'filesystem' as const, detail: undefined });
 
   return ok({ env, fileSystem: env.fileSystem });
 }
 
-export const workspaceFileSystemController = createRPCController({
-  /** 已授权读出的群正文:没有项目、目录或文件系统权限。 */
-  createDocumentPreview: async (documentHtml: string) => ok(createDocumentPreview(documentHtml)),
+const workspaceFileMethods = {
   readExternalFile: async (
     projectId: string,
     workspaceId: string,
     filePath: string,
     maxBytes?: number
   ) => {
-    const resolved = resolveWorkspaceFiles(projectId, workspaceId);
+    const resolved = await resolveWorkspaceFiles(projectId, workspaceId);
     if (!resolved.success) return resolved;
     if (!isAbsoluteMachinePath(filePath)) {
       return err({ type: 'fs_error' as const, message: 'External file path must be absolute' });
@@ -86,7 +86,7 @@ export const workspaceFileSystemController = createRPCController({
     filePath: string,
     content: string
   ) => {
-    const resolved = resolveWorkspaceFiles(projectId, workspaceId);
+    const resolved = await resolveWorkspaceFiles(projectId, workspaceId);
     if (!resolved.success) return resolved;
     if (!isAbsoluteMachinePath(filePath)) {
       return err({ type: 'fs_error' as const, message: 'External file path must be absolute' });
@@ -110,9 +110,9 @@ export const workspaceFileSystemController = createRPCController({
     filePath: string,
     documentHtml?: string
   ) => {
-    const resolved = resolveWorkspaceFiles(projectId, workspaceId);
+    const resolved = await resolveWorkspaceFiles(projectId, workspaceId);
     if (!resolved.success) return resolved;
-    const preview = createPreview(projectId, workspaceId, filePath, documentHtml);
+    const preview = await createPreview(projectId, workspaceId, filePath, documentHtml);
     if (!preview) {
       return err({ type: 'fs_error' as const, message: 'Could not resolve a preview URL' });
     }
@@ -127,6 +127,8 @@ export const workspaceFileSystemController = createRPCController({
   createRemotePreview: async (input: {
     projectId: string;
     workspaceId: string;
+    /** The machine, and the workspace as it names it: the preview's later pieces stream over its device link. */
+    machine?: { deviceId: string; projectId: string; workspaceId: string };
     root: string;
     surface: 'pane' | 'browser';
     documentPath?: string;
@@ -147,6 +149,9 @@ export const workspaceFileSystemController = createRPCController({
     return ok({ success: true as const });
   },
 
+  previewAssetsChanged: async (previewId: string, changedPaths?: string[]) =>
+    ok(await previewAssetsChanged(previewId, changedPaths)),
+
   /** tab 关掉就撤登记 —— 留着等于那份文件一直可被取。 */
   releasePreview: async (previewId: string) => {
     releasePreview(previewId);
@@ -158,20 +163,53 @@ export const workspaceFileSystemController = createRPCController({
    * 路径可以是工作区里的相对路径,也可以是落在工作区里的绝对路径。
    */
   readChunk: async (projectId: string, workspaceId: string, request: { path: string; offset: number; length: number }) => {
-    const resolved = resolveWorkspaceFiles(projectId, workspaceId);
+    const resolved = await resolveWorkspaceFiles(projectId, workspaceId);
     if (!resolved.success) return resolved;
     return transfer(() => readWorkspaceChunk(resolved.data.env.path, request));
   },
 
+  /**
+   * Ranges of a file on another machine, over that machine's device link (`@@@machine-file-stream`): this computer's
+   * own verb (machine-routing keeps it here), with the workspace named as that machine names it. Not linked =
+   * `{ linked: false }`: the window reads that machine's chunks through its channel (`readChunk`).
+   */
+  /** Whether a machine's files stream to this computer (`@@@machine-file-reader` asks once per reader). */
+  streamsFrom: async (deviceId: string) => {
+    try {
+      return ok(await machineStreams(deviceId));
+    } catch (error) {
+      log.warn('Streamed reads of another machine are unavailable', { deviceId, error: String(error) });
+      return err({ type: 'internal_error', message: (error as Error)?.message ?? String(error) });
+    }
+  },
+
+  readStreamed: async (deviceId: string, projectId: string, workspaceId: string, request: { path: string; offset: number; length: number; size?: number; etag?: string }) => {
+    try {
+      const range = await workspaceFileRange(deviceId, { projectId, workspaceId }, request);
+      return ok(range ? { linked: true as const, ...range } : { linked: false as const });
+    } catch (error) {
+      const type = changedOnItsMachine(error) ? 'content_changed' : error instanceof WorkspaceTransferError ? error.code
+        : (error as { code?: unknown } | null)?.code === 'server_outdated' ? 'server_outdated' : 'internal_error';
+      log.warn('Streamed read of a file on another machine failed', { deviceId, type, error: String(error) });
+      return err({ type, message: (error as Error)?.message ?? String(error) });
+    }
+  },
+
   /** #6264 按块写一份文件(从别的电脑上传 / 在别的电脑上存大文件),最后一段落盘并核版本。 */
-  writeChunk: async (projectId: string, workspaceId: string, request: WorkspaceWriteChunk) => {
-    const resolved = resolveWorkspaceFiles(projectId, workspaceId);
+  writeChunk: async (projectId: string, workspaceId: string, request: WorkspaceWriteChunk & { abort?: boolean }) => {
+    const resolved = await resolveWorkspaceFiles(projectId, workspaceId);
     if (!resolved.success) return resolved;
-    return transfer(() => uploads.write(resolved.data.env.path, request));
+    return transfer(async () => {
+      if (request.abort === true) {
+        await uploads.abort(request.uploadId);
+        return { received: 0 };
+      }
+      return uploads.write(resolved.data.env.path, request);
+    });
   },
 
   readFile: async (projectId: string, workspaceId: string, filePath: string, maxBytes?: number) => {
-    const resolved = resolveWorkspaceFiles(projectId, workspaceId);
+    const resolved = await resolveWorkspaceFiles(projectId, workspaceId);
     if (!resolved.success) return resolved;
     const { env, fileSystem } = resolved.data;
 
@@ -188,11 +226,11 @@ export const workspaceFileSystemController = createRPCController({
   },
 
   writeFile: async (projectId: string, workspaceId: string, filePath: string, content: string) => {
-    const resolved = resolveWorkspaceFiles(projectId, workspaceId);
+    const resolved = await resolveWorkspaceFiles(projectId, workspaceId);
     if (!resolved.success) return resolved;
     const { env, fileSystem } = resolved.data;
 
-    const target = await assertWorkspaceWriteAllowed(fileSystem, env.path, filePath);
+    const target = await assertWorkspaceWriteAllowed(env.path, filePath);
     if (!target.success) {
       return err({ type: 'fs_error' as const, message: fileErrorToMessage(target.error) });
     }
@@ -218,11 +256,11 @@ export const workspaceFileSystemController = createRPCController({
     filePath: string,
     options?: { recursive?: boolean }
   ) => {
-    const resolved = resolveWorkspaceFiles(projectId, workspaceId);
+    const resolved = await resolveWorkspaceFiles(projectId, workspaceId);
     if (!resolved.success) return resolved;
     const { env, fileSystem } = resolved.data;
 
-    const target = await assertWorkspaceRemoveAllowed(fileSystem, env.path, filePath);
+    const target = await assertWorkspaceRemoveAllowed(env.path, filePath);
     if (!target.success) {
       return ok({ success: false as const, error: fileErrorToMessage(target.error) });
     }
@@ -253,7 +291,7 @@ export const workspaceFileSystemController = createRPCController({
    * 产品甚至允许用户改写并保存那张图。拦住「看」而放行「改」不是边界,是漏掉的旧管道。
    */
   readImage: async (projectId: string, workspaceId: string, filePath: string) => {
-    const resolved = resolveWorkspaceFiles(projectId, workspaceId);
+    const resolved = await resolveWorkspaceFiles(projectId, workspaceId);
     if (!resolved.success) return resolved;
     const { env, fileSystem } = resolved.data;
 
@@ -276,7 +314,7 @@ export const workspaceFileSystemController = createRPCController({
    * 与 `readExternalFile` / `readFile` 那一对是同一条分岔,❌ 不另立第三种寻址方式。
    */
   readInlineBinary: async (projectId: string, workspaceId: string, filePath: string) => {
-    const resolved = resolveWorkspaceFiles(projectId, workspaceId);
+    const resolved = await resolveWorkspaceFiles(projectId, workspaceId);
     if (!resolved.success) return resolved;
     const { env, fileSystem } = resolved.data;
 
@@ -295,7 +333,7 @@ export const workspaceFileSystemController = createRPCController({
    * 页签关掉时 `releaseDirectoryWatch`;工作区 dispose 时没撤的一并撤掉。
    */
   watchDirectory: async (projectId: string, workspaceId: string, dirPath: string) => {
-    const env = resolveWorkspace(projectId, workspaceId);
+    const env = await resolveWorkspace(projectId, workspaceId);
     if (!env) return err({ type: 'not_found' as const, entity: 'filesystem' as const, detail: undefined });
     const watched = env.watchDirectory(dirPath);
     if (!watched.success) return err({ type: 'fs_error' as const, message: fileErrorToMessage(watched.error) });
@@ -316,7 +354,7 @@ export const workspaceFileSystemController = createRPCController({
    * —— 没人盯着的目录里新建的文件靠这一步进索引,界面据此把搜索再查一次。
    */
   nudgeWorkspace: async (projectId: string, workspaceId: string, options?: { reindex?: boolean }) => {
-    const env = resolveWorkspace(projectId, workspaceId);
+    const env = await resolveWorkspace(projectId, workspaceId);
     if (!env) return err({ type: 'not_found' as const, entity: 'filesystem' as const, detail: undefined });
     const honored = await env.nudge();
     // 只有这一下真的兑现了(一个目录一个 watch 的平台),索引才可能缺东西;否则它由变化流实时维护,❌ 白扫。
@@ -326,7 +364,7 @@ export const workspaceFileSystemController = createRPCController({
   },
 
   fileExists: async (projectId: string, workspaceId: string, filePath: string) => {
-    const resolved = resolveWorkspaceFiles(projectId, workspaceId);
+    const resolved = await resolveWorkspaceFiles(projectId, workspaceId);
     if (!resolved.success) return resolved;
     const { env, fileSystem } = resolved.data;
 
@@ -340,11 +378,13 @@ export const workspaceFileSystemController = createRPCController({
     const result = await fileSystem.stat(target.data.path);
     if (!result.success) {
       if (isFileNotFoundError(result.error)) {
-        return ok({ exists: false, isDirectory: false });
+        return ok({ exists: false, isDirectory: false, path: target.data.path });
       }
       return err({ type: 'fs_error' as const, message: fileErrorToMessage(result.error) });
     }
-    return ok({ exists: true, isDirectory: result.data.type === 'directory' });
+    // `path`: the file's one spelling on this machine (`@@@canonical-path`) — a page keys its tab on it, so a path written
+    // through an alias (an old record's `accounts/<id>/…`) opens the same tab as the file named the canonical way.
+    return ok({ exists: true, isDirectory: result.data.type === 'directory', path: target.data.path });
   },
 
   /**
@@ -353,7 +393,7 @@ export const workspaceFileSystemController = createRPCController({
    * 点开路由判断(缺失 toast、目录→系统文件管理器)也问它,❌ 不另立第三种寻址方式。
    */
   statExternalFile: async (projectId: string, workspaceId: string, filePath: string) => {
-    const resolved = resolveWorkspaceFiles(projectId, workspaceId);
+    const resolved = await resolveWorkspaceFiles(projectId, workspaceId);
     if (!resolved.success) return resolved;
     if (!isAbsoluteMachinePath(filePath)) {
       return err({ type: 'fs_error' as const, message: 'External file path must be absolute' });
@@ -374,7 +414,7 @@ export const workspaceFileSystemController = createRPCController({
    * (#6264 别的机器上的会话问「这条会话的工作目录在那台机器上是哪儿」就靠它;「不许为空」那道闸是给写/删用的)。
    */
   getAbsolutePath: async (projectId: string, workspaceId: string, filePath: string) => {
-    const resolved = resolveWorkspaceFiles(projectId, workspaceId);
+    const resolved = await resolveWorkspaceFiles(projectId, workspaceId);
     if (!resolved.success) return resolved;
     const { env, fileSystem } = resolved.data;
 
@@ -402,11 +442,11 @@ export const workspaceFileSystemController = createRPCController({
     name: string,
     kind: 'file' | 'folder'
   ) => {
-    const resolved = resolveWorkspaceFiles(projectId, workspaceId);
+    const resolved = await resolveWorkspaceFiles(projectId, workspaceId);
     if (!resolved.success) return resolved;
     const { env, fileSystem } = resolved.data;
     if (!isSingleSegmentName(name)) return err({ type: 'invalid_name' as const, message: 'Invalid name' });
-    const target = await assertWorkspaceWriteAllowed(fileSystem, env.path, joinMachinePath(dirPath, name));
+    const target = await assertWorkspaceWriteAllowed(env.path, joinMachinePath(dirPath, name));
     if (!target.success) return err({ type: 'fs_error' as const, message: fileErrorToMessage(target.error) });
     const exists = await fileSystem.exists(target.data.path);
     if (exists.success && exists.data) return err({ type: 'exists' as const, message: 'Name already exists' });
@@ -417,42 +457,15 @@ export const workspaceFileSystemController = createRPCController({
     if (!made.success) return err({ type: 'fs_error' as const, message: fileErrorToMessage(made.error) });
     return ok({ path: target.data.path });
   },
+};
 
-  /** 文件树里「重命名」(同一个目录里换名字)。同名已有 = `exists`。 */
-  renameEntry: async (projectId: string, workspaceId: string, filePath: string, name: string) => {
-    const resolved = resolveWorkspaceFiles(projectId, workspaceId);
-    if (!resolved.success) return resolved;
-    const { env, fileSystem } = resolved.data;
-    if (!isSingleSegmentName(name)) return err({ type: 'invalid_name' as const, message: 'Invalid name' });
-    const source = await assertWorkspaceRemoveAllowed(fileSystem, env.path, filePath);
-    if (!source.success) return err({ type: 'fs_error' as const, message: fileErrorToMessage(source.error) });
-    const target = await assertWorkspaceWriteAllowed(
-      fileSystem,
-      env.path,
-      joinMachinePath(dirnameMachinePath(source.data.path), name)
-    );
-    if (!target.success) return err({ type: 'fs_error' as const, message: fileErrorToMessage(target.error) });
-    const moved = await fileSystem.rename(source.data.path, target.data.path);
-    if (!moved.success) {
-      if (moved.error.type === 'fs-error' && moved.error.code === 'EEXIST') {
-        return err({ type: 'exists' as const, message: 'Name already exists' });
-      }
-      return err({ type: 'fs_error' as const, message: fileErrorToMessage(moved.error) });
-    }
-    return ok({ path: target.data.path });
+export const createWorkspaceFileSystemController = (chatFiles: () => Promise<ChatPreviewFiles>) => createRPCController({
+  /** 已授权读出的群正文:没有项目、目录或文件系统权限。 */
+  createDocumentPreview: async (documentHtml: string) => ok(createDocumentPreview(documentHtml)),
+  /** A document in a chat's folder, previewed with the files beside it (its place read here, as the signed-in person). */
+  createChatFolderPreview: async (itemId: string, documentHtml: string, failureCopy: PreviewFailureCopy) => {
+    const created = await createChatFolderPreview(itemId, documentHtml, failureCopy, await chatFiles());
+    return created ? ok(created) : err({ type: 'not_found' as const, message: 'This document is not in a chat folder you can read' });
   },
-
-  copyLocalFiles: async (
-    projectId: string,
-    workspaceId: string,
-    srcPaths: string[],
-    destDirPath: string,
-    options?: { overwrite?: boolean }
-  ) => {
-    const resolved = resolveWorkspaceFiles(projectId, workspaceId);
-    if (!resolved.success) return resolved;
-    const { env, fileSystem } = resolved.data;
-
-    return await copyLocalFilesToWorkspace(fileSystem, env.path, srcPaths, destDirPath, options);
-  },
+  ...workspaceFileMethods,
 });

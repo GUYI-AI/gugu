@@ -1,7 +1,7 @@
 import { cx } from '@session-ui/styles/utilities/cx';
 import * as React from 'react';
 
-export type ScrollFadeProps = {
+type ScrollFadeProps = {
   /**
    * Override the fade gradient size. Accepts any CSS length string ('32px', '2rem')
    * or a number interpreted as pixels. Defaults to 24px.

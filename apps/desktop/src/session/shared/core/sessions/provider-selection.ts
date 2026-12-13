@@ -1,13 +1,13 @@
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { PREFERRED_SESSION_PROVIDERS } from './new-session-defaults';
 
-export type SessionpageIntegration = {
+type SessionpageIntegration = {
   identity: 'addressable' | 'none';
   messageTransport: 'router' | 'local-session' | 'none';
   inbound?: 'deliverable' | 'none';
 };
 
-export function hasUsableSessionpageIntegration(
+function hasUsableSessionpageIntegration(
   integration: SessionpageIntegration | undefined
 ): boolean {
   return integration?.identity === 'addressable'
@@ -15,7 +15,7 @@ export function hasUsableSessionpageIntegration(
     && integration.inbound !== 'none';
 }
 
-export type SessionpageLegName = 'acp' | 'tui';
+type SessionpageLegName = 'acp' | 'tui';
 
 /**
  * 这个 agent 在会话页上**实际会跑在哪条腿**上 —— `null` = 两条腿都不可用（不该出现在选择器里）。
@@ -81,7 +81,7 @@ export type ProviderSelectionError = {
   providerId: AgentProviderId | null;
 };
 
-export type SessionProviderSelection = {
+type SessionProviderSelection = {
   providerId: AgentProviderId | null;
   createDisabled: boolean;
   error: ProviderSelectionError | null;
@@ -168,9 +168,7 @@ export function resolveSessionProviderSelection({
     };
   }
 
-  const candidates = [providerOverride, rememberedProviderId, defaultProviderId].filter(
-    (id): id is AgentProviderId => id !== null && id !== undefined
-  );
+  const candidates = [providerOverride, rememberedProviderId, defaultProviderId].filter((id) => id != null);
   /** 记忆/设置里那个在这里开不了会话,且换一个也换不出来 —— 这时才出声。 */
   const leglessNotice = (): SessionProviderSelection => {
     const legless = candidates.find((id) => isKnown(id) && !hasSessionpageLegHere(id)) ?? null;
@@ -212,7 +210,7 @@ export function resolveSessionProviderSelection({
   const selectableHere = [...new Set(sessionpageProviderIds.filter(isSelectable))];
   const fallback =
     PREFERRED_SESSION_PROVIDERS.find((id) => selectableHere.includes(id)) ??
-    selectableHere[0] ??
+    selectableHere.at(0) ??
     null;
   // chosenByUser=false:这是我方猜的,❌ 不许被记成「用户上次用过的」。
   if (fallback) {

@@ -5,33 +5,34 @@ import type {
   SessionpageSessionCreateRequest,
   SessionpageOpenedFileReadRequest,
   SessionpageSessionOlderRequest,
+  SessionpageSessionOptionsRequest,
   SessionpageSessionReloadModelRequest,
   SessionpageSessionRespondRequest,
   SessionpageSessionSendRequest,
   SessionpageSessionSetOptionRequest,
   SessionpageSessionSnapshotRequest,
   SessionpageSessionSubscribeRequest,
-  SessionpageSessionToolImageRequest,
   SessionpageSessionUnsubscribeRequest,
   SessionpageSessionUpdateRequest,
 } from '@gugu/session-core/session-record';
 import {
   trimAfterResultForTransport,
+  fitOlderToLocalBudget,
   trimOlderForTransport,
   trimSnapshotForTransport,
-} from '@gugu/session-core/session-record';
+} from '../../../../../../../packages/session-core/src/session-record/transport-trim';
 import { events } from '@main/lib/events';
+import { sessionSendInput } from './input-admission';
 import {
   sessionpageSessionListChannel,
   sessionpageSessionTimelineChannel,
+  sessionpageRecordStatusChannel,
 } from '@shared/core/session-timeline/sessionTimelineEvents';
 import { createRPCController, withSender } from '@shared/lib/ipc/rpc';
 import * as create from './create-session';
+import { createSkills } from '../agents/create-skills';
 import * as service from './service';
-import { markNativeConversationVisible, nativeConversationUnread } from '../sessions/session-conversation-read';
-import { readTaskExchanges, watchTaskExchanges, unwatchTaskExchanges } from './task-exchanges';
-import type { TaskExchangeRequest } from '@shared/core/sessions/task-collaboration';
-import { taskExchangeChannel } from '@shared/core/session-timeline/sessionTimelineEvents';
+import { markNativeConversationVisible, nativeConversationUnread, nativeOwnerNotificationUnread } from '../sessions/session-conversation-read';
 
 /**
  * 会话时间线的口:本机窗口、别的电脑、手机问的都是这一张(经会话页宿主那条线;别的机器上走 `taskhost.*`)。
@@ -42,11 +43,11 @@ import { taskExchangeChannel } from '@shared/core/session-timeline/sessionTimeli
  *
  * `trim`:调用方要「过长的工具内容裁掉」的那一份(手机)。桌面不给,一个字都不裁。
  */
-const owned = new Map<number, { timeline: Set<string>; sessions: Set<string>; exchanges: Set<string> }>();
+const owned = new Map<number, { timeline: Set<string>; sessions: Set<string> }>();
 
 function ownedBy(sender: number) {
   let entry = owned.get(sender);
-  if (!entry) owned.set(sender, (entry = { timeline: new Set(), sessions: new Set(), exchanges: new Set() }));
+  if (!entry) owned.set(sender, (entry = { timeline: new Set(), sessions: new Set() }));
   return entry;
 }
 
@@ -57,7 +58,6 @@ export function releaseSubscriptionsOf(sender: number): void {
   owned.delete(sender);
   for (const id of entry.timeline) service.unsubscribe(id);
   for (const id of entry.sessions) service.unsubscribeSessions(id);
-  for (const id of entry.exchanges) unwatchTaskExchanges(`${sender}:${id}`);
 }
 
 /**
@@ -65,9 +65,10 @@ export function releaseSubscriptionsOf(sender: number): void {
  * ❌ 订成之后才记 —— 那时线可能已经死了,这条订阅就再也没人拆。
  */
 async function owning<T extends { ok: boolean }>(sender: number, kind: 'timeline' | 'sessions', id: string, start: () => Promise<T>): Promise<T> {
+  const existing = ownedBy(sender)[kind].has(id);
   ownedBy(sender)[kind].add(id);
   const result = await start();
-  if (!result.ok) owned.get(sender)?.[kind].delete(id);
+  if (!result.ok && !existing) owned.get(sender)?.[kind].delete(id);
   return result;
 }
 
@@ -76,45 +77,25 @@ function trimmed<T>(result: service.SessionTimelineResult<T>, trim: boolean | un
 }
 
 export const sessionTimelineController = createRPCController({
-  taskExchanges: (input: TaskExchangeRequest) => readTaskExchanges(input),
-  taskExchangesSubscribe: withSender(async (sender: number, input: TaskExchangeRequest & { subscriptionId: string }) => {
-    const page = readTaskExchanges(input);
-    let cursor = page.cursor;
-    ownedBy(sender).exchanges.add(input.subscriptionId);
-    watchTaskExchanges(`${sender}:${input.subscriptionId}`, input, () => {
-      let next;
-      do {
-        next = readTaskExchanges({ ...input, after: cursor });
-        cursor = next.cursor;
-        events.emit(taskExchangeChannel, next, input.subscriptionId);
-      } while (next.hasMore);
-    });
-    return page;
-  }),
-  taskExchangesUnsubscribe: withSender(async (sender: number, { subscriptionId }: { subscriptionId: string }) => {
-    if (owned.get(sender)?.exchanges.delete(subscriptionId)) unwatchTaskExchanges(`${sender}:${subscriptionId}`);
-  }),
   sessionsList: async () => service.listSessions(),
-  sessionNativeRecord: service.nativeRecord,
-  sessionNativeToolImage: service.nativeToolImage,
+  sessionOfAgent: (agentUserId: string) => service.sessionOfAgent(agentUserId),
   sessionNativeAttachment: service.nativeAttachment,
-  sessionReadState: (input: { conversationId: string }) => ({ unreadKeys: nativeConversationUnread(input.conversationId) }),
+  sessionReadState: (input: { conversationId: string }) => ({ unreadKeys: nativeConversationUnread(input.conversationId), ownerNotificationUnreadKeys: nativeOwnerNotificationUnread(input.conversationId) }),
   sessionVisible: (input: { conversationId: string; itemIds: string[] }) => ({ unreadKeys: markNativeConversationVisible(input.conversationId, input.itemIds) }),
   sessionSnapshot: async (input: SessionpageSessionSnapshotRequest) =>
-    trimmed(await service.snapshot(input), input.trim, trimSnapshotForTransport),
+    trimmed(await service.snapshot(input), input.trim, (page) => trimSnapshotForTransport(page, undefined, undefined, input.lean)),
   sessionAfter: async (input: SessionpageSessionAfterRequest) =>
-    trimmed(await service.after(input), input.trim, trimAfterResultForTransport),
+    trimmed(await service.after(input), input.trim, (result) => trimAfterResultForTransport(result, undefined, input.lean)),
+  // A read back to a turn is many pages in one answer: over a link the page budget cuts it, on this computer the local one.
   sessionOlder: async (input: SessionpageSessionOlderRequest) =>
-    trimmed(await service.older(input), input.trim, trimOlderForTransport),
-  /** 一张工具交回来的图(手机那份时间线里只有它的类型和字数)。 */
-  sessionToolImage: async (input: SessionpageSessionToolImageRequest) => service.toolImage(input),
+    trimmed(await service.older(input), input.trim || input.until !== undefined, (page) => (input.trim ? trimOlderForTransport(page, undefined, undefined, input.lean) : fitOlderToLocalBudget(page))),
   sessionSubscribe: withSender(async (sender: number, input: SessionpageSessionSubscribeRequest) =>
     owning(sender, 'timeline', input.subscriptionId, () => service.subscribe(input, (event) =>
       events.emit(
         sessionpageSessionTimelineChannel,
-        input.trim ? { ...event, result: trimAfterResultForTransport(event.result) } : event,
+        input.trim ? { ...event, result: trimAfterResultForTransport(event.result, undefined, input.lean) } : event,
         input.subscriptionId
-      )
+      ), status => events.emit(sessionpageRecordStatusChannel, status, input.subscriptionId)
     ))),
   // 只拆自己开的:订阅号对别的线是不透明的,但「不该做得到」不靠「猜不中」(一问一答的 taskhost.call 也算别的线)。
   sessionUnsubscribe: withSender(async (sender: number, input: SessionpageSessionUnsubscribeRequest) => {
@@ -131,23 +112,26 @@ export const sessionTimelineController = createRPCController({
     service.unsubscribeSessions(subscriptionId);
   }),
   /** 手机点开附件卡(#7193):这条会话打开给人看的那份文件,按块读;只认它真的打开过的。 */
+  sessionToolImageRead: service.readToolImage,
   sessionOpenedFileRead: (input: SessionpageOpenedFileReadRequest) => service.readOpenedFile(input),
   /** 这条会话给人打开过什么(桌面「输出」、手机):会话所在这台机器上的那一份(sessions/session-outputs.ts)。 */
   sessionOutputs: (input: { conversationId: string }) => service.outputs(input),
   sessionBackgroundTasks: (input: { conversationId: string }) => service.backgroundTasks(input),
   sessionStopBackgroundTask: (input: { conversationId: string; stopId: string }) => service.stopBackgroundTask(input),
   sessionQueue: (input: Parameters<typeof service.changeQueue>[0]) => service.changeQueue(input),
-  sessionSend: (input: SessionpageSessionSendRequest) => service.send(input.conversationId, input.text, input.clientMessageId, input.attachments),
+  sessionSend: (request: SessionpageSessionSendRequest) => service.send(sessionSendInput(request)),
   sessionRespond: (input: SessionpageSessionRespondRequest) => service.respond(input),
   sessionCancel: (input: SessionpageSessionCancelRequest) => service.cancel(input.conversationId),
   sessionUpdate: (input: SessionpageSessionUpdateRequest) => service.updateSession(input),
-  sessionOptions: (input: { conversationId: string }) => service.sessionOptions(input),
+  sessionOptions: (input: SessionpageSessionOptionsRequest) => service.sessionOptions(input),
   sessionSetOption: (input: SessionpageSessionSetOptionRequest) => service.setSessionOptionValue(input),
   sessionReloadModel: (input: SessionpageSessionReloadModelRequest) => service.reloadSessionModel(input),
   /** 新建前问:这台机器上有哪些项目、装了哪几家 harness。 */
   sessionCreateOptions: () => create.createOptions(),
   /** 选定的 harness 在这台机器上能跑哪些模型。 */
   sessionCreateModels: (input: SessionpageSessionCreateModelsRequest) => create.createModels(input),
+  /** Native skills of the selected harness, before an agent is created. */
+  sessionCreateSkills: (input: { harness: string; projectId?: string }) => createSkills(input),
   /**
    * 起一条建好了、还没开起来的会话(「再试一次」那一步;第一句话随之投递)。gugu-dev#181:建完不打开的创建
    * (项目里、聊天里派任务)没有会话页去起它,建完就调这一句。已经起过的什么都不做。

@@ -1,5 +1,7 @@
+import type { TabOpenIntent } from '@shared/view-state';
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract';
 import type { FileOpenerCandidate } from './file-openers';
+import { extensionFromMimeType, mimeTypeFromName, normalizeMimeType } from '@gugu/core/shared/imageMime.mjs';
 /**
  * The App runtime's wire: what the platform script, the preload and main agree on
  * (the App platform's L3 runtime interface).
@@ -14,6 +16,7 @@ import type { FileOpenerCandidate } from './file-openers';
 
 import runtimeVersion from './app-runtime-version.json';
 import type { ErrorDetail, ExtensionHostEvent } from './bridge-protocol';
+import { fromBase64 } from 'lib0/buffer';
 
 /** Every App origin serves the platform runtime under this prefix, from gugu's own files. */
 export const APP_RUNTIME_PREFIX = '/_gugu/';
@@ -44,31 +47,35 @@ export const APP_RUNTIME_GLUE_MODULE = `${APP_RUNTIME_BASE}glue.js`;
  */
 export const APP_RUNTIME_UI_CSS = `${APP_RUNTIME_BASE}ui.css`;
 export const APP_RUNTIME_UI_JS = `${APP_RUNTIME_BASE}ui.js`;
-/** Every element and class of the look on one page (app-runtime/ui/gallery.html): the picture guide apps-ui shows. */
-export const APP_RUNTIME_UI_GALLERY = `${APP_RUNTIME_BASE}gallery.html`;
 /**
  * The phone's page that forgets an App's storage in its origin when the App is uninstalled (forget-entry.ts,
  * built by the phone's bundle only — vite.config.mts phoneAppsPlugin; the desktop clears its partition instead).
  */
 export const APP_RUNTIME_FORGET_PAGE = `${APP_RUNTIME_BASE}forget.html`;
+/**
+ * The phone's gate (gate.ts, built by the phone's bundle only): the one page the shell serves in an App's gate
+ * origin (appOrigin.ts `gateOrigin`). It frames the App's page and stamps each call with whether the person's input
+ * landed in that App — the phone's reading of the gesture, as the desktop's preload reads it.
+ */
+export const APP_RUNTIME_GATE_PAGE = `${APP_RUNTIME_BASE}gate.html`;
 
 /**
  * One position of a JSON file written this often a second, every second for this long, is a clock or a frame loop kept in
- * the file: the App's error record gets one hint (摩擦单 F62 / F84), which `app_check` reads back with the
- * pages' records. Nothing is refused or slowed.
+ * the file: the page reports one hint (摩擦单 F62 / F84), which an agent working the page reads with
+ * `getLogs`. Nothing is refused or slowed.
  */
 export const BUSY_WRITES_PER_SECOND = 3;
 export const BUSY_SECONDS = 10;
 
 /**
  * 摩擦单 F96: an App page has no `alert` / `confirm` / `prompt` — a dialog that stops the page would freeze the host, and
- * a phone's frame has none. The runtime makes each of them throw this, on both; `app_check` says the same of a
+ * a phone's frame has none. The runtime makes each of them throw this, on both; `app_install` says the same of a
  * bundle's scripts that call one. One sentence for both, so the author reads what the guide says.
  */
 export const PAGE_DIALOGS = ['alert', 'confirm', 'prompt'] as const;
 export type PageDialog = (typeof PAGE_DIALOGS)[number];
 export function noPageDialog(name: PageDialog): string {
-  return `${name}() does not exist in an App page (a dialog that stops the page would freeze the host): use gugu.modal.open({ entry, title }) (guide: apps-page)`;
+  return `${name}() does not exist in an App page (a dialog that stops the page would freeze the host): use gugu.modal.open({ entry, title }) (guide: apps/ui/menus)`;
 }
 
 /**
@@ -77,6 +84,11 @@ export function noPageDialog(name: PageDialog): string {
  */
 export const RUNTIME_SCRIPT_TAG = `<script src="${APP_RUNTIME_ENTRY}"></script>`;
 
+/** The page's declared interface, distinct from the host version reported by gugu.apiVersion. */
+export function appRuntimeScriptTag(apiVersion?: number): string {
+  return apiVersion === undefined ? RUNTIME_SCRIPT_TAG : RUNTIME_SCRIPT_TAG.replace('></script>', ` data-gugu-api-version="${apiVersion}"></script>`);
+}
+
 /**
  * Puts the runtime's script tag into an App document, before any script of the App's own.
  *
@@ -84,12 +96,15 @@ export const RUNTIME_SCRIPT_TAG = `<script src="${APP_RUNTIME_ENTRY}"></script>`
  * into quirks mode. A synchronous classic script so `window.gugu` exists on the App's first
  * line. Idempotent, so a document that is served twice is not given two runtimes.
  */
-export function injectAppRuntime(html: string): string {
-  if (html.includes(RUNTIME_SCRIPT_TAG)) return html;
+export function injectAppRuntime(html: string, apiVersion?: number): string {
+  const tag = appRuntimeScriptTag(apiVersion);
+  const start = html.indexOf(`<script src="${APP_RUNTIME_ENTRY}"`);
+  const end = start < 0 ? -1 : html.indexOf('</script>', start);
+  if (end >= 0) return html.slice(0, start) + tag + html.slice(end + '</script>'.length);
   const doctype = /^(\uFEFF?\s*<!doctype[^>]*>)/i.exec(html);
-  if (!doctype) return RUNTIME_SCRIPT_TAG + html;
+  if (!doctype) return tag + html;
   const head = doctype[1]!;
-  return head + RUNTIME_SCRIPT_TAG + html.slice(head.length);
+  return head + tag + html.slice(head.length);
 }
 
 // ─── the sync port ──────────────────────────────────────────────────────────
@@ -152,39 +167,121 @@ export type SyncToMain =
 // ─── files.* over the bridge ─────────────────────────────────────────────────
 
 /**
- * Where a file lives (真源原则 13): a chat's workspace, or a folder on this computer — a session's working copy, or a
- * project's folder (`gugu.projects.list()`). Every `gugu.files` call names it — the page's own place is a fact of
- * `getContext()`, never read behind the call's back.
+ * Where a file lives (真源原则 13): the folder of a conversation (`{ chat }`: a group, a topic, a private chat), or a
+ * working copy (`{ workspace }`: a session's, or a folder mounted on a group — `ctx.workspace.id`, `ctx.chat.folders[].workspace`).
+ * Every `gugu.files` call names it — the page's own place is a fact of `getContext()`, never read behind
+ * the call's back.
  */
-export type AppPlace = { chat: string } | LocalPlace;
-
-/** A folder on this computer: a session's working copy, or a project's root folder. Its files are named by their path there. */
-export type LocalPlace = { session: string } | { project: string };
+export type AppPlace = { chat: string } | WorkspacePlace;
 
 /**
- * A file, named so that where it lives is said: a working-copy file by its session and its path there (`id`, or `name`
+ * A working copy, by its one id: `session:<id>` (the folder a session works in, on the machine it is on) or
+ * `folder:<device>/<path>` (a folder mounted on a group, on that device). Its files are named by their path there.
+ */
+export type WorkspacePlace = { workspace: string };
+
+/**
+ * Where a page is drawn (真源原则 13), the one shape every host keeps — main's binding, the window's slots, the phone's
+ * frame: the conversation it is in (a group, a topic, a private chat; in a session's tab, the person's private chat with
+ * that session's agent) and the working copy it works on (`WorkspacePlace.workspace`) — either, both, or neither (the
+ * App's own page). Facts for `getContext()`, never a target a call falls back on.
+ */
+export interface AppWidget {
+  id?: string;
+  originMessageId?: string;
+  messageId: string;
+  data: Record<string, unknown>;
+  senderId: string | null;
+}
+
+export interface AppWhere {
+  conversation: string | null;
+  workspace: string | null;
+  /** Immutable widget input; messageId is the current visible slot. */
+  widget?: AppWidget;
+}
+
+/** What a workspace id names: a session's working copy, or a group's folder on one device. */
+type WorkspaceTarget = { session: string } | { folder: { deviceId: string; path: string } };
+
+/**
+ * A file, named so that where it lives is said: a working-copy file by its workspace and its path there (`id`, or `name`
  * — the same thing in a working copy); a chat file by its item id, which says its chat on its own (as `send`'s `about`
  * does; an entry also carries `chat`, checked when given), or by its name in a chat — its path from the top of the chat's
  * folder when it is in a subfolder (`合同/2026/甲方.pdf`; a name is never cut by `/`, gugu-supabase 20261016012659).
  */
 export type AppFileRef =
-  | (LocalPlace & { id: string })
-  | (LocalPlace & { name: string })
+  | (WorkspacePlace & { id: string })
+  | (WorkspacePlace & { name: string })
   | { chat?: string; id: string }
   | { chat: string; name: string };
 
-/** A file of a folder on this computer, as a call names it. Its name is its path there. */
-export type LocalFileRef = Extract<AppFileRef, LocalPlace>;
+/** A file of a working copy, as a call names it. Its name is its path there. */
+export type WorkspaceFileRef = Extract<AppFileRef, WorkspacePlace>;
 
-/** Whether a place (or a file named with one) is a folder on this computer rather than a chat's. */
-export const isLocal = <T extends object>(place: T): place is Extract<T, LocalPlace> => 'session' in place || 'project' in place;
+/** Whether a place (or a file named with one) is a working copy rather than a conversation's folder. */
+export const isWorkspace = <T extends object>(place: T): place is Extract<T, WorkspacePlace> => 'workspace' in place;
 
 /** One string per place: what a page keeps its open files and watches under (a path is only unique in its folder). */
 export function placeKey(place: AppPlace): string {
-  return 'chat' in place ? `chat:${place.chat}` : 'session' in place ? `session:${place.session}` : `project:${place.project}`;
+  return 'chat' in place ? `chat:${place.chat}` : place.workspace;
+}
+
+const WORKSPACE_ID = /^(session|folder):(.+)$/;
+
+/** A session's working copy's workspace id. */
+export const sessionWorkspace = (sessionId: string): string => `session:${sessionId}`;
+
+/**
+ * The preinstalled workspace App (apps/desktop/preinstalled-apps/workspace; 文件 / Files to people). It stays an App in code, but it is
+ * the chat's own folder, not something one installs or removes, so the App lists leave it out (owner 10-10).
+ */
+export const WORKSPACE_APP_ID = 'workspace';
+/** A folder mounted on a group, on the device that has it (`ctx.chat.folders`): a group may hold several, on several devices. */
+export const folderWorkspace = (deviceId: string, path: string): string => `folder:${deviceId}/${path}`;
+
+/** The group folder a workspace id names: its device and its path there (after the first `/`); null for a session's. */
+export function workspaceFolder(place: { workspace?: string | null } | null | undefined): { deviceId: string; path: string } | null {
+  const match = place?.workspace ? WORKSPACE_ID.exec(place.workspace) : null;
+  if (match?.[1] !== 'folder') return null;
+  const at = match[2]!.indexOf('/');
+  return at > 0 && at < match[2]!.length - 1 ? { deviceId: match[2]!.slice(0, at), path: match[2]!.slice(at + 1) } : null;
+}
+
+/** What a workspace id names. What is not one throws `invalid`. */
+export function workspaceTarget(place: WorkspacePlace): WorkspaceTarget {
+  const match = WORKSPACE_ID.exec(place.workspace);
+  if (!match) throw invalidPlace(`workspace is a working copy's id, as ctx.workspace.id gives it — ${JSON.stringify(place.workspace)} is not one`);
+  if (match[1] === 'folder') {
+    const folder = workspaceFolder(place);
+    if (!folder) throw invalidPlace(`${JSON.stringify(place.workspace)} is not a group folder's id`);
+    return { folder };
+  }
+  return { session: match[2]! };
+}
+
+/** The session whose working copy a workspace id names, or null (a project's folder, no workspace). */
+export function workspaceSession(place: { workspace?: string | null } | null | undefined): string | null {
+  const match = place?.workspace ? WORKSPACE_ID.exec(place.workspace) : null;
+  return match?.[1] === 'session' ? match[2]! : null;
 }
 
 const invalidPlace = (message: string) => Object.assign(new Error(message), { code: 'invalid' as const });
+
+/** An explicit opener is validated by the trusted host, including values from untyped page code. */
+export function openWithTabOf(options: Record<string, unknown>): string | undefined {
+  if (!Object.hasOwn(options, 'tab')) return undefined;
+  if (typeof options.tab !== 'string' || !options.tab.trim()) throw invalidPlace('openWith tab must be a non-empty tab name');
+  if (options.ask === true) throw invalidPlace('openWith tab and ask cannot be combined');
+  return options.tab;
+}
+
+/** The host validates page input; ordinary file clicks use the existing preview slot. */
+export function openWithIntentOf(options: Record<string, unknown>): TabOpenIntent {
+  if (!Object.hasOwn(options, 'intent')) return 'navigate';
+  if (options.intent !== 'navigate' && options.intent !== 'newTab' && options.intent !== 'beside') throw invalidPlace('openWith intent must be navigate, newTab or beside');
+  return options.intent;
+}
 
 /** A chat's id, as getContext() and every entry carry it (`send` takes the same, app-send-core.ts). */
 const CHAT_ID =/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -200,51 +297,108 @@ function chatIdOf(chat: string): string {
     'A tool that takes a chat from an agent marks it format: "gugu-chat", and gugu hands it over as its id');
 }
 
-/** A place as a page passed it, checked: exactly one of `chat` (a chat's id) / `session` / `project`, a non-empty string. */
+/** A place as a page passed it, checked: exactly one of `chat` (a chat's id) / `workspace` (a working copy's id). */
 export function placeOf(value: unknown): AppPlace {
-  const place = (value ?? {}) as { chat?: unknown; session?: unknown; project?: unknown };
-  const named = (['chat', 'session', 'project'] as const).filter((key) => typeof place[key] === 'string' && place[key]);
+  const place = (value ?? {}) as { chat?: unknown; workspace?: unknown };
+  const named = (['chat', 'workspace'] as const).filter((key) => typeof place[key] === 'string' && place[key]);
   if (named.length !== 1) {
-    throw invalidPlace('Say where: { chat: id } for a chat\'s files, { session: id } for a session\'s working copy — as getContext() gives them — ' +
-      'or { project: id } for a project\'s folder, as gugu.projects.list() gives it');
+    throw invalidPlace("Say where: { chat: id } for a conversation's folder, { workspace: id } for a working copy — as getContext() gives them " +
+      "(ctx.chat.id, ctx.workspace.id), or a group folder's workspace from ctx.chat.folders");
   }
-  const [key] = named;
-  const id = place[key!] as string;
-  return key === 'chat' ? { chat: chatIdOf(id) } : key === 'session' ? { session: id } : { project: id };
+  if (named[0] === 'chat') return { chat: chatIdOf(place.chat as string) };
+  const workspace = { workspace: place.workspace as string };
+  workspaceTarget(workspace);
+  return workspace;
 }
 
 /** An address (`user:`, `session:`, `aid:`, …) where a session's bare id belongs. */
 const ADDRESS = /^[a-z][a-z-]*:/i;
 
 /**
- * The session `gugu.showSession(id)` names, in its one spelling: its bare id, as `ctx.session.id`, `listAgents`'
+ * The session `gugu.showSession(id)` names, in its one spelling: its bare id, as `ctx.workspace.sessionId`, `listAgents`'
  * `sessionId` and a tool call's `call.session` give it. An address is refused, saying which to pass — never translated.
  */
 export function sessionIdOf(value: unknown): string {
   if (typeof value !== 'string' || !value) {
-    throw invalidPlace("Say which session: its id, as ctx.session.id gives it (listAgents' sessionId, a tool call's call.session)");
+    throw invalidPlace("Say which session: its id, as ctx.workspace.sessionId gives it (listAgents' sessionId, a tool call's call.session)");
   }
   if (ADDRESS.test(value)) {
-    throw invalidPlace(`${JSON.stringify(value)} is an address, not a session's id: pass the session's id, as ctx.session.id gives it`);
+    throw invalidPlace(`${JSON.stringify(value)} is an address, not a session's id: pass the session's id, as ctx.workspace.sessionId gives it`);
   }
   return value;
 }
 
+/** The name a page's `files.openWith` came with (the entry's own), for the waiting tab's title only: its last segment. */
+export function openingNameOf(args: { fileName?: unknown }): string | undefined {
+  return (typeof args.fileName === 'string' ? args.fileName.split('/').filter(Boolean).at(-1) : undefined) || undefined;
+}
+
+/** API 57: the most files `files.openWith(file, { among })` names; past it, the ones nearest the clicked file are kept. */
+export const OPEN_AMONG_MAX = 500;
+
+/** A box in a page, in its own CSS px; or, once the host has placed the page, on the window. */
+export interface ViewBox { x: number; y: number; width: number; height: number }
+
+function openingOriginOf(value: unknown): ViewBox | undefined {
+  const box = (value ?? {}) as Partial<Record<keyof ViewBox, unknown>>;
+  const numbers = [box.x, box.y, box.width, box.height];
+  return numbers.every((n) => typeof n === 'number' && Number.isFinite(n)) && (box.width as number) > 0 && (box.height as number) > 0
+    ? { x: box.x as number, y: box.y as number, width: box.width as number, height: box.height as number }
+    : undefined;
+}
+
 /**
- * A file as a page passed it: an entry from `files.list(place)`, `ctx.file`, `{ session, id | name }`, a chat file's
+ * API 57 `files.openWith(file, { among, origin })`, for the host's image viewer only (an older host shows the one image):
+ * `among`, the files shown with it in the page's view in the page's order, the clicked one among them — kept only as ids
+ * of the clicked file's own place (a chat's ids; a working copy's paths), the rest dropped; `origin`, where the clicked
+ * picture is in the page, which the viewer opens from and closes back to.
+ */
+export function openingViewOf(ref: AppFileRef, args: { among?: unknown; origin?: unknown }): { among?: string[]; origin?: ViewBox } {
+  const clicked = 'id' in ref ? ref.id : null;
+  const ofPlace = (entry: unknown): string | null => {
+    const file = (entry ?? {}) as { id?: unknown; chat?: unknown; workspace?: unknown };
+    if (typeof file.id !== 'string' || !file.id) return null;
+    if (isWorkspace(ref)) return file.workspace === ref.workspace ? file.id : null;
+    return file.workspace === undefined && (file.chat === undefined || ref.chat === undefined || file.chat === ref.chat) ? file.id : null;
+  };
+  let among = Array.isArray(args.among) ? [...new Set(args.among.map(ofPlace).filter((id): id is string => id !== null))] : [];
+  const at = clicked === null ? -1 : among.indexOf(clicked);
+  if (at >= 0 && among.length > OPEN_AMONG_MAX) {
+    const start = Math.max(0, Math.min(at - Math.floor(OPEN_AMONG_MAX / 2), among.length - OPEN_AMONG_MAX));
+    among = among.slice(start, start + OPEN_AMONG_MAX);
+  }
+  const origin = openingOriginOf(args.origin);
+  return { ...(at >= 0 && among.length > 1 ? { among } : {}), ...(origin ? { origin } : {}) };
+}
+
+/** A page's box (`openingViewOf`) on the window, its frame at `frame` there; none when it is not inside the frame. */
+export function boxOnWindow(box: ViewBox, frame: { left: number; top: number; width: number; height: number }): ViewBox | undefined {
+  const x = Math.max(box.x, 0), y = Math.max(box.y, 0);
+  const right = Math.min(box.x + box.width, frame.width), bottom = Math.min(box.y + box.height, frame.height);
+  if (right <= x || bottom <= y) return undefined;
+  return { x: frame.left + box.x, y: frame.top + box.y, width: box.width, height: box.height };
+}
+
+/** A page's `files.openWith` that is a plain open of a chat file by id (no pick, not beside it, not its own tab): a link to it. */
+export function opensAsLink(ref: AppFileRef, call: { ask: boolean; peek: boolean; tab: string | undefined }): ref is { chat?: string; id: string } {
+  return !call.ask && !call.peek && call.tab === undefined && !isWorkspace(ref) && 'id' in ref;
+}
+
+/**
+ * A file as a page passed it: an entry from `files.list(place)`, `ctx.file`, `{ workspace, id | name }`, a chat file's
  * `{ id }`, or `{ chat, name }`.
  */
 export function fileRefOf(value: unknown): AppFileRef {
   if (typeof value === 'string') {
-    throw invalidPlace(`Say which file ${JSON.stringify(value)} is: pass an entry or ctx.file as it is, or { chat, name } / { session, name }`);
+    throw invalidPlace(`Say which file ${JSON.stringify(value)} is: pass an entry or ctx.file as it is, or { chat, name } / { workspace, name }`);
   }
-  const file = (value ?? {}) as { id?: unknown; name?: unknown; chat?: unknown; session?: unknown; project?: unknown };
+  const file = (value ?? {}) as { id?: unknown; name?: unknown; chat?: unknown; workspace?: unknown };
   const id = typeof file.id === 'string' && file.id ? file.id : null;
   const name = typeof file.name === 'string' && file.name ? file.name : null;
   if (id === null && name === null) {
-    throw invalidPlace('Say which file: pass an entry (from gugu.files.list) or ctx.file as it is, or { chat, name } / { session, name }');
+    throw invalidPlace('Say which file: pass an entry (from gugu.files.list) or ctx.file as it is, or { chat, name } / { workspace, name }');
   }
-  if (file.session !== undefined || file.project !== undefined || (id === null && file.chat !== undefined)) {
+  if (file.workspace !== undefined || (id === null && file.chat !== undefined)) {
     const place = placeOf(value);
     return id !== null ? { ...place, id } : { ...place, name: name! };
   }
@@ -252,13 +406,12 @@ export function fileRefOf(value: unknown): AppFileRef {
     if (file.chat !== undefined && (typeof file.chat !== 'string' || !file.chat)) throw invalidPlace('chat is a chat\'s id, as getContext() gives it');
     return typeof file.chat === 'string' ? { chat: chatIdOf(file.chat), id } : { id };
   }
-  throw invalidPlace(`Say where ${JSON.stringify(name)} is: { chat, name } or { session, name }`);
+  throw invalidPlace(`Say where ${JSON.stringify(name)} is: { chat, name } or { workspace, name }`);
 }
 
-/** Where a file the host knows lives (an entry, `ctx.file`): its session's working copy, its project's folder, or the chat it names. */
-export function placeOfFile(file: { chat?: string; session?: string; project?: string }): AppPlace {
-  if (file.session) return { session: file.session };
-  if (file.project) return { project: file.project };
+/** Where a file the host knows lives (an entry, `ctx.file`): its working copy, or the chat it names. */
+export function placeOfFile(file: { chat?: string; workspace?: string }): AppPlace {
+  if (file.workspace) return { workspace: file.workspace };
   if (file.chat) return { chat: file.chat };
   throw invalidPlace('This file does not say where it lives');
 }
@@ -273,6 +426,25 @@ export function folderOf(value: unknown): string | undefined {
   const entry = value as { id?: unknown; type?: unknown };
   if (typeof entry.id === 'string' && entry.id && entry.type === 'folder') return entry.id;
   throw invalidPlace("folder is a folder's path ('合同/2026'), its id or its entry from gugu.files.list — '' for the top");
+}
+
+/**
+ * What `files.list({ chat, … })` reads besides its place: `folder` (above), `kind: 'folder'` only folders, `name` only names
+ * containing it, and `limit` (1–1000) — one page, newest change first, from `offset`; a full page may have more after it.
+ * Without `limit`, every row. A working copy's list takes `folder` alone.
+ */
+export type ChatListOptions = { folder?: string; kind?: 'folder'; name?: string; offset?: number; limit?: number };
+export function chatListOptionsOf(value: unknown, chat: boolean): ChatListOptions {
+  const { folder, kind, name, offset, limit } = (value ?? {}) as Record<string, unknown>;
+  const count = (n: unknown, least: number, most: number) => n === undefined || (Number.isInteger(n) && (n as number) >= least && (n as number) <= most);
+  if (!chat && [kind, name, offset, limit].some((option) => option !== undefined)) throw invalidPlace('kind, name, offset and limit list a chat; a working copy lists one folder at a time');
+  if (kind !== undefined && kind !== 'folder') throw invalidPlace("kind lists only folders: kind: 'folder'");
+  if (name !== undefined && (typeof name !== 'string' || !name.trim())) throw invalidPlace('name is a piece of a name to look for');
+  if (!count(limit, 1, 1000) || !count(offset, 0, Number.MAX_SAFE_INTEGER) || (offset !== undefined && limit === undefined)) {
+    throw invalidPlace('limit is a whole number from 1 to 1000; offset, 0 or more, goes with it');
+  }
+  return Object.fromEntries(Object.entries({ folder: folderOf(folder), kind, name: (name as string | undefined)?.trim(), offset, limit })
+    .filter(([, option]) => option !== undefined)) as ChatListOptions;
 }
 
 /**
@@ -291,7 +463,7 @@ export function fileSearchOf(value: unknown): AppFileSearch {
   if (typeof value !== 'object' || Array.isArray(value)) throw invalidPlace('files.search({ query, suffixes, limit }) takes an object');
   const { query, suffixes, limit } = value as Record<string, unknown>;
   if (query !== undefined && typeof query !== 'string') throw invalidPlace('query is text: a piece of the path');
-  if (suffixes !== undefined && !(Array.isArray(suffixes) && suffixes.every((one) => typeof one === 'string' && /^\.[^./\\\s]+$/.test(one)))) {
+  if (suffixes !== undefined && !(Array.isArray(suffixes) && suffixes.every((one: unknown) => typeof one === 'string' && /^\.[^./\\\s]+$/.test(one)))) {
     throw invalidPlace("suffixes are like ['.md', '.pptx']");
   }
   if (limit !== undefined && !(Number.isInteger(limit) && (limit as number) >= 1 && (limit as number) <= 200)) {
@@ -304,74 +476,126 @@ export function fileSearchOf(value: unknown): AppFileSearch {
   };
 }
 
+/**
+ * A chat folder's rules (`files.rules`): their text ('' when the chat has none), the revision `files.setRules` names,
+ * when they last changed, and whether whoever asked may change them. `chat` is the chat whose folder it is (a topic's
+ * source chat).
+ */
+export interface AppFolderRules {
+  /** @app Whose folder it is: a topic's is its group's. */
+  chat: string;
+  /** @app The text; `''`: none. */
+  rules: string;
+  /** @app What `setRules` takes. */
+  revision: number;
+  /** @app When they changed. */
+  updatedAt: string | null;
+  /** @app Whether the reader may change them. */
+  canEdit: boolean;
+}
+
 /** A file as the page sees it (`GuguFileEntry`) — itself a ref: `{ chat, id }` or `{ session, id }`. */
 export interface AppFileEntry {
-  /** Durable workspace namespaces, including app={publisher,id}; never an access restriction. */
+  /** Durable workspace namespaces, including app={publisher,id}; never an access restriction. @app What Apps and gugu keep beside it; you never set it. */
   metadata?: Record<string, unknown>;
-  /** Author names and delete-menu eligibility are still being read; the file itself is already authorized. */
+  /** Author names and delete-menu eligibility are still being read; the file itself is already authorized. @internal */
   detailsPending?: boolean;
-  /** A chat file: its item id. A working-copy file: its path there (POSIX). */
+  /** A chat file: its item id. A working-copy file: its path there (POSIX). @app A chat file's id; in a working copy, its path. */
   id: string;
-  /** Where it lives: exactly one of these (`AppPlace`). */
+  /** Where it lives: exactly one of these (`AppPlace`). @app The chat it is in. */
   chat?: string;
-  session?: string;
-  project?: string;
+  /** @app Or the working copy. */
+  workspace?: string;
+  /** @app As stored. */
   name: string;
+  /** The host-resolved name for saving a local copy, including the suffix its content type stands for. @app What a saved copy is called. */
+  savedName: string;
+  /** @app Its media type. */
   contentType: string;
-  /** `folder` (子文件夹): a chat folder's subfolder — listed, entered, moved, never opened. */
+  /** `folder` (子文件夹): a chat folder's subfolder — listed, entered, moved, never opened. @app A folder is listed, never opened. */
   type: 'text' | 'json' | 'binary' | 'folder';
-  /** The folder it is in (a `folder` entry's id); `null` at the top of the chat's folder, and for a working copy's file. */
+  /** The folder it is in (a `folder` entry's id); `null` at the top of the chat's folder, and for a working copy's file. @app Its folder's id; `null`: the top. */
   parentId: string | null;
-  /** Where it is from the top of the chat's folder (`合同/2026/甲方.pdf`); a working copy's file: its path there (its id). */
+  /** A working copy's: its absolute path on the machine it is on. @app In a working copy: on its machine. */
+  absolutePath?: string;
+  /**
+   * A working copy's: the folder record a host's own drags of it name — this computer's row ids, opaque to an App.
+   * @internal
+   */
+  projectId?: string;
+  /** @internal */
+  workspaceId?: string;
+  /** A working copy's: what git says of it, when it has changed. @app In a working copy: what git says when it changed. */
+  gitStatus?: string;
+  /** Where it is from the top of the chat's folder (`合同/2026/甲方.pdf`); a working copy's file: its path there (its id). @app From the top of its folder. */
   path: string;
   /**
    * A folder gugu keeps: `attachments` is 「附件」, where a chat's attachments go — it cannot be renamed, moved or deleted
    * (what is in it can), and is shown by this role, not by its stored name. `null` for every other entry.
+   * @app `attachments`: gugu's own 附件 folder, which stays put.
    */
   systemRole: 'attachments' | null;
-  /** The suffix the file is known by (`fileSuffixOf`): its content type's when the type names one, else its name's. */
+  /** The suffix the file is known by (`fileSuffixOf`): its content type's when the type names one, else its name's. @app What it is known by: `.vote.json`. */
   suffix: string;
-  /** The name as a person reads it (摩擦单 F39): without the suffix an App claims it by — `friday-dinner` for `friday-dinner.vote.json`. */
+  /** The name as a person reads it (摩擦单 F39): without the suffix an App claims it by — `friday-dinner` for `friday-dinner.vote.json`. @app To show: without the suffix an App claims. */
   displayName: string;
-  /** The App that opens it here (the most specific claim, or the one chosen to always use); `null` when none does. */
+  /** The App that opens it here (the most specific claim, or the one chosen to always use); `null` when none does. @app The App that opens it: `{ id, name, icon }`. */
   claimedBy: AppFileClaimant | null;
+  /**
+   * The file is its claiming App's own state here: that App's tab names it as its `chatFile` (App 模型 v2: derived from the
+   * declaration, nothing stored on the file). The folder hides it until 「显示隐藏文件」.
+   * @app App data, hidden in the folder.
+   */
+  appState: boolean;
+  /** @app In bytes; `null`: not known yet. */
   size: number | null;
   /**
-   * A project chat's file kept on its host machine and uploaded only when someone opens it (file storage policy): the
-   * machine's name when it is the reader's own (`null` otherwise), and whose file storage setting it follows; whether it is
-   * on (`online`, the reader's own machines only — the file opens once it is). Absent for every other file.
+   * A file kept on the machine that sent its current content and uploaded only when someone opens it: that machine's
+   * name, whose file storage setting it follows, and whether it is on (`online` — the file opens once it is).
+   * Absent for every other file.
+   * @app Kept on the machine that sent it: `{ machine, owner, mine, online? }`; it opens while that is on.
    */
   storedOn?: { machine: string | null; owner: string; mine: boolean; online?: boolean };
   /**
    * How long its cloud copy is kept (`files.list`'s answer only, gugu-supabase #69): `expiresAt`, when it is cleared — `null`,
    * kept until someone deletes it — and `mine`, whether whoever reads uploaded it (only they change it, `files.keep`).
    * `null`: no cloud copy (a project file kept on its machine, a document, a folder). Absent where the read does not say.
+   * @app From `list`: when its cloud copy goes (`expiresAt`, `null`: it stays) and whether it is yours; `null`: no cloud copy.
    */
   keep?: { expiresAt: string | null; mine: boolean } | null;
-  /** A chat file's version (G1: `files.replace` makes the next one); `null` for a working copy's file. */
-  version: number | null;
-  createdAt: string | null;
-  updatedAt: string | null;
-  /** Who made it (真源 §2.4): `system` when no person or agent did. */
-  createdBy: AppFilePerson | null;
-  /** Who last changed its content; null when unknown or unavailable for a working-copy file. */
-  updatedBy: AppFilePerson | null;
-  /** The chat messages it came from, for `gugu.showMessage` — ids only, never their content. */
-  sourceMessageIds: string[];
+  /** Service-reported readability across authorized sources; absent on older services. Offline devices stay available. @app Absent: not known. */
+  availability?: 'available' | 'expired' | 'deleted' | 'unavailable';
+  /** Actual expiry time, or null unless expired. Legacy lists report cloud-copy expiry only without a device source. @app When it expired. */
+  expiredAt?: string | null;
+  /** `files.list`'s answer only: how many items are directly in a folder, counted up to 1000 (1000 means 1000 or more). Absent otherwise. @app From `list`: a folder's items, counted to 1000. */
+  childCount?: number;
+  /** A working copy's entry that is a symbolic link (`files.list`'s answer): it may point nowhere, or outside. @app In a working copy. */
+  symlink?: true;
   /**
-   * Whether whoever reads (the person, or the agent a program works for) may delete it, as the folder decides (owner 10-18):
-   * who made it, the owner of the agent that made it, or the chat's owner or an admin — a folder with all in it; never
-   * 「附件」. A working copy's file: true on this computer.
+   * A chat file that refuses every change (a file sent in a message, or made read-only): fixed when it was made, never
+   * changed after. `files.copy` makes a writable copy of it. `false` for a working copy's file.
+   * @app Fixed when made: copy it to change it.
    */
-  canDelete: boolean;
+  readOnly: boolean;
+  /** @app ISO time. */
+  createdAt: string | null;
+  /** @app What `files.replace` checks. */
+  updatedAt: string | null;
+  /** Who made it (真源 §2.4): `system` when no person or agent did. @app `{ id, name, kind: 'human' | 'agent' | 'system' }`. */
+  createdBy: AppFilePerson | null;
+  /** Who last changed its content; null when unknown or unavailable for a working-copy file. @app The same, who changed it last. */
+  updatedBy: AppFilePerson | null;
+  /** The chat messages it came from, for `gugu.showMessage` — ids only, never their content. @app The messages it came from, for `showMessage`. */
+  sourceMessageIds: string[];
   /**
    * `files.upload`'s answer only: the file of its folder that already had the name this one was picked with — the
    * database gave this one 「 (n)」 (子文件夹); `null` when it kept the name it was picked with.
+   * @app From `upload`: the file that already had the name.
    */
   clashWith?: string | null;
-  /** `files.search` / `files.recent`'s answers only: the chat it is in, by the name people know it by (a private chat: the other one in it). */
+  /** `files.search` / `files.recent`'s answers only: the chat it is in, by the name people know it by (a private chat: the other one in it). @app From `search` and `recent`. */
   chatName?: string;
-  /** `files.recent`'s answer only: when this person last opened it. */
+  /** `files.recent`'s answer only: when this person last opened it. @app From `recent`. */
   openedAt?: string;
 }
 
@@ -391,19 +615,6 @@ export interface AppFilePerson {
   name: string;
   kind: 'human' | 'agent' | 'system';
 }
-
-/**
- * G2 One kept version of a chat file (`files.versions`): a text file's each round of changes, a stored file's each
- * replaced content — newest first, the 50 kept. `n` names it for `files.readVersion`; `by` null when no one is known.
- */
-export interface AppFileVersion {
-  n: number;
-  by: AppFilePerson | null;
-  at: string;
-  size: number | null;
-}
-/** What `files.readVersion` answers: a text file's version as its text, a stored file's as its bytes. */
-export type AppFileVersionContent = { n: number; text: string } | { n: number; bytes: ArrayBuffer; contentType: string };
 
 /** One file `files.upload` hands over: bytes read in the page, or picked by the host. */
 export interface AppFileUpload {
@@ -428,6 +639,8 @@ export const APP_FILE_MAX_BYTES = 25 * 1024 * 1024;
 export const APP_FRAME_MARKER = 'gugu.app-frame.v1';
 /** The meta key a tool call's own id rides on to the App's program, minted by main for that call (program-call.ts). */
 export const PROGRAM_CALL_META_KEY = 'gugu/call';
+/** Private host stamp for the shipped Files tool's timestamp display, not a tool argument. */
+export const WORKSPACE_OWNER_TIME_ZONE_META_KEY = 'gugu/internal/workspaceOwnerTimeZone';
 
 export type FrameToHost =
   /**
@@ -437,8 +650,14 @@ export type FrameToHost =
   | { m: typeof APP_FRAME_MARKER; t: 'hello' }
   /** The runtime listens for its sync port now: the outer page hands it over (摩擦单 F28). */
   | { m: typeof APP_FRAME_MARKER; t: 'sync-port' }
-  /** `call`: a program's request made inside one tool call — that call's id, as main minted it (program-call.ts). */
-  | { m: typeof APP_FRAME_MARKER; t: 'call'; id: number; method: string; args: unknown; call?: string }
+  /** The document's first contentful paint, sent for every page (not only widgets): its placeholder gives way to it, as the desktop preload's `gugu-page-painted`. */
+  | { m: typeof APP_FRAME_MARKER; t: 'painted' }
+  /**
+   * `call`: a program's request made inside one tool call — that call's id, as main minted it (program-call.ts).
+   * `gesture`: on the phone, written by the App's gate as it passes the call on, over whatever the App put there
+   * (gate.ts) — whether the person's input landed in this App. The outer page takes it only from the gate.
+   */
+  | { m: typeof APP_FRAME_MARKER; t: 'call'; id: number; method: string; args: unknown; call?: string; gesture?: boolean }
   /** A program's file sync traffic on its IPC channel (F16): what a page's sync port carries. */
   | { m: typeof APP_FRAME_MARKER; t: 'sync'; data: unknown };
 export type HostToFrame =
@@ -454,10 +673,28 @@ export type HostToFrame =
  */
 export const APP_OPEN_WITH_EVENT = 'gugu:app-open-with';
 export interface AppOpenWithDetail {
+  intent?: TabOpenIntent;
+  /** Host-owned source context, never accepted from the guest's arguments. */
+  from?: string;
+  viewState?: Record<string, unknown>;
   /** Refresh this already-open App tab after it was shown; never activate a late validation result. */
   background?: boolean;
   /** Host-only, one-shot authorization carried to the file's binding. Contains no document content. */
   opening?: PreparedChatFile;
+  /** Window-only: the waiting page this answer turns into the file (`beginWait`). */
+  wait?: string;
+  /**
+   * API 57 (`openingViewOf`): the images shown with it in the asking page, in its order, this one among them — only this
+   * chat's renderable images (`viewedAmong`) — and, window-only, the clicked picture's box on the window.
+   */
+  among?: ViewedImage[];
+  origin?: ViewBox;
+  /**
+   * Window-only: the conversation the asking page is drawn in. The file shows there when that conversation shows its
+   * folder (`chatShowingFile`); `from` names a tab of it.
+   */
+  askedIn?: string;
+  /** The file's own chat, where it is authorized. */
   chatId: string;
   itemId: string;
   name: string;
@@ -471,26 +708,41 @@ export interface AppOpenWithDetail {
     | { kind: 'none' };
 }
 
-/** A chat file as the host's preview reads it (its bytes are its version's). */
+/** An App opened in a chat other than as a page of its own (`appInChat`): the file it names there, or its files there. */
+export type AppInChat = { open: AppOpenWithDetail } | { files: { itemId: string; name: string; displayName: string }[] };
+
+/** One image of a chat the viewer can page to. */
+export interface ViewedImage { itemId: string; name: string; contentType: string }
+
+/** A chat file as the host's preview reads it. */
 export interface ChatPeekFile {
   /** A live document uses the existing file service, not an attachment URL. */
   document: boolean;
   contentType: string;
-  version: number;
   size: number;
+  /** It refuses every change (`AppFileEntry.readOnly`): it opens read-only. */
+  readOnly: boolean;
 }
 
 /**
  * What opens beside the page that asked (`files.openWith(file, { peek: true })`, `showSession(id, { peek: true })`, G1):
  * drawn by the host in that page's own slot, the page left as it is. A chat's file: who opens it there (`none`: the host's
- * preview). A file of a folder on this computer: its workspace and path there — who claims it is the window's to work
- * out, as a click in a session's files does. A session: its own session page — on a phone, the computer it is on
- * (`deviceId`), whose timeline the phone draws.
+ * preview). A file of a project's folder: its project, workspace and path on the machine the folder is on (`deviceId` when
+ * that is another one, whose project the window's calls are routed to) — who claims it is the window's to work out, as a
+ * click in a session's files does. A session: its own session page — on a phone, the computer it is on (`deviceId`), whose
+ * timeline the phone draws.
  */
 export type PeekTarget =
   | { kind: 'chat'; detail: AppOpenWithDetail }
-  | { kind: 'local'; place: LocalPlace; projectId: string; workspaceId: string; path: string; absolutePath: string; name: string; ask: boolean }
+  | { kind: 'folder'; place: WorkspacePlace; deviceId?: string; projectId: string; workspaceId: string; path: string; absolutePath: string; name: string; ask: boolean }
   | { kind: 'session'; sessionId: string; projectId: string; deviceId?: string };
+
+/**
+ * A file of a group folder on another of the person's machines, as main can name it: the folder's path there and the
+ * file's path in it. The window makes it a `folder` peek by opening that folder on that machine (the engine's workspace
+ * for that path there, as agent creation opens a folder), then draws it like any folder file.
+ */
+export type MountedFilePeek = { kind: 'mounted'; place: WorkspacePlace; deviceId: string; folder: string; path: string; absolutePath: string; name: string; ask: boolean };
 
 export const GROUP_FILE_NOT_OPENED = 'Not opened: the person at this computer is not in the chat this file belongs to';
 
@@ -499,6 +751,8 @@ export const APP_COMPOSE_EVENT = 'gugu:app-compose';
 export interface AppComposeDetail {
   chatId: string;
   text: string;
+  /** The one peer this draft stays private to (a whisper's annotated image), without quoting anything. */
+  whisperTo?: string;
   /** G3 Images beside the text, as attachments of the draft: the person sends them, or not. */
   images?: AppComposeImage[];
   /** File references inserted as inline mention tokens in the draft text. */
@@ -507,7 +761,7 @@ export interface AppComposeDetail {
 
 /**
  * A pill `gugu.compose` / `gugu.send` makes of a ref (App 引用 pill, owner 10-14): its words (`<file> · <label>`) and the
- * group file link it is (`gugu-file://<id>?v=<version>#<k=v&k=v>`). A message holds it as `@[words](link)` (`pillText`).
+ * group file link it is (`gugu-file://<id>#<k=v&k=v>`). A message holds it as `@[words](link)` (`pillText`).
  */
 export interface AppComposeRef {
   label: string;
@@ -520,7 +774,7 @@ export interface AppComposeImage {
   type: string;
   bytes: ArrayBuffer;
 }
-/** At most this many, each at most the size a chat attachment may be (message_send_file's 10 MiB). */
+/** At most this many, each at most the size a chat attachment may be (message_send's 10 MiB). */
 export const APP_COMPOSE_MAX_IMAGES = 9;
 export const APP_COMPOSE_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 
@@ -529,25 +783,62 @@ export const APP_OPEN_IN_CHAT_EVENT = 'gugu:app-open-in-chat';
 export interface AppOpenInChatDetail {
   chatId: string;
   extensionId: string;
+  /** Host-side launch originating from an open tab. */
+  from?: string;
 }
 
-/**
- * 论坛 (9): a bounty's points move only behind a sheet the host draws (components/extensionBundle/ForumConsent): posting one, and
- * settling one. The page's call answers `{ confirming: true }` once the sheet is up; the sheet does it if the person confirms.
- */
-export const APP_FORUM_CONSENT_EVENT = 'gugu:app-forum-consent';
-export type AppForumConsentDetail =
-  | { type: 'bounty'; draft: import('./app-forum-core').BountyDraft }
-  | { type: 'award'; draft: import('./app-forum-core').AwardDraft };
 
 export interface AppShowMessageDetail {
   chatId: string;
   messageId: string;
 }
 
+/**
+ * `gugu.files.forward`: the chat's own forward page (ForwardMessageDialog) opens for these files; each chat picked gets one
+ * file card per file, sent by reference (attachments/share) — the file as it is now. Where the files are is the chat the
+ * page leaves out of the list, as a message's forward does.
+ */
+/** What a forward holds in memory at once, with a File and a copy for the send on top of it. Past it: said, before it is read. */
+export const FORWARD_MAX_BYTES = 512 * 1024 * 1024;
+export const APP_FORWARD_FILES_EVENT = 'gugu:app-forward-files';
+export type AppForwardFilesDetail =
+  | { chatId: string; files: Array<{ itemId: string; name: string; document: boolean }> }
+  /** A working copy's files, read from the machine that holds them: each chat picked gets them as attachments. */
+  | { copies: Array<{ name: string; bytes: Uint8Array<ArrayBuffer> }> };
+
 /** `gugu.showSession` on the phone: the task tab opens the session's row — the machine it is on, and the row as listed. */
 export const APP_SHOW_SESSION_EVENT = 'gugu:app-show-session';
-export type AppShowSessionDetail = { deviceId: string; session: SessionpageSessionSummary; tabKind?: string; draft?: { text: string } } | { projectId: string };
+export type AppShowSessionDetail = { deviceId: string; session: SessionpageSessionSummary; tabKind?: string; draft?: { text: string }; innerSidebarEntry?: string } | { projectId: string };
+
+/** An App's bounded range reply, carried by the existing structured-clone bridge. */
+export type AppFileChunk = { size: number; offset: number; data: Uint8Array<ArrayBuffer> };
+
+/** The existing cross-machine workspace wire stays JSON/base64; decode only as it reaches the App bridge. */
+export function workspaceAppFileChunk(chunk: { size: number; offset: number; data: string }): AppFileChunk {
+  return { size: chunk.size, offset: chunk.offset, data: new Uint8Array(fromBase64(chunk.data)) };
+}
+
+/** `files.readText` reads up to this unless it is told otherwise. */
+export const DEFAULT_TEXT_MAX_BYTES = 20 * 1024 * 1024;
+
+/**
+ * What `files.readText` answers: the text; `binary` when it is not; over the limit, `truncated` with only its size.
+ * `exact: false`: text in another encoding, which writing it back would change: show it read-only.
+ */
+export interface AppFileText {
+  /** @app The file's entry. */
+  entry: AppFileEntry;
+  /** @app The text. */
+  content: string;
+  /** @app It is not text. */
+  binary?: true;
+  /** @app `false`: another encoding, which saving would change: show it read-only. */
+  exact?: boolean;
+  /** @app Over the limit: no content. */
+  truncated: boolean;
+  /** @app In bytes. */
+  totalSize: number;
+}
 
 /** What `files.open` / `files.reopen` answer. */
 export interface AppFileOpened {
@@ -561,15 +852,17 @@ export interface AppFileOpened {
    * for it (`docName` is empty); the page hands them over as `f.blob()`.
    */
   bytes?: ArrayBuffer;
+  /**
+   * A stored chat file or working copy that is not opened as text: nothing is sent with the answer; it is read in pieces
+   * (`filesRead`, 512 KB each) — `f.read(offset, length)`, or `f.blob()` for all of it.
+   */
+  chunked?: true;
+  /** API 60 The menu a selection in it has on this page (file-selection.ts `selectionMenu`), drawn by `files.showSelection`. */
+  selectionMenu?: { id: 'copy' | 'cite' | 'send'; label: string }[];
 }
 
-/** The click's authorized document metadata, consumed by exactly one bound file open. */
-export interface PreparedChatFile {
-  entry: AppFileEntry;
-  epoch: number;
-  actor: string;
-  expiresAt: number;
-}
+/** What a click prepared for exactly one bound file open: a document's authorized metadata, used until `expiresAt`. */
+export type PreparedChatFile = { entry: AppFileEntry; epoch: number; actor: string; expiresAt: number };
 
 /** The suffix a content type stands for (摩擦单 F41), `''` for a type that names none (bytes: `application/octet-stream`). */
 const SUFFIX_OF_CONTENT_TYPE: Readonly<Record<string, string>> = {
@@ -588,12 +881,16 @@ function ownSuffix(name: string): string {
 
 /**
  * What kind of file this is, as a suffix — the one answer for who opens it and how it shows (摩擦单 F41): its content
- * type's, when the type names one — the type is also what the file is served as (`fileTypeOf`), and a document's name is
- * a title (`栖页 2.0 发布页` has no suffix `.0 发布页`). Only a type that names none (stored bytes) goes by the name's.
+ * type's, when the type names one — the type is also what the file is served as (`fileTypeOf`). A document's type comes
+ * from its name (the folder refuses a name without a text suffix), so the two agree; one made before that may still have
+ * a bare title (`栖页 2.0 发布页` has no suffix `.0 发布页`), and its type answers for it. Only a type that names none
+ * (stored bytes) goes by the name's.
  * The file is never renamed: names are people's and agents'.
  */
 export function fileSuffixOf(file: { name: string; contentType?: string | null }): string {
   const type = (file.contentType ?? '').split(';')[0]!.trim().toLowerCase();
+  // A name whose own suffix already names this type keeps it (`.ini` is text/plain too, `.txt` is not added).
+  if (type && mimeTypeFromName(file.name) === type) return ownSuffix(file.name);
   return SUFFIX_OF_CONTENT_TYPE[type] || ownSuffix(file.name);
 }
 
@@ -604,6 +901,16 @@ export function fileSuffixOf(file: { name: string; contentType?: string | null }
 export function typedFileName(file: { name: string; contentType?: string | null }): string {
   const suffix = fileSuffixOf(file);
   return file.name.toLowerCase().endsWith(suffix) ? file.name : `${file.name}${suffix}`;
+}
+
+/** The name handed to a save or system-open operation; opener matching stays with typedFileName. */
+export function savedFileName(file: { name: string; contentType?: string | null }): string {
+  const type = normalizeMimeType(file.contentType);
+  const namedType = mimeTypeFromName(file.name);
+  if (SUFFIX_OF_CONTENT_TYPE[type] && namedType !== type) return typedFileName(file);
+  if (namedType) return file.name;
+  const extension = extensionFromMimeType(type);
+  return extension ? `${file.name}.${extension}` : file.name;
 }
 
 export function fileTypeOf(kind: string, contentType: string): AppFileEntry['type'] {
@@ -693,7 +1000,7 @@ class Writer {
 }
 
 /** What main needs to know about one frame. `null` for bytes that are not a keyed frame. */
-export interface FrameHead {
+interface FrameHead {
   key: string;
   type: number;
   /** Sync frames only: the Yjs handshake step or update kind. */
@@ -707,32 +1014,32 @@ function isEmptyYjsUpdate(update: Uint8Array): boolean {
   return update.length === 2 && update[0] === 0 && update[1] === 0;
 }
 
-export function readFrameHead(frame: Uint8Array): FrameHead | null {
+function readKeyedFrame<T>(frame: Uint8Array, read: (r: Reader, key: string, type: number) => T): T | null {
   try {
     const r = new Reader(frame);
-    const key = r.varString();
-    const type = r.varUint();
-    const syncStep = type === FRAME_TYPE.Sync ? r.varUint() : undefined;
-    let carriesUpdate = false;
-    if (syncStep === SYNC_UPDATE) carriesUpdate = true;
-    else if (syncStep === SYNC_STEP_2) carriesUpdate = !isEmptyYjsUpdate(r.varBytes());
-    return { key, type, syncStep, carriesUpdate };
+    return read(r, r.varString(), r.varUint());
   } catch {
     return null;
   }
 }
 
+export function readFrameHead(frame: Uint8Array): FrameHead | null {
+  return readKeyedFrame(frame, (r, key, type) => {
+    const syncStep = type === FRAME_TYPE.Sync ? r.varUint() : undefined;
+    let carriesUpdate = false;
+    if (syncStep === SYNC_UPDATE) carriesUpdate = true;
+    else if (syncStep === SYNC_STEP_2) carriesUpdate = !isEmptyYjsUpdate(r.varBytes());
+    return { key, type, syncStep, carriesUpdate };
+  });
+}
+
 /** The Yjs update a Sync frame carries (Step 2 or Update), or null for any other frame. */
 export function readFrameUpdate(frame: Uint8Array): Uint8Array | null {
-  try {
-    const r = new Reader(frame);
-    r.varString();
-    if (r.varUint() !== FRAME_TYPE.Sync) return null;
+  return readKeyedFrame(frame, (r, _key, type) => {
+    if (type !== FRAME_TYPE.Sync) return null;
     const step = r.varUint();
     return step === SYNC_UPDATE || step === SYNC_STEP_2 ? r.varBytes() : null;
-  } catch {
-    return null;
-  }
+  });
 }
 
 /** A lone Ping / Pong byte: the only frames without a routing key. */
@@ -757,43 +1064,33 @@ export function encodeReadOnlySyncReply(key: string): Uint8Array {
   return new Writer().varString(key).varUint(FRAME_TYPE.Sync).varUint(SYNC_STEP_2).varBytes(Uint8Array.of(0, 0)).toBytes();
 }
 
+type AuthAnswer = { key: string; ok: true } | { key: string; ok: false; reason: string };
+
 /** The service's answer to an Auth frame, when that is what `frame` is. */
-export function readAuthAnswer(frame: Uint8Array): { key: string; ok: true } | { key: string; ok: false; reason: string } | null {
-  try {
-    const r = new Reader(frame);
-    const key = r.varString();
-    if (r.varUint() !== FRAME_TYPE.Auth) return null;
+export function readAuthAnswer(frame: Uint8Array): AuthAnswer | null {
+  return readKeyedFrame<AuthAnswer | null>(frame, (r, key, type) => {
+    if (type !== FRAME_TYPE.Auth) return null;
     const kind = r.varUint();
     if (kind === AUTH_AUTHENTICATED) return { key, ok: true };
     if (kind === AUTH_PERMISSION_DENIED) return { key, ok: false, reason: r.done ? 'permission-denied' : r.varString() };
     return null;
-  } catch {
-    return null;
-  }
+  });
 }
 
 /** The service closing one document connection (`Close`, e.g. `removed-from-group`), when that is what `frame` is. */
 export function readCloseFrame(frame: Uint8Array): { key: string; reason: string } | null {
-  try {
-    const r = new Reader(frame);
-    const key = r.varString();
-    if (r.varUint() !== FRAME_TYPE.Close) return null;
+  return readKeyedFrame(frame, (r, key, type) => {
+    if (type !== FRAME_TYPE.Close) return null;
     return { key, reason: r.done ? '' : r.varString() };
-  } catch {
-    return null;
-  }
+  });
 }
 
 /** The service's save acknowledgement (`SyncStatus`), when that is what `frame` is. */
 export function readSyncStatus(frame: Uint8Array): { key: string; saved: boolean } | null {
-  try {
-    const r = new Reader(frame);
-    const key = r.varString();
-    if (r.varUint() !== FRAME_TYPE.SyncStatus) return null;
+  return readKeyedFrame(frame, (r, key, type) => {
+    if (type !== FRAME_TYPE.SyncStatus) return null;
     return { key, saved: r.varUint() === 1 };
-  } catch {
-    return null;
-  }
+  });
 }
 
 /**

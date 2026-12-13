@@ -10,7 +10,9 @@
 // 边界(照实):存的是**咕咕自己的**通行密钥,跟着这台 Mac 的安全隔区、不进 iCloud 钥匙串;Safari / Chrome
 // 里已有的那批调不出来(苹果只让网站授权过的应用读,Google 不会授权咕咕)。
 
-export interface WebAuthnAccountLike {
+import { hostText } from '../shared/host-localization'
+
+interface WebAuthnAccountLike {
   credentialId: string
   name?: string
   displayName?: string
@@ -31,7 +33,7 @@ export function webAuthnAccountLabel(account: WebAuthnAccountLike): string {
   return name || display || `${account.credentialId.slice(0, 8)}…`
 }
 
-export interface AccountChoiceCopy {
+interface AccountChoiceCopy {
   message: string
   detail: string
   cancel: string
@@ -50,15 +52,15 @@ export async function chooseWebAuthnAccount(
   if (accounts.length === 0) return null
   const buttons = [...accounts.map(webAuthnAccountLabel), copy.cancel]
   const picked = await ask({
-    message: copy.message.replace('{site}', relyingPartyId),
-    detail: copy.detail.replace('{site}', relyingPartyId),
+    message: hostText(copy.message, { site: relyingPartyId }),
+    detail: hostText(copy.detail, { site: relyingPartyId }),
     buttons,
     cancelId: buttons.length - 1,
   })
   return picked >= 0 && picked < accounts.length ? accounts[picked].credentialId : null
 }
 
-export interface SelectAccountHandlerDeps<Parent, Frame> {
+interface SelectAccountHandlerDeps<Parent, Frame> {
   /** 发起这次请求的网页此刻在哪扇看得见的窗上;看不见(停放、收进托盘、最小化、网页已走)回 null。 */
   parentFor: (frame: Frame | null) => Parent | null
   /** 每次现取(跟得上改过的界面语言)。 */

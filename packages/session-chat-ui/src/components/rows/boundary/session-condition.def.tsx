@@ -28,11 +28,12 @@ import type { MeasureCtx } from '@session-chat/core/define';
 import { readableLabel, rowTranslator } from '../readable-label';
 import { defineUnit } from '@session-chat/core/units';
 import { useChatTranslator } from '@session-chat/localization';
+import { useCommands } from '@session-chat/components/contexts/CommandsContext';
 import type { SessionConditionItem } from '@session-chat/model';
 import { boundaryAction, boundaryLabel, boundaryRow, boundaryRule } from './boundary.css';
 
 /** 行高（px）。与 `compaction` / `context-reset` / 日界行同一个解剖。 */
-export const SESSION_CONDITION_ROW_H = 24;
+const SESSION_CONDITION_ROW_H = 24;
 
 const LABEL_KEY: Record<SessionConditionItem['code'], string> = {
   'harness-missing': 'transcript.condition.harnessMissing',
@@ -41,10 +42,12 @@ const LABEL_KEY: Record<SessionConditionItem['code'], string> = {
   'provider-session-missing': 'transcript.condition.providerSessionMissing',
   'adapter-lost': 'transcript.condition.adapterLost',
   'start-failed': 'transcript.condition.startFailed',
+  'history-unavailable': 'transcript.condition.historyFailed',
   'machine-unreachable': 'transcript.condition.machineUnreachable',
   'machine-attention': 'transcript.condition.machineAttention',
   'membership-required': 'transcript.condition.membershipRequired',
   'turn-interrupted': 'transcript.condition.turnInterruptedUnclean',
+  'group-join-failed': 'transcript.condition.groupJoinFailed',
 };
 
 function conditionLabel(data: SessionConditionItem, translate: import('@session-chat/localization').ChatTranslator): string { return data.label ??
@@ -70,6 +73,7 @@ export const sessionConditionUnitDef = defineUnit<SessionConditionItem, { rowH: 
 
   Render(props) {
     const translate = useChatTranslator();
+    const commands = useCommands();
     const layout = () => boundaryLayout(props.data, props.ctx.measureCtx!());
     const label = () => conditionLabel(props.data, translate);
 
@@ -80,9 +84,8 @@ export const sessionConditionUnitDef = defineUnit<SessionConditionItem, { rowH: 
         role="status"
         aria-label={label()}
         class={boundaryRow}
-        // 排查要的是运行时那句原文,给鼠标停留看得到,而不摊在正文里。
-        // 标签窄时会收成省略号(boundary.css.ts),所以把整句放在原文前面。
-        title={`${label()}\n${props.data.detail}`}
+        // Keep the readable condition and its actions; diagnostics belong to the host log.
+        title={label()}
         style={{ height: `${Math.max(props.vars.rowH, layout().height + 6)}px` }}
       >
         <span data-slot="session-condition-rule" aria-hidden="true" class={boundaryRule} />
@@ -90,12 +93,13 @@ export const sessionConditionUnitDef = defineUnit<SessionConditionItem, { rowH: 
           {layout().text}
         </span>
         <For each={props.data.actions ?? []}>
-          {(action) => (
+          {(action, index) => (
             <button
               type="button"
               data-slot="session-condition-action"
               class={boundaryAction}
-              onClick={() => action.run()}
+              disabled={action.pending}
+              onClick={event => commands().onConditionAction?.({ index: index(), anchor: event.currentTarget })}
             >
               {action.label}
             </button>

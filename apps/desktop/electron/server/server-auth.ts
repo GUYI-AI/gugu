@@ -5,9 +5,10 @@
  * AES-256-GCM,见 session/headless/electron-shim.ts)。续期复用 core 的 createRefreshingRuntimeAuthProvider ——
  * 附加账号 host 已经在用的同一份,GoTrue 一次性轮换、唯一刷新者这些规矩都在里面。
  *
- * 这个进程只在账号有登录态时才被守护进程拉起(server-supervisor.ts);登录失效时 getAuth() 返回 null,
+ * 账号主体只在唯一账号已有登录态时进入;登录失效时 getAuth() 返回 null,
  * 进程随即退出,等人重新 `gugu-server login`。
  */
+import { egress } from '@gugu/core/shared/egress'
 import fs from 'node:fs'
 import path from 'node:path'
 import { app, safeStorage } from 'electron'
@@ -111,7 +112,7 @@ export function writeStoredServerSession(tokens: ServerSessionTokens): void {
  * 续期后的新令牌落盘:写不进就留在手上,每 {@link PERSIST_RETRY_MS} 再试一次、进程退出前再试最后一次,
  * 直到写进去为止 —— ❌ 当成暂时性错误吞掉(那样盘上永远是作废的那一枚)。
  */
-export const PERSIST_RETRY_MS = 30_000
+const PERSIST_RETRY_MS = 30_000
 
 export function createSessionPersister(deps: {
   write: (tokens: ServerSessionTokens) => void
@@ -227,10 +228,10 @@ export function createServerAuthProvider(input: {
     async revokeAndSignOut() {
       const auth = current ? await current.provider.getAuth().catch(() => null) : null
       if (auth?.accessToken) {
-        await fetch(`${input.supabaseUrl.replace(/\/$/, '')}/auth/v1/logout?scope=local`, {
+        await egress.fetch(`${input.supabaseUrl.replace(/\/$/, '')}/auth/v1/logout?scope=local`, {
           method: 'POST',
           headers: { apikey: input.anonKey, authorization: `Bearer ${auth.accessToken}` },
-          signal: AbortSignal.timeout(10_000),
+          timeoutMs: 10_000,
         }).catch(() => undefined)
       }
       clearStoredServerSession()

@@ -1,3 +1,5 @@
+import { acpFailureReason } from '@gugu/session-core/acp';
+import { runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { join } from 'node:path';
 import {
   acpApiContract,
@@ -22,21 +24,27 @@ import { app } from 'electron';
 import { getHostIpc } from '@main/lib/host-ipc';
 import { appScope } from '@main/app/app-scope';
 import { resolveLocalAgentRunContext } from '@main/core/agents/agent-run-context';
+import { withLaunchedReview, type ClaudeReviewRunContext } from '@main/core/agents/claude-reviewer';
 import { setProviderSessionId } from '@main/core/sessions/set-session-id';
-import { persistCommittedTurn, storedRevertBoundary, truncateStoredHistory } from '@main/core/sessions/session-turn-store';
+import { committedTurnsObserved, forgetRevertedTurns, observeCommittedTurn } from '@main/core/sessions/committed-turn-observer';
+import { openNativeConversationPreviews } from '@main/core/sessions/session-conversation-live';
+import { publishNativeMessagePreviewChanged } from '../../session-timeline/native-preview-events';
 import { createHistoryReverter } from './history-revert';
-import { resumeHistoryFacts } from './resume-history';
+import { commitLeftRunningTurns, revertJournal } from '@main/core/sessions/session-journal';
+import { watchRunningTurns } from '../running-turns';
 import { connectNativePromptPreparation } from './native-prompt-preparation';
-import { applyTurnToAuthExpiry, type AuthExpiryWriter } from '@main/core/agent-config/auth-expiry-from-turns';
+import { applyStartToAuthExpiry, applyTurnToAuthExpiry, type AuthExpiryWriter } from '@main/core/agent-config/auth-expiry-from-turns';
 import { clearProviderSessionMissing, markProviderSessionMissing } from '@main/core/sessions/mark-provider-session-missing';
 import { isResidentNeverRun } from '@main/core/sessions/never-run-session';
 import { setSessionMcpServers } from '@main/core/sessions/set-session-mcp-servers';
-import type { SessionExtensionDelivery } from '@shared/core/sessions/sessions';
+import type { SessionAppDelivery } from '@shared/core/sessions/sessions';
 import { mcpService } from '@main/core/mcp/services/McpService';
-import { GUGU_MCP_SERVER_NAME } from '../../../../../mcp/gugu-mcp-name.mjs';
+import { GUGU_MCP_SERVER_NAME } from '../../../../../foundation/gugu-mcp-name.mjs';
 import { getSessions } from '@main/core/sessions/getSessions';
 import {
   getEmdashMcpInjector,
+  getEmdashIdentityProvisioner,
+  type EmdashSessionIdentity,
   type EmdashSessionCapabilityInjection,
   type SessionPromptDelivery,
 } from '@main/core/acp/emdash-mcp-injector';
@@ -50,23 +58,24 @@ import {
 } from '@main/core/sessions/platform-model-selection';
 import {
   closeRuntimeForkOwnershipForRuntimeSession,
-  recordRuntimeForkOwnership,
 } from '@main/core/sessions/runtime-fork-ownership';
 import { events } from '@main/lib/events';
+import { recordAcpForkHandshake } from '@main/core/agents/fork-legs';
 import { log } from '@main/lib/logger';
-import { createStageLedger } from '@main/lib/stage-ledger';
+import { pushIdleCompactionSetting } from '../idle-compaction-setting';
 import { sessionStartStageChannel } from '@shared/core/sessions/sessionEvents';
-import { desktopWorkerPath } from '@main/worker-manifest';
+import { desktopWorkerPath, guguMcpStdioRelayEntryPath } from '@main/worker-manifest';
+import { GUGU_MCP_STDIO_RELAY_ENTRY_ENV } from '@gugu/session-plugins/agents';
+import { harnessWorkerHost } from '@main/harness-worker-host';
 import { stripUntrustedSessionAuthority, trustedPlatformInputPatch } from './session-meta';
-import { persistAcpStartResult } from './session-persistence-policy';
-import { notifySessionLive } from '@main/core/sessions/session-message-router';
+import { withSessionBrowserEnv } from '../../pty/server-browser-env';
+import { cancelAppSessionCalls, snapshotAppSessionCalls } from '../../sessions/app-session-calls';
 
-export { mergeTrustedSessionMeta, stripUntrustedSessionAuthority } from './session-meta';
+
+import { withTerminalOutputNegotiation } from './terminal-output-negotiation';
 
 const ACP_WIRE_CHANNEL = 'acp-wire';
 
-/** #4320 —— 启动比这更久就把分段耗时整份 warn 出来（沿用 #4181 的 30s 节拍）。 */
-const ACP_START_BUDGET_MS = 30_000;
 
 /**
  * 两个注入器都要的、只有这一侧读得到的两个会话事实：composer 当初选的模型来源，以及**显式**给过的名字。
@@ -92,6 +101,7 @@ type SessionInjectionFacts = {
    * runtime views inherit it from their source.
    */
   effort: string | null | undefined;
+  fastMode: boolean;
   /**
    * 会话记录里**自己的模型**那一半(`config.model`,harness 自家 id)—— 启动时 runtime 断言的就是它(#6196)。
    *
@@ -120,15 +130,9 @@ type SessionInjectionFacts = {
    * 只在有 id 可续时才读(首次启动本来就是新开);与上面那一格同源,❌ 不看渲染进程那份。
    */
   residentNeverRun: boolean;
-  sourceSession?: {
-    id: string;
-    title: string;
-    providerId: string;
-    providerSessionEndpoint?: string;
-  };
 };
 
-async function readSessionInjectionFacts(input: {
+export async function readSessionInjectionFacts(input: {
   sessionId: string;
   sourceSessionId?: string;
 }): Promise<SessionInjectionFacts> {
@@ -144,6 +148,9 @@ async function readSessionInjectionFacts(input: {
     session?.providerSessionId && identitySessionId === input.sessionId
       ? await isResidentNeverRun(input.sessionId)
       : false;
+  const effort = session?.customModel && session.effort
+    ? await (await import('@main/core/agents/custom-models')).customModelArmedEffort(session.providerId, session.customModel, session.effort)
+    : session?.effort;
   return {
     residentNeverRun,
     platformModel,
@@ -153,35 +160,27 @@ async function readSessionInjectionFacts(input: {
     // `platformArmedEffort`)。这里拿不到签发结果;活会话不认这一档时 runtime 已有「确认当前档、转录里说一行」
     // 的路径,codex 按目录逐模型的 catalog 就近落档。#6199 曾在这里按一张全局三档表过滤 —— 那会把用户在
     // GPT/Claude 上选的 xhigh/max 悄悄改回默认。
-    effort: session ? session.effort : undefined,
-    model: platformModel ? null : (session?.model ?? null),
+    effort,
+    fastMode: session?.fastMode === true,
+    model: platformModel ? null : (runtimeModelId(session?.model) ?? null),
     // 缺席(运行时视图没有自己的行,或行刚被删)= 没有可续的 provider 会话 ⇒ `null`,与「新开一条」同义。
     providerSessionId: session?.providerSessionId ?? null,
     // ⚠️ 原样带上,`[]` 也带 —— `[]` = 用户决定过、一台没关;缺席 = 从没碰过。
     mcpDisabledServers: session?.mcpDisabledServers,
-    sourceSession: session
-      ? {
-          id: session.id,
-          title: session.title,
-          providerId: session.providerId,
-          ...(session.providerSessionEndpoint
-            ? { providerSessionEndpoint: session.providerSessionEndpoint }
-            : {}),
-        }
-      : undefined,
   };
 }
 
 export type AcpAnnounceSessionInput = {
   sessionId: string;
-  notice?: { code: SessionNoticeCode; detail: string; effectiveValue?: string; previousValue?: string };
+  notice?: { code: SessionNoticeCode; detail: string; effectiveValue?: string };
   /** #6387 扩展的「附带」,见 SessionManager.announce。 */
   turnContext?: { key: string; text: string };
   /** #7103 这一轮取票被咕咕拒的原因码 / null 撤掉,见 SessionCell.noteCredentialRefusal。 */
   credentialRefusal?: string | null;
 };
 
-export type AcpRuntimeClient = ContractClient<AcpApiContract> & {
+/** The private-contract calls both runtime clients carry on top of their public contract. */
+type AcpRuntimePrivateCalls = {
   /**
    * 这条会话此刻attach的适配器进程(连接 key + pid)。**只在私有合同上**,渲染进程看不见进程身份;
    * 宿主转发出来是给会话重开当判据 —— 重开必须证明进程真的换了,而不是「我们调过 stop 了」。
@@ -193,30 +192,19 @@ export type AcpRuntimeClient = ContractClient<AcpApiContract> & {
     sessionId: string;
     prompt: PromptInput;
     steerIfBusy?: boolean;
-  }): Promise<{ requestId: string; queued: boolean; steered?: boolean; declined: boolean; missing?: true }>;
+    noQueue?: boolean;
+  }): Promise<{ requestId: string; queued: boolean; steered?: boolean; declined: boolean; missing?: true; busy?: true; reason?: string }>;
   waitPromptDetached(input: { requestId: string }): Promise<{ queued: boolean }>;
   /**
-   * #6396 告诉一条会话一件事:转录里一行 / agent 下一轮的开头(见 SessionManager.announce)。
+   * 告诉一条会话一件事:转录里一行 / agent 下一轮的开头(见 SessionManager.announce)。
    * 这条会话正在起 ⇒ 等它起完再送(宿主这一侧的事实往往就是在它起的那一秒里得出的)。
    */
   announceSession(input: AcpAnnounceSessionInput): Promise<{ delivered: boolean }>;
+  /** #3005 Gugu's idle-compaction switch (see idle-compaction-setting.ts). */
+  setIdleCompaction(input: { enabled: boolean }): Promise<Record<string, never>>;
 };
-type AcpRuntimeProcessClient = ContractClient<AcpRuntimeApiContract> & {
-  adapterProvenance(input: {
-    sessionId: string;
-  }): Promise<{ connectionKey: string; pid: number | null; closing?: true } | null>;
-  promptDetached(input: {
-    sessionId: string;
-    prompt: PromptInput;
-    steerIfBusy?: boolean;
-  }): Promise<{ requestId: string; queued: boolean; steered?: boolean; declined: boolean; missing?: true }>;
-  waitPromptDetached(input: { requestId: string }): Promise<{ queued: boolean }>;
-  /**
-   * #6396 告诉一条会话一件事:转录里一行 / agent 下一轮的开头(见 SessionManager.announce)。
-   * 这条会话正在起 ⇒ 等它起完再送(宿主这一侧的事实往往就是在它起的那一秒里得出的)。
-   */
-  announceSession(input: AcpAnnounceSessionInput): Promise<{ delivered: boolean }>;
-};
+export type AcpRuntimeClient = ContractClient<AcpApiContract> & AcpRuntimePrivateCalls;
+type AcpRuntimeProcessClient = ContractClient<AcpRuntimeApiContract> & AcpRuntimePrivateCalls;
 type AcpRuntimeProcessHandle = WorkerHandle<AcpRuntimeApiContract>;
 type AcpRuntimeHandle = Omit<AcpRuntimeProcessHandle, 'client'> & {
   readonly client: AcpRuntimeClient;
@@ -224,18 +212,23 @@ type AcpRuntimeHandle = Omit<AcpRuntimeProcessHandle, 'client'> & {
 
 const acpRuntimeScope = appScope.child('acp-runtime-host');
 
-/** 用时再 import:agent-config 那一侧的 worker ❌ 因为 ACP 起来就被提前拉起。 */
-const authExpiryWriter: AuthExpiryWriter = {
-  mark: async (providerId, sessionId) => (await import('@main/core/agent-config/runtime-process/host')).markAgentAuthExpired(providerId, sessionId),
-  clear: async (providerId, sessionId) => (await import('@main/core/agent-config/runtime-process/host')).clearAgentAuthExpired(providerId, sessionId),
-  log: (message, detail) => log.warn(message, detail),
+type AcpRuntimePorts = {
+  authExpiryWriter: AuthExpiryWriter;
+  revertBoundary(sessionId: string, anchor: string): Promise<number | null>;
 };
+let runtimePorts: AcpRuntimePorts | undefined;
+
+export function setAcpRuntimePorts(ports: AcpRuntimePorts): void {
+  runtimePorts = ports;
+}
+
 const acpWorker = lazyWorker(
   () => {
     return {
       name: 'acp',
       contract: acpRuntimeApiContract,
       entry: desktopWorkerPath('acp'),
+      host: harnessWorkerHost,
       scope: acpRuntimeScope,
       env: {
         ...process.env,
@@ -251,8 +244,13 @@ const acpWorker = lazyWorker(
         await handle.client.promptSteered.subscribe(undefined, {
           onEvent: ({ sessionId }) => {
             void import('../../asks/human-tool-wait').then(({ yieldHumanToolWaits }) => yieldHumanToolWaits(sessionId))
-              .catch(error => log.error('Human tool steering notification failed', { sessionId, error: String(error) }));
+              .catch((error: unknown) => log.error('Human tool steering notification failed', { sessionId, error: String(error) }));
           },
+        })
+      );
+      handle.scope.add(
+        await handle.client.forkHandshake.subscribe(undefined, {
+          onEvent: ({ providerId, fork }) => recordAcpForkHandshake(providerId, fork),
         })
       );
       handle.scope.add(
@@ -262,30 +260,42 @@ const acpWorker = lazyWorker(
           },
         })
       );
-      // #5381 会话历史落盘。运行时那份 transcript 只活在内存里,进程一走就没了,而重放能不能
-      // 把它补回来取决于 provider —— 所以历史在这里落进库,界面重开时直接读库。
-      // 写失败**不许**冒到运行时:那会把一次写盘失败升级成会话起不来,而丢一条历史远没有那么严重。
-      handle.scope.add(
-        await handle.client.turnCommitted.subscribe(undefined, {
-          onEvent: (event) => {
-            void persistCommittedTurn(event).catch((error) => {
-              log.warn('session turn persistence failed', {
-                sessionId: event.sessionId,
-                source: event.source,
-                error,
-              });
-            });
-            // #6264 这一轮因鉴权被拒 ⇒ 这家在这台机器上「登录已失效」;之后正常做完一轮 ⇒ 撤掉。
-            void applyTurnToAuthExpiry(event, authExpiryWriter);
-          },
-        })
-      );
-      // #881 The assistant panel's per-turn notice is prepared here, in the host, for the runtime's provider requests.
+      // A committed turn: what it means beyond the history (`observeCommittedTurn`), and the journal for what no record
+      // holds. A failure here never reaches the runtime: a lost side effect must not stop the session.
+      const runningTurns = await watchRunningTurns(handle.client);
+      handle.scope.add(() => runningTurns.dispose());
+      handle.scope.add(await handle.client.turnCommitted.subscribe(undefined, {
+        onEvent: event => {
+          void observeCommittedTurn(event).catch((error: unknown) => log.error('Committed turn: its effects failed', { sessionId: event.sessionId, error }));
+          if (runtimePorts) void applyTurnToAuthExpiry(event, runtimePorts.authExpiryWriter);
+          void runningTurns.committed(event).catch((error: unknown) =>
+            log.error('Committed turn: could not finish saving it', { sessionId: event.sessionId, turnId: event.turn.id, error }));
+        },
+      }));
+      const conversationPreviews = openNativeConversationPreviews(committedTurnsObserved);
+      handle.scope.add(await handle.client.messagePreviewChanged.subscribe(undefined, {
+        onEvent: ({ sessionId }) => publishNativeMessagePreviewChanged(sessionId),
+      }));
+      handle.scope.add(() => publishNativeMessagePreviewChanged());
+      handle.scope.add(() => conversationPreviews.dispose());
+      handle.scope.add(await handle.client.conversationActivity.subscribe(undefined, {
+        onEvent: event => {
+          void conversationPreviews.update(event).catch((error: unknown) => log.error('Failed to update personal conversation preview', { sessionId: event.sessionId, error }));
+        },
+      }));
+      // #881 Each provider request's turn admission is answered here, in the host, for the runtime.
       handle.scope.add(await connectNativePromptPreparation(handle.client, log));
+      // #3005 The worker starts with idle compaction on; tell it the person's setting before any timer can fire.
+      void pushIdleCompactionSetting(handle.client as AcpRuntimeProcessClient);
       handle.scope.add(
         handle.onRestarted(() => {
+          void pushIdleCompactionSetting(handle.client as AcpRuntimeProcessClient);
+          conversationPreviews.reset();
+          publishNativeMessagePreviewChanged();
           // A restarted worker has no surviving adapter processes or session records.
           void releaseEmdashPlatformSession(null);
+          // Nor the turns it was running: they never commit.
+          void commitLeftRunningTurns().catch((error: unknown) => log.error('Running turns of the old worker were not committed', { error: String(error) }));
         })
       );
       // 起来之后才告诉订阅者:订阅者会再 `get()`,那要等这里返回 ⇒ 只排出去、❌ 在这里 await。
@@ -319,13 +329,49 @@ export async function getAcpRuntimeClient(): Promise<AcpRuntimeClient> {
   return (await initializeAcpRuntimeProcess()).client;
 }
 
+type AcpWorkerLease = {
+  client: AcpRuntimeProcessClient;
+  running(): boolean;
+  onGone(listener: (cause: string) => void): () => void;
+};
+
+/**
+ * The ACP worker as a session-life process lease: its raw client (no start-owning wrapper), whether its process is
+ * running now, and the two facts that end every session it hosts — a restart, or an exit without restart.
+ */
+export async function acpWorkerLease(): Promise<AcpWorkerLease> {
+  rendererWireDispose ??= exposeRendererWire();
+  const handle = await acpWorker.get();
+  return {
+    client: handle.client as AcpRuntimeProcessClient,
+    running: () => handle.process.pid !== undefined,
+    onGone(listener) {
+      const restarted = handle.onRestarted(() => listener('ACP runtime restarted'));
+      const exited = handle.process.onExit(exit => { if (!exit.willRestart) listener('ACP runtime exited'); });
+      return () => { restarted(); exited(); };
+    },
+  };
+}
+
 /**
  * ACP 运行时**如果已经起着**的 client,否则 `null` —— 不顺手把它叫起来。
  *
  * 收尾路径专用(#4467):worker 没起 ⇒ 这个界面上一条 ACP 会话都不存在 ⇒ 没有令牌、没有 0600 文档、
- * 没有续期定时器要收。这时用 `getAcpRuntimeClient()` 会**为了收尾而先起一个进程**,那是收尾自己
+ * 没有保活定时器要收。这时用 `getAcpRuntimeClient()` 会**为了收尾而先起一个进程**,那是收尾自己
  * 制造出要收的东西。
  */
+/** The raw worker client only if the worker is up (#4467: cleanup never spawns a worker to clean up). */
+export async function peekAcpWorkerClient(): Promise<AcpRuntimeProcessClient | null> {
+  const handle = await acpWorker.peek();
+  return handle ? handle.client as AcpRuntimeProcessClient : null;
+}
+
+/** Resource observation never initializes an idle worker. */
+export async function peekAcpResourceHandle() {
+  const handle = await acpWorker.peek();
+  return handle ? { pid: handle.process.pid, client: handle.client as AcpRuntimeProcessClient } : null;
+}
+
 export async function peekAcpRuntimeClient(): Promise<AcpRuntimeClient | null> {
   const handle = await acpWorker.peek();
   return handle ? decorateAcpRuntimeHandle(handle).client : null;
@@ -335,14 +381,14 @@ export async function disposeAcpRuntimeProcess(): Promise<void> {
   rendererWireDispose?.();
   rendererWireDispose = null;
   // @@@2503 承载这些 Chat UI 会话的运行时整个没了 → 它们握着的平台令牌一个消费者都没有了。
-  // 不结清的话,预留会一直占着额度窗口,而续期定时器还在替这些不存在的会话续命。
+  // 不结清的话,预留会一直占着额度窗口,直到 TTL 到期。
   // (null = 这个界面上的全部;终端会话那批不在此列,它们的进程活得好好的。)
   await releaseEmdashPlatformSession(null);
   await acpWorker.dispose();
 }
 
 function decorateAcpRuntimeHandle(handle: AcpRuntimeProcessHandle): AcpRuntimeHandle {
-  return { ...handle, client: withProviderSessionIdPersistence(handle.client) };
+  return { ...handle, client: decorateRuntimeClient(handle.client) };
 }
 
 // @@@sessionpage TASKPAGE-FUSION — run the gugu-registered MCP injector at the MAIN-process ACP start
@@ -354,10 +400,13 @@ function decorateAcpRuntimeHandle(handle: AcpRuntimeProcessHandle): AcpRuntimeHa
 // servers, but still carries trusted session metadata and keeps the same host-selected permission mode.
 // 合并说明:`effort`(本 PR,起始推理档)与 `startupOrigin`/`initialMessageId`/`initialQueue`
 // (dev #4612,聊天页首轮走信封)是两侧各自的纯新增,没有语义冲突 —— 取并集,❌ 别二选一。
-async function withEmdashMcpInjection<T extends { input: { sessionId: string; sourceSessionId?: string; projectId: string; workspaceId: string; providerId: string; cwd: string; providerSessionId?: string | null; permissionMode?: GuguPermissionMode; effort?: string | null; startupOrigin?: 'chat-page' | 'session-page'; initialMessageId?: string; taskChatId?: string; initialQueue?: Array<{ text: string; hiddenContext?: string }> } }>(
+export async function withEmdashMcpInjection<T extends { input: { sessionId: string; sourceSessionId?: string; projectId: string; workspaceId: string; providerId: string; cwd: string; providerSessionId?: string | null; forkFromProviderSessionId?: string; permissionMode?: GuguPermissionMode; effort?: string | null; startupOrigin?: 'chat-page' | 'session-page'; initialMessageId?: string; taskChatId?: string; initialQueue?: Array<{ text: string; hiddenContext?: string }> } }>(
   input: T,
   lifecycle: 'fresh' | 'fork' | 'resume',
   facts: SessionInjectionFacts,
+  identity: EmdashSessionIdentity | null,
+  firstTurnText?: string,
+  applyMaterialization?: import('../emdash-mcp-injector').ApplyAcpMaterialization,
 ): Promise<{
   command: T;
   mcpServers?: EmdashSessionCapabilityInjection['mcpServers'];
@@ -368,7 +417,10 @@ async function withEmdashMcpInjection<T extends { input: { sessionId: string; so
   platformConfigured?: boolean;
   platformModel?: string;
   platformAccessSessionId?: string;
-  extensionDelivery?: SessionExtensionDelivery;
+  extensionDelivery?: SessionAppDelivery;
+  firstTurn?: EmdashSessionCapabilityInjection['firstTurn'];
+  awaitToolsListed?: () => Promise<void>;
+  notices?: EmdashSessionCapabilityInjection['notices'];
 }> {
   const injector = getEmdashMcpInjector();
   // ⚠️ 档位必须在**调注入器之前**解析：会话包是在 spawn 那一刻物化的，晚一步递过去
@@ -380,6 +432,9 @@ async function withEmdashMcpInjection<T extends { input: { sessionId: string; so
   // 解析出的档写回 input,运行时拿到的一定是显式档。
   const permissionMode = resolveSessionPermissionMode(input.input);
   if (!injector) return { command: { ...input, input: { ...input.input, permissionMode } } };
+  // 随 app 发的程序入口是应用级事实:聊天面板腿经配置文件中继送 MCP 的物化器(Antigravity)要把它写进托管配置,
+  // 与终端腿(local-session)同一个登记。幂等,已有值不覆盖(打包产物或测试可以从外面钉死)。
+  process.env[GUGU_MCP_STDIO_RELAY_ENTRY_ENV] ||= guguMcpStdioRelayEntryPath();
   const injection = await injector({
     sessionId: input.input.sessionId,
     sourceSessionId: input.input.sourceSessionId,
@@ -401,10 +456,11 @@ async function withEmdashMcpInjection<T extends { input: { sessionId: string; so
     // 消费方按各家方言落成 spawn 参数(kimi:`KIMI_MODEL_THINKING_EFFORT`)。
     // 与下面 trustedInput 同一份:会话记录(经计费路过滤)为准,渲染进程那份只在没有记录时用。
     reasoningEffort: (facts.effort !== undefined ? facts.effort : input.input.effort) ?? null,
+    fastMode: facts.fastMode,
     startupOrigin: input.input.startupOrigin,
     initialMessageId: input.input.initialMessageId,
     taskChatId: input.input.taskChatId,
-    initialMessageText: input.input.initialQueue?.[0]?.text,
+    initialMessageText: firstTurnText,
     // @@@5004 行上有没有 provider session 是「首次 spawn / 重来」与「重开」的分水岭;注入器据此判
     // 「sessionId 为空却没带首句载荷」这种不一致,❌ 不再拿 lifecycle=fresh 当首次 spawn 用。
     //
@@ -414,7 +470,8 @@ async function withEmdashMcpInjection<T extends { input: { sessionId: string; so
     // 要不要再投一次 ⇒ 读错的后果是**开场白重投**或**启动被误拒**,而两者都不会指向真因。
     // 同一次 start 的两级注入必须看同一个值,❌ 不许一级读记录、另一级读渲染端。
     providerSessionId: facts.providerSessionId,
-  });
+    ...(input.input.forkFromProviderSessionId ? { forkFromProviderSessionId: input.input.forkFromProviderSessionId } : {}),
+  }, identity, applyMaterialization);
   if (process.env.GUGU_DEBUG_AUTONOMY === '1') {
     log.warn('autonomy-debug: ACP start input', {
       sessionId: input.input.sessionId,
@@ -430,11 +487,12 @@ async function withEmdashMcpInjection<T extends { input: { sessionId: string; so
       input: {
         ...input.input,
         permissionMode,
-        ...(injection.initialQueue ? { initialQueue: injection.initialQueue } : {}),
       },
     },
+    firstTurn: injection.firstTurn,
     mcpServers: injection.mcpServers,
-    capabilitySpawnEnv: injection.spawnEnv,
+    // #6264 咕咕 server 上:这条会话的 agent 打开网页,推给正看着它的桌面(server-browser-env.ts;桌面版上是空的)。
+    capabilitySpawnEnv: withSessionBrowserEnv(input.input.sessionId, injection.spawnEnv),
     capabilitySpawnArgs: injection.spawnArgs,
     sessionPrompt: injection.sessionPrompt,
     sessionMeta: injection.sessionMeta,
@@ -442,6 +500,8 @@ async function withEmdashMcpInjection<T extends { input: { sessionId: string; so
     platformModel: injection.platformModel,
     platformAccessSessionId: injection.platformAccessSessionId,
     extensionDelivery: injection.extensionDelivery,
+    awaitToolsListed: injection.awaitToolsListed,
+    notices: injection.notices,
   };
 }
 
@@ -455,7 +515,49 @@ async function withEmdashMcpInjection<T extends { input: { sessionId: string; so
 // 而积分早已按平台会话预留。首轮完全正常,只在重开时发作。
 //
 // 钩子抛错就让 startSession 抛出去:选了平台模型却签不出令牌,这条会话本来就不该开。
-async function withEmdashPlatformInjection<T extends { input: { sessionId: string; sourceSessionId?: string; forkFromProviderSessionId?: string; projectId: string; workspaceId: string; providerId: string; cwd: string; effort?: string | null; providerSessionId?: string | null } }>(
+/** The one identity step of an ACP start; the capability injector only consumes its result. */
+export function provisionStartIdentity(
+  input: { sessionId: string; sourceSessionId?: string; providerId: string; projectId: string; cwd: string },
+  lifecycle: 'fresh' | 'fork' | 'resume',
+  facts: Pick<SessionInjectionFacts, 'agentDisplayName'>,
+): Promise<EmdashSessionIdentity | null> {
+  return getEmdashIdentityProvisioner()({
+    sessionId: input.sessionId,
+    sourceSessionId: input.sourceSessionId,
+    providerId: input.providerId,
+    projectId: input.projectId,
+    cwd: input.cwd,
+    displayName: facts.agentDisplayName,
+    lifecycle,
+  });
+}
+
+function trustedSessionStartFacts(
+  input: { forkFromProviderSessionId?: string; forkKeepsAgent?: boolean },
+  facts: SessionInjectionFacts,
+) {
+  return {
+    billingRoute: facts.platformModel === null ? 'own' : facts.platformModel ? 'platform' : 'unknown',
+    // Renderer start payloads can be an older snapshot than the row created by the composer.
+    // The conversation facts read above are the shared persisted source for every ACP injection
+    // leg, so the provider receives the same effort that platformModelForSession materializes.
+    ...(facts.effort !== undefined ? { effort: facts.effort } : {}),
+    fastMode: facts.fastMode,
+    // 同一条理由(#6196):要断言的「自己的模型」只由会话记录说了算,见 `SessionInjectionFacts.model`。
+    model: facts.model,
+    // 同一条理由,更硬的一格(#5869):要续哪个 provider 会话**只由会话记录说了算**。
+    // ❌ 不写成「渲染进程给了就用它」—— 那正是坏掉的那版:陈旧的 `null` 会让 runtime 跳过
+    //    `session/load` 去 `session/new`,悄悄把这条会话的历史换成空的。缺席与陈旧在线上同形,
+    //    所以这里**无条件**覆盖,而不是只在渲染进程没给的时候补。
+    providerSessionId: facts.providerSessionId,
+    // #7223 同一份记录、同一条纪律:无条件以宿主读到的为准(缺席就是缺席),分叉不带 —— 换计费路的分叉除外:
+    // 它续的就是这条会话,一句没聊过的原生会话在引擎里没有存档可分叉,与续接时同样缺的只是一次首启。
+    freshIfProviderSessionMissing: (!input.forkFromProviderSessionId || input.forkKeepsAgent)
+      && facts.residentNeverRun ? true : undefined,
+  };
+}
+
+export async function withEmdashPlatformInjection<T extends { input: { sessionId: string; sourceSessionId?: string; forkFromProviderSessionId?: string; forkKeepsAgent?: boolean; projectId: string; workspaceId: string; providerId: string; cwd: string; effort?: string | null; providerSessionId?: string | null } }>(
   input: T,
   lifecycle: 'fresh' | 'fork' | 'resume',
   facts: SessionInjectionFacts,
@@ -467,7 +569,7 @@ async function withEmdashPlatformInjection<T extends { input: { sessionId: strin
   capabilityPlatformConfigured = false,
   capabilityPlatformAccessSessionId?: string,
   capabilityPlatformModel?: string,
-): Promise<{ command: T; injected: boolean }> {
+): Promise<{ command: T; injected: boolean; autoReview?: ClaudeReviewRunContext }> {
   // 无条件先剥掉入参里的 `sessionMeta` / `platform` / `mcpServers`。这些字段是**宿主签发**的注入信封:
   // `sessionMeta` 会被适配器摊成 claude 的 options.env 与 options.settings —— 也就是任意环境变量
   // 和任意 settings 文件路径。而 `sessionMeta` 就挂在 renderer 面向的 acpStartInputSchema 上,
@@ -478,22 +580,7 @@ async function withEmdashPlatformInjection<T extends { input: { sessionId: strin
   const stripped = { ...input, input: stripUntrustedSessionAuthority(input.input) };
   const trustedInput = {
     ...stripped.input,
-    // Renderer start payloads can be an older snapshot than the row created by the composer.
-    // The conversation facts read above are the shared persisted source for every ACP injection
-    // leg, so the provider receives the same effort that platformModelForSession materializes.
-    ...(facts.effort !== undefined ? { effort: facts.effort } : {}),
-    // 同一条理由(#6196):要断言的「自己的模型」只由会话记录说了算,见 `SessionInjectionFacts.model`。
-    model: facts.model,
-    // 同一条理由,更硬的一格(#5869):要续哪个 provider 会话**只由会话记录说了算**。
-    // ❌ 不写成「渲染进程给了就用它」—— 那正是坏掉的那版:陈旧的 `null` 会让 runtime 跳过
-    //    `session/load` 去 `session/new`,悄悄把这条会话的历史换成空的。缺席与陈旧在线上同形,
-    //    所以这里**无条件**覆盖,而不是只在渲染进程没给的时候补。
-    providerSessionId: facts.providerSessionId,
-    // #7223 同一份记录、同一条纪律:无条件以宿主读到的为准(缺席就是缺席),分叉不带。
-    freshIfProviderSessionMissing: !input.input.forkFromProviderSessionId && facts.residentNeverRun ? true : undefined,
-    ...(input.input.sourceSessionId && input.input.forkFromProviderSessionId && facts.sourceSession
-      ? { forkSourceSession: facts.sourceSession }
-      : {}),
+    ...trustedSessionStartFacts(input.input, facts),
     ...(capabilityMcpServers ? { mcpServers: capabilityMcpServers } : {}),
     // ⚠️ 展开成线上的两格**只有这一处**:载荷与载体在进程内一直捆着,到边界才拆。
     //    多一处展开就多一条它们能走散的路。
@@ -545,7 +632,10 @@ async function withEmdashPlatformInjection<T extends { input: { sessionId: strin
       }),
     },
   };
-  return { command: reportUnpinnedPlatformModel(command) as T, injected: true };
+  const autoReview = injection.kind === 'session-meta' ? injection.autoReview : undefined;
+  return injection.platformAccessSessionId
+    ? { command: reportUnpinnedPlatformModel(command) as T, injected: true, ...(autoReview ? { autoReview } : {}) }
+    : { command: command as T, injected: false };
 }
 
 /**
@@ -562,417 +652,102 @@ function reportUnpinnedPlatformModel<C extends { input: { sessionId: string; pro
   return command;
 }
 
-// 一个 worker client 只配一个包装:下面的启动属主状态属于**这个 worker**,不属于某次 `getAcpRuntimeClient()`
-// 调用。每次调用各包一层 = 各有一份在途表,并入同一次启动就只在同一调用方之内成立。
-// worker 重启会换 client ⇒ 状态随之清空,正对上「重启后的 worker 没有任何会话」。
-const runtimeClients = new WeakMap<ContractClient<AcpRuntimeApiContract>, AcpRuntimeClient>();
-
-function withProviderSessionIdPersistence(client: ContractClient<AcpRuntimeApiContract>): AcpRuntimeClient {
-  const existing = runtimeClients.get(client);
-  if (existing) return existing;
-  const wrapped = createStartOwningClient(client);
-  runtimeClients.set(client, wrapped);
-  return wrapped;
+async function stopAcpHumanToolWaits(sessionId: string): Promise<void> {
+  const { stopHumanToolWaits } = await import('../../asks/human-tool-wait');
+  stopHumanToolWaits(sessionId);
 }
 
-export function createStartOwningClient(client: ContractClient<AcpRuntimeApiContract>): AcpRuntimeClient {
+/** The worker's stop has its own deadline: a stop that does not answer in 12 s is a failed stop. */
+async function stopAcpWorkerSession(
+  client: ContractClient<AcpRuntimeApiContract>,
+  input: Parameters<ContractClient<AcpRuntimeApiContract>['stopSession']>[0],
+  meta?: Parameters<ContractClient<AcpRuntimeApiContract>['stopSession']>[1],
+) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      client.stopSession(input, meta as never),
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error('ACP worker stop timed out after 12000ms')), 12_000);
+      }),
+    ]);
+  } catch (error) {
+    log.warn('acp stop: worker teardown failed', { sessionId: input.sessionId, error: String(error) });
+    return acpErr.stopFailed({ name: 'StopFailed', message: String(error) });
+  } finally { if (timer) clearTimeout(timer); }
+}
+
+/**
+ * The one ACP session stop: worker stop (with its deadline) and the tool waits on a person, then — only once the worker no longer
+ * owns the process — fork ownership and the platform ticket. Throws while the worker still owns the process.
+ * A worker whose process is gone owns nothing (it died first, e.g. the whole process tree got SIGTERM): it is not asked.
+ */
+export async function stopAcpSessionAndSettle(worker: Pick<AcpWorkerLease, 'client' | 'running'>, sessionId: string): Promise<void> {
+  cancelAppSessionCalls(sessionId);
+  const [result] = await Promise.all([
+    worker.running() ? stopAcpWorkerSession(worker.client, { sessionId }) : null, stopAcpHumanToolWaits(sessionId)]);
+  if (result && !result.success && worker.running() && await worker.client.adapterProvenance({ sessionId }) !== null) {
+    throw new Error(`ACP session ${sessionId} did not stop: ${acpFailureReason(result.error)}`);
+  }
+  await closeRuntimeForkOwnershipForRuntimeSession(sessionId);
+  await releaseEmdashPlatformSession(sessionId);
+}
+
+/**
+ * The engine session was replaced after it went missing: the worker's lost record still pins the missing provider
+ * session, and the next start would load it again. Never starts a worker: none running means no record.
+ */
+export async function forgetLostAcpSession(sessionId: string): Promise<void> {
+  const client = await peekAcpWorkerClient();
+  if (!client) return;
+  const result = await stopAcpWorkerSession(client, { sessionId, forgetLost: true });
+  if (!result.success) throw new Error(`ACP session ${sessionId} kept its lost record: ${acpFailureReason(result.error)}`);
+}
+
+/**
+ * The host's decoration of the worker client: the turn-side operations the host owns too (human-tool waits and
+ * browser tools on cancel, stored history on revert). Starting and stopping a session is not here: session-life is
+ * the only start owner and stopper, for persisted sessions and side chats alike.
+ */
+function decorateRuntimeClient(client: ContractClient<AcpRuntimeApiContract>): AcpRuntimeClient {
   const detachedClient = client as AcpRuntimeProcessClient;
-  type StartCall = Parameters<AcpRuntimeClient['startSession']>;
-  type StartResult = Awaited<ReturnType<AcpRuntimeClient['startSession']>>;
-  type PreparedStart = Awaited<ReturnType<typeof prepareStart>>;
-  /** `stopped`:准备还没做完就被停了 —— 准备一完 ❌ 再交给 worker(见下面 `startOnce`)。 */
-  type StartOperation = {
-    prepared: Promise<PreparedStart>;
-    result: Promise<StartResult>;
-    stopped: boolean;
-    projectId: string;
-  };
-
-  /**
-   * 准备(注入)途中被停掉的那次启动:❌ 交给 worker。那时 worker 里还没有这条会话,停止递过去扑空 ——
-   * 准备一完照样起,用户按了停止、会话却起来了(behavior session-page「打开速度」:会话建立途中能停)。
-   * 准备里签出的平台票在这里结清:停止那一刻的结清可能早于签票。
-   */
-  async function settleStoppedStart(sessionId: string, projectId: string): Promise<void> {
-    try {
-      // 用时再 import(同 agent-hook-service 的做法):❌ 让宿主一起来就把状态写入那一整套拉进来。
-      const { agentStatusWriter } = await import('@main/core/agent-status/agent-status-writer');
-      await agentStatusWriter.interrupt({ sessionId, projectId });
-    } catch (error) {
-      log.warn('acp stop: could not settle the status of a stopped start', { sessionId, error: String(error) });
-    }
-  }
-
-  async function stoppedBeforeWorker(start: PreparedStart): Promise<StartResult> {
-    const sessionId = start.injected.input.sessionId;
-    start.ledger.settle({ success: false });
-    await releaseEmdashPlatformSession(sessionId);
-    log.info('acp start: stopped before it reached the worker', { sessionId });
-    return acpErr.invalidState(`Session ${sessionId} was stopped before its start reached the runtime`);
-  }
-
-  // A failed stop remains owned by its old process until actual teardown completes.
-  async function finishClosingProcess(sessionId: string): Promise<void> {
-    const owner = await detachedClient.adapterProvenance({ sessionId });
-    if (!owner?.closing) return;
-    const stopped = await stopWorker({ sessionId }, undefined as never);
-    if (!stopped.success) throw new Error(`ACP process teardown did not complete: ${stopped.error.message ?? stopped.error.type}`);
-    await closeRuntimeForkOwnershipForRuntimeSession(sessionId);
-    await releaseEmdashPlatformSession(sessionId);
-  }
-
-  // 主进程这一段做三件互相独立的事(能力注入 / 平台注入 / 定 CLI),产出的是 worker 该拿去起会话的那份输入。
-  async function prepareStart(input: StartCall[0]) {
-    const lifecycle = input.input.forkFromProviderSessionId ? 'fork' : 'fresh';
-    // #4320 —— ACP 启动边界的分段账本。过去这三件事合成一个不透明的 await：一次 69.6s 的 spawn 里，
-    // 日志说不出是哪一件慢。预算取 #4181 报 still-running 的同一个 30s 节拍。
-    const ledger = createStageLedger({
-      scope: 'sessionpage/acp-start',
-      what: 'acp session start',
-      fields: {
-        sessionId: input.input.sessionId,
-        providerId: input.input.providerId,
-        lifecycle,
-      },
-      budgetMs: ACP_START_BUDGET_MS,
-    });
-    const mark = (stage: string, extra?: Record<string, unknown>) => ledger.mark(stage, extra);
-    // 准备这一段抛出(例如平台签发被网关 429 拒掉)时,账本里要有这一格:否则日志停在上一段,
-    // 读起来像「还在跑」,而错误本身只以 `HANDLER_ERROR` 的形状到渲染层,原因丢了。
-    try {
-      await finishClosingProcess(input.input.sessionId);
-      const facts = await readSessionInjectionFacts(input.input);
-      mark('session-facts-read');
-      const capabilityInjection = await withEmdashMcpInjection(input, lifecycle, facts);
-      mark('capability-injected');
-      const platformInjection = await withEmdashPlatformInjection(
-        capabilityInjection.command,
-        lifecycle,
-        facts,
-        capabilityInjection.mcpServers,
-        capabilityInjection.sessionPrompt,
-        capabilityInjection.sessionMeta,
-        capabilityInjection.capabilitySpawnEnv,
-        capabilityInjection.capabilitySpawnArgs,
-        capabilityInjection.platformConfigured,
-        capabilityInjection.platformAccessSessionId,
-        capabilityInjection.platformModel,
-      );
-      mark('platform-injected', { injected: platformInjection.injected });
-      const resolved = await withHostResolvedCli(platformInjection.command);
-      mark('run-context-resolved', { resolved: resolved.input.runContext.cli.kind === 'resolved' });
-      const resumeHistory = await resumeHistoryFacts(resolved.input, {});
-      mark('resume-history-read', { replay: resumeHistory.replayHistory !== false });
-      const injected = { ...resolved, input: { ...resolved.input, ...resumeHistory } };
-      if (injected.input.sourceSessionId && injected.input.forkFromProviderSessionId) {
-        log.info('acp runtime fork source injected', {
-          sessionId: injected.input.sessionId,
-          sourceSessionId: injected.input.sourceSessionId,
-          sourceProviderSessionId: injected.input.forkFromProviderSessionId,
-          sourceProviderSessionEndpoint: facts.sourceSession?.providerSessionEndpoint,
-        });
-      }
-      return {
-        injected,
-        platformInjected: platformInjection.injected,
-        facts,
-        ledger,
-        mark,
-        extensionDelivery: capabilityInjection.extensionDelivery,
-      };
-    } catch (error) {
-      mark('preparation-failed', { error: error instanceof Error ? error.message : String(error) });
-      log.error('session/acp-start: preparation failed', {
-        sessionId: input.input.sessionId,
-        providerId: input.input.providerId,
-        error,
-      });
-      throw error;
-    }
-  }
-
-  async function finishStart(start: PreparedStart, meta: StartCall[1]): Promise<StartResult> {
-    const { injected, facts, ledger, mark, extensionDelivery } = start;
-    let result: StartResult;
-    try {
-      result = await callSessionStart(
-        () => client.startSession(injected, meta),
-        injected.input.sessionId,
-        start.platformInjected
-      );
-    } catch (error) {
-      log.error('session/acp-start: worker call failed', {
-        sessionId: injected.input.sessionId,
-        providerId: injected.input.providerId,
-        error,
-      });
-      throw error;
-    }
-    mark('worker-start-returned', { success: result.success });
-    await persistAcpStartResult(injected.input, result, {
-      persistReturnedProviderSessionId,
-      persistProviderSessionMissing,
-      recordRuntimeForkOwnership,
-    });
-    if (result.success) {
-      // 运行时此刻登记了这条会话:ACP 腿真正可投递的边界(复用路径上身份更早就绪,那一脚被拒,靠这里补上)。
-      notifySessionLive(injected.input.sessionId);
-      void import('../../asks/human-tool-wait').then(({ restoreHumanToolResults }) =>
-        restoreHumanToolResults(injected.input.sessionId, injected.input.projectId, true))
-        .catch(error => log.error('Human tool results could not resume', { sessionId: injected.input.sessionId, error: String(error) }));
-      // ⚠️ ❌ **不 await** —— 它是一份 best-effort 的记录,而这里是会话启动的**响应路径**。
-      //    await 它等于把「面板下次显示得准不准」挡在「用户能不能开始说话」前面:
-      //    里面那次 `listForAgent` 只要慢一下,RPC 的响应就被推迟,而渲染层等的正是它,
-      //    表现是**后端好好的、agent 能回话,而界面一直 Loading / 一条气泡都没有**。
-      //    (它失败本来就只 warn ⇒ 更没有理由让它拖住启动。)
-      void persistSessionMcpServers(
-        injected.input.sessionId,
-        injected.input.providerId,
-        injected.input.cwd,
-        facts.mcpDisabledServers,
-        extensionDelivery
-      );
-    }
-    ledger.settle({ success: result.success });
-    return result;
-  }
-
-  // @@@one-start-owner (#5233) —— 一条会话的启动在主进程只有**一个**属主。
-  //
-  // 启动有两个入口:`startSession`,以及启动途中排队的那一句(`queuePrompt` 带 `startInput`,
-  // worker 在会话还不存在时拿它直接起会话)。worker 按 conversationId 去重、**先到的那份赢**,
-  // 后到的整份输入被丢掉。从前只有 `startSession` 做会话事实 / 能力 / 平台三步注入,排队那条只补 CLI ——
-  // 于是编辑器一出现就发的那一句只要先到 worker,会话就以「无平台凭据、无咕咕 MCP、无系统块」起来:
-  // claude 落回本机自家账号(mac1 实测 403),而界面照旧写着咕咕的模型。
-  //
-  // ⇒ 两个入口都加入**同一个**在途启动:注入只做一次(平台令牌只签一张),交给 worker 的是同一份输入,
-  //    谁先到 worker 都无所谓。排队那一句只等「输入准备好」,不等会话起完 —— 它照旧进 runtime 的启动队列。
-  // ❌ 别让排队那条再各自准备一份:那是第二次签令牌,输掉的那张在 worker 里没有主人。
-  //    会话此刻在 worker 里活着时,排队那一句不再带启动输入 —— 会话在,就交给它的排队入口:那里按到达那一刻
-  //    判,空闲就当场开一轮(#6762)。聊天面还没挂上会话时发的话多半就走这支,「只是排队」会让它停在空闲会话里。
-  //    「活着」只问 worker(`adapterProvenance`,只对 ready 记录非空),宿主 ❌ 不另记一份:
-  //    适配器异常退出时宿主收不到「停」,自记的那份就会说「在」,把启动输入剥掉,
-  //    而 worker 手里只剩一条 lost 记录 —— 那句话被拒,会话也没重起(#5233 评审,单测 A 实测)。
-  //    停会话先撤掉在途启动:停之后的下一次启动必须是新的一次,❌ 并入一个刚被停掉的启动
-  //    (它的结果是「起来了」,它手里那张平台票已经被停会话结清)。
-  const startsInFlight = new Map<string, StartOperation>();
-  const stopsInFlight = new Map<string, ReturnType<typeof client.stopSession>>();
-  const conditionalStops = new Set<string>();
-  async function closeBrowserToolsBestEffort(sessionId: string): Promise<void> {
-    const { stopHumanToolWaits } = await import('../../asks/human-tool-wait');
-    stopHumanToolWaits(sessionId);
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let active = true;
-    try {
-      await Promise.race([
-        import('../../../../../browser-agent-mcp').then(module => active ? module.closeSessionBrowserTools(sessionId) : undefined),
-        new Promise<never>((_resolve, reject) => {
-          timer = setTimeout(() => reject(new Error('Browser tool cleanup timed out after 1000ms')), 1_000);
-        }),
-      ]);
-    } catch (error) {
-      log.warn('acp stop: browser tool cleanup failed', { sessionId, error: String(error) });
-    } finally { active = false; if (timer) clearTimeout(timer); }
-  }
-  async function stopWorker(input: Parameters<typeof client.stopSession>[0], meta: Parameters<typeof client.stopSession>[1]) {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      return await Promise.race([
-        client.stopSession(input, meta),
-        new Promise<never>((_resolve, reject) => {
-          timer = setTimeout(() => reject(new Error('ACP worker stop timed out after 12000ms')), 12_000);
-        }),
-      ]);
-    } catch (error) {
-      log.warn('acp stop: worker teardown failed', { sessionId: input.sessionId, error: String(error) });
-      return acpErr.stopFailed({ name: 'StopFailed', message: String(error) });
-    } finally { if (timer) clearTimeout(timer); }
-  }
-  async function waitForStop(sessionId: string): Promise<void> {
-    const stopping = stopsInFlight.get(sessionId);
-    if (!stopping) return;
-    const result = await stopping;
-    if (!result.success && (await detachedClient.adapterProvenance({ sessionId }))?.closing) {
-      throw new Error(`ACP process teardown did not complete: ${result.error.message ?? result.error.type}`);
-    }
-  }
-  const startOnce = async (input: StartCall[0], meta: StartCall[1]): Promise<StartOperation> => {
-    const sessionId = input.input.sessionId;
-    // Teardown owns credentials too: do not prepare a replacement while its old stop can revoke it.
-    while (stopsInFlight.has(sessionId)) await waitForStop(sessionId);
-    const inFlight = startsInFlight.get(sessionId);
-    if (inFlight) return inFlight;
-    const prepared = prepareStart(input);
-    const operation: StartOperation = {
-      prepared,
-      result: Promise.resolve() as never,
-      stopped: false,
-      projectId: input.input.projectId,
-    };
-    operation.result = prepared.then((start) =>
-      operation.stopped ? stoppedBeforeWorker(start) : finishStart(start, meta));
-    startsInFlight.set(sessionId, operation);
-    const clear = (): void => {
-      if (startsInFlight.get(sessionId) === operation) startsInFlight.delete(sessionId);
-    };
-    void operation.result.then(clear, clear);
-    return operation;
-  };
-
-  const stopSession: typeof client.stopSession = (input, meta) => {
-    const pending = stopsInFlight.get(input.sessionId);
-    if (pending) {
-      // An unconditional user stop must still run when idle reclamation declines.
-      if (!input.onlyIfIdle && conditionalStops.has(input.sessionId)) {
-        return pending.then(() => stopSession(input, meta));
-      }
-      return pending;
-    }
-    const inFlight = startsInFlight.get(input.sessionId);
-    if (!input.onlyIfIdle && inFlight) inFlight.stopped = true;
-    if (input.onlyIfIdle) conditionalStops.add(input.sessionId);
-    const operation = Promise.resolve().then(async () => {
-      const idleStop = input.onlyIfIdle ? await stopWorker(input, meta) : null;
-      if (idleStop && !idleStop.success) {
-        if (await detachedClient.adapterProvenance({ sessionId: input.sessionId }) === null) {
-          await closeRuntimeForkOwnershipForRuntimeSession(input.sessionId);
-          await releaseEmdashPlatformSession(input.sessionId);
-        }
-        return idleStop;
-      }
-      if (inFlight) inFlight.stopped = true;
-      if (startsInFlight.get(input.sessionId) === inFlight) startsInFlight.delete(input.sessionId);
-      const [result] = await Promise.all([idleStop ?? stopWorker(input, meta), closeBrowserToolsBestEffort(input.sessionId)]);
-      // Lost replies do not retain credentials after the worker proves the process is gone.
-      if (!result.success && await detachedClient.adapterProvenance({ sessionId: input.sessionId }) !== null) return result;
-      await closeRuntimeForkOwnershipForRuntimeSession(input.sessionId);
-      await releaseEmdashPlatformSession(input.sessionId);
-      if (inFlight) await settleStoppedStart(input.sessionId, inFlight.projectId);
-      return result;
-    });
-    stopsInFlight.set(input.sessionId, operation);
-    const clear = (): void => {
-      if (stopsInFlight.get(input.sessionId) !== operation) return;
-      stopsInFlight.delete(input.sessionId);
-      conditionalStops.delete(input.sessionId);
-    };
-    void operation.then(clear, clear);
-    return operation;
-  };
-
   return {
     ...client,
     cancelTurn: async (input, meta) => {
+      if (input.turnId !== undefined) {
+        // A cancel bound to a turn: the calls and waits there are now, stopped only once the runtime says it stopped
+        // that turn. Those a later turn opens are not in the snapshot; a turn that had ended stops nothing.
+        const { snapshotHumanToolWaits } = await import('../../asks/human-tool-wait');
+        const calls = snapshotAppSessionCalls(input.sessionId);
+        const waits = snapshotHumanToolWaits(input.sessionId);
+        const result = await client.cancelTurn(input, meta);
+        if (result.success && !result.data?.alreadyEnded) { calls(); waits(); }
+        return result;
+      }
+      // Snapshot the current calls before any async cleanup. A later turn's calls
+      // must not be cancelled when this interruption eventually finishes.
+      cancelAppSessionCalls(input.sessionId);
       const { stopHumanToolWaits } = await import('../../asks/human-tool-wait');
       stopHumanToolWaits(input.sessionId);
-      // Harnesses do not all cancel their outstanding MCP requests when interrupted.
-      // Stop this turn's browser work at the owning host as well; the person's page stays open.
-      const { closeSessionBrowserTools } = await import('../../../../../browser-agent-mcp');
-      const closingBrowser = closeSessionBrowserTools(input.sessionId);
-      const [result] = await Promise.all([client.cancelTurn(input, meta), closingBrowser]);
-      return result;
+      return client.cancelTurn(input, meta);
     },
     revertSession: createHistoryReverter({
-      boundary: storedRevertBoundary,
+      boundary: async (sessionId, anchor) => {
+        if (!runtimePorts) throw new Error('ACP history revert is not wired');
+        return runtimePorts.revertBoundary(sessionId, anchor);
+      },
       revert: client.revertSession,
-      truncate: truncateStoredHistory,
+      truncate: async (sessionId, from, anchor) => {
+        await revertJournal(sessionId, anchor, from);
+        if (from !== null) forgetRevertedTurns(sessionId, from);
+      },
       finish: (sessionId) => detachedClient.finishHistoryRevert({ sessionId }),
     }),
     adapterProvenance: (input) => detachedClient.adapterProvenance(input),
     promptDetached: (input) => detachedClient.promptDetached(input),
     waitPromptDetached: (input) => detachedClient.waitPromptDetached(input),
-    announceSession: async (input) => {
-      // #7103 取票被拒只对**进行中的那一轮**有意义(还在起的会话没有这一轮,cell 不收),而回绝取票在等它送到:
-      // ❌ 等启动 —— 那会把要票的那一家一起卡住。
-      if (input.credentialRefusal !== undefined) return detachedClient.announceSession(input);
-      // 这条会话正在起 ⇒ 只等到它交给 worker(注入做完、startSession 已发出),❌ 不等它起完:
-      // 首句在起完那一刻就发出去了,等到那时再递,agent 的首轮就还用着旧名字(#6396 实机撞到)。
-      // worker 在 start 被调用的那一拍就建了记录,起到一半递进去的,随首轮进去。
-      const inFlight = startsInFlight.get(input.sessionId);
-      await inFlight?.prepared.catch(() => undefined);
-      const delivered = await detachedClient.announceSession(input);
-      if (delivered.delivered || !inFlight) return delivered;
-      // 万一告知赶在 startSession 之前到了 worker:等这次启动落定再问一次,会话起来了就还能画上那一行。
-      await inFlight.result.catch(() => undefined);
-      return detachedClient.announceSession(input);
-    },
-    queuePrompt: async (input, meta) => {
-      const { startInput: rendererStartInput, ...queued } = input;
-      if (!rendererStartInput) return client.queuePrompt(queued, meta);
-      const sessionId = rendererStartInput.sessionId;
-      if (!startsInFlight.has(sessionId)) {
-        const owner = await detachedClient.adapterProvenance({ sessionId });
-        if (owner !== null && !owner.closing) {
-          log.info('acp queue-with-start: forwarded to a live session', { sessionId, branch: 'forward-live' });
-          return client.queuePrompt(queued, meta);
-        }
-      }
-      // 哪一支由这一行说 —— 「排队首句走了哪条路」否则只能从症状倒推。
-      log.info('acp queue-with-start: joins the session start', {
-        sessionId,
-        branch: startsInFlight.has(sessionId) ? 'join-in-flight' : 'start',
-      });
-      // 要续哪个 provider 会话(#5869)、跑哪一份 CLI(#5681)、带哪张平台票,都由同一次启动准备定 ——
-      // ❌ 不用渲染进程递来的那份输入。准备失败(例如选了平台模型却签不出票)就原样抛给渲染层。
-      const operation = await startOnce({ input: rendererStartInput }, meta);
-      const { injected } = await operation.prepared;
-      // 加入的那次启动在准备途中被停了:❌ 带着启动输入去 worker —— 那会把刚停掉的会话又起起来。
-      if (operation.stopped) {
-        return acpErr.invalidState(`Session ${sessionId} was stopped before its start reached the runtime`);
-      }
-      return client.queuePrompt({ ...queued, startInput: injected.input }, meta);
-    },
-    // #6552 会话还在起的时候用户选了模型 / 强度:worker 在启动的「设模型/强度」那一步采用它。
-    // 这条会话的启动还在主进程准备(注入)的话,worker 那边还没有它 ⇒ 等到启动交给 worker 再递 ——
-    // 与上面 announceSession 同一个等法;❌ 不等启动起完(那一步早过了,选择就成了第二次热切)。
-    setModelOption: async (input, meta) => {
-      await startsInFlight.get(input.sessionId)?.prepared.catch(() => undefined);
-      return client.setModelOption(input, meta);
-    },
-    startSession: async (input, meta) => (await startOnce(input, meta)).result,
-    stopSession,
-    resumeSession: async (input, meta) => {
-      while (stopsInFlight.has(input.input.sessionId)) await waitForStop(input.input.sessionId);
-      await finishClosingProcess(input.input.sessionId);
-      // 重开同样要带注入 —— 见 withEmdashPlatformInjection 抬头那段:漏在这里,首轮正常、重开翻车。
-      const resumeFacts = await readSessionInjectionFacts(input.input);
-      const capabilityInjection = await withEmdashMcpInjection(input, 'resume', resumeFacts);
-      const platformInjection = await withEmdashPlatformInjection(
-        capabilityInjection.command,
-        'resume',
-        resumeFacts,
-        capabilityInjection.mcpServers,
-        capabilityInjection.sessionPrompt,
-        capabilityInjection.sessionMeta,
-        capabilityInjection.capabilitySpawnEnv,
-        capabilityInjection.capabilitySpawnArgs,
-        capabilityInjection.platformConfigured,
-        capabilityInjection.platformAccessSessionId,
-        capabilityInjection.platformModel,
-      );
-      const injected = await withHostResolvedCli(platformInjection.command);
-      const result = await callSessionStart(
-        () => client.resumeSession(injected, meta),
-        injected.input.sessionId,
-        platformInjection.injected
-      );
-      if (result.success) {
-        await persistReturnedProviderSessionId(injected.input.sessionId, result.data.providerSessionId);
-        // 重开这条路**同样要写**:`/mcp` 的开关正是经重开生效的 ——
-        // 只在 fresh 那条写,用户每关掉一台之后看到的都还是上一次的事实。
-        // ⚠️ 同样❌不 await,理由见上面那一处。
-        void persistSessionMcpServers(
-          injected.input.sessionId,
-          injected.input.providerId,
-          injected.input.cwd,
-          resumeFacts.mcpDisabledServers,
-          capabilityInjection.extensionDelivery
-        );
-      } else if (result.error.type === 'provider_session_missing') {
-        await persistProviderSessionMissing(injected.input.sessionId, injected.input.providerSessionId);
-      }
-      return result;
-    },
+    announceSession: (input) => detachedClient.announceSession(input),
+    setIdleCompaction: (input) => detachedClient.setIdleCompaction(input),
   };
 }
 
@@ -986,11 +761,13 @@ export function createStartOwningClient(client: ContractClient<AcpRuntimeApiCont
  * 解析失败不在这里抛:它作为 `unresolved` 带着解析器的诊断原文进 worker,由会话边界照常报成
  * 「起不来」—— 与从前 worker 自己找不到时用户看到的是同一条路,只是消息换成了真正的原因。
  */
-async function withHostResolvedCli<T extends { input: { providerId: string; sessionId: string; sourceSessionId?: string } }>(
-  command: T
+export async function withHostResolvedCli<T extends { input: { providerId: string; sessionId: string; sourceSessionId?: string; cwd?: string } }>(
+  command: T,
+  /** What this start's platform launch armed for Claude's Auto mode; it replaces the catalog's verdict. */
+  launchedReview?: ClaudeReviewRunContext,
+  signal?: AbortSignal,
 ): Promise<T & { input: T['input'] & { runContext: AgentRunContext } }> {
   const sessionId = command.input.sessionId;
-  // Chat UI 会话 = acp 那条腿的程序(#6335:与终端腿可以不是同一个)。
   // 这一家配对的桥接还在下载(#6394,只在用户的 CLI 升级后第一次)就等它 —— 这时 worker 还没开始起会话,
   // 启动进度里没有这一步,所以由这里经宿主的启动步骤事件报出去;命中随包 / 缓存时一条都不发。
   const runContext = await resolveLocalAgentRunContext(command.input.providerId, {
@@ -998,6 +775,8 @@ async function withHostResolvedCli<T extends { input: { providerId: string; sess
     // Runtime-only forks have no database row; inherit the persistent source's credential binding.
     sessionId,
     sourceSessionId: command.input.sourceSessionId,
+    cwd: command.input.cwd,
+    startRuntime: { signal },
     bridgeWait: {
       onWaiting: (bridge) =>
         events.emit(sessionStartStageChannel, {
@@ -1009,22 +788,26 @@ async function withHostResolvedCli<T extends { input: { providerId: string; sess
       onSettled: () => events.emit(sessionStartStageChannel, { sessionId, stage: null }),
     },
   });
-  return { ...command, input: { ...command.input, runContext } };
+  return { ...command, input: { ...command.input,
+    runContext: launchedReview && command.input.providerId === 'claude' ? withLaunchedReview(runContext, launchedReview) : runContext } };
 }
 
-async function callSessionStart<T extends { success: boolean }>(
+export async function callSessionStart<T extends { success: boolean }>(
   start: () => Promise<T>,
   sessionId: string,
-  platformInjected: boolean
+  credentialInjected: boolean,
+  providerId?: string,
 ): Promise<T> {
   try {
     const result = await start();
-    if (platformInjected && !result.success) {
+    if (!result.success && runtimePorts) await applyStartToAuthExpiry({ providerId, sessionId, hostCredentials: credentialInjected,
+      failure: 'error' in result ? result.error : undefined }, runtimePorts.authExpiryWriter);
+    if (credentialInjected && !result.success) {
       await releaseEmdashPlatformSession(sessionId);
     }
     return result;
   } catch (error) {
-    if (platformInjected) await releaseEmdashPlatformSession(sessionId);
+    if (credentialInjected) await releaseEmdashPlatformSession(sessionId);
     throw error;
   }
 }
@@ -1042,12 +825,12 @@ async function callSessionStart<T extends { success: boolean }>(
  * 失败只 warn:它跑在启动成功之后,抛出去会把一次成功的启动变成失败,而写丢了只是
  * 面板这一次退回用意图算,下次重开自愈。代价不对称。
  */
-async function persistSessionMcpServers(
+export async function persistSessionMcpServers(
   sessionId: string,
   providerId: string,
   cwd: string,
   disabled: readonly string[] | undefined,
-  extensionDelivery: SessionExtensionDelivery | undefined
+  appDelivery: SessionAppDelivery | undefined
 ): Promise<void> {
   try {
     // 按这条会话的目录读:分目录的那几层(Claude 的本地级 / 项目级)也是它起进程时带上的。
@@ -1058,7 +841,7 @@ async function persistSessionMcpServers(
       // 咕咕自己那台不进面板,也不进这份事实 —— 面板与事实的可见域必须一致,
       // 否则用户会在"这条会话里有哪几台"里看到一台他从没装过、也关不掉的东西。
       .filter((name) => name !== GUGU_MCP_SERVER_NAME && !off.has(name));
-    await setSessionMcpServers(sessionId, names, extensionDelivery);
+    await setSessionMcpServers(sessionId, names, appDelivery);
   } catch (error) {
     log.warn('ACP runtime failed to record the session MCP server snapshot', {
       sessionId,
@@ -1067,7 +850,7 @@ async function persistSessionMcpServers(
   }
 }
 
-async function persistReturnedProviderSessionId(sessionId: string, providerSessionId: string): Promise<void> {
+export async function persistReturnedProviderSessionId(sessionId: string, providerSessionId: string): Promise<void> {
   const result = await setProviderSessionId(sessionId, providerSessionId);
   if (!result.success) {
     log.warn('ACP runtime failed to persist returned session id', {
@@ -1082,7 +865,7 @@ async function persistReturnedProviderSessionId(sessionId: string, providerSessi
   }
 }
 
-async function persistProviderSessionMissing(
+export async function persistProviderSessionMissing(
   sessionId: string,
   providerSessionId: string
 ): Promise<void> {
@@ -1108,9 +891,21 @@ function exposeRendererWire(): () => void {
     },
     () => acpWorker.get(),
     (handle) =>
-      withValidation(acpApiContract, forwardController(acpApiContract, withProviderSessionIdPersistence(handle.client)), runtimeWireValidationPolicy()),
+      withTerminalOutputNegotiation(withValidation(acpApiContract, forwardController(acpApiContract, personStops(decorateRuntimeClient(handle.client))), runtimeWireValidationPolicy()), forwardController(acpRuntimeApiContract, handle.client)),
     { channel: ACP_WIRE_CHANNEL }
   );
+}
+
+/** A window's Stop retires insert cancellation attempts, not queued messages. */
+function personStops(client: AcpRuntimeClient): AcpRuntimeClient {
+  return {
+    ...client,
+    cancelTurn: async (input, meta) => {
+      const { sessionLife } = await import('@main/core/sessions/session-life');
+      sessionLife().stopTurn(input.sessionId);
+      return client.cancelTurn({ ...input, personStop: true }, meta);
+    },
+  };
 }
 
 function runtimeWireValidationPolicy() {

@@ -1,4 +1,4 @@
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from '@gugu/core/local/childProcess';
 import { noopLogger, type Logger } from '@gugu/session-shared/logger';
 
 export interface PidPpidPair {
@@ -166,7 +166,7 @@ export interface ProcessGroupMember extends PidPpidPair {
 const PS_GROUP_COLUMNS = 'pid=,ppid=,pgid=,stat=';
 
 /** Parse `ps -o pid=,ppid=,pgid=,stat=` output, skipping zombies and unparsable rows. */
-export function parseProcessGroupTable(output: string): ProcessGroupMember[] {
+function parseProcessGroupTable(output: string): ProcessGroupMember[] {
   const members: ProcessGroupMember[] = [];
   for (const line of output.split('\n')) {
     const parts = line.trim().split(/\s+/);

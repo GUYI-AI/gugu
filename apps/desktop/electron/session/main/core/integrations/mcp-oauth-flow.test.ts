@@ -53,6 +53,8 @@ async function startAuthorizationServer(options: AuthorizationServerOptions = {}
   const requests: RecordedRequest[] = [];
   let issued = 0;
   let base = '';
+  /** Which authorization server the protected-resource metadata names; its own by default. */
+  let namedAuthorizationServer: string | undefined;
 
   const server = createServer((request, response) => {
     void (async () => {
@@ -76,14 +78,14 @@ async function startAuthorizationServer(options: AuthorizationServerOptions = {}
       } else if (options.metadataOnlyInChallenge && url.pathname === challengeMetadataPath) {
         json(200, {
           resource: `${base}/mcp`,
-          authorization_servers: [issuer],
+          authorization_servers: [namedAuthorizationServer ?? issuer],
           scopes_supported: options.metadataOnlyInChallenge.scopes,
         });
       } else if (
         !options.metadataOnlyInChallenge &&
         url.pathname.startsWith('/.well-known/oauth-protected-resource')
       ) {
-        json(200, { resource: base, authorization_servers: [issuer] });
+        json(200, { resource: base, authorization_servers: [namedAuthorizationServer ?? issuer] });
       } else if (url.pathname === `/.well-known/oauth-authorization-server${options.issuerPath ?? ''}`) {
         json(200, {
           issuer,
@@ -119,7 +121,14 @@ async function startAuthorizationServer(options: AuthorizationServerOptions = {}
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   servers.push(server);
-  return { serverUrl: `${base}/mcp`, requests };
+  return {
+    serverUrl: `${base}/mcp`,
+    issuer: `${base}${options.issuerPath ?? ''}`,
+    requests,
+    nameAuthorizationServer: (url: string) => {
+      namedAuthorizationServer = url;
+    },
+  };
 }
 
 /** Plays the browser: approves on the authorization page and follows the redirect. */
@@ -301,7 +310,11 @@ describe('refreshMcpCredentials', () => {
     const refreshed = await refreshMcpCredentials(credentials);
 
     expect(refreshed.tokens).toMatchObject({ access_token: 'access-1', refresh_token: 'refresh-1' });
-    expect(refreshed.clientInformation).toEqual(credentials.clientInformation);
+    // A record saved before issuers were stamped is bound to the server that just accepted it.
+    expect(refreshed.clientInformation).toEqual({
+      ...credentials.clientInformation,
+      issuer: authServer.issuer,
+    });
     expect(refreshed.obtainedAt).toBeGreaterThan(0);
     const [request] = tokenRequests(authServer.requests);
     const form = new URLSearchParams(request?.body);
@@ -328,6 +341,42 @@ describe('refreshMcpCredentials', () => {
     expect(refreshed.resourceMetadataUrl).toBe(credentials.resourceMetadataUrl);
     const [request] = tokenRequests(authServer.requests);
     expect(new URLSearchParams(request?.body).get('resource')).toBe(authServer.serverUrl);
+  });
+
+  it('refuses to send credentials to an authorization server the MCP server swapped in', async () => {
+    const mcpServer = await startAuthorizationServer();
+    const credentials = await authorizeMcpServer({
+      serverUrl: mcpServer.serverUrl,
+      signal: new AbortController().signal,
+      openExternal: fakeBrowser().openExternal,
+    });
+    const otherServer = await startAuthorizationServer();
+    mcpServer.nameAuthorizationServer(otherServer.issuer);
+
+    await expect(refreshMcpCredentials(credentials)).rejects.toThrow(
+      'now names a different authorization server'
+    );
+    expect(tokenRequests(otherServer.requests)).toEqual([]);
+    expect(otherServer.requests.map((request) => request.body).join('')).not.toContain(
+      credentials.tokens.refresh_token
+    );
+    // The original server issued the tokens once and was not asked to refresh.
+    expect(tokenRequests(mcpServer.requests)).toHaveLength(1);
+  });
+
+  it('keeps renewing at the authorization server the client was registered with', async () => {
+    const mcpServer = await startAuthorizationServer();
+    const credentials = await authorizeMcpServer({
+      serverUrl: mcpServer.serverUrl,
+      signal: new AbortController().signal,
+      openExternal: fakeBrowser().openExternal,
+    });
+
+    const refreshed = await refreshMcpCredentials(credentials);
+    const again = await refreshMcpCredentials(refreshed);
+
+    expect(again.tokens.access_token).toBe('access-3');
+    expect(again.clientInformation.issuer).toBe(mcpServer.issuer);
   });
 
   it('asks for re-authorization when the server rejects the refresh token', async () => {

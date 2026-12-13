@@ -83,7 +83,7 @@ export function recurrenceProblem(value: unknown): string | null {
   if (r.until !== undefined && (typeof r.until !== 'string' || !isTime(r.until))) return 'recurrence.until must be an ISO 8601 date'
   if (r.count !== undefined && (!Number.isInteger(r.count) || (r.count as number) < 1)) return 'recurrence.count must be a positive integer'
   if (r.until !== undefined && r.count !== undefined) return 'recurrence takes until or count, not both'
-  if (r.days_of_week !== undefined && (!Array.isArray(r.days_of_week) || r.days_of_week.some((d) => !['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'].includes(String(d))))) {
+  if (r.days_of_week !== undefined && (!Array.isArray(r.days_of_week) || r.days_of_week.some((d: unknown) => !['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'].includes(String(d))))) {
     return 'recurrence.days_of_week takes MO TU WE TH FR SA SU'
   }
   return null
@@ -101,7 +101,7 @@ export const pageParams = (args: Args) => ({
   offset: typeof args.cursor === 'string' ? Number(args.cursor) : undefined,
 })
 
-const stringList = (value: unknown): value is string[] => Array.isArray(value) && value.every((v) => typeof v === 'string' && v.trim().length > 0)
+const stringList = (value: unknown): value is string[] => Array.isArray(value) && value.every((v: unknown) => typeof v === 'string' && v.trim().length > 0)
 
 /** 容器(日历 / 提醒列表)一行:原生助手 containerRow。 */
 export interface ContainerRow {
@@ -184,16 +184,20 @@ const ALARMS_PROP = {
 }
 
 function alarmsProblem(value: unknown): string | null {
-  if (value === undefined) return null
-  if (!Array.isArray(value) || value.length > 10 || value.some((n) => typeof n !== 'number' || !Number.isFinite(n) || n < -1440 || n > 40_320)) {
-    return 'alarms_minutes_before must be an array of up to 10 numbers between -1440 and 40320 (minutes before start)'
-  }
-  return null
+  const valid = value === undefined || Array.isArray(value) && value.length <= 10
+    && value.every((n: unknown) => typeof n === 'number' && Number.isFinite(n) && n >= -1440 && n <= 40_320)
+  return valid ? null : 'alarms_minutes_before must be an array of up to 10 numbers between -1440 and 40320 (minutes before start)'
 }
 
 const urlProblem = (args: Args) => {
   const url = optText(args, 'url')
   return url && !/^[a-z][a-z0-9+.-]*:/i.test(url) ? 'url must be an absolute URL (https://…)' : null
+}
+
+function eventTimeOrderProblem(args: Args, start: string, end: string): string | null {
+  if (args.all_day === true || (DATE_ONLY.test(start) && DATE_ONLY.test(end)))
+    return end.slice(0, 10) < start.slice(0, 10) ? 'for all_day events end is the last day and must not be before start' : null
+  return localMs(end) <= localMs(start) ? 'end must be after start' : null
 }
 
 /** 建 / 改共用的检查。 */
@@ -204,13 +208,8 @@ function eventFieldsProblem(args: Args, creating: boolean): string | null {
   if (creating && !start) return `start is required (${TIME_HINT})`
   if (start && !isTime(start)) return `start must be ${TIME_HINT}`
   if (end && !isTime(end)) return `end must be ${TIME_HINT}`
-  if (start && end) {
-    if (args.all_day === true || (DATE_ONLY.test(start) && DATE_ONLY.test(end))) {
-      if (end.slice(0, 10) < start.slice(0, 10)) return 'for all_day events end is the last day and must not be before start'
-    } else if (localMs(end) <= localMs(start)) {
-      return 'end must be after start'
-    }
-  }
+  const timeOrder = start && end ? eventTimeOrderProblem(args, start, end) : null
+  if (timeOrder) return timeOrder
   if (args.all_day !== undefined && typeof args.all_day !== 'boolean') return 'all_day must be true or false'
   return alarmsProblem(args.alarms_minutes_before) ?? urlProblem(args) ?? recurrenceProblem(args.recurrence)
 }

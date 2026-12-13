@@ -4,7 +4,7 @@
 // 两边各写一份,迟早一边放行另一边拒绝,而那种分叉不报错。
 // 这里只有纯函数:❌ 不认识任何地址(feed 在 electron/updateFeeds.json)、❌ 不碰任何宿主 API。
 
-export type BuildDistribution = 'local' | 'published'
+type BuildDistribution = 'local' | 'published'
 
 export type UpdaterPolicy =
   | { enabled: true }
@@ -73,11 +73,12 @@ export type UpdateChannel = 'stable' | 'beta' | 'none'
  * (桌面是主进程,安卓是 capacitorAppUpdate 那个模块 —— 它比任何一个界面组件活得久)。
  */
 export function updateStateAdvances(current: string, next: string): boolean {
+  if (current === 'installing') return next === 'installing' || next === 'downloaded' || next === 'error'
   const staged = current === 'downloaded' || current === 'downloaded-manual'
   if (!staged) return true
   // 又在下更新的一版,也改写它:electron-updater 开始下新包时就把 pending 里那一份清掉了
   // (DownloadedUpdateHelper.cleanCacheDirForPendingUpdate),旧的那份已经装不了,「可以装了」是假话。
-  return next === 'downloaded' || next === 'downloaded-manual' || next === 'downloading'
+  return next === 'downloaded' || next === 'downloaded-manual' || next === 'downloading' || next === 'installing'
 }
 
 /**
@@ -95,7 +96,7 @@ export function shouldRejectUpdateTarget(updateInfo: unknown, channel: UpdateCha
 }
 
 /** 版本号形状认不认得出(不管有没有预发布段)。认不出一律 false,与 isStableVersion 同一条 fail closed。 */
-export function isParsableVersion(version: unknown): boolean {
+function isParsableVersion(version: unknown): boolean {
   if (typeof version !== 'string') return false
   const trimmed = version.trim().replace(/^v/i, '')
   return /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.test(trimmed)

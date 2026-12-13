@@ -17,11 +17,11 @@
 
 import { globalLayer, globalStyle } from '@vanilla-extract/css';
 
-// The only layer this package declares. It exists for the `button` rule at the
-// bottom of this file — see the SCOPE note there for why that rule must be
-// layered and the rest of this file must not be. One layer, one user, so it is
-// declared here rather than in a layers.css.ts of its own (contrast
-// `@gugu/session-ui`, which orders five layers and needs the separate module).
+// The only layer this package declares. The element resets below go in it, so a
+// utility class on the same element still applies — see the SCOPE note on the
+// `button` rule. One layer, one file, so it is declared here rather than in a
+// layers.css.ts of its own (contrast `@gugu/session-ui`, which orders five
+// layers and needs the separate module).
 //
 // Position: `reset` is the LOWEST layer in every host that also declares others.
 // In the product `apps/desktop/src/styles/tokens.css` declares the combined
@@ -40,13 +40,12 @@ globalStyle('*, *::before, *::after', {
 
 // Zero out default browser margins on block elements used inside chat.
 globalStyle('p, h1, h2, h3, h4, h5, h6, ul, ol, li, blockquote, pre, table, figure', {
-  margin: 0,
-  padding: 0,
+  '@layer': { [resetLayer]: { margin: 0, padding: 0 } },
 });
 
 // Remove bullet points that would shift list geometry.
 globalStyle('ul, ol', {
-  listStyle: 'none',
+  '@layer': { [resetLayer]: { listStyle: 'none' } },
 });
 
 // Tables use border-collapse + border-spacing:0 inline; ensure no extra gaps.
@@ -72,7 +71,7 @@ globalStyle('table', {
 // `padding: 0` it applies through `*`, so the two agree rather than merely
 // overlapping.
 //
-// SCOPE — this rule is LAYERED, and it is the one rule in this file that must be.
+// SCOPE — this rule is LAYERED, like the margin, padding and list resets above.
 // Since #2804 its scope is the whole host document, not this package: chat-ui's
 // stylesheet shares one `<head>` with the task renderer's Tailwind and with the
 // Gugu shell's. An unlayered normal declaration beats every rule inside any

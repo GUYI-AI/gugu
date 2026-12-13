@@ -1,5 +1,6 @@
 import { openFixture } from '@tooling/utils/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CanonicalPath } from '@gugu/session-shared/canonical-path';
 
 const fixtureRef = vi.hoisted(() => ({
   current: undefined as Awaited<ReturnType<typeof openFixture>> | undefined,
@@ -23,12 +24,12 @@ describe('SearchService · retired SSH projects', () => {
     fixtureRef.current = await openFixture('empty');
     const { db } = fixtureRef.current;
     await db.insert(projects).values([
-      { id: 'proj-local', name: 'alpha local', path: '/repo/local', workspaceProvider: 'local' },
-      { id: 'proj-ssh', name: 'alpha remote', path: '/srv/remote', workspaceProvider: 'ssh' },
+      { id: 'proj-local', name: 'alpha local', path: '/repo/local' as CanonicalPath, workspaceProvider: 'local' },
+      { id: 'proj-ssh', name: 'alpha remote', path: '/srv/remote' as CanonicalPath, workspaceProvider: 'ssh' },
     ]);
     await db.insert(sessions).values([
-      { id: 'session-local', projectId: 'proj-local', title: 'alpha session local' },
-      { id: 'session-ssh', projectId: 'proj-ssh', title: 'alpha session remote' },
+      { id: 'session-local', projectId: 'proj-local', config: { version: '1', type: 'acp', agentDisplayName: 'alpha session local' } },
+      { id: 'session-ssh', projectId: 'proj-ssh', config: { version: '1', type: 'acp', agentDisplayName: 'alpha session remote' } },
     ]);
     searchService.initialize();
   });
@@ -49,5 +50,55 @@ describe('SearchService · retired SSH projects', () => {
     const ids = searchService.search({ query: '' }).map((item) => item.id);
     expect(ids).toContain('session-local');
     expect(ids).not.toContain('session-ssh');
+  });
+
+  it('returns the interaction timestamp used to order local and remote recents', () => {
+    fixtureRef.current!.sqlite.prepare('UPDATE sessions SET last_interacted_at = ? WHERE id = ?')
+      .run('2026-11-02T06:00:00.000Z', 'session-local');
+    expect(searchService.search({ query: '' }).find(item => item.id === 'session-local'))
+      .toMatchObject({ lastInteractedAt: '2026-11-02T06:00:00.000Z' });
+  });
+
+  it('does not backfill archived projects and restores the project search entry with its task', async () => {
+    const { db, sqlite } = fixtureRef.current!;
+    sqlite.exec("UPDATE projects SET archived_at='2026-10-30' WHERE id='proj-local'; UPDATE sessions SET archived_at='2026-10-30' WHERE id='session-local'; DELETE FROM search_index;");
+    searchService.initialize();
+    expect(searchService.search({ query: 'alpha' }).map(item => item.id)).not.toContain('proj-local');
+    const { eq } = await import('drizzle-orm');
+    const { sessionEvents } = await import('../sessions/session-events');
+    const { mapSessionRowToSession } = await import('../sessions/utils');
+    sqlite.exec("UPDATE projects SET archived_at=NULL WHERE id='proj-local'; UPDATE sessions SET archived_at=NULL WHERE id='session-local';");
+    const row = db.select().from(sessions).where(eq(sessions.id, 'session-local')).get()!;
+    sessionEvents._emit('session:created', mapSessionRowToSession(row));
+    expect(searchService.search({ query: 'alpha' }).map(item => item.id)).toContain('proj-local');
+  });
+});
+
+// A name is found by its folded key, the one @ matching uses: an IME types the full-width 「？」 of 「你好?」.
+describe('SearchService · folded names', () => {
+  beforeEach(async () => {
+    fixtureRef.current = await openFixture('empty');
+    await fixtureRef.current.db.insert(projects).values([
+      { id: 'proj-hello', name: '你好?', path: '/repo/你好?' as CanonicalPath, workspaceProvider: 'local' },
+      { id: 'proj-gpt', name: 'gpt-5.4 Notes', path: '/repo/fix/search-row' as CanonicalPath, workspaceProvider: 'local' },
+    ]);
+    searchService.initialize();
+  });
+
+  afterEach(() => {
+    fixtureRef.current?.close();
+    fixtureRef.current = undefined;
+  });
+
+  it.each(['你好？', '你好?', '你好'])('finds 你好? by %s', (query) => {
+    expect(searchService.search({ query }).map((item) => item.id)).toEqual(['proj-hello']);
+  });
+
+  it.each(['GPT-5.4', 'gpt54 notes', 'search-row'])('finds a name or path with punctuation by %s', (query) => {
+    expect(searchService.search({ query }).map((item) => item.id)).toEqual(['proj-gpt']);
+  });
+
+  it('shows the name as written', () => {
+    expect(searchService.search({ query: '你好？' })[0]).toMatchObject({ title: '你好?' });
   });
 });

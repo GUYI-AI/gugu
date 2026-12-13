@@ -18,8 +18,8 @@ import {
   type CrossMachineDeps,
 } from '../../../../apps/desktop/electron/cross-machine-sessions'
 import { DeviceRpcChannelError, DeviceRpcTimeoutError } from '../../../../packages/core/src/cloud/deviceRpcRequester'
-import { createDeviceActionCaller } from '@gugu/core/cloud/deviceActionCaller'
-import { assistantStartupIndex } from '../../../../apps/desktop/electron/sessionpage/assistant-startup-index'
+import { registerRPCRouter } from '../../../../apps/desktop/src/session/shared/lib/ipc/rpc'
+import { agentSessionController, setAgentSessionHost } from '../../../../apps/desktop/electron/session/main/core/sessions/agent-session-controller'
 
 const NOW = Date.parse('2026-09-30T04:00:00.000Z')
 
@@ -43,6 +43,7 @@ const CALLER: RemoteSessionCaller = {
   agentUserId: 'agent-a',
   name: 'Claude 1',
   harness: 'claude',
+  childHarness: null,
   transport: 'acp',
   model: null,
   platformModel: null,
@@ -97,18 +98,6 @@ describe('reaching another machine', () => {
     expect(call).not.toHaveBeenCalled()
   })
 
-  it('refuses file handoff to an older or unknown receiver before any message RPC, without blocking text', async () => {
-    for (const protocol of [undefined, 10, 11]) {
-      const target = device('dev-b', 'receiver', true)
-      target.capabilities.remote_protocol = protocol
-      const { xm, call } = makeCrossMachine(undefined, { listDevices: async () => [device('dev-a', 'sender', true), target] })
-      if (protocol === 11) await xm.assertFileHandoffSupported(['dev-b'])
-      else await expect(xm.assertFileHandoffSupported(['dev-b'])).rejects.toMatchObject({ code: 'SESSION_DEVICE_OUTDATED' })
-      expect(call).not.toHaveBeenCalled()
-      await xm.runOnDevice('dev-b', CALLER, { action: 'message', session_ids: ['receiver'], text: 'plain text' })
-      expect(call).toHaveBeenCalledOnce()
-    }
-  })
   it('lists this machine first, then online machines', async () => {
     const { xm } = makeCrossMachine()
     expect((await xm.listDeviceRows()).map((row) => [row.device_id, row.this_machine, row.online])).toEqual([
@@ -131,28 +120,6 @@ describe('reaching another machine', () => {
     old.is_online = true
     await xm.call('old', CALLER, { action: 'get', session_id: 'old-task' })
     expect(actions(call)).toEqual([['old', 'get']])
-  })
-
-  it('does not reintroduce an orphan in the assistant startup index union of session and native discovery', async () => {
-    const rows = [device('dev-a', 'this box', true),
-      { ...device('old', 'old configuration', false), machine_id: 'hardware' },
-      { ...device('new', 'online configuration', true), machine_id: 'hardware' }]
-    const { xm } = makeCrossMachine(undefined, { listDevices: async () => rows })
-    const native = createDeviceActionCaller({
-      listDevices: async () => rows.map(row => ({ device_id: row.device_id, machine_id: row.machine_id, label: row.label,
-        platform: row.platform, online: row.is_online, last_seen_at: row.last_seen_at, this_machine: row.device_id === 'dev-a' })),
-      rpc: async () => ({ result: null }),
-    })
-    const index = await assistantStartupIndex({ accountId: async () => 'owner', run: async action => {
-      if (action.action === 'devices') return xm.listDeviceRows()
-      if (action.action === 'device_actions') return { devices: await native.describe() }
-      if (action.action === 'project_list') return []
-      if (action.action === 'library_read') return { items: [] }
-      throw new Error(`Unexpected action ${action.action}`)
-    } })
-    const records = index.split('\n').filter(line => line.startsWith('{')).map(line => JSON.parse(line))
-    expect(records.flatMap(record => record.device_id ? [record.device_id] : [])).toEqual(['device:dev-a', 'device:new'])
-    expect(index).not.toContain('device:old')
   })
 
   it('advertises a phone task runtime even without native file actions', async () => {
@@ -204,6 +171,58 @@ describe('reaching another machine', () => {
       action: 'app_call', call_id: 'c-1', session_id: 's', version: '0.7.0', method: 'writeData', args: { path: 'journal.json', content: '{}' },
     })
     expect(call).toHaveBeenCalledOnce()
+  })
+
+  it('a run of a page\'s calls reads the devices and the cloud computer once; once it is stale, an offline machine is said again; other calls always read it', async () => {
+    let at = NOW
+    const rows = [device('dev-a', 'this box', true), device('dev-b', 'gpu server', true)]
+    const listDevices = vi.fn(async () => rows)
+    const cloudComputerState = vi.fn(async () => null)
+    const { xm, call } = makeCrossMachine(undefined, { listDevices, cloudComputerState, now: () => at })
+    const appCall = (id: string) => xm.appCall({ extensionId: 'app', extensionName: 'App' }, 'dev-b', {
+      action: 'app_call', call_id: id, session_id: 's', version: '1', method: 'filesWriteChunk', args: {},
+    })
+    await appCall('c-1'); await appCall('c-2'); await appCall('c-3')
+    expect(call).toHaveBeenCalledTimes(3)
+    expect(listDevices).toHaveBeenCalledOnce()
+    expect(cloudComputerState).toHaveBeenCalledOnce()
+    rows[1] = device('dev-b', 'gpu server', false, '2026-09-30T01:00:00.000Z')
+    at += 5_000
+    await expect(appCall('c-4')).rejects.toMatchObject({ code: 'SESSION_DEVICE_OFFLINE' })
+    listDevices.mockClear()
+    await expect(xm.call('dev-b', CALLER, { action: 'get', session_id: 's' })).rejects.toMatchObject({ code: 'SESSION_DEVICE_OFFLINE' })
+    expect(listDevices).toHaveBeenCalled()
+  })
+
+  it('a page\'s call that changes something waits for the cloud computer\'s state, and is not sent to a paused one', async () => {
+    let answerState: (state: { state: string; deviceId: string; error: null; since: null } | null) => void = () => {}
+    const cloudComputerState = vi.fn(() => new Promise<{ state: string; deviceId: string; error: null; since: null } | null>((done) => { answerState = done }))
+    const { xm, call } = makeCrossMachine(undefined, { cloudComputerState: cloudComputerState as never })
+    const write = xm.appCall({ extensionId: 'app', extensionName: 'App' }, 'dev-b', {
+      action: 'app_call', call_id: 'w-1', session_id: 's', version: '1', method: 'filesWriteChunk', args: {},
+    })
+    await new Promise((done) => setTimeout(done, 0))
+    expect(call).not.toHaveBeenCalled()
+    answerState({ state: 'asleep', deviceId: 'dev-b', error: null, since: null })
+    await expect(write).rejects.toMatchObject({ code: 'SESSION_DEVICE_OFFLINE' })
+    expect(call).not.toHaveBeenCalled()
+  })
+
+  it('a page\'s call does not wait for the cloud computer\'s state; a paused cloud computer still refuses it', async () => {
+    let answerState: (state: { state: string; deviceId: string; error: null; since: null } | null) => void = () => {}
+    const cloudComputerState = vi.fn(() => new Promise<{ state: string; deviceId: string; error: null; since: null } | null>((done) => { answerState = done }))
+    // That machine answers c-1; c-2 never comes back (a paused machine hears nothing).
+    const { xm, call } = makeCrossMachine(async (_device, _channel, { action }) => (action as { call_id?: string }).call_id === 'c-2'
+      ? new Promise(() => {}) : { result: { ok: true } }, { cloudComputerState: cloudComputerState as never })
+    const appCall = (id: string) => xm.appCall({ extensionId: 'app', extensionName: 'App' }, 'dev-b', {
+      action: 'app_call', call_id: id, session_id: 's', version: '1', method: 'filesList', args: {},
+    })
+    // Parent: the call was sent only once the manager answered — this one would never have been.
+    await expect(appCall('c-1')).resolves.toEqual({ ok: true })
+    expect(call).toHaveBeenCalledOnce()
+    const paused = appCall('c-2')
+    answerState({ state: 'asleep', deviceId: 'dev-b', error: null, since: null })
+    await expect(paused).rejects.toMatchObject({ code: 'SESSION_DEVICE_OFFLINE' })
   })
 
   it('asks that machine\'s task-page router: agentSession.<action>(caller, action), one call, no window', async () => {
@@ -262,10 +281,32 @@ describe('reaching another machine', () => {
 })
 
 describe('doing things on another machine', () => {
-  it('passes nest through: a child on another machine can hang under the caller', async () => {
-    const { xm, call } = makeCrossMachine(async () => ({ result: { session_id: 'child-1', parent_session_id: 'caller-session' } }))
-    await xm.runOnDevice('dev-b', CALLER, { action: 'spawn', prompt: 'x', nest: true })
-    expect(call.mock.calls[0]![2].action).toEqual({ action: 'spawn', prompt: 'x', nest: true })
+  it('passes a chosen parent through to the other machine independently of placement', async () => {
+    const { xm, call } = makeCrossMachine(async () => ({ result: { session_id: 'child-1', parent_session_id: 'chosen-parent' } }))
+    await xm.runOnDevice('dev-b', CALLER, { action: 'spawn', prompt: 'x', parent_session_id: 'chosen-parent' })
+    expect(call.mock.calls[0]![2].action).toEqual({ action: 'spawn', prompt: 'x', parent_session_id: 'chosen-parent', nest: true })
+  })
+
+  it.each([
+    [{}, true, 'caller-session'],
+    [{ parent_session_id: 'caller-session' }, true, 'caller-session'],
+    [{ parent_session_id: null }, false, null],
+  ])('preserves representable parent choices on an older receiver: %j', async (parent, nest, expected) => {
+    const { xm, call } = makeCrossMachine(async (_device, _channel, { action, caller }) => ({
+      result: { session_id: 'child-1', parent_session_id: action.nest ? caller.sessionId : null },
+    }))
+    expect(await xm.runOnDevice('dev-b', CALLER, { action: 'spawn', prompt: 'x', project_id: 'elsewhere', ...parent }))
+      .toMatchObject({ session_id: 'child-1', parent_session_id: expected })
+    expect(call.mock.calls[0]![2].action).toMatchObject({ ...parent, nest })
+    expect(call).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports the created session when an old receiver ignores an explicit third-party parent, without retrying or moving it', async () => {
+    const { xm, call } = makeCrossMachine(async () => ({ result: { session_id: 'already-created', parent_session_id: 'caller-session' } }))
+    await expect(xm.runOnDevice('dev-b', CALLER, { action: 'spawn', prompt: 'x', parent_session_id: 'third-party' }))
+      .rejects.toMatchObject({ code: 'SESSION_PARENT_UNSUPPORTED', message: expect.stringContaining("session:already-created was created, but that device's version does not support putting it under the given parent; update that device, or move it with session_set_parent. Do not spawn it again") })
+    expect(call).toHaveBeenCalledTimes(1)
+    expect(call.mock.calls[0]![2].action).toEqual({ action: 'spawn', prompt: 'x', parent_session_id: 'third-party', nest: true })
   })
 
   it('marks a spawned child with its machine and reaches it later without searching', async () => {
@@ -295,7 +336,8 @@ describe('doing things on another machine', () => {
 
     const nowhere = makeCrossMachine(async () => { throw new DeviceRpcTimeoutError('no reply') })
     await expect(nowhere.xm.runOnSession('ghost', CALLER, { action: 'get', session_id: 'ghost' })).rejects.toThrow(
-      'session:ghost is not a session on this machine or on any of this account\'s online machines — could not check: '
+      'No session matches session:ghost on this machine or on any of this account\'s online machines. session_peers (with device '
+      + 'for another machine) lists what is addressable; nothing was sent. Not checked: '
       + '"laptop" (device:dev-c) (offline, last seen 3 h ago), "gpu server" (device:dev-b) (no answer).',
     )
   })
@@ -308,7 +350,7 @@ describe('doing things on another machine', () => {
       return { error: { code: 'session_action_failed', message: 'session not found on this machine — …' } }
     })
     await expect(xm.runOnSession('s-b', CALLER, { action: 'get', session_id: 's-b' })).rejects.toThrow('session not found on this machine')
-    await expect(xm.runOnSession('s-b', CALLER, { action: 'get', session_id: 's-b' })).rejects.toThrow('is not a session on this machine or on any')
+    await expect(xm.runOnSession('s-b', CALLER, { action: 'get', session_id: 's-b' })).rejects.toThrow('No session matches session:s-b on this machine')
     expect(actions(call)).toEqual([['dev-b', 'locate'], ['dev-b', 'get'], ['dev-b', 'locate']])
   })
 
@@ -334,6 +376,14 @@ describe('doing things on another machine', () => {
     const local = [{ session_id: 'local-child' }]
     await expect(xm.withRemoteChildren(local, undefined, async () => CALLER)).resolves.toBe(local)
     expect(call).not.toHaveBeenCalled()
+  })
+
+  it('#2007 forwards the metadata-only child index mode without per-row calls', async () => {
+    const { xm, call } = makeCrossMachine(async () => ({ result: [] }))
+    await xm.withRemoteChildren([], 'parent', async () => CALLER, undefined, true)
+    expect(call.mock.calls.map(([deviceId, , { action }]) => [deviceId, action])).toEqual([
+      ['dev-b', { action: 'children', session_id: 'parent', metadata_only: true }],
+    ])
   })
 })
 
@@ -378,7 +428,6 @@ describe('answering another machine', () => {
       run: vi.fn(async () => ({ ran: true })),
       app: vi.fn(async () => ({ id: 'm-1' })),
       appSpawn: vi.fn(async () => ({ agentId: 'user:a-new' })),
-      appReadFile: vi.fn(),
       appCall: vi.fn(),
       ...overrides,
     }
@@ -388,6 +437,10 @@ describe('answering another machine', () => {
     const { xm } = makeCrossMachine()
     const h = host()
     await expect(xm.answer('peers', CALLER, { action: 'peers' }, h)).resolves.toEqual(['peer'])
+    expect(h.peers).toHaveBeenLastCalledWith(undefined)
+    // An attachment names its one recipient session: only that row is resolved there.
+    await xm.answer('peers', CALLER, { action: 'peers', session_id: 's-recipient' }, h)
+    expect(h.peers).toHaveBeenLastCalledWith('s-recipient')
     await expect(xm.answer('get', CALLER, { action: 'get', session_id: 's' }, h)).resolves.toEqual({ ran: true })
     expect(h.run).toHaveBeenCalledWith(CALLER, { action: 'get', session_id: 's' })
   })
@@ -428,12 +481,46 @@ describe('answering another machine', () => {
 
 describe('agentSession.<action> arguments', () => {
   const APP = { kind: 'app', deviceId: 'dev-a', deviceLabel: 'this box', extensionId: 'radar', extensionName: 'Radar' } as const
-  const READ = { action: 'read_file', session_id: 's', path: 'renders/cut.mp4', offset: 0, length: 524288 } as const
-  const CHUNK = { path: 'renders/cut.mp4', size: 3, etag: '9-3', offset: 0, data: 'YWJj' }
 
   it('keeps only the caller facts it knows', () => {
     expect(parseAgentSessionRequest('get', { ...CALLER, extra: 'ignored' }, { action: 'get', session_id: 's' }))
       .toEqual({ caller: CALLER, action: { action: 'get', session_id: 's' } })
+  })
+
+  it('round-trips every caller field, including the cross-machine default', () => {
+    const caller = {
+      ...CALLER, childHarness: 'opencode',
+    } satisfies Required<RemoteSessionCaller>
+    expect(parseAgentSessionRequest('spawn', caller, { action: 'spawn', prompt: 'work' }))
+      .toEqual({ caller, action: { action: 'spawn', prompt: 'work' } })
+  })
+
+  it('accepts older callers and validates optional caller facts as text', () => {
+    const { childHarness: _childHarness, ...older } = CALLER
+    expect(parseAgentSessionRequest('list_harnesses', older, { action: 'list_harnesses' }))
+      .toEqual({ caller: CALLER, action: { action: 'list_harnesses' } })
+    expect(parseAgentSessionRequest('spawn', { ...CALLER, childHarness: 7, groupChatId: {} }, { action: 'spawn', prompt: 'work' }))
+      .toEqual({ caller: CALLER, action: { action: 'spawn', prompt: 'work' } })
+  })
+
+  it.each([
+    [{ nest: true }, {}],
+    [{ nest: false }, { parent_session_id: null }],
+    [{ nest: false, parent_session_id: 'chosen' }, { parent_session_id: 'chosen' }],
+    [{ nest: true, parent_session_id: null }, { parent_session_id: null }],
+    [{ nest: 'ignored', parent_session_id: 'chosen' }, { parent_session_id: 'chosen' }],
+  ])('adapts an older spawn sender at the receiving boundary: %j', (legacy, expected) => {
+    expect(parseAgentSessionRequest('spawn', CALLER, { action: 'spawn', prompt: 'x', ...legacy }))
+      .toEqual({ caller: CALLER, action: { action: 'spawn', prompt: 'x', ...expected } })
+  })
+
+  it('refuses malformed parent or legacy nesting values on the spawn wire', () => {
+    for (const parent_session_id of ['', false, 1, {}]) {
+      expect(parseAgentSessionRequest('spawn', CALLER, { action: 'spawn', prompt: 'x', parent_session_id }))
+        .toHaveProperty('error')
+    }
+    expect(parseAgentSessionRequest('spawn', CALLER, { action: 'spawn', prompt: 'x', nest: 'false' }))
+      .toHaveProperty('error')
   })
 
   it('refuses a request without a caller device and session, or whose action is not the method it came on', () => {
@@ -463,42 +550,32 @@ describe('agentSession.<action> arguments', () => {
       .toEqual({ error: 'delivery is queue or defer' })
     expect(parseAgentSessionRequest('spawn', APP, { action: 'spawn', prompt: 'x' }))
       .toEqual({ caller: APP, action: { action: 'spawn', prompt: 'x', spawn: {} } })
-    expect(parseAgentSessionRequest('read_file', APP, { ...READ, junk: 1 })).toEqual({ caller: APP, action: READ })
-    expect(parseAgentSessionRequest('read_file', APP, { ...READ, offset: '0' }))
-      .toEqual({ error: 'read_file names a session (session_id), a path in its working copy, an offset and a length' })
-    expect(parseAgentSessionRequest('read_file', CALLER, READ))
-      .toEqual({ error: 'read_file is for an App on another machine; an agent works on its own machine' })
+    // A working copy's files are read through app_call (filesList / filesRead): there is no read_file of its own any more.
+    expect(parseAgentSessionRequest('read_file' as never, APP, { action: 'read_file', session_id: 's', path: 'a', offset: 0, length: 1 }))
+      .toEqual({ error: "an App may only send a message, start an agent, or have a page's call done on another machine, not read_file" })
     expect(parseAgentSessionRequest('message', APP, { action: 'message', session_ids: ['a', 'b'], text: 'hi' }))
       .toEqual({ error: 'an App message names one session (session_ids: [id]) and text' })
     expect(parseAgentSessionRequest('message', { ...APP, extensionName: '' }, { action: 'message', session_ids: ['s'], text: 'hi' }))
       .toEqual({ error: 'an App caller needs extensionId and extensionName' })
   })
 
-  it('hands an App\'s message and file read to the host\'s App parts, never to the session part', async () => {
+  it('hands an App\'s message and page call to the host\'s App parts, never to the session part', async () => {
     const { xm } = makeCrossMachine()
     const run = vi.fn()
     const app = vi.fn(async () => ({ id: 'm-1' }))
-    const appReadFile = vi.fn(async () => CHUNK)
     const appCall = vi.fn()
     await expect(xm.answer('message', APP, { action: 'message', session_ids: ['s'], text: 'hi' }, {
-      peers: vi.fn(), run, app, appSpawn: vi.fn(), appReadFile, appCall,
+      peers: vi.fn(), run, app, appSpawn: vi.fn(), appCall,
     })).resolves.toEqual({ id: 'm-1' })
-    await expect(xm.answer('read_file', APP, READ, { peers: vi.fn(), run, app, appSpawn: vi.fn(), appReadFile, appCall })).resolves.toEqual(CHUNK)
     // A page's call on that machine (its program, its data folder): its own part, the verb and args as the page gave them.
     const CALL = { action: 'app_call', call_id: 'c-1', session_id: 's', version: '0.7.0', method: 'writeData', args: { path: 'journal.json', content: '{}' } } as const
     appCall.mockResolvedValueOnce(undefined)
-    await expect(xm.answer('app_call', APP, CALL, { peers: vi.fn(), run, app, appSpawn: vi.fn(), appReadFile, appCall })).resolves.toBeUndefined()
+    await expect(xm.answer('app_call', APP, CALL, { peers: vi.fn(), run, app, appSpawn: vi.fn(), appCall })).resolves.toBeUndefined()
     expect(appCall).toHaveBeenCalledWith(APP, CALL)
     expect(app).toHaveBeenCalledWith(APP, { action: 'message', session_ids: ['s'], text: 'hi' })
-    expect(appReadFile).toHaveBeenCalledWith(APP, READ)
     expect(run).not.toHaveBeenCalled()
   })
 
-  it('an App reads a chunk on the machine it names, asked as that App', async () => {
-    const { xm, call } = makeCrossMachine(async () => ({ result: CHUNK }))
-    await expect(xm.appReadFile({ extensionId: 'radar', extensionName: 'Radar' }, 'dev-b', READ)).resolves.toEqual(CHUNK)
-    expect(call).toHaveBeenCalledWith('dev-b', 'agentSession.read_file', { caller: APP, action: READ, args: [APP, READ] })
-  })
 })
 
 // owner 2026-10-01「一起收」「链路统一」:归档 / 删除「连同子会话」按父子关系找后代 —— 别的机器报来会话表,
@@ -549,8 +626,11 @@ describe('the family across machines', () => {
         ? { result: { ok: true, value: {} } }
         : { result: { ok: false, error: { code: 'not_found', message: 'no such session' } } })
     await xm.archiveOn('dev-b', 's1')
+    await xm.archiveOn('dev-b', 's1', false)
+    // 默认连社交身份一起移除;调用方明确选了保留时原样带过去。
     expect(call.mock.calls.map(([deviceId, type, { args }]) => [deviceId, type, args])).toEqual([
-      ['dev-b', 'sessionTimeline.sessionUpdate', [{ conversationId: 's1', archived: true }]],
+      ['dev-b', 'sessionTimeline.sessionUpdate', [{ conversationId: 's1', archived: true, removeSocialIdentity: true }]],
+      ['dev-b', 'sessionTimeline.sessionUpdate', [{ conversationId: 's1', archived: true, removeSocialIdentity: false }]],
     ])
     await expect(xm.archiveOn('dev-b', 's2')).rejects.toMatchObject({ code: 'not_found', message: 'on device:dev-b: no such session' })
     await expect(xm.archiveOn('dev-c', 's3')).rejects.toThrow('is offline')
@@ -567,6 +647,23 @@ describe('the family across machines', () => {
         { action: 'message', session_ids: ['s-b'], text: 'hi', delivery: 'defer', key: 'k' },
       ],
     ]])
+  })
+
+  it('one session\'s machine: the first machine to list it settles it, a slow machine is not waited for', async () => {
+    const listDevices = async () => [device('dev-a', 'this box', true), device('dev-b', 'slow server', true), device('dev-d', 'desk', true)]
+    // dev-b never answers; dev-d lists the session. Parent: sessionMachine waited for every machine's list.
+    const { xm } = makeCrossMachine(async (deviceId, type) => type !== 'sessionTimeline.sessionsList' ? { result: {} }
+      : deviceId === 'dev-b' ? new Promise(() => {})
+        : { result: { projects: [], sessions: [{ conversationId: 's-d', projectId: 'pd', agent: { userId: 'agent-d' } }] } }, { listDevices })
+    expect(await xm.sessionHome('s-d')).toEqual({
+      found: { deviceId: 'dev-d', label: 'desk', session: { conversationId: 's-d', projectId: 'pd', agent: { userId: 'agent-d' } }, listsAgents: true },
+      unreached: [],
+    })
+  })
+
+  it('one session\'s machine: none lists it once every machine has answered', async () => {
+    const { xm } = makeCrossMachine(async (_deviceId, type) => type === 'sessionTimeline.sessionsList' ? { result: { projects: [], sessions: [] } } : { result: {} })
+    expect(await xm.sessionHome('s-x')).toEqual({ found: null, unreached: [{ deviceId: 'dev-c', label: 'laptop', detail: '"laptop" (device:dev-c) is offline (last seen 3 h ago)' }] })
   })
 })
 
@@ -649,12 +746,33 @@ describe('a sleeping cloud computer', () => {
 })
 
 
-it('prepares a dormant work seat only through the dedicated capability and never falls back to old spawn', async () => {
-  const { xm, call } = makeCrossMachine(async (_device, channel) => channel === 'assistantWork.prepare'
-    ? { error: { code: 'unknown_method', message: 'No handler registered for assistantWork.prepare' } } : { result: { started: true } })
-  await expect(xm.runOnDevice('dev-b', CALLER, { action: 'spawn', assistant_work: { version: 1 }, prompt: 'task' })).rejects.toMatchObject({ code: 'SESSION_DEVICE_OUTDATED' })
-  expect(call).toHaveBeenCalledOnce()
-  expect(call.mock.calls[0]?.[1]).toBe('assistantWork.prepare')
+
+it.each([false, true])('thinking requires the receiving router capability; ordinary spawn remains compatible (supportsThinking=%s)', async (supportsThinking) => {
+  const handlers = new Map<string, (event: { sender: { id: number } }, ...args: unknown[]) => unknown>()
+  const hostRun = vi.fn(async (_name: string, _caller: unknown, action: unknown) => ({ session_id: 'child', effort: (action as { thinking?: unknown }).thinking }))
+  setAgentSessionHost(hostRun)
+  registerRPCRouter({ agentSession: supportsThinking ? agentSessionController : { spawn: agentSessionController.spawn } }, {
+    handle: (channel, handler) => { handlers.set(channel, handler) },
+  })
+  const { xm, call } = makeCrossMachine(async (_device, channel, { args }) => {
+    const handler = handlers.get(channel)
+    return handler ? { result: await handler({ sender: { id: 1 } }, ...args) }
+      : { error: { code: 'unknown_method', message: `No handler registered for '${channel}'` } }
+  })
+  try {
+    const thinking = xm.runOnDevice('dev-b', CALLER, { action: 'spawn', prompt: 'work', thinking: 'native-level' })
+    if (supportsThinking) await expect(thinking).resolves.toMatchObject({ session_id: 'child', effort: 'native-level' })
+    else {
+      await expect(thinking).rejects.toMatchObject({ code: 'SESSION_DEVICE_OUTDATED' })
+      expect(hostRun).not.toHaveBeenCalled()
+    }
+    expect(call.mock.calls[0]?.[1]).toBe('agentSession.spawnWithThinking')
+    expect(call).toHaveBeenCalledOnce()
+    await expect(xm.runOnDevice('dev-b', CALLER, { action: 'spawn', prompt: 'ordinary' })).resolves.toMatchObject({ session_id: 'child' })
+    expect(call.mock.calls[1]?.[1]).toBe('agentSession.spawn')
+  } finally {
+    setAgentSessionHost(null)
+  }
 })
 
 // owner 10-28:一台机器的会话列表只问一处(sessionsOn),几秒内复用,正在问的合成一个,失败不留;往那台发了别的就作废。
@@ -714,5 +832,43 @@ describe('an agent\'s session on another machine, for opening it', () => {
     expect(await xm.sessionOfAgent('agent-x', 'dev-b')).toBeNull()
     // The second lookup reuses that machine's list asked a moment ago (sessionsOn, a few seconds).
     expect(call.mock.calls.map(([deviceId, type]) => [deviceId, type])).toEqual([['dev-b', 'sessionTimeline.sessionsList']])
+  })
+})
+
+// Owner 2026-11-15: the first 8 characters of a session id or Agent ID are enough; every addressing entry resolves here.
+describe('ids written as a prefix', () => {
+  const B_SESSION = '50ac61ad-1111-4111-8111-111111111111'
+  const B_TWIN = '50ac61ad-2222-4222-8222-222222222222'
+  const B_AGENT = 'a9e1c3d5-3333-4333-8333-333333333333'
+  const LOCAL = '7f00c0de-4444-4444-8444-444444444444'
+  const remote = (sessions: Array<{ conversationId: string; title: string; agent?: { userId: string } | null }>) =>
+    makeCrossMachine(async (_deviceId, type) => type === 'sessionTimeline.sessionsList' ? { result: { projects: [], sessions } } : { result: {} })
+  const local = async () => [{ sessionId: LOCAL, agentUserId: null, title: 'here' }]
+
+  it('resolves a unique prefix, session: or aid:, on this machine or another, and passes full ids without listing', async () => {
+    const { xm, call } = remote([{ conversationId: B_SESSION, title: 'design lane', agent: { userId: B_AGENT } }])
+    const resolved = await xm.resolveIdPrefixes({ sessionIds: ['50ac61ad', '7F00C0DE-4444', B_TWIN], agentIds: ['a9e1c3d5'] }, local)
+    expect([...resolved.sessions]).toEqual([['50ac61ad', B_SESSION], ['7F00C0DE-4444', LOCAL]])
+    expect([...resolved.agents]).toEqual([['a9e1c3d5', B_AGENT]])
+
+    call.mockClear()
+    const full = await xm.resolveIdPrefixes({ sessionIds: [B_TWIN, 'ghost'], agentIds: [B_AGENT] }, local)
+    expect(full.sessions.size + full.agents.size).toBe(0)
+    expect(call).not.toHaveBeenCalled()
+  })
+
+  it('refuses a prefix several sessions share, listing each candidate with where it is', async () => {
+    const { xm } = remote([{ conversationId: B_SESSION, title: 'design lane' }, { conversationId: B_TWIN, title: 'review lane' }])
+    await expect(xm.resolveIdPrefixes({ sessionIds: ['50ac61ad'], agentIds: [] }, local)).rejects.toThrow(
+      `session:50ac61ad matches 2 sessions: session:${B_SESSION} ("design lane", "gpu server" (device:dev-b)), `
+      + `session:${B_TWIN} ("review lane", "gpu server" (device:dev-b)). Pass a longer prefix or the full id; nothing was sent`,
+    )
+  })
+
+  it('says first that no session matches, and names the machine it could not check after', async () => {
+    const { xm } = remote([{ conversationId: B_SESSION, title: 'design lane' }])
+    const error = await xm.resolveIdPrefixes({ sessionIds: ['deadbeef'], agentIds: [] }, local).catch((e: Error) => e.message)
+    expect(error).toMatch(/^No session matches session:deadbeef on this machine or on any of this account's online machines\./)
+    expect(error).toMatch(/Not checked: "laptop" \(device:dev-c\) is offline \(last seen 3 h ago\)\.$/)
   })
 })

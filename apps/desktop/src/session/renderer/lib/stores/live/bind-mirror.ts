@@ -23,7 +23,7 @@ export type MirrorBinding = {
 const RETRY_DELAYS_MS = [1_000, 2_000, 5_000, 10_000, 30_000];
 const ERROR_AFTER_FAILURES = 3;
 
-export type BindMirrorOptions<T, E = unknown> = {
+type BindMirrorOptions<T, E = unknown> = {
   mirror: ModelMirror<T>;
   subscribe: (push: (value: LiveValue<T>) => void) => Unsubscribe;
   snapshot: () => Promise<Result<LiveValue<T>, E>>;

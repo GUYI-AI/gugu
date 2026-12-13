@@ -1,20 +1,22 @@
 import crypto from 'node:crypto'
-import http from 'node:http'
+import { loopbackRequest } from '@gugu/core/local/loopback'
+import { windowsSystemProgram } from '@gugu/core/local/childProcess'
 import net from 'node:net'
 import type { ChildProcess } from 'node:child_process'
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { resolveGuguHome } from '@gugu/core/local/state/paths'
 import {
   diskWindowsShimReader,
-  escapeCmdCommand,
-  escapeCmdShimArgument,
+  cmdShimArgs,
+  resolveWindowsHandoffLaunch,
   resolveWindowsNodeScriptLaunch,
   type WindowsShimReader,
 } from '@gugu/session-core/exec'
 import { onErrorEvent } from '@gugu/session-shared'
+import { ensurePrivateSocketDir } from '../session/main/utils/private-socket-dir'
 import { createLogger } from '../lib/logger'
 
 function codexTransportLogger() {
@@ -24,31 +26,6 @@ function codexTransportLogger() {
 export type CodexAppServerEndpoint =
   | { kind: 'unix'; address: string; socketPath: string }
   | { kind: 'websocket'; address: string; host: string; port: number }
-
-type PrivateDirFs = {
-  mkdirSync: typeof mkdirSync
-  lstatSync: typeof lstatSync
-  chmodSync: typeof chmodSync
-}
-
-/**
- * codex app-server 对套接字父目录有硬要求:属于本用户(或 root),且组和其他人不可写 —— 否则直接以
- * 「socket parent must be owned by the user or root and prevent other users from replacing socket entries」退出。
- * 所以:① 目录按用户分(`gugu-cx-<uid>`:/tmp 是整机共用的,一个固定名字会被先来的那个用户占住);
- * ② 以 0700 建,已存在的(旧版本按 0002 umask 建成 0775)收回 0700;③ 是软链或属于别人就不用它。
- */
-export function ensurePrivateSocketDir(dir: string, io: PrivateDirFs = { mkdirSync, lstatSync, chmodSync }): boolean {
-  try {
-    io.mkdirSync(dir, { recursive: true, mode: 0o700 })
-    const stat = io.lstatSync(dir)
-    if (stat.isSymbolicLink() || !stat.isDirectory()) return false
-    if (typeof process.getuid === 'function' && stat.uid !== process.getuid()) return false
-    if ((stat.mode & 0o777) !== 0o700) io.chmodSync(dir, 0o700)
-    return true
-  } catch {
-    return false
-  }
-}
 
 export function codexSocketDir(base: string = tmpdir()): string {
   const uid = typeof process.getuid === 'function' ? process.getuid() : null
@@ -118,7 +95,7 @@ function probeWebSocketReadiness(endpoint: CodexAppServerEndpoint): Promise<bool
       settled = true
       resolve(ready)
     }
-    const request = http.request(
+    const request = loopbackRequest(
       {
         ...(endpoint.kind === 'unix'
           ? { socketPath: endpoint.socketPath }
@@ -168,10 +145,12 @@ export async function waitForCodexAppServerEndpointWhileAlive(
   endpoint: CodexAppServerEndpoint,
   isAlive: () => boolean,
   timeoutMs = 15_000,
+  signal?: AbortSignal,
 ): Promise<void> {
   const start = Date.now()
   let pollDelayMs = 20
   for (;;) {
+    signal?.throwIfAborted()
     if (await probeWebSocketReadiness(endpoint)) return
     if (!isAlive()) throw new CodexAppServerExitedError('codex app-server exited before endpoint ready (tmux-hosted)')
     if (Date.now() - start > timeoutMs) {
@@ -196,7 +175,9 @@ export function parseCodexAppServerEndpoint(address: string): CodexAppServerEndp
 export function waitForCodexAppServerEndpoint(
   endpoint: CodexAppServerEndpoint,
   child: ChildProcess,
-  timeoutMs = 15_000
+  timeoutMs = 15_000,
+  /** Ends the wait like the timeout does (the caller's failure path is the same); the rejection is the signal's reason. */
+  signal?: AbortSignal,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     const start = Date.now()
@@ -206,6 +187,7 @@ export function waitForCodexAppServerEndpoint(
       if (timer) clearTimeout(timer)
       child.off('error', onError)
       child.off('exit', onExit)
+      signal?.removeEventListener('abort', onAbort)
       // @@@unhandled-error-event (#4942) — 为什么摘完还要数一遍监听者:onError 是**一次性**的握手 handler,
       // 摘掉它本身是对的(不摘就泄漏一个会 reject 已 settle 的 Promise 的闭包)。但摘完若一个监听者都不剩,
       // 这条长驻引擎进程此后整个生命周期都没有 'error' 出口,而 Node 对没人接的 'error' 一视同仁地抛成
@@ -232,8 +214,11 @@ export function waitForCodexAppServerEndpoint(
         )
       )
     }
+    const onAbort = () => finish(() => reject(signal!.reason))
     child.once('error', onError)
     child.once('exit', onExit)
+    if (signal?.aborted) return onAbort()
+    signal?.addEventListener('abort', onAbort, { once: true })
     let pollDelayMs = 20
     const tick = async () => {
       if (settled) return
@@ -255,14 +240,22 @@ export function waitForCodexAppServerEndpoint(
   })
 }
 
-export interface CodexAppServerSpawn {
+interface CodexAppServerSpawn {
   command: string
   args: string[]
   windowsVerbatimArguments?: boolean
+  /** 跳过的启动脚本本来会设的变量已叠上去的完整环境;spawn 用它代替调用方那份。没有要叠的就不给。 */
+  env?: NodeJS.ProcessEnv
 }
 
-// cmd.exe 会先解析一次，npm 风格 batch shim 的 `%*` 再转发一次 —— 两层转义的那份算法现在
-// 收在 `@gugu/session-core/exec` 的 windows-launcher 里，探测路与这条路共用同一份（#5719）。
+/**
+ * cmd.exe 一条命令行最多 8191 个字符。app-server 的 argv 带着进程级 `-c developer_instructions=…`
+ * (codexThreadConfigProcessArgs),实测两万多字符:经 cmd 起,cmd 直接 exit 1,stderr 只有一句
+ * 本地代码页的「系统找不到指定的路径」,会话「没能启动」、重试也一样。
+ * ⇒ 壳能换成真程序的一律不经 cmd(咕咕托管的 codex 启动器就是一行 `"%~dp0…\codex.exe" %*`);
+ *   换不出来又超长的,当场说清楚,❌ 交给 cmd 换一句乱码。
+ */
+const CMD_COMMAND_LINE_LIMIT = 8191
 
 /** Resolve a Windows launcher into an argv-only child_process spawn. */
 export function resolveCodexAppServerSpawn(
@@ -275,9 +268,22 @@ export function resolveCodexAppServerSpawn(
   if (platform !== 'win32' || /\.(?:com|exe)$/i.test(codexBin)) {
     return { command: codexBin, args }
   }
+  if (/\.(?:cmd|bat|ps1)$/i.test(codexBin)) {
+    const handoff = resolveWindowsHandoffLaunch(codexBin, {
+      platform,
+      readShim: shimReader.readShim,
+      exists: shimReader.exists,
+      env,
+    })
+    if (handoff) {
+      return Object.keys(handoff.env).length > 0
+        ? { command: handoff.program, args, env: { ...env, ...handoff.env } }
+        : { command: handoff.program, args }
+    }
+  }
   if (/\.ps1$/i.test(codexBin)) {
     return {
-      command: 'powershell.exe',
+      command: windowsSystemProgram('WindowsPowerShell\\v1.0\\powershell.exe', env),
       args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', codexBin, ...args]
     }
   }
@@ -287,10 +293,17 @@ export function resolveCodexAppServerSpawn(
     return { command: nodeLaunch.node, args: [nodeLaunch.entry, ...args] }
   }
 
-  const commandLine = [escapeCmdCommand(codexBin), ...args.map(escapeCmdShimArgument)].join(' ')
+  const cmdArgs = cmdShimArgs(codexBin, args)
+  const length = cmdArgs.join(' ').length
+  if (length > CMD_COMMAND_LINE_LIMIT) {
+    throw new Error(
+      `codex 启动脚本 ${codexBin} 只能经 cmd.exe 运行,而这条命令行有 ${length} 个字符,超过 cmd 的上限 `
+      + `${CMD_COMMAND_LINE_LIMIT}。请把 Codex 的程序来源指向 codex.exe 本身,或改用咕咕安装的 Codex。`,
+    )
+  }
   return {
-    command: env.ComSpec ?? env.COMSPEC ?? 'C:\\Windows\\System32\\cmd.exe',
-    args: ['/d', '/s', '/c', `"${commandLine}"`],
+    command: env.ComSpec ?? env.COMSPEC ?? windowsSystemProgram('cmd.exe', env),
+    args: cmdArgs,
     windowsVerbatimArguments: true
   }
 }

@@ -10,23 +10,30 @@ import {
   withValidation,
   type ContractClient,
 } from '@gugu/session-wire/api';
+import { agentConfigListSchema } from '@gugu/session-core/workspace-server/agent-config';
+import { ReplicaState } from '@gugu/session-wire';
 import { lazyWorker, type WorkerHandle } from '@gugu/session-wire/worker';
 import { join } from 'node:path';
 import { app } from 'electron';
-import { authProgramRole, toPlatform } from '@gugu/session-core/deps/runtime';
+import { toPlatform } from '@gugu/session-core/deps/runtime';
 import { getHostIpc } from '@main/lib/host-ipc';
 import { log } from '@main/lib/logger';
 import { buildHostDependencyLedgerSnapshot } from '@main/core/dependencies/host-dependency-ledger';
+import { ensureAgentDependenciesProbed, localDependencyManager } from '@main/core/dependencies/dependency-managers';
 import { hostDependencyStore } from '@main/core/dependencies/host-dependency-store';
 import { appScope } from '@main/app/app-scope';
 import { resolveLocalAgentRunContext } from '@main/core/agents/agent-run-context';
-import { getPlugin } from '@main/core/agents/plugin-registry';
+import { listPlugins } from '@main/core/agents/plugin-registry';
 import { desktopWorkerPath } from '@main/worker-manifest';
-import { systemProxyFill } from '@main/utils/systemProxyEnv';
-import { loginShellEnv } from '@main/utils/userEnv';
+import { harnessWorkerHost } from '@main/harness-worker-host';
+import { connectionProbeProxyEnv } from '@main/core/agents/connection-endpoint-env';
+import { withLoopbackNoProxy } from '@gugu/session-core/agents/agent-env';
 import { err, ok, type Result } from '@gugu/session-shared';
+import type { AgentAuthStatus } from '@gugu/session-core/agents/plugins';
 import type { AgentConfigAuthError } from '@gugu/session-core/workspace-server';
-import { createHarnessConnection, listHarnessConnections, removeHarnessConnection, selectHarnessConnection, sessionHarnessConnectionId } from '@main/core/agents/harness-connections';
+import { beginCodexAccountLogin, cancelCodexAccountLogin, canonicalCodexConnectionId, completeCodexAccountLogin, createHarnessConnection, isCodexAccountDraft, renameHarnessConnection, harnessHasConnections, harnessLoginConnectionId, listHarnessConnections, removeHarnessConnection, selectHarnessConnection, sessionHarnessConnectionId } from '@main/core/agents/harness-connections';
+import { detectCustomModelProtocols, listCustomModels, lookupCustomModelEfforts, saveCustomModel, removeCustomModel, testCustomModel } from '@main/core/agents/custom-models';
+import { scanAgentHomes, importHarnessHome, diffHarnessHome, reimportHarnessHome } from '@main/core/agents/agent-homes';
 import { connectionFailure } from '@main/core/sessions/subscription-sessions-busy';
 
 const AGENT_CONFIG_WIRE_CHANNEL = 'agent-config-wire';
@@ -37,20 +44,24 @@ const agentConfigWorker = lazyWorker(
     name: 'agent-config',
     contract: agentConfigRuntimeContract,
     entry: desktopWorkerPath('agent-config'),
+    host: harnessWorkerHost,
     scope: agentConfigRuntimeScope,
     // #6264「登录已失效」标记按「这台机器 × 这家的配置家」记(见 session-runtime auth-expiry-file.ts):
     // 咕咕 server 上放在几个账号共用的数据根(同机账号共用 claude 那份登录,A 发现过期 B 也看得到);
     // 桌面上一台机器一份数据目录,仍放那里。
-    env: {
+    // 回环免代理:登录、认证、额度探针都经 composeAgentSpawnEnv;只有 `which` / `--version` 这类宿主依赖探针
+    // 直接继承这个 worker 的环境,同一条规矩也在这里用上。
+    env: withLoopbackNoProxy({
       ...process.env,
-      // #6892 harness 的登录态 / 模型目录探针在这个 worker 里起(agy models 要连外网);它在另一个进程,
-      // 用不了 buildAgentEnv(那份依赖主进程里的登录 shell 快照),所以在给它环境的这一处补。
-      ...systemProxyFill(process.env, loginShellEnv()),
+      // The worker cannot read the host's login-shell snapshot. Resolve proxy values here, with the same
+      // shell/process/system-proxy precedence as the agents it configures (#6892: harness login and model-list
+      // probes run in this worker and reach the internet).
+      ...connectionProbeProxyEnv(),
       GUGU_AGENT_AUTH_EXPIRY_FILE: join(
         process.env.GUGU_SERVER_MODE === '1' && process.env.GUGU_SERVER_HOME ? process.env.GUGU_SERVER_HOME : app.getPath('userData'),
         'agent-auth-expiry.json'
       ),
-    },
+    }),
   }),
   {
     onSpawned: (handle) => {
@@ -71,29 +82,34 @@ const agentConfigWorker = lazyWorker(
  */
 function wireHostDependencyLedger(handle: AgentConfigRuntimeHandle): void {
   const platform = toPlatform(process.platform);
+  let pendingReason: string | null = null;
+  let pushing = false;
   const push = async (reason: string): Promise<void> => {
+    pendingReason = reason;
+    if (pushing) return;
+    pushing = true;
     try {
-      const snapshot = await buildHostDependencyLedgerSnapshot(platform);
-      const result = await handle.client.syncHostDependencyLedger(snapshot);
-      if (!result.success) {
-        log.warn('[AgentConfigRuntimeHost] worker rejected the host-dependency ledger', {
-          reason,
-          error: result.error,
-        });
-        return;
+      while (pendingReason) {
+        const currentReason = pendingReason;
+        pendingReason = null;
+        try {
+          const snapshot = await hostDependencyInventory(platform);
+          // Status events produced by the owner’s inventory share its completed result.
+          if (pendingReason) continue;
+          const result = await handle.client.syncHostDependencyLedger(snapshot);
+          if (!result.success) {
+            log.warn('[AgentConfigRuntimeHost] worker rejected the host-dependency ledger', { reason: currentReason, error: result.error });
+          }
+        } catch (error) {
+          log.warn('[AgentConfigRuntimeHost] failed to push the host-dependency ledger', { reason: currentReason, error: String(error) });
+        }
       }
-      log.info('[AgentConfigRuntimeHost] host-dependency ledger pushed to worker', {
-        reason,
-        entries: snapshot.entries.length,
-      });
-    } catch (error) {
-      log.warn('[AgentConfigRuntimeHost] failed to push the host-dependency ledger', {
-        reason,
-        error: String(error),
-      });
-    }
+    } finally { pushing = false; }
   };
 
+  agentConfigRuntimeScope.add(localDependencyManager.onStatusUpdated.subscribe(({ id }) => {
+    void push(`reading-changed:${id}`);
+  }));
   void push('worker-spawned');
   agentConfigRuntimeScope.add(handle.onRestarted(() => void push('worker-restarted')));
   agentConfigRuntimeScope.add(
@@ -105,22 +121,55 @@ function wireHostDependencyLedger(handle: AgentConfigRuntimeHandle): void {
   );
 }
 
+async function hostDependencyInventory(platform = toPlatform(process.platform)) {
+  await ensureAgentDependenciesProbed(localDependencyManager);
+  const snapshot = await buildHostDependencyLedgerSnapshot(platform);
+  const readings = new Map([...localDependencyManager.getAll().values()]
+    .filter((state) => state.category === 'agent').map((state) => [state.id, state]));
+  for (const entry of snapshot.entries) {
+    if (entry.probeError) readings.set(entry.id, {
+      id: entry.id, category: 'agent', status: 'error', path: null, version: null,
+      checkedAt: Date.now(), error: entry.probeError,
+    });
+  }
+  return { ...snapshot, readings: [...readings.values()] };
+}
+
 type AgentConfigRuntimeHandle = WorkerHandle<AgentConfigRuntimeContract>;
-export type AgentConfigRuntimeClient = ContractClient<AgentConfigContract>;
+type AgentConfigRuntimeClient = ContractClient<AgentConfigContract>;
 
 let rendererWireDispose: (() => void) | null = null;
+const codexDraftStarts = new Map<string, Promise<unknown>>();
 
 export async function initializeAgentConfigRuntimeProcess(): Promise<AgentConfigRuntimeHandle> {
   rendererWireDispose ??= exposeRendererWire();
   return agentConfigWorker.get();
 }
 
-export async function getAgentConfigRuntimeHandle(): Promise<AgentConfigRuntimeHandle> {
+async function getAgentConfigRuntimeHandle(): Promise<AgentConfigRuntimeHandle> {
   return initializeAgentConfigRuntimeProcess();
 }
 
 export async function getAgentConfigRuntimeClient(): Promise<AgentConfigRuntimeClient> {
   return withHostResolvedCli((await getAgentConfigRuntimeHandle()).client);
+}
+
+/** Read the worker's published status without launching an auth probe. */
+export async function readPublishedAgentConfig(providerId: string) {
+  const client = await getAgentConfigRuntimeClient();
+  const agents = new ReplicaState(client.agents.state(undefined, 'list'), { schema: agentConfigListSchema });
+  try {
+    await agents.ready;
+    return agents.current()[providerId];
+  } finally {
+    agents.dispose();
+  }
+}
+
+/** The account row's sign-in reading (the CLI and config root a session runs); `null` when the worker cannot read it. */
+export async function readAgentAuthStatus(providerId: string, connectionId?: string): Promise<AgentAuthStatus | null> {
+  const result = await (await getAgentConfigRuntimeClient()).refreshAuthStatus({ providerId, connectionId });
+  return result.success ? result.data : null;
 }
 
 /**
@@ -135,9 +184,18 @@ export async function markAgentAuthExpired(providerId: string, sessionId?: strin
   if (sessionId && !connectionId) return;
   const reading = await (await getAgentConfigRuntimeClient()).refreshAuthStatus({ providerId, connectionId });
   if (reading.success && reading.data.kind === 'unauthenticated' && reading.data.reason !== 'expired') return;
+  // #1163 凭据是**用户自己递进来的**(API key / 中转令牌)时更没有「登录」可续:被拒的是他手上那把钥匙
+  // (或它指的那台服务),不是这家的账号登录。❌ 标上 —— 标了的后果不只是措辞:界面把唯一动作换成
+  // 「重新登录」(一条他根本没有的路),他自家的模型清单也一起被顶掉(见 renderer 的 `withAuthExpiry`)。
+  // 那一轮被拒这件事由会话自己说。
+  if (reading.success && reading.data.kind === 'authenticated' && reading.data.credentialKind === 'api-key') return;
   const handle = await getAgentConfigRuntimeHandle();
   const result = await handle.client.markAuthExpired({ providerId, connectionId });
   if (!result.success) throw new Error(`markAuthExpired: ${JSON.stringify(result.error)}`);
+  if (providerId === 'codex' && connectionId) {
+    const { clearCodexSubscriptionModelCatalog } = await import('@main/core/agents/harness-model-catalog');
+    await clearCodexSubscriptionModelCatalog(connectionId);
+  }
 }
 
 export async function clearAgentAuthExpired(providerId: string, sessionId?: string): Promise<void> {
@@ -151,6 +209,8 @@ export async function clearAgentAuthExpired(providerId: string, sessionId?: stri
 export async function disposeAgentConfigRuntimeProcess(): Promise<void> {
   rendererWireDispose?.();
   rendererWireDispose = null;
+  const { releaseNativeCodexAuthSources } = await import('@main/core/agents/codex-native-auth-source');
+  await releaseNativeCodexAuthSources();
   await agentConfigWorker.dispose();
 }
 
@@ -163,33 +223,85 @@ export async function disposeAgentConfigRuntimeProcess(): Promise<void> {
  *
  * renderer 送来的同名字段不作数:renderer 合同里没有它(校验会剥掉),这里也总是由宿主覆盖。
  */
-// 登录 / 登录状态按**程序**(#6335):请求里没带 `program` = 主程序(`primary`);带了伴随程序的
-// 依赖 id ⇒ 按它认领的那条腿解析(`authProgramRole`),登的、问的就是那条腿的会话真会跑的那一份
-// (Antigravity 终端腿的 `agy`),❌ 不拿主程序去答伴随程序的登录态 —— 两个程序不共享登录。
-// 凭据判断(`modelCredential`)问的是主程序自报的模型,仍按 `primary`。
-function withHostResolvedCli(
+export function withHostResolvedCli(
   client: ContractClient<AgentConfigRuntimeContract>
 ): AgentConfigRuntimeClient {
-  const runContextFor = (input: { providerId: string; program?: string; connectionId?: string }) =>
+  const runContextFor = (input: { providerId: string; connectionId?: string; forLogin?: boolean }) =>
     resolveLocalAgentRunContext(input.providerId, {
-      role: input.program === undefined ? 'primary' : authProgramRole(getPlugin(input.providerId), input.program),
+      role: 'primary',
       connectionId: input.connectionId,
+      forLogin: input.forLogin,
     });
   return {
     ...client,
+    scanAgentHomes: ({ providerIds, upgradedOnly, firstInstallOnly }) => connectionOperation(() => scanAgentHomes(providerIds, upgradedOnly, firstInstallOnly)),
+    importAgentHome: ({ providerId, groups, skip, signInSource }) => connectionOperation(() => importHarnessHome(providerId, groups, skip, false, signInSource)),
+    diffAgentHome: ({ providerId }) => connectionOperation(() => diffHarnessHome(providerId)),
+    reimportAgentHome: ({ providerId, decisions }) => connectionOperation(() => reimportHarnessHome(providerId, decisions)),
+    refreshAgents: async (input) => {
+      try {
+        if (input.providerId && !listPlugins().some((provider) => provider.metadata.id === input.providerId)) return err({ type: 'unknown-provider' as const, providerId: input.providerId });
+        if (input.providerId) await localDependencyManager.probe(input.providerId, { waitForInstallations: true });
+        else await localDependencyManager.probeCategory('agent');
+        return client.syncHostDependencyLedger(await hostDependencyInventory());
+      } catch (error) {
+        return err({ type: 'invalid-state' as const, message: String(error) });
+      }
+    },
     listConnections: (input) => connectionOperation(() => listHarnessConnections(input.providerId)),
-    createConnection: (input) => connectionOperation(() => createHarnessConnection(input)),
-    removeConnection: (input) => connectionOperation(async () => {
-      await removeHarnessConnection(input.providerId, input.connectionId);
-      const cancelled = await client.cancelLogin(input);
-      if (!cancelled.success) throw new Error('Connection removed, but its sign-in process could not be cancelled');
+    listCustomModels: () => connectionOperation(listCustomModels),
+    lookupCustomModelEfforts: ({ ids }) => connectionOperation(() => lookupCustomModelEfforts(ids)),
+    saveCustomModel: (input) => connectionOperation(() => saveCustomModel(input)),
+    removeCustomModel: ({ connectionId }) => connectionOperation(() => removeCustomModel(connectionId)),
+    testCustomModel: (input) => connectionOperation(() => testCustomModel(input)),
+    detectCustomModelProtocols: (input) => connectionOperation(() => detectCustomModelProtocols(input)),
+    createConnection: (input) => connectionOperation(() =>
+      input.providerId === 'codex' ? beginCodexAccountLogin(input) : createHarnessConnection(input)),
+    renameConnection: (input) => connectionOperation(() => renameHarnessConnection(input)),
+    // 读模型清单在宿主里做:key 只发给那个地址本身(#2507)。
+    removeConnection: ({ stopBusySessions, ...input }) => connectionOperation(async () => {
+      // 按原生解析取这份 env:❌ 解开要删的那把 key(它解不开时也得删得掉)。
+      const nativeEnv = (await runContextFor({ providerId: input.providerId, connectionId: 'native' })).env;
+      const current = (await listHarnessConnections(input.providerId)).some((connection) => connection.current && connection.id === input.connectionId);
+      if (current) {
+        // 删当前连接 = 一次切换,落回原生(#2507):与「切换连接」同一条路 —— 有会话在忙就先不切(拒绝带着
+        // 「关掉并切换」的出路),在跑的会话停下、换回原生凭据,下一条消息接着原对话跑。
+        const { switchSubscription } = await import('@main/core/sessions/subscription-switch');
+        await switchSubscription(input.providerId, 'native', nativeEnv, { stopBusySessions });
+      }
+      if (input.providerId === 'codex') {
+        const cancelled = await client.cancelLogin(input);
+        if (!cancelled.success) throw new Error('Could not stop the Codex sign-in before removing the connection');
+      }
+      if (input.connectionId === 'native' && input.providerId !== 'antigravity') {
+        // The CLI's own sign-in is removed by the CLI's own sign-out, in the root its sign-in writes: the terminal is signed out too.
+        const signedOut = await client.signOut({ ...input, runContext: await runContextFor({ ...input, forLogin: true }) });
+        if (!signedOut.success) throw new Error(`Could not sign the CLI out: ${'message' in signedOut.error ? signedOut.error.message : signedOut.error.type}`);
+      } else await removeHarnessConnection(input.providerId, input.connectionId, { nativeEnv });
+      if (input.providerId === 'codex') {
+        const { clearCodexSubscriptionModelCatalog } = await import('@main/core/agents/harness-model-catalog');
+        await clearCodexSubscriptionModelCatalog(input.connectionId);
+      } else {
+        const cancelled = await client.cancelLogin(input);
+        if (!cancelled.success) throw new Error('Connection removed, but its sign-in process could not be cancelled');
+      }
+      if (!current) return;
+      // 主读数跟着选择走(同 `selectConnection`)。
+      const refreshed = await client.refreshAuthStatus({ providerId: input.providerId, runContext: await runContextFor({ providerId: input.providerId }) });
+      if (!refreshed.success) throw new Error('Connection removed, but the sign-in status could not be refreshed');
     }),
     selectConnection: ({ stopBusySessions, ...input }) => connectionOperation(async () => {
+      if (input.providerId === 'codex') {
+        const { switchSubscription } = await import('@main/core/sessions/subscription-switch');
+        await switchSubscription(input.providerId, canonicalCodexConnectionId(input.connectionId), {}, { stopBusySessions });
+        return;
+      }
       const status = await client.refreshAuthStatus({ ...input, runContext: await runContextFor(input) });
       if (!status.success) throw new Error('Cannot read the connection’s sign-in status');
       if (input.connectionId !== 'native' && status.data.kind !== 'authenticated') throw new Error('Sign in before using this connection');
-      if (input.providerId === 'codex' || input.providerId === 'claude') {
-        // 已有会话跟着默认订阅走:换凭据前要先停掉在跑的会话(#26)。
+      if (harnessHasConnections(input.providerId)) {
+        // 已有会话跟着默认订阅走:换凭据前要先停掉在跑的会话(#26)。API Key 连接的家(#2507)同一条:
+        // 在跑的进程手里是旧的那把 key,停掉后下一条消息用新连接接着跑。
         const { switchSubscription } = await import('@main/core/sessions/subscription-switch');
         await switchSubscription(input.providerId, input.connectionId, (await runContextFor({ providerId: input.providerId })).env, { stopBusySessions });
       } else {
@@ -199,33 +311,56 @@ function withHostResolvedCli(
       const refreshed = await client.refreshAuthStatus({ providerId: input.providerId, runContext: await runContextFor({ providerId: input.providerId }) });
       if (!refreshed.success) throw new Error('Connection selected, but its sign-in status could not be refreshed');
     }),
-    startLogin: async (input, options) =>
-      client.startLogin({ ...input, runContext: await runContextFor(input) }, options),
-    refreshAuthStatus: async (input, options) =>
-      client.refreshAuthStatus({ ...input, runContext: await runContextFor(input) }, options),
+    // 登录进程的环境由这里定(#2507):其余家的账号是它 CLI 自己那一份 ⇒ 恒按原生解析(CLI 自己的目录、
+    // ❌ 默认连接的 key)。renderer 送来什么连接都一样 —— 旧版本的界面没带连接,也不会把选中的 key 带进去。
+    startLogin: async (input, options) => {
+      const { providerId, connectionId } = input;
+      const starting = (async () => {
+        const runContext = await runContextFor({ ...input, connectionId: harnessLoginConnectionId(providerId, connectionId), forLogin: true });
+        if (providerId === 'codex') log.info('Codex subscription sign-in started', { connectionId: runContext.connectionId });
+        return client.startLogin({ ...input, runContext }, options);
+      })();
+      if (!isCodexAccountDraft(providerId, connectionId)) return starting;
+      codexDraftStarts.set(connectionId, starting);
+      try { return await starting; }
+      finally {
+        if (codexDraftStarts.get(connectionId) === starting) codexDraftStarts.delete(connectionId);
+      }
+    },
+    cancelLogin: async (input, options) => {
+      const { providerId, connectionId } = input;
+      if (isCodexAccountDraft(providerId, connectionId)) {
+        // The dismiss action can arrive while the host is creating the vault and resolving the CLI.
+        await codexDraftStarts.get(connectionId)?.catch(() => undefined);
+      }
+      const result = await client.cancelLogin(input, options);
+      if (result.success && isCodexAccountDraft(providerId, connectionId)) {
+        const settled = await connectionOperation(async () => { await cancelCodexAccountLogin(connectionId); });
+        if (!settled.success) return settled;
+      }
+      return result;
+    },
+    refreshAuthStatus: async (input, options) => {
+      const status = await client.refreshAuthStatus({ ...input, runContext: await runContextFor(input) }, options);
+      const { providerId, connectionId } = input;
+      if (status.success && status.data.kind === 'authenticated' && isCodexAccountDraft(providerId, connectionId)) {
+        const settled = await connectionOperation(() => completeCodexAccountLogin(connectionId));
+        if (!settled.success) return settled;
+      }
+      return status;
+    },
     modelCredential: async (input, options) =>
-      client.modelCredential(
-        { ...input, runContext: await resolveLocalAgentRunContext(input.providerId, { role: 'primary', connectionId: input.connectionId }) },
-        options
-      ),
-    // 「订阅」页:按这家声明的那个程序解析(Antigravity 的用量只有终端版 `agy` 报)。
+      client.modelCredential({ ...input, runContext: await runContextFor(input) }, options),
     readSubscription: async (input, options) =>
-      client.readSubscription({ ...input, runContext: await subscriptionRunContext(input.providerId, input.connectionId) }, options),
+      client.readSubscription({ ...input, runContext: await runContextFor(input) }, options),
     readSubscriptionUsage: async (input, options) =>
-      client.readSubscriptionUsage({ ...input, runContext: await subscriptionRunContext(input.providerId, input.connectionId) }, options),
+      client.readSubscriptionUsage({ ...input, runContext: await runContextFor(input) }, options),
   };
 }
 
 async function connectionOperation<T>(operation: () => Promise<T>): Promise<Result<T, AgentConfigAuthError>> {
   try { return ok(await operation()); }
   catch (error) { return err(connectionFailure(error)); }
-}
-
-function subscriptionRunContext(providerId: string, connectionId?: string) {
-  const plugin = getPlugin(providerId);
-  const descriptor = plugin?.capabilities.subscription;
-  const program = descriptor?.kind === 'supported' ? descriptor.program : undefined;
-  return resolveLocalAgentRunContext(providerId, { role: plugin ? authProgramRole(plugin, program) : 'primary', connectionId });
 }
 
 /** 与 ACP 那条同形(见 acp/runtime-process/host.ts `exposeRendererWire`):开机就挂上,每次 connect 先 `get()`。 */

@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react'
-import { colorOfDisplayStatus } from '@gugu/core/shared/ui/agentConversationStatusModels'
 import type { AgentContactTone } from './contactAgentTone'
+import { AgentContactStatusMark } from './AgentContactStatusMark'
 import { Chip } from './ui/Chip'
 import { Button } from './ui/Button'
 
@@ -52,8 +52,8 @@ const fieldCellClass = 'flex min-h-[var(--control-h-lg)] items-center border-b b
 export function FieldRow({ label, value }: { label: string; value: ReactNode }) {
   return (
     <>
-      <div data-field-cell className={`${fieldCellClass} whitespace-nowrap pr-2.5 text-[var(--text-tertiary)]`}>{label}</div>
-      <div data-field-cell className={`${fieldCellClass} min-w-0 text-[var(--text-primary)] [overflow-wrap:anywhere]`}>{value}</div>
+      <div data-field-cell className={`${fieldCellClass} whitespace-nowrap pr-2.5 text-[var(--text-secondary)]`}>{label}</div>
+      <div data-field-cell className={`${fieldCellClass} min-w-0 text-[var(--fg)] [overflow-wrap:anywhere]`}>{value}</div>
     </>
   )
 }
@@ -99,16 +99,15 @@ export function IconButton({
   )
 }
 
-/** agent 详情头上那枚状态胶囊(点 + 那一句,从 ContactsPanel 抽出);不画状态(#7199 宿主闲时收回着)= 不出这一枚。 */
+/** agent 详情头上那枚状态胶囊(标识 + 那一句,标识同头像角);不画状态(#7199 宿主闲时收回着)= 不出这一枚。 */
 export function AgentContactStatusChip({ agentId, tone, label }: { agentId: string; tone: AgentContactTone | null; label: string }) {
   if (tone === null || !label) return null
   return (
     <Chip
       data-agent-status-surface="contact-detail"
       data-agent-id={agentId}
-      style={{ color: colorOfDisplayStatus(tone) ?? undefined }}
     >
-      <span className="h-[6px] w-[6px] shrink-0 rounded-full bg-current" />
+      <AgentContactStatusMark tone={tone} />
       {label}
     </Chip>
   )

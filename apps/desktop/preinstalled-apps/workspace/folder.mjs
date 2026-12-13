@@ -1,23 +1,49 @@
-/* global gugu */ // An App program's gugu: the page's, for the page's own verbs (guide apps-programs).
-// The 群文件夹 App's tools for an agent's chat folder (moved into the App 2026-10-11): list, read,
-// create, edit, delete — the agent works on a chat's files the way it works on local ones: read, edit(old, new), create.
+/* global gugu */ // An App program's gugu: the page's, for the page's own verbs (guide apps/agents).
+// The Files App's tools for an agent's chat files (moved into the App 2026-10-11): list, edit (rename / move), delete,
+// rules (a chat folder's own restrictions, read and replaced). A
+// file's bytes come and go through the host alone: download_file saves one here, file_put puts one there — new, or a
+// downloaded file's replacement — and message_send's file_path sends one.
 // Every one acts as the agent that calls it: a chat it hands (`gugu-chat`) or a file it hands (`gugu-file`) is checked as
 // that agent at the gateway, and what the tool reads and writes there is the agent's, by its own membership.
 // Only the public API: gugu.files, and Node's own modules for the files on this computer.
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { basename, isAbsolute, join } from 'node:path'
+import { join } from 'node:path'
+import { formatMcpTimestamp } from './tool-timestamp.mjs'
 
 const CHAT = {
   type: 'string',
   format: 'gugu-chat',
   description: 'The source group or private chat whose folder it is. A topic address uses its source folder. Use the delivery chat=, <project_group>\'s chat_id, or the number people see.',
 }
-const ITEM = { type: 'string', format: 'gugu-file', description: 'A file of a chat\'s folder: its id, as list or a gugu-file:// link gives it.' }
-/** 子文件夹: a folder of a chat's folder, as the tools take it — by its path from the top, or its id. */
+/** A file (or a subfolder) of a chat's folder, in every tool: its gugu-file:// link, as list gives it. */
+const FILE = { type: 'string', format: 'gugu-file', description: 'A file or subfolder of a chat\'s folder: its gugu-file:// link, as list gives it.' }
+/** At most this many files in one call (files): its answer and its time stay bounded; more go in batches. */
+const MANY = 200
+const FILES = { type: 'array', items: FILE, maxItems: MANY, description: `Several files instead of file, at most ${MANY} a call, one after another: the first refusal stops the rest.` }
+/** file or files, one of them: what to work on (the gateway hands each as its id). */
+function filesOf(file, files) {
+  if ((file === undefined) === (files === undefined)) throw new Error('give file (one) or files (several), one of them')
+  if (files === undefined) return [file]
+  if (!Array.isArray(files) || files.length === 0) throw new Error('files is a list of gugu-file:// links, at least one')
+  if (files.length > MANY) throw new Error(`files takes at most ${MANY} a call; give the rest in another call`)
+  return files
+}
+/** One file after another until one is refused: how many went, and where it stopped (the ones after it were not tried). */
+async function oneByOne(ids, work) {
+  for (const [done, id] of ids.entries()) {
+    try {
+      await work(id)
+    } catch (error) {
+      return { done, stopped_at: { file: await linkOfId(id), error: error.message } }
+    }
+  }
+  return { done: ids.length }
+}
+/** 子文件夹: a folder of a chat's folder, as every tool takes it (file_put and message_send too): its path from the top. */
 const FOLDER = {
   type: 'string',
-  description: 'A folder in the chat\'s folder: its path from the top, such as 合同/2026 (made when it is not there), or its id. Left out: the top.',
+  description: 'A folder in the chat\'s folder: its path from the top, / between folders (合同/2026; "" the top).',
 }
 
 /**
@@ -31,182 +57,76 @@ function chatOf(chatId) {
   throw new Error(`chat_id is a chat's id or the number people see (its 咕咕号), not ${typeof chatId === 'number' ? chatId : JSON.stringify(chatId)}`)
 }
 
-/** One answer's bytes at most: Codex cuts the middle of a longer one (the guides' budget, apps-programs). */
-const PAGE_BYTES = 8000
-/** A live text file's limit (the file service's), the same as a text file put there from this computer. */
-const TEXT_MAX_BYTES = 1024 * 1024
-const STORED_MAX_BYTES = 25 * 1024 * 1024
-const bytesOf = (text) => Buffer.byteLength(text, 'utf8')
-
-/** The file as a link, handed over whole: in a message it shows as that file and opens it (never assembled by the agent). */
-const linkOf = async (entry) => `[${entry.name.replace(/[[\]\\]/g, (c) => `\\${c}`)}](${await gugu.linkTo({ kind: 'file', file: entry.id })})`
-/** A file's link — a folder has none: it is listed and entered, never opened (子文件夹). */
-const linked = async (entry) => (entry.type === 'folder' ? {} : { link: await linkOf(entry) })
+/** A file's link, handed over whole (never assembled by the agent): what every file tool takes, and what a message names. */
+const linkOfId = (id) => gugu.linkTo({ kind: 'file', file: id })
+const fileOf = async (entry) => ({ file: await linkOfId(entry.id) })
 const byOf = (entry) => (entry.createdBy?.id ? { id: entry.createdBy.id, name: entry.createdBy.name, kind: entry.createdBy.kind } : null)
-const rowOf = async (entry) => ({
-  id: entry.id,
+const rowOf = (timeZone) => async (entry) => ({
+  ...await fileOf(entry),
   name: entry.name,
   path: entry.path,
   type: entry.type,
   size: entry.size,
-  ...(Number.isInteger(entry.version) ? { version: entry.version } : {}),
+  ...(entry.readOnly ? { read_only: true } : {}),
   by: byOf(entry),
-  updated_at: entry.updatedAt,
+  created_at: formatMcpTimestamp(entry.createdAt, timeZone),
+  updated_at: formatMcpTimestamp(entry.updatedAt, timeZone),
   metadata: entry.metadata ?? {},
-  ...await linked(entry),
 })
 
-/** `rows`, as every listing tool takes it: "20" is the first 20, "21-40" rows 21 to 40; default the first 20. */
+const SAVE_ALL = 'For all matches, set save: true and omit rows.'
+/** `rows`: "20" is the first 20, "21-40" rows 21 to 40; default the first 20. */
 function windowOf(rows) {
   const spec = String(rows ?? '20').trim()
   const range = /^(\d+)(?:-(\d+))?$/.exec(spec)
-  if (!range) throw new Error(`rows takes "20" or "21-40", not ${JSON.stringify(spec)}`)
+  if (!range) throw new Error(`rows takes "20" or "21-40", not ${JSON.stringify(spec)}. ${SAVE_ALL}`)
   const from = range[2] === undefined ? 1 : Number(range[1])
   const to = range[2] === undefined ? Number(range[1]) : Number(range[2])
   if (from < 1 || to < from) throw new Error(`rows ${spec} is no window: count from 1, the end not before the start`)
   return { from, to }
 }
 
-/** Absolute path of a file on this computer, read whole: what a tool puts in the folder as it is on disk. */
-async function localFile(path, what) {
-  if (typeof path !== 'string' || !isAbsolute(path)) throw new Error(`${what}: path must be an absolute path on this computer, got ${JSON.stringify(path)}`)
-  const info = await stat(path).catch((error) => {
-    throw new Error(`${what}: cannot read ${path} (${error.code ?? error.message})`)
-  })
-  if (!info.isFile()) throw new Error(`${what}: ${path} is not a file`)
-  if (info.size > STORED_MAX_BYTES) throw new Error(`${what}: ${path} is over the folder's 25 MiB`)
-  const bytes = await readFile(path)
-  // Changed while being read: nothing goes in rather than something nobody can name.
-  if (bytes.length !== info.size) throw new Error(`${what}: ${path} changed while it was read; nothing was put in the folder`)
-  return bytes
-}
-
 /** What the folder said, in the words an agent acts on; anything else as it was said. */
-function said(error, itemId) {
-  if (error?.code === 'not-found') return new Error(`no file ${itemId} in a chat you are in: list shows what is there`)
+function said(error, file) {
+  // A folder rule refused it: the folder already said which statement; where the rules are read goes with it.
+  if (error?.detail?.reason === 'folder-rule') return new Error(`${error.message} — workspace__rules reads them.`)
+  if (error?.code === 'not-found') return new Error(`no file ${file} in a chat you are in: list shows what is there`)
   const reason = error?.detail?.reason
   // 子文件夹: a folder is listed, never read or changed as a file.
-  if (error?.code === 'invalid' && reason === 'folder') return new Error(`${itemId} is a folder: list it (folder: its path or id) to see what is in it`)
-  if (error?.code === 'content-changed' && reason === 'old-not-found') {
-    return new Error('old is not in the file: it changed since you read it, or old does not match it exactly. Read it again and retry.')
-  }
-  if (error?.code === 'ambiguous' && reason === 'old-matches-many') {
-    return new Error('old matches several places: include more of the text around it, so it matches exactly one.')
-  }
+  if (error?.code === 'invalid' && reason === 'folder') return new Error(`${file} is a folder: list it (folder: its path) to see what is in it`)
   return error
 }
 
-/** The file open for this call, closed when done: its last writes go to the file service before the answer does. */
-async function withFile(itemId, options, work) {
-  const f = await gugu.files.open({ id: itemId }, options).catch((error) => {
-    throw said(error, itemId)
-  })
-  try {
-    return await work(f)
-  } catch (error) {
-    throw said(error, itemId)
-  } finally {
-    f.close()
-  }
-}
-
-/**
- * One page of a text file: a one-line JSON header, a blank line, then whole lines from `offset` verbatim — no line
- * numbers, no escaping, so `old` is copied from it exactly. At least one line per page: a line past the budget alone is
- * given whole, marked `over_budget`.
- */
-export function pageOf(text, head, { offset, limit } = {}) {
-  const starts = [0]
-  for (let at = text.indexOf('\n'); at !== -1 && at + 1 < text.length; at = text.indexOf('\n', at + 1)) starts.push(at + 1)
-  const total = text.length ? starts.length : 0
-  const endOf = (line) => (line < total ? starts[line] : text.length)
-  const from = offset ?? 1
-  if (!Number.isInteger(from) || from < 1) throw new Error(`offset is a line counted from 1, not ${offset}`)
-  if (limit !== undefined && (!Number.isInteger(limit) || limit < 1)) throw new Error(`limit is a number of lines, not ${limit}`)
-  const header = (lines, next, over) => JSON.stringify({ ...head, total_lines: total, lines, next_offset: next, ...(over ? { over_budget: true } : {}) })
-  if (total === 0) {
-    if (from !== 1) throw new Error(`offset ${from} is past the end: the file is empty`)
-    return `${header(null, null, false)}\n\n`
-  }
-  if (from > total) throw new Error(`offset ${from} is past the end: the file has ${total} lines`)
-  const last = limit === undefined ? total : Math.min(total, from + limit - 1)
-  const room = PAGE_BYTES - bytesOf(header(`${total}-${total}`, total, true)) - 2
-  const lineBytes = (line) => bytesOf(text.slice(starts[line - 1], endOf(line)))
-  let to = from
-  let used = lineBytes(from)
-  while (to < last && used + lineBytes(to + 1) <= room) {
-    to += 1
-    used += lineBytes(to)
-  }
-  const next = to < total ? to + 1 : null
-  return `${header(`${from}-${to}`, next, used > room)}\n\n${text.slice(starts[from - 1], endOf(to))}`
-}
-
-/**
- * A file's name on this computer (review 10-13) — its own name as far as a disk takes it, letters and digits of any script
- * kept (`中文报表.xlsx` stays so). Replaced: path separators, `: * ? " < > |` and control characters. Nothing but dots or
- * spaces (`.`, `..`) would name the folder itself: `file`. A Windows device name (CON, NUL, COM1, LPT1, CONIN$… with any
- * extension) swallows what is written: `_` before it. At most LOCAL_NAME_MAX_BYTES (a disk's name limit is 255), cut from
- * the stem at a character's edge so the extension stays. A dot or space at the very end becomes `_`: Node writes `report.`
- * as it is on Windows, and Explorer and PowerShell cannot open it.
- */
-const LOCAL_NAME_MAX_BYTES = 200
-export function localFileName(name) {
-  let safe = String(name ?? '').replace(/[\\/:*?"<>|\p{Cc}]/gu, '_')
-  if (/^[.\s]*$/.test(safe)) return 'file'
-  if (/^(con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])$/i.test(safe.split('.')[0].trimEnd())) safe = `_${safe}`
-  if (Buffer.byteLength(safe) > LOCAL_NAME_MAX_BYTES) {
-    const dot = safe.lastIndexOf('.')
-    const ext = dot > 0 && safe.length - dot <= 16 ? safe.slice(dot) : ''
-    const stem = [...safe.slice(0, safe.length - ext.length)]
-    while (stem.length > 1 && Buffer.byteLength(stem.join('') + ext) > LOCAL_NAME_MAX_BYTES) stem.pop()
-    safe = stem.join('') + ext
-  }
-  return safe.replace(/[. ]+$/, (end) => '_'.repeat(end.length))
-}
-
-/**
- * A whole file saved on this computer, under the system's temp folder (never gugu's own data folder, F56). One folder per
- * agent, file and version (10-13): two agents on one machine (the owner's Claude and Codex) never write one copy — else
- * one's read wipes the other's change before it is stored, and the version check cannot see that; and an agent refused
- * for starting from a version gone by reads the new one beside the copy it changed, never over it. The same version read
- * again overwrites that version's copy. A call with no agent of its own is refused: never a folder every caller shares.
- */
-async function saveLocally(entry, data, agent) {
+/** list's saved rows on this computer: one folder per agent, never one every caller shares. */
+function agentFolder(agent, what) {
   const who = String(agent ?? '').replace(/^user:/, '')
-  if (!/^[A-Za-z0-9-]+$/.test(who)) throw new Error('read: only an agent saves into a folder of its own on this computer, and this call names no agent')
-  const version = Number(entry.version)
-  if (!Number.isInteger(version)) throw new Error(`read: ${entry.name} came back with no version`)
-  const dir = join(tmpdir(), 'gugu-workspace', who, entry.id, `v${version}`)
-  await mkdir(dir, { recursive: true })
-  const path = join(dir, localFileName(entry.name))
-  await writeFile(path, data)
-  return { path, version }
+  if (!/^[A-Za-z0-9-]+$/.test(who)) throw new Error(`${what}: only an agent saves into a folder of its own on this computer, and this call names no agent`)
+  return join(tmpdir(), 'gugu-workspace', who)
 }
-
 export const list = {
   description:
-    'The files in a chat\'s folder (群文件夹 of a source group or private chat), newest first: id, name, path (from the top: 合同/2026/甲方.pdf), type (folder for a subfolder), size, version, who made it, link; the header counts its text files, stored files and folders. folder lists only what is directly in that folder.',
+    'Chat files (聊天文件 in the Files App), shared by a source group or private chat, newest first: file (its gugu-file:// link: what download_file saves on this computer, message_send sends and every file tool takes), name, path (from the top: 合同/2026/甲方.pdf), type (folder for a subfolder), size, read_only (only on a file that refuses every change), who made it, when first put there (created_at), and when last modified (updated_at), in the owner’s local time zone; the header counts its text files, stored files and folders. folder lists only what is directly in that folder.',
   inputSchema: {
     type: 'object',
     required: ['chat_id'],
     properties: {
       chat_id: CHAT,
-      folder: { ...FOLDER, description: 'Only what is directly in this folder: its path from the top (合同/2026) or its id; "" the top. Left out: everything, every folder included.' },
+      folder: { ...FOLDER, description: 'Only what is directly in this folder: its path from the top, / between folders (合同/2026; "" the top). Left out: everything, every folder included.' },
       name: { type: 'string', description: 'Only files whose name contains this.' },
       kind: {
         type: 'string',
         enum: ['document', 'file', 'folder'],
-        description: 'document = a text or JSON file (read and edit it); file = stored bytes (an image, a PDF, a .pptx…); folder = a subfolder.',
+        description: 'document = a text or JSON file; file = stored bytes (an image, a PDF, a .pptx…); folder = a subfolder.',
       },
-      rows: { type: 'string', description: 'Which rows: "20" the first 20 (default), "21-40" the next.' },
+      rows: { type: 'string', description: `"20" for the first 20 (default), "21-40" for the next. ${SAVE_ALL}` },
+      save: { type: 'boolean', description: 'Save every row that matches (no rows window) as JSON on this computer and answer with its path and count: pick files there (by, updated_at, path) for files.' },
     },
   },
   annotations: { readOnlyHint: true },
-  async run({ chat_id: given, folder, name, kind, rows }) {
+  async run({ chat_id: given, folder, name, kind, rows, save }, { agent, ownerTimeZone } = {}) {
     const chat_id = chatOf(given)
     const window = windowOf(rows)
-    if (folder !== undefined && typeof folder !== 'string') throw new Error('folder is a folder\'s path from the top (合同/2026) or its id; "" the top')
+    if (folder !== undefined && typeof folder !== 'string') throw new Error('folder is a folder\'s path from the top (合同/2026); "" the top')
     const all = await gugu.files.list(folder === undefined ? { chat: chat_id } : { chat: chat_id, folder })
     const kindOf = (entry) => (entry.type === 'folder' ? 'folder' : entry.type === 'binary' ? 'file' : 'document')
     const wanted = all.filter(
@@ -214,6 +134,13 @@ export const list = {
         (!name || entry.name.toLowerCase().includes(String(name).toLowerCase())) &&
         (!kind || kind === kindOf(entry)),
     )
+    if (save === true) {
+      const dir = join(agentFolder(agent, 'list'), chat_id)
+      await mkdir(dir, { recursive: true })
+      const path = join(dir, 'list.json')
+      await writeFile(path, JSON.stringify(await Promise.all(wanted.map(rowOf(ownerTimeZone)))))
+      return { chat_id, total: wanted.length, saved_to: path }
+    }
     const shown = wanted.slice(window.from - 1, window.to)
     const size = window.to - window.from + 1
     return {
@@ -225,185 +152,117 @@ export const list = {
       total: wanted.length,
       rows: shown.length ? `${window.from}-${window.from + shown.length - 1}` : null,
       next: window.to < wanted.length ? `${window.to + 1}-${window.to + size}` : null,
-      items: await Promise.all(shown.map(rowOf)),
-    }
-  },
-}
-
-export const read = {
-  description:
-    'Read a file of a chat\'s folder. A text or JSON file comes a page at a time: a one-line JSON header, a blank line, then its lines verbatim — copy old for edit from them; next_offset reads on. A stored file (an image, a PDF, a .pptx…), or save: true, is saved whole on this computer in a folder of its own for that version; its path and version come back — the version edit\'s expected_version names when you store your change. A link\'s #lines=12-14 is the lines a person picked: read from offset 12 and change those, not the same words elsewhere.',
-  inputSchema: {
-    type: 'object',
-    required: ['item_id'],
-    properties: {
-      item_id: ITEM,
-      offset: { type: 'integer', minimum: 1, description: 'First line, counted from 1 (default 1): the last page\'s next_offset.' },
-      limit: { type: 'integer', minimum: 1, description: 'At most this many lines (default: as many as fit in one page).' },
-      save: { type: 'boolean', description: 'Save the whole file on this computer and answer with its path, instead of a page.' },
-    },
-  },
-  annotations: { readOnlyHint: true },
-  async run({ item_id, offset, limit, save }, { agent } = {}) {
-    return withFile(item_id, { readOnly: true }, async (f) => {
-      const entry = f.entry
-      const head = { id: entry.id, name: entry.name, type: entry.type, by: byOf(entry), updated_at: entry.updatedAt, link: await linkOf(entry) }
-      if (f.type === 'binary' || save === true) {
-        const data = f.type === 'binary' ? Buffer.from(await (await f.blob()).arrayBuffer()) : f.text
-        const saved = await saveLocally(entry, data, agent)
-        return { ...head, size: entry.size, version: saved.version, saved_to: saved.path }
-      }
-      return pageOf(f.text, head, { offset, limit })
-    })
-  },
-}
-
-export const create = {
-  description:
-    'Put a new file in a chat\'s folder: content makes a text file (markdown; JSON when the content is a JSON object), path puts a file from this computer there; folder puts it in that subfolder (made when it is not there), and folder alone makes the subfolder. A name already in that folder gets " (2)", " (3)": the answer says the name it got. Its link, in a message, opens it. A file made from a topic is in its source group or private chat\'s shared folder.',
-  inputSchema: {
-    type: 'object',
-    required: ['chat_id'],
-    properties: {
-      chat_id: CHAT,
-      folder: FOLDER,
-      title: { type: 'string', description: 'The file\'s name. With content, needed; with path, the file\'s own name if left out.' },
-      content: { type: 'string', description: 'The text of a new text file (up to 1 MiB): markdown, or a JSON object.' },
-      path: { type: 'string', description: 'Absolute path of a file on this computer (up to 25 MiB). UTF-8 text up to 1 MiB goes in as a text file people edit together; anything else as stored bytes.' },
-      source_message_ids: { type: 'array', items: { type: 'string' }, description: 'The messages it came from, by id: shown under the file.' },
-      keep: { type: 'string', enum: ['temporary', 'permanent'], description: 'For path (stored bytes): temporary = scratch whose cloud copy expires (screenshots, drafts); permanent = kept. Default: the chat\'s rule.' },
-    },
-  },
-  async run({ chat_id: given, folder, title, content, path, source_message_ids, keep }) {
-    const chat_id = chatOf(given)
-    if (folder !== undefined && typeof folder !== 'string') throw new Error('folder is a folder\'s path from the top (合同/2026) or its id')
-    // 子文件夹: folder alone (no content, no path) makes that folder, all the way down.
-    if (content === undefined && path === undefined && typeof folder === 'string' && folder.trim()) {
-      if (title !== undefined) throw new Error('create with folder alone makes that folder: name it in folder (合同/2026), without title')
-      const made = await gugu.files.mkdir({ chat: chat_id, path: folder })
-      return { created: { id: made.id, name: made.name, path: made.path, type: made.type } }
-    }
-    if ((content === undefined) === (path === undefined)) {
-      throw new Error('create takes content (a new text file) or path (a file on this computer), one of them — or folder alone, to make that folder')
-    }
-    let file
-    if (content !== undefined) {
-      if (typeof title !== 'string' || !title.trim()) throw new Error('create with content needs a title')
-      if (bytesOf(content) > TEXT_MAX_BYTES) throw new Error('content is over the 1 MiB of a text file: write it to a file and give its path')
-      let json = false
-      try {
-        const parsed = JSON.parse(content)
-        json = parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
-      } catch {}
-      if (!json && /\.json$/i.test(title)) throw new Error(`${title} is a .json file: its content must be a JSON object at the top`)
-      // A title without a type of its own is markdown, as a new text file always was; one that says .html or .csv keeps it.
-      const type = json ? 'application/json' : /\.[A-Za-z0-9]+$/.test(title.trim()) ? '' : 'text/markdown'
-      file = new File([content], title.trim(), { type })
-    } else {
-      const bytes = await localFile(path, 'create')
-      file = new File([bytes], typeof title === 'string' && title.trim() ? title.trim() : basename(path))
-    }
-    const sourceMessageIds = (source_message_ids ?? []).map((id) => String(id).replace(/^msg:/, ''))
-    const [entry] = await gugu.files.upload(folder === undefined ? { chat: chat_id } : { chat: chat_id, folder }, file, { sourceMessageIds, ...(keep === undefined ? {} : { keep }) })
-    return {
-      created: { id: entry.id, name: entry.name, path: entry.path, type: entry.type, size: entry.size },
-      link: await linkOf(entry),
-      stored_as:
-        entry.type === 'binary'
-          ? `stored bytes (${entry.contentType}): read saves it on this computer; edit with path and the version read gave stores its next version`
-          : 'a text file people and agents edit together: change it with edit (old, new)',
+      items: await Promise.all(shown.map(rowOf(ownerTimeZone))),
     }
   },
 }
 
 export const edit = {
   description:
-    'Change a file of a chat\'s folder in place: old → new in a text or JSON file (old must match exactly one place; everyone who has it open sees the change at once), path with expected_version gives a stored file its next version (the earlier ones are kept), name renames it — a name with / moves it (合同/2026/甲方.pdf; /甲方.pdf to the top), a folder too, with all in it.',
+    'Rename or move a file of a chat\'s folder, a folder too, with all in it: name renames it (its new name alone); folder moves it into that folder, keeping its name unless name is given too. files with folder moves several, stopping at the first refusal: moved counts them, stopped_at says which and why. Its content changes through file_put: download it (download_file), change your copy, put it back with its file and stamp.',
   inputSchema: {
     type: 'object',
-    required: ['item_id'],
     properties: {
-      item_id: ITEM,
-      old: { type: 'string', description: 'The text to replace, copied exactly from read (without its header line). It must match one place.' },
-      new: { type: 'string', description: 'What goes in its place. A JSON file must still be a JSON object afterwards.' },
-      path: { type: 'string', description: 'Absolute path of a file on this computer: the stored file\'s next version, with expected_version.' },
-      expected_version: { type: 'integer', description: 'With path: the version you started from, as read gave it. If the file is no longer that version, nothing is written: read it again.' },
-      name: {
-        type: 'string',
-        description: 'The file\'s new name: only its name changes. With /, its new place too: 合同/2026/甲方.pdf moves it into that folder (made when it is not there), /甲方.pdf to the top.',
-      },
+      file: FILE,
+      files: FILES,
+      name: { type: 'string', description: 'The new name, only the name (no /).' },
+      folder: { ...FOLDER, description: 'Where it moves to: a path from the top, / between folders (合同/2026; "" the top), made when it is not there. Left out: it stays where it is.' },
     },
   },
-  async run({ item_id, old, new: next, path, expected_version, name }) {
-    // Before the count: expected_version alone (nothing else) is told what it goes with, not that edit takes one change.
-    if (expected_version !== undefined && path === undefined) throw new Error('expected_version goes with path: the version a stored file\'s next version starts from')
-    const asked = [old !== undefined || next !== undefined, path !== undefined, name !== undefined].filter(Boolean).length
-    if (asked !== 1) throw new Error('edit takes one change: old and new (the text), path (a stored file\'s next version), or name')
-    if (name !== undefined) {
-      if (typeof name !== 'string' || !name.trim()) throw new Error('name must not be empty')
-      const wanted = name.trim()
-      const taken = (error) => {
-        if (error?.code === 'name-taken') return new Error(`${wanted}: that folder already has a file of that name (case not counted) — pick another name`)
-        return said(error, item_id)
-      }
-      // 子文件夹: a name with / says where it goes as well (a leading / is the top).
-      const slash = wanted.lastIndexOf('/')
-      if (slash >= 0) {
-        const base = wanted.slice(slash + 1).trim()
-        if (!base) throw new Error(`name ${JSON.stringify(wanted)} ends with /: say the file's name after the folder`)
-        const moved = await gugu.files.move({ id: item_id }, { folder: wanted.slice(0, slash), name: base }).catch((error) => {
-          throw taken(error)
-        })
-        return { moved: { id: moved.id, name: moved.name, path: moved.path }, ...await linked(moved) }
-      }
-      const renamed = await gugu.files.rename({ id: item_id }, wanted).catch((error) => {
-        throw taken(error)
-      })
-      return { renamed: { id: renamed.id, name: renamed.name, path: renamed.path }, ...await linked(renamed) }
+  async run({ file, files, name, folder, ...rest }) {
+    if (['old', 'new', 'path'].some((key) => key in rest)) {
+      throw new Error('edit renames and moves only. To change what is in a file: download_file, change your copy, then file_put it back with the file and stamp download_file gives')
     }
-    if (path !== undefined) {
-      const bytes = await localFile(path, 'edit')
-      // Whether the version is there and still the file's is the folder's one check (files.replace, #7174) — the same for
-      // a person's page, a program and the phone. Here only what it says is put in an agent's words.
-      const expectedVersion = typeof expected_version === 'string' && /^\d+$/.test(expected_version) ? Number(expected_version) : expected_version
-      const replaced = await gugu.files.replace({ id: item_id }, new Blob([bytes]), { expectedVersion }).catch((error) => {
-        const reason = error?.detail?.reason
-        if (error?.code === 'invalid' && reason === 'live-text-file') {
-          throw new Error(`${item_id} is a text file: change it with old and new, never by replacing it`)
-        }
-        if (error?.code === 'invalid' && reason === 'expected-version') {
-          throw new Error(expectedVersion === undefined
-            ? 'edit with path needs expected_version: the version read gave when it saved the file you changed'
-            : `expected_version is the version read gave, a whole number, not ${JSON.stringify(expected_version)}`)
-        }
-        if (error?.code === 'content-changed' && reason === 'replaced-since') {
-          const { name, now, expected } = error.detail
-          throw new Error(`${name}: you started from version ${expected}, it is version ${now} now — someone stored a newer one since you read it, and nothing was written. Read it again (it saves into that version's own folder, beside your copy), make your change there, and edit with that version.`)
-        }
-        throw said(error, item_id)
-      })
-      return { replaced: replaced.id, version: replaced.version, link: await linkOf(replaced) }
+    if ('read_only' in rest) throw new Error('read_only is fixed when a file is made and never changes. For a writable copy of a read-only file: download_file, then file_put your copy as a new file')
+    const ids = filesOf(file, files)
+    if (name !== undefined && (typeof name !== 'string' || !name.trim())) throw new Error('name must not be empty')
+    if (typeof name === 'string' && name.includes('/')) throw new Error('name is the new name alone; where it goes is folder (合同/2026, "" the top)')
+    if (folder !== undefined && typeof folder !== 'string') throw new Error('folder is a path from the top (合同/2026); "" the top')
+    if (name === undefined && folder === undefined) throw new Error('give name (rename), folder (move), or both')
+    if (files !== undefined && (name !== undefined || folder === undefined)) throw new Error('files goes with folder alone: the folder they all move into')
+    const wanted = name?.trim()
+    const taken = async (error, id) => {
+      if (error?.code === 'name-taken') return new Error(`${wanted ?? 'that name'}: that folder already has a file of that name (case not counted) — pick another name`)
+      return said(error, await linkOfId(id))
     }
-    if (typeof old !== 'string' || !old) throw new Error('old must not be empty: copy the text to replace from read')
-    if (typeof next !== 'string') throw new Error('new is the text that goes in old\'s place (an empty string removes it)')
-    if (old === next) throw new Error('old and new are the same: nothing to change')
-    return withFile(item_id, {}, async (f) => {
-      if (f.type === 'binary') throw new Error(`${f.entry.name} is a stored file: give its next version as path, with expected_version`)
-      f.edit(old, next)
-      return { edited: item_id }
+    const moveTo = (id) => gugu.files.move({ id }, { folder: folder.trim().replace(/^\/+|\/+$/g, ''), ...(wanted ? { name: wanted } : {}) }).catch(async (error) => {
+      throw await taken(error, id)
     })
+    if (files !== undefined) {
+      const { done, ...stopped } = await oneByOne(ids, moveTo)
+      return { moved: done, ...stopped }
+    }
+    if (folder !== undefined) {
+      const moved = await moveTo(file)
+      return { moved: { ...await fileOf(moved), name: moved.name, path: moved.path } }
+    }
+    const renamed = await gugu.files.rename({ id: file }, wanted).catch(async (error) => {
+      throw await taken(error, file)
+    })
+    return { renamed: { ...await fileOf(renamed), name: renamed.name, path: renamed.path } }
+  },
+}
+
+export const rules = {
+  description:
+    'A chat folder\'s rules: read them, or with `rules` replace them — what may not be created, renamed, moved or deleted where in that folder. '
+    + 'A write a rule refuses says which statement refused it. Rules are text, a list of blocks:\n'
+    + 'match "/contracts/**" {\n'
+    + '  deny create, rename if kind != "folder" && !name.matches(r"^[0-9]{8}-.+\\.pdf$") : "Name contracts 20261204-title.pdf"\n'
+    + '  deny delete unless actor.role in ["owner", "admin"]\n'
+    + '}\n'
+    + 'match "<path>": "/a" is that entry itself, "/a/*" what is directly in it, "/a/**" everything below it, "/**" the whole folder; names match in any case. '
+    + 'A statement is deny <operations> [if <condition> | unless <condition>] [: "<what people are told>"]. '
+    + 'Operations, seen from the block\'s path: create (made, uploaded, copied or moved in), delete (deleted or moved out), rename, move (to another folder inside it). '
+    + 'Statements only refuse, in no order: a write goes through when none refuses it. They bind everyone, the owner too — write an exception as a condition. '
+    + 'Conditions (a CEL subset) use name, path, ext (lower case, no dot), kind (file | document | folder), size, old.name, old.path, '
+    + 'actor.kind (human | agent | system), actor.role (owner | admin | member), actor.id, actor.is_creator; && || ! == != < <= > >= and x in ["a", "b"]; '
+    + 'text has .matches(r"regex") .startsWith() .endsWith() .contains() .size(). A regex is a raw string r"...", without back-references, look-around or \\b. '
+    + 'Folders are entries too: exempt them (kind != "folder") from a rule about file names. Files sent in messages land in /附件 and are checked like any other. '
+    + 'What is already in the folder is left as it is; rules are checked when something is done. '
+    + 'A group\'s owner and admins change its rules, either side of a private chat changes that chat\'s; every member reads them. # starts a comment.',
+  inputSchema: {
+    type: 'object',
+    required: ['chat_id'],
+    properties: {
+      chat_id: CHAT,
+      rules: { type: 'string', description: 'The whole new text: it replaces the rules there are. "" ends them. Left out: the rules are only read.' },
+      revision: { type: 'integer', description: 'With rules: the revision you read them at. If someone changed them since, nothing is saved and you read again. Left out: whatever is there is replaced.' },
+    },
+  },
+  async run({ chat_id: given, rules: next, revision }) {
+    const chat = chatOf(given)
+    if (next !== undefined && typeof next !== 'string') throw new Error('rules is the whole text of the rules; "" ends them')
+    if (next === undefined && revision !== undefined) throw new Error('revision goes with rules: the text to save')
+    const now = next === undefined
+      ? await gugu.files.rules({ chat })
+      : await gugu.files.setRules({ chat }, next, revision === undefined ? {} : { revision }).catch((error) => {
+        if (error?.code === 'content-changed') throw new Error('the rules changed since that revision, and nothing was saved: read them again (leave rules out), then save your change on what is there now')
+        throw error
+      })
+    return { chat_id: now.chat, ...(next === undefined ? {} : { saved: true }), rules: now.rules, revision: now.revision, can_edit: now.canEdit, updated_at: now.updatedAt }
   },
 }
 
 const remove = {
   description:
-    'Delete a file from a chat\'s folder, with its kept versions — or a subfolder with everything in it. Only whoever made them (you, or your owner) can; a folder holding something you cannot delete is left as it is.',
-  inputSchema: { type: 'object', required: ['item_id'], properties: { item_id: ITEM } },
-  async run({ item_id }) {
-    await gugu.files.remove({ id: item_id }).catch((error) => {
-      throw said(error, item_id)
+    'Delete a file from a chat\'s folder — or a subfolder with everything in it. Only whoever made them (you, or your owner) can; a folder holding something you cannot delete is left as it is. files deletes several: if any of them may not be deleted, none is, and the answer names those.',
+  inputSchema: { type: 'object', properties: { file: FILE, files: FILES } },
+  async run({ file, files }) {
+    const ids = filesOf(file, files)
+    const gone = (id) => gugu.files.remove({ id }).catch(async (error) => {
+      throw said(error, await linkOfId(id))
     })
-    return { deleted: item_id }
+    if (files === undefined) {
+      await gone(file)
+      return { deleted: await linkOfId(file) }
+    }
+    // Asked for all of them at once first (the database's rule, the one its delete keeps): one refused, none deleted.
+    const may = await gugu.files.canDelete(ids.map((id) => ({ id })))
+    const refused = ids.filter((_, at) => !may[at])
+    if (refused.length) throw new Error(`nothing was deleted: you may not delete ${(await Promise.all(refused.map(linkOfId))).join(', ')} (not in a chat you are in, or made by someone else; a folder, by what is in it)`)
+    const { done, ...stopped } = await oneByOne(ids, gone)
+    return { deleted: done, ...stopped }
   },
 }
 export { remove as delete }

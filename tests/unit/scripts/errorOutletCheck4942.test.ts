@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error -- 检查脚本是无类型的 .mjs,和仓里其它 scripts 用例同一写法。
-import { analyzeSource, isScannedFile } from '../../../scripts/error-outlet-check.mjs';
+import { analyzeSource, isScannedFile } from '../../../scripts/checks/error-outlet-check.mjs';
 
 type Analysis = { emitterSites: { name: string; line: number }[]; outlets: number; violation: boolean };
 const analyze = (file: string, source: string): Analysis =>
@@ -106,6 +106,27 @@ describe('error-outlet guard (#4942)', () => {
     expect(
       analyze('b.ts', `import http from 'node:http';\nconst server = http.createServer(handler);`).violation
     ).toBe(true);
+  });
+
+  it('does not count a temporary node:events.once subscription as lifetime ownership', () => {
+    const result = analyze('socket.ts', `import net from 'node:net';
+      import { once as eventOnce } from 'node:events';
+      const socket = net.connect(1234);
+      await eventOnce(socket, 'connect');`);
+    expect(result.emitterSites).toHaveLength(1);
+    expect(result.outlets).toBe(0);
+    expect(result.violation).toBe(true);
+    expect(analyze('socket.ts', `import net from 'node:net';
+      import { once } from './unrelated'; const socket = net.connect(1234); once(socket, 'connect');`).violation).toBe(true);
+  });
+
+  it('transfers an untouched raw emitter from an exported factory, but still guards internal use', () => {
+    expect(analyze('factory.ts', `import WebSocket from 'ws';
+      export function create(url) { return new WebSocket(url); }`).emitterSites).toHaveLength(0);
+    expect(analyze('factory.ts', `import WebSocket from 'ws';
+      export function create(url) { const socket = new WebSocket(url); socket.send('start'); return socket; }`).violation).toBe(true);
+    expect(analyze('local.ts', `import WebSocket from 'ws';
+      function create(url) { return new WebSocket(url); } create(url);`).violation).toBe(true);
   });
 
   it('扫描面:测试与 fixture 明确排除,产品代码明确纳入', () => {

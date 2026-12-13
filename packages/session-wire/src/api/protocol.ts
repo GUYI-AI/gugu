@@ -26,12 +26,14 @@ export type WireCallMessage = {
 
 export type WireSnapshotMessage = {
   kind: 'snapshot';
+  capabilities?: readonly string[];
   id: string;
   topic: string;
 };
 
 export type WireAttachMessage = {
   kind: 'attach';
+  capabilities?: readonly string[];
   id: string;
   topic: string;
 };
@@ -226,7 +228,7 @@ function toSerializable(value: unknown, seen: Set<unknown>): Serializable | unde
   if (typeof value !== 'object' || seen.has(value)) return undefined;
   seen.add(value);
   if (Array.isArray(value)) {
-    return value.map((entry) => toSerializable(entry, seen) ?? null);
+    return value.map((entry: unknown) => toSerializable(entry, seen) ?? null);
   }
   const out: Record<string, Serializable> = {};
   for (const [key, entry] of Object.entries(value)) {
@@ -259,7 +261,8 @@ export function isWireMessage(value: unknown): value is WireMessage {
       return typeof message.id === 'string' && typeof message.path === 'string';
     case 'snapshot':
     case 'attach':
-      return typeof message.id === 'string' && typeof message.topic === 'string';
+      return typeof message.id === 'string' && typeof message.topic === 'string'
+        && (message.capabilities === undefined || (Array.isArray(message.capabilities) && message.capabilities.every((value: unknown) => typeof value === 'string')));
     case 'detach':
       return typeof message.topic === 'string';
     case 'cancel':
@@ -273,13 +276,14 @@ export function isWireMessage(value: unknown): value is WireMessage {
         typeof message.message === 'string'
       );
     case 'update':
-      return typeof message.topic === 'string' && typeof message.update === 'object';
+      return typeof message.topic === 'string' && typeof message.update === 'object' && message.update !== null;
     case 'topic-gap':
       return typeof message.topic === 'string';
     case 'topic-error':
       return (
         typeof message.topic === 'string' &&
         typeof message.error === 'object' &&
+        message.error !== null &&
         typeof message.retrying === 'boolean'
       );
     case 'blob-pull':
@@ -294,7 +298,7 @@ export function isWireMessage(value: unknown): value is WireMessage {
     case 'blob-close':
       return typeof message.channel === 'string';
     case 'blob-error':
-      return typeof message.channel === 'string' && typeof message.error === 'object';
+      return typeof message.channel === 'string' && typeof message.error === 'object' && message.error !== null;
     default:
       return false;
   }

@@ -1,3 +1,5 @@
+import type { HarnessCatalogLookup } from './harness-model-catalog';
+import type { CustomModelEffortResult } from '@gugu/session-core/models/custom-model';
 // @@@4972 「咕咕提供的模型」在会话页这一侧的读取口 —— 与 emdash-platform-injector / emdash-pty-sessionpage-hook
 // 同一个模式:这棵树拥有**钩子点**,咕咕宿主拥有**钩子返回什么**。
 //
@@ -58,4 +60,51 @@ export function setPlatformModelCatalogResolver(fn: PlatformModelCatalogResolver
 
 export function getPlatformModelCatalogResolver(): PlatformModelCatalogResolver | null {
   return resolver;
+}
+
+/**
+ * `session_list_models` for output modalities other than text: the account's Gugu models that make them (gugu-dev#2548),
+ * each with what it makes and one call's price, as the host lists them from model-access's catalog. Account-wide, so
+ * harness and shape do not enter.
+ */
+export type AccountToolModelsResolver = (modalities: readonly string[]) => Promise<{ models: Record<string, unknown>[]; max_price_cny: number | null }>;
+let toolModelsResolver: AccountToolModelsResolver | null = null;
+
+export function setAccountToolModelsResolver(fn: AccountToolModelsResolver | null): void {
+  toolModelsResolver = fn;
+}
+
+export function getAccountToolModelsResolver(): AccountToolModelsResolver | null {
+  return toolModelsResolver;
+}
+
+type CustomModelEffortResolver = (ids: readonly string[]) => Promise<Map<string, CustomModelEffortResult>>;
+let customEffortResolver: CustomModelEffortResolver | null = null;
+
+export function setCustomModelEffortResolver(fn: CustomModelEffortResolver | null): void {
+  customEffortResolver = fn;
+}
+
+export function getCustomModelEffortResolver(): CustomModelEffortResolver | null {
+  return customEffortResolver;
+}
+
+/**
+ * 那道门(`sessionpagePlatformGate`)的答案:这一家在这条腿上给不给咕咕那一组,不给为什么(原因码)。
+ * composer 从 `agents.modelCatalog` 的回包读它(`AgentModelCatalogAnswer`)—— 本来就要读的那一格,
+ * ❌ 多一趟往返,❌ 渲染层另算一份。宿主没装 ⇒ 说不出 ⇒ `host-not-ready`(controller.ts)。
+ */
+export type GuguModelsOffer = { offered: true } | { offered: false; reason: string };
+/** `agents.modelCatalog` 的回包:harness 自家那一份 + 咕咕那一组的门。 */
+export type AgentModelCatalogAnswer = HarnessCatalogLookup & { gugu: GuguModelsOffer };
+type PlatformModelGate = (query: PlatformModelCatalogQuery) => string | null;
+
+let gate: PlatformModelGate | null = null;
+
+export function setPlatformModelGate(fn: PlatformModelGate | null): void {
+  gate = fn;
+}
+
+export function getPlatformModelGate(): PlatformModelGate | null {
+  return gate;
 }

@@ -18,7 +18,7 @@ type Translate = (key: SessionMessageLookupKey, values?: SessionMessageValues) =
  * 卡头那一套 —— 从前 composer 说「检测失败」、同一台机器上的列表说「未安装」、抽屉说
  * 「读不出版本」,三处说三套话,而用户的下一步动作完全不同。词表只有 `READING_LABEL_KEY` 一张。
  */
-export type AgentGroupKey = InstallationReading;
+type AgentGroupKey = InstallationReading;
 
 /**
  * 四态各自的**词**与在下拉里的先后。
@@ -47,7 +47,7 @@ export function readingLabelKey(reading: InstallationReading): SessionMessageLoo
     // 类型上到不了这里。真到了说明有人喂了不在 `InstallationReading` 里的值(实际发生过:一份
     // 残缺的测试 fixture 没带 status)。响亮报出是哪个值,而不是返回 undefined,让调用方
     // 在几层之外炸出一句 "cannot read 'selectable' of undefined"。
-    throw new Error(`未知的 agent 安装读数: ${JSON.stringify(reading)}`);
+    throw new Error(`unknown agent install reading: ${JSON.stringify(reading)}`);
   }
   return group.labelKey;
 }

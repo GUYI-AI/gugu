@@ -15,7 +15,7 @@ import { cn } from '@renderer/utils/utils';
 // Terminal tabs sit on the page background instead of the agent-terminal one.
 const TERMINAL_TAB_THEME = { background: '--background' } as const;
 
-export interface TerminalPtyContentProps {
+interface TerminalPtyContentProps {
   activeSession: PtySession | null;
   allPtySessionIds: string[];
   autoFocus?: boolean;
@@ -29,7 +29,7 @@ export interface TerminalPtyContentProps {
   remoteFiles?: RemoteTerminalFiles;
   /** 盖在终端上的那一层(别的机器:连接状态行 / ssh 提问卡片 / 传文件那一行)。 */
   overlay?: (session: PtySession, focusTerminal: () => void) => ReactNode;
-  onExit?: () => void;
+  onExit?: (info: { exitCode: number | undefined; signal?: number }) => void;
 }
 
 export const TerminalPtyContent = observer(function TerminalPtyContent({

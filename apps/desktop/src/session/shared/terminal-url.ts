@@ -29,7 +29,7 @@ function hasExtraClosingParen(value: string): boolean {
 }
 
 function joinMultilineUrl(value: string): string {
-  return value.replace(/\r?\n[ \t]*/g, (lineBreak, offset) => {
+  return value.replace(/\r?\n[ \t]*/g, (lineBreak: string, offset: number) => {
     const previousChar = value[offset - 1];
     const nextChar = value[offset + lineBreak.length];
     if (!previousChar || !nextChar || !URL_CONTINUATION_CHARS_PATTERN.test(nextChar)) {

@@ -10,6 +10,17 @@ const claims = { sub: ownerId, iat: now, exp: now + 3600 }
 const config = { ownerId, supabaseUrl: 'https://phone-host.invalid', supabaseAnonKey: 'public-anon', accessToken: jwt(claims), refreshToken: 'old-private-refresh' }
 const response = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } })
 
+test('the explicit native debug allowance admits only the emulator host and loopback HTTP endpoints', async () => {
+  for (const supabaseUrl of ['http://10.0.2.2:57741', 'http://127.0.0.1:57741']) {
+    assert.throws(() => createPhoneAgentCloud({ ...config, supabaseUrl }, () => undefined), /HTTPS/)
+    const cloud = createPhoneAgentCloud({ ...config, supabaseUrl, allowLocalHttp: true }, () => undefined)
+    await cloud.close()
+  }
+  for (const supabaseUrl of ['http://example.com', 'http://10.0.2.2.example.com', 'http://10.0.2.2/?token=secret', 'http://user@127.0.0.1']) {
+    assert.throws(() => createPhoneAgentCloud({ ...config, supabaseUrl, allowLocalHttp: true }, () => undefined), /HTTPS/)
+  }
+})
+
 test('a real preparation fetch records its leaf operation and DNS cause, then retries without exposing credentials', async () => {
   let issues = 0
   const failures = []
@@ -159,5 +170,28 @@ test('a temporary auth service failure retains the session and a later refresh c
     await cloud.start()
     await assert.rejects(cloud.session(config.refreshToken), (error) => error.status === 503 && error.permanent === false)
     assert.equal((await cloud.session(config.refreshToken)).refresh_token, 'recovered-refresh')
+  } finally { await cloud.close() }
+})
+
+test('a phone clock 4 h 17 min fast refreshes the owner token once, not on every request (GoTrue’s expires_at is the backend’s clock)', async (t) => {
+  const SERVER = Date.parse('2026-11-16T12:00:00.000Z')
+  t.mock.timers.enable({ apis: ['Date'], now: SERVER + (4 * 60 + 17) * 60_000 })
+  const issued = { sub: ownerId, iat: SERVER / 1000, exp: SERVER / 1000 + 3600 }
+  let refreshes = 0
+  const dated = (data) => new Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json', date: new Date(SERVER).toUTCString() } })
+  const cloud = createPhoneAgentCloud({ ...config, accessToken: jwt(issued) }, () => undefined, async (url) => {
+    if (String(url).endsWith('/auth/v1/user')) return dated({ id: ownerId })
+    if (String(url).includes('grant_type=refresh_token')) {
+      refreshes += 1
+      return dated({ access_token: jwt(issued, `r${refreshes}`), refresh_token: `rotated-${refreshes}`, expires_in: 3600, expires_at: issued.exp, user: { id: ownerId } })
+    }
+    throw new Error('unexpected network request')
+  })
+  try {
+    await cloud.start()
+    await cloud.token()
+    await cloud.token()
+    assert.ok(refreshes <= 1, `refreshed ${refreshes} times`)
+    assert.ok((await cloud.session()).expires_at * 1000 > Date.now() + 3_000_000, 'the session handed on is on this phone’s clock')
   } finally { await cloud.close() }
 })

@@ -22,22 +22,14 @@ import { LoadingIndicator } from '../loading-indicator/LoadingIndicator';
  *
  * 其余几何一个不改,颜色换成本仓 token(见 chat-composer.css.ts)。
  */
-import { Archive, Check, FileImage, FileText, Folder, X } from '../../../icons';
+import { metadataSeparator } from '@gugu/session-shared/format';
+import { Check, Folder, X, type IconComponent } from '../../../icons';
+import { FileMark } from '../../../file-mark';
 import { useMessages } from '../../localization/message-provider';
 import { attachmentPreviewKind } from './composer-attachment-preview';
 import type { ComposerAttachment, ComposerAttachmentState } from './composer-options';
 import * as styles from './chat-composer.css';
-
-const archiveFileExtension = /\.(?:zip|tar|gz|tgz|bz2|xz|7z|rar|dmg|iso)$/i;
-
-/** 上游按 kind 选 image / text / archive 三种线图;我们的 kind 只有 image | file,archive 按扩展名认。 */
-function attachmentKindIcon(att: ComposerAttachment) {
-  if (att.kind === 'image') return FileImage;
-  // 传到别的机器上的文件夹(#6264):整个文件夹是一件附件。
-  if (att.mimeType === 'inode/directory') return Folder;
-  if (archiveFileExtension.test(att.name)) return Archive;
-  return FileText;
-}
+import * as stripStyles from './composer-attachment-strip.css';
 
 export interface ComposerAttachmentChipProps {
   attachment: ComposerAttachment;
@@ -45,23 +37,30 @@ export interface ComposerAttachmentChipProps {
    * 点开预览。宿主接了它,**并且**这枚 chip 手上有可看的内容(`attachmentPreviewKind`)时,
    * 整块 chip 才变成触发器;两者缺一就渲染成不可点的静态 chip。
    */
-  onView?: (att: ComposerAttachment) => void;
+  /** `cell`: the chip itself, so an image opens out of the picture it already shows. */
+  onView?: (att: ComposerAttachment, cell: HTMLElement) => void;
   /** 给了才有 ×;不给的 done 态显 ✓(上游语义:没人在听移除,就没有可移除的东西)。 */
   onRemove?: (id: string) => void;
   /** 给了、且这枚 chip `retryable`,error 态的 meta 后面跟一段「重试」强调色文字。 */
   onRetry?: (id: string) => void;
+  /** Given: the chip has a 「只读」 toggle (`attachment.readOnly`, off by default) — whether the file is sent read-only. */
+  onReadOnlyChange?: (id: string) => void;
+  readOnlyLocked?: boolean;
+  /** The mark on the remove key; the signed phone chat draws its own. */
+  removeIcon?: IconComponent;
 }
 
-export function ComposerAttachmentChip({ attachment: att, onView, onRemove, onRetry }: ComposerAttachmentChipProps) {
-  const { translate } = useMessages();
+export function ComposerAttachmentChip({ attachment: att, onView, onRemove, onRetry, onReadOnlyChange, readOnlyLocked, removeIcon: RemoveIcon = X }: ComposerAttachmentChipProps) {
+  const { translate, locale } = useMessages();
   const state: ComposerAttachmentState = att.state ?? 'done';
-  const KindIcon = attachmentKindIcon(att);
   const previewKind = onView ? attachmentPreviewKind(att) : null;
   const cell =
     att.kind === 'image' && att.previewUrl ? (
       <img src={att.previewUrl} alt={att.name} className={styles.attachmentThumbImg} />
     ) : (
-      <KindIcon aria-hidden="true" className={styles.attachmentIcon} />
+      // 传到别的机器上的文件夹(#6264):整个文件夹是一件附件。
+      att.mimeType === 'inode/directory' ? <Folder aria-hidden="true" className={styles.attachmentIcon} />
+        : <FileMark name={att.name} mime={att.kind === 'image' ? 'image/*' : att.mimeType} className={styles.attachmentIcon} />
     );
   // 传输中也能 × 掉(= 取消),前提是宿主说这次传输取消得了;进度由底边那条进度条表达,尾槽让给 ×。
   const canRemove = !!onRemove && (state !== 'uploading' || att.cancelable === true);
@@ -75,32 +74,36 @@ export function ComposerAttachmentChip({ attachment: att, onView, onRemove, onRe
       role={previewKind ? 'button' : undefined}
       tabIndex={previewKind ? 0 : undefined}
       aria-label={previewKind ? translate('composer.viewAttachment', { name: att.name }) : undefined}
-      onClick={previewKind ? () => onView?.(att) : undefined}
+      aria-description={att.meta}
+      title={[att.name, att.meta].filter(Boolean).join(metadataSeparator(locale))}
+      onClick={previewKind ? (event) => onView?.(att, event.currentTarget) : undefined}
       // 键盘照上游:Enter 立刻触发,Space 按下时吃掉默认滚动、抬起时才触发。
       onKeyDown={
         previewKind
           ? (event) => {
+              if (event.target !== event.currentTarget) return;
               if (event.key === 'Enter') {
                 event.preventDefault();
-                onView?.(att);
+                onView?.(att, event.currentTarget);
               } else if (event.key === ' ') {
                 event.preventDefault();
               }
             }
           : undefined
       }
-      onKeyUp={previewKind ? (event) => { if (event.key === ' ') onView?.(att); } : undefined}
+      onKeyUp={previewKind ? (event) => { if (event.target === event.currentTarget && event.key === ' ') onView?.(att, event.currentTarget); } : undefined}
       className={styles.attachmentChip}
     >
       <span className={styles.attachmentIconCell}>{cell}</span>
+      {!previewKind && <span className={stripStyles.mobileName}>{att.name}: {att.meta}</span>}
       <span className={styles.attachmentLabel}>
         <span className={styles.attachmentName}>{att.name}</span>
-        {(att.meta || canRetry) && (
+        {(att.meta || canRetry || onReadOnlyChange) && (
           <span className={styles.attachmentMeta({ error: state === 'error' })} title={state === 'error' ? att.meta : undefined}>
             {att.meta}
             {canRetry && (
               <>
-                {att.meta ? ' · ' : null}
+                {att.meta ? metadataSeparator(locale) : null}
                 <button
                   type="button"
                   className={styles.attachmentRetry}
@@ -114,15 +117,24 @@ export function ComposerAttachmentChip({ attachment: att, onView, onRemove, onRe
                 </button>
               </>
             )}
+            {onReadOnlyChange && <>
+              {att.meta || canRetry ? metadataSeparator(locale) : null}
+              <button type="button" data-slot="composer-attachment-read-only" className={styles.attachmentRetry} aria-pressed={att.readOnly === true}
+                title={translate('composer.readOnlyHint')} disabled={readOnlyLocked}
+                onClick={event => { event.stopPropagation(); onReadOnlyChange(att.id); }}>
+                {translate('composer.readOnly')}
+              </button>
+            </>}
           </span>
         )}
       </span>
-      <span className={styles.attachmentTrailing}>
+      <span className={styles.attachmentTrailing} data-slot="composer-attachment-trailing">
         {state === 'uploading' && !canRemove ? (
           <LoadingIndicator size="inline" />
         ) : canRemove ? (
           <button
             type="button"
+            data-slot="composer-attachment-remove"
             aria-label={translate(state === 'uploading' ? 'composer.cancelAttachment' : 'composer.removeAttachment', { name: att.name })}
             // ⚠️ 整块 chip 现在是触发器 —— 不拦住冒泡的话,点 × 会在删掉它的同一下把预览开出来。
             onClick={(event) => {
@@ -131,7 +143,7 @@ export function ComposerAttachmentChip({ attachment: att, onView, onRemove, onRe
             }}
             className={styles.attachmentRemove}
           >
-            <X className={styles.attachmentRemoveIcon} />
+            <RemoveIcon className={styles.attachmentRemoveIcon} />
           </button>
         ) : state === 'done' ? (
           <Check aria-hidden="true" className={styles.attachmentCheck} />

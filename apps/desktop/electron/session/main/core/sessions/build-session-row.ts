@@ -3,10 +3,8 @@ import { pluginRegistry, type AgentProviderId } from '@gugu/session-plugins/agen
 import type { GuguPermissionMode } from '@gugu/session-core/acp';
 import type { sessions } from '@main/db/schema';
 import type { LinkedIssue } from '@shared/core/linked-issue';
-import type {
-  SessionConfig,
-  SessionTitleSource,
-} from '@shared/core/sessions/session-config';
+import type { SessionConfig } from '@shared/core/sessions/session-config';
+import { birthExpertConfig, birthGroupConfig, type BirthExpert, type BirthGroup } from '@shared/core/sessions/create-session';
 import type {
   SessionOrigin,
   SessionRuntime,
@@ -28,24 +26,25 @@ export function assertNoDeliveryEnvelopeInPersistedText(value: string | undefine
   }
 }
 
-export type BuildSessionRowInput = {
+type BuildSessionRowInput = {
   id: string;
   projectId: string;
   /** 这条会话在哪个工作区里干活。 */
   workspaceId: string;
   linkedIssue?: LinkedIssue;
   automationRunId?: string;
-  title: string;
   provider: AgentProviderId;
   runtime: SessionRuntime;
   /**
    * 这条会话是怎么来的。**分叉与导入必须显式说**;新建可以不写 —— 见下面 firstUtterance 的口径。
    */
   origin?: SessionOrigin;
-  /** Durable session permission mode. */
-  permissionMode?: GuguPermissionMode;
+  /** Durable session permission mode: every session records one. */
+  permissionMode: GuguPermissionMode;
   model?: string;
   effort?: string;
+  fastMode?: boolean;
+  contextChoice?: SessionConfig['contextChoice'];
   /** 资源库 → MCP:新建时带上的那几台(名字)。 */
   libraryMcp?: readonly string[];
   /**
@@ -58,17 +57,12 @@ export type BuildSessionRowInput = {
   startupOrigin?: 'chat-page' | 'session-page';
   initialMessageId?: string;
   taskChatId?: string;
-  /**
-   * 起这条会话的一方**显式**给的名字。它同时是这个 agent 在咕咕通讯录里的显示名
-   * (spec agent-provisioning「命名即寻址名」)——所以只在真有人说出口时才带,
-   * ❌ 不许用 `title` 顶替:标题的两种来源(显式 / 从首轮推出来)在这一层已经同形了。
-   */
-  agentDisplayName?: string;
-  /**
-   * 标题的来历(见 `sessionTitleSourceSchema`)。只在调用方**知道**这个标题是显式命名时带 `manual`;
-   * 缺席 = 首轮兜底,harness 自己起的名可以盖掉它。
-   */
-  titleSource?: SessionTitleSource;
+  /** #2599 the group it was created in and joins at its identity's first mint: where it lives. */
+  birthGroup?: BirthGroup;
+  /** The expert its agent is born carrying, put on at its identity's first mint. */
+  birthExpert?: BirthExpert;
+  /** Required: the task's one name until it is bound to an identity (session-name.ts). ❌ Never derived from the first prompt. */
+  agentDisplayName: string;
   parentSessionId?: string | null;
   /** 父会话在别的机器上(config `parentRemote`);与 parentConversationId 一起由 `storedParent` 给出。 */
   parentRemote?: { deviceId: string; sessionId: string };
@@ -113,7 +107,8 @@ function providerSessionIdAtBirth(input: BuildSessionRowInput): string | null {
 export function buildSessionRow(input: BuildSessionRowInput): SessionInsert {
   const initialPrompt = input.initialPrompt?.trim();
   const initialQueue = input.initialQueue?.filter((prompt) => prompt.text.trim());
-  const agentDisplayName = input.agentDisplayName?.trim();
+  const agentDisplayName = input.agentDisplayName.trim();
+  if (!agentDisplayName) throw new Error(`Session ${input.id} cannot be created without a name`);
 
   // 一条规则,两种写法。**创建必须有第一轮内容**:
   // - 载荷里带着它(initialPrompt / initialQueue)⇒ 那就是这一轮的内容,不必再声明一遍
@@ -136,59 +131,16 @@ export function buildSessionRow(input: BuildSessionRowInput): SessionInsert {
     );
   }
 
-  const config: SessionConfig =
-    input.runtime === 'acp'
-      ? {
-          version: '1',
-          type: 'acp',
-          ...(input.permissionMode !== undefined && { permissionMode: input.permissionMode }),
-          ...(input.model && { model: input.model }),
-          ...(input.effort && { effort: input.effort }),
-          ...(input.libraryMcp?.length && { libraryMcp: [...input.libraryMcp] }),
-          ...(initialQueue?.length && { initialQueue }),
-          ...(firstUtterance && { firstUtterance }),
-          ...(input.startupOrigin && { startupOrigin: input.startupOrigin }),
-          ...(input.initialMessageId && { initialMessageId: input.initialMessageId }),
-          ...(input.taskChatId && { taskChatId: input.taskChatId }),
-          ...(agentDisplayName && { agentDisplayName }),
-          ...(input.titleSource && { titleSource: input.titleSource }),
-          ...(input.spawnedByRemote && { spawnedByRemote: input.spawnedByRemote }),
-          ...(input.parentRemote && { parentRemote: input.parentRemote }),
-          // spec session-fork-share:ACP 分叉把「分叉自谁」和「要分叉哪条 provider 会话」
-          // 一起落进 config —— 后者是首启时走 `session/fork` 的输入,拿回独立新 id 才算分叉成功。
-          ...(input.origin?.kind === 'fork' && {
-            forkedFrom: input.origin.forkedFrom,
-            ...(input.forkFromProviderSessionId && {
-              forkFromProviderSessionId: input.forkFromProviderSessionId,
-            }),
-          }),
-        }
-      : {
-          version: '1',
-          type: 'pty',
-          ...(input.permissionMode !== undefined && { permissionMode: input.permissionMode }),
-          ...(input.model && { model: input.model }),
-          ...(input.effort && { effort: input.effort }),
-          ...(input.libraryMcp?.length && { libraryMcp: [...input.libraryMcp] }),
-          ...(initialPrompt && { initialPrompt }),
-          ...(firstUtterance && { firstUtterance }),
-          ...(input.startupOrigin && { startupOrigin: input.startupOrigin }),
-          ...(input.initialMessageId && { initialMessageId: input.initialMessageId }),
-          ...(input.taskChatId && { taskChatId: input.taskChatId }),
-          ...(agentDisplayName && { agentDisplayName }),
-          ...(input.titleSource && { titleSource: input.titleSource }),
-          ...(input.spawnedByRemote && { spawnedByRemote: input.spawnedByRemote }),
-          ...(input.parentRemote && { parentRemote: input.parentRemote }),
-          ...(input.origin?.kind === 'fork' && { forkedFrom: input.origin.forkedFrom }),
-        };
+  const config = configAtBirth(input, { initialQueue, initialPrompt, firstUtterance, agentDisplayName });
 
   return {
     id: input.id,
     projectId: input.projectId,
+    // The creation name, for the previous release only (0043 @@@rollback-title); nothing here reads it.
+    legacyTitle: agentDisplayName,
     workspaceId: input.workspaceId,
     linkedIssue: input.linkedIssue ?? null,
     automationRunId: input.automationRunId ?? null,
-    title: input.title,
     provider: input.provider,
     config,
     providerSessionId: providerSessionIdAtBirth(input),
@@ -199,6 +151,48 @@ export function buildSessionRow(input: BuildSessionRowInput): SessionInsert {
     spawnedByExtensionId: input.spawnedByExtensionId ?? null,
     lastInteractedAt: new Date().toISOString(),
   };
+}
+
+function configAtBirth(
+  input: BuildSessionRowInput,
+  { initialPrompt, initialQueue, firstUtterance, agentDisplayName }: Pick<BuildSessionRowInput,
+    'initialPrompt' | 'initialQueue' | 'agentDisplayName'> & { firstUtterance?: string },
+): SessionConfig {
+  const opening = input.runtime === 'acp'
+    ? (initialQueue?.length ? { initialQueue } : {})
+    : (initialPrompt ? { initialPrompt } : {});
+  return {
+    version: '1',
+    type: input.runtime,
+    permissionMode: input.permissionMode,
+    ...(input.model && { model: input.model }),
+    ...(input.effort && { effort: input.effort }),
+    ...(input.fastMode !== undefined && { fastMode: input.fastMode }),
+    ...(input.contextChoice && { contextChoice: input.contextChoice }),
+    ...(input.libraryMcp?.length && { libraryMcp: [...input.libraryMcp] }),
+    ...opening,
+    ...(firstUtterance && { firstUtterance }),
+    ...(input.startupOrigin && { startupOrigin: input.startupOrigin }),
+    ...(input.initialMessageId && { initialMessageId: input.initialMessageId }),
+    ...(input.taskChatId && { taskChatId: input.taskChatId }),
+    ...birthGroupConfig(input.birthGroup),
+    ...birthExpertConfig(input.birthExpert),
+    agentDisplayName,
+    ...(input.spawnedByRemote && { spawnedByRemote: input.spawnedByRemote }),
+    ...(input.parentRemote && { parentRemote: input.parentRemote }),
+    ...forkConfigAtBirth(input),
+    // An imported session's record stays where it was imported from: its place is known from birth.
+    ...(input.origin?.kind === 'import' && input.origin.recordPath
+      && { nativeRecord: { providerSessionId: input.origin.providerSessionId, path: input.origin.recordPath } }),
+  };
+}
+
+// spec session-fork-share: ACP records both its parent and the provider session to fork. The first start uses session/fork to get an independent ID.
+function forkConfigAtBirth(input: BuildSessionRowInput) {
+  if (input.origin?.kind !== 'fork') return {};
+  // Both legs start lazily (Life): the first start reads the source provider ID from the row.
+  const source = input.forkFromProviderSessionId;
+  return { forkedFrom: input.origin.forkedFrom, ...(source && { forkFromProviderSessionId: source }) };
 }
 
 /**

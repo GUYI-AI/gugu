@@ -1,5 +1,6 @@
 import type { FilePlace } from '@gugu/core/shared/ui/guguLink';
-import { claimedSuffixes, type ExtensionManifest, type FileOpenContext } from './manifest';
+import type { ExtensionManifest, FileOpenContext } from './manifest';
+import { claimedSuffixes, claims, suffixesOf } from './file-claims';
 
 /**
  * Which installed tab offers to open a given file (behavior tab-extensions:
@@ -26,7 +27,7 @@ export interface FileOpenerCandidate {
    * language it gives it: whoever draws it picks one with `localizedManifestText` (the candidate is made in main and on
    * the phone as well as in the window, and only the drawing side knows the language).
    */
-  app: Pick<ExtensionManifest, 'name' | 'localized'>;
+  app: Pick<ExtensionManifest, 'name' | 'defaultLocale' | 'localized'>;
   /** The App has this one tab: its title adds nothing under the App's name. */
   onlyTab: boolean;
   /**
@@ -34,6 +35,11 @@ export interface FileOpenerCandidate {
    * also what a remembered 「始终用它」 is kept under (`openWithKey`).
    */
   suffix: string;
+  /**
+   * The file is this App's own state in a chat: the tab names it as its `chatFile` (App 模型 v2 — the one sign of App
+   * data; the folder hides such files until 「显示隐藏文件」). A file claimed by suffix is a person's document.
+   */
+  state: boolean;
 }
 
 /**
@@ -62,50 +68,25 @@ export function placeFor(choice: OpenerChoice, at: unknown): { candidate: FileOp
 }
 
 /**
- * How specific a claim is (摩擦单 F82): a file name beats any pattern, a pattern (`todo-*.md`) beats any suffix;
- * within each, the more of it is spelled out the better (`.tar.gz` before `.gz`, `todo-2026-*.md` before `todo-*.md`).
+ * How specific a claim is (摩擦单 F82): a file name beats any pattern, a pattern (`todo-*.md`) beats any suffix, a suffix
+ * beats `*`; within each, the more of it is spelled out the better (`.tar.gz` before `.gz`, `todo-2026-*.md` before `todo-*.md`).
  */
 function specificity(claim: string): [kind: number, length: number] {
+  if (claim === '*') return [-1, 0];
   if (claim.startsWith('.')) return [0, claim.length];
   if (claim.includes('*')) return [1, claim.replace(/\*/g, '').length];
   return [2, claim.length];
 }
 
-const patterns = new Map<string, RegExp>();
-/** A file-name claim with `*` (any run of characters), as a whole-name match. */
-function patternOf(claim: string): RegExp {
-  let pattern = patterns.get(claim);
-  if (!pattern) {
-    pattern = new RegExp(`^${claim.split('*').map((part) => part.replace(/[.+^${}()|[\]\\?-]/g, '\\$&')).join('.*')}$`);
-    patterns.set(claim, pattern);
-  }
-  return pattern;
-}
+// The claim rule itself (`claims`, `suffixesOf`, `claimTakes`) lives in file-claims.ts.
+export { claimTakes } from './file-claims';
 
-/** Whether a claim takes this file: its suffixes (`suffixesOf`), or its name. */
-function claims(claim: string, name: string, suffixes: ReadonlySet<string>): boolean {
-  if (claim.startsWith('.')) return suffixes.has(claim);
-  return claim.includes('*') ? patternOf(claim).test(name) : name === claim;
-}
-
-/** Lowercased so a claim on `.csv` still matches `REPORT.CSV` on disk. */
-function suffixesOf(filePath: string): string[] {
-  const name = filePath.split(/[\\/]/).pop() ?? '';
-  const lower = name.toLowerCase();
-  const out: string[] = [];
-  // Every dot-led tail, so a `.tar.gz` claim and a `.gz` claim both get a chance
-  // to match and the longer one can win. A leading dot is a hidden file, not a
-  // suffix: `.gitignore` must not read as a claim on `.gitignore` files.
-  for (let i = 1; i < lower.length; i += 1) {
-    if (lower[i] === '.') out.push(lower.slice(i));
-  }
-  return out;
-}
-
-/** Whether one claim (a suffix or a file name, as a manifest keeps it) takes a file of this name — `fileOpenersFor`'s rule. */
-export function claimTakes(claim: string, fileName: string): boolean {
-  return claims(claim, (fileName.split(/[\\/]/).pop() ?? '').toLowerCase(), new Set(suffixesOf(fileName)));
-}
+/**
+ * Where an App keeps the file its tab names for a chat (`chatFile`): `.appdata/<App id>` in that chat's folder, hidden
+ * like any name starting with a dot (owner 12-07). The App's id, not its shown name: it never changes, and a fork or a
+ * local App has one too. Two publishers' Apps of one id in one chat share it.
+ */
+export const appDataFolder = (appId: string): string => `.appdata/${appId}`;
 
 /**
  * `context` is where the file lives: a tab offers to open only the files it claimed there
@@ -127,9 +108,11 @@ export function fileOpenersFor(
           extensionId: manifest.id,
           tabKind: `${manifest.id}.${tab.name}`,
           tabTitle: tab.title,
-          app: { name: manifest.name, ...(manifest.localized ? { localized: manifest.localized } : {}) },
-          onlyTab: manifest.contributes.tabs.length === 1,
+          app: { name: manifest.name, defaultLocale: manifest.defaultLocale, ...(manifest.localized ? { localized: manifest.localized } : {}) },
+          // The App's name says enough when only this tab of it opens files here.
+          onlyTab: manifest.contributes.tabs.filter((other) => claimedSuffixes(other, context).length > 0).length === 1,
           suffix: claimed,
+          state: context === 'chat' && tab.chatFile?.toLowerCase() === name,
         });
       }
     }
@@ -148,10 +131,11 @@ export type OpenerChoice =
   | { kind: 'choose'; suffix: string; candidates: FileOpenerCandidate[] };
 
 /**
- * A file's name as a person reads it (摩擦单 F39): without the suffix it is claimed by — `friday-dinner` for
- * `friday-dinner.vote.json` claimed as `.vote.json`. The file list and the 「用 X 打开」 picker say it the same way (F73).
+ * Keep the stored file name, including generic extensions. Only a compound App-document suffix is hidden
+ * (摩擦单 F39): `friday-dinner.vote.json` claimed as `.vote.json` reads `friday-dinner` on every surface (F73).
  */
 export function displayNameOf(fileName: string, claimedSuffix: string): string {
+  if (!claimedSuffix.startsWith('.') || !claimedSuffix.slice(1).includes('.')) return fileName;
   const shortened = fileName.toLowerCase().endsWith(claimedSuffix.toLowerCase()) ? fileName.slice(0, -claimedSuffix.length) : '';
   return shortened || fileName;
 }
@@ -215,6 +199,36 @@ export function openerChoice(
 ): OpenerChoice {
   const openers = fileOpenersFor(fileName, apps, context);
   return ask ? askOpener(openers) : chooseOpener(openers, (suffix) => remembered(openWithKey(context, suffix)));
+}
+
+/** A page continuing in its own claiming tab, without consulting the person's default opener. */
+function ownTabChoice(
+  fileName: string,
+  apps: readonly ExtensionManifest[],
+  context: FileOpenContext,
+  appId: string,
+  tab: string,
+): Extract<OpenerChoice, { kind: 'one' }> | null {
+  const candidate = fileOpenersFor(fileName, apps, context).find((entry) => entry.tabKind === `${appId}.${tab}`);
+  return candidate ? { kind: 'one', candidate } : null;
+}
+
+/** The same claim refusal on desktop and phone; the caller's identity comes from its trusted binding. */
+export function requireOwnTabChoice(
+  fileName: string,
+  apps: readonly ExtensionManifest[],
+  context: FileOpenContext,
+  appId: string,
+  tab: string,
+): Extract<OpenerChoice, { kind: 'one' }> {
+  const choice = ownTabChoice(fileName, apps, context, appId, tab);
+  if (choice) return choice;
+  const declared = apps.find((app) => app.id === appId)?.contributes.tabs.find((entry) => entry.name === tab);
+  const claims = declared ? claimedSuffixes(declared, context) : [];
+  const message = declared
+    ? `${tab} does not open this file: in a ${context} it opens ${claims.join(', ') || 'no files'}`
+    : `This App has no tab named ${tab}`;
+  throw Object.assign(new Error(message), { code: 'invalid' });
 }
 
 /**

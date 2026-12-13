@@ -1,0 +1,185 @@
+import Database from 'better-sqlite3';
+import { Worker } from 'node:worker_threads';
+import type { TranscriptTurn } from '@gugu/session-core/acp';
+import type { SessionTimeline } from '@gugu/session-core/session-record';
+import { sqlite } from '@main/db/client';
+import { resolveDatabasePath } from '@main/db/path';
+import { desktopWorkerPath } from '@main/worker-manifest';
+import { log } from '@main/lib/logger';
+import { readIndexState, sessionIndexPath, type TurnRow } from './store';
+import type { IndexCommand, IndexReply, IndexSource } from './worker';
+
+type IndexResult = Extract<IndexReply, { result: string }>['result'];
+type Waiter = { resolve: (result: IndexResult) => void; reject: (error: Error) => void };
+let worker: Worker | undefined;
+let reader: Database.Database | undefined;
+let indexReady = false;
+let nextId = 0;
+const waiters = new Map<number, Waiter>();
+const followers = new Set<() => void>();
+
+function startWorker(): Worker {
+  const own = new Worker(desktopWorkerPath('session-index'), { workerData: { database: resolveDatabasePath() }, name: 'session-index' });
+  const fail = (error: Error) => {
+    if (worker !== own) return;
+    worker = undefined;
+    for (const waiter of waiters.values()) waiter.reject(error);
+    waiters.clear();
+  };
+  own.on('message', (reply: IndexReply) => {
+    const waiter = waiters.get(reply.id);
+    if (!waiter) return;
+    waiters.delete(reply.id);
+    if ('error' in reply) waiter.reject(Object.assign(new Error(reply.error), { name: reply.name }));
+    else {
+      indexReady = true;
+      waiter.resolve(reply.result);
+    }
+  });
+  own.on('error', fail);
+  own.on('exit', code => fail(new Error(`Session index worker exited (${code})`)));
+  own.unref();
+  return own;
+}
+
+async function run(command: IndexCommand): Promise<IndexResult> {
+  const own = worker ??= startWorker();
+  const id = ++nextId;
+  return new Promise((resolve, reject) => {
+    waiters.set(id, { resolve, reject });
+    try { own.postMessage({ id, command }); }
+    catch (error) { waiters.delete(id); reject(error); }
+  });
+}
+
+function readIndex(): Database.Database | undefined {
+  if (!indexReady) return;
+  return reader ??= new Database(sessionIndexPath(sqlite.name), { readonly: true, timeout: 0 });
+}
+
+export function removeSessionFromIndex(sessionId: string) { return run({ kind: 'delete', sessionId }); }
+
+export async function prepareSessionIndex(): Promise<void> {
+  if (!indexReady) await run({ kind: 'ready' });
+}
+
+export async function stopSessionIndex(): Promise<void> {
+  for (const stop of followers) stop();
+  const own = worker;
+  try {
+    // The worker replies in order. Flush timeline changes before closing its database.
+    if (own && waiters.size) await run({ kind: 'ready' });
+  } finally {
+    if (worker === own) worker = undefined;
+    if (own) await own.terminate();
+    reader?.close();
+    reader = undefined;
+    indexReady = false;
+  }
+}
+
+export function sessionIndexed(sessionId: string): boolean {
+  const index = readIndex();
+  if (!index) return sqlite.prepare('SELECT 1 FROM kv WHERE key = ?').get(`session-index:${sessionId}`) !== undefined;
+  const state = readIndexState(index, sessionId);
+  return state !== undefined && state.retry_at === null;
+}
+
+export function sessionIndexDue(sessionId: string, now: number): boolean {
+  const index = readIndex();
+  if (!index) return !sessionIndexed(sessionId);
+  const state = readIndexState(index, sessionId);
+  return !state || (state.retry_at !== null && state.retry_at <= now);
+}
+
+export function indexedTurnCount(sessionId: string): number {
+  return ((readIndex() ?? sqlite).prepare('SELECT count(*) AS n FROM session_index_turns WHERE session_id = ?').get(sessionId) as { n: number }).n;
+}
+
+export function lastIndexedTurn(sessionId: string): TurnRow | null {
+  return (readIndex() ?? sqlite).prepare(`SELECT turn_id, started_at, ended_at, initiator, outcome_kind, outcome_message FROM session_index_turns
+    WHERE session_id = ? ORDER BY started_at IS NULL, started_at DESC LIMIT 1`).get(sessionId) as TurnRow | undefined ?? null;
+}
+
+export function indexSessionRecord(sessionId: string, source: IndexSource, options?: { backfill?: boolean; force?: boolean; respectRetry?: boolean }): Promise<IndexResult> {
+  return run({ kind: 'read', sessionId, source, ...options });
+}
+
+/** A session's record as it is, and as the fold thread folds it (`foldedIndexSources`). */
+export type IndexSources = { plain(): IndexSource; folded(): Promise<IndexSource> };
+
+/**
+ * The record indexed from the fold's archive, the fold asked for only when the record changed since it was indexed:
+ * the worker compares the record's stamp first, and a fold for an index already current would be wasted.
+ */
+export async function indexFoldedRecord(sessionId: string, sources: IndexSources, options?: { backfill?: boolean; force?: boolean; respectRetry?: boolean }): Promise<IndexResult> {
+  if (!options?.force) {
+    const checked = await run({ kind: 'read', sessionId, source: sources.plain(), ...options, check: true });
+    if (checked !== 'stale') return checked;
+  }
+  return indexSessionRecord(sessionId, await sources.folded(), options);
+}
+
+const FLUSH_MS = 500;
+
+/** The interactive timeline publishes changes; the worker owns all search projection and writes. */
+export function followSessionIndex(sessionId: string, timeline: SessionTimeline, sources: IndexSources): () => void {
+  const changed = new Map<string, TranscriptTurn>();
+  const removed = new Set<string>();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let reset = false;
+  let initial = true;
+  let opening: string | undefined;
+  const report = (error: unknown) => log.warn('sessionIndex: update failed', { sessionId, error: String(error) });
+  const requestSnapshot = (force: boolean) => indexFoldedRecord(sessionId, sources, { force, backfill: true });
+  const flush = () => {
+    timer = undefined;
+    let complete = false;
+    if (initial || reset) {
+      // Before the first journal commit a folded read sees the native name of the active turn. The live
+      // timeline already hides that alias, so it cannot publish a removal for it. Use its complete view.
+      const { turns: [first], hasOlder, runtime } = timeline.getSnapshot({ limit: 1 });
+      if (first && !hasOlder && first.id === runtime?.activeTurnId) {
+        opening = first.id;
+        changed.clear();
+        changed.set(first.id, first);
+        complete = true;
+      } else {
+        opening = undefined;
+        void requestSnapshot(reset).catch(report);
+      }
+    }
+    if (opening && changed.get(opening)?.outcome) {
+      // The closing patch can be just an outcome; retain the opening messages under the same name.
+      const first = timeline.getSnapshot().turns.find(turn => turn.id === opening);
+      if (first) changed.set(opening, first);
+      opening = undefined;
+    }
+    if (changed.size || removed.size) {
+      void run({ kind: 'update', sessionId, turns: [...changed.values()], removed: [...removed], complete }).catch(report);
+    }
+    initial = false;
+    reset = false;
+    changed.clear();
+    removed.clear();
+  };
+  timer = setTimeout(flush, FLUSH_MS);
+  const stop = timeline.subscribe(timeline.getCursor(), result => {
+    if (!result.ok) {
+      reset = true;
+      changed.clear();
+      removed.clear();
+    } else {
+      for (const id of result.batch.removedTurnIds) { changed.delete(id); removed.add(id); }
+      for (const turn of result.batch.turns) { changed.set(turn.id, turn); removed.delete(turn.id); }
+    }
+    timer ??= setTimeout(flush, FLUSH_MS);
+  });
+  const unfollow = () => {
+    if (!followers.delete(unfollow)) return;
+    stop();
+    if (timer) { clearTimeout(timer); flush(); }
+  };
+  followers.add(unfollow);
+  return unfollow;
+}

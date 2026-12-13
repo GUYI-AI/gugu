@@ -2,11 +2,12 @@
 import { useCommands } from '@session-chat/components/contexts/CommandsContext';
 import { summaryChip } from '@session-chat/components/primitives/summary-chip.css';
 import { CollapseHeader } from '@session-chat/components/primitives/CollapseHeader';
-import { IconError, IconShieldAlert } from '@session-chat/components/primitives/icons';
+import { IconError } from '@session-chat/components/primitives/icons';
 import { displayPath } from '@session-chat/lib/path';
 import { assignInlineVars } from '@vanilla-extract/dynamic';
 import { For, Show, createEffect, createMemo } from 'solid-js';
 import type { JSX } from 'solid-js';
+import { Dynamic } from 'solid-js/web';
 import type { ChatFileOpToolCall, FileOpKind } from '@session-chat/model';
 import {
   fileOpErrorIcon,
@@ -14,13 +15,12 @@ import {
   fileOpPathDir,
   fileOpPathName,
   fileOpOpenPath,
-  fileOpPermissionIcon,
   fileOpVerb,
   fileRow,
   monoRunning,
 } from './file-op.css';
 import { fileOpCardVars } from './file-op.css';
-import { ShimmerText } from '@session-chat/components/primitives/ShimmerText';
+import { runningText } from '@session-chat/styles/effects.css';
 import { useChatTranslator } from '@session-chat/localization';
 
 // ── Verb map ──────────────────────────────────────────────────────────────────
@@ -48,11 +48,13 @@ function FileRowItem(props: {
   // width, so the row stays a single line measured by the same `rowH`.
   const parts = createMemo(() => displayPath(props.path));
   return (
-    <div
+    <Dynamic
+      component={props.onClick ? 'button' : 'div'}
+      type={props.onClick ? 'button' : undefined}
       class={fileRow({ clickable: !!props.onClick })}
+      data-pane-opener=""
       style={{ height: `${props.lineH}px` }}
-      role={props.onClick ? 'button' : undefined}
-      onClick={props.onClick}
+      onClick={() => props.onClick?.()}
     >
       <span class={fileOpVerb}>{props.verb}</span>
       <span class={fileOpPath} title={props.path}>
@@ -65,7 +67,7 @@ function FileRowItem(props: {
         <span class={fileOpPathName}>{parts().name}</span>
       </span>
       {props.trailing}
-    </div>
+    </Dynamic>
   );
 }
 
@@ -74,10 +76,7 @@ function FileRowItem(props: {
 function FileOpStatus(props: { item: ChatFileOpToolCall }) {
   const translate = useChatTranslator();
   return (
-    <Show
-      when={props.item.awaitingPermission}
-      fallback={
-        <Show when={props.item.status === 'error'}>
+    <Show when={props.item.status === 'error'}>
           {/* 原因摆到行上,❌ 不再只靠悬浮在一颗小图标上的 title —— 那个 title 从前
               还永远是空的:`error` 这一格产品路径从没赋过值,只有 story 喂过(#4981)。
               和 tool / execute / subagent 戴同一颗片,不改行高;全文仍在 title 里。 */}
@@ -96,22 +95,12 @@ function FileOpStatus(props: { item: ChatFileOpToolCall }) {
             <IconError />
           </span>
         </Show>
-      }
-    >
-      <span
-        class={fileOpPermissionIcon}
-        title={translate('transcript.awaitingPermission')}
-        aria-label={translate('transcript.awaitingPermission')}
-      >
-        <IconShieldAlert />
-      </span>
-    </Show>
   );
 }
 
 // ── FileOpRow (single-file) ───────────────────────────────────────────────────
 
-export type FileOpRowProps = {
+type FileOpRowProps = {
   item: ChatFileOpToolCall;
   rowH: number;
   collapsible?: boolean;
@@ -142,12 +131,12 @@ export function FileOpRow(props: FileOpRowProps) {
           when={props.item.ops[0]}
           fallback={
             <div class={fileRow({ clickable: false })} style={{ height: `${props.rowH}px` }}>
-              <ShimmerText
+              <span
                 class={monoRunning}
-                active={props.item.status === 'running' && !props.item.awaitingPermission}
+                classList={{ [runningText]: props.item.status === 'running' && !props.item.awaitingPermission }}
               >
                 {verb()}…
-              </ShimmerText>
+              </span>
               <FileOpStatus item={props.item} />
             </div>
           }
@@ -171,7 +160,6 @@ export function FileOpRow(props: FileOpRowProps) {
         active={props.item.status === 'running' && !props.item.awaitingPermission}
         error={props.item.status === 'error'}
         errorTitle={props.item.error}
-        awaitingPermission={props.item.awaitingPermission}
         height={props.rowH}
         trailing={
           <Show when={props.item.ops[0]}>
@@ -197,7 +185,7 @@ export function FileOpRow(props: FileOpRowProps) {
 
 // ── FileOpHeader (multi-file header) ─────────────────────────────────────────
 
-export type FileOpHeaderProps = {
+type FileOpHeaderProps = {
   item: ChatFileOpToolCall;
   expanded: boolean;
   /** Whether the expanded file list shows more than the collapsed row already does. */
@@ -215,7 +203,6 @@ export function FileOpHeader(props: FileOpHeaderProps) {
       active={props.item.status === 'running' && !props.item.awaitingPermission}
       error={props.item.status === 'error'}
       errorTitle={props.item.error}
-      awaitingPermission={props.item.awaitingPermission}
       height={props.rowH}
     >
       {translate(VERB_KEY[props.item.op])}{' '}
@@ -226,7 +213,7 @@ export function FileOpHeader(props: FileOpHeaderProps) {
 
 // ── FileOpList (expanded per-file list) ───────────────────────────────────────
 
-export type FileOpListProps = {
+type FileOpListProps = {
   item: ChatFileOpToolCall;
   lineH: number;
   padY: number;
@@ -264,7 +251,7 @@ export function FileOpList(props: FileOpListProps) {
 
 // ── FileOpPreviewBody (streaming ops body inside ProjectWindow) ───────────────
 
-export type FileOpPreviewBodyProps = {
+type FileOpPreviewBodyProps = {
   item: ChatFileOpToolCall;
   lineH: number;
   padY: number;

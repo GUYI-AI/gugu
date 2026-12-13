@@ -41,6 +41,9 @@ export type SerializedError = {
   readonly code?: number | string;
 };
 
+const isScalar = (value: unknown): value is string | number | boolean =>
+  typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean';
+
 /**
  * 只收**明显可克隆**的 `data`:字符串,或一层内全是原始值的普通对象/数组。
  *
@@ -53,9 +56,7 @@ const serializableData = (value: unknown): Serializable | undefined => {
   if (!value || typeof value !== 'object') return undefined;
   const out: Record<string, Serializable> = {};
   for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-    if (typeof item === 'string' || typeof item === 'number' || typeof item === 'boolean') {
-      out[key] = item;
-    }
+    if (isScalar(item)) out[key] = item;
   }
   return Object.keys(out).length > 0 ? out : undefined;
 };
@@ -68,6 +69,15 @@ const dataSentence = (data: unknown): string | undefined => {
     if (typeof details === 'string') return details.trim() || undefined;
   }
   return undefined;
+};
+
+/** `data`'s own scalar fields as `key=value` onto `fields`, minus the one already used as the sentence. */
+const pushDataFields = (fields: string[], data: unknown, sentence: string | undefined): void => {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return;
+  for (const [key, value] of Object.entries(data as Record<string, unknown>)) {
+    if (!isScalar(value) || (typeof value === 'string' && (key === 'details' || value.trim() === sentence))) continue;
+    fields.push(`${key}=${value}`);
+  }
 };
 
 /**
@@ -87,8 +97,9 @@ const dataSentence = (data: unknown): string | undefined => {
  * 连 tooltip 都没有。它们活着穿过了序列化边界,是在这里被丢掉的。
  *
  * ⇒ 现在的合同:**句子在前,负载在后,两者都不丢**。
- *   第一行 = `data.details` / `data`(字符串)/ `message`,按这个精度顺序取**一句**;
- *   第二行 = `code` 与 `data` 一层内的每一对 `键=值`,原样列出。
+ *   第一行 = `data.details` / `data`(字符串)/ `message`(经 `errorSentence`),按这个精度顺序取**一句**;
+ *   第二行 = `code` 与 `data` 一层内的每一对 `键=值`,原样列出;
+ *   `message` 本身是结构化负载时,最后再原样附上它。
  * ❌ 不按「已经在句子里」去重(`max_chars` 与 `actual_chars` 都是数字,谁"已经在句子里"不可靠)——
  *   只跳过**一字不差就是那句话**的字段:codex 桥把 `turn.error` 整个塞进 `data`,它的 `message` 与第一行
  *   逐字相同,列出来就是「回合失败」点开同一句说两遍(#7103);
@@ -97,28 +108,34 @@ const dataSentence = (data: unknown): string | undefined => {
 export const errorDetail = (error: unknown): string | undefined => {
   if (!error || typeof error !== 'object') return undefined;
   const record = error as { message?: unknown; data?: unknown; code?: unknown };
-  const sentence =
-    dataSentence(record.data)
-    ?? (typeof record.message === 'string' ? record.message.trim() || undefined : undefined);
+  const message = typeof record.message === 'string' ? record.message.trim() || undefined : undefined;
+  const plain = message === undefined ? undefined : errorSentence(message);
+  const sentence = dataSentence(record.data) ?? plain;
+  const structured = plain !== message ? message : undefined;
 
   const fields: string[] = [];
   if (typeof record.code === 'number' || typeof record.code === 'string') {
     fields.push(`code=${record.code}`);
   }
-  const data = record.data;
-  if (data && typeof data === 'object' && !Array.isArray(data)) {
-    for (const [key, value] of Object.entries(data as Record<string, unknown>)) {
-      // 已经当句子用掉的那一句(`details`,或与 `message` 一字不差的那一格),再列一遍就是同一句话说两遍。
-      if (typeof value === 'string' && (key === 'details' || value.trim() === sentence)) continue;
-      if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
-        fields.push(`${key}=${value}`);
-      }
-    }
-  }
+  pushDataFields(fields, record.data, sentence);
+  return [sentence, fields.join(', '), structured].filter(Boolean).join('\n') || undefined;
+};
 
-  const payload = fields.length > 0 ? fields.join(', ') : undefined;
-  if (sentence && payload) return `${sentence}\n${payload}`;
-  return sentence ?? payload;
+/**
+ * 一段错误原文里给人读的那一句。原文多半本来就是一句话,原样交回;但有的错误把**结构化负载**当 message ——
+ * zod 的 `ZodError.message` 就是 issues 数组的多行 JSON,第一行是一个 `[`。谁只取第一行,用户就只看到一个括号
+ * (「Couldn't refresh the conversation [」)。这种原文取第一条的 `message`,有 `path` 就带上,好知道是哪一格。
+ */
+export const errorSentence = (text: string): string => {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith('[') && !trimmed.startsWith('{')) return trimmed;
+  let parsed: unknown;
+  try { parsed = JSON.parse(trimmed); } catch { return trimmed; }
+  const first: unknown = Array.isArray(parsed) ? parsed[0] : parsed;
+  if (!first || typeof first !== 'object') return trimmed;
+  const { message, path } = first as { message?: unknown; path?: unknown };
+  if (typeof message !== 'string' || !message.trim()) return trimmed;
+  return Array.isArray(path) && path.length > 0 ? `${path.join('.')}: ${message.trim()}` : message.trim();
 };
 
 /**
@@ -248,7 +265,6 @@ export const isErr = <T, E>(r: Result<T, E>): r is Err<E> => !r.success;
 // Promise<Result>, or a function returning either. Single source of truth.
 // ---------------------------------------------------------------------------
 
-// oxlint-disable-next-line typescript/no-explicit-any
 export type DataOf<R> = R extends (...args: any[]) => infer Ret
   ? DataOf<Ret>
   : R extends Promise<infer V>
@@ -257,7 +273,6 @@ export type DataOf<R> = R extends (...args: any[]) => infer Ret
       ? T
       : never;
 
-// oxlint-disable-next-line typescript/no-explicit-any
 export type ErrorOf<R> = R extends (...args: any[]) => infer Ret
   ? ErrorOf<Ret>
   : R extends Promise<infer V>
@@ -374,7 +389,6 @@ export const tryCatchAsync = async <T, E = SerializedError>(
 //   });
 // ---------------------------------------------------------------------------
 
-// oxlint-disable-next-line typescript/no-explicit-any
 export function* unwrapGen<T, E>(r: Result<T, E>): Generator<Err<E>, T, any> {
   if (r.success) return r.data;
   yield r;
@@ -382,7 +396,6 @@ export function* unwrapGen<T, E>(r: Result<T, E>): Generator<Err<E>, T, any> {
   throw new Error('unreachable');
 }
 
-// oxlint-disable-next-line typescript/no-explicit-any
 export function gen<T, E>(body: () => Generator<Err<E>, T, any>): Result<T, E> {
   const it = body();
   const step = it.next();
@@ -391,7 +404,6 @@ export function gen<T, E>(body: () => Generator<Err<E>, T, any>): Result<T, E> {
 
 export async function* unwrapGenAsync<T, E>(
   r: Result<T, E> | Promise<Result<T, E>>
-  // oxlint-disable-next-line typescript/no-explicit-any
 ): AsyncGenerator<Err<E>, T, any> {
   const awaited = await r;
   if (awaited.success) return awaited.data;
@@ -400,7 +412,7 @@ export async function* unwrapGenAsync<T, E>(
 }
 
 export async function genAsync<T, E>(
-  body: () => AsyncGenerator<Err<E>, T, any> // oxlint-disable-line typescript/no-explicit-any
+  body: () => AsyncGenerator<Err<E>, T, any>
 ): Promise<Result<T, E>> {
   const it = body();
   const step = await it.next();

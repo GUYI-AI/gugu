@@ -5,7 +5,7 @@ import type {
   ManagedInstallDirs,
 } from '@gugu/session-core/deps/runtime';
 import type { Platform } from '@gugu/session-core/deps';
-import { resolveLocalAgentSpawnEnv } from '@main/core/agents/agent-run-context';
+import { resolveLocalAgentSpawnEnv } from '@main/core/agents/agent-spawn-env';
 import { hostDependencyStore } from './host-dependency-store';
 import {
   managedAgentBinDir,
@@ -57,14 +57,16 @@ export async function buildHostDependencyLedgerSnapshot(
   const entries = await Promise.all(
     AGENT_DEPENDENCIES.map(async (descriptor) => {
       const id = descriptor.id as DependencyId;
-      const [selection, installRecord, lastCustom, probeEnv] = await Promise.all([
+      const [selection, installRecord, lastCustom, preparation] = await Promise.all([
         hostDependencyStore.getSelection('local', id),
         hostDependencyStore.getInstallRecord('local', id),
         hostDependencyStore.getLastCustom('local', id),
-        // 伴随程序按属主那一家的环境探(#6335)。
-        resolveLocalAgentSpawnEnv(descriptor.ownerId ?? id),
+        resolveLocalAgentSpawnEnv(id, 'version-probe').then(
+          (probeEnv) => ({ probeEnv }),
+          (error: unknown) => ({ probeError: `${id}: ${error instanceof Error ? error.message : String(error)}` }),
+        ),
       ]);
-      return { id, selection, installRecord, lastCustom, probeEnv };
+      return { id, selection, installRecord, lastCustom, ...preparation };
     })
   );
   return { ownedDirs: localManagedInstallDirs(platform), entries };

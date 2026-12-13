@@ -1,15 +1,24 @@
+import { PERMANENT_AUTH_CODES } from './account/authFailureCodes'
 import type { HumanAuthSession } from '@gugu/core'
 import { isAuthRetryableFetchError, type Session, type User } from '@supabase/supabase-js'
 import { hydrateIdentityAuthUser } from './auth'
-import { setRejectedAccessTokenRecovery } from './authBoundedFetch'
+import { accountKindFromMetadata } from '@/features/team/accountKind'
+import { setAccessTokenOwner } from './authBoundedFetch'
+import { createClock, READ_STEPS_MS, requests } from './connection/clock'
+import { link } from './connection/link'
+import { refreshSessionOnce } from './account/refreshSessionOnce'
 import { abortAuthSessionBoundary, keepAuthSessionBoundary, resetAuthSessionBoundary } from './authSessionLoss'
 import { publishRendererSession } from './sessionPublication'
+import { refreshSshMachines } from './sshLinkChannel'
 import { MAIN_AUTH_STORAGE_KEY, mainAuthSessionStorage, supabase } from './supabase'
-import { phoneHostAuthAvailable, phoneHostGetSession, phoneHostRefreshSession, phoneHostRestoreSession, phoneHostSignOut, setPhoneHostAuthHandoffBarrier } from './phoneHostAuth'
+import { phoneHostAuthAvailable, phoneHostGetSession, phoneHostRefreshSession, phoneHostRestoreSession, phoneHostSignOut, setPhoneHostAuthHandoffBarrier, forgetClosedPhoneHostSession } from './phoneHostAuth'
 import { platform } from '../platform'
+import { closedPhoneOwnerQuiesceEntry } from '../platform/mobileRuntimeRegistry'
 import type { AuthUser } from '../store/auth'
+import { ingestMessages } from './messageIngest'
 
-export type SessionCoordinatorStatus = 'boot-restoring' | 'authenticated' | 'degraded' | 'anonymous' | 'expired'
+import type { SessionCoordinatorStatus } from './sessionCoordinatorStatus'
+export type { SessionCoordinatorStatus } from './sessionCoordinatorStatus'
 export type SessionCoordinatorSnapshot = { status: SessionCoordinatorStatus; session: Session | null; user: AuthUser | null; error: Error | null }
 export interface SessionCoordinatorDeps {
   getSession: () => Promise<{ data: { session: Session | null }; error: unknown }>
@@ -17,21 +26,30 @@ export interface SessionCoordinatorDeps {
   refreshSession: (session: { refresh_token: string }) => Promise<{ data: { session: Session | null }; error: unknown }>
   restoreSession: (session: { access_token: string; refresh_token: string }) => Promise<{ data: { session: Session | null }; error: unknown }>
   onAuthStateChange: (listener: (event: string, session: Session | null) => void) => { data: { subscription: { unsubscribe: () => void } } }
+  prepareSignOut?: () => Promise<void>
+  prepareIdentityMigration?: (ownerId: string) => Promise<void>
+  finishIdentityMigration?: (ownerId: string) => Promise<void>
   signOut: () => Promise<{ error: unknown; signedOutSession?: Session }>
   hydrateUser: (user: User, signal: AbortSignal) => Promise<AuthUser | null>
   publishSession: (event: string, session: Session | null) => void
   writeMirror: (session: Session) => Promise<void>
   clearMirror: (reason: 'signed-out' | 'lost') => Promise<void>
+  /** Reads the persisted session into getPersistedSessionState (native storage is async). Local only, no network. */
+  loadPersistedSession: () => Promise<unknown>
   getPersistedSessionState: () => { bootCandidate: Session | null; warning: Error | null }
   commitPersistedSession: (session: Session, signal: AbortSignal) => Promise<void>
   clearPersistedSession: (session: Session, signal: AbortSignal) => Promise<void>
-  subscribeAppForeground: (listener: () => void, onError: (error: unknown) => void) => () => void
+  clearClosedAccountCache?: (ownerId: string) => Promise<void>
+  clearClosedOwnerMemory?: (ownerId: string) => void
+  /** The link is up again (lib/connection): the sign-in may have expired meanwhile. */
+  subscribeResume: (listener: () => void) => () => void
 }
 
-type RetryPurpose = 'restore' | 'validate' | 'refresh' | 'recovery' | 'terminal-storage' | 'mirror'
+/** What fails on the network is retried on the clock every request has; the device's own storage on one of its own, whatever the link. */
+const NETWORK_RETRIES = ['restore', 'validate', 'refresh', 'recovery'] as const
+type RetryPurpose = typeof NETWORK_RETRIES[number] | 'terminal-storage' | 'mirror'
 type Work = { generation: number; userId?: string; accessToken?: string; refreshToken?: string }
 type TerminalPlan = { generation: number; session: Session | null; status: 'anonymous' | 'expired'; event: string }
-const RETRY_DELAYS_MS = [1_000, 2_000, 5_000, 10_000, 30_000]
 const PROFILE_TIMEOUT_MS = 15_000
 // @@@3916 「一次 auth 操作最多等多久」由**我们自己**命名并拥有。
 //
@@ -43,10 +61,6 @@ const PROFILE_TIMEOUT_MS = 15_000
 //     #3916 的未捕获异常随之消失。
 // 也就是说:**每个持锁方都被我们自己的预算兜住,所以「取锁不设超时」是由构造保证安全的,不是靠运气。**
 const AUTH_CALL_TIMEOUT_MS = 15_000
-// 启动是**另一件事**,不该跟一般 auth 调用共用一个数:此刻我们手上已经有 boot candidate 可以渲染,
-// 多等一秒买不到任何东西,只会让用户多盯一秒转圈。所以启动的预算显著更短,且理由写在这里 ——
-// ❌ 它不是「随手挑的 5 秒」,是「等下去没有收益」这句话的数值形式。
-const BOOT_RESTORE_TIMEOUT_MS = 5_000
 
 class AuthCallTimeoutError extends Error {
   override name = 'AuthCallTimeoutError'
@@ -62,13 +76,11 @@ function withAuthBudget<T>(label: string, work: Promise<T>, ms = AUTH_CALL_TIMEO
   return Promise.race([work, budget]).finally(() => { if (timer !== undefined) clearTimeout(timer) })
 }
 // @@@refresh-outside-sdk-margin (#6723) — auth-js(2.103.0 的 EXPIRY_MARGIN_MS)每次加载会话时,只要离到期
-// 不足 90s 就自己刷新;它的 refreshSession 也先加载会话再刷,落在这 90s 里的一次续期就会变成两次请求
+// 不足 90s 就自己刷新;这时 SDK 的 getSession / setSession 会和协调器的续期各发一次请求
 // (第二次拿同一个旧 refresh token,服务端只当重放)。协调器因此必须在 SDK 这道边界**之前**续期:
-// 它排程的那一刻,SDK 看到的会话永远还没进边界,刷新只由协调器这一次发出。数据请求不经 SDK 会话,见 supabase.ts。
+// 它排程的那一刻,SDK 看到的会话永远还没进边界,刷新只由协调器发出(@@@one-refresh-request)。数据请求不经 SDK 会话,见 supabase.ts。
 const AUTH_JS_EXPIRY_MARGIN_MS = 90_000
-export const REFRESH_EARLY_MS = AUTH_JS_EXPIRY_MARGIN_MS + 30_000
-const PERMANENT_AUTH_CODES = new Set(['session_not_found', 'session_expired', 'refresh_token_not_found',
-  'refresh_token_already_used', 'user_not_found', 'user_banned'])
+const REFRESH_EARLY_MS = AUTH_JS_EXPIRY_MARGIN_MS + 30_000
 
 // 服务端不认这张通行证(签名章换了、被提前作废)。它不是「会话没了」—— 刷新凭证照样能换新证 ——
 // 也不是「暂时失败」:拿同一张证重试永远不会好(#6338:换章后在线用户卡满一小时、重启也不好)。
@@ -94,8 +106,15 @@ function isPermanentAuthError(value: unknown): boolean {
 }
 function userFromSession(session: Session): AuthUser {
   const user = session.user
-  return { id: user.id, email: user.email ?? '', nickname: '', identityPending: true }
+  return { id: user.id, email: user.email ?? '', nickname: '', identityPending: true, accountKind: accountKindFromMetadata(user.app_metadata) }
 }
+/** The same person in the same identity generation and account kind: who they are, as read, carries over. */
+function sameIdentity(current: SessionCoordinatorSnapshot, next: Session): boolean {
+  return current.user?.id === next.user.id
+    && (current.session?.user.app_metadata?.gugu_identity_generation ?? 0) === (next.user.app_metadata?.gugu_identity_generation ?? 0)
+    && (current.session?.user.app_metadata?.gugu_account_kind ?? 'personal') === (next.user.app_metadata?.gugu_account_kind ?? 'personal')
+}
+function expired(session: Session): boolean { return (session.expires_at ?? Infinity) * 1_000 <= Date.now() }
 function sessionWork(generation: number, session: Session): Work {
   return { generation, userId: session.user.id, accessToken: session.access_token, refreshToken: session.refresh_token }
 }
@@ -103,15 +122,30 @@ function sessionWork(generation: number, session: Session): Work {
 export class SessionCoordinator {
   private snapshot: SessionCoordinatorSnapshot = { status: 'boot-restoring', session: null, user: null, error: null }
   private readonly listeners = new Set<() => void>()
-  private readonly retries = new Map<RetryPurpose, { attempt: number; timer: ReturnType<typeof setTimeout> | null }>()
+  private readonly local = createClock(() => true)
   private subscription: { unsubscribe: () => void } | null = null
-  private foregroundUnsubscribe: (() => void) | null = null
+  private resumeUnsubscribe: (() => void) | null = null
   private refreshTimer: ReturnType<typeof setTimeout> | null = null
   private readonly recoveredAccessTokens = new Set<string>()
-  private refreshFlight: Promise<void> | null = null
+  /**
+   * Reads of who I am, numbered as they start: only the latest may land, fail or retry (an earlier one answering late
+   * neither shows its answer nor settles the latest one's retry). Someone else signed in, or nobody, moves the number on.
+   */
+  private identityReads = 0
+  /**
+   * Fields of who I am saved here, numbered in order (`saves`). A read answers with what the server held when it fetched
+   * each field: a field saved after that stays on top of its answer, one saved before is in it (a later edit elsewhere wins).
+   */
+  private saves = 0
+  private savedFields: Array<{ save: number; fields: Partial<AuthUser> }> = []
+  private refreshFlight: { accessToken: string; settled: Promise<void> } | null = null
+  /** A session being stored before it is handed out (acceptSession); the last one started hands out the sign-in. */
+  private accepting: Promise<void> | null = null
   private validationFlight: { kind: 'automatic' | 'automatic-with-trailing-foreground' | 'foreground'; work: Work; promise: Promise<void> } | null = null
   private recoveryFlight: Promise<void> | null = null
-  private restoring = false
+  /** The restore in flight; `accessToken` is the candidate it shows, once one is shown. Cleared with the generation. */
+  private restoreFlight: { accessToken: string | null; settled: Promise<void> } | null = null
+  private get restoring(): boolean { return this.restoreFlight !== null }
   private terminalFlight: Promise<boolean> | null = null
   private generationAbort = new AbortController()
   private generation = 0
@@ -142,14 +176,20 @@ export class SessionCoordinator {
         if (this.active) this.degrade(errorOf(error, 'Auth state reconciliation failed'))
       })
     }).data.subscription
-    this.foregroundUnsubscribe = this.deps.subscribeAppForeground(
-      () => { void this.reconcileForeground() },
-      (error) => { if (this.active) this.degrade(errorOf(error, 'App foreground subscription failed')) },
-    )
+    this.resumeUnsubscribe = this.deps.subscribeResume(() => { void this.reconcileResume() })
     void this.restore()
     return () => this.stop()
   }
-  updateUser = (user: AuthUser): void => { if (this.snapshot.session?.user.id === user.id) this.setSnapshot({ ...this.snapshot, user }) }
+  /**
+   * These fields of `userId` were saved. They go onto who I am now (❌ a copy taken before the save was awaited: it can be
+   * the placeholder of a profile that has landed since), and stay on top of a read that fetched them before the save.
+   */
+  updateUser = (userId: string, fields: Partial<AuthUser>): void => {
+    const user = this.snapshot.user
+    if (this.snapshot.session?.user.id !== userId || user?.id !== userId) return
+    this.savedFields.push({ save: ++this.saves, fields })
+    this.setSnapshot({ ...this.snapshot, user: { ...user, ...fields } })
+  }
   getAccessToken(): string | null { return this.snapshot.session?.access_token ?? null }
   /**
    * #5025 「还不知道是谁」与「没人登录」必须是两个答案。
@@ -198,13 +238,73 @@ export class SessionCoordinator {
     return this.acceptSession('SIGNED_IN', session, true)
   }
 
+  /** An in-place identity switch keeps the human owner while changing every
+   * server capability. Hold 401 recovery until the fresh official session lands. */
+  async migrateIdentity(run: (actorId: string) => Promise<Session>): Promise<void> {
+    const original = this.snapshot.session
+    if (!this.active || !original) throw new Error('Identity migration requires a signed-in owner')
+    const attempt = this.beginInteractiveLogin(), release = this.beginAuthHandoff()
+    try {
+      await this.deps.prepareIdentityMigration?.(original.user.id)
+      const session = await run(original.user.id)
+      if (session.user.id !== original.user.id) throw new Error('Identity migration owner changed')
+      await this.acceptInteractiveSession(attempt, session)
+    } finally {
+      try { await this.deps.finishIdentityMigration?.(original.user.id) } finally { release() }
+    }
+  }
+
   logout(): Promise<{ success: boolean }> {
     const release = this.beginAuthHandoff()
     return this.performLogout().finally(release)
   }
+  /** Called only after native V2 reports original-owner local-complete.
+   * Native already retired Auth and its mirror. This clears renderer custody
+   * without another live-auth sign-out, native preparation or generic mirror clear.
+   */
+  async finalizeClosedOwner(ownerId: string): Promise<void> {
+    const fail = () => Object.assign(new Error('Account changed during account closure cleanup'), { code: 'wrong_local_owner' })
+    const sameOwner = () => {
+      const owner = this.snapshot.session?.user.id
+      if (owner && owner !== ownerId) throw fail()
+    }
+    sameOwner()
+    const release = this.beginAuthHandoff()
+    try {
+      await this.deps.loadPersistedSession()
+      sameOwner()
+      const persisted = this.deps.getPersistedSessionState().bootCandidate
+      if (persisted && persisted.user.id !== ownerId) throw fail()
+      const original = this.snapshot.session ?? persisted
+      this.interactiveAttempt += 1
+      const generation = this.nextGeneration()
+      const requireCurrent = () => { sameOwner(); if (!this.generationIsCurrent(generation)) throw fail() }
+      // Cancel queued old-owner publication. A later login owns a new generation.
+      this.mirrorVersion += 1
+      abortAuthSessionBoundary()
+      this.deps.clearClosedOwnerMemory?.(ownerId)
+      await this.mirrorTail.catch(() => undefined)
+      requireCurrent()
+      await this.deps.clearClosedAccountCache?.(ownerId)
+      requireCurrent()
+      if (original) await this.deps.clearPersistedSession(original, this.generationAbort.signal)
+      requireCurrent()
+      await ingestMessages(ownerId, 'clear')
+      requireCurrent()
+      const warning = this.deps.getPersistedSessionState().warning
+      if (warning) throw Object.assign(new Error('Account closure storage cleanup is pending', { cause: warning }), { code: 'closure_storage_unavailable' })
+      abortAuthSessionBoundary()
+      this.deps.publishSession('ACCOUNT_CLOSED', null)
+      this.setSnapshot({ status: 'anonymous', session: null, user: null, error: null })
+    } finally { release() }
+  }
   private async performLogout(): Promise<{ success: boolean }> {
     const session = this.snapshot.session
     if (!session) return { success: true }
+    if (this.deps.prepareSignOut) {
+      await this.deps.prepareSignOut()
+      if (this.snapshot.session !== session) return { success: false }
+    }
     const work = sessionWork(this.nextGeneration(), session)
     this.logoutWork = work
     abortAuthSessionBoundary()
@@ -233,6 +333,7 @@ export class SessionCoordinator {
       throw errorOf(error, 'Logout failed')
     }
     if (signedOutSession && signedOutSession.user.id !== session.user.id) throw new Error('Signed out session owner changed')
+    await ingestMessages(session.user.id, 'clear')
     if (!await this.transitionWithoutSession('anonymous', 'SIGNED_OUT', signedOutSession ?? session))
       throw this.snapshot.error ?? new Error('Logout cleanup failed')
     return { success: true }
@@ -244,32 +345,80 @@ export class SessionCoordinator {
    * 就直接交出当前证,不再换第二次。`validate` 用于启动验证路径:换证后按新证把身份补齐。
    */
   async recoverRejectedAccessToken(rejected: string, validate = false): Promise<string | null> {
-    // 只替同一个人换证:请求发出后换了账号,A 的请求绝不能带着 B 的证重发。refresh 要一次网络往返,
-    // 期间可能换号,所以换证前后各核一次。
-    const owner = subjectOf(rejected)
+    // 只替同一个人换证:请求发出后换了账号,A 的请求绝不能带着 B 的证重发。
     const current = this.snapshot.session
-    if (!current || !owner || current.user.id !== owner) return null
+    if (!current || current.user.id !== subjectOf(rejected)) return null
     if (current.access_token !== rejected) return current.access_token
     // 刚换来的证又被拒:再换也不会好(比如服务端时钟/签名配置本身错了),交回常规的降级重试,别换证风暴。
     if (this.recoveredAccessTokens.has(rejected)) return null
-    // 上一次刷新失败、重试已经排上(退避中):被拒的请求不另起一次 —— 刷新吃 429 时那会变成每个数据请求刷一次,
-    // 绕过 1/2/5/10/30 s 的退避(#6723 的风暴)。交回原响应,等协调器自己的重试。
-    if (this.retries.get('refresh')?.timer) return null
-    await this.refresh()
-    const next = this.snapshot.session
-    if (!next || next.user.id !== owner || next.access_token === rejected) return null
-    this.recoveredAccessTokens.add(next.access_token)
-    if (validate) await this.validateSession(next, this.generation)
-    return next.access_token
+    const next = await this.renewedFrom(rejected, true)
+    if (next === null) return null
+    this.recoveredAccessTokens.add(next)
+    if (validate && this.snapshot.session) await this.validateSession(this.snapshot.session, this.generation)
+    return next
+  }
+
+  /**
+   * @@@credential-first (SPEC 2.2「凭证有效(过期先换)→ 读」) — the pass a data request goes out with. One being renewed
+   * (the start's restore, a refresh, the new one still being stored) or known expired waits for that renewal and goes
+   * with the new pass, in the order it came; null: it could not be renewed now (the request fails, ❌ goes refused).
+   * A pass that is not the current sign-in's is no business of this one and goes as it is.
+   */
+  async usableAccessToken(sent: string): Promise<string | null> {
+    const current = this.snapshot.session
+    if (!current || current.user.id !== subjectOf(sent)) return sent
+    if (current.access_token !== sent) return current.access_token
+    const renewing = this.restoreFlight?.accessToken === sent || this.refreshFlight?.accessToken === sent
+    if (!renewing && !expired(current)) return sent
+    return this.renewedFrom(sent, false)
+  }
+
+  /**
+   * This sign-in's pass after the one renewal of `sent` (joined if it is out, started if not); null if there is none now.
+   * `refused`: the server refused `sent`, so it is spent even if this machine's clock says it is live.
+   */
+  private async renewedFrom(sent: string, refused: boolean): Promise<string | null> {
+    const owner = subjectOf(sent)
+    // The flight joined may end with this very pass: the start's restore handing back the stored session as it is. A live
+    // one nobody refused goes as it is; a refused or expired one gets the next turn, a refresh of its own. ❌ Refresh a
+    // live pass: that is one more /token, and its acceptance drops the start's identity read in flight (my name stayed
+    // empty in my menu).
+    for (let turn = 0; turn < 2; turn += 1) {
+      // 上一次刷新(或启动恢复)失败、重试已经排上(退避中):不另起一次 —— 刷新吃 429 时那会变成每个数据请求刷一次,
+      // 绕过 1/2/5/10/30 s 的退避(#6723 的风暴)。等协调器自己的重试。
+      if (requests.waiting('auth refresh') || requests.waiting('auth restore')) return null
+      await this.refresh()
+      // The new session may be handed out by another acceptance than this refresh's own (auth-js says TOKEN_REFRESHED
+      // of the same call, and the later acceptance supersedes the earlier): the renewal is over when the last one is.
+      while (this.accepting) await this.accepting
+      // refresh 要一次网络往返,期间可能换号:换证后再核一次是不是同一个人。
+      const next = this.snapshot.session
+      if (!next || next.user.id !== owner) return null
+      if (next.access_token !== sent) return next.access_token
+      if (!refused && !expired(next)) return sent
+    }
+    return null
   }
 
   refresh(): Promise<void> {
-    if (this.refreshFlight) return this.refreshFlight
     const session = this.snapshot.session
     if (!session) return Promise.resolve()
+    // @@@boot-candidate-first 启动外壳那张候选证的恢复还在飞:getSession 正在换新它。前台对账、被拒的请求
+    // 再起一次 refresh 会拿同一个旧 refresh token 再换一次(实测:恢复落地的同一刻又发一次),撞上服务端的复用检测。
+    // 等恢复落地;落地后的会话由调用方重新读。
+    if (this.restoreFlight?.accessToken === session.access_token) return this.restoreFlight.settled
+    if (this.refreshFlight?.accessToken === session.access_token) return this.refreshFlight.settled
     const release = this.beginAuthHandoff()
     const work = sessionWork(this.generation, session)
-    const flight = withAuthBudget('refreshSession', this.deps.refreshSession({ refresh_token: session.refresh_token })).then(async ({ data, error }) => {
+    // @@@one-refresh-call 这次续期的 flight 跟随**底层那一次真实调用**直到它落地,而不是跟随预算。
+    // 预算从来不取消调用(@@@4395);以前超出预算就丢下它、退避后再发一次,而 iOS 挂起时调用冻在半路,
+    // 每次重试都在 phone auth 门后面再排一个,回前台一起落地:实测挂起一小时排了 20 个,42 次 /token 打到 429,
+    // 新票要等协调器约 17s 后的下一次重试才被采纳。重试从来等不到更早的结果,所以超出预算只 degrade(让界面知道),
+    // 不再重试;被拒的请求和前台对账照常加入这一个 flight。调用真的失败时仍走 authCallFailed 的退避。
+    const budget = setTimeout(() => {
+      if (this.workIsCurrent(work)) this.degrade(new AuthCallTimeoutError('refreshSession', AUTH_CALL_TIMEOUT_MS))
+    }, AUTH_CALL_TIMEOUT_MS)
+    const flight = this.deps.refreshSession({ refresh_token: session.refresh_token }).then(async ({ data, error }) => {
       if (!this.workIsCurrent(work)) return
       if (error || !data.session) { await this.authCallFailed(error, 'Session refresh failed', session, 'REFRESH_EXPIRED', 'refresh', work, () => this.refresh()); return }
       if (data.session.user.id !== session.user.id) { await this.transitionWithoutSession('expired', 'REFRESH_OWNER_DRIFT', session); return }
@@ -278,19 +427,48 @@ export class SessionCoordinator {
       if (!this.workIsCurrent(work)) return
       this.degrade(errorOf(error, 'Session refresh failed'))
       this.scheduleRetry('refresh', work, () => this.refresh())
-    })
-    this.refreshFlight = flight
-    const clear = () => { release(); if (this.refreshFlight === flight) this.refreshFlight = null }
+    }).finally(() => clearTimeout(budget))
+    const own = { accessToken: session.access_token, settled: flight }
+    this.refreshFlight = own
+    const clear = () => { release(); if (this.refreshFlight === own) this.refreshFlight = null }
     void flight.then(clear, clear)
     return flight
   }
 
+  /**
+   * @@@boot-candidate-first 启动先画「上一次是谁」,网络在后面跑。
+   *
+   * boot candidate 是本地持久化里同步可读的上一份会话。本地 IM 仓库、本地列表只需要它的 userId,
+   * 不需要一张有效的通行证。所以先把它作为降级的已登录外壳发布出去,再去 getSession(令牌过期时它要联网刷新)。
+   * ❌ 不再给启动单设一个更短的预算:有外壳可画之后,等待不再挡住任何人,刷新只受一般 auth 预算约束;
+   * 短预算只会把一次慢但成功的刷新丢掉、拿同一个旧 refresh token 再刷(T2:连发 5 次,次次 200)。
+   * 外壳期间的数据请求带着候选的通行证:过期就被服务端 401,由 recoverRejectedAccessToken 等这次恢复落地再重发,
+   * 恢复失败就原样失败 —— ❌ 不会用 anon 身份打出去。永久错误照旧转 expired、落登录页(#7172)。
+   */
   private async restore(generation = this.nextGeneration()): Promise<void> {
-    const release = this.beginAuthHandoff()
-    this.restoring = true
+    const handoff = this.beginAuthHandoff()
+    let settle!: () => void
+    const settled = new Promise<void>((resolve) => { settle = resolve })
+    const flight: { accessToken: string | null; settled: Promise<void> } = { accessToken: null, settled }
+    this.restoreFlight = flight
+    // 恢复的结果一落地(发布了新会话,或失败转入重试/过期)就放行等它的请求;❌ 不跟 generation 走,
+    // 因为发布新会话本身就会换代,而换代之前那一小段请求仍然拿着候选证。
+    const release = () => {
+      if (this.restoreFlight === flight) this.restoreFlight = null
+      settle(); handoff()
+    }
     try {
-      const { data, error } = await withAuthBudget('getSession', this.deps.getSession(), BOOT_RESTORE_TIMEOUT_MS)
-        .finally(() => { this.restoring = false })
+      await this.deps.loadPersistedSession()
+      if (!this.generationIsCurrent(generation)) return
+      const candidate = this.deps.getPersistedSessionState().bootCandidate
+      if (candidate && this.snapshot.session?.user.id !== candidate.user.id) {
+        resetAuthSessionBoundary()
+        this.deps.publishSession('BOOT_CANDIDATE', candidate)
+        this.setSnapshot({ status: 'degraded', session: candidate, user: userFromSession(candidate), error: null })
+      }
+      const shown = this.snapshot.session
+      if (shown) flight.accessToken = shown.access_token
+      const { data, error } = await withAuthBudget('getSession', this.deps.getSession())
       if (!this.generationIsCurrent(generation)) return
       if (error) { await this.restoreFailed(error, generation); return }
       if (data.session) await this.acceptSession('INITIAL_SESSION', data.session, true, { generation }, release)
@@ -303,9 +481,6 @@ export class SessionCoordinator {
   }
   private restoreFailed(error: unknown, generation: number): Promise<void> {
     const session = this.deps.getPersistedSessionState().bootCandidate
-    // 候选只在要重试时才当已登录外壳亮出来。永久错误先亮一下再登出,已登录界面会挂上一瞬,
-    // 它刚发出的请求被登出中断,在登录页上报「Could not restore the opening task」(#7172 A/B 实测)。
-    if (session && !isPermanentAuthError(error)) this.snapshot = { ...this.snapshot, session, user: userFromSession(session) }
     return this.authCallFailed(error, 'Session restore failed', session, 'RESTORE_EXPIRED', 'restore', { generation }, () => this.restore(generation))
   }
   /**
@@ -339,6 +514,7 @@ export class SessionCoordinator {
     // @@@4395 我们自己发起、只是超出了预算的 signOut 落地时也会发这条。用户本来就要求登出,
     // 这是**预期内**的终态 —— 干净地转 anonymous,❌ 不要当成意外签出去做恢复(那会重交已失败的凭证)。
     if (this.signOutRequested && this.signOutRequested.generation === this.generation) {
+      await ingestMessages(this.snapshot.session.user.id, 'clear')
       await this.transitionWithoutSession('anonymous', 'SIGNED_OUT', this.snapshot.session)
       return
     }
@@ -349,13 +525,15 @@ export class SessionCoordinator {
   private async acceptSession(event: string, session: Session, validate: boolean, expected?: Work, onPublished?: () => void): Promise<void> {
     if (!this.active || (expected && !this.workIsCurrent(expected, false))) { onPublished?.(); return }
     const release = this.beginAuthHandoff()
-    const generation = this.nextGeneration()
+    const generation = this.nextGeneration(sameIdentity(this.snapshot, session))
     const work = sessionWork(generation, session)
+    let accepted!: () => void
+    const accepting = this.accepting = new Promise<void>((resolve) => { accepted = resolve })
     try {
       try { await this.deps.commitPersistedSession(session, this.generationAbort.signal) }
       catch (error) { if (this.generationIsCurrent(generation)) this.degrade(errorOf(error, 'Session persistence failed')); throw error }
       if (!this.generationIsCurrent(generation)) return
-      const previous = this.snapshot.user?.id === session.user.id ? this.snapshot.user : null
+      const previous = sameIdentity(this.snapshot, session) ? this.snapshot.user : null
       // #7408 Same-owner refresh keeps the generation boundary of existing data requests.
       if (previous) keepAuthSessionBoundary()
       else resetAuthSessionBoundary()
@@ -363,7 +541,7 @@ export class SessionCoordinator {
       const warning = this.deps.getPersistedSessionState().warning
       this.setSnapshot({ status: warning ? 'degraded' : 'authenticated', session, user: previous ?? userFromSession(session), error: warning })
       this.scheduleRefresh(session)
-    } finally { release(); onPublished?.() }
+    } finally { release(); onPublished?.(); accepted(); if (this.accepting === accepting) this.accepting = null }
     await this.setMirrorDesired(session, work)
     if (validate) await this.validateSession(session, generation)
   }
@@ -375,7 +553,7 @@ export class SessionCoordinator {
       if (foreground && current.kind === 'automatic') {
         const run = () => {
           if (this.validationFlight !== current || !this.workIsCurrent(work)
-            || this.logoutWork || this.terminalFlight || this.retries.has('terminal-storage')) return
+            || this.logoutWork || this.terminalFlight || this.local.waiting('auth terminal-storage')) return
           this.resetRetry('validate')
           return this.runValidation(session, work)
         }
@@ -394,34 +572,76 @@ export class SessionCoordinator {
     void promise.then(clear, clear)
     return promise
   }
+  /**
+   * @@@identity-read-is-the-person's — who I am belongs to the person, not to the pass the read went out with: a renewal of
+   * the same person's pass (a new generation) does not drop it (❌ my name stayed empty in my menu for the whole run). The
+   * read lands on the current session; only someone else signed in, or nobody, ends it. A pass renewed meanwhile makes the
+   * old pass's refusal moot: the read goes again on the validate clock with the current one (❌ recover the old pass).
+   * Only the latest read (`identityReads`) acts on its answer, whichever answers first; fields saved after it went out stay.
+   */
   private async runValidation(session: Session, work: Work): Promise<void> {
+    const own = () => this.workIsCurrent(work)
+    const read = ++this.identityReads
+    /** The account email comes with the identity check (getUser); the profile with the lookup after it (hydrateUser). */
+    const checked = this.saves
+    /** The session to land on while this is still the latest read of the same person signed in; null otherwise. */
+    const latest = () => read === this.identityReads ? this.samePersonSignedIn(session) : null
+    const retry = (error: Error) => { this.degrade(error); this.retryIdentityRead(session) }
     try {
       const { data, error } = await this.deps.getUser(session.access_token)
-      if (!this.workIsCurrent(work)) return
+      if (!latest()) return
       if (error) {
+        if (!own()) { this.retryIdentityRead(session); return }
         if (isRejectedAccessToken(error) && await this.recoverRejectedAccessToken(session.access_token, true) !== null) return
         // 换证路径里可能已经换了会话(刷新成功后的新代验证、或换了号),旧会话的降级别盖到新会话上。
-        if (!this.workIsCurrent(work)) return
-        await this.authCallFailed(error, 'User validation failed', session, 'USER_EXPIRED', 'validate', work, () => this.validateSession(session, work.generation))
+        if (!own()) return
+        // #7172 the server no longer takes this sign-in ⇒ expired; anything else ⇒ read again on the validate clock.
+        if (isPermanentAuthError(error)) { await this.transitionWithoutSession('expired', 'USER_EXPIRED', session); return }
+        retry(errorOf(error, 'User validation failed'))
         return
       }
-      if (!data.user) { this.degrade(new Error('Auth user response was empty without an expiry code')); this.scheduleRetry('validate', work, () => this.validateSession(session, work.generation)); return }
-      if (data.user.id !== session.user.id) { await this.transitionWithoutSession('expired', 'USER_OWNER_DRIFT', session); return }
+      if (!data.user) { retry(new Error('Auth user response was empty without an expiry code')); return }
+      if (data.user.id !== session.user.id) { await this.transitionWithoutSession('expired', 'USER_OWNER_DRIFT', this.snapshot.session); return }
+      const looked = this.saves
       const user = await this.deps.hydrateUser(data.user, AbortSignal.timeout(PROFILE_TIMEOUT_MS))
-      if (!this.workIsCurrent(work)) return
-      if (!user) { this.degrade(new Error('Canonical identity profile is unavailable')); this.scheduleRetry('validate', work, () => this.validateSession(session, work.generation)); return }
+      const current = latest()
+      if (!current) return
+      if (!user) { retry(new Error('Canonical identity profile is unavailable')); return }
       this.resetRetry('validate')
-      this.setSnapshot({ status: this.deps.getPersistedSessionState().warning ? 'degraded' : 'authenticated', session, user, error: this.deps.getPersistedSessionState().warning })
+      // A field saved after this read fetched it stays on top of the answer; one saved before is in the answer.
+      const landed: AuthUser = { ...user }
+      for (const { save, fields } of this.savedFields) {
+        for (const [key, value] of Object.entries(fields) as Array<[keyof AuthUser, never]>) {
+          if (save > (key === 'email' ? checked : looked)) landed[key] = value
+        }
+      }
+      this.savedFields = this.savedFields.filter(({ save }) => save > checked)
+      this.setSnapshot({ status: this.deps.getPersistedSessionState().warning ? 'degraded' : 'authenticated', session: current, user: landed, error: this.deps.getPersistedSessionState().warning })
     } catch (error) {
-      if (!this.workIsCurrent(work)) return
-      this.degrade(errorOf(error, 'User hydration failed'))
-      this.scheduleRetry('validate', work, () => this.validateSession(session, work.generation))
+      if (!latest()) return
+      retry(errorOf(error, 'User hydration failed'))
     }
   }
+  /** The session now signed in when it is the same person as `session` (its pass may have been renewed); null otherwise. */
+  private samePersonSignedIn(session: Session): Session | null {
+    const current = this.snapshot.session
+    return this.active && current && sameIdentity(this.snapshot, session) ? current : null
+  }
+  /**
+   * Reads who I am again on the validate clock, with the pass signed in when it is due (the same person's, renewed or not).
+   * One key: a failure while one waits swaps in its read and keeps the turn (connection/clock.ts `failed`), so two never run.
+   */
+  private retryIdentityRead(session: Session): void {
+    requests.failed('auth validate', () => {
+      const current = this.samePersonSignedIn(session)
+      if (current) void this.validateSession(current, this.generation)
+    })
+  }
 
-  private reconcileForeground(): Promise<void> {
+  /** The link is up again: an expiring session refreshes now, whatever backoff its last failure set. */
+  private reconcileResume(): Promise<void> {
     const { session } = this.snapshot
-    if (!this.active || !session || this.logoutWork || this.terminalFlight || this.retries.has('terminal-storage')) return Promise.resolve()
+    if (!this.active || !session || this.logoutWork || this.terminalFlight || this.local.waiting('auth terminal-storage')) return Promise.resolve()
     const refreshDue = session.expires_at && session.expires_at * 1_000 - Date.now() <= REFRESH_EARLY_MS
     return refreshDue ? this.refresh() : this.validateSession(session, this.generation, true)
   }
@@ -506,7 +726,7 @@ export class SessionCoordinator {
     catch (error) {
       if (!session && drainAfterStop && version === this.mirrorVersion) {
         this.setSnapshot({ ...this.snapshot, error: new Error('Session mirror cleanup pending', { cause: error }) })
-        const delay = RETRY_DELAYS_MS[Math.min(attempt, RETRY_DELAYS_MS.length - 1)]
+        const delay = READ_STEPS_MS[Math.min(attempt, READ_STEPS_MS.length - 1)]
         setTimeout(() => {
           if (version === this.mirrorVersion) void this.setMirrorDesired(null, work, true, version, attempt + 1).catch(() => undefined)
         }, delay)
@@ -519,24 +739,19 @@ export class SessionCoordinator {
     }
   }
   private scheduleRetry(purpose: RetryPurpose, work: Work, action: () => void | Promise<unknown>): void {
-    const retry = this.retries.get(purpose) ?? { attempt: 0, timer: null }
-    if (!this.workIsCurrent(work, false) || retry.timer) return
-    const delay = RETRY_DELAYS_MS[Math.min(retry.attempt++, RETRY_DELAYS_MS.length - 1)]
-    retry.timer = setTimeout(() => {
-      retry.timer = null
-      if (this.workIsCurrent(work, false)) void action()
-    }, delay)
-    this.retries.set(purpose, retry)
+    if (!this.workIsCurrent(work, false)) return
+    this.clockOf(purpose).failed(`auth ${purpose}`, () => { if (this.workIsCurrent(work, false)) void action() })
   }
-  private resetRetry(purpose: RetryPurpose): void {
-    const retry = this.retries.get(purpose)
-    if (retry?.timer) clearTimeout(retry.timer)
-    this.retries.delete(purpose)
-  }
-  private nextGeneration(): number {
+  private clockOf(purpose: RetryPurpose) { return purpose === 'terminal-storage' || purpose === 'mirror' ? this.local : requests }
+  private resetRetry(purpose: RetryPurpose): void { this.clockOf(purpose).done(`auth ${purpose}`) }
+  /** `samePerson`: the next session is the same person's (a renewed pass); who they are is still being read (runValidation). */
+  private nextGeneration(samePerson = false): number {
     this.generationAbort.abort(); this.generationAbort = new AbortController()
-    this.generation += 1; this.terminalFlight = null; this.recoveryFlight = null; this.refreshFlight = null; this.validationFlight = null; this.restoring = false
-    this.retries.forEach(({ timer }) => { if (timer) clearTimeout(timer) }); this.retries.clear()
+    this.generation += 1; this.terminalFlight = null; this.recoveryFlight = null; this.validationFlight = null
+    this.local.clear()
+    for (const purpose of [...NETWORK_RETRIES, 'due']) if (!(samePerson && purpose === 'validate')) requests.done(`auth ${purpose}`)
+    // Someone else, or nobody: reads of who I was are over, saves with them (moved on, ❌ reset: a number could come back).
+    if (!samePerson) { this.identityReads += 1; this.savedFields = [] }
     if (this.refreshTimer) clearTimeout(this.refreshTimer); this.refreshTimer = null
     return this.generation
   }
@@ -551,14 +766,15 @@ export class SessionCoordinator {
   private scheduleRefresh(session: Session): void {
     if (!session.expires_at) return
     const delay = Math.max(1_000, session.expires_at * 1_000 - Date.now() - REFRESH_EARLY_MS)
-    this.refreshTimer = setTimeout(() => { this.refreshTimer = null; void this.refresh() }, delay)
+    // With the link down nothing is renewed: it would fail, and `subscribeResume` renews it on the way back.
+    this.refreshTimer = setTimeout(() => { this.refreshTimer = null; requests.when('auth due', () => { void this.refresh() }) }, delay)
   }
   private degrade(error: Error): void { this.setSnapshot({ ...this.snapshot, status: 'degraded', error }); console.error('[auth] session degraded', error) }
   private setSnapshot(snapshot: SessionCoordinatorSnapshot): void { this.snapshot = snapshot; this.listeners.forEach((listener) => listener()) }
   private stop(): void {
     this.active = false; this.interactiveAttempt += 1; this.nextGeneration()
     this.subscription?.unsubscribe(); this.subscription = null
-    this.foregroundUnsubscribe?.(); this.foregroundUnsubscribe = null
+    this.resumeUnsubscribe?.(); this.resumeUnsubscribe = null
   }
 }
 async function writeHostMirror(session: Session): Promise<void> {
@@ -567,36 +783,59 @@ async function writeHostMirror(session: Session): Promise<void> {
     access_token: session.access_token, refresh_token: session.refresh_token,
     refresh_owner: 'desktop', updated_at: new Date().toISOString() }
   await platform.writeHumanAuthSession(mirror)
+  // The host filters SSH mappings by this mirror's owner. Renderer auth publication is earlier than this acknowledgement.
+  await refreshSshMachines().catch(() => undefined)
+}
+async function clearHostMirror(reason: 'signed-out' | 'lost'): Promise<void> {
+  if (!platform.capabilities.localHumanAuthSession) return
+  await platform.clearHumanAuthSession(reason)
+  await refreshSshMachines().catch(() => undefined)
 }
 export const sessionCoordinator = new SessionCoordinator({
-  getSession: async () => {
-    // A live background host may need network renewal. Load its persisted boot candidate first,
-    // so a slow renewal keeps the known owner's degraded shell instead of losing their identity.
-    if (phoneHostAuthAvailable()) await mainAuthSessionStorage.storage.getItem(MAIN_AUTH_STORAGE_KEY)
-    return phoneHostGetSession(() => supabase.auth.getSession())
-  },
+  // The coordinator's own refresh: the one place a bare getSession is the point (@@@single-refresher, .eslintrc.cjs).
+  // eslint-disable-next-line no-restricted-syntax
+  getSession: () => phoneHostGetSession(() => supabase.auth.getSession()),
   getUser: (accessToken) => supabase.auth.getUser(accessToken),
   refreshSession: (session) => phoneHostRefreshSession(session.refresh_token, async () => {
-    if (!phoneHostAuthAvailable()) return supabase.auth.refreshSession(session)
+    if (!phoneHostAuthAvailable()) return refreshSessionOnce(session.refresh_token)
     // A stopped native host may have rotated the token since this renderer snapshot was published.
     const raw = await mainAuthSessionStorage.storage.getItem(MAIN_AUTH_STORAGE_KEY)
     const saved = raw ? JSON.parse(raw) as Session : null
     const current = sessionCoordinator.getSnapshot().session
     const refreshToken = saved?.user.id === current?.user.id ? saved?.refresh_token : session.refresh_token
-    return supabase.auth.refreshSession({ refresh_token: refreshToken ?? session.refresh_token })
+    return refreshSessionOnce(refreshToken ?? session.refresh_token)
   }),
   restoreSession: (session) => phoneHostRestoreSession(() => supabase.auth.setSession(session)),
   onAuthStateChange: (listener) => supabase.auth.onAuthStateChange((event, session) => listener(event, session)),
   // @@@6659 退出只吊销这一个会话 —— 不传 scope 时 supabase-js 默认 global,同账号所有设备一起被踢下线。
+  prepareSignOut: async () => {
+    if (!platform.androidNotificationSettings) return
+    const { prepareAndroidPushSignOut } = await import('../mobile/android-push/startAndroidPush')
+    await prepareAndroidPushSignOut()
+  },
+  prepareIdentityMigration: owner => platform.prepareAccountIdentityMigration?.(owner) ?? Promise.resolve(),
+  finishIdentityMigration: owner => platform.finishAccountIdentityMigration?.(owner) ?? Promise.resolve(),
   signOut: () => phoneHostSignOut(() => supabase.auth.signOut({ scope: 'local' })),
   hydrateUser: hydrateIdentityAuthUser,
   publishSession: publishRendererSession,
   writeMirror: writeHostMirror,
-  clearMirror: (reason) => platform.capabilities.localHumanAuthSession ? platform.clearHumanAuthSession(reason) : Promise.resolve(),
+  clearMirror: clearHostMirror,
+  loadPersistedSession: () => Promise.resolve(mainAuthSessionStorage.storage.getItem(MAIN_AUTH_STORAGE_KEY)),
   getPersistedSessionState: () => mainAuthSessionStorage.getState(),
   commitPersistedSession: (session, signal) => mainAuthSessionStorage.commit(session, signal),
   clearPersistedSession: (session, signal) => mainAuthSessionStorage.remove(session, signal),
-  subscribeAppForeground: (listener, onError) => platform.subscribeAppForeground(listener, onError),
+  clearClosedAccountCache: async ownerId => {
+    if (platform.kind === 'capacitor') {
+      await closedPhoneOwnerQuiesceEntry.get()(ownerId)
+    }
+    const { eraseClosedImAccount } = await import('./imRepository')
+    await eraseClosedImAccount(ownerId)
+  },
+  clearClosedOwnerMemory: forgetClosedPhoneHostSession,
+  subscribeResume: link.onUp,
 })
-setRejectedAccessTokenRecovery((rejected) => sessionCoordinator.recoverRejectedAccessToken(rejected))
+setAccessTokenOwner({
+  usable: sent => sessionCoordinator.usableAccessToken(sent),
+  rejected: rejected => sessionCoordinator.recoverRejectedAccessToken(rejected),
+})
 setPhoneHostAuthHandoffBarrier(sessionCoordinator.captureAuthHandoff)

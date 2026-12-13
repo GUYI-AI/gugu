@@ -37,7 +37,7 @@ export const NOTIFICATION_BUS_NAME = 'org.freedesktop.Notifications'
 export const PROBE_TIMEOUT_MS = 2000
 
 /** 探测结果的缓存时长 —— 通知守护进程可能中途启动或退出,所以不永久缓存。 */
-export const PROBE_CACHE_TTL_MS = 60_000
+const PROBE_CACHE_TTL_MS = 60_000
 
 const LITTLE_ENDIAN = 0x6c
 const MESSAGE_TYPE_METHOD_CALL = 1
@@ -136,7 +136,7 @@ export function encodeMethodCall(options: {
   ])
 }
 
-export type DecodedMessage = {
+type DecodedMessage = {
   type: number
   serial: number
   replySerial: number | null
@@ -276,7 +276,7 @@ export function probeBusNameHasOwner(options: {
 
     socket.on('connect', () => {
       // 协议要求先发一个 NUL 字节,再走 SASL 文本握手。
-      socket?.write(Buffer.concat([Buffer.from([0]), Buffer.from(externalAuthLine(options.uid), 'ascii')]))
+      socket.write(Buffer.concat([Buffer.from([0]), Buffer.from(externalAuthLine(options.uid), 'ascii')]))
     })
 
     socket.on('data', (chunk: Buffer) => {
@@ -294,16 +294,16 @@ export function probeBusNameHasOwner(options: {
         authorized = true
         pending = pending.subarray(lineEnd + 2)
         helloSerial = 1
-        socket?.write(Buffer.from('BEGIN\r\n', 'ascii'))
+        socket.write(Buffer.from('BEGIN\r\n', 'ascii'))
         // Hello 是规范要求的第一条消息,拿到 unique name 之后才能发别的调用。
-        socket?.write(encodeMethodCall({
+        socket.write(encodeMethodCall({
           serial: helloSerial,
           path: '/org/freedesktop/DBus',
           iface: 'org.freedesktop.DBus',
           member: 'Hello',
           destination: 'org.freedesktop.DBus',
         }))
-        socket?.write(encodeMethodCall({
+        socket.write(encodeMethodCall({
           serial: helloSerial + 1,
           path: '/org/freedesktop/DBus',
           iface: 'org.freedesktop.DBus',
@@ -342,12 +342,12 @@ export function probeBusNameHasOwner(options: {
   })
 }
 
-export type NotificationGate = {
+type NotificationGate = {
   /** 通知此刻能不能用。Linux 上先确认服务在线,其它平台直接问 Electron。 */
   usable: () => Promise<boolean>
 }
 
-export type NotificationGateDeps = {
+type NotificationGateDeps = {
   platform: NodeJS.Platform
   /** Electron 的 `Notification.isSupported`。Linux 上只在探测为真之后才会被调用。 */
   isSupported: () => boolean

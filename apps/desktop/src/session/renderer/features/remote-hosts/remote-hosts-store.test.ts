@@ -1,5 +1,9 @@
 // @vitest-environment jsdom
+import type { SshLinkFailure } from '../../../../../shared/ssh-link';
+import { remoteLinkFacts, reportedSshUpdate } from '@/lib/sshLinkOnline';
+import { machineNotice } from './machine-notice';
 import { describe, expect, it, vi } from 'vitest';
+import { runInAction } from 'mobx';
 import { installRemoteHostsBridge, type RemoteHostDevice } from '@/session/shared/remote-hosts';
 import {
   RemoteHostsStore,
@@ -7,9 +11,11 @@ import {
   dialsAfter,
   isRemoteKey,
   linkNeedsReopen,
-  machineConnectionState,
+  machineConnectionState as machineConnectionStateAt,
   remoteSessionKey,
 } from './remote-hosts-store';
+
+const machineConnectionState = (state: Parameters<typeof machineConnectionStateAt>[0]) => machineConnectionStateAt(state, null, Date.now());
 
 const device = (overrides: Partial<RemoteHostDevice> = {}): RemoteHostDevice => ({
   id: 'dev-1',
@@ -22,6 +28,29 @@ const device = (overrides: Partial<RemoteHostDevice> = {}): RemoteHostDevice => 
   ...overrides,
 });
 
+it('warns with the device when session locations cannot be read, while retaining the project inventory', async () => {
+  const ipc = await import('@renderer/lib/ipc');
+  const { appState } = await import('@renderer/lib/stores/app-state');
+  const { log } = await import('@renderer/utils/logger');
+  const failure = new Error('session directory unavailable');
+  const rpc = vi.spyOn(ipc, 'rpcOn').mockReturnValue({
+    projects: { getProjects: vi.fn(async () => []) },
+    app: { getHomeDirectory: vi.fn(async () => '/home/test') },
+    sessionTimeline: { sessionsList: vi.fn(async () => { throw failure; }) },
+  } as unknown as ReturnType<typeof ipc.rpcOn>);
+  const sync = vi.spyOn(appState.projects, 'syncMachineProjects').mockImplementation(() => {});
+  const warn = vi.spyOn(log, 'warn').mockImplementation(() => {});
+  try {
+    await new RemoteHostsStore().syncProjects('unreadable-device');
+    expect(warn).toHaveBeenCalledWith('[machines] 读那台机器的会话列表失败', {
+      deviceId: 'unreadable-device', error: String(failure),
+    });
+    expect(sync).toHaveBeenCalledWith('unreadable-device', []);
+  } finally {
+    rpc.mockRestore(); sync.mockRestore(); warn.mockRestore();
+  }
+});
+
 describe('machine picker projection', () => {
   it('shares one representative per remote machine while preserving configuration routes and following removals', () => {
     const store = new RemoteHostsStore();
@@ -31,7 +60,7 @@ describe('machine picker projection', () => {
       device({ id: 'active', machineId: 'remote', label: 'Current install', directTerminal: false }),
       device({ id: 'local-other-version', machineId: 'local', directTerminal: false }),
       device({ id: 'local-current', machineId: 'local', isCurrentMachine: true, isOnline: false, directTerminal: false }),
-      device({ id: 'assistant', machineId: 'home', assistantHome: true, directTerminal: false }),
+      device({ id: 'assistant', machineId: 'home', cloudComputerHost: true, directTerminal: false }),
       device({ id: 'other', machineId: 'different-hardware', label: 'Current install', directTerminal: false }),
     ];
     const listeners = new Set<() => void>();
@@ -41,20 +70,20 @@ describe('machine picker projection', () => {
       pickFolder: async () => null,
     } as never);
     try {
-      expect(store.pickableMachineIds()).toEqual(['active', 'other']);
+      expect(store.pickableMachineIds('en')).toEqual(['active', 'other']);
       expect([...store.hosts.keys()]).toEqual(listed.map(device => device.id));
       expect(store.device('old')?.label).toBe('Previous install');
 
       listed = listed.filter(device => device.id !== 'old');
       listeners.forEach(listener => listener());
-      expect(store.pickableMachineIds()).toEqual(['active', 'other']);
+      expect(store.pickableMachineIds('en')).toEqual(['active', 'other']);
       expect(store.device('old')).toBeNull();
 
       listed = listed.filter(device => device.id !== 'active');
       listeners.forEach(listener => listener());
-      expect(store.pickableMachineIds()).toEqual(['other']);
+      expect(store.pickableMachineIds('en')).toEqual(['other']);
       listeners.forEach(listener => listener());
-      expect(store.pickableMachineIds()).toEqual(['other']);
+      expect(store.pickableMachineIds('en')).toEqual(['other']);
       expect(store.device('active')).toBeNull();
     } finally {
       off();
@@ -97,7 +126,8 @@ describe('侧栏那颗点:设备状况 + 到它任务页宿主的线(#6264 一�
     // 会话页宿主说太旧(SessionHostTooOldError),同时正在替它升级:说更具体的那个
     expect(machineConnectionState({ device: device({ sshLink: 'updating' }), link: 'tooOld', synced: false })).toBe('updating');
     // 升级没成
-    expect(machineConnectionState({ device: device({ sshLink: 'outdated' }), link: 'closed', synced: true })).toBe('update-failed');
+    expect(machineConnectionState({ device: device({ sshLink: 'updateFailed' }), link: 'closed', synced: true })).toBe('update-failed');
+    expect(machineConnectionState({ device: device({ sshLink: 'outdated' }), link: 'closed', synced: true })).toBe('outdated');
     // 远程隧道的机器太旧:照旧「版本太旧,空闲时自动更新」
     expect(machineConnectionState({ device: device({ directTerminal: false }), link: 'tooOld', synced: false })).toBe('outdated');
   });
@@ -196,60 +226,6 @@ describe('心跳说那台机器在时,线要不要现在重开', () => {
   });
 });
 
-// #113 没连着的机器:项目清单、群绑定、主目录照账号上记着的那份(设备行上带着),❌ 这台桌面从前问到过才有。
-describe('没连着的机器照账号上记着的那份', () => {
-  const record = (overrides: Record<string, unknown> = {}) => ({
-    localProjectId: 'acct-proj-1',
-    name: 'repo',
-    rootPath: '/srv/repo',
-    createdAt: '2026-10-01T08:00:00.000Z',
-    chatId: 'chat-repo',
-    folders: [{ workspaceId: 'ws-acct-root', kind: 'root' as const, path: '/srv/repo', attachedAt: null }],
-    ...overrides,
-  });
-
-  it('列出它的项目、并上它的群、认得它的主目录,这台桌面从没连上过它也一样', async () => {
-    const { appState } = await import('@renderer/lib/stores/app-state');
-    const { projectGroupsStore } = await import('@renderer/features/projects/stores/project-groups-store');
-    const { machineRegistry } = await import('@renderer/lib/machine-routing');
-    const store = new RemoteHostsStore();
-    store.start();
-    const offline = device({ id: 'dev-acct-1', isOnline: false, projects: [record()], homeDir: '/home/alice' });
-    let listed = [offline];
-    const listeners = new Set<() => void>();
-    const off = installRemoteHostsBridge({
-      listDevices: () => listed,
-      subscribeDevices: (listener: () => void) => (listeners.add(listener), () => listeners.delete(listener)),
-      pickFolder: async () => null,
-    } as never);
-    try {
-      expect(appState.projects.projects.get('acct-proj-1')?.data).toMatchObject({
-        id: 'acct-proj-1', name: 'repo', path: '/srv/repo', repositoryWorkspaceId: 'ws-acct-root', createdAt: '2026-10-01 08:00:00',
-      });
-      expect(machineRegistry.machineOf('acct-proj-1')).toBe('dev-acct-1');
-      expect(projectGroupsStore.chatIdOf('acct-proj-1')).toBe('chat-repo');
-      expect(store.homeDir('dev-acct-1')).toBe('/home/alice');
-      expect(store.accountFolders('dev-acct-1', 'acct-proj-1')?.map((folder) => [folder.workspaceId, folder.kind, folder.branch])).toEqual([
-        ['ws-acct-root', 'root', null],
-      ]);
-
-      // 那台机器离线时在它上面删了这个项目、建了另一个(它记到账号上,设备列表跟着刷新):这一端原地跟上。
-      listed = [{ ...offline, projects: [record({ localProjectId: 'acct-proj-2', name: 'next', chatId: null, })] }];
-      listeners.forEach((listener) => listener());
-      expect(appState.projects.projects.has('acct-proj-1')).toBe(false);
-      expect(appState.projects.projects.get('acct-proj-2')?.data?.name).toBe('next');
-      expect(projectGroupsStore.chatIdOf('acct-proj-1')).toBeUndefined();
-
-      // 账号上那份这一端还没读到(设备行上没带):❌ 拿空清单把侧栏里它的项目清掉。
-      listed = [{ ...offline, projects: undefined }];
-      listeners.forEach((listener) => listener());
-      expect(appState.projects.projects.has('acct-proj-2')).toBe(true);
-    } finally {
-      off();
-    }
-  });
-});
-
 describe('键:机器选择器里认机器', () => {
   it('remote:<机器> 认得回机器', () => {
     expect(isRemoteKey(remoteSessionKey('dev-1'))).toBe(true);
@@ -266,9 +242,9 @@ describe('新建框用到的那几件(#6264)', () => {
     const stop = autorun(() => {
       seen.push(store.newSessionTarget?.deviceId ?? null);
     });
-    store.requestNewSession('dev-1', '/srv/app');
+    store.requestNewSession('dev-1');
     expect(seen.at(-1)).toBe('dev-1');
-    expect(store.takeNewSessionTarget()).toEqual({ deviceId: 'dev-1', projectPath: '/srv/app' });
+    expect(store.takeNewSessionTarget()).toEqual({ deviceId: 'dev-1' });
     expect(seen.at(-1)).toBeNull();
     stop();
   });
@@ -286,14 +262,6 @@ describe('新建框用到的那几件(#6264)', () => {
     store.openAddMachine();
     expect(openAddMachine).toHaveBeenCalledTimes(1);
     withAdd();
-  });
-
-  it('最近用过的文件夹按机器记,新的在前', () => {
-    const store = new RemoteHostsStore();
-    store.rememberRecentFolder('dev-1', '/srv/a');
-    store.rememberRecentFolder('dev-1', '/srv/b');
-    expect(store.recentFolders('dev-1')).toEqual(['/srv/b', '/srv/a']);
-    expect(store.recentFolders('dev-2')).toEqual([]);
   });
 });
 
@@ -342,10 +310,11 @@ describe('没选项目 = 那台机器的主目录项目', () => {
 // 从身份缓存按 id 取);在线却还没读到会话列表的那台单独报出来,由弹层说「没读到」,❌ 拿空列表冒充「没有」。
 describe('会话目录 → @ 与侧栏身份(directoryPeers)', () => {
   it('读到的那几台出行;在线却没读到的那台报「没读到」;读到了、真没有的那台 ❌ 报;离线的 ❌ 报', async () => {
-    const { installIdentityDirectoryBridge, publishIdentityDirectory } = await import('@/lib/identityDirectoryBridge');
+    const { installIdentityDirectoryBridge, publishIdentityDirectory, publishProfileDirectory } = await import('@/lib/identityDirectoryBridge');
     installIdentityDirectoryBridge();
     const ensure = vi.fn();
     publishIdentityDirectory({ 'agent-b': { id: 'agent-b', display_name: 'Codex 8', gugu_number: 1208 } as never }, ensure);
+    publishProfileDirectory({ 'agent-b': { id: 'agent-b' } as never });
     const store = new RemoteHostsStore();
     const { runInAction } = await import('mobx');
     const host = (id: string, isOnline: boolean, link: 'open' | 'connecting' | 'closed') =>
@@ -376,15 +345,14 @@ describe('会话目录 → @ 与侧栏身份(directoryPeers)', () => {
     expect(notRead.map((d) => d.id)).toEqual(['dev-c']);
 
     const archivedAt = '2026-10-29T00:00:00Z';
-    publishIdentityDirectory({ 'agent-b': { id: 'agent-b', display_name: 'Codex 8', gugu_number: 1208,
-      session_archived_at: archivedAt } as never }, ensure);
+    publishProfileDirectory({ 'agent-b': { id: 'agent-b', session_archived_at: archivedAt } as never });
     const archivedPeers = store.directoryPeers().peers;
     expect(archivedPeers).toHaveLength(3);
     expect(archivedPeers.every((peer) => peer.identity.users.session_archived_at === archivedAt)).toBe(true);
-    publishIdentityDirectory({ 'agent-b': { id: 'agent-b', display_name: 'Codex 8', gugu_number: 1208,
-      session_archived_at: null } as never }, ensure);
+    publishProfileDirectory({ 'agent-b': { id: 'agent-b', session_archived_at: null } as never });
     expect(store.directoryPeers().peers).toEqual(peers);
     publishIdentityDirectory(null, null);
+    publishProfileDirectory(null);
   });
 });
 
@@ -404,7 +372,7 @@ describe('#7158 gugu.showSession: the row the task list draws for another machin
     const before = sidebarStore.machines;
     sidebarStore.machines = {
       machineOf: (id) => machineRegistry.machineOf(id), label: () => null, homeDir: () => null,
-      sessionsOf: (id) => store.sessionsOf(id),
+      sessionsOf: (id) => store.sessionsOf(id), session: (id, conversationId) => store.session(id, conversationId),
     };
     try {
       expect(store.listedProject('live-task')).toBe(`${home}~home-live`);
@@ -437,6 +405,7 @@ describe('#7158 gugu.showSession: the row the task list draws for another machin
       label: () => null,
       homeDir: () => null,
       sessionsOf: (deviceId) => store.sessionsOf(deviceId),
+      session: (deviceId, conversationId) => store.session(deviceId, conversationId),
     };
     try {
       expect(store.listedProject('s-far')).toBe('p-far');
@@ -452,6 +421,100 @@ describe('#7158 gugu.showSession: the row the task list draws for another machin
 });
 
 describe('#7199 打开云电脑上的会话:醒着也现问管家(设备表里的「醒着」可能还是睡下之前的)', () => {
+  it('starts wake tracking once and checks the viewed cloud machine again only on a visible return', async () => {
+    const { appState, sidebarStore } = await import('@renderer/lib/stores/app-state');
+    const { machineRegistry } = await import('@renderer/lib/machine-routing');
+    const nav = appState.navigation;
+    const previousView = nav.currentViewId;
+    const previousSession = nav.viewParamsStore.session;
+    const previousMachines = sidebarStore.machines;
+    const projectId = crypto.randomUUID();
+    const sessionId = crypto.randomUUID();
+    const deviceId = 'cloud-wake-start-fixture';
+    const store = new RemoteHostsStore();
+    const wake = vi.spyOn(store, 'wakeCloudComputer').mockResolvedValue(true);
+    const revalidate = vi.spyOn(nav, 'revalidate').mockImplementation(() => {});
+    const addEvent = vi.spyOn(document, 'addEventListener');
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+
+    try {
+      runInAction(() => { nav.currentViewId = 'home'; });
+      store.start();
+      const firstPassRevalidations = revalidate.mock.calls.length;
+      expect(firstPassRevalidations).toBeGreaterThan(0);
+      store.start();
+      expect(revalidate).toHaveBeenCalledTimes(firstPassRevalidations);
+      const registered = addEvent.mock.calls.filter(([event]) => event === 'visibilitychange');
+      expect(registered).toHaveLength(1);
+      const listener = registered[0]?.[1];
+      if (typeof listener !== 'function') throw new Error('Expected a visibility listener');
+
+      machineRegistry.register(deviceId, [projectId]);
+      const record = device({ id: deviceId, directTerminal: false, cloudComputer: 'awake' });
+      runInAction(() => {
+        store.hosts.set(deviceId, { device: record, link: 'closed', synced: false });
+        nav.viewParamsStore.session = { projectId, sessionId };
+        nav.currentViewId = 'session';
+      });
+      expect(wake).toHaveBeenCalledExactlyOnceWith(deviceId);
+
+      runInAction(() => {
+        store.hosts.set(deviceId, { device: { ...record, cloudComputer: 'asleep' }, link: 'closed', synced: false });
+      });
+      listener(new Event('visibilitychange'));
+      expect(wake).toHaveBeenCalledTimes(1);
+
+      visibility.mockReturnValue('visible');
+      listener(new Event('visibilitychange'));
+      expect(wake).toHaveBeenCalledTimes(2);
+      expect(wake).toHaveBeenLastCalledWith(deviceId);
+
+      runInAction(() => {
+        store.hosts.set(deviceId, { device: { ...record, cloudComputer: 'waking' }, link: 'closed', synced: false });
+      });
+      listener(new Event('visibilitychange'));
+      expect(wake).toHaveBeenCalledTimes(2);
+    } finally {
+      for (const [event, listener] of addEvent.mock.calls) {
+        if (event === 'visibilitychange') document.removeEventListener(event, listener);
+      }
+      runInAction(() => {
+        nav.currentViewId = previousView;
+        nav.viewParamsStore.session = previousSession;
+        sidebarStore.machines = previousMachines;
+        store.hosts.delete(deviceId);
+      });
+      machineRegistry.forgetMachine(deviceId);
+      visibility.mockRestore();
+      addEvent.mockRestore();
+      revalidate.mockRestore();
+      wake.mockRestore();
+    }
+  });
+
+  it('keeps a terminal wake timeout through repeated waking snapshots until the host is awake', async () => {
+    const store = new RemoteHostsStore();
+    store.start();
+    let devices = [device({ id: 'timed-out-cloud', isOnline: false, directTerminal: false, cloudComputer: 'waking' })];
+    const listeners = new Set<() => void>();
+    const off = installRemoteHostsBridge({
+      listDevices: () => devices,
+      subscribeDevices: (listener) => (listeners.add(listener), () => listeners.delete(listener)),
+      pickFolder: async () => null,
+      wakeCloudComputer: async () => { throw { reason: 'timeout', code: null, message: 'host stayed unavailable' }; },
+    });
+    try {
+      expect(await store.wakeCloudComputer('timed-out-cloud')).toBe(false);
+      expect(store.connectionState('timed-out-cloud')).toBe('wake-failed');
+      for (const listener of listeners) listener();
+      expect(store.connectionState('timed-out-cloud')).toBe('wake-failed');
+      expect(store.wakeFailure('timed-out-cloud')?.reason).toBe('timeout');
+      devices = [device({ id: 'timed-out-cloud', cloudComputer: 'awake' })];
+      for (const listener of listeners) listener();
+      expect(store.wakeFailure('timed-out-cloud')).toBeNull();
+    } finally { off(); }
+  });
+
   it('管家说它醒着时那一下没成:❌ 记成「没能唤醒」(没叫过它);睡着时叫醒没成照记', async () => {
     const store = new RemoteHostsStore();
     store.start();
@@ -478,5 +541,65 @@ describe('#7199 打开云电脑上的会话:醒着也现问管家(设备表里�
     expect(store.wakeFailure('cloud')).not.toBeNull();
     expect(wakeCloudComputer).toHaveBeenCalledTimes(2);
     off();
+  });
+});
+
+describe('SSH observations across the device list, task and notice', () => {
+  const expected = {
+    disconnected: 'disconnected', unmapped: 'unmapped', unreachable: 'reconnecting',
+    signInRequired: 'sign-in', hostKeyChanged: 'hostKeyChanged', refused: 'refused',
+    notRunning: 'notRunning', notInstalled: 'notInstalled', notSignedIn: 'notSignedIn',
+    outdated: 'outdated', updating: 'updating', updateFailed: 'update-failed',
+    waitingIdle: 'waitingIdle', confirmationRequired: 'confirmationRequired',
+  } as const satisfies Record<SshLinkFailure, string>;
+
+  it.each(Object.entries(expected) as Array<[SshLinkFailure, typeof expected[SshLinkFailure]]>)(
+    'preserves %s with a stale protocol report and either cloud heartbeat',
+    (reason, state) => {
+      for (const online of [true, false]) {
+        const facts = remoteLinkFacts('box', new Set(['box']), reason, online);
+        expect(facts.sshLink).toBe(reason);
+        const connection = machineConnectionState({
+          device: device({ ...facts, notices: [{ kind: 'server-too-old' }] }), link: 'tooOld', synced: true,
+        });
+        expect(connection).toBe(state);
+        const notice = machineNotice({ connection, deviceId: 'box', label: 'Box', dials: 2, translate: key => key,
+          notices: [{ kind: 'server-too-old' }], signIn: vi.fn() });
+        if (reason === 'disconnected') expect(notice).toBeNull();
+        if (reason === 'hostKeyChanged') expect(notice?.title).toBe('remoteHost.ssh.hostKeyChanged');
+        if (reason === 'signInRequired') expect(notice?.action?.label).toBe('remoteHost.signIn');
+        expect(remoteLinkFacts('other', new Set(['box']), reason, online)).toEqual({ isOnline: online });
+      }
+    }
+  );
+
+  it('offers Device settings when an update failed; a blocked machine says the draft is kept only when there is one', () => {
+    const base = { deviceId: 'box', label: 'Box', dials: 0, translate: (key: string) => key };
+    const failed = machineNotice({ ...base, connection: 'update-failed' });
+    expect(failed?.title).toBe('session.remoteDeviceUpdateFailed');
+    expect(failed?.action?.label).toBe('remoteHost.ssh.settings');
+    expect(machineNotice({ ...base, connection: 'updating' })?.action).toBeUndefined();
+    for (const [connection, key] of [
+      ['update-failed', 'session.remoteDeviceUpdateFailed'], ['updating', 'session.remoteDeviceUpdating'],
+      ['offline', 'session.remoteDeviceOffline'], ['waking', 'session.remoteDeviceWaking'],
+    ] as const) {
+      expect(machineNotice({ ...base, connection })).toMatchObject({ title: key, description: undefined });
+      expect(machineNotice({ ...base, connection, hasDraft: true })).toMatchObject({ title: key, description: 'session.remoteDeviceDraftKept' });
+    }
+    expect(machineNotice({ ...base, connection: 'sign-in', hasDraft: true })?.description).toBeUndefined();
+  });
+
+  it('assigns service and identity failures to the shared device notice', async () => {
+    const { sshLinkNoticeReason } = await import('@/lib/sshLinkNotice');
+    expect(sshLinkNoticeReason('hostKeyChanged')).toBe('hostKeyChanged');
+    expect(sshLinkNoticeReason('notRunning')).toBe('notRunning');
+    expect(sshLinkNoticeReason('signInRequired')).toBeNull();
+    expect(sshLinkNoticeReason('disconnected')).toBeNull();
+  });
+
+  it('keeps identity verification ahead of an update heartbeat and distinguishes an unread directory', () => {
+    const caps = { app_version: '1', server_update: { state: 'ready' as const, version: '2' } };
+    expect(reportedSshUpdate({ status: 'online', capabilities: { terminals: [], runtimes: [], host_runtime_capability: 0, ...caps } }, 'hostKeyChanged')).toBe('hostKeyChanged');
+    expect(remoteLinkFacts('box', null, null, false)).toEqual({ isOnline: false, linkUnknown: true });
   });
 });

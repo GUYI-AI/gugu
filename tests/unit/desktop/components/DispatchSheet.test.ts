@@ -3,6 +3,7 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
+import { unread } from '../../../support/testHarness'
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
@@ -14,18 +15,18 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
 const chats: ChatItem[] = [
   { id: 'c-group', kind: 'group', name: 'Reading group' },
-  { id: 'c-dm', kind: 'dm', name: '', peer_user_id: 'u-alpha' },
+  { id: 'c-dm', kind: 'dm', name: '', peer_user_id: 'u-alpha', last_message_at: '2025-12-01T00:00:00.000Z' },
 ].map((overrides) => ({
-  status: 'active', created_at: '2026-01-01T00:00:00.000Z', last_message_at: null, last_message_preview: null, unread_count: 0,
+  status: 'active', created_at: '2026-01-01T00:00:00.000Z', last_message_at: null, last_message_preview: null, ...unread(0),
   pinned_message_id: null, last_read_seq: 0, next_message_seq: 1, ...overrides,
 }) as ChatItem)
-vi.mock('../../../../apps/desktop/src/store/chatContext', () => ({
-  useChatStore: () => ({ chats, identitiesById: { 'u-alpha': { display_name: 'Alpha', avatar: null, type: 'human' } } }),
-}))
+// The chat on screen and its messages: what the @ order reads (who spoke there lately).
+const store = { chats, rosterIds: {} as Record<string, string[]>, identitiesById: { 'u-alpha': { display_name: 'Alpha', avatar: null, type: 'human' } }, profilesById: {}, activeChatId: null as string | null, messages: [] as unknown[] }
+vi.mock('../../../../apps/desktop/src/store/chatContext', () => ({ useChatStore: () => store }))
 // The person's own agents (contacts they own), wherever they run.
-const agent = (id: string, display_name: string) => ({ id, display_name, avatar: null, type: 'agent', owner_user_id: 'me' })
+const agent = (id: string, display_name: string) => ({ id, display_name, avatar: null, type: 'agent', owner_user_id: 'me', created_at: '2026-11-02T08:00:00.000Z' })
 vi.mock('../../../../apps/desktop/src/components/settings/channels/channelAgents', () => ({
-  useOwnedAgents: () => [agent('a-other', 'Other agent'), agent('a-sibling', 'Same project'), agent('a-here', 'This page')],
+  useOwnedAgents: () => [agent('a-other', 'Codex 5'), agent('a-sibling', 'Same project'), agent('a-here', 'This page')],
 }))
 
 const computers = [
@@ -36,10 +37,27 @@ const computers = [
 vi.mock('../../../../apps/desktop/src/store/devicesContext', () => ({
   useDevicesStore: () => ({ devices: computers, phones: [{ ...computers[0], device_id: 'phone', capabilities: { host_kind: 'phone', host_runtime_capability: 1, terminals: [], runtimes: ['pi'] } }], loading: false, error: null }),
 }))
+// The composer's editor (NoteEditor, a TipTap PromptEditor) stands in as a textarea with the same handle: the sheet
+// starts it with the App's words (setText) and reads what the person left (onChange); its @ list is the chat's own.
+vi.mock('../../../../apps/desktop/src/components/chat/NoteEditor', async () => {
+  const { createElement, useImperativeHandle, useState } = await import('react')
+  return { NoteEditor: ({ editorRef, onChange, inputTestId }: { editorRef: never; onChange: (text: string) => void; inputTestId: string }) => {
+    const [value, setValue] = useState('')
+    const write = (next: string) => { setValue(next); onChange(next) }
+    useImperativeHandle(editorRef, () => ({ setText: write, getText: () => value, isEmpty: () => false }) as never)
+    return createElement('textarea', { 'data-testid': inputTestId, value, onChange: (event: { target: { value: string } }) => write(event.target.value) })
+  } }
+})
+vi.mock('../../../../apps/desktop/src/components/chat/useGroupMentionProvider', () => ({ useGroupMentionProvider: () => ({}) }))
 vi.mock('../../../../apps/desktop/src/store/auth', () => ({ useAuth: () => ({ user: null }) }))
+// Each agent's session's last interaction (presence): the agent order the sheet falls back to (compareByRecentActivity).
+const lastInteractedAt: Record<string, string> = {}
+vi.mock('../../../../apps/desktop/src/hooks/useAgentDisplayStatus', () => ({
+  useAgentRecentActivity: (ids: readonly string[]) => Object.fromEntries(ids.map((id) => [id, { actions: [], lastActiveAt: null, lastInteractedAt: lastInteractedAt[id] ?? null }])),
+}))
 
 const { DispatchSheet } = await import('../../../../apps/desktop/src/components/chat/DispatchSheet')
-const { pickDispatchTarget } = await import('../../../../apps/desktop/src/components/chat/dispatchAsk')
+const { pickDispatchTarget } = await import('@/lib/dispatchAsk')
 const ask = (over: Record<string, unknown>) => pickDispatchTarget({ draft: true, offers: ['chat', 'my-agent'], text: 'cite', pills: [], chat: null, preselect: null, visible: false, ...over } as never)
 
 let container: HTMLDivElement
@@ -53,10 +71,11 @@ beforeEach(async () => {
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
+  vi.useRealTimers()
 })
 
 const rowIds = () => [...document.body.querySelectorAll('[data-pick-row]')].map((row) => row.getAttribute('data-pick-row'))
-const ticked = () => [...document.body.querySelectorAll('[data-pick-row][data-selected]')].map((row) => row.getAttribute('data-pick-row'))
+const ticked = () => [...document.body.querySelectorAll('[data-pick-row][aria-selected="true"]')].map((row) => row.getAttribute('data-pick-row'))
 const click = (element: Element | null | undefined) => act(async () => { element!.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
 const button = (text: string) => [...document.body.querySelectorAll('button')].find((b) => b.textContent === text)
 const type = async (field: HTMLInputElement | HTMLTextAreaElement, value: string) => act(async () => {
@@ -65,6 +84,28 @@ const type = async (field: HTMLInputElement | HTMLTextAreaElement, value: string
 })
 
 describe('DispatchSheet', () => {
+  it('opens above a page modal: an App asking from its own page (--z-settings) sees the sheet, not the page over it', async () => {
+    let picked: Promise<unknown> = Promise.resolve()
+    await act(async () => { picked = ask({}) })
+    const layers = [...document.body.querySelectorAll<HTMLElement>('.gg-sheet-viewport, .gg-sheet-backdrop')].map((el) => el.style.zIndex)
+    expect(layers.length).toBeGreaterThan(0)
+    expect(new Set(layers)).toEqual(new Set(['var(--z-settings-modal)']))
+    await click(document.body.querySelector('[data-testid="dispatch-sheet-close"]') ?? document.querySelector('[aria-label="关闭"]'))
+    await picked
+  })
+  it('shows and searches a fresh agent by the real name used for dispatch', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime('2026-11-02T08:00:00.000Z')
+    let picked: Promise<unknown> = Promise.resolve()
+    await act(async () => { picked = ask({ offers: ['my-agent'] }) })
+    await type(document.body.querySelector('input') as HTMLInputElement, 'codex')
+    const row = document.body.querySelector('[data-pick-row="agent:user:a-other"]')!
+    expect(row.textContent).toContain('Codex 5')
+    expect(row.textContent).not.toContain('正在生成名称…')
+    await click(row)
+    await click(document.body.querySelector('[data-testid="dispatch-sheet-action"]'))
+    await expect(picked).resolves.toEqual({ to: { agent: 'user:a-other' }, visible: false, text: 'cite' })
+  })
   it('appends only applicable resource templates without picking a target or sending', async () => {
     let picked: Promise<unknown> = Promise.resolve(), answered = false
     await act(async () => { picked = ask({ text: 'keep this URL', pills: ['reference'], resource: { kind: 'app-variant', target: { kind: 'app-detail', extensionId: 'radar', deviceId: 'device', variant: 'remote-watch' }, facts: ['fork'] } }); void picked.then(() => { answered = true }) })
@@ -72,7 +113,7 @@ describe('DispatchSheet', () => {
     expect(chips.textContent).toContain('删除 fork')
     expect(chips.textContent).not.toContain('合并上游')
     await click([...chips.querySelectorAll('button')].find(button => button.textContent === '删除 fork'))
-    expect(document.querySelector<HTMLTextAreaElement>('[data-testid="dispatch-text"]')!.value).toContain('keep this URL\n先征求我的确认')
+    expect(document.querySelector<HTMLTextAreaElement>('[data-testid="dispatch-text-input"]')!.value).toContain('keep this URL\n先征求我的确认')
     expect(chips.compareDocumentPosition(document.querySelector('[data-testid="dispatch-pill"]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(answered).toBe(false)
     expect(ticked()).toEqual([])
@@ -94,7 +135,7 @@ describe('DispatchSheet', () => {
     await expect(picked).resolves.toEqual({ to: { new: true, device: 'second' }, visible: false, text: 'cite' })
   })
 
-  it('a draft from a task\'s tab: 「我的 agent」 first, the page\'s own ticked and first, only those with a session here; a pick is the place', async () => {
+  it('a draft from a task\'s tab: 「我的智能体」 first, the page\'s own ticked and first, only those with a session here; a pick is the place', async () => {
     let picked: Promise<unknown> = Promise.resolve()
     await act(async () => { picked = ask({ preselect: 'user:a-here', local: ['user:a-here', 'user:a-other'] }) })
     expect([...document.body.querySelectorAll('[data-pick-section]')].map((s) => s.getAttribute('data-pick-section'))).toEqual(['agents', 'chats'])
@@ -117,7 +158,7 @@ describe('DispatchSheet', () => {
     expect(button('放入输入框')?.disabled).toBe(true)
     // One at a time: the foot counts nothing (the forward sheet's 「已选 N 个」 is for several).
     expect(document.body.textContent).not.toContain('已选')
-    await click(button('取消'))
+    await click(document.body.querySelector('button[aria-label="关闭"]'))
     await expect(picked).resolves.toBeNull()
   })
 
@@ -142,7 +183,7 @@ describe('DispatchSheet', () => {
     })
     expect([...document.body.querySelectorAll('[data-pick-section]')].map((s) => s.getAttribute('data-pick-section'))).toEqual(['chat-agents', 'chat-people', 'agents', 'new'])
     expect(rowIds()).toEqual(['member:user:a', 'member:user:p', 'agent:user:a-other', 'agent:user:a-sibling', 'agent:user:a-here', 'new:agent'])
-    const text = document.body.querySelector('[data-testid="dispatch-text"]') as HTMLTextAreaElement
+    const text = document.body.querySelector('[data-testid="dispatch-text-input"]') as HTMLTextAreaElement
     expect(text.value).toBe('Host this round')
     expect([...document.body.querySelectorAll('[data-testid="dispatch-pill"]')].map((p) => p.textContent)).toEqual(['@round.soup.json'])
     // Nothing picked: nothing to send.
@@ -151,21 +192,73 @@ describe('DispatchSheet', () => {
     await click(document.body.querySelector('[data-pick-row="agent:user:a-here"]'))
     expect(document.body.querySelector('[data-testid="dispatch-visible"]')).toBeNull()
     await click(document.body.querySelector('[data-pick-row="member:user:a"]'))
+    // Picked: the rows give the composer their room; typing a name brings them back.
+    const listbox = document.body.querySelector<HTMLElement>('[role="listbox"]')!
+    expect(listbox.hidden).toBe(true)
+    await type(document.body.querySelector('input') as HTMLInputElement, 'k')
+    expect(listbox.hidden).toBe(false)
+    await type(document.body.querySelector('input') as HTMLInputElement, '')
     await click(document.body.querySelector('[data-testid="dispatch-visible"]'))
     await type(text, 'Host this round, hard mode')
     await click(button('发送'))
     await expect(picked).resolves.toEqual({ to: { chat: 'c-group', member: 'user:a' }, visible: true, text: 'Host this round, hard mode' })
   })
 
-  it('a forum assignment: the post shown read only, the person\'s own agents, 「指派」; the pick is the agent', async () => {
+  it('the chat\'s members come in the chat\'s @ order: who spoke there lately first, and a search matches as @ does', async () => {
+    store.activeChatId = 'c-group'
+    // As they are: a message's sender is the bare uuid; the App's members come as `user:<uuid>` (personId).
+    store.messages = [{ id: 'm1', chat_id: 'c-group', seq: 1, sender_user_id: 'lin', to_user_ids: [], content_type: 'text', created_at: new Date().toISOString() }]
+    await act(async () => {
+      void ask({ draft: false, offers: ['agent-in-chat'], chat: { id: 'c-group', name: 'Reading group', members: [{ id: 'user:kip', name: 'Kip', kind: 'agent' }, { id: 'user:lin', name: 'Lin', kind: 'agent' }] } })
+    })
+    expect(rowIds()).toEqual(['member:user:lin', 'member:user:kip'])
+    await type(document.body.querySelector('input') as HTMLInputElement, 'ki')
+    expect(rowIds()).toEqual(['member:user:kip'])
+    store.activeChatId = null
+    store.messages = []
+  })
+
+  it('Assign to: with nothing said in the chat, its agents come in the agent order (last interaction, else when made), not the roster\'s', async () => {
+    Object.assign(lastInteractedAt, { mid: '2026-11-23T10:00:00.000Z', new: '2026-11-24T07:00:00.000Z' })
+    // Out of order, as list_member_ids gives them; `old` has never been worked with.
+    const members = [{ id: 'user:old', name: 'Old', kind: 'agent' }, { id: 'user:mid', name: 'Mid', kind: 'agent' }, { id: 'user:new', name: 'New', kind: 'agent' }]
+    await act(async () => { void ask({ draft: false, offers: ['agent-in-chat'], chat: { id: 'c-group', name: 'Reading group', members } }) })
+    expect(rowIds()).toEqual(['member:user:new', 'member:user:mid', 'member:user:old'])
+    // Who spoke in the chat on screen still comes first (the @ order), the rest in the agent order.
+    store.activeChatId = 'c-group'
+    store.messages = [{ id: 'm1', chat_id: 'c-group', seq: 1, sender_user_id: 'old', to_user_ids: [], content_type: 'text', created_at: new Date().toISOString() }]
+    await act(async () => { void ask({ draft: false, offers: ['agent-in-chat'], chat: { id: 'c-group', name: 'Reading group', members } }) })
+    expect(rowIds()).toEqual(['member:user:old', 'member:user:new', 'member:user:mid'])
+    store.activeChatId = null
+    store.messages = []
+    for (const id of Object.keys(lastInteractedAt)) delete lastInteractedAt[id]
+  })
+
+  it('a pick: the App\'s words, what it is about read only, the person\'s own agents; the pick is the agent', async () => {
     let picked: Promise<unknown> = Promise.resolve()
-    await act(async () => { picked = ask({ draft: false, offers: ['my-agent'], text: '', assign: { title: '并发问题' }, preselect: 'user:a-sibling' }) })
-    expect(document.body.querySelector('[data-testid="dispatch-assign"]')?.textContent).toContain('并发问题')
+    await act(async () => { picked = ask({ draft: false, offers: ['my-agent'], text: '', pick: { title: '指派', subject: '并发问题', body: '选一个', action: '指派', search: '搜索', empty: '没有' }, preselect: 'user:a-sibling' }) })
+    expect(document.body.querySelector('[data-testid="dispatch-pick"]')?.textContent).toContain('并发问题')
     expect(document.body.querySelector('[data-testid="dispatch-text"]')).toBeNull()
     expect(rowIds()).toEqual(['agent:user:a-sibling', 'agent:user:a-other', 'agent:user:a-here'])
     expect(ticked()).toEqual(['agent:user:a-sibling'])
     await click(document.body.querySelector('[data-testid="dispatch-sheet-action"]'))
     await expect(picked).resolves.toEqual({ to: { agent: 'user:a-sibling' }, visible: false, text: '' })
+  })
+
+  it('a pick is taken back by its chip\'s × or by its row again, and Send turns off again', async () => {
+    await act(async () => { void ask({ draft: false, offers: ['my-agent'], text: 'Take card x9zo' }) })
+    await click(document.body.querySelector('[data-pick-row="agent:user:a-other"]'))
+    expect(ticked()).toEqual(['agent:user:a-other'])
+    const chip = [...document.body.querySelectorAll('button')].find((b) => b.textContent === 'Codex 5')
+    await click(chip)
+    expect(ticked()).toEqual([])
+    expect(button('发送')?.disabled).toBe(true)
+    await click(document.body.querySelector('[data-pick-row="agent:user:a-other"]'))
+    await click(document.body.querySelector('[data-pick-row="agent:user:a-other"]'))
+    expect(ticked()).toEqual([])
+    await click(document.body.querySelector('[data-pick-row="agent:user:a-here"]'))
+    await click(document.body.querySelector('[data-pick-row="agent:user:a-other"]'))
+    expect(ticked()).toEqual(['agent:user:a-other'])
   })
 
   it('a new agent: its row picks { new }', async () => {

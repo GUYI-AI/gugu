@@ -6,5 +6,5 @@ export {
   type FlushScheduler,
   type Mutator,
 } from './batched-live-state';
-export { LiveStateClient, type LiveChangeMeta, type LiveStateClientOptions } from './client';
+export { LiveStateClient, type LiveChangeMeta } from './client';
 export { LiveState, type LiveStateProduceOptions } from './server';

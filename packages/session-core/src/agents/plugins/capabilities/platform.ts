@@ -33,7 +33,7 @@ export type InjectionProcess = 'visibleClient' | 'detachedInference' | 'acpAdapt
  * 凭据以什么载体送进那个进程。载体决定了**安全边界**,所以它必须显式声明而不是「反正传进去就行」:
  *
  * - `processEnv`:spawn 时的进程环境。凭据的默认归宿(进程环境不像 argv 那样人人可读)。
- * - `settingsDocumentFile`:一个 0600 的会话级 settings 文档,**传路径**。claude 专用:用户
+ * - `settingsDocumentFile`:一个 0600 的会话级 settings 文档,**传路径**。Claude 的用户
  *   `~/.claude/settings.json` 里的 `env` 块在启动时会被写进进程环境,压过我们 spawn 前导出的一切,
  *   只有 `--settings` 那一层压得住它。❌ 绝不内联 JSON —— 那会把中转令牌写进命令行,而 argv 在进程表
  *   里人人可读(Agent SDK 把 `options.settings` 直接拼成 `--settings <值>`,实测确认)。
@@ -129,6 +129,8 @@ export type HarnessPlatform =
       kind: 'supported'
       /** 每一行后面的注释就是它的出处,❌ 不许凭「它读 OPENAI_API_KEY」猜。 */
       wireProtocol: HarnessWireProtocol
+      /** Additional protocols the same model writer can select for a custom provider. */
+      protocols?: readonly HarnessWireProtocol[]
       /** 这一家接受模型指定的方言。方言是引擎级属性,界面只决定投递到哪个进程。 */
       dialect: ModelConfigDialect
       injection: Partial<Record<InjectionSurface, PlatformSurfaceInjection>>

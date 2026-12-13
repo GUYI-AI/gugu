@@ -1,44 +1,41 @@
 import { translateSessionMessage } from '@renderer/localization/locale-store';
+import { closeLiveWindowConversation } from '../../live-window/use-live-window-conversation';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { messageForUser } from '@/lib/userFacingError';
 import type { ILifecycle } from '@gugu/session-shared';
-import { computed, makeAutoObservable, observable, reaction, runInAction } from 'mobx';
+import { makeAutoObservable, observable, reaction, runInAction, when } from 'mobx';
 import { DefaultSessionSeeder } from '@renderer/features/sessions/default-session-seeder';
-import { startAppPlacementSync } from '@renderer/features/extensions/app-placement-sync';
+import { startAppPlacementSync } from '@renderer/features/apps/app-placement-sync';
 import {
-  clearExtensionAppStateSource,
-  setExtensionAppStateSource,
-} from '@renderer/features/extensions/app-state-reporter';
+  clearInstalledAppStateSource,
+  setInstalledAppStateSource,
+} from '@renderer/features/apps/app-state-reporter';
 import { browserControlsRegistry } from '@renderer/features/browser/browser-controls-registry';
 import type { BrowserTabResource } from '@renderer/features/browser/browser-tab-resource';
 import type { SessionTabContext } from '@renderer/features/tabs/core/session-tab-context';
 import { getDiffTabManager } from '@renderer/features/sessions/diff-view/stores/diff-tab-manager';
 import { DiffViewStore } from '@renderer/features/sessions/diff-view/stores/diff-view-store';
-import { EditorViewStore } from '@renderer/features/sessions/editor/stores/editor-view-store';
-import type { FileTabResource } from '@renderer/features/sessions/editor/stores/file-tab-resource';
 import { PreviewServerStore } from '@renderer/features/sessions/stores/preview-server-store';
-import { TerminalTabViewStore } from '@renderer/features/sessions/terminals/terminal-tab-view-store';
 import { type SidebarTab } from '@renderer/features/sessions/types';
 import { sessionPageOnScreen } from '@renderer/app/sessions-on-screen';
-import { appState } from '@renderer/lib/stores/app-state';
+import { appState } from '@renderer/lib/stores/app-state-ref';
 import { onMachineEvent } from '@renderer/lib/ipc';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { snapshotRegistry } from '@renderer/lib/stores/snapshot-registry';
 import { log } from '@renderer/utils/logger';
 import {
   sessionChangedChannel,
-  sessionDeletedChannel,
 } from '@shared/core/sessions/sessionEvents';
 import { sessionTabKind } from '@renderer/features/sessions/session-tab-kind';
+import { drawnWithoutWorkspace } from '@renderer/features/sessions/machine-unavailable-label';
 import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
-import { closeTabsOfSession, findChatPaneId, findConversationAnchor } from '../view/session-pane-policy';
+import { closeTabsOfSession, findChatPaneId, isSessionConversationTab, sessionConversationTabId } from '../view/session-pane-policy';
 import type { OpenedOutput } from '@gugu/session-chat-ui/opened-outputs';
 import type { TerminalShellId } from '@shared/core/terminals/terminal-settings';
-import { browserAddressKey } from '@shared/browser';
 import type {
   DiffViewSnapshot,
   SessionViewSnapshot,
-  TerminalDrawerActiveItem,
+  TabOpenIntent,
 } from '@shared/view-state';
 import { sessionTabView } from '../session-tab-registry';
 import { PrStore } from './pr-store';
@@ -46,28 +43,16 @@ import type { SessionPageStore } from './session-store';
 import { terminalRegistry } from './terminal-registry';
 import { resolveWorkspacePath } from './workspace-path';
 import { workspaceRegistry } from './workspace-registry';
-import { openFileInSessionEditor } from './open-file-in-file-editor';
+import { makeFileLinkHandlers } from './open-file-in-file-editor';
 import { workspaceReachLabel, type WorkspaceSurface, type WorkspaceSurfaceWorkspace } from '../workspace-backend/workspace-surface';
-
-export type RendererKind =
-  | 'monaco'
-  | 'markdown'
-  | 'diff'
-  | 'agents'
-  | 'browser'
-  | 'terminal'
-  | 'other-file';
+import { leaveSessionView } from '@renderer/features/sessions/leave-session-view';
 
 export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
   sidebarTab: SidebarTab;
   isSidebarCollapsed: boolean;
   focusedRegion: 'main' | 'bottom';
-  isTerminalDrawerOpen: boolean;
-  terminalDrawerActiveItem: TerminalDrawerActiveItem | undefined;
   /** Stable sub-stores — live for the full WorkspaceViewModel lifetime. */
   readonly paneLayout: ReturnType<typeof sessionTabView.createPaneLayoutStore>;
-  readonly terminalTabs: TerminalTabViewStore;
-  readonly editorView: EditorViewStore;
 
   /**
    * Returns the focused pane's PaneStore.
@@ -94,7 +79,6 @@ export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
   private _snapshotDisposer: (() => void) | null = null;
   /** Saved whenever suspend() is called, restored in next initialize(). */
   private _savedDiffViewSnapshot: DiffViewSnapshot | undefined;
-  private _isCreatingTerminal = false;
 
   private readonly _seeder: DefaultSessionSeeder;
 
@@ -108,8 +92,6 @@ export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
     this.sidebarTab = 'files';
     this.isSidebarCollapsed = true;
     this.focusedRegion = 'main';
-    this.isTerminalDrawerOpen = false;
-    this.terminalDrawerActiveItem = undefined;
 
     const workspaceId = sessionData.workspaceId ?? sessionData.id;
     const projectId = sessionData.projectId;
@@ -126,8 +108,8 @@ export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
       modelRootPath: `workspace:${workspaceId}`,
     };
     this.paneLayout = sessionTabView.createPaneLayoutStore(sessionCtx, {
+      isPrimaryChatTab: (entry) => isSessionConversationTab(entry, this.sessionId),
       // 一条会话一条页签条:分屏只有并排一种(spec session-page「并排」)。
-      singleStrip: true,
       onActiveTabChange: (tabId) => {
         if (!tabId) return;
         appState.history.push({
@@ -139,17 +121,13 @@ export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
       },
     });
     // agent 打开的、从对话里点开的开在这条会话自己的对话右边(spec session-page「并排」)。
-    this.paneLayout.setPairAnchor(() => findConversationAnchor(this.paneLayout, this.sessionId));
     this._seeder = new DefaultSessionSeeder(this.sessionId, this.paneLayout);
-    this.terminalTabs = new TerminalTabViewStore(() => terminalRegistry.get(this.sessionId) ?? null);
-    this.editorView = new EditorViewStore(this.paneLayout, sessionData.projectId, workspaceId);
+    // A session this page created is drawn from the send: its conversation tab opens at its birth, not once prepared.
+    if (_sessionPageStore.bornHere && _sessionPageStore.state === 'unregistered') this._seeder.start();
 
     makeAutoObservable(this, {
       paneLayout: false,
-      terminalTabs: false,
-      editorView: false,
       diffView: observable.ref,
-      activeRenderer: computed,
     });
 
     // Tell the engine whether this task is visible so panes can
@@ -160,12 +138,13 @@ export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
     // 「在屏上」不只是路由那一条(#7052 一屏几块):摆在某一块里(会话页正显示着)、开在单独的窗里,都看得见。
     // 只认路由时,重启后没被选中的那块一直是空的,点它一下对话才出来(owner 2026-10-09 实机截图)。
     // 「在屏上」只在 app/sessions-on-screen.ts 一处定义,这里问的是「它的页在不在屏上」。
+    // 那台机器不应答、或工作区正在准备时,没有工作区也画这一页(drawnWithoutWorkspace):对话读它的记录,工作区的页签等它来。
     const routed = () =>
       appState.navigation.currentViewId === 'session' &&
       (appState.navigation.viewParamsStore['session'] as { sessionId?: string } | undefined)?.sessionId === this.sessionId;
     this._disposers.push(
       reaction(
-        () => _sessionPageStore.state === 'provisioned' && sessionPageOnScreen(this.sessionId),
+        () => (_sessionPageStore.state === 'provisioned' || drawnWithoutWorkspace(_sessionPageStore)) && sessionPageOnScreen(this.sessionId),
         (isActive) => this.paneLayout.setViewActive(isActive),
         { fireImmediately: true }
       )
@@ -177,36 +156,26 @@ export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
       reaction(
         () => _sessionPageStore.state === 'provisioned' && routed(),
         (isShown) => {
-          if (isShown) setExtensionAppStateSource(this.sessionId, projectId, this.paneLayout);
-          else clearExtensionAppStateSource(this.sessionId);
+          if (isShown) setInstalledAppStateSource(this.sessionId, projectId, this.paneLayout);
+          else clearInstalledAppStateSource(this.sessionId);
         },
         { fireImmediately: true }
       )
     );
     // A task view torn down while it was the one on screen must stop being the
     // source, or the app state would keep describing panes that are gone.
-    this._disposers.push(() => clearExtensionAppStateSource(this.sessionId));
+    this._disposers.push(() => clearInstalledAppStateSource(this.sessionId));
 
-    // spec session-graph「删除的会话不能留在聊天栏里」: a conversation's tab dies with its row. The
-    // conversation manager only drops the store on this event; nothing closed the pane tab, so the
-    // chat column kept a live composer for a row that no longer existed (title fell back to the
-    // task's internal slug, sends failed with a toast — 2026-08-24 owner 实测).
-    this._disposers.push(
-      onMachineEvent(machineRegistry.machineOf(projectId), sessionDeletedChannel, ({ sessionId, projectId: eventProjectId }) => {
-        if (eventProjectId !== projectId || sessionId !== this.sessionId) return;
-        this._retireSessionTabs(sessionId);
-      })
-    );
-
-    // spec session-graph「归档后收拾现场与删除同一条规则」—— 归档也让这一行离开会话列表,所以它的 tab
-    // 同样不能留在聊天栏里。**同一个收拾动作,两个动词共用**,❌ 各写一份(2026-09-11 产品面实测:归档掉
-    // 父会话之后,聊天栏落到空态「No conversation is open」,而同 task 里那条子会话还活着 —— tab 关了,
-    // 没人把聊天栏交给剩下的那条)。
+    // Archiving removes the task from the active list; retire its tabs through the same local cleanup, and take the
+    // person off this view in the same turn. The list drops the row on this event, while the archive call can still be
+    // finishing (removing the agent from groups and contacts): leaving only when that call returns showed the view's
+    // empty block for that long.
     this._disposers.push(
       onMachineEvent(machineRegistry.machineOf(projectId), sessionChangedChannel, ({ sessionId, projectId: eventProjectId, changes }) => {
         if (eventProjectId !== projectId || sessionId !== this.sessionId) return;
         if (!changes.archivedAt) return;
         this._retireSessionTabs(sessionId);
+        leaveSessionView(sessionId);
       })
     );
   }
@@ -247,7 +216,7 @@ export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
       this.paneLayout.open(
         sessionTabKind(next.data.runtime),
         { sessionId: next.data.id },
-        { preview: false, target: { paneId: displayedInPaneId } }
+        { from: null, intent: 'newTab' }
       );
     });
   }
@@ -275,7 +244,7 @@ export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
   }
 
   openFile(path: string, opts?: { beside?: boolean }): void {
-    void openFileInSessionEditor(this.projectId, this.sessionId, path, opts);
+    void makeFileLinkHandlers(this.projectId, this.sessionId, opts).onOpenFile(path);
   }
 
   /**
@@ -287,7 +256,7 @@ export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
       this.openFile(output.path, { beside: true });
       return;
     }
-    this.showPage(output.url, { preview: false, reload: false, beside: true });
+    this.showPage(output.url, { reload: false, beside: true });
   }
 
   /**
@@ -302,39 +271,26 @@ export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
   showPage(
     url: string,
     {
-      preview,
       reload,
+      intent = 'navigate',
       beside = false,
       activate = true,
+      from = beside ? sessionConversationTabId(this.paneLayout, this.sessionId) : this.activePane.resolvedActiveTabId ?? null,
     }: {
-      preview: boolean;
       reload: boolean;
+      intent?: TabOpenIntent;
       /** 开在对话右边并排(spec session-page「并排」)。 */
       beside?: boolean;
       /** 和 beside 一起:agent 打开的传 false —— 用户正看着别的就不切走,一对只在页签条上连好。 */
       activate?: boolean;
+      from?: string | null;
     }
   ): void {
-    const key = browserAddressKey(url);
-    for (const group of this.paneLayout.groups) {
-      const tab = group.pane.resolvedTabs.find(
-        (t) => t.kind === 'browser' && browserAddressKey((t.resource as BrowserTabResource).session?.currentUrl ?? '') === key
-      );
-      if (!tab) continue;
-      if (!preview) group.pane.pin(tab.tabId);
-      // `beside`:同一页已经开着 = 请到对话右边,❌ 新开一枚(spec session-page「并排」)。
-      if (!beside || !this.paneLayout.showBeside(tab.tabId, { reveal: activate })) {
-        this.paneLayout.setActiveGroup(group.paneId);
-        group.pane.setActiveTab(tab.tabId);
-      }
-      if (reload) browserControlsRegistry.get((tab.resource as BrowserTabResource).browserId)?.adapter?.reload();
-      return;
+    this.paneLayout.open('browser', { initialUrl: url }, { from, intent: beside ? 'beside' : intent, activate });
+    if (reload) {
+      const resource = this.activePane.activeResourceOfKind<BrowserTabResource>('browser');
+      if (resource) browserControlsRegistry.get(resource.browserId)?.adapter?.reload();
     }
-    if (beside) {
-      this.paneLayout.open('browser', { initialUrl: url }, { preview, beside: true, activate });
-      return;
-    }
-    this.activePane.open('browser', { initialUrl: url }, { preview });
   }
 
   get isViewActive(): boolean {
@@ -355,27 +311,11 @@ export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
   // Computed
   // -------------------------------------------------------------------------
 
-  get activeRenderer(): RendererKind {
-    const desc = this.activePane.activeEntry;
-    if (desc?.kind === 'diff') return 'diff';
-    if (desc?.kind === 'browser') return 'browser';
-    if (desc?.kind === 'terminal') return 'terminal';
-    const resource = this.activePane.activeResourceOfKind<FileTabResource>('file');
-    if (!resource) return 'agents';
-    if (resource.contentType === 'markdown' && resource.viewMode === 'preview') return 'markdown';
-    if (resource.contentType === 'text' || resource.viewMode === 'source') return 'monaco';
-    return 'other-file';
-  }
-
   get snapshot(): SessionViewSnapshot {
     return {
       sidebarTab: this.sidebarTab,
       isSidebarCollapsed: this.isSidebarCollapsed,
       focusedRegion: this.focusedRegion,
-      isTerminalDrawerOpen: this.isTerminalDrawerOpen,
-      terminalDrawerActiveItem: this.terminalDrawerActiveItem,
-      terminals: this.terminalTabs.snapshot,
-      editor: this.editorView.snapshot,
       diffView: this.diffView?.snapshot ?? this._savedDiffViewSnapshot,
     };
   }
@@ -394,20 +334,12 @@ export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
     // 'conversations' — coerce them instead of resurrecting the panel.
     this.sidebarTab = savedTab === 'changes' || savedTab === 'files' ? savedTab : 'files';
     this.isSidebarCollapsed = savedSnapshot.isSidebarCollapsed ?? true;
-    this.focusedRegion = savedSnapshot.focusedRegion === 'bottom' ? 'bottom' : 'main';
-    this.isTerminalDrawerOpen = savedSnapshot.isTerminalDrawerOpen ?? false;
-    this.terminalDrawerActiveItem = savedSnapshot.terminalDrawerActiveItem;
+    this.focusedRegion = 'main';
 
     // Pass the aggregate blob as fallback so the persistor can migrate legacy
     // tabGroups/tabManager/conversations fields when no dedicated key exists yet.
     this._seeder.markConsumed(this.paneLayout.hydrate(savedSnapshot));
 
-    if (savedSnapshot.terminals) {
-      this.terminalTabs.restoreSnapshot(savedSnapshot.terminals);
-    }
-    if (savedSnapshot.editor) {
-      this.editorView.restoreSnapshot(savedSnapshot.editor);
-    }
     if (savedSnapshot.diffView) {
       this._savedDiffViewSnapshot = savedSnapshot.diffView;
     }
@@ -463,46 +395,30 @@ export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
     this._snapshotDisposer = snapshotRegistry.register(`session:${this.sessionId}`, () => this.snapshot);
     this.paneLayout.startPersistence();
 
-    // Open the default conversation tab only after provision has registered the task
-    // provider in the main process. If tab state was restored, even an empty tab list
-    // represents the user's persisted choice.
+    // Open the default conversation tab once provision has mounted the task in the main
+    // process (a session this page created opened it at birth, see the constructor). If tab
+    // state was restored, even an empty tab list represents the user's persisted choice.
     this._seeder.start();
 
     // 只留下摆在这条会话里的 App(behavior tab-extensions「一个 App 只有一份」)—— 接在 hydrate/seed 之后,
     // 存下来的布局复原出来,摆在别处的那几枚当场收掉。
     this._disposers.push(startAppPlacementSync(this.paneLayout, this.sessionId));
 
-    const closeEmptyTerminalDrawerDisposer = reaction(
+    // Terminals without a tab: nothing can reach them, and closing a tab used to leave them behind.
+    this._sessionDisposers.push(when(
+      () => terminalRegistry.get(this.sessionId)?.isLoaded === true,
       () => {
         const terminals = terminalRegistry.get(this.sessionId);
-        return {
-          isDrawerOpen: this.isTerminalDrawerOpen,
-          isCreatingTerminal: this._isCreatingTerminal,
-          isLoaded: terminals?.isLoaded ?? false,
-          terminalCount: terminals?.terminals.size ?? 0,
-        };
-      },
-      (state, previous) => {
-        if (
-          state.isDrawerOpen &&
-          !state.isCreatingTerminal &&
-          state.isLoaded &&
-          state.terminalCount === 0 &&
-          (previous === undefined || previous.terminalCount > 0 || !previous.isLoaded)
-        ) {
-          runInAction(() => {
-            this.setTerminalDrawerOpen(false);
-            this.terminalDrawerActiveItem = undefined;
-          });
+        const inTabs = new Set(terminalIdsInTabs(this.paneLayout));
+        for (const id of [...(terminals?.terminals.keys() ?? [])]) {
+          if (!inTabs.has(id)) void terminals?.deleteTerminal(id).catch((error: unknown) => log.warn('Failed to end a terminal without a tab', { id, error }));
         }
-      },
-      { fireImmediately: true }
-    );
-    this._sessionDisposers.push(closeEmptyTerminalDrawerDisposer);
+      }
+    ));
+
 
     // Open this view's file-tree projection now that the workspace is provisioned
     // (it keeps its registered scopes in step with the expanded folders itself).
-    this.editorView.startFiles(workspace.path);
   }
 
   /**
@@ -535,7 +451,6 @@ export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
     this._sessionDisposers = [];
 
     // Close this view's file-tree projection subscription.
-    this.editorView.disposeFiles();
   }
 
   /**
@@ -543,13 +458,12 @@ export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
    * Call only when the task is being permanently removed.
    */
   dispose(): void {
+    closeLiveWindowConversation(this.sessionId);
     this.suspend();
     appState.history.prune((e) => e.kind === 'tab' && e.sessionId === this.sessionId);
     for (const d of this._disposers) d();
     this._seeder.dispose();
     this.paneLayout.dispose();
-    this.terminalTabs.dispose();
-    this.editorView.dispose();
   }
 
   // -------------------------------------------------------------------------
@@ -573,8 +487,7 @@ export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
   }
 
   // Single source of truth for whether the changes panel is actually visible. SessionSidebar
-  // hides it via ShowHide (display: none) based on this, and usePanelLayout must defer
-  // imperative panel resizes to exactly the same condition (ENG-1559).
+  // hides it via ShowHide (display: none) based on this.
   get isChangesPanelVisible(): boolean {
     return !this.isSidebarCollapsed && this.sidebarTab === 'changes';
   }
@@ -583,56 +496,37 @@ export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
     this.focusedRegion = region;
   }
 
-  setTerminalDrawerOpen(open: boolean): void {
-    this.isTerminalDrawerOpen = open;
-    this.setFocusedRegion(open ? 'bottom' : 'main');
-  }
-
-  setTerminalDrawerActiveItem(item: TerminalDrawerActiveItem): void {
-    this.terminalDrawerActiveItem = item;
-  }
-
   /**
    * @@@sessionpage layout — create a terminal and open it as a
    * workspace-panel tab (spec 会话页: terminals are named tabs, not a drawer).
    */
-  async openTerminalAsTab(shell?: TerminalShellId): Promise<void> {
-    const terminalId = await this._createDefaultTerminal(shell);
-    if (!terminalId) return;
-    this.paneLayout.open('terminal', { terminalId, preview: false });
+  openTerminalAsTab(shell?: TerminalShellId, askedIn?: string, from?: string): Promise<void> {
+    const terminals = terminalRegistry.get(this.sessionId);
+    if (!terminals) return Promise.resolve();
+    const { id, created } = terminals.createDefaultTerminal(shell);
+    // This machine has no terminal cell: no tab to start a shell for.
+    const tab = from
+      ? this.paneLayout.open('terminal', { terminalId: id }, { from, intent: 'navigate', inPlace: true })
+      : this.paneLayout.openBeside('terminal', { terminalId: id }, askedIn);
+    if (!tab) return terminals.deleteTerminal(id);
+    return created.then(
+      () => undefined,
+      (error: unknown) => {
+        log.error('Failed to create terminal:', error);
+        toast({ title: translateSessionMessage('terminal.createFailed'), description: messageForUser(error), tier: 'error' });
+      }
+    );
   }
+}
 
-  async openNewTerminal(shell?: TerminalShellId): Promise<string | undefined> {
-    this.isTerminalDrawerOpen = true;
-    this.setFocusedRegion('bottom');
-
-    const terminalId = await this._createDefaultTerminal(shell);
-    if (!terminalId) return undefined;
-    runInAction(() => {
-      this.terminalTabs.setActiveTab(terminalId);
-      this.terminalDrawerActiveItem = { kind: 'terminal', id: terminalId };
-    });
-    return terminalId;
-  }
-
-  private async _createDefaultTerminal(shell?: TerminalShellId): Promise<string | undefined> {
-    if (this._isCreatingTerminal) return undefined;
-
-    this._isCreatingTerminal = true;
-    try {
-      const terminal = await terminalRegistry.get(this.sessionId)?.createDefaultTerminal(shell);
-      if (!terminal) return undefined;
-      return terminal.id;
-    } catch (error) {
-      log.error('Failed to create terminal:', error);
-      toast({ title: translateSessionMessage('terminal.createFailed'), description: messageForUser(error), tier: 'error' });
-      return undefined;
-    } finally {
-      runInAction(() => {
-        this._isCreatingTerminal = false;
-      });
-    }
-  }
+function terminalIdsInTabs(paneLayout: WorkspaceViewModel['paneLayout']): string[] {
+  return [...paneLayout.groups, ...paneLayout.windowPanes.values()].flatMap(({ pane }) =>
+    [...pane.entries.values()].flatMap((entry) =>
+      [{ kind: entry.kind, state: entry.state }, ...(entry.history?.pages ?? [])].flatMap((page) =>
+        page.kind === 'terminal' ? [(page.state as { terminalId: string }).terminalId] : []
+      )
+    )
+  );
 }
 
 function normalizeDiffSnapshotPaths(

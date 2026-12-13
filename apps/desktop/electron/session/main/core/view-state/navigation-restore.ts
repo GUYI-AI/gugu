@@ -10,7 +10,7 @@
  */
 export type RestoredSessionState = 'live' | 'archived' | 'deleted' | 'elsewhere'
 
-export interface NavigationSnapshotLike {
+interface NavigationSnapshotLike {
   currentViewId?: unknown
   viewParams?: Record<string, unknown>
 }

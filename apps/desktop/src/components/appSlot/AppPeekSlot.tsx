@@ -1,11 +1,10 @@
 import { observer } from 'mobx-react-lite'
-import { lazy, Suspense, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { peekStore } from '../../session/renderer/features/extensions/peek-store'
+import { Suspense, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { peekStore } from '../../session/renderer/features/apps/peek-store'
+import { previewViews } from '../preview-view-ports'
 import { useBackLayer } from '../ui/sheetStack'
 import { PeekCovered } from './peekCovered'
-
-// What is drawn in it, loaded when something is opened (it reaches the host's previews, frames and platform).
-const AppPeek = lazy(() => import('./AppPeek').then((m) => ({ default: m.AppPeek })))
+import { TrackCut } from '../../session/renderer/features/tabs/pane-track-cut'
 
 /** Wide enough for the page and what is opened beside it, side by side; narrower, it opens over the page. */
 const BESIDE_MIN_WIDTH = 960
@@ -15,7 +14,15 @@ const BESIDE_MIN_WIDTH = 960
  * two sit side by side; narrow (a chat's panel, a phone), it opens over the page, with a way back. The page itself is never
  * moved, unmounted or given up — only hidden while covered — so it is just as it was when what was opened closes.
  */
-export const AppPeekSlot = observer(function AppPeekSlot({ sessionId, tabId, narrow = false, children }: { sessionId: string | null; tabId: string; narrow?: boolean; children: ReactNode }) {
+export const AppPeekSlot = observer(function AppPeekSlot({ sessionId, tabId, chatId, narrow = false, children }: {
+  sessionId: string | null;
+  tabId: string;
+  /** The chat the page is drawn in: what it opens beside it is that chat's too (its selection's Cite and Annotate go there). */
+  chatId?: string;
+  narrow?: boolean;
+  children: ReactNode;
+}) {
+  const PeekView = previewViews.appPeek
   const target = peekStore.of(sessionId, tabId)
   const boxRef = useRef<HTMLDivElement | null>(null)
   const [width, setWidth] = useState(0)
@@ -29,29 +36,32 @@ export const AppPeekSlot = observer(function AppPeekSlot({ sessionId, tabId, nar
     return () => observer.disconnect()
   }, [open])
   const close = () => peekStore.close(sessionId, tabId)
+  // What is drawn beside the page: what is open, or what was until its cell is at nothing (the cut's track lands).
+  const [drawn, setDrawn] = useState(target)
   // The phone's back key (and the header's back) closes it before anything under it.
   useBackLayer(close, target !== null)
   const beside = !narrow && width >= BESIDE_MIN_WIDTH
+  if (drawn !== target && (target || !beside)) setDrawn(target)
+  const closing = !target && drawn !== null
   const covered = target !== null && !beside
+  const peek = (over: boolean) => drawn && (
+    <div className={over ? 'absolute inset-0 flex flex-col bg-[var(--bg)]' : 'flex min-h-0 flex-1 flex-col'} data-testid="app-peek" data-peek-kind={drawn.kind} inert={closing || undefined}>
+      <Suspense fallback={null}>
+        {PeekView && <PeekView target={drawn} slotKey={`${sessionId ?? ''}:${tabId}`} {...(chatId ? { chatId } : {})} beside={beside} onClose={close} />}
+      </Suspense>
+    </div>
+  )
   return (
     // Narrow (a phone), what is opened covers the panel's header too — the slot is not its containing block, the panel is:
     // one header on screen, the peek's, whose back returns to the page with its own.
     <div ref={boxRef} className={`${narrow ? '' : 'relative '}flex min-h-0 min-w-0 flex-1`} data-testid="app-peek-slot" data-peek={target ? (beside ? 'beside' : 'over') : undefined}>
-      {/* Same element whether or not something is open: the page in it must never be remounted. */}
-      <div className={`flex min-h-0 min-w-0 flex-1 flex-col${covered ? ' invisible' : ''}`}>
-        <PeekCovered.Provider value={covered}>{children}</PeekCovered.Provider>
-      </div>
-      {target ? (
-        <div
-          className={beside ? 'flex min-h-0 w-[max(420px,45%)] shrink-0 flex-col border-l border-[var(--border)]' : 'absolute inset-0 flex flex-col bg-[var(--bg-primary)]'}
-          data-testid="app-peek"
-          data-peek-kind={target.kind}
-        >
-          <Suspense fallback={null}>
-            <AppPeek target={target} slotKey={`${sessionId ?? ''}:${tabId}`} beside={beside} onClose={close} />
-          </Suspense>
-        </div>
-      ) : null}
+      {/* Beside, what is opened comes and goes on the cut's track (max(420px, 45%) wide); the page keeps its element. */}
+      <TrackCut axis="x" animate onShares={() => {}} onEqualize={() => {}} onLanded={closing ? () => setDrawn(null) : undefined}
+        shares={(span) => drawn && beside ? closing ? [100, 0] : [100 - (100 * Math.max(420, 0.45 * span)) / span, (100 * Math.max(420, 0.45 * span)) / span] : [100]}
+        items={[{ id: 'page', min: 0, node: <div data-peek-page className={`flex min-h-0 min-w-0 flex-1 flex-col${covered ? ' invisible' : ''}`}>
+          <PeekCovered.Provider value={covered}>{children}</PeekCovered.Provider>
+        </div> }, ...(drawn && beside ? [{ id: 'peek', min: 0, fixed: true, node: peek(false) }] : [])]} />
+      {covered && peek(true)}
     </div>
   )
 })

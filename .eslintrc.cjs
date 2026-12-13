@@ -1,4 +1,4 @@
-const buttonStyleDebt = require('./scripts/button-style-debt-baseline.json')
+const buttonStyleDebt = require('./scripts/checks/button-style-debt-baseline.json')
 
 // @@@spawnsync-input (#3766) —— 这段是这条缺陷在本仓的**唯一**完整说明,别处只留一行指回这里。
 //
@@ -35,6 +35,112 @@ const noSyncSpawnInput = {
     "同步 spawn 的 `input` 在 macOS 上会间歇性挂死到超时(#3766，详见 .eslintrc.cjs 顶部 @@@spawnsync-input)。改成:参数传值 / 从文件喂 stdin(stdio:[fd,…]) / 空 stdin 用 stdio:['ignore',…] / 需要管道语义的改异步 spawn。"
 }
 
+// @@@single-refresher (#6723) —— 会话协调器是唯一的刷新者。无参的 auth.getUser() / auth.getSession() 会让 SDK 读它自己
+// 存的那份会话、过期就自己刷新,拿同一个 refresh token 和协调器各换一次(撞上复用检测就被登出)。读用户带协调器的
+// 令牌(auth.getUser(token));协调器自己的那一处 getSession 依赖逐行豁免并写明。
+const noBareAuthRefresher = {
+  selector: "CallExpression[arguments.length=0]:matches([callee.property.name='getUser'],[callee.property.name='getSession'])[callee.object.property.name='auth']",
+  message: 'The session coordinator is the only refresher: call auth.getUser(sessionCoordinator.getAccessToken()) — a bare auth.getUser()/getSession() lets the SDK refresh the same refresh token on its own.'
+}
+
+// @@@canonical-path —— 工作副本路径只有一种写法,只由 canonicalPath(session-core files/paths)产出;从那台机器经线路收到的
+// 走 receivedCanonicalPath(session-shared canonical-path)。别处 `as CanonicalPath` 就是绕过这道门:一个没规范过的路径
+// 带着「规范」的类型混进去,比较照样会对不上(#2580、#2622 撞的就是这个)。测试里的字面量路径除外(下面的 override)。
+const noMintCanonicalPath = {
+  selector: ":matches(TSAsExpression, TSTypeAssertion)[typeAnnotation.typeName.name='CanonicalPath']",
+  message: 'A CanonicalPath is made only by canonicalPath() (@gugu/session-core/files), or taken as received from its machine by receivedCanonicalPath(). Never cast a string to it.'
+}
+
+// @@@electron-dynamic-import —— `electron` 只能静态 import。server 与无头宿主是真 Node,靠 CJS 的 Module._load 钩子
+// 把 `electron` 换成替身(server-entry.ts / session-host-entry.ts);静态 import 打出来是 require,走钩子。
+// `import('electron')` 在 cjs 产物里原样保留成原生 import(),走 ESM 解析、绕过钩子 ⇒
+// 「Cannot find package 'electron' imported from …」(远端会话打开只剩骨架屏)。
+const noDynamicElectronImport = {
+  selector: "ImportExpression[source.value='electron']",
+  message: "Import electron statically (import { app } from 'electron'): the server and headless host swap it through require; a dynamic import('electron') bypasses that and fails there with \"Cannot find package 'electron'\"."
+}
+
+const radixImportGate = {
+  group: ['radix-ui', 'radix-ui/*', '@radix-ui/*'],
+  message:
+    'radix-ui 只允许出现在 apps/desktop/src/session/renderer/lib/ui/assistant-ui/(vendored assistant-ui Elements，#3334 记的有界例外)。产品代码的原语一律用 Base UI —— 见 design-system spec 的「组件模板只有一套」。'
+}
+
+// @@@growing-list - a list whose length grows with the user's data mounts only its visible window, through the one
+// primitive (session-ui react/growing-list). Six lists each wired their own virtualizer before; the member page, @
+// candidates, search results and contacts had none and mounted every row.
+const growingListGate = {
+  group: ['@tanstack/react-virtual'],
+  message: '可增长的列表一律用 @gugu/session-ui/react/growing-list(useGrowingList / <GrowingList>),❌ 直接用 @tanstack/react-virtual。'
+}
+
+// Windows 上 GUI 进程起控制台子进程不带 windowsHide 就弹一个黑框;逐个调用点记着写总有漏的。
+// 起子进程一律经 @gugu/core/local/childProcess(windowsHide 默认 true);类型照旧从 node:child_process 导。
+const childProcessImportGate = ['node:child_process', 'child_process'].map((name) => ({
+  name,
+  importNames: ['spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'execFileSync', 'fork'],
+  message:
+    '起子进程用 @gugu/core/local/childProcess:同一套 API,windowsHide 默认 true(Windows 上不弹黑框)。要人看见窗口的(「用 X 打开」)显式写 windowsHide: false。'
+}))
+
+// Renderer value imports that would pull Node-only code into the page (#6264).
+const rendererImportGates = [
+  {
+    name: '@gugu/session-core/acp',
+    allowTypeImports: true,
+    message: 'Renderer value imports must use @gugu/session-core/acp/client.'
+  },
+  {
+    name: '@gugu/session-core/session-record',
+    allowTypeImports: true,
+    message: '渲染进程的值导入走 @gugu/session-core/session-record/contract:根出口带 Node-only 的记录源,会让整页白屏(#6264)。'
+  }
+]
+// One notice host, one position, one outlet: only lib/notices and NoticeHost talk to sonner.
+const noticeOutletGate = {
+  name: 'sonner',
+  message: 'Notices go through lib/notices (notify / dismissNotice / useNotice).'
+}
+const abortSignalAnyGate = {
+  object: 'AbortSignal', property: 'any',
+  message: 'Use anySignal from @gugu/core/shared/anySignal: AbortSignal.any is missing on Android WebView before 116.'
+}
+const egressMessage = 'Use egress from @gugu/core/shared/egress: it decides proxy, certificates, deadlines and failure wording for every host request and cloud socket.'
+const egressImportGates = [
+  ...['undici', 'https', 'node:https', 'http2', 'node:http2', 'tls', 'node:tls'].map((name) => ({ name, message: egressMessage })),
+  ...['http', 'node:http'].map((name) => ({ name, importNames: ['request', 'get', 'Agent'], message: egressMessage })),
+  { name: 'ws', importNames: ['default', 'WebSocket'], allowTypeImports: true, message: egressMessage + ' (WebSocketServer and types stay allowed.)' },
+  { name: 'electron', importNames: ['net'], allowTypeImports: true, message: egressMessage },
+]
+
+const rawHttpCall = {
+  // http.request / https.get, and an Electron session's own fetch (session.defaultSession.fetch, webContents.session.fetch,
+  // session.fromPartition(...).fetch): the latter is Chromium's stack, outside the egress's proxy and error policy.
+  selector: ":matches(CallExpression[callee.type='MemberExpression'][callee.object.name=/^(http|https)$/][callee.property.name=/^(request|get)$/], CallExpression[callee.property.name='fetch'][callee.object.property.name=/^(defaultSession|session)$/], CallExpression[callee.property.name='fetch'][callee.object.callee.property.name='fromPartition'])",
+  message: egressMessage
+}
+// @@@locale-hook-deps - a hook that keeps a result made with the app's words lists the translator among its inputs:
+// the session page's `translate` (use-session-messages.ts) and react-i18next's `t` change identity when the person switches
+// language, and a hook that leaves them out keeps the words of the language it first ran in (#4370: the new-agent engine
+// menu kept 「已安装」 after a switch to English). The session code runs without react-hooks/exhaustive-deps (the task-fusion
+// override below), so these two gates are the narrow, syntactic form of that one check, inside the same cached pass.
+// Elsewhere exhaustive-deps itself covers it (scope-aware: a `t` declared inside the callback is not this case, and these
+// selectors cannot tell, which is why they stay on the session code).
+const hookWithDeps = "CallExpression[callee.name=/^use(Memo|Callback|Effect|LayoutEffect)$/][arguments.1.type='ArrayExpression']"
+const localeHookGates = [
+  {
+    selector: hookWithDeps + ":has(:function Identifier[name='translate']:not(.property):not(.key)):not(:has(ArrayExpression > Identifier[name='translate']))",
+    message: 'This hook reads translate but does not list it: after a language switch it keeps the old words. Add translate to its dependencies.'
+  },
+  {
+    selector: hookWithDeps + ":has(:function CallExpression > Identifier.callee[name='t']):not(:has(ArrayExpression > Identifier[name='t']))",
+    message: 'This hook calls t but does not list it: after a language switch it keeps the old words. Add t to its dependencies.'
+  }
+]
+
+// An override replaces no-restricted-syntax whole: the host-code overrides below spread these to keep the top-level gates.
+const topLevelSyntaxGates = [noSyncSpawnInput, noBareAuthRefresher, noMintCanonicalPath, noDynamicElectronImport]
+
 module.exports = {
   root: true,
   env: { browser: true, es2020: true, node: true },
@@ -48,19 +154,23 @@ module.exports = {
   // 要么为了过 lint 去改上游示例(等于篡改文档),要么长期挂着 error。两个都不对,所以整体排除。
   // 注意 lint 命令带 --max-warnings 0,warning 一样会红,不排除的话连「未使用的 useState 演示」都拦门。
   ignorePatterns: [
+    'apps/desktop/src/**/*.js',
     'apps/mobile/android',
+    // The iOS agent bundle (scripts/build/build-ios-agent.mjs): minified build output, gitignored like Android's assets.
+    'apps/mobile/ios/App/App/HostRuntime',
     'dist',
+    'dist-phone',
     'dist-electron',
     'out',
+    'release',
+    'playwright-report',
+    'test-results',
     // @@@storybook-gate (#3526) — storybook build 的产物。它是编译输出而不是源码,lint 带
     // --max-warnings 0,不排除的话本地跑过一次 storybook build 就有 35 个产物文件把整道门刷红,
     // 而真实源码里一条问题都没有 —— 那样的红读起来像「这次改动破坏了 lint」。
     'storybook-static',
     'storybook-static-chat',
     '.eslintrc.cjs',
-    // #7191 agent 鼠标的轨迹与画法:trycua/cua 的 @trycua/cursor-motion(MIT,不发 npm,官方用法就是拷 src/),原样拷进来;
-    // 上游改了重拷一遍,所以不按咕咕的规矩改它。出处与版本见该目录 README.md。
-    'apps/desktop/src/session/renderer/lib/vendor/cua-cursor-motion/**',
   ],
   parser: '@typescript-eslint/parser',
   plugins: ['react-refresh'],
@@ -109,8 +219,9 @@ module.exports = {
         // 绿灯 —— 比留着 any 更坏。留待后续按模块真正收敛。
         '@typescript-eslint/no-explicit-any': 'off',
         // 改依赖数组会改运行时行为(多跑一次 effect、少订阅一次),不是能盲改的东西;
-        // 20 处命中里已有若干带 disable 注释说明过理由。
+        // 20 处命中里已有若干带 disable 注释说明过理由。漏了 translate / t 的那一种由 localeHookGates 拦(@@@locale-hook-deps)。
         'react-hooks/exhaustive-deps': 'off',
+        'no-restricted-syntax': ['error', ...topLevelSyntaxGates, ...localeHookGates],
         // 命中的 6 处是 `(string & {})`(保留字面量补全的惯用法)与 `= {}` 的默认类型参数,
         // 都是正当写法;这条规则在 typescript-eslint v8 里本身也已拆分废弃。
         '@typescript-eslint/ban-types': 'off'
@@ -126,18 +237,19 @@ module.exports = {
         '@typescript-eslint/no-restricted-imports': [
           'error',
           {
-            paths: [
-              {
-                name: '@gugu/session-core/acp',
-                allowTypeImports: true,
-                message: 'Renderer value imports must use @gugu/session-core/acp/client.'
-              },
-              {
-                name: '@gugu/session-core/session-record',
-                allowTypeImports: true,
-                message: '渲染进程的值导入走 @gugu/session-core/session-record/contract:根出口带 Node-only 的记录源,会让整页白屏(#6264)。'
-              }
-            ]
+            paths: [...rendererImportGates, noticeOutletGate]
+          }
+        ]
+      }
+    },
+    {
+      // The one notice outlet itself (same rule, minus the sonner gate: overrides replace it whole).
+      files: ['apps/desktop/src/lib/notices.tsx', 'apps/desktop/src/components/NoticeHost.tsx', 'apps/desktop/src/**/*.test.{ts,tsx}'],
+      rules: {
+        '@typescript-eslint/no-restricted-imports': [
+          'error',
+          {
+            paths: rendererImportGates
           }
         ]
       }
@@ -168,18 +280,33 @@ module.exports = {
       files: ['**/*.{ts,tsx,js,jsx,cjs,mjs}'],
       excludedFiles: ['apps/desktop/src/session/renderer/lib/ui/assistant-ui/**'],
       rules: {
-        'no-restricted-imports': [
-          'error',
-          {
-            patterns: [
-              {
-                group: ['radix-ui', 'radix-ui/*', '@radix-ui/*'],
-                message:
-                  'radix-ui 只允许出现在 apps/desktop/src/session/renderer/lib/ui/assistant-ui/(vendored assistant-ui Elements，#3334 记的有界例外)。产品代码的原语一律用 Base UI —— 见 design-system spec 的「组件模板只有一套」。'
-              }
-            ]
-          }
-        ]
+        'no-restricted-imports': ['error', { patterns: [radixImportGate, growingListGate], paths: childProcessImportGate }]
+      }
+    },
+    {
+      // The primitive itself is where the virtualizer lives (same rule, minus that one gate: overrides replace it whole).
+      files: ['packages/session-ui/src/react/primitives/growing-list/growing-list.tsx'],
+      rules: {
+        'no-restricted-imports': ['error', { patterns: [radixImportGate], paths: childProcessImportGate }]
+      }
+    },
+    {
+      // 构建脚本、测试与公共模块本身照旧直接用 node:child_process(它们不在 GUI 进程里起子进程)。
+      // 同名规则在 override 里是整条替换:这里只把 radix 那一半原样留下。
+      files: [
+        'packages/core/src/local/childProcess.ts',
+        'scripts/**',
+        'tests/**',
+        '**/*.test.*',
+        '**/*.node-test.*',
+        '**/test-support/**',
+        '**/fixtures/**',
+        'packages/session-plugins/tooling/**',
+        'electron-builder.cjs',
+        'playwright.config.mts'
+      ],
+      rules: {
+        'no-restricted-imports': ['error', { patterns: [radixImportGate, growingListGate] }]
       }
     },
     {
@@ -205,19 +332,21 @@ module.exports = {
             message: '裸 <button style={...}> 已停止新增(#2987)——改用 components/ui/Button.tsx(variant/size 已覆盖多数场景);缺的 variant 先去补组件，别再手搓。'
           },
           // 顶层那条在这里是被整条替换掉的,不重新列一遍就等于给这批文件开了后门。
-          noSyncSpawnInput
+          noSyncSpawnInput,
+          noBareAuthRefresher,
+          noMintCanonicalPath,
+          noDynamicElectronImport
         ]
       }
     },
     {
       // @@@mjs-lint (#3766) —— `.mjs`/`.mts` 此前根本不在 lint 的 --ext 里,而 #3766 那个会让 CI
-      // 挂死的写法恰恰住在 scripts/git-tree-blobs.mjs。闸装在漏掉事发地的位置等于没装,所以纳进来。
+      // 挂死的写法恰恰住在 scripts/checks/git-tree-blobs.mts。闸装在漏掉事发地的位置等于没装,所以纳进来。
       //
       // 纳进来点亮的存量**已经就地清掉**,不是靠在这里整片关规则换绿灯:未用变量 6 处按仓库既有的
       // `_` 前缀约定改掉、正则里的连续空格 2 处改成 {N}、一处 `catch (e) { throw e }` 直接拆掉。
-      // 剩下两处是**有意为之**,用带理由的 inline disable 钉在出事的那一行,不做整类豁免:
-      // ci-spec-coverage.mjs 的 `\x1B` 正则本职就是剥 ANSI 转义;feedback-router-core.mjs 的
-      // U+3000 是中文文案里的字段分隔符,换半角会改动用户看到的排版。
+      // 剩下一处是**有意为之**,用带理由的 inline disable 钉在出事的那一行,不做整类豁免:
+      // ci-spec-coverage.mts 的 `\x1B` 正则本职就是剥 ANSI 转义。
       // 用 inline 而不是在这里关:lint 带 --report-unused-disable-directives,哪天那行真被改好了,
       // 多余的 disable 自己会变红催人删 —— 这个退出路径是能走通的,整类关掉的那种走不通。
       //
@@ -238,10 +367,41 @@ module.exports = {
       rules: {
         '@typescript-eslint/no-explicit-any': 'off'
       }
+    },
+    {
+      // @@@egress: a host process reaches the network through one egress (@gugu/core/shared/egress): proxy,
+      // certificates, deadlines and failure wording are decided there. Node's globals and raw stacks skip all of it:
+      // behind a system-only proxy every Gugu tool call failed while the rest of the app worked. Tests stub on purpose.
+      files: ['apps/desktop/electron/**', 'packages/core/src/**', 'packages/session-core/src/**', 'packages/session-runtime/src/**', 'packages/session-plugins/src/**'],
+      excludedFiles: ['**/*.test.*', '**/test-support/**', '**/__tests__/**', 'apps/desktop/electron/egress/**', 'apps/desktop/electron/foundation/egress/**', 'packages/core/src/shared/egress/**', 'packages/core/src/local/loopback.ts', 'apps/desktop/electron/foundation/lib/file-response.ts'],
+      rules: {
+        'no-restricted-globals': ['error', ...['fetch', 'WebSocket'].map((name) => ({ name, message: egressMessage }))],
+        // Overrides replace a rule whole: the AbortSignal.any entry is repeated from the top level.
+        'no-restricted-properties': ['error', abortSignalAnyGate,
+          ...['globalThis', 'window', 'self'].flatMap((object) => ['fetch', 'WebSocket'].map((property) => ({ object, property, message: egressMessage }))),
+          ...['fetch', 'request', 'WebSocket'].map((property) => ({ object: 'net', property, message: egressMessage }))],
+        '@typescript-eslint/no-restricted-imports': ['error', { paths: egressImportGates }],
+        'no-restricted-syntax': ['error', ...topLevelSyntaxGates, rawHttpCall]
+      }
+    },
+    {
+      // Tests drive the auth SDK directly on purpose (what a bare call does is what they prove); the single-refresher
+      // rule guards product code only.
+      files: ['tests/**'],
+      rules: { 'no-restricted-syntax': ['error', noSyncSpawnInput] }
+    },
+    {
+      // @@@canonical-path: the one producer, the one wire boundary and the feed's decoder make the type; a test names its fixture
+      // paths as literals.
+      files: ['**/*.test.ts', '**/*.test.tsx', 'packages/session-core/src/files/paths.ts', 'packages/session-shared/src/canonical-path.ts', 'packages/session-core/src/files/changes/changes.ts'],
+      rules: { 'no-restricted-syntax': ['error', noSyncSpawnInput] }
     }
   ],
   rules: {
-    'no-restricted-syntax': ['error', noSyncSpawnInput],
+    'no-restricted-syntax': ['error', ...topLevelSyntaxGates],
+    // Android System WebView before 116 has no AbortSignal.any: calling it threw before the request was sent (images
+    // could not load). One function owns the native call and its fallback; everything else combines signals through it.
+    'no-restricted-properties': ['error', abortSignalAnyGate],
     'react-refresh/only-export-components': ['warn', { allowConstantExport: true }],
     '@typescript-eslint/no-explicit-any': 'warn',
     // @@@task-fusion (#2802) — vars/caughtErrors 也认 `_` 前缀:会话页用 `const _x = ...` 表示

@@ -19,42 +19,41 @@ const EXPECTED: Record<string, Partial<Record<GuguPermissionMode, readonly strin
     plan: ['--permission-mode', 'plan'],
     'read-only': ['--permission-mode', 'default'],
     edit: ['--permission-mode', 'acceptEdits'],
+    'ai-review': ['--permission-mode', 'auto'],
     'full-access': ['--dangerously-skip-permissions'],
   },
-  // codebuddy(#7525):档名与 Claude 同(`codebuddy --help`「--permission-mode … acceptEdits, bypassPermissions, default, plan」)。
+  // codebuddy(#7525):档名与 Claude 同。其余 harness 只有「每次询问 / 完全访问」两档(照 Orca)。
   codebuddy: {
-    plan: ['--permission-mode', 'plan'],
     'read-only': ['--permission-mode', 'default'],
-    edit: ['--permission-mode', 'acceptEdits'],
-    'full-access': ['--permission-mode', 'bypassPermissions'],
+    'full-access': ['--permission-mode', 'fullAccess'],
   },
   antigravity: { edit: ['--mode', 'accept-edits'], 'full-access': ['--dangerously-skip-permissions'] },
   gemini: {
-    plan: ['--approval-mode=plan'],
-    edit: ['--approval-mode=auto_edit'],
-    'full-access': ['--approval-mode=yolo'],
-  },
-  cursor: { plan: ['--plan'], 'read-only': ['--mode', 'ask'], 'full-access': ['-f', '--approve-mcps'] },
-  qwen: {
-    plan: ['--approval-mode=plan'],
     'read-only': ['--approval-mode=default'],
     'full-access': ['--approval-mode=yolo'],
   },
-  kimi: { plan: ['--plan'], 'full-access': ['--yolo'] },
+  cursor: { 'read-only': ['--mode', 'ask'], 'full-access': ['-f', '--approve-mcps'] },
+  qwen: {
+    'read-only': ['--approval-mode=default'],
+    'full-access': ['--approval-mode=yolo'],
+  },
+  kimi: { 'full-access': ['--auto'] },
   hermes: { 'full-access': ['--yolo'] },
-  opencode: { plan: ['--agent', 'plan'] },
+  kilocode: { 'read-only': ['--agent', 'ask'], 'full-access': ['--agent', 'full-access'] },
   codex: {
-    'read-only': ['-s', 'read-only'],
+    'ai-review': ['-s', 'workspace-write', '-a', 'on-request', '-c', 'approvals_reviewer="auto_review"'],
+    'read-only': ['-s', 'read-only', '-a', 'on-request'],
     'full-access': ['-c', 'approval_policy="never"', '-c', 'sandbox_mode="danger-full-access"'],
   },
   droid: { 'full-access': ['--auto', 'high'] },
+  copilot: { 'full-access': ['--allow-all-tools'] },
 };
 
-/** 终端腿不在 argv 上兑现的格,每条写明理由。 */
 const NOT_ON_ARGV: Record<string, { modes: readonly GuguPermissionMode[]; reason: string }> = {
-  codex: { modes: ['edit'], reason: '终端腿走 app-server,三档由会话包写成 sandbox + approval(codex/session-bundle.ts)' },
-  opencode: { modes: ['edit'], reason: '档位由会话包写进 OPENCODE 配置的 permission 规则' },
-  kimi: { modes: ['edit'], reason: 'kimi 0.40.1 --help 只有 --yolo/--auto/--plan,没有「每次都问」的旗标' },
+  copilot: { modes: ['read-only'], reason: 'copilot 1.0.124 --help 只有放行的旗标(--allow-*),没有「每次都问」的旗标;不加就是问' },
+  opencode: { modes: ['read-only', 'full-access'], reason: '档位由会话包写进 OPENCODE 配置(default_agent 和 permission 规则);2.x 没有对应的旗标' },
+  mimocode: { modes: ['plan', 'edit', 'full-access'], reason: 'MiMo reads its mode from the generated session configuration; it has no per-tier argv flags' },
+  kimi: { modes: ['read-only'], reason: 'kimi 0.40.1 --help 只有 --yolo/--auto/--plan,没有「每次都问」的旗标;不加旗标就是它的 default' },
   hermes: { modes: ['edit'], reason: 'hermes v0.21.0 --help 只有 --yolo,没有「每次都问」的旗标' },
 };
 
@@ -91,8 +90,8 @@ describe('终端腿:每一档的 argv 带的正是这一档的旗标', () => {
     expect(cells).toEqual(expect.arrayContaining([
       { id: 'claude', mode: 'read-only', isResuming: false },
       { id: 'claude', mode: 'read-only', isResuming: true },
-      { id: 'gemini', mode: 'edit', isResuming: false },
-      { id: 'kimi', mode: 'plan', isResuming: true },
+      { id: 'gemini', mode: 'read-only', isResuming: false },
+      { id: 'codex', mode: 'read-only', isResuming: true },
     ]));
     const uncovered = cells.filter(({ id, mode }) => !EXPECTED[id]?.[mode] && !NOT_ON_ARGV[id]?.modes.includes(mode));
     expect(uncovered).toEqual([]);
@@ -105,9 +104,9 @@ describe('终端腿:每一档的 argv 带的正是这一档的旗标', () => {
     expect(containsRun(args, expected), `${id}/${mode}: ${args.join(' ')}`).toBe(true);
   });
 
-  it('没有档位的记录(导入的会话)按编辑档,照样显式推旗标', () => {
-    expect(containsRun(argv('claude', undefined, false), ['--permission-mode', 'acceptEdits'])).toBe(true);
-    expect(containsRun(argv('claude', undefined, true), ['--permission-mode', 'acceptEdits'])).toBe(true);
+  it('没有档位的记录不起:读档报错,❌ 按默认档猜(每条会话都记着档,导入也写进记录)', () => {
+    expect(() => argv('claude', undefined, false)).toThrow('no permission tier');
+    expect(() => argv('claude', undefined, true)).toThrow('no permission tier');
   });
 
   it.runIf(ANTIGRAVITY_SESSION_TUI_ENABLED)('antigravity 的只读只在聊天面板腿:终端腿递进来就抛', () => {

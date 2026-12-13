@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { promptInputSchema, type PromptInput, type QueuedPrompt } from '@gugu/session-core/acp';
+import { promptInputSchema, upgradeStoredTurnFiles, type PromptInput, type QueuedPrompt } from '@gugu/session-core/acp';
 import type { PromptQueueStore } from '../runtime/types';
 
 /** Persist the runtime machine's pending inputs as one atomic per-conversation snapshot. */
@@ -16,7 +16,10 @@ export class LocalPromptQueueStore implements PromptQueueStore {
       if (isMissingFile(error)) return [];
       throw error;
     }
-    const result = promptInputSchema.array().safeParse(JSON.parse(raw));
+    const stored: unknown = JSON.parse(raw);
+    // An input queued before files were linked in the words lists them beside the words: read as one written today.
+    const result = promptInputSchema.array().safeParse(Array.isArray(stored)
+      ? stored.map((input: { text?: unknown } | null) => typeof input?.text === 'string' ? upgradeStoredTurnFiles(input as { text: string }) : input) : stored);
     if (!result.success) {
       throw new Error(`Prompt queue snapshot '${path}' is invalid`, { cause: result.error });
     }

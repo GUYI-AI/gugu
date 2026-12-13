@@ -14,12 +14,12 @@
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { page } from 'vitest/browser';
-import { until } from '../../../../../../../tests/support/awaitCondition';
+import { until, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition';
 import { WindowControls } from '@/components/WindowControls';
 import { Sheet } from '@/components/ui/Sheet';
 import '@/i18n';
 import {
-  windowControlsWidth,
+  hasWindowTitlebarRow,
   windowTitlebarHeight,
   type RendererPlatform,
 } from '@/lib/window-chrome';
@@ -37,9 +37,8 @@ let host: HTMLElement | null = null;
 function applyPlatform(platform: RendererPlatform): void {
   const html = document.documentElement;
   html.dataset.platform = platform;
-  if (platform === 'win') html.dataset.windowTitlebar = 'row';
+  if (hasWindowTitlebarRow(platform)) html.dataset.windowTitlebar = 'row';
   else delete html.dataset.windowTitlebar;
-  html.style.setProperty('--titlebar-controls-width', `${windowControlsWidth(platform)}px`);
   html.style.setProperty('--window-titlebar-height', `${windowTitlebarHeight(platform)}px`);
 }
 
@@ -56,7 +55,7 @@ beforeEach(async () => {
       minimize: () => undefined,
       maximize: () => undefined,
       close: () => undefined,
-      isMaximized: async () => false,
+      isMaximizedSync: () => false,
       onMaximizedChange: () => () => undefined,
       getChromeLabels: () => ({ minimize: 'Minimize', maximize: 'Maximize', restore: 'Restore', close: 'Close' }),
     },
@@ -71,12 +70,11 @@ afterEach(() => {
   const html = document.documentElement;
   delete html.dataset.platform;
   delete html.dataset.windowTitlebar;
-  html.style.removeProperty('--titlebar-controls-width');
   html.style.removeProperty('--window-titlebar-height');
   Reflect.deleteProperty(window, 'desktopWindow');
 });
 
-it.each(['win', 'other'] as const)('%s: an open Sheet lies below the title bar row and leaves the whole row reachable', async (platform) => {
+it.each(['win', 'linux', 'other'] as const)('%s: an open Sheet lies below the title bar row and leaves the whole row reachable', async (platform) => {
   applyPlatform(platform);
   host = document.createElement('div');
   document.body.appendChild(host);
@@ -85,9 +83,7 @@ it.each(['win', 'other'] as const)('%s: an open Sheet lies below the title bar r
     <>
       <WindowControls
         activeTab="chats"
-        mobile={false}
         activeChatId={null}
-        chats={[]}
         sessionHostAvailable
         onSelectTab={() => undefined}
         onOpenChat={() => undefined}
@@ -106,13 +102,13 @@ it.each(['win', 'other'] as const)('%s: an open Sheet lies below the title bar r
   const viewport = document.querySelector<HTMLElement>('.gg-sheet-viewport')!;
   const card = document.querySelector<HTMLElement>('.gg-sheet-content')!;
   // 遮罩淡入、卡片 pop-in(带位移与缩放):等这两段开场动画放完再量。
-  await Promise.all([backdrop, card].flatMap((el) => el.getAnimations()).map((animation) => animation.finished));
+  await Promise.all([backdrop, card].map(surface => waitForEntranceSettled(surface)));
   expect(backdrop.getBoundingClientRect().top, 'backdrop starts at the title bar row bottom').toBe(row);
   expect(viewport.getBoundingClientRect().top, 'viewport starts at the title bar row bottom').toBe(row);
   expect(backdrop.getBoundingClientRect().bottom, 'backdrop still reaches the window bottom').toBe(innerHeight);
   expect(card.getBoundingClientRect().top, 'card stays inside its layer').toBeGreaterThanOrEqual(row);
 
-  if (platform === 'win') {
+  if (hasWindowTitlebarRow(platform)) {
     const bar = document.querySelector<HTMLElement>('.gg-titlebar')!;
     for (const x of [innerWidth * 0.3, innerWidth * 0.5, innerWidth * 0.7]) {
       expect(hitInside(x, row / 2, bar), `title bar row is topmost at x=${Math.round(x)}`).toBe(true);

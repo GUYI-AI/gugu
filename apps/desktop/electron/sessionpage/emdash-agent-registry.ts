@@ -4,46 +4,29 @@
 // while this map records which conversation currently owns the ACP control channel. Identity resolution never
 // consults this map.
 //
-// A claimant whose session-page session is not live remains mapped here: delivery records durable local debt
-// and drains it when the session returns. This never falls through to pty or gugu-native ACP. A busy-but-live
-// session returning {queued:true} is an inbox delivery only when the runtime supplies its request identity;
-// callers surface identity-less queued results as a loud failure.
+// A mapped claimant's inbox units go into the host's session lifecycle owner (session-life): its durable queue starts
+// the session when needed and marks the rows read once the agent accepts them. Nothing here injects or wakes.
 //
 // The session backend stays a cohesive module (owner #43): we reach it only through the bridge's exported entries
-// (`injectEmdashPromptDetached` / `emdashSessionSummaries`), injected here via setBridge — never a deep-import of
+// (`sessionLife` / `emdashSessionSummaries`), injected here via setBridge — never a deep-import of
 // the session backend's ACP runtime internals from gugu main.
 
-import { createHash } from 'node:crypto'
-import { isHumanDmDelivery } from '@gugu/core/local/agent/deliveryEnvelope'
-import { sessionInjectionCapabilityFor } from './session-injection'
-import { createLogger } from '../lib/logger'
-import { isImplicitSessionHomeProjectId } from '@gugu/core/shared/sessionProject'
+import { activityMs, compareByRecentActivity } from '@gugu/core/shared/ui/chatModels'
 import type { AgentStatusView } from '@gugu/core/shared/agentStatus'
-import type { SessionMessageDelivery } from '@shared/core/sessions/sessions'
+import { DisclosedFailure, type AgentInboxSource } from '@gugu/core/local/agent/agentInboxReader'
 
-export interface SessionpageDeliveryReceipt {
+interface SessionpageDeliveryReceipt {
   turnId: string
   completion: Promise<void>
   queued?: boolean
 }
 
-const log = createLogger('sessionpage/agent-registry')
-
-/**
- * 编号 5: how long a lost session's reconnect, kicked by a delivery, has to come up before that batch fails in its chat. The
- * runtime's start keeps no clock (#6183); this is the delivery's own bound, the same as the claude TUI leg's readiness budget.
- * A reconnect that comes up later still goes live and pulls the batch again.
- */
-export const RECONNECT_BUDGET_MS = 60_000
-
 /** The session-backend module-boundary surface this registry needs (injected by main.ts from the loaded .cjs). */
-export interface EmdashDeliveryBridge {
-  injectEmdashPromptDetached(
-    sessionId: string,
-    text: string,
-    opts?: { steerIfBusy?: boolean; coalesceKey?: string; deferredDispatch?: true; origin?: 'manual'; attachments?: import('@gugu/session-core/acp/client').PromptAttachment[] },
-  ): Promise<{ outcome: 'started' | 'queued' | 'declined' | 'missing'; completion: Promise<void>; turnId?: string }>
-  ensureEmdashSession?(sessionId: string): Promise<void>
+interface EmdashDeliveryBridge {
+  /** The host's session lifecycle owner: its one queue entry. */
+  sessionLife(): {
+    enqueue(input: { sessionId: string; text: string; kind: 'inbox-batch'; sources: readonly (AgentInboxSource & { agentUserId: string })[] }): { seq: number; state: 'queued' | 'dispatching' | 'accepted' | 'failed' | 'unknown' }
+  }
   /** @@@4526B 宿主 ACP 通道的取消口。 */
   cancelEmdashTurn?(sessionId: string): Promise<boolean>
   emdashSessionSummaries(): Promise<Array<{
@@ -79,10 +62,11 @@ export interface LocalSessionFacts {
   sessionId: string
   projectId?: string
   title: string
-  projectName: string
   status: AgentStatusView | null
   isPinned: boolean
+  createdAt?: string
   lastInteractedAt: string | null
+  model?: import('../session/main/core/sessions/session-model-fact').SessionModel
 }
 
 export interface LocalSessionPeer {
@@ -91,8 +75,6 @@ export interface LocalSessionPeer {
   sessionId: string
   /** The exact session-page sidebar title for this session, separate from the contact display name. */
   title: string
-  /** The session-page project the session sits in. */
-  project: string
   /** This machine's own status reading (core agent-status vocabulary); null = no status source yet. */
   status: AgentStatusView['status'] | null
   detail: AgentStatusView['detail']
@@ -100,8 +82,10 @@ export interface LocalSessionPeer {
   pinned: boolean
   /** Last interaction, the sidebar's sort key; rows come most recent first. */
   last_active_at: string | null
+  created_at?: string
   /** The harness engine recorded in the local agent roster. */
   engine?: string
+  model?: import('../session/main/core/sessions/session-model-fact').SessionModel
 }
 
 /**
@@ -115,32 +99,10 @@ export function resolveLocalSessionPeers(
   identities: readonly LocalSessionPeerIdentity[],
   sessions: readonly LocalSessionFacts[],
 ): LocalSessionPeer[] {
-  const byId = new Map<string, LocalSessionPeerIdentity>()
-  for (const row of identities) {
-    if (!SESSION_IDENTITY_UUID_RE.test(row.id)) {
-      throw new Error(`local peers identity lookup: invalid identity.users.id ${JSON.stringify(row.id)}`)
-    }
-    if (byId.has(row.id)) throw new Error(`local peers identity lookup: ambiguous identity.users.id ${row.id}`)
-    byId.set(row.id, row)
-  }
+  const byId = indexLocalPeerIdentities(identities)
   const missing = bindings.map((binding) => binding.guguAgentUserId).filter((id) => !byId.has(id))
   if (missing.length) throw new Error(`local peers identity lookup: no identity for mapped session(s): ${missing.join(', ')}`)
-  const identityBySession = new Map<string, string>()
-  const sessionByIdentity = new Map<string, string>()
-  for (const binding of bindings) {
-    const prior = identityBySession.get(binding.sessionId)
-    if (prior && prior !== binding.guguAgentUserId) {
-      throw new Error(`local peers identity lookup: ambiguous sessionId ${binding.sessionId} maps to ${prior} and ${binding.guguAgentUserId}`)
-    }
-    identityBySession.set(binding.sessionId, binding.guguAgentUserId)
-    const priorSession = sessionByIdentity.get(binding.guguAgentUserId)
-    if (priorSession && priorSession !== binding.sessionId) {
-      throw new Error(
-        `local peers identity lookup: identity ${binding.guguAgentUserId} maps to ${priorSession} and ${binding.sessionId}`,
-      )
-    }
-    sessionByIdentity.set(binding.guguAgentUserId, binding.sessionId)
-  }
+  validateLocalPeerBindings(bindings)
   const sessionBySession = new Map<string, LocalSessionFacts>()
   for (const entry of sessions) {
     if (!entry.title.trim()) {
@@ -171,20 +133,48 @@ export function resolveLocalSessionPeers(
         ...(row.session_archived_at != null ? { session_archived_at: row.session_archived_at } : {}) } },
       sessionId: binding.sessionId,
       title: session.title,
-      project: isImplicitSessionHomeProjectId(session.projectId) ? '' : session.projectName,
       status: session.status?.status ?? null,
       detail: session.status?.detail ?? null,
       pinned: session.isPinned,
       last_active_at: session.lastInteractedAt,
+      ...(session.createdAt === undefined ? {} : { created_at: session.createdAt }),
+      ...(session.model ? { model: session.model } : {}),
     }
   })
-  return peers.sort((a, b) => activeMs(b.last_active_at) - activeMs(a.last_active_at))
+  // 侧栏那一种次序(compareByRecentActivity):最后交互新的在前,从没交互过的排最后,同一刻按会话 id ⇒ 次序稳定。
+  const stamp = (peer: (typeof peers)[number]) => ({ id: peer.sessionId, activityMs: activityMs(peer.last_active_at, null) })
+  return peers.sort((a, b) => compareByRecentActivity(stamp(a), stamp(b)))
 }
 
-/** 侧栏按解析后的时间排;从没交互过的排最后。 */
-function activeMs(at: string | null): number {
-  const ms = at ? Date.parse(at) : Number.NaN
-  return Number.isNaN(ms) ? 0 : ms
+function indexLocalPeerIdentities(identities: readonly LocalSessionPeerIdentity[]): Map<string, LocalSessionPeerIdentity> {
+  const byId = new Map<string, LocalSessionPeerIdentity>()
+  for (const row of identities) {
+    if (!SESSION_IDENTITY_UUID_RE.test(row.id)) {
+      throw new Error(`local peers identity lookup: invalid identity.users.id ${JSON.stringify(row.id)}`)
+    }
+    if (byId.has(row.id)) throw new Error(`local peers identity lookup: ambiguous identity.users.id ${row.id}`)
+    byId.set(row.id, row)
+  }
+  return byId
+}
+
+function validateLocalPeerBindings(bindings: readonly EmdashAgentRegistration[]): void {
+  const identityBySession = new Map<string, string>()
+  const sessionByIdentity = new Map<string, string>()
+  for (const binding of bindings) {
+    const prior = identityBySession.get(binding.sessionId)
+    if (prior && prior !== binding.guguAgentUserId) {
+      throw new Error(`local peers identity lookup: ambiguous sessionId ${binding.sessionId} maps to ${prior} and ${binding.guguAgentUserId}`)
+    }
+    identityBySession.set(binding.sessionId, binding.guguAgentUserId)
+    const priorSession = sessionByIdentity.get(binding.guguAgentUserId)
+    if (priorSession && priorSession !== binding.sessionId) {
+      throw new Error(
+        `local peers identity lookup: identity ${binding.guguAgentUserId} maps to ${priorSession} and ${binding.sessionId}`,
+      )
+    }
+    sessionByIdentity.set(binding.guguAgentUserId, binding.sessionId)
+  }
 }
 
 /**
@@ -196,39 +186,18 @@ function activeMs(at: string | null): number {
 class EmdashAgentRegistry {
   readonly deliveryTargetName = 'gugu-acp'
   private bridge: EmdashDeliveryBridge | null = null
-  private readonly byAgent = new Map<string, { sessionId: string }>()
-  /**
-   * 编号 5: per lost session, the reconnect a delivery kicked — the batch it was for (a digest of its text) and, once it ended,
-   * how. A wake is a kick, not a wait (#4320): the delivery leaves its batch on the cursor and returns, so one agent's reconnect
-   * never holds the device's other deliveries. When it ends — up, failed, or not up within RECONNECT_BUDGET_MS —
-   * `onReconnectSettled` pulls the inbox again: up, the batch goes in; not up, it fails as before (its row in the chat). The
-   * claude TUI leg's readiness budget is the same shape (claude-session-delivery.ts `markOverdue`). The same batch finding the
-   * session lost again after it came up fails too, instead of restarting the adapter round and round; a new message makes a
-   * new batch, and one more try. Over the budget with the start still going (`overdue`), every batch fails at once, without
-   * another wake, until that start ends either way — then the record goes and things are as before (148 r3: the retry a person
-   * sends after that row must not sink without a word).
-   */
-  private readonly reconnects = new Map<string, { batch: string; outcome?: 'up' | Error; overdue?: true; refused?: true }>()
-  private onReconnectSettled: ((guguAgentUserId: string) => void) | null = null
-
+  private readonly sessionByAgent = new Map<string, string>()
   /** Inject the session-backend module-boundary bridge (main.ts, after loadEmdashBridge). */
   setBridge(bridge: EmdashDeliveryBridge | null): void {
     this.bridge = bridge
   }
 
-  /** How the host pulls an agent's inbox again (main.ts); see `reconnects`. */
-  setReconnectSettledHook(hook: ((guguAgentUserId: string) => void) | null): void {
-    this.onReconnectSettled = hook
-  }
-
   registerEmdashAgent(reg: EmdashAgentRegistration): void {
-    this.byAgent.set(reg.guguAgentUserId, {
-      sessionId: reg.sessionId,
-    })
+    this.sessionByAgent.set(reg.guguAgentUserId, reg.sessionId)
   }
 
   unregister(guguAgentUserId: string): void {
-    this.byAgent.delete(guguAgentUserId)
+    this.sessionByAgent.delete(guguAgentUserId)
   }
 
   /** Owner 交接编排的同步释放点(只摘映射;ACP 会话生命周期不归这里)。 */
@@ -241,16 +210,12 @@ class EmdashAgentRegistry {
     onReleased?.()
   }
 
-
   /** Test-only owner snapshot. Production readers must use the roster identity index. */
   listBindingsForTest(): EmdashAgentRegistration[] {
     if (process.env.GUGU_SESSION_TEST_HOOKS !== '1' && process.env.VITEST !== 'true') {
       throw new Error('session-page owner snapshot is test-only')
     }
-    return Array.from(this.byAgent, ([guguAgentUserId, binding]) => ({
-      guguAgentUserId,
-      sessionId: binding.sessionId,
-    }))
+    return Array.from(this.sessionByAgent, ([guguAgentUserId, sessionId]) => ({ guguAgentUserId, sessionId }))
   }
 
   /**
@@ -259,8 +224,8 @@ class EmdashAgentRegistry {
    * commits the delivery to the control channel: if that session is dead, tryInjectSessionMessage fails loud — we
    * never silently fall back to pty for a mapped session-page agent.
    */
-  liveSessionIdByAgent(guguAgentUserId: string): string | null {
-    return this.byAgent.get(guguAgentUserId)?.sessionId ?? null
+  boundSessionIdByAgent(guguAgentUserId: string): string | null {
+    return this.sessionByAgent.get(guguAgentUserId) ?? null
   }
 
   /**
@@ -272,7 +237,7 @@ class EmdashAgentRegistry {
    * 于是本机足迹压根来不及释放 —— 一个「取消没接通」的缺陷把「孤儿」那个缺陷整个带了回来。
    */
   async cancelTurn(guguAgentUserId: string): Promise<boolean> {
-    const sessionId = this.byAgent.get(guguAgentUserId)?.sessionId
+    const sessionId = this.sessionByAgent.get(guguAgentUserId)
     if (!sessionId) return false
     return this.cancelSessionTurn(sessionId)
   }
@@ -280,10 +245,10 @@ class EmdashAgentRegistry {
   async recentActionsForAgent(
     guguAgentUserId: string,
   ): Promise<{ actions: string[]; lastActionAt: string | null } | null> {
-    const binding = this.byAgent.get(guguAgentUserId)
-    if (!binding) return null
+    const sessionId = this.sessionByAgent.get(guguAgentUserId)
+    if (sessionId === undefined) return null
     const summary = (await this.bridge?.emdashSessionSummaries())
-      ?.find((candidate) => candidate.sessionId === binding.sessionId)
+      ?.find((candidate) => candidate.sessionId === sessionId)
     if (!summary) return null
     return {
       actions: summary.recentActions ?? [],
@@ -293,11 +258,8 @@ class EmdashAgentRegistry {
   }
 
   async deliveryKeyForSession(sessionId: string): Promise<string | null> {
-    if ([...this.byAgent.values()].some((binding) => binding.sessionId === sessionId)) {
-      return sessionId
-    }
-    const summaries = await this.bridge?.emdashSessionSummaries()
-    return summaries?.some((summary) => summary.sessionId === sessionId) ? sessionId : null
+    if ([...this.sessionByAgent.values()].some(boundId => boundId === sessionId)) return sessionId
+    return (await this.bridge?.emdashSessionSummaries())?.some((summary) => summary.sessionId === sessionId) ? sessionId : null
   }
 
   async isSessionTurnInFlight(sessionId: string): Promise<boolean> {
@@ -306,11 +268,13 @@ class EmdashAgentRegistry {
     return summary?.isGenerating === true
   }
 
+  /** Credential recovery waits for this after `session/load` before publishing `live`.
+   * A missing or closing summary keeps the inbox admission gate closed. */
   async waitUntilReady(sessionId: string): Promise<void> {
     const summary = (await this.bridge?.emdashSessionSummaries())
       ?.find((candidate) => candidate.sessionId === sessionId)
-    if (!summary || summary.closing || !['ready', 'working', 'cancelling'].includes(summary.lifecycle)) {
-      throw new Error(`ACP session ${sessionId} has not admitted after reopen (${summary?.lifecycle ?? 'absent'})`)
+    if (!summary || summary.closing) {
+      throw new Error(`gugu-acp session ${sessionId} is not live after reopen`)
     }
   }
 
@@ -326,70 +290,38 @@ class EmdashAgentRegistry {
     return summary && !summary.closing ? { providerId: summary.providerId, surface: 'acp' } : null
   }
 
-  /** Reopen one mapped conversation (`ensureEmdashSession` is idempotent: ACP counts `starting` as live, PTY hydrate merges in its supervisor). */
-  async ensureSessionForAgent(guguAgentUserId: string): Promise<void> {
-    const binding = this.byAgent.get(guguAgentUserId)
-    if (!binding) return
-    if (!this.bridge?.ensureEmdashSession) {
-      throw new Error(`session-page session wake is unavailable — cannot wake ${binding.sessionId}`)
+  /** Messages to an ACP session are enqueued (sendMessage, the reader's unit): the router never injects into one. */
+  async tryInjectSessionMessage(sessionId: string): Promise<false | SessionpageDeliveryReceipt> {
+    throw new Error(`ACP session ${sessionId} takes messages only through session-life; nothing injects into it directly`)
+  }
+
+  /**
+   * The unit's completion settles when session-life settles its row: accepted (`settleInbox` without a failure) or failed
+   * after the host disclosed it (with the disclosed failure), so the delivery command that brought it records that outcome.
+   * A unit without cloud sources has nothing to settle (session-life tells no one about it).
+   */
+  enqueueInbox(sessionId: string, unit: { text: string; agentUserId: string; sources: readonly AgentInboxSource[] }): Promise<void> {
+    if (!this.bridge) throw new Error(`session-page delivery bridge unavailable — cannot enqueue into ${sessionId}`)
+    const { seq, state } = this.bridge.sessionLife().enqueue({ sessionId, text: unit.text, kind: 'inbox-batch',
+      sources: unit.sources.map((source) => ({ ...source, agentUserId: unit.agentUserId })) })
+    if (state === 'accepted') return Promise.resolve()
+    if (state === 'failed' || state === 'unknown') return Promise.reject(new DisclosedFailure(new Error(`Inbox item is already ${state}`),
+      { said: false, reason: state === 'unknown' ? 'outcomeUnknown' : 'generic' }))
+    if (!unit.sources.length) return Promise.resolve()
+    const key = `${sessionId}:${seq}`
+    return new Promise((resolve, reject) => this.inboxWaiters.set(key, [...this.inboxWaiters.get(key) ?? [], { resolve, reject }]))
+  }
+
+  /** session-life settled these inbox rows: their units complete, or fail with what the host disclosed. */
+  settleInbox(rows: readonly { sessionId: string; seq: number }[], failure?: unknown): void {
+    for (const row of rows) {
+      const key = `${row.sessionId}:${row.seq}`
+      for (const waiter of this.inboxWaiters.get(key) ?? []) failure === undefined ? waiter.resolve() : waiter.reject(failure)
+      this.inboxWaiters.delete(key)
     }
-    await this.bridge.ensureEmdashSession(binding.sessionId)
   }
 
-  private agentOfSession(sessionId: string): string | undefined {
-    return [...this.byAgent.entries()].find(([, binding]) => binding.sessionId === sessionId)?.[0]
-  }
-
-  /** 编号 5: kick a lost session's reconnect for this batch, bounded by RECONNECT_BUDGET_MS; see `reconnects`. */
-  private kickReconnect(sessionId: string, batch: string, ensure: (sessionId: string) => Promise<void>): void {
-    const entry: { batch: string; outcome?: 'up' | Error; overdue?: true } = { batch }
-    this.reconnects.set(sessionId, entry)
-    const start = ensure(sessionId)
-    let startEnded = false
-    let overBudget = false
-    let budget: ReturnType<typeof setTimeout> | undefined
-    const overdue = new Promise<never>((_, reject) => {
-      budget = setTimeout(() => {
-        overBudget = true
-        reject(new Error(`Session '${sessionId}' lost its ACP adapter and was not reconnected within ${RECONNECT_BUDGET_MS}ms`))
-      }, RECONNECT_BUDGET_MS)
-      budget.unref?.()
-    })
-    // A start that ends after the budget, either way: the record goes (up: the start's own session-live pull brings the batch).
-    const ended = () => {
-      startEnded = true
-      if (entry.overdue && this.reconnects.get(sessionId) === entry) this.reconnects.delete(sessionId)
-    }
-    void start.then(ended, ended)
-    void Promise.race([start, overdue]).then(
-      () => 'up' as const,
-      (error: unknown) => (error instanceof Error ? error : new Error(String(error))),
-    ).then((outcome) => {
-      clearTimeout(budget)
-      if (this.reconnects.get(sessionId) !== entry) return
-      entry.outcome = outcome
-      if (overBudget && !startEnded) entry.overdue = true
-      if (outcome !== 'up') log.warn({ sessionId, error: outcome.message }, 'lost session reconnect gave up; its batch fails in its chat')
-      const agent = this.agentOfSession(sessionId)
-      if (agent) this.onReconnectSettled?.(agent)
-    })
-  }
-
-  async tryInjectSessionMessage(
-    sessionId: string,
-    message: { id: string; text: string; kind?: 'ordinary' | 'session-direct'; delivery?: SessionMessageDelivery; deferredDispatch?: true },
-  ): Promise<false | SessionpageDeliveryReceipt> {
-    // @@@4708 session-direct 与读者路同一条 detached 受理路 —— 旗按这家声明的时机档置
-    // (next-tool-call ⇒ steer 进当前 turn;未声明 ⇒ 会话机队列,回合末一次抽干),受理即返回、
-    // completion 出带。此前这一支走非 detached「旧语义」:不看声明、忙时一律 PromptQueued,
-    // codex 明明声明了 next-tool-call,军训教官照样堆出 Queued prompts (21)。
-    return this.tryInjectInternal(sessionId, message.text, {
-      // session-direct 的唤醒由发送方 await(#6546 injectWithWake),这里不另踢一脚。
-      ...(message.kind === 'session-direct' ? { suppressWake: true } : {}),
-      ...(message.delivery ? { delivery: message.delivery } : {}),
-      ...(message.deferredDispatch ? { deferredDispatch: true } : {}),
-    })
-  }
+  private readonly inboxWaiters = new Map<string, Array<{ resolve: () => void; reject: (failure: unknown) => void }>>()
 
   /**
    * @@@4526B 取消这条会话当前在飞的回合 —— 与 `tryInjectInternal` **同一条通道**:宿主 ACP 通道。
@@ -410,114 +342,6 @@ class EmdashAgentRegistry {
       )
     }
     return bridge.cancelEmdashTurn(sessionId)
-  }
-
-  private async tryInjectInternal(
-    sessionId: string,
-    text: string,
-    opts?: { suppressWake?: boolean; delivery?: SessionMessageDelivery; deferredDispatch?: true },
-  ): Promise<false | SessionpageDeliveryReceipt> {
-    const bridge = this.bridge
-    if (!bridge) {
-      throw new Error(
-        `session-page delivery bridge unavailable — cannot inject into ${sessionId} (fail-loud, no pty fallback)`,
-      )
-    }
-    // Optional liveness pre-check for a clearer loud error; injectEmdashPromptDetached is the fail-loud backstop
-    // regardless (a summaries read failure must not mask a dead session, so it does NOT swallow the throw).
-    const summaries = await bridge.emdashSessionSummaries()
-    const summary = summaries.find((candidate) => candidate.sessionId === sessionId)
-    const reconnect = opts?.suppressWake ? undefined : this.reconnects.get(sessionId)
-    const batch = createHash('sha256').update(text).digest('hex')
-    if (reconnect?.refused && reconnect.batch === batch) {
-      throw new Error(`Session '${sessionId}' refused these messages before a turn again after recovery`)
-    }
-    // 编号 5: the reconnect a delivery kicked gave up — the pull it triggered fails the batch in hand (the one that kicked it is
-    // in it: the cursor did not move), said in its chat as before (「…咕咕这边出错了」): never silence. A failed start says it
-    // once, and a later message is a new try; one over the budget and still going fails every batch at once, without another
-    // wake, until it ends (148 r3). A session already up by this pull (the runtime has it, the host is still recording the
-    // start) takes the batch instead: a row saying it failed would be untrue (148 r4).
-    if (reconnect?.outcome instanceof Error) {
-      if (summary && ['ready', 'working', 'cancelling'].includes(summary.lifecycle)) {
-        this.reconnects.delete(sessionId)
-      } else {
-        if (!reconnect.overdue) this.reconnects.delete(sessionId)
-        throw reconnect.outcome
-      }
-    }
-    // `replaying` = the session is being loaded (a reconnect's session/load): not up yet, so the batch waits on the cursor
-    // like `starting` — the start's own session-live pull brings it — instead of failing as「while session is 'replaying'」.
-    // 不在跑的会话由调用方经路由器的唯一唤醒口唤醒(SessionpageLocalDeliveryRouter.wakeSession),这里只答「没收」。
-    if (!summary || summary.closing || summary.lifecycle === 'starting' || summary.lifecycle === 'replaying' || summary.lifecycle === 'closed') {
-      return false
-    }
-    // 编号 5 (10-12 片场试演): an adapter that exited on its own (a crash, a stop) leaves the session `lost`. This message kicks
-    // its reconnect — the runtime resumes the lost session, as the task page's Reconnect does — and waits on the cursor.
-    if (summary.lifecycle === 'lost') {
-      if (opts?.suppressWake) return false
-      if (!bridge.ensureEmdashSession) throw new Error(`session-page session wake is unavailable — cannot reconnect ${sessionId}`)
-      if (reconnect && !reconnect.outcome) return false
-      if (reconnect?.batch === batch) {
-        throw new Error(`Session '${sessionId}' lost its ACP adapter again after it was reconnected for these messages; not reconnecting it again for them`)
-      }
-      this.kickReconnect(sessionId, batch, bridge.ensureEmdashSession.bind(bridge))
-      return false
-    }
-    // per-harness 时机档(spec session-injection):next-tool-call 家带 steerIfBusy;idle-only 家直接尝试注入。
-    // runtime 带 request identity 的 queue admission 视为一次已受理投递;无 identity 的 queued 结果才转成 loud failure。
-    // 发信方要「排队」(delivery.queue)时不插:忙就排进会话机的队列,这一轮结束作为下一轮送出;同键的排队消息原地替换。
-    const steerIfBusy = !isHumanDmDelivery(text) && !opts?.delivery?.queue
-      && sessionInjectionCapabilityFor(summary.providerId, 'acp').timing === 'next-tool-call'
-    const injectOpts = {
-      ...(opts?.delivery?.attachments?.length ? { attachments: opts.delivery.attachments } : {}),
-      ...(opts?.delivery?.origin ? { origin: opts.delivery.origin } : {}),
-      ...(steerIfBusy ? { steerIfBusy: true } : {}),
-      ...(opts?.delivery?.coalesceKey ? { coalesceKey: opts.delivery.coalesceKey } : {}),
-      ...(opts?.deferredDispatch ? { deferredDispatch: true as const } : {}),
-    }
-    let nativeMissing = false
-    try {
-      const result = await bridge.injectEmdashPromptDetached(
-        sessionId,
-        text,
-        Object.keys(injectOpts).length > 0 ? injectOpts : undefined,
-      )
-      // 会话此刻不收(原位回退进行中):没收下,消息留在来源侧。
-      if (result.outcome === 'declined') return false
-      if (result.outcome === 'missing') {
-        nativeMissing = true
-        if (opts?.suppressWake) return false // The session-direct sender owns its one reopen attempt.
-        if (reconnect?.batch === batch) {
-          reconnect.refused = true
-          throw new Error(`Session '${sessionId}' refused these messages before a turn again after recovery`)
-        }
-        if (!bridge.ensureEmdashSession) throw new Error(`session-page session wake is unavailable — cannot reconnect ${sessionId}`)
-        this.kickReconnect(sessionId, batch, bridge.ensureEmdashSession.bind(bridge))
-        return false
-      }
-      if (result.outcome === 'queued' && !result.turnId) {
-        throw new Error(
-          `session-page session ${sessionId} returned queued without an admission identity; `
-            + 'live inbox delivery cannot determine whether the machine accepted it',
-        )
-      }
-      // Taken: a later loss of this session is a new one (148 评审: the same text may come again).
-      this.reconnects.delete(sessionId)
-      return {
-        // 宿主 ACP 桥给的是 runtime 的受理 request id;不给 id 的桥才退到 conversationId(仅标识、非回执)。
-        turnId: result.turnId ?? sessionId,
-        completion: result.completion,
-        queued: result.outcome === 'queued',
-      }
-    } catch (error) {
-      if (nativeMissing) throw error
-      const afterFailure = await bridge.emdashSessionSummaries()
-      const current = afterFailure.find((candidate) => candidate.sessionId === sessionId)
-      // Native admission can discover a dead executor after the liveness read. Hand the
-      // unaccepted message back to the same wake owner as an already-lost session.
-      if (!current || current.lifecycle === 'closed' || current.lifecycle === 'lost') return false
-      throw error
-    }
   }
 }
 

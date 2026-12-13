@@ -39,6 +39,7 @@ import { HEALTH_SUMMARY_MAX_DAYS, buildNights, buildWorkouts, latestSample, read
 import { localDate, localDayStartMs } from './phoneTime'
 import { localIso, pad, utcOffsetOf } from './phoneTime'
 import { phoneCalendarEventView } from './phoneCalendarView'
+import { normalizePhoneActionArguments } from './phoneActionArguments'
 
 /** 授权分组:设置里一组一个开关(按「连接器」授权的粒度)。 */
 export const PHONE_ACTION_GROUPS = ['calendar', 'contacts', 'location', 'notifications', 'alarm', 'health', 'sms', 'recordings', 'photos'] as const
@@ -86,7 +87,7 @@ export interface PhoneCatalogContext {
 
 // ── 时间 ─────────────────────────────────────────────────────────────────────
 
-export { localIso, utcOffsetOf } from './phoneTime'
+export { localIso } from './phoneTime'
 
 /** 全天日程在系统日历里存的是 UTC 零点:日期按 UTC 读。 */
 const utcDate = (ms: number) => {
@@ -193,7 +194,7 @@ const withConfirmed = (properties: Record<string, unknown>) => ({
 
 // ── 清单 ─────────────────────────────────────────────────────────────────────
 
-export const PHONE_ACTIONS: readonly PhoneActionDefinition[] = [
+const PHONE_ACTION_DEFINITIONS: readonly PhoneActionDefinition[] = [
   {
     name: 'calendar.events.list',
     group: 'calendar',
@@ -641,16 +642,30 @@ export const PHONE_ACTIONS: readonly PhoneActionDefinition[] = [
   ...PHONE_DATA_ACTIONS,
 ]
 
+// All provider and local-agent entry points share these handlers. Keep their
+// published schemas intact and normalize only at the invocation boundary.
+const PRESERVE_BLANK_FIELDS: Record<string, readonly string[]> = {
+  // These update fields explicitly clear saved text; omission would mean no change.
+  'calendar.events.update': ['title', 'location', 'description'],
+}
+export const PHONE_ACTIONS: readonly PhoneActionDefinition[] = PHONE_ACTION_DEFINITIONS.map((action) => ({
+  ...action,
+  run: (args: Record<string, unknown>) => action.run(normalizePhoneActionArguments(action.input_schema, args, PRESERVE_BLANK_FIELDS[action.name])),
+  ...(action.confirmQuestion ? {
+    confirmQuestion: (args: Record<string, unknown>) => action.confirmQuestion!(normalizePhoneActionArguments(action.input_schema, args, PRESERVE_BLANK_FIELDS[action.name])),
+  } : {}),
+}))
+
 export function phoneActionByName(name: string): PhoneActionDefinition | undefined {
   return PHONE_ACTIONS.find((action) => action.name === name)
 }
 
-export function actionsOfGroup(group: PhoneActionGroup): PhoneActionDefinition[] {
+function actionsOfGroup(group: PhoneActionGroup): PhoneActionDefinition[] {
   return PHONE_ACTIONS.filter((action) => action.group === group)
 }
 
 /** 每组要这台手机给的那几样(设置页一行一样,「去授权」)。 */
-export function requirementsOfGroup(group: PhoneActionGroup): PhoneRequirement[] {
+function requirementsOfGroup(group: PhoneActionGroup): PhoneRequirement[] {
   return [...new Set(actionsOfGroup(group).map((action) => action.requires))]
 }
 
@@ -734,7 +749,7 @@ export function requirementMet(
 
 export type PhoneGroupGrants = Record<PhoneActionGroup, boolean>
 
-export function catalogContext(now: Date = new Date()): PhoneCatalogContext {
+function catalogContext(now: Date = new Date()): PhoneCatalogContext {
   return { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'unknown', utcOffset: utcOffsetOf(now) }
 }
 

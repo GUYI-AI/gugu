@@ -10,12 +10,14 @@ export interface AppModalPresentation {
   partition?: string;
   frameName?: string;
   opener: HTMLElement;
+  /** The layer of the window it is drawn in, when that is not this one (a page in a window of its own). */
+  container?: HTMLElement | null;
   attach(element: BrowserWebviewElement | HTMLIFrameElement): () => void;
   focus(edge: AppModalFocus): void | Promise<void>;
   dismiss(error?: string): void | Promise<void>;
 }
 const MODAL_EVENT = 'gugu:app-modal';
-export type AppModalEvent = { type: 'open'; presentation: AppModalPresentation } | { type: 'close' | 'focus-close'; id: string };
+type AppModalEvent = { type: 'open'; presentation: AppModalPresentation } | { type: 'close' | 'focus-close'; id: string };
 
 function dispatch(detail: AppModalEvent): void {
   const event = new CustomEvent(MODAL_EVENT, { detail, cancelable: true });

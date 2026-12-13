@@ -25,7 +25,7 @@ export function RemoteSelectContent({
   );
 }
 
-export function RemoteSelectItem({ remote }: { remote: GitRemote }) {
+function RemoteSelectItem({ remote }: { remote: GitRemote }) {
   return (
     <SelectItem value={remote.name} className="py-2">
       <div className="flex min-w-0 flex-1 items-center gap-2">

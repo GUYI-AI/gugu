@@ -18,9 +18,9 @@ export type MachinePreviewReadResult = {
   errorCode?: string;
 };
 
-export type MachinePreviewChunk = { size: number; etag: string | null; data: string };
+type MachinePreviewChunk = { size: number; etag: string | null; data: string };
 
-export type MachinePreviewReadDeps = {
+type MachinePreviewReadDeps = {
   onRequest: (handler: (request: MachinePreviewReadRequest) => void) => () => void;
   reply: (result: MachinePreviewReadResult) => void;
   /** 读一块;失败时抛出带 `code` 的错误(那台机器给的原因码)。 */

@@ -1,60 +1,50 @@
 // #6264 资源库问的是**哪一台机器**(owner:「整个资源库或者其他的都是分设备的」)。
 //
-// 默认本机:取数钩子照旧走本机的 `rpc.<格>.*`。资源库左栏顶上选了别的机器时,**每一格**(提示词、智能体、集成、
+// 默认本机:取数钩子照旧走本机的 `rpc.<格>.*`。资源库左栏顶上选了别的机器时,**每一格**(智能体、集成、
 // MCP、扩展)的钩子都换成这里给的那台机器的同名方法(经设备 RPC 转到那台机器上**同一个控制器**)——界面组件一个都
 // 不认它,照旧渲染同一套控件,只是数据与动作来自另一台机器(与新建框的 remote-create-source 同一种做法)。
+// 提示词不在这里:它是账号的(`@shared/prompt-library`,owner 11-07),哪台机器看都是同一份。
 import { createContext, useContext } from 'react';
 import type { AgentInstallProgress } from '@gugu/session-core/workspace-server';
-import { events, onMachineEvent, rpc, rpcOn } from '@renderer/lib/ipc';
+import { events, onMachineEvent, routeMachine, rpc, rpcOn } from '@renderer/lib/ipc';
 import { TOO_OLD_CODES } from '@renderer/features/remote-hosts/connection-status';
-import type { PromptLibraryPrompt } from '@shared/prompt-library';
 import {
-  createRemoteExtensionsHost,
-  LOCAL_EXTENSIONS_HOST,
-  type ExtensionsHost,
-} from '@renderer/features/extensions/extensions-host';
+  createRemoteAppsHost,
+  LOCAL_APPS_HOST,
+  type AppsHost,
+  type RemoteLibraryTransport,
+} from '@renderer/features/apps/apps-host';
 import { agentInstallProgressChannel } from '@shared/events/appEvents';
 import type {
-  AgentInstallationStatus,
   AgentPayload,
-  AgentSettings,
   HostDependencySelection,
   Installation,
   InstallMethod,
-  InstallSourceVersions,
 } from '@shared/core/agents/agent-payload';
 import type { ProviderCustomConfig } from '@shared/core/app-settings';
-import type { AssistantPanelFiles } from '@gugu/core/cloud/assistantPanelFiles';
+import type { ConnectionMetadataStore } from '@/lib/connection-metadata';
 
 /** 与本机 `rpc.agents.*` 同名同参的那几个(资源库「智能体」一页用到的全部)。 */
 export type LibraryAgentsRpc = {
-  listManagement(): Promise<AgentPayload[]>;
   getManagement(id: string): Promise<AgentPayload | null>;
-  listAgentInstallationStatus(): Promise<AgentInstallationStatus[]>;
   install(id: string, method?: InstallMethod, registry?: string): Promise<unknown>;
   update(id: string, method?: InstallMethod, registry?: string): Promise<unknown>;
   uninstall(id: string, method?: InstallMethod): Promise<unknown>;
   cancelInstall(id: string): Promise<boolean>;
   probeAll(): Promise<unknown>;
   refreshLatestVersion(id: string): Promise<void>;
-  getInstallSourceVersions(id: string): Promise<InstallSourceVersions>;
   setUsedInstallation(id: string, selection: HostDependencySelection): Promise<void>;
   probeOverride(id: string, selection: { path?: string; cli?: string }): Promise<Installation | null>;
-  getSettings(id: string): Promise<AgentSettings | null>;
   getDefaultSettings(id: string): Promise<ProviderCustomConfig | null>;
   updateSettings(id: string, config: Partial<ProviderCustomConfig>): Promise<void>;
   /** 这台机器上安装的实时读数;返回退订。 */
   onInstallProgress(listener: (progress: AgentInstallProgress) => void): () => void;
 };
 
-/** 与本机 `rpc.promptLibrary.*` 同名同参。 */
-export type LibraryPromptsRpc = {
-  get(): Promise<PromptLibraryPrompt[]>;
-  update(prompts: PromptLibraryPrompt[]): Promise<void>;
-};
-
 /** 资源库 → MCP:咕咕自己管的那份列表与各家自己的那几台(本机 `rpc.mcpLibrary.*`,别的机器同一个控制器)。 */
 export type LibraryMcpRpc = typeof rpc.mcpLibrary;
+/** #1800 资源库 → 技能(本机 `rpc.skillLibrary.*`,别的机器同一个控制器)。 */
+type LibrarySkillRpc = typeof rpc.skillLibrary;
 
 type IntegrationsApi = typeof rpc.integrations;
 type GithubApi = typeof rpc.github;
@@ -75,6 +65,11 @@ export type LibraryIntegrationsRpc = Pick<
   | 'checkAllConnections'
   | 'checkConfiguredConnections'
 > & {
+  ownerAccounts?: IntegrationsApi['ownerAccounts'];
+  ownerAuthorizationBegin?: IntegrationsApi['ownerAuthorizationBegin'];
+  ownerAuthorizationComplete?: IntegrationsApi['ownerAuthorizationComplete'];
+  ownerAuthorizationCommit?: IntegrationsApi['ownerAuthorizationCommit'];
+  ownerAuthorizationCommitBatch?: IntegrationsApi['ownerAuthorizationCommitBatch'];
   /** Renderer-only cancellation; never serialized into the host RPC. */
   cliToolPrepare(id: string, signal?: AbortSignal): ReturnType<IntegrationsApi['cliToolPrepare']>;
 };
@@ -99,19 +94,21 @@ export type LibraryRemoteDevice = {
 };
 
 export type LibraryHost = {
-  assistantPanel?: AssistantPanelFiles;
-  assistantPanelExpected?: boolean;
-  assistantPanelError?: unknown;
-  prepareAssistantAction?: () => Promise<void>;
+  /** Selected execution device, independent of the viewing client's OS. */
+  executionHost?: import('@shared/integration-cli-platform').CliExecutionHost;
+  connectionMetadata?: ConnectionMetadataStore;
+  connectionMetadataExpected?: boolean;
+  connectionMetadataError?: unknown;
+  prepareConnectionAction?: () => Promise<void>;
   /** 缓存键里区分机器的那一段:本机 `local`,别的机器 `remote:<deviceId>`。 */
   key: string;
   agents: LibraryAgentsRpc;
-  prompts: LibraryPromptsRpc;
   mcpLibrary: LibraryMcpRpc;
+  skillLibrary: LibrarySkillRpc;
   integrations: LibraryIntegrationsRpc;
   github: LibraryGithubRpc;
   /** 扩展(另一台咕咕桌面才有;咕咕 server 没有窗口,那一格不用它)。 */
-  extensions: ExtensionsHost;
+  extensions: AppsHost;
   /** null = 本机。 */
   remote: LibraryRemoteDevice | null;
 };
@@ -119,38 +116,34 @@ export type LibraryHost = {
 export const LOCAL_HOST_KEY = 'local';
 
 const localAgents: LibraryAgentsRpc = {
-  listManagement: () => rpc.agents.listManagement() as Promise<AgentPayload[]>,
   getManagement: (id) => rpc.agents.getManagement(id) as Promise<AgentPayload | null>,
-  listAgentInstallationStatus: () => rpc.agents.listAgentInstallationStatus() as Promise<AgentInstallationStatus[]>,
   install: (id, method, registry) => rpc.agents.install(id as never, method, registry) as Promise<unknown>,
   update: (id, method, registry) => rpc.agents.update(id as never, method, registry) as Promise<unknown>,
   uninstall: (id, method) => rpc.agents.uninstall(id as never, method) as Promise<unknown>,
   cancelInstall: (id) => rpc.agents.cancelInstall(id as never) as Promise<boolean>,
   probeAll: () => rpc.agents.probeAll() as Promise<unknown>,
   refreshLatestVersion: (id) => rpc.agents.refreshLatestVersion(id as never) as Promise<void>,
-  getInstallSourceVersions: (id) => rpc.agents.getInstallSourceVersions(id as never) as Promise<InstallSourceVersions>,
   setUsedInstallation: (id, selection) => rpc.agents.setUsedInstallation(id as never, selection as never) as Promise<void>,
   probeOverride: (id, selection) => rpc.agents.probeOverride(id as never, selection) as Promise<Installation | null>,
-  getSettings: (id) => rpc.agents.getSettings(id) as Promise<AgentSettings | null>,
   getDefaultSettings: (id) => rpc.agents.getDefaultSettings(id) as Promise<ProviderCustomConfig | null>,
   updateSettings: (id, config) => rpc.agents.updateSettings(id, config) as Promise<void>,
   onInstallProgress: (listener) => events.on(agentInstallProgressChannel, listener),
 };
 
-const localPrompts: LibraryPromptsRpc = {
-  get: () => rpc.promptLibrary.get(),
-  update: (prompts) => rpc.promptLibrary.update(prompts),
-};
-
 const localIntegrations: LibraryIntegrationsRpc = {
+  ownerAccounts: (...args) => rpc.integrations.ownerAccounts(...args),
+  ownerAuthorizationBegin: (...args) => rpc.integrations.ownerAuthorizationBegin(...args),
+  ownerAuthorizationComplete: (...args) => rpc.integrations.ownerAuthorizationComplete(...args),
+  ownerAuthorizationCommit: (...args) => rpc.integrations.ownerAuthorizationCommit(...args),
+  ownerAuthorizationCommitBatch: (...args) => rpc.integrations.ownerAuthorizationCommitBatch(...args),
   list: (locale) => rpc.integrations.list(locale),
-  connect: (id, input, editAccountId) => rpc.integrations.connect(id, input, editAccountId),
+  connect: (...args) => rpc.integrations.connect(...args),
   disconnect: (id, accountId) => rpc.integrations.disconnect(id, accountId),
   accounts: (id) => rpc.integrations.accounts(id),
   checkAccounts: (id) => rpc.integrations.checkAccounts(id),
-  authorize: (id) => rpc.integrations.authorize(id),
+  authorize: (...args) => rpc.integrations.authorize(...args),
   cancelAuthorization: (id) => rpc.integrations.cancelAuthorization(id),
-  cliLoginStart: (id) => rpc.integrations.cliLoginStart(id),
+  cliLoginStart: (...args) => rpc.integrations.cliLoginStart(...args),
   cliToolPrepare: (id) => rpc.integrations.cliToolPrepare(id),
   cliLoginWait: (id) => rpc.integrations.cliLoginWait(id),
   cliLoginProgress: (id) => rpc.integrations.cliLoginProgress(id),
@@ -168,7 +161,7 @@ const localGithub: LibraryGithubRpc = {
   importCliAccounts: () => rpc.github.importCliAccounts(),
   setDefaultAccount: (id) => rpc.github.setDefaultAccount(id),
   removeAccount: (id) => rpc.github.removeAccount(id),
-  auth: () => rpc.github.auth(),
+  auth: (...args) => rpc.github.auth(...args),
   authCancel: () => rpc.github.authCancel(),
   onEvent: (event, listener) => events.on(event as never, listener as never),
 };
@@ -176,11 +169,11 @@ const localGithub: LibraryGithubRpc = {
 export const LOCAL_LIBRARY_HOST: LibraryHost = {
   key: LOCAL_HOST_KEY,
   agents: localAgents,
-  prompts: localPrompts,
   mcpLibrary: rpc.mcpLibrary,
+  skillLibrary: rpc.skillLibrary,
   integrations: localIntegrations,
   github: localGithub,
-  extensions: LOCAL_EXTENSIONS_HOST,
+  extensions: LOCAL_APPS_HOST,
   remote: null,
 };
 
@@ -191,31 +184,36 @@ export const LOCAL_LIBRARY_HOST: LibraryHost = {
 export function createRemoteLibraryHost(
   device: LibraryRemoteDevice,
   /** 「从文件夹安装扩展」时在那台机器上挑文件夹(与新建框的「浏览」同一个)。 */
-  pickFolder: (deviceId: string, initialPath: string) => Promise<string | null> = async () => null
+  pickFolder: (deviceId: string, initialPath: string) => Promise<string | null> = async () => null,
+  transport?: RemoteLibraryTransport
 ): LibraryHost {
   const { deviceId } = device;
+  // The pipe this app reaches that machine by: every reader of it (replicas included) follows through `rpcOn`.
+  if (transport) routeMachine(deviceId, transport.rpc);
   const there = rpcOn(deviceId);
+  const subscribe: RemoteLibraryTransport['onEvent'] = transport?.onEvent ?? ((event, listener) => onMachineEvent(deviceId, event, listener));
   const agents: LibraryAgentsRpc = {
-    listManagement: () => there.agents.listManagement() as Promise<AgentPayload[]>,
     getManagement: (id) => there.agents.getManagement(id) as Promise<AgentPayload | null>,
-    listAgentInstallationStatus: () => there.agents.listAgentInstallationStatus() as Promise<AgentInstallationStatus[]>,
     install: (id, method, registry) => there.agents.install(id as never, method, registry) as Promise<unknown>,
     update: (id, method, registry) => there.agents.update(id as never, method, registry) as Promise<unknown>,
     uninstall: (id, method) => there.agents.uninstall(id as never, method) as Promise<unknown>,
     cancelInstall: (id) => there.agents.cancelInstall(id as never) as Promise<boolean>,
     probeAll: () => there.agents.probeAll() as Promise<unknown>,
     refreshLatestVersion: (id) => there.agents.refreshLatestVersion(id as never) as Promise<void>,
-    getInstallSourceVersions: (id) => there.agents.getInstallSourceVersions(id as never) as Promise<InstallSourceVersions>,
     setUsedInstallation: (id, selection) => there.agents.setUsedInstallation(id as never, selection as never) as Promise<void>,
     probeOverride: (id, selection) => there.agents.probeOverride(id as never, selection) as Promise<Installation | null>,
-    getSettings: (id) => there.agents.getSettings(id) as Promise<AgentSettings | null>,
     getDefaultSettings: (id) => there.agents.getDefaultSettings(id) as Promise<ProviderCustomConfig | null>,
     updateSettings: (id, config) => there.agents.updateSettings(id, config) as Promise<void>,
-    onInstallProgress: (listener) => onMachineEvent(deviceId, agentInstallProgressChannel, listener),
+    onInstallProgress: (listener) => subscribe(agentInstallProgressChannel, listener),
   };
   const integrations: LibraryIntegrationsRpc = {
+    ownerAccounts: (...args) => there.integrations.ownerAccounts(...args),
+    ownerAuthorizationBegin: (...args) => there.integrations.ownerAuthorizationBegin(...args),
+    ownerAuthorizationComplete: (...args) => there.integrations.ownerAuthorizationComplete(...args),
+    ownerAuthorizationCommit: (...args) => there.integrations.ownerAuthorizationCommit(...args),
+    ownerAuthorizationCommitBatch: (...args) => there.integrations.ownerAuthorizationCommitBatch(...args),
     list: (locale) => there.integrations.list(locale),
-    connect: (id, input, editAccountId) => there.integrations.connect(id, input, editAccountId),
+    connect: (...args) => there.integrations.connect(...args),
     disconnect: (id, accountId) => there.integrations.disconnect(id, accountId),
     accounts: (id) => there.integrations.accounts(id),
     checkAccounts: (id) => there.integrations.checkAccounts(id),
@@ -223,10 +221,12 @@ export function createRemoteLibraryHost(
      * 浏览器授权的回调只能落在**这台电脑**的 127.0.0.1 上(那台机器没有浏览器、也收不到回调):
      * 在这里授权拿到凭据,交给那台机器的 `connect` —— 它照本机那一步验证、存进它自己的库。
      */
-    authorize: async (id) => {
+    authorize: async (id, includeAccountId) => {
       const acquired = await rpc.integrations.acquireAuthorization(id);
       if (!acquired.success) return acquired;
-      return there.integrations.connect(id, acquired.credentials);
+      return includeAccountId
+        ? there.integrations.connect(id, acquired.credentials, undefined, true)
+        : there.integrations.connect(id, acquired.credentials);
     },
     /**
      * 浏览器授权的那一跳之外还要撤掉那台机器上的命令行登录(它在那台机器上跑)。本机这一跳照旧:
@@ -237,7 +237,7 @@ export function createRemoteLibraryHost(
       await there.integrations.cancelAuthorization(id);
     },
     /** 官方命令行在**那台**机器上装、在那台机器上登:登录态要落在用它的那台机器上。 */
-    cliLoginStart: (id) => there.integrations.cliLoginStart(id),
+    cliLoginStart: (...args) => there.integrations.cliLoginStart(...args),
     cliToolPrepare: (id) => there.integrations.cliToolPrepare(id),
     cliLoginWait: (id) => there.integrations.cliLoginWait(id),
     cliLoginProgress: (id) => there.integrations.cliLoginProgress(id),
@@ -247,19 +247,19 @@ export function createRemoteLibraryHost(
   return {
     key: `remote:${deviceId}`,
     agents,
-    prompts: { get: () => there.promptLibrary.get(), update: (prompts) => there.promptLibrary.update(prompts) },
     mcpLibrary: there.mcpLibrary,
+    skillLibrary: there.skillLibrary,
     integrations,
     github: {
       listAccounts: () => there.github.listAccounts(),
       importCliAccounts: () => there.github.importCliAccounts(),
       setDefaultAccount: (id) => there.github.setDefaultAccount(id),
       removeAccount: (id) => there.github.removeAccount(id),
-      auth: () => there.github.auth(),
+      auth: (...args) => there.github.auth(...args),
       authCancel: () => there.github.authCancel(),
-      onEvent: (event, listener) => onMachineEvent(deviceId, event, listener),
+      onEvent: subscribe,
     },
-    extensions: createRemoteExtensionsHost(deviceId, pickFolder),
+    extensions: createRemoteAppsHost(deviceId, pickFolder, subscribe),
     remote: device,
   };
 }
@@ -270,15 +270,33 @@ const machineHosts = new Map<string, LibraryHost>();
  * #6264 一台机器的那份宿主(按机器缓存):会话页、新建框里「这台机器上有哪些 agent、能用哪些模型」问它。
  * null = 本机。
  */
-export function machineLibraryHost(device: LibraryRemoteDevice | null): LibraryHost {
+export function machineLibraryHost(device: LibraryRemoteDevice | null, transport?: RemoteLibraryTransport): LibraryHost {
   if (!device) return LOCAL_LIBRARY_HOST;
   // 名字 / 在线变了就换一份(取数钩子按 `remote.online` 决定问不问),同一份读数时认同一个对象。
-  const key = `${device.deviceId}|${device.deviceLabel}|${device.online}|${device.lastSeenAt ?? ''}|${device.hostKind ?? ''}`;
+  const key = `${device.deviceId}|${device.deviceLabel}|${device.online}|${device.lastSeenAt ?? ''}|${device.hostKind ?? ''}|${transport ? 'transport' : 'desktop'}`;
   let host = machineHosts.get(key);
   if (!host) {
     for (const [existing, value] of machineHosts) if (value.remote?.deviceId === device.deviceId) machineHosts.delete(existing);
-    machineHosts.set(key, (host = createRemoteLibraryHost(device)));
+    machineHosts.set(key, (host = keepLibraryHost(createRemoteLibraryHost(device, undefined, transport))));
   }
+  return host;
+}
+
+/** @@@library-host-of — library host key → its host; a key nobody kept fails loud (❌ empty). */
+const hostsByKey = new Map<string, LibraryHost>();
+
+export function keepLibraryHost(host: LibraryHost): LibraryHost {
+  hostsByKey.set(host.key, host);
+  return host;
+}
+
+function peekLibraryHost(hostKey: string): LibraryHost | undefined {
+  return hostKey === LOCAL_HOST_KEY ? hostsByKey.get(hostKey) ?? LOCAL_LIBRARY_HOST : hostsByKey.get(hostKey);
+}
+
+export function libraryHostOf(hostKey: string): LibraryHost {
+  const host = peekLibraryHost(hostKey);
+  if (!host) throw new Error(`No library host is kept for ${hostKey}`);
   return host;
 }
 

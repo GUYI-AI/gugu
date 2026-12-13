@@ -33,7 +33,7 @@ import type { RuntimeArgvTrustBehavior } from '@gugu/session-core/agents/plugins
  *    `strings <mimo二进制> | grep -c 'skip workspace trust prompt'` ≥ 1,产品面判据是
  *    e2e `fresh-home-trust-preflight-4763.spec.ts` 的 mimocode-tui 格(全新 HOME 首句必须被接纳)。
  */
-export const MIMOCODE_TRUST_ARGS = Object.freeze(['--trust'] as const);
+const MIMOCODE_TRUST_ARGS = Object.freeze(['--trust'] as const);
 
 export function buildMimocodeTrustBehavior(): RuntimeArgvTrustBehavior {
   return {

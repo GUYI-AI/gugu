@@ -1,11 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+
+vi.mock('../sessions/session-conversation-read', () => ({
+  markNativeConversationVisible: vi.fn(), nativeConversationUnread: () => [], nativeOwnerNotificationUnread: () => [],
+}));
+
 const state = vi.hoisted(() => ({
   emits: [] as Array<{ name: string; data: unknown; topic?: string }>,
   pushes: new Map<string, (event: unknown) => void>(),
+  legacyStarts: vi.fn(),
+  readToolImage: vi.fn(),
   unsubscribe: vi.fn(),
   unsubscribeSessions: vi.fn(),
-  unwatch: vi.fn(),
   /** 设了就让订阅停在「等底」那一步,直到测试放行。 */
   gate: null as null | Promise<void>,
 }));
@@ -13,18 +19,18 @@ const state = vi.hoisted(() => ({
 vi.mock('@main/lib/events', () => ({
   events: { emit: (event: { name: string }, data: unknown, topic?: string) => state.emits.push({ name: event.name, data, topic }) },
 }));
-vi.mock('./task-exchanges', () => ({
-  readTaskExchanges: () => ({ entries: [], cursor: 0, hasMore: false }),
-  watchTaskExchanges: (id: string, _request: unknown, changed: () => void) => state.pushes.set(id, changed),
-  unwatchTaskExchanges: (id: string) => state.unwatch(id),
-}));
+
 vi.mock('./create-session', () => ({
   createSession: async () => ({ ok: true, value: { conversationId: 'c-new', projectId: 'p', title: 'hi' } }),
 }));
 vi.mock('./service', () => ({
-  nativeRecord: vi.fn(), nativeToolImage: vi.fn(), nativeAttachment: vi.fn(),
+  nativeAttachment: vi.fn(),
+  readToolImage: state.readToolImage,
   snapshot: async () => ({ ok: true, value: { cursor: { epoch: 'e', seq: 1 }, turns: [turnWith(HUGE)], settlements: [], hasOlder: false } }),
+  // A cursor of another epoch (the host restarted): the answer is a reset with a new snapshot.
+  after: async () => ({ ok: true, value: { ok: false, reset: 'epoch_changed', snapshot: { cursor: { epoch: 'e2', seq: 1 }, turns: [turnWith(HUGE)], settlements: [], hasOlder: false } } }),
   subscribe: async (input: { subscriptionId: string }, emit: (event: unknown) => void) => {
+    state.legacyStarts(input.subscriptionId);
     state.pushes.set(input.subscriptionId, emit);
     return { ok: true, value: { subscriptionId: input.subscriptionId } };
   },
@@ -59,21 +65,28 @@ const outputOf = (value: unknown) => (value as { turns: Array<{ items: Array<{ o
 beforeEach(() => {
   state.emits = [];
   state.pushes.clear();
+  state.legacyStarts.mockClear();
+  state.readToolImage.mockReset();
   state.unsubscribe = vi.fn();
   state.unsubscribeSessions = vi.fn();
-  state.unwatch = vi.fn();
   state.gate = null;
 });
 
-describe('会话时间线路由(本机窗口、别的电脑、手机同一张)', () => {
-  it('task exchange subscriptions are scoped to the requesting connection and released with it', async () => {
-    await call(700, 'taskExchangesSubscribe', { conversationId: 'task', fromSessionId: 'assistant', subscriptionId: 'exchange-a' });
-    await call(701, 'taskExchangesUnsubscribe', { subscriptionId: 'exchange-a' });
-    expect(state.unwatch).not.toHaveBeenCalled();
-    state.pushes.get('700:exchange-a')!({});
-    expect(state.emits.at(-1)).toMatchObject({ name: 'session:task-exchanges', topic: 'exchange-a' });
-    releaseSubscriptionsOf(700);
-    expect(state.unwatch).toHaveBeenCalledWith('700:exchange-a');
+describe('会话时间线路由(本机、别的电脑、手机同一张)', () => {
+  it('reads a tool image using the owning conversation and call item', async () => {
+    const request = { conversationId: 'c1', itemId: 'screenshot', index: 0 };
+    const response = { ok: true, value: { mimeType: 'image/png', data: 'aGVsbG8=' } };
+    state.readToolImage.mockResolvedValue(response);
+    await expect(call(1, 'sessionToolImageRead', request)).resolves.toEqual(response);
+    expect(state.readToolImage).toHaveBeenCalledExactlyOnceWith(request);
+  });
+
+  it('preserves the existing cross-connection legacy reconnect selection', async () => {
+    const input = { conversationId: 'legacy', subscriptionId: 'legacy-reconnect', cursor: null };
+    await expect(call(812, 'sessionSubscribe', input)).resolves.toMatchObject({ ok: true });
+    await expect(call(813, 'sessionSubscribe', input)).resolves.toMatchObject({ ok: true });
+    expect(state.legacyStarts).toHaveBeenCalledTimes(2);
+    releaseSubscriptionsOf(812); releaseSubscriptionsOf(813);
   });
   it('推送按订阅号发(topic = subscriptionId),❌ 一件事推给每条线', async () => {
     await call(1_000_001, 'sessionSubscribe', { conversationId: 'c1', subscriptionId: 'sub-1', cursor: null });
@@ -95,6 +108,30 @@ describe('会话时间线路由(本机窗口、别的电脑、手机同一张)',
     const pushed = (topic: string) => (state.emits.find((e) => e.topic === topic)!.data as { result: { batch: unknown } }).result.batch;
     expect(outputOf(pushed('sub-t'))).toHaveLength(8_192);
     expect(outputOf(pushed('sub-f'))).toHaveLength(20_000);
+  });
+
+  it('lean: a reader that asks for folded pages gets them folded; one that does not ask gets them as before', async () => {
+    const page = async (input: object) => ((await call(1_000_001, 'sessionSnapshot', { conversationId: 'c1', trim: true, ...input })) as { value: { turns: Array<{ items: Array<Record<string, unknown>> }> } }).value.turns[0]!.items[0]!;
+    const folded = await page({ lean: 'folded' });
+    expect(folded).toMatchObject({ id: 'a', held: true });
+    expect(folded.outputText).toBeUndefined();
+    const whole = await page({});
+    expect(whole.held).toBeUndefined();
+    expect(whole.outputText).toHaveLength(8_192);
+    // Without `trim` nothing is trimmed, folded or not: the local page reads whole.
+    expect(outputOf(((await call(1, 'sessionSnapshot', { conversationId: 'c1', lean: 'folded' })) as { value: unknown }).value)).toHaveLength(20_000);
+  });
+
+  it('lean: the snapshot of a reset answer (after, or a subscribe push) is folded when asked, whole when not', async () => {
+    const after = async (input: object) => ((await call(1_000_001, 'sessionAfter', { conversationId: 'c1', cursor: { epoch: 'e', seq: 1 }, trim: true, ...input })) as
+      { value: { snapshot: { turns: Array<{ items: Array<Record<string, unknown>> }> } } }).value.snapshot.turns[0]!.items[0]!;
+    expect(await after({ lean: 'folded' })).toMatchObject({ id: 'a', held: true });
+    expect((await after({})).held).toBeUndefined();
+
+    await call(1_000_001, 'sessionSubscribe', { conversationId: 'c1', subscriptionId: 'sub-lean', cursor: null, trim: true, lean: 'folded' });
+    state.pushes.get('sub-lean')!({ subscriptionId: 'sub-lean', result: { ok: false, reset: 'epoch_changed', snapshot: { cursor: { epoch: 'e2', seq: 1 }, turns: [turnWith(HUGE)], settlements: [], hasOlder: false } } });
+    const pushed = state.emits.find((e) => e.topic === 'sub-lean')!.data as { result: { snapshot: { turns: Array<{ items: Array<Record<string, unknown>> }> } } };
+    expect(pushed.result.snapshot.turns[0]!.items[0]).toMatchObject({ id: 'a', held: true });
   });
 
   it('订阅归开它的那条线:线断了一并拆(时间线与会话列表),别的线开的不动;退订过的不再拆第二次', async () => {

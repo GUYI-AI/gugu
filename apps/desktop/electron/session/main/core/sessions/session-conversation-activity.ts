@@ -1,10 +1,14 @@
 import { eq } from 'drizzle-orm';
-import { isDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
+import { personalConversationPreview } from '@gugu/session-core/session-record/personal-conversation';
+import type { PreviewActivity } from '@gugu/session-core/session-record/preview-activity';
+import { activityPreviewSources } from '@gugu/session-chat-ui/activity-preview';
+export { personalConversationMessages } from '@gugu/session-core/session-record/personal-conversation';
 import { db, type AppDb } from '@main/db/client';
 import { kv } from '@main/db/schema';
 
-type Activity = { text: string; at: string; turnSeq: number };
+/** `turnId`: the committed turn the preview came from (kept from before turn ids were recorded: absent). */
+type Activity = { text: string; at: string; turnId?: string } & PreviewActivity;
 type ActivityDb = Pick<AppDb, 'select' | 'insert'>;
 const keyFor = (sessionId: string) => `native-conversation-activity:${sessionId}`;
 
@@ -13,26 +17,18 @@ export function nativeConversationActivity(sessionId: string, source: ActivityDb
   if (!row) return null;
   const value = JSON.parse(row.value) as Activity | null;
   if (value === null) return null;
-  if (typeof value.text !== 'string' || typeof value.at !== 'string' || !Number.isFinite(Date.parse(value.at)) || !Number.isInteger(value.turnSeq)) throw new Error(`Invalid native conversation activity: ${sessionId}`);
+  if (typeof value.text !== 'string' || typeof value.at !== 'string' || !Number.isFinite(Date.parse(value.at))
+    || (value.turnId !== undefined && typeof value.turnId !== 'string')) throw new Error(`Invalid native conversation activity: ${sessionId}`);
+  // Cached text from before fold ownership was recorded says nothing of whose reply it is: the next turn writes it again.
+  if (value.activityVersion !== 1 || value.activity === undefined) return null;
   return value;
 }
 
-/** A live committed turn, not replay time or a synthetic IM message, supplies the preview. */
+/** A transcript supplies its original message time, never the time it was read. */
 export function noteNativeConversationActivity(sessionId: string, turn: TranscriptTurn, source: ActivityDb): boolean {
-  if (!isPersonalConversationTurn(turn)) return false;
-  let personal = true;
-  let latest: Activity | null = null;
-  for (const item of turn.items) {
-    if (item.kind !== 'message') continue;
-    if (item.role === 'user') personal = !isDeliveryEnvelope(item.text);
-    const at = item.at ?? (item.role === 'assistant' ? turn.endedAt : turn.startedAt);
-    if (!personal || !item.text.trim() || item.text.trim() === '[NO_REPLY]' || at === undefined) continue;
-    // File mentions are input instructions. Do not expose local paths in a list preview.
-    const text = item.attachments?.length || /\[(?:Folder file|Image attached at local path:)/.test(item.text) || /@\[[^\]]+\]\(/.test(item.text)
-      ? '' : item.text.trim().replace(/\s+/g, ' ').slice(0, 180);
-    if (text) latest = { text, at: new Date(at).toISOString(), turnSeq: turn.seq };
-  }
-  if (!latest) return false;
+  const preview = personalConversationPreview(turn, activityPreviewSources);
+  if (!preview) return false;
+  const latest: Activity = { ...preview, at: new Date(preview.at).toISOString(), turnId: turn.id };
   const before = nativeConversationActivity(sessionId, source);
   if (before && (before.at > latest.at || JSON.stringify(before) === JSON.stringify(latest))) return false;
   source.insert(kv).values({ key: keyFor(sessionId), value: JSON.stringify(latest), updatedAt: Date.now() })
@@ -40,14 +36,10 @@ export function noteNativeConversationActivity(sessionId: string, turn: Transcri
   return true;
 }
 
-/** Background work is activity in its own task, not an exchange with the owner. */
-export function isPersonalConversationTurn(turn: TranscriptTurn): boolean {
-  return turn.trigger ? turn.trigger.kind === 'owner' : turn.initiator === 'user';
-}
-
-export function truncateNativeConversationActivity(sessionId: string, fromSeq: number, source: ActivityDb): boolean {
+/** A revert removed everything from `from` (epoch ms) on: a preview of a message at or after it goes. */
+export function truncateNativeConversationActivity(sessionId: string, from: number, source: ActivityDb): boolean {
   const current = nativeConversationActivity(sessionId, source);
-  if (!current || current.turnSeq < fromSeq) return false;
+  if (!current || Date.parse(current.at) < from) return false;
   source.insert(kv).values({ key: keyFor(sessionId), value: 'null', updatedAt: Date.now() })
     .onConflictDoUpdate({ target: kv.key, set: { value: 'null', updatedAt: Date.now() } }).run();
   return true;

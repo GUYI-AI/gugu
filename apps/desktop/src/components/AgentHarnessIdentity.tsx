@@ -1,12 +1,10 @@
-import { useTranslation } from 'react-i18next'
 import type { CSSProperties } from 'react'
 import { agentIcons } from '@gugu/session-plugins/agent-icons'
 import { pluginIdForAgentType } from '@gugu/core/agentTypes'
 import { engineLabel } from '../lib/usage/engineLabel'
 import { CircleAlert, Cloud, Clock, UserMinus, type IconComponent } from '@/lib/icons'
-import { useAgentHarnessIdentity } from '../hooks/useAgentHarnessIdentity'
-import { useKnownPhoneAgent } from '../hooks/useKnownPhoneAgent'
-import { htmlProp } from '../lib/innerHtml'
+import { useAgentHarness } from '../hooks/useAgentHarness'
+import { htmlProp } from '../lib/platform/innerHtml'
 import { useTheme } from '../store/theme'
 import { pickIconVariant } from '../session/renderer/lib/components/agent-icon-variant'
 import './AgentHarnessIdentity.css'
@@ -22,7 +20,7 @@ import './AgentHarnessIdentity.css'
  * ⇒ 一档一个字形;着色见 `AgentHarnessIdentity.css`。
  * ❌ 别把 `gugu-cloud` 加进 `agentIcons`:那张表是 agent **插件**的品牌资产,云 agent 不是插件。
  */
-const FALLBACK_GLYPHS: Readonly<Record<string, IconComponent>> = {
+const FALLBACK_GLYPHS: Readonly<Record<string, IconComponent | undefined>> = {
   pending: Clock,
   removed: UserMinus,
   unavailable: CircleAlert,
@@ -33,25 +31,9 @@ function sizeStyle(size: number): CSSProperties {
   return { '--agent-harness-size': `${size}px` } as CSSProperties
 }
 
-function useHarness(agentId: string | undefined) {
-  const type = useAgentHarnessIdentity(agentId)
-  const phone = useKnownPhoneAgent(agentId) && type !== 'removed'
-  const { t } = useTranslation('messaging')
-  const icon = phone ? undefined : agentIcons[pluginIdForAgentType(type)]
-  const label = phone ? t('agent.identity.phone') : icon?.alt ?? t(`agent.identity.${type === 'gugu-cloud' ? 'cloud' : type === 'removed' ? 'removed' : type === 'pending' ? 'pending' : 'unavailable'}`)
-  return { type, icon, label }
-}
-
-export function AgentHarnessBadge({ agentId, avatarSize }: { agentId: string | undefined; avatarSize: number }) {
-  const identity = useHarness(agentId)
-  const size = Math.max(10, Math.min(24, Math.round(avatarSize * 0.44)))
-  if (!identity.icon && !FALLBACK_GLYPHS[identity.type]) return null
-  return <span className="agent-harness-badge" style={sizeStyle(size)}><HarnessGlyph {...identity} size={size - 4} /></span>
-}
-
 /** An inline harness glyph for status rows and other surfaces without an avatar. */
 export function AgentHarnessIcon({ agentId, size = 14 }: { agentId: string | undefined; size?: number }) {
-  const { type, icon, label } = useHarness(agentId)
+  const { type, icon, label } = useAgentHarness(agentId)
   return <HarnessGlyph type={type} icon={icon} label={label} size={size} />
 }
 

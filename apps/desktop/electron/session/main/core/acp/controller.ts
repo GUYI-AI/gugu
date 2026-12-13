@@ -4,6 +4,5 @@ export {
   initializeAcpRuntimeProcess,
   onAcpRuntimeSpawned,
   peekAcpRuntimeClient,
-  type AcpAnnounceSessionInput,
-  type AcpRuntimeClient,
+  type AcpAnnounceSessionInput
 } from './runtime-process/host';

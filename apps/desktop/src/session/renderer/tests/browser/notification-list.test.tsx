@@ -1,0 +1,201 @@
+import { act, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import type { SidebarTab } from '@gugu/core/shared/enums/sidebarTabModels'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { page, userEvent } from 'vitest/browser'
+import { ChatListPanel } from '@/components/ChatListPanel'
+import { ContactsPanel } from '@/components/ContactsPanel'
+import { useToast } from '@/components/toastContext'
+import { useQrScan } from '@/layouts/mainLayout/useQrScan'
+import { NeedsYouHost } from '@/components/needsYou/NeedsYouHost'
+import { SidebarOneListFoot } from '@renderer/features/sidebar/sidebar-one-list-chrome'
+import { installShellSlots } from '@/lib/shellSlots'
+import { entryOf, setManagedJoinNotifications } from '@/lib/notification-center'
+import { i18n } from '@/i18n'
+import { chat, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import { until } from '../../../../../../../tests/support/awaitCondition'
+import '@/i18n/registerMessagingCatalog'
+import '@/i18n/registerMainCatalog'
+import '@/styles/tokens.css'
+import '@renderer/index.css'
+import '@/mobile/phone-shell.css'
+
+const state = vi.hoisted(() => ({ mobile: false }))
+const markSeen = vi.hoisted(() => vi.fn(async () => {}))
+const followLink = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/guguLinks', async original => ({ ...await original<object>(), followLink }))
+vi.mock('@gugu/core/cloud/config', async original => ({ ...await original<object>(), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }))
+vi.mock('@/platform', async original => {
+  const module = await original<typeof import('@/platform')>()
+  return { ...module, platform: { ...module.platform, get kind() { return state.mobile ? 'capacitor' : 'electron' } } }
+})
+vi.mock('@/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: [] }) }))
+vi.mock('@/hooks/useAgentDisplayStatus', async original => ({ ...await original<object>(), useAgentDisplayStatuses: () => ({}) }))
+vi.mock('@/components/AddFriendSearch', () => ({ AddFriendSearch: () => null }))
+vi.mock('@renderer/features/settings/use-app-settings-key', async () => { const { fakeAppSettings } = await import('../../../../../../../tests/support/appSettingsDouble'); return { useAppSettingsKey: () => fakeAppSettings({}) } })
+vi.mock('@renderer/lib/layout/layout-provider', () => ({ SIDEBAR_RAIL_PX: 68, sidebarRailTextOpacity: () => 1, useSidebarProgressFollow: () => ({ current: null }), useLeftRailLayout: () => false, useWorkspaceLayoutContext: () => ({ isLeftOpen: true, toggleLeft: vi.fn() }) }))
+// The one list's head (the desktop bell's place) reads where the task page is; the search box beside the bell is not this case's.
+vi.mock('@renderer/lib/layout/navigation-provider', () => ({ useNavigate: () => ({ navigate: () => {} }), useWorkspaceSlots: () => ({ currentView: 'home' }), isCurrentView: (current: string, view: string) => current === view }))
+vi.mock('@renderer/features/sidebar/sidebar-search-trigger', () => ({ SidebarSearchTrigger: () => null }))
+// The unit integration covers the real directory. These layout cases keep all 100 pending tasks stable.
+vi.mock('@/components/needsYou/useNeedsYouSessions', () => ({
+  markNeedsYouSessionSeen: markSeen,
+  useNeedsYouSessions: () => ({ error: null, fresh: new Set(['host']), rows: Array.from({ length: 100 }, (_, index) => ({
+    deviceId: 'host', machine: 'Host', local: false, phoneHost: false,
+    session: { conversationId: `task-${index}`, title: `Task ${index}`, status: { status: 'needs_user', detail: 'approval' }, agentStatus: 'needs_user', unseen: true },
+  })) }),
+}))
+
+let harness: ReturnType<typeof createReactHarness>
+beforeEach(async () => {
+  vi.clearAllMocks()
+  await i18n.changeLanguage('en-US')
+  delete (window as unknown as Record<string, unknown>).__GUGU_SIDEBAR_NOTIFICATIONS_OPEN__
+  installShellSlots()
+  harness = createReactHarness()
+})
+afterEach(() => { harness.cleanup() })
+
+it('the phone\'s list header keeps its bell/badge inside the pane and retains chat scroll', async () => {
+  state.mobile = true
+  const width = 320
+  await page.viewport(width, 844)
+  harness.container.style.cssText = `width:${width}px;height:700px;display:flex`
+  harness.container.setAttribute('data-phone-shell', '')
+  await renderWithAppProviders(harness, <><ChatListPanel mobile /><NeedsYouHost /></>, {
+    chat: { chats: Array.from({ length: 40 }, (_, index) => chat({ id: `chat-${index}`, kind: 'group', name: `Group ${index}` })) },
+  })
+  const bell = harness.container.querySelector<HTMLButtonElement>('[data-testid="notification-toggle"]')!
+  await until('the bell and count are laid out', () => bell?.getBoundingClientRect().width > 0)
+  const badge = harness.container.querySelector<HTMLElement>('[data-testid="notification-count"]')!
+  const header = bell.closest<HTMLElement>('[data-slot="pane-header"]')!
+  const headerBox = header.getBoundingClientRect()
+  const badgeBox = badge.getBoundingClientRect()
+  expect(badge.textContent).toBe('99+')
+  expect(badgeBox.left).toBeGreaterThanOrEqual(headerBox.left)
+  expect(badgeBox.right).toBeLessThanOrEqual(headerBox.right)
+  expect(badgeBox.top).toBeGreaterThanOrEqual(headerBox.top)
+  expect(getComputedStyle(badge).backgroundColor).not.toBe('rgba(0, 0, 0, 0)')
+  const original = harness.container.querySelector<HTMLElement>('[data-notification-original-list]')!
+  const scroller = [...original.querySelectorAll<HTMLElement>('*')].find(node => node.scrollHeight > node.clientHeight && getComputedStyle(node).overflowY === 'auto')!
+  expect(scroller).toBeDefined()
+  scroller.scrollTop = 87
+  const height = scroller.clientHeight
+  await userEvent.click(bell)
+  await until('the global notification list is visible', () => !!harness.container.querySelector('[data-testid="notification-list"]'))
+  expect(harness.container.querySelector('[data-notification-original-list]')).toBe(original)
+  // Both ways back: the list's own worded button, and the bell again.
+  await userEvent.click(harness.container.querySelector<HTMLButtonElement>('[data-testid="notification-back"]')!)
+  await until('the back button closes the list', () => bell.getAttribute('aria-pressed') === 'false' && !harness.container.querySelector('[data-testid="notification-list"]'))
+  await userEvent.click(bell)
+  await until('the list opens again', () => !!harness.container.querySelector('[data-testid="notification-list"]'))
+  await userEvent.click(bell)
+  await until('the original list has its viewport again', () => getComputedStyle(original).contentVisibility !== 'hidden')
+  expect(scroller.clientHeight).toBe(height)
+  expect(scroller.scrollTop).toBe(87)
+})
+
+it('the desktop sidebar\'s foot keeps the bell badge inside the window', async () => {
+  state.mobile = false
+  await page.viewport(1000, 800)
+  harness.container.style.cssText = 'position:relative;width:1000px;height:700px'
+  await renderWithAppProviders(harness, <><div className="gugu-skin" style={{ width: 280 }}><SidebarOneListFoot /></div><NeedsYouHost /></>)
+  const badge = harness.container.querySelector<HTMLElement>('[data-testid="notification-count"]')!
+  await until('the workspace badge is laid out', () => badge?.getBoundingClientRect().width > 0)
+  const box = badge.getBoundingClientRect()
+  expect(box.left).toBeGreaterThanOrEqual(0)
+  expect(box.top).toBeGreaterThanOrEqual(0)
+  expect(box.right).toBeLessThanOrEqual(1000)
+})
+
+it('the desktop bell pops its list beside itself, a menu\'s way: a row acts and closes it, so do Esc, a click outside and the bell', async () => {
+  state.mobile = false
+  await page.viewport(1000, 800)
+  harness.container.style.cssText = 'position:relative;width:1000px;height:700px;display:flex;align-items:flex-end'
+  await renderWithAppProviders(harness, <><div className="gugu-skin" style={{ width: 280 }} data-testid="sidebar-stand-in"><SidebarOneListFoot /></div><div data-testid="outside" style={{ marginLeft: 'auto', width: 200, height: 200 }} /><NeedsYouHost /></>)
+  const bell = harness.container.querySelector<HTMLButtonElement>('[data-testid="notification-toggle"]')!
+  await until('the bell is laid out', () => bell?.getBoundingClientRect().width > 0)
+  const popover = () => document.querySelector<HTMLElement>('[data-testid="notification-popover"]')
+  const shown = () => !!popover() && !popover()!.hasAttribute('data-ending-style')
+  await userEvent.click(bell)
+  await until('the list pops up', () => shown() && popover()!.getBoundingClientRect().height > 0)
+  // Beside the bell, its foot on the bell's row; the sidebar is not taken over.
+  const box = popover()!.getBoundingClientRect(), at = bell.getBoundingClientRect()
+  expect(box.left).toBeGreaterThanOrEqual(at.right)
+  expect(Math.abs(box.bottom - at.bottom)).toBeLessThanOrEqual(8)
+  expect(box.bottom).toBeLessThanOrEqual(800)
+  expect(harness.container.querySelector('[data-testid="sidebar-stand-in"]')!.contains(popover())).toBe(false)
+  // The rows in view mount with the list; the rest grow in while the page is idle (@@@growing-list), up to all 100.
+  await until('the list grows to every task', () => popover()!.querySelectorAll('[data-session-line]').length === 100)
+  await userEvent.click(popover()!.querySelectorAll<HTMLElement>('[data-session-line]')[1])
+  expect(followLink).toHaveBeenCalledExactlyOnceWith({ kind: 'session', sessionId: 'task-1', deviceId: 'host' })
+  await until('opening a task closes the list', () => !shown())
+  await userEvent.click(bell)
+  await until('it opens again', () => shown())
+  await userEvent.keyboard('{Escape}')
+  await until('Esc closes it', () => !shown())
+  await userEvent.click(bell)
+  await until('and again', () => shown())
+  // Outside: an element of the page's own, right of where the popover reaches (280 + 8 + 360).
+  await userEvent.click(harness.container.querySelector<HTMLElement>('[data-testid="outside"]')!)
+  await until('a click outside closes it', () => !shown())
+  await userEvent.click(bell)
+  await until('once more', () => shown())
+  await userEvent.click(bell)
+  await until('the bell closes it', () => !shown())
+})
+
+it('opens the existing requests destination from a group join row and reads only that row', async () => {
+  state.mobile = false
+  await page.viewport(1000, 800)
+  harness.container.style.cssText = 'position:relative;width:1000px;height:700px;display:flex;align-items:flex-end'
+  const openRequests = vi.fn()
+  const key = 'group-join-request:join-1'
+  await renderWithAppProviders(harness, <><div className="gugu-skin" style={{ width: 280 }}><SidebarOneListFoot /></div><NeedsYouHost onOpenContactRequests={openRequests} /></>)
+  await act(async () => {
+    setManagedJoinNotifications('user-1', [{ requestId: 'join-1', at: Date.now(), title: 'Join requester', detail: 'Test group', outcome: null }])
+  })
+  const bell = page.getByTestId('notification-toggle')
+  await userEvent.click(bell)
+  await expect.element(page.getByRole('option', { name: /Join requester/ })).toBeVisible()
+  expect(entryOf(key)?.read).toBe(false)
+  await userEvent.click(page.getByRole('option', { name: /Join requester/ }))
+  expect(openRequests).toHaveBeenCalledTimes(1)
+  expect(entryOf(key)?.read).toBe(true)
+  expect(entryOf('agent:host/task-1')?.read).toBe(false)
+})
+
+
+function DesktopContactsRouteHarness() {
+  const [tab, setTab] = useState<SidebarTab>('chats')
+  const { toast } = useToast()
+  const { t } = useTranslation('main')
+  const { scanSeed, openScanRoute } = useQrScan(tab, setTab, toast, t)
+  return <>
+    <div className="gugu-skin" style={{ width: 280 }}><SidebarOneListFoot /></div>
+    <NeedsYouHost onOpenContactRequests={() => openScanRoute({ nav: 'new_requests' })} />
+    {tab === 'contacts'
+      ? <div data-contacts-modal="">
+        <button onClick={() => setTab('chats')}>Close contacts fixture</button>
+        <ContactsPanel scanSeed={scanSeed} />
+      </div>
+      : <button onClick={() => setTab('contacts')}>Open contacts fixture</button>}
+  </>
+}
+
+it('does not replay a notification request route when desktop Contacts is closed and reopened', async () => {
+  state.mobile = false
+  await page.viewport(1100, 800)
+  harness.container.style.cssText = 'position:relative;width:1100px;height:700px;display:flex;align-items:flex-end'
+  await renderWithAppProviders(harness, <DesktopContactsRouteHarness />, { contacts: {} })
+  await act(async () => {
+    setManagedJoinNotifications('user-1', [{ requestId: 'join-reopen', at: Date.now(), title: 'Fresh join requester', detail: 'Test group', outcome: null }])
+  })
+  await userEvent.click(page.getByTestId('notification-toggle'))
+  await userEvent.click(page.getByRole('option', { name: /Fresh join requester/ }))
+  await expect.element(page.getByTestId('new-requests')).toBeVisible()
+  await userEvent.click(page.getByRole('button', { name: 'Close contacts fixture' }))
+  await userEvent.click(page.getByRole('button', { name: 'Open contacts fixture' }))
+  await expect.element(page.getByTestId('contacts-new-friends-nav')).toBeVisible()
+  await expect.element(page.getByTestId('new-requests')).not.toBeInTheDocument()
+})

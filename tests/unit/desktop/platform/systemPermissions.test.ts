@@ -7,15 +7,20 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 // logic runs in jsdom.
 
 const mocks = vi.hoisted(() => ({
+  appState: vi.fn(),
   notificationsCheck: vi.fn(),
   notificationsRequest: vi.fn(),
   createChannel: vi.fn(),
+  ensureQuietChannel: vi.fn(),
+  readNotificationStatus: vi.fn(),
+  openNotificationChannel: vi.fn(),
   schedule: vi.fn(),
   cameraCheck: vi.fn(),
   cameraRequest: vi.fn(),
   microphoneCheck: vi.fn(),
   microphoneRequest: vi.fn(),
   openSettings: vi.fn(),
+  openIOSSettings: vi.fn(),
   batteryCheck: vi.fn(),
   batteryRequest: vi.fn(),
   bgEnable: vi.fn(),
@@ -23,8 +28,23 @@ const mocks = vi.hoisted(() => ({
   bgDisable: vi.fn(),
 }))
 
-vi.mock('../../../../apps/desktop/src/platform/capacitorMicrophone', () => ({ nativeAudioPermissions: {
-  checkPermissions: mocks.microphoneCheck, requestPermissions: mocks.microphoneRequest,
+vi.mock('@capacitor/core', async importOriginal => {
+  const actual = await importOriginal<typeof import('@capacitor/core')>()
+  return {
+    ...actual,
+    registerPlugin: (name: string) => name === 'GuguNotificationChannels' ? {
+      ensureQuietChannel: mocks.ensureQuietChannel,
+      readStatus: mocks.readNotificationStatus,
+      openSettings: mocks.openNotificationChannel,
+    } : actual.registerPlugin(name),
+  }
+})
+
+// One permission plugin holds both: each test answers through the device it asks about.
+vi.mock('../../../../apps/desktop/src/platform/capacitorMediaPermissions', () => ({ nativeMediaPermissions: {
+  checkPermissions: async () => ({ ...await mocks.microphoneCheck(), ...await mocks.cameraCheck() }),
+  requestPermissions: (options: { permissions: ['microphone' | 'camera'] }) =>
+    options.permissions[0] === 'camera' ? mocks.cameraRequest(options) : mocks.microphoneRequest(options),
 } }))
 
 vi.mock('@anuradev/capacitor-background-mode', () => ({
@@ -45,10 +65,6 @@ vi.mock('@capacitor/local-notifications', () => ({
     schedule: mocks.schedule,
   },
 }))
-vi.mock('@capacitor-mlkit/barcode-scanning', () => ({
-  BarcodeFormat: { QrCode: 'QR_CODE' },
-  BarcodeScanner: { checkPermissions: mocks.cameraCheck, requestPermissions: mocks.cameraRequest },
-}))
 vi.mock('capacitor-native-settings', () => ({
   AndroidSettings: {
     AppNotification: 'app_notification',
@@ -56,18 +72,29 @@ vi.mock('capacitor-native-settings', () => ({
     BatteryOptimization: 'battery_optimization',
   },
   IOSSettings: { App: 'App' },
-  NativeSettings: { open: mocks.openSettings },
+  NativeSettings: { open: mocks.openSettings, openIOS: mocks.openIOSSettings },
 }))
-vi.mock('@capacitor/app', () => ({ App: { addListener: vi.fn() } }))
+vi.mock('@capacitor/app', () => ({ App: { addListener: vi.fn(), getState: mocks.appState } }))
 
-import { capacitorPlatform, toSystemPermissionState } from '../../../../apps/desktop/src/platform/capacitor'
+type CapacitorModule = typeof import('../../../../apps/desktop/src/platform/capacitor')
+let capacitorPlatform: CapacitorModule['capacitorPlatform']
+let toSystemPermissionState: CapacitorModule['toSystemPermissionState']
+let setAndroidPushConfirmed: typeof import('../../../../apps/desktop/src/mobile/android-push/androidPushState')['setAndroidPushConfirmed']
 import { desktopSystemPermissions, electronPlatform } from '../../../../apps/desktop/src/platform/electron'
 import { webPlatform } from '../../../../apps/desktop/src/platform/web'
 import { systemPermissionAction } from '../../../../apps/desktop/src/lib/systemPermissions'
 
-beforeEach(() => {
+beforeEach(async () => {
+  vi.resetModules()
   for (const mock of Object.values(mocks)) mock.mockReset()
+  const { applyLocalePreference } = await import('../../../../apps/desktop/src/i18n/runtime')
+  applyLocalePreference('zh-CN', false)
+  ;({ setAndroidPushConfirmed } = await import('../../../../apps/desktop/src/mobile/android-push/androidPushState'))
+  ;({ capacitorPlatform, toSystemPermissionState } = await import('../../../../apps/desktop/src/platform/capacitor'))
+  setAndroidPushConfirmed(false)
+  mocks.appState.mockResolvedValue({ isActive: false })
   mocks.createChannel.mockResolvedValue(undefined)
+  mocks.ensureQuietChannel.mockResolvedValue({ id: 'gugu-alerts-quiet-v2' })
   mocks.schedule.mockResolvedValue({ notifications: [] })
 })
 
@@ -117,6 +144,18 @@ describe('capacitor showNotification', () => {
     expect(mocks.notificationsRequest).not.toHaveBeenCalled()
   })
 
+  it('uses the confirmed remote outlet for background chat/task, retaining local tests and foreground delivery', async () => {
+    mocks.notificationsCheck.mockResolvedValue({ display: 'granted' })
+    setAndroidPushConfirmed(true)
+    for (const payload of [{ title: 'chat', chatId: 'chat-1' }, { title: 'task', kind: 'task_attention' as const }]) {
+      await expect(capacitorPlatform.showNotification(payload)).resolves.toMatchObject({ displayed: false, error: 'APP_NOT_ACTIVE' })
+    }
+    expect(mocks.schedule).not.toHaveBeenCalled()
+    await expect(capacitorPlatform.showNotification({ title: 'settings test' })).resolves.toMatchObject({ displayed: true })
+    mocks.appState.mockResolvedValue({ isActive: true })
+    await expect(capacitorPlatform.showNotification({ title: 'foreground', chatId: 'chat-1' })).resolves.toMatchObject({ displayed: true })
+    setAndroidPushConfirmed(false)
+  })
   it('posts immediately, never as an exact alarm, on the sound or quiet channel; channels are created once', async () => {
     mocks.notificationsCheck.mockResolvedValue({ display: 'granted' })
 
@@ -124,9 +163,9 @@ describe('capacitor showNotification', () => {
       .resolves.toMatchObject({ displayed: true })
     await capacitorPlatform.showNotification({ title: 'new message', silent: true })
 
-    expect(mocks.createChannel).toHaveBeenCalledTimes(2)
+    expect(mocks.createChannel).toHaveBeenCalledTimes(1)
     expect(mocks.createChannel).toHaveBeenCalledWith(expect.objectContaining({ id: 'gugu-alerts', importance: 4 }))
-    expect(mocks.createChannel).toHaveBeenCalledWith(expect.objectContaining({ id: 'gugu-alerts-quiet', importance: 2 }))
+    expect(mocks.ensureQuietChannel).toHaveBeenCalledTimes(1)
 
     const [loud] = mocks.schedule.mock.calls[0][0].notifications
     const [quiet] = mocks.schedule.mock.calls[1][0].notifications
@@ -138,8 +177,16 @@ describe('capacitor showNotification', () => {
       extra: { chatId: 'chat-1' },
     })
     expect(loud.schedule).toBeUndefined()
-    expect(quiet).toMatchObject({ channelId: 'gugu-alerts-quiet', isExactNotification: false, body: '' })
+    expect(quiet).toMatchObject({ channelId: 'gugu-alerts-quiet-v2', foreground: true, isExactNotification: false, body: '' })
     expect(quiet.id).not.toBe(loud.id)
+  })
+
+  it('uses the real alert channel for status and asks Android to open the matching settings', async () => {
+    mocks.readNotificationStatus.mockResolvedValue({ enabled: true, importance: 3 })
+    await expect(capacitorPlatform.androidNotificationSettings!.read(true)).resolves.toEqual({ enabled: true, importance: 3 })
+    expect(mocks.readNotificationStatus).toHaveBeenCalledWith({ alertChannelId: 'gugu-alerts', silent: true })
+    await capacitorPlatform.androidNotificationSettings!.open(false, false)
+    expect(mocks.openNotificationChannel).toHaveBeenCalledWith({ alertChannelId: 'gugu-alerts', silent: false, appWide: false })
   })
 })
 
@@ -158,6 +205,14 @@ describe('capacitor openSystemPermissionSettings', () => {
     mocks.openSettings.mockResolvedValue({ status: false })
     await expect(capacitorPlatform.openSystemPermissionSettings('camera')).resolves.toBe(false)
   })
+})
+
+it('opens the iOS app settings from the microphone denial action', async () => {
+  const { iosPlatform } = await import('../../../../apps/desktop/src/platform/ios')
+  mocks.openIOSSettings.mockResolvedValue({ status: true })
+  await expect(iosPlatform.openSystemPermissionSettings('microphone')).resolves.toBe(true)
+  await expect(iosPlatform.openSystemPermissionSettings('camera')).resolves.toBe(false)
+  expect(mocks.openIOSSettings).toHaveBeenCalledExactlyOnceWith({ option: 'App' })
 })
 
 /**

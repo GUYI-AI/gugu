@@ -1,0 +1,245 @@
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { EXTENSION_API_VERSION, parseExtensionManifest } from '@shared/extensions/manifest';
+import { callRefusal } from '@shared/extensions/bridge-protocol';
+import { AppsService } from './apps-service';
+
+const OWNER = '11000000-0000-4000-8000-000000000001';
+const OTHER = '22000000-0000-4000-8000-000000000002';
+const CHAT = '33000000-0000-4000-8000-000000000003';
+const ID = 'unread-reader';
+const roots: string[] = [];
+afterEach(() => roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true })));
+function manifest(name = 'main', granted = true) {
+  return { id: ID, name: 'Unread reader', version: '1.0.0', apiVersion: EXTENSION_API_VERSION,
+    defaultLocale: 'en', platforms: ['desktop'], entry: 'index.html',
+    permissions: granted ? { capabilities: ['chat:unread'], bindings: [{ name, kind: 'conversation', actions: ['unread'] }] } : {},
+    contributes: { tabs: [{ name: 'main', title: 'Unread reader' }] } };
+}
+function fixture() {
+  const root = mkdtempSync(path.join(tmpdir(), 'app-unread-grant-')); roots.push(root);
+  const source = path.join(root, 'source'); mkdirSync(source);
+  writeFileSync(path.join(source, 'index.html'), '<p>Unread reader</p>');
+  const installed = path.join(root, 'installed');
+  const service = new AppsService(installed);
+  const install = (value = manifest(), publisher = OWNER) => {
+    writeFileSync(path.join(source, 'manifest.json'), JSON.stringify(value));
+    service.installFromDirectory(source, service.inspectDirectory(source).manifestDigest, 'folder', { id: publisher });
+  };
+  install(); return { service, installed, install };
+}
+
+describe('one-conversation unread permission boundary', () => {
+  it('rejects content actions, multiple targets, unknown target authority and older API declarations', () => {
+    const good = manifest(); expect(() => parseExtensionManifest(good)).not.toThrow();
+    for (const bindings of [
+      [{ name: 'main', kind: 'conversation', actions: ['unread', 'read'] }],
+      [{ name: 'main', kind: 'conversation', actions: ['unread'], chatId: CHAT }],
+      [{ name: 'main', kind: 'conversation', actions: ['unread'] }, { name: 'other', kind: 'conversation', actions: ['unread'] }],
+    ]) expect(() => parseExtensionManifest({ ...good, permissions: { capabilities: ['chat:unread'], bindings } })).toThrow();
+    expect(() => parseExtensionManifest({ ...good, permissions: { capabilities: ['chat:unread'] } })).toThrow();
+    for (const apiVersion of [35, 36]) expect(() => parseExtensionManifest({ ...good, apiVersion })).toThrow();
+    expect(() => parseExtensionManifest({ ...good, apiVersion: 36, permissions: {} })).not.toThrow();
+  });
+
+  it('persists a selection across host restart, partitioned by actual account and installed publisher', () => {
+    const { service, installed } = fixture();
+    expect(service.conversationUnreadBinding(OWNER, ID, 'main')).toBeNull();
+    service.setConversationUnreadBinding(OWNER, ID, 'main', CHAT);
+    const binding = service.conversationUnreadBinding(OWNER, ID, 'main');
+    expect(binding?.chatId).toBe(CHAT);
+    expect(new AppsService(installed).conversationUnreadBinding(OWNER, ID, 'main')).toEqual(binding);
+    expect(service.conversationUnreadBinding(OTHER, ID, 'main')).toBeNull();
+    expect(() => service.conversationUnreadBinding(OWNER, ID, 'other')).toThrow();
+    expect(service.hasCapability(ID, 'chat:read')).toBe(false);
+    expect(service.hasCapability(ID, 'agents:control')).toBe(false);
+  });
+
+  it('refuses actual content, other-chat content, chat enumeration and Agent control at the shared bridge door', () => {
+    const { service } = fixture(); service.setConversationUnreadBinding(OWNER, ID, 'main', CHAT);
+    const caller = { kind: 'page' as const, gesture: true, widget: false, has: (word: Parameters<AppsService['hasCapability']>[1]) => service.hasCapability(ID, word) };
+    expect(callRefusal('bindingsGet', { name: 'main' }, caller)).toBeNull();
+    for (const [verb, args] of [
+      ['messagesHistory', { chat: CHAT }], ['messagesHistory', { chat: OTHER }],
+      ['messagesSearch', { chat: CHAT, query: 'secret' }], ['chatsList', {}],
+      ['chatsMembers', { chat: OTHER }], ['dispatch', { text: 'run', to: { agent: `user:${OTHER}` } }],
+    ] as const) expect(callRefusal(verb, args, caller)?.code).toBe('denied');
+  });
+
+  it('invalidates the selection on revocation and does not revive it when the capability is restored', () => {
+    const { service } = fixture(); service.setConversationUnreadBinding(OWNER, ID, 'main', CHAT);
+    service.setPermissionGranted(ID, 'chat:unread', false);
+    expect(() => service.conversationUnreadBinding(OWNER, ID, 'main')).toThrow();
+    service.setPermissionGranted(ID, 'chat:unread', true);
+    expect(service.conversationUnreadBinding(OWNER, ID, 'main')).toBeNull();
+  });
+
+  it('does not transfer a target to a different publisher, renamed declaration or reinstall', () => {
+    const { service, install } = fixture(); service.setConversationUnreadBinding(OWNER, ID, 'main', CHAT);
+    install(manifest(), OTHER);
+    expect(service.conversationUnreadBinding(OWNER, ID, 'main')).toBeNull();
+    service.setConversationUnreadBinding(OWNER, ID, 'main', CHAT);
+    install(manifest('changed'), OTHER);
+    expect(service.conversationUnreadBinding(OWNER, ID, 'changed')).toBeNull();
+    service.setConversationUnreadBinding(OWNER, ID, 'changed', CHAT);
+    service.uninstall(ID); install(manifest('changed'), OTHER);
+    expect(service.conversationUnreadBinding(OWNER, ID, 'changed')).toBeNull();
+  });
+
+  it('stops authority while disabled and removes the old target when its declaration is removed', () => {
+    const { service, install } = fixture(); service.setConversationUnreadBinding(OWNER, ID, 'main', CHAT);
+    service.setEnabled(ID, false);
+    expect(() => service.conversationUnreadBinding(OWNER, ID, 'main')).toThrow();
+    service.setEnabled(ID, true);
+    install(manifest('main', false)); install();
+    expect(service.conversationUnreadBinding(OWNER, ID, 'main')).toBeNull();
+  });
+
+  it('does not reuse a permission selection authority across accounts', () => {
+    const { service } = fixture();
+    expect(service.conversationUnreadAuthority(OWNER, ID, 'main')).not.toBe(service.conversationUnreadAuthority(OTHER, ID, 'main'));
+  });
+
+  it.each(['rebind', 'remove', 'revoke-restore', 'disable-enable', 'compatible-upgrade', 'publisher-change', 'reinstall'])(
+    'invalidates a pending permission selection on %s', change => {
+      const { service, install } = fixture();
+      service.setConversationUnreadBinding(OWNER, ID, 'main', CHAT);
+      const authority = service.conversationUnreadAuthority(OWNER, ID, 'main');
+      expect(service.conversationUnreadAuthority(OWNER, ID, 'main')).toBe(authority);
+      switch (change) {
+        case 'rebind': service.setConversationUnreadBinding(OWNER, ID, 'main', OTHER); break;
+        case 'remove': service.setConversationUnreadBinding(OWNER, ID, 'main', null); break;
+        case 'revoke-restore': service.setPermissionGranted(ID, 'chat:unread', false); service.setPermissionGranted(ID, 'chat:unread', true); break;
+        case 'disable-enable': service.setEnabled(ID, false); service.setEnabled(ID, true); break;
+        case 'compatible-upgrade': install(); expect(service.conversationUnreadBinding(OWNER, ID, 'main')?.chatId).toBe(CHAT); break;
+        case 'publisher-change': install(manifest(), OTHER); break;
+        case 'reinstall': service.uninstall(ID); install(); break;
+      }
+      expect(service.conversationUnreadAuthority(OWNER, ID, 'main')).not.toBe(authority);
+    },
+  );
+});
+
+/** #1927 (API 40): the same binding's `files` and `draft` actions, each with its own capability. */
+function boundManifest(actions: string[] = ['unread', 'files', 'draft'], capabilities?: string[], apiVersion = EXTENSION_API_VERSION) {
+  return { ...manifest(), apiVersion, permissions: { capabilities: capabilities ?? ['chat:unread', ...actions.filter(a => a !== 'unread').map(a => `chat:${a}`)],
+    bindings: [{ name: 'main', kind: 'conversation', actions }] } };
+}
+function boundFixture(value = boundManifest()) {
+  const made = fixture(); made.install(value); return made;
+}
+
+describe('the bound conversation\'s files and draft (#1927, API 40)', () => {
+  it('needs API 40 and each action declared with its own capability; an unread-only App parses as before', () => {
+    expect(EXTENSION_API_VERSION).toBeGreaterThanOrEqual(40);
+    expect(() => parseExtensionManifest(boundManifest())).not.toThrow();
+    expect(() => parseExtensionManifest(boundManifest(['unread', 'files']))).not.toThrow();
+    expect(() => parseExtensionManifest(boundManifest(['unread', 'draft']))).not.toThrow();
+    expect(() => parseExtensionManifest({ ...manifest(), apiVersion: 37 })).not.toThrow();
+    for (const apiVersion of [37, 38, 39]) {
+      expect(() => parseExtensionManifest(boundManifest(['unread', 'files'], undefined, apiVersion))).toThrow(/apiVersion 40/);
+      expect(() => parseExtensionManifest(boundManifest(['unread', 'draft'], undefined, apiVersion))).toThrow(/apiVersion 40/);
+    }
+    // An action without its capability, a capability without its action, an action without the binding itself.
+    expect(() => parseExtensionManifest(boundManifest(['unread', 'files'], ['chat:unread']))).toThrow(/chat:files/);
+    expect(() => parseExtensionManifest(boundManifest(['unread'], ['chat:unread', 'chat:files']))).toThrow(/chat:files/);
+    expect(() => parseExtensionManifest(boundManifest(['unread'], ['chat:unread', 'chat:draft']))).toThrow(/chat:draft/);
+    expect(() => parseExtensionManifest({ ...manifest(), permissions: { capabilities: ['chat:files'] } })).toThrow();
+    for (const actions of [['files'], ['unread', 'files', 'files'], ['unread', 'write'], ['unread', 'files', 'draft', 'read']]) {
+      expect(() => parseExtensionManifest(boundManifest(actions, ['chat:unread', 'chat:files']))).toThrow();
+    }
+    // API 49: a phone takes the binding from 49 (phone-binding.ts), and refuses it before.
+    expect(() => parseExtensionManifest({ ...boundManifest(), apiVersion: 48, platforms: ['desktop', 'phone'] })).toThrow(/on a phone requires apiVersion 49/);
+    expect(() => parseExtensionManifest({ ...boundManifest(), apiVersion: 49, platforms: ['desktop', 'phone'] })).not.toThrow();
+  });
+
+  it('reaches the one selected conversation only with the action declared and its capability granted', () => {
+    const { service } = boundFixture(); service.setConversationUnreadBinding(OWNER, ID, 'main', CHAT);
+    expect(service.conversationBinding(OWNER, ID, 'main', 'files')?.chatId).toBe(CHAT);
+    expect(service.conversationBinding(OWNER, ID, 'main', 'draft')?.chatId).toBe(CHAT);
+    expect(service.conversationBinding(OTHER, ID, 'main', 'files')).toBeNull();
+    expect(() => service.conversationBinding(OWNER, ID, 'other', 'files')).toThrow();
+    expect(service.conversationBindingActions(ID)).toEqual(['unread', 'files', 'draft']);
+    // Neither grant is chat:read, files:read, a relay or Agent control.
+    for (const word of ['chat:read', 'files:read', 'files:write', 'chat:relay', 'agents:control'] as const) expect(service.hasCapability(ID, word)).toBe(false);
+  });
+
+  it('refuses a binding without the action: an unread-only App keeps exactly the unread answer', () => {
+    const { service } = fixture(); service.setConversationUnreadBinding(OWNER, ID, 'main', CHAT);
+    expect(service.conversationBindingActions(ID)).toEqual(['unread']);
+    for (const action of ['files', 'draft'] as const) expect(() => service.conversationBinding(OWNER, ID, 'main', action)).toThrow(expect.objectContaining({ code: 'denied' }));
+  });
+
+  it('withdrawing chat:files stops files at once and keeps unread and draft; restoring it reads the same selection', () => {
+    const { service } = boundFixture(); service.setConversationUnreadBinding(OWNER, ID, 'main', CHAT);
+    const authority = service.conversationUnreadAuthority(OWNER, ID, 'main');
+    service.setPermissionGranted(ID, 'chat:files', false);
+    expect(() => service.conversationBinding(OWNER, ID, 'main', 'files')).toThrow(expect.objectContaining({ code: 'denied' }));
+    expect(service.conversationBinding(OWNER, ID, 'main', 'draft')?.chatId).toBe(CHAT);
+    expect(service.conversationUnreadBinding(OWNER, ID, 'main')?.chatId).toBe(CHAT);
+    expect(service.conversationBindingActions(ID)).toEqual(['unread', 'draft']);
+    // A chooser drawn before the grant changed must ask again.
+    expect(service.conversationUnreadAuthority(OWNER, ID, 'main')).not.toBe(authority);
+    service.setPermissionGranted(ID, 'chat:files', true);
+    expect(service.conversationBinding(OWNER, ID, 'main', 'files')?.chatId).toBe(CHAT);
+  });
+
+  it('withdrawing chat:unread takes every action with the selection; restored, nothing comes back without a new choice', () => {
+    const { service } = boundFixture(); service.setConversationUnreadBinding(OWNER, ID, 'main', CHAT);
+    service.setPermissionGranted(ID, 'chat:unread', false);
+    for (const action of ['files', 'draft'] as const) expect(() => service.conversationBinding(OWNER, ID, 'main', action)).toThrow();
+    service.setPermissionGranted(ID, 'chat:unread', true);
+    for (const action of ['files', 'draft'] as const) expect(service.conversationBinding(OWNER, ID, 'main', action)).toBeNull();
+  });
+
+  it('fails closed while disabled, after uninstall, for another publisher and when an upgrade adds an action', () => {
+    const { service, install } = boundFixture(); service.setConversationUnreadBinding(OWNER, ID, 'main', CHAT);
+    service.setEnabled(ID, false);
+    expect(() => service.conversationBinding(OWNER, ID, 'main', 'files')).toThrow(expect.objectContaining({ code: 'denied' }));
+    service.setEnabled(ID, true);
+    service.uninstall(ID);
+    expect(() => service.conversationBinding(OWNER, ID, 'main', 'files')).toThrow(expect.objectContaining({ code: 'denied' }));
+    install(boundManifest());
+    expect(service.conversationBinding(OWNER, ID, 'main', 'files')).toBeNull();
+    service.setConversationUnreadBinding(OWNER, ID, 'main', CHAT);
+    install(boundManifest(), OTHER);
+    expect(service.conversationBinding(OWNER, ID, 'main', 'files')).toBeNull();
+    // The same actions in another order are the same declaration: the selection stays.
+    service.setConversationUnreadBinding(OWNER, ID, 'main', CHAT);
+    install(boundManifest(['unread', 'draft', 'files']), OTHER);
+    expect(service.conversationBinding(OWNER, ID, 'main', 'files')?.chatId).toBe(CHAT);
+    // An unread-only selection does not carry over to a version that adds files: the person chooses again.
+    const unreadOnly = fixture(); unreadOnly.service.setConversationUnreadBinding(OWNER, ID, 'main', CHAT);
+    unreadOnly.install(boundManifest());
+    expect(unreadOnly.service.conversationBinding(OWNER, ID, 'main', 'files')).toBeNull();
+  });
+
+  it('at the shared door: files need chat:files, a bound draft needs chat:draft and a gesture; nothing else opens', () => {
+    const { service } = boundFixture(); service.setConversationUnreadBinding(OWNER, ID, 'main', CHAT);
+    const has = (word: Parameters<AppsService['hasCapability']>[1]) => service.hasCapability(ID, word);
+    const page = (gesture = true) => ({ kind: 'page' as const, gesture, widget: false, has });
+    const draft = { text: 'Ask about today', draft: true, to: { binding: 'main' } };
+    expect(callRefusal('bindingsList', { name: 'main' }, page())).toBeNull();
+    expect(callRefusal('bindingsRead', { name: 'main', path: 'today.json' }, page())).toBeNull();
+    expect(callRefusal('dispatch', draft, page())).toBeNull();
+    expect(callRefusal('dispatch', draft, page(false))?.code).toBe('denied');
+    for (const kind of ['background', 'program'] as const) {
+      // A page's own verb: not on a background page's or a program's `gugu` at all.
+      expect(callRefusal('bindingsRead', { name: 'main', path: 'today.json' }, { kind, has })?.code).toBe('invalid');
+      expect(callRefusal('dispatch', draft, { kind, has })?.code).toBe('denied');
+    }
+    for (const [verb, args] of [
+      ['filesList', { place: { chat: CHAT } }], ['filesSearch', { query: 'today' }], ['messagesHistory', { chat: CHAT }],
+      ['chatsList', {}], ['dispatch', { text: 'x', to: { chat: CHAT, member: `user:${OTHER}` } }],
+    ] as const) expect(callRefusal(verb, args, page())?.code).toBe('denied');
+    service.setPermissionGranted(ID, 'chat:files', false);
+    service.setPermissionGranted(ID, 'chat:draft', false);
+    expect(callRefusal('bindingsList', { name: 'main' }, page())?.code).toBe('denied');
+    expect(callRefusal('bindingsRead', { name: 'main', path: 'today.json' }, page())?.code).toBe('denied');
+    expect(callRefusal('dispatch', draft, page())?.code).toBe('denied');
+    // A plain chat draft needs no capability, as before.
+    expect(callRefusal('dispatch', { text: 'x', draft: true, to: { chat: CHAT } }, page())).toBeNull();
+  });
+});

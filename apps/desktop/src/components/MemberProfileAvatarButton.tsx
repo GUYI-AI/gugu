@@ -1,32 +1,46 @@
 import { Avatar } from './Avatar'
+import { useShownAgentName } from '@/hooks/useShownAgentName'
+import { useAvatarIdentity } from '@/lib/avatarIdentity'
 import type { AutomationTestId } from '../lib/automationDom'
 import type { MemberProfileCardModel } from './MemberProfileCard'
+import type { ActiveMemberProfile, MemberProfileHandle } from './memberProfileModels'
+import { Popover } from './ui/Popover'
 import { useTranslation } from 'react-i18next'
+import { useAuth } from '../store/auth'
+import { hasOneToOneOfMine, openMessageSender } from '../lib/openMessageSender'
+import { useMessageSenderTarget } from './chat/MessageSenderContext'
 
+/** An avatar that opens its member's profile card: the card's Trigger (a second press closes it; its open state is lit). */
 export function MemberProfileAvatarButton({
   member,
   testId,
   avatarSize = 'sm',
   buttonSize = 34,
-  active = false,
   isAgent = member.type === 'agent',
   messageSenderId,
-  onOpen,
+  profile,
 }: {
   member: MemberProfileCardModel
   testId: AutomationTestId
   avatarSize?: 'sm' | 'md'
   buttonSize?: number
-  active?: boolean
   isAgent?: boolean
   messageSenderId?: string
-  onOpen: (event: React.MouseEvent<HTMLButtonElement>) => void
+  profile: { handle: MemberProfileHandle; payload: ActiveMemberProfile }
 }) {
   const { t } = useTranslation('contacts')
+  const identity = useAvatarIdentity(isAgent ? member.id : '')
+  const name = useShownAgentName({ name: member.displayName, createdAt: isAgent ? identity?.created_at ?? undefined : undefined })
+  // A message's avatar, Ctrl/Cmd-clicked: the sender's 1:1 opens beside (as a row's does) when there is one of mine
+  // (@@@one-to-one); otherwise its card opens, as on a plain click.
+  const sender = useMessageSenderTarget()
+  const { user } = useAuth()
+  const beside = sender?.kind === 'sender' && hasOneToOneOfMine(sender.userId, member, user?.id) ? sender : null
   return (
-    <button
-      type="button"
-      className="gg-pressable"
+    <Popover.Trigger
+      handle={profile.handle}
+      payload={profile.payload}
+      className="gg-pressable border border-transparent bg-transparent data-[popup-open]:border-[var(--primary)] data-[popup-open]:bg-[var(--accent-tint-row)]"
       data-testid={testId}
       data-group-member-id={member.id}
       data-group-member-type={member.type}
@@ -35,18 +49,16 @@ export function MemberProfileAvatarButton({
       data-profile-member-id={member.id}
       data-profile-member-type={member.type}
       data-profile-member-role={member.role}
-      aria-label={t('profile.viewProfile', { name: member.displayName })}
-      aria-expanded={active}
+      aria-label={t('profile.viewProfile', { name })}
+      // 只开这张卡,❌ 再冒泡成点了这一行 / 这条消息。
       onClick={(event) => {
         event.stopPropagation()
-        onOpen(event)
+        if (beside && (event.metaKey || event.ctrlKey)) { event.preventBaseUIHandler(); openMessageSender(beside, true) }
       }}
       style={{
         width: buttonSize,
         height: buttonSize,
-        border: active ? '1px solid var(--accent)' : '1px solid transparent',
         borderRadius: avatarSize === 'md' ? 7 : 8,
-        background: active ? 'var(--accent-tint-row)' : 'transparent',
         color: 'inherit',
         display: 'inline-flex',
         alignItems: 'center',
@@ -54,16 +66,18 @@ export function MemberProfileAvatarButton({
         padding: 0,
         cursor: 'pointer',
         flexShrink: 0,
+        // 手机长按头像是 App 自己的手势(群消息里 = @ 他),❌ 弹系统的图片菜单(存储到相册 / 拷贝)。
+        WebkitTouchCallout: 'none',
       }}
     >
       <Avatar
-        name={member.displayName}
+        name={name}
         avatarUrl={member.avatar}
         seed={member.id}
         size={avatarSize}
         isAgent={isAgent}
         agentStatus={member.agentStatus}
       />
-    </button>
+    </Popover.Trigger>
   )
 }

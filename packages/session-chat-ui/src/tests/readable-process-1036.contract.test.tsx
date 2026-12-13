@@ -1,12 +1,11 @@
 import { createChatContext } from '@session-chat/chat-context';
 import { createChatState } from '@session-chat/state/chat-state';
 import { createChatView } from '@session-chat/chat-view';
-import { pinSticky } from '@session-chat/chat-root.css';
 import { until, untilStable } from '../../../../tests/support/awaitCondition';
 import { describe, expect, it } from 'vitest';
 import { turnProcessUnitDef } from '@session-chat/components/rows/turn-process/turn-process.def';
 import { DEFAULT_THEME } from '@session-chat/core/theme';
-import { openedOutputUnitDef } from '@session-chat/components/rows/opened-output/opened-output.def';
+import { turnOutputsUnitDef } from '@session-chat/components/rows/turn-outputs/turn-outputs.def';
 import { fileChangeSummaryUnitDef } from '@session-chat/components/rows/file-change-summary/file-change-summary.def';
 import { resourceLinkUnitDef } from '@session-chat/components/rows/resource-link/resource-link.def';
 import { turnOutcomeUnitDef } from '@session-chat/components/rows/turn-outcome/turn-outcome.def';
@@ -14,6 +13,7 @@ import { toolRunUnitDef } from '@session-chat/components/rows/tool-run/tool-run.
 import { sessionNoticeUnitDef } from '@session-chat/components/rows/boundary/session-notice.def';
 import { backgroundTasksUnitDef } from '@session-chat/components/rows/background-tasks/background-tasks.def';
 import { makeContractCtx, renderAndMeasureUnit } from './contract';
+import { defaultChatTranslator } from '@session-chat/localization';
 
 /** Text must fit its painted box, not merely survive in textContent/title. */
 function textBounds(host: HTMLElement) {
@@ -40,6 +40,27 @@ function textBounds(host: HTMLElement) {
 }
 
 describe('readable process rows at real split-column widths (#1036)', () => {
+  it('keeps the translated process summary within its offscreen measurement without a middle-dot join', async () => {
+    for (const width of [198, 430]) for (const chinese of [false, true]) for (const live of [false, true]) {
+      const ctx = makeContractCtx({ width, theme: { ...DEFAULT_THEME, layout: { ...DEFAULT_THEME.layout, agentConversation: true } } });
+      ctx.translate = (key, args) => key === 'metadata.separator' ? chinese ? '，' : ', ' : key === 'transcript.processSteps'
+        ? chinese ? `${args?.count} 步` : `${args?.count} steps`
+        : defaultChatTranslator(key, args);
+      const startedAt = 1000;
+      const result = await renderAndMeasureUnit(turnProcessUnitDef, {
+        kind: 'turn-process', id: 'copy-summary', turnId: 't', live, steps: 9, startedAt, endedAt: startedAt + 39000,
+      }, ctx, host => ({ ...textBounds(host),
+        hasSummary: host.textContent?.includes(chinese ? '39s，9 步' : '39s, 9 steps') ? 1 : 0,
+        hasSeparator: host.textContent?.includes('\u00b7') ? 1 : 0,
+      }), { conversationClock: () => startedAt + 39000 });
+      expect(result.inspected.hasSummary).toBe(1);
+      expect(result.inspected.hasSeparator).toBe(0);
+      expect(result.inspected.hidden).toBeLessThanOrEqual(1);
+      expect(result.dom).toBe(result.computed);
+      expect(result.spill).toBeLessThanOrEqual(1);
+    }
+  });
+
   for (const width of [198, 430, 724]) {
     it(`shows the complete process summary at ${width}px`, async () => {
       const result = await renderAndMeasureUnit(toolRunUnitDef, {
@@ -74,21 +95,32 @@ describe('readable process rows at real split-column widths (#1036)', () => {
     expect(result.dom).toBe(result.computed);
   });
 
-  it('shows a long background command and reserves its wrapped height', async () => {
-    const result = await renderAndMeasureUnit(backgroundTasksUnitDef, {
-      kind: 'background-tasks', id: 'background', expanded: true,
-      commands: [{ id: 'c', launchToolCallId: 'c', taskId: 'task', name: "sleep 150; printf '%s\\n' 'T1036-BACKGROUND-WITH-A-LONG-OBSERVABLE-COMMAND-END'" }],
+  // owner 2026-11-12 改了这一条:长后台命令收着时只一行、省略号收尾(「不渐进披露吗,这样也太长了」);
+  // 「字不能只活在 title 里」照旧成立 —— 收着的那一行必须是能就地点开的开关,点开后一个字都不裁、高度照量。
+  it('folds a long background command to one line that opens in place to the whole command', async () => {
+    const name = "sleep 150; printf '%s\\n' 'T1036-BACKGROUND-WITH-A-LONG-OBSERVABLE-COMMAND-END'";
+    const data = (open: boolean) => ({
+      kind: 'background-tasks' as const, id: 'background', expanded: true,
+      commands: [{ id: 'c', launchToolCallId: 'c', taskId: 'task', name, ...(open ? { open: true } : {}) }],
       subagents: [],
-    }, makeContractCtx({ width: 198 }), textBounds);
-    expect(result.inspected.hidden).toBeLessThanOrEqual(1);
-    expect(result.dom).toBe(result.computed);
-    expect(result.spill).toBeLessThanOrEqual(1);
+    });
+    const folded = await renderAndMeasureUnit(backgroundTasksUnitDef, data(false), makeContractCtx({ width: 198 }), (host) => {
+      const toggle = host.querySelector<HTMLElement>('[data-slot="background-task-toggle"]');
+      return { toggles: toggle?.getAttribute('aria-expanded') === 'false' ? 1 : 0, lines: toggle ? Math.round(toggle.offsetHeight / 20) : 0 };
+    });
+    expect(folded.inspected).toEqual({ toggles: 1, lines: 1 });
+    expect(folded.dom).toBe(folded.computed);
+
+    const open = await renderAndMeasureUnit(backgroundTasksUnitDef, data(true), makeContractCtx({ width: 198 }), textBounds);
+    expect(open.inspected.hidden).toBeLessThanOrEqual(1);
+    expect(open.dom).toBe(open.computed);
+    expect(open.spill).toBeLessThanOrEqual(1);
   });
 
   it('wraps a static output title and unavailable explanation', async () => {
-    const result = await renderAndMeasureUnit(openedOutputUnitDef, {
-      kind: 'opened-output', id: 'out', turnId: 't', index: 0, count: 1,
-      output: { kind: 'file', path: '/workspace/complete-output-filename-that-must-not-be-cut.html' },
+    const result = await renderAndMeasureUnit(turnOutputsUnitDef, {
+      kind: 'turn-outputs', active: false, id: 'out', turnId: 't',
+      outputs: [{ kind: 'opened', id: 'report', output: { kind: 'file', path: '/workspace/report.html' } }],
     }, makeContractCtx({ width: 198 }), textBounds, {
       outputUnavailable: () => 'This file can only be opened on its original computer.',
     });
@@ -124,37 +156,29 @@ describe('readable process rows at real split-column widths (#1036)', () => {
 });
 
 
-it('unpins a tall question when the column narrows, restores short pins, and rechecks viewport height', async () => {
-  const context = createChatContext();
+it('keeps a jumped-to reply readable below a long question in any column', async () => {
+  const context = createChatContext({ locale: () => 'en-US' });
   context.setLayout({ preset: 'double', userGutter: 32, agentConversation: true });
   const state = createChatState(context);
   const host = document.createElement('div');
   host.style.cssText = 'position:fixed;top:0;left:0;width:748px;height:850px';
   document.body.append(host);
-  const view = createChatView({ context, state, parent: host, pinUserMessages: true, stickToBottom: false });
+  const view = createChatView({ context, state, parent: host, stickToBottom: false });
   try {
     state.transcript.history.seed([{ id: 'pin', seq: 0, initiator: 'user', outcome: { kind: 'done' }, items: [
       { kind: 'message', id: 'question', seq: 0, role: 'user', text: 'Read the three local files and run the verified local commands. '.repeat(10) },
       { kind: 'message', id: 'answer', seq: 1, role: 'assistant', text: 'FIRST-REPLY-LINE\n\n' + 'The reply stays readable below the question.\n\n'.repeat(20) },
     ] }]);
-    const question = () => host.querySelector<HTMLElement>('[data-item-id="question"]');
-    const pinned = () => !!question()?.closest(`.${pinSticky}`);
     const scroll = () => host.querySelector<HTMLElement>('[data-chat-scroll]')!;
-    await until('the wide question is pinned', pinned);
-    host.style.width = '222px';
-    await until('the narrow question leaves the pin lane', () => !!question() && !pinned());
-    view.scrollToItem('answer', { align: 'start' });
-    await until('the answer is rendered', () => !!host.querySelector('[data-agent-conversation-message="answer"]'));
-    await untilStable('narrow reply geometry', () => [scroll().scrollTop, scroll().scrollHeight]);
-    const reply = host.querySelector<HTMLElement>('[data-agent-conversation-message="answer"]')!;
-    const line = reply.querySelector<HTMLElement>('p')!.getBoundingClientRect();
-    expect(reply.contains(document.elementFromPoint(line.left + 8, Math.max(line.top + 8, 12)))).toBe(true);
-    host.style.width = '748px';
-    view.scrollToTop();
-    await until('widening restores the pin', pinned);
-    host.style.height = '140px';
-    await until('shortening the viewport removes the tall pin', () => !pinned());
-    host.style.height = '850px';
-    await until('growing the viewport restores the pin', pinned);
+    for (const width of ['748px', '222px']) {
+      host.style.width = width;
+      view.scrollToItem('answer', { align: 'start' });
+      await until('the answer is rendered', () => !!host.querySelector('[data-agent-conversation-message="answer"]'));
+      await untilStable(`reply geometry at ${width}`, () => [scroll().scrollTop, scroll().scrollHeight]);
+      const reply = host.querySelector<HTMLElement>('[data-agent-conversation-message="answer"]')!;
+      const line = reply.querySelector<HTMLElement>('p')!.getBoundingClientRect();
+      expect(line.top, `the first reply line is on screen at ${width}`).toBeGreaterThanOrEqual(scroll().getBoundingClientRect().top);
+      expect(reply.contains(document.elementFromPoint(line.left + 8, line.top + 8))).toBe(true);
+    }
   } finally { view.dispose(); state.dispose(); context.dispose(); host.remove(); }
 });

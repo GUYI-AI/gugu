@@ -20,7 +20,6 @@ import { sessionPlansSchema } from '../models/plan';
 import { promptDraftSchema, promptInputSchema } from '../models/prompt';
 import { sessionStateSchema, sessionSummarySchema } from '../models/session';
 import { transcriptTurnSchema } from '../models/turns';
-import { toolImageLookupSchema } from '../models/turns/tool-calls';
 import {
   cancelTurnCommandSchema,
   changeQueuePromptOrderCommandSchema,
@@ -66,12 +65,16 @@ import {
   acpSteerQueuedPromptErrorSchema,
   acpStopSessionErrorSchema,
 } from './errors';
-import { historyPageInputSchema, historyPageSchema, resumeResultSchema, toolImageInputSchema } from './queries';
+import { historyPageInputSchema, historyPageSchema, resumeResultSchema } from './queries';
 
 const startSessionResultSchema = z.object({ providerSessionId: z.string() });
 const sessionKeySchema = z.object({ sessionId: z.string() });
 
-export const acpApiContract = defineContract({
+/**
+ * Starting, resuming and stopping a session belong to the host's session-life (the one start owner), never to a
+ * renderer: these procedures exist only on the worker's runtime contract.
+ */
+export const acpSessionLifecycleProcedures = {
   startSession: fallible({
     input: startSessionCommandSchema,
     data: startSessionResultSchema,
@@ -87,8 +90,11 @@ export const acpApiContract = defineContract({
     data: z.void(),
     error: acpStopSessionErrorSchema,
   }),
+};
+
+export const acpApiContract = defineContract({
   revertSession: fallible({
-    input: z.object({ sessionId: z.string().min(1), anchor: z.string().min(1) }),
+    input: z.object({ sessionId: z.string().min(1), anchor: z.string().min(1), restoreFiles: z.boolean().optional() }),
     data: z.object({ providerSessionId: z.string().min(1) }),
     error: acpSendPromptErrorSchema,
   }),
@@ -124,7 +130,8 @@ export const acpApiContract = defineContract({
   }),
   cancelTurn: fallible({
     input: cancelTurnCommandSchema,
-    data: z.void(),
+    /** alreadyEnded: a cancel bound to a turn (turnId) that had ended; nothing was stopped. */
+    data: z.object({ alreadyEnded: z.literal(true) }).nullable(),
     error: acpCancelTurnErrorSchema,
   }),
   stopBackgroundTask: fallible({
@@ -177,11 +184,6 @@ export const acpApiContract = defineContract({
     input: deleteAttachmentCommandSchema,
     data: z.void(),
     error: acpAttachmentErrorSchema,
-  }),
-  getToolImage: fallible({
-    input: toolImageInputSchema,
-    data: toolImageLookupSchema,
-    error: acpGetHistoryErrorSchema,
   }),
   getStoredQueue: procedure({
     input: sessionKeySchema,

@@ -1,7 +1,8 @@
-// The editor owns live text; this hook mirrors edits for debounced per-chat persistence.
+// The editor owns live text; this hook stores each edit at once (keepDraft) and mirrors it into the chat store on a debounce.
 // Mentions and queued files also retain their existing store synchronization and runtime previews.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type SetStateAction } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type SetStateAction } from 'react'
 import { useChatStore, type DraftAttachment, type DraftMention } from '../../store/chatContext'
+import { acquireFilePreview } from '../../lib/imagePreview'
 import { inferAttachmentKind, type AttachmentKind } from '@gugu/core/shared/ui/attachmentModels'
 import { isRenderableImage } from '@gugu/core/shared/imageMime.mjs'
 
@@ -10,11 +11,9 @@ export interface MentionTarget {
   displayName: string
 }
 
-export interface PendingAttachment {
-  id: string
-  file: File
+export interface PendingAttachment extends DraftAttachment {
   previewUrl: string | null
-  kind: AttachmentKind
+  preview?: ReturnType<typeof acquireFilePreview>
 }
 
 // Stable empty singletons — the sync effect skips a dimension by reference-equality, so an empty store slot
@@ -23,47 +22,43 @@ const EMPTY_MENTIONS: DraftMention[] = []
 const EMPTY_ATTACHMENTS: DraftAttachment[] = []
 const PERSIST_DEBOUNCE_MS = 300
 
-export function revokeAttachmentPreviewUrls(attachments: Pick<PendingAttachment, 'previewUrl'>[]): void {
+export function revokeAttachmentPreviewUrls(attachments: Pick<PendingAttachment, 'preview'>[]): void {
   attachments.forEach((attachment) => {
-    if (attachment.previewUrl) URL.revokeObjectURL(attachment.previewUrl)
+    attachment.preview?.release()
   })
 }
 
-// Mint a fresh image preview URL for an attachment (null for non-images). Single source of truth for the
-// "image ⇒ blob URL" rule, shared by the file-picker queue, the draft-restore path, and the send-failure
-// rollback — the caller owns revoking the URL it gets back.
-export function withPreviewUrl<T extends { file: File; kind: AttachmentKind }>(attachment: T): T & { previewUrl: string | null } {
+// Picking, restoring and rolling back a draft all acquire a holder of the selected file's preview.
+export function withPreviewUrl<T extends { file: File; kind: AttachmentKind }>(attachment: T) {
   // heic/tiff 也是图,但 Chromium 画不出来:只给画得出的图铸预览,其余显示文件图标而不是一张坏图。
   const renderable = attachment.kind === 'image' && isRenderableImage(attachment.file.name, attachment.file.type)
-  return { ...attachment, previewUrl: renderable ? URL.createObjectURL(attachment.file) : null }
+  const preview = renderable ? acquireFilePreview(attachment.file) : undefined
+  return { ...attachment, preview, previewUrl: preview?.url ?? null }
 }
 
-// Strip the transient blob previewUrl before persisting to the per-chat draft store (store keeps only
-// durable id/file/kind; the preview URL is regenerated on restore).
+// A stored draft owns the selected File. Only its mounted presentations hold display resources.
 function toDraftAttachments(attachments: PendingAttachment[]): DraftAttachment[] {
-  return attachments.map(({ id, file, kind }) => ({ id, file, kind }))
+  return attachments.map(({ previewUrl: _previewUrl, preview: _preview, ...draft }) => draft)
 }
 
-// Rehydrate stored draft attachments into live composer attachments, regenerating each image's preview URL.
-function fromDraftAttachments(drafts: DraftAttachment[]): PendingAttachment[] {
-  return drafts.map(withPreviewUrl)
-}
-
-export function makePendingAttachment(file: File): PendingAttachment {
-  return withPreviewUrl({ id: crypto.randomUUID(), file, kind: inferAttachmentKind(file) })
+export function makePendingAttachment(file: File, id: string = crypto.randomUUID()): PendingAttachment {
+  return withPreviewUrl({ id, file, kind: inferAttachmentKind(file) })
 }
 
 const applyUpdate = <T>(u: SetStateAction<T>, prev: T): T => (typeof u === 'function' ? (u as (p: T) => T)(prev) : u)
 
 export interface ChatDraft {
+  /** Document edits create a new submission; failed-send rollback can retain its captured revision. */
+  revisionOf: (chatId?: string | null) => object
+  markEdited: (chatId?: string | null) => void
   text: string
   setText: (u: SetStateAction<string>) => void
   mentionTargets: MentionTarget[]
   setMentionTargets: (u: SetStateAction<MentionTarget[]>) => void
   attachments: PendingAttachment[]
   setAttachments: (u: SetStateAction<PendingAttachment[]>) => void
-  // Empty the composer — words, @s, files, pills — as a send does before it goes.
-  clear: () => void
+  // Empty the composer — words, @s, files, pills — as a send does before it goes. Words typed after `sent` was taken stay.
+  clear: (sent?: string) => void
   // Flush the current mirror to the active chat synchronously. Sends use this
   // after their optimistic clear so a transient unmount cannot resurrect the
   // pre-send draft before the debounce timer fires.
@@ -73,9 +68,34 @@ export interface ChatDraft {
   persistTo: (targetChatId: string, snapshot: { text: string; mentions: MentionTarget[]; attachments: PendingAttachment[] }) => void
 }
 
+/** The editor owns characters. Subscribers choose the exact text or just the shape their UI displays. */
+function draftText(chatId: string | null, initial: string) {
+  let value = initial
+  const listeners = new Set<() => void>()
+  return {
+    chatId,
+    read: () => value,
+    shape: () => !value ? 'empty' as const : value.trim() ? 'words' as const : 'whitespace' as const,
+    subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener) } },
+    write(next: string) {
+      if (value === next) return
+      value = next
+      listeners.forEach(notify => notify())
+    },
+  }
+}
+
+export type ChatDraftState = Omit<ChatDraft, 'text'> & { live: ReturnType<typeof draftText> }
+
 export function useChatDraft(chatId: string | null | undefined): ChatDraft {
-  const { drafts, draftMentions, draftAttachments, setDraft, writeDraft, setDraftMentions, setDraftAttachments } = useChatStore(
-    'drafts', 'draftMentions', 'draftAttachments', 'setDraft', 'writeDraft', 'setDraftMentions', 'setDraftAttachments',
+  const draft = useChatDraftState(chatId)
+  const text = useSyncExternalStore(draft.live.subscribe, draft.live.read)
+  return { ...draft, text }
+}
+
+export function useChatDraftState(chatId: string | null | undefined): ChatDraftState {
+  const { drafts, draftMentions, draftAttachments, setDraft, keepDraft, writeDraft, setDraftMentions, setDraftAttachments } = useChatStore(
+    'drafts', 'draftMentions', 'draftAttachments', 'setDraft', 'keepDraft', 'writeDraft', 'setDraftMentions', 'setDraftAttachments',
   )
   const key = chatId ?? null
   const storeText = key ? drafts[key] ?? '' : ''
@@ -84,17 +104,25 @@ export function useChatDraft(chatId: string | null | undefined): ChatDraft {
   const observedStore = useRef({ mentions: storeMentions, attachments: storeAtt })
 
   // Editor updates supply text; runtime attachment previews stay local.
-  const [text, setTextState] = useState('')
+  const [previous, setLive] = useState(() => draftText(key, storeText))
+  const live = previous.chatId === key ? previous : draftText(key, storeText)
+  if (previous !== live) setLive(live)
   const [mentionTargets, setMentionsState] = useState<MentionTarget[]>([])
   const [attachments, setAttachmentsState] = useState<PendingAttachment[]>([])
 
   // Always-current mirror values (avoid stale closures + side-effects inside setState updaters).
-  const textRef = useRef(text)
   const mentionsRef = useRef(mentionTargets)
   const attachmentsRef = useRef(attachments)
   // Current chat key in a ref so setters/flush stay identity-STABLE — read the live key, don't close over it.
   const keyRef = useRef(key)
   keyRef.current = key
+  const revisions = useRef(new Map<string | null, object>())
+  const revisionOf = useCallback((target = keyRef.current) => {
+    let revision = revisions.current.get(target)
+    if (!revision) { revision = {}; revisions.current.set(target, revision) }
+    return revision
+  }, [])
+  const edited = useCallback((target = keyRef.current) => { revisions.current.set(target, {}) }, [])
 
   // Latest editor snapshot and reconciled metadata, persisted on debounce/switch/unmount.
   const synced = useRef<{ chatId: string | null; text: string; mentions: DraftMention[]; attachments: DraftAttachment[] }>({
@@ -125,37 +153,40 @@ export function useChatDraft(chatId: string | null | undefined): ChatDraft {
   }, [cancelFlush, flushTo])
 
   const setText = useCallback((u: SetStateAction<string>) => {
-    const next = applyUpdate(u, textRef.current)
-    textRef.current = next
-    setTextState(next)
-    if (keyRef.current) { synced.current.text = next; scheduleFlush() }
-  }, [scheduleFlush])
+    edited()
+    const next = applyUpdate(u, live.read())
+    live.write(next)
+    if (keyRef.current) { synced.current.text = next; keepDraft(keyRef.current, { text: next }); scheduleFlush() }
+  }, [scheduleFlush, edited, keepDraft, live])
 
   const setMentionTargets = useCallback((u: SetStateAction<MentionTarget[]>) => {
+    edited()
     const next = applyUpdate(u, mentionsRef.current)
     mentionsRef.current = next
     setMentionsState(next)
-    if (keyRef.current) { synced.current.mentions = next; scheduleFlush() }
-  }, [scheduleFlush])
+    if (keyRef.current) { synced.current.mentions = next; keepDraft(keyRef.current, { mentions: next }); scheduleFlush() }
+  }, [scheduleFlush, edited, keepDraft])
 
   const setAttachments = useCallback((u: SetStateAction<PendingAttachment[]>) => {
+    edited()
     const next = applyUpdate(u, attachmentsRef.current)
     attachmentsRef.current = next
     setAttachmentsState(next)
     if (keyRef.current) { synced.current.attachments = toDraftAttachments(next); scheduleFlush() }
-  }, [scheduleFlush])
+  }, [scheduleFlush, edited])
 
   // 合并进那条会话的草稿槽,❌ 整段覆盖:发送在途时用户可能已切回那条会话打了新草稿(与同会话回滚同一规矩)。
   // 读的是**结算那一刻**的槽位(ref):persistTo 被发送时的闭包捕获,闭包里的值早就旧了。
   const storedRef = useRef({ draftMentions, draftAttachments })
   storedRef.current = { draftMentions, draftAttachments }
-  const persistTo = useCallback((targetChatId: string, snapshot: { text: string; mentions: MentionTarget[]; attachments: PendingAttachment[] }) => {
+  const persistTo = useCallback<ChatDraft['persistTo']>((targetChatId, snapshot) => {
+    edited(targetChatId)
     const stored = storedRef.current
     const existingMentions = stored.draftMentions[targetChatId] ?? []
     writeDraft(targetChatId, { at: 'start', text: snapshot.text })
     setDraftMentions(targetChatId, [...snapshot.mentions, ...existingMentions.filter((m) => !snapshot.mentions.some((r) => r.userId === m.userId))])
     setDraftAttachments(targetChatId, [...toDraftAttachments(snapshot.attachments), ...(stored.draftAttachments[targetChatId] ?? [])])
-  }, [writeDraft, setDraftMentions, setDraftAttachments])
+  }, [writeDraft, setDraftMentions, setDraftAttachments, edited])
 
   const flush = useCallback(() => {
     if (!flushTimer.current) return
@@ -164,11 +195,22 @@ export function useChatDraft(chatId: string | null | undefined): ChatDraft {
     if (targetKey) flushTo(targetKey)
   }, [cancelFlush, flushTo])
 
-  const clear = useCallback(() => {
-    writeDraft(keyRef.current, '')
-    setMentionTargets([])
-    setAttachments([])
-  }, [writeDraft, setMentionTargets, setAttachments])
+  const clear = useCallback((sent = '') => {
+    // This key and these picks belong to the submitted draft.
+    writeDraft(key, { clearIf: sent, preserveSuffix: true })
+    const unsentMention = (m: DraftMention) => !mentionTargets.includes(m)
+    const unsentFile = (file: DraftAttachment) => !attachments.some(submitted => submitted.id === file.id)
+    if (keyRef.current === key) {
+      if (mentionTargets.length) setMentionTargets(current => current.filter(unsentMention))
+      if (attachments.length) setAttachments(current => current.filter(unsentFile))
+      flush()
+    } else if (key) {
+      edited(key)
+      const stored = storedRef.current
+      if (mentionTargets.length) setDraftMentions(key, (stored.draftMentions[key] ?? []).filter(unsentMention))
+      if (attachments.length) setDraftAttachments(key, (stored.draftAttachments[key] ?? []).filter(unsentFile))
+    }
+  }, [key, writeDraft, mentionTargets, attachments, setMentionTargets, setAttachments, flush, edited, setDraftMentions, setDraftAttachments])
 
   // Switch the persistence mirror before the new editor hydrates. External text writes use writeDraft.
   useLayoutEffect(() => {
@@ -181,8 +223,7 @@ export function useChatDraft(chatId: string | null | undefined): ChatDraft {
       // Chat switch: flush the outgoing chat's un-persisted edits (don't lose a sub-debounce draft), then load.
       if (s.chatId) { cancelFlush(); flushTo(s.chatId) }
       revokeAttachmentPreviewUrls(attachmentsRef.current)
-      const rehydrated = fromDraftAttachments(storeAtt)
-      textRef.current = storeText; setTextState(storeText)
+      const rehydrated = storeAtt.map(withPreviewUrl)
       mentionsRef.current = storeMentions; setMentionsState(storeMentions)
       attachmentsRef.current = rehydrated; setAttachmentsState(rehydrated)
       s.chatId = key; s.text = storeText; s.mentions = storeMentions; s.attachments = storeAtt
@@ -194,7 +235,7 @@ export function useChatDraft(chatId: string | null | undefined): ChatDraft {
     if (storeMentions !== previous.mentions && storeMentions !== s.mentions) { mentionsRef.current = storeMentions; setMentionsState(storeMentions); s.mentions = storeMentions }
     if (storeAtt !== previous.attachments && storeAtt !== s.attachments) {
       revokeAttachmentPreviewUrls(attachmentsRef.current)
-      const rehydrated = fromDraftAttachments(storeAtt)
+      const rehydrated = storeAtt.map(withPreviewUrl)
       attachmentsRef.current = rehydrated; setAttachmentsState(rehydrated); s.attachments = storeAtt
     }
   }, [key, storeText, storeMentions, storeAtt, cancelFlush, flushTo])
@@ -208,5 +249,5 @@ export function useChatDraft(chatId: string | null | undefined): ChatDraft {
     synced.current.chatId = null
   }, [flushTo])
 
-  return { text: key && synced.current.chatId !== key ? storeText : text, setText, mentionTargets, setMentionTargets, attachments, setAttachments, clear, persistTo, flush }
+  return { revisionOf, markEdited: edited, live, setText, mentionTargets, setMentionTargets, attachments, setAttachments, clear, persistTo, flush }
 }

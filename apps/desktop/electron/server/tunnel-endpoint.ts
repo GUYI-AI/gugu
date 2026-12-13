@@ -9,13 +9,13 @@
  *    不给交互 shell、不给反向转发、不转发到别的主机。
  * 命令以这个账号进程的身份跑 —— 与经 SSH 登录这台机器的同一个人、同一个系统用户,不多一分权限。
  */
-import { spawn } from 'node:child_process'
+import { spawn } from '@gugu/core/local/childProcess'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
-import { Server, utils, type Connection, type ServerChannel } from 'ssh2'
+import { Server, utils, type AcceptConnection, type Connection, type ParsedKey, type RejectConnection, type ServerChannel, type TcpipRequestInfo } from 'ssh2'
 import {
   noteTunnelActivity,
   parseTunnelOpenRequest,
@@ -28,7 +28,7 @@ import type { DeviceRpcHandlers } from '@gugu/core/cloud/deviceRpcResponder'
 import { frpcConfig, startFrpc, type FrpcRunner } from './frpc-runner'
 
 /** 桌面登进来用的用户名(只是个标签:命令一律以账号进程的系统用户跑)。 */
-export const TUNNEL_SSH_USER = 'gugu'
+const TUNNEL_SSH_USER = 'gugu'
 
 /** 一个账号进程最多同时记多少把桌面钥匙(超了丢最早登记的)。 */
 const MAX_AUTHORIZED_KEYS = 32
@@ -83,7 +83,7 @@ export function execEnv(base: NodeJS.ProcessEnv, user: { username: string; homed
 function hostPublicKey(privateKey: string): string | null {
   const parsed = utils.parseKey(privateKey)
   if (parsed instanceof Error) return null
-  const key = Array.isArray(parsed) ? parsed[0] : parsed
+  const key: ParsedKey | undefined = Array.isArray(parsed) ? parsed.at(0) : parsed
   return key ? `${key.type} ${key.getPublicSSH().toString('base64')}` : null
 }
 
@@ -113,6 +113,26 @@ export function ensureHostKey(file: string): { privateKey: string; publicKey: st
   throw new Error(`ssh2 连着 ${HOST_KEY_ATTEMPTS} 次生成的主机钥匙都读不回`)
 }
 
+function forwardLoopbackTcp(accept: AcceptConnection<ServerChannel>, reject: RejectConnection, info: TcpipRequestInfo): void {
+  // 只转发到这台机器自己的回环地址(浏览器 / 端口打开的是那台机器上的 localhost)。
+  if (!LOOPBACK.has(info.destIP) || !Number.isInteger(info.destPort) || info.destPort <= 0 || info.destPort > 65535) return reject()
+  const socket = net.connect({ host: info.destIP, port: info.destPort })
+  socket.once('connect', () => {
+    const channel = accept()
+    // 浏览器 / 端口:任何一个字节都算「在用」(云电脑的管家据此判闲置;只是开着转发、没人访问 = 没有字节)。
+    socket.on('data', () => noteTunnelActivity())
+    channel.on('data', () => noteTunnelActivity())
+    socket.pipe(channel).pipe(socket)
+    channel.on('close', () => socket.destroy())
+    socket.on('close', () => channel.close())
+  })
+  socket.once('error', () => {
+    try { reject() } catch { /* Once accepted, the channel closes with the socket. */ }
+  })
+}
+
+const declineRequest = (_accept: unknown, reject?: RejectConnection) => reject?.() // ssh2 may omit the reply.
+
 function handleConnection(client: Connection, deps: {
   keys: ReturnType<typeof createAuthorizedKeys>
   env: () => NodeJS.ProcessEnv
@@ -135,37 +155,15 @@ function handleConnection(client: Connection, deps: {
   client.on('ready', () => {
     client.on('session', (accept) => {
       const session = accept()
-      session.on('env', (accept) => accept?.())
-      session.on('pty', (_accept, reject) => reject?.())
-      session.on('shell', (_accept, reject) => reject?.())
-      session.on('subsystem', (_accept, reject) => reject?.())
+      session.on('env', (accept?: () => void) => accept?.())
+      for (const request of ['pty', 'shell', 'subsystem'] as const) session.on(request, declineRequest)
       session.on('exec', (accept, _reject, info) => {
         const stream = accept()
         runExec(stream, info.command, deps)
       })
     })
-    client.on('tcpip', (accept, reject, info) => {
-      // 只转发到这台机器自己的回环地址(浏览器 / 端口打开的是那台机器上的 localhost)。
-      if (!LOOPBACK.has(info.destIP) || !Number.isInteger(info.destPort) || info.destPort <= 0 || info.destPort > 65535) return reject()
-      const socket = net.connect({ host: info.destIP === 'localhost' ? 'localhost' : info.destIP, port: info.destPort })
-      socket.once('connect', () => {
-        const channel = accept()
-        // 浏览器 / 端口:任何一个字节都算「在用」(云电脑的管家据此判闲置;只是开着转发、没人访问 = 没有字节)。
-        socket.on('data', () => noteTunnelActivity())
-        channel.on('data', () => noteTunnelActivity())
-        socket.pipe(channel).pipe(socket)
-        channel.on('close', () => socket.destroy())
-        socket.on('close', () => channel.close())
-      })
-      socket.once('error', () => {
-        try {
-          reject()
-        } catch {
-          // 已经 accept 过了:通道随 socket 关掉
-        }
-      })
-    })
-    client.on('request', (_accept, reject) => reject?.())
+    client.on('tcpip', forwardLoopbackTcp)
+    client.on('request', declineRequest)
     client.on('openssh.streamlocal', (_accept, reject) => reject())
   })
   client.on('error', (error) => deps.log.warn('tunnel ssh client error', { error: error.message }))
@@ -273,7 +271,7 @@ export async function startTunnelEndpoint(input: {
         keys.add(request.publicKey)
         const relay = await frpc.waitUp(RELAY_WAIT_MS)
         if (!relay.ok) {
-          return { error: { code: 'relay_down', message: `这台机器连不上远程隧道的中转(${relay.reason}):${relay.detail}` } }
+          return { error: { code: 'relay_down', message: `这台机器无法连接远程隧道的中转(${relay.reason}):${relay.detail}` } }
         }
         const result: TunnelOpenResponse = {
           relay: { ...input.relay, user: input.accountUserId, serverName, secretKey },

@@ -1,7 +1,8 @@
 import { messageForUser } from '@/lib/userFacingError';
-import { toast } from 'sonner';
+import { notify } from '@/lib/notices';
 import type { SessionPaneTab } from '@gugu/session-core/session-record/contract';
-import { closeSessionPaneTab, sessionPaneTabs } from './session-pane-tabs';
+import type { TabOpenIntent } from '@shared/view-state';
+import { browserTabId, closeSessionPaneTab, sessionPaneTabs } from './session-pane-tabs';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { when } from 'mobx';
 import {
@@ -9,18 +10,24 @@ import {
   getSessionPageStore,
   getSessionView,
 } from '@renderer/features/sessions/stores/session-selectors';
+import { sessionConversationTabId } from '../view/session-pane-policy';
 import { sessionPaneReady } from '../session-pane-ready';
 import { rpc } from '@renderer/lib/ipc';
+import { homeDirectory } from '@renderer/lib/machine-paths';
 import type { OpenedOutput } from '@gugu/session-chat-ui/opened-outputs';
 import { rendererLogger } from '../../../../../lib/log';
-import { isAbsolutePath, isPathInsideWorkspace, resolveWorkspacePath } from './workspace-path';
+import { fileBaseName, isAbsolutePath, isPathInsideWorkspace, resolveWorkspacePath } from './workspace-path';
 import { workspaceRegistry } from './workspace-registry';
 import type { WorkspaceViewModel } from '@renderer/features/sessions/stores/workspace-view-model';
-import { pickSessionOpener } from '@renderer/features/extensions/open-with';
+import { pickSessionOpener } from '@renderer/features/apps/open-with';
 import { attachmentOpenTarget } from './attachment-open-target';
+import { fileTabTarget, hostFileTabTarget } from '../file-view/file-view-kinds';
 import { workspaceRpc } from '@renderer/features/sessions/workspace-backend/workspace-backend';
 import type { BrowserTabResource } from '@renderer/features/browser/browser-tab-resource';
 import type { FilePlace } from '@gugu/core/shared/ui/guguLink';
+import { opensInImageViewer } from '@/lib/imageViewer';
+import type { ViewBox } from '@shared/extensions/app-runtime-protocol';
+import { beginWorkspaceRead, readWorkspaceFileBytes, type BegunRead } from '../workspace-backend/read-workspace-bytes';
 
 const sessionLog = rendererLogger('gugu-session');
 
@@ -32,13 +39,6 @@ function resolveEditorFilePath(workspacePath: string, filePath: string): string 
   return resolvedPath;
 }
 
-/** Cached `rpc.app.getHomeDirectory()` —— home 在会话内不变,一次 RPC 终身复用。 */
-let homeDirectoryPromise: Promise<string> | null = null;
-function fetchHomeDirectory(): Promise<string> {
-  homeDirectoryPromise ??= rpc.app.getHomeDirectory();
-  return homeDirectoryPromise;
-}
-
 /**
  * `~/x` → 家目录下的绝对路径,语义与主进程 `expandAbsoluteOrTildePath` 同一条(只认 `~/` 前缀)。
  * 不展开的话 `~` 会被当工作区相对路径拼成 `<ws>/~/…`,报一条指向不存在位置的误导 toast。
@@ -47,12 +47,11 @@ function fetchHomeDirectory(): Promise<string> {
 async function expandHomeTildePath(filePath: string): Promise<string> {
   if (!filePath.startsWith('~/')) return filePath;
   try {
-    const home = (await fetchHomeDirectory()).replace(/[\\/]+$/, '');
+    // home 在会话内不变:the account's `homeDirectory` replica reads it once (a failed read is read again next time).
+    const home = (await homeDirectory.fetch()).replace(/[\\/]+$/, '');
     return `${home}/${filePath.slice(2)}`;
   } catch (error: unknown) {
-    // 一次瞬时的 RPC 失败(桥没就绪等)不能污染整个会话 —— 释放缓存,下次点击重试,
-    // ❌ 把 rejected promise 记一辈子,那 `~/` 就永久退回误导 toast。
-    homeDirectoryPromise = null;
+    // 一次瞬时的 RPC 失败(桥没就绪等)不能污染整个会话:the reading is an error, and the next click reads again.
     sessionLog.warn({ err: String(error), filePath }, 'getHomeDirectory failed; keeping ~ path');
     return filePath;
   }
@@ -73,7 +72,7 @@ export async function openPathWithFailureToast(
   const result = await rpc.app.openPath(filePath, workspace);
   if (!result.success) {
     sessionLog.error({ err: result.error, filePath }, 'openPath failed');
-    toast.error(translateSessionMessage('taskError.openFileFailed', { path: '[path]' }), { description: messageForUser(result.error) });
+    notify({ title: translateSessionMessage('sessionError.openFileFailed', { path: fileBaseName(filePath) }), description: messageForUser(result.error), tier: 'error' });
   }
 }
 
@@ -85,7 +84,7 @@ async function openDirectoryInFileManager(dirPath: string): Promise<void> {
   const result = await rpc.app.openIn({ app: 'finder', path: dirPath });
   if (!result?.success) {
     sessionLog.error({ err: result?.error, dirPath }, 'openIn(finder) failed');
-    toast.error(translateSessionMessage('taskError.openFileFailed', { path: '[path]' }), { description: messageForUser(result?.error) });
+    notify({ title: translateSessionMessage('sessionError.openFileFailed', { path: fileBaseName(dirPath) }), description: messageForUser(result?.error), tier: 'error' });
   }
 }
 
@@ -99,39 +98,37 @@ type FileOpenTarget = 'active' | 'beside';
  * `open_in_tab` 打开同一个 `.csv`,穿过的必须是这一个函数 —— ❌ 别在调用方各写一遍判断:
  * 两份判断今天一致,改一边就分岔,于是同一个产品对同一个文件给出两个答案。
  *
- * An extension that claimed this file type opens it instead of the built-in editor
- * (behavior tab-extensions:「认领某类文件的打开方式」). One claim opens straight away; when
- * several claim it the person picks in 「用哪个打开」 — once, if they tick 「始终用它」
- * (真源 §2.4, 主人 09-29; open-with.ts). The built-in editor is always one of the answers.
+ * The App that claimed this file type opens it (behavior tab-extensions:「认领某类文件的打开方式」). One claim opens
+ * straight away; when several claim it the person picks in 「用哪个打开」 — once, if they tick 「始终用它」 (真源 §2.4,
+ * 主人 09-29; open-with.ts). The folder App claims every text file and the file preview reads anything else, so no
+ * install can make a file unopenable.
  *
- * The built-in editor stays reachable: the claimed tab carries a host-provided
- *「改用内置编辑器打开」 entry (extension-tab-provider.tsx). Without that escape hatch,
- * installing an extension could make a file type unopenable — an ability no install
- * may have.
- *
- * Resolves to the extension tab kind that took the file, null when the built-in editor did,
+ * Resolves to the extension tab kind that took the file, null when the file preview did,
  * or undefined when the person cancelled 「用哪个打开」 — the caller reports that outcome
  * rather than predicting it.
  */
 async function openResolvedFileInPane(
   viewModel: WorkspaceViewModel,
   resolvedPath: string,
-  options: { preview: boolean; beside?: boolean; activate?: boolean; ask?: boolean; place?: { sessionId: string; at: FilePlace } }
+  options: { from: string | null; intent?: TabOpenIntent; activate?: boolean; ask?: boolean; place?: { sessionId: string; at: FilePlace }; view?: ImageView }
 ): Promise<string | null | undefined> {
   const opener = await pickSessionOpener(resolvedPath, options.ask === true);
   if ('cancelled' in opener) return undefined;
   const claim = 'tabKind' in opener ? opener : null;
+  // A person's or an App's open of an image nothing claims (`view`): over the session in the image viewer, not a tab.
+  if (!claim && options.view && opensInImageViewer(resolvedPath, null)) {
+    await viewImages(resolvedPath, options.view);
+    return null;
+  }
   // A link's place (`path#k=v&…`): the App that opens it is told, as a chat file's pill tells its App — before the tab
-  // opens, so a page still opening finds it waiting. The built-in editor takes no place. Only plain ids cross: the
+  // opens, so a page still opening finds it waiting. The file preview takes no place. Only plain ids cross: the
   // candidate holds the App's manifest.
   if (claim?.candidate && options.place) {
-    const { extensionId, tabKind } = claim.candidate;
-    const told = await rpc.extensions.sessionFilePlace({ sessionId: options.place.sessionId, filePath: resolvedPath, extensionId, tabKind, at: { ...options.place.at } });
+    const { extensionId: appId, tabKind } = claim.candidate;
+    const told = await rpc.extensions.sessionFilePlace({ sessionId: options.place.sessionId, filePath: resolvedPath, extensionId: appId, tabKind, at: { ...options.place.at } });
     if (!told.success) throw new Error(`The place in ${resolvedPath} could not be handed to the App that opens it: ${told.error}`);
   }
-  const config = options.beside
-    ? { preview: options.preview, beside: true, ...(options.activate === false ? { activate: false } : {}) }
-    : { preview: options.preview };
+  const config = { from: options.from, intent: options.intent ?? 'navigate', activate: options.activate };
 
   if (claim) {
     // Through `paneLayout`, not `activePane`: an extension tab kind is a runtime
@@ -142,12 +139,60 @@ async function openResolvedFileInPane(
     return claim.tabKind;
   }
 
-  if (options.beside) {
-    viewModel.paneLayout.open('file', { path: resolvedPath }, config);
-  } else {
-    viewModel.activePane.open('file', { path: resolvedPath }, { preview: options.preview });
-  }
+  const target = fileTabTarget(resolvedPath);
+  viewModel.paneLayout.open(target.kind, target.args, config);
   return null;
+}
+
+/**
+ * What an image opens in. `asked`: the path as asked, its place among the images an App page showed
+ * (`among`, paths of this working copy, spelled as `asked` is); `origin`: the clicked picture on the window.
+ */
+type ImageView = { projectId: string; workspaceId: string; asked: string; among?: string[]; origin?: ViewBox; first?: BegunRead };
+
+async function viewImages(resolvedPath: string, view: ImageView): Promise<void> {
+  const { workingCopyImageItem, openViewerFromClick } = await import('@/lib/attachmentBytes');
+  const at = view.among?.indexOf(view.asked) ?? -1;
+  const paths = at >= 0 ? view.among!.filter((path) => opensInImageViewer(path, null)) : [];
+  const index = at >= 0 ? paths.indexOf(view.asked) : -1;
+  const shown = index >= 0 ? paths.map((path, i) => (i === index ? resolvedPath : path)) : [resolvedPath];
+  // The asked image's read, already begun (`@@@first-read-early`), is taken by its first read only.
+  let first = view.first;
+  const items = shown.map((path, i) => workingCopyImageItem(fileBaseName(path), (progress) => {
+    const begun = i === Math.max(0, index) ? first : undefined;
+    if (begun) first = undefined;
+    return readWorkspaceFileBytes(view.projectId, view.workspaceId, path, true, begun, progress);
+  }));
+  await openViewerFromClick(items, Math.max(0, index), view.origin);
+}
+
+type SessionFileOpenOptions = { intent?: TabOpenIntent; from?: string | null; byHost?: boolean; among?: string[]; origin?: ViewBox };
+
+function fileSourceTab(
+  sessionId: string, viewModel: WorkspaceViewModel | null | undefined, beside: boolean | undefined, from: string | null | undefined,
+): string | null {
+  return from !== undefined ? from
+    : beside && viewModel ? sessionConversationTabId(viewModel.paneLayout, sessionId)
+      : viewModel?.activePane.resolvedActiveTabId ?? null;
+}
+
+function workspaceImageView(
+  projectId: string, workspaceId: string, workspace: { path: string }, asked: string,
+  options: SessionFileOpenOptions | undefined, first: BegunRead | undefined,
+): ImageView {
+  // Keep the App's spelling for the clicked item. Retain only paths the workspace read can accept.
+  return {
+    projectId, workspaceId, asked,
+    ...(options?.among ? { among: options.among.flatMap((path) => resolveEditorFilePath(workspace.path, path) ?? []) } : {}),
+    ...(options?.origin ? { origin: options.origin } : {}),
+    ...(first ? { first } : {}),
+  };
+}
+
+function beginFileImageRead(projectId: string, workspaceId: string, namedInside: string | null, ask: boolean): BegunRead | undefined {
+  return namedInside !== null && !ask && opensInImageViewer(namedInside, null)
+    ? beginWorkspaceRead(projectId, workspaceId, namedInside)
+    : undefined;
 }
 
 async function openSessionFile(
@@ -155,73 +200,66 @@ async function openSessionFile(
   sessionId: string,
   rawFilePath: string,
   target: FileOpenTarget,
-  at?: FilePlace
-): Promise<void> {
+  at?: FilePlace,
+  ask = false,
+  options?: SessionFileOpenOptions
+): Promise<string | null | undefined> {
   const provisioned = asProvisioned(getSessionPageStore(projectId, sessionId));
-  if (!provisioned) return;
+  if (!provisioned) throw new Error('This session has no prepared workspace');
   const workspace = workspaceRegistry.get(projectId, provisioned.workspaceId);
-  if (!workspace) return;
+  if (!workspace) throw new Error('This session has no workspace');
+  const viewModel = provisioned.viewModel;
+  const from = fileSourceTab(sessionId, viewModel, target === 'beside', options?.from);
+  const intent = options?.intent ?? 'navigate';
   const filePath = await expandHomeTildePath(rawFilePath);
-  const resolvedPath = resolveEditorFilePath(workspace.path, filePath);
-  if (resolvedPath === null) {
-    void openExternalFilePath(projectId, sessionId, filePath, { beside: target === 'beside' });
-    return;
-  }
-
-  // Agent output often points at paths that don't exist in the worktree
-  // (subdirectory-relative, deleted, etc.) — precheck so we can toast a
-  // useful error instead of opening an empty tab.
+  const namedInside = resolveEditorFilePath(workspace.path, filePath);
+  // An image the viewer shows is begun beside `fileExists`, not after it (`@@@first-read-early`), so a file on another
+  // machine has its pixels a round trip sooner. Missing, a folder, or opened by an App: that one range was read for nothing.
+  const first = beginFileImageRead(projectId, provisioned.workspaceId, namedInside, ask);
+  // The machine says whether the file is in this working copy and in which spelling (`@@@canonical-path`): an absolute
+  // path written through an alias (an old transcript's `accounts/<id>/…`) is inside although its letters are not, and
+  // the tab is keyed on the machine's spelling, never on the one this link happened to carry.
   const exists = await workspaceRpc(projectId).files.fileExists(
     projectId,
     provisioned.workspaceId,
-    resolvedPath
+    namedInside ?? filePath
   );
-  if (!exists.success || !exists.data.exists) {
-    toast.error(translateSessionMessage('taskError.fileNotFound', { path: filePath }));
-    return;
+  if (!exists.success && namedInside === null) {
+    await openExternalFilePath(projectId, sessionId, filePath, { from, intent, byHost: options?.byHost });
+    return null;
   }
+  // Agent output often points at paths that don't exist in the worktree
+  // (subdirectory-relative, deleted, etc.) — precheck so we can toast a
+  // useful error instead of opening an empty tab.
+  if (!exists.success || !exists.data.exists) {
+    throw new Error(translateSessionMessage('sessionError.fileNotFound', { path: filePath }));
+  }
+  // A machine from before it said the spelling answers without it: the path as named, as that machine always took it.
+  const resolvedPath = exists.data.path ?? namedInside ?? filePath;
   // 目录交给系统文件管理器开它自己的窗口 —— 塞进编辑器只会开出永远 Loading 的页签。
   if (exists.data.isDirectory) {
     await openDirectoryInFileManager(resolvedPath);
-    return;
+    return null;
   }
 
-  const viewModel = provisioned.viewModel;
-  if (!viewModel) return;
+  if (!viewModel) throw new Error('This session has no prepared pane');
 
-  await openResolvedFileInPane(viewModel, resolvedPath, {
-    preview: false,
-    beside: target === 'beside',
+  return openResolvedFileInPane(viewModel, resolvedPath, {
+    from, intent,
     ...(at ? { place: { sessionId, at } } : {}),
+    ...(ask ? { ask } : {}),
+    view: workspaceImageView(projectId, provisioned.workspaceId, workspace, namedInside ?? resolvedPath, options, first),
   });
-}
-
-/**
- * Opens a file in the BUILT-IN editor, ignoring any extension's claim on its type.
- *
- * The escape hatch behind「认领某类文件的打开方式」. It exists so that honouring a
- * claim can never make a file type unopenable: whatever an install contributes,
- * this route still reaches the editor. ❌ 不要改成走 openFileInSessionEditor —— 那条会
- * 再次问一遍认领,于是「改用内置编辑器打开」又回到扩展 tab,原地打转。
- */
-export function openFileInBuiltInEditor(
-  projectId: string,
-  sessionId: string,
-  resolvedPath: string
-): void {
-  const provisioned = asProvisioned(getSessionPageStore(projectId, sessionId));
-  const viewModel = provisioned?.viewModel ?? getSessionView(projectId, sessionId);
-  if (!viewModel) return;
-  viewModel.activePane.open('file', { path: resolvedPath }, { preview: false });
 }
 
 export async function openFileInSessionEditor(
   projectId: string,
   sessionId: string,
   filePath: string,
-  opts?: { beside?: boolean; at?: FilePlace }
-): Promise<void> {
-  await openSessionFile(projectId, sessionId, filePath, opts?.beside ? 'beside' : 'active', opts?.at);
+  /** `byHost`: an App asked for it (`files.openWith`), not the person's click (`@@@outside-file`). */
+  opts?: { beside?: boolean; at?: FilePlace; ask?: boolean; intent?: TabOpenIntent; from?: string | null; byHost?: boolean; among?: string[]; origin?: ViewBox }
+): Promise<string | null | undefined> {
+  return openSessionFile(projectId, sessionId, filePath, opts?.beside ? 'beside' : 'active', opts?.at, opts?.ask === true, opts);
 }
 
 /**
@@ -233,25 +271,42 @@ export async function openFileBesideConversation(
   sessionId: string,
   filePath: string
 ): Promise<void> {
-  await openSessionFile(projectId, sessionId, filePath, 'beside');
+  await makeFileLinkHandlers(projectId, sessionId, { beside: true }).onOpenFile(filePath);
+}
+
+function openExternalFileTab(
+  viewModel: WorkspaceViewModel | undefined,
+  filePath: string,
+  from: string | null,
+  intent: TabOpenIntent,
+  opts: { byHost?: boolean } | undefined,
+): boolean {
+  const target = attachmentOpenTarget(filePath);
+  if (target !== 'system') {
+    // 没有可用的面板就退到系统默认程序 —— ❌ 不许在这里静默 return。
+    // 「未选择项目」建出来的任务没有工作区面板,而它照样附得了文件(#5269)。
+    if (viewModel) {
+      const tab = opts?.byHost ? hostFileTabTarget(filePath, true) : fileTabTarget(filePath, true);
+      viewModel.paneLayout.open(tab.kind, tab.args, { from, intent });
+      return true;
+    }
+  }
+  return false;
 }
 
 export async function openExternalFilePath(
   projectId: string,
   sessionId: string,
   rawFilePath: string,
-  opts?: { beside?: boolean }
+  opts?: { beside?: boolean; from?: string | null; intent?: TabOpenIntent; byHost?: boolean }
 ): Promise<void> {
-  // 消息里那条 mention 指着**用户自己那个文件**(agent 要改的就是它),但点开不能跟着走它:
-  // 原路径依赖「文件还在不在」与「在不在 home 里」,而 home 之外 `openPath` 直接判死 ——
-  // 那正是 #5269 最初那个「打不开」。我们自己留了副本就打开副本;工作区文件查不到副本,
-  // 照旧原路径打开(那是对的:用户就是要打开工作区里那个文件)。
-  const resolved = await rpc.sessionCreate.resolveAttachmentPath(sessionId, rawFilePath).catch(() => null);
   // `~/` 展开在这条路同样要做:终端链接检测把 `~/` 前缀标成 external 走到这儿,
   // 不展开的话会拿字面 `~` 开外部页签,而 readExternalFile 只收绝对路径 —— 必然坏页签。
-  // (副本命中时 resolved.data 已是绝对真实路径,展开是 no-op。)
-  const filePath = await expandHomeTildePath(resolved?.success ? resolved.data : rawFilePath);
   const provisioned = asProvisioned(getSessionPageStore(projectId, sessionId));
+  const viewModel = provisioned?.viewModel ?? getSessionView(projectId, sessionId);
+  const from = fileSourceTab(sessionId, viewModel, opts?.beside, opts?.from);
+  const intent = opts?.intent ?? 'navigate';
+  const filePath = await expandHomeTildePath(rawFilePath);
   // 工作区外的绝对路径先问一句「它是什么」:缺失 → 明确 toast(❌ 不是开出永远 Loading 的
   // 外部 tab);目录 → 系统文件管理器开它本身。stat 不可用(工作区已不在等)按原路由走,
   // ❌ 不因此静默吞掉点开动作。
@@ -261,7 +316,7 @@ export async function openExternalFilePath(
       .catch(() => null);
     if (stat?.success) {
       if (!stat.data.exists) {
-        toast.error(translateSessionMessage('taskError.fileNotFound', { path: filePath }));
+        notify({ title: translateSessionMessage('sessionError.fileNotFound', { path: filePath }), tier: 'error' });
         return;
       }
       if (stat.data.isDirectory) {
@@ -272,17 +327,14 @@ export async function openExternalFilePath(
   }
   // owner 2026-09-10:「文件我点击可以是 tab 打开吧」——默认开在会话页的一个 tab 里,
   // 画不出来的那几种才交给系统(见 `attachmentOpenTarget`)。
-  const target = attachmentOpenTarget(filePath);
-  if (target !== 'system') {
-    const viewModel = provisioned?.viewModel ?? getSessionView(projectId, sessionId);
-    // 没有可用的面板就退到系统默认程序 —— ❌ 不许在这里静默 return。
-    // 「未选择项目」建出来的任务没有工作区面板,而它照样附得了文件(#5269)。
-    if (viewModel) {
-      if (opts?.beside) viewModel.paneLayout.open('file', { path: filePath, external: true }, { preview: false, beside: true });
-      else viewModel.activePane.open('file', { path: filePath, external: true }, { preview: false });
-      return;
-    }
+  // An image the person opens from outside the working copy: in the image viewer too, its bytes read as its tab would.
+  if (provisioned?.workspaceId && opensInImageViewer(filePath, null)) {
+    const { workspaceId } = provisioned;
+    const { workingCopyImageItem, openViewerFromClick } = await import('@/lib/attachmentBytes');
+    await openViewerFromClick([workingCopyImageItem(fileBaseName(filePath), () => readWorkspaceFileBytes(projectId, workspaceId, filePath, false))], 0);
+    return;
   }
+  if (openExternalFileTab(viewModel, filePath, from, intent, opts)) return;
   await openPathWithFailureToast(filePath);
 }
 
@@ -308,14 +360,14 @@ export function reopenSessionOutput(projectId: string, sessionId: string, output
 export function makeFileLinkHandlers(
   projectId: string,
   sessionId: string,
-  opts?: { beside?: boolean }
-): { onOpenFile: (filePath: string, at?: FilePlace) => void; onOpenExternal: (filePath: string) => void } {
+  opts?: { beside?: boolean; from?: null }
+): { onOpenFile: (filePath: string, at?: FilePlace) => Promise<void>; onOpenExternal: (filePath: string) => void } {
   return {
-    onOpenFile: (filePath, at) => {
+    onOpenFile: async (filePath, at) => {
       // A click on a link: what fails is said with the same toast an open that fails says, not left in the console.
-      openFileInSessionEditor(projectId, sessionId, filePath, { ...opts, ...(at ? { at } : {}) }).catch((error: unknown) => {
+      await openFileInSessionEditor(projectId, sessionId, filePath, { ...opts, ...(at ? { at } : {}) }).catch((error: unknown) => {
         sessionLog.error({ err: String(error), filePath }, 'opening a linked file failed');
-        toast.error(translateSessionMessage('taskError.openFileFailed', { path: '[path]' }), { description: messageForUser(error) });
+        notify({ title: translateSessionMessage('sessionError.openFileFailed', { path: fileBaseName(filePath) }), description: messageForUser(error), tier: 'error' });
       });
     },
     onOpenExternal: (filePath) => {
@@ -325,7 +377,7 @@ export function makeFileLinkHandlers(
 }
 
 export function manageSessionTabsWhenReady(request: {
-  projectId: string; sessionId: string; tabId?: string;
+  projectId: string; sessionId: string; browserId: string;
   onResult: (result: { success: boolean; tabs?: SessionPaneTab[]; closed?: boolean; error?: string }) => void;
 }): () => void {
   return when(sessionPaneReady(request.projectId, request.sessionId), () => {
@@ -333,15 +385,16 @@ export function manageSessionTabsWhenReady(request: {
     if (!view) { request.onResult({ success: false, error: 'target session pane is unavailable' }); return; }
     void (async () => {
       try {
-        const result = request.tabId === undefined
-          ? { tabs: sessionPaneTabs(view.paneLayout) }
-          : await closeSessionPaneTab(view.paneLayout, request.tabId);
+        const tabId = browserTabId(view.paneLayout, request.browserId);
+        const result = tabId === undefined
+          ? { closed: true, tabs: sessionPaneTabs(view.paneLayout) }
+          : await closeSessionPaneTab(view.paneLayout, tabId);
         request.onResult({ success: true, ...result });
       } catch (error) {
         request.onResult({ success: false, error: error instanceof Error ? error.message : String(error) });
       }
     })();
-  }, { timeout: 10_000, onError: (error) => request.onResult({ success: false, error: String(error) }) });
+  }, { timeout: 10_000, onError: (error: unknown) => request.onResult({ success: false, error: String(error) }) });
 }
 
 export function openHostRequestedFileInSessionWhenReady({
@@ -349,7 +402,6 @@ export function openHostRequestedFileInSessionWhenReady({
   sessionId,
   path,
   external,
-  intent,
   tabKind,
   ask,
   onResult,
@@ -359,7 +411,7 @@ export function openHostRequestedFileInSessionWhenReady({
   sessionId: string;
   path: string;
   external: boolean;
-  intent: 'preview' | 'pinned';
+  intent: TabOpenIntent;
   tabKind?: string;
   /** Everyone who opens it, the person picks (an App's `files.openWith(file, { ask: true })`). */
   ask?: boolean;
@@ -376,35 +428,41 @@ export function openHostRequestedFileInSessionWhenReady({
         // not land in a different tab depending on who asked for it. An outside path
         // is a read-only external file and consults nobody, which is also where the
         // click path draws the line.
+        // A picture the agent opens goes in a tab beside the conversation, as every file it opens does (owner 12-08: an
+        // agent's open_in_tab that popped the image viewer was broken); a person's own open of it is the viewer (`view`).
+        const reportOpened = (opening: Promise<string | null | undefined>) => void opening.then(
+          (openedWith) =>
+            onResult(
+              openedWith === undefined
+                ? { success: false, error: 'The person did not pick an App to open it with' }
+                : { success: true, openedWith }
+            ),
+          (error: unknown) => onResult({ success: false, error: error instanceof Error ? error.message : String(error) })
+        );
         // 宿主替 agent(或 App)打开的:开在对话右边并排,❌ 盖住对话;用户正看着别的也 ❌ 切走(spec gugu-plugin「在工作区打开文件」)。
         if (external) {
+          // The tab a person's click opens an outside file in (`openExternalFilePath`), with the same reading rights: the
+          // agent's own access to it was checked on its machine (`requireAgentFileAccess`). Never handed to a program here.
+          const tab = fileTabTarget(path, true);
           session.viewModel.paneLayout.open(
-            'file',
-            { path, external: true },
-            { preview: intent === 'preview', beside: true, activate: false },
+            tab.kind,
+            tab.args,
+            { from: sessionConversationTabId(session.viewModel.paneLayout, sessionId), intent: 'beside', activate: false },
           );
           onResult({ success: true, openedWith: null });
         } else if (tabKind) {
           // 摩擦单 F122 «Open with X», named by the caller (main checked X claims it): what「用哪个打开」does once picked.
-          session.viewModel.paneLayout.open(tabKind, { filePath: path }, { preview: intent === 'preview', beside: true, activate: false });
+          session.viewModel.paneLayout.open(tabKind, { filePath: path }, { from: sessionConversationTabId(session.viewModel.paneLayout, sessionId), intent: 'beside', activate: false });
           onResult({ success: true, openedWith: tabKind });
         } else {
           // Reported, not predicted: the host says what actually opened because the
           // renderer is the one that opened it — after the person picked, when they had to.
-          void openResolvedFileInPane(session.viewModel, path, {
-            preview: intent === 'preview',
-            beside: true,
+          reportOpened(openResolvedFileInPane(session.viewModel, path, {
+            from: sessionConversationTabId(session.viewModel.paneLayout, sessionId),
+            intent: 'beside',
             activate: false,
             ...(ask ? { ask } : {}),
-          }).then(
-            (openedWith) =>
-              onResult(
-                openedWith === undefined
-                  ? { success: false, error: 'The person did not pick an App to open it with' }
-                  : { success: true, openedWith }
-              ),
-            (error: unknown) => onResult({ success: false, error: error instanceof Error ? error.message : String(error) })
-          );
+          }));
         }
       } catch (error) {
         onResult({
@@ -415,121 +473,13 @@ export function openHostRequestedFileInSessionWhenReady({
     },
     {
       timeout,
-      onError: (error) => {
+      onError: (error: unknown) => {
         console.error('[gugu-session] Timed out opening a host-validated file', {
           projectId,
           sessionId,
           path,
           error,
         });
-        onResult({
-          success: false,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      },
-    },
-  );
-}
-
-/** Opens a host-validated HTTP(S) URL in the owning task without changing routes. */
-export function openHostRequestedExtensionInSessionWhenReady({
-  projectId,
-  sessionId,
-  tabKind,
-  intent,
-  reveal = false,
-  tabId,
-  ifAbsent = false,
-  onResult,
-  timeout = 10_000,
-}: {
-  projectId: string;
-  sessionId: string;
-  tabKind: string;
-  intent: 'preview' | 'pinned';
-  reveal?: boolean;
-  tabId?: string;
-  ifAbsent?: boolean;
-  onResult: (result: { success: boolean; error?: string }) => void;
-  timeout?: number;
-}): () => void {
-  return when(
-    sessionPaneReady(projectId, sessionId),
-    () => {
-      void (async () => {
-        const session = asProvisioned(getSessionPageStore(projectId, sessionId));
-        try {
-          if (!session?.viewModel) throw new Error('target session pane is unavailable');
-          // 刚装上的扩展,渲染层得先登记过它的页签,`kind` 才认得出来。设置页那条路装完自己
-          // 会补一次登记(ExtensionsSettingsCard),而 agent 那条路整个装在主进程里,渲染层
-          // 压根没听说过这次安装 —— 不补这一下,「装上、马上打开」必然打不开。补登记是幂等的。
-          if (!session.viewModel.activePane.registry.has(tabKind)) {
-            // 动态 import:登记模块要拉进整套扩展页签 UI,而这条补登记是**少见分支**(只有
-            // 「刚装上、马上打开」才会走)。静态引它等于让每个 import 这个 store 的地方都背上
-            // 那棵子树 —— 实测会把它拖进单测的模块图,在 telemetry 的模块级副作用上炸掉。
-            const { registerInstalledExtensionTabs } = await import(
-              '@renderer/features/extensions/register-extension-tabs'
-            );
-            await registerInstalledExtensionTabs();
-          }
-          // ❌ 不许在这里回 success:`paneLayout.open` 对不认识的 kind 只 console.warn 然后
-          // 返回,不抛 —— 照原样往下走,宿主会收到一句「开好了」,而屏幕上什么都没有。
-          if (!session.viewModel.activePane.registry.has(tabKind)) {
-            throw new Error(`"${tabKind}" is not a tab kind this window knows about`);
-          }
-          // #7317 宿主自己替任务开的(第一次用 Computer Use):这个任务里已经有一枚,在哪都不动它。
-          if (ifAbsent && session.viewModel.paneLayout.groups.some((group) => [...group.pane.entries.values()].some((entry) => entry.kind === tabKind))) {
-            onResult({ success: true });
-            return;
-          }
-          if (reveal) {
-            // #6387 一个链接 / 一次横幅点击 = 「把那个扩展给我看」,❌ 每点一次叠一个新 tab。
-            // 这个任务里已经开着同一类的,切过去即可;没有才新开。
-            // 点名了哪一格(横幅是那一格发的)且它还开着,就是它;否则取同类的第一个。
-            const layout = session.viewModel.paneLayout;
-            const candidates = layout.groups.flatMap((group) =>
-              [...group.pane.entries.values()]
-                .filter((entry) => entry.kind === tabKind)
-                .map((entry) => ({ group, entry }))
-            );
-            const found =
-              candidates.find(({ entry }) => entry.tabId === tabId) ?? candidates[0];
-            if (found) {
-              layout.setActiveGroup(found.group.paneId);
-              found.group.pane.setActiveTab(found.entry.tabId);
-              onResult({ success: true });
-              return;
-            }
-          }
-          // Through `paneLayout`, not `activePane`: an extension tab kind is a runtime
-          // string (`<id>.<tab>`), which is what the pane layout takes and what the
-          // 「+ 添加面板」menu already uses. `activePane.open` is typed to the built-in
-          // kinds and cannot name one. It lands beside the conversation, the same place a file
-          // or a page lands (spec gugu-plugin「在工作区打开文件」:`app_tab` 同样开在对话右边).
-          session.viewModel.paneLayout.open(
-            tabKind,
-            {},
-            // `reveal` = 人点的(横幅、gugu://ext 链接):要看它,亮出来;agent 请上屏的不切走用户正看着的。
-            { preview: intent === 'preview', beside: true, activate: reveal },
-          );
-          onResult({ success: true });
-        } catch (error) {
-          onResult({
-            success: false,
-            error: error instanceof Error ? error.message : String(error),
-          });
-        }
-      })();
-    },
-    {
-      timeout,
-      onError: (error) => {
-        sessionLog.error({
-          projectId,
-          sessionId,
-          tabKind,
-          error,
-        }, 'Timed out opening a host-validated extension tab');
         onResult({
           success: false,
           error: error instanceof Error ? error.message : String(error),
@@ -551,10 +501,10 @@ export function openHostRequestedBrowserInSessionWhenReady({
   projectId: string;
   sessionId: string;
   url: string;
-  intent: 'preview' | 'pinned';
+  intent: TabOpenIntent;
   onResult: (result: { success: boolean; error?: string; browserId?: string; created?: boolean }) => void;
   timeout?: number;
-  acquire?: { browserId?: string; createIfMissing: boolean; deadline: number };
+  acquire?: { tabId?: string; createIfMissing: boolean; newTab?: boolean; deadline: number };
 }): () => void {
   const lifetime = new AbortController();
   const dispose = when(
@@ -570,7 +520,7 @@ export function openHostRequestedBrowserInSessionWhenReady({
           );
           return;
         }
-        session.viewModel.showPage(url, { preview: intent === 'preview', reload: true, beside: true, activate: false });
+        session.viewModel.showPage(url, { intent, reload: true, beside: true, activate: false });
         onResult({ success: true });
       } catch (error) {
         onResult({
@@ -581,7 +531,7 @@ export function openHostRequestedBrowserInSessionWhenReady({
     },
     {
       timeout,
-      onError: (error) => {
+      onError: (error: unknown) => {
         sessionLog.error({
           projectId,
           sessionId,
@@ -602,7 +552,7 @@ export function openHostRequestedBrowserInSessionWhenReady({
 async function acquireBrowserPage(
   view: WorkspaceViewModel,
   url: string,
-  request: { browserId?: string; createIfMissing: boolean; deadline: number },
+  request: { tabId?: string; createIfMissing: boolean; newTab?: boolean; deadline: number },
   signal: AbortSignal,
 ): Promise<{ browserId: string; created: boolean }> {
   const checkDeadline = () => {
@@ -613,15 +563,18 @@ async function acquireBrowserPage(
     .flatMap(({ pane }) => pane.resolvedTabs.filter((tab) => tab.kind === 'browser').map((tab) => ({ pane, tab })));
   checkDeadline();
   const existing = tabs();
-  let chosen = existing.find(({ tab }) => (tab.resource as BrowserTabResource).browserId === request.browserId)
-    ?? existing.find(({ tab }) => tab.isFocused)
+  // A named tab is that browser tab of this session, or nothing: never another one in its place.
+  if (request.tabId !== undefined && !existing.some(({ tab }) => tab.tabId === request.tabId)) {
+    throw new Error(`This session has no browser tab ${request.tabId}.`);
+  }
+  let chosen = request.newTab ? undefined : request.tabId !== undefined ? existing.find(({ tab }) => tab.tabId === request.tabId) : existing.find(({ tab }) => tab.isFocused)
     ?? existing.find(({ tab }) => tab.isActive)
     ?? existing[0];
   const created = !chosen;
   if (!chosen) {
-    if (!request.createIfMissing) throw new Error('This session has no browser tab. Use browser_navigate with a URL first.');
-    view.showPage(url, { preview: false, reload: false, beside: true, activate: false });
-    chosen = tabs()[0];
+    if (!request.createIfMissing) throw new Error('This session has no browser tab. Open one with a URL first.');
+    view.showPage(url, { ...(request.newTab ? { intent: 'newTab' as const } : {}), reload: false, beside: true, activate: false });
+    chosen = tabs().find(({ tab }) => !existing.some((old) => old.tab.tabId === tab.tabId));
   }
   if (!chosen) throw new Error('the session pane could not create a browser tab');
   const closeCreated = () => { if (created) chosen.pane.closeTab(chosen.tab.tabId); };

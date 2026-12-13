@@ -8,13 +8,13 @@ export async function collectResourceContext(): Promise<ResourceContext> {
   const windows = BrowserWindow.getAllWindows().map((w) => ({ id: w.id, title: w.getTitle(), focused: w.isFocused(), visible: w.isVisible(), minimized: w.isMinimized() }));
   const context: ResourceContext = { windows };
   try {
-    const tasks = await agentStatusWriter.snapshot();
-    context.localTasks = { total: tasks.length, running: 0, waiting: 0, scheduled: 0, unknown: 0 };
-    for (const { reading } of tasks) {
-      if (!reading) context.localTasks.unknown++;
-      else if (reading.status === 'needs_user') context.localTasks.waiting++;
-      else if (reading.running || reading.background === 'running') context.localTasks.running++;
-      else if (reading.background === 'scheduled') context.localTasks.scheduled++;
+    const sessions = await agentStatusWriter.snapshot();
+    context.localSessions = { total: sessions.length, running: 0, waiting: 0, scheduled: 0, unknown: 0 };
+    for (const { reading } of sessions) {
+      if (!reading) context.localSessions.unknown++;
+      else if (reading.status === 'needs_user') context.localSessions.waiting++;
+      else if (reading.running || reading.background === 'running') context.localSessions.running++;
+      else if (reading.background === 'scheduled') context.localSessions.scheduled++;
     }
   } catch (error) {
     log.warn('resource monitor runtime context unavailable', error);

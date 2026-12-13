@@ -1,7 +1,8 @@
+import type { CustomModelConnection, ModelProtocol } from '../models/custom-model';
+import type { QuestionAnswer, SettlementOption, SettlementQuestion } from '../../../core/src/shared/questionAnswer.ts';
 import type { TerminalState } from '../acp/models/terminals';
-import { textFilePatch } from '../lib/text-diff';
-import type { SessionPatch } from '../acp/session-protocol';
 import type { PermissionSubject } from '../acp/models/permissions';
+import type { GuguToolSpelling } from '../acp/transport/gugu-tool-identity';
 /**
  * 会话记录（session record）契约 —— product spec 的读侧骨架。
  *
@@ -13,16 +14,18 @@ import type { PermissionSubject } from '../acp/models/permissions';
  *   SessionRecordSource（一家一个：定位文件/库、尾读、解码成 RecordEntry）
  *     → SessionTimeline（喂 reducer、发游标、按轮增量、审批/提问一次性结算）
  *       → 宿主 RPC / 设备 RPC（apps/desktop/electron/session/main/core/session-timeline）
- *         → 桌面渲染层 / 手机（apps/desktop/src/mobile/agent-watch）
+ *         → 桌面渲染层 / 手机（apps/desktop/src/components/session-watch）
  *
  * 只写 JSON 可序列化的东西：每一个类型都会经 Realtime 广播到手机。
  */
 import type { NormalizedEvent } from '../acp/reducer/normalized-event';
 import type { TranscriptItem, TranscriptTurn } from '../acp/models/turns/turn';
+import type { ToolNode } from '../acp/models/turns/tool-calls';
 import type { QueuedPrompt } from '../acp/models/prompt';
-import type { ToolImageLookup } from '../acp/models/turns/tool-calls';
+import type { SessionFailure, SessionLifecycle } from '../acp/models/session';
 import type { SessionLiveReply } from './live-reply';
 export type { SessionLiveReply } from './live-reply';
+export type { TurnNameMiss } from './host-prompts';
 
 /**
  * D-31 (owner 10-06「怎么符合用户思维和操作路径怎么来」): an approval the host asks on an agent's behalf — not one its
@@ -30,7 +33,7 @@ export type { SessionLiveReply } from './live-reply';
  * person answers it wherever they follow that session, and the first answer settles it (`respond`). `kind` says how a
  * surface draws it; `payload` is that kind's own.
  */
-export const ASK_SOURCES = ['harness-permission', 'harness-question', 'agent-question', 'app-install'] as const;
+export const ASK_SOURCES = ['harness-permission', 'harness-question', 'agent-question', 'app-install', 'device-capability', 'password'] as const;
 export type AskSource = (typeof ASK_SOURCES)[number];
 export type AskOrigin = { source: AskSource; payload?: unknown };
 
@@ -44,98 +47,6 @@ export function settlementFromWire<T extends { origin?: AskOrigin }>(settlement:
   return { ...settlement, origin: { source: legacy.kind as AskSource, payload: legacy.payload } };
 }
 
-/**
- * ⚠️ 协议下次升级时删掉(同 settlementFromWire,「向下兼容一档、新的一侧降级」;删它就删这一个 helper 和它的调用点)。
- *
- * 协议 15 把改文件的三种实体(14 的 create/modify/delete-file-tool-call)换成一个规范 patch 实体。差一档的两端在线上互通:
- *  · `from-peer`:14 的宿主发来的旧实体换成 patch(14 本来就带前后文本,`textFilePatch` 换算是精确的);
- *  · `to-peer`:发给 14 的端时,patch 实体换回 14 自己的改文件实体 —— 一个文件一条(14 的 reducer 也是这么拆的,
- *    id 同 14 的 makeDiffId),前后文本按 14 原来的读法从 hunk 还原(14 的 unifiedDiffTexts:只有改动附近那几段,
- *    14 一直就是这么显示的),所以 14 的界面照样是文件卡 + 增删计数。没带 patch 文本的那块 ⇒ 通用工具行,
- *    ❌ 编造 14 要的文本。
- * 对端是 15 及以上 = 原样返回同一个引用(15↔15 不经过这里)。渲染层只认 15 的 patch 实体。
- */
-export const FILE_PATCH_PROTOCOL = 15;
-export function protocol14FileChanges<T>(value: T, peerProtocol: number, direction: 'from-peer' | 'to-peer'): T {
-  if (peerProtocol >= FILE_PATCH_PROTOCOL) return value;
-  const convert = direction === 'from-peer' ? fileToolFrom14 : patchToolTo14;
-  const walk = (node: unknown): unknown => {
-    if (Array.isArray(node)) {
-      // One 14 patch entity can become several 14 entities (one per file): they take its place in the list.
-      const next = node.flatMap(item => { const walked = walk(item); return Array.isArray(walked) && !Array.isArray(item) ? walked : [walked]; });
-      return next.length !== node.length || next.some((item, i) => item !== node[i]) ? next : node;
-    }
-    if (!node || typeof node !== 'object') return node;
-    const record = node as Record<string, unknown>;
-    let changed = false;
-    const entries = Object.entries(record).map(([key, child]) => {
-      const next = walk(child);
-      if (next !== child) changed = true;
-      return [key, next] as const;
-    });
-    const walked = changed ? Object.fromEntries(entries) : record;
-    return convert(walked) ?? walked;
-  };
-  return walk(value) as T;
-}
-
-function fileToolFrom14(node: Record<string, unknown>): Record<string, unknown> | null {
-  const { kind, path, content, oldText, newText, ...rest } = node;
-  if (typeof path !== 'string') return null;
-  // 14 trims one trailing newline from both texts as a display convention (withoutTrailingNewline); restore it on both
-  // sides, or the unchanged last line reads as removed and re-added (+1 −1 against 14↔14).
-  const lines = (text: string) => text && !text.endsWith('\n') ? `${text}\n` : text;
-  const block = kind === 'create-file-tool-call' && typeof content === 'string' ? textFilePatch(path, null, lines(content))
-    : kind === 'modify-file-tool-call' && typeof oldText === 'string' && typeof newText === 'string' ? textFilePatch(path, lines(oldText), lines(newText))
-    // 14 的删除不带内容:只说删了哪个路径,❌ 编一份被删的全文。
-    : kind === 'delete-file-tool-call' ? { type: 'diff', changes: [{ operation: 'delete', path }], scope: 'unknown' }
-    : null;
-  return block ? { ...rest, kind: 'patch-tool-call', contentBlocks: [block] } : null;
-}
-
-function patchToolTo14(node: Record<string, unknown>): Record<string, unknown> | Record<string, unknown>[] | null {
-  if (node.kind !== 'patch-tool-call') return null;
-  const { contentBlocks, ...rest } = node;
-  const diffs = (Array.isArray(contentBlocks) ? contentBlocks : []).filter((block): block is SessionPatch => block?.type === 'diff');
-  const files = diffs.flatMap((diff) => {
-    const change = diff.changes.length === 1 ? diff.changes[0] : undefined;
-    const path = change && typeof change.path === 'string' ? change.path : undefined;
-    if (!path) return [];
-    if (change!.operation === 'delete') return [{ kind: 'delete-file-tool-call', path }];
-    const texts = diff.patch ? hunkTexts(diff.patch.text) : null;
-    if (!texts) return [];
-    return [change!.operation === 'add'
-      ? { kind: 'create-file-tool-call', path, content: texts.newText }
-      : { kind: 'modify-file-tool-call', path, oldText: texts.oldText, newText: texts.newText }];
-  });
-  if (!files.length || files.length !== diffs.length) {
-    // 没有 14 能认的改文件信息:通用工具行,输出是原始 patch 文本。
-    const text = diffs.map(diff => diff.patch?.text ?? '').filter(Boolean).join('\n');
-    const title = typeof rest.title === 'string' && rest.title ? rest.title : 'Edit';
-    return { ...rest, kind: 'unknown-tool-call', name: title, toolKind: typeof rest.toolKind === 'string' ? rest.toolKind : 'edit',
-      ...(text ? { outputText: text } : {}) };
-  }
-  return files.length === 1 ? { ...rest, ...files[0] }
-    : files.map(file => ({ ...rest, ...file, id: `${String(rest.id)}:${file.path}` }));
-}
-
-/** 14 的读法(unifiedDiffTexts):hunk 里的行还原成改前/改后两段;多段首尾相接,行尾那个换行去掉。 */
-function hunkTexts(patch: string): { oldText: string; newText: string } | null {
-  const before: string[] = [];
-  const after: string[] = [];
-  let inHunk = false;
-  for (const line of patch.split('\n')) {
-    if (line.startsWith('@@')) { inHunk = true; continue; }
-    if (line.startsWith('diff --git ')) { inHunk = false; continue; }
-    if (!inHunk || line.startsWith('\\')) continue;
-    if (line.startsWith('-')) before.push(line.slice(1));
-    else if (line.startsWith('+')) after.push(line.slice(1));
-    else { const text = line.startsWith(' ') ? line.slice(1) : line; before.push(text); after.push(text); }
-  }
-  if (!inHunk && !before.length && !after.length) return null;
-  const trim = (text: string) => text.endsWith('\n') ? text.slice(0, -1) : text;
-  return { oldText: trim(before.join('\n')), newText: trim(after.join('\n')) };
-}
 import type { TimelineArchive } from './timeline';
 import type { InstallationReading } from '../host-dependencies/runtime/types';
 
@@ -145,7 +56,8 @@ import type { InstallationReading } from '../host-dependencies/runtime/types';
  * 读侧认得的**记录格式**(一族共用一个解码器),不是 provider id:opencode 这一格也装着 mimocode。
  * provider → 格式那张表在宿主的 `locate.ts`。
  */
-export type SessionRecordHarness = 'claude' | 'codex' | 'opencode' | 'copilot' | 'hermes' | 'qwen' | 'pi';
+export type SessionRecordHarness = 'claude' | 'codex' | 'opencode' | 'copilot' | 'hermes' | 'qwen' | 'pi' | 'codebuddy' | 'gugu';
+// `gugu`: gugu's own journal of a session (`sources/gugu-journal.ts`), for what no agent record holds.
 
 
 /**
@@ -166,6 +78,8 @@ export type SessionRecordLocator = {
    * ⚠️ 是**列表**:各家的环境变量是覆盖不是替换，只认一个 ⇒ 挪过家的机器上旧会话在手机上静默消失。
    */
   roots: string[];
+  /** A native file receipt identifying this thread's authoritative store. Never search another store for its tail. */
+  recordPath?: string;
   /**
    * opencode 族：只读这个 agent 的消息(`message.agent_id`)。mimocode 把子 agent(checkpoint-writer 之类)
    * 的消息存在父会话里、靠这一列区分，它自己的 ACP 也只取 `main`;opencode 没有这一列，不填。
@@ -176,6 +90,12 @@ export type SessionRecordLocator = {
    * latest / beta / prod 的构建库名带通道;通道是 harness 构建时定的，宿主不知道。关了按通道分库就不给。
    */
   channelDbs?: { app: string; dirs: string[] };
+  /**
+   * How Gugu's tools are spelled in this record: its harness's declaration on the session's leg, resolved by the host.
+   * Its entries are read under the canonical `mcp__gugu__<tool>` as they enter (`guguToolEvent`); absent, only names
+   * already `mcp__<server>__<tool>` are read as MCP calls.
+   */
+  toolNames?: GuguToolSpelling;
 };
 
 // ─── 游标 ────────────────────────────────────────────────────────────────
@@ -226,6 +146,8 @@ export const RECORD_KEY_BOUNDARY_SUFFIX = '#end';
  *              上一轮最后一行的形状认(Hermes 自己的 `classify_session_status` 同一个判法)
  *   qwen     → `system/branch_checkpoint`(ACP 腿上以 `end_turn` 结束才写;终端腿没有结束记号)
  *   pi       → assistant 消息的 `stopReason`（`toolUse` 同 claude 的 `tool_use`;`aborted` = 打断）
+ *   codebuddy → 带着这一步 `message.usage` 的 assistant `message`(一步的最后一条是正文 = 没有工具要跑);
+ *              打断盘上没有记号，由下一句话关上
  */
 /** The ending message ID also identifies fragments recorded after that end. */
 export type RecordBoundary = { messageId?: string } & (
@@ -233,8 +155,11 @@ export type RecordBoundary = { messageId?: string } & (
   | { kind: 'turn_end'; stopReason?: 'end_turn' | 'max_tokens' | 'max_turn_requests' | 'refusal' }
   /** 被打断（用户 ESC、进程被杀）。 */
   | { kind: 'turn_aborted' }
-  /** 没做完：harness 自己记下的报错（claude 的 `isApiErrorMessage` 行）。 */
-  | { kind: 'turn_failed' });
+  /**
+   * 没做完：harness 自己记下的报错（claude 的 `isApiErrorMessage` 行）。`detail` = what the failing side recorded it said;
+   * `status` = the HTTP status the record keeps beside it (opencode / copilot `statusCode`), when it keeps one.
+   */
+  | { kind: 'turn_failed'; creditExhausted?: true; teamCreditReason?: import('./team-credits').TeamCreditStopReason; detail?: string; status?: number });
 
 /**
  * 一条解码后的记录。`key` 是跨来源身份键：同一件事从两个来源各报一次也只算一次。
@@ -247,16 +172,35 @@ export type RecordBoundary = { messageId?: string } & (
  * （不进时间线，只关掉当前这一轮）。❌ 不许一条同时是两者 —— 那样"这条要不要去重"没有答案。
  */
 export type RecordEntry =
-  | { key: string; at?: number; event: NormalizedEvent; boundary?: never; imageOrigins?: readonly (RecordImageRef | null)[] }
-  | { key: string; at?: number; boundary: RecordBoundary; event?: never; imageOrigins?: never };
+  | { key: string; at?: number; turn?: string; committed?: never; recorded?: never; event: NormalizedEvent; boundary?: never; imageOrigins?: readonly (RecordImageRef | null)[] }
+  | { key: string; at?: number; turn?: never; committed?: never; recorded?: never; boundary: RecordBoundary; event?: never; imageOrigins?: never }
+  | { key: string; at?: number; turn?: never; committed: TranscriptTurn; recorded?: true; event?: never; boundary?: never; imageOrigins?: never };
+// `committed`: a whole turn the record holds already folded (gugu's journal); it goes beside the folded turns, not
+// through the reducer. `recorded`: the agent's record has that turn too; only its outcome counts (`withJournalTurns`).
+// `turn`: this entry is the person's message that starts a turn; the record line's tree id (`record-tree.ts`), which
+// is also the turn's id. A turn a record opens otherwise takes the key of the entry that opened it.
+
+/**
+ * Where a timeline keeps the turns that left memory (`SessionTimelineDeps.turnStore`): segments of
+ * `TIMELINE_SEGMENT_TURNS` record turns, numbered by their place among the record's turns (segment `k` holds turns
+ * `64k`…`64k+63`), as the reducer folded them; what only the host knows of a turn is added when it is read. A generation
+ * is one read of the record from its start: a reset starts another, and an older generation's segments are never read.
+ */
+export interface TimelineTurnStore {
+  write(generation: string, segment: number, data: TimelineSegment): Promise<void>;
+  read(generation: string, segment: number): Promise<TimelineSegment>;
+}
+/** A segment's turns, their tool pictures left in the record: each item's pictures' places there (`TimelineArchive.images`). */
+export type TimelineSegment = { turns: TranscriptTurn[]; images: [string, RecordImageRef[]][] };
+export const TIMELINE_SEGMENT_TURNS = 64;
 
 /**
  * 一张工具图在记录文件里的原文位置:那段 base64 正文从哪个字节起、多少个字。`imageOrigins` 与这条 `tool_update`
  * 的 `images` 一一对齐(找不到原文的那一张是 null)。
  *
  * 为什么(#980):图本来就在记录里,时间线存档再抄一份,存档 72–96% 是 base64(一份 50MB 的存档里 36MB 是图),
- * 每次冷开都要整份读进来再解析。存档只记位置,图要看时再按位置从记录里读回来。
- * 读回来先核首尾各一小段:对不上(文件被改写过)就当取不到,❌ 不许把别的字节当图交出去。
+ * 每次冷开都要整份读进来再解析。存档只记位置。
+ * The timeline reads the referenced bytes on demand for a visible tool output.
  */
 export type RecordImageRef = {
   readonly path: string;
@@ -274,6 +218,8 @@ export interface SessionRecordSourceEvents {
   onEntries(entries: RecordEntry[]): void;
   /** 记录整份换掉了（分叉、被删重建、库被重置）。收到后 timeline 必须换 epoch 并整份重读。 */
   onReset(reason: Extract<RecordResetReason, 'source_replaced' | 'source_unreadable'>): void;
+  /** A live source can no longer follow its record. Keep existing history and expose the failure. */
+  onError?(error: unknown): void;
 }
 
 /**
@@ -291,6 +237,12 @@ export type SessionRecordResume = {
   readonly fingerprint: string;
 };
 
+/** Shared across native descendants; checked before copying opaque source state. */
+export type RecordArchiveBudget = { remainingBytes: number };
+
+/** Native primary-file lineage, used only to prove a fork's inherited prefix; never persisted. */
+export type RecordLineageNode = { uuid: string; parentUuid: string | null };
+
 export interface SessionRecordSource {
   readonly locator: SessionRecordLocator;
   /**
@@ -305,12 +257,17 @@ export interface SessionRecordSource {
    * 此刻的续读点。返回 null = 这一家不支持续读（或此刻还不能安全地续），
    * 外面据此退回「每次整份重读」，那是慢，不是错。
    */
-  resumePoint?(): Promise<SessionRecordResume | null>;
+  resumePoint?(budget?: RecordArchiveBudget): Promise<SessionRecordResume | null>;
   /** 立刻把尾读追到文件尾,读完(行已交给 onEntries)才返回。不支持的源没有这个口。 */
   catchUp?(): Promise<void>;
-  /** 按 `imageOrigins` 给的位置把一张图从记录里读回来;读不到或核对不上回 null。不支持的源没有这个口。 */
-  readImage?(ref: RecordImageRef): Promise<string | null>;
+  /** The record is not written yet: the source gave no entries and reads it once `catchUp` finds it. */
+  awaiting?(): boolean;
+  getLineage?(): readonly RecordLineageNode[] | null;
   stop(): void;
+  /** The record file as it is now (a snapshot source also finds a `.zst` archive); a filled-in picture is read back from it. */
+  recordPath?(): Promise<string | null>;
+  /** Changes whenever the record can have grown or been replaced; null = cannot tell (always read). */
+  stamp?(): Promise<string | null>;
 }
 
 // ─── 时间线 ───────────────────────────────────────────────────────────────
@@ -318,21 +275,7 @@ export interface SessionRecordSource {
 export const SETTLEMENT_STATES = ['pending', 'resolved', 'cancelled'] as const;
 export type SettlementState = (typeof SETTLEMENT_STATES)[number];
 
-/**
- * 一个可选项。`optionId` 是 provider 自己的字符串（ACP `PermissionOption.optionId`），
- * `kind` 是它的提示（allow_once / reject_once / …，各家可扩展）。
- * ❌ 读侧不许自造 optionId —— 造出来的 id 发回去 agent 认不得，按钮就是个骗人的按钮。
- */
-export type SettlementOption = {
-  optionId: string;
-  name: string;
-  kind?: string;
-  /**
-   * 这一项是什么意思（AskUserQuestion 的 `options[].description`）。
-   * 光有 label 时，几个选项在手机小屏上常常只差一两个词，人分不出来 ⇒ 要么点错、要么放着不点。
-   */
-  description?: string;
-};
+export type { SettlementOption } from '../../../core/src/shared/questionAnswer.ts';
 
 /**
  * 审批/提问的一次性结算。谁先答谁生效；第二个端答的被拒并拿到已有结算。
@@ -351,6 +294,8 @@ export type Settlement = {
   title?: string;
   /** 次要说明（命令行、路径、提问的补充）。 */
   detail?: string;
+  /** The requesting tool's name (`Bash`, `Edit`), for the card's question. Absent on older hosts. */
+  tool?: string;
   subject?: PermissionSubject | null;
   /** 可选项。空或缺省 ⇒ 手机不渲染可点按钮。 */
   options?: readonly SettlementOption[];
@@ -359,6 +304,10 @@ export type Settlement = {
    * 别的端代答这道题**(终端腿、这家声明了关掉选择器的取消键 —— 宿主开时间线时判一次,只在那里判)。`title` / `options` 仍是第一题,老手机照旧画得出。
    */
   questions?: readonly SettlementQuestion[];
+  /** The host accepts an explicit per-question skip. Absent on older hosts and harness-owned questions. */
+  skippable?: true;
+  /** The host can end this ask so the owner and agent can discuss it in ordinary messages. */
+  canDiscuss?: true;
   /** 记录里问出这道题的时刻(与 `questions` 同在)。选择器只开在问出它的那一代 agent 进程里。 */
   askedAt?: number;
   /** 记录里这道题已经有了结果(答了或拒了)—— 终端里的选择器已经关了。只对带 `questions` 的项记。 */
@@ -374,21 +323,11 @@ export type Settlement = {
   optionId: string | null;
   resolvedBy: string | null;
   resolvedAt: number | null;
+  /** The words the person sent with a denial (「拒绝并发送」); absent when none. */
+  note?: string;
 };
 
-/** 提问的一道题。`options[].optionId` 同样取 label 原文。 */
-export type SettlementQuestion = {
-  question: string;
-  header?: string;
-  multiSelect: boolean;
-  options: readonly SettlementOption[];
-};
-
-/**
- * 一道题怎么答:选中的 label,外加(可选)自己写的一段话。
- * 单选:恰好一个 label,或者只有 `other`;多选:零到全部 label,外加可选的 `other`。
- */
-export type QuestionAnswer = { selected: readonly string[]; other?: string };
+export type { SettlementQuestion, QuestionAnswer } from '../../../core/src/shared/questionAnswer.ts';
 
 /**
  * 这一项从另一端(手机)答不答得了;答不了时码与宿主写侧抛的 `SessionWriteError` 同名。
@@ -411,8 +350,76 @@ export function remoteSettlementGap(
   return kind === 'question' ? 'no_question_channel' : null;
 }
 
+/**
+ * A running subagent's own calls, as the phone and remote panels show them (#2500). They are kept beside the
+ * turns and not inside the turn that launched the subagent. `toolCallId` is the launch card's.
+ *
+ * In a snapshot `steps` is the newest `TIMELINE_SUBAGENT_STEPS` calls. In a batch it is only the calls that are new
+ * or changed since `from`; the reader replaces those by `toolCallId` and keeps the rest. A subagent that is absent
+ * from the list is no longer running, and the reader drops what it held for it. `completedSteps` counts every
+ * finished call, including the ones not sent.
+ */
+export type TimelineSubagent = {
+  toolCallId: string;
+  completedSteps: number;
+  steps: ToolNode[];
+  /**
+   * What it has written and thought so far, the newest `TIMELINE_SUBAGENT_TEXT` characters. A batch carries them only
+   * when they changed since `from`; absent means unchanged.
+   */
+  output?: string;
+  reasoning?: string;
+};
+export const TIMELINE_SUBAGENT_TEXT = 8192;
+export const TIMELINE_SUBAGENT_STEPS = 200;
+
 /** 整份快照：从最新往回取 `limit` 轮。 */
+/**
+ * A runtime failure as the timeline carries it: its kind and its words, as the runtime said them. A start failure's
+ * cause keeps its name, message and code but not its `stack` or `data`: diagnostics stay on the session's own failure
+ * path (the session life view, logs), and the timeline is pushed to every reader of the session.
+ */
+export type TimelineFailure =
+  | Extract<SessionFailure, { kind: 'adapter-exit' }>
+  | { kind: 'start-failed'; message: string; error: { type: StartFailure['error']['type']; message?: string; cause?: { name: string; message: string; code?: number | string } } };
+type StartFailure = Extract<SessionFailure, { kind: 'start-failed' }>;
+
+/**
+ * What the agent's runtime itself says about the session now (ACP), so a reader never guesses it from the turns: a
+ * record without turn ends keeps its last turn open, and a turn left open by a process that is gone still reads as running.
+ * Absent: a host before this field, or a session no runtime reports on (terminal harnesses, a runtime not attached yet);
+ * a reader then reads the turns as before. Every snapshot and batch carries it whole.
+ */
+/** A message from another source than the agent (the person's, a delivery), as its host holds it (`inserts.ts`). */
+export type TimelineInsert = {
+  /** The host's id of the message: what its echo in the agent's turn carries (`matchesDeliveryIdentity`). */
+  id: string;
+  text: string;
+  sentAt?: number;
+  annotations?: readonly import('../acp/models/turn-annotations').TurnAnnotation[];
+  /** The host did not get it to the agent, or cannot tell: when the host lets go of it then, it was discarded. */
+  undelivered?: true;
+};
+
+export type TimelineRuntime = {
+  lifecycle: SessionLifecycle;
+  /** What ended it when `lifecycle` is `lost`, as a summary (`TimelineFailure`). */
+  failure?: TimelineFailure | null;
+  /** The timeline turn the runtime is running now (`syncActiveTurn`), or null. */
+  activeTurnId: string | null;
+  /** Foreground or background work is active. */
+  generating: boolean;
+  /** Running background commands' task ids; absent from an older runtime that does not report them. */
+  backgroundCommandTaskIds?: string[];
+  backgroundAgentCount: number;
+};
+
+/** The runtime's state of a session as a timeline is told it (`syncRuntime`): the failure whole; the timeline keeps its summary. */
+export type RuntimeReading = Omit<TimelineRuntime, 'activeTurnId' | 'failure'> & { failure?: SessionFailure | null };
+
 export type TimelineSnapshot = {
+  /** Process-local publication refusals: publication UUIDs and existing input aliases, never engine receipts. */
+  nativePublicationFailures?: string[];
   cursor: RecordCursor;
   turns: TranscriptTurn[];
   settlements: Settlement[];
@@ -425,11 +432,15 @@ export type TimelineSnapshot = {
    * 已发出、还排着没被 agent 接走的输入 —— 与桌面「Queued prompts」同一份（ACP 腿：宿主运行时的队列）。
    * 每次都是此刻的全集；缺省 = 宿主太旧，不报队列。终端腿不投影（owner 2026-10-04）。
    */
-  queuedPrompts?: Pick<QueuedPrompt, 'id' | 'text' | 'queueEdit'>[];
+  queuedPrompts?: Pick<QueuedPrompt, 'id' | 'text' | 'queueEdit' | 'clientMessageId'>[];
   /** Actual in-flight reply stage; absent on older hosts, null when no live reply is present. */
   liveReply?: SessionLiveReply | null;
   /** Live presentation only; not serialized into the native-record archive. */
   terminals?: readonly TerminalState[];
+  /** Running subagents with their calls; absent on older hosts. See `TimelineSubagent`. */
+  subagents?: TimelineSubagent[];
+  /** See `TimelineRuntime`. */
+  runtime?: TimelineRuntime;
 };
 
 /**
@@ -455,6 +466,8 @@ export type TurnPatch = Omit<TranscriptTurn, 'items'> & {
  * `removedTurnIds` 给分叉/回滚用。
  */
 export type TimelineBatch = {
+  /** Whole current read-only publication-failure set, absent on older hosts. */
+  nativePublicationFailures?: string[];
   /**
    * 这一批是从哪个序号接上的（= 收批人应有的当前 seq）。
    *
@@ -471,11 +484,23 @@ export type TimelineBatch = {
   /** Newest known tool-action timestamp, including actions outside the window. */
   lastActionAt?: number | null;
   /** 同快照的 `queuedPrompts`：每一批都带此刻的全集。 */
-  queuedPrompts?: Pick<QueuedPrompt, 'id' | 'text' | 'queueEdit'>[];
+  queuedPrompts?: Pick<QueuedPrompt, 'id' | 'text' | 'queueEdit' | 'clientMessageId'>[];
   /** Actual in-flight reply stage; absent on older hosts, null when no live reply is present. */
   liveReply?: SessionLiveReply | null;
-  /** Live presentation only; not serialized into the native-record archive. */
+  /** Running subagents, each with the calls changed since `from`; absent on older hosts. See `TimelineSubagent`. */
+  subagents?: TimelineSubagent[];
+  /**
+   * Live presentation only; not serialized into the native-record archive. Without `terminalIds`: the whole list. With
+   * `terminalIds`: only the terminals changed since `from` (asked for with `terminalPatch`). Absent: unchanged.
+   */
   terminals?: readonly TerminalState[];
+  /**
+   * Every terminal of the session now, in order, when the reader asked for `terminalPatch`: an id in `terminals` takes the
+   * new state, any other keeps the one the reader holds. A host that does not know `terminalPatch` never sends it.
+   */
+  terminalIds?: string[];
+  /** See `TimelineRuntime`: the whole of it, in every batch. */
+  runtime?: TimelineRuntime;
 };
 
 export type TimelineAfterResult =
@@ -511,28 +536,48 @@ export type PendingRequest = {
   kind: 'permission' | 'question';
   title: string;
   detail?: string;
+  tool?: string;
   subject?: PermissionSubject | null;
   options: readonly SettlementOption[];
   /** Host-owned structured question, answerable on every harness. */
   questions?: readonly SettlementQuestion[];
+  skippable?: true;
+  canDiscuss?: true;
   askedAt?: number;
   /** D-31 宿主替 agent 问的(不是它的 harness 问的):端上按 `host.kind` 画它自己的卡。 */
   origin?: AskOrigin;
+};
+
+/** An answered `Settlement`, as the session list carries it: which kind of ask, the option taken, who answered and when. */
+export type AnsweredAsk = Pick<Settlement, 'itemId' | 'kind' | 'optionId' | 'resolvedBy' | 'resolvedAt'> & {
+  /** Absent for a harness's own approval, which carries no origin. */
+  source?: AskSource;
+  /** The chosen option as it was offered; null when the answer is not one of them (a question's answers). */
+  option: SettlementOption | null;
 };
 
 export type SettleResult = { ok: true; settlement: Settlement } | { ok: false; existing: Settlement };
 
 export interface SessionTimeline {
   readonly epoch: string;
+  getCursor(): RecordCursor;
+  getRecordLineage?(): readonly RecordLineageNode[] | null;
+  readToolImage?(itemId: string, index: number): Promise<import('../acp/models/turns/tool-calls').ToolImage | null>;
   getSnapshot(options?: { limit?: number }): TimelineSnapshot;
-  /** 从 cursor 之后取；epoch 不对或 cursor 超前 → reset + 快照。 */
-  getAfter(cursor: RecordCursor): TimelineAfterResult;
-  /** 取 `beforeTurnId` 之前的若干轮。那一轮不在手里这份里（已被分叉掉）时按「没有更早的」回。 */
-  getOlder(input: { beforeTurnId: string; limit?: number }): TimelineOlderResult;
+  /** 从 cursor 之后取；epoch 不对或 cursor 超前 → reset + 快照。`terminalPatch`: see `TimelineBatch.terminalIds`. */
+  getAfter(cursor: RecordCursor, options?: { terminalPatch?: boolean }): TimelineAfterResult;
+  /**
+   * 取 `beforeTurnId` 之前的若干轮。那一轮不在手里这份里（已被分叉掉）时按「没有更早的」回。
+   * `until`: a turn's id, or the id or reference of a message in it. The answer then goes back to that turn (the turn
+   * included) whatever `limit` says, or as far as one answer goes (`hasOlder` says there is more).
+   */
+  getOlder(input: { beforeTurnId: string; limit?: number; until?: string }): Promise<TimelineOlderResult>;
+  /** Every turn, oldest first, a page at a time: only the page being read is held besides the resident turns. */
+  pages(): AsyncIterable<TranscriptTurn[]>;
   /** 从 cursor 之后持续推；订阅那一刻先补一次缺口。 */
-  subscribe(cursor: RecordCursor | null, listener: (result: TimelineAfterResult) => void): () => void;
+  subscribe(cursor: RecordCursor | null, listener: (result: TimelineAfterResult) => void, options?: { terminalPatch?: boolean }): () => void;
   /** compare-and-set：pending → resolved 只成功一次。终端提问的认领没有 optionId(答案写进终端,不记在这里)。 */
-  settle(input: { itemId: string; optionId: string | null; by: string }): SettleResult;
+  settle(input: { itemId: string; optionId: string | null; by: string; note?: string }): SettleResult;
   /** 把记录读到此刻的文件尾(读完才返回)。判「选择器还开着没有」之前先调它。 */
   catchUp(): Promise<void>;
   /** 记录里这条提问型工具调用还没有结果 = 终端里的选择器还开着。与结算状态无关:认领了也还开着。 */
@@ -552,9 +597,24 @@ export interface SessionTimeline {
   /**
    * 宿主把**活运行时**里这条会话的排队提示（`session.state` 的 `queuedPrompts`）整份同步进来（ACP 腿）。
    */
-  syncQueuedPrompts(prompts: readonly Pick<QueuedPrompt, 'id' | 'text' | 'queueEdit'>[]): void;
+  syncQueuedPrompts(prompts: readonly Pick<QueuedPrompt, 'id' | 'text' | 'queueEdit' | 'clientMessageId'>[]): void;
+  /**
+   * The messages from other sources than the agent that the host knows of for this session now, each where the host
+   * placed it when it first held it (`inserts.ts`, `InsertPlaces`), whole, oldest first.
+   */
+  syncInserts(inserts: readonly import('./inserts').HeldInsert[]): void;
   syncLiveReply(reply: SessionLiveReply | null): void;
   syncTerminals(terminals: readonly TerminalState[]): void;
+  /**
+   * The runtime's turn in progress (null when none): shown in place of the record's copy of it (`runtime-turn.ts`).
+   * The runtime hands it over trimmed for transport.
+   */
+  syncActiveTurn(turn: TranscriptTurn | null): void;
+  /**
+   * The runtime's own state of this session (`RuntimeReading`; its running turn comes from `syncActiveTurn`), null when
+   * no runtime reports on it. The timeline keeps the failure's summary (`TimelineFailure`).
+   */
+  syncRuntime(state: RuntimeReading | null): void;
 
   /** 一个 item 已由 provider 侧了结（超时、取消）时由宿主调用。终态，❌ 不能再答。 */
   cancelSettlement(itemId: string): void;
@@ -569,13 +629,9 @@ export interface SessionTimeline {
   releaseSettlement(itemId: string): void;
   dispose(): void;
   /**
-   * 某个工具条目交回来的第 `index` 张图。存档装回来的轮里图只剩类型和字数(`imageRefs`),这里按位置从记录里读回来;
-   * 读不回来如实回 `no_such_image`,与图不在了是同一种降级。没有这个口的时间线,调用方自己在快照里找(`findToolImage`)。
-   */
-  toolImage?(input: { itemId: string; index: number; maxChars?: number }): Promise<ToolImageLookup>;
-  /**
    * 交出此刻的存档，供宿主存盘、下次开这条会话时直接装回来。
    * 返回 null = 这条时间线存不了（记录源不支持续读）——那只是慢，不是错。
+   * Only the fold thread takes one (the session's checkpoint), so it has no size budget.
    */
   archive?(): Promise<TimelineArchive | null>;
 }
@@ -585,17 +641,21 @@ export interface SessionTimeline {
 // 会话页的读写都在会话页路由表上(手机和别的电脑开 `taskhost.*` 窗口问)。agent 的 session_* 跨机器动作(owner
 // 2026-09-30)是同一张表上的 `agentSession.<动作>(caller, action)`,经 `taskhost.call` 一问一答:载荷是本机工具的那一份
 // (`SessionAction`,外加 locate / peers / app_install),应答是那个动作的结果(id 裸的,发起方在 MCP 边界编码)。
-// 另一台机器上的 App 调用方只收 `message`、`read_file` 和 `app_call`;后两个也只收 App(agent 在自己那台机器上有
-// 文件工具、有自己的工具)。
+// 另一台机器上的 App 调用方只收 `message`、`spawn` 和 `app_call`;`app_call` 也只收 App(agent 在自己那台机器上有
+// 文件工具、有自己的工具)。一条会话工作副本里的文件经 `app_call` 的 `filesList` / `filesRead` 读。
 
 export const AGENT_SESSION_ACTIONS = [
   'activity_list', 'activity_context', 'peers', 'locate', 'list_harnesses', 'list_models', 'spawn', 'children', 'message',
-  'get', 'stop', 'archive', 'set_parent', 'app_install', 'app_manage', 'read_file', 'app_call',
-  'project_list', 'project_create', 'project_get', 'project_add_folder', 'project_remove_folder',
-  'project_remove_device', 'project_restore_device', 'project_prepare_device', 'project_bind_folder',
+  'get', 'get_many', 'stop', 'archive', 'set_parent', 'schedule_list', 'schedule_cancel', 'app_install', 'app_manage', 'app_call',
 ] as const;
 
+/** An App spawn's `chat` that leaves the agent outside any chat (session_spawn has no such value: spawnTreeHome). */
+export const NOT_IN_ANY_CHAT = 'not_in_any_chat';
+
 export type AgentSessionActionName = (typeof AGENT_SESSION_ACTIONS)[number];
+export const SESSION_DETAILS_BATCH_SIZE = 32;
+/** Previews read at the same time inside one get_many batch: bounded (never the unbounded per-row Promise.all), but enough to overlap file reads with parsing. */
+export const SESSION_PREVIEW_CONCURRENCY = 8;
 
 /**
  * 发起跨机器 session 动作的那条会话(在另一台机器上)的自述。凡是本机工具从发起方会话行上读的,
@@ -638,14 +698,15 @@ export type RemoteCaller = RemoteSessionCaller | RemoteAppCaller;
 /** App 发消息的送法(`messageAgent` 的 queue / defer / key):本机这台和别的机器上同一份。 */
 export type AppMessageOptions = { delivery?: 'queue' | 'defer'; key?: string };
 export type AppMessageReceipt = { id: string; deferred?: true };
-/** An App starts an agent on another computer through the same App spawn core. */
+/**
+ * An App starts an agent (here or on another computer) through the same App spawn core. `chat`: the group it joins, or
+ * NOT_IN_ANY_CHAT; the spawn core refuses one without it. `cwd`: in one of that group's folders on the computer it runs on.
+ */
 export type AppSpawnAction = { action: 'spawn'; prompt: string; spawn: {
-  title?: string; harness?: string; model?: string; transport?: 'acp' | 'pty'; project?: string; chat?: string; device?: string;
+  title?: string; harness?: string; model?: string; transport?: 'acp' | 'pty'; cwd?: string; chat?: string; device?: string;
 } };
 /** App 调用方给一条会话发消息(会话 id 由发起方从那台机器的会话列表里取)。 */
 export type AppMessageAction = { action: 'message'; session_ids: [string]; text: string } & AppMessageOptions;
-/** App 调用方读一条会话工作副本里的一块(#6264 的块,路径相对那份工作副本;`files:read:all-machines`)。 */
-export type AppReadFileAction = { action: 'read_file'; session_id: string; path: string; offset: number; length: number };
 
 /**
  * App 调用方让那台机器替它的页面做一个「跟着会话的机器」的动词(页面在那台机器的一条会话里;owner 10-16「程序跟着数据」):
@@ -662,6 +723,11 @@ export type AppCallAction = {
   version: string;
   method: string;
   args: Record<string, unknown>;
+  /**
+   * The file outside its working copy a person opened in the page, to read only: stamped by
+   * the host from the page's binding, never from the page's args. The machine the file is on checks it (`fileRootOf`).
+   */
+  handed?: { workspace: string; id: string };
 };
 
 /**
@@ -687,21 +753,35 @@ export type UnreachedMachine = { deviceId: string | null; label: string | null; 
  * 界面上**不摆不存在的档**（@@@permission-three-modes 那条规矩）：摆一个按下去必失败的
  * 选择器，比不摆更糟。
  */
-export type SessionOptionChoice = { id: string; name: string; description?: string };
+export type SessionOptionChoice = { id: string; name: string; description?: string; disabled?: boolean; reviewByHaiku?: boolean;
+  reviewer?: { label: string; kind: 'platform' | 'connection' } };
 
 export type SessionOptionGroup = {
   selected: string | null;
   available: SessionOptionChoice[];
 };
 
+export type SessionpageAdvertisedCommand = { name: string; token: string; description: string; inputHint?: string };
+
 export type SessionpageSessionOptions = {
   /** 权限档（plan / 只读 / 可改 / 全放开，各家声明的那几档）。 */
   mode: SessionOptionGroup | null;
   model: SessionOptionGroup | null;
   effort: SessionOptionGroup | null;
+  fast?: SessionOptionGroup | null;
+  /** Only when requested and reported by the provider. An explicit empty list is meaningful. */
+  advertisedCommands?: SessionpageAdvertisedCommand[];
 };
 
-export const SESSION_OPTION_DIMENSIONS = ['mode', 'model', 'effort'] as const;
+export type SessionpageSessionOptionsRequest = {
+  conversationId: string;
+  /** The model menu opened; include the host catalog for a running BYOK session. */
+  includeOwnModelCatalog?: true;
+  /** Read the existing live command advertisement, without starting the session. */
+  includeAdvertisedCommands?: true;
+};
+
+export const SESSION_OPTION_DIMENSIONS = ['mode', 'model', 'effort', 'fast'] as const;
 export type SessionOptionDimension = (typeof SESSION_OPTION_DIMENSIONS)[number];
 
 export type SessionpageSessionCancelRequest = { conversationId: string };
@@ -712,6 +792,7 @@ export type SessionpageSessionUpdateRequest = {
   title?: string;
   pinned?: boolean;
   archived?: true;
+  removeSocialIdentity?: boolean;
 };
 export type SessionpageSessionUpdateResult = { title: string; isPinned: boolean; archived: boolean };
 /** `cancelled=false` = 这条会话此刻没有在飞的东西可停(引擎不在 / 终端腿没起),不是失败。 */
@@ -735,13 +816,20 @@ export type SessionpageSessionReloadModelRequest = {
 export type SessionpageProjectSummary = { id: string; name: string; path: string; kind?: 'workspace' };
 
 export type SessionpageSessionSummary = {
+  /** Actual persisted execution directory; it can differ from the task workspace's project root. */
+  cwd?: string;
   /** The host preserves clientMessageId on raw session inputs. Absent on older hosts. */
-  nativeInputVersion?: 1;
+  nativeInputVersion?: 1 | 2;
+  /** Client identity survives host queue admission and provider transcript IDs. */
+  nativeInputIdentity?: true;
+  /** Explicit insert-now intent is preserved through durable host custody. */
+  nativeInputSteering?: true;
   /** Live native activity, not a second IM row. Offline heartbeat digests carry no message text. */
-  nativeLastMessage?: { text: string; at: string } | null;
+  nativeLastMessage?: ({ text: string; at: string } & import('./preview-activity').PreviewActivity) | null;
   /** Raw personal conversation replies. IM deliveries keep their existing unread counter. */
   nativeUnreadKeys?: string[];
-  nativeUnreadCount?: number;
+  /** Only deliberate owner notifications contribute a numeric notification badge. */
+  nativeOwnerNotificationUnreadCount?: number;
   nativeUnreadAliases?: Record<string, string>;
   conversationId: string;
   projectId: string;
@@ -775,6 +863,11 @@ export type SessionpageSessionSummary = {
   /** 置顶。置顶的行离开项目分组，聚到列表顶部的「置顶」区（与桌面侧栏同一条口径）。 */
   isPinned?: boolean;
   /**
+   * #2548 固定到左侧栏(桌面):agent 住在群或项目里的顶层会话,在桌面左侧栏里另有一行。与 `isPinned` 互相独立。
+   * 可选,理由同上:缺席 = 宿主版本还不报它,❌ 补 false。手机不读它。
+   */
+  isPinnedToSidebar?: boolean;
+  /**
    * 这条会话的状态**你还没看过**。桌面侧栏据此点亮注意力点、标题加粗。
    * ⚠️ 语义是「未读」不是「有事」：做完了但你没看过，也算未读。
    */
@@ -792,12 +885,22 @@ export type SessionpageSessionSummary = {
   spawnedByConversationId?: string | null;
   /** Original request links persisted by session_spawn / session_message. Absent on older hosts. */
   activitySourceLinks?: readonly string[];
+  /**
+   * The last approval or question a person answered here, kept until the session starts its next turn — the same span an
+   * error stays listed. The notification list shows it as handled below what still waits. Absent on older hosts.
+   */
+  lastAnswered?: AnsweredAsk | null;
   /** 这条会话的 agent(本机名录的绑定,没有身份 = null)。只带 id:显示名只在云端 `identity.users`,看的一端按 id 取。老宿主不带。 */
   agent?: { userId: string } | null;
   /** 宿主提供的真实咕咕私聊；手机 Agent 可通过它继续任务，独立于 workspace 转录支持。 */
   chatId?: string;
   /** 起它的 App(`spawnedByExtensionId`);App 列 agent 时由发起方比对成「是不是我起的」。老宿主不带。 */
   spawnedByExtensionId?: string | null;
+  /**
+   * #2599 它是从哪个对话里建出来的:建时加入的那个群,否则派它的那张 Agent 卡 所在的对话(私聊或群)。桌面左侧栏按它定
+   * agent 住在哪(在群里建的住那个群),之后进群退群都不改。null = 不是从对话里建的;缺席 = 老宿主不报(按不知道读)。
+   */
+  bornInChatId?: string | null;
   /**
    * 为什么这条会话没有记录可读(`supported: false` 时):`not-started` = agent 还没真正开出会话
    * (建的时候没起来);`harness-unsupported` = 这一家的记录还没有接。老宿主不带这一格。
@@ -820,7 +923,10 @@ export type SessionpageScheduleDigest = {
   nextAt: string | null;
   /** 下一个要回来的那条的标题;只剩没送到的就是那一条的。 */
   title: string;
-  /** 有一条最近一次没送到:失败,或错过(机器关着过了点 / 上一次还没跑完);带它自己的标题(未必是下一个那条)。 */
+  /**
+   * 有一条最近一次没送到:失败,或错过(机器关着过了点 / 上一次还没跑完);带它自己的标题(未必是下一个那条)。
+   * 只给手机在只剩它时写一句中性的「未送达」;❌ 拿它在行上画 ⚠ —— 行上的标志只说 agent 此刻怎样。
+   */
   attention: { kind: 'failed' | 'missed'; title: string } | null;
 };
 
@@ -835,7 +941,7 @@ export type SessionpageScheduleDigest = {
  */
 /** 展示(产品词):编程 = 终端腿,通用 = 聊天腿。与桌面 composer 的 SessionView 同一套词。 */
 export type SessionpageSessionView = 'code' | 'general';
-export type SessionpagePermissionMode = 'plan' | 'read-only' | 'edit' | 'full-access';
+export type SessionpagePermissionMode = 'plan' | 'read-only' | 'edit' | 'ai-review' | 'full-access' | 'own';
 
 export type SessionpageHarnessOption = {
   id: string;
@@ -858,8 +964,8 @@ export type SessionpageHarnessOption = {
    */
   permissionModes: SessionpagePermissionMode[];
   /**
-   * 手机端读得了这家的会话记录吗(= 宿主 `locate.ts` 的 provider → 记录格式表里有它)。
-   * 装了、也能起,但读侧不认它的记录格式 ⇒ 从手机建出来的会话手机上打不开。
+   * 手机端读得了这家的会话吗:宿主 `locate.ts` 的记录格式表里有它,或它给通用展示(记录就是咕咕自己的日志)。
+   * 装了、也能起,但只有终端展示、读侧又不认它的记录格式 ⇒ 从手机建出来的会话手机上打不开。
    * 照列不藏,标出来点不动 —— 与「没装」同一条口径。
    */
   watchable: boolean;
@@ -906,6 +1012,8 @@ export type SessionpageSessionCreateModelChoice = {
   description?: string;
   /** 谁的额度：`harness` = 用户自己的 Key；`gugu` = 咕咕平台模型，按积分计费。 */
   source: 'harness' | 'gugu';
+  /** Display a subscription plan tag from the host, without carrying an account in the option id. */
+  subscription?: true;
   credit_multiplier?: number;
   /**
    * 只有 `gugu` 条目可能有:这个用户的会员档用不了它、要开会员(#7056)。旧宿主不带 ⇒ 缺席 = 能用。
@@ -921,6 +1029,14 @@ export type SessionpageSessionCreateModelChoice = {
  * 空列表要说得出为什么：两段 reason 各自解释自己那一组为什么缺席。
  */
 export type SessionpageSessionCreateModels = {
+  /** Canonical native permission choices for this exact connection and model. */
+  permissionOptions?: SessionOptionGroup | null;
+  /** Verified on this model and selected host executable; absent on old/unknown hosts. */
+  /** `reason`: a message key saying why Auto mode is off, when `disabled`. */
+  autoReview?: { model: string; disabled?: boolean; reason?: string; reviewByHaiku?: boolean; reviewer?: { label: string; kind: 'platform' | 'connection' } };
+  customModels?: CustomModelConnection[];
+  modelProtocols?: readonly ModelProtocol[];
+  customModel?: { modelOptional?: true; convertFrom?: readonly ModelProtocol[] };
   harness: string;
   transport: 'acp' | 'pty';
   models: SessionpageSessionCreateModelChoice[];
@@ -929,6 +1045,8 @@ export type SessionpageSessionCreateModels = {
   /** 推理档（引擎的固有属性，没登录也有）；不声明的家是空数组，界面不摆。 */
   efforts: Array<{ id: string; name: string; description?: string }>;
   selectedEffort: string | null;
+  /** Host-confirmed Fast option for this exact native target; absent on older hosts. */
+  fast?: SessionOptionGroup & { model: string };
   /**
    * harness 自家那一组的探测状态（与桌面目录同一套词）：`ready` 有货；`auth-required` 那台机器上这家没登录；
    * `not-installed` / `unsupported` / `unknown`（还没探完）/ `unavailable`（起不来，原因在 harnessReason）。
@@ -979,17 +1097,29 @@ export type GuguCatalogReason =
   | 'not-routable'
   | 'no-identity-chat'
   | 'no-identity-terminal'
+  | 'previous-terminal'
+  | 'previous-terminal-stopped'
   | 'runtime-not-connected'
   | 'host-not-ready'
   | 'none-for-agent'
   | 'signed-out'
   /** 咕咕这边出错了(服务端 5xx / bad_request / 表外的原因,本机内部故障):原文只进日志(#7103)。 */
   | 'service-unavailable'
+  | 'conversion-add-provider-timeout'
+  | 'conversion-switch-provider-timeout'
+  | 'conversion-listen-timeout'
+  | 'conversion-start-failed'
   | 'unreachable'
   /** 这个咕咕模型要开会员才能用(网关签票回 `membership_required`,#7092):说的是模型,❌「任务没能启动」。 */
   | 'membership-required'
   /** 选的咕咕模型下架了、或网关一条渠道都不卖它(服务端 `model_unavailable`,#7103):换个模型。 */
   | 'model-unavailable'
+  | 'team-monthly-cap-reached'
+  | 'team-credits-exhausted'
+  /** #3939 The address of a custom model refused the key the person typed (401/403): change the key in Settings → Models. */
+  | 'key-rejected'
+  /** The provider says the selected route has no API key. */
+  | 'key-missing'
   /** 认不出的串(老版本宿主送来的原文):与 `service-unavailable` 同一句,❌ 原样显示。 */
   | 'unknown';
 
@@ -1010,8 +1140,10 @@ const LEGACY_GUGU_CATALOG_REASONS: ReadonlyArray<[string, GuguCatalogReason]> = 
 ];
 
 const GUGU_CATALOG_REASONS = new Set<GuguCatalogReason>([
-  'not-routable', 'no-identity-chat', 'no-identity-terminal', 'runtime-not-connected', 'host-not-ready',
+  'not-routable', 'no-identity-chat', 'no-identity-terminal', 'previous-terminal', 'previous-terminal-stopped', 'runtime-not-connected', 'host-not-ready',
   'none-for-agent', 'signed-out', 'service-unavailable', 'unreachable', 'membership-required', 'model-unavailable',
+  'conversion-add-provider-timeout', 'conversion-switch-provider-timeout', 'conversion-listen-timeout', 'conversion-start-failed',
+  'team-monthly-cap-reached', 'team-credits-exhausted', 'key-rejected', 'key-missing',
 ]);
 
 /** 读一格 `catalogError` / `guguReason`:null = 没有要说的;其余一定落在某个码上。 */
@@ -1063,21 +1195,34 @@ export type SessionpageSessionCreateRequest = {
   model?: string;
   /** 第一句话。空的不建 —— 一条没有开场白的会话建出来就是个空壳。 */
   prompt: string;
+  /**
+   * 发起方给第一句铸的 client message id:宿主以它收下首句(待发行、原生消息都是这个身份),
+   * 发起方画的乐观首句与落地那条从头到尾是同一个实体(#2296,桌面新建任务同一做法)。老宿主不认这一格。
+   */
+  initialMessageId?: string;
   /** 展示;不给 = 那台电脑按自己的「终端」开关定(开 → 编程,关 → 通用),这家不给那种就取它给的第一种。给了须在 `sessionViews` 里。 */
   sessionView?: SessionpageSessionView;
   /** 咕咕权限档;不给 = 这家的默认。须在该 harness 的 `permissionModes` 里。 */
   permissionMode?: SessionpagePermissionMode;
   /** 推理档 id,取自 `sessionCreateModels.efforts`;不给 = 引擎默认。 */
   effort?: string;
+  /** Native Fast intent; the host revalidates the target before creating. */
+  fastMode?: boolean;
   /** 生在哪个群里(群成员里「新建 Agent」):它的身份第一次建出来时进这个群,群规照常生效。老宿主不认这一格。 */
   chatId?: string;
   /**
-   * 派任务(gugu-dev#181):第一句由那台机器落成这个对话里的一张任务卡,agent 进群坐任务座位(与 `chatId` 同给)。
+   * 派任务(gugu-dev#181):第一句由那台机器落成这个对话里的一张 Agent 卡,agent 进群坐任务座位(与 `chatId` 同给)。
    * 老宿主不认这一格。
    */
   taskChatId?: string;
   /** 在项目的哪个文件夹里开工(那台机器上的绝对路径或 `~` 开头),须是这个项目的文件夹;不给 = 项目根目录。老宿主不认这一格。 */
   cwd?: string;
+  /**
+   * The first turn has files that go into the agent's DM folder, which exists only once the session does: the session is
+   * created with no first turn, and the caller sends it with their links (`sessionSend`, id `initialMessageId`). These
+   * are their names, the first turn's content until then (its title, `firstUtterance`).
+   */
+  fileNames?: string[];
 };
 
 /** 建成了：手机拿这两个 id 直接跳进新会话的时间线。 */
@@ -1096,6 +1241,8 @@ export type SessionpageSessionCreateResult = {
   startFailure?: string;
   /** 这条会话此刻的摘要(与 `sessionsList` 同一个投影,读数由这台机器写):发起方拿它直接画页头。老宿主不带这一格。 */
   session?: SessionpageSessionSummary;
+  /** A phone host's answer: its agent's chat with the owner (DM), where the person's files for the session go. */
+  chatId?: string;
 };
 
 /**
@@ -1116,7 +1263,6 @@ export type RemoteFailureKind =
   /** 选的展示 / 权限档这家不支持。 */
   | 'option-rejected'
   | 'folder-unavailable'
-  | 'attachment-missing'
   /** 问不到那台机器(离线、没回话)。 */
   | 'machine-unreachable'
   /** #6264 远程 SSH 的机器:要先在这台电脑上登录它(SSH 密码 / 口令 / 新主机指纹)。 */
@@ -1137,11 +1283,11 @@ const REMOTE_FAILURE_KIND_BY_CODE: Readonly<Record<string, RemoteFailureKind>> =
   project_not_found: 'folder-unavailable',
   project_open_failed: 'folder-unavailable',
   project_not_open: 'folder-unavailable',
-  attachment_missing: 'attachment-missing',
-  attachment_incomplete: 'attachment-missing',
-  invalid_attachment: 'attachment-missing',
+  folder_not_in_project: 'folder-unavailable',
   device_offline: 'machine-unreachable',
   timeout: 'machine-unreachable',
+  // The task-host client's own refusal while the directory says that machine is away (session-host-client `connect`).
+  unreachable: 'machine-unreachable',
   // #6264 远程 SSH 的设备连接(src/lib/sshLink.ts 的 SSH_LINK_ERROR_CODE)。
   ssh_unreachable: 'machine-unreachable',
   ssh_unmapped: 'machine-unreachable',
@@ -1167,9 +1313,20 @@ export type SessionpageSessionsListResult = {
  * `trim`:要「过长的工具内容裁掉」的那一份(`transport-trim`)。手机给;桌面不给,一个字都不裁 ——
  * 「桌面看完整」靠的就是这一格只由调用方决定。
  */
-export type SessionpageSessionSnapshotRequest = { conversationId: string; limit?: number; trim?: boolean };
-export type SessionpageSessionAfterRequest = { conversationId: string; cursor: RecordCursor; trim?: boolean };
-export type SessionpageSessionOlderRequest = { conversationId: string; beforeTurnId: string; limit?: number; trim?: boolean };
+/** How much of a page a reader asks for: whole, `lean` (no unshown tool output), or `'folded'` (transport-trim `@@@folded-form`). */
+export type LeanPage = boolean | 'folded';
+/**
+ * `lean`: the reader asks for pages in their folded form (transport-trim `@@@folded-form`; held items marked, read back
+ * whole with `held-turn`). Only with `trim`. A host that does not know it sends pages whole.
+ */
+export type SessionpageSessionSnapshotRequest = { conversationId: string; limit?: number; trim?: boolean; lean?: LeanPage };
+/** `lean`: as on a snapshot, for the snapshot a reset answer carries; batches go whole. A host that does not know it sends that snapshot whole. */
+export type SessionpageSessionAfterRequest = { conversationId: string; cursor: RecordCursor; trim?: boolean; terminalPatch?: boolean; lean?: LeanPage };
+/**
+ * `until`: read back as far as that turn (`SessionTimeline.getOlder`), cut to what one answer carries. A host that does
+ * not know it sends the page before `beforeTurnId`, so a reader asks again until it holds the turn.
+ */
+export type SessionpageSessionOlderRequest = { conversationId: string; beforeTurnId: string; limit?: number; trim?: boolean; lean?: LeanPage; until?: string };
 /**
  * 手机点开一张附件卡(#7193):agent 用 `session_open_in_tab` 打开给人看的那份文件,从那台机器上按块现读
  * (不经云,与时间线同一条线)。只读这条会话**真的打开过**的文件 —— 机器拿它自己的记录核对。
@@ -1180,26 +1337,19 @@ export type SessionpageOpenedFileChunk = { size: number; etag: string; data: str
 /** 手机一次看的文件最多这么大:附件卡指的是给人看的汇报、网页、文档,不是任意大文件。 */
 export const OPENED_FILE_MAX_BYTES = 20 * 1024 * 1024;
 
-/**
- * 手机取一张工具交回来的图。发给手机的那一份里图只有类型和字数(`imageRefs`,transport-trim),图本身等它滚进
- * 视口、那一轮展开了再按 (会话, 条目, 第几张) 来取。`itemId` 是时间线里工具条目的 id(工具组里的子调用也认)。
- */
-export type SessionpageSessionToolImageRequest = { conversationId: string; itemId: string; index: number };
-
-/**
- * 手机取一张工具交回来的图时,宿主答的上限(base64 字数)。超过就回 `too_large`,手机说「在桌面上看」。
- *
- * 依据:这一问走一问一答的设备 RPC(mobile/agent-watch/sessionpage-rpc.ts 的 `once`),回包是**一条**广播、不拆片,
- * 手机等 12 秒。一条广播的上限是库的 Realtime 单包上限 3000KB:共享测试库 2026-10-15 实测,单条 2.9M 字到、3.2M 字
- * 被拒。1M 字留出三倍余量;慢网(约 1 Mbps)上约 8 秒到齐,还在 12 秒里。app_check 交回的图最大约 0.5M 字(噪点页
- * 实测 512K/张)。手机手里有每张图的字数(`imageRefs`),超过的不去问。
- */
-export const TOOL_IMAGE_FETCH_LIMIT = 1_048_576;
 export type SessionpageSessionSubscribeRequest = {
   conversationId: string;
   subscriptionId: string;
   cursor: RecordCursor | null;
   trim?: boolean;
+  /**
+   * The reader merges terminals by id (`TimelineBatch.terminalIds`): batches then carry only the terminals that changed.
+   * Without it every batch carries the whole list, as hosts before it always did (a running command grows its output on
+   * every push, so the whole list is most of a push).
+   */
+  terminalPatch?: boolean;
+  /** As on `SessionpageSessionAfterRequest`: the snapshot of a reset push comes in that form; batches go whole. */
+  lean?: LeanPage;
 };
 
 /**
@@ -1215,7 +1365,14 @@ export type SessionpageSessionSendRequest = {
   text: string;
   /** Stable across reconnects and client restarts; the host's existing durable message router deduplicates it. */
   clientMessageId?: string;
-  attachments?: import('../acp/client').PromptAttachment[];
+  /** The person's explicit insert-now action; ordinary sends never set this. */
+  steerIfBusy?: true;
+  /** Existing runtime-store images, used only when replaying an edited turn. */
+  attachments?: import('../acp/models/attachments').PromptAttachment[];
+  /** Comments left on what the person was looking at (only to a host whose device row reports `task_annotations`). */
+  annotations?: import('../acp/models/turn-annotations').TurnAnnotation[];
+  /** The linked folder pictures' sizes, as the sender measured them (`PromptInput.pictureSizes`); an older host ignores it. */
+  pictureSizes?: import('../acp/models/prompt').PromptInput['pictureSizes'];
 };
 /** 端上对一条结算的回答(会话 id 与回答者由调用方补上)。 */
 export type SettlementResponse =
@@ -1224,9 +1381,14 @@ export type SettlementResponse =
    * without it is refused: nobody saw what it may do). Who gets its tools is the install's own rule (InstallGrant), never
    * carried with the answer.
    */
-  | { itemId: string; kind: 'permission' | 'question'; optionId: string; digest?: string }
+  | {
+      itemId: string; kind: 'permission' | 'question'; optionId: string; digest?: string;
+      /** Words sent with a denial (「拒绝并发送」): stored on the Settlement, then sent to the agent as the next message. */
+      note?: string;
+    }
   /** 终端选择器(结算带 `questions` 的提问):每题一个答案,题序与 `Settlement.questions` 一致。 */
   | { itemId: string; kind: 'question'; answers: readonly QuestionAnswer[] }
+  | { itemId: string; kind: 'question'; discuss: true }
   | { itemId: string; kind: 'question'; decline: true };
 
 export type SessionpageSessionRespondRequest = SettlementResponse & {
@@ -1259,6 +1421,12 @@ export type SessionpageSessionEvent = {
   result: TimelineAfterResult;
 };
 
+/** A subscription's record can no longer be followed: the subscription is over, with why. */
+export type SessionpageRecordStatusEvent = {
+  subscriptionId: string;
+  error: { code: string; message: string };
+};
+
 /**
  * 整台机器的会话列表推送(事件 `session-list:push`,topic = subscriptionId)。
  *
@@ -1287,14 +1455,6 @@ export type SessionpageQueueAction =
   | { kind: 'edit'; id: string; text: string; queueEdit?: { draftText: string; originalDraftText: string } | null }
   | { kind: 'delete'; id: string }
   | { kind: 'reorder'; ids: string[] }
-  | { kind: 'send-now'; id: string; steers: boolean };
+  /** Goes now: into the running turn where the agent takes it, else that turn stops first (the host decides). */
+  | { kind: 'send-now'; id: string };
 
-/** ACP clients read the same durable commits and live turn as the desktop task page. */
-export type NativeSessionRecord = {
-  latestStoredSeq: number;
-  hasNewer: boolean;
-  turns: TranscriptTurn[];
-  originTurnIds: string[];
-  nextCursor: number | null;
-  activeTurn: TranscriptTurn | null;
-};

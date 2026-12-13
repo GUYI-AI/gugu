@@ -1,57 +1,103 @@
 import { describe, expect, it } from 'vitest';
 import { AcpStartError } from '@renderer/lib/acp/acp-live-session';
-import { toLoadError } from './acp-load-error';
+import { pluginRegistry } from '@gugu/session-plugins/agents';
+import { enUSMessages, zhCNMessages } from '@renderer/localization/messages';
+import { reasonActions } from '../gugu-reason';
+import { initialAuthAction, toLoadError } from './acp-load-error';
 
-const spawnFailed = (cause: Record<string, unknown>) =>
-  new AcpStartError({ type: 'spawn_failed', cause } as never);
+function spawnFailed(data: Record<string, string>) {
+  return new AcpStartError({
+    type: 'spawn_failed',
+    cause: { name: 'Error', message: 'opencode acp: version', code: 'runtime-version-unsupported', data },
+  } as never);
+}
 
-/**
- * 10-07 资源库体检:Hermes 0.21.0 起聊天腿,界面只有一行被截断的英文。版本闸的两个数现在原样带过运行时
- * (`source.ts` 放在 spawn_failed 的 `cause.data`),这里把它们读成 `runtime_upgrade`。
- */
-describe('toLoadError — 版本低于下界', () => {
-  it('cause 带 runtime-version-unsupported 与两个数:runtime_upgrade', () => {
-    const error = toLoadError(spawnFailed({
-      name: 'Error',
-      message: 'hermes acp requires harness runtime 0.21.5 or newer; found 0.21.0',
-      code: 'runtime-version-unsupported',
-      data: { installedVersion: '0.21.0', supportedFloor: '0.21.5', executable: '/u/.local/bin/hermes' },
-    }));
-    expect(error).toMatchObject({ kind: 'runtime_upgrade', installedVersion: '0.21.0', supportedFloor: '0.21.5' });
-  });
-
-  it('同一个 code 但没带数(读不出版本):照旧是 generic,❌ 编一句「要升到几」', () => {
-    const error = toLoadError(spawnFailed({ name: 'Error', message: 'x', code: 'runtime-version-unsupported' }));
-    expect(error.kind).toBe('generic');
+describe('toLoadError — runtime version', () => {
+  it('a version below the floor carries both versions', () => {
+    const error = toLoadError(spawnFailed({ installedVersion: '1.17.0', supportedFloor: '1.18.0' }));
+    expect(error).toEqual({ kind: 'runtime_upgrade', message: expect.any(String), installedVersion: '1.17.0', supportedFloor: '1.18.0' });
   });
 });
 
-/**
- * 2026-10-27 owner 重启咕咕:开机时到 d22 的线换通道,在途的起会话被拒成 `Wire transport disconnected`,
- * 界面说成「引擎没能启动」。线断了的失败要按「线断了」认 —— 只认别的机器上的会话(本机会话没有那条线)。
- */
-describe('toLoadError — 到那台机器的线断了', () => {
-  const disconnected = Object.assign(new Error('Wire transport disconnected'), { name: 'WireError', code: 'DISCONNECTED' });
-
-  it('别的机器上的会话,wire 断开:connection_lost,带上是哪台机器', () => {
-    expect(toLoadError(disconnected, 'device-d22')).toEqual({
-      kind: 'connection_lost',
-      message: 'Wire transport disconnected',
-      deviceId: 'device-d22',
-    });
+describe('toLoadError — what the harness says a failure means', () => {
+  it('carries the explanation key and parameters off the failure data', () => {
+    const error = toLoadError(new AcpStartError({
+      type: 'initialize_failed',
+      cause: { name: 'Error', message: 'broken pipe', data: { exitCode: 1, explanation: { key: 'chat.opencodeDatabaseFrom2x' } } },
+    } as never));
+    expect(error).toMatchObject({ kind: 'generic', message: 'broken pipe', explanation: { key: 'chat.opencodeDatabaseFrom2x' } });
   });
 
-  it('那台机器此刻够不着(开线当场被拒,code unreachable):同样是 connection_lost', () => {
-    const unreachable = Object.assign(new Error('此刻连不上「d22」。'), { code: 'unreachable' });
-    expect(toLoadError(unreachable, 'device-d22').kind).toBe('connection_lost');
+  it('a model that cannot be applied keeps its explanation (Claude: the user allowlist excludes it)', () => {
+    const error = toLoadError(new AcpStartError({
+      type: 'set_config_failed',
+      cause: { name: 'Error', message: 'Invalid value', data: { explanation: { key: 'chat.modelExcludedByUserAllowlist', params: { setting: '~/.claude/settings.json availableModels' } } } },
+    } as never));
+    expect(error).toMatchObject({ kind: 'model_unavailable', explanation: { key: 'chat.modelExcludedByUserAllowlist', params: { setting: '~/.claude/settings.json availableModels' } } });
+  });
+});
+
+describe('toLoadError — structured harness resolution', () => {
+  const error = (message: string, code?: string) => new AcpStartError({
+    type: 'spawn_failed', cause: { name: 'Error', message, ...(code ? { code } : {}) },
+  } as never);
+
+  it.each([
+    ['harness-not-installed', 'harness_not_installed'],
+    ['harness-updating', 'harness_updating'],
+  ])('keeps %s when the diagnostic is translated or reworded', (code, kind) => {
+    const message = '启动器暂时不可用';
+    expect(toLoadError(error(message, code))).toEqual({ kind, message });
   });
 
-  it('本机会话:照旧 generic(没有那条线可等)', () => {
-    expect(toLoadError(disconnected).kind).toBe('generic');
+  it.each(['terminal not installed: an unrelated shell command failed', 'tool is updating: that was incidental'])(
+    'does not infer a repair from an unstructured diagnostic (%s)', message => {
+      expect(toLoadError(error(message))).toEqual({ kind: 'generic', message });
+    },
+  );
+});
+
+it.each([
+  ['key-missing', 'chat.recoveryOpenModelSettings'],
+  ['key-rejected', 'chat.openModelSettings'],
+] as const)('uses the existing model settings copy for %s', (reason, messageKey) => {
+  const openModelSettings = () => {};
+  for (const messages of [enUSMessages, zhCNMessages]) {
+    const actions = reasonActions(reason, { openModelSettings }, (key) => messages[key]);
+    expect(actions).toEqual([{ kind: 'model-settings', label: messages[messageKey], run: openModelSettings }]);
+  }
+});
+
+describe('initial ACP authentication — Q395 signed-out receipts', () => {
+  it('labels auth recovery as opening model settings without changing the key-edit action', () => {
+    expect(enUSMessages['chat.recoveryOpenModelSettings']).toBe('Open model settings');
+    expect(zhCNMessages['chat.recoveryOpenModelSettings']).toBe('打开模型设置');
+    expect(enUSMessages['chat.openModelSettings']).toBe('Change key in Settings');
+    expect(zhCNMessages['chat.openModelSettings']).toBe('去设置改 Key');
   });
 
-  it('别的 wire 错误(不是断开):照旧 generic', () => {
-    const timeout = Object.assign(new Error('Wire call timed out'), { name: 'WireError', code: 'TIMEOUT' });
-    expect(toLoadError(timeout, 'device-d22').kind).toBe('generic');
+  it.each([
+    ['qwen', 'Authentication required: Use /auth to sign in or configure a model first.'],
+    ['pi', 'Authentication required: Configure an API key or log in with an OAuth provider.'],
+  ])('%s uses the existing model-settings route without a preview flag', (providerId, message) => {
+    const rpc = { name: 'ProviderError', code: -32000, message };
+    const failure = toLoadError(new AcpStartError({ type: 'auth_required', cause: rpc }));
+    // An undeclared auth method supplies no runnable button to the panel.
+    expect(pluginRegistry.get(providerId)?.capabilities.auth).toEqual({ kind: 'none' });
+
+    expect(failure).toEqual({ kind: 'auth_required', message });
+    expect(initialAuthAction(failure, providerId, false)).toBe('model-settings');
+  });
+
+  it('keeps a real sign-in action and does not reinterpret revoked or unrelated failures', () => {
+    const good = { kind: 'auth_required', message: 'Authentication required' } as const;
+    const revoked = { ...good, signInReason: 'revoked' } as const;
+    expect(initialAuthAction(good, 'claude', true)).toBe('sign-in');
+    expect(initialAuthAction(good, 'pi', true)).toBe('sign-in');
+    expect(initialAuthAction(revoked, 'pi', false)).toBeNull();
+    expect(initialAuthAction(revoked, 'codex', true)).toBe('sign-in');
+    expect(initialAuthAction(good, 'dsh', false)).toBeNull();
+    expect(initialAuthAction(good, undefined, false)).toBeNull();
+    expect(initialAuthAction({ kind: 'generic', message: '-32603' }, 'pi', false)).toBeNull();
   });
 });

@@ -16,55 +16,59 @@ import { AgentSourceList, type SourceKind } from './AgentSourceList';
 import { resolveHarnessState } from './harness-state';
 import {
   describedInstallation,
-  isManagedInstallOption,
   isManualRef,
   liveRefFor,
   registryRows,
   toSelection,
 } from './installation-sources';
 import { AgentAdvancedSection } from './AgentAdvancedSection';
+import { RefreshFailed } from '@/components/ui/RefreshFailed';
 import { InstallationOverrideCard } from './InstallationOverrideCard';
-import { resolveManagedUpdate, resolveUpdateAction } from './update-action';
+import { canUninstallManagedSource, managedInstallOption, resolveManagedSourceUpdate } from './agent-source-actions';
+import { ManagedVersionsRow } from './ManagedVersionsRow';
+import { useLibraryHost } from '@renderer/features/library/library-host';
+import { SettingsRow } from '@/components/settings/SettingsPrimitives';
+import { Button } from '@renderer/lib/ui/button';
+import { useSessionMessages } from '@renderer/localization/use-session-messages';
+import { useAgentUninstallConfirmation } from './agent-uninstall-confirmation';
 
-export type InstallSectionProps = {
+export type AgentInstallationHeader = {
+  installed: boolean;
+  program: ReactNode;
+  advanced: ReactNode;
+  hasUpdate: boolean;
+  busy: boolean;
+  reset: (() => void) | undefined;
+  uninstall: (() => Promise<void>) | undefined;
+};
+
+type InstallSectionProps = {
   agentId: string;
   /** Full agent payload used to hydrate the hook before the first probe. */
   agentPayload: AgentPayload | undefined;
   /** Platform-specific install options from the agent payload. */
   installOptions: InstallOption[];
-  /** Link to installation documentation, null if not set. */
-  installDocs?: string | null;
-  /**
-   * 「账号」那一段。排在状态之后、高级之前 —— 装没装 → 登没登 → 高级,是用户要回答的顺序。
-   * 这一段自己画上边那条细线,没有账号行的家(它返回 null)就连线一起没有。
-   */
-  accountSlot?: ReactNode;
+  renderPage?: (installation: AgentInstallationHeader) => ReactNode;
+  manageOldVersions?: boolean;
 };
 
-/**
- * 面板里那张安装卡的接线(#6157)。
- *
- * ❌ 这里曾经是一台「选来源」的机器:来源下拉、副本列表、装法单选、下载源单选、`⋯` 菜单,
- * 加起来五个控件都在问用户同一类问题 ——「你要用哪一份 / 用什么方式 / 从哪儿下」。owner 拍板
- * 全部收掉:界面上一家只有一种状态、三个按钮,选源由主进程按测速自己决定。
- *
- * `selectedSource` 这份意向**留着**(账还需要它,持久化层与运行时都读它),但现在只有「高级」
- * 那两项改得动它:自定义可执行文件路径(path / cli)与手动指定下载源(registry)。
- */
+/** Owns the existing install/source mutations; presentation follows the approved settings rows. */
 export const InstallSection = observer(function InstallSection({
   agentId,
   agentPayload,
   installOptions,
-  installDocs,
-  accountSlot,
+  renderPage,
+  manageOldVersions = false,
 }: InstallSectionProps) {
+  const { translate } = useSessionMessages();
+  const { confirmation, requestUninstall } = useAgentUninstallConfirmation();
   const vm = useAgentInstallationStatus(agentId, agentPayload);
+  const host = useLibraryHost();
   const hasRegistryOptions = installOptions.some((option) => option.registry !== undefined);
   /**
-   * 各下载源的「最新版本」。这一趟请求**本来就要发**(高级那一项要把版本列出来),
-   * 主进程顺手给它们计时 —— 装的时候按「谁先正确答出来」选源(#6157 的自动选源)。
+   * 只展示各源版本和平台可用性。选源属于实际安装，不依赖设置页是否打开过。
    */
-  const sourceVersionsQuery = useInstallSourceVersions(agentId, hasRegistryOptions);
+  const sourceVersions = useInstallSourceVersions(agentId, hasRegistryOptions);
 
   const [selectedSource, setSelectedSource] = useState<SelectedSource>(() =>
     liveRefFor(vm.used, vm.installations),
@@ -125,29 +129,22 @@ export const InstallSection = observer(function InstallSection({
 
   /** 这一家**根本**有没有托管安装 —— 只认不装的那些家在 descriptor 上就没有装法(#6098)。 */
   const managedInstall = useMemo(
-    () =>
-      installOptions.find(
-        (o) =>
-          isManagedInstallOption(o) &&
-          (selectedSource.registry === undefined || o.registry === selectedSource.registry),
-      ) ?? installOptions.find(isManagedInstallOption),
+    () => managedInstallOption(installOptions, selectedSource.registry),
     [installOptions, selectedSource.registry],
   );
 
   const registries = useMemo(
-    () => registryRows(installOptions, sourceVersionsQuery.data, sourceVersionsQuery.isPending),
-    [installOptions, sourceVersionsQuery.data, sourceVersionsQuery.isPending],
+    () => registryRows(installOptions, sourceVersions.state === 'value' ? sourceVersions.value : undefined, sourceVersions.state === 'unknown'),
+    [installOptions, sourceVersions],
   );
 
   /** 状态判据与图标网格**同一个函数** —— ❌ 两处各算一遍就是 #6101 那格 bug 的形状。 */
+  const hasUpdate = !!describedInstall?.updateAvailable;
   const state = resolveHarnessState({
     reading: vm.data?.reading ?? agentPayload?.reading ?? 'not-detected',
     status: vm.status,
     busy: vm.isInstalling || vm.isUpdating,
-    // 另几条腿的程序有新版本也算(#6335)—— 顶上那一行与「更新」按钮说同一件事。
-    updateAvailable:
-      !!describedInstall?.updateAvailable ||
-      (vm.data?.programs ?? []).slice(1).some((program) => program.managedUpdateAvailable),
+    updateAvailable: hasUpdate,
   });
 
   const onInstall = () => {
@@ -174,36 +171,15 @@ export const InstallSection = observer(function InstallSection({
     setManualOpen(false);
   };
 
-  /**
-   * 点「自定义路径」那一行的「指定… / 修改」:只是把输入卡打开。
-   *
-   * ❌ 不在这一下改选中态:从前这里会先把选中态改成 `{kind:'path', path:''}`,于是还没填任何东西,
-   * 「在用」那一行就先跳了一下;点「取消」之后选中态也回不去。真正的切换发生在校验通过那一刻
-   * (`onOverrideResolved`)。预填值照旧来自已存的那一份(#6087)。
-   */
-  const openManual = () => setManualOpen(true);
-
-  /**
-   * 自定义可执行文件路径那张输入卡。
-   *
-   * 已经在用一个手动指定的目标时它常驻(不然用户没地方改它);点「高级」里那一项也能把它开出来。
-   * ❌ 判据不能写成「选中的那一份好不好使」—— 手动指定过一个能跑的目标之后再点它,
-   * 界面会一个像素都不变(owner 实遇,#6087)。
-   */
-  const manualSlot = manualOpen ? (
-    // 输入框里的点击 ❌ 不冒泡成「切到这一行」。
-    <div onClick={(e) => e.stopPropagation()}>
-      <InstallationOverrideCard
-        /* 换了一家 / 换了预填值就重新播种输入框 —— ❌ 不靠组件自己 `useState(initial)`:
-           那一份只在挂载时读一次,留在屏幕上的会是上一次的文字。 */
-        key={`${agentId}:${manualInitialValue}`}
-        vm={vm}
-        initialValue={manualInitialValue}
-        onResolved={onOverrideResolved}
-        onCancel={() => setManualOpen(false)}
-      />
-    </div>
-  ) : undefined;
+  const manualSlot = manualOpen && (
+    <InstallationOverrideCard
+      key={`${agentId}:${manualInitialValue}`}
+      vm={vm}
+      initialValue={manualInitialValue}
+      onResolved={onOverrideResolved}
+      onCancel={() => setManualOpen(false)}
+    />
+  );
 
   /** 手动指定下载源。undefined = 自动 —— 存下来的 `used` 里就不带 registry。 */
   const onRegistryChange = (registry: string | undefined) => {
@@ -235,7 +211,7 @@ export const InstallSection = observer(function InstallSection({
         ? 'managed'
         : 'local';
 
-  /** 点一行 = 切到那一份。下载源是另一件事,切换时原样带着(#4271)。 */
+  /** 可用的副本直接切换；未下载的托管副本走既有安装与选源流程。切换时保留下载源(#4271)。 */
   const onSelect = (kind: SourceKind) => {
     const reg = selectedSource.registry ? { registry: selectedSource.registry } : {};
     let ref: SelectedSource | null = null;
@@ -245,7 +221,11 @@ export const InstallSection = observer(function InstallSection({
       ref = localCopy.isActive
         ? { kind: 'auto', ...reg }
         : { kind: 'pinned', realpath: localCopy.realpath, ...reg };
-    } else if (kind === 'managed' && managedCopy) {
+    } else if (kind === 'managed') {
+      if (managedCopy?.status !== 'available') {
+        onInstall();
+        return;
+      }
       ref = { kind: 'method', method: managedCopy.provenance.kind as InstallMethod, ...reg };
     } else if (kind === 'custom' && customCopy?.pathEntry) {
       const value = customCopy.pathEntry;
@@ -260,76 +240,50 @@ export const InstallSection = observer(function InstallSection({
     void vm.setUsed(toSelection(ref, values));
   };
 
-  /** 咕咕那份的更新:解析得出原地升级的命令就原地升级,否则重装一份最新的。 */
-  const managedUpdateAction = resolveManagedUpdate({
-    updateAction: resolveUpdateAction(agentPayload, managedCopy, selectedSource.registry, agentId),
+  const update = resolveManagedSourceUpdate({
+    agent: agentPayload,
+    managedCopy,
     managedInstall,
     registry: selectedSource.registry,
   });
-  /**
-   * 另几条腿的程序(#6335)里,咕咕那一份有新版本的 —— 那是一次原地更新:主进程只动有新版本的那几个
-   * (`updatePartsFor`)。❌ 不走「装一份最新的」那一支:那会把主程序(400 MB)也重下一遍。
-   */
-  const companionUpdate = (vm.data?.programs ?? []).slice(1).some((program) => program.managedUpdateAvailable);
-  const onManagedUpdate =
-    managedCopy?.updateAvailable && managedUpdateAction
-      ? () => {
-          if (managedUpdateAction.kind === 'update') {
-            void vm.update(managedUpdateAction.method, managedUpdateAction.registry);
-          } else {
-            void vm.install(managedUpdateAction.method, managedUpdateAction.registry);
-          }
-        }
-      : managedCopy && companionUpdate && managedInstall
-        ? () => void vm.update(managedInstall.method, selectedSource.registry)
-        : undefined;
-
+  const install = managedInstall ? onInstall : undefined;
+  const upgrade = inUse === 'managed' && update
+    ? () => void (update.kind === 'update' ? vm.update : vm.install)(update.method, update.registry)
+    : inUse !== 'managed' && (describedInstall?.updateAvailable || update) ? install : undefined;
+  const installed = (vm.data?.reading ?? agentPayload?.reading ?? 'not-detected') !== 'not-detected';
+  const busy = vm.isInstalling || vm.isUpdating || vm.isUninstalling;
+  const uninstall = canUninstallManagedSource(agentPayload, managedCopy, state) ? vm.uninstall : undefined;
+  const program = <>
+    <AgentSourceList vm={vm} agent={agentPayload} active={describedInstall} inUse={inUse}
+      local={localCopy} managed={managedCopy} busy={busy} hasUpdate={hasUpdate || !!upgrade}
+      install={install} upgrade={upgrade} onSelect={onSelect} />
+    <RefreshFailed error={vm.statusFailure} onRetry={vm.refresh} />
+  </>;
   return (
-    <>
-      <AgentSourceList
-        vm={vm}
-        agentPayload={agentPayload}
-        inUse={inUse}
-        local={localCopy}
-        managed={managedCopy}
-        custom={customCopy}
-        canInstall={!!managedInstall}
-        canUninstall={canUninstall(agentPayload, managedCopy, state)}
-        installDocs={installDocs}
-        onSelect={onSelect}
-        onInstall={onInstall}
-        onUpdate={onManagedUpdate}
-        onOpenCustom={openManual}
-        customEditor={manualSlot}
-      />
-      {accountSlot}
-      <AgentAdvancedSection
-        agentId={agentId}
-        registries={registries}
-        registry={selectedSource.registry}
-        onRegistryChange={onRegistryChange}
-      />
-    </>
+    <AgentAdvancedSection agentId={agentId} registries={registries} registry={selectedSource.registry}
+      onRegistryChange={onRegistryChange} render={(advanced, reset) => renderPage ? renderPage({
+        installed, program, advanced, hasUpdate: hasUpdate || !!upgrade, busy, reset,
+        uninstall,
+      }) : <>
+        {program}
+        {advanced}
+        {reset && <Button size="sm" variant="ghost" disabled={busy} onClick={reset}>{translate('agentsPage.resetToDefaults')}</Button>}
+        {uninstall && <Button size="sm" variant="ghost" disabled={busy} onClick={() => requestUninstall(agentPayload?.name ?? agentId, uninstall)}>{translate('apps.uninstallAction')}</Button>}
+        {confirmation}
+      </>}>
+      {registries.length > 0 && <RefreshFailed reading={sourceVersions} />}
+      <SettingsRow title={translate('agentsPage.sourceCustom')} description={customCopy?.pathEntry}
+        control={<div className="flex gap-2">
+          {customCopy?.status === 'available' && inUse !== 'custom' && <Button variant="ghost" size="sm" disabled={busy} onClick={() => onSelect('custom')}>{translate('agentsPage.programSwitch')}</Button>}
+          <Button variant="outline" size="sm" data-testid="manual-override-open" disabled={busy} onClick={() => setManualOpen(true)}>
+            {translate(customCopy ? 'agentsPage.customEdit' : 'agentsPage.sourceSpecify')}
+          </Button>
+        </div>}>
+        {manualSlot}
+      </SettingsRow>
+      {manageOldVersions && (managedCopy?.provenance.kind === 'mise'
+        ? <ManagedVersionsRow agentId={agentId} name={agentPayload?.name ?? agentId} disabled={busy || host.remote?.online === false} />
+        : managedInstall && <SettingsRow title={translate('agentsPage.oldVersions')} description={translate('agentsPage.oldVersionsNoOld')} />)}
+    </AgentAdvancedSection>
   );
 });
-
-/**
- * 卸载只卸咕咕装的那一份(spec)。
- *
- * 选中的是用户自己的副本时这个按钮**不出现** —— 与其给一个按钮、让他点下去再被运行时拒掉,
- * 不如一开始就不摆。#4271 那次正是这道闸只写在注释里、没写进代码,于是咕咕跑 `brew uninstall`
- * 把用户亲手装的东西删了。
- */
-function canUninstall(
-  agentPayload: AgentPayload | undefined,
-  installation: Installation | undefined,
-  state: ReturnType<typeof resolveHarnessState>,
-): boolean {
-  const descriptor = agentPayload?.capabilities.hostDependency.uninstall;
-  if (!descriptor || descriptor.kind === 'none') return false;
-  if (state === 'installing') return false;
-  // 几个程序的家(#6335):合并读数在终端腿那个程序没装时是「未安装」,可聊天面板那个是咕咕装的 ——
-  // 卸载照样要给,不然用户得先装一个他不要的程序才卸得掉另一个。
-  if (state === 'not-installed' && !agentPayload?.programs) return false;
-  return installation?.provenance.ours === true;
-}

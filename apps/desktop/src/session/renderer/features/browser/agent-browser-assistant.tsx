@@ -1,7 +1,7 @@
 import { messageForUser } from '@/lib/userFacingError';
 import { observer } from 'mobx-react-lite';
 import { useState } from 'react';
-import { toast } from 'sonner';
+import { notify } from '@/lib/notices';
 import { Pause, Play } from '@/lib/icons';
 import { rpc } from '@renderer/lib/ipc';
 import { Button } from '@renderer/lib/ui/button';
@@ -10,7 +10,7 @@ import { log } from '@renderer/utils/logger';
 import type { BrowserSessionIdentity } from '@shared/browser';
 import { agentBrowserState } from './agent-browser-state';
 
-/** Conversation shortcuts, not browser run controls. A click never predicts the Agent's response. */
+/** Who holds the page, with a message shortcut to that Agent. Not a run control: a click never predicts the Agent's response. */
 export const AgentBrowserAssistant = observer(function AgentBrowserAssistant({
   owner,
   agentName,
@@ -34,7 +34,7 @@ export const AgentBrowserAssistant = observer(function AgentBrowserAssistant({
       if (result.status === 'outcome-unknown') throw new Error('message delivery is unknown');
     } catch (error) {
       log.error('[agent-browser-assistant] could not send a conversation shortcut', { sessionId: owner.sessionId, error });
-      toast.error(translate('browser.assistantMessageFailed'), { description: messageForUser(error) });
+      notify({ title: translate('browser.assistantMessageFailed'), description: messageForUser(error), tier: 'error' });
     } finally {
       setSending(false);
     }

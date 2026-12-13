@@ -1,18 +1,31 @@
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { page } from 'vitest/browser';
-import { BlockDropPreviewLayer, BlockGrip, ScreenFrame, screenDropHandlers, startSessionBlockDrag } from '@renderer/app/screen-frame';
-import { blockDropPreview, resolveBlockDrop, setBlockDropPreview } from '@renderer/app/screen-layout-actions';
+import { publishChatSummaries } from '@/lib/chatSummariesBridge';
+import { ScreenFrame, screenDropHandlers } from '@renderer/app/screen-frame';
+import { BlockFrame, blockReturnDropTarget } from '@renderer/app/block-grip';
+import { useBlockFrameGrip } from '@renderer/app/block-frame-context';
+import { blockDropPreview, navigateToGroupRoot, resolveBlockDrop, setBlockDropPreview } from '@renderer/app/screen-layout-actions';
 import { clearDraggedScreenContent, hasDraggedScreenContent, setDraggedScreenContent } from '@renderer/lib/drag-screen-content';
 import { shieldNativeDrags } from '@renderer/lib/drag-shield';
+import { DropHighlightLayer } from '@renderer/lib/drop-highlight';
 import { screenLayout } from '@renderer/app/screen-layout';
+import { groupParticipantPanes } from '@renderer/features/chats/group-participant-panes';
 import '@/styles/tokens.css';
 import '@renderer/index.css';
-import { drainTopicSplitRequest } from '@/lib/topicSplitRequest';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import { WorkspaceLayoutContextProvider } from '@renderer/lib/layout/layout-provider';
+import { unread } from '../../../../../../../tests/support/testHarness';
 
-// #7052 一屏几块:真组件(ScreenFrame + react-resizable-panels)、真几何。判据钉的是 2026-10-09 实机撞过的几件:
+/** A block's ⋮⋮ as its frame gives it (@@@block-frame). */
+function FrameGrip() {
+  return <>{useBlockFrameGrip()}</>;
+}
+function Grip(props: Omit<Parameters<typeof BlockFrame>[0], 'children'>) {
+  return <BlockFrame {...props}><FrameGrip /></BlockFrame>;
+}
+
+// #7052 一屏几块:真组件(ScreenFrame 的 TrackCut)、真几何。判据钉的是 2026-10-09 实机撞过的几件:
 //  · 块与块之间一根 1px 线,和会话列表右边那根同色(owner「怎么会没有任何分割线」→「这么粗的线…不能统一吗」);
 //  · 会话页是贴在块上的另一层,压在线两边:线两边那几 px 照样抓得到;
 //  · 一列塌成一块(占一块的 App 被收走)之后,剩下的块各得一半,❌ 新挂上的那块只拿到 1%(实测挤成 19px);
@@ -55,7 +68,7 @@ describe('一屏几块的骨架 (#7052)', () => {
     ['left', 0.3, 0.4], ['right', 0.7, 0.4], ['top', 0.4, 0.3], ['bottom', 0.6, 0.7],
   ] as const)('previews and splits a task dropped in the chat centre nearest its %s edge', async (edge, x, y) => {
     screenLayout.show({ kind: 'chat', chatId: 'chat-centre' });
-    root!.render(<WorkspaceLayoutContextProvider><ScreenFrame /><BlockDropPreviewLayer /></WorkspaceLayoutContextProvider>);
+    root!.render(<WorkspaceLayoutContextProvider><ScreenFrame /><DropHighlightLayer /></WorkspaceLayoutContextProvider>);
     await until('chat block rendered', () => blockWidths().length === 1);
     const blockId = screenLayout.order[0];
     const block = host!.querySelector<HTMLElement>('[data-screen-block]')!;
@@ -66,7 +79,12 @@ describe('一屏几块的骨架 (#7052)', () => {
     const event = { dataTransfer, target: block, clientX: rect.left + rect.width * x, clientY: rect.top + rect.height * y, preventDefault: vi.fn(), stopPropagation: vi.fn() };
     handlers.onDragOverCapture(event as never);
     expect(blockDropPreview.get()).toEqual({ blockId, edge });
-    await until('split preview rendered', () => document.querySelector(`[data-block-drop-preview="${edge}"]`) !== null);
+    // The shared drop highlight springs onto the half that edge splits off (@@@drop-highlight).
+    const half = { left: edge === 'right' ? rect.left + rect.width / 2 : rect.left, top: edge === 'bottom' ? rect.top + rect.height / 2 : rect.top, width: edge === 'left' || edge === 'right' ? rect.width / 2 : rect.width, height: edge === 'top' || edge === 'bottom' ? rect.height / 2 : rect.height };
+    await until('split preview on that half', () => {
+      const box = document.querySelector('[data-drop-highlight="shown"]')?.getBoundingClientRect();
+      return !!box && (['left', 'top', 'width', 'height'] as const).every((key) => Math.abs(box[key] - half[key]) < 1);
+    });
     handlers.onDropCapture(event as never);
     expect(screenLayout.order).toHaveLength(2);
     expect(screenLayout.blockOfSession('incoming')).toBeDefined();
@@ -94,25 +112,30 @@ describe('一屏几块的骨架 (#7052)', () => {
     composer.remove();
   });
 
-  it('opens a topic only after its source chat lands in a workspace split', async () => {
-    screenLayout.show(s('a'));
-    root!.render(<ScreenFrame />);
-    await until('one block', () => blockWidths().length === 1);
-    const rect = host!.querySelector('[data-screen-block]')!.getBoundingClientRect();
-    const dataTransfer = new DataTransfer();
-    setDraggedScreenContent(dataTransfer, { kind: 'chat', chatId: 'group', title: 'Topic', topic: { chatId: 'topic', name: 'Topic' } });
-    const handlers = screenDropHandlers(true);
-    const event = { dataTransfer, target: host, clientX: rect.left + 5, clientY: rect.top + rect.height / 2, preventDefault: vi.fn(), stopPropagation: vi.fn() };
+  it.each([true, false])('previews a mention on the composer when present (composer=%s)', async (hasComposer) => {
+    root!.render(<DropHighlightLayer />);
+    await nextFrames(2);
+    const sessionPage = document.createElement('div');
+    sessionPage.dataset.screenPage = 'mention:page';
+    const surface = document.createElement('div');
+    surface.dataset.sessionChatSurface = 'source';
+    surface.dataset.sessionChatSessionId = 'mention:session';
+    surface.style.cssText = 'position:absolute;left:40px;top:60px;width:300px;height:180px';
     const composer = document.createElement('div');
     composer.dataset.slot = 'composer-bar';
-    handlers.onDropCapture({ ...event, target: composer } as never);
-    expect(drainTopicSplitRequest('group')).toBeNull();
-    handlers.onDropCapture(event as never);
-    expect(screenLayout.order).toHaveLength(2);
-    expect(drainTopicSplitRequest('group')).toEqual({ chatId: 'topic', name: 'Topic', sourceChatId: 'group', focusComposer: true });
-    screenLayout.close(screenLayout.order.find((id) => screenLayout.blocks.get(id)?.kind === 'chat')!);
-    clearDraggedScreenContent();
+    composer.style.cssText = 'position:absolute;left:12px;bottom:8px;width:260px;height:40px';
+    if (hasComposer) surface.appendChild(composer);
+    sessionPage.appendChild(surface);
+    host!.appendChild(sessionPage);
+
+    setBlockDropPreview({ blockId: 'mention:page', mention: { sessionId: 'mention:session' } });
+    const target = (hasComposer ? composer : surface).getBoundingClientRect();
+    await until('highlight follows the mention target', () => {
+      const drawn = host!.querySelector('[data-drop-highlight="shown"]')?.getBoundingClientRect();
+      return !!drawn && (['left', 'top', 'width', 'height'] as const).every(key => Math.abs(drawn[key] - target[key]) < 1);
+    });
   });
+
 
   it('can move an existing block beside its neighbour using the space its old block releases', async () => {
     host!.style.width = '800px';
@@ -173,6 +196,256 @@ describe('一屏几块的骨架 (#7052)', () => {
     await nextFrames(10);
     // 不重挂时这里是 [979, 20]。
     expect(blockWidths().every((w) => Math.abs(w - 500) < 10), JSON.stringify(blockWidths())).toBe(true);
+  });
+
+  // 对话块的格子是壳画对话的落点(ChatSlotHost 的 portal):格子换了一个 div,整个对话跟着重建(落点、消息窗、每条 Markdown)。
+  it('分出一块、再收回,留下的对话块还是同一个格子', async () => {
+    screenLayout.show({ kind: 'chat', chatId: 'chat-stays' });
+    root!.render(<WorkspaceLayoutContextProvider><ScreenFrame /></WorkspaceLayoutContextProvider>);
+    await until('chat block rendered', () => blockWidths().length === 1);
+    // 对话格子(ChatSlot)在这一块的占位里:占位重挂,格子跟着换。
+    const blockId = screenLayout.order[0];
+    const slot = () => document.querySelector(`[data-screen-block="${blockId}"]`);
+    const original = slot();
+    expect(original).not.toBeNull();
+    // 存下来的是 screenLayout.snapshot(布局树和份额);份额只在人拖线时写(setSplitSizes),窗口宽窄夹出来的不写。
+    const saved = JSON.stringify(screenLayout.snapshot);
+
+    screenLayout.showBeside(s('b'));
+    await until('两块铺开', () => blockWidths().length === 2 && blockWidths().every((w) => w > 400));
+    expect(slot(), '1 → 2').toBe(original);
+    screenLayout.placeAt({ kind: 'session', projectId: 'p', sessionId: 'c' }, screenLayout.blockOfSession('b')!, 'right');
+    await until('三块铺开', () => blockWidths().length === 3);
+    expect(slot(), '2 → 3').toBe(original);
+    screenLayout.forgetSession('c');
+    await until('收成两块', () => blockWidths().length === 2);
+    expect(slot(), '3 → 2').toBe(original);
+    screenLayout.forgetSession('b');
+    await until('收成一块', () => blockWidths().length === 1);
+    await nextFrames(5);
+    expect(slot(), '2 → 1').toBe(original);
+    expect(blockWidths()).toEqual([1000]);
+    expect(JSON.stringify(screenLayout.snapshot), '1 → 2 → 1 存下来的一个字节不差').toBe(saved);
+  });
+
+  // A group already alone on its screen: its name in the inner sidebar, or 「新任务」 there, goes back to the group itself.
+  // That is the block on screen: a new block id would remount the conversation behind the folder card (every message
+  // row and image fetched and decoded again).
+  it('going back to a group that is already alone on screen keeps its block and the conversation slot in it', async () => {
+    screenLayout.show({ kind: 'chat', chatId: 'chat-root' });
+    root!.render(<WorkspaceLayoutContextProvider><ScreenFrame /></WorkspaceLayoutContextProvider>);
+    await until('chat block rendered', () => blockWidths().length === 1);
+    const blockId = screenLayout.order[0];
+    const original = document.querySelector(`[data-screen-block="${blockId}"]`);
+    expect(original).not.toBeNull();
+
+    navigateToGroupRoot('chat-root');
+    navigateToGroupRoot('chat-root');
+    await nextFrames(5);
+    expect(screenLayout.order).toEqual([blockId]);
+    expect(document.querySelector(`[data-screen-block="${blockId}"]`)).toBe(original);
+    expect(original!.isConnected).toBe(true);
+
+    // With something beside it, going back to the group still leaves it alone (the pair is put away).
+    screenLayout.showBeside(s('b'));
+    await until('两块铺开', () => blockWidths().length === 2);
+    navigateToGroupRoot('chat-root');
+    await until('one block again', () => blockWidths().length === 1);
+    expect(screenLayout.order.map((id) => screenLayout.blocks.get(id))).toEqual([{ kind: 'chat', chatId: 'chat-root' }]);
+  });
+
+  it.each(['topic', 'group'])('removes just the chosen %s from a topic and parent group split', async closed => {
+    publishChatSummaries([
+      { id: 'group', kind: 'group', name: 'Group', ...unread(0) },
+      { id: 'topic', kind: 'topic', source_chat_id: 'group', name: 'Topic', ...unread(0) },
+    ]);
+    onTestFinished(() => publishChatSummaries([]));
+    screenLayout.show({ kind: 'chat', chatId: 'topic' });
+    root!.render(<WorkspaceLayoutContextProvider><ScreenFrame /></WorkspaceLayoutContextProvider>);
+    screenLayout.showBeside({ kind: 'chat', chatId: 'group' });
+    await until('both conversations visible', () => blockWidths().length === 2);
+    const blockId = (chatId: string) => screenLayout.order.find(id => {
+      const block = screenLayout.blocks.get(id);
+      return block?.kind === 'chat' && block.chatId === chatId;
+    })!;
+    const button = (id: string) => document.querySelector<HTMLButtonElement>(
+      `[data-screen-block="${id}"] button:is([aria-label="取消并排"],[aria-label="Remove from split view"])`
+    );
+    const keep = blockId(closed === 'topic' ? 'group' : 'topic');
+    await until('a close action on each side', () => screenLayout.order.every(id => !!button(id)));
+    const closing = button(blockId(closed))!;
+    const grip = (id: string) => document.querySelector<HTMLElement>(`[data-screen-block="${id}"] [data-block-grip]`)!;
+    // The × and the ⋮⋮ are one frame: pointing at the × shows the grip too.
+    await page.elementLocator(button(keep)!).hover();
+    await until('the hovered close action reveals its own grip', () =>
+      getComputedStyle(grip(keep)).opacity === '1' && getComputedStyle(grip(blockId(closed))).opacity === '0'
+    );
+    const title = closing.closest('[data-screen-block]')!.querySelector<HTMLElement>('[data-chat-workspace-title]')!;
+    await page.elementLocator(title).hover();
+    await until('only the hovered header reveals its close action', () =>
+      getComputedStyle(closing).opacity === '1' && getComputedStyle(button(keep)!).opacity === '0'
+    );
+    await page.elementLocator(closing).click();
+    await until('the survivor fills the screen', () => screenLayout.order.length === 1 && !button(keep));
+    expect(screenLayout.order).toEqual([keep]);
+  });
+
+  // 只有一块时是「一格的组」,不重挂:从群里点 agent 的名字,参与者在右边分出一块,同一组从 1 格变 2 格
+  // (2026-10 曾在这一步整窗崩到 Something went wrong)。
+  it('从单块打开群参与者:不抛错,右边那块按记住的宽度;收回又占满', async () => {
+    const thrown: string[] = [];
+    const onError = (event: ErrorEvent) => thrown.push(event.message);
+    window.addEventListener('error', onError);
+    try {
+      groupParticipantPanes.useAccount('participant-from-sole');
+      const source = { kind: 'chat', chatId: 'group-sole' } as const;
+      screenLayout.show(source);
+      root!.render(<WorkspaceLayoutContextProvider><ScreenFrame /></WorkspaceLayoutContextProvider>);
+      await until('one block', () => blockWidths().length === 1);
+      const extent = host!.querySelector<HTMLElement>('[data-screen-block]')!.getBoundingClientRect().width;
+      expect(groupParticipantPanes.show('group-sole', source, { kind: 'session', ...s('agent') }, extent)).toBe(true);
+      await until('two blocks, or the throw', () => thrown.length > 0 || blockWidths().length === 2);
+      expect(thrown).toEqual([]);
+      await nextFrames(5);
+      expect(thrown).toEqual([]);
+      const right = Math.round(document.querySelector<HTMLElement>(`[data-screen-block="${screenLayout.blockOfSession('agent')}"]`)!.getBoundingClientRect().width);
+      expect(Math.abs(right - groupParticipantPanes.rightWidth), JSON.stringify(blockWidths())).toBeLessThan(3);
+      groupParticipantPanes.hide('group-sole');
+      await until('one block again', () => blockWidths().length === 1);
+      await nextFrames(5);
+      expect(thrown).toEqual([]);
+      expect(blockWidths()).toEqual([1000]);
+    } finally {
+      window.removeEventListener('error', onError);
+      groupParticipantPanes.useAccount(null);
+    }
+  });
+
+  // 一块也走分块那一套(一格的组):看上去、Tab 起来和直接摆一块一样 —— 占满、没有线、不多出一个能聚焦的东西。
+  it('只有一块:占满整屏,没有分界线,也不多出能 Tab 到的东西', async () => {
+    screenLayout.show({ kind: 'chat', chatId: 'chat-alone' });
+    root!.render(<WorkspaceLayoutContextProvider><ScreenFrame /></WorkspaceLayoutContextProvider>);
+    await until('chat block rendered', () => blockWidths().length === 1);
+    await nextFrames(3);
+    const block = host!.querySelector<HTMLElement>('[data-screen-block]')!.getBoundingClientRect();
+    const frame = host!.querySelector<HTMLElement>('[data-screen-frame]')!.getBoundingClientRect();
+    expect([block.left, block.top, block.width, block.height]).toEqual([frame.left, frame.top, frame.width, frame.height]);
+    expect(separator()).toBeNull();
+    const frameTargets = host!.querySelectorAll<HTMLElement>('[data-screen-frame] [tabindex]:not([data-screen-block] *)');
+    expect(Array.from(frameTargets).filter(el => el.tabIndex >= 0)).toHaveLength(0);
+    const pane = host!.querySelector<HTMLElement>('[data-screen-block]')!;
+    pane.focus();
+    expect(document.activeElement).toBe(pane);
+  });
+
+  it('只有一块时宽度一帧一帧地变(收侧栏、拖窗口):分块那一层一个属性都不写', async () => {
+    screenLayout.show({ kind: 'chat', chatId: 'chat-alone' });
+    root!.render(<WorkspaceLayoutContextProvider><ScreenFrame /></WorkspaceLayoutContextProvider>);
+    await until('chat block rendered', () => blockWidths().length === 1);
+    await nextFrames(3);
+    const frame = host!.querySelector<HTMLElement>('[data-screen-frame]')!;
+    const writes: string[] = [];
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        const target = record.target as Element;
+        if (target.closest('[data-screen-block]') && target.closest('[data-screen-block]') !== target) continue;
+        writes.push(`${target.tagName}.${record.attributeName ?? record.type}`);
+      }
+    });
+    observer.observe(frame, { attributes: true, childList: true, subtree: true });
+    for (let width = 1000; width >= 760; width -= 24) {
+      host!.style.width = `${width}px`;
+      await nextFrames(1);
+    }
+    await nextFrames(3);
+    observer.disconnect();
+    expect(blockWidths()).toEqual([760]);
+    expect(writes).toEqual([]);
+  });
+
+  // 开/收一块时这一刀按 node.sizes 摆,在画出来之前 —— 每一帧都量,❌ 有一帧新挂上的那块是 1%。
+  it('收起一块的那一帧起两块就各得一半,没有一帧是 1%', async () => {
+    screenLayout.show(s('a'));
+    screenLayout.showBeside(s('b'));
+    root!.render(<ScreenFrame />);
+    await until('两块铺开', () => blockWidths().length === 2 && blockWidths().every((w) => w > 400));
+    screenLayout.placeAt({ kind: 'session', projectId: 'p', sessionId: 'c' }, screenLayout.blockOfSession('b')!, 'bottom');
+    await until('三块铺开', () => blockWidths().length === 3);
+    await nextFrames(5);
+
+    const frames: number[][] = [];
+    let sampling = true;
+    const sample = () => { frames.push(blockWidths()); if (sampling) requestAnimationFrame(sample); };
+    requestAnimationFrame(sample);
+    screenLayout.forgetSession('c');
+    await until('收成两块', () => blockWidths().length === 2);
+    await nextFrames(10);
+    sampling = false;
+    const twoBlockFrames = frames.filter((widths) => widths.length === 2);
+    expect(twoBlockFrames.length).toBeGreaterThan(0);
+    expect(twoBlockFrames.filter((widths) => widths.some((w) => w < 400)), JSON.stringify(twoBlockFrames)).toEqual([]);
+  });
+
+  it('a | b turned into a over b (and back, and three): every block fills its new box, ❌ keeps the width it had beside the other', async () => {
+    screenLayout.show(s('a'));
+    screenLayout.showBeside(s('b'));
+    root!.render(<ScreenFrame />);
+    const boxes = () => [...document.querySelectorAll<HTMLElement>('[data-screen-block]')].map((el) => {
+      const rect = el.getBoundingClientRect();
+      return [Math.round(rect.width), Math.round(rect.height)];
+    });
+    // A slot in a row carries only a width, one in a column only a height (the cut's own axis): nothing the other wrote.
+    const strays = () => [...document.querySelectorAll<HTMLElement>('[data-screen-frame] [data-track-cut]')].flatMap((cut) => {
+      const across = cut.dataset.trackCut === 'x' ? 'height' : 'width';
+      return [...cut.querySelectorAll<HTMLElement>(':scope > [data-panel-slot]')].flatMap((place) =>
+        [place, place.firstElementChild!.firstElementChild as HTMLElement].filter((el) => el.style[across] !== '').map(() => place.dataset.panelSlot));
+    });
+    await until('side by side', boxes, (b) => b.length === 2 && b.every(([w, h]) => w < 520 && h === 500));
+    const a = screenLayout.blockOfSession('a')!;
+    screenLayout.placeAt({ kind: 'session', ...s('b') }, a, 'bottom');
+    await until('stacked, both the full width', boxes, (b) => b.length === 2 && b.every(([w, h]) => w === 1000 && h < 260));
+    expect(strays()).toEqual([]);
+    screenLayout.placeAt({ kind: 'session', ...s('b') }, a, 'right');
+    await until('side by side again, both the full height', boxes, (b) => b.length === 2 && b.every(([w, h]) => w < 520 && h === 500));
+    expect(strays()).toEqual([]);
+    screenLayout.placeAt({ kind: 'session', ...s('c') }, a, 'bottom');
+    await until('three blocks', boxes, (b) => b.length === 3);
+    await nextFrames(10);
+    expect(strays()).toEqual([]);
+  });
+
+  it('夹在两块中间新开一块,按 node.sizes 分', async () => {
+    screenLayout.show(s('a'));
+    screenLayout.showBeside(s('c'));
+    root!.render(<ScreenFrame />);
+    await until('两块铺开', () => blockWidths().length === 2 && blockWidths().every((w) => w > 400));
+    screenLayout.placeAt({ kind: 'session', projectId: 'p', sessionId: 'b' }, screenLayout.blockOfSession('a')!, 'right');
+    await until('三块铺开', () => blockWidths().length === 3);
+    await nextFrames(10);
+    const split = screenLayout.layout!;
+    expect(split.type).toBe('split');
+    const wanted = (split as Extract<typeof split, { type: 'split' }>).sizes.map((size) => Math.round(size * 10));
+    const widths = blockWidths();
+    expect(widths.map((w, i) => Math.abs(w - wanted[i]) < 10), `${widths} vs ${wanted}`).toEqual([true, true, true]);
+  });
+
+  it('窗口变窄,一块按最窄被夹住:不写回 node.sizes,也不来回打架', async () => {
+    screenLayout.show(s('a'));
+    screenLayout.showBeside(s('b'));
+    root!.render(<ScreenFrame />);
+    await until('两块铺开', () => blockWidths().length === 2 && blockWidths().every((w) => w > 400));
+    const splitId = screenLayout.layout!.type === 'split' ? screenLayout.layout!.id : '';
+    screenLayout.setSplitSizes(splitId, [75, 25]);
+    await until('按 75/25 摆好', () => Math.abs(blockWidths()[1] - 250) < 5);
+
+    host!.style.width = '600px'; // 25% = 150px,比一格最窄 220px 还窄:夹到 220
+    await nextFrames(5);
+    const clamped = blockWidths();
+    expect(clamped[1], JSON.stringify(clamped)).toBeGreaterThanOrEqual(219);
+    await nextFrames(20);
+    expect(blockWidths(), '夹住之后不再动').toEqual(clamped);
+    const split = screenLayout.layout!;
+    expect(split.type === 'split' && split.sizes, '夹住的不写回 node.sizes').toEqual([75, 25]);
   });
 
   it('拖到一块的边上 = 分出一块;正中不接;块放不下两半(一格最窄 220px)就不给落点', async () => {
@@ -250,9 +523,12 @@ describe('一屏几块的骨架 (#7052)', () => {
   // 拖 ⋮⋮ 也要开拖拽遮罩:它的 onDragStart 曾经 stopPropagation,React 19 把原生 dragstart 停在根容器上,document 上的
   // shieldNativeDrags 听不到 —— 拖着经过 HTML 预览时指针进了 iframe(复核 659bafb7f 在真 React 上量到)。真组件、真 React 根。
   it('拖 ⋮⋮ 时遮罩开、拖完关', async () => {
+    screenLayout.show(s('g'));
+    screenLayout.showBeside(s('h'));
+    const blockId = screenLayout.blockOfSession('g')!;
     const stop = shieldNativeDrags(document, hasDraggedScreenContent, () => {});
     try {
-      root!.render(<BlockGrip label="grip" onDragStart={(event) => startSessionBlockDrag(event, { projectId: 'p', sessionId: 'g', title: 'G' })} />);
+      root!.render(<Grip blockId={blockId} content={{ kind: 'session', ...s('g'), title: 'G' }} label="grip" />);
       await nextFrames(2);
       const grip = host!.querySelector<HTMLElement>('[data-block-grip]')!;
       const dataTransfer = new DataTransfer();
@@ -264,5 +540,101 @@ describe('一屏几块的骨架 (#7052)', () => {
       stop();
       clearDraggedScreenContent();
     }
+  });
+});
+
+describe('⋮⋮ 只在并排时有;拖走 = 取消并排', () => {
+  const grip = () => document.querySelector<HTMLElement>(`[data-block-grip]`);
+  const mount = async (blockId: () => string | undefined, sidebar = false) => {
+    root!.render(<>
+      <WorkspaceLayoutContextProvider><ScreenFrame /></WorkspaceLayoutContextProvider>
+      {sidebar ? <div data-test-inner-sidebar="" style={{ position: 'fixed', left: 0, top: 600, width: 200, height: 80 }} {...blockReturnDropTarget()} /> : null}
+      <div style={{ position: 'fixed', left: 0, top: 690 }}><Grip blockId={blockId() ?? null} content={{ kind: 'session', ...s('a'), title: 'A' }} label="grip" /></div>
+    </>);
+    await nextFrames(2);
+  };
+  const twoBlocks = async (sidebar = false) => {
+    screenLayout.show(s('a'));
+    screenLayout.showBeside(s('b'));
+    await mount(() => screenLayout.blockOfSession('a'), sidebar);
+    await until('two blocks drawn', () => blockWidths().length === 2);
+    return screenLayout.blockOfSession('a')!;
+  };
+
+  it('一块时没有,两块时每块都有', async () => {
+    screenLayout.show(s('a'));
+    await mount(() => screenLayout.blockOfSession('a'));
+    expect(grip()).toBeNull();
+    screenLayout.showBeside(s('b'));
+    await until('the grip appears once the screen is split', () => grip() !== null);
+    // 不在这屏上的(单独成窗的会话页 blockId null)也没有。
+    root!.render(<Grip blockId={null} content={{ kind: 'session', ...s('a'), title: 'A' }} label="grip" />);
+    await nextFrames(2);
+    expect(grip()).toBeNull();
+  });
+
+  const dropAt = (x: number, y: number, dataTransfer: DataTransfer) => {
+    const target = document.elementFromPoint(x, y)!;
+    const over = new DragEvent('dragover', { bubbles: true, cancelable: true, clientX: x, clientY: y, dataTransfer });
+    target.dispatchEvent(over);
+    target.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, clientX: x, clientY: y, dataTransfer }));
+    return over;
+  };
+
+  it('松在没人接的地方、指针离开了自己那块 = 这块从屏上拿走', async () => {
+    const blockId = await twoBlocks();
+    const dataTransfer = new DataTransfer();
+    grip()!.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer }));
+    const other = document.querySelector<HTMLElement>(`[data-screen-block]:not([data-screen-block="${blockId}"])`)!.getBoundingClientRect();
+    // 拖着 ⋮⋮ 整页都收,松手才一定有一次 drop(@@@grip-drop-vs-cancel)。
+    expect(dropAt(other.left + other.width / 2, other.top + other.height / 2, dataTransfer).defaultPrevented).toBe(true);
+    grip()?.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer }));
+    expect(screenLayout.blockOfSession('a')).toBeUndefined();
+    expect(screenLayout.order).toHaveLength(1);
+  });
+
+  it('松手时指针还在自己那块上 = 什么都不变', async () => {
+    const blockId = await twoBlocks();
+    const dataTransfer = new DataTransfer();
+    grip()!.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer }));
+    const own = document.querySelector<HTMLElement>(`[data-screen-block="${blockId}"]`)!.getBoundingClientRect();
+    dropAt(own.left + 20, own.top + 20, dataTransfer);
+    grip()!.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer }));
+    expect(screenLayout.order).toHaveLength(2);
+  });
+
+  it('按 Esc 取消拖拽(没有 drop,只有 dragend)= 什么都不变,哪怕指针已经在别的块上', async () => {
+    const blockId = await twoBlocks();
+    const dataTransfer = new DataTransfer();
+    grip()!.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer }));
+    const other = document.querySelector<HTMLElement>(`[data-screen-block]:not([data-screen-block="${blockId}"])`)!.getBoundingClientRect();
+    const x = other.left + other.width / 2;
+    const y = other.top + other.height / 2;
+    document.elementFromPoint(x, y)!.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, clientX: x, clientY: y, dataTransfer }));
+    grip()!.dispatchEvent(new DragEvent('dragend', { bubbles: true, clientX: x, clientY: y, dataTransfer }));
+    expect(screenLayout.order).toHaveLength(2);
+    expect(screenLayout.blockOfSession('a')).toBe(blockId);
+    // 取消之后整页不再替它收拖拽。
+    const later = new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() });
+    document.body.dispatchEvent(later);
+    expect(later.defaultPrevented).toBe(false);
+  });
+
+  it('拖回内层侧栏松手 = 这块从屏上拿走,侧栏里的行收不到这次拖放', async () => {
+    await twoBlocks(true);
+    const sidebar = document.querySelector<HTMLElement>('[data-test-inner-sidebar]')!;
+    const row = document.createElement('div');
+    const rowDrops = vi.fn();
+    row.addEventListener('drop', rowDrops);
+    sidebar.appendChild(row);
+    const dataTransfer = new DataTransfer();
+    grip()!.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer }));
+    const over = new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer });
+    row.dispatchEvent(over);
+    expect(over.defaultPrevented).toBe(true);
+    row.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
+    expect(rowDrops).not.toHaveBeenCalled();
+    expect(screenLayout.blockOfSession('a')).toBeUndefined();
+    grip()?.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer }));
   });
 });

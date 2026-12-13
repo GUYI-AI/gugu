@@ -1,76 +1,32 @@
-import { useContext, useEffect, useRef, useState } from 'react';
-import { observeAnimationViewport } from '@gugu/session-shared/animation-visibility';
-import { PageShownContext } from '@renderer/app/recent-session-pages';
-
-const FRAMES_1 = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
-const FRAMES_2 = [
-  '⠈',
-  '⠉',
-  '⠋',
-  '⠓',
-  '⠒',
-  '⠐',
-  '⠐',
-  '⠒',
-  '⠖',
-  '⠦',
-  '⠤',
-  '⠠',
-  '⠠',
-  '⠤',
-  '⠦',
-  '⠖',
-  '⠒',
-  '⠐',
-  '⠐',
-  '⠒',
-  '⠓',
-  '⠋',
-  '⠉',
-  '⠈',
-];
-
-/**
- * 停下来时画的那一帧(后台运行中 = 同一枚字形、动画停)。取两套帧里共有的 ⠋:
- * ❌ 停在「当前帧」—— 第二套会停在单点 ⠈ 上,读起来像一颗状态点,而会话页没有「完成点」(#6209)。
- */
-const CLI_SPINNER_PAUSED_FRAME = '⠋';
+import { useContext, useEffect, useRef } from 'react';
+import { stopAnimationsOffscreen } from '@gugu/session-shared/animation-visibility';
+import { SurfaceShownContext } from '@/lib/retainedSurface';
 
 /**
  * agent 在跑的那枚字形。字形本身不上色(前景墨色):「在跑」由它在转说出来(owner 2026-09-26 试玩后定,#6448)。
+ *
+ * 字形与节拍是全产品共用的那一枚(@gugu/session-shared/running-glyph.css:二十四态、125ms 一格、对齐文档时间轴),
+ * 转动全在 CSS 里 —— 合成器上的位移,主线程不逐帧换字、不重渲。
+ * 看不见就停:滚出视口、窗口不可见、所在页面没在显示时去掉动画(共用开关 data-animation-off);页签上被 × 盖住的那个由
+ * 页签自己暂停(tab-close-button)。
  */
-export function CLISpinner({
-  variant = '1',
-  animate = true,
-}: {
-  variant?: '1' | '2';
-  /** `false` = 同一枚字形静止(不起计时器)。 */
-  animate?: boolean;
-}) {
-  const [index, setIndex] = useState(0);
+export function CLISpinner({ className = 'text-foreground/60' }: { className?: string }) {
   const element = useRef<HTMLSpanElement>(null);
-  const shown = useContext(PageShownContext);
+  const shown = useContext(SurfaceShownContext);
 
+  // The same switch the transcript's glyph uses (stopAnimationsOffscreen), set on the element itself: a hidden window
+  // or a scrolled-away glyph loses its animation on the spot, not on the next render.
   useEffect(() => {
     const host = element.current;
-    if (!animate || !shown || !host) return;
-    const view: Window = host.ownerDocument.defaultView!;
-    let interval: number | undefined;
-    const stopViewport = observeAnimationViewport(host, (visible) => {
-      view.clearInterval(interval);
-      interval = undefined;
-      if (visible) {
-        interval = view.setInterval(() => {
-          setIndex((index) => (index + 1) % (variant === '1' ? FRAMES_1.length : FRAMES_2.length));
-        }, 80);
-      }
-    });
-    return () => { view.clearInterval(interval); stopViewport(); };
-  }, [variant, animate, shown]);
+    if (!host) return;
+    if (shown) return stopAnimationsOffscreen(host);
+    host.setAttribute('data-animation-off', '');
+    return () => host.removeAttribute('data-animation-off');
+  }, [shown]);
 
   return (
-    <span ref={element} className="text-foreground/60" data-animate={animate ? undefined : 'false'}>
-      {!animate ? CLI_SPINNER_PAUSED_FRAME : variant === '1' ? FRAMES_1[index] : FRAMES_2[index]}
+    <span ref={element} className={`gg-running-glyph ${className}`}>
+      <span className="gg-running-glyph__strip" aria-hidden="true" />
     </span>
   );
 }

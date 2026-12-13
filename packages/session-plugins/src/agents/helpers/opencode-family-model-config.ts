@@ -1,7 +1,16 @@
 import {
+  platformModelAcceptsImages,
   type ModelConfigDialect,
   type SessionModelCapability,
 } from '@gugu/session-core/agents/plugins';
+
+/**
+ * 配置里声明的模型,opencode 系按 `modalities.input` 定收不收图,缺省不收(把图换成「不支持图片输入」的报错文字)。
+ * 写了 `modalities` 就要连 text 一起写:缺的那一项按「不收」算。只给目录说收图的平台模型写,其余一个字不写。
+ */
+export function openCodeFamilyImageInput(model: SessionModelCapability, id: string): { modalities?: { input: string[]; output: string[] } } {
+  return platformModelAcceptsImages(model, id) ? { modalities: { input: ['text', 'image'], output: ['text'] } } : {};
+}
 
 /**
  * opencode 系（opencode 本体 + 它的品牌化 fork MiMo-Code）把「用哪个模型」写进配置文档的那段形状。
@@ -42,7 +51,7 @@ export interface OpenCodeFamilyModelSpec {
    * 值是 AI SDK 的 provider option,不是请求体字段:opencode 系把它交给 provider 包,由包自己
    * 翻成线上字段。两家都用 `reasoningEffort`(见 `OPENCODE_REASONING_VARIANTS` 的实测)。
    */
-  readonly reasoningVariants?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+  readonly reasoningVariants?: Readonly<Partial<Record<string, Readonly<Record<string, unknown>>>>>;
 }
 
 /**
@@ -104,6 +113,26 @@ export function openCodeFamilyReasoningEntry(
   return { ...declared, options: { ...payload } };
 }
 
+/**
+ * 一把 API Key 连接(#2507)写进来的 provider 块的 id。
+ *
+ * opencode 系自己的界面(模型选单的分组、底栏)显示 provider 的 `name` —— 那一格是连接的名字;id 不上屏,
+ * 只用来寻址(`<id>/<model>`)。所以 id 取一个固定值,❌ 拿连接名当 id:用户把连接叫成 `openai` / `deepseek`
+ * 这类 models.dev 里有的 id 时,同名块会与内置那家**合并**,内置模型也跟着被送到这把连接的地址。
+ */
+export const OPENCODE_FAMILY_CONNECTION_PROVIDER_ID = 'api-key-connection';
+
+/**
+ * 这份声明的 provider 块叫什么:连接 ⇒ 固定 id + 连接的名字;平台 ⇒ 调用方那组平台 id / 名字,原样(逐字节不变)。
+ * 两个写法(这里的物化、`opencode-family-platform-model.ts` 的进程配置)共用它,写出的块才同形。
+ */
+export function openCodeFamilyProvider(
+  model: SessionModelCapability,
+  platform: { id: string; name: string },
+): { id: string; name: string } {
+  return model.providerName ? { id: OPENCODE_FAMILY_CONNECTION_PROVIDER_ID, name: model.providerName } : platform;
+}
+
 export function openCodeFamilyModelConfig(
   spec: OpenCodeFamilyModelSpec,
   model: SessionModelCapability | null,
@@ -129,14 +158,16 @@ export function openCodeFamilyModelConfig(
         : {}),
     },
     ...openCodeFamilyReasoningEntry(spec, model.reasoningEffort),
+    ...openCodeFamilyImageInput(model, selectedModel),
   };
   // 模型的寻址方式是 `provider/model`，所以平台模型只有在同一份文档里连 provider 一起声明
   // 之后才选得中。两半都是会话级的，随进程消亡。
+  const provider = openCodeFamilyProvider(model, { id: spec.platformProviderId, name: spec.platformProviderName });
   return {
     provider: {
-      [spec.platformProviderId]: {
+      [provider.id]: {
         npm: '@ai-sdk/openai-compatible',
-        name: spec.platformProviderName,
+        name: provider.name,
         options: {
           baseURL: model.platformProvider.baseUrl,
           apiKey: model.platformProvider.apiKey,
@@ -144,6 +175,6 @@ export function openCodeFamilyModelConfig(
         models: { [selectedModel]: modelEntry },
       },
     },
-    model: `${spec.platformProviderId}/${selectedModel}`,
+    model: `${provider.id}/${selectedModel}`,
   };
 }

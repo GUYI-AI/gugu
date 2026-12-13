@@ -8,11 +8,9 @@
 //    (directToolsUnavailableText)—— 终端画面与网页流量 ❌ 塞进云端消息通道(owner:❌ 走消息额度)。
 //  · 侧边聊天:它在本机分叉一条会话,别的机器上的会话分不出来 —— 这一轮不变(不在远端清单里)。
 import type { RemoteHostDevice } from '@/session/shared/remote-hosts';
-import { formatAgo, type Translate } from '../connection-status';
-import { remoteErrorCode } from '../remote-failure-copy';
 import type { SessionMessageKey } from '@renderer/localization/messages';
 
-export type RemoteWorkspaceTool = 'review' | 'terminal' | 'browser' | 'ports' | 'files';
+type RemoteWorkspaceTool = 'review' | 'terminal' | 'browser' | 'ports' | 'files';
 
 /**
  * 与本机工作区清单同序(getSessionWorkspaceActionOrder 去掉侧边聊天);「端口」照 VS Code 放在浏览器旁边
@@ -50,62 +48,16 @@ export function directToolsUnavailableText(
       return translate('remoteWorkspace.tunnel.visitorFailed');
     case 'sshFailed':
       return translate('remoteWorkspace.tunnel.sshFailed');
+    case 'linkRefused':
+      return translate('remoteWorkspace.tunnel.linkRefused');
     case 'local':
       return translate('remoteWorkspace.tunnel.local');
+    case 'frpcBlocked':
+      return translate('remoteWorkspace.tunnel.frpcBlocked');
     case 'unreachable':
       return translate('remoteWorkspace.tunnel.unreachable');
     default:
       return translate(device?.cloudComputer ? 'remoteWorkspace.cloudComputerGeneralOnly' : 'remoteWorkspace.directOnly');
-  }
-}
-
-/** 这一格此刻够不够得着:机器离线时文件 / 审阅照样列着,只是说「离线,上次在线 X」(❌ 从清单里消失)。 */
-export type RemoteToolReach = { ok: true } | { ok: false; label: string };
-
-export function remoteToolReach(
-  device: Pick<RemoteHostDevice, 'isOnline' | 'lastSeenAt' | 'label' | 'cloudComputer'> | null,
-  now: number,
-  translate: Translate
-): RemoteToolReach {
-  if (!device) return { ok: false, label: translate('remoteWorkspace.machineGone') };
-  if (device.isOnline) return { ok: true };
-  // #7199 云电脑没醒着:打开它上面的会话就在叫醒它,说「正在唤醒」,❌ 说离线。
-  if (device.cloudComputer === 'asleep' || device.cloudComputer === 'waking') {
-    return { ok: false, label: translate('remoteHost.condition.waking', { device: device.label }) };
-  }
-  const ago = formatAgo(device.lastSeenAt, now, translate);
-  return {
-    ok: false,
-    label: ago
-      ? translate('remoteHost.condition.offline', { device: device.label, ago })
-      : translate('remoteHost.condition.offlineNever', { device: device.label }),
-  };
-}
-
-/**
- * 问那台机器失败时,文件树 / 编辑器 / 审阅里那一句。原因码只进悬停与日志,❌ 进这句话。
- * 超时(传输层,没有业务码)当成「那台机器没应答」。
- */
-export function remoteWorkspaceFailure(error: unknown, device: string, translate: Translate): string {
-  const code = remoteErrorCode(error);
-  switch (code) {
-    case 'unknown_method':
-      return translate('remoteWorkspace.serverTooOld', { device });
-    case 'session_not_found':
-      return translate('remoteHost.condition.sessionGone', { device });
-    case 'not_found':
-      return translate('task.fileNotFound');
-    case 'not_a_directory':
-    case 'not_a_file':
-      return translate('remoteWorkspace.notAFile');
-    case 'permission_denied':
-      return translate('remoteWorkspace.permissionDenied', { device });
-    case 'outside_workspace':
-      return translate('remoteWorkspace.outsideWorkspace');
-    case null:
-      return translate('remoteWorkspace.noAnswer', { device });
-    default:
-      return translate('remoteWorkspace.failed', { device });
   }
 }
 

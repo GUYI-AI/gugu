@@ -1,4 +1,6 @@
-import { execFile } from 'node:child_process';
+import { DOWNLOAD_RETRY, withNpmRegistryFallback } from '../../../../../foundation/registry-download';
+import { egress } from '@gugu/core/shared/egress'
+import { execFile } from '@gugu/core/local/childProcess';
 import { createHash } from 'node:crypto';
 import { createWriteStream, existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
@@ -9,14 +11,17 @@ import { promisify } from 'node:util';
 import type { IntegrationCliTool } from '@gugu/session-plugins/integrations';
 import JSZip from 'jszip';
 import { log } from '@main/lib/logger';
-import { resolvesInside } from '../../extensions/path-containment';
+import { resolvesInside } from '@shared/extensions/path-containment';
 import { cliToolsRoot } from './cli-paths';
 import { preinstalledCliDirectory, preinstalledCliVersions } from './cli-preinstalled';
 import { DWS_LINUX_PRODUCT, installManagedProduct, managedProductRoot } from './cli-managed-products';
-import { FEISHU_BINARY_SHA256, FEISHU_CLI_VERSION, FEISHU_SKILLS_COMMIT, feishuArchiveName } from './feishu-cli';
+import { FEISHU_SKILLS_COMMIT, feishuArchiveName } from './feishu-cli';
+import { downloadFeishuBinary } from './feishu-download';
 import { TMEET_BINARY, TMEET_SKILLS_COMMIT } from './tmeet-cli';
 import {
   cliToolRecipe,
+  cliBinaryName,
+  assertCliToolSupported,
   currentCliPlatform,
   WECOM_SKILLS_COMMIT,
   type CliPackage,
@@ -42,7 +47,6 @@ export type InstalledCliTool = {
   homeDir: string;
 };
 
-const NPM_REGISTRIES = ['https://registry.npmmirror.com', 'https://registry.npmjs.org'];
 export type CliInstallProgress = { phase: 'download' | 'install'; receivedBytes: number; totalBytes?: number; file?: string };
 type ReportProgress = (progress: CliInstallProgress) => void;
 const installProgress = new Map<IntegrationCliTool, CliInstallProgress>();
@@ -51,7 +55,7 @@ export function cliInstallProgress(tool: IntegrationCliTool): CliInstallProgress
 }
 
 /** 这个工具的登录态目录(断开 = 删掉它)。 */
-export function cliToolHome(tool: IntegrationCliTool, guguHome?: string): string {
+function cliToolHome(tool: IntegrationCliTool, guguHome?: string): string {
   return path.join(cliToolsRoot(guguHome), tool, 'home');
 }
 
@@ -62,7 +66,7 @@ export function installedCliTool(tool: IntegrationCliTool, guguHome?: string): I
   return {
     tool,
     version: recipe.version,
-    binPath: path.join(dir, 'bin', recipe.bin),
+    binPath: path.join(dir, 'bin', cliBinaryName(recipe.bin)),
     skillsDir: path.join(dir, 'skills'),
     homeDir: cliToolHome(tool, guguHome),
   };
@@ -70,7 +74,8 @@ export function installedCliTool(tool: IntegrationCliTool, guguHome?: string): I
 
 /** 装完整了没有(`.complete` 是最后一步才写的)。 */
 export function isCliToolInstalled(tool: IntegrationCliTool, guguHome?: string): boolean {
-  return existsSync(path.join(path.dirname(installedCliTool(tool, guguHome).binPath), '..', '.complete'));
+  const installed = installedCliTool(tool, guguHome);
+  return existsSync(installed.binPath) && existsSync(path.join(path.dirname(installed.binPath), '..', '.complete'));
 }
 
 const installs = new Map<IntegrationCliTool, Promise<InstalledCliTool>>();
@@ -82,6 +87,7 @@ export function isCliToolInstalling(tool: IntegrationCliTool): boolean {
 
 /** 装好(已装就直接给);同一个工具同时只装一份。 */
 export function ensureCliTool(tool: IntegrationCliTool): Promise<InstalledCliTool> {
+  try { assertCliToolSupported(tool); } catch (error) { return Promise.reject(error); }
   if (isCliToolInstalled(tool)) return Promise.resolve(installedCliTool(tool));
   let pending = installs.get(tool);
   if (!pending) {
@@ -120,15 +126,15 @@ async function install(tool: IntegrationCliTool): Promise<InstalledCliTool> {
       } else if (tool === 'dws') {
         await installDws(packageDir, platform, staging);
       } else if (tool === 'tmeet') {
-        await fs.copyFile(path.join(packageDir, 'dist', TMEET_BINARY[platform]), path.join(staging, 'bin', recipe.bin));
+        await fs.copyFile(path.join(packageDir, 'dist', TMEET_BINARY[platform]), path.join(staging, 'bin', cliBinaryName(recipe.bin)));
         await installTmeetSkills(staging, report);
       } else {
-        await fs.copyFile(path.join(packageDir, 'bin', recipe.bin), path.join(staging, 'bin', recipe.bin));
+        await fs.copyFile(path.join(packageDir, 'bin', cliBinaryName(recipe.bin)), path.join(staging, 'bin', cliBinaryName(recipe.bin)));
         await installWecomSkills(path.join(staging, 'skills'), path.join(staging, 'download'), report);
       }
     }
     report({ phase: 'install', receivedBytes: 0 });
-    await fs.chmod(path.join(staging, 'bin', recipe.bin), 0o755);
+    await fs.chmod(path.join(staging, 'bin', cliBinaryName(recipe.bin)), 0o755);
     await fs.rm(path.join(staging, 'download'), { recursive: true, force: true });
     await fs.writeFile(path.join(staging, '.complete'), `${recipe.version}\n`);
     await fs.rm(dir, { recursive: true, force: true });
@@ -146,11 +152,7 @@ async function install(tool: IntegrationCliTool): Promise<InstalledCliTool> {
 async function installFeishu(platform: CliPlatform, staging: string, report: ReportProgress): Promise<void> {
   const archiveName = feishuArchiveName(platform);
   const archive = path.join(staging, 'download', archiveName);
-  const digest = await downloadTo(
-    `https://github.com/larksuite/cli/releases/download/v${FEISHU_CLI_VERSION}/${archiveName}`,
-    archive, 'sha256', 'hex', report
-  );
-  if (digest !== FEISHU_BINARY_SHA256[platform]) throw new Error(`${archiveName} integrity mismatch`);
+  await downloadFeishuBinary(platform, (url) => downloadTo(url, archive, 'sha256', 'hex', report));
   await execFileAsync('tar', ['-xzf', archive, '-C', path.join(staging, 'bin'), 'lark-cli']);
   const sourceArchive = path.join(staging, 'download', 'source.tgz');
   await downloadTo(`https://codeload.github.com/larksuite/cli/tar.gz/${FEISHU_SKILLS_COMMIT}`, sourceArchive, 'sha256', 'hex', report);
@@ -168,32 +170,26 @@ async function installFeishu(platform: CliPlatform, staging: string, report: Rep
 /** 下载一个 npm 包、按钉住的 integrity 核过、解开;返回解出来的 `package/` 目录。 */
 async function downloadNpmPackage(pkg: CliPackage, workDir: string, report: ReportProgress, stallMs = CLI_DOWNLOAD_STALL_MS): Promise<string> {
   await fs.mkdir(workDir, { recursive: true });
-  const failures: string[] = [];
-  for (const registry of NPM_REGISTRIES) {
-    try {
-      const metadataUrl = `${registry}/${encodeURIComponent(pkg.name).replace(/^%40/, '@')}/${pkg.version}`;
-      const metadata = (await fetchJson(metadataUrl, stallMs)) as {
-        dist?: { tarball?: unknown };
-      };
-      const tarball = metadata.dist?.tarball;
-      if (typeof tarball !== 'string') throw new Error(`${metadataUrl} has no tarball`);
-      const archive = path.join(workDir, 'package.tgz');
-      const digest = await downloadTo(tarball, archive, 'sha512', 'base64', report, { stallMs });
-      if (`sha512-${digest}` !== pkg.integrity) {
-        throw new Error(`${tarball} is not the ${pkg.name}@${pkg.version} gugu expects (integrity mismatch)`);
-      }
-      await execFileAsync('tar', ['-xzf', archive, '-C', workDir]);
-      await fs.rm(archive, { force: true });
-      return path.join(workDir, 'package');
-    } catch (error) {
-      failures.push(`${registry}: ${(error as Error).message}`);
+  return withNpmRegistryFallback(`${pkg.name}@${pkg.version}`, async (registry) => {
+    const metadataUrl = `${registry}/${encodeURIComponent(pkg.name).replace(/^%40/, '@')}/${pkg.version}`;
+    const metadata = (await fetchJson(metadataUrl, stallMs)) as {
+      dist?: { tarball?: unknown };
+    };
+    const tarball = metadata.dist?.tarball;
+    if (typeof tarball !== 'string') throw new Error(`${metadataUrl} has no tarball`);
+    const archive = path.join(workDir, 'package.tgz');
+    const digest = await downloadTo(tarball, archive, 'sha512', 'base64', report, { stallMs });
+    if (`sha512-${digest}` !== pkg.integrity) {
+      throw new Error(`${tarball} is not the ${pkg.name}@${pkg.version} gugu expects (integrity mismatch)`);
     }
-  }
-  throw new Error(`Could not download ${pkg.name}@${pkg.version}. ${failures.join('; ')}`);
+    await execFileAsync('tar', ['-xzf', archive, '-C', workDir]);
+    await fs.rm(archive, { force: true });
+    return path.join(workDir, 'package');
+  });
 }
 
 /** 多久没收到新字节就算卡住。只按这个判、❌ 按总时长判:国内云上拉 GitHub 只有几十 KB/s,十几 MB 要下十来分钟,得让它下完。 */
-export const CLI_DOWNLOAD_STALL_MS = 60_000;
+const CLI_DOWNLOAD_STALL_MS = 60_000;
 
 class DownloadStalledError extends Error {
   constructor(file: string, stallMs: number) {
@@ -215,7 +211,7 @@ function stallWatch(file: string, stallMs: number) {
 }
 
 async function fetchOk(url: string, signal: AbortSignal, headers?: Record<string, string>): Promise<Response> {
-  const response = await fetch(url, { signal, ...(headers ? { headers } : {}) });
+  const response = await egress.fetch(url, { signal, ...(headers ? { headers } : {}) });
   if (!response.ok || !response.body) throw new DownloadHttpError(url, response.status);
   return response;
 }
@@ -242,9 +238,6 @@ async function installTmeetSkills(staging: string, report: ReportProgress): Prom
   await fs.cp(skill, path.join(staging, 'skills', 'tmeet-skill'), { recursive: true });
 }
 
-/** 中途断了(对端关连接、卡住、5xx)最多下几次。国内云上慢链路一下十来分钟,中途断一次很常见。 */
-export const CLI_DOWNLOAD_ATTEMPTS = 4;
-
 class DownloadHttpError extends Error {
   constructor(url: string, readonly status: number) {
     super(`${url} answered ${status}`);
@@ -257,25 +250,22 @@ function retriesDownload(error: unknown): boolean {
   return !(error instanceof DownloadHttpError && error.status >= 400 && error.status < 500 && error.status !== 429);
 }
 
-export interface DownloadOptions {
+interface DownloadOptions {
   /** 多久没进新字节算卡住。 */
   stallMs?: number;
-  attempts?: number;
-  /** 第 n 次重下前等 `retryDelayMs * n`。 */
-  retryDelayMs?: number;
 }
 
 /**
  * 边下边算摘要;返回摘要(按 `encoding`)。`stallMs` 没进新字节就以「卡住」失败,慢但在动的下载照样下完。
  * 中途断了就再下:服务器认 Range 就从断处接着下(❌ 十几 MB 从头再等十分钟),不认就从头。
  */
-export async function downloadTo(
+async function downloadTo(
   url: string,
   file: string,
   algorithm: 'sha256' | 'sha512',
   encoding: 'hex' | 'base64',
   report: ReportProgress,
-  { stallMs = CLI_DOWNLOAD_STALL_MS, attempts = CLI_DOWNLOAD_ATTEMPTS, retryDelayMs = 2_000 }: DownloadOptions = {},
+  { stallMs = CLI_DOWNLOAD_STALL_MS }: DownloadOptions = {},
 ): Promise<string> {
   const fileName = path.basename(new URL(url).pathname);
   let resumable = false;
@@ -285,15 +275,16 @@ export async function downloadTo(
     try {
       return await downloadWatched(url, file, algorithm, encoding, report, watch, offset, (value) => (resumable = value));
     } catch (thrown) {
-      const error = watch.signal.aborted ? watch.signal.reason : thrown;
-      if (attempt >= attempts || !retriesDownload(error)) throw error;
+      const error: unknown = watch.signal.aborted ? watch.signal.reason : thrown;
+      if (attempt > DOWNLOAD_RETRY.retries || !retriesDownload(error)) throw error;
       log.warn('Connector tool download broke off; downloading again', {
         file: fileName,
         attempt,
         resumeFrom: resumable ? await fs.stat(file).then((stat) => stat.size, () => 0) : 0,
         error,
       });
-      await new Promise((resolve) => setTimeout(resolve, retryDelayMs * attempt));
+      const delay = Math.min(DOWNLOAD_RETRY.minTimeout * DOWNLOAD_RETRY.factor ** (attempt - 1), DOWNLOAD_RETRY.maxTimeout);
+      await new Promise((resolve) => setTimeout(resolve, delay));
     } finally {
       watch.stop();
     }
@@ -350,7 +341,7 @@ async function sha256File(file: string): Promise<string> {
 async function installDws(packageDir: string, platform: CliPlatform, staging: string): Promise<void> {
   const assets = path.join(packageDir, 'assets');
   const [os, arch] = platform.split('-') as [string, string];
-  const archiveName = `dws-${os}-${arch === 'x64' ? 'amd64' : arch}.tar.gz`;
+  const archiveName = platform === 'win32-x64' ? 'dws-windows-amd64.zip' : `dws-${os}-${arch === 'x64' ? 'amd64' : arch}.tar.gz`;
   const checksums = await fs.readFile(path.join(assets, 'checksums.txt'), 'utf8');
   const expected = checksums
     .split('\n')
@@ -359,8 +350,14 @@ async function installDws(packageDir: string, platform: CliPlatform, staging: st
   if (!expected) throw new Error(`dws checksums.txt does not list ${archiveName}`);
   const archive = path.join(assets, archiveName);
   if ((await sha256File(archive)) !== expected) throw new Error(`${archiveName} does not match dws checksums.txt`);
-  await execFileAsync('tar', ['-xzf', archive, '-C', path.join(staging, 'bin')]);
-  if (!existsSync(path.join(staging, 'bin', 'dws'))) throw new Error(`${archiveName} has no dws program`);
+  if (platform === 'win32-x64') {
+    const binary = (await JSZip.loadAsync(await fs.readFile(archive))).file('dws.exe');
+    if (!binary) throw new Error(`${archiveName} 没有 dws.exe 程序。`);
+    await fs.writeFile(path.join(staging, 'bin', 'dws.exe'), await binary.async('nodebuffer'));
+  } else {
+    await execFileAsync('tar', ['-xzf', archive, '-C', path.join(staging, 'bin')]);
+  }
+  if (!existsSync(path.join(staging, 'bin', cliBinaryName('dws')))) throw new Error(`${archiveName} 没有 dws 程序。`);
 
   // 只要单技能那一套(`mono/`,一个 `dws` skill + 它的参考文档),不要按产品拆开的几十个。
   const zip = await JSZip.loadAsync(await fs.readFile(path.join(assets, 'dws-skills.zip')));

@@ -18,6 +18,10 @@ function colourCount(result: HighlightResult | null): number {
 describe('resolveAlias', () => {
   it('maps common fence tags to a grammar id', () => {
     expect(resolveAlias('ts')).toBe('typescript')
+    expect(resolveAlias('mts')).toBe('typescript')
+    expect(resolveAlias('cts')).toBe('typescript')
+    expect(resolveAlias('mjs')).toBe('javascript')
+    expect(resolveAlias('cjs')).toBe('javascript')
     expect(resolveAlias('tsx')).toBe('tsx')
     expect(resolveAlias('rs')).toBe('rust')
     expect(resolveAlias('golang')).toBe('go')
@@ -34,10 +38,11 @@ describe('resolveAlias', () => {
 })
 
 describe('default highlighter', () => {
-  it('highlights the bundled languages without loading anything', () => {
+  it('keeps every grammar off the startup path: even typescript waits for load()', async () => {
     const hl = createDefaultHighlighter()
-    expect(hl.load?.('python')).toBeNull()
-    expect(colourCount(hl.highlight('def answer(): return 42', 'python'))).toBeGreaterThan(1)
+    expect(hl.highlight('const answer = 42', 'ts')).toBeNull()
+    await hl.load?.('ts')
+    expect(colourCount(hl.highlight('const answer = 42', 'ts'))).toBeGreaterThan(1)
   })
 
   it('highlights a lazily loaded language once its grammar has arrived', async () => {

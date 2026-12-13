@@ -1,12 +1,14 @@
+import { sessionLife } from './session-life';
+import { sessionNameFor } from './session-name';
 import { randomUUID } from 'node:crypto';
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
-import type { GuguPermissionMode } from '@gugu/session-core/acp';
+import { NEW_SESSION_PERMISSION_MODE, type GuguPermissionMode } from '@gugu/session-core/acp';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
-import type { SessionTitleSource } from '@shared/core/sessions/session-config';
 import { sessionCreatedChannel } from '@shared/core/sessions/sessionEvents';
+import type { BirthGroup } from '@shared/core/sessions/create-session';
 import { sessionBorn } from './session-born';
 import {
   type Session,
@@ -15,10 +17,11 @@ import {
   type InitialQueuePrompt,
 } from '@shared/core/sessions/sessions';
 import { getPlugin } from '../agents/plugin-registry';
+import { forkRuntimes } from '../agents/fork-legs';
 import { buildSessionRow } from './build-session-row';
 import {
   composerPlatformModel,
-  sessionPlatformModel,
+  inheritSessionPlatformModel,
   recordSessionPlatformModel,
 } from './platform-model-selection';
 import { mountSpawnedSession } from './spawn-session';
@@ -57,13 +60,12 @@ export type InternalSessionRelations = {
  * 它一旦开成入口,用户就能从缝里造出没有首轮的空会话 —— 那正是 spec session-resume 要消灭的东西。
  * 详见 [[agent-creation]] 与 [[session-resume]]。
  */
-export type AttachAgentToSessionParams = {
+type AttachAgentToSessionParams = {
   id?: string;
   projectId: string;
   /** 来源会话的工作区:新会话和它共用同一份工作副本。 */
   workspaceId: string;
   provider: AgentProviderId;
-  title: string;
   /** 这条会话是怎么来的 —— 新建(必带首轮)/ 分叉。口径见 SessionOrigin。 */
   origin: SessionOrigin;
   permissionMode?: GuguPermissionMode;
@@ -82,20 +84,16 @@ export type AttachAgentToSessionParams = {
    * fork 从 `origin` 自报源会话,不必再传这个字段。
    */
   inheritPlatformModelFrom?: string;
-  /**
-   * spec session-graph:派活的一方**显式**给这条会话起的名字。它同时是这个 agent 在咕咕
-   * 通讯录里的显示名(spec agent-provisioning)。缺席 = 没人显式命名过。
-   */
+  /** The name the caller chose for the task (session-name.ts); absent = the engine default. */
   agentDisplayName?: string;
-  /** 标题的来历;显式命名(派活给了 title、agent 自己的名字)带 `manual`,首轮兜底不带。 */
-  titleSource?: SessionTitleSource;
-  initialSize?: { cols: number; rows: number };
   /** System bootstrap compatibility only. Ordinary user text uses sendMessage. */
   initialPrompt?: string;
   /** System bootstrap compatibility only. Ordinary user text uses sendMessage. */
   initialQueue?: InitialQueuePrompt[];
   startupOrigin?: 'chat-page' | 'session-page';
   initialMessageId?: string;
+  /** #2599 the group it is born in, recorded on the row: where it lives. The caller bound its identity there first (bindBirthIdentity). */
+  birthGroup?: BirthGroup;
   /** Session-graph spawn uses this to persist (and mount) the child before starting its provider asynchronously. */
   deferStart?: boolean;
   runtime?: SessionRuntime;
@@ -108,6 +106,7 @@ export async function attachAgentToSession(
   database: SessionCreateDb = db,
   relations?: InternalSessionRelations
 ): Promise<Session> {
+  const { origin } = params;
   const id = params.id ?? randomUUID();
   const sessionRuntime = params.runtime ?? 'pty';
 
@@ -116,12 +115,12 @@ export async function attachAgentToSession(
   // ACP 走 `session/fork`(懒启动,所以来源 id 要落进 config,见 buildSessionRow)。
   // 闸只管「这是不是一次真分叉」:没有来源会话 id、或这一家根本不支持分叉,就当场响亮地拒,
   // ❌ 不许静默开一条冒充分叉的新会话。
-  if (params.origin.kind === 'fork') {
+  if (origin.kind === 'fork') {
     if (!params.forkFromProviderSessionId) {
       throw new Error('fork needs the source provider session id');
     }
-    if (getPlugin(params.provider).capabilities.sessions.fork !== 'supported') {
-      throw new Error(`provider ${params.provider} does not support forking sessions`);
+    if (!forkRuntimes(getPlugin(params.provider)).includes(sessionRuntime)) {
+      throw new Error(`provider ${params.provider} does not support forking ${sessionRuntime} sessions`);
     }
   }
 
@@ -134,23 +133,15 @@ export async function attachAgentToSession(
   // 额度上的会话派生出来会落进「从没决策过」,于是回退 agent 级、多半就是 BYOK,而 UI 上它自称
   // 继承了模型(#4366 的军训 case 就是这个形状)。源会话自己也没记录(存量会话)时继续什么都不记,
   // 回退语义原样传下去。
-  // 三条派生路都走这一处,不是各自在调用点抄一份:抄第二份的那天,两处就开始分岔。
+  // 派生路都走 `inheritSessionPlatformModel` 这一处(这里三条,外加 fork-capture 登记的引擎自开分叉),
+  // 不是各自在调用点抄一份:抄第二份的那天,两处就开始分岔。
   // ❌ 不能写成 `composerPlatformModel(params) ?? 继承`:`??` 把「明确选了 harness」的 null 也当成
   // 空值,于是一个显式的 BYOK 选择会被源会话的平台记录顶掉。这里要分的正是 null 与 undefined。
+  const agentDisplayName = await sessionNameFor(params.provider, params.agentDisplayName);
   const composerChoice = composerPlatformModel(params);
-  const derivedFromId =
-    params.origin.kind === 'fork'
-      ? params.origin.forkedFrom.sessionId
-      : params.inheritPlatformModelFrom;
-  const platformModel =
-    composerChoice !== undefined
-      ? composerChoice
-      : derivedFromId
-        ? await sessionPlatformModel(derivedFromId)
-        : undefined;
-  if (platformModel !== undefined) {
-    await recordSessionPlatformModel(id, platformModel);
-  }
+  const derivedFromId = origin.kind === 'fork' ? origin.forkedFrom.sessionId : params.inheritPlatformModelFrom;
+  if (composerChoice !== undefined) await recordSessionPlatformModel(id, composerChoice);
+  else if (derivedFromId) await inheritSessionPlatformModel(id, derivedFromId);
 
   const [row] = await database
     .insert(sessions)
@@ -159,19 +150,18 @@ export async function attachAgentToSession(
         id,
         projectId: params.projectId,
         workspaceId: params.workspaceId,
-        title: params.title,
         provider: params.provider,
         runtime: sessionRuntime,
-        origin: params.origin,
-        permissionMode: params.permissionMode,
+        origin,
+        permissionMode: params.permissionMode ?? NEW_SESSION_PERMISSION_MODE,
         model: params.model,
         effort: params.effort,
         initialPrompt: params.initialPrompt,
         initialQueue: params.initialQueue,
         startupOrigin: params.startupOrigin,
         initialMessageId: params.initialMessageId,
-        agentDisplayName: params.agentDisplayName,
-        titleSource: params.titleSource,
+        ...(params.birthGroup ? { birthGroup: params.birthGroup } : {}),
+        agentDisplayName,
         forkFromProviderSessionId: params.forkFromProviderSessionId,
         parentSessionId: relations?.parentSessionId ?? null,
         ...(relations?.parentRemote ? { parentRemote: relations.parentRemote } : {}),
@@ -208,13 +198,8 @@ export async function attachAgentToSession(
     const mounted = resolveSession(params.projectId, id);
     if (!mounted) throw new Error(`Session ${id} is not mounted`);
     try {
-      await mounted.sessions.startSession(
-        session,
-        params.initialSize,
-        false,
-        params.initialPrompt,
-        params.forkFromProviderSessionId
-      );
+      // The first prompt and the fork source are on the row: Life starts a session it owns, the mechanism the rest.
+      await sessionLife().startAndAwait(id);
     } catch (error) {
       log.error('attachAgentToSession: first spawn failed; keeping the session row for retry', {
         sessionId: id,

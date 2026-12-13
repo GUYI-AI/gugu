@@ -1,0 +1,86 @@
+import { fencedLineMask } from '@gugu/core/shared/markdownFences'
+import { linkPillReferences, type LinkPillReference } from '@gugu/session-shared/markdown/dialect'
+
+export type PreviewLinkName = (link: LinkPillReference) => string
+
+const INLINE_CODE = /((`+)(?!`)[^\n]*?\2(?!`))/
+
+/**
+ * Markdown as one line of plain text, for previews (chat list rows and the notifications built from them).
+ * Inline code stays exactly as written: it is literal text, and a reference inside it is not a reference.
+ * Previews arrive cut at a length limit, so a marker can lose its partner (`**10/27 全天复盘** **凌晨…`);
+ * leftover markers outside code are dropped too, not just matched pairs.
+ */
+export function markdownPlainText(text: string, { chartLabel, resolveLink, chatId }: { chartLabel?: string; resolveLink?: PreviewLinkName; chatId?: string } = {}): string {
+  if (resolveLink && /gugu-/i.test(text)) text = linkPillReferences(text, chatId).reduceRight((source, ref) => {
+    const before = source.slice(0, ref.start)
+    if (/\]\([ \t]*<?$/.test(before)) return source // Cut destination: let replaceInlineLinks keep the supplied label.
+    return before + Array.from(resolveLink(ref), char => `&#${char.codePointAt(0)};`).join('') + source.slice(ref.end)
+  }, text)
+  return withoutFencedBlocks(text.replace(/\r\n?/g, '\n'), chartLabel)
+    .split(INLINE_CODE)
+    .filter((_, index) => index % 3 !== 2)
+    .map((part, index) => (index % 2 === 1 ? part : plainSegment(part)))
+    .join('')
+    .replace(/\s*\n+\s*/g, ' ')
+    .trim()
+}
+
+function withoutFencedBlocks(text: string, chartLabel?: string): string {
+  const charts = new Map<number, string>();
+  const mask = fencedLineMask(text, (index, info) => {
+    if (chartLabel && /^(?:html-render|mermaid|svg)(?:\s|$)/i.test(info.trimStart())) charts.set(index, chartLabel);
+  });
+  return text.split('\n').flatMap((line, index) => charts.has(index) ? [charts.get(index)!] : mask[index] ? [] : [line]).join('\n');
+}
+
+function replaceInlineLinks(text: string): string {
+  const pattern = /(!?)\[([^\]\n]*)\]\(/g;
+  let result = '';
+  let copied = 0;
+  for (const match of text.matchAll(pattern)) {
+    if (match.index < copied) continue;
+    let depth = 1;
+    const start = match.index + match[0].length;
+    let end = start;
+    let quote: string | null = null;
+    for (; end < text.length && depth > 0; end += 1) {
+      if (quote) {
+        if (text[end] === quote) quote = null;
+        continue;
+      }
+      if ((text[end] === '"' || text[end] === "'") && /\s/.test(text[end - 1]!)) { quote = text[end]!; continue; }
+      if (text[end] === '(') depth += 1;
+      else if (text[end] === ')') depth -= 1;
+    }
+    result += text.slice(copied, match.index) + (match[1] ? '' : match[2]);
+    // If the preview cuts off the closer (or the source never had one), consume only the destination.
+    // Angle-bracket destinations may contain spaces; a bare destination ends at the first whitespace.
+    copied = depth === 0 ? end : start + /^[ \t]*(?:<[^>\n]*(?:>|(?=\n|$))|\S*)/.exec(text.slice(start))![0].length;
+  }
+  return result + text.slice(copied);
+}
+
+function plainSegment(text: string): string {
+  const literals: string[] = [];
+  let marker = '\uE000';
+  while (text.includes(marker)) marker += '\uE000';
+  // A backslash escape and a numeric character reference (`&#91;`, markdownLiteral) both stand for the bare character.
+  const escaped = text.replace(/\\([!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~])|&#(\d{1,7}|[xX][0-9a-fA-F]{1,6});/g, (_, char: string | undefined, code: string | undefined) => {
+    const point = char === undefined ? (code![0] === 'x' || code![0] === 'X' ? parseInt(code!.slice(1), 16) : Number(code)) : null;
+    literals.push(char ?? String.fromCodePoint(point === 0 || point! > 0x10ffff || (point! >= 0xd800 && point! <= 0xdfff) ? 0xfffd : point!));
+    return `${marker}${literals.length - 1}${marker}`;
+  });
+  return replaceInlineLinks(escaped)
+    .replace(/(?<!\$)\$(?![\s$])([^$\n]*?\S)\$(?![\d$])/g, '$1')
+    .replace(/<([a-z][a-z\d+.-]{1,31}:[^<>\s]*|[a-z\d.!#$%&'*+/=?^_`{|}~-]+@[a-z\d](?:[a-z\d.-]*[a-z\d])?)>/gi, '$1')
+    .replace(/^[ \t]{0,3}#{1,6}[ \t]+(.+?)[ \t]+#+[ \t]*$/gm, '$1')
+    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+    .replace(/^\s*>\s?/gm, '')
+    .replace(/^\s*(?:[-*+]|\d+[.)])\s+/gm, '')
+    .replace(/(\*\*|__)(?=\S)([\s\S]*?\S)\1/g, '$2')
+    .replace(/(?<![\w*])(\*|_)(?=\S)([^*_\n]*?\S)\1(?![\w*])/g, '$2')
+    .replace(/~~(?=\S)([\s\S]*?\S)~~/g, '$1')
+    .replace(/\*\*|__|~~/g, '')
+    .replace(new RegExp(`${marker}(\\d+)${marker}`, 'g'), (_, index: string) => literals[Number(index)])
+}

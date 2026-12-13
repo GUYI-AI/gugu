@@ -54,8 +54,8 @@ If the child's class changes, the parent silently breaks.
 
 **Anti-pattern (cross-boundary globalStyle):**
 ```ts
-// combobox.css.ts reaching into input-group internals
-globalStyle(`${comboboxContent} [data-slot="input-group"]`, {
+// a popup's css.ts reaching into a field's internals
+globalStyle(`${popupContent} [data-slot="field"]`, {
   borderRadius: 0,
   boxShadow: 'none',
 });
@@ -63,8 +63,8 @@ globalStyle(`${comboboxContent} [data-slot="input-group"]`, {
 
 **Correct (variant prop on the child):**
 ```ts
-// input-group.css.ts adds an "embedded" variant
-export const inputGroup = recipe({
+// field.css.ts adds an "embedded" variant
+export const field = recipe({
   variants: {
     variant: {
       embedded: { borderRadius: 0, boxShadow: 'none' },
@@ -72,7 +72,7 @@ export const inputGroup = recipe({
   },
 });
 // consumer passes the variant explicitly
-<InputGroup variant="embedded" />
+<Field variant="embedded" />
 ```
 
 ## Prefer Composition Over Inheritance
@@ -82,11 +82,9 @@ class hierarchies or overrides.
 
 ```ts
 // compose shared base into component-specific style
-export const menuItem = style([
-  menuItemBase(),          // shared structural recipe
-  {
-    selectors: { '&:focus': { backgroundColor: vars.surfaceHover } },
-  },
+export const modelRow = style([
+  menuRow,                 // shared menu row (recipes/menu.css)
+  { alignItems: 'flex-start' },
 ]);
 ```
 
@@ -114,55 +112,39 @@ export const menuItem = style([svgContainer, svgDefaultSize, { /* ... */ }]);
 
 ## Shared Recipes for Common Patterns
 
-### menuItemBase
+### menu (one look for every menu)
 
-`@styles/recipes/menu-item.css` — structural recipe for all list item rows
-(DropdownMenu, Select, Combobox, ComboboxPopup).
+`@styles/recipes/menu.css` — the surface, row, 20px icon slot, trailing check, chevron, separator, group label,
+note and search field of every menu and list popup, the host's (`apps/desktop/src/components/ui/Menu.tsx`) and
+this package's (composer menus, `@` popup, ComboboxPopover, DropdownMenu). Its rules sit in the `recipes` layer,
+so a Tailwind utility on one menu still adjusts it. ❌ A second row, tick or surface style for a menu.
 
 ```ts
-import { menuItemBase } from '@styles/recipes/menu-item.css';
+import * as menu from '@session-ui/styles/recipes/menu.css';
 
-export const myItem = style([
-  menuItemBase({ trailingIndicator: true, fullWidth: true }),
-  { selectors: { '&:focus': { backgroundColor: vars.surfaceHover } } },
-]);
+<Combobox.Item className={menu.menuRow}>…<Check className={menu.menuRowCheck} /></Combobox.Item>
 ```
 
-Variants: `trailingIndicator`, `fullWidth`, `inset`, `muted`.
-
-### popupSurface + popupShadow*
+### popupSurface + popupShadow
 
 `@styles/recipes/popup-surface.css` — base style for floating popup containers with
 the animation keyframe selectors and visual properties already wired up.
 
 ```ts
-import { popupSurface, popupShadowMd } from '@styles/recipes/popup-surface.css';
+import { popupSurface, popupShadow } from '@styles/recipes/popup-surface.css';
 
 export const myMenu = style([
   popupSurface,
-  popupShadowMd,
+  popupShadow,
   { minWidth: '12rem', padding: '0.25rem' },
 ]);
 ```
 
-Shadow variants: `popupShadowSm` (tooltips, comboboxes), `popupShadowMd` (menus, selects).
-
-### InputGroup variant prop
-
-`InputGroup` accepts a `variant` prop:
-
-- `default` — standalone field with border, shadow, and focus ring
-- `embedded` — bottom-border-only divider for use inside popup containers
-
-```tsx
-// ComboboxInput uses "embedded" automatically
-<InputGroup variant="embedded" />
-```
+For tooltips, popovers and dialogs. A menu's surface is `menu.menuSurface`.
 
 ### Input bare prop
 
-`Input` accepts a `bare` boolean that strips its standalone border/shadow/focus ring.
-`InputGroupInput` passes `bare` automatically; consumers should not need it directly.
+`Input` accepts a `bare` boolean that strips its standalone border/shadow/focus ring, for an input drawn inside another field.
 
 ## CSS @layer Discipline
 
@@ -214,7 +196,6 @@ component should expose a variant or `data-*` hook instead.
 - [ ] Interactive states expressed as `data-*`-keyed selectors inside the owning style
 - [ ] No `globalStyle` with multi-segment selectors crossing component boundaries
 - [ ] SVG sizing via `svgContainer`/`svgDefaultSize`/`svgSmSize` composition
-- [ ] Popup containers compose `popupSurface` + a `popupShadow*`
-- [ ] List-item rows compose `menuItemBase()`
-- [ ] InputGroup inside a popup uses `variant="embedded"`
+- [ ] Menus and list popups use `@styles/recipes/menu.css` (surface, rows, check)
+- [ ] Other popup containers compose `popupSurface` + `popupShadow`
 - [ ] No `!important` — expose a variant or compound variant instead

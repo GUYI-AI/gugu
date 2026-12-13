@@ -58,8 +58,12 @@ export type DoneTurnReason = z.infer<typeof doneTurnReasonSchema>;
 export const cancelledTurnReasonSchema = z.enum(['cancelled', 'interrupted_for_message']);
 export type CancelledTurnReason = z.infer<typeof cancelledTurnReasonSchema>;
 
-/** Runtime-normalized failure categories that can settle a transcript turn. */
+/**
+ * Transcript failure categories. The runtime normalizes its failures here; send_failed is produced only by the
+ * renderer's queued-input projection before dispatch, never by the runtime or persisted as provider history.
+ */
 export const errorTurnReasonSchema = z.enum([
+  'send_failed',
   'prompt_failed',
   'process_closed',
   'spawn_failed',
@@ -90,6 +94,9 @@ export const transcriptTurnOutcomeSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('error'),
     reason: errorTurnReasonSchema.optional(),
+    /** Native phone ledger interruption, joined by its recorded input identity.
+     * Older clients discard this optional fact and retain the ordinary error outcome. */
+    phoneInterruption: z.object({ jobId: z.string().min(1), retryable: z.boolean() }).optional(),
     /**
      * 出事那一侧**自己说的话**,逐字 —— `reason` 回答「哪一类失败」,它回答「到底是什么」。
      *
@@ -104,11 +111,13 @@ export const transcriptTurnOutcomeSchema = z.discriminatedUnion('kind', [
     /**
      * 这一轮失败是因为这家 harness 在这台机器上的登录不能用了(#6264):过期、被撤销、要重新登录。
      *
-     * 只由 session-runtime 的 `classifyTurnFailure` 按**结构化信号**判(ACP `authRequired` 的 -32000、
-     * codex 的 `codexErrorInfo: unauthorized` / HTTP 401),❌ 不按那句话的字面猜。
+     * 只由 session-runtime 的 `classifyTurnFailure` 判(ACP -32000、unauthorized / HTTP 401,
+     * 或 codex 明确的 refresh token revoked);不泛猜登录指令。
      * 老版本不认这一格会把它剥掉,照旧显示成一次普通的失败 —— 不会读坏。
      */
     signInRequired: z.boolean().optional(),
+    /** A refresh token explicitly revoked by the provider; older readers ignore this optional reason. */
+    signInReason: z.literal('revoked').optional(),
     /**
      * 这一轮是咕咕拒的:跑咕咕平台模型时,这一轮来要票、宿主签不出(#7103「谁拒绝谁说话」)。装的是原因
      * (session-core `GuguCatalogReason`,如 `membership-required`),界面按原因表说那一句、给那个按钮;
@@ -151,6 +160,12 @@ export const transcriptTurnSchema = z.object({
    */
   startedAt: z.number().optional(),
   /**
+   * When the runtime opened the turn, by its own clock, where `startedAt` is not that: a turn a prompt opened starts
+   * when the prompt was sent, by its sender's clock (a page, a phone). What happened on the agent's device while the
+   * turn ran is told by this one (`ranFrom`).
+   */
+  openedAt: z.number().optional(),
+  /**
    * Epoch ms when this turn was closed (turn_end, or the next user prompt).
    *
    * Same rule as `startedAt`: absent during replay, because the only clock the
@@ -164,5 +179,7 @@ export const transcriptTurnSchema = z.object({
   terminals: z.array(terminalStateSchema).optional(),
   /** Durable settlement for the whole turn; absent for replayed history without an explicit end. */
   outcome: transcriptTurnOutcomeSchema.optional(),
+  /** Host-confirmed engine end when the native record never closed this turn. Native late outcomes replace it. */
+  hostEnd: z.object({ at: z.number() }).optional(),
 });
 export type TranscriptTurn = z.infer<typeof transcriptTurnSchema>;

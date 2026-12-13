@@ -6,7 +6,7 @@
  * click。评审(2026-10-14)量到:同一处改动在 jsdom 里全绿,
  * 在真浏览器里「悬停打开后点一下反而收起」。开关的无障碍名字也只有真浏览器算得出来(getByRole 按 accname)。
  *
- * 渲染的是真的 AppProductPage,只挡掉 IPC 和「给哪些 agent」那一节。
+ * 渲染的是真的 AppManagePage,只挡掉 IPC 和「给哪些 agent」那一节。
  */
 import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -24,11 +24,14 @@ vi.mock('@renderer/lib/ipc', () => {
     invokeOnMachine: async () => undefined,
     events: { on: () => () => {} },
     onMachineEvent: () => () => {},
+    routeMachine: () => {},
   };
 });
-vi.mock('@renderer/features/extensions/panel/app-given-section', () => ({ AppGivenSection: () => null }));
+vi.mock('@renderer/features/apps/panel/app-given-section', () => ({ AppGivenSection: () => null }));
 
-const { AppProductPage } = await import('@renderer/features/extensions/panel/app-product-page');
+const { AppManagePage } = await import('@renderer/features/apps/panel/app-manage-page');
+// app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.
+await import('@renderer/lib/stores/app-state');
 const { InfoTooltip } = await import('@renderer/lib/ui/info-tooltip');
 const { UiPortalContainerProvider } = await import('@gugu/session-ui/react/primitives');
 await import('@renderer/index.css');
@@ -36,46 +39,45 @@ await import('@renderer/index.css');
 // Keys stay readable on the page: the switch's words, the ⓘ's words, the ⓘ's own name.
 const translate = ((key: string, params?: Record<string, string>) =>
   params ? `${key}(${Object.values(params).join('|')})` : key) as never;
-const WORDS = 'extensions.fullDisclosureToggle';
-const INFO = 'extensions.fullDisclosureInfo';
-const INFO_LABEL = 'extensions.fullDisclosureInfoLabel';
+const WORDS = 'apps.fullDisclosureToggle';
+const INFO = 'apps.fullDisclosureInfo';
+const INFO_LABEL = 'apps.fullDisclosureInfoLabel';
 
 const app = {
   id: 'pomodoro-log',
   name: 'Pomodoro',
   version: '1.2.0',
-  apiVersion: EXTENSION_API_VERSION,
+  apiVersion: EXTENSION_API_VERSION, defaultLocale: 'en',
   permissions: { capabilities: ['agents:tools'] },
   contributes: { tabs: [], mcpServers: [{ name: 'pomodoro', command: 'node', args: ['mcp/server.mjs'] }] },
-} as never;
+};
 
 const changes: string[] = [];
 
-function Page() {
+function Page({ instructions }: { instructions?: string }) {
   const [disclosure, setDisclosure] = useState<'full' | 'progressive'>('progressive');
   const props = {
-    subject: { manifest: app, installed: app, installRef: undefined, cloud: null },
+    manifest: instructions ? { ...app, contributes: { ...app.contributes, instructions } } : app,
     enabled: true,
     lifecycle: null,
     locale: 'en',
     translate,
     api: {
-      marketReadme: async () => ({ success: true, data: { readme: null } }),
       marketHistory: async () => ({ success: true, data: [] }),
     },
     onBack: () => undefined,
     onLifecycle: () => undefined,
-    onInstallVersion: () => undefined,
-    menu: {},
+    backLabel: 'back',
+    onOpenExternal: () => undefined,
     disclosure,
     onDisclosureChange: (next: 'full' | 'progressive') => {
       changes.push(next);
       setDisclosure(next);
     },
-  } as unknown as Parameters<typeof AppProductPage>[0];
+  } as unknown as Parameters<typeof AppManagePage>[0];
   return (
     <>
-      <AppProductPage {...props} />
+      <AppManagePage {...props} />
       <button type="button" data-testid="elsewhere">
         elsewhere
       </button>
@@ -199,6 +201,34 @@ describe('App 页工具开关旁的 ⓘ(真 Chromium)', () => {
     expect(await page.getByRole('switch', { name: WORDS, exact: true }).all()).toHaveLength(1);
     expect(await page.getByRole('switch', { name: `${WORDS} ${INFO_LABEL}`, exact: true }).all()).toHaveLength(0);
   });
+});
+
+it('keeps the app instructions disclosure slots, keyboard toggle, and focus', async () => {
+  const instructions = 'Read the instructions before starting the timer.';
+  root.render(<Page instructions={instructions} />);
+  const row = page.getByTestId('app-product-instructions');
+  const trigger = row.getByRole('button', { name: 'apps.addsInstructions' });
+  const panelText = row.getByText(instructions, { exact: true });
+
+  await expect.element(row).toHaveAttribute('data-slot', 'collapsible');
+  await expect.element(trigger).toHaveAttribute('data-slot', 'collapsible-trigger');
+  await expect.element(trigger).toHaveAttribute('aria-expanded', 'false');
+  const button = trigger.element();
+  if (!(button instanceof HTMLButtonElement)) throw new Error('Expected a disclosure button');
+  button.focus();
+  await userEvent.keyboard('{Enter}');
+
+  await expect.element(trigger).toHaveAttribute('aria-expanded', 'true');
+  await expect.element(panelText).toBeVisible();
+  const panel = document.getElementById(button.getAttribute('aria-controls') ?? '');
+  expect(panel?.getAttribute('data-slot')).toBe('collapsible-content');
+  expect(panel?.contains(panelText.element())).toBe(true);
+  expect(document.activeElement).toBe(button);
+
+  await userEvent.keyboard('{Enter}');
+  await expect.element(trigger).toHaveAttribute('aria-expanded', 'false');
+  await until('instructions are hidden', () => !panel?.isConnected || panel.hasAttribute('hidden'));
+  expect(document.activeElement).toBe(button);
 });
 
 // 148 10-14: the Settings dialog mounts popups in a zero-size fixed layer (gg-session-settings-layer). A popup that is

@@ -4,7 +4,7 @@ import type { GitRepositorySnapshotResult } from '@shared/core/git/rpc';
 import { createRPCController } from '@shared/lib/ipc/rpc';
 import { projectManager } from '../../projects/project-manager';
 import { providerRepositoryService } from '../../repository/provider-repository-service';
-import { workspaceRegistry } from '../../workspaces/workspace-registry';
+import { resolveWorkspace } from '../../projects/utils';
 
 export const gitRepositoryController = createRPCController({
   /**
@@ -34,10 +34,10 @@ export const gitRepositoryController = createRPCController({
   getRepoSnapshot: async (projectId: string): Promise<GitRepositorySnapshotResult> => {
     const project = projectManager.getProject(projectId);
     if (!project) return err({ type: 'not_found' as const });
-    // gugu #2358: 非 git 项目无仓 —— git RPC 对其无意义(renderer store 已短路不调,此为防御)。
-    if (!project.gitRepository) return err({ type: 'not_found' as const });
     try {
-      return ok(await project.gitRepository.getSnapshot());
+      const repository = (await project.git.open())?.repository;
+      if (!repository) return err({ type: 'not_found' as const });
+      return ok(await repository.getSnapshot());
     } catch (e) {
       return err({ type: 'git_error' as const, message: gitErrorMessage(e) });
     }
@@ -56,9 +56,10 @@ export const gitRepositoryController = createRPCController({
   getDefaultBranch: async (projectId: string) => {
     const project = projectManager.getProject(projectId);
     if (!project) return err({ type: 'not_found' as const });
-    if (!project.gitRepository) return err({ type: 'not_found' as const });
     try {
-      return ok({ defaultBranch: await project.gitRepository.getDefaultBranch() });
+      const repository = (await project.git.open())?.repository;
+      if (!repository) return err({ type: 'not_found' as const });
+      return ok({ defaultBranch: await repository.getDefaultBranch() });
     } catch (e) {
       return err({ type: 'git_error' as const, message: gitErrorMessage(e) });
     }
@@ -71,27 +72,21 @@ export const gitRepositoryController = createRPCController({
   addRemote: async (projectId: string, name: string, url: string) => {
     const project = projectManager.getProject(projectId);
     if (!project) return err({ type: 'not_found' as const });
-    if (!project.gitRepository) return err({ type: 'not_found' as const });
-    const result = await project.gitRepository.addRemote(name, url);
+    const repository = (await project.git.open())?.repository;
+    if (!repository) return err({ type: 'not_found' as const });
+    const result = await repository.addRemote(name, url);
     if (!result.success) return err(result.error);
     return ok();
   },
 
   fetch: async (projectId: string, workspaceId?: string) => {
+    const ws = workspaceId ? await resolveWorkspace(projectId, workspaceId) : undefined;
     const project = projectManager.getProject(projectId);
     if (!project) return err({ type: 'not_found' as const });
 
-    let result;
-    if (workspaceId) {
-      const ws = workspaceRegistry.get(workspaceId);
-      // gugu #2358: 非 git 工作区无 fetch 服务 → 回落到项目级 fetch(对非 git 亦返回空序列成功)。
-      result =
-        ws && ws.gitRepositoryFetchService
-          ? await ws.gitRepositoryFetchService.fetch()
-          : await project.fetch();
-    } else {
-      result = await project.fetch();
-    }
+    // A workspace without Git falls back to the project's fetch (an empty success if neither has Git).
+    const fetch = workspaceId ? (await ws?.git())?.fetch : undefined;
+    const result = await (fetch ? fetch.fetch() : project.fetch());
 
     if (!result.success) return err(result.error);
     return result;
@@ -106,8 +101,9 @@ export const gitRepositoryController = createRPCController({
   ) => {
     const project = projectManager.getProject(projectId);
     if (!project) return err({ type: 'not_found' as const });
-    if (!project.gitRepository) return err({ type: 'not_found' as const });
-    const result = await project.gitRepository.publishBranch(branchName, remote);
+    const repository = (await project.git.open())?.repository;
+    if (!repository) return err({ type: 'not_found' as const });
+    const result = await repository.publishBranch(branchName, remote);
     return result;
   },
 
@@ -120,9 +116,10 @@ export const gitRepositoryController = createRPCController({
   ) => {
     const project = projectManager.getProject(projectId);
     if (!project) return err({ type: 'not_found' as const });
-    if (!project.gitRepository) return err({ type: 'not_found' as const });
-    const baseRemote = await project.gitRepository.getBaseRemote();
-    const result = await project.gitRepository.fetchPrForReview(
+    const repository = (await project.git.open())?.repository;
+    if (!repository) return err({ type: 'not_found' as const });
+    const baseRemote = await repository.getBaseRemote();
+    const result = await repository.fetchPrForReview(
       prNumber,
       headRefName,
       headRepositoryUrl,

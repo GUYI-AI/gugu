@@ -27,13 +27,14 @@ test('a process crash never silently replays a running turn and owners remain is
   try {
     const store = await openPhoneAgentStore(root, owner)
     const id = stableId('message', 2)
-    store.state.agents[agent] = { agentUserId: agent, status: 'working' }
+    store.state.agents[agent] = { agentUserId: agent, status: 'working', agentStatusSeen: 1 }
     await admitPhoneJob(store, { id, agentUserId: agent, prompt: 'could have changed the phone' })
     store.state.jobs[id].status = 'running'
     await store.save()
     const cold = await openPhoneAgentStore(root, owner)
     assert.equal(cold.state.jobs[id].status, 'interrupted')
     assert.equal(cold.state.agents[agent].status, 'error')
+    assert.equal(cold.state.agents[agent].agentStatusSeen, 0)
     const other = await openPhoneAgentStore(root, 'fba789f0-53e9-4b5b-a289-c3cce6151234')
     assert.deepEqual(other.state.jobs, {})
     assert.equal(JSON.parse(await readFile(join(cold.directory, 'host.json'), 'utf8')).jobs[id].status, 'interrupted')
@@ -79,5 +80,23 @@ test('a duplicate admission cannot acknowledge an unsaved job until the real jou
     assert.deepEqual(Object.keys(cold.state.jobs), order)
     assert.equal(cold.state.jobs[input.id].status, 'queued')
     assert.equal(cold.state.jobs[previous.id].status, 'done')
+  } finally { await rm(root, { recursive: true }) }
+})
+
+test('a journal from before files were linked in the words opens with each file linked after its words', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'gugu-phone-store-'))
+  try {
+    const brief = { itemId: '83f78a54-dd2e-464e-a3f2-63830653f64c', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3, promptText: '[附件] brief.txt' }
+    const linked = 'read it\n\n[brief.txt](gugu-file://83f78a54-dd2e-464e-a3f2-63830653f64c)'
+    const store = await openPhoneAgentStore(root, owner)
+    const id = stableId('message', 'files')
+    store.state.jobs[id] = { id, agentUserId: agent, prompt: 'read it', files: [brief], status: 'queued' }
+    store.state.agents[agent] = { agentUserId: agent, fileInputs: { r1: { text: 'read it', files: [brief] } } }
+    await store.save()
+    const cold = await openPhoneAgentStore(root, owner)
+    assert.deepEqual(cold.state.jobs[id], { id, agentUserId: agent, prompt: linked, status: 'queued' })
+    assert.deepEqual(cold.state.agents[agent].fileInputs.r1, { text: linked })
+    const saved = JSON.parse(await readFile(join(root, 'hosts', owner, 'host.json'), 'utf8'))
+    assert.equal(JSON.stringify(saved).includes('"files"'), false)
   } finally { await rm(root, { recursive: true }) }
 })

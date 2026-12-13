@@ -42,7 +42,7 @@ export type AgentStatusEvent =
 
 export type AgentWorkOutcome = 'done' | 'cancelled' | 'failed' | 'none';
 
-export interface AgentStatusLogReading extends AgentStatusReading {
+interface AgentStatusLogReading extends AgentStatusReading {
   /** 最后一条事件是「agent 正常停下且什么都不剩」的那条边:做完未读与完成提示只跟它走。 */
   finished: boolean;
   /** 归属对不上的事件:不改状态,原样报出来。 */
@@ -206,18 +206,3 @@ export function readStatusLog(s: AgentStatusLogState): Omit<AgentStatusLogReadin
     finished: s.finished,
   };
 }
-
-export function reduceAgentStatus(sessionId: string, events: readonly AgentStatusEvent[]): AgentStatusLogReading {
-  const s = emptyStatusLogState();
-  const anomalies: string[] = [];
-  for (const e of events) {
-    if (e.sessionId !== sessionId) {
-      s.finished = false;
-      anomalies.push(`${e.kind} from session ${e.sessionId} in the log of ${sessionId}`);
-      continue;
-    }
-    stepStatusLog(s, e, (what) => anomalies.push(what));
-  }
-  return { ...readStatusLog(s), anomalies };
-}
-

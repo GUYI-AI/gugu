@@ -4,6 +4,22 @@
  */
 export const AUX_WINDOW_NAME_PREFIX = 'gugu-aux:';
 
+/**
+ * 一扇咕咕子窗口建出来是藏着的(`show: false`),界面画进去、首帧有了内容才由主窗界面经这条通道请主进程露出来 ——
+ * ❌ 先露一扇空白窗再等内容(Mac 约 100 ms、Windows 约 630 ms 的白窗,轻窗基线 12-02)。参数是那扇窗的名字。
+ * 契约见 electron/aux-window.ts 的 registerAuxWindowShow。
+ */
+export const AUX_WINDOW_SHOW = 'aux-window:show';
+
+/**
+ * 收一扇咕咕子窗口之前先让它从屏上消失(不透明度归零再藏起,❌ 系统的关窗淡出),主窗界面等这条回来才拆窗里的东西 ——
+ * ❌ 先拆后关:拆掉的那几帧露出一扇白窗(关窗基线 12-02:Mac 白约 166 ms 再淡出约 50 ms)。参数是那扇窗的名字。
+ */
+export const AUX_WINDOW_HIDE = 'aux-window:hide';
+
+/** Focus an existing native child by its name; an empty name addresses its owning main window. */
+export const AUX_WINDOW_FOCUS = 'aux-window:focus';
+
 /** 构建角标也要浮在原生网页视图之上,不参与宿主文档里的网页遮挡判定。 */
 export const BUILD_TAG_WINDOW_NAME = `${AUX_WINDOW_NAME_PREFIX}build-tag`;
 
@@ -19,32 +35,42 @@ export function isBuildTagWindowName(frameName: string): boolean {
   return frameName.startsWith(`${BUILD_TAG_WINDOW_NAME}:`);
 }
 
+/**
+ * 宿主自己画、却必须浮在原生网页视图之上的浮层(内容右键菜单)画进的那一层:一扇窗一层,名字同角标一样每次新开都换。
+ * 契约见 electron/host-layer.ts。
+ */
+export const HOST_LAYER_WINDOW_NAME = `${AUX_WINDOW_NAME_PREFIX}host-layer`;
+
+export function hostLayerWindowName(): string {
+  return `${HOST_LAYER_WINDOW_NAME}:${crypto.randomUUID()}`;
+}
+
+/** The host renderer shows or hides its window's layer (invoke with a boolean). */
+export const HOST_LAYER_SHOW = 'host-layer:show';
+
+export function isHostLayerWindowName(frameName: string): boolean {
+  return frameName.startsWith(`${HOST_LAYER_WINDOW_NAME}:`);
+}
+
+/**
+ * The bar at the bottom of a browser page an Agent was lent (who is operating it, and a pause/continue request to that
+ * Agent). The page is a native view drawn above the window's UI, so the bar is a layer of the window sized to the bar
+ * (electron/foundation/window-layers.ts). Every open gets a fresh name ending in the page's browserId: a reloaded UI never
+ * gets the old layer back, and closing by name never closes the layer opened right after it.
+ */
+export const AGENT_BADGE_WINDOW_NAME_PREFIX = 'gugu-agent-badge:';
+
+export function agentBadgeWindowName(browserId: string): string {
+  return `${AGENT_BADGE_WINDOW_NAME_PREFIX}${crypto.randomUUID()}:${browserId}`;
+}
+
+export function agentBadgeOfFrame(frameName: string): { browserId: string } | null {
+  if (!frameName.startsWith(AGENT_BADGE_WINDOW_NAME_PREFIX)) return null;
+  const match = /^[^:]+:(.+)$/.exec(frameName.slice(AGENT_BADGE_WINDOW_NAME_PREFIX.length));
+  return match ? { browserId: match[1] } : null;
+}
+
 export function isAuxWindowRequest(url: string, frameName: string): boolean {
   return (url === 'about:blank' || url === '') && frameName.startsWith(AUX_WINDOW_NAME_PREFIX);
 }
 
-/**
- * #7274 / #77 agent 操作网页时盖在网页上的两层(主进程把它们装进那扇窗最上面的一层 view,❌ 另开窗,见 window-layers.ts):
- * agent 的鼠标(`cursor`,铺满网页那一块,只在 agent 操作时露出)、「agent 正在操作」小条(`badge`,只占小条那么大)。
- * 网页是画在界面之上的独立 view,界面自己的元素盖不住它。名字带这个前缀 + 哪一层 + 一个随机串 + 页签的 browserId:
- * 每次开的名字都不一样(界面重载、热更新之后也不会撞上还开着的旧层),请主进程关层时按名字关,❌ 关掉紧接着新开的那层。
- */
-export const AGENT_OVERLAY_WINDOW_NAME_PREFIX = 'gugu-agent-overlay:';
-
-export type AgentOverlayPart = 'cursor' | 'badge';
-
-/** 名字带 agent 浮层的前缀(不管后面写得对不对):这种 window.open ❌ 交给系统浏览器。 */
-export function isAgentOverlayWindowRequest(url: string, frameName: string): boolean {
-  return (url === 'about:blank' || url === '') && frameName.startsWith(AGENT_OVERLAY_WINDOW_NAME_PREFIX);
-}
-
-export function agentOverlayWindowName(browserId: string, part: AgentOverlayPart): string {
-  return `${AGENT_OVERLAY_WINDOW_NAME_PREFIX}${part}:${crypto.randomUUID()}:${browserId}`;
-}
-
-export function agentOverlayOfFrame(frameName: string): { browserId: string; part: AgentOverlayPart } | null {
-  const match = /^([a-z]+):([^:]+):(.+)$/.exec(frameName.slice(AGENT_OVERLAY_WINDOW_NAME_PREFIX.length));
-  if (!frameName.startsWith(AGENT_OVERLAY_WINDOW_NAME_PREFIX) || !match) return null;
-  const [, part, , browserId] = match;
-  return part === 'cursor' || part === 'badge' ? { browserId, part } : null;
-}

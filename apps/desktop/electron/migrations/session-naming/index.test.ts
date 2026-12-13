@@ -6,7 +6,7 @@ import Database from 'better-sqlite3'
 import { afterEach, describe, expect, it } from 'vitest'
 import { initializeDatabase } from '@main/db/initialize'
 import type { LocalAgentRecord } from '@gugu/core/local/state/agents'
-import { backupBeforeSessionNaming, DONE_FILE, PREVIOUS_BACKUP_FILE, runSessionNamingOnce, SUMMARY_FILE } from './index'
+import { backupBeforeSessionNaming, DONE_FILE, PREVIOUS_BACKUP_FILE, runSessionNamingOnce, SUMMARY_FILE } from '../../session/main/migrations/session-naming/index'
 
 /**
  * 名字层段 2:库里存着的 JSON 与库外文件里的旧键名、旧值改成新的。种子按 0033 之前的版本写下的形状写进
@@ -53,7 +53,7 @@ function seedDatabase(db: Database.Database) {
   const kv = db.prepare('INSERT INTO kv (key, value) VALUES (?, ?)')
   kv.run('view-state:sidebar', json({ projectOrder: ['p1'], expandedConversationIds: ['s1'], taskSortBy: 'updated-at', tasksCollapsed: true }))
   kv.run('view-state:navigation', json({ currentViewId: 'new-task', viewParams: { 'new-task': { projectId: 'p1' }, session: { projectId: 'p1', sessionId: 's1' } } }))
-  kv.run('view-state:project:p1', json({ activeView: 'sessions', taskViewTab: 'archived' }))
+  kv.run('view-state:projectRoot:p1', json({ activeView: 'sessions', taskViewTab: 'archived' }))
   kv.run('view-state:session:s1:tabs', json(tabs))
   kv.run('view-state:session:s2', json({
     focusedRegion: 'main',
@@ -70,10 +70,10 @@ function seedDatabase(db: Database.Database) {
   setting.run('sessions', json({ autoGenerateName: false }))
   db.prepare('INSERT INTO project_settings (project_id, base_project_settings_json) VALUES (?, ?)')
     .run('p1', json({ autoRunSetupScriptOnTaskCreation: false, autoRunRunScriptOnTaskCreation: true, worktreeDirectory: '/w' }))
-  const session = db.prepare('INSERT INTO sessions (id, project_id, title, config) VALUES (?, ?, ?, ?)')
-  session.run('s1', 'p1', 'One', json({ version: '1', type: 'pty', forkedFrom: { conversationId: 's0', title: 'Zero' }, startupOrigin: 'task-page' }))
-  session.run('s2', 'p1', 'Two', null)
-  session.run('s3', 'p1', 'Three', json({ version: '1', type: 'acp', startupOrigin: 'chat-page' }))
+  const session = db.prepare('INSERT INTO sessions (id, project_id, config) VALUES (?, ?, ?)')
+  session.run('s1', 'p1', json({ version: '1', type: 'pty', forkedFrom: { conversationId: 's0', title: 'Zero' }, startupOrigin: 'task-page' }))
+  session.run('s2', 'p1', null)
+  session.run('s3', 'p1', json({ version: '1', type: 'acp', startupOrigin: 'chat-page' }))
   const stored = json({
     version: '1',
     taskConfig: { version: '1', name: 'daily', initialConversation: { id: 'x', provider: 'claude', startupOrigin: 'task-page' } },
@@ -139,7 +139,7 @@ describe('名字层段 2', () => {
 
     expect(kv(db, 'view-state:sidebar')).toEqual({ projectOrder: ['p1'], expandedSessionIds: ['s1'], sessionSortBy: 'updated-at', sessionsCollapsed: true })
     expect(kv(db, 'view-state:navigation')).toEqual({ currentViewId: 'new-session', viewParams: { 'new-session': { projectId: 'p1' }, session: { projectId: 'p1', sessionId: 's1' } } })
-    expect(kv(db, 'view-state:project:p1')).toEqual({ activeView: 'sessions', sessionViewTab: 'archived' })
+    expect(kv(db, 'view-state:projectRoot:p1')).toEqual({ activeView: 'sessions', sessionViewTab: 'archived' })
     expect(kv(db, 'view-state:session:s1:tabs').groups[0].tabManager.tabs).toEqual([
       { kind: 'session', tabId: 't1', sessionId: 's1', isPreview: false },
       { kind: 'acp-chat', tabId: 't2', sessionId: 's1', isPreview: false },

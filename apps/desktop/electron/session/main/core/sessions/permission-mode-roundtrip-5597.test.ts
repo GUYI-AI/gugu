@@ -5,6 +5,7 @@ import { pluginRegistry } from '@gugu/session-plugins/agents';
 import {
   GUGU_PERMISSION_MODES,
   resolveDeclaredPermissionMode,
+  resolveSessionPermissionMode,
   type GuguPermissionMode,
 } from '@gugu/session-core/acp';
 
@@ -40,6 +41,7 @@ const base = {
   projectId: 'p1',
   workspaceId: 'w1',
   title: 'T',
+  agentDisplayName: 'Codex 1',
   provider: 'claude' as never,
   origin: { kind: 'create' as const, firstUtterance: 'hi' },
   claimsFirstSpawn: false,
@@ -57,11 +59,14 @@ describe('落库的权限档必须能读回来(#5597)', () => {
       },
     );
 
-    // 阴控:没写档的行读回来必须**仍然没有** permissionMode —— 映射器❌不许替它补一个档
-    // (缺席怎么算是 resolveSessionPermissionMode 的事,只有一处)。
-    it(`${runtime} 会话:没写档的行不得凭空长出一个档`, () => {
-      const session = mapSessionRowToSession(row({ ...base, runtime }));
+    // 阴控:没写档的行(迁移 0052 漏下的坏行)读回来必须**仍然没有** permissionMode —— 映射器❌不许替它补一个档,
+    // 读取端(resolveSessionPermissionMode,只有一处)响亮报错。
+    it(`${runtime} 会话:没写档的行不得凭空长出一个档,读档时报错`, () => {
+      const stored = row({ ...base, runtime, permissionMode: 'edit' }) as { config: { permissionMode?: unknown } };
+      delete stored.config.permissionMode;
+      const session = mapSessionRowToSession(stored as never);
       expect(session.permissionMode).toBeUndefined();
+      expect(() => resolveSessionPermissionMode(session)).toThrow('no permission tier');
     });
   }
 });
@@ -79,27 +84,21 @@ function argv(providerId: string, permissionMode: GuguPermissionMode | undefined
 }
 
 describe('终端腿只收得到这一家档位表里的档(#6221)', () => {
-  it('qwen:Edit 与只读都落到 --approval-mode=default(编辑与 shell 都问),规划 = plan,完全访问 = yolo', () => {
+  it('qwen 只有两档:Edit、只读、存着的规划都落到 --approval-mode=default(编辑与 shell 都问),完全访问 = yolo', () => {
     expect(argv('qwen', 'edit')).toContain('--approval-mode=default');
     expect(argv('qwen', 'read-only')).toContain('--approval-mode=default');
-    expect(argv('qwen', 'plan')).toContain('--approval-mode=plan');
+    expect(argv('qwen', 'plan')).toContain('--approval-mode=default');
     expect(argv('qwen', 'full-access')).toContain('--approval-mode=yolo');
   });
 
-  it('qwen 没有档位的会话(导入的)也不裸跑:按编辑档 ⇒ default', () => {
-    expect(argv('qwen', undefined)).toContain('--approval-mode=default');
+  it('没有档位的会话不起:读档报错,❌ 按默认档猜(每条会话都记着档,迁移 0052 补齐存量)', () => {
+    expect(() => argv('qwen', undefined)).toThrow('no permission tier');
   });
 
   it('cursor:Edit 落到只读(--mode ask),❌ 落进全权 agent 模式', () => {
     const args = argv('cursor', 'edit');
     expect(args.join(' ')).toContain('--mode ask');
     expect(args).not.toContain('-f');
-  });
-
-  it('完全访问恒原样 —— opencode 的完全访问由会话包兑现、不在档位表里,❌ 因此被降掉', () => {
-    const modes = pluginRegistry.get('opencode')!.capabilities.autoApprove;
-    expect(modes.kind === 'supported' && modes.modes?.['full-access']).toBeFalsy();
-    expect(() => argv('opencode', 'full-access')).not.toThrow();
   });
 
   it('档位表不完整的家不经收档、字节照旧(#6231 逐家实测后再收):droid 只实测了完全访问、codex 没有规划档', () => {
@@ -117,7 +116,8 @@ describe('终端腿只收得到这一家档位表里的档(#6221)', () => {
         : []);
     expect(mapped.map((p) => p.id)).toEqual(expect.arrayContaining(['qwen', 'cursor']));
     for (const { id, modes } of mapped) {
-      for (const wanted of GUGU_PERMISSION_MODES) {
+      // 规划不再是档位(由 `/plan` 进出),`own` 不在阶梯上:两者都不参与「不比所选更松」。
+      for (const wanted of GUGU_PERMISSION_MODES.filter((mode) => mode !== 'plan' && mode !== 'own')) {
         const effective = resolveDeclaredPermissionMode(wanted, modes);
         if (effective === undefined) continue; // 由注册表响亮失败(index.test 的 #6221 用例)
         expect(effective === 'full-access' || Boolean(modes[effective]), `${id}/${wanted} → ${effective} 未声明`).toBe(true);

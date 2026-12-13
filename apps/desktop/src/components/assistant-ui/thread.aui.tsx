@@ -1,17 +1,18 @@
-import { UserMessageAttachments } from "./attachment.aui";
-import { MAX_ATTACHMENT_BYTES } from "@gugu/session-core/session-record/contract";
+import { notify } from '@/lib/notices';
+import { useSessionPhoneTray } from '@/components/chat/useSessionPhoneTray';
+import { messageForUser } from '@/lib/userFacingError';
+import { useAttachmentFileSelection } from '@/hooks/useAttachmentFileSelection';
 import { ChatComposer, MessageProvider, formatAttachmentSize, type ComposerAttachment, type PromptEditorRef } from "@gugu/session-ui/react/components";
-import { ThemeProvider } from "@gugu/session-ui/react/primitives";
+import { SessionUiTheme } from "@/components/sessionpage/SessionUiTheme";
 import { useLocale } from "@/i18n";
 import { useTheme } from "@/store/theme";
 import { useMobileShell } from "@/hooks/useMobileShell";
+import { useDraftAttachmentPreview } from "../chat/useDraftAttachmentPreview";
 import { createLocalSessionMentionProvider } from "@/session/renderer/lib/chat/local-session-mention-provider";
 import { useSessionAgentCreationTools } from "@/session/renderer/lib/chat/use-session-agent-creation-tools";
 import { useSessionMentionDrop } from "@/session/renderer/lib/chat/use-session-mention-drop";
 import { translateSessionMessage } from "@/session/renderer/localization/locale-store";
-import { File as FilePart } from "./file";
 import { ThreadFollowupSuggestions } from "./follow-up-suggestions.aui";
-import { Image } from "./image";
 import { MarkdownText } from "./markdown-text";
 import { MessageCopyButton } from "./message-copy-button";
 import {
@@ -28,11 +29,10 @@ import {
   ToolGroupRoot,
   ToolGroupTrigger,
 } from "./tool-group.aui";
-import { ComposerAboveExtras, ComposerExtras, ThreadTailExtras, useComposerPlaceholder, useComposerStop } from "./composer-extras";
+import { ComposerAboveExtras, ComposerExtras, ComposerInputHeader, ThreadTailExtras, useComposerPhoneTray, useComposerAttachmentReplace, useComposerBeforeSubmit, useComposerComponent, useComposerEditorRef, useComposerPlaceholder, useComposerStop } from "./composer-extras";
 import { useAuiCopy } from "./copy";
 import { TooltipIconButton } from "./tooltip-icon-button";
-import { Button } from "./ui/button";
-import { Skeleton } from "./ui/skeleton";
+import { Button } from "@/components/ui/Button";
 import { live } from "./elements/surfaces";
 import { cn } from "@/lib/utils";
 import {
@@ -45,8 +45,6 @@ import {
   MessagePrimitive,
   SuggestionPrimitive,
   ThreadPrimitive,
-  type FileMessagePartComponent,
-  type ImageMessagePartComponent,
   type ToolCallMessagePartComponent,
   useAuiState,
   useAui,
@@ -68,9 +66,10 @@ import {
   type ComponentType,
   type FC,
   type PropsWithChildren,
+  type RefObject,
 } from "react";
 
-export type ThreadGroupPart = MessagePrimitive.GroupedParts.GroupPart;
+type ThreadGroupPart = MessagePrimitive.GroupedParts.GroupPart;
 
 /**
  * Optional component overrides for the thread. `AssistantMessage` and
@@ -81,7 +80,7 @@ export type ThreadGroupPart = MessagePrimitive.GroupedParts.GroupPart;
  * by name (toolkit `render`, `useAssistantDataUI`) take precedence over
  * `ToolFallback`.
  */
-export type ThreadComponents = {
+type ThreadComponents = {
   AssistantMessage?: ComponentType | undefined;
   UserMessage?: ComponentType | undefined;
   Welcome?: ComponentType | undefined;
@@ -100,16 +99,16 @@ export type ThreadComponents = {
   groupBy?: ThreadGroupBy | undefined;
 };
 
-export type ThreadGroupBy = ComponentProps<typeof MessagePrimitive.GroupedParts>["groupBy"];
+type ThreadGroupBy = ComponentProps<typeof MessagePrimitive.GroupedParts>["groupBy"];
 
 /** 官方模板的分组:思考与工具调用各自成组,外面再套一层 chain-of-thought;独立展示的工具调用不进组。 */
-export const DEFAULT_GROUP_BY: ThreadGroupBy = groupPartByType({
+const DEFAULT_GROUP_BY: ThreadGroupBy = groupPartByType({
   reasoning: ["group-chainOfThought", "group-reasoning"],
   "tool-call": ["group-chainOfThought", "group-tool"],
   "standalone-tool-call": [],
 });
 
-export type ThreadProps = {
+type ThreadProps = {
   components?: ThreadComponents | undefined;
   autoFocus?: boolean | undefined;
   /** Touch keyboards keep Enter for a new line; the visible send control submits. */
@@ -139,34 +138,6 @@ function useEntersAnimated(): boolean {
 const isNewChatView = (s: AssistantState) =>
   s.thread.messages.length === 0 &&
   (!s.thread.isLoading || s.threads.isLoading);
-
-// A switched thread that is still fetching its history: skeleton, not welcome.
-const isHistoryLoadingView = (s: AssistantState) =>
-  s.thread.messages.length === 0 &&
-  s.thread.isLoading &&
-  !s.thread.isDisabled &&
-  !s.threads.isLoading;
-
-const ThreadHistorySkeleton: FC = () => (
-  <div
-    data-slot="aui_thread-history-skeleton"
-    role="status"
-    className="animate-in fade-in fill-mode-both flex flex-col gap-y-6 [animation-delay:150ms] [animation-duration:200ms]"
-  >
-    <span className="sr-only">Loading task</span>
-    <Skeleton className="ml-auto h-9 w-2/5 rounded-xl motion-reduce:animate-none" />
-    <div className="flex flex-col gap-y-2">
-      <Skeleton className="h-4 w-11/12 motion-reduce:animate-none" />
-      <Skeleton className="h-4 w-4/5 motion-reduce:animate-none" />
-      <Skeleton className="h-4 w-3/5 motion-reduce:animate-none" />
-    </div>
-    <Skeleton className="ml-auto h-9 w-1/3 rounded-xl motion-reduce:animate-none" />
-    <div className="flex flex-col gap-y-2">
-      <Skeleton className="h-4 w-10/12 motion-reduce:animate-none" />
-      <Skeleton className="h-4 w-2/3 motion-reduce:animate-none" />
-    </div>
-  </div>
-);
 
 export const Thread: FC<ThreadProps> = ({
   components = EMPTY_COMPONENTS,
@@ -224,9 +195,6 @@ const ThreadRoot: FC<{ isEmpty: boolean; autoFocus: boolean; submitOnEnter: bool
           <AuiIf condition={isNewChatView}>
             <Welcome />
           </AuiIf>
-          <AuiIf condition={isHistoryLoadingView}>
-            <ThreadHistorySkeleton />
-          </AuiIf>
 
           <div
             data-slot="aui_message-group"
@@ -250,7 +218,7 @@ const ThreadRoot: FC<{ isEmpty: boolean; autoFocus: boolean; submitOnEnter: bool
             {/* 咕咕加的第二个宿主插槽:输入框**正上方**(发送失败)。这一带贴底、没有高度上限,
                 待答的审批/提问卡 ❌ 放这里 —— 一张比视口高的卡会把整个视口盖住,见 ThreadTailExtras。 */}
             <ComposerAboveExtras />
-            <Composer autoFocus={autoFocus} submitOnEnter={submitOnEnter} sendDisabled={sendDisabled} />
+            <ThreadComposer autoFocus={autoFocus} submitOnEnter={submitOnEnter} sendDisabled={sendDisabled} />
             <AuiIf condition={(s) => isNewChatView(s) && s.composer.isEmpty}>
               <ThreadSuggestions />
             </AuiIf>
@@ -309,7 +277,7 @@ const ThreadScrollToBottom: FC = () => {
     <ThreadPrimitive.ScrollToBottom asChild>
       <TooltipIconButton
         tooltip={c.scrollToBottom}
-        variant="outline"
+        variant="secondary"
         className="aui-thread-scroll-to-bottom dark:border-border dark:bg-background dark:hover:bg-accent absolute -top-12 z-10 self-center rounded-full p-4 disabled:invisible"
       >
         <ArrowDownIcon />
@@ -360,22 +328,44 @@ const ThreadSuggestionItem: FC = () => {
   );
 };
 
-function Composer({ autoFocus, submitOnEnter, sendDisabled }: { autoFocus: boolean; submitOnEnter: boolean; sendDisabled: boolean }) {
+/** The thread's phone tray: it picks, and the files go to the runtime's own attachment entry, which gives them their ids. */
+function useThreadPhoneTray({ mobile, disabled, attachable, editor, picker, addFiles, files, remove }: {
+  mobile: boolean; disabled: boolean; attachable: boolean
+  editor: RefObject<PromptEditorRef | null>; picker: RefObject<HTMLInputElement | null>
+  addFiles: (files: File[]) => void; files: File[]; remove: (file: File) => void
+}) {
+  const slot = useComposerPhoneTray();
+  const tray = useSessionPhoneTray({ mobile, enabled: mobile && !disabled && (slot?.enabled ?? true), shown: true,
+    session: slot?.scope ?? 'thread', editor, fileInput: picker, addFiles, draft: { files, remove } });
+  const actions = mobile ? { expressions: tray.actions.expressions, attachment: attachable ? tray.actions.attachment : undefined } : undefined;
+  return { ...tray, actions };
+}
+
+export function ThreadComposer({ autoFocus, submitOnEnter, sendDisabled }: { autoFocus: boolean; submitOnEnter: boolean; sendDisabled: boolean }) {
+  const beforeSubmit = useComposerBeforeSubmit();
   const c = useAuiCopy();
   const { resolvedLocale } = useLocale();
   const { theme } = useTheme();
   const mobile = useMobileShell();
+  const Composer = useComposerComponent() ?? ChatComposer;
   const composer = useAui().composer;
   const { text, attachments, isEmpty, canSend } = useAuiState((s) => s.composer);
+  const fileSelection = useAttachmentFileSelection(attachments, composer);
   const { isRunning, isDisabled, capabilities } = useAuiState((s) => s.thread);
   const hostStop = useComposerStop();
+  const replaceAttachment = useComposerAttachmentReplace();
+  const draftPreview = useDraftAttachmentPreview(null, mobile, (id) => attachments.find((attachment) => attachment.id === id)?.file, replaceAttachment);
   const placeholder = useComposerPlaceholder() ?? c.placeholder;
   const editor = useRef<PromptEditorRef | null>(null);
+  const hostEditor = useComposerEditorRef();
+  const receiveEditor = useCallback((handle: PromptEditorRef | null) => {
+    editor.current = handle;
+    if (hostEditor) hostEditor.current = handle;
+  }, [hostEditor]);
   const picker = useRef<HTMLInputElement>(null);
   const previews = useRef(new Map<File, string>());
   const { byEngine, renderMentionIcon } = useSessionAgentCreationTools();
   const mentionProvider = useMemo(() => createLocalSessionMentionProvider({ creationToolsByEngine: byEngine }), [byEngine]);
-  const { dataDropTypes, onDataDropped } = useSessionMentionDrop({ provider: mentionProvider, editorApiRef: editor });
   useEffect(() => {
     if (editor.current?.getText() !== text) editor.current?.setText(text);
   }, [text]);
@@ -400,26 +390,42 @@ function Composer({ autoFocus, submitOnEnter, sendDisabled }: { autoFocus: boole
       previewUrl: file ? previews.current.get(file) : undefined,
       state: failed ? 'error' : progress !== undefined ? 'uploading' : 'done', progress,
       meta: failed ? status.message : progress !== undefined ? `${progress}%` : file ? formatAttachmentSize(file.size) : undefined,
-      cancelable: true, retryable: failed && !!file && file.size <= MAX_ATTACHMENT_BYTES };
+      cancelable: true, retryable: failed && !!file };
   });
-  const addFiles = (files: File[]) => { for (const file of files) void composer.addAttachment(file); };
+  const addFiles = (files: File[]) => fileSelection.choose(files).forEach(picked => {
+    void composer.addAttachment(picked.file).catch((error: unknown) => {
+      fileSelection.release([picked]);
+      notify({ title: translateSessionMessage('composer.attachmentUploadFailed'), description: messageForUser(error), tier: 'error' });
+    });
+  });
+  const dropFiles = capabilities.attachments ? addFiles : undefined;
+  const phoneTray = useThreadPhoneTray({ mobile, disabled: isDisabled, attachable: capabilities.attachments, editor, picker, addFiles,
+    files: attachments.flatMap((attachment) => attachment.file ?? []), remove: (file) => {
+      for (const attachment of attachments) if (attachment.file === file) void composer.attachment({ id: attachment.id }).remove();
+    } });
+  const { dataDropTypes, onDataDropped } = useSessionMentionDrop({ provider: mentionProvider, editorApiRef: editor, attachFiles: dropFiles });
   return (
-    <ThemeProvider theme={theme} target="documentElement">
+    <SessionUiTheme theme={theme}>
       <MessageProvider locale={resolvedLocale} translate={translateSessionMessage}>
         {capabilities.attachments && <input ref={picker} type="file" multiple hidden onChange={(event) => { addFiles(Array.from(event.target.files ?? [])); event.target.value = ''; }} />}
-        <ChatComposer editorApiRef={editor} mobile={mobile} placeholder={placeholder}
-          editorOptions={{ enterBehavior: submitOnEnter ? 'submit' : 'newline', clearOnSubmit: false }}
+        <Composer editorApiRef={receiveEditor} mobile={mobile} placeholder={placeholder}
+          editorOptions={{ enterBehavior: submitOnEnter ? 'submit' : 'newline', clearOnSubmit: false, inputRef: phoneTray.inputRef }}
           disabled={isDisabled} canSubmit={!sendDisabled && canSend && (!isRunning || capabilities.queue)}
           isWorking={!!hostStop && isEmpty} stopDisabled={hostStop?.stopping}
-          onStop={hostStop?.onStop} onInputChange={(value) => composer.setText(value)} onSubmit={() => composer.send()}
-          onAttach={capabilities.attachments ? () => picker.current?.click() : undefined}
-          onFilesDropped={capabilities.attachments ? addFiles : undefined} onImageFilesDropped={capabilities.attachments ? addFiles : undefined}
-          attachments={chips} onAttachmentsChange={capabilities.attachments ? (next) => { for (const attachment of attachments) if (!next.some((chip) => chip.id === attachment.id)) void composer.attachment({ id: attachment.id }).remove(); } : undefined}
+          onStop={hostStop?.onStop} onInputChange={(value) => composer.setText(value)} onSubmit={() => { if (beforeSubmit?.() !== false) composer.send(); }}
+          onAttach={capabilities.attachments && !mobile ? () => picker.current?.click() : undefined}
+          phoneChatActions={phoneTray.actions}
+          onFilesDropped={dropFiles} onImageFilesDropped={dropFiles}
+          attachments={chips} onViewAttachment={mobile ? draftPreview.open : undefined}
+          onAttachmentsChange={capabilities.attachments ? (next) => { for (const attachment of attachments) if (!next.some((chip) => chip.id === attachment.id)) void composer.attachment({ id: attachment.id }).remove(); } : undefined}
           onRetryAttachment={(id) => { const file = attachments.find((attachment) => attachment.id === id)?.file; if (file) void composer.attachment({ id }).remove().then(() => composer.addAttachment(file)); }}
-          toolbarExtra={<ComposerExtras />} mentionProvider={mentionProvider} renderMentionIcon={renderMentionIcon}
+          toolbarExtra={<ComposerExtras />} inputHeader={<ComposerInputHeader />} mentionProvider={mentionProvider} renderMentionIcon={renderMentionIcon}
           dataDropTypes={dataDropTypes} onDataDropped={onDataDropped} />
+        {phoneTray.photoInputs}
+        {phoneTray.panel}
+        {draftPreview.panel}
       </MessageProvider>
-    </ThemeProvider>
+    </SessionUiTheme>
   );
 }
 const MessageError: FC = () => {
@@ -432,7 +438,7 @@ const MessageError: FC = () => {
   );
 };
 
-export const AssistantMessage: FC = () => {
+const AssistantMessage: FC = () => {
   const c = useAuiCopy();
   const {
     ToolFallback: ToolFallbackComponent = ToolFallback,
@@ -493,7 +499,7 @@ export const AssistantMessage: FC = () => {
                 const running = part.status.type === "running";
                 return (
                   <ReasoningRoot streaming={running}>
-                    <ReasoningTrigger active={running} />
+                    <ReasoningTrigger />
                     <ReasoningContent aria-busy={running}>
                       <ReasoningText>{children}</ReasoningText>
                     </ReasoningContent>
@@ -508,18 +514,6 @@ export const AssistantMessage: FC = () => {
                 return part.toolUI ?? <ToolFallbackComponent {...part} />;
               case "data":
                 return part.dataRendererUI;
-              case "file":
-                return (
-                  <div data-slot="aui_assistant-message-file" className="py-1">
-                    <FilePart {...part} />
-                  </div>
-                );
-              case "image":
-                return (
-                  <div data-slot="aui_assistant-message-image" className="py-1">
-                    <Image {...part} />
-                  </div>
-                );
               case "indicator":
                 return (
                   <span
@@ -571,7 +565,7 @@ const AssistantActionBar: FC = () => {
           side="bottom"
           align="start"
           sideOffset={6}
-          className="aui-action-bar-more-content bg-popover text-popover-foreground data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=open]:animate-in data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=closed]:animate-out data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-50 min-w-[8rem] overflow-hidden rounded-xl border p-1.5"
+          className="aui-action-bar-more-content bg-popover text-popover-foreground data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=open]:animate-in data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=closed]:animate-out data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-[var(--z-menu)] min-w-[8rem] overflow-hidden rounded-xl border p-1.5"
         >
           <ActionBarPrimitive.ExportMarkdown asChild>
             <ActionBarMorePrimitive.Item className="aui-action-bar-more-item hover:bg-accent hover:text-accent-foreground focus:bg-accent focus:text-accent-foreground flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm outline-none select-none">
@@ -585,21 +579,9 @@ const AssistantActionBar: FC = () => {
   );
 };
 
-const UserFilePart: FileMessagePartComponent = (part) => (
-  <div data-slot="aui_user-message-file" className="py-1">
-    <FilePart {...part} />
-  </div>
-);
-
-const UserImagePart: ImageMessagePartComponent = (part) => (
-  <div data-slot="aui_user-message-image" className="py-1">
-    <Image {...part} />
-  </div>
-);
-
 // 咕咕没有分支、也没有重发:官方模板里的分支切换器(BranchPicker)、编辑重发、重新生成都删了。
 // 消息下面冒出「‹ 2/2 ›」只会是仓库里多了一份幽灵行(#6901);上游重新拷这个文件时 ❌ 把它们带回来。
-export const UserMessage: FC = () => {
+const UserMessage: FC = () => {
   const enters = useEntersAnimated();
   return (
     <MessagePrimitive.Root
@@ -607,13 +589,9 @@ export const UserMessage: FC = () => {
       className={cn(enters && "fade-in slide-in-from-bottom-1 animate-in duration-150", "grid auto-rows-auto grid-cols-[minmax(72px,1fr)_auto] content-start gap-y-2 px-2 [&:where(>*)]:col-start-2")}
       data-role="user"
     >
-      <UserMessageAttachments />
-
       <div className="aui-user-message-content-wrapper relative col-start-2 min-w-0">
         <div className="aui-user-message-content peer bg-muted text-foreground rounded-[var(--radius-thread)] px-4 py-2 wrap-break-word empty:hidden">
-          <MessagePrimitive.Parts
-            components={{ File: UserFilePart, Image: UserImagePart }}
-          />
+          <MessagePrimitive.Parts />
         </div>
       </div>
     </MessagePrimitive.Root>

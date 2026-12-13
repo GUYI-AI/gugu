@@ -1,100 +1,59 @@
+import { AwaitingNetwork } from '@/components/connection/LinkDown';
 import { messageForUser } from '@/lib/userFacingError';
-import { useCallback, useEffect, useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useTopicsOfChat } from '../../hooks/useTopics'
-import { chatService, GroupCollabEmptyError } from '../../lib/chat'
-import { rendererLogger } from '../../lib/log'
-import { useAuth } from '../../store/auth'
-import { useChatStore } from '../../store/chatContext'
+import { subscribeRoomChanges } from '../../lib/roomChanges'
+import { subscribeTopicLineChanges } from '../../lib/topicLineChanges'
 import { Button } from '../ui/Button'
 import { AgentFloodThresholdSetting } from './AgentFloodThresholdSetting'
 
-const log = rendererLogger('chat/group-agent-flood-settings')
-
-// A source manager does not gain permission to edit a topic owned by somebody else.
-function TopicThreshold({ chatId, revision }: { chatId: string; revision: number }) {
-  const { user } = useAuth()
-  const { t } = useTranslation('messaging')
-  const [editable, setEditable] = useState(false)
-  const [failed, setFailed] = useState('')
-  const [attempt, setAttempt] = useState(0)
-  useEffect(() => {
-    let cancelled = false
-    setFailed('')
-    void chatService.getGroupCollab(chatId).then(({ snapshot }) => {
-      if (cancelled) return
-      const role = snapshot.humans.find((member) => member.id === user?.id)?.role
-      setEditable(role === 'owner' || role === 'admin')
-    }).catch((error: unknown) => {
-      if (cancelled) return
-      setEditable(false)
-      if (error instanceof GroupCollabEmptyError) return
-      log.error({ error, chatId }, 'topic threshold permissions load failed')
-      setFailed(messageForUser(error))
-    })
-    return () => { cancelled = true }
-  }, [chatId, user?.id, attempt, revision])
-  return <>
-    <AgentFloodThresholdSetting chatId={chatId} editable={editable} inherits revision={revision} />
-    {failed ? <div role="alert">
-      {failed}
-      <Button variant="ghost" size="sm" onClick={() => setAttempt((value) => value + 1)}>{t('common.retry')}</Button>
-    </div> : null}
-  </>
-}
-
-function useChatChangedSubscription() {
-  const { subscribeAccountRevision } = useChatStore('subscribeAccountRevision')
-  return useCallback((listener: (ids: readonly string[]) => void) => (
-    subscribeAccountRevision('chat_changed', (operations) => {
-      listener(operations.flatMap(({ payload }) => {
-        const id = (payload as { chat_id?: unknown } | null)?.chat_id
-        return typeof id === 'string' ? [id] : []
-      }))
-    })
-  ), [subscribeAccountRevision])
-}
-
-function GroupThreshold({ chatId, editable }: { chatId: string; editable: boolean }) {
-  const subscribeChatChanged = useChatChangedSubscription()
+function GroupThreshold({ chatId }: { chatId: string }) {
   const [revision, setRevision] = useState(0)
-  useEffect(() => subscribeChatChanged((ids) => {
-    if (ids.includes(chatId)) setRevision((value) => value + 1)
-  }), [chatId, subscribeChatChanged])
-  return <AgentFloodThresholdSetting chatId={chatId} editable={editable} inherits={false} revision={revision} />
+  // @@@room-changes — the group's settings moved on its channel (the settings page sits in the open group).
+  useEffect(() => subscribeRoomChanges((_viewer, id, kind) => {
+    if (id === chatId && kind === 'settings') setRevision((value) => value + 1)
+  }), [chatId])
+  return <AgentFloodThresholdSetting chatId={chatId} inherits={false} revision={revision} />
 }
 
 function TopicThresholds({ chatId }: { chatId: string }) {
   const { t } = useTranslation('messaging')
-  const subscribeChatChanged = useChatChangedSubscription()
   const selectId = useId()
   const [selectedId, setSelectedId] = useState('')
   const [revision, setRevision] = useState(0)
-  const { topics, loading, error, reload } = useTopicsOfChat(chatId, subscribeChatChanged)
-  const selected = topics.find((topic) => topic.chat_id === selectedId) ?? topics[0]
-  useEffect(() => subscribeChatChanged((ids) => {
-    if (ids.includes(chatId) || (selected && ids.includes(selected.chat_id))) setRevision((value) => value + 1)
-  }), [chatId, selected, subscribeChatChanged])
+  const { topics, loading, error, reload } = useTopicsOfChat(chatId)
+  const selected = topics ? topics.find((topic) => topic.chat_id === selectedId) ?? topics[0] : undefined
+  // The topic inherits the group's value (its room settings) and has its own (the topic's head row, @@@topic-lines).
+  const selectedTopicId = selected?.chat_id
+  useEffect(() => {
+    const bump = () => setRevision((value) => value + 1)
+    const stopRoom = subscribeRoomChanges((_viewer, id, kind) => { if (id === chatId && kind === 'settings') bump() })
+    const stopTopics = subscribeTopicLineChanges((_viewer, groupId, change) => {
+      if (groupId === chatId && (change.kind === 'all' || (change.kind === 'row' && change.topicId === selectedTopicId))) bump()
+    })
+    return () => { stopRoom(); stopTopics() }
+  }, [chatId, selectedTopicId])
   return <>
-    {loading ? <p className="text-sm text-[var(--text-tertiary)]">{t('common.loading')}</p> : null}
+    {loading ? <AwaitingNetwork><p className="text-sm text-[var(--text-secondary)]">{t('common.loading')}</p></AwaitingNetwork> : null}
     {error ? <div role="alert">
       {messageForUser(error)}
       <Button variant="ghost" size="sm" onClick={reload}>{t('common.retry')}</Button>
     </div> : null}
     {selected ? <>
-      <label htmlFor={selectId} className="block pt-3 pb-1 text-sm font-medium text-[var(--text-primary)]">{t('group.settings.agentFloodTopics')}</label>
+      <label htmlFor={selectId} className="block pt-3 pb-1 text-sm font-medium text-[var(--fg)]">{t('group.settings.agentFloodTopics')}</label>
       <select id={selectId} value={selected.chat_id} onChange={(event) => setSelectedId(event.target.value)}
-        className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-sm text-[var(--text-primary)]">
-        {topics.map((topic) => <option key={topic.chat_id} value={topic.chat_id}>{topic.name}</option>)}
+        className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--card)] px-2 py-1 text-sm text-[var(--fg)]">
+        {topics?.map((topic) => <option key={topic.chat_id} value={topic.chat_id}>{topic.name}</option>)}
       </select>
-      <TopicThreshold key={selected.chat_id} chatId={selected.chat_id} revision={revision} />
+      <AgentFloodThresholdSetting key={selected.chat_id} chatId={selected.chat_id} inherits revision={revision} />
     </> : null}
   </>
 }
 
 /** A group's settings carry only the group's own value; its topics follow it. DMs have topics only. */
-export function GroupAgentFloodSettings({ chatId, editable }: { chatId: string; editable?: boolean }) {
+export function GroupAgentFloodSettings({ chatId, scope = 'topics' }: { chatId: string; scope?: 'group' | 'topics' }) {
   return <section data-testid="group-agent-flood-settings">
-    {editable === undefined ? <TopicThresholds chatId={chatId} /> : <GroupThreshold chatId={chatId} editable={editable} />}
+    {scope === 'topics' ? <TopicThresholds chatId={chatId} /> : <GroupThreshold chatId={chatId} />}
   </section>
 }

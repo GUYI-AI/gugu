@@ -36,10 +36,10 @@ const RELOCATION_VARS = ['QWEN_HOME'];
 const CODING_PLAN_ENV_KEY = 'BAILIAN_CODING_PLAN_API_KEY';
 const TOKEN_PLAN_ENV_KEY = 'BAILIAN_TOKEN_PLAN_API_KEY';
 
-export const BAILIAN_CONSOLE_URL = 'https://bailian.console.aliyun.com/';
-export const MODELSTUDIO_CODING_PLAN_CONSOLE_URL =
+const BAILIAN_CONSOLE_URL = 'https://bailian.console.aliyun.com/';
+const MODELSTUDIO_CODING_PLAN_CONSOLE_URL =
   'https://modelstudio.console.alibabacloud.com/ap-southeast-1/subscription/coding-plan';
-export const MODELSTUDIO_CONSOLE_URL = 'https://modelstudio.console.alibabacloud.com/';
+const MODELSTUDIO_CONSOLE_URL = 'https://modelstudio.console.alibabacloud.com/';
 
 const PLAN_CODING = '百炼 Coding Plan';
 const PLAN_TOKEN = '百炼 Token Plan';
@@ -49,10 +49,10 @@ function activeProvider(settings: Record<string, unknown>, selectedType: string 
   const list = selectedType && providers && Array.isArray(providers[selectedType]) ? providers[selectedType] : [];
   const models = (list as unknown[]).filter(isRecord);
   const modelName = isRecord(settings.model) && typeof settings.model.name === 'string' ? settings.model.name : undefined;
-  return models.find((entry) => entry.id === modelName) ?? models[0];
+  return models.find((entry) => entry.id === modelName) ?? models.at(0);
 }
 
-export async function readQwenPlan(ctx: AgentAuthContext): Promise<SubscriptionPlanReading> {
+async function readQwenPlan(ctx: AgentAuthContext): Promise<SubscriptionPlanReading> {
   const relocated = relocatedAway(ctx, RELOCATION_VARS);
   if (relocated) return relocatedReading(relocated);
 
@@ -68,7 +68,7 @@ export async function readQwenPlan(ctx: AgentAuthContext): Promise<SubscriptionP
   }
 
   const provider = activeProvider(settings, selectedType);
-  const baseUrl = provider?.baseUrl ?? auth.baseUrl ?? ctx.env?.OPENAI_BASE_URL;
+  const baseUrl = provider?.baseUrl ?? auth.baseUrl ?? ctx.env.OPENAI_BASE_URL;
   const envKey = typeof provider?.envKey === 'string' ? provider.envKey : undefined;
   const host = endpointHost(baseUrl)?.toLowerCase();
 
@@ -83,7 +83,7 @@ export async function readQwenPlan(ctx: AgentAuthContext): Promise<SubscriptionP
   return { payer: 'api-key' };
 }
 
-export async function readQwenUsage(ctx: AgentAuthContext, plan: SubscriptionPlanReading): Promise<SubscriptionUsageReading> {
+async function readQwenUsage(ctx: AgentAuthContext, plan: SubscriptionPlanReading): Promise<SubscriptionUsageReading> {
   switch (plan.payer) {
     case 'not-signed-in':
       return usageUnavailable('not-signed-in');

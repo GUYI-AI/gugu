@@ -1,4 +1,4 @@
-import type { SessionAutonomyCapability } from '@gugu/session-core/agents/plugins';
+import type { HarnessSessionSurface, SessionAutonomyCapability } from '@gugu/session-core/agents/plugins';
 
 /**
  * opencode 系（opencode 本体 + 它的品牌化 fork MiMo-Code）把「这次会话允许 agent 自己做到哪一步」
@@ -34,7 +34,7 @@ import type { SessionAutonomyCapability } from '@gugu/session-core/agents/plugin
  *
  * ❌ 别绕过这个函数直接拼 `permission` 块。
  */
-export type OpenCodeFamilyPermissionAction = 'ask' | 'allow' | 'deny';
+type OpenCodeFamilyPermissionAction = 'ask' | 'allow' | 'deny';
 
 export interface OpenCodeFamilyPermissionSpec {
   /** 报错串里的人类可读名，例如 `OpenCode` / `MiMo-Code`。 */
@@ -58,7 +58,7 @@ export interface OpenCodeFamilyPermissionSpec {
 /**
  * 把咕咕的自治档位落成 opencode 系的 `permission` 配置。
  *
- * 咕咕只建模两档（`SessionAutonomyCapability.mode`），映射对齐 **codex 那一家的同名档**
+ * 这里只分两档（`SessionAutonomyCapability.permissionMode` 是否为 full-access），映射对齐 **codex 那一家的同名档**
  * —— 同一个档在不同引擎上得是同一个意思，否则用户选的「需要审批」在这家是每读一个文件都弹窗、
  * 在那家是随便读，那这个档就没有意义了。codex 的对照组是
  * `approval_policy=on-request` + `sandbox_mode=workspace-write`：读自由、工作区内写自由、越界才问。
@@ -109,9 +109,49 @@ export function openCodeFamilyPermissionConfig(
     );
   }
 
-  if (autonomy.mode === 'full-access') return { permission: 'allow' };
+  if (autonomy.permissionMode === 'full-access') return { permission: 'allow' };
 
   const permission: Record<string, OpenCodeFamilyPermissionAction> = {};
   for (const key of spec.approvalGatedKeys) permission[key] = 'ask';
   return { permission };
+}
+
+/** The agent that is full access on this family. It has to be a primary one to be reported as a mode. */
+export const OPENCODE_FAMILY_FULL_ACCESS_AGENT = {
+  mode: 'primary',
+  description: 'Runs every tool without asking.',
+  permission: { '*': 'allow' },
+};
+
+/**
+ * The same rules for a harness whose tier can change while it runs (OpenCode, MiMo Code).
+ *
+ * Full access is an agent Gugu declares, as on Kilo: the harness then reports it as a mode, the chat shows it, and
+ * leaving it brings approvals back. Without it a chat started with full access showed "Edit", and ran commands
+ * unasked after a switch to plan (OpenCode 2.4.3, MiMo Code 0.1.18): the rules were fixed at launch, and the switch
+ * changed the agent only.
+ *
+ * Subagents follow the top-level rules. Where those allow everything, `build` and `plan` get the approval rules of
+ * their own and start no subagent (`subagentKey`), which would run commands unasked for them.
+ *
+ * A terminal has its tier fixed at launch, so there the agent only has to exist, for a session that last ran in chat
+ * with it. It is hidden and follows the tier's rules.
+ */
+export function openCodeFamilyModePermissionConfig(
+  spec: OpenCodeFamilyPermissionSpec & { readonly subagentKey: string },
+  autonomy: SessionAutonomyCapability | null,
+  surface: HarnessSessionSurface,
+): Record<string, unknown> {
+  if (!autonomy) return {};
+  const { permission } = openCodeFamilyPermissionConfig(spec, autonomy);
+  if (surface === 'tui') return { permission, agent: { 'full-access': { mode: 'primary', hidden: true } } };
+  const { permission: rules } = openCodeFamilyPermissionConfig(spec, { permissionMode: 'edit' });
+  const asks = { permission: { ...rules as Record<string, string>, [spec.subagentKey]: 'deny' } };
+  return {
+    permission,
+    agent: {
+      ...(autonomy.permissionMode === 'full-access' && { build: asks, plan: asks }),
+      'full-access': OPENCODE_FAMILY_FULL_ACCESS_AGENT,
+    },
+  };
 }

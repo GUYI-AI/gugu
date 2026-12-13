@@ -7,7 +7,6 @@ const state = vi.hoisted(() => ({
   tmux: new Set<string>(),
   listTmux: vi.fn(),
   rows: new Map<string, { projectId: string; archivedAt?: string }>(),
-  closeBrowser: vi.fn(),
 }));
 
 vi.mock('./idle-reclaim', async (original) => {
@@ -17,7 +16,7 @@ vi.mock('./idle-reclaim', async (original) => {
   } };
 });
 vi.mock('@main/core/acp/agent-status-bridge', () => ({ acpAgentStatusBridge: { current: () => new Map() } }));
-vi.mock('@main/core/extensions/extension-bridge', () => ({ currentOrLastSession: () => null }));
+vi.mock('./session-life', () => ({ sessionLife: () => ({ running: () => [] }) }));
 vi.mock('@main/core/execution-context/local-execution-context', () => ({ LocalExecutionContext: class {} }));
 vi.mock('@main/core/pty/pty-session-registry', () => ({ ptySessionRegistry: { listActiveSessions: () => state.ptys } }));
 vi.mock('@main/core/pty/tmux-session-name', async (original) => ({
@@ -33,15 +32,14 @@ vi.mock('@main/db/client', () => ({ db: {
 } }));
 vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn() } }));
-vi.mock('./session-orchestration', () => ({ stopExactSessionpageSession: vi.fn(async () => true) }));
-vi.mock('./sessions-on-screen', () => ({ sessionOnScreen: () => false }));
+vi.mock('./session-transport-stop', () => ({ stopExactSessionpageSession: vi.fn(async () => true) }));
 vi.mock('./tui-resume-exactness', () => ({ tuiResumesExactly: () => true }));
 vi.mock('./utils', () => ({ mapSessionRowToSession: (row: unknown) => row }));
-vi.mock('../../../../browser-agent-mcp', () => ({ closeSessionBrowserTools: (...args: unknown[]) => state.closeBrowser(...args) }));
 
 import { makeTmuxSessionName } from '@main/core/pty/tmux-session-name';
 import { installIdleReclaim } from './install-idle-reclaim';
-import { stopExactSessionpageSession } from './session-orchestration';
+import { rememberSessionOnScreen, setSessionsOnScreen } from './sessions-on-screen';
+import { stopExactSessionpageSession } from './session-transport-stop';
 
 describe('idle reclaim resource enumeration', () => {
   let dispose: (() => void) | undefined;
@@ -50,7 +48,6 @@ describe('idle reclaim resource enumeration', () => {
     state.tmux = new Set();
     state.listTmux.mockReset().mockImplementation(async () => state.tmux);
     state.rows.clear();
-    state.closeBrowser.mockReset();
     dispose = installIdleReclaim({ agentStatus: { on: vi.fn() } });
   });
   afterEach(() => dispose?.());
@@ -69,12 +66,24 @@ describe('idle reclaim resource enumeration', () => {
     expect(state.deps!.sessionsWithLiveTerminals()).toEqual(new Set(['agent']));
   });
 
-  it('rechecks native idleness before stopping and closes its local browser tools', async () => {
+  it('keeps sessions on screen and the last session the person viewed', () => {
+    setSessionsOnScreen(['detached-window']);
+    rememberSessionOnScreen('last-viewed');
+
+    expect(state.deps!.onScreen('detached-window')).toBe(true);
+    expect(state.deps!.onScreen('last-viewed')).toBe(true);
+    expect(state.deps!.onScreen('hidden')).toBe(false);
+
+    setSessionsOnScreen([]);
+    expect(state.deps!.onScreen('detached-window')).toBe(false);
+    expect(state.deps!.onScreen('last-viewed')).toBe(true);
+  });
+
+  it('rechecks native idleness before stopping', async () => {
     const target = { projectId: 'p', sessionId: 'idle' };
     vi.mocked(stopExactSessionpageSession).mockClear();
     await state.deps!.stop(target, 'acp');
-    expect(stopExactSessionpageSession).toHaveBeenCalledWith({ ...target, onlyIfIdle: true });
-    expect(state.closeBrowser).toHaveBeenCalledWith('idle');
+    expect(stopExactSessionpageSession).toHaveBeenCalledWith({ ...target, reason: 'idle-reap' });
   });
 
   it('does not turn a failed tmux read into a false empty-process reading', async () => {

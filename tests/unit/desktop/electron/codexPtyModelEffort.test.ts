@@ -1,7 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 vi.mock('@gugu/core/cloud/agentIdentityReconcile', () => ({
 }))
 import {
+  guguAppsBlock,
   guguSessionSurfaceBlock,
   loadCodexAppServerCapabilities,
   PRODUCT_CAPABILITY_PACKAGES,
@@ -11,19 +15,24 @@ import {
 } from '../../../../apps/desktop/electron/capability-bundle'
 import { codexNotifyConfigValue } from '@gugu/session-plugins/agents'
 import { resolveLocalAgentRunContext } from '@main/core/agents/agent-run-context'
+const recordObservers: Array<(record: { providerSessionId: string; path: string }) => void> = []
+let startupRecord: { providerSessionId: string; path: string } | undefined
+const modelObservers: Array<(model: { model: string; modelProvider: string }) => void> = []
 function codexAppServerCapabilities(bundle: SessionCapabilityBundle) {
   return loadCodexAppServerCapabilities(
     {
       ...bundle,
       env: { GUGU_HOME: '/tmp/gugu-codex-test', ...bundle.env },
       packages: PRODUCT_CAPABILITY_PACKAGES,
-      extensionSkills: [],
-      extensionApps: [],
-      extensionServerOrigins: [],
+      appSkills: [],
+      apps: [],
+      appServerOrigins: [],
     },
     { cwd: '/tmp/worktree', lifecycle: 'fresh' },
   )
 }
+/** Codex's own browser plugins stay off in every session: js works the web pages. */
+const OWN_BROWSER_OFF = ['-c', 'plugins.browser@openai-bundled.enabled=false', '-c', 'plugins.chrome@openai-bundled.enabled=false']
 const started: {
   cwd: string
   extraArgs: string[]
@@ -63,7 +72,7 @@ vi.mock('../../../../apps/desktop/electron/sessionpage/emdash-agent-registry', (
   unregisterEmdashAgent: vi.fn(),
   emdashAgentRegistry: {
     deliveryTargetName: 'gugu-acp',
-    liveSessionIdByAgent: () => null,
+    boundSessionIdByAgent: () => null,
     releaseAgentClaim: () => {},
     unregisterAgent: (_id: string, onReleased?: () => void) => { onReleased?.() },
   },
@@ -75,7 +84,7 @@ vi.mock('../../../../apps/desktop/electron/sessionpage/local-session-delivery', 
   unregisterLocalSessionDeliveryForAgent: vi.fn(),
   localSessionDeliveryTarget: {
     deliveryTargetName: 'local-session-pty',
-    liveSessionIdByAgent: () => null,
+    boundSessionIdByAgent: () => null,
   },
 }))
 // 宿主替这一家算的运行上下文(#5702)。这里把它按住:真货会去解析「跑哪一份」并读设置栈,
@@ -85,7 +94,7 @@ vi.mock('@main/core/agents/agent-run-context', () => ({
     cli: { kind: 'resolved' as const, path: '/usr/local/bin/codex' },
     env: {},
     configRootEnv: {},
-    selfUpdateEnv: {},
+    pinnedEnv: {},
     extraArgs: [],
   })),
 }));
@@ -96,7 +105,12 @@ vi.mock('../../../../apps/desktop/electron/sessionpage/codex-app-server-delivery
     constructor(
       public agentUserId: string,
       public bin: string,
-    ) {}
+      _lifecycle?: unknown,
+      options?: { onThreadModel?: typeof modelObservers[number]; onThreadRecord?: typeof recordObservers[number] },
+    ) {
+      if (options?.onThreadRecord) recordObservers.push(options.onThreadRecord)
+      if (options?.onThreadModel) modelObservers.push(options.onThreadModel)
+    }
     async start(
       cwd: string,
       opts?: {
@@ -111,6 +125,7 @@ vi.mock('../../../../apps/desktop/electron/sessionpage/codex-app-server-delivery
         tuiLoads?: 'create' | 'resume'
       },
     ): Promise<string | null> {
+      if (startupRecord) recordObservers.at(-1)?.(startupRecord)
       started.push({
         cwd,
         extraArgs: opts?.extraArgs ?? [],
@@ -153,6 +168,10 @@ vi.mock('../../../../apps/desktop/electron/sessionpage/codex-app-server-delivery
     async injectItems(items: unknown[]): Promise<void> {
       injectedItems.push(items)
       scratchEvents.push(`inject:${this.agentUserId}`)
+    }
+    async inheritRouteSwitchHistory(source: string): Promise<{ sealedSummaryDropped: boolean }> {
+      scratchEvents.push(`inherit:${this.agentUserId}:${source}:into:${this.threadId}`)
+      return { sealedSummaryDropped: false }
     }
     dispose(): void {
       disposedAgents.push(this.agentUserId)
@@ -206,6 +225,9 @@ vi.mock('../../../../apps/desktop/electron/sessionpage/emdash-agent-provisioning
 const { provisionAndOverride, teardown } = await import(
   '../../../../apps/desktop/electron/sessionpage/codex-pty-provisioning'
 )
+const { provisionSessionpageAgentForSession } = await import(
+  '../../../../apps/desktop/electron/sessionpage/emdash-agent-provisioning'
+)
 const IDENTITY = '<agent_identity>Codex 1</agent_identity>\n'
 const PLATFORM = '<gugu_platform>P</gugu_platform>\n'
 const deps = {
@@ -225,9 +247,9 @@ const deps = {
     autonomy,
     promptBlocks: includePromptBlocks ? { platform: PLATFORM, identity: IDENTITY } : {},
     packages: [],
-    extensionSkills: [],
-    extensionApps: [],
-    extensionServerOrigins: [],
+    appSkills: [],
+    apps: [],
+    appServerOrigins: [],
   })),
 } as unknown as Parameters<typeof provisionAndOverride>[1]
 describe('codex-app-server loader 的 model 单元', () => {
@@ -238,9 +260,9 @@ describe('codex-app-server loader 的 model 单元', () => {
     autonomy: null,
     promptBlocks: {},
     packages: [],
-    extensionSkills: [],
-    extensionApps: [],
-    extensionServerOrigins: [],
+    appSkills: [],
+    apps: [],
+    appServerOrigins: [],
   }
   it.each<readonly [string, SessionModelCapability, string[]]>([
     ['两项都选', { dialect: 'codex-config-flags', model: 'gpt-5.6-sol', reasoningEffort: 'xhigh' }, [
@@ -254,7 +276,7 @@ describe('codex-app-server loader 的 model 单元', () => {
       '-c', 'projects={ "/tmp/worktree" = { trust_level = "trusted" } }',
     ]],
   ])('%s → emits only the selected model fields', (_label, model, expected) => {
-    expect(codexAppServerCapabilities({ ...base, model }).extraArgs ?? []).toEqual(expected)
+    expect(codexAppServerCapabilities({ ...base, model }).extraArgs ?? []).toEqual([...expected, ...OWN_BROWSER_OFF])
   })
   it('空串 / null → 一条模型或强度都不下发', () => {
     const models: Array<SessionModelCapability | null> = [
@@ -263,12 +285,15 @@ describe('codex-app-server loader 的 model 单元', () => {
     ]
     for (const model of models) {
       expect(codexAppServerCapabilities({ ...base, model }).extraArgs ?? [])
-        .toEqual(['-c', 'projects={ "/tmp/worktree" = { trust_level = "trusted" } }'])
+        .toEqual(['-c', 'projects={ "/tmp/worktree" = { trust_level = "trusted" } }', ...OWN_BROWSER_OFF])
     }
   })
 })
 describe('divert 真的把选择接进了 app-server 的启动 argv', () => {
   beforeEach(() => {
+    modelObservers.length = 0
+    recordObservers.length = 0
+    startupRecord = undefined
     started.length = 0
     initialPrompts.length = 0
     waitedFirstDeliveryThreads.length = 0
@@ -282,11 +307,81 @@ describe('divert 真的把选择接进了 app-server 的启动 argv', () => {
     waitForFirstDelivery = null
     provisionCalls = 0
   })
+  it('#2075 does not fail PTY startup when the provider reports an invalid record location', async () => {
+    const sessionId = 'pty-invalid-record-location'
+    const cwd = mkdtempSync(join(tmpdir(), 'codex-record-2075-'))
+    try {
+      startupRecord = { providerSessionId: 'thread-1', path: 'relative.jsonl' }
+      await expect(provisionAndOverride({ sessionId, providerId: 'codex', permissionMode: 'edit', cwd, baseCommand: '/x/codex' }, deps)).resolves.not.toBeNull()
+      expect(started).toHaveLength(1)
+    } finally {
+      await teardown(sessionId)
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+  it('#2038 reports native PTY model observations and changes to the backend without a startup model', async () => {
+    const sessionId = 'pty-reported-model'
+    const recordModel = vi.fn()
+    const cwd = mkdtempSync(join(tmpdir(), 'codex-model-2038-'))
+    try {
+      await provisionAndOverride({ sessionId, providerId: 'codex', permissionMode: 'edit', cwd, baseCommand: '/x/codex', onProviderModel: recordModel }, deps)
+      expect(recordModel).not.toHaveBeenCalled()
+      modelObservers[0]({ model: 'gpt-6.2-sol', modelProvider: 'openai' })
+      modelObservers[0]({ model: 'gpt-6.2-astra', modelProvider: 'gugu_platform' })
+      expect(recordModel.mock.calls).toEqual([
+        ['gpt-6.2-sol', 'harness'],
+        ['gpt-6.2-astra', 'gugu'],
+      ])
+    } finally {
+      await teardown(sessionId)
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+  it.each([
+    { label: 'missing executable', options: { baseCommand: ' ' }, error: /did not send baseCommand|没传 baseCommand/ },
+    { label: 'fork and resume together', options: { forkFromProviderSessionId: 'fork-thread', resumeProviderSessionId: 'resume-thread' }, error: /both fork and resume thread ids/ },
+    { label: 'route switch without a thread', options: { forkKeepsAgent: true }, error: /no thread to fork/ },
+  ])('rejects $label before provisioning the agent', async ({ label, options, error }) => {
+    const sessionId = `invalid-pty-${label}`
+    await expect(provisionAndOverride({
+      sessionId, providerId: 'codex', permissionMode: 'edit', cwd: '/tmp/w', baseCommand: '/x/codex', ...options,
+    }, deps)).rejects.toThrow(error)
+    expect(provisionCalls).toBe(0)
+    expect(started).toEqual([])
+    expect(registeredAgents).toEqual([])
+    expect(emittedProvisionEvents).toEqual([])
+  })
+
+  it('restores the offline delivery owner when capabilities fail before promotion', async () => {
+    const sessionId = 'pty-capabilities-failure'
+    const failure = new Error('Unable to build session capabilities')
+    const loadCapabilities = vi.fn().mockRejectedValue(failure)
+    await expect(provisionAndOverride({
+      sessionId, providerId: 'codex', permissionMode: 'edit', cwd: '/tmp/w', baseCommand: '/x/codex',
+    }, { ...deps, loadCapabilities })).rejects.toBe(failure)
+    expect(provisionCalls).toBe(1)
+    expect(loadCapabilities).toHaveBeenCalledOnce()
+    expect(started).toEqual([])
+    expect(disposedAgents).toEqual(['agent-1'])
+    expect(restoredBlockers).toEqual(['agent-1'])
+    expect(registeredAgents).toEqual([])
+    expect(emittedProvisionEvents).toEqual([])
+  })
+
+  it.each(['priority', 'default'] as const)('passes validated speed %s into the inference app-server', async (serviceTier) => {
+    const sessionId = `fast-tier-${serviceTier}`
+    try {
+      await provisionAndOverride({ sessionId, providerId: 'codex', permissionMode: 'edit', cwd: '/tmp/w', baseCommand: '/x/codex', serviceTier }, deps)
+      expect(started[0]?.extraArgs).toEqual(expect.arrayContaining([`service_tier="${serviceTier}"`]))
+    } finally { await teardown(sessionId) }
+  })
+
   it('起 app-server 时带上模型与推理强度', async () => {
     const out = await provisionAndOverride(
       {
         sessionId: 'conv-model-1',
         providerId: 'codex',
+        permissionMode: 'edit' as const,
         cwd: '/tmp/w',
         baseCommand: '/x/codex',
         initialPrompt: 'model test',
@@ -301,7 +396,7 @@ describe('divert 真的把选择接进了 app-server 的启动 argv', () => {
       expect.arrayContaining(['model="gpt-5.6-sol"', 'model_reasoning_effort="high"']),
     )
     expect(started[0]?.developerInstructions).toBe(
-      PLATFORM + guguSessionSurfaceBlock('app-server', 'codex', false) + IDENTITY,
+      PLATFORM + guguSessionSurfaceBlock('app-server', 'codex', false) + guguAppsBlock([], []) + IDENTITY,
     )
     expect(registeredAgents).toEqual(['agent-1'])
     expect(emittedProvisionEvents).toHaveLength(1)
@@ -309,6 +404,23 @@ describe('divert 真的把选择接进了 app-server 的启动 argv', () => {
     // @@@6112 第一轮在描述符返回**之后**才投:先让 TUI 把 thread 建出来,咕咕才有地方投。
     await vi.waitFor(() => expect(waitedFirstDeliveryThreads).toEqual(['thread-1']))
     await vi.waitFor(() => expect(initialPrompts).toEqual(['model test']))
+  })
+  it('the identity this leg mints carries the name the task was created with', async () => {
+    await provisionAndOverride(
+      {
+        sessionId: 'conv-name-1',
+        providerId: 'codex',
+        permissionMode: 'edit' as const,
+        cwd: '/tmp/w',
+        baseCommand: '/x/codex',
+        agentDisplayName: 'Codex 7',
+      },
+      deps,
+    )
+    expect(vi.mocked(provisionSessionpageAgentForSession)).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: 'conv-name-1', displayName: 'Codex 7' }),
+      deps,
+    )
   })
   it('gugu thread config 只承载 endpoint 与 bearer env 名称，凭据值只进 env', async () => {
     const capability = 'synthetic-session-capability'
@@ -332,15 +444,16 @@ describe('divert 真的把选择接进了 app-server 的启动 argv', () => {
         autonomy,
         promptBlocks: includePromptBlocks ? { platform: PLATFORM, identity: IDENTITY } : {},
         packages: [],
-        extensionSkills: [],
-        extensionApps: [],
-        extensionServerOrigins: [],
+        appSkills: [],
+        apps: [],
+        appServerOrigins: [],
       })),
     } as unknown as Parameters<typeof provisionAndOverride>[1]
     const out = await provisionAndOverride(
       {
         sessionId: 'conv-mcp-env-1',
         providerId: 'codex',
+        permissionMode: 'edit' as const,
         cwd: '/tmp/w',
         baseCommand: '/x/codex',
         initialPrompt: 'mcp env test',
@@ -371,6 +484,7 @@ describe('divert 真的把选择接进了 app-server 的启动 argv', () => {
       {
         sessionId: 'conv-reopen-home-1',
         providerId: 'codex',
+        permissionMode: 'edit' as const,
         cwd: '/tmp/w',
         baseCommand: '/x/codex',
         initialPrompt: 'home test',
@@ -381,6 +495,7 @@ describe('divert 真的把选择接进了 app-server 的启动 argv', () => {
       {
         sessionId: 'conv-reopen-home-1',
         providerId: 'codex',
+        permissionMode: 'edit' as const,
         cwd: '/tmp/w',
         baseCommand: '/x/codex',
         resumeProviderSessionId: 'thread-1',
@@ -398,6 +513,7 @@ describe('divert 真的把选择接进了 app-server 的启动 argv', () => {
       {
         sessionId: 'conv-concurrent-reopen-1',
         providerId: 'codex',
+        permissionMode: 'edit' as const,
         cwd: '/tmp/w',
         baseCommand: '/x/codex',
       },
@@ -408,6 +524,7 @@ describe('divert 真的把选择接进了 app-server 的启动 argv', () => {
       {
         sessionId: 'conv-concurrent-reopen-1',
         providerId: 'codex',
+        permissionMode: 'edit' as const,
         cwd: '/tmp/w',
         baseCommand: '/x/codex',
       },
@@ -431,6 +548,7 @@ describe('divert 真的把选择接进了 app-server 的启动 argv', () => {
       {
         sessionId: 'conv-concurrent-before-publication',
         providerId: 'codex',
+        permissionMode: 'edit' as const,
         cwd: '/tmp/w',
         baseCommand: '/x/codex',
       },
@@ -440,6 +558,7 @@ describe('divert 真的把选择接进了 app-server 的启动 argv', () => {
       {
         sessionId: 'conv-concurrent-before-publication',
         providerId: 'codex',
+        permissionMode: 'edit' as const,
         cwd: '/tmp/w',
         baseCommand: '/x/codex',
       },
@@ -468,6 +587,7 @@ describe('divert 真的把选择接进了 app-server 的启动 argv', () => {
     const info = {
       sessionId: 'conv-stop-before-publication',
       providerId: 'codex',
+      permissionMode: 'edit' as const,
       cwd: '/tmp/w',
       baseCommand: '/x/codex',
     }
@@ -495,6 +615,7 @@ describe('divert 真的把选择接进了 app-server 的启动 argv', () => {
       {
         sessionId: 'conv-first-turn-fails',
         providerId: 'codex',
+        permissionMode: 'edit' as const,
         cwd: '/tmp/w',
         baseCommand: '/x/codex',
       },
@@ -525,7 +646,7 @@ describe('divert 真的把选择接进了 app-server 的启动 argv', () => {
       deps,
     )
     expect(started).toHaveLength(1)
-    expect(started[0]?.threadStart).toEqual({ approvalPolicy: 'never', sandbox: 'danger-full-access' })
+    expect(started[0]?.threadStart).toEqual({ approvalPolicy: 'never', sandbox: 'danger-full-access', approvalsReviewer: 'user' })
     expect(started[0]?.extraArgs).toEqual(expect.arrayContaining([
       'model="gpt-5.6-sol"',
       'model_reasoning_effort="high"',
@@ -542,18 +663,19 @@ describe('divert 真的把选择接进了 app-server 的启动 argv', () => {
         cwd: '/tmp/w',
         baseCommand: '/x/codex',
         initialPrompt: 'approval required test',
-        permissionMode: 'edit',
+        permissionMode: 'edit' as const,
       },
       deps,
     )
     expect(started).toHaveLength(1)
-    expect(started[0]?.threadStart).toEqual({ approvalPolicy: 'on-request', sandbox: 'workspace-write' })
+    expect(started[0]?.threadStart).toEqual({ approvalPolicy: 'on-request', sandbox: 'read-only', approvalsReviewer: 'user' })
   })
   it('没选 model / effort 就不下发这两项,但默认询问权限仍经 thread/start 下发', async () => {
     await provisionAndOverride(
       {
         sessionId: 'conv-model-2',
         providerId: 'codex',
+        permissionMode: 'edit' as const,
         cwd: '/tmp/w',
         baseCommand: '/x/codex',
         initialPrompt: 'default model test',
@@ -564,7 +686,7 @@ describe('divert 真的把选择接进了 app-server 的启动 argv', () => {
     const args = started[0]?.extraArgs ?? []
     expect(args.some((a) => a.startsWith('model='))).toBe(false)
     expect(args.some((a) => a.startsWith('model_reasoning_effort='))).toBe(false)
-    expect(started[0]?.threadStart).toEqual({ approvalPolicy: 'on-request', sandbox: 'workspace-write' })
+    expect(started[0]?.threadStart).toEqual({ approvalPolicy: 'on-request', sandbox: 'read-only', approvalsReviewer: 'user' })
   })
   it('fork 显式交给 app-server 且不发送 fresh-session 待命 prompt', async () => {
     const onProviderSessionId = vi.fn(async () => {})
@@ -587,9 +709,9 @@ describe('divert 真的把选择接进了 app-server 的启动 argv', () => {
     expect(started).toEqual([
       expect.objectContaining({
         agentUserId: 'agent-1:fork-scratch',
-        developerInstructions: PLATFORM + guguSessionSurfaceBlock('app-server', 'codex', false) + IDENTITY,
+        developerInstructions: PLATFORM + guguSessionSurfaceBlock('app-server', 'codex', false) + guguAppsBlock([], []) + IDENTITY,
         forkFromThreadId: 'parent-thread-1',
-        threadStart: { approvalPolicy: 'never', sandbox: 'read-only' },
+        threadStart: { approvalPolicy: 'on-request', sandbox: 'read-only', approvalsReviewer: 'user' },
         extraArgs: expect.arrayContaining(['model="gpt-5.6-sol"', 'model_reasoning_effort="high"']),
         tuiLoads: undefined,
       }),
@@ -613,6 +735,33 @@ describe('divert 真的把选择接进了 app-server 的启动 argv', () => {
     expect(waitedFirstDeliveryThreads).toEqual([])
     expect(onProviderSessionId).toHaveBeenCalledWith('forked-thread-1')
   })
+  // A billing-route switch: codex (0.166+) refuses the TUI's `thread/resume` of this thread under the new route's
+  // provider, and a `thread/fork` would carry the old route's encrypted reasoning that the new route's upstream cannot
+  // decrypt. So the new route's scratch app-server starts a new thread and inherits the source's stripped history
+  // (@@@route-switch-history), and the TUI resumes it. Same agent: no handoff; the new id becomes the provider session.
+  it('a route-switch reopen starts a thread on the new route with the stripped history, as the same agent', async () => {
+    const onProviderSessionId = vi.fn(async () => {})
+    await provisionAndOverride(
+      {
+        sessionId: 'conv-route-switch-1',
+        providerId: 'codex',
+        cwd: '/tmp/w',
+        baseCommand: '/x/codex',
+        resumeProviderSessionId: 'existing-thread-1',
+        forkKeepsAgent: true,
+        onProviderSessionId,
+        permissionMode: 'edit',
+      },
+      deps,
+    )
+    expect(started).toEqual([
+      expect.objectContaining({ agentUserId: 'agent-1:fork-scratch', forkFromThreadId: undefined, resumeThreadId: undefined, tuiLoads: undefined }),
+      expect.objectContaining({ agentUserId: 'agent-1', forkFromThreadId: undefined, tuiLoads: 'resume', resumeThreadId: 'thread-1' }),
+    ])
+    expect(scratchEvents).toEqual(['inherit:agent-1:fork-scratch:existing-thread-1:into:thread-1', 'dispose:agent-1:fork-scratch'])
+    expect(injectedItems).toEqual([])
+    expect(onProviderSessionId).toHaveBeenCalledWith('thread-1')
+  })
   it('重开会话使用 thread/resume 且不发送 fresh-session 待命 prompt', async () => {
     await provisionAndOverride(
       {
@@ -631,7 +780,7 @@ describe('divert 真的把选择接进了 app-server 的启动 argv', () => {
       expect.objectContaining({
         developerInstructions: undefined,
         resumeThreadId: 'existing-thread-1',
-        threadStart: { approvalPolicy: 'never', sandbox: 'danger-full-access' },
+        threadStart: { approvalPolicy: 'never', sandbox: 'danger-full-access', approvalsReviewer: 'user' },
         extraArgs: expect.arrayContaining(['model="gpt-5.6-sol"', 'model_reasoning_effort="high"']),
         // @@@6112 载入交给 TUI(`resume <tid>`),咕咕等它的载入广播再订阅。
         tuiLoads: 'resume',
@@ -648,11 +797,11 @@ describe('divert 真的把选择接进了 app-server 的启动 argv', () => {
       env: { OPENAI_API_KEY: 'inherited-wrong-key' },
       configRootEnv: { CODEX_HOME: options.sessionId === sessionId ? '/accounts/free/.codex' : '/accounts/current-pro/.codex' },
       unsetEnv: ['OPENAI_API_KEY'],
-      selfUpdateEnv: {},
+      pinnedEnv: {},
       extraArgs: [],
     }))
     await provisionAndOverride({
-      sessionId, sourceSessionId, providerId: 'codex', cwd: '/tmp/w', baseCommand: '/x/codex',
+      sessionId, sourceSessionId, providerId: 'codex', permissionMode: 'edit', cwd: '/tmp/w', baseCommand: '/x/codex',
       ...(lifecycle === 'resume' ? { resumeProviderSessionId: 'free-thread', model: 'gpt-6.1-sol' } : {}),
       ...(lifecycle === 'fork' ? { forkFromProviderSessionId: 'free-thread' } : {}),
     }, deps)
@@ -668,6 +817,7 @@ describe('divert 真的把选择接进了 app-server 的启动 argv', () => {
       {
         sessionId: 'conv-missing-prompt',
         providerId: 'codex',
+        permissionMode: 'edit' as const,
         cwd: '/tmp/w',
         baseCommand: '/x/codex',
       },

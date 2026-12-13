@@ -1,15 +1,29 @@
 import type { ComposerModelOption } from '@gugu/session-ui/react/components';
 import type { HarnessCatalogState } from '@renderer/lib/stores/use-harness-model-catalog';
+import type { HarnessCatalogFailure } from '@main/core/agents/harness-model-catalog';
 
 /** 本模块用到的词表 key —— 与 messages-capabilities 里的 `harnessCatalog.*` 一一对应。 */
-export type HarnessCatalogMessageKey =
+type HarnessCatalogMessageKey =
   | 'harnessCatalog.loading'
   | 'harnessCatalog.notInstalled'
   | 'harnessCatalog.authRequired'
   | 'harnessCatalog.authRequiredWith'
   | 'harnessCatalog.authExpired'
   | 'harnessCatalog.unavailable'
-  | 'harnessCatalog.probeFailedDetail';
+  | 'harnessCatalog.runtimeOutdated'
+  | 'harnessCatalog.probeFailedDetail'
+  | `harnessCatalog.cause.${Exclude<HarnessCatalogFailure, 'probe-failed'>}`;
+
+/** 读取失败的类别 → 一句给人看的原因(gugu-dev#1822)。`probe-failed` 沿用原来那句带下一步的说明。 */
+const FAILURE_CAUSE: Record<HarnessCatalogFailure, HarnessCatalogMessageKey> = {
+  'probe-failed': 'harnessCatalog.probeFailedDetail',
+  stalled: 'harnessCatalog.cause.stalled',
+  exited: 'harnessCatalog.cause.exited',
+  spawn: 'harnessCatalog.cause.spawn',
+  protocol: 'harnessCatalog.cause.protocol',
+  'runtime-version': 'harnessCatalog.cause.runtime-version',
+  'runtime-outdated': 'harnessCatalog.cause.runtime-outdated',
+};
 
 /**
  * harness 目录 → composer 下拉的选项表。
@@ -27,22 +41,28 @@ export function harnessCatalogToOptions(
    * 到」，退回静态表就是列一张用户跑不了的模型 —— 实测 `claude-opus-4-8` 在 claude 2.1.229
    * 里根本不被识别、窗口回落 200K，正是这个 PR 要消灭的东西。
    */
-  staticFallback?: Record<string, ComposerModelOption> | null
+  staticFallback?: Record<string, ComposerModelOption> | null,
+  providerId?: string | null,
 ): Record<string, ComposerModelOption> | null {
-  if (state.kind === 'unsupported') return staticFallback ?? null;
-  if (state.kind !== 'ready' || state.models.length === 0) return null;
-  return Object.fromEntries(
-    state.models.map((model) => [
-      model.id,
-      {
+  const fallback = providerId === 'codex' ? null : staticFallback;
+  if (state.kind === 'unsupported' && !state.subscriptionGroups?.length) return fallback ?? null;
+  const native = providerId !== 'codex' && state.kind === 'ready' && !state.subscriptionGroups?.some(group => group.current)
+    ? Object.fromEntries(state.models.map(model => [model.id, {
         name: model.name,
-        // description 必须带上：harness 给的常是别名（`default` / `opus[1m]`），而 `default`
-        // 是**相对**别名 —— 它指「harness 当前推荐的那个」，含义随 harness 升级而变。
-        // 不显示描述，用户就不知道今天选中的到底是谁。
         ...(model.description ? { description: model.description } : {}),
-      },
-    ])
-  );
+      }]))
+    : state.kind === 'unsupported' ? fallback : null;
+  const accounts = Object.fromEntries((state.subscriptionGroups ?? []).filter(group => group.current).flatMap(group =>
+    group.models.map(model => [model.id, {
+      name: model.name,
+      ...(model.description ? { description: model.description } : {}),
+      groupLabel: group.name,
+      ...(group.plan ? { tag: group.plan } : {}),
+      subscription: true as const,
+    }])
+  ));
+  const options = { ...native, ...accounts };
+  return Object.keys(options).length ? options : null;
 }
 
 /**
@@ -68,8 +88,10 @@ export function harnessCatalogNotice(
    * 它是长度不可控的外部字符串（实测拿到过整句英文
    * `opencode acp requires runtime exactly 1.18.18; found 1.18.16`），而这一排是 composer 工具栏，
    * 邻居是「编辑」「Chat UI」这种两三个字的标签。把它拼进内联文案会把工具栏撑破、溢出到卡片外
-   * —— 真机上就是这么炸的。所以内联只留一句定性，细节交给调用方走 toast 弹出。
+   * —— 真机上就是这么炸的。所以内联只留一句定性，细节交给调用方走 toast 弹出:
+   * `cause` 是按类别说的那一句(已翻译),`detail` 是原文,放在卡片可展开的地方。
    */
+  cause?: string;
   detail?: string;
   action?: 'install' | 'login' | 'retry';
 } | null {
@@ -107,13 +129,22 @@ export function harnessCatalogNotice(
           action: 'login',
         };
     case 'unavailable':
+      // The version was read and is below the floor: say both and point at the update, ❌ 「版本检查没通过」(owner 12-06, Kilo 7.5.6).
+      if (state.upgrade) {
+        return {
+          tone: 'warn',
+          key: 'harnessCatalog.runtimeOutdated',
+          values: { name: agentName, installed: state.upgrade.installedVersion, floor: state.upgrade.supportedFloor },
+          detail: state.reason,
+          action: 'install',
+        };
+      }
       return {
         tone: 'warn',
         key: 'harnessCatalog.unavailable',
         values: { name: agentName },
-        detail: state.reasonCode === 'probe-failed'
-          ? translate('harnessCatalog.probeFailedDetail', { name: agentName })
-          : state.reason,
+        ...(state.reasonCode ? { cause: translate(FAILURE_CAUSE[state.reasonCode], { name: agentName }) } : {}),
+        detail: state.reason,
         action: 'retry',
       };
     case 'ready':
@@ -126,7 +157,5 @@ export function harnessCatalogNotice(
 // 档位与「目录 → models 能力」那几条纯规则搬去了 shared(主进程为手机端建会话时要同一份);
 // 这里只保旧 import 路径。
 export {
-  harnessCatalogToEfforts,
-  harnessCatalogToModelsCapability,
-  pluginDeclaredEfforts,
+  harnessCatalogToModelsCapability
 } from '@shared/core/agents/create-efforts';

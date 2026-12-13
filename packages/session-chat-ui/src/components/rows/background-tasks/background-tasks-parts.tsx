@@ -5,6 +5,8 @@
  *
  * 画法沿用原来「输出」卡里后台命令 / 子智能体那两节(同一套密度面板、同一套图标和措辞),只是从浮层挪进了列表。
  */
+import { chatThemeStyle, useTheme } from '@session-chat/components/contexts/ThemeContext';
+import { useViewShown } from '@session-chat/view-visibility';
 import { useCommands } from '@session-chat/components/contexts/CommandsContext';
 import { IconSquareTerminal, IconStop, IconUser, IconX } from '@session-chat/components/primitives/icons';
 import type { BackgroundCommandEntry } from '@session-chat/lib/background-command-roster';
@@ -14,14 +16,19 @@ import { useChatTranslator, type ChatTranslator } from '@session-chat/localizati
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, untrack } from 'solid-js';
 import { Portal } from 'solid-js/web';
 import type { MeasureCtx } from '@session-chat/core/define';
-import { readableLabel } from '../readable-label';
+import { applySoftWraps, measureSoftWrap } from '@session-chat/core/measure/soft-wrap';
+import { backgroundCommandToggleId } from '@session-chat/state/flatten';
+import { readableLabel, rowTranslator } from '../readable-label';
 import { SubagentProgress } from './SubagentProgress';
 import {
   backgroundTaskButton,
+  backgroundTaskCommand,
   backgroundTaskDismiss,
   backgroundTaskIcon,
+  backgroundTaskLine,
   backgroundTaskMeta,
   backgroundTaskName,
+  backgroundTaskToggle,
   backgroundTaskRow,
   backgroundTasksList,
   backgroundTaskStop,
@@ -33,28 +40,111 @@ import {
   subagentPanelName,
 } from './background-tasks.css';
 
-/** 单子里一行的高(4 + 20 + 4)、行距、单子的内距、单子与上面那一行之间的空。 */
-export const BACKGROUND_TASK_ROW_H = 28;
+/** 单子的行距、内距和与上面那一行的空隙。 */
 const ROW_GAP = 4;
 const LIST_PAD = 4;
 const LIST_TOP = 4;
+const AGENT_META_W = 104;
+const AGENT_META_FONT_SIZE = 12;
+const AGENT_META_LINE_H = 20;
 
-export function backgroundTasksListHeight(count: number): number {
-  if (count === 0) return 0;
-  return LIST_TOP + LIST_PAD * 2 + count * BACKGROUND_TASK_ROW_H + (count - 1) * ROW_GAP;
+/** 名字那一格的宽:list padding 8、row padding 16、icon 20,其余每一项前面一个 8px 的空。 */
+function nameWidth(ctx: MeasureCtx, controls: number): number {
+  return Math.min(600, ctx.width) - 52 - controls;
 }
 
-export function backgroundTaskNameLayout(name: string, ctx: MeasureCtx, controls = 0) {
-  // List padding 8, row padding 16, icon 20, and an 8px gap before each remaining item.
-  return readableLabel(name, ctx, Math.min(600, ctx.width) - 52 - controls, 14, 20);
+function backgroundTaskNameLayout(name: string, ctx: MeasureCtx, controls = 0) {
+  return readableLabel(name, ctx, nameWidth(ctx, controls), 14, 20);
+}
+
+/**
+ * 一段多行字按行各自排换行再拼回去(执行卡片 `layoutExecuteLines` 同一个做法)。
+ * ❌ 整段交给 `measureSoftWrap`:它把原有的硬换行也报成一个换行点,`applySoftWraps` 再插一个 ⇒ 每个硬换行
+ * 画成一行空行,行数比量出来的多 —— 原来整条命令铺开时就是这么多出来的。
+ */
+function wrapByLine(text: string, wrapLine: (line: string) => { text: string; lines: number }) {
+  const lines = text.split('\n').map(wrapLine);
+  return { text: lines.map((line) => line.text).join('\n'), lines: lines.reduce((sum, line) => sum + line.lines, 0) };
+}
+
+/**
+ * 一条后台命令在单子里怎么写(owner 2026-11-12:「命令行怎么是全部内容展示,不渐进披露吗」)。
+ *
+ * - 收着:一行。有供应商给的短说明就写说明,没有就写命令的第一行;放不下省略号收尾 —— 高度恒为一行,
+ *   ❌ 把整条命令折成七八行铺在单子里。
+ * - 有东西藏着(有说明 ⇒ 命令藏着;命令不止一行或一行放不下)那一行才是开关;点开就地写全:上面一行是开关
+ *   (说明;没说明就是「后台命令」,与执行卡片「执行」+ 命令同一个样子),下面是整条命令(代码字体)。
+ *   整条命令 ❌ 放进开关按钮里:按钮里的字选不中、复制不了,读屏会把整条命令当按钮的名字念出来。
+ *
+ * 量和画读同一份:Render 直接把这里排好换行的字贴上去,❌ 让浏览器自己再排一遍。
+ */
+function backgroundCommandLayout(entry: BackgroundCommandEntry, ctx: MeasureCtx, controls = 0) {
+  const width = nameWidth(ctx, controls);
+  // CRLF 的 \r 量的时候不算一个字、画的时候 pre-wrap 下另算 ⇒ 一进来就收成 \n。
+  const name = entry.name.replace(/\r\n?/g, '\n');
+  const summary = entry.summary?.replace(/\r\n?/g, '\n');
+  const first = summary ?? name.split('\n')[0];
+  const expandable = summary !== undefined || first !== name || readableLabel(first, ctx, width, 14, 20).width > width;
+  if (!expandable || !entry.open) return { expandable, open: false as const, line: first, command: null, codeLineHeight: 0, height: 20 };
+  const head = wrapByLine(summary ?? rowTranslator(ctx)('transcript.backgroundCommand'), (part) => {
+    const laid = readableLabel(part, ctx, width, 14, 20);
+    return { text: laid.text, lines: laid.height / 20 };
+  });
+  const code = ctx.theme.fonts.code;
+  const command = wrapByLine(name, (part) => {
+    const wrap = measureSoftWrap(part, Math.max(1, width), code.font);
+    return { text: applySoftWraps(part, wrap.softWrapOffsets), lines: wrap.visualLineCount };
+  });
+  return {
+    expandable,
+    open: true as const,
+    line: head.text,
+    command: command.text,
+    codeLineHeight: code.lineHeight,
+    height: head.lines * 20 + command.lines * code.lineHeight,
+  };
+}
+
+const commandControls = (ctx: { commands?: MeasureCtx['commands'] }): number =>
+  (ctx.commands?.onStopBackgroundTask ? 32 : 0) + (ctx.commands?.onDismissBackgroundTask ? 32 : 0);
+
+function backgroundTaskMetaText(agent: SubagentRosterEntry, translate: ChatTranslator, elapsed: string): string {
+  return [
+    agent.completedSteps > 0
+      ? translate(agent.completedSteps === 1 ? 'transcript.backgroundTasks.stepsOne' : 'transcript.backgroundTasks.steps', { count: agent.completedSteps })
+      : '',
+    elapsed,
+  ].filter(Boolean).join(translate('metadata.separator'));
+}
+
+/** 量高用的最坏单位串:秒/分的任何实时值都不会比 `00m00s` 宽,小时不会比 `00h00m` 宽(评审)。 */
+const worstElapsed = (ms: number): string => (ms >= 3_600_000 ? '00h00m' : '00m00s');
+
+/** 元数据按实际的等宽小字量好并写入同一组换行，避免浏览器另换一遍后把行撑高。
+ *  文案用实时值、量高按本单位的最坏串预留(评审):行内计时器每秒都在跳,预留高度必须覆盖本单位的任何一跳
+ *  (9m59s → 10m00s 那一跳换行也顶不出去),否则外层固定高度会在某一跳把行裁掉。 */
+export function backgroundTaskMetaLayout(agent: SubagentRosterEntry, ctx: MeasureCtx, elapsed = formatElapsed(agent.elapsedMs)) {
+  const translate = rowTranslator(ctx);
+  const font = `400 ${AGENT_META_FONT_SIZE}px ${ctx.theme.config.fonts.mono.join(', ')}`;
+  const text = backgroundTaskMetaText(agent, translate, elapsed);
+  const wrap = measureSoftWrap(text.replace(/\d/g, '0'), AGENT_META_W, font);
+  // 没有时长的行不给量高编一个:预留串与文案同形。
+  const reserved = measureSoftWrap(backgroundTaskMetaText(agent, translate, elapsed ? worstElapsed(agent.elapsedMs) : elapsed).replace(/\d/g, '0'), AGENT_META_W, font);
+  return {
+    text: applySoftWraps(text, wrap.softWrapOffsets),
+    height: reserved.visualLineCount * AGENT_META_LINE_H,
+  };
 }
 
 export function measuredBackgroundListHeight(commands: readonly BackgroundCommandEntry[], agents: readonly SubagentRosterEntry[], ctx: MeasureCtx): number {
   const rows = [
-    ...commands.map(entry => backgroundTaskNameLayout(entry.name, ctx,
-      (ctx.commands?.onStopBackgroundTask ? 32 : 0) + (ctx.commands?.onDismissBackgroundTask ? 32 : 0)).height + 8),
-    ...agents.map(entry => backgroundTaskNameLayout(entry.name, ctx,
-      (ctx.width < 360 ? 0 : 112) + (entry.canCancel && ctx.commands?.onStopBackgroundTask ? 32 : 0) + (ctx.commands?.onDismissBackgroundTask ? 32 : 0)).height + 8 + (ctx.width < 360 ? 20 : 0)),
+    ...commands.map(entry => backgroundCommandLayout(entry, ctx, commandControls(ctx)).height + 8),
+    ...agents.map(entry => {
+      const nameH = backgroundTaskNameLayout(entry.name, ctx,
+        (ctx.width < 360 ? 0 : AGENT_META_W + 8) + (entry.canCancel && ctx.commands?.onStopBackgroundTask ? 32 : 0) + (ctx.commands?.onDismissBackgroundTask ? 32 : 0)).height;
+      const metaH = backgroundTaskMetaLayout(entry, ctx).height;
+      return (ctx.width < 360 ? nameH + metaH : Math.max(nameH, metaH)) + 8;
+    }),
   ];
   return rows.length ? LIST_TOP + LIST_PAD * 2 + rows.reduce((a, b) => a + b, 0) + (rows.length - 1) * ROW_GAP : 0;
 }
@@ -70,7 +160,7 @@ export function backgroundTasksLabel(
     parts.push(translate(commandCount === 1 ? 'transcript.backgroundTasks.commandsOne' : 'transcript.backgroundTasks.commands', { count: commandCount }));
   if (agentCount > 0)
     parts.push(translate(agentCount === 1 ? 'transcript.backgroundTasks.subagentsOne' : 'transcript.backgroundTasks.subagents', { count: agentCount }));
-  return translate('transcript.backgroundTasks.label', { parts: parts.join(' · ') });
+  return translate('transcript.backgroundTasks.label', { parts: parts.join(translate('metadata.separator')) });
 }
 
 /** 悬停开 / 离开关的延时(原来摘要卡同一对):扫过去不闪,从行挪到浮层上的那一下不关。 */
@@ -110,15 +200,19 @@ export function BackgroundTasksList(props: {
   commands: readonly BackgroundCommandEntry[];
   subagents: readonly SubagentRosterEntry[];
   measureCtx: () => MeasureCtx;
+  /** 单子住在哪一行(那一行的 unit id):点开一条命令时 ChatRoot 把这一行钉在原处,❌ 在读者眼皮底下跳。 */
+  anchorId?: string;
 }) {
   const translate = useChatTranslator();
   const commands = useCommands();
 
   // 单子挂着才数秒:收着时屏上没有跟着时间走的数(与原来那张卡「开着才跳」同一条)。
-  const [now, setNow] = createSignal(Date.now());
+  // Tasks are stamped on the session's machine: count on that clock (`conversationClock`).
+  const clock = () => commands().conversationClock?.() ?? Date.now();
+  const [now, setNow] = createSignal(clock());
   createEffect(() => {
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
+    setNow(clock());
+    const timer = setInterval(() => setNow(clock()), 1000);
     onCleanup(() => clearInterval(timer));
   });
   // 后台命令不画时长:它的起点没记在调用上,❌ 为了对称编一个(原来那张卡同一条)。
@@ -149,6 +243,7 @@ export function BackgroundTasksList(props: {
 
   // 悬停子智能体那一行 → 它的工具时间线。状态按 id 记在单子上,❌ 记在行里:名单每来一次更新条目都是新对象,
   // <For> 会把行换掉,记在行里浮层就跟着每次更新闪一下。
+  const shown = useViewShown();
   const anchors = new Map<string, HTMLElement>();
   const [hoveredId, setHoveredId] = createSignal<string | null>(null);
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
@@ -156,6 +251,11 @@ export function BackgroundTasksList(props: {
     clearTimeout(hoverTimer);
     hoverTimer = setTimeout(() => setHoveredId(id), delay);
   };
+  createEffect(() => {
+    if (shown()) return;
+    clearTimeout(hoverTimer);
+    setHoveredId(null);
+  });
   onCleanup(() => clearTimeout(hoverTimer));
   const hovered = createMemo(() => {
     const id = hoveredId();
@@ -165,70 +265,93 @@ export function BackgroundTasksList(props: {
   return (
     <div class={backgroundTasksList} style={{ 'margin-top': `${LIST_TOP}px` }} data-slot="background-tasks-list">
       <For each={props.commands}>
-        {(command) => (
-          <div class={backgroundTaskRow} data-slot="background-task" data-task-kind="command" title={command.name}>
-            <span class={backgroundTaskIcon}>
-              <IconSquareTerminal />
-            </span>
-            <span class={backgroundTaskName}>{backgroundTaskNameLayout(command.name, props.measureCtx(), (commands().onStopBackgroundTask ? 32 : 0) + (commands().onDismissBackgroundTask ? 32 : 0)).text}</span>
+        {(command) => {
+          const layout = createMemo(() => backgroundCommandLayout(command, props.measureCtx(), commandControls({ commands: commands() })));
+          return (
+            // 收着时悬停给整条命令(桌面上瞄一眼);点开后整条已经写在行里,不再叠一个系统提示。
+            <div class={backgroundTaskRow} data-slot="background-task" data-task-kind="command" data-open={layout().open ? '' : undefined}
+              title={layout().open ? undefined : command.name}>
+              <span class={backgroundTaskIcon}>
+                <IconSquareTerminal />
+              </span>
+              <Show when={layout().expandable} fallback={<span class={`${backgroundTaskName} ${backgroundTaskLine}`}>{layout().line}</span>}>
+                <span class={backgroundTaskName}>
+                  {/* 开关走 ChatRoot 既有的 `data-collapse-id` 点击委派(与「后台 · …」那一句同一条),❌ 自己再挂一套开合状态。
+                      只挂在这一行上:停止 / × 与点开后的整条命令都在它外面 —— 点它们不会顺带开合,命令也选得中。 */}
+                  <button
+                    type="button"
+                    class={`${backgroundTaskToggle}${layout().open ? '' : ` ${backgroundTaskLine}`}`}
+                    data-slot="background-task-toggle"
+                    data-collapse-id={backgroundCommandToggleId(command.id)}
+                    data-collapse-anchor={props.anchorId}
+                    aria-expanded={layout().open}
+                  >
+                    {layout().line}
+                  </button>
+                  <Show when={layout().command}>
+                    {(full) => <span class={backgroundTaskCommand} data-slot="background-task-command" style={{ 'line-height': `${layout().codeLineHeight}px` }}>{full()}</span>}
+                  </Show>
+                </span>
+              </Show>
             <Show when={commands().onStopBackgroundTask}>
-              <button
-                type="button"
-                class={`${backgroundTaskButton} ${backgroundTaskStop}`}
-                title={translate('transcript.backgroundTasks.stopCommand')}
-                aria-label={translate('transcript.backgroundTasks.stopCommand')}
-                onClick={(event) => stop(event, command.taskId)}
-              >
-                <IconStop />
-              </button>
-            </Show>
-            <DismissButton entryId={command.id} />
-          </div>
-        )}
+                <button
+                  type="button"
+                  class={`${backgroundTaskButton} ${backgroundTaskStop}`}
+                  title={translate('transcript.backgroundTasks.stopCommand')}
+                  aria-label={translate('transcript.backgroundTasks.stopCommand')}
+                  onClick={(event) => stop(event, command.taskId)}
+                >
+                  <IconStop />
+                </button>
+              </Show>
+              <DismissButton entryId={command.id} />
+            </div>
+          );
+        }}
       </For>
       <For each={props.subagents}>
-        {(agent) => (
-          // ❌ 原生 title:悬停已经弹出写全名字的浮层,再叠一个系统提示会盖在它上面(原卡同一条)。
-          <div
-            ref={(el) => anchors.set(agent.id, el)}
-            class={backgroundTaskRow}
-            data-slot="background-task"
-            data-task-kind="subagent"
-            onMouseEnter={() => schedule(agent.id, hoveredId() === null ? OPEN_DELAY_MS : 0)}
-            onMouseLeave={() => schedule(null, CLOSE_DELAY_MS)}
-          >
-            <span class={backgroundTaskIcon}>
-              <IconUser />
-            </span>
-            <span style={{ display: 'flex', 'flex-direction': props.measureCtx().width < 360 ? 'column' : 'row', gap: props.measureCtx().width < 360 ? '0' : '8px', flex: 1, 'min-width': 0 }}>
-            <span class={backgroundTaskName}>{backgroundTaskNameLayout(agent.name, props.measureCtx(), (props.measureCtx().width < 360 ? 0 : 112) + (agent.canCancel && commands().onStopBackgroundTask ? 32 : 0) + (commands().onDismissBackgroundTask ? 32 : 0)).text}</span>
-            <span class={backgroundTaskMeta} style={{ width: '104px', 'white-space': 'normal' }}>
-              {[
-                agent.completedSteps > 0
-                  ? translate(agent.completedSteps === 1 ? 'transcript.backgroundTasks.stepsOne' : 'transcript.backgroundTasks.steps', { count: agent.completedSteps })
-                  : '',
-                elapsed(agent.startedAt),
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-            </span>
-            </span>
-            <Show when={agent.canCancel && commands().onStopBackgroundTask}>
-              <button
-                type="button"
-                class={`${backgroundTaskButton} ${backgroundTaskStop}`}
-                title={translate('transcript.backgroundTasks.stopSubagent')}
-                aria-label={translate('transcript.backgroundTasks.stopSubagent')}
-                onClick={(event) => stop(event, agent.launchToolCallId)}
-              >
-                <IconStop />
-              </button>
-            </Show>
-            <DismissButton entryId={agent.id} />
-          </div>
-        )}
+        {(agent) => {
+          // 量出来的字与预留的高读同一份;计时器每秒跳一次,只算一遍。
+          const meta = createMemo(() => backgroundTaskMetaLayout(agent, props.measureCtx(), elapsed(agent.startedAt)));
+          return (
+            // ❌ 原生 title:悬停已经弹出写全名字的浮层,再叠一个系统提示会盖在它上面(原卡同一条)。
+            <div
+              ref={(el) => anchors.set(agent.id, el)}
+              class={backgroundTaskRow}
+              data-slot="background-task"
+              data-task-kind="subagent"
+              onMouseEnter={() => schedule(agent.id, hoveredId() === null ? OPEN_DELAY_MS : 0)}
+              onMouseLeave={() => schedule(null, CLOSE_DELAY_MS)}
+            >
+              <span class={backgroundTaskIcon}>
+                <IconUser />
+              </span>
+              <span style={{ display: 'flex', 'flex-direction': props.measureCtx().width < 360 ? 'column' : 'row', gap: props.measureCtx().width < 360 ? '0' : '8px', flex: 1, 'min-width': 0 }}>
+              <span class={backgroundTaskName}>{backgroundTaskNameLayout(agent.name, props.measureCtx(), (props.measureCtx().width < 360 ? 0 : AGENT_META_W + 8) + (agent.canCancel && commands().onStopBackgroundTask ? 32 : 0) + (commands().onDismissBackgroundTask ? 32 : 0)).text}</span>
+              {/* 量高按最坏串预留了行数(`backgroundTaskMetaLayout`),画也占满这些行:❌ 只画实时文案那一行,
+                  行比量的矮,单子底下空出一截。用 min-height 不用 height:真比预留还宽时照样长高,❌ 裁字。 */}
+              <span class={backgroundTaskMeta} data-slot="background-task-meta" style={{ width: `${AGENT_META_W}px`, 'white-space': 'pre-wrap',
+                'min-height': `${meta().height}px` }}>
+                {meta().text}
+              </span>
+              </span>
+              <Show when={agent.canCancel && commands().onStopBackgroundTask}>
+                <button
+                  type="button"
+                  class={`${backgroundTaskButton} ${backgroundTaskStop}`}
+                  title={translate('transcript.backgroundTasks.stopSubagent')}
+                  aria-label={translate('transcript.backgroundTasks.stopSubagent')}
+                  onClick={(event) => stop(event, agent.launchToolCallId)}
+                >
+                  <IconStop />
+                </button>
+              </Show>
+              <DismissButton entryId={agent.id} />
+            </div>
+          );
+        }}
       </For>
-      <Show when={hovered()}>
+      <Show when={shown() && hovered()}>
         {(agent) => (
           <SubagentPanel
             agent={agent()}
@@ -248,8 +371,8 @@ export function BackgroundTasksList(props: {
  *
  * ⚠️ 这些调用**不**在主消息列表里出现,这儿是唯一能看到它们的地方 —— ❌ 嫌长截掉几条,太长给滚动。
  *
- * portal 到 `[data-chat-root]`:它带着宿主给的字号变量(inline)和主题类的继承;它自己没有 transform / contain,
- * 所以里面的 position: fixed 按窗口算,不被行或根的 overflow 裁。
+ * Use the host’s existing popup layer: fixed positioning inside a transcript pane does not escape its stacking context.
+ * Carry the transcript’s typography; inherit light/dark tokens from the host layer.
  */
 function SubagentPanel(props: {
   agent: SubagentRosterEntry;
@@ -259,6 +382,8 @@ function SubagentPanel(props: {
   onLeave: () => void;
 }) {
   const translate = useChatTranslator();
+  const commands = useCommands();
+  const theme = useTheme();
   const [pos, setPos] = createSignal<{ top: number; left: number } | null>(null);
   let panelEl: HTMLDivElement | undefined;
   let placementKey: string | undefined;
@@ -288,6 +413,8 @@ function SubagentPanel(props: {
   onMount(() => {
     const observer = new ResizeObserver(place);
     observer.observe(panelEl!);
+    const anchor = props.anchor();
+    if (anchor) observer.observe(anchor);
     onCleanup(() => observer.disconnect());
   });
   window.addEventListener('scroll', onScrollOrResize, true);
@@ -297,7 +424,7 @@ function SubagentPanel(props: {
     window.removeEventListener('resize', onScrollOrResize);
   });
 
-  const mount = (): Node => props.anchor()?.closest('[data-chat-root]') ?? document.body;
+  const mount = (): Node => commands().popupContainer?.() ?? props.anchor()?.ownerDocument.body ?? document.body;
 
   return (
     <Portal mount={mount()}>
@@ -308,7 +435,9 @@ function SubagentPanel(props: {
         }}
         class={subagentPanel}
         data-slot="subagent-hover-panel"
+        data-chat-overlay=""
         style={{
+          ...chatThemeStyle(theme()),
           top: `${pos()?.top ?? 0}px`,
           left: `${pos()?.left ?? 0}px`,
           // 量好位置之前先不露:第一帧在 (0,0) 闪一下。

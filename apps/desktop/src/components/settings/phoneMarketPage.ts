@@ -1,50 +1,40 @@
-import { chatDb } from '@/lib/supabase'
-import { rendererLogger } from '@/lib/log'
+import { bytesToBase64 } from '@shared/lib/base64'
+import { replica, useReplica, type Reading } from '../../lib/replica'
+import { useEffect } from 'react'
+import { marketUpdates, PHONE_HOST, type MarketUpdates } from '@/session/renderer/features/apps/installed-apps'
 import type { CloudMarketEntry, MarketListItem } from '@/session/shared/extensions/market'
-import { marketHome, type MarketHome } from '@/session/shared/extensions/market-home'
-import { keepShelf, keptShelf } from '@/session/renderer/features/extensions/panel/kept-shelf'
+import { definePhoneStore } from '@/session/renderer/features/apps/apps-api'
+import { keepShelf, keptShelfItems } from '@/session/renderer/features/apps/panel/kept-shelf'
 import { searchApps } from '@/session/shared/extensions/app-search'
 import { marketCategoryOf, marketCategoryRank } from '@/session/shared/extensions/catalog'
-import type { ProductPageApi } from '@/session/renderer/features/extensions/panel/app-product-page'
+import type { ProductPageApi } from '@/session/renderer/features/apps/panel/app-product-page'
+import type { AppPlatform } from '@shared/extensions/app-platforms'
 import { phoneApps } from '../appSlot/phoneApps'
 
-const log = rendererLogger('app-slot/phone-market-page')
+export { PHONE_HOST }
 
-/** Only transport differs: the same catalog and home/search rules as the desktop. */
-export async function readPhoneMarketPage() {
-  const ranking = Promise.resolve(chatDb.rpc('market_install_ranking')).then(({ data, error }) => {
-    if (error) throw error
-    return new Map(((data ?? []) as { app_id: string; score: number }[]).map((row) => [row.app_id, row.score]))
-  }).catch((error: unknown) => {
-    log.warn({ error: String(error) }, 'App market install ranking unreadable')
-    return null
-  })
-  const [entries, scores] = await Promise.all([phoneApps.market.entries(), ranking])
-  const home = marketHome(entries, scores)
-  keepShelf(PHONE_HOST, entries, home, null)
-  return pageOf(entries, home)
-}
+/** Where the last catalog drawn is kept for the next start's first frame (kept-shelf.ts). */
+const shelfKey = (platform: AppPlatform) => platform === 'phone' ? PHONE_HOST : 'phone-desktop-market'
 
-/** 这台手机在市场缓存里的名字(桌面按机器分,手机只有自己)。 */
-export const PHONE_HOST = 'phone'
-
-/** 上次画出来的那一页(kept-shelf.ts):重启后第一帧先画它,❌ 等排名那一趟网络。 */
-export function keptPhoneMarketPage() {
-  const kept = keptShelf<CloudMarketEntry, null>(PHONE_HOST)
-  return kept ? pageOf(kept.items, kept.home) : undefined
-}
-
-function pageOf(entries: CloudMarketEntry[], home: MarketHome<CloudMarketEntry>) {
-  return {
-    entries,
-    featured: home.featured.map(marketItem),
-    home: {
-      remaining: home.remaining.map(marketItem),
-      newest: home.newest.map(marketItem),
-      popular: home.popular === null ? null : home.popular.map(marketItem),
-    },
-  }
-}
+/**
+ * The market catalog the phone browses, per platform it is for (`phone`: Apps for this phone; `desktop`: Apps for the
+ * person's computers). Read from the phone's App store; read again when the store fetches a changed index.
+ */
+export const phoneMarketCatalog = replica({
+  name: 'phoneMarketCatalog',
+  scope: 'device',
+  read: async (_owner: string, platform: AppPlatform): Promise<{ entries: CloudMarketEntry[] }> => {
+    const entries = await (platform === 'phone' ? phoneApps.market.entries() : phoneApps.market.entries(false, platform))
+    keepShelf(shelfKey(platform), entries, null)
+    return { entries }
+  },
+  local: (_owner: string, platform: AppPlatform) => {
+    const kept = keptShelfItems<CloudMarketEntry, null>(shelfKey(platform))
+    return kept ? { entries: kept.items } : undefined
+  },
+  fresh: Infinity,
+  watch: { start: () => phoneApps.market.onRefreshed((refreshed) => { if (refreshed.outcome === 'changed') void phoneMarketCatalog.refresh() }) },
+})
 
 export function phoneMarketRows(entries: Awaited<ReturnType<typeof phoneApps.market.entries>>, query: string): MarketListItem[] {
   const byId = new Map(entries.map((entry) => [entry.manifest.id, entry]))
@@ -60,29 +50,44 @@ function marketItem({ manifest, ...cloud }: CloudMarketEntry): MarketListItem {
 }
 
 export const phoneProductApi: ProductPageApi = {
-  marketReadme: async ({ extensionId, version }) => {
+  marketListing: async ({ extensionId: appId, version }) => {
     try {
-      return { success: true, data: { readme: await phoneApps.market.readme(extensionId, version) } }
+      return { success: true as const, data: await phoneApps.market.listing(appId, version) }
     } catch (error) {
-      return { success: false, error: String(error) }
+      return { success: false as const, error: String(error) }
     }
   },
   // 桌面主进程的 marketRead 同一个形状:页面那一套(精选卡的首帧占位图)两端一样调。
   marketRead: async ({ path }) => {
     try {
-      const bytes = await phoneApps.market.media(path)
-      let binary = ''
-      for (let at = 0; at < bytes.length; at += 0x8000) binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000))
-      return { success: true as const, data: { base64: btoa(binary) } }
+      return { success: true as const, data: { base64: bytesToBase64(await phoneApps.market.media(path)) } }
     } catch (error) {
       return { success: false as const, error: String(error) }
     }
   },
-  marketHistory: async ({ extensionId }) => {
+  marketHistory: async ({ extensionId: appId }) => {
     try {
-      return { success: true, data: await phoneApps.market.history(extensionId) }
+      return { success: true, data: await phoneApps.market.history(appId) }
     } catch (error) {
       return { success: false, error: String(error) }
     }
   },
 }
+
+/** `marketUpdates('phone')` (owner 10-19): the offered version per App installed from the market, and ones no longer there. */
+export function useOfferedVersions(): Reading<MarketUpdates> {
+  const reading = useReplica(marketUpdates, [PHONE_HOST])
+  useEffect(() => {
+    // 「更新到 vX」 from the index in hand at once; the download site is asked behind it, and when the index it brings is
+    // another, the buttons are read again from that one (market-snapshot.ts).
+    const offRefreshed = phoneApps.market.onRefreshed((refreshed) => refreshed.outcome === 'changed' && void marketUpdates.refresh(PHONE_HOST))
+    void phoneApps.market.refresh()
+    return offRefreshed
+  }, [])
+  return reading
+}
+
+definePhoneStore({
+  marketListing: phoneProductApi.marketListing,
+  marketHistory: phoneProductApi.marketHistory,
+})

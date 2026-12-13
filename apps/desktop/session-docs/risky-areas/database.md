@@ -4,13 +4,18 @@
 
 - `apps/desktop/electron/session/main/db/schema.ts`
 - `apps/desktop/electron/session/main/db/initialize.ts`
-- `drizzle/`
+- `apps/desktop/electron/session/drizzle/`
 
 ## Rules
 
-- never hand-edit numbered migrations
-- never hand-edit `drizzle/meta/`
-- use `pnpm exec drizzle-kit generate` for new migrations
+- never rewrite an already committed numbered migration or journal entry
+- keep the latest generation snapshot in `drizzle/meta/` aligned with both the
+  latest journal index and `schema.ts`; older snapshots remain historical
+- for generated migrations, run `pnpm exec drizzle-kit generate` from
+  `apps/desktop/electron/session/`
+- for hand-written migrations, add the SQL and journal entry, then run
+  `pnpm session:db:snapshot` from the repository root; this only refreshes the
+  latest schema snapshot and never writes migration SQL or changes the journal
 - treat schema invariants and data migrations as high risk
 
 ## Current Behavior
@@ -41,11 +46,15 @@ tooling/
 
 Point `GUGU_SESSION_DB_FILE` at a scratch path instead of using the default database
 when working on migrations, so schema experiments cannot corrupt your real app
-data. `pnpm run db:reset` wipes the default dev databases.
+data. There is no database-reset script. To start fresh, stop the scratch instance
+and run this block again from the repository root with a new temporary directory:
 
 ```bash
-GUGU_SESSION_DB_FILE=/tmp/gugu-scratch.db pnpm run dev   # start app with isolated dev database
-pnpm run db:reset                                    # wipe the dev databases and start fresh
+session_db_scratch="$(mktemp -d)"
+GUGU_DEV_HOME="$session_db_scratch/home" \
+GUGU_DEV_USER_DATA_DIR="$session_db_scratch/user-data" \
+GUGU_SESSION_DB_FILE="$session_db_scratch/session.db" \
+  bash scripts/dev/dev-app.sh
 ```
 
 ### Fixture databases
@@ -58,10 +67,10 @@ Two committed SQLite snapshots live in `tooling/fixtures/`:
 Regenerate after any schema change:
 
 ```bash
-pnpm run db:fixtures   # writes .db files — no rebuild needed
+pnpm session:db:fixtures   # writes .db files — no rebuild needed
 ```
 
-`db:fixtures` and `test:migrations` use an isolated copy of `better-sqlite3`
+`session:db:fixtures` and `session:test:migrations` use an isolated copy of `better-sqlite3`
 installed under `apps/desktop/session-tooling/node-deps/` (compiled for system Node). The app's
 `node_modules/better-sqlite3` stays Electron-compiled at all times.
 
@@ -76,23 +85,33 @@ installed under `apps/desktop/session-tooling/node-deps/` (compiled for system N
    ```
    Commit this snapshot. It is the starting state your migration test will run against.
 
-3. **Write the migration**: edit `apps/desktop/electron/session/main/db/schema.ts`, then generate the SQL:
+3. **Write the migration**: edit `apps/desktop/electron/session/main/db/schema.ts`, then generate the SQL
+   from `apps/desktop/electron/session/`:
    ```bash
-   pnpm run db:generate
+   pnpm exec drizzle-kit generate
    ```
+   Alternatively, append a hand-written SQL migration and `_journal.json` entry,
+   then run `pnpm session:db:snapshot` at the repository root. Do not run
+   snapshot refresh before writing the matching migration: it establishes the
+   generator's next baseline, not a database upgrade. Data migrations and
+   triggers still require hand-written SQL; schema snapshots do not encode them.
 
 4. **Write a migration test** in `apps/desktop/electron/session/main/db/tests/migrations/` using `openFixture('pre-XXXX')`.
    See `example.test.ts` in that directory for the pattern.
 
 5. **Regenerate fixtures** so `baseline.db` and `empty.db` include the new schema:
    ```bash
-   pnpm run db:fixtures
+   pnpm session:db:fixtures
    ```
 
 6. **Run migration tests**:
    ```bash
-   pnpm run test:migrations
+   pnpm session:test:migrations
+   pnpm exec vitest run --project session-main apps/desktop/electron/session/main/db/schema-snapshot.test.ts
    ```
+   The snapshot regression runs in the existing CI unit suite. It rejects a
+   missing latest snapshot or schema drift and checks that unchanged schema
+   generates no SQL.
 
 7. **Commit everything together**: migration SQL (`drizzle/`), `drizzle/meta/`,
    `pre-XXXX.db`, updated `tooling/fixtures/*.db`, the migration test.
@@ -131,7 +150,7 @@ guidance.
 | Column | Schema file |
 |--------|-------------|
 | `workspaces.config` | `apps/desktop/src/session/shared/workspace-config.ts` |
-| `workspaces.data` | `apps/desktop/src/session/shared/workspace-provider-data.ts` |
+| `workspaces.data` | `apps/desktop/electron/session/main/core/workspaces/workspace-provider-data.ts` |
 | `sessions.config` | `apps/desktop/src/task/shared/conversation-config.ts` |
 | `sessions.linked_issue` | `apps/desktop/src/session/shared/core/linked-issue.ts` |
 | `automations.trigger_config` | `apps/desktop/src/session/shared/automations/config.ts` |
@@ -164,5 +183,5 @@ columns remain `text()` — call `schema.parseJson(row.col)` explicitly on read 
   returns a `DrizzleClient`. Each call is fully isolated; `close()` deletes the temp file.
   Import via `@tooling/utils/db` (alias available in all Vitest projects).
 - Migration tests live in `apps/desktop/electron/session/main/db/tests/migrations/` and run via
-  `pnpm run test:migrations` (separate from the main test suite because they
+  `pnpm session:test:migrations` (separate from the main test suite because they
   use `import.meta.glob`, which requires Vite's transform pipeline).

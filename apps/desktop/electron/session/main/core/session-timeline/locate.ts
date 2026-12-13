@@ -4,6 +4,7 @@ import { resolveGuguHome } from '@gugu/core/local/state/paths';
 import type { SessionRecordHarness, SessionRecordLocator } from '@gugu/session-core/session-record';
 import { piAgentDir } from '@gugu/session-plugins/agents/pi-agent-dir';
 import { requireNativeHome } from '@gugu/session-plugins/agents';
+import { codexRolloutPath, codexRolloutRoot } from '@gugu/core/local/codex-rollout-path';
 
 /**
  * 会话行 → 「这份记录在哪」。**纯路径拼接**：不碰磁盘、不判存在 —— 存不存在归记录源，
@@ -68,6 +69,9 @@ const RECORD_FORMAT_BY_PROVIDER: Readonly<Record<string, RecordFormatRow>> = {
   codex: nativeHomeRow('codex', 'codex', 'sessions'),
   copilot: nativeHomeRow('copilot', 'copilot', 'session-state'),
   hermes: nativeHomeRow('hermes', 'hermes', 'state.db'),
+  // `CODEBUDDY_CONFIG_DIR`(去空白后非空)挪走配置根，否则 `~/.codebuddy`(发行包 2.179.3 `dist/codebuddy.js`);
+  // 记录在 `<根>/projects/<工作目录改写>/<会话 id>.jsonl`。
+  codebuddy: nativeHomeRow('codebuddy', 'codebuddy', 'projects'),
   // ↓ 以下几行的根不是这一家的配置根,留在这里:qwen 的记录在 runtime 目录(`Storage.getRuntimeBaseDir()`:
   //   `QWEN_RUNTIME_DIR` 优先，否则 `QWEN_HOME`,否则 `~/.qwen`);pi 的根归咕咕;opencode 族是 XDG 数据目录。
   qwen: { format: 'qwen', envs: ['QWEN_RUNTIME_DIR', 'QWEN_HOME'], defaults: ({ home }) => [join(home, '.qwen')], sub: 'projects' },
@@ -75,6 +79,7 @@ const RECORD_FORMAT_BY_PROVIDER: Readonly<Record<string, RecordFormatRow>> = {
   pi: { format: 'pi', envs: [], defaults: ({ guguHome }) => (['tui', 'acp'] as const).map((surface) => piAgentDir(surface, guguHome)), sub: 'sessions' },
   opencode: opencodeRow('opencode', 'OPENCODE'),
   mimocode: opencodeRow('mimocode', 'MIMOCODE', { homeEnv: 'MIMOCODE_HOME', agentId: 'main' }),
+  kilocode: opencodeRow('kilo', 'KILO'),
 };
 
 function formatRowFor(provider: string | null | undefined): RecordFormatRow | null {
@@ -93,7 +98,9 @@ export type SessionRecordLocation =
   | { supported: true; locator: SessionRecordLocator }
   | { supported: false; reason: string };
 
-export type LocateSessionRecordInput = {
+type LocateSessionRecordInput = {
+  /** Native thread/start or resume location, persisted with that thread. */
+  recordPath?: string;
   /** `sessions.provider`。 */
   provider: string | null | undefined;
   /** `sessions.provider_session_id` —— provider 自己的会话 id（codex 那边就是 thread id）。 */
@@ -103,12 +110,11 @@ export type LocateSessionRecordInput = {
   /** OS home。缺省读 `os.homedir()`。 */
   homeDir?: string;
   /**
-   * 咕咕替这一家托管的配置根（`resolveAgentHome().configRoot`）。
-   * **今天表里各家都是 `injectionMode: 'runtime'`**，所以实际恒为 null；留着这一维是因为
-   * 「某家改判成托管」是一次 descriptor 改动，那时记录会整份搬到托管 home 下，
-   * 而这一层如果不认它，手机上会看到「会话在、时间线空」。
+   * 咕咕替这一家托管的配置根（`resolveAgentHome().configRoot`，例如 Claude 的 `<GUGU_HOME>/agent-homes/claude/.claude`）。
+   * 托管的会话记录写在这里；导入的会话记录留在用户自己的配置根里：带 `managedOnly` 时只读行里记下的那个文件（`recordPath`），不搜那些根。
    */
   managedConfigRoot?: string | null;
+  managedOnly?: boolean;
   /** 排在所有默认根之后的兜底根:旧位置上可能还留着一份,但新的(还在长的)那份在前面的根里。 */
   fallbackConfigRoots?: readonly string[];
 };
@@ -128,6 +134,19 @@ function candidates(paths: Array<string | null | undefined>): string[] {
     out.push(value);
   }
   return out;
+}
+
+function codexLocation(providerSessionId: string, path: string | undefined, legacyRoots: string[]): SessionRecordLocation {
+  if (path === undefined) return { supported: true, locator: { harness: 'codex', providerSessionId, roots: legacyRoots } };
+  const recordPath = codexRolloutPath(providerSessionId, path);
+  // The tail stays in the reported store. Referenced parent/child records may live in an existing native store.
+  const roots = candidates([codexRolloutRoot(recordPath), ...legacyRoots]);
+  return { supported: true, locator: { harness: 'codex', providerSessionId, recordPath, roots } };
+}
+
+/** The file the harness reported itself (Claude Code's `transcript_path`, `session-record-location.ts`), read as is. */
+function reportedRecord(format: SessionRecordHarness, recordPath: string | undefined): { recordPath?: string } {
+  return format === 'claude' && recordPath ? { recordPath } : {};
 }
 
 export function locateSessionRecord(input: LocateSessionRecordInput): SessionRecordLocation {
@@ -151,9 +170,11 @@ export function locateSessionRecord(input: LocateSessionRecordInput): SessionRec
 
   const env = input.env ?? process.env;
   const where: Where = { env, home: input.homeDir ?? homedir(), guguHome: resolveGuguHome(env) };
-  const dirs = candidates([...homesOf(row, where, input.managedConfigRoot?.trim() || null), ...(input.fallbackConfigRoots ?? [])]);
+  const managed = input.managedConfigRoot?.trim() || null;
+  const dirs = input.managedOnly ? candidates([managed]) : candidates([...homesOf(row, where, managed), ...(input.fallbackConfigRoots ?? [])]);
+  if (row.format === 'codex') return codexLocation(providerSessionId, input.recordPath, dirs.map(dir => join(dir, row.sub)));
   if (!row.opencode) {
-    return { supported: true, locator: { harness: row.format, providerSessionId, roots: dirs.map((dir) => join(dir, row.sub)) } };
+    return { supported: true, locator: { harness: row.format, providerSessionId, roots: dirs.map((dir) => join(dir, row.sub)), ...reportedRecord(row.format, input.recordPath) } };
   }
 
   // opencode 族：库文件名可以被 `<家>_DB` 整个指定(绝对路径排最前;相对路径换掉库名)。

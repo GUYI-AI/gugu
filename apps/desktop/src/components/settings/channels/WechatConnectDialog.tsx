@@ -1,7 +1,7 @@
 import { messageForUser } from '@/lib/userFacingError';
 import { rendererLogger } from '@/lib/log';
-import { useEffect, useRef, useState, type FormEvent } from 'react'
-import QRCode from 'qrcode'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useQrCode } from '../../../lib/qrCode'
 import { useTranslation } from 'react-i18next'
 import type { ChatChannelList, ChatChannelLogin, ChatChannelsClient } from '@gugu/core/cloud/chatChannels'
 import { CheckCircle } from '@/lib/icons'
@@ -11,7 +11,6 @@ import { ChannelAgentPicker } from './ChannelAgentPicker'
 import { useOwnedAgents } from './channelAgents'
 import { platform } from '../../../platform'
 import { ChannelBrandIcon } from './ChannelBrandIcon'
-import { qrColors } from '../../../lib/qrColors'
 
 const body = 'text-[length:var(--font-body)] leading-[1.5]'
 
@@ -19,22 +18,14 @@ function Spinner() {
   return (
     <span
       aria-hidden
-      className="inline-block size-6 rounded-full border-[3px] border-[var(--border-color)] border-t-[var(--accent)] animate-[spin_0.8s_linear_infinite]"
+      className="inline-block size-6 rounded-full border-[3px] border-[var(--border-color)] border-t-[var(--primary)] animate-[spin_0.8s_linear_infinite]"
     />
   )
 }
 
 function QrImage({ text, alt }: { text: string; alt: string }) {
-  const [dataUrl, setDataUrl] = useState<string | null>(null)
-  useEffect(() => {
-    let cancelled = false
-    void QRCode.toDataURL(text, { width: 200, margin: 1, color: qrColors() }).then((url) => {
-      if (!cancelled) setDataUrl(url)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [text])
+  const qr = useQrCode(text, 200)
+  const dataUrl = qr.state === 'value' ? qr.value : null
   return (
     <div className="flex size-[200px] items-center justify-center overflow-hidden rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--color-white)]">
       {dataUrl ? <img src={dataUrl} alt={alt} width={200} height={200} data-testid="wechat-connect-qr" /> : <Spinner />}
@@ -168,7 +159,7 @@ export function WechatConnectDialog({
   }
   const retry = () => setAttempt((n) => n + 1)
 
-  let content
+  let content: ReactNode
   if (requestFailed) {
     content = (
       <div className="flex w-full flex-col items-center gap-3" data-testid="wechat-connect-request-failed">
@@ -179,7 +170,7 @@ export function WechatConnectDialog({
   } else if (connected) {
     content = (
       <div className="flex w-full flex-col items-center gap-3" data-testid="wechat-connect-success">
-        <CheckCircle aria-hidden className="size-10 text-[var(--ok)]" />
+        <CheckCircle aria-hidden className="size-10 text-[var(--ok-fg)]" />
         <div className={`${body} text-center text-[var(--muted-fg)]`}>{t('channels.dialog.connectedBody')}</div>
         <div className="flex w-full items-center justify-between gap-3 rounded-[var(--radius-control)] bg-foreground/[0.03] px-3 py-2">
           <span className={`${body} text-[var(--fg)]`}>{t('channels.agentLabel')}</span>

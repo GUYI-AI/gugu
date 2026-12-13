@@ -16,7 +16,10 @@ import { keepReplacedMaps } from '@gugu/files-core/concurrent';
 import { applyEdit, readText } from '@gugu/files-core/content';
 import { WORKSPACE_TEXT_MAX_BYTES } from '@gugu/core/shared/workspaceUpload.mjs';
 import { applyFromSnapshot } from './apply-from';
-import { countsOf } from './check-counts';
+import { base64ToBytes, bytesToBase64 } from '@shared/lib/base64';
+import { canonical, diffOnce, jsonEditRefusal } from './open-file-codec';
+import { internals, liveObject } from './open-file-internals';
+import { snapshots } from './open-file-snapshot';
 import { pageSocket, restPageSocket, syncLink } from './sync-link';
 
 /**
@@ -32,11 +35,11 @@ import { pageSocket, restPageSocket, syncLink } from './sync-link';
  * editor binding re-attaches itself (`onSwap`).
  */
 
-export type FileStatus = 'online' | 'offline' | 'gone';
+type FileStatus = 'online' | 'offline' | 'gone';
 type TextDelta = Array<{ retain: number } | { insert: string } | { delete: number }>;
 type FileChange = { local: boolean; delta?: TextDelta; entry?: true };
 
-export interface Peer {
+interface Peer {
   id: string;
   userId: string;
   name: string;
@@ -62,7 +65,7 @@ export interface FileInternals {
   readonly keyboardSession: boolean;
 }
 
-export const internals = new WeakMap<object, OpenFile | FieldText>();
+export { internals };
 
 /** A `textAt` handle's subscription: the field it follows, and the Y.Text it was last seen as. */
 interface FieldWatcher {
@@ -71,20 +74,13 @@ interface FieldWatcher {
   handler: (event: { local: boolean; delta?: TextDelta }) => void;
 }
 
-export type RefusedReason = 'too-large' | 'rate-limited';
+type RefusedReason = 'too-large' | 'rate-limited';
 
 const JSON_CONTENT_TYPE = 'application/json';
 
-/** Why a JSON file's `edit(old, new)` changed nothing, in the words its text file's edit uses. */
-function jsonEditRefusal(body: { error?: string; message?: string }): Error {
-  if (body.error === 'content-changed') return guguError('content-changed', 'old is not in the file (it changed, or it does not match exactly)', { reason: 'old-not-found' });
-  if (body.error === 'ambiguous') return guguError('ambiguous', 'old matches more than once; include more context', { reason: 'old-matches-many' });
-  if (body.error === 'too-large') return guguError('too-large', `the edit would take the file past ${WORKSPACE_TEXT_MAX_BYTES} bytes; nothing was changed`);
-  return guguError('invalid', `the edit would not leave a JSON object (${body.message ?? body.error}); nothing was changed`);
-}
-
 /** What this page wrote that a new replica must be given again: one replacement with its context, or JSON keys. */
-type Pending = { text: ReturnType<typeof diffOnce>; context: [string, string] } | { json: Record<string, unknown> } | null;
+/** `whole`: this page's whole text when it was asked, kept aside as a file of its own if the change cannot be replayed. */
+type Pending = { text: ReturnType<typeof diffOnce>; context: [string, string]; whole: string } | { json: Record<string, unknown> } | null;
 
 /** Back-off after the service closed a document connection for load (`rate-limited`). */
 const RETRY_MIN_MS = 1000;
@@ -106,45 +102,6 @@ interface Handle {
   closed: boolean;
   /** Unsubscribes what was registered through this handle. */
   readonly off: Set<() => void>;
-}
-
-function toBase64(bytes: Uint8Array): string {
-  let s = '';
-  for (const b of bytes) s += String.fromCharCode(b);
-  return btoa(s);
-}
-
-function fromBase64(text: string): Uint8Array {
-  const s = atob(text);
-  const out = new Uint8Array(s.length);
-  for (let i = 0; i < s.length; i += 1) out[i] = s.charCodeAt(i);
-  return out;
-}
-
-/**
- * JSON with every object's keys in one order: two replicas holding the same data read the same, whatever order their
- * keys arrived in (a replica rebuilt from an update integrates them by client, not by time — 摩擦单 F71).
- */
-function canonical(value: unknown): string {
-  return JSON.stringify(value, (_key, item: unknown) =>
-    item && typeof item === 'object' && !Array.isArray(item)
-      ? Object.fromEntries(Object.entries(item as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
-      : item,
-  );
-}
-
-/** The smallest single replacement that turns `before` into `after`. */
-function diffOnce(before: string, after: string): { at: number; removed: string; inserted: string } | null {
-  if (before === after) return null;
-  let start = 0;
-  while (start < before.length && start < after.length && before[start] === after[start]) start += 1;
-  let endB = before.length;
-  let endA = after.length;
-  while (endB > start && endA > start && before[endB - 1] === after[endA - 1]) {
-    endB -= 1;
-    endA -= 1;
-  }
-  return { at: start, removed: before.slice(start, endB), inserted: after.slice(start, endA) };
 }
 
 export class OpenFile {
@@ -344,6 +301,30 @@ export class OpenFile {
       this.self.id = String(this.doc.clientID);
       this.observe();
     };
+    this.observeReplica(provider, socket);
+    if (!staged) take();
+    // Set before it attaches, so the sync carries it: on a new replica, the others see this page again at once.
+    this.publishPresence(provider.awareness);
+    provider.attach();
+    try {
+      await ready;
+    } catch (error) {
+      // A staged replica that never became the file's (refused — the epoch moved on again — or taken back meanwhile)
+      // goes here, or it stays on the page's socket for good and authenticates again on every reconnect. Out of the
+      // socket's map first: the service holds no connection for a key it refused, so a Close of ours would only wait
+      // at the service for the next Auth on it.
+      if (!taken) {
+        socket.configuration.providerMap.delete(provider.effectiveName);
+        provider.detach();
+        provider.destroy();
+        doc.destroy();
+      }
+      throw error;
+    }
+    return staged ? take : () => undefined;
+  }
+
+  private observeReplica(provider: HocuspocusProvider, socket: HocuspocusProviderWebsocket): void {
     // Until the file has taken it (`take`), a staged replica's events are not the file's.
     provider.on('status', ({ status }: { status: string }) => {
       if (this.provider !== provider) return;
@@ -390,35 +371,16 @@ export class OpenFile {
     provider.on('stateless', ({ payload }: { payload: string }) => {
       if (this.provider === provider) this.fromService(payload);
     });
-    if (!staged) take();
-    // Set before it attaches, so the sync carries it: on a new replica, the others see this page again at once.
-    this.publishPresence(provider.awareness);
-    provider.attach();
-    try {
-      await ready;
-    } catch (error) {
-      // A staged replica that never became the file's (refused — the epoch moved on again — or taken back meanwhile)
-      // goes here, or it stays on the page's socket for good and authenticates again on every reconnect. Out of the
-      // socket's map first: the service holds no connection for a key it refused, so a Close of ours would only wait
-      // at the service for the next Auth on it.
-      if (!taken) {
-        socket.configuration.providerMap.delete(provider.effectiveName);
-        provider.detach();
-        provider.destroy();
-        doc.destroy();
-      }
-      throw error;
-    }
-    return staged ? take : () => undefined;
   }
 
   private observe(): void {
     this.detachDoc?.();
-    // Filling a new replica (its first sync, the replay) is not a change the App sees: the swap says the net one.
+    // The swap reports the net change. Ignore intermediate sync and replay events.
+    const shouldEmit = (transaction: Y.Transaction) => !this.swapping && (!this.filling || transaction.local);
     if (this.type === 'text') {
       const text = this.doc.getText('content');
       const handler = (event: Y.YTextEvent, transaction: Y.Transaction) => {
-        if (this.swapping || (this.filling && !transaction.local)) return;
+        if (!shouldEmit(transaction)) return;
         this.emitChange({ local: transaction.local, delta: event.delta as TextDelta });
         if (transaction.local) this.localChanged();
       };
@@ -427,7 +389,7 @@ export class OpenFile {
     } else {
       const root = this.doc.getMap('root');
       const handler = (events: Y.YEvent<Y.AbstractType<unknown>>[], transaction: Y.Transaction) => {
-        if (this.swapping || (this.filling && !transaction.local)) return;
+        if (!shouldEmit(transaction)) return;
         this.emitChange({ local: transaction.local });
         this.emitFieldChanges(events, transaction.local);
         if (transaction.local) {
@@ -668,6 +630,7 @@ export class OpenFile {
       return {
         text: change,
         context: [base.slice(Math.max(0, change.at - 32), change.at), base.slice(change.at + change.removed.length, change.at + change.removed.length + 32)],
+        whole: now,
       };
     }
     const now = this.doc.getMap('root').toJSON() as Record<string, unknown>;
@@ -806,7 +769,9 @@ export class OpenFile {
     // Written into an empty file, the needle is empty: that is one place only in an empty text (`indexOf('', 1)` still finds one).
     const unique = needle === '' ? current === '' : first >= 0 && current.indexOf(needle, first + 1) < 0;
     if (!unique) {
-      void this.host.reportError(`gugu: an unsaved change to ${this.entry.name} could not be replayed after the file was compacted`);
+      // The file is not what this change was made on any more (replaced while this page was paused or away): nothing of it is
+      // guessed into the new text, and nothing is dropped — this page's text goes beside the file as a new one (design I8).
+      void this.keepAside(pending.whole);
       return;
     }
     const at = first + before.length;
@@ -814,6 +779,26 @@ export class OpenFile {
       if (change.removed) text.delete(at, change.removed.length);
       if (change.inserted) text.insert(at, change.inserted);
     });
+  }
+
+  /**
+   * A change that could not be replayed, kept: this page's whole text as a new file in the same folder (a new file needs no
+   * lock), named after this one, and said to the person. Saying it is the floor: if even the new file cannot be written, the
+   * error says what was lost.
+   */
+  private async keepAside(whole: string): Promise<void> {
+    const path = this.entry.path ?? this.entry.name;
+    const folder = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : undefined;
+    const dot = this.entry.name.lastIndexOf('.');
+    const stem = dot > 0 ? this.entry.name.slice(0, dot) : this.entry.name, suffix = dot > 0 ? this.entry.name.slice(dot) : '';
+    const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
+    const name = `${stem} (unmerged ${stamp})${suffix}`;
+    try {
+      const kept = await this.host.appFiles.create({ place: placeOfFile(this.entry), name, content: whole, ...(folder ? { folder } : {}) });
+      void this.host.reportError(`gugu: ${this.entry.name} was replaced while your change was on its way; your text is kept as ${kept.name}`, { level: 'hint' });
+    } catch (error) {
+      void this.host.reportError(`gugu: ${this.entry.name} was replaced while your change was on its way, and your text could not be kept (${error instanceof Error ? error.message : String(error)})`);
+    }
   }
 
   private teardownProvider(): void {
@@ -911,7 +896,7 @@ export class OpenFile {
     this.gone(guguError('file-unavailable', message));
   }
 
-  /** Something about this file the App's author should hear (its error record, `app_check` reads it back). */
+  /** Something about this file the App's author should hear (its error record). */
   warn(message: string, level: 'error' | 'hint' = 'error'): void {
     void this.host.reportError(`gugu: ${this.entry.name}: ${message}`, level === 'hint' ? { level } : undefined);
   }
@@ -979,7 +964,6 @@ export class OpenFile {
   }
 
   private localChanged(): void {
-    countsOf(this.host)?.wrote();
     if (this.status !== 'online') this.scheduleWill();
   }
 
@@ -998,7 +982,7 @@ export class OpenFile {
       if (event.target instanceof Y.Text) continue;
       const path = event.path.map(String);
       if (event.target instanceof Y.Map) {
-        for (const key of (event as Y.YMapEvent<unknown>).keysChanged) positions.add([...path, key].join('.'));
+        for (const key of (event as typeof event & { keysChanged: ReadonlySet<string> }).keysChanged) positions.add([...path, key].join('.'));
       }
       else positions.add(path.join('.'));
     }
@@ -1072,7 +1056,7 @@ export class OpenFile {
 
   /** Decorations arrived after the first frame; a file change carries no text delta when only its entry changed. */
   entryChanged(entry: AppFileEntry): void {
-    if (entry.id !== this.entry.id || entry.version !== this.entry.version) return;
+    if (entry.id !== this.entry.id || entry.updatedAt !== this.entry.updatedAt) return;
     this.entry = entry;
     this.emitChange({ local: false, entry: true });
   }
@@ -1179,6 +1163,10 @@ export class OpenFile {
   }
 
   private base(handle: Handle): Record<string, unknown> {
+    const bytes = (): Uint8Array<ArrayBuffer> => {
+      const text = this.type === 'json' ? JSON.stringify(this.doc.getMap('root').toJSON(), null, 2) : this.content().toString();
+      return new TextEncoder().encode(text);
+    };
     const presence = Object.freeze(
       liveObject({
         self: { get: () => ({ ...this.self, state: this.presenceState }) },
@@ -1188,7 +1176,6 @@ export class OpenFile {
             this.live(handle);
             if (state !== null && state !== undefined) JSON.stringify(state);
             this.presenceState = state ?? null;
-            countsOf(this.host)?.setPresence();
             this.publishPresence();
           },
         },
@@ -1200,6 +1187,9 @@ export class OpenFile {
     return liveObject({
       entry: { get: () => ({ ...this.entry }) },
       readOnly: { get: () => this.readOnly },
+      size: { get: () => bytes().byteLength },
+      bytes: { value: async () => { this.live(handle); return bytes(); } },
+      blob: { value: async () => { this.live(handle); return new Blob([bytes()], { type: this.entry.contentType }); } },
       // A closed handle reads `gone`; the file's other handles carry on.
       status: { get: () => (handle.closed ? 'gone' : this.status) },
       saved: { get: () => this.saved },
@@ -1362,7 +1352,7 @@ export class OpenFile {
           value: (index: number, assoc: -1 | 1 = 1) => {
             inRange(index, text().length, 'index');
             const position = Y.createRelativePositionFromTypeIndex(text(), index, assoc < 0 ? -1 : 0);
-            return `${this.epoch}:${toBase64(Y.encodeRelativePosition(position))}`;
+            return `${this.epoch}:${bytesToBase64(Y.encodeRelativePosition(position))}`;
           },
         },
         resolve: {
@@ -1371,7 +1361,7 @@ export class OpenFile {
             const at = anchor.indexOf(':');
             if (at < 0 || anchor.slice(0, at) !== this.epoch) return null;
             try {
-              const position = Y.decodeRelativePosition(fromBase64(anchor.slice(at + 1)));
+              const position = Y.decodeRelativePosition(base64ToBytes(anchor.slice(at + 1)));
               const absolute = Y.createAbsolutePositionFromRelativePosition(position, this.doc);
               return absolute && absolute.type === text() ? absolute.index : null;
             } catch {
@@ -1396,7 +1386,7 @@ export class OpenFile {
     };
     const data = new Proxy(Object.create(null) as Record<string | symbol, unknown>, {
       get: (_target, key) => Reflect.get(current(), key),
-      set: (_target, key, value) => Reflect.set(current(), key, value),
+      set: (_target, key, value: unknown) => Reflect.set(current(), key, value),
       deleteProperty: (_target, key) => Reflect.deleteProperty(current(), key),
       has: (_target, key) => Reflect.has(current(), key),
       ownKeys: () => Reflect.ownKeys(current()),
@@ -1432,7 +1422,7 @@ export class OpenFile {
         textAt: {
           value: (path: unknown) => {
             this.live(handle);
-            if (!Array.isArray(path) || path.length === 0 || !path.every((key) => typeof key === 'string' || (Number.isInteger(key) && key >= 0))) {
+            if (!Array.isArray(path) || path.length === 0 || !path.every((key: string | number) => typeof key === 'string' || (Number.isInteger(key) && key >= 0))) {
               throw guguError('invalid', "textAt takes the field's path as an array of keys and indexes, e.g. ['slides', id, 'body']");
             }
             const value = this.lookup(path);
@@ -1464,18 +1454,6 @@ export class OpenFile {
       keyboardSession: { value: this.host.framed === true },
     }) as unknown as FileInternals;
   }
-}
-
-/**
- * An object whose properties read through to the file behind it — `get` for facts that change
- * (content, status), `value` for verbs. Built from arrow functions, so the file is reached
- * without aliasing `this`.
- */
-function liveObject(props: Record<string, { get: () => unknown } | { value: unknown }>): Record<string, unknown> {
-  return Object.defineProperties(
-    {},
-    Object.fromEntries(Object.entries(props).map(([key, descriptor]) => [key, { ...descriptor, enumerable: true }])),
-  ) as Record<string, unknown>;
 }
 
 /**
@@ -1512,8 +1490,7 @@ export class FieldText {
   }
 }
 
-/** `f.snapshot()`'s answers → the replica and the Yjs snapshot taken with them (opaque to the App). */
-const snapshots = new WeakMap<object, { doc: Y.Doc; snapshot: Y.Snapshot }>();
+export { StoredTextSnapshot, storedTextFile } from './open-file-snapshot';
 
 /**
  * One replica per file per page: opening the same file again is another handle on it (摩擦单 F46). Keyed by where it lives
@@ -1522,7 +1499,7 @@ const snapshots = new WeakMap<object, { doc: Y.Doc; snapshot: Y.Snapshot }>();
 export const openFiles = new Map<string, OpenFile>();
 
 /** What a file is kept under on this page: its place and its id there. */
-export function fileKey(entry: Pick<AppFileEntry, 'id' | 'chat' | 'session'>): string {
+export function fileKey(entry: Pick<AppFileEntry, 'id' | 'chat' | 'workspace'>): string {
   return `${placeKey(placeOfFile(entry))}#${entry.id}`;
 }
 

@@ -9,8 +9,17 @@ import { defaultChatTranslator } from '@session-chat/localization';
 import type { TranscriptTurn } from '@gugu/session-core/acp/client';
 import { nativeChatAppearance } from '@renderer/lib/chat/native-chat-appearance.css';
 import { CHAT_COMPOSER_EDGE_FADE_PX } from '@session-chat/layout-geometry';
+import { sessionComposerTrayClassName } from '@renderer/features/sessions/session-composer-styles';
 import { SEGMENTERS } from '@session-chat/components/engine/unit-registry';
 import { until, untilStable } from '../../../../../../../tests/support/awaitCondition';
+import '@gugu/session-ui/styles/global';
+import '@gugu/session-ui/theme/theme.css';
+import '@gugu/session-ui/theme/semantic.css';
+import '@gugu/session-ui/styles/base.css';
+import '@/styles/tokens.css';
+import '@renderer/index.css';
+import '@/session/renderer/features/apps/app-conversation.css';
+import '@/mobile/phone-look.css';
 
 const TURN: TranscriptTurn = {
   id: 'tool-only', seq: 1, initiator: 'user', startedAt: 10_000,
@@ -24,18 +33,90 @@ let dispose: (() => void) | undefined;
 afterEach(() => { dispose?.(); dispose = undefined; vi.restoreAllMocks(); });
 
 function mount(composer: 'slot' | 'none' = 'none', agentConversation = false) {
-  const context = createChatContext({ layout: { preset: 'double', userGutter: 72, agentConversation }, translator: defaultChatTranslator });
+  const context = createChatContext({ locale: () => 'en-US', layout: { preset: 'double', userGutter: 72, agentConversation }, translator: defaultChatTranslator });
   const state = createChatState(context);
   const host = document.createElement('div');
   host.className = nativeChatAppearance;
+  host.classList.add('gugu-skin');
   host.style.cssText = 'position:fixed;top:0;left:0;width:640px;height:500px';
   document.body.append(host);
   const writeClipboardText = vi.fn(async (_text: string) => {});
   const view = createChatView({ context, state, parent: host, composer, commands: { writeClipboardText } });
   dispose = () => { view.dispose(); context.dispose(); state.dispose(); host.remove(); };
-  const header = () => host.querySelector<HTMLElement>('[data-slot="turn-process"]');
-  return { state, context, host, header, view, writeClipboardText };
+  const toolRow = () => host.querySelector<HTMLElement>('[data-item-id="send"] [data-slot="tool-call"]');
+  return { state, context, host, toolRow, view, writeClipboardText };
 }
+
+it.each([
+  { phone: false, band: false },
+  { phone: false, band: true },
+  { phone: true, band: false },
+])('each box at the top of the composer stack draws its own lower fade (%o)', async ({ phone, band }) => {
+  await page.viewport(1200, 700);
+  const { state, host, view } = mount('slot', true);
+  if (phone) { host.dataset.phoneShell = ''; host.dataset.taScope = ''; }
+  state.transcript.history.seed([{ ...TURN, endedAt: 17_000, outcome: { kind: 'done' } }]);
+  await until('bottom composer slot mounts', () => view.composerSlot?.parentElement?.dataset.chatComposerPlacement === 'bottom');
+  const inner = view.composerSlot!;
+  const layer = inner.parentElement!;
+  // The schedule tray's shape: narrower than the card and above it, the card lifted 10px into it.
+  const tray = document.createElement('div');
+  tray.dataset.composerBand = '';
+  tray.className = sessionComposerTrayClassName;
+  tray.style.height = '34px';
+  const card = document.createElement('div');
+  card.dataset.slot = 'composer';
+  card.style.cssText = band ? 'height:120px;margin-top:-10px' : 'height:120px';
+  inner.append(...(band ? [tray, card] : [card]));
+  await until('composer occupies its slot', () => inner.getBoundingClientRect().height >= 120);
+  if (phone) {
+    // The phone backs the input itself (its composer bar), not the rows above it.
+    const inputs = card.appendChild(document.createElement('div'));
+    inputs.dataset.slot = 'composer-inputs';
+    inputs.style.display = 'contents';
+    const bar = inputs.appendChild(document.createElement('div'));
+    bar.dataset.slot = 'composer-bar';
+    bar.style.cssText = 'position:relative;height:56px';
+    expect(getComputedStyle(inner, '::before').content).toBe('none');
+    const glass = getComputedStyle(bar, '::before');
+    expect(glass.content).toBe('""');
+    expect(Number.parseFloat(glass.width)).toBe(innerWidth);
+    // The fade belongs to the card too: the transparent menu row above it must not end the fade at its own top.
+    expect(getComputedStyle(layer, '::before').content).toBe('none');
+    const fade = getComputedStyle(bar, '::after');
+    expect(fade.backgroundImage).toContain('linear-gradient');
+    expect(Number.parseFloat(fade.width)).toBe(innerWidth);
+    expect(Number.parseFloat(fade.height)).toBe(CHAT_COMPOSER_EDGE_FADE_PX);
+    expect(Number.parseFloat(fade.bottom)).toBe(bar.offsetHeight);
+    return;
+  }
+  expect(getComputedStyle(layer, '::before').content).toBe('none');
+  const box = inner.getBoundingClientRect();
+  const radius = Number.parseFloat(getComputedStyle(inner).getPropertyValue('--radius-thread'));
+  // The card's fade: column-wide (the card's width), ending at the card's top corners. Without a band this is the
+  // column's top edge, as before.
+  const fade = getComputedStyle(inner, '::before');
+  const cardTop = card.getBoundingClientRect().top;
+  expect(fade.content).not.toBe('none');
+  expect(Number.parseFloat(fade.width)).toBe(box.width);
+  expect(Number.parseFloat(fade.height)).toBe(CHAT_COMPOSER_EDGE_FADE_PX + radius);
+  expect(box.top + Number.parseFloat(fade.top)).toBe(cardTop - CHAT_COMPOSER_EDGE_FADE_PX);
+  expect(box.bottom - Number.parseFloat(fade.bottom)).toBe(cardTop + radius);
+  if (!band) return;
+  // The band's own fade: right above it, never wider than the band. Nothing spans the gap beside the band.
+  const trayBox = tray.getBoundingClientRect();
+  const own = getComputedStyle(tray, '::before');
+  expect(own.content).not.toBe('none');
+  // ...and only over the straight part of its top edge: inset by its own top corner radius on both sides.
+  const corner = Number.parseFloat(getComputedStyle(tray).borderTopLeftRadius);
+  expect(corner).toBeGreaterThan(0);
+  expect(Number.parseFloat(getComputedStyle(tray).borderTopRightRadius)).toBe(corner);
+  expect(Number.parseFloat(own.left)).toBe(corner);
+  expect(Number.parseFloat(own.right)).toBe(corner);
+  expect(Number.parseFloat(own.width)).toBe(trayBox.width - 2 * corner);
+  expect(Number.parseFloat(own.height)).toBe(CHAT_COMPOSER_EDGE_FADE_PX);
+  expect(trayBox.bottom - Number.parseFloat(own.bottom)).toBe(trayBox.top);
+});
 
 /** Park the pointer on a spot below the transcript, so no row is hovered. */
 async function hoverAway(host: HTMLElement) {
@@ -47,26 +128,19 @@ async function hoverAway(host: HTMLElement) {
   away.remove();
 }
 
-it('shows end actions only after done; preserves inspection, the divider, and measured row height', async () => {
-  const { state, context, host, header, writeClipboardText } = mount();
+it('shows end actions only after done; preserves tool inspection and measured row height', async () => {
+  const { state, context, host, toolRow, writeClipboardText } = mount();
   state.transcript.activeTurn.set(TURN);
-  await until('live tool-only header', () => header()?.dataset.live === 'true');
+  await until('the active tool row is visible', () => toolRow() != null);
   expect(host.querySelector('[data-slot="turn-completion"]')).toBeNull();
-  expect(header()!.dataset.expanded).toBe('true');
 
-  state.transcript.activeTurn.set(null);
-  state.transcript.history.seed([{ ...TURN, endedAt: 17_000, outcome: { kind: 'done', reason: 'end_turn' } }]);
+  state.transcript.activeTurn.commit();
+  expect(state.transcript.state.turnStatus, 'tool-only turn stops running on commit').toBe('done');
   await until('end action strip', () => host.querySelector('[data-slot="turn-completion"]') != null);
-  expect(header()!.dataset.live).toBe('false');
-  expect(header()!.dataset.expanded).toBe('false');
-  expect(host.querySelector('[data-chat-canvas]')!.textContent).not.toContain('MCP');
-  expect(getComputedStyle(header()!, '::after').borderBottomWidth).toBe('1px');
-
-  header()!.querySelector<HTMLElement>('[data-collapse-id]')!.click();
-  await until('completed process opened', () => header()?.dataset.expanded === 'true');
-  await untilStable('expanded geometry settles', () => host.querySelector<HTMLElement>('[data-chat-canvas]')!.offsetHeight);
-  expect(host.querySelector('[data-chat-canvas]')!.textContent).toContain('message_send');
-  expect(header()!.textContent).toContain('Took 7s');
+  const tool = toolRow()!.querySelector<HTMLElement>('[data-collapse-id="send"]')!;
+  tool.click();
+  await until('tool output is inspectable', () => toolRow()?.textContent?.includes('replied (id=msg:sent)') === true);
+  expect(host.querySelectorAll('[data-slot="turn-completion"]')).toHaveLength(1);
   const caches = createChatCaches();
   const completion = host.querySelector<HTMLElement>('[data-slot="turn-completion"]')!;
   const button = completion.querySelector('button')!;
@@ -139,11 +213,30 @@ it('in the conversation layout it is the reply bubble\'s own copy action, reveal
   caches.clearAll();
 });
 
+it('settles a tool-only turn in the conversation layout', async () => {
+  const { state, host } = mount('none', true);
+  const process = '[data-slot="turn-process"][data-turn-id="tool-only"]';
+  const running = () => host.querySelector(`${process}[data-live="true"]`);
+  const settled = () => host.querySelector(`${process}[data-live="false"]`);
+  const toolRun = () => host.querySelector('[data-slot="tool-run"][data-turn-id="tool-only"][data-step-count="1"]');
+  const completion = () => host.querySelector('[data-slot="turn-completion"][data-turn-id="tool-only"]');
+  state.transcript.activeTurn.set(TURN);
+  await until('the running process and its tool are visible', () => running() != null && toolRun() != null);
+  expect(settled()).toBeNull();
+  expect(completion()).toBeNull();
+
+  state.transcript.activeTurn.commit();
+  expect(state.transcript.state.turnStatus, 'tool-only turn stops running on commit').toBe('done');
+  await until('the conversation keeps the completed process', () => settled() != null);
+  expect(running()).toBeNull();
+  await until('the completed conversation offers its result actions', () => completion() != null);
+  expect(completion()?.querySelector('button')?.getAttribute('aria-label')).toBe('Copy');
+});
+
 it('an unknown replay ending does not acquire end actions', async () => {
-  const { state, host, header } = mount();
+  const { state, host, toolRow } = mount();
   state.transcript.history.seed([{ ...TURN, endedAt: 17_000 }]);
-  await until('replayed header', () => header() != null);
-  expect(header()!.textContent).toContain('Took 7s');
+  await until('the replayed tool row is visible', () => toolRow()?.textContent?.includes('message_send') === true);
   expect(host.querySelector('[data-slot="turn-completion"]')).toBeNull();
 });
 

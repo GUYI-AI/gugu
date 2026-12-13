@@ -1,26 +1,20 @@
+import type { PostgrestSingleResponse } from '@supabase/supabase-js'
+import { archiveOwnedAgent, type AgentArchiveOptions } from './archiveOwnedAgent'
 import { updateDisplayAlias } from './displayOverrides'
 import { messageForUser } from './userFacingError'
 import { dbPayload } from '@gugu/core/cloud/supabase'
-import { fetchInChunks, compareIsoDescNullsLast } from '@gugu/core/shared/inChunks'
 import { dataClient, identityDb, chatDb, getCurrentAuthUserId } from './supabase'
 import { fallbackChatName } from '@gugu/core/shared/ui/chatModels'
-import {
-  agentAvatarStoragePath,
-  managedAgentAvatarPath,
-  validateAgentAvatarFile,
-} from './agentAvatar'
-import type { GroupAvatarMember, GroupMemberRole } from '@gugu/core/shared/types/chat'
+import { validateAgentAvatarFile } from './agentAvatar'
+import { replacedAgentAvatarPath, setOwnedAgentAvatar } from '@gugu/core/cloud/agentAvatar'
 import { i18n } from '@/i18n'
-import { buildLookUrl, lookObjectPath, type AgentLook } from '@/components/agentAvatar/look'
 
-import { DISPLAY_IDENTITY_SELECT, readAgentProfileTypes, readDisplayIdentities, readOwnedDisplayIdentities, readRequiredDisplayIdentities } from './identityReadAdapter'
+import { DISPLAY_IDENTITY_SELECT, readRequiredDisplayIdentities } from './identityReadAdapter'
 import type {
   AcceptFriendRequestResult,
   ContactGroup,
-  ContactGroupChat,
   ContactUser,
   FriendRequest,
-  FriendRequestStatus,
   PublicGroupInviteGroup,
   PublicGroupInviteLookupResult,
   PublicGroupJoinResult,
@@ -33,41 +27,15 @@ const FRIEND_REQUEST_SELECT = 'id, sender_id, receiver_id, message, status, crea
 const FRIEND_REQUEST_HISTORY_LIMIT = 100
 
 const identity = () => dataClient.schema('identity')
-const chat = () => dataClient.schema('chat')
 
 /** Update an owned agent's editable identity fields. */
 function updateOwnedAgentRow(agentUserId: string, payload: Record<string, unknown>) {
   return identity().from('users').update(dbPayload(payload)).eq('id', agentUserId).eq('type', 'agent').select(DISPLAY_IDENTITY_SELECT)
 }
 // @@@no-email-select (#635) - email is PII and MUST NOT be fetched for peers. identity.users RLS is
-// @@@1761 device_id:云 agent 判定(isCloudAgentMarked)需要——好友的云 agent 无 agent_type 富化,只有 'cloud:' 前缀可判
-const GROUP_CHAT_SELECT = 'id, public_id, kind, name, avatar_url'
+// @@@1761 device_id:云 agent 判定(isCloudAgentMarked)需要——'cloud:' 前缀可判(引擎 agent_type 是 presence 的,不在联系人上)
 
 // @@@1752 — last_message_at 仅为分批合并后的客户端重排而 select（DB 排序在 chunk 间无意义）。
-type GroupChatRow = {
-  id: string
-  public_id: number | null
-  kind: 'group'
-  name: string | null
-  avatar_url: string | null
-  last_message_at: string | null
-}
-
-// @@@1752 — getCommonGroupChats 的「分批取活跃群 + last_message_at 客户端重排」。fail-loud：任一 chunk error 即整体 throw（原语义）。
-async function fetchActiveGroupChats(ids: string[]): Promise<GroupChatRow[]> {
-  const rows = await fetchInChunks(ids, async (chunk) => {
-    const { data, error } = await chat()
-      .from('chats')
-      .select(`${GROUP_CHAT_SELECT}, last_message_at`)
-      .in('id', chunk)
-      .in('kind', ['group'])
-      .eq('status', 'active')
-    if (error) throw new Error(messageForUser(error), { cause: error })
-    return (data as GroupChatRow[] | null) ?? []
-  })
-  return rows.sort((a, b) => compareIsoDescNullsLast(a.last_message_at, b.last_message_at))
-}
-
 type ContactOverrideRow = {
   target_id: string
   alias: string | null
@@ -87,27 +55,9 @@ type ContactGroupMemberRow = {
   contact_user_id: string
 }
 
-type AgentProfileRow = {
-  id: string
-  agent_type: 'codex' | 'claude-code' | null
-}
-
-type ContactUserRow = ContactUser & { local_path?: string | null }
-
-type ContactGroupInsert = ContactGroupRow
-
 type ContactGroupPatch = {
   name: string
   updated_at: string
-}
-
-type ContactGroupMemberInsert = ContactGroupMemberRow
-
-type ChatMemberMuteRow = {
-  chat_id: string
-  notification_level: unknown
-  // @@@1694 当前用户在该群的角色，用于通讯录群行右键菜单角色化（owner→解散 / member→退出）。
-  role?: GroupMemberRole | null
 }
 
 type FriendRequestInsert = {
@@ -152,73 +102,17 @@ type DiscoverableGroupRpcRow = {
   join_token: string | null
   invite_link_enabled: boolean | null
   creator_name: string | null
-  member_avatars: unknown
 }
 
-// @@@group-avatar-tile — 广场行的群头像走产品统一链路（显式群头像 > 成员组合 > 空态），组合格由
-// search_discoverable_groups 以 jsonb 带出（非成员读不到 chat_members，客户端补不了这段）。
-// 严格解析：形状不对就报错停，❌ 不静默丢格——丢格会让组合的格数与 member_count 对不上 = 用视觉撒谎。
-function parseGroupAvatarMembers(raw: unknown): GroupAvatarMember[] {
-  if (raw == null) return []
-  if (!Array.isArray(raw)) throw new Error('search_discoverable_groups returned a non-array member_avatars')
-  return raw.map((tile) => {
-    const row = tile as { id?: unknown; name?: unknown; avatar?: unknown } | null
-    const id = typeof row?.id === 'string' ? row.id.trim() : ''
-    if (!id) throw new Error('search_discoverable_groups returned a member_avatars tile without a stable id')
-    return {
-      id,
-      name: typeof row?.name === 'string' ? row.name : '',
-      avatar: typeof row?.avatar === 'string' ? row.avatar : null,
-    }
-  })
-}
-
-async function normalizeAcceptFriendRequestResult(data: AcceptFriendRequestRow | AcceptFriendRequestRow[] | null): Promise<AcceptFriendRequestResult> {
-  const row = Array.isArray(data) ? data[0] : data
+function normalizeAcceptFriendRequestResult(data: AcceptFriendRequestRow | AcceptFriendRequestRow[] | null): AcceptFriendRequestResult {
+  const row = firstRpcRow(data)
   const chatId = row?.chat_id ?? null
-  const memberCount = chatId ? requireChatMemberCount(await loadChatMemberIds([chatId]), chatId) : null
   return {
     chatId,
     name: row?.name ?? null,
     kind: row?.kind ?? null,
     created: Boolean(row?.created),
-    member_count: memberCount,
   }
-}
-
-async function loadChatMemberIds(chatIds: string[]): Promise<Map<string, string[]>> {
-  if (chatIds.length === 0) return new Map()
-  // @@@exact-member-count - UI labels this as an exact member count, so avoid paginated
-  // row-counting. Tally per chat_id client-side.
-  // @@@1752 — chunked like #1666 (unbounded chat id list in one `.in()` → ~8KB GET URL → net::ERR_FAILED).
-  const data = await fetchInChunks(chatIds, async (chunk) => {
-    const { data: rows, error } = await chat()
-      .from('chat_members')
-      .select('chat_id, user_id, joined_at')
-      .in('chat_id', chunk)
-      .order('joined_at', { ascending: true })
-      .order('user_id', { ascending: true })
-    if (error) throw new Error(messageForUser(error), { cause: error })
-    return (rows as { chat_id: string; user_id: string }[] | null) ?? []
-  })
-  const members = new Map<string, string[]>(chatIds.map((id) => [id, []]))
-  for (const row of data) {
-    members.get(row.chat_id)?.push(row.user_id)
-  }
-  return members
-}
-
-function requireChatMemberCount(members: Map<string, string[]>, chatId: string): number {
-  const ids = members.get(chatId)
-  if (!ids) throw new Error(`Missing members for chat ${chatId}`)
-  return ids.length
-}
-
-function requireChatMemberMuted(members: Map<string, ChatMemberMuteRow>, chatId: string): boolean {
-  const member = members.get(chatId)
-  if (!member || member.notification_level == null) throw new Error(`Missing notification level for chat ${chatId}`)
-  if (typeof member.notification_level !== 'string') throw new Error(`Invalid notification level for chat ${chatId}`)
-  return member.notification_level === 'none'
 }
 
 function requirePositivePublicId(publicId: number): number {
@@ -269,35 +163,11 @@ function firstRpcRow<T>(data: T | T[] | null): T | null {
   return Array.isArray(data) ? data[0] ?? null : data
 }
 
-async function enrichAgentMetadata(users: ContactUser[], currentUserId: string): Promise<ContactUser[]> {
-  const ownedAgentIds = new Set(users
-    .filter((user) => user.type === 'agent' && user.owner_user_id === currentUserId)
-    .map((user) => user.id))
-
-  if (ownedAgentIds.size === 0) return users
-
-  const profileById = new Map(
-    (await readAgentProfileTypes(currentUserId) as AgentProfileRow[])
-      .filter((profile) => ownedAgentIds.has(profile.id))
-      .map((profile) => [profile.id, profile]),
-  )
-
-  return users.map((user) => {
-    const contact = user as ContactUserRow
-    const profile = profileById.get(user.id)
-    if (!profile) return contact
-    return {
-      ...contact,
-      agent_type: profile.agent_type,
-      project_path: contact.local_path ?? null,
-    }
-  })
-}
-
 // 按群号加群的可穷举结局。RPC 抛的是稳定 ASCII 标识(❌ 不是给人看的话),UI 据此选自己的文案。
 const JOIN_BY_ID_REFUSALS = ['group_self_serve_closed', 'group_invite_only', 'group_not_found'] as const
+const joinRpcMessage = (error: { message?: string | null }) => error.message
 export type JoinGroupByIdRefusal = typeof JOIN_BY_ID_REFUSALS[number]
-export type JoinGroupByIdOutcome =
+type JoinGroupByIdOutcome =
   | PublicGroupJoinResult
   | { status: 'refused'; reason: JoinGroupByIdRefusal }
 
@@ -312,13 +182,25 @@ export class GroupJoinRefusedError extends Error {
   }
 }
 
+/**
+ * @@@pending-whole — pending friend requests are read whole, with no page: every one waits on an answer. The server caps
+ * an answer at its max_rows and says nothing, so the read asks for the exact count, and fewer rows than that count is a
+ * failure that names both numbers, never a shorter inbox.
+ */
+function wholePending<T>(answer: { data: T[] | null; count: number | null }, what: string): T[] {
+  const rows = answer.data ?? []
+  if (answer.count === null) throw new Error(`${what} answered without their count`)
+  if (rows.length < answer.count) throw new Error(`${what}: the server returned ${rows.length} of ${answer.count} rows`)
+  return rows
+}
+
 export const contactsService = {
   async lookupPublicGroupInvite(publicId: number): Promise<PublicGroupInviteLookupResult> {
-    const { data, error } = await chatDb.rpc('lookup_public_group', {
+    const { data, error }: PostgrestSingleResponse<PublicGroupInviteRpcRow[] | PublicGroupInviteRpcRow> = await chatDb.rpc('lookup_public_group', {
       p_public_id: requirePositivePublicId(publicId),
     })
     if (error) throw new Error(messageForUser(error), { cause: error })
-    const row = firstRpcRow(data as PublicGroupInviteRpcRow[] | PublicGroupInviteRpcRow | null)
+    const row = firstRpcRow(data)
     if (!row) return { status: 'not_found', group: null }
 
     const group = normalizePublicGroupInviteRow(row)
@@ -330,21 +212,22 @@ export const contactsService = {
 
   // @@@direct-join (#653) - token-gated direct join. The QR carries the group's unguessable
   async joinPublicGroup(publicId: number, joinToken: string): Promise<PublicGroupJoinResult> {
-    const token = joinToken?.trim()
+    const token = joinToken.trim()
     if (!token) throw new Error('Joining a public group requires an invite token')
-    const { data, error } = await chatDb.rpc('join_public_group', {
+    const { data, error }: PostgrestSingleResponse<PublicGroupInviteRpcRow[] | PublicGroupInviteRpcRow> = await chatDb.rpc('join_public_group', {
       p_public_id: requirePositivePublicId(publicId),
       p_join_token: token,
     })
     if (error) {
       // 服务端按 join_mode 把关(邀请 token 不再绕过「需审批 / 仅邀请」)。界面拿到的群快照可能已过时
       // (群主刚把 open 改成 approval):需审批 ⇒ 改走申请,用户看到「已提交申请」,而不是一句报错。
-      if (error.message?.includes('group_join_requires_approval')) return this.requestGroupJoin(publicId, token)
-      if (error.message?.includes('group_invite_only')) throw new GroupJoinRefusedError('invite_only')
-      if (error.message?.includes('group_self_serve_closed')) throw new GroupJoinRefusedError('invite_link_closed')
+      const message = joinRpcMessage(error)
+      if (message?.includes('group_join_requires_approval')) return this.requestGroupJoin(publicId, token)
+      if (message?.includes('group_invite_only')) throw new GroupJoinRefusedError('invite_only')
+      if (message?.includes('group_self_serve_closed')) throw new GroupJoinRefusedError('invite_link_closed')
       throw new Error(messageForUser(error), { cause: error })
     }
-    const row = firstRpcRow(data as PublicGroupInviteRpcRow[] | PublicGroupInviteRpcRow | null)
+    const row = firstRpcRow(data)
     if (!row) throw new Error('Public group join returned no group')
     return { status: 'joined', group: normalizePublicGroupInviteRow(row) }
   },
@@ -357,10 +240,10 @@ export const contactsService = {
     joinToken: string,
     message?: string | null
   ): Promise<PublicGroupJoinResult> {
-    const token = joinToken?.trim()
+    const token = joinToken.trim()
     if (!token) throw new Error('Joining a public group requires an invite token')
     const id = requirePositivePublicId(publicId)
-    const { data, error } = await chatDb.rpc('request_group_join', {
+    const { data, error }: PostgrestSingleResponse<'joined' | 'pending'> = await chatDb.rpc('request_group_join', {
       p_public_id: id,
       p_join_token: token,
       p_message: message?.trim() || null,
@@ -378,7 +261,7 @@ export const contactsService = {
   //    把全产品的 open 群刷一遍 —— 所以 RPC 那头对 open 与 approval 一视同仁,只落申请。
   async requestGroupJoinByPublicId(publicId: number, message?: string | null): Promise<JoinGroupByIdOutcome> {
     const id = requirePositivePublicId(publicId)
-    const { data, error } = await chatDb.rpc('request_group_join_by_id', {
+    const { data, error }: PostgrestSingleResponse<'joined' | 'pending'> = await chatDb.rpc('request_group_join_by_id', {
       p_public_id: id,
       p_message: message?.trim() || null,
     })
@@ -386,7 +269,8 @@ export const contactsService = {
       // 「群主没开自助加入」「该群仅限邀请」「群号不存在」都是**正常结果**,不是故障 ——
       // 抛异常会逼 UI 用 try/catch 走控制流,还容易顺手把 error.message 原样贴给用户。
       // RPC 那头抛的是稳定 ASCII 标识(见迁移 20260906003846),这里翻成可穷举的 reason。
-      const reason = JOIN_BY_ID_REFUSALS.find((candidate) => error.message?.includes(candidate))
+      const rpcMessage = joinRpcMessage(error)
+      const reason = JOIN_BY_ID_REFUSALS.find(candidate => rpcMessage?.includes(candidate))
       if (reason) return { status: 'refused', reason }
       throw new Error(messageForUser(error), { cause: error })
     }
@@ -399,13 +283,12 @@ export const contactsService = {
   // @@@1175 — Explore 公开群发现：按 名称/简介/创建者 搜「已公开到广场」的群（search_discoverable_groups RPC，
   // 仅命中 is_discoverable=true → 私有群不泄露）。空 query = 列全部可发现群（广场默认列表）。
   async searchDiscoverableGroups(query: string, limit = 30): Promise<DiscoverableGroup[]> {
-    const { data, error } = await chatDb.rpc('search_discoverable_groups', {
+    const { data, error }: PostgrestSingleResponse<DiscoverableGroupRpcRow[]> = await chatDb.rpc('search_discoverable_groups', {
       p_query: query ?? '',
       p_limit: limit,
     })
     if (error) throw new Error(messageForUser(error), { cause: error })
-    const rows = (data ?? []) as DiscoverableGroupRpcRow[]
-    return rows.map((row) => ({
+    return (data ?? []).map((row) => ({
       id: row.chat_id,
       public_id: row.public_id,
       name: row.name ?? fallbackChatName('group'),
@@ -424,7 +307,6 @@ export const contactsService = {
       // @@@1874 — 缺列（迁移未 apply 前的旧 RPC）默认 true = 沿用旧「显示加入」行为，迁移后按真值置灰。
       invite_link_enabled: row.invite_link_enabled ?? true,
       creator_name: row.creator_name ?? null,
-      member_avatars: parseGroupAvatarMembers(row.member_avatars),
     }))
   },
 
@@ -443,76 +325,44 @@ export const contactsService = {
     return (data as { high_water: number } | null)?.high_water ?? 0
   },
 
-  /** Fetch human friends plus agents owned by the current user. */
-  async getContacts(userId: string): Promise<ContactUser[]> {
-    const { data: friendships, error: friendshipError } = await identity()
-      .from('friendships')
+  async getFriendIds(userId: string): Promise<string[]> {
+    const { data, error } = await identity()
+      .from('active_friendships')
       .select('user_a_id, user_b_id')
       .or(`user_a_id.eq.${userId},user_b_id.eq.${userId}`)
+    if (error) throw new Error(messageForUser(error), { cause: error })
+    return [...new Set(((data ?? []) as { user_a_id: string; user_b_id: string }[]).map((row) => row.user_a_id === userId ? row.user_b_id : row.user_a_id))]
+  },
 
-    if (friendshipError) throw new Error(messageForUser(friendshipError), { cause: friendshipError })
-
-    const friendIds = [
-      ...new Set(
-        ((friendships ?? []) as { user_a_id: string; user_b_id: string }[])
-          .map((f) => (f.user_a_id === userId ? f.user_b_id : f.user_a_id)),
-      ),
-    ]
-
-    const [friendUsers, agentUsers] = await Promise.all([
-      readDisplayIdentities(friendIds),
-      readOwnedDisplayIdentities(userId),
-    ])
-
-    const usersById = new Map<string, ContactUser>()
-    // Legacy Agent-human friendship rows are intentionally not migrated or treated as contacts.
-    for (const row of friendUsers as ContactUser[]) if (row.type === 'human') usersById.set(row.id, row)
-    for (const row of agentUsers as ContactUser[]) usersById.set(row.id, row)
-
-    const contactIds = [...usersById.keys()]
-    if (!contactIds.length) return []
-    const contactIdSet = new Set(contactIds)
-
-    // @@@owner-scoped fetch - moves large contact lists out of PostgREST URLs; RLS still bounds this to the current user's aliases.
-    const { data: overrides, error: overridesError } = await identity()
+  /** What I call people, by their id. @@@owner-scoped fetch - ❌ an id list in the URL; RLS bounds it to my own names. */
+  async getContactAliases(userId: string): Promise<Record<string, string | null>> {
+    const { data, error } = await identity()
       .from('contact_overrides')
       .select('target_id, alias')
       .eq('owner_user_id', userId).eq('target_kind', 'contact')
-
-    if (overridesError) throw new Error(messageForUser(overridesError), { cause: overridesError })
-
-    const aliasById = new Map(
-      ((overrides ?? []) as ContactOverrideRow[])
-        .filter((row) => contactIdSet.has(row.target_id))
-        .map((row) => [row.target_id, row.alias]),
-    )
-
-    return enrichAgentMetadata([...usersById.values()].map((user) => ({
-      ...user,
-      alias: aliasById.get(user.id) ?? null,
-    })), userId)
+    if (error) throw new Error(messageForUser(error), { cause: error })
+    return Object.fromEntries(((data ?? []) as ContactOverrideRow[]).map((row) => [row.target_id, row.alias]))
   },
 
-  /** Agents owned by somebody else are contacts only while both sides share an active group. */
   /** Search users or agents by display name (substring), 咕咕号 (gugu_number), or FULL email (exact).
    *  #2038 — enumeration is now blocked at the API: `email` is REVOKE'd from the authenticated
    *  column-grant (can't be select'd OR filtered via PostgREST `?email=ilike.*`), and all three
    *  search keys run server-side in the SECURITY DEFINER RPC `identity.search_users`, which reads
    *  email only to EQUALITY-match a whitelisted full address and never returns it. Substring/wildcard
    *  email probes match nothing (#635 stays enforced); exact-email discovery stays working (#2030). */
-  async searchUsers(query: string, currentUserId: string): Promise<ContactUser[]> {
+  async searchUsers(query: string): Promise<ContactUser[]> {
     const q = query.trim()
     if (!q) return []
     // p_query is a bound parameter (not a PostgREST filter), so the `*`→`%` translation that made
     // the old client-side filter dangerous cannot happen; the RPC does its own LIKE escaping.
-    const { data, error } = await identityDb.rpc('search_users', { p_query: q })
+    const { data, error }: PostgrestSingleResponse<{ id?: unknown }[]> = await identityDb.rpc('search_users', { p_query: q })
     if (error) throw new Error(messageForUser(error), { cause: error })
     // The RPC only discovers candidates. The approved adapter owns complete display rows.
-    return enrichAgentMetadata(await readRequiredDisplayIdentities((data ?? []).map((row: unknown) => String((row as { id?: unknown }).id ?? ''))), currentUserId)
+    return readRequiredDisplayIdentities((data ?? []).map(row => String(row.id ?? '')))
   },
 
   async setAgentPublic(agentUserId: string, agentPublic: boolean): Promise<ContactUser> {
-    const { data, error } = await identityDb.rpc('set_agent_public', {
+    const { data, error }: PostgrestSingleResponse<ContactUser> = await identityDb.rpc('set_agent_public', {
       p_agent_user_id: agentUserId,
       p_agent_public: agentPublic,
     })
@@ -520,8 +370,20 @@ export const contactsService = {
     return data as ContactUser
   },
 
+  /** Whether the agent answers the people it cannot reply to (its host reads the same column). */
+  async readAgentFailureAutoReply(agentUserId: string, signal: AbortSignal): Promise<boolean> {
+    const { data, error } = await identity().from('users').select('failure_auto_reply').eq('id', agentUserId).eq('type', 'agent').abortSignal(signal).single()
+    if (error) throw new Error(messageForUser(error), { cause: error })
+    return (data as { failure_auto_reply: boolean }).failure_auto_reply
+  },
+
+  async setAgentFailureAutoReply(agentUserId: string, on: boolean): Promise<void> {
+    const { error } = await identity().from('users').update({ failure_auto_reply: on }).eq('id', agentUserId).eq('type', 'agent').select('id').single()
+    if (error) throw new Error(messageForUser(error), { cause: error })
+  },
+
   async setAgentDesiredStatus(agentUserId: string, desiredStatus: 'online' | 'offline'): Promise<ContactUser> {
-    const { data, error } = await identityDb.rpc('set_agent_desired_status', {
+    const { data, error }: PostgrestSingleResponse<ContactUser> = await identityDb.rpc('set_agent_desired_status', {
       p_agent_user_id: agentUserId,
       p_desired_status: desiredStatus,
     })
@@ -544,11 +406,12 @@ export const contactsService = {
     if (error) throw new Error(messageForUser(error), { cause: error })
   },
 
-  async removeOwnedAgent(agentUserId: string): Promise<void> {
-    const { error } = await identityDb.rpc('remove_owned_agent', {
-      p_agent_user_id: agentUserId,
-    })
-    if (error) throw new Error(messageForUser(error), { cause: error })
+  async removeOwnedAgent(agentUserId: string, options?: AgentArchiveOptions): Promise<void> {
+    try {
+      await archiveOwnedAgent(agentUserId, options)
+    } catch (error) {
+      throw new Error(messageForUser(error), { cause: error })
+    }
   },
 
   // #1228: update an owned agent's profile (name + bio) in one write. RLS path:
@@ -584,19 +447,12 @@ export const contactsService = {
     const { data, error } = await updateOwnedAgentRow(agentUserId, payload).single()
     if (error) throw new Error(messageForUser(error), { cause: error })
     const updated = data as ContactUser
-    const previousPath = managedAgentAvatarPath(previousAvatar)
-    const nextPath = managedAgentAvatarPath(updated.avatar)
-    if (previousPath && previousPath !== nextPath) {
+    const previousPath = replacedAgentAvatarPath(previousAvatar, updated.avatar)
+    if (previousPath) {
       const { error: cleanupError } = await dataClient.storage.from('avatars').remove([previousPath])
       if (cleanupError) console.warn('[AgentAvatar] failed to clean up replaced avatar', cleanupError)
     }
     return updated
-  },
-
-  /** 形象(颜色 + 休息表情)→ 存进头像字段的那个地址(本套环境存储里那个颜色的定格图 + 表情)。 */
-  agentLookAvatarUrl(look: AgentLook): string {
-    const { data } = dataClient.storage.from('avatars').getPublicUrl(lookObjectPath(look.color))
-    return buildLookUrl(data.publicUrl, look.rest, look.wear)
   },
 
 
@@ -607,42 +463,36 @@ export const contactsService = {
   ): Promise<ContactUser> {
     const validationError = validateAgentAvatarFile(file)
     if (validationError) throw new Error(validationError)
-    const ownerId = await getCurrentAuthUserId()
-    const path = agentAvatarStoragePath(ownerId, agentUserId, file.type, crypto.randomUUID())
-    const { error: uploadError } = await dataClient.storage.from('avatars').upload(path, file, {
-      upsert: false,
-      contentType: file.type,
-      cacheControl: '3600',
-    })
-    if (uploadError) throw new Error(messageForUser(uploadError), { cause: uploadError })
-
-    const { data: publicData } = dataClient.storage.from('avatars').getPublicUrl(path)
-    try {
-      const updated = await contactsService.updateOwnedAgentProfile(agentUserId, {
-        ...profile,
-        avatar: publicData.publicUrl,
-      })
-      return updated
-    } catch (error) {
-      const { error: cleanupError } = await dataClient.storage.from('avatars').remove([path])
-      if (cleanupError) {
-        throw new Error(String((error as Error)?.message ?? error), { cause: { profileError: error, cleanupError } })
-      }
-      throw error
-    }
+    return setOwnedAgentAvatar({
+      upload: async (path, picture) => {
+        const { error } = await dataClient.storage.from('avatars').upload(path, picture, {
+          upsert: false,
+          contentType: picture.type,
+          // Every upload is a new key whose bytes never change: cache it for a year (same as the human avatar in auth.ts).
+          cacheControl: '31536000',
+        })
+        if (error) throw new Error(messageForUser(error), { cause: error })
+        return dataClient.storage.from('avatars').getPublicUrl(path).data.publicUrl
+      },
+      remove: async (path) => {
+        const { error } = await dataClient.storage.from('avatars').remove([path])
+        if (error) throw error
+      },
+      save: (avatar) => contactsService.updateOwnedAgentProfile(agentUserId, { ...profile, avatar }),
+    }, await getCurrentAuthUserId(), agentUserId, file)
   },
 
-  async getContactGroups(userId: string): Promise<ContactGroup[]> {
+  async getContactGroups(userId: string, signal: AbortSignal): Promise<ContactGroup[]> {
     const [{ data: groups, error: groupsError }, { data: members, error: membersError }] = await Promise.all([
       identity()
         .from('contact_groups')
         .select('id, owner_user_id, name, sort_order, created_at, updated_at')
         .eq('owner_user_id', userId)
         .order('sort_order', { ascending: true })
-        .order('created_at', { ascending: true }),
+        .order('created_at', { ascending: true }).abortSignal(signal),
       identity()
         .from('contact_group_members')
-        .select('group_id, contact_user_id'),
+        .select('group_id, contact_user_id').abortSignal(signal),
     ])
 
     if (groupsError) throw new Error(messageForUser(groupsError), { cause: groupsError })
@@ -655,9 +505,9 @@ export const contactsService = {
       memberMap.set(row.group_id, ids)
     }
 
-    return ((groups ?? []) as ContactGroupRow[]).map((group) => ({
-      ...group,
-      contactIds: memberMap.get(group.id) ?? [],
+    return ((groups ?? []) as ContactGroupRow[]).map(({ id, name, sort_order }) => ({
+      id, name, sort_order,
+      contactIds: memberMap.get(id) ?? [],
     }))
   },
 
@@ -666,7 +516,7 @@ export const contactsService = {
     const now = new Date().toISOString()
     const { data, error } = await identity()
       .from('contact_groups')
-      .insert(dbPayload<ContactGroupInsert>({
+      .insert(dbPayload<ContactGroupRow>({
         id,
         owner_user_id: userId,
         name: name.trim(),
@@ -678,8 +528,8 @@ export const contactsService = {
       .single()
 
     if (error) throw new Error(messageForUser(error), { cause: error })
-    const row = data as ContactGroupRow
-    return { ...row, contactIds: [] }
+    const { sort_order } = data as ContactGroupRow
+    return { id, name: name.trim(), sort_order, contactIds: [] }
   },
 
   async renameContactGroup(groupId: string, name: string): Promise<void> {
@@ -698,85 +548,6 @@ export const contactsService = {
       .eq('id', groupId)
 
     if (error) throw new Error(messageForUser(error), { cause: error })
-  },
-
-  async updateContactGroupMembers(groupId: string, contactIds: string[]): Promise<void> {
-    const nextIds = new Set(contactIds)
-    const { data: existingRows, error: existingError } = await identity()
-      .from('contact_group_members')
-      .select('contact_user_id')
-      .eq('group_id', groupId)
-
-    if (existingError) throw new Error(messageForUser(existingError), { cause: existingError })
-
-    const existingIds = new Set(
-      ((existingRows ?? []) as { contact_user_id: string }[]).map((row) => row.contact_user_id),
-    )
-    const removedIds = [...existingIds].filter((id) => !nextIds.has(id))
-    const addedIds = [...nextIds].filter((id) => !existingIds.has(id))
-
-    if (removedIds.length > 0) {
-      const { error: deleteError } = await identity()
-        .from('contact_group_members')
-        .delete()
-        .eq('group_id', groupId)
-        .in('contact_user_id', removedIds)
-
-      if (deleteError) throw new Error(messageForUser(deleteError), { cause: deleteError })
-    }
-
-    if (addedIds.length === 0) return
-
-    const rows = addedIds.map((contactUserId) => ({
-      group_id: groupId,
-      contact_user_id: contactUserId,
-    }))
-    const { error: insertError } = await identity()
-      .from('contact_group_members')
-      .insert(dbPayload<ContactGroupMemberInsert[]>(rows))
-
-    if (insertError) throw new Error(messageForUser(insertError), { cause: insertError })
-  },
-
-  async getCommonGroupChats(userId: string, contactUserId: string): Promise<ContactGroupChat[]> {
-    const { data: myRows, error: myError } = await chat()
-      .from('chat_members')
-      .select('chat_id, notification_level')
-      .eq('user_id', userId)
-
-    if (myError) throw new Error(messageForUser(myError), { cause: myError })
-    const myMemberMap = new Map(((myRows ?? []) as ChatMemberMuteRow[]).map((row) => [row.chat_id, row]))
-    const myChatIds = [...new Set(((myRows ?? []) as ChatMemberMuteRow[]).map((row) => row.chat_id))]
-    if (myChatIds.length === 0) return []
-
-    // @@@1752 — chunked like #1666: my chat id list is unbounded (grows with group count).
-    const peerRows = await fetchInChunks(myChatIds, async (chunk) => {
-      const { data, error } = await chat()
-        .from('chat_members')
-        .select('chat_id')
-        .eq('user_id', contactUserId)
-        .in('chat_id', chunk)
-      if (error) throw new Error(messageForUser(error), { cause: error })
-      return (data as { chat_id: string }[] | null) ?? []
-    })
-    const commonIds = [...new Set(peerRows.map((row) => row.chat_id))]
-    if (commonIds.length === 0) return []
-
-    const groupRows = await fetchActiveGroupChats(commonIds)
-    const groupIds = groupRows.map((row) => row.id)
-    const mutedByChat = new Map(groupIds.map((groupId) => [groupId, requireChatMemberMuted(myMemberMap, groupId)]))
-    const members = await loadChatMemberIds(groupIds)
-
-    return groupRows.map((row) => ({
-      id: row.id,
-      public_id: row.public_id,
-      kind: row.kind,
-      name: row.name ?? fallbackChatName(row.kind),
-      avatar_url: row.avatar_url ?? null,
-      member_count: requireChatMemberCount(members, row.id),
-      is_muted: mutedByChat.get(row.id) ?? requireChatMemberMuted(myMemberMap, row.id),
-      member_user_ids: members.get(row.id) ?? [],
-    }))
   },
 
   /** Send a friend request. */
@@ -798,11 +569,11 @@ export const contactsService = {
 
   /** Accept a received friend request (calls server-side RPC). */
   async acceptRequest(requestId: string): Promise<AcceptFriendRequestResult> {
-    const { data, error } = await identityDb.rpc('accept_friend_request_by_id', {
+    const { data, error }: PostgrestSingleResponse<AcceptFriendRequestRow[] | AcceptFriendRequestRow> = await identityDb.rpc('accept_friend_request_by_id', {
       p_request_id: requestId,
     })
     if (error) throw new Error(messageForUser(error), { cause: error })
-    return await normalizeAcceptFriendRequestResult(data as AcceptFriendRequestRow[] | AcceptFriendRequestRow | null)
+    return normalizeAcceptFriendRequestResult(data)
   },
 
   /** Reject a received friend request. */
@@ -813,57 +584,26 @@ export const contactsService = {
     if (error) throw new Error(messageForUser(error), { cause: error })
   },
 
-  /** Fetch incoming requests to me and my agents, every status (「新的请求」lists the history). */
-  async getReceivedRequests(userId: string): Promise<FriendRequest[]> {
-    const agentRows = await readOwnedDisplayIdentities(userId)
-    const receiverIds = [
-      userId,
-      ...agentRows.map((row) => row.id),
-    ]
+  /**
+   * Friend requests waiting for an answer, sent and received, in one read.
+   * @@@requests-by-rls - RLS policy `freq_select` returns exactly three kinds of row: sent by me, received by me, and
+   * received by an agent I own. No filter by person is needed: "not sent by me" is every request to me or to one of my
+   * agents. A request I sent to my own agent is listed as sent only.
+   */
+  async getPendingRequests(): Promise<FriendRequest[]> {
+    const pending = await identityDb.from('friend_requests').select(FRIEND_REQUEST_SELECT, { count: 'exact' }).eq('status', 'pending')
+    if (pending.error) throw new Error(messageForUser(pending.error), { cause: pending.error })
+    return wholePending(pending as { data: FriendRequest[] | null; count: number | null }, 'pending friend requests')
+  },
 
-    // @@@1752 — chunked like #1666（receiver 列表随自有 agent 数无界）。原语义 fail-soft（error 被忽略
-    // → 整体空列表），分批版保持 all-or-nothing：任一 chunk 失败 → 整体 []（不产出部分列表冒充全量）。
-    type PendingRequestRow = {
-      id: string
-      sender_id: string
-      receiver_id: string
-      message: string | null
-      status: FriendRequestStatus
-      created_at: string
-    }
-    const rows = await fetchInChunks(receiverIds, async (chunk) => {
-      const select = () => identityDb.from('friend_requests').select(FRIEND_REQUEST_SELECT).in('receiver_id', chunk)
-      const [pending, decided] = await Promise.all([select().eq('status', 'pending'), select().neq('status', 'pending').order('created_at', { ascending: false }).limit(FRIEND_REQUEST_HISTORY_LIMIT)])
-      const error = pending.error ?? decided.error
+  /** The latest requests already answered: as many received (@@@requests-by-rls) as sent, so neither crowds out the other. */
+  async getDecidedRequests(userId: string): Promise<FriendRequest[]> {
+    const select = () => identityDb.from('friend_requests').select(FRIEND_REQUEST_SELECT).neq('status', 'pending')
+    const answers = await Promise.all([select().neq('sender_id', userId), select().eq('sender_id', userId)]
+      .map((query) => query.order('created_at', { ascending: false }).limit(FRIEND_REQUEST_HISTORY_LIMIT)))
+    return answers.flatMap(({ data, error }) => {
       if (error) throw new Error(messageForUser(error), { cause: error })
-      return [...(pending.data ?? []), ...(decided.data ?? [])] as PendingRequestRow[]
-    }).catch(() => [] as PendingRequestRow[])
-    rows.sort((a, b) => compareIsoDescNullsLast(a.created_at, b.created_at))
-
-    if (!rows.length) return []
-
-    return rows
+      return (data ?? []) as FriendRequest[]
+    })
   },
-
-  /** Fetch requests I sent, every status (等待验证 / 已添加 / 未通过). */
-  async getSentRequests(userId: string): Promise<FriendRequest[]> {
-    const select = () => identityDb.from('friend_requests').select(FRIEND_REQUEST_SELECT).eq('sender_id', userId)
-    const [pending, decided] = await Promise.all([select().eq('status', 'pending'), select().neq('status', 'pending').order('created_at', { ascending: false }).limit(FRIEND_REQUEST_HISTORY_LIMIT)])
-    const error = pending.error ?? decided.error
-    if (error) throw new Error(messageForUser(error), { cause: error })
-    const data = [...(pending.data ?? []), ...(decided.data ?? [])]
-    if (!data.length) return []
-
-    const rows = data as {
-      id: string
-      sender_id: string
-      receiver_id: string
-      message: string | null
-      status: FriendRequestStatus
-      created_at: string
-    }[]
-
-    return rows
-  },
-
 }

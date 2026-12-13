@@ -108,7 +108,9 @@ describe('#7191 sweet-cookie「全部站点」补丁(patches/@steipete__sweet-co
       host TEXT, path TEXT, expiry INTEGER, lastAccessed INTEGER, creationTime INTEGER, isSecure INTEGER, isHttpOnly INTEGER,
       inBrowserElement INTEGER DEFAULT 0, sameSite INTEGER DEFAULT 0, rawSameSite INTEGER DEFAULT 0, schemeMap INTEGER DEFAULT 0)`);
     const insert = db.prepare('INSERT INTO moz_cookies (name, value, host, path, expiry, isSecure, isHttpOnly) VALUES (?, ?, ?, ?, ?, 1, 0)');
+    db.exec('BEGIN');
     hosts.forEach((host, i) => insert.run(`c${i}`, `v${i}`, host, '/', 4_000_000_000));
+    db.exec('COMMIT');
     db.close();
     return dir;
   }

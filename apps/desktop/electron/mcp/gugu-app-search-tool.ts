@@ -14,43 +14,37 @@ import {
   searchApps,
   type AppSearchRecord,
 } from '../../src/session/shared/extensions/app-search'
-import { firstSentence } from './first-sentence'
+import { JS_APPS } from '../../src/session/shared/extensions/js-apps'
 import { describeWindow, listRowsSchema, parseRows } from './list-window.mjs'
 import { assertMcpToolDescriptionWithinBudget } from './mcp-tool-description-budget.mjs'
 
 /** A record as the host hands it to app_search: the App, and what the agent does with it next. */
 export interface AppSearchHit extends AppSearchRecord {
   next?: string
-  /** An App that is on: its tabs' tab_kind (session_open_in_tab, app_check). */
+  /** An App that is on: its tabs' tab_kind (session_open_in_tab). */
   tabs?: string[]
+  widgetViews?: { view: string; height: number }[]
 }
 /** The Apps this session reaches, read at every call; null where Apps do not reach the session (a side chat). */
 export type AppSearchSource = () => Promise<{ apps: AppSearchHit[]; market?: string }> | null
 
 /**
- * One page at most this many rows, and by default. A row is up to ~600 bytes (an about of 120 Chinese characters is 360);
- * ten with the facets stay under 6.5 KB, inside one output's 8 000 bytes (TOOL_OUTPUT_BYTE_BUDGET, Codex cuts the middle
- * past it). More is a next page, never a longer one.
+ * One page at most this many rows, and by default. A row is up to ~1 000 bytes (a subtitle of 30 and instructions of 160
+ * Chinese characters are 570, a long `next` 250); seven with the facets stay under 7.5 KB, inside one output's 8 000 bytes
+ * (TOOL_OUTPUT_BYTE_BUDGET, Codex cuts the middle past it). More is a next page, never a longer one.
  */
-export const APP_SEARCH_PAGE_ROWS = 10
-/** An about is the description's first sentence, cut here — the cut of an App's line in <gugu_apps>. */
-const ABOUT_MAX_CHARS = 120
+const APP_SEARCH_PAGE_ROWS = 7
 
-const about = (description: string | undefined) => {
-  const chars = [...firstSentence(description ?? '')]
-  return chars.length <= ABOUT_MAX_CHARS ? chars.join('') : `${chars.slice(0, ABOUT_MAX_CHARS - 1).join('')}…`
-}
-
-const DESCRIPTION = 'Find Apps — installed here (on, switched off, not given to you, unusable) and in the market — by keywords, state, category, risk or a file they open; each row says what to do next, facets count what narrowing would leave.'
+const DESCRIPTION = `Find Apps — installed here (on, switched off, not given to you, unusable) and in the market — by keywords, state, category, risk or a file they open; at most ${APP_SEARCH_PAGE_ROWS} rows per call, follow next for more. Each row says what to do next; facets count what narrowing would leave.`
 
 const schema = z.object({
-  query: z.string().optional().describe('Keywords: name, id, description, categories.'),
+  query: z.string().optional().describe('Keywords: name, id, subtitle, instructions, categories.'),
   state: z.array(z.enum(APP_SEARCH_STATES)).optional(),
   category: z.array(z.string()).optional().describe('As facets.category names them.'),
   max_risk: z.enum(APP_RISKS).optional().describe('Only Apps whose permissions are at most this loud; none = it asks for none.'),
   opens: z.string().optional().describe('A file suffix, e.g. .pdf: Apps with a tab that opens it.'),
   sort: z.enum(APP_SEARCH_SORTS).optional().describe('relevance with a query, else name; newest = first published, updated = this version.'),
-  rows: listRowsSchema,
+  rows: listRowsSchema.describe(`1-based window, at most ${APP_SEARCH_PAGE_ROWS} rows per call; omit for the first ${APP_SEARCH_PAGE_ROWS}, then pass next. "all" is not supported.`),
 }).strict()
 
 export function registerGuguAppSearchTool(server: McpServer, source: AppSearchSource): void {
@@ -65,10 +59,12 @@ export function registerGuguAppSearchTool(server: McpServer, source: AppSearchSo
     }
     const { apps, market } = await found
     const { items, facets } = searchApps(apps, args)
+    const told = (hit: AppSearchHit) => JS_APPS[hit.manifest.id] ?? hit.manifest.contributes.instructions
     const page = (items as AppSearchHit[]).slice(window.from - 1, window.to).map((hit) => ({
       app: hit.manifest.id,
       name: hit.manifest.name,
-      about: about(hit.manifest.description),
+      ...(hit.manifest.subtitle ? { subtitle: hit.manifest.subtitle } : {}),
+      ...(told(hit) ? { instructions: told(hit) } : {}),
       state: hit.state,
       version: hit.version,
       category: appCategories(hit.manifest),
@@ -79,9 +75,10 @@ export function registerGuguAppSearchTool(server: McpServer, source: AppSearchSo
       ...(hit.publishedAt ? { updated: hit.publishedAt.slice(0, 10) } : {}),
       ...(hit.next ? { next: hit.next } : {}),
       ...(hit.tabs ? { tabs: hit.tabs } : {}),
+      ...(hit.widgetViews?.length ? { widgetViews: hit.widgetViews } : {}),
     }))
     const result = { ...describeWindow(window, items.length, page.length), items: page, facets, ...(market ? { market } : {}),
-      note: 'If none fits and the person wants one made: guide_read apps → app_create (chat: group-json) → app_install(chat_id, data) → app_check. For a missing feature in an existing App: ask to fork (guide_read apps-fork).',
+      note: 'If none fits and the person wants one made: guide_read apps → app_create (chat: group-json) → app_install(chat_id, data) → open it and use it with js. For a missing feature in an existing App: ask to fork (guide_read apps/publish/fork).',
     }
     return { content: [{ type: 'text', text: JSON.stringify(result) }] }
   })

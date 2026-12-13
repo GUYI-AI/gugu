@@ -1,4 +1,4 @@
-import { APP_FRAME_MARKER, type FrameToHost } from '@shared/extensions/app-runtime-protocol';
+import { APP_FRAME_MARKER, type FrameToHost, type HostToFrame } from '@shared/extensions/app-runtime-protocol';
 import { createGugu } from './create-gugu';
 import * as files from './files-entry';
 import { messageHost } from './framed-host';
@@ -12,11 +12,21 @@ export type ProgramChannel = {
   channel?: { unref(): void };
 };
 
+function dispatchHostMessage(message: unknown, syncPort: SyncPortLike, handler: (message: unknown) => void): void {
+  const frame = message as HostToFrame | null;
+  if (frame?.m === APP_FRAME_MARKER) {
+    if (frame.t === 'sync') return syncPort.onmessage?.({ data: frame.data });
+    // Host-owned projection events run outside any active tool's agent authority.
+    if (frame.t === 'event' && ['projectionSource', 'appSurface', 'taskPage'].includes(frame.event?.type ?? '')) {
+      return programCall.exit(() => handler(message));
+    }
+  }
+  handler(message);
+}
+
 /**
- * `gugu` for an App's MCP program (F16) over its channel to main — requests and answers as a phone's iframe
- * does (`messageHost`), and the file sync traffic on the same channel as `{ t: 'sync' }`: main relays it
- * exactly as it relays a page's port. A program's open files publish no presence (`program: true`).
- * Each request says which tool call it was made in (`call`, from `programCall`): main answers it as that call's agent.
+ * App MCP requests and file sync share the channel to main (F16).
+ * Requests carry their live tool call identity, and program files publish no presence.
  */
 export function startProgramGugu(channel: ProgramChannel): Readonly<Record<string, unknown>> {
   const send = channel.send?.bind(channel);
@@ -32,18 +42,7 @@ export function startProgramGugu(channel: ProgramChannel): Readonly<Record<strin
         send(callId === undefined ? message : { ...message, call: callId });
       },
       listen: (handler) => {
-        channel.on('message', (message) => {
-          const frame = message as { m?: unknown; t?: unknown; data?: unknown } | null;
-          if (frame?.m === APP_FRAME_MARKER && frame.t === 'sync') {
-            syncPort.onmessage?.({ data: frame.data });
-            return;
-          }
-          // A host-owned projection callback can arrive while a different tool
-          // call is running. It never inherits that call's agent authority.
-          const event = message as { t?: string; event?: { type?: string } } | null;
-          if (frame?.m === APP_FRAME_MARKER && event?.t === 'event' && event.event?.type === 'projectionSource') programCall.exit(() => handler(message));
-          else handler(message);
-        });
+        channel.on('message', (message) => dispatchHostMessage(message, syncPort, handler));
         // Listening does not keep the program alive: it lives as long as its own work does (its MCP server reading stdin).
         // A program that failed and stopped working exits instead of hanging until gugu's initialize times out.
         channel.channel?.unref();
@@ -52,5 +51,13 @@ export function startProgramGugu(channel: ProgramChannel): Readonly<Record<strin
     { program: true },
   );
   setSyncPortSource(() => Promise.resolve(syncPort));
-  return createGugu(host, { files: () => Promise.resolve(files) });
+  return Object.freeze({ ...createGugu(host, { files: () => Promise.resolve(files) }),
+    /** Custom MCP commands enter the host-stamped call just as tools modules do automatically. */
+    withCall<T>(meta: Record<string, unknown> | undefined, work: () => T): T {
+      const id = meta?.['gugu/call'];
+      if (typeof id !== 'string' || !id || typeof work !== 'function') throw new Error('withCall needs the MCP request metadata and a callback');
+      // Main still checks this random ID against this program's live call map on every verb.
+      return programCall.run(id, work);
+    },
+  });
 }

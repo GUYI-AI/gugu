@@ -3,14 +3,13 @@ import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { Button } from '@renderer/lib/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/lib/ui/tooltip';
 import { cn } from '@renderer/utils/utils';
-import { copyExternalLink } from '@renderer/lib/open-external-link';
+import { copyExternalLink } from '@renderer/lib/open-web-link';
 
 interface PrUrlCopyButtonProps {
   url: string;
-  className?: string;
 }
 
-export function PrUrlCopyButton({ url, className }: PrUrlCopyButtonProps) {
+export function PrUrlCopyButton({ url }: PrUrlCopyButtonProps) {
   const [copied, setCopied] = useState(false);
   const resetTimerRef = useRef<number | null>(null);
 
@@ -50,14 +49,14 @@ export function PrUrlCopyButton({ url, className }: PrUrlCopyButtonProps) {
             aria-label={copied ? 'PR URL copied' : 'Copy PR URL'}
             variant="ghost"
             size="icon-xs"
-            className={cn('cursor-pointer', className, copied && 'opacity-100')}
+            className={cn('cursor-pointer opacity-0 group-hover/header:opacity-100 focus-visible:opacity-100', copied && 'opacity-100')}
             onClick={handleCopy}
           >
             {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
           </Button>
         }
       />
-      <TooltipContent>{copied ? 'Copied!' : 'Copy PR URL'}</TooltipContent>
+      <TooltipContent>{copied ? 'Copied' : 'Copy PR URL'}</TooltipContent>
     </Tooltip>
   );
 }
