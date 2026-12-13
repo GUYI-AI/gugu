@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { imagePixelSize } from '../../../../packages/core/src/shared/imagePixelSize'
+import { imagePixelSize, svgPixelSize } from '../../../../packages/core/src/shared/imagePixelSize'
 
 const ascii = (text: string) => Array.from(text, (character) => character.charCodeAt(0))
 
@@ -50,5 +50,23 @@ describe('image dimensions from upload headers', () => {
     expect(imagePixelSize(webp.subarray(0, 29))).toBeNull()
     webp[16] = 9
     expect(imagePixelSize(webp)).toBeNull()
+  })
+})
+
+describe('svgPixelSize', () => {
+  const svg = (attributes: string) => new TextEncoder().encode(`<?xml version="1.0"?>\n<!-- drawn -->\n<svg xmlns="http://www.w3.org/2000/svg" ${attributes}>\n<rect width="10" height="10"/></svg>`)
+
+  it('reads width and height, else the viewBox, keeping its shape', () => {
+    expect(svgPixelSize(svg('width="120" height=\'60px\''))).toEqual({ width: 120, height: 60 })
+    // Only a viewBox: no size of its own, drawn 0×0 when its message carries none.
+    expect(svgPixelSize(svg('viewBox="0 0 400 200"'))).toEqual({ width: 400, height: 200 })
+    expect(svgPixelSize(svg('width="100" viewBox="0,0,400,200"'))).toEqual({ width: 100, height: 50 })
+    expect(svgPixelSize(svg('width="50%"\n  viewBox="0 0 30 90.4"'))).toEqual({ width: 30, height: 90 })
+  })
+
+  it('says nothing when the markup states no size', () => {
+    expect(svgPixelSize(svg(''))).toBeNull()
+    expect(svgPixelSize(svg('width="2em" height="1em"'))).toBeNull()
+    expect(svgPixelSize(new TextEncoder().encode('not a picture'))).toBeNull()
   })
 })

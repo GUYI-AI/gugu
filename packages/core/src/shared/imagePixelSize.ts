@@ -67,3 +67,21 @@ function exifOrientation(b: Uint8Array, view: DataView, at: number, end: number)
   }
   return null
 }
+
+/**
+ * An SVG's size as its root tag states it: width and height in px, else its viewBox's, a missing one of the two taken
+ * from the viewBox's shape. One with only a viewBox has no size of its own and, laid out by its pixels alone, is drawn
+ * 0×0, so its message must carry this. Null: neither says.
+ */
+export function svgPixelSize(b: Uint8Array): PixelSize | null {
+  const root = /<svg\b[^>]*>/i.exec(new TextDecoder().decode(b.subarray(0, 65536)))?.[0] ?? ''
+  const attribute = (name: string) => new RegExp(`\\s${name}\\s*=\\s*(["'])(.*?)\\1`).exec(root)?.[2]?.trim() ?? ''
+  const length = (name: string) => { const value = attribute(name); return /^(\d*\.)?\d+(px)?$/.test(value) ? parseFloat(value) : undefined }
+  const [boxWidth = 0, boxHeight = 0] = attribute('viewBox').split(/[\s,]+/).map(Number).slice(2)
+  const ratio = boxWidth > 0 && boxHeight > 0 ? boxWidth / boxHeight : undefined
+  let width = length('width'), height = length('height')
+  if (ratio && width === undefined && height === undefined) [width, height] = [boxWidth, boxHeight]
+  else if (ratio && width !== undefined && height === undefined) height = width / ratio
+  else if (ratio && width === undefined && height !== undefined) width = height * ratio
+  return width && height ? size(Math.max(1, Math.round(width)), Math.max(1, Math.round(height))) : null
+}
