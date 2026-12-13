@@ -29,7 +29,7 @@ export type HostIpcMain = {
   ): void;
 };
 
-export type HostMessageChannel = { port1: MessagePortMainLike; port2: unknown };
+type HostMessageChannel = { port1: MessagePortMainLike; port2: unknown };
 
 export type HostIpc = {
   readonly ipcMain: HostIpcMain;
@@ -65,7 +65,7 @@ type ElectronLike = {
       webContents: { send(channel: string, data: unknown): void };
     }>;
   };
-  MessageChannelMain: new () => { port1: MessagePortMainLike; port2: unknown };
+  MessageChannelMain: new () => HostMessageChannel;
 };
 
 export function createElectronHostIpc(electron: ElectronLike): HostIpc {
