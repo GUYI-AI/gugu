@@ -41,7 +41,8 @@ function mount(stickToBottom?: boolean) {
 describe('running process native scrolling', () => {
   it('keeps the outer tail through live step toggles and later text until the reader scrolls up', async () => {
     const { host, state, set, bottom } = mount();
-    host.style.height = '340px';
+    // Tall enough that the opened steps leave their header in view, so toggling them keeps following.
+    host.style.height = '420px';
     const button = () => host.querySelector<HTMLButtonElement>('[data-conversation-process][data-live="true"]')!;
     const outer = host.querySelector<HTMLElement>('[data-chat-scroll]')!;
     const gap = () => outer.scrollHeight - outer.clientHeight - outer.scrollTop;
