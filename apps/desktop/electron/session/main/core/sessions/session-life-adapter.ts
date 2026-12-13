@@ -1,3 +1,6 @@
+// READ RULE: GROUP AND TOPIC MESSAGES ARE `eager` (pendingView): WHILE THE AGENT WORKS THEY ARE STEERED IN AT ONCE, AND
+// THEIR READ IS WRITTEN WHEN THE CHANNEL ACCEPTS THEM. IT NEVER WAITS FOR A TOOL BOUNDARY. A PERSON'S DM TO AN AGENT
+// (isHumanDmDelivery) IS NOT EAGER: IT IS CONFIRMED BY ITS ACP INJECTION EVENT. WHERE THE READ IS WRITTEN: step.ts receiptEffects.
 import type {
   ExitFact, Gen, Have, PendingView, SerializedError, StageName, StageOut, Timing,
 } from '@gugu/core/local/session-life/types';

@@ -1,3 +1,7 @@
+// READ RULE: A MESSAGE IS MARKED READ WHEN THE AGENT'S CHANNEL ACCEPTS IT (receiptEffects: 'accepted' -> 'mark-source-read').
+// GROUP AND TOPIC MESSAGES: READ HAS NOTHING TO DO WITH TOOL BOUNDARIES. WHILE THE AGENT WORKS THEY ARE STEERED IN AT ONCE
+// (goesWhileBusy), AND THE STEER'S ACCEPTANCE IS THE READ. A PERSON'S DM TO AN AGENT IS CONFIRMED BY ITS ACP INJECTION EVENT.
+// WHICH ROWS STEER IN: pendingView IN session-life-adapter.ts.
 import type {
   Destination, Effect, Event, Gen, Hold, InterruptEvent, Life, LifeShape, PendingView,
   Progress, ReceiptEvent, Seq, SerializedError, StageResult, StepContext, Transition,
