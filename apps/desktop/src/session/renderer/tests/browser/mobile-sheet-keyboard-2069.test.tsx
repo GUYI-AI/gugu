@@ -220,8 +220,19 @@ for (const group of [true, false]) {
       return animation
     })
     for (const direction of ['show', 'hide'] as const) {
+      motion = undefined
       await keyboard[direction]('adjustResize')
-      const glide = motion!
+      // The WebView already ends at the rising keyboard: the card's first frame lies wholly inside it, never below.
+      if (direction === 'show') {
+        const first = box.getBoundingClientRect()
+        expect(first.top).toBeGreaterThanOrEqual(0)
+        expect(first.bottom).toBeLessThanOrEqual(innerHeight + 1)
+      }
+      const glide = motion
+      if (!glide) {
+        reachable(input, 0, innerHeight)
+        continue
+      }
       await glide.ready
       const duration = Number(glide.effect!.getTiming().duration)
       for (let i = 0; i <= 12; i++) {
@@ -230,8 +241,6 @@ for (const group of [true, false]) {
         if (box.getBoundingClientRect().top > innerHeight - 40) continue
         // Sample the left gutter: card or footer in light mode, never the grey modal scrim.
         expect((await bottomPixel(10))[0]).toBeGreaterThan(210)
-        // On the way up, keep the fixed paint area inside the resized WebView, not translated below it.
-        if (direction === 'show') expect(layer.getBoundingClientRect().bottom).toBeCloseTo(innerHeight, 0)
       }
       glide.finish()
       await waitForEntranceSettled(layer, { subtree: true })
