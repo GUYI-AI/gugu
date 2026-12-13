@@ -907,6 +907,8 @@ export interface ForwardArgs {
   thread_root_id?: string | null
   is_thread_root?: boolean
   is_whisper?: boolean
+  /** The forwarder's words in place of the source's caption (首尾空白去掉;空的就没有); not given, the copy keeps the source's. */
+  caption?: string
   /** #2581 Files forwarded together land as one send: the same group on each copy, and how many copies it holds. */
   send_group_id?: string
   send_group_size?: number

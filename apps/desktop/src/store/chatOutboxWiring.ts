@@ -16,7 +16,7 @@ import { topicService, type CreateTopicInput, type CreatedTopic } from '../lib/t
 // 不闭包捕获发送时的组件状态(恢复投递没有那个闭包)。
 
 import type { SetStateAction } from 'react'
-import type { ChatContextValue } from './chatContext'
+import type { ChatContextValue, ForwardOptions } from './chatContext'
 import type { ToastType } from '../components/toastContext'
 import type { ChatItem, MessageContentType, MessageItem } from '@gugu/core/shared/types/chat'
 import { upsertMessageById } from '@gugu/core/shared/ui/messageListModels'
@@ -71,7 +71,7 @@ export interface OutboxWiring {
   commitAttachment(message: MessageItem, prepared: PreparedChatAttachment, commit: Omit<CommitArgs, 'staging_key'>, timing?: AttachmentSendTiming, dependsOn?: string, uploadAgainWith?: () => void): Promise<void>
   /** The row's bytes did not go up; this run still holds them, so its failed row offers `retry`. */
   failAttachmentUpload(messageId: string, error: unknown, reason: string, retry: () => void): Promise<void>
-  forward(source: MessageItem | Extract<AppForwardFilesDetail, { files: unknown }>['files'][number], targetChatId: string, senderUserId: string, opts?: { toUserIds?: string[]; sendGroup?: { id: string; size: number; index: number } }): Promise<void>
+  forward(source: MessageItem | Extract<AppForwardFilesDetail, { files: unknown }>['files'][number], targetChatId: string, senderUserId: string, opts?: ForwardOptions): Promise<void>
   createTopic(input: CreateTopicInput, senderUserId: string): Promise<CreatedTopic | null>
   dispose(): void
   /** sendMessage 入队入口:建持久化记录并入队(乐观行由 chat.tsx 先行插入,二者同 id)。 */
@@ -174,6 +174,13 @@ async function contentAsSent(record: OutboxRecord): Promise<string> {
   return copies ? taskCardWithCopies(record.payload.content, copies) : record.payload.content
 }
 
+/** An attachment's body with `caption` in place of its own, as the server writes a forwarded file's (blank: none). */
+function withCaption(content: string | null, caption: string): string {
+  const said = caption.trim()
+  return `${(content ?? '').split(CAPTION_SEPARATOR)[0]}${said ? `${CAPTION_SEPARATOR}${said}` : ''}`
+}
+const CAPTION_SEPARATOR = '\n[Caption]\n'
+
 /** The same durable shape backs text, attachment commits, forwards, and topic requests. */
 function outboxRecordForMessage(message: MessageItem, operation: OutboxOperation, dependsOn?: string): OutboxRecord {
   if (!message.sender_user_id) throw new Error('An outbox operation requires a sender')
@@ -235,11 +242,13 @@ function fileSendArgs(record: OutboxRecord): CommitArgs | ForwardArgs | ShareArg
   if (operation.kind === 'attachment') return operation.commit
   if (operation.kind !== 'forward') throw new Error(`no file send for ${operation.kind}`)
   const send = record.preview?.send_group_id && record.preview.send_group_size ? { send_group_id: record.preview.send_group_id, send_group_size: record.preview.send_group_size } : {}
+  const caption = operation.caption !== undefined ? { caption: operation.caption } : {}
   if (operation.source.kind === 'file') {
-    return { item_id: operation.source.id, message_id: record.clientMessageId, chat_id: record.chatId, sender_user_id: record.senderUserId, ...send }
+    return { item_id: operation.source.id, message_id: record.clientMessageId, chat_id: record.chatId, sender_user_id: record.senderUserId,
+      to_user_ids: record.payload.toUserIds ?? [], ...caption, ...send }
   }
   return { source_message_id: operation.source.id, message_id: record.clientMessageId, chat_id: record.chatId, sender_user_id: record.senderUserId,
-    to_user_ids: record.payload.toUserIds ?? [], ...send }
+    to_user_ids: record.payload.toUserIds ?? [], ...caption, ...send }
 }
 
 export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
@@ -589,14 +598,16 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
         const file = 'itemId' in source
         // A folder file's row is drawn as the file it is (a file card), as a forwarded file message's is: one that does not
         // go says why on the file, not as a bare line.
-        const message: MessageItem = { ...(file ? { content: attachmentEnvelope(source.name, 0, resolveFileMimeType({ name: source.name })), content_type: 'attachment' as const, file_item_id: source.itemId } : source),
+        const caption = part ? undefined : opts?.caption
+        const message: MessageItem = { ...(file ? { content: attachmentEnvelope(source.name, 0, resolveFileMimeType({ name: source.name }), caption), content_type: 'attachment' as const, file_item_id: source.itemId }
+          : { ...source, ...(caption !== undefined && source.content_type === 'attachment' ? { content: withCaption(source.content, caption) } : {}) }),
           id: crypto.randomUUID(), chat_id: targetChatId, sender_user_id: senderUserId,
           to_user_ids: !part && opts?.toUserIds?.length ? opts.toUserIds : null, is_whisper: false, thread_root_id: null, reply_to_message_id: null, is_thread_root: false,
           seq: -1, created_at: new Date().toISOString(), reactions: [], is_mine: true, local_send_state: 'sending',
           retracted_at: null, delivered: false, delivery_status: null, send_group_id: part ? null : opts?.sendGroup?.id ?? null, send_group_size: part ? null : opts?.sendGroup?.size ?? null, local_send_index: part ? undefined : opts?.sendGroup?.index }
         const record = outboxRecordForMessage(message, { kind: 'forward', source: file
           ? { kind: 'file', id: source.itemId }
-          : { kind: 'message', id: source.id, copies } })
+          : { kind: 'message', id: source.id, copies }, ...(caption !== undefined ? { caption } : {}) })
         record.payload.resolveDmPeer = !record.payload.toUserIds && target?.kind === 'dm'
         const group = part ? undefined : opts?.sendGroup
         if (!group) {

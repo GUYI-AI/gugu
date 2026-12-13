@@ -74,6 +74,9 @@ export type SendAttachmentOptions = {
   readOnly?: ReadonlySet<File>
 }
 
+/** A forwarded message's send: who it addresses, the send it lands in, and (a file) the caption it carries instead of its source's. */
+export type ForwardOptions = { toUserIds?: string[]; sendGroup?: { id: string; size: number; index: number }; caption?: string }
+
 export interface ChatContextValue {
   conversations: ChatConversationAccess
   getImRepository: () => Promise<AccountImRepository>
@@ -144,7 +147,7 @@ export interface ChatContextValue {
   // @@@threads (#1531) — isThreadRoot：新建话题首条 INSERT 即标 root，触发器据此把 agent 回复路由进本条 thread。
   sendMessage: (content: string, opts?: SendMessageOptions) => Promise<string | undefined>
   /** `toUserIds`: who the copy addresses in its new chat (a forward's @), as a sent message's `to_user_ids`. */
-  forwardMessage: (source: MessageItem | Extract<AppForwardFilesDetail, { files: unknown }>['files'][number], targetChatId: string, opts?: { toUserIds?: string[]; sendGroup?: { id: string; size: number; index: number } }) => Promise<void>
+  forwardMessage: (source: MessageItem | Extract<AppForwardFilesDetail, { files: unknown }>['files'][number], targetChatId: string, opts?: ForwardOptions) => Promise<void>
   createTopic: (input: CreateTopicInput) => Promise<CreatedTopic | null>
   /** Resolves with the last file's message once the files are on screen; their bytes upload afterwards, failing on their own rows. */
   sendAttachmentsToChat: (chatId: string, files: File[], opts?: SendAttachmentOptions) => Promise<string | undefined>

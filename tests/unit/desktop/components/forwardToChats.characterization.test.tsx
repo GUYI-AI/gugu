@@ -22,7 +22,7 @@ async function forwardUsing(chat: Partial<ChatContextValue>) {
   return forward!
 }
 
-it('packs once before sending and follows each upload with its dependent note', async () => {
+it('packs once before sending, then sends the uploads as one addressed send with the note as their caption', async () => {
   const file = new File(['document'], 'notes.txt', { type: 'text/plain' })
   const pack = Promise.withResolvers<File[]>()
   const readFiles = vi.fn(() => pack.promise)
@@ -43,15 +43,15 @@ it('packs once before sending and follows each upload with its dependent note', 
   pack.resolve([file])
   await done
 
-  expect(sendAttachmentsToChat.mock.calls).toEqual([['first', [file]], ['second', [file]]])
-  expect(sendMessageToChat.mock.calls).toEqual([
-    ['first', 'Attached', { toUserIds: ['reader'], dependsOn: 'receipt:first' }],
-    ['second', 'Attached', { toUserIds: ['reader'], dependsOn: 'receipt:second' }],
+  expect(sendAttachmentsToChat.mock.calls).toEqual([
+    ['first', [file], { toUserIds: ['reader'], caption: 'Attached' }],
+    ['second', [file], { toUserIds: ['reader'], caption: 'Attached' }],
   ])
-  expect(order).toEqual(['upload:first', 'note:first', 'sent:first', 'upload:second', 'note:second', 'sent:second'])
+  expect(sendMessageToChat).not.toHaveBeenCalled()
+  expect(order).toEqual(['upload:first', 'sent:first', 'upload:second', 'sent:second'])
 })
 
-it('keeps the first eligible quoted message as provenance and sends its non-text companion separately', async () => {
+it('keeps the first eligible quoted message as provenance and addresses its non-text companion too', async () => {
   const withdrawn = message({ id: 'removed', content: 'Removed words', retracted_at: '2026-12-01T12:00:00Z' })
   const blank = message({ id: 'blank', content: '   ' })
   const source = message({ id: 'original', sender_user_id: 'sender', content: 'Original words', reply_to_message_id: 'previous', reply_to_content: 'Earlier words', reply_to_sender_user_id: 'reader' })
@@ -78,7 +78,37 @@ it('keeps the first eligible quoted message as provenance and sends its non-text
   expect(body).toHaveProperty('content', expect.stringContaining('Session words'))
   expect(body).toHaveProperty('content', expect.stringContaining('Forwarded note'))
   expect(body).not.toHaveProperty('content', expect.stringContaining('Removed words'))
-  expect(forwardMessage.mock.calls[1]).toEqual([attachment, 'destination'])
+  expect(forwardMessage.mock.calls[1]).toEqual([attachment, 'destination', { toUserIds: ['reader'] }])
   expect(sendMessageToChat).not.toHaveBeenCalled()
   expect(sent).toHaveBeenCalledExactlyOnceWith('destination')
+})
+
+it('forwards files as one addressed send: the note once, as the last file\'s caption, its own caption quoted under its speaker', async () => {
+  const plain = message({ id: 'plain', sender_user_id: 'sender', content_type: 'attachment', file_item_id: 'item-plain',
+    content: '[附件] a.png (image/png)\n[Size] 1\n[Kind] image' })
+  const captioned = message({ id: 'captioned', sender_user_id: 'sender', content_type: 'attachment', file_item_id: 'item-captioned',
+    content: '[附件] b.png (image/png)\n[Size] 1\n[Kind] image\n[Caption]\nTwo requests came in' })
+  const forwardMessage = vi.fn<ChatContextValue['forwardMessage']>(async () => {})
+  const sendMessageToChat = vi.fn<ChatContextValue['sendMessageToChat']>(async () => undefined)
+  const forward = await forwardUsing({ forwardMessage, sendMessageToChat,
+    identitiesById: { sender: displayIdentity('sender', { display_name: 'Known sender' }) } })
+  await forward([plain, captioned].map(message => ({ kind: 'message' as const, message })), ['destination'],
+    { text: '@Reader please do this', toUserIds: ['reader'] })
+
+  expect(sendMessageToChat).not.toHaveBeenCalled()
+  expect(forwardMessage.mock.calls).toEqual([
+    [plain, 'destination', { toUserIds: ['reader'] }],
+    [captioned, 'destination', { toUserIds: ['reader'], caption: '@Reader please do this\n\n> **Known sender**\n>\n> Two requests came in' }],
+  ])
+})
+
+it('says the note as the text itself when nothing forwarded can carry it', async () => {
+  const card = message({ id: 'card', content_type: 'card', content: '{"type":"task","text":"Ship it"}' })
+  const forwardMessage = vi.fn<ChatContextValue['forwardMessage']>(async () => {})
+  const sendMessageToChat = vi.fn<ChatContextValue['sendMessageToChat']>(async () => undefined)
+  const forward = await forwardUsing({ forwardMessage, sendMessageToChat })
+  await forward([{ kind: 'message', message: card }], ['destination'], { text: ' Look ', toUserIds: ['reader'] })
+
+  expect(sendMessageToChat.mock.calls).toEqual([['destination', 'Look', { toUserIds: ['reader'] }]])
+  expect(forwardMessage.mock.calls).toEqual([[card, 'destination', { toUserIds: ['reader'] }]])
 })

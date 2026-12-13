@@ -1,5 +1,6 @@
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { forwardQuote, type ForwardQuoteItem } from '@gugu/core/shared/ui/forwardQuote'
+import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
 import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '../../store/auth'
@@ -35,9 +36,9 @@ export type ForwardNote = { text: string; toUserIds: string[] }
 type Send = Pick<ChatContextValue, 'forwardMessage' | 'sendMessageToChat' | 'sendAttachmentsToChat'>
 
 /** #2581 Files of one send forwarded together land as one send (a new one in each chat); a file forwarded alone is on its own. */
-function sendsForwardedTogether(own: readonly MessageItem[]): Map<string, number> {
+function sendsForwardedTogether(own: readonly OwnPiece[]): Map<string, number> {
   const counts = new Map<string, number>()
-  for (const message of own) {
+  for (const { message } of own) {
     if (message.content_type === 'attachment' && message.send_group_id) counts.set(message.send_group_id, (counts.get(message.send_group_id) ?? 0) + 1)
   }
   for (const [group, count] of counts) if (count < 2 || count > 10) counts.delete(group)
@@ -57,9 +58,12 @@ export function pieceSender(piece: Extract<ForwardPiece, { kind: 'text' }>, name
   return (piece.senderId ? names.knownName(piece.senderId) : undefined) ?? piece.sender ?? nameOf(null, names)
 }
 
+/** A chat message forwarded as itself (a file, a card), with who said it, by name. */
+type OwnPiece = { message: MessageItem; sender: string }
+
 function prepareForwardPieces(pieces: readonly ForwardPiece[], names: Names) {
   const words: ForwardQuoteItem[] = []
-  const own: MessageItem[] = []
+  const own: OwnPiece[] = []
   let source: MessageItem | undefined
   for (const piece of pieces) {
     if (piece.kind === 'files' || piece.kind === 'folder') continue
@@ -68,7 +72,7 @@ function prepareForwardPieces(pieces: readonly ForwardPiece[], names: Names) {
       continue
     }
     const { message } = piece
-    if (message.content_type !== 'text') { own.push(message); continue }
+    if (message.content_type !== 'text') { own.push({ message, sender: piece.sender ?? nameOf(message.sender_user_id, names) }); continue }
     if (message.retracted_at || !message.content?.trim()) continue
     source ??= message
     words.push({
@@ -80,16 +84,29 @@ function prepareForwardPieces(pieces: readonly ForwardPiece[], names: Names) {
   return { words, own, source }
 }
 
-/** Quote by speaker in one message. The note carries its @s and follows files when there are no quotes.
- *  Report each completed chat so partial retries send only the remaining copies. */
+/**
+ * A forward is one send, as the composer's: every message of it goes to the people the note addresses, and the note is
+ * said once. @@@forward-note - Where the composer puts typed words: in the forward's text when it quotes anything; else as
+ * the caption of its last file (the composer's caption rule), a file's own caption quoted under its speaker ahead of it;
+ * else, with no file to carry it, as the text itself. Report each completed chat so partial retries send only the
+ * remaining copies.
+ */
 async function forwardToChats(pieces: readonly ForwardPiece[], targetChatIds: readonly string[], note: ForwardNote, io: Send & Names,
   sent: (chatId: string) => void = () => {}): Promise<void> {
   // Made before the first write: a failure to make them (an App that will not pack) sends nothing anywhere.
   const uploads = (await Promise.all(pieces.flatMap((piece) => piece.kind === 'files' ? [piece.files()] : []))).flat()
   // The first quoted chat message preserves source rights and the forwarded badge.
   const { words, own, source } = prepareForwardPieces(pieces, io)
-  const body = words.length ? forwardQuote(words, note.text) : null
+  const folders = pieces.filter((piece): piece is Extract<ForwardPiece, { kind: 'folder' }> => piece.kind === 'folder')
   const noteText = note.text.trim()
+  const lastFile: OwnPiece | ForwardPiece | 'uploads' | undefined = uploads.length ? 'uploads' : folders.at(-1)
+    ?? own.filter(({ message }) => message.content_type === 'attachment').at(-1)
+  const body = words.length ? forwardQuote(words, note.text) : !lastFile && noteText ? noteText : null
+  const captioned = !words.length && noteText ? lastFile : undefined
+  const captionOf = ({ message, sender }: OwnPiece) => {
+    const said = parseAttachmentContent(message.content, message)?.caption
+    return said ? forwardQuote([{ sender, text: said }], noteText) : noteText
+  }
   const addressed = { toUserIds: note.toUserIds }
   const together = sendsForwardedTogether(own)
   for (const chatId of targetChatIds) {
@@ -98,14 +115,13 @@ async function forwardToChats(pieces: readonly ForwardPiece[], targetChatIds: re
       if (source) await io.forwardMessage({ ...source, content: body, reply_to_message_id: null, reply_to_content: null, reply_to_sender_user_id: null }, chatId, addressed)
       else await io.sendMessageToChat(chatId, body, addressed)
     }
-    for (const message of own) {
-      const sendGroup = message.send_group_id ? landed.get(message.send_group_id) : undefined
-      await (sendGroup ? io.forwardMessage(message, chatId, { sendGroup: { id: sendGroup.id, size: sendGroup.size, index: sendGroup.next++ } }) : io.forwardMessage(message, chatId))
+    for (const piece of own) {
+      const sendGroup = piece.message.send_group_id ? landed.get(piece.message.send_group_id) : undefined
+      await io.forwardMessage(piece.message, chatId, { ...addressed, ...(piece === captioned ? { caption: captionOf(piece) } : {}),
+        ...(sendGroup ? { sendGroup: { id: sendGroup.id, size: sendGroup.size, index: sendGroup.next++ } } : {}) })
     }
-    for (const piece of pieces) if (piece.kind === 'folder') await io.forwardMessage(piece.file, chatId)
-    // The uploads are a row once this returns; the note after them is delivered after them.
-    const uploaded = uploads.length ? await io.sendAttachmentsToChat(chatId, uploads) : undefined
-    if (body === null && noteText) await io.sendMessageToChat(chatId, noteText, { ...addressed, ...(uploaded ? { dependsOn: uploaded } : {}) })
+    for (const piece of folders) await io.forwardMessage(piece.file, chatId, { ...addressed, ...(piece === captioned ? { caption: noteText } : {}) })
+    if (uploads.length) await io.sendAttachmentsToChat(chatId, uploads, { ...addressed, ...(captioned === 'uploads' ? { caption: noteText } : {}) })
     sent(chatId)
   }
 }

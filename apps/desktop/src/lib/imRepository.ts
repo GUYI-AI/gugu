@@ -40,7 +40,8 @@ export type OutboxOperation =
   /** `file`: where a kept file is on disk, so a restart can publish it again; absent for a pasted file (bytes only). */
   | { kind: 'nativeAttachment'; commit: Omit<CommitArgs, 'staging_key'>; file?: DiskFile }
   /** `copies`: a task card's files, each sent ahead of it as its own forward (the file, and that send's message). */
-  | { kind: 'forward'; source: { kind: 'message'; id: string; copies?: ForwardedCopy[] } | { kind: 'file'; id: string } }
+  /** `caption`: the forwarder's, in place of the source's (a file only); absent, the copy keeps the source's. */
+  | { kind: 'forward'; source: { kind: 'message'; id: string; copies?: ForwardedCopy[] } | { kind: 'file'; id: string }; caption?: string }
   | { kind: 'attachment'; commit: CommitArgs }
   | { kind: 'topic'; input: CreateTopicInput & { topicId: string } }
 
