@@ -6,14 +6,14 @@ import { Button } from '../ui/Button'
 import { Field } from '../ui/Field'
 import { annotateCaption, deleteShape, editShape, markersOf, newDocument } from './annotateModel'
 import { annotationColors, exportAnnotation, loadAnnotationImage, renderBackground, renderVectors, type AnnotateColors } from './annotateRender'
-import { useAnnotateCanvas } from './useAnnotateCanvas'
+import { useAnnotateCanvas, type ViewerPicture } from './useAnnotateCanvas'
 import { useAnnotateActions } from './useAnnotateActions'
 import { AnnotateToolbar } from './AnnotateToolbar'
 import { AnnotateNotes } from './AnnotateNotes'
 import { AnnotateDoneMenu } from './AnnotateDoneMenu'
 import './annotate.css'
 
-export default function AnnotateEditor({ item, imageBounds, mobile, onCancel, onDone }: { item: ImageViewerItem; imageBounds?: () => DOMRectReadOnly | undefined; mobile: boolean; onCancel: () => void; onDone: () => void }) {
+export default function AnnotateEditor({ item, viewerPicture, mobile, onCancel, onDone }: { item: ImageViewerItem; viewerPicture?: () => ViewerPicture | undefined; mobile: boolean; onCancel: () => void; onDone: () => void }) {
   const { t } = useTranslation('main', { keyPrefix: 'imageAnnotate' })
   const [ready, setReady] = useState<{ image: HTMLImageElement; item: ImageViewerItem } | null>(null), [error, setError] = useState<string | null>(null), [attempt, setAttempt] = useState(0)
   useEffect(() => {
@@ -22,17 +22,17 @@ export default function AnnotateEditor({ item, imageBounds, mobile, onCancel, on
     void loadAnnotationImage(item).then((image) => { if (!disposed) setReady({ image, item }) }, failure => { if (!disposed) setError(messageForUser(failure)) })
     return () => { disposed = true }
   }, [item, attempt])
-  return ready ? <AnnotationCanvas item={ready.item} image={ready.image} imageBounds={imageBounds} mobile={mobile} onCancel={onCancel} onDone={onDone} />
+  return ready ? <AnnotationCanvas item={ready.item} image={ready.image} viewerPicture={viewerPicture} mobile={mobile} onCancel={onCancel} onDone={onDone} />
     : <div className="ia-editor ia-loading" data-mobile={mobile || undefined}>
       <Button onClick={onCancel}>{t('cancel')}</Button>
       {error ? <><p role="alert">{error}</p><Button onClick={() => setAttempt(value => value + 1)}>{t('retry')}</Button></> : <p role="status">{t('loading')}</p>}
     </div>
 }
-function AnnotationCanvas({ item, image, imageBounds, mobile, onCancel, onDone }: {
-  item: ImageViewerItem; image: HTMLImageElement; imageBounds?: () => DOMRectReadOnly | undefined; mobile: boolean; onCancel: () => void; onDone: () => void
+function AnnotationCanvas({ item, image, viewerPicture, mobile, onCancel, onDone }: {
+  item: ImageViewerItem; image: HTMLImageElement; viewerPicture?: () => ViewerPicture | undefined; mobile: boolean; onCancel: () => void; onDone: () => void
 }) {
   const { t } = useTranslation('main', { keyPrefix: 'imageAnnotate' })
-  const editor = useAnnotateCanvas(newDocument(image.naturalWidth, image.naturalHeight), imageBounds)
+  const editor = useAnnotateCanvas(newDocument(image.naturalWidth, image.naturalHeight), viewerPicture)
   const root = useRef<HTMLDivElement>(null), background = useRef<HTMLCanvasElement>(null)
   const [colors, setColors] = useState<AnnotateColors | null>(null), [renderError, setRenderError] = useState<string | null>(null)
   useLayoutEffect(() => { if (root.current) { setColors(annotationColors(root.current)); root.current.focus() } }, [])
