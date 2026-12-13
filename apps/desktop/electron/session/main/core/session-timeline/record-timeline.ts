@@ -7,7 +7,7 @@ import {
   type SessionTimeline,
 } from '@gugu/session-core/session-record';
 import { log } from '@main/lib/logger';
-import { timelineArchiveFile, timelineTurnsDir } from './archive-store';
+import { retireFlatArchive, timelineArchiveFile, timelineTurnsDir } from './archive-store';
 import { createFoldClient, FoldThreadError, type FoldClient } from './fold-client';
 import type { FoldRequest } from './fold';
 import type { SessionRow } from '@main/db/schema';
@@ -99,6 +99,7 @@ function foldRequest(input: { locator: SessionRecordLocator | null; journal: Ses
   const checkpoint = timelineArchiveFile(input.sessionId);
   const turns = timelineTurnsDir(input.sessionId);
   if (!checkpoint || !turns) return null;
+  void retireFlatArchive(input.sessionId);
   return {
     locator: input.locator,
     journal: input.journal,

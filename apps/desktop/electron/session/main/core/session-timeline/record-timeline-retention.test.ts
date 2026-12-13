@@ -29,7 +29,7 @@ it('keeps every session archive when a fold completes above 512 MiB in total', a
   userData = await mkdtemp(join(tmpdir(), 'timeline-retention-'));
   onTestFinished(() => rm(userData, { recursive: true, force: true }));
   const files = ['older', 'newer'].map(id => archiveStore.timelineArchiveFile(id)!);
-  await mkdir(dirname(files[0]), { recursive: true });
+  for (const file of files) await mkdir(dirname(file), { recursive: true });
   const sizes = [256 * 1024 * 1024, 256 * 1024 * 1024 + 1];
   for (const [index, file] of files.entries()) {
     await writeFile(file, '');
