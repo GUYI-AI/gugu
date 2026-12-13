@@ -425,7 +425,7 @@ describe('an enqueuing host (session-life)', () => {
       } finally { vi.useRealTimers() }
     })
 
-    it('a row whose session is gone by the time the retry is due is dropped, and the other rows are still said', async () => {
+    it('a row whose retry throws does not keep the others from being said, and is itself said again', async () => {
       vi.useFakeTimers()
       try {
         const cloud = cloudWith(1, 2)
@@ -435,7 +435,9 @@ describe('an enqueuing host (session-life)', () => {
           await cloud.markRead(input)
         } })
         const source = (seq: number) => [{ row: row(seq) }] as never
-        void markInboxRowsRead(AGENT, source(1), deps, () => { throw new Error('Pending message does not belong to session') }).catch(() => undefined)
+        let thrown = 0
+        const first = (): void => { if (thrown++ === 0) throw new Error('database is locked'); void markInboxRowsRead(AGENT, source(1), deps, first).catch(() => undefined) }
+        void markInboxRowsRead(AGENT, source(1), deps, first).catch(() => undefined)
         const second = (): void => void markInboxRowsRead(AGENT, source(2), deps, second).catch(() => undefined)
         second()
         await vi.advanceTimersByTimeAsync(0)
@@ -443,6 +445,8 @@ describe('an enqueuing host (session-life)', () => {
         await vi.advanceTimersByTimeAsync(1_000)
         await vi.waitFor(() => expect(cloud.readRows.has(`${row(2).id}:${AGENT}`)).toBe(true))
         expect(cloud.readRows.has(`${row(1).id}:${AGENT}`)).toBe(false)
+        await vi.advanceTimersByTimeAsync(2_000)
+        await vi.waitFor(() => expect(cloud.readRows.has(`${row(1).id}:${AGENT}`)).toBe(true))
       } finally { vi.useRealTimers() }
     })
 

@@ -1088,10 +1088,11 @@ export class SessionLife {
     }
   }
 
-  /** A failed read marker leaves an accepted, unsettled row: a later cloud nudge reconciles it without dispatch. */
+  /** A failed read marker leaves an accepted, unsettled row: it is said again without dispatch. A row that is no
+   * longer one (settled meanwhile, or gone with its session) owes nothing, and asking about it is no error. */
   reconcileRead(sessionId: string, seq: Seq): void {
+    if (!this.ports.store(sessionId).acceptedUnsettled(sessionId).includes(seq)) return;
     const row = this.ports.store(sessionId).row(sessionId, seq);
-    if (row.state !== 'accepted') return;
     void this.ports.markRead(row).then(() => this.ports.store(sessionId).settleRead(sessionId, seq))
       .catch((error: unknown) => this.ports.failed(sessionId, error));
   }

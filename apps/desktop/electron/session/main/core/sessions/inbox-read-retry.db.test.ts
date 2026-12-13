@@ -67,4 +67,7 @@ it('an accepted message whose read receipt failed says nothing in the chat and i
   await until('the row is settled', () => lifeStore.acceptedUnsettled('s'), seqs => seqs.length === 0);
   expect(lifeStore.unaccepted('s')).toHaveLength(0);
   expect(postDisclosure).not.toHaveBeenCalled();
+  // A retry that comes due for a row that is settled, or gone with its session, owes nothing and is no error.
+  expect(() => { life.reconcileRead('s', queued!.seq); life.reconcileRead('s', 987_654 as never); life.reconcileRead('gone', queued!.seq); }).not.toThrow();
+  expect([...read]).toEqual([message.id]);
 });

@@ -60,12 +60,10 @@ export function retryInboxReceipt(agentUserId: string, error: unknown, again: ()
     retry.timer = undefined
     const owed = [...retry.again]
     retry.again.clear()
-    // Each row on its own: one whose session is gone throws, is dropped (nothing is owed for it any more) and must
-    // not keep the others from being said.
+    // Each row on its own: one that throws must not keep the others from being said. It stays owed (the next round
+    // says it again, bounded like any other); a row that is gone is its owner's to know, and its owner says nothing.
     for (const say of owed) {
-      try { say() } catch (error) {
-        log.warn({ agentUserId, err: error instanceof Error ? error.message : String(error) }, 'agent inbox receipt owed by a row that is gone; dropped')
-      }
+      try { say() } catch (failure) { retryInboxReceipt(agentUserId, failure, say) }
     }
   }, delayMs)
   retry.timer.unref()
