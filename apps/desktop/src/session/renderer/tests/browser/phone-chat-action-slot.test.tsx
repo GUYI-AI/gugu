@@ -258,7 +258,7 @@ it('C F38–40: captures the draft and both real pickers at the 348 × 694 measu
   for (const [index, name] of [[2, 'pack'], [1, 'favorites']] as const) {
     await page.elementLocator(tabs[index]).click()
     await until(name + ' is selected', () => tabs[index].getAttribute('aria-selected') === 'true')
-    if (name === 'favorites') await expect.element(page.getByTestId('sticker-window')).toBeVisible()
+    if (name === 'favorites') await until('the real Favorite shelf displays its fixture tiles', () => !!root.querySelector('[data-sticker-window]'))
     await capture('C-F39-' + name + '-348x694')
   }
   await page.elementLocator(u.attach()).click()

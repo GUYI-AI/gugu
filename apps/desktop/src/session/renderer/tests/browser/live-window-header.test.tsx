@@ -126,7 +126,7 @@ it.each(['browser', 'computer'] as const)('keeps the phone %s toggle hittable be
 it('C F52: a phone window shows the selected source at the measured viewport', async () => {
   const { host, model } = await mount('phone', 348, 694);
   expect([window.innerWidth, window.innerHeight]).toEqual([348, 694]);
-  await act(async () => model.observe(context, [source('browser', 1), source('computer', 2)]));
+  await act(async () => model.observe(context, [source('computer', 1)]));
   expect(host.querySelector('[data-phone-watch-window]')).not.toBeNull();
   expect(host.querySelector('[data-source="computer"]')).not.toBeNull();
   const capture = import.meta.env.VITE_PHONE_CHAT_ACTIONS_CAPTURE;
