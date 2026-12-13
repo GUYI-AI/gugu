@@ -1,7 +1,6 @@
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 
-type Waiter = { resolve(itemId: string): void; reject(error: Error): void }
-const waiting = new Map<string, Waiter[]>()
+const waiting = new Map<string, { resolve(itemId: string): void; reject(error: Error): void }[]>()
 /** Settled before its row on screen stopped saying it was sending (the outbox answers, then replaces the row): kept until read. */
 const settled = new Map<string, string | Error>()
 
