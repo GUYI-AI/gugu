@@ -25,7 +25,7 @@ type ConversationTarget = { deviceId: string; sessionId: string; local: boolean;
 const conversationOptions = replica({
   name: 'conversationOptions',
   scope: 'account',
-  networkMode: (_deviceId: string, _sessionId: string, local: boolean) => (local ? 'always' : 'online'),
+  networkMode: 'always',
   read: (_owner: string, deviceId: string, sessionId: string, local: boolean, phoneHost: boolean): Promise<SessionpageSessionOptionsWithMenu> =>
     conversationOptionClient({ deviceId, sessionId, local, phoneHost }).read(),
   fresh: 0,
@@ -109,7 +109,7 @@ export function useConversationOptions(target: ConversationTarget | null, agentN
       if (plan?.kind === 'hot') void pick('model', plan.wireValue)
       else if (plan?.kind === 'reload') setRestart({ modelId: plan.modelId, label: plan.displayName, source: plan.source === 'platform' ? 'platform' : 'own' })
     },
-    effortOptions: localizeEffortOptions(options?.effort ? Object.fromEntries(options.effort.available.map(item => [item.id, { name: item.name, description: item.description, disabled: item.disabled, reviewByHaiku: item.reviewByHaiku }])) : null, translateSessionMessage, mobile ? 'known' : 'all-or-none'),
+    effortOptions: localizeEffortOptions(options?.effort ? Object.fromEntries(options.effort.available.map(item => [item.id, { name: item.name, description: item.description, disabled: item.disabled, reviewByHaiku: item.reviewByHaiku }])) : null, translateSessionMessage),
     selectedEffort: options?.effort?.selected ?? undefined,
     onEffortChange: id => { void pick('effort', id) },
     fastMode: fastModeValue(options?.fast),

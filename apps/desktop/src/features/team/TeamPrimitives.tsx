@@ -9,6 +9,7 @@ import { Check, X } from '@/lib/icons'
 import { UiPortalContainerProvider } from '@gugu/session-ui/react/primitives'
 import { teamErrorCopy } from './copy'
 import { retryOf, type Reading } from '@/lib/replica'
+import { AwaitingNetwork } from '@/components/connection/LinkDown'
 
 /**
  * A team reading not read yet (a spinner) or unreadable (why in team words, with the reading's own retry); a value is the
@@ -18,7 +19,7 @@ export function TeamReadingState({ reading }: { reading: Reading<unknown> }) {
   const { t } = useTranslation('team')
   const retry = retryOf(reading)
   return <div className="gg-team-state" role={reading.state === 'error' ? 'alert' : 'status'}>
-    {reading.state === 'unknown' ? <LoadingIndicator size="inline" ariaLabel={t('loading')} /> : <>
+    {reading.state === 'unknown' ? <AwaitingNetwork><LoadingIndicator size="inline" ariaLabel={t('loading')} /></AwaitingNetwork> : <>
       <PaneEmptyState caption={teamErrorCopy(reading.state === 'error' ? reading.error : undefined, t)} />
       {retry ? <Button onClick={retry}>{t('retry')}</Button> : null}
     </>}

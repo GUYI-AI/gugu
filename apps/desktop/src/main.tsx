@@ -33,7 +33,6 @@ import './i18n/registerContactsCatalog'
 import './i18n/registerAgentsCatalog'
 import './i18n/registerQuestionsCatalog'
 import './i18n/registerLinksCatalog'
-import './i18n/registerAppsCatalog'
 import './i18n/registerRetiredAssistantCatalog'
 import './lib/connection-copy'
 import './styles/sora.css'
@@ -45,7 +44,7 @@ import '@gugu/session-shared/running-glyph.css'
 import { isAnimationWindowVisible } from '@gugu/session-shared/animation-visibility'
 import { installPerfCounterResponder } from './lib/platform/perfCounterResponder'
 import { installErrorSummaryConsent } from './lib/diagnostics/errorSummaryConsent'
-import { installReadOnReturn } from './lib/foregroundReturn'
+import { followConnection } from './lib/connection'
 import { installSelectionEnd } from './lib/platform/selectionEnd'
 import { wireMainRendererViews } from './components/wire-shared-preview-views'
 
@@ -68,8 +67,8 @@ startFirstRunApps()
 // `data-scrolling`,显隐规则在 styles/tokens.css。装在这里而不是某个组件的 effect 里:
 // 它是一条进程级的 DOM 监听,与任何一棵 React 子树的生死无关。
 installScrollbarAutoHide()
-// Reads on a return to the app (`refreshOnFocus`): once per return from another application or a hidden page.
-installReadOnReturn()
+// The OS, sleep and the person's returns, heard once for everything that depends on the link.
+followConnection()
 installSelectionEnd()
 installPasswordSaveCards()
 

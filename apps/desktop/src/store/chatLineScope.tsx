@@ -10,7 +10,7 @@ export function ChatLineScope({ chatId, children, onNavigate, passive }: {
   chatId: string | null; children?: ReactNode; onNavigate?: ChatContextValue['setActiveChatId']; passive?: boolean
 }) {
   const store = useChatStore()
-  const line = useChatLine(chatId, store.conversations, store.chats, store.subscribeAccountRevision, passive)
+  const line = useChatLine(chatId, store.conversations, store.chats, passive)
   return createElement(ChatStoreProvider, { draftWriter: store, value: { ...store, ...line, activeChatId: chatId,
     setActiveChatId: onNavigate ?? store.setActiveChatId } }, children)
 }

@@ -112,11 +112,11 @@ export function GroupMembersBlock({ chatId, settings, memberIds, total, people, 
 export function GroupAliasRow({ chat, mobile = false }: { chat: ChatItem; mobile?: boolean }) {
   const { t } = useTranslation('contacts')
   const { user } = useAuth()
-  const { patchChat } = useChatStore('patchChat')
+  const { setAlias } = useChatStore('setAlias')
   const save = async (alias: string) => {
     if (!user) throw new Error('An authenticated account is required')
     await updateDisplayAlias(user.id, { kind: 'group', id: chat.id }, alias)
-    patchChat(chat.id, { alias: alias || null })
+    setAlias({ chatId: chat.id }, alias || null)
   }
   // key: a draft never carries over to the next group.
   const input = <AliasInput key={chat.id} data-testid="group-alias-input" aria-label={t('profile.alias')} alias={chat.alias} onSave={save}

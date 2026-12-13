@@ -34,7 +34,7 @@ const subscribeAccount = (listener: () => void) => typeof window === 'undefined'
 /**
  * @@@connection-route (@@@client-state-model) — which source this account's connections live in, at which epoch. The one copy: core's routing keeps
  * its last route here (`routeCache`). A lower epoch never replaces a higher one (`merge`). Signal tier: change bus (the
- * route changes only by a cutover, which says `connection_changed`; a resubscription reads again), focus. ❌ A poll: it
+ * route changes only by a cutover, which says `connection_changed`). ❌ A poll: it
  * asked every 15 s on every open desktop for a value that changes once per account. `CONNECTIONS_CHANGED` is ❌ a source:
  * reading on it would re-announce (the cycle #1922 D8 removed).
  */
@@ -43,7 +43,7 @@ export const connectionRoute = replica({
   scope: 'account',
   read: (_owner: string): Promise<ConnectionRoute> => connectionBridge().routing.read(),
   merge: (shown: ConnectionRoute, next: ConnectionRoute) => (BigInt(next.epoch) < BigInt(shown.epoch) ? shown : next),
-  refreshOnFocus: true,
+  toldBy: 'events',
   retry: 3,
   retryDelay: connectionReadDelay,
   watch: { start: (owner) => connectionBridge().subscribeChanges(owner,() => { void connectionRoute.refresh() }) },
