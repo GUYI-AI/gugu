@@ -24,7 +24,7 @@ export function hearOn(webContentsId: number): (event: ExtensionHostEvent) => bo
  * What a link or a banner click opened is told to every page there: a session's tab is at its working copy and at its
  * agent's private chat both — no place outranks the other.
  */
-export type OpenedPlace = AppPlace | { session: string } | 'own';
+type OpenedPlace = AppPlace | { session: string } | 'own';
 /** A gugu link or a banner names a session's tab as `{ session }`: it is at that session's working copy. */
 const whereKey = (opened: OpenedPlace) => (opened === 'own' ? 'own' : 'session' in opened ? sessionWorkspace(opened.session) : placeKey(opened));
 function isAt(binding: SurfaceBinding, where: string): boolean {
