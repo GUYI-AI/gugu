@@ -220,11 +220,11 @@ export function createDeviceActionsRuntime(input: {
       // every other remote request never reaches the provider, confirmation or action-result cache.
       [DEVICE_ACTION_RPC_TYPE]: async (payload, ctx) => {
         const action = (payload as { action?: unknown } | null)?.action
-        if (typeof action === 'string' && crossDeviceAction(action)) return host.handleCall(payload, ctx.publishEvent)
+        if (typeof action === 'string' && crossDeviceAction(action)) return host.handleCall(payload, { publishEvent: ctx.publishEvent })
         return { error: deviceScopeError(await input.deviceId()) }
       },
-      // Only stops re-sending a finished result; local calls' ids never leave this computer.
-      [DEVICE_ACTION_RESULT_ACK_RPC_TYPE]: async (payload) => host.handleResultAck(payload),
+      // Only stops re-sending a finished result of a call that also came from another device.
+      [DEVICE_ACTION_RESULT_ACK_RPC_TYPE]: async (payload) => host.handleResultAck(payload, true),
     }),
     async callLocal(type, payload) {
       if (type === DEVICE_ACTION_RPC_TYPE) return host.handleCall(payload)
