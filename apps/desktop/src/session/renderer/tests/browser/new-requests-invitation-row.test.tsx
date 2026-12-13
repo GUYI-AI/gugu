@@ -2,9 +2,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
 import { until } from '../../../../../../../tests/support/awaitCondition';
+import { bindMembers } from '../../../../../../../tests/support/rosterCells';
 import { i18n, LocalizationProvider, getLocaleSnapshot, setLocalePreference } from '@/i18n';
-import { GroupInviteJoinModal } from '@/components/contacts/GroupInvite';
-import type { ContactUser, PublicGroupInviteGroup } from '@gugu/core/shared/types/contacts';
+import type { ContactGroupChat, ContactUser, ContactWithProfile, FriendRequest, PublicGroupInviteGroup } from '@gugu/core/shared/types/contacts';
 import { CameraPermissionSheet } from '@/components/CameraPermissionSheet';
 import { waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition';
 import '@/mobile/phone-shell.css';
@@ -34,10 +34,13 @@ vi.mock('@/lib/contacts', async (original) => {
 const { ContactsPanel } = await import('@/components/ContactsPanel');
 const { PhonePartnersPage } = await import('@/mobile/partners/PhonePartnersPage');
 let harness: ReturnType<typeof createReactHarness>;
+let releaseRosters: (() => void) | undefined;
 beforeEach(async () => { await page.viewport(1100, 760); });
 const previousLocale = getLocaleSnapshot().preference;
 afterEach(() => {
   harness?.cleanup();
+  releaseRosters?.();
+  releaseRosters = undefined;
   document.documentElement.removeAttribute('data-phone-root');
   document.documentElement.removeAttribute('data-theme');
   setLocalePreference(previousLocale);
@@ -123,6 +126,20 @@ it('shows the phone scanner permission sheet with a separate cancel and enable a
   expect(onClose).toHaveBeenCalledTimes(1);
 });
 
+it('shows a pending request count on the phone Partners entry with no forced failure state', async () => {
+  await preparePhone();
+  const user = { id: 'user-1', email: 'user@example.test', nickname: 'User', gugu_number: 100000 };
+  await renderWithAppProviders(harness, <LocalizationProvider>
+    <div data-phone-shell="" style={{ display: 'flex', flex: 1 }}>
+      <PhonePartnersPage user={user} active onPushedChange={() => {}} />
+    </div>
+  </LocalizationProvider>, {
+    auth: user, contacts: { contacts: [], groupChats: [], contactsStatus: 'ready', groupChatsStatus: 'ready', pendingRequestCount: 4 },
+  });
+  await expect.element(page.getByTestId('phone-partners-requests')).toHaveTextContent('4');
+  await capture('F02-partners');
+});
+
 it('shows group-only load failure separately from an empty phone directory and retries chats', async () => {
   await preparePhone();
   const refreshChats = vi.fn(async () => {});
@@ -157,14 +174,19 @@ it('confirms a phone invite directly on the existing token-gated card', async ()
   };
   inviteRpc.lookup.mockResolvedValue({ status: 'available', group });
   inviteRpc.request.mockResolvedValue({ status: 'pending', group: { ...group, join_request_status: 'pending' } });
+  const user = { id: 'user-1', email: 'user@example.test', nickname: 'User', gugu_number: 100000 };
   await renderWithAppProviders(harness, <LocalizationProvider>
-    <GroupInviteJoinModal publicId={group.public_id} joinToken="fixture-token" onClose={() => {}} />
-  </LocalizationProvider>);
+    <div data-phone-shell="" style={{ display: 'flex', flex: 1 }}>
+      <PhonePartnersPage user={user} active onPushedChange={() => {}}
+        scanSeed={{ token: 1, route: { nav: 'group_join', publicId: group.public_id, joinToken: 'fixture-token' } }} />
+    </div>
+  </LocalizationProvider>, { auth: user, contacts: {} });
   const sheet = page.getByTestId('group-join-confirm-dialog');
   const card = sheet.getByTestId('group-invite-card');
   await expect.element(card).toBeVisible();
   const frame = document.querySelector('[data-testid=group-join-confirm-dialog]')!;
   await until('the invitation sheet focuses the dialog frame', () => document.activeElement === frame);
+  await capture('F11-invite-scan-origin');
   await capture('F14');
   await userEvent.keyboard('{Tab}');
   expect(document.activeElement).toBe(frame.querySelector('.gg-group-invite-sheet-header button'));
@@ -177,10 +199,15 @@ it('confirms a phone invite directly on the existing token-gated card', async ()
 it('opens existing phone request and add-contact pages from Partners', async () => {
   await preparePhone();
   const user = { id: 'user-1', email: 'user@example.test', nickname: 'User', gugu_number: 100000 };
+  const sender: ContactUser = { id: 'incoming-friend', type: 'human', display_name: '向一帆', avatar: null };
+  const request: FriendRequest = {
+    id: 'incoming-1', sender_id: sender.id, receiver_id: user.id, sender, status: 'pending',
+    message: '你好，想加你为联系人。', created_at: '2026-12-10T01:00:00Z',
+  };
   await renderWithAppProviders(harness, <LocalizationProvider><div data-phone-shell="" style={{ display: 'flex', flex: 1 }}>
     <PhonePartnersPage user={user} active onPushedChange={() => {}} />
   </div></LocalizationProvider>, {
-    auth: user, contacts: { contacts: [], groupChats: [], contactsStatus: 'ready', groupChatsStatus: 'ready' },
+    auth: user, contacts: { contacts: [], groupChats: [], contactsStatus: 'ready', groupChatsStatus: 'ready', friendRequests: [request], pendingRequestCount: 1 },
   });
   await page.getByTestId('phone-partners-requests').click();
   await until('the requests page opens', () => !!document.querySelector('[data-partner-page=requests]'));
@@ -199,18 +226,21 @@ it('opens existing phone request and add-contact pages from Partners', async () 
 it('shows the phone friend and external-agent details and reopens the same external contact', async () => {
   await preparePhone();
   const user = { id: 'user-1', email: 'user@example.test', nickname: 'User', gugu_number: 100000 };
-  const agent: ContactUser = { id: 'agent-1', type: 'agent', owner_user_id: 'another-user', gugu_number: 100001, display_name: '设计助手', avatar: null };
+  const agent: ContactWithProfile = { id: 'agent-1', type: 'agent', owner_user_id: 'another-user', gugu_number: 100001, display_name: '设计助手', avatar: null, created_at: '2026-12-05T00:00:00Z', agent_public: true, desired_status: 'online', bio: null, device_id: null, project_path: '/fixture/design' };
   const friend: ContactUser = { id: 'friend-1', type: 'human', gugu_number: 100002, display_name: '好友样例', avatar: null, email: 'friend@example.test' };
+  const common: ContactGroupChat = { id: 'shared-room', public_id: 216015, kind: 'group', name: '界面评审', avatar_url: null, is_muted: false };
+  releaseRosters = bindMembers(user.id, { [common.id]: [user.id, agent.id, friend.id] });
   const draw = (externalContact?: { id: string }) => renderWithAppProviders(harness,
     <LocalizationProvider><div data-phone-shell="" style={{ display: 'flex', flex: 1 }}>
       <PhonePartnersPage user={user} active externalContact={externalContact} onPushedChange={() => {}} />
     </div></LocalizationProvider>, {
-      auth: user, contacts: { contacts: [agent, friend], groupChats: [], contactsStatus: 'ready', groupChatsStatus: 'ready' },
+      auth: user, contacts: { contacts: [agent, friend], groupChats: [common], contactsStatus: 'ready', groupChatsStatus: 'ready' },
     });
   const profile = () => document.querySelector('[data-phone-directory-profile]');
   const back = () => page.elementLocator(profile()!).getByRole('button', { name: i18n.t('contacts:panel.backToContactList') }).click();
   await draw({ id: agent.id });
   await until('the requested profile renders', () => !!profile()?.textContent?.includes(agent.display_name));
+  expect(profile()!.querySelector('[data-common-group-card=shared-room]')).not.toBeNull();
   await capture('F15');
   await back();
   await until('Back closes the profile', () => profile() === null);
@@ -220,5 +250,6 @@ it('shows the phone friend and external-agent details and reopens the same exter
   await page.getByTestId('phone-partners-friend').click();
   await expect.element(page.getByTestId('contacts-detail-alias-input')).toBeVisible();
   await expect.element(page.getByTestId('contacts-detail-send-message-button')).toBeVisible();
+  expect(profile()!.querySelector('[data-common-group-card=shared-room]')).not.toBeNull();
   await capture('F16');
 });

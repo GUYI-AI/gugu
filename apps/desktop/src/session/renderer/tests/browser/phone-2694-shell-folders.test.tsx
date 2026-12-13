@@ -40,11 +40,18 @@ it('keeps a zero-count pinned section ahead of populated phone folders', async (
   setLocalePreference('zh-CN')
   document.documentElement.dataset.theme = 'light'
   updateDeviceSessions(machine.device_id, {
-    projects: [{ id: 'folder', name: '样例项目', path: '/fixture/project' }],
+    projects: [
+      { id: 'folder', name: '样例项目', path: '/fixture/project' },
+      { id: 'second-folder', name: '设计稿', path: '/fixture/design' },
+    ],
     sessions: [{
       conversationId: 'fixture-session', projectId: 'folder', title: '验收记录',
       harness: 'codex', runtime: 'acp', supported: true,
       agentStatus: null, lastInteractedAt: '2026-01-10T08:00:00Z',
+    }, {
+      conversationId: 'fixture-design-session', projectId: 'second-folder', title: '逐屏对稿',
+      harness: 'codex', runtime: 'acp', supported: true,
+      agentStatus: null, lastInteractedAt: '2026-01-10T07:59:00Z',
     }],
     cached: false, loading: false, error: null,
   })
@@ -59,6 +66,7 @@ it('keeps a zero-count pinned section ahead of populated phone folders', async (
   await until('the sample session is visible', () => !!document.querySelector('[data-session-id=fixture-session]'))
   const pinned = document.querySelector('[data-testid=agent-watch-pinned-section] .gg-aw-group-count')
   expect(pinned?.textContent).toBe('0')
+  expect(harness.container.querySelectorAll('[data-testid=agent-watch-session-group][data-project-id]')).toHaveLength(2)
   const row = page.elementLocator(document.querySelector('[data-session-id=fixture-session]')!)
   await expect.element(row).toBeVisible()
   expect(innerWidth).toBe(348)

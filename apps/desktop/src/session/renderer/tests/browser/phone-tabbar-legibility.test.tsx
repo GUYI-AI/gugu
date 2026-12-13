@@ -116,14 +116,16 @@ it.each([
   await page.screenshot({ path: `phone-tabbar-${theme}-partners.png` })
 })
 
-it('icon and label sit in the vertical middle of each tab', async () => {
+it('centers each tab slot and raises the painted label to the signed baseline', async () => {
   const { items } = await mountBar('dark')
   for (const item of items) {
     const box = item.getBoundingClientRect()
     const icon = item.querySelector<HTMLElement>('.gg-phone-nav-icon')!.getBoundingClientRect()
-    const label = item.querySelector<HTMLElement>(':scope > span:last-child')!.getBoundingClientRect()
+    const label = item.querySelector<HTMLElement>(':scope > span:last-child')!
+    const offset = new DOMMatrixReadOnly(getComputedStyle(label).transform).m42
+    expect(offset).toBe(-5)
     const above = icon.top - box.top
-    const below = box.bottom - label.bottom
+    const below = box.bottom - (label.getBoundingClientRect().bottom - offset)
     expect(Math.abs(above - below), `top ${above} / bottom ${below}`).toBeLessThanOrEqual(1)
   }
   await page.screenshot({ path: 'phone-tabbar-chats.png' })
