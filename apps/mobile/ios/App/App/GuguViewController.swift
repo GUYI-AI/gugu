@@ -7,7 +7,15 @@ final class GuguViewController: CAPBridgeViewController {
     private var normalBackground: UIColor?
     private var textScaleScript: WKUserScript?
     private var documentPin: NSKeyValueObservation?
+    /// The page's last picture, held over the web view while the page draws at a new height (@@@keyboard-ends-web-view).
     private(set) var lastPicture: UIView?
+    private var heightChanges = 0
+    private var keyboardBound: CGRect?
+    private var keyboardObservers: [NSObjectProtocol] = []
+    deinit {
+        for observer in keyboardObservers { NotificationCenter.default.removeObserver(observer) }
+    }
+
     override var preferredStatusBarStyle: UIStatusBarStyle {
         imageViewerActive ? .lightContent : super.preferredStatusBarStyle
     }
@@ -98,49 +106,63 @@ final class GuguViewController: CAPBridgeViewController {
     // A falling keyboard gives the space back once it is down: the page laid out at full height before that would put
     // its input under the keyboard still on screen.
     private func endAtKeyboard(_ bottom: NSLayoutConstraint) {
-        let follow = { [unowned self] (note: Notification, rising: Bool) in
-            guard let container = view, let content = webView, let screen = container.window?.windowScene?.screen,
-                  let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
-            // The frame is in the coordinates of the screen the notification names. Only the part over this window counts,
-            // and only when it rises from the window's bottom edge: a floating keyboard, or one beside or below a window
-            // that does not reach the screen's bottom, leaves the page whole. The web view already ends at the safe area.
-            let cover = (note.object as? UIScreen ?? screen) === screen
-                ? screen.coordinateSpace.convert(end, to: container).intersection(container.bounds) : .null
-            let docked = !cover.isNull && cover.height > 0 && cover.maxY >= container.bounds.maxY - 0.5
-            let constant = docked ? -max(0, cover.height - container.safeAreaInsets.bottom) : 0
-            if rising ? constant >= bottom.constant : constant == bottom.constant { return }
-            UIView.performWithoutAnimation {
-                if rising && lastPicture == nil {
-                    let picture = UIImageView(image: UIGraphicsImageRenderer(bounds: content.bounds).image { _ in
-                        content.drawHierarchy(in: content.bounds, afterScreenUpdates: false)
-                    })
-                    picture.frame = content.frame
-                    container.insertSubview(picture, aboveSubview: content)
-                    lastPicture = picture
-                }
-                bottom.constant = constant
-                container.layoutIfNeeded()
-            }
-            guard let picture = lastPicture else { return }
-            let release = { [weak self, weak picture] in
-                guard let picture, self?.lastPicture === picture else { return }
-                picture.removeFromSuperview()
-                self?.lastPicture = nil
-            }
-            // A frame the page draws once it has its new height reaches the screen before the page's answer to the next
-            // frame does. A page that never answers (it is navigating away) is shown as it is after half a second.
-            let drawn = "await new Promise(done => { let left = 30; const wait = () => innerHeight === height || !--left"
-                + " ? requestAnimationFrame(() => requestAnimationFrame(done)) : requestAnimationFrame(wait); wait() })"
-            content.callAsyncJavaScript(drawn, arguments: ["height": content.bounds.height], in: nil, in: .page) { _ in release() }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: release)
+        for (name, rising) in [(UIResponder.keyboardWillChangeFrameNotification, true), (UIResponder.keyboardDidChangeFrameNotification, false)] {
+            keyboardObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                self?.followKeyboard(note, rising: rising, bottom: bottom)
+            })
         }
-        NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main) { follow($0, true) }
-        NotificationCenter.default.addObserver(forName: UIResponder.keyboardDidChangeFrameNotification, object: nil, queue: .main) { follow($0, false) }
         documentPin = webView?.scrollView.observe(\.contentOffset) { scroller, _ in
             guard scroller.contentOffset != .zero else { return }
             scroller.contentOffset = .zero
             scroller.layer.removeAllAnimations()
         }
+    }
+
+    private func followKeyboard(_ note: Notification, rising: Bool, bottom: NSLayoutConstraint) {
+        guard let container = view, let content = webView, let screen = container.window?.windowScene?.screen,
+              let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+        // A keyboard that arrives where an earlier change was bound is stale: it was sent back before it got there.
+        if rising { keyboardBound = end } else if end != keyboardBound { return }
+        // The frame is in the coordinates of the screen the notification names. Only the part over this window counts,
+        // and only when it rises from the window's bottom edge: a floating keyboard, or one beside or below a window
+        // that does not reach the screen's bottom, leaves the page whole. The web view already ends at the safe area.
+        let cover = (note.object as? UIScreen ?? screen) === screen
+            ? screen.coordinateSpace.convert(end, to: container).intersection(container.bounds) : .null
+        let docked = !cover.isNull && cover.height > 0 && cover.maxY >= container.bounds.maxY - 0.5
+        let constant = docked ? -max(0, cover.height - container.safeAreaInsets.bottom) : 0
+        if rising ? constant >= bottom.constant : constant == bottom.constant { return }
+        UIView.performWithoutAnimation {
+            var whole = false
+            let image = rising && lastPicture == nil ? UIGraphicsImageRenderer(bounds: content.bounds).image { _ in
+                whole = content.drawHierarchy(in: content.bounds, afterScreenUpdates: false)
+            } : nil
+            if let image, whole {
+                let picture = UIImageView(image: image)
+                picture.frame = content.frame
+                container.insertSubview(picture, aboveSubview: content)
+                lastPicture = picture
+            }
+            bottom.constant = constant
+            container.layoutIfNeeded()
+        }
+        // Only the page drawn at the latest height takes the picture away: answers and timeouts of an earlier height
+        // are spent. A frame the page draws once it has its new height (innerHeight is whole points) reaches the screen
+        // before the page's answer to the next frame does. A page that does not get there within 30 frames, or cannot
+        // answer at all (it is navigating away, or suspended), is shown as it is half a second after the last change.
+        heightChanges += 1
+        guard lastPicture != nil else { return }
+        let change = heightChanges
+        let release = { [weak self] in
+            guard let self, heightChanges == change else { return }
+            lastPicture?.removeFromSuperview()
+            lastPicture = nil
+        }
+        let drawn = "await new Promise((done, fail) => { let left = 30; const wait = () => Math.abs(innerHeight - height) < 1"
+            + " ? requestAnimationFrame(() => requestAnimationFrame(done)) : --left ? requestAnimationFrame(wait) : fail(); wait() })"
+        content.callAsyncJavaScript(drawn, arguments: ["height": content.bounds.height], in: nil, in: .page) {
+            if case .success = $0 { release() }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: release)
     }
 
     /// Internal Beta diagnostics only; never inherit Capacitor's debug-build default in production.
