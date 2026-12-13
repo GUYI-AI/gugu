@@ -1,4 +1,4 @@
-import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase';
+import { makeIdentityClient } from '../supabase';
 import { ASSISTANT_BINDING_ARGS, ASSISTANT_BINDING_RPC, pickAssistant } from '@gugu/core/shared/retiredAssistant';
 
 /**
@@ -7,7 +7,7 @@ import { ASSISTANT_BINDING_ARGS, ASSISTANT_BINDING_RPC, pickAssistant } from '@g
  * a display name or a directory-name guess.
  */
 async function boundAssistantId(auth: { accessToken: string }): Promise<string | null> {
-  const client = createGuguSupabaseClient({ schema: 'identity', headers: { Authorization: `Bearer ${auth.accessToken}` } });
+  const client = makeIdentityClient(auth.accessToken);
   const { data, error } = await client.rpc(ASSISTANT_BINDING_RPC, ASSISTANT_BINDING_ARGS).abortSignal(AbortSignal.timeout(2000));
   if (error) throw new Error('ASSISTANT_ROLE_UNAVAILABLE');
   try { return pickAssistant(data)?.agentId ?? null; } catch { throw new Error('ASSISTANT_ROLE_UNAVAILABLE'); }

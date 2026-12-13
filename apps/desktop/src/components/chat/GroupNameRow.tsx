@@ -19,12 +19,12 @@ export function GroupNameRow({ chat, name, canEdit, onCommit, hero = false, card
 }) {
   const { t } = useTranslation('contacts')
   const { user } = useAuth()
-  const { patchChat } = useChatStore('patchChat')
+  const { setAlias } = useChatStore('setAlias')
   const [open, setOpen] = useState(false)
   const save = async (alias: string) => {
     if (!user) throw new Error('An authenticated account is required')
     await updateDisplayAlias(user.id, { kind: 'group', id: chat.id }, alias)
-    patchChat(chat.id, { alias: alias.trim() || null })
+    setAlias({ chatId: chat.id }, alias.trim() || null)
   }
   if (hero || card) return <div className={card ? "flex w-full min-w-0 items-center gap-1" : "flex min-w-0 flex-col items-center gap-[6px]"}>
     {open ? <InlineNameInput name={chat.alias ?? ''} allowEmpty maxLength={80} testId="group-alias-input"

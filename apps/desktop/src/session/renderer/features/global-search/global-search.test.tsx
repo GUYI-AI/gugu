@@ -4,8 +4,9 @@ import { ingestMessages } from '@/lib/messageIngest'
 import { announceMessageGone } from '@/lib/messageGone'
 import { QueryClientProvider, focusManager, onlineManager } from '@tanstack/react-query'
 import type { Session as RendererSession } from '@supabase/supabase-js'
+import { link } from '@/lib/connection/link'
 import { publishRendererSession } from '@/lib/sessionPublication'
-import { queryClient as replicaClient } from '@/lib/replica'
+import { queryClient as replicaClient, readToldAgain } from '@/lib/replica'
 import React, { act } from 'react'
 import { runInAction } from 'mobx'
 import { createRoot, type Root } from 'react-dom/client'
@@ -31,11 +32,8 @@ import { rankMentionCandidates } from '@/lib/mentionRanking'
 import { AVATAR_PX } from '@/components/Avatar'
 
 const remote = vi.hoisted(() => ({ opened: [] as unknown[], turns: vi.fn(), indexStatus: vi.fn(), messages: vi.fn(), signals: [] as AbortSignal[], firstOfDay: vi.fn(), viewFilters: [] as unknown[][] }))
-const starBus = vi.hoisted(() => vi.fn<typeof import('@/lib/realtimeChannel').subscribePrivateUserEventBus>())
-vi.mock('@/lib/realtimeChannel', () => ({
-  subscribePrivateUserEventBus: starBus,
-  unsubscribePrivateUserEventBus: vi.fn(),
-}))
+const starBus = vi.hoisted(() => vi.fn<typeof import('@/lib/connection').listenAccount>())
+vi.mock('@/lib/connection', () => ({ listenAccount: (...args: Parameters<typeof starBus>) => { starBus(...args); return () => {} } }))
 vi.mock('@/lib/guguLinks', () => ({
   followLink: (target: unknown) => { remote.opened.push(target); return true },
   openLinkTarget: async (target: unknown) => { remote.opened.push(target) },
@@ -52,6 +50,7 @@ vi.mock('@renderer/lib/ipc', async (original) => ({
   ...await original<typeof import('@renderer/lib/ipc')>(),
   rpc: { search: { taskTurns: remote.turns, taskTurnIndexStatus: remote.indexStatus, commandPalette: async () => [] } },
 }))
+vi.mock('@/lib/archiveOwnedAgent', () => ({}));
 vi.mock('@/lib/supabase', () => ({ chatDb: { rpc: (...args: unknown[]) => ({ abortSignal: (signal: AbortSignal) => { remote.signals.push(signal); return remote.messages(...args) } }), from: (table: string) => {
   // The one REST read: messages_view, filtered and ordered, first row (firstMessageOn). Records the filters it was given.
   const chain: Record<string, (...args: unknown[]) => unknown> = {}
@@ -82,6 +81,7 @@ function setNetwork(online: boolean) {
   Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => online })
   window.dispatchEvent(new Event(online ? 'online' : 'offline'))
   onlineManager.setOnline(online)
+  link.os(online)
 }
 // Synthetic identity only: no token, network, real account or profile.
 const signIn = (id: string) => publishRendererSession('SIGNED_IN', { user: { id } } as RendererSession)
@@ -96,7 +96,7 @@ beforeEach(() => {
   remote.indexStatus.mockReset().mockResolvedValue({ state: 'ready' })
   starBus.mockClear()
   focusManager.setFocused(true)
-  onlineManager.setOnline(true)
+  setNetwork(true)
   remote.messages.mockReset().mockResolvedValue({ data: rows, error: null })
   remote.firstOfDay.mockReset(); remote.viewFilters = []
   publishSelfIdentity({ userId: 'me-1', displayName: null, guguNumber: null })
@@ -163,7 +163,7 @@ it('removes a hidden hit from cached and fresh search results on this device', a
   await render('first search', false)
   expect(host.textContent).toContain(hidden.content)
   await act(async () => {
-    await ingestMessages('me-1', { writes: [{ type: 'delete', chatId: GROUP, id: hidden.id }], revisions: [] })
+    await ingestMessages('me-1', { writes: [{ type: 'delete', chatId: GROUP, id: hidden.id }] })
     announceMessageGone(GROUP, undefined, { accountId: 'me-1', messageId: hidden.id })
   })
   await settle()
@@ -294,19 +294,18 @@ describe('global search panel', () => {
     expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: null, p_query: '', p_limit: 100, p_from: null, p_starred: true, p_kinds: null })
   })
 
-  it('refreshes an open starred search on another device’s change and after reconnecting', async () => {
+  it('refreshes an open starred search on another device’s change and when the account’s pushes stand again', async () => {
     remote.messages.mockResolvedValue({ data: [], error: null })
     await act(async () => updateSearchSession({ chips: [{ kind: 'in', chatId: GROUP }, { kind: 'type', type: 'starred' }] }))
     await render('')
     const bus = starBus.mock.calls.find(([owner, event]) => owner === 'me-1' && event === 'star_changed')!
     expect(options()).toHaveLength(0)
-    await act(async () => bus[3]?.onSubscribed?.())
     remote.messages.mockResolvedValue({ data: [{ ...rows[0]!, starred: true }], error: null })
     await act(async () => bus[2]({}))
     await settle()
     expect(options()).toHaveLength(1)
     remote.messages.mockResolvedValue({ data: [], error: null })
-    await act(async () => bus[3]?.onSubscribed?.())
+    await act(async () => { await readToldAgain('events') })
     await settle()
     expect(options()).toHaveLength(0)
   })
@@ -323,10 +322,13 @@ describe('global search panel', () => {
 
   it('offline, one conversation is not searched either: it says so (no local index)', async () => {
     setNetwork(false)
+    remote.messages.mockRejectedValue(new Error('no network'))
     resetSearchSession({ chips: [{ kind: 'in', chatId: GROUP }] })
     await render('orchid', false)
-    expect(remote.messages).not.toHaveBeenCalled()
-    expect(host.querySelector('[role=alert]')?.textContent).toMatch(/offline|没有网络/i)
+    // Sent once each, here and for the count elsewhere, and not again by itself.
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+    expect(remote.messages.mock.calls.map(([, args]) => args.p_chat_id)).toEqual([GROUP, null])
+    expect(host.querySelector('[role="status"][data-testid="awaiting-network"]')).not.toBeNull()
     expect(host.querySelector('[data-testid="global-search-pending"]')).toBeNull()
   })
   it('holds the results while a search is on its way: no "nothing found", no 0 beside a filter', async () => {
@@ -395,13 +397,15 @@ describe('global search panel', () => {
     expect(options().map((option) => option.textContent)).toEqual([expect.stringContaining('已经把回滚开关打开了')])
   })
 
-  it('keeps unscoped cloud search paused while offline', async () => {
+  it('offline, an unscoped cloud search is sent once, then waits for the network', async () => {
     setNetwork(false)
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_000) }) // down long enough to be shown so (@@@shown-down)
+    remote.messages.mockRejectedValue(new Error('no network'))
     await render('orchid', false)
     expect(replicaClient.getQueryCache().find({ queryKey: ['messageSearch', 'me-1', 'orchid', null, null, false, []] })?.state.fetchStatus).toBe('paused')
-    expect(remote.messages).not.toHaveBeenCalled()
+    expect(remote.messages).toHaveBeenCalledTimes(1)
     // Said, ❌ three placeholder rows for as long as the network is away.
-    expect(host.querySelector('[role=alert]')?.textContent).toMatch(/offline|没有网络/i)
+    expect(host.querySelector('[role="status"][data-testid="awaiting-network"]')).not.toBeNull()
     expect(host.querySelector('[data-testid="global-search-pending"]')).toBeNull()
   })
 

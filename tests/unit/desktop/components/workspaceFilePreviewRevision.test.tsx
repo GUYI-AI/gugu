@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { act, createElement } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
-import type { AccountRevisionEvent, AccountRevisionListener } from '@/lib/accountRevisionCoordinator'
+import type { AccountRevisionEvent } from '@/lib/account/accountEvents'
+import type { AccountRevisionListener } from '@/lib/account/accountLog'
 import { createReactHarness, renderWithAppProviders } from '../../../support/testHarness'
 
 const state = vi.hoisted(() => ({ current: 1 }))

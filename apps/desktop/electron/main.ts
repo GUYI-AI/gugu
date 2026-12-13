@@ -636,7 +636,6 @@ const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
   watchOwnerConnections: () => state.watchOwnerConnections,
   desktopClosureBootReady: () => state.desktopClosureBootReady,
   desktopClosureHost,
-  adoptCloudSessionNames: () => state.adoptCloudSessionNames,
   createPrimaryDeviceRpcHandlers,
   uploadHeldFile,
   heartbeatRowSources: () => heartbeatRowSources,

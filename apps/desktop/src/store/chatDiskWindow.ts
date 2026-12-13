@@ -5,20 +5,12 @@ import { trimToMessageWindow } from './chatMessageWindow'
 import { messageWindow, publishMessageWindows } from '../lib/messageWindows'
 import type { ChatWindowCache } from './chatWindowCache'
 
-/** One account commit feeds every viewport, including conversations not open yet. */
-export function bindRepositoryMessageCache(repository: AccountImRepository, cache: ChatWindowCache): () => void {
-  // Windows come from the message store (messageIngest); the repository carries no message rows.
-  publishMessageWindows(repository.accountId, (chatId, rows, deletedIds) => {
+/** What the message store commits (messageIngest) reaches every viewport, conversations not open yet included. */
+export function bindMessageWindows(accountId: string, cache: ChatWindowCache): void {
+  publishMessageWindows(accountId, (chatId, rows, deletedIds) => {
     if (!rows) cache.delete(chatId)
     else if (!deletedIds) cache.set(chatId, rows)
     else if (cache.rows(chatId).some(row => deletedIds.includes(row.id))) cache.update(chatId, previous => previous.filter(row => !deletedIds.includes(row.id)))
-  })
-  let previous: ReturnType<AccountImRepository['snapshot']> | undefined
-  return repository.subscribe(snapshot => snapshot, snapshot => {
-    if (previous && previous.chat !== snapshot.chat) {
-      for (const row of previous.chat) if (!snapshot.chat.some(chat => chat.id === row.id)) cache.delete(row.id)
-    }
-    previous = snapshot
   })
 }
 

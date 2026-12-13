@@ -8,7 +8,7 @@ import { ChevronRight, Cloud, Folder, Monitor, Smartphone } from '@/lib/icons'
 import { Button } from '@/components/ui/Button'
 import { PhoneComposerControl, PhoneComposerControlRow, PhoneComposerSheet } from '../../mobile/composer/PhoneComposerControls'
 import type { ChatComposerProps, ComposerModelOption } from '@gugu/session-ui/react/components'
-import { ModelChoices } from './CreateOptionsPill'
+import { ModelChoices } from './ModelChoices'
 import { phoneModelName } from './phone-model-copy'
 import { createPermissionModes, harnessBlockReason, harnessUsable, selectHarness, selectedModelName, type CreateSelection } from './create-session-form'
 import type { CreateMachine } from './create-target'
@@ -23,7 +23,7 @@ export type ExistingSessionModel = { options?: Record<string, ComposerModelOptio
   /** Opens the Work sheet at one of its choices, for a typed `/model` or `/effort`. */
   workView?: RefObject<((view: 'model' | 'effort') => void) | null> }
   & Pick<ChatComposerProps, 'effortOptions' | 'selectedEffort' | 'onEffortChange' | 'defaultEffort' | 'fastMode' | 'onFastModeChange'
-    | 'permissionModeOptions' | 'selectedPermissionMode' | 'onPermissionModeChange'>
+    | 'permissionModeOptions' | 'detachedPermissionLabel' | 'selectedPermissionMode' | 'onPermissionModeChange'>
 type View = 'device' | 'harness' | 'model' | 'effort' | 'permission'
 export type CreationConfiguration = {
   options: SessionpageSessionCreateOptions | null; selection: CreateSelection
@@ -123,7 +123,7 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
           onEffortChange={effort => configuration.onChange({ ...configuration.selection, effort })}
           onFastModeChange={fastMode => configuration.onChange({ ...configuration.selection, fastMode })} />}
         {existingPermissions.length > 0 && <Summary dimension="permission" title={t('permission')}
-          value={existingModel?.permissionModeOptions?.[existingModel.selectedPermissionMode ?? '']?.name ?? t('permission')}
+          value={existingModel?.detachedPermissionLabel?.name ?? existingModel?.permissionModeOptions?.[existingModel.selectedPermissionMode ?? '']?.name ?? t('permission')}
           disabled={busy} onClick={() => setView('permission')} />}
         {!phone && !!selectedHarness?.permissionModes.length && <Summary dimension="permission" title={t('permission')} value={configuration?.selection.permissionMode ? tm(`agentWatch.create.permission.${configuration.selection.permissionMode}.name`) : tm('agentWatch.create.modelDefault')} onClick={() => setView('permission')} />}
       </>}

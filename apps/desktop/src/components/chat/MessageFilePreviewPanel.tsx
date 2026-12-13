@@ -146,7 +146,7 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
   function renderContent() {
     // Short local reads can finish before a loading label is useful. Keep the content area quiet until the reader exposes progress.
     if (loading) return loadingQuiet ? quietPreview : <div style={statusStyle} data-testid="message-file-preview-loading">
-      {loadingLabel ?? t('chatArea.filePreview.loading')}{loadingFraction !== undefined ? <progress className="gg-progress" value={loadingFraction} max={1} /> : null}
+      {loadingLabel ?? t('chatArea.filePreview.loading')}{loadingFraction !== undefined ? <progress className="gg-progress" aria-label={loadingLabel ?? t('chatArea.filePreview.loading')} value={loadingFraction} max={1} /> : null}
     </div>
     const unreadable = unreadableAction ? <div>{unreadableAction}</div> : null
     // Offer a manual read again only after automatic recovery is exhausted.

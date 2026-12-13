@@ -59,8 +59,8 @@ export function ShareIntakeSheet({ share, open, onDone, onClosed }: {
   onClosed: () => void
 }) {
   const { t } = useTranslation('messaging')
-  const { chats, identitiesById, activeChatId, drafts, draftAttachments, writeDraft, setDraftAttachments } = useChatStore(
-    'chats', 'identitiesById', 'activeChatId', 'drafts', 'draftAttachments', 'writeDraft', 'setDraftAttachments',
+  const { chats, identitiesById, profilesById, activeChatId, drafts, draftAttachments, writeDraft, setDraftAttachments } = useChatStore(
+    'chats', 'identitiesById', 'profilesById', 'activeChatId', 'drafts', 'draftAttachments', 'writeDraft', 'setDraftAttachments',
   )
   const [query, setQuery] = useState('')
   const { user } = useAuth()
@@ -71,8 +71,8 @@ export function ShareIntakeSheet({ share, open, onDone, onClosed }: {
   const retiredAssistantId = useRetiredAssistantId()
   const typed = query.trim() !== ''
   const sendable = useMemo(
-    () => sendableConversations(chats.filter((chat) => chat.kind !== 'topic'), { ownerId: user?.id, empty: typed, displayName, identitiesById, activeChatId, drafts, retiredAssistantId }),
-    [chats, user?.id, typed, displayName, identitiesById, activeChatId, drafts, retiredAssistantId],
+    () => sendableConversations(chats.filter((chat) => chat.kind !== 'topic'), { ownerId: user?.id, empty: typed, displayName, identitiesById, profilesById, activeChatId, drafts, retiredAssistantId }),
+    [chats, user?.id, typed, displayName, identitiesById, profilesById, activeChatId, drafts, retiredAssistantId],
   )
   const hasContent = Boolean(share.text) || share.files.length > 0
   const reasonText = {

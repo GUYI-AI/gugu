@@ -22,7 +22,7 @@ vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicS
 
 // Selecting part of a member's message in a group and choosing 评论: the numbered box opens at the selection, and the
 // comment joins the chat's draft (its tray counts it) — nothing is sent, and the whole message is not quoted.
-const group = chat({ id: 'comment-group', kind: 'group', name: 'Group', member_user_ids: ['me', 'ada'] } as never)
+const group = chat({ id: 'comment-group', kind: 'group', name: 'Group' } as never)
 const MESSAGES = [message({ id: 'm1', chat_id: 'comment-group', sender_user_id: 'ada', seq: 1, content: 'Run the gates before merge, then tag the beta.' })]
 let harness: ReturnType<typeof createReactHarness>, layerHost: HTMLDivElement, layer: Root
 const draft = () => sessionAnnotations.forConversation({ kind: 'chat', chatId: 'comment-group' })

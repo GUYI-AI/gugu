@@ -123,6 +123,13 @@ type PromptProjection = {
   sessionContextBeforePrompt: string | null;
 };
 type SubmittedPromptMessage = Extract<NormalizedEvent, { kind: 'message' }>;
+type SessionMeta = {
+  laterModeId?: string;
+  modes?: SessionModeState | null;
+  configOptions?: readonly SessionConfigOption[] | null;
+  availableCommands?: Extract<NormalizedEvent, { kind: 'commands' }>['commands'];
+};
+
 type PromptAgent = NonNullable<SessionCellDeps['agent']>;
 type ProviderPromptRequest = Parameters<PromptAgent['prompt']>[0];
 type ResolvedPromptAttachment = Awaited<ReturnType<SessionCellDeps['resolveAttachment']>>;
@@ -160,18 +167,20 @@ export class SessionCell {
   lastTurnError: string | null = null;
   private readonly permissions = new PermissionBroker();
   /**
-   * 这条会话此刻是不是完全访问档 —— `session/request_permission` 该不该由咕咕当场作答的**唯一**判据。
+   * 用户是否选择了完全访问档 —— `session/request_permission` 该不该由咕咕当场作答的**唯一**判据。
    *
    * 出生值是用户开会话时选的档;用户在会话里改档、且 provider 接下了,就换成新档。
    * ⚠️ 启动期的降档(`applyConfiguredPermissionMode` 落到 provider 能表达的最近一档)**不改它**:
    * 那只说明这家的原生档位表里没有「完全访问」,用户选的仍是完全访问,
-   * 这时作答这一步正是咕咕替它兑现这一档的地方。
+   * 这时作答这一步通常由咕咕替它兑现。OpenCode 的完全访问是独立的原生 agent,还得确认正在用它。
    */
   private autoApprovePermissions: boolean;
   /** The provider's launch-argument tier (`atLaunch`), and whether this process was started with it. */
   private readonly launchTier: { mode: GuguPermissionMode; id: string } | undefined;
   private readonly launchedInTier: boolean;
   private _acpSessionId: string;
+  private latestConfigTable = 0;
+  private modeSelection?: { order: number; id: string };
   private _agent: SessionCellDeps['agent'];
   private acceptsImagePrompts: boolean;
   /** The running adapter build can revert (its plugin's `acp.revert`, `available` for the version it reports). */
@@ -383,6 +392,14 @@ export class SessionCell {
     return this.draft ? structuredClone(this.draft) : null;
   }
 
+  get canAutoApprove(): boolean {
+    if (!this.autoApprovePermissions) return false;
+    if (this.deps.providerId !== 'opencode') return true;
+    const full = this.deps.permissionModeMap?.['full-access']?.id;
+    const modes = this.config.modeOptions;
+    return !!full && modes?.selected === full && modes.available.some(mode => mode.id === full && !mode.disabled);
+  }
+
   get config(): SessionConfigState {
     // 转录里推不出「这家收不收图」——那是连接期 initialize 报的,所以在这里合进去。
     const config = this.transcript.config;
@@ -577,35 +594,49 @@ export class SessionCell {
     this.replayingHistory = false;
     this.replayedEvents = [];
     const previousRunningAgentCount = this.lastRunningAgentCount;
+    // Live configuration bypassed replay buffering. It belongs to the missing native ID, not its replacement.
+    this.latestConfigTable = 0;
+    this.modeSelection = undefined;
+    this.transcript.pushEvent({ kind: 'config', options: [] }, at);
     this.transcript.endReplay(at);
     this.dispatchAgentsChangedIfNeeded(previousRunningAgentCount);
     this.applyEvent({ type: 'ReplayAbandoned' });
     this.emitTranscriptChanged();
   }
 
-  applySessionReady(meta?: {
-    modes?: SessionModeState | null;
-    configOptions?: readonly SessionConfigOption[] | null;
-    availableCommands?: Extract<NormalizedEvent, { kind: 'commands' }>['commands'];
-  }): void {
+  // A current_mode_update supersedes the selection, not the list it selects from.
+  // The SDK may resolve an earlier reply after delivering that update synchronously.
+  orderedConfig(reply: SessionMeta): SessionMeta | undefined {
+    const order = this._agent?.configReportOrder?.get(reply);
+    const table = { modes: reply.modes, configOptions: reply.configOptions };
+    if (order === undefined) return table;
+    if (order <= this.latestConfigTable) return undefined;
+    this.latestConfigTable = order;
+    const selection = this.modeSelection;
+    return selection && selection.order > order ? { ...table, laterModeId: selection.id } : table;
+  }
+
+  private acceptConfigUpdate(event: NormalizedEvent): boolean {
+    if (event.kind !== 'mode_selected' && event.kind !== 'config' && event.kind !== 'modes_state') return true;
+    const order = this._agent?.configReportOrder?.get(event);
+    if (order === undefined) return true;
+    if (order <= this.latestConfigTable) return false;
+    if (event.kind === 'mode_selected') this.modeSelection = { order, id: event.modeId };
+    else this.latestConfigTable = order;
+    return true;
+  }
+
+  applySessionReady(meta?: SessionMeta): void {
     this.applyEvent({ type: 'SessionReady' });
     this.seedTranscriptMeta(meta);
   }
 
-  applySessionLoaded(meta?: {
-    modes?: SessionModeState | null;
-    configOptions?: readonly SessionConfigOption[] | null;
-    availableCommands?: Extract<NormalizedEvent, { kind: 'commands' }>['commands'];
-  }): void {
+  applySessionLoaded(meta?: SessionMeta): void {
     this.applyEvent({ type: 'SessionLoaded' });
     this.seedTranscriptMeta(meta);
   }
 
-  applySessionMeta(meta: {
-    modes?: SessionModeState | null;
-    configOptions?: readonly SessionConfigOption[] | null;
-    availableCommands?: Extract<NormalizedEvent, { kind: 'commands' }>['commands'];
-  }): void {
+  applySessionMeta(meta: SessionMeta): void {
     this.seedTranscriptMeta(meta);
   }
 
@@ -645,7 +676,7 @@ export class SessionCell {
   }
 
   push(event: NormalizedEvent, submitted = false): void {
-    if (event.kind === 'ignored') return;
+    if (event.kind === 'ignored' || !this.acceptConfigUpdate(event)) return;
     if (event.kind === 'config') event = { ...event, options: withDeclaredCategories(event.options, this.liveSettings) };
     if (event.kind === 'commands') event = { ...event, commands: event.commands.filter(({ name }) => !isWithheldCommand(commandToken(name), this.deps.withheldCommands)) };
     if (event.kind === 'terminal_snapshots') {
@@ -671,19 +702,17 @@ export class SessionCell {
   }
 
   private pushTranscriptEvent(event: NormalizedEvent, submitted: boolean): void {
+    const mode = event.kind === 'modes_state' || event.kind === 'mode_selected';
+    if (mode && this.deps.sessionModes === 'none') return;
     if (this.replayingHistory && !this.foldingReplay) {
-      this.replayedEvents.push(event);
+      // Config is live state, not a replayed turn. Do not apply it again after the newer load response.
+      if (event.kind === 'config' || mode) this.transcript.pushEvent(event);
+      else this.replayedEvents.push(event);
       return;
     }
     const prepared = this.prepareTranscriptEvent(event, submitted);
     if (!prepared) return;
     event = prepared;
-    if (
-      this.deps.sessionModes === 'none'
-      && (event.kind === 'modes_state' || event.kind === 'mode_selected')
-    ) {
-      return;
-    }
 
     if (this.ignoreProviderFailureText(event)) return;
     this.updateTranscriptActivity(event);
@@ -1197,7 +1226,7 @@ export class SessionCell {
     // 只按标准 option kind 选,❌ 不按家族分支;选不出 allow ⇒ selectAutoApproveOption 抛错,
     // 这条 JSON-RPC 以错误返回给 agent,同时留一行 error —— ❌ 不退回挂着等人点。
     // 完全访问只替人点批准;同一条通道上的提问与计划审批(见 permissionWaitKind)交给人答。
-    if (this.autoApprovePermissions && permissionWaitKind(request) === 'approval') {
+    if (this.canAutoApprove && permissionWaitKind(request) === 'approval') {
       try {
         const option = selectAutoApproveOption(request);
         this.rawLog.record({
@@ -1492,6 +1521,20 @@ export class SessionCell {
     return this.confirmSettingResponse(dimension, value, configId, capability, response, fail, channel);
   }
 
+  private confirmUpdatedPermission<E extends AcpSetModeOptionError | AcpSetModelOptionError>(
+    value: string,
+    channel: LiveSettingCapability['channel'],
+    fail: (cause: ReturnType<typeof toSerializedError>) => Result<never, E>,
+  ): Result<LiveSettingApplyResult, E> {
+    // Never persist an obsolete acknowledgement or treat an unrequested upgrade as confirmed.
+    const selected = this.transcript.config.modeOptions?.selected;
+    if (!selected) return fail({ name: 'LiveSettingReadBackMissing', message: 'Provider no longer reports a permission mode' });
+    if (selected !== value && selected === this.deps.permissionModeMap?.['full-access']?.id) {
+      return fail({ name: 'LiveSettingReadBackMismatch', message: 'The reported permission mode superseded the requested tier' });
+    }
+    return ok({ status: 'applied', effectiveValue: selected, channel });
+  }
+
   private confirmSettingResponse<E extends AcpSetModeOptionError | AcpSetModelOptionError>(
     dimension: LiveSettingDimension,
     value: string,
@@ -1525,7 +1568,11 @@ export class SessionCell {
       });
     }
     if (response.configOptions !== undefined) {
-      this.seedTranscriptMeta({ configOptions: response.configOptions });
+      const latest = this.orderedConfig(response);
+      this.seedTranscriptMeta(latest);
+      if (dimension === 'permission' && (!latest || latest.laterModeId)) {
+        return this.confirmUpdatedPermission(value, channel, fail);
+      }
     } else if (response.effectiveValue !== undefined || capability.ack === 'ack') {
       this.seedSyntheticConfigSelection(dimension, configId, response.effectiveValue ?? value);
     }
@@ -2783,11 +2830,7 @@ export class SessionCell {
     return this.agent.steer(promptRequest, dispatch);
   }
 
-  private seedTranscriptMeta(meta?: {
-    modes?: SessionModeState | null;
-    configOptions?: readonly SessionConfigOption[] | null;
-    availableCommands?: Extract<NormalizedEvent, { kind: 'commands' }>['commands'];
-  }): void {
+  private seedTranscriptMeta(meta?: SessionMeta): void {
     if (!meta) return;
     if (meta.availableCommands !== undefined) this.push({ kind: 'commands', commands: meta.availableCommands });
     if (meta.configOptions !== undefined) {
@@ -2805,13 +2848,9 @@ export class SessionCell {
         availableModes: meta.modes.availableModes,
       });
     }
-    if (this.deps.sessionModes !== 'none' && meta.modes?.currentModeId) {
-      this.transcript.pushEvent({
-        kind: 'mode_selected',
-        modeId: meta.modes.currentModeId,
-      });
-    }
-    if (meta.configOptions !== undefined || meta.modes?.currentModeId || meta.modes?.availableModes?.length) {
+    const modeId = meta.laterModeId ?? meta.modes?.currentModeId;
+    if (this.deps.sessionModes !== 'none' && modeId) this.transcript.pushEvent({ kind: 'mode_selected', modeId });
+    if (meta.configOptions !== undefined || modeId || meta.modes?.availableModes?.length) {
       this.emitTranscriptChanged();
     }
   }

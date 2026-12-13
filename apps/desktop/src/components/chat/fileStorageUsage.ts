@@ -33,5 +33,4 @@ export const fileStorageUsage = replica({
   retry: true,
   retryDelay: (attempt) => Math.min(1_000 * 2 ** Math.min(attempt, 5), 30_000),
   refreshEvery: 60_000,
-  refreshOnFocus: true,
 })

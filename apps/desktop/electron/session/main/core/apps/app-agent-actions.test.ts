@@ -1423,6 +1423,7 @@ describe('app_install { market }', () => {
     let index: { apps: unknown[] } = { apps: [] };
     const site = {
       readText: async () => JSON.stringify(index),
+      readIndex: async () => ({ text: JSON.stringify(index), etag: null }),
       download: async (): Promise<Uint8Array> => { throw new Error('the bundle is not fetched here'); },
       urlOf: (relativePath: string) => relativePath,
     };
@@ -1461,7 +1462,7 @@ describe('app_install { market }', () => {
       publishedAt: '2026-10-14T00:00:00Z', sha256: 'a'.repeat(64), bytes: 1, bundle: `bundles/reader/${reader.version}.zip`,
       icon: null, readme: null, source, yanked: null,
     }] }] };
-    const market = new CloudAppMarket({ readText: async () => JSON.stringify(index), download, urlOf: (relativePath: string) => relativePath }, {
+    const market = new CloudAppMarket({ readText: async () => JSON.stringify(index), readIndex: async () => ({ text: JSON.stringify(index), etag: null }), download, urlOf: (relativePath: string) => relativePath }, {
       stagingRoot: path.join(workDir, 'staging'),
       heldRoot: path.join(workDir, 'held'),
       resolveHost: async () => ({ platform: 'desktop' as const, appVersion: '0.2.60', apiVersionMin: EXTENSION_API_VERSION, apiVersionMax: EXTENSION_API_VERSION }),

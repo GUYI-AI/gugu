@@ -50,7 +50,7 @@
 
 /* Beat phone-look's generic chip inset without changing other chips or +N. */
 /* The name truncates itself; clipping the chip would cut its 18px face's edge a second time. */
-.gg-phone-chat-dock .rtb-tok .rtb-pill { padding: 0 12px 0 0; background: transparent; overflow: visible; }
+.gg-phone-chat-dock .rtb-tok .rtb-pill { padding: 0 12px 0 0; overflow: visible; }
 /* An ellipsis box ends on the text's advance and cut the last glyph's edge; give the ink 1px. */
 .gg-phone-chat-dock .rtb-nm { padding-inline-end: 1px; margin-inline-end: -1px; }
 

@@ -11,10 +11,10 @@ import {
   provisionSessionpageAgentForSession,
   type SessionpageProvisionDeps,
 } from './sessionpage/emdash-agent-provisioning'
-import type { CodexPtyOverride } from './sessionpage/codex-pty-provisioning'
 import {
   startSessionTuiHost,
   type SessionTuiHostContext,
+  type SessionTuiHostOverride,
   type SessionTuiStartInfo as EmdashPtySessionpageStartInfo,
 } from './sessionpage/session-tui-host-start'
 import type { SessionpagePlatformHooks } from './sessionpage/sessionpage-platform-hooks'
@@ -183,7 +183,7 @@ export interface SessionpagePtyHookDeps {
 
 export function createSessionpagePtyHook(deps: SessionpagePtyHookDeps) {
   const { autonomyDebugLogger, sessionpagePlatformHooks, sessionTuiHostContext } = deps
-  return async (info: EmdashPtySessionpageStartInfo): Promise<CodexPtyOverride | null> => {
+  return async (info: EmdashPtySessionpageStartInfo): Promise<SessionTuiHostOverride | null> => {
     if (process.env.GUGU_DEBUG_AUTONOMY === '1') {
       autonomyDebugLogger.warn({
         sessionId: info.sessionId,

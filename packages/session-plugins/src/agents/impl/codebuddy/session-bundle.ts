@@ -216,15 +216,16 @@ export function materializeCodebuddySessionBundle(
   const env = definedEnv(bundle.env);
   const argsAppend: string[] = [];
   const artifacts: GeneratedArtifact[] = [];
+  const terminalKey = ctx.surface === 'tui' ? bundle.sessionKey : undefined;
   let runHome: string | undefined;
-  const runFile = (name: string) => join((runHome ??= sessionRunHome(bundle, 'CodeBuddy', 'codebuddy-capability-runs')), name);
+  const runFile = (name: string) => join((runHome ??= sessionRunHome(bundle, 'CodeBuddy', 'codebuddy-capability-runs', terminalKey)), name);
 
   const settingsEnv = platformSettingsEnv(bundle);
   const settings = codebuddyRunSettings(ctx, bundle, env, settingsEnv);
   if (Object.keys(settings).length > 0) {
     const path = runFile(SETTINGS_FILE);
     // 传**路径**不传内联 JSON:进程表人人可读。0600 是因为里面有用户的工作目录与咕咕网关地址。
-    artifacts.push({ path, content: `${JSON.stringify(settings, null, 2)}\n`, mode: 0o600 });
+    artifacts.push({ path, terminalOwned: !!terminalKey, content: `${JSON.stringify(settings, null, 2)}\n`, mode: 0o600 });
     argsAppend.push('--settings', path);
   }
 
@@ -241,7 +242,7 @@ export function materializeCodebuddySessionBundle(
   } else {
     if (bundle.mcpServers.length > 0) {
       const path = runFile(MCP_CONFIG_FILE);
-      artifacts.push({ path, content: processMcpConfig(bundle), mode: 0o600 });
+      artifacts.push({ path, terminalOwned: !!terminalKey, content: processMcpConfig(bundle), mode: 0o600 });
       argsAppend.push('--mcp-config', path);
     }
     if (prompt) argsAppend.push('--append-system-prompt', prompt.value);
