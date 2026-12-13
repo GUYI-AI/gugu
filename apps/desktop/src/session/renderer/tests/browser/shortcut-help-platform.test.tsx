@@ -5,7 +5,7 @@ import KeyboardSettingsCard from '@renderer/features/settings/components/Keyboar
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 
-const host = vi.hoisted(() => ({ update: vi.fn(), toast: vi.fn(), keyboard: {} as Record<string, string | null> }));
+const host = vi.hoisted(() => ({ update: vi.fn(), toast: vi.fn(), keyboard: {} as Record<string, string | boolean | null> }));
 vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: host.toast }));
 vi.mock('@renderer/features/settings/use-terminal-enabled', async importOriginal => ({
   ...await importOriginal<typeof import('@renderer/features/settings/use-terminal-enabled')>(),
@@ -102,4 +102,15 @@ it('a shortcut recorded again as its own default is not counted as changed', asy
   expect(changed.textContent).toBe('Changed');
   await userEvent.click(changed);
   expect(rowIds(container)).toEqual([]);
+});
+
+it('with Vim navigation on, its own default keys are no change; a key cleared is one', async () => {
+  host.keyboard = { vimNavigation: true };
+  const changedButton = (container: HTMLElement) => [...container.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')].find((button) => /^Changed/.test(button.textContent!))!;
+  expect(changedButton(await renderKeyboard()).textContent).toBe('Changed');
+  await cleanup?.();
+  host.keyboard = { vimNavigation: true, 'session.focusComposer': null };
+  const container = await renderKeyboard();
+  await userEvent.click(changedButton(container));
+  expect(rowIds(container)).toEqual(['session.focusComposer']);
 });

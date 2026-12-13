@@ -1,6 +1,6 @@
 import { useHotkeyRecorder, type Hotkey } from '@tanstack/react-hotkeys';
 import { RotateCcw, X } from '@/lib/icons'
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { commandRegistry } from '@renderer/lib/commands/registry';
 import { commandCategoryLabel, commandDescription, commandLabel } from '@renderer/lib/commands/command-copy';
 import { useAppSettingsKey, type AppSettingsKeyApi } from '@renderer/features/settings/use-app-settings-key';
@@ -19,44 +19,13 @@ import {
 import { Button } from '@renderer/lib/ui/button';
 import { SearchInput } from '@renderer/lib/ui/search-input';
 import { Shortcut } from '@renderer/lib/ui/shortcut';
-import { describeHotkey, formatHotkeyText } from '@renderer/lib/ui/shortcut-format';
+import { describeHotkey, hotkeyMatchesQuery } from '@renderer/lib/ui/shortcut-format';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@renderer/lib/ui/tooltip';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { terminalShown, useTerminalEnabled } from '../use-terminal-enabled';
 
 /** 只对终端起作用的快捷键:「终端」开关关着时不列(终端整个不出现,它们也就无事可做)。 */
 const TERMINAL_SHORTCUTS: ReadonlySet<CommandId> = new Set<CommandId>(['session.newTerminal']);
-
-const NO_OVERRIDES: AppSettings['keyboard'] = {};
-
-const MODIFIER_WORDS = new Set(['mod', 'meta', 'cmd', 'command', 'control', 'ctrl', 'alt', 'option', 'shift']);
-const MODIFIER_CAPS = new Set(['⌘', '⌃', '⌥', '⇧']);
-
-/** Taken one by one from `pool`: every item of `wanted` is there (a multiset subset). */
-function within<T>(wanted: readonly T[], pool: readonly T[]): boolean {
-  const left = [...pool];
-  return wanted.every((item) => {
-    const at = left.indexOf(item);
-    if (at < 0) return false;
-    left.splice(at, 1);
-    return true;
-  });
-}
-
-/**
- * A key typed into the search, its parts in any order: as the keycaps write it (⌘⇧N finds ⇧⌘N) or as text
- * (shift+mod+n). Modifiers alone find every key that has them; once the key itself is typed the modifiers must be
- * exactly these (⌘N does not find ⇧⌘N). A lone "+" or space is no key.
- */
-function keyMatches(hotkey: Hotkey, needle: string): boolean {
-  const parts = needle.toLowerCase().split(/[\s+]+/).filter(Boolean);
-  if (parts.length === 0) return false;
-  const exact = (typed: readonly string[], key: readonly string[], modifier: (part: string) => boolean) =>
-    within(typed, key) && (typed.every(modifier) || within(key.filter(modifier), typed.filter(modifier)));
-  const words = hotkey.toLowerCase().split('+');
-  if (exact(parts, words, (word) => MODIFIER_WORDS.has(word))) return true;
-  return exact([...parts.join('')], [...formatHotkeyText(hotkey).toLowerCase()], (char) => MODIFIER_CAPS.has(char));
-}
 
 const KeyboardSettingsCard: React.FC = () => {
   const api = useAppSettingsKey('keyboard');
@@ -137,20 +106,22 @@ const KeyboardSettingsForm: React.FC<{ keyboard: AppSettings['keyboard']; api: A
     });
   };
 
+  const defaults = useMemo((): AppSettings['keyboard'] => ({ vimNavigation: keyboard.vimNavigation }), [keyboard.vimNavigation]);
   const visible = (key: CommandId) => (terminalEnabled || !TERMINAL_SHORTCUTS.has(key)) && (keyboard.vimNavigation || !isVimCommand(key));
   // Changed = bound to something other than its default (a key recorded again as its own default is not a change).
+  // The defaults are read with the same Vim switch: Vim navigation on brings its own default keys, none of them a change.
   const changed = (key: CommandId) => {
     const now = getEffectiveHotkey(key, keyboard);
-    const factory = getEffectiveHotkey(key, NO_OVERRIDES);
+    const factory = getEffectiveHotkey(key, defaults);
     return now === null ? factory !== null : !sameShortcut(now, factory);
   };
   const needle = query.trim().toLowerCase();
-  // 搜名字、说明、分组名,也搜按键本身(keyMatches)。
+  // 搜名字、说明、分组名,也搜按键本身(hotkeyMatchesQuery:各部分不分先后,键帽写法、文字写法都算)。
   const matches = (key: CommandId, category: string) => {
     if (!needle) return true;
     if ([commandLabel(key), commandDescription(key), category].some((text) => text.toLowerCase().includes(needle))) return true;
     const hotkey = getEffectiveHotkey(key, keyboard);
-    return hotkey !== null && keyMatches(hotkey, needle);
+    return hotkey !== null && hotkeyMatchesQuery(hotkey, needle);
   };
   const changedCount = [...SHORTCUTS_BY_CATEGORY.values()].flat().filter(([key]) => visible(key) && changed(key)).length;
   const groups = [...SHORTCUTS_BY_CATEGORY]
