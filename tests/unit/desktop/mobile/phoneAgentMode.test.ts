@@ -127,6 +127,28 @@ describe('one phone endpoint owns registration and RPC', () => {
     expect(test.remove).not.toHaveBeenCalled()
   })
 
+  it.each(['configure', 'hostState'] as const)('restores the regular host poll after the first %s rejects', async (step) => {
+    vi.useFakeTimers()
+    setPhoneAgentHostEnabled(test.ownerId, true)
+    test[step].mockRejectedValueOnce(new Error('temporary interruption'))
+    stop = start(true)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(readSnapshot().link.state).toBe('error')
+    test.state = { ...test.state, status: 'ready', ready: true }
+    await vi.advanceTimersByTimeAsync(PHONE_HEARTBEAT_MS)
+    expect(readSnapshot().host?.ready).toBe(true)
+    test.state = { ...test.state, status: 'failed', ready: false }
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(readSnapshot().host?.status).toBe('failed')
+    await vi.advanceTimersByTimeAsync(PHONE_HEARTBEAT_MS)
+    test.hostState.mockClear()
+    await vi.advanceTimersByTimeAsync(4_000)
+    expect(test.hostState).toHaveBeenCalledTimes(2)
+    stop()
+    await vi.advanceTimersByTimeAsync(PHONE_HEARTBEAT_MS)
+    expect(test.hostState).toHaveBeenCalledTimes(2)
+  })
+
   it('logs a sanitized reason when the periodic native host read fails', async () => {
     vi.useFakeTimers()
     setPhoneAgentHostEnabled(test.ownerId, true)

@@ -267,6 +267,13 @@ export function startPhoneDevice(options: {
           grants: effectiveGrants(readPhoneDeviceSettings(userId)), deviceRow: row })
       })
       await readHost()
+      // The first successful heartbeat can be a retry; start the regular status poll exactly once.
+      if (isAlive() && hostTimer === null) hostTimer = setInterval(() => { void readHost().catch((error: unknown) => {
+        if (!isAlive()) return
+        const reason = errorText(error)
+        if (snapshot.host?.error !== reason) log.warn({ error: redactAll(reason) }, 'phone agent host status read failed')
+        publish({ host: { ownerId: userId, deviceId: deviceId ?? undefined, status: 'failed', ready: false, sessions: [], error: reason } })
+      }) }, 2_000)
       return
     }
     await registerGuguDevice(identityDb, row, { expectedDeviceId: deviceId }).catch((error: unknown) => {
@@ -347,12 +354,6 @@ export function startPhoneDevice(options: {
       if (!isAlive()) return
       subscribe()
       heartbeatTimer = setInterval(() => { void beat().catch(() => undefined) }, PHONE_HEARTBEAT_MS)
-      if (embeddedHost) hostTimer = setInterval(() => { void readHost().catch((error: unknown) => {
-        if (!isAlive()) return
-        const reason = errorText(error)
-        if (snapshot.host?.error !== reason) log.warn({ error: redactAll(reason) }, 'phone agent host status read failed')
-        publish({ host: { ownerId: userId, deviceId: deviceId ?? undefined, status: 'failed', ready: false, sessions: [], error: reason } })
-      }) }, 2_000)
     } catch (error) {
       if (!isAlive()) return
       log.warn({ error: errorText(error) }, 'phone device start failed')
