@@ -52,8 +52,7 @@ async function decodedSize(file: Blob): Promise<ImageSize | undefined> {
   try { return { width: bitmap.width, height: bitmap.height } } finally { bitmap.close() }
 }
 
-type LocalSource = { url: string; holders: number }
-const localSources = new WeakMap<Blob, LocalSource>()
+const localSources = new WeakMap<Blob, { url: string; holders: number }>()
 
 /** Drafts and sent attachments share the exact selected file's display address. Each holder releases once. */
 export function acquireFilePreview(file: Blob) {
