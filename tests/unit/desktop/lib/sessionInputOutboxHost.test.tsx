@@ -142,6 +142,27 @@ describe('native input shell lifecycle', () => {
     expect(rows()).toMatchObject([{ id: inputId, text: 'keep this text for me' }])
   })
 
+  it('names attached files in the sender queue instead of printing their link syntax', async () => {
+    Object.assign(state(), { accountId: scope.owner, valid: () => true, rows: [{ id: 'upload', accountId: scope.owner,
+      sessionId: 'task', text: 'caption\n\n[brief.txt](gugu-file://83f78a54-dd2e-464e-a3f2-63830653f64c)',
+      queued: true, failure: { code: 'send-failed', message: 'upload interrupted' } }] })
+    await harness.render(<SessionInputQueue sessionId="task" waitingForConnection />)
+    expect(harness.container.textContent).toContain('caption')
+    expect(harness.container.textContent).toContain('brief.txt')
+    expect(harness.container.textContent).not.toContain('gugu-file://')
+  })
+
+  it('shows a second failed upload outside the occupied transcript slot without repeating the first', async () => {
+    const input = { accountId: scope.owner, sessionId: 'task', queued: false, undelivered: true,
+      failure: { code: 'send-failed', message: 'upload interrupted', beforeHost: true } }
+    Object.assign(state(), { accountId: scope.owner, valid: () => true, rows: [
+      { ...input, id: 'one', text: 'first' }, { ...input, id: 'two', text: 'next' },
+    ] })
+    await harness.render(<SessionInputQueue sessionId="task" waitingForConnection inTranscript={['one']} />)
+    expect(harness.container.querySelector('[data-native-input-id="one"]')).toBeNull()
+    expect(harness.container.querySelector('[data-native-input-id="two"] [data-send-state="failed"]')).not.toBeNull()
+  })
+
   it('draws an input its host never answered as still sending (it goes again on its own), its reason in the tooltip', async () => {
     Object.assign(state(), { accountId: scope.owner, valid: () => true, rows: [{ id: 'unanswered', accountId: scope.owner, deviceId: 'host-a', sessionId: 'red-task',
       text: 'still mine', createdAt: 1, undelivered: true, failure: { code: 'host-offline' } }] })

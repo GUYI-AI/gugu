@@ -575,6 +575,25 @@ describe('sender custody uses the ordinary transcript row', () => {
     store.dispose();
   });
 
+  it('an upload holds the transcript slot; later ordinary and manual inputs each wait visibly once', async () => {
+    const { store } = storeFor();
+    store.bootstrap();
+    await parked(store);
+    const first = { id: 'upload', sessionId: store.runtimeSessionId, accountId: 'test-owner', deviceId: null, text: 'large', createdAt: 5000, queued: false };
+    const a = { ...first, id: 'a', text: 'later', steerIfBusy: true as const };
+    const b = { ...a, id: 'b', text: '[brief.txt](gugu-file://83f78a54-dd2e-464e-a3f2-63830653f64c)' };
+    const c = { ...first, id: 'c', text: 'manual', queued: true };
+    Object.assign(inputState(), { accountId: 'test-owner', valid: () => true, rows: [first, a, b, c] });
+    inputsChanged();
+    expect(drawnNext(store)?.id).toBe(first.id);
+    expect(store.queuedPrompts.map(p => [p.id, p.locked])).toEqual([['a', true], ['b', true], ['c', true]]);
+    inputState().rows = [{ ...first, admission: 'rejected', failure: { code: 'send-failed', message: 'refused' } }, a, b, c];
+    inputsChanged();
+    expect(drawnNext(store)?.id).toBe(a.id);
+    expect(store.queuedPrompts.map(p => p.id)).toEqual(['b', 'c']);
+    store.dispose();
+  });
+
   it('keeps sender-owned input waiting in the same row: still sending (#4915), so new input queues behind it, but nothing runs to stop', async () => {
     const { store } = storeFor();
     store.bootstrap();

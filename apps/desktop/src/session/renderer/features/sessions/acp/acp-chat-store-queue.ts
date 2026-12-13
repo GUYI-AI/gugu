@@ -20,7 +20,7 @@ import { waitingInQueue } from '@/lib/agents/pendingSessionDeliveries';
 type QueueHost = Pick<AcpChatStore,
   | 'session' | 'runtimeSessionId' | 'draftText' | 'queuedEditDraft' | 'queueEditPending'
   | 'queuedPrompts' | 'queuedPromptEdit' | 'editQueuedPrompt'
-  | '_senderInputs' | '_storedQueue' | '_queueEditTimer' | '_toastError'>;
+  | 'transcriptPendingId' | '_senderInputs' | '_storedQueue' | '_queueEditTimer' | '_toastError'>;
 
 export function queuedPrompts(store: QueueHost): ComposerQueuedPrompt[] {
   const stored = store.session ? [] : store._storedQueue.flatMap((prompt, index): ComposerQueuedPrompt[] => {
@@ -60,10 +60,10 @@ function hostedPrompts(store: QueueHost): DisplayQueuedPrompt[] {
   }));
 }
 
-/** Sent from here while the agent worked, not yet held by the host: its place at the end of the queue until it is. */
+/** An input waiting behind a send also needs a place here until the transcript or the host takes it. */
 function sending(store: QueueHost) {
   const hosted = sessionLifeView(store.runtimeSessionId)?.pending.items ?? [];
-  return store._senderInputs.filter(input => input.queued === true && input.admission !== 'rejected' && !input.failure && !hosted.some(row => row.messageId === input.id));
+  return store._senderInputs.filter(input => input.queued !== undefined && input.id !== store.transcriptPendingId && input.admission !== 'rejected' && !input.failure && !hosted.some(row => row.messageId === input.id));
 }
 
 function queuedPromptModels(store: QueueHost): DisplayQueuedPrompt[] {

@@ -29,7 +29,7 @@ export type SessionInputFailure =
   | { code: 'host-not-ready' }
   | { code: 'phone-unconfirmed' }
   | { code: 'no-acknowledgement' }
-  | { code: 'send-failed'; message: string }
+  | { code: 'send-failed'; message: string; beforeHost?: true }
 export class SessionInputFailureError extends Error {
   constructor(readonly failure: Exclude<SessionInputFailure, { code: 'send-failed' }>) { super(failure.code) }
 }

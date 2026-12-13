@@ -28,8 +28,11 @@ const HOST_ANSWER_MS = 30_000
 /** What is stored; the outbox keeps the id, the account, the order and the outcome. */
 export type SessionSend = Omit<SessionInput, 'id' | 'accountId' | 'failure' | 'admission' | 'undelivered'>
 
+class FilePlacementError extends Error {}
+
 const CODES = new Set(['host-offline', 'host-not-ready', 'phone-unconfirmed', 'no-acknowledgement'])
 function failureOf(failure: OutboxFailure): SessionInputFailure {
+  if (failure.code === 'file-placement') return { code: 'send-failed', message: failure.message, beforeHost: true }
   return failure.code && CODES.has(failure.code) ? { code: failure.code } as SessionInputFailure : { code: 'send-failed', message: failure.message }
 }
 
@@ -80,6 +83,7 @@ async function placeHeldFiles(item: OutboxItem<SessionSend>): Promise<OutboxItem
       if (!folderChatId) throw new OutboxRejected('Session input has files and no folder')
       const { placeFolderFile } = await import('../../files/attachmentsEndpoint')
       const put = await placeFolderFile(bytes instanceof File ? bytes : new File([bytes], held.name, { type: bytes.type }), { chatId: folderChatId, owner: item.accountId })
+        .catch((error: unknown) => { throw new FilePlacementError(error instanceof Error ? error.message : String(error)) })
       holdLocalCopy(put.itemId, bytes, sentFilePreview({ kind: 'item', itemId: held.id }, held.id)?.size)
       placed.set(held.id, put)
       file = put
@@ -135,6 +139,7 @@ export function sessionInputKind(deps: {
       try { await deps.send(inputOf(item)) } catch (error) { if (sessionInputAdmission(error) !== 'accepted') throw error }
     },
     failure(error): OutboxFailure {
+      if (error instanceof FilePlacementError) return { reason: 'unreachable', message: error.message, code: 'file-placement' }
       if (error instanceof OutboxTimeout) return { reason: 'unreachable', message: 'no-acknowledgement', code: 'no-acknowledgement' }
       if (error instanceof SessionInputFailureError) return { reason: 'unreachable', message: error.failure.code, code: error.failure.code }
       if (error instanceof OutboxRejected) return { reason: error.reason, message: error.message, code: 'send-failed' }

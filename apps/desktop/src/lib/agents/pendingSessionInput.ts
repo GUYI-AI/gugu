@@ -31,9 +31,10 @@ function senderFields(input: SessionInput) {
 }
 
 /** The sender's own copy, wherever it is drawn: refused by its host it needs the person; anything else is still being
- * sent, again on its own after a failure or once its host is back (undelivered too), with the reason to read. */
+ * sent, again on its own after a failure or once its host is back. An exhausted upload can show failed without
+ * guessing what the host took: it never reached the host, and still retries on recovery with the same id. */
 export function senderInputDelivery(input: SessionInput): NonNullable<PendingPrompt['delivery']> {
-  if (input.admission === 'rejected') {
+  if (input.admission === 'rejected' || input.undelivered && input.failure?.code === 'send-failed' && input.failure.beforeHost) {
     const reason = input.failure ? sessionInputFailureText(input.failure) : undefined
     return { state: 'failed', retryable: true, reason, error: reason }
   }
