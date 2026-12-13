@@ -30,13 +30,16 @@ function viewerActionScript(context: Context, action: FileViewerMenuAction): str
   })()`;
 }
 
-/** The link under the pointer in one of the app's own pages: select it (so the menu is visibly about it), or click it. */
-function viewerLinkScript(params: Pick<ContextMenuParams, 'x' | 'y'>, offset: { x: number; y: number }, act: 'select' | 'click'): string {
+/**
+ * Whether the menu is the link's under the pointer in one of the app's own pages (@@@menu-target): unless the person picked
+ * words beyond it, it is the link's alone, and the word the press selected inside it is dropped.
+ */
+function viewerLinkScript(params: Pick<ContextMenuParams, 'x' | 'y'>, offset: { x: number; y: number }): string {
   return `(() => {
     const link=document.elementFromPoint(${params.x - offset.x},${params.y - offset.y})?.closest('a[href]');
-    if (!link) return null;
-    ${act === 'click' ? 'link.click();' : 'const range=document.createRange();range.selectNodeContents(link);const s=getSelection();s.removeAllRanges();s.addRange(range);'}
-    return link.textContent;
+    if (!link) return false;
+    const s=getSelection();if(s.rangeCount&&!s.isCollapsed&&!link.contains(s.getRangeAt(0).commonAncestorContainer))return false;s.removeAllRanges();
+    return true;
   })()`;
 }
 
@@ -62,26 +65,24 @@ async function showFileViewerMenu(contents: WebContents, params: ContextMenuPara
     : { x: 0, y: 0 };
   if (!offset) return;
   const link = isWebLink(params.linkURL) ? params.linkURL : null;
+  // The link's own click opens it where that page opens its links: no Open row.
   const linkItems = link ? linkMenuEntries(hostCopy().sessionHost.linkMenu, (action) => {
     if (contents.isDestroyed()) return;
     if (action === 'copy-link') return clipboard.writeText(link);
-    if (action === 'open-link-system') return shell.openExternal(link);
-    // Gugu's browser: the link's own click, which opens it where that page opens its links.
-    return contents.mainFrame.executeJavaScript(viewerLinkScript(params, offset, 'click')).then(() => undefined, report);
-  }) : [];
-  // Only the host window's own previews answer the snapshot: an App page draws its file menu through showContextMenu.
-  const context = contents.hostWebContents ? null : await contents.mainFrame.executeJavaScript(viewerContextScript(params, randomUUID(), { text: params.selectionText }, Boolean(frame.parent))) as Context | null;
-  // @@@link-menu: a right-clicked link in a file or an App page is selected first, so the menu reads as being about it.
-  const selectLink = async () => {
-    const text = link && !params.selectionText ? await contents.mainFrame.executeJavaScript(viewerLinkScript(params, offset, 'select')) as string | null : null;
-    if (text && context) context.selection = { text };
-  };
-  if (!context) {
-    if (params.isEditable) await showEditableContextMenu(contents, params, position, report, labels);
-    else if (linkItems.length && contents.hostWebContents) { await selectLink(); showContentContextMenu(linkItems, position); }
+    return shell.openExternal(link);
+  }, { clickOpens: true }) : [];
+  // A link pressed in a file or an App page is the link: its rows only (Chrome, Finder), as in a message.
+  if (link && !params.isEditable && await contents.mainFrame.executeJavaScript(viewerLinkScript(params, offset)) as boolean) {
+    showContentContextMenu(linkItems, position);
     return;
   }
-  await selectLink();
+  // Only the host window's own previews answer the snapshot: an App page draws its file menu through showContextMenu.
+  const context = contents.hostWebContents ? null : await contents.mainFrame.executeJavaScript(viewerContextScript(params, randomUUID(), { text: params.selectionText }, Boolean(frame.parent))) as Context | null;
+  if (!context) {
+    if (params.isEditable) await showEditableContextMenu(contents, params, position, report, labels);
+    else if (linkItems.length && contents.hostWebContents) showContentContextMenu(linkItems, position);
+    return;
+  }
   const editing = params.isEditable ? await captureEditableContext(contents, frame, report) : null;
   if (params.isEditable && !editing) throw new Error('The editable file target is unavailable');
   const run = (action: FileViewerMenuAction | 'copy') => {
@@ -98,5 +99,5 @@ async function showFileViewerMenu(contents: WebContents, params: ContextMenuPara
     };
     return perform().catch(report);
   };
-  showContentContextMenu([...linkItems, ...(linkItems.length ? [{ type: 'separator' as const }] : []), ...fileViewerMenuItems(context, labels, run, editing?.editorHistory)], position, editing?.close);
+  showContentContextMenu(fileViewerMenuItems(context, labels, run, editing?.editorHistory), position, editing?.close);
 }

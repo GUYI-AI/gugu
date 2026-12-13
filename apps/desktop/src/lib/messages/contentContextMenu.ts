@@ -1,5 +1,6 @@
 import type { ContentContextMenu, ContentMenuItem } from '../../session/shared/content-context-menu'
 import type { MessageActionTarget } from '../../components/chat/messageActionItems'
+import type { MessageStickerSource } from '../../components/chat/sticker-library/messageStickerAction'
 
 export const RENDERER_CONTENT_MENU_OPEN = 'gugu:content-menu-open'
 export const RENDERER_MESSAGE_MENU_OPEN = 'gugu:message-menu-open'
@@ -27,6 +28,8 @@ export function finishRendererContentMenu(requestId: string, actionId?: string):
 
 /** A message menu asked for by the task timeline, drawn by the app's host with the chat's own MsgMoreMenu. */
 export type RendererMessageMenu = MessageActionTarget & { x: number; y: number; requestId: string
+  /** A picture the menu is about, for Save as sticker (`messageFileActions`). */
+  stickerSource?: MessageStickerSource
   /** The phone: lift this bubble as the chat's long-press menu does. */
   lift?: { bubble: HTMLElement; touchY: number; mine: boolean } }
 

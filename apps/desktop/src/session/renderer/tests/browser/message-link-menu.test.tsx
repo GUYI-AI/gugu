@@ -1,7 +1,7 @@
 /**
- * @@@link-menu: the rows a right-clicked link adds to a message's menu, as the menu draws them. A web link keeps its own
- * three; a file named by its path is opened, given to the default app and Finder (when it is on this computer) and its
- * path copied. Every row reaches the drawn menu: MsgMoreMenu hands its caller's actions on whole.
+ * @@@menu-target: a right-clicked link's menu, as the menu draws it — the link's rows only, never the message's or the
+ * words', and only what a click cannot do (its click opens it). A web link: the system browser, copy. A file named by its
+ * path: the default app and Finder (when it is on this computer), copy the path. MsgMoreMenu hands its actions on whole.
  */
 import { createRoot } from 'react-dom/client'
 import { afterEach, expect, it } from 'vitest'
@@ -18,12 +18,12 @@ let unmount: (() => void) | null = null
 afterEach(() => { unmount?.(); unmount = null })
 
 const noop = () => {}
-async function rows(link: Pick<MessageActionTarget, 'linkKind' | 'onOpenLink' | 'onOpenLinkSystem' | 'onOpenLinkWithApp' | 'onRevealLink' | 'onCopyLink'>) {
+async function rows(link: Pick<MessageActionTarget, 'linkKind' | 'onOpenLinkSystem' | 'onOpenLinkWithApp' | 'onRevealLink' | 'onCopyLink'>) {
   applyLocalePreference('en-US', false)
   const host = document.body.appendChild(document.createElement('div')), root = createRoot(host)
   root.render(<AuthContext.Provider value={{ user: { id: 'fixture-user', email: 'fixture@example.invalid', nickname: 'Fixture' }, loading: false, status: 'authenticated',
     updateUser() {}, async logout() { return { success: true } } }}>
-    <MsgMoreMenu x={30} y={30} content="See the clip" hasHoverBar isRetracted={false} onClose={noop} onReact={noop} onCopy={noop} {...link} />
+    <MsgMoreMenu x={30} y={30} content="See the clip" hasHoverBar isRetracted={false} onClose={noop} onReact={noop} about="link" onCopy={noop} onReply={noop} onForward={noop} onQuoteToComposer={noop} {...link} />
   </AuthContext.Provider>)
   unmount = () => { root.unmount(); host.remove() }
   await until('menu drawn', () => !!document.querySelector('[data-testid="message-action-copyLink"]'))
@@ -31,15 +31,14 @@ async function rows(link: Pick<MessageActionTarget, 'linkKind' | 'onOpenLink' | 
     .map(row => [row.dataset.testid!.slice('message-action-'.length), row.textContent?.trim() ?? '']))
 }
 
-it('a file on this computer: open, default app, Finder, copy path', async () => {
-  const drawn = await rows({ linkKind: 'path', onOpenLink: noop, onOpenLinkWithApp: noop, onRevealLink: noop, onCopyLink: noop })
-  expect(drawn).toMatchObject({ openLink: 'Open', openLinkWithApp: 'Open with default app', copyLink: 'Copy path' })
+it('a file on this computer: default app, Finder, copy path — nothing else', async () => {
+  const drawn = await rows({ linkKind: 'path', onOpenLinkWithApp: noop, onRevealLink: noop, onCopyLink: noop })
+  expect(Object.keys(drawn)).toEqual(['openLinkWithApp', 'revealLink', 'copyLink'])
+  expect(drawn).toMatchObject({ openLinkWithApp: 'Open with default app', copyLink: 'Copy path' })
   expect(drawn.revealLink).toMatch(/^Show in (Finder|File Explorer|File Manager)$/)
-  expect(drawn.openLinkSystem).toBeUndefined()
 })
 
-it('a web link keeps its three rows', async () => {
-  const drawn = await rows({ linkKind: 'web', onOpenLink: noop, onOpenLinkSystem: noop, onCopyLink: noop })
-  expect(drawn).toMatchObject({ openLink: 'Open in Gugu browser', openLinkSystem: 'Open in system browser', copyLink: 'Copy link' })
-  expect(drawn.revealLink).toBeUndefined()
+it('a web link: the system browser and copy — nothing else', async () => {
+  const drawn = await rows({ linkKind: 'web', onOpenLinkSystem: noop, onCopyLink: noop })
+  expect(drawn).toEqual({ openLinkSystem: 'Open in system browser', copyLink: 'Copy link' })
 })

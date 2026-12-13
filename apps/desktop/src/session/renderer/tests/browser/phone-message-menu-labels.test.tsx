@@ -47,7 +47,7 @@ it.each([[376, 1.25], [376, 1], [320, 1.25]])('at %ipx with the system font at %
   await until('settled', () => list.getAnimations({ subtree: true }).every(animation => animation.playState === 'finished'))
   const cells = [...list.querySelectorAll<HTMLElement>('[role="menuitem"]')]
   expect(cells.map(cell => cell.dataset.testid), 'seven cells and 更多').toEqual(
-    ['reply', 'copy', 'quoteToComposer', 'selectText', 'openLink', 'openLinkSystem', 'copyLink', 'more'].map(key => `message-action-${key}`))
+    ['reply', 'copy', 'quoteToComposer', 'selectText', 'openLinkSystem', 'copyLink', 'forward', 'more'].map(key => `message-action-${key}`))
   const cut = [...list.querySelectorAll<HTMLElement>('.gg-menu-item-label')]
     .filter(label => label.scrollWidth > label.clientWidth || label.scrollHeight > label.clientHeight).map(label => label.textContent)
   expect(cut, 'labels cut short').toEqual([])
@@ -60,7 +60,7 @@ it.each([[376, 1.25], [376, 1], [320, 1.25]])('at %ipx with the system font at %
   cells.at(-1)!.click()
   await until('more rows', () => !!list.querySelector('[data-testid="message-action-more-back"]'))
   expect([...list.querySelectorAll<HTMLElement>('[role="menuitem"]')].map(row => row.dataset.testid)).toEqual(
-    ['more-back', 'forward', 'openTopic', 'openFile', 'download', 'saveSticker', 'showInFolder', 'editMessage', 'forkTask', 'select', 'delete'].map(key => `message-action-${key}`))
+    ['more-back', 'openTopic', 'download', 'saveSticker', 'showInFolder', 'editMessage', 'forkTask', 'select', 'delete'].map(key => `message-action-${key}`))
 })
 
 // Review 12-12: a landscape phone (568×320) with 更多 opened put its last rows 47px below the screen. The list now stops
@@ -125,9 +125,9 @@ const noop = () => {}
 function EveryAction({ bubble, reactions = false }: { bubble: RefObject<HTMLDivElement | null>; reactions?: boolean }) {
   const { t } = useTranslation('messaging')
   const { top, more } = menuLayout(messageActionItems({
-    isRetracted: false, content: 'See https://example.com', hasSelection: false,
-    onReply: noop, onCopy: noop, onQuoteToComposer: noop, onSelectText: noop, onOpenLink: noop, onOpenLinkSystem: noop, onCopyLink: noop,
-    onForward: noop, onOpenTopic: noop, onOpenFile: noop, onDownload: noop, onSaveSticker: noop, onShowInFolder: noop, onEditMessage: noop,
+    isRetracted: false, content: 'See https://example.com',
+    onReply: noop, onCopy: noop, onQuoteToComposer: noop, onSelectText: noop, onOpenLinkSystem: noop, onCopyLink: noop,
+    onForward: noop, onOpenTopic: noop, onDownload: noop, onSaveSticker: noop, onShowInFolder: noop, onEditMessage: noop,
     onForkSession: noop, onSelect: noop, onDelete: noop,
   }, t))
   return <PhoneMessageMenu open bubble={bubble} touchY={80} mine={false} top={top} more={more} reactionsDisabled={!reactions} onReact={noop} onClose={noop} />

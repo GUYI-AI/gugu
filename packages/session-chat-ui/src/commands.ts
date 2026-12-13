@@ -263,7 +263,7 @@ export type ChatCommands = {
    * 默认是打开在侧边栏」)。不接 = 没有这枚下拉。
    */
   outputOpenMode?: (output: OpenedOutput) => string | null;
-  onOutputMenu?: (arg: { output: OpenedOutput; itemId: string; anchor: HTMLElement; fromFileChange?: boolean }) => void;
+  onOutputMenu?: (arg: { output: OpenedOutput; itemId: string; anchor: HTMLElement }) => void;
 
   /**
    * Called when the user clicks a Mermaid diagram block preview. `thumb`: the block's drawn `<svg>`, when drawn.

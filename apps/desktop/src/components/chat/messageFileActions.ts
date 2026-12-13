@@ -1,5 +1,4 @@
 import { useTranslation } from 'react-i18next'
-import { isDom } from '@shared/dom-realm'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { parseAttachmentContent, type AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
 import { isRenderableImage } from '@gugu/core/shared/imageMime.mjs'
@@ -9,17 +8,8 @@ import { canWriteImageToClipboard, writeImageBlobToClipboard } from '@/lib/image
 import { sentFileCopy } from '@/lib/sentFileCopies'
 import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
 import { useToast } from '../toastContext'
-import type { AttachmentMenu } from './messageActionItems'
+import type { MessageMenuAbout } from './messageActionItems'
 import { downloadSendFiles } from './messageAlbumDownload'
-
-/** What a press that opens a message's menu landed on: a link, and one of the message's files (its row's id). */
-export type MessagePress = { link: HTMLAnchorElement | null; file: string | null }
-export const NO_PRESS: MessagePress = { link: null, file: null }
-
-export function messagePressAt(target: EventTarget | null): MessagePress {
-  if (!isDom(target, 'Element')) return NO_PRESS
-  return { link: target.closest<HTMLAnchorElement>('a[href]'), file: target.closest<HTMLElement>('[data-message-file], [data-message-words]')?.dataset.messageFile ?? null }
-}
 
 async function originalImage(source: AttachmentSource): Promise<Blob> {
   if (source.kind === 'url') {
@@ -52,21 +42,22 @@ export function useMessageFileHandlers() {
   }
 }
 
-export function messageFileActions(rows: readonly MessageItem[], { press, hasWords, mobile, streaming, failed, close, copy }: {
-  press?: MessagePress; hasWords: boolean; mobile: boolean; streaming: boolean;
+export function messageFileActions(rows: readonly MessageItem[], { file, hasWords, mobile, streaming, failed, close, copy }: {
+  /** The file the menu is about (`messageMenuTarget`), by its row's id. */
+  file: string; hasWords: boolean; mobile: boolean; streaming: boolean;
   failed: (error: unknown) => void; close: () => void; copy: (read: () => Promise<Blob>) => void;
 }) {
-  // @@@message-menu-file - Download and Save as sticker belong to a file: only a press on one picture or file offers them,
-  // for that one. A press anywhere else, and the toolbar's menu, is the message's menu.
-  const first = rows.find(row => row.id === press?.file)
+  // @@@message-menu-file - Download, Copy and Save as sticker belong to a file: only a press on one picture or file offers
+  // them, for that one, the same in a chat and a task (its click opens it). A press anywhere else, and the toolbar's menu, is the message's.
+  const first = rows.find(row => row.id === file)
   const media = first ? parseAttachmentContent(first.content, first) : null
   if (!first || !media) return {}
   const image = isRenderableImage(media.fileName, media.mimeType)
   // On phones, only an image with no words needs the extra message actions.
-  const attachmentMenu: AttachmentMenu | undefined = image ? mobile && !hasWords ? 'image-only' : 'image' : mobile ? undefined : 'file'
+  const about: MessageMenuAbout = image ? mobile && !hasWords ? 'image-only' : 'image' : mobile ? 'message' : 'file'
   return {
-    attachmentMenu,
-    copyAttachment: attachmentMenu && image && media.source.kind !== 'gone' ? () => copy(() => originalImage(media.source)) : undefined,
+    about,
+    copyAttachment: image && media.source.kind !== 'gone' ? () => copy(() => originalImage(media.source)) : undefined,
     stickerSource: { message: first, media, streaming },
     onDownload: media.source.kind === 'gone' ? undefined : () => { void downloadSendFiles([first]).catch(failed); close() },
   }

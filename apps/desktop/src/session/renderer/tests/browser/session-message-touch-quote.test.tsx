@@ -218,7 +218,7 @@ it('offers the selection menu for selected text on the phone web build', async (
     text.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     expect(capture).toHaveBeenCalledOnce();
     const request = (capture.mock.calls[0][0] as CustomEvent<RendererMessageMenu>).detail;
-    expect(request.hasSelection).toBe(true);
+    expect(request.about).toBe('selection');
     // A phone's selection is copied only (its quote and comment come with the phone's own change).
     expect(request.onQuoteToComposer).toBeUndefined();
     expect(request.onCommentSelection).toBeUndefined();

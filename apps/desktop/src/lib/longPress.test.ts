@@ -1,0 +1,49 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { longPressGesture } from './longPress'
+
+// The one long press every row and message card binds (`useLongPress`, `bindMessageQuoteTouchMenu`).
+beforeEach(() => { vi.useFakeTimers() })
+afterEach(() => { vi.useRealTimers() })
+
+const touch = (x = 10, y = 20, target: EventTarget | null = document.body) => ({ pointerType: 'touch', pointerId: 7, clientX: x, clientY: y, target })
+
+it('fires once after a held 500 ms, where the finger went down', () => {
+  const open = vi.fn()
+  const gesture = longPressGesture(open)
+  gesture.down(touch())
+  vi.advanceTimersByTime(499)
+  expect(open).not.toHaveBeenCalled()
+  vi.advanceTimersByTime(1)
+  expect(open).toHaveBeenCalledWith({ x: 10, y: 20 })
+  expect(open).toHaveBeenCalledTimes(1)
+})
+
+it('is no long press for a mouse, a moved finger, or a target it does not start on', () => {
+  const open = vi.fn()
+  const gesture = longPressGesture(open, (target) => target !== document.body)
+  gesture.down({ ...touch(), pointerType: 'mouse' })
+  gesture.down(touch()) // body: refused by `starts`
+  vi.advanceTimersByTime(600)
+  const other = longPressGesture(open)
+  other.down(touch())
+  other.move({ clientX: 25, clientY: 20 })
+  vi.advanceTimersByTime(600)
+  expect(open).not.toHaveBeenCalled()
+})
+
+it("claims Android's own contextmenu for the hold it is timing, once, and drops the lift's click", () => {
+  const open = vi.fn()
+  const gesture = longPressGesture(open)
+  expect(gesture.claim()).toBe(false)
+  gesture.down(touch())
+  expect(gesture.claim()).toBe(true)
+  expect(open).toHaveBeenCalledTimes(1)
+  vi.advanceTimersByTime(600)
+  expect(gesture.claim()).toBe(true)
+  expect(open).toHaveBeenCalledTimes(1)
+  const lift = { changedTouches: [{ identifier: 1 }], targetTouches: [], preventDefault: vi.fn() } as unknown as TouchEvent
+  gesture.touchStart({ changedTouches: [{ identifier: 1 }] } as unknown as TouchEvent)
+  gesture.touchEnd(lift)
+  expect(lift.preventDefault).toHaveBeenCalled()
+})

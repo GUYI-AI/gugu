@@ -88,7 +88,7 @@ it('quotes a whole message with its folder file and leaves existing draft text t
   await mount(current, { canEdit: () => true, onEdit });
 
   const menu = contextMenu();
-  expect(menu).toMatchObject({ content: message.text, hasSelection: false, x: 12, y: 24 });
+  expect(menu).toMatchObject({ content: message.text, about: 'message', x: 12, y: 24 });
   menu.onQuoteToComposer?.();
   menu.onEditMessage?.();
 
@@ -112,7 +112,7 @@ it('quotes a desktop selection without attaching the rest of the message', async
   selection?.addRange(range);
 
   const menu = contextMenu();
-  expect(menu).toMatchObject({ content: 'Original', hasSelection: true });
+  expect(menu).toMatchObject({ content: 'Original', about: 'selection' });
   expect(menu.onCommentSelection).toBeTypeOf('function');
   menu.onQuoteToComposer?.();
 
@@ -153,7 +153,8 @@ it('offers Finder for a linked file only when its task runs on this computer', a
   machineRegistry.claimLocal(['project-here']);
   await mount(store('here'));
   const local = contextMenu(link('/Users/me/clip.mp4'));
-  expect(local).toMatchObject({ linkKind: 'path' });
+  // A link pressed is the link: its own rows only, not the words the press selected (@@@menu-target).
+  expect(local).toMatchObject({ about: 'link', linkKind: 'path' });
   expect(local.onOpenLinkSystem).toBeUndefined();
   local.onRevealLink?.();
   expect(revealPathWithFailureToast).toHaveBeenCalledWith('/Users/me/clip.mp4');
@@ -179,7 +180,7 @@ it('offers Finder for a linked file only when its task runs on this computer', a
   machineRegistry.register('device-elsewhere', ['project-elsewhere']);
   await mount(store('there', 'project-elsewhere'));
   const remote = contextMenu(link('/Users/me/clip.mp4'));
-  expect(remote).toMatchObject({ linkKind: 'path', onOpenLink: expect.any(Function), onCopyLink: expect.any(Function) });
+  expect(remote).toMatchObject({ about: 'link', linkKind: 'path', onCopyLink: expect.any(Function) });
   expect(remote.onRevealLink).toBeUndefined();
   expect(remote.onOpenLinkWithApp).toBeUndefined();
   machineRegistry.forgetMachine('device-elsewhere');

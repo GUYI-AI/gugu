@@ -5,20 +5,21 @@ import type { PromptEditorRef } from '@gugu/session-ui/react/components';
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels';
 import { readFileLinkLines } from '@gugu/core/shared/ui/fileLinkLines';
 import { showRendererContentMenu, showRendererMessageMenu } from '@/lib/contentContextMenu';
-import { openSentFile } from '@renderer/lib/chat/sent-message-open';
+import { messageFileActions, useMessageFileHandlers } from '@/components/chat/messageFileActions';
 import { rendererLogger } from '@/lib/log';
 import { platform } from '@/platform';
 import { notifyCopied } from '@/lib/copyFeedback';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import type { AcpChatStore } from './acp-chat-store';
-import { selectedMessageText, sessionMessageQuoteSource } from './session-message-quote';
+import { sessionMessageQuoteSource } from './session-message-quote';
 import { linkedFileAttachment, restoreSessionQuote, setSessionQuote } from './session-quote-draft';
 import { sessionForwardPieces } from './session-message-forward';
 import { openForward } from '@/components/chat/forwardToChats';
 import { bindMessageQuoteTouchMenu } from './message-quote-touch-menu';
 import { openCommentLine } from '../annotations/selection-line';
-import { messageLinkActions, selectLinkForMenu } from '@/components/chat/messageLink';
+import { messageLinkActions } from '@/components/chat/messageLink';
+import { dropPressSelection, messageMenuTarget, pressedSelection, type PressedSelection } from '@/components/chat/messageMenuTarget';
 import { sessionFilePlace } from '../stores/open-file-in-file-editor';
 import { isDom } from '@shared/dom-realm';
 
@@ -44,8 +45,9 @@ type TranscriptReader = { chatState: { transcript: { state: { committedTurns: re
 
 export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' | 'setDraftText'> & Partial<Pick<AcpChatStore, 'projectId'>> & TranscriptReader) | null | undefined, editor: MutableRefObject<PromptEditorRef | null>, actions: SessionMessageActions) {
   const { translate } = useSessionMessages();
-  const latest = useRef({ store, translate, actions });
-  latest.current = { store, translate, actions };
+  const fileHandlers = useMessageFileHandlers();
+  const latest = useRef({ store, translate, actions, fileHandlers });
+  latest.current = { store, translate, actions, fileHandlers };
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
@@ -65,42 +67,39 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
         toast({ title: translateCurrent('session.copyFailed'), tier: 'error' });
       });
     };
-    // A right press selects the word under it (macOS) before the menu event: only what was selected before it counts.
     const { root, itemId } = target;
     const menuRoot = target.menuRoot ?? root;
-    // Snapshot text and range before menu focus or row recycling can change them.
-    const capture = () => {
-      const selection = root.ownerDocument.getSelection();
-      return { selection: selectedMessageText(root, selection), at: selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : null };
-    };
-    let pressed: ReturnType<typeof capture> | null = null;
-    const press = (event: PointerEvent) => { if (event.button === 2) pressed = capture(); };
+    // The selection as a right press began (@@@menu-target), before menu focus or row recycling can change it.
+    let pressed: PressedSelection | null = null;
+    const press = (event: PointerEvent) => { if (event.button === 2) pressed = pressedSelection(root); };
     const editable = (message: ReturnType<Target['message']>, acts: SessionMessageActions) =>
       message.role === 'user' && !message.guguDelivery && acts.canEdit?.(itemId);
     const messageFiles = (message: ReturnType<Target['message']>, sessionId: string, clicked: Element | null, selection: string | undefined) => {
       const sentBody = clicked?.closest<HTMLElement>('[data-sent-message-body]');
       const sent = message.sentMessages;
       const carried = sent?.find(row => row.id === sentBody?.dataset.sentMessageBody) ?? (sent?.length === 1 ? sent[0] : undefined);
-      // The card already marks a gone attachment. Do not offer to open it.
-      const unavailable = sentBody?.querySelector('[data-attachment-unavailable]');
       const file = carried?.content_type === 'attachment' ? parseAttachmentContent(carried.content, carried.session_file
         ? { ...carried, session_file: { ...carried.session_file, session_id: sessionId } } : carried) : null;
       const quotedFiles = selection !== undefined ? [] : file ? [file] : readFileLinkLines(message.text).files.map(linkedFileAttachment);
-      return { carried, file, quotedFiles, unavailable };
+      return { carried, file, quotedFiles };
     };
     const open = (event: MouseEvent) => {
       const { store: current, actions: acts, translate: translateCurrent } = latest.current;
       if (!current) return;
       const clicked = isDom(event.target, 'Element') ? event.target : null;
-      const anchor = clicked?.closest<HTMLAnchorElement>('a[href]') ?? null;
-      // A link right-clicked with nothing selected before the press is selected first (@@@link-menu).
-      const before = !acts.phone && pressed?.selection === undefined && selectLinkForMenu(anchor) ? null : pressed;
+      const menu = messageMenuTarget(event.target, pressed ?? pressedSelection(root));
       pressed = null;
-      const { selection, at } = before ?? capture();
-      if (selection === null || (selection === undefined && clicked?.closest('input,textarea,[contenteditable]'))) return;
+      if (!menu || (menu.kind !== 'selection' && clicked?.closest('input,textarea,[contenteditable]'))) return;
+      const selection = menu.kind === 'selection' ? menu.text : undefined, at = menu.kind === 'selection' ? menu.at : null;
       const message = target.message();
       const text = selection ?? message.text;
-      const { carried, file, quotedFiles, unavailable } = messageFiles(message, current.sessionId, clicked, selection);
+      const { carried, file, quotedFiles } = messageFiles(message, current.sessionId, clicked, selection);
+      // A sent file's rows are a chat file's rows (`messageFileActions`): the same in a chat and a task (@@@message-menu-file).
+      const sent = (message.sentMessages ?? []).map(row => row.session_file ? { ...row, session_file: { ...row.session_file, session_id: current.sessionId } } : row);
+      const { about: fileAbout, copyAttachment, ...fileRows } = menu.kind === 'file' ? messageFileActions(sent, {
+        file: menu.file, hasWords: !!message.text.trim(), mobile: !!acts.phone, streaming: false, close: () => {}, ...latest.current.fileHandlers,
+      }) : {};
+      const about = menu.kind === 'file' ? fileAbout ?? 'message' : menu.kind;
       if (!text.trim() && !quotedFiles.length) return;
       const range = androidSelectionRange(root, selection !== undefined);
       // The range was let go after the press: the system keeps the event.
@@ -114,19 +113,19 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
         }).catch(error => log.error({ error }, 'Message copy menu failed'));
         return;
       }
-      if (before && selection === undefined) root.ownerDocument.getSelection()?.removeAllRanges();
+      dropPressSelection(root, menu);
       const present = () => {
         const usable = (act: () => void) => () => { if (alive.current && latest.current.store === current) act(); };
-        const commands = target.commands?.();
         const { activeTurnSnapshot, committedTurns } = current.chatState.transcript.state;
         const source = sessionMessageQuoteSource(message, current.sessionId);
         const sender = target.sender?.();
         const turns = activeTurnSnapshot ? [...committedTurns, activeTurnSnapshot] : committedTurns;
         const pieces = sessionForwardPieces({ itemId, message, text: message.text, sender: sender ?? null, carried, turns });
         showRendererMessageMenu({
-          x: event.clientX, y: event.clientY, isRetracted: false, content: text.trim() ? text : quotedFiles.at(0)?.fileName ?? '', hasSelection: selection !== undefined,
+          x: event.clientX, y: event.clientY, isRetracted: false, content: text.trim() ? text : quotedFiles.at(0)?.fileName ?? '', about,
           ...(acts.phone ? { lift: { bubble: menuRoot, touchY: event.clientY, mine: message.role === 'user' } } : {}),
-          onCopy: usable(() => copy(text)),
+          onCopy: about === 'image' || about === 'image-only' ? copyAttachment : usable(() => copy(text)),
+          ...fileRows,
           // Phone selections are copied only. Quotes need a durable source.
           ...(source && (selection === undefined || !acts.phone) ? { onQuoteToComposer: usable(() => {
             // The files linked after the words are the quote's files: the card shows them, so their lines go.
@@ -140,8 +139,7 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
               ...(source?.kind === 'session' ? { source } : {}),
               authorName: target.sender?.() ?? latest.current.translate(message.role === 'user' ? 'globalSearch.you' : 'globalSearch.agent'),
             })) } : {}),
-          ...messageLinkActions(anchor, () => current.projectId ? sessionFilePlace(current.projectId, current.sessionId) : null, copy, usable),
-          ...(file && carried && !unavailable ? { onOpenFile: usable(() => openSentFile(file, carried, commands)) } : {}),
+          ...messageLinkActions(menu.kind === 'link' ? menu.link : null, () => current.projectId ? sessionFilePlace(current.projectId, current.sessionId) : null, copy, usable),
           ...(editable(message, acts) ? { onEditMessage: usable(() => acts.onEdit?.(itemId)) } : {}),
           ...(acts.onForkSession ? { onForkSession: usable(acts.onForkSession) } : {}),
           ...(pieces ? { onForward: usable(() => openForward(pieces)) } : {}),
