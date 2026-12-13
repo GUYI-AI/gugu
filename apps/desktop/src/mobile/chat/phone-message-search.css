@@ -29,13 +29,14 @@
 }
 [data-phone-message-search] [data-global-search-scope='everywhere'] [data-search-close] {
   margin: 0;
-  padding: 0 8px;
+  padding: 0 12px;
   min-height: 44px;
-  font-size: var(--phone-label);
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
   font-weight: 500;
 }
 [data-phone-message-search] [data-global-search-scope='everywhere'] > [role='listbox'] {
-  padding: 8px 20px max(32px, env(safe-area-inset-bottom));
+  padding: 4px 20px max(32px, env(safe-area-inset-bottom));
   overflow-x: hidden;
 }
 [data-phone-message-search] [data-global-search-scope='everywhere'] .gg-section-label:has(+ [data-testid='global-search-quick']) {
@@ -56,6 +57,7 @@
   min-height: 52px;
   gap: 12px;
   padding: 8px 0;
+  font-weight: 500;
   font-size: var(--phone-name);
   line-height: var(--phone-name-line);
   color: var(--fg);

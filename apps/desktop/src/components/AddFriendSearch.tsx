@@ -175,12 +175,14 @@ export function AddFriendSearch({
   seed,
   autoFocus,
   showHeader,
+  phoneDirectory = false,
   onBack,
   mode = 'contact',
 }: {
   seed?: { query: string; token: number } | null
   autoFocus?: boolean
   showHeader?: boolean
+  phoneDirectory?: boolean
   onBack?: () => void
   // 「加人」与「加群」共用这一页,但**选哪一档发生在右上角那个加人按钮的菜单里**,
   // ❌ 页内不再放第二个开关(owner:「为什么不用这个按钮变多功能按钮」)。
@@ -324,23 +326,26 @@ export function AddFriendSearch({
   useReadShownProfiles(waiting.map((request) => request.receiver_id))
   const failure = submitted ? refreshFailure(found) : null
 
+  const myAccountActions = myQr ? <>
+    <span className={cn(captionClass, 'inline-flex items-center gap-2', phoneDirectory && 'gg-phone-add-contact-id')} data-testid="friend-search-my-id">
+      <span>{t('friendSearch.myGuguId')}</span><CopyValue value={String(me!.gugu_number)} message={t('common.copiedGuguNumber')} feedback="inline" />
+    </span>
+    <Button variant="ghost" size="sm" data-testid="friend-search-my-qr" onClick={() => setShowQr(true)}><QrCode size={15} aria-hidden />{t('friendSearch.showMyQr')}</Button>
+  </> : undefined
+
   let body: ReactNode
   if (!submitted) {
     body = (
       <div className="flex flex-col">
-        <div className="mt-10">
+        <div className={cn('mt-10', phoneDirectory && 'gg-phone-add-contact-empty')}>
           <PaneEmptyState
             art={<Illustration name="add-contact" className="w-[132px]" />}
             caption={t('friendSearch.emptyTitle')}
             hint={t('friendSearch.emptyHint')}
-            action={myQr ? <>
-              <span className={cn(captionClass, 'inline-flex items-center gap-2')} data-testid="friend-search-my-id">
-                {t('friendSearch.myGuguId')}<CopyValue value={String(me!.gugu_number)} message={t('common.copiedGuguNumber')} feedback="inline" />
-              </span>
-              <Button variant="ghost" size="sm" data-testid="friend-search-my-qr" onClick={() => setShowQr(true)}><QrCode size={15} aria-hidden />{t('friendSearch.showMyQr')}</Button>
-            </> : undefined}
+            action={phoneDirectory ? undefined : myAccountActions}
           />
         </div>
+        {phoneDirectory && myAccountActions ? <div className="gg-phone-add-contact-account">{myAccountActions}</div> : null}
         {waiting.length > 0 ? (
           <section className="mt-8" data-testid="friend-search-waiting">
             <SectionLabel>{t('friendSearch.waitingForReply', { count: waiting.length })}</SectionLabel>

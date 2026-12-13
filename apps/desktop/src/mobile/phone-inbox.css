@@ -116,6 +116,10 @@
 [data-phone-shell] .gg-phone-filters button:not([data-testid='phone-running-only'])::before { inset: 0 0 8px; }
 [data-phone-shell] .gg-phone-filters button[data-filter] { font-weight: 600; padding-inline-end: 8px; }
 [data-phone-shell] .gg-phone-filters button:not([data-testid='phone-running-only']) svg { width: 16px; height: 16px; }
+@media (min-width: 331px) {
+  [data-phone-shell] [data-phone-root-list='chats'] .gg-phone-filters { padding-block-end: 0; }
+  [data-phone-shell] [data-phone-root-list='chats'] .gg-phone-filters > button:not([data-testid='phone-running-only']) { min-height: 33px; }
+}
 [data-phone-shell] [data-phone-root-list='chats'] .gg-list-row[data-mobile] {
   min-height: 64px;
   padding: 8px 16px;
@@ -142,6 +146,10 @@
   color: var(--muted-fg);
   font-weight: 400;
 }
+[data-phone-shell] [data-phone-root-list='chats'] .gg-avatar-unread .gg-chip[data-shape='count'] {
+  font-size: var(--phone-meta);
+  line-height: var(--phone-meta-line);
+}
 [data-phone-shell] [data-notification-slot='toggle'] .gg-chip[data-shape='count'],
 [data-phone-shell] [data-phone-root-list='contacts'] .gg-chip[data-shape='count'] {
   min-width: 16px;
@@ -159,7 +167,7 @@
   top: 0;
   box-shadow: 0 0 0 1px var(--bg);
 }
-[data-phone-shell] [data-notification-slot='list'] > :first-child { padding: 0 12px; gap: 8px; }
+[data-phone-shell] [data-notification-slot='list'] > :first-child { padding: 2px 19px 8px; gap: 8px; }
 [data-phone-shell] [data-notification-slot='list'] > :first-child button {
   min-height: 44px;
   margin: 0;
@@ -176,8 +184,12 @@
   background: var(--card);
   box-shadow: var(--shadow-lift);
 }
+:root[data-phone-root] [data-testid='phone-plus-menu'] {
+  min-width: min(252px, calc(100vw - 16px));
+}
 :root[data-phone-root] [data-testid='phone-plus-menu'] [role='menuitem'] {
-  min-height: 48px;
+  min-height: 44px;
+  font-weight: 500;
   gap: 8px;
   padding-inline: 12px;
   border-radius: 16px;
@@ -191,4 +203,10 @@
 [data-phone-shell] [data-notification-original-list] [data-chat-row].gg-list-row > .gg-list-row-leading {
   width: 40px;
   height: 40px;
+}
+
+@media (hover: none) {
+  :root[data-phone-root] [data-testid='phone-plus-menu']:not([data-keyboard-menu]) [role='menuitem'][data-highlighted] {
+    background-color: transparent;
+  }
 }

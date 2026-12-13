@@ -114,8 +114,8 @@ it('shows the phone scanner permission sheet with a separate cancel and enable a
   await expect.element(page.getByTestId('camera-permission-sheet')).toBeVisible();
   await until('the camera sheet focuses the dialog frame', () => document.activeElement === sheet);
   const description = sheet.querySelector('.gg-camera-permission-header')!.nextElementSibling!;
-  expect(getComputedStyle(description).fontSize).toBe('15px');
-  expect(getComputedStyle(description).lineHeight).toBe('20px');
+  expect(getComputedStyle(description).fontSize).toBe('12px');
+  expect(getComputedStyle(description).lineHeight).toBe('16px');
   await capture('F03');
   await userEvent.keyboard('{Tab}');
   expect(document.activeElement).toBe(sheet.querySelector('.gg-camera-permission-header button'));

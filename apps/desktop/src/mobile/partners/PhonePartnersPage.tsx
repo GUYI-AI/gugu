@@ -133,7 +133,7 @@ export function PhonePartnersPage({
       case 'requests':
         return <NewFriendsPanel onOpenGroupChat={onOpenGroupChat} onBack={pop} focusGroups={top.focusGroups} />
       case 'add':
-        return <AddFriendSearch seed={top.seed} autoFocus showHeader onBack={pop} />
+        return <AddFriendSearch seed={top.seed} autoFocus showHeader phoneDirectory onBack={pop} />
       case 'friend': {
         const contact = contacts.find((item) => item.id === top.contactId) ?? sharedGroupAgents.find((item) => item.id === top.contactId) ?? null
         return (

@@ -160,8 +160,11 @@ it('opens the phone inbox menu and its group-create page, and retains row action
   await menu.getByTestId('plus-menu-create-group').click()
   const entry = page.getByTestId('create-group-modal')
   await expect.element(entry).toBeVisible()
-  ;(document.activeElement as HTMLElement | null)?.blur()
-  await waitForEntranceSettled(document.querySelector('[data-testid=create-group-modal]')!)
+  await expect.element(entry.getByTestId('member-picker')).toBeVisible()
+  await expect.element(entry.getByTestId('create-group-name')).not.toBeInTheDocument()
+  const groupDialog = document.querySelector('[data-testid=create-group-modal]')!
+  await waitForEntranceSettled(groupDialog)
+  await until('the direct group picker focuses the dialog frame', () => document.activeElement === groupDialog)
   await capture('F44')
   await userEvent.keyboard('{Escape}')
   await expect.element(entry).not.toBeInTheDocument()

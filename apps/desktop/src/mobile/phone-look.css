@@ -86,7 +86,7 @@
   [data-phone-shell] .gg-phone-nav-item { --hover: transparent; --press: transparent; }
 }
 [data-phone-shell] .gg-phone-nav-icon { display: flex; }
-[data-phone-shell] .gg-phone-nav-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-phone-shell] .gg-phone-nav-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transform: translateY(-5px); }
 [data-phone-shell] .gg-phone-nav-icon > svg { width: 24px; height: 24px; }
 [data-phone-shell] .gg-phone-nav-search {
   width: 44px;

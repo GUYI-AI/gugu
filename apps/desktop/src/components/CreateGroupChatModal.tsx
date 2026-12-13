@@ -17,11 +17,11 @@ import { Sheet } from './ui/Sheet'
 const NAME_SHEET = { desktopWidth: 'min(476px, 100%)', mobileFitContent: true } as const
 
 type Draft = { step: 'name' | 'members'; name: string; chatId: string; picked: readonly string[] | null }
-const freshDraft = (): Draft => ({ step: 'name', name: '', chatId: crypto.randomUUID(), picked: null })
+const freshDraft = (direct: boolean): Draft => ({ step: direct ? 'members' : 'name', name: '', chatId: crypto.randomUUID(), picked: null })
 
 // 新建群聊两步:先起群名(头像跟着名字变;群 id 这时就定了,建好的群就是这张脸),再用群里「添加成员」那个选择器拉人。
 // 可以创建只有自己的群,之后再加人;「‹」回去改群名,已勾的人还在。关掉重开从头来。
-export function CreateGroupChatSheet({ open, onClose, onClosed, onCreated, initialSelectedIds }: {
+export function CreateGroupChatSheet({ open, onClose, onClosed, onCreated, initialSelectedIds, phoneDirect = false }: {
   open: boolean
   onClose: () => void
   /** 退场放完之后(侧栏这时才打开建好的群)。 */
@@ -29,14 +29,17 @@ export function CreateGroupChatSheet({ open, onClose, onClosed, onCreated, initi
   onCreated: (chatId: string) => void
   /** 通讯录多选建群:选人那一步预先勾上。 */
   initialSelectedIds?: readonly string[]
+  /** The signed phone inbox flow starts at the member picker; other callers still name first. */
+  phoneDirect?: boolean
 }) {
   const { t } = useTranslation('contacts')
   const { createGroupChat } = useChatStore('createGroupChat')
   const { toast } = useToast()
   const mobile = useMobileShell()
-  const [draft, setDraft] = useState(freshDraft)
+  const direct = mobile && phoneDirect
+  const [draft, setDraft] = useState(() => freshDraft(direct))
   const [creating, setCreating] = useState(false)
-  const name = draft.name.trim()
+  const name = direct ? t('common.groupChat') : draft.name.trim()
 
   const create = async (ids: string[]) => {
     setCreating(true)
@@ -52,9 +55,9 @@ export function CreateGroupChatSheet({ open, onClose, onClosed, onCreated, initi
   }
   const next = () => { if (name) setDraft((d) => ({ ...d, step: 'members' })) }
 
-  const members = draft.step === 'members'
+  const members = direct || draft.step === 'members'
   return (
-    <Sheet open={open} onClose={onClose} onClosed={() => { setDraft(freshDraft()); onClosed?.() }}
+    <Sheet open={open} onClose={onClose} focusFrame={direct} onClosed={() => { setDraft(freshDraft(direct)); onClosed?.() }}
       {...(members ? MEMBER_PICKER_SHEET : NAME_SHEET)} testId="create-group-modal" ariaLabel={t('createGroup.title')}>
       {members ? (
         <MemberPicker
@@ -64,7 +67,8 @@ export function CreateGroupChatSheet({ open, onClose, onClosed, onCreated, initi
           busyLabel={t('createGroup.creating')}
           initialSelectedIds={draft.picked ?? initialSelectedIds}
           underlineMobileSources
-          onBack={(picked) => setDraft((d) => ({ ...d, step: 'name', picked }))}
+          phoneCreateGroup={direct}
+          onBack={direct ? onClose : (picked) => setDraft((d) => ({ ...d, step: 'name', picked }))}
           allowEmptySelection
           onConfirm={create}
           onClose={onClose}

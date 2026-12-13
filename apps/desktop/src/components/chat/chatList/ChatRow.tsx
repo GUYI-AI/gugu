@@ -152,7 +152,8 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
       {/* Context menu — portalled to body */}
       {menu.menuPos && (
         <ChatRowContextMenu
-          x={menu.menuPos.x}
+          // The signed phone row menu starts at the row's inset, not wherever the finger happened to land.
+          x={mobile ? 52 : menu.menuPos.x}
           y={menu.menuPos.y}
           chat={chat}
           onClose={menu.closeMenu}

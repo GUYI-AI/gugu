@@ -65,7 +65,7 @@ export function CameraPermissionSheet({ onClose }: { onClose: () => void }) {
           {t('shell.cameraPermission.title')}
           {mobile ? <IconButton aria-label={translate('dialog.close')} onClick={onClose}><X size={20} /></IconButton> : null}
         </div>
-        <div role={unreachable ? 'status' : undefined} style={mobile ? { ...DESCRIPTION_STYLE, lineHeight: 'var(--lh-body)' } : DESCRIPTION_STYLE}>
+        <div role={unreachable ? 'status' : undefined} className="gg-camera-permission-description" style={mobile ? { color: DESCRIPTION_STYLE.color } : DESCRIPTION_STYLE}>
           {t(unreachable ? 'shell.cameraPermission.unreachable' : 'shell.cameraPermission.description')}
         </div>
         <div className="gg-camera-permission-actions" style={ACTIONS_STYLE}>

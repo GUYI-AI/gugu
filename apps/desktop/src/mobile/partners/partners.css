@@ -190,3 +190,56 @@
   font-size: var(--phone-name);
   line-height: var(--phone-name-line);
 }
+
+[data-phone-shell] [data-partner-page] > div > .window-drag-region:has(> span > [data-slot='icon-button']) {
+  min-height: 52px;
+  padding: 4px 12px;
+  gap: 12px;
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+}
+[data-phone-shell] [data-partner-page] > div > .window-drag-region > span:has(> [data-slot='icon-button']) {
+  margin: 0;
+}
+[data-phone-shell] [data-partner-page] > div > .window-drag-region > span > [data-slot='icon-button'] {
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 50%;
+  background: var(--phone-glass);
+  box-shadow: var(--phone-glass-shadow);
+}
+[data-phone-shell] .gg-phone-add-contact-empty > div > :last-child {
+  font-size: var(--phone-label);
+  line-height: var(--phone-label-line);
+}
+[data-phone-shell] .gg-phone-add-contact-account {
+  display: grid;
+  margin-top: 24px;
+}
+[data-phone-shell] .gg-phone-add-contact-account > :is([data-testid='friend-search-my-id'], [data-testid='friend-search-my-qr']) {
+  min-height: 48px;
+  width: 100%;
+  justify-content: start;
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+  font-weight: 500;
+  color: var(--fg);
+  padding-inline: 4px;
+  gap: 16px;
+}
+[data-phone-shell] .gg-phone-add-contact-account .gg-phone-add-contact-id {
+  position: relative;
+  justify-content: space-between;
+  padding-inline: 36px 4px;
+}
+[data-phone-shell] .gg-phone-add-contact-account .gg-phone-add-contact-id > span:nth-child(2) {
+  color: var(--muted-fg);
+  font-size: var(--phone-label);
+  line-height: var(--phone-label-line);
+}
+[data-phone-shell] .gg-phone-add-contact-id button {
+  position: absolute;
+  inset-inline-start: 0;
+  border: 0 !important;
+  background: transparent !important;
+}

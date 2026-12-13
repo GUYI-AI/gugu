@@ -213,6 +213,7 @@ export function ChatListPanel({
     return subscribeShellChatActions(take)
   }, [inSidebar])
   const [showPlusMenu, setShowPlusMenu] = useState(false)
+  const [plusKeyboard, setPlusKeyboard] = useState(false)
   // A picked item opens a dialog that takes the focus: the closing menu ❌ hands it back to the 「+」 (Esc still does).
   const plusPicked = useRef(false)
   const [searchQuery, setSearchQuery] = useState('')
@@ -629,7 +630,7 @@ export function ChatListPanel({
         {showAddFriendModal ? <AddFriendContent onClose={() => setShowAddFriendModal(false)} /> : null}
       </Sheet>
 
-      <CreateGroupChatSheet open={showGroupModal === true} onClose={() => setShowGroupModal(false)} onCreated={setShowGroupModal}
+      <CreateGroupChatSheet phoneDirect={mobile} open={showGroupModal === true} onClose={() => setShowGroupModal(false)} onCreated={setShowGroupModal}
         onClosed={() => { if (typeof showGroupModal === 'string') { openCreatedGroup(showGroupModal); setShowGroupModal(false) } }} />
     </>
   )
@@ -653,7 +654,10 @@ export function ChatListPanel({
             <DropdownMenu.Root
               open={showPlusMenu}
               modal={false}
-              onOpenChange={(open) => { if (open) plusPicked.current = false; setShowPlusMenu(open) }}
+              onOpenChange={(open, details) => {
+                if (open) { plusPicked.current = false; setPlusKeyboard(details.event instanceof KeyboardEvent) }
+                setShowPlusMenu(open)
+              }}
             >
               <DropdownMenu.Trigger
                 data-testid={CHAT_LIST_PLUS_BUTTON_SELECTOR}
@@ -668,6 +672,8 @@ export function ChatListPanel({
               </DropdownMenu.Trigger>
               <DropdownMenu.Content
                 data-testid={mobile ? 'phone-plus-menu' : undefined}
+                data-keyboard-menu={mobile && plusKeyboard ? '' : undefined}
+                onKeyDownCapture={mobile ? () => setPlusKeyboard(true) : undefined}
                 aria-label={t('chatList.create')}
                 side="bottom"
                 align="end"

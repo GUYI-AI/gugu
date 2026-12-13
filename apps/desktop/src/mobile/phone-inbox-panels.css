@@ -9,6 +9,7 @@
   padding-inline: 12px;
   min-height: 48px;
   border-radius: 16px;
+  font-weight: 500;
   font-size: var(--phone-name);
   line-height: var(--phone-name-line);
 }
@@ -85,6 +86,10 @@
   justify-content: space-between;
   gap: 8px;
 }
+:root[data-phone-root] [data-testid='camera-permission-sheet'] .gg-camera-permission-description {
+  font-size: var(--phone-label);
+  line-height: var(--phone-label-line);
+}
 :root[data-phone-root] [data-testid='camera-permission-sheet'] .gg-camera-permission-actions {
   flex-direction: column;
 }
@@ -102,6 +107,8 @@
 :root[data-phone-root] [data-testid='camera-permission-sheet'] .gg-camera-permission-actions > button:last-child {
   border-radius: 100px;
   padding-inline: 20px;
+  font-size: var(--phone-label);
+  line-height: var(--phone-label-line);
 }
 
 :root[data-phone-root] [data-testid='group-join-confirm-dialog'] .gg-group-invite-sheet-header {
@@ -130,4 +137,15 @@
   margin: 8px auto 0;
   border-radius: 100px;
   background: var(--border);
+}
+
+:root[data-phone-root] [data-testid='create-group-modal'] [data-phone-direct-group] > :first-child {
+  gap: 12px;
+}
+:root[data-phone-root] [data-testid='create-group-modal'] [data-phone-direct-group] > :first-child > [data-slot='icon-button'] {
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 50%;
+  background: var(--phone-glass);
+  box-shadow: var(--phone-glass-shadow);
 }

@@ -7,11 +7,18 @@ import { clickElement, contact, createReactHarness, renderWithAppProviders, type
 
 vi.mock('../../../../apps/desktop/src/lib/chat', () => import('../../../support/contactsChatServiceTestDouble'))
 vi.mock('../../../../apps/desktop/src/hooks/useAgentDisplayStatus', () => import('../../../support/agentDisplayStatusTestDouble'))
+const mode = vi.hoisted(() => ({ mobile: false }))
+vi.mock('../../../../apps/desktop/src/hooks/useMobileShell', async (original) => ({
+  ...await original<typeof import('../../../../apps/desktop/src/hooks/useMobileShell')>(),
+  useMobileShell: () => mode.mobile,
+}))
+
 
 const id = '6f1c2b0e-5a4d-4c3b-8a29-1d0e9f8c7b6a'
 const providers = { auth: { id: 'owner-1' }, contacts: { contacts: [contact({ id: 'alice', display_name: 'Alice' })], groupChats: [] } }
 let h: ReturnType<typeof createReactHarness>
 beforeEach(() => {
+  mode.mobile = false
   h = createReactHarness()
   vi.spyOn(crypto, 'randomUUID').mockReturnValue(id)
 })
@@ -21,7 +28,7 @@ const alice = () => vi.waitFor(() => document.querySelector<HTMLElement>('[data-
 
 it('names the group first, keeps the picks across back, and creates a group of one under the id its face was drawn from', async () => {
   const create = vi.fn().mockResolvedValue(id), created = vi.fn()
-  await renderWithAppProviders(h, <CreateGroupChatSheet open onClose={vi.fn()} onCreated={created} />, { ...providers, chat: { chats: [], createGroupChat: create } })
+  await renderWithAppProviders(h, <CreateGroupChatSheet phoneDirect open onClose={vi.fn()} onCreated={created} />, { ...providers, chat: { chats: [], createGroupChat: create } })
   const name = () => q<HTMLInputElement>('create-group-name')
   expect(q('create-group-next').disabled).toBe(true)
   await typeInto(name(), '   ')
@@ -76,4 +83,20 @@ it('advances the guide only after the real create request succeeds, never on fai
     expect(announced).toHaveBeenCalledOnce()
     expect((announced.mock.calls[0][0] as CustomEvent).detail).toEqual({ chatId: id })
   } finally { window.removeEventListener(TOUR_GROUP_CREATED, announced) }
+})
+
+it('opens the phone inbox picker without a name step and creates a group with the localized default', async () => {
+  mode.mobile = true
+  const create = vi.fn().mockResolvedValue(id), created = vi.fn(), close = vi.fn()
+  await renderWithAppProviders(h, <CreateGroupChatSheet phoneDirect open onClose={close} onCreated={created} />, {
+    ...providers, chat: { chats: [], createGroupChat: create },
+  })
+  expect(document.querySelector('[data-testid="create-group-name"]')).toBeNull()
+  expect(q('member-picker').hasAttribute('data-phone-direct-group')).toBe(true)
+  await clickElement(q('member-picker-back'))
+  expect(close).toHaveBeenCalledTimes(1)
+  expect(create).not.toHaveBeenCalled()
+  await clickElement(document.querySelector<HTMLButtonElement>('[data-picker-confirm]')!)
+  expect(create).toHaveBeenCalledExactlyOnceWith('群聊', [], null, id)
+  expect(created).toHaveBeenCalledExactlyOnceWith(id)
 })
