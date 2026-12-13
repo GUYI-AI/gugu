@@ -4,17 +4,19 @@
 import { LEGACY_VERSION_RETRY_RPC, VERSION_ACTIVITY_RPC, VERSION_RETRY_RPC, VERSION_RESTART_RPC } from '@gugu/core/cloud/serverMachineHealth'
 import { callDeviceRpc } from '../deviceRpc'
 
+const VERSION_RPC_TIMEOUT_MS = 15_000
+
 /** An unavailable or older host leaves the confirmation uncounted. */
 export async function readServerVersionSwitchBusyAgents(deviceId: string): Promise<number | undefined> {
   try {
-    const reply = await callDeviceRpc<{ busyAgents?: unknown }>(deviceId, VERSION_ACTIVITY_RPC, {}, { timeoutMs: 15_000 })
+    const reply = await callDeviceRpc<{ busyAgents?: unknown }>(deviceId, VERSION_ACTIVITY_RPC, {}, { timeoutMs: VERSION_RPC_TIMEOUT_MS })
     const count = reply.result?.busyAgents
     return !reply.error && typeof count === 'number' && Number.isSafeInteger(count) && count >= 0 ? count : undefined
   } catch { return undefined }
 }
 
 export async function retryServerVersionMatch(deviceId: string): Promise<boolean> {
-  const reply = await callDeviceRpc<{ requested?: boolean }>(deviceId, VERSION_RETRY_RPC, {}, { timeoutMs: 15_000 })
+  const reply = await callDeviceRpc<{ requested?: boolean }>(deviceId, VERSION_RETRY_RPC, {}, { timeoutMs: VERSION_RPC_TIMEOUT_MS })
   if (reply.error) throw new Error(reply.error.message)
   return reply.result?.requested === true
 }
@@ -25,7 +27,7 @@ export type VersionRestartResult = { requested: boolean }
 export async function restartServerVersionNow(deviceId: string, version: string, supportsConfirmedRestart: boolean): Promise<VersionRestartResult> {
   const reply = await callDeviceRpc<VersionRestartResult>(deviceId,
     supportsConfirmedRestart ? VERSION_RESTART_RPC : LEGACY_VERSION_RETRY_RPC,
-    supportsConfirmedRestart ? { version, confirmed: true } : {}, { timeoutMs: 15_000 })
+    supportsConfirmedRestart ? { version, confirmed: true } : {}, { timeoutMs: VERSION_RPC_TIMEOUT_MS })
   if (reply.error) throw new Error(reply.error.message)
   return { requested: reply.result?.requested === true }
 }

@@ -10,6 +10,8 @@ import { useConversationSessionSummary } from './useConversationSessionSummary'
 import { rendererLogger } from '@/lib/log'
 import { useOwnerNotificationRead } from './useOwnerNotificationRead'
 
+const UNREAD_PLACEMENT_RETRY_MS = 500
+
 /** Desktop and phone share one journal; explicit owner notifications also acknowledge the opening snapshot. */
 export function useNativeConversationRead(deviceId: string | null, sessionId: string | undefined, shown: boolean, turns: () => readonly TranscriptTurn[]) {
   const summary = useConversationSessionSummary(sessionId, deviceId, (summary) => summary && {
@@ -50,7 +52,7 @@ export function useNativeConversationRead(deviceId: string | null, sessionId: st
   // Opening retries until the target renders, from either source, and with or without a native journal on the host.
   useEffect(() => {
     if (!shown || !sessionId) return
-    const timer = setInterval(place, 500)
+    const timer = setInterval(place, UNREAD_PLACEMENT_RETRY_MS)
     return () => clearInterval(timer)
   }, [place, shown, sessionId])
   const { nativeInputVersion, nativeUnreadKeys, nativeUnreadAliases } = summary ?? {}
