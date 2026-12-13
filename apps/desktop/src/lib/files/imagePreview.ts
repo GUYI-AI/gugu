@@ -42,7 +42,7 @@ export function imageSize(file: Blob): Promise<ImageSize | undefined> {
 
 async function decodedSize(file: Blob): Promise<ImageSize | undefined> {
   // createImageBitmap decodes no SVG: its size is the one its markup states.
-  if (file.type === 'image/svg+xml') return svgPixelSize(new Uint8Array(await file.slice(0, 65536).arrayBuffer())) ?? undefined
+  if (file.type === 'image/svg+xml') return svgPixelSize(new Uint8Array(await file.slice(0, 4096).arrayBuffer())) ?? undefined
   let bitmap: ImageBitmap
   try { bitmap = await createImageBitmap(file) } catch { return undefined }
   try { return { width: bitmap.width, height: bitmap.height } } finally { bitmap.close() }

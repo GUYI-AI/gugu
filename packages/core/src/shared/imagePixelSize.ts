@@ -74,7 +74,7 @@ function exifOrientation(b: Uint8Array, view: DataView, at: number, end: number)
  * 0×0, so its message must carry this. Null: neither says.
  */
 export function svgPixelSize(b: Uint8Array): PixelSize | null {
-  const root = /<svg\b[^>]*>/i.exec(new TextDecoder().decode(b.subarray(0, 65536)))?.[0] ?? ''
+  const root = /<svg\b[^>]*>/i.exec(new TextDecoder().decode(b.subarray(0, 4096)))?.[0] ?? ''
   const attribute = (name: string) => new RegExp(`\\s${name}\\s*=\\s*(["'])(.*?)\\1`).exec(root)?.[2]?.trim() ?? ''
   const length = (name: string) => { const value = attribute(name); return /^(\d*\.)?\d+(px)?$/.test(value) ? parseFloat(value) : undefined }
   const [boxWidth = 0, boxHeight = 0] = attribute('viewBox').split(/[\s,]+/).map(Number).slice(2)
@@ -83,5 +83,10 @@ export function svgPixelSize(b: Uint8Array): PixelSize | null {
   if (ratio && width === undefined && height === undefined) [width, height] = [boxWidth, boxHeight]
   else if (ratio && width !== undefined && height === undefined) height = width / ratio
   else if (ratio && width === undefined && height !== undefined) width = height * ratio
-  return width && height ? size(Math.max(1, Math.round(width)), Math.max(1, Math.round(height))) : null
+  if (!width || !height) return null
+  // Any size is valid SVG (1e12 too): scaled to SVG_MAX_SIDE on its long edge, its shape kept. The attachments service
+  // reads the same first 4 KiB by the same rule (gugu-supabase blob-sniff svgSize), so sender and record agree.
+  const scale = Math.min(1, SVG_MAX_SIDE / Math.max(width, height))
+  return size(Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)))
 }
+const SVG_MAX_SIDE = 16384

@@ -68,5 +68,11 @@ describe('svgPixelSize', () => {
     expect(svgPixelSize(svg(''))).toBeNull()
     expect(svgPixelSize(svg('width="2em" height="1em"'))).toBeNull()
     expect(svgPixelSize(new TextEncoder().encode('not a picture'))).toBeNull()
+    expect(svgPixelSize(svg('width="0" height="10"'))).toBeNull()
+    expect(svgPixelSize(svg('viewBox="0 0 -400 200"'))).toBeNull()
+  })
+
+  it('keeps a huge size\'s shape at a size a record holds', () => {
+    expect(svgPixelSize(svg('viewBox="0 0 99999999999 49999999999.5"'))).toEqual({ width: 16384, height: 8192 })
   })
 })
