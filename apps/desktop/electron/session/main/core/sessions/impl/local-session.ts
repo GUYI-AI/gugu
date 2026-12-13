@@ -1385,7 +1385,6 @@ export class LocalSessionProvider implements SessionProvider {
           sessionId: session.id,
           providerId: session.providerId,
           waitUntilReady: () => admission.waitUntilReady(),
-          isTurnInFlight: () => admission.isTurnInFlight(),
           sendMessage: (message, beforeAdmission) => this.sendMessage(session, {
             id: message.id,
             text: message.text,

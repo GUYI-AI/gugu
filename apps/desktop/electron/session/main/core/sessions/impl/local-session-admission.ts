@@ -1,13 +1,12 @@
 import { agentHookService } from '@main/core/agent-hooks/agent-hook-service';
-import { agentStatusWriter } from '@main/core/agent-status/agent-status-writer';
 
 /**
- * One spawn's native session acknowledgment, plus the turn activity that spawn reports afterwards.
+ * One spawn's native session acknowledgment, plus whether that spawn's engine has taken input.
  *
- * Both facts are read from their only writers: `agent:session` (hook service) is the provider's own
- * "my native session exists" edge, and `agent:status` (status writer) is the reading already written.
- * This class re-derives neither. The hook service's `start` edge from this spawn is the third: its engine
- * has taken input, so its terminal is past startup.
+ * Both are edges the hook service hands over: `agent:session` is the provider's own "my native session
+ * exists", and a `start` from this spawn means its engine began a turn, so it has taken input. That holds
+ * for a first turn given on the command line too, where the session was born `working` and the status
+ * reading never changes (so `agent:status` publishes nothing for it).
  *
  * Everything is keyed on `sourceId`, the hook credentials this spawn was started with. A ptyId and a
  * conversationId are both stable across respawns, so they cannot tell a retired generation's late
@@ -18,9 +17,7 @@ export class LocalSessionAdmission {
   private state: 'pending' | 'ready' | Error = 'pending';
   private readonly waiters = new Set<{ resolve(): void; reject(error: Error): void }>();
   private readonly stopListening: () => void;
-  private readonly stopActivity: () => void;
   private readonly stopInput: () => void;
-  private turnInFlight = false;
   private inputTaken = false;
 
   /**
@@ -32,15 +29,6 @@ export class LocalSessionAdmission {
     sourceId: string,
     expectedNativeSessionId?: string | null,
   ) {
-    this.stopActivity = agentStatusWriter.on('agent:status', (event) => {
-      if (event.sourceId !== sourceId) return;
-      // Only `working`. Per spec hook-status-derivation `needs_user` means the agent has really
-      // stopped and is waiting for a person, and the gate's question is whether reopening would
-      // destroy provider work in flight — a prompt waiting on a human is not that. It also has no
-      // bound: counting it would defer a credential rotation until someone answers, while messages
-      // keep being accepted into a session whose lease is already dead.
-      this.turnInFlight = event.reading.status === 'working';
-    });
     this.stopInput = agentHookService.on('agent:event', (event) => {
       if (event.sourceId !== sourceId || event.type !== 'start' || event.payload.origin === 'subagent') return;
       this.inputTaken = true;
@@ -71,11 +59,6 @@ export class LocalSessionAdmission {
     return this.inputTaken;
   }
 
-  /** True while this spawn's own agent is mid-turn; false once it reported a terminal status. */
-  isTurnInFlight(): boolean {
-    return this.turnInFlight;
-  }
-
   waitUntilReady(): Promise<void> {
     if (this.state instanceof Error) return Promise.reject(this.state);
     if (this.state === 'ready') return Promise.resolve();
@@ -90,22 +73,13 @@ export class LocalSessionAdmission {
     });
   }
 
-  /**
-   * This spawn's process is gone. Its turn cannot still be running, and nothing it posts afterwards
-   * belongs to whatever replaces it.
-   */
+  /** This spawn's process is gone: nothing it posts afterwards belongs to whatever replaces it. */
   dispose(error = new Error(`Local session ${this.sessionId} exited before recovery admission`)): void {
-    this.stopActivity();
     this.stopInput();
-    this.turnInFlight = false;
     this.failAdmission(error);
   }
 
-  /**
-   * The admission itself failed while the process is still running. Turn activity keeps being
-   * tracked: reporting a live agent as idle is the one answer that lets the gate reopen on top of
-   * a running turn.
-   */
+  /** The admission itself failed (its process may still run): its waiters hear why. */
   private failAdmission(error: Error): void {
     this.stopListening();
     this.state = error;
