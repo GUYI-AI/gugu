@@ -1,4 +1,4 @@
-import { act, createRef } from 'react'
+import { createRef } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { ChatAreaPanel } from '@/components/ChatAreaPanel'
@@ -7,12 +7,12 @@ import { LocalizationProvider, getLocaleSnapshot, setLocalePreference } from '@/
 import { PhoneChatPage, type PhoneChatPageHandle } from '@/mobile/PhoneChatPage'
 import { PhoneViewportShell } from '@/mobile/PhoneViewportShell'
 import { ThemeProvider } from '@/store/theme'
-import { readDevicePreferences, writeDevicePreferences } from '@/lib/devicePreferences'
 import { readThemePreference, writeThemePreference } from '@renderer/lib/theme/host-theme'
 import { chat, createReactHarness, displayIdentity, message, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { chatWindowStub } from '../../../../../../../tests/support/chatWindowStub'
 import type { ConversationSnapshot } from '@/store/chatWindowCache'
 import { until } from '../../../../../../../tests/support/awaitCondition'
+import { bindMembers } from '../../../../../../../tests/support/rosterCells'
 import '@gugu/session-ui/styles/global'
 import '@gugu/session-ui/theme/theme.css'
 import '@gugu/session-ui/theme/semantic.css'
@@ -37,9 +37,12 @@ const capture = import.meta.env.VITE_MOBILE_READ_TICK_CAPTURE
 type SenderCase = { locale: 'en-US' | 'zh-CN'; names: readonly string[] }
 const words = '试样已经放到工作台上，明天上午一起检查颜色和尺寸。标签纸装在蓝色信封里，核对完请留言。'
 let harness: ReturnType<typeof createReactHarness> | undefined
+let unbindRoster: (() => void) | undefined
 
 afterEach(() => {
   harness?.cleanup()
+  unbindRoster?.()
+  unbindRoster = undefined
   document.documentElement.removeAttribute('data-phone-root')
   setLocalePreference(originalLocale)
   writeThemePreference(originalTheme)
@@ -50,7 +53,8 @@ async function mount(theme: 'light' | 'dark', width: number, longText = words.re
   writeThemePreference(theme)
   setLocalePreference(senders?.locale ?? 'zh-CN')
   harness = createReactHarness()
-  const active = chat({ id: 'receipt-layout', kind: 'group', name: '样品协调', member_user_ids: ['user-1', 'qa-reader'] })
+  const active = chat({ id: 'receipt-layout', kind: 'group', name: '样品协调' })
+  const members = ['user-1', 'qa-reader']
   const state = chatWindowStub()
   const snapshots = new WeakMap<ConversationSnapshot, ConversationSnapshot>()
   const conversations: typeof state.conversations = {
@@ -72,7 +76,9 @@ async function mount(theme: 'light' | 'dark', width: number, longText = words.re
       created_at: `2026-11-21T07:5${i}:00Z`,
     }) }
   })
-  active.member_user_ids!.push(...extra.map(row => row.id))
+  members.push(...extra.map(row => row.id))
+  // Who sits in the group comes from its roster cell (@@@roster-cell).
+  unbindRoster = bindMembers('user-1', { [active.id]: members })
   state.write(active.id, () => [
     ...extra.map(row => row.message),
     message({ id: 'incoming', chat_id: active.id, seq: 10, sender_user_id: 'qa-reader', content: '资料收到了，谢谢。', created_at: '2026-11-21T08:00:00Z' }),
@@ -154,24 +160,13 @@ it.each([
   expect(longMark.contains(document.elementFromPoint(longInk.left + 1, longInk.y + longInk.height / 2))).toBe(true)
 })
 
-it('keeps the signed Standard padding and honors Compact and Loose density in the real mobile group', async () => {
-  const original = readDevicePreferences().messageDensity
-  writeDevicePreferences({ messageDensity: 'standard' })
-  try {
-    const host = await mount('light', 390)
-    const row = host.querySelector('[data-msg-id="long-outgoing"]')!
-    const bubble = row.querySelector('[data-message-bubble]')!
-    for (const [messageDensity, padding, gap] of [
-      ['standard', '6px 10px', '0px'], ['loose', '10px 14px', '4px'],
-      ['compact', '2px 6px', '0px'], ['standard', '6px 10px', '0px'],
-    ] as const) {
-      await act(async () => writeDevicePreferences({ messageDensity }))
-      await until(`${messageDensity} bubble and row density`, () => getComputedStyle(bubble).padding === padding && getComputedStyle(row).paddingBottom === gap)
-      expect(getComputedStyle(bubble).fontSize).toBe('15px')
-    }
-  } finally {
-    await act(async () => writeDevicePreferences({ messageDensity: original }))
-  }
+it('keeps the signed bubble padding in the real mobile group', async () => {
+  const host = await mount('light', 390)
+  const row = host.querySelector('[data-msg-id="long-outgoing"]')!
+  const bubble = row.querySelector('[data-message-bubble]')!
+  expect(getComputedStyle(bubble).padding).toBe('6px 10px')
+  expect(getComputedStyle(row).paddingBottom).toBe('0px')
+  expect(getComputedStyle(bubble).fontSize).toBe('15px')
 })
 
 function renderedTextLines(body: Element) {

@@ -17,8 +17,6 @@ const fakePayload: AgentPresencePayload = {
   recentActions: [],
   lastActionAt: null,
   lastInteractedAt: null,
-  windowTitle: null,
-  pid: null,
   deviceId: null,
   deviceStatus: 'online',
   hostRuntimeCapability: null,
@@ -61,7 +59,6 @@ const fakePresence = {
   error: null,
   source: 'snapshot' as const,
   lastUpdatedAt: 0,
-  lastSnapshotAt: 0,
 }
 
 const statusOverrides = new Map<string, AgentDisplayStatus>()

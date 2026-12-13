@@ -157,7 +157,7 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
   function renderContent() {
     // Short local reads can finish before a loading label is useful. Keep the content area quiet until the reader exposes progress.
     if (loading) return loadingQuiet ? quietPreview : <div style={statusStyle} data-testid="message-file-preview-loading">
-      {loadingLabel ?? t('chatArea.filePreview.loading')}{loadingFraction !== undefined ? <progress className="gg-progress" value={loadingFraction} max={1} /> : null}
+      {loadingLabel ?? t('chatArea.filePreview.loading')}{loadingFraction !== undefined ? <progress className="gg-progress" aria-label={loadingLabel ?? t('chatArea.filePreview.loading')} value={loadingFraction} max={1} /> : null}
     </div>
     const unreadable = unreadableAction ? <div>{unreadableAction}</div> : null
     // Offer a manual read again only after automatic recovery is exhausted.
@@ -204,14 +204,14 @@ function usePreviewSelection(selectionRoot: RefObject<HTMLDivElement | null>, { 
   const owner = useAuth().user?.id, read = useChatStoreReader()
   const [words, setWords] = useState('')
   const chats = useChatsWhile(!!owner && (visible || !!words))
-  const names = useChatStoreSelect(value => chats.length ? value.identitiesById : null)
+  const peers = useChatStoreSelect(({ identitiesById, profilesById }) => chats.length ? { identitiesById, profilesById } : null)
   const { t } = useTranslation('messaging')
-  const allowed = (chat: ChatItem, names = read().identitiesById) => {
-    const peer = names[chat.peer_user_id ?? ''], retired = retiredAssistant.peek()
-    return chat.kind === 'dm' && chat.status === 'active' && isOwnedAgent(peer, owner) && !isArchivedOwnedAgent(peer, owner)
+  const allowed = (chat: ChatItem, { identitiesById, profilesById }: NonNullable<typeof peers> = read()) => {
+    const id = chat.peer_user_id ?? '', peer = identitiesById[id], retired = retiredAssistant.peek()
+    return chat.kind === 'dm' && chat.status === 'active' && isOwnedAgent(peer, owner) && !isArchivedOwnedAgent(peer, profilesById[id], owner)
       && !(retired.state === 'value' && retired.value.agentId === chat.peer_user_id)
   }
-  const agents = names ? chats.filter(chat => allowed(chat, names)) : []
+  const agents = peers ? chats.filter(chat => allowed(chat, peers)) : []
   const dialog = words && <ForwardMessageDialog singleTitle={label} preview={words} topRow={false} sourceChatId="" chats={agents}
     onClose={() => setWords('')} onForward={async ([id], note) => {
       const latest = read().chats.find(chat => chat.id === id && chat.peer_user_id === agents.find(agent => agent.id === id)?.peer_user_id)

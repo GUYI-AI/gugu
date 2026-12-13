@@ -947,6 +947,23 @@ async function memberRowsOfMyChat(chatId, deps) {
   }
   return rows
 }
+/** Only an existing group/topic shared by the caller and its owner can receive a private approval. */
+export async function appApprovalChatOf(context, destination, injected = {}) {
+  const chatId = await resolveChatIdOf(context, destination, injected)
+  const deps = createDeps(context, injected)
+  const [kind, members] = await Promise.all([chatKindOf(deps, chatId), memberRowsOfMyChat(chatId, deps)])
+  const here = new Set(members.map(member => member.user_id))
+  if ((kind !== 'group' && kind !== 'topic') || !here.has(context.agentId) || !here.has(context.expectedOwnerUserId)) {
+    throw new Error('app_install: approval_chat_id needs a group or topic that you and your owner have joined')
+  }
+  return {
+    chatId,
+    post: (id, content) => postCommandMessageRow(deps, buildMessageRow(context, {
+      id, chatId, content, contentType: 'card', isWhisper: true, toUserIds: [context.expectedOwnerUserId],
+    })),
+  }
+}
+
 /**
  * F15 app_install / app_pack { chat_id }: the packed .guguext goes into that group as an App card in
  * the same call — message_send's own file path (group rules, size, the attachment message), sent as this agent.

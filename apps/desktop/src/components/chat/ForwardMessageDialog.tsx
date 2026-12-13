@@ -11,7 +11,8 @@ import { chatDisplayName, createOptimisticDmChat } from '@gugu/core/shared/ui/ch
 import { ForwardMany } from './ForwardMany'
 import { ChatPickSheet } from './ChatPickSheet'
 import { useChatStore } from '../../store/chatContext'
-import { useContactList } from '../../store/contactsContext'
+import { useReadContacts } from '../../hooks/useReadContacts'
+import { useContactsStore, type ContactsLoadStatus } from '../../store/contactsContext'
 import { useAuth } from '../../store/auth'
 import { useNativeAgentChats } from '../../hooks/useNativeAgentChats'
 import { useMobileShell } from '../../hooks/useMobileShell'
@@ -26,6 +27,7 @@ import { InRequestWindow } from '../InRequestWindow'
 import type { ForwardNote } from './forwardToChats'
 import { useResolveTargets } from './useResolveTargets'
 import { useRetiredAssistantId } from '../../lib/retiredAssistant'
+import { AwaitingNetwork } from '@/components/connection/LinkDown'
 
 interface ForwardMessageDialogProps {
   // @@@multi-select (#988) - one or many messages to forward. Single-forward passes [msg];
@@ -40,6 +42,8 @@ interface ForwardMessageDialogProps {
   chats: readonly ChatItem[]
   /** Friends and own agents: those with no conversation in the list are offered under 「联系人」. */
   contacts?: readonly ContactUser[]
+  /** Until the contacts are read, a search that finds nobody has not looked at them. */
+  contactsStatus?: ContactsLoadStatus
   ownerId?: string
   /** Source chat — excluded from the target list. */
   sourceChatId: string
@@ -52,12 +56,12 @@ interface ForwardMessageDialogProps {
 }
 
 /** Pick recipients, then confirm the content and note. The note enables mentions for a single chat. */
-export function ForwardMessageDialog({ messages = [], preview: subject, topRow, singleTitle, chats, contacts = [], ownerId, sourceChatId, onForward, onClose }: ForwardMessageDialogProps) {
+export function ForwardMessageDialog({ messages = [], preview: subject, topRow, singleTitle, chats, contacts = [], contactsStatus = 'ready', ownerId, sourceChatId, onForward, onClose }: ForwardMessageDialogProps) {
   const { t } = useTranslation('messaging')
   const { t: contactLabel } = useTranslation('contacts')
   const { translate } = useSessionMessages()
   const mobile = useMobileShell()
-  const store = useChatStore('identitiesById')
+  const { profilesById, ...store } = useChatStore('identitiesById', 'profilesById')
   const identitiesById: Parameters<typeof chatAvatar>[2] = store.identitiesById
   const [several, setSeveral] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
@@ -97,12 +101,12 @@ export function ForwardMessageDialog({ messages = [], preview: subject, topRow, 
   // 「当前群」: the group the words come from, or the one their topic belongs to.
   const here = source?.kind === 'topic' ? chats.find((chat) => chat.id === source.source_chat_id) : source?.kind === 'group' ? source : undefined
   const conversations = useOrderAtOpen(useMemo(
-    () => sendableConversations(chats, { ownerId, sourceChatId, empty: !!singleTitle || typed, displayName: forwardTargetName, identitiesById, retiredAssistantId }),
-    [chats, ownerId, sourceChatId, singleTitle, typed, forwardTargetName, identitiesById, retiredAssistantId],
+    () => sendableConversations(chats, { ownerId, sourceChatId, empty: !!singleTitle || typed, displayName: forwardTargetName, identitiesById, profilesById, retiredAssistantId }),
+    [chats, ownerId, sourceChatId, singleTitle, typed, forwardTargetName, identitiesById, profilesById, retiredAssistantId],
   ))
   // The source's peer is no one to forward to: their private chat is where the words come from.
-  const people = useMemo(() => sendablePeople(contacts.filter((contact) => source?.kind !== 'dm' || contact.id !== source.peer_user_id), { ownerId, retiredAssistantId }),
-    [contacts, source, ownerId, retiredAssistantId])
+  const people = useMemo(() => sendablePeople(contacts.filter((contact) => source?.kind !== 'dm' || contact.id !== source.peer_user_id), { ownerId, profilesById, retiredAssistantId }),
+    [contacts, source, ownerId, profilesById, retiredAssistantId])
   const sections = singleTitle ? [{ id: 'chats', items: conversations }] : [
     ...conversationSections(conversations, here ? { id: here.id, name: forwardTargetName(here) } : null, typed, translate),
     { id: 'people', title: contactLabel('panel.contactSectionTitle'), items: people },
@@ -132,12 +136,13 @@ export function ForwardMessageDialog({ messages = [], preview: subject, topRow, 
     await onForward(chatIds, note, (chatId) => untick(rowOf.get(chatId) ?? chatId))
   }
 
+  const showConfirmation = confirming && targets.length > 0
   const sheet = {
     title: singleTitle ?? t('forward.title'), onClose, testId: 'forward-message-dialog',
     onMore: (id: string) => setExpanded((open) => new Set([...open, id])),
     single: !several, selected, onToggle: pick, query, onQuery: setQuery,
     placeholder: t('forward.searchChats'),
-    empty: chats.length + contacts.length <= 1 ? t('forward.noTargets') : t('forward.noResults'),
+    empty: contactsStatus === 'loading' ? <AwaitingNetwork>{t('contacts:common.loading')}</AwaitingNetwork> : contactsStatus === 'error' ? t('contacts:common.loadFailed') : chats.length + contacts.length <= 1 ? t('forward.noTargets') : t('forward.noResults'),
     top: topRow ?? <ShareToAppsRow messages={messages} onClose={onClose} />,
     headerAction: !singleTitle && (
       <Button variant={several ? 'primary' : 'secondary'} size="sm" aria-pressed={several} data-testid="forward-several"
@@ -152,8 +157,8 @@ export function ForwardMessageDialog({ messages = [], preview: subject, topRow, 
     {several && !mobile
       ? <ForwardMany sheet={sheet} sections={sections} expanded={expanded} chats={chats} contacts={contacts}
           ownerId={ownerId} retiredAssistantId={retiredAssistantId} identities={identitiesById} />
-      : !(singleTitle && confirming && targets.length) && <ChatPickSheet {...sheet} sections={pickSections(sections, query, expanded)} />}
-    {confirming && targets.length > 0 && (
+      : !(singleTitle && showConfirmation) && <ChatPickSheet {...sheet} sections={pickSections(sections, query, expanded)} />}
+    {showConfirmation && (
       <ForwardConfirm showAll={!!singleTitle} targets={targets} name={forwardTargetName} line={content.line} detail={content.detail}
         onBack={back} onSend={send} onDone={onClose} />
     )}
@@ -236,12 +241,13 @@ function ForwardConfirm({ targets, name, line, detail, onBack, onSend, onDone, s
 }
 
 /** The dialog with the live list: subscribes only while it is open. */
-export function LiveForwardMessageDialog(props: Omit<ComponentProps<typeof ForwardMessageDialog>, 'chats' | 'contacts' | 'ownerId'>) {
+export function LiveForwardMessageDialog(props: Omit<ComponentProps<typeof ForwardMessageDialog>, 'chats' | 'contacts' | 'contactsStatus' | 'ownerId'>) {
   const { chats } = useChatStore('chats')
   const { user } = useAuth()
-  const contacts = useContactList()
+  useReadContacts()
+  const { contacts, contactsStatus } = useContactsStore()
   // An own agent's conversation is placed by its task's latest turn, as the chat list places it.
   const placed = useNativeAgentChats(chats)
   // Mounted when a forward is asked: the page opens in the window it was asked from.
-  return <InRequestWindow><ForwardMessageDialog {...props} chats={placed} contacts={contacts} ownerId={user?.id} /></InRequestWindow>
+  return <InRequestWindow><ForwardMessageDialog {...props} chats={placed} contacts={contacts} contactsStatus={contactsStatus} ownerId={user?.id} /></InRequestWindow>
 }

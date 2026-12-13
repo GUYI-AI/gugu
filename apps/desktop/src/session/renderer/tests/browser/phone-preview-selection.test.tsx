@@ -64,7 +64,8 @@ it.each([...actions, ...collapse, ...webkit, 'sheet-drag-cite', 'sheet-drag-comm
   const render = (archive = false, selectedFile = file) => act(async () => root.render(
     <AuthContext.Provider value={{ user, loading: false, logout: vi.fn(), updateUser: vi.fn(), status: 'authenticated' }}>
       <ChatStoreProvider value={chatStore({ sendMessageToChat,
-        identitiesById: { agent: archive ? { ...agent, session_archived_at: '2026-04-01' } : agent, friend: displayIdentity('friend') },
+        identitiesById: { agent, friend: displayIdentity('friend') },
+        profilesById: { agent: archive ? { ...agent, session_archived_at: '2026-04-01' } : agent },
         chats: [chat({ id: 'private', peer_user_id: 'agent' }), chat({ id: 'other', peer_user_id: 'friend' }), chat({ kind: 'group', id: 'group' })] })}>
         <PhoneViewportShell mobile={mobile} style={{ height: '100%' }}>
           {nested ? <Sheet fullScreenMobile onClose={close} testId="preview" ariaLabel={file.name}>{preview(selectedFile)}</Sheet> : preview(selectedFile)}

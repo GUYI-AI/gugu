@@ -83,8 +83,8 @@ describe('standalone kernel consent and cancellation', () => {
     expect((await f.manager.status()).installation).toBeNull();
   });
 
-  it('downloads only through a ready Browser Use installer, on a computer Chrome for Testing builds for', async () => {
-    for (const [provider, message] of [['missing', 'Browser Use'], ['disabled', 'Browser Use'], ['outdated', 'Browser Use']] as const) {
+  it('downloads only through a ready Computer Use installer, on a computer Chrome for Testing builds for', async () => {
+    for (const [provider, message] of [['missing', 'Computer Use'], ['disabled', 'Computer Use'], ['outdated', 'Computer Use']] as const) {
       const f = fixture({ provider, asset: null });
       await expect(f.manager.downloadAndSwitch(asset.sha256)).rejects.toThrow(message);
       expect(await f.manager.status()).toMatchObject({ provider, supported: false, asset: null, selected: 'builtin' });

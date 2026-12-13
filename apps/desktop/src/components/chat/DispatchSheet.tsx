@@ -1,3 +1,4 @@
+import { useRosters } from '@/lib/rosterChanges'
 import { observer } from 'mobx-react-lite'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -45,12 +46,14 @@ const uuidOf = (id: string) => id.replace(/^user:/, '')
 export const DispatchSheet = observer(function DispatchSheet() {
   const { t } = useTranslation('messaging')
   const { translate } = useSessionMessages()
-  const { chats, identitiesById, activeChatId, messages } = useChatStore('chats', 'identitiesById', 'activeChatId', 'messages')
-  const owned = useOwnedAgents()
+  const { chats, identitiesById, profilesById, activeChatId, messages } = useChatStore('chats', 'identitiesById', 'profilesById', 'activeChatId', 'messages')
   const { user } = useAuth()
   const retiredAssistantId = useRetiredAssistantId()
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set())
   const [asked, setAsked] = useState<DispatchAsked | null>(null)
+  // Always mounted: it reads the person's agents when an App asks.
+  const owned = useOwnedAgents(asked !== null)
+  const rosterIds = useRosters(asked?.chat ? [asked.chat.id] : [])
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const [query, setQuery] = useState('')
   const [text, setText] = useState('')
@@ -104,7 +107,7 @@ export const DispatchSheet = observer(function DispatchSheet() {
   // Ranked as the chat's @ is: history counts only when the sheet is over that chat (or its topic).
   const here = chats.some((chat) => chat.id === activeChatId && (chat.id === asked.chat?.id || chat.source_chat_id === asked.chat?.id))
   const rank = <T extends { id: string; name: string; type: 'human' | 'agent' }>(rows: T[]) => rankMentionCandidates(rows, query, { chatId: here ? activeChatId : asked.chat?.id, currentUserId: user?.id, messages: here ? messages : [],
-    participantIds: chats.find((chat) => chat.id === asked.chat?.id)?.member_user_ids, activityMs, now: Date.now() })
+    participantIds: asked.chat ? rosterIds[asked.chat.id] : undefined, activityMs, now: Date.now() })
   const memberRows = (kind: 'agent' | 'human'): PickItem[] => rank((asked.chat?.members ?? []).filter((member) => member.kind === kind).map((member) => ({ ...member, id: uuidOf(member.id), type: member.kind })))
     .map((member) => personPickRow({ id: personId(member.id), name: member.name, avatar: member.avatar, isAgent: member.kind === 'agent' }, `member:${personId(member.id)}`))
   // The person's own agents: the one preselected first; a draft only into one whose session is here (its composer).
@@ -115,7 +118,7 @@ export const DispatchSheet = observer(function DispatchSheet() {
     .sort((a, b) => Number(personId(b.id) === asked.preselect) - Number(personId(a.id) === asked.preselect))
     .map((agent) => personPickRow({ id: personId(agent.id), name: agent.display_name, avatar: agent.avatar, isAgent: true }, `agent:${personId(agent.id)}`))
   const nameOf = (chat: (typeof chats)[number]) => chatDisplayName(chat, identitiesById[chat.peer_user_id ?? '']?.display_name)
-  const conversations = !offers.has('chat') ? [] : sendableConversations(chats, { ownerId: user?.id, empty: needle !== '', displayName: nameOf, identitiesById, retiredAssistantId })
+  const conversations = !offers.has('chat') ? [] : sendableConversations(chats, { ownerId: user?.id, empty: needle !== '', displayName: nameOf, identitiesById, profilesById, retiredAssistantId })
     .map((item) => ({ ...item, id: `chat:${item.id}`, parentId: item.parentId && `chat:${item.parentId}` }))
   const newRows: PickItem[] = offers.has('new-agent') ? [{ id: NEW_AGENT, name: t('dispatchPick.newAgent'), face: avatarFace({ name: '+', seed: NEW_AGENT, isAgent: true }) }] : []
   const sections: PickSection<PickItem>[] = [

@@ -3,7 +3,7 @@ import { EdgeTrace } from '@/components/ui/EdgeTrace'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { presentAgentStatus } from '@gugu/core/shared/agentStatusPresentation'
-import type { ComposerCard, QuestionCard, AgentCard } from '@gugu/core/shared/ui/agentCardModels'
+import type { ComposerCard, QuestionCard, AppInstallCard, AgentCard } from '@gugu/core/shared/ui/agentCardModels'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
 import { resolveFileMimeType } from '@gugu/core/shared/ui/attachmentModels'
 import { attachmentKind } from '@gugu/core/shared/ui/attachmentType'
@@ -18,6 +18,7 @@ import { useAgentDisplayStatuses } from '../../hooks/useAgentDisplayStatus'
 import { useShownAgentName } from '../../hooks/useShownAgentName'
 import { useAvatarIdentity } from '../../lib/avatarIdentity'
 import { myAgentJoinRequests } from '../../lib/agentJoinRequests'
+import { refreshStrictly } from '../../lib/contactsReplicas'
 import { useReplica } from '../../lib/replica'
 import { thisDeviceId } from '../../store/thisDevice'
 import { useDevicesStore } from '../../store/devicesContext'
@@ -57,14 +58,14 @@ export function ComposerCardHead({ type, agentUserId }: { type: ComposerCard['ty
  * 量值照聊天里的兄弟卡(App 安装包卡:12px 圆角、1px 边、12px 内边距、行距 8px);❌ 上下两截、❌ 另起状态条。
  */
 export function ComposerCardView({ card, messageId, isMine, isGroup, chatId, senderName, time, star, memberProfiles, onOpenTopic, onOpenFile }: {
-  card: Exclude<ComposerCard, QuestionCard>
+  card: Exclude<ComposerCard, QuestionCard | AppInstallCard>
   /** The card's message: a card this device just sent plays its arrival (`CardArrival`). */
   messageId?: string
   isMine: boolean
   isGroup: boolean
   chatId: string
   senderName: string
-  /** 这个群现在的成员(随 chat_members_changed 更新):接手的 agent 坐进来了,卡上就没有「等待」。 */
+  /** 这个群现在的成员(随群的名单格更新,@@@roster-changes):接手的 agent 坐进来了,卡上就没有「等待」。 */
   memberProfiles?: Record<string, MemberProfileCardModel>
   /** 发出的时刻(卡头右上;群里自己发的那条没有名字时刻那一行)。 */
   time: ReactNode
@@ -118,7 +119,7 @@ export function TourCardFailure({ text, recharge, offline }: { text: string; rec
 }
 
 function agentCardAssignment(
-  card: Exclude<ComposerCard, QuestionCard>, memberProfiles: Record<string, MemberProfileCardModel> | undefined,
+  card: Exclude<ComposerCard, QuestionCard | AppInstallCard>, memberProfiles: Record<string, MemberProfileCardModel> | undefined,
   currentUserId: string | undefined, isMine: boolean,
 ) {
   const session = card.type === 'task' ? card : null
@@ -146,7 +147,7 @@ function agentCardMark(session: AgentCard | null) {
   return session ? (session.agentType ? <EngineIcon engine={session.agentType} size={13} /> : <Sparkles size={13} />) : <Clock size={13} />
 }
 
-function agentCardTitle(card: Exclude<ComposerCard, QuestionCard>, t: TFunction<'messaging'>) {
+function agentCardTitle(card: Exclude<ComposerCard, QuestionCard | AppInstallCard>, t: TFunction<'messaging'>) {
   return card.type === 'task' ? t('message.agentCard.title') : `${t('message.agentCard.schedule')}: ${card.type === 'schedule' ? card.scheduleLabel : ''}`
 }
 
@@ -313,8 +314,8 @@ function useMyAgentJoin(chatId: string | null, agentUserId: string | null): 'pen
   const reading = useReplica(myAgentJoinRequests, chatId && agentUserId ? [chatId] : null)
   useEffect(() => {
     if (!chatId || !agentUserId) return
-    const refresh = () => { void myAgentJoinRequests.refresh(chatId) }
-    return subscribeAccountRevision('friend_requests_changed', refresh, refresh)
+    const refresh = () => refreshStrictly(myAgentJoinRequests, chatId)
+    return subscribeAccountRevision('friend_requests_changed', refresh)
   }, [chatId, agentUserId, subscribeAccountRevision])
   if (!chatId || !agentUserId) return null
   if (reading.state !== 'value') return reading.state === 'unknown' ? 'unknown' : null

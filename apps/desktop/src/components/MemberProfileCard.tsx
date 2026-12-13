@@ -12,7 +12,6 @@ import { SharePosterDialog } from './SharePosterDialog'
 import { PersonalSharePreview } from './referralPreview/ReferralPreview'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
-import { resolveMessagingValue } from '@/lib/localizedStoredValue'
 import { useAgentContactStatusLabel } from './contactAgentTone'
 import { useAgentDisplayStatus } from '../hooks/useAgentDisplayStatus'
 import { AgentHarnessModelChips } from './AgentHarnessModelChips'
@@ -24,6 +23,7 @@ import { FieldList } from './contactsDetailControls'
 import { cn } from '@/lib/cn'
 import { FacemaskCircle, MessageCircle, Search, Share } from '@/lib/icons'
 import { ProfileCardAction } from './contacts/ProfileCardAction'
+import { useContact } from '../hooks/useContact'
 import { ShareAgentModal } from './contacts/ShareAgentModal'
 import { peopleContacts } from './contacts/contactSelectors'
 import { useContactsStore } from '../store/contactsContext'
@@ -101,10 +101,6 @@ export interface MemberProfileCardModel {
   agentStatus?: AgentDisplayStatus
   /** listen_mode from GroupAgentItem (agent-only, group scope). */
   listenMode?: ListenMode
-  agentMeta?: {
-    currentSessionTitle?: string | null
-    lastAction?: string | null
-  }
 }
 
 export type MemberProfileChatTarget = {
@@ -325,7 +321,7 @@ function useProfileShare(member: MemberProfileCardModel, isAgent: boolean, userI
   // (与 ContactsPanel 的 isOwnedAgent 同一条规则);❌ 给 agent 出咕咕号海报(agent 的号是懒分配的,群里那张卡常常没有号)。
   const [showShare, setShowShare] = useState(false)
   const { contacts } = useContactsStore()
-  const ownedAgentContact = isAgent && member.ownerUserId === userId ? contacts.find((c) => c.id === member.id) : undefined
+  const ownedAgentContact = useContact(isAgent && member.ownerUserId === userId ? member.id : null)
   const shareQrValue =
     !isAgent && typeof member.guguNumber === 'number' && Number.isInteger(member.guguNumber) && member.guguNumber > 0
       ? createGuguQrUrl(createContactQrPayload(member.guguNumber))
@@ -459,16 +455,6 @@ function profileDataFields(
             <DataRow field="role" label={t('profile.groupRole')} value={roleLabel} />
           ) : null}
           <DataRow field="id" label={t('common.guguNumber')} value={member.guguNumber == null ? t('common.unassigned') : member.guguNumber} />
-          {isAgent ? (
-            <>
-              {member.agentMeta?.currentSessionTitle ? (
-                <DataRow field="current-task" label={t('profile.currentTask')} value={member.agentMeta.currentSessionTitle} />
-              ) : null}
-              {member.agentMeta?.lastAction ? (
-                <DataRow field="last-action" label={t('profile.lastAction')} value={resolveMessagingValue(member.agentMeta.lastAction)} />
-              ) : null}
-            </>
-          ) : null}
         </>
       ) : null}
     </FieldList>

@@ -74,12 +74,10 @@ import { PhoneMessageSearch } from '../mobile/chat/PhoneMessageSearch'
 import { ShellIdentityHost } from '../components/ShellIdentityHost'
 import { OwnedAgentResourcesHost } from '../components/appSlot/OwnedAgentResourcesHost'
 import { ChatSlotHost } from '../components/ChatSlotHost'
-import { AppConversationSurfaceHost } from '../components/appSlot/AppConversationSurfaceHost'
-import { appConversationSurfaceShows } from '../lib/appConversationSurfaceBridge'
 import { ChatListSlotHost } from '../components/ChatListSlotHost'
 import { FeedbackHost } from '../components/FeedbackHost'
 import { useBackgroundUsageSync } from '../components/usage/useBackgroundUsageSync'
-import { useContactsReader, usePendingRequestCount } from '../store/contactsContext'
+import { usePendingRequestCount } from '../store/contactsContext'
 import { chatService } from '../lib/chat'
 import { createOptimisticDmChat, createOptimisticGroupChat } from '@gugu/core/shared/ui/chatModels'
 import { UI_EVENTS } from '../lib/uiEvents'
@@ -197,10 +195,8 @@ function composeFromApp(
 ): void {
   const detail = (event as CustomEvent<AppComposeDetail>).detail
   if (!detail) return
-  // #1925 Drawn beside an App's page right now: its composer there takes the draft, nothing else comes up.
-  const besideApp = appConversationSurfaceShows(detail.chatId)
   const text = draftWithPills(detail.text, (detail.refs ?? []).map(filePillText).join('\n'))
-  if (!besideApp && openOwnedAgent(detail.chatId, undefined, {
+  if (openOwnedAgent(detail.chatId, undefined, {
     text,
     files: detail.images?.map(image => new File([image.bytes], image.name, { type: image.type })), append: true,
   })) { setDraftQuote(detail.chatId, null); return }
@@ -216,7 +212,6 @@ function composeFromApp(
       setDraftAttachments(chatId, [...(readChats().draftAttachments[chatId] ?? []), ...images])
     }
   }
-  if (besideApp) { placed(detail.chatId); return }
   if (bringUp(detail.chatId, placed)) focusComposerForUserEntry('quote-attached', detail.chatId)
 }
 
@@ -303,7 +298,6 @@ function bindShellAppEvents({
 
 type SetState<State> = Dispatch<SetStateAction<State>>
 type ActiveTabSetter = ReturnType<typeof useShellTabStore>['set']
-type ReadContacts = ReturnType<typeof useContactsReader>
 type PhoneApp = { kind: string; name: string }
 type EnterChat = (chatId: string) => void
 type OpenChatBlock = (
@@ -315,12 +309,11 @@ type SwitchToChat = ReturnType<typeof useSwitchToChat>
 type OpenLinkSender = NonNullable<Parameters<typeof useLinkNavigation>[0]['openSender']>
 
 function useShellLinkRoutes({
-  user, readChats, readContacts, openChatTarget,
+  user, readChats, openChatTarget,
   setOpenedPhoneApp, openSender, openSettings,
 }: {
   user: Pick<AuthUser, 'id'>
   readChats: ReadChats
-  readContacts: ReadContacts
   openChatTarget: OpenChatTarget
   setOpenedPhoneApp: SetState<PhoneApp | null>
   openSender: OpenLinkSender
@@ -328,7 +321,7 @@ function useShellLinkRoutes({
 }) {
   const [appDetail, setAppDetail] = useState<import('@gugu/core/shared/ui/guguLink').ExtensionAppDetailLink>()
   const clearAppDetail = useCallback(() => setAppDetail(undefined), [])
-  useLinkNavigation({ ownerId: user.id, chats: () => readChats().chats, contacts: () => readContacts().contacts,
+  useLinkNavigation({ ownerId: user.id, chats: () => readChats().chats,
     readChat: async chatId => (await readChats().readChatRows([chatId]))[0],
     openSender,
     openAppDetail: target => {
@@ -411,7 +404,7 @@ function useShellNotificationsAndGroupCreation({
 }
 
 function useSwitchToChat({
-  readChats, openOwnedAgent, openChatBlock, writeDraft, refreshChats,
+  readChats, openOwnedAgent, openChatBlock, writeDraft,
   setActiveChatId, enterChat, focusComposerForUserEntry, user, t,
   toast, upsertChat,
 }: {
@@ -419,7 +412,6 @@ function useSwitchToChat({
   openOwnedAgent: OpenOwnedAgent
   openChatBlock: OpenChatBlock
   writeDraft: ShellChatStore['writeDraft']
-  refreshChats: ShellChatStore['refreshChats']
   setActiveChatId: ShellChatStore['setActiveChatId']
   enterChat: EnterChat
   focusComposerForUserEntry: FocusComposer
@@ -439,15 +431,10 @@ function useSwitchToChat({
     if (!existing && sourceChatId && openOwnedAgent(undefined, target.id, draft, sourceChatId)) return
     if (existing) {
       if (draft) writeDraft(existing.id, draft)
-      if (openChatBlock(existing.id, 'profile-chat', target.id, draft, sourceChatId, undefined, within, beside)) {
-        void refreshChats()
-        return
-      }
-
+      if (openChatBlock(existing.id, 'profile-chat', target.id, draft, sourceChatId, undefined, within, beside)) return
       setActiveChatId(existing.id)
       enterChat(existing.id)
       focusComposerForUserEntry('profile-chat')
-      void refreshChats()
       return
     }
 
@@ -466,14 +453,10 @@ function useSwitchToChat({
       const chatId = await chatService.getOrCreateDM(user.id, target.id)
       upsertChat(createOptimisticDmChat(chatId, target.id))
       if (draft) writeDraft(chatId, draft)
-      if (openChatBlock(chatId, 'profile-chat', target.id, draft, sourceChatId, undefined, within, beside)) {
-        void refreshChats()
-        return
-      }
+      if (openChatBlock(chatId, 'profile-chat', target.id, draft, sourceChatId, undefined, within, beside)) return
       setActiveChatId(chatId)
       enterChat(chatId)
       focusComposerForUserEntry('profile-chat')
-      void refreshChats()
     } catch (err) {
       // 点了「发消息」却开不了会话(断网、库拒绝…):❌ 留一个没人接的 rejection 让按钮看着像坏了(#6832)。
       openChatLog.error({ targetId: target.id, error: String(err) }, 'getOrCreateDM failed')
@@ -485,31 +468,26 @@ function useSwitchToChat({
 }
 
 function useShellContactChatHandlers({
-  readContacts, handleSwitchToChat, openChatBlock, setActiveChatId, enterChat,
-  focusComposerForUserEntry, upsertChat, refreshChats, t,
+  handleSwitchToChat, openChatBlock, setActiveChatId, enterChat,
+  focusComposerForUserEntry, upsertChat, t,
 }: {
-  readContacts: ReadContacts
   handleSwitchToChat: SwitchToChat
   openChatBlock: OpenChatBlock
   setActiveChatId: ShellChatStore['setActiveChatId']
   enterChat: EnterChat
   focusComposerForUserEntry: FocusComposer
   upsertChat: ShellChatStore['upsertChat']
-  refreshChats: ShellChatStore['refreshChats']
   t: TranslateShell
 }) {
   const handleOpenProfileChat = (target: MemberProfileChatTarget) => {
     // The session may be on another machine: the one session entry decides how to open it (#626).
     if (target.session) return void followLink({ kind: 'session', sessionId: target.session.sessionId })
-    const contact = readContacts().contacts.find((item) => item.id === target.id)
     return handleSwitchToChat({
       id: target.id,
       display_name: target.displayName,
       avatar: target.avatar,
       email: target.email,
-      bio: target.bio,
       type: target.type,
-      alias: contact?.alias ?? null,
     }, undefined, undefined, true)
   }
 
@@ -524,14 +502,10 @@ function useShellContactChatHandlers({
   const contactsSwitchToChat = useStableHandler(handleSwitchToChat)
   const handleOpenGroupChat = (group: ContactGroupChat) => {
     upsertChat(createOptimisticGroupChat(group.id, group.name))
-    if (openChatBlock(group.id, 'group-chat')) {
-      void refreshChats()
-      return
-    }
+    if (openChatBlock(group.id, 'group-chat')) return
     setActiveChatId(group.id)
     enterChat(group.id)
     focusComposerForUserEntry('group-chat')
-    void refreshChats()
   }
   const contactsOpenGroupChat = useStableHandler(handleOpenGroupChat)
 
@@ -1120,7 +1094,7 @@ function renderMainShell(view: ShellView) {
   const {
     mobile, shellRootRef, effectsActive, selectTab, pendingRequestCount, settingsModalOpen,
     settingsSection, setSettingsSection, addCustomModel, setAddCustomModel, setSettingsModalOpen, cameraPermissionSheetOpen,
-    setCameraPermissionSheetOpen, sessionHostAvailable, openSettingsSection, screenTab, user, slotOpenProfileChat,
+    setCameraPermissionSheetOpen, sessionHostAvailable, openSettingsSection, user, slotOpenProfileChat,
     handleOpenSessionpageAgentFile, openContactRequests,
   } = view
   const { height, position, left, background, paddingTop } = shellViewportGeometry(mobile)
@@ -1201,10 +1175,6 @@ function renderMainShell(view: ShellView) {
           onOpenUserChat={slotOpenProfileChat}
           onOpenSessionpageAgentFile={handleOpenSessionpageAgentFile}
         />
-      )}
-      {/* #1925 An App's main page beside its bound conversation: the session page leaves the column, the native conversation is drawn here. */}
-      {desktopSessionHost && (
-        <AppConversationSurfaceHost visible={screenTab === 'tasks'} onOpenUserChat={slotOpenProfileChat} onOpenSessionpageAgentFile={handleOpenSessionpageAgentFile} />
       )}
       {!sessionHostAvailable && <SessionModalHost />}
 
@@ -1372,18 +1342,16 @@ function InnerLayout({
   const [watchParentTab, setWatchParentTab] = useState<SidebarTab | null>(null)
   const watchOpenRequest = useAppShowSession(() => showAppSession(mobile, shellTab, setWatchParentTab, setOpenedPhoneApp, setActiveTab))
   const [chooseDmContact, setChooseDmContact] = useState(false)
-  const readContacts = useContactsReader()
   const pendingRequestCount = usePendingRequestCount()
   const readChats = useChatStoreReader()
   const {
     activeChatId,
     setActiveChatId,
-    refreshChats,
     upsertChat,
     writeDraft,
     setDraftAttachments,
     setDraftQuote, setDraftWhisper,
-  } = useChatStore('activeChatId', 'setActiveChatId', 'refreshChats', 'upsertChat', 'writeDraft', 'setDraftAttachments', 'setDraftQuote', 'setDraftWhisper')
+  } = useChatStore('activeChatId', 'setActiveChatId', 'upsertChat', 'writeDraft', 'setDraftAttachments', 'setDraftQuote', 'setDraftWhisper')
   const mobile = useMobileShell()
   // @@@page-modal 桌面上联系人是盖在原页上的弹窗(同设置):下面那一页照旧在屏上(screenTab),关掉回到它。
   const pageUnderContacts = useRef<SidebarTab>(sessionHostAvailable ? 'tasks' : 'chats')
@@ -1408,7 +1376,7 @@ function InnerLayout({
   // (那边判)。返回真实呈现槽标识;没有块宿主时返回 null,照旧落在聊天页。
   const chatsAreBlocks = !mobile && sessionHostAvailable
   const focusComposerForUserEntry = useComposerFocusForUserEntry(mobile)
-  const openOwnedAgent = useOwnedAgentConversationEntry({ ownerId: user.id, chats: () => readChats().chats, contacts: () => readContacts().contacts, mobile, onOpen: () => { if (!mobile) setActiveTab('tasks') } })
+  const openOwnedAgent = useOwnedAgentConversationEntry({ ownerId: user.id, chats: () => readChats().chats, mobile, onOpen: () => { if (!mobile) setActiveTab('tasks') } })
   const openChatBlock = useCallback((chatId: string, focus?: ComposerFocusReason, peerId?: string, draft?: string, sourceChatId?: string, purpose?: 'resource', within = false, beside = false): string | null => openShellChatBlock(
     { openOwnedAgent, chatsAreBlocks, t, setSettingsModalOpen, setActiveTab, focusComposerForUserEntry },
     chatId, focus, peerId, draft, sourceChatId, purpose, within, beside,
@@ -1417,7 +1385,7 @@ function InnerLayout({
     { setOpenedPhoneApp, openChatBlock, enterChat, setActiveChatId }, chatId, purpose, beside,
   ), [enterChat, openChatBlock, setActiveChatId])
   const { appDetail, clearAppDetail } = useShellLinkRoutes({
-    user, readChats, readContacts, openChatTarget, setOpenedPhoneApp,
+    user, readChats, openChatTarget, setOpenedPhoneApp,
     openSender: (target, sourceChatId, beside) => handleSwitchToChat(target, undefined, sourceChatId, !beside, beside),
     openSettings: section => openSettingsSection(section),
   })
@@ -1492,10 +1460,10 @@ function InnerLayout({
 
   useShellFollowedChat(activeChatId, mobile, shellTab)
   const handleSwitchToChat = useSwitchToChat({
-    readChats, openOwnedAgent, openChatBlock, writeDraft, refreshChats, setActiveChatId, enterChat,
+    readChats, openOwnedAgent, openChatBlock, writeDraft, setActiveChatId, enterChat,
     focusComposerForUserEntry, user, t, toast, upsertChat,
   })
-  const { handleOpenProfileChat, handleReturnToGroup, contactsSwitchToChat, handleOpenGroupChat, contactsOpenGroupChat, slotOpenProfileChat, handleOpenSessionpageAgentFile } = useShellContactChatHandlers({ readContacts, handleSwitchToChat, openChatBlock, setActiveChatId, enterChat, focusComposerForUserEntry, upsertChat, refreshChats, t })
+  const { handleOpenProfileChat, handleReturnToGroup, contactsSwitchToChat, handleOpenGroupChat, contactsOpenGroupChat, slotOpenProfileChat, handleOpenSessionpageAgentFile } = useShellContactChatHandlers({ handleSwitchToChat, openChatBlock, setActiveChatId, enterChat, focusComposerForUserEntry, upsertChat, t })
 
   useEffect(() => {
     if (!sessionHostAvailable) return

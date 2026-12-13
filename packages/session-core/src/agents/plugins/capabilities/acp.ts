@@ -226,6 +226,8 @@ export interface AcpProcessIo {
  * structurally — only the methods the session backend actually uses are required here.
  */
 export interface AcpAgentApi {
+  /** Wire order before the SDK schedules a reply separately from streamed session updates. */
+  readonly configReportOrder?: Pick<WeakMap<object, number>, 'get'>;
   initialize(params: InitializeRequest): Promise<InitializeResponse>;
   newSession(params: NewSessionRequest): Promise<NewSessionResponse & { availableCommands?: Extract<NormalizedEvent, { kind: 'commands' }>['commands'] }>;
   /** Optional — only available when the agent advertises the `loadSession` capability. */
@@ -345,6 +347,8 @@ export interface IAcpBehavior {
    * and Gugu's permission menu would go on showing the old level. Lower-case names, aliases the agent does not list included.
    */
   withheldCommands?: readonly string[];
+  /** Native mode that needs a fresh process because this launch's config would outlive the mode switch. */
+  permissionReloadTarget?(spawnEnv: Readonly<Record<string, string>>): string | undefined;
   /** Provider-owned record/replay contract; the runtime does not infer it from the provider id. */
   historyRecovery?: {
     /** Replayed user messages are canonical evidence of received communication deliveries. */

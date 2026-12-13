@@ -41,7 +41,7 @@ const ROWS_SHOWN = 20;
 
 function useGoToDestinations(search: string, tasksSettled: boolean) {
   const { translate } = useSessionMessages();
-  const named = useNamedItems();
+  const named = useNamedItems(!!search.trim());
   const conversations = useOrderAtOpen(named.conversations);
   const listed = useSidebarConversations();
   const summaries = useChatSummaries();
@@ -103,12 +103,11 @@ export function GoTo({ initialText = '', onDone, onCommands }: { initialText?: s
       face: () => <span className="grid shrink-0 place-items-center text-foreground/45" style={{ width: AVATAR_PX.sm, height: AVATAR_PX.sm }}><Search size={16} /></span>,
     }] : [] },
   ], search, expanded);
-  const keys = usePickKeys(sections, true);
+  const keys = usePickKeys(sections, text, true);
   const open = (row: FoundItem, beside: boolean) => { onDone(); row.open(beside); };
   const change = (value: string) => {
     if (value.startsWith('>')) { onCommands(value); return; }
     setText(value);
-    keys.setActive(null);
   };
 
   return (

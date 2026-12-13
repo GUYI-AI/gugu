@@ -25,7 +25,7 @@ type ConversationTarget = { deviceId: string; sessionId: string; local: boolean;
 const conversationOptions = replica({
   name: 'conversationOptions',
   scope: 'account',
-  networkMode: (_deviceId: string, _sessionId: string, local: boolean) => (local ? 'always' : 'online'),
+  networkMode: 'always',
   read: (_owner: string, deviceId: string, sessionId: string, local: boolean, phoneHost: boolean): Promise<SessionpageSessionOptionsWithMenu> =>
     conversationOptionClient({ deviceId, sessionId, local, phoneHost }).read(),
   fresh: 0,
@@ -109,7 +109,7 @@ export function useConversationOptions(target: ConversationTarget | null, agentN
       if (plan?.kind === 'hot') void pick('model', plan.wireValue)
       else if (plan?.kind === 'reload') setRestart({ modelId: plan.modelId, label: plan.displayName, source: plan.source === 'platform' ? 'platform' : 'own' })
     },
-    effortOptions: localizeEffortOptions(options?.effort ? Object.fromEntries(options.effort.available.map(item => [item.id, { name: item.name, description: item.description, disabled: item.disabled, reviewByHaiku: item.reviewByHaiku }])) : null, translateSessionMessage, mobile ? 'known' : 'all-or-none'),
+    effortOptions: localizeEffortOptions(options?.effort ? Object.fromEntries(options.effort.available.map(item => [item.id, { name: item.name, description: item.description, disabled: item.disabled, reviewByHaiku: item.reviewByHaiku }])) : null, translateSessionMessage),
     selectedEffort: options?.effort?.selected ?? undefined,
     onEffortChange: id => { void pick('effort', id) },
     fastMode: fastModeValue(options?.fast),
@@ -117,6 +117,8 @@ export function useConversationOptions(target: ConversationTarget | null, agentN
     renderFastModeHint: fastModeHint(fastTokenMultiplier(provider.state === 'value' ? provider.value?.capabilities : null, false)),
     permissionModeOptions: withAutoReviewHint(localizePermissionModeOptions(permissions, translateSessionMessage, options?.permissionAgentName ?? options?.modelMenu?.agentName ?? agentName, options?.modeMap,
       mobile ? tier => t(`agentWatch.create.permission.${tier}.name`) : undefined), options?.modelMenu?.providerId, reviewCostSource, options?.modeMap),
+    detachedPermissionLabel: mobile && options?.modeMap?.['read-only'] && options.modeMap.plan && options.modeMap.plan.id === options.mode?.selected
+      ? { name: translateSessionMessage('composer.planMode'), destructive: false } : undefined,
     selectedPermissionMode: selectedPermissionModeId(options?.mode?.selected ?? undefined, permissions, options?.modeMap),
     onPermissionModeChange: id => { void pick('mode', id) },
     ...(writeError ? { notice: { variant: 'error', message: writeError, onDismiss: () => setWriteFailure(null) } }

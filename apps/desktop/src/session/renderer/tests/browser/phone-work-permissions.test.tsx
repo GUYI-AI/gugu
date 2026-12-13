@@ -32,12 +32,12 @@ vi.mock('@/components/session-watch/sessionTimelineClient', async original => ({
   ...await original<typeof import('@/components/session-watch/sessionTimelineClient')>(),
   conversationOptionClient: () => {
     const read = () => ({
-      mode: host.supported ? { selected: host.selected, available: [{ id: ':workspace', name: '编辑', description: '工作区权限' }, { id: ':danger-full-access', name: '完全访问', description: '保留原生权限含义' }, ...(host.review ? [{ id: 'auto-review', name: '自动模式', description: '原生审查' }] : [])] } : null,
-      modeMap: { edit: { id: ':workspace' }, 'full-access': { id: ':danger-full-access' }, 'ai-review': { id: 'auto-review' } },
-      model: { selected: 'native-model', available: [{ id: 'native-model', name: 'Native Codex model' }] },
+      mode: host.selected === 'plan' ? { selected: 'plan', available: [{ id: 'default', name: 'Ask' }] } : host.supported ? { selected: host.selected, available: [{ id: ':workspace', name: '编辑', description: '工作区权限' }, { id: ':danger-full-access', name: '完全访问', description: '保留原生权限含义' }, ...(host.review ? [{ id: 'auto-review', name: '自动模式', description: '原生审查' }] : [])] } : null,
+      modeMap: host.selected === 'plan' ? { plan: { id: 'plan' }, 'read-only': { id: 'default' } } : { edit: { id: ':workspace' }, 'full-access': { id: ':danger-full-access' }, 'ai-review': { id: 'auto-review' } },
+      model: { selected: 'native-model', available: [{ id: 'native-model', name: host.selected === 'plan' ? 'Claude' : 'Native Codex model' }] },
       effort: { selected: 'xhigh', available: [{ id: 'xhigh', name: 'Xhigh' }, { id: 'adaptive', name: 'Adaptive profile' }] },
       fast: null,
-      modelMenu: { agentName: 'Codex', conversationSelection: null, platformModels: [], ownCatalog: null, ownAuth: null },
+      modelMenu: { agentName: host.selected === 'plan' ? 'Claude' : 'Codex', conversationSelection: null, platformModels: [], ownCatalog: null, ownAuth: null },
     })
     return { read: async () => read(), set: async (dimension: string, value: string) => {
       host.set(dimension, value)
@@ -54,7 +54,7 @@ let bodyStyle: string | null = null
 const Conversation = observer(({ withWork = true }: { withWork?: boolean }) => {
   const sidebar = usePhoneSessionSidebar({ sessionId: 'room-task', entry: 'chat:room' })
   return <AgentWatchScreen title="权限验收任务" testId="permission-phone-work" bodyFill><SessionConversation
-    timeline={emptyAgentWatchTimeline()} deviceId="qa-permission-device" sessionId="room-task" agentName="Codex" harness="codex" nativeRecord sessionRuntime="acp"
+    timeline={emptyAgentWatchTimeline()} deviceId="qa-permission-device" sessionId="room-task" agentName={host.selected === 'plan' ? 'Claude' : 'Codex'} harness={host.selected === 'plan' ? 'claude' : 'codex'} nativeRecord sessionRuntime="acp"
     respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false} agentWorking={false}
     onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} permissionsInWork
     composerControls={withWork && sidebar.anchor ? (modelControl, model) => <PhoneSessionSidebarControls sidebar={sidebar} modelControl={modelControl} model={model} /> : undefined}
@@ -75,7 +75,7 @@ async function mount({ withWork = true, width = 390 }: { withWork?: boolean; wid
   dispose = installOwnedAgentEntry({ open: () => false, owns: () => true })
   publishDirectoryDevices([device('qa-permission-device', [], { is_online: true })])
   updateDeviceSessions('qa-permission-device', { projects: [{ id: 'workspace', name: 'Tasks', path: '', kind: 'workspace' }], sessions: [
-    { conversationId: 'room-task', title: '权限验收任务', agent: { userId: 'room-agent' }, bornInChatId: 'room', projectId: 'workspace', harness: 'codex', runtime: 'acp', agentStatus: 'idle' } as SessionpageSessionSummary,
+    { conversationId: 'room-task', title: '权限验收任务', agent: { userId: 'room-agent' }, bornInChatId: 'room', projectId: 'workspace', harness: host.selected === 'plan' ? 'claude' : 'codex', runtime: 'acp', agentStatus: 'idle' } as SessionpageSessionSummary,
   ], cached: false, loading: false, error: null })
   harness = createReactHarness()
   Object.assign(harness.container.style, { position: 'fixed', inset: '0', display: 'flex', flexDirection: 'column', padding: '16px' })
@@ -98,20 +98,33 @@ afterEach(() => {
 async function openPermissions() {
   await page.getByTestId('agent-watch-create-model-device').click()
   await expect.element(page.getByRole('button', { name: /思考强度.*超高/ })).toBeVisible()
-  const drill = page.getByRole('button', { name: /权限.*全部放行/ })
-  await expect.element(drill).toHaveTextContent('全部放行')
+  const drill = page.getByRole('button', { name: /权限.*完全访问/ })
+  await expect.element(drill).toHaveTextContent('完全访问')
   expect(document.querySelector('[data-slot="composer-permission-mode"]')).toBeNull()
   await drill.click()
 }
 
+it('shows the active Plan mode in Work without making it a permission tier', async () => {
+  host.selected = 'plan'
+  await mount({ width: 375 })
+  await page.getByTestId('agent-watch-create-model-device').click()
+  await expect.element(page.getByRole('button', { name: /思考强度.*超高/ })).toBeVisible()
+  const drill = document.querySelector<HTMLButtonElement>('[data-dimension="permission"][data-testid="agent-watch-create-options-drill"]')!
+  expect(drill.textContent).toContain('计划')
+  await page.getByRole('button', { name: /权限.*计划/ }).click()
+  await expect.element(page.getByRole('radio', { name: /每次询问/ })).toBeVisible()
+  expect(page.getByRole('radio', { name: /计划/ }).elements()).toHaveLength(0)
+  expect(host.set).not.toHaveBeenCalled()
+})
+
 it('moves the actual phone conversation permissions into Work and sends the original native mode id once', async () => {
   await mount()
   await openPermissions()
-  const selected = page.getByRole('radio', { name: /全部放行/ })
+  const selected = page.getByRole('radio', { name: /完全访问/ })
   await expect.element(selected).toHaveAttribute('aria-checked', 'true')
   await page.screenshot({ path: '__screenshots__/phone-work-permission-options.png' })
-  await page.getByRole('radio', { name: /可改文件/ }).click()
-  await until('accepted native mode is shown in Work', () => document.querySelector('[data-dimension="permission"][data-testid="agent-watch-create-options-drill"]')?.textContent?.includes('可改文件') === true)
+  await page.getByRole('radio', { name: /自动接受编辑/ }).click()
+  await until('accepted native mode is shown in Work', () => document.querySelector('[data-dimension="permission"][data-testid="agent-watch-create-options-drill"]')?.textContent?.includes('自动接受编辑') === true)
   expect(host.set).toHaveBeenCalledTimes(1)
   expect(host.set).toHaveBeenCalledWith('mode', ':workspace')
   expect(document.querySelector('[data-slot="composer-permission-mode"]')).toBeNull()
@@ -125,18 +138,18 @@ it('keeps a rejected change on the original mode and retains the existing error 
   host.fail = true
   await mount()
   await openPermissions()
-  await page.getByRole('radio', { name: /可改文件/ }).click()
+  await page.getByRole('radio', { name: /自动接受编辑/ }).click()
   await until('host rejection is visible', () => document.body.textContent?.includes('Permission update rejected') === true)
   expect(host.selected).toBe(':danger-full-access')
   expect(host.set).toHaveBeenCalledTimes(1)
   expect(host.set).toHaveBeenCalledWith('mode', ':workspace')
-  expect(document.querySelector('[data-dimension="permission"][data-testid="agent-watch-create-options-drill"]')?.textContent).toContain('全部放行')
+  expect(document.querySelector('[data-dimension="permission"][data-testid="agent-watch-create-options-drill"]')?.textContent).toContain('完全访问')
 })
 
 it('retains the phone composer permission selector when there is no Work owner', async () => {
   await mount({ withWork: false })
   await until('fallback permission selector visible', () => !!document.querySelector('[data-slot="composer-permission-mode"]'))
-  expect(document.querySelector('[data-slot="composer-permission-mode"]')?.textContent).toContain('全部放行')
+  expect(document.querySelector('[data-slot="composer-permission-mode"]')?.textContent).toContain('完全访问')
   expect(host.set).not.toHaveBeenCalled()
 })
 
@@ -160,8 +173,8 @@ it('carries an admitted native Auto option through Work and reflects only the ac
   host.review = true
   await mount()
   await openPermissions()
-  await page.getByRole('radio', { name: /自动模式/ }).click()
-  await until('accepted Auto mode is shown in Work', () => document.querySelector('[data-dimension="permission"][data-testid="agent-watch-create-options-drill"]')?.textContent?.includes('自动模式') === true)
+  await page.getByRole('radio', { name: /替我批准/ }).click()
+  await until('accepted Auto mode is shown in Work', () => document.querySelector('[data-dimension="permission"][data-testid="agent-watch-create-options-drill"]')?.textContent?.includes('替我批准') === true)
   expect(host.set).toHaveBeenCalledExactlyOnceWith('mode', 'auto-review')
   expect(host.selected).toBe('auto-review')
   expect(document.querySelector('[data-slot="composer-permission-mode"]')).toBeNull()
@@ -170,7 +183,7 @@ it('carries an admitted native Auto option through Work and reflects only the ac
 it('does not offer Auto in Work when the host excludes it', async () => {
   await mount()
   await openPermissions()
-  await expect.element(page.getByRole('radio', { name: /自动模式/ })).not.toBeInTheDocument()
+  await expect.element(page.getByRole('radio', { name: /替我批准/ })).not.toBeInTheDocument()
   expect(host.set).not.toHaveBeenCalled()
 })
 
@@ -179,9 +192,9 @@ it('retains the original mode when the host rejects Auto in Work', async () => {
   host.fail = true
   await mount()
   await openPermissions()
-  await page.getByRole('radio', { name: /自动模式/ }).click()
+  await page.getByRole('radio', { name: /替我批准/ }).click()
   await until('Auto rejection is visible', () => document.body.textContent?.includes('Permission update rejected') === true)
   expect(host.set).toHaveBeenCalledExactlyOnceWith('mode', 'auto-review')
   expect(host.selected).toBe(':danger-full-access')
-  expect(document.querySelector('[data-dimension="permission"][data-testid="agent-watch-create-options-drill"]')?.textContent).toContain('全部放行')
+  expect(document.querySelector('[data-dimension="permission"][data-testid="agent-watch-create-options-drill"]')?.textContent).toContain('完全访问')
 })

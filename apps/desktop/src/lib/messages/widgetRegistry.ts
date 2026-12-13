@@ -67,9 +67,9 @@ export async function readMessageReference(target: MessageReferenceTarget, userI
 }
 
 /** A chat's pinned widgets the reader can see, newest first: its floating window shows the newest one (or one opened). */
-export async function pinnedWidgetIds(chatId: string): Promise<string[]> {
+export async function pinnedWidgetIds(chatId: string, signal: AbortSignal): Promise<string[]> {
   const { data, error }: PostgrestSingleResponse<Array<{ id: string }>> = await chatDb.from('widgets')
-    .select('id').eq('chat_id', chatId).eq('pinned', true).order('created_at', { ascending: false }).limit(20)
+    .select('id').eq('chat_id', chatId).eq('pinned', true).order('created_at', { ascending: false }).limit(20).abortSignal(signal)
   if (error) throw new Error(error.message)
   return data.map(row => row.id)
 }

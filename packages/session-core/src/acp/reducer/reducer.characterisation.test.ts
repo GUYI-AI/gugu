@@ -64,9 +64,8 @@ describe('ACP reducer lifecycle boundaries', () => {
     });
   });
 
-  test('applies a pending mode selection to provider config and keeps it when stable modes arrive', () => {
+  test('trusts the newer provider selection over an early mode update and ignores an unrelated stable list', () => {
     const pending = apply(initialState(), { kind: 'mode_selected', modeId: 'review' }, 1);
-    expect(pending.pendingModeId).toBe('review');
     expect(pending.config.modeOptions).toBeNull();
 
     const configured = apply(pending, {
@@ -80,10 +79,9 @@ describe('ACP reducer lifecycle boundaries', () => {
         options: [{ value: 'default', name: 'Default' }, { value: 'review', name: 'Review' }],
       }],
     }, 2);
-    expect(configured.pendingModeId).toBeNull();
     expect(configured.config.modeOptions).toEqual({
       configId: 'provider-mode',
-      selected: 'review',
+      selected: 'default',
       available: [{ id: 'default', name: 'Default' }, { id: 'review', name: 'Review' }],
     });
 
@@ -93,6 +91,16 @@ describe('ACP reducer lifecycle boundaries', () => {
       availableModes: [{ id: 'other', name: 'Other' }],
     }, 3);
     expect(fallback).toBe(configured);
+  });
+
+  test.each(['default', null])('does not carry an unconfirmed choice over a stable list selecting %s', currentModeId => {
+    const early = apply(initialState(), { kind: 'mode_selected', modeId: 'review' }, 1);
+    const listed = apply(early, {
+      kind: 'modes_state', currentModeId,
+      availableModes: [{ id: 'default', name: 'Default' }, { id: 'review', name: 'Review' }],
+    }, 2);
+    expect(listed.config.modeOptions?.selected).toBe(currentModeId);
+    expect(apply(listed, { kind: 'mode_selected', modeId: 'review' }, 3).config.modeOptions?.selected).toBe('review');
   });
 
   test('marks only unfinished background children as lost when replay ends', () => {

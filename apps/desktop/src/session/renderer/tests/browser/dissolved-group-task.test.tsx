@@ -6,7 +6,7 @@ import { page } from 'vitest/browser'
 import { displayIdentity } from '../../../../../../../tests/support/testHarness'
 import { noteGroupArchived, forgetArchivedGroups } from '@/lib/archivedGroupsRead'
 import { publishChatSummaries } from '@/lib/chatSummariesBridge'
-import { installIdentityDirectoryBridge, publishIdentityDirectory } from '@/lib/identityDirectoryBridge'
+import { installIdentityDirectoryBridge, publishIdentityDirectory, publishProfileDirectory } from '@/lib/identityDirectoryBridge'
 import { installShellIdentityBridge, publishShellIdentity } from '@/lib/shellIdentity'
 import { writeThemePreference, readThemePreference } from '@renderer/lib/theme/host-theme'
 import { SidebarStore } from '@renderer/features/sidebar/sidebar-store'
@@ -56,8 +56,10 @@ it('only a confirmed dissolution brings my live top-level agent without a DM bac
   const mine = (id: string) => displayIdentity(id, { type: 'agent', owner_user_id: 'me', display_name: id })
   publishIdentityDirectory({
     A: mine('A'), B: mine('B'), child: mine('child'), unread: mine('unread'), foreign: { ...mine('foreign'), owner_user_id: 'someone-else' },
-    archived: { ...mine('archived'), session_archived_at: at }, removed: { ...mine('removed'), removed_at: at },
+    archived: mine('archived'), removed: { ...mine('removed'), removed_at: at },
   }, null)
+  // Whether an agent's session is archived is its profile's (session_archived_at), not its identity's.
+  publishProfileDirectory({ archived: { id: 'archived', session_archived_at: at } as never })
   const latest = { id: 'now', kind: 'group', first_unread: null, calls: 0, last_message_at: '2026-02-01T00:00:00Z' }
   publishChatSummaries([latest])
   const host = document.body.appendChild(document.createElement('div'))
@@ -96,6 +98,7 @@ it('only a confirmed dissolution brings my live top-level agent without a DM bac
     forgetArchivedGroups()
     publishChatSummaries([])
     publishIdentityDirectory(null, null)
+    publishProfileDirectory(null)
     runInAction(() => { sessionAgentBindings.isLoaded = false })
     writeThemePreference(previous)
     document.documentElement.style.setProperty('--text-scale', scale)

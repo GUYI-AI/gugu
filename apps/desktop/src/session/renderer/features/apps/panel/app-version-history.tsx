@@ -1,3 +1,4 @@
+import { AwaitingNetwork } from '@/components/connection/LinkDown';
 import { useState } from 'react';
 import { MarkdownRenderer } from '@renderer/lib/ui/markdown-renderer';
 import { cn } from '@renderer/utils/utils';
@@ -47,7 +48,7 @@ export function VersionHistorySection({
 }) {
   const [all, setAll] = useState(false);
   if (reading.state === 'unknown') {
-    return <p className="text-foreground-passive">{translate('apps.loading')}</p>;
+    return <AwaitingNetwork><p className="text-foreground-passive">{translate('apps.loading')}</p></AwaitingNetwork>;
   }
   const retry = retryOf(reading);
   const failure = reading.error

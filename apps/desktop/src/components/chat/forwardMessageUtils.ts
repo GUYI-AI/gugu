@@ -1,6 +1,7 @@
 import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { isChatListed, isRoomChat } from '@gugu/core/shared/ui/chatModels'
+import type { Profile } from '@/lib/displayIdentity'
 import { chatSummaryOf } from '@/lib/chatSummariesBridge'
 import { isArchivedOwnedAgent } from '@/lib/ownedAgentConversation'
 import type { PickItem } from '@/lib/pick/pickSections'
@@ -20,7 +21,7 @@ export function forwardPreview(
   return text && text.length > 0 ? text : labels.empty
 }
 
-type Identity = Pick<ContactUser, 'display_name' | 'avatar' | 'type' | 'owner_user_id' | 'removed_at' | 'session_archived_at'>
+type Identity = Pick<ContactUser, 'display_name' | 'avatar' | 'type' | 'owner_user_id' | 'removed_at'>
 type Identities = Readonly<Record<string, Identity | undefined>>
 
 /** A chat's avatar, by the name the caller gives it (its own for a group, the peer's for a private chat); a topic has none. */
@@ -40,6 +41,7 @@ interface SendableQuery {
   sourceChatId?: string
   displayName: (chat: ChatItem) => string
   identitiesById: Identities
+  profilesById: Readonly<Record<string, Pick<Profile, 'session_archived_at'> | undefined>>
   /** Private chats never written in too: a search finds them, the list does not show them. */
   empty?: boolean
   /** The chat list's own exceptions to «an empty private chat is not listed»: the one open, one with a draft. */
@@ -52,7 +54,7 @@ interface SendableQuery {
 /** The conversations and topics this account can send into, as the chat list lists them (isChatListed). A stale chat row cannot make an archived personal agent sendable. */
 export function sendableConversations(chats: readonly ChatItem[], q: SendableQuery): PickItem[] {
   const listed = chats.filter((chat) => chat.id !== q.sourceChatId
-    && !(chat.kind === 'dm' && isArchivedOwnedAgent(q.identitiesById[chat.peer_user_id ?? ''], q.ownerId))
+    && !(chat.kind === 'dm' && isArchivedOwnedAgent(q.identitiesById[chat.peer_user_id ?? ''], q.profilesById[chat.peer_user_id ?? ''], q.ownerId))
     && !(chat.kind === 'dm' && !!q.retiredAssistantId && chat.peer_user_id === q.retiredAssistantId)
     && (q.empty || isChatListed(chat, { identitiesById: q.identitiesById, activeChatId: q.activeChatId, hasDraft: Boolean(q.drafts?.[chat.id]?.trim()) })))
   const byId = new Map(listed.map((chat) => [chat.id, chat]))
@@ -63,8 +65,8 @@ export function sendableConversations(chats: readonly ChatItem[], q: SendableQue
  * The people this account can write to: friends, and its own agents (the contact list carries no archived one). Who has a conversation in the
  * same pick is listed there (`sameAs`). A pick of one is `person:<id>`; the private chat is found, or opened, when the forward is sent (useResolveTargets).
  */
-export function sendablePeople(contacts: readonly ContactUser[], q: Pick<SendableQuery, 'ownerId' | 'retiredAssistantId'>): PickItem[] {
-  return contacts.filter((contact) => contact.id !== q.ownerId && contact.id !== q.retiredAssistantId && !contact.removed_at && !isArchivedOwnedAgent(contact, q.ownerId)
+export function sendablePeople(contacts: readonly ContactUser[], q: Pick<SendableQuery, 'ownerId' | 'retiredAssistantId' | 'profilesById'>): PickItem[] {
+  return contacts.filter((contact) => contact.id !== q.ownerId && contact.id !== q.retiredAssistantId && !contact.removed_at && !isArchivedOwnedAgent(contact, q.profilesById[contact.id], q.ownerId)
     && (contact.type !== 'agent' || (!!q.ownerId && contact.owner_user_id === q.ownerId)))
     .map((contact) => ({ ...personPickRow({ id: contact.id, name: contact.alias || contact.display_name, avatar: contact.avatar, isAgent: contact.type === 'agent' }, `${PERSON_ROW}${contact.id}`),
       also: [contact.display_name], sameAs: contact.id }))
