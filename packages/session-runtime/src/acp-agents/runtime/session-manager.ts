@@ -93,7 +93,7 @@ import {
 import type { AcpRuntimeDeps, AcpStartInput, SendPromptInput } from './types';
 import { CLAUDE_CACHE_LAST_REQUEST_MAX_AGE_MS, IdleCompaction, claudeCacheIdleCompaction, type IdleCompactionPolicy } from './idle-compaction';
 import { readPromptCache, resolveClaudeIdleCompaction } from './claude-idle-compaction';
-import { acceptConfigReport, acceptSessionUpdate, type HistoryPage, type SessionRecord, type StartupNotice, type StartupSettingDimension } from './session-manager-record';
+import type { HistoryPage, SessionRecord, StartupNotice, StartupSettingDimension } from './session-manager-record';
 import { closedSessionState, initialLastSynced, sameQueuedPrompts } from './session-state-shapes';
 import { ephemeralForkMeta, isRecord, mergeClaudeOptions, sessionOpenMeta, usesHostCredentials } from './start-input-meta';
 import { isAuthRequiredError, toProviderSerializedError } from './provider-start-errors';
@@ -733,12 +733,12 @@ export class SessionManager implements InboundRouter {
     this.providerRoutes.registerRoute(connection.key, response.sessionId, input.sessionId);
     await observeMetadata(response);
     if (response.availableCommands) record.providerCommands = response.availableCommands;
+    const latest = record.cell.orderedConfig(response);
     record.cell.applySessionMeta({
-      modes: response.modes,
-      configOptions: response.configOptions,
+      ...latest,
       availableCommands: response.availableCommands && mergeCommands(response.availableCommands, record.supplementalCommands),
     });
-    const forkSettings = await applyStartupSettings(this.startupSettingsDeps(), record, input, 'existing-provider-session', response.configOptions);
+    const forkSettings = await applyStartupSettings(this.startupSettingsDeps(), record, input, 'existing-provider-session', latest?.configOptions);
     if (!forkSettings.ok) {
       this.removeRecord(input.sessionId, false, false, forkSettings.step === 'model');
       await acquired.release();
@@ -789,10 +789,9 @@ export class SessionManager implements InboundRouter {
       });
       await observeMetadata(response);
       if (response.availableCommands) record.providerCommands = response.availableCommands;
-      const latest = acceptConfigReport(record, response) ? response : undefined;
+      const latest = record.cell.orderedConfig(response);
       record.cell.applySessionLoaded({
-        modes: latest?.modes,
-        configOptions: latest?.configOptions,
+        ...latest,
         availableCommands: response.availableCommands && mergeCommands(response.availableCommands, record.supplementalCommands),
       });
       const settings = await applyStartupSettings(this.startupSettingsDeps(), record, input, 'existing-provider-session', latest?.configOptions);
@@ -945,12 +944,12 @@ export class SessionManager implements InboundRouter {
     });
     await observeMetadata(response);
     if (response.availableCommands) record.providerCommands = response.availableCommands;
+    const latest = record.cell.orderedConfig(response);
     record.cell.applySessionMeta({
-      modes: response.modes,
-      configOptions: response.configOptions,
+      ...latest,
       availableCommands: response.availableCommands && mergeCommands(response.availableCommands, record.supplementalCommands),
     });
-    const settings = await applyStartupSettings(this.startupSettingsDeps(), record, input, 'new-session', response.configOptions);
+    const settings = await applyStartupSettings(this.startupSettingsDeps(), record, input, 'new-session', latest?.configOptions);
     if (!settings.ok) {
       this.removeRecord(input.sessionId, false, false, settings.step === 'model');
       await acquired.release();
@@ -1468,7 +1467,6 @@ export class SessionManager implements InboundRouter {
     if (params.trace !== undefined) {
       record.cell.recordRaw({ kind: 'session_update', sessionId: params.sessionId, update: params.trace });
     }
-    if (!acceptSessionUpdate(record, event, fromChildSession)) return;
     const scoped = this.terminalLiveRegistry.route(sessionId, connection.key, params.sessionId, event);
     if (!scoped) return this.publishOnTick(record);
     event = scoped;

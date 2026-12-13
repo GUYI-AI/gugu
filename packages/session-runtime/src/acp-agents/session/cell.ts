@@ -123,6 +123,13 @@ type PromptProjection = {
   sessionContextBeforePrompt: string | null;
 };
 type SubmittedPromptMessage = Extract<NormalizedEvent, { kind: 'message' }>;
+type SessionMeta = {
+  laterModeId?: string;
+  modes?: SessionModeState | null;
+  configOptions?: readonly SessionConfigOption[] | null;
+  availableCommands?: Extract<NormalizedEvent, { kind: 'commands' }>['commands'];
+};
+
 type PromptAgent = NonNullable<SessionCellDeps['agent']>;
 type ProviderPromptRequest = Parameters<PromptAgent['prompt']>[0];
 type ResolvedPromptAttachment = Awaited<ReturnType<SessionCellDeps['resolveAttachment']>>;
@@ -172,6 +179,8 @@ export class SessionCell {
   private readonly launchTier: { mode: GuguPermissionMode; id: string } | undefined;
   private readonly launchedInTier: boolean;
   private _acpSessionId: string;
+  private latestConfigTable = 0;
+  private modeSelection?: { order: number; id: string };
   private _agent: SessionCellDeps['agent'];
   private acceptsImagePrompts: boolean;
   /** The running adapter build can revert (its plugin's `acp.revert`, `available` for the version it reports). */
@@ -591,29 +600,39 @@ export class SessionCell {
     this.emitTranscriptChanged();
   }
 
-  applySessionReady(meta?: {
-    modes?: SessionModeState | null;
-    configOptions?: readonly SessionConfigOption[] | null;
-    availableCommands?: Extract<NormalizedEvent, { kind: 'commands' }>['commands'];
-  }): void {
+  // A current_mode_update supersedes the selection, not the list it selects from.
+  // The SDK may resolve an earlier reply after delivering that update synchronously.
+  orderedConfig(reply: SessionMeta): SessionMeta | undefined {
+    const order = this._agent?.configReportOrder?.get(reply);
+    const table = { modes: reply.modes, configOptions: reply.configOptions };
+    if (order === undefined) return table;
+    if (order <= this.latestConfigTable) return undefined;
+    this.latestConfigTable = order;
+    const selection = this.modeSelection;
+    return selection && selection.order > order ? { ...table, laterModeId: selection.id } : table;
+  }
+
+  private acceptConfigUpdate(event: NormalizedEvent): boolean {
+    if (event.kind !== 'mode_selected' && event.kind !== 'config' && event.kind !== 'modes_state') return true;
+    const order = this._agent?.configReportOrder?.get(event);
+    if (order === undefined) return true;
+    if (order <= this.latestConfigTable) return false;
+    if (event.kind === 'mode_selected') this.modeSelection = { order, id: event.modeId };
+    else this.latestConfigTable = order;
+    return true;
+  }
+
+  applySessionReady(meta?: SessionMeta): void {
     this.applyEvent({ type: 'SessionReady' });
     this.seedTranscriptMeta(meta);
   }
 
-  applySessionLoaded(meta?: {
-    modes?: SessionModeState | null;
-    configOptions?: readonly SessionConfigOption[] | null;
-    availableCommands?: Extract<NormalizedEvent, { kind: 'commands' }>['commands'];
-  }): void {
+  applySessionLoaded(meta?: SessionMeta): void {
     this.applyEvent({ type: 'SessionLoaded' });
     this.seedTranscriptMeta(meta);
   }
 
-  applySessionMeta(meta: {
-    modes?: SessionModeState | null;
-    configOptions?: readonly SessionConfigOption[] | null;
-    availableCommands?: Extract<NormalizedEvent, { kind: 'commands' }>['commands'];
-  }): void {
+  applySessionMeta(meta: SessionMeta): void {
     this.seedTranscriptMeta(meta);
   }
 
@@ -653,7 +672,7 @@ export class SessionCell {
   }
 
   push(event: NormalizedEvent, submitted = false): void {
-    if (event.kind === 'ignored') return;
+    if (event.kind === 'ignored' || !this.acceptConfigUpdate(event)) return;
     if (event.kind === 'config') event = { ...event, options: withDeclaredCategories(event.options, this.liveSettings) };
     if (event.kind === 'commands') event = { ...event, commands: event.commands.filter(({ name }) => !isWithheldCommand(commandToken(name), this.deps.withheldCommands)) };
     if (event.kind === 'terminal_snapshots') {
@@ -1498,6 +1517,20 @@ export class SessionCell {
     return this.confirmSettingResponse(dimension, value, configId, capability, response, fail, channel);
   }
 
+  private confirmUpdatedPermission<E extends AcpSetModeOptionError | AcpSetModelOptionError>(
+    value: string,
+    channel: LiveSettingCapability['channel'],
+    fail: (cause: ReturnType<typeof toSerializedError>) => Result<never, E>,
+  ): Result<LiveSettingApplyResult, E> {
+    // Never persist an obsolete acknowledgement or treat an unrequested upgrade as confirmed.
+    const selected = this.transcript.config.modeOptions?.selected;
+    if (!selected) return fail({ name: 'LiveSettingReadBackMissing', message: 'Provider no longer reports a permission mode' });
+    if (selected !== value && selected === this.deps.permissionModeMap?.['full-access']?.id) {
+      return fail({ name: 'LiveSettingReadBackMismatch', message: 'The reported permission mode superseded the requested tier' });
+    }
+    return ok({ status: 'applied', effectiveValue: selected, channel });
+  }
+
   private confirmSettingResponse<E extends AcpSetModeOptionError | AcpSetModelOptionError>(
     dimension: LiveSettingDimension,
     value: string,
@@ -1531,7 +1564,11 @@ export class SessionCell {
       });
     }
     if (response.configOptions !== undefined) {
-      this.seedTranscriptMeta({ configOptions: response.configOptions });
+      const latest = this.orderedConfig(response);
+      this.seedTranscriptMeta(latest);
+      if (dimension === 'permission' && (!latest || latest.laterModeId)) {
+        return this.confirmUpdatedPermission(value, channel, fail);
+      }
     } else if (response.effectiveValue !== undefined || capability.ack === 'ack') {
       this.seedSyntheticConfigSelection(dimension, configId, response.effectiveValue ?? value);
     }
@@ -2789,11 +2826,7 @@ export class SessionCell {
     return this.agent.steer(promptRequest, dispatch);
   }
 
-  private seedTranscriptMeta(meta?: {
-    modes?: SessionModeState | null;
-    configOptions?: readonly SessionConfigOption[] | null;
-    availableCommands?: Extract<NormalizedEvent, { kind: 'commands' }>['commands'];
-  }): void {
+  private seedTranscriptMeta(meta?: SessionMeta): void {
     if (!meta) return;
     if (meta.availableCommands !== undefined) this.push({ kind: 'commands', commands: meta.availableCommands });
     if (meta.configOptions !== undefined) {
@@ -2811,13 +2844,9 @@ export class SessionCell {
         availableModes: meta.modes.availableModes,
       });
     }
-    if (this.deps.sessionModes !== 'none' && meta.modes?.currentModeId) {
-      this.transcript.pushEvent({
-        kind: 'mode_selected',
-        modeId: meta.modes.currentModeId,
-      });
-    }
-    if (meta.configOptions !== undefined || meta.modes?.currentModeId || meta.modes?.availableModes?.length) {
+    const modeId = meta.laterModeId ?? meta.modes?.currentModeId;
+    if (this.deps.sessionModes !== 'none' && modeId) this.transcript.pushEvent({ kind: 'mode_selected', modeId });
+    if (meta.configOptions !== undefined || modeId || meta.modes?.availableModes?.length) {
       this.emitTranscriptChanged();
     }
   }
