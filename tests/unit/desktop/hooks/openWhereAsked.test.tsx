@@ -291,8 +291,15 @@ describe('opening links in the chat shell', () => {
       link.os(false);
       const before = state.fileLookup.mock.calls.length;
       await act(async () => { await expect(openLinkTarget({ kind: 'file', itemId: ITEM }, { from: { chatId: TOPIC } })).rejects.toBeInstanceOf(OpenOffline); });
-      // Offline already: the opener is not asked at all.
+      // The system offline already: the opener is not asked at all.
       expect(state.fileLookup).toHaveBeenCalledTimes(before);
+      // A link down on one unanswered request, the system online: still asked (it may answer).
+      link.os(true);
+      const answer = link.request();
+      answer('failed');
+      expect(link.state()).toBe('down');
+      await act(async () => { await expect(openLinkTarget({ kind: 'file', itemId: ITEM }, { from: { chatId: TOPIC } })).rejects.toBeInstanceOf(OpenOffline); });
+      expect(state.fileLookup).toHaveBeenCalledTimes(before + 1);
       // Online when asked, offline when its answer failed: said as offline too.
       link.os(true);
       let pending = Promise.withResolvers<void>();
@@ -300,7 +307,7 @@ describe('opening links in the chat shell', () => {
       await act(async () => {
         const asking = openLinkTarget({ kind: 'file', itemId: ITEM }, { from: { chatId: TOPIC } });
         const offline = expect(asking).rejects.toBeInstanceOf(OpenOffline);
-        await vi.waitFor(() => expect(state.fileLookup).toHaveBeenCalledTimes(before + 1));
+        await vi.waitFor(() => expect(state.fileLookup).toHaveBeenCalledTimes(before + 2));
         link.os(false);
         pending.resolve();
         await offline;
@@ -312,7 +319,7 @@ describe('opening links in the chat shell', () => {
       await act(async () => {
         const first = openLinkTarget({ kind: 'file', itemId: ITEM }, { from: { chatId: TOPIC } });
         const superseded = expect(first).rejects.toBeInstanceOf(OpenSuperseded);
-        await vi.waitFor(() => expect(state.fileLookup).toHaveBeenCalledTimes(before + 2));
+        await vi.waitFor(() => expect(state.fileLookup).toHaveBeenCalledTimes(before + 3));
         await openLinkTarget({ kind: 'chat', chatId: TOPIC });
         link.os(false);
         pending.resolve();
