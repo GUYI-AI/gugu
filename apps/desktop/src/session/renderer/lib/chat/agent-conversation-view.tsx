@@ -28,19 +28,22 @@ type AgentConversationViewProps = ChatTranscriptProps & {
 type TranscriptCommands = NonNullable<ChatTranscriptProps['commands']>;
 type VisibleItems = NonNullable<AgentConversationViewProps['onVisibleItems']>;
 
+const REVEAL_RETRY_MS = 150;
+const REVEAL_ATTEMPTS = 40;
+
 function usePasswordReveal(view: RefObject<ChatView | null>, state: ChatTranscriptProps['state'], commands: ChatTranscriptProps['commands']) {
   useEffect(() => {
     let timer: ReturnType<typeof setInterval> | undefined;
     let tries = 0;
     const reveal = () => {
       const target = pendingPasswordReveal();
-      if (!target || ++tries > 40) { if (timer) clearInterval(timer); timer = undefined; return; }
+      if (!target || ++tries > REVEAL_ATTEMPTS) { if (timer) clearInterval(timer); timer = undefined; return; }
       if (commands?.conversationAgentSession?.() !== target.sessionId || !view.current) return;
       const items = state.transcript.state.committedTurns.flatMap(turn => turn.items);
       const item = items.find(item => item.kind === 'message' && item.ownerNotification?.requestId === target.requestId);
       if (item && view.current.revealItem(item.id)) { view.current.scrollToItem(item.id, { behavior: 'smooth' }); passwordRevealCompleted(target.requestId); }
     };
-    const start = () => { if (timer) clearInterval(timer); tries = 0; reveal(); if (pendingPasswordReveal()) timer = setInterval(reveal, 150); };
+    const start = () => { if (timer) clearInterval(timer); tries = 0; reveal(); if (pendingPasswordReveal()) timer = setInterval(reveal, REVEAL_RETRY_MS); };
     const close = watchPasswordReveal(start);
     start();
     return () => { close(); if (timer) clearInterval(timer); };
