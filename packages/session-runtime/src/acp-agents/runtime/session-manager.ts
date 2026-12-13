@@ -1167,7 +1167,9 @@ export class SessionManager implements InboundRouter {
     if (!record || record.phase !== 'ready') return { kind: 'not-running' };
     if (record.input.providerId !== 'codex') return { kind: 'unsupported' };
     const status = await record.cell.readMcpStatus();
-    return this.cells.get(sessionId) === record && record.phase === 'ready' ? status : { kind: 'not-running' };
+    const current = this.cells.get(sessionId);
+    if (current?.phase !== 'ready') return { kind: 'not-running' };
+    return current === record ? status : { kind: 'unavailable' };
   }
 
   async stopBackgroundTask(

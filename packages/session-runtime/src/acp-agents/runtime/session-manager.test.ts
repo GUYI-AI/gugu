@@ -4286,7 +4286,7 @@ it('drops a late MCP status from a lost connection after the same Codex thread r
     h.agent.extMethod.mockResolvedValueOnce(fresh);
     expect(await rt.readSessionMcpStatus('conv-1')).toEqual(fresh);
     old.resolve({ kind: 'ready', servers: [{ name: 'old', runtimeStatus: 'connected', authStatus: null }], truncated: false });
-    expect(await pending).toEqual({ kind: 'not-running' });
+    expect(await pending).toEqual({ kind: 'unavailable' });
   } finally {
     await rt.dispose();
   }

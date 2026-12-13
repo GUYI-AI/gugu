@@ -105,7 +105,10 @@ export const createMcpController = (appLabel: (id: string) => { id: string; name
       // ❌ 不在渲染层按 providerId 再判一次(那就是第二处方言知识)。
       return {
         success: true,
-        data: { servers, skills, dialect, granularity, toggleSupported: dialect !== null, providerId },
+        data: {
+          servers, skills, dialect, granularity, toggleSupported: dialect !== null, providerId,
+          liveStatusSupported: providerId === 'codex' && session.runtime === 'acp',
+        },
       };
     } catch (error) {
       log.error('Failed to build the MCP session panel:', error);

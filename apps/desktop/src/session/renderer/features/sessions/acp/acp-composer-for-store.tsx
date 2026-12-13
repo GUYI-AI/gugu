@@ -965,14 +965,16 @@ export const ComposerForStore = observer(function ComposerForStore({
       return;
     }
     setInputFailure(null);
-    const codex = result.data.providerId === 'codex';
-    const panel = { ...result.data, live: codex ? { kind: 'loading' as const } : undefined };
+    // A fork shares its parent's configuration, not its connections. Older hosts omit the capability.
+    const canRead = result.data.liveStatusSupported && !store.isTransient;
+    const live = result.data.providerId === 'codex' ? { kind: canRead ? 'loading' as const : 'unsupported' as const } : undefined;
+    const panel = { ...result.data, live };
     setMcpPanel(panel);
-    if (!codex) return;
+    if (live?.kind !== 'loading') return;
     // Each opening owns its reply. Never replace the server array: it seeds the user's draft.
     const show = (live: AcpMcpStatus) => setMcpPanel(current => current === panel ? { ...panel, live } : current);
     void rpc.mcp.sessionMcpStatus(store.sessionId).then(show, () => show({ kind: 'unavailable' }));
-  }, [store.sessionId, reportInputFailure, translate]);
+  }, [store.sessionId, store.isTransient, reportInputFailure, translate]);
 
   const applyMcpSelection = useCallback(
     (enabled: string[]) => {

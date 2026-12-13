@@ -1,3 +1,4 @@
+import { machineRegistry } from '@renderer/lib/machine-routing';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import React from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -23,7 +24,15 @@ import '@renderer/index.css';
 // The panel is the real one; only the host seams are stubbed, and the host reload is a spy.
 const active = vi.hoisted(() => ({
   store: null as unknown, source: null as unknown, agents: [] as AgentPayload[],
-  reload: vi.fn(), read: vi.fn(), live: vi.fn(),
+  reload: vi.fn(), read: vi.fn(), live: vi.fn(), remote: vi.fn(), outdated: vi.fn(),
+}));
+vi.mock('@renderer/lib/machine-clients', async importOriginal => ({
+  ...await importOriginal<typeof import('@renderer/lib/machine-clients')>(),
+  machineClient: () => ({
+    hello: () => ({ appVersion: '0.0.1' }),
+    api: { invoke: active.remote, eventOn: () => () => {}, eventSend: () => {} },
+  }),
+  reportMachineOutdated: active.outdated,
 }));
 vi.mock('@renderer/features/sessions/request-session-reload', () => ({ requestSessionReload: active.reload }));
 vi.mock('@renderer/features/tabs/pane-context', () => ({
@@ -59,7 +68,7 @@ Object.defineProperty(window, 'electronAPI', {
       : channel === 'agents.modelCatalog' ? { state: { kind: 'unknown' }, refreshing: false }
       : channel === 'mcp.sessionMcpStatus' ? active.live(...args)
       : channel === 'mcp.sessionPanel' ? { success: true, data: {
-        providerId: active.agents[0].id, skills: [], toggleSupported: true, dialect: active.agents[0].id, granularity: 'per-server',
+        providerId: active.agents[0].id, liveStatusSupported: true, skills: [], toggleSupported: true, dialect: active.agents[0].id, granularity: 'per-server',
         servers: [
           { name: 'gugu', enabled: true, readOnly: true },
           { name: 'github', enabled: true },
@@ -94,7 +103,7 @@ afterEach(() => {
 });
 
 /** A running session with restart-only model changes and either restart-only or live permissions. */
-async function mountRunningSession(id: string, { providerId = 'claude', livePermission = false } = {}) {
+async function mountRunningSession(id: string, { providerId = 'claude', livePermission = false, forkId = '' } = {}) {
   registerSessionLocaleResources();
   setLocalePreference('zh-CN');
   await page.viewport(1100, 740);
@@ -115,7 +124,7 @@ async function mountRunningSession(id: string, { providerId = 'claude', livePerm
     ok: true, value: { permissionOptions: buildSessionPermissionOptions({ modeMap, native, review: { allowed: true, reason: 'taskConfig.reviewNativeUnavailable' } }) },
   });
   active.reload.mockResolvedValue({ ok: true });
-  store = new AcpChatStore(id, 'project');
+  store = new AcpChatStore(id, 'project', forkId ? { id: forkId, forkFromProviderSessionId: 'provider-' + id } : undefined);
   active.store = store;
   const current = store;
   runInAction(() => {
@@ -269,7 +278,47 @@ it('does not replace an empty new reading with a late reply from the last openin
   expect(note('github')).not.toContain('连接失败');
 });
 
-it('an older host can still show and change MCP settings', async () => {
+it('does not display the parent’s working connection in a Codex fork with a failed server', async () => {
+  active.live.mockImplementation(async id => ({
+    ...liveServers, servers: [{ name: 'github', runtimeStatus: id === 'mcp-parent' ? 'connected' : 'failed', authStatus: null }],
+  }));
+  const current = await mountRunningSession('mcp-parent', { providerId: 'codex', forkId: 'mcp-fork' });
+  expect(current.runtimeSessionId).toBe('mcp-fork');
+  await openMcpPanel();
+  expect(note('github')).not.toContain('已连接');
+  expect(panel().textContent).toContain('不支持读取连接状态');
+  expect(active.live).not.toHaveBeenCalled();
+});
+
+it('does not request a machine update when a remote host lacks the optional live method', async () => {
+  const id = 'mcp-remote';
+  await mountRunningSession(id, { providerId: 'codex' });
+  active.remote.mockImplementation(async (channel: string, ...args: unknown[]) => {
+    if (channel === 'mcp.sessionMcpStatus') throw new Error("No handler registered for 'mcp.sessionMcpStatus'");
+    if (channel !== 'mcp.sessionPanel') return window.electronAPI!.invoke(channel, ...args);
+    return { success: true, data: {
+      providerId: 'codex', skills: [], toggleSupported: true, dialect: 'codex', granularity: 'per-server',
+      servers: [{ name: 'github', enabled: true }],
+    } };
+  });
+  machineRegistry.register('older-machine', [id]);
+  try {
+    await openMcpPanel();
+    expect(active.remote).toHaveBeenCalledWith('mcp.sessionPanel', id);
+    expect(active.outdated).not.toHaveBeenCalled();
+    expect(active.remote).not.toHaveBeenCalledWith('mcp.sessionMcpStatus', id);
+    expect(panel().textContent).toContain('不支持读取连接状态');
+    await page.getByTestId('mcp-session-switch-github').click();
+    await page.getByTestId('mcp-session-apply').click();
+    await until('the old host can still apply configuration', () => confirmDialog() !== null);
+  } finally {
+    machineRegistry.forgetMachine('older-machine');
+    active.remote.mockReset();
+    active.outdated.mockReset();
+  }
+});
+
+it('a host advertising live support can still show and change MCP settings after a failed read', async () => {
   active.live.mockRejectedValueOnce(new Error('No handler registered'));
   await mountRunningSession('mcp-old', { providerId: 'codex' });
   await openMcpPanel();

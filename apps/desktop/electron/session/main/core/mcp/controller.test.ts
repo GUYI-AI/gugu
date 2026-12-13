@@ -24,7 +24,7 @@ beforeEach(() => {
   fake.peek.mockResolvedValue({ readSessionMcpStatus: fake.read });
 });
 
-it('returns the exact legacy panel before the live query answers', async () => {
+it('advertises live support alongside unchanged controls before the live query answers', async () => {
   const begun = Promise.withResolvers<void>();
   const live = Promise.withResolvers<unknown>();
   fake.read.mockImplementation(() => { begun.resolve(); return live.promise; });
@@ -32,7 +32,7 @@ it('returns the exact legacy panel before the live query answers', async () => {
   await begun.promise;
   expect(await controller.sessionPanel('fixture')).toEqual({ success: true, data: {
     servers: [{ name: 'gugu', enabled: true, readOnly: true }, { name: 'fixture-docs', enabled: true }],
-    skills: [], dialect: null, granularity: 'per-server', toggleSupported: false, providerId: 'codex',
+    skills: [], dialect: null, granularity: 'per-server', toggleSupported: false, providerId: 'codex', liveStatusSupported: true,
   } });
   expect(fake.peek).toHaveBeenCalledOnce();
   expect(fake.read).toHaveBeenCalledExactlyOnceWith({ sessionId: 'fixture' });
@@ -62,6 +62,7 @@ it('switches the same Codex session from chat to terminal and back without consu
   fake.read.mockResolvedValue(ready);
   expect(await controller.sessionMcpStatus(session.id)).toEqual(ready);
   session.runtime = 'pty';
+  expect(await controller.sessionPanel(session.id)).toMatchObject({ success: true, data: { liveStatusSupported: false } });
   fake.peek.mockResolvedValue(null);
   expect(await controller.sessionMcpStatus(session.id)).toEqual({ kind: 'unsupported' });
   expect(fake.peek).toHaveBeenCalledOnce();
