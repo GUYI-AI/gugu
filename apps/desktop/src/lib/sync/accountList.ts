@@ -45,7 +45,7 @@ import { rosterKey } from './listEvents'
 import { createListRead, type Announced, type ListNotice } from './listRead'
 import { createListView } from './listView'
 import { createLocalWrites } from './localWrites'
-import { createRosters } from './rosters'
+import { createRosters, restoredRoster } from './rosters'
 import { optionalText, text } from './wire'
 
 const log = rendererLogger('sync/account')
@@ -324,9 +324,9 @@ export function createAccountList(at: {
   const onPush = (): void => accountLog.wake(null)
 
   const stored = repository.snapshot()
-  table.restore(stored.chat.map(row => row.value), new Map<string, unknown>([
-    ...stored.roster.map(row => [rosterKey(row.id), row.value] as const),
-    ...stored.chat.flatMap(({ id, value, alias }) => alias === null ? [] : [[aliasKey({ chat_id: id, peer_user_id: value.peer_user_id }), alias] as const]),
+  table.restore(stored.chat.map(row => row.value), new Map<string, { value: unknown; v?: string; owed?: string }>([
+    ...stored.roster.map(({ id, value }) => [rosterKey(id), restoredRoster(value)] as const),
+    ...stored.chat.flatMap(({ id, value, alias }) => alias === null ? [] : [[aliasKey({ chat_id: id, peer_user_id: value.peer_user_id }), { value: alias }] as const]),
   ]))
   const stops = [
     table.subscribe((keys) => { leaving(keys); for (const key of keys) if (table.get(key)) inView(key) }),

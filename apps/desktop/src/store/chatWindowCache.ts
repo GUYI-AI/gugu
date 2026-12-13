@@ -22,9 +22,9 @@ const NO_SEED = Object.freeze({ memberReadSeqs: Object.freeze({}), memberJoinSeq
 
 /** Account data and receipts are shared; each presenter owns its history range and navigation. */
 export class ChatWindowCache extends Map<string, MessageItem[]> {
-  /** `rosterOf`: the roster version a conversation's line has its reads as of (conversationRoster). */
+  /** `rosterOf`: the roster version a conversation's line has its reads as of (conversationRoster); `known`: the newest the account has (rosterVersion). */
   constructor(private readonly accountId: string | null = null, private readonly isGroup: (id: string) => boolean = () => false,
-    private readonly rosterOf: (id: string) => number | null = () => null) { super() }
+    private readonly rosterOf: (id: string) => number | null = () => null, private readonly known: (id: string) => number = () => -1) { super() }
   // Display only. Never feed a prior opening's reads into the new opening's monotone merge.
   private readonly readSeeds = new Map<string, Pick<ConversationSnapshot, 'memberReadSeqs' | 'memberJoinSeqs'>>()
   /** The roster version a closed window's seed is as of: its line's when it closed. */
@@ -44,7 +44,8 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
     this.seedRosters.set(chatId, v)
     this.publish(chatId)
   }
-  private readonly histories = new Map<string, { window: ChatHistoryWindow; stop: () => void; stopReading?: () => void; receipts: Set<string>; peopleRead: Set<string>; view: ConversationSnapshot }>()
+  /** `written`: this opening's line has written its reads. */
+  private readonly histories = new Map<string, { window: ChatHistoryWindow; stop: () => void; stopReading?: () => void; written?: boolean; receipts: Set<string>; peopleRead: Set<string>; view: ConversationSnapshot }>()
   private readonly listeners = new Map<string, Map<Listener, ConversationViewport>>()
   override set(chatId: string, rows: MessageItem[]): this {
     const merge = (previous: MessageItem[]) => mergeMessagesById(previous, rows, chatId)
@@ -99,9 +100,12 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
   shownRows(chatId: string): MessageItem[] { return [...this.rows(chatId), ...this.histories.get(chatId)?.view.threadMessages ?? []] }
   getHistory(chatId: string): ChatHistoryWindow | undefined { return this.histories.get(chatId)?.window }
   view(chatId: string, viewport?: ConversationViewport): ConversationSnapshot {
-    const window = this.history(chatId, viewport), shared = this.histories.get(chatId)!.view
+    const window = this.history(chatId, viewport), entry = this.histories.get(chatId)!, shared = entry.view
     if (!viewport) return shared
-    const { memberReadSeqs, memberJoinSeqs } = this.readSeeds.get(chatId) ?? NO_SEED
+    // A closed window's seed is drawn only as of the newest roster the account knows: one a whole read moved past, or a
+    // seat its line never took, is not drawn until this opening's line writes.
+    const at = this.seedRosters.get(chatId)
+    const { memberReadSeqs, memberJoinSeqs } = (entry.written || at === undefined || at >= this.known(chatId) ? this.readSeeds.get(chatId) : undefined) ?? NO_SEED
     if (viewport.shared !== shared || viewport.snapshot?.messageWindow !== window.getSnapshot() || viewport.snapshot.memberReadSeqs !== memberReadSeqs) {
       viewport.shared = shared
       viewport.snapshot = { ...shared, memberReadSeqs, memberJoinSeqs, messageWindow: window.getSnapshot() }
@@ -114,7 +118,7 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
     entry.view = { ...entry.view, ...patch }
     // Reads are written only once this opening has answered who the members are (chatLineChannel holds them till then),
     // so what it has is the painted seed.
-    if (patch.memberReadSeqs && this.accountId) this.readSeeds.set(chatId, { memberReadSeqs: entry.view.memberReadSeqs, memberJoinSeqs: entry.view.memberJoinSeqs })
+    if (patch.memberReadSeqs && this.accountId) { this.readSeeds.set(chatId, { memberReadSeqs: entry.view.memberReadSeqs, memberJoinSeqs: entry.view.memberJoinSeqs }); entry.written = true }
     this.publish(chatId)
   }
   history(chatId: string, viewport?: ConversationViewport): ChatHistoryWindow {

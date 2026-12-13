@@ -8,7 +8,7 @@ import { askPeople, identityFromRow, profileFromRow, type Identity, type Profile
 import { recordImTransaction } from './perfCounters'
 import { clearMessageWindows } from './messageWindows'
 import type { Conversation } from './sync/conversation'
-import type { Roster } from './sync/listAnswers'
+import type { StoredRoster } from './sync/listAnswers'
 import { rendererLogger } from './log'
 import { initializeMessages, ingestMessages, retireClosedMessageAccount } from './messageIngest'
 import { messageWindow } from './messageWindows'
@@ -30,7 +30,7 @@ export type ProfileRow = LocalImRow & { id: string; value: Profile }
 /** A conversation's cell as it was last written (sync/conversation.ts): what the first frame's list is drawn from. */
 export type ChatRow = LocalImRow & { id: string; value: Conversation; /** My own name for it, or for its other side. */ alias: string | null }
 export type StoredCell = Pick<ChatRow, 'value' | 'alias'>
-export type RosterRow = LocalImRow & { id: string; value: Roster }
+export type RosterRow = LocalImRow & { id: string; value: StoredRoster }
 export type OutboxRow = LocalImRow & { id: string; value: OutboxRecord }
 
 export type ForwardedCopy = { itemId: string; messageId: string }
@@ -90,7 +90,7 @@ export interface ImRepositoryTransaction {
   clear(): void
   putIdentity(value: unknown, sent?: number): void
   putChat(value: Conversation, alias: string | null): void
-  putRoster(value: Roster): void
+  putRoster(value: StoredRoster): void
   delete(store: ImStoreName, key: IDBValidKey): void
 }
 
@@ -370,7 +370,7 @@ export function storeConversations(repository: AccountImRepository, cells: Reado
 }
 
 /** Rosters as they were read, or dropped (null): a room I have no seat in. */
-export function storeRosters(repository: AccountImRepository, rooms: ReadonlyMap<string, Roster | null>): Promise<void> {
+export function storeRosters(repository: AccountImRepository, rooms: ReadonlyMap<string, StoredRoster | null>): Promise<void> {
   return repository.transaction((transaction) => {
     for (const [id, room] of rooms) if (room) transaction.putRoster(room); else transaction.delete('roster', [repository.accountId, id])
   })

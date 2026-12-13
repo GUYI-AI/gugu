@@ -4,6 +4,7 @@ import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
 import type { AccountImRepository } from '../lib/imRepository'
 import { subscribeRoomChanges } from '../lib/roomChanges'
 import { conversationRoster } from '../lib/conversationChannel'
+import { rosterVersion } from '../lib/rosterChanges'
 import { chatService } from '../lib/chat'
 import { openConversation, refreshStoredRange, type OpenedConversation } from '../lib/conversationReads'
 import { seedCacheFromDisk } from './chatDiskWindow'
@@ -31,7 +32,7 @@ export async function refreshConversationWindow(options: {
 
 export function useChatWindowCache(accountId: string | null, chats: { current: readonly ChatItem[] }) {
   const cache = useMemo(() => new ChatWindowCache(accountId, id => chats.current.find(row => row.id === id)?.kind === 'group',
-    id => accountId ? conversationRoster(accountId, id) : null), [accountId, chats])
+    id => accountId ? conversationRoster(accountId, id) : null, id => accountId ? rosterVersion(accountId, id) : -1), [accountId, chats])
   useEffect(() => {
     const stop = subscribeRoomChanges((viewer, chatId, kind, v, seats) => { if (viewer === accountId && kind === 'roster') cache.rosterSaid(chatId, v, seats) })
     return () => { stop(); cache.clearReadSeeds() }

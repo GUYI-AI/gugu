@@ -21,7 +21,7 @@ import type { Link } from '../connection/link'
 import { rendererLogger } from '../log'
 import type { CellTable } from './cells'
 import { isListed } from './conversation'
-import { readRosters, type Roster, type RosterSeat } from './listAnswers'
+import { readRosters, type Roster, type RosterSeat, type StoredRoster } from './listAnswers'
 import { rosterKey } from './listEvents'
 
 /** One seat of a room that came, left, or changed role or listen mode; `memberId` null: the room moved and who is not known. */
@@ -44,6 +44,17 @@ function seatsMoved(chatId: string, before: readonly RosterSeat[], after: readon
   return [...changes, ...[...held.keys()].map(memberId => ({ chatId, memberId, left: true }))]
 }
 
+/**
+ * @@@roster-floor-kept - the newest roster version this account knows of a room only goes up, whatever said it (an event, a
+ * whole read, the disk): the table's owed version keeps it past what is held, and every roster key the table writes goes
+ * to disk from there, the owed version with it. A room never read keeps only that version (no seats are made up).
+ */
+export function restoredRoster(stored: StoredRoster): { value: Roster | undefined; v?: string; owed?: string } {
+  const owed = stored.owed === undefined ? {} : { owed: String(stored.owed) }
+  if (!('seats' in stored)) return { value: undefined, ...owed }
+  return { value: { chat_id: stored.chat_id, v: stored.v, seats: stored.seats }, v: String(stored.v), ...owed }
+}
+
 export type Rosters = ReturnType<typeof createRosters>
 
 export function createRosters(at: {
@@ -63,7 +74,7 @@ export function createRosters(at: {
   changed: (ids: readonly string[]) => void
   moved: (changes: readonly RosterChange[]) => void
   /** To disk, or off it (null). */
-  store: (rooms: ReadonlyMap<string, Roster | null>) => void
+  store: (rooms: ReadonlyMap<string, StoredRoster | null>) => void
 }) {
   const { table, clock } = at
   /** Who is looked at: by how many, and since when a room without a standing head channel is to have been read. */
@@ -91,16 +102,10 @@ export function createRosters(at: {
     if (stopped) return
     at.unnamed(unnamed)
     const answered = new Map(rooms.map(room => [room.chat_id, room]))
-    const moved: RosterChange[] = [], store = new Map<string, Roster | null>()
-    for (const id of ids) {
-      const before = get(id), room = answered.get(id) ?? null
-      // `null`: the room was asked for and not answered, I have no seat in it.
-      table.write([{ kind: 'fact', key: rosterKey(id), value: room, ...(room ? { v: String(room.v) } : {}), sent }])
-      const now = get(id) ?? null
-      store.set(id, now)
-      if (before && now && now !== before) moved.push(...seatsMoved(id, before.seats, now.seats))
-    }
-    at.store(store)
+    const before = new Map(ids.map(id => [id, get(id)]))
+    // `null`: the room was asked for and not answered, I have no seat in it.
+    table.write(ids.map(id => { const room = answered.get(id) ?? null; return { kind: 'fact', key: rosterKey(id), value: room, ...(room ? { v: String(room.v) } : {}), sent } }))
+    const moved = ids.flatMap(id => { const was = before.get(id), now = get(id); return was && now && now !== was ? seatsMoved(id, was.seats, now.seats) : [] })
     const drawn = ids.filter(id => looked.has(id))
     for (const id of drawn) looked.get(id)!.failed = false
     if (drawn.length) at.changed(drawn)
@@ -157,16 +162,17 @@ export function createRosters(at: {
 
   const stops = [
     table.subscribe((keys) => {
-      const unseen: RosterChange[] = [], owing = new Map<string, Roster>()
+      const unseen: RosterChange[] = [], store = new Map<string, StoredRoster | null>()
       for (const key of keys) {
         if (!key.startsWith(PREFIX)) continue
         const chatId = key.slice(PREFIX.length)
-        // A version announced past what is held goes to disk with it (@@@roster-floor): a start does not lower the floor.
+        // The one way to disk (@@@roster-floor-kept): what is held, with the version owed past it.
         const held = get(chatId), owed = Number(table.owedVersion(key) ?? -1)
-        if (held && owed > held.v && owed > (held.owed ?? -1)) owing.set(chatId, { ...held, owed })
+        if (held === null) store.set(chatId, null)
+        else if (held || owed >= 0) store.set(chatId, { ...held ?? { chat_id: chatId }, ...(owed > (held?.v ?? -1) ? { owed } : {}) } as StoredRoster)
         if (!looked.has(chatId) && !table.factIsCurrent(key, 0) && !reading.has(chatId)) unseen.push({ chatId, memberId: null, left: false })
       }
-      if (owing.size) at.store(owing)
+      if (store.size) at.store(store)
       if (unseen.length) at.moved(unseen)
       if (looked.size) later()
     }),
@@ -204,7 +210,6 @@ export function createRosters(at: {
       if (people.length) void at.people(people, sent)
       const room = { ...held, v, seats: next }
       table.write([{ kind: 'fact', key: rosterKey(id), value: room, v: String(v), sent }])
-      at.store(new Map([[id, room]]))
       if (looked.has(id)) at.changed([id])
       at.moved(seats.map(seat => ({ chatId: id, memberId: seat.user_id, left: seat.left })))
       return true
@@ -213,7 +218,7 @@ export function createRosters(at: {
      * The newest roster version this account has of the room: held (read, or applied from events) or announced since.
      * Every open of its conversation must answer at least this (@@@roster-delta); it moves with the window closed too.
      */
-    version: (id: string): number => Math.max(get(id)?.v ?? -1, get(id)?.owed ?? -1, Number(table.owedVersion(rosterKey(id)) ?? -1)),
+    version: (id: string): number => Math.max(get(id)?.v ?? -1, Number(table.owedVersion(rosterKey(id)) ?? -1)),
     /** Who sits in it as held, old or not; `null`: I have no seat in it; undefined: never read. */
     get,
     failed: (id: string) => looked.get(id)?.failed === true,

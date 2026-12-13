@@ -17,12 +17,17 @@ export type MyList = { rows: ListRow[]; people: Identity[]; unnamed: string[]; a
 
 /** `joined_at`: where the seat stands in the room's order (joined_at, user_id), where the server says it. */
 export type RosterSeat = { user_id: string; role: GroupMemberRole | null; type: string; listen_mode: string | null; joined_at?: string }
-/** `owed`: a newer version announced and not read yet, kept on disk so an open after a start still has to reach it. */
-export type Roster = { chat_id: string; v: number; seats: RosterSeat[]; owed?: number }
+export type Roster = { chat_id: string; v: number; seats: RosterSeat[] }
+/**
+ * On disk: a roster as read, or only a version of a room never read. `owed`: a newer version announced and not read yet,
+ * so an open after a start still has to reach it (@@@roster-floor-kept).
+ */
+export type StoredRoster = (Roster & { owed?: number }) | { chat_id: string; owed: number }
 /** Whether what is on disk is a roster this build wrote. */
-export const isStoredRoster = (value: unknown): value is Roster => {
-  const room = value as Partial<Roster> | null
-  return typeof room === 'object' && typeof room?.chat_id === 'string' && typeof room.v === 'number' && Array.isArray(room.seats)
+export const isStoredRoster = (value: unknown): value is StoredRoster => {
+  const room = value as Partial<Roster & { owed: number }> | null
+  return typeof room === 'object' && typeof room?.chat_id === 'string' && (room.owed === undefined || typeof room.owed === 'number')
+    && (typeof room.v === 'number' && Array.isArray(room.seats) || room.v === undefined && room.seats === undefined && typeof room.owed === 'number')
 }
 
 /** @@@unnamed - an answer's people, and whom it names without them: what names them is drawn, without their name, and they are read by id. */

@@ -377,7 +377,78 @@ describe('who sits in a room', () => {
     } finally { stop() }
     await at!.stop(); at = null
     await start(); await wait(1_000)
-    expect(rosterVersion('me', 'g1')).toBeGreaterThanOrEqual(2) // the stored roster, as of what was applied
+    expect(rosterVersion('me', 'g1')).toBe(4) // the stored roster, and the version owed past it
+  })
+
+  describe('the account\'s roster version never goes down (@@@roster-floor-kept)', () => {
+    const restart = async (): Promise<void> => { await at!.stop(); at = null; await start(); await wait(1_000) }
+    const heard = async (v: number): Promise<void> => { push([{ channel: 'chat:g1:head', event: 'roster', payload: { chat_id: 'g1', v } }]); await wait(200) }
+    const stored = () => at!.repository.snapshot().roster.find(row => row.id === 'g1')?.value
+    /** The next list_rosters is answered as the server had it when asked, once `answer` is called. */
+    async function readOut(): Promise<{ answer: () => Promise<void> }> {
+      const { chatDb } = await import('../../../../../apps/desktop/src/lib/supabase')
+      const rpc = chatDb.rpc.bind(chatDb)
+      let go = () => {}, asked = false
+      const gate = new Promise<void>(resolve => { go = resolve })
+      const spy = vi.spyOn(chatDb, 'rpc').mockImplementation((async (name: string, args: Record<string, unknown>) => {
+        const answer = await rpc(name as never, args as never)
+        if (name === 'list_rosters' && !asked) { asked = true; await gate }
+        return answer
+      }) as never)
+      const stop = lookAtRosters(['g1'])
+      await vi.waitFor(() => expect(asked).toBe(true))
+      return { answer: async () => { go(); await wait(500); stop(); spy.mockRestore() } }
+    }
+
+    it('a room never read: a version heard without seats survives a new start, with no seats made up', async () => {
+      seats(75, 'me', 'ann')
+      await start(); await wait(1_000)
+      await heard(76)
+      await restart()
+      expect(rosterVersion('me', 'g1')).toBe(76)
+      expect(heldRoster('me', 'g1')).toBeUndefined()
+    })
+
+    it.each(['first', 'held'] as const)('a %s read out as of 75 when 76 is heard: 76, running and after a new start', async (mode) => {
+      seats(75, 'me', 'ann')
+      await start(); await wait(1_000)
+      if (mode === 'held') { const stop = lookAtRosters(['g1']); await rosterCell('me', 'g1'); stop(); await restart() }
+      const read = await readOut()
+      await heard(76)
+      await read.answer()
+      expect(heldRoster('me', 'g1')?.v).toBe(75)
+      expect(rosterVersion('me', 'g1')).toBe(76)
+      await restart()
+      expect(rosterVersion('me', 'g1')).toBe(76)
+    })
+
+    it('kept on disk as owed, then an older whole read: stays; a read that reaches it clears what is owed', async () => {
+      seats(75, 'me', 'ann')
+      await start(); await wait(1_000)
+      const stop = lookAtRosters(['g1']); await rosterCell('me', 'g1'); stop()
+      await heard(76)
+      await restart()
+      expect(stored()).toMatchObject({ v: 75, owed: 76 })
+      await (await readOut()).answer()
+      expect(rosterVersion('me', 'g1')).toBe(76)
+      await restart()
+      expect(rosterVersion('me', 'g1')).toBe(76)
+      seats(76, 'me', 'ann', 'bob')
+      const looked = lookAtRosters(['g1']); await rosterCell('me', 'g1'); await wait(200); looked()
+      expect(rosterVersion('me', 'g1')).toBe(76)
+      expect(stored()).toEqual({ chat_id: 'g1', v: 76, seats: expect.any(Array) })
+    })
+
+    it('a stored roster is not replaced by an older whole read', async () => {
+      seats(76, 'me', 'ann', 'bob')
+      await start(); await wait(1_000)
+      const stop = lookAtRosters(['g1']); await rosterCell('me', 'g1'); stop()
+      await restart()
+      seats(75, 'me', 'ann')
+      await (await readOut()).answer()
+      expect(heldRoster('me', 'g1')?.v).toBe(76)
+      expect(rosterVersion('me', 'g1')).toBe(76)
+    })
   })
 
   describe('roster identity storage', () => {
