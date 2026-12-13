@@ -42,6 +42,7 @@ const gugu = {
     canDelete: vi.fn(async (files: unknown) => [files].flat().map((file) => (file as { canDelete?: boolean }).canDelete === true)),
     viewPreferences: vi.fn(async () => ({ showAppData: false })),
     list: vi.fn(async (place?: { folder?: string }) => listedIn(ENTRIES, place)),
+    rename: vi.fn(),
     onChanged: vi.fn(() => () => {}),
     openWith: vi.fn(async () => {}),
     download: vi.fn(async (files: unknown[]) => (Array.isArray(files) ? files.length : true)),
@@ -102,6 +103,27 @@ describe('picking', () => {
     expect(document.activeElement).toBe(edit)
     edit.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
     await until('rename closed', () => !document.querySelector('.rename-input'))
+    expect(picked()).toEqual(['a'])
+    pressEscape()
+    expect(picked()).toEqual([])
+  })
+
+  test.each([{ isComposing: true }, { keyCode: 229 }])('F2 keeps candidate Enter and Escape inside the name (%o)', async init => {
+    await select('a')
+    row('a').querySelector('.file-open')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true }))
+    const edit = row('a').querySelector<HTMLInputElement>('.rename-input')!
+    edit.value = 'new.pdf'
+    for (const key of ['Enter', 'Escape']) {
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init })
+      edit.dispatchEvent(event)
+      expect(event.defaultPrevented).toBe(false)
+      expect(document.activeElement).toBe(edit)
+      expect(picked()).toEqual(['a'])
+      expect(gugu.files.rename).not.toHaveBeenCalled()
+    }
+    edit.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await until('rename cancelled', () => !edit.isConnected)
+    expect(gugu.files.rename).not.toHaveBeenCalled()
     expect(picked()).toEqual(['a'])
     pressEscape()
     expect(picked()).toEqual([])

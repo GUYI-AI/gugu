@@ -22,6 +22,14 @@ it('only navigates and activates the focused workspace action list after a pane 
   </>);
   try {
     await render(0);
+    for (const init of [{ isComposing: true }, { keyCode: 229 }]) {
+      for (const key of ['ArrowDown', 'Enter']) {
+        const event = new KeyboardEvent('keydown', { key, cancelable: true, ...init });
+        await act(async () => { window.dispatchEvent(event); });
+        expect(event.defaultPrevented).toBe(false);
+      }
+    }
+    expect(a).not.toHaveBeenCalled();
     await act(async () => { await userEvent.keyboard('{ArrowDown}{Enter}'); });
     expect(a).toHaveBeenCalledExactlyOnceWith(1);
     expect(b).not.toHaveBeenCalled();

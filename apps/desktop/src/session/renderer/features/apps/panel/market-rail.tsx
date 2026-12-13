@@ -1,6 +1,8 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { isImeComposing } from '@/lib/ime';
 import { createPortal } from 'react-dom';
 import { ChevronDown, type IconComponent } from '@/lib/icons';
+import { isDom } from '@shared/dom-realm';
 import { scrollingAncestor, useFitInScroller } from './use-fit-in-scroller';
 
 /**
@@ -64,8 +66,13 @@ export function MarketShell({ tabs, scope, scopeLabel, search, add, children }: 
       places: { rail, search: searchPlace, tools, add: addPlace }, setRailLabel, closeRail: () => setOpen(false),
     }}>
       <div className="mk-shell" data-testid="market-shell" onKeyDownCapture={(event) => {
-        if (!open || event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return;
+        if (event.key !== 'Escape' || event.defaultPrevented || isImeComposing(event)) return;
         if (!event.currentTarget.contains(event.target as Node)) return;
+        if (!open || !button.current?.getClientRects().length) {
+          // Leave the native search clear to the field, not the surrounding Sheet.
+          if (isDom(event.target, 'HTMLInputElement') && event.target.type === 'search' && event.target.value) event.stopPropagation();
+          return;
+        }
         // Tab may have reached the search box. Dismiss the rail without blurring or clearing the query.
         event.preventDefault();
         event.stopPropagation();

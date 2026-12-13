@@ -202,6 +202,10 @@ it('leaves a consumed Escape to the fullscreen layer before exiting annotation m
   const canvas = harness.container.querySelector<HTMLElement>('[data-browser-annotation-layer]')!;
   await until('the annotation canvas owns focus', () => document.activeElement === canvas);
   const pane = { isFocused: true, resolvedActiveTabId: 'page', entries: new Set(['page']) };
+  for (const init of [{ isComposing: true }, { keyCode: 229 }]) {
+    await act(async () => { canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, ...init })); });
+    expect(canvas.isConnected).toBe(true);
+  }
   tabFullscreen.toggle(pane, 'page');
   try {
     await act(async () => { await userEvent.keyboard('{Escape}'); });

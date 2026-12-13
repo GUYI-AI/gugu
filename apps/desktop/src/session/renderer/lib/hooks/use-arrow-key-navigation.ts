@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { isImeComposing } from '@/lib/ime';
 import { usePaneContext } from '@renderer/features/tabs/pane-context';
 import { modalStore } from '@renderer/lib/modal/modal-store';
 
@@ -41,6 +42,7 @@ export function useArrowKeyNavigation(count: number, onEnter: (index: number) =>
     const handler = (e: KeyboardEvent) => {
       if (
         e.defaultPrevented ||
+        isImeComposing(e) ||
         modalStore.isOpen ||
         isFromDialog(e) ||
         isEditableTarget(e.target) ||

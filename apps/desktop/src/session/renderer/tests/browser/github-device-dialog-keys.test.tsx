@@ -49,6 +49,10 @@ it('Enter on Cancel does not also open the device page', async () => {
     await act(async () => { vi.advanceTimersByTime(3000); });
     expect(fixture.open).toHaveBeenCalledExactlyOnceWith('https://example.invalid/');
     fixture.open.mockClear();
+    for (const init of [{ isComposing: true }, { keyCode: 229 }]) {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ...init }));
+    }
+    expect(fixture.open).not.toHaveBeenCalled();
     cancel.focus();
     await act(async () => { await userEvent.keyboard('{Enter}'); });
     expect(close).toHaveBeenCalledOnce();
