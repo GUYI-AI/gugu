@@ -8,6 +8,24 @@ const SERVER_LOST = ['Connection to Indexed Database server lost. Refresh the pa
   'An internal error was encountered in the Indexed Database server']
 const isServerLost = (error: unknown) => error instanceof Error && error.name === 'UnknownError' && SERVER_LOST.includes(error.message)
 
+// @@@idb-unreachable - Before WebKit 3c147a6502 (iOS 26.0–26.4) the page keeps the dead factory: every later open fails
+// with the loss error until the page reloads. Two such opens in a row, from any of the page's databases, with no open
+// succeeding between them, is that state. The page is told once; reloading is the person's call (their unsent text).
+const UNREACHABLE_AFTER = 2
+let lostOpens = 0
+const unreachable = new Set<() => void>()
+/** Called once when opening the page's databases keeps failing with the loss error. */
+export function onStorageUnreachable(listener: () => void): () => void {
+  unreachable.add(listener)
+  return () => { unreachable.delete(listener) }
+}
+const opened = () => { lostOpens = 0 }
+const openFailed = (error: unknown) => {
+  if (!isServerLost(error)) return
+  lostOpens += 1
+  if (lostOpens === UNREACHABLE_AFTER) for (const listener of [...unreachable]) listener()
+}
+
 /** Own a reusable handle, including the browser's lost-connection lifecycle. */
 export function createIndexedDbHandle(open: () => Promise<IDBDatabase>) {
   let current: { db: IDBDatabase; view: IDBDatabase } | null = null
@@ -51,13 +69,14 @@ export function createIndexedDbHandle(open: () => Promise<IDBDatabase>) {
       if (current) return Promise.resolve(current.view)
       if (!opening) {
         const attempt = open().then(db => {
+          opened()
           if (disposed) { db.close(); throw disposedError }
           current = { db, view: watch(db) }
           return current.view
         })
         opening = attempt
         const settled = () => { if (opening === attempt) opening = null }
-        void attempt.then(settled, settled)
+        void attempt.then(settled, (error: unknown) => { openFailed(error); settled() })
       }
       return opening
     },
