@@ -11,11 +11,11 @@ import { z } from 'zod';
  */
 export const hostCliSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('resolved'), path: z.string().min(1) }),
-  z.object({ kind: z.literal('unresolved'), message: z.string().min(1) }),
+  z.object({ kind: z.literal('unresolved'), message: z.string().min(1), code: z.enum(['harness-not-installed', 'harness-updating']).optional() }),
 ]);
-export type HostCli = z.infer<typeof hostCliSchema>;
+type HostCli = z.infer<typeof hostCliSchema>;
 
 /** 在途去重的键:同一家换了一份 CLI,就是另一次读数,❌ 不许并进同一个结果。 */
 export function hostCliKey(hostCli: HostCli): string {
-  return hostCli.kind === 'resolved' ? `path:${hostCli.path}` : `unresolved:${hostCli.message}`;
+  return hostCli.kind === 'resolved' ? `path:${hostCli.path}` : `unresolved:${hostCli.code ?? ''}:${hostCli.message}`;
 }

@@ -22,8 +22,8 @@ const TAB_SLOT_STYLE: CSSProperties = {
   position: 'relative',
   flex: '1 1 200px',
   // 下限 44px:窄到这里就只剩图标(tab-density.ts),再多就横向滚动 + 「全部页签」菜单(tab-bar.tsx)。
-  minWidth: '44px',
-  maxWidth: '240px',
+  minWidth: 'var(--tab-slot-min-width, 44px)',
+  maxWidth: 'var(--tab-slot-max-width, 240px)',
 };
 
 /**
@@ -51,7 +51,7 @@ export const TabSlot = forwardRef<HTMLDivElement, ComponentPropsWithoutRef<'div'
   );
 });
 
-export interface TabChipProps extends Omit<ComponentPropsWithoutRef<'div'>, 'title'> {
+interface TabChipProps extends Omit<ComponentPropsWithoutRef<'div'>, 'title'> {
   isActive: boolean;
   /**
    * 分屏时哪个面板握着焦点,只靠标题的明暗区分。只有一列的贴条(草稿工作区面板)恒为 true ——
@@ -69,15 +69,16 @@ export interface TabChipProps extends Omit<ComponentPropsWithoutRef<'div'>, 'tit
   hint?: string;
   /** tooltip,默认取 label。 */
   title?: string;
-  isPreview?: boolean;
   hasError?: boolean;
   /** 前置图标槽(文件图标、扩展 mark、转圈)。 */
   preSlot?: ReactNode;
   /** 覆盖默认的 `<TabTitle>{label}</TabTitle>`(重命名输入框)。 */
   labelSlot?: ReactNode;
+  /** 标题后面常在的小标记(文件存在哪台机器):不让给关闭钮,窄到只剩图标时与标题一起收起。 */
+  markSlot?: ReactNode;
   /** 压在关闭钮底下的状态(脏点、git 状态图标)。 */
   statusSlot?: ReactNode;
-  /** 关不掉的页签(项目块的项目群那一枚)不给这两样:没有关闭钮,状态照画。 */
+  /** 关不掉的页签(一块的第一枚)不给这两样:没有关闭钮,状态照画。 */
   closeLabel?: string;
   onClose?: () => void;
   /** 关闭钮前面的一颗钮(并排那一页的「占满 / 还原」):只在页签够宽(full)时画,窄了走双击和右键。 */
@@ -88,7 +89,7 @@ export interface TabChipProps extends Omit<ComponentPropsWithoutRef<'div'>, 'tit
  * 一枚页签的**样子** —— 全产品只有这一份。
  *
  * 抽出来不是为了整洁:在它之前,同一个产品里有两套页签视觉 —— 引擎那条贴条是 Chrome 式
- * (34px、只圆上两角、活动页签与内容连体),而新建会话页/项目首页的草稿工作区面板自己另画了一套
+ * (34px、只圆上两角、活动页签与内容连体),而新建会话页/群页的草稿工作区面板自己另画了一套
  * 四面圆角的 chip + 一条通底的 border-b,正是 Chrome 那一版明令拒绝的形状与线(#6107 C-04,
  * owner 2026-09-21 实机:「居然是老版本的 tab 样式」)。两份实现必然漂移,所以形状只留一个出处。
  *
@@ -102,10 +103,10 @@ export function TabChip({
   label,
   hint,
   title,
-  isPreview,
   hasError,
   preSlot,
   labelSlot,
+  markSlot,
   statusSlot,
   closeLabel,
   onClose,
@@ -119,7 +120,6 @@ export function TabChip({
   // 摩擦单 F98:56px 的 App 页签上 × 紧挨图标、几乎在正中,透明也照样接点击 —— 想切过去就关掉了它(L6 两次)。
   // 中键、右键菜单照样能关。
   const iconClose = !!onClose && density.value === 'icon' && !statusSlot && isActive;
-  const noClose = !onClose || (density.value === 'icon' && !isActive);
   const closeFloats = !!onClose && !isActive && density.value === 'compact' && !statusSlot;
   return (
     <div
@@ -142,15 +142,14 @@ export function TabChip({
         // @@@state-ladder-mix 以前这里自己用 foreground/[0.07] / [0.12] 兑底色 —— 那是因为
         // 当时的阶梯 token 在 gugu 皮肤下会塌成白色。现在 row-* 就是亮暗自适应的叠色,
         // 且与侧栏/菜单/composer 同一深度,不必再自己兑(自己兑的那两个数也比统一档深一倍)。
-        !isActive && 'hover:bg-row-hover hover:text-foreground',
-        !isActive && 'active:bg-row-press',
+        !isActive && 'hover:bg-row-hover hover:text-foreground active:bg-row-press',
         // 活动:取内容区底色 + 两只耳朵 = 与下方内容连体。
         isActive && 'session-tab-ears bg-tab-face',
+        pairRole && 'bg-tab-face',
         // ❌ 别改字重:34px 高的条上换 font-weight 会让标题宽度跳一下,切面板即抖。
         isActive && (isFocusedPane ? 'text-foreground' : 'text-foreground-muted'),
         pairRole === 'start' && 'rounded-tr-none',
         pairRole === 'end' && 'rounded-tl-none',
-        pairRole && !isActive && 'bg-row-hover',
         className
       )}
       {...rest}
@@ -165,7 +164,7 @@ export function TabChip({
       >
         {iconClose ? (
           // 只剩图标的活动页签:悬浮时关闭钮浮在正中,图标让开(Chrome 窄页签同样只露一个 ×)。
-          <span className="flex shrink-0 items-center transition-opacity group-hover:opacity-0 group-focus-within:opacity-0">
+          <span className="flex shrink-0 items-center transition-opacity group-hover:opacity-0 group-kbd-focus:opacity-0">
             {preSlot}
           </span>
         ) : (
@@ -175,19 +174,19 @@ export function TabChip({
           <TabTitle
             isActive={isActive}
             isFocusedPane={isFocusedPane}
-            isPreview={isPreview}
             hasError={hasError}
-            maxWidth="max-w-none"
             // 关闭钮浮在标题尾巴上时,标题自己淡出(遮罩),钮下透出页签此刻的真实底色 —— 照 Chrome / VS Code。
             className={cn('min-w-0 flex-1 p-0', closeFloats && TITLE_FADE_UNDER_CLOSE)}
+            toolTabTitle
           >
             {label}
             {hint ? <span className="ml-1 text-xs text-foreground-muted">{hint}</span> : null}
           </TabTitle>
         )}
+        {density.value === 'icon' ? null : markSlot}
         {density.value === 'full' ? actionSlot : null}
         {/* 窄到只剩图标的活动页签:关闭钮也浮起来,图标居中(全名在悬浮提示里)。非活动的那种没有钮,状态照画。 */}
-        {noClose || !onClose ? (
+        {!onClose || (density.value === 'icon' && !isActive) ? (
           statusSlot ? <div className="relative flex size-5 shrink-0 items-center justify-center">{statusSlot}</div> : null
         ) : (
           <TabCloseButton
@@ -208,7 +207,7 @@ export function TabChip({
  * 不画任何底色 —— 所以钮下永远是页签此刻的真实底色。钮 20px 盖住标题最后 20px;淡出在钮前 4px 就到零(缩放抗锯齿不让笔画边缘溢进钮下),过渡 16px。
  */
 const TITLE_FADE_UNDER_CLOSE =
-  'group-hover:[mask-image:linear-gradient(to_right,#000_calc(100%-40px),transparent_calc(100%-24px))] group-focus-within:[mask-image:linear-gradient(to_right,#000_calc(100%-40px),transparent_calc(100%-24px))]';
+  'group-hover:[mask-image:linear-gradient(to_right,#000_calc(100%-40px),transparent_calc(100%-24px))] group-kbd-focus:[mask-image:linear-gradient(to_right,#000_calc(100%-40px),transparent_calc(100%-24px))]';
 
 /** 这一枚页签此刻多宽 → 该收成哪一档(尺寸变了才重算)。 */
 function useTabDensity(hasIcon: boolean): { ref: (el: HTMLDivElement | null) => void; value: TabDensity } {
@@ -218,7 +217,11 @@ function useTabDensity(hasIcon: boolean): { ref: (el: HTMLDivElement | null) => 
   const ref = useCallback((el: HTMLDivElement | null) => {
     observer.current?.disconnect();
     observer.current = null;
-    if (!el || typeof ResizeObserver === 'undefined') return;
+    if (!el) return;
+    // The first paint already has its width: measured as the chip is attached (a commit-phase update, drawn in the same
+    // frame), ❌ only when the observer first reports — until then it drew 'full' (every close shown, wider padding).
+    setWidth(el.offsetWidth);
+    if (typeof ResizeObserver === 'undefined') return;
     const next = new ResizeObserver((entries) => {
       const box = entries[0]?.contentRect;
       if (box) setWidth(Math.round(box.width));

@@ -1,34 +1,20 @@
-import type { GitChange } from '@gugu/session-core/git';
-import { useVirtualizer } from '@tanstack/react-virtual';
-import { ChevronDown, ChevronRight, Folder, FolderOpen } from '@/lib/icons'
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { GrowingList } from '@gugu/session-ui/react/growing-list';
+import { ChevronDown, ChevronRight } from '@/lib/icons'
+import { useCallback, useMemo, useState } from 'react';
 import {
   buildNestedVisibleRows,
   isChainExpanded,
   type TreeRow,
 } from '@renderer/features/sessions/file-tree/tree-utils';
-import { FileIcon } from '@renderer/lib/editor/file-icon';
+import { FileMark, FolderMark } from '@gugu/session-ui/file-mark';
 import { cn } from '@renderer/utils/utils';
-import { ChangeStatusAffordance } from './changes-list-item';
+import { CHANGE_ROW_HEIGHT, ChangeStatusAffordance, type ChangeRow } from './changes-list-item';
+import type { VirtualizedChangesListProps } from './virtualized-changes-list';
 import { buildChangesTree } from './changes-tree-utils';
 
 import { STATE_LAYERS } from '@renderer/lib/ui/state-layers';
 
-export interface VirtualizedChangesTreeProps {
-  changes: GitChange[];
-  rootPath?: string;
-  onSelectChange?: (change: GitChange) => void;
-  onDoubleClickChange?: (change: GitChange) => void;
-  isSelected?: (path: string) => boolean;
-  onToggleSelect?: (path: string) => void;
-  onPrefetch?: (change: GitChange) => void;
-  activePath?: string;
-  className?: string;
-}
-
-const ITEM_HEIGHT = 28;
-
-export function VirtualizedChangesTree({
+export function VirtualizedChangesTree<T extends ChangeRow>({
   changes,
   rootPath,
   onSelectChange,
@@ -38,8 +24,7 @@ export function VirtualizedChangesTree({
   onPrefetch,
   activePath,
   className,
-}: VirtualizedChangesTreeProps) {
-  const parentRef = useRef<HTMLDivElement>(null);
+}: VirtualizedChangesListProps<T>) {
   const [collapsedPaths, setCollapsedPaths] = useState<Set<string>>(() => new Set());
 
   const tree = useMemo(() => buildChangesTree(changes, rootPath), [changes, rootPath]);
@@ -68,30 +53,18 @@ export function VirtualizedChangesTree({
     });
   }, []);
 
-  const virtualizer = useVirtualizer({
-    count: visibleRows.length,
-    gap: 2,
-    getScrollElement: () => parentRef.current,
-    estimateSize: () => ITEM_HEIGHT,
-    overscan: 5,
-  });
-
   return (
-    <div
-      ref={parentRef}
+    <GrowingList
       className={cn('h-full overflow-y-auto overflow-x-hidden py-2 px-1', className)}
-    >
-      <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
-        {virtualizer.getVirtualItems().map((virtualItem) => {
-          const row = visibleRows[virtualItem.index]!;
+      count={visibleRows.length}
+      getKey={(index) => `${visibleRows[index]!.node.type}:${visibleRows[index]!.node.path}`}
+      gap={2}
+      estimateSize={() => CHANGE_ROW_HEIGHT}
+      overscan={5}
+      renderLine={(index) => {
+          const row = visibleRows[index]!;
           const node = row.node;
-          const style: React.CSSProperties = {
-            position: 'absolute',
-            top: virtualItem.start,
-            left: 0,
-            width: '100%',
-            height: ITEM_HEIGHT,
-          };
+          const style: React.CSSProperties = { height: CHANGE_ROW_HEIGHT };
           if (node.type === 'directory') {
             const expanded = isChainExpanded(row.chain, expandedPaths);
             return (
@@ -120,9 +93,8 @@ export function VirtualizedChangesTree({
               style={style}
             />
           );
-        })}
-      </div>
-    </div>
+      }}
+    />
   );
 }
 
@@ -154,9 +126,7 @@ function DirectoryRow({
           <ChevronRight className="h-3.5 w-3.5" />
         )}
       </span>
-      <span className="shrink-0 text-foreground-muted">
-        {isExpanded ? <FolderOpen className="h-3.5 w-3.5" /> : <Folder className="h-3.5 w-3.5" />}
-      </span>
+      <FolderMark open={isExpanded} size={16} className="shrink-0" />
       <span className="min-w-0 flex-1 truncate text-left text-sm">{displayName}</span>
     </button>
   );
@@ -174,7 +144,7 @@ function FileRow({
   style,
 }: {
   row: TreeRow;
-  change: GitChange;
+  change: ChangeRow;
   isSelected: boolean;
   isActive: boolean;
   onToggleSelect?: (path: string) => void;
@@ -199,7 +169,7 @@ function FileRow({
     >
       <span className="inline-block w-3.5 shrink-0" />
       <span className="shrink-0">
-        <FileIcon filename={node.name} size={12} />
+        <FileMark name={node.name} size={16} />
       </span>
       <span
         className={cn(

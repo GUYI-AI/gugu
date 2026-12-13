@@ -15,11 +15,13 @@ import { BLOCK_REGISTRY } from './block-registry';
 const blockMemo = new WeakMap<Block, { fingerprint: string; result: Measured<BlockLeafLayout> }>();
 
 export function measureBlockCached(block: Block, ctx: MeasureCtx): Measured<BlockLeafLayout> {
+  // A page's height is its own report (a signal read in measure), so its measure is never memoized; it is one lookup.
+  if (block.kind === 'html' && block.figure?.kind === 'html-render') return BLOCK_REGISTRY.html.measure(block, ctx);
   const fingerprint = `${ctx.measureEpoch ?? 0}|${ctx.width}|${ctx.isCollapsed(block.id)}`;
   const cached = blockMemo.get(block);
   if (cached?.fingerprint === fingerprint) return cached.result;
 
-  // oxlint-disable-next-line typescript/no-explicit-any -- BLOCK_REGISTRY is typed at boundary
+  // BLOCK_REGISTRY is typed at boundary
   const result: Measured<BlockLeafLayout> = BLOCK_REGISTRY[block.kind].measure(block as any, ctx);
   blockMemo.set(block, { fingerprint, result });
   return result;
@@ -30,10 +32,6 @@ function collapsedLayout(block: Block): BlockLeafLayout {
   switch (block.kind) {
     case 'html':
       return { kind: 'html', id: block.id, top: 0, height: 0, contentWidth: 0, html: '', raw: block };
-    case 'code':
-      return { kind: 'code', id: block.id, top: 0, height: 0, contentWidth: 0, lines: [], raw: block };
-    case 'mermaid':
-      return { kind: 'mermaid', id: block.id, top: 0, height: 0, contentWidth: 0, source: block.source, raw: block };
     case 'math':
       return {
         kind: 'math',
@@ -97,8 +95,8 @@ export function layoutBlockStack(
     if (prevBlock === null) return 0;
     const prev = BLOCK_REGISTRY[prevBlock.kind];
     const cur = BLOCK_REGISTRY[blocks[idx].kind];
-    // oxlint-disable-next-line typescript/no-explicit-any -- block kind matches def at runtime
-    return collapse((prev as any).margin(prevBlock).bottom, (cur as any).margin(blocks[idx]).top);
+    // block kind matches def at runtime
+    return collapse(prev.margin(prevBlock).bottom, cur.margin(blocks[idx]).top);
   };
 
   return stack(children, { padY, gap: visibleCount > 1 ? gapFn : 0 });

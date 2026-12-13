@@ -1,5 +1,5 @@
 import type { IExecutionContext } from '../../exec/execution-context';
-import type { Platform } from '../capability';
+import type { Platform, WindowsRegisteredPath } from '../capability';
 import { toPlatform } from './install-options';
 import type { DependencyStatus, ProbeResult } from './types';
 
@@ -13,14 +13,29 @@ import type { DependencyStatus, ProbeResult } from './types';
 export const VERSION_RE = /(\d+\.\d+(?:\.\d+)*)/;
 
 /**
- * `--version` 打出的哪一行是这一家自己的(`HostDependencyDescriptor.versionLine`):恰好一行匹配才算;没声明、
- * 没有一行匹配、或不止一行匹配(包装器自己也打一行同样的标识)都是 null —— 读的人照旧读法,❌ 挑第一行。
- * 读版本的三处(启动闸 `parseRuntimeVersion`、资源库 `extractVersion`、能不能跑 `defaultProbeStatus`)都经它。
+ * 读版本的那段文字 —— 启动闸、资源库、能不能跑、会话诊断、Claude 桥配对都只经这一处。
+ * 声明了自己那一行(`HostDependencyDescriptor.versionLine`)的家只认那一行:恰好一行匹配才算;没有一行匹配、
+ * 或不止一行匹配(包装器自己也打一行同样的标识)就是 null(没读到版本),❌ 退回第一行或整段里的第一个数字 ——
+ * 包装器自己的版本号(reclaude 打的 `v1.7.4`)曾被这样读成 claude 的版本,启动闸判「太旧」。
+ * 没声明的家整段照旧。
  */
-export function versionLineOf(output: string, versionLine: RegExp | undefined): string | null {
-  if (!versionLine) return null;
+export function versionTextOf(output: string, versionLine: RegExp | undefined): string | null {
+  if (!versionLine) return output;
   const lines = output.split('\n').map((line) => line.trim()).filter((line) => versionLine.test(line));
   return lines.length === 1 ? lines[0] : null;
+}
+
+/**
+ * @@@wrapper-version-probe — 问这个可执行文件「它跑的 CLI 是哪一版」用哪组参数。探版本的三处(资源库
+ * `runVersionProbe`、启动闸、Claude 桥)都经这一处,包装器的分支只在这里。
+ *
+ * reclaude(装成 `claude` 的账号路由客户端)把 `--version` 当成自己的命令,只打它自己的版本(`v1.7.4`);
+ * 它把 `cli <参数>` 原样交给它跑的 Claude Code(`cli --version` → `2.1.322 (Claude Code)`,2026-11-20 实测)。
+ * 按跟随软链接之后的文件名认,❌ 按用户敲的命令名认(它装成 `claude`)。
+ */
+export async function versionProbeArgs(executable: string, args: readonly string[], ctx: IExecutionContext): Promise<string[]> {
+  const real = await resolveRealpath(executable, ctx);
+  return /(?:^|[\\/])reclaude$/.test(real) ? ['cli', ...args] : [...args];
 }
 
 /**
@@ -39,9 +54,11 @@ export function versionLineOf(output: string, versionLine: RegExp | undefined): 
  *   非零退出。只有「跑挂了而且没报出版本」才判 error。
  */
 export function defaultProbeStatus(result: ProbeResult, versionLine?: RegExp): DependencyStatus {
+  if (result.signal && !result.timedOut) return 'error';
   const ranAndFailed = result.exitCode !== null && result.exitCode !== 0 && !result.timedOut;
   const printed = result.stdout || result.stderr;
-  const reportedAVersion = VERSION_RE.test(versionLineOf(printed, versionLine) ?? printed.split('\n')[0] ?? '');
+  const own = versionTextOf(printed, versionLine);
+  const reportedAVersion = own !== null && VERSION_RE.test(versionLine ? own : printed.split('\n')[0] ?? '');
   if (result.path !== null) return ranAndFailed && !reportedAVersion ? 'error' : 'available';
   if (result.timedOut && result.stdout) return 'available';
   if (result.exitCode !== null && (result.stdout || result.stderr)) return 'available';
@@ -92,6 +109,22 @@ function windowsWhereArgument(command: string): string {
 }
 
 /**
+ * Windows 上找命令:本机上下文在进程内按 PATH × PATHEXT 找(`findWindowsCommandPaths`);
+ * 找不了的上下文才退回 `where`。`where` 的输出是控制台代码页(中文系统 GBK),按 UTF-8 解出来,
+ * 非 ASCII 路径(中文用户名、`测试 目录`)全成乱码 —— 装上了也「未检测到」,会话卡在 spawn ENOENT。
+ */
+async function windowsCommandLookup(
+  command: string,
+  ctx: IExecutionContext,
+  env?: Record<string, string>,
+): Promise<string[]> {
+  const found = await ctx.findWindowsCommandPaths?.(command, env);
+  if (found) return found;
+  const { stdout } = await ctx.exec('where', [windowsWhereArgument(command)], { timeout: WHICH_TIMEOUT_MS, env });
+  return windowsCommandPaths(stdout);
+}
+
+/**
  * Resolves all usable absolute paths for a command binary. Uses `where` on
  * Windows (filtering non-Windows shims) and `which -a` on
  * macOS/Linux. Returns an empty array when the command is not found.
@@ -106,13 +139,7 @@ export async function resolveAllCommandPaths(
 ): Promise<string[]> {
   const plat = targetPlatform(platform);
   try {
-    if (plat === 'windows') {
-      const { stdout } = await ctx.exec('where', [windowsWhereArgument(command)], {
-        timeout: WHICH_TIMEOUT_MS,
-        env,
-      });
-      return windowsCommandPaths(stdout);
-    }
+    if (plat === 'windows') return await windowsCommandLookup(command, ctx, env);
     const { stdout } = await ctx.exec('which', ['-a', command], { timeout: WHICH_TIMEOUT_MS, env });
     return outputLines(stdout);
   } catch {
@@ -121,13 +148,11 @@ export async function resolveAllCommandPaths(
 }
 
 /**
- * 厂商把 CLI 放在**固定安装位置**、却不放上 PATH 时(例:ZCode 的 CLI 是桌面 app 包里的
- * `resources/glm/zcode.cjs`),按声明的位置找它。只认两种展开,都在**目标机器上**做(本机与
- * SSH 远端同一条路):POSIX 开头的 `~/`(目标机的 `$HOME`)、Windows 的 `%VAR%`(目标机的 `cmd`)。
- * 展开不出来的那一条直接跳过 —— 没装就是没装,❌ 拿字面量去碰运气。返回存在的那几条,按声明顺序。
+ * Resolve declared vendor locations in order, preserving the existing path expansion on the target host.
+ * Windows installer entries are read by the execution context that owns the target registry.
  */
 export async function resolveKnownPaths(
-  paths: readonly string[],
+  paths: readonly (string | WindowsRegisteredPath)[],
   ctx: IExecutionContext,
   platform?: Platform,
   env?: Record<string, string>,
@@ -135,12 +160,33 @@ export async function resolveKnownPaths(
   const plat = targetPlatform(platform);
   const found: string[] = [];
   for (const declared of paths) {
+    if (typeof declared !== 'string') {
+      if (plat === 'windows') {
+        const registered = await ctx.findWindowsRegisteredPaths?.(declared.registryKey, declared.relativePath, env);
+        if (registered) found.push(...registered);
+      }
+      continue;
+    }
+    // 本机 Windows:`%VAR%` 与查找都在进程内做 —— `cmd /c echo` 的回显同样是控制台代码页,中文用户名的
+    // `%LOCALAPPDATA%` 展开回来就是乱码。
+    const local = plat === 'windows' ? await ctx.findWindowsCommandPaths?.(declared, env) : null;
+    if (local) {
+      if (local[0]) found.push(local[0]);
+      continue;
+    }
     const expanded = await expandKnownPath(declared, ctx, plat);
     if (!expanded) continue;
     const resolved = await resolveCommandPath(expanded, ctx, plat, env);
     if (resolved) found.push(resolved);
   }
-  return found;
+  if (plat !== 'windows') return found;
+  const seen = new Set<string>();
+  return found.filter((candidate) => {
+    const key = candidate.toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 async function expandKnownPath(path: string, ctx: IExecutionContext, plat: Platform): Promise<string | null> {
@@ -173,14 +219,79 @@ export async function resolveCommandPath(
   env?: Record<string, string>,
 ): Promise<string | null> {
   const plat = targetPlatform(platform);
-  const resolveCmd = plat === 'windows' ? 'where' : 'which';
-  const resolveArg = plat === 'windows' ? windowsWhereArgument(command) : command;
   try {
-    const { stdout } = await ctx.exec(resolveCmd, [resolveArg], { timeout: WHICH_TIMEOUT_MS, env });
-    const paths = plat === 'windows' ? windowsCommandPaths(stdout) : outputLines(stdout);
-    return paths[0] ?? null;
+    if (plat === 'windows') return (await windowsCommandLookup(command, ctx, env))[0] ?? null;
+    const { stdout } = await ctx.exec('which', [command], { timeout: WHICH_TIMEOUT_MS, env });
+    return outputLines(stdout)[0] ?? null;
   } catch {
     return null;
+  }
+}
+
+/**
+ * macOS ships `/usr/bin/git` as an xcrun stub: it runs the selected developer directory's git, and when the developer
+ * tools are not installed it fails and opens the system "install developer tools" prompt. Such a stub is no git at all.
+ * Decided without running the stub: `xcode-select -p` names the developer directory (it can name one that has since been
+ * deleted), and the directory must hold the tool itself.
+ */
+export const MAC_DEVELOPER_TOOL_STUBS: ReadonlySet<string> = new Set(['/usr/bin/git']);
+
+export async function isMissingMacDeveloperTool(
+  candidate: string,
+  ctx: IExecutionContext,
+  platform?: Platform,
+  env?: Record<string, string>,
+): Promise<boolean> {
+  if (targetPlatform(platform) !== 'macos' || !MAC_DEVELOPER_TOOL_STUBS.has(candidate)) return false;
+  try {
+    const { stdout } = await ctx.exec('xcode-select', ['-p'], { timeout: WHICH_TIMEOUT_MS, env });
+    const developerDir = stdout.trim();
+    if (!developerDir) return true;
+    await ctx.exec('test', ['-x', `${developerDir}${candidate}`], { timeout: WHICH_TIMEOUT_MS, env });
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Whether `candidate` is the main executable of an Electron desktop app: `LICENSE.electron.txt`, which electron-builder
+ * writes beside the executable, is there. A desktop app is never the CLI of the same name, and running it (`--version`,
+ * `acp`) starts or raises its window instead of answering. Windows only, because only there does the app answer the
+ * CLI's name: the OpenCode desktop app installs `OpenCode.exe` into `%LOCALAPPDATA%\Programs\ai.opencode.desktop`, and a
+ * case-insensitive `opencode` lookup finds it once that directory is on PATH (its Linux executable is `ai.opencode`; on
+ * macOS it stays inside the app bundle). Decided from the file layout, without running it.
+ * ❌ `resources\app.asar` as the marker: inside Electron, which runs this, `fs` reads an `.asar` as a directory, never a file.
+ */
+export async function isDesktopAppExecutable(
+  candidate: string,
+  ctx: IExecutionContext,
+  platform?: Platform,
+  env?: Record<string, string>,
+): Promise<boolean> {
+  if (targetPlatform(platform) !== 'windows') return false;
+  const separator = Math.max(candidate.lastIndexOf('\\'), candidate.lastIndexOf('/'));
+  if (separator < 0) return false;
+  return (await resolveCommandPath(`${candidate.slice(0, separator)}\\LICENSE.electron.txt`, ctx, 'windows', env)) !== null;
+}
+
+const NODE_SCRIPT_NAME = /\.[cm]?js$/i;
+
+/**
+ * Whether `candidate` is a Node script (`programKind: 'node-script'`): a `.js`/`.cjs`/`.mjs` file, itself or
+ * behind its symlinks, or a file whose first line is a `node` shebang. Read on the target host. A file we
+ * cannot read is not accepted.
+ */
+export async function isNodeScript(candidate: string, ctx: IExecutionContext, platform?: Platform): Promise<boolean> {
+  if (NODE_SCRIPT_NAME.test(candidate)) return true;
+  if (targetPlatform(platform) === 'windows') return false;
+  const real = await resolveRealpath(candidate, ctx, platform);
+  if (NODE_SCRIPT_NAME.test(real)) return true;
+  try {
+    const { stdout } = await ctx.exec('head', ['-c', '128', real], { timeout: WHICH_TIMEOUT_MS });
+    return /^#![^\n]*\bnode\b/.test(stdout);
+  } catch {
+    return false;
   }
 }
 
@@ -196,6 +307,8 @@ export async function resolveRealpath(
 ): Promise<string> {
   if (targetPlatform(platform) === 'windows') return resolvedPath;
   try {
+    // 本机的上下文在进程内解析(每次探版本都会走到这里,❌ 每次另起一个进程);远端的跑 `realpath`。
+    if (ctx.realpath) return await ctx.realpath(resolvedPath);
     const { stdout } = await ctx.exec('realpath', [resolvedPath], {
       timeout: REALPATH_TIMEOUT_MS,
     });
@@ -241,8 +354,9 @@ export async function runVersionProbe(
   opts: { timeoutMs?: number; env?: Record<string, string> } = {}
 ): Promise<ProbeResult> {
   const bin = resolvedPath ?? command;
+  const probeArgs = await versionProbeArgs(bin, args, ctx);
   try {
-    const { stdout, stderr, processGroupResidualCount } = await ctx.exec(bin, args, {
+    const { stdout, stderr, processGroupResidualCount } = await ctx.exec(bin, probeArgs, {
       timeout: opts.timeoutMs ?? VERSION_PROBE_TIMEOUT_MS,
       processGroup: true,
       env: opts.env,
@@ -261,6 +375,7 @@ export async function runVersionProbe(
       stdout?: string;
       stderr?: string;
       code?: number;
+      signal?: string | null;
       killed?: boolean;
       timedOut?: boolean;
       processGroupResidualCount?: number;
@@ -271,6 +386,7 @@ export async function runVersionProbe(
       stdout: e.stdout ?? '',
       stderr: e.stderr ?? '',
       exitCode: e.code ?? null,
+      ...(e.signal ? { signal: e.signal } : {}),
       timedOut: !!(e.timedOut ?? e.killed),
       processGroupResidualCount: e.processGroupResidualCount,
     };

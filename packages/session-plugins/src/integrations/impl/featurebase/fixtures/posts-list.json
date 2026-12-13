@@ -1,0 +1,38 @@
+{
+  "object": "list",
+  "data": [
+    {
+      "object": "post",
+      "id": "6762a1b2c3d4e5f6a7b8c9d0",
+      "slug": "dark-mode-for-the-widget",
+      "title": "Dark mode for the widget",
+      "content": "<p>Our app is dark by default.</p><p>The feedback widget &amp; changelog should follow it.</p>",
+      "postUrl": "https://feedback.example.com/p/dark-mode-for-the-widget",
+      "boardId": "6762a1b2c3d4e5f6a7b8c9aa",
+      "status": {
+        "object": "post_status",
+        "id": "6762a1b2c3d4e5f6a7b8c9bb",
+        "name": "In Progress",
+        "color": "Purple",
+        "type": "active",
+        "isDefault": false
+      },
+      "tags": [
+        { "id": "6762a1b2c3d4e5f6a7b8c9cc", "name": "UI", "color": "Blue" },
+        { "id": "6762a1b2c3d4e5f6a7b8c9dd", "name": "Widget", "color": null }
+      ],
+      "author": { "id": "6762a1b2c3d4e5f6a7b8c9ee", "name": "Ada Lovelace", "type": "customer" },
+      "assigneeId": null,
+      "commentCount": 3,
+      "upvotes": 42,
+      "isPinned": false,
+      "inReview": false,
+      "eta": null,
+      "access": { "companies": [], "users": [] },
+      "customFields": {},
+      "createdAt": "2026-11-20T09:30:00.000Z",
+      "updatedAt": "2026-12-02T14:05:12.000Z"
+    }
+  ],
+  "nextCursor": null
+}

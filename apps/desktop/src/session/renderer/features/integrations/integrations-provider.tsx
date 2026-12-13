@@ -1,14 +1,15 @@
-import { peekAssistantPanelIntegrations } from '@/components/assistant/assistant-panel-integrations';
-import { EMPTY_INTEGRATION_SUMMARIES,useAssistantIntegrationSummaries } from '@/components/assistant/useAssistantIntegrationSummaries';
-import { isAssistantPanelReadRetryable, retryAssistantPanelRead } from '@gugu/core/cloud/assistantPanelRead';
-import { ASSISTANT_PANEL_CHANGED } from '@/components/assistant/assistant-panel-events';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useConnectionReadNotice } from '@/lib/useConnectionReadNotice';
+import { ownerConnectionMetadataView } from '@/components/connections/owner-connection-metadata';
+import { builtinConnectionCatalog } from '@/components/connections/builtin-connection-catalog';
+import type { ConnectionMetadataSnapshot } from '@/lib/connection-metadata';
+import { chatChannels, configuredConnections, CONNECTIONS_ON_HOST, integrationsCatalog, integrationStatuses, useOwnerConnectionsReading } from '@/components/connections/connection-replicas';
+import { EMPTY_INTEGRATION_SUMMARIES,useConnectionSummaries } from '@/components/connections/useConnectionSummaries';
+import { isConnectionReadRetryable } from '@gugu/core/cloud/connectionRead';
+import { refreshFailure, refreshTag, useReplica } from '@/lib/replica';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { useLibraryHost } from '@renderer/features/library/library-host';
+import { keepLibraryHost, useLibraryHost, type LibraryHost, type LibraryIntegrationsRpc } from '@renderer/features/library/library-host';
 import { registerIssueMentionIcons } from '@renderer/lib/chat/chat-mention-provider';
-import { rpcOn, type rpc } from '@renderer/lib/ipc';
-import { reportAssistantAppChange } from '@/components/assistant/assistant-app-client';
-import { cachedDevicesAccount } from '@/store/devicesCache';
+import type { rpc } from '@renderer/lib/ipc';
 import type { ConnectionStatus } from '@shared/issue-providers';
 import {
   getSessionLocaleSnapshot,
@@ -18,13 +19,11 @@ import {
 import { integrationErrorText } from './integration-display';
 import { prepareThenStartCliLogin } from './cli-tool-prepare';
 import type { IntegrationFormInput } from './types';
-
-export const ISSUE_CONNECTION_STATUS_QUERY_KEY = ['issues:connection-status'] as const;
-export const INTEGRATIONS_LIST_QUERY_KEY = ['integrations:list'] as const;
+import { supportedCliIntegrations } from '@shared/integration-cli-platform';
 
 export type IntegrationMetadata = Awaited<ReturnType<typeof rpc.integrations.list>>[number] & { metadataOnly?: true; summaryNameMissing?: boolean; catalogVersion?: string };
 export type CliLoginStartResult = Awaited<ReturnType<typeof rpc.integrations.cliLoginStart>>;
-export type CliLoginWaitResult = Awaited<ReturnType<typeof rpc.integrations.cliLoginWait>>;
+type CliLoginWaitResult = Awaited<ReturnType<typeof rpc.integrations.cliLoginWait>>;
 
 type ConnectionStatusByIntegration = Partial<Record<string, ConnectionStatus>>;
 
@@ -32,14 +31,13 @@ type ConnectionMutationResult = { success: true } | { success: false; error: str
 type RawConnectionMutationResult = { success: boolean; error?: string; errorType?: ConnectionStatus['errorType'] };
 
 type IntegrationsContextValue = {
-  integrations: IntegrationMetadata[];
+  integrations: IntegrationMetadata[] | null;
+  connectionOperations: ConnectionMetadataSnapshot['application'] | null;
   integrationById: Partial<Record<string, IntegrationMetadata>>;
-  connectionStatus: ConnectionStatusByIntegration;
-  checkedConnections: ConnectionStatusByIntegration;
+  connectionStatus: ConnectionStatusByIntegration | null;
   connectionCheckError: unknown;
-  hasConfiguredConnections: boolean;
   configuredConnectionsError: unknown;
-  configuredConnections: Partial<Record<string, boolean>>;
+  configuredConnections: Partial<Record<string, boolean>> | null;
   isCheckingConfiguredConnections: boolean;
   isCheckingConnections: boolean;
   reloadConnections: () => void;
@@ -63,172 +61,127 @@ type IntegrationsContextValue = {
   /** 读清单的错误与有没有读到(资源库看别的机器时,页面据此说那台机器怎么了)。 */
   listError: unknown;
   hasList: boolean;
-  reloadList: () => void;
+  reloadList: () => Promise<boolean>;
 };
 
 const IntegrationsContext = createContext<IntegrationsContextValue | null>(null);
 
-function defaultConnectionStatuses(
-  integrations: IntegrationMetadata[]
-): ConnectionStatusByIntegration {
-  return Object.fromEntries(
-    integrations.map((integration) => [
-      integration.id,
-      { connected: false, capabilities: integration.capabilities },
-    ])
-  );
-}
-
-/**
- * 集成是**这台机器上**连的(凭据存在这台机器的库里,#6264 整个资源库都分机器)。应用根上那一份问本机
- * (聊天里的 @issue 用它);资源库选了别的机器时,资源库里另挂一份,问的是那台机器(`useLibraryHost`)。
- * 缓存键带机器,两份互不覆盖。
- */
-export function IntegrationsProvider({ children }: { children: React.ReactNode }) {
-  const queryClient = useQueryClient();
-  const host = useLibraryHost();
-  const api = host.integrations;
-  useEffect(() => {
-    if (!host.assistantPanelExpected) return;
-    const refresh = () => { void queryClient.invalidateQueries({ predicate: query => query.queryKey.includes(host.key) }); };
-    window.addEventListener(ASSISTANT_PANEL_CHANGED,refresh);
-    return () => window.removeEventListener(ASSISTANT_PANEL_CHANGED,refresh);
-  },[host.assistantPanelExpected,host.key,queryClient]);
-  const remote = !!host.remote;
-  const statusKey = useMemo(() => [...ISSUE_CONNECTION_STATUS_QUERY_KEY, host.key] as const, [host.key]);
-  const [mutatingIntegrationIds, setMutatingIntegrationIds] = useState<Set<string>>(
-    () => new Set()
-  );
-
+function useIntegrationReadings(host: LibraryHost) {
+  const metadata = host.connectionMetadata;
+  const ownerMode = !!host.connectionMetadataExpected;
   // 那台机器离线就不问(问不到,只会挂满超时)。
-  const enabled = host.assistantPanelExpected ? !!host.assistantPanel || !!host.assistantPanelError : host.remote?.online !== false;
+  const enabled = ownerMode ? !!metadata || !!host.connectionMetadataError : host.remote?.online !== false;
   // 插件的中英两份由那台机器的主进程按这台桌面的界面语言解析成字符串;换语言重取。
   const locale = useSyncExternalStore(subscribeSessionLocale, () => getSessionLocaleSnapshot().resolvedLocale);
-  const {
-    data: listData,
-    error: listError,
-    refetch: refetchList,
-  } = useQuery({
-    queryKey: [...INTEGRATIONS_LIST_QUERY_KEY, host.key, locale],
-    queryFn: () => api.list(locale),
-    initialData: () => peekAssistantPanelIntegrations(host.assistantPanel,locale)?.items,
-    staleTime: Infinity,
-    refetchOnWindowFocus: false,
-    enabled,
-    refetchInterval: query => host.assistantPanelExpected && isAssistantPanelReadRetryable(query.state.error) ? 30_000 : false,
-    ...(host.assistantPanelExpected ? { retry: retryAssistantPanelRead,refetchOnWindowFocus: (query: { state: { error: unknown } }) => isAssistantPanelReadRetryable(query.state.error) } : remote ? { retry: false } : {}),
-  });
+  // Owner mode: one snapshot (the owner's connections) is the whole answer.
+  const ownerReading = useOwnerConnectionsReading(ownerMode ? metadata : undefined);
+  useConnectionReadNotice(`snapshot:${host.key}`, ownerReading.state === 'value', ownerMode && ownerReading.state === 'error' ? Infinity : 0);
+  const ownerView = useMemo(() => ownerReading.state === 'value' ? ownerConnectionMetadataView(ownerReading.value, locale) : null, [ownerReading, locale]);
+  const hostKey = ownerMode ? null : host.key;
+  const listReading = useReplica(integrationsCatalog, hostKey ? [hostKey, locale] : null, { read: enabled });
+  const statusReading = useReplica(integrationStatuses, hostKey ? [hostKey] : null, { read: enabled });
+  const configuredReading = useReplica(configuredConnections, hostKey ? [hostKey] : null, { read: enabled });
 
-  const integrations = useAssistantIntegrationSummaries(host.assistantPanel,listData ?? EMPTY_INTEGRATION_SUMMARIES,locale);
+  const listData: IntegrationMetadata[] | null = ownerMode ? ownerView?.items ?? builtinConnectionCatalog(locale)
+    : listReading.state === 'value' ? listReading.value : null;
+  const summaries = useConnectionSummaries(metadata, listData ?? EMPTY_INTEGRATION_SUMMARIES, locale);
+  // Includes cached/generated metadata and the first render. A saved row or
+  // an older host publication must not restore an unsupported setup entry.
+  const integrations = useMemo(() => listData === null ? null : supportedCliIntegrations(summaries, host.executionHost), [listData, summaries, host.executionHost]);
 
+  const remote = !!host.remote;
   useEffect(() => {
     // @issue 的图标是聊天里用的,聊天只跟本机那一份走。
-    if (!remote) registerIssueMentionIcons(integrations);
+    if (!remote && integrations) registerIssueMentionIcons(integrations);
   }, [integrations, remote]);
 
-  const { data: statusData, error: connectionReadError, isFetching: isCheckingConnections } = useQuery({
-    queryKey: statusKey,
-    queryFn: () => api.checkAllConnections(),
-    initialData: () => peekAssistantPanelIntegrations(host.assistantPanel,locale)?.statuses,
-    staleTime: 30_000,
-    refetchOnWindowFocus: true,
-    enabled,
-    refetchInterval: query => host.assistantPanelExpected && isAssistantPanelReadRetryable(query.state.error) ? 30_000 : false,
-    ...(host.assistantPanelExpected ? { retry: retryAssistantPanelRead,refetchOnWindowFocus: (query: { state: { error: unknown } }) => isAssistantPanelReadRetryable(query.state.error) } : remote ? { retry: false } : {}),
-  });
+  const integrationById = useMemo(
+    () => Object.fromEntries((integrations ?? []).map((integration) => [integration.id, integration])),
+    [integrations],
+  );
+  return { metadata, integrations, integrationById, hasList: listData !== null, ...connectionStates() };
 
-  const { data: configuredData, error: configuredConnectionsError, isFetching: isCheckingConfiguredConnections } =
-    useQuery({
-      queryKey: [...statusKey, 'configured'],
-      queryFn: () => api.checkConfiguredConnections(),
-      initialData: () => peekAssistantPanelIntegrations(host.assistantPanel,locale)?.configured,
-      staleTime: Infinity,
-      refetchOnWindowFocus: false,
-      enabled,
-    refetchInterval: query => host.assistantPanelExpected && isAssistantPanelReadRetryable(query.state.error) ? 30_000 : false,
-      ...(host.assistantPanelExpected ? { retry: retryAssistantPanelRead,refetchOnWindowFocus: (query: { state: { error: unknown } }) => isAssistantPanelReadRetryable(query.state.error) } : remote ? { retry: false } : {}),
-    });
-  const configuredConnections = configuredData ?? {};
+  function connectionStates() {
+    const statusData = ownerMode ? ownerView?.statuses ?? null : statusReading.state === 'value' ? statusReading.value : null;
+    const configuredData = ownerMode ? ownerView?.configured ?? null : configuredReading.state === 'value' ? configuredReading.value : null;
+    const connectionReadError = refreshFailure(ownerMode ? ownerReading : statusReading);
+    const configuredConnectionsError = refreshFailure(ownerMode ? ownerReading : configuredReading);
 
-  const invalidateStatuses = useCallback(() => {
-    // A completed authorization invalidates both the file snapshot and all visible consumers.
-    // The host's subsequent publication uses the same event when authorization finishes elsewhere.
-    host.assistantPanel?.invalidate();
-    void queryClient.invalidateQueries({ queryKey: statusKey });
-  }, [queryClient, statusKey, host.assistantPanel]);
+    return {
+      connectionOperations: ownerReading.state === 'value' ? ownerReading.value.application : null,
+      connectionStatus: statusData,
+      connectionCheckError: displayConnectionReadError(ownerMode, statusData, connectionReadError),
+      configuredConnectionsError: displayConnectionReadError(ownerMode, configuredData, configuredConnectionsError),
+      configuredConnections: configuredData,
+      // Checking = a read on its way or due: ❌ for a host not asked now (offline), whose answer never comes.
+      isCheckingConfiguredConnections: configuredData === null && !configuredConnectionsError && (ownerMode || enabled),
+      isCheckingConnections: statusData === null && !connectionReadError && (ownerMode || enabled),
+      listError: ownerMode ? null : refreshFailure(listReading),
+    };
+  }
+}
+
+function displayConnectionReadError(ownerMode: boolean, data: unknown, error: unknown): unknown {
+  return ownerMode && data !== null && isConnectionReadRetryable(error) ? null : error;
+}
+
+function useIntegrationMutationTracker() {
+  const [mutatingIntegrationIds, setMutatingIntegrationIds] = useState(() => new Set<string>());
 
   const setIntegrationMutating = useCallback((integrationId: string, isMutating: boolean) => {
     setMutatingIntegrationIds((current) => {
       if (current.has(integrationId) === isMutating) return current;
 
       const next = new Set(current);
-      if (isMutating) {
-        next.add(integrationId);
-      } else {
-        next.delete(integrationId);
-      }
+      if (isMutating) next.add(integrationId);
+      else next.delete(integrationId);
       return next;
     });
   }, []);
 
+  const isIntegrationMutating = useCallback(
+    (integrationId: string) => mutatingIntegrationIds.has(integrationId),
+    [mutatingIntegrationIds]
+  );
+
+  return { setIntegrationMutating, isIntegrationMutating };
+}
+
+function useIntegrationActions(
+  api: LibraryIntegrationsRpc,
+  integrations: IntegrationMetadata[] | null,
+  setIntegrationMutating: (integrationId: string, isMutating: boolean) => void,
+  invalidateStatuses: () => void,
+) {
   const runConnectionMutation = useCallback(
     async (
       integrationId: string,
       mutation: () => Promise<RawConnectionMutationResult>,
       fallbackError: string,
-      change: { operation: 'saved' | 'removed'; id?: string } = { operation: 'saved' },
     ): Promise<ConnectionMutationResult> => {
-      const ownerId = cachedDevicesAccount();
       setIntegrationMutating(integrationId, true);
       try {
         const result = await mutation();
         if (!result.success) {
-          const name = integrations.find((integration) => integration.id === integrationId)?.name ?? integrationId;
+          const name = integrations?.find((integration) => integration.id === integrationId)?.name ?? integrationId;
           return { success: false, error: integrationErrorText(translateSessionMessage, name, result) || fallbackError };
         }
-        if (!host.assistantPanelExpected || change.operation !== 'removed') await reportAssistantAppChange({ rpc: rpcOn(host.remote?.deviceId ?? null) }, undefined, {
-          resource: 'integrations', operation: change.operation, id: change.id ?? integrationId, deviceId: host.remote?.deviceId,
-          ...(change.operation === 'removed' ? {} : { after: { name: integrations.find(integration => integration.id === integrationId)?.name ?? integrationId } }),
-        }, ownerId);
         return { success: true };
       } finally {
         setIntegrationMutating(integrationId, false);
         invalidateStatuses();
       }
     },
-    [integrations, invalidateStatuses, setIntegrationMutating, host.remote?.deviceId,host.assistantPanelExpected]
+    [integrations, invalidateStatuses, setIntegrationMutating]
   );
 
-  const connectIntegration = useCallback(
-    async (integrationId: string, input: IntegrationFormInput, editAccountId?: string) =>
-      runConnectionMutation(
-        integrationId,
-        () => api.connect(integrationId, input, editAccountId),
-        'Failed to connect.'
-      ),
-    [runConnectionMutation, api]
-  );
-
-  const disconnectIntegration = useCallback(
-    async (integrationId: string, accountId?: string) =>
-      runConnectionMutation(
-        integrationId,
-        () => api.disconnect(integrationId, accountId),
-        'Failed to disconnect.',
-        { operation: 'removed', id: accountId ? `${integrationId}:${accountId}` : integrationId },
-      ),
-    [runConnectionMutation, api]
-  );
-
-  const authorizeIntegration = useCallback(
-    async (integrationId: string) =>
-      runConnectionMutation(
-        integrationId,
-        () => api.authorize(integrationId),
-        'Failed to authorize.'
-      ),
-    [runConnectionMutation, api]
-  );
+  const mutations = useMemo(() => ({
+    connectIntegration: (id: string, input: IntegrationFormInput, editAccountId?: string) =>
+      runConnectionMutation(id, () => api.connect(id, input, editAccountId), 'Failed to connect.'),
+    disconnectIntegration: (id: string, accountId?: string) =>
+      runConnectionMutation(id, () => api.disconnect(id, accountId), 'Failed to disconnect.'),
+    authorizeIntegration: (id: string) => runConnectionMutation(id, () => api.authorize(id), 'Failed to authorize.'),
+  }), [runConnectionMutation, api]);
 
   // 每次起命令行连接领一个号;取消就作废,还在等工具装好的那一圈不再起登录。
   const cliGenerations = useRef(new Map<string, number>());
@@ -242,7 +195,6 @@ export function IntegrationsProvider({ children }: { children: React.ReactNode }
 
   const startCliLogin = useCallback(
     async (integrationId: string) => {
-      const ownerId = cachedDevicesAccount();
       setIntegrationMutating(integrationId, true);
       try {
         const generation = (cliGenerations.current.get(integrationId) ?? 0) + 1;
@@ -251,76 +203,63 @@ export function IntegrationsProvider({ children }: { children: React.ReactNode }
           cancelled: () => cliGenerations.current.get(integrationId) !== generation,
           timeoutError: () => new Error(translateSessionMessage('integrations.cliPrepareTimedOut')),
         });
-        if (!result) return { success: false as const, error: 'This connection attempt was cancelled.' };
-        if (result.success && 'connected' in result) {
-          invalidateStatuses();
-          await reportAssistantAppChange({ rpc: rpcOn(host.remote?.deviceId ?? null) }, undefined,
-            { resource: 'integrations', operation: 'saved', id: integrationId, deviceId: host.remote?.deviceId }, ownerId);
-        }
+        if (!result) return { success: false as const, error: 'This connection attempt was cancelled.', cancelled: true as const };
+        if (result.success && 'connected' in result) invalidateStatuses();
         return result;
       } finally {
         setIntegrationMutating(integrationId, false);
       }
     },
-    [api, invalidateStatuses, setIntegrationMutating, host.remote?.deviceId]
+    [api, invalidateStatuses, setIntegrationMutating]
   );
 
   const waitCliLogin = useCallback(
     async (integrationId: string) => {
-      const ownerId = cachedDevicesAccount();
       const result = await api.cliLoginWait(integrationId);
       if (result.status !== 'pending') invalidateStatuses();
-      if (result.status === 'connected') await reportAssistantAppChange({ rpc: rpcOn(host.remote?.deviceId ?? null) }, undefined,
-        { resource: 'integrations', operation: 'saved', id: integrationId, deviceId: host.remote?.deviceId }, ownerId);
       return result;
     },
-    [api, invalidateStatuses, host.remote?.deviceId]
+    [api, invalidateStatuses]
   );
 
   const readCliProgress = useCallback((integrationId: string) => api.cliLoginProgress(integrationId), [api]);
 
-  const isIntegrationMutating = useCallback(
-    (integrationId: string) => mutatingIntegrationIds.has(integrationId),
-    [mutatingIntegrationIds]
-  );
+  return {
+    ...mutations, cancelIntegrationAuthorization, startCliLogin, waitCliLogin, readCliProgress,
+  };
+}
 
-  const connectionStatus = useMemo(
-    () => ({ ...defaultConnectionStatuses(integrations), ...(statusData ?? {}) }),
-    [integrations, statusData]
-  );
-  const integrationById = useMemo(
-    () =>
-      Object.fromEntries(
-        integrations.map((integration: IntegrationMetadata) => [integration.id, integration])
-      ),
-    [integrations]
-  );
+/**
+ * 集成是**这台机器上**连的(凭据存在这台机器的库里,#6264 整个资源库都分机器)。应用根上那一份问本机
+ * (聊天里的 @issue 用它);资源库选了别的机器时,资源库里另挂一份,问的是那台机器(`useLibraryHost`)。
+ * 缓存键带机器,两份互不覆盖。
+ */
+export function IntegrationsProvider({ children }: { children: React.ReactNode }) {
+  const host = keepLibraryHost(useLibraryHost());
+  useEffect(() => chatChannels.hold(), []);
+  const { setIntegrationMutating, isIntegrationMutating } = useIntegrationMutationTracker();
+  const { metadata, ...readings } = useIntegrationReadings(host);
+
+  const invalidateStatuses = useCallback(() => {
+    // A completed authorization invalidates both the file snapshot and all visible consumers.
+    // The host's subsequent publication uses the same event when authorization finishes elsewhere.
+    metadata?.invalidate();
+    void refreshTag(CONNECTIONS_ON_HOST, host.key);
+  }, [host.key, metadata]);
+
+  const actions = useIntegrationActions(host.integrations, readings.integrations, setIntegrationMutating, invalidateStatuses);
 
   return (
     <IntegrationsContext.Provider
       value={{
-        integrations,
-        integrationById,
-        connectionStatus,
-        checkedConnections: statusData ?? {},
-        connectionCheckError: host.assistantPanelExpected && statusData !== undefined && isAssistantPanelReadRetryable(connectionReadError) ? null : connectionReadError,
-        hasConfiguredConnections: configuredData !== undefined,
-        configuredConnectionsError: host.assistantPanelExpected && configuredData !== undefined && isAssistantPanelReadRetryable(configuredConnectionsError) ? null : configuredConnectionsError,
-        configuredConnections,
-        isCheckingConfiguredConnections,
-        isCheckingConnections: isCheckingConnections,
-        reloadConnections: invalidateStatuses,
-        connectIntegration,
-        disconnectIntegration,
-        authorizeIntegration,
-        cancelIntegrationAuthorization,
-        startCliLogin,
-        waitCliLogin,
-        readCliProgress,
+        ...readings,
+        ...actions,
         isIntegrationMutating,
-        listError,
-        hasList: listData !== undefined,
-        reloadList: () => void refetchList(),
+        reloadConnections: invalidateStatuses,
+        reloadList: async () => {
+          await integrationsCatalog.refresh(host.key);
+          return !refreshFailure(integrationsCatalog.peek(host.key, getSessionLocaleSnapshot().resolvedLocale));
+        },
       }}
     >
       {children}

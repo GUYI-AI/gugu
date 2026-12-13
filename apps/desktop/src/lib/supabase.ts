@@ -2,13 +2,17 @@ import { createGuguSupabaseClient, type GuguSupabaseStorage } from '@gugu/core/c
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import type { Session } from '@supabase/supabase-js'
 import { authBoundedFetch } from './authBoundedFetch'
+import { withoutLibraryRetry } from './account/withoutLibraryRetry'
+import { withTeamPublish } from '../../shared/team-realtime'
 import { getRendererAccessToken, getRendererSession } from './sessionPublication'
+import { MAIN_AUTH_STORAGE_KEY, isAuthTemporaryStorageKey } from '../../shared/auth-storage-keys'
+export { MAIN_AUTH_STORAGE_KEY } from '../../shared/auth-storage-keys'
 
-export const MAIN_AUTH_STORAGE_KEY = 'sb-main'
 const mainAuthStorage = window.localStorage
 type NativeAuthStorage = {
   get(options: { key: string }): Promise<{ value: string | null }>
   write(options: { key: string; value: string }): Promise<void>
+  remove(options: { key: string }): Promise<void>
 }
 const nativeAuthStorage = registerPlugin<NativeAuthStorage>('GuguAuthStorage')
 let storageTail = Promise.resolve()
@@ -23,6 +27,20 @@ function readStoredSession(raw: string): Session {
 }
 const sameSession = (left: Session, right: Session): boolean =>
   left.user.id === right.user.id && left.access_token === right.access_token && left.refresh_token === right.refresh_token
+
+/** Local iOS exit also retires a refresh already committing for this exact login. */
+function sameIOSLogin(left: Session, right: Session): boolean {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'ios' || left.user.id !== right.user.id) return false
+  const scope = (session: Session): string | null => {
+    try {
+      const claims = JSON.parse(atob(session.access_token.split('.')[1]!.replace(/-/g, '+').replace(/_/g, '/'))) as { sub?: unknown; session_id?: unknown }
+      return claims.sub === session.user.id && typeof claims.session_id === 'string'
+        && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(claims.session_id) ? claims.session_id : null
+    } catch { return null }
+  }
+  const id = scope(left)
+  return id !== null && id === scope(right)
+}
 
 function ordered<T>(work: () => Promise<T>): Promise<T> {
   const result = storageTail.then(work)
@@ -66,11 +84,32 @@ async function readNativeStorage(): Promise<string | null> {
   return projected.raw
 }
 
+/** PKCE/attempt data belongs to auth-js and the interactive flow, never to the session writer.
+ * Native values stay in GuguAuthStorage, so a killed WebView can receive the browser callback. */
+export const mainAuthTemporaryStorage = {
+  async getItem(key: string): Promise<string | null> {
+    if (!isAuthTemporaryStorageKey(key)) throw new Error('Unsupported temporary auth storage key')
+    return Capacitor.isNativePlatform()
+      ? ordered(async () => (await nativeAuthStorage.get({ key })).value)
+      : mainAuthStorage.getItem(key)
+  },
+  async setItem(key: string, value: string): Promise<void> {
+    if (!isAuthTemporaryStorageKey(key)) throw new Error('Unsupported temporary auth storage key')
+    if (Capacitor.isNativePlatform()) await ordered(() => nativeAuthStorage.write({ key, value }))
+    else mainAuthStorage.setItem(key, value)
+  },
+  async removeItem(key: string): Promise<void> {
+    if (!isAuthTemporaryStorageKey(key)) throw new Error('Unsupported temporary auth storage key')
+    if (Capacitor.isNativePlatform()) await ordered(() => nativeAuthStorage.remove({ key }))
+    else mainAuthStorage.removeItem(key)
+  },
+}
+
 export const mainAuthSessionStorage = {
   storage: {
-    getItem: (key) => key !== MAIN_AUTH_STORAGE_KEY ? null : Capacitor.isNativePlatform() ? ordered(readNativeStorage) : mainAuthStorage.getItem(MAIN_AUTH_STORAGE_KEY),
-    setItem: () => {},
-    removeItem: () => {},
+    getItem: (key) => isAuthTemporaryStorageKey(key) ? mainAuthTemporaryStorage.getItem(key) : key !== MAIN_AUTH_STORAGE_KEY ? null : Capacitor.isNativePlatform() ? ordered(readNativeStorage) : mainAuthStorage.getItem(MAIN_AUTH_STORAGE_KEY),
+    setItem: (key, value) => { if (isAuthTemporaryStorageKey(key)) return mainAuthTemporaryStorage.setItem(key, value) },
+    removeItem: (key) => { if (isAuthTemporaryStorageKey(key)) return mainAuthTemporaryStorage.removeItem(key) },
   } satisfies GuguSupabaseStorage,
   getState: () => ({ bootCandidate, warning: legacyCleanup === null ? null : new Error('Legacy auth storage cleanup pending') }),
   commit(session: Session, signal: AbortSignal): Promise<void> {
@@ -91,7 +130,7 @@ export const mainAuthSessionStorage = {
         const result = await nativeAuthStorage.get({ key: MAIN_AUTH_STORAGE_KEY })
         if (result.value === null) throw new Error('Native auth storage is uninitialized during cleanup')
         const current = readEnvelope(result.value)
-        if (current.session && !sameSession(current.session, session)) throw new Error('Persisted auth session changed before cleanup')
+        if (current.session && !sameSession(current.session, session) && !sameIOSLogin(current.session, session)) throw new Error('Persisted auth session changed before cleanup')
         if (current.session) await nativeAuthStorage.write({ key: MAIN_AUTH_STORAGE_KEY, value: JSON.stringify({ state: 'RETIRED_EMPTY' }) })
         cleanLegacyStorage()
       } else {
@@ -116,7 +155,8 @@ const authClient = createGuguSupabaseClient({
   storageKey: MAIN_AUTH_STORAGE_KEY,
   persistSession: true,
   autoRefreshToken: false,
-  fetch: authBoundedFetch,
+  flowType: 'pkce',
+  wrapFetch: next => (input, init) => authBoundedFetch(input, init, next),
   // supabase-js 收到 SIGNED_OUT 就 realtime.setAuth(),它默认的取令牌回调是 auth.getSession() —— 一次刷新失败
   // 发出的 SIGNED_OUT 会让它从上面那份删不掉的存储里再刷一次,失败再签出,自己转圈(#6723)。这里的 realtime
   // 与数据客户端一样只读协调器已发布的令牌。
@@ -124,21 +164,26 @@ const authClient = createGuguSupabaseClient({
 })
 export const supabase: Pick<typeof authClient, 'auth'> = authClient
 
-export const dataClient = createGuguSupabaseClient({
-  accessToken: mainAccessToken,
-  fetch: authBoundedFetch,
-})
+const teamPublishFetch: typeof fetch = (input, init) => fetch(input, init)
 
-export const chatDb = createGuguSupabaseClient({
+/** The socket and every realtime channel are this client's, and only `lib/connection` uses them. */
+export const dataClient = withTeamPublish(withoutLibraryRetry(createGuguSupabaseClient({
+  accessToken: mainAccessToken,
+  // The library's own reconnect is off (it has no switch: the longest timer there is). `lib/connection` reconnects.
+  realtime: { reconnectAfterMs: () => 2 ** 31 - 1 },
+  wrapFetch: next => (input, init) => authBoundedFetch(input, init, next),
+})), mainAccessToken, teamPublishFetch)
+
+export const chatDb = withTeamPublish(withoutLibraryRetry(createGuguSupabaseClient({
   schema: 'chat',
   accessToken: mainAccessToken,
-  fetch: authBoundedFetch,
-})
-export const identityDb = createGuguSupabaseClient({
+  wrapFetch: next => (input, init) => authBoundedFetch(input, init, next),
+})), mainAccessToken, teamPublishFetch)
+export const identityDb = withTeamPublish(withoutLibraryRetry(createGuguSupabaseClient({
   schema: 'identity',
   accessToken: mainAccessToken,
-  fetch: authBoundedFetch,
-})
+  wrapFetch: next => (input, init) => authBoundedFetch(input, init, next),
+})), mainAccessToken, teamPublishFetch)
 
 export async function getCurrentAuthUserId(): Promise<string> {
   const userId = getRendererSession()?.user.id

@@ -4,9 +4,11 @@ import {
   type PlatformCallableRoutes,
   type IPlatformModelBehavior,
   type PlatformModelLoad,
+  type SessionModelCapability,
 } from '@gugu/session-core/agents/plugins';
 import { claudePlatformModelOption } from '@gugu/session-core/acp/platform-model-address';
 import { harnessPlatform } from './platform';
+import { CLAUDE_REVIEWER_MODEL, claudeReviewSettings } from './auto-review';
 
 /**
  * `--settings` 的**文档内容** —— 把这次会话的中转地址与令牌钉在**高于用户 settings 文件**的那一层。
@@ -75,8 +77,12 @@ function claudeSettingsOverride(
   platformModels?: readonly { id: string; displayName: string; contextWindow?: number | null }[],
   selectedWindow?: number | null,
   callableRoutes?: PlatformCallableRoutes,
+  sessionSettings: Record<string, boolean> = {},
+  reviewer: string | null = CLAUDE_REVIEWER_MODEL,
 ): Pick<PlatformModelLoad, 'settingsOverride'> {
-  if (!platformSettingsEnv || Object.keys(platformSettingsEnv).length === 0) return {}
+  if (!platformSettingsEnv || Object.keys(platformSettingsEnv).length === 0) {
+    return Object.keys(sessionSettings).length > 0 ? { settingsOverride: sessionSettings } : {}
+  }
 
   const normalizedModels = (platformModels ?? [])
     .map((entry) => ({ model: entry.id.trim(), label: entry.displayName.trim(), window: entry.contextWindow }))
@@ -96,10 +102,19 @@ function claudeSettingsOverride(
   // The access token always authorizes the designated model. If the control plane does not
   // return a switchable_models list, keep that one alias as the complete safe set so Claude's
   // built-in native rows cannot ride the platform token to an unauthorized model.
-  const availableModels = modelPicker.map((entry) => entry.model)
+  // The Auto mode reviewer is an allowed model too: Claude Code ignores CLAUDE_CODE_AUTO_MODE_MODEL when the
+  // session's model policy excludes it and reviews with its default instead — on the relay that lands on the
+  // session's own model (2.1.309: "ignoring … model policy does not allow it"). Listing it adds no picker row.
+  const pickerModels = modelPicker.map((entry) => entry.model)
+  const bare = (id: string) => id.replace(/\[[^\]]*\]$/, '')
+  const availableModels = reviewer === null || pickerModels.some((id) => bare(id) === reviewer) ? pickerModels : [...pickerModels, reviewer]
+  const deny = platformStandaloneSearchGranted(callableRoutes, selectedModel) ? { deny: ['WebSearch'] } : {}
+  // No reviewer the host can stand behind: remove Auto mode rather than name one the CLI would swap.
+  const autoMode = reviewer === null ? { disableAutoMode: 'disable' } : {}
 
   return {
     settingsOverride: {
+      ...sessionSettings,
       // Whole-list safety boundary: adapter/Claude Code applies the user's higher-precedence
       // availableModels restriction on top of this session list; this removes native rows that
       // would send a platform token to an Anthropic model.
@@ -113,10 +128,8 @@ function claudeSettingsOverride(
       // failed with "Unable to verify if domain … is safe to fetch" (mac1 10-07: 6/6; with this key, it reads the
       // page). Only platform sessions get this document, so a user's own Claude account keeps its own setting.
       skipWebFetchPreflight: true,
-      ...(platformStandaloneSearchGranted(callableRoutes, selectedModel)
-        ? { permissions: { deny: ['WebSearch'] } }
-        : {}),
-      env: { ...platformSettingsEnv },
+      ...(Object.keys(deny).length > 0 || reviewer === null ? { permissions: { ...deny, ...autoMode } } : {}),
+      env: reviewer === null ? { ...platformSettingsEnv } : claudeReviewSettings({ env: platformSettingsEnv }, reviewer).env,
     },
   }
 }
@@ -141,6 +154,7 @@ export type ClaudeAcpPlatformSessionMeta = {
   claudeCode: {
     options: {
       settings?: string
+      model?: string
       env: Record<string, string>
     }
   }
@@ -149,21 +163,52 @@ export type ClaudeAcpPlatformSessionMeta = {
 export function claudeAcpPlatformSessionMeta(input: {
   settingsDocumentPath: string | null
   env: Record<string, string>
+  model?: string
 }): ClaudeAcpPlatformSessionMeta {
   return {
     claudeCode: {
       options: {
         ...(input.settingsDocumentPath ? { settings: input.settingsDocumentPath } : {}),
+        ...(input.model ? { model: input.model } : {}),
         env: input.env,
       },
     },
   }
 }
 
+/** Secret-free flags shared by native ACP startup and the host-owned settings file. */
+export function claudeSessionFlagSettings(model: Pick<SessionModelCapability, 'fastMode' | 'reasoningEffort'> | null): Record<string, boolean> {
+  return {
+    ...(typeof model?.fastMode === 'boolean' ? { fastMode: model.fastMode } : {}),
+    ...(model?.reasoningEffort === 'ultracode' ? { ultracode: true } : {}),
+  }
+}
+
+/**
+ * The relay key reaches Claude through `apiKeyHelper` when the host gives a key command (@@@relay-key-off-argv in the
+ * host): the settings document then holds the command, never the key.
+ *
+ * @@@static-key-outranks-helper — both static keys are set to '', ❌ not left out: Claude merges the user's own
+ * `~/.claude/settings.json`, and a static `ANTHROPIC_API_KEY` there outranks `apiKeyHelper`. Measured 2026-09-19 with
+ * the real `claude.exe` and the product's real settings, against a fake endpoint that records only the key's shape:
+ *
+ * | approach | key Claude sent on `/v1/messages` | the helper's? |
+ * |---|---|---|
+ * | keys left out | len=35 (the user's own static key) | no |
+ * | **keys set to ''** | len=51 | **yes** |
+ * | `--setting-sources=project,local` instead | len=35 | no |
+ *
+ * The third row is why this note exists: dropping the user source looks cleaner and does not work.
+ */
+function claudeKeyFromCommand(env: Record<string, string>, keyCommand: string | undefined): Record<string, string> {
+  return keyCommand ? { ...env, ANTHROPIC_AUTH_TOKEN: '', ANTHROPIC_API_KEY: '' } : env
+}
+
 export const platformModel: IPlatformModelBehavior = {
   declare: (input) => ({
     dialect: harnessPlatform.dialect,
     model: input.explicitModel ?? input.envOverride('GUGU_ACP_CLAUDE_MODEL'),
+    ...(input.requestedEffort === 'ultracode' ? { reasoningEffort: input.requestedEffort } : {}),
     // Carried even though this dialect emits no provider args: it is the signal that the
     // session is on platform quota at all, which is what decides whether the harness's own
     // model picker has to be repopulated from us.
@@ -171,21 +216,23 @@ export const platformModel: IPlatformModelBehavior = {
     ...(input.platformProvider && input.platformModels ? { platformModels: input.platformModels } : {}),
     ...(input.platformAccess && Object.keys(input.callableRoutes).length > 0 ? { platformCallableRoutes: input.callableRoutes } : {}),
     ...(input.contextWindow !== undefined ? { contextWindow: input.contextWindow } : {}),
+    ...(input.platformAccess && input.autoReviewModel !== undefined ? { autoReviewModel: input.autoReviewModel } : {}),
     // 同一张协议表说了算(❌ 不在这里另写一遍变量名):这一家就是 Anthropic 那一面,
     // 所以直接问协议表要「把一个 anthropic 协议的 harness 指向平台中转」的那组环境变量。
     // 用 platformAccess.relayUrl 而不是 platformProvider.baseUrl —— 后者带着 /v1。
     ...(input.platformAccess
       ? {
-        platformSettingsEnv: input.protocolEnv(
+        platformSettingsEnv: claudeKeyFromCommand(input.protocolEnv(
           input.platformAccess.relayUrl,
           input.platformAccess.contextWindow,
-        ),
+        ), input.platformAccess.tokenCommand),
       }
       : {}),
   }),
   load: (model) => {
+    const sessionSettings = claudeSessionFlagSettings(model)
     const selectedModel = trimmedValue(model.model)
-    if (!selectedModel) return {}
+    if (!selectedModel) return Object.keys(sessionSettings).length > 0 ? { settingsOverride: sessionSettings } : {}
     // 平台模型交给 Claude Code 的写法(1M 的 `claude-*` 带 `[1m]`,见 claudePlatformModelOption)。
     // 凡是告诉 Claude Code「这是哪个模型」的地方都用它:后台档若用规范 id,result.modelUsage 里就有
     // 两个键,适配器按前缀挑中 200K 那个去显示。
@@ -215,25 +262,42 @@ export const platformModel: IPlatformModelBehavior = {
       // the harness makes on its own.
       spawnEnv.ANTHROPIC_DEFAULT_HAIKU_MODEL = selectedOption
       spawnEnv.ANTHROPIC_SMALL_FAST_MODEL = selectedOption
+      // @@@no-model-fallback - a safeguard refusal on a platform session ends the turn; Claude Code must not resend
+      // the refused context, on another model or on the same one. Each resend carries the whole conversation and is
+      // billed again when the upstream refuses it again.
+      //  - CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK: no resend on another model (devdb 12-05: Sonnet 5.5 picked, the
+      //    refused turn resent as claude-sonnet-5, UI still saying 5.5).
+      //  - CLAUDE_CODE_DISABLE_REFUSAL_RETRY: no "continuing once" resend on the same model (production 11-26..12-05:
+      //    every refused ~800K-token turn was sent a second time and refused again).
+      // no-model-fallback.test.ts pins both against the real binary. Native sessions keep the user's own behavior.
+      spawnEnv.CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK = '1'
+      spawnEnv.CLAUDE_CODE_DISABLE_REFUSAL_RETRY = '1'
     }
     // 模型钉扎必须与中转键同一层。`--settings` 的 `env` 逐键盖过用户 settings 与进程环境
     // (claude 2.1.223 实测:文档里没写的键会从用户 settings 落下来,写了的键赢)。只导 spawnEnv
     // 的话,用户自己 settings 里的 ANTHROPIC_MODEL / ANTHROPIC_SMALL_FAST_MODEL 会赢 ——
     // 界面选着咕咕的模型,请求却带着用户的模型名,而会话令牌的白名单只有那一个模型,于是每个
     // 请求被网关拒。spawnEnv 照旧保留:不写文档的方言(以及没有平台凭据的会话)仍靠它。
-    // ❌ 非平台会话不产出文档 —— 那会把 BYOK 用户自己选的模型也一起顶掉。
+    // Native sessions may carry only the session's explicit Fast preference. They do not
+    // receive model/env overrides, so the user's native model configuration stays in force.
     const settingsEnv = model.platformSettingsEnv
       ? { ...model.platformSettingsEnv, ...spawnEnv }
       : undefined
+    const settings = claudeSettingsOverride(
+      settingsEnv,
+      selectedModel,
+      model.platformModels,
+      model.contextWindow,
+      model.platformCallableRoutes,
+      sessionSettings,
+      model.autoReviewModel === null ? null : model.autoReviewModel?.trim() || CLAUDE_REVIEWER_MODEL,
+    )
+    const keyCommand = settingsEnv ? model.platformProvider?.apiKeyCommand : undefined
     return {
       spawnEnv,
-      ...claudeSettingsOverride(
-        settingsEnv,
-        selectedModel,
-        model.platformModels,
-        model.contextWindow,
-        model.platformCallableRoutes,
-      ),
+      ...(keyCommand && settings.settingsOverride
+        ? { settingsOverride: { ...settings.settingsOverride, apiKeyHelper: keyCommand } }
+        : settings),
     }
   },
 };

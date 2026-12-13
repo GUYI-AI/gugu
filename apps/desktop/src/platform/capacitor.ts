@@ -1,25 +1,39 @@
-import type { PermissionState } from '@capacitor/core'
+import { androidPushConfirmed, suppressAndroidLocalPushNotification } from '../mobile/android-push/androidPushState'
+import { nativeAndroidAccountClosure } from './androidAccountClosure'
+import { nativeAndroidAccountClosureV2 } from './androidAccountClosureV2'
+import { nativePhoneAgentHostAvailable } from './phoneAgentHostCapability'
+import { schedulePhoneNotification } from './phoneNotificationOutlet'
+import { conversationNotificationsAvailable, showConversationNotification, subscribeConversationNotificationTaps } from './capacitorChatNotifications'
+import { registerPlugin, type PermissionState } from '@capacitor/core'
+import { nativeTextSelection } from './nativeTextSelection'
 import { BackgroundMode } from '@anuradev/capacitor-background-mode'
-import { BarcodeFormat, BarcodeScanner } from '@capacitor-mlkit/barcode-scanning'
 import { App } from '@capacitor/app'
+import { guguLinkScheme } from '@gugu/core/shared/ui/guguLink'
 import { Clipboard } from '@capacitor/clipboard'
 import { LocalNotifications } from '@capacitor/local-notifications'
 import { AndroidSettings, IOSSettings, NativeSettings } from 'capacitor-native-settings'
 import { hostCatalog } from '../../shared/host-localization'
-import type { SupportedLocale } from '@/i18n'
+import type { SupportedLocale } from '../../shared/locale'
+import { getLocaleSnapshot } from '@/i18n/runtime'
 import type { AppPlatform, SystemPermission, SystemPermissionState } from './types'
 import { createUnsupportedPlatform } from './unsupported'
 import { checkForUpdates, downloadUpdate, installUpdate, updateState } from './capacitorAppUpdate'
 import { openInApps, saveToDevice, shareToApps, subscribeIncomingShares } from './capacitorShare'
 import { PlatformError } from './errors'
-import { nativeAudioPermissions } from './capacitorMicrophone'
+import { nativeMediaPermissions } from './capacitorMediaPermissions'
+import { nativeOpenedLinksReady, subscribeNativeOpenedLinks, watchNativeOpenedLinks } from './capacitorOpenedLinks'
+import { openBrowser, subscribeBrowserFinished } from './capacitorOAuthBrowser'
+import { googleIdentityLinkUrl } from '../../shared/google-authorization-url'
+import { getSupabaseUrl } from '@gugu/core/cloud/config'
 
 const base = createUnsupportedPlatform('capacitor', 'Capacitor')
-let resolvedLocale: SupportedLocale = 'zh-CN'
+declare const __GUGU_TIER__: string
+// The phone's native labels (scan overlay, background watch, notification channels) speak the app's language.
+const resolvedLocale = (): SupportedLocale => getLocaleSnapshot().resolvedLocale
 
 // @@@scan (#537-A) - native QR scan via ML Kit's startScan, which uses the *bundled* barcode model
 function buildCancelOverlay(onCancel: () => void): HTMLElement {
-  const labels = hostCatalog(resolvedLocale).barcodeScan
+  const labels = hostCatalog(resolvedLocale()).barcodeScan
   const overlay = document.createElement('div')
   overlay.className = 'gugu-scan-overlay'
   const frame = document.createElement('div')
@@ -63,8 +77,7 @@ async function checkSystemPermission(permission: SystemPermission): Promise<Syst
     return toSystemPermissionState((await LocalNotifications.checkPermissions()).display)
   }
   if (permission === 'batteryOptimization') return checkBatteryOptimization()
-  if (permission === 'microphone') return toSystemPermissionState((await nativeAudioPermissions.checkPermissions()).microphone)
-  return toSystemPermissionState((await BarcodeScanner.checkPermissions()).camera)
+  return toSystemPermissionState((await nativeMediaPermissions.checkPermissions())[permission === 'microphone' ? 'microphone' : 'camera'])
 }
 
 /** 每项权限直达的系统设置页:通知有「咕咕的通知」专页;相机只能到「咕咕的应用详情」,再点「权限」。 */
@@ -115,7 +128,7 @@ function backgroundWatchSettings({ label, text }: BackgroundWatchNotice) {
     // 一句英文、还讲的是它作者关心的事(2026-09-16 在模拟器通知栏里实际看到)。
     // 这一行回答「它凭什么常驻在我通知栏里」,所以说的是给用户的好处,不是机制。
     // 调用方没给就是看管机器那一句(这条通知原本的用途);#7199 只有「手机当设备」在用时,调用方给它自己的一句。
-    text: text ?? hostCatalog(resolvedLocale).backgroundWatch.text,
+    text: text ?? hostCatalog(resolvedLocale()).backgroundWatch.text,
     // 小图标也自己给:不给就是插件的默认图形,跟咕咕别的通知不是一家。
     icon: 'ic_stat_gugu',
     // 着色同理 —— 插件默认是它自己的绿(157f1f),与咕咕的 colorAccent 差一截,
@@ -154,22 +167,21 @@ function setBackgroundWatch(label: string | null, text?: string): Promise<void> 
   return next
 }
 
-/**
- * 两条渠道只差响不响 —— 桌面「提示音」开关的手机那一半。安卓 8+ 的声音挂在渠道上、不挂在单条通知上,
- * 而插件建渠道时不给声音就用系统默认声音,没有「静音」这个选项;所以静音那条只能用「低」重要性:
- * 不响、不弹横幅、只进通知栏。渠道建好之后重要性归用户在系统里改,咕咕不再覆盖。
- */
 const ALERT_CHANNEL_ID = 'gugu-alerts'
-const QUIET_CHANNEL_ID = 'gugu-alerts-quiet'
-let channelsReady: Promise<void> | null = null
+const notificationChannels = registerPlugin<{
+  ensureQuietChannel(options: { name: string }): Promise<{ id: string }>
+  readStatus(options: { alertChannelId: string; silent: boolean }): Promise<{ enabled: boolean; importance?: number }>
+  openSettings(options: { alertChannelId: string; silent: boolean; appWide: boolean }): Promise<void>
+}>('GuguNotificationChannels')
+let channelsReady: Promise<string> | null = null
 
-function ensureNotificationChannels(): Promise<void> {
+function ensureNotificationChannels(): Promise<string> {
   if (!channelsReady) {
-    const labels = hostCatalog(resolvedLocale).notificationChannels
+    const labels = hostCatalog(resolvedLocale()).notificationChannels
     channelsReady = Promise.all([
       LocalNotifications.createChannel({ id: ALERT_CHANNEL_ID, name: labels.alerts, importance: 4, vibration: true }),
-      LocalNotifications.createChannel({ id: QUIET_CHANNEL_ID, name: labels.quiet, importance: 2 }),
-    ]).then(() => undefined, (error: unknown) => {
+      notificationChannels.ensureQuietChannel({ name: labels.quiet }),
+    ]).then(([, quiet]) => quiet.id, (error: unknown) => {
       channelsReady = null
       throw error
     })
@@ -177,12 +189,24 @@ function ensureNotificationChannels(): Promise<void> {
   return channelsReady
 }
 
-// 安卓通知 id 是 32 位 int;每条用一个新的,免得后一条把前一条顶掉。
-let notificationSeq = Math.floor(Date.now() / 1000) % 1_000_000_000
 
 export const capacitorPlatform: AppPlatform = {
   ...base,
-  capabilities: { ...base.capabilities, clipboard: true, barcodeScan: true, notifications: true, backgroundWatch: true, appUpdates: true, shareToApps: true, externalFileOpen: true },
+  accountClosure: nativeAndroidAccountClosure,
+  accountClosureV2: nativeAndroidAccountClosureV2,
+  textSelection: nativeTextSelection,
+  accountOAuthBrowser: {
+    openBrowser,
+    openLinkBrowser: async (url) => openBrowser(googleIdentityLinkUrl(url, getSupabaseUrl())),
+    subscribeBrowserFinished,
+  },
+  authCallbacks: {
+    redirectTo: async () => `${guguLinkScheme({ tier: typeof __GUGU_TIER__ === 'undefined' ? undefined : __GUGU_TIER__, devLaunch: false })}://auth/callback`,
+    ready: nativeOpenedLinksReady,
+    subscribe: (listener, onError) => subscribeNativeOpenedLinks('auth', listener, onError),
+  },
+  watchOpenedLinks: watchNativeOpenedLinks,
+  capabilities: { ...base.capabilities, clipboard: true, barcodeScan: true, notifications: true, backgroundWatch: true, appUpdates: true, shareToApps: true, externalFileOpen: true, mobileApps: true, phoneDevice: true, get conversationNotifications() { return conversationNotificationsAvailable() }, get phoneAgentHost() { return nativePhoneAgentHostAvailable('android') } },
   async writeClipboardText(value) {
     await Clipboard.write({ string: value })
   },
@@ -192,9 +216,6 @@ export const capacitorPlatform: AppPlatform = {
   downloadUpdate,
   installUpdate,
   systemPermissions: ['notifications', 'camera', 'batteryOptimization', 'microphone'],
-  async syncResolvedLocale(locale) {
-    resolvedLocale = locale
-  },
   subscribeAppForeground(listener, onError) {
     let active = true
     let handle: { remove: () => Promise<void> } | null = null
@@ -208,19 +229,27 @@ export const capacitorPlatform: AppPlatform = {
       if (handle) void handle.remove().catch(onError)
     }
   },
-  subscribeOpenedLinks(listener) {
+  subscribeOpenedLinks(listener, onError) {
+    return subscribeNativeOpenedLinks('navigation', listener, onError)
+  },
+  subscribeNotificationClicks(listener) {
     let active = true
     let handle: { remove: () => Promise<void> } | null = null
-    // Android BridgeActivity.load sends the initial intent through onNewIntent too. AppPlugin retains
-    // appUrlOpen until subscription: this one stream carries cold and hot URLs, including before login.
-    void App.addListener('appUrlOpen', (event) => { if (active) listener(event.url) }).then(
+    // The plugin retains a cold-start tap until this first subscription, after MainLayout is ready.
+    void LocalNotifications.addListener('localNotificationActionPerformed', (event) => {
+      if (!active || event.actionId !== 'tap') return
+      const chatId: unknown = event.notification.extra?.chatId
+      listener({ chatId: typeof chatId === 'string' && chatId.length > 0 ? chatId : null })
+    }).then(
       (registered) => {
         handle = registered
         if (!active) void registered.remove().catch(() => undefined)
       },
       () => undefined,
     )
+    const stopConversationTaps = subscribeConversationNotificationTaps(listener)
     return () => {
+      stopConversationTaps()
       if (!active) return
       active = false
       if (handle) void handle.remove().catch(() => undefined)
@@ -245,28 +274,29 @@ export const capacitorPlatform: AppPlatform = {
     }
   },
   async showNotification(payload) {
+    if (androidPushConfirmed() && suppressAndroidLocalPushNotification(true, (await App.getState()).isActive, payload.chatId, payload.kind)) {
+      return { success: false, displayed: false, error: 'APP_NOT_ACTIVE' }
+    }
     // 没权限就回「没弹」,形状同桌面 notifications:show 被系统拒时(electron/main.ts showAppNotification),
     // sendTestNotification 据此给出下一步。❌ 在这里顺手弹授权框 —— 什么时候问由 behavior 定,不由发通知的时机定。
     if (await checkSystemPermission('notifications') !== 'granted') {
       return { success: false, displayed: false, error: 'NOTIFICATIONS_NOT_GRANTED' }
     }
-    await ensureNotificationChannels()
-    notificationSeq = (notificationSeq + 1) % 2_147_483_647
-    await LocalNotifications.schedule({
-      notifications: [{
-        id: notificationSeq,
-        title: payload.title,
-        body: payload.body ?? '',
-        channelId: payload.silent ? QUIET_CHANNEL_ID : ALERT_CHANNEL_ID,
-        // 安卓 8 以下没有渠道,弹不弹横幅看优先级。
-        foreground: !payload.silent,
-        // 立即发的也必须写 false:插件默认按「精确闹钟」处理,安卓 12+ 没有闹钟权限时会先把人甩进
-        // 「闹钟与提醒」设置页 —— 一次没人要的跳转;清单里也已移除这项权限。
-        isExactNotification: false,
-        extra: payload.chatId ? { chatId: payload.chatId } : undefined,
-      }],
+    const quietChannelId = await ensureNotificationChannels()
+    // #3416 A chat message that says who spoke is drawn by the native conversation presenter.
+    if (payload.presentation && conversationNotificationsAvailable()) {
+      return showConversationNotification(payload, payload.presentation, payload.silent ? quietChannelId : ALERT_CHANNEL_ID)
+    }
+    return schedulePhoneNotification(payload, {
+      channelId: payload.silent ? quietChannelId : ALERT_CHANNEL_ID,
+      foreground: true,
+      // Never request exact-alarm permission for an immediate notification.
+      isExactNotification: false,
     })
-    return { success: true, displayed: true }
+  },
+  androidNotificationSettings: {
+    read: (silent) => notificationChannels.readStatus({ alertChannelId: ALERT_CHANNEL_ID, silent }),
+    open: (silent, appWide) => notificationChannels.openSettings({ alertChannelId: ALERT_CHANNEL_ID, silent, appWide }),
   },
   setBackgroundWatch,
   // @@@share-with-apps 系统分享两个方向,见 capacitorShare.ts。
@@ -276,15 +306,17 @@ export const capacitorPlatform: AppPlatform = {
   saveFile: saveToDevice,
   checkSystemPermission,
   async requestSystemPermission(permission) {
-    if (permission === 'microphone') return toSystemPermissionState((await nativeAudioPermissions.requestPermissions({ permissions: ['microphone'] })).microphone)
     if (permission === 'notifications') {
-      return toSystemPermissionState((await LocalNotifications.requestPermissions()).display)
+      const { display } = await LocalNotifications.requestPermissions()
+      window.dispatchEvent(new Event('gugu:android-notification-permission'))
+      return toSystemPermissionState(display)
     }
     if (permission === 'batteryOptimization') {
       // 系统自己的确认框(「允许咕咕一直在后台运行?」),用户点完才 resolve。
       return (await BackgroundMode.requestDisableBatteryOptimizations()).enabled ? 'prompt' : 'granted'
     }
-    return toSystemPermissionState((await BarcodeScanner.requestPermissions()).camera)
+    const media = permission === 'microphone' ? 'microphone' : 'camera'
+    return toSystemPermissionState((await nativeMediaPermissions.requestPermissions({ permissions: [media] }))[media])
   },
   async openSystemPermissionSettings(permission) {
     // 安卓上没有这一档(文件与文件夹访问是 macOS 的事):跳不过去,调用方退回文字指路。
@@ -300,50 +332,54 @@ export const capacitorPlatform: AppPlatform = {
   scanQrCode: async () => {
     // fail-loud (#1122): a denied/blocked camera permission is a real error, not a user
     // cancel — throw so the caller surfaces it, instead of returning null (= cancel).
-    const perm = await BarcodeScanner.requestPermissions()
-    if (perm.camera !== 'granted' && perm.camera !== 'limited') {
-      throw new PlatformError('BARCODE_SCAN_CAMERA_PERMISSION_DENIED')
-    }
-
-    let overlay: HTMLElement | undefined
-    const teardown = async () => {
-      document.body.classList.remove('barcode-scanner-active')
-      overlay?.remove()
-      // removeAllListeners (not a captured handle) so a cancel that races listener-init still cleans up.
-      await BarcodeScanner.removeAllListeners().catch(() => {})
-      await BarcodeScanner.stopScan().catch(() => {})
-    }
+    const { camera } = await nativeMediaPermissions.requestPermissions({ permissions: ['camera'] })
+    if (camera !== 'granted') throw new PlatformError('BARCODE_SCAN_CAMERA_PERMISSION_DENIED')
+    // The WebView films and decodes the QR code itself: no native scanner, no barcode models in the app.
+    // fail-loud (#1122): a camera that cannot open or a decoder that cannot load is a real error, not a cancel.
+    const failed = (err: unknown) => { throw new PlatformError('BARCODE_SCAN_FAILED', { cause: err }) }
+    const { default: jsQR } = await import('jsqr').catch(failed)
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }).catch(failed)
 
     return new Promise<string | null>((resolve, reject) => {
       let settled = false
-      const finish = (value: string | null) => {
+      let frame = 0
+      const video = document.createElement('video')
+      const canvas = document.createElement('canvas')
+      const context = canvas.getContext('2d', { willReadFrequently: true })!
+      const settle = (done: () => void) => {
         if (settled) return
         settled = true
-        void teardown().then(() => resolve(value))
+        cancelAnimationFrame(frame)
+        for (const track of stream.getTracks()) track.stop()
+        document.body.classList.remove('barcode-scanner-active')
+        overlay.remove()
+        done()
       }
-      // fail-loud (#1122): listener-init / startScan failures (missing ML Kit model, plugin or
-      // device errors) are real errors — reject so the caller toasts, instead of silently
-      // resolving null (which the caller reads as "user cancelled"). The cancel path
-      // (buildCancelOverlay → finish(null)) is unchanged.
-      const fail = (err: unknown) => {
+      const finish = (value: string | null) => settle(() => resolve(value))
+      const fail = (err: unknown) => settle(() => reject(new PlatformError('BARCODE_SCAN_FAILED', { cause: err })))
+      const overlay = buildCancelOverlay(() => finish(null))
+      // One frame at a time, scaled to 640 px on the long side: enough for a QR code across the frame.
+      const scan = () => {
         if (settled) return
-        settled = true
-        const error = err instanceof PlatformError
-          ? err
-          : new PlatformError('BARCODE_SCAN_FAILED', { cause: err })
-        void teardown().then(() => reject(error))
+        let code: ReturnType<typeof jsQR> = null
+        if (video.videoWidth) {
+          const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight))
+          canvas.width = Math.round(video.videoWidth * scale)
+          canvas.height = Math.round(video.videoHeight * scale)
+          context.drawImage(video, 0, 0, canvas.width, canvas.height)
+          code = jsQR(context.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height, { inversionAttempts: 'dontInvert' })
+        }
+        if (code?.data) finish(code.data)
+        else frame = requestAnimationFrame(scan)
       }
-      overlay = buildCancelOverlay(() => finish(null))
+      video.className = 'gugu-scan-video'
+      video.muted = true
+      video.playsInline = true
+      video.srcObject = stream
+      overlay.prepend(video)
       document.body.classList.add('barcode-scanner-active')
       document.body.appendChild(overlay)
-      BarcodeScanner.addListener('barcodesScanned', (event) => {
-        const value = event.barcodes?.[0]?.rawValue
-        if (value) finish(value)
-      }).then(() => {
-        // If the user cancelled before init finished, don't open the camera — teardown already ran.
-        if (settled) return
-        return BarcodeScanner.startScan({ formats: [BarcodeFormat.QrCode] })
-      }).catch((err: unknown) => fail(err))
+      video.play().then(scan, fail)
     })
   },
 }

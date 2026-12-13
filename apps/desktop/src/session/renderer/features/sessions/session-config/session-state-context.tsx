@@ -3,11 +3,10 @@ import type { WorkspaceConfigState } from '@renderer/features/sessions/create-se
 import type { InitialSessionState } from '@renderer/features/sessions/session-config/initial-session-section';
 import type { LinkedIssue } from '@shared/core/linked-issue';
 
-export type SessionStateContextValue = {
+type SessionStateContextValue = {
   workspaceConfig: WorkspaceConfigState;
   initialSession: InitialSessionState;
   projectId?: string;
-  isUnborn: boolean;
   hasPR: boolean;
   linkedIssue?: LinkedIssue;
   includeIssueContextByDefault: boolean;

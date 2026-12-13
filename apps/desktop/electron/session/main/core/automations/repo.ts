@@ -1,7 +1,8 @@
 import { activitySignal } from '../activity/signals';
 import { randomUUID } from 'node:crypto';
 import { Cron } from 'croner';
-import { and, asc, desc, eq, inArray, isNotNull, isNull, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, notInArray, or, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/sqlite-core';
 import { getPlugin, isValidProviderId } from '@main/core/agents/plugin-registry';
 import { generateRandom } from '@main/core/sessions/name-generation/generateSessionName';
 import { db } from '@main/db/client';
@@ -31,7 +32,7 @@ import type {
   TriggerConfig,
 } from '@shared/core/automations/config';
 import { storedAutomationSessionConfig } from '@shared/core/automations/config';
-import { getLocalTimeZone } from '@shared/core/automations/timezone';
+import { LAUNCH_TIME_ZONE } from '@shared/core/automations/timezone';
 import {
   compareSessionSchedules,
   MISSED_RUN_CODES,
@@ -40,6 +41,8 @@ import {
 } from '@shared/core/automations/session-schedule';
 import { assertValidCronTrigger } from '@shared/core/automations/validation';
 import { assertTimeZone, MIN_ONE_TIME_LEAD_MS } from './schedule-time';
+import { parseRunError } from './utils';
+import { sessionName } from '@main/core/sessions/session-name';
 
 /**
  * The one way this module inserts or updates automation_runs rows. `write` performs the write and returns the rows it
@@ -58,7 +61,7 @@ function writeRuns(at: number, write: () => AutomationRunRow[]): AutomationRun[]
   return runs;
 }
 
-const DEFAULT_TZ = getLocalTimeZone();
+const DEFAULT_TZ = LAUNCH_TIME_ZONE;
 
 export function assertValidAutomationInput(input: {
   triggerConfig: TriggerConfig;
@@ -121,16 +124,15 @@ function mapAutomationRow(row: AutomationRow): Automation {
 }
 
 /**
- * #7221 给 agent 排的那几条补上「谁建的」:那条会话的名字(主人起的 agent 名,没有就是侧栏那个标题),
+ * #7221 给 agent 排的那几条补上「谁建的」:那条会话的名字(session-name.ts 的那一个名字),
  * `gone` 只指身份行已删除;可恢复归档单独标记。读的是这台机器自己的会话表。
  */
-async function withAgentSessions(list: Automation[]): Promise<Automation[]> {
+export async function withAgentSessions(list: Automation[]): Promise<Automation[]> {
   const ids = [...new Set(list.flatMap((automation) => (automation.agentSessionId ? [automation.agentSessionId] : [])))];
   if (ids.length === 0) return list;
   const rows = await db
     .select({
       id: sessions.id,
-      title: sessions.title,
       config: sessions.config,
       archivedAt: sessions.archivedAt,
     })
@@ -140,7 +142,7 @@ async function withAgentSessions(list: Automation[]): Promise<Automation[]> {
   return list.map((automation) => {
     if (!automation.agentSessionId) return automation;
     const row = byId.get(automation.agentSessionId);
-    const name = row ? row.config?.agentDisplayName?.trim() || row.title.trim() || null : null;
+    const name = row ? sessionName(row) : null;
     return { ...automation, agentSession: { name, gone: !row, ...(row?.archivedAt != null ? { archived: true } : {}) } };
   });
 }
@@ -162,26 +164,6 @@ function mapAutomationRows(rows: AutomationRow[]): Automation[] {
     const automation = mapAutomationRowSafely(row);
     return automation ? [automation] : [];
   });
-}
-
-function parseRunError(raw: string | null | undefined): RunError | null {
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (
-      parsed !== null &&
-      typeof parsed === 'object' &&
-      'step' in parsed &&
-      'code' in parsed &&
-      typeof (parsed as RunError).step === 'string' &&
-      typeof (parsed as RunError).code === 'string'
-    ) {
-      return parsed as RunError;
-    }
-  } catch {
-    // fall through
-  }
-  return null;
 }
 
 function parseSnapshotTriggerConfig(raw: string, runId: string): TriggerConfig {
@@ -242,18 +224,7 @@ function mapAutomationRunRow(row: AutomationRunRow, sessionId: string | null = n
   };
 }
 
-export function automationRunDeadline(
-  automation: Automation,
-  scheduledAt: number,
-  triggerKind: AutomationRunTriggerKind
-): number | null {
-  if (triggerKind === 'cron' && automation.triggerConfig) {
-    return getNextRunAt(automation.triggerConfig, scheduledAt);
-  }
-  return null;
-}
-
-export function getNextRunAt(
+function getNextRunAt(
   trigger: TriggerConfig,
   from: number | Date = new Date()
 ): number | null {
@@ -274,17 +245,7 @@ export async function listAutomations(projectId?: string): Promise<Automation[]>
         .from(automations)
         .where(and(eq(automations.projectId, projectId), isNull(automations.deletedAt)))
     : db.select().from(automations).where(isNull(automations.deletedAt));
-  const rows = await query;
-  return withAgentSessions(mapAutomationRows(rows));
-}
-
-/** Only a missing local identity is orphaned; archived tasks still have their row. */
-export async function listOrphanedAgentScheduleIds(sessionId?: string): Promise<string[]> {
-  const rows = await db.select({ id: automations.id }).from(automations)
-    .leftJoin(sessions, eq(sessions.id, automations.agentSessionId))
-    .where(and(isNull(automations.deletedAt), isNotNull(automations.agentSessionId), isNull(sessions.id),
-      sessionId === undefined ? undefined : eq(automations.agentSessionId, sessionId)));
-  return rows.map(({ id }) => id);
+  return mapAutomationRows(await query);
 }
 
 /** #7221 这条会话给自己排的(没删的),建得早的在前。 */
@@ -301,26 +262,27 @@ export async function listAgentSchedules(agentSessionId: string): Promise<Automa
  * 「最近一次」只认真跑过、或真没送到的那几种:送到了、失败了、错过了(MISSED_RUN_CODES)。人自己造成的跳过
  * (改了时间、停了、删了)不算 —— 否则改一下时间,上一次没送到的那个 ⚠ 就被一行 trigger_changed 冲掉了。
  */
+const latestRun = alias(automationRuns, 'latest_run');
 const MEANINGFUL_LAST_RUN = or(
-  inArray(automationRuns.status, ['done', 'failed']),
+  inArray(latestRun.status, ['done', 'failed']),
   and(
-    eq(automationRuns.status, 'skipped'),
-    inArray(sql`json_extract(${automationRuns.error}, '$.code')`, [...MISSED_RUN_CODES])
+    eq(latestRun.status, 'skipped'),
+    inArray(sql`json_extract(${latestRun.error}, '$.code')`, [...MISSED_RUN_CODES])
   )
 );
 
 /**
  * 这台机器上每条会话给自己排的定时里,任务页要给人看的那些(`scheduleShown`:还会回来的,与最近一次没送到的)。
- * 条目一问、各自排着的下一次一问;最近一次逐条按 (automation_id, scheduled_at) 索引倒着取一行 —— 条数是这台机器上
- * agent 排的定时(每条会话至多 50),不随运行历史长:一个每 5 分钟一次的 cron 攒了几万行也只读一行。
- * 同步读:会话列表(含离线心跳的摘要)是同步拼的,摘要里那一格从这里来。
+ * 条目一问、各自排着的下一次一问、最近一次一问:那一问里每条各按 (automation_id, scheduled_at) 索引倒着取一行,
+ * 不随运行历史长:一个每 5 分钟一次的 cron 攒了几万行也只读一行。❌ 逐条各发一问:几百条定时就是几百次主线程同步查询。
+ * 同步读:会话列表(含离线心跳的摘要)是同步拼的,摘要里那一格从这里来。`sessionIds`:只要这几条会话的(列表截了前几条时)。
  */
-export function listSessionSchedules(now = Date.now()): SessionSchedule[] {
+export function listSessionSchedules(sessionIds?: readonly string[], now = Date.now()): SessionSchedule[] {
   const list = mapAutomationRows(
     db
       .select()
       .from(automations)
-      .where(and(isNotNull(automations.agentSessionId), isNull(automations.deletedAt)))
+      .where(and(sessionIds ? inArray(automations.agentSessionId, [...sessionIds]) : isNotNull(automations.agentSessionId), isNull(automations.deletedAt)))
       .all()
   );
   if (list.length === 0) return [];
@@ -330,7 +292,7 @@ export function listSessionSchedules(now = Date.now()): SessionSchedule[] {
   for (const row of db
     .select({
       automationId: automationRuns.automationId,
-      at: sql<number>`min(${automationRuns.scheduledAt})`,
+      at: sql<number | null>`min(${automationRuns.scheduledAt})`,
     })
     .from(automationRuns)
     .where(and(inArray(automationRuns.automationId, ids), eq(automationRuns.status, 'scheduled')))
@@ -340,15 +302,31 @@ export function listSessionSchedules(now = Date.now()): SessionSchedule[] {
   }
 
   const lastRun = new Map<string, SessionSchedule['lastRun']>();
-  for (const id of ids) {
-    const [run] = db
-      .select()
-      .from(automationRuns)
-      .where(and(eq(automationRuns.automationId, id), MEANINGFUL_LAST_RUN))
-      .orderBy(desc(automationRuns.scheduledAt))
-      .limit(1)
-      .all();
-    if (!run) continue;
+  // Only the columns a last run shows: a run row also carries its config snapshots, which spill onto overflow pages.
+  for (const run of db
+    .select({
+      automationId: automationRuns.automationId,
+      status: automationRuns.status,
+      scheduledAt: automationRuns.scheduledAt,
+      startedAt: automationRuns.startedAt,
+      finishedAt: automationRuns.finishedAt,
+      error: automationRuns.error,
+    })
+    .from(automations)
+    .innerJoin(
+      automationRuns,
+      eq(
+        automationRuns.id,
+        sql`(${db
+          .select({ id: latestRun.id })
+          .from(latestRun)
+          .where(and(eq(latestRun.automationId, automations.id), MEANINGFUL_LAST_RUN))
+          .orderBy(desc(latestRun.scheduledAt))
+          .limit(1)})`
+      )
+    )
+    .where(inArray(automations.id, ids))
+    .all()) {
     lastRun.set(run.automationId, {
       status: run.status as 'done' | 'failed' | 'skipped',
       at: run.finishedAt ?? run.startedAt ?? run.scheduledAt,
@@ -378,11 +356,11 @@ export function listSessionSchedules(now = Date.now()): SessionSchedule[] {
 }
 
 export async function getAutomation(id: string): Promise<Automation | null> {
-  const [row] = await db
+  const row = (await db
     .select()
     .from(automations)
     .where(and(eq(automations.id, id), isNull(automations.deletedAt)))
-    .limit(1);
+    .limit(1)).at(0);
   const automation = row ? mapAutomationRowSafely(row) : null;
   if (!automation?.agentSessionId) return automation;
   return (await withAgentSessions([automation]))[0]!;
@@ -509,72 +487,69 @@ export async function updateAutomationSettings(
   }
 
   return db.transaction((tx) => {
-    const [existingRow] = tx
+    const existingRow = tx
       .select()
       .from(automations)
       .where(and(eq(automations.id, id), isNull(automations.deletedAt)))
       .limit(1)
-      .all();
+      .all().at(0);
     if (!existingRow) return null;
 
-    const existing = mapAutomationRow(existingRow);
-    // #7221 agent 排的那条:交代只归它自己的工具;界面上能停、能删、能改名,也能改时间(owner 10-19),别的不改。
-    if (existing.agentSessionId) {
-      const onlyTime =
-        patch.triggerConfig !== undefined &&
-        patch.agentConfig === undefined &&
-        patch.sessionConfig === undefined &&
-        patch.projectId === undefined;
-      if (!onlyTime) throw new Error('agent_schedule_not_editable');
-      assertAgentScheduleTrigger(patch.triggerConfig!);
-      const [row] = tx
-        .update(automations)
-        .set({ triggerConfig: patch.triggerConfig, updatedAt: Date.now() })
-        .where(eq(automations.id, id))
-        .returning()
-        .all();
-      return row ? mapAutomationRow(row) : null;
-    }
-    const finalTriggerConfig = patch.triggerConfig ?? existing.triggerConfig;
-    const finalSessionConfig = patch.agentConfig ?? existing.agentConfig;
-    const finalProjectId = patch.projectId !== undefined ? patch.projectId : existing.projectId;
-
-    if (finalTriggerConfig && finalSessionConfig) {
-      assertValidAutomationInput({
-        triggerConfig: finalTriggerConfig,
-        agentConfig: finalSessionConfig,
-      });
-    }
-    if (existing.enabled && finalProjectId == null) throw new Error('no_project_attached');
-
-    const values: Partial<typeof automations.$inferInsert> = { updatedAt: Date.now() };
-    if (patch.projectId !== undefined) values.projectId = patch.projectId;
-    if (patch.triggerConfig !== undefined) {
-      values.triggerConfig = patch.triggerConfig;
-    }
-    if (patch.agentConfig !== undefined) {
-      values.agentConfig = patch.agentConfig;
-    }
-    if (patch.sessionConfig !== undefined) {
-      values.sessionConfig = patch.sessionConfig ?? null;
-    }
-
-    const [row] = tx
+    const values = automationSettingsValues(mapAutomationRow(existingRow), patch);
+    const row = tx
       .update(automations)
       .set(values)
       .where(eq(automations.id, id))
       .returning()
-      .all();
+      .all().at(0);
     return row ? mapAutomationRow(row) : null;
   });
 }
 
+function automationSettingsValues(existing: Automation, patch: UpdateAutomationSettingsPatch) {
+  // #7221 The settings surface only edits the trigger on an agent's own schedule.
+  // #7221 The 10-19 owner decision permits changing the trigger time from settings. Only the agent's tools change what its schedule asks it to do.
+  if (existing.agentSessionId) {
+    const { triggerConfig, agentConfig, sessionConfig, projectId } = patch;
+    if (triggerConfig === undefined || agentConfig !== undefined || sessionConfig !== undefined || projectId !== undefined) {
+      throw new Error('agent_schedule_not_editable');
+    }
+    assertAgentScheduleTrigger(triggerConfig);
+    return { triggerConfig, updatedAt: Date.now() };
+  }
+
+  const finalTriggerConfig = patch.triggerConfig ?? existing.triggerConfig;
+  const finalSessionConfig = patch.agentConfig ?? existing.agentConfig;
+  const finalProjectId = patch.projectId !== undefined ? patch.projectId : existing.projectId;
+
+  if (finalTriggerConfig && finalSessionConfig) {
+    assertValidAutomationInput({
+      triggerConfig: finalTriggerConfig,
+      agentConfig: finalSessionConfig,
+    });
+  }
+  if (existing.enabled && finalProjectId == null) throw new Error('no_project_attached');
+
+  const values: Partial<typeof automations.$inferInsert> = { updatedAt: Date.now() };
+  if (patch.projectId !== undefined) values.projectId = patch.projectId;
+  if (patch.triggerConfig !== undefined) {
+    values.triggerConfig = patch.triggerConfig;
+  }
+  if (patch.agentConfig !== undefined) {
+    values.agentConfig = patch.agentConfig;
+  }
+  if (patch.sessionConfig !== undefined) {
+    values.sessionConfig = patch.sessionConfig ?? null;
+  }
+  return values;
+}
+
 export async function renameAutomation(id: string, name: string): Promise<Automation | null> {
-  const [row] = await db
+  const row = (await db
     .update(automations)
     .set({ name: name.trim(), updatedAt: Date.now() })
     .where(and(eq(automations.id, id), isNull(automations.deletedAt)))
-    .returning();
+    .returning()).at(0);
   return row ? mapAutomationRow(row) : null;
 }
 
@@ -600,11 +575,11 @@ export async function setAutomationEnabled(
   if (existing.projectId == null && !existing.agentSessionId && enabled) {
     throw new Error('no_project_attached');
   }
-  const [row] = await db
+  const row = (await db
     .update(automations)
     .set({ enabled: enabled ? 1 : 0, updatedAt: Date.now() })
     .where(eq(automations.id, id))
-    .returning();
+    .returning()).at(0);
   return row ? mapAutomationRow(row) : null;
 }
 
@@ -628,7 +603,7 @@ export async function closeSpentOneTimeAutomation(
   const automation = await getAutomation(automationId);
   const at = automation?.triggerConfig?.at;
   if (!automation?.enabled || at == null || at > now) return false;
-  const [unfinished] = await db
+  const unfinished = (await db
     .select({ id: automationRuns.id })
     .from(automationRuns)
     .where(
@@ -637,7 +612,7 @@ export async function closeSpentOneTimeAutomation(
         inArray(automationRuns.status, UNFINISHED_RUN_STATUSES)
       )
     )
-    .limit(1);
+    .limit(1)).at(0);
   if (unfinished) return false;
   await db
     .update(automations)
@@ -688,7 +663,7 @@ export async function nextScheduledRunAt(now = Date.now()): Promise<number | nul
         isNull(automations.deletedAt)
       )
     );
-  return row?.at ?? null;
+  return row.at;
 }
 
 export async function markDueCronRunsQueued(
@@ -728,7 +703,7 @@ export async function markDueCronRunsQueued(
   });
 }
 
-export async function enabledAutomationsWithoutQueuedRun(): Promise<Automation[]> {
+export async function enabledAutomationsWithoutQueuedRun(now: number, automationId?: string): Promise<Automation[]> {
   const rows = await db
     .select({ automation: automations })
     .from(automations)
@@ -737,11 +712,14 @@ export async function enabledAutomationsWithoutQueuedRun(): Promise<Automation[]
       and(
         eq(automationRuns.automationId, automations.id),
         inArray(automationRuns.status, ['scheduled', 'queued']),
-        eq(automationRuns.triggerKind, 'cron')
+        eq(automationRuns.triggerKind, 'cron'),
+        // Expired queued runs skip the worker that would schedule the next occurrence.
+        or(eq(automationRuns.status, 'scheduled'), isNull(automationRuns.deadlineAt), gt(automationRuns.deadlineAt, now))
       )
     )
     .where(
       and(
+        automationId === undefined ? undefined : eq(automations.id, automationId),
         eq(automations.enabled, 1),
         hasProjectOrAgent,
         isNull(automations.deletedAt),
@@ -768,7 +746,7 @@ export async function scheduleAutomationRun(input: {
   const triggerSnap = JSON.stringify(input.triggerConfigSnapshot);
   const convSnap = JSON.stringify(input.agentConfigSnapshot);
   const sessionSnap = input.sessionConfigSnapshot ? JSON.stringify(input.sessionConfigSnapshot) : null;
-  const [run] = writeRuns(Date.now(), () => db.all<AutomationRunRow>(sql`
+  return writeRuns(Date.now(), () => db.all<AutomationRunRow>(sql`
     INSERT INTO automation_runs (
       id, automation_id, scheduled_at, deadline_at, status, trigger_kind,
       trigger_config_snapshot, agent_config_snapshot, session_config_snapshot,
@@ -803,11 +781,10 @@ export async function scheduleAutomationRun(input: {
       trigger_config_snapshot AS triggerConfigSnapshot,
       agent_config_snapshot AS agentConfigSnapshot,
       session_config_snapshot AS sessionConfigSnapshot
-  `));
-  return run ?? null;
+  `)).at(0) ?? null;
 }
 
-export async function listQueuedRuns(limit = 100, blockedSessions: readonly string[] = [], attemptedRuns: readonly string[] = []): Promise<
+export async function listQueuedRuns(limit = 100, attemptedRuns: readonly string[] = []): Promise<
   Array<{
     run: AutomationRun;
     automation: Automation;
@@ -822,7 +799,6 @@ export async function listQueuedRuns(limit = 100, blockedSessions: readonly stri
         eq(automationRuns.status, 'queued'),
         attemptedRuns.length ? notInArray(automationRuns.id,[...attemptedRuns]) : undefined,
         eq(automations.enabled, 1),
-        blockedSessions.length ? or(isNull(automations.agentSessionId),notInArray(automations.agentSessionId,[...blockedSessions])) : undefined,
         isNull(automations.deletedAt)
       )
     )
@@ -840,7 +816,7 @@ export async function startCreatingSession(
   id: string,
   now = Date.now()
 ): Promise<AutomationRun | null> {
-  const [run] = writeRuns(now, () => db.all<AutomationRunRow>(sql`
+  return writeRuns(now, () => db.all<AutomationRunRow>(sql`
     UPDATE automation_runs
     SET status = 'creating_session', started_at = COALESCE(started_at, ${now})
     WHERE id = ${id}
@@ -860,11 +836,10 @@ export async function startCreatingSession(
       trigger_config_snapshot AS triggerConfigSnapshot,
       agent_config_snapshot AS agentConfigSnapshot,
       session_config_snapshot AS sessionConfigSnapshot
-  `));
-  return run ?? null;
+  `)).at(0) ?? null;
 }
 
-export type AutomationRunCleanupTarget = {
+type AutomationRunCleanupTarget = {
   runId: string;
   status: AutomationRunStatus;
   sessionId: string | null;
@@ -954,53 +929,52 @@ export async function updateRun(
     ...rest,
     ...(error !== undefined ? { error: error ? JSON.stringify(error) : null } : {}),
   };
-  const [run] = writeRuns(Date.now(), () => db
+  return writeRuns(Date.now(), () => db
     .update(automationRuns)
     .set(dbValues)
     .where(eq(automationRuns.id, id))
     .returning()
-    .all());
-  return run ?? null;
+    .all()).at(0) ?? null;
 }
 
-export async function findRunsStuckInCreatingSession(): Promise<Array<{ id: string }>> {
+export async function findRunsStuckInCreatingSession(): Promise<Array<{ id: string; agentSessionId: string | null }>> {
+  const rows = await db
+    .select({ id: automationRuns.id, agentSessionId: automations.agentSessionId })
+    .from(automationRuns)
+    .leftJoin(sessions, eq(sessions.automationRunId, automationRuns.id))
+    .leftJoin(automations, eq(automations.id, automationRuns.automationId))
+    .where(and(
+      eq(automationRuns.status, 'creating_session'),
+      // Recovery can fail a committed creation, but must not requeue a linked agent delivery.
+      or(isNull(sessions.id), isNull(automations.agentSessionId))
+    ));
+  return rows;
+}
+
+async function findRunsWithSession(status: 'launching_session' | 'starting_agent') {
   const rows = await db
     .select({ id: automationRuns.id, sessionId: sessions.id })
     .from(automationRuns)
     .leftJoin(sessions, eq(sessions.automationRunId, automationRuns.id))
-    .where(and(eq(automationRuns.status, 'creating_session'), isNull(sessions.id)));
-  return rows.map((r) => ({ id: r.id }));
-}
-
-export async function findRunsStuckInLaunchingSession(): Promise<
-  Array<{ id: string; sessionId: string }>
-> {
-  const rows = await db
-    .select({ id: automationRuns.id, sessionId: sessions.id })
-    .from(automationRuns)
-    .leftJoin(sessions, eq(sessions.automationRunId, automationRuns.id))
-    .where(eq(automationRuns.status, 'launching_session'));
+    .where(eq(automationRuns.status, status));
   return rows.filter((r): r is { id: string; sessionId: string } => r.sessionId !== null);
 }
 
-export async function findRunsStuckInStartingAgent(): Promise<
-  Array<{ id: string; sessionId: string }>
-> {
-  const rows = await db
-    .select({ id: automationRuns.id, sessionId: sessions.id })
-    .from(automationRuns)
-    .leftJoin(sessions, eq(sessions.automationRunId, automationRuns.id))
-    .where(eq(automationRuns.status, 'starting_agent'));
-  return rows.filter((r): r is { id: string; sessionId: string } => r.sessionId !== null);
+export function findRunsStuckInLaunchingSession() {
+  return findRunsWithSession('launching_session');
+}
+
+export function findRunsStuckInStartingAgent() {
+  return findRunsWithSession('starting_agent');
 }
 
 export async function getRun(id: string): Promise<AutomationRun | null> {
-  const [row] = await db
+  const row = (await db
     .select({ run: automationRuns, sessionId: sessions.id })
     .from(automationRuns)
     .leftJoin(sessions, eq(sessions.automationRunId, automationRuns.id))
     .where(eq(automationRuns.id, id))
-    .limit(1);
+    .limit(1)).at(0);
   return row ? mapAutomationRunRow(row.run, row.sessionId) : null;
 }
 

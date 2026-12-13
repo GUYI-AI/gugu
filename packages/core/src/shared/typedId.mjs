@@ -2,15 +2,19 @@
 //
 // 存储层照旧裸 UUID（identity.users.id 是 Supabase Auth 发的，人和 agent 同表同列，存储层加不了前缀）。
 // 越过 MCP 工具边界、进入 agent 提示词或界面的 id 一律带类型：`session:<uuid>` /
-// `msg:<uuid>` / `agent:<uuid>` / `user:<uuid>` / `chat:<uuid>` / `project:<uuid>`。三串裸 UUID 印在一起谁也
-// 认不出哪个是哪个；带了类型，传错 id 当场报错（"expected a session: id but got a project: id"），
+// `msg:<uuid>` / `agent:<uuid>` / `user:<uuid>` / `chat:<uuid>`。三串裸 UUID 印在一起谁也
+// 认不出哪个是哪个；带了类型，传错 id 当场报错（"expected a session: id but got a chat: id"），
 // 而不是静默 not found。编解码只在这里做一次，双向强制。历史会话文本里仍是旧格式（裸 UUID）：
 // 解码器对旧格式报错并指明正确形态，agent 拿工具最新返回的值即可。
 
-/** @typedef {'session' | 'project' | 'msg' | 'agent' | 'user' | 'chat' | 'gugu' | 'extension' | 'device' | 'schedule' | 'post' | 'reply'} TypedIdKind */
+/** @typedef {'session' | 'msg' | 'agent' | 'user' | 'chat' | 'gugu' | 'extension' | 'device' | 'schedule' | 'post' | 'reply'} TypedIdKind */
 
 /** @type {readonly TypedIdKind[]} */
-export const TYPED_ID_KINDS = Object.freeze(['session', 'project', 'msg', 'agent', 'user', 'chat', 'gugu', 'extension', 'device', 'schedule', 'post', 'reply'])
+export const TYPED_ID_KINDS = Object.freeze(['session', 'msg', 'agent', 'user', 'chat', 'gugu', 'extension', 'device', 'schedule', 'post', 'reply'])
+
+// Kinds no tool writes any more, whose ids stay in stored text (old envelopes, links): still read as typed ids of another
+// kind, never as a bare id, and never wrapped again.
+const RETIRED_KINDS = Object.freeze(['project'])
 
 /**
  * A storage id is opaque text: a message the host writes itself can carry a structured key
@@ -26,7 +30,7 @@ export function encodeTypedId(kind, raw) {
   if (typeof raw !== 'string' || raw.length === 0) {
     throw new Error(`cannot encode an empty ${kind} id`)
   }
-  if ([...TYPED_ID_KINDS, 'aid'].some((typed) => raw.startsWith(`${typed}:`))) {
+  if ([...TYPED_ID_KINDS, ...RETIRED_KINDS, 'aid'].some((typed) => raw.startsWith(`${typed}:`))) {
     throw new Error(`refusing to double-encode "${raw}" as a ${kind}: id`)
   }
   return `${kind}:${raw}`
@@ -77,7 +81,7 @@ export function readTypedIdLenient(kind, value) {
   const separator = trimmed.indexOf(':')
   if (separator === -1) return trimmed
   const prefix = trimmed.slice(0, separator)
-  if (!TYPED_ID_KINDS.includes(/** @type {TypedIdKind} */ (prefix))) return trimmed
+  if (!TYPED_ID_KINDS.includes(/** @type {TypedIdKind} */ (prefix)) && !RETIRED_KINDS.includes(prefix)) return trimmed
   if (prefix !== kind) return null
   const raw = trimmed.slice(separator + 1)
   return raw.length > 0 ? raw : null
@@ -100,10 +104,10 @@ export function readTypedIdLenient(kind, value) {
  * @returns {IdentityAddress}
  */
 export function decodeIdentityAddress(value, field) {
-  // `aid:` 是产品面的写法 —— 分享浮层那一栏原文就叫 **Agent ID**,前缀跟界面上的词对上
-  // (owner 2026-09-16 拍板)。`user:` 是它的旧拼法,继续收:线上已经有带 `user:` 的会话记录与
-  // 排队中的消息,改名不能让它们当场失效(❌ 只改新的、留旧的自生自灭)。两种解出同一个东西。
-  const forms = 'aid:<Agent ID> or gugu:<咕咕号>'
+  // `user:` 是信封(from_id、participant_id)与 message_members 写出来的那一种,agent 照抄就能用;`aid:` 是分享浮层
+  // 「Agent ID」那一栏的写法(owner 2026-09-16)。两种解出同一个东西,报错里写信封那一种(2026-11-27:信封里出现的写法,
+  // 在所有工具入参里原样能用)。
+  const forms = 'user:<id> as an envelope\'s from_id gives it, or gugu:<number>'
   if (typeof value !== 'string' || value.trim().length === 0) {
     throw new Error(`${field}: expected an identity address (${forms}), got ${JSON.stringify(value)}`)
   }
@@ -111,18 +115,18 @@ export function decodeIdentityAddress(value, field) {
   const separator = trimmed.indexOf(':')
   if (separator === -1) {
     throw new Error(
-      `${field}: expected an identity address (${forms}), got the bare value "${trimmed}" — pass the Agent ID with its aid: prefix exactly as a tool returned it, or gugu:<number> for a 咕咕号`,
+      `${field}: expected an identity address (${forms}), got the bare value "${trimmed}" — pass it with its user: prefix exactly as an envelope or a tool gave it, or gugu:<number> for a gugu number`,
     )
   }
   const prefix = trimmed.slice(0, separator)
   const raw = trimmed.slice(separator + 1)
   if (prefix === 'aid' || prefix === 'user') {
-    if (raw.length === 0) throw new Error(`${field}: ${prefix}: has no Agent ID after the prefix ("${trimmed}")`)
+    if (raw.length === 0) throw new Error(`${field}: ${prefix}: has no id after the prefix ("${trimmed}")`)
     return { kind: 'user', id: raw }
   }
   if (prefix === 'gugu') {
     if (!/^[1-9][0-9]{0,8}$/.test(raw)) {
-      throw new Error(`${field}: gugu:<咕咕号> needs a positive integer 咕咕号 (1-9 digits), got "${trimmed}"`)
+      throw new Error(`${field}: gugu:<number> needs a positive integer (1-9 digits), got "${trimmed}"`)
     }
     return { kind: 'gugu', number: Number(raw) }
   }

@@ -1,6 +1,19 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { notifyManager as readModelNotify } from '@tanstack/react-query'
+import { followRendererSession, queryClient } from '../../../../apps/desktop/src/lib/replica'
 import { clickElement, createNode, createReactHarness, typeInto, waitForCondition } from '../../../support/testHarness'
+
+vi.mock('../../../../apps/desktop/src/components/sessionpage/SessionSettingsSection', () => ({
+  SessionSettingsSection: () => createNode('div', { 'data-testid': 'settings-auxiliary-models' }),
+}))
+
+vi.mock('@renderer/lib/stores/use-agents', () => ({ useAgents: () => ({ data: [] }) }))
+vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
+  getAgentConfigRuntimeClient: async () => ({
+    listCustomModels: async () => ({ success: true, data: [] }),
+  }),
+}))
 
 // #7056 设置「模型」页 = Cursor 的 Settings › Models:列出咕咕提供的全部模型,开关决定哪些出现在模型下拉里;
 // 要会员的那些另成一组、不给开关,一处「升级解锁」去网页面板。
@@ -16,22 +29,20 @@ vi.mock('../../../../apps/desktop/src/lib/agentModelSelection', async () => {
     setPlatformModelHidden: (...args: unknown[]) => setPlatformModelHidden(...args),
   }
 })
-const openBillingPage = vi.fn()
-vi.mock('../../../../apps/desktop/src/lib/appLinks', async () => {
-  const actual = await vi.importActual<typeof import('../../../../apps/desktop/src/lib/appLinks')>(
-    '../../../../apps/desktop/src/lib/appLinks',
-  )
-  return { ...actual, openBillingPage: () => openBillingPage() }
-})
+const openDashboard = vi.fn()
+vi.mock('../../../../apps/desktop/src/lib/session/openDashboard', () => ({ openDashboard: (...args: unknown[]) => openDashboard(...args) }))
 
 import { ModelSection } from '../../../../apps/desktop/src/components/settings/ModelSection'
+// Modules here read the store through app-state-ref, which app-state binds when it loads; this test loaded app-state
+// only through remote-hosts-store, so load it here as before.
+import '@renderer/lib/stores/app-state'
 
 const model = (id: string, displayName: string, extra: Partial<{ requiresMembership: boolean; hidden: boolean; enabled: boolean }> = {}) => ({
   id, displayName, protocols: ['anthropic-messages'], enabled: true, requiresMembership: false, hidden: false, ...extra,
 })
 
 let harness: ReturnType<typeof createReactHarness>
-beforeEach(() => {
+beforeEach(() => { readModelNotify.setScheduler((callback) => { callback() }); queryClient.clear(); followRendererSession('SIGNED_IN', 'user-1');
   harness = createReactHarness()
   fetchPlatformModelCatalog.mockReset().mockResolvedValue([
     model('glm-5.3-flash', 'GLM 5.3 Flash'),
@@ -40,34 +51,55 @@ beforeEach(() => {
     model('retired', 'Retired', { enabled: false }),
   ])
   setPlatformModelHidden.mockReset().mockResolvedValue(undefined)
-  openBillingPage.mockReset()
+  openDashboard.mockReset()
 })
 afterEach(() => { harness.cleanup() })
 
 const switchOf = (modelId: string) =>
-  harness.container.querySelector<HTMLElement>(`[data-model-id="${modelId}"] [role="switch"]`)
-const loaded = () => waitForCondition(() => switchOf('glm-5.3-flash') !== null, 'model rows did not load')
+  document.querySelector<HTMLElement>(`[data-model-id="${modelId}"] [role="switch"]`)
+const loaded = async () => {
+  const manage = harness.container.querySelector<HTMLElement>('[data-testid="settings-model-provided-manage"]')!
+  await clickElement(manage)
+  await waitForCondition(() => switchOf('glm-5.3-flash') !== null, 'model rows did not load')
+}
 
 describe('设置「模型」页', () => {
+  it('opens the platform catalog dialog from its provider row in Your Models', async () => {
+    await harness.render(createNode(ModelSection))
+    expect(harness.container.querySelector('[data-testid="settings-auxiliary-models"]')).not.toBeNull()
+    const custom = harness.container.querySelector('[data-testid="settings-custom-models"]')!
+    expect(custom.querySelector('[data-testid="settings-model-provided-manage"]')).not.toBeNull()
+    expect(document.querySelector('[data-testid="settings-model-search"]')).toBeNull()
+    expect(switchOf('glm-5.3-flash')).toBeNull()
+    await loaded()
+    expect(switchOf('glm-5.3-flash')).not.toBeNull()
+  })
+  it('opens billing from the members-only part of the Gugu model list', async () => {
+    await harness.render(createNode(ModelSection))
+    await loaded()
+    const findUpgrade = () => document.querySelector<HTMLElement>('[data-testid="settings-model-provided-upgrade"]')
+    await waitForCondition(() => !!findUpgrade(), 'upgrade button did not appear')
+    await clickElement(findUpgrade()!)
+    expect(openDashboard).toHaveBeenCalledTimes(1)
+    expect(openDashboard).toHaveBeenCalledWith()
+  })
   it('lists usable models with switches reflecting what he hid, and members-only ones apart without switches', async () => {
     await harness.render(createNode(ModelSection))
     await loaded()
 
-    const usable = harness.container.querySelector('[data-testid="settings-model-usable"]')!
+    const usable = document.querySelector('[data-testid="settings-model-usable"]')!
     expect(usable.textContent).toContain('GLM 5.3 Flash')
     expect(usable.textContent).toContain('Grok 4.5')
     expect(usable.textContent).not.toContain('Claude Opus 5.5')
     // 下架的(enabled=false)哪一组都不列。
-    expect(harness.container.textContent).not.toContain('Retired')
+    expect(document.body.textContent).not.toContain('Retired')
     expect(switchOf('glm-5.3-flash')!.getAttribute('aria-checked')).toBe('true')
     expect(switchOf('grok-4.5')!.getAttribute('aria-checked')).toBe('false')
 
-    const locked = harness.container.querySelector('[data-testid="settings-model-locked"]')!
+    const locked = document.querySelector('[data-testid="settings-model-locked"]')!
     expect(locked.textContent).toContain('Claude Opus 5.5')
     expect(switchOf('claude-opus-5-5')).toBeNull()
-    const upgrade = [...locked.querySelectorAll('button')].find((button) => button.textContent === '升级解锁')!
-    await clickElement(upgrade)
-    expect(openBillingPage).toHaveBeenCalledTimes(1)
+    expect(locked.querySelector('[data-testid="settings-model-provided-upgrade"]')!.textContent).toBe('升级解锁更多模型')
   })
 
   it('saves a switch flip as hidden / shown', async () => {
@@ -89,27 +121,27 @@ describe('设置「模型」页', () => {
 
     await clickElement(switchOf('glm-5.3-flash')!)
     await waitForCondition(() => switchOf('glm-5.3-flash')!.getAttribute('aria-checked') === 'true', 'switch did not flip back')
-    expect(harness.container.textContent).toContain('boom')
+    expect(document.body.textContent).toContain('boom')
   })
 
   it('filters both groups by the search box', async () => {
     await harness.render(createNode(ModelSection))
     await loaded()
-    const search = harness.container.querySelector<HTMLInputElement>('[data-testid="settings-model-search"]')!
+    const search = document.querySelector<HTMLInputElement>('[data-testid="settings-model-search"]')!
     await typeInto(search, 'grok')
     await waitForCondition(() => switchOf('glm-5.3-flash') === null, 'search did not filter')
     expect(switchOf('grok-4.5')).not.toBeNull()
-    expect(harness.container.querySelector('[data-testid="settings-model-locked"]')).toBeNull()
+    expect(document.querySelector('[data-testid="settings-model-locked"]')).toBeNull()
 
     await typeInto(search, 'nothing-like-this')
-    await waitForCondition(() => harness.container.textContent?.includes('没有匹配的模型') === true, 'no-match note missing')
+    await waitForCondition(() => document.body.textContent?.includes('没有匹配的模型') === true, 'no-match note missing')
   })
 
   it('has no members-only group for a member', async () => {
     fetchPlatformModelCatalog.mockResolvedValue([model('glm-5.3-flash', 'GLM 5.3 Flash'), model('claude-opus-5-5', 'Claude Opus 5.5')])
     await harness.render(createNode(ModelSection))
     await loaded()
-    expect(harness.container.querySelector('[data-testid="settings-model-locked"]')).toBeNull()
+    expect(document.querySelector('[data-testid="settings-model-locked"]')).toBeNull()
     expect(switchOf('claude-opus-5-5')).not.toBeNull()
   })
 })

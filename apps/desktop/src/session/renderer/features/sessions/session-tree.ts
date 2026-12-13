@@ -67,7 +67,7 @@ export function familiesByRoot<T extends SessionTreeItem, K>(
 }
 
 /** 一格里先露出来的闲置家族数;多的收进「展开显示」。 */
-export const IDLE_VISIBLE_CAP = 5;
+const IDLE_VISIBLE_CAP = 5;
 
 /**
  * 「展开显示」的折法(桌面项目行、桌面「任务」分区、手机项目分区共用):单位是家族(根),❌ 摊平后的行 ——
@@ -102,39 +102,4 @@ export function pinnedSubtreeRoots<T extends SessionTreeItem & { isPinned?: bool
   return roots.flatMap((node) =>
     node.item.isPinned === true ? [node] : pinnedSubtreeRoots(node.children)
   );
-}
-
-export type FlattenedSessionTree<T extends SessionTreeItem> = {
-  item: T;
-  depth: number;
-  hasChildren: boolean;
-};
-
-export function flattenSessionTree<T extends SessionTreeItem>(
-  roots: readonly SessionTreeNode<T>[],
-  expanded: ReadonlySet<string>
-): FlattenedSessionTree<T>[] {
-  const rows: FlattenedSessionTree<T>[] = [];
-  const visit = (node: SessionTreeNode<T>, depth: number) => {
-    rows.push({ item: node.item, depth, hasChildren: node.children.length > 0 });
-    if (!expanded.has(node.item.id)) return;
-    for (const child of node.children) visit(child, depth + 1);
-  };
-  for (const root of roots) visit(root, 0);
-  return rows;
-}
-
-/** Keep ancestors needed to navigate to a matching descendant. */
-export function filterSessionTree<T extends SessionTreeItem>(
-  roots: readonly SessionTreeNode<T>[],
-  matches: (item: T) => boolean
-): SessionTreeNode<T>[] {
-  const filter = (node: SessionTreeNode<T>): SessionTreeNode<T> | null => {
-    const children = node.children
-      .map(filter)
-      .filter((child): child is SessionTreeNode<T> => child !== null);
-    if (!matches(node.item) && children.length === 0) return null;
-    return { item: node.item, children };
-  };
-  return roots.map(filter).filter((root): root is SessionTreeNode<T> => root !== null);
 }

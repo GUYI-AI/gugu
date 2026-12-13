@@ -3,6 +3,8 @@
 // 导入的不是一份历史副本 —— conversation 绑定 provider 自己的 session id，
 // 下次启动直接 resume 原会话，上下文是 provider 那边的原件。
 
+import type { BirthGroup } from '@shared/core/sessions/create-session';
+
 /**
  * 本机可导入的 agent 引擎。值与 gugu core 的 `TRANSCRIPT_SOURCE_IDS` 一一对应
  * （packages/core/src/shared/types/transcripts.ts）。
@@ -74,13 +76,15 @@ export type PreviewLocalSessionParams = {
   engine: LocalSessionEngine;
 };
 
-/** 导入前的确认信息：真读了文件，条数与内容都是原件里的。 */
+/** 导入前的确认信息：首尾内容来自原件，未完整读取时总条数未知。 */
 export type LocalSessionPreview = {
   providerSessionId: string;
   title: string;
   cwd: string | null;
-  /** 真实对话轮次数（工具调用/思考不计）。 */
-  turnCount: number;
+  /** Only a completely read bounded source has an exact count; never count a large history for a preview. */
+  turnCount: number | null;
+  incomplete?: boolean;
+  oversizedTail?: boolean;
   /** 开头几轮，用来确认「是这条会话」。 */
   head: LocalSessionTurn[];
   /** 最后几轮，用来确认「聊到哪了」。 */
@@ -99,6 +103,8 @@ export type ImportLocalSessionParams = {
    * provider 会话 id(claude-agent-acp 与 codex-acp 都声明了 loadSession),历史照样接上。
    */
   sessionView?: 'code' | 'general';
+  /** The group the imported agent joins (the person's pick before importing), as a new agent born in a group. */
+  birthGroup?: BirthGroup;
 };
 
 export type ImportLocalSessionResult = {

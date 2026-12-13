@@ -9,6 +9,7 @@
 // / view-state 都用它),同一个 SQLite 文件、同一次备份,不需要迁移。
 
 import { KV } from '@main/db/kv';
+import { forgetReportedSessionModel } from './session-reported-model';
 import { getPlatformModelCatalogResolver } from '@main/core/agents/platform-model-catalog-hook';
 
 /** composer 的选择:平台模型 = {modelId};harness 自家模型 = null。 */
@@ -74,8 +75,24 @@ export async function sessionPlatformModel(
   return record ? record.platformModel : undefined;
 }
 
+/**
+ * A derived session (a fork, a spawned child, an extension task, a fork the engine opened itself)
+ * runs on its source's model decision. A source with no record passes the fallback on: nothing is written.
+ */
+export async function inheritSessionPlatformModel(sessionId: string, sourceSessionId: string): Promise<void> {
+  const inherited = await sessionPlatformModel(sourceSessionId);
+  if (inherited !== undefined) await recordSessionPlatformModel(sessionId, inherited);
+}
+
+/** Selected-page model decisions, in one KV query; a missing key stays distinct from explicit harness/null. */
+export async function sessionPlatformModels(sessionIds: readonly string[]): Promise<Map<string, SessionPlatformModel | undefined>> {
+  const records = await platformModelKV.getMany(sessionIds);
+  return new Map(sessionIds.map(id => [id, records.get(id)?.platformModel]));
+}
+
 /** 会话没了就把记录一起收掉(会话 id 不复用,留着只是垃圾)。 */
 export async function forgetSessionPlatformModel(sessionId: string): Promise<void> {
+  await forgetReportedSessionModel(sessionId);
   await platformModelKV.del(sessionId);
 }
 

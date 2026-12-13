@@ -7,14 +7,14 @@ import { isExpandableFileNode, type FileNode, type NodeId } from '../models/tree
 import type { Tombstone } from '../node-id';
 import type { FileTreeStore } from '../tree-store';
 
-export type FileTreeWatchClassifierOptions = {
+type FileTreeWatchClassifierOptions = {
   pathPolicy: RootPathPolicy;
   directoryReader: TreeDirectoryReader;
   store: FileTreeStore;
   isScopeLoaded: (scope: NodeId | null) => boolean;
 };
 
-export type FileTreeWatchClassification = {
+type FileTreeWatchClassification = {
   ops: Array<KeyedOp<NodeId, FileNode>>;
   unloadedScopes: NodeId[];
 };

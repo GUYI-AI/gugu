@@ -1,9 +1,16 @@
 import { useGroupDisplayName } from '../hooks/useGroupDisplayName'
-import { GroupInvitationsPanel } from './contacts/GroupInvitationsPanel'
+import { GroupInvitationRow, GroupInvitationsPanel } from './contacts/GroupInvitationsPanel'
+import { ContactsPageFrame, ContactsPanelHeader } from './contacts/ContactsPageFrame'
+import { Illustration } from './ui/Illustration'
+import { PaneEmptyState } from './ui/PaneEmptyState'
 import { messageForUser } from '../lib/userFacingError'
 import { Button } from './ui/Button'
+import { DetailFooter, RequestRow } from './requests/RequestRow'
+import { SectionLabel } from './ui/SectionLabel'
 import { useEffect, useMemo, useState } from 'react'
-import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
+import type { CSSProperties } from 'react'
+import { decidedRequests } from '../lib/contactsReplicas'
+import { useReplica } from '../lib/replica'
 import { useContactsStore } from '../store/contactsContext'
 import { resolveOrLoud } from '@gugu/core/shared/resolveOrLoud'
 import type { ContactGroupChat } from '@gugu/core/shared/types/contacts'
@@ -11,7 +18,6 @@ import { Avatar } from './Avatar'
 import { AUTOMATION_TEST_IDS } from '../lib/automationDom'
 import { SegmentedTabs } from './ui/SegmentedTabs'
 import { useTranslation } from 'react-i18next'
-import { cn } from '@/lib/cn'
 import { useChatStore } from '../store/chatContext'
 import { chatService } from '../lib/chat'
 import { rendererLogger } from '../lib/log'
@@ -19,6 +25,7 @@ import type { ManagedGroupJoinRequest } from '../lib/groupJoinRequests'
 import { awaitsMe, friendRequestStatusKey, type FriendRequestEntry } from '../lib/requestHistory'
 import { RequestDetailSheet } from './requests/RequestDetailSheet'
 import { useBackLayer } from './ui/sheetStack'
+import { AwaitingNetwork } from '@/components/connection/LinkDown'
 
 const joinRequestLog = rendererLogger('contacts/group-join-requests')
 
@@ -28,119 +35,14 @@ const joinRequestLog = rendererLogger('contacts/group-join-requests')
 // border-color 只在 active/inactive 各给一次(base 不带)——同元素上两个 border-color utility 会被 Tailwind
 // 生成序裁决、className 顺序不作数(#2103 真机审:base 的 border-transparent 曾盖掉 active 的 accent 下划线)。
 const requestTabsClass = 'nfp-reqtabs mx-3.5 mb-3'
-const requestHeadClass = 'nfp-head window-drag-region flex shrink-0 items-center gap-[9px] px-4 pb-3 pt-4 text-[length:var(--font-title)] font-semibold [-webkit-app-region:no-drag]'
-// @@@1944 该按钮只在移动端渲染（onBack-gated）且是页面唯一出口 → 按 #1787 触控规范:
-// ≥44px 触控目标（size-11）+ .gg-pressable 按压反馈（hover 在触屏无效）；负 margin 保持头部视觉密度。
-const requestBackButtonClass = 'nfp-back-btn gg-pressable -my-2.5 -ml-2.5 inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-control)] border-none bg-transparent p-0 text-[var(--text-primary)]'
-const requestBodyClass = 'nfp-reqbody flex-1 overflow-y-auto px-3 py-0.5'
-const requestRowClass = 'nfp-reqrow gg-row flex cursor-pointer items-center gap-2.5 rounded-[var(--radius-control)] px-1.5 py-[9px]'
-const requestMetaClass = 'nfp-meta min-w-0 flex-1'
-const requestNameClass = 'nfp-name overflow-hidden text-ellipsis whitespace-nowrap text-sm font-medium text-[var(--text-primary)]'
-const requestSubClass = 'nfp-sub mt-px overflow-hidden text-ellipsis whitespace-nowrap text-xs text-[var(--text-secondary)]'
-const requestActionsClass = 'nfp-reqacts flex shrink-0 gap-1.5'
-const requestStatusClass = 'nfp-status shrink-0 text-[length:var(--font-body)] text-[var(--text-tertiary)]'
-const requestButtonBaseClass = 'rounded-[var(--radius-control)] border-none px-[11px] py-[5px] font-[inherit] text-xs font-medium !transition-opacity !duration-[var(--dur-fast)] !ease-[var(--ease)]'
-const requestButtonEnabledClass = 'cursor-pointer'
-const requestButtonDisabledClass = 'cursor-default opacity-60'
-const requestOkClass = 'nfp-btn-ok bg-[var(--text-primary)] text-[var(--bg-primary)] enabled:hover:opacity-[0.88]'
-const requestNoClass = "nfp-btn-no bg-[var(--bg-elevated)] text-[var(--text-secondary)] enabled:hover:bg-[var(--hover)] [[data-theme='light']_&]:bg-[var(--muted)]"
+const requestBodyClass = 'nfp-reqbody flex-1 overflow-y-auto px-2 py-0.5'
 const requestEmptyClass = 'nfp-req-empty !py-[54px] text-center text-[length:var(--font-body)] text-[var(--text-secondary)]'
-// @@@1944 tab 内待处理计数小圆标（bucket 级；入口行角标只有总数）
-
-function requestActionButtonClass(kind: 'ok' | 'no', disabled: boolean): string {
-  return cn(
-    requestButtonBaseClass,
-    disabled ? requestButtonDisabledClass : requestButtonEnabledClass,
-    kind === 'ok' ? requestOkClass : requestNoClass,
-  )
-}
 
 // ── Shared inline styles ──────────────────────────────────────────────────────
 
-// 与请求行(px 6)同一条左边线。
-const styleSectionLabel: CSSProperties = { padding: '12px 6px 4px', fontSize: 'var(--font-caption)', fontWeight: 600, color: 'var(--text-tertiary)' }
-const styleRowError: CSSProperties = { padding: '0 6px 8px', fontSize: 'var(--font-caption)', color: 'var(--danger-fg)' }
-const stylePlaceholderAvatar: CSSProperties = { width: 34, height: 34, borderRadius: 'var(--radius-circle)', background: 'var(--bg-elevated)', flexShrink: 0 }
-const openOnKey = (open: () => void) => (event: KeyboardEvent<HTMLDivElement>) => {
-  if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); open() }
-}
-
-// ── Request row (shared) ──────────────────────────────────────────────────────
-
-// @@@6418 好友申请与入群申请是同一种表达:头像 · 谁 · 一行说明 · 行尾。行的几何与按钮只此一份,
-// 两种请求各自只决定「显示什么」和「点了做什么」。行尾:等我处理的是同意 / 拒绝,其余是灰字状态;点行看详情。
-function RequestRow({
-  avatar,
-  name,
-  sub,
-  status,
-  onOpen,
-  loading,
-  onAccept,
-  onReject,
-  acceptLabel,
-  rejectLabel,
-  acceptData,
-  rowData,
-}: {
-  avatar: ReactNode
-  name: ReactNode
-  sub: ReactNode
-  status: string | null
-  onOpen: () => void
-  loading: boolean
-  onAccept: () => void
-  onReject: () => void
-  acceptLabel: string
-  rejectLabel: string
-  acceptData?: Record<string, string | undefined>
-  rowData?: Record<string, string | undefined>
-}) {
-  return (
-    <div className={requestRowClass} role="button" tabIndex={0} onClick={onOpen} onKeyDown={openOnKey(onOpen)} {...rowData}>
-      {avatar}
-      <div className={requestMetaClass}>
-        <div className={requestNameClass}>{name}</div>
-        <div className={requestSubClass}>{sub}</div>
-      </div>
-      {status ? <div className={requestStatusClass}>{status}</div> : <div className={requestActionsClass} onClick={(event) => event.stopPropagation()}>
-        <button
-          className={requestActionButtonClass('ok', loading)}
-          {...acceptData}
-          onClick={onAccept}
-          disabled={loading}
-        >
-          {acceptLabel}
-        </button>
-        <button
-          className={requestActionButtonClass('no', loading)}
-          onClick={onReject}
-          disabled={loading}
-        >
-          {rejectLabel}
-        </button>
-      </div>}
-    </div>
-  )
-}
-
-// 详情底部:等我处理的是同一对操作(先收起详情,结果落在那一行上),其余是同一句状态。
-function DetailFooter({ status, loading, onAccept, onReject, acceptLabel, rejectLabel }: {
-  status: string | null
-  loading: boolean
-  onAccept: () => void
-  onReject: () => void
-  acceptLabel: string
-  rejectLabel: string
-}) {
-  if (status) return <span data-testid="request-detail-status">{status}</span>
-  return (
-    <>
-      <Button variant="secondary" size="sm" disabled={loading} onClick={onReject}>{rejectLabel}</Button>
-      <Button variant="primary" size="sm" disabled={loading} onClick={onAccept}>{acceptLabel}</Button>
-    </>
-  )
-}
+// 与请求行(容器 8 + 行 8)同一条左边线。
+const styleRowError: CSSProperties = { padding: '0 8px 8px', fontSize: 'var(--font-caption)', color: 'var(--danger-fg)' }
+const stylePlaceholderAvatar: CSSProperties = { width: 'var(--avatar-sm)', height: 'var(--avatar-sm)', borderRadius: 'var(--radius-circle)', background: 'var(--card)' }
 
 // ── Friend / Agent request item ───────────────────────────────────────────────
 
@@ -184,7 +86,7 @@ function FriendRequestItem({
     <>
       <RequestRow
         avatar={peer ? (
-          <Avatar name={peer.display_name} avatarUrl={peer.avatar} seed={peer.id} size="md" isAgent={peer.type === 'agent'} />
+          <Avatar name={peer.display_name} avatarUrl={peer.avatar} seed={peer.id} size="sm" isAgent={peer.type === 'agent'} />
         ) : (
           <div style={stylePlaceholderAvatar} />
         )}
@@ -192,6 +94,7 @@ function FriendRequestItem({
         sub={note ? (direction === 'sent' ? t('friendRequests.myNote', { message: note }) : note) : context}
         status={status}
         onOpen={() => setOpen(true)}
+        selected={open}
         loading={loading}
         onAccept={run(onAccept)}
         onReject={run(onReject)}
@@ -229,11 +132,12 @@ function GroupJoinRequestItem({ request, onDecided }: { request: ManagedGroupJoi
   const [loading, setLoading] = useState(false)
   const [open, setOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const requester = identitiesById[request.requester_user_id]
-  const requestedBy = request.requested_by_user_id ? identitiesById[request.requested_by_user_id] : undefined
+  const identityFor = (id: string) => Object.hasOwn(identitiesById, id) ? identitiesById[id] : undefined
+  const requester = identityFor(request.requester_user_id)
   const groupName = useGroupDisplayName(request.group)
-  const joinLine = request.requester_type === 'agent' && request.requested_by_user_id
-    ? t('groupJoinRequests.agentRequestedBy', { owner: resolveOrLoud(requestedBy?.display_name, `agent join requested by ${request.requested_by_user_id}`), group: groupName })
+  const agentRequest = request.requester_type === 'agent' && request.requested_by_user_id
+  const joinLine = agentRequest
+    ? t('groupJoinRequests.agentRequestedBy', { owner: resolveOrLoud(identityFor(agentRequest)?.display_name, `agent join requested by ${agentRequest}`), group: groupName })
     : t('groupJoinRequests.wantsToJoin', { group: groupName })
   const note = request.message?.trim() || null
   const status = request.status === 'pending' ? null : t(request.status === 'accepted' ? 'groupJoinRequests.statusAccepted' : 'groupJoinRequests.statusRejected')
@@ -254,51 +158,33 @@ function GroupJoinRequestItem({ request, onDecided }: { request: ManagedGroupJoi
     }
   }
 
-  return (
-    <div data-testid="group-join-request" data-join-request-id={request.id}>
-      <RequestRow
-        avatar={<Avatar name={requester?.display_name ?? ''} avatarUrl={requester?.avatar ?? null} seed={request.requester_user_id} size="md" isAgent={request.requester_type === 'agent'} />}
-        name={resolveOrLoud(requester?.display_name, `group join requester ${request.requester_user_id}`)}
-        sub={note ? `${joinLine} · ${note}` : joinLine}
-        status={status}
-        onOpen={() => setOpen(true)}
-        loading={loading}
-        onAccept={() => { void decide(true) }}
-        onReject={() => { void decide(false) }}
-        acceptLabel={t('friendRequests.accept')}
-        rejectLabel={t('groupJoinRequests.reject')}
-        acceptData={{ 'data-testid': 'group-join-request-accept' }}
-        rowData={{ 'data-request-status': request.status }}
+  return <div data-testid="group-join-request" data-join-request-id={request.id}>
+    <RequestRow
+      avatar={<Avatar name={requester?.display_name ?? ''} avatarUrl={requester?.avatar ?? null} seed={request.requester_user_id} size="sm" isAgent={request.requester_type === 'agent'} />}
+      name={resolveOrLoud(requester?.display_name, `group join requester ${request.requester_user_id}`)}
+      sub={note ? `${joinLine}: ${note}` : joinLine}
+      status={status}
+      onOpen={() => setOpen(true)}
+      selected={open}
+      loading={loading}
+      onAccept={() => { void decide(true) }}
+      onReject={() => { void decide(false) }}
+      acceptLabel={t('friendRequests.accept')}
+      rejectLabel={t('groupJoinRequests.reject')}
+      acceptData={{ 'data-testid': 'group-join-request-accept' }}
+      rowData={{ 'data-request-status': request.status }}
+    />
+    {error ? <div role="alert" style={styleRowError}>{error}</div> : null}
+    {open && requester ? (
+      <RequestDetailSheet
+        peer={requester}
+        context={joinLine}
+        message={note}
+        onClose={() => setOpen(false)}
+        footer={<DetailFooter status={status} loading={loading} onAccept={() => { void decide(true) }} onReject={() => { void decide(false) }} acceptLabel={t('friendRequests.accept')} rejectLabel={t('groupJoinRequests.reject')} />}
       />
-      {error ? <div role="alert" style={styleRowError}>{error}</div> : null}
-      {open && requester ? (
-        <RequestDetailSheet
-          peer={requester}
-          context={joinLine}
-          message={note}
-          onClose={() => setOpen(false)}
-          footer={<DetailFooter status={status} loading={loading} onAccept={() => { void decide(true) }} onReject={() => { void decide(false) }} acceptLabel={t('friendRequests.accept')} rejectLabel={t('groupJoinRequests.reject')} />}
-        />
-      ) : null}
-    </div>
-  )
-}
-
-// ── Back chevron icon ─────────────────────────────────────────────────────────
-
-function BackChevron() {
-  // prototype: <svg width="17" height="17" viewBox="0 0 24 24">...chevron-left</svg>
-  return (
-    <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none">
-      <path
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="1.5"
-        d="m15 5-6 7 6 7"
-      />
-    </svg>
-  )
+    ) : null}
+  </div>
 }
 
 // ── NewFriendsPanel (exported) ────────────────────────────────────────────────
@@ -312,7 +198,7 @@ function BackChevron() {
 const REQ_PANEL_F = 'gg-req-panel-friends'
 const REQ_PANEL_A = 'gg-req-panel-agents'
 
-export function NewFriendsPanel({ onOpenGroupChat, onBack }: { onOpenGroupChat?: (group: ContactGroupChat) => void; onBack?: () => void }) {
+export function NewFriendsPanel({ onOpenGroupChat, onBack, focusGroups }: { onOpenGroupChat?: (group: ContactGroupChat) => void; onBack?: () => void; focusGroups?: boolean }) {
   const { t } = useTranslation('contacts')
   useBackLayer(onBack) // 手机整页:安卓返回键 = 左上返回
   const {
@@ -327,13 +213,15 @@ export function NewFriendsPanel({ onOpenGroupChat, onBack }: { onOpenGroupChat?:
     acceptRequest,
     rejectRequest,
   } = useContactsStore()
-  const { refreshChats } = useChatStore('refreshChats')
+  // Requests already answered are read here and nowhere else, each time this opens.
+  useReplica(decidedRequests, [])
+  const readAgain = () => { void refreshRequests(); void decidedRequests.refresh() }
 
   // Tab state: 'f' = 好友 (Friends), 'a' = Agent — mirrors prototype #reqtabs data-reqtab values
-  const [activeTab, setActiveTab] = useState<'f' | 'a' | 'g'>('f')
-  // @@@6418 入群申请没有实时推送(库里没有对应的 revision 事件):打开「新的请求」时补读一次,
-  // 否则管理员得等下一次别的刷新才看得到新申请。
-  useEffect(() => { void refreshGroupJoinRequests() }, [refreshGroupJoinRequests])
+  const [activeTab, setActiveTab] = useState<'f' | 'a' | 'g'>(focusGroups ? 'g' : 'f')
+  // Opening 「新的请求」 reads the requests again, group join requests and the people in them with them: someone who is
+  // neither a friend nor in a conversation of mine changes name or picture and nobody tells me (@@@profile-read-on-show).
+  useEffect(() => { void refreshRequests() }, [refreshRequests])
   const groupPendingCount = [...groupInvitations, ...groupJoinRequests].filter((request) => request.status === 'pending').length
   const showJoinSection = groupJoinRequests.length > 0 || Boolean(groupJoinRequestsError)
 
@@ -360,48 +248,96 @@ export function NewFriendsPanel({ onOpenGroupChat, onBack }: { onOpenGroupChat?:
   const acceptFriendRequest = async (requestId: string) => {
     const result = await acceptRequest(requestId)
     if (result.kind !== 'group' || !result.chatId) return
-    if (result.member_count == null) throw new Error('Accepted request returned chatId without member count')
     onOpenGroupChat?.({
       id: result.chatId,
       kind: result.kind,
       name: resolveOrLoud(result.name, `accepted group request ${result.chatId}`),
       avatar_url: null,
-      member_count: result.member_count,
       is_muted: false,
     })
   }
-  const renderFriendEntries = (entries: FriendRequestEntry[], empty: string) => entries.length === 0
-    ? <div className={requestEmptyClass}>{empty}</div>
-    : entries.map((entry) => (
-      <FriendRequestItem
-        key={entry.request.id}
-        entry={entry}
-        onAccept={() => acceptFriendRequest(entry.request.id)}
-        onReject={() => rejectRequest(entry.request.id)}
-      />
-    ))
+  const friendItems = (entries: FriendRequestEntry[]) => entries.map((entry) => (
+    <FriendRequestItem
+      key={entry.request.id}
+      entry={entry}
+      onAccept={() => acceptFriendRequest(entry.request.id)}
+      onReject={() => rejectRequest(entry.request.id)}
+    />
+  ))
+  /** A tab with no request in it. 「暂无」 only once they were read; a failed reading is said above the tabs. */
+  const noRequests = (empty: string) => requestsStatus === 'error' ? null
+    : <div className={requestEmptyClass}>{requestsStatus === 'ready' ? empty : <AwaitingNetwork>{t('common.loading')}</AwaitingNetwork>}</div>
+  const renderFriendEntries = (entries: FriendRequestEntry[], empty: string) => entries.length === 0 ? noRequests(empty) : friendItems(entries)
+
+  // 桌面:与分组页同一副版式(ContactsPageFrame:页头 + 计数、右边抽屉)。三类请求按节排(好友 / Agent / 群),
+  // ❌ 页签:有就出那一节,一眼看全。请求要逐条处理:单列(最宽 720,靠左),行尾直接同意 / 拒绝,点行在抽屉里看详情。
+  // 手机整页照旧是页签。
+  if (!onBack) {
+    const pending = friendPendingCount + agentPendingCount + groupPendingCount
+    const kinds = [
+      { key: 'f', label: t('friendRequests.friendsTab'), count: friendEntries.length, body: friendItems(friendEntries) },
+      { key: 'a', label: t('friendRequests.agentTab'), count: agentEntries.length, body: friendItems(agentEntries) },
+      {
+        key: 'g', label: t('friendRequests.groupTab'), count: groupJoinRequests.length + groupInvitations.length,
+        body: <>
+          {groupJoinRequests.map((request) => <GroupJoinRequestItem key={request.id} request={request} onDecided={refreshGroupJoinRequests} />)}
+          {groupInvitations.map((invitation) => <GroupInvitationRow key={invitation.id} invitation={invitation} />)}
+        </>,
+      },
+    ].filter((kind) => kind.count > 0)
+    return (
+      <ContactsPageFrame testId="new-requests" title={t('friendRequests.title')} subtitle={pending > 0 ? t('requestsPane.pending', { count: pending }) : t('requestsPane.nonePending')}>
+        {requestsStatus === 'error' ? (
+          <div role="alert" className="!mt-4 text-sm text-[var(--danger-fg)]">
+            {messageForUser(new Error(requestsError ?? ''))}
+            <Button variant="ghost" size="sm" className="ml-2 underline" onClick={readAgain}>{t('common.retry')}</Button>
+          </div>
+        ) : null}
+        {groupJoinRequestsError ? (
+          <div role="alert" className="!mt-4 text-sm text-[var(--danger-fg)]">
+            {messageForUser(new Error(groupJoinRequestsError))}
+            <Button variant="ghost" size="sm" className="ml-2 underline" onClick={() => void refreshGroupJoinRequests()}>{t('common.retry')}</Button>
+          </div>
+        ) : null}
+        {kinds.map((kind) => (
+          <section key={kind.key} data-request-kind={kind.key}>
+            <SectionLabel className="!mt-4">{kind.label} · {kind.count}</SectionLabel>
+            {/* Rows take the card's full width (the modal already caps it). The open drawer may float over a row's actions;
+                that row's actions are in the drawer's footer too. */}
+            <div className="flex flex-col">{kind.body}</div>
+          </section>
+        ))}
+        {kinds.length === 0 && requestsStatus === 'loading' ? (
+          <AwaitingNetwork><div aria-busy="true" data-testid="new-requests-pending" className="!mt-4 flex max-w-[560px] flex-col gap-4">
+            {['w-[38%]', 'w-[30%]', 'w-[44%]'].map((width) => (
+              <div key={width} className="flex items-center gap-3">
+                <div className="size-[var(--avatar-sm)] shrink-0 rounded-full bg-[var(--muted)]" />
+                <div className="flex flex-1 flex-col gap-2"><div className={`h-2.5 rounded-full bg-[var(--muted)] ${width}`} /><div className="h-2 w-1/5 rounded-full bg-[var(--muted)]" /></div>
+              </div>
+            ))}
+          </div></AwaitingNetwork>
+        ) : null}
+        {kinds.length === 0 && requestsStatus === 'ready' ? (
+          <div className="grid min-h-[60%] place-items-center">
+            <PaneEmptyState art={<Illustration name="no-requests" className="w-[84px]" />} caption={t('requestsPane.empty')} hint={t('requestsPane.emptyHint')} />
+          </div>
+        ) : null}
+      </ContactsPageFrame>
+    )
+  }
 
   return (
     <div
       style={{
         flex: 1,
         height: '100%',
-        background: 'var(--bg-primary)',
+        background: 'var(--bg)',
         display: 'flex',
         flexDirection: 'column',
         overflow: 'hidden',
       }}
     >
-      {/* Header — prototype .reqview-head (lines 789, 236–237) */}
-      <div className={requestHeadClass}>
-        {/* 返回 chevron — prototype #req-back; mobile-only (@@@1944) */}
-        {onBack ? (
-          <button className={requestBackButtonClass} aria-label={t('common.back')} onClick={onBack}>
-            <BackChevron />
-          </button>
-        ) : null}
-        {t('friendRequests.title')}
-      </div>
+      <ContactsPanelHeader title={t('friendRequests.title')} onBack={onBack} />
 
       {/* Segmented tabs — prototype .avseg.reqtabs (line 790). @@@1944 每个 tab 带自己桶的
           待处理计数：入口角标只给总数，落在非默认 tab 的请求（如发给你 Agent 的申请）必须在
@@ -423,7 +359,7 @@ export function NewFriendsPanel({ onOpenGroupChat, onBack }: { onOpenGroupChat?:
       {requestsStatus === 'error' && (
         <div role="alert" className="mx-4 mb-3 text-sm text-[var(--danger-fg)]">
           {messageForUser(new Error(requestsError ?? ''))}
-          <Button variant="ghost" size="sm" className="ml-2 underline" onClick={() => void refreshRequests()}>{t('common.retry')}</Button>
+          <Button variant="ghost" size="sm" className="ml-2 underline" onClick={readAgain}>{t('common.retry')}</Button>
         </div>
       )}
       {/* Content — tab panes (prototype .reqbody[data-reqpane], lines 791–797).
@@ -432,11 +368,10 @@ export function NewFriendsPanel({ onOpenGroupChat, onBack }: { onOpenGroupChat?:
       <div style={{ flex: 1, overflowY: 'auto' }}>
         <div id="gg-req-panel-groups" role="tabpanel" tabIndex={-1} hidden={activeTab !== 'g'}>
           {/* @@@6418 群页签 = 我管理的群收到的入群申请 + 别人邀请我入群。两类都有时各带小标题;
-              空的那类不占位(❌ 在入群申请下面再挂一个「群邀请 · 暂无」)。群邀请还在加载/读失败时照旧交给
-              GroupInvitationsPanel 出加载与失败态;两类都确实为空时给一句合并的空态。 */}
+              空的那类不占位(❌ 在入群申请下面再挂一个「群邀请 · 暂无」);两类都确实为空时给一句合并的空态(noRequests)。 */}
           {showJoinSection ? (
             <div className={requestBodyClass} data-testid="group-join-requests">
-              <div style={styleSectionLabel}>{t('groupJoinRequests.title')}</div>
+              <SectionLabel>{t('groupJoinRequests.title')}</SectionLabel>
               {groupJoinRequestsError ? (
                 <div role="alert" style={styleRowError}>
                   {messageForUser(new Error(groupJoinRequestsError))}
@@ -447,15 +382,14 @@ export function NewFriendsPanel({ onOpenGroupChat, onBack }: { onOpenGroupChat?:
                 <GroupJoinRequestItem
                   key={request.id}
                   request={request}
-                  onDecided={async () => { await Promise.all([refreshGroupJoinRequests(), refreshChats()]) }}
+                  onDecided={refreshGroupJoinRequests}
                 />
               ))}
-              {groupInvitations.length > 0 ? <div style={styleSectionLabel}>{t('groupInvitations.title')}</div> : null}
+              {groupInvitations.length > 0 ? <SectionLabel>{t('groupInvitations.title')}</SectionLabel> : null}
             </div>
           ) : null}
-          {groupInvitations.length > 0 || requestsStatus !== 'ready'
-            ? <GroupInvitationsPanel />
-            : showJoinSection ? null : <div className={requestEmptyClass}>{t('friendRequests.emptyGroups')}</div>}
+          {groupInvitations.length > 0 ? <GroupInvitationsPanel />
+            : showJoinSection && requestsStatus === 'ready' ? null : noRequests(t('friendRequests.emptyGroups'))}
         </div>
         {/* 好友 pane (data-reqpane="f") */}
         <div className={requestBodyClass} id={REQ_PANEL_F} role="tabpanel" tabIndex={-1} style={{ display: activeTab === 'f' ? undefined : 'none' }}>

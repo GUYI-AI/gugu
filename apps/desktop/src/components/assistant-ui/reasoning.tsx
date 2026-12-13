@@ -18,11 +18,11 @@ import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-} from "./ui/collapsible";
+} from "@/components/ui/Collapsible";
 import { cn } from "@/lib/utils";
 import { usePauseFollow } from "./thread-follow";
 
-export const ANIMATION_DURATION = 200;
+const ANIMATION_DURATION = 200;
 
 const ReasoningPreviewContext = createContext(false);
 
@@ -39,7 +39,7 @@ const reasoningVariants = cva("aui-reasoning-root mb-4 w-full", {
   },
 });
 
-export type ReasoningRootProps = Omit<
+type ReasoningRootProps = Omit<
   React.ComponentProps<typeof Collapsible>,
   "open" | "onOpenChange"
 > &
@@ -169,12 +169,10 @@ function ReasoningFade({
 }
 
 function ReasoningTrigger({
-  active,
   duration,
   className,
   ...props
 }: React.ComponentProps<typeof CollapsibleTrigger> & {
-  active?: boolean;
   duration?: number;
 }) {
   const durationText = duration ? ` (${duration}s)` : "";
@@ -196,7 +194,6 @@ function ReasoningTrigger({
         data-slot="reasoning-trigger-label"
         className={cn(
           "aui-reasoning-trigger-label-wrapper inline-block leading-none tabular-nums",
-          active && "shimmer motion-reduce:animate-none",
         )}
       >
         Reasoning{durationText}
@@ -332,5 +329,4 @@ export {
   ReasoningContent,
   ReasoningText,
   ReasoningFade,
-  reasoningVariants,
 };

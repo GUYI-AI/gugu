@@ -26,16 +26,22 @@ export interface PanelItem {
   file?: ChatPeekFile;
   /** The message it was opened from: the preview forwards it. */
   message?: MessageItem;
+  /** The topic it was opened from when no message says so: a group file's link clicked in that topic. */
+  topicChatId?: string;
+  /** A file's page waiting on its host: the open it waits for (`beginWait`). */
+  waitId?: string;
 }
 
 export const folderItem = (): PanelItem => ({ kind: WORKSPACE_APP_KIND, title: '' });
+/** A file asked for before its host answered: its tab up at once, the page waiting. Never kept (`kind` null). */
+export const waitingItem = (itemId: string, title: string, waitId: string, message?: MessageItem): PanelItem => ({ kind: null, itemId, title, waitId, ...(message ? { message } : {}) });
+export const isWaitingItem = (item: PanelItem | null | undefined): boolean => !!item?.waitId;
 export const isFolderItem = (item: PanelItem | null | undefined): boolean => item?.kind === WORKSPACE_APP_KIND && !item.itemId;
 
 const appOf = (kind: string | null) => (kind === null ? null : (parseExtensionTabKind(kind)?.extensionId ?? kind));
 
 /**
- * A tab's identity (owner 10-24): the same file in the same App, through any of its tabs, is one tab; an App's own page
- * (the folder, a group's member list) is one a chat. The engine dedupes on it (`resourceKey`, `mount: 'single'`).
+ * A page's resource identity. Multiple independent navigation contexts can show this same resource.
  */
 export const panelItemKey = (item: PanelItem): string =>
   item.itemId ? `file:${appOf(item.kind) ?? ''}:${item.itemId}` : `page:${item.kind ?? ''}`;
@@ -44,4 +50,5 @@ export const panelItemKey = (item: PanelItem): string =>
  * The slot identity of a tab's page — what the App's context says its tab is, and what its title, badge, error and peek
  * are kept under (`extensionSurfaceStore`, `peekStore`, with no session).
  */
-export const groupPageSlot = (chatId: string, tabId: string) => `group-app-slot:${chatId}#${tabId}`;
+export const groupPageSlot = (chatId: string, tabId: string, page?: number) =>
+  `group-app-slot:${chatId}#${tabId}${page === undefined ? '' : `:${page}`}`;

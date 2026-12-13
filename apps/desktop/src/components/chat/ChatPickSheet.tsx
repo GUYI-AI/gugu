@@ -1,167 +1,164 @@
-import type { ReactNode } from 'react'
+import { useRef, type CSSProperties, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { cn } from '@/lib/cn'
 import { X } from '@/lib/icons'
-import { Avatar, type AvatarProps } from '../Avatar'
+import type { PickedSection, PickItem } from '@/lib/pick/pickSections'
+import { useMobileShell } from '../../hooks/useMobileShell'
+import { SelectionCheckbox } from '../contacts/ContactSearch'
+import { PickList } from '../pick/PickList'
+import { usePickKeys } from '../pick/usePickKeys'
 import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
-import { Sheet } from '../ui/Sheet'
+import { ListRow } from '../ui/ListRow'
 import { SearchField } from '../ui/SearchField'
-
-/** One chat to pick, drawn as the chat list draws it: `avatar` goes to `Avatar` as it is. */
-export interface ChatPickRow {
-  id: string
-  name: ReactNode
-  avatar: AvatarProps
-  /** After the name: a mark such as 「项目」. */
-  badge?: ReactNode
-  /** On the right: such as 「6 人」. */
-  trailing?: ReactNode
-  /** A second line under the name: why a search found it. */
-  hint?: ReactNode
-}
-
-/** A run of rows under a heading (「我的任务」 below the chats): searched and picked as the rows above it are. */
-export interface ChatPickSection {
-  id: string
-  title: ReactNode
-  rows: readonly ChatPickRow[]
-}
+import { Sheet } from '../ui/Sheet'
+import { highlightText } from './highlightText'
 
 interface ChatPickSheetProps {
   title: string
   onClose: () => void
   testId: string
-  rows: readonly ChatPickRow[]
-  sections?: readonly ChatPickSection[]
+  /** What is offered, as `pickSections` made it. */
+  sections: readonly PickedSection<PickItem>[]
   selected: ReadonlySet<string>
   onToggle: (id: string) => void
   query: string
   onQuery: (query: string) => void
   placeholder: string
   /** Said where no row is left. */
-  empty: string
+  empty: ReactNode
   /** Above the search field (forwarding: what is forwarded). */
   above?: ReactNode
   /** Above the rows while nothing is searched. */
   top?: ReactNode
+  /** Under the rows (an App's Hand to: what goes, in the composer's editor); with `listHidden` the rows give it their room. */
+  below?: ReactNode
+  listHidden?: boolean
   /** The foot: how many are picked (several at once; a one-row pick says nothing), and what the pick is for. */
   picked?: string
   actionLabel: string
   onAction: () => void
   actionDisabled?: boolean
   error?: string | null
-  /** On the phone the sheet fills the screen. */
-  fullScreenMobile?: boolean
+  /** One chat per pick: a tap picks it (`onToggle`), rows carry no tick and no foot. Default: several, ticked. */
+  single?: boolean
+  /** In the title bar, before the close button (forwarding: the 「多选」 switch). */
+  headerAction?: ReactNode
+  /** A source selector beside the list on wider desktop sheets. */
+  sources?: ReactNode
+  /** 「更多话题」 or 「还有更多」 pressed: draw all of that group's topics, or of that section. */
+  onMore?: (id: string) => void
+  /** Stacking order, as Sheet's: only a sheet mounted outside the surface it serves names its layer. */
+  zIndex?: number | string
+  /** As Sheet's: a host that keeps the sheet mounted while it closes, and acts once it has (share intake opens the chat). */
+  open?: boolean
+  onClosed?: () => void
 }
 
-/**
- * Pick chats, several at once: a search field, then each chat with a round tick, and a foot saying how many. The forward
- * sheet (ForwardMessageDialog) and 「添加群或项目」 (AppPlaces) are this one sheet; which rows a search leaves, what a row
- * says and what the pick is for are the caller's. Each row carries its chat id in `data-pick-row`.
- */
+// The topic sub-row of the chat list (TopicSubRow): indented onto the `.gg-topic-subrows` rail, the topic mark for an avatar.
+const TOPIC_ROW_STYLE: CSSProperties = { paddingLeft: 40 }
+
+/** Shared by forwarding, places and dispatch. Callers supply search results, content and pick actions. */
 export function ChatPickSheet(props: ChatPickSheetProps) {
   const { t } = useTranslation('messaging')
-  const { rows, sections = [], selected, query, actionDisabled = false } = props
-  const renderRows = (list: readonly ChatPickRow[]) => list.map((row) => {
-    const isSelected = selected.has(row.id)
-    return (
-      <div
-        key={row.id}
-        data-pick-row={row.id}
-        className="gg-row"
-        data-selected={isSelected || undefined}
-        onClick={() => props.onToggle(row.id)}
-        style={{ display: 'flex', alignItems: 'center', padding: '8px 16px', cursor: 'pointer', gap: '10px' }}
-      >
-        <div
-          style={{
-            width: '18px',
-            height: '18px',
-            borderRadius: 'var(--radius-circle)',
-            border: isSelected ? '2px solid var(--accent)' : '2px solid var(--border-subtle)',
-            background: isSelected ? 'var(--accent)' : 'var(--bg-transparent)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            flexShrink: 0,
-            transition: 'border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease)',
-          }}
-        >
-          {isSelected && (
-            <svg width="10" height="8" viewBox="0 0 10 8" fill="none">
-              <path d="M1 4l3 3 5-6" stroke="var(--surface-white)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          )}
-        </div>
-        <Avatar size="sm" {...row.avatar} />
-        <div className="gg-list-row-body">
-          <div className="gg-list-row-line">
-            <span style={{ fontSize: 'var(--font-body)', color: 'var(--text-primary)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {row.name}
-            </span>
-            {row.badge}
-          </div>
-          {row.hint}
-        </div>
-        {row.trailing}
-      </div>
-    )
-  })
+  const mobile = useMobileShell()
+  const { sections, selected, query, single = false } = props
+  const keys = usePickKeys(sections, query, !mobile && query.trim() !== '')
+  // A chip outlives the search that hid its row.
+  const seen = useRef(new Map<string, PickItem>()).current
+  for (const { rows } of sections) for (const { item, topics } of rows) for (const one of [item, ...topics]) seen.set(one.id, one)
+  const renderRow = (item: PickItem, topic: boolean): ReactNode => {
+    const checked = selected.has(item.id)
+    return <ListRow
+      data-pick-row={item.id}
+      role="option"
+      aria-selected={checked}
+      tabIndex={0}
+      className="focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+      onKeyDown={(event) => {
+        if (event.target !== event.currentTarget || event.nativeEvent.isComposing ||
+            (event.key !== 'Enter' && event.key !== ' ')) return
+        event.preventDefault()
+        if (!event.repeat) props.onToggle(item.id)
+      }}
+      selected={item.id === keys.active}
+      mobile={mobile}
+      style={topic ? TOPIC_ROW_STYLE : undefined}
+      onClick={() => props.onToggle(item.id)}
+      leading={<>{!single && <SelectionCheckbox checked={checked} />}{item.face(mobile ? 'md' : 'sm')}</>}
+      title={highlightText(item.name, query.trim())}
+      accessory={item.badge}
+      meta={item.trailing}
+      subtitle={topic ? undefined : item.hint}
+    />
+  }
+  const list = (
+    <div ref={keys.setList} role="listbox" aria-multiselectable={!single} hidden={props.listHidden} className="min-h-0 min-w-0 flex-1 overflow-y-auto border-t border-[var(--border-subtle)] !px-2 !pb-3">
+      {!query.trim() && props.top}
+      {sections.length === 0
+        ? <p className="!m-0 !p-8 text-center text-[length:var(--font-body)] text-[var(--muted-fg)]">{props.empty}</p>
+        : <PickList sections={sections} row={renderRow} onMore={(id) => props.onMore?.(id)} />}
+    </div>
+  )
+  const chips = single ? [] : [...selected].flatMap((id) => seen.get(id) ?? [])
+  const close = <IconButton aria-label={t('common.close')} onClick={props.onClose}><X size={18} /></IconButton>
   return (
     <Sheet
+      open={props.open}
+      onClosed={props.onClosed}
       onClose={props.onClose}
-      desktopWidth="min(340px, 100%)"
-      desktopMaxHeight="min(520px, calc(100dvh - 32px))"
-      fullScreenMobile={props.fullScreenMobile}
+      desktopWidth={props.sources ? 'min(704px, 100%)' : 'min(480px, 100%)'}
+      desktopHeight="min(640px, calc(100dvh - 32px))"
+      fullScreenMobile
       testId={props.testId}
       ariaLabel={props.title}
+      zIndex={props.zIndex}
     >
-      <div
-        style={{
-          padding: '14px 16px',
-          borderBottom: '1px solid var(--border-color)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-        }}
-      >
-        <span style={{ fontSize: 'var(--font-title)', fontWeight: 600, color: 'var(--text-primary)' }}>{props.title}</span>
-        <IconButton size="sm" onClick={props.onClose} aria-label={t('common.close')}>
-          <X />
-        </IconButton>
-      </div>
-
-      <div style={{ padding: '10px 16px', borderBottom: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: 8 }}>
-        {props.above}
-        <SearchField value={query} onChange={(event) => props.onQuery(event.target.value)} placeholder={props.placeholder} />
-      </div>
-
-      <div style={{ flex: 1, overflowY: 'auto' }}>
-        {!query.trim() && props.top}
-        {rows.length === 0 && sections.every((section) => section.rows.length === 0) && (
-          <div style={{ padding: '32px 16px', textAlign: 'center', fontSize: 'var(--font-body)', color: 'var(--text-secondary)' }}>{props.empty}</div>
-        )}
-        {renderRows(rows)}
-        {sections.map((section) => section.rows.length > 0 && (
-          <div key={section.id} data-pick-section={section.id}>
-            <div className="px-4 pt-3 pb-1 text-[length:var(--font-caption)] font-semibold text-[var(--text-secondary)]">{section.title}</div>
-            {renderRows(section.rows)}
-          </div>
-        ))}
-      </div>
-
-      <div style={{ padding: '10px 16px', borderTop: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-        {props.error && <span style={{ fontSize: 'var(--font-body)', color: 'var(--danger-fg)' }}>{props.error}</span>}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <span style={{ fontSize: 'var(--font-body)', color: 'var(--text-secondary)', flex: 1 }}>{props.picked}</span>
-          <Button size="sm" onClick={props.onClose}>
-            {t('common.cancel')}
-          </Button>
-          <Button size="sm" variant="primary" onClick={props.onAction} disabled={actionDisabled} data-testid={`${props.testId}-action`}>
-            {props.actionLabel}
-          </Button>
+      <div className="flex min-h-0 flex-1 flex-col">
+        <div className={cn('flex items-center gap-2', mobile ? '!px-3 !pt-3 !pb-2' : '!px-5 !pt-4 !pb-3')}>
+          {mobile ? close : null}
+          <h3 className={cn('m-0 min-w-0 flex-1 truncate text-[length:var(--font-heading)] font-semibold text-[var(--fg)]', mobile && 'text-center')}>{props.title}</h3>
+          {props.headerAction}
+          {mobile ? (props.headerAction ? null : <span aria-hidden className="w-[var(--control-h-touch)] shrink-0" />) : close}
         </div>
+        <div className={cn('flex flex-col gap-2 !pb-2', mobile ? '!px-3' : '!px-5')}>
+          {props.above}
+          <SearchField value={query} onChange={(event) => props.onQuery(event.target.value)} placeholder={props.placeholder} autoFocus={!mobile} onKeyDown={keys.onKeyDown}
+            clearLabel={t('chatList.clearSearch')} onClear={() => props.onQuery('')} />
+        </div>
+        {chips.length > 0 ? (
+          <div className={cn('flex shrink-0 gap-2 overflow-x-auto !pb-2', mobile ? '!px-3' : '!px-5')}>
+            {chips.map((row) => (
+              <Button key={row.id} variant="secondary" size="sm" onClick={() => props.onToggle(row.id)} className="shrink-0 gap-2 !rounded-[var(--radius-capsule)] !pl-1">
+                {row.face('xs')}
+                <span className="max-w-[160px] truncate">{row.name}</span><X size={12} />
+              </Button>
+            ))}
+          </div>
+        ) : null}
+        {props.sources ? <div className="flex min-h-0 flex-1">{props.sources}{list}</div> : list}
+        {props.below}
+        {props.error ? <p role="alert" className="!m-0 !px-5 !py-2 text-[length:var(--font-caption)] text-[var(--danger-fg)]">{props.error}</p> : null}
+        {pickerFooter(props, mobile)}
       </div>
     </Sheet>
+  )
+}
+
+function pickerFooter(props: ChatPickSheetProps, mobile: boolean) {
+  if (props.single) return null
+  const action = (
+    <Button variant="primary" size={mobile ? 'lg' : 'md'} onClick={props.onAction} disabled={props.actionDisabled} data-testid={`${props.testId}-action`}
+      className={mobile ? 'flex-1' : undefined}>
+      {props.actionLabel}
+    </Button>
+  )
+  return mobile ? (
+    <div className="flex shrink-0 border-t border-[var(--border-subtle)] !px-3 !py-2">{action}</div>
+  ) : (
+    <div className="flex shrink-0 items-center justify-end gap-3 border-t border-[var(--border-subtle)] !px-5 !py-3">
+      <span className="min-w-0 flex-1 truncate text-[length:var(--font-caption)] text-[var(--muted-fg)]">{props.picked}</span>
+      {action}
+    </div>
   )
 }

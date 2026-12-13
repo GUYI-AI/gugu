@@ -5,7 +5,7 @@ import { ptyDataChannel, ptyExitChannel, ptyInputChannel } from '@shared/core/pt
 import { ptyStartedChannel } from '@shared/events/appEvents';
 import type { Pty, PtyDimensions, PtyExitInfo } from './pty';
 import { forgetPtyOutput, recordPtyOutput } from './pty-output-activity';
-import { PtyScreen, type PtyScreenSnapshot } from './pty-screen';
+import { PtyScreen, type PtyScreenSnapshot, type TerminalReportColors } from './pty-screen';
 import { forgetTerminalInputSession } from './terminal-input';
 import { createProviderBlockerDetector, createProviderReviewGateDetector } from '@main/core/sessions/provider-review-gate';
 import type { ProviderBlocker, ProviderReviewGate } from '@shared/core/sessions/sessionEvents';
@@ -43,7 +43,7 @@ function trailingTogglePrefix(text: string): string {
   return '\x1b[?2026'.startsWith(tail) || '\x1b[?25'.startsWith(tail) ? tail : '';
 }
 
-export class PtySessionRegistry {
+class PtySessionRegistry {
   private ptyMap: Map<string, Pty> = new Map();
   private ptyInputSubscriptions: Map<string, () => void> = new Map();
   /** 每条会话的屏幕;`preserveBufferOnExit` 的会话退出后留着,供之后才打开的视图看到最后的样子。 */
@@ -51,6 +51,11 @@ export class PtySessionRegistry {
   private activeConsumers: Set<string> = new Set();
   private metadata: Map<string, PtySessionMetadata> = new Map();
   private lastSizes: Map<string, { cols: number; rows: number }> = new Map();
+  /**
+   * 屏幕应答 OSC 10/11 用的颜色(@@@color-report,pty-screen.ts):App 主题下终端的默认字色 / 底色,所有会话一份。
+   * ❌ 跟着 PTY 走:同一个 id 重启 / 换模型时新进程照样有人答;还没有视图的会话也有人答。
+   */
+  private reportColors: TerminalReportColors | null = null;
   private pendingFlushes: Map<string, () => void> = new Map();
 
   register(
@@ -80,6 +85,7 @@ export class PtySessionRegistry {
     this.ptyMap.set(ptySessionId, pty);
     const screen = new PtyScreen(options.size, undefined, options.scrollback);
     this.screens.set(ptySessionId, screen);
+    screen.answerColorQueries(() => this.reportColors, (reply) => pty.write(reply));
 
     // Adopt the grid the renderer already asked for.  Spawn callers size the PTY
     // from `getLastSize()` before a long async prelude, so a resize broadcast
@@ -170,14 +176,10 @@ export class PtySessionRegistry {
       // 否则一条已死的 PTY 仍会被读成「启动期已过、可以直接写」。在 isCurrentPty 那道守卫**之前**清:
       // 换代之后老对象也该忘掉自己的活动记录。
       forgetPtyOutput(pty);
-      const isCurrentPty = this.ptyMap.get(ptySessionId) === pty;
-      if (!isCurrentPty) return;
+      if (this.ptyMap.get(ptySessionId) !== pty) return;
 
       // Flush any buffered output before emitting exit
-      if (flushTimer !== null) {
-        clearTimeout(flushTimer);
-        flush();
-      }
+      if (flushTimer !== null) flush();
       events.emit(ptyExitChannel, info, ptySessionId);
       if (preserveBufferOnExit) {
         // Partial cleanup: keep the screen so late-connecting renderers still see the final output
@@ -185,7 +187,6 @@ export class PtySessionRegistry {
         this.ptyInputSubscriptions.get(ptySessionId)?.();
         this.ptyInputSubscriptions.delete(ptySessionId);
         this.pendingFlushes.delete(ptySessionId);
-        this.lastSizes.delete(ptySessionId);
       } else {
         this.unregister(ptySessionId);
       }
@@ -217,7 +218,6 @@ export class PtySessionRegistry {
     this.disposeScreen(ptySessionId);
     this.activeConsumers.delete(ptySessionId);
     this.metadata.delete(ptySessionId);
-    this.lastSizes.delete(ptySessionId);
     forgetTerminalInputSession(ptySessionId);
   }
 
@@ -298,8 +298,8 @@ export class PtySessionRegistry {
    * Recording it makes the size survive the race: `register()` applies it to
    * the incoming PTY, and spawn paths that consult `getLastSize()` can start
    * the child at the right size instead of resizing it after the first paint.
-   * The entry has the same lifetime as the session's own — `unregister()`
-   * clears it.
+   * The entry outlives the PTY: an agent started again while no pane shows it
+   * (a message woke it) starts on the grid its pane last had, not at 80x24.
    *
    * Returns false when there was no PTY to resize, so the RPC layer still
    * reports `not_found` to the caller.
@@ -317,6 +317,11 @@ export class PtySessionRegistry {
     pty.resize(cols, rows);
     this.screens.get(ptySessionId)?.resize(cols, rows);
     return true;
+  }
+
+  /** 会话页报的终端默认颜色(@@@color-report):换主题时再报,最后报的为准。 */
+  setReportColors(colors: TerminalReportColors): void {
+    this.reportColors = colors;
   }
 
   getLastSize(ptySessionId: string): { cols: number; rows: number } | undefined {

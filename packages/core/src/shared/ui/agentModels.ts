@@ -4,11 +4,11 @@ export function normalizeAgentDisplayName(displayName: string): string {
   return name
 }
 
-export function normalizeAgentProjectPath(projectPath: string | null | undefined): string | null {
+export function normalizeAgentProjectPath(projectPath: string | null | undefined, invalidPathMessage = 'Choose an absolute working folder on the device.'): string | null {
   const path = projectPath?.trim() || ''
   if (!path) return null
   if (!isAbsoluteProjectPath(path)) {
-    throw new Error('项目目录必须是设备上的绝对路径，请等待目录加载完成后再选择。')
+    throw new Error(invalidPathMessage)
   }
   return path
 }

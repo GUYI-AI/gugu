@@ -9,14 +9,10 @@ import { ProjectSettingsStore } from './project-settings-store';
 import { ProjectViewStore } from './project-view';
 
 export type UnregisteredProjectPhase =
-  | 'creating-repo' // gh api — new mode only
-  | 'cloning' // git clone
   | 'registering' // db insert
   | 'error';
 
 export type UnmountedProjectPhase = 'opening' | 'error' | 'closing' | 'idle';
-
-export type ProjectMode = 'pick' | 'clone' | 'new';
 
 /**
  * Holds all mounted-only state for a project. Created atomically by
@@ -58,7 +54,7 @@ export class MountedProject {
       prSync: false,
     });
 
-    this._snapshotDisposer = snapshotRegistry.register(`project:${data.id}`, () => this.snapshot);
+    this._snapshotDisposer = snapshotRegistry.register(`projectRoot:${data.id}`, () => this.snapshot);
   }
 
   dispose(): void {
@@ -84,7 +80,6 @@ export class ProjectStore {
   phase: UnregisteredProjectPhase | UnmountedProjectPhase | null;
   error: string | undefined = undefined;
   errorCode: 'path-not-found' | 'path-access-blocked' | undefined = undefined;
-  mode: ProjectMode | null;
   mountedProject: MountedProject | null = null;
 
   constructor(
@@ -92,8 +87,7 @@ export class ProjectStore {
     id: string,
     name: string | null,
     data: LocalProject | null,
-    phase: UnregisteredProjectPhase | UnmountedProjectPhase | null,
-    mode: ProjectMode | null = null
+    phase: UnregisteredProjectPhase | UnmountedProjectPhase | null
   ) {
     this.state = state;
     this.id = id;
@@ -101,7 +95,6 @@ export class ProjectStore {
     this.data = data;
     this.createdAt = data?.createdAt ?? new Date().toISOString();
     this.phase = phase;
-    this.mode = mode;
     makeAutoObservable(this, { mountedProject: observable.ref });
   }
 
@@ -132,23 +125,6 @@ export class ProjectStore {
     this.error = undefined;
     this.errorCode = undefined;
   }
-
-  transitionToUnregistered(
-    id: string,
-    name: string,
-    phase: UnregisteredProjectPhase,
-    mode: ProjectMode
-  ): void {
-    this.mountedProject?.dispose();
-    this.mountedProject = null;
-    this.data = null;
-    this.id = id;
-    this.name = name;
-    this.state = 'unregistered';
-    this.phase = phase;
-    this.mode = mode;
-    this.error = undefined;
-  }
 }
 
 export type UnregisteredProject = ProjectStore & {
@@ -156,41 +132,17 @@ export type UnregisteredProject = ProjectStore & {
   id: string;
   name: string;
   phase: UnregisteredProjectPhase;
-  mode: ProjectMode;
   error: string | undefined;
 };
 
-export type UnmountedProject = ProjectStore & {
-  state: 'unmounted';
-  data: LocalProject;
-  phase: UnmountedProjectPhase;
-  error: string | undefined;
-  errorCode: 'path-not-found' | 'path-access-blocked' | undefined;
-};
-
-export function isUnregisteredProject(p: ProjectStore): p is UnregisteredProject {
-  return p.state === 'unregistered';
-}
-
-export function isUnmountedProject(p: ProjectStore): p is UnmountedProject {
-  return p.state === 'unmounted';
-}
-
-export function isMountedProject(p: ProjectStore): p is ProjectStore & {
-  state: 'mounted';
-  mountedProject: MountedProject;
-  data: LocalProject;
-} {
-  return p.state === 'mounted';
-}
+export { isUnregisteredProject, isUnmountedProject, isMountedProject } from './project-guards';
 
 export function createUnregisteredProject(
   id: string,
   name: string,
-  phase: UnregisteredProjectPhase,
-  mode: ProjectMode = 'pick'
+  phase: UnregisteredProjectPhase
 ): ProjectStore {
-  return new ProjectStore('unregistered', id, name, null, phase, mode);
+  return new ProjectStore('unregistered', id, name, null, phase);
 }
 
 export function createUnmountedProject(

@@ -3,7 +3,7 @@ import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
 import { isValidGitIdentity } from '@gugu/session-core/session-record/contract';
 import { observer } from 'mobx-react-lite';
 import { useState } from 'react';
-import { toast } from 'sonner';
+import { notify } from '@/lib/notices';
 import { workspaceBackend } from '@renderer/features/sessions/workspace-backend/workspace-backend';
 import { rpc } from '@renderer/lib/ipc';
 import { Button } from '@renderer/lib/ui/button';
@@ -20,6 +20,7 @@ import { Textarea } from '@renderer/lib/ui/textarea';
 import { formatPushErrorDetail } from '../../../utils';
 import { vcsFailureText } from '../../../vcs-failure';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
+import { isImeComposing } from '@/lib/ime';
 
 type CommitPhase =
   | 'idle'
@@ -68,7 +69,7 @@ export const CommitCard = observer(function CommitCard({ autoStage = false }: Co
     changesView.suppressNextAutoExpand('staged');
     const result = await git.stageAllFiles();
     if (!result.success) {
-      toast.error(vcsFailureText('stage', result.error, translate, 'changes.stageFailed'));
+      notify({ title: vcsFailureText('stage', result.error, translate, 'changes.stageFailed'), tier: 'error' });
       setPhase('idle');
       return false;
     }
@@ -111,7 +112,7 @@ export const CommitCard = observer(function CommitCard({ autoStage = false }: Co
     if (!result.success) {
       setPhase('idle');
       if (askIdentityIfNeeded(result.error, false)) return;
-      toast.error(vcsFailureText('commit', result.error, translate, 'changes.commitFailed'));
+      notify({ title: vcsFailureText('commit', result.error, translate, 'changes.commitFailed'), tier: 'error' });
       return;
     }
     setCommitMessage('');
@@ -130,9 +131,7 @@ export const CommitCard = observer(function CommitCard({ autoStage = false }: Co
     if (!commitResult.success) {
       setPhase('idle');
       if (askIdentityIfNeeded(commitResult.error, true)) return;
-      toast.error(
-        vcsFailureText('commit', commitResult.error, translate, 'changes.commitFailed')
-      );
+      notify({ title: vcsFailureText('commit', commitResult.error, translate, 'changes.commitFailed'), tier: 'error' });
       return;
     }
     setCommitMessage('');
@@ -145,9 +144,7 @@ export const CommitCard = observer(function CommitCard({ autoStage = false }: Co
     setPhase('pushing');
     const pushResult = await git.push();
     if (!pushResult.success) {
-      toast.error(
-        translate('changes.pushFailed', { detail: formatPushErrorDetail(pushResult.error, translate) })
-      );
+      notify({ title: translate('changes.pushFailed', { detail: formatPushErrorDetail(pushResult.error, translate) }), tier: 'error' });
       setPhase('idle');
       return;
     }
@@ -160,9 +157,7 @@ export const CommitCard = observer(function CommitCard({ autoStage = false }: Co
     if (!(await stageAllIfNeeded())) return;
     const commitResult = await git.commit(fullMessage);
     if (!commitResult.success) {
-      toast.error(
-        vcsFailureText('commit', commitResult.error, translate, 'changes.commitFailed')
-      );
+      notify({ title: vcsFailureText('commit', commitResult.error, translate, 'changes.commitFailed'), tier: 'error' });
       setPhase('idle');
       return;
     }
@@ -186,13 +181,13 @@ export const CommitCard = observer(function CommitCard({ autoStage = false }: Co
   };
 
   const actions: SplitButtonAction[] = [
-    { value: 'commit', label: 'Commit', action: () => void doCommit() },
-    { value: 'commit-push', label: 'Commit & Push', action: () => void doCommitAndPush() },
+    { value: 'commit', label: translate('changes.commit'), action: () => void doCommit() },
+    { value: 'commit-push', label: translate('changes.commitAndPush'), action: () => void doCommitAndPush() },
     ...(canCreatePr
       ? [
           {
             value: 'commit-pr',
-            label: 'Commit & Create PR',
+            label: translate('changes.commitAndCreatePr'),
             action: () => void doCommitAndCreatePr(),
           },
         ]
@@ -311,7 +306,7 @@ function GitIdentityForm({
         value={draft.email}
         onChange={(e) => onChange({ ...draft, email: e.target.value, error: null })}
         onKeyDown={(e) => {
-          if (e.key === 'Enter') onSave();
+          if (e.key === 'Enter' && !isImeComposing(e)) onSave();
         }}
         disabled={busy}
       />

@@ -1,12 +1,13 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
+import type { DeviceRpcError } from '@gugu/core/cloud/deviceRpcProtocol'
 import type { DeviceActionOutcome } from '@gugu/core/cloud/deviceActionHost'
 import type { PhoneDeviceInfo } from '../phone-device/nativePhoneActions'
 import type { PhoneGroupGrants } from '../phone-device/phoneActionCatalog'
 import type { phoneDeviceRow } from '../phone-device/phoneDeviceRow'
 
-export const phoneAgentAvailable = () => Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('GuguAgent')
+export const phoneAgentAvailable = () => Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android' && Capacitor.isPluginAvailable('GuguAgent')
 
-export interface PhoneAgentState {
+interface PhoneAgentState {
   ownerId?: string
   sessionId?: string
   status: 'idle' | 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted'
@@ -15,6 +16,7 @@ export interface PhoneAgentState {
 }
 
 export interface PhoneAgentHostState {
+  accountRevision?: string | null
   taskTimeline?: boolean
   project?: { id: string; name: string; path: string }
   ownerId?: string
@@ -38,17 +40,15 @@ export interface PhoneAgentSession {
   lastJobStatus?: string | null
   lastActiveAt?: string | null
 }
-
-export interface PhoneAgentConversation { agentUserId: string; chatId: string }
 export interface PhoneAgentHostCall {
   ownerId: string
   id: string
   channel: string
   args: unknown[]
 }
-export interface PhoneAgentHostReply { result?: unknown; error?: { code: string; message: string } }
+export interface PhoneAgentHostReply { result?: unknown; error?: DeviceRpcError }
 
-export interface PhoneAgentHostConfig {
+interface PhoneAgentHostConfig {
   ownerId: string
   deviceId: string
   installId: string
@@ -62,6 +62,18 @@ export interface PhoneAgentHostConfig {
   deviceRow: ReturnType<typeof phoneDeviceRow>
 }
 
+export type RecordingFolder = 'Recordings' | 'Call Recordings'
+export interface RecordingSyncStatus {
+  supported: boolean
+  permission: boolean
+  notifications: boolean
+  enabled: boolean
+  configured: boolean
+  folder: RecordingFolder
+  target?: string
+  failure?: string
+}
+
 export interface PhoneAgentWebAction {
   id: string
   ownerId: string
@@ -73,8 +85,10 @@ export interface PhoneAgentWebAction {
 export const nativeAgent = registerPlugin<{
   configure(input: PhoneAgentHostConfig): Promise<PhoneAgentHostState>
   hostState(input: { ownerId: string }): Promise<PhoneAgentHostState>
+  recordingSync(input: { ownerId: string; action: 'status' | 'permission' | 'start' | 'stop'; target?: string; folder?: RecordingFolder }): Promise<RecordingSyncStatus>
   hostCall(input: PhoneAgentHostCall): Promise<PhoneAgentHostReply>
   stopHost(input: { ownerId: string; clearCredentials?: boolean }): Promise<void>
+  resumeAfterAccountClosure(input: { ownerId: string }): Promise<{ resumed: true }>
   addListener(event: 'webAction', listener: (request: PhoneAgentWebAction) => void): Promise<PluginListenerHandle>
   webActionResult(input: { ownerId: string; id: string; result: DeviceActionOutcome }): Promise<void>
   cancelSession(input: { ownerId: string; sessionId: string }): Promise<void>

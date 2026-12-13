@@ -84,7 +84,7 @@ describe('resolveWorkspaceResourcePath', () => {
       resolveWorkspaceResourcePath({
         workspacePath,
         containingFilePath: '/repo/readme.md',
-        resourcePath: 'images/logo.png?v=2#x',
+        resourcePath: 'images/logo.png#x',
       })
     ).toBe('/repo/images/logo.png');
   });

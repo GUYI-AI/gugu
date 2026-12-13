@@ -1,14 +1,20 @@
+import type { ReactNode } from 'react';
+import { ContextThresholdMenu, effectiveAutoCompactThreshold, formatAutoCompactThreshold, type ContextThreshold } from './context-threshold';
+import { ChevronRight, X } from '../../../icons';
 import { Button } from '@session-ui/react/primitives/button';
 import { Popover } from '@session-ui/react/primitives/popover';
 import { cx } from '@session-ui/styles/utilities/cx';
 import * as styles from './chat-composer.css';
+import * as menu from '@session-ui/styles/recipes/menu.css';
 import { useMessages } from '../../localization/message-provider';
+import { formatTokenCount } from '@gugu/session-shared/format';
 
 // ── Data type ─────────────────────────────────────────────────────────────────
 
 export interface ContextUsage {
   used: number;
   size: number;
+  autoCompact?: { defaultTokens: number; ceiling: number };
   cost?: { amount: number; currency: string } | null;
   /** Where the current session gets billed. Unknown/subscription must hide provider currency. */
   costSource: 'platform' | 'api-key' | 'subscription' | 'unknown';
@@ -16,13 +22,12 @@ export interface ContextUsage {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
+/** 千/兆的进位判据与压缩行、模型 tooltip 同一份(session-shared);这里只是沿用旧名。 */
 function formatTokens(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(0)}k`;
-  return String(n);
+  return formatTokenCount(n);
 }
 
-export function providerCostForRoute(
+function providerCostForRoute(
   usage: Pick<ContextUsage, 'cost' | 'costSource'>
 ): { amount: number; currency: string } | null {
   return usage.costSource === 'api-key' ? (usage.cost ?? null) : null;
@@ -41,25 +46,40 @@ function formatCost(cost: { amount: number; currency: string }, locale: string):
   }
 }
 
-// ── Indicator ─────────────────────────────────────────────────────────────────
-//
-// @@@no context ring (2026-09-22,按 design.md 统一) —— 这里原来是一枚百分比圆环
-// (`<circle strokeDasharray={pct} 100 />`)。design.md 的 Reject 列表逐字点名:
-// 「The stock chat idiom inside our chat: … a percentage context ring」。
-// 触发器换成**一行读数**:同一份数字,不需要把一段弧长换算回「还剩多少」。
-// 弹层里那条线性条留着 —— 圆环在时它俩画的是同一个分数,现在只剩一个图形表达。
+function AutoCompactSetting({ threshold, limits }: { threshold: ContextThreshold; limits?: ContextUsage['autoCompact'] }) {
+  const { translate } = useMessages();
+  if (!threshold.set && !threshold.setWindowFirst) return null;
+  const value = formatAutoCompactThreshold(effectiveAutoCompactThreshold(threshold, limits));
+  return (
+    <div className={styles.contextUsageFooter}>
+      <ContextThresholdMenu threshold={threshold} autoCompact={limits} label={<>
+        <span className={menu.menuRowLabel}>{translate('composer.autoCompact')}</span>
+        <span className={menu.menuRowTrailing}>{value ?? '—'}</span>
+        {threshold.set && <ChevronRight size={14} aria-hidden className={menu.menuRowChevron} />}
+      </>} />
+      {threshold.setWindowFirst && <p className={styles.effortMenuLockedReason}>{translate('composer.setContextWindowFirst')}</p>}
+    </div>
+  );
+}
 
 export function ContextUsageIndicator({
   usage,
+  threshold,
+  harness,
   disabled,
 }: {
-  usage: ContextUsage;
+  usage?: ContextUsage | null;
+  threshold?: ContextThreshold;
+  harness?: { name: string; icon?: ReactNode };
   disabled?: boolean;
 }) {
   const { locale, translate } = useMessages();
-  const fraction = Math.min(1, Math.max(0, usage.used / usage.size));
-  const pct = Math.round(fraction * 100);
-  const providerCost = providerCostForRoute(usage);
+  const size = threshold?.maximum || usage?.size || 0;
+  const fraction = usage && size > 0 ? Math.min(1, Math.max(0, usage.used / size)) : 0;
+  const pct = Math.round(fraction * 1000) / 10;
+  const providerCost = usage && providerCostForRoute(usage);
+  const title = usage ? translate('composer.contextWindowUsed', { percent: pct }) : translate('composer.contextUsage');
+  const triggerLabel = harness ? `${harness.name} · ${title}` : title;
 
   return (
     <Popover.Root>
@@ -70,23 +90,39 @@ export function ContextUsageIndicator({
             size="sm"
             className={styles.usageTrigger}
             disabled={disabled}
-            aria-label={translate('composer.contextWindowUsed', { percent: pct })}
+            data-testid="context-usage-trigger"
+            aria-label={triggerLabel}
+            title={triggerLabel}
           >
-            <span className={cx(styles.usageReading, fraction >= 0.9 && styles.usageReadingWarn)}>
-              {formatTokens(usage.used)}/{formatTokens(usage.size)}
-            </span>
+            <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"
+              className={cx(styles.usageRing, fraction >= 0.9 && styles.usageRingWarn)}>
+              <circle className={styles.usageRingTrack} cx="9" cy="9" r="7" strokeWidth="2" />
+              {fraction > 0 && <circle cx="9" cy="9" r="7" pathLength="100" stroke="currentColor"
+                strokeWidth="2" strokeLinecap="round" strokeDasharray={`${fraction * 100} 100`}
+                transform="rotate(-90 9 9)" />}
+            </svg>
           </Button>
         }
       />
-      <Popover.Content align="end" side="top">
-        <Popover.Header>
-          <Popover.Title>{translate('composer.contextUsage')}</Popover.Title>
-        </Popover.Header>
+      <Popover.Content align="end" side="top" className={styles.usagePopover} data-testid="context-usage-panel">
+        <div className={styles.usageHeader}>
+          <Popover.Title className={styles.usageTitle}>{translate('composer.contextUsage')}</Popover.Title>
+          <div className={styles.usageHeaderActions}>
+            {harness && <span className={styles.usageHarness} data-slot="context-usage-harness">
+              {harness.icon}{harness.name}
+            </span>}
+            <Popover.Close aria-label={translate('composer.contextUsageClose')} className={styles.usageClose}>
+              <X size={13} aria-hidden />
+            </Popover.Close>
+          </div>
+        </div>
         <div className={styles.usagePopoverBody}>
           <div className={styles.usageStatsRow}>
-            <span className={styles.usagePercent}>{pct}%</span>
+            <span className={styles.usagePercent}>{usage ? `${pct.toFixed(1)}%` : '—'}</span>
             <span className={styles.usageTokenCount}>
-              {formatTokens(usage.used)} / {formatTokens(usage.size)} {translate('composer.tokens')}
+              {usage
+                ? translate('composer.contextTokensUsed', { used: formatTokens(usage.used), size: formatTokens(size) })
+                : size > 0 ? formatTokens(size) : '—'}
             </span>
           </div>
           <div className={styles.usageBarTrack} aria-hidden="true">
@@ -100,6 +136,7 @@ export function ContextUsageIndicator({
               {translate('composer.cost', { cost: formatCost(providerCost, locale) })}
             </div>
           ) : null}
+          {threshold && <AutoCompactSetting threshold={threshold} limits={usage?.autoCompact} />}
         </div>
       </Popover.Content>
     </Popover.Root>

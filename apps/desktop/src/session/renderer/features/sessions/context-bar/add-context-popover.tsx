@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronUp, Pencil, Plus, TextInitial, Trash2 } from '@/lib/icons'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { commandRegistry } from '@renderer/lib/commands/registry';
+import { useCommandDocument } from '@renderer/lib/commands/use-command-provider';
 import {
   Combobox,
   ComboboxCollection,
@@ -55,7 +56,7 @@ function CreatePromptRowView({ draft }: { draft: PromptDraft }) {
 }
 type AddContextPopoverSide = 'top' | 'bottom';
 
-export function ActionItemBaseRow({
+function ActionItemBaseRow({
   icon,
   label,
   text,
@@ -102,7 +103,7 @@ function PromptRowActions({
   };
 
   return (
-    <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover/context-row:opacity-100 group-focus-within/context-row:opacity-100">
+    <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover/row:opacity-100 group-row-kbd-focus:opacity-100">
       <Button
         variant="ghost"
         size="icon-xs"
@@ -125,7 +126,7 @@ function PromptRowActions({
   );
 }
 
-export function ActionItemRow({
+function ActionItemRow({
   action,
   onEditPrompt,
   onDeletePrompt,
@@ -138,14 +139,14 @@ export function ActionItemRow({
     case 'linked-issue':
       return (
         <ActionItemBaseRow
-          icon={<ProviderLogo provider={action.provider} className="h-3.5 w-3.5 shrink-0" />}
+          icon={<ProviderLogo provider={action.provider} />}
           label={action.issue.title}
           text={action.issue.identifier}
         />
       );
     case 'prompt':
       return (
-        <div className="group/context-row flex w-full min-w-0 items-center gap-2">
+        <div className="group/row flex w-full min-w-0 items-center gap-2">
           <ActionItemBaseRow
             icon={<TextInitial className="size-3.5 shrink-0" />}
             label={action.prompt.title}
@@ -165,7 +166,7 @@ export function ActionItemRow({
   }
 }
 
-export interface AddContextPopoverProps {
+interface AddContextPopoverProps {
   actions: ContextAction[];
   disabled: boolean;
   /** 缺省 = 词表里那句「没有可加入的内容」。 */
@@ -195,6 +196,7 @@ export function AddContextPopover({
   side = 'top',
 }: AddContextPopoverProps) {
   const { translate } = useSessionMessages();
+  const doc = useCommandDocument();
   // 提示词的增删改就地做:这个弹层是用户唯一看得见提示词的地方,增删改却只长在「资源库」那一页上,
   // 而那一页在会话页没有可见入口 —— owner 2026-09-10:「找不到地方增删改,按理说如果在这里直接
   // 增删改也行啊」。写库仍是 usePromptLibraryActions 那一份,弹层不另存一套。
@@ -251,9 +253,9 @@ export function AddContextPopover({
           execute: () => setOpen((value) => !value),
         },
       ],
-    });
+    }, doc);
 
-  }, [disabled, hotkeyEnabled, isActivePane]);
+  }, [disabled, doc, hotkeyEnabled, isActivePane]);
 
   // 弹层与对话框是两层浮层:先收弹层再开对话框,❌ 让它们同时在场抢焦点(输入框还留在弹层里,
   // 对话框拿不到 autofocus)。

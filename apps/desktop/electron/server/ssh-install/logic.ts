@@ -16,14 +16,16 @@ import type {
   ServerSshInstallPrompt,
   ServerSshInstallWarning,
   SshConfigHost,
-} from '../../../src/lib/serverSshInstall'
+} from '../../../shared/server-ssh-install'
 import type { DirectTerminalReason } from '../../../src/session/shared/direct-terminal-link'
 import { MACHINE_LIMIT_ERROR, parseMachineLimitRefusal, type MachineLimitRefusal } from '@gugu/core/cloud/machineLimit'
 import { serverProtocolTooOld } from '@gugu/core/cloud/serverMachineHealth'
 import { isIpLikeLabel } from '@gugu/core/shared/ipLikeLabel'
-import { isServerVersion } from '@gugu/core/cloud/serverDesktopVersions'
-import { quoteShellArg } from '../../session/main/utils/shellEscape'
-import { INCOMING_DIR, MATCH_MARK, versionManifestUrl } from '../server-account-versions'
+import { quoteShellArg } from '../../foundation/shell-escape'
+import { parseStatusJson } from '../server-status'
+import { remoteServerPaths } from '../server-names'
+import { desktopServerChannel } from '../../foundation/server-channel'
+import { LOGIN_ERROR_MARK, LOGIN_RESULT_MARK } from '../server-login-marks'
 
 // ── 用户填的地址 ───────────────────────────────────────────────────────────────
 
@@ -40,7 +42,7 @@ export type SshTarget = {
   options?: string[]
 }
 
-export type SshTargetProblem = { problem: 'invalid' | 'unsupportedOption' | 'command'; option?: string }
+type SshTargetProblem = { problem: 'invalid' | 'unsupportedOption' | 'command'; option?: string }
 
 const HOST_RE = /^[A-Za-z0-9_](?:[A-Za-z0-9._-]*[A-Za-z0-9_])?$/
 const USER_RE = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/
@@ -118,12 +120,8 @@ function parseDestination(text: string): { user?: string; host: string; port?: n
     if (bracket[2]) port = Number(bracket[2])
   } else {
     const colon = rest.match(/^([^:]+):(\d+)$/)
-    if (colon) {
-      host = colon[1]
-      port = Number(colon[2])
-    } else {
-      host = rest
-    }
+    host = colon?.[1] ?? rest
+    if (colon) port = Number(colon[2])
     if (!HOST_RE.test(host)) return null
   }
   return { user, host, port }
@@ -153,7 +151,7 @@ export function parseSshCommand(input: string): SshTarget | SshTargetProblem {
 
   const takeValue = (index: number, inline: string): { value: string; next: number } | null => {
     if (inline) return { value: inline, next: index }
-    const value = tokens[index + 1]
+    const value = tokens.at(index + 1)
     return value === undefined ? null : { value, next: index + 1 }
   }
 
@@ -249,19 +247,18 @@ export function isSafeSshOptionList(options: readonly unknown[]): boolean {
     const value = options[i + 1]
     if (typeof value !== 'string' || CONTROL_RE.test(value) || !value) return false
     i += 1
-    if (flag === '-i') {
-      if (value.startsWith('-')) return false
-    } else if (flag === '-J') {
-      if (!JUMP_RE.test(value)) return false
-    } else if (flag === '-o') {
-      const key = value.match(/^([A-Za-z]+)=/)?.[1]
-      const known = key ? SAFE_OPTION_KEYS.get(key.toLowerCase()) : undefined
-      if (!known || known !== key || key === 'Port' || key === 'User') return false
-    } else {
-      return false
-    }
+    if (!isSafeSshOptionValue(flag, value)) return false
   }
   return true
+}
+
+/** isSafeSshOptionList 的一对:`-i` / `-J` / `-o` 后面的值收不收;别的选项一律不收。 */
+function isSafeSshOptionValue(flag: string, value: string): boolean {
+  if (flag === '-i') return !value.startsWith('-')
+  if (flag === '-J') return JUMP_RE.test(value)
+  if (flag !== '-o') return false
+  const key = value.match(/^([A-Za-z]+)=/)?.[1]
+  return !!key && SAFE_OPTION_KEYS.get(key.toLowerCase()) === key && key !== 'Port' && key !== 'User'
 }
 
 /** 只要一个能用的目的地;看不懂就是 null。 */
@@ -292,6 +289,19 @@ export function includePatterns(line: string): string[] | null {
   return (directive[1].match(/"[^"]*"|'[^']*'|\S+/g) ?? []).map(stripQuotes)
 }
 
+/** 一行 `Host`:把其中没见过的具体别名记进 hosts,返回这一块此后的设置归谁。 */
+function hostBlock(value: string, seen: Set<string>, hosts: SshConfigHost[]): SshConfigHost[] {
+  const current: SshConfigHost[] = []
+  for (const alias of (value.match(/"[^"]*"|\S+/g) ?? []).map(stripQuotes)) {
+    if (!alias || /[*?!]/.test(alias) || seen.has(alias)) continue
+    seen.add(alias)
+    const host: SshConfigHost = { alias }
+    hosts.push(host)
+    current.push(host)
+  }
+  return current
+}
+
 /**
  * 列出配好的具体主机别名,给「从本机 SSH 配置里挑」用。尽力而为:只为了列名字和一行说明,
  * 真正连的时候一切以 ssh 自己解析为准(所以 Match、通配、变量展开这里都不管)。
@@ -308,15 +318,7 @@ export function parseSshConfigHosts(content: string): SshConfigHost[] {
     if (!directive) continue
     const [key, value] = directive
     if (key === 'host') {
-      current = []
-      for (const alias of (value.match(/"[^"]*"|\S+/g) ?? []).map(stripQuotes)) {
-        if (!alias || /[*?!]/.test(alias)) continue
-        if (seen.has(alias)) continue
-        seen.add(alias)
-        const host: SshConfigHost = { alias }
-        hosts.push(host)
-        current.push(host)
-      }
+      current = hostBlock(value, seen, hosts)
       continue
     }
     if (key === 'match') {
@@ -334,6 +336,12 @@ export function parseSshConfigHosts(content: string): SshConfigHost[] {
 }
 
 // ── ssh 参数 ───────────────────────────────────────────────────────────────────
+
+const sshKeepalive = ['-o', 'ServerAliveInterval=5', '-o', 'ServerAliveCountMax=3']
+
+function sshTargetOptions({ port, options }: SshTarget): string[] {
+  return [...(port === undefined ? [] : ['-p', String(port)]), ...(options?.length ? options : [])]
+}
 
 /**
  * #6264 一台机器一条认证过的连接,咕咕开着就一直在(照 VS Code Remote-SSH:一个窗口连一台机器只认证一次,
@@ -374,17 +382,14 @@ export function buildSshArgs(
     '-o', 'ConnectTimeout=20',
     // 心跳:每 5 秒问一声,连着 3 声没回就判断线(约 15 秒,对齐 VS Code 的 5s 心跳 / 20s 超时)——
     // 这条主连接也被直连终端复用;睡眠醒来、换 Wi-Fi 之后要靠它尽快发现链路已经死了,再由桌面自动重连。
-    '-o', 'ServerAliveInterval=5',
-    '-o', 'ServerAliveCountMax=3',
+    ...sshKeepalive,
     '-o', 'LogLevel=VERBOSE',
   ]
   if (options.controlPath) {
     args.push('-o', 'ControlMaster=auto', '-o', `ControlPath=${options.controlPath}`, '-o', `ControlPersist=${options.persist ?? '120'}`)
   }
-  if (target.port !== undefined) args.push('-p', String(target.port))
-  if (target.options?.length) args.push(...target.options)
   // `--` 之后才是目的地:即便地址校验漏了什么,它也不可能再被当成 ssh 的选项。
-  args.push('--', target.destination)
+  args.push(...sshTargetOptions(target), '--', target.destination)
   if (options.remoteCommand) args.push(options.remoteCommand)
   else args.push('sh', '-s')
   return args
@@ -392,22 +397,25 @@ export function buildSshArgs(
 
 // ── SSH 的提问 ─────────────────────────────────────────────────────────────────
 
+function hostKeyPrompt(message: string): Omit<ServerSshInstallPrompt, 'id' | 'retry'> {
+  const host = message.match(/authenticity of host '([^']+)'/)?.[1].replace(/\s*\(.*\)$/, '') ?? ''
+  const key = message.match(/(\S+) key fingerprint is:?\s*(\S+?)\.?\s*$/m)
+  return host || key
+    ? { kind: 'hostKey', message, hostKey: { host, keyType: key?.[1] ?? '', fingerprint: key?.[2] ?? '' } }
+    : { kind: 'hostKey', message }
+}
+
 /**
  * 把 ssh 经 askpass 问的一句话认成界面上的一种提问。`mode` 是 ssh 给 askpass 的 SSH_ASKPASS_PROMPT:
  * `none` = 只是提醒人去做件事(碰一下安全密钥),ssh 不等回答。`home` 用来把密钥路径缩成 `~/…`。
  */
 export function describePrompt(message: string, mode = '', home = ''): Omit<ServerSshInstallPrompt, 'id' | 'retry'> {
-  const firstLine = message.split(/\r?\n/).map((line) => line.trim()).find(Boolean) ?? ''
-  const lastLine = message.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).pop() ?? ''
-  if (mode === 'none') return { kind: 'notice', message, label: firstLine }
-  if (/continue connecting|\(yes\/no|Please type 'yes', 'no'/i.test(message)) {
-    const host = message.match(/authenticity of host '([^']+)'/)?.[1]?.replace(/\s*\(.*\)$/, '') ?? ''
-    const key = message.match(/(\S+) key fingerprint is:?\s*(\S+?)\.?\s*$/m)
-    return {
-      kind: 'hostKey',
-      message,
-      ...(host || key ? { hostKey: { host, keyType: key?.[1] ?? '', fingerprint: key?.[2] ?? '' } } : {}),
-    }
+  const lines = message.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
+  if (mode === 'none') return { kind: 'notice', message, label: lines.at(0) ?? '' }
+  const lastLine = lines.at(-1) ?? ''
+  // Windows 上 askpass 经 .cmd 转一手,cmd 在第一个换行处截断参数:主机指纹的提问只剩「authenticity of host」那一行。
+  if (/continue connecting|\(yes\/no|Please type 'yes', 'no'|authenticity of host/i.test(message)) {
+    return hostKeyPrompt(message)
   }
   const passphrase = message.match(/passphrase for (?:key )?'([^']+)'/i)
   if (passphrase) {
@@ -416,9 +424,9 @@ export function describePrompt(message: string, mode = '', home = ''): Omit<Serv
   }
   const password = lastLine.match(/^(?:\(([^)]+)\)\s*)?(?:(\S+?)'s\s+)?password:?\s*$/i)
   if (password && (password[1] || password[2] || /^password/i.test(lastLine))) {
-    return { kind: 'password', message, ...(password[1] || password[2] ? { subject: password[1] ?? password[2] } : {}) }
+    return { kind: 'password', message, ...(password[1] || password[2] ? { subject: password[1] || password[2] } : {}) }
   }
-  return { kind: 'otp', message, label: lastLine || firstLine }
+  return { kind: 'otp', message, label: lastLine }
 }
 
 // ── 远端脚本(经标准输入喂给 sh -s)──────────────────────────────────────────────
@@ -426,25 +434,22 @@ export function describePrompt(message: string, mode = '', home = ''): Omit<Serv
 
 export const PROBE_BEGIN = '__GUGU_PROBE_BEGIN__'
 export const PROBE_END = '__GUGU_PROBE_END__'
-/** 与 electron/server/server-login.ts 同名常量一致;那边打、这边读。 */
-export const LOGIN_RESULT_MARK = '__GUGU_LOGIN_RESULT__'
-export const LOGIN_ERROR_MARK = '__GUGU_LOGIN_ERROR__'
 /** 下载脚本打给桌面看的机器可读行。 */
-export const BYTES_MARK = '__GUGU_BYTES__'
-export const TOTAL_MARK = '__GUGU_TOTAL__'
-export const MANIFEST_MARK = '__GUGU_MANIFEST__'
+const BYTES_MARK = '__GUGU_BYTES__'
+const TOTAL_MARK = '__GUGU_TOTAL__'
+const MANIFEST_MARK = '__GUGU_MANIFEST__'
 export const NO_INTERNET_MARK = '__GUGU_NO_INTERNET__'
 const ALIVE_MARK = '__GUGU_ALIVE__'
 /** 下载脚本连不上下载站时的退出码(桌面据此改走「本机下载后传过去」)。 */
 export const NO_INTERNET_EXIT = 3
 
-const SERVER_BIN = '"$HOME/.local/bin/gugu-server"'
-const SERVER_HOME = '"${GUGU_SERVER_HOME:-$HOME/.gugu-server}"'
+/** 找的、装的都是这台桌面那条通道的 server(server-names.ts):正式版桌面看不见同一个用户下的 Beta,反过来也一样。 */
+const { bin: SERVER_BIN, home: SERVER_HOME } = remoteServerPaths(desktopServerChannel())
 /** 本机下载好的包经 SSH 传到那台机器上的落点(相对家目录,登录 shell 的起点就是家目录)。 */
 export const UPLOAD_FILE = '.gugu-server-upload.tar.gz'
 
 /** 咕咕 server 带的 Node 官方构建要求 glibc ≥ 2.28(Debian 10 / Ubuntu 18.10 / RHEL 8 起)。 */
-export const MIN_GLIBC: readonly [number, number] = [2, 28]
+const MIN_GLIBC: readonly [number, number] = [2, 28]
 /** 装一次要的空间:包约 110MB,解开约 350MB,下载(或传过来的包及其副本)与解包同时在盘上。 */
 export const MIN_FREE_KB = 700 * 1024
 
@@ -473,8 +478,6 @@ export function probeScript(): string {
     'if [ -x "$B" ]; then',
     '  echo "installed=$(cat "$H/current/version" 2>/dev/null || echo unknown)"',
     '  if "$B" help 2>/dev/null | grep -q -- "--grant-stdin"; then echo grant=1; fi',
-    // #6264 认得 match-version = 每个账号能各跑各的版本(换版只重启那一个账号);不认得的老 server 只能整台换。
-    '  if "$B" help 2>/dev/null | grep -q -- "match-version"; then echo match=1; fi',
     // 这份说哪一版桌面↔server 协议。分清三种:报出来了 / 老版本明确不认这条命令(退出码 2 + 「不认识的命令」)/
     // 其它失败(崩溃、超时、权限)—— 只有前两种能判「太旧」,第三种照实报失败,❌ 当太旧去重装(installedServerTooOld)。
     '  if command -v timeout >/dev/null 2>&1; then PO="$(timeout 20 "$B" protocol 2>&1)"; else PO="$("$B" protocol 2>&1)"; fi',
@@ -485,13 +488,11 @@ export function probeScript(): string {
     `  if [ "$PC" = 2 ] && printf '%s' "$PO" | grep -qF '${unknownCommandLine('protocol')}'; then echo protocol_unknown=1; fi`,
     '  echo "protocol_err=$(printf \'%s\\n\' "$PO" | tail -n 1 | tr -d \'\\r\' | cut -c1-200)"',
     'fi',
-    'P="$(cat "$H/data/server.lock" 2>/dev/null)"',
-    'if [ -n "$P" ] && kill -0 "$P" 2>/dev/null; then echo running=1; fi',
-    'for d in "$H"/accounts/*/; do',
-    '  [ -f "${d}data/server-session.enc" ] || continue',
-    '  e="$(sed -n \'s/.*"email": *"\\([^"]*\\)".*/\\1/p\' "${d}account.json" 2>/dev/null | head -n 1)"',
-    '  echo "account=$(basename "$d") $e"',
-    'done',
+    'if [ -x "$B" ]; then',
+    '  SO="$("$B" status --json 2>&1)"; SC=$?',
+    '  echo "status_exit=$SC"',
+    '  printf \'%s\\n\' "$SO"',
+    'fi',
     'if command -v curl >/dev/null 2>&1; then echo fetcher=curl; elif command -v wget >/dev/null 2>&1; then echo fetcher=wget; fi',
     'echo "freekb=$(df -Pk "$HOME" 2>/dev/null | awk \'NR==2{print $4}\')"',
     'X="$HOME/.gugu-exec-test.$$"',
@@ -516,8 +517,6 @@ export type ProbeResult = {
   libc: string
   installedVersion: string | null
   supportsGrant: boolean
-  /** 装着的那份认得 `match-version`(每个账号各跑各的版本)。 */
-  supportsMatch: boolean
   /** 装着的那份说的桌面↔server 协议版本;没报出来(不认这条命令 / 命令失败 / 没装)= null。 */
   installedProtocol: number | null
   /**
@@ -535,56 +534,62 @@ export type ProbeResult = {
   /** 家目录里能不能执行程序(noexec 挂载时不能);没测成为 null。 */
   exec: boolean | null
   accounts: Array<{ userId: string; email: string | null }>
+  statusError?: string | null
+}
+
+/** 探测段里的 `键=值` 行。 */
+function probeFields(section: string): Map<string, string> {
+  const fields = new Map<string, string>()
+  for (const line of section.split(/\r?\n/)) {
+    const eq = line.indexOf('=')
+    if (eq > 0) fields.set(line.slice(0, eq).trim(), line.slice(eq + 1).trim())
+  }
+  return fields
+}
+
+/** 装着的那份经 status --json 报的账号状态;没装 = 没有报告、没有错。 */
+function probeAccountState(stdout: string, begin: number, end: number, fields: ReadonlyMap<string, string>) {
+  const report = fields.get('installed') ? parseStatusJson(stdout.slice(begin, end)) : null
+  const statusError = !fields.get('installed') ? null : fields.get('status_exit') !== '0' || !report
+    ? `Could not determine the installed server account state: status --json exit ${fields.get('status_exit') ?? '?'} or invalid status markers/JSON` : null
+  const accounts = report?.accounts.filter(account => account.signedIn && !account.signedOut).map(({ userId, email }) => ({ userId, email })) ?? []
+  return { report, statusError, accounts }
+}
+
+/** 装着的那份说哪一版协议,以及问它的结果(见 ProbeResult.protocolCheck)。 */
+function probeProtocol(fields: ReadonlyMap<string, string>) {
+  const protocol = fields.get('protocol') ?? ''
+  const installedProtocol = /^\d{1,6}$/.test(protocol) ? Number(protocol) : null
+  const protocolCheck: ProbeResult['protocolCheck'] = !fields.get('installed') ? null : installedProtocol !== null ? 'ok'
+    : fields.get('protocol_unknown') === '1' ? 'unknownCommand' : 'failed'
+  return { installedProtocol, protocolCheck }
 }
 
 export function parseProbeOutput(stdout: string): ProbeResult | null {
   const begin = stdout.lastIndexOf(PROBE_BEGIN)
   const end = stdout.indexOf(PROBE_END, begin)
   if (begin < 0 || end < 0) return null
-  const fields = new Map<string, string>()
-  const accounts: ProbeResult['accounts'] = []
-  for (const line of stdout.slice(begin + PROBE_BEGIN.length, end).split(/\r?\n/)) {
-    const eq = line.indexOf('=')
-    if (eq <= 0) continue
-    const key = line.slice(0, eq).trim()
-    const value = line.slice(eq + 1).trim()
-    if (key === 'account') {
-      const [userId, ...rest] = value.split(' ')
-      if (/^[A-Za-z0-9_-]{1,128}$/.test(userId)) accounts.push({ userId, email: rest.join(' ').trim() || null })
-      continue
-    }
-    fields.set(key, value)
-  }
+  const fields = probeFields(stdout.slice(begin + PROBE_BEGIN.length, end))
+  const { report, statusError, accounts } = probeAccountState(stdout, begin, end, fields)
   const fetcher = fields.get('fetcher')
   const freeKb = Number(fields.get('freekb'))
-  const installedProtocol = /^\d{1,6}$/.test(fields.get('protocol') ?? '') ? Number(fields.get('protocol')) : null
-  const protocolCheck: ProbeResult['protocolCheck'] = !fields.get('installed')
-    ? null
-    : installedProtocol !== null
-      ? 'ok'
-      : fields.get('protocol_unknown') === '1'
-        ? 'unknownCommand'
-        : 'failed'
+  const { installedProtocol, protocolCheck } = probeProtocol(fields)
   const exec = fields.get('exec')
+  const text = (field: string) => fields.get(field) ?? ''
   return {
-    os: fields.get('os') ?? '',
-    arch: fields.get('arch') ?? '',
-    user: fields.get('user') ?? '',
-    hostname: fields.get('hostname') ?? '',
-    distro: fields.get('distro') ?? '',
-    libc: fields.get('libc') ?? '',
+    os: text('os'), arch: text('arch'), user: text('user'),
+    hostname: text('hostname'), distro: text('distro'), libc: text('libc'),
     installedVersion: fields.get('installed') || null,
     supportsGrant: fields.get('grant') === '1',
-    supportsMatch: fields.get('match') === '1',
     installedProtocol,
     protocolCheck,
     protocolError: protocolCheck === 'failed' ? `exit ${fields.get('protocol_exit') ?? '?'}: ${fields.get('protocol_err') ?? ''}`.trim() : null,
-    running: fields.get('running') === '1',
+    running: report?.supervisorVersion != null || report?.accounts.some(account => account.running) === true,
     fetcher: fetcher === 'curl' || fetcher === 'wget' ? fetcher : null,
     freeKb: fields.get('freekb') && Number.isFinite(freeKb) ? freeKb : null,
     writable: fields.get('writable') !== '0',
     exec: exec === '1' ? true : exec === '0' ? false : null,
-    accounts,
+    accounts, statusError,
   }
 }
 
@@ -616,7 +621,7 @@ export function installedProtocolUnreadable(probe: Pick<ProbeResult, 'installedV
 }
 
 /** `glibc 2.35` → [2, 35];musl / 读不到 → null。 */
-export function glibcVersion(libc: string): [number, number] | null {
+function glibcVersion(libc: string): [number, number] | null {
   const match = libc.match(/glibc\s+(\d+)\.(\d+)/i)
   return match ? [Number(match[1]), Number(match[2])] : null
 }
@@ -661,11 +666,6 @@ export function manifestUrl(base: string, channel: string, probe: Pick<ProbeResu
  */
 export function installScriptUrl(base: string, channel: string): string {
   return `${base}/${channel}/install.sh`
-}
-
-/** 某一版的清单(钉在这一版上):`<根>/<版本>/<系统>-<架构>.txt`。 */
-export function versionedManifestUrl(base: string, version: string, probe: Pick<ProbeResult, 'os' | 'arch'>): string {
-  return versionManifestUrl(base, version, `${platformFromUname(probe.os)}-${archFromUname(probe.arch)}`)
 }
 
 /**
@@ -763,71 +763,6 @@ export function oneLineInstallCommand(downloadBase: string, channel: string, fet
     : `curl -fsSL ${downloadBase}/install.sh | ${pipe}`
 }
 
-// ── #6264 换成和这台桌面匹配的那一版(那台机器认得 match-version 时)─────────────────────────
-
-const ACCOUNT_RE = /^[A-Za-z0-9_-]{1,128}$/
-const DESKTOP_RE = /^[A-Za-z0-9:_-]{1,128}$/
-
-/** 报这台桌面是哪一版、问这个账号的目标版本(同一账号几台桌面取最新)。 */
-export function matchReportScript(options: { accountUserId: string; desktopId: string; version: string; protocol: number }): string {
-  if (!ACCOUNT_RE.test(options.accountUserId) || !DESKTOP_RE.test(options.desktopId) || !isServerVersion(options.version)) {
-    throw new Error('账号 / 桌面 / 版本的形状不对')
-  }
-  return `${SERVER_BIN} match-version --account ${options.accountUserId} --desktop ${options.desktopId} --version ${options.version} --protocol ${Math.max(0, Math.floor(options.protocol))} </dev/null\n`
-}
-
-/**
- * 请守护进程把这一个账号换到这一版,等它真的换过去。没装由它自己装(下载,或用 incomingUploadCommand 放进去的包),
- * 桌面 ❌ 再装一份:换版装东西的只有那台机器上的守护进程(server-account-converge.ts)。
- */
-export function matchApplyScript(options: { accountUserId: string; version: string; now?: boolean }): string {
-  if (!ACCOUNT_RE.test(options.accountUserId) || !isServerVersion(options.version)) throw new Error('账号 / 版本的形状不对')
-  return `${SERVER_BIN} match-version --account ${options.accountUserId} --apply ${options.version}${options.now ? ' --now' : ''} </dev/null\n`
-}
-
-/**
- * 连不上下载站的机器:本机下好的包经 SSH 放进那台机器的 `versions/.incoming/<版本>.tar.gz`(server-account-versions.ts
- * incomingPackage),守护进程装它而 ❌ 下载。包先写成 `.part`,写完才改名。
- */
-export function incomingUploadCommand(version: string): string {
-  if (!isServerVersion(version)) throw new Error('版本号格式不对')
-  const dir = `${SERVER_HOME}/versions/${INCOMING_DIR}`
-  return `mkdir -p ${dir} && cat > ${dir}/${version}.tar.gz.part && mv ${dir}/${version}.tar.gz.part ${dir}/${version}.tar.gz`
-}
-
-/** 再写那一版的清单行(版本 sha256 来源):守护进程看到它才去装,所以在包传完之后写。 */
-export function incomingManifestScript(version: string, sha256: string): string {
-  if (!isServerVersion(version)) throw new Error('版本号格式不对')
-  if (!/^[0-9a-f]{64}$/.test(sha256)) throw new Error('校验值格式不对')
-  const dir = `${SERVER_HOME}/versions/${INCOMING_DIR}`
-  return `printf '%s\\n' '${version} ${sha256} desktop-upload' > ${dir}/${version}.txt.part && mv ${dir}/${version}.txt.part ${dir}/${version}.txt\n`
-}
-
-export type MatchReport = { target: string; running: string | null; installed: boolean; supervisor: boolean }
-
-/** 读 match-version 打的那一行(之前可能夹着对方 rc 打的字)。认不出 = null。 */
-export function parseMatchOutput(stdout: string): Record<string, string> | null {
-  const at = stdout.lastIndexOf(`${MATCH_MARK} `)
-  if (at < 0) return null
-  const fields: Record<string, string> = {}
-  for (const pair of (stdout.slice(at + MATCH_MARK.length + 1).split(/\r?\n/)[0] ?? '').trim().split(/\s+/)) {
-    const eq = pair.indexOf('=')
-    if (eq > 0) fields[pair.slice(0, eq)] = pair.slice(eq + 1)
-  }
-  return fields
-}
-
-export function parseMatchReport(stdout: string): MatchReport | null {
-  const fields = parseMatchOutput(stdout)
-  if (!fields || !isServerVersion(fields.target)) return null
-  return {
-    target: fields.target,
-    running: isServerVersion(fields.running) ? fields.running : null,
-    installed: fields.installed === '1',
-    supervisor: fields.supervisor === '1',
-  }
-}
-
 /** 第四步:注册常驻服务。 */
 
 export function serviceScript(): string {
@@ -878,10 +813,11 @@ export function classifySshFailure(stderr: string): ServerSshInstallFailureReaso
  * 指纹变了时,ssh 的报错里写着要删的是哪条记录、对方现在的新指纹。
  * 「Offending ECDSA key in /x/known_hosts:3」「… for [host]:2222 has changed」「The fingerprint … is\nSHA256:…」。
  */
-export function changedHostKey(stderr: string, fallbackHost: string): { host: string; fingerprint: string | null } {
+export function changedHostKey(stderr: string, fallbackHost: string) {
   const host = stderr.match(/(?:key for|Host key for) (\S+) has changed/i)?.[1] ?? fallbackHost
   const fingerprint = stderr.match(/(SHA256:[A-Za-z0-9+/=]+)/)?.[1] ?? null
-  return { host, fingerprint }
+  const location = stderr.match(/^Offending [^\r\n]+? key in ([^\r\n]+:\d+)\r?$/m)?.[1]
+  return { host, fingerprint, ...(location ? { location } : {}) }
 }
 
 /** known_hosts 里这台机器的写法:非 22 端口是 `[主机]:端口`(`ssh-keygen -R` 要的就是这一串)。 */
@@ -991,7 +927,7 @@ export function machineLimitFromLoginError(error: string | null): { refusal: Mac
   return { refusal: parseMachineLimitRefusal(error.slice(MACHINE_LIMIT_ERROR.length).trim()) }
 }
 
-export type LoginOutcome =
+type LoginOutcome =
   | { ok: true; userId: string; email: string | null; others: string[]; deviceId: string | null }
   | { ok: false; error: string | null }
 
@@ -1036,6 +972,13 @@ export function liveLine(chunk: string): string | null {
   return lines.length ? lines[lines.length - 1].slice(0, 200) : null
 }
 
+function loopbackForward({ localPort, remotePort }: { localPort: number; remotePort: number }): string {
+  for (const port of [localPort, remotePort]) {
+    if (!Number.isInteger(port) || port <= 0 || port >= 65536) throw new Error('端口形状不对')
+  }
+  return `127.0.0.1:${localPort}:localhost:${remotePort}`
+}
+
 /**
  * #6264 会话右侧工作区的「浏览器」打开 localhost:<端口> 时:把这台电脑的 localPort 经 SSH 转到那台机器的 remotePort
  * (照 VS Code 的端口转发)。只监听本机回环地址,❌ 让局域网里的别人经这台电脑摸到那台机器。
@@ -1050,23 +993,12 @@ export function buildForwardSshArgs(
   target: SshTarget,
   options: { localPort: number; remotePort: number },
 ): string[] {
-  for (const port of [options.localPort, options.remotePort]) {
-    if (!Number.isInteger(port) || port <= 0 || port >= 65536) throw new Error('端口形状不对')
-  }
-  const args = [
-    '-N',
-    '-T',
-    '-o', 'ExitOnForwardFailure=yes',
-    '-o', 'ConnectTimeout=15',
-    '-o', 'ServerAliveInterval=5',
-    '-o', 'ServerAliveCountMax=3',
-    '-o', 'LogLevel=ERROR',
-    '-o', 'ControlPath=none',
+  const forward = loopbackForward(options)
+  return [
+    '-N', '-T', '-o', 'ExitOnForwardFailure=yes', '-o', 'ConnectTimeout=15',
+    ...sshKeepalive, '-o', 'LogLevel=ERROR', '-o', 'ControlPath=none',
+    ...sshTargetOptions(target), '-L', forward, '--', target.destination,
   ]
-  if (target.port !== undefined) args.push('-p', String(target.port))
-  if (target.options?.length) args.push(...target.options)
-  args.push('-L', `127.0.0.1:${options.localPort}:localhost:${options.remotePort}`, '--', target.destination)
-  return args
 }
 
 /**
@@ -1076,46 +1008,29 @@ export function buildForwardSshArgs(
  *    关掉浏览器页签 = cancel,转发随之撤掉。
  * 只绑本机回环地址,与 buildForwardSshArgs 相同。
  */
-export function buildEnsureMasterArgs(target: SshTarget, controlPath: string): string[] {
-  const args = [
-    '-T',
-    '-o', 'ConnectTimeout=15',
-    '-o', 'ServerAliveInterval=5',
-    '-o', 'ServerAliveCountMax=3',
-    '-o', 'LogLevel=ERROR',
-    '-o', 'ControlMaster=auto',
-    '-o', `ControlPath=${controlPath}`,
-    '-o', `ControlPersist=${SHARED_CONTROL_PERSIST}`,
-  ]
-  if (target.port !== undefined) args.push('-p', String(target.port))
-  if (target.options?.length) args.push(...target.options)
-  args.push('--', target.destination, 'exit 0')
-  return args
+export function buildEnsureMasterArgs(target: SshTarget, controlPath: string | null): string[] {
+  const args = ['-T', '-o', 'ConnectTimeout=15', ...sshKeepalive, '-o', 'LogLevel=ERROR']
+  // 没有共享连接(Windows):只认证一次(记下新指纹、装上钥匙),❌ 留连接。
+  if (controlPath) args.push('-o', 'ControlMaster=auto', '-o', `ControlPath=${controlPath}`, '-o', `ControlPersist=${SHARED_CONTROL_PERSIST}`)
+  return [...args, ...sshTargetOptions(target), '--', target.destination, 'exit 0']
+}
+
+function muxCommand(target: SshTarget, controlPath: string, op: 'forward' | 'cancel' | 'exit' | 'check', forward: string[] = []): string[] {
+  // %C 按主机、端口、用户、跳板算，必须沿用创建共享连接时的选项。
+  return ['-o', `ControlPath=${controlPath}`, '-o', 'LogLevel=ERROR', '-O', op, ...forward, ...sshTargetOptions(target), '--', target.destination]
 }
 
 export function buildMuxForwardArgs(
   target: SshTarget,
   options: { controlPath: string; localPort: number; remotePort: number; op: 'forward' | 'cancel' },
 ): string[] {
-  for (const port of [options.localPort, options.remotePort]) {
-    if (!Number.isInteger(port) || port <= 0 || port >= 65536) throw new Error('端口形状不对')
-  }
-  const args = ['-o', `ControlPath=${options.controlPath}`, '-o', 'LogLevel=ERROR', '-O', options.op]
-  args.push('-L', `127.0.0.1:${options.localPort}:localhost:${options.remotePort}`)
-  if (target.port !== undefined) args.push('-p', String(target.port))
-  // %C 按主机、端口、用户、跳板算:选项少一个就找不到那条连接。
-  if (target.options?.length) args.push(...target.options)
-  args.push('--', target.destination)
-  return args
+  const forward = loopbackForward(options)
+  return muxCommand(target, options.controlPath, options.op, ['-L', forward])
 }
 
 /** 收掉(或看一眼)这台机器那条共享连接。 */
 export function buildMuxControlArgs(target: SshTarget, controlPath: string, op: 'exit' | 'check'): string[] {
-  const args = ['-o', `ControlPath=${controlPath}`, '-o', 'LogLevel=ERROR', '-O', op]
-  if (target.port !== undefined) args.push('-p', String(target.port))
-  if (target.options?.length) args.push(...target.options)
-  args.push('--', target.destination)
-  return args
+  return muxCommand(target, controlPath, op)
 }
 
 /**

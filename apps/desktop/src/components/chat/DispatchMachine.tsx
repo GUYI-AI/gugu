@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDevicesStore } from '@/store/devicesContext'
-import { MachinesPage } from '@/mobile/agent-watch/MachinesPage'
-import { useMachineLabel } from '@/mobile/agent-watch/useMachineLabel'
+import { MachinesPage } from '@/components/session-watch/MachinesPage'
+import { useMachineLabel } from '@/components/session-watch/useMachineLabel'
 import { Button } from '../ui/Button'
 import { Sheet } from '../ui/Sheet'
 
@@ -16,11 +16,11 @@ export function DispatchMachine({ deviceId, onPick }: { deviceId: string | null;
   return (
     <>
       <Button variant="secondary" size="sm" onClick={() => setChoosing(true)} data-testid="dispatch-machine">
-        {t('agentWatch.create.pickMachine')}{device ? ` · ${label(device)}` : ''}
+        {t('agentWatch.create.pickMachine')}{device ? ` ${label(device)}` : ''}
       </Button>
       {choosing && (
         <Sheet onClose={() => setChoosing(false)} fullScreenMobile testId="dispatch-machine-picker" ariaLabel={t('agentWatch.create.pickMachine')}>
-          <MachinesPage computersOnly onBack={() => setChoosing(false)} onOpenDevice={(picked) => { onPick(picked.device_id); setChoosing(false) }} />
+          <MachinesPage onBack={() => setChoosing(false)} onOpenDevice={(picked) => { onPick(picked.device_id); setChoosing(false) }} />
         </Sheet>
       )}
     </>

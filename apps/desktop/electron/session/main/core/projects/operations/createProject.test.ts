@@ -6,6 +6,7 @@ import { ok, type Result } from '@gugu/session-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IMPLICIT_SESSION_HOME_PROJECT_ID } from '@shared/core/projects/session-home-project';
 import { createLocalProject, getLocalProjectPathStatus } from './create-local-project';
+import { recordProjectRegistration } from './project-registration-origin';
 
 const mocks = vi.hoisted(() => ({
   acquireRuntimeMock: vi.fn(),
@@ -51,6 +52,8 @@ vi.mock('./project-folders', () => ({
 }));
 
 vi.mock('./getProjects', () => ({ getLocalProjectByPath: mocks.rootOwnerMock }));
+
+vi.mock('./project-registration-origin', () => ({ recordProjectRegistration: vi.fn() }));
 
 vi.mock('@main/core/projects/project-events', () => ({ projectEvents: { _emit: mocks.emitMock } }));
 
@@ -98,6 +101,7 @@ beforeEach(() => {
   mocks.ensureRootMock.mockReturnValue('ws-root');
   mocks.attachedOwnerMock.mockResolvedValue(undefined);
   mocks.rootOwnerMock.mockResolvedValue(undefined);
+  mocks.updateMock.mockReturnValue({ set: () => ({ where: () => ({ run: () => {} }) }) });
   mocks.attachFolderMock.mockResolvedValue({ success: true });
   mocks.valuesMock.mockReturnValue({ returning: () => ({ get: () => mocks.returningMock()[0] }) });
   mocks.openProjectMock.mockResolvedValue(undefined);
@@ -161,6 +165,31 @@ describe('createLocalProject', () => {
     expect(restored.rootFolderDetached).toBeUndefined();
     expect(mocks.attachFolderMock).toHaveBeenCalledWith('original-project', projectPath);
     expect(mocks.insertMock).not.toHaveBeenCalled();
+  });
+
+  it.each(['root', 'attached'])('reopens an archived project from its %s folder without rebuilding memberships', async (kind) => {
+    const projectPath = tempProjectPath();
+    const original = { type: 'local', id: 'original-project', name: 'Original', path: projectPath,
+      archivedAt: '2026-10-30T10:00:00Z', repositoryWorkspaceId: 'original-root', baseRef: null };
+    (kind === 'root' ? mocks.rootOwnerMock : mocks.attachedOwnerMock).mockResolvedValue(original);
+    const restored = expectOk(await createLocalProject({ path: projectPath, name: 'New name', exactPath: true }));
+    expect(restored).toMatchObject({ id: 'original-project', repositoryWorkspaceId: 'original-root' });
+    expect(restored.archivedAt).toBeUndefined();
+    expect(mocks.emitMock).toHaveBeenCalledWith('project:created', restored);
+    expect(mocks.attachFolderMock).not.toHaveBeenCalled();
+    expect(mocks.insertMock).not.toHaveBeenCalled();
+  });
+
+  it('automatic history lookup does not restore an archived project', async () => {
+    const projectPath = tempProjectPath();
+    const archived = { type: 'local', id: 'original-project', name: 'Original', path: projectPath,
+      archivedAt: '2026-10-30T10:00:00Z', rootFolderDetached: true, repositoryWorkspaceId: 'original-root', baseRef: null };
+    mocks.rootOwnerMock.mockResolvedValue(archived);
+    const result = expectOk(await createLocalProject({ path: projectPath, name: 'History', exactPath: true, automatic: true, reuseExisting: true }));
+    expect(result).toEqual(archived);
+    expect(mocks.updateMock).not.toHaveBeenCalled();
+    expect(mocks.attachFolderMock).not.toHaveBeenCalled();
+    expect(mocks.emitMock).not.toHaveBeenCalled();
   });
 
   it('initializes git when the selected folder is not yet a repository', async () => {
@@ -228,7 +257,7 @@ describe('createLocalProject', () => {
     expect(fs.existsSync(path.join(projectPath, '.git'))).toBe(false);
     expect(fs.readFileSync(path.join(parent, '.git', 'config'), 'utf8')).toBe('preserve parent metadata');
     expect(mocks.acquireRuntimeMock).not.toHaveBeenCalled();
-    expect(mocks.valuesMock).toHaveBeenCalledWith(expect.objectContaining({ gitless: true, path: projectPath }));
+    expect(mocks.valuesMock).toHaveBeenCalledWith(expect.objectContaining({ baseRef: null, path: projectPath }));
   });
 
   // #7341 一个文件夹只属于一个项目:已经挂在项目 A 下的文件夹,「使用现有文件夹」/ agent 指过来 ⇒ 就是 A,❌ 再插一个项目。
@@ -297,7 +326,7 @@ describe('createLocalProject', () => {
 
       expect(created.baseRef).toBeNull();
       expect(mocks.valuesMock).toHaveBeenCalledWith(
-        expect.objectContaining({ gitless: true, baseRef: null })
+        expect.objectContaining({ baseRef: null })
       );
       expect(mocks.acquireRuntimeMock).not.toHaveBeenCalled();
       expect(mocks.openProjectMock).toHaveBeenCalledWith(
@@ -349,8 +378,10 @@ describe('createLocalProject', () => {
     try {
       expectOk(await createLocalProject({ id: 'home-id', name: 'me', path: home }));
       expect(mocks.valuesMock).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'project' }));
+      expect(recordProjectRegistration).toHaveBeenLastCalledWith(expect.objectContaining({ projectId: 'home-id', source: 'person' }), expect.anything());
       expectOk(await createLocalProject({ id: 'home-id', name: 'me', path: home, automatic: true }));
       expect(mocks.valuesMock).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'workspace' }));
+      expect(recordProjectRegistration).toHaveBeenLastCalledWith(expect.objectContaining({ projectId: 'home-id', source: 'automatic' }), expect.anything());
       // 替人登记、但不是咕咕自己要用的目录:照常是项目。
       const repo = tempProjectPath();
       expectOk(await createLocalProject({ id: 'repo-id', name: 'repo', path: repo, automatic: true }));
@@ -372,12 +403,15 @@ describe('createLocalProject', () => {
     expect(set).toHaveBeenCalledWith(expect.objectContaining({ kind: 'project' }));
     expect(mocks.emitMock).toHaveBeenCalledWith('project:created', claimed);
     expect(mocks.insertMock).not.toHaveBeenCalled();
+    expect(recordProjectRegistration).toHaveBeenCalledWith(expect.objectContaining({ projectId: 'home-id', source: 'person' }));
 
     // 替人登记的入口撞上它:还是那个 workspace,❌ 改成项目。
     set.mockClear();
+    vi.mocked(recordProjectRegistration).mockClear();
     mocks.rootOwnerMock.mockResolvedValue(kept);
     await createLocalProject({ name: 'me', path: '/home/me', allowNonGit: true, reuseExisting: true, exactPath: true, automatic: true });
     expect(set).not.toHaveBeenCalled();
+    expect(recordProjectRegistration).not.toHaveBeenCalled();
   });
 
   it('creates a non-git local folder as a gitless project when allowNonGit is set (使用现有文件夹)', async () => {
@@ -409,8 +443,16 @@ describe('createLocalProject', () => {
 
     expect(created).toMatchObject({ type: 'local', path: projectPath, baseRef: null });
     expect(mocks.valuesMock).toHaveBeenCalledWith(
-      expect.objectContaining({ gitless: true, baseRef: null })
+      expect.objectContaining({ baseRef: null })
     );
+  });
+
+  // #2589 review 8: a file where the new project's folder would go is not a free path (creating there always fails).
+  it('says a regular file sits at the path, unlike a path where nothing is', async () => {
+    mocks.statMock.mockResolvedValueOnce(ok({ path: '/p/周末去杭州', type: 'file' }));
+    await expect(getLocalProjectPathStatus('/p/周末去杭州')).resolves.toEqual({ isDirectory: false, isGitRepo: false, isFile: true });
+    mocks.statMock.mockResolvedValueOnce({ success: false, error: { type: 'not-found', path: '/p/周末去杭州 2', message: 'missing', code: 'ENOENT' } });
+    await expect(getLocalProjectPathStatus('/p/周末去杭州 2')).resolves.toEqual({ isDirectory: false, isGitRepo: false });
   });
 
   it('keeps other Git spawn failures as project inspection errors', async () => {
@@ -452,7 +494,7 @@ describe('createLocalProject', () => {
         id: 'project-id', name: 'Project', path: projectPath, allowNonGit: true,
       }));
       expect(created).toMatchObject({ path: projectPath, baseRef: null });
-      expect(mocks.valuesMock).toHaveBeenCalledWith(expect.objectContaining({ gitless: true }));
+      expect(mocks.valuesMock).toHaveBeenCalledWith(expect.objectContaining({ baseRef: null }));
       expect(mocks.openProjectMock).toHaveBeenCalledWith(created);
       expect(fs.readdirSync(projectPath)).toEqual(originalEntries);
       await expect(git.ensureRepository(projectPath, { initIfMissing: true }))

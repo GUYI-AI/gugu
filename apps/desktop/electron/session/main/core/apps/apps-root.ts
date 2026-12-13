@@ -1,0 +1,41 @@
+import { APP_INSTALL_DIRECTORY } from '../../migrations/app-install-directory';
+import * as path from 'node:path';
+import { app } from 'electron';
+import { AppsService } from './apps-service';
+import { appDataDir } from './app-data';
+
+/**
+ * Where installed Apps live on this machine, and the app-wide
+ * service reading that directory. Kept apart from apps-service.ts so the
+ * service itself stays free of electron and unit-testable against a temp dir.
+ *
+ * Resolution is lazy on purpose: the host repoints userData during
+ * [APP-BOOTSTRAP] (see embedded-boot.ts), so reading it at module load would
+ * capture the pre-repoint path. Refs #2374.
+ */
+
+export function appsRoot(): string {
+  return path.join(app.getPath('userData'), APP_INSTALL_DIRECTORY);
+}
+
+/**
+ * 摩擦单 F81 (S23: `?? kanban-app/` in the person's repository) Where `app_create` writes an App's source when the
+ * agent names no folder: this computer's own, outside every working copy — one folder per App id.
+ */
+const APP_SOURCES_DIR_NAME = 'app-sources';
+
+export function appSourcesRoot(): string {
+  return path.join(app.getPath('userData'), APP_SOURCES_DIR_NAME);
+}
+
+/** #6387 The folder an extension's pages and its MCP programs share. */
+export function appDataRoot(appId: string): string {
+  return appDataDir(app.getPath('userData'), appId);
+}
+
+let service: AppsService | null = null;
+
+export function appsService(): AppsService {
+  service ??= new AppsService(appsRoot());
+  return service;
+}

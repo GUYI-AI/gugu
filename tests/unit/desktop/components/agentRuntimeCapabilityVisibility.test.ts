@@ -6,7 +6,7 @@ import { AUTOMATION_TEST_IDS } from '../../../../apps/desktop/src/lib/automation
 import * as platformMock from '../../../support/capacitorPlatformTestDouble'
 import {
   chat,
-  contact,
+  contactWithProfile,
   createNode,
   createReactHarness,
   renderWithAppProviders
@@ -24,9 +24,6 @@ vi.mock(
 )
 vi.mock('../../../../apps/desktop/src/lib/chat', () => ({
   chatService: {
-    getCommonGroupChats: vi.fn(async () => []),
-    getGroupCollab: vi.fn(async () => null),
-    markMessageRead: vi.fn(async () => {}),
   }
 }))
 vi.mock(
@@ -97,7 +94,7 @@ describe('agent runtime capability visibility', () => {
 
     await renderOwnedAgentContact()
 
-    expect(harness.container.textContent).not.toContain('唤醒 Agent')
+    expect(harness.container.textContent).not.toContain('唤醒智能体')
     expect(harness.container.textContent).not.toContain('运行环境')
     expect(harness.container.textContent).not.toContain('未连接运行时')
     expect(harness.container.textContent).not.toContain('能力边界')
@@ -111,14 +108,14 @@ describe('agent runtime capability visibility', () => {
 async function renderOwnedAgentChat() {
   await renderWithAppProviders(
     harness,
-    createNode(ChatAreaPanel, { activeTab: 'chats', mobile: true }),
+    createNode(ChatAreaPanel, { mobile: true }),
     {
       auth: { id: 'owner-1', email: 'owner@example.com', nickname: 'Owner' },
       chat: {
         activeChatId: 'chat-1',
         activeChat: chat({
           id: 'chat-1',
-          kind: 'ai',
+          kind: 'dm',
           name: 'Deploy Bot',
           peer_user_id: 'agent-1',
         })
@@ -131,15 +128,15 @@ async function renderOwnedAgentContact() {
   await renderWithAppProviders(
     harness,
     createNode(ContactsPanel, {
-      activeTab: 'contacts',
       externalContactId: 'agent-1',
       mobile: true
     }),
     {
+      shellTab: 'contacts',
       auth: { id: 'owner-1', email: 'owner@example.com', nickname: 'Owner' },
       contacts: {
         contacts: [
-          contact({
+          contactWithProfile({
             id: 'agent-1',
             display_name: 'Deploy Bot',
             type: 'agent',

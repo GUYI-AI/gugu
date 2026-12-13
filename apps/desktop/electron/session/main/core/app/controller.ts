@@ -1,59 +1,14 @@
-import { execFile } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import { legacySessionHomeDir, migrateLegacySessionHome, sessionHomeDir } from '@main/core/app/session-home-dir';
-import { arch, homedir, release } from 'node:os';
-import { promisify } from 'node:util';
-import { getDiagnosticLogAttachment } from '@main/lib/file-logger';
+import { homedir } from 'node:os';
 import { log } from '@main/lib/logger';
 import { createRPCController } from '@shared/lib/ipc/rpc';
 import type { OpenInAppId } from '@shared/openInApps';
 import { resolveWorkspace } from '../projects/utils';
+import { fileHandlers, openFileWith } from './file-handlers';
 import { appService } from './service';
-import { createRemoteDownloads, type RemoteDownloads } from './remote-downloads';
-import { readUserLibrary, readUserLibraryEntry, readUserLibraryVolume, writeUserLibraryEntry } from './user-library';
-import { callAssistantApp } from './assistant-app';
-
-let downloads: RemoteDownloads | null = null;
-const remoteDownloads = (): RemoteDownloads =>
-  (downloads ??= createRemoteDownloads({
-    saveFile: (defaultPath) => appService.showDownloadSaveDialog(defaultPath),
-    pickDirectory: (defaultPath) => appService.showDownloadDirectoryDialog(defaultPath),
-    downloadsDir: () => appService.downloadsDir(),
-  }));
-
-function failure(error: unknown) {
-  return { success: false as const, error: error instanceof Error ? error.message : String(error) };
-}
-
-const execFileAsync = promisify(execFile);
-
-async function getPlatformDisplayName(): Promise<string> {
-  const architecture = arch();
-
-  if (process.platform === 'darwin') {
-    try {
-      const { stdout } = await execFileAsync('sw_vers', ['-productVersion']);
-      const macOsVersion = stdout.trim();
-      if (macOsVersion) return `macOS ${macOsVersion} (${architecture})`;
-    } catch {
-      // Fall back to the Darwin kernel version when sw_vers is unavailable.
-    }
-    return `macOS ${release()} (${architecture})`;
-  }
-
-  if (process.platform === 'win32') {
-    return `Windows ${release()} (${architecture})`;
-  }
-
-  if (process.platform === 'linux') {
-    return `Linux ${release()} (${architecture})`;
-  }
-
-  return `${process.platform} ${release()} (${architecture})`;
-}
 
 export const appController = createRPCController({
-  assistantAppCall: callAssistantApp,
   openExternal: async (url: string) => {
     try {
       await appService.openExternal(url);
@@ -74,7 +29,7 @@ export const appController = createRPCController({
   openPath: async (path: string, workspace?: { projectId: string; workspaceId: string }) => {
     try {
       const workspaceRoot = workspace
-        ? resolveWorkspace(workspace.projectId, workspace.workspaceId)?.path
+        ? (await resolveWorkspace(workspace.projectId, workspace.workspaceId))?.path
         : undefined;
       // 说了是哪个工作区却找不到 → 报出来,❌ 悄悄退回只认 home。
       if (workspace && !workspaceRoot) throw new Error(`Workspace is not open: ${workspace.workspaceId}`);
@@ -149,15 +104,26 @@ export const appController = createRPCController({
       return { success: false, error: error instanceof Error ? error.message : String(error) };
     }
   },
+  fileHandlers: (args: { path: string }) => fileHandlers(args.path).catch((error: unknown) => {
+    log.warn('[fileHandlers] the system could not list programs for a file', { error: error instanceof Error ? error.message : String(error) });
+    throw error;
+  }),
+  openFileWith: async (args: { path: string; handler: string }) => {
+    try {
+      await openFileWith(args);
+      return { success: true };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  },
   checkInstalledApps: () => appService.checkInstalledApps(),
+  openInMenu: () => appService.openInMenu(),
   listInstalledFonts: async (args?: { refresh?: boolean }) => {
     const { fonts, cached, error } = await appService.listInstalledFonts(args?.refresh);
     return { success: !error, fonts, cached, ...(error ? { error } : {}) };
   },
   openSelectDirectoryDialog: (args: { title: string; message: string; defaultPath?: string }) =>
     appService.openSelectDirectoryDialog(args),
-  openSelectAudioFileDialog: (args: { title: string; message: string }) =>
-    appService.openSelectAudioFileDialog(args),
   saveTextFile: async (args: { title: string; defaultPath: string; content: string }) => {
     try {
       return { success: true as const, path: await appService.saveTextFile(args) };
@@ -166,40 +132,6 @@ export const appController = createRPCController({
         success: false as const,
         error: error instanceof Error ? error.message : String(error),
       };
-    }
-  },
-  /**
-   * #6264 下载别的机器上的文件 / 文件夹:问放哪 → 一段段写 → 收尾(见 remote-downloads.ts)。
-   * `target: null` = 人取消了。
-   */
-  beginRemoteDownload: async (args: { name: string; kind: 'file' | 'folder' }) => {
-    try {
-      const started = await remoteDownloads().begin(args);
-      return { success: true as const, token: started?.token ?? null, target: started?.target ?? null };
-    } catch (error) {
-      return failure(error);
-    }
-  },
-  writeRemoteDownload: async (args: { token: string; segments: string[]; offset: number; data: string; final: boolean }) => {
-    try {
-      await remoteDownloads().write(args);
-      return { success: true as const };
-    } catch (error) {
-      return failure(error);
-    }
-  },
-  finishRemoteDownload: async (args: { token: string; ok: boolean }) => {
-    try {
-      return { success: true as const, target: await remoteDownloads().finish(args) };
-    } catch (error) {
-      return failure(error);
-    }
-  },
-  readAudioFileDataUrl: async (filePath: string) => {
-    try {
-      return { success: true, dataUrl: await appService.readAudioFileDataUrl(filePath) };
-    } catch (error) {
-      return { success: false, error: error instanceof Error ? error.message : String(error) };
     }
   },
   minimizeWindow: () => {
@@ -218,13 +150,8 @@ export const appController = createRPCController({
   getAppVersion: () => appService.getCachedAppVersion(),
   /** 宿主机的家目录(应用内目录浏览器的起点;网页版本机项目用)。 */
   getHomeDirectory: (): string => homedir(),
-  getUserLibrary: () => readUserLibrary(),
-  getUserLibraryVolume: (kind: import('@shared/user-library').UserLibraryKind) => readUserLibraryVolume(kind),
-  readUserLibraryEntry: (kind: import('@shared/user-library').UserLibraryKind, link: string) => readUserLibraryEntry(kind, link),
-  writeUserLibraryEntry: (input: import('@shared/user-library').UserLibraryWrite) => writeUserLibraryEntry(input, undefined, 'ui'),
   getElectronVersion: () => process.versions.electron,
   getPlatform: () => process.platform,
-  getPlatformDisplayName,
   // The task composer may be used before the user has opened a repository. Keep
   // its internal execution context in app-owned storage rather than mutating the
   // user's home directory or inventing a visible project selection.
@@ -248,5 +175,4 @@ export const appController = createRPCController({
     await mkdir(path, { recursive: true });
     return path;
   },
-  getDiagnosticLogAttachment,
 });

@@ -1,3 +1,5 @@
+import { translateSessionMessage } from '@renderer/localization/locale-store';
+import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { observer } from 'mobx-react-lite';
 import type { ResolvedTab, TabBarItemProps, TabCloseRequest, TabEntry, TabHandle, TabProvider, TabViewContext } from '@renderer/features/tabs/core/tab-provider';
 import { createTabProvider } from '@renderer/features/tabs/core/tab-provider-registry';
@@ -7,24 +9,25 @@ import { GenericTabDragPreview, GenericTabItem } from '@renderer/features/tabs/t
 import { AgentStatusIndicator } from '@renderer/lib/components/agent-status-indicator';
 import { MAX_SESSION_TITLE_LENGTH } from '@shared/core/sessions/sessions';
 import { SessionAgentIcon } from '../session-agent-icon';
-import { formatSessionTitleForDisplay } from '../session-title-utils';
 import { sessionRegistry } from '../stores/session-registry';
 import { acpChatResources } from './acp-chat-resources';
 import { confirmCloseSessionTab } from '../close-session-tab-flow';
 import { AcpChatTabResource } from './acp-chat-tab-resource';
+import { TAB_ICON_PX } from '@/lib/session/tabIcon';
+import { LazySessionConversationCard, LazySessionTabAvatar } from '../session-conversation-card-lazy';
 import { useSessionTabCommands } from '../view/session-actions';
 
-export interface AcpChatState {
+interface AcpChatState {
   sessionId: string;
   projectId?: string;
 }
 
-export interface AcpChatOpenArgs {
+interface AcpChatOpenArgs {
   sessionId: string;
   projectId?: string;
 }
 
-export const AcpChatTabBarItem = observer(function AcpChatTabBarItem({
+const AcpChatTabBarItem = observer(function AcpChatTabBarItem({
   tab,
   host,
   ctx,
@@ -35,9 +38,7 @@ export const AcpChatTabBarItem = observer(function AcpChatTabBarItem({
     ?.sessions.get(store.sessionId);
   const providerId = session?.data.providerId ?? '';
   const rawTitle = session?.data.title ?? '';
-  const label = session
-    ? formatSessionTitleForDisplay(session.data.providerId, session.data.title)
-    : 'ACP Chat';
+  const label = useShownAgentName({ name: session?.data.title ?? 'ACP Chat', agentType: session?.data.providerId, createdAt: session?.data.createdAt });
   // 会话的名字在这枚页签上,它的动作(置顶 / 重命名 / 重启 / 换展示 / 归档)就在它的右键里(#7052)。
   const sessionCommands = useSessionTabCommands(store.sessionId, () => host.requestRename(tab.tabId));
 
@@ -47,7 +48,7 @@ export const AcpChatTabBarItem = observer(function AcpChatTabBarItem({
       host={host}
       ctx={ctx}
       label={label}
-      preSlot={<SessionAgentIcon providerId={providerId} isAcp size={16} />}
+      preSlot={<SessionAgentIcon providerId={providerId} isAcp />}
       statusSlot={
         session ? (
           <AgentStatusIndicator status={session.indicatorStatus} detail={session.detail} disableTooltip />
@@ -59,20 +60,23 @@ export const AcpChatTabBarItem = observer(function AcpChatTabBarItem({
           : [
               {
                 id: 'session:rename',
-                label: 'Rename',
+                label: translateSessionMessage('session.rename'),
                 group: 'edit',
-                shortcut: 'session.tabRename',
+                shortcut: 'session.rename',
                 run: () => host.requestRename(tab.tabId),
               },
             ]
       }
+      renameOnDoubleClick={!!session && !store.isTransient}
       renameValue={rawTitle}
       renameMaxLength={MAX_SESSION_TITLE_LENGTH}
+      conversationMark={<LazySessionTabAvatar sessionId={store.sessionId} size={TAB_ICON_PX} />}
+      card={sessionCommands.length > 0 ? (close) => <LazySessionConversationCard page={ctx as SessionTabContext} surface="acp" live={{ model: store.model, effort: store.effort }} sessionId={store.sessionId} commands={sessionCommands} onClose={close} /> : undefined}
     />
   );
 });
 
-export const AcpChatTabBarItemDragPreview = observer(function AcpChatTabBarItemDragPreview({
+const AcpChatTabBarItemDragPreview = observer(function AcpChatTabBarItemDragPreview({
   tab,
 }: {
   tab: ResolvedTab<AcpChatTabResource>;
@@ -82,13 +86,11 @@ export const AcpChatTabBarItemDragPreview = observer(function AcpChatTabBarItemD
     .get(store.sessionId)
     ?.sessions.get(store.sessionId);
   const providerId = session?.data.providerId ?? '';
-  const label = session
-    ? formatSessionTitleForDisplay(session.data.providerId, session.data.title)
-    : 'ACP Chat';
+  const label = useShownAgentName({ name: session?.data.title ?? 'ACP Chat', agentType: session?.data.providerId, createdAt: session?.data.createdAt });
 
   return (
     <GenericTabDragPreview
-      preSlot={<SessionAgentIcon providerId={providerId} isAcp size={16} />}
+      preSlot={<SessionAgentIcon providerId={providerId} isAcp />}
       label={label}
     />
   );
@@ -101,7 +103,8 @@ export const acpChatTabProvider: TabProvider<
   AcpChatOpenArgs
 > = createTabProvider({
   kind: 'acp-chat',
-  mount: 'single',
+  conversation: true,
+
   resourceKey: (s: AcpChatState) => s.sessionId,
 
   onBeforeOpen: (args: AcpChatOpenArgs): AcpChatState | null => {

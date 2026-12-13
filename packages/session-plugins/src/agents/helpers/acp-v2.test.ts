@@ -1,4 +1,5 @@
 import { PassThrough, Writable } from 'node:stream';
+import { performance } from 'node:perf_hooks';
 import * as v2 from '@agentclientprotocol/sdk/experimental/v2';
 import { decodeV2SessionUpdate, type NormalizedEvent } from '@gugu/session-core/acp';
 import { describe, expect, it, vi } from 'vitest';
@@ -67,15 +68,49 @@ function agentPair(opts: {
   const send = (u: unknown) =>
     context.notify(v2.methods.client.session.update, { sessionId: 's1', update: u as v2.SessionUpdate });
   const kinds = () => updates.map(({ event }) => event.kind);
-  return { api, updates, permissions, configRequests, initializeRequests, cancels, resumeRequests, kinds, send, agent: () => context };
+  return { api, updates, permissions, configRequests, initializeRequests, cancels, resumeRequests, kinds, send, agent: () => context, end: () => toClient.end() };
 }
 
 const initialize = (api: ReturnType<typeof agentPair>['api']) =>
   api.initialize({ protocolVersion: 1, clientCapabilities: { auth: { terminal: true } } });
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+// Waits for the updates themselves: a fixed real-time pause lost the last one on a loaded machine.
+const received = (pair: { updates: unknown[] }, count: number) => vi.waitFor(() => expect(pair.updates).toHaveLength(count));
 
 describe('connectStdioAcpV2', () => {
+  it('yields between decoded messages from one stdout chunk while preserving notification order', async () => {
+    const stdin = new PassThrough(), stdout = new PassThrough();
+    const received: unknown[] = [];
+    let seenByOtherSession: number | undefined;
+    let otherSession: Promise<void> | undefined;
+    stdin.on('data', bytes => {
+      const request = JSON.parse(bytes.toString());
+      if (request.method === 'initialize') stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id,
+        result: { protocolVersion: 2, info: { name: 'fixture', version: '1' }, capabilities: {}, authMethods: [] } }) + '\n');
+      if (request.method === 'session/resume') stdout.write(updates.map(update => JSON.stringify({
+        jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update },
+      })).join('\n') + '\n' + JSON.stringify({ jsonrpc: '2.0', id: request.id, result: {} }) + '\n');
+    });
+    const api = connectStdioAcpV2({ stdin, stdout }, () => ({
+      sessionEvent: ({ trace }) => {
+        received.push(trace);
+        if (received.length === 1) otherSession = new Promise(resolve => setImmediate(() => { seenByOtherSession = received.length; resolve(); }));
+      },
+      requestPermission: async () => ({ outcome: { outcome: 'cancelled' } }),
+    }));
+    await initialize(api);
+    let elapsed = performance.now();
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => elapsed += 10);
+    const updates = Array.from({ length: 100 }, (_, i) => ({ sessionUpdate: 'terminal_update', terminalId: `t${i}`, command: `echo ${i}` }));
+    try {
+      await api.loadSession!({ sessionId: 's1', cwd: '/w', mcpServers: [] });
+      expect(received).toHaveLength(100); // The resume reply cannot overtake its preceding updates.
+      await otherSession;
+      expect(seenByOtherSession).toBeLessThan(100);
+      expect(received).toEqual(updates);
+    } finally { clock.mockRestore(); stdout.end(); stdin.end(); }
+  });
+
   it('decodes the v2 handshake into host capabilities: capabilities, auth methods, and the protocol it speaks', async () => {
     const { api } = agentPair();
     const response = await initialize(api);
@@ -176,19 +211,38 @@ describe('connectStdioAcpV2', () => {
     await expect(pair.api.prompt({ sessionId: 's1', prompt: [] })).rejects.toMatchObject({ code: -32800 });
   });
 
-  it('cancels and rejects a native receipt that misses its admission deadline (prompt_admission_timeout)', async () => {
-    const pair = agentPair({ prompt: () => new Promise(() => {}) });
+  it('waits for a receipt that arrives minutes later, without a deadline or a cancel', async () => {
+    const native = Promise.withResolvers<v2.PromptResponse>();
+    const pair = agentPair({ prompt: () => native.promise });
     await initialize(pair.api);
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
+      const settled = vi.fn();
       const receipt = pair.api.prompt({ sessionId: 's1', prompt: [] }, {
-        requestId: 'r', message: { kind: 'message', role: 'user', messageId: 'local', text: 'hi' }, admissionTimeoutMs: 60_000,
+        requestId: 'r', message: { kind: 'message', role: 'user', messageId: 'local', text: 'hi' },
       });
-      const rejected = expect(receipt).rejects.toMatchObject({ code: 'prompt_admission_timeout' });
-      await vi.advanceTimersByTimeAsync(60_000);
-      await rejected;
+      void receipt.then(settled, settled);
+      await pair.send({ sessionUpdate: 'state_update', state: 'running' });
+      await new Promise<void>(resolve => setImmediate(resolve));
+      await vi.advanceTimersByTimeAsync(180_000);
+      expect(settled).not.toHaveBeenCalled();
+      native.resolve({ messageId: 'late' });
+      await expect(receipt).resolves.toMatchObject({ status: 'accepted', messageId: 'late' });
     } finally { vi.useRealTimers(); }
-    await vi.waitFor(() => expect(pair.cancels).toEqual([{ sessionId: 's1' }]));
+    expect(pair.cancels).toEqual([]);
+  });
+
+  it('settles a pending input when its process closes', async () => {
+    const pair = agentPair({ prompt: () => new Promise(() => {}) });
+    await initialize(pair.api);
+    const receipt = pair.api.prompt({ sessionId: 's1', prompt: [] }, {
+      requestId: 'r', message: { kind: 'message', role: 'user', messageId: 'local', text: 'hi' },
+    });
+    const rejected = expect(receipt).rejects.toThrow();
+    await new Promise<void>(resolve => setImmediate(resolve));
+    pair.end();
+    await rejected;
+    expect(pair.cancels).toEqual([]);
   });
 
   it('preserves terminal bytes and references without projecting tool text', async () => {
@@ -202,7 +256,7 @@ describe('connectStdioAcpV2', () => {
       { sessionUpdate: 'tool_call_update', toolCallId: 'tool-1', content: [{ type: 'terminal', terminalId: 't1' }] },
     ];
     for (const update of updates) await pair.send(update);
-    await settle();
+    await received(pair, updates.length);
     expect(pair.updates.map(({ trace }) => trace)).toEqual(updates);
     expect(pair.updates.map(({ event }) => event)).toEqual(updates.map(decodeV2SessionUpdate));
   });
@@ -224,7 +278,7 @@ describe('connectStdioAcpV2', () => {
         },
       ],
     });
-    await settle();
+    await received(pair, 1);
     expect(pair.updates[0]!.event).toEqual(decodeV2SessionUpdate(pair.updates[0]!.trace));
     expect(pair.updates[0]!.trace).toEqual({
       sessionUpdate: 'tool_call_update',
@@ -250,7 +304,7 @@ describe('connectStdioAcpV2', () => {
       subject: { type: 'tool_call', toolCall: { toolCallId: 'plan-1', name: 'ExitPlanMode' } },
       options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }],
     });
-    await settle();
+    await received(pair, 1);
     expect(pair.updates[0]!.trace).toEqual({
       sessionUpdate: 'tool_call_update',
       toolCallId: 'plan-1',

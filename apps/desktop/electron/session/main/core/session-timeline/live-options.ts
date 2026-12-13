@@ -8,9 +8,13 @@ import { ReplicaState } from '@gugu/session-wire';
 import { z } from 'zod';
 import { peekAcpRuntimeClient } from '@main/core/acp/runtime-process/host';
 import { sessionPlatformModel } from '@main/core/sessions/platform-model-selection';
+import { getSessions } from '@main/core/sessions/getSessions';
 import { recordLiveModelSwitch } from '@main/core/sessions/live-model-switch';
 import { recordLiveSessionSetting } from '@main/core/sessions/record-live-session-setting';
 import { log } from '@main/lib/logger';
+import { advertisedCommandItems } from '@shared/advertised-command-items';
+import { sessionHostCopy } from '@main/core/host-copy';
+import { hostText } from '../../../../../shared/host-localization';
 import { platformModelIdFromNativeOption } from '@shared/platform-model-id';
 
 /**
@@ -36,7 +40,8 @@ export class SessionOptionsError extends Error {
 }
 
 function toGroup(
-  source: { selected: string | null; available: ReadonlyArray<{ id: string; name: string; description?: string }> } | null
+  source: { selected: string | null; available: ReadonlyArray<{ id: string; name: string; description?: string; disabled?: boolean; reviewByHaiku?: boolean;
+    reviewer?: { label: string; kind: 'platform' | 'connection' } }> } | null | undefined
 ): SessionOptionGroup | null {
   if (!source) return null;
   if (source.available.length === 0) return null;
@@ -46,26 +51,26 @@ function toGroup(
       id: choice.id,
       name: choice.name,
       ...(choice.description !== undefined ? { description: choice.description } : {}),
+      ...(choice.disabled ? { disabled: true } : {}),
+      ...(choice.reviewByHaiku ? { reviewByHaiku: true } : {}),
+      ...(choice.reviewer ? { reviewer: choice.reviewer } : {}),
     })),
   };
 }
 
-export function toSessionOptions(config: SessionConfigState): SessionpageSessionOptions {
+function toSessionOptions(config: SessionConfigState): SessionpageSessionOptions {
   return {
     mode: toGroup(config.modeOptions),
     model: toGroup(config.modelOptions),
     effort: toGroup(config.efforts),
+    ...(config.fastMode ? { fast: toGroup(config.fastMode) } : {}),
   };
 }
 
-/**
- * 与活运行时打交道的那两件事。抽成一个可替换的实现 —— 与仓里 `setSessionTimelineFactory`
- * 同一种做法：这条路上的守卫（值必须在可选清单里、改完要回读）只有在能捏住运行时应答时
- * 才验得动，而真运行时会把整个 ACP 宿主拖进来。❌ 不是产品内测试探针：产品路径走的
- * 永远是下面那份默认实现。
- */
-export type SessionOptionsIo = {
+/** 读取和更新活会话的配置。 */
+type SessionOptionsIo = {
   readConfig(conversationId: string): Promise<SessionConfigState>;
+  canUseFast(conversationId: string): Promise<boolean>;
   apply(input: {
     conversationId: string;
     dimension: SessionOptionDimension;
@@ -73,20 +78,10 @@ export type SessionOptionsIo = {
   }): Promise<{
     success: boolean;
     /** 运行时的落定结局 —— 只有 `applied` 才写回会话记录(见 persistAppliedOption)。 */
-    data?: { status: string; effectiveValue?: string };
+    data?: { status: string; effectiveValue?: string; launchPermissions?: true };
     error?: { type: string; message?: string };
   }>;
 };
-
-let io: SessionOptionsIo | null = null;
-
-export function setSessionOptionsIo(next: SessionOptionsIo | null): void {
-  io = next;
-}
-
-function currentIo(): SessionOptionsIo {
-  return io ?? defaultIo;
-}
 
 /**
  * 一次性读一份当前配置。读完就把副本拆掉 —— 这是问一句，不是订一条流。
@@ -100,7 +95,7 @@ async function readConfig(sessionId: string): Promise<SessionConfigState> {
   const client = await peekAcpRuntimeClient();
   if (!client) {
     // fail loud：区别于「有运行时、但这条会话什么都不可改」（那种回三个 null）。
-    throw new SessionOptionsError('session_not_live', '这台机器上没有活着的 ACP 会话，改不了选项');
+    throw new SessionOptionsError('session_not_live', sessionHostCopy().sessionOptions.noRuntime);
   }
 
   // 先看这条会话此刻的 lifecycle。`sessions.list` 里**有记录 ≠ 还活着** —— 已经结束的会话
@@ -113,7 +108,7 @@ async function readConfig(sessionId: string): Promise<SessionConfigState> {
     await live.ready;
     const lifecycle = live.current()[sessionId]?.lifecycle;
     if (!lifecycle || lifecycle === 'closed') {
-      throw new SessionOptionsError('session_not_live', '这条会话没在跑，跑起来才有选项可改');
+      throw new SessionOptionsError('session_not_live', sessionHostCopy().sessionOptions.notRunning);
     }
   } finally {
     live.dispose();
@@ -131,7 +126,7 @@ async function readConfig(sessionId: string): Promise<SessionConfigState> {
     // `Unknown live topic 'session.config|{...}'`。那串东西直接进了手机屏幕（实测），
     // 既看不懂又把内部主题名泄了出去 —— 它的真实含义就是上面那句人话。
     if (String((error as Error)?.message ?? error).includes('Unknown live topic')) {
-      throw new SessionOptionsError('session_not_live', '这条会话没在跑，跑起来才有选项可改');
+      throw new SessionOptionsError('session_not_live', sessionHostCopy().sessionOptions.notRunning);
     }
     throw error;
   } finally {
@@ -141,10 +136,14 @@ async function readConfig(sessionId: string): Promise<SessionConfigState> {
 
 const defaultIo: SessionOptionsIo = {
   readConfig,
+  canUseFast: async (id) => {
+    const row = (await getSessions()).find((session) => session.id === id);
+    return row?.providerId === 'codex' || row?.providerId === 'claude';
+  },
   apply: async (input) => {
     const client = await peekAcpRuntimeClient();
     if (!client) {
-      throw new SessionOptionsError('session_not_live', '这台机器上没有活着的 ACP 会话，改不了选项');
+      throw new SessionOptionsError('session_not_live', sessionHostCopy().sessionOptions.noRuntime);
     }
     return input.dimension === 'mode'
       ? client.setModeOption({ sessionId: input.conversationId, value: input.value })
@@ -156,8 +155,15 @@ const defaultIo: SessionOptionsIo = {
   },
 };
 
-export async function readSessionOptions(conversationId: string): Promise<SessionpageSessionOptions> {
-  return toSessionOptions(await currentIo().readConfig(conversationId));
+export async function readSessionOptions(conversationId: string, includeAdvertisedCommands?: true): Promise<SessionpageSessionOptions> {
+  const ops = defaultIo;
+  const config = await ops.readConfig(conversationId);
+  const options = toSessionOptions(config);
+  if (includeAdvertisedCommands && (config.commandsAdvertised || config.availableCommands.length > 0)) {
+    options.advertisedCommands = advertisedCommandItems(config.availableCommands);
+  }
+  if (options.fast && !(await ops.canUseFast(conversationId))) options.fast = null;
+  return options;
 }
 
 /**
@@ -171,32 +177,46 @@ export async function setSessionOption(input: {
   dimension: SessionOptionDimension;
   value: string;
 }): Promise<SessionpageSessionOptions> {
-  const ops = currentIo();
+  const ops = defaultIo;
   const options = toSessionOptions(await ops.readConfig(input.conversationId));
+  if (input.dimension === 'fast' || options.fast) {
+    if (!(await ops.canUseFast(input.conversationId))) {
+      options.fast = null;
+      if (input.dimension === 'fast') throw new SessionOptionsError('option_unsupported', sessionHostCopy().sessionOptions.fastUnsupported);
+    }
+  }
+  if (input.dimension === 'fast' && input.value === 'off' && !options.fast) {
+    await recordLiveSessionSetting(input.conversationId, { dimension: 'fast', value: false });
+    return options;
+  }
   const group = options[input.dimension];
   if (!group) {
-    throw new SessionOptionsError('option_unsupported', `这条会话没有可改的${input.dimension}`);
+    throw new SessionOptionsError('option_unsupported', hostText(sessionHostCopy().sessionOptions.dimensionUnsupported, { dimension: input.dimension }));
   }
   if (!group.available.some((choice) => choice.id === input.value)) {
-    throw new SessionOptionsError('option_not_available', `${input.value} 不在可选清单里`);
+    throw new SessionOptionsError('option_not_available', hostText(sessionHostCopy().sessionOptions.valueUnavailable, { value: input.value }));
   }
 
   const result = await ops.apply(input);
   if (!result.success) {
     throw new SessionOptionsError('set_option_failed', describeFailure(result.error));
   }
+  // The remote options surface cannot confirm a permission restart; leave the running tier alone.
+  if (input.dimension === 'mode' && result.data?.status === 'restart_required' && result.data.launchPermissions) {
+    throw new SessionOptionsError('set_option_failed', sessionHostCopy().sessionOptions.permissionRestart);
+  }
   if (result.data?.status === 'applied' && result.data.effectiveValue !== undefined) {
     await persistAppliedOption(input.conversationId, input.dimension, result.data.effectiveValue);
   }
   // 回读一份：provider 可能把这次切换归到另一档上（或者压根没接受）。
   // ❌ 不把入参当结果回给手机 —— 那是在报「我发出去了」，不是「它变成了什么」。
-  return toSessionOptions(await ops.readConfig(input.conversationId));
+  return readSessionOptions(input.conversationId);
 }
 
 function describeFailure(error: { type: string; message?: string } | undefined): string {
   // 原话优先,没有原话时至少把类型报出去 —— ❌ 不折成一句「改选项失败」:
   // 那样手机上看到的和什么都没说是一样的。
-  if (!error) return '改选项失败（provider 没说原因）';
+  if (!error) return sessionHostCopy().sessionOptions.failedWithoutReason;
   return error.message ?? error.type;
 }
 
@@ -219,6 +239,10 @@ async function persistAppliedOption(
   effectiveValue: string
 ): Promise<void> {
   try {
+    if (dimension === 'fast') {
+      await recordLiveSessionSetting(sessionId, { dimension: 'fast', value: effectiveValue === 'on' });
+      return;
+    }
     if (dimension === 'mode') {
       await recordLiveSessionSetting(sessionId, { dimension: 'permission', modeId: effectiveValue });
       return;

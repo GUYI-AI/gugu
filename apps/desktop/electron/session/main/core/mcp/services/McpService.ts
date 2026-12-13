@@ -12,6 +12,11 @@ function mcpBehaviorOf(providerId: string): IMcpBehavior | null {
   return provider.behavior.mcp ?? null;
 }
 
+/** 咕咕写进那一家配置里的投递条目(随 app 发的 stdio 中继,Antigravity),不是这个人装的 server。 */
+function isGuguDelivery(args: readonly string[] | undefined): boolean {
+  return args?.some((arg) => /[\\/]gugu-mcp-stdio-relay\.mjs$/.test(arg)) ?? false;
+}
+
 /** 那一家按真实路径记目录(Claude 的 `projects[]` 键):`/tmp` 起的会话在 macOS 上是 `/private/tmp`。 */
 async function scopeDirs(dirs: readonly string[]): Promise<McpScopeDir[]> {
   const real = await Promise.all(dirs.map((dir) => realpath(dir).catch(() => dir)));
@@ -39,8 +44,19 @@ export class McpService {
       }
     }
     return [...byName.values()]
-      .filter((reg) => reg.enabled !== false)
+      .filter((reg) => reg.enabled !== false && !isGuguDelivery(reg.args))
       .map((r) => registrationToMcpServer(r, [agentId]));
+  }
+
+  /** #1800 只有项目级那一层(这个项目里的文件,如 `.mcp.json`):本地级记在这个人自己的配置里,不算项目的。 */
+  async listProjectServers(agentId: string, projectDir: string): Promise<McpServer[]> {
+    const mcp = mcpBehaviorOf(agentId);
+    if (!mcp?.readScopedServers) return [];
+    const fs = createPluginFs(await resolveAgentHomeRoot(agentId));
+    const scoped = await mcp.readScopedServers(fs, await scopeDirs([projectDir]));
+    return scoped.filter((entry) => entry.kind === 'project').flatMap((entry) => entry.servers)
+      .filter((reg) => reg.enabled !== false && !isGuguDelivery(reg.args))
+      .map((reg) => registrationToMcpServer(reg, [agentId]));
   }
 }
 

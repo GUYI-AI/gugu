@@ -41,8 +41,9 @@ export function useFollowingTail({
   const onAtBottomChange = useCallback((atBottom: boolean) => setLevel({ resetKey, atBottom }), [resetKey])
   const following = viewportAtBottom && !unreadNavigationPending && !hasNewer && !loading
   useEffect(() => {
-    // @@@sticky-pin (#667) - while a saved position is restored the restore owns following (it ends with
-    // false itself); the list's at-bottom reading is transient in the meantime.
+    // @@@sticky-pin (#667) - while a saved position is restored the restore owns following; the list's at-bottom
+    // reading is transient in the meantime. The restore's end changes isPreservingPosition (@@@restore-ends), so
+    // the level read when it ends decides following — a restore clamped onto the bottom follows the tail.
     if (isPreservingPosition()) return
     isAtBottomRef.current = following
     // @@@chat-window (#504) - tell the store whether we're pinned to the tail so it can trim the window.
@@ -54,14 +55,13 @@ export function useFollowingTail({
 }
 
 /** The main conversation's pin, resize and navigation policy, shared by every message surface. */
-export function useTailPinning({ resetKey, messages, enabled, messageWindow, scrollerEl, scrollerRef, listRef,
+export function useTailPinning({ resetKey, messages, enabled, messageWindow, scrollerRef, listRef,
   isAtBottomRef, isPreservingPosition, prepareForSavedPosition, forgetSavedPosition, returnToLatest, onError,
 }: {
   resetKey: string
   messages: readonly FeedItem[]
   enabled: boolean
   messageWindow: Pick<HistoryWindow, 'hasNewer' | 'loading' | 'navigation' | 'navigationVersion'> | undefined
-  scrollerEl: HTMLElement | null
   scrollerRef: RefObject<HTMLElement | null>
   listRef: RefObject<FlowListHandle | null>
   isAtBottomRef: RefObject<boolean>
@@ -80,46 +80,30 @@ export function useTailPinning({ resetKey, messages, enabled, messageWindow, scr
     baselineRef.current = true
   }
 
-  const clampToTrueBottom = useCallback(() => {
+  const scrollToBottom = useCallback(() => {
+    const list = listRef.current
+    if (list) { list.autoscrollToBottom(); return }
+    // Keep the pre-mount pin when the viewport exists before the list handle.
     const el = scrollerRef.current
     if (!el || isPreservingPosition() || !isAtBottomRef.current) return
     el.scrollTop = el.scrollHeight
-  }, [scrollerRef, isPreservingPosition, isAtBottomRef])
+  }, [listRef, scrollerRef, isPreservingPosition, isAtBottomRef])
 
   const pinToBottom = useCallback(() => {
     forgetSavedPosition()
     if (messageWindow?.hasNewer) { if (messageWindow.loading !== 'latest') void returnToLatest().catch(onError); return }
     isAtBottomRef.current = true
-    listRef.current?.autoscrollToBottom()
-    clampToTrueBottom()
-  }, [listRef, clampToTrueBottom, messageWindow?.hasNewer, messageWindow?.loading, returnToLatest, onError, forgetSavedPosition, isAtBottomRef])
-
-  useEffect(() => {
-    const scroller = scrollerRef.current; if (!scroller) return
-    let prevH = scroller.clientHeight
-    const ro = new ResizeObserver(() => {
-      const h = scroller.clientHeight
-      if (h !== prevH) {
-        prevH = h
-        if (!isPreservingPosition() && isAtBottomRef.current) {
-          listRef.current?.autoscrollToBottom()
-          clampToTrueBottom()
-        }
-      }
-    })
-    ro.observe(scroller)
-    return () => ro.disconnect()
-  }, [scrollerEl, scrollerRef, clampToTrueBottom, isPreservingPosition, isAtBottomRef, listRef])
+    scrollToBottom()
+  }, [scrollToBottom, messageWindow?.hasNewer, messageWindow?.loading, returnToLatest, onError, forgetSavedPosition, isAtBottomRef])
 
   useEffect(() => {
     if (!enabled) return
-    const feed = messages
-    const firstId = feed.length ? feed[0].id : null
-    const lastId = feed.length ? feed[feed.length - 1].id : null
+    const track = messages.length
+      ? { firstId: messages[0].id, lastId: messages[messages.length - 1].id } : { firstId: null, lastId: null }
     if (baselineRef.current) {
-      if (feed.length === 0) return
+      if (messages.length === 0) return
       baselineRef.current = false
-      lastTrackRef.current = { firstId, lastId }
+      lastTrackRef.current = track
       lastNavigationRef.current = messageWindow?.navigationVersion ?? 0
       if (messageWindow?.navigation === 'anchor') return
       if (prepareForSavedPosition()) return
@@ -128,21 +112,12 @@ export function useTailPinning({ resetKey, messages, enabled, messageWindow, scr
     }
     const navigated = lastNavigationRef.current !== (messageWindow?.navigationVersion ?? 0)
     lastNavigationRef.current = messageWindow?.navigationVersion ?? 0
-    if (navigated && (messageWindow?.navigation === 'older' || messageWindow?.navigation === 'newer' || messageWindow?.navigation === 'anchor')) { lastTrackRef.current = { firstId, lastId }; return }
-    if (navigated && messageWindow?.navigation === 'latest') { pinToBottom(); lastTrackRef.current = { firstId, lastId }; return }
-    if (classifyFeedChange(lastTrackRef.current, feed, isAtBottomRef.current).pin) pinToBottom()
-    lastTrackRef.current = { firstId, lastId }
+    if (navigated && (messageWindow?.navigation === 'older' || messageWindow?.navigation === 'newer' || messageWindow?.navigation === 'anchor')) { lastTrackRef.current = track; return }
+    if (navigated && messageWindow?.navigation === 'latest') { pinToBottom(); lastTrackRef.current = track; return }
+    if (classifyFeedChange(lastTrackRef.current, messages, isAtBottomRef.current).pin) pinToBottom()
+    lastTrackRef.current = track
   }, [messages, enabled, pinToBottom, prepareForSavedPosition, messageWindow?.navigationVersion, messageWindow?.navigation, isAtBottomRef])
 
-  // Async row layout can grow the content without resizing the viewport. Preserve the main
-  // window's geometry guard so a stale at-bottom report never pulls a reader away from history.
-  const onTotalListHeightChanged = useCallback(() => {
-    requestAnimationFrame(() => {
-      const el = scrollerRef.current
-      if (!el || isPreservingPosition() || !isAtBottomRef.current) return
-      if (el.scrollHeight - el.clientHeight - el.scrollTop > 400) return
-      el.scrollTop = el.scrollHeight
-    })
-  }, [scrollerRef, isPreservingPosition, isAtBottomRef])
-  return { pinToBottom, onTotalListHeightChanged }
+  // Content and viewport size changes are pinned by the list itself (lib/flowList.ts), before the frame is painted.
+  return { pinToBottom }
 }

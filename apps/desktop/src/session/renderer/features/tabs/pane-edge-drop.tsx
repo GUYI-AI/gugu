@@ -1,6 +1,7 @@
 import type { CollisionDetection } from '@dnd-kit/core';
 import { pointerWithin, useDroppable } from '@dnd-kit/core';
 import { PANE_EDGE_DROP_PREFIX, paneEdgeDropId } from './pane-layout-store';
+import { CHAT_TOOL_DROP_PREFIX } from './chat-tool-geometry';
 import type { PaneEdge } from './pane-layout-tree';
 import { cn } from '@renderer/utils/utils';
 
@@ -10,6 +11,8 @@ import { cn } from '@renderer/utils/utils';
  */
 export const edgeFirst: CollisionDetection = (args) => {
   const hits = pointerWithin(args);
+  const workspace = hits.find((hit) => String(hit.id).startsWith(CHAT_TOOL_DROP_PREFIX));
+  if (workspace) return [workspace];
   const pointer = args.pointerCoordinates;
   const edges = hits.filter((hit) => String(hit.id).startsWith(PANE_EDGE_DROP_PREFIX));
   if (edges.length === 0 || !pointer) return hits;
@@ -25,7 +28,8 @@ export const edgeFirst: CollisionDetection = (args) => {
   return [[...edges].sort((a, b) => distance(String(a.id)) - distance(String(b.id)))[0]];
 };
 
-export const PANE_EDGES: readonly PaneEdge[] = ['left', 'right', 'top', 'bottom'];
+/** 只有左右:并排就是左右两页(「向下分」owner 11-05 拿掉了)。 */
+export const PANE_EDGES: readonly PaneEdge[] = ['left', 'right'];
 
 /**
  * 拖页签时一格四边的落点:落在哪一边,就在那一边分出一格,新格占这一格的一半 —— 指着时就把那一半画出来,

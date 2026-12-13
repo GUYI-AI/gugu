@@ -1,8 +1,9 @@
+import type { SessionBootTasks } from '@gugu/core/shared/sessionBootTasks'
 import type { SessionCredentialLifecycle, SessionpageSessionSurface } from '@gugu/session-core/agents/plugins'
 
-export type SessionpagePlatformRecoveryStatus = 'live' | 'expired' | 'reopening' | 'failed'
+type SessionpagePlatformRecoveryStatus = 'live' | 'expired' | 'reopening' | 'failed'
 
-export type SessionpagePlatformRecoveryState = {
+type SessionpagePlatformRecoveryState = {
   status: SessionpagePlatformRecoveryStatus
   error?: string
   observation?: PlatformCredentialRuntimeObservation
@@ -35,19 +36,18 @@ export type SessionpagePlatformRecoveryTarget = {
   credentialGeneration?: string
 }
 
-export type SessionpageSessionReadyResult =
+type SessionpageSessionReadyResult =
   | { status: 'ready' }
   | { status: 'failed'; error: string }
 
-export interface SessionpagePlatformRecoveryDeps {
+interface SessionpagePlatformRecoveryDeps {
+  bootTasks?: SessionBootTasks
   isExpired(sessionId: string): boolean
   resolveTarget(sessionId: string): SessionpagePlatformRecoveryTarget | null | Promise<SessionpagePlatformRecoveryTarget | null>
-  reopen(target: SessionpagePlatformRecoveryTarget): Promise<void>
-  refresh?(target: SessionpagePlatformRecoveryTarget): Promise<void>
+  /** Rotate the lease behind the live provider process. */
+  refresh(target: SessionpagePlatformRecoveryTarget): Promise<void>
   /** Wait for the provider's own post-reopen admission signal before publishing live. */
   waitUntilReady?(target: SessionpagePlatformRecoveryTarget): Promise<void>
-  /** Keep an already-running provider turn on its existing owner until its terminal event. */
-  isTurnInFlight?(target: SessionpagePlatformRecoveryTarget): boolean | Promise<boolean>
   /** Resolve the static descriptor capability; the coordinator never imports the plugin registry. */
   credentialLifecycleFor?(target: SessionpagePlatformRecoveryTarget): SessionCredentialLifecycle | null
   /** A live local proxy validates the current lease before forwarding any model request. */
@@ -114,21 +114,37 @@ export class SessionpagePlatformRecoveryCoordinator {
     }
     const currentGeneration = this.deps.currentGeneration?.(sessionId) ?? target.credentialGeneration
     if (currentGeneration && observation.generation !== currentGeneration) return false
-    const current = this.states.get(sessionId) ?? { status: 'live' as const }
-    this.publish(target, { ...current, observation })
+    const current = this.states.get(sessionId)
+    // A confirmed, non-failing observation of a newer generation retires a `failed` verdict left by the
+    // generation it replaced: the credential that failed is gone, a valid one is current, so the state goes back to
+    // `live` instead of only gaining an observation under a still-`failed` status. ❌ a `failure` observation never
+    // clears failed, and a same-generation `failed` is untouched (that lease really did fail — retry owns it).
+    const staleFailure = current?.status === 'failed'
+      && current.credentialGeneration !== observation.generation
+      && observation.outcome !== 'failure'
+    const nextTarget = staleFailure && target.credentialGeneration !== observation.generation
+      ? { ...target, credentialGeneration: observation.generation }
+      : target
+    if (staleFailure) this.targets.set(sessionId, nextTarget)
+    const base: SessionpagePlatformRecoveryState = !current || staleFailure ? { status: 'live' } : current
+    this.publish(nextTarget, { ...base, observation })
     return true
   }
 
   async reconcileExpired(): Promise<void> {
     const targetIds = [...this.targets.keys()]
     await Promise.all(targetIds.map(async (sessionId) => {
-      const target = await this.deps.resolveTarget(sessionId)
-      if (target && this.deps.isExpired(sessionId)) this.markExpired(target)
+      const reconcile = async () => {
+        const target = await this.deps.resolveTarget(sessionId)
+        if (target && this.deps.isExpired(sessionId)) this.markExpired(target)
+      }
+      if (this.deps.bootTasks) await this.deps.bootTasks.run('platform-recovery', sessionId, reconcile)
+      else await reconcile()
     }))
   }
 
   async ensureReady(sessionId: string, _trigger = 'use'): Promise<SessionpageSessionReadyResult> {
-    const target = await this.deps.resolveTarget(sessionId) ?? this.targets.get(sessionId) ?? null
+    const target = await this.deps.resolveTarget(sessionId) ?? this.targets.get(sessionId)
     if (!target) return { status: 'ready' }
     if (target.credentialGeneration && this.deps.currentGeneration && !this.deps.currentGeneration(sessionId)) {
       this.forget(sessionId)
@@ -140,8 +156,12 @@ export class SessionpagePlatformRecoveryCoordinator {
       ? { status: 'ready' } : activeFlight
     this.targets.set(sessionId, target)
     const previous = this.states.get(sessionId)
+    // A credential generation that supersedes the one a prior state belongs to invalidates that state —
+    // including a terminal `failed`. A failure verdict against an older generation must not outlive the lease it
+    // judged: once a new generation is current, re-evaluate from scratch (→ live, or expired → reopen) instead of
+    // rejecting every later delivery. (Same-generation `failed` still sticks until an explicit retry.)
     if (previous?.credentialGeneration && previous.credentialGeneration !== target.credentialGeneration
-      && (previous.status === 'live' || previous.status === 'expired')) {
+      && (previous.status === 'live' || previous.status === 'expired' || previous.status === 'failed')) {
       this.states.delete(sessionId)
     }
 
@@ -172,25 +192,14 @@ export class SessionpagePlatformRecoveryCoordinator {
     if (this.deps.isExpired(sessionId)) this.markExpired(target)
 
     const next = this.states.get(sessionId)
-    if (!next || next.status === 'live') return { status: 'ready' }
-    if (next.status === 'failed') return { status: 'failed', error: next.error ?? 'platform credential recovery failed' }
-    if (next.status !== 'expired') return { status: 'ready' }
-
-    // An active turn belongs to the old inference owner. Reopening it here would preserve only
-    // history and necessarily interrupt the provider's in-flight work. Leave the state expired so
-    // the same gate runs again at the turn boundary, then rotate the lease before the next turn.
-    if (lifecycle?.originalProcessRefresh !== 'supported') {
-      const turnInFlight = this.deps.isTurnInFlight
-        ? await this.deps.isTurnInFlight(target)
-        : false
-      if (turnInFlight) return { status: 'ready' }
-    }
+    if (next?.status === 'failed') return { status: 'failed', error: next.error ?? 'platform credential recovery failed' }
+    if (next?.status !== 'expired') return { status: 'ready' }
 
     const existing = this.flights.get(sessionId)
     if (existing) return requestManaged ? { status: 'ready' } : this.waitForFlight(sessionId)
     const run = Symbol(sessionId)
     this.runs.set(sessionId, run)
-    const flight = this.reopenOne(target, run, lifecycle)
+    const flight = this.reopenOne(target, run)
     this.flights.set(sessionId, flight)
     const completed = flight.finally(() => {
       if (this.flights.get(sessionId) === flight) this.flights.delete(sessionId)
@@ -242,60 +251,56 @@ export class SessionpagePlatformRecoveryCoordinator {
   private async reopenOne(
     target: SessionpagePlatformRecoveryTarget,
     run: symbol,
-    lifecycle: SessionCredentialLifecycle | null,
   ): Promise<SessionpageSessionReadyResult> {
-    const expectedGeneration = target.credentialGeneration
+    const { sessionId, credentialGeneration: expectedGeneration } = target
+    const generationFor = (stored?: string) => this.deps.currentGeneration ? this.deps.currentGeneration(sessionId) : stored
     let admittedGeneration = expectedGeneration
-    const operation = lifecycle?.originalProcessRefresh === 'supported' ? 'issue' : 'reopen'
+    // Every harness takes its credential from the host per request, so recovery rotates the lease behind the live
+    // process; it never restarts the provider.
+    const operation = 'issue'
+    const observationFor = (
+      current: SessionpagePlatformRecoveryTarget, generation: string | null | undefined,
+      outcome: 'success' | 'failure', classification: string,
+    ): PlatformCredentialRuntimeObservation | undefined => generation ? {
+      generation, source: 'recovery', observedAt: new Date().toISOString(),
+      leaseExpiresAt: current.expiresAt ?? null, operation, outcome, classification,
+    } : undefined
+    const admittedTarget = (resolvedTarget: SessionpagePlatformRecoveryTarget | null) => {
+      if (expectedGeneration && !resolvedTarget) throw new Error('platform credential recovery target was released')
+      const refreshedTarget = resolvedTarget ?? target
+      const generation = generationFor(refreshedTarget.credentialGeneration)
+      if (expectedGeneration && (!generation || generation === expectedGeneration)) {
+        throw new Error('platform credential recovery did not establish a new lease generation')
+      }
+      if (expectedGeneration && this.deps.isExpired(sessionId)) {
+        throw new Error('platform credential recovery established an already-expired lease')
+      }
+      if (this.runs.get(sessionId) !== run || generation !== admittedGeneration) {
+        throw new Error('platform credential recovery was superseded during admission')
+      }
+      return { refreshedTarget, generation }
+    }
     this.publish(target, { status: 'reopening' })
     try {
-      if (lifecycle?.originalProcessRefresh === 'supported') {
-        if (!this.deps.refresh) throw new Error('platform credential recovery has no original-process refresh entry')
-        await this.deps.refresh(target)
-      } else {
-        await this.deps.reopen(target)
-      }
-      if (this.runs.get(target.sessionId) !== run) throw new Error('platform credential recovery was released')
+      await this.deps.refresh(target)
+      if (this.runs.get(sessionId) !== run) throw new Error('platform credential recovery was released')
       admittedGeneration = this.deps.currentGeneration
-        ? this.deps.currentGeneration(target.sessionId) ?? undefined
-        : (await this.deps.resolveTarget(target.sessionId))?.credentialGeneration
+        ? this.deps.currentGeneration(sessionId) ?? undefined
+        : (await this.deps.resolveTarget(sessionId))?.credentialGeneration
       if (expectedGeneration && !this.deps.waitUntilReady) {
         throw new Error('platform credential recovery has no native owner admission waiter')
       }
       await this.deps.waitUntilReady?.(target)
-      const resolvedTarget = await this.deps.resolveTarget(target.sessionId)
-      if (expectedGeneration && !resolvedTarget) throw new Error('platform credential recovery target was released')
-      const refreshedTarget = resolvedTarget ?? target
-      const generation = this.deps.currentGeneration
-        ? this.deps.currentGeneration(target.sessionId)
-        : refreshedTarget.credentialGeneration
-      if (expectedGeneration && (!generation || generation === expectedGeneration)) {
-        throw new Error('platform credential recovery did not establish a new lease generation')
-      }
-      if (expectedGeneration && this.deps.isExpired(target.sessionId)) {
-        throw new Error('platform credential recovery established an already-expired lease')
-      }
-      if (this.runs.get(target.sessionId) !== run || generation !== admittedGeneration) {
-        throw new Error('platform credential recovery was superseded during admission')
-      }
-      this.targets.set(target.sessionId, refreshedTarget)
-      const observation = generation ? {
-          generation,
-          source: 'recovery',
-          observedAt: new Date().toISOString(),
-          leaseExpiresAt: refreshedTarget.expiresAt ?? null,
-          operation,
-          outcome: 'success',
-          classification: 'admitted',
-        } satisfies PlatformCredentialRuntimeObservation : null
+      const resolvedTarget = await this.deps.resolveTarget(sessionId)
+      const { refreshedTarget, generation } = admittedTarget(resolvedTarget)
+      this.targets.set(sessionId, refreshedTarget)
+      const observation = observationFor(refreshedTarget, generation, 'success', 'admitted')
       this.publish(refreshedTarget, observation ? { status: 'live', observation } : { status: 'live' })
       return { status: 'ready' }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
-      const generation = this.deps.currentGeneration
-        ? this.deps.currentGeneration(target.sessionId)
-        : admittedGeneration
-      if (this.runs.get(target.sessionId) !== run) {
+      const generation = generationFor(admittedGeneration)
+      if (this.runs.get(sessionId) !== run) {
         return { status: 'failed', error: message }
       }
       // A current run that created a lease but lost admission to a newer rotation is not a
@@ -303,19 +308,8 @@ export class SessionpagePlatformRecoveryCoordinator {
       // is removed. Publish a terminal failure for the generation that is actually current;
       // the next user action can retry against that generation.
       const failedTarget = { ...target, credentialGeneration: generation ?? undefined }
-      const observation = generation ? {
-          generation,
-          source: 'recovery',
-          observedAt: new Date().toISOString(),
-          leaseExpiresAt: target.expiresAt ?? null,
-          operation,
-          outcome: 'failure',
-          classification: operation === 'issue' ? 'refresh-failed' : 'reopen-failed',
-        } satisfies PlatformCredentialRuntimeObservation : null
-      this.publish(
-        failedTarget,
-        observation ? { status: 'failed', error: message, observation } : { status: 'failed', error: message },
-      )
+      const observation = observationFor(target, generation, 'failure', 'refresh-failed')
+      this.publish(failedTarget, observation ? { status: 'failed', error: message, observation } : { status: 'failed', error: message })
       return { status: 'failed', error: message }
     }
   }

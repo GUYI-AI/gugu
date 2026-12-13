@@ -55,6 +55,7 @@ const vm = {
   lastInstallError: null,
   lastUpdateError: null,
   lastInstallSucceededAt: null,
+  statusFailure: null as Error | null,
   installingMethod: undefined,
   installingRegistry: undefined,
   updatingMethod: undefined,
@@ -72,10 +73,12 @@ const vm = {
 
 vi.mock('@renderer/lib/stores/use-agent-installation-statuses', () => ({
   useAgentInstallationStatus: () => vm,
-  useInstallSourceVersions: () => ({ data: undefined, isPending: false }),
+  useInstallSourceVersions: () => ({ state: 'value', value: undefined, stale: false, error: null }),
 }))
 
 const { InstallSection } = await import('@renderer/features/settings/agents-page/InstallSection')
+// app-state-ref is bound when app-state loads; this import loaded app-state only through remote-hosts-store.
+await import('@renderer/lib/stores/app-state')
 const { SessionLocalizationProvider } = await import('@renderer/localization/localization-provider')
 await import('@renderer/index.css')
 
@@ -98,16 +101,17 @@ beforeEach(() => {
 afterEach(() => {
   root.unmount()
   host.remove()
+  vm.statusFailure = null
   installations.length = 0
   setUsedCalls.length = 0
 })
 
-function mount(extra: { installDocs?: string } = {}): void {
+function mount(): void {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   root.render(
     <QueryClientProvider client={client}>
       <SessionLocalizationProvider>
-        <InstallSection agentId="claude" agentPayload={undefined} installOptions={installOptions} {...extra} />
+        <InstallSection agentId="claude" agentPayload={undefined} installOptions={[...installOptions]} />
       </SessionLocalizationProvider>
     </QueryClientProvider>
   )
@@ -151,44 +155,22 @@ it('阴控:没点「修改」时输入框不在 —— 那一行只显示在用�
   mount()
 
   // 先等这张卡真的渲出来(那一行在),再判输入框不在 —— 否则「还没渲」也会让「不在」成立。
-  const row = page.getByTestId('source-row-custom')
+  const row = page.getByTestId('manual-override-open')
   await until('custom source row renders', () => row.query() != null)
   expect(page.getByTestId('manual-override-input').query(), '没点「修改」时输入框不该在').toBeNull()
-  expect((await row.element()).getAttribute('data-in-use')).toBe('true')
-  expect((await row.element()).textContent).toContain(reclaude)
+  expect(host.textContent).toContain('Custom path')
+  expect(host.textContent).toContain(reclaude)
 })
 
-it('三种来源各一行,在用的那一行标着「在用」', async () => {
-  const brew: Installation = {
-    id: '/opt/homebrew/Cellar/claude/2.1.280/bin/claude',
-    realpath: '/opt/homebrew/Cellar/claude/2.1.280/bin/claude',
-    pathEntry: '/opt/homebrew/bin/claude',
-    isActive: true,
-    manageable: false,
-    provenance: { kind: 'homebrew', confidence: 'confirmed' },
-    status: 'available',
-    version: '2.1.280',
-    latestVersion: null,
-    updateAvailable: false,
-  }
-  installations.push(brew)
+it('shows the local program version and keeps manual configuration reachable in Advanced', async () => {
+  installations.push(brewCopy())
   vm.used = undefined
   mount()
-
-  const local = page.getByTestId('source-row-local')
-  await until('local is in the document', () => local.query() != null)
-  expect((await local.element()).getAttribute('data-in-use')).toBe('true')
-  // 说清是谁装的、在哪 —— 用户才知道为什么这一行没有更新和卸载。
-  expect((await local.element()).textContent).toContain('Homebrew')
-  expect((await local.element()).textContent).toContain('/opt/homebrew/bin/claude')
-  expect((await page.getByTestId('source-row-managed').element()).getAttribute('data-in-use')).toBe('false')
-  // 咕咕那份还没装:有一个「安装并切换」—— 从别处装的迁到咕咕管理就走这里。
-  await until('source-managed-install is in the document', () => page.getByTestId('source-managed-install').query() != null)
-
-  // 没设过自定义路径时「指定…」也点得开。❌ 曾经把按钮放在不可选的单选项里,单选项带
-  // aria-disabled,按钮跟着被当成禁用 —— 真机取证时点不动。
-  await userEvent.click(page.getByTestId('manual-override-open'))
-  await until('manual-override-input is in the document', () => page.getByTestId('manual-override-input').query() != null)
+  const local = page.getByRole('radio', { name: /Installed on this computer/ })
+  await expect.element(local).toBeChecked()
+  expect(local.element().parentElement?.textContent).toContain('v2.1.280')
+  await openManual()
+  await expect.element(page.getByTestId('manual-override-input')).toBeVisible()
 })
 
 function brewCopy(): Installation {
@@ -211,12 +193,8 @@ it('上次指定的自定义路径切走之后还在那一行里,点一下就切
   vm.used = { kind: 'auto' }
   mount()
 
-  const custom = page.getByTestId('source-row-custom')
-  await until('custom is in the document', () => custom.query() != null)
-  expect((await custom.element()).getAttribute('data-in-use')).toBe('false')
-  expect((await custom.element()).textContent).toContain('my-wrapper')
-
-  await userEvent.click(page.getByTestId('source-row-custom').getByRole('radio'))
+  await expect.element(page.getByRole('radio', { name: /Installed on this computer/ })).toBeChecked()
+  await userEvent.click(page.getByRole('button', { name: 'Switch', exact: true }))
   expect(setUsedCalls.at(-1)).toEqual({ kind: 'cli', command: 'my-wrapper' })
 })
 
@@ -236,14 +214,20 @@ it('面板开着时把咕咕那份卸掉:「在用」落回本机找到的,不�
   installations.push(brewCopy(), managed)
   vm.used = { kind: 'method', method: 'mise' }
   mount()
-  await until('source-row-managed has data-in-use=true', () => page.getByTestId('source-row-managed').query()?.getAttribute('data-in-use') === 'true')
+  await expect.element(page.getByRole('radio', { name: /Managed by Gugu/ })).toBeChecked()
 
   // 卸掉:副本少了一份,存下的选择还是「咕咕管理」(运行时据此落回自动嗅探)。
   installations.splice(installations.indexOf(managed), 1)
   // 真 app 里是数据层的变化触发重绘;这里换一个无关的 prop 逼它重绘,**保留**组件自己的状态。
-  mount({ installDocs: 'https://example.com/docs' })
+  mount()
 
   // 重绘是异步的 —— 用会重试的断言等它落定。
-  await until('source-row-managed has data-in-use=false', () => page.getByTestId('source-row-managed').query()?.getAttribute('data-in-use') === 'false')
-  await until('source-row-local has data-in-use=true', () => page.getByTestId('source-row-local').query()?.getAttribute('data-in-use') === 'true')
+  await expect.element(page.getByRole('radio', { name: /Installed on this computer/ })).toBeChecked()
+})
+
+it('读到过的安装情况再读没成:照旧画着,旁边说一句、带重试(❌ 上次的当成现在的)', async () => {
+  vm.statusFailure = new Error('machine gone')
+  mount()
+  await until('the failure is said', () => host.querySelector('[data-refresh-failed]') != null)
+  expect(host.querySelector('[data-refresh-failed] button')).not.toBeNull()
 })

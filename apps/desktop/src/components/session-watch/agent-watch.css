@@ -1,0 +1,516 @@
+/* 手机看管 agent —— 项目(机器是属性)/ 选机器 / 时间线几张页的样式表。
+ *
+ * ⚠️ 每条选择器都显式挂在 .gg-aw 之下,不是命名规范而是**必须**:tokens.css:604 有一条
+ * 未分层的全局重置 `*:not(.gugu-skin, …) { margin:0; padding:0 }`,特异性 (0,1,0) 且排在本表
+ * 之后 —— 任何单类选择器写的 margin/padding 都会被它平掉。限定在页面根下 (0,2,0) 才赢得干净,
+ * ❌ 不靠 !important 把问题按下去。
+ *
+ * 几何一律取 tokens.css 的刻度,本表不拍新数:
+ *   字号 --font-caption/body/title/heading = 12/14/16/20;消息正文 --font-prose = 16
+ *   圆角 --radius-control / --radius-xl / --radius-capsule / --radius-circle
+ *                                          = 8 / 12 / 9999 / 50%
+ *   间距 --spacing-xs…2xl                  = 4/8/12/16/20/24
+ *   触控 --control-h-touch                 = 44(手机上所有可点目标的下限)
+ *
+ * ⚠️ 2026-09-22 按 design.md 统一,圆角改用 8 档语义表里的名字。旧短名 --r / --r-lg /
+ * --r-xl / --r-pill 当时还作为别名活着,现在**已从 tokens.css 删除** —— 本表里不许再出现它们
+ * (删掉的名字被 var() 引用是 computed-value-time 无效,border-radius 静默落回 0,只会直角化不会报错)。
+ * 本表从前还用着两个**表外**的档位:--r-xl(机器卡)与一个裸 13px(机器图标格),现在都落回 --radius-xl。
+ */
+
+.gg-aw {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  background: var(--bg);
+}
+
+/* 只有这一层滚动;页头固定在上面,composer 固定在下面。 */
+.gg-aw .gg-aw-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 0 var(--spacing-md) max(var(--spacing-xl), env(safe-area-inset-bottom));
+}
+
+/* 时间线页:body 不滚,滚动交给线程视口(两层同时滚会让输入框钉不住底部)。 */
+.gg-aw .gg-aw-body[data-fill='true'] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-bottom: max(var(--spacing-sm), env(safe-area-inset-bottom));
+}
+
+/* 说明块:离线 / 暂不支持 / 打不开的原因。产品要求「说明原因」,所以它是正文不是灰字提示。 */
+.gg-aw .gg-aw-note {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  margin: var(--spacing-md) 0;
+  padding: var(--spacing-md);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--muted);
+  color: var(--fg);
+  font-size: var(--font-body);
+  line-height: var(--lh-body);
+}
+.gg-aw .gg-aw-note[data-tone='danger'] {
+  border-color: var(--danger);
+  background: var(--danger-tint);
+}
+.gg-aw .gg-aw-note-title {
+  font-size: var(--font-title);
+  line-height: var(--lh-title);
+  font-weight: var(--font-weight-semibold);
+}
+.gg-aw .gg-aw-note-detail {
+  color: var(--muted-fg);
+  /* 原始报错可能很长且不带空格(路径 / 栈),不许把页面撑出横向滚动。 */
+  overflow-wrap: anywhere;
+}
+
+/* 空状态与加载态坐在同一条基线上,不各自拍一个居中容器。 */
+/* 零高度浮标:列表在刷新时提示一句,但不改变任何一行的位置。 */
+.gg-aw .gg-aw-refreshing {
+  position: relative;
+  height: 0;
+  overflow: visible;
+  display: flex;
+  justify-content: center;
+  z-index: 1;
+}
+.gg-aw .gg-aw-refreshing > span {
+  position: absolute;
+  top: 2px;
+  padding: 2px 10px;
+  border-radius: var(--radius-capsule);
+  background: var(--muted);
+  color: var(--muted-fg);
+  font-size: var(--font-size-sm);
+  line-height: 1.4;
+  pointer-events: none;
+}
+.gg-aw .gg-aw-placeholder {
+  display: grid;
+  place-items: center;
+  padding: var(--spacing-2xl) var(--spacing-md);
+  color: var(--muted-fg);
+  font-size: var(--font-body);
+  line-height: var(--lh-body);
+}
+
+/* ── 列表(机器 / 会话)──────────────────────────────────────────────── */
+
+.gg-aw .gg-aw-list {
+  display: flex;
+  flex-direction: column;
+  padding: var(--spacing-xs) 0;
+}
+/* 分组标签可点折叠:触控高度 ≥44,折起时右侧给条数。 */
+.gg-aw .gg-aw-list > [data-slot='section-label'][data-interactive] { min-height: 44px; cursor: pointer; }
+.gg-aw .gg-aw-group-path { font-weight: var(--font-weight-regular); letter-spacing: 0; color: var(--muted-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.gg-aw .gg-aw-group-count { color: var(--muted-fg); font-variant-numeric: tabular-nums; }
+/* 项目分区页头里的机器名:项目名的次要属性,比项目名轻一档(常规字重、更淡),不抢它的位置。 */
+
+/*
+ * ❌ 这里原来有 .gg-aw-row[aria-disabled] 与 .gg-aw-dot / [data-online]。2026-09-22 删(Refs #6104):
+ * 全仓(含 e2e / tests)没有任何元素带这两个类 —— 行现在是 .gg-aw-item / .gg-aw-machine,
+ * 「不可进」那一档由 :476 的 `.gg-aw-item[aria-disabled='true']` 出(而且两条的 opacity 还不一样:
+ * 0.62 vs 0.55,读的人无从知道哪个是现状);状态点换成了头像角标(SessionAvatar)。
+ */
+
+/*
+ * ❌ 这里原来是「会话选项面板」整套(.gg-aw-options / -head / -title / -group / -label / -choices)。
+ * 2026-09-22 删(Refs #6104):零消费者。后来的选项胶囊(CreateOptionsPill)也已没人渲染,
+ * 2026-12-12 连同它的 .gg-aw-pill / 抽屉头 / 摘要行样式一起删掉。
+ */
+
+/* ── 审批 / 提问卡 ─────────────────────────────────────────────────── */
+
+.gg-aw .gg-aw-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-md);
+  border: 1px solid var(--warn);
+  border-radius: var(--radius-xl);
+  background: var(--warn-tint);
+}
+.gg-aw .gg-aw-card[data-state='resolved'],
+.gg-aw .gg-aw-card[data-state='cancelled'] {
+  border-color: var(--border);
+  background: var(--muted);
+}
+.gg-aw .gg-aw-card-title {
+  font-size: var(--font-title);
+  line-height: var(--lh-title);
+  font-weight: var(--font-weight-semibold);
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+.gg-aw .gg-aw-card-detail {
+  font-size: var(--font-body);
+  line-height: var(--lh-body);
+  color: var(--muted-fg);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.gg-aw .gg-aw-card-options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+}
+/* 选项按钮：一行 label + 一行说明。按钮本身是 ≥44px 触控目标,说明只是把它撑高。 */
+.gg-aw .gg-aw-card-options .gg-aw-option-name {
+  display: block;
+}
+.gg-aw .gg-aw-card-options .gg-aw-option-desc {
+  display: block;
+  margin-top: var(--spacing-xs);
+  font-size: var(--font-caption);
+  line-height: var(--lh-caption);
+  opacity: 0.75;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.gg-aw .gg-aw-card-answered {
+  font-size: var(--font-body);
+  line-height: var(--lh-body);
+  color: var(--muted-fg);
+}
+
+/* 手机端「任务」tab 的槽:占满主内容区。
+   ❌ 不写成 MainLayout 里的内联 style —— 那会抬 inlineStyleBlocks 棘轮(闸按源文本计数)。 */
+.gg-aw-tab-slot {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+
+
+/* 动作失败条:贴着输入框上方,不是页顶那个整页级红框。
+   ❌ 原来这条上面还有 .gg-aw-composer-stack(旧 composer 的外壳),零消费者,2026-09-22 删。 */
+.gg-aw .gg-aw-action-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-sm) var(--spacing-md);
+  background: var(--danger-tint);
+  color: var(--fg);
+  font-size: var(--font-caption);
+  line-height: var(--lh-caption);
+  overflow-wrap: anywhere;
+}
+/* 新建页「为什么还不能发」:说明不是错误,单色次级字,与失败横幅同一位置(输入框正上方)。 */
+.gg-aw .gg-aw-create-blocker {
+  padding: var(--spacing-sm) var(--spacing-md);
+  color: var(--muted-fg);
+  font-size: var(--font-caption);
+  line-height: var(--lh-caption);
+  overflow-wrap: anywhere;
+}
+.gg-aw .gg-aw-create-birth-group {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-sm);
+}
+.gg-aw .gg-aw-action-error-title {
+  font-weight: 600;
+}
+.gg-aw .gg-aw-action-error-detail {
+  color: var(--muted-fg);
+  flex: 1;
+  min-width: 0;
+}
+/* ❌ .gg-aw-action-error-dismiss 已删(2026-09-22,零消费者):这条失败条没有关闭钮,
+   它随下一次动作自己消失。 */
+
+.gg-aw .gg-aw-create-dock {
+  max-height: 100%;
+  overflow-y: auto;
+  flex: none;
+  padding: var(--spacing-sm) var(--spacing-sm) max(var(--spacing-sm), env(safe-area-inset-bottom));
+}
+.gg-aw .gg-aw-thread-extras {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+}
+
+/* ── 会话 / 机器列表：形制照 orca 手机端 ────────────────────────────────
+   要点是「颜色只用来表状态」：一个 8px 的点承担全部状态语义，行里不再出现
+   彩色块、也不再出现一个毫无信息量的空气泡图标。 */
+
+.gg-aw .gg-aw-glyph {
+  /* 12×12 外壳 + 8×8 内胆:状态换字形时行高与基线不跳(orca 同一条理由)。 */
+  display: inline-flex;
+  width: 12px;
+  height: 12px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+}
+.gg-aw .gg-aw-glyph-inner {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-circle);
+  background: var(--muted-fg);
+  opacity: 0.4;
+}
+/* @@@live-accent (Refs #6109) —— 「连上了」是 design.md 里 live 那一格(「streaming, running, **connected**,
+   or currently selected」),用唯一的那个蓝。它是机器那根轴,❌ 不是 agent 状态(agent 状态画在头像角标上)。
+   页头「正在开会话 / 正在读选项」的转圈也是 live。 */
+.gg-aw .gg-aw-glyph[data-live='online'] .gg-aw-glyph-inner {
+  background: var(--live);
+  opacity: 1;
+}
+.gg-aw .gg-aw-glyph[data-live='asleep'] .gg-aw-glyph-inner {
+  background: transparent;
+  opacity: 1;
+  border: 1.5px solid var(--live);
+}
+.gg-aw .gg-aw-glyph[data-live='busy'] .gg-aw-glyph-inner {
+  background: transparent;
+  opacity: 1;
+  border: 2px solid var(--live);
+  border-top-color: transparent;
+  animation: gg-aw-spin 1s linear infinite;
+}
+/* 未读做完加粗(表里的「做完了」):字与点说同一件事。 */
+.gg-aw [data-emphasis='true'] {
+  font-weight: 600;
+  color: var(--fg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .gg-aw .gg-aw-glyph[data-live='busy'] .gg-aw-glyph-inner { animation: none; }
+}
+@keyframes gg-aw-spin { to { transform: rotate(360deg); } }
+
+/* Task and device buttons use the shared ListRow slots and touch geometry. */
+.gg-aw .gg-aw-item {
+  min-height: var(--control-h-touch);
+}
+@media (hover: hover) {
+  .gg-aw .gg-aw-item:not([aria-disabled='true']):hover { background: var(--hover); }
+}
+.gg-aw .gg-aw-item:not([aria-disabled='true']):active { background: var(--press); }
+.gg-aw .gg-aw-item[aria-disabled='true'] { cursor: default; opacity: 0.55; }
+/* 行 = 打开按钮 + 行尾「…」管理入口。两个都是按钮,❌ 嵌套(按钮里不能再放按钮),并排放。 */
+.gg-aw .gg-aw-item-wrap { display: flex; align-items: center; }
+.gg-aw .gg-aw-item-wrap > .gg-aw-item { flex: 1; min-width: 0; }
+.gg-aw .gg-aw-item-menu { flex: none; color: var(--text-muted); }
+/* 「展开显示」:分区里收起的闲置家族(与桌面侧栏同一条折法)。 */
+.gg-aw .gg-aw-more { width: 100%; padding-inline: var(--spacing-md); color: var(--muted-fg); }
+.gg-aw .gg-aw-actions { display: flex; flex-direction: column; gap: var(--spacing-sm); padding: var(--spacing-md); }
+.gg-aw .gg-aw-actions-title {
+  font-size: var(--font-body);
+  font-weight: var(--font-weight-medium);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-bottom: var(--spacing-xs);
+}
+.gg-aw .gg-aw-actions-error { color: var(--danger, var(--danger)); font-size: var(--font-size-sm); }
+.gg-aw .gg-aw-actions-item { width: 100%; justify-content: center; }
+.gg-aw .gg-aw-actions-field { width: 100%; }
+/* 放不下就换行,❌ 每段一起缩成「Ma… · Do…」:状态词、机器名、agent 名一个都不能截掉。只有单独一段比整行还长时才截它。 */
+.gg-aw .gg-aw-item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-xs);
+  font-size: var(--font-caption);
+  line-height: var(--lh-caption);
+  color: var(--muted-fg);
+  min-width: 0;
+}
+.gg-aw .gg-aw-item-meta > span {
+  flex: none;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Metadata parts use the container gap, including at the start of a wrapped line. */
+/* 这个任务给自己排了定时(schedule-meta.tsx):时钟 + 下一个几点回来;只剩没送到的写一句中性的「未送达」。 */
+.gg-aw .gg-aw-item-meta > .gg-aw-item-schedule { display: inline-flex; align-items: center; gap: 0.25em; color: var(--fg); }
+.gg-aw .gg-aw-item-schedule svg { width: 0.9em; height: 0.9em; flex: none; color: var(--muted-fg); }
+
+
+/* Device identity uses the same leading lane as an Agent avatar, without an icon backplate. */
+.gg-aw .gg-aw-machine {
+  min-height: var(--control-h-touch);
+}
+.gg-aw .gg-aw-machine:not(:disabled):hover { background: var(--hover); }
+.gg-aw .gg-aw-machine:not(:disabled):active { background: var(--press); }
+.gg-aw .gg-aw-machine-icon {
+  display: inline-flex;
+  width: var(--avatar-sm);
+  height: var(--avatar-sm);
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted-fg);
+}
+.gg-aw .gg-aw-machine-icon svg { width: var(--icon-lg); height: var(--icon-lg); }
+.gg-aw .gg-aw-machine-icon[data-online='true'] { color: var(--fg); }
+/* 选机器模式下的离线机器:照画,点不动。压暗而不是藏掉 —— 人得看见「它在,只是不在线」。 */
+.gg-aw .gg-aw-machine:disabled { opacity: 0.45; cursor: default; }
+.gg-aw .gg-aw-machine-trailing { flex: none; color: var(--faint-fg); display: inline-flex; }
+
+
+/* 审批/提问卡里的选项按钮**本体**已经是 ui/Button(size="option"),所以这里只剩它内部两行字。
+   ❌ 原来这上面还有 .gg-aw-option / [data-selected] / :disabled / -text / -check 一整套自己画的按钮,
+   零消费者,2026-09-22 删(Refs #6104)—— 两套按钮并排放着,读的人分不出哪套在屏幕上。 */
+.gg-aw .gg-aw-option-name {
+  font-size: var(--font-body);
+  line-height: 1.35;
+  font-weight: var(--font-weight-medium);
+}
+.gg-aw .gg-aw-option-desc {
+  font-size: var(--font-caption);
+  line-height: var(--lh-caption);
+  color: var(--muted-fg);
+}
+
+
+/* 选项抽屉的内容。Sheet 本体负责从底部升起,这里只管里面的排版。
+   ⚠️ 选择器是 `.gg-aw.gg-aw-sheet`(同一个元素上的两个类,不是后代):抽屉内容挂的是
+   `<div className="gg-aw gg-aw-sheet">`,`.gg-aw .gg-aw-sheet` 匹配不到它自己。
+   而单类 (0,1,0) 会被 tokens.css 那条排在本表之后的全局重置 `*:not(.gugu-skin,…){padding:0}`
+   平掉 —— 实测后果是整张抽屉四边贴边、里面的选项组顶着屏幕边缘。 */
+.gg-aw.gg-aw-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
+  padding: var(--spacing-md) var(--spacing-md) var(--spacing-lg);
+  /* 整张由 Sheet 滚(@@@sheet-scroll),这一列按内容全高排、❌ 被弹层压矮:压矮了内容照样溢出去滚,
+     但吸顶头的包含块只剩一屏高,滚过一屏头就跟着走了(360×400 实测头被带出 341 px)。 */
+  flex-shrink: 0;
+}
+
+
+/* Entity and actual state occupy one compact shared header, with no second title/hero above the thread. */
+.gg-aw [data-centered] .gg-aw-title-with-watch { vertical-align: top; }
+.gg-aw [data-centered] .gg-aw-header-context { justify-content: center; }
+.gg-aw .gg-aw-title-avatar {
+  display: inline-flex;
+  width: var(--avatar-sm);
+  height: var(--avatar-sm);
+  flex: none;
+}
+.gg-aw .gg-aw-head-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  min-width: 0;
+  max-width: 100%;
+}
+/* 选项组:组内靠分隔线分行(orca 的 choiceGroup / optionGroup)。
+   ⚠️ 2026-09-22 按 design.md 统一:去掉外层那圈描边。「一行一发丝线」在选项列表里是有
+   合法先例的(Definition List),但外面再套一个描边盒就成了**盒里画格** ——
+   「A card around every section, a box drawn to repair weak hierarchy」。
+   分组由 --card 这一阶底色表达,行分隔线保留。
+   放不下时整张抽屉一起滚(Sheet 的 @@@sheet-scroll),❌ 组内各自滚:组一旦是滚动容器,抽屉的 flex 列
+   就能把它压扁 —— 实测 12 个项目在 360×640 上被压成两行半、在半截处切开,在下面的设置行上划不动,
+   360×400 时压成 0 行(owner 10-07「超出竖直长度又没有滚动条」)。圆角用 clip 裁:它不是滚动容器,不会被压。 */
+.gg-aw .gg-aw-choice-group {
+  overflow: clip;
+  border-radius: var(--radius-xl);
+  background: var(--card);
+}
+
+:is(.gg-aw, .gg-aw-model-choices) .gg-aw-choice {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--spacing-sm);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  color: var(--fg);
+  cursor: pointer;
+}
+:is(.gg-aw, .gg-aw-model-choices) .gg-aw-choice:last-child { border-bottom: 0; }
+:is(.gg-aw, .gg-aw-model-choices) .gg-aw-choice:disabled { opacity: 0.5; cursor: default; }
+/* 选中态 = 填满的圆点打勾,❌ 不是行尾挂一个勾(orca ChoiceRow 的 radio)。 */
+:is(.gg-aw, .gg-aw-model-choices) .gg-aw-choice-radio {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid var(--text-muted);
+  border-radius: var(--radius-circle);
+  color: var(--primary-fg);
+}
+/* @@@live-accent 「当前选中」是 design.md 里 live 的第四种(currently selected)。
+   ⚠️ 原来是绿(--ok) —— 而同一个 app 里「我发出的 / 主操作」用的是黑白 --primary,
+   同一件事两套颜色语言。 */
+:is(.gg-aw, .gg-aw-model-choices) .gg-aw-choice-radio[data-on] {
+  border-color: var(--live);
+  background: var(--live);
+}
+:is(.gg-aw, .gg-aw-model-choices) .gg-aw-choice-radio svg { width: 12px; height: 12px; }
+:is(.gg-aw, .gg-aw-model-choices) .gg-aw-choice-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+:is(.gg-aw, .gg-aw-model-choices) .gg-aw-choice-label {
+  font-size: var(--font-body);
+  font-weight: 600;
+  color: var(--fg);
+}
+:is(.gg-aw, .gg-aw-model-choices) .gg-aw-choice-desc {
+  font-size: var(--font-caption);
+  color: var(--text-secondary);
+}
+
+:is(.gg-aw, .gg-aw-model-choices) .gg-aw-choice-note { padding: var(--spacing-xs) var(--spacing-sm) var(--spacing-sm); }
+.gg-aw-model-footer { border-top: 1px solid var(--border); }
+/* 模型清单底下那一段(#7056):管理模型 / 升级解锁更多模型,两端各一枚;免费档下面再一行写开会员能用哪几个。 */
+:is(.gg-aw, .gg-aw-model-choices) .gg-aw-model-footer-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-xs) var(--spacing-xs) 0 0;
+}
+/* The Work sheet is portalled outside the page's .gg-aw ancestor. */
+.gg-aw-model-choices .gg-aw-choice { white-space: normal; }
+.gg-aw-model-choices .gg-aw-choice-body { overflow-wrap: anywhere; }
+.gg-aw-model-choices .gg-aw-choice-body { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; }
+.gg-aw-model-choices .gg-aw-choice-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gg-aw-model-choices .gg-aw-choice-desc { flex-shrink: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gg-aw-model-search { position: sticky; top: 0; z-index: 1; padding: 8px; background: var(--muted); }
+
+/* Use the shell's actual available height: a phone keyboard can shrink it without resizing the layout viewport. */
+.gg-aw .gg-aw-thread-host.gg-aw-create-host { container: phone-new-agent / size; }
+@container phone-new-agent (max-height: 480px) {
+  .gg-aw .gg-aw-create-host .gg-illustration,
+  .gg-aw .gg-aw-create-host [data-slot='composer-empty-starters'] { display: none; }
+}
+
+
+.gg-aw-create-unavailable {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-md);
+}
+.gg-aw-create-unavailable .gg-aw-create-blocker {
+  margin: 0;
+  border-radius: var(--radius-surface);
+  background: var(--muted);
+}

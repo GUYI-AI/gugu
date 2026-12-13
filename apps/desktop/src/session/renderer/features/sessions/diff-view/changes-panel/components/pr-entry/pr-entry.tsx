@@ -25,31 +25,7 @@ import { computeMergeUiState } from './merge-ui-state';
 import { commitRangeForPullRequest } from './use-commits';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
-export type MergeMode = 'merge' | 'squash' | 'rebase';
-
-const mergeLabels: Record<MergeMode, string> = {
-  merge: 'Merge pull request',
-  squash: 'Squash and merge',
-  rebase: 'Rebase and merge',
-};
-
-const mergeDescriptions: Record<MergeMode, string> = {
-  merge: 'All commits from this branch will be added to the base branch via a merge commit.',
-  squash: 'All commits from this branch will be combined into one commit in the base branch.',
-  rebase: 'All commits from this branch will be rebased and added to the base branch.',
-};
-
-const bypassMergeLabels: Record<MergeMode, string> = {
-  merge: 'Bypass rules and merge',
-  squash: 'Squash without waiting',
-  rebase: 'Rebase without waiting',
-};
-
-const bypassMergeDescriptions: Record<MergeMode, string> = {
-  merge: 'Bypass unmet requirements and add all commits via a merge commit.',
-  squash: 'Bypass unmet requirements and combine all commits into one commit.',
-  rebase: 'Bypass unmet requirements and rebase all commits onto the base branch.',
-};
+type MergeMode = 'merge' | 'squash' | 'rebase';
 
 export const PullRequestEntry = observer(function PullRequestEntry({ pr }: { pr: PullRequest }) {
   const { translate } = useSessionMessages();
@@ -98,10 +74,8 @@ export const PullRequestEntry = observer(function PullRequestEntry({ pr }: { pr:
   const mergeActions: SplitButtonAction[] = (['merge', 'squash', 'rebase'] as const).map(
     (strategy) => ({
       value: strategy,
-      label: shouldBypassRequirements ? bypassMergeLabels[strategy] : mergeLabels[strategy],
-      description: shouldBypassRequirements
-        ? bypassMergeDescriptions[strategy]
-        : mergeDescriptions[strategy],
+      label: translate(shouldBypassRequirements ? `pr.mergeMethod.${strategy}Bypass` : `pr.mergeMethod.${strategy}`),
+      description: translate(shouldBypassRequirements ? `pr.mergeMethod.${strategy}BypassHint` : `pr.mergeMethod.${strategy}Hint`),
       action: () => handleMergeClick(strategy),
     })
   );
@@ -114,7 +88,7 @@ export const PullRequestEntry = observer(function PullRequestEntry({ pr }: { pr:
             className="group relative flex min-w-0 flex-1 items-center gap-2"
             onClick={() => rpc.app.openExternal(pr.url)}
           >
-            <StatusIcon className="size-4" pr={pr} />
+            <StatusIcon pr={pr} />
             <span className="min-w-0 flex-1 truncate text-sm font-normal">{pr.title}</span>
             <div className="transition-opacity duration-[var(--dur-fast,120ms)] group-hover:opacity-0">
               <PrNumberBadge number={getPrNumber(pr) ?? 0} />
@@ -123,10 +97,7 @@ export const PullRequestEntry = observer(function PullRequestEntry({ pr }: { pr:
               <ExternalLink className="size-3.5 text-foreground-muted" />
             </span>
           </button>
-          <PrUrlCopyButton
-            url={pr.url}
-            className="opacity-0 group-hover/header:opacity-100 focus-visible:opacity-100"
-          />
+          <PrUrlCopyButton url={pr.url} />
         </div>
         <PrMergeLine pr={pr} />
       </div>

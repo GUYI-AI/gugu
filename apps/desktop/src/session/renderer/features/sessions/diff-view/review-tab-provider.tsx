@@ -1,4 +1,4 @@
-import { GitPullRequest } from 'lucide-react'
+import { GitPullRequest } from '@/lib/icons'
 import { observer } from 'mobx-react-lite';
 import type { ResolvedTab, TabBarItemProps, TabEntry, TabProvider, TabResource, TabViewContext } from '@renderer/features/tabs/core/tab-provider';
 import { createTabProvider } from '@renderer/features/tabs/core/tab-provider-registry';
@@ -50,7 +50,7 @@ export const reviewTabProvider: TabProvider<
   ReviewTabOpenArgs
 > = createTabProvider({
   kind: 'review',
-  mount: 'single',
+
   resourceKey: (state) => state.sessionId,
   onBeforeOpen(_args: ReviewTabOpenArgs, ctx: TabViewContext): ReviewTabState {
     return { sessionId: ctx.viewId };

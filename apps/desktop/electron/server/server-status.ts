@@ -9,10 +9,10 @@
 import { SERVER_LOGIN_ACTION } from '@gugu/core/cloud/remoteTunnel'
 import type { ServerAccount } from './server-layout'
 
-export const STATUS_JSON_BEGIN = '__GUGU_STATUS_BEGIN__'
-export const STATUS_JSON_END = '__GUGU_STATUS_END__'
+const STATUS_JSON_BEGIN = '__GUGU_STATUS_BEGIN__'
+const STATUS_JSON_END = '__GUGU_STATUS_END__'
 
-export type StatusAccount = {
+type StatusAccount = {
   userId: string
   email: string | null
   signedIn: boolean
@@ -22,21 +22,7 @@ export type StatusAccount = {
   signedOut: ServerAccount['signedOut']
 }
 
-export type StatusReport = { version: string | null; installedVersion?: string | null; supervisorVersion?: string | null; accounts: StatusAccount[] }
-
-/** 列哪些账号:登着的,和被迫登出的(自己 logout 的不列 —— 那是他自己的选择,不用解释)。 */
-export function statusAccounts(accounts: readonly ServerAccount[], running: (account: ServerAccount) => boolean, versionOf?: (account: ServerAccount) => string | null): StatusAccount[] {
-  return accounts
-    .filter((account) => account.signedIn || account.signedOut)
-    .map((account) => ({
-      userId: account.userId,
-      email: account.email,
-      signedIn: account.signedIn,
-      running: account.signedIn && running(account),
-      ...(versionOf ? { version: account.signedIn ? versionOf(account) : null } : {}),
-      signedOut: account.signedIn ? null : account.signedOut,
-    }))
-}
+export type StatusReport = { version: string | null; installedVersion?: string | null; supervisorVersion?: string | null; accounts: StatusAccount[]; migrationRequired?: boolean }
 
 export function formatStatusJson(report: StatusReport): string {
   return `\n${STATUS_JSON_BEGIN}\n${JSON.stringify(report)}\n${STATUS_JSON_END}\n`
@@ -49,7 +35,9 @@ export function parseStatusJson(stdout: string): StatusReport | null {
   if (end < 0) return null
   try {
     const value = JSON.parse(stdout.slice(begin + STATUS_JSON_BEGIN.length, end).trim()) as StatusReport
-    return value && Array.isArray(value.accounts) ? value : null
+    return value && Array.isArray(value.accounts) && value.accounts.every(account => account
+      && typeof account.userId === 'string' && typeof account.signedIn === 'boolean'
+      && typeof account.running === 'boolean' && (account.email === null || typeof account.email === 'string')) ? value : null
   } catch {
     return null
   }
@@ -66,6 +54,8 @@ export function formatAccountLines(accounts: readonly StatusAccount[], pidOf: (u
       lines.push(`  ${who}  ${pid ? `在运行(进程 ${pid})` : '没在运行'}`)
     } else if (account.signedOut?.reason === 'removed') {
       lines.push(`  ${who}  已从账号移除(${account.signedOut.at.slice(0, 16).replace('T', ' ')}),重新登录:${SERVER_LOGIN_ACTION}`)
+    } else if (account.signedOut?.reason === 'logout') {
+      lines.push(`  ${who}  已退出登录,重新登录:${SERVER_LOGIN_ACTION}`)
     } else if (account.signedOut) {
       lines.push(`  ${who}  登录已失效(${account.signedOut.at.slice(0, 16).replace('T', ' ')} 起),重新登录:${SERVER_LOGIN_ACTION}`)
     }

@@ -1,0 +1,64 @@
+import { useState, type ReactNode } from 'react'
+import { observer } from 'mobx-react-lite'
+import { useTranslation } from 'react-i18next'
+import { Button } from '@/components/ui/Button'
+import { AwaitingNetwork } from '../../components/connection/LinkDown'
+import { ArrowLeft, Users } from '@/lib/icons'
+import { GroupTopicsRows } from '@/components/chat/GroupTopicsRows'
+import { MenuItem, MenuRow, MenuSeparator } from '@/components/ui/Menu'
+import { followLink } from '@/lib/guguLinks'
+import { useChatStore } from '@/store/chatContext'
+import { PhoneComposerControl } from '../composer/PhoneComposerControls'
+import { openPhoneSidebarSession } from './phone-sidebar-navigation'
+import { CreateTarget, type ExistingSessionModel } from '../../components/session-watch/CreateTarget'
+import { engineLabel } from '@/lib/usage/engineLabel'
+import type { PhoneSessionSidebarModel } from './usePhoneSessionSidebar'
+import './room-composer-catalog'
+import { phoneMenuBar } from '../composer/phone-menu-bar'
+import { PhoneAgentMenuItem, PhoneMenuRows, PhoneRoomMenu } from './PhoneRoomMenu'
+import { phoneTopicRows } from './room-composer-models'
+
+export const PhoneSessionSidebarControls = observer(function PhoneSessionSidebarControls({ sidebar, model, nativeSkills }: { sidebar: PhoneSessionSidebarModel; modelControl?: ReactNode; model?: ExistingSessionModel; nativeSkills?: ReactNode }) {
+  const { t } = useTranslation('mobileRoomControls')
+  const { anchor, listed, directory, devices, identitiesById, families, source, topics, sessionId } = sidebar
+  const current = directory.find(row => row.session.conversationId === sessionId)
+  const device = devices.find(one => one.device_id === current?.deviceId)
+  const machine = device ? { device, localProjectId: current?.session.projectId ?? '', path: '', available: device.is_online } : undefined
+  const harness = current?.session.harness ?? null
+  const [view, setView] = useState<'agents' | 'topics' | null>(null)
+  const show = (which: 'topics' | 'agents') => (open: boolean) => setView(shown => open ? which : shown === which ? null : shown)
+  const { t: tm } = useTranslation('messaging')
+  const { chats } = useChatStore('chats')
+  const menu = phoneMenuBar(source ? 'roomAgent' : 'agent', { topics: !!source, agents: listed.length > 0 })
+  const nextEntry = !anchor ? null : anchor.kind === 'agent' ? `session:${families.topLevelOf.get(anchor.agentUserId)?.[0]?.id ?? sessionId}` : `chat:${anchor.chatId}`
+  const agents = view === 'agents' ? listed.map(agent => {
+    const row = directory.find(row => row.session.conversationId === agent.id)
+    const identity = identitiesById[agent.agentUserId ?? '']
+    return { agent, identity, name: identity?.display_name ?? row?.session.title ?? '' }
+  }) : []
+  return <div className="gg-phone-room-controls" data-testid="phone-session-sidebar-controls" data-anchor-kind={anchor?.kind} data-anchor-chat={anchor?.chatId}>
+    <CreateTarget machine={machine} machineLabel={one => one.label ?? one.hostname ?? ''} busy={false}
+      existingSession={{ agentName: harness ? engineLabel(harness) : '', model }}
+      configuration={{ options: null, selection: { harness, model: null, effort: null, permissionMode: null }, onChange: () => {}, models: null, modelsState: 'ready' }}
+      controlsExtra={<>
+      {nativeSkills}
+      {menu.includes('topics') && <PhoneRoomMenu open={view === 'topics'} onOpenChange={show('topics')} label={t('topics')}
+        control={<PhoneComposerControl label={t('topics')} menuExpanded={view === 'topics'} testId="phone-room-topics" />}>
+        {topics.error ? <MenuRow><span role="alert" className="min-w-0 flex-1">{topics.error}</span><Button variant="ghost" size="sm" onClick={topics.reload}>{t('retry')}</Button></MenuRow>
+          : topics.topics === null ? <AwaitingNetwork><MenuRow><span role="status">{t('loadingTopics')}</span></MenuRow></AwaitingNetwork>
+            : <GroupTopicsRows topics={view === 'topics' ? phoneTopicRows(topics.topics, chats) : []} onOpen={id => { followLink({ kind: 'chat', chatId: id }) }}
+              lead={source && <>
+                <MenuItem data-testid="phone-room-main" icon={<ArrowLeft />} onClick={() => { followLink({ kind: 'chat', chatId: source }) }}>{tm('groupDetails.backToGroup')}</MenuItem>
+                <MenuSeparator />
+              </>} />}
+      </PhoneRoomMenu>}
+      {menu.includes('agents') && <PhoneRoomMenu open={view === 'agents'} onOpenChange={show('agents')} label={t('agents')}
+        control={<PhoneComposerControl label={t('agents')} icon={<Users />} menuExpanded={view === 'agents'} testId="phone-room-agents" />}>
+        <PhoneMenuRows items={agents} nameOf={row => row.name}>
+          {({ agent, identity, name }) => <PhoneAgentMenuItem key={agent.id} name={name} seed={agent.agentUserId ?? agent.id} avatar={identity?.avatar}
+            row={{ 'data-testid': 'phone-sidebar-agent', 'data-session-id': agent.id }} onClick={() => { openPhoneSidebarSession(agent.id, nextEntry ?? undefined) }} />}
+        </PhoneMenuRows>
+      </PhoneRoomMenu>}
+      </>} />
+  </div>
+})

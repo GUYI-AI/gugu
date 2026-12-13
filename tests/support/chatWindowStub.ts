@@ -16,19 +16,7 @@ const conversationActions = {
   sendAttachments: async () => undefined, sendMessage: async () => undefined, toggleReaction: async () => {}, refreshMessages: async () => {},
   loadOlderMessages: async () => {}, loadNewerMessages: async () => {}, loadMessageAnchor: async () => {},
   returnToLatestMessages: async () => {}, setFollowingTail: () => {}, markMessageVisible: () => {},
-  clearMessages: async () => {}, removeMessage: () => {}, deleteMessage: async () => {}, appendMessage: () => {},
+  removeMessage: () => {}, deleteMessage: async () => {}, appendMessage: () => {},
   openThread: () => {}, openUnreadChat: async () => {}, jumpToUnreadEntry: async () => {},
   unreadEntry: null,
-}
-
-/** Presentation fixtures supply a conversation without owning a read pipeline. */
-export function topicHistoryStub(chatId = 'topic-1') {
-  const window = new ChatWindowCache().history(chatId)
-  return {
-    ...conversationActions,
-    messageWindow: window.getSnapshot(), setFollowingTail: (following: boolean | undefined) => { if (following !== undefined) window.setFollowingTail(following) },
-    messages: [], memberReadSeqs: {}, hasMoreOlder: false, loadingOlder: false, loadingMessages: false,
-    messagesError: null, activeThreadRootId: null, threadMessages: [], loadingThread: false,
-    threadScope: { rootId: null, isOpen: false, messages: [], loading: false },
-  }
 }

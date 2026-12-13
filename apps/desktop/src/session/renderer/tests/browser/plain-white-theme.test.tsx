@@ -4,15 +4,15 @@ import { page, userEvent } from 'vitest/browser'
 import { createReactHarness } from '../../../../../../../tests/support/testHarness'
 import { GeneralSection } from '@/components/settings/GeneralSection'
 import { buildBubbleStyle } from '@/components/chat/messageBubbleStyle'
-import { i18n, LocalizationProvider } from '@/i18n'
+import { i18n, LocalizationProvider, setLocalePreference } from '@/i18n'
+import { getLocaleSnapshot } from '@/i18n/runtime'
 import { ThemeProvider } from '@/store/theme'
-import { hydrateHostTheme, writeThemePreference } from '@/session/renderer/lib/theme/host-theme'
+import { hydrateHostTheme, readThemePreference, writeThemePreference } from '@/session/renderer/lib/theme/host-theme'
 import '@/i18n/registerMainCatalog'
 import '@/styles/tokens.css'
-import '@/session/renderer/features/assistant/assistant-today.css'
+import '@/session/renderer/features/apps/app-conversation.css'
 import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
-import '@/mobile/assistant/assistant-phone.css'
 
 vi.mock('@gugu/core/cloud/config', async (original) => ({
   ...(await original<object>()),
@@ -29,26 +29,57 @@ beforeEach(async () => {
 })
 afterEach(() => {
   harness.cleanup()
+  vi.unstubAllGlobals()
   localStorage.removeItem('app-theme')
   delete document.documentElement.dataset.theme
   delete document.documentElement.dataset.themePreference
 })
 
 it.each([
-  ['zh-CN', '主题', '素白'],
-  ['en-US', 'Theme', 'Plain white'],
-])('%s: General settings offers and selects the fourth appearance', async (locale, label, white) => {
+  ['zh-CN', '外观', 390],
+  ['zh-CN', '外观', 1280],
+  ['en-US', 'Appearance', 390],
+  ['en-US', 'Appearance', 1280],
+] as const)('%s settings (%s, %spx): offers only light, dark and system', async (locale, label, width) => {
+  await page.viewport(width, 844)
   await i18n.changeLanguage(locale)
-  await harness.render(<LocalizationProvider><ThemeProvider><GeneralSection onOpenPermissions={() => {}} /></ThemeProvider></LocalizationProvider>)
-  const group = harness.container.querySelector(`[role="radiogroup"][aria-label="${label}"]`)!
-  const options = [...group.querySelectorAll<HTMLButtonElement>('[role="radio"]')]
-  expect(options).toHaveLength(4)
-  const option = options.find((button) => button.textContent === white)!
-  await act(async () => { await userEvent.click(option) })
-  expect(option.getAttribute('aria-checked')).toBe('true')
-  expect(options.filter((button) => button.getAttribute('aria-checked') === 'true')).toHaveLength(1)
-  expect(localStorage.getItem('app-theme')).toBe('plain-white')
-  expect(document.documentElement.dataset.theme).toBe('light')
+  await harness.render(<LocalizationProvider><ThemeProvider><GeneralSection /></ThemeProvider></LocalizationProvider>)
+  const mobile = width === 390
+  const group = harness.container.querySelector(`[role="${mobile ? 'tablist' : 'radiogroup'}"][aria-label="${label}"]`)!
+  const options = [...group.querySelectorAll<HTMLButtonElement>(`[role="${mobile ? 'tab' : 'radio'}"]`)]
+  const selected = mobile ? 'aria-selected' : 'aria-checked'
+  expect(group.classList.contains('gg-segtabs-pill')).toBe(mobile)
+  const preferences = ['light', 'dark', 'system'] as const
+  const labels = locale === 'zh-CN' ? ['浅色', '深色', '跟随系统'] : ['Light', 'Dark', 'System']
+  expect(options.map(button => button.textContent)).toEqual(labels)
+  for (const [index, preference] of preferences.entries()) {
+    await act(async () => { await userEvent.click(options[index]!) })
+    expect(options[index]!.getAttribute(selected)).toBe('true')
+    expect(options.filter(button => button.getAttribute(selected) === 'true')).toHaveLength(1)
+    expect(readThemePreference()).toBe(preference)
+  }
+})
+
+it('sets and reads back the phone language through the bottom sheet', async () => {
+  const previous = getLocaleSnapshot().preference
+  setLocalePreference('zh-CN')
+  try {
+    await harness.render(<LocalizationProvider><ThemeProvider><GeneralSection /></ThemeProvider></LocalizationProvider>)
+    const trigger = page.getByTestId('settings-language')
+    const sheet = page.getByTestId('settings-language-sheet')
+    await trigger.click()
+    await expect.element(sheet).toBeVisible()
+    const popup = document.querySelector('[data-testid="settings-language-sheet"]')!
+    expect(popup.querySelector('.gg-phone-composer-sheet-handle')).not.toBeNull()
+    expect(popup.querySelector('[data-option-value="zh-CN"]')?.getAttribute('aria-checked')).toBe('true')
+    await page.elementLocator(popup.querySelector('[data-option-value="en-US"]')!).click()
+    await vi.waitFor(() => expect(getLocaleSnapshot().preference).toBe('en-US'))
+    await expect.element(sheet).not.toBeInTheDocument()
+    await trigger.click()
+    await expect.element(sheet.getByRole('radio', { name: 'English', exact: true })).toHaveAttribute('aria-checked', 'true')
+  } finally {
+    setLocalePreference(previous)
+  }
 })
 
 function surfaces() {
@@ -57,70 +88,89 @@ function surfaces() {
   shell.setAttribute('data-ta-scope', '')
   // MainLayout paints this background inline; the shell stylesheet only supplies geometry.
   shell.style.background = 'var(--ta-panel-bg)'
-  const phone = document.createElement('div')
-  phone.className = 'ta-phone'
-  shell.appendChild(phone)
+  const layer = document.createElement('div')
+  layer.setAttribute('data-phone-layer', '')
+  shell.appendChild(layer)
   const desktop = document.createElement('div')
-  desktop.className = 'ta-app'
+  desktop.setAttribute('data-ta-scope', '')
+  desktop.style.background = 'var(--ta-app-bg)'
   const panel = document.createElement('div')
-  panel.className = 'ta-panel'
+  panel.style.background = 'var(--ta-panel-bg)'
   desktop.appendChild(panel)
   const menu = document.createElement('div')
   menu.setAttribute('data-ta-menu', '')
   harness.container.append(shell, desktop, menu)
-  return { shell, phone, desktop, panel, menu }
+  return { shell, layer, desktop, panel, menu }
 }
 
-it('replaces the gradient with pure white in every shared scope, using neutral glass', () => {
-  writeThemePreference('plain-white')
-  const { shell, phone, desktop, panel, menu } = surfaces()
-  for (const surface of [shell, phone, desktop, panel]) {
+function referenceBackground(background: string) {
+  const reference = document.createElement('div')
+  reference.style.background = background
+  harness.container.appendChild(reference)
+  const style = getComputedStyle(reference)
+  return { image: style.backgroundImage, color: style.backgroundColor }
+}
+
+const appearances = [
+  ['light', false, 'light'],
+  ['dark', true, 'dark'],
+  ['system', false, 'light'],
+  ['system', true, 'dark'],
+] as const
+
+function setAppearance(preference: 'light' | 'dark' | 'system', dark: boolean) {
+  vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: dark })))
+  writeThemePreference(preference)
+}
+
+it.each(appearances)('%s with system dark=%s: phone surfaces use the neutral %s background', (preference, dark) => {
+  setAppearance(preference, dark)
+  const { shell, layer } = surfaces()
+  const neutral = referenceBackground('var(--bg)')
+  for (const surface of [shell, layer]) {
     const style = getComputedStyle(surface)
     expect(style.backgroundImage).toBe('none')
-    expect(style.backgroundColor).toBe('rgb(255, 255, 255)')
-  }
-  for (const scope of [shell, phone, desktop, menu]) {
-    const style = getComputedStyle(scope)
-    expect(style.getPropertyValue('--ta-panel-bg').trim()).toBe(style.getPropertyValue('--bg').trim())
-    expect(style.getPropertyValue('--ta-glass').trim()).toBe(style.getPropertyValue('--card').trim())
-    expect(style.getPropertyValue('--ta-tint-ink').trim()).toBe(style.getPropertyValue('--fg').trim())
+    expect(style.backgroundColor).toBe(neutral.color)
+    expect(style.backgroundColor).not.toBe('rgba(0, 0, 0, 0)')
   }
 })
 
-it.each(['phone group', 'phone assistant', 'desktop assistant'])(
-  '%s: received bubbles remain distinct from the plain white page', (place) => {
-    writeThemePreference('plain-white')
-    const { shell, phone, panel } = surfaces()
-    const surface = place === 'phone group' ? shell : place === 'phone assistant' ? phone : panel
+it(
+  'phone group: received bubbles use the existing light gray fill', () => {
+    writeThemePreference('light')
+    const { shell } = surfaces()
+    const surface = shell
     const chat = document.createElement('div')
-    if (place !== 'phone group') chat.className = 'ta-chat'
     const bubble = document.createElement('div')
     bubble.textContent = 'Keyboard-assistant-check received.'
-    Object.assign(bubble.style, buildBubbleStyle(false, false, place !== 'desktop assistant'))
+    Object.assign(bubble.style, buildBubbleStyle(false, false, true))
     const messageList = document.createElement('div')
     messageList.appendChild(bubble)
     chat.appendChild(messageList)
     surface.appendChild(chat)
 
     const background = getComputedStyle(bubble).backgroundColor
+    expect(background).toBe(referenceBackground('var(--muted)').color)
     expect(background).not.toBe('rgba(0, 0, 0, 0)')
-    expect(background).not.toBe(getComputedStyle(surface).backgroundColor)
+    expect(background).not.toBe(referenceBackground('var(--bg)').color)
   },
 )
 
-it('keeps the default gradient and dark gradient, including switching away from white', async () => {
-  const { shell, panel } = surfaces()
-  expect(localStorage.getItem('app-theme')).toBeNull()
-  for (const surface of [shell, panel]) {
-    expect(getComputedStyle(surface).backgroundImage).toContain('rgb(169, 201, 234)')
-  }
-  await act(async () => { writeThemePreference('plain-white') })
-  await act(async () => { writeThemePreference('dark') })
-  for (const surface of [shell, panel]) {
-    expect(getComputedStyle(surface).backgroundImage).toContain('rgb(31, 44, 61)')
-  }
-  await act(async () => { writeThemePreference('light') })
-  for (const surface of [shell, panel]) {
-    expect(getComputedStyle(surface).backgroundImage).toContain('rgb(169, 201, 234)')
-  }
+// Fixed existing desktop palettes, independent of the stylesheet under test.
+const desktopBaseline = {
+  light: {
+    app: 'linear-gradient(180deg, #dfe6ec 0%, #e5e8ec 55%, #ecebe8 100%)',
+    panel: 'linear-gradient(180deg, #a9c9ea 0%, #c5d8ef 30%, #e2e5f3 60%, #f4e6dc 80%, #fcd9b5 100%)',
+  },
+  dark: {
+    app: 'linear-gradient(180deg, #14171c 0%, #17181b 60%, #1b1916 100%)',
+    panel: 'linear-gradient(180deg, #1f2c3d 0%, #23283a 45%, #2a2531 70%, #33271f 100%)',
+  },
+}
+
+it.each(appearances)('%s with system dark=%s: desktop retains the existing %s appearance', (preference, dark, effective) => {
+  setAppearance(preference, dark)
+  const { desktop, panel } = surfaces()
+  expect(getComputedStyle(desktop).backgroundImage).toBe(referenceBackground(desktopBaseline[effective].app).image)
+  expect(getComputedStyle(panel).backgroundImage).toBe(referenceBackground(desktopBaseline[effective].panel).image)
 })

@@ -2,26 +2,10 @@ import { pluginRegistry } from '@gugu/session-plugins/agents';
 import { log } from '@main/lib/logger';
 import { createRPCController } from '@shared/lib/ipc/rpc';
 import { getSessions } from '@main/core/sessions/getSessions';
-import { GUGU_MCP_SERVER_NAME } from '../../../../mcp/gugu-mcp-name.mjs';
+import { GUGU_MCP_SERVER_NAME } from '../../../../foundation/gugu-mcp-name.mjs';
 import { mcpService } from './services/McpService';
-import { extensionsService } from '../extensions/extensions-root';
-import { sessionHostLocale } from '@main/core/host-locale';
-import { localizedManifestText } from '@shared/extensions/catalog';
 
-/**
- * #6387 The extension's name as the person knows it. The record holds only its id: the name is
- * looked up when the panel opens, and an extension uninstalled since the session started — whose
- * programs this session still has — is shown by its id.
- */
-function extensionLabel(extensionId: string): { id: string; name: string } {
-  try {
-    return { id: extensionId, name: localizedManifestText(extensionsService().get(extensionId).manifest, sessionHostLocale()).name };
-  } catch {
-    return { id: extensionId, name: extensionId };
-  }
-}
-
-export const mcpController = createRPCController({
+export const createMcpController = (appLabel: (id: string) => { id: string; name: string }) => createRPCController({
   /**
    * `/mcp` 面板要的一整份:这条会话看得见哪几台、哪几台被用户关着、这家能不能关。
    *
@@ -78,15 +62,15 @@ export const mcpController = createRPCController({
       // 这条会话仍是启动时那一版)。只读 —— 关掉某个扩展给 agent 的工具在扩展页,
       // ❌ 不在这里另开一个按会话的开关。
       const delivered = session.mcpSessionExtensions;
-      const extensionServers = (delivered?.servers ?? []).map((server) => ({
+      const appServers = (delivered?.servers ?? []).map((server) => ({
         name: server.name,
         enabled: true,
         readOnly: true,
-        extension: extensionLabel(server.extensionId),
+        extension: appLabel(server.extensionId),
       }));
       const skills = (delivered?.skills ?? []).map((skill) => ({
         name: skill.name,
-        extension: extensionLabel(skill.extensionId),
+        extension: appLabel(skill.extensionId),
       }));
       // 资源库 → MCP:读这一次起进程时记下的送达事实(`mcpSessionLibrary`),❌ 读「勾了」—— 勾了不等于送到了
       // (这条腿收不到、只收 http、和咕咕自己的撞了)。让给这一家自己的那台标在它自己那一行;其余没送的照样列一行写原因。
@@ -101,7 +85,7 @@ export const mcpController = createRPCController({
       const shadowed = new Set((fact?.leftOut ?? []).filter((item) => item.reason === 'shadowed').map((item) => item.name));
       const servers = [
         { name: GUGU_MCP_SERVER_NAME, enabled: true, readOnly: true },
-        ...extensionServers,
+        ...appServers,
         ...libraryServers,
         ...userServers.map((server) => (shadowed.has(server.name) ? { ...server, library: 'shadowed' as const } : server)),
       ];

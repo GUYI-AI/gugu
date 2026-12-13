@@ -4,6 +4,15 @@ export interface PerfCounters {
   presenceBatches: number;
   presenceIds: number;
   contactsProviderRenders: number;
+  /** Replica entries not kept across restarts (src/lib/replica.ts persistence limits). */
+  snapshotRefusals: number;
+}
+
+/** Main window only, cumulative since the page loaded (src/lib/frameCounters.ts). */
+export interface FrameCounters {
+  longFrames: number;
+  blockingMs: number;
+  slowInteractions: number;
 }
 
 export interface RendererMemoryMetrics {
@@ -17,6 +26,7 @@ export interface RendererMetrics extends RendererMemoryMetrics {
   pid: number;
   source: 'main-window' | 'app' | 'other';
   counters?: PerfCounters;
+  frames?: FrameCounters;
 }
 
 export const RENDERER_METRICS_REQUEST = 'resource-monitor:collect-renderer';

@@ -3,6 +3,7 @@ import {
   type ExtensionCapability,
   type ExtensionManifest,
 } from './manifest';
+import { ASSISTANT_APP_ID } from '@gugu/core/shared/retiredAssistant';
 import { queryScore, queryWords } from './query-score';
 
 /**
@@ -33,6 +34,14 @@ export const CAPABILITY_RISK = {
   'chat:relay': 'high',
   // What was said in any chat the person is in.
   'chat:read': 'high',
+  'chat:unread': 'medium',
+  // The one conversation the person selected for the App, never another: its files read only, and a draft they send or not.
+  'chat:files': 'medium',
+  'chat:draft': 'medium',
+  // #1928 That conversation's agent, only when it is the person's own: its schedules seen, and changed — what a schedule
+  // says reaches the agent when due, as a word to it would, so changing them reads as high.
+  'chat:schedules': 'medium',
+  'chat:schedules:control': 'high',
   'agents:read': 'medium',
   // Every `:all` widens past the agents the App started — that widening is the whole point of
   // reading it as high, even for the ability that is medium in its narrow form.
@@ -46,6 +55,10 @@ export const CAPABILITY_RISK = {
   'agents:control:all-machines': 'high',
   // Runs a program of the extension's choosing on this machine, with the person's rights.
   'agents:tools': 'high',
+  // Code of an agent's writing, with the person's rights, on every machine they reach: each script is theirs to approve.
+  'scripts:run:all-machines': 'high',
+  // Reads and rewrites the person's own prompts; a delete can be undone.
+  'prompts': 'medium',
   // A banner under the extension's own name: noise at worst, bounded per minute.
   'notifications': 'medium',
 } as const satisfies Record<ExtensionCapability, PermissionRisk>;
@@ -81,46 +94,15 @@ export function declaredPermissions(manifest: ExtensionManifest): DeclaredPermis
  */
 export function permissionSide(permission: DeclaredPermission): 'see' | 'do' {
   if (permission.kind === 'network') return 'do';
-  return permission.key.startsWith('files:read') || permission.key.startsWith('agents:read') || permission.key.startsWith('agents:history') || permission.key === 'chat:read'
+  return permission.key.startsWith('files:read') || permission.key.startsWith('agents:read') || permission.key.startsWith('agents:history') || (permission.key === 'chat:read' || permission.key === 'chat:unread' || permission.key === 'chat:files' || permission.key === 'chat:schedules')
     ? 'see'
     : 'do';
 }
 
 /**
- * Where an installed extension sits on the installed tab (#7059,原型「已安装按『有更新 / 已启用 / 未启用』分组」).
- *
- * `attention` comes first and only exists when something needs a decision — a directory on disk that cannot be read,
- * a version withdrawn, an App no longer maintained; the prototype had none of those, the real list does. A withdrawn
- * permission is not a group of its own: the App still runs, and its row says how many were taken back.
- */
-export type InstalledGroup = 'attention' | 'update' | 'active' | 'disabled';
-
-export const INSTALLED_GROUP_ORDER: readonly InstalledGroup[] = ['attention', 'update', 'active', 'disabled'];
-
-/**
- * 云端那口(`MarketUpdatesSummary`)对这一件装着的扩展要说的话,只挑一样(#5410)。
- * `yanked`/`deprecated` 比「有新版」更急 —— 前两者是「这一版不该再信」,后者只是
- * 「有个更新的」,所以同时命中时前者赢(见 `installedGroupOf`)。
- */
-export type InstalledUpdateFlag = 'update' | 'yanked' | 'deprecated' | null;
-
-export function installedGroupOf(enabled = true, flag: InstalledUpdateFlag = null): InstalledGroup {
-  // 撤回/弃用比其余一切都急 —— 即使这份扩展当前是关着的,「这一版不该再信」
-  // 这件事用户也该看得见,不因为它没在跑就被埋进「未启用」那组里。
-  if (flag === 'yanked' || flag === 'deprecated') return 'attention';
-  // Off outranks a plain "there's an update": a switched-off extension is not running, so whether a newer version
-  // exists is moot until it is switched back on.
-  if (!enabled) return 'disabled';
-  if (flag === 'update') return 'update';
-  return 'active';
-}
-
-/**
- * Search over the words a person would actually type: the name, the id, the
- * subtitle, the description, the author and the categories. Not the permission keys — nobody
- * looks for an extension by typing `files:read`. The name and description in each
- * language of `localized` count too: that is what the cards show people (群文件夹's
- * base description is its tools line for agents, its「markdown」「JSON」are there).
+ * Search over the words a person or an agent would actually type: the name, the id, the subtitle, the instructions
+ * (群文件夹's「markdown」「JSON」are there), the author and the categories. Not the permission keys — nobody looks for
+ * an App by typing `files:read`. The name and subtitle in each language of `localized` count too.
  * The same text an agent's app_search reads (app-search.ts); scored word by word (query-score.ts).
  */
 export function appSearchText(manifest: ExtensionManifest): string {
@@ -128,15 +110,15 @@ export function appSearchText(manifest: ExtensionManifest): string {
     manifest.name,
     manifest.id,
     manifest.subtitle ?? '',
-    manifest.description ?? '',
-    ...Object.values(manifest.localized ?? {}).flatMap((text) => [text.name ?? '', text.subtitle ?? '', text.description ?? '']),
+    manifest.contributes.instructions ?? '',
+    ...Object.values(manifest.localized ?? {}).flatMap((text) => [text.name ?? '', text.subtitle ?? '']),
     manifest.author ?? '',
     ...(manifest.categories ?? []),
     ...manifest.contributes.tabs.map((tab) => tab.title),
   ].join('\n');
 }
 
-export function matchesExtensionQuery(manifest: ExtensionManifest, query: string): boolean {
+export function matchesAppQuery(manifest: ExtensionManifest, query: string): boolean {
   return queryWords(query).length === 0 || queryScore(query, appSearchText(manifest)) > 0;
 }
 
@@ -147,7 +129,7 @@ export function matchesExtensionQuery(manifest: ExtensionManifest, query: string
  * emoji or a CJK character must not be cut in half. Falls back to the first
  * code point where `Intl.Segmenter` is unavailable.
  */
-export function extensionMonogram(name: string): string {
+export function appMonogram(name: string): string {
   const trimmed = name.trim();
   if (trimmed === '') return '?';
   if (typeof Intl !== 'undefined' && 'Segmenter' in Intl) {
@@ -158,7 +140,7 @@ export function extensionMonogram(name: string): string {
   return [...trimmed][0]!.toUpperCase();
 }
 
-export type ShelfRelation =
+type ShelfRelation =
   | 'not-installed'
   /** The shelf carries exactly the installed version. */
   | 'installed-same'
@@ -177,58 +159,78 @@ export function shelfRelation(
   return order > 0 ? 'installed-older' : 'installed-newer';
 }
 
+/** `tag` and `other` name the same language (`zh-CN` and `zh`): what the market's language choice and `localized` match by. */
+const sameLanguage = (tag: string, other: string) => tag.split('-')[0] === other.split('-')[0];
+
 /**
- * 卡片/详情页画的名字与简介,按当前界面语言从 `manifest.localized` 里挑;挑不到就回落
- * 主字段。`locale` 是咕咕的两个受支持值(`zh-CN` / `en-US`),`localized` 的键是 BCP 47
- * 标签(`en`、`zh-CN` 这类,manifest.ts 的 schema)—— 两边格式不同,所以先原样试一次
- * 完整值,再试语言前缀(`zh-CN` → `zh`,`en-US` → `en`)。
+ * 卡片/产品页画的名字、副标题、示例句,用 `locale` 那种语言:是 `defaultLocale` 的语言就是主字段,`localized` 写了这种语言就用它
+ * (先试完整标签,再试语言前缀,`zh-CN` → `zh`),都没有就是主字段。没写副标题就是空的,❌ 回落到别的字段或别的语言。
  */
 export function localizedManifestText(
-  manifest: Pick<ExtensionManifest, 'name' | 'description' | 'localized'> & Partial<Pick<ExtensionManifest, 'examples' | 'subtitle'>>,
+  manifest: Pick<ExtensionManifest, 'name' | 'defaultLocale' | 'localized'> & Partial<Pick<ExtensionManifest, 'examples' | 'subtitle'>>,
   locale: string
-): { name: string; description: string | undefined; subtitle: string; examples: readonly string[] } {
-  const table = manifest.localized ?? {};
-  const languagePrefix = locale.split('-')[0] ?? locale;
-  const entry = table[locale] ?? table[languagePrefix];
-  const description = entry?.description ?? manifest.description;
+): { name: string; subtitle: string; examples: readonly string[] } {
+  const entry = localizedEntry(manifest, locale);
   return {
     name: entry?.name ?? manifest.name,
-    description,
-    // 名字下面那一句:这种语言写了副标题就用它;这种语言只写了简介,就取简介的第一句(❌ 拿另一种语言的副标题顶上)。
-    subtitle: entry?.subtitle ?? (entry?.description ? firstSentence(entry.description) : (manifest.subtitle ?? firstSentence(description ?? ''))),
+    subtitle: entry ? (entry.subtitle ?? '') : (manifest.subtitle ?? ''),
     examples: entry?.examples ?? manifest.examples ?? [],
   };
 }
 
-/** 简介里副标题以外的话:简介以副标题开头就去掉那一句和跟着的标点;副标题是另写的,简介整段都是。 */
-export function featuredBody(description: string, subtitle: string): string {
-  return description.startsWith(subtitle) ? description.slice(subtitle.length).replace(/^[：:。！？!?.,，;；\s]+/, '') : description;
+/** The `localized` entry a reader in `locale` gets: none in `defaultLocale`'s language; the full tag first, then the language. */
+function localizedEntry(manifest: Pick<ExtensionManifest, 'defaultLocale' | 'localized'>, locale: string) {
+  const table = manifest.localized ?? {};
+  return sameLanguage(locale, manifest.defaultLocale)
+    ? undefined
+    : (table[locale] ?? Object.entries(table).find(([tag]) => sameLanguage(tag, locale))?.[1]);
 }
 
-/** 一段话的第一句:截到第一个冒号、句号、问号或叹号(全角半角都算;英文句点要后面跟空白或到头,`v1.2` 不算)。 */
-export function firstSentence(text: string): string {
-  return text.split(/[：:。！？!?]|\.(?:\s|$)/)[0]!.trim();
+/** A tab's title and its toolbar commands as a reader in `locale` sees them (`localized.<tag>.tabs`); the base where none. */
+export function localizedTabText(
+  manifest: Pick<ExtensionManifest, 'defaultLocale' | 'localized'>,
+  tab: Pick<ExtensionManifest['contributes']['tabs'][number], 'name' | 'title' | 'toolbar'>,
+  locale: string
+): { title: string; toolbar: { id: string; title: string }[] } {
+  const text = localizedEntry(manifest, locale)?.tabs?.[tab.name];
+  return {
+    title: text?.title ?? tab.title,
+    toolbar: (tab.toolbar ?? []).map((command) => ({ id: command.id, title: text?.toolbar?.[command.id] ?? command.title })),
+  };
+}
+
+/** An App prompt's title and text as a reader in `locale` sees them (`localized.<tag>.prompts`); the base where none. */
+export function localizedPromptText(
+  manifest: Pick<ExtensionManifest, 'defaultLocale' | 'localized'>,
+  prompt: Pick<NonNullable<ExtensionManifest['contributes']['prompts']>[number], 'name' | 'title' | 'prompt'>,
+  locale: string
+): { title: string; prompt: string } {
+  const text = localizedEntry(manifest, locale)?.prompts?.[prompt.name];
+  return { title: text?.title ?? prompt.title, prompt: text?.prompt ?? prompt.prompt };
 }
 
 /**
- * 产品页的名字与简介能换成哪几种语言:manifest 自己写了的(`localized` 的键,同一语言的几个键只取一个),
- * 界面语言那一格打头。界面语言没写的,打头那格是主字段 —— 作者的原文,写的是哪种语言 manifest 没说,
- * 所以 `language` 是 null,❌ 冠上界面语言的名字。每一格的 `locale` 原样交给 `localizedManifestText`。
- * 只有一格 = 没得换。
+ * 「这版改了什么」给 `locale` 的读者看哪一份:市场那一版有各语言的(索引仓 `store/whats-new.<tag>.md`,键同 `about`)
+ * 就挑这种语言的(先完整标签,再语言前缀),没有就是 `releaseNotes`(defaultLocale 那份;早于各语言那一键发布的版本只有它)。
  */
-export function manifestLanguages(
-  manifest: Pick<ExtensionManifest, 'localized'>,
+export function localizedReleaseNotes<Notes extends { releaseNotes?: string; releaseNotesLocalized?: Record<string, string> }>(
+  notes: Notes,
   locale: string
-): { locale: string; language: string | null }[] {
-  const languageOf = (tag: string) => tag.split('-')[0] ?? tag;
-  const written = Object.keys(manifest.localized ?? {}).filter(
-    (tag, index, tags) => tags.findIndex((other) => languageOf(other) === languageOf(tag)) === index
+): Notes['releaseNotes'] | string {
+  const table = notes.releaseNotesLocalized ?? {};
+  return table[locale] ?? Object.entries(table).find(([tag]) => sameLanguage(tag, locale))?.[1] ?? notes.releaseNotes;
+}
+
+/**
+ * 产品页能换成哪几种语言:`defaultLocale` 和 `localized` 的每一个(同一语言只取一个),界面语言那一格打头,没有就是 `defaultLocale`。
+ * 每一格的 `locale` 原样交给 `localizedManifestText`,也是市场 `about` 的键。只有一格 = 没得换。
+ */
+export function manifestLanguages(manifest: Pick<ExtensionManifest, 'defaultLocale' | 'localized'>, locale: string): { locale: string; language: string }[] {
+  const written = [manifest.defaultLocale, ...Object.keys(manifest.localized ?? {})].filter(
+    (tag, index, tags) => tags.findIndex((other) => sameLanguage(other, tag)) === index
   );
-  const own = written.find((tag) => languageOf(tag) === languageOf(locale));
-  return [
-    own ? { locale: own, language: languageOf(own) } : { locale, language: null },
-    ...written.filter((tag) => tag !== own).map((tag) => ({ locale: tag, language: languageOf(tag) })),
-  ];
+  const own = written.find((tag) => sameLanguage(tag, locale)) ?? manifest.defaultLocale;
+  return [own, ...written.filter((tag) => tag !== own)].map((tag) => ({ locale: tag, language: tag.split('-')[0]! }));
 }
 
 /**
@@ -251,4 +253,11 @@ export function marketCategoryOf(manifest: Pick<ExtensionManifest, 'categories'>
 export function marketCategoryRank(category: MarketCategory): number {
   const index = (MARKET_CATEGORIES as readonly string[]).indexOf(category);
   return index === -1 ? MARKET_CATEGORIES.length : index;
+}
+
+export const AGENT_MARKET_CATEGORIES = ['coding', 'general'] as const;
+export type AgentMarketCategory = (typeof AGENT_MARKET_CATEGORIES)[number];
+
+export function agentMarketCategoryOf(agentId: string): AgentMarketCategory {
+  return agentId === ASSISTANT_APP_ID || agentId === 'hermes' ? 'general' : 'coding';
 }

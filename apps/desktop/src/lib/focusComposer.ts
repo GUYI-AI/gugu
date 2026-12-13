@@ -1,4 +1,6 @@
 import { AUTOMATION_TEST_IDS } from './automationDom'
+import { isElementVisible } from './elementVisibility'
+import { isDom } from '@shared/dom-realm'
 
 /**
  * @@@composer-focus-contract (#4315) — 全 app 唯一一条「聚焦输入框」的路。
@@ -25,7 +27,6 @@ export type ComposerFocusReason =
   | 'profile-chat'
   | 'group-chat'
   | 'explore-chat'
-  | 'agent-created'
   | 'notification-open'
   | 'slash-command'
   | 'quote-attached'
@@ -41,21 +42,20 @@ const SESSION_ENTRY_REASONS: ReadonlySet<ComposerFocusReason> = new Set([
   'profile-chat',
   'group-chat',
   'explore-chat',
-  'agent-created',
   'notification-open',
 ])
 
-export interface ComposerFocusContext {
+interface ComposerFocusContext {
   /** 当前是不是移动壳（`useMobileShell`）。缺省按桌面处理。 */
   mobileShell?: boolean
   /** 聚焦后把光标放在第几个字符（插入表情/提及后回到插入点）。缺省不动光标。 */
   caret?: number
-  /** 会话内续接动作落在动作发生的那个输入框(话题分栏那份不登记,只能这样指名)。缺省 = 登记的主输入框。 */
+  /** 会话内续接动作落在动作发生的那个输入框。缺省 = 登记的主输入框。 */
   target?: () => HTMLElement | null
 }
 
 /** 纯判定：这次 reason 在这个宿主形态下该不该抢焦点。单测直接测它，不需要 DOM。 */
-export function shouldFocusComposer(
+function shouldFocusComposer(
   reason: ComposerFocusReason,
   context: ComposerFocusContext = {},
 ): boolean {
@@ -68,9 +68,6 @@ const COMPOSER_SELECTOR = `[data-testid="${AUTOMATION_TEST_IDS.chatComposer}"]`
 const MAX_FOCUS_FRAMES = 40
 
 type ComposerTargetResolver = () => HTMLElement | null
-// ⚠️ @@@5856 一扇窗里同一时刻只有一个输入框该接「进入会话」的落点 ——
-// 话题分栏那一份必须传 surface="aside" 不登记,否则分栏一开,「进入会话」那一类的落点就被它接管:
-// 从会话列表点进主线,光标却落在话题输入框里 —— 正是话题要隔离的那个方向,反过来了。
 // #7199 主输入框不止一个(对话页一个、「助理」App 里那条私聊一个),两个都常驻、同一时刻至多一个摆在眼前:
 // 后登记的优先,但藏着的(visibility:hidden / display:none 的面里)跳过 —— ❌ 光标落进看不见的那一个。
 // 会话内续接动作不看登记,由 context.target 指名动作发生的那个输入框。
@@ -89,15 +86,20 @@ export function registerComposerFocusTarget(resolve: ComposerTargetResolver): ()
 }
 
 function onScreen(element: HTMLElement): boolean {
-  return typeof element.checkVisibility !== 'function' || element.checkVisibility({ visibilityProperty: true })
+  return isElementVisible(element)
 }
 
 function resolveComposer(target?: ComposerTargetResolver): HTMLElement | null {
   if (target) return target()
+  // A conversation in a window of its own has its composer there too: the one in the focused window wins.
+  let shown: HTMLElement | null = null
   for (let at = registeredTargets.length - 1; at >= 0; at -= 1) {
     const registered = registeredTargets[at]()
-    if (registered && onScreen(registered)) return registered
+    if (!registered || !onScreen(registered)) continue
+    if (registered.ownerDocument.hasFocus()) return registered
+    shown ??= registered
   }
+  if (shown) return shown
   if (typeof document === 'undefined') return null
   return document.querySelector<HTMLElement>(COMPOSER_SELECTOR)
 }
@@ -108,12 +110,12 @@ export function focusComposer(reason: ComposerFocusReason, context: ComposerFocu
   if (!shouldFocusComposer(reason, context)) return false
   const composer = resolveComposer(context.target)
   if (!composer || composer.matches(':disabled, [aria-disabled="true"]')) return false
-  if (context.caret !== undefined && composer instanceof HTMLTextAreaElement) {
+  if (context.caret !== undefined && isDom(composer, 'HTMLTextAreaElement')) {
     composer.selectionStart = context.caret
     composer.selectionEnd = context.caret
   }
   composer.focus({ preventScroll: true })
-  return document.activeElement === composer
+  return composer.ownerDocument.activeElement === composer
 }
 
 /** Retry across the render boundary without introducing per-entry timers. */

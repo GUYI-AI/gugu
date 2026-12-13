@@ -1,9 +1,10 @@
 import type { ChatMessage } from '@session-chat/model';
 import type { MeasureCtx } from '@session-chat/core/define';
 import type { UnitsView } from '@session-chat/state/flatten';
+import { messageReceipt } from '@session-chat/state/message-presentation';
 
 export function isConversationMessage(item: ChatMessage, ctx: Pick<MeasureCtx, 'theme'>): boolean {
-  if (!ctx.theme.layout?.agentConversation || item.hookNotice || item.questionAnswer || item.role === 'thought') return false;
+  if (!ctx.theme.layout?.agentConversation || item.hookNotice || messageReceipt(item) || item.role === 'thought') return false;
   return !item.guguDelivery || item.guguDelivery.segments.every(segment => segment.facts?.route === 'chat' || segment.facts?.route === 'session-direct');
 }
 
@@ -22,14 +23,11 @@ export function latestConversationBubbleId(units: UnitsView, ctx: Pick<MeasureCt
 
 /** Persist the reader's choice by actual message identity, not the mutable live/stored row prefix. */
 export function conversationBubbleKey(item: ChatMessage): string {
-  const messageId = item.guguDelivery?.segments.length === 1 ? item.guguDelivery.segments[0]?.facts?.messageId : undefined;
   const batch = /:batch-\d+$/.exec(item.id)?.[0] ?? '';
+  if (!batch && typeof item._meta?.guguClientMessageId === 'string') return `conversation-bubble:${item._meta.guguClientMessageId}`;
+  const messageId = item.guguDelivery?.segments.length === 1 ? item.guguDelivery.segments[0]?.facts?.messageId : undefined;
   return `conversation-bubble:${messageId ?? (item.sourceItemId ? item.sourceItemId + batch : item.id)}`;
 }
-
-/** 对话布局里名字那一行、过程行的高(ConversationMessage 与只有过程的那一行 turn-process 共用,两边一样高才没有空白)。 */
-export const CONVERSATION_HEADER_H = 24;
-export const CONVERSATION_PROCESS_H = 22;
 
 /** 气泡下面那排时间、复制、编辑的高(不含上面的间隙);没回话那一轮末尾的复制也是这一排(#1041)。 */
 export const CONVERSATION_FOOTER_H = 16;
@@ -43,8 +41,6 @@ export const conversationNarrationText = (text: string): string => {
   const flat = text.replace(/\s+/g, ' ');
   return flat.length > 160 ? `${flat.slice(0, 159)}…` : flat;
 };
-/** message_send 带了 reply_to_message_id 时气泡上方那一行引用「谁 · 摘要」。 */
-export const CONVERSATION_QUOTE_H = 22;
 
 /**
  * 气泡下面那一行(时间、复制)画不画:没有正文不画;agent 一轮里拆出来的气泡只有收了口的最后一句画
@@ -56,7 +52,22 @@ export function hasConversationActions(item: ChatMessage): boolean {
   return !(item.role === 'assistant' && item.conversationPart === 'body' && !item.conversationTail && !item.sentTo);
 }
 
+/** 「收起全文」:读者展开过、又不是最新那条。展开标记只落在溢出的气泡上(「展开全文」只在溢出时出现,held-open 要求高过预览上限)。 */
+export function conversationCanCollapse(item: ChatMessage, ctx: Pick<MeasureCtx, 'expanded' | 'latestConversationMessageId'>): boolean {
+  return ctx.expanded(conversationBubbleKey(item)) && ctx.latestConversationMessageId !== item.id;
+}
+
+/**
+ * The inline lane can contain hover actions or a collapse control (a quote sits in the bubble or the header).
+ * A reply with trailing artifacts draws its controls in the separate last row.
+ */
+export function conversationTailLane(item: ChatMessage, canCollapse: boolean): 'none' | 'blank' | 'ink' {
+  if (item.conversationActionsMoved) return 'none';
+  if (canCollapse) return 'ink';
+  return hasConversationActions(item) ? 'blank' : 'none';
+}
+
 /** 对话布局里这条有没有要画的正文或附件:只有过程、一个字没回的那一轮没有气泡,也不留时间那一行。 */
-export function hasConversationBody(item: ChatMessage): boolean {
-  return Boolean(item.streaming || item.text?.trim() || item.attachments?.length);
+function hasConversationBody(item: ChatMessage): boolean {
+  return Boolean(item.streaming || item.text?.trim() || item.attachments?.length || item.annotations?.length || item.sentMessages?.length);
 }

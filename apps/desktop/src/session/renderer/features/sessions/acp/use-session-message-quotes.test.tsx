@@ -1,0 +1,135 @@
+// @vitest-environment jsdom
+import { act, useEffect, useMemo } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { ChatMessage } from '@gugu/session-chat-ui';
+import type { PromptEditorRef } from '@gugu/session-ui/react/components';
+import { RENDERER_MESSAGE_MENU_OPEN, type RendererMessageMenu } from '@/lib/contentContextMenu';
+import { platform } from '@/platform';
+import { useSessionMessageQuotes } from './use-session-message-quotes';
+import { getSessionQuote, setSessionQuote } from './session-quote-draft';
+
+vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }));
+vi.mock('@/platform', async original => {
+  const actual = await original<typeof import('@/platform')>();
+  return { ...actual, platform: { ...actual.platform, writeClipboardText: vi.fn(async () => {}) } };
+});
+
+type Store = NonNullable<Parameters<typeof useSessionMessageQuotes>[0]>;
+type Actions = Parameters<typeof useSessionMessageQuotes>[2];
+type Target = Parameters<ReturnType<typeof useSessionMessageQuotes>['onMessageTextMount']>[0];
+
+const file = { itemId: '83f78a54-dd2e-464e-a3f2-63830653f64c', name: 'notes.txt' };
+// The person's words with a folder file linked after them (`fileLinkLines`).
+const message: ChatMessage = { kind: 'message', id: 'source-item', role: 'user', text: `Original message\n\n[notes.txt](gugu-file://${file.itemId})` };
+const editorMethods: Pick<PromptEditorRef, 'focus'> = { focus: vi.fn() };
+function store(sessionId: string): Store {
+  return { sessionId, setDraftText: vi.fn(), chatState: { transcript: { state: { committedTurns: [] } } } };
+}
+const menus: RendererMessageMenu[] = [];
+const capture = (event: Event) => { if (event instanceof CustomEvent) menus.push(event.detail); };
+const stores: Store[] = [];
+let host: HTMLDivElement;
+let bubble: HTMLDivElement;
+let root: Root;
+let target: Target;
+
+function Probe({ current, actions }: { current: Store; actions: Actions }) {
+  const editor = useMemo(() => ({ current: editorMethods as PromptEditorRef }), []);
+  const { onMessageTextMount } = useSessionMessageQuotes(current, editor, actions);
+  useEffect(() => onMessageTextMount(target), [onMessageTextMount]);
+  return null;
+}
+
+async function mount(current: Store, actions: Actions = {}) {
+  if (!stores.includes(current)) stores.push(current);
+  await act(async () => root.render(<Probe current={current} actions={actions} />));
+}
+
+function contextMenu(element = bubble): RendererMessageMenu {
+  element.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 12, clientY: 24 }));
+  const menu = menus.at(-1);
+  if (!menu) throw new Error('Expected a message menu');
+  return menu;
+}
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.clearAllMocks();
+  menus.length = 0;
+  host = document.createElement('div');
+  bubble = document.createElement('div');
+  bubble.textContent = message.text;
+  document.body.append(host, bubble);
+  root = createRoot(host);
+  target = { root: bubble, itemId: message.id, message: () => message, sender: () => 'Person' };
+  window.addEventListener(RENDERER_MESSAGE_MENU_OPEN, capture);
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  window.removeEventListener(RENDERER_MESSAGE_MENU_OPEN, capture);
+  for (const current of stores.splice(0)) setSessionQuote(current, null);
+  document.getSelection()?.removeAllRanges();
+  host.remove();
+  bubble.remove();
+  vi.unstubAllGlobals();
+});
+
+it('quotes a whole message with its folder file and leaves existing draft text to the editor', async () => {
+  const current = store('task');
+  const onEdit = vi.fn();
+  await mount(current, { canEdit: () => true, onEdit });
+
+  const menu = contextMenu();
+  expect(menu).toMatchObject({ content: message.text, hasSelection: false, x: 12, y: 24 });
+  menu.onQuoteToComposer?.();
+  menu.onEditMessage?.();
+
+  expect(getSessionQuote(current)).toMatchObject({
+    source: { kind: 'session', sessionId: 'task', itemId: message.id },
+    sender: 'Person', text: 'Original message',
+    files: [{ fileName: file.name, source: { kind: 'item', itemId: file.itemId } }],
+  });
+  expect(current.setDraftText).not.toHaveBeenCalled();
+  expect(editorMethods.focus).toHaveBeenCalledExactlyOnceWith('end');
+  expect(onEdit).toHaveBeenCalledExactlyOnceWith(message.id);
+});
+
+it('quotes a desktop selection without attaching the rest of the message', async () => {
+  const current = store('task');
+  await mount(current);
+  const range = document.createRange();
+  const selection = document.getSelection();
+  range.setStart(bubble.firstChild!, 0);
+  range.setEnd(bubble.firstChild!, 8);
+  selection?.addRange(range);
+
+  const menu = contextMenu();
+  expect(menu).toMatchObject({ content: 'Original', hasSelection: true });
+  expect(menu.onCommentSelection).toBeTypeOf('function');
+  menu.onQuoteToComposer?.();
+
+  expect(getSessionQuote(current)).toMatchObject({ text: 'Original', sender: 'Person' });
+  expect(getSessionQuote(current)?.files).toBeUndefined();
+});
+
+it('discards a menu from the previous task and drops its listeners on unmount', async () => {
+  const first = store('first');
+  const second = store('second');
+  await mount(first);
+  const stale = contextMenu();
+  await mount(second);
+  stale.onCopy?.();
+  stale.onQuoteToComposer?.();
+  expect(platform.writeClipboardText).not.toHaveBeenCalled();
+  expect(getSessionQuote(first)).toBeNull();
+  expect(getSessionQuote(second)).toBeNull();
+
+  contextMenu().onQuoteToComposer?.();
+  expect(getSessionQuote(second)?.source).toMatchObject({ sessionId: 'second' });
+  await act(async () => root.render(null));
+  const count = menus.length;
+  bubble.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+  expect(menus).toHaveLength(count);
+});

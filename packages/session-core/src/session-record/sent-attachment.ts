@@ -1,36 +1,46 @@
-import type { TranscriptItem, TranscriptTurn } from '../acp/models/turns/turn';
+import { attachmentKind } from '@gugu/core/shared/ui/attachmentType';
+import type { TranscriptItem } from '../acp/models/turns/turn';
 import { isGuguServer } from '../acp/models/turns/opened-outputs';
-import { sentMessageId } from './reply-process';
+import { FILE_SEND_TOOLS, sentMessageId } from './reply-process';
+import { parseConversationLink } from '@gugu/core/shared/ui/guguLink';
+import { sendReceipt, sentAttachmentLink } from './send-receipt';
 
 /** Metadata from a confirmed send or an authorized IM row; never file bytes or a local path to open. */
 export type SentAttachment = { messageId: string; name: string; href: string; caption?: string; kind?: 'image' | 'file' };
-export type AttachmentTurn = TranscriptTurn & { sentAttachments?: Readonly<Record<string, SentAttachment>> };
 
-function resultObject(raw: unknown): Record<string, unknown> | null {
-  if (typeof raw === 'string') { try { return resultObject(JSON.parse(raw)); } catch { return null; } }
-  if (!raw || typeof raw !== 'object') return null;
-  const value = raw as Record<string, unknown>;
-  if (value.isError === true) return null;
-  if (typeof value.message_id === 'string') return value;
-  if (Array.isArray(value.content)) for (const block of value.content) {
-    if (block?.type === 'text') { const result = resultObject(block.text); if (result) return result; }
-  }
-  return null;
-}
-
-/** Only a successful root Gugu file send can become a visible attachment in the conversation. */
-export function sentAttachmentOf(item: TranscriptItem, known?: Readonly<Record<string, SentAttachment>>): SentAttachment | null {
+/**
+ * The files a successful root Gugu file send put in the conversation, in order: one for `file` / `file_path`, each of
+ * `files` (one send; the text is the last one's caption). None for any other call.
+ */
+export function sentAttachmentsOf(item: TranscriptItem): SentAttachment[] {
   if (item.kind !== 'mcp-tool-call' || item.status !== 'done' || item.parentToolCallId || !isGuguServer(item.server)
-    || !/(?:^|__)message_send_file$/.test(item.tool)) return null;
-  const id = sentMessageId(item)?.replace(/^msg:/, '');
-  if (!id) return null;
-  if (known?.[id]) return known[id]!;
-  const output = resultObject(item.rawOutput) ?? resultObject(item.outputText);
+    || !FILE_SEND_TOOLS.has(item.tool)) return [];
+  const output = sendReceipt(item.rawOutput || item.outputText);
+  if (!output || output.delivery === 'owner-native') return [];
   let args: Record<string, unknown> = {};
   try { args = JSON.parse(item.rawInput ?? '{}') as Record<string, unknown>; } catch { /* receipt metadata is sufficient */ }
-  const name = typeof output?.file_name === 'string' ? output.file_name : typeof args?.file_name === 'string' ? args.file_name
-    : typeof args?.file_path === 'string' ? args.file_path.split(/[\\/]/).at(-1) : undefined;
-  if (!name?.trim()) return null;
-  const file = typeof output?.file === 'string' && /^gugu-file:\/\//.test(output.file) ? output.file : null;
-  return { messageId: id, name, href: file ?? `gugu-message-file://${id}`, ...(typeof args?.caption === 'string' && args.caption ? { caption: args.caption } : {}) };
+  const chatId = typeof output.source_link === 'string' ? parseConversationLink(output.source_link)?.chatId : undefined;
+  const caption = typeof args.text === 'string' && args.text.trim() ? args.text : typeof args.caption === 'string' && args.caption ? args.caption : undefined;
+  const sent = (id: string, name: string, mime: unknown, last: boolean): SentAttachment => ({
+    messageId: id, name, kind: attachmentKind({ fileName: name, mimeType: typeof mime === 'string' ? mime : '' }),
+    href: sentAttachmentLink(id, chatId), ...(caption && last ? { caption } : {}),
+  });
+  if (Array.isArray(output.files)) {
+    const files = output.files as Record<string, unknown>[];
+    return files.flatMap((file, index) => {
+      const id = typeof file.message_id === 'string' ? file.message_id.replace(/^msg:/, '') : '';
+      const name = typeof file.file_name === 'string' ? file.file_name : '';
+      return id && name.trim() ? [sent(id, name, '', index === files.length - 1)] : [];
+    });
+  }
+  const id = sentMessageId(item)?.replace(/^msg:/, '');
+  if (!id || (item.tool === 'message_send' && !args.file && !args.file_path)) return [];
+  const name = typeof output.file_name === 'string' ? output.file_name : typeof args.file_name === 'string' ? args.file_name
+    : typeof args.file_path === 'string' ? args.file_path.split(/[\\/]/).at(-1) : undefined;
+  return name?.trim() ? [sent(id, name, output.mime_type ?? output.mime ?? args.mime_type, true)] : [];
+}
+
+/** The file a send ended with (its last, which carries the caption), or null: see `sentAttachmentsOf`. */
+export function sentAttachmentOf(item: TranscriptItem): SentAttachment | null {
+  return sentAttachmentsOf(item).at(-1) ?? null;
 }

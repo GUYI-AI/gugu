@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { useAgents } from '@renderer/lib/stores/use-agents';
+import { Unknown } from '@/components/ui/Unknown';
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { AgentDetailModal } from '@renderer/features/settings/agents-page/AgentDetailModal';
 import type { RuntimeUpgradeRequirement } from '@shared/core/sessions/runtime-upgrade';
+import { stopSessionLife } from './stores/session-life-views';
 import type { SessionStartupFailure } from './stores/session-startup-failures';
 import type { GuguCatalogReason } from '@gugu/session-core/session-record/contract';
 import {
@@ -12,7 +14,7 @@ import {
 } from '@renderer/features/sessions/session-config/platform-model-catalog';
 import {
   failureReason,
-  failureText,
+  startFailureText,
   guguReasonCopy,
   guguReasonText,
   reasonActions,
@@ -27,6 +29,7 @@ const BUTTON_TEST_IDS: Record<GuguReasonButton['kind'], string> = {
   'join-membership': 'session-start-join-membership',
   'joined': 'session-start-membership-retry',
   'signed-in': 'session-start-signed-in-retry',
+  'model-settings': 'session-start-model-settings',
 };
 
 /** 失败页底下那一排按钮:原因表给的(`reasonActions`),重来的那颗在重试中禁用并如实写「正在重试…」。 */
@@ -47,11 +50,59 @@ function FailureButtons({ buttons, retrying }: { buttons: GuguReasonButton[]; re
             onClick={button.run}
             data-testid={BUTTON_TEST_IDS[button.kind]}
           >
-            {reruns && retrying ? translate('taskError.sessionStartRetrying') : button.label}
+            {reruns && retrying ? translate('sessionError.sessionStartRetrying') : button.label}
           </Button>
         );
       })}
     </div>
+  );
+}
+
+// Stopping is a separate user decision. Never interrupt the detached process as a side effect of retry.
+function PreviousTerminal({ failure, onRetry }: { failure: SessionStartupFailure; onRetry: () => void }) {
+  const { translate } = useSessionMessages();
+  const [state, setState] = useState<'ready' | 'stopping' | 'failed' | 'stopped' | number>('ready');
+  const busy = failure.retrying || state === 'stopping';
+  async function stop() {
+    setState('stopping');
+    try {
+      await stopSessionLife(failure.sessionId, typeof state === 'number' ? state : undefined);
+      setState('stopped');
+    } catch (error) {
+      const confirmation = /PiContextLoss:(\d+)$/.exec(String(error));
+      setState(confirmation ? Number(confirmation[1]) : 'failed');
+    }
+  }
+  if (typeof state === 'number') return (
+    <>
+      <p role="alert" className="max-w-[64ch] text-center text-sm">{translate('sessionError.previousTerminalContextLoss')}</p>
+      <div className="flex items-center gap-2">
+        <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => setState('ready')} data-testid="session-start-keep">
+          {translate('sessionError.previousTerminalKeep')}
+        </Button>
+        <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={stop} data-testid="session-start-confirm">
+          {translate('sessionError.previousTerminalConfirm')}
+        </Button>
+      </div>
+    </>
+  );
+  return (
+    <>
+      <p data-testid="session-start-failure-detail" className="max-w-[64ch] text-center text-sm">
+        {state === 'stopped' ? translate('sessionError.previousTerminalStopped') : startFailureText(failure.message, translate)}
+      </p>
+      {state === 'failed' && <p role="alert">{translate('acpFailure.stop')}</p>}
+      <div className="flex items-center gap-2">
+        {state !== 'stopped' && (
+          <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={stop} data-testid="session-start-stop">
+            {translate('palette.stopSession')}
+          </Button>
+        )}
+        <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={onRetry} data-testid="session-start-retry">
+          {translate(failure.retrying ? 'sessionError.sessionStartRetrying' : 'sessionError.sessionStartRetry')}
+        </Button>
+      </div>
+    </>
   );
 }
 
@@ -105,16 +156,18 @@ export function SessionStartFailedView({
       data-reason={reason ?? 'harness'}
     >
       <p className="max-w-[32ch] text-center text-[length:var(--font-caption)] leading-normal opacity-60">
-        {translate('taskError.sessionStartFailed')}
+        {translate('sessionError.sessionStartFailed')}
       </p>
-      {failure.runtimeUpgrade ? (
+      {reason === 'previous-terminal' ? (
+        <PreviousTerminal key={failure.sessionId} failure={failure} onRetry={onRetry} />
+      ) : failure.runtimeUpgrade ? (
         <RuntimeUpgradeNotice requirement={failure.runtimeUpgrade} disabled={failure.retrying} onPanelClosed={onRetry} />
       ) : (
         <p data-testid="session-start-failure-detail" className="max-w-[64ch] text-center text-sm">
-          {failureText(failure.message, translate)}
+          {startFailureText(failure.message, translate)}
         </p>
       )}
-      <FailureButtons buttons={buttons} retrying={failure.retrying} />
+      {reason !== 'previous-terminal' && <FailureButtons buttons={buttons} retrying={failure.retrying} />}
     </div>
   );
 }
@@ -186,14 +239,16 @@ function RuntimeUpgradeNotice({
   onPanelClosed: () => void;
 }) {
   const { translate } = useSessionMessages();
-  const { data: agents } = useAgents();
+  const agents = useAgents();
   const [panelOpen, setPanelOpen] = useState(false);
-  const harnessName = agents?.find((agent) => agent.id === requirement.providerId)?.name ?? requirement.providerId;
+  const harnessName = agents.state === 'value'
+    ? agents.value.find((agent) => agent.id === requirement.providerId)?.name ?? requirement.providerId
+    : agents.state === 'error' ? requirement.providerId : null;
 
   return (
     <div className="flex max-w-[64ch] flex-col items-center gap-2 text-center text-sm" data-testid="session-runtime-upgrade">
       <p data-testid="session-start-failure-detail">
-        {translate('taskError.runtimeUpgradeRequired', {
+        {harnessName === null ? <Unknown className="w-64" /> : translate('sessionError.runtimeUpgradeRequired', {
           harnessName,
           supportedFloor: requirement.supportedFloor,
           installedVersion: requirement.installedVersion,
@@ -201,7 +256,7 @@ function RuntimeUpgradeNotice({
       </p>
       {requirement.executable ? (
         <p className="break-all font-mono text-[length:var(--font-caption)] opacity-60">
-          {translate('taskError.runtimeUpgradeExecutable', { executable: requirement.executable })}
+          {translate('sessionError.runtimeUpgradeExecutable', { executable: requirement.executable })}
         </p>
       ) : null}
       <Button
@@ -211,9 +266,9 @@ function RuntimeUpgradeNotice({
         onClick={() => setPanelOpen(true)}
         data-testid="session-runtime-upgrade-open-installer"
       >
-        {translate('taskError.runtimeUpgradeOpenInstaller', { harnessName })}
+        {harnessName === null ? <Unknown className="w-24" /> : translate('sessionError.runtimeUpgradeOpenInstaller', { harnessName })}
       </Button>
-      <p className="text-[length:var(--font-caption)] opacity-60">{translate('taskError.runtimeUpgradeSelfHint')}</p>
+      <p className="text-[length:var(--font-caption)] opacity-60">{translate('sessionError.runtimeUpgradeSelfHint')}</p>
       <AgentDetailModal
         agentId={panelOpen ? requirement.providerId : null}
         onClose={() => {

@@ -2,14 +2,14 @@ import { messageForUser } from '@/lib/userFacingError'
 import { useEffect, useRef, useState } from 'react'
 import type { SessionpageQueueAction } from '@gugu/session-core/session-record/contract'
 import type { ComposerQueuedPrompt } from '@gugu/session-ui/react/components'
-import { changeConversationQueue } from '../assistant/assistantTimelineClient'
-import { requestSendQueuedPromptNow } from '@renderer/features/sessions/acp/send-queued-prompt-now-flow'
+import { changeConversationQueue } from '@/components/session-watch/sessionTimelineClient'
 
-type Target = { deviceId: string; sessionId: string; local: boolean; phoneHost?: boolean }
+export type ConversationQueueTarget = { deviceId: string; sessionId: string; local: boolean; phoneHost?: boolean }
 type Editing = { id: string; text: string; originalDraftText: string }
 
-export function useConversationQueue(target: Target | null,
-  prompts: readonly { id: string; text: string; queueEdit?: { draftText: string; originalDraftText: string } }[], working: boolean, steers = false) {
+export function useConversationQueue(target: ConversationQueueTarget | null,
+  prompts: readonly { id: string; text: string; locked?: boolean; queueEdit?: { draftText: string; originalDraftText: string } }[], steers = false,
+  writeQueue?: (action: SessionpageQueueAction) => Promise<unknown>) {
   const [error, setError] = useState<string | null>(null)
   const [editing, setEditing] = useState<Editing | null>(null)
   const [pending, setPending] = useState(false)
@@ -30,7 +30,8 @@ export function useConversationQueue(target: Target | null,
     if (blocking && mounted.current) setPending(true)
     const result = sequence.current.then(async () => {
       if (!target) throw new Error('This conversation has no authorized runtime queue')
-      await changeConversationQueue(target.local, target.deviceId, target.sessionId, action, target.phoneHost)
+      if (writeQueue) await writeQueue(action)
+      else await changeConversationQueue(target.local, target.deviceId, target.sessionId, action, target.phoneHost)
     }).then(() => {
       if (mounted.current) setError(null)
       return true
@@ -90,8 +91,7 @@ export function useConversationQueue(target: Target | null,
       },
       onDeleteQueuedPrompt: (id: string) => { void change({ kind: 'delete', id }) },
       onReorderQueuedPrompts: (ids: string[]) => { void change({ kind: 'reorder', ids }) },
-      onSendQueuedPromptNow: (id: string) => requestSendQueuedPromptNow({ cancelsTurn: working && !steers,
-        send: () => { void change({ kind: 'send-now', id, steers }) } }),
+      onSendQueuedPromptNow: (id: string) => { void change({ kind: 'send-now', id }) },
     },
   }
 }

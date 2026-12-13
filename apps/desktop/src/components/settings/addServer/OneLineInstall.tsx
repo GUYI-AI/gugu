@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
+import { refreshFailure, replica, useReplica } from '../../../lib/replica'
 import { useTranslation } from 'react-i18next'
 
-import { SERVER_SSH_INSTALL_CHANNELS, type ServerSshInstallInfo } from '../../../lib/serverSshInstall'
 import { canOpenNewSessionOnDevice, openNewSessionOnDevice } from '../../../lib/sessionpageNewSessionBridge'
 import { useDevicesStore } from '../../../store/devicesContext'
 import { cn } from '../../../lib/cn'
 import { Button } from '../../ui/Button'
-import type { MachineLimitRefusal } from '@gugu/core/cloud/machineLimit'
 import { CommandBlock } from './CommandBlock'
 import { MachineLimitNotice } from './MachineLimitNotice'
+import { recentMachineLimitRefusals } from './machineLimitReplicas'
 import { newlyAppearedDevices } from './addServerFormat'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { desktopIpc } from '../../../platform/desktopIpc'
@@ -19,13 +19,18 @@ import { desktopIpc } from '../../../platform/desktopIpc'
 // 那一行本身不带凭据、不会过期;有时效的是它打出来的短码(15 分钟)—— 过期了在那台机器上重新执行这一行就会给一个新的,
 // 所以「重新生成」说成这句话,❌ 另摆一颗重新取同一行命令的假按钮。
 
-
 const text = 'text-[length:var(--font-body)] leading-[1.5]'
 const caption = 'text-[length:var(--font-caption)] leading-[1.5]'
-const faint = 'text-[var(--faint-fg)]'
+const muted = 'text-[var(--muted-fg)]'
 
-/** 就地等时多久问一次「刚才是不是因为机器上限没登上」。 */
-export const MACHINE_LIMIT_CHECK_INTERVAL_MS = 5_000
+/** What the one-line install command needs from this desktop (its address, the package to fetch). */
+const sshInstallInfo = replica({
+  name: 'sshInstallInfo',
+  scope: 'device',
+  read: async () => await desktopIpc()!.rpc['server-ssh-install:info'](),
+  persist: { maxBytes: 512, maxEntries: 1 },
+})
+
 /** 起点往前放一点:库的钟与这台电脑的钟差个几十秒也不漏。 */
 const MACHINE_LIMIT_CHECK_SLACK_MS = 60_000
 
@@ -42,47 +47,22 @@ export function OneLineInstall({
   onRemoveMachine?: () => void
 }) {
   const { t } = useTranslation('settings')
-  const { devices, recentMachineLimitRefusal } = useDevicesStore()
-  // #6264 那台机器在确认页点「允许」时、或领取登录结果时,库因为机器上限拒了它:这里就地停下说清楚,❌ 一直转圈等。
-  const [refusal, setRefusal] = useState<(MachineLimitRefusal & { hostname: string | null }) | null>(null)
+  const { devices } = useDevicesStore()
   const since = useRef<string | null>(null)
   if (since.current === null) since.current = new Date(Date.now() - MACHINE_LIMIT_CHECK_SLACK_MS).toISOString()
-  const [info, setInfo] = useState<ServerSshInstallInfo | null>(null)
+  const infoReading = useReplica(sshInstallInfo, desktopIpc() ? [] : null)
+  const info = infoReading.state === 'value' ? infoReading.value : null
   const [useWget, setUseWget] = useState(false)
   // 这一段出现时已有的机器:之后新出现、且在线的那台就是照这一行装上的。
   const known = useRef<Set<string> | null>(null)
   if (known.current === null) known.current = new Set(devices.map((d) => d.device_id))
+  const appeared = newlyAppearedDevices(known.current, devices).at(0)
+  // #6264 那台机器在确认页点「允许」时、或领取登录结果时,库因为机器上限拒了它:这里就地停下说清楚,❌ 一直转圈等。
+  const check = useReplica(recentMachineLimitRefusals, appeared ? null : [since.current])
+  const refusal = check.state === 'value' ? check.value : null
+  // 问不到不打断添加流程:接着等、下一拍再问,只在等待那行下面说一句。
+  const checkFailed = refreshFailure(check) !== null
 
-  useEffect(() => {
-    const electron = desktopIpc()
-    if (!electron) return
-    let live = true
-    void electron.invoke(SERVER_SSH_INSTALL_CHANNELS.info).then(
-      (value) => { if (live) setInfo(value as ServerSshInstallInfo) },
-      () => { if (live) setInfo(null) },
-    )
-    return () => { live = false }
-  }, [])
-
-  const appeared = newlyAppearedDevices(known.current, devices)[0] ?? null
-  const waiting = !appeared && !refusal
-
-  useEffect(() => {
-    if (!waiting || !recentMachineLimitRefusal) return
-    let live = true
-    const check = () => {
-      void recentMachineLimitRefusal(since.current!).then(
-        (value) => { if (live && value) setRefusal(value) },
-        () => undefined, // 问不到就接着等,下一拍再问;❌ 为这一格打断添加流程
-      )
-    }
-    check()
-    const timer = setInterval(check, MACHINE_LIMIT_CHECK_INTERVAL_MS)
-    return () => {
-      live = false
-      clearInterval(timer)
-    }
-  }, [waiting, recentMachineLimitRefusal])
   const command = info ? (useWget ? info.installCommandWget : info.installCommand) : null
 
   // 命令一到就把焦点放到「复制」上 —— 这一块的第一件事就是复制它。只在焦点还停在这块本身(展开时放在那儿的)
@@ -105,7 +85,7 @@ export function OneLineInstall({
     <div ref={rootRef} className="flex flex-col gap-3" data-testid="add-server-one-line">
       <div className={cn(text, 'text-[var(--fg)]')}>{t('devices.addServer.oneLine.runThis')}</div>
       {command && <CommandBlock command={command} testId="add-server-install-command" copyButtonRef={copyRef} />}
-      <div className={cn(caption, faint)}>{t('devices.addServer.oneLine.next')}</div>
+      <div className={cn(caption, muted)}>{t('devices.addServer.oneLine.next')}</div>
       {info?.installCommandWget && (
         <Button size="sm" variant="ghost" className={cn('-ml-2 self-start', caption)} onClick={() => setUseWget((v) => !v)}>
           {useWget ? t('devices.addServer.oneLine.curlToggle') : t('devices.addServer.oneLine.wgetToggle')}
@@ -119,18 +99,19 @@ export function OneLineInstall({
             <span className="text-[var(--fg)]">{t('devices.addServer.oneLine.appeared', { name: appeared.label })}</span>
           ) : refusal ? (
             <div className="text-[var(--fg)]" role="alert">
-              <MachineLimitNotice refusal={refusal} onUpgrade={onUpgrade} onRemoveMachine={onRemoveMachine} onAvailable={() => setRefusal(null)} />
+              <MachineLimitNotice refusal={refusal} onUpgrade={onUpgrade} onRemoveMachine={onRemoveMachine} onAvailable={() => { void recentMachineLimitRefusals.reset(since.current!) }} />
             </div>
           ) : (
             <>
               {/* 在等那台机器连上来 = live(connecting)。 */}
               <LoadingIndicator size="inline" className="text-live" />
-              <span className={faint}>{t('devices.addServer.oneLine.waiting')}</span>
+              <span className={muted}>{t('devices.addServer.oneLine.waiting')}</span>
+              {checkFailed && <span className={cn(caption, muted)} data-testid="add-server-limit-check-failed">{t('devices.addServer.oneLine.limitCheckFailed')}</span>}
             </>
           )}
         </div>
         <div className="ml-auto flex gap-2">
-          {appeared ? (
+          {appeared && (
             <>
               {canOpenNewSessionOnDevice() && (
                 <Button size="sm" onClick={() => { onAdded(appeared.device_id); openNewSessionOnDevice(appeared.device_id) }}>
@@ -139,7 +120,7 @@ export function OneLineInstall({
               )}
               <Button size="sm" variant="primary" onClick={() => onAdded(appeared.device_id)}>{t('devices.addServer.close')}</Button>
             </>
-          ) : null}
+          )}
         </div>
       </div>
     </div>

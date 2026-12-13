@@ -52,7 +52,7 @@ export class AcpRuntime {
   constructor(private readonly deps: AcpRuntimeDeps) {
     let manager: SessionManager | null = null;
     this.terminalLiveRegistry = new TerminalLiveRegistry((sessionId) =>
-      manager?.syncTerminals(sessionId)
+      manager?.onTerminalsChanged(sessionId)
     );
     this.terminals = new AgentTerminalManager(deps.host, this.terminalLiveRegistry.hooks);
     const fs = new FsPort(deps.host);
@@ -84,8 +84,8 @@ export class AcpRuntime {
     return ok({ providerSessionId: result.data.providerSessionId, ...page });
   }
 
-  stopSession(sessionId: string, onlyIfIdle = false): Promise<Result<void, AcpStopSessionError>> {
-    return this.manager.stop(sessionId, onlyIfIdle);
+  stopSession(sessionId: string, onlyIfIdle = false, forgetLost = false): Promise<Result<void, AcpStopSessionError>> {
+    return this.manager.stop(sessionId, onlyIfIdle, forgetLost);
   }
 
   /** 这条会话此刻attach的适配器进程(连接 key + pid)。只给会话重载当判据,见 SessionManager 那里。 */
@@ -94,6 +94,11 @@ export class AcpRuntime {
   }
 
   /** #6396 宿主告诉一条活会话一件事(转录里一行 / agent 下一轮的开头),见 SessionManager.announce。 */
+  /** #3005 Gugu's own idle-compaction switch; read when a timer fires, so it applies to running sessions too. */
+  setIdleCompaction(enabled: boolean): void {
+    this.manager.setIdleCompaction(enabled);
+  }
+
   announceSession(input: Parameters<SessionManager['announce']>[0]): { delivered: boolean } {
     return this.manager.announce(input);
   }
@@ -118,21 +123,18 @@ export class AcpRuntime {
   promptDetached(
     sessionId: string,
     prompt: PromptInput,
-    opts?: { steerIfBusy?: boolean },
+    opts?: { steerIfBusy?: boolean; noQueue?: boolean },
   ) {
     return this.manager.promptDetached({
       sessionId,
       prompt,
       ...(opts?.steerIfBusy ? { steerIfBusy: true } : {}),
+      ...(opts?.noQueue ? { noQueue: true } : {}),
     });
   }
 
-  queuePrompt(
-    sessionId: string,
-    prompt: PromptInput,
-    startInput?: AcpStartInput,
-  ): Promise<Result<{ queued: boolean }, AcpQueuePromptError>> {
-    return this.manager.queuePrompt({ sessionId, prompt }, startInput);
+  queuePrompt(sessionId: string, prompt: PromptInput): Promise<Result<{ queued: boolean }, AcpQueuePromptError>> {
+    return this.manager.queuePrompt({ sessionId, prompt });
   }
 
   editQueuedPrompt(
@@ -162,14 +164,14 @@ export class AcpRuntime {
     return this.manager.steerQueuedPrompt(sessionId, id);
   }
 
-  cancelTurn(sessionId: string): Promise<Result<void, AcpCancelTurnError>> {
-    return this.manager.cancel(sessionId);
+  cancelTurn(sessionId: string, turnId?: string, personStop?: true): Promise<Result<{ alreadyEnded: true } | null, AcpCancelTurnError>> {
+    return this.manager.cancel(sessionId, turnId, personStop);
   }
 
   finishHistoryRevert(sessionId: string): void { this.manager.finishHistoryRevert(sessionId); }
 
-  revertSession(sessionId: string, anchor: string) {
-    return this.manager.revertSession(sessionId, anchor);
+  revertSession(sessionId: string, anchor: string, restoreFiles?: boolean) {
+    return this.manager.revertSession(sessionId, anchor, restoreFiles);
   }
 
   stopBackgroundTask(
@@ -203,7 +205,7 @@ export class AcpRuntime {
 
   setModelOption(
     sessionId: string,
-    dimension: 'model' | 'effort',
+    dimension: 'model' | 'effort' | 'fast',
     value: string
   ): Promise<Result<LiveSettingApplyResult, AcpSetModelOptionError>> {
     return this.manager.setConfigOption(sessionId, dimension, value);
@@ -213,13 +215,10 @@ export class AcpRuntime {
     sessionId: string,
     before?: number,
     limit?: number,
-    changedSince?: HistoryCursor
+    changedSince?: HistoryCursor,
+    contentFrom?: number
   ): Result<HistoryPage, AcpGetHistoryError> {
-    return ok(this.manager.getHistory(sessionId, before, limit, changedSince));
-  }
-
-  getToolImage(sessionId: string, itemId: string, index: number) {
-    return this.manager.getToolImage(sessionId, itemId, index);
+    return ok(this.manager.getHistory(sessionId, before, limit, changedSince, contentFrom));
   }
 
   getChatHistory(sessionId: string): {

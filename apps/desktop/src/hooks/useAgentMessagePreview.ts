@@ -6,23 +6,33 @@ import {
 } from '@gugu/session-core/session-record/message-preview'
 import { SUBSCRIPTION_KEEPALIVE_MS } from '@gugu/session-core/session-record/contract'
 import { dataClient } from '../lib/supabase'
-import {
-  subscribeAuthenticatedRealtimeChannel,
-  unsubscribeAuthenticatedRealtimeChannel,
-} from '../lib/realtimeChannel'
+import { getAgentPresenceSnapshot } from '../lib/agentPresenceStore'
+import { listenTo } from '../lib/connection'
 
 /**
  * MessagePreview(#6357)订阅端:卡片开着才订,节拍同手机会话页(25s 保活、宿主 90s 拆)。
  * 先加入 topic 再经 `chat.message_preview_*` 请宿主开推,否则第一份会落在加入之前。
  */
-export type AgentMessagePreviewState =
+type AgentMessagePreviewState =
   | { status: 'idle' }
   | { status: 'connecting' }
   | { status: 'live'; preview: MessagePreviewPayload }
-  | { status: 'unavailable'; error: string }
+  /** hostDeviceId:等不到宿主时,是哪台机器没应答 / 离线。 */
+  | { status: 'unavailable'; error: string; hostDeviceId?: string }
 
 /** 中转是广播,宿主不在线库那步也成功;等不到第一份就如实报「拿不到」。 */
-export const FIRST_PAYLOAD_TIMEOUT_MS = 10_000
+const FIRST_PAYLOAD_TIMEOUT_MS = 10_000
+
+/**
+ * 等不到第一份时说是哪一种:设备行在线 = 那台宿主没应答(`host_silent`),离线 = `host_offline`;
+ * presence 里没有这台宿主就只能说「拿不到」(`host_unreachable`)。
+ */
+function silentHost(agentId: string): { error: string; hostDeviceId?: string } {
+  const presence = getAgentPresenceSnapshot(agentId)
+  const hostDeviceId = presence?.payload?.deviceId
+  if (!presence || !hostDeviceId) return { error: 'host_unreachable' }
+  return { error: presence.deviceOnline ? 'host_silent' : 'host_offline', hostDeviceId }
+}
 
 function newSubscriptionId(): string {
   return typeof crypto !== 'undefined' && 'randomUUID' in crypto
@@ -45,11 +55,13 @@ function isPayloadFor(value: unknown, chatId: string, agentId: string): value is
 type Op = 'subscribe' | 'keepalive' | 'unsubscribe'
 
 async function relay(op: Op, chatId: string, agentId: string, subscriptionId: string): Promise<string | null> {
-  const { error } = await dataClient.schema('chat').rpc(`message_preview_${op}`, {
-    p_chat_id: chatId,
-    p_agent_id: agentId,
-    p_subscription_id: subscriptionId,
-  })
+  const chat = dataClient.schema('chat')
+  // Literal names and argument objects: the release gate reads each function and its arguments (gugu-dev#1565).
+  const { error } = op === 'subscribe'
+    ? await chat.rpc('message_preview_subscribe', { p_chat_id: chatId, p_agent_id: agentId, p_subscription_id: subscriptionId })
+    : op === 'keepalive'
+      ? await chat.rpc('message_preview_keepalive', { p_chat_id: chatId, p_agent_id: agentId, p_subscription_id: subscriptionId })
+      : await chat.rpc('message_preview_unsubscribe', { p_chat_id: chatId, p_agent_id: agentId, p_subscription_id: subscriptionId })
   return error ? error.message : null
 }
 
@@ -81,7 +93,9 @@ export function useAgentMessagePreview(
     let requested = false
     setState({ status: 'connecting' })
     const firstPayloadTimer = setTimeout(() => {
-      if (!latest) fail('host_unreachable')
+      if (latest) return
+      const { error, hostDeviceId } = silentHost(agentId)
+      fail(error, hostDeviceId)
     }, FIRST_PAYLOAD_TIMEOUT_MS)
 
     const accept = (payload: MessagePreviewPayload) => {
@@ -92,50 +106,34 @@ export function useAgentMessagePreview(
       if (active) setState(payload.error ? { status: 'unavailable', error: payload.error.code } : { status: 'live', preview: payload })
     }
 
-    const fail = (error: string) => {
+    const fail = (error: string, hostDeviceId?: string) => {
       if (!active) return
-      setState((current) => (current.status === 'live' ? current : { status: 'unavailable', error }))
+      setState((current) => (current.status === 'live' ? current : { status: 'unavailable', error, ...(hostDeviceId ? { hostDeviceId } : {}) }))
     }
 
     // 请求串行:退订必须排在订阅之后,否则宿主会留一张没人续的租约。
     let chain: Promise<void> = Promise.resolve()
     const request = (op: Op) => {
-      chain = chain.then(() =>
-        relay(op, chatId, agentId, subscriptionId).then((error) => {
-          if (error && op !== 'unsubscribe') fail(error)
-        }),
-      )
-      return chain
+      chain = chain.then(async () => {
+        const error = await relay(op, chatId, agentId, subscriptionId)
+        if (error && op !== 'unsubscribe') fail(error)
+      })
     }
 
-    const channel = subscribeAuthenticatedRealtimeChannel(
-      () =>
-        dataClient
-          .channel(messagePreviewTopic(chatId, agentId), {
-            config: { private: true, broadcast: { self: false, ack: false } },
-          })
-          .on('broadcast', { event: MESSAGE_PREVIEW_EVENT }, (message: { payload?: unknown }) => {
-            if (isPayloadFor(message.payload, chatId, agentId)) accept(message.payload)
-          }),
-      `message-preview:${chatId}:${agentId}`,
-      {
-        shouldSubscribe: () => active,
-        reconnectWhenIdle: false,
-        onSubscribed: () => {
-          if (!active) return
-          // 重连后再请求一次(幂等):断线期间宿主可能已经拆了这份。
-          void request(requested ? 'keepalive' : 'subscribe')
-          requested = true
-          if (!keepalive) keepalive = setInterval(() => void request('keepalive'), SUBSCRIPTION_KEEPALIVE_MS)
-        },
-      },
-    )
+    const stop = listenTo(messagePreviewTopic(chatId, agentId), MESSAGE_PREVIEW_EVENT, (payload) => {
+      if (isPayloadFor(payload, chatId, agentId)) accept(payload)
+    }, (again) => {
+      // 重连后再请求一次(幂等):断线期间宿主可能已经拆了这份。
+      void request(again ? 'keepalive' : 'subscribe')
+      requested = true
+      if (!keepalive) keepalive = setInterval(() => void request('keepalive'), SUBSCRIPTION_KEEPALIVE_MS)
+    })
 
     return () => {
       active = false
       clearTimeout(firstPayloadTimer)
       if (keepalive) clearInterval(keepalive)
-      unsubscribeAuthenticatedRealtimeChannel(channel)
+      stop()
       if (requested) void request('unsubscribe')
     }
   }, [subject, chatId, agentId])

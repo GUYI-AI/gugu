@@ -1,52 +1,47 @@
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import { reaction } from 'mobx';
 import { observer } from 'mobx-react-lite';
-import { useCallback, useEffect, useRef } from 'react';
-import {
-  modalRegistry,
-  type ModalPosition,
-  type ModalRegistryEntry,
-  type ModalSize,
-} from '@renderer/app/modal-registry';
-import { useUiPortalContainer } from '@gugu/session-ui/react/primitives';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { modalRegistry, type ModalRegistryEntry } from '@renderer/app/modal-registry';
+import { UiPortalContainerProvider, useUiPortalContainer } from '@gugu/session-ui/react/primitives';
 import { Dialog, DialogOverlay, DialogPortal } from '@renderer/lib/ui/dialog';
+import { DialogSurface } from '@/components/ui/Dialog';
+import { useBackLayer } from '@/components/ui/sheetStack';
 import { cn } from '@renderer/utils/utils';
 import { modalStore } from './modal-store';
-
-const SIZE_CLASSES: Record<ModalSize, string> = {
-  xs: 'sm:max-w-xs',
-  sm: 'sm:max-w-sm',
-  md: 'sm:max-w-lg',
-  lg: 'sm:max-w-2xl',
-  xl: 'sm:max-w-4xl',
-};
-
-const POSITION_CLASSES: Record<ModalPosition, string> = {
-  center: 'top-1/2 -translate-y-1/2',
-  top: 'top-[15%] translate-y-0',
-};
+import { noteOverlayRequest } from '@/lib/localRendererDiagnostics';
+import { DIALOG_SCROLL_BODY, MODAL_POPUP_CLASS, MODAL_POSITION_CLASSES, MODAL_SIZE_CLASSES } from './modal-chrome';
+import { ModalSurfaceProvider } from './modal-surface';
+import { isDom } from '@shared/dom-realm';
 
 export const ModalRenderer = observer(function ModalRenderer() {
   const pageLayer = useUiPortalContainer();
+  const portalContainer = modalStore.portalContainer ?? pageLayer;
+  const [portal, setPortal] = useState({ container: portalContainer, revision: 0 });
+  if (portal.container !== portalContainer) {
+    // A portal move destroys its popup DOM. Reset the dialog's transition/focus owner too:
+    // an interrupted exit must not remount retained content with open=false in the new surface.
+    setPortal({ container: portalContainer, revision: portal.revision + 1 });
+  }
   const entry = (
     modalStore.activeModalId
       ? modalRegistry[modalStore.activeModalId as keyof typeof modalRegistry]
       : null
   ) as ModalRegistryEntry | null;
-  // oxlint-disable-next-line typescript/no-explicit-any
   const Component = entry?.component as React.ComponentType<any> | undefined;
 
   // Preserve the last rendered content and entry config so the close animation plays with the
   // correct dimensions and full content rather than collapsing while the popup fades out.
-  // oxlint-disable-next-line typescript/no-explicit-any
   const lastComponentRef = useRef<React.ComponentType<any> | null>(null);
   const lastArgsRef = useRef<Record<string, unknown> | null>(null);
   const lastEntryRef = useRef<ModalRegistryEntry | null>(null);
+  const lastRequestRef = useRef(0);
 
   if (modalStore.isOpen && Component && modalStore.activeModalArgs) {
     lastComponentRef.current = Component;
     lastArgsRef.current = modalStore.activeModalArgs;
     lastEntryRef.current = entry;
+    lastRequestRef.current = modalStore.request;
   }
 
   const DisplayComponent = lastComponentRef.current;
@@ -73,6 +68,9 @@ export const ModalRenderer = observer(function ModalRenderer() {
     return () => window.removeEventListener('blur', handleWindowBlur);
   }, []);
 
+  const dismiss = () => modalStore.activeModalArgs?.onClose();
+  useBackLayer(() => { if (!modalStore.closeGuardActive) dismiss(); }, modalStore.isOpen);
+
   const handleOpenChange = (
     open: boolean,
     eventDetails: DialogPrimitive.Root.ChangeEventDetails
@@ -89,10 +87,10 @@ export const ModalRenderer = observer(function ModalRenderer() {
       }
 
       const isPassiveDismiss = isOutsidePress || eventDetails.reason === 'escape-key';
-      if (modalStore.closeGuardActive && isPassiveDismiss) return;
+      if (modalStore.closeGuardActive && isPassiveDismiss) { noteOverlayRequest(eventDetails, 'session-modal', false, 'blocked-close-guard'); return; }
       ignoreNextOutsidePressRef.current = false;
       // Esc / 点外面也是关掉,走这个弹窗自己的 onClose(每个 setModal 都带):等它结果的调用方才听得到。
-      modalStore.activeModalArgs?.onClose();
+      noteOverlayRequest(eventDetails, 'session-modal', false, 'close-requested'); dismiss();
     }
   };
 
@@ -119,18 +117,19 @@ export const ModalRenderer = observer(function ModalRenderer() {
   const initialFocus = useCallback(() => {
     const target = popupRef.current?.querySelector<HTMLElement>('[data-autofocus]');
     if (!target) return true;
-    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
+    if (isDom(target, 'HTMLInputElement') || isDom(target, 'HTMLTextAreaElement')) {
       requestAnimationFrame(() => target.select());
     }
     return target;
   }, []);
 
   return (
-    <Dialog open={modalStore.isOpen} onOpenChange={handleOpenChange}>
-      <DialogPortal container={modalStore.portalContainer ?? pageLayer}>
+    <Dialog key={portal.revision} open={modalStore.isOpen} onOpenChange={handleOpenChange}>
+      <DialogPortal container={portalContainer}>
         <DialogOverlay />
-        <DialogPrimitive.Popup
+        <DialogSurface
           ref={popupRef}
+          probeOwner="session-modal"
           finalFocus={false}
           initialFocus={initialFocus}
           data-slot="dialog-content"
@@ -145,13 +144,19 @@ export const ModalRenderer = observer(function ModalRenderer() {
             }
           }}
           className={cn(
-            'fixed left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 flex-col overflow-hidden rounded-xl bg-background-quaternary text-sm shadow-lift duration-[var(--dur-med,180ms)] data-closed:duration-[var(--dur-fast,120ms)] outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
-            POSITION_CLASSES[displayEntry?.position ?? 'center'],
-            SIZE_CLASSES[displayEntry?.size ?? 'md']
+            MODAL_POPUP_CLASS,
+            DIALOG_SCROLL_BODY,
+            MODAL_POSITION_CLASSES[displayEntry?.position ?? 'center'],
+            MODAL_SIZE_CLASSES[displayEntry?.size ?? 'md']
           )}
         >
-          {DisplayComponent && displayArgs ? <DisplayComponent {...displayArgs} /> : null}
-        </DialogPrimitive.Popup>
+          {/* @@@modal-surface: a modal this one asks for opens nested in it, above it. */}
+          <UiPortalContainerProvider value={portalContainer} zIndex="var(--z-modal)">
+            <ModalSurfaceProvider>
+              {DisplayComponent && displayArgs ? <DisplayComponent key={lastRequestRef.current} {...displayArgs} /> : null}
+            </ModalSurfaceProvider>
+          </UiPortalContainerProvider>
+        </DialogSurface>
       </DialogPortal>
     </Dialog>
   );

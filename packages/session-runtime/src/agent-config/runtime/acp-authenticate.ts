@@ -2,6 +2,7 @@ import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { defaultEngineTreeOps, signalEngineTree } from '@gugu/session-core/acp/node';
 import { spawnOwnedChild, type OwnedChild } from '@gugu/session-core/exec';
 import type { AuthLoginOutcome } from '@gugu/session-core/workspace-server';
+import { log } from '@gugu/session-shared/logger';
 
 /**
  * 协议登录 —— 起 harness 的 ACP 进程,发 `initialize` 再发 `authenticate {methodId}`,等它返回。
@@ -31,6 +32,8 @@ export type AcpAuthenticateSpawn = {
 export type AcpAuthenticateOptions = {
   spawn: AcpAuthenticateSpawn;
   methodId: string;
+  /** Codex app-server returns its browser URL without opening it. */
+  codexBrowser?: true;
   /** 用户关窗 / 换一次登录 = abort ⇒ 结局 `cancelled`。 */
   signal: AbortSignal;
   /**
@@ -38,11 +41,19 @@ export type AcpAuthenticateOptions = {
    * 进程与回调端口被无限期占着。
    */
   timeoutMs?: number;
-  /** stderr/stdout 里第一次出现的 https 链接 —— 备用的「浏览器没打开就点这里」。 */
+  /**
+   * 登录链接 —— 备用的「浏览器没打开就点这里」:协议通知里的 `authUrl`,或 `authenticate` 在途期间
+   * stderr/stdout 里第一次出现的 https 链接。
+   */
   onUrl?: (url: string) => void;
 };
 
-export const ACP_AUTHENTICATE_TIMEOUT_MS = 10 * 60_000;
+export const AUTH_LOGIN_TIMEOUT_MS = 10 * 60_000;
+export const AUTH_LOGIN_TIMED_OUT = {
+  kind: 'failed',
+  reason: 'browser-timeout',
+  message: 'Browser authorization did not finish in time.',
+} as const satisfies AuthLoginOutcome;
 
 /** 协议版本与模型目录探针发的一致(ACP v1)。 */
 const PROTOCOL_VERSION = 1;
@@ -58,12 +69,11 @@ export async function runAcpAuthenticate(options: AcpAuthenticateOptions): Promi
   try {
     owned = spawnOwnedChild(options.spawn.command, options.spawn.args, {
       cwd: options.spawn.cwd,
-      // ❌ 不铺 `...process.env`:宿主 `buildAcpSpawn` 给的就是这家真会话会拿到的那份(含回环 NO_PROXY),
-      // 而且**不带** `BROWSER` 屏蔽 —— 这是用户亲手点的登录,浏览器就该弹出来。
+      // Keep the host-resolved credential root and loopback proxy exclusions.
       env: options.spawn.env,
       stdio: 'pipe',
       detached: true,
-      // spawn 的 'error' 由下面的 `ended` 变成这次登录的结论;收树失败由 finally 的 stop() 报出。
+      // spawn 的 'error' 由下面的 `ended` 变成这次登录的结论;收树失败由 finally 记日志,不改结论。
       onError: () => {},
     });
     const proc = owned.child;
@@ -72,8 +82,15 @@ export async function runAcpAuthenticate(options: AcpAuthenticateOptions): Promi
     proc.stderr.on('error', () => {});
 
     let urlSeen = false;
+    // @@@login-url-window - 只认 `authenticate` 发出之后打出来的链接:那是厂商对「登录」这个请求的回应。
+    // 启动期的提示不是 —— CodeBuddy 在 Windows 上缺 Git Bash 时一起动就往 stderr 打「install Git for
+    // Windows (https://git-scm.com/downloads/win)」(2.169.0 / 2.179.3 原文,只是提示、照常降级到 PowerShell),
+    // 抓了它就把真正的 `authUrl` 通知挡在了 urlSeen 后面。
+    let authenticating = false;
+    let loginId: string | null = null;
+    const codexCompletion = Promise.withResolvers<AuthLoginOutcome>();
     const scanForUrl = (chunk: string) => {
-      if (urlSeen || !options.onUrl) return;
+      if (urlSeen || !authenticating || !options.onUrl) return;
       const match = URL_PATTERN.exec(chunk);
       if (!match) return;
       urlSeen = true;
@@ -104,7 +121,12 @@ export async function runAcpAuthenticate(options: AcpAuthenticateOptions): Promi
           // 登录链接走协议通知送来的那种(CodeBuddy:`_codebuddy.ai/authUrl {authUrl, provider}`,
           // 发行包 2.169.0 的 `setupUrlSubjectSubscription`):它只把链接写进自己的日志,stderr / stdout
           // 一个字都没有,不收这一路,远程机器上(没有浏览器)这家就登不上。认的是字段,❌ 不认方法名。
-          const authUrl = (message as { params?: { authUrl?: unknown } }).params?.authUrl;
+          const params = (message as { params?: { authUrl?: unknown; loginId?: unknown; success?: unknown; error?: unknown } }).params;
+          if (message.id === undefined && options.codexBrowser && loginId && message.method === 'account/login/completed' && params?.loginId === loginId) {
+            codexCompletion.resolve(params.success === true ? { kind: 'succeeded' }
+              : { kind: 'failed', message: typeof params.error === 'string' ? params.error : 'Codex sign-in failed' });
+          }
+          const authUrl = params?.authUrl;
           if (message.id === undefined && typeof authUrl === 'string') scanForUrl(authUrl);
           // agent 发来的请求(登录期间不该有):按 JSON-RPC 回「不支持」,别让它挂着等。
           if (message.id !== undefined) {
@@ -121,19 +143,22 @@ export async function runAcpAuthenticate(options: AcpAuthenticateOptions): Promi
     });
 
     let nextId = 0;
-    const request = (method: string, params: unknown) =>
+    const request = (method: string, params: unknown, receive?: (response: RpcResponse) => void) =>
       new Promise<RpcResponse>((resolve) => {
         const id = ++nextId;
-        pending.set(id, resolve);
+        pending.set(id, (response) => {
+          receive?.(response);
+          resolve(response);
+        });
         proc.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
       });
 
     const ended = new Promise<AuthLoginOutcome>((resolve) => {
       proc.once('error', (error: NodeJS.ErrnoException) => {
-        resolve({ kind: 'failed', message: `无法启动登录进程:${error.message}` });
+        resolve({ kind: 'failed', reason: 'spawn-failed', message: `Could not start the sign-in process (${error.code ?? 'unknown error'}).` });
       });
       proc.once('exit', (code, sig) => {
-        resolve({ kind: 'failed', message: `登录进程在完成前退出(code=${code} signal=${sig})` });
+        resolve({ kind: 'failed', reason: 'exited-before-completion', message: `The sign-in process ended before finishing (code=${code}, signal=${sig}).` });
       });
     });
     const cancelled = new Promise<AuthLoginOutcome>((resolve) => {
@@ -142,18 +167,35 @@ export async function runAcpAuthenticate(options: AcpAuthenticateOptions): Promi
     });
     const timedOut = new Promise<AuthLoginOutcome>((resolve) => {
       timer = setTimeout(
-        () => resolve({ kind: 'failed', message: '登录超时:浏览器那一侧一直没有完成授权。' }),
-        options.timeoutMs ?? ACP_AUTHENTICATE_TIMEOUT_MS
+        () => resolve(AUTH_LOGIN_TIMED_OUT),
+        options.timeoutMs ?? AUTH_LOGIN_TIMEOUT_MS
       );
     });
 
     const handshake = (async (): Promise<AuthLoginOutcome> => {
+      if (options.codexBrowser) {
+        const init = await request('initialize', { clientInfo: { name: 'gugu', version: '1' } });
+        if (init.error) return { kind: 'failed', message: rpcErrorMessage('initialize', init.error) };
+        proc.stdin.write(`${JSON.stringify({ method: 'initialized' })}\n`);
+        const auth = await request('account/login/start', { type: 'chatgpt' }, (response) => {
+          const id = (response.result as { loginId?: unknown } | undefined)?.loginId;
+          if (typeof id === 'string') loginId = id;
+        });
+        if (auth.error) return { kind: 'failed', message: rpcErrorMessage('account/login/start', auth.error) };
+        const result = auth.result as { loginId?: unknown; authUrl?: unknown } | undefined;
+        if (typeof result?.loginId !== 'string' || typeof result.authUrl !== 'string' || !result.authUrl.startsWith('https://')) {
+          return { kind: 'failed', message: 'Codex did not return a browser authorization link' };
+        }
+        options.onUrl?.(result.authUrl);
+        return codexCompletion.promise;
+      }
       const init = await request('initialize', {
         protocolVersion: PROTOCOL_VERSION,
         clientCapabilities: {},
         clientInfo: { name: 'gugu', version: '1' },
       });
       if (init.error) return { kind: 'failed', message: rpcErrorMessage('initialize', init.error) };
+      authenticating = true;
       const auth = await request('authenticate', { methodId: options.methodId });
       if (auth.error) return { kind: 'failed', message: rpcErrorMessage('authenticate', auth.error) };
       return { kind: 'succeeded' };
@@ -165,8 +207,16 @@ export async function runAcpAuthenticate(options: AcpAuthenticateOptions): Promi
     if (onAbort) options.signal.removeEventListener('abort', onAbort);
     if (owned) {
       // 孙进程(agy_acp_server 再起的 localharness_external)可能还占着回调端口:整树收掉并等它停下。
-      signalEngineTree(owned, 'SIGKILL', defaultEngineTreeOps());
-      await owned.stop();
+      // 停不下来是这棵树的事:登录的结论在它回包时已经定了,❌ 拿收树失败顶掉它(同模型目录探针)。
+      try {
+        try {
+          signalEngineTree(owned, 'SIGKILL', defaultEngineTreeOps());
+        } finally {
+          await owned.stop();
+        }
+      } catch (error) {
+        log.error('ACP authenticate process tree did not stop (outcome kept)', { pid: owned.child.pid, error });
+      }
     }
   }
 }

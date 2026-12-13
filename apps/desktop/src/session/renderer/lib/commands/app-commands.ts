@@ -5,7 +5,11 @@ import { openShellSettings } from '@renderer/lib/open-shell-settings';
 import { appState } from '@renderer/lib/stores/app-state';
 import { toggleHostTheme } from '@renderer/lib/theme/host-theme';
 import { COMMANDS, type CommandId } from '@shared/commands';
-import { openShellChatAction } from '@renderer/features/sidebar/sidebar-chats-section';
+import { revealSessionpage } from '@/hooks/useSessionpageReveal';
+import { requestShellChatAction } from '@/lib/sidebarChatsBridge';
+import { rpc } from '@renderer/lib/ipc';
+import { keyEventWindow } from './keyboard-dispatcher';
+import { aModalIsOpen, dismissOpenModal } from '@renderer/lib/modal/modal-open';
 import { commandRegistry } from './registry';
 import type { AppCommand, CommandProvider } from './types';
 
@@ -13,26 +17,13 @@ function appDef<T extends CommandId>(id: T): (typeof COMMANDS)[T] {
   return COMMANDS[id];
 }
 
-function isLibraryView(viewId: string): boolean {
-  return viewId === 'library';
-}
-
 function createAppCommandProvider(): CommandProvider {
   return {
     scopeId: 'app',
 
     getCommands(): AppCommand[] {
-      // Reads MobX observables — reactions automatically invalidate activeCommands
-      // when navigation changes.
-      const viewId = appState.navigation.currentViewId;
-      const params = appState.navigation.viewParamsStore[viewId] as
-        | { projectId?: string }
-        | undefined;
-      const projectId = params?.projectId;
-
       const settingsDef = appDef('app.settings');
-      const libraryDef = appDef('app.library');
-      const newProjectDef = appDef('app.newProject');
+      const marketplaceDef = appDef('app.library');
       const giveFeedbackDef = appDef('app.giveFeedback');
       const toggleThemeDef = appDef('app.toggleTheme');
       const navigateBackDef = appDef('app.navigateBack');
@@ -47,22 +38,10 @@ function createAppCommandProvider(): CommandProvider {
           },
         },
         {
-          ...libraryDef,
+          ...marketplaceDef,
           execute() {
-            if (isLibraryView(appState.navigation.currentViewId)) {
-              appState.navigation.navigate(appState.navigation.lastNonLibraryView);
-              return;
-            }
-
-            appState.navigation.navigate('library');
-          },
-        },
-        {
-          ...newProjectDef,
-          execute() {
-            // 「新建项目」命令 = 行为文档里的「新建空白项目」(仅命名,落默认项目目录)。
-            // 旧的 AddProjectModal(Pick/New/Clone)已删:不在产品预期里,能力被菜单项覆盖。
-            showModal('createProjectNameModal', { onSuccess: () => {} });
+            revealSessionpage();
+            appState.navigation.navigate('apps');
           },
         },
       ];
@@ -89,13 +68,13 @@ function createAppCommandProvider(): CommandProvider {
         {
           ...newGroupChatDef,
           execute() {
-            openShellChatAction('create-group');
+            requestShellChatAction('create-group');
           },
         },
         {
           ...addContactDef,
           execute() {
-            openShellChatAction('add-contact');
+            requestShellChatAction('add-contact');
           },
         },
       );
@@ -121,11 +100,9 @@ function createAppCommandProvider(): CommandProvider {
       commands.push({
         ...newSessionDef,
         execute() {
-          // 在项目里:与项目行的「新建」同一条路,回到这个项目,在那里带着第一句话建(#5690)。
-          // 不在项目里:与侧栏「新建任务」同一条路,去新建任务页。
+          // 与侧栏「新建任务」同一条路,去新建任务页。
           // ❌ 不开旧的 taskModal —— 那是只填标题 + 关联 issue 的旧残留(behavior session-resume)。
-          if (projectId) appState.navigation.navigate('project', { projectId });
-          else appState.navigation.navigate('new-session');
+          appState.navigation.navigate('new-session');
         },
       });
 
@@ -134,7 +111,6 @@ function createAppCommandProvider(): CommandProvider {
         {
           ...navigateBackDef,
           enabled: appState.history.canGoBack,
-          hideFromPalette: true,
           execute() {
             appState.history.back(applyHistoryEntry);
           },
@@ -142,7 +118,6 @@ function createAppCommandProvider(): CommandProvider {
         {
           ...navigateForwardDef,
           enabled: appState.history.canGoForward,
-          hideFromPalette: true,
           execute() {
             appState.history.forward(applyHistoryEntry);
           },
@@ -157,6 +132,14 @@ function createAppCommandProvider(): CommandProvider {
 
       commands.push(
         { id: 'app.resourceMonitor', execute: () => openShellSettings('resource-monitor') },
+        // A focused pane in the same window can take ⌘W first.
+        { id: 'app.closeWindow', execute: () => {
+          const view = keyEventWindow();
+          if (view && view !== window) { view.close(); return; }
+          // The opener's sheets and close-to-tray policy only apply to the main window.
+          if (aModalIsOpen()) { dismissOpenModal(); return; }
+          void rpc.app.closeWindow();
+        } },
       );
       return commands;
     },

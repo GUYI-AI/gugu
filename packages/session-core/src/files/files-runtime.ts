@@ -1,4 +1,5 @@
 import { err, ok, type Result } from '@gugu/session-shared';
+import type { CanonicalPath } from '@gugu/session-shared/canonical-path';
 import { ResourceMap } from '../lib';
 import type { IWatchService } from '../services/fs-watch/api';
 import { nativeWatchBackend } from '../services/fs-watch/impl/native-backend';
@@ -12,6 +13,7 @@ import type { FileTreeError, FileTreeOnError } from './tree/errors';
 import { FileTree } from './tree/file-tree';
 import type { FileTreeLease } from './tree/types';
 import type {
+  DirectoryWatchSubscription,
   FileChangeSubscription,
   FileChangeUpdate,
   FileChangeWatchOptions,
@@ -80,7 +82,7 @@ export class FilesRuntime implements IFilesRuntime {
   }
 
   watchChanges(
-    rootPath: string,
+    rootPath: CanonicalPath,
     cb: (update: FileChangeUpdate) => void,
     options?: FileChangeWatchOptions
   ): Result<FileChangeSubscription, FileError> {
@@ -91,12 +93,9 @@ export class FilesRuntime implements IFilesRuntime {
         message: 'FilesRuntime disposed',
       });
     }
-    const validatedRoot = validateAbsolutePath(rootPath);
-    if (!validatedRoot.success) return validatedRoot;
-    const changes = new FileChanges({
-      rootPath: realpathOrResolve(validatedRoot.data),
-      watcher: this.watcher,
-    });
+    // A canonical root is the folder's real path (`@@@canonical-path`): what the OS reports under it is said in the same
+    // spelling every consumer compares with, no path changed per event.
+    const changes = new FileChanges({ rootPath, watcher: this.watcher });
     const subscription = changes.watch(cb, options);
     if (!subscription.success) {
       changes.dispose();
@@ -111,7 +110,7 @@ export class FilesRuntime implements IFilesRuntime {
     });
   }
 
-  watchDirectory(dirPath: string): Result<() => void, FileError> {
+  watchDirectory(dirPath: string): Result<DirectoryWatchSubscription, FileError> {
     if (this.disposeRequested) {
       return err({ type: 'fs-error', path: dirPath, message: 'FilesRuntime disposed' });
     }
@@ -120,11 +119,12 @@ export class FilesRuntime implements IFilesRuntime {
     const handle = this.watcher.watch(validated.data, () => {}, { recursive: false });
     // 目录已经不在(文件随目录一起被删):单层订阅起不来,撤掉即可 —— 文件的「已删除」由它所在的
     // 整棵树订阅里上一级目录的事件报出来。
-    void handle.ready().catch((error: unknown) => {
+    const ready = handle.ready();
+    void ready.catch((error: unknown) => {
       this.options.onError?.(`watch directory ${dirPath}`, error);
       void handle.release();
     });
-    return ok(() => void handle.release());
+    return ok(Object.assign(() => void handle.release(), { ready: () => ready }));
   }
 
   nudge(rootPath?: string): Promise<boolean> {

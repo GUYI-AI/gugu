@@ -73,6 +73,37 @@ it('presents a compact queue above a fully rounded composer with separate steer/
   expect(getComputedStyle(host!.querySelector('[data-slot="composer-bar"]')!).borderTopLeftRadius).toBe('24px');
 });
 
+// UX 复审 B5-F05: a queued row read alone (原文 + 现在插入) looked already sent; it now says 待发送 before the text.
+// Only where the word cannot fit beside the text and the actions (a band of 19.5em of its own text or less) does it give
+// way to the glyph, kept as the slot's title; either way the text never runs under the actions and the list never
+// scrolls sideways. (en at 194px overflowed before the word too: its actions alone are wider than that row.)
+it.each([
+  { locale: 'zh-CN', label: '待发送', send: '现在插入第 1 条排队消息', widths: [194, 240, 272, 300, 320, 640] },
+  { locale: 'en-US', label: 'Queued', send: 'Insert queued message 1 now', widths: [240, 272, 300, 320, 640] },
+])('says in words that each queued row is waiting, down to a narrow pane ($locale)', async ({ locale, label, send, widths }) => {
+  for (const width of widths) {
+    const h = await mount(PROMPTS, width, locale);
+    const at = `${width}px`;
+    const band = host!.querySelector<HTMLElement>('[data-slot="composer-queued-prompts"]')!;
+    const narrow = band.getBoundingClientRect().width <= 19.5 * parseFloat(getComputedStyle(band).fontSize);
+    const slot = h.row('q1').querySelector<HTMLElement>(`[title="${label}"]`)!;
+    expect(slot, at).not.toBeNull();
+    const word = [...slot.querySelectorAll<HTMLElement>('span')].find((el) => el.textContent === label)!;
+    const glyph = slot.querySelector('svg')!;
+    const shown = (el: Element) => el.getBoundingClientRect().width > 0;
+    expect([shown(word), shown(glyph)], at).toEqual(narrow ? [false, true] : [true, false]);
+    const text = h.row('q1').querySelector<HTMLElement>('button:not([draggable])')!.getBoundingClientRect();
+    expect(slot.getBoundingClientRect().right, at).toBeLessThanOrEqual(text.left);
+    const action = page.getByRole('button', { name: send, exact: true }).query()!.getBoundingClientRect();
+    expect(text.right, at).toBeLessThanOrEqual(action.left);
+    const list = host!.querySelector<HTMLElement>('[role="list"]')!;
+    expect(list.scrollWidth, at).toBe(list.clientWidth);
+    root?.unmount(); host?.remove(); root = undefined; host = undefined;
+  }
+  // The word is what the row shows at an ordinary width.
+  expect(widths.at(-1)).toBe(640);
+});
+
 it('edits from the real menu, saving the original message without changing queue order', async () => {
   const h = await mount();
   await page.getByRole('button', { name: '第 1 条排队消息的操作' }).click();
@@ -106,8 +137,8 @@ it('cancel and IME Enter never commit; blank edits cannot be saved', async () =>
 });
 
 it.each([
-  { locale: 'zh-CN', steer: '现在插入第 1 条排队消息', send: '立即发送第 2 条排队消息', steerTitle: '不打断它，agent 下一步就会看到', sendTitle: '会取消当前回合;队列里能与它合并的条目会随它同发' },
-  { locale: 'en-US', steer: 'Insert queued message 1 now', send: 'Send now: queued message 2', steerTitle: 'Doesn’t stop the agent; it sees this at its next step', sendTitle: 'Cancels the active turn; queued entries that can merge with this one go in the same message' },
+  { locale: 'zh-CN', steer: '现在插入第 1 条排队消息', send: '立即发送第 2 条排队消息', steerTitle: '不中断智能体，它会在下一步看到此消息', sendTitle: '会取消正在进行的回复;队列里能与它合并的条目会随它同发' },
+  { locale: 'en-US', steer: 'Insert queued message 1 now', send: 'Send now: queued message 2', steerTitle: 'Does not stop the agent; it sees this at its next step', sendTitle: 'Cancels the reply in progress; queued entries that can merge with this one go in the same message' },
 ])('triggers each real action by its accessible name and queue position in $locale', async ({ locale, steer, send, steerTitle, sendTitle }) => {
   const h = await mount(PROMPTS, 640, locale);
   const steerButton = page.getByRole('button', { name: steer, exact: true });
@@ -150,6 +181,24 @@ it('reorders with the keyboard and actual drag events', async () => {
   expect(over.defaultPrevented).toBe(true);
   h.row('q2').dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer }));
   expect(h.onReorder).toHaveBeenLastCalledWith(['q1', 'q2']);
+});
+
+it.each([
+  { locale: 'zh-CN', width: 194, waiting: '等待接收', send: '现在插入第 1 条排队消息' },
+  { locale: 'en-US', width: 640, waiting: 'Waiting to be received', send: 'Insert queued message 1 now' },
+])('shows accepted insert intent, not send actions ($locale at $width px)', async ({ locale, width, waiting, send }) => {
+  const h = await mount(PROMPTS, width, locale);
+  await page.getByRole('button', { name: send, exact: true }).click();
+  expect(h.onSendNow).toHaveBeenCalledExactlyOnceWith('q1');
+  h.replace([{ ...PROMPTS[0], awaitingReceipt: true, locked: true }, PROMPTS[1]]);
+  await expect.element(page.getByText(waiting, { exact: true })).toBeVisible();
+  expect(h.row('q1').querySelector('button')).toBeNull();
+  expect(h.row('q2').querySelector('button')).not.toBeNull();
+  h.replace([{ ...PROMPTS[0], insertCancellationRetry: true, locked: true }, PROMPTS[1]]);
+  await expect.element(page.getByRole('button', { name: send, exact: true })).toBeVisible();
+  expect(h.row('q1').querySelectorAll('button')).toHaveLength(1);
+  h.replace(PROMPTS);
+  await expect.element(page.getByRole('button', { name: send, exact: true })).toBeVisible();
 });
 
 it('drops an editor when its real queued item is removed', async () => {
@@ -228,12 +277,16 @@ it('keeps an asynchronous runtime edit in the main editor until acknowledgement,
 });
 
 it('keeps a not-yet-connected queue entry read-only without restoring an inline editor', async () => {
-  const h = await mount([{ ...PROMPTS[0], locked: true }, PROMPTS[1]]);
+  const h = await mount([{ ...PROMPTS[0], locked: true }, PROMPTS[1], { id: 'q3', text: '第三条', origin: 'manual' }]);
+  // Positive control: the unlocked rows of this same band keep every action.
+  expect(h.row('q2').querySelectorAll('button').length).toBeGreaterThanOrEqual(4);
+  expect(h.row('q2').querySelector('[draggable="true"]')).not.toBeNull();
   expect(h.row('q1').querySelector('button')).toBeNull();
   expect(h.row('q1').textContent).toContain('第一条原文');
   expect(h.row('q1').querySelector('[draggable="true"]')).toBeNull();
+  h.row('q1').querySelector<HTMLElement>('[data-locked="true"]')!.click();
   expect(host!.querySelector('textarea')).toBeNull();
-  expect(h.onEdit).not.toHaveBeenCalled();
+  for (const handler of [h.onEdit, h.onDelete, h.onReorder, h.onSendNow]) expect(handler).not.toHaveBeenCalled();
 });
 
 it('reorders real queue ids around a locked startup display entry', async () => {

@@ -32,7 +32,7 @@ function easeOutCubic(t: number): number {
 
 // ── Scheduler interface ───────────────────────────────────────────────────────
 
-export type TweenScheduler = {
+type TweenScheduler = {
   request(fn: (timestamp: number) => void): number;
   cancel(id: number): void;
   now(): number;
@@ -67,7 +67,7 @@ export const collapseAnimationDefaults = {
 
 // ── Options ───────────────────────────────────────────────────────────────────
 
-export type HeightTweenOptions = {
+type HeightTweenOptions = {
   /** Animation duration in ms (default: collapseAnimationDefaults.durationMs = 200). */
   durationMs?: number;
   /** Injectable scheduler for tests — defaults to rAF/performance.now(). */
@@ -86,7 +86,7 @@ export type HeightTweenOptions = {
 
 // ── createHeightTween ─────────────────────────────────────────────────────────
 
-export type HeightTweenResult = {
+type HeightTweenResult = {
   /** Animated height — use instead of `target()` for virt.setSize. */
   height: Accessor<number>;
   /** True while a tween is in progress — use to gate clip/debug-overlay logic. */

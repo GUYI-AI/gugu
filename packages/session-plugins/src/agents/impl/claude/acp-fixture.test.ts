@@ -58,6 +58,38 @@ describe('Claude ACP fixture parsing', () => {
     expect(parser.agents).toMatchSnapshot();
   });
 
+  it('uses the tool name only on the connection that reported it', () => {
+    const decode = createClaudeSessionDecoder();
+    const independent = createClaudeSessionDecoder();
+    const started = decode({ sessionUpdate: 'tool_call', toolCallId: 'job', name: 'Task', title: 'Task',
+      status: 'pending', rawInput: { description: 'Read the files', model: 'default' } });
+    expect(started).toMatchObject({ kind: 'tool_call', inputSummary: 'Read the files' });
+    const result = {
+      sessionUpdate: 'tool_call_update', toolCallId: 'job', status: 'completed',
+      _meta: { claudeCode: { parentToolUseId: 'outer', toolResponse: {
+        agentId: 'child', description: 'Read the files', isAsync: true, outputFile: 'child.log', resolvedModel: 'reported',
+      } } },
+    };
+    expect(decode(result)).toMatchObject({
+      kind: 'subagent', toolCallId: 'job', agentId: 'child', parentToolCallId: 'outer', title: 'Read the files',
+      background: true, outputFile: 'child.log', model: 'reported',
+    });
+    expect(independent(result)).toMatchObject({ kind: 'tool_update', toolCallId: 'job', parentToolCallId: 'outer' });
+  });
+
+  it('keeps a confirmed rate limit while clearing the estimated context size', () => {
+    const decode = createClaudeSessionDecoder();
+    expect(decode({ sessionUpdate: 'usage_update', used: 500, size: 1_000, _meta: {
+      '_claude/contextWindowEstimated': true,
+      '_claude/rateLimit': { status: 'allowed_warning', rateLimitType: 'five_hour', resetsAt: 123, utilization: 0.8 },
+    } })).toMatchObject({ kind: 'usage', usage: {
+      contextUsed: 500, contextSize: 0,
+      rateLimit: { status: 'allowed_warning', window: 'five_hour', resetsAt: 123_000, utilization: 0.8 },
+    } });
+    expect(decode({ sessionUpdate: 'session_info_update', _meta: { claudeCode: { transcriptPath: 'record.jsonl' } } }))
+      .toEqual({ kind: 'transcript_path', path: 'record.jsonl' });
+  });
+
   it('validates public model schemas', () => {
     const parser = createParser();
     expect(() => transcriptTurnSchema.array().parse(parser.history)).not.toThrow();

@@ -1,5 +1,6 @@
 import { cn } from '@renderer/utils/utils';
-import { useAgentIcon } from '../stores/use-agents';
+import type { AgentIconAsset } from '@shared/core/agents/agent-payload';
+import { agentIconOf } from './agent-icon-table';
 import { PluginIcon } from './plugin-icon';
 
 /** Plate for a vendor that has not declared one: a dark plate with the mark knocked out to white. */
@@ -20,15 +21,17 @@ const FALLBACK_PLATE = { color: 'var(--app-icon-fallback-plate)', mark: 'white' 
 export function AppIcon({
   id,
   size = 56,
+  asset,
   dimmed = false,
   className,
 }: {
   id: string;
   size?: number;
+  asset?: AgentIconAsset | null;
   dimmed?: boolean;
   className?: string;
 }) {
-  const icon = useAgentIcon(id);
+  const icon = asset ?? agentIconOf(id);
   const plate = icon?.plate ?? FALLBACK_PLATE;
   // The mark takes a little over half the plate, the proportion of a macOS app icon glyph.
   const markSize = Math.round(size * 0.58);

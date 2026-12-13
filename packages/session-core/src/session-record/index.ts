@@ -6,6 +6,11 @@
  * `@gugu/session-core/session-record/contract` 那条出口 —— 从这里取会把 node 依赖拖进浏览器包。
  */
 export * from './contract';
+export { resolveRolloutFile } from './sources/codex-jsonl';
+export { readNativeInputTail, type NativeInputTail } from './native-input-evidence';
+export { identityKeys } from './runtime-turn';
+export type { JournalLine } from './sources/gugu-journal';
+export { emptyRecordSource } from './journal-turns';
 
 export {
   createSessionTimeline,
@@ -15,17 +20,22 @@ export {
 } from './timeline';
 
 export {
+  LOCAL_PAYLOAD_BUDGET,
+  REMOTE_OLDER_PAGE_BUDGET,
+  TRANSPORT_PAYLOAD_BUDGET,
   TRANSPORT_TEXT_LIMIT,
+  transportSizeOf,
   trimAfterResultForTransport,
   trimBatchForTransport,
   trimCursorPageForTransport,
   trimItemsForTransport,
+  fitOlderToLocalBudget,
   trimOlderForTransport,
   trimSnapshotForTransport,
-  trimTurnsForTransport
+  trimTurnsForTransport,
+  type LeanPage
 } from './transport-trim';
 
-export { findToolImage, findToolItem, type ToolImageLookup } from './tool-image';
 
 export {
   QUESTION_TOOL_NAMES,
@@ -51,6 +61,8 @@ import { createHermesSqliteSource } from './sources/hermes-sqlite';
 import { createOpencodeSqliteSource } from './sources/opencode-sqlite';
 import { createQwenJsonlSource } from './sources/qwen-jsonl';
 import { createPiJsonlSource } from './sources/pi-jsonl';
+import { createCodebuddyJsonlSource } from './sources/codebuddy-jsonl';
+import { createGuguJournalSource } from './sources/gugu-journal';
 import type { SessionRecordSourceOptions } from './sources/shared';
 
 /**
@@ -79,7 +91,12 @@ export function createSessionRecordSource(
       return createQwenJsonlSource(locator, options);
     case 'pi':
       return createPiJsonlSource(locator, options);
+    case 'codebuddy':
+      return createCodebuddyJsonlSource(locator, options);
+    case 'gugu':
+      return createGuguJournalSource(locator, options);
   }
 }
 
 export { questionAnswerError } from './question-answer';
+export { readRecordImage } from './sources/record-images';

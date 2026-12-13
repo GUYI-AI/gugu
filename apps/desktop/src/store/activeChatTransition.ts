@@ -1,15 +1,10 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 
-export type ActiveChatWillChangeListener = (previousChatId: string, nextChatId: string | null) => void
+type ActiveChatWillChangeListener = (previousChatId: string, nextChatId: string | null) => void
 
 const activeChatWillChangeListeners = new Set<ActiveChatWillChangeListener>()
 
-export function subscribeActiveChatWillChange(listener: ActiveChatWillChangeListener): () => void {
-  activeChatWillChangeListeners.add(listener)
-  return () => activeChatWillChangeListeners.delete(listener)
-}
-
-export function publishActiveChatWillChange(previousChatId: string, nextChatId: string | null): void {
+function publishActiveChatWillChange(previousChatId: string, nextChatId: string | null): void {
   activeChatWillChangeListeners.forEach((listener) => listener(previousChatId, nextChatId))
 }
 

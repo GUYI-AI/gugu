@@ -6,7 +6,7 @@
  *
  * Components and styles keep referencing tokens through VE typed accessors
  * (vars.background, tokenVars.radiusMd); the prefix is applied transparently
- * here, under the hood in the contract name functions and codegen key builders.
+ * here, under the hood in the contract name functions.
  *
  * Usage:
  *   import { nsName, nsVar } from './namespace';
@@ -16,7 +16,7 @@
  *   nsVar('neutral-11')       // 'var(--em-neutral-11)'
  */
 
-export const TOKEN_NAMESPACE = 'em';
+const TOKEN_NAMESPACE = 'em';
 
 /**
  * Returns the CSS custom property name with the namespace prefix applied.

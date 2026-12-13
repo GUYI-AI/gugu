@@ -1,9 +1,11 @@
-import type { BrowserWindow, NativeImage, Rectangle, WebContents, WebContentsView } from 'electron';
+import type { BrowserWindow, NativeImage, Rectangle, WebContents, WebContentsView, WebContentsDidStartNavigationEventParams } from 'electron';
+import { anySignal } from '@gugu/core/shared/anySignal';
 
 export type BrowserPageLease = {
   ready: Promise<void>;
   setActive(active: boolean): void;
   capture(params: Record<string, unknown>): Promise<unknown>;
+  snapshot(): Promise<NativeImage>;
   dispose(): void;
 };
 
@@ -27,6 +29,14 @@ export class BrowserPageRuntime {
   private destinationStarted = false;
   private captureTail: Promise<unknown> = Promise.resolve();
   private navigation = 0;
+  private preparedNavigation = 0;
+  private readonly nativeNavigationStarted = (details: WebContentsDidStartNavigationEventParams) => {
+    if (details.isMainFrame) this.preparedNavigation += 1;
+  };
+  private readonly nativeNavigationCommitted = () => { this.preparedNavigation += 1; };
+  private readonly nativeInPageNavigation = (_event: unknown, _url: string, isMainFrame: boolean) => {
+    if (isMainFrame) this.preparedNavigation += 1;
+  };
   private stoppedStartup = -1;
   private attached: (() => void) | null = null;
   private attachment = new Promise<void>(resolve => { this.attached = resolve; });
@@ -36,6 +46,9 @@ export class BrowserPageRuntime {
     view.setBounds({ x: 0, y: 0, ...this.viewport });
     view.setVisible(false);
     runtimes.set(this.contents, this);
+    this.contents.on('did-start-navigation', this.nativeNavigationStarted);
+    this.contents.on('did-navigate', this.nativeNavigationCommitted);
+    this.contents.on('did-navigate-in-page', this.nativeInPageNavigation);
     this.contents.once('destroyed', () => this.finish(false));
   }
 
@@ -50,7 +63,7 @@ export class BrowserPageRuntime {
       this.state = 'initializing';
       this.boot = this.initialize().then(() => {
         if (!this.closed) this.state = 'ready';
-      }, error => {
+      }, (error: unknown) => {
         if (!this.closed) this.state = 'failed';
         throw error;
       });
@@ -89,6 +102,7 @@ export class BrowserPageRuntime {
 
   /** Navigation cannot run site scripts until the native viewport exists. Newer requests supersede old ones. */
   async navigate(url: string): Promise<void> {
+    this.preparedNavigation += 1;
     this.destination = url;
     const revision = ++this.navigation;
     await this.ready;
@@ -102,11 +116,54 @@ export class BrowserPageRuntime {
     await loading;
   }
 
+  /** A page the site opened is already navigating to `url` (window.open): start up around it, load nothing. */
+  async adopt(url: string): Promise<void> {
+    this.destination = url;
+    this.destinationStarted = true;
+    await this.ready;
+    this.assertLive();
+  }
+
+  /** Prepare without exposing/navigating the destination. Commit begins native navigation
+   * synchronously: a caller's final authorization check cannot be separated by ready's await.
+   * Any intervening navigation or a second commit invalidates the prepared operation.
+   */
+  async prepareNavigation(url: string): Promise<{ commit(): Promise<void> }> {
+    const expected = this.navigation;
+    const prepared = ++this.preparedNavigation;
+    await this.ready;
+    this.assertLive();
+    let consumed = false;
+    return { commit: () => {
+      this.assertLive();
+      if (consumed || expected !== this.navigation || prepared !== this.preparedNavigation) throw new Error('the prepared browser navigation was invalidated');
+      consumed = true;
+      this.preparedNavigation += 1;
+      this.destination = url;
+      this.navigation += 1;
+      this.destinationStarted = true;
+      return this.contents.loadURL(url);
+    } };
+  }
+
   async reload(ignoringCache = false): Promise<void> {
+    this.preparedNavigation += 1;
     if (this.state !== 'ready' || !this.destinationStarted) return this.navigate(this.destination);
     this.assertLive();
     if (ignoringCache) this.contents.reloadIgnoringCache();
     else this.contents.reload();
+  }
+
+  goBack(): void {
+    this.preparedNavigation += 1;
+    this.assertLive();
+    if (this.contents.navigationHistory.canGoBack()) this.contents.navigationHistory.goBack();
+  }
+
+  goForward(): void {
+    this.preparedNavigation += 1;
+    this.assertLive();
+    if (this.contents.navigationHistory.canGoForward()) this.contents.navigationHistory.goForward();
   }
 
   raise(): void {
@@ -116,6 +173,7 @@ export class BrowserPageRuntime {
   }
 
   stop(): void {
+    this.preparedNavigation += 1;
     if (!this.destinationStarted) this.stoppedStartup = this.navigation;
     else this.navigation += 1;
     if (!this.closed && !this.contents.isDestroyed()) this.contents.stop();
@@ -138,6 +196,7 @@ export class BrowserPageRuntime {
       capture: params => disposed
         ? Promise.reject(new Error('the browser connection was closed'))
         : this.capture(() => this.contents.debugger.sendCommand('Page.captureScreenshot', params), lifetime.signal),
+      snapshot: () => disposed ? Promise.reject(new Error('the browser connection was closed')) : this.snapshot(lifetime.signal),
       dispose: () => {
         if (disposed) return;
         disposed = true;
@@ -149,8 +208,8 @@ export class BrowserPageRuntime {
     };
   }
 
-  snapshot(): Promise<NativeImage> {
-    return this.capture(() => this.contents.capturePage(undefined, { stayHidden: true }));
+  snapshot(consumer?: AbortSignal): Promise<NativeImage> {
+    return this.capture(() => this.contents.capturePage(undefined, { stayHidden: true }), consumer);
   }
 
   close(): void { this.finish(true); }
@@ -158,6 +217,9 @@ export class BrowserPageRuntime {
   private finish(closeContents: boolean): void {
     if (this.closed) return;
     this.state = 'closed';
+    this.contents.removeListener('did-start-navigation', this.nativeNavigationStarted);
+    this.contents.removeListener('did-navigate', this.nativeNavigationCommitted);
+    this.contents.removeListener('did-navigate-in-page', this.nativeInPageNavigation);
     runtimes.delete(this.contents);
     this.lifetime.abort(new Error('the browser tab was closed'));
     this.stopFrames();
@@ -190,7 +252,7 @@ export class BrowserPageRuntime {
     if (this.closed || this.contents.isDestroyed()) return Promise.reject(new Error('the browser tab was closed'));
     const token = {};
     this.users.add(token);
-    const signal = consumer ? AbortSignal.any([this.lifetime.signal, consumer]) : this.lifetime.signal;
+    const signal = anySignal([this.lifetime.signal, consumer]);
     let started = false;
     const run = async () => {
       started = true;
@@ -249,9 +311,9 @@ export class BrowserPageRuntime {
       const abort = () => { done(); reject(signal.reason); };
       const timer = timeoutMs > 0 && !signal.aborted ? setTimeout(() => { done(); reject(new Error('the browser page did not produce a frame in time')); }, timeoutMs) : undefined;
       // Observe the operation even when cancellation won before this wrapper was entered.
-      promise.then(value => { done(); resolve(value); }, error => { done(); reject(error); });
+      promise.then(value => { done(); resolve(value); }, (error: unknown) => { done(); reject(error); });
       if (signal.aborted) { abort(); return; }
-      timer?.unref?.();
+      timer?.unref();
       signal.addEventListener('abort', abort, { once: true });
     });
   }

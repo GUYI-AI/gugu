@@ -1,41 +1,43 @@
 import { useTranslation } from 'react-i18next'
-import { agentFailureNeedsModelChoice, type AgentFailureReason } from '@gugu/core/shared/agentQuotaReason'
+import type { AgentFailureReason } from '@gugu/core/shared/agentQuotaReason'
+import { turnFailureDetail } from '@gugu/core/shared/replyFailure'
 import { isPendingDelivery, parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { TurnFailureGroup } from '@/lib/projectTurnFailureMessages'
-import { useContactsStore } from '@/store/contactsContext'
+import { systemNoticeText, topicOpenedParts } from '@/lib/systemNoticeText'
+import { useChatStoreSelect } from '@/store/chatContext'
 import { TurnFailureCard } from './TurnFailureCard'
+import { MessageSendStatus } from './MessageSendStatus'
 import { InlineAction } from '../settings/addServer/InlineAction'
 import './system-message-notice.css'
 
-type NoticeMessage = Pick<MessageItem, 'id' | 'content' | 'content_type' | 'sender_user_id' | 'client_message_id'> & {
+type NoticeMessage = Pick<MessageItem, 'id' | 'content' | 'content_type' | 'sender_user_id' | 'client_message_id' | 'local_send_state' | 'local_send_error' | 'local_send_retryable'> & {
   created_at?: string
   turnFailure?: TurnFailureGroup
 }
 
 export function SystemMessageNotice({ message, senderName, onOpenTopic }: { message: NoticeMessage; senderName?: string; onOpenTopic?: (topicChatId: string) => void }) {
+  useTranslation('messaging') // The row is said in the reader's language (systemNoticeText): switching it redraws the row.
   const notice = parseSystemNotice(message)
   const reason = notice?.kind === 'turn-failure' ? notice.reason : null
-  // 额度/模型类失败由运行条那一排的 agent 状态位说（#7685），❌ 在消息流里再叠一行。
-  if (reason && (agentFailureNeedsModelChoice(reason) || isPendingDelivery(message))) return null
+  if (reason && isPendingDelivery(message)) return null
   if (reason) return <AgentReplyFailureNotice reason={reason} message={message} senderName={senderName} />
-  // The server writes this one format; the marker supplies the identity even if the topic is renamed or deleted.
-  const separator = ' 开了话题:'
-  const split = message.content?.indexOf(separator) ?? -1
-  if (notice?.kind === 'topic-opened' && onOpenTopic && split >= 0) {
-    const end = split + separator.length
-    return <div className="system-message-notice"><span>{message.content!.slice(0, end)}<InlineAction testId="topic-opened-link" onClick={() => onOpenTopic(notice.topicChatId)}>{message.content!.slice(end)}</InlineAction></span></div>
+  // The marker supplies the topic's identity even if the topic is renamed or deleted.
+  const topic = notice?.kind === 'topic-opened' && onOpenTopic ? topicOpenedParts(message.content ?? '') : null
+  if (notice?.kind === 'topic-opened' && onOpenTopic && topic) {
+    return <div className="system-message-notice"><span data-pane-opener="">{topic.lead}<InlineAction testId="topic-opened-link" onClick={() => onOpenTopic(notice.topicChatId)}>{topic.name}</InlineAction></span></div>
   }
-  return <div className="system-message-notice"><span>{message.content}</span></div>
+  return <div className="system-message-notice"><span>{systemNoticeText(notice, message.content ?? '')}</span>
+    {message.local_send_state && <MessageSendStatus state={message.local_send_state} messageId={message.id} reason={message.local_send_error} retryable={message.local_send_retryable} />}
+  </div>
 }
 
 function AgentReplyFailureNotice({ reason, message, senderName }: { reason: AgentFailureReason; message: NoticeMessage; senderName?: string }) {
   const { t } = useTranslation('messaging')
-  const { contacts } = useContactsStore()
-  const agent = contacts.find((contact) => contact.type === 'agent' && contact.id === message.sender_user_id)
+  const avatar = useChatStoreSelect((store) => store.identitiesById[message.sender_user_id ?? '']?.avatar)
   return (
-    <TurnFailureCard reason={reason} placement="stream" displayName={senderName ?? t('agent.fallbackName')}
-      agentId={message.sender_user_id} avatar={agent?.avatar} createdAt={message.created_at}
+    <TurnFailureCard reason={reason} detail={turnFailureDetail(message.content)} placement="stream" displayName={senderName ?? t('agent.fallbackName')}
+      agentId={message.sender_user_id} avatar={avatar} createdAt={message.created_at}
       count={message.turnFailure?.count} recovered={message.turnFailure?.recovered} />
   )
 }

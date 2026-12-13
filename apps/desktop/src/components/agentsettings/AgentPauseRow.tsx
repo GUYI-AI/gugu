@@ -1,13 +1,14 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { ContactUser } from '@gugu/core/shared/types/contacts'
+import type { ContactWithProfile } from '@gugu/core/shared/types/contacts'
 import { useContactsStore } from '../../store/contactsContext'
 import { rendererLogger } from '../../lib/log'
+import { commitManualAgentDesiredStatus } from '../../lib/manualAgentDesiredStatus'
 import { SettingsRow } from '../settings/SettingsPrimitives'
 import { Switch } from '../ui/Switch'
-import './AgentPauseRow.css'
+import './AgentManageRow.css'
 
-export function AgentPauseRow({ agent }: { agent: ContactUser }) {
+export function AgentPauseRow({ agent }: { agent: ContactWithProfile }) {
   const { t } = useTranslation('agents')
   const { setAgentDesiredStatus } = useContactsStore()
   const [busy, setBusy] = useState(false)
@@ -17,11 +18,14 @@ export function AgentPauseRow({ agent }: { agent: ContactUser }) {
     if (busy) return
     setBusy(true)
     setFailed(false)
-    try { await setAgentDesiredStatus(agent.id, paused ? 'online' : 'offline') }
+    try {
+      const next = paused ? 'online' : 'offline'
+      await commitManualAgentDesiredStatus(agent, next, () => setAgentDesiredStatus(agent.id, next))
+    }
     catch (error) { rendererLogger('agents/pause').error({ error }, 'pause agent failed'); setFailed(true) }
     finally { setBusy(false) }
   }
-  return <SettingsRow className="gg-agent-pause-row" data-testid="agent-profile-pause" title={t('settings.profile.pause')}
+  return <SettingsRow className="gg-agent-manage-row" data-testid="agent-profile-pause" title={t('settings.profile.pause')}
     description={failed ? <span role="alert">{t('settings.profile.pauseFailed')}</span> : t('settings.profile.pauseHint')}
     control={<Switch checked={paused} disabled={busy} aria-label={t('settings.profile.pause')} onCheckedChange={() => void change()} />} />
 }

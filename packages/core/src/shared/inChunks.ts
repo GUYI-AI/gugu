@@ -36,7 +36,7 @@
 // **production** link's value is UNVERIFIED and was not probed. The margin below absorbs that.
 
 /** nginx `proxy_buffer_size` — the upstream **response header** block must fit in it. Default 4 KiB. */
-export const PROXY_RESPONSE_HEADER_BUDGET_BYTES = 4096
+const PROXY_RESPONSE_HEADER_BUDGET_BYTES = 4096
 /** Status line + the fixed response headers (Server/Date/Content-Type/Length/Range/Profile/Kong/Via). */
 const RESPONSE_FIXED_HEADER_BYTES = 281
 /** CORS response headers kong adds when the request carries `Origin` — a browser always does. */
@@ -46,7 +46,7 @@ const ECHOED_PATH_AND_SELECT_BYTES = 320
 /** Absorbs an unverified production `proxy_buffer_size` and future `select` growth. ≈16 keys. */
 const RESPONSE_BUDGET_MARGIN_BYTES = 640
 /** One UUID key as echoed back: 36 chars + `%2C`. */
-export const ECHOED_KEY_BYTES = 39
+const ECHOED_KEY_BYTES = 39
 
 /**
  * Max ids per `.in()` filter — **derived** from the response-header budget above, defined ONCE here.
@@ -81,18 +81,4 @@ export async function fetchInChunks<Id, Row>(
   }
   const results = await Promise.all(chunks.map((chunk) => fetchChunk(chunk)))
   return results.flat()
-}
-
-/**
- * Comparator equivalent to PostgREST `.order('<col>', { ascending: false, nullsFirst: false })`
- * for ISO-8601 timestamp columns: newest first, nulls last. Needed because per-chunk DB ordering
- * is meaningless once chunks are merged — callers re-sort the merged rows with this.
- * Same-column timestamps share one serialization format, so lexicographic compare is exact
- * (no ms-precision loss from Date.parse).
- */
-export function compareIsoDescNullsLast(a: string | null, b: string | null): number {
-  if (a === b) return 0
-  if (a == null) return 1
-  if (b == null) return -1
-  return a < b ? 1 : -1
 }

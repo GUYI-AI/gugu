@@ -137,7 +137,7 @@ async function main() {
 
 // 被 import 时不执行(单测要用上面那些纯函数)。
 // ⚠️ 用 fileURLToPath 而不是 `file://${argv[1]}` 拼接:路径里有空格/中文时 URL 是百分号编码的,
-// 拼出来的串永远对不上 —— 这仓到处是中文文件名,check-file-url-paths.mjs 专门钉这条。
+// 拼出来的串永远对不上 —— 这仓到处是中文文件名,source-ast.mts 专门钉这条。
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   process.exit(await main())
 }

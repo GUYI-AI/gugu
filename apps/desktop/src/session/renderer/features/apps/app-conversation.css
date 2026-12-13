@@ -1,0 +1,94 @@
+/* Shared connector and first-run page styles. Colours live in tokens.css. */
+.ta-phone,
+[data-ta-menu],
+[data-ta-scope] {
+  /* 渐变底与玻璃卡片;品牌色仍由助理的主题色提供。 */
+  --ta-tint-h: 268;
+  --ta-tint-wash: color-mix(in oklab, var(--ta-tint) 13%, transparent);
+  --ta-tint-soft: color-mix(in oklab, var(--ta-tint) 20%, transparent);
+  --ta-tint-ink: color-mix(in oklab, var(--ta-tint) 78%, var(--fg));
+  /* 玻璃(bg 白 60% / 暗 10% + 背景模糊 20px + 顶沿一道高光 + 1px 白描边):
+     卡片、列表、分段、对话框、浮层一律吃这一组(--ta-glass-fx 是描边 + 高光两层 inset 阴影),❌ 逐页自己写一份。 */
+  --ta-glass-blur: 20px;
+  --ta-glass-fx: inset 0 0 0 1px var(--ta-glass-edge), inset 0 1px 1px var(--ta-glass-top);
+  /* 尺寸(owner 10-16「整体偏大了,和咕咕现有的不统一」):
+     字阶与触控尺寸沿用咕咕,卡片、面板和胶囊形状是助理 App 自己的。
+     页里一律读下面这组变量。 */
+  --ta-fs-page: var(--font-title);          /* 页标题 = 咕咕 pane 标题 15/22 600 */
+  --ta-lh-page: var(--lh-title);
+  --ta-fs-title: var(--font-title);         /* 卡片标题 / 弹窗标题 15/22 */
+  --ta-lh-title: var(--lh-title);
+  --ta-fs-section: var(--font-caption);     /* 分区标题 = 咕咕 SectionLabel 11/16 600 */
+  --ta-lh-section: var(--lh-caption);
+  --ta-fs-row: var(--font-body);            /* 行标题 13/20 500(手机壳 --font-body 是 14) */
+  --ta-lh-row: var(--lh-body);
+  --ta-fs-sub: var(--font-body);            /* 行说明 / 说明段 / 按钮同一档 */
+  --ta-lh-sub: var(--lh-body);
+  --ta-fs-note: var(--font-body);
+  --ta-lh-note: var(--lh-body);
+  --ta-fs-btn: var(--font-body);
+  --ta-lh-btn: var(--lh-body);
+  --ta-h-control: var(--control-h-sm);      /* 按钮 / 胶囊 / 分段按钮高度 28 */
+  --ta-h-circle: var(--control-h-md);       /* 圆形图标钮 32 */
+  --ta-h-top: 52px;                         /* 面板顶栏 = 咕咕 PaneHeader 高 */
+  --ta-pad-card: var(--spacing-lg);         /* 卡片内边距 16 */
+  --ta-pad-row-y: var(--spacing-md);        /* 行内边距 12 / 16 */
+  --ta-pad-row-x: var(--spacing-lg);
+  --ta-chip-bg: var(--ta-tint-soft);
+  --ta-chip-fg: var(--ta-tint-ink);
+  --ta-fg: var(--fg);
+  /* --ta-muted / --ta-faint 分主题取值,在 tokens.css 的 theme batch A 段(深色按玻璃校准)。 */
+  --ta-radius-panel: 20px;
+  --ta-radius-card: 24px;
+  --ta-radius-control: 999px;
+  --ta-radius-thread: 999px;
+}
+
+/* 手机壳:与咕咕手机壳同档 —— 页标题 20/28 600、行标题 15/22、触控 44(AGENTS.md「触控 ≥44px」)。 */
+.ta-phone {
+  --ta-fs-page: var(--font-size-xl);
+  --ta-lh-page: var(--lh-page);
+  --ta-fs-row: var(--font-title);
+  --ta-lh-row: var(--lh-title);
+  --ta-h-control: var(--control-h-touch);
+  --ta-h-circle: var(--control-h-touch);
+}
+
+.ta-page-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-inline: 4px; }
+.ta-page-title { margin: 0; font-size: var(--ta-fs-page); line-height: var(--ta-lh-page); font-weight: 600; color: var(--ta-fg); }
+.ta-page-sub { margin: 2px 0 0; font-size: var(--ta-fs-note); line-height: var(--ta-lh-note); color: var(--ta-muted); }
+
+.ta-card {
+  min-width: 0;
+  border-radius: var(--ta-radius-card);
+  background: var(--ta-glass);
+  padding: var(--ta-pad-card);
+}
+/* 玻璃:卡片、列表、方块、壳画进来的设置卡同一份。 */
+.ta-card {
+  -webkit-backdrop-filter: blur(var(--ta-glass-blur));
+  backdrop-filter: blur(var(--ta-glass-blur));
+  box-shadow: var(--ta-glass-fx);
+}
+/* Menus rendered in the body portal use the same glass. */
+[data-ta-menu] {
+  background: var(--ta-menu-bg) !important;
+  -webkit-backdrop-filter: blur(var(--ta-glass-blur));
+  backdrop-filter: blur(var(--ta-glass-blur));
+  box-shadow: var(--ta-glass-fx), var(--shadow-lift) !important;
+  border: 0 !important;
+}
+.ta-field-label { font-size: var(--ta-fs-note); line-height: var(--ta-lh-note); color: var(--ta-muted); padding-inline: 4px; }
+.ta-input {
+  width: 100%;
+  border: 0;
+  border-radius: var(--ta-radius-control);
+  background: var(--ta-glass-strong);
+  padding: 8px 12px;
+  font-size: var(--ta-fs-row);
+  line-height: var(--ta-lh-row);
+  color: var(--ta-fg);
+  outline: none;
+}
+.ta-input:focus { box-shadow: 0 0 0 2px var(--ta-divider); }
+textarea.ta-input { min-height: 80px; resize: vertical; line-height: 1.5; }

@@ -1,9 +1,10 @@
+import { flushSync } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { RunningBarSlot, RunningTokenBar, type RunningToken } from '@/components/RunningTokenBar'
 import { ChatBottomDock } from '@/components/chat/ChatBottomDock'
-import { until } from '../../../../../../../tests/support/awaitCondition'
+import { until, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
 import { i18n } from '@/i18n'
 import '@/i18n/registerAgentsCatalog'
 import '@/styles/tokens.css'
@@ -42,7 +43,9 @@ async function mount(width: number, list: RunningToken[], onTokenClick = vi.fn()
   render([])
   await until('the dock and composer are laid out', () => composer()?.getBoundingClientRect().height === 110)
   const original = composer().getBoundingClientRect()
-  render(list)
+  // The row is fitted in the next frame's ResizeObserver step, before that frame paints: judge it after a frame.
+  flushSync(() => render(list))
+  await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve)))
   await until('the strip fits its one row', () => shown('.rtb-tok').length > 0 && rowTops().size === 1
     && shown('.rtb-tok').length + Number(column!.querySelector('.rtb-more')?.textContent?.slice(1) ?? 0) === list.length)
   return { original, render }
@@ -67,6 +70,46 @@ afterEach(() => {
 })
 
 describe('running strip: one row, +N opens a grouped, capped, scrolling panel', () => {
+  for (const count of [12, 18]) it(`settles ${count} tokens when removing an overflow digit makes the counter wider`, async () => {
+    const narrow = count - 1, wide = count - 2
+    const label = (n: number) => JSON.stringify(i18n.t('runtime.viewMore', { ns: 'agents', count: n }))
+    const style = document.createElement('style')
+    // These are the physical WebView's measured widths. Attribute selectors
+    // change synchronously with the real counter, unlike an async observer mock.
+    style.textContent = `.rtb-bar > .rtb-tok { width:168px }
+      .rtb-bar > [data-message-preview-trigger="agent-0"] { width:144px }
+      .rtb-bar > [data-message-preview-trigger="agent-1"] { width:134px }
+      .rtb-more[aria-label=${label(narrow)}] .rtb-pill { box-sizing:border-box; width:${count === 12 ? 32 : 34}px }
+      .rtb-more[aria-label=${label(wide)}] .rtb-pill { box-sizing:border-box; width:35px }`
+    document.head.append(style)
+    try {
+      const list = tokens(count, () => false).map(token => ({ ...token, name: 'A' }))
+      await mount(360, list) // the real dock leaves 16px on each side
+      expect(column!.querySelector('.rtb-bar')!.parentElement!.clientWidth).toBe(328)
+      expect(shown('.rtb-bar > .rtb-tok')).toHaveLength(1)
+      expect(column!.querySelector('.rtb-more')?.textContent).toBe(`+${narrow}`)
+      for (let pass = 0; pass < 3; pass++) {
+        column!.style.width = '361px'
+        await until('two tokens fit the wider viewport', () => shown('.rtb-bar > .rtb-tok').length === 2)
+        column!.style.width = '360px'
+        await until('the narrower viewport settles with one token', () => shown('.rtb-bar > .rtb-tok').length === 1)
+      }
+    } finally { style.remove() }
+  })
+
+  it('only trims a wide first name at the row edge and keeps the overflow control visible', async () => {
+    const [first, second] = tokens(2, () => false)
+    await mount(375, [{ ...first!, name: 'Long agent name for the finance and reconciliation team that will not fit' }, second!])
+    const [firstPill, more] = shown('.rtb-bar > .rtb-tok, .rtb-bar > .rtb-more')
+    const label = firstPill!.querySelector<HTMLElement>('.rtb-nm')!
+    const row = firstPill!.parentElement!.getBoundingClientRect()
+    expect(more!.textContent).toBe('+1')
+    expect(more!.getBoundingClientRect().right).toBeLessThanOrEqual(row.right + 1)
+    expect(more!.getBoundingClientRect().left).toBeLessThanOrEqual(firstPill!.getBoundingClientRect().right + 9)
+    expect(firstPill!.getBoundingClientRect().width).toBeGreaterThan(row.width * 0.8)
+    expect(label.scrollWidth).toBeGreaterThan(label.clientWidth)
+  })
+
   for (const width of [320, 900]) for (const count of [1, 20, 60]) {
     it(`${width}px, ${count} agents`, async () => {
       const onTokenClick = vi.fn()
@@ -87,7 +130,7 @@ describe('running strip: one row, +N opens a grouped, capped, scrolling panel', 
       await until('the panel opens above the strip', () => (panel()?.getBoundingClientRect().height ?? 0) > 0
         && panel()!.closest('[data-slot="popover-positioner"]')?.getAttribute('data-side') === 'top')
       const popup = panel()!
-      await Promise.all(popup.getAnimations().map(animation => animation.finished)) // the entry scale settles
+      await waitForEntranceSettled(popup) // the entry scale settles
       const box = popup.getBoundingClientRect()
       expect(Math.abs(box.width - bar.width)).toBeLessThanOrEqual(1)
       inComposer(popup)
@@ -139,6 +182,31 @@ describe('running strip: one row, +N opens a grouped, capped, scrolling panel', 
     await until('the panel opens', () => (panel()?.getBoundingClientRect().height ?? 0) > 0)
     expect(panel()!.querySelectorAll('[role="group"]')).toHaveLength(1)
     expect(panel()!.querySelector('.rtb-oh')).toBeNull()
+    // An overflow token is the same pill as an inline one: the glyph is drawn, the state word lives only in the aria-label.
+    const overflowToken = panel()!.querySelector<HTMLElement>('.rtb-otok')!
+    expect(overflowToken.querySelector('.rtb-glyph')).not.toBeNull()
+    expect(overflowToken.textContent).not.toContain(i18n.t('runtime.stateWord.running', { ns: 'agents' }))
+    expect(overflowToken.getAttribute('aria-label')).toContain(i18n.t('runtime.stateWord.running', { ns: 'agents' }))
+  })
+
+  it('a parent re-render reads no layout while it commits', async () => {
+    const list = tokens(20, () => false)
+    const { render } = await mount(900, list)
+    const reads: string[] = []
+    const spied = [[Element.prototype, 'clientWidth'], [HTMLElement.prototype, 'offsetWidth']] as const
+    const originals = spied.map(([proto, key]) => Object.getOwnPropertyDescriptor(proto, key)!)
+    spied.forEach(([proto, key], index) => Object.defineProperty(proto, key, {
+      configurable: true,
+      get(this: Element) { reads.push(key); return originals[index].get!.call(this) },
+    }))
+    try {
+      // The chat page rebuilds the token array on every render; each commit used to force a layout of what it had just written.
+      for (let pass = 0; pass < 5; pass++) flushSync(() => render(list.map(token => ({ ...token }))))
+    } finally {
+      spied.forEach(([proto, key], index) => Object.defineProperty(proto, key, originals[index]))
+    }
+    expect(reads).toEqual([])
+    expect(shown('.rtb-tok').length + Number(column!.querySelector('.rtb-more')?.textContent?.slice(1) ?? 0)).toBe(list.length)
   })
 
   it('phone: the same one row, and a tap on +N opens the panel', async () => {

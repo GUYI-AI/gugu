@@ -1,16 +1,16 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const host = vi.hoisted(() => ({ ready: vi.fn(), focus: vi.fn() }));
-vi.mock('@main/core/extensions/extensions-root', () => ({
-  extensionsService: () => ({ list: () => ({ extensions: [] }), isEnabled: () => true }),
+vi.mock('@main/core/apps/apps-root', () => ({
+  appsService: () => ({ list: () => ({ extensions: [] }), isEnabled: () => true }),
 }));
-vi.mock('@main/core/extensions/extension-bridge', () => ({ bringSessionUp: host.focus }));
-vi.mock('@main/core/extensions/extension-show-session', () => ({ sessionHere: async () => 'imported-project' }));
-vi.mock('@main/core/extensions/extension-bridge-relay', () => ({
+vi.mock('@main/core/apps/app-surface-events', () => ({ bringSessionUp: host.focus }));
+vi.mock('@main/core/apps/app-show-session', () => ({ sessionHere: async () => 'imported-project' }));
+vi.mock('@main/core/apps/app-bridge-relay', () => ({
   actInWindow: async () => undefined, listedSessionProject: async () => null,
 }));
 vi.mock('@main/core/host-locale', () => ({ sessionHostLocale: () => 'en-US' }));
-import { openLink, setSessionOpening } from '@main/core/extensions/gugu-links';
+import { openLink, setSessionOpening } from '@main/core/apps/gugu-links';
 
 const target = { kind: 'session', projectId: 'remote-project', sessionId: 'existing-agent' } as const;
 beforeEach(() => {

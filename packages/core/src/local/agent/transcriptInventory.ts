@@ -1,7 +1,10 @@
-import { open, readFile, readdir, realpath, stat } from 'node:fs/promises'
+import { JsonlFramer, readAllLines } from '../jsonl.mjs'
+import type { Dirent, Stats } from 'node:fs'
+import { open, readdir, realpath, stat, type FileHandle } from 'node:fs/promises'
 import { basename, join, sep } from 'node:path'
 import type { JsonlSearchResult } from './runtimeInfo'
 import { readDeliveryEnvelope } from './deliveryEnvelope'
+import { TranscriptAccessError } from './transcriptAccessError'
 import { asRecord, clipTitle, scanRootsOf, type TranscriptFrame, type TranscriptScanOptions, type TranscriptSourceSpec } from './transcriptSource'
 import { allTranscriptSourceSpecs, requireTranscriptSourceSpec } from './transcriptSources'
 import type {
@@ -37,7 +40,7 @@ async function listFilesByExtension(
   signal?: AbortSignal
 ): Promise<string[] | null> {
   signal?.throwIfAborted()
-  let entries
+  let entries: Dirent[]
   try {
     entries = await readdir(root, { withFileTypes: true })
   } catch (error) {
@@ -71,7 +74,7 @@ async function listFilesByExtension(
   return files
 }
 
-async function readFirstLines(
+export async function readFirstLines(
   path: string,
   count: number,
   signal?: AbortSignal
@@ -79,21 +82,23 @@ async function readFirstLines(
   const chunkSize = 64 * 1024
   const maxBytes = 1024 * 1024
   const buffer = Buffer.alloc(chunkSize)
-  let text = ''
+  const frames = new JsonlFramer()
+  const lines: string[] = []
   let position = 0
-  let handle
+  let handle: FileHandle | undefined
   try {
     signal?.throwIfAborted()
     handle = await open(path, 'r')
-    while (position < maxBytes && text.split('\n').length <= count) {
+    while (position < maxBytes && lines.length < count) {
       signal?.throwIfAborted()
       const { bytesRead } = await handle.read(buffer, 0, chunkSize, position)
       signal?.throwIfAborted()
       if (bytesRead === 0) break
       position += bytesRead
-      text += buffer.subarray(0, bytesRead).toString('utf8')
+      lines.push(...frames.write(buffer.subarray(0, bytesRead)))
     }
-    return text.split('\n').slice(0, count)
+    if (lines.length < count) lines.push(...frames.end())
+    return lines.slice(0, count)
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
     throw error
@@ -114,7 +119,7 @@ interface TranscriptDigest {
   sawConversation: boolean
 }
 
-function newDigest(): TranscriptDigest {
+export function newDigest(): TranscriptDigest {
   return { providerSessionId: null, cwd: null, title: null, titleIsUserSet: false, sawConversation: false }
 }
 
@@ -125,7 +130,7 @@ function newDigest(): TranscriptDigest {
  *    但**用户设的那一档压过引擎拟的那一档**，与先后无关；
  *  · 兜底标题 —— 首条**用户**轮次的摘句；助手的话不当标题。
  */
-function absorbFrame(digest: TranscriptDigest, frame: TranscriptFrame): void {
+export function absorbFrame(digest: TranscriptDigest, frame: TranscriptFrame): void {
   if (!digest.providerSessionId && frame.providerSessionId) digest.providerSessionId = frame.providerSessionId
   if (!digest.cwd && frame.cwd) digest.cwd = frame.cwd
   if (frame.explicitTitle) {
@@ -143,13 +148,13 @@ function absorbFrame(digest: TranscriptDigest, frame: TranscriptFrame): void {
 }
 
 /** 投递进来的那一轮只取正文:信封是写给 agent 的现场事实,摘句标题、预览与导入要的是这一轮说了什么。 */
-function readFrame(spec: TranscriptSourceSpec, entry: Record<string, unknown>, view?: 'context'): TranscriptFrame | null {
+export function readFrame(spec: TranscriptSourceSpec, entry: Record<string, unknown>, view?: 'context'): TranscriptFrame | null {
   const frame = spec.readFrame(entry, view)
   const delivery = frame?.turn?.role === 'user' ? readDeliveryEnvelope(frame.turn.content) : null
   return delivery ? { ...frame, turn: { ...frame!.turn!, content: delivery.body } } : frame
 }
 
-function parseJsonLine(line: string): Record<string, unknown> | null {
+export function parseJsonLine(line: string): Record<string, unknown> | null {
   const trimmed = line.trim()
   if (!trimmed) return null
   try {
@@ -201,7 +206,7 @@ export async function describeTranscript(
   const spec = requireTranscriptSourceSpec(source)
   // 单个文件被删/EACCES/EIO → 跳过该文件，不让一个坏文件毁掉整份清单（840 个文件里
   // 一个权限坏的备份不该让导入功能全机不可用）。
-  let info
+  let info: Stats
   let lines: string[]
   try {
     options.signal?.throwIfAborted()
@@ -219,8 +224,7 @@ export async function describeTranscript(
   const digest = newDigest()
   for (const line of lines) {
     const entry = parseJsonLine(line)
-    if (!entry) continue
-    const frame = readFrame(spec, entry)
+    const frame = entry && readFrame(spec, entry)
     if (!frame) continue
     if (frame.sidechain) return null // 子 agent 旁支 transcript，整份都不是用户会话
     absorbFrame(digest, frame)
@@ -255,18 +259,15 @@ export async function readLocalTranscript(
   const spec = requireTranscriptSourceSpec(source)
   await assertPathInScanRoots(filePath, spec, options)
   options.signal?.throwIfAborted()
-  const bytes = await readFile(filePath, { signal: options.signal })
-  options.signal?.throwIfAborted()
-  const lines = bytes.toString('utf8').split('\n')
+  const lines = readAllLines(filePath, options.signal)
   const turns: ImportedTranscriptTurn[] = []
   const digest = newDigest()
   const context: Pick<TranscriptContext, 'loaded' | 'nested' | 'refs'> = { loaded: [], nested: [], refs: [] }
   const refs = new Set<string>()
-  for (const line of lines) {
+  for await (const line of lines) {
     options.signal?.throwIfAborted()
     const entry = parseJsonLine(line)
-    if (!entry) continue
-    const frame = readFrame(spec, entry, options.view)
+    const frame = entry && readFrame(spec, entry, options.view)
     if (!frame) continue
     // 摘录这一路对旁支是**逐条**跳过：混编文件里用户自己那几轮照样导得进来。
     if (frame.sidechain) continue
@@ -279,7 +280,7 @@ export async function readLocalTranscript(
     if (frame.turn) turns.push(frame.turn)
   }
   if (turns.length === 0 && options.view !== 'context') {
-    throw new Error(`transcript 中没有可导入的用户/助手对话：${filePath}`)
+    throw new TranscriptAccessError('transcript-empty', filePath)
   }
   const metadata = {
     source,
@@ -292,11 +293,11 @@ export async function readLocalTranscript(
 }
 
 /**
- * 路径围栏：只准读落在这一家 `scanRootsOf` 之内的文件。
+ * 路径围栏：只准读落在这一家 `scanRootsOf` 之内的文件，外加宿主点名的那一个 `recordedFile`。
  *
  * ⚠️ **两侧都要 realpath，不是只 resolve。** `resolve()` 只做字符串层面的规范化，**不解符号链接** ——
  * 扫描根里放一条指向根外的链接（`~/.claude/projects/x.jsonl -> /etc/shadow`），
- * `resolve` 判定通过，随后的 `readFile` 却会跟着链接走出去。而这条路的输入来自**渲染层经 IPC
+ * `resolve` 判定通过，随后的读取却会跟着链接走出去。而这条路的输入来自**渲染层经 IPC
  * 递进来的不受信路径**，围栏松一寸，导入面板就是个任意文件读取器。
  *
  * 只解一侧同样不行：macOS 上 `/var` → `/private/var`，只解目标不解根会让**每一次**判定都成越界。
@@ -304,7 +305,7 @@ export async function readLocalTranscript(
  * 根不存在（用户没装这一家）时跳过该根而不是抛错 —— 那不是越界，是没有这个目录。
  * 目标不存在时 realpath 抛，这正确：读一个不存在的文件本来就该失败。
  */
-async function assertPathInScanRoots(
+export async function assertPathInScanRoots(
   filePath: string,
   spec: TranscriptSourceSpec,
   options: TranscriptScanOptions
@@ -313,8 +314,9 @@ async function assertPathInScanRoots(
   try {
     realFile = await realpath(filePath)
   } catch {
-    throw new Error(`transcript 路径不存在或不可读：${filePath}`)
+    throw new TranscriptAccessError('transcript-unreadable', filePath)
   }
+  if (filePath === options.recordedFile) return
   for (const root of scanRootsOf(spec, options)) {
     let realRoot: string
     try {
@@ -324,5 +326,5 @@ async function assertPathInScanRoots(
     }
     if (realFile === realRoot || realFile.startsWith(realRoot + sep)) return
   }
-  throw new Error(`transcript 路径不在允许的扫描目录内：${filePath}`)
+  throw new TranscriptAccessError('transcript-outside-roots', filePath)
 }

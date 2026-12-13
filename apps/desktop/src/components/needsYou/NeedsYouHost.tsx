@@ -1,136 +1,236 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import { createPortal } from 'react-dom'
-import { useMobileShell } from '@/hooks/useMobileShell'
-import { useChatStore } from '@/store/chatContext'
-import { useTimelineSession } from '@/mobile/agent-watch/use-timeline-session'
-import { SettlementCard } from '@/mobile/agent-watch/TimelineView'
-import { SessionAvatar } from '@/mobile/agent-watch/StatusGlyph'
-import { sessionPresentation } from '@/mobile/agent-watch/watch-status'
-import { agentStatusText } from '@/lib/agentStatusText'
-import { assistantTimelineClient } from '../assistant/assistantTimelineClient'
-import { phoneTimelineClient } from '@/mobile/local-agent/phoneTimelineClient'
-import type { AgentAttention } from '@gugu/core/shared/agentStatus'
-import { AgentNeedsUserGlyph } from '../AgentNeedsUserGlyph'
-import { Button } from '../ui/Button'
-import { IconButton } from '../ui/IconButton'
-import { ListRow } from '../ui/ListRow'
-import { SectionLabel } from '../ui/SectionLabel'
-import { Sheet } from '../ui/Sheet'
-import { PaneHeader } from '../ui/Pane'
-import { rowKeyActivate } from '../contacts/contactsPanelStyles'
-import { closeInShell } from '@/session/renderer/features/extensions/install-consent'
-import { appInstallAskOf } from '@/session/shared/extensions/host-actions'
 import { observer } from 'mobx-react-lite'
+import { isNeedsYou } from '@gugu/core/shared/agentStatusPresentation'
+import { useMobileShell } from '@/hooks/useMobileShell'
+import { sessionPresentation } from '@/lib/agent-wait/watch-status'
 import { followLink } from '@/lib/guguLinks'
-import { ArrowRight, X } from '@/lib/icons'
+import { Bell, ChevronLeft } from '@/lib/icons'
+import { useAuth } from '@/store/auth'
+import { agentStatusText } from '@/lib/agentStatusText'
+import { responderName } from '@/components/session-watch/responder'
+import { batchEntries, entryOf, historyKeeps, markAllEntriesRead, markEntryRead, readEntries, setNotificationAccount, settleEntry, settleUnlisted, subscribeEntries, unreadCount, upsertEntry, type NotificationEntry } from '@/lib/notification-center'
 import { installShellSlots, readShellSlots } from '@/lib/shellSlots'
-import { NEEDS_YOU_LIST_SLOT_PREFIX, NEEDS_YOU_SLOT_PREFIX } from './NeedsYouSlot'
-import { NeedsYouTaskRow } from './NeedsYouTaskRow'
-import { readPhoneAppView, onPhoneAppState } from '../appSlot/phoneAppState'
-import { sessionPageOnScreen, sessionPagesOnScreen } from '@/session/renderer/app/sessions-on-screen'
-import { getSessionView } from '@/session/renderer/features/sessions/stores/session-selectors'
-import { isEmbedVisible, subscribeEmbedVisibility } from '@/session/renderer/lib/portal-container'
-import { useNeedsYouTasks, type NeedsYouTask } from './useNeedsYouTasks'
-import '@/i18n/registerMobileWorkspaceCatalog'
-import '@/mobile/agent-watch/agent-watch.css'
+import { setSidebarNotificationsOpen, useSidebarNotificationsOpen } from '@/lib/sidebarChatsBridge'
+import { Button } from '../ui/Button'
+import { Chip } from '../ui/Chip'
+import { RefreshFailed } from '../ui/RefreshFailed'
+import { IconButton } from '../ui/IconButton'
+import { PaneEmptyState } from '../ui/PaneEmptyState'
+import { Illustration } from '../ui/Illustration'
+import { Hint } from '../ui/Tooltip'
+import { Popover } from '../ui/Popover'
+import { menuSurfaceClassName } from '../ui/Menu'
+import { NOTIFICATION_LIST_SLOT_PREFIX, NOTIFICATION_TOGGLE_SLOT_PREFIX } from './NotificationSlot'
+import { NotificationRow } from './NotificationRow'
+import { GrowingList } from '@gugu/session-ui/react/growing-list'
+import { isRetiredAssistantAgent } from '@gugu/core/shared/retiredAssistant'
+import { retiredAssistantChatId } from '@/lib/retiredAssistantRoutes'
+import { readShellIdentityBridge } from '@/lib/shellIdentity'
+import { markNeedsYouSessionSeen, useNeedsYouSessions, type NeedsYouSession } from './useNeedsYouSessions'
+import { passwordNotifications, usePasswordVault, openPasswordRequest, openPasswordDevicePrompt } from '@/lib/passwordBetaNotifications'
+import type { PasswordRequestView } from '@gugu/core/shared/passwordBetaProtocol'
+import { promptedRequests } from '../password/passwordModel'
+import { persistentNotices } from '@/lib/notices'
+
+const entryRowEstimate = () => 56
+const mobileEntryRowEstimate = () => 72
+const sessionEntryKey = (deviceId: string, sessionId: string) => `agent:${deviceId}/${sessionId}`
 
 installShellSlots()
-
 const EMPTY_SLOTS: ReadonlyMap<string, HTMLElement> = new Map()
+const unread = (session: NeedsYouSession) => isNeedsYou(sessionPresentation(session.session, true), session.session.unseen === true)
+/** Unread first, then the newest. */
+const bellOrder = (a: NotificationEntry, b: NotificationEntry) => Number(a.read) - Number(b.read) || (b.handled?.at ?? b.at) - (a.handled?.at ?? a.at)
 
-function taskKey(task: NeedsYouTask): string {
-  return `${task.deviceId}/${task.session.conversationId}`
+type SessionAgent = NonNullable<NotificationEntry['agent']>
+type MainT = TFunction<'main'>
+const sessionAt = (row: NeedsYouSession) => Date.parse(row.session.lastInteractedAt ?? '') || 0
+
+/** Answered: written once as what it was, then settled with the answer's own words (replacing a bare "handled" written when the
+ * session left the list before its answer was known); an answer older than the history keeps is not written at all. */
+function writeHandled(row: NeedsYouSession, key: string, agent: SessionAgent, t: MainT) {
+  const handled = row.handled!
+  const by = responderName(handled.resolvedBy, t)
+  const kind = handled.option?.kind ?? ''
+  const outcome = kind.startsWith('allow') ? 'Allowed' : kind.startsWith('reject') ? 'Declined' : handled.kind === 'question' ? 'Answered' : ''
+  const words = by ? t(`agentWatch.settlement.handled${outcome}By`, { by }) : t(`agentWatch.settlement.handled${outcome}`)
+  if (entryOf(key)?.handled?.outcome === words || !historyKeeps(handled.resolvedAt ?? Date.now())) return
+  if (!entryOf(key)) upsertEntry({ key, kind: 'agent', title: row.session.title, agent, tone: 'needs_user', at: sessionAt(row) })
+  settleEntry(key, words, handled.resolvedAt ?? Date.now())
 }
 
-/** One actionable entrance to the existing pending settlements, over every shell page. */
-export const NeedsYouHost = observer(function NeedsYouHost({ onAttentionChange }: { onAttentionChange?: (attention: AgentAttention) => void }) {
+/** Waiting or in error: unread while it needs you — a wait until it is over, an error until it is seen on the host. The host
+ * says so (`isNeedsYou`, the rule the old count read), not the bell. */
+function writeLive(row: NeedsYouSession, key: string, agent: SessionAgent) {
+  const presentation = sessionPresentation(row.session, true)
+  if (!presentation) return
+  upsertEntry({ key, kind: 'agent', title: row.session.title, agent, tone: presentation.tone === 'error' ? 'error' : 'needs_user',
+    detail: agentStatusText(presentation.label), read: !isNeedsYou(presentation, row.session.unseen === true), at: sessionAt(row) })
+}
+
+/**
+ * The agents' side of the notification centre (lib/notification-center.ts): a session waiting on you or in error is an
+ * entry, read as the host's read bit says; when it is over — answered, or a new turn — it is settled with its outcome and
+ * stays as history. Only a device whose list was read live this time can say a session is over.
+ */
+function useSessionEntries(rows: readonly NeedsYouSession[], fresh: ReadonlySet<string>) {
+  const { t } = useTranslation('main')
+  useEffect(() => batchEntries(() => {
+    const listed = new Set<string>()
+    for (const row of rows) {
+      const key = sessionEntryKey(row.deviceId, row.session.conversationId)
+      listed.add(key)
+      const agent = { userId: row.session.agent?.userId, deviceId: row.deviceId, sessionId: row.session.conversationId }
+      if (row.handled) writeHandled(row, key, agent, t)
+      else writeLive(row, key, agent)
+    }
+    // Only a device whose list was read live this time can say a session is over.
+    settleUnlisted('agent', listed, entry => entry.agent && fresh.has(entry.agent.deviceId)
+      ? t(entry.tone === 'error' ? 'agentWatch.settlement.recovered' : 'agentWatch.settlement.handled') : null)
+  }), [rows, fresh, t])
+}
+
+/** Password requests and new devices: an entry while the vault asks, settled once it no longer does. */
+function usePasswordEntries(passwords: readonly PasswordRequestView[], devices: readonly { deviceId: string; label?: string | null }[], known: boolean) {
+  const { t } = useTranslation('settings')
+  useEffect(() => batchEntries(() => {
+    if (!known) return
+    const listed = new Set<string>()
+    for (const request of passwords) {
+      const key = `password:${request.requestId}`
+      listed.add(key)
+      upsertEntry({ key, kind: 'password', title: t(request.kind === 'save' ? 'passwords.notifySave' : 'passwords.notifyUse'), detail: request.origin })
+    }
+    for (const device of devices) {
+      const key = `password-device:${device.deviceId}`
+      listed.add(key)
+      upsertEntry({ key, kind: 'password', title: t('passwords.notifyDevice', { name: device.label || t('passwords.newDevice') }) })
+    }
+    settleUnlisted('password', listed, () => t('agentWatch.settlement.handled', { ns: 'main' }))
+  }), [passwords, devices, known, t])
+}
+
+/** One account-owned notification list, shared by the desktop workspace and phone Messages header. */
+export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactRequests }: { onOpenContactRequests?: () => void }) {
   const { t } = useTranslation()
   const mobile = useMobileShell()
-  const { tasks: waiting, attention, error } = useNeedsYouTasks()
-  useEffect(() => { onAttentionChange?.(attention) }, [onAttentionChange, attention])
-  const phone = useSyncExternalStore(onPhoneAppState, readPhoneAppView)
-  const embedded = useSyncExternalStore(subscribeEmbedVisibility, isEmbedVisible)
+  const { user } = useAuth()
+  useEffect(() => { setNotificationAccount(user?.id ?? null) }, [user?.id])
+  const { rows: sessions, error, fresh } = useNeedsYouSessions()
+  const vault = usePasswordVault()
+  const passwords = passwordNotifications(vault.snapshot)
+  const devices = promptedRequests(vault.snapshot?.sync)
+  useSessionEntries(sessions, fresh)
+  usePasswordEntries(passwords, devices, vault.snapshot != null)
+  const all = useSyncExternalStore(subscribeEntries, readEntries, readEntries)
+  const shown = useMemo(() => [...all].sort(bellOrder), [all])
+  const notificationCount = unreadCount(all)
+  const open = useSidebarNotificationsOpen()
   const slots = readShellSlots()
   const entries = useSyncExternalStore(listener => slots?.subscribeSlots(listener) ?? (() => undefined), () => slots?.getSlots() ?? EMPTY_SLOTS)
-  // Reuse the actual task route and active pane entries. A file/App tab has no approval card.
-  const shownSessions = mobile
-    ? phone.panes.some(pane => pane.activeTab?.kind === 'session') ? [phone.activeSessionId] : []
-    : embedded ? sessionPagesOnScreen().filter(page => sessionPageOnScreen(page.sessionId) && getSessionView(page.projectId, page.sessionId)?.paneLayout.groups.some(({ pane }) => {
-      const entry = pane.activeEntry
-      return (entry?.kind === 'session' || entry?.kind === 'acp-chat') && (entry.state as { sessionId?: string }).sessionId === page.sessionId
-    })).map(page => page.sessionId) : []
-  const tasks = waiting.filter(task => !(task.session.supported && shownSessions.includes(task.session.conversationId)))
-  const { identitiesById } = useChatStore('identitiesById')
-  const [opened, setOpened] = useState(false)
-  const [selected, setSelected] = useState<string | null>(null)
-  const task = tasks.find(task => taskKey(task) === selected) ?? (tasks.length === 1 ? tasks[0] : undefined)
-  const shown = opened && tasks.length > 0
-  // Closing after the last wait also resets the next visit, without retaining a hidden dialog.
-  if (opened && tasks.length === 0) setOpened(false)
-  return <>
-    {mobile && [...entries].filter(([key]) => key.startsWith(NEEDS_YOU_LIST_SLOT_PREFIX)).map(([key, element]) => createPortal(waiting.map(item => {
-      const open = () => { followLink({ kind: 'session', sessionId: item.session.conversationId }) }
-      return <NeedsYouTaskRow key={taskKey(item)} task={item}
-        onClick={open} onKeyDown={rowKeyActivate(open)} />
-    }), element, key))}
-    {tasks.length > 0 && [...entries].filter(([key]) => key.startsWith(NEEDS_YOU_SLOT_PREFIX)).map(([key, element]) => createPortal(<div role="status" aria-live="polite" data-chat-dock-obstacle="">
-      <Button data-testid="needs-you-trigger" onClick={() => setOpened(true)} aria-haspopup="dialog" aria-expanded={shown}>
-        <AgentNeedsUserGlyph size={16} />{t('needsYou.count', { count: tasks.length })}
-      </Button>
-    </div>, element, key))}
-    {shown && <Sheet fullScreenMobile testId="needs-you-sheet" ariaLabel={t('needsYou.title')} onClose={() => setOpened(false)} zIndex="var(--z-settings-modal)" desktopWidth="520px">
-      <PaneHeader title={<h2 className="gg-pane-title">{t('needsYou.title')}<span className="!ml-2 text-[length:var(--font-body)] font-normal text-[var(--text-secondary)]">{tasks.length}</span></h2>} mobile={mobile} divider actions={<IconButton aria-label={t('dialog.close')} onClick={() => setOpened(false)}><X size={18} aria-hidden="true" /></IconButton>} />
-      <div className="flex min-h-0 flex-col gap-3 overflow-auto !p-4">
-        {error && <p role="alert">{error}</p>}
-        <div>
-          <SectionLabel>{t('needsYou.waitingTasks')}</SectionLabel>
-          {tasks.map(item => {
-            const agentName = identitiesById[item.session.agent?.userId ?? '']?.display_name
-            const presentation = sessionPresentation(item.session, true)
-            const select = () => setSelected(taskKey(item))
-            return <ListRow key={taskKey(item)} mobile={mobile} role="button" tabIndex={0}
-              data-testid="needs-you-task" selected={task === item} aria-pressed={task === item}
-              onClick={select} onKeyDown={rowKeyActivate(select)} title={item.session.title}
-              leading={<SessionAvatar agentId={item.session.agent?.userId} sessionId={item.session.conversationId} presentation={presentation} />}
-              // owner 10-28:列表行不写机器;点开的卡片里照旧说是哪台(下面 SettlementCard 的 machine)。
-              subtitle={agentName}
-              meta={presentation && <span className="text-[var(--text-secondary)]">{agentStatusText(presentation.label)}</span>} />
-          })}
-        </div>
-        {task && <PendingTask key={taskKey(task)} task={task} onOpenTask={() => { setOpened(false); followLink({ kind: 'session', sessionId: task.session.conversationId }) }} />}
-      </div>
-    </Sheet>}
+  // @@@growing-list: the rows mount around the visible part of the list's scroller (one list on screen at a time).
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null)
+  const [marking, setMarking] = useState(0)
+  const [readError, setReadError] = useState<string | null>(null)
+  useEffect(() => { setReadError(null) }, [open])
+  const readOnHosts = useCallback(async (items: NeedsYouSession[]) => {
+    setMarking(count => count + 1)
+    const results = await Promise.allSettled(items.map(markNeedsYouSessionSeen))
+    const errors = results.flatMap(result => result.status === 'rejected' ? [String(result.reason instanceof Error ? result.reason.message : result.reason)] : [])
+    if (errors.length) setReadError(previous => [previous, ...errors].filter(Boolean).join('\n'))
+    setMarking(count => count - 1)
+  }, [])
+  // Opening the list reads nothing. Mark all read reads every entry, and the failures on their hosts (their read bit).
+  const markAll = () => {
+    markAllEntriesRead()
+    void readOnHosts(sessions.filter(session => unread(session) && sessionPresentation(session.session, true)?.tone === 'error'))
+  }
+  // A line opens what it is about and reads it there.
+  const openEntry = (entry: NotificationEntry) => {
+    if (!mobile || entry.kind === 'group-join-request') setSidebarNotificationsOpen(false)
+    markEntryRead(entry.key)
+    if (entry.kind === 'group-join-request') return onOpenContactRequests?.()
+    if (entry.kind === 'agent' && entry.agent) {
+      const { deviceId, sessionId, userId } = entry.agent
+      const session = sessions.find(row => row.deviceId === deviceId && row.session.conversationId === sessionId)
+      if (session && sessionPresentation(session.session, true)?.tone === 'error') void readOnHosts([session])
+      // The retired assistant's own session is not a task: its row opens its chat as any chat (lib/retiredAssistantRoutes.ts).
+      const chatId = retiredAssistantChatId()
+      // Its chat does not set the task view's read bit, so this click does.
+      if (chatId && isRetiredAssistantAgent(userId, readShellIdentityBridge()?.getSnapshot()?.retiredAssistant?.id)) {
+        if (session && sessionPresentation(session.session, true)?.tone !== 'error') void readOnHosts([session])
+        return followLink({ kind: 'chat', chatId })
+      }
+      return followLink({ kind: 'session', sessionId, deviceId })
+    }
+    if (entry.kind === 'password') {
+      const request = passwords.find(item => `password:${item.requestId}` === entry.key)
+      if (request) return openPasswordRequest(request)
+      const device = devices.find(item => `password-device:${item.deviceId}` === entry.key)
+      if (device) return openPasswordDevicePrompt(device.deviceId)
+      return
+    }
+    if (entry.kind === 'card') {
+      const noticeKey = entry.key.slice('card:'.length)
+      const notice = persistentNotices.read().find(card => card.key === noticeKey)
+      markEntryRead(entry.key)
+      // A card that acts: its row is that action. A card whose body is the thing to do (a question, a form, with its own
+      // Cancel): its row puts the card back in front of the person.
+      if (notice?.action) notice.action.onClick()
+      else persistentNotices.reopen(noticeKey)
+    }
+  }
+  const title = t('settings.general.notifications', { ns: 'main' })
+  const showEmpty = !error && !readError && shown.length === 0
+  // The list's head: the phone's says the way back to its chats (the list takes their place); the desktop's popover names
+  // itself, and Esc, a click outside or the bell again close it.
+  const list = (head: ReactNode) => <>
+    <div className="flex shrink-0 items-center justify-between gap-2 px-4 py-2">
+      {head}
+      {notificationCount > 0 && <Button size="sm" variant="ghost" data-testid="notification-mark-all-read" disabled={marking > 0} onClick={markAll}>{t('chatList.markAllRead', { ns: 'messaging' })}</Button>}
+    </div>
+    {showEmpty ? <div className="grid min-h-0 flex-1 place-items-center px-4 pb-4" data-testid="notification-list">
+      <PaneEmptyState art={<Illustration name="no-notifications" className={mobile ? 'w-[104px]' : 'w-[88px]'} />} caption={t('settings.general.notificationsEmpty.title', { ns: 'main' })} hint={t('settings.general.notificationsEmpty.hint', { ns: 'main' })} />
+    </div> : <div ref={setScroller} data-testid="notification-list" data-notification-scroll="" data-growing-list="" role="listbox" aria-label={title} className="min-h-0 flex-1 overflow-auto px-2 pb-4">
+      {error && <p role="alert">{error}</p>}
+      {readError && <p role="alert">{readError}</p>}
+      <RefreshFailed error={vault.failure} onRetry={vault.retry} />
+      <GrowingList scroller={scroller} count={shown.length} getKey={index => shown[index]!.key} estimateSize={mobile ? mobileEntryRowEstimate : entryRowEstimate} renderLine={index => {
+        const entry = shown[index]!
+        return <NotificationRow entry={entry} mobile={mobile} onOpen={() => openEntry(entry)} />
+      }} />
+    </div>}
   </>
+  return <>{[...entries].map(([key, element]) => {
+    // md: on the desktop sidebar's foot (#2548) the bell sits in one row with the 32px 已安排 and 会话历史 buttons, and in
+    // the phone's chat list header beside its 32px 「+」; the phone grows md to the touch size (IconButton).
+    // One bell at a time: a place may hold an inactive slot, as the phone list's slots do.
+    const active = slots?.getSlotLabel?.(key) === 'active'
+    if (key.startsWith(NOTIFICATION_TOGGLE_SLOT_PREFIX)) {
+      if (!active) return null
+      const bell = <IconButton size="md" tone={element.dataset.tone === 'strong' ? 'strong' : undefined} aria-label={title} aria-pressed={mobile ? open : undefined} on={open} data-testid="notification-toggle"
+        onClick={mobile ? () => setSidebarNotificationsOpen(!open) : undefined}><Bell /></IconButton>
+      // The desktop's list pops beside the bell, the app's popover like any other; the phone's takes the chat list's place.
+      return createPortal(<span className="relative inline-flex">
+        {mobile ? <Hint label={title} side="bottom">{bell}</Hint> : <Popover.Root open={open} onOpenChange={setSidebarNotificationsOpen}>
+          <Hint label={title} side="bottom"><Popover.Trigger render={bell} /></Hint>
+          <Popover.Portal><Popover.Positioner side="right" align="end" sideOffset={8} collisionPadding={8}>
+            <Popover.Popup aria-label={title} data-testid="notification-popover" className={`${menuSurfaceClassName} flex max-h-[min(560px,80vh)] w-[360px] flex-col`}>
+              {list(<Popover.Title className="m-0 text-[length:var(--font-body)] font-medium">{title}</Popover.Title>)}
+            </Popover.Popup>
+          </Popover.Positioner></Popover.Portal>
+        </Popover.Root>}
+        {notificationCount > 0 && <Chip tone="danger" shape="count" className="pointer-events-none absolute -right-1 -top-1" data-testid="notification-count">{notificationCount > 99 ? '99+' : notificationCount}</Chip>}
+      </span>, element, key)
+    }
+    if (!key.startsWith(NOTIFICATION_LIST_SLOT_PREFIX) || !open || !active) return null
+    return createPortal(list(
+      <Button size="sm" variant="ghost" className="-ml-2 gap-1 font-medium text-[var(--fg)]" data-testid="notification-back"
+        aria-label={t('chatArea.backToList', { ns: 'messaging' })} title={t('chatArea.backToList', { ns: 'messaging' })} onClick={() => setSidebarNotificationsOpen(false)}>
+        <ChevronLeft className="size-4" />{t('shell.chats', { ns: 'main' })}
+      </Button>), element, key)
+  })}</>
 })
-
-function PendingTask({ task, onOpenTask }: { task: NeedsYouTask; onOpenTask: () => void }) {
-  const { t } = useTranslation()
-  const mobile = useMobileShell()
-  const read = useTimelineSession(task.phoneHost ? phoneTimelineClient : assistantTimelineClient(task.local), mobile ? 'mobile' : 'desktop', task.deviceId, task.session.conversationId, true)
-  const ready = read.phase === 'ready' && read.link === 'ok'
-  const previousInstalls = useRef<string[]>([])
-  const pending = useMemo(() => Object.values(read.timeline.settlements).filter(item => item.state === 'pending'), [read.timeline.settlements])
-  // The host's timeout and answers on another device withdraw the same permission sheet here.
-  useEffect(() => {
-    const installs = ready ? pending.filter(item => appInstallAskOf(item.origin)).map(item => item.itemId) : []
-    for (const id of previousInstalls.current) if (!installs.includes(id)) closeInShell(id)
-    previousInstalls.current = installs
-  }, [ready, pending])
-  useEffect(() => () => { for (const id of previousInstalls.current) closeInShell(id) }, [])
-  const source = (
-    <Button variant="ghost" size="sm" role="link" data-testid="needs-you-source-link" onClick={onOpenTask}
-      className="self-start max-w-full min-w-0 !gap-1 !px-0 !text-[length:var(--font-caption)] hover:!text-[var(--text-primary)] hover:underline">
-      <span className="truncate">{t('needsYou.sourceTask', { title: task.session.title })}</span>
-      <ArrowRight size={12} className="size-3 shrink-0" />
-    </Button>
-  )
-  return <section data-testid="needs-you-pending" className="gg-aw !bg-transparent gap-3">
-    {(!ready || pending.length === 0) && source}
-    {(read.error || read.actionError) && <p role="alert">{read.error || read.actionError}</p>}
-    {!ready && <p role="status">{t('needsYou.loading')}</p>}
-    {ready && pending.map((settlement, index) => <SettlementCard key={settlement.itemId} settlement={settlement} runtime={task.session.runtime} source={index === 0 ? source : undefined}
-      machine={task.local ? undefined : task.machine} busy={read.respondingItemId === settlement.itemId}
-      onRespond={input => { void read.respond(input).catch(() => undefined) }} />)}
-  </section>
-}

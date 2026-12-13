@@ -21,13 +21,6 @@ export function collectItems(turns: readonly TranscriptTurn[]): TranscriptItem[]
   return out;
 }
 
-export function textOf(items: readonly TranscriptItem[]): string {
-  return items
-    .filter((item) => item.kind === 'message' || item.kind === 'thinking')
-    .map((item) => (item as { text: string }).text)
-    .join('\n');
-}
-
 /** 一条**内容**记录（带 `event`）。边界条没有 event，靠这个类型把它挡在外面。 */
 export type ContentEntry = Extract<RecordEntry, { event: object }>;
 
@@ -57,9 +50,10 @@ export function recordProjection(entries: readonly RecordEntry[]) {
         : boundary.kind === 'turn_failed'
           ? { kind: 'error', reason: 'prompt_failed' }
           : { kind: 'done', reason: boundary.stopReason ?? 'end_turn' }, at);
-      return JSON.stringify(entry);
+      return JSON.stringify({ key: entry.key, at: entry.at, boundary });
     }
     const event = entry.event;
+    if (!event) return JSON.stringify({ key: entry.key, at: entry.at, committed: entry.committed });
     parser.pushEvent(event, at);
     return JSON.stringify({ key: entry.key, at: entry.at, event });
   });

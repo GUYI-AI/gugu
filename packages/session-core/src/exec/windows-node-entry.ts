@@ -67,7 +67,8 @@ function windowsNormalize(p: string): string {
 
 /** 壳里的 `%dp0%` / `%~dp0` = 壳自己所在目录(带尾分隔符)。 */
 function expandShimDirectory(template: string, shimPath: string): string {
-  return template.replace(/%~?dp0%?/gi, `${windowsDirname(shimPath)}\\`);
+  // `%~dp0`(cmd 的参数修饰,没有收尾的 `%`)或变量 `%dp0%`;❌ `%~?dp0%?` —— 会把 `%~dp0%FOO%` 里 FOO 的开头 `%` 吃掉。
+  return template.replace(/%~dp0|%dp0%/gi, `${windowsDirname(shimPath)}\\`);
 }
 
 /**
@@ -86,8 +87,8 @@ type ShimSets = { variables: Map<string, string>; pathPin?: string; nodePath?: s
 function readShimSets(text: string, shimPath: string): ShimSets | null {
   const sets: ShimSets = { variables: new Map() };
   for (const match of text.matchAll(SHIM_SET)) {
-    const key = (match[1] ?? match[3])!.toLowerCase();
-    const raw = expandShimDirectory((match[2] ?? match[4])!.trim(), shimPath);
+    const key = (match.at(1) ?? match[3]!).toLowerCase();
+    const raw = expandShimDirectory((match.at(2) ?? match[4]!).trim(), shimPath);
     if (key === 'pathext') continue;
     if (key === 'path') {
       const pin = /^([^%;]+);%PATH%$/i.exec(raw)?.[1];
@@ -108,6 +109,38 @@ function readShimSets(text: string, shimPath: string): ShimSets | null {
   return sets;
 }
 
+/**
+ * 壳在跑程序之前给它设的环境:绕过壳直接起程序时,要原样带上的那份(用户自己写的 `set CODEX_HOME=…` /
+ * `set "PATH=C:\\tools;%PATH%"` 再调 exe)。`dp0` / `_prog` / `PATHEXT` 只在壳里用,不算。
+ * 值里的 `%VAR%` 按 `base` 与前面已设的展开,键名沿用 `base` 里的写法(Windows 不分大小写,`Path` 与 `PATH`
+ * 不能并存)。展不开,或 SET 落在 IF / ELSE 里(不知道走哪支)⇒ null:这份壳认不全,调用方照旧起壳。
+ */
+export function readShimEnv(
+  text: string,
+  shimPath: string,
+  base: Readonly<Record<string, string | undefined>>
+): Record<string, string> | null {
+  const env: Record<string, string> = {};
+  const keyOf = (name: string): string | undefined =>
+    [...Object.keys(env), ...Object.keys(base)].find((key) => key.toLowerCase() === name.toLowerCase());
+  const conditional = /^\s*@?IF\b|\)\s*ELSE\b/im.test(text);
+  for (const match of text.matchAll(SHIM_SET)) {
+    const name = match.at(1) ?? match[3]!;
+    if (/^(?:dp0|_prog|pathext)$/i.test(name)) continue;
+    if (conditional) return null;
+    const expansion = { unresolved: false };
+    const value = expandShimDirectory((match.at(2) ?? match[4]!).trim(), shimPath).replace(/%([^%\r\n]+)%/g, (literal, variable: string) => {
+      const key = keyOf(variable);
+      const known = key === undefined ? undefined : env[key] ?? base[key];
+      if (known === undefined) expansion.unresolved = true;
+      return known ?? literal;
+    });
+    if (expansion.unresolved) return null;
+    env[keyOf(name) ?? name] = value;
+  }
+  return env;
+}
+
 function resolveShimNode(token: string, variables: Map<string, string>, shimPath: string): string {
   const variable = /^%([^%]+)%$/.exec(token);
   const value = variable ? variables.get(variable[1]!.toLowerCase()) : token;
@@ -123,22 +156,12 @@ function parseWindowsNodeScriptLaunch(
   variables: Map<string, string>
 ): Omit<WindowsNodeScriptLaunch, 'env'> | null {
   const direct = CMD_SHIM_NODE_SCRIPT.exec(text);
-  if (direct) {
-    const nodeMatch = /(?:"([^"\r\n]*\\node(?:\.exe)?)"|\b(node(?:\.exe)?))\s+"/.exec(direct[0]);
-    const node = nodeMatch?.[1] ?? nodeMatch?.[2];
-    if (!node) return null;
-    return {
-      node: resolveShimNode(node, variables, shimPath),
-      entry: windowsNormalize(expandShimDirectory(direct[1]!, shimPath)),
-    };
-  }
-
-  const variable = CMD_SHIM_VARIABLE_SCRIPT.exec(text);
-  if (!variable) return null;
-  return {
-    node: resolveShimNode(variable[1]!, variables, shimPath),
-    entry: windowsNormalize(expandShimDirectory(variable[2]!, shimPath)),
-  };
+  const directNode = direct && /(?:"([^"\r\n]*\\node(?:\.exe)?)"|\b(node(?:\.exe)?))\s+"/.exec(direct[0]);
+  const variable = direct ? null : CMD_SHIM_VARIABLE_SCRIPT.exec(text);
+  const node = directNode?.at(1) ?? directNode?.at(2) ?? variable?.at(1);
+  const entry = direct?.at(1) ?? variable?.at(2);
+  return node && entry ? { node: resolveShimNode(node, variables, shimPath),
+    entry: windowsNormalize(expandShimDirectory(entry, shimPath)) } : null;
 }
 
 /**
@@ -200,6 +223,15 @@ export function resolveWindowsNodeScriptEntry(
   return resolveWindowsNodeScriptLaunch(command, options)?.entry ?? null;
 }
 
+function nodeInterpreter(script: Pick<WindowsNodeScriptLaunch, 'node'>, exists: WindowsShimReader['exists'], pathPin?: string): string {
+  // 壳自己用 `IF EXIST "%dp0%\node.exe"` 在同目录 node.exe 和 PATH 上的 `node` 之间选:官方安装包装的 Node,
+  // `%AppData%\npm` 旁边没有 node.exe ⇒ 照壳的 ELSE 走 PATH,❌ 交出一条不存在的解释器路径。
+  const node = /\\/.test(script.node) && !exists(script.node) ? 'node' : script.node;
+  // 走 PATH 时,前一跳的咕咕启动器已经把咕咕那份 node 的目录钉在 PATH 最前:cmd 找到的就是那一份。
+  const pinned = pathPin && /^node(?:\.exe)?$/i.test(node) ? `${pathPin}\\node.exe` : undefined;
+  return pinned && exists(pinned) ? pinned : node;
+}
+
 export function resolveWindowsNodeScriptLaunch(
   command: string,
   options: { platform: string; reader: WindowsShimReader }
@@ -225,12 +257,7 @@ export function resolveWindowsNodeScriptLaunch(
     if (sets.nodePath) env.NODE_PATH = sets.nodePath;
     const script = parseWindowsNodeScriptLaunch(current, text, sets.variables);
     if (script && exists(script.entry)) {
-      // 壳自己用 `IF EXIST "%dp0%\node.exe"` 在同目录 node.exe 和 PATH 上的 `node` 之间选:官方安装包装的 Node,
-      // `%AppData%\npm` 旁边没有 node.exe ⇒ 照壳的 ELSE 走 PATH,❌ 交出一条不存在的解释器路径。
-      const node = /\\/.test(script.node) && !exists(script.node) ? 'node' : script.node;
-      // 走 PATH 时,前一跳的咕咕启动器已经把咕咕那份 node 的目录钉在 PATH 最前:cmd 找到的就是那一份。
-      const pinned = pathPin && /^node(?:\.exe)?$/i.test(node) ? `${pathPin}\\node.exe` : undefined;
-      return { node: pinned && exists(pinned) ? pinned : node, entry: script.entry, env };
+      return { node: nodeInterpreter(script, exists, pathPin), entry: script.entry, env };
     }
     const forward = script ? null : CMD_SHIM_FORWARD_TO_SHIM.exec(text);
     const next = forward?.[1];

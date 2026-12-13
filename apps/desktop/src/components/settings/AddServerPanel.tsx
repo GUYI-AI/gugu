@@ -1,4 +1,5 @@
 import { REMOTE_TUNNEL_OPEN } from '@gugu/core/cloud/remoteTunnel'
+import { replica, useReplica } from '../../lib/replica'
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -8,11 +9,9 @@ import {
   type ServerSshInstallStartResponse,
   type ServerSshInstallState,
   type SshConfigHost,
-} from '../../lib/serverSshInstall'
+} from '../../../shared/server-ssh-install'
 import { canOpenNewSessionOnDevice, openNewSessionOnDevice } from '../../lib/sessionpageNewSessionBridge'
 import { useDevicesStore } from '../../store/devicesContext'
-import { cachedDevicesAccount } from '../../store/devicesCache'
-import { reportAssistantAppChange } from '../assistant/assistant-app-client'
 import { Button } from '../ui/Button'
 import { Field } from '../ui/Field'
 import {
@@ -21,11 +20,13 @@ import {
   menuSurfaceClassName,
 } from '../ui/Menu'
 import { Popover } from '../ui/Popover'
+import { Unknown } from '../ui/Unknown'
 import { cn } from '../../lib/cn'
 import { InstallProgress, type InstallLanding } from './addServer/InstallProgress'
 import { OneLineInstall } from './addServer/OneLineInstall'
 import { filterSshConfigHosts, landedDevice } from './addServer/addServerFormat'
 import { desktopIpc } from '../../platform/desktopIpc'
+import { isImeComposing } from '@/lib/ime'
 
 // #6264 设置 → 设备 → 添加一台机器:在设备列表顶上就地展开的一块,❌ 再叠一层弹窗。
 // 两种装法是两个动作(照 VS Code 把 Remote - SSH 与 Remote - Tunnels 分开),「添加一台机器」的菜单里先挑一种,
@@ -48,6 +49,17 @@ type InputProblem = { key: 'invalidTarget' | 'unsupportedOption' | 'targetHasCom
 
 /** 两种装法:远程 SSH / 远程隧道。 */
 export type AddServerMethod = 'ssh' | 'tunnel'
+
+/** The hosts of this desktop's SSH config, offered while typing where to install (a suggestion list: none read = none offered). */
+const sshConfigHosts = replica({
+  name: 'sshConfigHosts',
+  scope: 'device',
+  read: async () => {
+    const value: unknown = await desktopIpc()!.invoke(SERVER_SSH_INSTALL_CHANNELS.listHosts)
+    return Array.isArray(value) ? (value as SshConfigHost[]) : []
+  },
+  persist: { maxBytes: 2048, maxEntries: 1 },
+})
 
 /** 添加完成:哪台机器,以及要不要给它起名(只在从 ~/.ssh/config 挑了别名、且是这次新出现的机器时才有)。 */
 export type AddedServer = { deviceId: string | null; name: string | null }
@@ -75,7 +87,8 @@ export function AddServerPanel({
   const { t } = useTranslation('settings')
   const { devices } = useDevicesStore()
   const [target, setTarget] = useState(relogin?.address ?? '')
-  const [hosts, setHosts] = useState<SshConfigHost[]>([])
+  const hostsReading = useReplica(sshConfigHosts, desktopIpc() ? [] : null)
+  const hosts = hostsReading.state === 'value' ? hostsReading.value : null
   const [runId, setRunId] = useState<string | null>(null)
   const [states, setStates] = useState<Record<string, ServerSshInstallState>>({})
   const [inputProblem, setInputProblem] = useState<InputProblem | null>(null)
@@ -83,7 +96,6 @@ export function AddServerPanel({
   /** 这次要给新机器起的名字(从配置里挑的别名);填的是地址就不起,照默认的「Linux 1」这类名字。 */
   const nameRef = useRef<string | null>(null)
   const finishedRef = useRef(false)
-  const ownerRef = useRef(cachedDevicesAccount())
   // 展开时已有的机器:装好的那台不在其中 = 这次新加的(给它起别名);在其中 = 重新接上的老机器(名字不动)。
   const knownDeviceIds = useRef<Set<string> | null>(null)
   if (knownDeviceIds.current === null) knownDeviceIds.current = new Set(devices.map((d) => d.device_id))
@@ -102,13 +114,9 @@ export function AddServerPanel({
   useEffect(() => {
     const electron = desktopIpc()
     if (!electron) return
-    void electron.invoke(SERVER_SSH_INSTALL_CHANNELS.listHosts).then(
-      (value) => setHosts(Array.isArray(value) ? (value as SshConfigHost[]) : []),
-      () => setHosts([]),
-    )
     // 状态可能先于 start 的返回值到达:按 runId 全收着,展示时再按当前这次取。
     return electron.eventOn(SERVER_SSH_INSTALL_CHANNELS.state, (value) => {
-      const state = value as ServerSshInstallState
+      const state = value as ServerSshInstallState | null | undefined
       if (state?.runId) setStates((prev) => ({ ...prev, [state.runId]: state }))
     })
   }, [])
@@ -140,8 +148,6 @@ export function AddServerPanel({
     runIdRef.current = null
     const deviceId = result.deviceId ?? landed?.device_id ?? null
     const fresh = Boolean(deviceId && !knownDeviceIds.current?.has(deviceId))
-    if (deviceId) void reportAssistantAppChange(null, undefined, { resource: 'devices', operation: fresh ? 'created' : 'saved',
-      id: deviceId, deviceId, after: { name: landed?.label ?? result.hostname } }, ownerRef.current)
     onAdded({ deviceId, name: fresh ? nameRef.current : null })
   }, [result, landed, onAdded])
 
@@ -159,7 +165,7 @@ export function AddServerPanel({
     setInputProblem(null)
     finishedRef.current = false
     const alias = value.trim()
-    nameRef.current = !remembered && hosts.some((host) => host.alias === alias) ? alias : null
+    nameRef.current = !remembered && hosts !== null && hosts.some((host) => host.alias === alias) ? alias : null
     const request: ServerSshInstallStartRequest = remembered ? { deviceId: remembered } : { target: value }
     const response = (await electron.invoke(SERVER_SSH_INSTALL_CHANNELS.start, request)) as ServerSshInstallStartResponse
     if ('error' in response) {
@@ -205,13 +211,14 @@ export function AddServerPanel({
     setRunId(null)
   }, [])
 
-  const problemText = inputProblem
+  const canSwitchToTunnel = (): boolean => REMOTE_TUNNEL_OPEN
+  const problemText = () => inputProblem
     ? inputProblem.key === 'unsupportedOption'
       ? t('devices.addServer.unsupportedOption', { option: inputProblem.option ?? '' })
       : t(`devices.addServer.${inputProblem.key}`)
     : null
 
-  return (
+  const panel = () => (
     <div
       ref={regionRef}
       tabIndex={-1}
@@ -232,10 +239,7 @@ export function AddServerPanel({
       </div>
       {method === 'tunnel' ? (
         <OneLineInstall
-          onAdded={(deviceId) => {
-            if (deviceId) void reportAssistantAppChange(null, undefined, { resource: 'devices', operation: 'created', id: deviceId, deviceId }, ownerRef.current)
-            onAdded({ deviceId, name: null })
-          }}
+          onAdded={(deviceId) => onAdded({ deviceId, name: null })}
           onUpgrade={onUpgrade}
           onRemoveMachine={onClose}
         />
@@ -254,7 +258,7 @@ export function AddServerPanel({
             finish()
             if (deviceId) openNewSessionOnDevice(deviceId)
           }}
-          onSwitchToTunnel={REMOTE_TUNNEL_OPEN ? () => { backToInput(); onMethodChange('tunnel') } : undefined}
+          onSwitchToTunnel={canSwitchToTunnel() ? () => { backToInput(); onMethodChange('tunnel') } : undefined}
           onUpgrade={onUpgrade}
           onRemoveMachine={onClose}
         />
@@ -262,7 +266,7 @@ export function AddServerPanel({
         <SshTargetForm
           target={target}
           hosts={hosts}
-          problem={problemText}
+          problem={problemText()}
           onTargetChange={(value) => { setTarget(value); setInputProblem(null) }}
           onSubmit={(value) => { setTarget(value); void start(value) }}
           onClose={onClose}
@@ -270,6 +274,7 @@ export function AddServerPanel({
       )}
     </div>
   )
+  return panel()
 }
 
 /** 装好之后等多久还没上线,就改口说「还没上线,可以先关掉;一直不出现怎么查」。 */
@@ -279,7 +284,6 @@ export const LANDING_SLOW_MS = 30_000
 function hostAddress(host: SshConfigHost): string {
   return [host.user ? `${host.user}@` : '', host.hostname ?? '', host.port ? `:${host.port}` : ''].join('')
 }
-
 
 /**
  * 一个输入框 + 打字时出现的配置主机建议(照 VS Code Remote-SSH 的 quick pick):
@@ -297,7 +301,8 @@ function SshTargetForm({
   onClose,
 }: {
   target: string
-  hosts: readonly SshConfigHost[]
+  /** null: not read yet — the open list says so with a placeholder row, ❌ an empty list. */
+  hosts: readonly SshConfigHost[] | null
   problem: string | null
   onTargetChange: (value: string) => void
   onSubmit: (value: string) => void
@@ -307,28 +312,27 @@ function SshTargetForm({
   const listId = useId()
   const [open, setOpen] = useState(false)
   const [highlight, setHighlight] = useState(-1)
-  const suggestions = useMemo(() => (open ? filterSshConfigHosts(hosts, target) : []), [open, hosts, target])
-  const showList = suggestions.length > 0
+  const suggestions = useMemo(() => (open && hosts !== null ? filterSshConfigHosts(hosts, target) : []), [open, hosts, target])
+  const reading = open && hosts === null
+  const showList = suggestions.length > 0 || reading
   const listRef = useRef<HTMLUListElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     if (highlight < 0) return
-    listRef.current?.querySelector<HTMLElement>(`[data-index="${highlight}"]`)?.scrollIntoView?.({ block: 'nearest' })
+    listRef.current?.querySelector<HTMLElement>(`[data-index="${highlight}"]`)?.scrollIntoView({ block: 'nearest' })
   }, [highlight])
 
-  const pick = (host: SshConfigHost) => {
-    setOpen(false)
-    setHighlight(-1)
-    onSubmit(host.alias)
-  }
+  const closeSuggestions = () => { setOpen(false); setHighlight(-1) }
+  const pick = (host: SshConfigHost) => { closeSuggestions(); onSubmit(host.alias) }
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (isImeComposing(event)) return
     if (event.key === 'ArrowDown') {
       event.preventDefault()
       if (!open) { setOpen(true); setHighlight(0); return }
       if (suggestions.length) setHighlight((h) => (h + 1) % suggestions.length)
-    } else if (event.key === 'ArrowUp' && showList) {
+    } else if (event.key === 'ArrowUp' && suggestions.length > 0) {
       event.preventDefault()
       setHighlight((h) => (h <= 0 ? suggestions.length - 1 : h - 1))
     } else if (event.key === 'Enter' && showList && highlight >= 0 && suggestions[highlight]) {
@@ -338,7 +342,7 @@ function SshTargetForm({
       // 只收起自己这一层,❌ 连设置窗口一起关掉。
       event.preventDefault()
       event.stopPropagation()
-      if (showList) { setOpen(false); setHighlight(-1) } else onClose()
+      if (showList) closeSuggestions(); else onClose()
     }
   }
 
@@ -374,10 +378,10 @@ function SshTargetForm({
               setHighlight(0)
             }}
             onKeyDown={onKeyDown}
-            onBlur={() => { setOpen(false); setHighlight(-1) }}
+            onBlur={closeSuggestions}
             data-testid="add-server-target"
           />
-          <Popover.Root open={showList} modal={false} onOpenChange={(next) => { if (!next) { setOpen(false); setHighlight(-1) } }}>
+          <Popover.Root open={showList} modal={false} onOpenChange={(next) => { if (!next) closeSuggestions() }}>
             <Popover.Portal>
               <Popover.Positioner
                 anchor={inputRef}
@@ -405,6 +409,7 @@ function SshTargetForm({
                     // 最多露 5 行,再多就在浮层里滚:5 × 行高(菜单行 min-h-9 = 36px)+ 上下内边距(p-1 = 4px)= 188px。
                     className="m-0 max-h-[188px] list-none overflow-y-auto p-1"
                   >
+                    {reading && <li role="option" aria-selected={false} aria-disabled data-testid="add-server-suggestions-unknown"><Unknown className="m-2 w-40" /></li>}
                     {suggestions.map((host, index) => {
                       const address = hostAddress(host)
                       return (

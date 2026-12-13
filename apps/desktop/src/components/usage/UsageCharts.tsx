@@ -1,6 +1,14 @@
+import { useMemo } from 'react'
+import { addCreditAmounts, compareCreditAmounts, type CreditAmount } from '@gugu/core/billing/creditAmount'
+import { creditChartScale } from '../../lib/usage/creditChartScale'
 import { tokenColor, useChartTheme } from './useChartTheme'
 import { VChart } from '@visactor/react-vchart'
 import type { ChartPoint, ModelTotal } from '../../lib/usage/charts'
+import type { CacheHitPoint, CacheHitSeries } from '../../lib/usage/cacheHitRate'
+import { engineLabel } from '../../lib/usage/engineLabel'
+import { parseDay } from '../../lib/usage/derive'
+import { formatDate } from '@/i18n'
+import { cachePercent } from './format'
 
 // 用量页的 VChart 图。这个模块整体懒加载 ——
 // VChart 有几百 KB,只有打开用量页才需要。
@@ -14,43 +22,59 @@ const colorScale = (domain: string[]) => ({ type: 'ordinal', domain, range: seri
 const OPTIONS = { mode: 'desktop-browser' as const }
 const BASE = { background: 'transparent', padding: { top: 12, right: 12, bottom: 4, left: 4 } }
 
-type TooltipItem = { key: string; value: string | number; datum?: { value?: number } }
+type TooltipItem = { key: string; value: string | number; datum?: { value?: number; amount?: CreditAmount } }
 
 /** 维度浮窗:按量降序,首行「总计」,只列前 15 个,剩下的并成「其他」。 */
-function dimensionContent(format: (n: number) => string, totalLabel: string, otherLabel: string) {
+function dimensionContent(format: (amount: CreditAmount) => string, totalLabel: string, otherLabel: string) {
   return (items: TooltipItem[]) => {
-    const rows = items
-      .map((item) => ({ item, value: Number(item.datum?.value ?? 0) }))
-      .filter((r) => r.value > 0)
-      .sort((a, b) => b.value - a.value)
-    const total = rows.reduce((sum, r) => sum + r.value, 0)
-    const head = rows.slice(0, 15).map((r) => ({ ...r.item, value: format(r.value) }))
-    const rest = rows.slice(15).reduce((sum, r) => sum + r.value, 0)
-    const first = items[0]
+    const rows = items.flatMap((item) => item.datum?.amount === undefined ? [] : [{ item, amount: item.datum.amount }])
+      .filter((row) => compareCreditAmounts(row.amount, 0) > 0)
+      .sort((a, b) => -compareCreditAmounts(a.amount, b.amount))
+    const total = rows.reduce<CreditAmount>((sum, row) => addCreditAmounts(sum, row.amount), 0)
+    const head = rows.slice(0, 15).map((row) => ({ ...row.item, value: format(row.amount) }))
+    const rest = rows.slice(15).reduce<CreditAmount>((sum, row) => addCreditAmounts(sum, row.amount), 0)
+    const first = rows[0]?.item
     return [
       ...(first ? [{ ...first, key: totalLabel, value: format(total), hasShape: false }] : []),
       ...head,
-      ...(rest > 0 && first ? [{ ...first, key: otherLabel, value: format(rest), hasShape: false }] : []),
+      ...(compareCreditAmounts(rest, 0) > 0 && first ? [{ ...first, key: otherLabel, value: format(rest), hasShape: false }] : []),
     ]
   }
 }
 
-export function StackedChart({ mode, points, domain, format, totalLabel, otherLabel }: {
-  mode: 'bar' | 'area'; points: ChartPoint[]; domain: string[]; format: (n: number) => string; totalLabel: string; otherLabel: string
-}) {
+type StackedProps<A extends CreditAmount> = {
+  mode: 'bar' | 'area'; points: ChartPoint<A>[]; domain: string[]; format: (amount: A) => string; totalLabel: string; otherLabel: string
+}
+
+export function StackedChart(props: StackedProps<number>) {
+  return <StackedChartImpl {...props} format={(value) => {
+    if (typeof value !== 'number') throw new TypeError('Expected a numeric chart count')
+    return props.format(value)
+  }} />
+}
+
+export function CreditStackedChart(props: StackedProps<CreditAmount>) {
+  return <StackedChartImpl {...props} />
+}
+
+function StackedChartImpl({ mode, points, domain, format, totalLabel, otherLabel }: StackedProps<CreditAmount>) {
   const theme = useChartTheme()
+  const { scale, values } = useMemo(() => {
+    const scale = creditChartScale(points.map((point) => point.value))
+    return { scale, values: points.map((point) => ({ ...point, amount: point.value, value: scale.coordinate(point.value) })) }
+  }, [points])
   const common = {
     ...BASE,
-    data: [{ id: 'series', values: points }],
+    data: [{ id: 'series', values }],
     xField: 'time',
     yField: 'value',
     seriesField: 'model',
     stack: true,
     color: colorScale(domain),
     legends: { visible: true, selectMode: 'single' as const, orient: 'bottom' as const },
-    axes: [{ orient: 'left', label: { formatMethod: (v: number | string) => format(Number(v)) } }, { orient: 'bottom', type: 'band' }],
+    axes: [{ orient: 'left', label: { formatMethod: (v: number | string) => scale.formatCoordinate(v, format) } }, { orient: 'bottom', type: 'band' }],
     tooltip: {
-      mark: { content: [{ key: (d: ChartPoint) => d.model, value: (d: ChartPoint) => format(d.value) }] },
+      mark: { content: [{ key: (d: { model: string }) => d.model, value: (d: { amount: CreditAmount }) => format(d.amount) }] },
       dimension: { updateContent: dimensionContent(format, totalLabel, otherLabel) },
     },
   }
@@ -116,6 +140,52 @@ export function HourChart({ hours, seriesLabel, format }: { hours: number[]; ser
     legends: { visible: false },
     bar: { state: { hover: { stroke: tokenColor('--fg'), lineWidth: 1 } } },
     tooltip: { mark: { content: [{ key: () => seriesLabel, value: (d: { value: number }) => format(d.value) }] } },
+    theme,
+  }
+  return <VChart spec={spec as never} options={OPTIONS} />
+}
+
+/** The daily cache ratio is neither stacked nor interpolated across missing input. */
+export function CacheHitChart({ series: data }: { series: CacheHitSeries }) {
+  const theme = useChartTheme()
+  const values = data.points.map((point) => ({ ...point, engine: engineLabel(point.engine) }))
+  const domain = data.domain.map(engineLabel)
+  const colors = data.domain.map((engine) => tokenColor(engine === 'claude' ? '--usage-series-1' : '--muted-fg'))
+  const format = (value: number | null) => cachePercent(value === null ? null : value / 100)
+  const dateLabel = (day: string) => formatDate(parseDay(day), { month: 'short', day: 'numeric' })
+  const byDay = new Map<string, Map<string, CacheHitPoint>>()
+  for (const point of values) {
+    const day = byDay.get(point.time) ?? new Map<string, CacheHitPoint>()
+    day.set(point.engine, point)
+    byDay.set(point.time, day)
+  }
+  const content = [{ key: (d: CacheHitPoint) => d.engine, value: (d: CacheHitPoint) => format(d.value) }]
+  const spec = {
+    ...BASE, type: 'line', data: [{ id: 'cache-hit', values }],
+    xField: 'time', yField: 'value', seriesField: 'engine', stack: false, invalidType: 'break',
+    color: { type: 'ordinal', domain, range: colors },
+    line: { style: { lineWidth: 2, curveType: 'linear' } },
+    point: { style: { size: 4, fillOpacity: 0 }, state: { dimension_hover: { fillOpacity: 1, size: 7 } } },
+    legends: { visible: true, orient: 'bottom' },
+    axes: [
+      { orient: 'left', min: 0, max: 100, nice: false, tickCount: 5, label: { formatMethod: (v: number | string) => `${v}%` } },
+      { orient: 'bottom', type: 'band', label: { autoHide: true, formatMethod: dateLabel } },
+    ],
+    crosshair: { xField: { visible: true, line: { type: 'line' } } },
+    tooltip: {
+      mark: { title: { value: (d: CacheHitPoint) => dateLabel(d.time) }, content },
+      dimension: {
+        title: { value: (d: CacheHitPoint) => dateLabel(d.time) }, content,
+        updateContent: (items: { datum?: CacheHitPoint }[]) => {
+          const time = items.find((item) => item.datum?.time)?.datum?.time
+          if (!time) return []
+          return domain.map((engine, index) => ({
+            key: engine, value: format(byDay.get(time)?.get(engine)?.value ?? null),
+            hasShape: true, shapeType: 'circle', shapeFill: colors[index],
+          }))
+        },
+      },
+    },
     theme,
   }
   return <VChart spec={spec as never} options={OPTIONS} />

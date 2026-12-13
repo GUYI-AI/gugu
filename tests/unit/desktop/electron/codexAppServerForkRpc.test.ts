@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import {
   CodexAppServerSession,
@@ -6,8 +8,6 @@ import {
   CodexTurnStartTracker,
   codexTurnCompletionStatus,
   codexTurnLifecycle,
-  codexForkStartedEvent,
-  codexForkRewritesHistory,
   openCodexThread,
   CODEX_INITIALIZE_PARAMS,
 } from '../../../../apps/desktop/electron/sessionpage/codex-app-server-delivery'
@@ -334,113 +334,6 @@ describe('Codex turn start tracking', () => {
   })
 })
 describe('Codex app-server thread creation', () => {
-  it('recognizes a user fork but excludes subagent lineage', () => {
-    expect(codexForkStartedEvent({
-      method: 'thread/started',
-      params: {
-        thread: {
-          id: 'child-thread',
-          forkedFromId: 'parent-thread',
-          parentThreadId: null,
-        },
-      },
-    })).toEqual({
-      threadId: 'child-thread',
-      forkedFromId: 'parent-thread',
-      parentThreadId: null,
-    })
-    expect(codexForkStartedEvent({
-      method: 'thread/started',
-      params: {
-        thread: {
-          id: 'subagent-thread',
-          forkedFromId: 'parent-thread',
-          parentThreadId: 'parent-thread',
-        },
-      },
-    })).toEqual({
-      threadId: 'subagent-thread',
-      forkedFromId: 'parent-thread',
-      parentThreadId: 'parent-thread',
-    })
-  })
-
-  it('distinguishes a truncated or rewritten rewind from an explicit full-history fork', () => {
-    const parent = { thread: { turns: [{ id: 'turn-1' }, { id: 'turn-2' }] } }
-    expect(codexForkRewritesHistory(parent, {
-      thread: { turns: [{ id: 'turn-1' }] },
-    })).toBe(true)
-    expect(codexForkRewritesHistory(parent, {
-      thread: { turns: [{ id: 'turn-1' }, { id: 'turn-new' }] },
-    })).toBe(true)
-    expect(codexForkRewritesHistory(parent, {
-      thread: { turns: [{ id: 'turn-1' }, { id: 'turn-2' }] },
-    })).toBe(false)
-  })
-
-  it('adopts a rewritten TUI thread and persists the new provider id', async () => {
-    const onThreadIdChanged = vi.fn(async () => undefined)
-    const session = new CodexAppServerSession('rewind-session', '/unused-codex', undefined, {
-      sessionId: 'conversation-1',
-      onThreadIdChanged,
-    })
-    const rpc = vi.fn(async (_method: string, params: { threadId: string }) => ({
-      thread: {
-        id: params.threadId,
-        turns: params.threadId === 'parent-thread'
-          ? [{ id: 'turn-1' }, { id: 'turn-2' }]
-          : [{ id: 'turn-1' }],
-      },
-    }))
-    const internals = session as unknown as {
-      client: { rpc: typeof rpc }
-      threadId: string | null
-      reconcileThreadFork: (childThreadId: string, parentThreadId: string) => Promise<void>
-    }
-    internals.client = { rpc }
-    internals.threadId = 'parent-thread'
-
-    await internals.reconcileThreadFork('child-thread', 'parent-thread')
-
-    expect(session.threadId).toBe('child-thread')
-    expect(onThreadIdChanged).toHaveBeenCalledWith('child-thread')
-    expect(rpc).toHaveBeenNthCalledWith(1, 'thread/read', {
-      threadId: 'parent-thread',
-      includeTurns: true,
-    })
-    expect(rpc).toHaveBeenNthCalledWith(2, 'thread/read', {
-      threadId: 'child-thread',
-      includeTurns: true,
-    })
-  })
-
-  it('leaves a full-history explicit fork for rollout capture', async () => {
-    const onThreadIdChanged = vi.fn(async () => undefined)
-    const session = new CodexAppServerSession('explicit-fork-session', '/unused-codex', undefined, {
-      sessionId: 'conversation-2',
-      onThreadIdChanged,
-    })
-    const internals = session as unknown as {
-      client: { rpc: (method: string, params: unknown) => Promise<unknown> }
-      threadId: string | null
-      reconcileThreadFork: (childThreadId: string, parentThreadId: string) => Promise<void>
-    }
-    internals.client = {
-      rpc: async (_method, params) => ({
-        thread: {
-          id: (params as { threadId: string }).threadId,
-          turns: [{ id: 'turn-1' }, { id: 'turn-2' }],
-        },
-      }),
-    }
-    internals.threadId = 'parent-thread'
-
-    await internals.reconcileThreadFork('child-thread', 'parent-thread')
-
-    expect(session.threadId).toBe('parent-thread')
-    expect(onThreadIdChanged).not.toHaveBeenCalled()
-  })
-
   it('uses thread/fork with the provider session id for a forked conversation', async () => {
     const rpc = vi.fn(async (_method: string, _params: unknown) => ({ thread: { id: 'child-thread' } }))
     await expect(
@@ -528,6 +421,66 @@ describe.each(['start', 'resume', 'fork'] as const)('Codex thread/%s permissions
   })
 })
 describe('Codex app-server turn lifecycle', () => {
+  it.each(['start', 'resume', 'fork'])('#2075 reports the native %s record path for a cold reader', async operation => {
+    const onThreadRecord = vi.fn()
+    const path = join(tmpdir(), 'rollout-2026-12-03T00-00-00-native-thread.jsonl')
+    const rpc = vi.fn().mockResolvedValue({ thread: { id: 'native-thread', path } })
+    await openCodexThread({ rpc }, '/workspace/task', operation === 'fork' ? 'parent' : undefined,
+      operation === 'resume' ? 'native-thread' : undefined, undefined, undefined, undefined, undefined, onThreadRecord)
+    expect(onThreadRecord).toHaveBeenCalledExactlyOnceWith({ providerSessionId: 'native-thread', path })
+  })
+
+  it.each([false, true])('#2075 records the path when attaching to a TUI-owned thread (new: %s)', async materialize => {
+    const onThreadRecord = vi.fn()
+    const path = join(tmpdir(), 'rollout-2026-12-03T00-00-00-t.jsonl')
+    const session = new CodexAppServerSession('agent-record', '/unused/codex', undefined, { onThreadRecord })
+    const internals = session as unknown as {
+      client: unknown
+      attachToAdoptedThread(id: string, options: { materialize: boolean }): Promise<void>
+    }
+    internals.client = { rpc: vi.fn(async (method: string) => ({ thread: { id: 't', path, ...(method === 'thread/read' ? { model: 'actual-model' } : {}) } })) }
+    await internals.attachToAdoptedThread('t', { materialize })
+    expect(onThreadRecord).toHaveBeenCalledExactlyOnceWith({ providerSessionId: 't', path })
+  })
+
+  it.each(['start', 'resume', 'fork'])('#2038 records the native %s model, including an omitted startup model', async operation => {
+    const onThreadModel = vi.fn()
+    const rpc = vi.fn().mockResolvedValue({ thread: { id: 't' }, model: 'actual-model', modelProvider: 'openai' })
+    await openCodexThread({ rpc }, '/workspace/task', operation === 'fork' ? 'parent' : undefined,
+      operation === 'resume' ? 'existing' : undefined, undefined, undefined, undefined, onThreadModel)
+    expect(onThreadModel).toHaveBeenCalledWith({ model: 'actual-model', modelProvider: 'openai' })
+    expect(rpc.mock.calls[0][1]).not.toHaveProperty('model')
+  })
+
+  it('#2038 observes native model changes only for the bound thread', () => {
+    const onThreadModel = vi.fn()
+    const session = new CodexAppServerSession('agent-model', '/unused/codex', undefined, { onThreadModel })
+    let notify!: (message: unknown) => void
+    const internals = session as unknown as { threadId: string; subscribeEvents(client: unknown): void }
+    internals.threadId = 'thread-model'
+    internals.subscribeEvents({ onEvent: (handler: typeof notify) => { notify = handler } })
+    const settings = { model: 'gpt-6.2-astra', modelProvider: 'openai' }
+    notify({ method: 'thread/settings/updated', params: { threadId: 'other', threadSettings: settings } })
+    notify({ method: 'thread/settings/updated', params: { threadId: 'thread-model', threadSettings: { model: null } } })
+    expect(onThreadModel).not.toHaveBeenCalled()
+    notify({ method: 'thread/settings/updated', params: { threadId: 'thread-model', threadSettings: settings } })
+    expect(onThreadModel).toHaveBeenCalledExactlyOnceWith(settings)
+  })
+
+  it.each([false, true])('#2038 records the model when attaching to a TUI-owned thread (new: %s)', async materialize => {
+    const onThreadModel = vi.fn()
+    const session = new CodexAppServerSession('agent-model', '/unused/codex', undefined, { onThreadModel })
+    const internals = session as unknown as {
+      client: unknown
+      attachToAdoptedThread(id: string, options: { materialize: boolean }): Promise<void>
+    }
+    internals.client = { rpc: vi.fn(async (method: string) => method === 'thread/resume'
+      ? { thread: { id: 't' }, model: 'actual-model', modelProvider: 'openai' }
+      : { thread: { model: 'actual-model' } }) }
+    await internals.attachToAdoptedThread('t', { materialize })
+    expect(onThreadModel).toHaveBeenCalledExactlyOnceWith({ model: 'actual-model', modelProvider: 'openai' })
+  })
+
   it('preserves the upstream failure message on the live completion path', async () => {
     const session = new CodexAppServerSession('agent-capacity', '/unused/codex')
     let notify!: (message: unknown) => void

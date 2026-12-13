@@ -13,14 +13,15 @@ import {
 import {
   subscribeAuthenticatedElectronRealtimeChannel,
   type ElectronManagedRealtimeChannel,
+  type ElectronRealtimeSocket,
 } from './realtime-channel'
 
 /** 窗口那一个 link manager 里,主进程要用的那几样(ssh-link-ipc.ts 的返回值)。 */
 export type SharedSshLinks = {
-  open(deviceId: string): Promise<{ ok: true } | { ok: false; reason: string; detail: string }>
+  open(deviceId: string): Promise<{ ok: true } | { ok: false; reason: string; detail: string; controlOnly?: true }>
   send(deviceId: string, message: unknown): boolean
-  /** 这台机器的连接上收到的、断了的,也告诉这一位;返回取消。 */
-  tap(deviceId: string, handlers: { onMessage(message: unknown): void; onClosed(reason: string): void }): () => void
+  /** 这台机器的连接上收到的、断了的,也告诉这一位;返回取消。`onData`: a stream's raw pieces (`file.stream`). */
+  tap(deviceId: string, handlers: { onMessage(message: unknown): void; onClosed(reason: string): void; onData?(piece: { stream: string; offset: number; bytes: Buffer }): void }): () => void
 }
 
 /**
@@ -30,13 +31,13 @@ export async function openSshDeviceRpcPipe(links: SharedSshLinks, deviceId: stri
   const pipe = attachSshDeviceRpcPipe(links, deviceId, handlers)
   try {
     const opened = await links.open(deviceId)
-    if (!opened.ok) throw new DeviceRpcChannelError(`ssh link: ${opened.reason} (${opened.detail})`, opened.reason)
+    if (!opened.ok && !opened.controlOnly) throw new DeviceRpcChannelError(`ssh link: ${opened.reason} (${opened.detail})`, opened.reason)
     return pipe
   } catch (error) { pipe.close(); throw error }
 }
 
 /** File reads may only borrow a link that is already held; this never opens a connection. */
-export function attachSshDeviceRpcPipe(links: Pick<SharedSshLinks, 'tap' | 'send'>, deviceId: string, handlers: DeviceRpcPipeHandlers): DeviceRpcPipe {
+function attachSshDeviceRpcPipe(links: Pick<SharedSshLinks, 'tap' | 'send'>, deviceId: string, handlers: DeviceRpcPipeHandlers): DeviceRpcPipe {
   const untap = links.tap(deviceId, {
     onMessage: (message) => handlers.onMessage(message),
     onClosed: (reason) => handlers.onClosed(new DeviceRpcChannelError(`device channel closed: ${reason}`, 'closed')),
@@ -50,7 +51,7 @@ export function attachSshDeviceRpcPipe(links: Pick<SharedSshLinks, 'tap' | 'send
 }
 
 type RealtimeClient<TChannel> = {
-  realtime: { setAuth: () => unknown | Promise<unknown> }
+  realtime: ElectronRealtimeSocket
   channel: (topic: string, options: { config: { private: boolean; broadcast: { self: boolean; ack: boolean } } }) => TChannel
   removeChannel: (channel: TChannel) => unknown
 }
@@ -60,7 +61,7 @@ type BroadcastChannel = ElectronManagedRealtimeChannel & {
   send: (message: unknown) => Promise<unknown>
 }
 
-export const CLOUD_PIPE_SUBSCRIBE_TIMEOUT_MS = 10_000
+const CLOUD_PIPE_SUBSCRIBE_TIMEOUT_MS = 10_000
 
 /** 主进程这一个请求方的发问端 id(#7233):整个进程一个,报到后它的请求、回包都走 `gugu:<dev>:rpc:<asker>`。 */
 const MAIN_PROCESS_ASKER = globalThis.crypto.randomUUID().replace(/-/g, '')
@@ -117,7 +118,7 @@ function joinElectronTopic<TChannel>(supabase: RealtimeClient<TChannel>, subscri
 
 /**
  * 咕咕云那条(#7233 协议 9):订上那台机器的共用 topic,第一问时报到,之后在自己那条上问(deviceRpcAttach)。
- * 主进程的频道那层没有 #840 的看门狗,这里开 `watchdog`:两条中任何一条 2 分钟没收到任何东西(宿主每 60 s 一条 alive)
+ * `watchdog`(#840):两条中任何一条 2 分钟没收到任何东西(宿主每 60 s 一条 alive)
  * ⇒ 两条一起重来、重新报到。
  */
 export function openCloudDeviceRpcPipe<TChannel>(input: {

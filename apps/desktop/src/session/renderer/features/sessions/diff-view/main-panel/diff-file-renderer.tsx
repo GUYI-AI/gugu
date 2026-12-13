@@ -1,6 +1,5 @@
 import { observer } from 'mobx-react-lite';
 import { useEffect } from 'react';
-import { usePaneContext } from '@renderer/features/tabs/pane-context';
 import { ImageDiffView } from '@renderer/features/sessions/diff-view/main-panel/image-diff-view';
 import { isMissingFileError } from '@renderer/features/sessions/diff-view/main-panel/missing-file-error';
 import type { DiffTabResource } from '@renderer/features/sessions/diff-view/stores/diff-tab-resource';
@@ -10,19 +9,18 @@ import {
   useWorkspaceId,
   useWorkspaceSurface,
 } from '@renderer/features/sessions/session-view-context';
+import { CodeMirrorDiffEditor } from '@renderer/lib/codemirror/diff-editor';
 import { HtmlContentRenderer } from '@renderer/lib/editor/html-renderer';
 import { resolveWorkspaceResourcePath } from '@renderer/lib/editor/workspace-resource-path';
-import { ModelStatusOverlay } from '@renderer/lib/monaco/model-status-overlay';
-import { modelRegistry } from '@renderer/lib/monaco/monaco-model-registry';
-import { buildMonacoModelPath } from '@renderer/lib/monaco/monacoModelPath';
-import { StickyDiffEditor } from '@renderer/lib/monaco/sticky-diff-editor';
-import { useModelStatus } from '@renderer/lib/monaco/use-model';
+import { ModelStatusOverlay } from '@renderer/lib/text-model/model-status-overlay';
+import { modelRegistry } from '@renderer/lib/text-model/model-registry';
+import { buildModelUri } from '@renderer/lib/text-model/model-uri';
+import { useModelStatus } from '@renderer/lib/text-model/use-model';
 import { MarkdownRenderer } from '@renderer/lib/ui/markdown-renderer';
-import { getLanguageFromPath } from '@renderer/utils/languageUtils';
+import { fileLanguage } from '@gugu/session-shared/file-language';
 import { HEAD_REF, STAGED_REF } from '@shared/core/git/types';
 import type { ActiveFile } from '@shared/view-state';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { workspaceRpc } from '@renderer/features/sessions/workspace-backend/workspace-backend';
 
 interface DiffFileRendererProps {
   tab: DiffTabResource;
@@ -67,8 +65,8 @@ const TextDiffRenderer = observer(function TextDiffRenderer({ tab }: DiffFileRen
   const diffView = useWorkspaceSurface().diffView;
 
   const root = `workspace:${workspaceId}`;
-  const uri = buildMonacoModelPath(root, tab.path);
-  const language = getLanguageFromPath(tab.path);
+  const uri = buildModelUri(root, tab.path);
+  const language = fileLanguage(tab.path) ?? 'text';
 
   const originalUri = (() => {
     if (tab.diffGroup === 'disk') {
@@ -195,7 +193,7 @@ const TextDiffRenderer = observer(function TextDiffRenderer({ tab }: DiffFileRen
   return (
     <div className="file-diff-view flex h-full flex-col">
       <div className="relative min-h-0 flex-1">
-        <StickyDiffEditor
+        <CodeMirrorDiffEditor
           originalUri={originalUri}
           modifiedUri={modifiedUri}
           diffStyle={diffView.diffStyle}
@@ -220,7 +218,7 @@ const DiffContentPreview = observer(function DiffContentPreview({
   const { projectId } = useSessionViewContext();
   const workspaceId = useWorkspaceId();
   const workspacePath = useWorkspace().path;
-  const { pane } = usePaneContext();
+  const surface = useWorkspaceSurface();
   const status = useModelStatus(contentUri);
   void modelRegistry.bufferVersions.get(contentUri);
 
@@ -246,15 +244,10 @@ const DiffContentPreview = observer(function DiffContentPreview({
     return <HtmlContentRenderer filePath={tab.path} rawContent={content} />;
   }
 
-  const resolveImage = async (src: string): Promise<string | null> => {
-    const imagePath = resolveWorkspaceResourcePath({
-      workspacePath,
-      containingFilePath: tab.path,
-      resourcePath: src,
-    });
-    if (!imagePath) return null;
-    const result = await workspaceRpc(projectId).files.readImage(projectId, workspaceId, imagePath);
-    return result.success && result.data?.success ? result.data.dataUrl : null;
+  const workspaceImages = {
+    projectId,
+    workspaceId,
+    pathOf: (src: string) => resolveWorkspaceResourcePath({ workspacePath, containingFilePath: tab.path, resourcePath: src }),
   };
 
   const openWorkspaceLink = (href: string): boolean => {
@@ -264,7 +257,7 @@ const DiffContentPreview = observer(function DiffContentPreview({
       resourcePath: href,
     });
     if (!target) return false;
-    pane.open('file', { path: target }, { preview: false });
+    surface.openFile(target);
     return true;
   };
 
@@ -275,7 +268,7 @@ const DiffContentPreview = observer(function DiffContentPreview({
         density="comfortable"
         frontmatter
         className="w-full max-w-3xl px-8 py-8"
-        resolveImage={resolveImage}
+        workspaceImages={workspaceImages}
         onOpenLink={openWorkspaceLink}
       />
     </div>

@@ -1,134 +1,253 @@
-import { useCallback, useMemo, useState, type ReactNode } from 'react'
+import { messageForUser } from '@/lib/userFacingError'
+import { useCallback, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
-import { chatPickRow, forwardPreview, forwardableChats } from './forwardMessageUtils'
-import { chatDisplayName } from '@gugu/core/shared/ui/chatModels'
+import type { ContactUser } from '@gugu/core/shared/types/contacts'
+import { chatAvatar, forwardPreview, PERSON_ROW, sendableConversations, sendablePeople } from './forwardMessageUtils'
+import { pickSections } from '@/lib/pick/pickSections'
+import { conversationSections, useOrderAtOpen } from '@/lib/pick/sources'
+import { useSessionMessages } from '@renderer/localization/use-session-messages'
+import { chatDisplayName, createOptimisticDmChat } from '@gugu/core/shared/ui/chatModels'
+import { ForwardMany } from './ForwardMany'
 import { ChatPickSheet } from './ChatPickSheet'
 import { useChatStore } from '../../store/chatContext'
+import { useReadContacts } from '../../hooks/useReadContacts'
+import { useContactsStore, type ContactsLoadStatus } from '../../store/contactsContext'
+import { useAuth } from '../../store/auth'
+import { useNativeAgentChats } from '../../hooks/useNativeAgentChats'
+import { useMobileShell } from '../../hooks/useMobileShell'
 import { ShareToAppsRow } from '../share/ShareToAppsRow'
+import { Avatar } from '../Avatar'
+import { Button } from '../ui/Button'
+import { Sheet } from '../ui/Sheet'
+import { cn } from '@/lib/cn'
+import { MessageSquare } from '@/lib/icons'
+import { ForwardNoteEditor } from './ForwardNoteEditor'
+import { InRequestWindow } from '../InRequestWindow'
+import type { ForwardNote } from './forwardToChats'
+import { useResolveTargets } from './useResolveTargets'
+import { useRetiredAssistantId } from '../../lib/retiredAssistant'
+import { AwaitingNetwork } from '@/components/connection/LinkDown'
 
 interface ForwardMessageDialogProps {
   // @@@multi-select (#988) - one or many messages to forward. Single-forward passes [msg];
   // batch (multi-select) passes the selected list. The caller (handleForwardTo) fans out
-  // messages × targetChatIds, so this dialog only needs the count for the preview.
+  // messages × targetChatIds, so this dialog only needs them for the preview.
   messages?: MessageItem[]
-  /** #6646 Forwarding something other than messages (an extension package): its preview and top row. */
-  preview?: ReactNode
+  /** Forwarding something other than messages (words from a task, files, an App package): what goes, as plain text, one
+   * line per piece in reading order; the page shows the last line and 「详情」 shows all. */
+  preview?: string
+  singleTitle?: string
   topRow?: ReactNode
-  chats: ChatItem[]
+  chats: readonly ChatItem[]
+  /** Friends and own agents: those with no conversation in the list are offered under 「联系人」. */
+  contacts?: readonly ContactUser[]
+  /** Until the contacts are read, a search that finds nobody has not looked at them. */
+  contactsStatus?: ContactsLoadStatus
+  ownerId?: string
   /** Source chat — excluded from the target list. */
   sourceChatId: string
-  /** Forward the message(s) into every selected chat. Rejects to surface an error. */
-  onForward: (targetChatIds: string[]) => Promise<void>
+  /**
+   * Forward into every chat picked, with the forwarder's note (may be empty). Rejects to surface an error. `sent` names each
+   * chat once it has its copy: it leaves the pick, so sending again after a failure part-way only reaches the rest.
+   */
+  onForward: (targetChatIds: string[], note: ForwardNote, sent: (chatId: string) => void) => Promise<void>
   onClose: () => void
 }
 
-export function ForwardMessageDialog({ messages = [], preview: subject, topRow, chats, sourceChatId, onForward, onClose }: ForwardMessageDialogProps) {
+/** Pick recipients, then confirm the content and note. The note enables mentions for a single chat. */
+export function ForwardMessageDialog({ messages = [], preview: subject, topRow, singleTitle, chats, contacts = [], contactsStatus = 'ready', ownerId, sourceChatId, onForward, onClose }: ForwardMessageDialogProps) {
   const { t } = useTranslation('messaging')
-  const { identitiesById } = useChatStore('identitiesById')
+  const { t: contactLabel } = useTranslation('contacts')
+  const { translate } = useSessionMessages()
+  const mobile = useMobileShell()
+  const { profilesById, ...store } = useChatStore('identitiesById', 'profilesById')
+  const identitiesById: Parameters<typeof chatAvatar>[2] = store.identitiesById
+  const [several, setSeveral] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [confirming, setConfirming] = useState(false)
   const [query, setQuery] = useState('')
-  const [forwarding, setForwarding] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set())
+  const resolve = useResolveTargets()
 
-  const toggle = useCallback((id: string) => {
+  const pick = useCallback((id: string) => {
+    if (!several) {
+      setSelected(new Set([id]))
+      setConfirming(true)
+      return
+    }
     setSelected((prev) => {
       const next = new Set(prev)
       if (next.has(id)) next.delete(id)
       else next.add(id)
       return next
     })
+  }, [several])
+
+  const untick = useCallback((id: string) => {
+    setSelected(prev => new Set([...prev].filter(target => target !== id)))
   }, [])
 
-  // @@@5856 转发目标的名字:场所(群 + 话题)用自己的名字,dm/ai 用对端。
+  // @@@5856 转发目标的名字:场所(群 + 话题)用自己的名字,dm 用对端。
   // 写死 kind === 'group' 的后果有两层:话题在列表里是**一行空白**,而且 forwardableChats 用同一个
   // 函数做搜索匹配 ⇒ 按名字**永远搜不到话题**。spec「跨线引用留痕」的出处那一半做了,目的地这一半选不中。
   const forwardTargetName = useCallback(
     (chat: ChatItem) => chatDisplayName(chat, identitiesById[chat.peer_user_id ?? '']?.display_name),
     [identitiesById],
   )
-  const visibleChats = useMemo(
-    () => forwardableChats(chats, sourceChatId, query, forwardTargetName),
-    [chats, sourceChatId, query, forwardTargetName],
-  )
+  const retiredAssistantId = useRetiredAssistantId()
+  const typed = query.trim() !== ''
+  const source = chats.find((chat) => chat.id === sourceChatId)
+  // 「当前群」: the group the words come from, or the one their topic belongs to.
+  const here = source?.kind === 'topic' ? chats.find((chat) => chat.id === source.source_chat_id) : source?.kind === 'group' ? source : undefined
+  const conversations = useOrderAtOpen(useMemo(
+    () => sendableConversations(chats, { ownerId, sourceChatId, empty: !!singleTitle || typed, displayName: forwardTargetName, identitiesById, profilesById, retiredAssistantId }),
+    [chats, ownerId, sourceChatId, singleTitle, typed, forwardTargetName, identitiesById, profilesById, retiredAssistantId],
+  ))
+  // The source's peer is no one to forward to: their private chat is where the words come from.
+  const people = useMemo(() => sendablePeople(contacts.filter((contact) => source?.kind !== 'dm' || contact.id !== source.peer_user_id), { ownerId, profilesById, retiredAssistantId }),
+    [contacts, source, ownerId, profilesById, retiredAssistantId])
+  const sections = singleTitle ? [{ id: 'chats', items: conversations }] : [
+    ...conversationSections(conversations, here ? { id: here.id, name: forwardTargetName(here) } : null, typed, translate),
+    { id: 'people', title: contactLabel('panel.contactSectionTitle'), items: people },
+  ]
 
-  const handleForward = useCallback(async () => {
-    if (selected.size === 0) {
-      setError(t('forward.selectAtLeastOne'))
-      return
-    }
-    setForwarding(true)
+  const content = (() => {
+    const labels = { attachment: t('forward.preview.attachment'), card: t('forward.preview.card'), empty: t('forward.preview.empty') }
+    const said = (message: MessageItem) => `${identitiesById[message.sender_user_id ?? '']?.display_name ?? ''}：${forwardPreview(message, labels)}`
+    const detail = subject ?? messages.map(said).join('\n')
+    if (!detail) return null
+    const line = subject !== undefined ? subject.split('\n').at(-1) ?? '' : messages.length > 1 ? t('forward.batchPreview', { count: messages.length }) : said(messages[0]!)
+    return { line, detail }
+  })()
+  if (!content) return null
+
+  const back = () => {
+    setConfirming(false)
+    if (!several) setSelected(new Set())
+  }
+  // Someone with no conversation yet: drawn as the private chat that sending opens (useResolveTargets).
+  const opened = people.filter((person) => selected.has(person.id)).map((person) => ({ ...createOptimisticDmChat(person.id, person.id.slice(PERSON_ROW.length)), peer_alias: person.name }))
+  const targets = [...chats.filter((chat) => selected.has(chat.id)), ...opened]
+  // A person picked is written to once their private chat is known: `sent` hears its chat id, the pick holds the person.
+  const send = async (note: ForwardNote) => {
+    const chatIds = await resolve(targets.map((chat) => chat.id))
+    const rowOf = new Map(chatIds.map((chatId, index) => [chatId, targets[index]!.id]))
+    await onForward(chatIds, note, (chatId) => untick(rowOf.get(chatId) ?? chatId))
+  }
+
+  const showConfirmation = confirming && targets.length > 0
+  const sheet = {
+    title: singleTitle ?? t('forward.title'), onClose, testId: 'forward-message-dialog',
+    onMore: (id: string) => setExpanded((open) => new Set([...open, id])),
+    single: !several, selected, onToggle: pick, query, onQuery: setQuery,
+    placeholder: t('forward.searchChats'),
+    empty: contactsStatus === 'loading' ? <AwaitingNetwork>{t('contacts:common.loading')}</AwaitingNetwork> : contactsStatus === 'error' ? t('contacts:common.loadFailed') : chats.length + contacts.length <= 1 ? t('forward.noTargets') : t('forward.noResults'),
+    top: topRow ?? <ShareToAppsRow messages={messages} onClose={onClose} />,
+    headerAction: !singleTitle && (
+      <Button variant={several ? 'primary' : 'secondary'} size="sm" aria-pressed={several} data-testid="forward-several"
+        onClick={() => { setSeveral((on) => !on); setSelected(new Set()) }}>
+        {t('forward.several')}
+      </Button>
+    ),
+    picked: t('forward.selected', { count: selected.size }), actionLabel: t('forward.next'),
+    onAction: () => setConfirming(true), actionDisabled: selected.size === 0,
+  }
+  return <>
+    {several && !mobile
+      ? <ForwardMany sheet={sheet} sections={sections} expanded={expanded} chats={chats} contacts={contacts}
+          ownerId={ownerId} retiredAssistantId={retiredAssistantId} identities={identitiesById} />
+      : !(singleTitle && showConfirmation) && <ChatPickSheet {...sheet} sections={pickSections(sections, query, expanded)} />}
+    {showConfirmation && (
+      <ForwardConfirm showAll={!!singleTitle} targets={targets} name={forwardTargetName} line={content.line} detail={content.detail}
+        onBack={back} onSend={send} onDone={onClose} />
+    )}
+  </>
+}
+
+/** The second step: to whom, what, the note; 取消 goes back to the pick, 发送 forwards. */
+function ForwardConfirm({ targets, name, line, detail, onBack, onSend, onDone, showAll = false }: {
+  showAll?: boolean
+  targets: ChatItem[]
+  name: (chat: ChatItem) => string
+  line: string
+  detail: string
+  onBack: () => void
+  onSend: (note: ForwardNote) => Promise<void>
+  onDone: () => void
+}) {
+  const { t } = useTranslation('messaging')
+  const mobile = useMobileShell()
+  const { identitiesById } = useChatStore('identitiesById')
+  const [note, setNote] = useState<ForwardNote>({ text: '', toUserIds: [] })
+  const [open, setOpen] = useState(showAll)
+  const [sending, setSending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const send = async () => {
+    setSending(true)
     setError(null)
     try {
-      await onForward(Array.from(selected))
-      onClose()
+      await onSend(note)
+      onDone()
     } catch (e) {
-      setError(e instanceof Error ? e.message : t('forward.failed'))
+      setError(messageForUser(e, { fallback: t('forward.failed'), scope: 'chat/forward' }))
     } finally {
-      setForwarding(false)
+      setSending(false)
     }
-  }, [selected, onForward, onClose, t])
-
-  // Only mounted by callers when there is ≥1 message; guard the impossible-empty case so the
-  // single-message preview branch can deref messages[0] without an optional chain.
-  const first = messages[0]
-  if (!first && subject === undefined) return null
-
-  const isBatch = messages.length > 1
-  const preview = first && forwardPreview(first, {
-    attachment: t('forward.preview.attachment'),
-    card: t('forward.preview.card'),
-    empty: t('forward.preview.empty'),
-  })
-  const canForward = selected.size > 0 && !forwarding
-
+  }
+  const only = targets.length === 1 ? targets.at(0) : undefined
+  const face = (chat: ChatItem) => {
+    const avatar = chatAvatar(chat, name(chat), identitiesById)
+    return avatar ? <Avatar {...avatar} size="md" /> : <MessageSquare size={20} className="shrink-0" style={{ color: 'var(--faint-fg)' }} />
+  }
   return (
-    <ChatPickSheet
-      title={t('forward.title')}
-      onClose={onClose}
-      testId="forward-message-dialog"
-      rows={visibleChats.map((chat) => chatPickRow(chat, forwardTargetName(chat), identitiesById))}
-      selected={selected}
-      onToggle={toggle}
-      query={query}
-      onQuery={setQuery}
-      placeholder={t('forward.searchChats')}
-      empty={chats.length <= 1 ? t('forward.noTargets') : t('forward.noResults')}
-      top={topRow ?? <ShareToAppsRow messages={messages} onClose={onClose} />}
-      above={
-        // Forwarded message preview
-        <div
-          style={{
-            border: '1px solid var(--border-color)',
-            borderRadius: 'var(--radius-document)',
-            padding: '8px 10px',
-            background: 'var(--bg-secondary)',
-            fontSize: 'var(--font-body)',
-            color: 'var(--text-secondary)',
-            maxHeight: 64,
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            display: '-webkit-box',
-            WebkitLineClamp: 3,
-            WebkitBoxOrient: 'vertical',
-            whiteSpace: 'pre-wrap',
-          }}
-        >
-          {subject ?? (isBatch ? (
-            <span style={{ color: 'var(--text-secondary)' }}>{t('forward.batchPreview', { count: messages.length })}</span>
-          ) : (
-            <>
-              <span style={{ color: 'var(--text-tertiary)' }}>{identitiesById[first?.sender_user_id ?? '']?.display_name ?? ''}：</span>
-              {preview}
-            </>
-          ))}
+    <Sheet onClose={onBack} desktopWidth="min(420px, 100%)" mobileFitContent testId="forward-confirm" ariaLabel={t('forward.title')}>
+      <div className={cn('flex flex-col gap-3', mobile ? '!p-4' : '!p-5')}>
+        <div className="text-[length:var(--font-body)] text-[var(--muted-fg)]">{t('forward.sendTo')}</div>
+        {only ? (
+          <div className="flex min-w-0 items-center gap-3" data-forward-to={only.id}>
+            {face(only)}
+            <span className="min-w-0 truncate text-[length:var(--font-body)] font-medium text-[var(--fg)]">{name(only)}</span>
+          </div>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {targets.map((chat) => (
+              <div key={chat.id} data-forward-to={chat.id} className="flex w-14 flex-col items-center gap-1" title={name(chat)}>
+                {face(chat)}
+                <span className="w-full truncate text-center text-[length:var(--font-caption)] text-[var(--muted-fg)]">{name(chat)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="rounded-[var(--radius-control)] bg-[var(--bg-secondary)] px-3 py-2 text-[length:var(--font-body)] text-[var(--text-secondary)]" data-testid="forward-preview">
+          {open
+            ? <div className="max-h-[40dvh] overflow-y-auto whitespace-pre-wrap">{detail}</div>
+            : <div className="flex items-center gap-2">
+                <span className="min-w-0 flex-1 truncate">{line}</span>
+                <Button variant="ghost" size="sm" className="shrink-0 !min-h-0 !px-1 !text-[var(--primary)]" data-testid="forward-detail" onClick={() => setOpen(true)}>{t('forward.detail')}</Button>
+              </div>}
         </div>
-      }
-      picked={t('forward.selected', { count: selected.size })}
-      actionLabel={forwarding ? t('forward.forwarding') : t('forward.title')}
-      onAction={() => void handleForward()}
-      actionDisabled={!canForward}
-      error={error}
-    />
+        <ForwardNoteEditor chat={only ?? null} onChange={setNote} />
+        {error ? <p role="alert" className="!m-0 text-[length:var(--font-caption)] text-[var(--danger-fg)]">{error}</p> : null}
+        <div className="flex justify-end gap-3">
+          <Button variant="secondary" onClick={onBack} data-testid="forward-cancel">{t('common.cancel')}</Button>
+          <Button variant="primary" onClick={() => void send()} disabled={sending} data-testid="forward-send">
+            {sending ? t('forward.forwarding') : t('forward.send')}
+          </Button>
+        </div>
+      </div>
+    </Sheet>
   )
+}
+
+/** The dialog with the live list: subscribes only while it is open. */
+export function LiveForwardMessageDialog(props: Omit<ComponentProps<typeof ForwardMessageDialog>, 'chats' | 'contacts' | 'contactsStatus' | 'ownerId'>) {
+  const { chats } = useChatStore('chats')
+  const { user } = useAuth()
+  useReadContacts()
+  const { contacts, contactsStatus } = useContactsStore()
+  // An own agent's conversation is placed by its task's latest turn, as the chat list places it.
+  const placed = useNativeAgentChats(chats)
+  // Mounted when a forward is asked: the page opens in the window it was asked from.
+  return <InRequestWindow><ForwardMessageDialog {...props} chats={placed} contacts={contacts} contactsStatus={contactsStatus} ownerId={user?.id} /></InRequestWindow>
 }

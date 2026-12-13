@@ -1,4 +1,4 @@
-import { format } from 'date-fns';
+import { toLocalDateTimeInput } from '@/i18n/format';
 import type { TriggerConfig } from '@shared/core/automations/config';
 
 // 人在任务页上给 agent 排的那条改时间(owner 10-19 A):只改时间,交代仍归 agent。这里是「改成什么」的纯函数,
@@ -6,14 +6,14 @@ import type { TriggerConfig } from '@shared/core/automations/config';
 
 /** `<input type="datetime-local">` 认的那种本地时间串。 */
 export function toLocalInputValue(at: number): string {
-  return format(at, "yyyy-MM-dd'T'HH:mm");
+  return toLocalDateTimeInput(at);
 }
 
-/** 反过来;读不出 = null(输入框被清空)。 */
+/** 反过来;读不出或当地没有这一刻 = null。 */
 export function fromLocalInputValue(value: string): number | null {
   if (!value) return null;
   const at = new Date(value).getTime();
-  return Number.isNaN(at) ? null : at;
+  return Number.isNaN(at) || toLocalInputValue(at) !== value ? null : at;
 }
 
 /**
@@ -48,8 +48,8 @@ export function cronTrigger(trigger: TriggerConfig, expr: string): TriggerConfig
 }
 
 /** 明早 9 点(本地):快捷键之一。 */
-export function tomorrowNine(now = Date.now()): number {
-  const date = new Date(now);
+export function tomorrowNine(): number {
+  const date = new Date(Date.now());
   date.setDate(date.getDate() + 1);
   date.setHours(9, 0, 0, 0);
   return date.getTime();

@@ -7,6 +7,7 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
+    "./models/*": "./src/models/*.ts",
     "./workspace-server/agent-config": "./src/workspace-server/agent-config/index.ts",
     "./services/fs-watch/worker": "./src/services/fs-watch/worker/index.ts",
     "./agents/plugins/helpers": "./src/agents/plugins/helpers/index.ts",
@@ -15,20 +16,37 @@
     "./agents/agent-run-context": "./src/agents/agent-run-context.ts",
     "./deps/runtime/install-failure-node": "./src/host-dependencies/runtime/install-failure-node.ts",
     "./deps/runtime/types": "./src/host-dependencies/runtime/types.ts",
+    "./agents/browser-launch": "./src/agents/browser-launch.ts",
     "./agents/agent-env": "./src/agents/agent-env.ts",
     "./workspace-server": "./src/workspace-server/index.ts",
     "./agents/plugins": "./src/agents/plugins/index.ts",
     "./deps/runtime": "./src/host-dependencies/runtime/index.ts",
     "./package.json": "./package.json",
     "./acp/client": "./src/acp/client.ts",
-    "./acp/hermes-prompt": "./src/acp/hermes-prompt.ts",
+    "./acp/native-prompt": "./src/acp/native-prompt.ts",
+    "./acp/inline-file-images": "./src/acp/inline-file-images.ts",
     "./session-record/contract": "./src/session-record/contract.ts",
+    "./session-record/spawn-tree-home": "./src/session-record/spawn-tree-home.ts",
+    "./session-record/team-credits": "./src/session-record/team-credits.ts",
+    "./session-record/window-cache/*": "./src/session-record/window-cache/*.ts",
+    "./session-record/personal-conversation": "./src/session-record/personal-conversation.ts",
+    "./session-record/preview-activity": "./src/session-record/preview-activity.ts",
     "./session-record/native-read": "./src/session-record/native-read.ts",
-    "./session-record/tool-image": "./src/session-record/tool-image.ts",
+    "./session-record/owner-notifications": "./src/session-record/owner-notifications.ts",
+    "./session-record/runtime-turn": "./src/session-record/runtime-turn.ts",
+    "./session-record/inserts": "./src/session-record/inserts.ts",
+    "./session-record/held-turn": "./src/session-record/held-turn.ts",
+    "./session-record/transport-trim": "./src/session-record/transport-trim.ts",
+    "./session-record/tool-input-summary": "./src/session-record/tool-input-summary.ts",
     "./session-record/message-preview": "./src/session-record/message-preview.ts",
     "./session-record/live-requests": "./src/session-record/live-requests.ts",
     "./session-record/reply-process": "./src/session-record/reply-process.ts",
+    "./session-record/turn-reply": "./src/session-record/turn-reply.ts",
+    "./session-record/send-addresses": "./src/session-record/send-addresses.ts",
     "./session-record/sent-attachment": "./src/session-record/sent-attachment.ts",
+    "./session-record/send-receipt": "./src/session-record/send-receipt.ts",
+    "./session-record/sent-message": "./src/session-record/sent-message.ts",
+    "./session-record/sent-file-groups": "./src/session-record/sent-file-groups.ts",
     "./session-record/question-answer": "./src/session-record/question-answer.ts",
     "./session-record/live-reply": "./src/session-record/live-reply.ts",
     "./session-record/question-tools": "./src/session-record/sources/question-tools.ts",
@@ -38,15 +56,20 @@
     "./acp/platform-model-address": "./src/acp/models/platform-model-address.ts",
     "./acp/node": "./src/acp/transport.ts",
     "./pty/node": "./src/pty/node/index.ts",
+    "./files/paths": "./src/files/paths.ts",
     "./files": "./src/files/index.ts",
     "./deps": "./src/host-dependencies/capability.ts",
     "./exec": "./src/exec/index.ts",
     "./acp": "./src/acp/index.ts",
     "./mcp": "./src/mcp/index.ts",
     "./git": "./src/git/index.ts",
+    "./git/status-reader": "./src/git/status-reader.ts",
+    "./git/status-worker": "./src/git/status-worker.ts",
     "./lib": "./src/lib/index.ts",
     "./pty": "./src/pty/index.ts",
-    "./acp/commands": "./src/acp/commands.ts"
+    "./acp/commands": "./src/acp/commands.ts",
+    "./acp/models/session": "./src/acp/models/session.ts",
+    "./session-record/host-turn-end": "./src/session-record/host-turn-end.ts"
   },
   "scripts": {
     "test": "vitest run"
@@ -55,8 +78,10 @@
     "@agentclientprotocol/sdk": "1.9.0",
     "@gugu/session-shared": "workspace:*",
     "@gugu/session-wire": "workspace:*",
+    "@noble/hashes": "2.2.0",
     "@parcel/watcher": "^2.5.6",
-    "better-sqlite3": "^12.6.0",
+    "better-sqlite3": "13.2.0",
+    "cross-spawn": "^7.1.2",
     "glob": "^13.0.6",
     "immer": "^10.1.1",
     "picomatch": "^4.0.4",
@@ -65,7 +90,7 @@
     "zod": "^4.4.3"
   },
   "peerDependencies": {
-    "node-pty": "1.1.0"
+    "node-pty": "1.2.0-beta.18"
   },
   "peerDependenciesMeta": {
     "node-pty": {
@@ -74,5 +99,8 @@
   },
   "optionalDependencies": {
     "fsevents": "2.3.3"
+  },
+  "devDependencies": {
+    "fast-check": "4.11.0"
   }
 }

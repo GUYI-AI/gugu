@@ -1,4 +1,4 @@
-import { err, ok, type Result } from '@gugu/session-shared';
+import { err, normalizeGitRemoteSlug, ok, type Result } from '@gugu/session-shared';
 
 export type RepositoryRef = {
   host: string;
@@ -22,21 +22,9 @@ export function normalizeRepositoryHost(host: string): string {
   return value === 'www.github.com' ? 'github.com' : value;
 }
 
-function stripGitSuffix(value: string): string {
-  return value.endsWith('.git') ? value.slice(0, -4) : value;
-}
-
-function normalizeSlug(slug: string): string | null {
-  const value = stripGitSuffix(slug.trim()).replace(/^\/+/, '').replace(/\/+$/, '');
-  if (!value || value.includes('\\')) return null;
-  const parts = value.split('/').filter(Boolean);
-  if (parts.length < 2) return null;
-  return parts.join('/');
-}
-
 function toRepositoryRef(host: string, slug: string): RepositoryRef | null {
   const normalizedHost = normalizeRepositoryHost(host);
-  const nameWithOwner = normalizeSlug(slug);
+  const nameWithOwner = normalizeGitRemoteSlug(slug);
   if (!normalizedHost || !nameWithOwner) return null;
 
   const parts = nameWithOwner.split('/');
@@ -65,7 +53,7 @@ export function parseRepositoryRef(
     if (scpMatch) return toRepositoryRef(scpMatch[1], scpMatch[2]);
   }
 
-  if (value.startsWith('ssh://')) {
+  if (/^ssh:\/\//i.test(value)) {
     const sshMatch = /^ssh:\/\/(?:[^@\s/]+@)?([^/:\s]+)(?::\d+)?\/(.+)$/i.exec(value);
     if (sshMatch) return toRepositoryRef(sshMatch[1], sshMatch[2]);
     try {
@@ -77,7 +65,7 @@ export function parseRepositoryRef(
     }
   }
 
-  if (value.startsWith('http://') || value.startsWith('https://')) {
+  if (/^https?:\/\//i.test(value)) {
     try {
       const parsed = new URL(value);
       if (!parsed.host) return null;
@@ -106,12 +94,4 @@ export function parseRepositoryRefResult(
         type: 'invalid-repository-ref',
         input,
       });
-}
-
-export function splitNameWithOwner(nameWithOwner: string): { owner: string; repo: string } {
-  const parsed = parseRepositoryRef(nameWithOwner, { defaultHost: 'github.com' });
-  if (!parsed || parsed.nameWithOwner !== nameWithOwner.trim()) {
-    throw new Error(`Invalid nameWithOwner: "${nameWithOwner}" (expected "owner/repo")`);
-  }
-  return { owner: parsed.owner, repo: parsed.repo };
 }

@@ -4,7 +4,8 @@
  * 调用走那台设备的设备 RPC 频道(`gugu:{device_id}:rpc`):请执行 → 收到 → 每 15 秒「还在跑」→ 结果 → 结果收到。
  * ❌ 不走 `gugu_device_commands`:type 有白名单(加类型要迁移库)、没有进度列,「掉线重领」还会把建日程做两遍。
  *
- * 这一份是**线上合同**:桌面、咕咕 server、手机(安卓壳)三端都按它收发;改字段 = 改合同,三端一起改。
+ * 这一份是**线上合同**:桌面、手机(安卓壳)登记并执行动作;咕咕 server 不登记动作(它不是谁的电脑,没有人能在它上面
+ * 点「连接」),只作调用方发起 device_call。改字段 = 改合同,各端一起改。
  * 协议原文贴在 #7199 的评论里。
  */
 
@@ -27,8 +28,8 @@ export const DEVICE_ACTION_RESULT_BACKUP_MS = 10 * 60_000
 export const DEVICE_ACTION_CONFIRMED_ARG = 'confirmed'
 export const DEVICE_ACTION_PROTOCOL_VERSION = 1
 /** 默认 30 秒,最长 300 秒(调用方给的 timeout_ms 超出就按 300 秒算)。 */
-export const DEVICE_ACTION_DEFAULT_TIMEOUT_MS = 30_000
-export const DEVICE_ACTION_MAX_TIMEOUT_MS = 300_000
+const DEVICE_ACTION_DEFAULT_TIMEOUT_MS = 30_000
+const DEVICE_ACTION_MAX_TIMEOUT_MS = 300_000
 /** 执行中报「还在跑」的间隔。调用方连续 2 个间隔(30 秒)收不到进度,就当设备在执行中失联。 */
 export const DEVICE_ACTION_PROGRESS_INTERVAL_MS = 15_000
 
@@ -81,7 +82,16 @@ export interface DeviceActionsCapability {
    * 不占 token),点名调用其中一个时回 detail,如实说没装或停用了,❌ 只回「没有登记这个动作」。
    */
   switched_off?: DeviceActionsSwitchedOff[]
+  /**
+   * The device could not read its own action list; the text is why. "Unknown", not "no actions": on the wire the block
+   * has no `actions` array (older readers fall back to "no list"), and normalizing gives an empty one that no reader may
+   * present as a list.
+   */
+  read_error?: string
 }
+
+/** What a device writes in `capabilities.actions` when reading its action list threw. */
+export type DeviceActionsReadFailure = Required<Pick<DeviceActionsCapability, 'v' | 'read_error'>>
 
 /** Device-list transport omits the documentation needed only for agent calls. */
 export type DeviceActionSummary = Omit<DeviceActionManifestEntry, 'description' | 'input_schema'>
@@ -89,7 +99,7 @@ export interface DeviceActionsSummary extends Omit<DeviceActionsCapability, 'act
   actions: DeviceActionSummary[]
 }
 
-export interface DeviceActionsSwitchedOff {
+interface DeviceActionsSwitchedOff {
   group: string
   /** 给 agent 看的一句话:哪个 App 没装或停用了、去哪打开。 */
   detail: string
@@ -115,18 +125,6 @@ export interface DeviceActionAccepted {
   v: number
   call_id: string
   state: 'accepted'
-}
-
-/** 执行中每 15 秒推的事件(`type = device.action.progress`)。 */
-export interface DeviceActionProgress {
-  v: number
-  state: 'running'
-  call_id: string
-  /** 设备开始执行的时刻 / 最近一次报进度的时刻(ISO)。 */
-  started_at: string
-  progress_at: string
-  /** 可选:正在做什么(给人和 agent 看)。 */
-  note?: string
 }
 
 export type DeviceActionErrorCode =
@@ -235,21 +233,6 @@ export function readDeviceActionResult(raw: unknown): DeviceActionResult | null 
   }
 }
 
-export function readDeviceActionProgress(raw: unknown): DeviceActionProgress | null {
-  if (!isRecord(raw) || raw.state !== 'running') return null
-  const progressAt = typeof raw.progress_at === 'string' ? raw.progress_at : ''
-  const startedAt = typeof raw.started_at === 'string' ? raw.started_at : progressAt
-  if (!progressAt) return null
-  return {
-    v: typeof raw.v === 'number' ? raw.v : DEVICE_ACTION_PROTOCOL_VERSION,
-    state: 'running',
-    call_id: typeof raw.call_id === 'string' ? raw.call_id : '',
-    started_at: startedAt,
-    progress_at: progressAt,
-    ...(typeof raw.note === 'string' && raw.note ? { note: raw.note } : {}),
-  }
-}
-
 /** Read the full stored manifest for agent action details. */
 export function normalizeDeviceActionsCapability(raw: unknown): DeviceActionsCapability | null {
   return normalizeDeviceActions(raw, (item, summary) => ({
@@ -268,47 +251,57 @@ function normalizeDeviceActions<T extends DeviceActionSummary>(
   raw: unknown,
   readAction: (item: Record<string, unknown>, summary: DeviceActionSummary) => T,
 ): (Omit<DeviceActionsCapability, 'actions'> & { actions: T[] }) | null {
-  if (!isRecord(raw) || !Array.isArray(raw.actions)) return null
+  if (!isRecord(raw)) return null
+  const v = typeof raw.v === 'number' ? raw.v : DEVICE_ACTION_PROTOCOL_VERSION
+  if (typeof raw.read_error === 'string' && raw.read_error) return { v, actions: [], read_error: raw.read_error }
+  if (!Array.isArray(raw.actions)) return null
   const actions: T[] = []
   for (const item of raw.actions) {
-    if (!isRecord(item)) continue
-    const name = typeof item.name === 'string' ? item.name : ''
-    if (!name) continue
-    const risk = item.risk === 'low' || item.risk === 'high' ? item.risk : 'medium'
-    const confirm = item.confirm === 'always' || item.confirm === 'on_conflict' ? item.confirm : 'never'
-    const reason = item.unavailable_reason === 'not_granted' || item.unavailable_reason === 'os_permission' || item.unavailable_reason === 'unsupported'
-      ? item.unavailable_reason
-      : undefined
-    actions.push(readAction(item, {
-      name,
-      group: typeof item.group === 'string' ? item.group : name.split('.')[0] ?? name,
-      title: typeof item.title === 'string' ? item.title : name,
-      risk,
-      confirm,
-      available: item.available === true,
-      ...(reason ? { unavailable_reason: reason } : {}),
-      ...(typeof item.unavailable_detail === 'string' && item.unavailable_detail ? { unavailable_detail: item.unavailable_detail } : {}),
-    }))
+    if (!isRecord(item) || typeof item.name !== 'string' || !item.name) continue
+    actions.push(readAction(item, readActionSummary(item, item.name)))
   }
+  const timezone = typeof raw.timezone === 'string' ? raw.timezone : ''
+  const switchedOff = readSwitchedOff(raw.switched_off)
+  return { v, ...(timezone ? { timezone } : {}), actions, ...(switchedOff.length ? { switched_off: switchedOff } : {}) }
+}
+
+/** One listed action's summary: each field read from the item, with its default when absent or unknown. */
+function readActionSummary(item: Record<string, unknown>, name: string): DeviceActionSummary {
+  const risk = item.risk === 'low' || item.risk === 'high' ? item.risk : 'medium'
+  const confirm = item.confirm === 'always' || item.confirm === 'on_conflict' ? item.confirm : 'never'
+  const reason = item.unavailable_reason === 'not_granted' || item.unavailable_reason === 'os_permission' || item.unavailable_reason === 'unsupported'
+    ? item.unavailable_reason
+    : undefined
   return {
-    v: typeof raw.v === 'number' ? raw.v : DEVICE_ACTION_PROTOCOL_VERSION,
-    ...(typeof raw.timezone === 'string' && raw.timezone ? { timezone: raw.timezone } : {}),
-    actions,
-    ...withSwitchedOff(raw.switched_off),
+    name,
+    group: typeof item.group === 'string' ? item.group : name.split('.')[0],
+    title: typeof item.title === 'string' ? item.title : name,
+    risk,
+    confirm,
+    available: item.available === true,
+    ...(reason ? { unavailable_reason: reason } : {}),
+    ...(typeof item.unavailable_detail === 'string' && item.unavailable_detail ? { unavailable_detail: item.unavailable_detail } : {}),
   }
 }
 
-function withSwitchedOff(raw: unknown): { switched_off?: DeviceActionsSwitchedOff[] } {
-  if (!Array.isArray(raw)) return {}
-  const off = raw.filter(isRecord).flatMap((item) =>
+function readSwitchedOff(raw: unknown): DeviceActionsSwitchedOff[] {
+  if (!Array.isArray(raw)) return []
+  return raw.filter(isRecord).flatMap((item) =>
     typeof item.group === 'string' && item.group && typeof item.detail === 'string' && item.detail ? [{ group: item.group, detail: item.detail }] : []
   )
-  return off.length > 0 ? { switched_off: off } : {}
 }
 
 /** 这个动作所在的分组被它的 App 关掉了:回那一条,否则 null。 */
 export function switchedOffGroupOf(capability: DeviceActionsCapability, action: string): DeviceActionsSwitchedOff | null {
   return capability.switched_off?.find((off) => action.startsWith(`${off.group}.`)) ?? null
+}
+
+/**
+ * Actions another device of the same account may call (read-only performance readings). The receiving host decides with
+ * this; the topic it arrives on is writable only by the device's owner (realtime.messages RLS on `gugu:{deviceId}:rpc`).
+ */
+export function crossDeviceAction(action: string): boolean {
+  return action.startsWith('perf.')
 }
 
 /** Built by the receiving host, never from caller-supplied device claims. */

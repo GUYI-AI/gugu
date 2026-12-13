@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { contentKey, MAX_SCREEN_BLOCKS, ScreenLayoutStore } from './screen-layout';
+import { alignSessionProjectReferences } from '@shared/core/projects/session-project-references';
 
 const s = (sessionId: string) => ({ projectId: 'p', sessionId });
 /** 左边列表认一块的那个键。 */
@@ -8,6 +9,79 @@ const sessionsOn = (screen: ScreenLayoutStore) => screen.sessions.map((entry) =>
 const focusedSession = (screen: ScreenLayoutStore) => screen.focusedSession?.sessionId;
 
 describe('一屏几块(spec session-page,#7052)', () => {
+  it('discards retired sample blocks without dropping real groups or parked layouts', () => {
+    const screen = new ScreenLayoutStore();
+    const snapshot = {
+      layout: { split: 'horizontal', sizes: [50, 50], children: [{ pane: 'sample' }, { pane: 'real' }] },
+      blocks: { sample: { kind: 'sample-project' }, real: { kind: 'chat', chatId: 'converted-real-group' } },
+      focused: 'sample', entry: 'sample-project',
+      parked: [{ layout: { pane: 'parked' }, blocks: { parked: { kind: 'chat', chatId: 'other-group' } }, focused: 'parked', entry: 'chat:other-group' }],
+    } as unknown as Parameters<ScreenLayoutStore['restore']>[0];
+    screen.restore(snapshot);
+    expect([...screen.blocks.values()]).toEqual([{ kind: 'chat', chatId: 'converted-real-group' }]);
+    expect(screen.focusedBlockId).toBe('real');
+    expect(screen.entry).not.toBe('sample-project');
+    expect(screen.parked).toHaveLength(1);
+    expect(Object.values(screen.parked[0]!.blocks)).toEqual([{ kind: 'chat', chatId: 'other-group' }]);
+  });
+
+  it('keeps parked real groups when the retired sample was the only current block', () => {
+    const screen = new ScreenLayoutStore();
+    screen.restore({
+      layout: { pane: 'sample' }, blocks: { sample: { kind: 'sample-project' } }, focused: 'sample',
+      parked: [{ layout: { pane: 'real' }, blocks: { real: { kind: 'chat', chatId: 'real-group' } }, focused: 'real', entry: 'chat:real-group' }],
+    } as unknown as Parameters<ScreenLayoutStore['restore']>[0]);
+    expect([...screen.blocks.values()]).toEqual([{ kind: 'chat', chatId: 'real-group' }]);
+  });
+
+  it('keeps real parked groups parked when the saved screen was intentionally empty', () => {
+    const screen = new ScreenLayoutStore();
+    screen.restore({
+      layout: null, blocks: {}, focused: null,
+      parked: [{ layout: { pane: 'real' }, blocks: { real: { kind: 'chat', chatId: 'real-group' } }, focused: 'real', entry: 'chat:real-group' }],
+    });
+    expect(screen.order).toEqual([]);
+    expect(screen.snapshot).toMatchObject({ layout: null, parked: [{ entry: 'chat:real-group' }] });
+  });
+
+  it('keeps the real half of a parked split after dropping its sample companion', () => {
+    const screen = new ScreenLayoutStore();
+    screen.restore({
+      layout: { pane: 'current' }, blocks: { current: { kind: 'chat', chatId: 'current-group' } }, focused: 'current',
+      parked: [{
+        layout: { split: 'horizontal', sizes: [50, 50], children: [{ pane: 'sample' }, { pane: 'real' }] },
+        blocks: { sample: { kind: 'sample-project' }, real: { kind: 'chat', chatId: 'converted-real-group' } }, focused: 'sample',
+      }],
+    } as unknown as Parameters<ScreenLayoutStore['restore']>[0]);
+    expect(screen.parked).toHaveLength(1);
+    expect(Object.values(screen.parked[0]!.blocks)).toEqual([{ kind: 'chat', chatId: 'converted-real-group' }]);
+  });
+
+  it('cold-restores a split with ordinary local and remote tasks unchanged while relocating only the migrated task', () => {
+    const screen = new ScreenLayoutStore();
+    screen.show({ sessionId: 'ordinary', projectId: 'user-project' });
+    screen.showBeside({ sessionId: 'remote', projectId: 'remote-project~device' });
+    screen.showBeside({ sessionId: 'assistant', projectId: 'legacy' });
+    const saved = screen.snapshot;
+    if (!saved) throw new Error('Expected a saved split layout');
+    const aligned = alignSessionProjectReferences(saved, [
+      { conversationId: 'ordinary', projectId: 'user-project' },
+      { conversationId: 'remote', projectId: 'remote-project~device' },
+      { conversationId: 'assistant', projectId: 'tasks' },
+    ]);
+    expect(aligned.layout).toBe(saved.layout);
+    expect(aligned.focused).toBe(saved.focused);
+    const again = new ScreenLayoutStore();
+    again.restore(aligned);
+    expect(again.sessions.map(({ sessionId, projectId }) => ({ sessionId, projectId }))).toEqual([
+      { sessionId: 'ordinary', projectId: 'user-project' },
+      { sessionId: 'remote', projectId: 'remote-project~device' },
+      { sessionId: 'assistant', projectId: 'tasks' },
+    ]);
+    expect(again.focusedSession?.sessionId).toBe('assistant');
+    expect(again.snapshot?.layout).toEqual(saved.layout);
+  });
+
   it('第一次看一条会话:屏上一块,就是它', () => {
     const screen = new ScreenLayoutStore();
     screen.show(s('a'));
@@ -74,22 +148,14 @@ describe('一屏几块(spec session-page,#7052)', () => {
     expect(screen.joinedGroups).toEqual([]);
   });
 
-  it('拆开这一组:在屏上 = 只留正看着那块;收着的 = 不再记着', () => {
+  it('splitKeys:并排着的每一块装的什么(一块时为空,收起来的组不算)', () => {
     const screen = new ScreenLayoutStore();
     screen.show(s('a'));
-    screen.showBeside(s('b'));
-    screen.showBeside(s('c'));
-    screen.focus(screen.blockOfSession('b')!);
-    screen.dissolve('a');
-    expect(sessionsOn(screen)).toEqual(['b']);
-    expect(screen.joinedGroups).toEqual([]);
-
-    screen.showBeside(s('d'));
+    expect(screen.splitKeys).toEqual([]);
+    screen.showBeside({ kind: 'chat', chatId: 't' });
+    expect(screen.splitKeys).toEqual(['session:a', 'chat:t']);
     screen.show(s('e'));
-    expect(screen.parked).toHaveLength(1);
-    screen.dissolve('d');
-    expect(screen.parked).toHaveLength(0);
-    expect(sessionsOn(screen)).toEqual(['e']);
+    expect(screen.splitKeys).toEqual([]);
   });
 
   it('收着的组里的会话没了 / 开成窗:从那组拿走,不到两块就散了', () => {
@@ -234,17 +300,6 @@ describe('一屏几块(spec session-page,#7052)', () => {
     expect(sessionsOn(screen)).toEqual(['c']);
   });
 
-  it('角:左上那块让开展开侧栏的钮,右上那块让开窗口控制', () => {
-    const screen = new ScreenLayoutStore();
-    screen.show(s('a'));
-    const a = screen.blockOfSession('a')!;
-    screen.placeAt({ kind: 'session', ...s('b') }, a, 'right');
-    screen.placeAt({ kind: 'session', ...s('c') }, screen.blockOfSession('b')!, 'bottom');
-    expect(screen.corners(a)).toEqual({ topLeft: true, topRight: false });
-    expect(screen.corners(screen.blockOfSession('b')!)).toEqual({ topLeft: false, topRight: true });
-    expect(screen.corners(screen.blockOfSession('c')!)).toEqual({ topLeft: false, topRight: false });
-  });
-
   it('对半放不下(调用方量过):这一排一起均分', () => {
     const screen = new ScreenLayoutStore();
     screen.show(s('a'));
@@ -345,14 +400,114 @@ describe('一屏几块(spec session-page,#7052)', () => {
     expect(screen.focusedSession).toBeUndefined();
     expect(screen.recentSession?.sessionId).toBe('a');
   });
+});
 
-  it('拿走之前记下它挨着谁、在哪边(放回来回到原处)', () => {
+describe('每个入口记着上次停在哪一屏(fe-continuity A16)', () => {
+  const chat = (chatId: string) => ({ kind: 'chat' as const, chatId });
+  const chatsOn = (screen: ScreenLayoutStore) => screen.order.map((blockId) => screen.blocks.get(blockId)).map((block) => (block?.kind === 'chat' ? block.chatId : block?.kind === 'session' ? block.sessionId : block?.kind));
+
+  it('群里点开的私聊(资料卡「发消息」)整屏换掉群;切到别的群再切回来 = 回到那个私聊', () => {
     const screen = new ScreenLayoutStore();
-    screen.show(s('a'));
-    screen.showBeside(s('b'));
-    screen.placeAt({ kind: 'session', ...s('c') }, screen.blockOfSession('b')!, 'bottom');
-    expect(screen.originOf(screen.blockOfSession('b')!)).toEqual({ neighborId: screen.blockOfSession('c'), edge: 'top' });
-    expect(screen.originOf(screen.blockOfSession('c')!)).toEqual({ neighborId: screen.blockOfSession('b'), edge: 'bottom' });
-    expect(screen.originOf(screen.blockOfSession('a')!)).toEqual({ neighborId: screen.blockOfSession('b'), edge: 'left' });
+    screen.show(chat('g1'));
+    screen.withinEntry(() => screen.show(chat('dm')));
+    expect(chatsOn(screen)).toEqual(['dm']);
+    screen.show(chat('g2'));
+    expect(chatsOn(screen)).toEqual(['g2']);
+    screen.show(chat('g1'));
+    expect(chatsOn(screen), 'g1 comes back to where it was left').toEqual(['dm']);
+    expect(screen.entry).toBe(contentKey(chat('g1')));
+  });
+
+  it('内层侧栏点开的智能体会话也一样:切走再点群,回到那条会话', () => {
+    const screen = new ScreenLayoutStore();
+    screen.show(chat('g1'));
+    screen.withinEntry(() => screen.show(s('agent')));
+    screen.show(chat('g2'));
+    screen.show(chat('g1'));
+    expect(chatsOn(screen)).toEqual(['agent']);
+  });
+
+  it('回主群(群标题,或在这个群的屏里再点它那一行):回到群本身,记着的那一屏不要了', () => {
+    const screen = new ScreenLayoutStore();
+    screen.show(chat('g1'));
+    screen.withinEntry(() => screen.show(chat('dm')));
+    screen.show(chat('g1'));
+    expect(chatsOn(screen), 'the row of the group you are inside = the group').toEqual(['g1']);
+    screen.show(chat('g2'));
+    screen.show(chat('g1'));
+    expect(chatsOn(screen)).toEqual(['g1']);
+
+    screen.withinEntry(() => screen.show(chat('dm')));
+    screen.showRoot(chat('g1'));
+    expect(chatsOn(screen)).toEqual(['g1']);
+    screen.show(chat('g2'));
+    screen.show(chat('g1'));
+    expect(chatsOn(screen), 'after going back to the group, switching away and back shows the group').toEqual(['g1']);
+  });
+
+  it('从左边列表点的那一行就是它自己的入口:群 → 列表里的私聊 → 群 = 群', () => {
+    const screen = new ScreenLayoutStore();
+    screen.show(chat('g1'));
+    screen.show(chat('dm'));
+    screen.show(chat('g1'));
+    expect(chatsOn(screen)).toEqual(['g1']);
+    screen.show(chat('dm'));
+    expect(chatsOn(screen)).toEqual(['dm']);
+  });
+
+  it('记着的那一屏不是一组:左边列表不把它们并在一处;存下来再读回照旧记着', () => {
+    const screen = new ScreenLayoutStore();
+    screen.show(chat('g1'));
+    screen.withinEntry(() => screen.show(chat('dm')));
+    screen.show(chat('g2'));
+    expect(screen.joinedGroups).toEqual([]);
+    const again = new ScreenLayoutStore();
+    again.restore(screen.snapshot!);
+    again.show(chat('g1'));
+    expect(chatsOn(again)).toEqual(['dm']);
+  });
+
+  it('话题的入口永远是它的群:群里进话题、从别处(通知、链接)开话题,切走再点群都回到那个话题;话题没了回主群', () => {
+    const screen = new ScreenLayoutStore();
+    const g1 = contentKey(chat('g1'));
+    screen.show(chat('g1'));
+    screen.openUnder(g1, () => screen.show(chat('t1')));
+    screen.show(chat('dm'));
+    screen.show(chat('g1'));
+    expect(chatsOn(screen), 'back to the topic it was left on').toEqual(['t1']);
+    expect(screen.entry).toBe(g1);
+    screen.show(chat('g1'));
+    expect(chatsOn(screen), 'the group row while inside its topic = the group itself').toEqual(['g1']);
+
+    screen.show(chat('dm'));
+    screen.openUnder(g1, () => screen.show(chat('t2')));
+    expect(screen.entry, 'a topic opened from elsewhere still stands under its group').toBe(g1);
+    screen.show(chat('dm'));
+    screen.show(chat('g1'));
+    expect(chatsOn(screen)).toEqual(['t2']);
+
+    screen.show(chat('dm'));
+    screen.openUnder(g1, () => screen.show(chat('t2')));
+    expect(chatsOn(screen), 'reopening it brings back the screen kept under its group').toEqual(['t2']);
+    expect(screen.parkedContents).toEqual([]);
+
+    screen.show(chat('dm'));
+    screen.forgetContent(chat('t2'));
+    screen.show(chat('g1'));
+    expect(chatsOn(screen), 'its topic is gone: the group itself').toEqual(['g1']);
+  });
+
+  it('读回的旧摆法(没记入口)里只有一块:那一块就是入口', () => {
+    const before = new ScreenLayoutStore();
+    before.show(chat('g1'));
+    const { entry: _entry, ...saved } = before.snapshot!;
+    const screen = new ScreenLayoutStore();
+    screen.restore(saved);
+    expect(screen.entry).toBeNull();
+    screen.show(chat('g1'));
+    screen.withinEntry(() => screen.show(chat('dm')));
+    screen.show(chat('g2'));
+    screen.show(chat('g1'));
+    expect(chatsOn(screen)).toEqual(['dm']);
   });
 });

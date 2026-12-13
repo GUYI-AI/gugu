@@ -8,22 +8,36 @@ import { CreateSessionPage } from '../../../apps/desktop/src/mobile/agent-watch/
 import { composerDrafts } from '../../../apps/desktop/src/session/renderer/features/sessions/composer-drafts'
 import { mobileCreationDraftKey } from '../../../apps/desktop/src/mobile/agent-watch/create-session-draft'
 import { createNode, createReactHarness, deferred } from '../../support/testHarness'
+import { freshReplicaAccount } from '../../support/replicaAccount'
 
 type ComposerClient = ReturnType<typeof useAui>['composer']
 const state = vi.hoisted(() => ({ owner: 'creation-navigation', composer: null as ComposerClient | null }))
-const rpc = vi.hoisted(() => ({ options: vi.fn(), models: vi.fn(), create: vi.fn() }))
+const rpc = vi.hoisted(() => ({ options: vi.fn(), models: vi.fn(), create: vi.fn(), machine: vi.fn() }))
+vi.mock('@renderer/features/settings/subscriptions/ensure-agent-home', () => ({
+  ensureAgentHomeImported: async () => undefined,
+}))
+
 vi.mock('../../../apps/desktop/src/store/auth', async (original) => ({
   ...(await original<typeof import('../../../apps/desktop/src/store/auth')>()),
   useAuth: () => ({ user: { id: state.owner } }),
 }))
-vi.mock('../../../apps/desktop/src/mobile/agent-watch/useMachineLabel', () => ({
-  useMachineLabel: () => ({ label: () => 'Mac', isHome: () => false }),
+vi.mock('../../../apps/desktop/src/components/session-watch/useMachineLabel', () => ({
+  useMachineLabel: () => ({ label: (device: Device) => device.label, isHome: () => false }),
+}))
+// 新建页从设备目录里挑机器(DESIGN 4a):每一格把要测的那台放进目录。
+const store = vi.hoisted(() => ({ devices: [] as import('@gugu/core/shared/types/chat').Device[] }))
+vi.mock('../../../apps/desktop/src/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: store.devices, phones: [] }) }))
+// Each computer has a folder available to a standalone task on it.
+vi.mock('../../../apps/desktop/src/lib/groups/groupMounts', async original => ({
+  ...await original<object>(),
+  useAgentCreationMounts: () => ({ state: 'value', value: ['creation-device', 'second-device'].map(deviceId => ({
+    chatId: 'task-dm', deviceId, path: '/work/notes', createdAt: '2026-12-04T10:00:00.000Z',
+  })) }),
 }))
 vi.mock('../../../apps/desktop/src/hooks/useWakeCloudComputer', () => ({
   useCloudComputerWake: () => ({ issue: null, dropped: false, retry: vi.fn() }),
 }))
-vi.mock('../../../apps/desktop/src/mobile/agent-watch/CreateOptionsPill', () => ({ CreateOptionsPill: () => null }))
-vi.mock('../../../apps/desktop/src/mobile/agent-watch/sessionpage-rpc', () => ({
+vi.mock('../../../apps/desktop/src/components/session-watch/sessionpage-rpc', () => ({
   SessionpageRpcError: class SessionpageRpcError extends Error { readonly code = 'test' },
   fetchCreateOptions: rpc.options,
   fetchPhoneCreateOptions: rpc.options,
@@ -31,11 +45,20 @@ vi.mock('../../../apps/desktop/src/mobile/agent-watch/sessionpage-rpc', () => ({
   fetchPhoneCreateModels: rpc.models,
   createSession: rpc.create,
   createPhoneSession: rpc.create,
+  machineRpc: (...args: unknown[]) => { rpc.machine(...args); return { sessionTimeline: {
+    sessionCreateSkills: async () => ({ ok: true, value: { skills: [{ id: '/native/skills/meeting-notes/SKILL.md', name: 'meeting-notes', description: 'Record decisions and next steps' }] } }),
+  }, projects: {
+    inspectProjectPath: async ({ path }: { path: string }) => ({
+      isDirectory: true, existingProject: { id: 'project' }, existingFolderPath: path,
+    }),
+    listProjectFolders: async () => ({ success: true, data: [{ kind: 'root', path: '/work/notes' }] }),
+  } } },
 }))
 vi.mock('../../../apps/desktop/src/components/assistant-ui/thread.aui', async () => {
   const { useAui } = await import('../../../apps/desktop/node_modules/@assistant-ui/react')
-  const { ComposerAboveExtras } = await import('../../../apps/desktop/src/components/assistant-ui/composer-extras')
-  return { Thread: () => { state.composer = useAui().composer; return createElement(ComposerAboveExtras) } }
+  const { useComposerEditorRef } = await import('../../../apps/desktop/src/components/assistant-ui/composer-extras')
+  const { PromptEditor } = await import('../../../packages/session-ui/src/react/components/prompt-editor/prompt-editor')
+  return { ThreadComposer: () => { state.composer = useAui().composer; const ref = useComposerEditorRef(); return createElement(PromptEditor, { ref, onChange: text => state.composer!.setText(text) }) } }
 })
 
 const options: SessionpageSessionCreateOptions = {
@@ -49,7 +72,13 @@ const device: Device = {
 }
 const result: SessionpageSessionCreateResult = { conversationId: 'created-task', projectId: 'project', title: 'Created task' }
 let harness: ReturnType<typeof createReactHarness>
-beforeEach(() => {
+const pageOn = (on: Device, props: Omit<Parameters<typeof CreateSessionPage>[0], 'onBack'> & { onBack?: () => void }) => {
+  store.devices = [on]
+  return createNode(CreateSessionPage, props)
+}
+beforeEach(async () => {
+  await freshReplicaAccount(state.owner)
+
   harness = createReactHarness()
   state.composer = null
   state.owner = 'creation-navigation'
@@ -57,8 +86,9 @@ beforeEach(() => {
   rpc.options.mockReset().mockResolvedValue(options)
   rpc.models.mockReset().mockResolvedValue({ harness: 'codex', models: [], efforts: [], selected: null, selectedEffort: null })
   rpc.create.mockReset()
+  rpc.machine.mockReset()
 })
-afterEach(() => harness.cleanup())
+afterEach(() => { harness.cleanup() })
 
 async function sendFirst() {
   await act(async () => { state.composer!.setText('原来的任务'); state.composer!.send() })
@@ -70,7 +100,7 @@ describe('creation keeps its navigation and draft ownership', () => {
     const pending = deferred<SessionpageSessionCreateResult>()
     rpc.create.mockReturnValue(pending.promise)
     const onCreated = vi.fn()
-    await harness.render(createNode(CreateSessionPage, { device, onBack: vi.fn(), onCreated }))
+    await harness.render(pageOn(device, { onBack: vi.fn(), onCreated }))
     await sendFirst()
     await harness.render(null)
     await act(async () => { pending.resolve(result); await pending.promise })
@@ -81,17 +111,51 @@ describe('creation keeps its navigation and draft ownership', () => {
   it('does not replace newer typing when the first creation fails', async () => {
     const pending = deferred<SessionpageSessionCreateResult>()
     rpc.create.mockReturnValue(pending.promise)
-    await harness.render(createNode(CreateSessionPage, { device, onBack: vi.fn(), onCreated: vi.fn() }))
+    await harness.render(pageOn(device, { onBack: vi.fn(), onCreated: vi.fn() }))
     await sendFirst()
     await act(async () => { state.composer!.setText('正在写下一句'); pending.reject(new Error('network unavailable')); await Promise.resolve() })
     expect(state.composer!.getState().text).toBe('正在写下一句')
     expect(harness.container.querySelector('[data-testid="agent-watch-create-error"]')).not.toBeNull()
   })
 
-  it('does not request creation options from an online phone whose host has stopped', async () => {
+  it('does not offer or read an online phone whose host has stopped: it is not a machine to run on', async () => {
     const stoppedPhone = { ...device, platform: 'android', capabilities: { host_kind: 'phone', host_runtime_capability: 0, terminals: [], runtimes: [] } } as Device
-    await harness.render(createNode(CreateSessionPage, { device: stoppedPhone, onBack: vi.fn(), onCreated: vi.fn() }))
+    await harness.render(pageOn(stoppedPhone, { onBack: vi.fn(), onCreated: vi.fn() }))
     expect(rpc.options).not.toHaveBeenCalled()
-    expect(harness.container.querySelector('[data-testid="agent-watch-offline-why"]')).not.toBeNull()
+    await act(async () => { harness.container.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-model-device"]')!.click() })
+    expect(document.querySelector('[data-dimension="machine"][data-option-id]')).toBeNull()
+  })
+
+  // owner 12-06: an offline computer is never the default, and a new Agent's row has no skills (the desktop's has none).
+  it('an offline computer is not chosen: nothing is read from it and the row offers no skills', async () => {
+    await harness.render(pageOn({ ...device, is_online: false, status: 'offline' }, { onCreated: vi.fn() }))
+    expect(harness.container.querySelector('[data-testid="agent-watch-create-skills"]')).toBeNull()
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+    expect(harness.container.querySelector('[data-testid="agent-watch-create-folder"] .gg-phone-composer-control-label')?.textContent).toBe('选择文件夹')
+    expect(harness.container.querySelector('[data-testid="prompt-editor"]')).toBeNull()
+    expect(rpc.machine).not.toHaveBeenCalled()
+    expect(rpc.options).not.toHaveBeenCalled()
+  })
+
+  it('keeps the composing draft while replacing device catalogs, without exposing or submitting old options', async () => {
+    const next = deferred<SessionpageSessionCreateOptions>()
+    rpc.options.mockImplementation((id: string) => id === 'second-device' ? next.promise : Promise.resolve(options))
+    store.devices = [device, { ...device, device_id: 'second-device', label: 'Second Mac' }]
+    await harness.render(createNode(CreateSessionPage, { onCreated: vi.fn() }))
+    const composer = state.composer!
+    // Another computer is another folder: picked in the folder menu, where each folder names its computer.
+    await act(async () => { composer.setText('正在输入的草稿'); harness.container.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-folder"]')!.click() })
+    await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="phone-task-folder"][data-option-id^="second-device"]')!.click() })
+    await act(async () => { harness.container.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-model-device"]')!.click() })
+    expect(state.composer).toBe(composer)
+    expect(composer.getState().text).toBe('正在输入的草稿')
+    expect(document.querySelector<HTMLButtonElement>('[data-dimension="harness"][data-testid="agent-watch-create-options-drill"]')!.disabled).toBe(true)
+    expect(harness.container.querySelector('[data-testid="agent-watch-create-options-loading"]')).not.toBeNull()
+    expect(rpc.models).not.toHaveBeenCalledWith('second-device', expect.anything(), expect.anything(), expect.anything())
+    await act(async () => { composer.send() })
+    expect(rpc.create).not.toHaveBeenCalled()
+    await act(async () => { next.resolve(options); await next.promise })
+    expect(rpc.models).toHaveBeenLastCalledWith('second-device', 'codex', null, null)
+    expect(composer.getState().text).toBe('正在输入的草稿')
   })
 })

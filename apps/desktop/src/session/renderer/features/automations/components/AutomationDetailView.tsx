@@ -4,27 +4,29 @@ import { observer } from 'mobx-react-lite';
 import { useState } from 'react';
 import { Button } from '@renderer/lib/ui/button';
 import {
-  DropdownMenu,
+  DropdownMenuRoot as DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-} from '@renderer/lib/ui/dropdown-menu';
+} from '@/components/ui/Menu';
 import { EditableNameField } from '@renderer/lib/ui/editable-name-field';
 import { PanelTabs } from '@renderer/lib/ui/panel-tabs';
 import { Switch } from '@renderer/lib/ui/switch';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/lib/ui/tooltip';
+import { TooltipRoot as Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/Tooltip';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { isSpentOneTimeAutomation, type Automation } from '@shared/core/automations/automation';
-import { useAutomationEventBridge, useAutomations } from '../use-automations';
+import { useAutomations } from '../use-automations';
+import { useAgents } from '@renderer/lib/stores/use-agents';
+import { Unknown } from '@/components/ui/Unknown';
 import { useAutomationSettingsAutoSave } from '../useAutomationSettingsAutoSave';
 import { AutomationSettingsFields } from './AutomationSettingsFields';
 import { NextRunBanner } from './NextRunBanner';
 import { RunHistory } from './RunHistory';
-import { SheetHeader } from './sheet-header';
+import { AutomationDrawerHeader } from './automation-drawer-header';
 
 type AutomationTab = 'runs' | 'settings';
 
-export interface AutomationDetailViewProps {
+interface AutomationDetailViewProps {
   automation: Automation;
   onClose: () => void;
   onDelete?: (automation: Automation) => void;
@@ -47,7 +49,30 @@ export const AutomationDetailView = observer(function AutomationDetailView(
   );
 });
 
-const AutomationSettingsDetailView = observer(function AutomationSettingsDetailView({
+/**
+* The form seeds once, from the machine's agent list: it is mounted once that list is read, ❌ seeded with no agent
+* (an empty choice would be saved). A machine that cannot act now is not asked: its form is drawn read-only at once.
+*/
+const AutomationSettingsDetailView = observer(function AutomationSettingsDetailView(props: AutomationDetailViewProps) {
+  const { translate } = useSessionMessages();
+  const agents = useAgents();
+  if (agents.state !== 'unknown' || props.readOnly) return <AutomationSettingsForm {...props} />;
+  return (
+    <div className="flex h-full flex-col" data-testid="automation-detail-pending">
+      <AutomationDrawerHeader title={translate('automations.detailsLabel')} onClose={props.onClose} />
+      <div className="flex flex-col gap-2 px-4">
+        <Unknown className="h-9 w-full" />
+        <Unknown className="h-8 w-full rounded-lg" />
+        <Unknown className="my-2 h-8 w-48" />
+      </div>
+      <div className="min-h-0 flex-1 px-4 pb-4">
+        <Unknown className="h-full w-full" />
+      </div>
+    </div>
+  );
+});
+
+const AutomationSettingsForm = observer(function AutomationSettingsForm({
   automation,
   onClose,
   onDelete,
@@ -63,8 +88,6 @@ const AutomationSettingsDetailView = observer(function AutomationSettingsDetailV
     { value: 'settings', label: translate('automations.tabSettings') },
   ];
 
-  useAutomationEventBridge(automation.id);
-
   const { formState, setCronExpr, handlePromptBlur, handleNameBlur, saveError } =
     useAutomationSettingsAutoSave(automation);
   const { name, setName } = formState;
@@ -75,7 +98,7 @@ const AutomationSettingsDetailView = observer(function AutomationSettingsDetailV
 
   return (
     <div className="flex h-full flex-col">
-      <SheetHeader title={translate('automations.detailsLabel')} onClose={onClose} />
+      <AutomationDrawerHeader title={translate('automations.detailsLabel')} onClose={onClose} />
       <div className="flex flex-col gap-2 px-4">
         <div className="flex w-full items-center justify-between gap-2">
           <div className="flex flex-1 flex-row items-center gap-3">
@@ -188,7 +211,6 @@ const AgentScheduleDetailView = observer(function AgentScheduleDetailView({
   const { translate } = useSessionMessages();
   const [name, setName] = useState(automation.name);
   const { rename, runNow } = useAutomations();
-  useAutomationEventBridge(automation.id);
 
   const agent = automation.agentSession;
   const gone = agent?.gone ?? true;
@@ -202,7 +224,7 @@ const AgentScheduleDetailView = observer(function AgentScheduleDetailView({
 
   return (
     <div className="flex h-full flex-col">
-      <SheetHeader title={translate('automations.detailsLabel')} onClose={onClose} />
+      <AutomationDrawerHeader title={translate('automations.detailsLabel')} onClose={onClose} />
       <div className="flex flex-col gap-2 px-4">
         <div className="flex w-full items-center justify-between gap-2">
           <div className="flex flex-1 flex-row items-center gap-3">
@@ -243,12 +265,12 @@ const AgentScheduleDetailView = observer(function AgentScheduleDetailView({
         </div>
         <NextRunBanner automationId={automation.id} />
         <div className="flex flex-col gap-2 rounded-lg bg-background-1 p-2 text-sm">
-          <span className="flex items-start gap-2 text-foreground-muted">
+          <div className="flex items-start gap-2 text-foreground-muted">
             <AutomationAgentAvatar sessionId={automation.agentSessionId} />
             {gone
               ? translate('automations.agentScheduleNoteGone')
               : translate('automations.agentScheduleNote', { name: agent?.name ?? '' })}
-          </span>
+          </div>
           <span className="text-xs text-foreground-passive">
             {translate('automations.agentScheduleText')}
           </span>

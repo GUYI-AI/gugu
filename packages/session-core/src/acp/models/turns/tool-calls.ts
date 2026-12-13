@@ -7,7 +7,7 @@ import { toolCallGroupKindSchema, toolStatusSchema } from './tools';
 
 /**
  * 一张工具交回来的图:ACP `content` 里 `{ type: 'image', data, mimeType }` 那一块,原样留下(148 10-14)。
- * MCP 工具的结果块就是 ACP 的块 —— App 的 app_check、浏览器截图……两个桥都这么交(Codex 桥自 10-14 起)。
+ * MCP 工具的结果块就是 ACP 的块 —— 卡片预览、浏览器截图……两个桥都这么交(Codex 桥自 10-14 起)。
  * 文字块照旧落 `outputText`;图以前被解码丢掉,卡上只剩一句 `[Image: …]`。
  */
 export const toolImageSchema = z.object({
@@ -17,26 +17,7 @@ export const toolImageSchema = z.object({
 });
 export type ToolImage = z.infer<typeof toolImageSchema>;
 
-/** One lazy tool picture, or the existing record lookup's precise refusal. */
-export const toolImageLookupSchema = z.discriminatedUnion('ok', [
-  z.object({ ok: z.literal(true), image: toolImageSchema }),
-  z.object({
-    ok: z.literal(false),
-    code: z.enum(['no_such_item', 'no_such_image', 'too_large']),
-    message: z.string(),
-  }),
-]);
-export type ToolImageLookup = z.infer<typeof toolImageLookupSchema>;
-
-/** 画这张图用的地址(桌面工具卡与手机工具卡同一个)。 */
-export function toolImageUrl(image: ToolImage): string {
-  return `data:${image.mimeType};base64,${image.data}`;
-}
-
-/**
- * 历史传输投影里的一张图:只说有这么一张、多大(base64 字数),图本身不带(transport-trim)。界面滚到它时
- * 按 (会话, 条目, 第几张) 去机器上取(`sessionTimeline.sessionToolImage`)。
- */
+/** 历史传输投影里的一张图:只说有这么一张、多大(base64 字数),图本身不带(transport-trim)。 */
 export const toolImageRefSchema = z.object({
   mimeType: z.string(),
   chars: z.number().int().nonnegative(),
@@ -68,7 +49,7 @@ export interface BaseToolCallItem {
   outputText?: string;
   /** 工具交回来的图(ACP `content` 里的 image 块),见 `ToolImage`。 */
   images?: ToolImage[];
-  /** 历史传输投影里替代 `images` 的那一格:每张图的类型和大小,图要另取。见 `ToolImageRef`。 */
+  /** 历史传输投影里替代 `images` 的那一格:每张图的类型和大小。见 `ToolImageRef`。 */
   imageRefs?: ToolImageRef[];
   /**
    * 这次调用**留下了一个还在跑的后台任务**(claude 的 `run_in_background` Bash、
@@ -87,6 +68,11 @@ export interface BaseToolCallItem {
    * The source record stays complete; this metadata lets the tool card disclose the cropped preview.
    */
   trimmedChars?: number;
+  /**
+   * Set on an item a page sent as its folded form (transport-trim `folded-form`): what a fold shows when opened was
+   * left out. Never stored. The reader reads the item's turn again, whole, when a row drawn from it comes on screen.
+   */
+  held?: true;
 }
 
 export interface ExecuteToolCall extends BaseToolCallItem {
@@ -264,7 +250,7 @@ export function toolDisplayName(node: ToolNode): string {
  */
 export function toolCallLabel(toolCall: ToolCallItem): string {
   const name = toolDisplayName(toolCall);
-  const label = toolCall.kind === 'mcp-tool-call' ? [toolCall.server, name].filter(Boolean).join(' · ') : name;
+  const label = toolCall.kind === 'mcp-tool-call' ? [toolCall.server, name].filter(Boolean).join(', ') : name;
   return label || toolCall.title;
 }
 
@@ -328,6 +314,8 @@ export const baseToolCallItemSchema = z.object({
   backgroundTaskDone: z.literal(true).optional(),
   /** 发给手机时被裁掉的字数(传输层痕迹,桌面侧恒缺;见 session-record/transport-trim.ts)。 */
   trimmedChars: z.number().int().positive().optional(),
+  /** Transport trace: sent as its folded form, see BaseToolCallItem. */
+  held: z.literal(true).optional(),
   /** Raw provider parent id used to rebuild the tree; not a render link. */
   parentToolCallId: z.string().optional(),
   /** Nested provider or reducer-derived tool nodes owned by this call. */

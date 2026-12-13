@@ -14,7 +14,10 @@ final class GuguAgentRuntime {
         return start(context, owner, false);
     }
     static synchronized Process start(Context context, String owner, boolean persistentHost) throws Exception {
-        File runtime = new File(context.getFilesDir(), "embedded-node/" + BuildConfig.VERSION_NAME);
+        AccountClosurePreparation.requireOpen(context, owner);
+        File root = new File(context.getFilesDir(), "embedded-node");
+        long installed = context.getPackageManager().getPackageInfo(context.getPackageName(), 0).lastUpdateTime;
+        File runtime = new File(root, PhoneAgentRuntimeFiles.directoryName(BuildConfig.VERSION_NAME, installed));
         if (!new File(runtime, "complete").exists()) {
             copyAssets(context, "agent-runtime", runtime);
             JSONArray aliases = new JSONArray(new String(Files.readAllBytes(new File(runtime, "library-aliases.json").toPath()), StandardCharsets.UTF_8));
@@ -25,11 +28,15 @@ final class GuguAgentRuntime {
                 Files.createSymbolicLink(link.toPath(), java.nio.file.Paths.get(alias.getString("target")));
             }
             new File(runtime, "complete").createNewFile();
+            for (File old : PhoneAgentRuntimeFiles.obsoleteDirectories(BuildConfig.VERSION_NAME, installed, root.listFiles(File::isDirectory))) {
+                java.io.IOException error = PhoneAgentRuntimeFiles.remove(old);
+                if (error != null) android.util.Log.w("GuguAgentRuntime", "Unable to remove previous runtime " + old.getName(), error);
+            }
         }
         File home = persistentHost
             ? new File(context.getNoBackupFilesDir(), "phone-agent-runtime/" + GuguAgentHostPolicy.owner(owner))
             : new File(context.getFilesDir(), "phone-agent/" + GuguAgentHostPolicy.owner(owner));
-        if (!home.isDirectory() && !home.mkdirs()) throw new IllegalStateException("无法创建手机 Agent 会话目录");
+        if (!home.isDirectory() && !home.mkdirs()) throw new IllegalStateException("无法创建手机智能体目录");
         ProcessBuilder builder = new ProcessBuilder(new File(context.getApplicationInfo().nativeLibraryDir, "libgugu_node.so").getPath(), new File(runtime, "agent.mjs").getPath());
         builder.directory(home);
         builder.environment().put("HOME", home.getPath());
@@ -39,7 +46,12 @@ final class GuguAgentRuntime {
         builder.environment().put("PI_PACKAGE_DIR", runtime.getPath());
         builder.environment().put("GUGU_AGENT_HOME", home.getPath());
         builder.environment().put("TZ", java.util.TimeZone.getDefault().getID());
-        return builder.start();
+        // Asset preparation can outlive the first check. Serialize the final launch
+        // with the native closure seal; prepare never waits for drain under this lock.
+        synchronized (GuguAuthStoragePlugin.STORAGE_LOCK) {
+            AccountClosurePreparation.requireOpen(context, owner);
+            return builder.start();
+        }
     }
 
     private static void copyAssets(Context context, String source, File destination) throws Exception {

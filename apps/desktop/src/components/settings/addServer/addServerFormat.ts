@@ -1,6 +1,7 @@
 // #6264 添加一台机器:界面上要拼的几样文字(字节、系统摘要、要复制给管理员的命令)。纯函数,单测直接测。
+import { metadataSeparator } from '@/i18n/format'
 import type { Device } from '@gugu/core/shared/types/chat'
-import type { ServerSshInstallMachine, ServerSshInstallStep, SshConfigHost } from '../../../lib/serverSshInstall'
+import type { ServerSshInstallMachine, ServerSshInstallStep, SshConfigHost } from '../../../../shared/server-ssh-install'
 
 /** 1536 → `1.5 KB`;给进度用,一位小数、按 1024 进位。 */
 export function formatBytes(bytes: number): string {
@@ -20,7 +21,7 @@ export function formatBytes(bytes: number): string {
 export function progressText(progress: NonNullable<ServerSshInstallStep['progress']>): string {
   if (progress.total && progress.total > 0) {
     const percent = Math.min(100, Math.floor((progress.done / progress.total) * 100))
-    return `${formatBytes(progress.done)} / ${formatBytes(progress.total)} · ${percent}%`
+    return `${formatBytes(progress.done)} / ${formatBytes(progress.total)} (${percent}%)`
   }
   return formatBytes(progress.done)
 }
@@ -34,7 +35,7 @@ function archLabel(arch: string): string {
 /** 识别出来的系统,一行:`Ubuntu 22.04.4 LTS · arm64 · glibc 2.35`。 */
 export function machineSummary(machine: Pick<ServerSshInstallMachine, 'os' | 'distro' | 'arch' | 'libc'>): string {
   const system = machine.distro || (machine.os === 'Darwin' ? 'macOS' : machine.os)
-  return [system, archLabel(machine.arch), machine.libc].filter(Boolean).join(' · ')
+  return [system, archLabel(machine.arch), machine.libc].filter(Boolean).join(metadataSeparator())
 }
 
 /** 给 shell 用的单引号转义(命令里带 `[` `]` 时 zsh 会当通配,必须引起来)。 */
@@ -43,8 +44,14 @@ function shellQuote(value: string): string {
 }
 
 /** 指纹变了时,删掉旧记录的那条命令。 */
-export function knownHostsRemoveCommand(host: string): string {
-  return `ssh-keygen -R ${shellQuote(host)}`
+export function knownHostsRemoveCommand(host: string, location?: string): string | null {
+  if (!/^(?!-)[a-zA-Z0-9._:%[\]-]+$/.test(host)) return null
+  const remove = `ssh-keygen -R ${shellQuote(host)}`
+  if (!location) return remove
+  const file = /^(.+):[1-9]\d*$/.exec(location)?.[1]
+  // Show an executable command only for absolute paths that can be quoted identically in sh and PowerShell.
+  if (!file || !/^(?:\/|[a-zA-Z]:[\\/])[\p{L}\p{N}._ /\\:-]+$/u.test(file)) return null
+  return `${remove} -f ${shellQuote(file)}`
 }
 
 /** 请管理员开启「退出登录后继续运行」的那条命令。 */

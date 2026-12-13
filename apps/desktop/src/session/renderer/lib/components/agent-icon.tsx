@@ -1,4 +1,4 @@
-import { useAgentIcon } from '../stores/use-agents';
+import { agentIconOf } from './agent-icon-table';
 import { PluginIcon } from './plugin-icon';
 
 interface AgentIconProps {
@@ -11,7 +11,7 @@ interface AgentIconProps {
 }
 
 export function AgentIcon({ id, size = 16, className, grayscale }: AgentIconProps) {
-  const icon = useAgentIcon(id);
+  const icon = agentIconOf(id);
   if (!icon) return null;
 
   return <PluginIcon id={id} icon={icon} size={size} className={className} grayscale={grayscale} />;

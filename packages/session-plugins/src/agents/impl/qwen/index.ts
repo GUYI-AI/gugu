@@ -21,14 +21,16 @@ import { buildQwenHookConfig } from './hooks';
 import { QWEN_PERMISSION_MODES } from './permission-modes';
 import { icon } from './icon';
 import { qwenSubscription } from './subscription';
+import { qwenRevert } from './revert';
 
 const sessionBundle = qwenSessionBundleDescriptor satisfies SessionBundleDescriptor;
 const qwenMcp = qwenScopedMcpAdapter();
 
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'qwen',
     name: 'Qwen Code',
+    publisher: '通义千问',
     description:
       "Command-line interface to Alibaba's Qwen Code models for coding assistance and code completion.",
     websiteUrl: 'https://github.com/QwenLM/qwen-code',
@@ -39,6 +41,7 @@ export const plugin = definePlugin(
      * 厂商账号是不是硬门槛 —— 判据与陷阱见 `capabilities/vendor-account.ts` 抬头。
      * 这一格是**实测**出来的，❌ 不收「文档写着」。
      */
+    // 「API Key 连接」(#2507):一把 key 怎么进这一家的进程,见 ./api-key-connection.ts。
     vendorAccount: {
       kind: 'not-required',
       evidence:
@@ -63,7 +66,6 @@ export const plugin = definePlugin(
         model: {
           channel: 'reload-session',
           ack: 'none',
-          busy: 'reject',
           reloadRequired: true,
           recovery: 'runtime-restart',
         },
@@ -71,15 +73,14 @@ export const plugin = definePlugin(
          * permission = `session/set_config_option {configId:'mode'}`,有回读 —— 2026-10-06 mac1 实测(#6953),
          * qwen 0.24.4,裸 ACP + #6221 的假端点:设 default 写文件问 1 次、设 yolo 不问写成、设 plan 被拦,
          * 响应里 `mode.currentValue` 都是设进去的那一档。
-         * · busy = reject:一轮在跑时切档 qwen 当场收下、**当轮**就生效(这一轮后面的写文件已不再问),
-         *   ❌ 写成 queue-next-turn(那是「下一轮才生效」)。
+         * · 一轮在跑时切档 qwen 当场收下、**当轮**就生效(#4846 矩阵 qwen 0.29.5 复测:切到 plan 后
+         *   同一轮的写文件被「blocked by plan mode」拦下)。
          * · 缺了这一维时,Work 会话除了完全访问一档都起不来,完全访问又悄悄停在 qwen 无 flag 的 `auto`
          *   (不在档位表里,人看不到也选不到)。选「编辑」按档位表落到 `default`(见 QWEN_PERMISSION_MODES)。
          */
         permission: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'none',
           allowStartupDowngrade: true,
@@ -179,17 +180,20 @@ export const provider = registerPluginBehavior(plugin, {
     materialize: materializeQwenSessionBundle,
   },
   subscription: qwenSubscription,
-  acp: createNativeAcpBehavior(() => ({
-    args: ['--acp', '--experimental-skills'],
-  })),
+  acp: {
+    ...createNativeAcpBehavior(() => ({
+      args: ['--acp', '--experimental-skills'],
+    })),
+    revert: qwenRevert,
+  },
   prompt: {
     buildCommand: (ctx) =>
       buildStandardCommand(ctx, {
         // 终端腿的档位 flag 全部从同一张档位表派生(#6221);edit 不在表里,composer 不摆、spawn 前已解析掉,
         // 所以这里没有 editFlag —— ❌ 别补一个:qwen 没有兑现得了 Edit 的档。
         autoApproveFlag: `--approval-mode=${QWEN_PERMISSION_MODES['full-access'].id}`,
-        planFlag: `--approval-mode=${QWEN_PERMISSION_MODES.plan.id}`,
         readOnlyFlag: `--approval-mode=${QWEN_PERMISSION_MODES['read-only'].id}`,
+        nativeModelFlags: ['--model', '-m'],
         initialPromptFlag: '-i',
         resumeFlag: '--resume',
         cliSessionIdFlag: '--resume',

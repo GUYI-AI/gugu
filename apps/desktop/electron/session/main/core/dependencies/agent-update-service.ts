@@ -17,12 +17,8 @@ import { events } from '@main/lib/events';
 import type { InstallSourceVersions } from '@shared/core/agents/agent-payload';
 import { agentInstallationStatusUpdatedChannel } from '@shared/events/appEvents';
 import { toAgentInstallationStatus } from '../agents/agent-payload-builder';
-import { foldAgentPrograms } from '../agents/agent-programs';
-import { getPlugin } from '../agents/plugin-registry';
-import { agentProgramsOf } from '@gugu/session-core/deps/runtime';
 import type { AgentInstallationStatus } from '@shared/core/agents/agent-payload';
 import { LatestVersionService } from './latest-version-service';
-import { probeInstallSources, rankInstallSources } from './install-source-race';
 import { getDependencyDescriptor } from './registry';
 
 /**
@@ -42,7 +38,7 @@ function parseVersion(version: string | null): semver.SemVer | null {
  * The machine an install would land on, in npm's own `os`-`cpu` vocabulary — which is what
  * platform package names are built from (`…-darwin-arm64`, `…-linux-x64`).
  */
-export type InstallTarget = { platform: string; arch: string };
+type InstallTarget = { platform: string; arch: string };
 
 function isNewerVersion(installed: string, latest: string): boolean {
   const a = semver.coerce(installed);
@@ -67,8 +63,7 @@ type StoredEvent = {
  * Subscribes to manager.onStatusUpdated events, enriches them with update info, and
  * emits the enriched events on the desktop event channels.
  *
- * A single instance is shared across local and SSH managers (latest-version is host-agnostic;
- * updateAvailable is computed per-host from each host's reported installed version).
+ * The desktop uses one instance for its local dependency manager.
  *
  * Gating: each installation's updateAvailable is additionally gated through
  * installationCanUpdate() — unknown-source installs with a package-manager strategy
@@ -84,19 +79,12 @@ export class AgentUpdateService {
   /** Cache of latest versions keyed by dependency and, for npm, registry. */
   private latestVersionCache = new Map<string, string | null>();
 
-  /**
-   * 上一趟测速排出来的下载源顺序,按依赖 id 存。第一条 = 这次用哪个源,后面的是换源重试的候选。
-   *
-   * 只活在进程内存里、也只是一个**偏好**:没有读数时安装照旧走 descriptor 的推荐源,
-   * ❌ 不因为「还没测过」就拦着不让装。
-   */
-  private installSourceRanking = new Map<DependencyId, string[]>();
+  /** Management requests waiting for the local installation inventory. */
+  private pendingNpmUpdates = new Set<DependencyId>();
+
   /** Last raw event per depId for re-emitting after async fetch. */
   private storedEvents = new Map<string, StoredEvent>();
-  /**
-   * 每一行依赖最近一次发出去的 DTO —— 一家几个程序时(#6335)要拿**各行最新的那份**折成这一家的,
-   * 而事件是一行一行来的。
-   */
+  /** 每一行依赖最近一次发出去的 DTO:同一个最新版本不重复发。 */
   private lastStatuses = new Map<string, AgentInstallationStatus>();
 
   constructor(options?: { logger?: Logger }) {
@@ -164,30 +152,27 @@ export class AgentUpdateService {
     installOptions: InstallOption[],
     target?: InstallTarget,
   ): Promise<InstallSourceVersions> {
-    const sources = new Map<string, string>();
+    const sources = new Map<string, { packageName: string; pinned?: string }>();
     for (const option of installOptions) {
       if (option.registry && option.registryPackage) {
-        sources.set(option.registry, option.registryPackage);
+        sources.set(option.registry, { packageName: option.registryPackage, pinned: option.registryVersion });
       }
     }
 
-    // 这一趟顺手计时:谁先正确答出来,谁就是下一次安装的下载源(#6157)。测法见
-    // `install-source-race.ts`(借 nrm 的做法)。❌ 不为选源另发一趟请求。
-    const probes = await probeInstallSources([...sources.keys()], async (registry) => {
-      const packageName = sources.get(registry)!;
+    // Display metadata has no side effect on the next installation's source.
+    const entries = await Promise.all([...sources.keys()].map(async (registry) => {
+      const { packageName, pinned } = sources.get(registry)!;
       const [version, platformBuild] = await Promise.all([
         this.latestVersionService.fetchLatestVersion(
-          { kind: 'npm', package: packageName },
+          { kind: 'npm', package: packageName, ...(pinned ? { version: pinned } : {}) },
           registry,
         ),
         target
-          ? this.latestVersionService.probePlatformBuild(packageName, registry, target)
+          ? this.latestVersionService.probePlatformBuild(packageName, registry, target, pinned)
           : Promise.resolve('unknown' as const),
       ]);
-      return { version, platformBuild };
-    });
-    this.installSourceRanking.set(id, rankInstallSources(probes));
-    const entries = probes.map((p) => [p.registry, p.version, p.platformBuild] as const);
+      return [registry, version, platformBuild] as const;
+    }));
 
     const knownVersions = entries
       .map(([, version]) => parseVersion(version))
@@ -211,26 +196,16 @@ export class AgentUpdateService {
       descriptor?.updates?.kind === 'supported' ? descriptor.updates.releaseSource : undefined;
     if (releaseSource?.kind === 'npm') {
       for (const [registry, version] of entries) {
-        // Only cache a resolved version. Caching null would make handleManagerEvent — which
-        // fetches only when the entry is `undefined` — treat one unreachable registry as a
-        // final answer and never check that agent again for the life of the process.
-        if (version !== null && sources.get(registry) === releaseSource.package) {
+        const source = sources.get(registry);
+        // A failed request or a different install pin cannot supply this update source.
+        if (version !== null && source?.packageName === releaseSource.package
+          && (source.pinned ?? 'latest') === (releaseSource.version ?? 'latest')) {
           this.latestVersionCache.set(this.cacheKey(id, descriptor, registry), version);
         }
       }
     }
 
     return result;
-  }
-
-  /**
-   * 这一家该按什么顺序试下载源(#6157)。
-   *
-   * 读的是上一趟「查最新版本」的计时结果(面板一打开就发过)。还没测过就是空数组 ——
-   * 调用方据此退回 descriptor 的推荐源,❌ 不在这里现测一趟把安装按住。
-   */
-  installSourceOrder(id: DependencyId): string[] {
-    return this.installSourceRanking.get(id) ?? [];
   }
 
   /**
@@ -254,26 +229,39 @@ export class AgentUpdateService {
     this.storedEvents.set(storageKey, { raw: event, installedVersion: event.state.version });
 
     const registry = this.registryFor(descriptor, event.hostDependency);
-    const latestCached = this.latestVersionCache.get(
-      this.cacheKey(event.id as DependencyId, descriptor, registry),
-    );
+    const latestCached = this.latestVersionCache.get(this.cacheKey(event.id, descriptor, registry));
 
-    if (latestCached !== undefined) {
-      // We have a cached latest version — enrich and emit immediately
-      this.emitEnrichedEvent(event, descriptor, latestCached);
+    this.emitEnrichedEvent(event, descriptor, latestCached ?? null);
+    // Discovery also runs when opening a chat. npm checks start only after a management request.
+    if (descriptor.updates?.kind === 'supported' && descriptor.updates.releaseSource.kind === 'npm') {
+      if (this.pendingNpmUpdates.has(event.id)) {
+        this.checkNpmManagementUpdate(event.id, descriptor, event.hostDependency);
+      }
       return;
     }
+    if (latestCached === undefined) void this.fetchLatestAndReemit(event.id, descriptor, registry);
+  }
 
-    // Emit the raw event first (no update info yet), then kick off async fetch.
-    //
-    // The fetch runs even when the event carries no hostDependency. Its re-emit is discarded in
-    // that case, but the fetch also populates latestVersionCache, which getUpdateInfo reads
-    // directly — skipping it leaves that path with no data. Cache entries are keyed per registry,
-    // so a fetch made before the selection is known lands under the default registry and does not
-    // mask a later lookup for the selected one.
-    this.emitEnrichedEvent(event, descriptor, null);
+  checkManagementUpdates(manager: HostDependencyManager, pluginId?: string): void {
+    for (const id of manager.getAll().keys()) {
+      const descriptor = getDependencyDescriptor(id);
+      if (descriptor?.updates?.kind !== 'supported' || descriptor.updates.releaseSource.kind !== 'npm') continue;
+      if (pluginId && id !== pluginId) continue;
+      this.checkNpmManagementUpdate(id, descriptor, manager.getHostDependency(id));
+    }
+  }
 
-    void this.fetchLatestAndReemit(event.id as DependencyId, descriptor, registry);
+  private checkNpmManagementUpdate(
+    id: DependencyId,
+    descriptor: DependencyDescriptor,
+    host: HostDependency | undefined,
+  ): void {
+    if (!host?.installations.some((installation) => installation.version !== null)) {
+      this.pendingNpmUpdates.add(id);
+      return;
+    }
+    this.pendingNpmUpdates.delete(id);
+    void this.fetchLatestAndReemit(id, descriptor, this.registryFor(descriptor, host));
   }
 
   private async fetchLatestAndReemit(
@@ -305,12 +293,12 @@ export class AgentUpdateService {
     const stored = this.storedEvents.get(storageKey);
     if (!stored) return;
 
-    // A user can switch registries while the previous request is in flight. Do not apply the
-    // older source's result to the newer event; the newer request owns that re-emission.
-    // Both sides are normalised registry ids, so this is the same test the two cache keys
-    // performed — minus two registry lookups and two string concatenations.
+    // A user can switch registries while a request is in flight. Publish a result only
+    // if its registry still matches the latest inventory.
     if (this.registryFor(descriptor, stored.raw.hostDependency) !== registry) return;
 
+    // Detail reads can populate the cache before the renderer receives the same version.
+    if (this.lastStatuses.get(id)?.latestVersion === latestVersion) return;
     this.emitEnrichedEvent(stored.raw, descriptor, latestVersion);
   }
 
@@ -337,15 +325,7 @@ export class AgentUpdateService {
     if (enrichedHostDep) {
       const dto = toAgentInstallationStatus(event.id, enrichedState, enrichedHostDep);
       this.lastStatuses.set(event.id, dto);
-      // 渲染层按**插件**记状态:伴随程序那一行的变化要以属主那一家的合并读数发出去,
-      // ❌ 不发一条 id 叫 `antigravity-cli` 的「插件」状态(#6335)。
-      const pluginId = descriptor?.ownerId ?? event.id;
-      const parts = agentProgramsOf(getPlugin(pluginId));
-      const folded = parts.length > 1
-        ? foldAgentPrograms(parts, (dependencyId) => this.lastStatuses.get(dependencyId))
-        : dto;
-      // 主程序那一行还没来过 = 这一家还没法说清,等它来(它来时会带上这一行)。
-      if (folded) events.emit(agentInstallationStatusUpdatedChannel, folded);
+      events.emit(agentInstallationStatusUpdatedChannel, dto);
     }
   }
 

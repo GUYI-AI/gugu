@@ -4,7 +4,7 @@ import { makePtySessionId } from '@shared/core/pty/ptySessionId';
 
 type InterruptResult = Awaited<ReturnType<typeof ptyController.interrupt>>;
 
-export interface TuiTurnInterruptDeps {
+interface TuiTurnInterruptDeps {
   interrupt(ptySessionId: string): Promise<InterruptResult>;
   markInterrupted(params: { sessionId: string; projectId: string }): Promise<void>;
 }

@@ -1,0 +1,136 @@
+import type { CSSProperties, KeyboardEvent, MouseEvent } from 'react'
+import { useTranslation } from 'react-i18next'
+import type { ChatItem, GroupChatSettings } from '@gugu/core/shared/types/chat'
+import { groupInviteAccess } from '../../lib/groupMemberPermissions'
+import { openPanelItem } from '../../session/renderer/features/chats/chat-tabs/chat-layouts'
+import { folderItem } from '../../session/renderer/features/chats/chat-tabs/chat-panel-item'
+import { useChatStore } from '../../store/chatContext'
+import { Avatar } from '../Avatar'
+import { AliasInput } from '../contacts/AliasInput'
+import { DetailsRow } from '../details/DetailsParts'
+import { updateDisplayAlias } from '../../lib/displayOverrides'
+import { useAuth } from '../../store/auth'
+import { useChatFolderName } from './chatFolderName'
+import { GroupAddMenu } from './GroupAddMenu'
+import { TopicAddButton } from './RoomCardActions'
+import { SettingsNavRow } from './groupSettingsUi'
+import { Unknown } from '../ui/Unknown'
+import { ChevronRight, Pencil, Tag } from '@/lib/icons'
+
+// 群信息主页上的行:群成员(头像、「+」、人数)、这个群的文件夹、我给它的备注。从 GroupMembersSection 拆出来,各自只做一件事。
+
+// The faces give way on a narrow row: whole ones that do not fit wrap onto a second line this box does not show (paddingLeft
+// keeps the first face's -6px overlap inside it); 「+」 and the count keep their room.
+const memberStackStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', minWidth: 0, height: 24, overflow: 'hidden', paddingLeft: 6, marginRight: 8 }
+const memberStackItemStyle: CSSProperties = { display: 'inline-flex', marginLeft: -6, borderRadius: 'var(--radius-circle)' }
+const inviteSlotStyle: CSSProperties = { display: 'inline-flex', marginRight: 8 }
+const MEMBER_PREVIEW_COUNT = 5
+
+/**
+ * 群成员那一行:点这一行进成员页;头像后面的「+」是群的那一个添加菜单(GroupAddMenu,同成员页标题),
+ * 选人页开在这一页上面,关了还在这一页。「+」在这一行里面,所以它(连同传送出去的菜单、选人页)的点击和按键不往上冒。
+ */
+export function GroupMembersRow({ chatId, settings, memberIds, total, onOpen, topic }: {
+  /** A topic's: 「话题成员 N 人」, its 「+」 the topic's (TopicAddButton). */
+  topic?: ChatItem
+  chatId: string
+  settings: GroupChatSettings | null
+  memberIds: readonly string[]
+  /** null until the roster is read. */
+  total: number | null
+  onOpen: () => void
+}) {
+  const { t } = useTranslation('messaging')
+  const { identitiesById } = useChatStore('identitiesById')
+  const contain = (event: MouseEvent | KeyboardEvent) => event.stopPropagation()
+  return (
+    <SettingsNavRow
+      title={t(topic ? 'group.memberList.titleTopic' : 'group.settings.members')}
+      testId="group-settings-members"
+      onClick={onOpen}
+      value={(
+        <>
+          <span style={memberStackStyle}>
+            {memberIds.slice(0, MEMBER_PREVIEW_COUNT).map((id) => (
+              <span key={id} style={memberStackItemStyle}>
+                <Avatar name={identitiesById[id]?.display_name ?? ''} avatarUrl={identitiesById[id]?.avatar ?? null} seed={id} size={24} />
+              </span>
+            ))}
+          </span>
+          <span style={inviteSlotStyle} onClick={contain} onKeyDown={contain}>
+            {topic ? <TopicAddButton chat={topic} canAdd={topic.status === 'active' && groupInviteAccess('topic', settings).showInvite} size="sm" />
+              : <GroupAddMenu chatId={chatId} canAddMembers={groupInviteAccess('group', settings).showInvite} size="sm" />}
+          </span>
+          {total ?? <Unknown className="w-[2ch]" />}
+        </>
+      )}
+    />
+  )
+}
+
+/** The mobile info page's shortcut to this chat's shared files tab. */
+export function GroupChatFolderRow({ chatId }: { chatId: string }) {
+  return <SettingsNavRow title={useChatFolderName()} testId="group-settings-folder" onClick={() => openPanelItem(chatId, folderItem())} />
+}
+
+/**
+ * 详情页(第 16 版设计稿 .memb)的群成员块:叠着的头像、「群成员」、人数、「+」(GroupAddMenu)、›;点它进成员页。
+ * 和 GroupMembersRow 同一份数据、同一个「+」、同一个去处,只是画法不同。
+ */
+export function GroupMembersBlock({ chatId, settings, memberIds, total, people, agents, onOpen, topic }: Parameters<typeof GroupMembersRow>[0] & {
+  /** People and agents in it; null until the roster is read (then only the total is said). */
+  people: number | null; agents: number | null
+}) {
+  const { t } = useTranslation('messaging')
+  const { identitiesById } = useChatStore('identitiesById')
+  const contain = (event: MouseEvent | KeyboardEvent) => event.stopPropagation()
+  return (
+    <div role="button" tabIndex={0} data-testid="group-settings-members" onClick={onOpen}
+      onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onOpen() } }}
+      className="mb-3 flex h-12 shrink-0 cursor-pointer items-center gap-[10px] rounded-xl bg-[var(--muted)] px-3 text-[length:var(--font-body)]">
+      <span className="flex shrink-0 ps-1.5">
+        {/* 窄了先让头像:详情页(@container/details)不到 380 只留 3 个,不到 300 不留。 */}
+        {memberIds.slice(0, 4).map((id, index) => (
+          <span key={id} className={`-ms-1.5 flex rounded-full ring-2 ring-[var(--muted)] @max-[300px]/details:hidden ${index >= 3 ? '@max-[380px]/details:hidden' : ''}`}>
+            <Avatar name={identitiesById[id]?.display_name ?? ''} avatarUrl={identitiesById[id]?.avatar ?? null} seed={id} size={22} />
+          </span>
+        ))}
+      </span>
+      <span className="shrink-0 whitespace-nowrap">{t(topic ? 'group.memberList.titleTopic' : 'group.settings.members')}</span>
+      <span className="min-w-0 flex-1 truncate text-[length:var(--font-caption)] text-[var(--muted-fg)]">{topic ? (total === null ? <Unknown className="w-[2ch]" /> : t('groupDetails.people', { count: total }))
+        : people !== null && agents !== null ? `${t('groupDetails.people', { count: people })} · ${t('groupDetails.agents', { count: agents })}`
+        : total === null ? <Unknown className="w-[2ch]" /> : t('group.settings.memberCount', { count: total })}</span>
+      <span className="ms-auto flex shrink-0 items-center" onClick={contain} onKeyDown={contain}>
+        {topic ? <TopicAddButton chat={topic} canAdd={topic.status === 'active' && groupInviteAccess('topic', settings).showInvite} labeled />
+          : <GroupAddMenu chatId={chatId} canAddMembers={groupInviteAccess('group', settings).showInvite} labeled />}
+      </span>
+      <ChevronRight className="size-3.5 shrink-0 text-[var(--faint-fg)]" />
+    </div>
+  )
+}
+
+/** My private alias for a group: the same field a person's or an agent's card has, as a row of the group's details. */
+export function GroupAliasRow({ chat, mobile = false }: { chat: ChatItem; mobile?: boolean }) {
+  const { t } = useTranslation('contacts')
+  const { user } = useAuth()
+  const { setAlias } = useChatStore('setAlias')
+  const save = async (alias: string) => {
+    if (!user) throw new Error('An authenticated account is required')
+    await updateDisplayAlias(user.id, { kind: 'group', id: chat.id }, alias)
+    setAlias({ chatId: chat.id }, alias || null)
+  }
+  // key: a draft never carries over to the next group. The row's value in its own look, as wide as its text; the pencil
+  // sits where the other rows' chevron does (the input's tint padding takes the gap), so the values end on one edge,
+  // and text-end keeps that edge where field-sizing is missing. A label: clicking the pencil edits; on a phone it
+  // reaches the row's full tap height.
+  const input = (
+    <label className={`flex min-w-0 max-w-full cursor-text items-center ${mobile ? '-my-3 gap-4 py-3' : 'gap-1'}`}>
+      <AliasInput key={chat.id} data-testid="group-alias-input" aria-label={t('profile.alias')} alias={chat.alias} onSave={save}
+        className={`-mx-1 max-w-full px-1 py-px text-end text-[var(--muted-fg)] [field-sizing:content] ${mobile ? 'text-[length:var(--font-body)] leading-[var(--lh-body)]' : 'text-[length:var(--font-caption)] leading-[var(--lh-caption)]'}`} />
+      <Pencil aria-hidden className={`size-3.5 shrink-0 text-[var(--faint-fg)] ${mobile ? 'mx-px' : ''}`} />
+    </label>
+  )
+  return mobile
+    ? <SettingsNavRow title={t('profile.alias')} testId="group-alias-row" value={input} />
+    : <DetailsRow icon={<Tag />} label={t('profile.alias')} testId="group-alias-row" end={input} />
+}

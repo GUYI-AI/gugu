@@ -28,7 +28,6 @@ import { ChatRoot } from '@session-chat/ChatRoot';
 import type {
   ChatCommands,
   ChatItem,
-  CommandProvider,
   MentionProvider,
   TranscriptTurn,
 } from '@session-chat/index';
@@ -55,7 +54,7 @@ function StoryViewport(props: { height?: number; width?: number; children: JSX.E
 }
 
 /** Props shared by story hosts. */
-export type ChatHostProps = {
+type ChatHostProps = {
   items?: Array<ChatItem | TranscriptTurn>;
   /** Override viewport width in px (default: 880). */
   width?: number;
@@ -68,8 +67,6 @@ export type ChatHostProps = {
   commands?: ChatCommands;
   /** Optional mention provider — when supplied, @-token text renders as pills. */
   mentionProvider?: MentionProvider;
-  /** Optional command provider — when supplied, /token text renders as chips. */
-  commandProvider?: CommandProvider;
 };
 
 /**
@@ -101,7 +98,7 @@ export function ChatHostExpanded(props: {
   height: number;
   commands?: ChatCommands;
 }) {
-  const ctx = createChatContext({ theme: DEFAULT_THEME });
+  const ctx = createChatContext({ locale: () => 'en-US', theme: DEFAULT_THEME });
   const state = createChatState(ctx);
   onCleanup(() => {
     state.dispose();
@@ -122,7 +119,6 @@ export function ChatHostExpanded(props: {
         context={ctx}
         state={state}
         stickToBottom
-        pinUserMessages
         commands={() => commands()}
       />
     </StoryViewport>
@@ -134,10 +130,9 @@ export function ChatHostExpanded(props: {
  * so stories can inspect the Solid reactive tree in devtools.
  */
 export function ChatHost(props: ChatHostProps) {
-  const ctx = createChatContext({
+  const ctx = createChatContext({ locale: () => 'en-US',
     theme: DEFAULT_THEME,
     mentionProvider: props.mentionProvider,
-    commandProvider: props.commandProvider,
   });
   const state = createChatState(ctx);
   onCleanup(() => {
@@ -157,7 +152,6 @@ export function ChatHost(props: ChatHostProps) {
         context={ctx}
         state={state}
         stickToBottom
-        pinUserMessages
         commands={() => commands()}
       />
     </StoryViewport>
@@ -185,7 +179,7 @@ export function ScriptedChat(props: {
    */
   wrapTranscript?: (api: TranscriptApi) => TranscriptApi & { dispose?: () => void };
 }) {
-  const ctx = createChatContext({ theme: DEFAULT_THEME });
+  const ctx = createChatContext({ locale: () => 'en-US', theme: DEFAULT_THEME });
   const state = createChatState(ctx);
   onCleanup(() => {
     state.dispose();
@@ -239,7 +233,6 @@ export function ScriptedChat(props: {
         context={ctx}
         state={state}
         stickToBottom
-        pinUserMessages
         commands={() => commands()}
       />
     </StoryViewport>

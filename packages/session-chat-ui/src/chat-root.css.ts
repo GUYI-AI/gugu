@@ -6,15 +6,13 @@
  * should now pass a VE class or a raw CSS class string.
  */
 
-import { style } from '@vanilla-extract/css';
-import { fadeOverlayTop } from './styles/effects.css';
+import { keyframes, style } from '@vanilla-extract/css';
 import { vars } from './styles/theme.css';
 import {
   CHAT_CONTENT_GUTTER_PX,
   CHAT_CONTENT_MAX_WIDTH_REM,
   CHAT_CONTENT_MAX_WIDTH_WIDE_REM,
   CHAT_CONTENT_WIDE_BREAKPOINT_REM,
-  CHAT_PIN_FADE_HEIGHT_PX,
 } from './layout-geometry';
 
 /** Max-width of the centered content column — matches user message cards. */
@@ -47,6 +45,7 @@ export const outerClip = style({
   // sans font rather than the browser default. Prose/code set font-family
   // explicitly; this only affects elements that rely on inheritance.
   fontFamily: vars.fontSans,
+  colorScheme: vars.colorScheme,
 });
 
 /** Scroll container — the element ChatRoot attaches its scroll listener to. */
@@ -56,6 +55,11 @@ export const scrollContainer = style({
   width: '100%',
   overflowX: 'hidden',
   overflowY: 'auto',
+  // ChatRoot owns anchoring (its row anchor, rescaled on a width change). The browser's own anchoring would move
+  // scrollTop first when a read forces layout before the column's ResizeObserver; ChatRoot then takes that as the
+  // reader scrolling and re-anchors them in the old geometry. Nothing is lost: rows are placed from measured heights,
+  // so a DOM-only height change inside a row is already a layout bug (images paint as link chips for that reason).
+  overflowAnchor: 'none',
   // Reserve a stable gutter so the scrollbar appearing/disappearing does not
   // change contentRect.width, which would trigger prose re-wrap ("flash") and
   // transient height desync ("overlap") on every thinking expand/collapse.
@@ -80,6 +84,49 @@ export const canvas = style({
   position: 'relative',
 });
 
+// One dot lengthens while the one before it shortens, on the same curve: the three always add up to the same width,
+// so the group never shifts sideways.
+const olderPageFlow = keyframes({
+  '0%': { width: 5, opacity: 0.2, animationTimingFunction: 'cubic-bezier(0.45, 0, 0.55, 1)' },
+  '33.333%': { width: 13, opacity: 0.62, animationTimingFunction: 'cubic-bezier(0.45, 0, 0.55, 1)' },
+  '66.667%': { width: 5, opacity: 0.2 },
+  '100%': { width: 5, opacity: 0.2 },
+});
+
+/**
+ * An older page is on its way: three dots in the padding above the first row, the lit one handing its length on to
+ * the next. The box takes no layout space and contains its own layout, so showing, hiding and animating it never
+ * moves or re-measures a row.
+ */
+export const olderPageLoading = style({
+  position: 'absolute',
+  left: '50%',
+  width: 31,
+  height: 5,
+  marginLeft: -15.5,
+  display: 'flex',
+  justifyContent: 'center',
+  gap: 4,
+  contain: 'strict',
+  pointerEvents: 'none',
+});
+
+export const olderPageLoadingDot = style({
+  flex: 'none',
+  width: 5,
+  height: 5,
+  borderRadius: 2.5,
+  background: vars.fg,
+  opacity: 0.2,
+  animation: `${olderPageFlow} 1500ms infinite`,
+  selectors: {
+    '&:nth-child(1)': { animationDelay: '-1500ms' },
+    '&:nth-child(2)': { animationDelay: '-1000ms' },
+    '&:nth-child(3)': { animationDelay: '-500ms' },
+  },
+  '@media': { '(prefers-reduced-motion: reduce)': { animation: 'none', opacity: 0.34 } },
+});
+
 /**
  * Zero-height width probe — carries `contentClass` so it reports the capped
  * content-column width. The width ResizeObserver targets this instead of the
@@ -93,56 +140,19 @@ export const widthProbeClass = style({
   pointerEvents: 'none',
 });
 
+/** The rows' own parent: no box, so each row is still placed against the canvas. */
+export const rowsLayer = style({
+  display: 'contents',
+});
+
 /** Per-unit row wrapper — translates each row to its virtualizer Y position. */
 export const unitRowWrapper = style({
   position: 'absolute',
   top: 0,
   left: 0,
   width: '100%',
-  willChange: 'transform',
   contain: 'layout paint style',
 });
-
-/**
- * A user message row's lane (@@@sticky-user-lanes in ChatRoot): spans its turn, so the row inside it
- * sticks to the top while the turn is on screen and is pushed off by the next lane. Above the rows of
- * its turn; clicks pass through everywhere but the row itself.
- */
-export const pinLane = style({
-  zIndex: 1,
-  pointerEvents: 'none',
-});
-
-/** The user row inside its lane; its backdrop is opaque only while stuck. */
-export const pinSticky = style({
-  // `top` is per row (ChatRoot): the card lands on the pin line whatever the row's collapsed top gap.
-  position: 'sticky',
-  pointerEvents: 'auto',
-  // `scroll-state` is newer than csstype's list; it lets pinFade show only while the row is stuck.
-  containerType: 'scroll-state' as 'normal',
-});
-
-/** A normal bubble has no full-width card behind it. Protect the pinned row once it actually sticks. */
-export const pinBackdrop = style({
-  position: 'absolute', inset: 0, zIndex: -1, pointerEvents: 'none',
-  background: vars.bg, opacity: 0,
-  '@container': { 'scroll-state(stuck: top)': { opacity: 1 } },
-});
-
-/** 16px fade under the stuck row: signals that rows scroll beneath it. Not drawn at rest. */
-export const pinFade = style([
-  fadeOverlayTop,
-  {
-    position: 'absolute',
-    top: '100%',
-    left: 0,
-    right: 0,
-    height: `${CHAT_PIN_FADE_HEIGHT_PX}px`,
-    pointerEvents: 'none',
-    opacity: 0,
-    '@container': { 'scroll-state(stuck: top)': { opacity: 1 } },
-  },
-]);
 
 /**
  * Default content centering class.
@@ -161,7 +171,7 @@ export const defaultContentClass = style({
  * Content overlay slot — non-scrolling cover above the transcript/scroll,
  * below the composer. Click-through by default so an empty/transparent overlay
  * never blocks scrolling; host content opts into pointer-events as needed.
- * z-index 15: above the pin lanes in the scroller, below composerSlotClass (20).
+ * z-index 15: above the rows in the scroller, below composerSlotClass (20).
  */
 export const contentOverlaySlotClass = style({
   position: 'absolute',

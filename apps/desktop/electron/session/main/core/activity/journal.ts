@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { activityEventSchema, activityObservationSchema, activityQuerySchema, type ActivityEvent, type ActivityObservation,
-  type ActivityQuery } from '@shared/core/activity';
+  type ActivityQuery } from '../../../../foundation/activity-contract';
 import { withoutSleep, type ConfirmedSleep } from './confirmed-sleep';
+import { sessionName } from '../sessions/session-name';
 
 type Row = { seq: number; data: string };
 type Coverage = { started_at: number; last_seen_at: number; ended_at: number | null };
@@ -69,17 +70,6 @@ export class ActivityJournal {
     }
     return null;
   }
-  /**
-   * Whether a later revert in the same session removed the stored turn this event names. Stored sequences are taken
-   * again after a revert, so the event's turn_seq names its turn only until then; both facts come from the stored
-   * history writer and are ordered by this journal.
-   */
-  turnRevertedAfter(eventId: string): boolean {
-    return this.sql.prepare(`SELECT 1 FROM activity_events turn JOIN activity_events revert
-      ON revert.session_id = turn.session_id AND revert.seq > turn.seq AND revert.kind = 'session.history_reverted'
-      WHERE turn.event_id = ? AND json_extract(revert.data, '$.turn_seq') <= json_extract(turn.data, '$.turn_seq')
-      LIMIT 1`).get(eventId) !== undefined;
-  }
   get(eventId: string): ActivityEvent {
     const row = this.sql.prepare('SELECT data FROM activity_events WHERE event_id = ?').get(eventId) as { data: string } | undefined;
     if (!row) throw new Error('Activity event does not exist on this machine');
@@ -89,7 +79,7 @@ export class ActivityJournal {
     if (this.fault) throw new Error('Activity capture failed in this process; coverage is incomplete. Check the host log.');
     const q = activityQuerySchema.parse(input);
     const identity = this.sql.prepare('SELECT id FROM activity_coverage ORDER BY rowid LIMIT 1').get() as { id: string } | undefined;
-    const signature = createHash('sha256').update(JSON.stringify([identity?.id, q.since, q.until, q.session_id ?? null, q.project_id ?? null])).digest('hex');
+    const signature = createHash('sha256').update(JSON.stringify([identity?.id, q.since, q.until, q.session_id ?? null])).digest('hex');
     let after = 0;
     let high = (this.sql.prepare('SELECT COALESCE(MAX(seq), 0) AS n FROM activity_events').get() as { n: number }).n;
     if (q.cursor) {
@@ -103,17 +93,15 @@ export class ActivityJournal {
     // Unknown event time is queried by observation time, and remains null in the answer.
     const conditions = ['seq > ?', 'seq <= ?', 'COALESCE(occurred_at, observed_at) >= ?', 'COALESCE(occurred_at, observed_at) < ?'];
     const args: (string | number)[] = [after, high, Date.parse(q.since), Date.parse(q.until)];
-    for (const field of ['session_id', 'project_id'] as const) if (q[field]) { conditions.push(`${field} = ?`); args.push(q[field]); }
+    if (q.session_id) { conditions.push('session_id = ?'); args.push(q.session_id); }
     const rows = this.sql.prepare(`SELECT seq, data FROM activity_events WHERE ${conditions.join(' AND ')} ORDER BY seq LIMIT ?`).all(...args, q.limit + 1) as Row[];
-    const page = rows.slice(0, q.limit);
+    const events = rows.slice(0, q.limit).map(row => ({ ...activityEventSchema.parse(JSON.parse(row.data)), sequence: row.seq }));
     // Current session metadata, not input/reply text and not an event-time title.
-    const sessionIds = [...new Set(page.flatMap(row => {
-      const event = activityEventSchema.parse(JSON.parse(row.data));
-      return event.session_id ? [event.session_id] : [];
-    }))];
-    const titles = sessionIds.length === 0 ? [] : this.sql.prepare(
-      `SELECT id, title FROM sessions WHERE id IN (${sessionIds.map(() => '?').join(',')})`
-    ).all(...sessionIds) as Array<{ id: string; title: string }>;
+    const sessionIds = [...new Set(events.flatMap(event => event.session_id ? [event.session_id] : []))];
+    // A session's one name (session-name.ts): its pending-bind record is the only stored copy.
+    const named = sessionIds.length === 0 ? [] : this.sql.prepare(
+      `SELECT id, json_extract(config, '$.agentDisplayName') AS agentDisplayName FROM sessions WHERE id IN (${sessionIds.map(() => '?').join(',')})`
+    ).all(...sessionIds) as Array<{ id: string; agentDisplayName: string | null }>;
     const segments = this.sql.prepare(`SELECT started_at, last_seen_at, ended_at FROM activity_coverage
       WHERE started_at < ? AND COALESCE(ended_at, last_seen_at) >= ? ORDER BY started_at`).all(Date.parse(q.until), Date.parse(q.since)) as Coverage[];
     // Sleep can start before this query window and has no session/project. Read
@@ -124,9 +112,9 @@ export class ActivityJournal {
     const sleeps: ConfirmedSleep[] = sleepRows.map(row => activityObservationSchema.parse(JSON.parse(row.data)))
       .map(event => ({ since: event.occurred_at!, until: event.sleep_until_at!, source: event.sleep_source! }));
     return {
-      events: page.map(row => ({ ...activityEventSchema.parse(JSON.parse(row.data)), sequence: row.seq })),
-      session_titles: Object.fromEntries(titles.map(row => [row.id, row.title])),
-      next_cursor: rows.length > q.limit ? Buffer.from(JSON.stringify({ v: 1, signature, after: page.at(-1)!.seq, high })).toString('base64url') : null,
+      events,
+      session_titles: Object.fromEntries(named.map(row => [row.id, sessionName({ id: row.id, config: { agentDisplayName: row.agentDisplayName ?? undefined } })])),
+      next_cursor: rows.length > q.limit ? Buffer.from(JSON.stringify({ v: 1, signature, after: events.at(-1)!.sequence, high })).toString('base64url') : null,
       order: 'observation_sequence',
       coverage: { scope: 'this_machine', queried_at: this.now(), collector_running: this.segmentId !== null,
         segments: withoutSleep(segments, sleeps), sleep_intervals: sleeps,

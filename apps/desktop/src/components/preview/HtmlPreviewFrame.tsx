@@ -1,11 +1,18 @@
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { readOnce } from '@/lib/replica';
+import { Button } from '@/components/ui/Button';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
-import { PREVIEW_LINK_MESSAGE_TYPE } from '@/session/shared/preview/preview-link-script';
+import type { HtmlPreviewAnnotationContext } from './use-html-preview-annotations';
+import { HtmlPreviewSurface } from './HtmlPreviewSurface';
+import { previewReloadQueue } from './preview-reload';
+import { rendererLogger } from '@/lib/log';
+
+const log = rendererLogger('html-preview');
 
 /** 登记一次预览的结果:拿到地址,或一句「起不来」的原因(画在预览位置上)。 */
 export type HtmlPreviewRegistration =
-  | { ok: true; url: string; update: (html: string) => Promise<string>; release: () => void }
+  | { ok: true; url: string; update: (html: string) => Promise<string>; release: () => void; assetsChanged?: (paths?: string[]) => Promise<boolean>; document?: (url: string) => string | undefined }
   | { ok: false; message: string };
 
 interface HtmlPreviewFrameProps {
@@ -16,24 +23,28 @@ interface HtmlPreviewFrameProps {
    * 按「哪个文件」记住它;正文变了不重登记,只推新正文(见下)。
    */
   register: (documentHtml: string) => Promise<HtmlPreviewRegistration>;
-  /** 页面里要离开这个预览的点击(注入脚本 postMessage 过来的 href)。 */
-  onLink: (href: string) => void;
+  /** 页面里要离开这个预览的点击(注入脚本 postMessage 过来的 href),咕咕自己的链接除外;答开没开。 */
+  onLink: (href: string) => boolean;
   /**
-   * 变了就重载一次(#6264 别的机器上:同一目录里存了别的文件 / agent 一轮干完改了东西 —— 旁边的样式、脚本
-   * 只有磁盘那一份,文档正文没变也要重取)。不给 = 只跟着正文走。
+   * Explicit retry/reload request. Workspace changes use subscribeChanges and the fetched dependency list.
    */
   reloadKey?: number;
+  subscribeChanges?: (changed: (paths?: readonly string[]) => void) => () => void;
+  /** Optional tab-owned position; otherwise the surface retains it for this mount. */
+  scrollPosition?: { x: number; y: number };
+  /** The element a link named (`#id`): scrolled to instead of the kept position; a new object scrolls again. */
+  anchor?: { id: string };
+  annotation?: HtmlPreviewAnnotationContext;
 }
 
 /**
  * 预览本体:本机与 #6264 别的机器上的「文件」页签共用 —— 两边只差「登记走哪条」「链接开到哪」,
  * 这两样由调用方注入;地址、沙箱、改字即见、链接拦截只写这一份。
  */
-export function HtmlPreviewFrame({ fileName, rawContent, register, onLink, reloadKey }: HtmlPreviewFrameProps) {
+export function HtmlPreviewFrame({ fileName, rawContent, register, onLink, reloadKey, subscribeChanges, scrollPosition, anchor, annotation }: HtmlPreviewFrameProps) {
   const [preview, setPreview] = useState<Extract<HtmlPreviewRegistration, { ok: true }> | null>(null);
   const [url, setUrl] = useState<string>();
   const [failed, setFailed] = useState<string | null>(null);
-  const iframeRef = useRef<HTMLIFrameElement | null>(null);
 
   // 登记时带的是**登记那一刻**的正文,所以这里要一份不随 effect 依赖走的引用。
   const rawContentRef = useRef(rawContent);
@@ -43,29 +54,25 @@ export function HtmlPreviewFrame({ fileName, rawContent, register, onLink, reloa
   /** 登记没起来之后,`reloadKey` 再变(那台机器回来了 / 文件变了)就重新登记一次。 */
   const [attempt, setAttempt] = useState(0);
 
-  // frame 只管理一次登记的生命周期;协议登记或 Blob 的更新/撤销由传输适配提供。
+  // frame 只管理一次登记的生命周期;协议登记或 srcdoc 的更新/撤销由传输适配提供。
   useEffect(() => {
     let cancelled = false;
     let registered: Extract<HtmlPreviewRegistration, { ok: true }> | null = null;
     setPreview(null);
     setFailed(null);
-    void (async () => {
-      const content = rawContentRef.current;
+    const content = rawContentRef.current;
+    void readOnce(async () => {
       const result = await register(content);
-      if (cancelled) {
-        if (result.ok) result.release();
-        return;
-      }
-      if (!result.ok) {
-        // 预览起不来要说是哪一条起不来,❌ 别画一张白页让人以为文件是空的。
-        setFailed(result.message);
-        return;
-      }
+      if (!result.ok) throw new Error(result.message);
+      return result;
+    }, { retry: 3 }).then((result) => {
+      // A mount closed during registration still owns its eventual release.
+      if (cancelled) return result.release();
       registered = result;
       registeredContentRef.current = content;
       setUrl(result.url);
       setPreview(result);
-    })().catch((error: unknown) => {
+    }).catch((error: unknown) => {
       if (!cancelled) setFailed(error instanceof Error ? error.message : 'Preview unavailable');
     });
     return () => {
@@ -75,23 +82,37 @@ export function HtmlPreviewFrame({ fileName, rawContent, register, onLink, reloa
   }, [register, attempt]);
 
   // 预览看的是**编辑器缓冲区**,不是磁盘那一份:改一个字、切到预览就该看见,不必先保存。
-  // 更新后的地址由适配给出:协议追加版本,Blob 重建地址;frame 不判断平台。
+  // 更新后的地址由适配给出:协议追加版本,srcdoc 换一版正文的名字;frame 不判断平台。
   const [revision, setRevision] = useState(0);
+  const reload = useCallback(() => {
+    // A different host may only have been briefly unavailable. Retry registration instead of leaving a recoverable failure on screen.
+    if (failed) setAttempt((n) => n + 1);
+    else { registeredContentRef.current = null; setRevision((n) => n + 1); }
+  }, [failed]);
   useEffect(() => {
-    if (!preview) return;
-    // 登记时那一份已经发过去了,这里不重复推一遍 —— 否则每次打开预览都要白加载两次。
-    if (registeredContentRef.current === rawContent) return;
+    if (!subscribeChanges || (!preview?.assetsChanged && !failed)) return;
+    const queue = previewReloadQueue(preview?.assetsChanged ?? (async () => true), reload,
+      (error) => log.error({ error: String(error) }, 'Could not check preview dependencies'));
+    const off = subscribeChanges(queue.changed);
+    return () => { off(); queue.dispose(); };
+  }, [preview, subscribeChanges, failed, reload]);
+  useEffect(() => {
+    // The registered text is already loaded. Only push edits and explicit refreshes.
+    if (!preview || registeredContentRef.current === rawContent) return;
     let cancelled = false;
-    void preview.update(rawContent).then((nextUrl) => {
-      if (cancelled) return;
-      registeredContentRef.current = rawContent;
-      setFailed(null);
-      setUrl(nextUrl);
-    }).catch((error: unknown) => {
-      if (!cancelled) setFailed(error instanceof Error ? error.message : 'Preview unavailable');
-    });
+    const timer = setTimeout(() => {
+      void preview.update(rawContent).then((nextUrl) => {
+        if (cancelled) return;
+        registeredContentRef.current = rawContent;
+        setFailed(null);
+        setUrl(nextUrl);
+      }).catch((error: unknown) => {
+        if (!cancelled) setFailed(error instanceof Error ? error.message : 'Preview unavailable');
+      });
+    }, 200);
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
   }, [preview, rawContent, revision]);
 
@@ -99,51 +120,25 @@ export function HtmlPreviewFrame({ fileName, rawContent, register, onLink, reloa
   useEffect(() => {
     if (seenReloadKey.current === reloadKey) return;
     seenReloadKey.current = reloadKey;
-    // 上次没登记上(别的机器上的页面:那台机器一时没应答):重新登记,❌ 一直停在那句失败上。
-    if (failed) setAttempt((n) => n + 1);
-    else {
-      registeredContentRef.current = null;
-      setRevision((n) => n + 1);
-    }
-  }, [reloadKey, failed]);
-
-  // 页面里要离开这个预览的点击由注入脚本 postMessage 过来,交给调用方决定开到哪去。
-  useEffect(() => {
-    function onMessage(e: MessageEvent) {
-      if (e.source !== iframeRef.current?.contentWindow) return;
-      const data = e.data as { type?: string; href?: string } | null;
-      if (!data || data.type !== PREVIEW_LINK_MESSAGE_TYPE || typeof data.href !== 'string') return;
-      onLink(data.href);
-    }
-    window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
-  }, [onLink]);
+    reload();
+  }, [reloadKey, reload]);
 
   if (failed) {
     return (
-      <div className="flex h-full w-full items-center justify-center bg-background-secondary-1 px-6 text-center text-xs text-foreground-passive">
-        {failed}
+      <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-[var(--card)] px-6 text-center text-xs text-[var(--text-secondary)]">
+        <p role="alert">{failed}</p>
+        <Button size="sm" variant="secondary" onClick={() => setAttempt(n => n + 1)}>{translateSessionMessage('settings.readAgain')}</Button>
       </div>
     );
   }
 
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden bg-background-secondary-1">
-      {preview ? (
-        <iframe
-          ref={iframeRef}
-          title={fileName}
-          src={url}
-          // allow-scripts:让页面自己的脚本与那段链接拦截跑起来。
-          // 仍然不给 allow-same-origin —— 这一条与地址是两回事:**地址决定 URL 怎么解析,
-          // 源决定它能读到什么**。有了地址,锚点和相对路径已经对了;不给同源,它就读不到自己
-          // 这个 origin 下的存储、也发不出同源请求。两样都要。
-          sandbox="allow-scripts"
-          className="w-full min-h-0 flex-1 border-0 bg-[var(--bg-primary)]"
-        />
+    <div className="flex h-full w-full flex-col overflow-hidden bg-[var(--card)]">
+      {preview && url ? (
+        <HtmlPreviewSurface fileName={fileName} url={url} document={preview.document} onLink={onLink} scrollPosition={scrollPosition} anchor={anchor} annotation={annotation} />
       ) : (
         <div className="flex h-full items-center justify-center">
-          <LoadingIndicator ariaLabel={translateSessionMessage('task.loading')} />
+          <LoadingIndicator ariaLabel={translateSessionMessage('session.loading')} />
         </div>
       )}
     </div>

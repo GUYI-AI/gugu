@@ -1,0 +1,135 @@
+import type { MessageItem } from '@gugu/core/shared/types/chat'
+import type { ImMessageBatch, ImMessagePage, MessageKey } from '@shared/core/im-messages'
+import { messageStoreOperations, requireId, type ChatAccessRow, type MessageStoreAdapter } from '@shared/core/im-message-store'
+import { encodeRest, restore, reusingStatements, type MessageSqlDatabase, type StoredMessage } from './message-row'
+
+type AccessRecord = { chat_id: string; source_chat_id: string | null; view_v: number | null }
+
+const accessRow = (row: AccessRecord): ChatAccessRow => ({ chatId: row.chat_id, sourceChatId: row.source_chat_id, viewV: row.view_v })
+
+/** The session SQLite adapter of the shared message store contract: storage only, every rule is in the contract. */
+function sqliteAdapter(connection: MessageSqlDatabase, accountId: string): MessageStoreAdapter {
+  const all = (sql: string, ...args: unknown[]) => connection.prepare(sql).all(accountId, ...args)
+  const get = (sql: string, ...args: unknown[]) => connection.prepare(sql).get(accountId, ...args)
+  const run = (sql: string, ...args: unknown[]) => connection.prepare(sql).run(accountId, ...args)
+  const restoreAll = (rows: unknown[]) => (rows as StoredMessage[]).map(restore)
+  return {
+    transaction: body => connection.transaction(body)(),
+    row(id) {
+      const row = get('SELECT * FROM im_messages WHERE account_id=? AND id=?', id) as StoredMessage | undefined
+      return row && { message: restore(row) }
+    },
+    putRow(message) {
+      const row = connection.prepare(`INSERT INTO im_messages
+        (account_id, id, chat_id, thread_root_id, seq, sender_user_id, created_at, content_type, content,
+         is_whisper, to_user_ids, file_item_id, rest)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(account_id, id) DO UPDATE SET chat_id=excluded.chat_id,
+          thread_root_id=excluded.thread_root_id, seq=excluded.seq, sender_user_id=excluded.sender_user_id,
+          created_at=excluded.created_at, content_type=excluded.content_type, content=excluded.content,
+          is_whisper=excluded.is_whisper, to_user_ids=excluded.to_user_ids,
+          file_item_id=excluded.file_item_id, rest=excluded.rest
+        RETURNING rowid`).get(accountId, message.id, message.chat_id, message.thread_root_id ?? null,
+        message.seq, message.sender_user_id, message.created_at, message.content_type, message.content,
+        Number(message.is_whisper === true), JSON.stringify(message.to_user_ids), message.file_item_id ?? null,
+        encodeRest(message)) as { rowid: number }
+      return restore(connection.prepare('SELECT * FROM im_messages WHERE rowid=?').get(row.rowid) as StoredMessage)
+    },
+    deleteRows(chatId, ids) {
+      if (!ids) run('DELETE FROM im_messages WHERE account_id = ? AND chat_id = ?', chatId)
+      else for (const id of ids) run('DELETE FROM im_messages WHERE account_id = ? AND chat_id = ? AND id = ?', chatId, id)
+    },
+    overlays: ids => new Map((all(`SELECT message_id, agent_sender FROM im_message_overlays WHERE account_id=?
+      AND message_id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids)) as { message_id: string; agent_sender: string }[])
+      .map(row => [row.message_id, JSON.parse(row.agent_sender)])),
+    putOverlay(chatId, messageId, agentSender) {
+      run(`INSERT INTO im_message_overlays(account_id, chat_id, message_id, agent_sender) VALUES (?, ?, ?, ?)
+        ON CONFLICT(account_id, message_id) DO UPDATE SET agent_sender=excluded.agent_sender`, chatId, messageId, JSON.stringify(agentSender))
+    },
+    deleteOverlays(chatId, ids) {
+      if (!ids) run('DELETE FROM im_message_overlays WHERE account_id=? AND chat_id=?', chatId)
+      else run('DELETE FROM im_message_overlays WHERE account_id=? AND chat_id=? AND message_id IN (SELECT value FROM json_each(?))', chatId, JSON.stringify(ids))
+    },
+    stream(chatId, root, after, before, limit, newer) {
+      const stream = root ? '(thread_root_id=? OR id=?)' : 'thread_root_id IS NULL'
+      return restoreAll(all(`SELECT * FROM im_messages WHERE account_id=? AND chat_id=?
+        AND ${stream} AND seq<? AND seq>? ORDER BY seq ${newer ? 'ASC' : 'DESC'} LIMIT ?`,
+      chatId, ...(root ? [root, root] : []), before, after, limit))
+    },
+    // Each correlated range reads only a window from the stream index; no historical row_number scan.
+    latest: (chatIds, limit) => restoreAll(connection.prepare(`SELECT m.* FROM json_each(?) chats
+      JOIN im_messages m ON m.rowid IN (SELECT rowid FROM im_messages
+        WHERE account_id = ? AND chat_id = chats.value AND thread_root_id IS NULL
+        ORDER BY seq DESC LIMIT ?) ORDER BY m.chat_id, m.seq`).all(JSON.stringify(chatIds), accountId, limit)),
+    rows: ids => restoreAll(all('SELECT * FROM im_messages WHERE account_id=? AND id IN (SELECT value FROM json_each(?))', JSON.stringify(ids))),
+    createdAt: chatId => (all('SELECT id, created_at FROM im_messages WHERE account_id=? AND chat_id=?', chatId) as
+      { id: string; created_at: string }[]).map(row => ({ id: row.id, createdAt: row.created_at })),
+    ranges: (chatId, root) => (all(`SELECT from_seq, to_seq, ev FROM im_message_ranges WHERE account_id=? AND chat_id=?
+      AND thread_root_id=? ORDER BY from_seq`, chatId, root) as { from_seq: number; to_seq: number; ev: number }[])
+      .map(row => ({ fromSeq: row.from_seq, toSeq: row.to_seq, ev: row.ev })),
+    rangeRoots: chatId => (all('SELECT DISTINCT thread_root_id FROM im_message_ranges WHERE account_id=? AND chat_id=?', chatId) as
+      { thread_root_id: string }[]).map(row => row.thread_root_id),
+    setRanges(chatId, root, ranges) {
+      run('DELETE FROM im_message_ranges WHERE account_id=? AND chat_id=? AND thread_root_id=?', chatId, root)
+      for (const range of ranges) {
+        run('INSERT INTO im_message_ranges(account_id,chat_id,thread_root_id,from_seq,to_seq,ev) VALUES(?,?,?,?,?,?)',
+          chatId, root, range.fromSeq, range.toSeq, range.ev)
+      }
+    },
+    dropRanges: chatId => { run('DELETE FROM im_message_ranges WHERE account_id=? AND chat_id=?', chatId) },
+    tombstoned: (chatId, messageId) => !!get(`SELECT 1 FROM im_message_tombstones
+      WHERE account_id = ? AND chat_id = ? AND message_id IN ('', ?) LIMIT 1`, chatId, messageId),
+    tombstone: (chatId, messageId) => { run(`INSERT INTO im_message_tombstones(account_id, chat_id, message_id)
+      VALUES (?, ?, ?) ON CONFLICT DO NOTHING`, chatId, messageId) },
+    clearDeparture: chatId => { run(`DELETE FROM im_message_tombstones WHERE account_id=? AND chat_id=? AND message_id=''`, chatId) },
+    access(chatId) {
+      const row = get('SELECT * FROM im_message_chats WHERE account_id=? AND chat_id=?', chatId) as AccessRecord | undefined
+      return row && accessRow(row)
+    },
+    putAccess(row) {
+      run(`INSERT INTO im_message_chats(account_id,chat_id,source_chat_id,view_v) VALUES (?,?,?,?)
+        ON CONFLICT(account_id,chat_id) DO UPDATE SET source_chat_id=excluded.source_chat_id,view_v=excluded.view_v`,
+      row.chatId, row.sourceChatId, row.viewV)
+    },
+    accessChildren: sourceChatId => (all('SELECT * FROM im_message_chats WHERE account_id=? AND source_chat_id=?',
+      sourceChatId) as AccessRecord[]).map(accessRow),
+    clear() {
+      for (const table of ['im_messages', 'im_message_tombstones', 'im_message_chats', 'im_message_ranges', 'im_message_overlays']) {
+        run(`DELETE FROM ${table} WHERE account_id = ?`)
+      }
+    },
+  }
+}
+
+/** All durable messages and their derived index share the existing session connection. */
+export function createImMessageStore(database: MessageSqlDatabase) {
+  const connection = reusingStatements(database)
+  const retired = connection.prepare('SELECT 1 FROM im_message_retired_accounts WHERE account_id = ?')
+  const markRetired = connection.prepare('INSERT INTO im_message_retired_accounts(account_id) VALUES (?) ON CONFLICT DO NOTHING')
+  const account = (accountId: string) => {
+    requireId(accountId)
+    return messageStoreOperations(sqliteAdapter(connection, accountId))
+  }
+  const ingest = connection.transaction((accountId: string, batch: ImMessageBatch) => {
+    requireId(accountId)
+    // Keep the native retirement fence and the shared store's writes in one
+    // transaction: a late batch is either purged or rejected before any write.
+    if (retired.get(accountId)) throw Object.assign(new Error('im_account_retired'), { code: 'im_account_retired' })
+    return account(accountId).ingest(batch)
+  })
+  const retireAccount = connection.transaction((accountId: string) => {
+    requireId(accountId)
+    markRetired.run(accountId)
+    account(accountId).clear()
+  })
+  return {
+    ingest,
+    hiddenIds: (accountId: string, messages: readonly MessageKey[]) => account(accountId).hiddenIds(messages),
+    windows: (accountId: string, chatIds: string[], limit: number): MessageItem[] => account(accountId).windows(chatIds, limit),
+    page: (accountId: string, options: ImMessagePage) => account(accountId).page(options),
+    coverage: (accountId: string, chatId: string) => account(accountId).coverage(chatId),
+    clearAccount: (accountId: string) => account(accountId).clear(),
+    /** Native trusted-deletion receiver only; never included in the RPC controller. */
+    retireAccount,
+  }
+}

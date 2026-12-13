@@ -256,16 +256,26 @@ describe('session_message reaches your sessions on your other machines', () => {
     expect(deliver).not.toHaveBeenCalled()
   })
 
-  it('keeps what was delivered when the other machine fails afterwards, and marks its recipients failed with its code', async () => {
+  it.each(['delivered', 'accepted', 'queued', 'deferred'] as const)('keeps a %s receipt when the other machine fails afterwards', async (status) => {
     const failure = Object.assign(new Error('no answer'), { code: 'SESSION_DEVICE_NO_ANSWER' })
     const { deps } = withRemote({ deliver: async () => { throw failure } })
 
+    const local = { to: `session:${OTHER_SESSION}`, status, message_id: 'stable-id', recipient_note: 'Agent reported an error' }
+    deps.graphMessage = async () => ({ recipients: [local] })
     const result = await handleUnifiedSessionMessage({ to: [`session:${OTHER_SESSION}`, `session:${REMOTE_SESSION}`], text: 'x' }, deps)
 
     expect(result.recipients).toEqual([
-      expect.objectContaining({ to: `session:${OTHER_SESSION}`, status: 'delivered' }),
+      local,
       { to: `session:${REMOTE_SESSION}`, status: 'failed', error: { code: 'SESSION_DEVICE_NO_ANSWER', message: 'no answer' } },
     ])
+  })
+
+  it('surfaces the original remote error when no earlier recipient accepted the message', async () => {
+    const failure = new Error('remote delivery failed')
+    const { deps } = withRemote({ deliver: async () => { throw failure } })
+    deps.graphMessage = async () => ({ recipients: [{ to: `session:${OTHER_SESSION}`, status: 'failed' }] })
+    await expect(handleUnifiedSessionMessage({ to: [`session:${OTHER_SESSION}`, `session:${REMOTE_SESSION}`], text: 'x' }, deps))
+      .rejects.toBe(failure)
   })
 
   it('an agent that runs on this machine but is not on its roster is still "not here", not a remote hop', async () => {
@@ -280,46 +290,50 @@ describe('session_message reaches your sessions on your other machines', () => {
 })
 
 
-it('preflights every recipient before uploading files, then passes only immutable references to delivery', async () => {
-  const prepareFiles = vi.fn(async () => [{ attachment_id: '11111111-1111-4111-8111-111111111111', file_name: 'original.bin', sha256: 'ab'.repeat(32), size_bytes: 4, content_type: 'application/octet-stream' }])
-  const { deps, graphMessage } = makeDeps({ prepareFiles })
-  await expect(handleUnifiedSessionMessage({to:[`session:${OTHER_SESSION}`,'bare-invalid'],text:'report',files:[{file_path:'/original'}]},deps)).rejects.toThrow()
-  expect(prepareFiles).not.toHaveBeenCalled()
-  await handleUnifiedSessionMessage({to:[`session:${OTHER_SESSION}`],text:'report',files:[{file_path:'/original'}]},deps)
-  expect(prepareFiles).toHaveBeenCalledWith([{file_path:'/original'}],[{sessionId:OTHER_SESSION}])
-  expect(graphMessage).toHaveBeenCalledWith([OTHER_SESSION],'report',expect.objectContaining({attachments:await prepareFiles.mock.results[0].value}))
+// Owner 2026-11-15: `session:` and `aid:` both resolve a written prefix through the one resolver before any routing.
+describe('ids written as a prefix', () => {
+  it('routes the full session and agent a prefix resolved to, and reports by what was resolved', async () => {
+    const resolvePrefixes = vi.fn(async () => ({
+      sessions: new Map([['d5a9dac5', OTHER_SESSION]]),
+      agents: new Map([['ed2c760a', OTHER]]),
+    }))
+    const { deps, graphMessage } = makeDeps({ resolvePrefixes })
+    const result = await handleUnifiedSessionMessage({ to: ['session:d5a9dac5', 'aid:ed2c760a'], text: 'hi' }, deps)
+    expect(resolvePrefixes).toHaveBeenCalledWith({ sessionIds: ['d5a9dac5'], agentIds: ['ed2c760a'] })
+    expect(graphMessage).toHaveBeenCalledWith([OTHER_SESSION, OTHER_AGENT_SESSION], 'hi', {})
+    expect(result.recipients.map((entry) => entry.to)).toEqual([`session:${OTHER_SESSION}`, `user:${OTHER}`])
+  })
+
+  it('a prefix that matches several or none fails the whole call before anything is delivered', async () => {
+    const { deps, graphMessage } = makeDeps({ resolvePrefixes: async () => { throw new Error('session:d5a9dac5 matches 2 sessions') } })
+    await expect(handleUnifiedSessionMessage({ to: [`aid:${OTHER}`, 'session:d5a9dac5'], text: 'hi' }, deps)).rejects.toThrow('matches 2 sessions')
+    expect(graphMessage).not.toHaveBeenCalled()
+  })
 })
 
-
-describe('durable assistant work admission precedes reachability', () => {
-  it('reads the actual addressed task title before committing a new work', async () => {
-    const intent = { version: 1, assistant_id: SELF, work_id: OTHER, operation_id: SELF, message_id: OTHER, child_session_id: OTHER_SESSION, coordinator: { session_id: SELF_SESSION, device_id: 'here' }, title: '任务', continuation: false }
-    const enqueueWork = vi.fn(async () => ({ route: 'session-direct' as const, recipients: [] }))
-    const workTitle = vi.fn(async () => '复测回复「收到，测试正文」')
-    const f = makeDeps({ enqueueWork, workTitle, localDeviceId: async () => 'here' })
-    await handleUnifiedSessionMessage({ to: [`aid:${OTHER}`], text: '请回复', assistant_work: intent }, f.deps)
-    expect(workTitle).toHaveBeenCalledWith(intent, [{ sessionId: OTHER_AGENT_SESSION, deviceId: 'here', agentId: OTHER }])
-    expect(enqueueWork).toHaveBeenCalledWith({ ...intent, title: '复测回复「收到，测试正文」' }, '请回复', [], expect.any(Array))
-    workTitle.mockRejectedValueOnce(new Error('title unavailable'))
-    await expect(handleUnifiedSessionMessage({ to: [`aid:${OTHER}`], text: '请回复', assistant_work: intent }, f.deps)).rejects.toThrow('title unavailable')
-    expect(enqueueWork).toHaveBeenCalledOnce()
+// Owner 2026-11-16: reply_to_message_id written short is matched against the deliveries the caller was given; only the full
+// id goes on to the envelope.
+describe('reply_to_message_id written as a prefix', () => {
+  const FULL = 'abcdef12-3456-4789-8abc-def012345678'
+  it('sends the full msg id of the one delivery it names', async () => {
+    const receivedMessageIds = vi.fn(async () => [FULL])
+    const { deps, graphMessage } = makeDeps({ receivedMessageIds })
+    await handleUnifiedSessionMessage({ to: [`session:${OTHER_SESSION}`], text: 'ok', reply_to_message_id: 'msg:abcdef12' }, deps)
+    expect(receivedMessageIds).toHaveBeenCalledWith('abcdef12')
+    expect(graphMessage).toHaveBeenCalledWith([OTHER_SESSION], 'ok', { reply_to_message_id: `msg:${FULL}` })
   })
 
-  it('queues a work report without consulting a sleeping coordinator roster', async () => {
-    const enqueueReport = vi.fn(async () => ({ route: 'session-direct' as const, recipients: [{ to: `session:${OTHER_SESSION}`, status: 'accepted' as const, message_id: 'stable' }] }))
-    const f = makeDeps({ enqueueReport })
-    const result = await handleUnifiedSessionMessage({ to: [`session:${OTHER_SESSION}`], text: 'file ready', work_result: { work_id: SELF, status: 'completed' } }, f.deps)
-    expect(result.recipients[0]?.status).toBe('accepted')
-    expect(enqueueReport).toHaveBeenCalledOnce()
-    expect(f.graphMessage).not.toHaveBeenCalled()
-    expect(f.localSessionsOfAgents).not.toHaveBeenCalled()
-  })
-  it('keeps the host dispatch intent and commits before live delivery', async () => {
-    const intent = { version: 1, assistant_id: SELF, work_id: OTHER, operation_id: SELF, message_id: OTHER, child_session_id: OTHER_SESSION, coordinator: { session_id: SELF_SESSION, device_id: 'here' }, title: 'task', continuation: true }
-    const enqueueWork = vi.fn(async () => ({ route: 'session-direct' as const, recipients: [{ to: `session:${OTHER_AGENT_SESSION}`, status: 'accepted' as const }] }))
-    const f = makeDeps({ enqueueWork, localDeviceId: async () => 'here' })
-    await handleUnifiedSessionMessage({ to: [`aid:${OTHER}`], text: 'continue', assistant_work: intent }, f.deps)
-    expect(enqueueWork).toHaveBeenCalledWith(intent, 'continue', [], [{ sessionId: OTHER_AGENT_SESSION, deviceId: 'here', agentId: OTHER }])
-    expect(f.graphMessage).not.toHaveBeenCalled()
+  it('several or none fail before anything is sent; a full id is not looked up', async () => {
+    const two = makeDeps({ receivedMessageIds: async () => [FULL, 'abcdef12-0000-4000-8000-000000000000'] })
+    await expect(handleUnifiedSessionMessage({ to: [`session:${OTHER_SESSION}`], text: 'ok', reply_to_message_id: 'msg:abcdef12' }, two.deps))
+      .rejects.toThrow(/msg:abcdef12 matches 2 messages: msg:abcdef12-3456.*Pass a longer prefix or the full id; nothing was sent/)
+    const none = makeDeps({ receivedMessageIds: async () => [] })
+    await expect(handleUnifiedSessionMessage({ to: [`session:${OTHER_SESSION}`], text: 'ok', reply_to_message_id: 'msg:abcdef12' }, none.deps))
+      .rejects.toThrow('No delivery you were given matches msg:abcdef12')
+    expect([...two.graphMessage.mock.calls, ...none.graphMessage.mock.calls]).toEqual([])
+    const lookup = vi.fn(async () => [])
+    const full = makeDeps({ receivedMessageIds: lookup })
+    await handleUnifiedSessionMessage({ to: [`session:${OTHER_SESSION}`], text: 'ok', reply_to_message_id: `msg:${FULL}` }, full.deps)
+    expect(lookup).not.toHaveBeenCalled()
   })
 })

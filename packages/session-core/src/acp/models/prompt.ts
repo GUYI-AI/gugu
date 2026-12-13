@@ -1,11 +1,22 @@
 import { z } from 'zod';
 import { promptAttachmentSchema } from './attachments';
+import { turnAnnotationSchema } from './turn-annotations';
 export type { PromptAttachment } from './attachments';
 
 export const promptInputSchema = z.object({
   text: z.string(),
+  /** Durable sender identity, retained beside runtime/provider IDs for custody handoff. */
+  clientMessageId: z.string().min(1).optional(),
   hiddenContext: z.string().optional(),
   attachments: z.array(promptAttachmentSchema).optional(),
+  /**
+   * The size of each folder picture the words link, by item id, as the sender measured it before sending. The turn's
+   * user message carries it (`_meta.guguFilePictureSizes`), so every reader draws the picture at its size from the first
+   * frame. Display only: the agent is not sent it.
+   */
+  pictureSizes: z.record(z.string(), z.object({ width: z.number().positive(), height: z.number().positive() })).optional(),
+  /** Comments left on what the person was looking at; shown as cards, sent to the agent as their promptText. */
+  annotations: z.array(turnAnnotationSchema).optional(),
   /**
    * Where this message came from.
    *
@@ -23,8 +34,10 @@ export const promptInputSchema = z.object({
    * one turn per click. Only a prompt still waiting is replaced; one already sent is history.
    */
   coalesceKey: z.string().optional(),
+  /** When the person sent it: the one clock origin of the turn it opens, whatever it waited for before. */
+  sentAt: z.number().optional(),
   /** Runtime admission intent retained while waiting; absent entries keep next-turn semantics. */
-  queueTiming: z.literal('next-tool-call').optional(),
+  queueTiming: z.enum(['next-tool-call', 'held']).optional(),
 });
 export type PromptInput = z.infer<typeof promptInputSchema>;
 

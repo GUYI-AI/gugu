@@ -12,10 +12,13 @@ import { PageHeader } from '@renderer/lib/components/page-header';
 import { DeviceScopeProvider } from './device-scope-picker';
 import { DeviceScopeStore, LOCAL_DEVICE_SCOPE } from './device-scope-store';
 import { MachinePicker } from './machine-picker';
+import { menuRowCheckClassName } from '@/components/ui/Menu';
 import type { MachineChoice } from './machine-choice';
 
 const mocks = vi.hoisted(() => ({
   hosts: new Map<string, { device: RemoteHostDevice }>(),
+  states: new Map<string, string>(),
+  signIn: vi.fn(),
 }));
 
 vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({
@@ -26,9 +29,11 @@ vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({
     },
     rpc: {},
     device: (id: string) => mocks.hosts.get(id)?.device ?? null,
-    connectionState: () => 'connected',
+    connectionState: (id: string) => mocks.states.get(id) ?? 'connected',
+    cloudScope: () => null,
     canAddMachine: false,
     openAddMachine: () => {},
+    signIn: mocks.signIn,
   },
 }));
 
@@ -69,9 +74,11 @@ function host(id: string, over: Partial<RemoteHostDevice> = {}): RemoteHostDevic
   };
 }
 
-function memoryStorage() {
-  const map = new Map<string, string>();
-  return { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v) };
+/** A module's choice as it starts in a fresh run (the choice is a memory-only view-state entry, shared within one run). */
+function freshScope(key: string): DeviceScopeStore {
+  const store = new DeviceScopeStore(key);
+  store.select(LOCAL_DEVICE_SCOPE);
+  return store;
 }
 
 describe('机器选择器:一个组件、一个位置(#6264)', () => {
@@ -180,17 +187,32 @@ describe('机器选择器:一个组件、一个位置(#6264)', () => {
     expect(trigger.querySelector('[data-slot="machine-offline"]')?.textContent).toBe('离线');
   });
 
+  it('标题里已经说了连接状态(stateInHeading):触发器不再画点和「离线」,菜单里照旧', async () => {
+    await render(
+      React.createElement(MachinePicker, { machines, selectedId: 'linux1', onSelect: () => {}, offlineSelectable: true, stateInHeading: true })
+    );
+    const trigger = container.querySelector('[data-testid="machine-picker"]') as HTMLButtonElement;
+    expect(trigger.querySelector('[data-slot="machine-dot"]')).toBeNull();
+    expect(trigger.querySelector('[data-slot="machine-offline"]')).toBeNull();
+    expect(trigger.textContent).toContain('Linux 1');
+    const row = container.querySelector('[data-device-id="linux1"]') as HTMLButtonElement;
+    expect(row.querySelector('[data-slot="machine-dot"]')?.getAttribute('data-state')).toBe('offline');
+    expect(row.textContent).toMatch(/离线（.+）/);
+  });
+
   it('菜单:每行图标、(别的机器)点、名字,右边「系统 · 连法」;选中的那行标出来;离线的淡着(能选与否看页面)', async () => {
     const onSelect = vi.fn();
     await render(React.createElement(MachinePicker, { machines, selectedId: 'd22', onSelect, offlineSelectable: true }));
     const row = (id: string) => container.querySelector(`[data-device-id="${id}"]`) as HTMLButtonElement;
     expect(row('d22').getAttribute('data-selected')).toBe('true');
     expect(row('local').getAttribute('data-selected')).toBe('false');
-    expect(row('d22').textContent).toContain('Linux · 远程 SSH');
+    expect(row('d22').textContent).toContain('Linux，远程 SSH');
     expect(row('local').textContent).toContain('macOS');
-    expect(row('linux1').textContent).toMatch(/离线 · /);
+    expect(row('linux1').textContent).toMatch(/离线（.+）/);
     expect(row('linux1').className).toContain('text-foreground-passive');
-    expect(row('d22').className).toContain('bg-row-selected');
+    // The chosen row is marked by the menu's trailing check, the one every menu uses.
+    expect(row('d22').querySelector(`.${menuRowCheckClassName}`)).not.toBeNull();
+    expect(row('local').querySelector(`.${menuRowCheckClassName}`)).toBeNull();
     expect(row('local').querySelector('[data-slot="machine-dot"]')).toBeNull();
     expect(row('linux1').disabled).toBe(false);
     await act(async () => row('linux1').click());
@@ -205,10 +227,22 @@ describe('机器选择器:一个组件、一个位置(#6264)', () => {
     expect(container.querySelector('[data-testid="machine-picker"]')?.getAttribute('data-size')).toBe('compact');
   });
 
+  it('新建框里要先登录的远程 SSH 机器能选:选它 = 要用它,当场登录', async () => {
+    const onSelect = vi.fn();
+    const signInFirst: MachineChoice = { id: 'ssh1', label: 'example-server', isLocal: false, isOnline: false, needsSignIn: true, link: 'ssh' };
+    await render(React.createElement(MachinePicker, { machines: [...machines, signInFirst], selectedId: 'local', onSelect, size: 'compact' }));
+    const row = container.querySelector('[data-device-id="ssh1"]') as HTMLButtonElement;
+    expect(row.disabled).toBe(false);
+    expect(row.textContent).toContain('需要登录');
+    await act(async () => row.click());
+    expect(mocks.signIn).toHaveBeenCalledWith('ssh1');
+    expect(onSelect).toHaveBeenCalledWith('ssh1');
+  });
+
   it('模块层挂一份:模块里每一页的标题右边都是同一个选择器、同一份选择', async () => {
     mocks.hosts.set('d22', { device: host('d22', { hostKind: 'server', directTerminal: true }) });
-    const library = new DeviceScopeStore('gugu.library.device', memoryStorage());
-    const automations = new DeviceScopeStore('gugu.automations.device', memoryStorage());
+    const library = freshScope('gugu.library.device');
+    const automations = freshScope('gugu.automations.device');
     await render(
       React.createElement(
         DeviceScopeProvider,
@@ -256,7 +290,7 @@ describe('机器选择器:一个组件、一个位置(#6264)', () => {
 
   it('资源库:模块层一个选择器在左栏列头下,子页标题旁不画,切换机器仍然生效', async () => {
     mocks.hosts.set('d22', { device: host('d22') });
-    const library = new DeviceScopeStore('gugu.library.device', memoryStorage());
+    const library = freshScope('gugu.library.device');
     const { PageSidebarMenu } = await import('@renderer/lib/components/page-layout');
     const { DeviceScopePicker } = await import('./device-scope-picker');
     await render(
@@ -279,8 +313,58 @@ describe('机器选择器:一个组件、一个位置(#6264)', () => {
     expect(pickers).toHaveLength(1);
     expect(pickers[0]?.closest('[data-slot="page-sidebar-header"]')).not.toBeNull();
     expect(container.querySelector('[data-slot="page-title-row"] [data-testid="machine-picker"]')).toBeNull();
+    // 本机:标题里没有连接状态。
+    expect(container.querySelector('[data-testid="device-scope-status"]')).toBeNull();
     await act(async () => (container.querySelector('[data-device-id="d22"]') as HTMLButtonElement).click());
     expect(pickers[0]?.getAttribute('data-selected-id')).toBe('d22');
+    // 选了别的机器:子页标题里说那台的连接状态,标题本身不说是哪台 ⇒ 带上名字。
+    const status = container.querySelector('[data-slot="page-title-row"] [data-testid="device-scope-status"]');
+    expect(status?.getAttribute('data-state')).toBe('online');
+    expect(status?.textContent).toContain('d22');
+  });
+
+  it('#2301 Q5:离线那句只在标题里说(「只读缓存」),正文不再画;连不上 / 读取失败照旧带「再试一次」', async () => {
+    mocks.hosts.set('d22', { device: host('d22', { isOnline: false, lastSeenAt: new Date(Date.now() - 120_000).toISOString() }) });
+    mocks.states.set('d22', 'offline');
+    const store = freshScope('gugu.automations.device');
+    store.select('d22');
+    const { DeviceScopeNoticeLine } = await import('./device-scope-picker');
+    const base = { retry: false, readOnly: true, inHeading: true };
+    const page = (cached: boolean, extra: React.ReactNode = null) =>
+      React.createElement(DeviceScopeProvider, {
+        store,
+        children: [
+          React.createElement(PageHeader, { key: 'h', title: '已安排' }),
+          React.createElement(DeviceScopeNoticeLine, { key: 'n', notice: { ...base, kind: 'offline', text: 'offline line', cached } }),
+          extra,
+        ],
+      });
+    await render(page(true));
+    const status = () => container.querySelector('[data-slot="page-title-row"] [data-testid="device-scope-status"]');
+    expect(status()?.getAttribute('data-state')).toBe('device_offline');
+    expect(status()?.textContent).toMatch(/2 分钟前|2 minutes ago/);
+    expect(status()?.textContent).toMatch(/只读缓存|Read-only copy/);
+    expect(container.querySelector('[data-testid="device-scope-notice"]')).toBeNull();
+
+    // 一份都没有:不说「只读缓存」,只说离线多久。
+    await render(page(false));
+    expect(status()?.textContent).not.toMatch(/只读缓存|Read-only copy/);
+    expect(store.cachedViews).toBe(0);
+
+    // 普通请求失败不是连接状态:那一行连同「再试一次」都在。
+    mocks.states.set('d22', 'connected');
+    let retried = 0;
+    const failed = React.createElement(DeviceScopeNoticeLine, {
+      key: 'f',
+      notice: { kind: 'unreachable', text: 'unreachable line', retry: true, readOnly: false, inHeading: false, cached: false },
+      onRetry: () => { retried += 1; },
+    });
+    await render(page(false, failed));
+    const line = container.querySelector('[data-testid="device-scope-notice"][data-kind="unreachable"]');
+    expect(line?.textContent).toContain('unreachable line');
+    await act(async () => (line?.querySelector('button') as HTMLButtonElement).click());
+    expect(retried).toBe(1);
+    mocks.states.delete('d22');
   });
 });
 
@@ -289,20 +373,16 @@ describe('每个按机器的页面都挂在模块层、没有第二个选择器(
   const renderer = resolve(here, '../..');
   const read = (path: string) => readFileSync(resolve(renderer, path), 'utf8');
 
-  it.each([
-    ['features/automations/components/AutomationsView.tsx', 'automationsDeviceStore', 1],
-  ])('%s 用 DeviceScopeProvider 挂 %s', (file, store, count) => {
-    const source = read(file);
-    const hits = source.match(new RegExp(`<DeviceScopeProvider store=\\{${store}\\}>`, 'g')) ?? [];
-    expect(hits).toHaveLength(count);
+  it('keeps the automation machine picker inside the creation sheet', () => {
+    const source = read('features/automations/components/AutomationsView.tsx');
+    expect(source).not.toMatch(/DeviceScope(Picker|Provider)/);
+    expect(source).toMatch(/<CreateAutomationView[\s\S]*devicePicker=\{[\s\S]*<MachinePicker/);
   });
 
-  // owner:「资源库改了,你设置页也改啊」—— 资源库:左栏列头下一个选择器,整个资源库跟它走,子页标题旁不再各摆一个。
-  it('features/library/library-view.tsx:选择器只在左栏列头,内容区只挂一份不画选择器的 Provider', () => {
-    const source = read('features/library/library-view.tsx');
-    expect(source.match(/<DeviceScopePicker store=\{libraryDeviceStore\} variant="sidebar" \/>/g) ?? []).toHaveLength(1);
-    expect(source.match(/<DeviceScopeProvider store=\{libraryDeviceStore\} inTitle=\{false\}>/g) ?? []).toHaveLength(1);
-    expect(source).not.toMatch(/<DeviceScopeProvider store=\{\w+\}>/);
+  it('keeps market browsing on the local host without a machine picker', () => {
+    const source = read('features/apps/apps-views.tsx');
+    expect(source).toContain(': LOCAL_LIBRARY_HOST');
+    expect(source).not.toMatch(/DeviceScope(Picker|Provider)/);
   });
 
   it('旧的几处样子都删了:左栏列头下、搜索框旁、设置行里不再各摆一个', () => {
@@ -312,18 +392,11 @@ describe('每个按机器的页面都挂在模块层、没有第二个选择器(
     expect(read('features/sessions/composer-context-tray.tsx')).not.toContain('ComposerDevicePicker');
   });
 
-  it('资源库只有一个选择器:左栏「资源库」列头下,子页标题旁不画', () => {
-    const source = read('features/library/library-view.tsx');
-    expect(source.match(/<DeviceScopePicker\b/g)).toHaveLength(1);
-    expect(source).toContain('header={<DeviceScopePicker store={libraryDeviceStore} variant="sidebar" />}');
-    expect(source).toContain('<DeviceScopeProvider store={libraryDeviceStore} inTitle={false}>');
-  });
-
-  it('选机器的地方全用同一个组件:会话历史(导入会话已并进它)与新建框也是它', () => {
-    expect(read('features/session-history/session-history-view.tsx')).toContain('<MachinePicker');
-    // 新建页的机器选择器在 use-new-session-machine.tsx(新建页经它拿选择器)。
-    expect(read('features/sessions/new-session-page.tsx')).toContain('useNewSessionMachine(');
-    expect(read('features/remote-hosts/use-new-session-machine.tsx')).toMatch(/<MachinePicker\s+size="compact"/);
-    expect(read('app/composer-embed-root.tsx')).toMatch(/<MachinePicker\s+size="compact"/);
+  it('选机器的地方全用同一个组件:新建框也是它;会话历史不再选机器(全部机器一起列,机器只是筛选)', () => {
+    expect(read('features/session-history/session-history-view.tsx')).not.toContain('<MachinePicker');
+    // 新建页与群里建 Agent 是同一块(agent-creation-block.tsx):电脑写在文件夹那一格里,旁边没有电脑选择器(owner 12-06);
+    expect(read('features/sessions/new-session-page.tsx')).toContain('<AgentCreationBlock');
+    expect(read('features/sessions/group-agent-creation.tsx')).toContain('<AgentCreationBlock');
+    expect(read('features/sessions/agent-creation-block.tsx')).not.toContain('ComposerDevicePicker');
   });
 });

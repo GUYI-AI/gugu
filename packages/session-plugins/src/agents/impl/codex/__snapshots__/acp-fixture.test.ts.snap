@@ -116,6 +116,8 @@ exports[`Codex ACP fixture parsing > config 1`] = `
       "source": "provider-command",
     },
   ],
+  "canRevert": false,
+  "commandsAdvertised": true,
   "efforts": {
     "available": [
       {
@@ -142,6 +144,7 @@ exports[`Codex ACP fixture parsing > config 1`] = `
     "configId": "reasoning_effort",
     "selected": "low",
   },
+  "fastMode": null,
   "modeOptions": {
     "available": [
       {

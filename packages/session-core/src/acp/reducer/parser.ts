@@ -1,10 +1,12 @@
 import { findEntityOwner } from './entity-owner';
+import { messageEntityId } from './ids';
 /** Stateful projection of domain events. Protocol decoding belongs to transport/history ingress. */
 
 import type { AgentState } from '../models/agents';
 import type { SessionConfigState, SessionUsage } from '../models/config';
 import type { SessionPlans } from '../models/plan';
-import type { TranscriptTurn, TranscriptTurnOutcome } from '../models/turns';
+import type { TranscriptItem, TranscriptTurn, TranscriptTurnOutcome } from '../models/turns';
+import { UNRECORDED_PROMPT } from '../native-prompt-key';
 import type { NormalizedEvent } from './normalized-event';
 import { initialState, reduce, type ParserState } from './reducer';
 
@@ -46,11 +48,41 @@ export class AcpTranscriptParser {
     this.state = reduce(this.state, { kind: 'event', event, at }, this.deps);
   }
 
+  /** Reserve the echo's native stream position without publishing a second user entity. */
+  reserveUserMessage(continueTurn: boolean): { turnId: string; afterItemId?: string } {
+    if (!continueTurn || !this.state.transcript.active) {
+      this.state = reduce(this.state, { kind: 'user_boundary', at: Date.now() }, this.deps);
+    }
+    const turn = this.state.transcript.active!;
+    return { turnId: turn.id, afterItemId: turn.items.at(-1)?.id };
+  }
+
+  /** The receipt may locate an existing client entity in a different native foreground cycle. */
+  placeUserMessage(event: Extract<NormalizedEvent, { kind: 'message' }>, position: { turnId: string; afterItemId?: string }): void {
+    if (!event.messageId) throw new Error('A submitted user entity requires a message ID');
+    const owner = this.entityOwner(event);
+    if (!owner || owner.id === position.turnId) return;
+    const id = messageEntityId(owner.id, { ...event, messageId: event.messageId });
+    const message = owner.items.find(item => item.kind === 'message' && item.id === id)!;
+    const update = (turn: TranscriptTurn): TranscriptTurn => {
+      if (turn.id === owner.id) {
+        const items = turn.items.filter(item => item !== message);
+        return { ...turn, items, initiator: items.some(item => item.kind === 'message' && item.role === 'user') ? 'user' : 'agent' };
+      }
+      if (turn.id !== position.turnId) return turn;
+      const offset = position.afterItemId ? turn.items.findIndex(item => item.id === position.afterItemId) + 1 : 0;
+      return { ...turn, initiator: 'user', items: [...turn.items.slice(0, offset), message, ...turn.items.slice(offset)]
+        .map((item, seq) => ({ ...item, seq })) };
+    };
+    this.state = { ...this.state, transcript: { committed: this.state.transcript.committed.map(update),
+      active: this.state.transcript.active ? update(this.state.transcript.active) : null } };
+  }
+
   /**
    * Native rows can finish individual parts of the same assistant message. The last boundary names
    * that message even when its row carried no visible content (an empty final thinking fragment).
    */
-  pushRecordEvent(event: NormalizedEvent, at: number, boundaryMessageId: string | null): void {
+  pushRecordEvent(event: NormalizedEvent, at: number, boundaryMessageId: string | null, turn?: { key: string; opens: boolean }): void {
     const { committed, active } = this.state.transcript;
     const last = committed.at(-1);
     const messageId = event.kind === 'thinking' || (event.kind === 'message' && event.role === 'assistant')
@@ -59,7 +91,7 @@ export class AcpTranscriptParser {
       // Preserve the turn/item identities; its next native boundary supplies the final outcome/time.
       this.state = { ...this.state, transcript: { committed: committed.slice(0, -1), active: last } };
     }
-    this.pushEvent(event, at);
+    this.state = reduce(this.state, { kind: 'event', event, at, ...(turn ? { turnKey: turn.key, opens: turn.opens } : {}) }, this.deps);
   }
 
   hasEntity(event: NormalizedEvent): boolean {
@@ -143,14 +175,31 @@ export class AcpTranscriptParser {
   }
 
   /** Attach the native receipt to the exact client-submitted message. */
-  setRevertAnchor(messageId: string, anchor: string): void {
+  setRevertAnchor(messageId: string, anchor: string, files = false): void {
+    this.updateUserMessage(messageId, (item) => item.revertAnchor === anchor && !!item.revertFiles === files ? item
+      : { ...item, revertAnchor: anchor, ...(files ? { revertFiles: true as const } : {}) });
+  }
+
+  /** The agent's own id for this submitted message (`guguNativeMessageId`): its record keeps the same id for it. */
+  setNativeMessageId(messageId: string, nativeId: string): void {
+    this.updateUserMessage(messageId, (item) => item._meta?.guguNativeMessageId === nativeId ? item
+      : { ...item, _meta: { ...item._meta, guguNativeMessageId: nativeId } });
+  }
+
+  /** The agent keeps no record of this input (`UNRECORDED_PROMPT`); the host journals it when its turn commits. */
+  markUnrecorded(messageId: string): void {
+    this.updateUserMessage(messageId, (item) => item._meta?.[UNRECORDED_PROMPT] === true ? item
+      : { ...item, _meta: { ...item._meta, [UNRECORDED_PROMPT]: true } });
+  }
+
+  private updateUserMessage(messageId: string, change: (item: Extract<TranscriptItem, { kind: 'message' }>) => TranscriptItem): void {
     const update = (turn: TranscriptTurn): TranscriptTurn => {
       let changed = false;
       const items = turn.items.map((item) => {
-        if (item.kind !== 'message' || item.role !== 'user' || item.revertAnchor === anchor
-          || !(item.id === messageId || item.id.endsWith(`:${messageId}`))) return item;
-        changed = true;
-        return { ...item, revertAnchor: anchor };
+        if (item.kind !== 'message' || item.role !== 'user' || !(item.id === messageId || item.id.endsWith(`:${messageId}`))) return item;
+        const next = change(item);
+        if (next !== item) changed = true;
+        return next;
       });
       return changed ? { ...turn, items } : turn;
     };
@@ -161,12 +210,24 @@ export class AcpTranscriptParser {
   }
 
   /** A cycle's native history boundary belongs to its inserted user messages. */
-  setActiveRevertAnchor(anchor: string): void {
+  setActiveRevertAnchor(anchor: string, files = false): void {
     const active = this.state.transcript.active;
     if (!active) return;
     const items = active.items.map(item => item.kind === 'message' && item.role === 'user'
-      ? { ...item, revertAnchor: anchor } : item);
+      ? { ...item, revertAnchor: anchor, ...(files ? { revertFiles: true as const } : {}) } : item);
     this.state = { ...this.state, transcript: { ...this.state.transcript, active: { ...active, items } } };
+  }
+
+  /** The revert point on the newest committed message that has one. */
+  lastRevertAnchor(): string | null {
+    for (let turn = this.history.length - 1; turn >= 0; turn -= 1) {
+      const items = this.history[turn]!.items;
+      for (let index = items.length - 1; index >= 0; index -= 1) {
+        const item = items[index]!;
+        if (item.kind === 'message' && item.revertAnchor) return item.revertAnchor;
+      }
+    }
+    return null;
   }
 
   /** Retain only the prefix before a provider-confirmed user message. */
@@ -177,6 +238,12 @@ export class AcpTranscriptParser {
       transcript: { committed: index < 0 ? [] : this.history.slice(0, index), active: null },
       agents: [], plan: null, usage: null,
     };
+  }
+
+  /** The committed turns, replaced: a replay folded as history keeps what of it is history (`@@@replay-is-history`). */
+  replaceHistory(turns: readonly TranscriptTurn[]): void {
+    if (turns === this.state.transcript.committed) return;
+    this.state = { ...this.state, transcript: { ...this.state.transcript, committed: [...turns] } };
   }
 
   /** All finalized, committed turns in chronological order. */

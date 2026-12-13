@@ -1,0 +1,378 @@
+import { randomUUID } from 'node:crypto';
+import { createServer, type Server } from 'node:http';
+import { beforeEach, afterEach, expect, it, vi } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { openRegistryFixture, type RegistryFixture } from '@tooling/utils/provider-accounts';
+import { automations, kv, providerAccounts, sessions, appSettings } from '@main/db/schema';
+import { customModelOptionId, customModelRefFromOption } from '@gugu/session-core/models/custom-model';
+import { saveCustomModelSchema } from '@gugu/session-core/workspace-server/agent-config';
+import { installEnvironmentFetch } from '@gugu/core/shared/egress';
+import { createEnvironmentFetch } from '../../../../foundation/egress/environment';
+import { releaseCustomModelForwarders } from './custom-model-forwarder';
+import { migrateCustomModels } from './custom-model-migration';
+const state = vi.hoisted(() => ({ fixture: null as RegistryFixture | null }));
+vi.mock('@main/db/client', () => ({ get db() { return state.fixture!.db; } }));
+vi.mock('@main/core/provider-accounts/provider-account-registry-instance', () => ({ get providerAccountRegistry() { return state.fixture!.registry; } }));
+// Recording a live setting broadcasts the changed row to windows; there are none here.
+vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));
+const { saveCustomModel, listCustomModels, storedCustomModel, resolveCustomModel, resolveCustomModelLaunch, testCustomModel, detectCustomModelProtocols, removeCustomModel, validateCustomModelSelection, customModelFastAllowed } = await import('./custom-models');
+const { recordLiveSessionSetting } = await import('@main/core/sessions/record-live-session-setting');
+const { recordSessionPlatformModel } = await import('@main/core/sessions/platform-model-selection');
+const { resolveCustomModelRunContext } = await import('./custom-model-run-context');
+const endpoints = [{ protocol: 'openai-responses' as const, baseUrl: 'https://provider.test/v1' }, { protocol: 'anthropic-messages' as const, baseUrl: 'https://provider.test/anthropic' }];
+beforeEach(async () => {
+  state.fixture = await openRegistryFixture('empty');
+  state.fixture.sqlite.exec("INSERT INTO projects (id, name, path) VALUES ('project','Project','/repo')");
+});
+afterEach(() => { releaseCustomModelForwarders(); state.fixture?.close(); state.fixture = null; installEnvironmentFetch(createEnvironmentFetch()); vi.unstubAllEnvs(); });
+// The connection test leaves through the egress in the agent's environment; a test replaces that transport.
+const stubTransport = (fetcher: (url: string, init?: RequestInit) => Promise<Response>) =>
+  installEnvironmentFetch((_env, url, init) => fetcher(String(url), init));
+function session(id: string, provider: string, model?: string, connectionId?: string) {
+  state.fixture!.db.insert(sessions).values({ id, projectId: 'project', provider, runtime: 'acp', config: { version: '1', type: 'acp', ...(model ? { model } : {}), ...(connectionId ? { subscriptionConnectionId: connectionId } : {}) } }).run();
+}
+async function legacy(provider: string, models?: string[], endpoint?: string) {
+  const id = randomUUID();
+  await state.fixture!.registry.upsertAccount({ providerId: `harness:${provider}`, accountId: id, secret: 'fixture-secret', meta: { displayName: 'Existing provider', harnessConnection: { kind: 'api-key', ...(models ? { models } : {}), ...(endpoint ? { endpoint } : {}) } } });
+  await state.fixture!.registry.setDefaultAccount(`harness:${provider}`, id);
+  return (await state.fixture!.registry.getAccount(`harness:${provider}`, id))!;
+}
+it('saves one encrypted provider record, lists no secret, keeps existing sessions bound across edits, and drops the key on removal', async () => {
+  const connection = await saveCustomModel({ name: 'My provider', apiKey: 'fixture-secret', preset: null, endpoints, models: [{ id: 'model:a', contextWindow: 32768 }, { id: 'model/b' }] });
+  session('a', 'codex', customModelOptionId({ connectionId: connection.id, modelId: 'model:a' }));
+  session('b', 'codex', customModelOptionId({ connectionId: connection.id, modelId: 'model/b' }));
+  expect(JSON.stringify(await listCustomModels())).not.toContain('fixture-secret');
+  expect(state.fixture!.sqlite.prepare('SELECT meta FROM provider_accounts').all().map((row) => JSON.stringify(row)).join('')).not.toContain('fixture-secret');
+  expect((await resolveCustomModel('codex', 'a'))?.models[0]).toBe('model:a');
+  expect((await resolveCustomModel('codex', 'b'))?.models[0]).toBe('model/b');
+  await saveCustomModel({ ...connection, apiKey: undefined, models: [{ id: 'next' }] });
+  await expect(validateCustomModelSelection('codex', { kind: 'custom', connectionId: connection.id, modelId: 'model:a' }))
+    .rejects.toThrow('Select a model currently listed');
+  await expect(validateCustomModelSelection('codex', { kind: 'custom', connectionId: connection.id, modelId: 'next' }))
+    .resolves.toEqual({ id: 'next' });
+  expect((await resolveCustomModel('codex', 'a'))?.models[0]).toBe('model:a');
+  expect(state.fixture!.secretStore.secrets.size).toBe(1);
+  await removeCustomModel(connection.id);
+  expect(await listCustomModels()).toEqual([]);
+  expect(state.fixture!.secretStore.secrets.size).toBe(0);
+  await expect(resolveCustomModel('codex', 'a')).rejects.toThrow('Custom model unavailable');
+});
+it('keeps what the model dialog declares through the IPC contract and the stored record', async () => {
+  const declared = { id: 'model:a', toolCall: false, image: true, thinking: true, thinkingOnly: true, thinkingOptional: false, fast: true, efforts: ['low', 'high'], defaultEffort: 'high', contextWindow: 131072, maxOutput: 16384 };
+  const off = { id: 'model/b', thinking: false, efforts: [] };
+  const input = saveCustomModelSchema.parse({ name: 'Provider', apiKey: 'fixture-secret', preset: null, endpoints, models: [declared, off] });
+  const { id } = await saveCustomModel(input);
+  const [listed] = await listCustomModels();
+  expect(listed?.id).toBe(id);
+  expect(listed?.models).toMatchObject([declared, off]);
+});
+
+it('keeps a previous verification result on metadata edits and clears it when the address answers', async () => {
+  const input = {
+    name: 'Provider', preset: null, endpoints, models: [{ id: 'restored' }],
+    disabledModels: [{ id: 'restored', image: true }, { id: 'still-disabled' }],
+  };
+  const reason = { reason: 'unauthorized' as const, modelId: 'restored' };
+  const saved = await saveCustomModel({ ...input, apiKey: 'fixture-secret', unverified: true, unverifiedReason: reason });
+  const edited = await saveCustomModel({ id: saved.id, name: 'Renamed', preset: null, endpoints, models: input.models });
+  expect(edited).toMatchObject({
+    id: saved.id, name: 'Renamed', keySaved: true, unverified: true, unverifiedReason: reason,
+    disabledModels: [{ id: 'still-disabled' }],
+  });
+  const checked = await saveCustomModel({ ...input, id: saved.id, unverified: false });
+  expect(checked.unverified).toBeUndefined();
+  expect(checked.unverifiedReason).toBeUndefined();
+  expect(state.fixture!.secretStore.secrets.size).toBe(1);
+});
+
+it('rejects a new provider without a device key before storing an account', async () => {
+  await expect(saveCustomModel({ name: 'No key', preset: null, endpoints, models: [{ id: 'm' }] }))
+    .rejects.toThrow('An API key is required on this device');
+  expect(state.fixture!.db.select().from(providerAccounts).all()).toEqual([]);
+  expect(state.fixture!.secretStore.secrets.size).toBe(0);
+});
+
+it('groups Pi providers by route and keeps model IDs bound to older sessions', async () => {
+  const chatRoute = 'd8c173c7-66d7-43bd-adc1-8a98039b725c';
+  const responsesRoute = '888530ea-5095-457d-9b21-4df7f49eaf80';
+  const connection = await saveCustomModel({
+    name: 'Pi provider', apiKey: 'fixture-secret', preset: null,
+    endpoints: [
+      { protocol: 'openai-chat-completions', baseUrl: 'https://provider.test/chat' },
+      { protocol: 'openai-responses', baseUrl: 'https://provider.test/v1' },
+    ],
+    routes: [
+      { id: chatRoute, incoming: 'any', outgoing: 'openai-chat-completions', modelId: 'chat' },
+      { id: responsesRoute, incoming: 'any', outgoing: 'openai-responses' },
+    ],
+    models: [{ id: 'chat' }, { id: 'responses' }],
+  });
+  session('selected', 'pi', customModelOptionId({ connectionId: connection.id, modelId: 'responses' }));
+  session('older', 'pi', customModelOptionId({ connectionId: connection.id, modelId: 'older-model' }));
+  const launch = await resolveCustomModelLaunch('pi', 'selected');
+  expect(launch?.models).toEqual(['responses']);
+  expect(launch).toMatchObject({
+    routeId: responsesRoute,
+    piProviders: [
+      { connectionId: connection.id, routeId: chatRoute, protocol: 'openai-chat-completions', models: [{ id: 'chat' }] },
+      {
+        connectionId: connection.id, routeId: responsesRoute, protocol: 'openai-responses',
+        models: [{ id: 'responses' }, { id: 'older-model' }],
+      },
+    ],
+  });
+});
+it('Fast reaches the upstream as the priority tier only for the session that turned it on, and stops on the next request', async () => {
+  // A real upstream on loopback: what it receives is what the provider would see on the wire.
+  const tiers: unknown[] = [];
+  const upstream = createServer(async (request, response) => {
+    let body = ''; for await (const chunk of request) body += chunk;
+    tiers.push(JSON.parse(body).service_tier); response.end('{}');
+  });
+  await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  try {
+    const baseUrl = `http://127.0.0.1:${(upstream.address() as { port: number }).port}/v1`;
+    const record = await saveCustomModel({ name: 'Provider', apiKey: 'fixture-secret', preset: null, endpoints: [{ protocol: 'openai-responses', baseUrl }], models: [{ id: 'fast-model', fast: true }, { id: 'plain-model' }] });
+    const option = (modelId: string) => customModelOptionId({ connectionId: record.id, modelId });
+    // Started from the composer on the person's own model: the billing route is recorded as their own.
+    for (const id of ['a', 'b']) { session(id, 'codex', option('fast-model')); await recordSessionPlatformModel(id, null); }
+    const a = (await resolveCustomModel('codex', 'a'))!;
+    const b = (await resolveCustomModel('codex', 'b'))!;
+    expect(a.apiKey).not.toBe(b.apiKey);
+    // Codex sends `default` itself when its own Fast is off; the forwarder decides from the session record.
+    const send = async ({ endpoint, apiKey }: { endpoint: string; apiKey: string }) => {
+      const response = await fetch(`${endpoint}/responses`, { method: 'POST', headers: { authorization: `Bearer ${apiKey}` }, body: '{"model":"fast-model","service_tier":"default"}' });
+      expect(`${response.status} ${await response.text()}`).toBe('200 {}');
+    };
+    await recordLiveSessionSetting('a', { dimension: 'fast', value: true });
+    await send(a); await send(b);
+    await recordLiveSessionSetting('a', { dimension: 'fast', value: false });
+    await send(a);
+    await recordLiveSessionSetting('a', { dimension: 'fast', value: true });
+    const row = state.fixture!.db.select().from(sessions).where(eq(sessions.id, 'a')).get()!;
+    state.fixture!.db.update(sessions).set({ config: { ...row.config, model: option('plain-model') } as typeof row.config }).where(eq(sessions.id, 'a')).run();
+    await send(a);
+    expect(tiers).toEqual(['priority', 'default', 'default', 'default']);
+    await expect(customModelFastAllowed('codex', { kind: 'custom', connectionId: record.id, modelId: 'fast-model' })).resolves.toBe(true);
+    await expect(customModelFastAllowed('codex', { kind: 'custom', connectionId: record.id, modelId: 'plain-model' })).resolves.toBe(false);
+  } finally { upstream.closeAllConnections(); upstream.close(); }
+});
+it('records Fast for a custom model on any harness, and still refuses it for a harness model that has none', async () => {
+  const record = await saveCustomModel({ name: 'Provider', apiKey: 'fixture-secret', preset: null, endpoints, models: [{ id: 'm', fast: true }] });
+  session('custom', 'opencode', customModelOptionId({ connectionId: record.id, modelId: 'm' }));
+  session('native', 'opencode', 'some-model');
+  for (const id of ['custom', 'native']) await recordSessionPlatformModel(id, null);
+  await recordLiveSessionSetting('custom', { dimension: 'fast', value: true });
+  expect(state.fixture!.db.select().from(sessions).where(eq(sessions.id, 'custom')).get()!.config).toMatchObject({ fastMode: true });
+  await expect(recordLiveSessionSetting('native', { dimension: 'fast', value: true })).rejects.toThrow('Fast is unavailable for this harness');
+});
+it('migration reuses credential references, restores the original official endpoint, preserves models and is idempotent after downgrade strips the marker', async () => {
+  const old = await legacy('dsh');
+  session('existing', 'dsh', 'old-model', old.accountId);
+  session('default', 'dsh');
+  session('platform', 'dsh');
+  state.fixture!.db.insert(kv).values({ key: 'sessionpage-platform-model:platform', value: JSON.stringify({ platformModel: { modelId: 'paid-model' } }) }).run();
+  state.fixture!.db.insert(automations).values({ id: 'auto', name: 'Auto', createdAt: 1, updatedAt: 1, agentConfig: { provider: 'dsh', prompt: 'hello', autoApprove: false, model: 'scheduled-model' } }).run();
+  state.fixture!.db.insert(appSettings).values({ key: 'newSessionMemory', value: JSON.stringify({ lastStarted: { provider: 'dsh', model: 'remembered-model', providerChosenByUser: true } }) }).run();
+  migrateCustomModels(state.fixture!.db, new Set(['kilocode', 'mimocode']), new Map());
+  const migrated = state.fixture!.db.select().from(providerAccounts).where(eq(providerAccounts.providerId, 'models:custom')).get()!;
+  expect(migrated.credentialRef).toBe(old.credentialRef);
+  expect(migrated.meta?.customModel).toMatchObject({ endpoints: [{ protocol: 'anthropic-messages', baseUrl: 'https://api.deepseek.com/anthropic' }], models: [] });
+  const read = (id: string) => state.fixture!.db.select().from(sessions).where(eq(sessions.id, id)).get()!.config!.model;
+  expect(customModelRefFromOption(read('existing'))).toMatchObject({ connectionId: migrated.accountId, modelId: 'old-model' });
+  expect(customModelRefFromOption(read('default'))).toEqual({ kind: 'custom', connectionId: migrated.accountId });
+  expect(read('platform')).toBeUndefined();
+  expect(customModelRefFromOption(state.fixture!.db.select().from(automations).get()!.agentConfig?.model)?.modelId).toBe('scheduled-model');
+  expect(JSON.parse(state.fixture!.db.select().from(appSettings).get()!.value).lastStarted.model).toBe(customModelOptionId({ connectionId: migrated.accountId, modelId: 'remembered-model' }));
+  state.fixture!.db.update(providerAccounts).set({ meta: old.meta }).where(eq(providerAccounts.accountId, old.accountId)).run();
+  migrateCustomModels(state.fixture!.db, new Set(['kilocode', 'mimocode']), new Map());
+  expect(state.fixture!.db.select().from(providerAccounts).where(eq(providerAccounts.providerId, 'models:custom')).all()).toHaveLength(1);
+  expect(state.fixture!.secretStore.secrets.size).toBe(1);
+});
+it('the harness default is no upstream model: it migrates to the CLI default, and 0.3.8 records holding it are repaired', async () => {
+  const claudeDefault = new Map([['claude', 'default']]);
+  const old = await legacy('claude');
+  session('picked-default', 'claude', 'default', old.accountId);
+  session('picked-opus', 'claude', 'opus[1m]', old.accountId);
+  state.fixture!.db.insert(appSettings).values({ key: 'newSessionMemory', value: JSON.stringify({ lastStarted: { provider: 'claude', model: 'default', providerChosenByUser: true } }) }).run();
+  const read = (id: string) => state.fixture!.db.select().from(sessions).where(eq(sessions.id, id)).get()!.config!.model;
+  const lastStarted = () => JSON.parse(state.fixture!.db.select().from(appSettings).get()!.value).lastStarted.model;
+  migrateCustomModels(state.fixture!.db, new Set(), claudeDefault);
+  const id = state.fixture!.db.select().from(providerAccounts).where(eq(providerAccounts.providerId, 'models:custom')).get()!.accountId;
+  const cliDefault = customModelOptionId({ connectionId: id });
+  expect([read('picked-default'), read('picked-opus'), lastStarted()]).toEqual([cliDefault, customModelOptionId({ connectionId: id, modelId: 'opus[1m]' }), cliDefault]);
+
+  // What 0.3.8 wrote: the sentinel kept as a model of the migrated connection.
+  const misread = customModelOptionId({ connectionId: id, modelId: 'default' });
+  session('from-038', 'claude', misread);
+  state.fixture!.db.insert(automations).values({ id: 'auto', name: 'Auto', createdAt: 1, updatedAt: 1, agentConfig: { provider: 'claude', prompt: 'hello', autoApprove: false, model: misread } }).run();
+  state.fixture!.db.update(appSettings).set({ value: JSON.stringify({ lastPicked: 'claude', lastStarted: { provider: 'claude', model: misread } }) }).run();
+  migrateCustomModels(state.fixture!.db, new Set(), claudeDefault);
+  expect([read('from-038'), state.fixture!.db.select().from(automations).get()!.agentConfig?.model, lastStarted()]).toEqual([cliDefault, cliDefault, cliDefault]);
+  expect(JSON.parse(state.fixture!.db.select().from(appSettings).get()!.value).lastPicked).toBe('claude');
+  expect(read('picked-opus')).toBe(customModelOptionId({ connectionId: id, modelId: 'opus[1m]' }));
+  expect(state.fixture!.db.select().from(providerAccounts).where(eq(providerAccounts.providerId, 'models:custom')).all()).toHaveLength(1);
+});
+it('migrates a Pi ACP model reported with a provider prefix to the upstream model ID', async () => {
+  const old = await legacy('pi', ['family/model'], 'https://provider.test/v1');
+  session('pi-source', 'pi', 'Existing provider/family/model', old.accountId);
+  migrateCustomModels(state.fixture!.db, new Set(), new Map());
+  const migrated = state.fixture!.db.select().from(providerAccounts)
+    .where(eq(providerAccounts.providerId, 'models:custom')).get()!;
+  expect(customModelRefFromOption(state.fixture!.db.select().from(sessions).get()!.config?.model)).toEqual({
+    kind: 'custom', connectionId: migrated.accountId, modelId: 'family/model',
+  });
+});
+
+it.each(['claude', 'codex', 'opencode'])('%s launch receives the selected model, never its storage encoding', async (provider) => {
+  const record = await saveCustomModel({ name: 'Provider', apiKey: 'fixture-secret', preset: null, endpoints, models: [{ id: 'model:1' }] });
+  const encoded = customModelOptionId({ connectionId: record.id, modelId: 'model:1' });
+  session('launch', provider, encoded);
+  const resolved = await resolveCustomModel(provider, 'launch');
+  const context = await resolveCustomModelRunContext(provider, 'launch');
+  expect(JSON.stringify(context)).not.toContain(encoded);
+  expect(resolved?.models).toEqual(['model:1']);
+  const fork = await resolveCustomModel(provider, 'runtime-fork', 'launch');
+  expect(fork?.models).toEqual(['model:1']);
+  expect(fork?.endpoint).toBe(resolved?.endpoint);
+  if (provider === 'claude') expect(context.credentialEnv).toMatchObject({ ANTHROPIC_MODEL: 'model:1', ANTHROPIC_BASE_URL: expect.stringMatching(/^http:\/\/127\.0\.0\.1:/) });
+  expect(JSON.stringify(context)).not.toContain('fixture-secret');
+  if (provider === 'codex') expect(context.extraArgs).toContain('model="model:1"');
+});
+it('Antigravity chat sessions assert the selected model by its gateway id; the gateway environment alone does not choose', async () => {
+  // agy lists the gateway's whole catalog and runs its first entry (agy 1.5.24: "Setting default model override: <first>"),
+  // so the second model of a relay must be asserted on the chat leg, by the gateway's own id.
+  const record = await saveCustomModel({ name: 'Relay', apiKey: 'fixture-secret', preset: null,
+    endpoints: [{ protocol: 'gemini-generate-content', baseUrl: 'https://relay.test' }], models: [{ id: 'model-alpha' }, { id: 'model-beta' }] });
+  session('relay', 'antigravity', customModelOptionId({ connectionId: record.id, modelId: 'model-beta' }));
+  const chat = await resolveCustomModelRunContext('antigravity', 'relay', undefined, true);
+  expect(chat.customModel).toMatchObject({ model: 'model-beta', runtimeOption: 'model-beta' });
+  expect(chat.credentialEnv).toMatchObject({ AGY_LLM_GATEWAY_MODELS: 'model-beta' });
+  const terminal = await resolveCustomModelRunContext('antigravity', 'relay');
+  expect(terminal.customModel).not.toHaveProperty('runtimeOption');
+});
+it.each(['claude', 'codex', 'dsh'])('%s empty migrated records run with CLI defaults', async (provider) => {
+  const old = await legacy(provider);
+  session('default', provider, undefined, old.accountId);
+  const [record] = await listCustomModels();
+  expect((await resolveCustomModel(provider, 'default'))?.models).toEqual([]);
+  const context = await resolveCustomModelRunContext(provider, 'default');
+  expect(context.credentialEnv).not.toHaveProperty('ANTHROPIC_MODEL');
+  expect(context.extraArgs ?? []).not.toContain('model=');
+  if (provider === 'codex') {
+    session('no-model', 'opencode', customModelOptionId({ connectionId: record!.id }));
+    await expect(resolveCustomModel('opencode', 'no-model')).rejects.toThrow('no-model');
+  }
+  expect(saveCustomModelSchema.safeParse({ name: 'New', apiKey: 'k', preset: null, endpoints, models: [] }).success).toBe(false);
+});
+it('missing local credentials remain visible and fail on the running device', async () => {
+  const record = await saveCustomModel({ name: 'Provider', apiKey: 'fixture-secret', preset: null, endpoints, models: [{ id: 'm' }] });
+  state.fixture!.secretStore.secrets.clear();
+  expect(await listCustomModels()).toMatchObject([{ id: record.id, keySaved: false }]);
+  session('missing-key', 'codex', customModelOptionId({ connectionId: record.id, modelId: 'm' }));
+  await expect(resolveCustomModel('codex', 'missing-key')).rejects.toThrow('missing-key');
+});
+it('tests an edited address using its saved key only in the host request', async () => {
+  const record = await saveCustomModel({ name: 'Provider', apiKey: 'fixture-secret', preset: null, endpoints, models: [{ id: 'm' }] });
+  const fetcher = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({ data: [{ id: 'b' }, { id: 'a' }, { id: 'a' }] }));
+  stubTransport(fetcher);
+  expect(await testCustomModel({ connectionId: record.id, endpoints: [{ protocol: 'openai-responses', baseUrl: 'https://edited.test/v1' }] })).toEqual({ kind: 'listed', models: ['a', 'b'] });
+  const [url, init] = fetcher.mock.calls[0]!;
+  expect(url).toBe('https://edited.test/v1/models');
+  expect(new Headers(init?.headers).get('authorization')).toBe('Bearer fixture-secret');
+  // Inspect the 3xx status for a specific diagnosis, without following it or forwarding the saved key.
+  expect(init?.redirect).toBe('manual');
+});
+
+it('remembers nonempty catalogs without enabling them, and clears them when the source changes', async () => {
+  const baseUrl = 'https://provider.test/v1';
+  const initial = { name: 'Provider', preset: null, endpoints, models: [{ id: 'enabled' }] };
+  const { id } = await saveCustomModel({ ...initial, apiKey: 'fixture-secret', catalogModels: ['first'] });
+  const read = () => storedCustomModel(id);
+  const probe = (url = baseUrl) => detectCustomModelProtocols({ baseUrl: url, connectionId: id, listOnly: true });
+
+  stubTransport(async () => Response.json({ data: [] }));
+  await probe();
+  expect((await read())?.catalogModels).toEqual(['first']);
+
+  stubTransport(async () => Response.json({ data: [{ id: 'new-list' }] }));
+  await probe('https://another.test/v1');
+  expect((await read())?.catalogModels).toEqual(['first']);
+  await probe();
+  expect(await read()).toMatchObject({ catalogModels: ['new-list'], models: [{ id: 'enabled' }] });
+  const renamed = await saveCustomModel({ ...initial, id, name: 'Renamed', catalogModels: ['first'] });
+  expect(renamed.catalogModels).toEqual(['new-list']);
+  const rotated = await saveCustomModel({ ...initial, id, apiKey: 'rotated-secret' });
+  expect(rotated.catalogModels).toBeUndefined();
+  await probe();
+  expect((await read())?.catalogModels).toEqual(['new-list']);
+  const edited = await saveCustomModel({ ...initial, id, apiUrl: 'https://another.test/v1' });
+  expect(edited.catalogModels).toBeUndefined();
+});
+
+it('only performs a model request from an explicit test when no models are listed', async () => {
+  const fetcher = vi.fn(async (_url: string, init?: RequestInit) => new Response(null, { status: init?.method === 'POST' ? 200 : 404 }));
+  stubTransport(fetcher);
+  const input = { apiKey: 'fixture-secret', endpoints: [{ protocol: 'anthropic-messages' as const, baseUrl: 'https://provider.test/anthropic' }] };
+  expect(await testCustomModel(input)).toEqual({ kind: 'unlisted', reason: 'no-list' });
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(await testCustomModel({ ...input, modelId: 'model-1' })).toEqual({ kind: 'connected' });
+  const [url, init] = fetcher.mock.calls[2]!;
+  expect(url).toBe('https://provider.test/anthropic/v1/messages/count_tokens');
+  expect(new Headers(init?.headers).get('x-api-key')).toBe('fixture-secret');
+  expect(JSON.parse(String(init?.body))).toMatchObject({ model: 'model-1' });
+});
+
+async function listen(server: Server): Promise<string> {
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Expected a loopback TCP listener');
+  return `http://127.0.0.1:${address.port}`;
+}
+
+it.each([301, 302, 303, 307, 308].flatMap((status) => [
+  { status, destination: 'same-origin' }, { status, destination: 'cross-origin' },
+]))('reports HTTP $status to $destination without forwarding a saved key or making a fallback model request', async ({ status, destination }) => {
+  for (const name of ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy']) vi.stubEnv(name, '');
+  vi.stubEnv('NO_PROXY', '*'); vi.stubEnv('no_proxy', '*');
+  const record = await saveCustomModel({ name: 'Provider', apiKey: 'fixture-secret', preset: null, endpoints, models: [{ id: 'm' }] });
+  const originalRequests: (string | undefined)[] = [];
+  const redirectedRequests: (string | undefined)[] = [];
+  let redirectUrl = '';
+  const reply = (key: string | undefined) => { redirectedRequests.push(key); return JSON.stringify({ data: [{ id: 'redirected-model' }] }); };
+  const other = createServer((req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(reply(req.headers.authorization)); });
+  const source = createServer((req, res) => {
+    if (req.url === '/v1/models') {
+      originalRequests.push(req.headers.authorization);
+      res.writeHead(status, { location: redirectUrl }); res.end();
+    } else {
+      res.writeHead(200, { 'content-type': 'application/json' }); res.end(reply(req.headers.authorization));
+    }
+  });
+  try {
+    const otherUrl = await listen(other);
+    const sourceUrl = await listen(source);
+    redirectUrl = (destination === 'same-origin' ? sourceUrl : otherUrl) + '/redirect-target';
+    const input = { connectionId: record.id, endpoints: [{ protocol: 'openai-responses' as const, baseUrl: sourceUrl + '/v1' }], modelId: 'm' };
+
+    // Negative control: forcing automatic following reaches the target and, on the same origin, leaks the dummy saved key.
+    const realFetch = globalThis.fetch;
+    stubTransport((url, init) => realFetch(url, { ...init, redirect: 'follow' }));
+    expect(await testCustomModel(input)).toEqual({ kind: 'listed', models: ['redirected-model'] });
+    expect(redirectedRequests).toEqual([destination === 'same-origin' ? 'Bearer fixture-secret' : undefined]);
+    installEnvironmentFetch(createEnvironmentFetch());
+    originalRequests.length = 0; redirectedRequests.length = 0;
+
+    // Exercise the real saved-credential host path and the egress transport. Even same-origin redirects must remain unvisited.
+    const result = await testCustomModel(input);
+    expect(result).toEqual({ kind: 'unlisted', reason: 'redirect' });
+    expect(originalRequests).toEqual(['Bearer fixture-secret']);
+    expect(redirectedRequests).toEqual([]);
+    expect(JSON.stringify(result)).not.toContain('fixture-secret');
+  } finally {
+    for (const server of [source, other]) {
+      server.closeAllConnections();
+      if (server.listening) await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    }
+  }
+});

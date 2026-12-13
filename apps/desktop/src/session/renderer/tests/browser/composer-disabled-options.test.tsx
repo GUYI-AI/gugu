@@ -4,6 +4,8 @@ import { page, userEvent } from 'vitest/browser'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import { ChatComposer } from '@gugu/session-ui/react/components'
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider'
+import { liveSettingOptions } from '@renderer/features/sessions/session-config/live-setting-options'
+import { sessionPermissionModeOptions } from '@renderer/features/sessions/acp/permission-mode-options'
 // 主题层与同目录 composer-panel-family 同一套(理由见那份文件顶部)。
 import '@gugu/session-ui/styles/global'
 import '@gugu/session-ui/theme/theme.css'
@@ -179,11 +181,13 @@ describe('会话里暂时改不了的选项:看得见 · 选不了 · 看得出 
 
   /** 换一份档位表重渲染 —— 这颗 composer 是受控的,锁不锁只能由外面换。 */
   function renderComposer(
-    effortOptions: Record<string, { name: string; disabled?: boolean; disabledReason?: string }>
+    effortOptions: Record<string, { name: string; disabled?: boolean; disabledReason?: string }> | null,
+    phoneActions = false,
   ) {
     root!.render(
       <SessionLocalizationProvider>
         <ChatComposer
+          phoneActions={phoneActions}
           modelOptions={MODELS}
           selectedModel="claude-haiku"
           onModelChange={onModelChange}
@@ -205,6 +209,17 @@ describe('会话里暂时改不了的选项:看得见 · 选不了 · 看得出 
     container = null
   })
 
+  it('hides unsupported live effort and permission catalogs while keeping the model picker usable', async () => {
+    const unsupported = { channel: 'unsupported' } as const
+    renderComposer(liveSettingOptions(EFFORTS, unsupported))
+    expect(sessionPermissionModeOptions({ default: { name: 'Default' } }, unsupported)).toBeNull()
+    await openPanel()
+    expect(panel()!.querySelector('[data-slot="composer-effort-row"]')).toBeNull()
+    await userEvent.click(rowByName('Sonnet')!)
+    expect(onModelChange).toHaveBeenCalledWith('claude-sonnet')
+    expect(onEffortChange).not.toHaveBeenCalled()
+  })
+
   it('置灰的模型行:在、点不动、看得出、带原因', async () => {
     await openPanel()
 
@@ -223,14 +238,13 @@ describe('会话里暂时改不了的选项:看得见 · 选不了 · 看得出 
       '置灰了却不说为什么 —— 用户看见一块灰的、无处可问(owner 2026-08-21)'
     ).toContain('重载')
 
-    // ③ 看得出选不了。判的是**比能选的那条暗**(相对),❌ 不钉 0.5:
-    //    哪天整族一起换透明度,钉死的数字会红,而那种红传递不出任何信息。
-    const dim = Number(getComputedStyle(locked!).opacity)
-    const normal = Number(getComputedStyle(open!).opacity)
+    // ③ 看得出选不了:字色退到菜单的次要色(所有菜单同一条,menu.css 的 menuRow),与能选的那条不同。判相对,❌ 钉色值。
+    const dim = getComputedStyle(locked!).color
+    const normal = getComputedStyle(open!).color
     expect(
       dim,
       `置灰的行与能选的行一样显眼(${dim} vs ${normal})—— 那就成了"看着能点、点了没反应"`
-    ).toBeLessThan(normal)
+    ).not.toBe(normal)
 
     // ② 真的点不动。⚠️ 判的是**回调没被调用**,不是"有 disabled 属性":
     //    属性在而事件仍然发得出去,是这类 bug 最常见的样子。
@@ -247,9 +261,9 @@ describe('会话里暂时改不了的选项:看得见 · 选不了 · 看得出 
     expect(onModelChange.mock.calls.length).toBe(1)
   })
 
-  it('置灰的思考档:在、点不动、看得出、带原因', async () => {
+  it('手机滑杆置灰时仍可见、不能选、显示原因', async () => {
     // ── 阳性:整条轴锁住 ────────────────────────────────────────────────────────
-    renderComposer(LOCKED_EFFORTS)
+    renderComposer(LOCKED_EFFORTS, true)
     await openPanel()
 
     const row = panel()!.querySelector('[data-slot="composer-effort-row"]')
@@ -294,7 +308,7 @@ describe('会话里暂时改不了的选项:看得见 · 选不了 · 看得出 
     await userEvent.keyboard('{Escape}')
     await until('model panel closes', () => panel() === null)
     onEffortChange.mockReset()
-    renderComposer(EFFORTS)
+    renderComposer(EFFORTS, true)
     await openPanel()
 
     const open = sliderControl()!
@@ -318,5 +332,37 @@ describe('会话里暂时改不了的选项:看得见 · 选不了 · 看得出 
     // 阴控必须真的发得出去 —— 否则上面那条"没发"是平凡真(面板整体坏掉也会"没发")。
     await clickTrackAt(0.95)
     await until('the unlocked slider emits an effort change', () => onEffortChange.mock.calls.length > 0)
+  })
+
+  it('桌面详情的思考菜单保留置灰档和原因', async () => {
+    async function openThinking() {
+      await openPanel()
+      await page.elementLocator(rowByName('Haiku')!).hover()
+      const trigger = page.getByRole('button', { name: /^(Thinking|思考)/ })
+      await expect.element(trigger).toBeVisible()
+      await trigger.hover()
+      const high = page.getByRole('button', { name: '高', exact: true })
+      await expect.element(high).toBeVisible()
+      return high.element() as HTMLButtonElement
+    }
+
+    renderComposer(LOCKED_EFFORTS)
+    const disabled = await openThinking()
+    expect(disabled.disabled).toBe(true)
+    expect(disabled.getAttribute('title')).toBe(EFFORT_LOCK_REASON)
+    expect(document.getElementById(disabled.getAttribute('aria-describedby')!)?.textContent).toBe(EFFORT_LOCK_REASON)
+    const dimColor = getComputedStyle(disabled).color
+    await clickAndSettle(disabled)
+    expect(onEffortChange).not.toHaveBeenCalled()
+
+    await userEvent.keyboard('{Escape}')
+    await userEvent.keyboard('{Escape}')
+    await until('model panel closes', () => panel() === null)
+    renderComposer(EFFORTS)
+    const enabled = await openThinking()
+    expect(enabled.disabled).toBe(false)
+    expect(dimColor).not.toBe(getComputedStyle(enabled).color)
+    await clickAndSettle(enabled)
+    expect(onEffortChange).toHaveBeenCalledExactlyOnceWith('high')
   })
 })

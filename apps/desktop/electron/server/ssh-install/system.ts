@@ -2,22 +2,26 @@
  * #6264「从桌面用 SSH 一步装好」里与 Electron 无关的两件实事:真的 spawn 系统 ssh、以桌面的身份向云端要登录凭证。
  * 单独放一个文件,是为了 ipc.ts(要 electron)之外也能原样跑这条路径(本机对着容器实测时用)。
  */
-import { spawn } from 'node:child_process'
+import { egress } from '@gugu/core/shared/egress'
+import { spawn } from '@gugu/core/local/childProcess'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import type { RuntimeAuth } from '@gugu/core'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import type { MintGrant, SpawnSsh } from './runner'
+import { ASKPASS_CONNECTION_ENV } from '../ssh-askpass'
 
 const OUTPUT_CAP = 1024 * 1024
 
 /**
  * 真的 spawn 系统 ssh。输出各自最多留 1MB(安装脚本的进度行不会超过这个量级)。
  * 标准输入是文件时(上传安装包)按流写进去,边写边报字节数;ssh 那头断了就停。
+ * 每次各带一个连接标记(ASKPASS_CONNECTION_ENV):提问时据此分清「这条连接又问了 = 上次答错」与「新开的连接在问」。
  */
 export function systemSpawnSsh(env: NodeJS.ProcessEnv): SpawnSsh {
   return (args, { stdin, onStdout, onStderr, signal }) =>
     new Promise((resolve, reject) => {
-      const child = spawn('ssh', args, { env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+      const child = spawn('ssh', args, { env: { ...env, [ASKPASS_CONNECTION_ENV]: crypto.randomUUID() }, stdio: ['pipe', 'pipe', 'pipe'] })
       let stdout = ''
       let stderr = ''
       let settled = false
@@ -76,7 +80,7 @@ export function cloudMintGrant(getAuth: () => Promise<RuntimeAuth | null>): Mint
     if (!auth) return { error: 'notSignedIn' }
     let response: Response
     try {
-      response = await fetch(`${getSupabaseUrl().replace(/\/$/, '')}/functions/v1/server-login/grant`, {
+      response = await egress.fetch(`${getSupabaseUrl().replace(/\/$/, '')}/functions/v1/server-login/grant`, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',

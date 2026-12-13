@@ -26,9 +26,13 @@
  *
  * 不碰 node / electron。
  */
+import { egress } from '../shared/egress'
 import { CloudComputerError, cloudComputerErrorFromResponse, isCloudComputerNotOpen } from './cloudComputer'
+import { anySignal } from '../shared/anySignal'
+import { serverNow, withServerClock } from '../shared/serverClock'
+import { parsePlatformConnectionReceipt, type PlatformConnectionReceipt } from './connections'
 
-export type PlatformIntegrationAccount = {
+type PlatformIntegrationAccount = {
   accountId: string
   /** false = 平台存着,但用不了了(对方不认、换钥后解不开):要重连。 */
   connected: boolean
@@ -47,18 +51,18 @@ export type PlatformIntegrationProvider = {
 }
 
 /** #649 留在设备上的 key 搬上平台时带上:平台据此不覆盖已存着的、不推翻这个人断开过的。savedAt = null:不知道它是什么时候存的。 */
-export type PlatformCredentialMigration = { savedAt: string | null }
+type PlatformCredentialMigration = { savedAt: string | null }
 
 /** 每一次 PUT 都说清是谁在存:人在连接页填的(`manual`),或 #649 那把 key 的搬迁。没有第三种。 */
-export type PlatformCredentialSource = { connect: 'manual' } | { migration: PlatformCredentialMigration }
+type PlatformCredentialSource = { connect: 'manual' } | { migration: PlatformCredentialMigration }
 
-export type PlatformCredentialSaved = { connected: true; updatedAt: string | null; checkedAt: string | null }
+type PlatformCredentialSaved = { connected: true; updatedAt: string | null; checkedAt: string | null }
 
 /**
  * 转发口不收这一次请求:读不出(400 invalid_request)、一批里工具调用太多(413 too_large)。不是没连、不是要重连、
  * 也不是过会儿就好 —— 照实说被拒的是什么。
  */
-export class PlatformForwarderRefusedError extends Error {
+class PlatformForwarderRefusedError extends Error {
   constructor(readonly provider: string, readonly reason: 'invalid_request' | 'too_large') {
     super(
       reason === 'too_large'
@@ -70,7 +74,7 @@ export class PlatformForwarderRefusedError extends Error {
 }
 
 /** 转发口说对方回了话、但这会儿用不了(额度、QPS、临时错误;502 upstream_unavailable):稍后再试,❌ 重连、❌ 登录。 */
-export class PlatformProviderUnavailableError extends Error {
+class PlatformProviderUnavailableError extends Error {
   constructor(readonly provider: string) {
     super(`${provider} isn't available right now; try again later.`)
     this.name = 'PlatformProviderUnavailableError'
@@ -78,10 +82,10 @@ export class PlatformProviderUnavailableError extends Error {
 }
 
 /** 会话里那台转发的 MCP 每次调用现取的地址、请求头,和认得转发口那两句「不成」的 fetch。 */
-export type PlatformMcpEndpoint = { url: string; headers: Record<string, string>; fetch: typeof fetch }
+export type PlatformMcpEndpoint = { url: string; headers: Record<string, string>; fetch: typeof globalThis.fetch }
 
 /** 转发口说这一家没存凭据(在哪台设备上断开过,或从没连过)。 */
-export class PlatformIntegrationNotConnectedError extends Error {
+class PlatformIntegrationNotConnectedError extends Error {
   constructor(readonly provider: string) {
     super(`${provider} is not connected in Gugu any more; reconnect it.`)
     this.name = 'PlatformIntegrationNotConnectedError'
@@ -92,7 +96,7 @@ export class PlatformIntegrationNotConnectedError extends Error {
  * 转发口暂时转不了:同一人同时开着的调用太多(429 too_many_streams)、被限流(429 rate_limited)、超时(408 request_timeout)。
  * 过一会儿再试就好 —— ❌ 说成「没连」「要重连」或登录问题。
  */
-export class PlatformForwarderBusyError extends Error {
+class PlatformForwarderBusyError extends Error {
   constructor(
     readonly provider: string,
     readonly reason: 'too_many_streams' | 'rate_limited' | 'request_timeout',
@@ -141,10 +145,30 @@ export function isPlatformServiceMissing(error: unknown): boolean {
     || error instanceof CloudComputerError && error.status === 404 && error.code === 'http_404'
 }
 
+type PlatformOAuthStatus = { state: 'pending' | 'connected' | 'failed'; error?: string }
+
+/** Poll only this attempt. Callers own the route, confirmation, error mapping and cleanup. */
+export async function pollPlatformOAuthStatus(expiresAt: number, signal: AbortSignal, read: () => Promise<PlatformOAuthStatus>) {
+  while (serverNow() < expiresAt) {
+    signal.throwIfAborted()
+    const result = await read()
+    if (result.state !== 'pending') return result
+    // A cancellation during the read will not fire again when we subscribe.
+    signal.throwIfAborted()
+    await new Promise<void>((resolve, reject) => {
+      const cancel = () => { clearTimeout(timer); reject(signal.reason) }
+      const timer = setTimeout(() => { signal.removeEventListener('abort', cancel); resolve() }, 1_000)
+      signal.addEventListener('abort', cancel, { once: true })
+    })
+  }
+  return null
+}
+
 export type PlatformIntegrationsClient = {
+  beginOAuth?(provider: string, signal?: AbortSignal): Promise<{ attemptId: string; authorizationUrl: string; expiresAt: number }>
+  oauthStatus?(provider: string, attemptId: string, signal?: AbortSignal): Promise<PlatformOAuthStatus>
+  cancelOAuth?(provider: string, attemptId: string, signal?: AbortSignal): Promise<void>
   list(signal?: AbortSignal): Promise<PlatformIntegrationProvider[]>
-  /** 同一个读,外加平台答话时它自己的钟(应答的 `Date` 头,毫秒,整秒精度);没给这个头 = null。 */
-  listWithClock(signal?: AbortSignal): Promise<{ providers: PlatformIntegrationProvider[]; platformNow: number | null }>
   /** 连接页:`{ connect: 'manual' }`;#649 搬上来的 key:`{ migration }`。 */
   saveCredential(
     provider: string,
@@ -153,6 +177,8 @@ export type PlatformIntegrationsClient = {
     signal?: AbortSignal,
   ): Promise<PlatformCredentialSaved>
   deleteCredential(provider: string, signal?: AbortSignal): Promise<void>
+  /** Owner operation UUID is the only deletion identity accepted by this path. */
+  disconnectOperation?(provider: string, operationId: string, expectedHeadRevision: string, signal?: AbortSignal): Promise<PlatformConnectionReceipt>
   mcpEndpoint(
     provider: string,
     hooks?: { onNotConnected?: () => void; onCredentialRejected?: () => void },
@@ -171,7 +197,7 @@ function badResponse(what: string): CloudComputerError {
 }
 
 /** GET /integrations 的应答 → 每一家的账号;形状不对就抛(❌ 当成「哪家都没连」)。 */
-export function parsePlatformIntegrations(value: unknown): PlatformIntegrationProvider[] {
+function parsePlatformIntegrations(value: unknown): PlatformIntegrationProvider[] {
   const providers = (value as { providers?: unknown } | null)?.providers
   if (!Array.isArray(providers)) throw badResponse('/integrations')
   return providers.map((entry: unknown) => {
@@ -201,16 +227,18 @@ export function parsePlatformIntegrations(value: unknown): PlatformIntegrationPr
  * 每个请求最多等这么久。平台试一把 key 最长 30 s(它去问高德),它的公网入口给控制器 60 s:
  * 取 45 s —— 比 30 s 的试 key 多留 15 s 给来回和转发,又在入口掐断之前自己先放手(放手后连接页会重读一次列表)。
  */
-export const PLATFORM_REQUEST_TIMEOUT_MS = 45_000
+const PLATFORM_REQUEST_TIMEOUT_MS = 45_000
 
 export function createPlatformIntegrationsClient(options: {
   baseUrl: string
   accessToken: () => Promise<string>
   anonKey?: string | null
-  fetch?: typeof fetch
+  fetch?: typeof globalThis.fetch
   requestTimeoutMs?: number
 }): PlatformIntegrationsClient {
-  const doFetch = options.fetch ?? fetch
+  // This client owns a total operation deadline, including the response body. Each answer also tunes this runtime's
+  // server clock (`@@@server-clock`); OAuth deadlines are read against it.
+  const doFetch = withServerClock(options.fetch ?? ((input: string | URL | Request, init?: RequestInit) => egress.fetch(input, { ...init, timeoutMs: 0 })))
   const timeoutMs = options.requestTimeoutMs ?? PLATFORM_REQUEST_TIMEOUT_MS
   const headers = async (): Promise<Record<string, string>> => ({
     Authorization: `Bearer ${await options.accessToken()}`,
@@ -218,11 +246,11 @@ export function createPlatformIntegrationsClient(options: {
   })
   const providerPath = (provider: string) => `${options.baseUrl}/integrations/${encodeURIComponent(provider)}`
   const request = async (
-    method: 'GET' | 'PUT' | 'DELETE',
+    method: 'GET' | 'POST' | 'PUT' | 'DELETE',
     url: string,
     body?: unknown,
     signal?: AbortSignal,
-  ): Promise<{ raw: string; platformNow: number | null }> => {
+  ): Promise<{ raw: string }> => {
     const init: Record<string, string> = await headers()
     if (body !== undefined) init['Content-Type'] = 'application/json'
     const timeout = AbortSignal.timeout(timeoutMs)
@@ -233,7 +261,7 @@ export function createPlatformIntegrationsClient(options: {
         method,
         headers: init,
         body: body === undefined ? undefined : JSON.stringify(body),
-        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        signal: anySignal([signal, timeout]),
       })
       raw = await response.text()
     } catch (error) {
@@ -246,8 +274,7 @@ export function createPlatformIntegrationsClient(options: {
       throw new CloudComputerError(0, 'network', error instanceof Error ? error.message : String(error))
     }
     if (!response.ok) throw cloudComputerErrorFromResponse(response.status, raw)
-    const date = Date.parse(response.headers.get('date') ?? '')
-    return { raw, platformNow: Number.isFinite(date) ? date : null }
+    return { raw }
   }
   const json = (raw: string, what: string): unknown => {
     try {
@@ -256,13 +283,22 @@ export function createPlatformIntegrationsClient(options: {
       throw badResponse(what)
     }
   }
-  const listWithClock = async (signal?: AbortSignal) => {
-    const { raw, platformNow } = await request('GET', `${options.baseUrl}/integrations`, undefined, signal)
-    return { providers: parsePlatformIntegrations(json(raw, '/integrations')), platformNow }
-  }
   return {
-    list: async (signal) => (await listWithClock(signal)).providers,
-    listWithClock,
+    beginOAuth: async (provider, signal) => {
+      const value = json((await request('POST', `${providerPath(provider)}/oauth/start`, {}, signal)).raw, 'POST oauth/start') as Record<string, unknown>;
+      if (!text(value?.attemptId) || typeof value?.authorizationUrl !== 'string' || !Number.isFinite(value?.expiresAt)
+        || new URL(value.authorizationUrl).protocol !== 'https:') throw badResponse('POST oauth/start');
+      return { attemptId: value.attemptId as string, authorizationUrl: value.authorizationUrl, expiresAt: value.expiresAt as number };
+    },
+    oauthStatus: async (provider, attemptId, signal) => {
+      const value = json((await request('GET', `${providerPath(provider)}/oauth/status?attemptId=${encodeURIComponent(attemptId)}`, undefined, signal)).raw, 'GET oauth/status') as Record<string, unknown>;
+      if (!['pending', 'connected', 'failed'].includes(String(value?.state))) throw badResponse('GET oauth/status');
+      return { state: value.state as 'pending' | 'connected' | 'failed', ...(typeof value.error === 'string' ? { error: value.error } : {}) };
+    },
+    cancelOAuth: async (provider, attemptId, signal) => {
+      await request('DELETE', `${providerPath(provider)}/oauth/status?attemptId=${encodeURIComponent(attemptId)}`, undefined, signal);
+    },
+    list: async (signal) => parsePlatformIntegrations(json((await request('GET', `${options.baseUrl}/integrations`, undefined, signal)).raw, '/integrations')),
     saveCredential: async (provider, fields, source, signal) => {
       const body = 'connect' in source ? { fields, connect: 'manual' } : { fields, migration: { savedAt: source.migration.savedAt } }
       const saved = json((await request('PUT', `${providerPath(provider)}/credential`, body, signal)).raw, 'PUT credential') as Record<string, unknown> | null
@@ -272,6 +308,9 @@ export function createPlatformIntegrationsClient(options: {
     deleteCredential: async (provider, signal) => {
       await request('DELETE', `${providerPath(provider)}/credential`, undefined, signal)
     },
+    disconnectOperation: async (provider, operationId, expectedHeadRevision, signal) =>
+      parsePlatformConnectionReceipt(json((await request('POST', `${providerPath(provider)}/disconnect-operation`,
+        { operationId, expectedHeadRevision }, signal)).raw, 'POST disconnect-operation'), operationId),
     mcpEndpoint: async (provider, hooks) => ({
       url: `${providerPath(provider)}/mcp`,
       headers: await headers(),

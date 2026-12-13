@@ -1,5 +1,5 @@
 {
-  "repository": "OpenDCAI/gugu-supabase",
-  "ref": "e968187519872e5f5df34be69c4a8799f2e936af",
-  "status": "merged in OpenDCAI/gugu-supabase#80; includes project-file version handoffs and settled upload reservations"
+  "repository": "GUYI-AI/gugu-supabase",
+  "ref": "1a2d7e09a3e2afdc8428fa8be8f8b490178e7807",
+  "status": "gugu-supabase#593 (my_list, list numbers and the sync model's reads) is merged into dev and deployed to devdb."
 }

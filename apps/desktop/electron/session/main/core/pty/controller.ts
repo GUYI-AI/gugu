@@ -2,29 +2,27 @@ import { tuiInterruptWrites } from '@gugu/session-core/agents/plugins';
 import { err, ok } from '@gugu/session-shared';
 import { getPlugin, isValidProviderId } from '@main/core/agents/plugin-registry';
 import { sessionEvents } from '@main/core/sessions/session-events';
-import { resolveTerminalShell } from '@main/core/terminal-shell/resolver';
 import { log } from '@main/lib/logger';
 import { parsePtySessionId } from '@shared/core/pty/ptySessionId';
 import { createRPCController } from '@shared/lib/ipc/rpc';
 import { sessionWorkspaceManager } from '../sessions/session-workspace-manager';
-import { spawnLocalPty } from './local-pty';
 import {
   cleanupExpiredDroppedBlobs,
   persistClipboardImagePath,
   persistDroppedBlobBytes,
 } from './persist-dropped-blob';
-import { buildTerminalEnv } from './pty-env';
+import type { TerminalReportColors } from './pty-screen';
 import { ptySessionRegistry } from './pty-session-registry';
-import { resolveLocalPtySpawn } from './pty-spawn-platform';
-import { getTerminalColorEnv } from './terminal-color-scheme';
+import { isLifeSession } from '@main/core/sessions/session-pending';
+import { stopSessionByPerson } from '@main/core/sessions/session-transport-stop';
 import { writeTerminalInput } from './terminal-input';
 
 void cleanupExpiredDroppedBlobs().catch((error) => {
   log.warn('pty:cleanupExpiredDroppedBlobs failed', { error });
 });
 
-/** 临时 shell 起的网格;窗格量好之后渲染层照常发 resize。 */
-const SCRATCH_SIZE = { cols: 80, rows: 24 };
+/** `#rrggbb`,可带 alpha(cssColorToHex 的输出)。 */
+const HEX_COLOR = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i;
 
 /**
  * 这家 harness 的可见终端要求提交键与前一次写入隔开多久。只有会话 PTY 有 providerId(普通终端没有),
@@ -38,54 +36,6 @@ function submitSeparationMsFor(ptySessionId: string): number {
 }
 
 export const ptyController = createRPCController({
-  /** Create an ephemeral project shell for UI that exists before a task record does. */
-  createScratch: async (args: { ptySessionId: string; cwd: string }) => {
-    const parsed = parsePtySessionId(args.ptySessionId);
-    if (!parsed || parsed.scopeId !== 'draft') {
-      return err({ type: 'invalid_session' as const, message: 'Invalid draft terminal session' });
-    }
-    if (ptySessionRegistry.get(args.ptySessionId)) return ok();
-
-    try {
-      // Scratch terminals deliberately skip the workspace terminal provider: acquiring that provider
-      // also starts Git, file indexing, and a workspace lease.
-      const shellProfile = await resolveTerminalShell({
-        intent: 'system',
-        target: { kind: 'local' },
-      });
-      const resolved = resolveLocalPtySpawn({
-        platform: process.platform,
-        env: process.env,
-        intent: {
-          kind: 'interactive-shell',
-          cwd: args.cwd,
-          shellProfile,
-        },
-      });
-      const pty = spawnLocalPty({
-        id: args.ptySessionId,
-        command: resolved.command,
-        args: resolved.args,
-        cwd: resolved.cwd,
-        env: {
-          ...buildTerminalEnv({ shellProfile }),
-          ...(await getTerminalColorEnv()),
-        },
-        cols: SCRATCH_SIZE.cols,
-        rows: SCRATCH_SIZE.rows,
-      });
-      ptySessionRegistry.register(args.ptySessionId, pty, {
-        size: SCRATCH_SIZE,
-        metadata: { title: '终端' },
-      });
-      return ok();
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      log.error('pty:createScratch failed', { ptySessionId: args.ptySessionId, error: message });
-      return err({ type: 'spawn_failed' as const, message });
-    }
-  },
-
   /**
    * Send raw input data to a PTY session.
    *
@@ -175,6 +125,18 @@ export const ptyController = createRPCController({
   },
 
   /**
+   * The app theme's default terminal colors. The main-process screen answers OSC 10/11 color
+   * queries with them for every session (pty-screen.ts @@@color-report).
+   */
+  setReportColors: (colors: TerminalReportColors) => {
+    if (!HEX_COLOR.test(colors.foreground) || !HEX_COLOR.test(colors.background)) {
+      return err({ type: 'invalid_color' as const, message: `expected #rrggbb, got ${colors.foreground} / ${colors.background}` });
+    }
+    ptySessionRegistry.setReportColors(colors);
+    return ok();
+  },
+
+  /**
    * Return the session's current screen (pty-screen.ts: content + terminal modes)
    * and register the renderer as a consumer for future IPC delivery.
    * Called once by the renderer when connecting a FrontendPty to a session.
@@ -233,6 +195,11 @@ export const ptyController = createRPCController({
     const isSession = session?.sessions.ownsSession(leafId) ?? false;
     // 停止是用户动作,成功时也要留一行:否则「停到了会话」与「落到了别的分支、什么都没停」读起来一模一样。
     log.info('ptyController.stopSession', { ptySessionId, sessionMounted: Boolean(session), isSession });
+    // A session stops on its one path through Life (a person's stop holds; nothing restarts it on its own), spawned or not.
+    if (isLifeSession(leafId)) {
+      await stopSessionByPerson(leafId);
+      return ok();
+    }
     if (session) {
       try {
         if (isSession) {

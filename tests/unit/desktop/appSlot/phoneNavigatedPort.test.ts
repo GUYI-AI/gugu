@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { rpcQuery } from '../../../helpers/rpcQuery'
+import { rpcQuery } from '../../../support/rpcQuery'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { hostAppFrame } from '../../../../apps/desktop/src/components/appSlot/phoneAppHost'
+import { installedApps } from '../../../../apps/desktop/src/session/renderer/features/apps/installed-apps'
 import { APP_FRAME_MARKER, SYNC_PORT_WINDOW_MESSAGE } from '../../../../apps/desktop/src/session/shared/extensions/app-runtime-protocol'
 
 /**
@@ -16,18 +17,20 @@ const ORIGIN = 'https://papers.acct.apps.gugu.invalid'
 const CHAT = '0b000000-0000-4000-8000-0000000000aa'
 const NOTES = '0f000000-0000-4000-8000-0000000000aa'
 const auth = vi.hoisted(() => ({ token: `h.${Buffer.from(JSON.stringify({ sub: '0a000000-0000-4000-8000-0000000000aa' })).toString('base64url')}.s` }))
-vi.mock('../../../../apps/desktop/src/lib/sessionPublication', () => ({ getRendererAccessToken: () => auth.token }))
+vi.mock('../../../../apps/desktop/src/lib/connection', () => import('../../../support/quietConnection'))
+vi.mock('../../../../apps/desktop/src/lib/sessionPublication', () => ({ observeRendererSession: () => () => {}, getRendererAccessToken: () => auth.token }))
 vi.mock('../../../../apps/desktop/src/lib/identityReadAdapter', () => ({ readDisplayIdentities: async () => [] }))
 vi.mock('@gugu/core/cloud/supabase', () => ({
   createGuguSupabaseClient: () => {
     const query = { select: () => query, eq: () => query, in: async () => ({ data: [], error: null }), maybeSingle: async () => ({ data: null, error: null }) }
     return {
+      rest: {},
       from: () => query,
       // The live notes file, as the person reads it by its id; theirs to delete.
       rpc: rpcQuery(async (name: string, args: Record<string, unknown>) =>
         name === 'workspace_deletable_as'
           ? { data: args.p_item_ids, error: null }
-          : { data: [{ id: NOTES, chat_id: CHAT, kind: 'document', filename: 'notes.json', version: 1, epoch: 1, parent_id: null, system_role: null, path: 'notes.json' }], error: null }),
+          : { data: [{ id: NOTES, chat_id: CHAT, kind: 'document', filename: 'notes.json', read_only: false, epoch: 1, parent_id: null, system_role: null, path: 'notes.json' }], error: null }),
     }
   },
 }))
@@ -36,6 +39,8 @@ let frame: HTMLIFrameElement
 let posted: ReturnType<typeof vi.fn>
 let host: ReturnType<typeof hostAppFrame>
 beforeEach(() => {
+  // What the phone has installed is read (nothing): an App's calls are answered against it.
+  installedApps.set(['phone'], { extensions: [], invalid: [] } as never)
   frame = document.createElement('iframe')
   frame.src = `${ORIGIN}/shelf.html`
   document.body.appendChild(frame)

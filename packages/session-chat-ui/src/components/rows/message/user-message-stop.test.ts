@@ -41,7 +41,6 @@ const VARS: MessageVars = {
   expandedMaxH: 360,
   userCardPadX: 16,
   userCardPadY: 16,
-  attachThumb: 32,
   attachGap: 8,
   footerH: 24,
 };
@@ -67,19 +66,19 @@ function renderCard(opts: { generating: boolean; commands?: ChatCommands; messag
             get children() {
               // measureCtx 省略：卡片内部对它全程可选链，缺席时只是不排版正文，
               // 而这条读的是按钮在不在，与正文排版无关。
-              // oxlint-disable-next-line typescript/no-explicit-any -- 测试夹具边界
+              // 测试夹具边界
               return UserMessageCard({
                 get data() { return opts.message?.() ?? MESSAGE; },
-                // oxlint-disable-next-line typescript/no-explicit-any -- 测试夹具边界
+                // 测试夹具边界
                 ctx: { viewState: { isCollapsed: () => false } } as any,
                 vars: VARS,
-                // oxlint-disable-next-line typescript/no-explicit-any -- Solid JSX 返回类型在测试里不重要
+                // Solid JSX 返回类型在测试里不重要
               }) as any;
             },
-            // oxlint-disable-next-line typescript/no-explicit-any -- Solid JSX 返回类型在测试里不重要
+            // Solid JSX 返回类型在测试里不重要
           }) as any;
         },
-        // oxlint-disable-next-line typescript/no-explicit-any -- Solid JSX 返回类型在测试里不重要
+        // Solid JSX 返回类型在测试里不重要
       }) as any,
     host,
   );
@@ -126,6 +125,17 @@ describe('#3498 transcript 的停止按钮', () => {
 
 
 describe('conversation edit control', () => {
+  it('keeps the existing edit action on a refused input while another input is running', () => {
+    const edit = vi.fn(), stop = vi.fn();
+    const el = renderCard({ generating: true, message: () => ({ ...MESSAGE, sendStatus: { state: 'failed', retryable: true } }),
+      commands: { canDiscardSend: id => id === MESSAGE.id, canRevertMessage: () => true, onEditMessage: edit, onStop: stop } });
+    expect(el.querySelector('[data-slot="message-stop"]')).toBeNull();
+    const button = el.querySelector<HTMLButtonElement>('[data-slot="message-edit"]');
+    expect(button).not.toBeNull();
+    button!.click();
+    expect(edit).toHaveBeenCalledExactlyOnceWith({ itemId: MESSAGE.id });
+    expect(stop).not.toHaveBeenCalled();
+  });
   it('shows only a real valid message time and follows virtual row reuse', () => {
     const [message, setMessage] = createSignal(MESSAGE);
     const el = renderCard({ generating: false, message });
@@ -244,5 +254,67 @@ describe('inline message editor', () => {
     setMessage({ ...MESSAGE, id: 'other', text: 'other message' });
     expect(el.querySelector('textarea')).toBeNull();
     expect(el.querySelector('[data-user-card]')?.getAttribute('data-user-card')).toBe('other');
+  });
+});
+
+describe('user message attachments', () => {
+  const chip = (el: HTMLElement, kind: 'file' | 'image') =>
+    el.querySelector<HTMLButtonElement>(`button[data-attachment-chip][data-kind="${kind}"]`)!;
+
+  it('opens a linked file through the host link handler', () => {
+    const file = { id: 'f1', name: 'report.csv', kind: 'file' as const, href: 'https://example.test/report.csv' };
+    const onOpenLink = vi.fn();
+    const onViewAttachment = vi.fn();
+    const resolveAttachment = vi.fn();
+    const el = renderCard({
+      generating: false,
+      message: () => ({ ...MESSAGE, attachments: [file] }),
+      commands: { onOpenLink, onViewAttachment, resolveAttachment },
+    });
+
+    expect(chip(el, 'file').textContent).toContain('CSV');
+    chip(el, 'file').click();
+    expect(onOpenLink).toHaveBeenCalledExactlyOnceWith(file.href);
+    expect(onViewAttachment).not.toHaveBeenCalled();
+    expect(resolveAttachment).not.toHaveBeenCalled();
+  });
+
+  it('hands an unlinked file to the viewer without a thumbnail', () => {
+    const file = { id: 'f1', name: 'LICENSE', kind: 'file' as const };
+    const onViewAttachment = vi.fn();
+    const el = renderCard({
+      generating: false,
+      message: () => ({ ...MESSAGE, attachments: [file] }),
+      commands: { onViewAttachment },
+    });
+
+    expect(chip(el, 'file').textContent).toBe(file.name);
+    chip(el, 'file').click();
+    expect(onViewAttachment).toHaveBeenCalledExactlyOnceWith({
+      attachment: file, itemId: MESSAGE.id, source: 'user-message', thumb: undefined,
+    });
+  });
+
+  it('passes the resolved image and its thumbnail to the viewer', async () => {
+    const image = { id: 'i1', name: 'diagram.png', href: 'https://example.test/diagram.png' };
+    const dataUrl = 'data:image/png;base64,iVBORw0KGgo=';
+    const resolveAttachment = vi.fn().mockResolvedValue(dataUrl);
+    const onViewAttachment = vi.fn();
+    const onOpenLink = vi.fn();
+    const el = renderCard({
+      generating: false,
+      message: () => ({ ...MESSAGE, attachments: [image] }),
+      commands: { resolveAttachment, onViewAttachment, onOpenLink },
+    });
+
+    const button = chip(el, 'image');
+    await vi.waitFor(() => expect(button.querySelector('img')?.getAttribute('src')).toBe(dataUrl));
+    const thumb = button.querySelector('img');
+    button.click();
+    expect(resolveAttachment).toHaveBeenCalledExactlyOnceWith(image);
+    expect(onViewAttachment).toHaveBeenCalledExactlyOnceWith({
+      attachment: { ...image, dataUrl }, itemId: MESSAGE.id, source: 'user-message', thumb,
+    });
+    expect(onOpenLink).not.toHaveBeenCalled();
   });
 });

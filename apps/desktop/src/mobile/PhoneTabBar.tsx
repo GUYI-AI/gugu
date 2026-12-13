@@ -1,15 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
+import { useContext, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SidebarTab } from '@gugu/core/shared/enums/sidebarTabModels'
 import { Button } from '@/components/ui/Button'
 import { MessageCircle, Search, Users } from '@/lib/icons'
 import { AUTOMATION_TEST_IDS } from '@/lib/automationDom'
-import { UI_EVENTS } from '@/lib/uiEvents'
+import { openGlobalSearch } from '@renderer/features/global-search/search-session'
 import { tabItemStyle } from './settledTab'
-import type { PhoneViewport } from './usePhoneViewport'
-
-/** 点按切换时挂在栏上的过渡窗口:比 --dur-med(200ms)多留一点,过渡跑完就摘,❌ 拖动时还挂着(那会拖在手指后面)。 */
-const TAB_SWITCH_MS = 320
+import { PhoneViewportContext, type PhoneViewport } from './usePhoneViewport'
 
 const anchorStyle = (height: number, index: number): CSSProperties => ({ '--phone-nav-viewport-height': `${height}px`, '--phone-nav-selected-index': index }) as CSSProperties
 
@@ -25,45 +22,40 @@ function useNavHeight(viewport: PhoneViewport): number {
   return height
 }
 
-export function PhoneTabBar({ activeTab, onTabChange, pendingContactsCount, barRef, tabs, viewport }: {
+export function PhoneTabBar({ activeTab, onTabChange, pendingContactsCount, barRef, tabs, covered = false, viewport: suppliedViewport }: {
   activeTab: SidebarTab
   onTabChange: (tab: SidebarTab) => void
   pendingContactsCount: number
   barRef: RefObject<HTMLElement | null>
   tabs: readonly SidebarTab[]
-  viewport: PhoneViewport
+  /** An open conversation lies over the list and this bar: it stays mounted underneath and takes no input. */
+  covered?: boolean
+  viewport?: PhoneViewport
 }) {
+  const shellViewport = useContext(PhoneViewportContext)
+  const viewport = suppliedViewport ?? shellViewport
+  if (!viewport) throw new Error('Phone navigation requires its shell viewport')
   const { t } = useTranslation('main')
   const { t: mt } = useTranslation('messaging')
   const height = useNavHeight(viewport)
-  const switchTimer = useRef<number | undefined>(undefined)
-  useEffect(() => () => window.clearTimeout(switchTimer.current), [])
-  const tapTab = (tab: SidebarTab) => {
-    const bar = barRef.current
-    if (bar && tab !== activeTab) {
-      bar.setAttribute('data-tab-switching', '')
-      window.clearTimeout(switchTimer.current)
-      switchTimer.current = window.setTimeout(() => bar.removeAttribute('data-tab-switching'), TAB_SWITCH_MS)
-    }
-    onTabChange(tab)
-  }
+  // Colours follow the pager position every frame (settledTab.ts): Button's colour transition would lag a swipe and fade a tap.
   const entries = {
     chats: { label: t('shell.messagesMobile'), icon: <MessageCircle />, testId: AUTOMATION_TEST_IDS.mobileMessagesNav },
     contacts: { label: t('shell.partnersMobile'), icon: <Users />, testId: AUTOMATION_TEST_IDS.mobileContactsNav },
   }
   return (
-    <nav ref={barRef} data-phone-tabbar="" className="gg-phone-nav" style={anchorStyle(height, tabs.indexOf(activeTab))}>
+    <nav ref={barRef} data-phone-tabbar="" className="gg-phone-nav" inert={covered} style={anchorStyle(height, tabs.indexOf(activeTab))}>
       <div className="gg-phone-nav-destinations">
         {tabs.map((tab, index) => {
           const item = tab === 'chats' || tab === 'contacts' ? entries[tab] : null
           if (!item) return null
-          return <Button key={tab} variant="ghost" className="gg-phone-nav-item" aria-label={item.label} aria-current={tab === activeTab ? 'page' : undefined} data-testid={item.testId} onClick={() => tapTab(tab)} style={tabItemStyle(index, tabs.indexOf(activeTab), 'var(--primary)', 'var(--phone-nav-idle)')}>
+          return <Button key={tab} variant="ghost" className="gg-phone-nav-item !transition-none" aria-label={item.label} aria-current={tab === activeTab ? 'page' : undefined} data-testid={item.testId} onClick={() => onTabChange(tab)} style={tabItemStyle(index, tabs.indexOf(activeTab), 'var(--primary)', 'var(--phone-nav-idle)')}>
             <span className="gg-phone-nav-icon">{item.icon}{tab === 'contacts' && pendingContactsCount > 0 ? <span className="gg-phone-nav-badge">{pendingContactsCount > 99 ? '99+' : pendingContactsCount}</span> : null}</span>
             <span className="gg-phone-nav-label">{item.label}</span>
           </Button>
         })}
       </div>
-      <Button variant="ghost" className="gg-phone-nav-search" data-testid="phone-list-search" aria-label={mt('chatList.search')} onClick={() => window.dispatchEvent(new CustomEvent(UI_EVENTS.openPhoneListSearch, { detail: activeTab }))}><Search /></Button>
+      <Button variant="ghost" className="gg-phone-nav-search" data-testid="phone-list-search" aria-label={mt('chatList.search')} onPointerDown={(event) => event.preventDefault()} onClick={() => openGlobalSearch()}><Search /></Button>
     </nav>
   )
 }

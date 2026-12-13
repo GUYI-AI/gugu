@@ -20,7 +20,10 @@ const mocks = vi.hoisted(() => ({
   /** 假磁盘:目录 → 它所在 git 仓库的根(按前缀,worktree 可以映射到别处的主仓)。 */
   repoRoots: {} as Record<string, string>,
   remotes: {} as Record<string, string>,
+  /** 目录 → git 打开它时说的错(stderr)。 */
+  openErrors: {} as Record<string, string>,
   release: vi.fn(),
+  /** 这台机器上的项目群绑定:本地项目 id → 项目群 chat id(没写的 = 不在任何项目群里)。 */
 }));
 
 vi.mock('@main/db/client', () => ({
@@ -35,10 +38,12 @@ vi.mock('@main/core/session-import/host-source', () => ({
 }));
 vi.mock('@main/core/projects/operations/project-folders', () => ({ projectRootFolder: vi.fn() }));
 vi.mock('@main/core/runtime/runtime-manager', () => ({ runtimeManager: { acquire: async () => ({
-  value: { git: { openRepository: async (path: string) => ({
+  value: { git: { openRepository: async (path: string) => {
+    if (mocks.openErrors[path]) throw Object.assign(new Error(`git rev-parse --show-toplevel failed (exit 128)`), { stderr: mocks.openErrors[path] });
+    return {
     value: { getRemotes: async () => ({ remotes: mocks.remotes[path] ? [{ name: 'origin', url: mocks.remotes[path] }] : [] }) },
     release: mocks.release,
-  }) } }, release: mocks.release,
+  }; } } }, release: mocks.release,
 }) } }));
 
 // 仓库根的真磁盘判法由 repo-root.test.ts 钉住;这里给一张假表,只测「按仓库归节」的规则。
@@ -52,7 +57,7 @@ vi.mock('./repo-root', () => ({
 }));
 
 const { listSessionHistory, listSessionHistoryDirectories, toEpochMs } = await import('./list-session-history');
-const { indexSessionsForApp } = await import('../extensions/app-sessions');
+const { indexSessionsForApp } = await import('../apps/app-sessions');
 
 const T = (iso: string) => Date.parse(iso);
 
@@ -78,6 +83,7 @@ describe('listSessionHistory', () => {
     mocks.list.mockReset();
     mocks.repoRoots = { '/repo': '/repo' };
     mocks.remotes = {};
+    mocks.openErrors = {};
     mocks.release.mockClear();
     mocks.list.mockImplementation(async () => ({
       rows: mocks.localRows,
@@ -93,8 +99,8 @@ describe('listSessionHistory', () => {
     sql.prepare(`INSERT INTO projects (id, name, path) VALUES ('p1', 'Repo', '/repo')`).run();
     sql.prepare(`INSERT INTO projects (id, name, path) VALUES ('p2', 'Other', '/other')`).run();
     const insert = sql.prepare(
-      `INSERT INTO sessions (id, project_id, title, runtime, provider, provider_session_id, created_at, updated_at, last_interacted_at, archived_at, parent_session_id)
-       VALUES (@id, @project, @title, 'acp', 'acp-prov', @providerSessionId, @createdAt, @updatedAt, @lastInteractedAt, @archivedAt, @parent)`
+      `INSERT INTO sessions (id, project_id, config, runtime, provider, provider_session_id, created_at, updated_at, last_interacted_at, archived_at, parent_session_id)
+       VALUES (@id, @project, json_object('version', '1', 'type', 'acp', 'agentDisplayName', @title), 'acp', 'acp-prov', @providerSessionId, @createdAt, @updatedAt, @lastInteractedAt, @archivedAt, @parent)`
     );
     // 时间故意与插入顺序、字母顺序都不一致:三种排序若有一种退化成「按插入顺序」就会红。
     insert.run({ id: 'a', project: 'p1', title: 'Mango', providerSessionId: null, createdAt: '2026-09-01 00:00:00', updatedAt: '2026-09-05 00:00:00', lastInteractedAt: '2026-09-12T00:00:00.000Z', archivedAt: null, parent: null });
@@ -286,6 +292,22 @@ describe('listSessionHistory', () => {
     ]);
   });
 
+  it('an App is also given the sessions Gugu runs, by engine session id; the history list never asks for them', async () => {
+    await indexSessionsForApp({});
+    expect(mocks.list.mock.lastCall?.[0]).toHaveProperty('managed', new Map([['a', null], ['b', null], ['sess-imported', null], ['d', null]]));
+    await listSessionHistory();
+    expect(mocks.list.mock.lastCall?.[0]).not.toHaveProperty('managed');
+    // With the record file the engine reported, unless that was for an engine session this task has left.
+    const report = (id: string, nativeRecord: { providerSessionId: string; path: string }) =>
+      fixture.sqlite.prepare(`UPDATE sessions SET provider = 'claude', config = json_set(config, '$.nativeRecord', json(?)) WHERE id = ?`).run(JSON.stringify(nativeRecord), id);
+    report('a', { providerSessionId: 'left', path: '/wrapper/left.jsonl' });
+    report('c', { providerSessionId: 'sess-imported', path: '/wrapper/sess-imported.jsonl' });
+    await indexSessionsForApp({});
+    const managed = mocks.list.mock.lastCall?.[0].managed;
+    expect(managed.get('a')).toBeNull();
+    expect(managed.get('sess-imported')).toEqual({ source: 'claude-code', path: '/wrapper/sess-imported.jsonl' });
+  });
+
   it('Apps group zero-task directories with history and canonicalize registered and native origins', async () => {
     fixture.sqlite.prepare(`INSERT INTO project_remotes (project_id, remote_name, remote_url) VALUES ('p1', 'origin', 'git@github.com:OpenDCAI/gugu.git')`).run();
     mocks.repoRoots = { '/repo': '/repo', '/wt/repo-fix': '/repo', '/tool': '/tool' };
@@ -306,11 +328,26 @@ describe('listSessionHistory', () => {
     await expect(indexSessionsForApp({ groupPaths: ['relative'] })).rejects.toMatchObject({ code: 'invalid' });
   });
 
+  it('Apps: a folder git calls "not a repository" is a plain folder; any other git failure stays on its own group', async () => {
+    mocks.repoRoots = { '/repo': '/repo', '/empty-git': '/empty-git', '/dubious': '/dubious' };
+    mocks.openErrors = {
+      '/empty-git': 'fatal: not a git repository (or any of the parent directories): .git',
+      '/dubious': "fatal: detected dubious ownership in repository at '/dubious'",
+    };
+    // One group per pass: vitest hands a second concurrent dynamic import of a mocked module the real one.
+    mocks.localRows = [local({ providerSessionId: 'E1', cwd: '/empty-git/a' })];
+    const page = await indexSessionsForApp({ groupPaths: ['/dubious/b'] });
+    expect(page.rows.map(({ group }) => group)).toEqual([{ key: '/empty-git', label: null }]);
+    expect(page.groups).toEqual([
+      { path: '/dubious/b', group: { key: '/dubious', label: null, repositoryError: "fatal: detected dubious ownership in repository at '/dubious'" } },
+    ]);
+  });
+
   it('咕咕项目不吞它仓库之外的原件:路径是 /Users 的项目只收 cwd 就是 /Users 的那条', async () => {
     fixture.sqlite.prepare(`INSERT INTO projects (id, name, path) VALUES ('p3', 'Users', '/Users')`).run();
     fixture.sqlite
       .prepare(
-        `INSERT INTO sessions (id, project_id, title, runtime, provider, created_at, updated_at) VALUES ('u', 'p3', 'U', 'acp', 'acp-prov', '2026-09-01 00:00:00', '2026-09-01 00:00:00')`
+        `INSERT INTO sessions (id, project_id, config, runtime, provider, created_at, updated_at) VALUES ('u', 'p3', json_object('version', '1', 'type', 'acp', 'agentDisplayName', 'U'), 'acp', 'acp-prov', '2026-09-01 00:00:00', '2026-09-01 00:00:00')`
       )
       .run();
     mocks.repoRoots = { '/repo': '/repo', '/Users/me/proj': '/Users/me/proj' };
@@ -337,7 +374,7 @@ describe('listSessionHistory', () => {
     sql.prepare(`INSERT INTO projects (id, name, path) VALUES (?, 'Task home', '/Users/me/Library/gugu/task-home')`).run(IMPLICIT_SESSION_HOME_PROJECT_ID);
     sql
       .prepare(
-        `INSERT INTO sessions (id, project_id, title, runtime, provider, created_at, updated_at) VALUES ('s', ?, 'S', 'acp', 'acp-prov', '2026-09-01 00:00:00', '2026-09-01 00:00:00')`
+        `INSERT INTO sessions (id, project_id, config, runtime, provider, created_at, updated_at) VALUES ('s', ?, json_object('version', '1', 'type', 'acp', 'agentDisplayName', 'S'), 'acp', 'acp-prov', '2026-09-01 00:00:00', '2026-09-01 00:00:00')`
       )
       .run(IMPLICIT_SESSION_HOME_PROJECT_ID);
     mocks.localRows = [

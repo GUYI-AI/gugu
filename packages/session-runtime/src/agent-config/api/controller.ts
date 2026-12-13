@@ -13,14 +13,13 @@ export function createAgentConfigController(runtime: AgentConfigRuntime) {
     ...procedures,
     installAgent: {
       run: (input, ctx) => runtime.installAgent(input.providerId, input.strategy, ctx),
-      toError: (error) => ({
-        type: 'command-failed' as const,
-        message: error instanceof Error ? error.message : String(error),
-        output: '',
-      }),
+      toError: (error) => {
+        const message = error instanceof Error ? error.message : String(error);
+        return { type: 'command-failed' as const, message, cause: message, output: '' };
+      },
     },
     agents: runtime.agentsLiveHost(),
-    loginOutput: (key) => runtime.loginOutputLog(key.providerId, key.program, key.connectionId),
+    loginOutput: (key) => runtime.loginOutputLog(key.providerId, key.connectionId),
     mcpServers: runtime.mcpLiveHost(),
   });
 }

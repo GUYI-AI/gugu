@@ -3,6 +3,7 @@ import type { DeviceRpcHandlerContext } from '@gugu/core/cloud/deviceRpcResponde
 import { MESSAGE_PREVIEW_RPC, type MessagePreviewPayload } from '@gugu/session-core/session-record/message-preview';
 
 const state = vi.hoisted(() => ({
+  runtime: 'pty',
   subscribe: vi.fn(),
   unsubscribe: vi.fn(),
   snapshot: vi.fn(),
@@ -10,13 +11,15 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock('./service', () => ({
-  nativeRecord: vi.fn(), nativeToolImage: vi.fn(), nativeAttachment: vi.fn(),
+  readSessionRow: () => ({ runtime: state.runtime }),
+  nativeAttachment: vi.fn(),
   subscribe: (...args: unknown[]) => state.subscribe(...args),
+  subscribePreview: (...args: unknown[]) => state.subscribe(...args),
   unsubscribe: (...args: unknown[]) => state.unsubscribe(...args),
   snapshot: (...args: unknown[]) => state.snapshot(...args),
 }));
 
-const { createMessagePreviewHost, MESSAGE_PREVIEW_MAX_WATCHES } = await import('./preview-rpc');
+const { createMessagePreviewHost, readSessionPreview, MESSAGE_PREVIEW_MAX_WATCHES } = await import('./preview-rpc');
 
 const CHAT = 'a79a955c-c977-464f-afb4-a118360ef51a';
 const AGENT = '7d724d74-6339-4275-b92a-b36506659b05';
@@ -75,6 +78,7 @@ const flush = async () => {
 describe('MessagePreview 宿主', () => {
   beforeEach(() => {
     vi.useFakeTimers();
+    state.runtime = 'pty';
     state.subscribe = vi.fn(async (_input: unknown, emit: () => void) => {
       state.emit = emit;
       return { ok: true, value: { subscriptionId: 'x' } };
@@ -83,6 +87,12 @@ describe('MessagePreview 宿主', () => {
     state.snapshot = vi.fn(async () => ({ ok: true, value: { turns: turns('207974', '本群的进展') } }));
   });
   afterEach(() => vi.useRealTimers());
+
+  it('an ACP session previews from its timeline like every other session', async () => {
+    state.runtime = 'acp';
+    expect(await readSessionPreview('conv-1', 2)).toMatchObject({ ok: true, value: { entries: expect.arrayContaining([expect.objectContaining({ kind: 'prompt', messageId: 'msg:1' })]) } });
+    expect(state.snapshot).toHaveBeenCalledExactlyOnceWith({ conversationId: 'conv-1', limit: 2 });
+  });
 
   it('订阅:复用时间线服务的订阅,推到本群的预览 topic,内容是投影不是原文', async () => {
     const { host, sent, opened } = setup();
@@ -137,6 +147,28 @@ describe('MessagePreview 宿主', () => {
     await host.handlers[MESSAGE_PREVIEW_RPC.keepalive]!(request('v2'), ctx);
     await flush();
     expect(sent).toHaveLength(2);
+  });
+
+  it('publishes the unchanged preview for a new lease added during a snapshot', async () => {
+    const { host, sent } = setup();
+    await host.handlers[MESSAGE_PREVIEW_RPC.subscribe]!(request('v1'), ctx);
+    await flush();
+
+    const slowRead = Promise.withResolvers<unknown>();
+    state.snapshot.mockImplementationOnce(() => slowRead.promise);
+    state.emit!();
+    await flush();
+    expect(state.snapshot).toHaveBeenCalledTimes(2);
+    expect(sent).toHaveLength(1);
+
+    await host.handlers[MESSAGE_PREVIEW_RPC.subscribe]!(request('v2'), ctx);
+    state.emit!();
+    slowRead.resolve({ ok: true, value: { turns: turns('207974', '本群的进展') } });
+    await flush();
+
+    expect(sent.map(payload => payload.rev)).toEqual([1, 2]);
+    expect(sent[1]?.entries).toEqual(sent[0]?.entries);
+    host.dispose();
   });
 
   it('最后一张租约退订 ⇒ 整份拆掉(没人看就一个字节都不发)', async () => {

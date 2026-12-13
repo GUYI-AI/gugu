@@ -53,13 +53,13 @@ function hermesHome(): string {
 }
 
 /** 只取 `model:` 块下的 `provider` 与 `base_url`。 */
-export function parseHermesModelBlock(yaml: string): { provider?: string; baseUrl?: string } {
+function parseHermesModelBlock(yaml: string): { provider?: string; baseUrl?: string } {
   const lines = yaml.split(/\r?\n/);
   const start = lines.findIndex((line) => /^model:\s*(#.*)?$/.test(line));
   if (start < 0) return {};
   const out: { provider?: string; baseUrl?: string } = {};
   for (const line of lines.slice(start + 1)) {
-    if (/^\S/.test(line)) break; // 下一个顶层键
+    if (/^\S/.test(line) && !line.startsWith('#')) break; // 下一个顶层键(列 0 的注释不是键)
     const match = line.match(/^\s+(provider|base_url):\s*(.*)$/);
     if (!match) continue;
     const value = match[2]!.replace(/\s+#.*$/, '').trim().replace(/^['"]|['"]$/g, '');
@@ -116,7 +116,7 @@ export async function readHermesPlan(ctx: AgentAuthContext): Promise<Subscriptio
   return { payer: 'api-key', via: [name] };
 }
 
-export async function readHermesUsage(_ctx: AgentAuthContext, plan: SubscriptionPlanReading): Promise<SubscriptionUsageReading> {
+async function readHermesUsage(_ctx: AgentAuthContext, plan: SubscriptionPlanReading): Promise<SubscriptionUsageReading> {
   switch (plan.payer) {
     case 'not-signed-in':
       return usageUnavailable('not-signed-in');

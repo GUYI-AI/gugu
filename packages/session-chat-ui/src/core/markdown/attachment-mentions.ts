@@ -3,8 +3,8 @@
  *
  * owner 2026-09-10 连发两张图指出了这条边界：第二张（在任务里发的）走 ACP 附件上传，落进
  * `ChatMessage.attachments`，消息卡的缩略图条把它画了出来；**首轮那张**（新建会话页发的）
- * 那时还没有活的 agent 会话，唯一的送达方式是把绝对路径拼进正文（见
- * `use-create-session-callback` 的 `pathAttachmentMentions`）—— 于是它只是一段文本里的一枚 pill。
+ * 那时还没有活的 agent 会话，唯一的送达方式是把绝对路径拼进正文 —— 于是它只是一段文本里的一枚 pill。
+ * （P3 起附件随这一轮的私聊文件夹引用走，不再拼路径；这里留着给旧消息。）
  * **同一件东西，因为传输方式不同长成了两个样子。** 用户看的是「我发了一张图」，
  * 传输方式不该在这里显形。
  *
@@ -20,10 +20,10 @@
  * `@[src/a/b.ts](src/a/b.ts)`、用户 @ 出来的工作区文件）是**正文里的引用**，不是这条消息
  * 的附件 —— 摘走它们会把一句话里提到的文件变成「我附了它」。
  */
+import { readMarkdownLiteral } from '@gugu/core/shared/markdownLiteral';
+import { attachmentKind } from '@gugu/core/shared/ui/attachmentType';
 import type { ChatAttachment } from '../../model';
 
-/** 这些画成缩略图,其余画成一枚文件 chip。 */
-const IMAGE_PATH = /\.(?:png|jpe?g|gif|webp|bmp|avif|heic|heif|tiff?|svg)$/i;
 
 /**
  * 附件的 mention 目标恒是绝对路径 —— composer 把文件落盘后写的就是绝对路径
@@ -65,8 +65,8 @@ export function splitAttachmentMentions(text: string): SplitAttachmentMentions {
     attachments.push({
       id: `${PATH_ATTACHMENT_PREFIX}${target}`,
       // 用户读的名字是作者显式写的 label —— ❌ 不从路径反推(盘上那个文件名带着防重名的 id)。
-      name: label,
-      kind: IMAGE_PATH.test(target) ? 'image' : 'file',
+      name: readMarkdownLiteral(label),
+      kind: attachmentKind({ fileName: target, mimeType: '' }),
     });
     return HOLE;
   });

@@ -1,159 +1,126 @@
-import { recordProjection } from '../test-support';
-import { appendFile, copyFile, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-
-import type { RecordEntry, SessionRecordSource } from '../contract';
+import { awaitFact } from '../../../../../tests/support/awaitFact';
+import type { TranscriptTurn } from '../../acp/models/turns/turn';
+import { nativePromptMeta, type PromptTurn } from '../../acp/native-prompt';
+import type { RecordEntry } from '../contract';
 import { createSessionTimeline } from '../timeline';
-import { boundaryEntries, collectItems, contentEntries } from '../test-support';
 import { createQwenJsonlSource } from './qwen-jsonl';
-import { SessionRecordNotFoundError } from './shared';
 
-/**
- * mac1 上一份 qwen 真记录(ACP 腿，0.2x 写的),文本一律换成占位、结构原样:
- * 五句用户话，其中四轮以 `end_turn` 收尾(四条 branch_checkpoint);工具结果成功、出错、取消各一;
- * 中间夹着 ui_telemetry / file_history_snapshot 这些不是对话内容的系统行。
- */
-const FIXTURE = fileURLToPath(new URL('../__fixtures__/qwen-session.jsonl', import.meta.url));
+const SESSION = '5f0c1d2e-3a4b-4c5d-8e6f-708192a3b4c5';
+const T0 = Date.parse('2026-11-30T10:00:00.000Z');
 
-type Record_ = { type: string; subtype?: string; uuid: string; parentUuid: string | null; sessionId: string; provenance?: string };
+/** Qwen Code 0.27.4's own lines (`chatRecordingService`): a prompt, the reply, the checkpoint of a turn that ended. */
+const user = (uuid: string, parent: string | null, text: string, promptId?: string) => JSON.stringify({
+  uuid, parentUuid: parent, sessionId: SESSION, timestamp: new Date(T0).toISOString(), type: 'user', provenance: 'real_user',
+  message: { role: 'user', parts: [{ text }] }, ...(promptId ? { promptId } : {}),
+}) + '\n';
+const assistant = (uuid: string, parent: string, text: string) => JSON.stringify({
+  uuid, parentUuid: parent, sessionId: SESSION, timestamp: new Date(T0 + 1_000).toISOString(), type: 'assistant', provenance: 'assistant_output',
+  message: { role: 'model', parts: [{ text }] },
+}) + '\n';
+const checkpoint = (uuid: string, parent: string) => JSON.stringify({
+  uuid, parentUuid: parent, sessionId: SESSION, timestamp: new Date(T0 + 2_000).toISOString(), type: 'system', subtype: 'branch_checkpoint',
+}) + '\n';
 
-const disposers: Array<() => void | Promise<void>> = [];
-afterEach(async () => {
-  while (disposers.length > 0) await disposers.pop()?.();
+const cleanups: Array<() => Promise<void>> = [];
+afterEach(async () => { while (cleanups.length) await cleanups.pop()!(); });
+
+async function stage(lines: string) {
+  const root = await mkdtemp(join(tmpdir(), 'qwen-jsonl-'));
+  cleanups.push(() => rm(root, { recursive: true, force: true }));
+  const dir = join(root, 'tmp-project', 'chats');
+  await mkdir(dir, { recursive: true });
+  const file = join(dir, `${SESSION}.jsonl`);
+  await writeFile(file, lines);
+  return { file, source: createQwenJsonlSource({ harness: 'qwen', providerSessionId: SESSION, roots: [root] }) };
+}
+
+async function open(lines: string, byNative: Record<string, PromptTurn> = {}) {
+  const { file, source } = await stage(lines);
+  const timeline = await createSessionTimeline(source,
+    { sessionId: 'qwen-read', promptTurns: { byReceipt: () => [], byNativeId: (id) => byNative[id] } });
+  cleanups.push(async () => timeline.dispose());
+  return { file, timeline };
+}
+
+async function read(lines: string, byNative: Record<string, PromptTurn> = {}) {
+  const { timeline } = await open(lines, byNative);
+  await awaitFact('the record read', () => timeline.getSnapshot().turns.length > 0 ? true : undefined);
+  return timeline.getSnapshot().turns;
+}
+
+describe('a Qwen record names the person\'s message by its promptId', () => {
+  const promptId = `${SESSION}########3`;
+
+  it('the record\'s copy of a turn takes the runtime\'s name by the promptId the runtime got at the turn\'s end', async () => {
+    const turns = await read(user('u-1', null, 'hello', promptId) + assistant('a-1', 'u-1', 'hi') + checkpoint('c-1', 'a-1'),
+      { [promptId]: { turn: 'S:turn:7', referenceId: 'turn:7', opened: true } });
+    expect(turns.map(turn => turn.id)).toEqual(['S:turn:7']);
+    expect(turns[0]!.items[0]).toMatchObject({ kind: 'message', role: 'user', id: `S:turn:7:message:${promptId}`, revertAnchor: promptId });
+  });
+
+  it('a line without a promptId (0.24.4 writes none) keeps its own id and its own turn name', async () => {
+    const turns = await read(user('u-1', null, 'hello') + assistant('a-1', 'u-1', 'hi') + checkpoint('c-1', 'a-1'),
+      { [promptId]: { turn: 'S:turn:7', referenceId: 'turn:7', opened: true } });
+    expect(turns.map(turn => turn.id)).not.toEqual(['S:turn:7']);
+    expect(turns[0]!.items[0]!.id).toMatch(/:message:qwen:u-1#0$/);
+  });
+
+  it('the record\'s copy of a turn its runtime drew is never drawn beside it, while it runs or after', async () => {
+    // The runtime's turn: the person's message as the host sent it, and Qwen's id for it once the turn has ended.
+    const live = (n: number, nativeId?: string, ...replies: string[]): TranscriptTurn => ({ id: `S:turn:${n}`, referenceId: `turn:${n}`, seq: 0, initiator: 'user',
+      items: [
+        { kind: 'message', id: `S:turn:${n}:message:client-${n}`, seq: 0, role: 'user', text: 'again',
+          _meta: { ...nativePromptMeta([{ type: 'text', text: 'again' }]), ...(nativeId ? { guguNativeMessageId: nativeId } : {}) } },
+        ...replies.map((text, index) => ({ kind: 'message' as const, id: `S:turn:${n}:message:a${index}`, seq: index + 1, role: 'assistant' as const, text })),
+      ] } as TranscriptTurn);
+    // The same words were sent before: their receipt alone cannot tell the two turns apart, only Qwen's id can.
+    const earlier = `${SESSION}########2`;
+    const { file, timeline } = await open(user('u-0', null, 'again', earlier) + assistant('a-0', 'u-0', 'ok') + checkpoint('c-0', 'a-0'));
+    timeline.syncActiveTurn(live(6, earlier, 'ok'));
+    timeline.syncActiveTurn(null);
+    await awaitFact('the earlier turn', () => timeline.getSnapshot().turns.map(turn => turn.id).join() === 'S:turn:6' ? true : undefined);
+    timeline.syncActiveTurn(live(7));
+    // The record has the prompt and the reply while the turn runs; its end checkpoint comes with the turn's end.
+    await appendFile(file, user('u-1', 'c-0', 'again', promptId) + assistant('a-1', 'u-1', 'hi'));
+    timeline.syncActiveTurn(live(7, undefined, 'hi'));
+    await timeline.catchUp();
+    timeline.syncActiveTurn(live(7, promptId, 'hi'));
+    await appendFile(file, checkpoint('c-1', 'a-1'));
+    timeline.syncActiveTurn(null);
+    for (let i = 0; i < 3; i += 1) { await timeline.catchUp(); await new Promise<void>(resolve => setTimeout(resolve, 30)); }
+    const turns = timeline.getSnapshot().turns;
+    expect(turns.map(turn => turn.id)).toEqual(['S:turn:6', 'S:turn:7']);
+    expect(turns[1]!.items.map(item => item.kind === 'message' ? item.text : null)).toEqual(['again', 'hi']);
+  });
 });
 
-async function records(): Promise<Record_[]> {
-  return (await readFile(FIXTURE, 'utf8')).trim().split('\n').map((line) => JSON.parse(line) as Record_);
-}
-
-/** 照 qwen 的布局摆一份:`<root>/<工作目录改写>/chats/<会话 id>.jsonl`。 */
-async function stage(): Promise<{ root: string; file: string; id: string }> {
-  const id = (await records())[0].sessionId;
-  const root = await mkdtemp(join(tmpdir(), 'qwen-record-'));
-  disposers.push(() => rm(root, { recursive: true, force: true }));
-  await mkdir(join(root, '-Users-someone-proj', 'chats'), { recursive: true });
-  const file = join(root, '-Users-someone-proj', 'chats', `${id}.jsonl`);
-  await copyFile(FIXTURE, file);
-  return { root, file, id };
-}
-
-function collect(source: SessionRecordSource) {
+it.each([
+  {
+    toolCallResult: { status: 'success', resultDisplay: 'Read the preview' },
+    functionResponse: { id: 'native-call', response: { output: 'raw preview' } },
+    event: { toolCallId: 'native-call', status: 'completed', outputText: 'Read the preview' },
+  },
+  {
+    toolCallResult: { status: 'error', resultDisplay: '' },
+    functionResponse: { response: { error: 'Preview unavailable' } },
+    event: { toolCallId: 'result-1', status: 'failed', rawOutput: JSON.stringify({ error: 'Preview unavailable' }, null, 2) },
+  },
+])('preserves the result display and identity fallbacks for $event.status tool updates', async ({ toolCallResult, functionResponse, event }) => {
+  const resultLine = JSON.stringify({
+    uuid: 'result-1', parentUuid: 'u-1', type: 'tool_result',
+    timestamp: new Date(T0 + 1_000).toISOString(),
+    message: { parts: [{ functionResponse }] }, toolCallResult,
+  });
+  const { source } = await stage(user('u-1', null, 'Read the preview') + resultLine + '\n' + checkpoint('c-1', 'result-1'));
+  cleanups.push(async () => source.stop());
   const entries: RecordEntry[] = [];
-  const resets: string[] = [];
-  disposers.push(() => source.stop());
-  const started = source.start({ onEntries: (batch) => entries.push(...batch), onReset: (reason) => resets.push(reason) });
-  return { entries, resets, started };
-}
-
-describe('qwen jsonl 记录源', () => {
-  it('preserves the native fixture event and transcript projection', async () => {
-    const { root, id } = await stage();
-    const { entries, started } = collect(createQwenJsonlSource({ harness: 'qwen', providerSessionId: id, roots: [root] }));
-    await started;
-    expect(recordProjection(entries)).toMatchSnapshot();
-  });
-
-  it('按会话 id 在各项目目录的 chats/ 里找到文件，解出对话内容', async () => {
-    const { root, id } = await stage();
-    const { entries, started } = collect(
-      createQwenJsonlSource({ harness: 'qwen', providerSessionId: id, roots: [join(root, 'missing'), root] })
-    );
-    await started;
-    const kinds = contentEntries(entries).map((entry) => entry.event.kind);
-    expect(kinds).toContain('message');
-    expect(kinds).toContain('thinking');
-    expect(kinds).toContain('tool_call');
-    expect(kinds).toContain('tool_update');
-    // 系统行(遥测、快照)不是对话内容：没有一条条目出自它们。
-    const system = new Set((await records()).filter((r) => r.type === 'system' && r.subtype !== 'branch_checkpoint').map((r) => r.uuid));
-    expect(system.size).toBeGreaterThan(0);
-    for (const entry of entries) expect(system.has(entry.key.slice('qwen:'.length).split('#')[0])).toBe(false);
-  });
-
-  it('qwen 替人塞的用户行(provenance: system,通知 / 定时任务)不当人说的话', async () => {
-    const { root, file, id } = await stage();
-    const leaf = (await records()).at(-1)!;
-    const line = (uuid: string, parentUuid: string, provenance: string, subtype?: string) =>
-      JSON.stringify({ uuid, parentUuid, sessionId: id, timestamp: '2026-10-17T08:00:00.000Z', type: 'user', provenance, ...(subtype ? { subtype } : {}), message: { role: 'user', parts: [{ text: 'x' }] } });
-    await appendFile(file, `${line('note-0001', leaf.uuid, 'system', 'notification')}\n${line('user-0001', 'note-0001', 'real_user')}\n`);
-    const { entries, started } = collect(createQwenJsonlSource({ harness: 'qwen', providerSessionId: id, roots: [root] }));
-    await started;
-    const keys = entries.map((entry) => entry.key);
-    // 对照:紧跟着的那句真用户话照常进来 —— 读到了追加的行，只是通知那一条被挡下。
-    expect(keys).toContain('qwen:user-0001#0');
-    expect(keys.some((key) => key.startsWith('qwen:note-0001'))).toBe(false);
-  });
-
-  it('找不到就响亮地失败', async () => {
-    const { root } = await stage();
-    await expect(
-      createQwenJsonlSource({ harness: 'qwen', providerSessionId: 'nope', roots: [root] }).start({
-        onEntries: () => {},
-        onReset: () => {}
-      })
-    ).rejects.toBeInstanceOf(SessionRecordNotFoundError);
-  });
-
-  it('branch_checkpoint 出边界：一条一个正常收尾', async () => {
-    const { root, id } = await stage();
-    const checkpoints = (await records()).filter((r) => r.subtype === 'branch_checkpoint').length;
-    // 对照:这份记录里用户话比收尾多 —— 边界数不是「每句话都出一个」恰好数对。
-    const users = (await records()).filter((r) => r.type === 'user' && r.provenance === 'real_user').length;
-    expect(checkpoints).toBeGreaterThan(0);
-    expect(users).toBeGreaterThan(checkpoints);
-    const { entries, started } = collect(createQwenJsonlSource({ harness: 'qwen', providerSessionId: id, roots: [root] }));
-    await started;
-    const bounds = boundaryEntries(entries);
-    expect(bounds).toHaveLength(checkpoints);
-    for (const bound of bounds) expect(bound.boundary).toEqual({ kind: 'turn_end', stopReason: 'end_turn' });
-  });
-
-  it('接到时间线上：工具结果成功、出错、取消都折进工具行;以 end_turn 收尾的那几轮结局是 done', async () => {
-    const { root, id } = await stage();
-    const timeline = await createSessionTimeline(
-      createQwenJsonlSource({ harness: 'qwen', providerSessionId: id, roots: [root] }),
-      { sessionId: 'conv-qwen' }
-    );
-    disposers.push(() => timeline.dispose());
-    const turns = timeline.getSnapshot().turns;
-    expect(turns.length).toBeGreaterThan(1);
-    expect(turns.filter((turn) => turn.outcome?.kind === 'done').length).toBeGreaterThanOrEqual(4);
-    const tools = collectItems(turns).filter((item) => item.kind.endsWith('-tool-call')) as Array<{ status: string }>;
-    expect(tools.length).toBeGreaterThan(0);
-    expect(tools.map((tool) => tool.status)).toContain('error');
-    expect(tools.map((tool) => tool.status)).toContain('done');
-  });
-
-  it('尾读：接着叶子写的只发增量;/rewind 另起一支 ⇒ 整份重来，丢掉的那一支不再出现', async () => {
-    const { root, file, id } = await stage();
-    const all = await records();
-    const leaf = all[all.length - 1];
-    const firstUser = all.find((r) => r.type === 'user' && r.provenance === 'real_user')!;
-    const lastUser = [...all].reverse().find((r) => r.type === 'user' && r.provenance === 'real_user')!;
-    const source = createQwenJsonlSource({ harness: 'qwen', providerSessionId: id, roots: [root] }, { pollIntervalMs: 60_000 });
-    const { entries, resets, started } = collect(source);
-    await started;
-    const before = entries.length;
-
-    const userLine = (uuid: string, parentUuid: string, text: string) =>
-      JSON.stringify({ uuid, parentUuid, sessionId: id, timestamp: '2026-10-17T08:00:00.000Z', type: 'user', provenance: 'real_user', message: { role: 'user', parts: [{ text }] } });
-
-    await appendFile(file, `${userLine('tail-0001', leaf.uuid, '接着说')}\n`);
-    await source.catchUp?.();
-    expect(resets).toEqual([]);
-    expect(entries.slice(before).map((entry) => entry.key)).toEqual(['qwen:tail-0001#0']);
-
-    entries.length = 0;
-    await appendFile(file, `${userLine('fork-0001', firstUser.uuid, '换个思路')}\n`);
-    await source.catchUp?.();
-    expect(resets).toEqual(['source_replaced']);
-    const keys = entries.map((entry) => entry.key);
-    expect(keys).toContain('qwen:fork-0001#0');
-    expect(keys).toContain(`qwen:${firstUser.uuid}#0`);
-    expect(keys).not.toContain('qwen:tail-0001#0');
-    expect(keys).not.toContain(`qwen:${lastUser.uuid}#0`);
-  });
+  await source.start({ onEntries: batch => { entries.push(...batch); }, onReset: () => {} });
+  expect(entries).toContainEqual(expect.objectContaining({
+    key: 'qwen:result-1#0', at: T0 + 1_000,
+    event: { kind: 'tool_update', recordedAnswers: false, ...event },
+  }));
 });

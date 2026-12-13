@@ -1,17 +1,24 @@
-import type { WebContents } from 'electron';
+import type { BrowserWindowConstructorOptions, WebContents } from 'electron';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { events } from '@main/lib/events';
 import { browserAppShortcutChannel, tabNavigationShortcutChannel } from '@shared/events/appEvents';
-import { browserFocusedChannel } from '@shared/events/browserEvents';
+import { browserFocusedChannel, browserLinkCopiedChannel, browserOpenInNewTabChannel } from '@shared/events/browserEvents';
 import { BrowserWebContentsRegistry, isSamePreviewNavigation } from './browser-webcontents-registry';
+import type { ContentMenuEntry } from '@shared/content-context-menu';
+import { setSessionHostCopy } from '@main/core/host-copy';
+import { hostCatalog } from '../../../../../shared/host-localization';
 
 const sessionsByPartition = new Map<string, object>();
 
 const showMenu = vi.hoisted(() => vi.fn());
 const showEditableMenu = vi.hoisted(() => vi.fn(async () => {}));
-vi.mock('../../../../content-context-menu', () => ({ showContentContextMenu: showMenu }));
-vi.mock('../../../../editable-context-menu', () => ({ showEditableContextMenu: showEditableMenu }));
+vi.mock('../context-menu/content-context-menu', () => ({ showContentContextMenu: showMenu }));
+vi.mock('../context-menu/editable-context-menu', () => ({ showEditableContextMenu: showEditableMenu }));
+const openExternal = vi.hoisted(() => vi.fn(async () => {}));
+const writeText = vi.hoisted(() => vi.fn(async (_text: string) => {}));
 vi.mock('electron', () => ({
+  shell: { openExternal },
+  clipboard: { writeText },
   session: {
     fromPartition: (partition: string) => {
       let value = sessionsByPartition.get(partition);
@@ -40,7 +47,7 @@ type FakeWebContents = WebContents & {
 
 let nextWebContentsId = 1;
 
-const PAGE_WINDOW = { id: 'host-window' };
+const PAGE_WINDOW = { id: 'host-window', isDestroyed: () => false, webContents: { focus: vi.fn() } };
 /** #7274 页签的网页由主进程建好后交给登记表(browser-page-views.ts);网页左上角在窗口内容区 (40, 90)。 */
 function adopt(registry: BrowserWebContentsRegistry, browserId: string, webContents: WebContents): void {
   registry.adoptPageWebContents(browserId, webContents, {
@@ -133,9 +140,32 @@ function withPlatform<T>(platform: NodeJS.Platform, run: () => T): T {
 }
 
 describe('BrowserWebContentsRegistry', () => {
+  it('takes annotation evidence only from the owning conversation while keeping chat pages outside agent sessions', () => {
+    const registry = new BrowserWebContentsRegistry();
+    const chat = { kind: 'chat' as const, chatId: 'same-id' };
+    const session = { kind: 'session' as const, sessionId: 'same-id' };
+    registry.registerSession({ browserId: 'chat-page', partition: PROFILE_PARTITION, conversation: chat });
+    registry.registerSession({ browserId: 'task-page', partition: PROFILE_PARTITION, conversation: session });
+    const chatPage = fakeWebContents();
+    const sessionAppPage = fakeWebContents();
+    adopt(registry, 'chat-page', chatPage);
+    adopt(registry, 'task-page', sessionAppPage);
+    expect(registry.browserForConversation('chat-page', chat)).toBe(chatPage);
+    expect(registry.browserForConversation('task-page', session)).toBe(sessionAppPage);
+    expect(registry.browserForConversation('chat-page', session)).toBeUndefined();
+    expect(registry.browserForConversation('task-page', chat)).toBeUndefined();
+    expect(registry.browserForConversation('chat-page', { kind: 'chat', chatId: 'other' })).toBeUndefined();
+    expect(registry.browsersOfSession('same-id').map(page => page.browserId)).toEqual(['task-page']);
+    expect(registry.browsersOfSession('')).toEqual([]);
+    registry.registerSession({ browserId: 'chat-page', partition: PROFILE_PARTITION, conversation: { kind: 'chat', chatId: 'moved' } });
+    expect(registry.browserForConversation('chat-page', chat)).toBeUndefined();
+    registry.unregisterSession('task-page');
+    expect(registry.browserForConversation('task-page', session)).toBeUndefined();
+  });
   beforeEach(() => {
     sessionsByPartition.clear();
     vi.mocked(events.emit).mockClear();
+    PAGE_WINDOW.webContents.focus.mockClear();
   });
 
   // withPlatform 自己在 finally 里还原;这条是兜底 —— 用例中途抛出时,
@@ -168,6 +198,40 @@ describe('BrowserWebContentsRegistry', () => {
     expect(registry.browserIdFor(second.id)).toBe('browser-2');
   });
 
+  it('retains held annotation Space in the host without cancelling the native page click', () => {
+    const registry = new BrowserWebContentsRegistry();
+    const page = fakeWebContents();
+    const other = fakeWebContents();
+    adopt(registry, 'page', page);
+    adopt(registry, 'other', other);
+    expect(registry.setAnnotationBrowsing('missing', true)).toBe(false);
+    expect(registry.setAnnotationBrowsing('page', true)).toBe(true);
+    const event = { preventDefault: vi.fn() };
+    other.emitEvent('before-mouse-event', event, { type: 'mouseDown' });
+    expect(PAGE_WINDOW.webContents.focus).not.toHaveBeenCalled();
+    page.emitEvent('before-mouse-event', event, { type: 'mouseDown' });
+    expect(PAGE_WINDOW.webContents.focus).toHaveBeenCalledOnce();
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    expect(events.emit).toHaveBeenCalledWith(browserFocusedChannel, { browserId: 'page' });
+    registry.setAnnotationBrowsing('page', false);
+    PAGE_WINDOW.webContents.focus.mockClear();
+    page.emitEvent('before-mouse-event', event, { type: 'mouseDown' });
+    expect(PAGE_WINDOW.webContents.focus).not.toHaveBeenCalled();
+  });
+
+  it.each(['unregister', 'destroy'] as const)('clears held annotation focus when the page is removed by %s', removal => {
+    const registry = new BrowserWebContentsRegistry();
+    const page = fakeWebContents();
+    adopt(registry, 'page', page);
+    registry.setAnnotationBrowsing('page', true);
+    if (removal === 'unregister') registry.unregisterSession('page');
+    else page.destroy();
+    const replacement = fakeWebContents();
+    adopt(registry, 'page', replacement);
+    replacement.emitEvent('before-mouse-event', { preventDefault: vi.fn() }, { type: 'mouseDown' });
+    expect(PAGE_WINDOW.webContents.focus).not.toHaveBeenCalled();
+  });
+
   it('#7274 右键菜单弹在网页所在的窗口上,坐标换成窗口内容区的(网页自己的坐标 + 网页左上角)', () => {
     const registry = new BrowserWebContentsRegistry();
     registry.registerSession({ browserId: 'browser-1', partition: PROFILE_PARTITION });
@@ -177,7 +241,49 @@ describe('BrowserWebContentsRegistry', () => {
     webContents.emitEvent('context-menu', { preventDefault: vi.fn() }, { x: 5, y: 7, selectionText: 'hi', linkURL: '', srcURL: '', mediaType: 'none' });
     expect(showMenu.mock.calls[0]?.[1]).toEqual({ window: PAGE_WINDOW, x: 45, y: 97 });
     const items = showMenu.mock.calls[0]?.[0];
-    expect(items.find((item: { id?: string }) => item.id === 'copy-link')).toMatchObject({ enabled: false });
+    expect(items.map((item: { id?: string; type?: string }) => item.id ?? item.type)).toEqual(['copy', 'separator', 'reload']);
+  });
+
+  it('offers the one link menu on a link: Gugu browser (a new tab), the system browser, copy', () => {
+    setSessionHostCopy(hostCatalog('zh-CN').sessionHost);
+    const registry = new BrowserWebContentsRegistry();
+    registry.registerSession({ browserId: 'browser-1', partition: PROFILE_PARTITION });
+    const webContents = fakeWebContents();
+    Object.assign(webContents, { executeJavaScript: vi.fn(async () => undefined) });
+    adopt(registry, 'browser-1', webContents);
+    showMenu.mockClear();
+    vi.mocked(events.emit).mockClear();
+    webContents.emitEvent('context-menu', { preventDefault: vi.fn() }, { x: 5, y: 7, selectionText: '', linkURL: 'https://example.com/a', srcURL: '', mediaType: 'none' });
+    const items = showMenu.mock.calls[0]?.[0] as { id?: string; label?: string; click?: () => void }[];
+    expect(items.filter((item) => item.id).map((item) => [item.id, item.label])).toEqual([
+      ['open-link', '在咕咕浏览器中打开'], ['open-link-system', '在系统浏览器中打开'], ['copy-link', '复制链接'], ['reload', 'Reload'],
+    ]);
+    items.find((item) => item.id === 'open-link')!.click!();
+    expect(events.emit).toHaveBeenCalledWith(expect.anything(), { sourceBrowserId: 'browser-1', url: 'https://example.com/a' });
+    items.find((item) => item.id === 'open-link-system')!.click!();
+    expect(openExternal).toHaveBeenCalledWith('https://example.com/a');
+  });
+
+  it('uses an image source for the image actions when the image is also a link', () => {
+    const registry = new BrowserWebContentsRegistry();
+    const contents = fakeWebContents();
+    const loadURL = vi.fn(async () => {});
+    const executeJavaScript = vi.fn(async () => undefined);
+    Object.assign(contents, { loadURL, executeJavaScript });
+    adopt(registry, 'image-browser', contents);
+    showMenu.mockClear();
+    const srcURL = 'https://example.com/picture.png';
+    contents.emitEvent('context-menu', { preventDefault: vi.fn() }, {
+      x: 0, y: 0, selectionText: '', linkURL: 'https://example.com/gallery', srcURL, mediaType: 'image',
+    });
+
+    const items = showMenu.mock.calls[0]?.[0] as ContentMenuEntry[];
+    const actions = items.flatMap((item) => 'id' in item ? [item] : []);
+    expect(actions.map((item) => item.id)).toEqual(['copy-link', 'open-link', 'open-tab', 'reload']);
+    actions.find((item) => item.id === 'open-link')?.click?.();
+    expect(loadURL).toHaveBeenCalledExactlyOnceWith(srcURL);
+    actions.find((item) => item.id === 'open-tab')?.click?.();
+    expect(events.emit).toHaveBeenCalledWith(browserOpenInNewTabChannel, { sourceBrowserId: 'image-browser', url: srcURL });
   });
 
   it('allows OAuth popups as hardened windows and routes tab links in-app', () => {
@@ -199,25 +305,18 @@ describe('BrowserWebContentsRegistry', () => {
       },
     });
 
-    const tab = handler({
-      url: 'https://example.com/docs',
-      disposition: 'foreground-tab',
-    } as Parameters<typeof handler>[0]);
-    expect(tab.action).toBe('deny');
-    expect(events.emit).toHaveBeenCalledWith(expect.anything(), {
-      sourceBrowserId: 'browser-1',
-      url: 'https://example.com/docs',
-    });
-
-    const windowOpen = handler({
-      url: 'https://example.com/popup',
-      disposition: 'new-window',
-    } as Parameters<typeof handler>[0]);
-    expect(windowOpen.action).toBe('deny');
-    expect(events.emit).toHaveBeenCalledWith(expect.anything(), {
-      sourceBrowserId: 'browser-1',
-      url: 'https://example.com/popup',
-    });
+    // A page the site opens (link target=_blank, window.open) is kept as itself for its new tab: opener intact.
+    const kept = vi.fn((_id: string, options: BrowserWindowConstructorOptions) => (options as { webContents: WebContents }).webContents);
+    registry.setOpenedPageKeeper(kept);
+    for (const [url, disposition] of [['https://example.com/docs', 'foreground-tab'], ['https://example.com/popup', 'new-window']] as const) {
+      const opened = handler({ url, disposition } as Parameters<typeof handler>[0]);
+      expect(opened).toMatchObject({ action: 'allow', outlivesOpener: true });
+      const child = { id: url };
+      expect(opened.action === 'allow' && opened.createWindow?.({ webContents: child } as never)).toBe(child);
+      const browserId = kept.mock.lastCall?.[0];
+      expect(browserId).toEqual(expect.any(String));
+      expect(events.emit).toHaveBeenCalledWith(browserOpenInNewTabChannel, { sourceBrowserId: 'browser-1', url, browserId });
+    }
 
     const blocked = handler({
       url: 'javascript:alert(1)',
@@ -301,25 +400,6 @@ describe('BrowserWebContentsRegistry', () => {
     expect(events.emit).toHaveBeenCalledWith(browserFocusedChannel, { browserId: 'browser-1' });
   });
 
-  it('#7274 agent 自己合成的点击不让页签焦点跟过去(❌ 把人正看着的页签换掉)', () => {
-    const registry = new BrowserWebContentsRegistry();
-    registry.registerSession({ browserId: 'browser-1', partition: PROFILE_PARTITION });
-    const webContents = fakeWebContents();
-    adopt(registry, 'browser-1', webContents);
-    let agentsOwn = true;
-    const observer = vi.fn(() => agentsOwn);
-    registry.setMouseDownObserver(observer);
-
-    webContents.emitEvent('before-mouse-event', {}, { type: 'mouseDown', x: 1, y: 1 });
-    expect(observer).toHaveBeenCalledWith('browser-1', webContents);
-    expect(events.emit).not.toHaveBeenCalledWith(browserFocusedChannel, expect.anything());
-
-    agentsOwn = false;
-    webContents.emitEvent('before-mouse-event', {}, { type: 'mouseDown', x: 1, y: 1 });
-    expect(events.emit).toHaveBeenCalledWith(browserFocusedChannel, { browserId: 'browser-1' });
-    registry.setMouseDownObserver(null);
-  });
-
   it('emits tab navigation shortcuts from focused browser webContents', () => {
     const registry = new BrowserWebContentsRegistry();
     registry.registerSession({ browserId: 'browser-1', partition: PROFILE_PARTITION });
@@ -344,6 +424,51 @@ describe('BrowserWebContentsRegistry', () => {
     });
   });
 
+  it('moves to the previous tab when the guest receives its reassigned Ctrl+Tab', () => {
+    const registry = new BrowserWebContentsRegistry();
+    registry.setKeyboardSettings({ 'session.tabPrev': 'Control+Tab' });
+    const contents = fakeWebContents();
+    const navigate = vi.fn(() => true);
+    registry.bindAppShortcuts(contents as never, vi.fn(), navigate);
+    const event = { preventDefault: vi.fn() };
+    contents.emitEvent('before-input-event', event, { type: 'keyDown', key: 'Tab', control: true });
+    expect(navigate).toHaveBeenCalledExactlyOnceWith('previous');
+    expect(event.preventDefault).toHaveBeenCalledOnce();
+  });
+
+  it('shares configured native shortcut forwarding with an App guest without consuming its other keys', () => {
+    const registry = withPlatform('darwin', () => new BrowserWebContentsRegistry());
+    const contents = fakeWebContents();
+    withPlatform('darwin', () => registry.setKeyboardSettings({ vimNavigation: true, 'app.navigateBack': 'Mod+[' }));
+    const ownTab = vi.fn((id: string) => id === 'app.navigateBack' || id === 'app.navigateForward');
+    registry.bindAppShortcuts(contents as never, ownTab);
+    const back = { preventDefault: vi.fn() };
+    contents.emitEvent('before-input-event', back, { type: 'keyDown', key: '[', meta: true });
+    expect(ownTab).toHaveBeenCalledWith('app.navigateBack');
+    expect(back.preventDefault).toHaveBeenCalledOnce();
+    registry.setKeyboardSettings({ 'app.navigateBack': null });
+    const disabled = { preventDefault: vi.fn() };
+    contents.emitEvent('before-input-event', disabled, { type: 'keyDown', key: '[', meta: true });
+    expect(disabled.preventDefault).not.toHaveBeenCalled();
+    const ordinary = { preventDefault: vi.fn() };
+    contents.emitEvent('before-input-event', ordinary, { type: 'keyDown', key: 'a' });
+    expect(ordinary.preventDefault).not.toHaveBeenCalled();
+  });
+
+  it('only routes Mac brackets out of a guest when Vim navigation is on', () => withPlatform('darwin', () => {
+    const registry = new BrowserWebContentsRegistry();
+    const contents = fakeWebContents();
+    const command = vi.fn(() => true);
+    registry.bindAppShortcuts(contents as never, command);
+    const press = (key: string) => contents.emitEvent('before-input-event', { preventDefault: vi.fn() }, { type: 'keyDown', key, meta: true });
+    press('[');
+    expect(command).not.toHaveBeenCalled();
+    registry.setKeyboardSettings({ vimNavigation: true });
+    press('[');
+    press(']');
+    expect(command.mock.calls).toEqual([['app.focusPreviousPane'], ['app.focusNextPane']]);
+  }));
+
   it('emits app shortcuts from focused browser webContents', () => {
     for (const { platform, mod } of MOD_PLATFORMS) {
       // 整个 registry 都建在桩里:快捷键表在 registerSession 那一步就解析定型,
@@ -357,7 +482,7 @@ describe('BrowserWebContentsRegistry', () => {
         webContents.emitEvent('before-input-event', ev, {
           type: 'keyDown',
           key: 'P',
-          shift: false,
+          shift: true,
           alt: false,
           ...mod,
         });
@@ -370,6 +495,30 @@ describe('BrowserWebContentsRegistry', () => {
         commandId: 'app.commandPalette',
       });
     }
+  });
+
+  it('publishes the browser URL shortcut only after the clipboard write resolves', async () => {
+    const write = Promise.withResolvers<void>();
+    writeText.mockClear();
+    writeText.mockReturnValueOnce(write.promise);
+    const url = 'https://example.com/docs';
+    const keyEvent = withPlatform('linux', () => {
+      const registry = new BrowserWebContentsRegistry();
+      registry.setKeyboardSettings({ 'session.browserCopyUrl': 'Mod+Shift+C' });
+      const contents = fakeWebContents();
+      Object.assign(contents, { getURL: () => url });
+      adopt(registry, 'browser-url', contents);
+      const ev = { preventDefault: vi.fn() };
+      contents.emitEvent('before-input-event', ev, { type: 'keyDown', key: 'C', shift: true, control: true });
+      return ev;
+    });
+    expect(keyEvent.preventDefault).toHaveBeenCalledOnce();
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(url);
+    expect(events.emit).not.toHaveBeenCalledWith(browserLinkCopiedChannel, expect.anything());
+
+    write.resolve();
+    await write.promise;
+    expect(events.emit).toHaveBeenCalledWith(browserLinkCopiedChannel, { kind: 'url', url });
   });
 
   it('does not emit disabled app shortcuts from focused browser webContents', () => {
@@ -385,7 +534,7 @@ describe('BrowserWebContentsRegistry', () => {
           webContents.emitEvent('before-input-event', ev, {
             type: 'keyDown',
             key: 'P',
-            shift: false,
+            shift: true,
             alt: false,
             ...mod,
           });

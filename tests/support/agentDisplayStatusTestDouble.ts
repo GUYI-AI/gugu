@@ -13,14 +13,13 @@ const fakePayload: AgentPresencePayload = {
   runtimeKind: null,
   runtimeLabel: null,
   agentType: 'claude-code',
+  modelName: null,
   recentActions: [],
   lastActionAt: null,
-  windowTitle: null,
-  pid: null,
+  lastInteractedAt: null,
   deviceId: null,
   deviceStatus: 'online',
   hostRuntimeCapability: null,
-  consecutiveDeliverFailures: 0,
   updatedAt: '2026-07-20T00:00:00.000Z',
 }
 
@@ -42,6 +41,10 @@ export function presentationOfDisplayStatus(status: AgentDisplayStatus): AgentSt
     case 'removed':
     case 'pending':
       return presentAgentStatus({ reading: null, reachability: status })
+    case 'starting':
+      return presentAgentStatus({ reading: null, reachability: 'online', lifecycle: 'starting' })
+    case 'resuming':
+      return presentAgentStatus({ reading: null, reachability: 'online', lifecycle: 'resuming' })
   }
 }
 
@@ -56,8 +59,6 @@ const fakePresence = {
   error: null,
   source: 'snapshot' as const,
   lastUpdatedAt: 0,
-  lastSnapshotAt: 0,
-  lastEventAt: null,
 }
 
 const statusOverrides = new Map<string, AgentDisplayStatus>()

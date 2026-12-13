@@ -42,10 +42,10 @@ async function mount(title = LONG_TITLE) {
   root.render(
     <SessionLocalizationProvider>
       <SessionRowShell
-        sessionId="title-reveal" rowVariant="tree" depth={0} hasChildren={false} expanded={false}
-        needsAttention={false} title={title} harness={null} presentation={presentAgentStatus({ reading: { status: 'idle', detail: null } })} lastInteractedAt={new Date().toISOString()}
+        sessionId="title-reveal" depth={0} hasChildren={false} expanded={false}
+        title={title} harness={null} presentation={presentAgentStatus({ reading: { status: 'idle', detail: null } })} lastInteractedAt={new Date().toISOString()}
         doneUnread={false} isActive={false} isCursor={false} isPendingArchive={false}
-        quickActions={{ isPinned: false, onSetPinned: () => {}, archiveLabel: 'Archive', onArchive: () => {} }}
+        quickActions={{ isPinned: false, onSetPinned: () => {}, end: { label: 'Archive', icon: null, onClick: () => {} } }}
         onOpen={onOpen}
         rowProps={{ draggable: true, onDragStart }}
       />
@@ -117,6 +117,30 @@ it('does not animate a short title and preserves row activation', async () => {
   expect(host.querySelector('[data-overflow]')).toBeNull();
   expect(row.getAnimations({ subtree: true }).filter((a) => a.effect?.getTiming().fill === 'forwards')).toHaveLength(0);
   await userEvent.click(row.querySelector('button')!);
+  expect(onOpen).toHaveBeenCalledTimes(1);
+});
+
+it('preserves a title click when its measured text is replaced while pressed', async () => {
+  const row = await mount();
+  await until('long title measured', () => viewport() != null);
+  const idleWidth = viewport().clientWidth;
+  await userEvent.hover(row);
+  await until('hover action width reserved', () => viewport().clientWidth < idleWidth);
+  const originalTrack = track();
+  const pressedWidth = viewport().clientWidth;
+  const rect = viewport().getBoundingClientRect();
+  const point = { x: rect.left + 20, y: rect.top + rect.height / 2 };
+  let pressed = false;
+  row.addEventListener('mousedown', () => { pressed = true; }, { once: true });
+  await cdp().send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+  await cdp().send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', buttons: 1, clickCount: 1 });
+  try {
+    expect(pressed, 'the pointer must press the actual row').toBe(true);
+    host.style.width = '230px';
+    await until('resized text replaced', () => track() !== originalTrack && viewport().clientWidth < pressedWidth);
+  } finally {
+    await cdp().send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', buttons: 0, clickCount: 1 });
+  }
   expect(onOpen).toHaveBeenCalledTimes(1);
 });
 

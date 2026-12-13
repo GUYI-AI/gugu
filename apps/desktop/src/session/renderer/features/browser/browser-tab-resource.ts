@@ -8,7 +8,8 @@ import { browserOpenInNewTabChannel, browserPageEventChannel } from '@shared/eve
 import { fileChangesChannel } from '@shared/core/fs/fsEvents';
 import { fileUrlToMachinePath } from '@shared/preview/remote-page-url';
 import { touchesPageAssets } from '@renderer/lib/editor/page-assets';
-import { workspaceEvents, workspaceRpc } from '@renderer/features/sessions/workspace-backend/workspace-backend';
+import { workspaceEvents } from '@renderer/features/sessions/workspace-backend/workspace-backend';
+import { watchWorkspaceDirectory } from '@renderer/features/sessions/workspace-backend/watch-directory';
 import { browserControlsRegistry } from './browser-controls-registry';
 import type { WorkspaceBrowserAttachment } from '@renderer/features/sessions/workspace-backend/workspace-browser-backend';
 import type { BrowserState } from './browser-tab-provider';
@@ -27,6 +28,7 @@ import type { BrowserState } from './browser-tab-provider';
  */
 export class BrowserTabResource implements TabResource {
   readonly browserId: string;
+  readonly workspaceStart: boolean;
   private readonly _unsubscribeOpenInNewTab: () => void;
   private readonly _disposeSessionSync: () => void;
   private readonly _unsubscribePageState: () => void;
@@ -44,6 +46,7 @@ export class BrowserTabResource implements TabResource {
   ) {
     const payload = entry.state;
     this.browserId = payload.browserId;
+    this.workspaceStart = payload.workspaceStart === true;
 
     // Restore the session if it doesn't exist yet (snapshot restore path).
     // On fresh open, the session was already created in onBeforeOpen().
@@ -51,10 +54,11 @@ export class BrowserTabResource implements TabResource {
       browserSessionStore.restoreSession(payload.session, undefined);
     }
     this.attachment = attach?.(this.browserId) ?? null;
-    // Browser Use may restore this page while its React surface is unmounted. Persist navigation from the
+    // An agent may bring back this page while its React surface is unmounted. Persist navigation from the
     // page itself, so switching back or the next restoration cannot reload an obsolete saved URL.
     this._unsubscribePageState = events.on(browserPageEventChannel, (event) => {
       if (event.browserId !== this.browserId) return;
+      if (event.type === 'closed') { void handle.close({ force: true }); return; }
       if (!['did-navigate', 'did-navigate-in-page', 'page-title-updated', 'did-stop-loading'].includes(event.type)) return;
       browserSessionStore.updateSession(this.browserId, {
         currentUrl: event.state.url,
@@ -67,9 +71,11 @@ export class BrowserTabResource implements TabResource {
     // Subscribe to open-in-new-tab requests for this browser.
     this._unsubscribeOpenInNewTab = events.on(
       browserOpenInNewTabChannel,
-      ({ sourceBrowserId, url }: { sourceBrowserId: string; url: string }) => {
+      ({ sourceBrowserId, url, browserId }: { sourceBrowserId: string; url: string; browserId?: string }) => {
         if (sourceBrowserId !== this.browserId) return;
-        handle.open('browser', { initialUrl: url });
+        // A page this one opened (browserId) stays in this tab's browser profile: it already runs in its partition.
+        const opened = browserId ? { browserId, profileId: browserSessionStore.getSession(this.browserId)?.profileId } : {};
+        handle.open('browser', { initialUrl: url, ...opened }, { intent: 'newTab' });
       }
     );
 
@@ -83,7 +89,7 @@ export class BrowserTabResource implements TabResource {
           if (!page) return;
           const touched =
             event.update.kind === 'resync' ||
-            touchesPageAssets(page, event.update.changes.map((change) => change.path), true);
+            touchesPageAssets(page, event.update.changes.map((change) => change.path));
           if (touched) browserControlsRegistry.get(this.browserId)?.adapter?.reload();
         })
       : () => {};
@@ -99,18 +105,7 @@ export class BrowserTabResource implements TabResource {
           },
           (dir) => {
             this._releasePageDirectory();
-            if (!dir) return;
-            const rpcFiles = workspaceRpc(workspace.projectId).files;
-            const lease = rpcFiles
-              .watchDirectory(workspace.projectId, workspace.workspaceId, dir)
-              .then((result) => (result.success ? result.data.leaseId : null))
-              .catch(() => null);
-            this._releasePageDirectory = () => {
-              this._releasePageDirectory = () => {};
-              void lease.then((leaseId) => {
-                if (leaseId) void rpcFiles.releaseDirectoryWatch(workspace.projectId, workspace.workspaceId, leaseId).catch(() => {});
-              });
-            };
+            this._releasePageDirectory = dir ? watchWorkspaceDirectory(workspace.projectId, workspace.workspaceId, dir) : () => {};
           },
           { fireImmediately: true }
         )

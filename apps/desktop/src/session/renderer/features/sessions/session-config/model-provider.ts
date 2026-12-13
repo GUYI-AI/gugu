@@ -64,7 +64,7 @@ const PROVIDER_RULES: readonly ProviderRule[] = [
     id: 'anthropic',
     name: 'Anthropic',
     iconKey: 'claude',
-    match: /\b(claude|opus|sonnet|haiku)(?![a-z])/,
+    match: /\b(claude|opus|sonnet|haiku|fable)(?![a-z])/,
   },
   { id: 'google', name: 'Google', iconKey: 'gemini', match: /\b(gemini|gemma)(?![a-z])/ },
   { id: 'xai', name: 'xAI', iconKey: 'xai', match: /\bgrok(?![a-z])/ },
@@ -97,10 +97,3 @@ export function resolveModelProvider(modelId: string, displayName?: string): Mod
   }
   return null;
 }
-
-/** 供测试与守卫用的全集(❌ 别在产品代码里遍历它 —— 清单是模型决定的,不是厂商表决定的)。 */
-export const MODEL_PROVIDERS: readonly ModelProvider[] = PROVIDER_RULES.map(
-  ({ match: _match, ...provider }) => provider,
-);
-
-export const MODEL_PROVIDER_IDS: readonly string[] = MODEL_PROVIDERS.map((p) => p.id);

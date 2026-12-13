@@ -1,21 +1,25 @@
 // @vitest-environment jsdom
 // gugu-dev#181 群聊画在会话页一块里(blockHost):块的页签条就是头 —— 这里不画群聊头,头上那排图标画进页签条右端那一格,
-// 对话的头像和名字画进页签那一格,人数挂在成员按钮上。不给 blockHost(对话页、手机、网页)时头栏照旧:每条带这个阳性对照。
+// The title slot keeps the conversation name; the shared members action owns its count in every layout.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { bindRoomsFor } from '../../../support/rosterCells'
 import { act } from 'react'
 import { composerSlotClass, composerSlotInnerClass } from '@gugu/session-chat-ui/composer-layout'
 import { ChatAreaPanel } from '../../../../apps/desktop/src/components/ChatAreaPanel'
 import { AUTOMATION_TEST_IDS } from '../../../../apps/desktop/src/lib/automationDom'
-import { chat, clickElement, createNode, createReactHarness, displayIdentity, renderWithAppProviders, waitForCondition } from '../../../support/testHarness'
+import { chat, clickElement, createNode, createReactHarness, displayIdentity, renderWithAppProviders, waitForCondition, unread } from '../../../support/testHarness'
 import { commandRegistry } from '../../../../apps/desktop/src/session/renderer/lib/commands/registry'
-import { openImRepository, type AccountImRepository } from '../../../../apps/desktop/src/lib/imRepository'
+import { openImRepository, provideImRepositoryOpener, type AccountImRepository } from '../../../../apps/desktop/src/lib/imRepository'
 import { createMemoryLocalSyncDb } from '../../../../apps/desktop/src/lib/localSyncDb'
 import { chatTabSlotKey, InChatSlot, installShellSlots, readShellSlots } from '../../../../apps/desktop/src/lib/shellSlots'
 import { isFolderItem } from '../../../../apps/desktop/src/session/renderer/features/chats/chat-tabs/chat-panel-item'
 import { closeChatTab, closeInfoTab, focusedChatTab, infoTabOf, openInfoTab, panelTabsOf, showChatOnly, showChatTab, shownPanelTab } from '../../../../apps/desktop/src/session/renderer/features/chats/chat-tabs/chat-layouts'
+import { setLocalePreference } from '../../../../apps/desktop/src/i18n'
 import { publishChatSummaries } from '../../../../apps/desktop/src/lib/chatSummariesBridge'
 
 const { getImRepositoryMock } = vi.hoisted(() => ({ getImRepositoryMock: vi.fn() }))
+const shell = vi.hoisted(() => ({ mobile: false }))
+vi.mock('../../../../apps/desktop/src/hooks/useMobileShell', () => ({ useMobileShell: () => shell.mobile, readMobileShell: () => shell.mobile }))
 
 // Solid's DOM renderer runs in the Chromium project; keep the React host/providers real here.
 vi.mock('../../../../apps/desktop/src/session/renderer/lib/chat/chat-transcript', async importOriginal => ({
@@ -28,7 +32,6 @@ vi.mock('../../../../apps/desktop/src/lib/topics', () => ({
   topicService: {
     createTopic: vi.fn(),
     listTopicsOfChat: vi.fn(async () => []),
-    getSourceState: vi.fn(async () => ({ kind: 'gone' as const })),
     getAgentFloodAdjustment: vi.fn(async () => null),
     undoAgentFloodAdjustment: vi.fn(async () => 0),
   },
@@ -36,56 +39,50 @@ vi.mock('../../../../apps/desktop/src/lib/topics', () => ({
 vi.mock('../../../../apps/desktop/src/lib/chat', () => ({
   chatService: {
     getMessages: vi.fn(async () => []),
-    getGroupCollab: vi.fn(async () => ({
-      snapshot: {
-        scheduler: { chat_id: 'group-1', paused: false, queue_count: 0, blocked_count: 0, summary: null, updated_at: '2026-10-22T00:00:00.000Z' },
-        humans: [
-          { id: 'user-1', role: 'owner', type: 'human', account_status: null },
-          { id: 'user-2', role: 'member', type: 'human', account_status: null },
-        ],
-        agents: [], tasks: [], outputs: [],
-      },
-      identities: [],
-    })),
-    markMessageRead: vi.fn(async () => {}),
     getOtherMembersReadSeqs: vi.fn(async () => ({})),
     getThreadMessages: vi.fn(async () => []),
-    getGroupChatSettings: vi.fn(async () => ({ chat_id: 'group-1', max_members: 500, allow_member_invite: true, invite_link_enabled: false, agent_join_approval: false, join_mode: 'open', group_prompt: null, description: null, public_id: null, join_token: null })),
-    listGroupJoinRequests: vi.fn(async () => []),
+    getGroupChatSettings: vi.fn(async () => ({ chat_id: 'group-1', my_role: 'owner', can_manage: true, can_dissolve: true, can_archive_topic: true, max_members: 500, allow_member_invite: true, invite_link_enabled: false, agent_join_approval: false, join_mode: 'open', group_prompt: null, description: null, public_id: null, join_token: null })),
   },
 }))
 
 let harness: ReturnType<typeof createReactHarness>
 let repository: AccountImRepository
+let withdrawOpener = () => {}
 let actions: HTMLElement
 let title: HTMLElement
 
+let unbindRooms = () => {}
 beforeEach(async () => {
+  unbindRooms = bindRoomsFor('user-1', ['user-2'])
+  // The assertions use Chinese labels; persist the same locale that settings writes read.
+  setLocalePreference('zh-CN')
   vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} })
   harness = createReactHarness()
   repository = await openImRepository('user-1', { adapter: createMemoryLocalSyncDb() })
+  // The chat provider offers its opener to readers outside it (@@@one-opener).
+  withdrawOpener = provideImRepositoryOpener('user-1', { open: async () => repository, now: () => repository })
   getImRepositoryMock.mockReset()
   getImRepositoryMock.mockResolvedValue(repository)
   actions = document.body.appendChild(document.createElement('span'))
   title = document.body.appendChild(document.createElement('span'))
 })
 
-afterEach(() => {
+afterEach(() => { unbindRooms();
   vi.unstubAllGlobals()
-  repository.close()
+  withdrawOpener(); repository.close()
   harness.cleanup()
   actions.remove()
   title.remove()
 })
 
-async function renderPanel(blockHost?: { actions: HTMLElement | null; title: HTMLElement | null; tabs: HTMLElement | null }, kind: 'group' | 'dm' | 'ai' = 'group', mobile = false, project = false, hideRunningStatus = false) {
-  const chrome = hideRunningStatus ? { placeholder: 'Chat', attachGlyph: null, hideRunningStatus: true } : undefined
-  const panel = createNode(ChatAreaPanel, { activeTab: 'chats', openNonce: 0, blockHost, mobile, ...(chrome ? { chrome } : {}) })
-  await renderWithAppProviders(harness, project ? createNode(InChatSlot.Provider, { value: { projectName: 'Settings project' } }, panel) : panel, {
+async function renderPanel(blockHost?: { actions: HTMLElement | null; icon?: HTMLElement | null; title: HTMLElement | null; tabs: HTMLElement | null }, kind: 'group' | 'dm' | 'agent' = 'group', mobile = false, inSlot = false) {
+  shell.mobile = mobile
+  const panel = createNode(ChatAreaPanel, { openNonce: 0, blockHost, mobile })
+  await renderWithAppProviders(harness, inSlot ? createNode(InChatSlot.Provider, { value: true }, panel) : panel, {
     chat: {
       getImRepository: getImRepositoryMock,
       activeChatId: 'group-1',
-      activeChat: chat({ id: 'group-1', kind, name: '设计评审', ...(kind === 'ai' ? { peer_user_id: 'agent-1' } : {}) }),
+      activeChat: chat({ id: 'group-1', kind: kind === 'agent' ? 'dm' : kind, name: '设计评审', ...(kind === 'agent' ? { peer_user_id: 'agent-1' } : {}) }),
       identitiesById: { 'user-1': displayIdentity('user-1'), 'user-2': displayIdentity('user-2'), 'agent-1': displayIdentity('agent-1', { type: 'agent', display_name: '设计评审' }) },
       messages: [],
     },
@@ -94,6 +91,16 @@ async function renderPanel(blockHost?: { actions: HTMLElement | null; title: HTM
 
 const header = () => harness.container.querySelector('[data-chat-area-header]')
 const membersButtonIn = (root: ParentNode) => root.querySelector(`[data-testid="${AUTOMATION_TEST_IDS.chatHeaderMembersButton}"]`)
+
+/** 第 16 版: the strip holds only the name; clicking it opens the card, whose 「详情 ›」 opens the info tab. */
+async function openDetailsFromCapsule() {
+  const capsule = title.querySelector<HTMLElement>('[data-testid="conversation-capsule"]')
+  expect(capsule, 'the name in the strip is the capsule').not.toBeNull()
+  await clickElement(capsule!)
+  const details = document.querySelector<HTMLElement>('[data-testid="conversation-card-details"]')
+  expect(details, 'the card offers 详情').not.toBeNull()
+  await clickElement(details!)
+}
 
 describe('ChatAreaPanel hosted in a block (gugu-dev#181)', () => {
   it('#492 the owner pencil edits the name inside an info portal outside the chat command surface', async () => {
@@ -122,7 +129,7 @@ describe('ChatAreaPanel hosted in a block (gugu-dev#181)', () => {
   })
 
   for (const mobile of [false, true]) {
-    it(`#492 ${mobile ? 'phone' : 'desktop block'}: More > Settings reaches the root of the existing info tab in one action`, async () => {
+    it(`#492 ${mobile ? 'phone' : 'desktop block'}: More (phone) / the card's 详情 (desktop) reaches the root of the existing info tab in one action`, async () => {
       const slot = document.body.appendChild(document.createElement('div'))
       installShellSlots()
       try {
@@ -132,13 +139,16 @@ describe('ChatAreaPanel hosted in a block (gugu-dev#181)', () => {
         if (!mobile) await act(async () => { readShellSlots()!.setSlot(chatTabSlotKey('group-1', info.tabId), slot) })
         expect(document.querySelector('[data-group-settings-page="members"]')).not.toBeNull()
         await act(async () => { showChatOnly('group-1') })
-        const root = mobile ? harness.container : actions
-        const more = root.querySelector<HTMLElement>(`[data-testid="${AUTOMATION_TEST_IDS.chatHeaderMoreButton}"]`)
-        expect(more, 'More stays reachable independently of installed Apps').not.toBeNull()
-        await clickElement(more!)
-        const settings = document.querySelector<HTMLElement>(`[data-testid="${AUTOMATION_TEST_IDS.groupMenuSettings}"]`)
-        expect(settings, 'settings is offered independently of installed Apps').not.toBeNull()
-        await clickElement(settings!)
+        if (mobile) {
+          const more = harness.container.querySelector<HTMLElement>(`[data-testid="${AUTOMATION_TEST_IDS.chatHeaderMoreButton}"]`)
+          expect(more, 'More stays reachable independently of installed Apps').not.toBeNull()
+          await clickElement(more!)
+          const settings = document.querySelector<HTMLElement>(`[data-testid="${AUTOMATION_TEST_IDS.groupMenuSettings}"]`)
+          expect(settings, 'settings is offered independently of installed Apps').not.toBeNull()
+          await clickElement(settings!)
+        } else {
+          await openDetailsFromCapsule()
+        }
         expect(infoTabOf('group-1')?.tabId, 'reuse the same info tab').toBe(info.tabId)
         expect(document.querySelector('[data-group-settings-page="main"]'), 'no intermediate members page').not.toBeNull()
         expect(document.querySelector('[data-group-settings-page="members"]')).toBeNull()
@@ -153,15 +163,16 @@ describe('ChatAreaPanel hosted in a block (gugu-dev#181)', () => {
     })
   }
 
-  it('an empty project keeps its home in the chat column while its info opens beside it', async () => {
-    publishChatSummaries([{ id: 'group-1', kind: 'group', unread_count: 0, name: 'Settings project', last_message_at: null }])
+  it('an empty group keeps its chat column while its info opens beside it', async () => {
+    publishChatSummaries([{ id: 'group-1', kind: 'group', ...unread(0), name: 'Settings group', last_message_at: null }])
     try {
       await renderPanel({ actions, title, tabs: null }, 'group', false, true)
-      const home = harness.container.querySelector('[data-chat-part="empty"]')
-      expect(home, 'the project home has a place inside the same conversation surface').not.toBeNull()
-      await clickElement(membersButtonIn(actions) as HTMLElement)
+      const column = harness.container.querySelector('[data-testid="session-chat-panel"]')
+      expect(column, 'an empty group draws the same conversation surface as any group').not.toBeNull()
+      expect(harness.container.querySelector('[data-chat-part="empty"]'), 'no separate empty-group page').toBeNull()
+      await openDetailsFromCapsule()
       expect(infoTabOf('group-1')?.shown, 'the group info is a tab beside the chat').toBe(true)
-      expect(harness.container.contains(home)).toBe(true)
+      expect(harness.container.contains(column)).toBe(true)
     } finally {
       await act(async () => { closeInfoTab('group-1') })
     }
@@ -171,34 +182,44 @@ describe('ChatAreaPanel hosted in a block (gugu-dev#181)', () => {
     expect(header(), 'chat page / phone / web: the header row is still there').not.toBeNull()
     expect(header()?.textContent).toContain('设计评审')
     expect(membersButtonIn(header()!)).not.toBeNull()
-    expect(harness.container.querySelector('[data-member-count]'), 'the count stays after the title, not on the button').toBeNull()
+    expect(membersButtonIn(header()!)?.textContent, 'the existing roster feeds the header member action').toContain('2')
+    expect(header()?.textContent, 'the title no longer duplicates the member count').not.toContain('(2)')
   })
 
-  it('in a block draws no header; the icons go to the tab strip slot and the name to the tab slot', async () => {
+  it('in a block draws no header and no icon row; only the name goes to the tab slot (第 16 版 one capsule)', async () => {
     await renderPanel({ actions, title, tabs: null })
     expect(header(), 'the block tab strip is the header').toBeNull()
-    expect(membersButtonIn(actions), 'the action icons are painted into the tab strip').not.toBeNull()
-    expect(actions.querySelector('[data-member-count]')?.textContent).toBe('2')
+    expect(actions.childElementCount, 'members, topics, Apps and More moved into 详情').toBe(0)
+    expect(title.textContent, 'the block title contains only the conversation name').not.toContain('(2)')
     expect(title.textContent).toContain('设计评审')
   })
 
-  // owner 10-26:成员、公告、设置合成一枚「群信息」页签。群从成员钮进(落在成员那一页),私聊从 ⋯ 进;每种形态都打得开。
+  // 群信息的成员页由成员入口打开；手机群聊的成员入口在「更多」中。
   for (const layout of ['header', 'block', 'phone'] as const) {
-    for (const kind of ['group', 'dm', 'ai'] as const) {
+    for (const kind of ['group', 'dm', 'agent'] as const) {
       it(`${layout} ${kind}: this conversation's info opens without installed or pinned Apps`, async () => {
         const hosted = layout === 'block'
         try {
           await renderPanel(hosted ? { actions, title, tabs: null } : undefined, kind, layout === 'phone')
-          const root = hosted ? actions : harness.container
-          if (kind === 'group') {
-            await clickElement(membersButtonIn(root) as HTMLElement)
+          const root = harness.container
+          if (hosted) {
+            await openDetailsFromCapsule()
+          } else if (kind === 'group' && layout !== 'phone') {
+            const members = membersButtonIn(root) as HTMLElement | null
+            expect(members).not.toBeNull()
+            await clickElement(members!)
           } else {
             const more = root.querySelector<HTMLElement>(`[data-testid="${AUTOMATION_TEST_IDS.chatHeaderMoreButton}"]`)
-            expect(more, 'a private chat reaches its info from More').not.toBeNull()
+            expect(more, 'conversation info is reachable from More').not.toBeNull()
             await clickElement(more!)
-            await clickElement(document.querySelector<HTMLElement>(`[data-testid="${AUTOMATION_TEST_IDS.groupMenuSettings}"]`)!)
+            const menu = document.querySelector(`[data-testid="${AUTOMATION_TEST_IDS.groupHeaderMenu}"]`)
+            const entry = kind === 'group'
+              ? Array.from(menu?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []).find(item => item.textContent === '成员列表 (2)')
+              : menu?.querySelector<HTMLElement>(`[data-testid="${AUTOMATION_TEST_IDS.groupMenuSettings}"]`)
+            expect(entry).toBeTruthy()
+            await clickElement(entry!)
           }
-          expect(infoTabOf('group-1')?.info.page).toBe(kind === 'group' ? 'members' : undefined)
+          expect(infoTabOf('group-1')?.info.page).toBe(hosted ? 'main' : kind === 'group' ? 'members' : undefined)
           // Without a strip the tab in front is a page over the chat; in a block it is drawn into its slot (below).
           if (!hosted) expect(harness.container.querySelector('[data-testid="chat-settings-panel"]')).not.toBeNull()
         } finally {
@@ -268,47 +289,37 @@ describe('ChatAreaPanel hosted in a block (gugu-dev#181)', () => {
     if (row) expect(dock.firstElementChild!.contains(row)).toBe(true)
   })
 
-  // owner 10-26「这些空白空间」:助理和面板里的任务聊天不显示运行条(assistant-app 10-19),那一行就不该留着 ——
-  // 留着就是输入框上面一条 42px 的空带。
-  it('reserves no running bar row when the chat hides running status (assistant)', async () => {
-    await renderPanel(undefined, 'ai', false, false, true)
-    const conversation = harness.container.querySelector<HTMLElement>('[data-testid="agent-dm-conversation"]')!
-    expect(conversation).not.toBeNull()
-    expect(conversation.querySelector('[data-running-bar-slot]')).toBeNull()
-  })
-
-  it.each(['header', 'block', 'phone'] as const)('%s: agent DM uses the shared conversation without the legacy header or running bar', async layout => {
-    await renderPanel(layout === 'block' ? { actions, title, tabs: null } : undefined, 'ai', layout === 'phone')
-    expect(harness.container.querySelector('[data-testid="agent-dm-conversation"]')).not.toBeNull()
-    expect(harness.container.querySelector('[data-chat-bottom-dock]')).toBeNull()
-    expect(harness.container.querySelector('[data-running-bar-slot]')).toBeNull()
-    expect(harness.container.textContent).not.toContain('在任务中打开')
-  })
-
-  it('keeps the agent avatar, title, folder and More in the block strip without a second content header', async () => {
+  it('keeps the agent avatar and title in the block strip; the folder is in 详情 (第 16 版)', async () => {
     const slot = document.body.appendChild(document.createElement('div'))
+    const infoSlot = document.body.appendChild(document.createElement('div'))
+    // The face is the tab's icon, in a slot of its own beside the title (the tab's icon slot, like every tab's).
+    const icon = document.body.appendChild(document.createElement('span'))
     installShellSlots()
     let folder: string | undefined
     try {
-      await renderPanel({ actions, title, tabs: null }, 'ai')
+      await renderPanel({ actions, icon, title, tabs: null }, 'agent')
       expect(title.textContent).toBe('设计评审')
-      expect(title.querySelector('[data-agent]'), 'the tab keeps the agent avatar').not.toBeNull()
+      expect(icon.querySelector('[data-agent]'), 'the tab keeps the agent avatar, as its icon').not.toBeNull()
       expect(header(), 'the strip is the only header').toBeNull()
-      const conversation = harness.container.querySelector('[data-testid="agent-dm-conversation"]')!
-      expect(conversation.querySelector('header')).toBeNull()
-      expect(actions.querySelector(`[data-testid="${AUTOMATION_TEST_IDS.chatHeaderMoreButton}"]`)).not.toBeNull()
-      await clickElement(actions.querySelector<HTMLElement>('button[aria-label="文件夹"]')!)
+      expect(actions.childElementCount, 'no icon row beside the name').toBe(0)
+      await openDetailsFromCapsule()
+      const info = infoTabOf('group-1')!
+      await act(async () => { readShellSlots()!.setSlot(chatTabSlotKey('group-1', info.tabId), infoSlot) })
+      await clickElement(infoSlot.querySelector<HTMLElement>('[data-testid="chat-details-folder"]')!)
       const shown = shownPanelTab('group-1')!
       folder = shown.tabId
       expect(isFolderItem(shown.item)).toBe(true)
       await act(async () => { readShellSlots()!.setSlot(chatTabSlotKey('group-1', folder!), slot) })
-      expect(slot.querySelector('[data-testid="group-app-slot"]'), 'the folder button opens its real tab').not.toBeNull()
-      expect(harness.container.contains(conversation), 'opening a tab keeps the shared conversation mounted').toBe(true)
+      expect(slot.querySelector('[data-testid="group-app-slot"]'), 'the folder item opens its real tab').not.toBeNull()
     } finally {
       await act(async () => {
         if (folder) { readShellSlots()?.setSlot(chatTabSlotKey('group-1', folder), null); closeChatTab('group-1', folder) }
+        const info = infoTabOf('group-1')
+        if (info) { readShellSlots()?.setSlot(chatTabSlotKey('group-1', info.tabId), null); closeInfoTab('group-1') }
       })
       slot.remove()
+      infoSlot.remove()
+      icon.remove()
     }
   })
 
@@ -328,8 +339,9 @@ describe('ChatAreaPanel hosted in a block (gugu-dev#181)', () => {
       await act(async () => { readShellSlots()!.setSlot(chatTabSlotKey('group-1', folder!), slot) })
       expect(slot.querySelector('[data-testid="group-app-slot"]')).not.toBeNull()
       expect(slot.querySelector('[data-testid="group-app-slot-close"]'), 'in a block the tab is its title and its ×').toBeNull()
+      const focused = focusedChatTab('group-1')?.tabId
       await act(async () => { showChatOnly('another-group') })
-      expect(focusedChatTab('group-1')?.tabId, 'another chat\'s tab: this one stays').toBe(folder)
+      expect(focusedChatTab('group-1')?.tabId, 'another chat\'s tab: this one stays').toBe(focused)
       await act(async () => { showChatOnly('group-1') })
       expect(focusedChatTab('group-1')?.kind, 'its own chat\'s tab: the chat is focused').toBe('chat')
       expect(panelTabsOf('group-1').some((tab) => tab.tabId === folder), 'the folder stays open').toBe(true)

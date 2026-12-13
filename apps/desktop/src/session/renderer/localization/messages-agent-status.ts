@@ -8,7 +8,7 @@ import {
 /**
  * agent 状态那一句在会话页的文案目录里的样子。#6448 owner 2026-09-25:会话页、聊天、手机说同一张表 ——
  * ⇒ 这里**不另写一份**词,直接从咕咕 i18next 的 `common:agentStatus.*` 取(聊天、手机读的就是它)。
- * 两套目录的 key 同名(`agentStatus.<label>`),类型上要求 14 个 label 一个不缺,少一个编译就红。
+ * 两套目录的 key 同名(`agentStatus.<label>`),类型上要求每个 label 一个不缺,少一个编译就红。
  */
 type AgentStatusMessageKey = `agentStatus.${AgentStatusLabel}`;
 

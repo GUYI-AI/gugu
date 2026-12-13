@@ -18,7 +18,7 @@ export function pendingPermissionWaits(
   }));
 }
 
-export class AcpPermissionResolutionError extends Error {
+class AcpPermissionResolutionError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'AcpPermissionResolutionError';

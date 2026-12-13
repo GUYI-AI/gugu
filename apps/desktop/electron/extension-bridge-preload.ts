@@ -7,15 +7,13 @@ import {
   EXTENSION_BRIDGE_CHANNEL,
   EXTENSION_BRIDGE_EVENT_CHANNEL,
   EXTENSION_THEME_CHANNEL,
-  gestureRefusal,
-  needsGesture,
-  CHECK_PAGE_ARG,
-  type PageCounts,
+  type ExtensionBridgeRequest,
   type ExtensionBridgeResponse,
   type ExtensionHostEvent,
 } from '../src/session/shared/extensions/bridge-protocol';
 import { SYNC_PORT_CHANNEL, SYNC_PORT_REQUEST, SYNC_PORT_WINDOW_MESSAGE } from '../src/session/shared/extensions/app-runtime-protocol';
 import { hostEventHub, hostMembers } from '../src/session/shared/extensions/host-calls';
+import { escapeIsFree } from '../src/session/shared/escape-is-free';
 
 installProcessMetricsResponder(ipcRenderer, process, 'app');
 
@@ -42,16 +40,21 @@ installProcessMetricsResponder(ipcRenderer, process, 'app');
  */
 
 async function call(method: string, args?: unknown): Promise<unknown> {
-  // A verb that needs the person's gesture (a click, a key) is checked here, in the preload's world, where a page
-  // script can neither fake nor extend it — and before anything is awaited: the activation lapses.
-  if (needsGesture(method, args) && !(navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation?.isActive) {
-    throw gestureRefusal(method);
-  }
+  // Whether the person's input landed in this page (a click, a key): read here, in the preload's world, where a page
+  // script can neither fake nor extend it — and before anything is awaited: the activation lapses. Main judges it with
+  // every other refusal (`callRefusal`), as the phone's host judges what its gate read.
+  const gesture = (navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation?.isActive === true;
   const response = (await ipcRenderer.invoke(EXTENSION_BRIDGE_CHANNEL, {
     method,
     args,
-  })) as ExtensionBridgeResponse;
-  if (response.ok) return response.value;
+    gesture,
+  } satisfies ExtensionBridgeRequest)) as ExtensionBridgeResponse;
+  if (response.ok) {
+    if (messageView && ['setTabTitle', 'setTabBadge'].includes(method)) ipcRenderer.sendToHost('gugu-widget-changed');
+    // 64 The widget's content is drawn: its host shows the page in place of the last picture (extension-view-layer.tsx).
+    if (messageView && method === 'ready') ipcRenderer.sendToHost('gugu-page-ready');
+    return response.value;
+  }
   // Carrying the code out means an extension can tell "the user said no" apart
   // from "that failed" and stop asking, instead of retrying against a wall.
   //
@@ -67,7 +70,30 @@ async function call(method: string, args?: unknown): Promise<unknown> {
  * for the first one (the preload runs before the page).
  */
 const events = hostEventHub();
-ipcRenderer.on(EXTENSION_BRIDGE_EVENT_CHANNEL, (_event: unknown, payload: ExtensionHostEvent) => events.deliver(payload));
+let messageView = false;
+if (PerformanceObserver.supportedEntryTypes.includes('paint')) {
+  const firstPaint = new PerformanceObserver(list => {
+    if (list.getEntries().some(entry => entry.name === 'first-contentful-paint')) {
+      ipcRenderer.sendToHost('gugu-page-painted');
+      firstPaint.disconnect();
+    }
+  });
+  firstPaint.observe({ type: 'paint', buffered: true });
+}
+const widgetInput = (event: Event) => {
+  if (messageView && event.isTrusted) ipcRenderer.sendToHost('gugu-widget-changed');
+};
+window.addEventListener('input', widgetInput, true);
+window.addEventListener('pointerup', widgetInput, true);
+// Esc pressed in this page never reaches the host window. What the page or a field here used is not for the host.
+window.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing && escapeIsFree(event.target)) ipcRenderer.sendToHost('gugu-guest-escape');
+});
+ipcRenderer.on(EXTENSION_BRIDGE_EVENT_CHANNEL, (_event: unknown, payload: ExtensionHostEvent) => {
+  // A message's widget page sits in its list's scroller: a wheel it does not use scrolls the list natively.
+  if (payload.type === 'context') messageView = payload.context.widget !== undefined && !payload.context.modal;
+  events.deliver(payload);
+});
 
 /**
  * The members, from one table (`HOST_CALLS` / `HOST_EVENTS`): who has each is its `BRIDGE_VERBS` row (`only`) — the
@@ -80,9 +106,7 @@ const host = caller === 'background'
   : {
       apiVersion: EXTENSION_API_VERSION,
       ...members,
-      theme: readPageTheme(),
-      /** Only on the page `app_check` runs (摩擦单 F69): the runtime reports its counts here. */
-      ...(process.argv.includes(CHECK_PAGE_ARG) ? { checkPage: { report: (counts: PageCounts): Promise<void> => call('checkCounts', counts) as Promise<void> } } : {}),
+      ...readPageTheme(),
     };
 
 /*
@@ -114,10 +138,10 @@ window.addEventListener('message', (event) => {
  * `<html>` before the first paint. Main always answers; anything else is the wiring broken — loud, like the host's own
  * system languages (preload.ts), never a quiet fall back to the OS's colours (the very flash this is here to stop).
  */
-function readPageTheme(): 'light' | 'dark' {
-  const answer: unknown = ipcRenderer.sendSync(EXTENSION_THEME_CHANNEL);
-  if (answer !== 'light' && answer !== 'dark') throw new Error(`main did not answer ${EXTENSION_THEME_CHANNEL} (got ${String(answer)})`);
-  return answer;
+function readPageTheme(): { theme: 'light' | 'dark'; themeColors?: Record<string, string> } {
+  const answer = ipcRenderer.sendSync(EXTENSION_THEME_CHANNEL) as { theme?: unknown; themeColors?: Record<string, string> } | null;
+  if (answer?.theme !== 'light' && answer?.theme !== 'dark') throw new Error(`main did not answer ${EXTENSION_THEME_CHANNEL} (got ${JSON.stringify(answer)})`);
+  return { theme: answer.theme, ...(answer.themeColors ? { themeColors: answer.themeColors } : {}) };
 }
 
 contextBridge.exposeInMainWorld('__guguHost', host);

@@ -18,7 +18,7 @@ export function edgeEndsTurn(edge: TurnLifecycleEdge): boolean {
   return edge.type === 'stop' || edge.type === 'error'
 }
 
-export interface TurnLifecycleTarget {
+interface TurnLifecycleTarget {
   sessionId: string
   providerId: string
   projectId: string

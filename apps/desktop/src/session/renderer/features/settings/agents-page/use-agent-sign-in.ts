@@ -1,0 +1,106 @@
+import { useCallback, useEffect, useRef } from 'react';
+import { useLibraryHost, type LibraryRemoteDevice } from '@renderer/features/library/library-host';
+import { SUBSCRIPTIONS } from '@renderer/features/settings/subscriptions/subscription-queries';
+import { refreshTag } from '@/lib/replica';
+import { useAgentAuthStatus } from '@renderer/lib/stores/use-agent-auth-status';
+import { forceRefreshHarnessModelCatalog } from '@renderer/lib/stores/use-harness-model-catalog';
+import { harnessModelCredential, refreshAgentReadings } from '@renderer/lib/stores/agent-replicas';
+import { useSurfaceModal } from '@renderer/lib/modal/modal-surface';
+import { agentAccountForm, type AgentPayload } from '@shared/core/agents/agent-payload';
+import { accountRowOf, resolveAccountTarget, type AccountRow } from './agent-account';
+
+/**
+ * 「登录这个智能体」的那一个动作 —— 资源库详情的账号行与设置「订阅」页的「未登录」共用(#2507)。
+ *
+ * owner 2026-11-12:订阅页说「去资源库 → 智能体里登录」,却点不了,新用户根本找不到。
+ * ⇒ 两处点的是同一个函数、打开同一个登录窗口,❌ 订阅页再指路到另一页。
+ * 没有可登录方法的家 `row` 为 null:调用方据此不给入口,❌ 摆一句指向不存在入口的提示(subscriptions.md)。
+ */
+export function useAgentSignIn(
+  agent: AgentPayload,
+  options: {
+    probe?: boolean;
+    /**
+     * 登哪台机器(缺席 = 资源库正在看的那台)。连接面板也从新建任务、会话里打开,那里没有资源库的机器,
+     * 由调用方按会话所在的机器给(null = 本机)。
+     */
+    remote?: Pick<LibraryRemoteDevice, 'deviceId' | 'deviceLabel'> | null;
+  } = {}
+): { row: AccountRow | null; openSignIn: () => void; refreshAuth: () => Promise<void> } {
+  const target = resolveAccountTarget(agent);
+  // #6264 资源库看的是别的机器:读数与登录都在**那台机器上**(同一组动词,rpc 送到那台机器),行还是这一行。
+  const host = useLibraryHost();
+  const remote = options.remote === undefined ? host.remote : options.remote;
+  const machine = remote?.deviceId ?? null;
+  // 没有可登录的方法就不问。
+  const local = useAgentAuthStatus(
+    target ? agent.id : null,
+    { machine, ...(options.probe === false ? { probe: false } : {}) }
+  );
+  const refreshAuth = local.refresh;
+  const showSignIn = useSurfaceModal('agentSignInModal');
+  const row = target ? accountRowOf(target, local.auth) : null;
+  /**
+   * 有 API Key 连接、账号是它 CLI 自己那一份的家(#2507):这一趟登的、读的是「现有 CLI 配置」(`native`)。
+   * 选着一把 key 时主读数是那把 key(恒「已登录」),拿它判会在登录还没走完时就关窗;登录进程的环境由主进程定成原生。
+   */
+  const form = agentAccountForm(agent);
+  const loginConnectionId = form && !form.accounts ? 'native' : undefined;
+
+  /**
+   * 装上 / 卸掉 / 换一份之后重探一次登录态。挂载时那一探若赶在装好之前,读到的是「没这个程序」
+   * 那种判不出(`unknown`),而弹窗一直开着就一直停在那 —— 要关掉重开才会翻(#6335 首测实录)。
+   * 只在安装读数**变了**时探:首次挂载那一探由 `useAgentAuthStatus` 自己发,❌ 不重复。
+   */
+  const installKey = target?.installStatus ?? '';
+  const lastInstall = useRef(installKey);
+  useEffect(() => {
+    if (lastInstall.current === installKey) return;
+    lastInstall.current = installKey;
+    void refreshAuth();
+  }, [installKey, refreshAuth]);
+
+  const openSignIn = useCallback(() => {
+    const method = row?.method;
+    const refresh = () => {
+      void refreshAuth();
+      if (remote) void refreshAgentReadings(machine);
+      refreshTag(SUBSCRIPTIONS, machine, agent.id);
+      // #5605 登录后强制重探那台的目录；本机凭据照旧刷新。
+      void forceRefreshHarnessModelCatalog(agent.id, 'acp', machine);
+      if (!remote) void harnessModelCredential.refresh(undefined, agent.id);
+    };
+    const signIn = {
+      providerId: agent.id,
+      providerName: agent.name,
+      ...(loginConnectionId ? { connectionId: loginConnectionId } : {}),
+      onSuccess: refresh,
+      onClose: refresh,
+    };
+    if (remote) {
+      const cliLogin = method?.kind === 'cli-login' ? method : undefined;
+      showSignIn({
+        ...signIn,
+        step: method ? { methodId: method.id } : null,
+        remote: {
+          deviceId: remote.deviceId,
+          deviceLabel: remote.deviceLabel,
+          headless: !!cliLogin?.headlessArgs,
+          // 只能自己登时,在那台机器终端里要敲的命令:CLI 名取这家的可执行文件名(与那台机器同一个名字)。
+          command: [agent.command?.split(/[\\/]/).filter(Boolean).pop() || agent.id, ...(cliLogin ? cliLogin.args : [])].join(' '),
+        },
+      });
+      return;
+    }
+    showSignIn({
+      ...signIn,
+      step: method
+        ? { methodId: method.id, transport: method.kind === 'acp-authenticate' ? 'acp-authenticate' : 'terminal' }
+        : null,
+    });
+  }, [agent.id, agent.name, agent.command, refreshAuth, row?.method, showSignIn, remote, machine, loginConnectionId]);
+
+  return { row, openSignIn, refreshAuth };
+}
+
+

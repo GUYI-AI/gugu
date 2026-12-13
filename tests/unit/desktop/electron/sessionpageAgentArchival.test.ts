@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -7,9 +7,11 @@ import type { AgentSessionArchivalOperation } from '@gugu/core/cloud/sessionArch
 
 vi.mock('../../../../apps/desktop/electron/sessionpage/emdash-agent-provisioning', () => ({
   OWNER_CACHE_KEY: 'owner', SESSION_CACHE_KEY: 'session', PARKED_SESSION_CACHE_KEY: 'parked',
-  cacheString: () => '',
+  cacheString: (cache: Record<string, unknown> | null | undefined, key: string) => typeof cache?.[key] === 'string' ? cache[key] as string : '',
 }))
-import { SessionpageAgentArchivalSync, type SessionpageArchivalSyncDeps } from '../../../../apps/desktop/electron/sessionpage/sessionpage-agent-archival'
+import { projectArchivalOntoRoster, SessionpageAgentArchivalSync, type SessionpageArchivalSyncDeps } from '../../../../apps/desktop/electron/sessionpage/sessionpage-agent-archival'
+import { agentsFile, listAgents } from '@gugu/core'
+import { dirname } from 'node:path'
 import { SessionpageLocalDeliveryRouter } from '../../../../apps/desktop/electron/sessionpage/session-injection'
 
 let home: string
@@ -35,6 +37,28 @@ const stored = async () => JSON.parse(await readFile(join(home, 'taskpage-agent-
 const restore = () => { local = { ...local, revision: 2, archivedAt: null,
   intervals: local.intervals.map((interval) => ({ ...interval, restoredAt: '2026-10-28T09:01:00Z' })) } }
 
+describe('roster projection of session archival', () => {
+  const row = (id: string, cache: Record<string, unknown>, status = 'idle') => ({ name: id, agent_type: 'claude-code', path: home, gugu_user_id: id, prompt: '', status, cache })
+  const statuses = async () => Object.fromEntries((await listAgents({ GUGU_HOME: home })).map((agent) => [agent.gugu_user_id, agent.status]))
+  it('archives the archived session\'s row, restores it on restore, and leaves rows archived for other reasons', async () => {
+    const env = { GUGU_HOME: home }
+    await mkdir(dirname(agentsFile(env)), { recursive: true })
+    await writeFile(agentsFile(env), JSON.stringify({ agents: [
+      row('archived-task', { session: 's', owner: 'owner' }),
+      row('live-task', { session: 'other', owner: 'owner' }),
+      row('ownerless', { session: 'never' }, 'archived'),
+      row('ownerless-restored', { session: 'r' }, 'archived'),
+    ] }))
+    const never = { sessionId: 'never', archivedAt: null, revision: 0, intervals: [] }
+    const restoredOwnerless = { sessionId: 'r', archivedAt: null, revision: 2, intervals: [] }
+    await projectArchivalOntoRoster([local, never, restoredOwnerless], env)
+    expect(await statuses()).toEqual({ 'archived-task': 'archived', 'live-task': 'idle', ownerless: 'archived', 'ownerless-restored': 'archived' })
+    restore()
+    await projectArchivalOntoRoster([local, never, restoredOwnerless], env)
+    expect(await statuses()).toEqual({ 'archived-task': 'idle', 'live-task': 'idle', ownerless: 'archived', 'ownerless-restored': 'archived' })
+  })
+})
+
 describe('durable background session archival synchronization', () => {
   it('refuses direct delivery and every automatic wake while archived', async () => {
     const wake = vi.fn(async () => {})
@@ -50,10 +74,12 @@ describe('durable background session archival synchronization', () => {
       expect((await stored()).agents.agent.pending).toEqual(operation)
       uncertain.push(structuredClone(operation)); throw new Error('network unavailable')
     })
-    await expect(new SessionpageAgentArchivalSync(deps).flush()).rejects.toThrow('pending')
+    await expect(new SessionpageAgentArchivalSync(deps).flush(local)).rejects.toThrow('pending')
+    expect(vi.mocked(deps.synchronize!).mock.lastCall?.[4]).toEqual({ id: 'interval', edge: 'archived_at' })
     const pending = (await stored()).agents.agent.pending
     deps.synchronize = vi.fn(async (_id, _device, _token, operation) => { sent.push(operation); remoteRevision = operation.revision })
     await new SessionpageAgentArchivalSync(deps).flush()
+    expect(vi.mocked(deps.synchronize!).mock.lastCall?.[4]).toBeUndefined()
     expect(sent).toEqual([pending]); expect(uncertain).toEqual([pending])
     expect((await stored()).agents.agent.pending).toBeUndefined()
     expect(deps.readRevision).toHaveBeenCalledTimes(1)
@@ -85,6 +111,15 @@ describe('durable background session archival synchronization', () => {
     expect((await stored()).agents.agent.archivedAt).toBeNull()
   })
 
+  it.each([true, false])('marks only a live restore in the existing interval payload (%s)', async live => {
+    await new SessionpageAgentArchivalSync(deps).flush()
+    restore()
+    const sync = new SessionpageAgentArchivalSync(deps)
+    await sync.flush(live ? local : undefined)
+    expect(vi.mocked(deps.synchronize!).mock.lastCall?.[4]).toEqual(live ? { id: 'interval', edge: 'restored_at' } : undefined)
+    expect(sync.confirmedRevision('agent', local)).toBe(2)
+  })
+
   it('uploads long offline histories in bounded batches without losing intervals', async () => {
     restore()
     local.intervals = Array.from({ length: 600 }, (_, i) => ({ ...local.intervals[0], id: `interval-${i}` }))
@@ -95,7 +130,7 @@ describe('durable background session archival synchronization', () => {
   })
 
   it('rebases a stale operation without changing or dropping its archive interval', async () => {
-    deps.synchronize = vi.fn(async () => { restore(); remoteRevision = 20; throw Object.assign(new Error('stale'), { code: '40001' }) })
+    deps.synchronize = vi.fn(async () => { restore(); remoteRevision = 20; throw Object.assign(new Error('stale'), { code: 'PT409' }) })
     await expect(new SessionpageAgentArchivalSync(deps).flush()).rejects.toThrow('pending')
     const pending = (await stored()).agents.agent.pending
     expect(pending.revision).toBe(21)

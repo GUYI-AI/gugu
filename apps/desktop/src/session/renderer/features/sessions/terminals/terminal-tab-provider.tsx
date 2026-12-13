@@ -7,32 +7,43 @@ import { registeredTabView } from '@renderer/features/tabs/core/tab-views';
 import type { SessionTabContext } from '@renderer/features/tabs/core/session-tab-context';
 import { GenericTabDragPreview, GenericTabItem } from '@renderer/features/tabs/tab-bar/generic-tab-item';
 import type { PtySession } from '@renderer/lib/pty/pty-session';
+import { terminalRegistry, type TerminalFolder } from '../stores/terminal-registry';
 import { workspaceBackend } from '../workspace-backend/workspace-backend';
 import type { WorkspaceTerminalRecord, WorkspaceTerminals } from '../workspace-backend/workspace-terminal-backend';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
+import { log } from '@renderer/utils/logger';
 
-// 终端页签只有这一种:这台电脑上的是本机 pty,别的机器上的是经 SSH 在会话目录里开的 shell
-// (照 VS Code 远程终端 —— 终端跑在那台机器上,视图是同一个)。按机器不同的那一半在 workspace-terminal-backend。
+// 终端页签只有这一种:终端跑在它所在的那台机器上(本机 pty;别的机器上的经 rpc 路由过去,照 VS Code 远程终端),
+// 视图是同一个。在会话的工作区里,或(对话的页签条里)在群的一个文件夹里 —— 都是 TerminalManagerStore。
 
-export interface TerminalTabState {
+interface TerminalTabState {
   terminalId: string;
+  folder?: TerminalFolder;
   /** 那条连接活不过应用重启(别的机器上的终端):❌ 从快照里复活一格连着空气的终端。 */
   ephemeral?: true;
 }
 
-export interface TerminalTabOpenArgs {
+interface TerminalTabOpenArgs {
   terminalId: string;
+  folder?: TerminalFolder;
+}
+
+function terminalsOf(state: TerminalTabState, ctx: TabViewContext): WorkspaceTerminals | null {
+  if (state.folder) return terminalRegistry.folder(state.folder);
+  const sessionCtx = ctx as SessionTabContext;
+  return workspaceBackend(sessionCtx.projectId).terminal.terminals(sessionCtx);
 }
 
 export interface TerminalTabResourceView extends TabResource {
   readonly terminalId: string;
   readonly terminal: WorkspaceTerminalRecord | undefined;
   readonly session: PtySession | null;
+  readonly isLoaded: boolean;
   /** 开不出来时的那一句(别的机器上的终端);其余 = null。 */
   readonly failure: string | null;
   retry(): void;
-  /** 那头 exit 了:别的机器上的这条就此断开,页签随之关掉(本机的终端由抽屉管,这里不动)。 */
-  exited(): void;
+  /** 那头 exit 了:正常退出(人敲了 exit)= 结束,连同记录带走页签;异常退出由宿主重启。 */
+  exited(info: { exitCode: number | undefined; signal?: number }): void;
 }
 
 class TerminalTabResource implements TerminalTabResourceView {
@@ -71,6 +82,10 @@ class TerminalTabResource implements TerminalTabResourceView {
     return this.terminalManager.sessions.get(this.terminalId) ?? null;
   }
 
+  get isLoaded(): boolean {
+    return this.terminalManager.isLoaded;
+  }
+
   get failure(): string | null {
     return this.terminalManager.failure?.(this.terminalId) ?? null;
   }
@@ -79,8 +94,8 @@ class TerminalTabResource implements TerminalTabResourceView {
     this.terminalManager.retry?.(this.terminalId);
   }
 
-  exited(): void {
-    this.terminalManager.closeTerminal?.(this.terminalId);
+  exited({ exitCode, signal }: { exitCode: number | undefined; signal?: number }): void {
+    if (exitCode === 0 && signal === undefined) void this.terminalManager.deleteTerminal?.(this.terminalId).catch((error: unknown) => log.error('Failed to end the exited terminal', { terminalId: this.terminalId, error }));
   }
 
   dispose(): void {
@@ -88,7 +103,6 @@ class TerminalTabResource implements TerminalTabResourceView {
     this.isDisposed = true;
     this.disposeStaleReaction();
     this.session?.dispose();
-    this.terminalManager.closeTerminal?.(this.terminalId);
   }
 
   onActivateIntent(): void {
@@ -107,6 +121,8 @@ class MissingTerminalTabResource implements TerminalTabResourceView {
   get session() {
     return null;
   }
+
+  readonly isLoaded = true;
 
   readonly failure = null;
 
@@ -155,11 +171,15 @@ export const terminalTabProvider: TabProvider<
   TerminalTabOpenArgs
 > = createTabProvider({
   kind: 'terminal',
-  mount: 'single',
+
   resourceKey: (state: TerminalTabState) => state.terminalId,
+  // Every open is a new terminal: where it shows is remembered for the kind, not for one id that will never open again.
+  placementKey: () => 'terminal',
+  reopenable: false,
   isPersistent: (state: TerminalTabState) => !state.ephemeral,
 
   onBeforeOpen(args: TerminalTabOpenArgs, ctx: TabViewContext): TerminalTabState | null {
+    if (args.folder) return { terminalId: args.terminalId, folder: args.folder };
     const sessionCtx = ctx as SessionTabContext;
     const backend = workspaceBackend(sessionCtx.projectId).terminal;
     if (!backend.terminals(sessionCtx)) return null;
@@ -171,8 +191,7 @@ export const terminalTabProvider: TabProvider<
     handle: TabHandle,
     ctx: TabViewContext
   ): TerminalTabResourceView {
-    const sessionCtx = ctx as SessionTabContext;
-    const terminalManager = workspaceBackend(sessionCtx.projectId).terminal.terminals(sessionCtx);
+    const terminalManager = terminalsOf(entry.state, ctx);
     if (!terminalManager) {
       setTimeout(() => void handle.close({ force: true }), 0);
       return new MissingTerminalTabResource(entry.state.terminalId);
@@ -182,6 +201,14 @@ export const terminalTabProvider: TabProvider<
 
   dispose(_entry: TabEntry<TerminalTabState>, resource: TerminalTabResourceView): void {
     resource.dispose();
+  },
+
+  // Closed = the shell ends with it. Nothing else can reach a terminal without a tab; disposing a view (a restart) keeps it.
+  closed(_tabId, ctx, states) {
+    for (const state of states) {
+      const { terminalId } = state;
+      void terminalsOf(state, ctx)?.deleteTerminal?.(terminalId).catch((error: unknown) => log.error('Failed to end the closed terminal', { terminalId, error }));
+    }
   },
 
   TabBarItem: TerminalTabBarItem,

@@ -1,14 +1,15 @@
 import {
   classifyProviderPermissionMode,
+  permissionModeSupportsBillingRoute,
   GUGU_PERMISSION_MODES,
   type GuguPermissionMode,
-  isDestructivePermissionMode,
   type ProviderPermissionModeMap,
 } from '@gugu/session-core/acp/client';
 import type { LiveSettingCapability } from '@gugu/session-core/agents/plugins';
 import type { ComposerPermissionModeOption } from '@gugu/session-ui/react/components';
 import type { SessionMessageLookupKey } from '@renderer/localization/messages';
-import type { SessionMessageValues } from '@renderer/localization/locale-store';
+import { isSessionMessageKey, type SessionMessageValues } from '@renderer/localization/locale-store';
+import { liveSettingOptions } from '../session-config/live-setting-options';
 
 type Translate = (key: SessionMessageLookupKey, values?: SessionMessageValues) => string;
 
@@ -23,31 +24,14 @@ export function sessionPermissionModeOptions(
   options: Options | null,
   liveSetting?: Pick<LiveSettingCapability, 'channel'> | null,
   sessionModes?: 'permission' | 'none',
+  billing?: { route: 'own' | 'platform' | 'unknown'; modeMap?: ProviderPermissionModeMap },
 ): Options | null {
   if (sessionModes === 'none') return null;
-  if (liveSetting?.channel === 'unsupported') return null;
-  return options;
-}
-
-/**
- * #7342 停下了(没有活会话、也不在起):引擎报的那份原生档位清单跟着进程没了,用 provider 声明的
- * 映射表把四档摆回来(id 仍是原生 id,`localizePermissionModeOptions` 照常收成四档、改名),
- * 选中记录里那一档。危险档的判法与活会话那份逐字相同(`isDestructivePermissionMode`)。
- * 没有映射表、或记录那一档这家没有原生 id = 说不出,❌ 猜:不摆(同「没声明表就一个字都不动」)。
- */
-export function detachedPermissionModeOptions(
-  tier: GuguPermissionMode | null,
-  modeMap: ProviderPermissionModeMap | undefined
-): { options: Options; selected: string } | null {
-  if (!tier || !modeMap) return null;
-  const selected = modeMap[tier]?.id;
-  if (!selected) return null;
-  const options: Options = {};
-  for (const rung of GUGU_PERMISSION_MODES) {
-    const id = modeMap[rung]?.id;
-    if (id) options[id] = { name: id, destructive: isDestructivePermissionMode(id) };
-  }
-  return { options, selected };
+  const available = liveSettingOptions(options, liveSetting);
+  if (!available || !billing) return available;
+  return Object.fromEntries(Object.entries(available).filter(([id]) => permissionModeSupportsBillingRoute(
+    classifyProviderPermissionMode(id, billing.modeMap), billing.modeMap, billing.route,
+  )));
 }
 
 /** 该档在这个 agent 上真正能用的那个原生 id —— 声明的 id 优先,其次别名,都没上报就没有。 */
@@ -76,40 +60,69 @@ function reportedIdFor(
  * 所以:**声明了映射表就只摆它声明过的那几档**(id 仍是原生 id,发下去照样认);
  * **没声明表就一个字都不动** —— 猜着改一半正是混杂的来源。
  *
- * ⚠️ 收敛的代价:同归一档的其余原生档(claude 的 `auto` / `dontAsk`)不再单列。
+ * Native dontAsk remains a read-only alias. Eligible auto is a separate AI-review row, filtered by the host first.
  */
+/** 咕咕四档的显示名(下拉、确认框共用这一份)。 */
+export const PERMISSION_TIER_LABEL_KEYS = {
+  plan: 'sessionSettings.permissionPlan',
+  'read-only': 'sessionSettings.permissionReadOnly',
+  edit: 'sessionSettings.permissionEdit',
+  'ai-review': 'sessionSettings.permissionAiReview',
+  'full-access': 'sessionSettings.permissionFullAccess',
+  own: 'sessionSettings.permissionOwn',
+} as const satisfies Record<GuguPermissionMode, SessionMessageLookupKey>;
+
 export function localizePermissionModeOptions(
   options: Options | null,
   translate: Translate,
-  modeMap?: ProviderPermissionModeMap
+  agentName: string,
+  modeMap?: ProviderPermissionModeMap,
+  nameForTier?: (tier: GuguPermissionMode) => string
 ): Options | null {
   if (!options) return null;
-  if (!modeMap) return options;
+  // The host names its own reasons and labels by message key; a harness's own mode names pass through as they are.
+  const shown = <T extends string | undefined>(text: T) => (text && isSessionMessageKey(text) ? translate(text) : text);
+  if (!modeMap) return Object.fromEntries(Object.entries(options).map(([id, option]) => [id, { ...option,
+    name: shown(option.name),
+    description: shown(option.description),
+  }]));
 
   const labels: Record<GuguPermissionMode, { name: string; description: string }> = {
     plan: {
-      name: translate('taskConfig.permissionPlan'),
-      description: translate('taskConfig.permissionPlanHint'),
+      name: translate(PERMISSION_TIER_LABEL_KEYS.plan),
+      description: translate('sessionSettings.permissionPlanHint'),
     },
     'read-only': {
-      name: translate('taskConfig.permissionReadOnly'),
-      description: translate('taskConfig.permissionReadOnlyHint'),
+      name: translate(PERMISSION_TIER_LABEL_KEYS['read-only']),
+      description: translate('sessionSettings.permissionReadOnlyHint', { agent: agentName }),
     },
     edit: {
-      name: translate('taskConfig.permissionEdit'),
-      description: translate('taskConfig.permissionEditHint'),
+      name: translate(PERMISSION_TIER_LABEL_KEYS.edit),
+      description: translate('sessionSettings.permissionEditHint'),
+    },
+    'ai-review': {
+      name: translate('sessionSettings.permissionAiReview'),
+      description: translate('sessionSettings.permissionAiReviewHint'),
     },
     'full-access': {
-      name: translate('taskConfig.permissionFullAccess'),
-      description: translate('taskConfig.permissionFullAccessHint'),
+      name: translate(PERMISSION_TIER_LABEL_KEYS['full-access']),
+      description: translate('sessionSettings.permissionFullAccessHint'),
+    },
+    own: {
+      name: translate(PERMISSION_TIER_LABEL_KEYS.own, { agent: agentName }),
+      description: translate('sessionSettings.permissionOwnHint', { agent: agentName }),
     },
   };
 
   const collapsed: Options = {};
   for (const rung of GUGU_PERMISSION_MODES) {
+    // 规划由 `/plan` 进出(照 Orca),不在档位下拉里。
+    if (rung === 'plan' && modeMap['read-only']) continue;
     const id = reportedIdFor(rung, options, modeMap);
     if (!id) continue;
-    collapsed[id] = { ...options[id], ...labels[rung] };
+    const reason = options[id].disabled ? options[id].description : undefined;
+    const description = shown(reason) ?? labels[rung].description;
+    collapsed[id] = { ...options[id], ...labels[rung], description, destructive: rung === 'full-access', name: nameForTier?.(rung) ?? labels[rung].name };
   }
 
   // 表声明的档一个都没上报 = 这张表对不上这个 agent。别摆一个空下拉,原样交出去。

@@ -27,6 +27,8 @@ it.each(['en-US', 'zh-CN'] as const)('a hidden empty group composer shows its re
   await page.viewport(390, 844)
   host = document.body.appendChild(document.createElement('div'))
   host.style.cssText = 'display:none;width:370px'
+  // A phone draws every composer inside its shell.
+  host.setAttribute('data-phone-shell', '')
   root = createRoot(host)
   const render = (hidden: boolean) => root!.render(
     <LocalizationProvider>
@@ -47,17 +49,12 @@ it.each(['en-US', 'zh-CN'] as const)('a hidden empty group composer shows its re
   expect(editor.getAttribute('data-placeholder')).toBe(i18n.t('composer.mobilePlaceholder', { ns: 'messaging' }))
   expect(editor.innerText.trim()).toBe('')
   expect(scroller.scrollHeight).toBeLessThanOrEqual(scroller.clientHeight)
-  const card = host.querySelector<HTMLElement>('[data-slot="composer-bar"]')!
-  const attach = host.querySelector<HTMLElement>('[data-slot="composer-actions-start"] button')!
-  const send = host.querySelector<HTMLElement>('[data-slot="composer-actions-end"] button')!
-  expect(card.getBoundingClientRect().height).toBeLessThanOrEqual(60)
-  for (const control of [attach, send]) {
-    expect(control.getBoundingClientRect().width).toBeGreaterThanOrEqual(44)
-    expect(control.getBoundingClientRect().height).toBeGreaterThanOrEqual(44)
-  }
-  expect(attach.getBoundingClientRect().top).toBe(send.getBoundingClientRect().top)
-  expect(attach.getBoundingClientRect().right).toBeLessThanOrEqual(editor.getBoundingClientRect().left)
-  expect(editor.getBoundingClientRect().right).toBeLessThanOrEqual(send.getBoundingClientRect().left)
+  // The group's phone composer: one input line, then the 44px keys in the row under it.
+  const keys = [...host.querySelectorAll<HTMLElement>('[data-slot="composer-phone-chat-tools"] [data-phone-attachment], [data-slot="composer-phone-chat-tools"] [data-testid="chat-composer-expressions"]')].map(key => key.getBoundingClientRect())
+  expect(scroller.getBoundingClientRect().height).toBeLessThanOrEqual(60)
+  expect(keys.map(key => [Math.round(key.width), Math.round(key.height)])).toEqual([[44, 44], [44, 44]])
+  expect(Math.min(...keys.map(key => key.top))).toBeGreaterThanOrEqual(scroller.getBoundingClientRect().bottom)
+  expect(editor.getBoundingClientRect().right).toBeLessThanOrEqual(scroller.getBoundingClientRect().right)
 
   const input = page.getByTestId('chat-composer')
   await input.fill('First line\nSecond line\nThird line')
@@ -74,7 +71,8 @@ it.each(['en-US', 'zh-CN'] as const)('a hidden empty group composer shows its re
 
   await input.fill(Array.from({ length: 20 }, (_, index) => `Line ${index}`).join('\n'))
   await until('long text reaches the shared height cap', () => scroller.scrollHeight > scroller.clientHeight)
-  expect(scroller.clientHeight).toBe(Number.parseFloat(getComputedStyle(scroller).maxHeight))
+  // The cap is the border box: the phone capsule's text inset is a border, not padding.
+  expect(scroller.offsetHeight).toBe(Number.parseFloat(getComputedStyle(scroller).maxHeight))
 
   // fill('') selects a DOM range and sends Delete in separate commands; the editor can restore its old caret between them.
   // Select through the editor keymap so the deletion sees an AllSelection in both the model and DOM.
@@ -86,7 +84,8 @@ it.each(['en-US', 'zh-CN'] as const)('a hidden empty group composer shows its re
   expect(host.querySelector('[contenteditable]')).toBe(editor)
 
   await page.viewport(1280, 900)
-  await until('wide web uses the desktop composer', () => !host!.querySelector('[data-mobile-group]'))
+  await until('wide web uses the desktop composer', () => !host!.querySelector('[data-phone-capsule]'))
   expect(editor.getAttribute('data-placeholder')).toBe(i18n.t('composer.placeholder', { ns: 'messaging' }))
+  const send = host.querySelector<HTMLElement>('[data-slot="composer-actions-end"] button')!
   expect(send.getBoundingClientRect().top).toBeGreaterThanOrEqual(scroller.getBoundingClientRect().bottom)
 })

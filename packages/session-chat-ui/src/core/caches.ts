@@ -31,14 +31,15 @@ import { clearMathMeasure } from '@session-chat/components/rows/markdown/math/la
 import type { SessionPatch } from '@gugu/session-core/acp';
 import { parsePatchRows } from '@session-chat/components/rows/tools/diff/diff-lines';
 import type { DiffRow } from '@session-chat/components/rows/tools/diff/diff-lines';
-import { createMermaidRenderId, renderMermaidDiagram, type MermaidTheme } from '@session-chat/core/mermaid/render';
+import { renderMermaidDiagram } from '@session-chat/core/mermaid/render';
+import { createSignal } from 'solid-js';
 import {
   createDefaultHighlighter,
   type ChatHighlighter,
   type HighlightResult,
 } from './highlight/highlighter';
-import type { CommandProvider } from './markdown/command-provider';
 import type { Block } from './markdown/document';
+import type { FileLinkReadings } from './markdown/to-html';
 import type { MentionProvider } from './markdown/mention-provider';
 import { parseMarkdownToBlocks } from './markdown/parse';
 
@@ -157,16 +158,16 @@ export type SharedCaches = {
   /** Compute a line-level diff with bounded LRU caching (100 entries). */
   computeDiff(patch: SessionPatch): DiffRow[];
   /**
-   * Render a Mermaid diagram source to an SVG string in one theme.
-   * Resolves null when mermaid rejects the source, or when `signal` aborted it first.
-   * Caches result per theme in a bounded LRU (100 entries).
+   * Render a Mermaid diagram source to an SVG string (one for every theme).
+   * Resolves null when pele rejects the source, or when `signal` aborted it first.
+   * Caches result in a bounded LRU (100 entries).
    */
-  renderMermaid(source: string, theme: MermaidTheme, signal?: AbortSignal): Promise<string | null>;
+  renderMermaid(source: string, signal?: AbortSignal): Promise<string | null>;
   /**
    * Cache-only Mermaid SVG lookup; never triggers rendering.
    * Use for the synchronous fast-path on scroll-back re-mounts.
    */
-  peekMermaid(source: string, theme: MermaidTheme): string | null;
+  peekMermaid(source: string): string | null;
   /**
    * Flush pretext's internal global caches.
    * Call after fonts load (glyph metrics change with the loaded font).
@@ -174,6 +175,12 @@ export type SharedCaches = {
    * (measureEpoch|width|collapsed) already handles width invalidation.
    */
   clearTextMeasure(): void;
+  /**
+   * The height an ```html-render page last reported, by source; undefined before it has run once. A reactive read:
+   * a row measuring the page re-measures when its page reports (bounded LRU, 200 entries).
+   */
+  htmlRenderHeight(source: string, width: number): number | undefined;
+  setHtmlRenderHeight(source: string, width: number, height: number): void;
 };
 
 // ── ParseCaches ───────────────────────────────────────────────────────────────
@@ -208,16 +215,7 @@ export type ParseCaches = {
    *     context.
    */
   parseBlocksStreaming(id: string, markdown: string): Block[];
-  /**
-   * Returns the number of blocks currently in the stable settled prefix for a
-   * streaming message. Blocks with index `< settledBlockCount(id)` have crossed
-   * a safe parse boundary and will not be re-parsed. Returns 0 when no record
-   * exists (not streaming / not yet parsed).
-   */
-  settledBlockCount(id: string): number;
-  /** Drop the cached blocks for one message (call after text is frozen). */
-  evictBlocks(id: string): void;
-  /** Drop all parse caches. Call when the ChatState disposes. */
+  /** Drop all parse caches. Call when the ChatState disposes or its transcript is released. */
   clearAll(): void;
 };
 
@@ -232,6 +230,9 @@ export type ChatCaches = SharedCaches & ParseCaches;
 const HIGHLIGHT_CACHE_MAX = 200;
 const DIFF_CACHE_MAX = 100;
 const MERMAID_CACHE_MAX = 100;
+const HTML_RENDER_HEIGHTS_MAX = 200;
+// Messages whose parsed blocks are kept: far more than a screen shows, far fewer than a long chat holds.
+const BLOCK_CACHE_MAX = 500;
 
 // ── createSharedCaches ────────────────────────────────────────────────────────
 //
@@ -247,8 +248,12 @@ export function createSharedCaches(highlighter?: ChatHighlighter): SharedCaches 
   // Patch-row LRU — keyed by the complete canonical block, including scope and metadata.
   const diffCache = new Map<string, DiffRow[]>();
 
-  // Mermaid SVG LRU — keyed by `${theme}\x00${source}`.
+  // Mermaid SVG LRU — keyed by source.
   const mermaidCache = new Map<string, string>();
+
+  // A page wraps at the reader's width. Its measurements are reusable only at that width.
+  const htmlRenderHeights = new Map<string, number>();
+  const [htmlRenderReports, setHtmlRenderReports] = createSignal(0);
 
   function highlight(code: string, lang: string | undefined): HighlightResult | null {
     const key = `${lang ?? ''}\x00${code}`;
@@ -293,21 +298,20 @@ export function createSharedCaches(highlighter?: ChatHighlighter): SharedCaches 
       return result;
     },
 
-    async renderMermaid(source, theme, signal) {
-      const key = `${theme}\x00${source}`;
-      const hit = lruGet(mermaidCache, key);
+    async renderMermaid(source, signal) {
+      const hit = lruGet(mermaidCache, source);
       if (hit !== undefined) return hit;
       try {
-        const svg = await renderMermaidDiagram({ id: createMermaidRenderId(), chart: source, theme, signal });
-        lruSet(mermaidCache, key, svg, MERMAID_CACHE_MAX);
+        const svg = await renderMermaidDiagram(source, signal);
+        lruSet(mermaidCache, source, svg, MERMAID_CACHE_MAX);
         return svg;
       } catch {
         return null;
       }
     },
 
-    peekMermaid(source, theme) {
-      return mermaidCache.get(`${theme}\x00${source}`) ?? null;
+    peekMermaid(source) {
+      return mermaidCache.get(source) ?? null;
     },
 
     clearTextMeasure() {
@@ -322,6 +326,18 @@ export function createSharedCaches(highlighter?: ChatHighlighter): SharedCaches 
       // faces are among the ones that arrive late.
       clearMathMeasure();
     },
+
+    htmlRenderHeight(source, width) {
+      htmlRenderReports();
+      return htmlRenderHeights.get(`${Math.round(width)}\x00${source}`);
+    },
+
+    setHtmlRenderHeight(source, width, height) {
+      const key = `${width}\x00${source}`;
+      if (htmlRenderHeights.get(key) === height) return;
+      lruSet(htmlRenderHeights, key, height, HTML_RENDER_HEIGHTS_MAX);
+      setHtmlRenderReports((n) => n + 1);
+    },
   };
 }
 
@@ -331,13 +347,25 @@ export function createSharedCaches(highlighter?: ChatHighlighter): SharedCaches 
 // Keeping Block object identities stable across streaming updates is what lets
 // WeakMap measurement caches hit without full re-measurement.
 
+/** What the host read of the files a parse's pills link (`HtmlBlock.fileLinks`), as one key. */
+function readingsKey(blocks: readonly Block[], files: FileLinkReadings | undefined): string {
+  const links = blocks.flatMap((block) => block.kind === 'html' ? block.fileLinks ?? [] : []);
+  if (!files || !links.length) return '';
+  return [files.unreadable, ...links.map((href) => {
+    const read = files.readings.get(href);
+    return read ? `${read.name ?? ''}\u0000${read.reason ?? ''}` : '';
+  })].join('\u0001');
+}
+
 export function createParseCaches(
   mentionProvider?: MentionProvider,
-  commandProvider?: CommandProvider,
-  uri?: string
+  uri?: string,
+  /** What the host read of the chat files messages link (`ChatSessionState.setFileReading`); read reactively. */
+  fileLinks?: () => FileLinkReadings
 ): ParseCaches {
-  // Block parse cache — keyed by messageId.
-  const blockCache = new Map<string, { text: string; blocks: Block[] }>();
+  // Block parse cache — keyed by messageId and the readings of the files its text links, the most recently read last;
+  // the oldest go past BLOCK_CACHE_MAX.
+  const blockCache = new Map<string, { text: string; files: string; blocks: Block[] }>();
 
   // Streaming parse records — keyed by messageId. Cleared when the non-streaming
   // parseBlocks path is taken (i.e. on turn freeze).
@@ -349,10 +377,16 @@ export function createParseCaches(
     parseBlocks(id, markdown) {
       // Clear any streaming record — this path is taken after turn freeze.
       streamCache.delete(id);
+      // A text linking chat files is built with what the host read of them: a new reading of one of them builds it again.
+      const files = markdown.includes('gugu-file://') ? fileLinks?.() : undefined;
       const hit = blockCache.get(id);
-      if (hit && hit.text === markdown) return hit.blocks;
-      const blocks = parseMarkdownToBlocks(id, markdown, mentionProvider, commandProvider, 0, uri);
-      blockCache.set(id, { text: markdown, blocks });
+      blockCache.delete(id);
+      if (hit && hit.text === markdown && hit.files === readingsKey(hit.blocks, files)) {
+        blockCache.set(id, hit);
+        return hit.blocks;
+      }
+      const blocks = parseMarkdownToBlocks(id, markdown, mentionProvider, 0, uri, files);
+      lruSet(blockCache, id, { text: markdown, files: readingsKey(blocks, files), blocks }, BLOCK_CACHE_MAX);
       return blocks;
     },
 
@@ -382,7 +416,6 @@ export function createParseCaches(
           id,
           settledChunk,
           mentionProvider,
-          commandProvider,
           rec.counter,
           uri
         );
@@ -400,7 +433,6 @@ export function createParseCaches(
             id,
             growingChunk,
             mentionProvider,
-            commandProvider,
             rec.counter,
             uri
           )
@@ -414,15 +446,6 @@ export function createParseCaches(
         : parsedGrowingBlocks;
 
       return growingBlocks.length > 0 ? [...rec.stableBlocks, ...growingBlocks] : rec.stableBlocks;
-    },
-
-    settledBlockCount(id) {
-      return streamCache.get(id)?.counter ?? 0;
-    },
-
-    evictBlocks(id) {
-      blockCache.delete(id);
-      streamCache.delete(id);
     },
 
     clearAll() {
@@ -441,11 +464,10 @@ export function createParseCaches(
 
 export function createChatCaches(
   highlighter?: ChatHighlighter,
-  mentionProvider?: MentionProvider,
-  commandProvider?: CommandProvider
+  mentionProvider?: MentionProvider
 ): ChatCaches {
   const shared = createSharedCaches(highlighter);
-  const parse = createParseCaches(mentionProvider, commandProvider);
+  const parse = createParseCaches(mentionProvider);
   return { ...shared, ...parse };
 }
 

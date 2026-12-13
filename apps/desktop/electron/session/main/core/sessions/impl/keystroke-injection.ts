@@ -6,18 +6,9 @@ import { log } from '../../../lib/logger';
 import type { Session } from '../../../../../../src/session/shared/core/sessions/sessions';
 import {
   buildPromptInjectionPayload,
-  buildSessionpageProjectContextBlock,
+  buildSessionpageChatContextBlock,
 } from '../../../../../../src/session/shared/prompt-injection';
-import { localAgentForSession } from '@main/core/sessionpage/sessionpage-session-agent';
-
-// Keep the session-main boundary independent from the provisioning implementation. These cache keys are
-// the persisted roster contract written by session-page provisioning.
-const PROJECT_CACHE_KEY = 'emdash_project_id';
-const GROUP_CACHE_KEY = 'sessionpage_group_chat_id';
-function cacheString(cache: Record<string, unknown> | null | undefined, key: string): string {
-  const value = cache?.[key];
-  return typeof value === 'string' ? value.trim() : '';
-}
+import { birthChatSeat, localAgentForSession } from '@main/core/sessionpage/sessionpage-session-agent';
 
 function multilineEncodingFor(session: Session): 'bracketed-paste' | 'plain' {
   return resolveSessionpageSessionIntegration(session.providerId, 'tui').promptInput?.multiline
@@ -31,7 +22,7 @@ const MAX_WAIT_MS = 15_000;
 const readyPtys = new WeakSet<Pty>();
 
 /**
- * 这条 PTY 的**启动门**:门开之前,写进它的一切消息(首句、outbox 里排着的、用户刚发的)都先等着。
+ * 这条 PTY 的**启动门**:门开之前,写进它的一切消息(首句、排队的消息、用户刚发的)都先等着。
  *
  * 用于「进程起来了、但它要用的东西还没就绪」的家:Antigravity `agy` 在 gugu MCP 送出 `tools/list` 之前
  * 收到的那一轮,模型请求里没有咕咕的工具(2026-09-24 实测)。门由宿主给(sessionpage override 的
@@ -121,20 +112,19 @@ function noLocalMessageEncodingError(
   );
 }
 
-function injectWhenReady(args: {
-  pty: Pty;
-  session: Session;
-  text: string;
-  messageId?: string;
-}): Promise<'accepted' | 'not-ready'> {
-  if (!args.text.trim()) return Promise.resolve('accepted');
+type DeliveryPlan = {
+  keystroke: boolean;
+  submitSequence: string;
+  submitDelayMs: number | undefined;
+  payload: string;
+};
 
-  const plugin = getPlugin(args.session.providerId);
+/** The one delivery plan both inject paths use: the error for a provider that cannot take bytes, else how to write. */
+function deliveryPlan(session: Session, text: string): { error: Error } | DeliveryPlan {
+  const plugin = getPlugin(session.providerId);
   const promptDelivery = plugin.capabilities.prompt;
   if (promptDelivery.kind === 'none') {
-    return Promise.reject(
-      noLocalMessageEncodingError(args.session.providerId, promptDelivery),
-    );
+    return { error: noLocalMessageEncodingError(session.providerId, promptDelivery) };
   }
 
   const submitSequence = promptDelivery.kind === 'keystroke'
@@ -145,10 +135,43 @@ function injectWhenReady(args: {
     : undefined;
 
   const payload = buildPromptInjectionPayload({
-    providerId: args.session.providerId,
-    text: args.text,
-    multilineEncoding: multilineEncodingFor(args.session),
+    text,
+    multilineEncoding: multilineEncodingFor(session),
   });
+  return { keystroke: promptDelivery.kind === 'keystroke', submitSequence, submitDelayMs, payload };
+}
+
+/** After the keystrokes: ask `beforeAdmission` again, then submit, after `submitDelayMs` when one is declared. */
+function submitAfterKeystrokes(
+  args: { pty: Pty; beforeAdmission?: () => void },
+  plan: DeliveryPlan,
+  resolve: (status: 'accepted') => void,
+  reject: (error: unknown) => void,
+): void {
+  const submit = () => {
+    try {
+      args.beforeAdmission?.();
+      args.pty.write(plan.submitSequence);
+      resolve('accepted');
+    } catch (error) {
+      reject(error);
+    }
+  };
+  if (plan.submitDelayMs && plan.submitDelayMs > 0) setTimeout(submit, plan.submitDelayMs);
+  else submit();
+}
+
+function injectWhenReady(args: {
+  pty: Pty;
+  session: Session;
+  text: string;
+  messageId?: string;
+  beforeAdmission?: () => void;
+}): Promise<'accepted' | 'not-ready'> {
+  if (!args.text.trim()) return Promise.resolve('accepted');
+
+  const plan = deliveryPlan(args.session, args.text);
+  if ('error' in plan) return Promise.reject(plan.error);
 
   return new Promise<'accepted' | 'not-ready'>((resolve, reject) => {
     let injected = false;
@@ -161,21 +184,13 @@ function injectWhenReady(args: {
       if (quietTimer) clearTimeout(quietTimer);
       clearTimeout(maxWaitTimer);
       try {
-        if (promptDelivery.kind === 'keystroke') {
-          writeKeystrokes(args.pty, payload);
-          const submit = () => {
-            try {
-              args.pty.write(submitSequence);
-              resolve('accepted');
-            } catch (error) {
-              reject(error);
-            }
-          };
-          if (submitDelayMs && submitDelayMs > 0) setTimeout(submit, submitDelayMs);
-          else submit();
+        args.beforeAdmission?.();
+        if (plan.keystroke) {
+          writeKeystrokes(args.pty, plan.payload);
+          submitAfterKeystrokes(args, plan, resolve, reject);
           return;
         }
-        args.pty.write(`${payload}${submitSequence}`);
+        args.pty.write(`${plan.payload}${plan.submitSequence}`);
         resolve('accepted');
       } catch (error) {
         log.warn('SessionProvider: failed to inject ordinary message', {
@@ -231,44 +246,20 @@ function injectImmediately(args: {
   session: Session;
   text: string;
   messageId: string;
+  beforeAdmission?: () => void;
 }): Promise<'accepted'> {
-  const plugin = getPlugin(args.session.providerId);
-  const promptDelivery = plugin.capabilities.prompt;
-  if (promptDelivery.kind === 'none') {
-    return Promise.reject(
-      noLocalMessageEncodingError(args.session.providerId, promptDelivery),
-    );
-  }
-
-  const submitSequence = promptDelivery.kind === 'keystroke'
-    ? (promptDelivery.submitSequence ?? '\r')
-    : '\r';
-  const submitDelayMs = promptDelivery.kind === 'keystroke'
-    ? promptDelivery.submitDelayMs
-    : undefined;
-  const payload = buildPromptInjectionPayload({
-    providerId: args.session.providerId,
-    text: args.text,
-    multilineEncoding: multilineEncodingFor(args.session),
-  });
+  const plan = deliveryPlan(args.session, args.text);
+  if ('error' in plan) return Promise.reject(plan.error);
 
   try {
-    if (promptDelivery.kind === 'keystroke') {
-      writeKeystrokes(args.pty, payload);
+    args.beforeAdmission?.();
+    if (plan.keystroke) {
+      writeKeystrokes(args.pty, plan.payload);
       return new Promise<'accepted'>((resolve, reject) => {
-        const submit = () => {
-          try {
-            args.pty.write(submitSequence);
-            resolve('accepted');
-          } catch (error) {
-            reject(error);
-          }
-        };
-        if (submitDelayMs && submitDelayMs > 0) setTimeout(submit, submitDelayMs);
-        else submit();
+        submitAfterKeystrokes(args, plan, resolve, reject);
       });
     }
-    args.pty.write(`${payload}${submitSequence}`);
+    args.pty.write(`${plan.payload}${plan.submitSequence}`);
     return Promise.resolve('accepted');
   } catch (error) {
     log.warn('SessionProvider: failed to inject ordinary message', {
@@ -285,6 +276,7 @@ export function injectSessionMessageWhenReady(args: {
   pty: Pty;
   session: Session;
   message: { id: string; text: string };
+  beforeAdmission?: () => void;
 }): Promise<{ status: 'not-ready' } | { status: 'accepted'; messageId: string }> {
   return afterStartupGate(
     args.pty,
@@ -297,6 +289,7 @@ function injectSessionMessagePastGate(args: {
   pty: Pty;
   session: Session;
   message: { id: string; text: string };
+  beforeAdmission?: () => void;
 }): Promise<{ status: 'not-ready' } | { status: 'accepted'; messageId: string }> {
   if (hasSettledPastStartup(args.pty)) {
     return injectImmediately({
@@ -304,6 +297,7 @@ function injectSessionMessagePastGate(args: {
       session: args.session,
       text: args.message.text,
       messageId: args.message.id,
+      beforeAdmission: args.beforeAdmission,
     }).then(() => ({ status: 'accepted', messageId: args.message.id }));
   }
   return injectWhenReady({
@@ -311,6 +305,7 @@ function injectSessionMessagePastGate(args: {
     session: args.session,
     text: args.message.text,
     messageId: args.message.id,
+    beforeAdmission: args.beforeAdmission,
   }).then((status) => {
     if (status !== 'accepted') return { status };
     readyPtys.add(args.pty);
@@ -322,7 +317,6 @@ export function injectSystemBootstrapWhenReady(args: {
   pty: Pty;
   session: Session;
   text: string;
-  projectPath?: string;
 }): Promise<void> {
   return afterStartupGate(args.pty, () => injectSystemBootstrapPastGate(args), () => undefined);
 }
@@ -331,28 +325,18 @@ function injectSystemBootstrapPastGate(args: {
   pty: Pty;
   session: Session;
   text: string;
-  projectPath?: string;
 }): Promise<void> {
-  if (!args.projectPath) {
-    return injectWhenReady(args).then((status) => {
-      if (status === 'accepted') readyPtys.add(args.pty)
-    })
-  }
   const context = localAgentForSession(args.session.id, process.env)
     .then((agent) => {
-      const projectName = args.projectPath?.split('/').filter(Boolean).at(-1) || args.session.projectId
-      return buildSessionpageProjectContextBlock({
-        projectId: cacheString(agent?.cache, PROJECT_CACHE_KEY) || args.session.projectId,
-        projectName,
-        projectPath: args.projectPath,
-        groupChatId: cacheString(agent?.cache, GROUP_CACHE_KEY),
-        groupName: projectName,
-      })
+      // #2347 — a refused or pending join leaves no chat on the roster row; the session still names the chat it was
+      // created in, unconfirmed, as provisioning does for ACP sessions.
+      const seat = birthChatSeat(agent, args.session.bornInChatId)
+      return seat ? buildSessionpageChatContextBlock(seat) : ''
     })
     .catch(() => '')
-  return context.then((projectBlock) => injectWhenReady({
+  return context.then((chatBlock) => injectWhenReady({
     ...args,
-    text: projectBlock ? `${args.text}\n${projectBlock}` : args.text,
+    text: chatBlock ? `${args.text}\n${chatBlock}` : args.text,
   })).then((status) => {
     if (status === 'accepted') readyPtys.add(args.pty);
   });

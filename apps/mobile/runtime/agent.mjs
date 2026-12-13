@@ -1,18 +1,24 @@
-import { createInterface } from 'node:readline'
+import { createJsonlReader } from '../../../packages/core/src/local/jsonl.mjs'
 import { appendFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { runTurn, cancelTurn } from './pi-session.mjs'
 import { startPhoneAgentHost } from './phone-agent-host.mjs'
 import { createNativeBridge } from './native-bridge.mjs'
-import { configurePhoneNetwork } from './phone-network.mjs'
+import { configureNodeNetwork } from '../../../packages/core/src/local/node-network.mjs'
 import { bindAgentEntry, createAgentEntry } from './agent-entry.mjs'
+import { installEgress, runtimeEgress } from '../../../packages/core/src/shared/egress.ts'
+import { drawImagePreviews } from '../../../packages/core/src/cloud/attachmentsApi.ts'
+import { phoneImagePreview } from './image-preview.mjs'
 
-configurePhoneNetwork()
+configureNodeNetwork()
+installEgress(runtimeEgress())
+// Every image this phone's agents send offers a preview, drawn with photon (image-preview.mjs).
+drawImagePreviews({ draw: phoneImagePreview, warn: (error) => process.stderr.write(`Image preview offer failed: ${error instanceof Error ? error.message : String(error)}\n`) })
 const output = (value) => process.stdout.write(`${JSON.stringify(value)}\n`)
 const bridge = createNativeBridge(output)
 const entry = createAgentEntry({ runTurn, cancelTurn, startPhoneAgentHost, bridge, output })
 
-const input = createInterface({ input: process.stdin })
+const input = createJsonlReader({ input: process.stdin })
 process.stderr.on('error', () => { process.exitCode = 1 })
 bindAgentEntry(entry, {
   input, output: process.stdout,

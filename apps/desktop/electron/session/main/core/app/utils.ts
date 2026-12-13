@@ -1,14 +1,14 @@
-import { exec, execFile, spawn } from 'node:child_process';
+import { exec, execFile, spawn, windowsSystemProgram } from '@gugu/core/local/childProcess';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { app } from 'electron';
 import { onErrorEvent } from '@gugu/session-shared';
-import { buildExternalToolEnv } from '@main/utils/childProcessEnv';
+import { buildExternalToolEnv } from '../../../../foundation/external-tool-env';
 import { log } from '@main/lib/logger';
 
 const UNKNOWN_VERSION = 'unknown';
 
-export const execCommand = (
+const execCommand = (
   command: string,
   opts?: { maxBuffer?: number; timeout?: number }
 ): Promise<string> =>
@@ -39,6 +39,8 @@ export const execFileCommand = (
       {
         timeout: opts?.timeout ?? 30_000,
         env: buildExternalToolEnv(),
+        // 只给「在终端里打开」用:起的就是要人看见的那个终端窗口。
+        windowsHide: false,
       },
       (error) => {
         if (error) return reject(error);
@@ -53,6 +55,8 @@ export const spawnDetachedCommand = (file: string, args: string[]): Promise<void
       detached: true,
       env: buildExternalToolEnv(),
       stdio: 'ignore',
+      // 「用 Visual Studio 打开」:起的是要人看见的那个程序。
+      windowsHide: false,
     });
 
     const stopStartupError = onErrorEvent(child, (error) => reject(error));
@@ -75,10 +79,10 @@ export const spawnDetachedCommand = (file: string, args: string[]): Promise<void
     });
   });
 
-const execFileOutput = (
+export const execFileOutput = (
   file: string,
   args: string[],
-  opts?: { maxBuffer?: number; timeout?: number; includeStderr?: boolean }
+  opts?: { maxBuffer?: number; timeout?: number; includeStderr?: boolean; env?: NodeJS.ProcessEnv }
 ): Promise<string> =>
   new Promise((resolve, reject) => {
     execFile(
@@ -87,7 +91,7 @@ const execFileOutput = (
       {
         maxBuffer: opts?.maxBuffer ?? 8 * 1024 * 1024,
         timeout: opts?.timeout ?? 30_000,
-        env: buildExternalToolEnv(),
+        env: { ...buildExternalToolEnv(), ...opts?.env },
       },
       (error, stdout, stderr) => {
         if (error) return reject(error);
@@ -136,7 +140,7 @@ const listInstalledFontsWindows = async (): Promise<string[]> => {
     "$props = $fonts.PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' };" +
     "$props | ForEach-Object { ($_.Name -replace '\\s*\\(.*\\)$','').Trim() }";
   // 直接起 powershell.exe,❌ 经 `exec` 的 cmd.exe 壳:超时 kill 只杀得到壳,powershell 会留成孤儿。
-  const stdout = await execFileOutput('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+  const stdout = await execFileOutput(windowsSystemProgram('WindowsPowerShell\\v1.0\\powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', script], {
     timeout: 30_000,
   });
   return dedupeAndSortFonts(
@@ -164,7 +168,7 @@ export const listInstalledFontsAll = async (): Promise<string[]> => {
 
 const readPackageVersion = async (packageJsonPath: string): Promise<string | null> => {
   try {
-    const packageJson = JSON.parse(await readFile(packageJsonPath, 'utf-8'));
+    const packageJson: { name?: string; version?: string } = JSON.parse(await readFile(packageJsonPath, 'utf-8'));
     if (packageJson.name === '@gugu/desktop' && packageJson.version) {
       return packageJson.version as string;
     }
@@ -186,7 +190,6 @@ export const resolveAppVersion = async (): Promise<string> => {
     // @@@4865 本模块所在 chunk 平铺在 apps/desktop/dist-electron/(从前在其 sessionpage/ 子目录,这里曾是 '../../');
     // 上一层即 apps/desktop/package.json。前面 app.getVersion() 在打包形态下总先命中,这里只是 dev 兜底。
     join(__dirname, '../package.json'),
-    join(process.cwd(), 'package.json'),
     join(app.getAppPath(), 'package.json'),
   ];
 

@@ -1,5 +1,17 @@
+import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import * as bundles from '../../../../../capability-bundle';
+import { getTerminalColorEnv } from '@main/core/pty/terminal-color-scheme';
+import { sessionProcess } from '../session-process';
+import { makeTmuxSessionName } from '@main/core/pty/tmux-session-name';
+import { applySessionMaterialization } from '../../../../../session-materialization';
+import { trackTerminalFiles } from '../../../../../sessionpage/terminal-files';
+import { teardownSessionpageSessionRuntimes } from '../../../../../sessionpage/sessionpage-session-runtime-registry';
+import { resolveSessionPermissionMode } from '@gugu/session-core/acp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { until } from '../../../../../../../../tests/support/awaitCondition';
 import {
   CODEX_GUGU_CAPABILITY_PACKAGE,
   materializeCodexSessionBundle,
@@ -30,6 +42,12 @@ import {
 import { LocalSessionProvider } from './local-session';
 import { resolveHarnessConnection } from '@main/core/agents/harness-connections';
 
+const writeReport = vi.hoisted(() => vi.fn());
+vi.mock('../../../../../capability-report-store', () => ({ writeCapabilityLoadReport: writeReport }));
+vi.mock('../../../../../sessionpage/emdash-agent-provisioning', () => ({
+  provisionSessionpageAgentForSession: async () => null, assertSessionpageIdentityForReattach: vi.fn(),
+}));
+
 const spawnLocalPty = vi.hoisted(() => vi.fn());
 const resolveLocalPtySpawnMock = vi.hoisted(() => vi.fn());
 const buildCommandMock = vi.hoisted(() =>
@@ -42,6 +60,9 @@ const buildCommandMock = vi.hoisted(() =>
 const installPluginMock = vi.hoisted(() => vi.fn(async () => []));
 const writeHooksMock = vi.hoisted(() => vi.fn(async () => []));
 const recordProviderContinuationIntentMock = vi.hoisted(() => vi.fn(async () => undefined));
+const readProviderContinuationIntentMock = vi.hoisted(() =>
+  vi.fn(async (): Promise<{ sourceProviderSessionId: string; continuationProviderSessionId?: string } | null> => null)
+);
 const injectSessionMessageWhenReadyMock = vi.hoisted(() => vi.fn());
 const injectSystemBootstrapWhenReadyMock = vi.hoisted(() => vi.fn());
 const localAgentForSessionMock = vi.hoisted(() => vi.fn());
@@ -66,6 +87,13 @@ function currentHookSourceId(): string {
 }
 
 vi.mock('@main/core/sessions/set-session-id', () => ({ setProviderSessionId: setProviderSessionIdMock }));
+const publication = vi.hoisted(() => ({ context: vi.fn(async (): Promise<unknown> => null), queue: vi.fn() }));
+vi.mock('@main/core/sessions/native-publication-host', async (importOriginal) => ({
+  ...(await importOriginal<object>()), nativePublicationContext: publication.context,
+}));
+vi.mock('@main/core/sessions/native-publication-journal', async (importOriginal) => ({
+  ...(await importOriginal<object>()), queueNativeInput: publication.queue,
+}));
 
 vi.mock('../runtime-fork-ownership', () => ({
   recordRuntimeForkOwnership: recordRuntimeForkOwnershipMock,
@@ -74,17 +102,19 @@ vi.mock('../runtime-fork-ownership', () => ({
 
 vi.mock('@main/core/sessions/provider-continuation-intent', () => ({
   recordProviderContinuationIntent: recordProviderContinuationIntentMock,
+  readProviderContinuationIntent: readProviderContinuationIntentMock,
 }));
 
 vi.mock('@main/core/dependencies/host-dependency-store', () => ({
   hostDependencyStore: {
-    getSelection: vi.fn().mockResolvedValue(null),
+    getSelection: vi.fn().mockResolvedValue({ kind: 'pinned', realpath: '/fixture/codex' }),
     setSelection: vi.fn().mockResolvedValue(undefined),
   },
 }));
 
 vi.mock('@main/core/agent-status/agent-status-writer', () => ({
   agentStatusWriter: {
+    currentReading: vi.fn(() => null),
     on: vi.fn(() => () => {}),
     settleSessionExited: vi.fn(async () => undefined),
     reportProviderReviewGate: vi.fn(),
@@ -120,7 +150,8 @@ vi.mock('@main/core/sessions/platform-model-selection', () => ({
   // 非平台会话(上面恒 undefined)下,启动档位原样透传 —— 与真实实现在这一格等价。
 }));
 
-// This lifecycle fixture has no persisted sessions; connection binding is covered by the DB suite.
+// This lifecycle fixture has no persisted sessions; account and custom binding are covered by DB launch tests.
+vi.mock('@main/core/agents/custom-model-run-context', () => ({ resolveCustomModelRunContext: vi.fn(async () => ({})) }));
 vi.mock('@main/core/agents/harness-connections', () => ({
   resolveHarnessConnection: vi.fn(async () => ({ connectionId: 'native' })),
 }));
@@ -136,17 +167,9 @@ vi.mock('@main/core/agents/plugin-registry', () => ({
           : id === 'codex'
             ? ['acp', 'app-server']
             : ['tui'],
-        sessionpage: id === 'droid' || id === 'antigravity'
+        sessionpage: id === 'codebuddy' || id === 'droid' || id === 'antigravity' || id === 'opencode'
           ? { 'tui': { identity: 'addressable', messageTransport: 'local-session' } }
-          : id === 'opencode'
-            ? {
-                'tui': {
-                  identity: 'addressable',
-                  messageTransport: 'router',
-                  hostAdapter: 'opencode-serve-attach-v1',
-                },
-              }
-            : { 'tui': { identity: 'addressable', messageTransport: 'router' } },
+          : { 'tui': { identity: 'addressable', messageTransport: 'router' } },
         units: {
           mcp: { kind: 'none', degraded: { code: 'unverified', reason: 'test fixture' } },
           env: { kind: 'none', degraded: { code: 'unverified', reason: 'test fixture' } },
@@ -262,6 +285,7 @@ vi.mock('@main/core/settings/provider-settings-service', () => ({
 
 vi.mock('@main/core/dependencies/dependency-managers', () => ({
   localDependencyManager: {
+    probe: vi.fn(async () => undefined),
     get: vi.fn(() => undefined),
     getHostDependency: vi.fn(() => undefined),
   },
@@ -271,7 +295,8 @@ vi.mock('@main/core/dependencies/dependency-managers', () => ({
   })),
 }));
 
-vi.mock('./resolve-agent-executable', () => ({
+vi.mock('./resolve-agent-executable', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   resolveAgentExecutable: vi.fn(async ({ binaryName }: { binaryName: string }) => binaryName),
   clearResolvedPathCache: vi.fn(),
 }));
@@ -356,6 +381,7 @@ function session(overrides: Partial<Session> = {}): Session {
     title: 'Conversation 1',
     lastInteractedAt: null,
     providerSessionId: 'provider-session-1',
+    permissionMode: 'edit',
     ...overrides,
   };
 }
@@ -388,6 +414,8 @@ describe('conversation provider respawn state', () => {
     // The real Electron host installs this callback before PTY startup. Wire the same host-owned registry
     // explicitly in this unit because session/main and electron/sessionpage are separate bundles.
     setLocalSessionDeliveryBridge(createLocalSessionDeliveryBridge());
+    // Keep the spawn fixture independent of the runner's user name and user database.
+    vi.stubEnv('USER', 'gugu-test');
     vi.useRealTimers();
     spawnLocalPty.mockReset();
     resolveLocalPtySpawnMock.mockReset();
@@ -402,6 +430,8 @@ describe('conversation provider respawn state', () => {
     writeHooksMock.mockReset();
     writeHooksMock.mockResolvedValue([]);
     recordProviderContinuationIntentMock.mockReset();
+    readProviderContinuationIntentMock.mockReset();
+    readProviderContinuationIntentMock.mockResolvedValue(null);
     recordProviderContinuationIntentMock.mockResolvedValue(undefined);
     injectSessionMessageWhenReadyMock.mockReset();
     injectSystemBootstrapWhenReadyMock.mockReset();
@@ -427,8 +457,254 @@ describe('conversation provider respawn state', () => {
   afterEach(async () => {
     await Promise.all(Array.from(activeProviders, (provider) => provider.destroyAll()));
     activeProviders.clear();
+    vi.unstubAllEnvs();
     vi.clearAllTimers();
     vi.useRealTimers();
+  });
+
+  describe('CodeBuddy terminal ownership', () => {
+    let home: string;
+    let files: string[];
+    let live: boolean;
+    let refuseStop: boolean;
+    let listing: (() => Promise<string>) | undefined;
+    const item = session({ id: 'cb-ownership', providerId: 'codebuddy' });
+    const name = makeTmuxSessionName(makePtySessionId(item.projectId, item.id, item.id));
+    const startHost = () => localProvider({ tmux: true, ctx: {
+      exec: async (_command: string, args: string[]) => {
+        if (args.includes('list-sessions') && listing) return { stdout: await listing(), stderr: '' };
+        if (args.includes('kill-session') && args.includes(name)) {
+          if (!live) throw new Error('fixture target missing');
+          if (refuseStop) throw new Error('synthetic kill refused');
+          live = false;
+        }
+        return { stdout: args.includes('list-sessions') && live ? name : '', stderr: '' };
+      },
+    } as never });
+
+    beforeEach(async () => {
+      home = await mkdtemp(join(tmpdir(), 'codebuddy-owner-'));
+      vi.stubEnv('GUGU_HOME', home);
+      live = refuseStop = false;
+      listing = undefined;
+      const hash = createHash('sha256').update(item.id).digest('hex');
+      const dir = join(home, 'runtime-sessions', 'codebuddy-capability-runs', 'tui-' + hash);
+      files = ['gugu-session-settings.json', 'gugu-session-mcp.json'].map(file => join(dir, file));
+      localAgentForSessionMock.mockResolvedValue({ gugu_user_id: 'fixture-owner', cache: {} });
+      spawnLocalPty.mockImplementation(() => { live = true; return fakePty([]); });
+      setEmdashPtySessionpageHook(async info => {
+        if (info.sessionId !== item.id) return null;
+        const releaseTerminalFiles = await trackTerminalFiles(info, async terminal => {
+          await applySessionMaterialization({
+            cwd: home, guguHome: home, terminal,
+            materialization: { artifacts: files.map(path => ({ path, mode: 0o600, content: '{}', terminalOwned: true })) },
+          });
+        });
+        return { command: info.baseCommand, args: info.baseArgs, releaseTerminalFiles };
+      });
+      setEmdashPtySessionpageTeardown(teardownSessionpageSessionRuntimes);
+    });
+
+    afterEach(async () => {
+      live = true; // Let fixture teardown dispose the provider even after a failed assertion.
+      refuseStop = false;
+      listing = undefined;
+      await rm(home, { recursive: true, force: true });
+    });
+
+    async function snapshot() {
+      const owner = sessionProcess(item.id);
+      const identities = await Promise.all([...files, join(dirname(files[0]!), '.terminal-owner.json')].map(async file => ({
+        bytes: createHash('sha256').update(await readFile(file)).digest('hex'), inode: (await stat(file)).ino,
+      })));
+      return { owner, identities };
+    }
+
+    it.each(['success', 'failure'])('cancelled during bundle construction: late report %s cannot take ownership', async outcome => {
+      const { createSessionpagePtyHook, createEmdashPtySessionpageHook } = await import('../../../../../sessionpage-pty-start');
+      const launch = createSessionpagePtyHook({
+        sessionpagePlatformHooks: {
+          ptyPlatform: async () => ({ platform: { env: {}, spawnEnv: {}, clientArgs: [], model: null, platformProvider: null } }),
+        } as never, autonomyDebugLogger: {} as never,
+        sessionTuiHostContext: { runtime: () => ({ env: { GUGU_HOME: home } }) } as never,
+      });
+      setEmdashPtySessionpageHook(createEmdashPtySessionpageHook({
+        sessionpagePtyHook: info => launch({ ...info, cwd: home }),
+      }));
+      const host = startHost();
+      const building = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+      const build = buildSessionTuiSessionBundle;
+      let generation = 0;
+      const hook = vi.spyOn(bundles, 'buildSessionTuiSessionBundle').mockImplementation(async input => {
+        const current = ++generation;
+        if (current === 1) { building.resolve(); await resume.promise; }
+        return { ...await build(input), mcpServers: [{ name: 'fixture-' + current, transport: 'stdio', command: 'true' }] };
+      });
+      try {
+        const old = host.startSession(item);
+        await Promise.race([building.promise, old.then(() => { throw new Error('did not enter bundle construction'); })]);
+        await host.stopSession(item.id);
+        await host.startSession(item);
+        const replacement = await snapshot();
+        if (outcome === 'failure') writeReport.mockRejectedValueOnce(new Error('stale report failed'));
+        resume.resolve();
+        const [result] = await Promise.allSettled([old]);
+        expect(files.map(existsSync)).toEqual([true, true]);
+        expect((await snapshot()).identities).toEqual(replacement.identities);
+        expect(sessionProcess(item.id)).toBe(replacement.owner);
+        expect(spawnLocalPty).toHaveBeenCalledTimes(1);
+        expect(writeReport).toHaveBeenCalledTimes(1);
+        expect(result.status).toBe('rejected');
+      } finally {
+        hook.mockRestore();
+        writeReport.mockReset();
+      }
+    });
+
+    it('stopping after materialization before spawn must not publish a stale process', async () => {
+      const host = startHost();
+      const teardown = vi.fn(teardownSessionpageSessionRuntimes);
+      setEmdashPtySessionpageTeardown(teardown);
+      const asked = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+      vi.mocked(getTerminalColorEnv).mockImplementationOnce(async () => {
+        asked.resolve();
+        await resume.promise;
+        return { COLORFGBG: '0;15' };
+      });
+      const old = host.startSession(item);
+      await Promise.race([asked.promise, old.then(() => { throw new Error('did not reach color preparation'); })]);
+      await host.stopSession(item.id);
+      await host.startSession(item);
+      const replacement = await snapshot();
+      resume.resolve();
+      await Promise.allSettled([old]);
+      expect(spawnLocalPty).toHaveBeenCalledTimes(1);
+      expect(sessionProcess(item.id)).toBe(replacement.owner);
+      expect((await snapshot()).identities).toEqual(replacement.identities);
+      expect(teardown).toHaveBeenCalledTimes(1);
+    });
+
+    it('settles a detached engine already gone before stop, without retrying kill', async () => {
+      const host = startHost();
+      await host.startSession(item);
+      await host.detachSession(item.id);
+      live = false;
+      await host.stopSession(item.id);
+      expect(files.map(existsSync)).toEqual([false, false]);
+      expect(sessionProcess(item.id)).toBeNull();
+      expect(host.ownsSession(item.id)).toBe(false);
+      expect(agentStatusWriter.settleSessionExited).toHaveBeenCalledTimes(1);
+    });
+
+    it('reports an unreadable stop probe without releasing the owner', async () => {
+      const host = startHost();
+      await host.startSession(item);
+      const owner = sessionProcess(item.id);
+      refuseStop = true;
+      listing = async () => { throw new Error('fixture listing unavailable'); };
+      await expect(host.stopSession(item.id)).rejects.toThrow('listing unavailable');
+      expect(files.map(existsSync)).toEqual([true, true]);
+      expect(sessionProcess(item.id)).toBe(owner);
+      expect(host.ownsSession(item.id)).toBe(true);
+    });
+
+    it('a late absent listing cannot retire a replacement started during the stop probe', async () => {
+      const host = startHost();
+      await host.startSession(item);
+      live = false;
+      const asked = Promise.withResolvers<void>(), resume = Promise.withResolvers<string>();
+      listing = async () => { asked.resolve(); return resume.promise; };
+      const stop = host.stopSession(item.id);
+      await Promise.race([asked.promise, stop.then(() => { throw new Error('no absence check'); })]);
+      listing = undefined;
+      await host.startSession(item);
+      const replacement = await snapshot();
+      resume.resolve('');
+      await stop;
+      expect(sessionProcess(item.id)).toBe(replacement.owner);
+      expect((await snapshot()).identities).toEqual(replacement.identities);
+      expect(host.ownsSession(item.id)).toBe(true);
+      expect(agentStatusWriter.settleSessionExited).not.toHaveBeenCalled();
+    });
+
+    it('a refused stop cannot block teardown of a different session in destroyAll', async () => {
+      const host = startHost();
+      const peer = session({ id: 'peer' });
+      const teardown = vi.fn(teardownSessionpageSessionRuntimes);
+      setEmdashPtySessionpageTeardown(teardown);
+      await host.startSession(item);
+      await host.startSession(peer);
+      refuseStop = true;
+      await expect(host.destroyAll()).rejects.toThrow();
+      expect(teardown.mock.calls).toEqual([[peer.id]]);
+      expect(host.ownsSession(peer.id)).toBe(false);
+      expect(sessionProcess(peer.id)).toBeNull();
+      expect(host.ownsSession(item.id)).toBe(true);
+      expect(files.map(existsSync)).toEqual([true, true]);
+    });
+
+    it('a failed attach is not the end of the running engine', async () => {
+      const host = startHost();
+      await host.startSession(item);
+      await host.detachSession(item.id);
+      spawnLocalPty.mockImplementationOnce(() => { throw new Error('fixture PTY failed'); });
+      await expect(host.startSession(item)).rejects.toThrow('fixture PTY failed');
+      expect(files.map(existsSync)).toEqual([true, true]);
+    });
+
+    it('a delayed roster result from the detached PTY cannot remove its replacement’s files', async () => {
+      const host = startHost();
+      const waiting = Promise.withResolvers<null>();
+      const asked = Promise.withResolvers<void>();
+      localAgentForSessionMock.mockImplementationOnce(() => { asked.resolve(); return waiting.promise; });
+      const stale = host.startSession(item);
+      await Promise.race([asked.promise, stale.then(() => { throw new Error('did not wait for roster'); })]);
+      await host.detachSession(item.id);
+      await host.startSession(item);
+      waiting.resolve(null);
+      await expect(stale).rejects.toThrow('became stale');
+      expect(files.map(existsSync)).toEqual([true, true]);
+      await host.stopSession(item.id);
+      expect(files.map(existsSync)).toEqual([false, false]);
+    });
+
+    it('a failed tmux stop leaves both files available to the surviving engine', async () => {
+      const host = startHost();
+      await host.startSession(item);
+      refuseStop = true;
+      await expect(host.stopSession(item.id)).rejects.toThrow('Could not confirm terminal exit');
+      expect(live).toBe(true);
+      expect(files.map(existsSync)).toEqual([true, true]);
+      refuseStop = false;
+      await host.stopSession(item.id);
+      expect(files.map(existsSync)).toEqual([false, false]);
+    });
+
+    it('a direct PTY is not gone until exit; a late exit cannot reap a fresh replacement', async () => {
+      const exits: Array<(info: PtyExitInfo) => void> = [];
+      spawnLocalPty.mockReturnValueOnce(fakePty(exits));
+      const host = localProvider();
+      await host.startSession(item);
+      await host.stopSession(item.id);
+      expect(files.map(existsSync)).toEqual([true, true]);
+      await host.startSession(item);
+      for (const exit of exits) exit({ exitCode: 0 });
+      await host.detachSession(item.id);
+      // Materialization serializes behind any pending release for this session.
+      await trackTerminalFiles({ sessionId: item.id, start: 'reattach' }, async () => {});
+      expect(files.map(existsSync)).toEqual([true, true]);
+    });
+
+    it('the POSIX attach command cannot boot an unprepared replacement when the engine goes away', async () => {
+      const host = startHost();
+      await host.startSession(item);
+      await host.detachSession(item.id);
+      await host.startSession(item);
+      const commands = spawnLocalPty.mock.calls.map(([spec]) => spec.args.join(' '));
+      expect(commands[0]).toContain('new-session');
+      expect(commands[1]).toContain('attach-session');
+      expect(commands[1]).not.toContain('new-session');
+    });
   });
 
   it.each(['claude', 'codex'] as const)('%s model restarts keep the bound account in the real PTY spawn environment', async (providerId) => {
@@ -458,29 +734,29 @@ describe('conversation provider respawn state', () => {
 
     await provider.startSession(item);
     // 绑定 roster 身份是启动就绪的一部分(startSession 等它完成才返回)⇒ 一返回就该在,不用轮询。
-    expect(localSessionDeliveryTarget.liveSessionIdByAgent('agent-droid')).toBe(item.id);
+    expect(localSessionDeliveryTarget.boundSessionIdByAgent('agent-droid')).toBe(item.id);
     exitHandlers[0]?.({ exitCode: 0 });
-    expect(localSessionDeliveryTarget.liveSessionIdByAgent('agent-droid')).toBe(item.id);
+    expect(localSessionDeliveryTarget.boundSessionIdByAgent('agent-droid')).toBe(item.id);
     await expect(localSessionDeliveryTarget.tryInjectSessionMessage?.(item.id, {
       id: 'between-generations',
       text: 'must remain pending',
     })).resolves.toBe(false);
     await provider.stopSession(item.id);
-    expect(localSessionDeliveryTarget.liveSessionIdByAgent('agent-droid')).toBe(item.id);
+    expect(localSessionDeliveryTarget.boundSessionIdByAgent('agent-droid')).toBe(item.id);
 
     await provider.startSession(item);
-    expect(localSessionDeliveryTarget.liveSessionIdByAgent('agent-droid')).toBe(item.id);
+    expect(localSessionDeliveryTarget.boundSessionIdByAgent('agent-droid')).toBe(item.id);
     await provider.detachSession(item.id);
-    expect(localSessionDeliveryTarget.liveSessionIdByAgent('agent-droid')).toBe(item.id);
+    expect(localSessionDeliveryTarget.boundSessionIdByAgent('agent-droid')).toBe(item.id);
     await expect(localSessionDeliveryTarget.tryInjectSessionMessage?.(item.id, {
       id: 'while-detached',
       text: 'must remain pending while detached',
     })).resolves.toBe(false);
 
     await provider.startSession(item);
-    expect(localSessionDeliveryTarget.liveSessionIdByAgent('agent-droid')).toBe(item.id);
+    expect(localSessionDeliveryTarget.boundSessionIdByAgent('agent-droid')).toBe(item.id);
     await provider.stopSession(item.id);
-    expect(localSessionDeliveryTarget.liveSessionIdByAgent('agent-droid')).toBe(item.id);
+    expect(localSessionDeliveryTarget.boundSessionIdByAgent('agent-droid')).toBe(item.id);
   });
 
   it('fails task-TUI readiness when the local-session roster binding cannot be resolved', async () => {
@@ -495,7 +771,7 @@ describe('conversation provider respawn state', () => {
     const item = session({ id: 'droid-conversation', providerId: 'droid' });
 
     await expect(provider.startSession(item)).rejects.toThrow('roster unavailable');
-    expect(localSessionDeliveryTarget.liveSessionIdByAgent('agent-droid')).toBe(item.id);
+    expect(localSessionDeliveryTarget.boundSessionIdByAgent('agent-droid')).toBe(item.id);
   });
 
   // #6183: 新建任务时会话页那次 hydrate 是后到者 —— 它必须拿到在飞那次启动的结局,❌ 一个假的「起来了」。
@@ -541,14 +817,13 @@ describe('conversation provider respawn state', () => {
     await first.catch(() => undefined);
   });
 
-  it('does not stop a replacement generation when the prior PTY exits during roster readiness', async () => {
-    let releaseRoster!: (value: unknown) => void;
-    const rosterPending = new Promise((resolve) => { releaseRoster = resolve; });
+  it('a start whose PTY exits during roster readiness fails stale; the next start binds the roster identity', async () => {
+    const rosterPending = Promise.withResolvers<null>();
     const rosterAsked = Promise.withResolvers<void>();
     localAgentForSessionMock
       .mockImplementationOnce(() => {
         rosterAsked.resolve();
-        return rosterPending;
+        return rosterPending.promise;
       })
       .mockResolvedValue({ gugu_user_id: 'agent-droid', cache: {} });
     const firstExitHandlers: Array<(info: PtyExitInfo) => void> = [];
@@ -561,16 +836,19 @@ describe('conversation provider respawn state', () => {
 
     const starting = provider.startSession(item);
     // 第一代已经 spawn、正在等 roster 身份:这时让它的 PTY 退出。
-    await rosterAsked.promise;
+    await Promise.race([
+      rosterAsked.promise,
+      starting.then(() => {
+        throw new Error('Initial PTY finished starting before requesting the roster identity');
+      }),
+    ]);
     firstExitHandlers[0]?.({ exitCode: 0 });
-    releaseRoster(null);
+    rosterPending.resolve(null);
     await expect(starting).rejects.toThrow('became stale');
-    // 替身在 respawn 延时之后才起,起来的就绪包含把身份绑回 roster;没有事件可等,轮询这个事实。
-    await until(
-      'replacement generation binds its roster identity',
-      () => localSessionDeliveryTarget.liveSessionIdByAgent('agent-droid'),
-      (ptySessionId) => ptySessionId === item.id,
-    );
+    // 下一次启动(Life 决定)的就绪包含把身份绑回 roster,❌ 被上一代的退出摘掉。
+    await provider.startSession(item);
+    expect(spawnLocalPty).toHaveBeenCalledTimes(2);
+    expect(localSessionDeliveryTarget.boundSessionIdByAgent('agent-droid')).toBe(item.id);
   });
 
   it.each([
@@ -597,6 +875,34 @@ describe('conversation provider respawn state', () => {
     });
   });
 
+  // A terminal task's first line typed on the task page is published to the owner's conversation, like the ACP leg's
+  // first turn, so the task is listed as soon as it starts; lines nobody typed there are not.
+  it('publishes a person\'s first task-page line once, under the creation input id', async () => {
+    const owner = { ownerUserId: 'owner-1', deviceId: 'device-1' };
+    publication.context.mockResolvedValue(owner);
+    const cases: Array<[Partial<Session>, boolean, boolean]> = [
+      [{ startupOrigin: 'session-page' }, false, true],
+      [{ startupOrigin: 'session-page', initialMessageId: 'first-line-1' }, false, true],
+      [{}, false, false],
+      [{ startupOrigin: 'session-page', taskChatId: 'card-chat' }, false, false],
+      [{ startupOrigin: 'session-page' }, true, false],
+    ];
+    for (const [overrides, resuming, published] of cases) {
+      publication.queue.mockClear();
+      spawnLocalPty.mockReturnValue(fakePty([]));
+      const provider = localProvider();
+      await provider.startSession(session({ providerId: 'claude', ...overrides }), undefined, resuming, 'build the report');
+      if (published) {
+        expect(publication.queue).toHaveBeenCalledExactlyOnceWith(owner, 'conversation-1',
+          overrides.initialMessageId ?? 'conversation-1:creation:0', expect.any(String), expect.anything());
+      } else {
+        expect(publication.queue).not.toHaveBeenCalled();
+      }
+      await provider.stopSession?.('conversation-1').catch(() => undefined);
+    }
+    publication.context.mockResolvedValue(null);
+  });
+
   it('keystroke bootstrap bypasses command bytes and injects exactly once after ready', async () => {
     const pty = fakePty([]);
     spawnLocalPty.mockReturnValue(pty);
@@ -612,7 +918,6 @@ describe('conversation provider respawn state', () => {
       pty,
       session: item,
       text: 'system bootstrap',
-      projectPath: '/tmp/ws-1',
     });
   });
 
@@ -706,10 +1011,7 @@ describe('conversation provider respawn state', () => {
           mcpServers: [],
           env: { GUGU_HOME: '/tmp/codex-permission-mode-transport-home' },
           model: null,
-          autonomy: {
-            mode: info.permissionMode === 'full-access' ? 'full-access' : 'approval-required',
-            ...(info.permissionMode ? { permissionMode: info.permissionMode } : {}),
-          },
+          autonomy: { permissionMode: resolveSessionPermissionMode(info) },
           promptBlocks: {},
           packages: [CODEX_GUGU_CAPABILITY_PACKAGE],
         },
@@ -727,11 +1029,12 @@ describe('conversation provider respawn state', () => {
       permissionMode: 'read-only',
     }));
     const spawnArgs = spawnLocalPty.mock.calls[0]?.[0]?.args as string[];
-    expect(threadStart).toEqual({ approvalPolicy: 'never', sandbox: 'read-only' });
+    expect(threadStart).toEqual({ approvalPolicy: 'on-request', sandbox: 'read-only', approvalsReviewer: 'user' });
     expect(spawnArgs.join(' ')).not.toMatch(/default_permissions|approval_policy|sandbox_mode/);
   });
 
-  it('carries read-only from the conversation hook through the OpenCode serve bundle into config', async () => {
+  it('carries read-only from the conversation hook through the OpenCode session bundle into config', async () => {
+    localAgentForSessionMock.mockResolvedValue({ gugu_user_id: 'agent-opencode', cache: {} });
     let hookInfo: EmdashPtySessionpageStartInfo | undefined;
     let bundlePermissionMode: string | undefined;
     setEmdashPtySessionpageHook(async (info) => {
@@ -741,10 +1044,7 @@ describe('conversation provider respawn state', () => {
           runtime: { authProvider: {} as never, env: {} },
           sessionKey: info.sessionId,
           model: null,
-          autonomy: {
-            mode: info.permissionMode === 'full-access' ? 'full-access' : 'approval-required',
-            ...(info.permissionMode !== undefined ? { permissionMode: info.permissionMode } : {}),
-          },
+          autonomy: { permissionMode: resolveSessionPermissionMode(info) },
           promptBlocks: {},
         },
         identity: null,
@@ -779,7 +1079,7 @@ describe('conversation provider respawn state', () => {
     const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT) as {
       permission?: Record<string, string>;
     };
-    expect(config.permission).toMatchObject({ edit: 'deny', bash: 'ask' });
+    expect(config.permission).toMatchObject({ edit: 'ask', bash: 'ask' });
   });
 
   // #6183 合同变更:显式停止取消了在飞的启动 ⇒ 等这次启动的人拿到「取消」与位置(等了多久、最后走完哪一步),
@@ -803,7 +1103,10 @@ describe('conversation provider respawn state', () => {
     const item = session();
 
     const starting = provider.startSession(item);
-    await hookStarted;
+    // A failure before the suspended hook must fail the test rather than strand it.
+    await Promise.race([hookStarted, starting.then(() => {
+      throw new Error('Start completed before reaching the suspended test hook');
+    })]);
     await provider.stopSession(item.id);
     rejectHook(new Error(`[sessionpage] codex session ${item.id} stopped during startup`));
 
@@ -812,7 +1115,6 @@ describe('conversation provider respawn state', () => {
     );
     expect(agentHookService.emitAgentEvent).not.toHaveBeenCalledWith(
       expect.objectContaining({ type: 'error' }),
-      expect.anything(),
     );
   });
 
@@ -831,7 +1133,7 @@ describe('conversation provider respawn state', () => {
       expect(spawnLocalPty).toHaveBeenCalledTimes(1);
       expect(agentStatusWriter.settleSessionExited).toHaveBeenCalledWith({ sessionId: item.id });
       expect(agentHookService.emitAgentEvent).not.toHaveBeenCalledWith(
-        expect.objectContaining({ type: 'error' }), expect.any(Boolean),
+        expect.objectContaining({ type: 'error' }),
       );
     } finally {
       vi.useRealTimers();
@@ -875,94 +1177,86 @@ describe('conversation provider respawn state', () => {
   });
 
   it('resumes a native-id local fork with the provider session id reported by its hook', async () => {
-    vi.useFakeTimers();
-    try {
-      const exitHandlers: Array<Array<(info: PtyExitInfo) => void>> = [];
-      spawnLocalPty.mockImplementation(() => {
-        const handlers: Array<(info: PtyExitInfo) => void> = [];
-        exitHandlers.push(handlers);
-        return fakePty(handlers);
+    const exitHandlers: Array<Array<(info: PtyExitInfo) => void>> = [];
+    spawnLocalPty.mockImplementation(() => {
+      const handlers: Array<(info: PtyExitInfo) => void> = [];
+      exitHandlers.push(handlers);
+      return fakePty(handlers);
+    });
+    const provider = localProvider();
+    const item = session({ providerId: 'codex', providerSessionId: undefined });
+    const forkSessionId = 'provider-session-child';
+
+    await provider.startSession(item, undefined, false, undefined, 'source-codex-session');
+    for (const listener of agentSessionListeners) {
+      listener({
+        sourceId: currentHookSourceId(),
+        sessionId: item.id,
+        projectId: item.projectId,
+        providerId: item.providerId,
+        providerSessionId: forkSessionId,
       });
-      const provider = localProvider();
-      const item = session({ providerId: 'codex', providerSessionId: undefined });
-      const forkSessionId = 'provider-session-child';
-
-      await provider.startSession(item, undefined, false, undefined, 'source-codex-session');
-      for (const listener of agentSessionListeners) {
-        listener({
-          sourceId: currentHookSourceId(),
-          sessionId: item.id,
-          projectId: item.projectId,
-          providerId: item.providerId,
-          providerSessionId: forkSessionId,
-        });
-      }
-      for (const handler of exitHandlers[0] ?? []) handler({ exitCode: 0 });
-      await vi.advanceTimersByTimeAsync(500);
-
-      expect(buildCommandMock).toHaveBeenNthCalledWith(
-        1,
-        expect.objectContaining({
-          forkFromProviderSessionId: 'source-codex-session',
-          initialPrompt: undefined,
-          isResuming: false,
-        })
-      );
-      expect(buildCommandMock).toHaveBeenNthCalledWith(
-        2,
-        expect.objectContaining({
-          forkFromProviderSessionId: undefined,
-          isResuming: true,
-          providerSessionId: forkSessionId,
-          cliSessionId: forkSessionId,
-        })
-      );
-      // The exited spawn's listener is gone; the one left belongs to the replacement.
-      expect(agentSessionListeners.size).toBe(1);
-    } finally {
-      vi.useRealTimers();
     }
+    for (const handler of exitHandlers[0] ?? []) handler({ exitCode: 0 });
+    // Life starts it again: the next start resumes the id this spawn reported.
+    await provider.startSession(item, undefined, true);
+
+    expect(buildCommandMock).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        forkFromProviderSessionId: 'source-codex-session',
+        initialPrompt: undefined,
+        isResuming: false,
+      })
+    );
+    expect(buildCommandMock).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        forkFromProviderSessionId: undefined,
+        isResuming: true,
+        providerSessionId: forkSessionId,
+        cliSessionId: forkSessionId,
+      })
+    );
+    // The exited spawn's listener is gone; the one left belongs to the next start.
+    expect(agentSessionListeners.size).toBe(1);
   });
 
   it('resumes a plain local spawn with the native session id its hook reported after spawn', async () => {
-    vi.useFakeTimers();
-    try {
-      const exitHandlers: Array<Array<(info: PtyExitInfo) => void>> = [];
-      spawnLocalPty.mockImplementation(() => {
-        const handlers: Array<(info: PtyExitInfo) => void> = [];
-        exitHandlers.push(handlers);
-        return fakePty(handlers);
-      });
-      const provider = localProvider();
-      // copilot / qwen shape: no id at spawn, the provider reports its own through the session hook.
-      const item = session({ providerId: 'copilot', providerSessionId: undefined });
+    const exitHandlers: Array<Array<(info: PtyExitInfo) => void>> = [];
+    spawnLocalPty.mockImplementation(() => {
+      const handlers: Array<(info: PtyExitInfo) => void> = [];
+      exitHandlers.push(handlers);
+      return fakePty(handlers);
+    });
+    const provider = localProvider();
+    // copilot / qwen shape: no id at spawn, the provider reports its own through the session hook.
+    const item = session({ providerId: 'copilot', providerSessionId: undefined });
 
-      await provider.startSession(item);
-      const firstSource = currentHookSourceId();
-      const report = (sourceId: string, providerSessionId: string) => {
-        for (const listener of agentSessionListeners) {
-          listener({
-            sourceId,
-            sessionId: item.id,
-            projectId: item.projectId,
-            providerId: item.providerId,
-            providerSessionId,
-          });
-        }
-      };
-      report(firstSource, 'provider-session-native');
-      // Arrives last on purpose: without the source filter it would overwrite the real id.
-      report('source-retired', 'provider-session-stale');
-      for (const handler of exitHandlers[0] ?? []) handler({ exitCode: 1 });
-      await vi.advanceTimersByTimeAsync(500);
+    await provider.startSession(item);
+    const firstSource = currentHookSourceId();
+    const report = (sourceId: string, providerSessionId: string) => {
+      for (const listener of agentSessionListeners) {
+        listener({
+          sourceId,
+          sessionId: item.id,
+          projectId: item.projectId,
+          providerId: item.providerId,
+          providerSessionId,
+        });
+      }
+    };
+    report(firstSource, 'provider-session-native');
+    // Arrives last on purpose: without the source filter it would overwrite the real id.
+    report('source-retired', 'provider-session-stale');
+    for (const handler of exitHandlers[0] ?? []) handler({ exitCode: 1 });
+    // Life starts it again: the next start resumes the id this spawn reported.
+    await provider.startSession(item, undefined, true);
 
-      expect(buildCommandMock).toHaveBeenNthCalledWith(
-        2,
-        expect.objectContaining({ isResuming: true, providerSessionId: 'provider-session-native' })
-      );
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(buildCommandMock).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ isResuming: true, providerSessionId: 'provider-session-native' })
+    );
   });
 
   it('keeps a local-session startup turn out of argv, gates the PTY on the host readiness fact, and injects it the same way as later messages', async () => {
@@ -1036,7 +1330,7 @@ describe('conversation provider respawn state', () => {
       providerId: 'antigravity',
       id: 'agy-fork',
       providerSessionId: undefined,
-      forkedFrom: { sessionId: 'source-conversation', title: 'Source conversation' },
+      forkedFrom: { sessionId: 'source-conversation' },
     });
 
     await provider.startSession(item, undefined, false, undefined, 'source-agy-session');
@@ -1084,7 +1378,7 @@ describe('conversation provider respawn state', () => {
       providerId: 'claude',
       id: 'claude-fork',
       providerSessionId: 'claude-fork',
-      forkedFrom: { sessionId: 'source-conversation', title: 'Source conversation' },
+      forkedFrom: { sessionId: 'source-conversation' },
     });
 
     await provider.startSession(item, undefined, false, undefined, 'source-claude-session');
@@ -1094,6 +1388,71 @@ describe('conversation provider respawn state', () => {
       sessionId: 'claude-fork',
       sourceProviderSessionId: 'source-claude-session',
     });
+  });
+
+  it('resumes a Claude fork with the child id its hook reported, not the conversation id', async () => {
+    const exitHandlers: Array<Array<(info: PtyExitInfo) => void>> = [];
+    spawnLocalPty.mockImplementation(() => {
+      const handlers: Array<(info: PtyExitInfo) => void> = [];
+      exitHandlers.push(handlers);
+      return fakePty(handlers);
+    });
+    const provider = localProvider();
+    const item = session({ providerId: 'claude', id: 'claude-fork', providerSessionId: 'claude-fork' });
+
+    await provider.startSession(item, undefined, false, undefined, 'source-claude-session');
+    for (const listener of agentSessionListeners) {
+      listener({
+        sourceId: currentHookSourceId(),
+        sessionId: item.id,
+        projectId: item.projectId,
+        providerId: item.providerId,
+        providerSessionId: 'claude-child',
+      });
+    }
+    for (const handler of exitHandlers[0] ?? []) handler({ exitCode: 0 });
+    // Life starts it again: the next start resumes the id this spawn reported.
+    await provider.startSession(item, undefined, true);
+
+    expect(buildCommandMock).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        forkFromProviderSessionId: undefined,
+        isResuming: true,
+        providerSessionId: 'claude-child',
+        cliSessionId: 'claude-child',
+      })
+    );
+  });
+
+  it('forks again on a cold resume of a Claude fork whose child id was never minted', async () => {
+    spawnLocalPty.mockReturnValue(fakePty([]));
+    readProviderContinuationIntentMock.mockResolvedValue({ sourceProviderSessionId: 'source-claude-session' });
+    const provider = localProvider();
+    const item = session({
+      providerId: 'claude',
+      id: 'claude-fork',
+      providerSessionId: 'claude-fork',
+      forkedFrom: { sessionId: 'source-conversation' },
+    });
+
+    await provider.startSession(item, undefined, true);
+
+    expect(buildCommandMock).toHaveBeenCalledWith(
+      expect.objectContaining({ forkFromProviderSessionId: 'source-claude-session', isResuming: false })
+    );
+  });
+
+  it('resumes a plain Claude session by its own id even when an intent file is absent', async () => {
+    spawnLocalPty.mockReturnValue(fakePty([]));
+    const provider = localProvider();
+    const item = session({ providerId: 'claude', id: 'claude-plain', providerSessionId: 'claude-plain' });
+
+    await provider.startSession(item, undefined, true);
+
+    expect(buildCommandMock).toHaveBeenCalledWith(
+      expect.objectContaining({ forkFromProviderSessionId: undefined, isResuming: true, cliSessionId: 'claude-plain' })
+    );
   });
 
   it('fails loudly when a native-id fork exits without reporting a resumable session id', async () => {
@@ -1115,8 +1474,7 @@ describe('conversation provider respawn state', () => {
           payload: {
             message: 'fork session exited without reporting a new resumable session id',
           },
-        }),
-        expect.any(Boolean)
+        })
       );
     } finally {
       vi.useRealTimers();
@@ -1128,7 +1486,7 @@ describe('conversation provider respawn state', () => {
     const item = session({
       providerId: 'codex',
       providerSessionId: undefined,
-      forkedFrom: { sessionId: 'source-conversation', title: 'Source conversation' },
+      forkedFrom: { sessionId: 'source-conversation' },
     });
 
     await expect(provider.startSession(item, undefined, true)).rejects.toThrow(
@@ -1142,87 +1500,45 @@ describe('conversation provider respawn state', () => {
           message: 'fork session exited without reporting a new resumable session id',
         },
       }),
-      expect.any(Boolean),
     );
   });
 
-  it('retains the original thread when its one resume replacement exits', async () => {
-    vi.useFakeTimers();
-    try {
-      const exitHandlers: Array<Array<(info: PtyExitInfo) => void>> = [];
-      spawnLocalPty.mockImplementation(() => {
-        const handlers: Array<(info: PtyExitInfo) => void> = [];
-        exitHandlers.push(handlers);
-        return fakePty(handlers);
-      });
-      const provider = localProvider();
-      const item = session();
-
-      await provider.startSession(item);
-
-      for (let index = 0; index < 2; index += 1) {
-        for (const handler of exitHandlers[index] ?? []) handler({ exitCode: 1 });
-        await vi.advanceTimersByTimeAsync(500);
-      }
-
-      expect(buildCommandMock.mock.calls.map(([args]) => args.isResuming)).toEqual([
-        false,
-        true,
-      ]);
-      expect(setProviderSessionIdMock).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it('reports the Codex 56 original thread and a next step when resume exits non-zero', async () => {
-    vi.useFakeTimers();
-    try {
-      const exitHandlers: Array<Array<(info: PtyExitInfo) => void>> = [];
-      spawnLocalPty.mockImplementation(() => {
-        const handlers: Array<(info: PtyExitInfo) => void> = [];
-        exitHandlers.push(handlers);
-        return fakePty(handlers);
-      });
-      const teardown = vi.fn(async () => undefined);
-      setEmdashPtySessionpageTeardown(teardown);
-      const provider = localProvider();
-      const item = session({
-        id: 'e4e6af3a-9314-430f-a290-a0d4abbd9c02',
-        providerId: 'codex',
-        providerSessionId: '01a15d37-1674-7061-b298-37b108e1e970',
-      });
-      vi.mocked(agentHookService.emitAgentEvent).mockClear();
+    const exitHandlers: Array<(info: PtyExitInfo) => void> = [];
+    spawnLocalPty.mockReturnValue(fakePty(exitHandlers));
+    const teardown = vi.fn(async () => undefined);
+    setEmdashPtySessionpageTeardown(teardown);
+    const provider = localProvider();
+    const item = session({
+      id: 'e4e6af3a-9314-430f-a290-a0d4abbd9c02',
+      providerId: 'codex',
+      providerSessionId: '01a15d37-1674-7061-b298-37b108e1e970',
+    });
+    vi.mocked(agentHookService.emitAgentEvent).mockClear();
 
-      await provider.startSession(item);
-      for (let index = 0; index < 2; index += 1) {
-        for (const handler of exitHandlers[index] ?? []) handler({ exitCode: 1 });
-        await vi.advanceTimersByTimeAsync(500);
-      }
+    await provider.startSession(item, undefined, true);
+    for (const handler of exitHandlers) handler({ exitCode: 1 });
 
-      expect(spawnLocalPty).toHaveBeenCalledTimes(2);
-      expect(item.providerSessionId).toBe('01a15d37-1674-7061-b298-37b108e1e970');
-      expect(setProviderSessionIdMock).not.toHaveBeenCalled();
-      expect(teardown).toHaveBeenCalledWith(item.id);
-      expect(events.emit).toHaveBeenCalledWith(sessionDeliveryFailedChannel, {
+    // Nothing restarts here: Life decides what follows the exit.
+    expect(spawnLocalPty).toHaveBeenCalledTimes(1);
+    expect(item.providerSessionId).toBe('01a15d37-1674-7061-b298-37b108e1e970');
+    expect(setProviderSessionIdMock).not.toHaveBeenCalled();
+    expect(teardown).toHaveBeenCalledWith(item.id);
+    expect(events.emit).toHaveBeenCalledWith(sessionDeliveryFailedChannel, {
+      sessionId: item.id,
+      projectId: item.projectId,
+      message: `Agent session failed to resume thread ${item.providerSessionId} (exit code 1).`
+        + ' Retry restoring this task; if the original thread was deleted, start a new task.',
+    });
+    expect(vi.mocked(events.emit).mock.calls.filter(([channel]) => channel === sessionDeliveryFailedChannel)).toHaveLength(1);
+    expect(agentHookService.emitAgentEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'error',
         sessionId: item.id,
-        projectId: item.projectId,
-        message: `Agent session failed to resume thread ${item.providerSessionId} (exit code 1).`
-          + ' Retry restoring this task; if the original thread was deleted, start a new task.',
-      });
-      expect(vi.mocked(events.emit).mock.calls.filter(([channel]) => channel === sessionDeliveryFailedChannel)).toHaveLength(1);
-      expect(agentHookService.emitAgentEvent).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: 'error',
-          sessionId: item.id,
-          payload: { message: `Agent session failed to resume thread ${item.providerSessionId} (exit code 1).`
-            + ' Retry restoring this task; if the original thread was deleted, start a new task.' },
-        }),
-        expect.any(Boolean)
-      );
-    } finally {
-      vi.useRealTimers();
-    }
+        payload: { message: `Agent session failed to resume thread ${item.providerSessionId} (exit code 1).`
+          + ' Retry restoring this task; if the original thread was deleted, start a new task.' },
+      })
+    );
   });
 
   it.each([false, true])('does not fail or replace a tmux attachment while its engine lives (resume=%s)', async (isResuming) => {
@@ -1253,7 +1569,7 @@ describe('conversation provider respawn state', () => {
       expect(agentStatusWriter.settleSessionExited).not.toHaveBeenCalled();
       expect(events.emit).not.toHaveBeenCalledWith(sessionDeliveryFailedChannel, expect.anything());
       expect(agentHookService.emitAgentEvent).not.toHaveBeenCalledWith(
-        expect.objectContaining({ type: 'error' }), expect.any(Boolean),
+        expect.objectContaining({ type: 'error' }),
       );
       expect(spawnLocalPty).toHaveBeenCalledTimes(1);
     } finally {
@@ -1278,7 +1594,7 @@ describe('conversation provider respawn state', () => {
       expect(ctx.exec.mock.calls.filter(([, args]) => (args as string[]).includes('list-sessions')).length).toBeGreaterThanOrEqual(2);
       if (isResuming) {
         expect(agentHookService.emitAgentEvent).toHaveBeenCalledWith(
-          expect.objectContaining({ type: 'error', sessionId: item.id }), expect.any(Boolean),
+          expect.objectContaining({ type: 'error', sessionId: item.id }),
         );
       } else {
         expect(agentStatusWriter.settleSessionExited).toHaveBeenCalledWith({ sessionId: item.id });
@@ -1444,10 +1760,10 @@ describe('conversation provider respawn state', () => {
     await provider.startSession(item);
     await provider.detachSession(item.id);
     await provider.startSession(item);
-    expect(localSessionDeliveryTarget.liveSessionIdByAgent('agent-droid')).toBe(item.id);
+    expect(localSessionDeliveryTarget.boundSessionIdByAgent('agent-droid')).toBe(item.id);
     firstExitHandlers[0]?.({ exitCode: 0 });
 
-    expect(localSessionDeliveryTarget.liveSessionIdByAgent('agent-droid')).toBe(item.id);
+    expect(localSessionDeliveryTarget.boundSessionIdByAgent('agent-droid')).toBe(item.id);
     expect((provider as unknown as RespawnState).ptysBySession.get(
       makePtySessionId(item.projectId, item.id, item.id),
     )).toBe(secondPty);

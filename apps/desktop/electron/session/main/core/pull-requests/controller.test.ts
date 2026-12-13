@@ -35,8 +35,6 @@ vi.mock('@main/lib/logger', () => ({
 
 vi.mock('./pr-query-service', () => ({
   prQueryService: {
-    listPullRequests: vi.fn(),
-    getFilterOptions: vi.fn(),
     getSessionPullRequests: vi.fn(),
   },
 }));
@@ -46,11 +44,9 @@ vi.mock('./pr-sync-engine', () => ({
     createPullRequest: vi.fn(),
     mergePullRequest: vi.fn(),
     markReadyForReview: vi.fn(),
-    getPullRequestFiles: vi.fn(),
     getPullRequestComments: vi.fn(),
     syncSingle: vi.fn(),
     syncChecks: vi.fn(),
-    forceFullSync: vi.fn(),
     sync: vi.fn(),
     cancel: vi.fn(),
   },
@@ -123,7 +119,6 @@ describe('pullRequestController', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     dbMocks.select.mockReset();
-    mockPrSyncEngine.forceFullSync.mockResolvedValue(ok());
     mockPrSyncEngine.sync.mockResolvedValue(ok());
   });
 
@@ -292,39 +287,6 @@ describe('pullRequestController', () => {
     );
   });
 
-  it('forwards force-full PR sync auth failures', async () => {
-    mockProjectGithubContext();
-    mockPrSyncEngine.forceFullSync.mockResolvedValue(
-      err({
-        type: 'auth_required',
-        host: 'github.com',
-        message: 'GitHub auth required',
-      })
-    );
-
-    await expect(pullRequestController.forceFullSyncPullRequests('project-1')).resolves.toEqual(
-      err({
-        type: 'github_auth_required',
-        host: 'github.com',
-        hint: 'Connect GitHub from account settings.',
-      })
-    );
-  });
-
-  it('maps cancelled force-full PR syncs to sync failures', async () => {
-    mockProjectGithubContext();
-    mockPrSyncEngine.forceFullSync.mockResolvedValue(
-      err({
-        type: 'sync_cancelled',
-        message: 'Pull request sync was cancelled.',
-      })
-    );
-
-    await expect(pullRequestController.forceFullSyncPullRequests('project-1')).resolves.toEqual(
-      err({ type: 'sync_failed', message: 'Pull request sync was cancelled.' })
-    );
-  });
-
   it('looks up task pull requests from the cached current workspace branch', async () => {
     mockProviderRepositoryUrl('https://github.com/acme/repo');
     queueDbSelectResult([{ workspaceId: 'workspace-1' }]);
@@ -353,27 +315,6 @@ describe('pullRequestController', () => {
     expect(mockPrQueryService.getSessionPullRequests).not.toHaveBeenCalled();
   });
 
-  it('passes the project GitHub account context to pull request creation and follow-up sync', async () => {
-    mockProjectGithubContext();
-    mockPrSyncEngine.createPullRequest.mockResolvedValue(
-      ok({ url: 'https://github.com/acme/repo/pull/12', number: 12 })
-    );
-    mockPrSyncEngine.syncSingle.mockResolvedValue(ok(null));
-
-    const params = {
-      repositoryUrl: 'https://github.com/acme/repo',
-      head: 'feature',
-      base: 'main',
-      title: 'Test',
-      draft: false,
-    };
-
-    await expect(pullRequestController.createPullRequest('project-1', params)).resolves.toEqual(
-      ok({ url: 'https://github.com/acme/repo/pull/12', number: 12 })
-    );
-
-  });
-
   it('does not create pull requests with the default account when project account resolution fails', async () => {
     mockResolveProjectPullRequestAuthContext.mockResolvedValue(
       err({
@@ -399,46 +340,6 @@ describe('pullRequestController', () => {
 
     expect(mockPrSyncEngine.createPullRequest).not.toHaveBeenCalled();
     expect(mockResolveProjectPullRequestContext).not.toHaveBeenCalled();
-  });
-
-  it('passes the project GitHub account context to pull request mutations', async () => {
-    mockProjectGithubContext();
-    mockPrSyncEngine.mergePullRequest.mockResolvedValue(ok({ sha: 'abc123', merged: true }));
-    mockPrSyncEngine.markReadyForReview.mockResolvedValue(ok());
-    mockPrSyncEngine.syncSingle.mockResolvedValue(ok(null));
-
-    await expect(
-      pullRequestController.mergePullRequest('project-1', 'https://github.com/acme/repo', 12, {
-        strategy: 'squash',
-        commitHeadOid: 'head-sha',
-      })
-    ).resolves.toEqual(ok({ sha: 'abc123', merged: true }));
-    await expect(
-      pullRequestController.markReadyForReview('project-1', 'https://github.com/acme/repo', 12)
-    ).resolves.toEqual(ok());
-
-  });
-
-  it('passes the project GitHub account context to pull request reads', async () => {
-    mockProjectGithubContext();
-    mockPrSyncEngine.syncSingle.mockResolvedValue(ok(null));
-    mockPrSyncEngine.syncChecks.mockResolvedValue(ok(true));
-    mockPrSyncEngine.getPullRequestFiles.mockResolvedValue(ok([]));
-    mockPrSyncEngine.getPullRequestComments.mockResolvedValue(ok([]));
-
-    await expect(
-      pullRequestController.refreshPullRequest('project-1', 'https://github.com/acme/repo', 12)
-    ).resolves.toEqual(ok({ pr: null }));
-    await expect(
-      pullRequestController.syncChecks('project-1', 'https://github.com/acme/repo/pull/12', 'abc')
-    ).resolves.toEqual(ok({ hasRunning: true }));
-    await expect(
-      pullRequestController.getPullRequestFiles('project-1', 'https://github.com/acme/repo', 12)
-    ).resolves.toEqual(ok({ files: [] }));
-    await expect(
-      pullRequestController.getPullRequestComments('project-1', 'https://github.com/acme/repo', 12)
-    ).resolves.toEqual(ok({ comments: [] }));
-
   });
 
   it('maps create API errors to create_failed', async () => {

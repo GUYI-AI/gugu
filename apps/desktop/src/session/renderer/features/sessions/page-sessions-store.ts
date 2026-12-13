@@ -1,4 +1,5 @@
 import type { IDisposable } from '@gugu/session-shared';
+import { customModelRefFromOption, runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { action, computed, makeObservable, observable, reaction, runInAction } from 'mobx';
 // TODO(conversations-extraction): Inject file-link handlers instead of importing task editor plumbing.
 import { makeFileLinkHandlers } from '@renderer/features/sessions/stores/open-file-in-file-editor';
@@ -6,14 +7,12 @@ import { onMachineEvent, rpc } from '@renderer/lib/ipc';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { PtySession } from '@renderer/lib/pty/pty-session';
 import { Resource } from '@renderer/lib/stores/resource';
-import { soundPlayer } from '@renderer/utils/soundPlayer';
 import { aggregateStatusDetail } from '@renderer/lib/components/agent-status-display';
 import type { AgentStatus, AgentStatusDetail, AgentStatusView } from '@gugu/core/shared/agentStatus';
 import {
   sessionAgentStatusChangedChannel,
   sessionChangedChannel,
   sessionCreatedChannel,
-  sessionDeletedChannel,
 } from '@shared/core/sessions/sessionEvents';
 import {
   type ArchiveOutcome,
@@ -22,11 +21,13 @@ import {
 } from '@shared/core/sessions/sessions';
 import { makePtySessionId } from '@shared/core/pty/ptySessionId';
 import { sessionDescendantIds } from './session-descendants';
+import { getRendererSession } from '@/lib/sessionPublication';
+import { rememberSession } from '@renderer/features/command-palette/recent-sessions';
+import { rendererLogger } from '@/lib/log';
 
 export class PageSessionsStore implements IDisposable {
   private offAgentStatusChanged: (() => void) | null = null;
   private offSessionCreated: (() => void) | null = null;
-  private offSessionDeleted: (() => void) | null = null;
   private offSessionChanges: (() => void) | null = null;
   private readonly _disposeReaction: () => void;
 
@@ -97,7 +98,6 @@ export class PageSessionsStore implements IDisposable {
 
     this.offAgentStatusChanged = this.listenToAgentStatusChanged();
     this.offSessionCreated = this.listenToSessionCreated();
-    this.offSessionDeleted = this.listenToSessionDeleted();
     this.offSessionChanges = this.listenToSessionChanges();
   }
 
@@ -110,7 +110,7 @@ export class PageSessionsStore implements IDisposable {
       const keep = new Set(sessions.map((session) => session.id));
       for (const session of sessions) {
         const store = this.sessions.get(session.id);
-        if (store) Object.assign(store.data, session);
+        if (store) store.applySession(session);
         else this.addSession(session);
       }
       for (const id of [...this.sessions.keys()]) {
@@ -144,9 +144,6 @@ export class PageSessionsStore implements IDisposable {
 
       sessionStore.applyStatus(payload);
 
-      if (payload.soundEvent) {
-        soundPlayer.play(payload.soundEvent, payload.appFocused, payload.sessionId);
-      }
     });
   }
 
@@ -155,18 +152,11 @@ export class PageSessionsStore implements IDisposable {
     return this.onEvent(sessionCreatedChannel, ({ session }) => {
       if (session.id !== this.id || session.projectId !== this.projectId) return;
       runInAction(() => {
-        this.addSession(session);
-      });
-    });
-  }
-
-  private listenToSessionDeleted(): () => void {
-    return this.onEvent(sessionDeletedChannel, ({ sessionId, projectId }) => {
-      if (sessionId !== this.id || projectId !== this.projectId) return;
-      runInAction(() => {
-        this.sessions.delete(sessionId);
-        this.ptySessions.get(sessionId)?.destroy();
-        this.ptySessions.delete(sessionId);
+        // A session this page made optimistically (its name not chosen yet: the host picks it) takes the host's row as
+        // `reconcile` does, so its title and the turn header's name are there from the first frame they are drawn.
+        const held = this.sessions.get(session.id);
+        if (held) held.applySession(session);
+        else this.addSession(session);
       });
     });
   }
@@ -180,18 +170,23 @@ export class PageSessionsStore implements IDisposable {
         // `sessionId: null` 是**清空**的线上形状(见 sessionEvents 那侧的抬头:`undefined`
         // 过不了 JSON 传输)。会话模型这一格用缺席表示「没有」,所以在这一处翻译回去 ——
         // ❌ 别把 `null` 直接抄进 store:下游到处在用 `=== undefined` 判首启。
-        const { providerSessionId, model, effort, contextUsage, providerSessionState, ...rest } = event.changes;
+        const { providerSessionId, model, effort, contextUsage, contextChoice, providerSessionState, ...rest } = event.changes;
         Object.assign(store.data, rest);
         if ('providerSessionId' in event.changes) store.data.providerSessionId = providerSessionId ?? undefined;
         // 模型与档位同一个形状:`null` = 删了键,会话模型里是缺席。
-        if ('model' in event.changes) store.data.model = model ?? undefined;
+        if ('model' in event.changes) {
+          store.data.model = runtimeModelId(model);
+          store.data.customModel = customModelRefFromOption(model) ?? undefined;
+        }
         if ('effort' in event.changes) store.data.effort = effort ?? undefined;
         if ('contextUsage' in event.changes) store.data.contextUsage = contextUsage ?? undefined;
+        if ('contextChoice' in event.changes) store.data.contextChoice = contextChoice ?? undefined;
         // 引擎那边的状态同一个形状:`null` = 去掉了(#7223)。
         if ('providerSessionState' in event.changes) store.data.providerSessionState = providerSessionState ?? undefined;
         // spec session-graph:归档 = 这一行离开会话列表 ⇒ 事件到达就收起它,形状与删除那一条一致。
-        // 本机那次归档已经乐观移过行了,所以这里接的是**别处**发生的归档:另一个窗口点的,或主进程
-        // 递归到子树时连带的。❌ 只把字段抄进 data 然后等下一次 reload ——
+        // 本机那次归档要同时移出群和通讯录时(默认),archiveSession 要等主进程整个返回才收行,这个事件比它早到:
+        // 行在这里先收;别处发生的归档(另一个窗口点的、主进程递归到子树时连带的)也只走这里。
+        // 离开会话视图跟着同一个事件走(workspace-view-model)。❌ 只把字段抄进 data 然后等下一次 reload ——
         // 那期间这一行还在列表里点得到,而它的 runtime 已经停了。
         if (event.changes.archivedAt) {
           this.sessions.delete(event.sessionId);
@@ -267,31 +262,31 @@ export class PageSessionsStore implements IDisposable {
     });
   }
 
-  async hydrateSession(sessionId: string): Promise<void> {
-    await rpc.sessions.hydrateSession(this.projectId, sessionId);
+  async hydrateSession(sessionId: string, origin?: 'retry'): Promise<void> {
+    await rpc.sessions.hydrateSession(this.projectId, sessionId, origin);
     // 与 dehydrate 里的 dispose 成对:宿主那边的终端起来了,这边就接上。❌ 只靠 PtySession 的「第一次被读到才连」——
     // 别的视图一直读着 status 时,dispose 之后再也没有「第一次」,重开的页签永远停在「正在启动会话」(10-18 实撞)。
     void this.ptySessions.get(sessionId)?.connect();
   }
 
+  /** No page shows the session any more: its viewer lets go of the terminal. The engine runs on until idle reclaim rests it. */
   async dehydrateSession(sessionId: string): Promise<void> {
-    const session = this.ptySessions.get(sessionId);
-    session?.dispose();
-    await rpc.sessions.dehydrateSession(this.projectId, sessionId);
+    this.ptySessions.get(sessionId)?.dispose();
   }
 
   /**
    * spec session-graph:归档**这一条**会话(勾了范围就连它 spawn 出的子树)。乐观地把行从列表里收起,
    * 失败就放回去 —— ❌ 让一次失败的归档看起来像成功(行没了、库里还在)。
    *
-   * 入口上写的是「归档任务」(用户心智里一个 tab 就是一项任务),动的是这条会话。
+   * 入口上写的是「归档 Agent」,动的是这条会话。
    */
   async archiveSession(
     sessionId: string,
-    scope: { withChildren?: boolean } = {}
+    scope: { withChildren?: boolean; removeSocialIdentity?: boolean } = {}
   ): Promise<ArchiveOutcome> {
     const store = this.sessions.get(sessionId);
     if (!store) return { archived: [], unreached: [] };
+    const recentOwner = getRendererSession()?.user.id ?? null;
 
     const removed = new Map<string, NonNullable<typeof store>>();
     const removedSessions = new Map<string, NonNullable<ReturnType<typeof this.ptySessions.get>>>();
@@ -299,7 +294,7 @@ export class PageSessionsStore implements IDisposable {
       ? [sessionId, ...sessionDescendantIds(this.sessions, sessionId)]
       : [sessionId];
 
-    runInAction(() => {
+    const hide = () => runInAction(() => {
       for (const id of ids) {
         const row = this.sessions.get(id);
         if (!row) continue;
@@ -311,9 +306,12 @@ export class PageSessionsStore implements IDisposable {
       }
     });
 
+    if (scope.removeSocialIdentity === false) hide();
     try {
       // 主进程报回这一次真正收走的行(含别的机器上的子会话):归档提示的「撤销」按它放回。
       const outcome = await rpc.sessions.archiveSession(this.projectId, sessionId, scope);
+      for (const ref of outcome.archived) rememberSession(ref.sessionId, true, recentOwner);
+      if (scope.removeSocialIdentity !== false) hide();
       for (const session of removedSessions.values()) session.destroy();
       return outcome;
     } catch (err) {
@@ -346,6 +344,27 @@ export class PageSessionsStore implements IDisposable {
     }
   }
 
+  // #2548 固定到左侧栏: same optimistic shape as setSessionPinned.
+  async setSessionPinnedToSidebar(sessionId: string, pinned: boolean): Promise<void> {
+    const store = this.sessions.get(sessionId);
+    if (!store) return;
+
+    const previous = store.data.isPinnedToSidebar ?? false;
+
+    runInAction(() => {
+      store.data.isPinnedToSidebar = pinned;
+    });
+
+    try {
+      await rpc.sessions.setSessionPinnedToSidebar(sessionId, pinned);
+    } catch (err) {
+      runInAction(() => {
+        store.data.isPinnedToSidebar = previous;
+      });
+      throw err;
+    }
+  }
+
   async renameSession(sessionId: string, name: string): Promise<void> {
     const store = this.sessions.get(sessionId);
     if (!store) return;
@@ -372,8 +391,6 @@ export class PageSessionsStore implements IDisposable {
     this.offAgentStatusChanged = null;
     this.offSessionCreated?.();
     this.offSessionCreated = null;
-    this.offSessionDeleted?.();
-    this.offSessionDeleted = null;
     this.offSessionChanges?.();
     this.offSessionChanges = null;
     for (const session of this.ptySessions.values()) {
@@ -395,34 +412,47 @@ export class PageSessionsStore implements IDisposable {
 }
 
 export class SessionStore {
+  private statusRevision = 0;
+  private markingSeen: Promise<boolean> | null = null;
   data: Session;
   /**
    * `null` = 宿主没有陈述任何一态。没有状态源的终端会话(#6206)恒为 `null`,由行上显示「状态不可用」;
    * ❌ 在这里把 `null` 归一成 `idle` —— 那正是「没证据却说空闲」。
    */
-  status: AgentStatus | null;
+  status!: AgentStatus | null;
   /** 附属态(spec agent-status-vocabulary,只给显示);`null` = 这一刻没有,画基础态。 */
-  detail: AgentStatusDetail | null;
-  seen: boolean;
+  detail!: AgentStatusDetail | null;
+  seen!: boolean;
   /** 声明了的状态来源读不出时写入者给的那句原因(随状态输出到达);`null` = 正常。 */
   statusSourceFault: string | null = null;
 
   constructor(session: Session) {
     this.data = session;
-    this.status = session.agentStatus ?? null;
-    this.detail = session.agentStatusDetail ?? null;
-    this.seen = session.agentStatusSeen ?? true;
+    this.applySession(session);
     makeObservable(this, {
       data: observable,
       status: observable,
       detail: observable,
       seen: observable,
       statusSourceFault: observable,
+      applySession: action,
       applyStatus: action,
       markSeen: action,
       indicatorStatus: computed,
       groupStatus: computed,
     });
+  }
+
+  /** Reconnect brings a complete host row, including status changes missed while disconnected. */
+  applySession(session: Session): void {
+    this.statusRevision += 1;
+    Object.assign(this.data, session);
+    if (session.customModel === undefined) delete this.data.customModel;
+    // This is a complete host row: an absent reason clears the cached interruption.
+    if (session.interruptedBy === undefined) delete this.data.interruptedBy;
+    this.status = session.agentStatus ?? null;
+    this.detail = session.agentStatusDetail ?? null;
+    this.seen = session.agentStatusSeen ?? true;
   }
 
   // @@@sessionpage otty-state — RAW (not seen-gated) projection used to bucket THIS conversation into a
@@ -450,15 +480,28 @@ export class SessionStore {
    * 宿主、聊天页、手机都不知道,同一个 agent 就有了两个答案。
    */
   applyStatus(change: { reading: AgentStatusView | null; unseen: boolean; statusSourceFault: string | null }) {
+    this.statusRevision += 1;
     this.status = change.reading?.status ?? null;
+    // The host clears the previous interruption when work actually starts.
+    if (this.status === 'working') delete this.data.interruptedBy;
     this.detail = change.reading?.detail ?? null;
     this.seen = !change.unseen;
     this.statusSourceFault = change.statusSourceFault;
   }
 
-  markSeen() {
-    this.seen = true;
-    void rpc.sessions.markSessionSeen(this.data.id);
+  markSeen(): Promise<boolean> {
+    if (this.markingSeen) return this.markingSeen;
+    const revision = this.statusRevision;
+    const request: Promise<boolean> = rpc.sessions.markSessionSeen(this.data.id).then(() => {
+      // A later failure must not be swallowed by an older acknowledgement's delayed reply.
+      if (this.statusRevision === revision) runInAction(() => { this.seen = true; });
+      return true;
+    }).catch((error: unknown) => {
+      rendererLogger('session/read').warn({ sessionId: this.data.id, error: String(error) }, 'Session status could not be acknowledged');
+      return false;
+    }).finally(() => { if (this.markingSeen === request) this.markingSeen = null; });
+    this.markingSeen = request;
+    return request;
   }
 
   dispose() {

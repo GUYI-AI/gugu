@@ -1,7 +1,6 @@
 import { log } from '@main/lib/logger';
 import type { Automation } from '@shared/core/automations/automation';
 import type { AutomationRun } from '@shared/core/automations/automation-run';
-export { automationRunDeadline } from './repo';
 import {
   enabledAutomationsWithoutQueuedRun,
   ensureNextCronRun,
@@ -15,9 +14,8 @@ import {
   nextScheduledRunAt,
   startCreatingSession,
 } from './repo';
-import { markRunFailed, markRunSkipped, type OnStepCompleted } from './run-transitions';
+import { markRunFailed, markRunSkipped, updateRunOrThrow, type OnStepCompleted } from './run-transitions';
 import { runQueuedAutomation, type AutomationRunExecutor } from './runtime';
-import { prepareAgentScheduleChanges } from './assistant-panel-schedule-preparation';
 
 const TICK_MS = 60_000;
 // 每分钟整点之后这么久扫一次:排定的时刻都落在整分钟上(cron 最细到分;一次性的 `at` 默认也是),
@@ -51,10 +49,10 @@ class SlotPool {
     return Math.max(0, this.limit - this.activeCount);
   }
 
-  start(task: () => Promise<void>): boolean {
+  start(session: () => Promise<void>): boolean {
     if (this.availableSlots <= 0) return false;
     this.activeCount += 1;
-    void task().finally(() => {
+    void session().finally(() => {
       this.activeCount -= 1;
       this.onSlotFreed();
     });
@@ -70,8 +68,9 @@ export class AutomationScheduler {
   private tickTail: Promise<void> = Promise.resolve();
   private drainTail: Promise<void> = Promise.resolve();
   private bootstrapTail: Promise<void> = Promise.resolve();
+  private recoveryTail: Promise<void> = Promise.resolve();
   private readonly deliveryRetryAfter = new Map<string, number>();
-  private readonly inFlight = new Set<string>(); // automation IDs currently executing
+  private readonly inFlight = new Map<string, string>(); // automation ID → the run currently executing
   private readonly deletingAutomationIds = new Set<string>();
   private readonly slotPool = new SlotPool(MAX_CONCURRENT_RUNS, () => {
     void this.drainQueue();
@@ -85,10 +84,10 @@ export class AutomationScheduler {
   start(): void {
     if (this.timer) return;
 
-    this.recoverInterruptedRuns().catch((error) => {
+    this.recoveryTail = this.recoverInterruptedRuns().catch((error: unknown) => {
       log.error('AutomationScheduler recovery failed', { error: String(error) });
     });
-    this.reload().catch((error) => {
+    this.reload().catch((error: unknown) => {
       log.error('AutomationScheduler bootstrap failed', { error: String(error) });
     });
     this.armTick();
@@ -112,11 +111,9 @@ export class AutomationScheduler {
   }
 
   private scanNow(): void {
-    void prepareAgentScheduleChanges().then(blocked => {
-      this.tickTail = Promise.all([this.tickTail, this.tick(blocked)]).then(() => undefined);
-      return this.tickTail;
-    }).then(() => this.armDueWake())
-      .catch(error => log.error('Automation preparation failed',{ error: String(error) }));
+    this.tickTail = Promise.all([this.tickTail, this.tick()]).then(() => undefined);
+    void this.tickTail.then(() => this.armDueWake())
+      .catch((error: unknown) => log.error('Automation scan failed',{ error: String(error) }));
   }
 
   /**
@@ -141,14 +138,14 @@ export class AutomationScheduler {
   }
 
   async reload(): Promise<void> {
-    const blocked = await prepareAgentScheduleChanges();
-    const run = this.bootstrapTail.then(() => this.bootstrapDueRuns(blocked));
-    this.bootstrapTail = run.catch((error) => {
+    await this.recoveryTail;
+    const run = this.bootstrapTail.then(() => this.bootstrapDueRuns());
+    this.bootstrapTail = run.catch((error: unknown) => {
       log.error('AutomationScheduler bootstrap failed', { error: String(error) });
     });
     await this.bootstrapTail;
     // 新排的、改过的排程都经这里(automations-service 改完就 reload):按它重新对准准点唤醒。
-    await this.armDueWake().catch((error) => {
+    await this.armDueWake().catch((error: unknown) => {
       log.error('AutomationScheduler failed to arm the due wake', { error: String(error) });
     });
   }
@@ -181,8 +178,17 @@ export class AutomationScheduler {
   private async recoverInterruptedRuns(): Promise<void> {
     const now = Date.now();
 
-    const stuckCreating = await findRunsStuckInCreatingSession();
-    for (const { id } of stuckCreating) {
+    // Stopping the timer does not stop workers owned by this scheduler.
+    const active = new Set(this.inFlight.values());
+    const stuckCreating = (await findRunsStuckInCreatingSession()).filter(({ id }) => !active.has(id));
+    for (const { id, agentSessionId } of stuckCreating) {
+      if (agentSessionId) {
+        // Delivery uses one durable message id: replay the admission check, not a fresh message.
+        // Preserve any pre-start reservation. Accepted/unknown are reconciled by the delivery owner.
+        const queued = await updateRunOrThrow(id, { status: 'queued', finishedAt: null });
+        this.callbacks.onRunStep(queued);
+        continue;
+      }
       const failed = await markRunFailed(
         id,
         { step: 'create_session', code: 'interrupted_by_restart' },
@@ -228,11 +234,11 @@ export class AutomationScheduler {
     }
   }
 
-  private async bootstrapDueRuns(blocked: Map<string, Error>): Promise<void> {
+  private async bootstrapDueRuns(): Promise<void> {
     const now = Date.now();
 
     // Ensure every enabled automation has a scheduled cron run (self-healing).
-    const needsScheduled = await enabledAutomationsWithoutQueuedRun();
+    const needsScheduled = await enabledAutomationsWithoutQueuedRun(now);
     await Promise.allSettled(
       needsScheduled.map(async (automation) => {
         if (this.deletingAutomationIds.has(automation.id)) return;
@@ -257,22 +263,23 @@ export class AutomationScheduler {
     const transitioned = await markDueCronRunsQueued(now);
     for (const { automation } of transitioned.slice(0, MAX_DUE_ENQUEUE)) {
       if (this.deletingAutomationIds.has(automation.id)) continue;
-      await ensureNextCronRun(automation, now)
-        .then(() => {
-          this.callbacks.onScheduledRunChanged(automation.id);
-        })
-        .catch((error) => {
-          log.error('AutomationScheduler failed to schedule next cron run after transition', {
-            automationId: automation.id,
-            error: String(error),
-          });
-        });
+      await this.scheduleNextCronRun(automation, now, 'AutomationScheduler failed to schedule next cron run after transition');
     }
 
-    await this.drainQueue(blocked);
+    await this.drainQueue();
   }
 
-  private async tick(blocked: Map<string, Error>): Promise<void> {
+  private scheduleNextCronRun(automation: Automation, now: number, failureMessage: string): Promise<void> {
+    return ensureNextCronRun(automation, now)
+      .then(() => {
+        this.callbacks.onScheduledRunChanged(automation.id);
+      })
+      .catch((error: unknown) => {
+        log.error(failureMessage, { automationId: automation.id, error: String(error) });
+      });
+  }
+
+  private async tick(): Promise<void> {
     if (this.ticking) return;
     this.ticking = true;
     try {
@@ -282,20 +289,11 @@ export class AutomationScheduler {
       const transitioned = await markDueCronRunsQueued(now);
       for (const { automation } of transitioned.slice(0, MAX_DUE_ENQUEUE)) {
         if (this.deletingAutomationIds.has(automation.id)) continue;
-        await ensureNextCronRun(automation, now)
-          .then(() => {
-            this.callbacks.onScheduledRunChanged(automation.id);
-          })
-          .catch((error) => {
-            log.error('AutomationScheduler failed to schedule next cron run', {
-              automationId: automation.id,
-              error: String(error),
-            });
-          });
+        await this.scheduleNextCronRun(automation, now, 'AutomationScheduler failed to schedule next cron run');
       }
 
       // Phase 2: drain the queue.
-      await this.drainQueue(blocked);
+      await this.drainQueue();
     } catch (error) {
       log.error('AutomationScheduler tick failed', { error: String(error) });
     } finally {
@@ -303,23 +301,23 @@ export class AutomationScheduler {
     }
   }
 
-  async drainQueue(prepared?: Map<string, Error>): Promise<void> {
-    const blocked = prepared ?? await prepareAgentScheduleChanges();
-    const run = this.drainTail.then(() => this.pumpQueue(blocked));
-    this.drainTail = run.catch((error) => {
+  async drainQueue(): Promise<void> {
+    await this.recoveryTail;
+    const run = this.drainTail.then(() => this.pumpQueue());
+    this.drainTail = run.catch((error: unknown) => {
       log.error('AutomationScheduler queue drain failed', { error: String(error) });
     });
     await this.drainTail;
   }
 
-  private async pumpQueue(blocked: Map<string, Error>): Promise<void> {
+  private async pumpQueue(): Promise<void> {
     const attempted = new Set<string>();
     for (const [id,after] of this.deliveryRetryAfter) {
       if (after > Date.now()) attempted.add(id); else this.deliveryRetryAfter.delete(id);
     }
     while (this.slotPool.availableSlots > 0) {
       const capacity = this.slotPool.availableSlots;
-      const batch = await listQueuedRuns(capacity,[...blocked.keys()],[...attempted]);
+      const batch = await listQueuedRuns(capacity,[...attempted]);
       if (batch.length === 0) return;
 
       let madeProgress = false;
@@ -342,6 +340,14 @@ export class AutomationScheduler {
             code: 'deadline_exceeded',
           });
           this.callbacks.onRunStep(skipped);
+          // The run may have covered this schedule at startup but expired before a slot opened.
+          if (entry.run.triggerKind === 'cron') {
+            const now = Date.now();
+            const [missing] = await enabledAutomationsWithoutQueuedRun(now, entry.automation.id);
+            if (missing && !this.deletingAutomationIds.has(missing.id)) {
+              await this.scheduleNextCronRun(missing, now, 'AutomationScheduler failed to schedule after queue expiry');
+            }
+          }
           madeProgress = true;
           continue;
         }
@@ -354,6 +360,13 @@ export class AutomationScheduler {
         }
 
         if (this.inFlight.has(entry.automation.id)) {
+          // A pending delivery returns this same run to queued before its worker releases the slot.
+          // Reloads must wait for that handoff, not mistake it for a newer overlapping occurrence.
+          if (this.inFlight.get(entry.automation.id) === entry.run.id) {
+            attempted.add(entry.run.id);
+            madeProgress = true;
+            continue;
+          }
           const skipped = await markRunSkipped(entry.run.id, {
             step: 'queue',
             code: 'previous_running',
@@ -369,7 +382,7 @@ export class AutomationScheduler {
         madeProgress = true;
         attempted.add(run.id);
         this.callbacks.onRunStep(run);
-        this.inFlight.add(entry.automation.id);
+        this.inFlight.set(entry.automation.id, run.id);
         this.slotPool.start(() => this.runWorker(entry.automation, run));
       }
 
@@ -391,8 +404,8 @@ export class AutomationScheduler {
         runId: run.id,
       });
     }
-    this.inFlight.add(automation.id);
-    void this.runWorker(automation, run).catch((error) => {
+    this.inFlight.set(automation.id, run.id);
+    void this.runWorker(automation, run).catch((error: unknown) => {
       log.error('AutomationScheduler.executeNow worker failed', {
         automationId: automation.id,
         runId: run.id,
@@ -451,7 +464,7 @@ export class AutomationScheduler {
           });
         }
       }
-      this.inFlight.delete(automation.id);
+      if (this.inFlight.get(automation.id) === run.id) this.inFlight.delete(automation.id);
     }
   }
 }

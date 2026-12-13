@@ -1,3 +1,5 @@
+import { sliceWholeCharacters } from '@gugu/core/shared/unicodeSlice';
+
 /**
  * #7337 咕咕自己给会话起名:拿首轮找一个平台模型要一个短名。这里是纯逻辑(提示词、各家关思考的写法、
  * 回答的清洗),主进程那一半(签票、发请求、落库)在 electron/session-title-namer.ts。
@@ -12,7 +14,7 @@ export const SESSION_TITLE_DEFAULT_MODEL = 'glm-5.3-flash';
 /** 设置页「用模型给会话起名」的候选:这个账号此刻能在 Chat Completions 上用的平台模型(主进程问 model-access 目录)。 */
 export const SESSION_TITLE_MODELS_CHANNEL = 'session-title:models';
 
-export type SessionTitleModelOption = {
+type SessionTitleModelOption = {
   id: string;
   displayName: string;
   /** 这个账号的档位用不了(要开会员):列出来但不能选。 */
@@ -29,14 +31,21 @@ export function parseSessionTitleModelOptions(raw: unknown): SessionTitleModelOp
   });
 }
 
-/** 从开始起名(签票 + 模型)到落名的预算。过了就放弃,标题留在首轮兜底 / harness 起的名上。 */
-export const SESSION_TITLE_TIMEOUT_MS = 5_000;
-
-/** 首轮这么短,兜底标题(首轮本身)已经是一个完整的名字 —— 不为它花一次调用。 */
+/** 完整的短首轮直接作为自动名,不为它花一次模型调用。 */
 const SHORT_FIRST_UTTERANCE = 16;
 
-/** 起出来的名长过这个就不收(说明模型在写句子,不是在起名);❌ 截断成半句话。 */
-const MAX_GENERATED_TITLE_LENGTH = 60;
+/**
+ * 起出来的名按显示宽度量:中日韩字和全角符号算 2,其余算 1(约 20 个汉字或 40 个英文字符)。宽过这个就不收
+ * (说明模型在写句子,不是在起名);❌ 截断成半句话。
+ */
+const MAX_GENERATED_TITLE_WIDTH = 40;
+const WIDE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u303f\uff01-\uff60\uffe0-\uffe6]/u;
+
+function displayWidth(text: string): number {
+  let width = 0;
+  for (const character of text) width += WIDE.test(character) ? 2 : 1;
+  return width;
+}
 
 /** 首轮太长时留头留尾,中间写明省了多少(Claude Code 同样的处理):开头说要做什么,结尾常是真正的问题。 */
 const INPUT_HEAD = 1_500;
@@ -48,11 +57,14 @@ export const SESSION_TITLE_INSTRUCTIONS_MAX = 200;
 /** 风格:名字长什么样。用户追加的要求排在这一段后面,可以改写这里的偏好。 */
 const STYLE_RULES = [
   'You are naming an AI agent task so the user can pick it out of a long list of tasks.',
-  'The name says what the task is about; it is not a sentence describing the task: a short noun phrase — in Chinese 4 to 12 characters, in other languages 2 to 5 words.',
+  `The name says what the task is about; it is not a sentence describing the task: a short noun phrase — in Chinese 4 to 12 characters, in other languages 2 to 5 words; at most about 20 Chinese characters or 40 English characters.`,
   'Lead with the most specific thing the user named — the component, feature, file, function, error, concept, or issue number — and keep that identifier verbatim, in the short form a person would say aloud: a file by its name rather than its full path, an issue by its number.',
   'Leave out request verbs (fix, add, check, investigate, implement, research, help, 修复, 添加, 看看, 排查, 实现, 调研, 帮我, 优化 and the like): every task in the list is something being built or fixed, so the verb carries no information.',
   'No explanation after a dash or a colon or in parentheses. No quotes, emoji, or trailing punctuation. If the task is a question or a discussion, the name is the topic being asked about.',
   'Write the name in the language the user wrote in — an English message gets an English name, a Chinese message a Chinese name; code identifiers stay as written.',
+  // The language rule alone did not hold: glm-5.3-flash named an English message about a file in Chinese (6 of 6
+  // samples), and a stronger wording of the rule did worse. Showing a name in each language did hold (0 of 55).
+  'Examples: "Why does the upload keep retrying after a timeout?" → {"title": "Upload retry after timeout"}; "Add pagination to the list in api/users.ts" → {"title": "api/users.ts list pagination"}; "上传超时以后一直重试，帮我看看" → {"title": "上传超时后反复重试"}.',
 ];
 
 /**
@@ -65,7 +77,7 @@ const CONTRACT_RULES = [
 ];
 
 function systemPrompt(instructions: string): string {
-  const extra = collapse(instructions).slice(0, SESSION_TITLE_INSTRUCTIONS_MAX);
+  const extra = sliceWholeCharacters(collapse(instructions), 0, SESSION_TITLE_INSTRUCTIONS_MAX);
   return [
     ...STYLE_RULES,
     ...(extra ? [`The user's own naming preferences, which take priority over the style rules above: ${extra}`] : []),
@@ -77,16 +89,33 @@ function collapse(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
 }
 
-/** 这句首轮值不值得起名:够长,兜底标题才会是截断的半句话。 */
+function usableFirstUtterance(firstUtterance: string | undefined): string | null {
+  const text = collapse(firstUtterance ?? '');
+  // Emoji can contain letter-like symbols or keycap digits. They do not make
+  // an otherwise empty/punctuation-only first turn a useful task name.
+  const meaningful = text.replace(/[0-9#*]\uFE0F?\u20E3|\p{Extended_Pictographic}/gu, '');
+  return /[\p{L}\p{N}]/u.test(meaningful) ? text : null;
+}
+
+/** A short first turn is already a complete automatic name; it still needs applying. */
+export function shortFirstUtteranceTitle(firstUtterance: string | undefined): string | null {
+  const text = usableFirstUtterance(firstUtterance);
+  return text !== null && text.length <= SHORT_FIRST_UTTERANCE ? text : null;
+}
+
+/** Only a meaningful, longer first turn needs a model-generated name. */
 export function shouldGenerateSessionTitle(firstUtterance: string | undefined): boolean {
-  return collapse(firstUtterance ?? '').length > SHORT_FIRST_UTTERANCE;
+  const text = usableFirstUtterance(firstUtterance);
+  return text !== null && text.length > SHORT_FIRST_UTTERANCE;
 }
 
 function boundedInput(firstUtterance: string): string {
   const text = firstUtterance.trim();
   if (text.length <= INPUT_HEAD + INPUT_TAIL) return text;
-  const omitted = text.length - INPUT_HEAD - INPUT_TAIL;
-  return `${text.slice(0, INPUT_HEAD)}\n[… ${omitted} characters omitted …]\n${text.slice(-INPUT_TAIL)}`;
+  const head = sliceWholeCharacters(text, 0, INPUT_HEAD);
+  const tail = sliceWholeCharacters(text, text.length - INPUT_TAIL, text.length);
+  const omitted = text.length - head.length - tail.length;
+  return `${head}\n[… ${omitted} characters omitted …]\n${tail}`;
 }
 
 /**
@@ -98,7 +127,7 @@ function boundedInput(firstUtterance: string): string {
  * - Qwen:`enable_thinking: false`。
  * 不认识的模型不加参数,按它自己的默认来。
  */
-export function thinkingOffParams(modelId: string): Record<string, unknown> {
+function thinkingOffParams(modelId: string): Record<string, unknown> {
   const id = modelId.toLowerCase();
   if (id.startsWith('glm') || id.startsWith('deepseek')) return { thinking: { type: 'disabled' } };
   if (id.startsWith('gpt-5')) return { reasoning_effort: 'none' };
@@ -159,6 +188,6 @@ export function parseGeneratedSessionTitle(content: string): string | null {
       .replace(/[。.!！?？,，;；:：]+$/u, '')
       .trim();
   }
-  if (!title || title.length > MAX_GENERATED_TITLE_LENGTH || title.startsWith('<')) return null;
+  if (!title || displayWidth(title) > MAX_GENERATED_TITLE_WIDTH || title.startsWith('<')) return null;
   return title;
 }

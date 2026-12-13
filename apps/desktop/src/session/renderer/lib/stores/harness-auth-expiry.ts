@@ -22,20 +22,33 @@ export function isAuthExpired(auth: AuthStatusModelState | null | undefined): bo
  */
 export function withAuthExpiry(state: HarnessCatalogState, expired: boolean): HarnessCatalogState {
   if (!expired) return state;
+  const subscriptionGroups = state.subscriptionGroups?.filter(group => !group.current);
   switch (state.kind) {
     case 'auth-required':
-      return { ...state, expired: true };
+      return { ...state, ...(subscriptionGroups ? { subscriptionGroups } : {}), expired: true };
     case 'ready':
       return {
         kind: 'auth-required',
         authMethods: [],
         efforts: state.efforts,
         selectedEffort: state.selectedEffort,
+        ...(subscriptionGroups ? { subscriptionGroups } : {}),
         expired: true,
       };
     default:
       return state;
   }
+}
+
+/** A credential failure is scoped to its account; other subscriptions still have a usable directory. */
+export function withoutSignedOutSubscriptions(
+  state: HarnessCatalogState,
+  connectionAuth: Readonly<Record<string, AuthStatusModelState>> | undefined
+): HarnessCatalogState {
+  if (!connectionAuth || !state.subscriptionGroups?.length) return state;
+  const subscriptionGroups = state.subscriptionGroups.filter(group =>
+    connectionAuth[group.connectionId]?.status.kind !== 'unauthenticated');
+  return subscriptionGroups.length === state.subscriptionGroups.length ? state : { ...state, subscriptionGroups };
 }
 
 /** 一整份 live state 里,哪几家此刻是「登录已失效」—— 给资源库图标网格一次读完,❌ 每格各订阅一份。 */
@@ -47,11 +60,8 @@ export function expiredProviderIds(list: Record<string, { auth?: AuthStatusModel
   return ids;
 }
 
-/**
- * 最近一轮是不是因为「登录不能用了」失败的 —— 读 session-runtime 分好类的那一格(`outcome.signInRequired`),
- * ❌ 不看回复原文。之后又有一轮(成功、取消、别的失败)就不再算:那时的状况由那一轮说。
- */
-export function lastTurnSignInRequired(turns: readonly Pick<TranscriptTurn, 'outcome'>[]): boolean {
+export function lastTurnSignInReason(turns: readonly Pick<TranscriptTurn, 'outcome'>[]): 'required' | 'revoked' | null {
   const outcome = turns.at(-1)?.outcome;
-  return outcome?.kind === 'error' && outcome.signInRequired === true;
+  return outcome?.kind === 'error' && outcome.signInRequired
+    ? outcome.signInReason === 'revoked' ? 'revoked' : 'required' : null;
 }

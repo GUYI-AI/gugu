@@ -1,0 +1,11 @@
+{
+  "errors": [
+    {
+      "message": "Field 'nme' doesn't exist on type 'User'",
+      "locations": [{ "line": 1, "column": 13 }],
+      "path": ["query", "me", "nme"],
+      "extensions": { "code": "undefinedField", "typeName": "User", "fieldName": "nme" }
+    }
+  ],
+  "account_id": 9876543
+}

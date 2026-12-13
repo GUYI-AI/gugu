@@ -44,7 +44,7 @@ export const githubController = createRPCController({
       return { connected: false, accounts: [], defaultAccountId: null };
     }),
 
-  auth: async (): Promise<GitHubAuthResponse> => {
+  auth: async (ownerConnection: boolean = false): Promise<GitHubAuthResponse> => {
     let result: Awaited<ReturnType<typeof githubDeviceFlowService.start>>;
     try {
       result = await githubDeviceFlowService.start();
@@ -69,8 +69,9 @@ export const githubController = createRPCController({
         return { success: false, error: message };
       }
 
-      events.emit(githubAuthSuccessChannel, { user: result.user });
-      return { success: true, account: accountSummary };
+      // Owner metadata must be committed before its dialog reports success.
+      if (!ownerConnection) events.emit(githubAuthSuccessChannel, { user: result.user });
+      return { success: true, account: accountSummary, ...(ownerConnection ? { user: result.user } : {}) };
     } catch (error) {
       log.error('Failed to register GitHub account after device flow:', error);
       const message = 'Failed to register GitHub account';
@@ -127,12 +128,6 @@ export const githubController = createRPCController({
     }),
 
   // -- Repositories --------------------------------------------------------
-
-  getRepositories: (accountId?: string) =>
-    Result.tryAsync(() => repoService.listRepositories({ accountId })).unwrapOrElse((error) => {
-      log.error('Failed to get repositories:', error);
-      return [];
-    }),
 
   getOwners: (
     accountId?: string
@@ -196,20 +191,5 @@ export const githubController = createRPCController({
     }).unwrapOrElse((error) => {
       log.error('Failed to create repository:', error);
       return { success: false, error: error.message ?? 'Failed to create repository' };
-    }),
-
-  deleteRepository: (params: {
-    owner: string;
-    name: string;
-    accountId?: string | null;
-  }): Promise<{ success: true } | { success: false; error: string }> =>
-    Result.tryAsync<{ success: true } | { success: false; error: string }>(async () => {
-      await repoService.deleteRepository(params.owner, params.name, {
-        accountId: params.accountId ?? undefined,
-      });
-      return { success: true };
-    }).unwrapOrElse((error) => {
-      log.error('Failed to delete repository:', error);
-      return { success: false, error: error.message ?? 'Failed to delete repository' };
     }),
 });

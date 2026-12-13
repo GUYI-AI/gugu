@@ -1,0 +1,167 @@
+name: Warm shared CI caches
+on:
+  push:
+    branches: [dev]
+permissions:
+  contents: read
+cache-mode: write
+# Finish the current seed even during frequent merges; only the newest pending push waits.
+concurrency:
+  group: community-ci-cache-dev
+  cancel-in-progress: false
+env:
+  CI: true
+  GUGU_SUPABASE_URL: http://127.0.0.1:54321
+  VITE_SUPABASE_URL: http://127.0.0.1:54321
+  GUGU_SUPABASE_ANON_KEY: community-build-placeholder
+  VITE_SUPABASE_ANON_KEY: community-build-placeholder
+jobs:
+  eslint:
+    name: Seed Linux dependencies and ESLint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - id: setup
+        uses: ./.github/actions/setup-community
+        with:
+          save-cache: 'true'
+          electron: 'false'
+          native-pnpm: 'true'
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        uses: actions/cache@v4
+        with:
+          path: node_modules/.cache/eslint
+          key: eslint-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', '.eslintrc*', 'scripts/checks/eslint-cached.mts', 'scripts/checks/eslint-ast-rules.mjs', 'scripts/checks/eslint-ratchet.mjs', 'scripts/checks/button-style-debt-baseline.json') }}-${{ steps.setup.outputs.source-tree }}
+          restore-keys: eslint-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', '.eslintrc*', 'scripts/checks/eslint-cached.mts', 'scripts/checks/eslint-ast-rules.mjs', 'scripts/checks/eslint-ratchet.mjs', 'scripts/checks/button-style-debt-baseline.json') }}-
+      - run: pnpm lint:source
+      - uses: ./.github/actions/setup-linux-tools
+        with:
+          profile: media
+  unit:
+    name: Seed Vitest (${{ matrix.shard }}/3)
+    # At most one background hosted job: leave room for the full PR matrix.
+    needs: eslint
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GUGU_VITEST_MODULE_CACHE: '1'
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - id: setup
+        uses: ./.github/actions/setup-community
+        with:
+          # Keep the full dependency and Electron archives warm for unit and packaging jobs.
+          save-cache: ${{ matrix.shard == 1 && 'true' || 'false' }}
+      - name: Set up real ripgrep for native file-boundary regressions
+        uses: ./.github/actions/setup-linux-tools
+        with:
+          profile: unit
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        uses: actions/cache@v4
+        with:
+          path: node_modules/.experimental-vitest-cache
+          key: vitest-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', 'vitest.config.ts', 'tsconfig*.json', 'scripts/vitest-*.ts', 'apps/desktop/electron/sessionpage/emdash-aliases.mjs') }}-shards-3-${{ matrix.shard }}-${{ steps.setup.outputs.source-tree }}
+          restore-keys: vitest-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', 'vitest.config.ts', 'tsconfig*.json', 'scripts/vitest-*.ts', 'apps/desktop/electron/sessionpage/emdash-aliases.mjs') }}-shards-3-${{ matrix.shard }}-
+      - run: pnpm exec vitest run --project gugu --project session-packages --project session-main --project session-chat-ui --shard=${{ matrix.shard }}/3
+      # The desktop profile verifies Electron's shared libraries. This shard already installs Electron.
+      - if: matrix.shard == 1
+        uses: ./.github/actions/setup-linux-tools
+        with:
+          profile: desktop
+  gradle:
+    name: Seed Android Gradle dependencies
+    # Remain inside the existing one-job background budget; do not delay Vitest seeding.
+    needs: unit
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GUGU_SUPABASE_URL: https://community-build.invalid
+      VITE_SUPABASE_URL: https://community-build.invalid
+      GUGU_SUPABASE_ANON_KEY: header.eyJyb2xlIjoiYW5vbiJ9.signature
+      VITE_SUPABASE_ANON_KEY: header.eyJyb2xlIjoiYW5vbiJ9.signature
+      GUGU_CLOUD_COMPUTER_ENABLED: 'false'
+      VITE_GUGU_CLOUD_COMPUTER_ENABLED: 'false'
+      GUGU_PLATFORM_MODELS_ENABLED: 'false'
+      VITE_GUGU_PLATFORM_MODELS_ENABLED: 'false'
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - uses: actions/checkout@v4
+      - id: java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - id: gradle
+        uses: ./.github/actions/setup-gradle-cache
+        with:
+          java-version: ${{ steps.java.outputs.version }}
+          lookup-only: 'true'
+      # No exact snapshot: start from the newest older one instead of resolving every dependency from scratch. Cold
+      # resolution from hosted runners met Maven Central 429s (Too Many Requests) and failed this seed repeatedly.
+      - if: steps.gradle.outputs.cache-hit != 'true'
+        uses: ./.github/actions/setup-gradle-cache
+        with:
+          java-version: ${{ steps.java.outputs.version }}
+      - if: steps.gradle.outputs.cache-hit != 'true'
+        uses: ./.github/actions/setup-community
+      - if: steps.gradle.outputs.cache-hit != 'true'
+        uses: ./.github/actions/setup-linux-tools
+        with:
+          profile: android
+      - if: steps.gradle.outputs.cache-hit != 'true'
+        run: pnpm android:build
+      - if: steps.gradle.outputs.cache-hit != 'true'
+        name: Resolve JVM and instrumentation build dependencies without an emulator
+        run: |
+          bash scripts/build/android-gradle-build.sh testDebugUnitTest
+          # Match the emulator job's app scope. The unqualified task also builds
+          # instrumentation APKs for generated Capacitor plugin modules.
+          bash scripts/build/android-gradle-build.sh :app:assembleDebugAndroidTest
+          # connectedDebugAndroidTest needs a device; this resolves the test platform it runs on.
+          bash scripts/build/android-gradle-build.sh :app:resolveUnifiedTestPlatform
+          bash scripts/build/android-gradle-build.sh --stop
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/dev' && steps.gradle.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.gradle.outputs.cache-paths }}
+          key: ${{ steps.gradle.outputs.cache-key }}
+  prune-vitest:
+    name: Prune old Vitest snapshots
+    needs: gradle
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev' && !cancelled()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci/expired-vitest-caches.mjs
+          sparse-checkout-cone-mode: false
+      - name: Keep three snapshots per compatible Vitest shard
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          expired=$(gh api --method GET --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/caches" \
+            -F ref=refs/heads/dev -F key=vitest-v1- -F per_page=100 | node scripts/ci/expired-vitest-caches.mjs)
+          while IFS= read -r id; do
+            if [[ -z "$id" ]]; then continue; fi
+            if ! response=$(gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id" --silent 2>&1); then
+              if [[ "$response" != *'(HTTP 404)'* ]]; then
+                printf '%s\n' "$response" >&2
+                exit 1
+              fi
+            fi
+            echo "Expired Vitest cache $id"
+          done <<< "$expired"

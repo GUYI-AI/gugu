@@ -10,7 +10,8 @@
  *  · 渲染层(会话页经 gugu 侧的桥)问「哪些设备能直连」,决定新建时给不给「编程」、打开时用不用终端;
  *  · 会话页引擎开端口转发时问「这台怎么连」(DirectTerminalResolver)。
  */
-import { spawn, spawnSync } from 'node:child_process'
+import { remoteServerStartCommand } from './server-names'
+import { spawn, spawnSync } from '@gugu/core/local/childProcess'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -20,9 +21,9 @@ import {
   SERVER_SSH_MACHINES_CHANNELS,
   type SshMachineSummary,
   type SshSignInState,
-} from '../../src/lib/serverSshMachines'
-import type { DirectTerminalResolver } from '../session/main/core/pty/direct-terminal/controller'
-import type { DirectTerminalAskpass } from '../session/main/core/pty/direct-terminal/ssh-connect'
+} from '../../shared/server-ssh-machines'
+import type { DirectTerminalResolver } from '../../src/session/shared/direct-terminal-link'
+import type { DirectTerminalAskpass } from '../../src/session/shared/ssh-prompt'
 import {
   buildEnsureMasterArgs,
   buildForwardSshArgs,
@@ -48,6 +49,8 @@ export type SshMachine = {
   /** 给人看的一串(`用户@主机:端口`)。 */
   display: string
   addedAt: string
+  /** Explicit pause of this desktop's device link; interactive terminals stay independent. */
+  deviceLinkPaused?: true
 }
 
 const ID = /^[A-Za-z0-9_-]{1,128}$/
@@ -77,7 +80,7 @@ export function parseSshMachines(text: string): SshMachine[] {
 }
 
 /** 同一台设备再装一次(换了地址、换了端口)就覆盖旧的那条。 */
-export function upsertSshMachine(machines: readonly SshMachine[], next: SshMachine): SshMachine[] {
+function upsertSshMachine(machines: readonly SshMachine[], next: SshMachine): SshMachine[] {
   return [...machines.filter((m) => m.deviceId !== next.deviceId), next]
 }
 
@@ -86,13 +89,13 @@ export function findSshMachine(machines: readonly SshMachine[], deviceId: string
 }
 
 /** 刚装上、设备行还没出现的宽限(装好到第一次心跳落库通常几秒;多给些余量)。 */
-export const RECONCILE_GRACE_MS = 10 * 60_000
+const RECONCILE_GRACE_MS = 10 * 60_000
 
 /**
  * #6264 账号名下已经没有的机器(在别的电脑上被移除了)—— 这台电脑也该忘掉它,❌ 留一条通不到任何东西的映射。
  * 只看这个账号装上的;刚装上还在宽限里的不算(它的设备行可能还没落库)。纯函数。
  */
-export function machinesGoneFromAccount(
+function machinesGoneFromAccount(
   machines: readonly SshMachine[],
   ownerUserId: string,
   present: ReadonlySet<string>,
@@ -115,8 +118,9 @@ export type SshMachineStore = {
 }
 
 /** 渲染层看得到的那一份:设备 id + 给人看的地址。❌ 不给目的地原串与端口(它们只在真连的时候用)。 */
-export function summarizeSshMachines(machines: readonly SshMachine[]): SshMachineSummary[] {
-  return machines.map((m) => ({ deviceId: m.deviceId, display: m.display }))
+function summarizeSshMachines(machines: readonly SshMachine[]): SshMachineSummary[] {
+  const startCommand = remoteServerStartCommand()
+  return machines.map((m) => ({ deviceId: m.deviceId, display: m.display, startCommand }))
 }
 
 export function createSshMachineStore(file: string): SshMachineStore {
@@ -287,7 +291,7 @@ function tunnelForward(
 export function closeMachineMaster(machine: SshMachine, controlPath: string | null = terminalControlPath()): Promise<void> {
   if (!controlPath) return Promise.resolve()
   return new Promise((resolve) => {
-    const child = spawn('ssh', buildMuxControlArgs(sshTargetOf(machine), controlPath, 'exit'), { stdio: 'ignore', windowsHide: true })
+    const child = spawn('ssh', buildMuxControlArgs(sshTargetOf(machine), controlPath, 'exit'), { stdio: 'ignore' })
     child.on('error', () => resolve())
     child.on('exit', () => resolve())
   })
@@ -311,13 +315,16 @@ export function closeSshMasters(dir: string | null = sshControlDir(), run: (args
 }
 
 function defaultRunSync(args: string[]): void {
-  spawnSync('ssh', args, { stdio: 'ignore', timeout: 2_000, windowsHide: true })
+  spawnSync('ssh', args, { stdio: 'ignore', timeout: 2_000 })
 }
 
-/** 启动时那一次:不挡主进程(退出时才用同步的那一份,进程马上要走了)。 */
-export function runSshInBackground(args: string[]): void {
-  const child = spawn('ssh', args, { stdio: 'ignore', windowsHide: true })
-  child.on('error', () => undefined)
+/** 启动时那一次:不挡主进程(退出时才用同步的那一份,进程马上要走了);它结束时兑现。 */
+export function runSshInBackground(args: string[]): Promise<void> {
+  const child = spawn('ssh', args, { stdio: 'ignore' })
+  return new Promise((resolve) => {
+    child.on('error', () => resolve())
+    child.on('close', () => resolve())
+  })
 }
 
 /**
@@ -368,13 +375,12 @@ export function registerSshMachinesIpc(options: {
   /** 桌面此刻登着的账号;映射只认同一个账号装上的机器。 */
   currentUserId?: () => Promise<string | null>
 }): void {
+  const readOwnerId = async () => (await options.currentUserId?.().catch(() => null)) ?? null
   // 只给桌面此刻登着的账号装上的那些(换了账号,上一个人的机器 ❌ 出现在这个人的列表里、❌ 被挑成 SSH 通道)。
   const mine = async (): Promise<SshMachine[]> => {
-    const userId = (await options.currentUserId?.().catch(() => null)) ?? null
+    const userId = await readOwnerId()
     return userId ? options.store.list().filter((m) => m.ownerUserId === userId) : []
   }
-  const ids = async () => (await mine()).map((m) => m.deviceId)
-  options.ipcMain.handle(SERVER_SSH_MACHINES_CHANNELS.list, () => ids())
   options.ipcMain.handle(SERVER_SSH_MACHINES_CHANNELS.describe, async () => summarizeSshMachines(await mine()))
   options.ipcMain.handle(SERVER_SSH_MACHINES_CHANNELS.forget, async (_event, deviceId: unknown) => {
     if (typeof deviceId !== 'string' || !ID.test(deviceId)) return false
@@ -389,7 +395,7 @@ export function registerSshMachinesIpc(options: {
   options.ipcMain.handle(SERVER_SSH_MACHINES_CHANNELS.reconcile, async (_event, input: unknown) => {
     const { owner, present } = (input ?? {}) as { owner?: unknown; present?: unknown }
     if (!Array.isArray(present) || !present.every((id) => typeof id === 'string')) return 0
-    const userId = (await options.currentUserId?.().catch(() => null)) ?? null
+    const userId = await readOwnerId()
     // 名单必须是此刻登着的这个人的(换号那一瞬,上一个人的名单 ❌ 拿来删这个人的机器)。
     if (!userId || owner !== userId) return 0
     const gone = machinesGoneFromAccount(options.store.list(), userId, new Set(present as string[]), Date.now())
@@ -400,29 +406,26 @@ export function registerSshMachinesIpc(options: {
     return gone.length
   })
 
-  const machineFor = async (deviceId: string): Promise<SshMachine | null> => {
-    const userId = (await options.currentUserId?.().catch(() => null)) ?? null
-    return userId ? findSshMachine(options.store.list(), deviceId, userId) : null
-  }
   // 设置页与会话页侧栏可能同时来问同一台:在途的并成一次,答案留一分钟(❌ 每个面各连一次 SSH)。
   const signInAsked = new Map<string, { at: number; answer: Promise<SshSignInState> }>()
   options.ipcMain.handle(SERVER_SSH_MACHINES_CHANNELS.signInState, async (_event, deviceId: unknown): Promise<SshSignInState> => {
     if (typeof deviceId !== 'string' || !ID.test(deviceId)) return { state: 'unknown' }
-    const cached = signInAsked.get(deviceId)
-    if (cached && Date.now() - cached.at < 60_000) return cached.answer
     const answer = (async (): Promise<SshSignInState> => {
-      const machine = await machineFor(deviceId)
+      const userId = await readOwnerId()
+      const machine = userId ? findSshMachine(options.store.list(), deviceId, userId) : null
       if (!machine) return { state: 'unknown' }
-      return sshSignInState({ target: sshTargetOf(machine), controlPath: terminalControlPath(), userId: machine.ownerUserId })
+      const cached = signInAsked.get(`${machine.ownerUserId}:${deviceId}`)
+      if (cached && Date.now() - cached.at < 60_000) return cached.answer
+      const probe = sshSignInState({ target: sshTargetOf(machine), controlPath: terminalControlPath(), userId: machine.ownerUserId })
+      signInAsked.set(`${machine.ownerUserId}:${deviceId}`, { at: Date.now(), answer: probe })
+      return probe
     })()
-    signInAsked.set(deviceId, { at: Date.now(), answer })
     return answer
   })
   options.store.onChange(() => {
-    void ids().then((list) => {
-      const win = options.getWindow()
-      if (win && !win.isDestroyed()) win.webContents.send(SERVER_SSH_MACHINES_CHANNELS.changed, list)
-    })
+    // A change signal: the renderer reads its list again (`describe`).
+    const win = options.getWindow()
+    if (win && !win.isDestroyed()) win.webContents.send(SERVER_SSH_MACHINES_CHANNELS.changed)
   })
 }
 

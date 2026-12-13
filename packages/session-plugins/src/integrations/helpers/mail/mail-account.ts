@@ -9,7 +9,7 @@ import z from 'zod';
 
 export type MailProvider = 'qq' | 'netease' | 'enterprise';
 
-export type MailServer = { host: string; port: number; secure: boolean };
+type MailServer = { host: string; port: number; secure: boolean };
 
 /** 存进凭据库的一份:地址、授权码、两台服务器。一个邮箱一份(多个邮箱 = 多个账号)。 */
 export const mailAccountSchema = z.object({

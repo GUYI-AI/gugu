@@ -30,7 +30,6 @@ export const w44 = style({ width: '11rem' });
 export const w48 = style({ width: '12rem' });
 export const w52 = style({ width: '13rem' });
 export const w64 = style({ width: '16rem' });
-export const w72 = style({ width: '18rem' });
 export const w80 = style({ width: '20rem' });
 export const w96 = style({ width: '24rem' });
 export const maxW2xl = style({ maxWidth: '42rem' });
@@ -52,7 +51,6 @@ export const minHScreen = style({ minHeight: '100vh' });
 export const size15 = style({ width: '0.375rem', height: '0.375rem' });
 export const size3 = style({ width: '0.75rem', height: '0.75rem' });
 export const size35 = style({ width: '0.875rem', height: '0.875rem' });
-export const size4 = style({ width: '1rem', height: '1rem' });
 
 // ── Grid column templates ─────────────────────────────────────────────────────
 
@@ -74,21 +72,23 @@ export const lgCols7 = style({
 });
 
 // ── Child-combinator selectors (cannot be expressed in sprinkles) ─────────────
+// `> :where(:not(:first-child))`, never `> * + *`: a sibling combinator with nothing on its left re-styles whole
+// subtrees on every insertion (check-css-parses.mjs). `:where()` keeps the specificity of the old form.
 
 export const divideX = style({});
-globalStyle(`${divideX} > * + *`, { borderLeftWidth: '1px', borderLeftStyle: 'solid' });
+globalStyle(`${divideX} > :where(:not(:first-child))`, { borderLeftWidth: '1px', borderLeftStyle: 'solid' });
 
 export const divideBorder = style({});
-globalStyle(`${divideBorder} > * + *`, { borderColor: vars.border });
+globalStyle(`${divideBorder} > :where(:not(:first-child))`, { borderColor: vars.border });
 
 export const spaceY15 = style({});
-globalStyle(`${spaceY15} > * + *`, { marginTop: '0.375rem' });
+globalStyle(`${spaceY15} > :where(:not(:first-child))`, { marginTop: '0.375rem' });
 
 export const spaceY4 = style({});
-globalStyle(`${spaceY4} > * + *`, { marginTop: '1rem' });
+globalStyle(`${spaceY4} > :where(:not(:first-child))`, { marginTop: '1rem' });
 
 export const spaceY6 = style({});
-globalStyle(`${spaceY6} > * + *`, { marginTop: '1.5rem' });
+globalStyle(`${spaceY6} > :where(:not(:first-child))`, { marginTop: '1.5rem' });
 
 // ── Effects ───────────────────────────────────────────────────────────────────
 

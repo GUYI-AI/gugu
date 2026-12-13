@@ -229,4 +229,4 @@ For Drizzle column helpers, use the exported `parseVersionedColumn` and
 | `automations.session_config` | `apps/desktop/src/session/shared/automations/config.ts` | v1 (versioned from start) |
 | `ssh_connections.metadata` | `apps/desktop/src/session/shared/ssh-connection-metadata.ts` | unversioned (v0) |
 | `sessions.linked_issue` | `apps/desktop/src/session/shared/core/linked-issue.ts` | unversioned (v0) |
-| `workspaces.data` | `apps/desktop/src/session/shared/workspace-provider-data.ts` | unversioned (v0) |
+| `workspaces.data` | `apps/desktop/electron/session/main/core/workspaces/workspace-provider-data.ts` | unversioned (v0) |

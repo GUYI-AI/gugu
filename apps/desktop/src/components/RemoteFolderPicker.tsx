@@ -1,14 +1,19 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronRight, Folder, FolderPlus, FileText, Home, Link as LinkIcon, RefreshCw } from '@/lib/icons'
-import { deviceFsListDirectory, deviceFsMakeDirectory } from '../lib/deviceFs'
-import type { DeviceFsEntry, DeviceFsListResult } from '@gugu/core/cloud/deviceFsProtocol'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { ChevronRight, FolderPlus, Home, Link as LinkIcon, RefreshCw } from '@/lib/icons'
+import { deviceFsMakeDirectory } from '../lib/deviceFs'
+import type { DeviceFsEntry } from '@gugu/core/cloud/deviceFsProtocol'
+import { remoteDirectory, RemoteDirectoryError, UNREACHABLE_PATH_CODES, type RemoteDirectory } from '../lib/remoteDirectory'
+import { refreshFailure, useReplica, useReplicaFetching } from '../lib/replica'
+import { FileMark, FolderMark } from '@gugu/session-ui/file-mark'
 import type { DeviceRpcError } from '../lib/deviceRpc'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
+import { menuShowsSearch } from '@gugu/session-ui/react/primitives'
 import { rendererLogger } from '../lib/log'
 import { Button } from './ui/Button'
 import { IconButton } from './ui/IconButton'
 import { SearchField } from './ui/SearchField'
+import { Sheet } from './ui/Sheet'
 import {
   broadRootKind,
   completionCandidates,
@@ -17,10 +22,10 @@ import {
   joinPath,
   newFolderNameProblem,
   pathSegments,
-  sortEntries,
   splitCompletionDraft,
-} from './remoteFolderPath'
+} from '@/lib/remoteFolderPath'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
+import { isImeComposing } from '@/lib/ime'
 
 const LIST_DIRECTORY_TIMEOUT_MS = 20_000
 const COMPLETION_DEBOUNCE_MS = 150
@@ -31,10 +36,11 @@ type Props = {
   initialPath?: string
   onSelect: (path: string) => void
   onCancel?: () => void
+  /** In the phone's sheet, which goes back, closes and sets the height: one line for the path, one action under the folders. */
+  compact?: boolean
 }
 
-/** 手上这份目录读数:选择器永远停在一个**确实存在**的文件夹上,选中的就是它。 */
-type Listing = { path: string; entries: DeviceFsEntry[] }
+type Place = { path: string; hidden: boolean }
 
 /**
  * 最近一次「去某个路径」没去成的原因。它不替换手上那份读数 —— 去不成就留在原地、说清楚为什么,
@@ -46,6 +52,12 @@ type NavError =
   | { kind: 'unreachable'; path: string }
 
 type NewFolderState = { name: string; busy: boolean; error: string | null }
+
+function navErrorOf(path: string, error: Error): NavError {
+  if (error instanceof RemoteDirectoryError) return { kind: 'rpc', path, error: error.rpcError }
+  // @@@remote-dir-timeout-hint (#670) - the device-RPC timeout as an actionable message, ❌ the raw timeout string.
+  return { kind: error.name === 'DeviceRpcTimeoutError' ? 'timeout' : 'unreachable', path }
+}
 
 function navErrorMessage(error: NavError, t: (key: string, options?: Record<string, unknown>) => string): string {
   if (error.kind === 'timeout') return t('create.remoteFolders.error.timeout')
@@ -70,30 +82,57 @@ function navErrorMessage(error: NavError, t: (key: string, options?: Record<stri
   }
 }
 
-function entryIcon(kind: DeviceFsEntry['kind']) {
-  if (kind === 'dir') return <Folder size={14} />
-  if (kind === 'symlink') return <LinkIcon size={14} />
-  return <FileText size={14} />
+function entryIcon({ kind, name }: DeviceFsEntry) {
+  if (kind === 'dir') return <FolderMark size={16} />
+  if (kind === 'symlink') return <LinkIcon size={16} />
+  return <FileMark name={name} size={16} />
 }
 
-export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCancel }: Props) {
+export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCancel, compact }: Props) {
   const { t } = useTranslation('agents')
-  const [listing, setListing] = useState<Listing | null>(null)
-  /** 那台机器上的主目录。新版本的机器每次列目录都报;老版本的只能从「列 ~ 得到的路径」认出来。 */
-  const [home, setHome] = useState<string | null>(null)
-  const [loading, setLoading] = useState(false)
-  // @@@remote-dir-progress (#848) - show elapsed seconds while loading so the wait for the remote
-  // device-RPC never reads as a frozen "永远 loading" (the call times out at LIST_DIRECTORY_TIMEOUT_MS).
-  const [loadElapsed, setLoadElapsed] = useState(0)
-  const loadTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
-  const [navError, setNavError] = useState<NavError | null>(null)
+  const [target, setTarget] = useState<Place>({ path: initialPath, hidden: false })
+  /** Where it stood when it set off: still shown while `target` is read or failed. */
+  const [from, setFrom] = useState<Place | null>(null)
   const [showHidden, setShowHidden] = useState(false)
-  const [truncatedCount, setTruncatedCount] = useState<number | null>(null)
   const [filter, setFilter] = useState('')
   const [confirmBroad, setConfirmBroad] = useState<'root' | 'home' | null>(null)
+  const dismissBroad = () => setConfirmBroad(null)
+  const broadTitle = t(confirmBroad === 'root' ? 'create.remoteFolders.broadRoot' : 'create.remoteFolders.broadHome')
   const [newFolder, setNewFolder] = useState<NewFolderState | null>(null)
-  const abortRef = useRef<AbortController | null>(null)
-  const lastRequestRef = useRef<{ path: string; hidden: boolean }>({ path: initialPath, hidden: false })
+
+  const [opened, setOpened] = useState({ deviceId, initialPath })
+  if (opened.deviceId !== deviceId || opened.initialPath !== initialPath) {
+    setOpened({ deviceId, initialPath })
+    setTarget({ path: initialPath, hidden: false })
+    setFrom(null)
+  }
+
+  const asked = useReplica(remoteDirectory, [deviceId, target.path, target.hidden])
+  // 首次打开的起点去不了(被删了、没权限)就退回主目录,❌ 停在一片空白上。
+  const fellBack = from === null && target.path === initialPath && target.path !== '~' && asked.state === 'error'
+    && asked.error instanceof RemoteDirectoryError && UNREACHABLE_PATH_CODES.includes(asked.error.rpcError.code)
+  const current: Place = useMemo(() => (fellBack ? { path: '~', hidden: target.hidden } : target), [fellBack, target])
+  const reading = useReplica(remoteDirectory, [deviceId, current.path, current.hidden])
+  const standing = useReplica(remoteDirectory, from ? [deviceId, from.path, from.hidden] : null, { read: false })
+  // An older machine reports its home only when `~` is listed: what a listing of `~` said, if one was read.
+  const tilde = useReplica(remoteDirectory, [deviceId, '~', false], { read: false })
+
+  const listing: RemoteDirectory | null = reading.state === 'value' ? reading.value : standing.state === 'value' ? standing.value : null
+  // A refresh is loading too; a failed one is said beside the listing still shown (❌ the old listing as if current).
+  const refreshing = useReplicaFetching(remoteDirectory, [deviceId, current.path, current.hidden])
+  const loading = reading.state === 'unknown' || refreshing
+  const navError = reading.state !== 'unknown' && reading.error ? navErrorOf(current.path, reading.error) : null
+  const home = listing?.home ?? (tilde.state === 'value' ? tilde.value.home : null)
+  const truncatedCount = listing?.truncated ?? null
+
+  // @@@remote-dir-progress (#848) - elapsed seconds while loading, ❌ a frozen "永远 loading". A view timer, not a read.
+  const [loadElapsed, setLoadElapsed] = useState(0)
+  useEffect(() => {
+    setLoadElapsed(0)
+    if (!loading) return
+    const timer = setInterval(() => setLoadElapsed((s) => s + 1), 1000)
+    return () => clearInterval(timer)
+  }, [loading, current.path, current.hidden])
 
   /**
    * 地址栏可以直接输入路径(与访达「前往文件夹」、文件选择框敲 `/` 同一个习惯):已知路径时一层层点太慢,
@@ -102,124 +141,58 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
    */
   const [pathDraft, setPathDraft] = useState<string | null>(null)
   const pathInputRef = useRef<HTMLInputElement | null>(null)
-  const [completion, setCompletion] = useState<{ dir: string; entries: DeviceFsEntry[] } | null>(null)
   const [highlight, setHighlight] = useState(-1)
 
-  const stopTimer = useCallback(() => {
-    if (loadTimerRef.current) { clearInterval(loadTimerRef.current); loadTimerRef.current = null }
-  }, [])
+  const navigate = useCallback((path: string, hidden: boolean) => {
+    // Stand on what is shown now (a one-moment decision); a target never read stays out of it.
+    const shown = remoteDirectory.peek(deviceId, current.path, current.hidden)
+    if (shown.state === 'value') setFrom(current)
+    setTarget({ path, hidden })
+    setConfirmBroad(null)
+    setFilter('')
+    setNewFolder(null)
+    // Asked again for the folder already shown (refresh / the same path typed): read it now.
+    if (path === current.path && hidden === current.hidden) void remoteDirectory.refresh(deviceId, path, hidden)
+  }, [current, deviceId])
 
-  const navigate = useCallback(
-    async (path: string, hidden: boolean) => {
-      lastRequestRef.current = { path, hidden }
-      abortRef.current?.abort()
-      const controller = new AbortController()
-      abortRef.current = controller
-      setLoading(true)
-      setLoadElapsed(0)
-      stopTimer()
-      loadTimerRef.current = setInterval(() => setLoadElapsed((s) => s + 1), 1000)
-      setNavError(null)
-      setConfirmBroad(null)
-      try {
-        const response = await deviceFsListDirectory(
-          deviceId,
-          { path, show_hidden: hidden },
-          // @@@remote-dir-no-retry (#670) - a directory listing either resolves or it doesn't; retrying
-          { signal: controller.signal, timeoutMs: LIST_DIRECTORY_TIMEOUT_MS, retryOnTimeout: false },
-        )
-        if (controller.signal.aborted) return
-        const result: DeviceFsListResult | undefined = response.result
-        if (!result) {
-          const error = response.error ?? { code: 'internal_error', message: 'empty response' }
-          if (response.error?.code && !['not_found', 'not_a_directory', 'permission_denied', 'path_blocked', 'invalid_path'].includes(response.error.code)) {
-            log.warn({ deviceId, path, error }, 'list-directory failed')
-          }
-          setNavError({ kind: 'rpc', path, error })
-          return
-        }
-        setListing({ path: result.path, entries: sortEntries(result.entries) })
-        if (result.home) setHome(result.home)
-        else if (path === '~') setHome(result.path)
-        setFilter('')
-        setNewFolder(null)
-        setTruncatedCount(response.error?.code === 'too_many_entries' ? result.entries.length : null)
-      } catch (err) {
-        if (controller.signal.aborted || (err as Error)?.name === 'AbortError') return
-        // @@@remote-dir-timeout-hint (#670) - surface the device-RPC timeout as an actionable message
-        // (host unreachable / old build) instead of the raw "设备 RPC timed out after Nms" string.
-        log.warn({ deviceId, path, error: String((err as Error)?.message ?? err) }, 'list-directory threw')
-        setNavError({ kind: (err as Error)?.name === 'DeviceRpcTimeoutError' ? 'timeout' : 'unreachable', path })
-      } finally {
-        if (!controller.signal.aborted) {
-          stopTimer()
-          setLoading(false)
-        }
-      }
-    },
-    [deviceId, stopTimer],
-  )
-
-  // 首次打开:先去调用方给的起点;那里去不了(被删了、没权限)就退回主目录,❌ 停在一片空白上。
-  useEffect(() => {
-    void navigate(initialPath, false)
-    return () => {
-      abortRef.current?.abort()
-      // @@@1647 卸载/重跑即清 elapsed 计时器,**别依赖 navigate 的 async finally**:卸载后 await 未 settle 时
-      // interval 仍会 tick → setState on unmounted → 测试环境 `window is not defined`(污染全员 CI 的 flaky)。
-      stopTimer()
-    }
-  }, [initialPath, navigate, stopTimer])
-  useEffect(() => {
-    if (listing || loading || !navError || navError.kind !== 'rpc') return
-    if (navError.path === '~') return
-    if (['not_found', 'not_a_directory', 'permission_denied', 'path_blocked'].includes(navError.error.code)) {
-      void navigate('~', showHidden)
-    }
-  }, [listing, loading, navError, navigate, showHidden])
-
-
-  const goTo = useCallback((path: string) => { void navigate(path, showHidden) }, [navigate, showHidden])
-  const retry = useCallback(() => {
-    const last = lastRequestRef.current
-    void navigate(last.path, last.hidden)
-  }, [navigate])
+  const goTo = useCallback((path: string) => { navigate(path, showHidden) }, [navigate, showHidden])
+  const retry = useCallback(() => { void remoteDirectory.refresh(deviceId, current.path, current.hidden) }, [current, deviceId])
 
   // ── 地址栏补全 ─────────────────────────────────────────────────────────────
   const draftSplit = pathDraft === null ? null : splitCompletionDraft(pathDraft)
   const completionDir = draftSplit?.dir ?? null
+  // 正在看的就是这个目录:直接用手上的读数,不再跨云问一趟。
+  const completingShown = completionDir !== null && listing !== null && (completionDir === listing.path || (completionDir === '~' && home === listing.path))
+  const [askedDir, setAskedDir] = useState<string | null>(null)
   useEffect(() => {
-    if (completionDir === null) { setCompletion(null); return }
-    // 正在看的就是这个目录:直接用手上的读数,不再跨云问一趟。
-    if (listing && (completionDir === listing.path || (completionDir === '~' && home === listing.path))) {
-      setCompletion({ dir: completionDir, entries: listing.entries })
-      return
-    }
-    let live = true
-    const timer = setTimeout(() => {
-      void deviceFsListDirectory(deviceId, { path: completionDir, show_hidden: true }, { timeoutMs: LIST_DIRECTORY_TIMEOUT_MS, retryOnTimeout: false })
-        .then((response) => {
-          if (live) setCompletion({ dir: completionDir, entries: response.result?.entries ?? [] })
-        })
-        .catch(() => { if (live) setCompletion({ dir: completionDir, entries: [] }) })
-    }, COMPLETION_DEBOUNCE_MS)
-    return () => { live = false; clearTimeout(timer) }
-  }, [completionDir, deviceId, home, listing])
+    if (completionDir === null || completingShown) { setAskedDir(null); return }
+    const timer = setTimeout(() => setAskedDir(completionDir), COMPLETION_DEBOUNCE_MS)
+    return () => clearTimeout(timer)
+  }, [completionDir, completingShown])
+  const completion = useReplica(remoteDirectory, askedDir !== null && askedDir === completionDir ? [deviceId, askedDir, true] : null)
+  const completionEntries: DeviceFsEntry[] | null = completingShown ? listing.entries : completion.state === 'value' ? completion.value.entries : null
   const suggestions = useMemo(
-    () => (draftSplit && completion && completion.dir === draftSplit.dir ? completionCandidates(completion.entries, draftSplit.prefix) : []),
-    [completion, draftSplit],
+    () => (draftSplit && completionEntries ? completionCandidates(completionEntries, draftSplit.prefix) : []),
+    [completionEntries, draftSplit],
   )
+  // A failed read, or a re-read failing under suggestions from the listing read before (they stay, the failure said over them).
+  const completionFailure = pathDraft !== null && !completingShown ? refreshFailure(completion) : null
+  const completionError = completionFailure ? navErrorOf(completionFailure instanceof RemoteDirectoryError ? completionFailure.path : askedDir ?? '', completionFailure) : null
   useEffect(() => { setHighlight(-1) }, [pathDraft])
 
+  const selectPathOnMount = useRef(false)
+  const mountPathInput = useCallback((input: HTMLInputElement | null) => {
+    pathInputRef.current = input
+    if (!input) return
+    // Transfer focus in the same commit that removes the focused breadcrumb button.
+    // Deferring this to a frame lets the dialog schedule its own lost-focus restoration.
+    input.focus()
+    if (selectPathOnMount.current) input.select()
+  }, [])
   const startEditingPath = useCallback((initial?: string) => {
-    setPathDraft(initial ?? listing?.path ?? initialPath)
-    requestAnimationFrame(() => {
-      const input = pathInputRef.current
-      if (!input) return
-      input.focus()
-      if (initial === undefined) input.select()
-    })
-  }, [initialPath, listing])
+    selectPathOnMount.current = initial === undefined
+    setPathDraft(initial ?? listing?.path ?? current.path)
+  }, [current.path, listing])
   const acceptSuggestion = useCallback((entry: DeviceFsEntry) => {
     if (!draftSplit) return
     setPathDraft(joinPath(draftSplit.dir, entry.name) + '/')
@@ -246,6 +219,7 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
       const response = await deviceFsMakeDirectory(deviceId, target, { timeoutMs: LIST_DIRECTORY_TIMEOUT_MS })
       if (response.result) {
         setNewFolder(null)
+        void remoteDirectory.refresh(deviceId, listing.path)
         goTo(response.result.path)
         return
       }
@@ -270,13 +244,12 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
     if (!listing || loading) return
     const broad = broadRootKind(listing.path, home)
     if (broad && !force) { setConfirmBroad(broad); return }
-    abortRef.current?.abort()
     onSelect(listing.path)
   }, [home, listing, loading, onSelect])
 
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent) => {
-      if (pathDraft !== null || newFolder) return
+      if (confirmBroad || pathDraft !== null || newFolder) return
       if ((event.target as HTMLElement | null)?.tagName === 'INPUT') return
       if (event.key === 'Escape') {
         event.preventDefault()
@@ -299,7 +272,7 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
         choose()
       }
     },
-    [choose, newFolder, onCancel, pathDraft, startEditingPath],
+    [choose, confirmBroad, newFolder, onCancel, pathDraft, startEditingPath],
   )
 
   // 打开时焦点落进选择框:否则直接敲 `/home/...` 哪儿也不去(实测),「敲 / 就开始输路径」形同虚设。
@@ -314,6 +287,26 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
   const selectedPath = listing?.path ?? ''
   const atHome = Boolean(listing && home && listing.path === home)
 
+  // 路径永远一行:放不下就从最前面一级级省掉,换成一个「…」;省到只剩上一级和当前这级还放不下,名字才各自用省略号。
+  const crumbsRef = useRef<HTMLDivElement | null>(null)
+  const typing = pathDraft !== null
+  const [rowWidth, setRowWidth] = useState(0)
+  useLayoutEffect(() => {
+    const row = crumbsRef.current
+    if (!row || typing) return
+    const observer = new ResizeObserver(() => setRowWidth(row.clientWidth))
+    observer.observe(row)
+    return () => observer.disconnect()
+  }, [typing])
+  // 省几级是按这条路径、这个宽度量出来的,换了哪个都从头量。
+  const [omitted, setOmitted] = useState({ path: selectedPath, rowWidth, levels: 0 })
+  const omit = omitted.path === selectedPath && omitted.rowWidth === rowWidth ? omitted.levels : 0
+  const onlyTwoLeft = omit >= segments.length - 2
+  useLayoutEffect(() => {
+    const row = crumbsRef.current
+    if (row && !onlyTwoLeft && row.scrollWidth > row.clientWidth) setOmitted({ path: selectedPath, rowWidth, levels: omit + 1 })
+  }, [omit, onlyTwoLeft, rowWidth, selectedPath])
+
   return (
     <div
       ref={rootRef}
@@ -325,11 +318,11 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
         // 它总是装在一张 Sheet 里(创建框的「浏览那台机器上的文件夹」):Sheet 已经是那一层浮起的面,
         // 这里 ❌ 再画一圈框 + 一层底色(box inside a box)。行数预算(design.md):只留三段之间的两条分界线
         // (地址栏 | 列表 | 底栏),其余提示条一律是 callout(一条色线 + 密度底),❌ 再各画一条 border。
-        'flex h-[420px] max-h-[70dvh] flex-col overflow-hidden outline-none',
+        'flex flex-col overflow-hidden outline-none', compact ? 'min-h-0 flex-1' : 'h-[420px] max-h-[70dvh]',
       )}
     >
       {/* 地址栏:主目录捷径 · 面包屑(点任意一级回去)· 点空白进入输入 · 刷新 */}
-      <div className="relative flex min-h-10 items-center gap-1 border-b border-[var(--border-subtle)] px-2 py-1 text-[length:var(--font-body)] text-[var(--text-secondary)]">
+      <div className={cn(compact ? 'px-0' : 'px-2', 'relative flex min-h-10 items-center gap-1 border-b border-[var(--border-subtle)] py-1 text-[length:var(--font-body)] text-[var(--text-secondary)]')}>
         <IconButton
           size="sm"
           aria-label={t('create.remoteFolders.home')}
@@ -338,14 +331,15 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
           disabled={loading || atHome}
           data-testid="remote-folder-home"
         >
-          <Home size={14} />
+          <Home size={compact ? 16 : 14} />
         </IconButton>
         {pathDraft !== null ? (
           <input
-            ref={pathInputRef}
+            ref={mountPathInput}
             value={pathDraft}
             onChange={(event) => setPathDraft(event.target.value)}
             onKeyDown={(event) => {
+              if (isImeComposing(event)) return
               if (event.key === 'Enter') {
                 event.preventDefault()
                 event.stopPropagation()
@@ -354,18 +348,16 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
                 event.preventDefault()
                 event.stopPropagation()
                 setPathDraft(null)
-              } else if (event.key === 'Tab' && suggestions.length > 0) {
+              } else if (suggestions.length > 0 && ['Tab', 'ArrowDown', 'ArrowUp'].includes(event.key)) {
                 event.preventDefault()
-                acceptSuggestion(suggestions[Math.max(0, highlight)])
-              } else if (event.key === 'ArrowDown' && suggestions.length > 0) {
-                event.preventDefault()
-                setHighlight((h) => (h + 1) % suggestions.length)
-              } else if (event.key === 'ArrowUp' && suggestions.length > 0) {
-                event.preventDefault()
-                setHighlight((h) => (h <= 0 ? suggestions.length - 1 : h - 1))
+                if (event.key === 'Tab') acceptSuggestion(suggestions[Math.max(0, highlight)])
+                else if (event.key === 'ArrowDown') setHighlight((h) => (h + 1) % suggestions.length)
+                else setHighlight((h) => (h <= 0 ? suggestions.length - 1 : h - 1))
               }
             }}
             onBlur={() => setPathDraft(null)}
+            // Without it Android's keyboard offers "next", which moves to the filter and drops the path.
+            enterKeyHint="go"
             spellCheck={false}
             autoCapitalize="off"
             autoCorrect="off"
@@ -376,26 +368,27 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
             placeholder={t('create.remoteFolders.pathPlaceholder')}
             data-testid="remote-folder-path-input"
             className={cn(
-              'min-w-0 flex-1 rounded-[var(--radius-control)] border border-[var(--accent)] bg-[var(--bg-primary)] px-2 py-1',
-              'font-mono text-[length:var(--font-body)] text-[var(--text-primary)] outline-none',
+              'min-w-0 flex-1 rounded-[var(--radius-control)] border border-[var(--primary)] bg-[var(--bg)] px-2 py-1',
+              'font-mono text-[length:var(--font-body)] text-[var(--fg)] outline-none',
             )}
           />
         ) : (
           <>
-            <div className="flex min-w-0 flex-1 flex-wrap items-center" onClick={(event) => { if (event.target === event.currentTarget) startEditingPath() }}>
-              {segments.map((segment, index) => {
-                const last = index === segments.length - 1
+            <div ref={crumbsRef} className="flex min-w-0 flex-1 items-center" onClick={(event) => { if (event.target === event.currentTarget) startEditingPath() }}>
+              {omit > 0 && <Button variant="ghost" size="sm" className="min-h-6 px-1" aria-label={t('create.remoteFolders.pathInput')} onClick={() => startEditingPath()} data-testid="remote-folder-path-omitted">…</Button>}
+              {segments.slice(omit).map((segment, index, shown) => {
+                const last = index === shown.length - 1
                 return (
-                  <span key={`${segment.path}-${index}`} className="inline-flex items-center">
-                    {index > 0 && <ChevronRight size={11} color="var(--text-tertiary)" />}
+                  <span key={segment.path} className={cn('inline-flex items-center', onlyTwoLeft && last ? 'min-w-0' : 'shrink-0', onlyTwoLeft && !last && 'max-w-1/2')}>
+                    {(omit > 0 || index > 0) && <ChevronRight size={11} color="var(--faint-fg)" className="shrink-0" />}
                     <Button
                       variant="ghost"
                       size="sm"
                       onClick={() => goTo(segment.path)}
                       disabled={loading}
-                      className={cn('min-h-6 px-1', last ? 'font-semibold text-[var(--text-primary)]' : 'text-[var(--accent)]')}
+                      className={cn('min-h-6 min-w-0 px-1', last ? 'font-semibold text-[var(--fg)]' : 'text-[var(--primary)]')}
                     >
-                      {segment.label}
+                      <span className="truncate">{segment.label}</span>
                     </Button>
                   </span>
                 )
@@ -418,23 +411,41 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
             </div>
           </>
         )}
-        <IconButton
-          size="sm"
-          onClick={retry}
-          disabled={loading}
-          title={t('create.remoteFolders.refresh')}
-          aria-label={t('create.remoteFolders.refresh')}
-        >
-          <RefreshCw size={12} />
-        </IconButton>
+        {compact && listing ? <IconButton size="sm" aria-label={t('create.remoteFolders.newFolder')} disabled={loading || newFolder !== null}
+          onClick={() => setNewFolder({ name: '', busy: false, error: null })} data-testid="remote-folder-new"><FolderPlus size={16} /></IconButton> : null}
+        {/* 去不成的原因:留在原地、在地址栏里说清楚、刷新钮换成「重试」(owner 11-08:❌ 横幅 / 列表上方另起一条)。
+            手上有读数时列表照常可用。 */}
+        {navError && !initialLoading ? (
+          <span role="alert" className="flex min-w-0 max-w-[60%] shrink items-center gap-1 text-[length:var(--font-caption)] text-[var(--danger-fg)]">
+            <span className="min-w-0 truncate" title={navErrorMessage(navError, t)}>{navErrorMessage(navError, t)}</span>
+            <Button variant="ghost" size="sm" className="shrink-0" onClick={retry}>
+              {t('create.remoteFolders.retry')}
+            </Button>
+          </span>
+        ) : compact ? null : (
+          <IconButton
+            size="sm"
+            onClick={retry}
+            disabled={loading}
+            title={t('create.remoteFolders.refresh')}
+            aria-label={t('create.remoteFolders.refresh')}
+          >
+            <RefreshCw size={12} />
+          </IconButton>
+        )}
         {pathDraft !== null && suggestions.length > 0 ? (
           <ul
             id="remote-folder-path-suggestions"
             role="listbox"
             data-testid="remote-folder-path-suggestions"
-            // 浮层公式(docs/ui-visual-spec.md §6.3):--radius-surface + 唯一那档 lift,❌ 再叠一圈 border。
+            // 浮层公式(docs/design/ui-visual-spec.md §6.3):--radius-surface + 唯一那档 lift,❌ 再叠一圈 border。
             className="absolute top-full right-2 left-9 z-10 m-0 mt-1 list-none rounded-[var(--radius-surface)] bg-[var(--popover)] p-1 shadow-[var(--shadow-lift)]"
           >
+            {completionError ? (
+              <li role="status" data-testid="remote-folder-path-completion-error" className="truncate px-2 py-1 text-[length:var(--font-caption)] text-[var(--danger-fg)]">
+                {navErrorMessage(completionError, t)}
+              </li>
+            ) : null}
             {suggestions.map((entry, index) => (
               <li
                 key={entry.name}
@@ -443,20 +454,25 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
                 // mousedown 而不是 click:click 之前输入框先失焦,草稿就被收掉了。
                 onMouseDown={(event) => { event.preventDefault(); acceptSuggestion(entry) }}
                 className={cn(
-                  'flex cursor-pointer items-center gap-2 rounded-[var(--radius-control)] px-2 py-1 text-[length:var(--font-body)] text-[var(--text-primary)]',
+                  'flex cursor-pointer items-center gap-2 rounded-[var(--radius-control)] px-2 py-1 text-[length:var(--font-body)] text-[var(--fg)]',
                   index === highlight ? 'bg-[var(--selected)]' : 'hover:bg-[var(--hover)]',
                 )}
               >
-                <span className="inline-flex text-[var(--accent)]">{entryIcon(entry.kind)}</span>
+                <span className="inline-flex text-[var(--primary)]">{entryIcon(entry)}</span>
                 <span className="truncate font-mono">{entry.name}</span>
               </li>
             ))}
           </ul>
         ) : null}
+        {completionError && !(pathDraft !== null && suggestions.length > 0) ? (
+          <span role="status" data-testid="remote-folder-path-completion-error" className="absolute top-full right-2 left-9 z-10 mt-1 truncate rounded-[var(--radius-surface)] bg-[var(--popover)] px-2 py-1 text-[length:var(--font-caption)] text-[var(--danger-fg)] shadow-[var(--shadow-lift)]">
+            {navErrorMessage(completionError, t)}
+          </span>
+        ) : null}
       </div>
 
       {/* 工具条:筛选这个文件夹 · 新建文件夹 */}
-      {listing ? (
+      {listing && (!compact || menuShowsSearch(listing.entries.length)) ? (
         <div className="flex items-center gap-2 px-2 py-2">
           <SearchField
             value={filter}
@@ -467,7 +483,7 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
             className="h-7"
             data-testid="remote-folder-filter"
           />
-          <Button
+          {!compact && <Button
             variant="ghost"
             size="sm"
             className="shrink-0"
@@ -477,7 +493,7 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
           >
             <FolderPlus size={14} />
             {t('create.remoteFolders.newFolder')}
-          </Button>
+          </Button>}
         </div>
       ) : null}
 
@@ -486,16 +502,6 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
           {t('create.remoteFolders.truncated', { count: truncatedCount })}
         </div>
       )}
-
-      {/* 去不成的原因:留在原地、说清楚、给重试。手上有读数时列表照常可用。 */}
-      {navError && !initialLoading ? (
-        <div role="alert" className="mx-2 mb-1 flex items-center gap-2 border-l-2 border-[var(--danger)] bg-foreground/[0.025] px-3 py-2 text-[length:var(--font-body)] text-[var(--danger-fg)] dark:bg-foreground/[0.04]">
-          <span className="min-w-0 flex-1">{navErrorMessage(navError, t)}</span>
-          <Button variant="secondary" size="sm" className="shrink-0" onClick={retry}>
-            {t('create.remoteFolders.retry')}
-          </Button>
-        </div>
-      ) : null}
 
       <div className={cn('relative flex-1 overflow-auto', loading && listing && 'opacity-60')}>
         {initialLoading ? (
@@ -516,6 +522,7 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
                 disabled={newFolder.busy}
                 onChange={(event) => setNewFolder({ ...newFolder, name: event.target.value, error: null })}
                 onKeyDown={(event) => {
+                  if (isImeComposing(event)) return
                   if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); void submitNewFolder() }
                   else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setNewFolder(null) }
                 }}
@@ -523,7 +530,7 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
                 aria-label={t('create.remoteFolders.newFolder')}
                 placeholder={t('create.remoteFolders.newFolderPlaceholder')}
                 data-testid="remote-folder-new-name"
-                className="min-w-0 flex-1 rounded-[var(--radius-control)] border border-[var(--accent)] bg-[var(--bg-primary)] px-2 py-1 text-[length:var(--font-body)] text-[var(--text-primary)] outline-none"
+                className="min-w-0 flex-1 rounded-[var(--radius-control)] border border-[var(--primary)] bg-[var(--bg)] px-2 py-1 text-[length:var(--font-body)] text-[var(--fg)] outline-none"
               />
               <Button variant="primary" size="sm" disabled={newFolder.busy} onClick={() => void submitNewFolder()}>
                 {newFolder.busy ? <LoadingIndicator size="inline" /> : null}
@@ -539,15 +546,15 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
           </div>
         ) : null}
         {listing && !initialLoading && listing.entries.length === 0 ? (
-          <div className="px-3 py-3 text-[length:var(--font-body)] text-[var(--text-tertiary)]">{t('create.remoteFolders.empty')}</div>
+          <div className="px-3 py-3 text-[length:var(--font-body)] text-[var(--text-secondary)]">{t('create.remoteFolders.empty')}</div>
         ) : null}
         {listing && listing.entries.length > 0 && visibleEntries.length === 0 ? (
-          <div className="px-3 py-3 text-[length:var(--font-body)] text-[var(--text-tertiary)]">
+          <div className="px-3 py-3 text-[length:var(--font-body)] text-[var(--text-secondary)]">
             {t('create.remoteFolders.filterNoMatch', { query: filter.trim() })}
           </div>
         ) : null}
         {listing ? (
-          <ul className="m-0 list-none p-1">
+          <ul className={cn('m-0 list-none', compact ? 'p-0' : 'p-1')}>
             {visibleEntries.map((entry) => {
               const enterable = isEnterable(entry)
               return (
@@ -559,11 +566,11 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
                     disabled={!enterable || loading}
                     className={cn(
                       'w-full justify-start gap-2 px-2 font-normal',
-                      enterable ? 'text-[var(--text-primary)]' : 'text-[var(--text-tertiary)]',
+                      enterable ? 'text-[var(--fg)]' : 'text-[var(--faint-fg)]',
                     )}
                   >
-                    <span className={cn('inline-flex items-center', enterable ? 'text-[var(--accent)]' : 'text-[var(--text-tertiary)]')}>
-                      {entryIcon(entry.kind)}
+                    <span className={cn('inline-flex items-center', compact && 'w-5 justify-center', enterable ? 'text-[var(--primary)]' : 'text-[var(--faint-fg)]')}>
+                      {entryIcon(entry)}
                     </span>
                     <span className="min-w-0 flex-1 truncate text-left">{entry.name}</span>
                   </Button>
@@ -574,29 +581,25 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
         ) : null}
       </div>
 
-      {/* 选根目录 / 主目录本身当项目:先问一句(Zed 同样提醒「别开太大的目录」)。 */}
-      {confirmBroad ? (
-        <div role="alert" data-testid="remote-folder-broad-confirm" className="mx-2 mb-2 flex flex-wrap items-center gap-2 border-l-2 border-[var(--warn)] bg-foreground/[0.025] px-3 py-2 text-[length:var(--font-body)] text-[var(--text-primary)] dark:bg-foreground/[0.04]">
-          <span className="min-w-0 flex-1">
-            {t(confirmBroad === 'root' ? 'create.remoteFolders.broadRoot' : 'create.remoteFolders.broadHome')}
-          </span>
-          <Button variant="ghost" size="sm" onClick={() => setConfirmBroad(null)}>
-            {t('create.remoteFolders.broadPickAnother')}
-          </Button>
-          <Button variant="secondary" size="sm" onClick={() => choose(true)} data-testid="remote-folder-broad-use">
-            {t('create.remoteFolders.broadUseAnyway')}
-          </Button>
+      {confirmBroad && <Sheet onClose={dismissBroad} desktopWidth="400px" mobileFitContent dimNested ariaLabel={broadTitle}>
+        <div className="flex flex-col gap-3 p-[18px]">
+          <div className="text-[length:var(--font-title)] font-semibold text-[var(--fg)]">{broadTitle}</div>
+          <div className="flex justify-end gap-2">
+            <Button size="sm" variant="primary" onClick={dismissBroad}>{t('create.remoteFolders.broadPickAnother')}</Button>
+            <Button size="sm" variant="secondary" onClick={() => { choose(true); dismissBroad() }}>{t('create.remoteFolders.broadUseAnyway')}</Button>
+          </div>
         </div>
-      ) : null}
+      </Sheet>}
 
-      <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] px-2 py-2 text-[length:var(--font-caption)] text-[var(--text-tertiary)]">
+      {compact ? <Button variant="primary" className="m-2 shrink-0" onClick={() => choose()} disabled={!canUsePath}>{t('create.remoteFolders.use')}</Button>
+        : <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] px-2 py-2 text-[length:var(--font-caption)] text-[var(--text-secondary)]">
         <label className="inline-flex cursor-pointer items-center gap-1">
           <input
             type="checkbox"
             checked={showHidden}
             onChange={(event) => {
               setShowHidden(event.target.checked)
-              void navigate(listing?.path ?? lastRequestRef.current.path, event.target.checked)
+              navigate(listing?.path ?? current.path, event.target.checked)
             }}
             className="m-0"
           />
@@ -616,7 +619,7 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
         <Button variant="primary" size="sm" onClick={() => choose()} disabled={!canUsePath}>
           {t('create.remoteFolders.use')}
         </Button>
-      </div>
+      </div>}
     </div>
   )
 }

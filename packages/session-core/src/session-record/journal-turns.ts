@@ -1,0 +1,106 @@
+import type { TranscriptItem, TranscriptTurn } from '../acp/models/turns/turn';
+import type { SessionRecordLocator, SessionRecordSource } from './contract';
+import { coveredBy, ownIds, ranFrom, turnAnchor } from './runtime-turn';
+
+/**
+ * A session's turns from Gugu's journal and its agent's record. The journal holds each turn its host ran, whole and as
+ * drawn; what was drawn and in which order is the journal's to say, the host having seen it happen. The record gives:
+ *
+ * - the turns the journal does not cover (run before Gugu kept whole turns, or outside Gugu), each by when it started
+ *   among the journal's (a record turn with no start stays where it is);
+ * - for a journaled turn, what only the record holds, by id (`withRecord`).
+ *
+ * A record turn is covered by a journaled turn (`coveredBy`) when it holds something the agent numbered in that turn, or
+ * began while that turn ran. Which of its harness's ways of writing a turn the record used is never asked: a record
+ * that writes one turn as several, or a message sent into a turn as a turn of its own, reads the same. Both lists keep
+ * their own order, so this is a pure function of the two files, the same on every read.
+ */
+export function withJournalTurns(turns: readonly TranscriptTurn[], journal: readonly TranscriptTurn[],
+  recordOnly?: (uncovered: readonly TranscriptTurn[]) => void): TranscriptTurn[] {
+  if (journal.length === 0) {
+    recordOnly?.(turns);
+    return [...turns];
+  }
+  const byId = new Map<string, number>();
+  journal.forEach((turn, index) => {
+    if (!byId.has(`turn:${turn.id}`)) byId.set(`turn:${turn.id}`, index);
+    for (const id of ownIds(turn)) if (!byId.has(id)) byId.set(id, index);
+  });
+  // Oldest first, to find the one that ran when a record turn began.
+  const byStart = journal.flatMap((turn, index) => { const from = ranFrom(turn); return from === undefined ? [] : [{ turn, index, from }]; })
+    .sort((a, b) => a.from - b.from);
+  const covering = (turn: TranscriptTurn): number => {
+    const named = byId.get(`turn:${turn.id}`);
+    if (named !== undefined) return named;
+    for (const id of ownIds(turn)) { const index = byId.get(id); if (index !== undefined) return index; }
+    const began = ranFrom(turn);
+    if (began === undefined) return -1;
+    let low = 0;
+    let high = byStart.length;
+    while (low < high) { const middle = (low + high) >> 1; if (byStart[middle]!.from <= began) low = middle + 1; else high = middle; }
+    const ran = byStart[low - 1];
+    return ran && coveredBy(ran.turn)(turn) ? ran.index : -1;
+  };
+  const parts: TranscriptTurn[][] = journal.map(() => []);
+  const own: TranscriptTurn[] = [];
+  for (const turn of turns) { const index = covering(turn); if (index < 0) own.push(turn); else parts[index]!.push(turn); }
+  recordOnly?.(own);
+  const out: TranscriptTurn[] = [];
+  let next = 0;
+  const drawn = (index: number) => withRecord(journal[index]!, parts[index]!);
+  for (const turn of own) {
+    if (turn.startedAt !== undefined) {
+      while (next < journal.length && (journal[next]!.startedAt ?? -Infinity) < turn.startedAt) out.push(drawn(next++));
+    }
+    out.push(turn);
+  }
+  while (next < journal.length) out.push(drawn(next++));
+  return out;
+}
+
+const supplied = new WeakMap<TranscriptTurn, { parts: readonly TranscriptTurn[]; turn: TranscriptTurn }>();
+
+/**
+ * A journaled turn with what only its agent's record holds, from the record's turns it covers (`parts`, oldest first):
+ * a tool call as the record wrote it (its whole output, its pictures), under the id and place the journal drew it with;
+ * the point a revert steps back to, on the message that opened the turn; its terminals; and why it failed, when the
+ * runtime could name only a generic code. The same object for the same parts, so the timeline sees it unchanged.
+ */
+function withRecord(turn: TranscriptTurn, parts: readonly TranscriptTurn[]): TranscriptTurn {
+  if (parts.length === 0) return turn;
+  const known = supplied.get(turn);
+  if (known && known.parts.length === parts.length && known.parts.every((part, index) => part === parts[index])) return known.turn;
+  const calls = new Map<string, TranscriptItem>();
+  const learn = (items: readonly TranscriptItem[]): void => {
+    for (const item of items) {
+      if (item.kind === 'tool-group') learn(item.children as TranscriptItem[]);
+      else if ('toolCallId' in item && typeof item.toolCallId === 'string') calls.set(`${item.kind}:${item.toolCallId}`, item);
+    }
+  };
+  for (const part of parts) learn(part.items);
+  const anchor = parts.map(turnAnchor).find((one) => one !== null) ?? null;
+  let opened = false;
+  const withCalls = (items: readonly TranscriptItem[]): TranscriptItem[] => items.map((item) => {
+    if (item.kind === 'tool-group') return { ...item, children: withCalls(item.children as TranscriptItem[]) } as TranscriptItem;
+    if ('toolCallId' in item && typeof item.toolCallId === 'string') { const copy = calls.get(`${item.kind}:${item.toolCallId}`); return copy ? { ...copy, id: item.id, seq: item.seq } as TranscriptItem : item; }
+    if (item.kind === 'message' && item.role === 'user' && !opened) {
+      opened = true;
+      if (anchor !== null && item.revertAnchor === undefined) return { ...item, revertAnchor: anchor };
+    }
+    return item;
+  });
+  // The runtime says that and how the turn ended (turn-identity C6). An error it can name only by a generic code takes
+  // the record's account of why, as the record wrote it (its detail and what it said), when the record has one.
+  const bare = turn.outcome?.kind === 'error' && Object.keys(turn.outcome).every(key => key === 'kind' || key === 'reason');
+  const why = parts.map((part) => part.outcome).findLast((outcome) => outcome?.kind === 'error' && (outcome.detail !== undefined || outcome.said !== undefined));
+  const outcome = turn.outcome ? (bare && why ? why : turn.outcome) : parts.at(-1)!.outcome;
+  const terminals = parts.findLast((part) => part.terminals)?.terminals;
+  const next: TranscriptTurn = { ...turn, items: withCalls(turn.items), ...(outcome ? { outcome } : {}), ...(terminals ? { terminals } : {}) };
+  supplied.set(turn, { parts: [...parts], turn: next });
+  return next;
+}
+
+/** The record of a session that has none of an agent's, only gugu's journal beside it. */
+export function emptyRecordSource(locator: SessionRecordLocator): SessionRecordSource {
+  return { locator, start: async () => {}, stop: () => {} };
+}

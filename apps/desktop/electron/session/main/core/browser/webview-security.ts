@@ -28,9 +28,10 @@ export type WebviewPreferences = {
   /** Comma-separated Chromium runtime-enabled features the guest is built without. */
   disableBlinkFeatures?: string;
   preload?: string;
+  disableHtmlFullscreenWindowResize?: boolean;
 };
 
-export type BrowserPageMountValidation =
+type BrowserPageMountValidation =
   | { ok: true; partition: string; url: string }
   | { ok: false; reason: 'missing-partition' | 'unregistered-partition' | 'unsupported-url' };
 

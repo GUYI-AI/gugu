@@ -1,10 +1,14 @@
+import { agentHomeDiffSchema, agentHomeGroupIdSchema, agentHomeImportResultSchema, agentHomeIssueSchema, agentHomeScanSchema, agentSignInSourceSchema } from './homes';
 import { defineContract, fallible, liveJob, liveLog, liveModel, liveState } from '@gugu/session-wire';
 import { z } from 'zod';
+import { customModelEffortResultSchema, customModelEntrySchema } from '../../models/custom-model';
+import { customModelConnectionSchema, customModelProtocolProbeSchema, detectCustomModelProtocolsSchema, saveCustomModelSchema, testCustomModelSchema } from './custom-models';
 import {
+  connectionModelListSchema,
   createHarnessConnectionSchema,
+  renameHarnessConnectionSchema,
   harnessConnectionSchema,
   harnessConnectionSelectSchema,
-  harnessConnectionTargetSchema,
 } from './connections';
 import { agentRunContextSchema } from '../../agents/agent-run-context';
 import { agentAuthStatusSchema } from '../../agents/plugins/capabilities/auth';
@@ -22,7 +26,6 @@ import {
   agentInstallErrorSchema,
   agentInstallProgressSchema,
   agentUninstallErrorSchema,
-  authCommandSchema,
   dependencyStateSchema,
   harnessModelCredentialStatusSchema,
   hostDependencyLedgerSnapshotSchema,
@@ -39,11 +42,22 @@ import {
 
 const provider = z.object({ providerId: z.string() });
 
-export const agentConfigContract = defineContract({
+const commonAgentConfigContract = defineContract({
+  listCustomModels: fallible({ input: z.void(), data: z.array(customModelConnectionSchema), error: agentConfigAuthErrorSchema }),
+  lookupCustomModelEfforts: fallible({
+    input: z.object({ ids: z.array(customModelEntrySchema.shape.id).min(1).max(400) }),
+    data: z.array(z.object({ id: z.string(), result: customModelEffortResultSchema })),
+    error: agentConfigAuthErrorSchema,
+  }),
+  saveCustomModel: fallible({ input: saveCustomModelSchema, data: customModelConnectionSchema, error: agentConfigAuthErrorSchema }),
+  removeCustomModel: fallible({ input: z.object({ connectionId: z.string().min(1) }), data: z.void(), error: agentConfigAuthErrorSchema }),
+  testCustomModel: fallible({ input: testCustomModelSchema, data: connectionModelListSchema, error: agentConfigAuthErrorSchema }),
+  detectCustomModelProtocols: fallible({ input: detectCustomModelProtocolsSchema, data: customModelProtocolProbeSchema, error: agentConfigAuthErrorSchema }),
   listConnections: fallible({ input: provider, data: z.array(harnessConnectionSchema), error: agentConfigAuthErrorSchema }),
   createConnection: fallible({ input: createHarnessConnectionSchema, data: harnessConnectionSchema, error: agentConfigAuthErrorSchema }),
+  renameConnection: fallible({ input: renameHarnessConnectionSchema, data: harnessConnectionSchema, error: agentConfigAuthErrorSchema }),
   selectConnection: fallible({ input: harnessConnectionSelectSchema, data: z.void(), error: agentConfigAuthErrorSchema }),
-  removeConnection: fallible({ input: harnessConnectionTargetSchema, data: z.void(), error: agentConfigAuthErrorSchema }),
+  removeConnection: fallible({ input: harnessConnectionSelectSchema, data: z.void(), error: agentConfigAuthErrorSchema }),
   agents: liveModel({
     key: z.void().optional(),
     states: {
@@ -51,7 +65,7 @@ export const agentConfigContract = defineContract({
     },
   }),
   refreshAgents: fallible({
-    input: z.object({ providerId: z.string().optional(), refreshShellEnv: z.boolean().optional() }),
+    input: z.object({ providerId: z.string().optional() }),
     data: z.void(),
     error: agentConfigRefreshErrorSchema,
   }),
@@ -73,7 +87,7 @@ export const agentConfigContract = defineContract({
     error: agentConfigAuthErrorSchema,
   }),
   cancelLogin: fallible({
-    input: authCommandSchema,
+    input: providerCommandSchema,
     data: z.void(),
     error: agentConfigAuthErrorSchema,
   }),
@@ -93,7 +107,7 @@ export const agentConfigContract = defineContract({
     error: agentConfigAuthErrorSchema,
   }),
   refreshAuthStatus: fallible({
-    input: authCommandSchema,
+    input: providerCommandSchema,
     data: agentAuthStatusSchema,
     error: agentConfigAuthErrorSchema,
   }),
@@ -105,7 +119,7 @@ export const agentConfigContract = defineContract({
     data: harnessModelCredentialStatusSchema,
     error: agentConfigAuthErrorSchema,
   }),
-  loginOutput: liveLog({ key: authCommandSchema }),
+  loginOutput: liveLog({ key: providerCommandSchema }),
   // 「订阅」页(product spec):这家用户自己的登录由谁付钱、什么套餐 / 这一期还剩多少。
   readSubscription: fallible({
     input: providerCommandSchema,
@@ -153,7 +167,7 @@ export type AgentConfigContract = typeof agentConfigContract;
 export const startLoginRuntimeCommandSchema = startLoginCommandSchema.extend({
   runContext: agentRunContextSchema,
 });
-export const authStatusRuntimeCommandSchema = authCommandSchema.extend({
+export const authStatusRuntimeCommandSchema = providerCommandSchema.extend({
   runContext: agentRunContextSchema,
 });
 export const modelCredentialRuntimeCommandSchema = modelCredentialCommandSchema.extend({
@@ -166,8 +180,16 @@ export const subscriptionUsageRuntimeCommandSchema = subscriptionUsageCommandSch
   runContext: agentRunContextSchema,
 });
 
+export const agentConfigContract = defineContract({
+  ...commonAgentConfigContract,
+  scanAgentHomes: fallible({ input: z.object({ providerIds: z.array(z.string()).optional(), upgradedOnly: z.boolean().optional(), firstInstallOnly: z.boolean().optional() }), data: z.array(agentHomeScanSchema), error: agentConfigAuthErrorSchema }),
+  importAgentHome: fallible({ input: provider.extend({ groups: z.array(agentHomeGroupIdSchema), skip: z.boolean().optional(), signInSource: agentSignInSourceSchema.optional() }), data: agentHomeImportResultSchema, error: agentConfigAuthErrorSchema }),
+  diffAgentHome: fallible({ input: provider, data: agentHomeDiffSchema, error: agentConfigAuthErrorSchema }),
+  reimportAgentHome: fallible({ input: provider.extend({ decisions: z.array(z.object({ id: z.string(), revision: z.string() })) }), data: z.object({ imported: z.number(), issues: z.array(agentHomeIssueSchema) }), error: agentConfigAuthErrorSchema }),
+});
+
 export const agentConfigRuntimeContract = defineContract({
-  ...agentConfigContract,
+  ...commonAgentConfigContract,
   /**
    * 主进程把「装没装 / 谁装的 / 用户选了哪一份」那一本账递进来(#6101)。
    *
@@ -187,6 +209,12 @@ export const agentConfigRuntimeContract = defineContract({
   refreshAuthStatus: fallible({
     input: authStatusRuntimeCommandSchema,
     data: agentAuthStatusSchema,
+    error: agentConfigAuthErrorSchema,
+  }),
+  /** The CLI's own sign-out (`logoutArgs`) in the CLI that `runContext` names; the sign-in reading is read afresh after it. */
+  signOut: fallible({
+    input: authStatusRuntimeCommandSchema,
+    data: z.void(),
     error: agentConfigAuthErrorSchema,
   }),
   modelCredential: fallible({

@@ -7,7 +7,7 @@ import { ToastContext, type ToastType } from './toastContext'
 /**
  * 主 app 沿用的入口:`toast(message, type)` 不变(130 多处调用不动),但不再自己画 ——
  * 一律交给 lib/notices,落到 `<NoticeHost/>` 那一个提示条上(#137)。
- * 档位、停留时长与「要读的两档带关闭钮」都在 notices / toastTiers 里,❌ 别在这里再抄一份(#4891)。
+ * 档位与停留时长在 notices / toastTiers 里,关闭钮由 NoticeHost 统一给,❌ 别在这里再抄一份(#4891)。
  */
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const { t } = useTranslation('common')

@@ -31,6 +31,11 @@ vi.mock('@renderer/features/sessions/stores/session-registry', () => ({
     }),
   },
 }))
+// session-selectors reads the registry through page-sessions-lookup: route it to the stand-in above, as its import did.
+vi.mock('@renderer/features/sessions/stores/page-sessions-lookup', async () => {
+  const { sessionRegistry } = await import('@renderer/features/sessions/stores/session-registry')
+  return { bindPageSessionsLookup: () => {}, lookupPageSessions: (sessionId: string) => sessionRegistry.get(sessionId) }
+})
 
 /**
  * 这一格刻意把世界摆成「右键的这一行不在键盘链上、主区停在另一条会话」——验证菜单
@@ -46,20 +51,16 @@ vi.mock('@renderer/lib/stores/app-state', () => ({
   },
   sidebarStore: {
     remoteSession: () => undefined,
-    navChain: [
-      { kind: 'conversation', projectId: 'proj-1', sessionId: 'conv-other' },
-    ],
     agentNameOnHoverEnabled: false,
-    expandedProjectIds: new Set<string>(),
     // #7199 行上「助理发起」的标记问 store;这里的会话都不是个人助理派的。
     launchedByAssistant: () => false,
   },
 }))
-vi.mock('@renderer/features/extensions/installed-extensions-store', () => ({
-  installedExtensionsStore: { isLoaded: true, manifestFor: () => undefined, appName: () => undefined },
-  // 资源库「扩展」那一格按机器各起一份清单(extensions-host.ts),侧栏经 use-agents 间接带上它。
-  InstalledExtensionsStore: class {},
-}))
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => {
+  const actual = await import('@renderer/lib/stores/app-state')
+  return { appState: actual.appState, sidebarStore: actual.sidebarStore, bindAppState: () => {} }
+})
 vi.mock('@renderer/features/sessions/archive-session-flow', () => ({
   requestArchiveSession: () => undefined,
   archiveSessionNow: () => undefined,
@@ -82,6 +83,10 @@ import { ModalRenderer } from '@renderer/lib/modal/modal-renderer'
 import { modalStore } from '@renderer/lib/modal/modal-store'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
+import { installedApps } from '@renderer/features/apps/installed-apps'
+
+// Nothing installed on this computer (the sidebar's rows name no App).
+installedApps.set(['local'], { extensions: [], invalid: [] } as never)
 
 let root: Root
 let host: HTMLDivElement
@@ -125,10 +130,10 @@ async function 右键改名(): Promise<void> {
   )
   await until(
     'context menu items render',
-    () => document.querySelectorAll('[data-slot="context-menu-item"]').length > 0
+    () => document.querySelectorAll('[role="menuitem"]').length > 0
   )
   const items = Array.from(
-    document.querySelectorAll<HTMLElement>('[data-slot="context-menu-item"]')
+    document.querySelectorAll<HTMLElement>('[role="menuitem"]')
   )
   const item = items.find((el) => /重命名|Rename/.test(el.textContent ?? ''))
   expect(

@@ -1,0 +1,31 @@
+{
+  "data": {
+    "items": [
+      {
+        "id": "9876543210",
+        "name": "Checkout redesign",
+        "updated_at": "2026-11-20T08:15:00Z",
+        "board": { "id": "1234567890", "name": "Roadmap", "url": "https://myteam.monday.com/boards/1234567890" },
+        "group": { "title": "This quarter" },
+        "column_values": [
+          { "id": "status", "type": "status", "text": "Working on it", "value": "{\"index\":0}" },
+          {
+            "id": "monday_doc",
+            "type": "doc",
+            "text": "https://myteam.monday.com/docs/5550001",
+            "value": "{\"files\":[{\"linkToFile\":\"https://myteam.monday.com/docs/5550001\",\"fileType\":\"MONDAY_DOC_ITEM_DESCRIPTION\",\"docId\":5550001,\"objectId\":7770001}]}"
+          }
+        ],
+        "updates": [
+          {
+            "id": "333444555",
+            "text_body": "Design review is on Thursday.",
+            "created_at": "2026-11-21T09:00:00Z",
+            "creator": { "name": "Snir" }
+          }
+        ]
+      }
+    ]
+  },
+  "account_id": 9876543
+}

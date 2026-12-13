@@ -1,8 +1,8 @@
 import z from 'zod';
 import { GUGU_PERMISSION_MODES, promptInputSchema } from '@gugu/session-core/acp/client';
 import { defineVersionedSchema } from '@shared/lib/versioned-schema/versioned-schema';
-import { sessionTitleSourceSchema } from './session-config';
 import { linkedIssue } from '../linked-issue';
+import { sessionModelFields, sessionStartupFields } from './session-config';
 
 const initialQueuePromptSchema = z.object({
   text: z.string(),
@@ -18,12 +18,8 @@ const v1Schema = z.object({
     .object({
       id: z.string(),
       provider: z.string(),
+      /** A name chosen by the caller (an automation's name); absent = the engine default (session-name.ts). */
       title: z.string().optional(),
-      /**
-       * 标题的来历,口径见 `sessionTitleSourceSchema`。只有调用方**知道**标题是人起的时才带
-       * `manual`(定时任务:会话名就是那条自动化的名字);缺席 = 首轮兜底,harness 自己起的名可以盖掉它。
-       */
-      titleSource: sessionTitleSourceSchema.optional(),
       /** 咕咕四档权限(规划/只读/编辑/完全访问);缺席按编辑档。 */
       permissionMode: z.enum(GUGU_PERMISSION_MODES).optional(),
       /**
@@ -38,22 +34,15 @@ const v1Schema = z.object({
       origin: z
         .discriminatedUnion('kind', [
           z.object({ kind: z.literal('create'), firstUtterance: z.string() }),
-          z.object({ kind: z.literal('import'), providerSessionId: z.string() }),
+          z.object({ kind: z.literal('import'), providerSessionId: z.string(), recordPath: z.string().optional() }),
         ])
         .optional(),
-      /** Product surface that originated this startup intent. */
-      startupOrigin: z.enum(['chat-page', 'session-page']).optional(),
-      /** Stable id for a startup-delivered first user message. */
-      initialMessageId: z.string().optional(),
-      /** gugu-dev#181: the chat whose composer dispatched this task — its first turn lands there as a task card. */
-      taskChatId: z.string().optional(),
+      ...sessionStartupFields,
       /** System bootstrap compatibility only. Ordinary user text uses sendMessage. */
       initialPrompt: z.string().optional(),
       /** System bootstrap compatibility only. Ordinary user text uses sendMessage. */
       initialQueue: z.array(initialQueuePromptSchema).optional(),
-      model: z.string().optional(),
-      /** Reasoning-effort level picked alongside the model. Absent for effort-less models. */
-      effort: z.string().optional(),
+      ...sessionModelFields,
       /**
        * composer 里选中的「咕咕提供的模型」。**三态**,完整口径见
        * `@shared/core/agents/platform-model` 的 SessionPlatformModel:
@@ -77,6 +66,4 @@ const v1Schema = z.object({
 });
 
 export const sessionConfig = defineVersionedSchema().initial('1', v1Schema).build();
-
-export const sessionConfigSchema = sessionConfig.schema;
 export type NewSessionConfig = typeof sessionConfig.Type;

@@ -6,7 +6,7 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 
 import { STATE_LAYERS } from '@renderer/lib/ui/state-layers';
 
-export type PageSidebarItem<T extends string = string> = {
+type PageSidebarItem<T extends string = string> = {
   id: T;
   label: string;
   isExternal?: boolean;
@@ -57,7 +57,7 @@ export function PageSidebarMenu<T extends string>({
               type="button"
               onClick={() => onSelect(item)}
               className={cn(
-                'flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm font-normal text-foreground-muted transition-colors hover:bg-row-hover active:bg-row-press hover:text-foreground',
+                'flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm font-normal text-foreground-muted hover:bg-row-hover active:bg-row-press hover:text-foreground',
                 isActive &&
                   `bg-background-2 text-foreground hover:bg-background-2 active:bg-background-2 ${STATE_LAYERS} hover:text-foreground`
               )}
@@ -82,7 +82,7 @@ export function PageLoading() {
   const { translate } = useSessionMessages();
   return (
     <div className="flex min-h-64 items-center justify-center text-foreground-muted">
-      <LoadingIndicator ariaLabel={translate('task.loading')} />
+      <LoadingIndicator ariaLabel={translate('session.loading')} />
     </div>
   );
 }
@@ -99,22 +99,28 @@ export function PageContent({
 
 export function PageLayout({
   sidebar,
+  wide = false,
+  fill = false,
   children,
 }: {
   /** 省略 = 这一页没有左边那列分栏,内容自己占满(资源库现在只有一项)。 */
   sidebar?: React.ReactNode;
+  wide?: boolean;
+  /** The page is as tall as the scroller even when its content is short, for a page that draws a column of its own. */
+  fill?: boolean;
   children: React.ReactNode;
 }) {
   return (
     <div className="flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden">
       <div className="h-full scrollbar-gutter-stable overflow-x-hidden overflow-y-auto">
-        <div className="mx-auto w-full max-w-[1060px] px-8">
+        <div className={cn('mx-auto flex w-full flex-col', fill && 'min-h-full', wide ? 'px-6' : 'max-w-[1060px] px-8')}>
           {/* The menu column takes the width of its longest label (floor 7rem), not a
               fixed 13rem: with two-character Chinese labels a fixed column left a
               ~160px blank band between the menu and the page (#5265 review). */}
           <div
             className={cn(
               'grid w-full',
+              fill && 'min-h-0 flex-1',
               sidebar ? 'grid-cols-[auto_minmax(0,1fr)] gap-8' : 'grid-cols-[minmax(0,1fr)]'
             )}
           >

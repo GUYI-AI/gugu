@@ -10,10 +10,10 @@
  * 不设 env 时**根本不注册监听器**,生产路径一个字节不变。
  */
 
-export const HOST_RESUME_TEST_ENV = 'GUGU_TEST_HOST_RESUME'
-export const HOST_RESUME_TEST_SIGNAL = 'SIGUSR2'
+const HOST_RESUME_TEST_ENV = 'GUGU_TEST_HOST_RESUME'
+const HOST_RESUME_TEST_SIGNAL = 'SIGUSR2'
 
-export type HostResumeTestSignalDeps = {
+type HostResumeTestSignalDeps = {
   env: Record<string, string | undefined>
   /** 只要 `on`:这条线不摘监听器,进程活多久它活多久。 */
   signals: Pick<NodeJS.Process, 'on'>

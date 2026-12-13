@@ -6,6 +6,7 @@ import { createChatState } from '@session-chat/state/chat-state';
 import type { TranscriptTurn } from '@session-chat/model';
 import { until, untilStable } from '../../../../tests/support/awaitCondition';
 import fixture from './fixtures/nonempty-process-967.json';
+import { plainMessageBody } from './fixtures/plain-message-body';
 
 // Only the reported native round: private text, identities and destinations were
 // replaced. Its event order, clocks, tool kinds and successful sends are retained.
@@ -15,17 +16,17 @@ const disposers: (() => void)[] = [];
 afterEach(() => disposers.splice(0).forEach(dispose => dispose()));
 
 function mount() {
-  const context = createChatContext();
+  const context = createChatContext({ locale: () => 'en-US' });
   context.setLayout({ preset: 'double', userGutter: 72, agentConversation: true });
   const state = createChatState(context);
   const host = document.createElement('div');
   host.style.cssText = 'position:fixed;inset:0;width:900px;height:1200px';
   document.body.append(host);
-  const view = createChatView({ context, state, parent: host });
+  const view = createChatView({ context, state, parent: host, commands: { onMessageBodyMount: plainMessageBody } });
   disposers.push(() => { view.dispose(); state.dispose(); context.dispose(); host.remove(); });
   const header = () => host.querySelector<HTMLButtonElement>(`[data-conversation-process="${processId}"]`)!;
   const steps = () => host.querySelector<HTMLElement>(`[data-process-id="${processId}:steps"]`);
-  const settle = () => untilStable('process layout settles', () => [host.querySelector('[data-chat-canvas]')?.childElementCount, host.querySelector<HTMLElement>('[data-chat-canvas]')?.offsetHeight]);
+  const settle = () => untilStable('process layout settles', () => [host.querySelector('[data-chat-canvas] [data-chat-rows]')?.childElementCount, host.querySelector<HTMLElement>('[data-chat-canvas]')?.offsetHeight]);
   const append = (seq: number) => state.transcript.history.append([{
     id: `later-${seq}`, seq, initiator: 'user', outcome: { kind: 'done' }, items: [
       { kind: 'message', id: `later-input-${seq}`, seq: 0, role: 'user', text: 'Another update.' },
@@ -46,9 +47,17 @@ describe('historical process disclosure after new turns', () => {
     await until('old header is expanded', () => v.header().getAttribute('aria-expanded') === 'true');
     await v.settle();
     expect(v.steps()).not.toBeNull();
-    expect(v.steps()!.textContent).toContain('Called 1 MCP tool');
-    expect(v.steps()!.querySelector('[data-slot="tool-run"]')?.getAttribute('data-step-count')).toBe('1');
-    expect(v.steps()!.textContent).not.toContain('message_conversations');
+    const run = v.steps()!.querySelector<HTMLButtonElement>('[data-slot="tool-run"] [data-collapse-id]')!;
+    expect(run.textContent).toContain('Called 1 MCP tool');
+    expect(v.steps()!.querySelector('[data-slot="tool-call-trigger"]')).toBeNull();
+    run.click();
+    const trigger = () => v.steps()?.querySelector<HTMLElement>('[data-slot="tool-call-trigger"]');
+    await until('the recorded MCP row shows its server and tool', () => trigger()?.textContent?.includes('gugu, message_conversations') === true);
+    const tool = trigger()!;
+    expect(tool.getAttribute('aria-expanded')).toBe('false');
+    tool.click();
+    await until('the recorded MCP result is disclosed', () => v.steps()?.querySelector('[data-slot="tool-call-result"]')?.textContent?.includes('Status read successfully.') === true);
+    expect(v.steps()!.querySelector('[data-slot="tool-call-request"]')?.textContent).toContain('{}');
     expect(v.steps()!.offsetHeight).toBeGreaterThan(0);
   });
 
@@ -69,11 +78,13 @@ describe('historical process disclosure after new turns', () => {
     await v.settle();
     expect(v.steps()).not.toBeNull();
     expect(v.steps()!.textContent).toContain('Called 1 MCP tool');
-    expect(v.steps()!.textContent).not.toContain('message_conversations');
+    expect(v.steps()!.querySelector('[data-slot="tool-call-trigger"]')).toBeNull();
   });
 
   it('keeps send-only segments non-expandable without losing their step counts or bubbles', async () => {
     const v = mount();
+    await until('confirmed agent sends default folded', () => !!v.host.querySelector('[data-agent-activity]'));
+    for (const button of v.host.querySelectorAll<HTMLButtonElement>('[data-agent-activity][data-expanded="false"] button[data-collapse-id]')) button.click();
     await until('send bubbles mount', () => v.host.textContent?.includes('Sent status update.'));
     const sent = [...v.host.querySelectorAll<HTMLButtonElement>('[data-conversation-process]')].filter(button => button.disabled && button.textContent?.includes('1 step'));
     expect(sent).toHaveLength(3);

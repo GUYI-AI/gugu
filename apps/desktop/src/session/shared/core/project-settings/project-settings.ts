@@ -1,4 +1,3 @@
-import type { Result } from '@gugu/session-shared';
 import z from 'zod';
 
 export const PROJECT_CONFIG_FILE = '.gugu.json';
@@ -26,18 +25,16 @@ export const DEFAULT_PRESERVE_PATTERNS = [
   'docker-compose.override.yml',
 ] as const;
 
-export const defaultBranchSettingSchema = z.union([
+const defaultBranchSettingSchema = z.union([
   z.string(),
   z.object({ name: z.string(), remote: z.literal(true) }),
 ]);
-
-export type DefaultBranchSetting = z.infer<typeof defaultBranchSettingSchema>;
 
 const preservePatternsSchema = z
   .array(z.string())
   .transform((patterns) => patterns.filter((pattern) => pattern !== PROJECT_CONFIG_FILE));
 
-export const shareableProjectScriptsSettingsSchema = z.object({
+const shareableProjectScriptsSettingsSchema = z.object({
   setup: z.string().optional(),
   run: z.string().optional(),
   teardown: z.string().optional(),
@@ -49,7 +46,7 @@ export const shareableProjectSettingsSchema = z.object({
   scripts: shareableProjectScriptsSettingsSchema.optional(),
 });
 
-export const shareableProjectSettingsWithDefaultsSchema = shareableProjectSettingsSchema.extend({
+const shareableProjectSettingsWithDefaultsSchema = shareableProjectSettingsSchema.extend({
   preservePatterns: preservePatternsSchema.default([...DEFAULT_PRESERVE_PATTERNS]),
 });
 
@@ -85,12 +82,6 @@ export function defaultShareableProjectSettings(): ShareableProjectSettings {
 
 export type ProjectSettings = z.infer<typeof projectSettingsSchema>;
 
-export type ProjectSettingsLoadError =
-  | { type: 'not_found'; entity: 'workspace'; workspaceId: string }
-  | { type: 'fs_error'; message: string };
-
-export type ProjectSettingsLoadResult = Result<ProjectSettings, ProjectSettingsLoadError>;
-
 export type ProjectSettingsPatch = {
   clearShareableFields?: ShareableProjectSettingsWriteField[];
   githubAccountId?: string | null;
@@ -100,8 +91,6 @@ export type ProjectSettingsPage = {
   settings: ProjectSettings;
   writeTargets: ProjectSettingsWriteTargetOption[];
   overrideState: ProjectSettingsOverrideState;
-  configMigrations: ProjectConfigMigration[];
-  shouldPromptConfigMigration: boolean;
 };
 
 export type ProjectSettingsWriteTarget =
@@ -143,28 +132,6 @@ export type ProjectSettingsOverrideState = Record<
   ShareableProjectSettingsWriteField,
   ProjectSettingsOverrideSource[]
 >;
-
-export type ProjectConfigMigrationProvider = 'conductor' | 'superset' | 'paseo' | 'codex';
-
-export type ProjectConfigMigration = {
-  provider: ProjectConfigMigrationProvider;
-  label: string;
-  files: string[];
-  fields: ShareableProjectSettingsWriteField[];
-  unsupportedFields: string[];
-};
-
-export type ProjectConfigMigrationDestination = 'local' | 'shared';
-
-export type MigrateProjectConfigRequest = {
-  provider: ProjectConfigMigrationProvider;
-  destination: ProjectConfigMigrationDestination;
-};
-
-export type MigrateProjectConfigResult = {
-  page: ProjectSettingsPage;
-  migration: ProjectConfigMigration;
-};
 
 export function emptyProjectSettingsOverrideState(): ProjectSettingsOverrideState {
   return {

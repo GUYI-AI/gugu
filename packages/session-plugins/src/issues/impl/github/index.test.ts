@@ -150,6 +150,20 @@ describe('github issues plugin', () => {
       });
     });
 
+    it.each(['8640000000001', '1e308'])('keeps a rate-limit error when reset time %s is out of range', async (reset) => {
+      const result = await searchWithResponse(
+        jsonResponse(429, { message: 'API rate limit exceeded' }, { 'x-ratelimit-reset': reset })
+      );
+
+      expect(result).toEqual({
+        success: false,
+        error: {
+          type: 'rate_limited',
+          message: 'GitHub API rate limit exceeded. Please try again shortly.',
+        },
+      });
+    });
+
     it('maps a plain 403 to auth_failed', async () => {
       const result = await searchWithResponse(jsonResponse(403, { message: 'Forbidden' }));
 

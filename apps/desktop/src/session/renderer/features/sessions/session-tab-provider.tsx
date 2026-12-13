@@ -7,12 +7,12 @@ import { SessionTabResource } from './session-tab-resource';
 import { getSessionPtyManager } from './stores/session-pty-manager';
 import { confirmCloseSessionTab } from './close-session-tab-flow';
 
-export interface SessionState {
+interface SessionState {
   sessionId: string;
   ownerSessionId?: string;
 }
 
-export interface SessionOpenArgs {
+interface SessionOpenArgs {
   sessionId: string;
   ownerSessionId?: string;
 }
@@ -24,7 +24,8 @@ export const sessionTabProvider: TabProvider<
   SessionOpenArgs
 > = createTabProvider({
   kind: 'session',
-  mount: 'single',
+  conversation: true,
+
   resourceKey: (state: SessionState) => state.sessionId,
   onBeforeOpen: (args: SessionOpenArgs): SessionState => ({
     sessionId: args.sessionId,

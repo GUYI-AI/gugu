@@ -1,26 +1,29 @@
+import { mobileWorkspaceText } from '@/i18n/registerMobileWorkspaceCatalog'
 import { useEffect, useRef } from 'react'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { isAgentHostDevice, isPhoneDevice } from '@gugu/core/cloud/devices'
 import type { SessionpageProjectSummary, SessionpageSessionSummary, SessionpageSessionsListResult } from '@gugu/session-core/session-record/contract'
-import { fetchPhoneSessions } from '../agent-watch/sessionpage-rpc'
-import { liveDeviceSessions, registerDeviceSessionsRetry, updateDeviceSessions } from '@/session/shared/remote-sessions/session-directory'
-import { readCachedSessionList, writeCachedSessionList } from '@/session/shared/remote-sessions/session-list-cache'
-import { reconnectDelayMs } from '@/session/shared/remote-reconnect'
+import { fetchPhoneSessions } from '../../components/session-watch/sessionpage-rpc'
+import { liveDeviceSessions, registerDeviceSessionsRetry, updateDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
+import { readCachedSessionList, writeCachedSessionList } from '@renderer/lib/remote-sessions/session-list-cache'
+import { reconnectDelayMs } from '@renderer/lib/remote-sessions/remote-reconnect'
 import { getCurrentAuthUserId } from '@/lib/supabase'
 import { useAuth } from '@/store/auth'
 import { thisPhoneDeviceId } from '../phone-device/phoneDeviceSettings'
 import { nativeAgent, phoneAgentAvailable } from './nativeAgent'
+import { reportNativePersonalPublication } from '@/lib/nativePersonalPublication'
 
 const REFRESH_MS = 5_000
 
 /** Migrate the existing native journal even when an older App never saved directory summaries. */
-export async function readLocalPhoneSessions(deviceId: string): Promise<SessionpageSessionsListResult | null> {
+async function readLocalPhoneSessions(deviceId: string): Promise<SessionpageSessionsListResult | null> {
   if (!phoneAgentAvailable()) return null
   const ownerId = await getCurrentAuthUserId()
   if (thisPhoneDeviceId(ownerId) !== deviceId) return null
   const host = await nativeAgent.hostState({ ownerId })
   if (!host.sessions.length) return null
-  if (host.ownerId !== ownerId || host.deviceId !== deviceId) throw new Error('手机会话与当前账号或设备不一致')
+  if (host.ownerId !== ownerId || host.deviceId !== deviceId) throw new Error(mobileWorkspaceText('phoneDevice.sessionMismatch'))
+  reportNativePersonalPublication(ownerId, host.accountRevision)
   const previous = liveDeviceSessions()[deviceId]
   const sessions = host.sessions.map((agent): SessionpageSessionSummary => {
     const existing = previous?.sessions.find((entry) => entry.conversationId === agent.sessionId)
@@ -33,7 +36,7 @@ export async function readLocalPhoneSessions(deviceId: string): Promise<Sessionp
 }
 
 /** 手机目录沿用摘要接口；任务记录通过手机专用的游标接口读取。 */
-export function startPhoneAgentDirectorySync(deviceId: string, reachable: boolean, fetch = fetchPhoneSessions, readLocal?: typeof readLocalPhoneSessions): (() => void) & { refresh: () => Promise<void> } {
+function startPhoneAgentDirectorySync(deviceId: string, reachable: boolean, fetch = fetchPhoneSessions, readLocal?: typeof readLocalPhoneSessions): (() => void) & { refresh: () => Promise<void> } {
   let stopped = false
   let received = false
   let requesting: Promise<void> | null = null
@@ -96,10 +99,10 @@ export function startPhoneAgentDirectorySync(deviceId: string, reachable: boolea
   return Object.assign(stop, { refresh })
 }
 
-/** 移动壳根的唯一手机目录同步点。关闭宿主后的设备仍读本地摘要,不向动作设备发送宿主 RPC。 */
-export function usePhoneAgentDirectory(devices: readonly Device[]): void {
+/** The owning shell reads remote phones on explicit demand; native journal migration stays local. */
+export function usePhoneAgentDirectory(devices: readonly Device[], options?: { remote: true }): void {
   const ownerId = useAuth().user?.id ?? null
-  const phones = phoneAgentAvailable() ? devices.filter(isPhoneDevice) : []
+  const phones = options?.remote || phoneAgentAvailable() ? devices.filter(isPhoneDevice) : []
   const active = phones.filter((device) => device.is_online && isAgentHostDevice(device)).map((device) => device.device_id)
   const retryScope = useRef({ ownerId, active })
   retryScope.current = { ownerId, active }
@@ -109,7 +112,7 @@ export function usePhoneAgentDirectory(devices: readonly Device[]): void {
       const sync = startPhoneAgentDirectorySync(device.device_id, device.is_online && isAgentHostDevice(device), fetchPhoneSessions, readLocalPhoneSessions)
       if (!ownerId || !device.is_online || !isAgentHostDevice(device)) return [sync]
       const unregister = registerDeviceSessionsRetry(ownerId, device.device_id, async () => {
-        if (retryScope.current.ownerId !== ownerId || !retryScope.current.active.includes(device.device_id)) throw new Error('账号或手机宿主状态已改变，请重新打开项目列表。')
+        if (retryScope.current.ownerId !== ownerId || !retryScope.current.active.includes(device.device_id)) throw new Error(mobileWorkspaceText('directory.hostChanged'))
         await sync.refresh()
         if (retryScope.current.ownerId !== ownerId || !retryScope.current.active.includes(device.device_id)) return
         const error = liveDeviceSessions()[device.device_id]?.error

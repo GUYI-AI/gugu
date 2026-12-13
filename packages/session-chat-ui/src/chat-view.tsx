@@ -35,6 +35,7 @@ import { ChatRoot } from './ChatRoot';
 import type { ComposerPlacement, ComposerPlacementOptions, EngineControls } from './ChatRoot';
 import type { ChatCommands, ScrollToItemOptions } from './commands';
 import { createChatFind, type ChatFindStatus } from './find';
+import { ViewShownContext } from './view-visibility';
 import type { TranscriptTurn } from './model';
 import type { ChatState, ScrollMode } from './state/chat-state';
 
@@ -47,6 +48,8 @@ export type ChatViewOptions = {
   state: ChatState;
   /** DOM element to render the Solid root into. */
   parent: HTMLElement;
+  /** False for an off-screen retained view; its model and reserved heights are kept. */
+  shown?: boolean;
   /**
    * Whether to render an internal composer slot.
    * - `'slot'`: sticky bottom slot; internal ResizeObserver drives padBottom.
@@ -62,7 +65,6 @@ export type ChatViewOptions = {
    */
   contentOverlay?: boolean;
   stickToBottom?: boolean;
-  pinUserMessages?: boolean;
   /** Extra class for the scroll container. */
   class?: string;
   /** Class for the centered content column. */
@@ -75,7 +77,7 @@ export type ChatViewOptions = {
   embedded?: boolean;
   /** Initial command callbacks. Update later via `view.setCommands`. */
   commands?: ChatCommands;
-  onReachStart?: () => void;
+  onReachStart?: () => void | Promise<unknown>;
   onAtBottomChange?: (atBottom: boolean) => void;
   /**
    * Fired when the latest user message's viewport visibility changes.
@@ -107,7 +109,11 @@ export type ChatView = {
    */
   readonly contentOverlay: HTMLElement | null;
   /** Replace command callbacks without remounting. */
+  /** Resume measurement from the latest model before showing a retained view. */
+  setShown(shown: boolean): void;
   setCommands(commands: ChatCommands): void;
+  /** Settle a host compositor ownership change before the browser can paint it. */
+  reconcileNow?(): void;
   /** Scroll to the top of the transcript. */
   scrollToTop(opts?: { behavior?: ScrollBehavior }): void;
   /** Scroll to the bottom of the transcript. */
@@ -117,6 +123,10 @@ export type ChatView = {
    * Best-effort precise: target settles within a frame or two if off-screen.
    */
   scrollToItem(id: string, opts?: ScrollToItemOptions): void;
+  /** Reveal a loaded item by identity, opening its process and positioning its readable row. */
+  revealItem(id: string): boolean;
+  /** Open the folds a loaded item sits in, without moving the reader. */
+  openItem(id: string, opts?: { preserveActivity?: boolean }): boolean;
   /**
    * Prepend older history items without losing scroll position.
    * Pair with `onReachStart` for infinite-scroll pagination.
@@ -155,7 +165,7 @@ export type ChatView = {
   clearFind(): void;
   /**
    * Replace the ChatState this view renders without tearing down the Solid root
-   * (Monaco/CodeMirror model-swap pattern). Snapshots the outgoing model's
+   * (CodeMirror setState model-swap pattern). Snapshots the outgoing model's
    * heightmap into the old state, then loads the incoming model's ScrollMode
    * intent and projects it. Safe to call while the outgoing state is streaming.
    *
@@ -170,6 +180,7 @@ export type ChatView = {
  * Mount a chat transcript view into `parent` and return a ChatView handle.
  */
 export function createChatView(opts: ChatViewOptions): ChatView {
+  const [shown, setShownSignal] = createSignal(opts.shown ?? true);
   const [padTop, setPadTop] = createSignal(opts.padTop ?? 0);
   const [padBottom, setPadBottom] = createSignal(opts.padBottom ?? 0);
   const [commands, setCommandsSignal] = createSignal<ChatCommands>(opts.commands ?? {});
@@ -210,8 +221,14 @@ export function createChatView(opts: ChatViewOptions): ChatView {
     get contentOverlay() {
       return controls.contentOverlay ?? null;
     },
+    setShown(value) {
+      setShownSignal(value);
+    },
     setCommands(c) {
       setCommandsSignal(c);
+    },
+    reconcileNow() {
+      controls.reconcileNow?.();
     },
     scrollToTop(o) {
       controls.scrollToTop(o);
@@ -220,8 +237,11 @@ export function createChatView(opts: ChatViewOptions): ChatView {
       controls.scrollToBottom(o);
     },
     scrollToItem(id, o) {
+      chatFind.openItem(id);
       controls.scrollToItem(id, o);
     },
+    revealItem: id => chatFind.revealItem(id),
+    openItem: (id, o) => chatFind.openItem(id, o),
     loadOlder(items) {
       controls.loadOlder(items);
     },
@@ -258,25 +278,26 @@ export function createChatView(opts: ChatViewOptions): ChatView {
 
   solidDispose = render(
     () => (
-      <ChatRoot
-        context={opts.context}
-        state={currentModel}
-        stickToBottom={opts.stickToBottom}
-        class={opts.class}
-        contentClass={opts.contentClass}
-        padTop={padTop}
-        padBottom={padBottom}
-        commands={commands}
-        onReachStart={onReachStart}
-        onAtBottomChange={onAtBottomChange}
-        onActiveUserMessageVisibilityChange={onActiveUserMessageVisibilityChange}
-        controls={controls}
-        pinUserMessages={opts.pinUserMessages}
-        composer={opts.composer}
-        composerPlacement={opts.composerPlacement}
-        contentOverlay={opts.contentOverlay}
-        embedded={opts.embedded}
-      />
+      <ViewShownContext.Provider value={shown}>
+        <ChatRoot
+          context={opts.context}
+          state={currentModel}
+          stickToBottom={opts.stickToBottom}
+          class={opts.class}
+          contentClass={opts.contentClass}
+          padTop={padTop}
+          padBottom={padBottom}
+          commands={commands}
+          onReachStart={onReachStart}
+          onAtBottomChange={onAtBottomChange}
+          onActiveUserMessageVisibilityChange={onActiveUserMessageVisibilityChange}
+          controls={controls}
+          composer={opts.composer}
+          composerPlacement={opts.composerPlacement}
+          contentOverlay={opts.contentOverlay}
+          embedded={opts.embedded}
+        />
+      </ViewShownContext.Provider>
     ),
     opts.parent
   );

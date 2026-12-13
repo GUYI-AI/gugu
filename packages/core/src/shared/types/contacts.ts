@@ -1,4 +1,4 @@
-import type { AgentDesiredStatus, AgentType, ChatStatus, GroupAvatarMember, GroupJoinMode, GroupMemberRole } from './chat'
+import type { AgentDesiredStatus, AgentType, ChatStatus, GroupJoinMode, GroupMemberRole } from './chat'
 
 export type FriendRequestStatus = 'pending' | 'accepted' | 'rejected'
 
@@ -10,21 +10,32 @@ export interface ContactUser {
   // @@@no-peer-email (#635) - email is never fetched for peers (PII; see contacts CONTACT_USER_SELECT).
   // Absent on every contact model; own email comes from the auth session, not this type.
   email?: string | null
-  bio: string | null
   type?: 'human' | 'agent'
   alias?: string | null
   owner_user_id?: string | null
-  agent_public?: boolean | null
-  desired_status?: AgentDesiredStatus | null
-  session_archived_at?: string | null
-  session_lifecycle_revision?: number
+  removed_at?: string | null
   created_at?: string | null
-  updated_at?: string | null
-  // @@@1289 含 'gugu-cloud'（云 agent 固定标记）+ 六款 CLI engine —— AgentType 已涵盖；UI 显示为「云端 Agent」。
-  agent_type?: AgentType | null
-  // @@@1761 'cloud:' 前缀 = 云 agent 运行时标记（isCloudAgentMarked 判定用；agent_type 只富化自有 agent）
-  device_id?: string | null
+  // An agent's engine is not a contact field: it is presence's `agentType` (@@@agent-engine), read where it is shown.
   project_path?: string | null
+}
+
+/**
+ * @@@contact-profile — the profile cell (@@@profile-cell) of a contact. It is held apart from the identity and may not
+ * have been read yet, so these are not fields of `ContactUser`: not read is not "none", "private" or "online". A surface
+ * asks `hasProfile` first and leaves the item out until it is; whatever writes a profile back takes a `ContactWithProfile`.
+ */
+interface ContactProfile {
+  bio: string | null
+  agent_public: boolean | null
+  desired_status: AgentDesiredStatus | null
+  // @@@1761 'cloud:' 前缀 = 云 agent 运行时标记（isCloudAgentMarked 判定用）
+  device_id: string | null
+}
+export type ContactWithProfile = ContactUser & ContactProfile
+
+/** The projection lays the whole profile cell on a contact or none of it, so one of its fields tells. */
+export function hasProfile(contact: ContactUser): contact is ContactWithProfile {
+  return 'agent_public' in contact
 }
 
 export interface FriendRequest {
@@ -43,17 +54,14 @@ export interface AcceptFriendRequestResult {
   name: string | null
   kind: 'group' | null
   created: boolean
-  member_count: number | null
 }
 
+/** One of my contact labels: the value the account log carries for it (friendship_changed, change 'contact_group'). */
 export interface ContactGroup {
   id: string
-  owner_user_id: string
   name: string
   sort_order: number
   contactIds: string[]
-  created_at: string
-  updated_at: string
 }
 
 export interface ContactGroupChat {
@@ -66,12 +74,10 @@ export interface ContactGroupChat {
   status?: ChatStatus
   group_prompt?: string | null
   default_agent_type?: AgentType | null
-  member_count: number
   is_muted: boolean
   // @@@1694 当前用户在该群的角色（owner/admin/member）——通讯录群行右键菜单角色化「退出群聊/解散群聊」用。
-  // 来自会话投影的 chat_members.role；未取到为 null（如 getCommonGroupChats 不填）。
+  // 来自会话投影的 chat_members.role；未取到为 null。
   my_role?: GroupMemberRole | null
-  member_user_ids?: string[]
 }
 
 export interface PublicGroupInviteGroup {
@@ -89,7 +95,7 @@ export interface PublicGroupInviteGroup {
 }
 
 export interface PublicGroupInviteLookupResult {
-  status: 'joined' | 'available' | 'not_found' | 'lookup_error'
+  status: 'joined' | 'available' | 'not_found'
   group: PublicGroupInviteGroup | null
 }
 
@@ -116,8 +122,4 @@ export interface DiscoverableGroup {
   // 前端据此把该群「加入」置灰 + 给行级说明，不呈现注定失败的可点按钮。
   invite_link_enabled: boolean
   creator_name: string | null
-  // @@@group-avatar-tile — 群头像组合的成员格（最多 9，与组合布局上限同）。广场行与聊天列表/通讯录
-  // 走同一条群头像链路：avatar_url 为 NULL 时用它组合出群的脸。非成员读不到 chat_members，
-  // 故由 search_discoverable_groups(SECURITY DEFINER) 随结果带出。
-  member_avatars: GroupAvatarMember[]
 }

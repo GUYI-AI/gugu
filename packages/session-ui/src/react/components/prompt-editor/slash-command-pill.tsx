@@ -12,27 +12,75 @@
  *
  * On hover a small ✕ button appears so the user can remove the command without
  * keyboard navigation. Matches the visual treatment of MentionPill.
+ *
+ * A saved prompt (kind `prompt`, owner 11-07「就是一段纯文本, 在输入框里有一个比较好看的折叠的 style」) is drawn
+ * folded instead: its title over the first lines of its text. A click unfolds it into that text, in place, to edit.
  */
 
 import { cx } from '@session-ui/styles/utilities/cx';
+import { caretAfterChip } from './chip-caret';
 import { fallbackToken, splitToken } from './command-token';
 import { NodeViewWrapper, type NodeViewProps } from '@tiptap/react';
 import { X } from '../../../icons'
 import React from 'react';
 import * as styles from './mention-pill.css';
 
-export function SlashCommandPill({ node, deleteNode }: NodeViewProps) {
-  const token =
-    (node.attrs.token as string | null)
-    ?? fallbackToken((node.attrs.name as string | null) ?? (node.attrs.id as string | null) ?? '');
-  const { sigil, label } = splitToken(token);
+/** Plain text as the editor's paragraphs: one per line. */
+export function plainTextInsertContent(text: string) {
+  return text.split(/\r?\n/).map((line) => ({
+    type: 'paragraph',
+    ...(line.length > 0 ? { content: [{ type: 'text', text: line }] } : {}),
+  }));
+}
+
+type SlashCommandAttrs = { id?: string | null; name?: string | null; token?: string | null; kind?: 'prompt' | null };
+
+function FoldedPrompt({ node, editor, getPos }: NodeViewProps) {
+  const { id, name, token } = node.attrs as SlashCommandAttrs;
+  const text = token ?? '';
+  const unfold = () => {
+    const pos = getPos();
+    if (typeof pos !== 'number') return;
+    editor.chain().focus().insertContentAt({ from: pos, to: pos + node.nodeSize }, plainTextInsertContent(text)).run();
+  };
+  return (
+    <NodeViewWrapper
+      as="span"
+      contentEditable={false}
+      role="button"
+      tabIndex={0}
+      aria-label={`${name}: ${text}`}
+      className={styles.foldedPrompt}
+      data-folded-prompt={id}
+      onMouseDown={(event: React.MouseEvent) => {
+        event.preventDefault();
+        unfold();
+      }}
+      onKeyDown={(event: React.KeyboardEvent) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        event.stopPropagation();
+        unfold();
+      }}
+    >
+      <span className={styles.foldedPromptTitle}>{name}</span>
+      <span className={styles.foldedPromptText}>{text}</span>
+    </NodeViewWrapper>
+  );
+}
+
+export function SlashCommandPill(props: NodeViewProps) {
+  const { deleteNode } = props;
+  const { id, kind, name, token } = props.node.attrs as SlashCommandAttrs;
+  if (kind === 'prompt') return <FoldedPrompt {...props} />;
+  const { sigil, label } = splitToken(token ?? fallbackToken(name ?? id ?? ''));
 
   return (
-    <NodeViewWrapper as="span" className={cx('slash-command-pill-wrapper', styles.pillWrapper)}>
+    <NodeViewWrapper as="span" className={cx('slash-command-pill-wrapper', styles.pillWrapper)} onMouseDown={caretAfterChip(props)}>
       <span
         contentEditable={false}
         className={styles.pill}
-        data-slash-command-id={node.attrs.id as string}
+        data-slash-command-id={id}
       >
         {/* Slash prefix area — relative so the ✕ overlay is positioned inside it */}
         <span className={styles.pillIconArea} aria-hidden="true">
@@ -51,7 +99,6 @@ export function SlashCommandPill({ node, deleteNode }: NodeViewProps) {
             <X style={{ width: '0.625rem', height: '0.625rem' }} />
           </button>
         </span>
-        {/* Command name */}
         <span className={styles.pillName}>{label}</span>
       </span>
     </NodeViewWrapper>

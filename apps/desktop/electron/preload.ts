@@ -1,5 +1,7 @@
+import type { AttachmentUploadIpc } from './attachmentUploadHost'
+import type { PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
 import { contextBridge, ipcRenderer } from 'electron'
-import * as ElectronNS from 'electron'
+import { webUtils as electronWebUtils } from 'electron'
 import { installProcessMetricsResponder } from './process-metrics-responder'
 
 import {
@@ -9,17 +11,12 @@ import {
   rendererCommandReadyChannel,
   rendererCommandResultChannel,
   type RendererCommandDomain,
-} from '../src/lib/rendererCommandProtocol'
-import { UI_EVENTS } from '../src/lib/uiEvents'
-import { MAIN_UI_EVENTS } from '../src/lib/mainUiEvents'
+} from '../shared/renderer-command-protocol'
+import { UI_EVENTS } from '../shared/ui-events'
+import { MAIN_UI_EVENTS } from '../shared/main-ui-events'
 import { HOST_SYSTEM_LANGUAGES_CHANNEL } from '../shared/host-localization'
-import {
-  WINDOW_MATERIAL_CHANGED_CHANNEL,
-  WINDOW_MATERIAL_GET_CHANNEL,
-  WINDOW_THEME_PREFERENCE_CHANNEL,
-  type ThemePreferenceValue,
-  type WindowMaterial,
-} from '../shared/window-material'
+import { FIRST_FRAME_CHANNEL, FIRST_FRAME_GLOBAL, type FirstFrameAnswer, type FirstFrameGlobal, type FirstFrameRequest } from '../shared/first-frame'
+import { documentStorage, removeStoredPreferences, storedPreferenceStrings } from '../shared/device-preferences'
 
 installProcessMetricsResponder(ipcRenderer, process, 'main-window')
 
@@ -64,7 +61,6 @@ function sendRendererCommandReady(domain: RendererCommandDomain): void {
 // `ipcRenderer.invoke`; gugu's named wrappers are untouched (additive keys, no collisions).
 
 // The desktop package runs Electron >=30, where webUtils is the supported file-path API.
-const electronWebUtils = (ElectronNS as { webUtils?: { getPathForFile(file: File): string } }).webUtils
 function emdashGetPathForFile(file: File): string {
   if (!electronWebUtils) {
     throw new Error('[sessionpage] electron.webUtils is required by the desktop Electron runtime')
@@ -99,7 +95,7 @@ function emdashRequestWirePort(channel: string): Promise<void> {
 
 contextBridge.exposeInMainWorld('electronAPI', {
   // @@@sessionpage — generic RPC/event/wire surface the session-page renderer expects (additive).
-  invoke: (channel: string, ...args: unknown[]): Promise<unknown> => ipcRenderer.invoke(channel, ...args),
+  invoke: ((channel: string, ...args: unknown[]): Promise<unknown> => ipcRenderer.invoke(channel, ...args)) as AttachmentUploadIpc['invoke'] & ((channel: string, ...args: unknown[]) => Promise<unknown>),
   eventSend: (channel: string, data: unknown): void => ipcRenderer.send(channel, data),
   eventOn: (channel: string, cb: (data: unknown) => void): (() => void) => {
     const wrapped = (_event: Electron.IpcRendererEvent, data: unknown): void => cb(data)
@@ -117,20 +113,22 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // @@@5758 更新说明走主进程取:渲染层 origin 跨源,下载站不发 CORS 头,fetch 会被拦。
   fetchChangelog: (): Promise<unknown> => ipcRenderer.invoke('updates:changelog'),
   getAppVersion: (): Promise<string> => ipcRenderer.invoke('app:get-version'),
-  getFeedbackLogTail: (): Promise<unknown> => ipcRenderer.invoke('feedback:log-tail'),
+  collectFeedback: (context: unknown): Promise<unknown> => ipcRenderer.invoke('feedback:collect', context),
   getAgentCreationTools: (): Promise<unknown> => ipcRenderer.invoke('agent-creation-tools:list'),
   writeClipboardText: (value: string): Promise<boolean> => ipcRenderer.invoke('clipboard:write-text', value),
+  recognizeStickerText: (bytes: Uint8Array): Promise<string | null> => ipcRenderer.invoke('stickers:recognize-text', bytes),
+  writeClipboardImage: (png: Uint8Array): Promise<boolean> => ipcRenderer.invoke('clipboard:write-image', png),
   showNotification: (payload: { title: string; body?: string; chatId?: string | null; silent?: boolean }): Promise<unknown> => {
     return ipcRenderer.invoke('notifications:show', payload)
   },
+  prepareAccountIdentityMigration: (ownerId: string): Promise<void> => ipcRenderer.invoke('account-identity-migration:prepare', ownerId),
+  finishAccountIdentityMigration: (ownerId: string): Promise<void> => ipcRenderer.invoke('account-identity-migration:finish', ownerId),
   writeHumanAuthSession: (session: unknown): Promise<void> => ipcRenderer.invoke('human-auth-session:write', session),
   clearHumanAuthSession: (reason: 'signed-out' | 'lost'): Promise<void> => ipcRenderer.invoke('human-auth-session:clear', reason),
   // #5906 —— 渲染层把一条设备命令放回 pending 之后说一声(见 main.ts 的同名通道)。
   notifyDeviceCommandsChanged: (): void => ipcRenderer.send('device-runtime:commands-changed'),
   // 渲染层建 / 改 / 删了定时任务之后说一声(见 main.ts 的同名通道)。
   notifyScheduledTasksChanged: (): void => ipcRenderer.send('device-runtime:scheduled-tasks-changed'),
-  // #6396 —— 渲染层收到 agent_changed(本账号的 agent 有变动)后说一声,主进程据此刷新起名用的号(见 main.ts 同名通道)。
-  notifyOwnedAgentsChanged: (): void => ipcRenderer.send('owned-agents:changed'),
   // @@@2374 — 按域名通用,❌ 不再一域一对方法。原来只有 `auth` 那一对,`extensions` 域
   // 因此在渲染层根本发不出「我准备好了」,主进程于是永远等到超时 —— 扩展的每个宿主动作
   // (改标题/角标、开浏览器 tab、报错、投进对话)都死在这里,而 platform 侧那句
@@ -144,27 +142,22 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setBadge: (count: number): void => {
     ipcRenderer.send('set-badge', count)
   },
-  // @@@5295 托盘数字角标的开关(app 设置 · 通用)。渲染层持有偏好,主进程只被告知。
-  setTrayBadgeEnabled: (enabled: boolean): void => {
-    ipcRenderer.send('set-tray-badge-enabled', enabled)
-  },
-  syncResolvedLocale: async (locale: 'zh-CN' | 'en-US'): Promise<void> => {
-    await ipcRenderer.invoke('locale:sync-resolved', locale)
-  },
   // @@@window-tone — 无边框窗口露出来的那块底色要跟着咕咕的主题走(见 main.ts 同名注释)。
   // 用 send 不用 invoke:它在首帧前就要发一次,不该让渲染阻塞等主进程应答。
-  syncWindowTone: (tone: 'light' | 'dark'): void => {
-    ipcRenderer.send('window:sync-tone', tone)
+  syncWindowTone: (tone: 'light' | 'dark', themeColors?: Record<string, string>): void => {
+    ipcRenderer.send('window:sync-tone', tone, themeColors)
   },
-  // @@@native-appearance (#7333) 偏好原样给主进程(mac 上照抄成 nativeTheme.themeSource),同步答回此刻的真实明暗 ——
-  // 切回「跟随系统」时 renderer 用这个答案落主题,不先拿旧的 matchMedia 画错一帧。主进程同步失败答 null。
-  syncThemePreference: (preference: ThemePreferenceValue): 'light' | 'dark' | null =>
-    ipcRenderer.sendSync(WINDOW_THEME_PREFERENCE_CHANNEL, preference),
   relaunchApp: (): Promise<void> => ipcRenderer.invoke('app:relaunch'),
   onAppForeground: (callback: () => void): (() => void) => {
     const listener = () => callback()
     window.addEventListener('gugu:app-foreground', listener)
     return () => window.removeEventListener('gugu:app-foreground', listener)
+  },
+  // The backend answered the main process: proof for the renderer's connection owner (lib/connection).
+  subscribeHostCloudAnswers: (callback: (served: boolean) => void): (() => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, served: boolean): void => callback(served)
+    ipcRenderer.on('app:cloud-answered', listener)
+    return () => { ipcRenderer.removeListener('app:cloud-answered', listener) }
   },
   // App 在不在前台(main.ts @@@app-active):先答一次当下,之后每次变化再答。
   subscribeAppActive: (callback: (active: boolean) => void): (() => void) => {
@@ -173,6 +166,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
     void ipcRenderer.invoke('app:is-active').then(callback)
     return () => ipcRenderer.removeListener('app:active-changed', listener)
   },
+  // 人离开了咕咕 / 回来了(main.ts @@@app-presence):先答一次当下,之后每次变化再答。只给「回前台重读」用。
+  subscribeAppPresence: (callback: (present: boolean) => void): (() => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, present: boolean): void => callback(present)
+    ipcRenderer.on('app:presence-changed', listener)
+    void ipcRenderer.invoke('app:is-present').then(callback)
+    return () => ipcRenderer.removeListener('app:presence-changed', listener)
+  },
   // 本机在当前账号的设备里认出了自己(main.ts device:self-identified):设备表要按「哪一行是本机」重读。
   subscribeLocalDeviceIdentified: (callback: () => void): (() => void) => {
     const listener = (): void => callback()
@@ -180,12 +180,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener('device:self-identified', listener)
   },
   getLocalDeviceSelfSnapshot: (): Promise<unknown> => ipcRenderer.invoke('device:get-self-snapshot'),
-  // @@@4526 owner 删除自己的 agent 后释放它在本机的足迹(花名册 / runtime session / 投递注册)。
-  releaseOwnedAgentLocalFootprint: (agentUserId: string): Promise<unknown> =>
-    ipcRenderer.invoke('owned-agent:release-local-footprint', { agentUserId }),
-  // @@@share-card-rename 改名的本机那半:花名册上的 name(会话页读它)。云端改完再调,详见 main 侧同名注释。
-  renameOwnedAgentLocalFootprint: (agentUserId: string, name: string): Promise<boolean> =>
-    ipcRenderer.invoke('owned-agent:rename-local-footprint', { agentUserId, name }),
 })
 
 // @@@host-system-languages — 宿主真实系统语言。同步取值:renderer 的 i18n runtime 是模块副作用,在第一帧
@@ -214,15 +208,30 @@ contextBridge.exposeInMainWorld('guguHostLocale', {
   readSystemLanguages: readHostSystemLanguages,
 })
 
+// @@@first-frame — view state and device preferences are in the first frame: one synchronous read, taken once. It carries
+// what the old preference keys still hold (the one-time move, @@@device-preferences); the keys main settled are deleted.
+function takeFirstFrame(): FirstFrameGlobal {
+  // A document without storage of its own (an error page's opaque origin) has no old keys to move.
+  const storage = documentStorage(globalThis)
+  const request: FirstFrameRequest = { storedPreferences: storage ? storedPreferenceStrings(storage) : {} }
+  const { settled, ...firstFrame } = ipcRenderer.sendSync(FIRST_FRAME_CHANNEL, request) as FirstFrameAnswer
+  if (storage) removeStoredPreferences(storage, settled)
+  return firstFrame
+}
+contextBridge.exposeInMainWorld(FIRST_FRAME_GLOBAL, takeFirstFrame())
+
 // @@@822 frameless 自绘标题栏: Windows/Linux 无原生边框,窗口控制(最小化/最大化/关闭)走这里。
-// Mac 用原生交通灯(titleBarStyle:hiddenInset),不经此桥。通道名与 main 的 ipcMain handlers 对齐。
+// Mac 保留原生交通灯，展开进度经此桥同步给主窗口。
 contextBridge.exposeInMainWorld('desktopWindow', {
   minimize: (): void => ipcRenderer.send('window:minimize'),
   maximize: (): void => ipcRenderer.send('window:maximize'),
   close: (): void => ipcRenderer.send('window:close'),
-  isMaximized: (): Promise<boolean> => ipcRenderer.invoke('window:isMaximized'),
+  quit: (): void => ipcRenderer.send('app:quit'),
+  // 首帧就要画对最大化 / 还原那颗钮:同步取一次,之后的变化走 onMaximizedChange。
+  isMaximizedSync: (): boolean => ipcRenderer.sendSync('window:is-maximized-sync'),
   // Windows 标题栏「编辑 / 视图」菜单;命令清单由 main 的 window-menu-commands.ts 把关。
   runMenuCommand: (command: string): void => ipcRenderer.send('window:menu-command', command),
+  setSidebarProgress: (progress: number): void => ipcRenderer.send('window-chrome:sidebar-progress', progress),
   getChromeLabels: (): {
     minimize: string
     maximize: string
@@ -250,11 +259,14 @@ contextBridge.exposeInMainWorld('desktopWindow', {
     ipcRenderer.on('window:maximized-changed', handler)
     return () => ipcRenderer.removeListener('window:maximized-changed', handler)
   },
-  // @@@window-material (#7333) 窗口材质的判定在主进程(shared/window-material.ts);同步读是因为首帧前就要落属性。
-  getMaterial: (): WindowMaterial => ipcRenderer.sendSync(WINDOW_MATERIAL_GET_CHANNEL),
-  onMaterialChange: (callback: (material: WindowMaterial) => void): (() => void) => {
-    const handler = (_event: Electron.IpcRendererEvent, material: WindowMaterial): void => callback(material)
-    ipcRenderer.on(WINDOW_MATERIAL_CHANGED_CHANNEL, handler)
-    return () => ipcRenderer.removeListener(WINDOW_MATERIAL_CHANGED_CHANNEL, handler)
+})
+
+// Dedicated trusted settings channel: no generic action logger or Agent RPC.
+contextBridge.exposeInMainWorld('passwordVaultBeta', {
+  invoke: (command: PasswordUiCommand) => ipcRenderer.invoke('gugu:password-beta-ui', command),
+  subscribe: (listener: () => void) => {
+    const changed = () => listener()
+    ipcRenderer.on('gugu:password-beta-changed', changed)
+    return () => ipcRenderer.removeListener('gugu:password-beta-changed', changed)
   },
 })

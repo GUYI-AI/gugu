@@ -3,32 +3,26 @@
 //
 // 线 = 设备 RPC(远程 SSH 的机器走 `gugu-server link`,远程隧道的机器走咕咕云频道;两条线同一张处理表,
 // 见 server/device-link-host.ts)。三个动词 + 一种推送:
-//   taskhost.open  {client, desktop?}           开一条「窗口」(FrameSessionHost 上的一个 sender);desktop = 桌面报的版本
+//   taskhost.open  {client, protocol}           开一条「窗口」(FrameSessionHost 上的一个 sender)
 //   taskhost.frame {client, seq, frames[]}      桌面 → 这台机器的帧(按 seq 排好再交出去)
 //   taskhost.close {client}
 //   推送 {type: 'taskhost.frame', client, seq, frames[]}   这台机器 → 那台桌面
 // 帧就是会话页宿主协议(host-ws-protocol)的帧,装进 JSON 信封(frameToCarrier);超过 PIECE_CHARS 的帧分片。
 //
 // 成本:每条连接双向各一拍心跳(20s);一条帧的往返 = 一次设备 RPC(同一微任务里的帧合成一条)。
-import { FILE_PATCH_PROTOCOL, protocol14FileChanges } from '@gugu/session-core/session-record/contract';
+import { gzipSync } from 'node:zlib';
 import {
   createPieceJoiner,
   createSeqOrderer,
   SESSION_HOST_FRAME_EVENT,
+  SESSION_HOST_PACK,
   SESSION_HOST_RPC,
   toPieces,
   type SessionHostFrameBatch,
   type SessionHostPiece,
 } from '@shared/lib/ipc/session-host-device-frames';
 import type { DeviceRpcAskerContext, DeviceRpcHandlers, PublishDeviceRpcEvent } from '@gugu/core/cloud/deviceRpcResponder';
-import {
-  DESKTOP_REPORT_REFRESH_MS,
-  noteDesktopHello,
-  parseDesktopHello,
-  requestVersionRetry,
-  VERSION_RETRY_RPC,
-  type DesktopHello,
-} from '@gugu/core/cloud/serverDesktopVersions';
+import { parseDesktopHello } from '@gugu/core/cloud/serverDesktopVersions';
 import { MIN_CLIENT_PROTOCOL, REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/serverMachineHealth';
 import { SESSIONPAGE_PLATFORM_CATALOG_CHANNEL, SESSIONPAGE_PLATFORM_RETRY_CHANNEL } from '@shared/core/agents/platform-model';
 import { SESSIONPAGE_SESSION_RELOAD_CHANNEL } from '@shared/core/agents/session-reload';
@@ -54,40 +48,32 @@ const REMOTE_ALLOWED_APP = new Set([
   'app.getElectronVersion',
   'app.readUserFile',
   'app.readUserImageDataUrl',
-  // The assistant's books belong to this host and signed-in owner, including when read on a phone.
-  'app.getUserLibrary',
-  'app.getUserLibraryVolume',
-  'app.readUserLibraryEntry',
-  'app.writeUserLibraryEntry',
 ]);
-const REMOTE_DENIED_EXTENSIONS = /^extensions\.(bindSurface|retargetSurface|invokeCommand|reportLayout|setAppState|programNotifiedElsewhere)$/;
+const REMOTE_DENIED_APPS = /^extensions\.(bindSurface|retargetSurface|invokeCommand|reportLayout|setAppState|setPickedDevices|programNotifiedElsewhere|downloadWorkingCopyFile|saveFile)$/;
 /** 屏上有哪些会话:那台桌面的屏,❌ 盖掉这台机器自己报的(闲置回收读它,见 core/sessions/sessions-on-screen.ts)。 */
 const REMOTE_DENIED_CHANNELS = new Set(['sessions.reportSessionsOnScreen']);
 
-export const remoteInvokePolicy: FrameInvokePolicy = (channel) => {
+const remoteInvokePolicy: FrameInvokePolicy = (channel) => {
   const namespace = channel.split('.', 1)[0] ?? '';
   if (REMOTE_DENIED_NAMESPACES.has(namespace) || REMOTE_DENIED_CHANNELS.has(channel)) return false;
   if (namespace === 'app') return REMOTE_ALLOWED_APP.has(channel);
-  return !REMOTE_DENIED_EXTENSIONS.test(channel);
+  return !REMOTE_DENIED_APPS.test(channel);
 };
 
-/** Read recovery entries, or explicitly clear them, from an owner-bound remote App page.
- * This is not a grant to the whole App dispatcher. The handler additionally checks the
- * expected owner against its current authenticated account before reading or writing. */
-export function remoteInvokePolicyForCaller(callerId: string | undefined): FrameInvokePolicy {
-  return (channel, args) => {
-    if (channel !== 'app.assistantAppCall') return remoteInvokePolicy(channel, args);
-    if (!callerId || args?.length !== 3 || args[0] !== 'callProgram' || args[2] !== callerId) return false;
-    const input = args[1];
-    if (!input || typeof input !== 'object' || Array.isArray(input)) return false;
-    const operation = input as Record<string, unknown>;
-    if (Object.keys(operation).some(key => !['name', 'arguments', 'server'].includes(key))) return false;
-    if (operation.server !== undefined && operation.server !== 'resources') return false;
-    if (operation.arguments !== undefined && (!operation.arguments || typeof operation.arguments !== 'object'
-      || Array.isArray(operation.arguments) || Object.keys(operation.arguments).length !== 0)) return false;
-    return operation.name === 'assistant_work_list' || operation.name === 'assistant_work_clear';
-  };
+/**
+ * What is packed for a reader that asked (`taskhost.open {pack}`): any frame (toPieces packs only the long ones), but a
+ * terminal's output, which the link reads off the frame itself to tell a machine in use from one merely connected
+ * (server/device-link-host.ts `isTunnelUse`). A page of history is the bulk of what a device link carries; a timeline
+ * pushed whole (a reader reopening after this machine rebuilt it) is the same page, and a live turn's pushes carry its
+ * changed items whole.
+ * Measured on a real 3055-turn conversation read back to its first turn: 38 folded pages, 18.7MB as written on the
+ * line, 6.1MB packed; packing all of them took 0.26 s on this side and unpacking 0.03 s on the other.
+ */
+function packFrame(frame: string): string | null {
+  return TERMINAL_OUTPUT_FRAME.test(frame.slice(0, 256)) ? null : gzipSync(frame).toString('base64');
 }
+
+const TERMINAL_OUTPUT_FRAME = /^\{"t":"event","channel":"pty:data[."]/;
 
 let installed: FrameSessionHost | null = null;
 
@@ -97,21 +83,22 @@ type HostHandler = (event: unknown, ...args: unknown[]) => unknown;
  * 咕咕壳主进程里那几条别的电脑也要问的 handler(平台模型目录、会话重载、会话身份口 —— 它们看的是这台机器
  * 上的会话与登录态)。只放这张单子里的:分享名片、报障、启动失败这类是看界面那台电脑的事。
  */
-export const REMOTE_SHELL_CHANNELS: ReadonlySet<string> = new Set([
+const REMOTE_SHELL_CHANNELS: ReadonlySet<string> = new Set([
   SESSIONPAGE_PLATFORM_CATALOG_CHANNEL,
   SESSIONPAGE_PLATFORM_RETRY_CHANNEL,
   SESSIONPAGE_SESSION_RELOAD_CHANNEL,
   SESSION_SHELL_CHANNELS.agentCard,
   SESSION_SHELL_CHANNELS.agentNames,
-  SESSION_SHELL_CHANNELS.renameAgent,
   SESSION_SHELL_CHANNELS.ensureAgentAddress,
   SESSION_SHELL_CHANNELS.sessionPeers,
+  SESSION_SHELL_CHANNELS.birthGroupJoin,
+  SESSION_SHELL_CHANNELS.retryBirthGroupJoin,
 ]);
 
 let shellLookup: ((channel: string) => HostHandler | undefined) | null = null;
 
 /** 别的设备能问的那几条壳口(远端桌面经窗口问、手机经设备 RPC 问,同一个 handler)。 */
-export function remoteShellHandler(channel: string): HostHandler | undefined {
+function remoteShellHandler(channel: string): HostHandler | undefined {
   return REMOTE_SHELL_CHANNELS.has(channel) ? shellLookup?.(channel) : undefined;
 }
 
@@ -141,28 +128,102 @@ type ClientLink = {
   close: (reason?: string) => void;
 };
 
-/**
- * #6264 桌面开窗口时报「我是哪一版」(咕咕 server 上记进这个账号的数据目录,守护进程据此让这个账号跑匹配的版本,
- * 见 core/cloud/serverDesktopVersions.ts)。窗口开着时每小时续报一次:一直连着的桌面 ❌ 因为报告过期被当成不在了。
- * 桌面自己(非 server)什么也不记。记不下来 ❌ 挡开窗口 —— 那只影响「跑哪一版」,不影响这次连接。
- */
-function reportDesktop(hello: DesktopHello | null): () => void {
-  if (!hello) return () => undefined;
-  const note = () => {
-    try {
-      const noted = noteDesktopHello(process.env, hello);
-      if (noted.switchRequested) log.info('[session-host-device] desktop protocol outside window, version switch requested', { desktop: hello.id, version: hello.version, protocol: hello.protocol });
-    } catch (error) {
-      log.warn('[session-host-device] desktop version not recorded', { error: String(error) });
+function openDeviceWindow(
+  clients: Map<string, ClientLink>,
+  client: string,
+  publish: PublishDeviceRpcEvent,
+  frameHost: FrameSessionHost,
+  asker: DeviceRpcAskerContext | undefined,
+  packed: boolean,
+): void {
+  clients.get(client)?.close('replaced');
+  let frameCb: ((frame: string | Uint8Array) => void) | null = null;
+  let closeCb: (() => void) | null = null;
+  let closed = false;
+  let outSeq = 0;
+  let outbox: (string | Uint8Array)[] = [];
+  let flushScheduled = false;
+  const flush = () => {
+    flushScheduled = false;
+    const frames = outbox;
+    outbox = [];
+    for (const pieces of toPieces(frames, packed ? packFrame : undefined)) {
+      const batch: SessionHostFrameBatch = { client, seq: outSeq++, frames: pieces };
+      void Promise.resolve(publish({ type: SESSION_HOST_FRAME_EVENT, ...batch })).catch((error: unknown) =>
+        log.warn('[session-host-device] push failed', { client, error: String(error) })
+      );
     }
   };
-  note();
-  let last = Date.now();
-  return () => {
-    if (Date.now() - last < DESKTOP_REPORT_REFRESH_MS) return;
-    last = Date.now();
-    note();
+  const order = createSeqOrderer<SessionHostPiece[]>(createPieceJoiner((frame) => frameCb?.(frame)));
+  const socket: FrameSocket = {
+    send: (frame) => {
+      if (closed) return;
+      outbox.push(frame);
+      if (!flushScheduled) {
+        flushScheduled = true;
+        queueMicrotask(flush);
+      }
+    },
+    close: (reason) => shut(reason),
+    onFrame: (cb) => (frameCb = cb),
+    onClose: (cb) => (closeCb = cb),
   };
+  const shut = (reason = 'client close') => {
+    if (closed) return;
+    closed = true;
+    log.warn('[session-host-device] client closed', { client, reason });
+    stopWatchingAsker?.();
+    if (clients.get(client) === link) clients.delete(client);
+    closeCb?.();
+  };
+  // #7233 开它的发问端那条线没了(宿主空闲关 / 让位 / 收摊):帧推不过去了,窗口一并关掉;发问端重新报到后会重开一条。
+  const stopWatchingAsker = asker?.onDetached(() => shut('asker detached'));
+  const link: ClientLink = { receive: order, close: shut };
+  clients.set(client, link);
+  // 开与关成对落盘(关那句在 shut 里),两头的日志才对得上是哪一条窗口(桌面那头按同一个 client 记,remoteSessionHost)。
+  // 用 warn 是因为会话进程默认只落 warn 及以上(@gugu/session-shared/logger 的 resolveLogLevel):frame-host 那句
+  // info 的「client connected」在用户机器上落不了盘,2026-10-27 d22 上就只剩关、没有开。一条窗口一行,❌ 按帧记。
+  log.warn('[session-host-device] client opened', { client });
+  frameHost.attach(socket, {
+    remote: `device:${client.slice(0, 8)}`,
+    policy: remoteInvokePolicy,
+    outgoing: createRemotePtyPacer({ screenSnapshot: (id) => ptySessionRegistry.screenSnapshot(id) }),
+  });
+}
+
+function readDeviceWindowClient(payload: unknown): string | null {
+  const client = (payload as { client?: unknown } | null)?.client;
+  return typeof client === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(client) ? client : null;
+}
+
+function forwardDeviceWindowFrames(clients: Map<string, ClientLink>, payload: unknown) {
+  const client = readDeviceWindowClient(payload);
+  const body = payload as Partial<SessionHostFrameBatch> | null;
+  if (!client || typeof body?.seq !== 'number' || !Array.isArray(body.frames)) {
+    return { error: { code: 'invalid_payload', message: 'client / seq / frames 是必填的' } };
+  }
+  const link = clients.get(client);
+  // 这台机器已经不认这条窗口(重启过 / 频道换过):让桌面那边重开一条,❌ 静默吞帧。
+  if (!link) return { error: { code: 'not_open', message: 'session host window is not open' } };
+  link.receive(body.seq, body.frames);
+  // This machine's clock at the answer: the viewer reads this host's turn times against it (hostClocks.ts).
+  return { result: { ok: true, now: Date.now() } };
+}
+
+async function callDeviceSessionHost(host: () => FrameSessionHost | null, payload: unknown) {
+  const frameHost = host();
+  if (!frameHost) return { error: { code: 'unavailable', message: 'session host is not running on this machine' } };
+  const body = (payload ?? {}) as { channel?: unknown; args?: unknown };
+  if (typeof body.channel !== 'string' || !Array.isArray(body.args)) {
+    return { error: { code: 'invalid_payload', message: 'channel 与 args 是必填的' } };
+  }
+  try {
+    const value = (await frameHost.invokeOnce(body.channel, body.args, remoteInvokePolicy)) ?? null;
+    return { result: { value, protocol: REMOTE_PROTOCOL_VERSION, now: Date.now() } };
+  } catch (error) {
+    const failed = serializeHostWsError(error);
+    return { error: { code: failed.code ?? 'call_failed', message: failed.message } };
+  }
 }
 
 /**
@@ -176,98 +237,16 @@ export function createSessionHostDeviceRpcHandlers(options: { host?: () => Frame
   const host = options.host ?? (() => installed);
   const clients = new Map<string, ClientLink>();
 
-  const openClient = (
-    client: string,
-    publish: PublishDeviceRpcEvent,
-    frameHost: FrameSessionHost,
-    desktop: DesktopHello | null,
-    asker: DeviceRpcAskerContext | undefined,
-    callerId: string | undefined,
-    peerProtocol: number | undefined,
-  ): void => {
-    clients.get(client)?.close('replaced');
-    const refreshReport = reportDesktop(desktop);
-    let frameCb: ((frame: string | Uint8Array) => void) | null = null;
-    let closeCb: (() => void) | null = null;
-    let closed = false;
-    let outSeq = 0;
-    let outbox: (string | Uint8Array)[] = [];
-    let flushScheduled = false;
-    const flush = () => {
-      flushScheduled = false;
-      const frames = outbox;
-      outbox = [];
-      for (const pieces of toPieces(frames)) {
-        const batch: SessionHostFrameBatch = { client, seq: outSeq++, frames: pieces };
-        void Promise.resolve(publish({ type: SESSION_HOST_FRAME_EVENT, ...batch })).catch((error: unknown) =>
-          log.warn('[session-host-device] push failed', { client, error: String(error) })
-        );
-      }
-    };
-    const joiner = createPieceJoiner((frame) => frameCb?.(frame));
-    const order = createSeqOrderer<SessionHostPiece[]>(joiner);
-    const socket: FrameSocket = {
-      send: (frame) => {
-        if (closed) return;
-        outbox.push(frame);
-        if (!flushScheduled) {
-          flushScheduled = true;
-          queueMicrotask(flush);
-        }
-      },
-      close: (reason) => shut(reason),
-      onFrame: (cb) => (frameCb = cb),
-      onClose: (cb) => (closeCb = cb),
-    };
-    const shut = (reason = 'client close') => {
-      if (closed) return;
-      closed = true;
-      log.warn('[session-host-device] client closed', { client, reason });
-      stopWatchingAsker?.();
-      if (clients.get(client) === link) clients.delete(client);
-      closeCb?.();
-    };
-    // #7233 开它的发问端那条线没了(宿主空闲关 / 让位 / 收摊):帧推不过去了,窗口一并关掉;发问端重新报到后会重开一条。
-    const stopWatchingAsker = asker?.onDetached(() => shut('asker detached'));
-    const link: ClientLink = {
-      receive: (seq, pieces) => {
-        refreshReport();
-        order(seq, pieces);
-      },
-      close: shut,
-    };
-    clients.set(client, link);
-    // 开与关成对落盘(关那句在 shut 里),两头的日志才对得上是哪一条窗口(桌面那头按同一个 client 记,remoteSessionHost)。
-    // 用 warn 是因为会话进程默认只落 warn 及以上(@gugu/session-shared/logger 的 resolveLogLevel):frame-host 那句
-    // info 的「client connected」在用户机器上落不了盘,2026-10-27 d22 上就只剩关、没有开。一条窗口一行,❌ 按帧记。
-    log.warn('[session-host-device] client opened', { client, desktop: desktop?.id ?? null });
-    frameHost.attach(socket, {
-      remote: `device:${client.slice(0, 8)}`,
-      policy: remoteInvokePolicyForCaller(callerId),
-      outgoing: createRemotePtyPacer({ screenSnapshot: (id) => ptySessionRegistry.screenSnapshot(id) }),
-      ...(peerProtocol !== undefined ? { peerProtocol } : {}),
-    });
-  };
-  const readClient = (payload: unknown): string | null => {
-    const client = (payload as { client?: unknown } | null)?.client;
-    return typeof client === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(client) ? client : null;
-  };
-
   const handlers: DeviceRpcHandlers = {
     [SESSION_HOST_RPC.open]: (payload, ctx) => {
-      const client = readClient(payload);
+      const client = readDeviceWindowClient(payload);
       if (!client) return { error: { code: 'invalid_payload', message: 'client 是必填的' } };
       const frameHost = host();
       if (!frameHost) return { error: { code: 'unavailable', message: 'session host is not running on this machine' } };
-      const desktop = parseDesktopHello((payload as { desktop?: unknown }).desktop);
-      // 开窗口的一方说的协议:手机与桌面都报 `protocol`;只有桌面另报 `desktop`(咕咕 server 据此挑跑哪一版,手机不算)。
+      // Released peers may still carry protocol inside desktop; do not retain or select its version.
       const said = (payload as { protocol?: unknown }).protocol;
-      const protocol = typeof said === 'number' ? said : desktop?.protocol;
-      // 比 MIN_CLIENT_PROTOCOL 旧的一方开窗口,只会在某个动作上半截失败:当场拒并说清。
-      // 咕咕 server 上照样先记下桌面的版本 —— 守护进程据此换成匹配的那一版,换完它就开得了。不报协议的不下结论。
-      // 它会一遍遍来开:记着的已是同一件事就不再写(noteDesktopHello)。
+      const protocol = typeof said === 'number' ? said : parseDesktopHello((payload as { desktop?: unknown }).desktop)?.protocol;
       if (protocol != null && protocol < MIN_CLIENT_PROTOCOL) {
-        reportDesktop(desktop);
         return {
           error: {
             code: 'client_outdated',
@@ -275,45 +254,15 @@ export function createSessionHostDeviceRpcHandlers(options: { host?: () => Frame
           },
         };
       }
-      openClient(client, ctx.publishEvent, frameHost, desktop, ctx.asker, ctx.request?.user_id, protocol ?? undefined);
-      return { result: { opened: true, protocol: REMOTE_PROTOCOL_VERSION } };
+      // The reader says what it can read packed; one that says nothing is sent every frame as it is.
+      const pack = (payload as { pack?: unknown }).pack;
+      openDeviceWindow(clients, client, ctx.publishEvent, frameHost, ctx.asker, Array.isArray(pack) && pack.includes(SESSION_HOST_PACK));
+      return { result: { opened: true, protocol: REMOTE_PROTOCOL_VERSION, now: Date.now() } };
     },
-    [SESSION_HOST_RPC.frame]: (payload) => {
-      const client = readClient(payload);
-      const body = payload as Partial<SessionHostFrameBatch> | null;
-      if (!client || typeof body?.seq !== 'number' || !Array.isArray(body.frames)) {
-        return { error: { code: 'invalid_payload', message: 'client / seq / frames 是必填的' } };
-      }
-      const link = clients.get(client);
-      // 这台机器已经不认这条窗口(重启过 / 频道换过):让桌面那边重开一条,❌ 静默吞帧。
-      if (!link) return { error: { code: 'not_open', message: 'session host window is not open' } };
-      link.receive(body.seq, body.frames);
-      return { result: { ok: true } };
-    },
-    [SESSION_HOST_RPC.call]: async (payload, ctx) => {
-      const frameHost = host();
-      if (!frameHost) return { error: { code: 'unavailable', message: 'session host is not running on this machine' } };
-      const body = (payload ?? {}) as { channel?: unknown; args?: unknown; protocol?: unknown };
-      if (typeof body.channel !== 'string' || !Array.isArray(body.args)) {
-        return { error: { code: 'invalid_payload', message: 'channel 与 args 是必填的' } };
-      }
-      try {
-        const value = (await frameHost.invokeOnce(body.channel, body.args, remoteInvokePolicyForCaller(ctx.request?.user_id))) ?? null;
-        // A caller before protocol 15 never said its protocol here: absent = older (protocol14FileChanges, delete on next bump).
-        const peer = typeof body.protocol === 'number' ? body.protocol : FILE_PATCH_PROTOCOL - 1;
-        return { result: { value: protocol14FileChanges(value, peer, 'to-peer'), protocol: REMOTE_PROTOCOL_VERSION } };
-      } catch (error) {
-        const failed = serializeHostWsError(error);
-        return { error: { code: failed.code ?? 'call_failed', message: failed.message } };
-      }
-    },
-    // #6264 设备行「更新没成功 · 重试」:请守护进程不看冷却、再试一次换成和桌面匹配的那一版。
-    [VERSION_RETRY_RPC]: () =>
-      requestVersionRetry(process.env)
-        ? { result: { requested: true } }
-        : { error: { code: 'unavailable', message: 'not a gugu server' } },
+    [SESSION_HOST_RPC.frame]: (payload) => forwardDeviceWindowFrames(clients, payload),
+    [SESSION_HOST_RPC.call]: (payload) => callDeviceSessionHost(host, payload),
     [SESSION_HOST_RPC.close]: (payload) => {
-      const client = readClient(payload);
+      const client = readDeviceWindowClient(payload);
       if (client) clients.get(client)?.close();
       return { result: { closed: true } };
     },

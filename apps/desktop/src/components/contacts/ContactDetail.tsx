@@ -1,7 +1,15 @@
+import { useRosterCells } from '@/lib/rosterChanges'
+import { Unknown } from '../ui/Unknown'
+import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { groupDisplayName } from '@gugu/core/shared/ui/chatModels'
 // 联系人详情(人 / Agent)和它用到的几块:原样从 ContactsPanel.tsx 搬出(那个文件行数冻结、只减不增),
 // 手机「伙伴」点一个朋友也开这一页(#446)。
 import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import '../../i18n/registerAgentsCatalog'
+import { commitManualAgentDesiredStatus } from '../../lib/manualAgentDesiredStatus'
+import { rendererLogger } from '../../lib/log'
+import { useContactsStore } from '../../store/contactsContext'
 import { agentContactPresentation, useShownAgentContactStatus } from '../contactAgentTone'
 import { Pane, PaneHeader } from '../ui/Pane'
 import { ListRow } from '../ui/ListRow'
@@ -15,20 +23,19 @@ import { Avatar } from '../Avatar'
 import { CopyValue } from '../CopyValue'
 import { ContactGroupAvatar } from './ContactSearch'
 import { OwnedAgentNameEditor } from './OwnedAgentNameEditor'
-import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/contacts'
+import { hasProfile, type ContactGroupChat, type ContactUser } from '@gugu/core/shared/types/contacts'
 import { useAgentDisplayStatus } from '../../hooks/useAgentDisplayStatus'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { platform } from '../../platform'
 import { PersonAliasField } from './ContactProfileCard'
-import { commonGroupForAgent, requestStateForAgent, type AgentRequestState } from './agentContactRequest'
+import { useGroupMemberships, requestStateForAgent, type AgentRequestState } from './agentContactRequest'
 import { ContactRowContextMenu, type ContactRowMenuActions } from './ContactRowActions'
 import { useRowContextMenu } from '../../hooks/useRowContextMenu'
 import { ShareAgentModal } from './ShareAgentModal'
 import { cn } from '@/lib/cn'
-import { rendererLogger } from '@/lib/log'
 import { chatPublicId, displayName, userPublicId } from '../../lib/contactsListSort'
 import {
-  ct, detailBlockClass, detailBodyClass, detailCaptionClass, detailNoticeClass, detailPlaceholderClass, detailTitleClass,
+  ct, detailBlockClass, detailBodyClass, detailCaptionClass, detailNoticeClass, detailPlaceholderClass, detailTitleClass, detailTitleTypeClass,
   formatDateTime, getAgentProjectPath, rowKeyActivate
 } from './contactsPanelStyles'
 
@@ -41,49 +48,23 @@ export function PaneBackButton({ label, onBack }: { label: string; onBack: () =>
 
 function CommonGroups({
   contactId,
-  getCommonGroupChats,
   onOpenGroupChat
 }: {
   contactId: string
-  getCommonGroupChats: (contactId: string) => Promise<ContactGroupChat[]>
   onOpenGroupChat?: (group: ContactGroupChat) => void
 }) {
-  const [groups, setGroups] = useState<ContactGroupChat[]>([])
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    let cancelled = false
-    setLoading(true)
-    setError(null)
-    getCommonGroupChats(contactId)
-      .then((data) => {
-        if (!cancelled) setGroups(data)
-      })
-      .catch((err) => {
-        rendererLogger('contacts/detail').error({ err }, 'load common group chats failed')
-        if (!cancelled) {
-          setGroups([])
-          setError(err instanceof Error ? err.message : ct('commonGroups.loadFailed'))
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [contactId, getCommonGroupChats])
+  // My groups whose roster holds the contact (@@@roster-cell): the same rows the contacts list draws.
+  const { groupChats } = useContactsStore()
+  const memberships = useGroupMemberships(groupChats)
+  const groups = memberships.all(contactId)
 
   return (
     <div className={detailBlockClass}>
       <div className={cn(detailCaptionClass, '!mb-2')}>{ct('commonGroups.title')}</div>
-      {loading ? (
-        <div className={detailNoticeClass}>{ct('commonGroups.loading')}</div>
-      ) : error ? (
-        <div role="alert" className={cn(detailNoticeClass, 'text-[var(--danger-fg)]')}>{error}</div>
-      ) : groups.length === 0 ? (
-        <div className={detailNoticeClass}>{ct('commonGroups.empty')}</div>
+      {groups.length === 0 ? (
+        <div className={detailNoticeClass}>
+          {memberships.state === 'ready' ? ct('commonGroups.empty') : <RosterNotice state={memberships.state} />}
+        </div>
       ) : (
         <div className="overflow-hidden rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--input-bg)]">
           {groups.map((group) => (
@@ -105,15 +86,14 @@ function HumanDetail({
   contact,
   onSwitchToChat,
   onOpenGroupChat,
-  getCommonGroupChats
 }: {
   contact: ContactUser
   onSwitchToChat?: (target: ContactUser) => void
   onOpenGroupChat?: (group: ContactGroupChat) => void
-  getCommonGroupChats: (contactId: string) => Promise<ContactGroupChat[]>
 }) {
   const name = displayName(contact)
-  const hasFields = Boolean(contact.email || contact.bio)
+  const bio = hasProfile(contact) ? contact.bio : null
+  const hasFields = Boolean(contact.email || bio)
 
   return (
     <>
@@ -157,12 +137,11 @@ function HumanDetail({
           }
         />
         {hasFields && contact.email ? <FieldRow label={ct('profile.email')} value={contact.email} /> : null}
-        {hasFields && contact.bio ? <FieldRow label={ct('profile.bio')} value={contact.bio} /> : null}
+        {hasFields && bio ? <FieldRow label={ct('profile.bio')} value={bio} /> : null}
       </FieldList>
 
       <CommonGroups
         contactId={contact.id}
-        getCommonGroupChats={getCommonGroupChats}
         onOpenGroupChat={onOpenGroupChat}
       />
     </>
@@ -179,7 +158,6 @@ function AgentDetail({
   requestState,
   onRequest,
   commonGroup,
-  getCommonGroupChats
 }: {
   contact: ContactUser
   humanContacts: ContactUser[]
@@ -190,17 +168,22 @@ function AgentDetail({
   requestState: AgentRequestState | null
   onRequest?: () => void
   commonGroup: ContactGroupChat | null
-  getCommonGroupChats: (contactId: string) => Promise<ContactGroupChat[]>
 }) {
+  const shownName = useShownAgentName({ name: contact.display_name, createdAt: contact.created_at ?? undefined })
+
   const { user } = useAuth()
+  const { t: tAgents } = useTranslation('agents')
   const [showShareModal, setShowShareModal] = useState(false)
   const [visibilitySaving, setVisibilitySaving] = useState(false)
   const { status, presence, opening, openRuntime: handleOpenRuntime } = useAgentDisplayStatus(contact.id)
   const { tone: statusTone, label: statusLabel } = useShownAgentContactStatus(contact.id, status, presence.presentation) // #7199
-  const desiredStatus = contact.desired_status === 'offline' ? 'offline' : 'online'
+  // Not read yet = null: what it would say is left out, and so are the two switches that write its opposite.
+  const profile = hasProfile(contact) ? contact : null
+  const desiredStatus = profile?.desired_status === 'offline' ? 'offline' : 'online'
   const isOwned = Boolean(user?.id && contact.owner_user_id === user.id)
   const sourceText = isOwned ? ct('profile.ownedSource') : contact.owner_user_id ? ct('profile.otherOwnerSource') : ct('common.unknown')
   const [desiredStatusSaving, setDesiredStatusSaving] = useState(false)
+  const [desiredStatusFailed, setDesiredStatusFailed] = useState(false)
   const { allowsLiveActions } = agentContactPresentation(status)
   const requestLabel = requestState === 'requested'
     ? ct('commonGroups.requested')
@@ -213,19 +196,24 @@ function AgentDetail({
     setShowShareModal(false)
   }, [allowsLiveActions])
   const togglePublic = async () => {
-    if (!isOwned || !allowsLiveActions || visibilitySaving) return
+    if (!profile || !isOwned || !allowsLiveActions || visibilitySaving) return
     setVisibilitySaving(true)
     try {
-      await onSetAgentPublic(contact.id, !contact.agent_public)
+      await onSetAgentPublic(contact.id, !profile.agent_public)
     } finally {
       setVisibilitySaving(false)
     }
   }
   const toggleDesiredStatus = async () => {
-    if (!isOwned || !allowsLiveActions || desiredStatusSaving) return
+    if (!profile || !isOwned || !allowsLiveActions || desiredStatusSaving) return
     setDesiredStatusSaving(true)
+    setDesiredStatusFailed(false)
     try {
-      await onSetAgentDesiredStatus(contact.id, desiredStatus === 'offline' ? 'online' : 'offline')
+      const next = desiredStatus === 'offline' ? 'online' : 'offline'
+      await commitManualAgentDesiredStatus(profile, next, () => onSetAgentDesiredStatus(contact.id, next))
+    } catch (error) {
+      rendererLogger('agents/pause').error({ error }, 'pause agent failed')
+      setDesiredStatusFailed(true)
     } finally {
       setDesiredStatusSaving(false)
     }
@@ -234,18 +222,18 @@ function AgentDetail({
   return (
     <>
       <div className="flex items-start gap-4">
-        <Avatar name={contact.display_name} avatarUrl={contact.avatar} seed={contact.id} size="lg" isAgent />
+        <Avatar name={shownName} avatarUrl={contact.avatar} seed={contact.id} size="lg" isAgent />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <OwnedAgentNameEditor key={contact.id} agentId={contact.id} name={contact.display_name} ownerUserId={contact.owner_user_id} status={status} className={detailTitleClass}>
-              <h2>{contact.display_name}</h2>
+            <OwnedAgentNameEditor key={contact.id} agentId={contact.id} name={contact.display_name} ownerUserId={contact.owner_user_id} status={status} className={detailTitleTypeClass}>
+              <h2>{shownName}</h2>
             </OwnedAgentNameEditor>
             <Chip>{ct('common.agent')}</Chip>
             <AgentContactStatusChip agentId={contact.id} tone={statusTone} label={statusLabel} />
           </div>
-          {contact.bio ? (
+          {profile?.bio ? (
             <p className="!mt-2 max-w-[620px] text-sm text-[var(--muted-fg)]">
-              {contact.bio}
+              {profile.bio}
             </p>
           ) : null}
         </div>
@@ -282,15 +270,15 @@ function AgentDetail({
             onClick={() => setShowShareModal(true)}
           />
         ) : null}
-        {isOwned ? (
+        {isOwned && profile ? (
           <ActionButton
-            icon={contact.agent_public ? <EyeOff size={15} /> : <Eye size={15} />}
-            label={visibilitySaving ? ct('profile.saving') : contact.agent_public ? ct('profile.setPrivate') : ct('profile.setPublic')}
+            icon={profile.agent_public ? <EyeOff size={15} /> : <Eye size={15} />}
+            label={visibilitySaving ? ct('profile.saving') : profile.agent_public ? ct('profile.setPrivate') : ct('profile.setPublic')}
             disabled={visibilitySaving}
             onClick={togglePublic}
           />
         ) : null}
-        {isOwned ? (
+        {isOwned && profile ? (
           <ActionButton
             icon={<Power size={15} />}
             label={
@@ -311,6 +299,10 @@ function AgentDetail({
         ) : null}
       </div> : null}
 
+      {desiredStatusFailed && <div role="alert" className={cn(detailNoticeClass, 'text-[var(--danger-fg)]')}>
+        {tAgents('settings.profile.pauseFailed')}
+      </div>}
+
       <FieldList className={detailBlockClass}>
         <FieldRow
           label={ct('common.guguNumber')}
@@ -323,22 +315,21 @@ function AgentDetail({
           }
         />
         {statusLabel ? <FieldRow label={ct('profile.currentStatus')} value={statusLabel} /> : null}
-        {allowsLiveActions ? <FieldRow label={ct('profile.desiredStatus')} value={desiredStatus === 'offline' ? ct('profile.manualOffline') : ct('profile.online')} /> : null}
+        {allowsLiveActions && profile ? <FieldRow label={ct('profile.desiredStatus')} value={desiredStatus === 'offline' ? ct('profile.manualOffline') : ct('profile.online')} /> : null}
         <FieldRow label={ct('profile.source')} value={sourceText} />
         <FieldRow label={ct('profile.createdAt')} value={formatDateTime(contact.created_at)} />
-        {allowsLiveActions ? (
+        {allowsLiveActions && profile ? (
           <FieldRow
             label={ct('profile.publicStatus')}
-            value={contact.agent_public ? ct('profile.publicValue') : ct('profile.privateValue')}
+            value={profile.agent_public ? ct('profile.publicValue') : ct('profile.privateValue')}
           />
         ) : null}
-        <FieldRow label={ct('profile.projectPath')} value={getAgentProjectPath(contact) ?? ct('profile.unconfigured')} />
+        {profile ? <FieldRow label={ct('profile.projectPath')} value={getAgentProjectPath(profile) ?? ct('profile.unconfigured')} /> : null}
         {contact.email ? <FieldRow label={ct('profile.email')} value={contact.email} /> : null}
-        {contact.bio ? <FieldRow label={ct('profile.bio')} value={contact.bio} /> : null}
+        {profile?.bio ? <FieldRow label={ct('profile.bio')} value={profile.bio} /> : null}
       </FieldList>
       <CommonGroups
         contactId={contact.id}
-        getCommonGroupChats={getCommonGroupChats}
         onOpenGroupChat={onOpenGroupChat}
       />
       {showShareModal ? (
@@ -366,7 +357,6 @@ export function ContactDetail({
   onRequestAgent,
   onSetAgentPublic,
   onSetAgentDesiredStatus,
-  getCommonGroupChats
 }: {
   contact: ContactUser | null
   humanContacts: ContactUser[]
@@ -380,10 +370,12 @@ export function ContactDetail({
   onRequestAgent: (agent: ContactUser) => Promise<void>
   onSetAgentPublic: (agentId: string, agentPublic: boolean) => Promise<void>
   onSetAgentDesiredStatus: (agentId: string, desiredStatus: 'online' | 'offline') => Promise<void>
-  getCommonGroupChats: (contactId: string) => Promise<ContactGroupChat[]>
 }) {
+  const shownName = useShownAgentName({ name: contact ? displayName(contact) : ct('panel.contactDetail'), createdAt: contact?.type === 'agent' ? contact.created_at ?? undefined : undefined })
+
   const { user } = useAuth()
-  const commonAgentGroup = contact?.type === 'agent' ? commonGroupForAgent(contact.id, groupChats) : null
+  const memberships = useGroupMemberships(groupChats)
+  const commonAgentGroup = contact?.type === 'agent' ? memberships.first(contact.id) : null
   const agentRequestState = contact?.type === 'agent'
     ? requestStateForAgent({
         agent: contact,
@@ -399,7 +391,7 @@ export function ContactDetail({
       <PaneHeader
         divider
         mobile={mobile}
-        title={contact ? displayName(contact) : ct('panel.contactDetail')}
+        title={shownName}
         leading={mobile && onBack ? <PaneBackButton label={ct('panel.backToContactList')} onBack={onBack} /> : undefined}
       />
 
@@ -415,15 +407,13 @@ export function ContactDetail({
               onSetAgentDesiredStatus={onSetAgentDesiredStatus}
               requestState={agentRequestState}
               onRequest={() => onRequestAgent(contact)}
-              commonGroup={commonAgentGroup}
-              getCommonGroupChats={getCommonGroupChats}
+              commonGroup={commonAgentGroup ?? null}
             />
           ) : (
             <HumanDetail
               contact={contact}
               onSwitchToChat={onSwitchToChat}
               onOpenGroupChat={onOpenGroupChat}
-              getCommonGroupChats={getCommonGroupChats}
             />
           )}
         </div>
@@ -432,6 +422,16 @@ export function ContactDetail({
       )}
     </Pane>
   )
+}
+
+function RosterNotice({ state }: { state: 'unknown' | 'error' }) {
+  return state === 'error' ? <span role="alert">{ct('common.loadFailed')}</span> : <Unknown />
+}
+
+export function GroupMemberCount({ id }: { id: string }) {
+  const room = useRosterCells([id])[id]
+  if (room === null) return null
+  return room && room !== 'error' ? ct('groupDetail.memberCount', { count: room.seats.length }) : <RosterNotice state={room ?? 'unknown'} />
 }
 
 export function GroupChatRow({
@@ -466,8 +466,8 @@ export function GroupChatRow({
         title={groupDisplayName(group)}
         subtitle={
           <>
-            {kindLabel} · {publicId ? `${ct('groupInvite.groupNumber', { number: publicId })} · ` : ''}
-            {ct('groupDetail.memberCount', { count: group.member_count })}
+            {kindLabel}  {publicId ? `${ct('groupInvite.groupNumber', { number: publicId })} ` : ''}
+            <GroupMemberCount id={group.id} />
           </>
         }
         trailing={

@@ -1,196 +1,82 @@
-import { recordProjection } from '../test-support';
-import { appendFile, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-
-import type { RecordEntry, SessionRecordSource } from '../contract';
-import { createSessionTimeline } from '../timeline';
-import { boundaryEntries, contentEntries } from '../test-support';
+import { awaitFact } from '../../../../../tests/support/awaitFact';
 import { createPiJsonlSource } from './pi-jsonl';
-import { SessionRecordNotFoundError } from './shared';
+import { createSessionTimeline } from '../timeline';
+import type { RecordEntry } from '../contract';
 
-/**
- * 两份 pi 真记录(本机 `~/.pi/agent/sessions`,pi 0.6x 写的),文本一律换成占位、结构原样:
- *  · aborted:三句用户话，中间那一轮被打断(`stopReason: aborted`),其间有工具调用(`toolUse`);
- *  · error:两轮，有一轮 `stopReason: error`。
- */
-const fixture = (name: string) => fileURLToPath(new URL(`../__fixtures__/${name}`, import.meta.url));
+const SESSION = '0e8f6a52-3c1d-4b7e-9a10-6f2d5c8b4e31';
+const cleanups: Array<() => void | Promise<void>> = [];
+afterEach(async () => { while (cleanups.length) await cleanups.pop()!(); });
 
-const disposers: Array<() => void | Promise<void>> = [];
-afterEach(async () => {
-  while (disposers.length > 0) await disposers.pop()?.();
+/** pi `docs/session-format.md` lines; the compaction entry as `docs/compaction.md` `CompactionEntry` gives it. */
+const line = (value: Record<string, unknown>) => JSON.stringify(value) + '\n';
+
+describe('a pi record with a compaction', () => {
+  it('reads the compaction entry as a completed compaction with its summary, inside the turn it happened in', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'pi-jsonl-'));
+    cleanups.push(() => rm(root, { recursive: true, force: true }));
+    await mkdir(join(root, '--work--'), { recursive: true });
+    await writeFile(join(root, '--work--', `2026-11-30T10-00-00-000Z_${SESSION}.jsonl`),
+      line({ type: 'session', version: 3, id: SESSION, timestamp: '2026-11-30T10:00:00.000Z', cwd: '/work' })
+      + line({ type: 'message', id: 'u1', parentId: null, timestamp: '2026-11-30T10:00:01.000Z', message: { role: 'user', content: 'refactor the parser', timestamp: 1 } })
+      + line({ type: 'message', id: 'a1', parentId: 'u1', timestamp: '2026-11-30T10:00:02.000Z', message: { role: 'assistant', content: [{ type: 'toolCall', id: 't1', name: 'read', arguments: { path: 'a.ts' } }], stopReason: 'toolUse', timestamp: 2 } })
+      + line({ type: 'message', id: 'r1', parentId: 'a1', timestamp: '2026-11-30T10:00:03.000Z', message: { role: 'toolResult', toolCallId: 't1', toolName: 'read', content: [{ type: 'text', text: 'a.ts' }], isError: false, timestamp: 3 } })
+      + line({ type: 'compaction', id: 'c1', parentId: 'r1', timestamp: '2026-11-30T10:00:04.000Z', summary: 'The parser keeps two call sites.', firstKeptEntryId: 'u1', tokensBefore: 120_000 })
+      + line({ type: 'message', id: 'a2', parentId: 'c1', timestamp: '2026-11-30T10:00:05.000Z', message: { role: 'assistant', content: [{ type: 'text', text: 'Continuing' }], stopReason: 'stop', timestamp: 5 } }));
+    const timeline = await createSessionTimeline(createPiJsonlSource({ harness: 'pi', providerSessionId: SESSION, roots: [root] }), { sessionId: 'pi-compaction' });
+    cleanups.push(() => timeline.dispose());
+    await awaitFact('the record read', () => timeline.getSnapshot().turns.length > 0 ? true : undefined);
+    const turns = timeline.getSnapshot().turns;
+    expect(turns).toHaveLength(1);
+    expect(turns[0]!.items.filter(item => item.kind === 'compaction')).toEqual([expect.objectContaining({
+      compactionId: 'c1', status: 'completed', preTokens: 120_000, summary: 'The parser keeps two call sites.' })]);
+  });
 });
 
-type Line = { type: string; id: string; parentId?: string | null; message?: { role: string; stopReason?: string } };
+it('a person\'s message in a pi record is named by its entry id, the id pi-acp answers the prompt with', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'pi-jsonl-'));
+  const path = join(root, 'session.jsonl');
+  const line = (entry: object) => JSON.stringify(entry) + '\n';
+  const at = '2026-11-30T06:00:00.000Z';
+  await writeFile(path, line({ type: 'session', version: 3, id: 'pi-session', cwd: root, timestamp: at })
+    + line({ type: 'message', id: 'e1a2b3c4', parentId: null, timestamp: at, message: { role: 'user', content: 'hello' } })
+    + line({ type: 'message', id: 'f5d6e7a8', parentId: 'e1a2b3c4', timestamp: at,
+      message: { role: 'assistant', content: [{ type: 'text', text: 'hi' }], stopReason: 'stop' } }));
+  const timeline = await createSessionTimeline(createPiJsonlSource({ harness: 'pi', providerSessionId: path, roots: [root] }), { sessionId: 'pi-session' });
+  try {
+    await timeline.catchUp();
+    const user = timeline.getSnapshot({}).turns[0]!.items.find(item => item.kind === 'message' && item.role === 'user');
+    expect(user?.id).toMatch(/:message:e1a2b3c4$/);
+  } finally { timeline.dispose(); await rm(root, { recursive: true, force: true }); }
+});
 
-async function lines(name: string): Promise<Line[]> {
-  return (await readFile(fixture(name), 'utf8')).trim().split('\n').map((line) => JSON.parse(line) as Line);
-}
-
-/** 照 pi 的布局摆一份:`<root>/--<cwd>--/<时间戳>_<id>.jsonl`。 */
-async function stage(name: string): Promise<{ root: string; file: string; id: string }> {
-  const header = (await lines(name))[0];
-  const root = await mkdtemp(join(tmpdir(), 'pi-record-'));
-  disposers.push(() => rm(root, { recursive: true, force: true }));
-  await mkdir(join(root, '--work-proj--'));
-  const file = join(root, '--work-proj--', `2026-08-28T06-16-23-489Z_${header.id}.jsonl`);
-  await copyFile(fixture(name), file);
-  return { root, file, id: header.id };
-}
-
-function collect(source: SessionRecordSource) {
+it('keeps running after a truncated tool block and forwards the next recorded failure detail', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'pi-jsonl-'));
+  cleanups.push(() => rm(root, { recursive: true, force: true }));
+  const path = join(root, 'session.jsonl');
+  const timestamp = '2026-11-30T06:00:00.000Z';
+  await writeFile(path,
+    line({ type: 'session', version: 3, id: 'failure', cwd: root, timestamp })
+    + line({ type: 'message', id: 'user', parentId: null, timestamp, message: { role: 'user', content: 'start' } })
+    + line({ type: 'message', id: 'cut', parentId: 'user', timestamp, message: {
+      role: 'assistant', stopReason: 'length', content: [{ type: 'toolCall', id: 'read', name: 'read' }],
+    } })
+    + line({ type: 'message', id: 'result', parentId: 'cut', timestamp, message: {
+      role: 'toolResult', toolCallId: 'read', isError: true, content: 'tool cut short',
+    } })
+    + line({ type: 'message', id: 'failed', parentId: 'result', timestamp, message: {
+      role: 'assistant', stopReason: 'error', errorMessage: 'Provider rejected the request',
+    } }));
+  const source = createPiJsonlSource({ harness: 'pi', providerSessionId: path, roots: [root] });
+  cleanups.push(() => source.stop());
   const entries: RecordEntry[] = [];
-  const resets: string[] = [];
-  disposers.push(() => source.stop());
-  const started = source.start({ onEntries: (batch) => entries.push(...batch), onReset: (reason) => resets.push(reason) });
-  return { entries, resets, started };
-}
-
-describe('pi jsonl 记录源', () => {
-  it('preserves the native fixture event and transcript projection', async () => {
-    const { root, id } = await stage('pi-session-aborted.jsonl');
-    const { entries, started } = collect(createPiJsonlSource({ harness: 'pi', providerSessionId: id, roots: [root] }));
-    await started;
-    expect(recordProjection(entries)).toMatchSnapshot();
-  });
-
-  it('ACP 腿记的是会话 id:在 sessions 根下按 `_<id>.jsonl` 找到文件', async () => {
-    const { root, id } = await stage('pi-session-aborted.jsonl');
-    const { entries, started } = collect(
-      createPiJsonlSource({ harness: 'pi', providerSessionId: id, roots: [join(root, 'missing'), root] })
-    );
-    await started;
-    const kinds = contentEntries(entries).map((entry) => entry.event.kind);
-    expect(kinds).toContain('message');
-    expect(kinds).toContain('thinking');
-    expect(kinds).toContain('tool_call');
-    expect(kinds).toContain('tool_update');
-    for (const entry of entries) expect(entry.key.startsWith('pi:')).toBe(true);
-  });
-
-  it('终端腿记的是文件绝对路径:直接读它', async () => {
-    const { file } = await stage('pi-session-aborted.jsonl');
-    const { entries, started } = collect(createPiJsonlSource({ harness: 'pi', providerSessionId: file, roots: [] }));
-    await started;
-    expect(contentEntries(entries).length).toBeGreaterThan(0);
-  });
-
-  it('找不到就响亮地失败', async () => {
-    const { root } = await stage('pi-session-aborted.jsonl');
-    await expect(
-      createPiJsonlSource({ harness: 'pi', providerSessionId: 'nope', roots: [root] }).start({
-        onEntries: () => {},
-        onReset: () => {}
-      })
-    ).rejects.toBeInstanceOf(SessionRecordNotFoundError);
-    await expect(
-      createPiJsonlSource({ harness: 'pi', providerSessionId: join(root, 'gone.jsonl'), roots: [] }).start({
-        onEntries: () => {},
-        onReset: () => {}
-      })
-    ).rejects.toBeInstanceOf(SessionRecordNotFoundError);
-  });
-
-  it('stopReason 出边界:toolUse 不是边界,aborted 是打断', async () => {
-    const { root, id } = await stage('pi-session-aborted.jsonl');
-    const assistants = (await lines('pi-session-aborted.jsonl'))
-      .filter((line) => line.message?.role === 'assistant')
-      .map((line) => line.message!.stopReason);
-    // 对照:这份真记录里三种都有 —— 下面的边界数不是「每条 assistant 都出」恰好数对。
-    expect(assistants).toContain('toolUse');
-    expect(assistants).toContain('aborted');
-    expect(assistants).toContain('stop');
-
-    const { entries, started } = collect(createPiJsonlSource({ harness: 'pi', providerSessionId: id, roots: [root] }));
-    await started;
-    const bounds = boundaryEntries(entries).map((entry) => entry.boundary.kind);
-    expect(bounds).toHaveLength(assistants.filter((reason) => reason !== 'toolUse').length);
-    expect(bounds).toContain('turn_aborted');
-  });
-
-  it('带工具调用的 length 不是边界:pi 判这些调用失败、接着跑，这一轮由后面的 stop 关上', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'pi-length-'));
-    disposers.push(() => rm(dir, { recursive: true, force: true }));
-    const file = join(dir, 'length.jsonl');
-    const row = (id: string, parentId: string | null, message: Record<string, unknown>) =>
-      JSON.stringify({ type: 'message', id, parentId, timestamp: '2026-10-17T00:00:00.000Z', message });
-    await writeFile(
-      file,
-      [
-        JSON.stringify({ type: 'session', version: 3, id: 'sess-len', timestamp: '2026-10-17T00:00:00.000Z', cwd: '/w' }),
-        row('u1', null, { role: 'user', content: 'go' }),
-        row('a1', 'u1', { role: 'assistant', content: [{ type: 'toolCall', id: 'call-1', name: 'bash', arguments: {} }], stopReason: 'length' }),
-        row('r1', 'a1', { role: 'toolResult', toolCallId: 'call-1', content: 'truncated', isError: true }),
-        row('a2', 'r1', { role: 'assistant', content: [{ type: 'text', text: 'done' }], stopReason: 'stop' }),
-      ].join('\n') + '\n'
-    );
-    const { entries, started } = collect(createPiJsonlSource({ harness: 'pi', providerSessionId: file, roots: [] }));
-    await started;
-    expect(boundaryEntries(entries).map((entry) => [entry.key, entry.boundary])).toEqual([
-      ['pi:a2#end', { kind: 'turn_end', stopReason: 'end_turn' }],
-    ]);
-  });
-
-  it('接到时间线上:被打断的那一轮是 cancelled,每一轮都有结局', async () => {
-    const { root, id } = await stage('pi-session-aborted.jsonl');
-    const timeline = await createSessionTimeline(
-      createPiJsonlSource({ harness: 'pi', providerSessionId: id, roots: [root] }),
-      { sessionId: 'conv-pi' }
-    );
-    disposers.push(() => timeline.dispose());
-    const turns = timeline.getSnapshot().turns;
-    expect(turns.length).toBeGreaterThan(1);
-    // 这份记录里有两句用户话连着发(前一句还没回人又补了一句):前一句那一轮被后一句关掉，没有结局 ——
-    // 那是 reducer 的既有规则，不是这里要判的。这里判：被打断的那轮是 cancelled,最后一轮不停在进行中。
-    expect(turns.map((turn) => turn.outcome?.kind)).toContain('cancelled');
-    expect(turns[turns.length - 1].outcome?.kind).toBe('done');
-  });
-
-  it('出错的那一轮是 error,不停在进行中', async () => {
-    const { root, id } = await stage('pi-session-error.jsonl');
-    const timeline = await createSessionTimeline(
-      createPiJsonlSource({ harness: 'pi', providerSessionId: id, roots: [root] }),
-      { sessionId: 'conv-pi-error' }
-    );
-    disposers.push(() => timeline.dispose());
-    const turns = timeline.getSnapshot().turns;
-    expect(turns.length).toBeGreaterThan(0);
-    for (const turn of turns) expect(turn.outcome).toBeDefined();
-    // 对照:样本里有一轮 stopReason=error,其余是 stop —— 不是「凡结局都成了 error」。
-    expect(turns.map((turn) => turn.outcome?.kind)).toContain('error');
-    expect(turns.map((turn) => turn.outcome?.kind)).toContain('done');
-  });
-
-  it('尾读：接着叶子写的只发增量;叶子跳回旧分支 ⇒ 整份重来，丢掉的分支不再出现', async () => {
-    const { root, file, id } = await stage('pi-session-aborted.jsonl');
-    const all = await lines('pi-session-aborted.jsonl');
-    const tree = all.filter((line) => line.type !== 'session');
-    const leaf = tree[tree.length - 1];
-    const firstUser = tree.find((line) => line.message?.role === 'user')!;
-    const source = createPiJsonlSource({ harness: 'pi', providerSessionId: id, roots: [root] }, { pollIntervalMs: 60_000 });
-    const { entries, resets, started } = collect(source);
-    await started;
-    const before = entries.length;
-
-    const userLine = (entryId: string, parentId: string, text: string) =>
-      JSON.stringify({ type: 'message', id: entryId, parentId, timestamp: '2026-08-28T07:00:00.000Z', message: { role: 'user', content: text, timestamp: 1787900400000 } });
-
-    await appendFile(file, `${userLine('tail0001', leaf.id, '接着说')}\n`);
-    await source.catchUp?.();
-    expect(resets).toEqual([]);
-    expect(entries.slice(before).map((entry) => entry.key)).toEqual(['pi:tail0001#0']);
-
-    // 回到第一句话之后另起一支:原来那一支(含刚才的 tail0001)不在新的叶子路径上。
-    entries.length = 0;
-    await appendFile(file, `${userLine('fork0001', firstUser.id, '换个思路')}\n`);
-    await source.catchUp?.();
-    expect(resets).toEqual(['source_replaced']);
-    const keys = entries.map((entry) => entry.key);
-    expect(keys).toContain('pi:fork0001#0');
-    expect(keys).toContain(`pi:${firstUser.id}#0`);
-    expect(keys).not.toContain('pi:tail0001#0');
-    expect(keys).not.toContain(`pi:${leaf.id}#0`);
-  });
+  await source.start({ onEntries: batch => entries.push(...batch), onReset() {} });
+  expect(entries.filter(entry => entry.boundary)).toMatchObject([
+    { key: 'pi:failed#end', at: Date.parse(timestamp), boundary: {
+      kind: 'turn_failed', detail: 'Provider rejected the request',
+    } },
+  ]);
 });

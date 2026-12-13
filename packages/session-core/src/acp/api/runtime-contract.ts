@@ -1,10 +1,12 @@
-import { defineContract, eventStream, procedure } from '@gugu/session-wire';
+import { defineContract, eventStream, liveModel, liveState, procedure } from '@gugu/session-wire';
 import { z } from 'zod';
+import { previewActivitySourceSchema } from '../../session-record/preview-activity';
 import { agentRunContextSchema } from '../../agents/agent-run-context';
-import { acpStartInputSchema, queuePromptCommandSchema } from './commands';
+import { acpStartInputSchema } from './commands';
+import { terminalStateSchema } from '../models/terminals';
 import { promptInputSchema } from '../models/prompt';
 import { sessionNoticeCodeSchema, transcriptTurnSchema } from '../models/turns';
-import { acpApiContract } from './contract';
+import { acpApiContract, acpSessionLifecycleProcedures } from './contract';
 
 /**
  * Process-level platform credentials for an ACP adapter.
@@ -49,7 +51,7 @@ export const acpPlatformInjectionSchema = z.object({
   })).optional(),
   /**
    * 签发响应的 `callable_routes`(#6921):网关路由原文 → 这枚令牌在那条路由上能调的模型。
-   * 适配器据此决定开不开 harness 自己的内置工具(codex 出图)。缺席 = 老服务端 = 没有。
+   * 适配器据此决定开不开 harness 自己的内置工具(codex 联网搜索)。缺席 = 老服务端 = 没有。
    * ⚠️ 与 `contextWindow` 同一条理由:zod 会静默丢掉没声明的键。
    */
   callableRoutes: z.record(z.string().min(1), z.array(z.string().min(1))).optional(),
@@ -62,13 +64,6 @@ export { agentRunContextKey, agentRunContextSchema, type AgentRunContext } from 
 export const acpRuntimeStartInputSchema = acpStartInputSchema.extend({
   /** Host-owned executable resolution (#5681); never accepted from the renderer contract. */
   runContext: agentRunContextSchema,
-  /** Host-resolved source facts for a provider-specific runtime fork. */
-  forkSourceSession: z.object({
-    id: z.string(),
-    title: z.string(),
-    providerId: z.string(),
-    providerSessionEndpoint: z.string().url().optional(),
-  }).optional(),
   platform: acpPlatformInjectionSchema.optional(),
   /**
    * 这次启动**钉的那个平台模型**(咕咕规范 id),由宿主按会话记录给出;不走平台额度时缺席。
@@ -79,6 +74,8 @@ export const acpRuntimeStartInputSchema = acpStartInputSchema.extend({
    * 所以每一家都要把这一格交到 runtime,由 `session-manager.applyInitialModel` 断言。
    */
   platformModel: z.string().min(1).optional(),
+  /** Host-verified billing selection; renderer input cannot establish an own-account route. */
+  billingRoute: z.enum(['own', 'platform', 'unknown']).optional(),
   /** Host-owned platform access generation; never accepted from the renderer contract. */
   platformAccessSessionId: z.string().min(1).optional(),
   capabilitySpawnEnv: z.record(z.string(), z.string()).optional(),
@@ -95,7 +92,8 @@ export const acpRuntimeStartInputSchema = acpStartInputSchema.extend({
    * #980 接回已有会话时**不让 agent 把历史重放一遍**(只由宿主给出)。会话页的历史以 agent 自己的记录为准、
    * 由宿主直接读文件补齐,重放回来的东西本来就会被丢掉;而重放本身在长会话上是几分钟的独占
    * (重启后 9 条 Codex 会话同时重放,共享进程卡了约 7 分钟)。宿主只对读得懂记录的那几家置 `false`。
-   * 缺席 = 照旧重放。
+   * 只会 `session/load` 的 agent(CodeBuddy)照样重放:那份重放只是它把自己恢复起来,运行时不把它当历史留下
+   * (`@@@replay-is-history`)。缺席 = 照旧重放,重放就是这条会话的历史。
    */
   replayHistory: z.boolean().optional(),
   /**
@@ -109,6 +107,11 @@ export const acpRuntimeStartInputSchema = acpStartInputSchema.extend({
    * 运行时回合 id 由序号派生,不接着数就会和上一次运行留在库里的同名回合撞上。缺席 = 0。
    */
   turnIndexBase: z.number().int().nonnegative().optional(),
+  /**
+   * The digest of the session context this agent session was last sent (`SESSION_CONTEXT_SENT`, kept by the host
+   * with the prompt receipts). Only the host gives it. The same context is not sent again; a changed one is.
+   */
+  sessionContextSent: z.string().optional(),
 });
 export type AcpRuntimeStartInput = z.infer<typeof acpRuntimeStartInputSchema>;
 
@@ -116,6 +119,7 @@ const detachedPromptInputSchema = z.object({
   sessionId: z.string(),
   prompt: promptInputSchema,
   steerIfBusy: z.boolean().optional(),
+  noQueue: z.boolean().optional(),
 });
 const detachedPromptResponseSchema = z.object({
   requestId: z.string(),
@@ -124,28 +128,31 @@ const detachedPromptResponseSchema = z.object({
   steered: z.boolean().optional(),
   declined: z.boolean(),
   missing: z.literal(true).optional(),
+  /** The agent is busy and the caller asked not to queue (noQueue): it keeps the prompt. */
+  busy: z.literal(true).optional(),
+  /** Why the runtime declined before admission (a failed live setting), shown on the refused input. */
+  reason: z.string().optional(),
 });
 const detachedPromptWaitInputSchema = z.object({ requestId: z.string() });
 
 /** Internal ACP process contract. The Electron renderer is exposed acpApiContract, never this one. */
 export const acpRuntimeApiContract = defineContract({
   ...acpApiContract,
+  ...acpSessionLifecycleProcedures,
+  messagePreviewChanged: eventStream({ key: z.void(), event: z.object({ sessionId: z.string() }) }),
+  // Private worker state; the public session contract retains its old set of states.
+  // Declared clients are routed here by the host's subscription handshake.
+  session: liveModel({
+    key: acpApiContract.session.keySchema,
+    states: { ...acpApiContract.session.states, terminalChunks: liveState({ data: z.array(terminalStateSchema) }) },
+  }),
   startSession: procedure({
     input: z.object({ input: acpRuntimeStartInputSchema }),
-    output: acpApiContract.startSession.output,
+    output: acpSessionLifecycleProcedures.startSession.output,
   }),
   resumeSession: procedure({
     input: z.object({ input: acpRuntimeStartInputSchema.extend({ providerSessionId: z.string() }) }),
-    output: acpApiContract.resumeSession.output,
-  }),
-  /**
-   * 启动还在路上时排队的那一句会带着 `startInput`;会话还不存在时 worker 就用它**直接起**会话。
-   * ⇒ 它也是一个 start 边界:宿主必须交给 worker 与 `startSession` **同一份**注入完的输入
-   *   (会话事实、能力、平台凭据、`runContext`,#5681/#5233),❌ 让它走 renderer 那份输入。
-   */
-  queuePrompt: procedure({
-    input: queuePromptCommandSchema.extend({ startInput: acpRuntimeStartInputSchema.optional() }),
-    output: acpApiContract.queuePrompt.output,
+    output: acpSessionLifecycleProcedures.resumeSession.output,
   }),
   platformSessionClosed: eventStream({
     key: z.void(),
@@ -153,6 +160,11 @@ export const acpRuntimeApiContract = defineContract({
       sessionId: z.string(),
       platformAccessSessionId: z.string().min(1).optional(),
     }),
+  }),
+  /** What a provider's ACP `initialize` reported for `sessionCapabilities.fork`, on every connection. */
+  forkHandshake: eventStream({
+    key: z.void(),
+    event: z.object({ providerId: z.string().min(1), fork: z.boolean() }),
   }),
   /** Only actual admitted steering, never ordinary queued input. */
   promptSteered: eventStream({
@@ -197,6 +209,16 @@ export const acpRuntimeApiContract = defineContract({
    *   - `replay` → 只有当这条会话在库里一行都没有时才落盘(为本改动之前就存在的老会话做一次回填)。
    *     否则丢弃:库里那份才是完整的,重放只含压缩边界之后的一段,落进去就是把同一句话写两遍。
    */
+  /** Private, bounded personal preview; never part of the global runtime status/observation feed. */
+  conversationActivity: eventStream({
+    key: z.void(),
+    event: z.object({
+      sessionId: z.string().min(1),
+      preview: z.object({ text: z.string().min(1).max(180), at: z.number().finite(),
+        activityVersion: z.literal(1).optional(), activity: previewActivitySourceSchema.nullable().optional(),
+      }).nullable(),
+    }),
+  }),
   turnCommitted: eventStream({
     key: z.void(),
     event: z.object({
@@ -204,10 +226,10 @@ export const acpRuntimeApiContract = defineContract({
       /** 跑这条会话的 harness —— 主进程据此维护「这家登录已失效」(#6264)。 */
       providerId: z.string().min(1).optional(),
       /**
-       * 这条会话跑的是咕咕平台模型(宿主签了平台凭据)—— 那时成败说明的是平台,不是用户自己那份登录,
-       * 「登录已失效」❌ 据此增减(#6264)。
+       * 这条会话的凭据由宿主提供(咕咕平台票,或模型连接里用户自己的 key)—— 那时成败说明的是那份凭据,
+       * 不是这家在这台机器上的登录,「登录已失效」❌ 据此增减(#6264)。
        */
-      platformCredentials: z.boolean().optional(),
+      hostCredentials: z.boolean().optional(),
       /**
        * `revision` = 最后一轮改口(结局或迟到的尾巴);`backfill` = **更早**的一轮被迟到的事件就地补了内容
        * (后台命令的终态回填到起它的那一轮,#6582)—— 它说的是过去,之后已经有别的轮了。
@@ -234,7 +256,7 @@ export const acpRuntimeApiContract = defineContract({
     }).nullable(),
   }),
   /**
-   * #6396 宿主告诉一条活会话一件事:转录里画一行(`notice`,给人看,❌ 进 agent 的上下文)。
+   * 宿主告诉一条活会话一件事:转录里画一行(`notice`,给人看,❌ 进 agent 的上下文)。
    * **只在私有合同里**:这是宿主的事实,渲染进程不发起它。会话不在这个 worker 里 ⇒ `delivered: false`。
    * #6490 这里曾经还有一格「挂到 agent 下一轮开头的一段话」,用来推改名后的身份块 —— 可变事实走一次性推送,
    * 推不到终端会话、进程一重启就丢。名字现在不进 agent 的上下文(要知道就调 profile_whoami),那一格没有调用方了,删掉。
@@ -246,7 +268,6 @@ export const acpRuntimeApiContract = defineContract({
         code: sessionNoticeCodeSchema,
         detail: z.string(),
         effectiveValue: z.string().optional(),
-        previousValue: z.string().optional(),
       }).optional(),
       /** #6387 扩展的「附带」:随下一轮进去、进转录;同键替换(见 SessionCell.setTurnContext)。 */
       turnContext: z.object({ key: z.string().min(1), text: z.string().min(1) }).optional(),
@@ -257,6 +278,14 @@ export const acpRuntimeApiContract = defineContract({
       credentialRefusal: z.string().min(1).nullable().optional(),
     }),
     output: z.object({ delivered: z.boolean() }),
+  }),
+  /**
+   * #3005 设置 → 通用里的「离开时压缩长对话」:宿主在运行时起来时与人改设置时推一次,定时器到点才读。
+   * 关掉对已经在跑的会话立刻生效;与 Claude Code 自己的 `idleCompaction` 是「任一关了就不压」。
+   */
+  setIdleCompaction: procedure({
+    input: z.object({ enabled: z.boolean() }),
+    output: z.object({}),
   }),
   promptDetached: procedure({
     input: detachedPromptInputSchema,

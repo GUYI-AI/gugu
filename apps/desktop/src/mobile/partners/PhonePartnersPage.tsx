@@ -1,3 +1,4 @@
+import { useSharedGroupAgents } from '@/store/sharedGroupAgents'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/contacts'
@@ -5,13 +6,16 @@ import { AddFriendSearch } from '@/components/AddFriendSearch'
 import { Avatar } from '@/components/Avatar'
 import { NewFriendsPanel } from '@/components/NewFriendsPanel'
 import { ContactDetail } from '@/components/contacts/ContactDetail'
+import { ContactsSectionState } from '@/components/contacts/ContactsSectionState'
 import { AgentContactRow } from '@/components/contacts/AgentContactRow'
+import { useAgentRowActions } from '@/hooks/useAgentRowActions'
+import { useReadContacts } from '@/hooks/useReadContacts'
+import { useReadShownProfiles } from '@/hooks/useReadShownProfiles'
 import { peopleContacts } from '@/components/contacts/contactSelectors'
 import { GroupInviteJoinModal } from '@/components/contacts/GroupInvite'
 import { rowKeyActivate } from '@/components/contacts/contactsPanelStyles'
 import { Button } from '@/components/ui/Button'
 import { Chip } from '@/components/ui/Chip'
-import { HeaderSearch } from '@/components/ui/HeaderSearch'
 import { ListRow } from '@/components/ui/ListRow'
 import { Pane, PaneHeader } from '@/components/ui/Pane'
 import { SectionLabel } from '@/components/ui/SectionLabel'
@@ -21,28 +25,16 @@ import type { QrScanRoute } from '@/lib/qrScanRoute'
 import { RETAINED_SURFACE_HIDDEN_STYLE } from '@/lib/retainedSurface'
 import { navigateMobile } from '@/mobile/navigateMobile'
 import { PhoneMeButton } from '@/mobile/PhoneMeButton'
-import { useMachineLabel } from '@/mobile/agent-watch/useMachineLabel'
-import { directoryMachines } from '@/mobile/agent-watch/machine-list'
-import { deviceSessionsOf, useLiveDeviceSessions } from '@/session/shared/remote-sessions/session-directory'
 import type { AuthUser } from '@/store/auth'
 import { useContactsStore } from '@/store/contactsContext'
-import { useDevicesStore } from '@/store/devicesContext'
-import { useToast } from '@/components/toastContext'
-import { messageForUser } from '@/lib/userFacingError'
-import { projectRpcOn } from './projectRpc'
-import { matchesQuery, partnerFriends, partnerGroupAgents, partnerProjects, projectSessions, runningCount, type PartnerProject } from './partnersModel'
-import { PhoneNewProjectPage, type CreatedProject } from './PhoneNewProjectPage'
-import { PhoneProjectContacts } from './PhoneProjectContacts'
-import { ProjectFolderAvatar } from './ProjectFolderAvatar'
+import { partnerFriends, partnerGroupAgents } from './partnersModel'
 import './partners.css'
 
 /** 推在「伙伴」首页上的一页:整屏、没有底栏,返回一步回到下面那一页。 */
 type PartnersPage =
-  | { kind: 'requests' }
+  | { kind: 'requests'; focusGroups?: boolean }
   | { kind: 'add'; seed: { query: string; token: number } | null }
   | { kind: 'friend'; contactId: string }
-  | { kind: 'project'; key: string; created?: CreatedProject }
-  | { kind: 'newProject'; fromOutside: boolean }
 
 /** 入口行:ContactsPanel NavButton 的手机几何(44 高、20 图标、16 字、计数、尾部 ›)。 */
 function NavRow({ icon, label, badge, testId, onClick }: { icon: ReactNode; label: string; badge?: number; testId?: string; onClick: () => void }) {
@@ -67,39 +59,27 @@ export function PhonePartnersPage({
   active,
   externalContactId,
   scanSeed,
-  newProjectRequest,
   onOpenMe,
   onPushedChange,
-  onLeave,
   onSwitchToChat,
   onOpenGroupChat,
-  onOpenProjectGroup,
 }: {
   user: AuthUser
   /** 「伙伴」这一格此刻在屏上(切走 = 回到首页)。 */
   active: boolean
   externalContactId?: string
   scanSeed?: { route: QrScanRoute; token: number } | null
-  /** 「消息」右上「新项目」:每次加一就推进新项目页。 */
-  newProjectRequest?: number
   onOpenMe: () => void
   onPushedChange: (pushed: boolean) => void
-  /** 从「消息」进来的新项目页退回去:回到「消息」。 */
-  onLeave: () => void
   onSwitchToChat?: (target: ContactUser) => void
   onOpenGroupChat?: (group: ContactGroupChat) => void
-  /** 打开项目群(落在群聊页签)。 */
-  onOpenProjectGroup: (chatId: string) => void
 }) {
   const { t } = useTranslation('main')
   const { t: ct } = useTranslation('contacts')
-  const { contacts, sharedGroupAgents, groupChats, pendingRequestCount, sentRequests, sendRequest, setAgentPublic, setAgentDesiredStatus, getCommonGroupChats } = useContactsStore()
-  const { devices } = useDevicesStore()
-  const { isHome } = useMachineLabel()
-  const liveSessions = useLiveDeviceSessions()
-  const { toast } = useToast()
+  const { contacts, contactsStatus, refreshContacts, groupChats, pendingRequestCount, sentRequests, sendRequest, setAgentPublic, setAgentDesiredStatus } = useContactsStore()
+  useReadContacts(active)
+  const sharedGroupAgents = useSharedGroupAgents(active)
   const [stack, setStack] = useState<PartnersPage[]>([])
-  const [query, setQuery] = useState('')
   const [requestingAgentId, setRequestingAgentId] = useState<string | null>(null)
   const [groupInviteJoin, setGroupInviteJoin] = useState<{ publicId: number; joinToken?: string; token: number } | null>(null)
   const top = stack.at(-1) ?? null
@@ -119,21 +99,15 @@ export function PhonePartnersPage({
     if (!scanSeed) return
     const { route } = scanSeed
     if (route.nav === 'group_join') setGroupInviteJoin({ publicId: route.publicId, joinToken: route.joinToken, token: Date.now() })
+    else if (route.nav === 'new_requests') setStack([{ kind: 'requests', focusGroups: true }])
     else setStack([{ kind: 'add', seed: { query: route.query, token: Date.now() } }])
   }, [scanSeed])
-  useEffect(() => {
-    if (!newProjectRequest) return
-    setStack([{ kind: 'newProject', fromOutside: true }])
-  }, [newProjectRequest])
 
-  const machines = useMemo(() => directoryMachines(devices, isHome), [devices, isHome])
-  const projects = useMemo(() => partnerProjects(machines), [machines])
-  const sessionsOf = useCallback((deviceId: string) => {
-    const device = machines.find((row) => row.device_id === deviceId)
-    return device ? deviceSessionsOf(device, liveSessions).sessions : []
-  }, [machines, liveSessions])
   const friends = useMemo(() => partnerFriends(contacts), [contacts])
   const groupAgents = useMemo(() => partnerGroupAgents(contacts, sharedGroupAgents, user.id), [contacts, sharedGroupAgents, user.id])
+  // This page lives in the pager behind the other tabs: it opens when its tab is the one shown (@@@profile-read-on-show).
+  const shownAgentIds = useMemo(() => (active ? groupAgents.map((agent) => agent.id) : []), [active, groupAgents])
+  useReadShownProfiles(shownAgentIds)
   const sentRequestIds = useMemo(() => new Set(sentRequests.map((request) => request.receiver_id)), [sentRequests])
   const humanContacts = useMemo(() => peopleContacts(contacts), [contacts])
   const requestAgent = useCallback(async (agent: ContactUser) => {
@@ -147,55 +121,13 @@ export function PhonePartnersPage({
   }, [requestingAgentId, sendRequest])
 
   // 还没绑群的项目(从没开过会话):先让它所在的那台机器把群备好再进(同电脑项目一摆上屏就补上群)。
-  const openProjectGroup = async (project: PartnerProject) => {
-    if (project.chatId) {
-      onOpenProjectGroup(project.chatId)
-      return
-    }
-    const member = project.members.find((candidate) => machines.some((row) => row.device_id === candidate.deviceId && row.is_online))
-    const device = member ? machines.find((row) => row.device_id === member.deviceId) : undefined
-    if (!member || !device) {
-      toast(t('partners.groupOffline'), 'error')
-      return
-    }
-    try {
-      const result = await projectRpcOn(device).projects.ensureProjectGroup(member.localProjectId)
-      if (!result.success) throw new Error(result.error.message)
-      onOpenProjectGroup(result.data.chatId)
-    } catch (error) {
-      toast(t('partners.groupUnavailable'), 'error', messageForUser(error))
-    }
-  }
-
-  const shownProjects = projects.filter((project) => matchesQuery(project.name, query))
-  const shownFriends = friends.filter((friend) => matchesQuery(displayName(friend), query))
-  const shownGroupAgents = groupAgents.filter(agent => matchesQuery(displayName(agent), query))
-  const searching = query.trim() !== ''
-
-  const projectPage = (page: Extract<PartnersPage, { kind: 'project' }>) => {
-    const created = page.created
-    const project: PartnerProject | null = projects.find((candidate) => candidate.key === page.key)
-      // 刚建的项目:账号上那一份还没刷到,先照建的时候知道的画。
-      ?? (created ? { key: page.key, chatId: created.chatId, name: created.name, createdAt: created.createdAt, coverId: created.localProjectId, members: [{ deviceId: created.deviceId, localProjectId: created.localProjectId }] } : null)
-    if (!project) return null
-    const sessions = projectSessions(project, sessionsOf)
-    return (
-      <PhoneProjectContacts
-        project={project}
-        running={runningCount(sessions)}
-        sessions={sessions}
-        active={active}
-        onBack={pop}
-        onOpenGroup={() => void openProjectGroup(project)}
-      />
-    )
-  }
+  const groupAgentActions = useAgentRowActions({ onSelect: (agent) => push({ kind: 'friend', contactId: agent.id }) })
 
   const pushed = (() => {
     if (!top) return null
     switch (top.kind) {
       case 'requests':
-        return <NewFriendsPanel onOpenGroupChat={onOpenGroupChat} onBack={pop} />
+        return <NewFriendsPanel onOpenGroupChat={onOpenGroupChat} onBack={pop} focusGroups={top.focusGroups} />
       case 'add':
         return <AddFriendSearch seed={top.seed} autoFocus showHeader onBack={pop} />
       case 'friend': {
@@ -214,21 +146,10 @@ export function PhonePartnersPage({
             onRequestAgent={requestAgent}
             onSetAgentPublic={setAgentPublic}
             onSetAgentDesiredStatus={setAgentDesiredStatus}
-            getCommonGroupChats={getCommonGroupChats}
           />
         )
       }
-      case 'project':
-        return projectPage(top)
-      case 'newProject':
-        return (
-          <PhoneNewProjectPage
-            active={active}
-            onBack={top.fromOutside && stack.length === 1 ? onLeave : pop}
-            // 建好了:新项目页换成它的通讯录,返回回到「伙伴」首页(新项目就在列表里)。
-            onCreated={(created) => navigateMobile(() => setStack([{ kind: 'project', key: created.chatId ?? `${created.deviceId}:${created.localProjectId}`, created }]), 'replace')}
-          />
-        )
+
     }
   })()
 
@@ -236,44 +157,27 @@ export function PhonePartnersPage({
     <div className="flex h-full min-w-0 flex-1 flex-col overflow-hidden" data-testid="phone-partners">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col" style={top ? RETAINED_SURFACE_HIDDEN_STYLE : undefined}>
         <Pane paneRole="nav" mobile className="gg-partners" data-phone-root-list="contacts">
-          <HeaderSearch mobile externalTrigger="contacts" active={active && !top} value={query} onChange={setQuery} placeholder={t('partners.search')} testId="phone-partners-search">
-            {(searchButton) => (
-              <PaneHeader mobile titleLevel="page" title={<span data-first-run-hint="collaboration" data-first-run-device="phone">{t('shell.partnersMobile')}</span>} leading={<PhoneMeButton user={user} onOpen={onOpenMe} />} actions={searchButton} />
-            )}
-          </HeaderSearch>
-          <div data-first-run-hint-space="collaboration" />
+          <PaneHeader mobile titleLevel="page" title={t('shell.partnersMobile')} leading={<PhoneMeButton user={user} onOpen={onOpenMe} />} />
           <div className="gg-partners-scroll">
-            {!searching ? (
-              <div className="gg-partners-navrows">
-                <NavRow icon={<UserPlus size={20} />} label={ct('panel.newRequests')} badge={pendingRequestCount} testId="phone-partners-requests" onClick={() => push({ kind: 'requests' })} />
-                <NavRow icon={<Search size={20} />} label={ct('panel.addContact')} testId="phone-partners-add" onClick={() => push({ kind: 'add', seed: null })} />
-              </div>
-            ) : null}
+            <div className="gg-partners-navrows">
+              <NavRow icon={<UserPlus size={20} />} label={ct('panel.newRequests')} badge={pendingRequestCount} testId="phone-partners-requests" onClick={() => push({ kind: 'requests' })} />
+              <NavRow icon={<Search size={20} />} label={ct('panel.addContact')} testId="phone-partners-add" onClick={() => push({ kind: 'add', seed: null })} />
+            </div>
             <div className="gg-partners-list">
-              {shownProjects.length ? <SectionLabel>{t('partners.projects', { count: shownProjects.length })}</SectionLabel> : null}
-              {shownProjects.map((project) => {
-                const open = () => push({ kind: 'project', key: project.key })
-                return (
-                  <ListRow key={project.key} mobile role="button" tabIndex={0} data-testid="phone-partners-project"
-                    leading={<ProjectFolderAvatar coverId={project.coverId} running={runningCount(projectSessions(project, sessionsOf))} />}
-                    title={project.name} onClick={open} onKeyDown={rowKeyActivate(open)} />
-                )
-              })}
-              {shownFriends.length ? <SectionLabel>{t('partners.friends', { count: shownFriends.length })}</SectionLabel> : null}
-              {shownFriends.map((friend) => {
+              {friends.length === 0 && groupAgents.length === 0 ? <ContactsSectionState status={contactsStatus} isEmpty onRetry={() => { void refreshContacts() }} align="center" /> : null}
+              {friends.length ? <SectionLabel>{t('partners.friends', { count: friends.length })}</SectionLabel> : null}
+              {friends.map((friend) => {
                 const open = () => push({ kind: 'friend', contactId: friend.id })
                 return (
                   <ListRow key={friend.id} mobile role="button" tabIndex={0} data-testid="phone-partners-friend"
-                    leading={<Avatar name={displayName(friend)} avatarUrl={friend.avatar} seed={friend.id} size="md" harnessBadge={false} />}
+                    leading={<Avatar name={displayName(friend)} avatarUrl={friend.avatar} seed={friend.id} size="md" />}
                     title={displayName(friend)} onClick={open} onKeyDown={rowKeyActivate(open)} />
                 )
               })}
-              {shownGroupAgents.length ? <SectionLabel>{t('partners.groupAgents', { count: shownGroupAgents.length })}</SectionLabel> : null}
-              {shownGroupAgents.map(agent => (
-                <AgentContactRow key={agent.id} contact={agent} mobile selected={false} testId="phone-partners-group-agent"
-                  onSelect={() => push({ kind: 'friend', contactId: agent.id })} />
+              {groupAgents.length ? <SectionLabel>{t('partners.groupAgents', { count: groupAgents.length })}</SectionLabel> : null}
+              {groupAgents.map(agent => (
+                <AgentContactRow key={agent.id} contact={agent} mobile selected={false} testId="phone-partners-group-agent" actions={groupAgentActions} />
               ))}
-              {searching && !shownProjects.length && !shownFriends.length && !shownGroupAgents.length ? <div className="gg-partners-empty">{t('partners.noResults')}</div> : null}
             </div>
           </div>
         </Pane>

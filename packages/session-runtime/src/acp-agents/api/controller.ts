@@ -15,8 +15,11 @@ export function createAcpRuntimeController(
   runtime: AcpRuntime,
   platformSessionClosed: EventStreamHost<typeof acpRuntimeApiContract.platformSessionClosed>,
   turnCommitted: EventStreamHost<typeof acpRuntimeApiContract.turnCommitted>,
+  conversationActivity: EventStreamHost<typeof acpRuntimeApiContract.conversationActivity>,
   promptSteered: EventStreamHost<typeof acpRuntimeApiContract.promptSteered>,
+  forkHandshake: EventStreamHost<typeof acpRuntimeApiContract.forkHandshake>,
   preparation: {
+    messagePreviewChanged: EventStreamHost<typeof acpRuntimeApiContract.messagePreviewChanged>;
     requested: EventStreamHost<typeof acpRuntimeApiContract.nativePromptPreparationRequested>;
     settled: EventStreamHost<typeof acpRuntimeApiContract.nativePromptPreparationSettled>;
     bridge: ReturnType<typeof createHostPromptPreparation>;
@@ -29,7 +32,10 @@ export function createAcpRuntimeController(
     session: runtime.sessionLiveHost(),
     platformSessionClosed,
     turnCommitted,
+    conversationActivity,
+    messagePreviewChanged: preparation.messagePreviewChanged,
     promptSteered,
+    forkHandshake,
     nativePromptPreparationRequested: preparation.requested,
     nativePromptPreparationSettled: preparation.settled,
     enableNativePromptPreparation: () => preparation.bridge.enable(),

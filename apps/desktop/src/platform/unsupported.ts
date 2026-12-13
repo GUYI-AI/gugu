@@ -1,5 +1,9 @@
+import { unsupportedAccountClosureV2 } from './desktopAccountClosureV2'
+import { unsupportedAccountClosure } from '../../shared/account-closure'
 import type { AppPlatform } from './types'
 import { unavailableCapability } from './errors'
+import { publicWebUrl } from '@gugu/core/shared/publicWebHost'
+import { writeBrowserClipboardImage } from './browserClipboard'
 
 export function createUnsupportedPlatform(
   kind: AppPlatform['kind'],
@@ -8,6 +12,8 @@ export function createUnsupportedPlatform(
   const unsupported = (capability: string): Error => unavailableCapability(capability, label)
 
   return {
+    accountClosure: unsupportedAccountClosure,
+    accountClosureV2: unsupportedAccountClosureV2,
     kind,
     documentTitle: '咕咕',
     systemPermissions: [],
@@ -23,25 +29,38 @@ export function createUnsupportedPlatform(
       localHumanAuthSession: false,
       barcodeScan: false,
       sessionHost: false,
+      modelSettings: false,
       externalFileOpen: false,
       appRelaunch: false,
-    logTail: false,
       backgroundWatch: false,
       shareToApps: false,
+      mobileApps: false,
+      phoneDevice: false,
+      phoneAgentHost: false,
+      readingZoomMemory: false,
     },
-    syncResolvedLocale: async () => {},
     subscribeAppForeground: () => () => {},
     selectDirectory: async () => { throw unsupported('Directory picker') },
     checkForUpdates: async () => { throw unsupported('Updates') },
     downloadUpdate: async () => { throw unsupported('Updates') },
     installUpdate: async () => { throw unsupported('Updates') },
     getAppVersion: async () => { throw unsupported('App version') },
-    readLogTail: async () => { throw unsupported('Log tail') },
     openRemoteFile: async () => { throw unsupported('External file open') },
     saveFile: async () => { throw unsupported('Save file') },
+    // Without a host process: the page's own fetch, sending no cookies and no Referer; a site that does not allow it
+    // (no CORS) is refused, and the picture says it cannot be shown.
+    fetchWebImage: async (href) => {
+      const url = publicWebUrl(href)
+      if (!url) throw new Error('Pictures are only fetched from public web addresses')
+      const response = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer', headers: { Accept: 'image/*' } })
+      if (!response.ok) throw new Error(`The picture's site answered ${response.status}`)
+      const blob = await response.blob()
+      if (!blob.type.startsWith('image/')) throw new Error(`Not a picture (${blob.type || 'no type'})`)
+      return blob
+    },
     writeClipboardText: async () => { throw unsupported('Clipboard') },
+    writeClipboardImage: writeBrowserClipboardImage,
     setBadge: () => { throw unsupported('Badge updates') },
-    setTrayBadgeEnabled: () => { throw unsupported('Badge updates') },
     scanQrCode: async () => { throw unsupported('QR scan') },
     showNotification: async () => { throw unsupported('Notifications') },
     checkSystemPermission: async () => { throw unsupported('System permissions') },

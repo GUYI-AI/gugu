@@ -57,17 +57,17 @@ export function withMountedSession(
           const listState = project?.mountedProject?.sessionManager.listState;
           if (listState === 'read') {
             log.warn('A listed session is not in its mounted project', { projectId, sessionId });
-            return say('task.remoteActionMissing');
+            return say('session.remoteActionMissing');
           }
           // 没挂上 / 列表没读成:线断了就说没连上,否则说准备失败(原因各自已进日志)。
           log.warn('Mount did not complete for a listed session', { projectId, sessionId, listState, mounted: Boolean(project?.mountedProject) });
           if (machine && machineLinkState(machine) !== 'open') return offline();
-          say('task.setUpWorkspaceFailed');
+          say('session.setUpWorkspaceFailed');
         },
         (error: unknown) => {
           log.error('Failed to mount the project of a listed session', { projectId, sessionId, error });
           if (machine && machineLinkState(machine) !== 'open') return offline();
-          say('task.setUpWorkspaceFailed');
+          say('session.setUpWorkspaceFailed');
         }
       );
   };

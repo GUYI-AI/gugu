@@ -17,7 +17,7 @@ vi.hoisted(() => {
 import { callTool as callToolImpl, restGet as restGetImpl, RpcHttpError } from '../../../../apps/desktop/electron/mcp/gugu-im-server.mjs'
 
 const SESSION_CONTEXT = {
-  supabaseUrl: '', anonKey: '', agentId: 'agent-1', threadRootId: null,
+  supabaseUrl: 'https://db.example.test', anonKey: '', agentId: 'agent-1',
   guguHome: '/tmp/gugu-im-token-test',
 }
 function callTool(name: string, args: Record<string, unknown>, deps: Record<string, unknown>) {
@@ -41,7 +41,7 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
     restInsert: async (table: string, row: Record<string, unknown>) => { inserted.push({ table, row }) },
     // @@@5856 同上:kind / 成员名单现在是 RPC 读,发帖路径必经。
     restRpc: async (name: string) => {
-      if (name === 'chat_facts') return [{ id: 'c1', kind: 'group', source_chat_id: null, group_prompt: null }]
+      if (name === 'chat_facts') return [{ id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', kind: 'group', source_chat_id: null, group_prompt: null }]
       if (name === 'list_member_ids') {
         return ['agent-1', 'owner-1', '77777777-7777-4777-8777-777777777777'].map((user_id) => ({ user_id, role: 'member' }))
       }
@@ -59,7 +59,7 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
 describe('#2051 command message token refresh', () => {
   test('REST preflight 401 is structured so the same fresh-token retry path can handle it', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('secret body', { status: 401 })))
-    const error = await restGet('chat_members?chat_id=eq.c1').catch((value: unknown) => value)
+    const error = await restGet('chat_members?chat_id=eq.cccccccc-cccc-4ccc-8ccc-cccccccccccc').catch((value: unknown) => value)
     expect(error).toBeInstanceOf(RpcHttpError)
     expect((error as RpcHttpError).status).toBe(401)
     vi.unstubAllGlobals()
@@ -71,7 +71,7 @@ describe('#2051 command message token refresh', () => {
       error.status = 401
       throw error
     }))
-    const error = await restGet('chat_members?chat_id=eq.c1').catch((value: unknown) => value)
+    const error = await restGet('chat_members?chat_id=eq.cccccccc-cccc-4ccc-8ccc-cccccccccccc').catch((value: unknown) => value)
     expect(error).toBeInstanceOf(RpcHttpError)
     expect((error as RpcHttpError).status).toBe(401)
     vi.unstubAllGlobals()
@@ -88,7 +88,7 @@ describe('#2051 command message token refresh', () => {
       },
       readHostSessionToken: async () => 'FRESH_TOKEN',
     })
-    const result = await callTool('message_send', { chat_id: 'c1', text: 'retry' }, deps)
+    const result = await callTool('message_send', { chat_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', text: 'retry' }, deps)
     expect(result).toMatch(/^sent \(id=/)
     expect(rows).toHaveLength(2)
     expect(rows[1].id).toBe(rows[0].id)
@@ -108,7 +108,7 @@ describe('#2051 command message token refresh', () => {
         return 'FRESH_TOKEN_PREFLIGHT'
       },
     })
-    const result = await callTool('message_send', { chat_id: 'c1', text: 'preflight retry' }, deps)
+    const result = await callTool('message_send', { chat_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', text: 'preflight retry' }, deps)
     expect(result).toMatch(/^sent \(id=/)
     expect(reads).toBe(1)
     expect(restAttempts).toBeGreaterThan(1)
@@ -124,12 +124,12 @@ describe('#2051 command message token refresh', () => {
       readHostSessionToken: async () => token,
     })
     await expect(
-      callTool('message_send', { chat_id: 'c1', text: 'x' }, deps),
+      callTool('message_send', { chat_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', text: 'x' }, deps),
     ).rejects.toThrow(/401/)
   })
 
   // #4191:gugu_ask / gugu_widget 已删除(假面/裁撤)。
-  // 'file' 一例已删 —— message_send_file 的发帖不再有 401 刷新重试:isRefreshableAuthError 重试
+  // 'file' 一例已删 —— message_send file_path 的发帖不再有 401 刷新重试:isRefreshableAuthError 重试
   // 只包在 handleMessage 的 attemptSend(send/reply)外面(S2b 后共享的 lease post helper 退役)。
   test('message output retries one stable row after insert 401', async () => {
     const rows: Array<Record<string, unknown>> = []
@@ -147,7 +147,7 @@ describe('#2051 command message token refresh', () => {
       },
     })
     await expect(
-      callTool('message_send', { chat_id: 'c1', text: 'message' }, deps),
+      callTool('message_send', { chat_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', text: 'message' }, deps),
     ).resolves.toEqual(expect.any(String))
     expect(tokenReads).toBe(1)
     expect(insertCalls).toBe(2)
@@ -174,7 +174,7 @@ describe('#2051 command message token refresh', () => {
                 { user_id: agentId },
                 { user_id: '77777777-7777-4777-8777-777777777777' },
               ])
-            : path.includes('/chats') ? JSON.stringify([{ kind: 'dm' }]) : '[]')
+            : path.includes('/chats') ? JSON.stringify([{ kind: 'group' }]) : '[]')
           return
         }
         // 发送边界不读取收件箱；其余 RPC 仍返回空以覆盖无关调用。
@@ -186,7 +186,7 @@ describe('#2051 command message token refresh', () => {
           // (MCP 拿的是主人的 JWT,agent 在「主人不在的那条线」上裸读一行都拿不到)。
           // 这个假上游照着原来那两条 GET 的答案答,发送边界的行为一行不变。
           response.end(rpcUrl.includes('/rpc/chat_facts')
-            ? JSON.stringify([{ id: chatId, kind: 'dm', source_chat_id: null, group_prompt: null }])
+            ? JSON.stringify([{ id: chatId, kind: 'group', source_chat_id: null, group_prompt: null }])
             : rpcUrl.includes('/rpc/list_member_ids')
               ? JSON.stringify([
                   { user_id: agentId, role: 'member', listen_mode: 'active' },
@@ -257,7 +257,7 @@ describe('#2051 command message token refresh', () => {
         anonKey: 'public-test-key',
         guguHome: home,
         agentId,
-        threadRootId: null,
+       
         getAccessToken: async () => {
           const raw = await readFile(join(home, 'runtime-sessions', `${agentId}.json`), 'utf8')
           return JSON.parse(raw).access_token as string

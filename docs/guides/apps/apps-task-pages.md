@@ -1,0 +1,1 @@
+Moved to [docs/guides/apps/computer/browser-page.md](computer/browser-page.md); parts of it to [docs/guides/apps/computer/surfaces.md](computer/surfaces.md), [docs/guides/apps/computer/programs.md](computer/programs.md).

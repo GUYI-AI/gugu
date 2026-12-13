@@ -18,10 +18,6 @@ export function removeTabId(state: TabOrderState, id: string): void {
   }
 }
 
-export function setTabActive(state: TabOrderState, id: string): void {
-  state.activeTabId = id;
-}
-
 export function reorderTabIds(state: TabOrderState, fromIndex: number, toIndex: number): void {
   if (fromIndex === toIndex) return;
   const [tab] = state.tabOrder.splice(fromIndex, 1);
@@ -41,13 +37,4 @@ export function setPreviousTabActive(state: TabOrderState): void {
   if (activeIndex === -1) return;
   state.activeTabId =
     state.tabOrder[(activeIndex - 1 + state.tabOrder.length) % state.tabOrder.length];
-}
-
-export function setTabActiveIndex(state: TabOrderState, index: number): void {
-  if (index < 0 || state.tabOrder.length === 0) return;
-  if (index >= state.tabOrder.length) {
-    state.activeTabId = state.tabOrder[state.tabOrder.length - 1];
-  } else {
-    state.activeTabId = state.tabOrder[index];
-  }
 }

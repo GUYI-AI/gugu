@@ -1,5 +1,5 @@
-import { and, eq } from 'drizzle-orm';
-import { getAcpRuntimeClient } from '@main/core/acp/controller';
+import { sessionLife } from './session-life';
+import { eq } from 'drizzle-orm';
 import { getPlugin } from '@main/core/agents/plugin-registry';
 import { assertSessionSurfaceDeclared } from '@main/core/agents/session-runtime-compatibility';
 import { db } from '@main/db/client';
@@ -13,7 +13,7 @@ import {
   sessionpageLegOfView,
   type SessionRuntime,
 } from '@shared/core/sessions/sessions';
-import { dehydrateSession } from './dehydrateSession';
+import { sessionRowInProject } from './session-row-in-project';
 
 /**
  * 把**已经存在的这条会话**换成另一种展示重开(spec session-runtime-switch):
@@ -53,17 +53,7 @@ export async function switchSessionRuntime(
   sessionId: string,
   runtime: SessionRuntime
 ): Promise<void> {
-  const [row] = await db
-    .select()
-    .from(sessions)
-    .where(
-      and(
-        eq(sessions.id, sessionId),
-        eq(sessions.projectId, projectId),
-      )
-    )
-    .limit(1);
-  if (!row) throw new Error('Session not found');
+  const row = await sessionRowInProject(projectId, sessionId);
   if (!row.config) throw new Error(`Session has no config: ${sessionId}`);
 
   // 缺席按 pty 读 —— 与 `mapSessionRowToSession` 同一把尺子。
@@ -87,22 +77,14 @@ export async function switchSessionRuntime(
     descriptor: getPlugin(providerId).capabilities.sessionBundle,
   });
 
-  // 先停,再改记录。反过来的话,停的那一刻记录已经说自己是另一条腿了 —— dehydrate 会当场
-  // 提前返回(它对 acp 会话不做事),伪终端就留在那里活着,而界面已经切走。
-  if (current === 'acp') {
-    await (await getAcpRuntimeClient()).stopSession({ sessionId });
-  } else {
-    await dehydrateSession(projectId, sessionId);
-  }
+  // 先停,再改记录:停的那一刻记录还说着旧的那条腿,停的就是正在跑的那个引擎。
+  // session-life stops it without a barrier; the next start runs the leg the switched record names.
+  await sessionLife().interrupt(sessionId, { k: 'interrupt', reason: 'reconfigure' });
+  if (sessionLife().read(sessionId).kind === 'failed') throw new Error(`Session ${sessionId} could not be stopped for the runtime switch`);
 
-  const nextConfig = configForRuntime(row.config, runtime, {
-    // 从通用模式搬走时,`session_id` 里那个 id 是 **ACP 适配器铸的**(与 conversation.id 不同)。
-    // 编程腿续跑要用它,而不是咕咕自己的 conversation.id —— 后者在引擎侧根本不存在,续出来的是
-    // 一条全新的空会话,且**不会报错**(2026-09-09 本机实测 claude:transcript 落在
-    // `~/.claude/projects/<cwd>/<适配器铸的 id>.jsonl`,用 conversation.id 那条文件不存在)。
-    providerMintedSessionId:
-      current === 'acp' && !!row.providerSessionId && row.providerSessionId !== sessionId,
-  });
+  // 从通用模式搬走时,`session_id` 里那个 id 是 ACP 适配器铸的;编程腿续跑本来就只认 `session_id`
+  // (`resolveAgentSessionCommandArgs`),不必另记来历。
+  const nextConfig = configForRuntime(row.config, runtime);
   await db
     .update(sessions)
     .set({ runtime, config: nextConfig, updatedAt: new Date().toISOString() })
@@ -127,33 +109,25 @@ export async function switchSessionRuntime(
  * 换腿之后这份 config 该长什么样。
  *
  * 共有的字段(模型、权限档、推理档、名字、谱系、首轮记录…)原样带走 —— 它们说的是**这条会话**,
- * 与它跑在哪条腿上无关。只丢**属于那条已经死掉的腿**的三类:
+ * 与它跑在哪条腿上无关。只丢**属于那条已经死掉的腿**的两类:
  *
  * - `initialPrompt` / `initialQueue`:首轮的投递载荷。会话早就跑起来了,带过去只会让新那条腿
  *   把第一句话**再投一次**(两边的首启判据都是 `session_id === null`,这里恒不为 null,
  *   所以今天投不出去 —— 但留着它就是给下一个人埋一颗「为什么它又说了一遍开场白」)。
- * - `providerSessionEndpoint`:宿主给**那个 TUI 进程**记的控制端点。进程都没了,端点是条死链。
  * - `mcpSessionServers`:那条 ACP 适配器**起进程那一刻**带上的几台(事实)。新进程还没起,
  *   这一格现在无人认领;缺席正是它定义好的「老会话」态 —— 面板退回只用意图算,下次重开自愈。
- *
- * 反过来**要记上**一条来历:从通用模式搬走时,`session_id` 里那个 id 是引擎铸的,
- * 编程腿续跑得用它 ⇒ 落 `providerMintedSessionId`(见 `resolveAgentSessionCommandArgs`)。
+
  *
  * ⚠️ `mcpDisabledServers` / `mcpToggleDecided`(**意图**:用户在 `/mcp` 里关掉了哪几台)只长在
  * ACP 那份 schema 上 —— 换到编程模式时它们随 schema 一起被剥掉,再切回来是一份干净的默认。
  * 那是今天的事实,不是一个决定:`/mcp` 面板本身就只在通用模式里。要让意图跨腿活下来,
  * 得先把它挪出 leg-specific 的 config,❌ 别在这里偷偷抄一份。
  */
-function configForRuntime(
-  config: SessionConfig,
-  runtime: SessionRuntime,
-  facts: { providerMintedSessionId: boolean }
-): SessionConfig {
+function configForRuntime(config: SessionConfig, runtime: SessionRuntime): SessionConfig {
   const {
     initialPrompt: _initialPrompt,
-    providerSessionEndpoint: _endpoint,
     ...rest
-  } = config as SessionConfig & { initialPrompt?: string; providerSessionEndpoint?: string };
+  } = config as SessionConfig & { initialPrompt?: string };
   if (runtime === 'pty') {
     const {
       initialQueue: _initialQueue,
@@ -169,7 +143,6 @@ function configForRuntime(
       ...ptyRest,
       version: '1',
       type: 'pty',
-      ...(facts.providerMintedSessionId ? { providerMintedSessionId: true } : {}),
     } as SessionConfig;
   }
   return { ...rest, version: '1', type: 'acp' } as SessionConfig;

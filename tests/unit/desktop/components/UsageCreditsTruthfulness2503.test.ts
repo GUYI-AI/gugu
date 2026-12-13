@@ -7,38 +7,37 @@
 // 断言里带了修复前会渲染出的那句原话的反向断言,回归时会立刻响。
 import { act } from 'react'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { queryClient } from '../../../../apps/desktop/src/session/renderer/lib/query-client'
+import { queryClient } from '../../../../apps/desktop/src/lib/replica'
 import { GuguSubscriptionRow } from '../../../../apps/desktop/src/session/renderer/features/settings/subscriptions/GuguSubscriptionRow'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { notifyManager } from '@tanstack/react-query'
 import { UsageCredits } from '../../../../apps/desktop/src/components/usage/UsageCredits'
 import { createNode, createReactHarness, renderWithAppProviders, typeInto } from '../../../support/testHarness'
 
-// billing 模块拆开后,会走网络的读取分别落在 balance / quota / usage 三个数据访问面;
-// 领域推导与共享订阅点保持真实,替换的只有网络那一层。
-vi.mock('../../../../apps/desktop/src/lib/billing/balance', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../../apps/desktop/src/lib/billing/balance')>()),
-  getCreditsBalance: vi.fn(),
-}))
-vi.mock('../../../../apps/desktop/src/lib/billing/quota', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../../apps/desktop/src/lib/billing/quota')>()),
-  getQuotaWindows: vi.fn(),
-}))
+// Keep the shared store and components real; replace only the v2 network batch boundary.
+vi.mock('../../../../apps/desktop/src/lib/billing/v2/runtime', () => ({ readCreditV2Account: vi.fn() }))
+import { readCreditV2Account } from '../../../../apps/desktop/src/lib/billing/v2/runtime'
+import { followConnection } from '../../../../apps/desktop/src/lib/connection'
+import { onPlanChange } from '../../../../apps/desktop/src/lib/billing/useSpendingPower'
+import { creditDecimal } from '@gugu/core/billing/creditAmount'
+import type { QuotaWindows } from '@gugu/core/billing'
 vi.mock('../../../../apps/desktop/src/lib/usage/cloud', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../../apps/desktop/src/lib/usage/cloud')>()),
   fetchLedgerPage: vi.fn(),
 }))
-import { getCreditsBalance } from '../../../../apps/desktop/src/lib/billing/balance'
-import { getQuotaWindows } from '../../../../apps/desktop/src/lib/billing/quota'
 import { fetchLedgerPage, type LedgerRow } from '../../../../apps/desktop/src/lib/usage/cloud'
+
+// Keep the real card, totals and format callback; the chart canvas is irrelevant to amount text.
+// The package is installed only under apps/desktop: the bare name does not resolve from tests/, so a mock
+// registered under it never matches the product import, and the lazily loaded real chart fails in Node.
+vi.mock('../../../../apps/desktop/node_modules/@visactor/react-vchart', () => ({ VChart: () => null }))
+
+followConnection() // a return to the app is heard from the app's entry
 
 const ledger = (rows: LedgerRow[]) => ({ rows, total: rows.length })
 const RANGE = { from: '2026-08-25', to: '2026-09-23', days: 30 }
 const props = { credits: { status: 'ready' as const, value: [] }, range: RANGE }
-vi.mock('../../../../apps/desktop/src/lib/billing/membership', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../../apps/desktop/src/lib/billing/membership')>()),
-  getMembership: vi.fn(),
-}))
-import { getMembership, type Membership } from '../../../../apps/desktop/src/lib/billing/membership'
+import type { Membership } from '../../../../apps/desktop/src/lib/billing/membership'
 
 vi.mock('../../../../apps/desktop/src/platform', async importOriginal => {
   const original = await importOriginal<typeof import('../../../../apps/desktop/src/platform')>()
@@ -61,7 +60,7 @@ function membership(overrides: Partial<Membership> = {}): Membership {
   }
 }
 
-function windows(overrides: Partial<Awaited<ReturnType<typeof getQuotaWindows>>> = {}) {
+function windows(overrides: Partial<QuotaWindows> = {}) {
   const now = Date.now()
   return {
     plan_id: 'pro',
@@ -75,15 +74,34 @@ function windows(overrides: Partial<Awaited<ReturnType<typeof getQuotaWindows>>>
   }
 }
 
+function account(options: { balance?: string; windows?: QuotaWindows; member?: Membership; balanceError?: Error; windowsError?: Error } = {}): Awaited<ReturnType<typeof readCreditV2Account>> {
+  const member = options.member ?? membership({ expiresAt: new Date(Date.now() + 40 * 24 * hour) })
+  const d = (value: string | number) => creditDecimal(String(value))
+  return {
+    balance: options.balanceError ? null : d(options.balance ?? '570'),
+    windows: options.windowsError ? null : options.windows ?? windows(),
+    plan: options.balanceError ? null : {
+      planId: member.planId, tierKey: member.tier, expiresAt: member.expiresAt?.toISOString() ?? null,
+      monthlyPriceCny: d(member.monthlyPriceCny), periodCredits: d(member.periodCredits),
+      balanceCredits: d(options.balance ?? '570'), topupCreditsPerCny: d(member.topupCreditsPerCny), periodHours: member.periodHours,
+    },
+    meta: { credit_unit_version: 2, active_credit_unit_version: 2, gateway_price_version: 2, gateway_currency: 'CNY',
+      fx_cny_per_usd: d('6.718'), fx_source_url: 'https://example.test/rate', fx_asof_date: '2026-11-04', fx_published_at_utc: '2026-11-04T07:00:00Z' },
+    balanceError: options.balanceError ?? null, windowsError: options.windowsError ?? null,
+  }
+}
+
 const flush = () => act(async () => {
   await Promise.resolve(); await Promise.resolve(); await Promise.resolve()
 })
 
-async function render() {
+async function render(credits?: number) {
   const harness = createReactHarness()
   await renderWithAppProviders(
     harness,
-    createNode(UsageCredits, props),
+    createNode(UsageCredits, credits === undefined ? props : { ...props, credits: { status: 'ready', value: [{
+      day: RANGE.from, model: 'display-fixture', credits, inputTokens: 0, outputTokens: 0, requests: 1,
+    }] } }),
     { auth: { id: 'u1', email: 'u@e.com', nickname: 'U' } },
   )
   await flush()
@@ -100,15 +118,39 @@ async function renderMembership() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  notifyManager.setScheduler((callback) => { callback() })
   queryClient.clear()
   // 余额不再由调用方以 prop 传进来:面板与侧栏、设置页读同一个共享订阅点。
-  vi.mocked(getCreditsBalance).mockResolvedValue(570)
-  vi.mocked(getQuotaWindows).mockResolvedValue(windows())
+  vi.mocked(readCreditV2Account).mockResolvedValue(account())
   vi.mocked(fetchLedgerPage).mockResolvedValue(ledger([]))
-  vi.mocked(getMembership).mockResolvedValue(membership({ expiresAt: new Date(Date.now() + 40 * 24 * hour) }))
 })
 
 describe('#2503 用量与订阅积分的诚实性', () => {
+  it('keeps tiny available, reserved, period and wallet credits visible in the shared subscription row', async () => {
+    vi.mocked(readCreditV2Account).mockResolvedValue(account({ balance: '0.0001', windows: windows({ period_credits: creditDecimal('0.0004'), period_used: creditDecimal('0.0001'), outstanding_credits: creditDecimal('0.0001') }) }))
+    const harness = await renderMembership()
+    try {
+      for (const field of ['subscription-credits-balance', 'subscription-period-credits', 'subscription-wallet-credits']) {
+        expect(harness.container.querySelector(`[data-testid="${field}"]`)?.textContent?.trim()).toBe('<0.01')
+      }
+      expect(harness.container.querySelector('[data-testid="subscription-credits-balance"]')?.closest('.gg-settings-row')?.textContent).toContain('预留 <0.01')
+      expect(harness.container.querySelector('[data-testid="subscription-period"]')?.textContent).toContain('/ <0.01')
+    } finally { harness.cleanup() }
+  })
+
+  it('shows the same nonzero tiny amount in the consumption total and ledger', async () => {
+    vi.mocked(fetchLedgerPage).mockResolvedValue(ledger([{
+      id: 'tiny', model: 'display-fixture', agent_user_id: null, credits_charged: 0.0001,
+      input_tokens: 1, output_tokens: 1, cache_read_tokens: 0, cache_creation_tokens: 0,
+      created_at: new Date().toISOString(),
+    }]))
+    const harness = await render(0.0001)
+    try {
+      expect(harness.container.querySelector('[data-testid="usage-consumption"]')?.textContent).toContain('<0.01')
+      expect(harness.container.querySelector('[data-field="cost"]')?.textContent).toBe('<0.01')
+    } finally { harness.cleanup() }
+  })
+
   it('#986 用量只保留消耗与流水，撤余额卡、邀请和五项总统计', async () => {
     const harness = await render()
     try {
@@ -153,6 +195,34 @@ describe('#2503 用量与订阅积分的诚实性', () => {
     }
   })
 
+  it('翻到的那一页读失败 → 不把上一页的行挂在新页码下,说取不到并可重试', async () => {
+    const row = (id: string, model: string): LedgerRow => ({ id, model, agent_user_id: null, credits_charged: 1,
+      input_tokens: 1, output_tokens: 1, cache_read_tokens: 0, cache_creation_tokens: 0, created_at: new Date().toISOString() })
+    vi.mocked(fetchLedgerPage).mockImplementation(async ({ page }) => {
+      if (page === 1) return { rows: [row('p1', 'page-one-model')], total: 80 }
+      throw new Error('canceling statement due to statement timeout')
+    })
+    const harness = await render()
+    try {
+      expect(document.body.textContent).toContain('page-one-model')
+      const pageButton = (n: string) => [...document.querySelectorAll('[data-testid="usage-pager"] button')].find(button => button.textContent === n) as HTMLButtonElement
+      await act(async () => pageButton('3').click())
+      await flush()
+      expect(document.querySelector('[data-testid="usage-ledger-error"]')?.textContent).toContain('statement timeout')
+      // 修复前:第 3 页的页码下仍是第 1 页的行。
+      expect(document.body.textContent).not.toContain('page-one-model')
+      expect(document.querySelector('[data-testid="usage-pager"]'), '页码器还在,好翻回去').not.toBeNull()
+      vi.mocked(fetchLedgerPage).mockResolvedValue({ rows: [row('p3', 'page-three-model')], total: 80 })
+      await act(async () => (document.querySelector('[data-testid="usage-ledger-retry"]') as HTMLButtonElement).click())
+      await flush()
+      expect(fetchLedgerPage).toHaveBeenLastCalledWith(expect.objectContaining({ page: 3 }))
+      expect(document.body.textContent).toContain('page-three-model')
+      expect(document.querySelector('[data-testid="usage-ledger-error"]')).toBeNull()
+    } finally {
+      harness.cleanup()
+    }
+  })
+
   it('确实没有记录 → 才说「未找到日志」', async () => {
     const harness = await render()
     try {
@@ -164,14 +234,13 @@ describe('#2503 用量与订阅积分的诚实性', () => {
   })
 
   it('用量流水不依赖已经移到订阅的额度读取', async () => {
-    vi.mocked(getQuotaWindows).mockRejectedValue(new Error('quota unavailable'))
+    vi.mocked(readCreditV2Account).mockResolvedValue(account({ windowsError: new Error('quota unavailable') }))
     vi.mocked(fetchLedgerPage).mockResolvedValue(ledger([
       { id: 'e1', model: 'glm-5.2-codex', agent_user_id: null, credits_charged: 7,
         input_tokens: 100, output_tokens: 20, cache_read_tokens: 0, cache_creation_tokens: 0, created_at: new Date().toISOString() },
     ]))
     const harness = await render()
     try {
-      expect(getQuotaWindows).not.toHaveBeenCalled()
       expect(document.body.textContent).toContain('glm-5.2-codex')
     } finally {
       harness.cleanup()
@@ -199,27 +268,26 @@ describe('#2503 用量与订阅积分的诚实性', () => {
   })
 
   it('订阅卡周期耗尽仍显示不过期积分与真实总额', async () => {
-    vi.mocked(getQuotaWindows).mockResolvedValue(windows({ period_used: 45 }))
+    vi.mocked(readCreditV2Account).mockResolvedValue(account({ windows: windows({ period_used: 45 }) }))
     const harness = await renderMembership()
     try {
       expect(document.querySelector('[data-testid="subscription-credits-balance"]')?.textContent?.trim()).toBe('570')
       expect(document.querySelector('[data-testid="subscription-period-credits"]')?.textContent).toBe('0')
       expect(document.querySelector('[data-testid="subscription-wallet-credits"]')?.textContent).toBe('570')
       expect(document.body.textContent).not.toContain('已用完')
-      expect(document.body.textContent).not.toContain('最多能花')
+      expect(document.body.textContent).not.toContain('最多可用')
     } finally { harness.cleanup() }
   })
 
   it('订阅卡两个池子都空时显示真实零，充值仍可达', async () => {
-    vi.mocked(getCreditsBalance).mockResolvedValue(0)
-    vi.mocked(getQuotaWindows).mockResolvedValue(windows({ period_used: 45 }))
+    vi.mocked(readCreditV2Account).mockResolvedValue(account({ balance: '0', windows: windows({ period_used: 45 }) }))
     const harness = await renderMembership()
     try {
       expect(document.querySelector('[data-testid="subscription-credits-balance"]')?.textContent?.trim()).toBe('0')
       expect(document.querySelector('[data-testid="subscription-period-credits"]')?.textContent).toBe('0')
       expect(document.querySelector('[data-testid="subscription-wallet-credits"]')?.textContent).toBe('0')
       expect(document.querySelector('a[data-testid="membership-open-web"]')?.getAttribute('href')).toMatch(/^https:/)
-      expect(document.body.textContent).not.toContain('最多能花')
+      expect(document.body.textContent).not.toContain('最多可用')
     } finally { harness.cleanup() }
   })
 
@@ -239,8 +307,8 @@ describe('#2503 用量与订阅积分的诚实性', () => {
       expect(document.querySelector('[data-testid="subscription-credits-balance"]')?.textContent?.trim()).toBe('595')
       expect(document.querySelector('[data-testid="subscription-period-credits"]')?.textContent).toBe('25')
       expect(document.querySelector('[data-testid="subscription-wallet-credits"]')?.textContent).toBe('570')
-      expect(document.body.textContent).not.toContain('最多能花')
-      expect(document.body.textContent).not.toContain('周期内怎么花')
+      expect(document.body.textContent).not.toContain('最多可用')
+      expect(document.body.textContent).not.toContain('周期内可自由安排用量')
     } finally { harness.cleanup() }
   })
 
@@ -249,18 +317,15 @@ describe('#2503 用量与订阅积分的诚实性', () => {
     try {
       expect(document.querySelector('[data-testid="usage-credits-balance"]')).toBeNull()
       expect(document.querySelector('a[data-testid="membership-open-web"]')).toBeNull()
-      expect(getMembership).not.toHaveBeenCalled()
-      expect(getCreditsBalance).not.toHaveBeenCalled()
-      expect(getQuotaWindows).not.toHaveBeenCalled()
     } finally { harness.cleanup() }
   })
 
   it.each(['balance', 'quota'] as const)('订阅卡 %s 读取失败保留原因，不把未知合计画成零', async source => {
-    if (source === 'balance') vi.mocked(getCreditsBalance).mockRejectedValue(new Error('balance unavailable'))
-    else vi.mocked(getQuotaWindows).mockRejectedValue(new Error('quota unavailable'))
+    if (source === 'balance') vi.mocked(readCreditV2Account).mockResolvedValue(account({ balanceError: new Error('balance unavailable') }))
+    else vi.mocked(readCreditV2Account).mockResolvedValue(account({ windowsError: new Error('quota unavailable') }))
     const harness = await renderMembership()
     try {
-      expect(document.querySelector('.subscription-error')?.textContent).toContain(`${source} unavailable`)
+      expect(document.querySelector('.gg-settings-note[data-tone="danger"]')?.textContent).toContain(`${source} unavailable`)
       expect(document.querySelector('[data-testid="subscription-credits-balance"]')?.textContent?.trim()).toBe('—')
       expect(document.querySelector('[data-testid="subscription-wallet-credits"]')?.textContent).toBe('—')
     } finally { harness.cleanup() }
@@ -278,17 +343,17 @@ describe('#2503 用量与订阅积分的诚实性', () => {
   })
 
   it('会员行免费档不编造到期日', async () => {
-    vi.mocked(getMembership).mockResolvedValue(membership({ planId: 'default', tier: 'free', expiresAt: null }))
+    vi.mocked(readCreditV2Account).mockResolvedValue(account({ member: membership({ planId: 'default', tier: 'free', expiresAt: null }) }))
     const harness = await renderMembership()
     try {
       const row = document.querySelector('[data-testid="subscription-row-gugu"]')!
       expect(row.querySelector('.subscription-plan-badge')?.textContent).toBe('Free')
-      expect(row.querySelector('.subscription-service-identity')?.textContent).toBe('无到期日')
+      expect(row.querySelector('.gg-settings-row-description')?.textContent).toMatch(/^无到期日 · /)
     } finally { harness.cleanup() }
   })
 
   it.each(['free', 'max'] as const)('设备领满时，只有确认 Free 会员才显示免费额度提示（%s）', async tier => {
-    vi.mocked(getMembership).mockResolvedValue(membership({ tier }))
+    vi.mocked(readCreditV2Account).mockResolvedValue(account({ member: membership({ tier }) }))
     const harness = await renderMembership()
     try {
       const text = harness.container.querySelector('[data-testid="subscription-row-gugu"]')!.textContent ?? ''
@@ -297,7 +362,7 @@ describe('#2503 用量与订阅积分的诚实性', () => {
   })
 
   it('会员档位正在读取时，不用设备领满提示冒充已确认 Free', async () => {
-    vi.mocked(getMembership).mockReturnValue(new Promise(() => {}))
+    vi.mocked(readCreditV2Account).mockReturnValue(new Promise(() => {}))
     const harness = await renderMembership()
     try {
       const row = harness.container.querySelector('[data-testid="subscription-row-gugu"]')!
@@ -307,21 +372,109 @@ describe('#2503 用量与订阅积分的诚实性', () => {
   })
 
   it('会员行回到前台后重读网页刚开通的档位', async () => {
-    vi.mocked(getMembership).mockResolvedValue(membership({ planId: 'default', tier: 'free', expiresAt: null }))
+    vi.mocked(readCreditV2Account).mockResolvedValue(account({ member: membership({ planId: 'default', tier: 'free', expiresAt: null }) }))
     const harness = await renderMembership()
     try {
       const badge = () => document.querySelector('.subscription-plan-badge')?.textContent
       expect(badge()).toBe('Free')
-      vi.mocked(getMembership).mockResolvedValue(membership({ expiresAt: new Date(Date.now() + 30 * 24 * hour) }))
-      await act(async () => { window.dispatchEvent(new Event('focus')) })
+      vi.mocked(readCreditV2Account).mockResolvedValue(account({ member: membership({ expiresAt: new Date(Date.now() + 30 * 24 * hour) }) }))
+      // A return: the person left for the web page (the window hidden) and came back.
+      const shown = vi.spyOn(document, 'visibilityState', 'get')
+      shown.mockReturnValue('hidden')
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange', { bubbles: true })) })
+      shown.mockReturnValue('visible')
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange', { bubbles: true })) })
+      shown.mockRestore()
       await flush()
       await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
       expect(badge()).toBe('Pro')
     } finally { harness.cleanup() }
   })
 
+  it('nobody looks at the credits or follows the plan: a return to the app reads nothing; shown again, they are read', async () => {
+    const harness = await renderMembership()
+    harness.cleanup({ keepReads: true })
+    vi.mocked(readCreditV2Account).mockClear()
+    const shown = vi.spyOn(document, 'visibilityState', 'get')
+    for (const state of ['hidden', 'visible'] as const) {
+      shown.mockReturnValue(state)
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange', { bubbles: true })) })
+    }
+    shown.mockRestore()
+    await flush()
+    expect(readCreditV2Account).not.toHaveBeenCalled()
+    const again = await renderMembership()
+    expect(readCreditV2Account).toHaveBeenCalledTimes(1)
+    again.cleanup()
+  })
+
+  it('a return that finds another plan says the plan changed (the model catalog follows it, #7056); the same plan does not', async () => {
+    vi.mocked(readCreditV2Account).mockResolvedValue(account({ member: membership({ planId: 'default', tier: 'free', expiresAt: null }) }))
+    const harness = await renderMembership()
+    const changed = vi.fn()
+    const stop = onPlanChange(changed)
+    const shown = vi.spyOn(document, 'visibilityState', 'get')
+    const comeBack = async () => {
+      shown.mockReturnValue('hidden')
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange', { bubbles: true })) })
+      shown.mockReturnValue('visible')
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange', { bubbles: true })) })
+      await flush()
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+    }
+    try {
+      await comeBack()
+      expect(changed).not.toHaveBeenCalled()
+      vi.mocked(readCreditV2Account).mockResolvedValue(account({ member: membership({ expiresAt: new Date(Date.now() + 30 * 24 * hour) }) }))
+      await comeBack()
+      expect(changed).toHaveBeenCalledTimes(1)
+    } finally { shown.mockRestore(); stop(); harness.cleanup() }
+  })
+
+  it('with only the model catalog following the plan (no surface shows the credits), a return that finds another plan says so (#7056)', async () => {
+    vi.mocked(readCreditV2Account).mockResolvedValue(account({ member: membership({ planId: 'default', tier: 'free', expiresAt: null }) }))
+    const changed = vi.fn()
+    const stop = onPlanChange(changed)
+    const shown = vi.spyOn(document, 'visibilityState', 'get')
+    const comeBack = async () => {
+      shown.mockReturnValue('hidden')
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange', { bubbles: true })) })
+      shown.mockReturnValue('visible')
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange', { bubbles: true })) })
+      await flush()
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+    }
+    try {
+      await flush()
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+      vi.mocked(readCreditV2Account).mockResolvedValue(account({ member: membership({ expiresAt: new Date(Date.now() + 30 * 24 * hour) }) }))
+      await comeBack()
+      expect(changed).toHaveBeenCalledTimes(1)
+    } finally { shown.mockRestore(); stop() }
+  })
+
+  it('a return with the credits shown and the plan followed twice (the account catalog and a session\'s selection) reads them once', async () => {
+    vi.mocked(readCreditV2Account).mockResolvedValue(account({ member: membership({ planId: 'default', tier: 'free', expiresAt: null }) }))
+    const harness = await renderMembership()
+    const stops = [onPlanChange(vi.fn()), onPlanChange(vi.fn())]
+    const stop = () => stops.forEach((each) => each())
+    const shown = vi.spyOn(document, 'visibilityState', 'get')
+    try {
+      await flush()
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+      vi.mocked(readCreditV2Account).mockClear()
+      shown.mockReturnValue('hidden')
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange', { bubbles: true })) })
+      shown.mockReturnValue('visible')
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange', { bubbles: true })) })
+      await flush()
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+      expect(readCreditV2Account).toHaveBeenCalledTimes(1)
+    } finally { shown.mockRestore(); stop(); harness.cleanup() }
+  })
+
   it('会员行读取失败不能冒充免费档', async () => {
-    vi.mocked(getMembership).mockRejectedValue(new Error('membership down'))
+    vi.mocked(readCreditV2Account).mockResolvedValue(account({ balanceError: new Error('membership down') }))
     const harness = await renderMembership()
     try {
       const row = document.querySelector('[data-testid="subscription-row-gugu"]')!
@@ -334,9 +487,10 @@ describe('#2503 用量与订阅积分的诚实性', () => {
   it('额度还没回来时占位,不是整段消失(状态覆盖:loading)', async () => {
     // 面板打开 → 余额下面空一块 → 条突然弹出。下面「动态」一直有「加载中…」,
     // 同一个面板不能两套规矩。
-    type Windows = Awaited<ReturnType<typeof getQuotaWindows>>
-    let release: (w: Windows) => void = () => {}
-    vi.mocked(getQuotaWindows).mockReturnValue(new Promise<Windows>((resolve) => { release = resolve }))
+    type Account = Awaited<ReturnType<typeof readCreditV2Account>>
+    let release: (w: Account) => void = () => {}
+    vi.mocked(readCreditV2Account).mockReturnValue(new Promise<Account>((resolve) => { release = resolve }))
+    notifyManager.setScheduler((callback) => { callback() })
     const harness = createReactHarness()
     try {
       await renderWithAppProviders(
@@ -345,11 +499,12 @@ describe('#2503 用量与订阅积分的诚实性', () => {
         { auth: { id: 'u1', email: 'u@e.com', nickname: 'U' } },
       )
       await flush()
-      expect(document.querySelector('[data-testid="subscription-credits-loading"]')).not.toBeNull()
+      // Not read yet: each figure is a neutral placeholder of its own size (❌ 「—」 or 0 dressed as the balance).
+      expect(document.querySelector('[data-testid="subscription-credits-balance"] [data-unknown]')).not.toBeNull()
 
-      release(windows())
+      release(account())
       await flush()
-      expect(document.querySelector('[data-testid="subscription-credits-loading"]')).toBeNull()
+      expect(document.querySelector('[data-testid="subscription-credits-balance"] [data-unknown]')).toBeNull()
       expect(document.querySelectorAll('[role="meter"]')).toHaveLength(1)
       expect(document.querySelector('[data-testid="subscription-period-credits"]')).not.toBeNull()
     } finally {

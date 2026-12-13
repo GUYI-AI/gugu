@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { sessionTabRegistry } from './session-tab-registry';
 import { SESSION_TAB_VIEW_KINDS } from './session-tab-views';
+// Modules here read the store through app-state-ref, which app-state binds when it loads; this test loaded app-state
+// only through remote-hosts-store, so load it here as before.
+import '@renderer/lib/stores/app-state';
 
 // provider 的 TabContent 只是按 kind 取登记内容的薄壳(@@@tab-views),哪种页签没登记，打开它就当场抛。
 describe('session tab views', () => {

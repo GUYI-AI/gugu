@@ -1,4 +1,5 @@
 import { mkdir, mkdtemp, realpath, rm, utimes, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { openFixture } from '@tooling/utils/db';
@@ -6,14 +7,14 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppDb } from '@main/db/client';
 import { sessions } from '@main/db/schema';
-import { captureExternalForks } from './fork-capture';
+import { captureExternalForks, tombstoneDeletedSession } from './fork-capture';
 import { claudeTranscriptDirFor } from './fork-lineage';
 import {
   listProviderContinuationIntents,
   recordProviderContinuationIntent,
 } from './provider-continuation-intent';
 import { recordRuntimeForkOwnership } from './runtime-fork-ownership';
-import { observeCodexFork, settleCodexForkObservation } from './codex-fork-observer';
+import { recordSessionPlatformModel, sessionPlatformModel } from './platform-model-selection';
 
 const mocks = vi.hoisted(() => ({
   db: undefined as AppDb | undefined,
@@ -53,6 +54,12 @@ vi.mock('./session-workspace-manager', () => ({
   },
 }));
 
+// The home Gugu manages for an engine (`resolveAgentHomeEnv`): empty = the engine runs on the app's env.
+const agentHome = vi.hoisted(() => ({ env: {} as Record<string, Record<string, string>> }));
+vi.mock('@main/core/agents/agent-home', () => ({
+  resolveAgentHomeEnv: async (providerId: string) => agentHome.env[providerId] ?? {},
+}));
+
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));
 vi.mock('./session-events', () => ({ sessionEvents: { _emit: vi.fn() } }));
@@ -85,6 +92,7 @@ describe('captureExternalForks — chained external forks in one sweep', () => {
     process.env.CLAUDE_CONFIG_DIR = configDir;
     process.env.CODEX_HOME = path.join(configDir, 'codex');
     process.env.GUGU_HOME = configDir;
+    agentHome.env = {};
 
     fixture.sqlite
       .prepare(
@@ -104,9 +112,8 @@ describe('captureExternalForks — chained external forks in one sweep', () => {
       id: PARENT,
       projectId,
       workspaceId: 'workspace-1',
-      title: '母会话',
       provider: 'claude',
-      config: { version: '1', type: 'pty' },
+      config: { agentDisplayName: '母会话', version: '1', type: 'pty', permissionMode: 'edit' },
       providerSessionId: PARENT,
       runtime: 'pty',
       lastInteractedAt: '2026-07-01T00:00:00.000Z',
@@ -153,17 +160,55 @@ describe('captureExternalForks — chained external forks in one sweep', () => {
     // because the sweep feeds each just-inserted fork back into the candidate pool. Without
     // that, the grandchild would mis-bind to the grandparent.
     expect(forkedFromId(byId.get(GRANDCHILD))).toBe(CHILD);
+    // A fork is named after its parent's one name; its lineage is the parent's id only (no copy of the name).
+    expect(byId.get(CHILD)?.config).toMatchObject({ agentDisplayName: '母会话-fork', forkedFrom: { sessionId: PARENT } });
+    expect((byId.get(CHILD)?.config as { forkedFrom?: object }).forkedFrom).not.toHaveProperty('title');
+    expect(byId.get(GRANDCHILD)?.config).toMatchObject({ agentDisplayName: '母会话-fork-fork', forkedFrom: { sessionId: CHILD } });
+  });
+
+  it('registers the forks of every watched session of a workspace in one project sweep', async () => {
+    const other = randomUUID();
+    const otherFork = randomUUID();
+    await fixture.db.insert(sessions).values({
+      id: other, projectId, workspaceId: 'workspace-1', provider: 'claude', providerSessionId: other, runtime: 'pty',
+      config: { agentDisplayName: '另一条', version: '1', type: 'pty', permissionMode: 'edit' },
+    });
+    const dir = claudeTranscriptDirFor(await realpath(workspace));
+    await writeFile(path.join(dir, `${other}.jsonl`), jsonl(['o1', 'o2']));
+    await writeFile(path.join(dir, `${otherFork}.jsonl`), jsonl(['o1', 'o2', 'z1']));
+
+    await captureExternalForks(projectId, PARENT, other);
+
+    const rows = new Map((await fixture.db.select().from(sessions)).map((row) => [row.id, row]));
+    expect(forkedFromId(rows.get(CHILD))).toBe(PARENT);
+    expect(forkedFromId(rows.get(otherFork))).toBe(other);
   });
 
   it('carries the source session\'s permission mode onto captured forks, so a read-only source stays read-only', async () => {
     await fixture.db.update(sessions)
-      .set({ config: { version: '1', type: 'pty', permissionMode: 'read-only' } })
+      .set({ config: { version: '1', type: 'pty', agentDisplayName: '母会话', permissionMode: 'read-only' } })
       .where(eq(sessions.id, PARENT));
     await captureExternalForks(projectId, PARENT);
 
     const rows = await fixture.db.select().from(sessions);
     const child = rows.find((row) => row.id === CHILD);
     expect(child?.config).toMatchObject({ permissionMode: 'read-only' });
+  });
+
+  it('does not recapture a permanently deleted task while its transcript survives', async () => {
+    const removedId = randomUUID();
+    const dir = claudeTranscriptDirFor(await realpath(workspace));
+    await writeFile(path.join(dir, `${removedId}.jsonl`), jsonl(['p1', 'p2', 'deleted-fork']));
+    await captureExternalForks(projectId, PARENT);
+    expect(await fixture.db.select().from(sessions).where(eq(sessions.id, removedId))).toHaveLength(1);
+    tombstoneDeletedSession([removedId]);
+    await fixture.db.delete(sessions).where(eq(sessions.id, removedId));
+    await captureExternalForks(projectId, PARENT);
+    await captureExternalForks(projectId, CHILD);
+    await captureExternalForks(projectId, GRANDCHILD);
+    expect(await fixture.db.select().from(sessions).where(eq(sessions.id, removedId))).toHaveLength(0);
+    // The scan is live: its sibling transcript is still represented, not hidden by a disabled scanner.
+    expect(await fixture.db.select().from(sessions).where(eq(sessions.id, GRANDCHILD))).toHaveLength(1);
   });
 
   it('binds a marked provider continuation to its existing row instead of inserting a fork', async () => {
@@ -191,6 +236,45 @@ describe('captureExternalForks — chained external forks in one sweep', () => {
     expect(await fixture.db.select().from(sessions)).toHaveLength(1);
   });
 
+  it('binds the earliest related continuation within the recorded intent window', async () => {
+    const sessionPath = await realpath(workspace);
+    const dir = claudeTranscriptDirFor(sessionPath);
+    const olderId = randomUUID();
+    const unrelatedId = randomUUID();
+    await recordProviderContinuationIntent({ sessionPath, sessionId: PARENT, sourceProviderSessionId: PARENT });
+    const [intent] = await listProviderContinuationIntents(sessionPath);
+    const startedAt = Date.parse(intent.startedAt);
+    await writeFile(path.join(dir, `${olderId}.jsonl`), jsonl(['p1', 'stale']));
+    await writeFile(path.join(dir, `${unrelatedId}.jsonl`), jsonl(['other-root']));
+    for (const [id, offset] of [[olderId, -1000], [unrelatedId, 1000], [GRANDCHILD, 2000], [CHILD, 3000]] as const) {
+      const time = new Date(startedAt + offset);
+      await utimes(path.join(dir, `${id}.jsonl`), time, time);
+    }
+
+    await captureExternalForks(projectId, PARENT);
+
+    const [parent] = await fixture.db.select().from(sessions).where(eq(sessions.id, PARENT));
+    expect(parent.providerSessionId).toBe(GRANDCHILD);
+    const [completed] = await listProviderContinuationIntents(sessionPath);
+    expect(completed.continuationProviderSessionId).toBe(GRANDCHILD);
+    expect(await fixture.db.select().from(sessions).where(eq(sessions.id, GRANDCHILD))).toHaveLength(0);
+  });
+
+  it('waits for the owning session sweep before registering a fork of another watched lineage', async () => {
+    await fixture.db.insert(sessions).values({
+      id: CHILD, projectId, workspaceId: 'workspace-1', provider: 'claude',
+      config: { agentDisplayName: 'Unwatched child', version: '1', type: 'pty', permissionMode: 'edit' },
+      providerSessionId: CHILD, runtime: 'pty', lastInteractedAt: '2026-07-02T00:00:00.000Z',
+    });
+
+    await captureExternalForks(projectId, PARENT);
+    expect(await fixture.db.select().from(sessions).where(eq(sessions.id, GRANDCHILD))).toHaveLength(0);
+
+    await captureExternalForks(projectId, CHILD);
+    const [grandchild] = await fixture.db.select().from(sessions).where(eq(sessions.id, GRANDCHILD));
+    expect(forkedFromId(grandchild)).toBe(CHILD);
+  });
+
   it('leaves the child minted by a product fork spawn to that fork row, then releases once claimed', async () => {
     // 产品里点一次「Fork conversation」:fork 住进**自己的新任务**(#6269),与来源共用同一行 workspace,
     // 先落一条自己的会话行(pty fork 出生时 sessionId = id),再 spawn `claude --resume <PARENT> --fork-session`。
@@ -201,12 +285,13 @@ describe('captureExternalForks — chained external forks in one sweep', () => {
       id: FORK,
       projectId,
       workspaceId: 'workspace-1',
-      title: '母会话-fork',
       provider: 'claude',
       config: {
+        agentDisplayName: '母会话-fork',
         version: '1',
         type: 'pty',
-        forkedFrom: { sessionId: PARENT, title: '母会话' },
+        permissionMode: 'edit',
+        forkedFrom: { sessionId: PARENT },
       },
       providerSessionId: FORK,
       runtime: 'pty',
@@ -250,6 +335,26 @@ describe('captureExternalForks — chained external forks in one sweep', () => {
     expect(grandchild?.workspaceId).toBe('workspace-1');
   });
 
+  it('leaves a billing-route-switch fork to the row it forks onto until that row claims it', async () => {
+    // The route switch forks this row's own session onto the new route (`forkOnStartProviderSessionId`), and the
+    // child (CHILD) belongs to this same row. Before the row takes its id, a sweep must not register it as an
+    // external fork of PARENT.
+    await fixture.db
+      .update(sessions)
+      .set({ config: { agentDisplayName: '母会话', version: '1', type: 'pty', permissionMode: 'edit', forkOnStartProviderSessionId: PARENT } })
+      .where(eq(sessions.id, PARENT));
+
+    await captureExternalForks(projectId, PARENT);
+    expect((await fixture.db.select().from(sessions)).map((row) => row.id)).toEqual([PARENT]);
+
+    // Claimed: the row now runs CHILD, so the mark is spent and GRANDCHILD is a real external fork of it.
+    await fixture.db.update(sessions).set({ providerSessionId: CHILD }).where(eq(sessions.id, PARENT));
+    await captureExternalForks(projectId, PARENT);
+    const rows = await fixture.db.select().from(sessions);
+    expect(rows.map((row) => row.id).sort()).toEqual([GRANDCHILD, PARENT].sort());
+    expect(forkedFromId(rows.find((row) => row.id === GRANDCHILD))).toBe(PARENT);
+  });
+
   it('leaves an ACP product fork\'s freshly forked session to that row until it is claimed', async () => {
     // ACP 分叉:行出生时 sessionId = null,`session/fork` 拿回的新 id(CHILD)要稍后才写进来;
     // claude 适配器在那之前就写下了 CHILD.jsonl。这一格空档里的扫描不许把它当外部 fork。
@@ -259,12 +364,13 @@ describe('captureExternalForks — chained external forks in one sweep', () => {
       id: FORK,
       projectId,
       workspaceId: 'workspace-1',
-      title: '母会话-fork',
       provider: 'claude',
       config: {
+        agentDisplayName: '母会话-fork',
         version: '1',
         type: 'acp',
-        forkedFrom: { sessionId: PARENT, title: '母会话' },
+        permissionMode: 'edit',
+        forkedFrom: { sessionId: PARENT },
         forkFromProviderSessionId: PARENT,
       },
       providerSessionId: null,
@@ -308,9 +414,8 @@ describe('captureExternalForks — chained external forks in one sweep', () => {
       id: '66666666-6666-4666-8666-666666666666',
       projectId,
       workspaceId: 'workspace-1',
-      title: 'Codex 母会话',
       provider: 'codex',
-      config: { version: '1', type: 'pty', model: 'gpt-test', permissionMode: 'read-only' },
+      config: { agentDisplayName: 'Codex 母会话', version: '1', type: 'pty', model: 'gpt-test', permissionMode: 'read-only' },
       providerSessionId: codexParentId,
       runtime: 'pty',
       lastInteractedAt: '2026-07-04T00:00:00.000Z',
@@ -330,16 +435,6 @@ describe('captureExternalForks — chained external forks in one sweep', () => {
       })}\n${JSON.stringify({ type: 'response_item', payload: { text: 'inherited' } })}`
     );
 
-    observeCodexFork(codexChildId, codexParentId);
-    await captureExternalForks(projectId, '66666666-6666-4666-8666-666666666666');
-
-    expect(
-      (await fixture.db.select().from(sessions)).some((row) => row.providerSessionId === codexChildId),
-    ).toBe(false);
-
-    // An explicit `/fork` is not adopted by the live TUI session, so the normal scanner
-    // must regain ownership after the classification window closes.
-    settleCodexForkObservation(codexChildId, false);
     await captureExternalForks(projectId, '66666666-6666-4666-8666-666666666666');
 
     const rows = await fixture.db.select().from(sessions);
@@ -349,6 +444,109 @@ describe('captureExternalForks — chained external forks in one sweep', () => {
     expect(child?.provider).toBe('codex');
     expect(forkedFromId(child)).toBe('66666666-6666-4666-8666-666666666666');
     expect(child?.config).toMatchObject({ permissionMode: 'read-only' });
+    // A source that never recorded a model decision passes the fallback on.
+    expect(await sessionPlatformModel(child!.id)).toBeUndefined();
+  });
+
+  it('captures chained Codex forks in timestamp order within their workspace', async () => {
+    const rootSessionId = randomUUID();
+    const rootThread = randomUUID();
+    const childThread = randomUUID();
+    const grandchildThread = randomUUID();
+    const otherThread = randomUUID();
+    await fixture.db.insert(sessions).values({
+      id: rootSessionId, projectId, workspaceId: 'workspace-1', provider: 'codex',
+      config: { agentDisplayName: 'Codex root', version: '1', type: 'pty', permissionMode: 'read-only' },
+      providerSessionId: rootThread, runtime: 'pty', lastInteractedAt: '2026-07-04T00:00:00.000Z',
+    });
+    const dir = path.join(configDir, 'codex', 'sessions', '2026', '07', '30');
+    await mkdir(dir, { recursive: true });
+    const cwd = await realpath(workspace);
+    const rollouts = [
+      { name: 'a-grandchild', id: grandchildThread, parent: childThread, cwd, at: '2026-07-30T00:02:00Z' },
+      { name: 'b-child', id: childThread, parent: rootThread, cwd, at: '2026-07-30T00:01:00Z' },
+      { name: 'c-other', id: otherThread, parent: rootThread, cwd: configDir, at: '2026-07-30T00:00:00Z' },
+    ];
+    for (const rollout of rollouts) {
+      const file = path.join(dir, `rollout-${rollout.name}.jsonl`);
+      await writeFile(file, JSON.stringify({
+        type: 'session_meta', payload: { id: rollout.id, forked_from_id: rollout.parent, cwd: rollout.cwd },
+      }));
+      const time = new Date(rollout.at);
+      await utimes(file, time, time);
+    }
+
+    await captureExternalForks(projectId, rootSessionId);
+
+    const byThread = new Map((await fixture.db.select().from(sessions)).map(row => [row.providerSessionId, row]));
+    const child = byThread.get(childThread);
+    expect(forkedFromId(child)).toBe(rootSessionId);
+    expect(forkedFromId(byThread.get(grandchildThread))).toBe(child?.id);
+    expect(byThread.get(grandchildThread)?.config).toMatchObject({ permissionMode: 'read-only' });
+    expect(byThread.has(otherThread)).toBe(false);
+  });
+
+  it('reads Codex rollouts from the home Gugu manages for codex, not the app env', async () => {
+    const codexParentId = '44444444-4444-4444-8444-444444444445';
+    const codexChildId = '55555555-5555-4555-8555-555555555556';
+    const managedCodexHome = path.join(configDir, 'agent-homes', 'codex', '.codex');
+    agentHome.env = { codex: { CODEX_HOME: managedCodexHome } };
+    await fixture.db.insert(sessions).values({
+      id: '66666666-6666-4666-8666-666666666667',
+      projectId,
+      workspaceId: 'workspace-1',
+      provider: 'codex',
+      config: { agentDisplayName: 'Codex 母会话', version: '1', type: 'pty', permissionMode: 'edit' },
+      providerSessionId: codexParentId,
+      runtime: 'pty',
+      lastInteractedAt: '2026-07-04T00:00:00.000Z',
+    });
+    const sessionDir = path.join(managedCodexHome, 'sessions', '2026', '07', '30');
+    await mkdir(sessionDir, { recursive: true });
+    await writeFile(
+      path.join(sessionDir, `rollout-test-${codexChildId}.jsonl`),
+      `${JSON.stringify({
+        type: 'session_meta',
+        payload: { id: codexChildId, session_id: codexChildId, forked_from_id: codexParentId, cwd: await realpath(workspace) },
+      })}\n`
+    );
+
+    await recordSessionPlatformModel('66666666-6666-4666-8666-666666666667', { modelId: 'glm-test' });
+
+    await captureExternalForks(projectId, '66666666-6666-4666-8666-666666666667');
+
+    const child = (await fixture.db.select().from(sessions)).find((row) => row.providerSessionId === codexChildId);
+    expect(child?.provider).toBe('codex');
+    expect(forkedFromId(child)).toBe('66666666-6666-4666-8666-666666666667');
+    // The source row keeps its own thread.
+    const parent = (await fixture.db.select().from(sessions)).find((row) => row.id === '66666666-6666-4666-8666-666666666667');
+    expect(parent?.providerSessionId).toBe(codexParentId);
+    // The fork runs on the model its source chose, as a product fork does.
+    expect(await sessionPlatformModel(child!.id)).toEqual({ modelId: 'glm-test' });
+  });
+
+  it('reads Claude transcripts from the home Gugu manages for claude, not the app env', async () => {
+    const managedClaudeHome = path.join(configDir, 'agent-homes', 'claude', '.claude');
+    agentHome.env = { claude: { CLAUDE_CONFIG_DIR: managedClaudeHome } };
+    // Only the managed home holds the fork; the app env's dir (written in beforeEach) is not where claude runs.
+    const appDir = claudeTranscriptDirFor(await realpath(workspace));
+    await rm(path.join(appDir, `${CHILD}.jsonl`));
+    await rm(path.join(appDir, `${GRANDCHILD}.jsonl`));
+    const dir = claudeTranscriptDirFor(await realpath(workspace), { CLAUDE_CONFIG_DIR: managedClaudeHome });
+    await mkdir(dir, { recursive: true });
+    await writeFile(path.join(dir, `${PARENT}.jsonl`), jsonl(['p1', 'p2']));
+    await writeFile(path.join(dir, `${CHILD}.jsonl`), jsonl(['p1', 'p2', 'x1']));
+    await utimes(path.join(dir, `${PARENT}.jsonl`), new Date('2026-07-01'), new Date('2026-07-01'));
+    await utimes(path.join(dir, `${CHILD}.jsonl`), new Date('2026-07-02'), new Date('2026-07-02'));
+
+    await recordSessionPlatformModel(PARENT, null);
+
+    await captureExternalForks(projectId, PARENT);
+
+    const child = (await fixture.db.select().from(sessions)).find((row) => row.providerSessionId === CHILD);
+    expect(forkedFromId(child)).toBe(PARENT);
+    // An explicit harness-model choice (null) is inherited as is, not dropped to the fallback.
+    expect(await sessionPlatformModel(child!.id)).toBeNull();
   });
 
   it('scans a large Codex session tree with bounded open handles, still finding the fork', async () => {
@@ -358,9 +556,8 @@ describe('captureExternalForks — chained external forks in one sweep', () => {
       id: '99999999-9999-4999-8999-999999999999',
       projectId,
       workspaceId: 'workspace-1',
-      title: 'Codex 母会话',
       provider: 'codex',
-      config: { version: '1', type: 'pty', model: 'gpt-test' },
+      config: { agentDisplayName: 'Codex 母会话', version: '1', type: 'pty', model: 'gpt-test', permissionMode: 'edit' },
       providerSessionId: codexParentId,
       runtime: 'pty',
       lastInteractedAt: '2026-07-04T00:00:00.000Z',
@@ -444,9 +641,8 @@ describe('captureExternalForks — chained external forks in one sweep', () => {
       id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
       projectId,
       workspaceId: 'workspace-1',
-      title: 'Codex 母会话',
       provider: 'codex',
-      config: { version: '1', type: 'pty', model: 'gpt-test' },
+      config: { agentDisplayName: 'Codex 母会话', version: '1', type: 'pty', model: 'gpt-test', permissionMode: 'edit' },
       providerSessionId: codexParentId,
       runtime: 'pty',
       lastInteractedAt: new Date(bornAt).toISOString(),

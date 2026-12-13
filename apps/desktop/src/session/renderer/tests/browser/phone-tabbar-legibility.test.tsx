@@ -4,19 +4,23 @@
  */
 import { createRef } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, expect, it } from 'vitest'
-import { page } from 'vitest/browser'
+import { afterAll, afterEach, expect, it } from 'vitest'
+import { page, userEvent } from 'vitest/browser'
 import { LocalizationProvider, getLocaleSnapshot, setLocalePreference } from '@/i18n'
 import { PhoneTabBar } from '@/mobile/PhoneTabBar'
+import { commandRegistry } from '@renderer/lib/commands/registry'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/i18n/registerMainCatalog'
 import '@/i18n/registerMessagingCatalog'
 import '@/styles/tokens.css'
-import '@/session/renderer/features/assistant/assistant-today.css'
+import '@/session/renderer/features/apps/app-conversation.css'
 import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
 
 let root: Root | null = null
+// Releasing a press on search opens the global search panel; the shell mounts its host, this page stands one in.
+const releasePanelHost = commandRegistry.register({ scopeId: 'app', getCommands: () => [{ id: 'app.searchPanel', hideFromPalette: true, execute: () => {} }] })
+afterAll(releasePanelHost)
 const previousLocale = getLocaleSnapshot().preference
 afterEach(() => {
   setLocalePreference(previousLocale)
@@ -52,6 +56,17 @@ async function mountBar(theme: 'dark' | 'light', activeTab: (typeof TABS)[number
 function rgb(css: string): number[] {
   const srgb = css.match(/color\(srgb ([\d.e-]+) ([\d.e-]+) ([\d.e-]+)/)
   if (srgb) return [Number(srgb[1]), Number(srgb[2]), Number(srgb[3])]
+  // 从种子色 color-mix(in oklab, …) 出来的值,Chromium 原样报 oklab(L a b / α)。
+  const ok = css.match(/oklab\(([\d.e-]+) ([\d.e-]+) ([\d.e-]+)/)
+  if (ok) {
+    const [L, A, B] = [Number(ok[1]), Number(ok[2]), Number(ok[3])]
+    const [l, mm, s] = [L + 0.3963377774 * A + 0.2158037573 * B, L - 0.1055613458 * A - 0.0638541728 * B, L - 0.0894841775 * A - 1.291485548 * B].map((v) => v ** 3)
+    return [
+      4.0767416621 * l! - 3.3077115913 * mm! + 0.2309699292 * s!,
+      -1.2684380046 * l! + 2.6097574011 * mm! - 0.3413193965 * s!,
+      -0.0041960863 * l! - 0.7034186147 * mm! + 1.707614701 * s!,
+    ].map((v) => (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055))
+  }
   const m = css.match(/rgba?\(([\d.]+),? ([\d.]+),? ([\d.]+)/)
   if (!m) throw new Error(`unparsed color: ${css}`)
   return [Number(m[1]) / 255, Number(m[2]) / 255, Number(m[3]) / 255]
@@ -111,26 +126,85 @@ it('icon and label sit in the vertical middle of each tab', async () => {
   await page.screenshot({ path: 'phone-tabbar-chats.png' })
 })
 
-it('tapping a tab slides the selection over a short transition, never while swiping, and not under reduced motion', async () => {
-  const { barRef, items } = await mountBar('dark')
-  const pill = () => getComputedStyle(document.querySelector('.gg-phone-nav-destinations')!, '::before')
-  expect(Number.parseFloat(pill().transitionDuration), 'a swipe writes the position every frame: no transition to lag the finger').toBe(0)
-  items[1]!.click()
-  await until('the second tab is current', () => items[1]!.getAttribute('aria-current') === 'page')
-  expect(barRef.current!.hasAttribute('data-tab-switching')).toBe(true)
-  expect(pill().transitionProperty).toContain('transform')
-  expect(Number.parseFloat(pill().transitionDuration)).toBeGreaterThan(0)
-  expect(getComputedStyle(items[1]!).transitionProperty).toContain('color')
-  await until('the transition window closes', () => !barRef.current!.hasAttribute('data-tab-switching'))
-  await page.screenshot({ path: 'phone-tabbar-contacts.png' })
-
-  const motionRules = [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules])
-    .filter((rule): rule is CSSMediaRule => rule instanceof CSSMediaRule && [...rule.cssRules].some((inner) => inner.cssText.includes('data-tab-switching')))
-  expect(motionRules.length).toBeGreaterThan(0)
-  for (const rule of motionRules) expect(rule.conditionText).toContain('prefers-reduced-motion: no-preference')
+// owner 11-22:点按切换要立刻生效,❌ 胶囊像水一样流过去(#3310 的液态动画已删)。点下去的同一帧,胶囊已停在目标格、
+// 两格颜色已到位,栏上没有任何在跑的动画或过渡。
+it('tapping a tab switches the capsule and colours at once, with nothing animating', async () => {
+  const { items } = await mountBar('dark')
+  const nav = document.querySelector<HTMLElement>('.gg-phone-nav-destinations')!
+  const pillLeft = () => {
+    const pill = getComputedStyle(nav, '::before')
+    return new DOMMatrixReadOnly(pill.transform).m41 + Number.parseFloat(pill.insetInlineStart)
+  }
+  const restLeft = pillLeft()
+  const settledColor = getComputedStyle(items[0]!).color
+  for (const [to, from] of [[1, 0], [0, 1]] as const) {
+    items[to]!.click()
+    await until('the tapped tab is current', () => items[to]!.getAttribute('aria-current') === 'page')
+    expect(document.getAnimations().filter((a) => nav.closest('nav')!.contains((a.effect as KeyframeEffect | null)?.target ?? null)).map((a) => `${(a as CSSTransition).transitionProperty} on ${((a.effect as KeyframeEffect).target as Element).className}`), 'nothing animates on the bar').toEqual([])
+    expect(pillLeft() - restLeft).toBeCloseTo(to * items[0]!.getBoundingClientRect().width, 0)
+    expect(getComputedStyle(items[to]!).color).toBe(settledColor)
+    expect(getComputedStyle(items[from]!).color).not.toBe(settledColor)
+  }
 })
 
-it('light theme screenshot', async () => {
-  await mountBar('light')
-  await page.screenshot({ path: 'phone-tabbar-chats-light.png' })
+// #3310 真界面对照:安卓 WebView 点完一格,:hover 粘在那一格上,ghost 按钮的悬停底(4% 白)铺在目标格,
+// 选中那格比平时亮一档。触屏(hover: none)上底栏格子不留悬停底;有鼠标的照旧。
+it('a tab left hovered by a finger tap paints no surface of its own, only on touch screens', async () => {
+  const { items } = await mountBar('dark')
+  // 底色有 150ms 的颜色过渡:先跑完再读,读透明度不读字符串(过渡中途是 oklab(0 0 0 / 0) 这类写法)
+  const surfaceAlpha = (el: HTMLElement) => {
+    el.getAnimations().forEach((animation) => animation.finish())
+    const color = getComputedStyle(el).backgroundColor
+    const slash = color.match(/\/\s*([\d.]+)(%?)\s*\)$/)
+    if (slash) return Number(slash[1]) / (slash[2] ? 100 : 1)
+    const rgba = color.match(/^rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\)$/)
+    return rgba ? Number(rgba[1]) : color === 'transparent' ? 0 : 1
+  }
+  await userEvent.hover(items[1]!)
+  expect(items[1]!.matches(':hover')).toBe(true)
+  expect(surfaceAlpha(items[1]!), 'a mouse still gets its hover surface').toBeGreaterThan(0)
+  // Not via CDP touch emulation: switching it off makes Chromium re-detect the real input devices, and a Linux CI
+  // runner has no mouse, so every later test file in this tab would be left on a hover-less screen. Instead the
+  // touch-only rule is lifted out of its media query and applied directly.
+  const rulesOf = (list: CSSRuleList): CSSRule[] => [...list].flatMap((rule) => ('cssRules' in rule ? [rule, ...rulesOf((rule as CSSGroupingRule).cssRules)] : [rule]))
+  const sheetRules = [...document.styleSheets].flatMap((sheet) => { try { return rulesOf(sheet.cssRules) } catch { return [] } })
+  const touchOnly = sheetRules
+    .filter((rule): rule is CSSMediaRule => rule instanceof CSSMediaRule && rule.conditionText === '(hover: none)')
+    .flatMap((rule) => [...rule.cssRules])
+    .filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule && items[1]!.matches(rule.selectorText))
+  expect(touchOnly.length, 'a touch-only rule targets the hovered tab').toBeGreaterThan(0)
+  const lifted = document.head.appendChild(document.createElement('style'))
+  try {
+    lifted.textContent = touchOnly.map((rule) => rule.cssText).join('\n')
+    expect(surfaceAlpha(items[1]!), 'a finger-hovered tab paints nothing').toBe(0)
+  } finally {
+    lifted.remove()
+  }
+})
+
+it.each(['light', 'dark'] as const)('%s: pressing search preserves the glyph as well as the glass surface', async (theme) => {
+  const { barRef } = await mountBar(theme)
+  const button = document.querySelector<HTMLButtonElement>('[data-testid="phone-list-search"]')!
+  const glyph = button.querySelector('svg')!
+  const reading = () => ({
+    glyphOpacity: getComputedStyle(glyph).opacity,
+    buttonOpacity: getComputedStyle(button).opacity,
+    background: getComputedStyle(button).backgroundColor,
+    top: barRef.current!.getBoundingClientRect().top,
+  })
+  const before = reading()
+  button.focus()
+  // A held Space produces the same native :active state as a finger resting on
+  // the control. An instantaneous click can skip the offending painted frame.
+  await userEvent.keyboard('{Space>}')
+  try {
+    expect(button.matches(':active')).toBe(true)
+    for (let frame = 0; frame < 3; frame++) {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+      expect(reading()).toEqual(before)
+    }
+  } finally {
+    await userEvent.keyboard('{/Space}')
+  }
+  expect(reading()).toEqual(before)
 })

@@ -1,0 +1,250 @@
+/**
+ * @@@roster-cell - who sits in a room: its seats (role, type, listen mode), one fact of the table per room, read only
+ * while somebody looks at them (SPEC 1, 2.2). A group's are as new as the version its head channel announces, a topic's
+ * as the one its own channel does; a room nobody looks at is only known to have moved.
+ *
+ * - Somebody begins to look, or asks, and the seats are not current: read at once. Another channel being joined (the
+ *   conversation just opened) holds up nobody's seats.
+ * - A group shown in an open conversation: each open of its line says the version of its seats (`lined`), after a break
+ *   too; what is held is current while it is that version, the head channel standing again or not.
+ * - Any other group, while its own head channel is still being joined: seats held (on disk) are drawn and read once the
+ *   channels were answered; none held are read at once, and once more after the head stands (it may have moved between).
+ *   That second read goes once `roster_v` is in my_list.
+ * - Looked at, and a version came, or the group's channel stood again: read once, all rooms of that moment in one request.
+ */
+import { askPeople, peopleFromRows, type Identity } from '../account/displayIdentity'
+import type { RosterSeat as EventSeat } from './rosterSeats'
+import { headChannel } from '../chatChannelNames'
+import type { Channels } from '../connection/channels'
+import type { Clock } from '../connection/clock'
+import type { Link } from '../connection/link'
+import { rendererLogger } from '../log'
+import type { CellTable } from './cells'
+import { isListed } from './conversation'
+import { readRosters, type Roster, type RosterSeat } from './listAnswers'
+import { rosterKey } from './listEvents'
+
+/** One seat of a room that came, left, or changed role or listen mode; `memberId` null: the room moved and who is not known. */
+export type RosterChange = { chatId: string; memberId: string | null; left: boolean }
+
+const PREFIX = rosterKey('')
+/** chat.list_rosters answers at most this many rooms. */
+const BATCH = 200
+const log = rendererLogger('sync/rosters')
+
+/** The seats that differ between two whole reads of a room. */
+function seatsMoved(chatId: string, before: readonly RosterSeat[], after: readonly RosterSeat[]): RosterChange[] {
+  const held = new Map(before.map(seat => [seat.user_id, seat]))
+  const changes: RosterChange[] = []
+  for (const seat of after) {
+    const old = held.get(seat.user_id)
+    held.delete(seat.user_id)
+    if (!old || old.role !== seat.role || old.type !== seat.type || old.listen_mode !== seat.listen_mode) changes.push({ chatId, memberId: seat.user_id, left: false })
+  }
+  return [...changes, ...[...held.keys()].map(memberId => ({ chatId, memberId, left: true }))]
+}
+
+export type Rosters = ReturnType<typeof createRosters>
+
+export function createRosters(at: {
+  table: CellTable
+  connection: Pick<Channels, 'settled' | 'answering' | 'onAnswered'>
+  /** A line shows it: its opens say the version of its seats. */
+  lined: (id: string) => boolean
+  link: Pick<Link, 'onLook' | 'onReturn'>
+  clock: Clock
+  /** chat.list_rosters of these rooms. */
+  read: (ids: readonly string[]) => Promise<unknown>
+  /** Stored before the seats that name them are drawn. */
+  people: (rows: Identity[], sent: number) => Promise<void>
+  /** Named without their person (@@@unnamed). */
+  unnamed: (ids: readonly string[]) => void
+  /** Rooms looked at whose seats were read. */
+  changed: (ids: readonly string[]) => void
+  moved: (changes: readonly RosterChange[]) => void
+  /** To disk, or off it (null). */
+  store: (rooms: ReadonlyMap<string, Roster | null>) => void
+}) {
+  const { table, clock } = at
+  /** Who is looked at: by how many, and since when a room without a standing head channel is to have been read. */
+  const looked = new Map<string, { count: number; since: number; failed?: boolean; listeners?: Set<() => void> }>()
+  const reading = new Map<string, { run: Promise<void>; sent: number }>()
+  let stopped = false
+  let soon = false
+  /** Reads of a group's seats, until the channels were answered. */
+  const waiting: Array<() => void> = []
+
+  const get = (id: string): Roster | null | undefined => table.fact(rosterKey(id)) as Roster | null | undefined
+  const isGroup = (id: string): boolean => { const c = table.get(id); return !!c && isListed(c) && c.chat?.value.kind === 'group' }
+  /** Since when what is held must have been read: a group's since its head stood, unless a line says its version. */
+  const isCurrent = (id: string): boolean => table.factIsCurrent(rosterKey(id),
+    (isGroup(id) && !at.lined(id) ? table.stoodAt(headChannel(id)) : undefined) ?? looked.get(id)?.since ?? Infinity)
+  /** Held, of a group no line shows, whose head is still being joined: it waits for the answers, read before it would be read again after. */
+  const headComing = (id: string): boolean =>
+    isGroup(id) && !at.lined(id) && get(id) !== undefined && table.stoodAt(headChannel(id)) === undefined && at.connection.answering()
+
+  async function readBatch(ids: readonly string[], sent: number): Promise<void> {
+    const sentPeople = askPeople()
+    const { rooms, people, unnamed } = readRosters(await at.read(ids))
+    if (stopped) return
+    await at.people(people, sentPeople)
+    if (stopped) return
+    at.unnamed(unnamed)
+    const answered = new Map(rooms.map(room => [room.chat_id, room]))
+    const moved: RosterChange[] = [], store = new Map<string, Roster | null>()
+    for (const id of ids) {
+      const before = get(id), room = answered.get(id) ?? null
+      // `null`: the room was asked for and not answered, I have no seat in it.
+      table.write([{ kind: 'fact', key: rosterKey(id), value: room, ...(room ? { v: String(room.v) } : {}), sent }])
+      const now = get(id) ?? null
+      store.set(id, now)
+      if (before && now && now !== before) moved.push(...seatsMoved(id, before.seats, now.seats))
+    }
+    at.store(store)
+    const drawn = ids.filter(id => looked.has(id))
+    for (const id of drawn) looked.get(id)!.failed = false
+    if (drawn.length) at.changed(drawn)
+    if (moved.length) at.moved(moved)
+  }
+
+  /** Its failure is the caller's, and on the clock for who goes on looking. */
+  function readNow(ids: readonly string[]): Promise<void> {
+    const sent = table.send()
+    const run = readBatch(ids, sent).then(() => {
+      for (const id of ids) {
+        // As of an older version than was announced: the server said it before this answer could see it.
+        if (looked.has(id) && !isCurrent(id)) clock.failed(rosterKey(id), later)
+        else clock.done(rosterKey(id))
+      }
+    }, (error: unknown) => {
+      if (!stopped) {
+        log.error({ error: String(error), rooms: ids.length }, 'rosters could not be read')
+        // Only a missing answer needs a failure state. Do not publish a successful cell read: that refreshes replicas.
+        const notify = new Set<() => void>()
+        for (const id of ids) {
+          const look = looked.get(id)
+          if (!look) continue
+          clock.failed(rosterKey(id), later)
+          if (get(id) !== undefined || look.failed) continue
+          look.failed = true
+          look.listeners?.forEach(listener => notify.add(listener))
+        }
+        for (const listener of notify) listener()
+      }
+      throw error
+    }).finally(() => { for (const id of ids) if (reading.get(id)?.run === run) reading.delete(id) })
+    for (const id of ids) reading.set(id, { run, sent })
+    return run
+  }
+
+  function pay(): void {
+    if (stopped) return
+    const ids = [...looked.keys()].filter(id => !isCurrent(id) && !reading.has(id) && !clock.waiting(rosterKey(id))
+      // Channels stand one by one: once all were answered, or the connection ended, it is one request.
+      && !headComing(id))
+    for (let i = 0; i < ids.length; i += BATCH) void readNow(ids.slice(i, i + BATCH)).catch(() => undefined)
+  }
+  function later(): void {
+    if (soon || stopped) return
+    soon = true
+    setTimeout(() => { soon = false; pay() }, 0)
+  }
+  /** What nothing announced while it could not be told is in doubt: `which` of the rooms looked at. */
+  function doubt(which: (id: string) => boolean): void {
+    for (const [id, look] of looked) if (which(id)) look.since = table.send()
+    later()
+  }
+
+  const stops = [
+    table.subscribe((keys) => {
+      const unseen: RosterChange[] = []
+      for (const key of keys) {
+        if (!key.startsWith(PREFIX)) continue
+        const chatId = key.slice(PREFIX.length)
+        if (!looked.has(chatId) && !table.factIsCurrent(key, 0) && !reading.has(chatId)) unseen.push({ chatId, memberId: null, left: false })
+      }
+      if (unseen.length) at.moved(unseen)
+      if (looked.size) later()
+    }),
+    at.connection.onAnswered(() => { for (const go of waiting.splice(0)) go(); later() }),
+    // A group's waits for its channel to stand again, and is read once. A topic's has no channel that always listens.
+    at.link.onLook(() => doubt(id => !isGroup(id))),
+    at.link.onReturn(() => { if (!at.connection.settled()) doubt(isGroup) }),
+  ]
+
+  return {
+    /**
+     * @@@roster-delta - a roster event's seats on what is held, when they follow it (its version is the one before): the
+     * seats move with no read, people who came are stored from the event, and it says what moved. False: not applied.
+     */
+    seated(id: string, v: number, seats: readonly EventSeat[]): boolean {
+      const held = get(id)
+      if (!held || held.v !== v - 1) return false
+      const was = new Map(held.seats.map(seat => [seat.user_id, seat]))
+      const now = new Map(seats.map(seat => [seat.user_id, seat]))
+      const sits = (seat: EventSeat): RosterSeat => {
+        const joined_at = seat.joined_at ?? was.get(seat.user_id)?.joined_at
+        return { user_id: seat.user_id, role: seat.role as RosterSeat['role'], type: seat.type, listen_mode: seat.listen_mode, ...(joined_at ? { joined_at } : {}) }
+      }
+      // Who came, or sat down again in one commit (a new joined_at), stands where a whole read puts them: (joined_at, user_id).
+      const placed = (seat: EventSeat) => !seat.left && (!was.has(seat.user_id) || (!!seat.joined_at && seat.joined_at !== was.get(seat.user_id)!.joined_at))
+      const next = held.seats.flatMap(seat => { const moved = now.get(seat.user_id); return !moved ? [seat] : moved.left || placed(moved) ? [] : [sits(moved)] })
+      const after = (a: RosterSeat, b: RosterSeat) => !!a.joined_at && !!b.joined_at && (a.joined_at > b.joined_at || (a.joined_at === b.joined_at && a.user_id > b.user_id))
+      for (const seat of seats) {
+        if (!placed(seat)) continue
+        const place = sits(seat), at = next.findIndex(other => after(other, place))
+        next.splice(at < 0 ? next.length : at, 0, place)
+      }
+      const people = seats.flatMap(seat => seat.person ? peopleFromRows([{ ...seat.person, id: seat.user_id, type: seat.type }]) : [])
+      const sent = table.send()
+      if (people.length) void at.people(people, sent)
+      const room = { ...held, v, seats: next }
+      table.write([{ kind: 'fact', key: rosterKey(id), value: room, v: String(v), sent }])
+      at.store(new Map([[id, room]]))
+      if (looked.has(id)) at.changed([id])
+      at.moved(seats.map(seat => ({ chatId: id, memberId: seat.user_id, left: seat.left })))
+      return true
+    },
+    /**
+     * The newest roster version this account has of the room: held (read, or applied from events) or announced since.
+     * Every open of its conversation must answer at least this (@@@roster-delta); it moves with the window closed too.
+     */
+    version: (id: string): number => Math.max(get(id)?.v ?? -1, Number(table.owedVersion(rosterKey(id)) ?? -1)),
+    /** Who sits in it as held, old or not; `null`: I have no seat in it; undefined: never read. */
+    get,
+    failed: (id: string) => looked.get(id)?.failed === true,
+    /** These rooms' seats are drawn from now on, until the answer is called. */
+    look(ids: readonly string[], onFailure?: () => void): () => void {
+      const mine = [...new Set(ids)]
+      for (const id of mine) {
+        if (!looked.has(id)) looked.set(id, { count: 0, since: reading.get(id)?.sent ?? table.send() })
+        const look = looked.get(id)!
+        look.count += 1
+        if (onFailure) (look.listeners ??= new Set()).add(onFailure)
+      }
+      later()
+      return () => {
+        for (const id of mine) {
+          const look = looked.get(id)!
+          if (onFailure) look.listeners?.delete(onFailure)
+          look.count -= 1
+          if (look.count > 0) continue
+          looked.delete(id)
+          clock.done(rosterKey(id))
+        }
+      }
+    },
+    /** Its seats, current: held, or read now; a failure is the caller's to hear. */
+    async read(id: string): Promise<Roster | null> {
+      if (!isCurrent(id) && headComing(id)) await new Promise<void>(resolve => { waiting.push(resolve) })
+      if (!isCurrent(id)) await (reading.get(id)?.run ?? readNow([id]))
+      return get(id) ?? null
+    },
+    stop(): void {
+      stopped = true
+      for (const stop of stops) stop()
+      for (const id of looked.keys()) clock.done(rosterKey(id))
+      for (const go of waiting.splice(0)) go()
+    },
+  }
+}

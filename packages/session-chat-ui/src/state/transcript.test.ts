@@ -140,3 +140,24 @@ describe('reset', () => {
     expect(tx.findItemById('a')).toBeUndefined();
   });
 });
+
+// A stored turn of the older record format (`files` beside the words) comes in as a turn written today.
+describe('stored turns with files beside the words', () => {
+  const file = { itemId: '83f78a54-dd2e-464e-a3f2-63830653f64c', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 };
+  const linked = `read it\n\n[brief.txt](gugu-file://${file.itemId})`;
+
+  it('reads with the files linked after the words, the same turn on every read; turns of today keep their identity', () => {
+    const tx = createTranscript();
+    const stored = turn('t1', 0, { ...msg('m1', 0, 'read it'), files: [file] } as ChatMessage);
+    const today = turn('t2', 1, msg('m2', 0, linked));
+    tx.history.seed([stored, today]);
+    const [upgraded, kept] = tx.history.get();
+    expect(upgraded!.items[0]).toEqual(msg('m1', 0, linked));
+    expect(kept).toBe(today);
+    tx.history.seed([stored, today]);
+    expect(tx.history.get()[0]).toBe(upgraded);
+    const plain = [today];
+    tx.history.seed(plain);
+    expect(tx.history.get()).toBe(plain);
+  });
+});

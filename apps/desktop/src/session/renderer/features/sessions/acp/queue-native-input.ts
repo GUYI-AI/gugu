@@ -1,24 +1,31 @@
-import { enqueueSessionInput, sessionInputOutboxAvailable } from '@/lib/sessionInputOutboxBridge'
+import { enqueueSessionInput, sessionInputOutboxAvailable } from '@/lib/outbox/kinds/sessionInput'
 import { machineRegistry } from '@renderer/lib/machine-routing'
 import { machineLinkState } from '@renderer/lib/machine-clients'
-import { toast } from '@renderer/lib/hooks/use-toast'
-import { translateSessionMessage } from '@renderer/localization/locale-store'
+import type { TurnAnnotation } from '@gugu/session-core/acp/client'
+import { CONTEXT_COMMAND } from '@gugu/session-core/acp/commands'
 import type { AcpChatStore, AcpPromptAttachment } from './acp-chat-store'
-import { rendererLogger } from '@/lib/log'
+import { sessionInputBaseline } from '@/lib/pendingSessionInput'
 
 export function canQueueNativeInput(store: AcpChatStore): boolean {
   const machine = machineRegistry.machineOf(store.runtimeSessionId)
   return machine !== null && machineLinkState(machine) !== 'open'
 }
 
-/** Native admission remains on the host; the sender keeps the input until its acknowledgement. */
-export async function queueNativeInput(store: AcpChatStore, text: string, attachments: readonly AcpPromptAttachment[]): Promise<boolean> {
-  if (!sessionInputOutboxAvailable()) return false
-  await enqueueSessionInput({ deviceId: machineRegistry.machineOf(store.runtimeSessionId), sessionId: store.runtimeSessionId, text, ...(attachments.length ? { attachments: attachments.map(attachment => attachment.ref) } : {}) }).catch(error => {
-    store.setDraftText([text, store.draftText].filter(Boolean).join('\n'))
-    rendererLogger('session/input-outbox').warn({ sessionId: store.runtimeSessionId, error: String(error) }, 'Native input could not be retained; draft restored')
-    toast({ title: translateSessionMessage('acpFailure.sendMessage'), description: translateSessionMessage('composer.inputKeptInDraft'), variant: 'destructive' })
-    throw error
-  })
-  return true
+/**
+ * The one send path of a task page (custody chain): the sender's outbox holds the input until the host's
+ * session_pending accepts it, then the host row is its only owner and the host sends it: now when the agent is idle;
+ * while it works, inserted (`insert`: into the running turn, or that turn stops first; the host decides) or else from
+ * the queue above the composer when it next is idle. A side chat sends to its fork entry by its own id.
+ * A failure throws; the store's `submitPrompt` says it and its caller keeps the words.
+ */
+export async function sendThroughCustody(store: AcpChatStore, text: string, attachments: readonly AcpPromptAttachment[], annotations: readonly TurnAnnotation[] = [], insert = false, onAccepted?: () => void): Promise<void> {
+  if (!sessionInputOutboxAvailable()) throw new Error('Task input needs a signed-in account')
+  const transcript = store.chatState.transcript.state
+  const turns = [...transcript.committedTurns, ...(transcript.activeTurnSnapshot ? [transcript.activeTurnSnapshot] : [])]
+  // Where its copy is drawn until the host holds it: in the queue if it waits for the agent, else in the conversation.
+  const working = store.affordances.isWorking
+  await enqueueSessionInput({ deviceId: machineRegistry.machineOf(store.runtimeSessionId), sessionId: store.runtimeSessionId, text,
+    queued: working && (!insert || CONTEXT_COMMAND.test(text)), ...(working && insert ? { steerIfBusy: true as const } : {}), ...sessionInputBaseline(turns),
+    ...(attachments.length ? { attachments: attachments.map(attachment => attachment.ref) } : {}),
+    ...(annotations.length ? { annotations: [...annotations] } : {}) }, onAccepted)
 }

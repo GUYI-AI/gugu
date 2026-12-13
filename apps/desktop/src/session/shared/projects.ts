@@ -1,8 +1,11 @@
 import type { Result } from '@gugu/session-shared';
+import type { CanonicalPath } from '@gugu/session-shared/canonical-path';
 
 export type ProjectPathStatus = {
   isDirectory: boolean;
   isGitRepo: boolean;
+  /** Something that is not a folder (a file) is already at the path: no folder can be made there. Absent = nothing, or a folder. */
+  isFile?: true;
   error?: { type: 'inspect-failed'; path: string; message: string };
 };
 
@@ -10,7 +13,8 @@ export type LocalProject = {
   type: 'local';
   id: string;
   name: string;
-  path: string;
+  /** Its folder in its one spelling on its machine (`@@@canonical-path`). */
+  path: CanonicalPath;
   // gugu #2358: null = 项目目录不是 git 仓库(远程非 git 放行,product spec)。git 项目
   // (含 unborn 仓)永远有非空 baseRef,所以 null 唯一标识非 git —— 不必加数据库列。
   baseRef: string | null;
@@ -18,6 +22,7 @@ export type LocalProject = {
   repositoryWorkspaceId: string | null;
   /** Directory membership only; the original workspace and sessions remain available. */
   rootFolderDetached?: boolean;
+  archivedAt?: string;
   /**
    * #609 'workspace' = a directory the app keeps for itself (task-home, the assistant's directories, App directories, a
    * session started in ~): never listed as a project, its sessions are Tasks. Absent = a project the person created or
@@ -29,6 +34,14 @@ export type LocalProject = {
 };
 
 export type Project = LocalProject;
+
+/** A confirmed missing local folder, retaining its project identity. */
+export type UnavailableProject = Pick<LocalProject, 'id' | 'name' | 'path'>;
+
+export type ProjectRecoveryError = {
+  type: 'not-found' | 'invalid-directory' | 'inspect-failed' | 'path-conflict' | 'close-failed';
+  message: string;
+};
 
 /** The project row that owns a path in the database's global path index. */
 export type ProjectPathConflict = {
@@ -72,6 +85,8 @@ export type InspectProjectPathParams = InspectLocalProjectPathParams;
 
 export type ProjectPathInspection = ProjectPathStatus & {
   existingProject?: Project;
+  /** Filesystem spelling on the host, shared by the project registry and its workspace rows. */
+  existingFolderPath?: string;
   /** A provider-scoped lookup missed this row, but the global path index will reject insertion. */
   pathConflict?: ProjectPathConflict;
 };

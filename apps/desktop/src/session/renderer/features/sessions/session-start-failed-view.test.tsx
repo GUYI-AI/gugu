@@ -7,12 +7,17 @@ import { MessageProvider } from '@gugu/session-ui/react/components';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 
 // #7092 免费号首启一条会员模型的任务,签票被拒。owner:「模型不能用，不能说任务不能启动吧」「只是个模型不能用」。
+const stop = vi.fn();
+vi.mock('./stores/session-life-views', () => ({ stopSessionLife: (id: string) => stop(id) }));
 const invoke = vi.fn();
 const openMembershipPage = vi.fn();
-vi.mock('@renderer/lib/ipc', () => ({ invokeOnMachine: (...args: unknown[]) => invoke(...args) }));
+vi.mock('@renderer/lib/ipc', () => ({
+  invokeOnMachine: (...args: unknown[]) => invoke(...args),
+  rpcOn: () => ({ agents: { modelCatalog: async () => ({ state: { kind: 'unknown' }, refreshing: false, gugu: { offered: true } }) } }),
+}));
 vi.mock('@renderer/lib/machine-routing', () => ({ machineRegistry: { machineOf: () => null } }));
 vi.mock('@renderer/features/library/library-host', () => ({ useLibraryHost: () => ({ remote: null }) }));
-vi.mock('@renderer/lib/stores/use-agents', () => ({ useAgents: () => ({ data: [] }) }));
+vi.mock('@renderer/lib/stores/use-agents', () => ({ useAgents: () => ({ state: 'value', value: [], stale: false, error: null }) }));
 vi.mock('@renderer/features/settings/agents-page/AgentDetailModal', () => ({ AgentDetailModal: () => null }));
 vi.mock('@renderer/features/sessions/session-config/use-composer-model-options', () => ({
   openMembershipPage: () => openMembershipPage(),
@@ -20,14 +25,18 @@ vi.mock('@renderer/features/sessions/session-config/use-composer-model-options',
 
 import { SessionStartFailedView } from './session-start-failed-view';
 import type { SessionStartupFailure } from './stores/session-startup-failures';
+import { notifyManager } from '@tanstack/react-query';
+import { queryClient } from '@/lib/replica';
+import { seedPlatformCatalog } from '@renderer/tests/platform-catalog-fixture';
+// Deliver query results in the same task they resolve in, so a test's flush sees them.
+notifyManager.setScheduler((callback) => callback());
 
-const CATALOG = {
-  models: [
-    { id: 'glm-5.3-flash', displayName: 'GLM-5.3 Flash', protocol: 'anthropic-messages' },
-    { id: 'glm-5.3', displayName: 'GLM-5.3', protocol: 'anthropic-messages', requiresMembership: true },
-  ],
-  sessionSelection: { modelId: 'glm-5.3' },
-};
+// The account's catalog (what the composer's Gugu group derives from) and the session's own decision (the host's).
+const ROWS = [
+  { id: 'glm-5.3-flash', displayName: 'GLM-5.3 Flash', protocol: 'openai-responses' as const },
+  { id: 'glm-5.3', displayName: 'GLM-5.3', protocol: 'openai-responses' as const, requiresMembership: true },
+];
+const CATALOG = { models: [], sessionSelection: { modelId: 'glm-5.3' } };
 
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
@@ -44,6 +53,8 @@ async function render(node: React.ReactNode) {
     );
     await Promise.resolve();
     await Promise.resolve();
+    // The shared catalog query notifies on the next macrotask.
+    await new Promise((resolve) => setTimeout(resolve, 0));
   });
 }
 
@@ -54,6 +65,8 @@ function button(testId: string): HTMLButtonElement {
 }
 
 beforeEach(() => {
+  queryClient.clear();
+  seedPlatformCatalog({ rows: ROWS, providers: ['codex'] });
   invoke.mockReset().mockResolvedValue(CATALOG);
   openMembershipPage.mockReset();
 });
@@ -83,8 +96,8 @@ describe('SessionStartFailedView — the model needs a membership', () => {
 
     const text = container!.textContent ?? '';
     // 要会员的是咕咕提供的那一个:名字照模型按钮的叫法带「咕咕」,❌ 裸名(用户自己的同名模型不用会员)。
-    expect(text).toContain('Gugu GLM-5.3 needs a membership');
-    expect(text).not.toContain('没能启动');
+    expect(text).toContain('Gugu GLM-5.3 requires a membership');
+    expect(text).not.toContain('无法启动');
     expect(text).not.toMatch(/could not start/i);
     expect(text).not.toContain('ModelAccessHttpError');
     expect(text).not.toContain('gugu-models');
@@ -106,12 +119,12 @@ describe('SessionStartFailedView — the model needs a membership', () => {
     await render(<SessionStartFailedView failure={failure} onRetry={() => {}} providerId="codex" />);
 
     const detail = container!.querySelector('[data-testid="session-start-failure-detail"]')?.textContent ?? '';
-    expect(detail).toBe('This Gugu model needs a membership. Switch models, or get a membership, then resend.');
-    expect(detail).not.toContain('没能启动');
+    expect(detail).toBe('This Gugu model requires a membership. Switch models or get a membership, then resend.');
+    expect(detail).not.toContain('无法启动');
   });
 
-  // #7103 咕咕这一侧没说清原因的内部故障:一句「咕咕这边出错了」+ 重试,原文只进日志。
-  it('says "something went wrong on Gugu\'s side" for a Gugu-side failure without a spoken reason', async () => {
+  // #7103 咕咕这一侧没说清原因的内部故障:一句「咕咕服务出错」+ 重试,原文只进日志。
+  it('says "the Gugu service returned an error" for a Gugu-side failure without a spoken reason', async () => {
     const onRetry = vi.fn();
     await render(
       <SessionStartFailedView
@@ -123,19 +136,21 @@ describe('SessionStartFailedView — the model needs a membership', () => {
     );
     expect(container!.querySelector('[data-reason="service-unavailable"]')).not.toBeNull();
     const detail = container!.querySelector('[data-testid="session-start-failure-detail"]')?.textContent ?? '';
-    expect(detail).toBe("Something went wrong on Gugu's side.");
+    expect(detail).toBe('The Gugu service returned an error.');
     expect(container!.textContent).not.toContain('gugu-models');
     expect(container!.querySelector('[data-testid="session-start-switch-model"]')).toBeNull();
     act(() => button('session-start-retry').click());
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
-  // #4657 咕咕以外(harness 起不来)不带原因码:递它的原话一行,去掉路径,+ 重试。
-  it("passes on the harness's own words in one line, without local paths", async () => {
+  // #4657 咕咕以外(harness 起不来)不带原因码:递它的原话 + 重试。owner 12-02 msg:d7980b6d、msg:54458bdc:原话照原样,
+  // 路径、会话 id 都不替换。
+  it("passes on the harness's own words as they were raised, paths included", async () => {
     const onRetry = vi.fn();
+    const message = 'spawn codex ENOENT at /Users/someone/.local/bin/codex\n    at ChildProcess._handle';
     await render(
       <SessionStartFailedView
-        failure={{ ...failure, message: 'spawn codex ENOENT at /Users/someone/.local/bin/codex\n    at ChildProcess._handle' }}
+        failure={{ ...failure, message }}
         onRetry={onRetry}
         providerId="codex"
         onSwitchModel={() => {}}
@@ -143,12 +158,24 @@ describe('SessionStartFailedView — the model needs a membership', () => {
     );
     expect(container!.querySelector('[data-reason="harness"]')).not.toBeNull();
     const detail = container!.querySelector('[data-testid="session-start-failure-detail"]')?.textContent ?? '';
-    expect(detail).toBe('spawn codex ENOENT at [path]');
-    expect(container!.textContent).not.toContain('/Users/someone');
-    expect(container!.textContent).not.toContain('ChildProcess');
+    expect(detail).toBe(message);
     expect(container!.querySelector('[data-testid="session-start-switch-model"]')).toBeNull();
     act(() => button('session-start-retry').click());
     expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the session id the error names", async () => {
+    const message = 'session 0b8830f3-d2a0-478d-8b51-0c8e96f2a98c workspace is not ready';
+    await render(
+      <SessionStartFailedView
+        failure={{ ...failure, message }}
+        onRetry={() => {}}
+        providerId="codex"
+        onSwitchModel={() => {}}
+      />
+    );
+    const detail = container!.querySelector('[data-testid="session-start-failure-detail"]')?.textContent ?? '';
+    expect(detail).toBe(message);
   });
 });
 
@@ -193,4 +220,38 @@ describe('SessionStartFailedView — the model is no longer sold (#7103)', () =>
     act(() => button('session-start-switch-model').click());
     expect(onSwitchModel).toHaveBeenCalledTimes(1);
   });
+});
+
+describe('SessionStartFailedView — the harness version is below the floor', () => {
+  it('asks for an upgrade', async () => {
+    await render(
+      <SessionStartFailedView
+        failure={{
+          sessionId: 'session-1', message: 'opencode tui requires harness runtime 1.18.23 or newer; found 1.17.0.', retrying: false,
+          runtimeUpgrade: { providerId: 'opencode', installedVersion: '1.17.0', supportedFloor: '1.18.23', executable: '/u/bin/opencode' },
+        }}
+        onRetry={() => {}}
+        providerId="opencode"
+      />
+    );
+    expect(container!.querySelector('[data-testid="session-runtime-upgrade-open-installer"]')).not.toBeNull();
+    expect(container!.querySelector('[data-testid="session-start-failure-detail"]')?.textContent).toContain('1.18.23');
+  });
+});
+
+it('stops the previous terminal only on request, then waits for a separate retry', async () => {
+  const retry = vi.fn();
+  const failure = { sessionId: 'terminal-1', message: 'Error: gugu-models:previous-terminal', retrying: false, runtimeUpgrade: null };
+  await render(<SessionStartFailedView failure={failure} onRetry={retry} />);
+  expect(stop).not.toHaveBeenCalled();
+  expect(container!.textContent).toContain('previous terminal');
+  stop.mockRejectedValueOnce(new Error('host offline')).mockResolvedValueOnce(undefined);
+  await act(async () => button('session-start-stop').click());
+  expect(container!.textContent).toContain('Could not stop');
+  await act(async () => button('session-start-stop').click());
+  expect(stop.mock.calls).toEqual([['terminal-1'], ['terminal-1']]);
+  expect(container!.querySelector('[data-testid="session-start-stop"]')).toBeNull();
+  expect(retry).not.toHaveBeenCalled();
+  act(() => button('session-start-retry').click());
+  expect(retry).toHaveBeenCalledTimes(1);
 });

@@ -1,0 +1,26 @@
+[
+  [
+    "packages/session-core/src/session-record/sources/claude-jsonl.ts:readFromStart:87b30b7359b8972763d0b0ab836319d91a0791487f61eff53f52aed9592788a8",
+    1
+  ],
+  [
+    "packages/session-core/src/session-record/sources/jsonl-tail-source.ts:readSnapshot:42f79282b0c8e63e9c0babb03236884e49f56e74297378c4f1af14bf35b930b9",
+    1
+  ],
+  [
+    "packages/session-core/src/session-record/sources/jsonl-tail-source.ts:readFromStart:42f79282b0c8e63e9c0babb03236884e49f56e74297378c4f1af14bf35b930b9",
+    1
+  ],
+  [
+    "packages/session-core/src/session-record/sources/tail-reader.ts:readFromStart:bbfc927fa1827fc51a65143a34424062029d082ff4aeb44adb934f37c1ba67f0",
+    1
+  ],
+  [
+    "packages/session-core/src/session-record/sources/tail-reader.ts:createReadStream:bbfc927fa1827fc51a65143a34424062029d082ff4aeb44adb934f37c1ba67f0",
+    1
+  ],
+  [
+    "packages/session-core/src/session-record/sources/tail-reader.ts:read-loop-to-eof:12bd3a4059030766c9f35fd8f9a70e136f9cb3e0b70b9cfef7ce4233abb30505",
+    1
+  ]
+]

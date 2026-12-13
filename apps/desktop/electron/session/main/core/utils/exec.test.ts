@@ -1,125 +1,67 @@
 import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import {
-  getGitExecutable,
-  GIT_EXECUTABLE,
-  parseRegExportString,
-  resolveGitBin,
-  setGitExecutableOverride,
-} from './exec';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resolveGitBin } from './exec';
 
-const originalPlatform = process.platform;
-let tempDir: string;
+const mocks = vi.hoisted(() => ({ execFileSync: vi.fn() }));
+vi.mock('@gugu/core/local/childProcess', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@gugu/core/local/childProcess')>(),
+  execFileSync: mocks.execFileSync,
+}));
 
-beforeEach(() => {
-  setGitExecutableOverride(null);
-  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'emdash-git-bin-'));
-});
 
-afterEach(() => {
-  setGitExecutableOverride(null);
-  Object.defineProperty(process, 'platform', { value: originalPlatform });
-  fs.rmSync(tempDir, { recursive: true, force: true });
-});
+// gugu-dev#1963: without the developer tools, macOS's /usr/bin/git is an xcrun stub that fails and opens the system
+// install prompt. Resolving Git never runs it; it stands for the developer directory's git.
+describe('resolveGitBin on macOS', () => {
+  const stub = '/usr/bin/git';
+  const brew = '/opt/homebrew/bin/git';
+  const clt = '/Library/Developer/CommandLineTools';
+  let present: Set<string>;
 
-function setPlatform(platform: NodeJS.Platform): void {
-  Object.defineProperty(process, 'platform', { value: platform });
-}
+  beforeEach(() => {
+    present = new Set();
+    vi.spyOn(fs, 'existsSync').mockImplementation((file) => present.has(String(file)));
+    mocks.execFileSync.mockReset();
+  });
+  afterEach(() => vi.restoreAllMocks());
 
-function executableGit(directory: string, filename = 'git'): string {
-  fs.mkdirSync(directory, { recursive: true });
-  const gitPath = path.join(directory, filename);
-  fs.writeFileSync(gitPath, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
-  return gitPath;
-}
+  const resolve = () => resolveGitBin({ PATH: '' }, () => null, undefined, 'darwin');
+  const xcodeSelect = (dir: string | null) => mocks.execFileSync.mockImplementation((file: string, args: string[]) => {
+    if (file !== 'xcode-select' || args[0] !== '-p') throw new Error(`unexpected ${file}`);
+    if (!dir) throw new Error('xcode-select: error: unable to get active developer directory');
+    return `${dir}\n`;
+  });
+  const ran = () => mocks.execFileSync.mock.calls.map(([file]) => file);
 
-describe('parseRegExportString', () => {
-  // What `reg export HKCU\SOFTWARE\GitForWindows` writes, decoded from its UTF-16LE file.
-  const exported =
-    '\uFEFFWindows Registry Editor Version 5.00\r\n\r\n' +
-    '[HKEY_CURRENT_USER\\SOFTWARE\\GitForWindows]\r\n' +
-    '"CurrentVersion"="2.47.1"\r\n' +
-    '"InstallPath"="C:\\\\Users\\\\张三\\\\AppData\\\\Local\\\\Programs\\\\Git"\r\n' +
-    '"LibexecPath"="C:\\\\Users\\\\张三\\\\AppData\\\\Local\\\\Programs\\\\Git\\\\mingw64\\\\libexec\\\\git-core"\r\n';
-
-  it('reads a non-ASCII path back exactly, undoing the export escaping', () => {
-    expect(parseRegExportString(exported, 'InstallPath')).toBe(
-      'C:\\Users\\张三\\AppData\\Local\\Programs\\Git'
-    );
+  it('no developer directory: the missing developer git, so a spawn fails as Git not installed', () => {
+    present = new Set([stub]);
+    xcodeSelect(null);
+    expect(resolve()).toBe(`${clt}/usr/bin/git`);
+    expect(ran()).toEqual(['xcode-select']);
   });
 
-  it('matches the whole value name, not a prefix of another one', () => {
-    expect(parseRegExportString(exported, 'Install')).toBeNull();
-    expect(parseRegExportString(exported, 'MissingValue')).toBeNull();
-  });
-});
-
-describe('resolveGitBin', () => {
-  it('prefers explicit GIT_PATH over PATH git', () => {
-    const pathGit = executableGit(path.join(tempDir, 'path-bin'));
-    const explicitGit = executableGit(path.join(tempDir, 'explicit-bin'));
-
-    expect(resolveGitBin({ GIT_PATH: explicitGit, PATH: path.dirname(pathGit) })).toBe(explicitGit);
+  it('a selected developer directory that no longer holds git is no git either', () => {
+    present = new Set([stub]);
+    xcodeSelect(clt);
+    expect(resolve()).toBe(`${clt}/usr/bin/git`);
+    expect(ran()).not.toContain(stub);
   });
 
-  it('prefers PATH git before hardcoded fallbacks', () => {
-    const pathGit = executableGit(path.join(tempDir, 'path-bin'));
-
-    expect(resolveGitBin({ PATH: path.dirname(pathGit) })).toBe(pathGit);
+  it('with the developer tools installed, the stub is git', () => {
+    present = new Set([stub, `${clt}/usr/bin/git`]);
+    xcodeSelect(clt);
+    expect(resolve()).toBe(stub);
   });
 
-  it('skips invalid explicit GIT_PATH and falls back to PATH git', () => {
-    const pathGit = executableGit(path.join(tempDir, 'path-bin'));
-
-    expect(resolveGitBin({ GIT_PATH: '/does/not/exist', PATH: path.dirname(pathGit) })).toBe(
-      pathGit
-    );
+  it('a real git elsewhere is used as before, without asking xcode-select', () => {
+    present = new Set([brew, stub]);
+    xcodeSelect(null);
+    expect(resolve()).toBe(brew);
+    expect(ran()).toEqual([]);
   });
 
-  it('finds PATHEXT executables on Windows PATH', () => {
-    setPlatform('win32');
-    const pathGit = executableGit(path.join(tempDir, 'path-bin'), 'git.exe');
-
-    expect(resolveGitBin({ PATH: path.dirname(pathGit), PATHEXT: '.exe' })).toBe(pathGit);
-  });
-
-  it('finds a standard Git for Windows install when Electron PATH omits it', () => {
-    setPlatform('win32');
-    const programFiles = path.join(tempDir, 'Program Files');
-    const installedGit = executableGit(path.join(programFiles, 'Git', 'cmd'), 'git.exe');
-
-    expect(resolveGitBin({ PATH: '', ProgramFiles: programFiles })).toBe(installedGit);
-  });
-
-  it('finds a registered custom Git for Windows install when Electron PATH omits it', () => {
-    setPlatform('win32');
-    const installRoot = path.join(tempDir, 'D-drive', 'Git');
-    const installedGit = executableGit(path.join(installRoot, 'cmd'), 'git.exe');
-
-    expect(resolveGitBin({ PATH: '' }, () => installRoot)).toBe(installedGit);
-  });
-
-  it('uses the local host dependency override when present', () => {
-    setGitExecutableOverride('/opt/homebrew/bin/git');
-
-    expect(getGitExecutable()).toBe('/opt/homebrew/bin/git');
-
-    setGitExecutableOverride(null);
-    expect(getGitExecutable()).toBe(GIT_EXECUTABLE);
-  });
-
-  it('keeps remote host dependency overrides scoped by connection', () => {
-    setGitExecutableOverride('/remote-a/bin/git', 'ssh-a');
-    setGitExecutableOverride('/remote-b/bin/git', 'ssh-b');
-
-    expect(getGitExecutable('ssh-a')).toBe('/remote-a/bin/git');
-    expect(getGitExecutable('ssh-b')).toBe('/remote-b/bin/git');
-    expect(getGitExecutable('ssh-c')).toBe('git');
-
-    setGitExecutableOverride(null, 'ssh-a');
-    setGitExecutableOverride(null, 'ssh-b');
-    expect(getGitExecutable('ssh-a')).toBe('git');
+  it('the same path off macOS is a real git', () => {
+    present = new Set([stub]);
+    expect(resolveGitBin({ PATH: '' }, () => null, undefined, 'linux')).toBe(stub);
+    expect(ran()).toEqual([]);
   });
 });

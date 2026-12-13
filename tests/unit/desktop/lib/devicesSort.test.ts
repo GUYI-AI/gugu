@@ -1,60 +1,50 @@
-import { describe, expect, it } from 'vitest'
-import { sortDevices, deviceDaysOffline, isDeviceSelectable } from '@/lib/devicesSort'
-import type { Device } from '@gugu/core/shared/types/chat'
-// #1749 设备列表排序/派生（面板 + selector 共享单一事实源）。
-function dev(over: Partial<Device>): Device {
-  return {
-    device_id: over.device_id ?? 'd',
-    label: over.label ?? 'Dev',
-    hostname: 'h.local',
-    platform: 'mac',
-    status: over.is_online ? 'online' : 'offline',
-    last_seen_at: over.last_seen_at ?? '2026-07-02T00:00:00.000Z',
-    is_online: over.is_online ?? false,
-    is_current_device: over.is_current_device ?? false,
-    capabilities: { terminals: [], runtimes: [], host_runtime_capability: 0 },
-    ...over,
+import { expect, it } from 'vitest'
+import { partitionPhones, sortDevices } from '@/lib/devicesSort'
+import { device } from '../../../support/testHarness'
+
+const labels = (list: readonly { label: string }[]) => list.map(d => d.label)
+
+// Updating keeps the heartbeat (online); restarting after an update and plain offline both drop it; an asleep cloud computer is offline but takes work.
+it('keeps every device in place while its state moves between online, updating, restarting, offline and asleep; this machine stays first', () => {
+  const fleet = (studio: Parameters<typeof device>[2]) => [
+    device('w', [], { label: 'Studio', ...studio }),
+    device('t', [], { label: 'Tower' }),
+    device('g', [], { label: 'Laptop', is_online: false, status: 'offline' }),
+    device('m', [], { label: 'Here', is_current_device: true, is_online: false, status: 'offline' }),
+    device('a', [], { label: 'Atlas' }),
+  ]
+  const expected = ['Here', 'Atlas', 'Laptop', 'Studio', 'Tower']
+  for (const state of [
+    { is_online: true, status: 'online' as const },
+    { is_online: false, status: 'offline' as const, last_seen_at: '2026-12-05T04:00:00.000Z' },
+    { is_online: false, status: 'offline' as const, last_seen_at: '2026-01-01T00:00:00.000Z' },
+    { is_online: false, status: 'offline' as const, cloud_computer: 'asleep' as const },
+  ]) {
+    expect(labels(sortDevices(fleet(state), 'en'))).toEqual(expected)
   }
-}
-describe('sortDevices', () => {
-  it('orders current → other online → offline, then by label within group', () => {
-    const out = sortDevices([
-      dev({ device_id: 'off-b', label: 'Zeta', is_online: false }),
-      dev({ device_id: 'on-b', label: 'Bravo', is_online: true }),
-      dev({ device_id: 'me', label: 'My Mac', is_online: true, is_current_device: true }),
-      dev({ device_id: 'on-a', label: 'Alpha', is_online: true }),
-      dev({ device_id: 'off-a', label: 'Apex', is_online: false }),
-    ])
-    expect(out.map((d) => d.device_id)).toEqual(['me', 'on-a', 'on-b', 'off-a', 'off-b'])
-  })
-  it('current device ranks first even when offline (defensive)', () => {
-    const out = sortDevices([
-      dev({ device_id: 'on', is_online: true }),
-      dev({ device_id: 'me', is_online: false, is_current_device: true }),
-    ])
-    expect(out[0].device_id).toBe('me')
-  })
-  it('does not mutate the input array', () => {
-    const input = [dev({ device_id: 'a' }), dev({ device_id: 'b' })]
-    const snapshot = input.map((d) => d.device_id)
-    sortDevices(input)
-    expect(input.map((d) => d.device_id)).toEqual(snapshot)
-  })
 })
-describe('deviceDaysOffline', () => {
-  const now = Date.parse('2026-07-02T00:00:00.000Z')
-  it.each([
-    ['online', { is_online: true }, null],
-    ['three days offline', { is_online: false, last_seen_at: '2026-06-29T00:00:00.000Z' }, 3],
-    ['freshly offline', { is_online: false, last_seen_at: '2026-07-01T18:00:00.000Z' }, 0],
-    ['invalid timestamp', { is_online: false, last_seen_at: 'not-a-date' }, null],
-  ])('returns %s offline age', (_label, input, expected) => {
-    expect(deviceDaysOffline(dev(input), now)).toBe(expected)
-  })
+
+it('reads numbers in names by value: mac2 before mac10', () => {
+  const list = [device('b', [], { label: 'mac10' }), device('a', [], { label: 'mac2' }), device('c', [], { label: 'mac1' })]
+  expect(labels(sortDevices(list, 'en'))).toEqual(['mac1', 'mac2', 'mac10'])
 })
-describe('isDeviceSelectable', () => {
-  it('only online devices are selectable (offline visible but disabled)', () => {
-    expect(isDeviceSelectable(dev({ is_online: true }))).toBe(true)
-    expect(isDeviceSelectable(dev({ is_online: false }))).toBe(false)
-  })
+
+it('reuses a correctly marked phone and clears its local flag on iOS host withdrawal', () => {
+  const host = device('host', [], { is_current_device: true,
+    capabilities: { terminals: [], host_kind: 'phone', host_runtime_capability: 1, runtimes: ['pi'] } })
+  const camera = device('camera', [], { capabilities: { terminals: [], host_kind: 'phone', runtimes: [] } })
+  const { machines, phones } = partitionPhones([host, camera], 'host', true)
+  expect(machines[0]).toBe(host)
+  expect(phones[0].is_current_device).toBe(false)
+  expect(partitionPhones(machines, null, true).machines[0].is_current_device).toBe(false)
+  expect(host.is_current_device).toBe(true)
+})
+
+it('marks an action-only phone outside iOS without overwriting other device identities', () => {
+  const computer = device('computer', [], { is_current_device: true })
+  const phone = device('phone', [], { capabilities: { terminals: [], host_kind: 'phone', runtimes: [] } })
+  const { machines, phones } = partitionPhones([computer, phone], 'phone', false)
+  expect(machines[0]).toBe(computer)
+  expect(phones[0].is_current_device).toBe(true)
+  expect(partitionPhones([phone], null, false).phones[0]).toBe(phone)
 })

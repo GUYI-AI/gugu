@@ -1,162 +1,71 @@
-/**
- * 输入框里文件附件那一排 chip(#6264,product spec):贴上来就开始传、进度在 chip 上、
- * 失败在 chip 上说原因并可重试、× 掉取消、发送前等传完。
- */
-import { JSDOM } from 'jsdom';
-import React, { act, useState } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ComposerAttachment } from '@gugu/session-ui/react/components';
-import type { AttachmentUploadRpc, UploadSource } from './composer-file-upload';
 
-vi.mock('@renderer/lib/ipc', () => ({ rpc: { sessionCreate: {} } }));
+// A file dropped on a session page goes into the agent's DM folder through the one placement (`placeFolderFile`, the same
+// put as a Files upload), and the turn's words carry its link.
+const placeFolderFile = vi.fn();
+vi.mock('@/lib/attachmentsEndpoint', () => ({ placeFolderFile: (...args: unknown[]) => placeFolderFile(...args) }));
 vi.mock('@renderer/utils/logger', () => ({ log: { warn: vi.fn() } }));
+// The send holds each file (sentFileCopies): one in the folder under its folder file, any other under a held link.
+const holdTurnFile = vi.fn(async (file: File, where: { inFolder: { itemId: string; name: string } } | { folderChatId: string }) =>
+  'inFolder' in where ? where.inFolder : { itemId: `held:${where.folderChatId}`, name: file.name });
+vi.mock('@/lib/outbox/kinds/sessionInput', () => ({ holdTurnFile: (...args: Parameters<typeof holdTurnFile>) => holdTurnFile(...args) }));
 
-const { useComposerFileUploads, progressMeta } = await import('./use-composer-file-uploads');
+const { createComposerFileUploads } = await import('./use-composer-file-uploads');
 
-type Hook = ReturnType<typeof useComposerFileUploads>;
-let hook: Hook | null = null;
-let chips: ComposerAttachment[] = [];
-const uploaded = new Map<string, string>();
-let device: string | null = 'Linux 2';
-
-const translate = (key: string, values?: Record<string, string | number>) =>
-  `${key}${values ? JSON.stringify(values) : ''}`;
-
-function Probe({ uploadRpc }: { uploadRpc: AttachmentUploadRpc }) {
-  const [attachments, setAttachments] = useState<ComposerAttachment[]>([]);
-  chips = attachments;
-  hook = useComposerFileUploads({
-    sessionId: () => 'conv-1',
-    deviceLabel: () => device,
-    setAttachments,
-    onUploaded: (chipId, committed) => uploaded.set(chipId, committed.mentionPath),
-    translate: translate as never,
-    uploadRpc,
-  });
-  return null;
+function composer(to = vi.fn(async () => ({ chatId: 'agent-dm', owner: 'owner' }))) {
+  let chips: ComposerAttachment[] = [];
+  const uploads = createComposerFileUploads(() => ({
+    to,
+    setAttachments: (next) => { chips = typeof next === 'function' ? next(chips) : next; },
+    translate: (key) => key,
+  }));
+  return { uploads, to, chips: () => chips };
 }
 
-function source(size: number): UploadSource {
-  return { kind: 'file', name: 'notes.txt', size, slice: async (start, end) => new Uint8Array(end - start) };
-}
-
-function deferredRpc() {
-  const gates: Array<() => void> = [];
-  let failNext = false;
-  const rpc: AttachmentUploadRpc = {
-    writeAttachmentChunk: vi.fn(
-      (chunk: { offset: number; data: Uint8Array }) =>
-        new Promise<{ success: true; data: { received: number } }>((resolve, reject) => {
-          gates.push(() => {
-            if (failNext) {
-              failNext = false;
-              reject(new Error('connection lost'));
-            } else resolve({ success: true, data: { received: chunk.offset + chunk.data.byteLength } });
-          });
-        })
-    ),
-    commitAttachmentUpload: vi.fn(async (commit) => ({
-      success: true as const,
-      data: { id: 'a', storedPath: `/m/${commit.name}`, mentionPath: `/m/${commit.name}`, name: commit.name, size: 1 },
-    })),
-    discardAttachmentUpload: vi.fn(async () => ({ success: true as const, data: undefined })),
-  };
-  return {
-    rpc,
-    release: async () => {
-      await act(async () => {
-        while (gates.length > 0) gates.shift()!();
-        await new Promise((r) => setTimeout(r, 0));
-      });
-    },
-    failNextChunk: () => {
-      failNext = true;
-    },
-  };
-}
-
-describe('useComposerFileUploads', () => {
-  let dom: JSDOM;
-  let root: Root;
-
-  beforeEach(() => {
-    dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>');
-    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-    vi.stubGlobal('window', dom.window);
-    vi.stubGlobal('document', dom.window.document);
-    root = createRoot(dom.window.document.getElementById('root') as HTMLDivElement);
-    uploaded.clear();
-    device = 'Linux 2';
-  });
-
-  afterEach(() => {
-    act(() => root.unmount());
-    vi.unstubAllGlobals();
-    dom.window.close();
-  });
-
-  it('shows the chip at once as uploading with progress, then done with the machine path recorded', async () => {
-    const io = deferredRpc();
-    await act(async () => root.render(React.createElement(Probe, { uploadRpc: io.rpc })));
-    let settled: Promise<boolean> | undefined;
-    await act(async () => {
-      settled = hook!.add({ id: 'c1', name: 'notes.txt', kind: 'file' }, source(10));
+describe('session composer files', () => {
+  it('places each dropped file into the agent DM with the shared placement; the turn links that folder file', async () => {
+    const placed = { itemId: 'item-1', name: 'brief.txt' };
+    placeFolderFile.mockReset().mockImplementation(async (_file: File, _to: unknown, options: { onProgress?: (sent: number, total: number) => void }) => {
+      options.onProgress?.(5, 5);
+      return placed;
     });
-    expect(chips[0]).toMatchObject({ id: 'c1', state: 'uploading', cancelable: true, meta: progressMeta(0, 10) });
-    expect(hook!.unsettled()).toBe(true);
-    await io.release();
-    expect(await settled).toBe(true);
-    expect(chips[0]).toMatchObject({ state: 'done' });
-    expect(uploaded.get('c1')).toBe('/m/notes.txt');
-    expect(hook!.unsettled()).toBe(false);
-    expect(await hook!.waitForUploads()).toBe(true);
+    const { uploads, to, chips } = composer();
+    const file = new File(['hello'], 'brief.txt', { type: 'text/plain' });
+    await expect(uploads.add({ id: 'chip', name: file.name, kind: 'file', mimeType: file.type }, file)).resolves.toBe(true);
+    expect(to).toHaveBeenCalledOnce();
+    expect(placeFolderFile).toHaveBeenCalledExactlyOnceWith(file, { chatId: 'agent-dm', owner: 'owner' }, { signal: expect.any(AbortSignal), onProgress: expect.any(Function) });
+    expect(await uploads.handOver(['chip'])).toEqual(new Map([['chip', placed]]));
+    expect(holdTurnFile).toHaveBeenLastCalledWith(file, { inFolder: placed });
+    expect(chips()).toEqual([expect.objectContaining({ id: 'chip', state: 'done' })]);
   });
 
-  it('fails on the chip naming the machine, retries on request, and send waits for it', async () => {
-    const io = deferredRpc();
-    await act(async () => root.render(React.createElement(Probe, { uploadRpc: io.rpc })));
-    await act(async () => {
-      void hook!.add({ id: 'c1', name: 'notes.txt', kind: 'file' }, source(10));
-    });
-    io.failNextChunk();
-    await io.release();
-    expect(chips[0]).toMatchObject({ state: 'error', retryable: true, meta: 'composer.attachmentFailedOn{"device":"Linux 2"}' });
-    expect(await hook!.waitForUploads()).toBe(false);
-    expect(io.rpc.discardAttachmentUpload).toHaveBeenCalled();
-
-    await act(async () => hook!.retry('c1'));
-    expect(chips[0]).toMatchObject({ state: 'uploading' });
-    const waiting = hook!.waitForUploads();
-    await io.release();
-    expect(await waiting).toBe(true);
-    expect(chips[0]).toMatchObject({ state: 'done' });
+  it('a file that does not go in says so on its chip, is not sent, and a retry places it again', async () => {
+    placeFolderFile.mockReset().mockRejectedValueOnce(new Error('Upload refused')).mockResolvedValueOnce({ itemId: 'item-2', name: 'a.bin' });
+    const { uploads, chips } = composer();
+    const file = new File(['x'], 'a.bin');
+    await expect(uploads.add({ id: 'chip', name: file.name, kind: 'file' }, file)).resolves.toBe(false);
+    expect(chips()).toEqual([expect.objectContaining({ state: 'error', meta: 'composer.attachmentUploadFailed', retryable: true })]);
+    expect(uploads.failed(['chip'])).toBe(true);
+    uploads.retry('chip');
+    await vi.waitFor(() => expect(chips()).toEqual([expect.objectContaining({ state: 'done' })]));
+    expect(uploads.failed(['chip'])).toBe(false);
+    expect(await uploads.handOver(['chip'])).toEqual(new Map([['chip', expect.objectContaining({ itemId: 'item-2' })]]));
   });
 
-  it('says a too-large file on the chip without offering a retry', async () => {
-    const io = deferredRpc();
-    await act(async () => root.render(React.createElement(Probe, { uploadRpc: io.rpc })));
-    await act(async () => {
-      await hook!.add({ id: 'c1', name: 'big', kind: 'file' }, source(51 * 1024 * 1024));
+  it('a send never waits for a file still going in: it stops here and goes with the turn, drawn from this device', async () => {
+    let signal: AbortSignal | undefined;
+    placeFolderFile.mockReset().mockImplementation((_file: File, _to: unknown, options: { signal: AbortSignal }) => {
+      signal = options.signal;
+      return new Promise(() => {});
     });
-    expect(chips[0]).toMatchObject({ state: 'error', retryable: false });
-    expect(chips[0]!.meta).toContain('composer.attachmentTooLarge');
-    expect(io.rpc.writeAttachmentChunk).not.toHaveBeenCalled();
-  });
-
-  it('cancels an upload whose chip was removed (and cleans up what was sent)', async () => {
-    const io = deferredRpc();
-    await act(async () => root.render(React.createElement(Probe, { uploadRpc: io.rpc })));
-    let settled: Promise<boolean> | undefined;
-    await act(async () => {
-      settled = hook!.add({ id: 'c1', name: 'notes.txt', kind: 'file' }, source(10));
-    });
-    act(() => hook!.keepOnly(new Set()));
-    await io.release();
-    expect(await settled).toBe(false);
-    expect(uploaded.has('c1')).toBe(false);
-    expect(io.rpc.commitAttachmentUpload).not.toHaveBeenCalled();
-    expect(io.rpc.discardAttachmentUpload).toHaveBeenCalled();
-    expect(hook!.busy()).toBe(false);
+    const { uploads } = composer();
+    const file = new File(['x'.repeat(1000)], 'big.png', { type: 'image/png' });
+    void uploads.add({ id: 'chip', name: file.name, kind: 'image', mimeType: file.type, previewUrl: 'blob:preview' }, file);
+    await vi.waitFor(() => expect(signal).toBeDefined());
+    expect(await uploads.handOver(['chip'])).toEqual(new Map([['chip', { itemId: 'held:agent-dm', name: 'big.png' }]]));
+    expect(holdTurnFile).toHaveBeenLastCalledWith(file, { folderChatId: 'agent-dm' });
+    expect(signal!.aborted).toBe(true);
+    expect(uploads.has('chip')).toBe(false);
   });
 });

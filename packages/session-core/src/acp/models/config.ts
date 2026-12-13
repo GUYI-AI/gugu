@@ -18,13 +18,10 @@ export const liveSettingResultSchema = z.discriminatedUnion('status', [
     channel: liveSettingChannelSchema,
   }),
   z.object({
-    status: z.literal('pending_next_turn'),
-    requestedValue: z.string(),
-    channel: liveSettingChannelSchema,
-  }),
-  z.object({
     status: z.literal('restart_required'),
     requestedValue: z.string(),
+    // A normally live permission switch needs fresh launch settings on this specific process.
+    launchPermissions: z.literal(true).optional(),
     channel: liveSettingChannelSchema,
   }),
 ]);
@@ -49,6 +46,7 @@ export const modelOptionSchema = configOptionBaseSchema.extend({
       contextWindowSize: z.number().int().optional(),
       speed: modelScoreSchema.optional(),
       intelligence: modelScoreSchema.optional(),
+      fastSupported: z.boolean().optional(),
     })
     .optional(),
 });
@@ -58,7 +56,15 @@ export type ModelChoice = ModelOption;
 export const effortOptionSchema = configOptionBaseSchema;
 export type EffortOption = z.infer<typeof effortOptionSchema>;
 
-export const modeOptionSchema = configOptionBaseSchema;
+/** Who reviews Auto mode: a Gugu model (charged in credits) or a model on the user's own connection. */
+export const autoReviewerSchema = z.object({ label: z.string(), kind: z.enum(['platform', 'connection']) });
+export type AutoReviewer = z.infer<typeof autoReviewerSchema>;
+
+export const modeOptionSchema = configOptionBaseSchema.extend({
+  disabled: z.boolean().optional(),
+  reviewByHaiku: z.boolean().optional(),
+  reviewer: autoReviewerSchema.optional(),
+});
 export type ModeOption = z.infer<typeof modeOptionSchema>;
 
 export const sessionCommandSchema = z.object({
@@ -94,6 +100,12 @@ export const sessionConfigStateSchema = z.object({
       available: z.array(effortOptionSchema),
     })
     .nullable(),
+  /** Native Fast option for the current model; absent on older hosts, null when unsupported. */
+  fastMode: z.object({
+    configId: z.string(),
+    selected: z.string().nullable(),
+    available: z.array(configOptionBaseSchema),
+  }).nullable().optional(),
   /** Permission/mode selector state; null when unsupported by the provider. */
   modeOptions: z
     .object({
@@ -112,6 +124,8 @@ export const sessionConfigStateSchema = z.object({
     .nullable(),
   /** Slash commands currently advertised by the active ACP session. */
   availableCommands: z.array(sessionCommandSchema),
+  /** Distinguishes the initial empty list from a provider report that really is empty. */
+  commandsAdvertised: z.literal(true).optional(),
   /**
    * 这条会话的 agent 收不收 image 块 —— 来自 ACP `initialize` 的
    * `agentCapabilities.promptCapabilities.image`。
@@ -121,15 +135,19 @@ export const sessionConfigStateSchema = z.object({
    * 会**静默**把它丢掉,产品面上看不出任何异常(#5269,owner 2026-09-09 实撞)。
    */
   acceptsImagePrompts: z.boolean(),
+  /** The running agent can step the conversation back (its plugin's `acp.revert`, available on this adapter build). */
+  canRevert: z.boolean(),
 });
 export type SessionConfigState = z.infer<typeof sessionConfigStateSchema>;
 
 export const initialSessionConfigState: SessionConfigState = {
   modelOptions: null,
   efforts: null,
+  fastMode: null,
   modeOptions: null,
   availableCommands: [],
   acceptsImagePrompts: false,
+  canRevert: false,
 };
 
 export const sessionUsageSchema = z.object({
@@ -137,6 +155,8 @@ export const sessionUsageSchema = z.object({
   contextSize: z.number().int(),
   /** Tokens currently consumed in the active session context. */
   contextUsed: z.number().int(),
+  /** Model descriptor and engine limits from the runtime currently reporting this usage. */
+  autoCompact: z.object({ defaultTokens: z.number().int().positive(), ceiling: z.number().int().positive() }).optional(),
   /** Cumulative provider-reported cost, or null when the provider omits cost. */
   cost: z.object({ amount: z.number(), currency: z.string() }).nullable(),
   /**

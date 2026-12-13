@@ -30,7 +30,9 @@ import { useChatTranslator } from '@session-chat/localization';
 import type { TurnProcessItem } from '@session-chat/model';
 import { turnProcessExpanded, turnProcessLabel } from '@session-chat/state/turn-fold';
 import { useCommands } from '@session-chat/components/contexts/CommandsContext';
-import { conversationHeader, conversationName, conversationTime } from '../message/conversation-message.css';
+import { conversationHeader, conversationHeadBreak, conversationName, conversationTime } from '../message/conversation-message.css';
+import { UserMessageActions } from '../message/UserMessageActions';
+import { CONVERSATION_FOOTER_H } from '../message/conversation-body';
 import { processRowHeight } from '../message/process-row-layout';
 import { ConversationProcess } from '../message/ConversationProcess';
 import { ProcessBackgroundList, ProcessBackgroundPill, backgroundHeight } from '../message/ConversationMessage';
@@ -38,7 +40,7 @@ import { conversationHeaderLayout } from '../message/conversation-header-layout'
 import { SenderName } from '../message/SenderName';
 import { conversationAgentTarget } from '@session-chat/lib/sender-target';
 import { Show, createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
-import { turnProcessHeaderSlot, turnProcessLine, turnProcessRow } from './turn-process.css';
+import { turnProcessHeaderSlot, turnProcessLine, turnProcessRow, silentLine } from './turn-process.css';
 
 function headerLayout(data: TurnProcessItem, ctx: MeasureCtx) {
   return conversationHeaderLayout({ kind: 'message', role: 'assistant', text: '', id: data.id,
@@ -70,19 +72,21 @@ export const turnProcessUnitDef = defineUnit<TurnProcessItem, { extraH: number }
     const rowHeight = () => theme().layout.agentConversation ? conversationHeight(props.data, props.ctx.measureCtx!()) : height();
     // ViewState keeps the inverted flag inherited from the original store:
     // `isCollapsed(id) === true` means "toggled" (see view-state.ts).
-    const expanded = () => turnProcessExpanded(props.data.live, props.ctx.viewState.isCollapsed(props.data.id));
+    const expanded = () => turnProcessExpanded(props.data.live, props.ctx.viewState.isCollapsed(props.data.toggleId ?? props.data.id));
 
     // 跑着的时候每秒数一次;落定后不再数。
     // effect 只跟「该不该数」这一个布尔(memo 去重):流式期间 `props.data` 一直在换,直接读它的 effect
     // 会每来一片就重跑一次。定时器挂在那一次 effect 上(effect 内 onCleanup)⇒ 任何时刻至多一个。
     // ❌ 拿外层变量接 setInterval 的返回值:重跑会覆盖它,前一个再也清不掉,每秒一跳、永远活着,
     // 还把整棵已卸载的转录(ChatRoot + DOM)钉在内存里。
-    const [now, setNow] = createSignal(Date.now());
+    // The turn was stamped on its session's machine: count on that clock (`conversationClock`), as ConversationProcess.
+    const clock = () => commands().conversationClock?.() ?? Date.now();
+    const [now, setNow] = createSignal(clock());
     const ticking = createMemo(() => !theme().layout.agentConversation && props.data.live === true && props.data.startedAt !== undefined);
     createEffect(() => {
       if (!ticking()) return;
-      setNow(Date.now());
-      const timer = setInterval(() => setNow(Date.now()), 1000);
+      setNow(clock());
+      const timer = setInterval(() => setNow(clock()), 1000);
       onCleanup(() => clearInterval(timer));
     });
 
@@ -102,7 +106,8 @@ export const turnProcessUnitDef = defineUnit<TurnProcessItem, { extraH: number }
           <div class={turnProcessLine} data-slot="tool-timeline-line">
             <div class={turnProcessHeaderSlot}>
               <CollapseHeader
-                id={props.data.id}
+                id={props.data.toggleId ?? props.data.id}
+                anchorId={props.data.id}
                 collapsible={!props.data.placeholder && !props.data.empty}
                 expanded={expanded()}
                 active={props.data.live && !props.data.withBody}
@@ -113,9 +118,10 @@ export const turnProcessUnitDef = defineUnit<TurnProcessItem, { extraH: number }
             </div>
           </div>
         }>
-          <div class={conversationHeader} style={{ height: `${header().height}px` }}>
+          <div class={conversationHeader} style={{ height: `${header().height}px`, 'column-gap': `${header().gap}px`, 'padding-bottom': `${header().gapBelow}px` }}>
             <Show when={header().name}>{name => <SenderName class={conversationName} name={name().text}
               style={{ width: `${header().nameWidth}px` }} target={conversationAgentTarget({ sessionId: commands().conversationAgentSession?.(), userId: commands().conversationAgentUserId?.() })} />}</Show>
+            <Show when={header().wrap}><span class={conversationHeadBreak} aria-hidden="true" /></Show>
             <div class={conversationTime} data-slot="tool-timeline-line" style={{ width: `${header().processWidth}px`, height: `${processRowHeight(props.data.id, props.data, header().processCtx)}px` }}>
               <ConversationProcess measureCtx={() => header().processCtx} process={props.data} anchorId={props.data.id} expanded={expanded()} />
               <ProcessBackgroundPill ownerId={props.data.id} ctx={{ ...props.ctx, measureCtx: () => header().processCtx }} />
@@ -123,7 +129,14 @@ export const turnProcessUnitDef = defineUnit<TurnProcessItem, { extraH: number }
           </div>
         </Show>
         <Show when={theme().layout.agentConversation}><ProcessBackgroundList ownerId={props.data.id} ctx={props.ctx} /></Show>
-        <Show when={theme().layout.agentConversation && props.data.silent}><div class={conversationTime} style={{ height: `${silentLayout(props.ctx.measureCtx!()).height}px`, 'white-space': 'pre-wrap', 'line-height': '22px' }}>{silentLayout(props.ctx.measureCtx!()).text}</div></Show>
+        <Show when={theme().layout.agentConversation && props.data.silent}>
+          <div data-slot="turn-silence" class={`${conversationTime} ${silentLine}`} style={{ height: `${silentLayout(props.ctx.measureCtx!()).height}px`, 'white-space': 'pre-wrap', 'line-height': '22px' }}>
+            <span>{silentLayout(props.ctx.measureCtx!()).text}</span>
+            <Show when={props.data.silentCopyText !== undefined}>
+              <UserMessageActions itemId={props.data.id} text={props.data.silentCopyText!} generating={false} readOnly vars={{ footerH: CONVERSATION_FOOTER_H }} />
+            </Show>
+          </div>
+        </Show>
       </div>
     );
   },

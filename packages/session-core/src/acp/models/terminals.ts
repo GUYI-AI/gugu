@@ -3,6 +3,9 @@ import type { TranscriptItem, TranscriptTurn } from './turns/turn';
 
 /** Existing ACP scrollback cap, also the aggregate output budget for a stored turn. */
 export const TERMINAL_OUTPUT_BYTE_LIMIT = 4 * 1024 * 1024;
+/** Declared in the live subscription handshake; old hosts ignore this optional declaration. */
+export const TERMINAL_CHUNK_CAPABILITY = 'terminal-output-chunks-v1';
+export const LEGACY_TERMINAL_OUTPUT_BYTE_LIMIT = 256 * 1024;
 
 export const terminalExitSchema = z.object({
   exitCode: z.number().int().nullable(),
@@ -35,6 +38,10 @@ export const terminalStateSchema = z.object({
    * A stored turn separately bounds its referenced snapshots to the shared cap.
    */
   output: z.string(),
+  /** Incremental live presentation; stable keys avoid replacing the accumulated output over IPC. */
+  outputChunks: z.record(z.string(), z.string()).optional(),
+  /** Total received byte length since reset; bytes outside the live window are discarded. */
+  outputBytes: z.number().int().nonnegative().optional(),
   /** True when output was truncated due to the outputByteLimit cap. */
   truncated: z.boolean(),
   /** Non-null once the command has exited. */
@@ -42,6 +49,13 @@ export const terminalStateSchema = z.object({
 });
 export type TerminalState = z.infer<typeof terminalStateSchema>;
 export type TerminalSnapshot = TerminalState;
+
+/** Materialize the bounded wire window only at the display boundary. */
+export function terminalPresentation(terminal: TerminalState): TerminalState {
+  if (!terminal.outputChunks) return terminal;
+  const { outputChunks, ...state } = terminal;
+  return { ...state, output: Object.values(outputChunks).join('') };
+}
 
 /** Provider ids are only unique within their connection and session. */
 export function terminalEntityId(scope: string, terminalId: string): string {
@@ -79,15 +93,27 @@ function indexAvailable(available: readonly TerminalState[]): ReadonlyMap<string
  */
 const computedFrom = new WeakMap<TranscriptTurn, ReadonlyMap<string, TerminalState>>();
 
-/** Store only referenced presentation, through the existing whole-turn writer. */
+/**
+ * A committed turn's copy of the terminals it references, through the existing whole-turn writer. The copy of a
+ * terminal is taken when the turn first has it and once more when that terminal exits, never on its output: a changed
+ * copy is a changed turn, sent again whole to everything that keeps turns. The live view reads the live terminals, and
+ * a terminal's later output (or the session's output budget trimming an old terminal) leaves the stored copy as it was.
+ */
 export function withReferencedTerminals(turn: TranscriptTurn, available: readonly TerminalState[], limit = TERMINAL_OUTPUT_BYTE_LIMIT): TranscriptTurn {
   const ids = referencedTerminalIds(turn);
   if (ids.length === 0 && !turn.terminals?.length) return turn;
-  const live = indexAvailable(available);
+  const all = indexAvailable(available);
   const sources = computedFrom.get(turn);
-  if (sources && ids.every(id => live.get(id) === sources.get(id))) return turn;
-  const next = snapshotReferenced(turn, ids, live, limit);
-  computedFrom.set(next, new Map(ids.flatMap(id => (live.has(id) ? [[id, live.get(id)!] as const] : []))));
+  if (sources && ids.every(id => all.get(id) === sources.get(id))) return turn;
+  const stored = new Map((turn.terminals ?? []).map(terminal => [terminal.terminalId, terminal] as const));
+  const live = new Map(ids.flatMap((id) => {
+    const now = all.get(id);
+    const kept = stored.get(id);
+    return now && (!kept || (!kept.exitStatus && now.exitStatus)) ? [[id, now] as const] : [];
+  }));
+  const current = live.size === 0 && [...stored.keys()].every(id => ids.includes(id));
+  const next = current ? turn : snapshotReferenced(turn, ids, live, limit);
+  computedFrom.set(next, new Map(ids.flatMap(id => (all.has(id) ? [[id, all.get(id)!] as const] : []))));
   return next;
 }
 

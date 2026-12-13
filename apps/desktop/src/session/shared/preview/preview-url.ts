@@ -35,6 +35,9 @@ export function previewSchemePrivilege() {
       standard: true,
       secure: true,
       supportFetchAPI: true,
+      // CORS-enabled: the renderer fetches this machine's bytes of a sha here (createBytesPreview). Each kind of response
+      // decides whom it lets read it: a sha address only the renderer's own origin, never a previewed page.
+      corsEnabled: true,
       // 视频要按字节范围取才能拖进度条;没有它,预览里的 <video> 只能从头播。
       stream: true,
     },
@@ -46,7 +49,7 @@ export type PreviewRoot =
   | { kind: 'workspace'; prefix: string; segments: string[] }
   | { kind: 'machine' };
 
-type AbsoluteParts = { prefix: string; segments: string[] };
+export type AbsoluteParts = { prefix: string; segments: string[] };
 
 /**
  * `/Users/me/a.html` → `{ prefix: '/', segments: ['Users','me','a.html'] }`
@@ -88,7 +91,7 @@ export function previewRootFor(
   documentPath: string
 ): PreviewRoot {
   const doc = splitAbsolutePath(documentPath);
-  const root = workspacePath ? splitAbsolutePath(workspacePath.replace(/\/+$/, '')) : null;
+  const root = workspacePath ? splitAbsolutePath(workspacePath) : null;
   if (!doc || !root) return { kind: 'machine' };
   return isUnder(doc, root) ? { kind: 'workspace', prefix: root.prefix, segments: root.segments } : { kind: 'machine' };
 }
@@ -99,7 +102,7 @@ export function previewRootFor(
  * 圈内取相对工作区根的那一段;圈外把整条本机绝对路径放进 pathname —— Windows 的盘符也留在
  * 里面(`/C:/x/a.html`),否则跨盘引用会丢(圈外本来就允许跨盘,见 `resolveBesideDocument`)。
  */
-export function previewPathname(root: PreviewRoot, documentPath: string): string | null {
+function previewPathname(root: PreviewRoot, documentPath: string): string | null {
   const doc = splitAbsolutePath(documentPath);
   if (!doc) return null;
   if (root.kind === 'machine') {

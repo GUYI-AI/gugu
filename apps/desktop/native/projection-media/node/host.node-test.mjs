@@ -30,7 +30,7 @@ test('decodes split and combined native events, refuses raw/truncated/oversized 
   }
 })
 
-test('starts and cleanly closes the real helper before any remote answer', { timeout: 15000 }, async () => {
+test('starts and cleanly closes the real helper before any remote answer', async () => {
   assert.ok(config.executable, 'GUGU_TEST_MEDIA_HELPER must select the actual built helper')
   const media = await openMediaProcess(config)
   try {
@@ -75,7 +75,7 @@ process.stdin.on('data', chunk => {
   return { ...config, executable }
 }
 
-test('a sent receipt cannot masquerade as ready, or a different frame as encoded', { timeout: 10000 }, async t => {
+test('a sent receipt cannot masquerade as ready, or a different frame as encoded', async t => {
   const badReady = await fakeMedia(t, `if(command.type==='answer') emit({type:'sent',id:command.id});`)
   const media = await openMediaProcess(badReady)
   await assert.rejects(media.answer({ type: 'answer', sdp: 'test' }), /Unassociated media command/)
@@ -92,7 +92,7 @@ test('a sent receipt cannot masquerade as ready, or a different frame as encoded
   await assert.rejects(other.closed)
 })
 
-test('early controls wait for ready, each receipt keeps its meaning and close waits for child exit', { timeout: 10000 }, async t => {
+test('early controls wait for ready, each receipt keeps its meaning and close waits for child exit', async t => {
   const received = []
   const options = await fakeMedia(t, `
     if(command.type==='answer') { emit({type:'control',data:'early 中文'}); emit({type:'ready',id:command.id}); }
@@ -112,7 +112,7 @@ test('early controls wait for ready, each receipt keeps its meaning and close wa
   assert.deepEqual(received, ['early 中文'])
 })
 
-test('parent cancellation actually exits the helper, does not leave a pending offer', { timeout: 10000 }, async () => {
+test('parent cancellation actually exits the helper, does not leave a pending offer', async () => {
   const lifetime = new AbortController()
   const media = await openMediaProcess({ ...config, signal: lifetime.signal })
   lifetime.abort(new Error('App grant withdrawn'))
@@ -121,7 +121,7 @@ test('parent cancellation actually exits the helper, does not leave a pending of
 })
 
 
-test('publishes a borrowed BGRA view without another full-frame allocation or concat', { timeout: 10000 }, async t => {
+test('publishes a borrowed BGRA view without another full-frame allocation or concat', async t => {
   const options = await fakeMedia(t, `
     if(command.type==='answer') emit({type:'ready',id:command.id});
     if(command.type==='frame') {

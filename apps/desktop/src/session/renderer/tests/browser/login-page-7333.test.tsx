@@ -13,7 +13,7 @@ import { i18n } from '@/i18n';
 import '@/i18n/registerMainCatalog';
 import '@/styles/tokens.css';
 
-type AuthResult = { success: boolean; error?: string; session?: unknown };
+type AuthResult = { success: boolean; error?: string; session?: unknown; otpRejected?: boolean };
 const auth = vi.hoisted(() => ({
   requestLoginOtp: vi.fn<(email: string) => Promise<AuthResult>>(),
   verifyLoginOtp: vi.fn<(email: string, token: string) => Promise<AuthResult>>(),
@@ -24,6 +24,12 @@ const coordinator = vi.hoisted(() => ({
 }));
 vi.mock('@/lib/auth', () => ({ authService: auth }));
 vi.mock('@/lib/sessionCoordinator', () => ({ sessionCoordinator: coordinator }));
+vi.mock('@/lib/googleLogin', () => ({ googleLogin: {
+  available: false,
+  subscribe: () => () => {},
+  getSnapshot: () => googleIdle,
+} }));
+const googleIdle = { phase: 'idle', busy: false };
 
 const { LoginPage } = await import('@/pages/LoginPage');
 
@@ -76,7 +82,7 @@ async function toCodeStep(address = 'lin@example.com') {
   auth.requestLoginOtp.mockResolvedValueOnce({ success: true });
   await userEvent.fill(email(), address);
   await userEvent.click(submit());
-  await until('the code step is up', () => otp() !== null && email() === null);
+  await until('the code step confirms sending succeeded', () => otp() !== null && email() === null && host.textContent?.includes(t('auth.otpSent', { email: address })) === true);
 }
 
 beforeAll(async () => {
@@ -87,6 +93,8 @@ beforeAll(async () => {
 });
 beforeEach(async () => {
   vi.clearAllMocks();
+  auth.requestLoginOtp.mockReset();
+  auth.verifyLoginOtp.mockReset();
   document.documentElement.removeAttribute('data-theme');
   await mount();
 });
@@ -116,7 +124,7 @@ describe('the login page in the master\'s roles (#7333)', () => {
       await untilStable(`disabled primary settles (${theme})`, () => [css(button, 'background-color'), css(button, 'color'), css(button, 'opacity')]);
       expect({ background: css(button, 'background-color'), color: css(button, 'color'), opacity: css(button, 'opacity') }).toEqual({ ...ink, opacity: '0.58' });
       if (theme === 'dark') {
-        // The old label was --surface-white = the card face; the master's is the inverse ink (the page surface).
+        // The old label was --card = the card face; the master's is the inverse ink (the page surface).
         expect(ink.color, 'dark --primary-fg and the card face are one colour: this reading cannot tell them apart').not.toBe(token('--card'));
       }
       await userEvent.fill(email(), 'lin@example.com');
@@ -126,7 +134,7 @@ describe('the login page in the master\'s roles (#7333)', () => {
       await userEvent.hover(button);
       await untilStable(`hovered primary settles (${theme})`, () => css(button, 'opacity'));
       expect({ background: css(button, 'background-color'), color: css(button, 'color'), opacity: css(button, 'opacity') }).toEqual({ ...ink, opacity: '0.88' });
-      await userEvent.hover(q('.gugu-auth-headline')!);
+      await userEvent.hover(q('.gugu-auth-heading h1')!);
       // Keyboard focus: the ring (Tab from the email field lands on the button).
       email().focus();
       await userEvent.tab();
@@ -136,10 +144,9 @@ describe('the login page in the master\'s roles (#7333)', () => {
     });
   }
 
-  it('sets the page in the ladder: headline 24/32, wordmark 20/28, field and button 40 high, control text 14, legal 12/18', () => {
-    expect(type(q('.gugu-auth-headline')!)).toEqual({ size: 24, leading: 32, weight: 600 });
-    const wordmark = [...host.querySelectorAll('span')].find((s) => s.textContent === t('brand.name'))!;
-    expect(type(wordmark)).toMatchObject({ size: 20, leading: 28 });
+  it('keeps D v2.3 type and controls: heading 24/32, complete logo 40, field/button 40 high, legal 12/18', () => {
+    expect(type(q('.gugu-auth-heading h1')!)).toEqual({ size: 24, leading: 32, weight: 600 });
+    expect(box(q('.gugu-auth-logo')!)).toEqual({ width: 40, height: 40 });
     expect(box(email()).height).toBe(40);
     expect(box(submit()).height).toBe(40);
     expect(type(submit()).size).toBe(14);
@@ -152,6 +159,7 @@ describe('the login page in the master\'s roles (#7333)', () => {
     try {
       await until('the touch size applies', () => box(submit()).height === 44);
       expect(box(email()).height).toBe(44);
+      expect(css(q('.gugu-auth-brand')!, 'display')).toBe('none');
     } finally {
       await page.viewport(1080, 760);
     }
@@ -172,23 +180,36 @@ describe('the login page keeps its real flow (母版补页 05: eight states)', (
     }
   });
 
-  it('正在发送 → 发送失败: the button waits on the real request, then the error stays in the form and offers a retry', async () => {
+  it('opens the code step while sending, preserves digits on failure, and immediately offers resend', async () => {
     const send = pending();
     auth.requestLoginOtp.mockReturnValueOnce(send.promise);
     await userEvent.fill(email(), 'lin@example.com');
     await userEvent.click(submit());
     expect(auth.requestLoginOtp).toHaveBeenCalledWith('lin@example.com');
-    await until('the button shows the loading state', () => submit().querySelector('[data-gg-loading="inline"]') !== null);
+    await until('the code step shows the pending send', () => otp() !== null && host.textContent?.includes(t('auth.otpSending', { email: 'lin@example.com' })) === true);
+    expect(email()).toBeNull();
+    await userEvent.fill(otp(), '123456');
     expect(submit().disabled).toBe(true);
-    expect(submit().querySelector('[data-gg-loading]')!.getAttribute('aria-label')).toBe(t('auth.continue'));
-    send.answer({ success: false, error: '发送太频繁' });
-    await until('the error is in the form', () => alertText() === '发送太频繁');
-    expect(email(), 'a failed send left the email step').not.toBeNull();
-    expect(submit().textContent).toBe(t('auth.retry'));
-    // Typing clears the error, as before.
-    await userEvent.fill(email(), 'lin@example.org');
-    await until('the error clears on input', () => alertText() === null);
-    expect(submit().textContent).toBe(t('auth.continue'));
+    expect(buttonNamed(t('auth.resend'))!.disabled).toBe(true);
+    expect(auth.verifyLoginOtp).not.toHaveBeenCalled();
+    send.answer({ success: false, error: 'Controlled network failure' });
+    await until('the send error is on the code form', () => alertText() === 'Controlled network failure');
+    expect(host.textContent).toContain(t('auth.otpNotSent', { email: 'lin@example.com' }));
+    expect(email()).toBeNull();
+    expect(otp().value).toBe('123456');
+    expect(submit().disabled).toBe(true);
+    expect(buttonNamed(t('auth.resend'))!.disabled).toBe(false);
+    await userEvent.fill(otp(), '654321');
+    expect(alertText()).toBe('Controlled network failure');
+    const retry = pending();
+    auth.requestLoginOtp.mockReturnValueOnce(retry.promise);
+    await userEvent.click(buttonNamed(t('auth.resend'))!);
+    await until('retry is in flight', () => auth.requestLoginOtp.mock.calls.length === 2);
+    expect(buttonNamed(t('auth.resend'))!.disabled).toBe(true);
+    retry.answer({ success: true });
+    await until('sending success permits verification', () => !submit().disabled);
+    expect(otp().value).toBe('654321');
+    expect(alertText()).toBeNull();
   });
 
   it('填验证码: names the address, takes six digits only, and does not submit short', async () => {
@@ -231,8 +252,31 @@ describe('the login page keeps its real flow (母版补页 05: eight states)', (
     expect(coordinator.acceptInteractiveSession).toHaveBeenCalledWith(7, session);
   });
 
+  it('guides a rejected code while resending is locked, then shows the server error after expiry', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    await toCodeStep();
+    const waiting = buttonNamed(t('auth.resendCountdown', { seconds: 60 }))!;
+    expect(waiting.disabled).toBe(true);
+    await userEvent.fill(otp(), '123456');
+    const rejection = { success: false, error: 'Controlled code rejection', otpRejected: true };
+    auth.verifyLoginOtp.mockResolvedValueOnce(rejection);
+    await userEvent.click(submit());
+    await until('the error helps check the code while resending is unavailable', () => alertText() === t('auth.otpCheckDigits'));
+    expect(otp().value).toBe('123456');
+    expect(auth.requestLoginOtp).toHaveBeenCalledTimes(1);
+
+    await until('the wait has scheduled a tick', () => vi.getTimerCount() > 0);
+    vi.advanceTimersByTime(60_000);
+    await until('the resend button is available', () => buttonNamed(t('auth.resend'))?.disabled === false);
+    auth.verifyLoginOtp.mockResolvedValueOnce(rejection);
+    await userEvent.click(submit());
+    await until('the form shows the server error when a new code can be requested', () => alertText() === rejection.error);
+    expect(auth.verifyLoginOtp).toHaveBeenCalledTimes(2);
+    expect(coordinator.acceptInteractiveSession).not.toHaveBeenCalled();
+  });
+
   it('重发等待: 60 seconds after a successful send, no resend while waiting; a failed resend starts no countdown', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
     await toCodeStep();
     const resend = () => [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.startsWith(t('auth.resend')))!;
     expect(resend().textContent).toBe(t('auth.resendCountdown', { seconds: 60 }));
@@ -240,7 +284,7 @@ describe('the login page keeps its real flow (母版补页 05: eight states)', (
     await untilStable('the waiting resend settles', () => css(resend(), 'opacity'));
     expect(css(resend(), 'opacity')).toBe('0.58');
     for (let left = 59; left >= 0; left -= 1) {
-      // The next tick is scheduled by an effect after the render: advance only once it is there.
+      // Advance the wall clock and the interval together; the countdown uses an absolute deadline.
       await until(`the tick before ${left} is scheduled`, () => vi.getTimerCount() > 0);
       vi.advanceTimersByTime(1000);
       const label = left > 0 ? t('auth.resendCountdown', { seconds: left }) : t('auth.resend');

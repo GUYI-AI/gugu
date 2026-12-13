@@ -1,5 +1,6 @@
 import type { AgentStatusView } from '@gugu/core/shared/agentStatus';
 import { shouldNotify } from '@gugu/core/shared/ui/notificationModels';
+import type { OpenTarget } from '@gugu/core/shared/ui/guguLink';
 import { eq } from 'drizzle-orm';
 import { app, BrowserWindow, Notification } from 'electron';
 import { getMainWindow } from '@main/app/window';
@@ -8,9 +9,17 @@ import { appSettingsService } from '@main/core/settings/settings-service';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { log } from '@main/lib/logger';
-import { sessionAgentNotificationCopy } from './notification-copy';
+import { sessionHostCopy } from '../host-copy';
+import { systemNotificationsUsable } from './system-notifications';
+import { sessionName } from '@main/core/sessions/session-name';
 
 const activeNotifications = new Set<Notification>();
+type NotificationTarget = Extract<OpenTarget, { kind: 'session' }>;
+let openNotificationLink: ((target: NotificationTarget) => Promise<unknown>) | undefined;
+
+export function setAgentNotificationOpener(opener: typeof openNotificationLink): void {
+  openNotificationLink = opener;
+}
 
 export function focusAppFromNotification(): BrowserWindow | null {
   const win = getMainWindow();
@@ -36,20 +45,14 @@ export function focusAppFromNotification(): BrowserWindow | null {
  */
 function getNotificationBody(reading: AgentStatusView): string {
   const answering = reading.detail === 'question' || reading.detail === 'plan';
-  return sessionAgentNotificationCopy()[answering ? 'needsAnswer' : 'needsApproval'];
+  return sessionHostCopy().agentNotifications[answering ? 'needsAnswer' : 'needsApproval'];
 }
 
 async function getSessionLabel(sessionId: string): Promise<{ title: string | null; provider: string | null }> {
-  const [row] = await db
-    .select({ title: sessions.title, provider: sessions.provider })
-    .from(sessions)
-    .where(eq(sessions.id, sessionId))
-    .limit(1);
-  return { title: row?.title || null, provider: row?.provider ?? null };
-}
-
-function getProviderName(providerId: string): string {
-  return getPluginMetadata(providerId).name;
+  const rows = await db.select({ id: sessions.id, config: sessions.config, provider: sessions.provider })
+    .from(sessions).where(eq(sessions.id, sessionId)).limit(1);
+  const row = rows.at(0);
+  return { title: row ? sessionName(row) : null, provider: row?.provider ?? null };
 }
 
 /**
@@ -63,20 +66,20 @@ export async function maybeShowNotification(
   next: AgentStatusView,
 ): Promise<void> {
   try {
-    const { enabled, osNotifications } = await appSettingsService.get('notifications');
+    const { enabled, sound } = await appSettingsService.get('notifications');
     // @@@5301 ❌ 这里**不看窗口聚焦**(onScreen 恒为 false)。焦点只说明这个窗口在最前面,不说明人在电脑前 ——
     // 拿它当「用户已经看见了」的证据,结果就是人离开时该响的不响(owner 2026-09-09 定)。
-    // 要不要打扰由用户自己的显式选择决定:上面这两个开关,以及会话级静音。
-    if (!Notification.isSupported()) return;
-    if (!shouldNotify({ kind: 'agent', previous, next }, { enabled: enabled && osNotifications, onScreen: false })) return;
+    // 要不要打扰由用户自己的显式选择决定:通知总开关；声音只跟横幅。
+    if (!shouldNotify({ kind: 'agent', previous, next }, { enabled, onScreen: false })) return;
+    if (!(await systemNotificationsUsable())) return;
 
     const body = getNotificationBody(next);
 
     const label = await getSessionLabel(session.sessionId);
-    const providerName = label.provider ? getProviderName(label.provider) : 'Agent';
+    const providerName = label.provider ? getPluginMetadata(label.provider).name : 'Agent';
     const title = label.title ? `${providerName} — ${label.title}` : providerName;
 
-    const notification = new Notification({ title, body, silent: true });
+    const notification = new Notification({ title, body, silent: !sound });
     activeNotifications.add(notification);
 
     const releaseNotification = () => activeNotifications.delete(notification);
@@ -88,16 +91,12 @@ export async function maybeShowNotification(
       releaseNotification();
       log.warn('notification: OS refused to show the agent notification', { error: String(error) });
     });
-    notification.on('show', () => {
-      log.debug('notification: agent notification accepted by the OS', { title });
-    });
+    notification.on('show', () => log.debug('notification: agent notification accepted by the OS', { title }));
     notification.on('click', () => {
-      const win = focusAppFromNotification();
-      if (!win) return;
-
+      if (!focusAppFromNotification()) return;
       releaseNotification();
       // The window first (a banner's click comes from outside it), then the one way a session is opened.
-      void import('../extensions/gugu-links').then(({ openLink }) => openLink({ kind: 'session', sessionId: session.sessionId, projectId: session.projectId }));
+      void openNotificationLink?.({ kind: 'session', sessionId: session.sessionId, projectId: session.projectId });
     });
 
     notification.show();

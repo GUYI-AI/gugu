@@ -1,15 +1,18 @@
-import { stageFileHandle } from '@gugu/core/shared/fileResolver'
-import type { LocalUsageRequest, LocalUsageSnapshot } from '@gugu/core/shared/usage/dailyUsage'
+import { nativeDesktopAccountClosureV2, resumeDesktopAgentsAfterAccountClosure } from './desktopAccountClosureV2'
+import { nativeDesktopAccountClosure } from './desktopAccountClosure'
+import type { RpcRouter } from '@main/rpc'
+import { createRPCClient } from '@shared/lib/ipc/rpc'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { normalizeDeviceRow } from '@gugu/core/cloud/devices'
 import type { HumanAuthSession } from '@gugu/core'
-import type { AppPlatform, FeedbackLogTail } from './types'
+import type { AppPlatform, SystemPermission } from './types'
+import type { FeedbackAttachments } from '../../shared/feedback-attachments'
 import { writeBrowserClipboardText } from './browserClipboard'
+import { desktopIpc } from './desktopIpc'
 import { unavailableCapability } from './errors'
-import { anchorDownload } from './anchorDownload'
 import { systemSettingsUrl, type HostOs } from '../../shared/system-settings-urls'
 import { detectHostOs } from '@shared/host-os'
-import type { SystemPermission } from './types'
+import { electronAuthCallbacks, watchElectronOpenedLinks } from './electronOpenedLinks'
 
 /** @@@host-os 系统探针只有 `@shared/host-os` 一条;这里只是把 'other' 翻成本地的 ''。 */
 function hostOs(): HostOs {
@@ -47,9 +50,39 @@ function unavailable(feature: string): Error {
  * 不会有任何声音,这种形状迟早还会再咬一次。
  */
 
+/**
+ * The desktop's one way to save a file: main's save dialog and write, the same as the Files App's `files.download`
+ * (app-files.ts `saveBytesAs`). An `<a download>` here was handed to Electron's own download, which showed no dialog and
+ * wrote nothing, so every Save did nothing at all (gugu-dev#1623). Cancelled = `saved: false`; a failure throws, for the
+ * caller's own error line.
+ */
+async function saveThroughMainDialog(blob: Blob, filename: string): Promise<{ saved: boolean }> {
+  const { rpc } = await import('@renderer/lib/ipc')
+  const result = await rpc.extensions.saveFile({ name: filename, bytes: new Uint8Array(await blob.arrayBuffer()) })
+  if (!result.success) throw new Error(result.error)
+  return { saved: result.target !== null }
+}
+
 export const electronPlatform: AppPlatform = {
+  accountClosure: nativeDesktopAccountClosure,
+  accountClosureV2: nativeDesktopAccountClosureV2,
+  resumeAgentsAfterAccountClosure: resumeDesktopAgentsAfterAccountClosure,
   kind: 'electron',
   documentTitle: '咕咕 Desktop',
+  authCallbacks: electronAuthCallbacks,
+  watchOpenedLinks: watchElectronOpenedLinks,
+  oauthBrowser: {
+    async openLinkBrowser(url, redirectTo) {
+      const api = electronApi()
+      if (!api) throw unavailable('OAuth browser')
+      await api.invoke('auth:open-link-browser', { url, redirectTo })
+    },
+    async openBrowser(url) {
+      const api = electronApi()
+      if (!api) throw unavailable('OAuth browser')
+      await api.invoke('auth:open-browser', url)
+    },
+  },
   /**
    * 桌面**跳得到系统设置、但查不到状态**:macOS 不给应用读通知授权,按文件夹的访问授权
    * 也只能弹框要、不能查(Electron 无接口;node-mac-permissions 2.5.0 实测
@@ -71,30 +104,39 @@ export const electronPlatform: AppPlatform = {
     backgroundWatch: false,
     barcodeScan: false,
     sessionHost: true,
+    modelSettings: true,
     externalFileOpen: true,
-    logTail: true,
     appRelaunch: true,
     shareToApps: false,
+    mobileApps: false,
+    phoneDevice: false,
+    phoneAgentHost: false,
+    readingZoomMemory: true,
   },
   async relaunchApp() {
     const api = electronApi()
     if (!api?.relaunchApp) throw unavailable('appRelaunch')
     await api.relaunchApp()
   },
-  async syncResolvedLocale(locale) {
-    const api = electronApi()
-    if (!api?.syncResolvedLocale) throw unavailable('resolvedLocaleSync')
-    await api.syncResolvedLocale(locale)
-  },
   subscribeAppForeground(listener) {
     const api = electronApi()
     if (!api?.onAppForeground) throw unavailable('App foreground subscription')
     return api.onAppForeground(listener)
   },
+  subscribeHostCloudAnswers(listener) {
+    const api = electronApi()
+    if (!api?.subscribeHostCloudAnswers) throw unavailable('Host cloud answers subscription')
+    return api.subscribeHostCloudAnswers(listener)
+  },
   subscribeAppActive(listener) {
     const api = electronApi()
     if (!api?.subscribeAppActive) throw unavailable('App active subscription')
     return api.subscribeAppActive(listener)
+  },
+  subscribeAppPresence(listener) {
+    const api = electronApi()
+    if (!api?.subscribeAppPresence) throw unavailable('App presence subscription')
+    return api.subscribeAppPresence(listener)
   },
   subscribeLocalDeviceIdentified(listener) {
     const api = electronApi()
@@ -127,15 +169,15 @@ export const electronPlatform: AppPlatform = {
     if (!api?.fetchChangelog) throw unavailable('Release notes')
     return api.fetchChangelog()
   },
-  async readLogTail() {
+  async collectFeedback(context) {
     const api = electronApi()
-    if (!api?.getFeedbackLogTail) throw unavailable('Log tail')
-    return (await api.getFeedbackLogTail()) as FeedbackLogTail
+    if (!api?.collectFeedback) throw unavailable('Feedback attachments')
+    return (await api.collectFeedback(context)) as FeedbackAttachments
   },
-  async readDeviceFreeCreditsStatus() {
+  async readDeviceFreeCreditsStatus(expectedUserId) {
     const api = electronApi()
     if (!api?.invoke) throw unavailable('Device free credits status')
-    const status = await api.invoke('device:free-credits-status')
+    const status = await api.invoke('device:free-credits-status', expectedUserId)
     if (status === null || status === 'granted' || status === 'already_claimed' || status === 'device_full' || status === 'not_confirmed') return status
     throw new Error('Unexpected device free credits status')
   },
@@ -143,13 +185,17 @@ export const electronPlatform: AppPlatform = {
     const api = electronApi()
     return api?.getAppVersion ? api.getAppVersion() : ''
   },
-  saveFile: anchorDownload,
-  async openRemoteFile(file, filename) {
+  saveFile: saveThroughMainDialog,
+  // A picture in a message is fetched by main, without the page's cookies or Referer (electron/web-image-host.ts).
+  async fetchWebImage(url) {
     const api = electronApi()
-    if (!api?.invoke) throw unavailable('External file open')
-    const id = await stageFileHandle(file, filename, command => api.invoke('files:stage', command))
-    await api.invoke('files:stage-open', { id })
+    if (!api?.invoke) throw unavailable('Web pictures')
+    const { bytes, contentType } = await api.invoke('web-image:fetch', url) as { bytes: Uint8Array; contentType: string }
+    return new Blob([bytes as Uint8Array<ArrayBuffer>], { type: contentType })
   },
+  // Main opens a chat file from this machine's copy (`openAttachmentInSystemApp` → `files:read` op `open-with`): the window
+  // never hands its bytes back.
+  async openRemoteFile() { throw unavailable('External file open from the window') },
   async writeClipboardText(value) {
     const api = electronApi()
     if (api?.writeClipboardText) {
@@ -158,11 +204,13 @@ export const electronPlatform: AppPlatform = {
     }
     await writeBrowserClipboardText(value)
   },
+  async writeClipboardImage(png) {
+    const api = electronApi()
+    if (!api?.writeClipboardImage) throw unavailable('Image clipboard')
+    await api.writeClipboardImage(new Uint8Array(await png.arrayBuffer()))
+  },
   setBadge(count) {
     electronApi()?.setBadge(count)
-  },
-  setTrayBadgeEnabled(enabled) {
-    electronApi()?.setTrayBadgeEnabled(enabled)
   },
   async scanQrCode() {
     throw unavailable('QR scan')
@@ -183,13 +231,11 @@ export const electronPlatform: AppPlatform = {
   },
   async openSystemPermissionSettings(permission) {
     // 「去系统里开这项权限」桌面也做得到,走的是全仓唯一那份地址表。
-    // window.open 在 Electron 里被 main.ts 的 setWindowOpenHandler 接走 → shell.openExternal,
-    // 自定义 scheme 照样走得通,不需要另开一条 IPC。
-    if (permission !== 'notifications' && permission !== 'fileAccess') return false
+    // 走设备能力页「打开系统设置」那条 IPC(主进程只放行系统设置的 scheme);主窗的 window.open 只放行网页、邮件、电话。
+    if (permission !== 'notifications' && permission !== 'fileAccess' && permission !== 'microphone') return false
     const url = systemSettingsUrl(permission, hostOs())
     if (!url) return false
-    window.open(url)
-    return true
+    return await desktopIpc()?.rpc['device-actions:open-system-settings'](url) === true
   },
   async setBackgroundWatch() {
     // 桌面上没有这个概念:窗口最小化了进程照样在跑,连接不会被系统掐。
@@ -197,6 +243,16 @@ export const electronPlatform: AppPlatform = {
   },
   async shareToApps() {
     throw unavailable('Share to other apps')
+  },
+  async prepareAccountIdentityMigration(ownerId: string) {
+    const api = electronApi()
+    if (!api?.prepareAccountIdentityMigration) throw unavailable('Account identity migration')
+    await api.prepareAccountIdentityMigration(ownerId)
+  },
+  async finishAccountIdentityMigration(ownerId: string) {
+    const api = electronApi()
+    if (!api?.finishAccountIdentityMigration) throw unavailable('Account identity migration')
+    await api.finishAccountIdentityMigration(ownerId)
   },
   async writeHumanAuthSession(session: HumanAuthSession) {
     const api = electronApi()
@@ -218,11 +274,6 @@ export const electronPlatform: AppPlatform = {
     if (!api?.notifyScheduledTasksChanged) throw unavailable('Device runtime notification')
     api.notifyScheduledTasksChanged()
   },
-  notifyOwnedAgentsChanged() {
-    const api = electronApi()
-    if (!api?.notifyOwnedAgentsChanged) throw unavailable('Owned agents change notification')
-    api.notifyOwnedAgentsChanged()
-  },
   getPathForFile(file) {
     return electronApi()?.getPathForFile(file) ?? ''
   },
@@ -237,10 +288,10 @@ export const electronPlatform: AppPlatform = {
     if (!api?.rendererCmdResult) throw unavailable('Renderer command bridge')
     api.rendererCmdResult(domain, reqId, result)
   },
-  async getLocalUsageSnapshot(request: LocalUsageRequest): Promise<LocalUsageSnapshot> {
+  async getLocalUsageSnapshot(request) {
     const api = electronApi()
     if (!api?.invoke) throw unavailable('Local usage snapshot')
-    return await api.invoke('usage.localDaily', request) as LocalUsageSnapshot
+    return await createRPCClient<Pick<RpcRouter, 'usage'>>((...args) => api.invoke(...args)).usage.localDaily(request)
   },
   async getLocalDeviceSelfSnapshot(): Promise<Device | null> {
     const api = electronApi()
@@ -253,19 +304,5 @@ export const electronPlatform: AppPlatform = {
     const api = electronApi()
     if (!api?.getAgentCreationTools) throw unavailable('Agent creation tools')
     return api.getAgentCreationTools()
-  },
-  // @@@4526 ❌ 不走上面那种「桥上没有就静默 return」:那正是这张票的形状——本机足迹一个没释放,
-  // UI 却照说 Agent deleted。在 Electron 上这半必须存在,缺了就是装配错误,fail loud。
-  async releaseOwnedAgentLocalFootprint(agentUserId: string): Promise<void> {
-    const api = electronApi()
-    if (!api?.releaseOwnedAgentLocalFootprint) throw unavailable('Owned agent local footprint release')
-    await api.releaseOwnedAgentLocalFootprint(agentUserId)
-  },
-  // @@@share-card-rename 同上,缺桥就是装配错误:静默 return 会让云端改了名、会话页还叫旧名,
-  // 而那个「两页两个名字」正是这一半存在的理由。
-  async renameOwnedAgentLocalFootprint(agentUserId: string, name: string): Promise<void> {
-    const api = electronApi()
-    if (!api?.renameOwnedAgentLocalFootprint) throw unavailable('Owned agent local footprint rename')
-    await api.renameOwnedAgentLocalFootprint(agentUserId, name)
   },
 }

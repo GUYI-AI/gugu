@@ -11,6 +11,7 @@ import android.net.Uri;
 import android.os.IBinder;
 import com.getcapacitor.JSObject;
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
@@ -19,7 +20,6 @@ import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
 import java.util.HashMap;
 import java.util.ArrayList;
 import java.util.List;
@@ -41,6 +41,7 @@ public class GuguAgentHostService extends Service {
     private static final Map<String, JSObject> STATES = new HashMap<>();
     private static volatile GuguAgentHostService active;
     private static volatile String reservedOwner;
+    static final PhoneAgentOwnerRuns OWNED_RUNS = new PhoneAgentOwnerRuns();
     private static final String ACTION_CANCEL_NOTIFICATION_TASK = "app.gugu.chat.action.CANCEL_PHONE_AGENT_TASK";
     private volatile String notificationSignature;
     private final ExecutorService work = Executors.newCachedThreadPool();
@@ -48,6 +49,16 @@ public class GuguAgentHostService extends Service {
     private volatile HostRun current;
 
     @Override public IBinder onBind(Intent intent) { return null; }
+
+    static void refreshRecordingSync(String owner) {
+        GuguAgentHostService service = active;
+        HostRun run = service == null ? null : service.current;
+        if (run == null || !run.owner.equals(owner) || !run.isCurrent()) return;
+        boolean enabled = GuguRecordingSync.enabled(service, owner);
+        if (!enabled) run.recordingWatch.close();
+        run.send(new JSObject().put("type", "recording_sync_enabled").put("ownerId", owner).put("enabled", enabled));
+        run.refreshNotification();
+    }
 
     static void reserveOwner(String owner) {
         synchronized (LOCK) { reservedOwner = GuguAgentHostPolicy.owner(owner); }
@@ -77,10 +88,11 @@ public class GuguAgentHostService extends Service {
         }
         try {
             String owner = GuguAgentHostPolicy.owner(intent.getStringExtra("ownerId"));
+            AccountClosurePreparation.requireOpen(this, owner);
             JSObject config = GuguAgentHostStore.read(this, owner);
             if (config == null) throw new IllegalStateException("手机宿主尚未配置");
             HostRun running = current;
-            if (running == null || !running.owner.equals(owner) || !running.alive()) foreground("手机 Agent 正在连接", "点此查看这台手机上的 Agent");
+            if (running == null || !running.owner.equals(owner) || !running.alive()) foreground("手机智能体正在连接", "点此查看这台手机上的智能体");
             HostRun previous = null;
             HostRun configured;
             boolean launch;
@@ -95,6 +107,8 @@ public class GuguAgentHostService extends Service {
                 } else {
                     previous = run;
                     configured = new HostRun(owner, config, startId);
+                    HostRun owned = configured;
+                    OWNED_RUNS.add(owner, owned.exited, () -> { owned.closingAuth = true; owned.stop(); });
                     current = configured;
                     launch = true;
                 }
@@ -127,8 +141,12 @@ public class GuguAgentHostService extends Service {
             JSObject saved = STATES.get(owner);
             if (saved == null) {
                 File file = stateFile(context, owner);
-                saved = file.exists() ? new JSObject(new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8))
-                    : new JSObject().put("ownerId", owner).put("status", "stopped").put("sessions", new JSONArray());
+                try {
+                    saved = file.exists() ? new JSObject(new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8))
+                        : new JSObject().put("ownerId", owner).put("status", "stopped").put("sessions", new JSONArray());
+                } catch (JSONException error) {
+                    throw new IllegalStateException("手机宿主状态文件损坏，请在「这台手机」中重新启动手机智能体", error);
+                }
             }
             JSObject out = new JSObject(saved.toString());
             HostRun run = active == null ? null : active.current;
@@ -214,19 +232,29 @@ public class GuguAgentHostService extends Service {
         PendingCall(String signature) { this.signature = signature; }
     }
 
+    static boolean ownerIsBusy(String owner) {
+        return owner.equals(reservedOwner) || OWNED_RUNS.busy(owner);
+    }
+    static void forgetClosedOwner(String owner) { synchronized (LOCK) { STATES.remove(owner); } }
+
     static CompletableFuture<Void> stopOwnerAndWait(Context context, String owner, boolean clearCredentials) throws Exception {
-        GuguAgentHostService service = active;
-        HostRun run = service == null ? null : service.current;
-        if (run == null || !run.owner.equals(owner)) { stopOwner(context, owner, clearCredentials); return CompletableFuture.completedFuture(null); }
+        GuguAgentHostPolicy.owner(owner);
         var grants = GuguAgentService.permissions(context);
         if (owner.equals(grants.getString("owner", ""))) { grants.edit().clear().commit(); GuguNotificationListener.setCollecting(false); }
-        run.closingAuth = true;
-        run.stop();
-        return run.exited.thenRun(() -> {
+        releaseReservation(owner);
+        return OWNED_RUNS.stopAndAwait(owner).thenRun(() -> {
             try { if (clearCredentials) GuguAgentHostStore.clear(context, owner); }
             catch (Exception error) { throw new java.util.concurrent.CompletionException(error); }
             finally { releaseReservation(owner); }
         });
+    }
+    static CompletableFuture<Void> stopOwnerRuntimeAndWaitForClosure(AccountClosureOperationV2.SideEffects admission) throws Exception {
+        admission.check();
+        // Auth owner/SID replacement stays fenced until dispatch returns. No Auth
+        // monitor is held while taking LOCK or invoking a captured run's stop.
+        // Grants were revoked once under the proof; do not clear them again here.
+        releaseReservation(admission.ownerId);
+        return OWNED_RUNS.stopAndAwait(admission.ownerId);
     }
 
     static void stopOwner(Context context, String owner, boolean clearCredentials) throws Exception {
@@ -243,6 +271,7 @@ public class GuguAgentHostService extends Service {
 
     private final class HostRun {
         final String owner;
+        final GuguRecordingSync.Watch recordingWatch = new GuguRecordingSync.Watch(GuguAgentHostService.this);
         final String notificationNonce = UUID.randomUUID().toString();
         volatile PhoneAgentNotificationPolicy.Execution notificationExecution;
         volatile String notificationCancelJob;
@@ -373,7 +402,10 @@ public class GuguAgentHostService extends Service {
                             if (!isCurrent()) throw new IllegalStateException("手机宿主已停止");
                             config = GuguAgentHostStore.updateSession(GuguAgentHostService.this, owner, session);
                         }
-                        if (signedOut) stopOwner(GuguAgentHostService.this, owner, true);
+                        if (signedOut) {
+                            GuguRecordingSync.revoke(GuguAgentHostService.this, owner);
+                            stopOwner(GuguAgentHostService.this, owner, true);
+                        }
                         pending.complete(new JSObject().put("available", true).put("session", session).put("signedOut", signedOut));
                     } catch (Exception error) { pending.completeExceptionally(error); throw error; }
                 } else {
@@ -387,6 +419,18 @@ public class GuguAgentHostService extends Service {
                     if (event.has("result")) result.put("result", event.get("result"));
                     if (event.optJSONObject("error") != null) result.put("error", new JSONObject(redact(event.getJSONObject("error").toString())));
                     pending.result.complete(result);
+                }
+            } else if ("recording_sync_log".equals(type)) {
+                String epoch = event.optString("epoch");
+                boolean directory = event.optBoolean("directory");
+                if (event.optBoolean("failed")) {
+                    String code = event.optString("code", "sync_failed");
+                    if (!code.matches("[a-z_]{1,48}")) code = "sync_failed";
+                    GuguRecordingSync.report(GuguAgentHostService.this, owner, epoch, code, event.optString("recordingId"), false, event.optBoolean("terminal"), directory);
+                    android.util.Log.w("GuguRecordingSync", code);
+                } else {
+                    GuguRecordingSync.report(GuguAgentHostService.this, owner, epoch, "", event.optString("recordingId"), event.optBoolean("frameComplete"), false, directory);
+                    if (!directory) android.util.Log.i("GuguRecordingSync", "sent bytes=" + event.optInt("bytes") + " offset=" + event.optLong("offset"));
                 }
             } else if ("native_tool".equals(type)) {
                 if (event.optString("sessionId").isEmpty() || event.optString("id").isEmpty()) throw new SecurityException("手机工具缺少会话归属");
@@ -435,7 +479,8 @@ public class GuguAgentHostService extends Service {
 
         void sendConfiguration() {
             if (!isCurrent()) return;
-            try { send(new JSObject(config.toString()).put("type", "configure")); }
+            try { send(new JSObject(config.toString()).put("type", "configure")
+                .put("recordingSyncEnabled", GuguRecordingSync.enabled(GuguAgentHostService.this, owner))); }
             catch (Exception error) { state("failed", false, "无法发送手机宿主配置"); }
         }
 
@@ -445,6 +490,20 @@ public class GuguAgentHostService extends Service {
                 String name = event.getString("name");
                 JSONObject args = event.optJSONObject("args");
                 if (args == null) args = new JSONObject();
+                if (name.startsWith("recording_sync.")) {
+                    var context = GuguAgentHostService.this;
+                    var data = switch (name) {
+                        case "recording_sync.configuration" -> GuguRecordingSync.configuration(context, owner);
+                        case "recording_sync.files" -> GuguRecordingSync.files(context, owner, args.getString("epoch"));
+                        case "recording_sync.directory_version" -> new JSObject().put("version", recordingWatch.version(owner, args.getString("epoch")));
+                        case "recording_sync.active_files" -> GuguRecordingSync.activeFiles(context, owner, args.getString("epoch"), args.getJSONArray("ids"));
+                        case "recording_sync.file_snapshot" -> GuguRecordingSync.fileSnapshot(context, owner, args.getString("epoch"), args.getString("id"));
+                        case "recording_sync.read" -> GuguRecordingSync.read(context, owner, args.getString("epoch"), args);
+                        default -> throw new IllegalArgumentException("Unsupported recording sync operation");
+                    };
+                    toolResult(event, new JSObject().put("ok", true).put("data", data));
+                    return;
+                }
                 if ("device.action".equals(name)) {
                     name = args.getString("action");
                     args = args.optJSONObject("args");
@@ -588,6 +647,7 @@ public class GuguAgentHostService extends Service {
                 if (stopping) return;
                 stopping = true;
             }
+            recordingWatch.close();
             send(new JSObject().put("type", "host_stop").put("ownerId", owner));
             state("stopped", false, "手机宿主已停止");
             Process child = process;
@@ -605,28 +665,27 @@ public class GuguAgentHostService extends Service {
         void persist(JSObject next) {
             if (current != this && !"stopped".equals(next.optString("status"))) return;
             synchronized (LOCK) {
-                next.put("ownerId", owner).put("deviceId", config.optString("deviceId")).put("updatedAt", System.currentTimeMillis());
-                JSObject previous = STATES.get(owner);
-                if (!next.has("sessions")) {
-                    next.put("sessions", previous == null ? new JSONArray() : previous.optJSONArray("sessions"));
+                synchronized (GuguAuthStoragePlugin.STORAGE_LOCK) {
+                    try {
+                        AccountClosurePreparation.requireWritableState(GuguAgentHostService.this, owner);
+                        next.put("ownerId", owner).put("deviceId", config.optString("deviceId")).put("updatedAt", System.currentTimeMillis());
+                        JSObject previous = STATES.get(owner);
+                        if (!next.has("sessions")) next.put("sessions", previous == null ? new JSONArray() : previous.optJSONArray("sessions"));
+                        if (!next.has("project") && previous != null && previous.has("project")) next.put("project", previous.optJSONObject("project"));
+                        if (!next.has("taskTimeline") && previous != null && previous.has("taskTimeline")) next.put("taskTimeline", previous.optBoolean("taskTimeline"));
+                        STATES.put(owner, next);
+                        File target = stateFile(GuguAgentHostService.this, owner);
+                        target.getParentFile().mkdirs();
+                        DurableFile.write(target, next.toString().getBytes(StandardCharsets.UTF_8));
+                    } catch (Exception error) { android.util.Log.e("GuguAgentHost", "Cannot persist phone host state"); }
                 }
-                if (!next.has("project") && previous != null && previous.has("project")) next.put("project", previous.optJSONObject("project"));
-                if (!next.has("taskTimeline") && previous != null && previous.has("taskTimeline")) next.put("taskTimeline", previous.optBoolean("taskTimeline"));
-                STATES.put(owner, next);
-                try {
-                    File target = stateFile(GuguAgentHostService.this, owner);
-                    target.getParentFile().mkdirs();
-                    File temp = new File(target.getPath() + ".tmp");
-                    Files.write(temp.toPath(), next.toString().getBytes(StandardCharsets.UTF_8));
-                    Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
-                } catch (Exception error) { android.util.Log.e("GuguAgentHost", "Cannot persist phone host state"); }
             }
         }
 
         String redact(String value) { return GuguAgentHostPolicy.publicMessage(value, config.optString("accessToken"), config.optString("refreshToken"), config.optString("supabaseAnonKey")); }
         JSObject sanitize(JSObject event) throws Exception {
             JSObject out = new JSObject().put("ownerId", owner);
-            String[] keys = {"status", "ready", "message", "error", "sessions", "project", "taskTimeline", "lastHeartbeatAt"};
+            String[] keys = {"status", "ready", "message", "error", "sessions", "project", "taskTimeline", "lastHeartbeatAt", "accountRevision"};
             for (String key : keys) if (event.has(key)) out.put(key, event.get(key));
             return new JSObject(redact(out.toString()));
         }
@@ -656,6 +715,7 @@ public class GuguAgentHostService extends Service {
         }
         String title = PhoneAgentNotificationPolicy.title(run.notificationHostStatus, run.notificationReady, execution, run.notificationWaitingTasks);
         String text = PhoneAgentNotificationPolicy.detail(run.notificationHostStatus, run.notificationReady, execution, run.notificationWaitingTasks);
+        if (GuguRecordingSync.enabled(this, run.owner)) text = getString(R.string.recording_sync_notification_prefix) + text;
         String identity = run.notificationNonce + (execution == null ? "" : ":" + execution.sessionId + ":" + execution.jobId + ":" + execution.phase);
         foreground(title, text, cancel, identity);
     }
@@ -666,12 +726,12 @@ public class GuguAgentHostService extends Service {
         String signature = title + "\n" + text + "\n" + identity + ":" + (cancel != null);
         if (signature.equals(notificationSignature)) return;
         NotificationManager manager = getSystemService(NotificationManager.class);
-        manager.createNotificationChannel(new NotificationChannel("phone-agent-host", "手机 Agent 宿主", NotificationManager.IMPORTANCE_LOW));
+        manager.createNotificationChannel(new NotificationChannel("phone-agent-host", "手机智能体宿主", NotificationManager.IMPORTANCE_LOW));
         PendingIntent open = PendingIntent.getActivity(this, 7562, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification.Builder builder = new Notification.Builder(this, "phone-agent-host").setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(title).setContentText(text).setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE).setShowWhen(false);
-        if (cancel != null) builder.addAction(new Notification.Action.Builder(android.R.drawable.ic_media_pause, "停止当前任务", cancel).build());
+        if (cancel != null) builder.addAction(new Notification.Action.Builder(android.R.drawable.ic_media_pause, "停止当前智能体", cancel).build());
         startForeground(7562, builder.build());
         notificationSignature = signature;
     }

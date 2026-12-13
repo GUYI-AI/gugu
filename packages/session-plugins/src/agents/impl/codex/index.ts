@@ -1,3 +1,4 @@
+import { CODEX_AUTH_CONNECTIONS } from '../../connection-capabilities';
 import { platformModel } from './platform-model';
 import {
   definePlugin,
@@ -6,6 +7,7 @@ import {
   type AgentAuthStatus,
   type AgentMemoryDescriptor,
   type SessionBundleDescriptor,
+  guguBridgeRevert,
 } from '@gugu/session-core/agents/plugins';
 import type { AcpPlatformInjection } from '@gugu/session-core/acp';
 import {
@@ -15,6 +17,7 @@ import {
   codexSessionBundleDescriptor,
   codexCredentialLifecycle,
   codexProjectTrustArgs,
+  codexThreadPermissionFor,
   GUGU_CODEX_MCP_CONFIG_ENV,
   GUGU_CODEX_NOTIFY_CONFIG_ENV,
   materializeCodexSessionBundle,
@@ -37,6 +40,7 @@ import { codexPlatformModelFacts, GUGU_PLATFORM_MODELS_ENV } from './platform-mo
 import { codexPlatformProviderConfigArgs } from './platform-provider-args';
 import { CODEX_PERMISSION_MODES } from './permission-modes';
 import { codexCredentialInfo } from './auth';
+import { CODEX_NATIVE_AUTH_ROOT, requestNativeCodexAccess } from '@gugu/core/local/codex-native-auth.mjs';
 import { codexSubscriptionBehavior } from './subscription';
 import { codexScopedMcpAdapter } from './mcp-scopes';
 import { CODEX_WIRE_API } from './platform';
@@ -83,10 +87,11 @@ function codexAppServerPlatformArgs(platform: AcpPlatformInjection): string[] {
 
 const sessionBundle = codexSessionBundleDescriptor satisfies SessionBundleDescriptor;
 
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'codex',
     name: 'Codex',
+    publisher: 'OpenAI',
     description:
       'CLI that connects to OpenAI models for project-aware code assistance and terminal workflows.',
     websiteUrl: 'https://github.com/openai/codex',
@@ -108,11 +113,21 @@ export const plugin = definePlugin(
       kind: 'supported',
       // The native app-server bridge owns exactly one Codex thread per adapter process.
       maxSessionsPerProcess: 1,
+      // Mid-turn (#4846 matrix, codex 0.174.0, by effect): model, effort and permission are read back at once, but the
+      // running turn keeps the old ones; the next turn takes them. `fast` was not measured mid-turn and is sent at once
+      // as before.
       liveSettings: {
+        fast: {
+          channel: 'acp-config-option',
+          ack: 'ack-read-back',
+          reloadRequired: false,
+          recovery: 'none',
+          // Codex Fast uses twice the tokens (owner 2026-11-25).
+          tokenMultiplier: 2,
+        },
         model: {
           channel: 'provider-thread-settings',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
         },
@@ -122,7 +137,6 @@ export const plugin = definePlugin(
           // the thread/settings/updated notification and reports the selected profile back to ACP.
           channel: 'provider-thread-settings',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
           allowStartupDowngrade: true,
@@ -130,7 +144,6 @@ export const plugin = definePlugin(
         effort: {
           channel: 'provider-thread-settings',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
         },
@@ -141,9 +154,11 @@ export const plugin = definePlugin(
       // codex 0.146.0 `permissionProfile/list` 真机上报的内置档(冒号前缀=内置)。
       // 实测:自造档名 + `-c permissions.<档>.sandbox_mode=…` 注册出来的是空档,一律落回只读。
       modes: CODEX_PERMISSION_MODES,
+      modesExhaustive: true,
     },
     auth: {
       kind: 'supported',
+      connections: CODEX_AUTH_CONNECTIONS,
       methods: [
         {
           kind: 'cli-login',
@@ -154,6 +169,7 @@ export const plugin = definePlugin(
           // 默认的 `login` 回跳 localhost:1455,浏览器在用户自己电脑上时回不到那台机器。
           // 出处:openai/codex `codex-rs/login/src/device_code_auth.rs`(run_device_code_login)。
           headlessArgs: ['login', '--device-auth'],
+          logoutArgs: ['logout'],
           description: 'Open the Codex CLI sign-in flow in a terminal.',
         },
         {
@@ -320,11 +336,20 @@ export const provider = registerPluginBehavior(plugin, {
     materialize: materializeCodexSessionBundle,
   },
   acp: {
+    // Gugu's own bridge: `_meta.guguRevert` points, `_session/revert`.
+    revert: guguBridgeRevert,
+    // Its session/load replays the user messages it received: canonical evidence of delivered communications.
+    historyRecovery: { canonicalReplay: true },
     // codex 的 ACP 腿只有一座桥:咕咕自己写的 `runtime/codex-app-server-acp.mjs`(驱动用户自己那份
     // `codex app-server`),随应用一起构建;入口由宿主解析(#6394)。❌ 再回落到上游
     // `@agentclientprotocol/codex-acp` —— 那座桥没有 notify / 平台模型目录 / MCP 关闭集合这些通道,
     // 回落过去就是 #5050 那种静默的「探测与会话两个 adapter」。
     bridge: { kind: 'app-runtime', file: 'codex-app-server-acp.mjs' },
+    // The probe thread starts as a Gugu session does (Ask), not under the user's own config.toml default.
+    catalogProbeSessionMeta: (() => {
+      const { profile, threadStart } = codexThreadPermissionFor('read-only');
+      return { guguCodex: { permissionProfile: profile, threadStart: { ...threadStart } } };
+    })(),
     buildSpawn: (ctx) => {
       const credentialLifecycle = codexCredentialLifecycle('app-server');
       if (
@@ -370,12 +395,15 @@ export const provider = registerPluginBehavior(plugin, {
           // #6264 工作目录的信任按次给(见 codexProjectTrustArgs):聊天会话与模型目录探针都走这里,
           // ❌ 让 codex 把「信任这个目录」写进用户自己的 config.toml。
           ...codexProjectTrustArgs(ctx.cwd),
-          ...(platform ? codexAppServerPlatformArgs(platform) : []),
+          // 平台模型:咕咕的 provider。否则选中的 API 连接要的 provider(
+          // key 由 env_key 指的 OPENAI_API_KEY 带)—— 平台恒赢,两份 ❌ 同时上(后一份 `-c` 会盖掉前一份)。
+          ...(platform ? codexAppServerPlatformArgs(platform) : (ctx.connectionArgs ?? [])),
           ...(ctx.capabilityArgs ?? []),
         ],
         env: {
           ELECTRON_RUN_AS_NODE: '1',
           GUGU_CODEX_BIN: codexBin,
+          ...(process.env.GUGU_APP_VERSION ? { GUGU_APP_VERSION: process.env.GUGU_APP_VERSION } : {}),
           // @@@5380 agent 事件 hook 的 `notify` 回调 —— 桥把它并进 thread-open 的 `config`
           // map(与 MCP 同一扇门),❌ 不拼 argv `-c`:#5363 已经把这条腿的 MCP 从 argv 迁走,
           // 再从 argv 递 notify 就是同一个进程两扇门(#5380)。
@@ -441,8 +469,9 @@ export const provider = registerPluginBehavior(plugin, {
         autoApproveFlag:
           '-c approval_policy="never" -c sandbox_mode="danger-full-access" --dangerously-bypass-hook-trust',
         // `codex --help` 0.146.0: `-s, --sandbox <read-only|workspace-write|danger-full-access>`。
-        // 编辑档不给 flag —— codex 自己的默认就是那一档。
-        readOnlyFlag: '-s read-only',
+        // Set both sandbox and reviewer explicitly; vendor-global defaults must not replace the session choice.
+        readOnlyFlag: '-s read-only -a on-request -c approvals_reviewer="user"',
+        aiReviewFlag: '-s workspace-write -a on-request -c approvals_reviewer="auto_review"',
         initialPromptFlag: '',
         resumeFlag: 'resume',
         cliSessionIdFlag: ' ',
@@ -464,11 +493,21 @@ export const provider = registerPluginBehavior(plugin, {
 export {
   CODEX_GUGU_CAPABILITY_PACKAGE,
   CODEX_ACP_MINIMUM_VERSION,
-  codexSessionBundleDescriptor,
   materializeCodexSessionBundle,
 };
 
 async function codexAuthStatus(ctx: AgentAuthContext): Promise<AgentAuthStatus> {
+  if (ctx.env[CODEX_NATIVE_AUTH_ROOT]) {
+    try {
+      const access = await requestNativeCodexAccess(ctx.env);
+      return access ? { kind: 'authenticated', credentialKind: 'subscription', ...(access.account ? { account: access.account } : {}) }
+        : { kind: 'unauthenticated' };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Run codex login to sign in again';
+      return /refresh token.*revoked/i.test(message) ? { kind: 'unauthenticated', reason: 'expired', message }
+        : { kind: 'unknown', message };
+    }
+  }
   const envStatus = authenticatedFromEnv(ctx, ['OPENAI_API_KEY']);
   if (envStatus.kind === 'authenticated') return { ...envStatus, credentialKind: 'api-key' };
   const status = await commandAuthStatus({ ...ctx, cli: codexBinaryForSpawn(ctx) }, ['login', 'status'], {

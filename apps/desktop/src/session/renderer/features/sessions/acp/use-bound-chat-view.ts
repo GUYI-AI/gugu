@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { ChatView } from '@renderer/lib/chat/chat-transcript';
 
 /** 只要求「能接住句柄」的那一面 —— 判据因此不必造一个完整的 store。 */
-export type ChatViewBinder = {
+type ChatViewBinder = {
   bindView(view: ChatView | null): void;
 };
 

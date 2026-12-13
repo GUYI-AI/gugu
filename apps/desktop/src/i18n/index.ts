@@ -1,27 +1,23 @@
 export {
   FALLBACK_LOCALE,
   LOCALE_CHANGED_EVENT,
-  LOCALE_STORAGE_KEY,
   SUPPORTED_LOCALES,
   isLocalePreference,
   matchSupportedLocale,
-  readLocalePreference,
   resolveLocale,
   resolveSystemLocale,
   type LocalePreference,
-  type LocaleSnapshot,
   type SupportedLocale,
-} from './locale'
+} from '../../shared/locale'
 export {
-  formatDate, formatNumber, formatRelativeTime,
-  type FormatRelativeTimeOptions,
+  formatDate, formatNumber, formatRelativeTime, metadataSeparator
 } from './format'
 export {
   getLocaleSnapshot,
   i18n,
   registerLocaleNamespace,
-  setLocalePreference,
   subscribeLocale,
 } from './runtime'
+export { setLocalePreference } from '../lib/devicePreferences'
 export { LocalizationProvider } from './react'
 export { useLocale } from './useLocale'

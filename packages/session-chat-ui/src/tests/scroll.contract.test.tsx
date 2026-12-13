@@ -15,6 +15,8 @@
  * failing) product reading.
  */
 
+import { createComputed, createRoot } from 'solid-js';
+import { applyTranscriptSnapshot } from '../../../../apps/desktop/src/components/assistant-ui/transcript-sync';
 import { createChatContext } from '@session-chat/chat-context';
 import { createChatView } from '@session-chat/chat-view';
 import { STICK_THRESHOLD_PX } from '@session-chat/core/stick-to-bottom';
@@ -108,10 +110,10 @@ async function mountTranscript(
   itemCount: number,
   opts: {
     composer?: 'slot' | 'none'; height?: number; turns?: TranscriptTurn[];
-    pinUserMessages?: boolean; unreadId?: string; top?: number; agentConversation?: boolean;
+    unreadId?: string; top?: number; agentConversation?: boolean;
   } = {}
 ): Promise<Mounted> {
-  const ctx = createChatContext(opts.agentConversation ? { layout: { preset: 'double', userGutter: 0, agentConversation: true } } : { theme: DEFAULT_THEME });
+  const ctx = createChatContext(opts.agentConversation ? { locale: () => 'en-US', layout: { preset: 'double', userGutter: 0, agentConversation: true } } : { locale: () => 'en-US', theme: DEFAULT_THEME });
   const state = createChatState(ctx);
   state.transcript.history.seed(opts.turns ?? generateMockTranscript(itemCount, 7));
 
@@ -122,7 +124,7 @@ async function mountTranscript(
 
   const mountView = async () => {
     const view = createChatView({
-      context: ctx, state, parent: host, composer: opts.composer, pinUserMessages: opts.pinUserMessages,
+      context: ctx, state, parent: host, composer: opts.composer,
       onViewMounted: ready => {
         if (!opts.unreadId) return;
         ready.setScrollMode({ kind: 'anchor', itemId: opts.unreadId, edge: 'top', offset: -8 });
@@ -173,18 +175,110 @@ afterEach(() => {
 });
 
 describe('transcript scroll behaviour across the P3 row redraw', () => {
+  it('positions idle transcript rows without reserving a transform layer per row', async () => {
+    const { scrollEl } = await mountTranscript(48);
+    const rows = [...scrollEl.querySelectorAll('[data-chat-rows] > [data-index]')];
+    expect(rows.length).toBeGreaterThan(1);
+    expect(rows.some(row => getComputedStyle(row).willChange.includes('transform'))).toBe(false);
+  });
+
+  it.each(['done', 'cancelled'] as const)('keeps a short reply at its natural position while active, %s, and reopened', async status => {
+    const { state, host, scrollEl, remount } = await mountTranscript(0, { height: 600 });
+    state.transcript.activeTurn.set({
+      id: 'short', seq: 0, initiator: 'user', items: [
+        { kind: 'message', id: 'short-user', seq: 0, role: 'user', text: 'A short question.' },
+        { kind: 'message', id: 'short-reply', seq: 1, role: 'assistant', text: 'A short reply.' },
+      ],
+    });
+    await until('the short reply mounts', () => host.querySelector('[data-item-id="short-reply"]') !== null);
+    await settled(scrollEl);
+    expect(scrollEl.scrollTop, 'a short active reply has no artificial scroll range').toBe(0);
+    expect(scrollEl.scrollHeight).toBe(scrollEl.clientHeight);
+    const before = [rowOffset(scrollEl, 'short-user'), rowOffset(scrollEl, 'short-reply')];
+
+    state.transcript.activeTurn.commit(status);
+    await until('the turn is committed', () => state.transcript.state.activeTurnSnapshot === null);
+    await settled(scrollEl);
+    expect([rowOffset(scrollEl, 'short-user'), rowOffset(scrollEl, 'short-reply')]).toEqual(before);
+    const reopened = await remount();
+    expect([rowOffset(reopened, 'short-user'), rowOffset(reopened, 'short-reply')]).toEqual(before);
+    expect(reopened.scrollTop).toBe(0);
+    expect(reopened.scrollHeight).toBe(reopened.clientHeight);
+  });
+
+  // `scrollFirst`: a scroll is pending when the width changes (a wheel, or the idle prefetch keeping the read phase busy, as
+  // under CI load). The read phase then reads scrollTop before the column's ResizeObserver: the browser lays out the
+  // rewrapped reply on that read, and its own scroll anchoring would move scrollTop there, which reads as the reader
+  // scrolling and re-anchors them in the old geometry (a round trip landed 14 sections off).
+  it.each([
+    ['', false],
+    [', also when a scroll is pending as it changes', true],
+  ])('keeps the reader at the same part of a long reply when the width changes%s', async (_when, scrollFirst) => {
+    const paragraphs = Array.from({ length: 60 }, (_, i) => `Section ${i}. ${'A line of reading that wraps as the column narrows. '.repeat(6)}`);
+    const turns: TranscriptTurn[] = [{ id: 'long', seq: 0, initiator: 'agent', items: [
+      { kind: 'message', id: 'long-reply', seq: 0, role: 'assistant', text: paragraphs.join('\n\n') },
+    ] }];
+    const m = await mountTranscript(0, { turns });
+    const section = () => {
+      const top = m.scrollEl.getBoundingClientRect().top;
+      const shown = [...m.scrollEl.querySelectorAll('p')].find((p) => p.getBoundingClientRect().bottom > top && /^Section \d+/.test(p.innerText));
+      return Number(/^Section (\d+)/.exec(shown!.innerText)![1]);
+    };
+    m.scrollEl.scrollTop = m.scrollEl.scrollHeight * 0.5;
+    await settled(m.scrollEl);
+    expect(m.state.scroll.get().kind).toBe('anchor');
+    const start = section();
+    expect(start).toBeGreaterThan(20);
+    const resize = (width: string) => {
+      m.host.style.width = width;
+      if (scrollFirst) m.scrollEl.dispatchEvent(new Event('scroll'));
+    };
+    resize('500px');
+    await settled(m.scrollEl);
+    expect(Math.abs(section() - start)).toBeLessThanOrEqual(1);
+    resize('800px');
+    await settled(m.scrollEl);
+    expect(section()).toBe(start);
+    expect(m.state.scroll.get().kind).toBe('anchor');
+  });
+
+  it('keeps anchor intent when shrinking content clamps its target', async () => {
+    const history: TranscriptTurn[] = [{ id: 'earlier', seq: 0, initiator: 'agent', items: [
+      { kind: 'message', id: 'earlier-reply', seq: 0, role: 'assistant', text: 'An earlier reply.' },
+    ] }];
+    const { state, view, host, scrollEl } = await mountTranscript(0, { turns: history, height: 600 });
+    const turn = (text: string): TranscriptTurn => ({ id: 'shrinking', seq: 1, initiator: 'user', items: [
+      { kind: 'message', id: 'reader-user', seq: 0, role: 'user', text: 'Keep this reading position.' },
+      { kind: 'message', id: 'shrinking-reply', seq: 1, role: 'assistant', text },
+    ] });
+    state.transcript.activeTurn.set(turn('A long response paragraph.\n\n'.repeat(50)));
+    await until('the long reply mounts', () => host.querySelector('[data-item-id="shrinking-reply"]') !== null);
+    await settled(scrollEl);
+    const intent = pinTopMode('reader-user');
+    view.setScrollMode(intent);
+    await settled(scrollEl);
+    expect(scrollEl.scrollTop, 'the anchor projection must move the real scroller before it shrinks').toBeGreaterThan(0);
+    expect(state.scroll.get()).toEqual(intent);
+
+    state.transcript.activeTurn.set(turn('A short response.'));
+    await until('the content shrinks below the viewport', () => scrollEl.scrollHeight === scrollEl.clientHeight);
+    await settled(scrollEl);
+    expect(scrollEl.scrollTop).toBe(0);
+    expect(state.scroll.get(), 'browser clamping is not reader input').toEqual(intent);
+  });
+
   it('places an unread sent bubble below the viewport top, with its receipt and floating composer', async () => {
     const receipt = (index: number) => `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`;
     const turns: TranscriptTurn[] = Array.from({ length: 30 }, (_, index) => ({
       id: `turn-${index}`, seq: index, initiator: 'agent', outcome: { kind: 'done' }, items: [{
         kind: 'mcp-tool-call', id: `call-${index}`, toolCallId: `call-${index}`, seq: 0,
-        title: 'Send', server: 'plugin_gugu-product_gugu', tool: 'message_send', status: 'done',
+        title: 'Send', server: 'gugu', tool: 'message_send', status: 'done',
         rawInput: JSON.stringify({ chat_id: '216189', text: `Unread ${index}` }),
         outputText: `sent (id=msg:${receipt(index)})`,
       }],
     }));
     const id = `call-12:sent:${receipt(12)}`;
-    const { view, host, scrollEl } = await mountTranscript(0, { composer: 'slot', height: 600, turns, pinUserMessages: true, unreadId: id, top: 45, agentConversation: true });
+    const { view, host, scrollEl } = await mountTranscript(0, { composer: 'slot', height: 600, turns, unreadId: id, top: 45, agentConversation: true });
     const body = () => host.querySelector<HTMLElement>(`[data-agent-conversation-message="${id}"] [data-user-card]`);
     await until('unread body is mounted', () => body() !== null);
     await settled(scrollEl);
@@ -285,6 +379,113 @@ describe('transcript scroll behaviour across the P3 row redraw', () => {
     ).toBeGreaterThan(STICK_THRESHOLD_PX);
   });
 
+  it.each(['new-turn', 'composer-resize'] as const)(
+    'keeps a small upward reading gesture detached through %s, until the reader returns to the end',
+    async change => {
+      const { scrollEl, view, appendCycle, state } = await mountTranscript(120, { composer: 'slot', turns: shortTurns('near', 80) });
+      view.scrollToBottom();
+      await settled(scrollEl);
+      const before = scrollEl.scrollTop;
+      scrollEl.scrollTop -= 24;
+      expect(scrollEl.scrollTop).toBeLessThan(before - 20);
+      await settled(scrollEl);
+      expect(state.scroll.get().kind, 'a deliberate upward scroll inside the old 48px zone still follows the tail').toBe('anchor');
+      const seen = readerRow(scrollEl);
+      expect(seen).not.toBeNull();
+      if (change === 'new-turn') appendCycle();
+      else view.composerSlot!.style.height = '180px';
+      await settled(scrollEl);
+      expect(state.scroll.get().kind).toBe('anchor');
+      expect(rowOffset(scrollEl, seen!.itemId)).toBeCloseTo(seen!.offset, 0);
+
+      scrollEl.scrollTop = scrollEl.scrollHeight;
+      await settled(scrollEl);
+      expect(state.scroll.get().kind, 'manually returning to the actual bottom restores follow').toBe('tail');
+      appendCycle();
+      await settled(scrollEl);
+      expect(distanceToBottom(scrollEl)).toBeLessThanOrEqual(1);
+    }
+  );
+
+  it('detaches even a one-pixel upward reading gesture from the end', async () => {
+    const m = await mountTranscript(0, { turns: shortTurns('one-pixel', 80) });
+    m.view.scrollToBottom();
+    await settled(m.scrollEl);
+    const before = m.scrollEl.scrollTop;
+    m.scrollEl.scrollTop -= 1;
+    expect(m.scrollEl.scrollTop).toBeLessThan(before - 0.5);
+    await settled(m.scrollEl);
+    expect(m.state.scroll.get().kind).toBe('anchor');
+    m.appendCycle();
+    await settled(m.scrollEl);
+    expect(m.state.scroll.get().kind).toBe('anchor');
+  });
+
+  it('does not read the browser pulling scrollTop back to the end as the reader scrolling up', async () => {
+    const m = await mountTranscript(120);
+    m.view.scrollToBottom();
+    await settled(m.scrollEl);
+    expect(m.state.scroll.get().kind).toBe('tail');
+    const before = m.scrollEl.scrollTop;
+    // The position we left stops existing: the browser moves scrollTop before any frame of ours runs.
+    m.host.style.height = '700px';
+    expect(m.scrollEl.scrollTop).toBeLessThan(before - 200);
+    await settled(m.scrollEl);
+    expect(m.state.scroll.get().kind).toBe('tail');
+    // A step up from the end still leaves it.
+    m.scrollEl.scrollTop -= 1;
+    await settled(m.scrollEl);
+    expect(m.state.scroll.get().kind).toBe('anchor');
+  });
+
+  // Under load idle time is scarce: the idle prefetch that measures rows above the rendered window can run after the
+  // reader's scroll and before the frame that reads it. Those sizes changed rows the reader is looking past, so the
+  // frame must still draw the reader's row where it was (CI: msg-109 moved 464px on frame 0). Idle work is held until
+  // the reader has scrolled, then all of it runs before the next frame.
+  it('does not move a reader who scrolled up when idle measurements land before the next frame', async () => {
+    const held = new Map<number, IdleRequestCallback>();
+    let nextId = 0;
+    const realRequest = window.requestIdleCallback;
+    const realCancel = window.cancelIdleCallback;
+    window.requestIdleCallback = (callback) => { held.set(++nextId, callback); return nextId; };
+    window.cancelIdleCallback = (id) => { held.delete(id); };
+    try {
+      const { scrollEl, view } = await mountTranscript(120);
+      view.scrollToBottom();
+      await settled(scrollEl);
+      expect(held.size, 'no idle prefetch is waiting, so this injects nothing').toBeGreaterThan(0);
+      const bottomTop = scrollEl.scrollTop;
+
+      scrollEl.scrollTop = Math.max(0, bottomTop - 900);
+      expect(scrollEl.scrollTop, `scroll driver did not move the container (stayed at ${bottomTop}px)`).toBeLessThan(bottomTop - 100);
+      const seen = readerRow(scrollEl);
+      expect(seen, 'no rendered row under the scrolled-up viewport before the next frame').not.toBeNull();
+
+      const deadline: IdleDeadline = { didTimeout: false, timeRemaining: () => 50 };
+      for (let slices = 0; held.size > 0; slices++) {
+        expect(slices, 'idle prefetch keeps rescheduling itself').toBeLessThan(100);
+        const [id, callback] = held.entries().next().value!;
+        held.delete(id);
+        callback(deadline);
+      }
+
+      let worst = { frame: -1, deviation: 0 };
+      for (let frame = 0; frame < 30; frame++) {
+        await nextFrame();
+        const offset = rowOffset(scrollEl, seen!.itemId);
+        const deviation = offset === null ? Infinity : Math.abs(offset - seen!.offset);
+        if (deviation > worst.deviation) worst = { frame, deviation };
+      }
+      expect(
+        worst.deviation,
+        `the reader's row ${seen!.itemId} moved ${worst.deviation}px on frame ${worst.frame} after scrolling up`
+      ).toBeLessThanOrEqual(1);
+    } finally {
+      window.requestIdleCallback = realRequest;
+      window.cancelIdleCallback = realCancel;
+    }
+  });
+
   // #6401:视口之上的行长高,读者看着的那一行**任意一帧**都不动(±1px)—— 包括手指还在拖(落定窗口开着)的时候。
   it('keeps the reader\'s row still on every frame while a row above grows mid-drag', async () => {
     const { scrollEl, view, state } = await mountTranscript(120, { turns: growingRowHistory() });
@@ -344,43 +545,40 @@ describe('transcript scroll behaviour across the P3 row redraw', () => {
     await nextFrame();
     state.viewState.setCollapsed(grower, true);
 
-    // 「落定」= 动过之后连续 3 帧 scrollTop 不变(动画开始前、以及动画途中都会有单帧不动)。
-    let last = scrollEl.scrollTop;
-    let moved = false;
-    let still = 0;
-    let landedFrame = -1;
-    let heightAtLanding = heightBefore;
-    let worst = { frame: -1, deviation: 0 };
+    // 「落定」= 读者那一行在位(±1px)且 scrollTop 连续 3 帧不动的第一帧,循环之后才认。只看「连续 3 帧不动」不够:
+    // 改目标时(上方长高,shiftScrollBy 写 scrollTop 再重起平滑滚动)新动画在负载下会停 2–4 帧,那是途中,行还在几百
+    // 像素外。落定之后每一帧都要在位:之后再挪开读者(哪怕又挪回来)照样红。
+    const tops: number[] = [];
+    const offsets: (number | null)[] = [];
+    const heights: number[] = [];
     for (let frame = 0; frame < 120; frame++) {
       await nextFrame();
-      const top = scrollEl.scrollTop;
-      if (top !== last) {
-        moved = true;
-        still = 0;
-      } else if (moved) {
-        still += 1;
-      }
-      last = top;
-      if (landedFrame < 0 && still >= 3) {
-        landedFrame = frame;
-        heightAtLanding = scrollEl.scrollHeight;
-      }
-      if (landedFrame >= 0) {
-        const offset = rowOffset(scrollEl, target);
-        const deviation = offset === null ? Infinity : Math.abs(offset);
-        if (deviation > worst.deviation) worst = { frame, deviation };
-      }
+      tops.push(scrollEl.scrollTop);
+      offsets.push(rowOffset(scrollEl, target));
+      heights.push(scrollEl.scrollHeight);
+    }
+    const inPlace = (frame: number) => offsets[frame] !== null && Math.abs(offsets[frame]!) <= 1;
+    const moved = tops.some((top) => top !== tops[0]);
+    let landedFrame = -1;
+    for (let frame = 0; frame + 3 < tops.length && landedFrame < 0; frame++) {
+      if (inPlace(frame) && tops.slice(frame, frame + 4).every((top) => top === tops[frame])) landedFrame = frame;
     }
 
     expect(moved, 'the smooth scroll never moved the container — this asserts nothing').toBe(true);
-    expect(landedFrame, 'the smooth scroll never came to rest within 120 frames').toBeGreaterThanOrEqual(0);
+    expect(landedFrame, `the smooth scroll never came to rest on ${target} within 120 frames`).toBeGreaterThanOrEqual(0);
     expect(
-      heightAtLanding,
+      heights[landedFrame],
       `the row ${grower} above the target had not grown by the time the scroll landed — the trigger did not fire in flight`
     ).toBeGreaterThan(heightBefore);
+    let worst = { frame: -1, deviation: 0 };
+    for (let frame = landedFrame; frame < tops.length; frame++) {
+      const offset = offsets[frame];
+      const deviation = offset === null ? Infinity : Math.abs(offset);
+      if (deviation > worst.deviation) worst = { frame, deviation };
+    }
     expect(
       worst.deviation,
-      `after landing, ${target} was ${worst.deviation}px off the viewport top on frame ${worst.frame}`
+      `after landing (frame ${landedFrame}), ${target} was ${worst.deviation}px off the viewport top on frame ${worst.frame}`
     ).toBeLessThanOrEqual(1);
   });
 });
@@ -431,6 +629,16 @@ describe('tail intent survives layout inputs that land after the projection', ()
       distanceToBottom(scrollEl),
       `composer appearing left the transcript ${distanceToBottom(scrollEl)}px short of the end`
     ).toBeLessThanOrEqual(1);
+  });
+
+  it('gives the composer layer\'s height to the scroller only, ❌ inherited by every row', async () => {
+    const { host, scrollEl, view } = await mountTranscript(40, { composer: 'slot' });
+    const composer = document.createElement('div');
+    composer.style.cssText = 'height:120px;';
+    view.composerSlot!.appendChild(composer);
+    await until('the scroller has the layer\'s height', () => scrollEl.style.getPropertyValue('--chat-composer-slot-h') === `${view.composerSlot!.getBoundingClientRect().height}px` && composer.isConnected && view.composerSlot!.getBoundingClientRect().height >= 120);
+    // Written on the root, the whole transcript restyled on every change of the composer's height.
+    expect(host.querySelector<HTMLElement>('[data-chat-root]')?.style.getPropertyValue('--chat-composer-slot-h') ?? '').toBe('');
   });
 
   it('holds the end when the viewport shrinks under a settled transcript', async () => {
@@ -595,6 +803,60 @@ describe('the first projection onto a (re)attached conversation uses the geometr
     }
   });
 
+  it('keeps following after a late browser step at the end of a smooth return', async () => {
+    const m = await mountTranscript(0, { turns: shortTurns('smooth-end', 80), height: 600 });
+    m.scrollEl.scrollTop = 0;
+    await settled(m.scrollEl);
+    m.view.scrollToBottom({ behavior: 'smooth' });
+    await until('the smooth return reaches the end', () => distanceToBottom(m.scrollEl) <= 1);
+    await settled(m.scrollEl);
+    // A queued fractional animation step is not another reader gesture.
+    const before = m.scrollEl.scrollTop;
+    m.scrollEl.scrollTop -= 2;
+    expect(m.scrollEl.scrollTop).toBeLessThan(before - 1);
+    await settled(m.scrollEl);
+    m.appendCycle();
+    await settled(m.scrollEl);
+    expect(m.state.scroll.get().kind).toBe('tail');
+    expect(distanceToBottom(m.scrollEl)).toBeLessThanOrEqual(1);
+  });
+
+  it('ends a smooth return where the browser stopped short of its target, and keeps following', async () => {
+    const m = await mountTranscript(0, { turns: shortTurns('smooth-short', 80), height: 600 });
+    m.scrollEl.scrollTop = 0;
+    await settled(m.scrollEl);
+    // At a fractional device scale the end the browser can reach rounds below the end computed from row heights.
+    const scrollTo = m.scrollEl.scrollTo.bind(m.scrollEl);
+    m.scrollEl.scrollTo = ((options: ScrollToOptions) => scrollTo({ ...options, top: (options.top ?? 0) - 2 })) as typeof m.scrollEl.scrollTo;
+    const ended = new Promise(resolve => m.scrollEl.addEventListener('scrollend', resolve, { once: true }));
+    m.view.scrollToBottom({ behavior: 'smooth' });
+    await ended;
+    m.scrollEl.scrollTo = scrollTo;
+    await settled(m.scrollEl);
+    m.appendCycle();
+    await settled(m.scrollEl);
+    expect(m.state.scroll.get().kind).toBe('tail');
+    expect(distanceToBottom(m.scrollEl)).toBeLessThanOrEqual(1);
+  });
+
+  it('lets an upward reader gesture interrupt a smooth return to latest', async () => {
+    const m = await mountTranscript(0, { turns: shortTurns('smooth-reader', 80), height: 600 });
+    m.scrollEl.scrollTop = 0;
+    await settled(m.scrollEl);
+    m.view.scrollToBottom({ behavior: 'smooth' });
+    await until('the smooth return is actually moving', () => m.scrollEl.scrollTop > 50 && distanceToBottom(m.scrollEl) > 50);
+    const before = m.scrollEl.scrollTop;
+    m.scrollEl.dispatchEvent(new WheelEvent('wheel', { deltaY: -24, bubbles: true }));
+    m.scrollEl.scrollTop = before - 24;
+    expect(m.scrollEl.scrollTop).toBeLessThan(before - 20);
+    await settled(m.scrollEl);
+    expect(m.state.scroll.get().kind).toBe('anchor');
+    const seen = readerRow(m.scrollEl)!;
+    m.appendCycle();
+    await settled(m.scrollEl);
+    expect(rowOffset(m.scrollEl, seen.itemId)).toBeCloseTo(seen.offset, 0);
+  });
+
   // 平滑滚动还在路上就换会话:那段动画属于上一条会话,换进来的一条照样落在它自己的意图上(锚在顶部)。
   // `stray`:中止之后浏览器仍可能落下动画在途的那一步(CI 负载下实测 11px)。它在哪一帧落下由浏览器与机器负载决定,
   // 所以两端都钉住:'sync' 紧跟换会话,'settled' 在换进来的一条已经落在自己意图上之后 —— 哪一帧落下都不是读者手势。
@@ -665,5 +927,61 @@ describe('the first projection onto a (re)attached conversation uses the geometr
       await settled(m.scrollEl);
       expect(m.scrollEl.scrollTop, 'the reader\'s own scroll was undone by a re-projection').toBeCloseTo(before + 200, 0);
     });
+  });
+});
+
+
+describe('native snapshots cannot authorize following the reader', () => {
+  const running = (): TranscriptTurn => ({ id: 'native-live', seq: 100, initiator: 'user', items: [
+    { kind: 'message', id: 'native-input', seq: 0, role: 'user', text: 'Existing local question' },
+    { kind: 'message', id: 'native-answer', seq: 1, role: 'assistant', text: 'Streaming answer paragraph.\n\n'.repeat(160) },
+  ] });
+
+  it('publishes the active turn atomically with a reseeded history snapshot', async () => {
+    const history = shortTurns('snapshot', 40), active = running();
+    const m = await mountTranscript(0, { turns: history, height: 600, agentConversation: true });
+    m.state.transcript.activeTurn.set(active, 'generating');
+    await settled(m.scrollEl);
+    const observed: Array<string | null> = [];
+    const dispose = createRoot(dispose => {
+      createComputed(() => { observed.push(m.state.transcript.state.activeTurnSnapshot?.id ?? null); });
+      return dispose;
+    });
+    try {
+      observed.length = 0;
+      applyTranscriptSnapshot(m.state.transcript, { op: 'seed', turns: structuredClone(history) }, structuredClone(active));
+      expect(observed, 'one network snapshot must not publish an artificial idle interval').not.toContain(null);
+    } finally { dispose(); }
+  });
+
+  it('keeps a large upward reading anchor across native history and active replacement', async () => {
+    const history = shortTurns('native-reader', 40), active = running();
+    const m = await mountTranscript(0, { turns: history, height: 600, agentConversation: true });
+    m.state.transcript.activeTurn.set(active, 'generating');
+    await settled(m.scrollEl); m.view.scrollToBottom(); await settled(m.scrollEl);
+    m.scrollEl.scrollTop -= 1400; await settled(m.scrollEl);
+    expect(distanceToBottom(m.scrollEl)).toBeGreaterThan(900);
+    expect(m.state.scroll.get().kind).toBe('anchor');
+    const seen = readerRow(m.scrollEl)!;
+    applyTranscriptSnapshot(m.state.transcript, { op: 'seed', turns: structuredClone(history) }, structuredClone(active));
+    await settled(m.scrollEl);
+    expect(m.state.scroll.get().kind, 'history polling is not a new send').toBe('anchor');
+    expect(rowOffset(m.scrollEl, seen.itemId)).toBeCloseTo(seen.offset, 0);
+  });
+
+  it.each(['another-viewer', 'same-viewer-other-device'])('does not follow an incoming input from %s', async source => {
+    const m = await mountTranscript(0, { turns: shortTurns('incoming', 80), height: 600, agentConversation: true });
+    m.view.scrollToBottom(); await settled(m.scrollEl); m.scrollEl.scrollTop -= 1400; await settled(m.scrollEl);
+    const seen = readerRow(m.scrollEl)!;
+    expect(m.state.scroll.get().kind).toBe('anchor');
+    const text = source === 'another-viewer'
+      ? '<gugu_delivery from_id="user:11111111-1111-4111-8111-111111111111" from_type="human" msg="msg:22222222-2222-4222-8222-222222222222"><![CDATA[Remote message]]></gugu_delivery>'
+      : 'A user input received from a different device';
+    m.state.transcript.history.append([{ id: 'remote-new', seq: 100, initiator: 'user', outcome: { kind: 'done' }, items: [
+      { kind: 'message', id: 'remote-new-input', seq: 0, role: 'user', text },
+    ] }]);
+    await settled(m.scrollEl);
+    expect(m.state.scroll.get().kind, 'only an explicit local send or latest action may restore following').toBe('anchor');
+    expect(rowOffset(m.scrollEl, seen.itemId)).toBeCloseTo(seen.offset, 0);
   });
 });

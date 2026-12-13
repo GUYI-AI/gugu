@@ -4,7 +4,7 @@ import type { IWatchService, WatchEvent } from '../api';
 import type { WatchBackend, WatchKey, WatchOnError } from './backend';
 import { realpathOrResolve } from './paths';
 
-export type CreateWatchServiceOptions = {
+type CreateWatchServiceOptions = {
   backend: WatchBackend;
   scope?: Scope;
   graceMs?: number;

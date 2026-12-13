@@ -1,0 +1,49 @@
+import { useMemo, useState } from 'react'
+import { observer } from 'mobx-react-lite'
+import { useReplica, useReplicas } from '@/lib/replica'
+import { customModels } from '@renderer/features/sessions/session-config/custom-models'
+import type { CustomModelConnection } from '@gugu/session-core/models/custom-model'
+import { ModelImportDialog } from '../ModelImportDialog'
+import { modelImportSource } from '../model-import-source'
+import { DataImportSection } from './DataImportSection'
+import { agentConfigImportHomes } from '@renderer/features/settings/subscriptions/ensure-agent-home'
+import { useExternalImportProviders } from './use-external-import-providers'
+import { importProviders } from './import-providers'
+import { terminalAppProvider } from './terminal-configuration-provider'
+import { settingsDeviceStore } from '@renderer/features/remote-hosts/device-scope-store'
+
+export const DesktopDataImportSection = observer(function DesktopDataImportSection() {
+  const { providers: external, historyDialog } = useExternalImportProviders()
+  const terminals = useTerminalApps(settingsDeviceStore.selected === 'local' ? null : settingsDeviceStore.selected)
+  const providers = useMemo(() => [...terminals, ...external], [terminals, external])
+  const models = useReplica(customModels, [null])
+  const [importing, setImporting] = useState<readonly CustomModelConnection[] | null>(null)
+  const modelImports = models.state === 'value' ? {
+    refresh: () => { void customModels.refresh(null) },
+    count: (source: string) => models.value.filter(model => model.pendingImport && modelImportSource(model) === (source === 'claude-code' ? 'claude' : source)).length,
+    hasSaved: (source: string) => models.value.some(model => !model.pendingImport && modelImportSource(model) === (source === 'claude-code' ? 'claude' : source)),
+    open: (source: string) => setImporting(models.value.filter(model => model.pendingImport && modelImportSource(model) === (source === 'claude-code' ? 'claude' : source))),
+  } : undefined
+  return (
+    <>
+      <DataImportSection modelImports={modelImports} extraProviders={providers} />
+      {historyDialog}
+      {importing?.length ? <ModelImportDialog connections={importing} onClose={() => setImporting(null)} /> : null}
+    </>
+  )
+})
+
+/**
+ * The CLIs with a terminal configuration to import but no app row of their own (Kimi, Qwen), on this computer or the
+ * picked machine: each becomes an app row whose one category is that configuration.
+ */
+function useTerminalApps(machine: string | null) {
+  const homes = useReplicas(agentConfigImportHomes, machine ? [[null], [machine]] : [[null]])
+  const covered = new Set(importProviders.flatMap(({ agentHome }) => agentHome ? [agentHome] : []))
+  const names = new Map<string, string>()
+  for (const reading of homes) if (reading.state === 'value') for (const home of reading.value) {
+    if (!covered.has(home.providerId) && !names.has(home.providerId)) names.set(home.providerId, home.name)
+  }
+  const key = JSON.stringify([...names].sort())
+  return useMemo(() => (JSON.parse(key) as [string, string][]).map(([cli, name]) => terminalAppProvider(cli, name)), [key])
+}

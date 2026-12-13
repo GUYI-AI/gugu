@@ -1,6 +1,7 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Session } from '@shared/core/sessions/sessions';
-import { projectCreatedChannel, projectDeletedChannel, projectVisibilityChangedChannel } from '@shared/core/projects/projectEvents';
+import { projectCreatedChannel, projectDeletedChannel, projectRootRestoredChannel, projectVisibilityChangedChannel } from '@shared/core/projects/projectEvents';
 import { sessionCreatedChannel } from '@shared/core/sessions/sessionEvents';
 import type { LocalProject } from '@shared/projects';
 // 这个模块被 vi.mock 掉了,导进来拿到的就是那份替身 —— 挂载末尾补跑的 revalidate 打在它上面。
@@ -8,15 +9,15 @@ import { appState } from '@renderer/lib/stores/app-state';
 import { createUnmountedProject, isUnregisteredProject } from './project';
 import { ProjectPathConflictError } from './project-creation-error';
 import { ProjectManagerStore } from './project-manager';
+import { isWorkspaceProject } from '@renderer/features/sessions/session-home-project-constants';
+import type { CanonicalPath } from '@gugu/session-shared/canonical-path';
 
 const mocks = vi.hoisted(() => ({
-  cloneRepository: vi.fn(),
-  createGithubRepository: vi.fn(),
   createProject: vi.fn(),
-  deleteGithubRepository: vi.fn(),
-  initializeRepository: vi.fn(),
+  deleteProject: vi.fn(),
   inspectProjectPath: vi.fn(),
   getProjects: vi.fn(),
+  attachProjectFolder: vi.fn(),
   getUnarchivedSession: vi.fn(),
   logError: vi.fn(),
   openProject: vi.fn(),
@@ -34,17 +35,11 @@ vi.mock('@renderer/lib/ipc', () => {
     sessions: {
       getUnarchivedSession: mocks.getUnarchivedSession,
     },
-    github: {
-      createRepository: mocks.createGithubRepository,
-      deleteRepository: mocks.deleteGithubRepository,
-    },
-    projectSetup: {
-      cloneRepository: mocks.cloneRepository,
-      initializeRepository: mocks.initializeRepository,
-    },
     projects: {
       createProject: mocks.createProject,
+      deleteProject: mocks.deleteProject,
       getProjects: mocks.getProjects,
+      attachProjectFolder: mocks.attachProjectFolder,
       inspectProjectPath: mocks.inspectProjectPath,
       openProject: mocks.openProject,
       patchProjectSettings: mocks.patchProjectSettings,
@@ -82,15 +77,19 @@ vi.mock('@renderer/lib/stores/app-state', () => ({
   appState: {
     navigation: {
       currentViewId: 'home',
+      navigate: vi.fn(),
       revalidate: vi.fn(),
+      updateViewParams: vi.fn(),
       viewParamsStore: {},
     },
   },
 }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ appState: (await import('@renderer/lib/stores/app-state')).appState, bindAppState: () => {} }));
 
 vi.mock('@renderer/lib/stores/view-state-cache', () => ({
   viewStateCache: {
-    get: vi.fn(async () => undefined),
+    read: vi.fn(() => undefined),
   },
 }));
 
@@ -115,7 +114,7 @@ function localProject(overrides: Partial<LocalProject> = {}): LocalProject {
     type: 'local',
     id: 'project-id',
     name: 'Project',
-    path: '/project',
+    path: '/project' as CanonicalPath,
     baseRef: 'main',
     repositoryWorkspaceId: null,
     createdAt: '2026-05-28T00:00:00.000Z',
@@ -168,7 +167,7 @@ describe('挂载末尾:任务列表到位之后补跑路由校验', () => {
 
   it('uses the effective Git capability before mounting an old project', async () => {
     const sessionManager = { loadSessions: vi.fn(async () => {}), provisionSession: vi.fn() };
-    const store = new ProjectManagerStore();
+    const store = new ProjectManagerStore(() => appState.navigation);
     store.projects.set('project-id', mountableProject(sessionManager) as never);
     mocks.openProject.mockResolvedValue({
       success: true, data: { repositoryWorkspaceId: 'existing-workspace', baseRef: null },
@@ -197,7 +196,7 @@ describe('挂载末尾:任务列表到位之后补跑路由校验', () => {
         return Promise.resolve();
       }),
     };
-    const store = new ProjectManagerStore();
+    const store = new ProjectManagerStore(() => appState.navigation);
     store.projects.set('project-id', mountableProject(sessionManager) as never);
     mocks.openProject.mockResolvedValue(okProject(localProject({ id: 'project-id' })));
     const nav = appState.navigation as unknown as {
@@ -220,7 +219,7 @@ describe('挂载末尾:任务列表到位之后补跑路由校验', () => {
       loadSessions: vi.fn(() => Promise.resolve()),
       provisionSession: vi.fn(() => Promise.resolve()),
     };
-    const store = new ProjectManagerStore();
+    const store = new ProjectManagerStore(() => appState.navigation);
     store.projects.set('project-id', mountableProject(sessionManager) as never);
     mocks.openProject.mockResolvedValue(okProject(localProject({ id: 'project-id' })));
     const nav = appState.navigation as unknown as {
@@ -254,15 +253,6 @@ describe('ProjectManagerStore project creation', () => {
     mocks.getUnarchivedSession.mockResolvedValue([]);
     mocks.createProject.mockResolvedValue(okProject(localProject()));
     mocks.openProject.mockReturnValue(new Promise(() => {}));
-    mocks.cloneRepository.mockReturnValue(new Promise(() => {}));
-    mocks.createGithubRepository.mockResolvedValue({
-      success: true,
-      repoUrl: 'https://github.com/acme/project.git',
-      cloneUrl: 'https://github.com/acme/project.git',
-      nameWithOwner: 'acme/project',
-    });
-    mocks.deleteGithubRepository.mockResolvedValue({ success: true });
-    mocks.initializeRepository.mockResolvedValue({ success: true });
     mocks.updateProjectSettings.mockResolvedValue({
       success: true,
       data: { githubAccountId: 'github.com:42' },
@@ -276,7 +266,7 @@ describe('ProjectManagerStore project creation', () => {
   it('loads and mounts a project created outside the renderer store', async () => {
     const importedProject = localProject({ id: 'imported-project' });
     mocks.getProjects.mockResolvedValueOnce([importedProject]);
-    const store = new ProjectManagerStore();
+    const store = new ProjectManagerStore(() => appState.navigation);
     const mount = vi.spyOn(store, 'mountProject').mockResolvedValue(undefined);
 
     await store.ensureProjectLoaded(importedProject.id);
@@ -286,7 +276,7 @@ describe('ProjectManagerStore project creation', () => {
   });
 
   it('adds and mounts a project announced after the initial store load', async () => {
-    const store = new ProjectManagerStore();
+    const store = new ProjectManagerStore(() => appState.navigation);
     await store.load();
     const mount = vi.spyOn(store, 'mountProject').mockResolvedValue(undefined);
     const handler = mocks.eventOn.mock.calls.find(
@@ -302,7 +292,7 @@ describe('ProjectManagerStore project creation', () => {
   });
 
   it('leaves renderer-owned optimistic creation state in charge of the same project id', () => {
-    const store = new ProjectManagerStore();
+    const store = new ProjectManagerStore(() => appState.navigation);
     const existingProject = localProject({ id: 'optimistic-project' });
     store.projects.set(existingProject.id, createUnmountedProject(existingProject, 'opening'));
     const mount = vi.spyOn(store, 'mountProject').mockResolvedValue(undefined);
@@ -319,7 +309,7 @@ describe('ProjectManagerStore project creation', () => {
 
   // #7341 第二步:项目在它那台机器上被删(那台自己的窗口、或别的电脑撤销「接进来」),看着的窗口跟着去掉。
   it('drops a project its machine says is gone, and leaves the rest alone', () => {
-    const store = new ProjectManagerStore();
+    const store = new ProjectManagerStore(() => appState.navigation);
     const gone = localProject({ id: 'gone-project' });
     const kept = localProject({ id: 'kept-project' });
     store.projects.set(gone.id, createUnmountedProject(gone, 'idle'));
@@ -341,7 +331,7 @@ describe('ProjectManagerStore project creation', () => {
   });
 
   it('hides an empty detached project and mounts the same project when undo or history restores it', () => {
-    const store = new ProjectManagerStore();
+    const store = new ProjectManagerStore(() => appState.navigation);
     const project = localProject({ id: 'detached-project', rootFolderDetached: true });
     store.projects.set(project.id, createUnmountedProject(project, 'idle'));
     const handler = mocks.eventOn.mock.calls.find(([channel]) => channel === projectVisibilityChangedChannel)?.[1];
@@ -355,8 +345,32 @@ describe('ProjectManagerStore project creation', () => {
     expect(mocks.createProject).not.toHaveBeenCalled();
   });
 
+  it.each(['/project', '/restored-folder'])('reopens the retained project provider after root recovery at %s', (path) => {
+    const store = new ProjectManagerStore(() => appState.navigation);
+    const project = localProject({ repositoryWorkspaceId: 'retained-root' });
+    const known = createUnmountedProject(project, 'idle');
+    const dispose = vi.fn();
+    known.state = 'mounted';
+    known.mountedProject = { dispose } as never;
+    store.projects.set(project.id, known);
+    const mount = vi.spyOn(store, 'mountProject').mockResolvedValue(undefined);
+    const handler = mocks.eventOn.mock.calls.find(([channel]) => channel === projectRootRestoredChannel)?.[1];
+    if (!handler) throw new Error('Expected root-restored subscription');
+    const restored = localProject({ ...project, path: path as CanonicalPath });
+
+    handler({ project: restored });
+
+    expect(dispose).toHaveBeenCalledTimes(1);
+    expect(store.projects.size).toBe(1);
+    expect(store.projects.get(project.id)?.data).toEqual(restored);
+    expect(store.projects.get(project.id)?.mountedProject).toBeNull();
+    expect(mount).toHaveBeenCalledWith(project.id);
+    expect(mocks.createProject).not.toHaveBeenCalled();
+    store.dispose();
+  });
+
   it('hands a session created in a project that is not mounted yet to its task manager once it mounts', async () => {
-    const store = new ProjectManagerStore();
+    const store = new ProjectManagerStore(() => appState.navigation);
     const createdSession = session({ projectId: 'external-project' });
     const accepted = Promise.withResolvers<void>();
     const acceptCreatedSession = vi.fn(() => accepted.resolve());
@@ -381,7 +395,7 @@ describe('ProjectManagerStore project creation', () => {
   });
 
   it('fails loudly when an imported project is absent from the main process', async () => {
-    const store = new ProjectManagerStore();
+    const store = new ProjectManagerStore(() => appState.navigation);
 
     await expect(store.ensureProjectLoaded('missing-project')).rejects.toThrow(
       'Project missing-project was not found after import'
@@ -395,7 +409,7 @@ describe('ProjectManagerStore project creation', () => {
       isGitRepo: true,
       existingProject,
     });
-    const store = new ProjectManagerStore();
+    const store = new ProjectManagerStore(() => appState.navigation);
 
     const result = await store.startProjectCreation(
       { type: 'local' },
@@ -409,11 +423,58 @@ describe('ProjectManagerStore project creation', () => {
     expect(store.pendingCreationIds.has('optimistic-project')).toBe(false);
   });
 
+  it.each([false, true])('reopens the original project through the host when archived: %s', async (archived) => {
+    const original = localProject({
+      id: 'retained-project',
+      repositoryWorkspaceId: 'original-root',
+      ...(archived ? { archivedAt: '2026-10-30T10:00:00Z' } : {}),
+    });
+    const restored = localProject({ id: original.id, repositoryWorkspaceId: 'original-root' });
+    mocks.inspectProjectPath.mockResolvedValueOnce({ isDirectory: true, isGitRepo: true, existingProject: original });
+    mocks.createProject.mockImplementation(async () => {
+      mocks.getProjects.mockResolvedValue([restored]);
+      return okProject(restored);
+    });
+    const store = new ProjectManagerStore(() => appState.navigation);
+    // Exercise the real creation and store loading path; mounting Agent runtimes
+    // is covered separately and this suite deliberately leaves openProject pending.
+    const mount = vi.spyOn(store, 'mountProject').mockResolvedValue(undefined);
+    try {
+      const result = await store.startProjectCreation({ type: 'local' }, { mode: 'pick', name: 'Project', path: original.path });
+      expect(result).toEqual({ kind: 'existing', projectId: original.id });
+      expect(mocks.createProject).toHaveBeenCalledTimes(archived ? 1 : 0);
+      if (archived) {
+        expect(store.projects.has(original.id)).toBe(true);
+        expect(store.projects.get(original.id)?.data?.archivedAt).toBeUndefined();
+        expect(store.projects.get(original.id)?.data?.repositoryWorkspaceId).toBe('original-root');
+        expect(mount).toHaveBeenCalledWith(original.id);
+      }
+    } finally {
+      store.dispose();
+    }
+  });
+
+  it('does not restore or attach an archived project during automatic discovery', async () => {
+    const archived = localProject({ id: 'archived-project', archivedAt: '2026-10-30T10:00:00Z', rootFolderDetached: true });
+    mocks.inspectProjectPath.mockResolvedValueOnce({ isDirectory: true, isGitRepo: false, existingProject: archived });
+    mocks.attachProjectFolder.mockResolvedValueOnce({ success: true, data: {} });
+    const store = new ProjectManagerStore(() => appState.navigation);
+    try {
+      await expect(store.startProjectCreation({ type: 'local' }, { mode: 'pick', name: 'History', path: archived.path, automatic: true }))
+        .resolves.toEqual({ kind: 'existing', projectId: archived.id });
+      expect(mocks.createProject).not.toHaveBeenCalled();
+      expect(mocks.attachProjectFolder).not.toHaveBeenCalled();
+      expect(store.projects.has(archived.id)).toBe(false);
+    } finally {
+      store.dispose();
+    }
+  });
+
   it('#609 adding by hand a folder that is a workspace (~) asks the machine to make it a project; automatic entries do not', async () => {
-    const workspace = { ...localProject({ id: 'home-project', path: '/home/me' }), kind: 'workspace' as const };
+    const workspace = { ...localProject({ id: 'home-project', path: '/home/me' as CanonicalPath }), kind: 'workspace' as const };
     mocks.inspectProjectPath.mockResolvedValue({ isDirectory: true, isGitRepo: false, existingProject: workspace });
-    mocks.createProject.mockResolvedValue({ success: true, data: localProject({ id: 'home-project', path: '/home/me' }) });
-    const store = new ProjectManagerStore();
+    mocks.createProject.mockResolvedValue({ success: true, data: localProject({ id: 'home-project', path: '/home/me' as CanonicalPath }) });
+    const store = new ProjectManagerStore(() => appState.navigation);
 
     const byHand = await store.startProjectCreation({ type: 'local' }, { mode: 'pick', name: 'me', path: '/home/me' });
     expect(byHand).toEqual({ kind: 'existing', projectId: 'home-project' });
@@ -428,7 +489,7 @@ describe('ProjectManagerStore project creation', () => {
   });
 
   it('#609 a known workspace announced as created again (made a project by hand) loses its workspace kind', () => {
-    const store = new ProjectManagerStore();
+    const store = new ProjectManagerStore(() => appState.navigation);
     const workspace = { ...localProject({ id: 'home-project' }), kind: 'workspace' as const };
     store.projects.set(workspace.id, createUnmountedProject(workspace, 'idle'));
     const handler = mocks.eventOn.mock.calls.find(([channel]) => channel === projectCreatedChannel)?.[1];
@@ -445,7 +506,7 @@ describe('ProjectManagerStore project creation', () => {
       isGitRepo: true,
       pathConflict: { id: 'ssh-row-1', workspaceProvider: 'ssh', name: 'gugu-main' },
     });
-    const store = new ProjectManagerStore();
+    const store = new ProjectManagerStore(() => appState.navigation);
 
     const error = await store
       .startProjectCreation(
@@ -457,7 +518,7 @@ describe('ProjectManagerStore project creation', () => {
 
     expect(error).toBeInstanceOf(ProjectPathConflictError);
     expect(error).toMatchObject({
-      message: expect.stringContaining('already taken by ssh project "gugu-main" (ssh-row-1)'),
+      message: expect.stringContaining('already registered as a ssh workspace "gugu-main" (ssh-row-1)'),
     });
     expect((error as Error).message).not.toContain('/root/gugu-main');
 
@@ -473,7 +534,7 @@ describe('ProjectManagerStore project creation', () => {
         resolveCreateProject = (project) => resolve(okProject(project));
       })
     );
-    const store = new ProjectManagerStore();
+    const store = new ProjectManagerStore(() => appState.navigation);
 
     const result = await store.startProjectCreation(
       { type: 'local' },
@@ -495,94 +556,13 @@ describe('ProjectManagerStore project creation', () => {
     expect(store.pendingCreationIds.has('optimistic-project')).toBe(false);
   });
 
-  it('does not let a project registered at the clone parent path short-circuit creation', async () => {
-    const parentProject = localProject({ id: 'parent-project', path: '/parent' });
-    mocks.inspectProjectPath.mockImplementation(async ({ path }: { path: string }) => ({
-      isDirectory: true,
-      isGitRepo: true,
-      existingProject: path === '/parent' ? parentProject : undefined,
-    }));
-    const store = new ProjectManagerStore();
-
-    const result = await store.startProjectCreation(
-      { type: 'local' },
-      {
-        mode: 'clone',
-        name: 'child-project',
-        path: '/parent',
-        repositoryUrl: 'https://github.com/acme/child-project.git',
-      },
-      { id: 'optimistic-project' }
-    );
-
-    if (result.kind === 'creating') void result.completion;
-    expect(result.kind).toBe('creating');
-    expect(store.projects.has('optimistic-project')).toBe(true);
-  });
-
-  it('does not let a project registered at the new-project parent path short-circuit creation', async () => {
-    const parentProject = localProject({ id: 'parent-project', path: '/parent' });
-    mocks.inspectProjectPath.mockImplementation(async ({ path }: { path: string }) => ({
-      isDirectory: true,
-      isGitRepo: true,
-      existingProject: path === '/parent' ? parentProject : undefined,
-    }));
-    const store = new ProjectManagerStore();
-
-    const result = await store.startProjectCreation(
-      { type: 'local' },
-      {
-        mode: 'new',
-        name: 'child-project',
-        path: '/parent',
-        repositoryName: 'child-project',
-        repositoryOwner: 'acme',
-        repositoryVisibility: 'private',
-      },
-      { id: 'optimistic-project' }
-    );
-
-    if (result.kind === 'creating') void result.completion;
-    expect(result.kind).toBe('creating');
-    expect(store.projects.has('optimistic-project')).toBe(true);
-  });
-
-  it('persists the selected GitHub account after registering a new project', async () => {
-    mocks.cloneRepository.mockResolvedValueOnce({ success: true });
-    mocks.createProject.mockResolvedValueOnce(
-      okProject(localProject({ id: 'optimistic-project' }))
-    );
-    const store = new ProjectManagerStore();
-
-    const result = await store.startProjectCreation(
-      { type: 'local' },
-      {
-        mode: 'new',
-        name: 'Project',
-        path: '/parent',
-        repositoryName: 'project',
-        repositoryOwner: 'acme',
-        repositoryVisibility: 'private',
-        githubAccountId: 'github.com:42',
-      },
-      { id: 'optimistic-project' }
-    );
-
-    if (result.kind === 'creating') await result.completion;
-
-    expect(mocks.patchProjectSettings).toHaveBeenCalledWith('optimistic-project', {
-      githubAccountId: 'github.com:42',
-    });
-    expect(mocks.updateProjectSettings).not.toHaveBeenCalled();
-  });
-
   it('removes its event subscriptions once on dispose', () => {
     const disposeProjectCreatedEvent = vi.fn();
     const disposeSessionCreatedEvent = vi.fn();
     mocks.eventOn
       .mockReturnValueOnce(disposeProjectCreatedEvent)
       .mockReturnValueOnce(disposeSessionCreatedEvent);
-    const store = new ProjectManagerStore();
+    const store = new ProjectManagerStore(() => appState.navigation);
 
     store.dispose();
     store.dispose();
@@ -599,7 +579,7 @@ describe('ProjectManagerStore project creation', () => {
       success: false,
       error: { type: 'path-access-blocked', path: project.path },
     });
-    const store = new ProjectManagerStore();
+    const store = new ProjectManagerStore(() => appState.navigation);
     store.projects.set(project.id, createUnmountedProject(project, 'idle'));
 
     await store.mountProject(project.id);
@@ -610,6 +590,56 @@ describe('ProjectManagerStore project creation', () => {
     expect(projectStore?.error).toBe(project.path);
   });
 
+  it.each([
+    { error: { type: 'path-not-found', path: '/gone' }, message: '/gone', code: 'path-not-found' },
+    { error: { type: 'error', message: 'Open failed' }, message: 'Open failed', code: undefined },
+  ])('keeps the open failure details for $error.type', async ({ error, message, code }) => {
+    const project = localProject();
+    mocks.openProject.mockResolvedValueOnce({ success: false, error });
+    const store = new ProjectManagerStore(() => appState.navigation);
+    store.projects.set(project.id, createUnmountedProject(project, 'idle'));
+
+    await store.mountProject(project.id);
+
+    expect(store.projects.get(project.id)).toMatchObject({ phase: 'error', error: message, errorCode: code });
+  });
+
+  it('shares an opening promise and clears its error and in-flight entry on retry', async () => {
+    const project = localProject();
+    const store = new ProjectManagerStore(() => appState.navigation);
+    store.projects.set(project.id, createUnmountedProject(project, 'idle'));
+    const rejected = new Error('Mount disconnected');
+    mocks.openProject
+      .mockRejectedValueOnce(rejected)
+      .mockResolvedValueOnce({ success: false, error: { type: 'path-not-found', path: '/retry' } });
+
+    const first = store.mountProject(project.id);
+    expect(store.mountProject(project.id)).toBe(first);
+    expect(mocks.openProject).toHaveBeenCalledTimes(1);
+    await expect(first).rejects.toBe(rejected);
+    expect(store.projects.get(project.id)).toMatchObject({ phase: 'error', error: rejected.message, errorCode: undefined });
+
+    const retry = store.mountProject(project.id);
+    expect(retry).not.toBe(first);
+    expect(store.projects.get(project.id)).toMatchObject({ phase: 'opening', error: undefined, errorCode: undefined });
+    await retry;
+    expect(mocks.openProject).toHaveBeenCalledTimes(2);
+    expect(store.projects.get(project.id)).toMatchObject({ phase: 'error', error: '/retry', errorCode: 'path-not-found' });
+  });
+
+  it('does not put a mount result back after the project was removed', async () => {
+    const project = localProject();
+    const store = new ProjectManagerStore(() => appState.navigation);
+    store.projects.set(project.id, createUnmountedProject(project, 'idle'));
+    mocks.openProject.mockResolvedValueOnce(okProject(project));
+
+    const mount = store.mountProject(project.id);
+    store.projects.delete(project.id);
+    await mount;
+
+    expect(store.projects.has(project.id)).toBe(false);
+  });
+
   it('marks project creation as failed when the project RPC returns a typed error', async () => {
     mocks.createProject.mockResolvedValueOnce({
       success: false,
@@ -618,7 +648,7 @@ describe('ProjectManagerStore project creation', () => {
         path: '/project',
       },
     });
-    const store = new ProjectManagerStore();
+    const store = new ProjectManagerStore(() => appState.navigation);
 
     const result = await store.startProjectCreation(
       { type: 'local' },
@@ -653,7 +683,7 @@ describe('ProjectManagerStore project creation', () => {
         message: 'Permission denied',
       },
     });
-    const store = new ProjectManagerStore();
+    const store = new ProjectManagerStore(() => appState.navigation);
 
     const result = await store.startProjectCreation(
       { type: 'local' },
@@ -685,7 +715,7 @@ describe('ProjectManagerStore project creation', () => {
     mocks.createProject.mockResolvedValueOnce(okProject(localProject({
       id: 'blank-project', baseRef: null,
     })));
-    const store = new ProjectManagerStore();
+    const store = new ProjectManagerStore(() => appState.navigation);
     const result = await store.startProjectCreation(
       { type: 'local' },
       { mode: 'pick', name: 'Blank', path: '/project', createDirectory: true, allowNonGit: true },
@@ -704,7 +734,7 @@ describe('ProjectManagerStore project creation', () => {
     mocks.createProject.mockResolvedValueOnce(
       okProject(localProject({ id: 'optimistic-project' }))
     );
-    const store = new ProjectManagerStore();
+    const store = new ProjectManagerStore(() => appState.navigation);
 
     const result = await store.startProjectCreation(
       { type: 'local' },
@@ -725,71 +755,94 @@ describe('ProjectManagerStore project creation', () => {
     });
     expect(mocks.updateProjectSettings).not.toHaveBeenCalled();
   });
+});
 
-  it('deletes a newly created GitHub repository with the selected account if clone fails', async () => {
-    mocks.cloneRepository.mockResolvedValueOnce({ success: false, error: 'Clone failed' });
-    const store = new ProjectManagerStore();
-
-    const result = await store.startProjectCreation(
-      { type: 'local' },
-      {
-        mode: 'new',
-        name: 'Project',
-        path: '/parent',
-        repositoryName: 'project',
-        repositoryOwner: 'acme',
-        repositoryVisibility: 'private',
-        githubAccountId: 'github.com:42',
-      },
-      { id: 'optimistic-project' }
-    );
-
-    expect(result.kind).toBe('creating');
-    if (result.kind === 'creating') {
-      await expect(result.completion).resolves.toEqual({
-        success: false,
-        error: { type: 'clone-failed', message: 'Clone failed' },
-      });
-    }
-
-    expect(mocks.deleteGithubRepository).toHaveBeenCalledWith({
-      owner: 'acme',
-      name: 'project',
-      accountId: 'github.com:42',
-    });
-    expect(mocks.createProject).not.toHaveBeenCalled();
+describe('remote project classification on reconnect', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.eventOn.mockReturnValue(vi.fn());
   });
 
-  it('does not attempt GitHub repository rollback when repository creation fails', async () => {
-    mocks.createGithubRepository.mockResolvedValueOnce({
-      success: false,
-      error: 'Repository creation failed',
-    });
-    const store = new ProjectManagerStore();
-
-    const result = await store.startProjectCreation(
-      { type: 'local' },
-      {
-        mode: 'new',
-        name: 'Project',
-        path: '/parent',
-        repositoryName: 'project',
-        repositoryOwner: 'acme',
-        repositoryVisibility: 'private',
-        githubAccountId: 'github.com:42',
-      },
-      { id: 'optimistic-project' }
-    );
-
-    expect(result.kind).toBe('creating');
-    if (result.kind === 'creating') {
-      await expect(result.completion).resolves.toEqual({
-        success: false,
-        error: { type: 'repository-create-failed', message: 'Repository creation failed' },
-      });
+  it.each([false, true])('refreshes a known project category without replacing its task state (mounted=%s)', async (mounted) => {
+    const { machineRegistry } = await import('@renderer/lib/machine-routing');
+    const deviceId = `classification-device-${mounted}`;
+    const project = localProject({ id: `classification-project-${mounted}` });
+    const store = new ProjectManagerStore(() => appState.navigation);
+    store.syncMachineProjects(deviceId, [project]);
+    const known = store.projects.get(project.id)!;
+    if (mounted) {
+      known.state = 'mounted';
+      known.mountedProject = { sessionManager: { sessions: new Map([['task', { id: 'task' }]]) }, dispose: vi.fn() } as never;
     }
+    const sessionState = known.mountedProject;
+    try {
+      store.syncMachineProjects(deviceId, [{ ...project, kind: 'workspace' }]);
+      expect(isWorkspaceProject(known)).toBe(true);
+      expect(store.projects.get(project.id)).toBe(known);
+      expect(known.mountedProject).toBe(sessionState);
+      if (sessionState) expect(sessionState.dispose).not.toHaveBeenCalled();
+      expect(mocks.openProject).not.toHaveBeenCalled();
+      const updated = known.data;
+      store.syncMachineProjects(deviceId, [{ ...project, kind: 'workspace' }]);
+      expect(known.data).toBe(updated);
 
-    expect(mocks.deleteGithubRepository).not.toHaveBeenCalled();
+      // The user may later explicitly add this same folder as a real project.
+      store.syncMachineProjects(deviceId, [project]);
+      expect(isWorkspaceProject(known)).toBe(false);
+      expect(known.mountedProject).toBe(sessionState);
+    } finally {
+      store.dispose();
+      machineRegistry.forgetMachine(deviceId);
+    }
+  });
+
+  it('does not re-point a task at a project this desktop has no entry for (the other machine\'s hidden task workspace is in no account copy)', async () => {
+    const { machineRegistry } = await import('@renderer/lib/machine-routing');
+    const deviceId = 'other-config-device';
+    const home = '00000000-0000-4000-8000-000000000001';
+    const ordinary = localProject({ id: 'other-config-project' });
+    const store = new ProjectManagerStore(() => appState.navigation);
+    const saved = appState.navigation.viewParamsStore;
+    appState.navigation.viewParamsStore = { session: { projectId: home, sessionId: 'local-task' } };
+    try {
+      // that machine's session list names the same task under its hidden task workspace, which its project list does not carry
+      store.syncMachineProjects(deviceId, [ordinary], [{ conversationId: 'local-task', projectId: `${home}~${deviceId}` }]);
+      expect(appState.navigation.updateViewParams).not.toHaveBeenCalled();
+    } finally {
+      appState.navigation.viewParamsStore = saved;
+      vi.mocked(appState.navigation.updateViewParams).mockReset();
+      store.dispose();
+      machineRegistry.forgetMachine(deviceId);
+    }
+  });
+
+  it('aligns a moved task after registering its new project and before removing the old one or checking the route', async () => {
+    const { machineRegistry } = await import('@renderer/lib/machine-routing');
+    const deviceId = 'migrated-assistant-device';
+    const old = localProject({ id: 'legacy-assistant-project' });
+    const sessions = localProject({ id: 'machine-task-workspace', kind: 'workspace' });
+    const store = new ProjectManagerStore(() => appState.navigation);
+    store.syncMachineProjects(deviceId, [old]);
+    const saved = appState.navigation.viewParamsStore;
+    appState.navigation.viewParamsStore = { session: { projectId: old.id, sessionId: 'moved-assistant' } };
+    const order: string[] = [];
+    vi.mocked(appState.navigation.updateViewParams).mockImplementation(() => {
+      expect(store.projects.has(old.id)).toBe(true);
+      expect(store.projects.has(sessions.id)).toBe(true);
+      order.push('align');
+    });
+    vi.mocked(appState.navigation.revalidate).mockImplementation(() => order.push('revalidate'));
+    try {
+      store.syncMachineProjects(deviceId, [sessions], [{ conversationId: 'moved-assistant', projectId: sessions.id }]);
+      expect(appState.navigation.updateViewParams).toHaveBeenCalledWith('session', { projectId: sessions.id, sessionId: 'moved-assistant' });
+      expect(order).toEqual(['align', 'revalidate']);
+      expect(store.projects.has(old.id)).toBe(false);
+    } finally {
+      appState.navigation.viewParamsStore = saved;
+      vi.mocked(appState.navigation.updateViewParams).mockReset();
+      vi.mocked(appState.navigation.revalidate).mockReset();
+      store.dispose(); machineRegistry.forgetMachine(deviceId);
+    }
   });
 });
 
@@ -804,7 +857,7 @@ describe('#581 这台电脑的项目不被别的机器认领', () => {
   it('别的机器的清单先到、带着本机项目的 id:本机清单到了以本机为准,那台被移除后它还在', async () => {
     const { machineRegistry } = await import('@renderer/lib/machine-routing');
     const mine = localProject({ id: 'keep-me-remote-first', name: 'keep-me' });
-    const store = new ProjectManagerStore();
+    const store = new ProjectManagerStore(() => appState.navigation);
     vi.spyOn(store, 'mountProject').mockResolvedValue(undefined);
     store.syncMachineProjects('stale-row-1', [mine]);
     expect(machineRegistry.machineOf(mine.id)).toBe('stale-row-1');
@@ -814,17 +867,32 @@ describe('#581 这台电脑的项目不被别的机器认领', () => {
     expect(machineRegistry.machineOf(mine.id)).toBeNull();
     expect(store.projects.get(mine.id)?.data).toEqual(mine);
 
-    store.syncMachineProjects('stale-row-1', [mine]);
+    store.syncMachineProjects('stale-row-1', [{ ...mine, kind: 'workspace' }]);
     expect(machineRegistry.machineOf(mine.id), '再登记也认领不走').toBeNull();
+    expect(store.projects.get(mine.id)?.data?.kind, '远端类别不能改写本机项目').toBeUndefined();
     store.dropMachine('stale-row-1');
     machineRegistry.forgetMachine('stale-row-1');
     expect(store.projects.has(mine.id)).toBe(true);
   });
 
+  it('同一台 server 两条设备行:旧行的账号副本抢不走活的那台答过的项目,也不因它的清单变了拿掉', async () => {
+    const { machineRegistry } = await import('@renderer/lib/machine-routing');
+    const theirs = localProject({ id: 'server-project-two-rows', name: 'srv' });
+    const store = new ProjectManagerStore(() => appState.navigation);
+    vi.spyOn(store, 'mountProject').mockResolvedValue(undefined);
+    store.syncMachineProjects('live-row', [theirs]);
+    store.syncMachineProjects('stale-row', [theirs], [], 'account');
+    expect(machineRegistry.machineOf(theirs.id)).toBe('live-row');
+    store.syncMachineProjects('stale-row', [], [], 'account');
+    expect(store.projects.has(theirs.id), '旧行的清单空了,活的那台的项目还在').toBe(true);
+    store.dropMachine('stale-row'); store.dropMachine('live-row');
+    machineRegistry.forgetMachine('stale-row'); machineRegistry.forgetMachine('live-row');
+  });
+
   it('本机清单先到:别的机器的清单(账号副本)再写着它也认领不走,那台的清单变了 / 被移除都拿不掉它', async () => {
     const { machineRegistry } = await import('@renderer/lib/machine-routing');
     const mine = localProject({ id: 'keep-me-local-first', name: 'keep-me' });
-    const store = new ProjectManagerStore();
+    const store = new ProjectManagerStore(() => appState.navigation);
     vi.spyOn(store, 'mountProject').mockResolvedValue(undefined);
     mocks.getProjects.mockResolvedValueOnce([mine]);
     await store.load();
@@ -840,7 +908,7 @@ describe('#581 这台电脑的项目不被别的机器认领', () => {
   it('别的机器的应答 / 推送里带着本机项目的 id(absorb):认领不走;本机刚建的同样', async () => {
     const { machineRegistry } = await import('@renderer/lib/machine-routing');
     const mine = localProject({ id: 'keep-me-absorbed', name: 'keep-me' });
-    const store = new ProjectManagerStore();
+    const store = new ProjectManagerStore(() => appState.navigation);
     vi.spyOn(store, 'mountProject').mockResolvedValue(undefined);
     mocks.getProjects.mockResolvedValueOnce([mine]);
     await store.load();
@@ -861,7 +929,7 @@ describe('#581 这台电脑的项目不被别的机器认领', () => {
 describe('ensureMounted:挂载的唯一入口(别的机器上的项目列出不挂,用到才挂)', () => {
   it('那台机器的项目:登记时不挂;要用时线没开就等它开了再挂,同一个项目只等一份', async () => {
     const { machineRegistry } = await import('@renderer/lib/machine-routing');
-    const store = new ProjectManagerStore();
+    const store = new ProjectManagerStore(() => appState.navigation);
     store.syncMachineProjects('dev-r', [localProject({ id: 'remote-p' })]);
     const mount = vi.spyOn(store, 'mountProject').mockResolvedValue(undefined);
     expect(machineRegistry.machineOf('remote-p')).toBe('dev-r');
@@ -884,9 +952,36 @@ describe('ensureMounted:挂载的唯一入口(别的机器上的项目列出不�
   });
 
   it('本机项目:直接挂', async () => {
-    const store = new ProjectManagerStore();
+    const store = new ProjectManagerStore(() => appState.navigation);
     const mount = vi.spyOn(store, 'mountProject').mockResolvedValue(undefined);
     await store.ensureMounted('local-p');
     expect(mount).toHaveBeenCalledWith('local-p');
+  });
+});
+
+
+describe('explicit project deletion on a resting cloud host', () => {
+  it('waits for wake readiness before removing the row or issuing exactly one delete', async () => {
+    const { installRemoteHostsBridge } = await import('@/session/shared/remote-hosts');
+    const { machineRegistry } = await import('@renderer/lib/machine-routing');
+    const manager = new ProjectManagerStore(() => appState.navigation);
+    const project = localProject({ id: 'cloud-delete-project' });
+    manager.syncMachineProjects('cloud-delete-device', [project]);
+    let awake = false;
+    let complete!: () => void;
+    const wake = vi.fn(() => new Promise<void>(resolve => { complete = () => { awake = true; resolve(); }; }));
+    const off = installRemoteHostsBridge({ listDevices: () => [{ id: 'cloud-delete-device', label: 'Assistant', cloudComputer: awake ? 'awake' : 'asleep', isOnline: true }],
+      subscribeDevices: () => () => {}, wakeCloudComputer: wake, pickFolder: async () => null } as never);
+    mocks.deleteProject.mockResolvedValue(undefined);
+    try {
+      const removal = manager.deleteProject(project.id);
+      expect(wake).toHaveBeenCalledOnce();
+      expect(manager.projects.has(project.id)).toBe(true);
+      expect(mocks.deleteProject).not.toHaveBeenCalled();
+      complete();
+      await removal;
+      expect(mocks.deleteProject).toHaveBeenCalledExactlyOnceWith(project.id);
+      expect(manager.projects.has(project.id)).toBe(false);
+    } finally { off(); manager.dispose(); machineRegistry.forgetMachine('cloud-delete-device'); }
   });
 });

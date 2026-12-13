@@ -3,6 +3,7 @@
 // 输入是云端已跨设备合并好的 UsageDay[](会话/运行时长/token,按天×引擎;token 另按来源分咕咕模型 / 自己账号)。
 // 积分那一页的推导在 charts.ts。页面上每一个数字都从这里出来,组件只管画。
 import { DEVICE_ROW_ENGINE, type UsageDay } from '@gugu/core/shared/usage/dailyUsage'
+import type { InputTokenBuckets } from './cacheHitRate'
 
 export type RangePreset = '7d' | '30d' | '90d' | '1y'
 export const RANGE_PRESETS: readonly RangePreset[] = ['7d', '30d', '90d', '1y']
@@ -16,7 +17,7 @@ export type HeatMetric = 'sessions' | 'tokens'
 // ── 日期:一律用本地日历日字符串,❌ 不经 toISOString(那是 UTC,会在东八区把凌晨算到前一天) ──
 
 export function localDay(date: Date): string {
-  const y = date.getFullYear()
+  const y = String(date.getFullYear()).padStart(4, '0')
   const m = String(date.getMonth() + 1).padStart(2, '0')
   const d = String(date.getDate()).padStart(2, '0')
   return `${y}-${m}-${d}`
@@ -25,12 +26,18 @@ export function localDay(date: Date): string {
 export function addDays(day: string, delta: number): string {
   const [y, m, d] = day.split('-').map(Number)
   // 取正午:夏令时切换那天 ±1 小时不会把日子推到隔壁。
-  return localDay(new Date(y, m - 1, d + delta, 12))
+  const date = new Date(0);
+  date.setFullYear(y, m - 1, d + delta);
+  date.setHours(12, 0, 0, 0);
+  return localDay(date)
 }
 
 export function parseDay(day: string): Date {
   const [y, m, d] = day.split('-').map(Number)
-  return new Date(y, m - 1, d, 12)
+  const date = new Date(0);
+  date.setFullYear(y, m - 1, d);
+  date.setHours(12, 0, 0, 0);
+  return date
 }
 
 export type DayRange = { from: string; to: string; days: number }
@@ -48,7 +55,7 @@ const inRange = (day: string, range: { from: string; to: string }) => day >= ran
 
 // ── 总览 ──
 
-export type UsageTotals = {
+type UsageTotals = {
   sessions: number
   tokens: number
   /** tokens 里走咕咕自营模型(扣积分)的那部分。 */
@@ -64,13 +71,13 @@ export type UsageTotals = {
   peakConcurrency: number
 }
 
-export function sumValues(map: Readonly<Record<string, number>>): number {
+function sumValues(map: Readonly<Record<string, number>>): number {
   let sum = 0
   for (const value of Object.values(map)) sum += value
   return sum
 }
 
-export function tokensOf(row: Pick<UsageDay, 'inputTokens' | 'outputTokens' | 'cacheReadTokens' | 'cacheWriteTokens'>): number {
+function tokensOf(row: Pick<UsageDay, 'inputTokens' | 'outputTokens' | 'cacheReadTokens' | 'cacheWriteTokens'>): number {
   return row.inputTokens + row.outputTokens + row.cacheReadTokens + row.cacheWriteTokens
 }
 
@@ -156,22 +163,28 @@ export function busiestDay(days: readonly UsageDay[], range: { from: string; to:
   }
   let best: { day: string; sessions: number } | null = null
   for (const [day, sessions] of byDay) {
-    if (sessions > 0 && (!best || sessions > best.sessions)) best = { day, sessions }
+    if (sessions > 0 && (!best || sessions > best.sessions || sessions === best.sessions && day < best.day)) best = { day, sessions }
   }
   return best
 }
 
 // ── 按引擎 / 模型 / 钟点 ──
 
-export type EngineRow = { engine: string; sessions: number; tokens: number; guguTokens: number; byokTokens: number; runSeconds: number; share: number }
+type EngineRow = InputTokenBuckets & { engine: string; sessions: number; tokens: number; guguTokens: number; byokTokens: number; runSeconds: number; share: number }
 
 export function engineRows(days: readonly UsageDay[], range: { from: string; to: string }): EngineRow[] {
   const byEngine = new Map<string, EngineRow>()
   for (const row of days) {
     if (row.engine === DEVICE_ROW_ENGINE || !inRange(row.day, range)) continue
-    const entry = byEngine.get(row.engine) ?? { engine: row.engine, sessions: 0, tokens: 0, guguTokens: 0, byokTokens: 0, runSeconds: 0, share: 0 }
+    const entry = byEngine.get(row.engine) ?? {
+      engine: row.engine, sessions: 0, tokens: 0, guguTokens: 0, byokTokens: 0, runSeconds: 0, share: 0,
+      inputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0,
+    }
     entry.sessions += row.sessions
     entry.tokens += tokensOf(row)
+    entry.inputTokens += row.inputTokens
+    entry.cacheReadTokens += row.cacheReadTokens
+    entry.cacheWriteTokens += row.cacheWriteTokens
     entry.guguTokens += sumValues(row.guguModels)
     entry.byokTokens += sumValues(row.byokModels)
     entry.runSeconds += row.runSeconds
@@ -206,7 +219,7 @@ export function peakHour(hours: readonly number[]): number | null {
 
 // ── 积分:每天(一年档按周)按模型堆叠 ──
 
-export const TOKEN_REFERENCES: Record<'zh' | 'en', readonly { key: string; tokens: number }[]> = {
+const TOKEN_REFERENCES: Record<'zh' | 'en', readonly { key: string; tokens: number }[]> = {
   zh: [
     { key: 'threeBody', tokens: 900_000 },
     { key: 'redChamber', tokens: 1_000_000 },

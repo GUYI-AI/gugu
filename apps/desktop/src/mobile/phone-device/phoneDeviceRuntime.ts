@@ -7,21 +7,18 @@
  * 只在咕咕开着(含「后台守着」)时活着 —— 第一版不接推送(owner 2026-10-15)。被划掉之后心跳停,2 分钟后判离线。
  * 先登记再订频道:频道的放行看「这台设备在不在这个账号名下」,行还没有就会被拒。
  */
+import { redactAll } from '@gugu/session-shared/logger'
+import { mobileWorkspaceText } from '@/i18n/registerMobileWorkspaceCatalog'
 import { useSyncExternalStore } from 'react'
-import {
-  deviceRpcChannelName,
-  isSubscribeFailure,
-  subscribeStatusName,
-} from '@gugu/core/cloud/deviceRpcProtocol'
-import { dataClient, identityDb } from '../../lib/supabase'
+import type { PostgrestSingleResponse } from '@supabase/supabase-js'
+import { deviceRpcChannelName } from '@gugu/core/cloud/deviceRpcProtocol'
+import { identityDb } from '../../lib/supabase'
 import { chatService } from '../../lib/chat'
-import {
-  subscribeAuthenticatedRealtimeChannel,
-  unsubscribeAuthenticatedRealtimeChannel,
-  type ManagedRealtimeChannel,
-} from '../../lib/realtimeChannel'
+import { listen, send } from '../../lib/connection'
+import { joinDeviceTopic } from '../../lib/devices/deviceTopic'
 import { rendererLogger } from '../../lib/log'
 import { platform } from '../../platform'
+import { closedPhoneOwnerQuiesceEntry, phoneClosureQuiesceEntry } from '../../platform/mobileRuntimeRegistry'
 import {
   type DeviceActionsCapability,
 } from '@gugu/core/shared/deviceActions'
@@ -42,16 +39,18 @@ import {
 import { createPhoneActionProvider, mergeCallRecord } from './phoneActionProvider'
 import { nativePhoneActions, type NativeHealthStatus, type PhoneDeviceInfo } from './nativePhoneActions'
 import { createPhoneDeviceRpcHost } from './phoneDeviceRpcHost'
-import type { JoinDeviceTopic } from '@gugu/core/cloud/deviceRpcAttach'
 import { readPhoneDataStatus } from './phoneDataActions'
 import { phoneDeviceRow } from './phoneDeviceRow'
-import { readPhoneInstallation } from './phoneInstallation'
+import { registerGuguDevice } from '@gugu/core/cloud/deviceRegistration'
+import { resumePhoneAfterAccountClosure } from './phoneAccountClosureResume'
+import { readPhoneInstallationOf } from './phoneInstallation'
+import { replica } from '@/lib/replica'
 import {
   effectiveGrants,
   groupGranted,
   phoneDeviceId,
-  phoneInstallId,
   readPhoneDeviceSettings,
+  pausePhoneDeviceForAccountClosure,
   setPhoneAgentHostEnabled,
   subscribePhoneDeviceSettings,
   thisPhoneDeviceId,
@@ -62,24 +61,21 @@ const log = rendererLogger('mobile/phone-device')
 /** 心跳间隔。库那边 2 分钟没心跳判离线(gugu_devices 的离线清扫),30 秒留足三次失手的余量。 */
 export const PHONE_HEARTBEAT_MS = 30_000
 
-export type PhoneDeviceLink =
+type PhoneDeviceLink =
   | { state: 'off' }
   | { state: 'connecting' }
   | { state: 'online'; since: number }
   | { state: 'error'; message: string; at: number }
 
 /** 「最近调用」的一条:host 记下的那份 + 动作的中文名。 */
-export interface PhoneActionCall extends DeviceActionCallRecord {
+interface PhoneActionCall extends DeviceActionCallRecord {
   title: string
 }
 
-export const RECENT_CALLS_LIMIT = 30
+const RECENT_CALLS_LIMIT = 30
 
-export interface PhoneDeviceSnapshot {
+interface PhoneDeviceSnapshot {
   link: PhoneDeviceLink
-  /** 系统此刻给了什么;还没读到 = null。 */
-  os: PhoneOsState | null
-  info: PhoneDeviceInfo | null
   deviceId: string | null
   /** 最近一次心跳成功的时刻。 */
   lastHeartbeatAt: number | null
@@ -87,9 +83,8 @@ export interface PhoneDeviceSnapshot {
   host: PhoneAgentHostState | null
 }
 
-const OFF: PhoneDeviceSnapshot = { link: { state: 'off' }, os: null, info: null, deviceId: null, lastHeartbeatAt: null, recent: [], host: null }
+const OFF: PhoneDeviceSnapshot = { link: { state: 'off' }, deviceId: null, lastHeartbeatAt: null, recent: [], host: null }
 let snapshot: PhoneDeviceSnapshot = OFF
-let osReadRevision = 0
 const listeners = new Set<() => void>()
 
 function publish(next: Partial<PhoneDeviceSnapshot>): void {
@@ -97,7 +92,7 @@ function publish(next: Partial<PhoneDeviceSnapshot>): void {
   for (const listener of [...listeners]) listener()
 }
 
-export function subscribePhoneDevice(listener: () => void): () => void {
+function subscribePhoneDevice(listener: () => void): () => void {
   listeners.add(listener)
   return () => listeners.delete(listener)
 }
@@ -114,14 +109,26 @@ export async function readPhoneOsState(): Promise<PhoneOsState> {
   return { runtime, special, health, data }
 }
 
-/** All readers share ordering, including the settings page while both endpoints are off. */
-async function readLatestOs(isCurrent: () => boolean, apply: (os: PhoneOsState) => void = () => {}): Promise<boolean> {
-  const revision = ++osReadRevision
-  const os = await readPhoneOsState()
-  if (revision !== osReadRevision || !isCurrent()) return false
-  apply(os)
-  publish({ os })
-  return true
+/** What the system grants this phone now (device): the one holder of the OS permission state. ❌ Persisted. */
+export const phoneOsState = replica({
+  name: 'phoneOsState',
+  scope: 'device',
+  read: () => readPhoneOsState(),
+})
+
+function osNow(): PhoneOsState | null {
+  const reading = phoneOsState.peek()
+  return reading.state === 'value' ? reading.value : null
+}
+
+/**
+ * A new read of the OS state (heartbeat, foreground return, the settings page through refreshPhoneDevice): `reread`
+ * reads anew and the read begun last lands, so a permission changed in the system settings is not answered by an older
+ * read. Whether the caller goes on (the session that asked is still the current one) is the caller's.
+ */
+async function readLatestOs(isCurrent: () => boolean): Promise<boolean> {
+  await phoneOsState.reread()
+  return isCurrent()
 }
 
 /** 网页比安装包新时,原生还没有 healthStatus:如实标成「这个版本读不了」(old_app),❌ 让整份系统状态读失败。 */
@@ -138,6 +145,8 @@ async function readHealthStatus(): Promise<NativeHealthStatus> {
 }
 
 interface Session {
+  ownerId: string
+  delegateNativeStopToAccountClosure: () => void
   stop: () => void
   /** 停下之后:等还在路上的那一拍心跳落地(断开时先等它,再删设备行 —— ❌ 删完又被它写回来)。 */
   drain: () => Promise<void>
@@ -165,16 +174,15 @@ export function startPhoneDevice(options: {
   claimNotice: (label: string) => () => void
 }): () => void {
   session?.stop()
-  osReadRevision++
   const beforeBoot = previousSessionDrain
   const { userId } = options
   let alive = true
+  const isAlive = () => alive
   let deviceId: string | null = null
   let installId: string | null = null
   let info: PhoneDeviceInfo | null = null
-  let os: PhoneOsState | null = null
   let capability: DeviceActionsCapability | null = null
-  let channel: ManagedRealtimeChannel | null = null
+  let stopListening: (() => void) | null = null
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null
   let releaseNotice: (() => void) | null = null
   let noticeText: string | null = null
@@ -184,14 +192,14 @@ export function startPhoneDevice(options: {
   const embeddedHost = phoneAgentAvailable() && options.hostEnabled === true
   let hostTimer: ReturnType<typeof setInterval> | null = null
   let stoppingHost: Promise<void> | null = null
+  let closureOwnsNativeStop = false
   let booting: Promise<void> | null = null
-  const readCurrentOs = () => readLatestOs(() => alive, (next) => { os = next })
-
+  const readCurrentOs = () => readLatestOs(isAlive)
   let recent: PhoneActionCall[] = []
 
   const updateNotice = () => {
     // 停了之后(在途的调用这时才结束)❌ 再把常驻通知挂回来:stop 已经放手,再挂上就没人收了。
-    if (!alive) return
+    if (!isAlive()) return
     const label = options.noticeLabel(recent.filter((call) => !call.finishedAt))
     if (label === noticeText) return
     const previous = releaseNotice
@@ -202,11 +210,11 @@ export function startPhoneDevice(options: {
 
   const provider = createPhoneActionProvider({
     action: phoneActionByName,
-    granted: (group) => alive && groupGranted(readPhoneDeviceSettings(userId), group),
-    os: () => os,
+    granted: (group) => isAlive() && groupGranted(readPhoneDeviceSettings(userId), group),
+    os: () => osNow(),
     manifest: () => capability?.actions ?? [],
     record: (entry) => {
-      if (!alive) return
+      if (!isAlive()) return
       const title = phoneActionByName(entry.action)?.title ?? entry.action
       recent = mergeCallRecord(recent, { ...entry, title }, RECENT_CALLS_LIMIT)
       publish({ recent })
@@ -216,43 +224,16 @@ export function startPhoneDevice(options: {
   activeProvider = { ownerId: userId, provider }
 
   const readHost = async () => {
-    if (!alive || !embeddedHost) return
+    if (!embeddedHost || !isAlive()) return
     const host = await nativeAgent.hostState({ ownerId: userId })
-    if (!alive) return
+    if (!isAlive()) return
     publish({ host, ...(host.lastHeartbeatAt !== undefined ? { lastHeartbeatAt: host.lastHeartbeatAt } : {}), ...(host.ready ? { link: { state: 'online' as const, since: snapshot.link.state === 'online' ? snapshot.link.since : Date.now() } }
-      : host.status === 'failed' ? { link: { state: 'error' as const, message: host.error ?? '手机宿主启动失败', at: Date.now() } } : {}) })
+      : host.status === 'failed' ? { link: { state: 'error' as const, message: host.error ?? mobileWorkspaceText('phoneDevice.hostStartFailed'), at: Date.now() } } : {}) })
   }
 
   let rpcHost: ReturnType<typeof createPhoneDeviceRpcHost> | null = null
-  const join: JoinDeviceTopic = (name, handlers) => new Promise((resolve, reject) => {
-    let topic: ManagedRealtimeChannel | null = null
-    let joined = false
-    const timer = setTimeout(() => { reject(new Error('手机设备频道订阅超时')); if (topic) unsubscribeAuthenticatedRealtimeChannel(topic) }, 12_000)
-    const create = () => dataClient.channel(name, { config: { private: true, broadcast: { self: false, ack: true } } })
-      .on('broadcast', { event: '*' }, handlers.onMessage)
-    topic = subscribeAuthenticatedRealtimeChannel(create, `phone-device-asker:${name}`, {
-      shouldSubscribe: () => alive,
-      reconnectWhenIdle: false,
-      onSubscribed: () => {
-        clearTimeout(timer)
-        if (joined) { handlers.onRejoined(); return }
-        joined = true
-        resolve({ send: async (message) => { await topic!.send(message as Parameters<ManagedRealtimeChannel['send']>[0]) }, close: async () => { if (topic) await unsubscribeAuthenticatedRealtimeChannel(topic) } })
-      },
-      onStatus: (status, err) => {
-        if (!isSubscribeFailure(status)) return
-        const error = err ?? new Error(`手机设备频道断开:${subscribeStatusName(status)}`)
-        if (!joined) {
-          clearTimeout(timer)
-          reject(error)
-          if (topic) void unsubscribeAuthenticatedRealtimeChannel(topic).catch((error: unknown) => log.warn({ error: errorText(error) }, 'failed phone topic cleanup'))
-        }
-        else handlers.onClosed(error)
-      },
-    })
-  })
-
   const rebuildCapability = () => {
+    const os = osNow()
     if (!os) return false
     const next = buildPhoneActionsCapability(effectiveGrants(readPhoneDeviceSettings(userId)), os)
     if (capability && capabilityFingerprint(capability) === capabilityFingerprint(next)) return false
@@ -261,14 +242,14 @@ export function startPhoneDevice(options: {
   }
 
   const heartbeat = async (): Promise<void> => {
-    if (!alive || !deviceId || !installId || !info) return
+    if (!isAlive() || !deviceId || !installId || !info) return
     try {
       if (!await readCurrentOs()) return
     } catch (error) {
       log.warn({ error: errorText(error) }, 'phone os state unreadable')
     }
     // 读系统那一下要等原生:这期间断开了(总开关关掉 / 退出登录)⇒ 这一拍不写,❌ 把刚删掉的设备行又写回来。
-    if (!alive) return
+    if (!isAlive()) return
     rebuildCapability()
     if (!capability) return
     const row = phoneDeviceRow({ deviceId, userId, installId, info, actions: capability, nowIso: new Date().toISOString() })
@@ -276,9 +257,9 @@ export function startPhoneDevice(options: {
       // Node owns registration, heartbeat and RPC while the native host is enabled. Never race its
       // runtime truth with the old WebView's action-only device row.
       await withPhoneHostAuthHandoff(async () => {
-        if (!alive || !deviceId || !installId || !info) return
+        if (!isAlive() || !deviceId || !installId || !info) return
         const currentAuth = getRendererSession()
-        if (!currentAuth || currentAuth.user.id !== userId) throw new Error('手机宿主的登录状态已改变')
+        if (!currentAuth || currentAuth.user.id !== userId) throw new Error(mobileWorkspaceText('phoneDevice.hostAuthChanged'))
         const auth = phoneHostSessionForHandoff(currentAuth)
         await nativeAgent.configure({ ownerId: userId, deviceId, installId, deviceInfo: info,
           supabaseUrl: getSupabaseUrl(), supabaseAnonKey: getSupabaseAnonKey(), accessToken: auth.access_token,
@@ -288,13 +269,15 @@ export function startPhoneDevice(options: {
       await readHost()
       return
     }
-    const { error } = await identityDb.from('gugu_devices').upsert(row as never, { onConflict: 'device_id' })
-    if (!alive) return
-    if (error) {
-      log.warn({ error: error.message }, 'phone device heartbeat failed')
-      publish({ link: { state: 'error', message: error.message, at: Date.now() } })
-      throw new Error(error.message)
-    }
+    await registerGuguDevice(identityDb, row, { expectedDeviceId: deviceId }).catch((error: unknown) => {
+      if (isAlive()) {
+        const message = errorText(error)
+        log.warn({ error: message }, 'phone device heartbeat failed')
+        publish({ link: { state: 'error', message, at: Date.now() } })
+      }
+      throw error
+    })
+    if (!isAlive()) return
     publish({ lastHeartbeatAt: Date.now() })
     rpcHost?.beat()
     // 上一拍失败亮过「没连上」,这一拍写进去了、频道也在 ⇒ 回到已连接。
@@ -303,7 +286,7 @@ export function startPhoneDevice(options: {
 
   // 原生那边只在「通知与勿扰」连着时记新通知;断开 / 停下当场清空(behavior:手机上的数据只在被调用时读)。
   const syncCollecting = () => {
-    const on = alive && groupGranted(readPhoneDeviceSettings(userId), 'notifications')
+    const on = isAlive() && groupGranted(readPhoneDeviceSettings(userId), 'notifications')
     if (on === collecting) return
     collecting = on
     void nativePhoneActions.setNotificationCollecting({ on }).catch((error: unknown) => log.warn({ error: errorText(error) }, 'notification collecting not switched'))
@@ -311,38 +294,24 @@ export function startPhoneDevice(options: {
 
   const beat = (): Promise<void> => {
     // 一次只跑一拍:上一拍还在路上(弱网)时,这一拍并进去,❌ 两个 upsert 赛跑。
-    beating ??= heartbeat().finally(() => { beating = null })
-    return beating
+    return beating ??= heartbeat().finally(() => { beating = null })
   }
 
   const subscribe = () => {
     if (!deviceId || embeddedHost) return
     const id = deviceId
-    const createChannel = () => {
-      channel = dataClient
-        .channel(deviceRpcChannelName(id), { config: { private: true, broadcast: { self: false, ack: true } } })
-        .on('broadcast', { event: '*' }, (message) => {
-          void rpcHost?.onShared(message).catch((error: unknown) => log.warn({ error: errorText(error) }, 'phone device request failed'))
-        })
-      return channel
-    }
-    channel = subscribeAuthenticatedRealtimeChannel(createChannel, `phone-device:${id}`, {
-      shouldSubscribe: () => alive,
-      // 这条频道只在被调用时才有消息:❌ 空闲 2 分钟就判它停滞、退订重订(每次重订有一两秒收不到请求,还白耗手机电)。
-      // 连接真断了由 Realtime 自己的心跳重连;漏掉的请求调用方 10 秒后会再发一次。
-      reconnectWhenIdle: false,
-      onSubscribed: () => {
-        joined = true
-        void channel?.send({ type: 'broadcast', event: 'broadcast', payload: { type: 'taskhost.ready' } }).catch((error: unknown) => log.warn({ error: errorText(error) }, 'phone ready announce failed'))
+    const topic = deviceRpcChannelName(id)
+    stopListening = listen(topic, '*', (payload, event) => {
+      void rpcHost?.onShared({ type: 'broadcast', event, payload }).catch((error: unknown) => log.warn({ error: errorText(error) }, 'phone device request failed'))
+    }, (state, why) => {
+      joined = state === 'stood'
+      if (joined) {
+        void send(topic, 'broadcast', { type: 'taskhost.ready' }).catch((error: unknown) => log.warn({ error: errorText(error) }, 'phone ready announce failed'))
         publish({ link: { state: 'online', since: snapshot.link.state === 'online' ? snapshot.link.since : Date.now() } })
-      },
-      onStatus: (status, err) => {
-        if (!isSubscribeFailure(status)) return
-        const message = err instanceof Error ? err.message : `频道没订上:${subscribeStatusName(status)}`
-        joined = false
-        log.warn({ status: subscribeStatusName(status), error: message }, 'phone device channel failed')
-        publish({ link: { state: 'error', message, at: Date.now() } })
-      },
+        return
+      }
+      const message = why?.message ?? mobileWorkspaceText('phoneDevice.channelSubscribeFailed', { status: state })
+      publish({ link: { state: 'error', message, at: Date.now() } })
     })
   }
 
@@ -352,43 +321,46 @@ export function startPhoneDevice(options: {
       // Changing between the native host and the legacy action-only endpoint must never
       // leave two responders on the same phone channel. Native stop resolves after exit.
       await beforeBoot
-      if (!alive) return
+      if (!isAlive()) return
       if (!embeddedHost && phoneAgentAvailable()) {
         await ensurePhoneAgentHostStopped(userId)
-        if (!alive) return
+        if (!isAlive()) return
         await nativeAgent.grants({ ownerId: userId, calendar: groupGranted(readPhoneDeviceSettings(userId), 'calendar') })
-        if (!alive) return
+        if (!isAlive()) return
         collecting = false
         syncCollecting()
       }
-      const installation = await readPhoneInstallation(userId)
-      if (!alive) return
-      info = installation
-      installId = phoneInstallId(info.install_key ?? '', info.registration_id ?? '', info.previous_install_key)
-      deviceId = phoneDeviceId(installId, userId)
-      if (!embeddedHost) rpcHost = createPhoneDeviceRpcHost({ userId, deviceId, provider, join,
-        replyShared: async (payload) => { if (!channel) return; await channel.send({ type: 'broadcast', event: 'broadcast', payload }) },
+      const installation = await readPhoneInstallationOf(userId)
+      if (!isAlive()) return
+      info = installation.info
+      installId = installation.installId
+      const id = deviceId = phoneDeviceId(installId, userId)
+      if (!embeddedHost) rpcHost = createPhoneDeviceRpcHost({ userId, deviceId, provider, join: joinDeviceTopic,
+        replyShared: async (payload) => { if (joined) await send(deviceRpcChannelName(id), 'broadcast', payload) },
         warn: (message) => log.warn({ message }, 'phone device RPC'),
       })
       await readCurrentOs()
-      if (!alive) return
-      publish({ info, deviceId })
+      if (!isAlive()) return
+      publish({ deviceId })
       rebuildCapability()
       await beat()
-      if (!alive) return
+      if (!isAlive()) return
       subscribe()
       heartbeatTimer = setInterval(() => { void beat().catch(() => undefined) }, PHONE_HEARTBEAT_MS)
       if (embeddedHost) hostTimer = setInterval(() => { void readHost().catch((error: unknown) => {
-        if (alive) publish({ host: { ownerId: userId, deviceId: deviceId ?? undefined, status: 'failed', ready: false, sessions: [], error: errorText(error) } })
+        if (!isAlive()) return
+        const reason = errorText(error)
+        if (snapshot.host?.error !== reason) log.warn({ error: redactAll(reason) }, 'phone agent host status read failed')
+        publish({ host: { ownerId: userId, deviceId: deviceId ?? undefined, status: 'failed', ready: false, sessions: [], error: reason } })
       }) }, 2_000)
     } catch (error) {
-      if (!alive) return
+      if (!isAlive()) return
       log.warn({ error: errorText(error) }, 'phone device start failed')
       publish({ link: { state: 'error', message: errorText(error), at: Date.now() } })
       // 第一拍没写进去(网络、令牌刚换):照样起心跳,下一拍成功后再订频道。
       if (!heartbeatTimer) {
         heartbeatTimer = setInterval(() => {
-          void beat().then(() => { if (alive && !channel) subscribe() }).catch(() => undefined)
+          void beat().then(() => { if (isAlive() && !stopListening) subscribe() }).catch(() => undefined)
         }, PHONE_HEARTBEAT_MS)
       }
     }
@@ -403,48 +375,42 @@ export function startPhoneDevice(options: {
     if (rebuildCapability()) void beat().catch(() => undefined)
   })
   const unsubscribeAuth = observeRendererSession(() => {
-    if (alive && embeddedHost) void beat().catch((error: unknown) => log.warn({ error: errorText(error) }, 'phone host auth handoff failed'))
+    if (isAlive() && embeddedHost) void beat().catch((error: unknown) => log.warn({ error: errorText(error) }, 'phone host auth handoff failed'))
   })
   // 回到前台(多半刚从系统设置里改完权限):先直接重读系统、当场更新页面,清单变了再补一拍心跳。
   // ❌ 只调 beat():上一拍还在路上时会并进那一拍,读到的是去系统设置之前的旧值(模拟器实测:页面多等了一拍心跳才变)。
   const refreshOs = async (): Promise<void> => {
-    if (!alive) return
+    if (!isAlive()) return
     // Boot owns the initial info/OS read and first heartbeat. A foreground refresh must
     // not supersede that read before the device identity and capability can be built.
     await booting
-    if (!alive || !await readCurrentOs()) return
-    if (!rebuildCapability()) return
-    const pending = beating
-    if (pending) await pending.catch(() => undefined)
+    if (!isAlive() || !await readCurrentOs() || !rebuildCapability()) return
+    if (beating) await beating.catch(() => undefined)
     await beat()
   }
   const unsubscribeActive = platform.subscribeAppActive?.((active) => {
     if (active) void refreshOs().catch((error: unknown) => log.warn({ error: errorText(error) }, 'phone os state refresh failed'))
-  }) ?? (() => undefined)
+  })
 
   updateNotice()
   syncCollecting()
   booting = boot()
 
   const current: Session = {
+    ownerId: userId,
+    delegateNativeStopToAccountClosure: () => { closureOwnsNativeStop = true },
     stop: () => {
-      if (!alive) return
+      if (!isAlive()) return
       alive = false
-      osReadRevision++
       if (heartbeatTimer) clearInterval(heartbeatTimer)
       if (hostTimer) clearInterval(hostTimer)
       unsubscribeSettings()
       unsubscribeAuth()
-      unsubscribeActive()
+      unsubscribeActive?.()
       rpcHost?.dispose()
-      if (channel) {
-        try {
-          unsubscribeAuthenticatedRealtimeChannel(channel)
-        } catch {
-          /* 频道已经没了 */
-        }
-        channel = null
-      }
+      stopListening?.()
+      stopListening = null
+      joined = false
       releaseNotice?.()
       releaseNotice = null
       syncCollecting()
@@ -452,14 +418,14 @@ export function startPhoneDevice(options: {
       // A WebView/root remount is not a request to cancel native agents. Explicit disconnect,
       // logout or an account switch revokes the host; a same-owner remount reuses it.
       const remainsEnabled = readPhoneDeviceSettings(userId).hostEnabled && getRendererSession()?.user.id === userId
-      if (embeddedHost && !remainsEnabled) {
+      if (embeddedHost && !remainsEnabled && !closureOwnsNativeStop) {
         stoppingHost = withPhoneHostAuthHandoff(() => nativeAgent.stopHost({ ownerId: userId, clearCredentials: true }))
         void stoppingHost.catch((error: unknown) => log.warn({ error: errorText(error) }, 'phone host stop failed'))
       }
       if (session === current) session = null
       previousSessionDrain = current.drain()
-      // 系统权限的读数留着:设置页关掉总开关之后仍要显示各组「系统给没给」。
-      publish({ ...OFF, os: snapshot.os, info: snapshot.info })
+      // 系统权限的读数留着(phoneOsState):设置页关掉总开关之后仍要显示各组「系统给没给」。
+      publish(OFF)
     },
     refresh: refreshOs,
     drain: async () => {
@@ -491,10 +457,9 @@ export async function refreshPhoneDevice(): Promise<void> {
   await readLatestOs(() => session === null)
 }
 
-/** Stop the task host without changing the owner's device-action grants. */
-export async function stopPhoneAgentHost(userId: string): Promise<void> {
-  const current = session
-  const deviceId = thisPhoneDeviceId(userId)
+async function stopPhoneAgentRuntime(userId: string): Promise<void> {
+  if (getRendererSession()?.user.id !== userId) throw Object.assign(new Error('Current phone owner changed'), { code: 'wrong_local_owner' })
+  const current = session?.ownerId === userId ? session : null
   setPhoneAgentHostEnabled(userId, false)
   current?.stop()
   if (current) await current.drain()
@@ -503,6 +468,16 @@ export async function stopPhoneAgentHost(userId: string): Promise<void> {
     previousSessionDrain = stopping
     await stopping
   }
+}
+
+export async function enablePhoneAgentHost(userId: string): Promise<void> {
+  await resumePhoneAfterAccountClosure(userId, () => setPhoneAgentHostEnabled(userId, true))
+}
+
+/** Stop the task host without changing the owner's device-action grants. */
+export async function stopPhoneAgentHost(userId: string): Promise<void> {
+  const deviceId = thisPhoneDeviceId(userId)
+  await stopPhoneAgentRuntime(userId)
   if (!readPhoneDeviceSettings(userId).enabled && deviceId && !await retainPhoneAgentDevice(userId, deviceId)) await chatService.removeDevice(deviceId)
 }
 
@@ -512,25 +487,26 @@ async function retainPhoneAgentDevice(userId: string, deviceId: string): Promise
   const host = await nativeAgent.hostState({ ownerId: userId })
   if (!host.sessions.length) return false
   if (host.ownerId !== userId || host.deviceId !== deviceId || thisPhoneDeviceId(userId) !== deviceId || getRendererSession()?.user.id !== userId) {
-    throw new Error('手机会话与当前账号或设备不一致')
+    throw new Error(mobileWorkspaceText('phoneDevice.sessionMismatch'))
   }
-  const { data, error } = await identityDb.from('gugu_devices').select('capabilities').eq('user_id', userId).eq('device_id', deviceId).maybeSingle()
+  const reply = await identityDb.from('gugu_devices').select('capabilities').eq('user_id', userId).eq('device_id', deviceId).maybeSingle()
+  const { data, error }: PostgrestSingleResponse<{ capabilities: unknown } | null> = reply
   if (error) throw new Error(error.message)
   if (!data) return false
   const capabilities = data.capabilities
-  if (!capabilities || typeof capabilities !== 'object' || Array.isArray(capabilities) || capabilities.host_kind !== 'phone') throw new Error('手机设备登记信息不一致')
+  if (!capabilities || typeof capabilities !== 'object' || Array.isArray(capabilities) || !('host_kind' in capabilities) || capabilities.host_kind !== 'phone') throw new Error(mobileWorkspaceText('phoneDevice.registrationMismatch'))
   // A newer user action may already have enabled either endpoint again.
   const settings = readPhoneDeviceSettings(userId)
   if (settings.enabled || settings.hostEnabled) return true
-  if (getRendererSession()?.user.id !== userId) throw new Error('手机宿主的登录状态已改变')
-  const updated = await identityDb.from('gugu_devices').update({ status: 'offline', updated_at: new Date().toISOString(), capabilities: { ...capabilities, runtimes: [], host_runtime_capability: 0 } }).eq('user_id', userId).eq('device_id', deviceId)
+  if (getRendererSession()?.user.id !== userId) throw new Error(mobileWorkspaceText('phoneDevice.hostAuthChanged'))
+  const updated = await identityDb.from('gugu_devices').update({ status: 'offline', updated_at: new Date().toISOString(), capabilities: { ...capabilities, runtimes: [] } }).eq('user_id', userId).eq('device_id', deviceId)
   if (updated.error) throw new Error(updated.error.message)
   return true
 }
 
 export async function restartPhoneAgentHost(userId: string): Promise<void> {
-  await stopPhoneAgentHost(userId)
-  setPhoneAgentHostEnabled(userId, true)
+  await stopPhoneAgentRuntime(userId)
+  await enablePhoneAgentHost(userId)
 }
 
 /**
@@ -558,4 +534,57 @@ export async function disconnectPhoneDevice(userId: string): Promise<{ removed: 
     log.warn({ error: errorText(error) }, 'phone device row not removed')
     return { removed: false }
   }
+}
+
+/** Closure needs a strict, owner-scoped drain instead of disconnect's best effort. */
+export async function quiescePhoneForAccountClosure(ownerId: string): Promise<void> {
+  const sameOwner = () => {
+    if (getRendererSession()?.user.id !== ownerId) throw Object.assign(new Error('Local phone owner changed'), { code: 'wrong_local_owner' })
+  }
+  sameOwner()
+  const current = session?.ownerId === ownerId ? session : null
+  // Capture has already sealed native admission. Its prepare operation owns the
+  // native stop proof; ordinary iOS stopHost cannot borrow sealed publication.
+  current?.delegateNativeStopToAccountClosure()
+  pausePhoneDeviceForAccountClosure(ownerId)
+  current?.stop()
+  if (current) await current.drain()
+  await previousSessionDrain
+  sameOwner()
+}
+
+/** Only after native reports original-owner local-complete. Auth may already be
+ * absent. Native has proved its own stop; settle renderer work without issuing
+ * another ordinary stop/retirement or borrowing a later account's publication.
+ */
+export async function quiesceClosedPhoneOwner(ownerId: string): Promise<void> {
+  const sameOwner = () => {
+    const current = getRendererSession()?.user.id
+    if (current && current !== ownerId) throw Object.assign(new Error('Local phone owner changed'), { code: 'wrong_local_owner' })
+  }
+  sameOwner()
+  const current = session?.ownerId === ownerId ? session : null
+  current?.delegateNativeStopToAccountClosure()
+  pausePhoneDeviceForAccountClosure(ownerId)
+  current?.stop()
+  // A rejected boot/heartbeat is settled work. Its error cannot authorize any
+  // native release; that proof was already checked before this local-only port.
+  if (current) await current.drain().catch(() => undefined)
+  await previousSessionDrain.catch(() => undefined)
+  sameOwner()
+}
+// The platform's account-closure bridge and the session coordinator reach these without importing this module.
+phoneClosureQuiesceEntry.register(quiescePhoneForAccountClosure)
+closedPhoneOwnerQuiesceEntry.register(quiesceClosedPhoneOwner)
+
+export async function withdrawPhoneForAccountClosure(ownerId: string, deviceId: string): Promise<void> {
+  const sameOwner = () => {
+    if (getRendererSession()?.user.id !== ownerId) throw Object.assign(new Error('Local phone owner changed'), { code: 'wrong_local_owner' })
+  }
+  sameOwner()
+  if (!deviceId.startsWith('phone-') || !deviceId.endsWith(`-${ownerId}`)) throw Object.assign(new Error('Phone closure device mismatch'), { code: 'invalid_scope' })
+  await previousSessionDrain
+  sameOwner()
+  await chatService.removeDevice(deviceId)
+  sameOwner()
 }

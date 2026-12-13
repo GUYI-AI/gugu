@@ -4,6 +4,7 @@ import { showModal } from '@renderer/lib/modal/modal-provider';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import type { SessionMessageKey } from '@renderer/localization/messages';
 import { getSessionView } from './stores/session-selectors';
+import { readStripTabs } from '@renderer/features/tabs/tab-bar/tab-overflow';
 
 /** 这一块会话自己那枚对话页签的类型(终端形态 / 通用形态)。 */
 const OWN_CONVERSATION_KINDS = new Set(['session', 'acp-chat']);
@@ -13,7 +14,6 @@ const KIND_LABEL: Record<string, SessionMessageKey> = {
   'side-chat': 'workspace.sideTask',
   browser: 'workspace.browser',
   file: 'workspace.files',
-  'file-browser': 'workspace.files',
   terminal: 'workspace.terminal',
   review: 'workspace.review',
   diff: 'workspace.review',
@@ -53,27 +53,27 @@ export function confirmCloseSessionTab(
       resolve(close);
     };
     showModal('confirmActionModal', {
-      title: translateSessionMessage('task.closeSessionWithTabsTitle'),
-      description: translateSessionMessage('task.closeSessionWithTabsDescription', {
+      title: translateSessionMessage('session.closeSessionWithTabsTitle'),
+      description: translateSessionMessage('session.closeSessionWithTabsDescription', {
         count: others.size,
         kinds: kindsOf(layout, others),
       }),
-      confirmLabel: translateSessionMessage('task.closeSessionAndTabs'),
-      cancelLabel: translateSessionMessage('task.closeSessionOnly'),
+      confirmLabel: translateSessionMessage('session.closeSessionOnly'),
+      cancelLabel: translateSessionMessage('session.closeSessionAndTabs'),
       variant: 'default',
-      onSuccess: () => {
+      onCancel: () => {
         if (decided) return;
         decided = true;
         void closeTabs(layout, others).then(() => resolve(true));
       },
-      onCancel: () => decide(true),
+      onSuccess: () => decide(true),
       onClose: () => decide(false),
     });
   });
 }
 
 /** 这一块里除了会话自己那枚以外的每一枚页签(所有格子)。 */
-export function otherTabs(layout: LayoutLike, sessionId: string): ReadonlySet<string> {
+function otherTabs(layout: LayoutLike, sessionId: string): ReadonlySet<string> {
   const ids = new Set<string>();
   for (const { pane } of layout.groups) {
     for (const id of pane.tabOrder) {
@@ -87,16 +87,17 @@ export function otherTabs(layout: LayoutLike, sessionId: string): ReadonlySet<st
 }
 
 function kindsOf(layout: LayoutLike, ids: ReadonlySet<string>): string {
+  // Reuse the strip's presentation, as the existing overflow menu does.
+  const names = new Map(typeof document === 'undefined' ? [] : readStripTabs(document).map((tab) => [tab.tabId, tab.label]));
   const labels: string[] = [];
   for (const { pane } of layout.groups) {
     for (const id of pane.tabOrder) {
       if (!ids.has(id)) continue;
-      const key = KIND_LABEL[pane.entries.get(id)?.kind ?? ''] ?? 'task.closeSessionKindOther';
-      const label = translateSessionMessage(key);
-      if (!labels.includes(label)) labels.push(label);
+      const key = KIND_LABEL[pane.entries.get(id)?.kind ?? ''] ?? 'session.closeSessionKindOther';
+      labels.push(names.get(id) || translateSessionMessage(key));
     }
   }
-  return labels.join(translateSessionMessage('task.closeSessionKindSeparator'));
+  return labels.join(translateSessionMessage('session.closeSessionKindSeparator'));
 }
 
 /** 一格一格关:每一枚照样先问它自己(没存的文件、在跑的终端),格子关空了由布局收掉。 */

@@ -1,8 +1,5 @@
-import type { SessionpageSessionEvent, SessionpageSessionsEvent } from '@gugu/session-core/session-record';
+import type { SessionpageRecordStatusEvent, SessionpageSessionEvent, SessionpageSessionsEvent } from '@gugu/session-core/session-record/contract';
 import { defineEvent } from '@shared/lib/ipc/events';
-import type { TaskExchangePage } from '../sessions/task-collaboration';
-
-export const taskExchangeChannel = defineEvent<TaskExchangePage>('session:task-exchanges');
 
 /**
  * 时间线推送口:本机窗口、别的电脑、手机都从这里收(topic = subscriptionId,只有订了它的那条线收得到)。
@@ -16,6 +13,9 @@ export const taskExchangeChannel = defineEvent<TaskExchangePage>('session:task-e
  */
 export const sessionpageSessionTimelineChannel =
   defineEvent<SessionpageSessionEvent>('session-timeline:push');
+
+/** Local Codex record waiting/failure; data events retain their existing protocol for other readers. */
+export const sessionpageRecordStatusChannel = defineEvent<SessionpageRecordStatusEvent>('session-record:status');
 
 /** 整台机器的会话列表推送口(topic = subscriptionId)。 */
 export const sessionpageSessionListChannel = defineEvent<SessionpageSessionsEvent>('session-list:push');

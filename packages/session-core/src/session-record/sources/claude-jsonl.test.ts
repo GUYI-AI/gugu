@@ -8,21 +8,22 @@ import { awaitPending } from '../../../../../tests/support/awaitFact';
 
 import type { RecordEntry, SessionRecordSource, SessionTimeline, TimelineAfterResult } from '../contract';
 import { createSessionTimeline } from '../timeline';
-import { createClaudeJsonlSource } from './claude-jsonl';
+import { createClaudeJsonlSource, resolveSessionFile } from './claude-jsonl';
+import { isDeliveryEnvelope, readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { readQuestion } from './question-tools';
-import { SessionRecordNotFoundError } from './shared';
+import { SessionRecordForkDivergedError, SessionRecordNotFoundError } from './shared';
 
 // 记下每份记录被「整份读」了几次：打开时间线串分叉链时，无关的记录不许被整份读进来。
 const wholeReads = vi.hoisted(() => new Map<string, number>());
-vi.mock('node:fs/promises', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('node:fs/promises')>();
+vi.mock('@gugu/core/local/jsonl.mjs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@gugu/core/local/jsonl.mjs')>();
   return {
     ...actual,
-    readFile: (async (...args: Parameters<typeof actual.readFile>) => {
+    readAllLines: ((...args: Parameters<typeof actual.readAllLines>) => {
       const key = String(args[0]);
       wholeReads.set(key, (wholeReads.get(key) ?? 0) + 1);
-      return actual.readFile(...args);
-    }) as typeof actual.readFile
+      return actual.readAllLines(...args);
+    }) as typeof actual.readAllLines
   };
 });
 import {
@@ -71,10 +72,95 @@ function start(source: SessionRecordSource): Promise<ContentEntry[]> {
 }
 
 describe('claude jsonl 记录源', () => {
+  it.each([
+    { status: 'failed', state: 'failed' },
+    { status: 'killed', state: 'stopped' },
+  ])('correlates $status background notifications only with a task launched in the record', async ({ status, state }) => {
+    const userLine = (uuid: string, content: unknown, extra: Record<string, unknown> = {}) =>
+      JSON.stringify({ uuid, type: 'user', sessionId: SESSION_ID,
+        message: { role: 'user', content }, ...extra });
+    const notification = (id: string) =>
+      `<task-notification><task-id>${id}</task-id><tool-use-id>bash-call</tool-use-id><status>${status}</status></task-notification>`;
+    const { root } = await stage([
+      userLine('other-done', notification('other')),
+      userLine('invalid-start', [{ type: 'tool_result', content: 'missing call id' }], { toolUseResult: { backgroundTaskId: 'invalid' } }),
+      userLine('invalid-done', notification('invalid')),
+      userLine('task-start', [{ type: 'tool_result', tool_use_id: 'bash-call', content: 'started' }], { toolUseResult: { backgroundTaskId: 'active' } }),
+      userLine('task-done', notification('active')),
+    ]);
+    const source = createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }, { readMode: 'snapshot' });
+
+    const taskEvents = (await startAll(source)).map(entry => entry.event)
+      .filter(event => event?.kind === 'async_task' || event?.kind === 'async_task_state');
+    expect(taskEvents).toEqual([
+      expect.objectContaining({ kind: 'async_task', asyncTaskId: 'active', toolCallId: 'bash-call' }),
+      { kind: 'async_task_state', asyncTaskId: 'active', toolCallId: 'bash-call', state },
+    ]);
+  });
+
+  it('uses a captured native fork after its parent continued, without duplicating the common prefix', async () => {
+    const fixture = new URL('../__fixtures__/claude-fork-native/', import.meta.url);
+    const parentId = 'e0ce6657-09cc-4b4e-b3c8-b4908b276b42';
+    const childId = '6a3de9c2-86f1-4f1c-8016-6d1f4100e8c2';
+    const { root, file } = await stage([]);
+    await writeFile(join(dirname(file), `${parentId}.jsonl`), await readFile(new URL('parent.jsonl', fixture)));
+    await writeFile(join(dirname(file), `${childId}.jsonl`), await readFile(new URL('child.jsonl', fixture)));
+    const parent = createClaudeJsonlSource({ harness: 'claude', providerSessionId: parentId, roots: [root] }, { readMode: 'snapshot' });
+    const parentEntries = await startAll(parent);
+    expect(JSON.stringify(recordProjection(parentEntries))).toContain('parent three');
+    const parentLineage = parent.getLineage!()!;
+    expect(parentLineage).toHaveLength(25);
+    const childSource = createClaudeJsonlSource({ harness: 'claude', providerSessionId: childId, roots: [root] },
+      { readMode: 'snapshot', parentLineage });
+    const child = await createSessionTimeline(childSource, { sessionId: 'native-child' });
+    disposers.push(() => child.dispose());
+    expect(childSource.getLineage!()!.slice(0, 20)).toEqual(parentLineage.slice(0, 20));
+    expect(childSource.getLineage!()![20]).toEqual({
+      uuid: '0ce6c2a3-b2f9-4262-819f-8b926470e60f', parentUuid: parentLineage[19].uuid,
+    });
+    expect(parentLineage[20].uuid).not.toBe(childSource.getLineage!()![20].uuid);
+    const messages = collectItems(child.getSnapshot({ limit: Number.MAX_SAFE_INTEGER }).turns).filter(item => item.kind === 'message').map(item => item.text);
+    expect(messages).toEqual(['Reply with exactly: fork child', 'fork child']);
+  });
+
+  it('proves a fork cut using primary UUID lineage and emits only the child increment', async () => {
+    const childId = 'f1b2c3d4-0000-4000-8000-000000000002';
+    const line = (uuid: string, parentUuid: string | null, role: 'user' | 'assistant', text: string, sessionId = SESSION_ID) =>
+      JSON.stringify({ type: role, uuid, parentUuid, sessionId, isSidechain: false, timestamp: '2026-10-31T00:00:00Z',
+        message: { id: uuid, role, content: [{ type: 'text', text }], ...(role === 'assistant' ? { stop_reason: 'end_turn' } : {}) } });
+    const inherited = [line('p0', null, 'user', 'parent question'), line('p1', 'p0', 'assistant', 'parent answer')];
+    const { root, file } = await stage([...inherited,
+      line('p2', 'p1', 'user', 'parent continued'), line('p3', 'p2', 'assistant', 'parent later answer')]);
+    await writeFile(join(dirname(file), `${childId}.jsonl`), [
+      ...inherited.map(text => text.replaceAll(SESSION_ID, childId)),
+      line('c0', 'p1', 'user', 'child question', childId), line('c1', 'c0', 'assistant', 'child answer', childId),
+    ].join('\n') + '\n');
+    const parent = createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }, { readMode: 'snapshot' });
+    const parentEntries = await startAll(parent);
+    expect(parent.getLineage?.()).toEqual([{ uuid: 'p0', parentUuid: null }, { uuid: 'p1', parentUuid: 'p0' },
+      { uuid: 'p2', parentUuid: 'p1' }, { uuid: 'p3', parentUuid: 'p2' }]);
+    expect(JSON.stringify(recordProjection(parentEntries))).not.toContain('child question');
+    const child = await createSessionTimeline(createClaudeJsonlSource({ harness: 'claude', providerSessionId: childId, roots: [root] },
+      { readMode: 'snapshot', parentLineage: parent.getLineage!()! }), { sessionId: 'child' });
+    disposers.push(() => child.dispose());
+    const items = collectItems(child.getSnapshot({ limit: Number.MAX_SAFE_INTEGER }).turns);
+    expect(items.filter(item => item.kind === 'message').map(item => item.text)).toEqual(['child question', 'child answer']);
+  });
+
+  it('rejects a fork whose common UUID prefix cannot be proven before it can be indexed', async () => {
+    const { root } = await stage([JSON.stringify({ type: 'user', uuid: 'different', parentUuid: null,
+      sessionId: SESSION_ID, message: { role: 'user', content: 'do not duplicate' } })]);
+    const source = createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] },
+      { readMode: 'snapshot', parentLineage: [{ uuid: 'parent', parentUuid: null }] });
+    await expect(startAll(source)).rejects.toBeInstanceOf(SessionRecordForkDivergedError);
+  });
+
   it('preserves the native fixture event and transcript projection', async () => {
     const { root } = await stage();
-    const entries = await startAll(createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }));
+    const source = createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] });
+    const entries = await startAll(source);
     expect(recordProjection(entries)).toMatchSnapshot();
+    expect(source.getLineage?.()).toEqual([]);
   });
 
   it('定位不到会话文件时响亮地失败', async () => {
@@ -86,6 +172,23 @@ describe('claude jsonl 记录源', () => {
       roots: [root]
     });
     await expect(start(source)).rejects.toBeInstanceOf(SessionRecordNotFoundError);
+  });
+
+  it('finds the record where it was read before without searching the roots, but never outside them', async () => {
+    const { root, file } = await stage();
+    // Another file of that name earlier in the root: a search finds that one first.
+    const earlier = join(root, '-aaa', `${SESSION_ID}.jsonl`);
+    await mkdir(dirname(earlier), { recursive: true });
+    await writeFile(earlier, '');
+    const locator = { harness: 'claude' as const, providerSessionId: SESSION_ID, roots: [root] };
+    expect(await resolveSessionFile(locator)).toBe(earlier);
+    expect(await resolveSessionFile(locator, false, file)).toBe(file);
+    // A file read before under another root (the person's, for a read kept to the managed root) is not taken.
+    const other = await stage();
+    expect(await resolveSessionFile(locator, false, other.file)).toBe(earlier);
+    await rm(earlier);
+    await rm(file);
+    await expect(resolveSessionFile(locator, false, other.file)).rejects.toBeInstanceOf(SessionRecordNotFoundError);
   });
 
   it('把真实记录解码成领域事件', async () => {
@@ -150,6 +253,42 @@ describe('claude jsonl 记录源', () => {
     expect(lines.some((line) => line.includes('<command-name>'))).toBe(true);
   });
 
+  // The real line shapes (claude record, 11-30): an automatic boundary names its summary line, which follows it.
+  it('reads an automatic compaction inside its turn, with its readings and summary; a /compact one is not the record\'s', async () => {
+    const line = (value: Record<string, unknown>) => JSON.stringify({ isSidechain: false, sessionId: SESSION_ID, ...value });
+    const boundary = (uuid: string, trigger: string, anchor: string, at: string) => line({ type: 'system', subtype: 'compact_boundary', uuid, parentUuid: null,
+      content: 'Conversation compacted', timestamp: at, compactMetadata: { trigger, preTokens: 668_679, postTokens: 16_042, durationMs: 91_716,
+        preservedSegment: { anchorUuid: anchor }, preservedMessages: { anchorUuid: anchor } } });
+    const summary = (uuid: string, text: string, at: string) => line({ type: 'user', uuid, isCompactSummary: true, isVisibleInTranscriptOnly: true, timestamp: at,
+      message: { role: 'user', content: text } });
+    const { root } = await stage([
+      line({ type: 'user', uuid: 'u1', timestamp: '2026-11-30T10:00:00.000Z', message: { role: 'user', content: 'refactor the parser' } }),
+      line({ type: 'assistant', uuid: 'a1', timestamp: '2026-11-30T10:00:01.000Z', message: { id: 'm1', role: 'assistant', stop_reason: 'tool_use',
+        content: [{ type: 'tool_use', id: 'call-1', name: 'Bash', input: { command: 'ls' } }] } }),
+      line({ type: 'user', uuid: 'r1', timestamp: '2026-11-30T10:00:02.000Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'call-1', content: 'a b' }] } }),
+      boundary('auto-boundary', 'auto', 'auto-summary', '2026-11-30T10:00:03.000Z'),
+      summary('auto-summary', 'This session is being continued… the parser keeps two call sites.', '2026-11-30T10:00:04.000Z'),
+      line({ type: 'assistant', uuid: 'a2', timestamp: '2026-11-30T10:00:05.000Z', message: { id: 'm2', role: 'assistant', stop_reason: 'end_turn',
+        content: [{ type: 'text', text: 'Continuing with the remaining two call sites' }] } }),
+      boundary('manual-boundary', 'manual', 'manual-summary', '2026-11-30T10:01:00.000Z'),
+      summary('manual-summary', 'This session is being continued… after /compact.', '2026-11-30T10:01:01.000Z'),
+    ]);
+    const entries = await startAll(createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }));
+    const turns = recordProjection(entries).turns.map((turn) => JSON.parse(turn) as { items: Array<Record<string, unknown>> });
+    const compactions = turns.flatMap((turn) => turn.items.filter((item) => item.kind === 'compaction'));
+    expect(compactions).toEqual([expect.objectContaining({ compactionId: 'auto-boundary', status: 'completed', trigger: 'automatic',
+      preTokens: 668_679, postTokens: 16_042, durationMs: 91_716, summary: 'This session is being continued… the parser keeps two call sites.' })]);
+    // Inside the turn it happened in, between the work before it and the words after it.
+    const kinds = turns[0]!.items.map((item) => item.kind);
+    expect(kinds.indexOf('compaction')).toBeGreaterThan(kinds.findIndex((kind) => String(kind).includes('tool')));
+    expect(turns[0]!.items.at(-1)).toMatchObject({ kind: 'message', role: 'assistant' });
+    // The /compact summary has no row to land on, and opens no turn of its own (an empty header after the last turn).
+    expect(turns).toHaveLength(1);
+    // Neither summary is a message anyone said.
+    expect(JSON.stringify(turns)).not.toContain('after /compact');
+    expect(turns.flatMap((turn) => turn.items).filter((item) => item.kind === 'message' && item.role === 'user')).toHaveLength(1);
+  });
+
   it('canonical gugu delivery input is retained as a user message', async () => {
     const delivery = '<gugu_delivery route="chat"><![CDATA[来自聊天页的消息]]></gugu_delivery>';
     const { root } = await stage([
@@ -165,6 +304,32 @@ describe('claude jsonl 记录源', () => {
       createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }),
     );
     expect(entries.map((entry) => (entry.event as { text?: string }).text)).toContain(delivery);
+  });
+
+  // The real line shape (claude record, 12-05): a delivery queued while the agent worked and the person's words typed
+  // after it, taken in together as one line with a block each (`mergedSendUuids`).
+  it('reads a delivery and the person\'s words Claude took in together as two messages of one turn', async () => {
+    const delivery = '<gugu_delivery route="session-direct" from="Lane" from_id="session:lane" msg="msg:e457" at="2026-12-05 03:04 UTC+0" then="wait">\n'
+      + '<![CDATA[Red/green is still running.]]>\n  <arrival>Reply with session_message.</arrival>\n</gugu_delivery>';
+    const second = '<gugu_delivery route="session-direct" from="Lane" from_id="session:lane" msg="msg:e458" at="2026-12-05 03:04 UTC+0">\n'
+      + '<![CDATA[One more thing.]]>\n</gugu_delivery>';
+    const words = 'is that also part of the cpu issue?';
+    const { root } = await stage([
+      JSON.stringify({ type: 'user', uuid: 'merged-input', timestamp: '2026-12-05T03:04:42.083Z', sessionId: SESSION_ID,
+        origin: { kind: 'human' }, mergedSendUuids: ['send-1', 'send-2'],
+        message: { role: 'user', content: [{ type: 'text', text: delivery }, { type: 'text', text: second }, { type: 'text', text: words }] } }),
+      JSON.stringify({ type: 'assistant', uuid: 'reply', timestamp: '2026-12-05T03:04:50.000Z', sessionId: SESSION_ID,
+        message: { id: 'm1', role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: 'No, separate.' }] } }),
+    ]);
+    const entries = await startAll(createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }));
+    const turns = recordProjection(entries).turns.map((turn) => JSON.parse(turn) as { items: Array<Record<string, unknown>> });
+    expect(turns).toHaveLength(1);
+    const inputs = turns[0]!.items.filter((item) => item.kind === 'message' && item.role === 'user').map((item) => item.text as string);
+    // The deliveries stay one batch, read as deliveries; the person's words are a message of their own, nothing else in it.
+    expect(inputs).toEqual([delivery + second, words]);
+    expect(readDeliveryEnvelope(inputs[0]!)?.segments.map((segment) => segment.facts?.messageId)).toEqual(['msg:e457', 'msg:e458']);
+    expect(isDeliveryEnvelope(inputs[1]!)).toBe(false);
+    expect(turns[0]!.items.at(-1)).toMatchObject({ kind: 'message', role: 'assistant', text: 'No, separate.' });
   });
 
   it('AskUserQuestion 能被上层认成提问', async () => {
@@ -272,9 +437,16 @@ describe('claude jsonl 记录源', () => {
     const later = new Date(Date.now() + 60_000);
     await utimes(forkPath, later, later);
 
-    const entries = await start(
-      createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] })
-    );
+    const forkSource = createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] });
+    wholeReads.clear();
+    const entries = await start(forkSource);
+    await forkSource.catchUp!();
+    expect(wholeReads.get(forkPath)).toBe(1);
+    const consumed = (await stat(file)).size + (await stat(forkPath)).size;
+    const budget = { remainingBytes: consumed };
+    expect(await forkSource.resumePoint!(budget)).not.toBeNull();
+    expect(budget.remainingBytes).toBe(0);
+    expect(await forkSource.resumePoint!({ remainingBytes: consumed - 1 })).toBeNull();
     const texts = entries
       .filter((entry) => (entry.event.kind === 'message' && entry.event.role === 'assistant'))
       .map((entry) => (entry.event as { text: string }).text);
@@ -542,18 +714,55 @@ describe('claude jsonl 记录源', () => {
           content: [{ type: 'text', text: 'API Error: 400 此 session 已绑定另外的ai账号，请执行/new 开启新 session' }]
         }, 'unknown'),
         ask('u-3', 5),
-        row('a-3', 6, { type: 'assistant', message: { id: 'msg_a3', role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: '写完了' }] } })
+        // claude 2.1.293 (mac1 2026-11-05): the HTTP body is kept in `errorDetails`; the text is claude's short form.
+        JSON.stringify({ ...JSON.parse(synthetic('a-4', 6, {
+          stop_reason: 'stop_sequence',
+          content: [{ type: 'text', text: 'Prompt is too long' }]
+        }, 'invalid_request')), apiErrorStatus: 400,
+        errorDetails: '400 {"error":{"type":"<nil>","message":"prompt is too long: 2160124 tokens > 1000000 maximum (request id: 2026110522)"},"type":"error"}' }),
+        ask('u-4', 7),
+        row('a-3', 8, { type: 'assistant', message: { id: 'msg_a3', role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: '写完了' }] } })
       ];
       const { timeline } = await build(lines);
+      // The rebuilt transcript keeps what the failing side said, as the live one does.
       expect(timeline.getSnapshot().turns.map((turn) => turn.outcome)).toEqual([
         { kind: 'done', reason: 'refusal' },
-        { kind: 'error', reason: 'prompt_failed' },
+        { kind: 'error', reason: 'prompt_failed',
+          detail: 'API Error: 400 此 session 已绑定另外的ai账号，请执行/new 开启新 session',
+          said: 'API Error: 400 此 session 已绑定另外的ai账号，请执行/new 开启新 session' },
+        { kind: 'error', reason: 'prompt_failed',
+          detail: '400 {"error":{"type":"<nil>","message":"prompt is too long: 2160124 tokens > 1000000 maximum (request id: 2026110522)"},"type":"error"}',
+          said: 'prompt is too long: 2160124 tokens > 1000000 maximum (request id: 2026110522) (HTTP 400)' },
         { kind: 'done', reason: 'end_turn' }
       ]);
+      // The error text is the outcome's, never a reply that would fold what the agent did say into its steps.
+      expect(collectItems(timeline.getSnapshot().turns.slice(1, 3)).map((item) => (item as { text?: string }).text)).toEqual(['接着写', '接着写']);
+    });
+
+    it('a resume after a failed turn: the meta line Claude Code sends itself and its synthetic answer are not conversation', async () => {
+      const at = (second: number) => `2026-11-21T15:36:4${second}.000Z`;
+      const row = (uuid: string, second: number, body: Record<string, unknown>) =>
+        JSON.stringify({ parentUuid: null, isSidechain: false, uuid, timestamp: at(second), sessionId: SESSION_ID, ...body });
+      const ask = (uuid: string, second: number, text: string) => row(uuid, second, { type: 'user', message: { role: 'user', content: text } });
+      // Shapes from a claude 2.1.267 record (mac1 2026-11-21), texts as written.
+      const lines = [
+        ask('u-1', 1, 'first'),
+        row('a-1', 2, { type: 'assistant', isApiErrorMessage: true, error: 'unknown',
+          message: { id: 'a-1-m', model: '<synthetic>', role: 'assistant', stop_reason: 'stop_sequence', content: [{ type: 'text', text: 'API Error: 400' }] } }),
+        row('u-meta', 3, { type: 'user', isMeta: true, message: { role: 'user', content: [{ type: 'text', text: 'Continue from where you left off.' }] } }),
+        row('a-meta', 4, { type: 'assistant', isApiErrorMessage: false,
+          message: { id: 'a-meta-m', model: '<synthetic>', role: 'assistant', stop_reason: 'stop_sequence', content: [{ type: 'text', text: 'No response requested.' }] } }),
+        ask('u-2', 5, 'second'),
+        row('a-2', 6, { type: 'assistant', message: { id: 'msg_a2', role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: 'done' }] } })
+      ];
+      const { timeline } = await build(lines);
+      const turns = timeline.getSnapshot().turns;
+      expect(turns.map((turn) => turn.outcome?.kind)).toEqual(['error', 'done']);
+      expect(collectItems(turns).map((item) => (item as { text?: string }).text)).not.toContain('No response requested.');
     });
 
     it('拆除时存档:archive() 之后紧接着 dispose(),存档照样写得出来', async () => {
-      // 宿主就是这个顺序(session-timeline 的 archiveBeforeDispose → dispose)。
+      // 折叠线程就是这个顺序(session-timeline 的 fold.ts:archive() 之后 dispose())。
       const { timeline } = await build();
       const archived = timeline.archive?.();
       timeline.dispose();
@@ -682,7 +891,7 @@ describe('claude jsonl 记录源', () => {
         'User rejected tool use'
       );
 
-      // 轮询间隔拉到一分钟:用例里的每一次读都只能来自 catchUp。
+      // 轮询间隔拉到一分钟:轮询不会在用例里读。fs.watch 照样会读(它是加速),所以只在 catchUp 返回后下结论。
       async function open(answerableQuestions?: boolean) {
         const staged = await stage(asked);
         const source = createClaudeJsonlSource(
@@ -722,9 +931,10 @@ describe('claude jsonl 记录源', () => {
 
       it('终端里答了:catchUp 一返回选择器就关了,结算与别的腿同一条规则 —— 已在其他端回答(没人认领、正常结束)', async () => {
         const { file, timeline, settlement } = await open(true);
-        await appendFile(file, answered + '\n');
-        // 阴性对照:不追就读不到(轮询一分钟一次),上面那条断言不是白绿。
+        // 阴性对照:答案写进去之前选择器开着,下面那条断言不是白绿。❌ 放在写入之后:fs.watch 写完十来毫秒就读到,
+        // 和这一行谁先到看时钟。
         expect(timeline.questionOpen(ASK)).toBe(true);
+        await appendFile(file, answered + '\n');
         await Promise.all([timeline.catchUp(), timeline.catchUp()]);
         expect(timeline.questionOpen(ASK)).toBe(false);
         expect(settlement()).toMatchObject({ state: 'resolved', resultRecorded: true, resolvedBy: null });
@@ -787,6 +997,79 @@ describe('claude jsonl 记录源', () => {
       .filter((update) => (update.kind === 'message' && update.role === 'user'))
       .map((update) => (update as { text?: string }).text ?? '');
     expect(userTexts.some((text) => text.includes('interrupted by user'))).toBe(false);
+  });
+
+  // Claude writes a `/compact` the person ran after the compaction: its boundary, the summary, a caveat, the command
+  // line, the command's output. That command line is the turn: the person's `/compact`, the compaction, the end.
+  it('reads a /compact the person ran as a turn of its own: their words, the compaction, its end', async () => {
+    const lines = await fixtureLines();
+    const at = (s: number) => `2026-09-15T11:51:${String(s).padStart(2, '0')}.000Z`;
+    const line = (uuid: string, s: number, fields: Record<string, unknown>) => JSON.stringify({ isSidechain: false, uuid, timestamp: at(s), sessionId: SESSION_ID, ...fields });
+    const compact = [
+      line('c0000000-0000-4000-8000-000000000001', 1, { parentUuid: null, type: 'system', subtype: 'compact_boundary', content: 'Conversation compacted',
+        compactMetadata: { trigger: 'manual', preTokens: 33832, postTokens: 2888, durationMs: 12000 } }),
+      line('c0000000-0000-4000-8000-000000000002', 2, { parentUuid: 'c0000000-0000-4000-8000-000000000001', type: 'user', isCompactSummary: true,
+        message: { role: 'user', content: 'This session is being continued from a previous conversation.' } }),
+      line('c0000000-0000-4000-8000-000000000003', 3, { parentUuid: 'c0000000-0000-4000-8000-000000000002', type: 'user', isMeta: true,
+        message: { role: 'user', content: '<local-command-caveat>Caveat: the command below was run directly.</local-command-caveat>' } }),
+      line('c0000000-0000-4000-8000-000000000004', 4, { parentUuid: 'c0000000-0000-4000-8000-000000000003', type: 'user',
+        message: { role: 'user', content: '<command-name>/compact</command-name>\n            <command-message>compact</command-message>\n            <command-args></command-args>' } }),
+      line('c0000000-0000-4000-8000-000000000005', 5, { parentUuid: 'c0000000-0000-4000-8000-000000000004', type: 'user',
+        message: { role: 'user', content: '<local-command-stdout>Compacted secret-ish output</local-command-stdout>' } }),
+    ];
+    const { root } = await stage([...lines, ...compact]);
+    const all = await startAll(createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }));
+    const tail = all.filter((entry) => entry.key.includes('c0000000-'));
+    expect(tail.map((entry) => entry.event?.kind ?? entry.boundary?.kind)).toEqual(['message', 'compaction', 'turn_end']);
+    expect(tail[0]!.event).toMatchObject({ kind: 'message', role: 'user', text: '/compact' });
+    // The summary Claude wrote is the compaction's, not a line anyone said.
+    expect(tail[1]!.event).toMatchObject({ kind: 'compaction', status: 'completed', trigger: 'manual', durationMs: 12000,
+      summary: 'This session is being continued from a previous conversation.' });
+    // The turn starts when the compaction began (its end less its duration), not when Claude wrote the command line.
+    expect(tail[0]!.at).toBe(Date.parse(at(1)) - 12000);
+    expect(tail.every((entry) => entry.key.includes('c0000000-0000-4000-8000-000000000004'))).toBe(true);
+    // Negative control: the summary, the caveat and the command's output are no one's words.
+    expect(JSON.stringify(all)).not.toContain('secret-ish');
+    expect(all.filter((entry) => entry.event?.kind === 'message' && JSON.stringify(entry.event).includes('being continued'))).toEqual([]);
+  });
+
+  // A `/compact` Claude turned down ("Not enough messages to compact."): a caveat, the command line, the command's output,
+  // no compaction. The turn still ends where Claude answered it, so it does not stay open.
+  it('reads a /compact Claude turned down as a finished turn of the person\'s /compact, its compaction failed', async () => {
+    const lines = await fixtureLines();
+    const at = (s: number) => `2026-09-15T11:52:${String(s).padStart(2, '0')}.000Z`;
+    const line = (uuid: string, s: number, fields: Record<string, unknown>) => JSON.stringify({ isSidechain: false, uuid, timestamp: at(s), sessionId: SESSION_ID, ...fields });
+    const refused = [
+      line('d0000000-0000-4000-8000-000000000001', 1, { parentUuid: null, type: 'user', isMeta: true,
+        message: { role: 'user', content: '<local-command-caveat>Caveat: the command below was run directly.</local-command-caveat>' } }),
+      line('d0000000-0000-4000-8000-000000000002', 1, { parentUuid: 'd0000000-0000-4000-8000-000000000001', type: 'user',
+        message: { role: 'user', content: '<command-name>/compact</command-name>\n            <command-message>compact</command-message>\n            <command-args></command-args>' } }),
+      line('d0000000-0000-4000-8000-000000000003', 1, { parentUuid: 'd0000000-0000-4000-8000-000000000002', type: 'system', subtype: 'local_command',
+        content: '<local-command-stdout>Not enough messages to compact.</local-command-stdout>' }),
+    ];
+    const { root } = await stage([...lines, ...refused]);
+    const all = await startAll(createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }));
+    const tail = all.filter((entry) => entry.key.includes('d0000000-'));
+    expect(tail.map((entry) => entry.event?.kind ?? entry.boundary?.kind)).toEqual(['message', 'compaction', 'turn_end']);
+    expect(tail[0]!.event).toMatchObject({ kind: 'message', role: 'user', text: '/compact' });
+    // Live shows the failed row (the adapter's compaction_update); a reload reads the same from Claude's answer.
+    expect(tail[1]!.event).toMatchObject({ kind: 'compaction', compactionId: 'd0000000-0000-4000-8000-000000000002', status: 'failed', trigger: 'manual',
+      error: 'Not enough messages to compact.' });
+    expect(tail[2]!.boundary).toMatchObject({ kind: 'turn_end', messageId: 'd0000000-0000-4000-8000-000000000002' });
+    // Negative control: a `/compact` line that meets anything but its output (the fixture's line 9) stays unread.
+    expect(all.some((entry) => entry.key.includes('3006f53b') && entry.event?.kind === 'message' && (entry.event as { text?: string }).text === '/compact')).toBe(false);
+  });
+
+  it('reads a compaction Claude ran on its own where it ran, in the turn it ran in', async () => {
+    const lines = await fixtureLines();
+    const auto = JSON.stringify({ parentUuid: null, isSidechain: false, type: 'system', subtype: 'compact_boundary', content: 'Conversation compacted',
+      compactMetadata: { trigger: 'auto', preTokens: 180000, postTokens: 9000 }, uuid: 'a0000000-0000-4000-8000-000000000001',
+      timestamp: '2026-09-15T11:52:00.000Z', sessionId: SESSION_ID });
+    const { root } = await stage([...lines, auto]);
+    const all = await startAll(createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }));
+    const tail = all.filter((entry) => entry.key.includes('a0000000-'));
+    expect(tail.map((entry) => entry.event)).toEqual([expect.objectContaining({ kind: 'compaction', compactionId: 'a0000000-0000-4000-8000-000000000001',
+      status: 'completed', trigger: 'automatic', preTokens: 180000, postTokens: 9000 })]);
   });
 
   it('stop_reason 收尾：end_turn 出边界，tool_use 不出（否则一轮被切成好几轮）', async () => {

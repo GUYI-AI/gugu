@@ -12,11 +12,14 @@ import { action, makeObservable, observable } from 'mobx';
 import { IMPLICIT_SESSION_HOME_PROJECT_ID } from '@shared/core/projects/session-home-project';
 
 /** 一次调用里认出的机器:null = 本机。 */
-export type RoutedMachine = string | null;
+type RoutedMachine = string | null;
 
-export class MachineRoutingConflictError extends Error {
+/** 一份清单是谁说的:那台机器自己答的(定主,register),还是账号上记着的那份(只给没主的定主,propose)。 */
+export type MachineListSource = 'machine' | 'account';
+
+class MachineRoutingConflictError extends Error {
   constructor(channel: string, machines: readonly string[]) {
-    super(`[machine-routing] ${channel} 的参数同时指向几台机器: ${machines.join(', ')}`);
+    super(`[machine-routing] the arguments of ${channel} point at several machines: ${machines.join(', ')}`);
     this.name = 'MachineRoutingConflictError';
   }
 }
@@ -34,13 +37,18 @@ const LOCAL_ONLY_NAMESPACES = new Set([
 /**
  * 带着项目 / 会话 id、却属于这台电脑的几条:
  *  · `gugu-preview://` 的登记表在看界面的这台电脑的主进程里(别的机器上的页面由这台电脑按块取来渲染,见 preview-protocol.ts);
+ *  · 别的机器上一份文件的流式读(`readStreamed`):这台电脑的主进程经那台机器的设备连接取,工作区按那台机器的叫法给;
  *  · 屏上有哪些会话,报给这台电脑自己的闲置回收(app/sessions-on-screen.ts)—— 屏上摆着别的机器上的会话也一样。
  */
 const LOCAL_ONLY_CHANNELS = new Set([
   'workspace.files.createDocumentPreview',
+  'workspace.files.createChatFolderPreview',
   'workspace.files.createRemotePreview',
   'workspace.files.setPreviewDocument',
+  'workspace.files.previewAssetsChanged',
   'workspace.files.releasePreview',
+  'workspace.files.readStreamed',
+  'workspace.files.streamsFrom',
   'sessions.reportSessionsOnScreen',
 ]);
 
@@ -57,7 +65,7 @@ function looksLikeEntityId(value: unknown): value is string {
   return typeof value === 'string' && value.length >= 8 && value.length <= 256 && !/[\s/\\]/.test(value);
 }
 
-export class MachineRegistry {
+class MachineRegistry {
   /**
    * 观察得到:界面 / reaction 读过一个 id 的机器,它登记到某台机器、被忘掉时读的人会被告知。别的机器的项目清单常在界面
    * 之后才到 —— 冷启动先恢复屏上的块,那台机器的项目后登记 —— 读的那一刻答的是「本机」,不告知就一直错着(屏上那条
@@ -69,18 +77,30 @@ export class MachineRegistry {
    * 这台电脑的项目 id(同一个库换了设备 id:换 tier、重新登记,旧行还挂着),跨机器的调用与应答也会带上本机的 id ——
    * 被记到那台名下,本机项目就被错路由到那台,那台被移除时它还会从项目表里被拿掉。
    */
-  private readonly local = new Set<string>();
+  private readonly local = observable.set<string>();
 
   /** 每台机器都有、id 写死的实体(见文件末尾的换名);它们本身永不登记。 */
   constructor(readonly fixedIds: readonly string[] = []) {
     // 一次登记 / 忘掉是一次变化:读的人在它做完之后才重算一遍,❌ 每个 id 一遍。
-    makeObservable(this, { register: action, forgetMachine: action, claimLocal: action });
+    makeObservable(this, { register: action, propose: action, forgetMachine: action, claimLocal: action });
   }
 
-  /** 记下这些 id 属于那台机器(这台电脑自己的除外,见 claimLocal)。 */
+  /** 那台机器自己说的(连着时读到的它的清单、它的应答与推送):这些 id 是它的(这台电脑自己的除外,见 claimLocal)。 */
   register(deviceId: string, ids: Iterable<string>): void {
     for (const id of ids) {
       if (looksLikeEntityId(id) && !this.fixedIds.includes(id) && !this.local.has(id)) this.owner.set(id, deviceId);
+    }
+  }
+
+  /**
+   * 别人转述的(那台没连着时账号上记着的那份、App 交来的文件夹所在机器、发到那台机器去的参数):只给还没主的 id 定主。
+   * 同一台机器可能挂着两条设备行(重装 / 换了设备 id,旧行还在),旧行的账号副本照样写着那批 id —— 让它改主,
+   * 每次设备列表一刷新,项目就被旧行抢走、它的工作区和会话却还在活的那台名下,一次调用里的 id 分到两台机器上。
+   * 主只由那台机器自己的回答改(register),与侧栏「连着的那台优先于离线的旧行」(groupRowOrder)同一条。
+   */
+  propose(deviceId: string, ids: Iterable<string>): void {
+    for (const id of ids) {
+      if (looksLikeEntityId(id) && !this.fixedIds.includes(id) && !this.local.has(id) && !this.owner.has(id)) this.owner.set(id, deviceId);
     }
   }
 
@@ -113,6 +133,12 @@ export class MachineRegistry {
     const colon = id.indexOf(':');
     if (colon > 0) return this.owner.get(id.slice(0, colon)) ?? null;
     return null;
+  }
+
+  /** Unlike routing, storage must not guess local while the project list is still loading. */
+  sessionOwner(id: string, projectId: string): RoutedMachine | undefined {
+    return this.machineOf(id) ?? this.machineOf(projectId)
+      ?? (this.local.has(projectId) || this.fixedIds.includes(projectId) ? null : undefined);
   }
 
   /** 这次调用该走哪台机器。 */
@@ -179,14 +205,14 @@ export const machineRegistry = new MachineRegistry([IMPLICIT_SESSION_HOME_PROJEC
 // `<固定 id>` 在这边叫 `<固定 id>~<机器>`,发过去时换回来(pty 会话 id 的项目段同理)。只换这一个值,
 // 其余一概原样。
 
-export const MACHINE_ALIAS_SEPARATOR = '~';
+const MACHINE_ALIAS_SEPARATOR = '~';
 
 export function aliasFixedId(fixedId: string, deviceId: string): string {
   return `${fixedId}${MACHINE_ALIAS_SEPARATOR}${deviceId}`;
 }
 
 /** `<固定 id>~<机器>` → 那台机器;不是别名 = null。 */
-export function machineOfAlias(value: string, fixedIds: readonly string[]): string | null {
+function machineOfAlias(value: string, fixedIds: readonly string[]): string | null {
   for (const fixedId of fixedIds) {
     if (value.startsWith(fixedId + MACHINE_ALIAS_SEPARATOR)) {
       const rest = value.slice(fixedId.length + 1);
@@ -200,12 +226,12 @@ export function machineOfAlias(value: string, fixedIds: readonly string[]): stri
 type StringMapper = (value: string) => string;
 
 /** 深拷贝时只改需要改的字符串;一处都没改就原样返回同一个对象。 */
-export function mapStrings<T>(value: T, map: StringMapper, depth = 0): T {
+function mapStrings<T>(value: T, map: StringMapper, depth = 0): T {
   if (typeof value === 'string') return map(value) as T;
   if (!value || typeof value !== 'object' || ArrayBuffer.isView(value) || depth > 12) return value;
   if (Array.isArray(value)) {
     let changed = false;
-    const next = value.map((item) => {
+    const next = value.map((item: unknown) => {
       const mapped = mapStrings(item, map, depth + 1);
       if (mapped !== item) changed = true;
       return mapped;

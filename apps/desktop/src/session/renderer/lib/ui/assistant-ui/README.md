@@ -36,7 +36,7 @@
 ⇒ 这是最难发现的一种假件：**它不报错、不空白，只是永远显示同一个值** ——
 既不会让任何判据变红，也不会告诉你它没在工作（铁律 10）。
 
-⇒ 这种时候正确的做法是**只取它的解剖与视觉词汇**（`data-slot` 命名 + `surfaces.tsx` 的 class 配方），
+⇒ 这种时候正确的做法是**只取它的解剖与视觉词汇**（`data-slot` 命名与 class 配方），
 ❌ 不整体 vendored。逐元素判定见 design notes（MCP 那一格是 #31）。
 
 ## 为什么是「抄源码」而不是 `pnpm add @assistant-ui/react`
@@ -118,38 +118,30 @@ scrollTop 写者，症状是「偶尔跳一下」，且难以归因。上游自�
 
 | 文件 | 是什么 | 上游 |
 |---|---|---|
-| `surfaces.tsx` | **全家公共底座**：class 配方 + `SwapLabel` | `elements-surfaces` |
-| `range.ts` | 数值归一化（`clamp` / `take` / `pct` / `progressOf` …） | `elements-range` |
 | `thread-welcome.tsx` | 空态 + 建议芯片 | `thread.json` 内的 `ThreadWelcome` / `ThreadSuggestions` |
 | `thread-scroll-to-bottom.tsx` | 回到底部按钮 | `thread.json` 内的 `ThreadScrollToBottom` |
-| `tooltip-icon-button.tsx` | 带 tooltip 的图标按钮 | `tooltip-icon-button.json` |
-
-`surfaces.tsx` / `range.ts` 是 94 个元素里绝大多数的公共依赖，**先落它们**，
-否则每搬一个元素都要重抄一份同样的配方。逐条改动写在各自文件头。
 
 ## 逐条改动（相对上游）
 
-`surfaces.tsx` 与 `range.ts` 的改动表在文件头部。其余三个：
-
 | 组件 | 上游 | 这里 | 为什么 |
 |---|---|---|---|
-| `TooltipIconButton` | `import { Slot } from 'radix-ui'`，用 `Slot.Slottable` 包 children | 直接渲染 `children` | `Slot.Slottable` 只在 `asChild` 组合下有意义，这里不用 `asChild`。⇒ **本目录当前 0 个 radix import**，例外记着但没被用掉 |
-| `TooltipIconButton` | `@/components/ui/tooltip`（radix 版） | `@renderer/lib/ui/tooltip`（Base UI） | 本仓 tooltip 已经是 Base UI |
 | `ThreadScrollToBottom` | `<ThreadPrimitive.ScrollToBottom asChild>` | `atBottom` / `onScrollToBottom` props | 贴底状态不由这里推导，见上一节 |
+| `ThreadScrollToBottom` | `TooltipIconButton` | 聊天的 `Tooltip.Provider` 和 `Hint` | 共用提示层的样式，保持立即显示与按钮的无障碍名称 |
 | `ThreadScrollToBottom` | `rounded-full p-4` | Button `icon-md` 自带的 `--radius` 派生圆角 | 视觉规格：圆角走 `--radius`，容器不覆盖它 |
 | `ThreadWelcome` | `text-2xl` | `text-xl` + `gg-type-page-title` | 视觉规格字阶上限：禁 `text-2xl`+，`text-xl` 仅页标题 |
 | `ThreadWelcome` | `duration-200` | `duration-[var(--dur-med,180ms)]` | 时长走 token 档位 |
+| `ThreadWelcome` | 只有标题 | 可选 `description`:标题下一行 `text-sm text-foreground-muted`（同 PageHeader） | #2548 新智能体空态的说明行 |
 | `ThreadSuggestions` | `SuggestionPrimitive.Trigger send` | `items` + `onSelect` props | 无 runtime |
 | `ThreadSuggestions` | `rounded-full` | Button 默认 `--radius` 派生圆角 | 同上 |
 
-上游取值与本仓 calm-ui 硬限冲突时**本仓规格赢**（`docs/ui-visual-spec.md` §2/§4/§5/§6）
+上游取值与本仓 calm-ui 硬限冲突时**本仓规格赢**（`docs/design/ui-visual-spec.md` §2/§4/§5/§6）
 ——这些差异就是各改动表存在的理由，不要在下次同步 registry 时把它们「改回去」。
 
 ⚠️ 抄新元素进来时会撞到的两把尺子（都真实存在，都会红）：
 
 - `tests/visual-scale-guard-3334.test.ts` —— 按 **TS 字符串字面量**判 `text-2xl`+ / `rounded-xl`+ /
   `shadow-md`+ 与非 inset 任意值阴影。注释不算字面量，注释里的取值它看不见。
-- `scripts/check-ui-visual-spec.mjs` —— 按 **原始源码文本**给 0.5 步进间距 utility 记双向棘轮
+- `scripts/checks/check-ui-visual-spec.mts` —— 按 **原始源码文本**给 0.5 步进间距 utility 记双向棘轮
   （会话页基线 341，只减不增）。**注释算数** —— 在 `.ts`/`.tsx` 的注释里引用一句上游的半步取值
   （`gap-1.5` 这种），棘轮照样顶破一格（落 `surfaces.tsx` 时实测踩到：342 vs 341）。
   它只扫 `.css/.js/.jsx/.ts/.tsx`，所以本 README 这类 `.md` 不在它的量程里。

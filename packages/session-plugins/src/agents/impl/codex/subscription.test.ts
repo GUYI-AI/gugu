@@ -1,9 +1,45 @@
+import { ChildProcess } from 'node:child_process';
+import { PassThrough, Writable } from 'node:stream';
 import type { AgentAuthContext } from '@gugu/session-core/agents/plugins';
+import { spawnOwnedChild } from '@gugu/session-core/exec';
 import { describe, expect, it, vi } from 'vitest';
-import { customProviderOf, planFromAuthJson, readCodexPlan, readCodexUsage, windowsFromUsage } from './subscription';
+import { customProviderOf, planFromAuthJson, readCodexPlan, readCodexUsage, windowsFromUsage, withCodexAppServer } from './subscription';
 
 const requestUsage = vi.hoisted(() => vi.fn());
 vi.mock('../../helpers/subscription-http', () => ({ requestSubscriptionJson: requestUsage }));
+vi.mock('@gugu/session-core/exec', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@gugu/session-core/exec')>()),
+  spawnOwnedChild: vi.fn(),
+}));
+
+it('acknowledges initialization in the turn that consumes the winning response', async () => {
+  const controller = new AbortController();
+  const cancelled = new Error('cancelled');
+  const stdout = new PassThrough();
+  const acknowledged = vi.fn();
+  const child = Object.assign(new ChildProcess(), {
+    stdout,
+    stdin: new Writable({ write(chunk, _encoding, done) {
+      const request: { id: number; method: string } = JSON.parse(chunk.toString());
+      if (request.method === 'initialize') {
+        queueMicrotask(() => {
+          stdout.write(JSON.stringify({ id: request.id, result: {} }) + '\n');
+          // Cancel after the response race settles, before another async wrapper could resume.
+          queueMicrotask(() => queueMicrotask(() => controller.abort(cancelled)));
+        });
+      }
+      if (request.method === 'initialized') acknowledged(controller.signal.aborted);
+      done();
+    } }),
+  });
+  const stop = vi.fn(async () => {});
+  vi.mocked(spawnOwnedChild).mockReturnValueOnce({ child, stop, kill: vi.fn() });
+
+  await expect(withCodexAppServer({ cli: 'fixture', env: {} }, async () => {}, { signal: controller.signal }))
+    .rejects.toBe(cancelled);
+  expect(acknowledged).toHaveBeenCalledExactlyOnceWith(false);
+  expect(stop).toHaveBeenCalledTimes(1);
+});
 
 function jwt(payload: Record<string, unknown>): string {
   const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -138,4 +174,16 @@ it('an official API connection is not attributed to a cached ChatGPT subscriptio
   };
   await expect(readCodexPlan(ctx(files, { env: { OPENAI_API_KEY: 'key' } }))).resolves.toEqual({ payer: 'api-key' });
   await expect(readCodexPlan(ctx(files))).resolves.toEqual({ payer: 'custom-endpoint', endpoint: 'api.openai.com' });
+});
+
+describe('Codex 配置读不动时', () => {
+  it('config.toml 语法坏了:照实报错,❌ 当成空配置退回 auth.json', async () => {
+    const files = {
+      '.codex/config.toml': 'model_provider = "relay"\n[model_providers.relay\nbase_url = "https://r.example.com/v1"\n',
+      '.codex/auth.json': JSON.stringify(chatgptAuth('plus')),
+    };
+    const io = ctx(files);
+    await expect(readCodexPlan(io)).rejects.toThrow(/config\.toml/);
+    expect(io.fs.read).not.toHaveBeenCalledWith('.codex/auth.json');
+  });
 });

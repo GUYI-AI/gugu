@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { pinchZoom } from '@/session/shared/preview/pinch-zoom'
 import { addShape, boundsOf, boxBetween, commit, cropDocument, deleteShape, editShape, hitTest, inside, newHistory, redo, transformShape, undo, type AnnotateColor, type AnnotateDocument, type AnnotateTool, type Box, type Point, type Shape } from './annotateModel'
 
 type View = { zoom: number; x: number; y: number }
@@ -12,10 +13,35 @@ type Gesture =
 const clientPoint = (event: ReactPointerEvent) => ({ x: event.clientX, y: event.clientY })
 const centerOf = (a: Point, b: Point) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y)
-const editable = (target: EventTarget | null) => target instanceof HTMLElement && !!target.closest('input,textarea,[contenteditable="true"]')
-const toolKeys: Record<string, AnnotateTool> = { r: 'rect', a: 'arrow', n: 'marker', p: 'pen', t: 'text', m: 'mosaic', c: 'crop' }
+// A pop-out editor has its own key events and cross-window elements are recognised by shape.
+const elementOf = (target: EventTarget | null) => (target && 'closest' in target ? target as HTMLElement : null)
+const editable = (target: EventTarget | null) => !!elementOf(target)?.closest('input,textarea,[contenteditable="true"]')
+// The view after zooming to `zoom` with the picture point under `from` moved to `to` (client points; the plane sits at the
+// stage centre plus the view offset).
+const zoomAt = (view: View, zoom: number, from: Point, to: Point, stage: DOMRect): View => {
+  const ratio = zoom / view.zoom, cx = stage.left + stage.width / 2, cy = stage.top + stage.height / 2
+  return { zoom, x: to.x - cx - (from.x - cx - view.x) * ratio, y: to.y - cy - (from.y - cy - view.y) * ratio }
+}
+const toolKeys: Record<string, AnnotateTool | undefined> = { r: 'rect', a: 'arrow', n: 'marker', p: 'pen', t: 'text', m: 'mosaic', c: 'crop' }
+const fitFor = (viewport: { width: number; height: number }, image: Pick<Box, 'width' | 'height'>) =>
+  Math.max(.001, Math.min(1, (viewport.width - 32) / image.width, (viewport.height - 32) / image.height))
 
-export function useAnnotateCanvas(initial: AnnotateDocument) {
+function startDrawing(kind: Exclude<AnnotateTool, 'crop'>, point: Point, color: AnnotateColor, lineWidth: number, scale: number): Shape {
+  const style = { id: crypto.randomUUID(), color, lineWidth: lineWidth / scale }
+  switch (kind) {
+    case 'rect': case 'mosaic': return { ...style, kind, box: boxBetween(point, point) }
+    case 'arrow': return { ...style, kind, from: point, to: point }
+    case 'marker': return { ...style, kind, at: point, radius: 14 / scale, note: '' }
+    case 'text': return { ...style, kind, at: point, size: 24 / scale, text: '' }
+    case 'pen': return { ...style, kind, points: [point] }
+  }
+}
+
+/** The viewer's picture as the editor opens: where it is drawn, and whether the viewer showed all of it. */
+export type ViewerPicture = { rect: DOMRectReadOnly; whole: boolean }
+
+export function useAnnotateCanvas(initial: AnnotateDocument, viewerPicture?: () => ViewerPicture | undefined) {
+  const { width: initialWidth, height: initialHeight } = initial.crop
   const [history, setHistory] = useState(() => newHistory(initial))
   const [draft, setDraft] = useState<AnnotateDocument | null>(null)
   const [cropDraft, setCropDraft] = useState<Box>()
@@ -31,8 +57,7 @@ export function useAnnotateCanvas(initial: AnnotateDocument) {
   const gesture = useRef<Gesture | null>(null), pointers = useRef(new Map<number, Point>()), space = useRef(false)
   const working = useRef<AnnotateDocument | null>(null)
   const doc = draft ?? history.present
-  const fit = Math.max(.001, Math.min(1, (viewport.width - 32) / doc.crop.width, (viewport.height - 32) / doc.crop.height))
-  const scale = fit * view.zoom
+  const scale = fitFor(viewport, doc.crop) * view.zoom
   const show = (next: AnnotateDocument) => { working.current = next; setDraft(next) }
   const save = (next: AnnotateDocument) => {
     if (editingText) show(next)
@@ -60,28 +85,47 @@ export function useAnnotateCanvas(initial: AnnotateDocument) {
   const redoEdit = () => { finishTextEdit(); resetGesture(); setHistory(redo) }
   const chooseTool = (next: AnnotateTool) => { finishTextEdit(); setSelected(null); setTool(next) }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = stage.current
     if (!element) return
     const resize = () => setViewport({ width: element.clientWidth, height: element.clientHeight })
     const observer = new ResizeObserver(resize)
     observer.observe(element); resize()
+    const picture = viewerPicture?.()
+    if (picture) {
+      // @@@viewer-picture - the editor opens on the picture where the viewer drew it. A picture the viewer showed whole
+      // stays whole: kept at its size if it fits between the editor's bars, else shrunk just enough to fit, and moved only as
+      // far as it needs to sit inside the stage. A picture the viewer showed in part (zoomed in, or a long screenshot at
+      // full width) is carried over at the viewer's scale around the same centre.
+      // The viewer's scale comes from the rectangle's area, so a quarter-turned view (the viewer rotates its display only;
+      // the editor draws the source upright) and PhotoSwipe's per-side rounding do not skew it; the fit is capped against
+      // the source's own size on both stage sides.
+      const { rect, whole } = picture, stageBox = element.getBoundingClientRect(), width = element.clientWidth, height = element.clientHeight
+      const viewed = Math.sqrt(rect.width * rect.height / (initialWidth * initialHeight))
+      const scale = whole ? Math.min(viewed, width / initialWidth, height / initialHeight) : viewed
+      const place = (center: number, start: number, extent: number, half: number) =>
+        (whole ? Math.min(Math.max(center, start + half), start + extent - half) : center) - start - extent / 2
+      setView({
+        zoom: scale / fitFor({ width, height }, { width: initialWidth, height: initialHeight }),
+        x: place(rect.left + rect.width / 2, stageBox.left, width, initialWidth * scale / 2),
+        y: place(rect.top + rect.height / 2, stageBox.top, height, initialHeight * scale / 2),
+      })
+    }
     return () => observer.disconnect()
-  }, [])
+  }, [viewerPicture, initialWidth, initialHeight])
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
       const key = event.key.toLowerCase(), mod = event.metaKey || event.ctrlKey
-      const textUndo = editingText && mod && ['z', 'y'].includes(key)
-        && event.target instanceof HTMLElement && event.target.closest('.ia-text-editor')
-      if (event.isComposing || (editable(event.target) && !textUndo)) return
-      if (!(event.target instanceof HTMLElement) || !event.target.closest('.ia-editor') || event.target.closest('[aria-busy="true"]')) return
-      if (textUndo) event.target.closest<HTMLElement>('.ia-editor')?.focus()
+      const target = elementOf(event.target)
+      const textUndo = editingText && mod && ['z', 'y'].includes(key) && target?.closest('.ia-text-editor')
+      if (event.isComposing || (editable(target) && !textUndo)) return
+      if (!target?.closest('.ia-editor') || target.closest('[aria-busy="true"]')) return
+      if (textUndo) target.closest<HTMLElement>('.ia-editor')?.focus()
       if (key === ' ' || (!mod && toolKeys[key]) || ['Delete', 'Backspace'].includes(event.key) || (mod && ['z', 'y', '+', '=', '-', '0'].includes(key))) {
         event.preventDefault(); event.stopPropagation()
       }
       if (key === ' ') space.current = true
-      if (mod && key === 'z') { if (event.shiftKey) redoEdit(); else undoEdit() }
-      else if (mod && key === 'y') redoEdit()
+      if (mod && (key === 'z' || key === 'y')) (key === 'y' || event.shiftKey ? redoEdit : undoEdit)()
       else if (mod && ['+', '=', '-'].includes(key)) setView(v => ({ ...v, zoom: Math.max(.1, Math.min(32, v.zoom * (key === '-' ? .8 : 1.25))) }))
       else if (mod && key === '0') setView({ zoom: 1, x: 0, y: 0 })
       else if (!mod && toolKeys[key]) chooseTool(toolKeys[key])
@@ -89,15 +133,30 @@ export function useAnnotateCanvas(initial: AnnotateDocument) {
     }
     const keyup = (event: KeyboardEvent) => { if (event.key === ' ') space.current = false }
     const blur = () => { space.current = false }
-    window.addEventListener('keydown', keydown, true); window.addEventListener('keyup', keyup); window.addEventListener('blur', blur)
-    return () => { window.removeEventListener('keydown', keydown, true); window.removeEventListener('keyup', keyup); window.removeEventListener('blur', blur) }
+    const view = stage.current!.ownerDocument.defaultView!
+    view.addEventListener('keydown', keydown, true); view.addEventListener('keyup', keyup); view.addEventListener('blur', blur)
+    return () => { view.removeEventListener('keydown', keydown, true); view.removeEventListener('keyup', keyup); view.removeEventListener('blur', blur) }
   })
+  // Keep wheel events out of the viewer underneath; zoom the editor's picture at the cursor.
+  // Keep the wheel event inside the editor. Bubbling it would zoom the hidden picture under the annotation canvas.
+  useEffect(() => {
+    const element = stage.current!, editor = element.closest<HTMLElement>('.ia-editor')!
+    const wheel = (event: WheelEvent) => {
+      event.stopPropagation()
+      if (!element.contains(elementOf(event.target))) return
+      event.preventDefault()
+      const at = { x: event.clientX, y: event.clientY }, box = element.getBoundingClientRect()
+      setView(v => zoomAt(v, pinchZoom(v.zoom, event.deltaY, .1, 32), at, at, box))
+    }
+    editor.addEventListener('wheel', wheel, { passive: false })
+    return () => editor.removeEventListener('wheel', wheel)
+  }, [])
   const pointFor = (event: ReactPointerEvent): Point => {
     const box = vectors.current!.getBoundingClientRect()
     return { x: doc.crop.x + (event.clientX - box.left) / scale, y: doc.crop.y + (event.clientY - box.top) / scale }
   }
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (editable(event.target) || !vectors.current || (event.button !== 0 && event.button !== 1)) return
+    if (editable(event.target) || !vectors.current || ![0, 1].includes(event.button)) return
     event.preventDefault(); event.stopPropagation(); event.currentTarget.setPointerCapture(event.pointerId)
     pointers.current.set(event.pointerId, clientPoint(event))
     if (pointers.current.size >= 2) {
@@ -123,17 +182,9 @@ export function useAnnotateCanvas(initial: AnnotateDocument) {
       gesture.current = { kind: 'shape', base, shape: hit, bounds: boundsOf(hit), start: point }
       return
     }
-    setSelected(null); setEditingText(null)
+    setSelected(null)
     if (tool === 'crop') { gesture.current = { kind: 'crop', base, start: point }; return }
-    const style = { id: crypto.randomUUID(), color, lineWidth: lineWidth / scale }
-    let shape: Shape
-    switch (tool) {
-      case 'rect': case 'mosaic': shape = { ...style, kind: tool, box: boxBetween(point, point) }; break
-      case 'arrow': shape = { ...style, kind: tool, from: point, to: point }; break
-      case 'marker': shape = { ...style, kind: tool, at: point, radius: 14 / scale, note: '' }; break
-      case 'text': shape = { ...style, kind: tool, at: point, size: 24 / scale, text: '' }; break
-      case 'pen': shape = { ...style, kind: tool, points: [point] }; break
-    }
+    const shape = startDrawing(tool, point, color, lineWidth, scale)
     gesture.current = { kind: 'draw', base, start: point, shape }
     show(addShape(base, shape))
   }
@@ -147,9 +198,7 @@ export function useAnnotateCanvas(initial: AnnotateDocument) {
       if (pointers.current.size < 2) return
       const [a, b] = [...pointers.current.values()], center = centerOf(a, b)
       const zoom = Math.max(.1, Math.min(32, action.view.zoom * distance(a, b) / action.distance))
-      const box = stage.current!.getBoundingClientRect(), ratio = zoom / action.view.zoom
-      setView({ zoom, x: center.x - box.left - box.width / 2 - (action.center.x - box.left - box.width / 2 - action.view.x) * ratio,
-        y: center.y - box.top - box.height / 2 - (action.center.y - box.top - box.height / 2 - action.view.y) * ratio })
+      setView(zoomAt(action.view, zoom, action.center, center, stage.current!.getBoundingClientRect()))
       return
     }
     if (action.kind === 'pan') {

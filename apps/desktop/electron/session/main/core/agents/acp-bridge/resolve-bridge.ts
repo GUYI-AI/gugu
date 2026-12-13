@@ -3,7 +3,7 @@
  */
 import type { AgentRunContext } from '@gugu/session-core/agents/agent-run-context';
 import type { AcpBridgeSource } from '@gugu/session-core/agents/plugins';
-import type { AgentProgramRole } from '@gugu/session-core/deps/runtime';
+import type { AgentRunRole } from '@gugu/session-core/agents/agent-run-context';
 import type { BridgeWait } from './claude-bridge';
 
 export type BridgeResolveDeps = {
@@ -24,7 +24,7 @@ export type BridgeResolveDeps = {
  */
 export async function resolveAcpBridgeEntry(
   bridge: AcpBridgeSource,
-  input: { role: AgentProgramRole; cli: AgentRunContext['cli']; env: Record<string, string>; wait?: BridgeWait },
+  input: { role: AgentRunRole; cli: AgentRunContext['cli']; env: Record<string, string>; wait?: BridgeWait },
   deps: BridgeResolveDeps,
 ): Promise<string> {
   if (bridge.kind === 'app-runtime') return deps.appRuntimeEntry(bridge.file);

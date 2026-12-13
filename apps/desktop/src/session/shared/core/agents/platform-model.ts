@@ -13,7 +13,7 @@
 // ⚠️ 深路径,❌ 不走 `@gugu/core` 总入口:那个 barrel 会把 local/ 与 cloud/ 整棵 node 依赖树
 // (node:fs / node:child_process / node:crypto …)拖进浏览器包,web 目标当场打不出来。
 // `shared/agentModelSelection` 是纯模块,本来就是给渲染层与主进程共用的那一份。
-import type { ModelAccessProtocol } from '@gugu/core/shared/agentModelSelection';
+import { isModelAccessProtocol, type ModelAccessProtocol } from '@gugu/core/shared/agentModelSelection';
 
 export const SESSIONPAGE_PLATFORM_CATALOG_CHANNEL = 'sessionpage-platform-catalog:list';
 
@@ -59,6 +59,8 @@ export interface PlatformModelOption {
    * (assistant-ui 那版 model picker 的「能力说明」对位物;矩阵 #82。)
    */
   contextWindow: number | null;
+  contextLengths?: readonly number[];
+  defaultContextLength?: number;
   /**
    * `billing.platform_models.reasoning_efforts`:这个模型认的推理档(#6447)。取不到 = null。
    *
@@ -67,6 +69,11 @@ export interface PlatformModelOption {
    * null / `[]` ⇒ 这个模型不画推理档(`resolveEffortCatalog`)。
    */
   reasoningEfforts: readonly string[] | null;
+  /**
+   * `billing.platform_models.default_reasoning_effort`(gugu-dev#1556):目录给这个模型定的默认档,一定是
+   * `reasoningEfforts` 里的一档。旧服务端不带 / 坏值 ⇒ 没有这一格,客户端照今天的规则走。
+   */
+  defaultReasoningEffort?: string;
   /**
    * 目录的 `requires_membership`(#7056):网关在卖这个模型,但这个用户的会员档走不到它(免费档)。
    *
@@ -104,14 +111,31 @@ export function parsePlatformReasoningEfforts(value: unknown): string[] | null {
   return out;
 }
 
-export interface PlatformModelCatalogRequest {
-  /** 会话页 provider id,如 'claude' / 'codex'。 */
-  providerId: string;
-  /**
-   * 已存在的会话。带上它,主进程才解析得出 {@link PlatformModelCatalogResponse.agentDefault}
-   * —— 新建会话时身份还没有,预选自然为空,那正是产品默认(纯 BYOK)。
-   */
-  sessionId?: string | null;
+/**
+ * 目录 / IPC 里的默认档(`default_reasoning_effort`,gugu-dev#1556)→ `{ defaultReasoningEffort }`:只在它是 `efforts`
+ * 里的一档时才有。缺省、坏值、不在档位里一律没有 —— 画一个菜单里没有的默认档比不画更坏。
+ */
+export function platformDefaultReasoningEffort(
+  value: unknown,
+  efforts: readonly string[] | null | undefined,
+): { defaultReasoningEffort?: string } {
+  const level = typeof value === 'string' ? value.trim() : '';
+  return level && efforts?.includes(level) ? { defaultReasoningEffort: level } : {};
+}
+
+/**
+ * 目录里的倍率映射(`credit_multipliers`),只留下这台客户端认识的协议和真实的正数。主进程解析服务端响应、渲染层读目录
+ * 都用这一份。旧版服务端不带这个字段 → 空表 → UI 只是不显示数字。倍率缺失从来不是错误路径。
+ */
+export function parsePlatformCreditMultipliers(value: unknown): Partial<Record<ModelAccessProtocol, number>> {
+  if (!value || typeof value !== 'object') return {};
+  const parsed: Partial<Record<ModelAccessProtocol, number>> = {};
+  for (const [protocol, raw] of Object.entries(value as Record<string, unknown>)) {
+    if (!isModelAccessProtocol(protocol)) continue;
+    const ratio = Number(raw);
+    if (Number.isFinite(ratio) && ratio > 0) parsed[protocol] = ratio;
+  }
+  return parsed;
 }
 
 export interface PlatformModelCatalogResponse {
@@ -127,6 +151,7 @@ export interface PlatformModelCatalogResponse {
    * `null` is an explicit BYOK decision; an object is an explicit platform decision;
    * absent is a legacy/imported conversation without a composer decision.
    */
+  // Omitting a composer decision keeps the legacy/agent-level fallback. Treating absence as explicit BYOK pins automation, spawn and imports to BYOK.
   sessionSelection?: { modelId: string } | null;
   /**
    * 目录取不到的**原因码**(session-core `guguCatalogReasonCode`,如 `gugu-models:unreachable`)。
@@ -136,19 +161,3 @@ export interface PlatformModelCatalogResponse {
    */
   catalogError?: string | null;
 }
-
-/**
- * 会话创建载荷上的 per-session 选择。**三态,不是可选字段** —— 「没有这个决定」与「决定了走
- * harness」是两件事,合成一态就会把非 composer 的会话永久钉死在 BYOK 上:
- *
- * - **字段不存在**:这条创建路径上根本没有 composer 决策(自动化、spawn 出来的子会话、导入
- *   本机会话)。主进程**不落记录**,会话按 agent 级 model_access 解析 —— 与本改动之前一致,
- *   也是既有会话 respawn 时的回退口径。
- * - **null**:composer 上明确选了 harness 自家模型。主进程**记下这个 null**,这条会话此后
- *   永不注入平台环境,即使该 agent 的 model_access 配了平台模型。
- * - **{ modelId }**:选了平台模型,这条会话上平台 relay、按积分计费。
- *
- * 与会话类型无关:终端(pty)与 Chat UI(acp)会话都照这个决定跑,两条启动路径各自把凭据与
- * 模型注入进去 —— 有 composer 决策面的载荷就带上这个字段,没有的才缺席。
- */
-export type SessionPlatformModel = { modelId: string } | null;

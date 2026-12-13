@@ -1,6 +1,7 @@
 import { comparer, reaction } from 'mobx';
 import { registeredViews } from '@renderer/lib/layout/registered-views';
 import { appState } from '@renderer/lib/stores/app-state';
+import { auxWindows } from '@renderer/app/aux-windows';
 import { commandRegistry } from './registry';
 import type { CommandProvider } from './types';
 
@@ -10,18 +11,23 @@ import type { CommandProvider } from './types';
  * is restored). No React dependency — runs entirely off MobX observables.
  */
 export function setupViewCommandProvider(): void {
+  let releaseView: (() => void) | undefined;
   reaction(
     () => {
       const viewId = appState.navigation.currentViewId;
-      return { viewId, params: appState.navigation.viewParamsStore[viewId] ?? {} };
+      const viewParams = appState.navigation.viewParamsStore;
+      const sessionId = viewId === 'session' ? viewParams.session?.sessionId : undefined;
+      const popOut = sessionId ? auxWindows.windowOfSession(sessionId) : undefined;
+      const owner = popOut ? popOut.handle?.document : document;
+      return { owner, view: { viewId, params: viewParams[viewId] ?? {} } };
     },
-    ({ viewId, params }) => {
-      commandRegistry.unregister('session');
+    ({ owner, view: { viewId, params } }) => {
+      releaseView?.();
       const def = (
         registeredViews() as unknown as Record<string, { commandProvider?: (p: unknown) => CommandProvider }>
       )[viewId];
-      if (def?.commandProvider) commandRegistry.register(def.commandProvider(params));
+      releaseView = owner && def?.commandProvider ? commandRegistry.register(def.commandProvider(params), owner) : undefined;
     },
-    { fireImmediately: true, equals: comparer.structural }
+    { fireImmediately: true, equals: (a, b) => a.owner === b.owner && comparer.structural(a.view, b.view) }
   );
 }

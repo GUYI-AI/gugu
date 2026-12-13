@@ -1,3 +1,4 @@
+import { messageForUser, safeErrorDiagnostic } from '@/lib/userFacingError'
 import { observer } from 'mobx-react-lite'
 import { useState } from 'react'
 import { Archive, RefreshCw } from '@/lib/icons'
@@ -45,8 +46,8 @@ export const ProviderSessionMissingView = observer(function ProviderSessionMissi
       ?.restartSession(sessionId)
       .then(() => onRestarted?.())
       .catch((e: unknown) => {
-        log.error('restart session failed', e)
-        setError(e instanceof Error ? e.message : String(e))
+        log.error('restart session failed', safeErrorDiagnostic(e))
+        setError(messageForUser(e, { fallback: translate('chat.providerSessionMissingTitle') }))
       })
       .finally(() => setBusy(false))
   }
@@ -55,12 +56,12 @@ export const ProviderSessionMissingView = observer(function ProviderSessionMissi
     if (busy) return
     const session = sessionRegistry.get(sessionId)?.sessions.get(sessionId)
     if (!session) return
-    requestArchiveSession({ projectId: session.data.projectId, sessionId })
+    requestArchiveSession({ sessionId })
   }
 
   return (
     <div
-      className="flex h-full min-h-0 flex-1 items-center justify-center bg-background-secondary-1 px-6"
+      className="flex h-full min-h-0 flex-1 items-center justify-center bg-[var(--chat-bg)] px-6"
       data-provider-session-state="missing"
     >
       <div className="flex max-w-md flex-col items-center gap-2 text-center">
@@ -84,7 +85,7 @@ export const ProviderSessionMissingView = observer(function ProviderSessionMissi
             onClick={handleArchive}
           >
             <Archive className="size-3.5" aria-hidden="true" />
-            {translate('task.archiveTaskTitle')}
+            {translate('session.archiveTaskTitle')}
           </Button>
         ) : (
           <Button size="sm" className="mt-2 gap-1" disabled={busy} onClick={handleRestart}>

@@ -1,11 +1,14 @@
 package app.gugu.chat;
 
+import android.app.Activity;
 import android.content.Intent;
+import androidx.activity.result.ActivityResult;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.lang.ref.WeakReference;
 import java.util.UUID;
@@ -31,27 +34,77 @@ public class GuguAgentPlugin extends Plugin {
         return true;
     }
     private String owner(PluginCall call) { return UUID.fromString(call.getString("ownerId", "")).toString(); }
+    @PluginMethod public void resumeAfterAccountClosure(PluginCall call) {
+        try {
+            var activity = foregroundActivity();
+            if (activity == null || !activity.hasWindowFocus() || call.getData().length() != 1)
+                throw new AccountClosureReceiptStore.Failure("closure_recovery_required");
+            AndroidAccountClosureV2.resumeAfterCancellation(getContext(), GuguAgentHostPolicy.owner(call.getString("ownerId")));
+            call.resolve(new JSObject().put("resumed", true));
+        } catch (Exception error) {
+            String code = error instanceof AccountClosureReceiptStore.Failure ? ((AccountClosureReceiptStore.Failure)error).code : "closure_unavailable";
+            call.reject("Phone account closure pause could not be released", "closure_v2_pending".equals(code) ? "closure_recovery_required" : code);
+        }
+    }
     @PluginMethod public void configure(PluginCall call) {
         try {
-            if (android.os.Build.VERSION.SDK_INT < 26) throw new IllegalStateException("手机 Agent 宿主需要 Android 8 或更新版本");
+            if (android.os.Build.VERSION.SDK_INT < 26) throw new IllegalStateException("手机智能体宿主需要 Android 8 或更新版本");
             JSObject config = GuguAgentHostStore.configure(getContext(), call.getData());
             String owner = config.getString("ownerId");
             var settings = GuguAgentService.permissions(getContext());
             String previousOwner = settings.getString("owner", "");
             if (!previousOwner.isEmpty() && !previousOwner.equals(owner)) GuguAgentHostService.stopOwner(getContext(), previousOwner, true);
             var grants = config.optJSONObject("grants");
-            if (!owner.equals(settings.getString("owner", "")) || !settings.getBoolean("fullGrantsMirror", false)) {
-                var editor = settings.edit().clear().putString("owner", owner);
-                if (grants != null) for (String key : new String[] {"calendar", "contacts", "location", "notifications", "alarm", "health", "sms", "recordings", "photos"}) editor.putBoolean(key, grants.optBoolean(key, false));
-                if (!editor.commit()) throw new IllegalStateException("无法保存手机能力授权");
+            synchronized (GuguAuthStoragePlugin.STORAGE_LOCK) {
+                AndroidAccountClosureV2.requireNoCapturedOperation(getContext(), owner);
+                if (!owner.equals(settings.getString("owner", "")) || !settings.getBoolean("fullGrantsMirror", false)) {
+                    var editor = settings.edit().clear().putString("owner", owner);
+                    if (grants != null) for (String key : new String[] {"calendar", "contacts", "location", "notifications", "alarm", "health", "sms", "recordings", "photos"}) editor.putBoolean(key, grants.optBoolean(key, false));
+                    if (!editor.commit()) throw new IllegalStateException("无法保存手机能力授权");
+                }
+                GuguNotificationListener.setCollecting(settings.getBoolean("notifications", false));
             }
-            GuguNotificationListener.setCollecting(settings.getBoolean("notifications", false));
             GuguAgentHostService.reserveOwner(owner);
             try { ContextCompat.startForegroundService(getContext(), new Intent(getContext(), GuguAgentHostService.class).putExtra("ownerId", owner)); }
             catch (Exception error) { GuguAgentHostService.releaseReservation(owner); throw error; }
             call.resolve(GuguAgentHostService.readState(getContext(), owner));
         } catch (Exception error) { call.reject(GuguAgentHostPolicy.publicMessage(error.getMessage(), call.getString("accessToken"), call.getString("refreshToken"), call.getString("supabaseAnonKey")), "failed"); }
     }
+    @PluginMethod public void recordingSync(PluginCall call) {
+        try {
+            String owner = owner(call);
+            String action = call.getString("action", "status");
+            if (!"status".equals(action)) {
+                var activity = foregroundActivity();
+                if (activity == null || !activity.hasWindowFocus()) throw new SecurityException("Recording settings need a foreground window");
+                switch (action) {
+                    case "permission":
+                        if (android.os.Build.VERSION.SDK_INT < 30) throw new SecurityException("Recording sync requires Android 11");
+                        startActivityForResult(call, GuguRecordingSync.picker(call.getString("folder", "Recordings")), "recordingDirectoryPicked");
+                        return;
+                    case "start":
+                        if (!GuguAgentHostService.readState(getContext(), owner).optBoolean("ready"))
+                            throw new IllegalStateException("Enable the phone host first");
+                        GuguRecordingSync.begin(getContext(), owner, call.getString("target", ""));
+                        break;
+                    case "stop": GuguRecordingSync.revoke(getContext(), owner); break;
+                    default: throw new IllegalArgumentException("Unsupported recording settings action");
+                }
+                GuguAgentHostService.refreshRecordingSync(owner);
+            }
+            call.resolve(GuguRecordingSync.status(getContext(), owner));
+        } catch (Exception error) { call.reject(error.getMessage(), "recording_sync_failed"); }
+    }
+    @ActivityCallback private void recordingDirectoryPicked(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        try {
+            String owner = owner(call);
+            if (result.getResultCode() == Activity.RESULT_OK && result.getData() != null)
+                GuguRecordingSync.grant(getContext(), owner, result.getData().getData(), call.getString("folder", "Recordings"));
+            call.resolve(GuguRecordingSync.status(getContext(), owner));
+        } catch (Exception error) { call.reject(error.getMessage(), "recording_sync_failed"); }
+    }
+
     @PluginMethod public void hostState(PluginCall call) {
         try { call.resolve(GuguAgentHostService.readState(getContext(), owner(call))); }
         catch (Exception error) { call.reject(error.getMessage(), "failed"); }
@@ -110,13 +163,16 @@ public class GuguAgentPlugin extends Plugin {
     }
     @PluginMethod public void run(PluginCall call) {
         try {
-            if (android.os.Build.VERSION.SDK_INT < 26) throw new IllegalStateException("手机 Agent 需要 Android 8 或更新版本");
+            if (android.os.Build.VERSION.SDK_INT < 26) throw new IllegalStateException("手机智能体需要 Android 8 或更新版本");
             owner(call);
             UUID.fromString(call.getString("sessionId", ""));
             if (call.getString("prompt", "").trim().isEmpty()) throw new IllegalArgumentException("请先输入任务");
             if (!call.getString("baseUrl", "").startsWith("https://")) throw new IllegalArgumentException("模型连接必须使用 HTTPS");
             if (call.getString("apiKey", "").isEmpty() || call.getString("model", "").isEmpty()) throw new IllegalArgumentException("缺少模型凭据");
-            if (!GuguAgentService.claim()) throw new IllegalStateException("手机上还有一条正在运行的任务");
+            synchronized (GuguAuthStoragePlugin.STORAGE_LOCK) {
+                AccountClosurePreparation.requireOpen(getContext(), owner(call));
+                if (!GuguAgentService.claim(owner(call))) throw new IllegalStateException("手机上还有一个正在运行的智能体");
+            }
             try {
                 ContextCompat.startForegroundService(getContext(), new Intent(getContext(), GuguAgentService.class).putExtra("command", call.getData().toString()));
             } catch (Exception error) { GuguAgentService.release(); throw error; }
@@ -130,17 +186,20 @@ public class GuguAgentPlugin extends Plugin {
     @PluginMethod public void grants(PluginCall call) {
         try {
             String owner = owner(call);
-            var grants = GuguAgentService.permissions(getContext());
-            var editor = grants.edit();
-            if (!owner.equals(grants.getString("owner", ""))) editor.clear();
-            editor.putString("owner", owner);
-            var groups = call.getData().optJSONObject("groups");
-            if (groups != null) {
-                for (String key : new String[] {"calendar", "contacts", "location", "notifications", "alarm", "health", "sms", "recordings", "photos"}) editor.putBoolean(key, groups.optBoolean(key, false));
-                editor.putBoolean("fullGrantsMirror", true);
-            } else editor.putBoolean("calendar", Boolean.TRUE.equals(call.getBoolean("calendar", false)));
-            if (!editor.commit()) throw new IllegalStateException("无法保存手机能力授权");
-            if (groups != null) GuguNotificationListener.setCollecting(groups.optBoolean("notifications", false));
+            synchronized (GuguAuthStoragePlugin.STORAGE_LOCK) {
+                AndroidAccountClosureV2.requireNoCapturedOperation(getContext(), owner);
+                var grants = GuguAgentService.permissions(getContext());
+                var editor = grants.edit();
+                if (!owner.equals(grants.getString("owner", ""))) editor.clear();
+                editor.putString("owner", owner);
+                var groups = call.getData().optJSONObject("groups");
+                if (groups != null) {
+                    for (String key : new String[] {"calendar", "contacts", "location", "notifications", "alarm", "health", "sms", "recordings", "photos"}) editor.putBoolean(key, groups.optBoolean(key, false));
+                    editor.putBoolean("fullGrantsMirror", true);
+                } else editor.putBoolean("calendar", Boolean.TRUE.equals(call.getBoolean("calendar", false)));
+                if (!editor.commit()) throw new IllegalStateException("无法保存手机能力授权");
+                if (groups != null) GuguNotificationListener.setCollecting(groups.optBoolean("notifications", false));
+            }
             call.resolve();
         } catch (Exception error) { call.reject(error.getMessage(), "failed"); }
     }

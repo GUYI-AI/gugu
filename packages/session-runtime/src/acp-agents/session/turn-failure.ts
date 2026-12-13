@@ -1,7 +1,7 @@
-import { isSignInFailure, type AdapterExit, type SessionFailure, type TranscriptTurnOutcome } from '@gugu/session-core/acp';
-import { guguReasonInText } from '@gugu/session-core/session-record/contract';
+import { isKeyRefusal, isSignInFailure, isCodexRefreshTokenRevoked, upstreamSaid, type AdapterExit, type SessionFailure, type TranscriptTurnOutcome } from '@gugu/session-core/acp';
+import { guguCatalogReasonCode, guguReasonInText } from '@gugu/session-core/session-record/contract';
 import { errorDetail, type SerializedError } from '@gugu/session-shared';
-import { redactAll, redactSecrets } from '@gugu/session-shared/logger';
+import { redactSecrets } from '@gugu/session-shared/logger';
 
 /**
  * 一次回合失败的**事实**,按它**在哪个边界被观测到**分类。
@@ -17,13 +17,16 @@ import { redactAll, redactSecrets } from '@gugu/session-shared/logger';
  * (适配器拒收)。两者除了都是"prompt 被拒"之外没有共同形状 —— 谁想从字符串里认出
  * 「这是进程死了」,就得开始猜。而在**进程退出**那个回调上,"进程死了"是已知的,不用猜。
  */
-export type TurnFailureFact =
+type TurnFailureFact =
   /** `session/prompt` 这一整轮被拒(上游网关回错、适配器拒收、连接在飞行中断)。 */
   | {
       at: 'prompt';
       cause: SerializedError;
-      /** 跑的是咕咕平台模型:被鉴权拒说的是平台那一侧,❌ 标成这家的登录失效(#6264)。 */
-      platformCredentials?: boolean;
+      providerId?: string;
+      /** 凭据由宿主提供(平台票或用户自己的 key):被鉴权拒说的是那份凭据,❌ 标成这家的登录失效(#6264)。 */
+      hostCredentials?: boolean;
+      /** #3939 The credential is a key the person typed for a custom model (one kind of `hostCredentials`). */
+      customModelKey?: boolean;
       /**
        * 宿主先要求关掉了这条会话。有的家在 `session/close` 里自己把在飞的 prompt 答成 `cancelled`(claude),
        * 有的家不答,连接随宿主拆掉,prompt 以「线断了」被拒(codex)。两者是同一件事:人把它停了。
@@ -61,7 +64,7 @@ export type TurnFailureFact =
  * ⇒ **能不能改口由分类器一处决定**,与「谁产出 reason/detail 只有一处」是同一条纪律;
  *   ❌ 不在结算点上按时序推断。
  */
-export type ClassifiedTurnFailure = {
+type ClassifiedTurnFailure = {
   outcome: TranscriptTurnOutcome;
   provisional: boolean;
 };
@@ -106,8 +109,7 @@ export type ClassifiedTurnFailure = {
 function providerAuthored(cause: SerializedError): boolean {
   // 能用的那句话按协议惯例挂在 data(或 data.details);`RequestError` 是 SDK 给
   // 「provider 回了一个错误响应」的类名,单独认一道,免得既没 code 也没 data 的协议错误漏掉。
-  if (cause.data !== undefined || cause.name === 'RequestError') return true;
-  return typeof cause.code === 'number';
+  return cause.data !== undefined || cause.name === 'RequestError' || typeof cause.code === 'number';
 }
 
 /** 适配器退出这件事本身能说的话:退出码/信号 + 它最后说了什么。 */
@@ -115,56 +117,16 @@ function adapterExitDetail(exit: AdapterExit): string | undefined {
   const facts: string[] = [];
   if (exit.exitCode !== null) facts.push(`exit code=${exit.exitCode}`);
   if (exit.signal) facts.push(`signal=${exit.signal}`);
-  const head = facts.length > 0 ? facts.join(', ') : undefined;
-  const tail = exit.stderrTail.trim() || undefined;
-  if (head && tail) return `${head}\n${tail}`;
-  return head ?? tail;
-}
-
-const MAX_SAID_LENGTH = 280;
-
-function parseJsonObject(text: string): Record<string, unknown> | undefined {
-  try {
-    const parsed: unknown = JSON.parse(text);
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * 上游(网关 / provider)回给 harness 的那一句,一行 —— 「回合失败」那一行直接说它(#7103)。只认 codex 递上来的两种形状
- * (codex 0.156.1 `codex-rs/protocol/src/error.rs`):
- * - 400:HTTP 错误体本身(`{"error":{"message":…,"code":…}}`),codex 原样当 turn.error.message,桥原样转成这一轮的错;
- * - 其余状态:`unexpected status <码> <原因>: <体>`,后面可能依次跟 `, url: …`、`, cf-ray: …`、`, request id: …`、
- *   `, auth error: …`。体是带 `error.message` 的 JSON 时 codex 已经替我们取成纯文本;从第一个 `, url: ` 起整段去掉
- *   (本机中转地址和 codex 自己附上的那几段)。
- * 取 `error.message`(或体本身的 `message`,或状态行后面那段纯文本)的第一行,去敏(令牌、路径、IP)、按码点限长;
- * 上游自己写进那句话里的 `(request id: …)` 原样留着。以 `<` 开头的(网关前面 nginx 回的 HTML 错误页)不说。
- * 认不出 ⇒ undefined,那一行照旧说「回合未能完成」,原文在详情里 —— claude 的「API Error: 400 …」已经作为它自己的话
- * 进了转录,不是这两种形状,❌ 在这一行再说一遍。
- */
-export function upstreamSaid(text: string, data?: unknown): string | undefined {
-  // Structured JSON-RPC data.message is the provider's own cause, including plain 5xx text.
-  const message = data && typeof data === 'object' ? (data as Record<string, unknown>).message : undefined;
-  const structured = typeof message === 'string' ? message : undefined;
-  const trimmed = (structured ?? text).trim();
-  const status = /^unexpected status \d{3}[^:]*:\s*([\s\S]*?)(?:,\s*url:\s[\s\S]*)?$/.exec(trimmed);
-  const body = status ? status[1]!.trim() : trimmed;
-  const json = body.startsWith('{') ? parseJsonObject(body) : undefined;
-  const nested = json?.error && typeof json.error === 'object' ? (json.error as Record<string, unknown>).message : undefined;
-  const said = typeof nested === 'string' ? nested
-    : typeof json?.message === 'string' ? json.message
-    : (status || structured !== undefined) && !json ? body
-    : undefined;
-  const line = said?.split(/\r?\n/).map((part) => part.trim()).find(Boolean);
-  if (!line || line.startsWith('<')) return undefined;
-  return Array.from(redactAll(line)).slice(0, MAX_SAID_LENGTH).join('');
+  return [facts.join(', '), exit.stderrTail.trim()].filter(Boolean).join('\n') || undefined;
 }
 
 /** 咕咕拒了这一轮的票(原因码)⇒ 这一轮的终局;不是原因码 ⇒ null。`settledOutcome` 与 prompt 被拒两条路共用。 */
 export function refusedTurnOutcome(code: string | null | undefined): TranscriptTurnOutcome | null {
   const guguReason = guguReasonInText(code);
+  if (guguReason === 'team-monthly-cap-reached' || guguReason === 'team-credits-exhausted') return {
+    kind: 'error', reason: 'prompt_failed', detail: JSON.stringify({ error: { code: 'credits_exhausted',
+      reason_code: guguReason === 'team-credits-exhausted' ? 'team_credits_exhausted' : 'team_member_monthly_cap_reached' } }),
+  };
   return guguReason ? { kind: 'error', reason: 'prompt_failed', guguReason } : null;
 }
 
@@ -183,37 +145,8 @@ export function refusedTurnOutcome(code: string | null | undefined): TranscriptT
  */
 export function classifyTurnFailure(fact: TurnFailureFact): ClassifiedTurnFailure {
   switch (fact.at) {
-    case 'prompt': {
-      // A JSON-RPC cancellation remains a cancelled turn even when admission failed.
-      // 线是我们自己断的、provider 没说话 ⇒ 这一轮被停下,与它在 close 时答 `cancelled` 同一个结局。
-      // provider 说过话的那一条仍是它的话(final),❌ 被「我们在关」盖掉。
-      if (fact.cause.code === -32800 || (fact.closeRequested && !providerAuthored(fact.cause))) {
-        return { outcome: { kind: 'cancelled', reason: 'cancelled' }, provisional: false };
-      }
-      // #7103 这一轮是咕咕拒的(取票没签出来):咕咕按原因说,这一家那句(claude 的「apiKeyHelper is failing」、
-      // 转发回来的 403)不是拒绝方的话,❌ 进 detail。拒绝是终局,❌ 被后来的进程退出改口。
-      const refused = fact.platformCredentials ? refusedTurnOutcome(fact.credentialRefusal) : null;
-      if (refused) return { outcome: refused, provisional: false };
-      // ⚠️ 过一道去敏,**与适配器 stderr 尾巴走的是同一道闸**(`boundedRedactedLine`)。
-      // 这一段会上屏、也会随转录落盘,而 provider 完全可能把 auth 头或 key 回显在
-      // `message` / `data` 里(评审抓到:那一侧有闸,这一侧当时没有)。
-      const detail = redactSecrets(errorDetail(fact.cause) || fact.cause.name.trim());
-      // 这家在这台机器上的登录不能用了(#6264):同一个 reason,多一格让界面说「登录已失效 · 重新登录」,
-      // 并让宿主把这家标成「登录已失效」。判据只认结构化信号,见 `isSignInFailure`。
-      const signInRequired = !fact.platformCredentials && isSignInFailure(fact.cause);
-      // #7103 上游自己说了什么(codex 原样递上来的网关错误体):那一行直接说它,❌ 只说「回合未能完成」让人点开猜。
-      const said = signInRequired ? undefined : upstreamSaid(fact.cause.message, fact.cause.data);
-      return {
-        outcome: {
-          kind: 'error',
-          reason: 'prompt_failed',
-          ...(detail ? { detail } : {}),
-          ...(signInRequired ? { signInRequired: true } : {}),
-          ...(said ? { said } : {}),
-        },
-        provisional: !providerAuthored(fact.cause),
-      };
-    }
+    case 'prompt':
+      return classifyPromptFailure(fact);
     case 'process-exit': {
       const exited = adapterExitDetail(fact.exit);
       const prior = fact.priorDetail?.trim() || undefined;
@@ -233,4 +166,52 @@ export function classifyTurnFailure(fact: TurnFailureFact): ClassifiedTurnFailur
       };
     }
   }
+}
+
+type PromptFailure = Extract<TurnFailureFact, { at: 'prompt' }>;
+
+function explicitPromptFailure(fact: PromptFailure): TranscriptTurnOutcome | null {
+  const refused = fact.hostCredentials ? refusedTurnOutcome(fact.credentialRefusal) : null;
+  if (refused) return refused;
+  if (fact.providerId === 'dsh' && fact.cause.message === guguCatalogReasonCode('key-missing')) {
+    return { kind: 'error', reason: 'prompt_failed', guguReason: 'key-missing' };
+  }
+  return null;
+}
+
+function classifyPromptFailure(fact: PromptFailure): ClassifiedTurnFailure {
+  const provisional = !providerAuthored(fact.cause);
+  // JSON-RPC 取消与主动关闭的无上游回复回合均落 cancelled，上游已回复时保留其原话。
+  if (fact.cause.code === -32800 || (fact.closeRequested && provisional)) {
+    return { outcome: { kind: 'cancelled', reason: 'cancelled' }, provisional: false };
+  }
+  // #7103 这一轮是咕咕拒的(取票没签出来):咕咕按原因说,这一家那句(claude 的「apiKeyHelper is failing」、
+  // 转发回来的 403)不是拒绝方的话,❌ 进 detail。拒绝是终局,❌ 被后来的进程退出改口。
+  const refused = explicitPromptFailure(fact);
+  if (refused) return { outcome: refused, provisional: false };
+  // ⚠️ 过一道去敏,**与适配器 stderr 尾巴走的是同一道闸**(`boundedRedactedLine`)。
+  // 这一段会上屏、也会随转录落盘,而 provider 完全可能把 auth 头或 key 回显在
+  // `message` / `data` 里(评审抓到:那一侧有闸,这一侧当时没有)。
+  const detail = redactSecrets(errorDetail(fact.cause) || fact.cause.name.trim());
+  // #3939 The address refused the key the person typed: Gugu says so and offers the place to change it. The provider's
+  // sentence stays in the detail. A refusal is final; a later process exit does not reword it.
+  if (fact.customModelKey && isKeyRefusal(fact.cause)) {
+    return { outcome: { kind: 'error', reason: 'prompt_failed', guguReason: 'key-rejected', ...(detail ? { detail } : {}) }, provisional: false };
+  }
+  // 这家在这台机器上的登录不能用了(#6264):同一个 reason,多一格让界面说「登录已失效 · 重新登录」,
+  // 并让宿主把这家标成「登录已失效」。判据见 `isSignInFailure`。
+  const signInRequired = !fact.hostCredentials && isSignInFailure(fact.cause);
+  // #7103 The failing side's own sentence goes on the row, never just "could not be completed".
+  const said = signInRequired || provisional ? undefined : upstreamSaid(fact.cause.message, fact.cause.data);
+  return {
+    outcome: {
+      kind: 'error',
+      reason: 'prompt_failed',
+      ...(detail ? { detail } : {}),
+      ...(signInRequired ? { signInRequired: true } : {}),
+      ...(signInRequired && isCodexRefreshTokenRevoked(fact.cause) ? { signInReason: 'revoked' as const } : {}),
+      ...(said ? { said } : {}),
+    },
+    provisional,
+  };
 }

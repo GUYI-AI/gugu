@@ -4,13 +4,13 @@
  * 进程仍以 ELECTRON_RUN_AS_NODE=1 跑 Electron 二进制,原生模块因此保持 Electron 的 ABI。
  * ipcMain / MessageChannelMain 故意抛错:无头模式的 IPC 必须走注入的 getHostIpc() 抽象。
  */
-import { spawn } from 'node:child_process'
+import { fork, spawn } from '@gugu/core/local/childProcess'
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { readSharedUserDataPointer } from './shared-user-data'
+import { readSharedUserDataPointer } from '../../foundation/shared-user-data'
 
 let cachedUserData: string | null = null
 /** 上一次解析走的是哪条分支 —— 供启动时打一行,「为什么还是两份数据」才查得出来。 */
@@ -151,7 +151,8 @@ function openWithPlatformOpener(target: string): void {
       : process.platform === 'win32'
         ? (['cmd', ['/c', 'start', '', target]] as const)
         : (['xdg-open', [target]] as const)
-  const child = spawn(command, [...args], { detached: true, stdio: 'ignore' })
+  // 用系统默认程序打开:起的是要人看见的那个程序。
+  const child = spawn(command, [...args], { detached: true, stdio: 'ignore', windowsHide: false })
   // 打不开(如无 xdg-open)只记日志:未监听的 'error' 事件会把整个宿主进程打死。
   child.on('error', (error) =>
     process.stderr.write(`[headless] opener failed ${command}: ${String(error)}\n`)
@@ -179,22 +180,24 @@ type HeadlessNativeImage = {
   resize: (options: { width?: number; height?: number; quality?: string }) => HeadlessNativeImage
 }
 
-function imageFromBuffer(buffer: Buffer): HeadlessNativeImage {
+// @@@no-decoder - a server has no image decoder, so every image it reads is empty, as Electron says of bytes it cannot
+// decode. Each caller then takes its own "cannot decode" branch: Electron's preview drawer rejects (a server draws its
+// previews with sharp, and App icons too: extension-icon.ts), a dropped HEIC is refused. ❌ Hand the input back from toPNG/toJPEG: callers treat those
+// bytes as this process's encoding (a 1.6 MB PNG went up as its own "560 px preview").
+function emptyImage(): HeadlessNativeImage {
   return {
-    toPNG: () => Buffer.from(buffer),
-    toJPEG: () => Buffer.from(buffer),
-    isEmpty: () => buffer.length === 0,
+    toPNG: () => Buffer.alloc(0),
+    toJPEG: () => Buffer.alloc(0),
+    isEmpty: () => true,
     getSize: () => ({ width: 0, height: 0 }),
     toDataURL: () => '',
-    // No image decoder here: a resized image is empty. What re-encodes an App's icon (extension-icon.ts) then gets no
-    // bytes and the App keeps the generic mark — the App's own bytes are never passed through as if this process wrote them.
-    resize: () => imageFromBuffer(Buffer.alloc(0))
+    resize: () => emptyImage()
   }
 }
 
 export const nativeImage = {
-  createFromBuffer: (buffer: Buffer): HeadlessNativeImage => imageFromBuffer(buffer),
-  createEmpty: (): HeadlessNativeImage => imageFromBuffer(Buffer.alloc(0))
+  createFromBuffer: (_buffer: Buffer): HeadlessNativeImage => emptyImage(),
+  createEmpty: (): HeadlessNativeImage => emptyImage()
 }
 
 let clipboardText = ''
@@ -263,7 +266,8 @@ function createSessionStub() {
       unhandle: (_scheme: string): void => {}
     },
     clearCache: async (): Promise<void> => {},
-    // 无头宿主没有 Chromium 的代理配置:它的代理只能是环境变量,本来就在 process.env 里(systemProxyEnv.ts)。
+    // 无头宿主没有 Chromium 的代理配置:它的代理只能是环境变量,本来就在 process.env 里(egress/harness-proxy.ts);
+    // egress 的 Node 后端也逐次读取这份环境。
     resolveProxy: async (_url: string): Promise<string> => 'DIRECT',
     clearStorageData: async (_options?: unknown): Promise<void> => {},
     clearData: async (_options?: unknown): Promise<void> => {},
@@ -272,8 +276,12 @@ function createSessionStub() {
     setPermissionRequestHandler: (_handler: unknown): void => {},
     setPermissionCheckHandler: (_handler: unknown): void => {},
     webRequest: {
+      // No web page loads headless, so these hooks never fire; main still installs them (the preview protocol at boot).
+      onBeforeRequest: (_filterOrListener?: unknown, _listener?: unknown): void => {},
       onBeforeSendHeaders: (_filterOrListener?: unknown, _listener?: unknown): void => {},
-      onHeadersReceived: (_filterOrListener?: unknown, _listener?: unknown): void => {}
+      onHeadersReceived: (_filterOrListener?: unknown, _listener?: unknown): void => {},
+      onCompleted: (_filterOrListener?: unknown, _listener?: unknown): void => {},
+      onErrorOccurred: (_filterOrListener?: unknown, _listener?: unknown): void => {}
     },
     getAllExtensions: (): never[] => [],
     loadExtension: async (_path: string, _options?: unknown): Promise<never> => {
@@ -322,7 +330,9 @@ export const protocol = {
 }
 
 export const net = {
+  // A headless host has no Chromium: its network is the runtime's own (proxies come from its environment).
   fetch: (...args: Parameters<typeof globalThis.fetch>): Promise<Response> =>
+    // eslint-disable-next-line no-restricted-properties -- this IS the runtime fetch net.fetch stands for here
     globalThis.fetch(...args),
   request: (_options: unknown): never => {
     throw new Error('net.request is unavailable in the headless session host — use net.fetch()')
@@ -374,8 +384,17 @@ export class ClipboardItem {
   }
 }
 
+/** A plain Node host holds no Chromium descriptors, so its workers stay ordinary forks behind the same API. */
+export const utilityProcess = {
+  fork(entry: string, args: string[] = [], options: { cwd?: string; env?: NodeJS.ProcessEnv } = {}) {
+    const child = fork(entry, args, { ...options, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], serialization: 'advanced' })
+    return Object.assign(child, { postMessage: (message: unknown) => child.send(message as never) })
+  },
+}
+
 const shim = {
   app,
+  utilityProcess,
   shell,
   clipboard,
   dialog,
@@ -394,7 +413,5 @@ const shim = {
   autoUpdater,
   ClipboardItem
 }
-
-export type HeadlessElectronShim = typeof shim
 
 export default shim

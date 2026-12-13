@@ -1,4 +1,6 @@
 import { action, makeObservable, observable, reaction } from 'mobx';
+import type { CSSProperties } from 'react';
+import { escapeIsFree } from '@shared/escape-is-free';
 
 /**
  * 页签全屏(owner 10-28「全屏和 separate view 肯定是不一样的两个操作」):这一枚页签临时盖住整个工作区(这一屏所有块),
@@ -7,26 +9,47 @@ import { action, makeObservable, observable, reaction } from 'mobx';
  *
  * 只认格子本身(PaneStore 实例)和页签 id:哪一格在画它,哪一格就把自己整个铺到工作区上(pane-content)。
  */
-export type TabFullscreenPane = {
+type TabFullscreenPane = {
   readonly entries: { has(tabId: string): boolean };
   readonly resolvedActiveTabId: string | null | undefined;
+  /** Whether this pane holds the focus of its layout. */
+  readonly isFocused: boolean;
 };
 
-export type TabFullscreenTarget = { pane: TabFullscreenPane; tabId: string };
+type TabFullscreenTarget = { pane: TabFullscreenPane; tabId: string };
 
 /** 工作区的锚点名:ScreenFrame(这一屏的骨架)挂着它,全屏的那一格贴到它的四条边上。 */
 export const WORKSPACE_ANCHOR = '--gg-workspace';
+
+/** Pinned to the workspace, over everything in it, from `top` to `bottom`. */
+export function fullscreenCover(top: string, bottom: string): CSSProperties {
+  return {
+    position: 'fixed', positionAnchor: WORKSPACE_ANCHOR,
+    top, bottom, left: 'anchor(left)', right: 'anchor(right)',
+    zIndex: 'var(--z-pane-fullscreen)',
+  } as CSSProperties;
+}
 
 class TabFullscreen {
   target: TabFullscreenTarget | null = null;
 
   constructor() {
     makeObservable(this, { target: observable.ref, toggle: action, exit: action });
-    // 这一枚关掉了、或这一格换成别的页签了 ⇒ 自己退出(别处打开了别的东西,焦点也就不在它上面了)。
+    // 页面自己的全屏(App 里的视频)是最外一层,Esc 先退它,再轮到页签全屏(下面那条,晚注册所以排在后面)。
+    // macOS 上这一下 Esc 落在咕咕自己的页上,不在 App 的页里(实机量到),Chromium 也不替咕咕的页退:只能这里接。
+    if (typeof window !== 'undefined') {
+      window.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || !document.fullscreenElement) return;
+        event.preventDefault();
+        void document.exitFullscreen();
+      }, true);
+    }
+    // 这一枚关掉了、这一格换成别的页签了、或焦点去了别的格(「返回对话」、侧栏点任务、别处打开了东西)⇒ 自己退出:
+    // 全屏盖着整个工作区,被亮起的那一页就在它下面。
     reaction(
       () => {
         const target = this.target;
-        return target !== null && (!target.pane.entries.has(target.tabId) || target.pane.resolvedActiveTabId !== target.tabId);
+        return target !== null && (!target.pane.entries.has(target.tabId) || target.pane.resolvedActiveTabId !== target.tabId || !target.pane.isFocused);
       },
       (gone) => { if (gone) this.exit(); },
     );
@@ -60,14 +83,6 @@ class TabFullscreen {
   exit(): void {
     this.target = null;
   }
-}
-
-/** Esc 这一下是不是没人在用:焦点在输入框 / 终端 / 编辑器里,或者开着弹窗、菜单,都留给它们。 */
-export function escapeIsFree(target: EventTarget | null): boolean {
-  if (typeof document === 'undefined') return true;
-  const el = target instanceof Element ? target : null;
-  if (el?.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], .xterm, .monaco-editor, [role="dialog"], [role="menu"], [role="listbox"]')) return false;
-  return document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]') === null;
 }
 
 export const tabFullscreen = new TabFullscreen();

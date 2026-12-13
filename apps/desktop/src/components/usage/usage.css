@@ -11,6 +11,8 @@
   container-type: inline-size;
   --usage-heat-0: color-mix(in oklab, var(--fg) 7%, transparent);
   display: grid;
+  /* 显式的列:隐式 auto 列会被最宽的内容(长文件名、表格)撑过容器。 */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--spacing-2xl);
   min-width: 0;
 }
@@ -23,16 +25,16 @@
   .gg-usage-toolbar .gg-segtab { flex: 1 1 0; justify-content: center; padding-inline: var(--spacing-sm); white-space: nowrap; }
 }
 
-.gg-usage-section { display: grid; gap: var(--spacing-md); min-width: 0; }
-.gg-usage-hint { font-size: var(--font-caption); color: var(--muted-fg); font-weight: var(--font-weight-regular); }
-.gg-usage-card { border: 1px solid var(--border); border-radius: var(--radius-xl); padding: var(--spacing-lg); min-width: 0; }
+.gg-usage-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--spacing-md); min-width: 0; }
+.gg-usage-empty { padding: var(--spacing-lg); }
+.gg-usage-card { padding: var(--spacing-lg); min-width: 0; }
 .gg-usage-muted { color: var(--muted-fg); font-size: var(--font-body); }
 .gg-usage-caption { color: var(--muted-fg); font-size: var(--font-caption); }
 
 /* 总览:四格,窄处两格 */
 .gg-usage-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--spacing-sm); }
 @container (max-width: 560px) { .gg-usage-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.gg-usage-tile { border: 1px solid var(--border); border-radius: var(--radius-xl); padding: var(--spacing-md) var(--spacing-md); min-width: 0; }
+.gg-usage-tile { padding: var(--spacing-md) var(--spacing-md); min-width: 0; }
 .gg-usage-tile-value {
   font-size: var(--font-size-xl);
   font-weight: var(--font-weight-semibold);
@@ -48,14 +50,14 @@
 /* 热力图 */
 .gg-usage-heat-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--spacing-sm); margin-bottom: var(--spacing-md); }
 .gg-usage-heat-head b { font-weight: var(--font-weight-semibold); font-variant-numeric: tabular-nums; }
-.gg-usage-heat { position: relative; min-width: 0; }
+.gg-usage-heat { --heat-gap: 3px; position: relative; min-width: 0; }
 .gg-usage-months { position: relative; height: 16px; margin-left: 26px; font-size: var(--font-caption); color: var(--muted-fg); }
 .gg-usage-months span { position: absolute; top: 0; white-space: nowrap; }
 .gg-usage-heat-row { display: flex; gap: var(--spacing-xs); min-width: 0; }
 .gg-usage-days { display: grid; grid-template-rows: repeat(7, 1fr); width: 22px; flex: none; font-size: var(--font-caption); color: var(--muted-fg); line-height: 1; align-items: center; }
-.gg-usage-grid { flex: 1; min-width: 0; display: grid; gap: 3px; grid-auto-columns: minmax(0, 1fr); }
+.gg-usage-grid { flex: 1; min-width: 0; display: grid; gap: var(--heat-gap); grid-auto-columns: minmax(0, 1fr); }
 .gg-usage-cell { aspect-ratio: 1; min-width: 0; width: 100%; border-radius: 2px; transition: transform var(--dur-fast) var(--ease); }
-.gg-usage-cell:hover, .gg-usage-cell:focus-visible { transform: scale(1.3); box-shadow: 0 0 0 1px var(--fg); }
+.gg-usage-cell:hover, .gg-usage-cell:focus-visible:not([data-pointer-focus]) { transform: scale(1.3); box-shadow: 0 0 0 1px var(--fg); }
 @media (prefers-reduced-motion: reduce) { .gg-usage-cell { transition: none; } }
 .gg-usage-heat-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--spacing-sm); margin-top: var(--spacing-sm); }
 .gg-usage-legend { display: inline-flex; align-items: center; gap: 3px; font-size: var(--font-caption); color: var(--muted-fg); }
@@ -77,9 +79,12 @@
 /* 积分段加载占位 */
 .gg-usage-bars { height: 96px; }
 
-.gg-usage-skeleton { background: var(--muted); border-radius: var(--radius-control); animation: gg-usage-pulse 1.4s ease-in-out infinite; }
-@keyframes gg-usage-pulse { 50% { opacity: .55; } }
-@media (prefers-reduced-motion: reduce) { .gg-usage-skeleton { animation: none; } }
+/* Holds its place at once but shows only after 150 ms, as <Unknown/> does (tokens.css): a read that answers sooner leaves
+   nothing drawn in between. Then it pulses. */
+.gg-usage-skeleton { background: var(--muted); border-radius: var(--radius-control); opacity: 0; animation: gg-unknown-appear 0s linear 150ms forwards, gg-usage-pulse 1.4s ease-in-out 150ms infinite; }
+@keyframes gg-usage-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+.gg-usage-bone { opacity: 0; animation: gg-unknown-appear 0s linear 150ms forwards, gg-usage-pulse 1.4s ease-in-out 150ms infinite; }
+@media (prefers-reduced-motion: reduce) { .gg-usage-skeleton, .gg-usage-bone { animation: gg-unknown-appear 0s linear 150ms forwards; } }
 
 /* ───────────────────────────────────────────────────────────────────────────
  * 用量看板层(#6334):模型调用分析、消耗分布与使用日志的卡片、表格、标签。
@@ -113,7 +118,7 @@
 [data-tone="chart-4"] { --na-tone: var(--usage-accent-4); }
 
 /* LogStatCards:overflow-hidden rounded-lg border / grid divide-x / 单元 px-5 py-4 */
-.na-stats { overflow: hidden; border: 1px solid var(--border); border-radius: var(--na-radius-lg); }
+.na-stats { overflow: hidden; }
 .na-stats-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); min-width: 0; }
 .na-stat { min-width: 0; padding: 16px 20px; border-left: 1px solid color-mix(in oklch, var(--border) 60%, transparent); }
 .na-stat:first-child { border-left: 0; }
@@ -133,22 +138,15 @@
   .na-stat-desc { display: none; }
 }
 
-/* 只有两格的统计条(并行)各占一半,任何宽度都不折行。 */
+/* 只有两三格的统计条(并行、团队本月)等分一行,任何宽度都不折行。 */
 .gg-usage .na-stats-grid[data-cols="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.gg-usage .na-stats-grid[data-cols="2"] .na-stat { border-top: 0; }
+.gg-usage .na-stats-grid[data-cols="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.gg-usage .na-stats-grid:is([data-cols="2"], [data-cols="3"]) .na-stat { border-top: 0; }
 
 .na-sub-meta { color: var(--muted-fg); font-size: var(--font-caption); }
 
-/* 邀请好友卡:沿用图表卡的壳,体里一行统计 + 一行邀请链接 */
-.na-referral { display: grid; gap: 16px; padding: 16px; }
-.na-referral-stats { display: flex; flex-wrap: wrap; gap: 8px 24px; color: var(--muted-fg); font-size: var(--font-body); font-variant-numeric: tabular-nums; }
-/* 只读的邀请链接可以截断(复制按钮拷的是全文):这一行是 grid 子项,自动最小宽 = 输入框的固有宽 + 按钮,
-   不归零就把整行撑出卡片;输入框也不沿用 .na-input 的 min-width:10rem。 */
-.na-referral-link { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.na-referral-link .na-input { min-width: 0; color: var(--muted-fg); }
-
 /* 图表卡:overflow-hidden rounded-lg border;头 border-b px-5 py-3;体 h-96 p-2 */
-.na-card { overflow: hidden; border: 1px solid var(--border); border-radius: var(--na-radius-lg); min-width: 0; }
+.na-card { overflow: hidden; min-width: 0; }
 .na-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--border); }
 .na-card-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
 /* 标题不让位(否则被右侧说明挤成「邀请好 / 友」逐字折行),说明占剩余宽度、自己换行。 */
@@ -168,9 +166,9 @@
 .na-seg-item svg { width: 14px; height: 14px; }
 
 /* 使用日志表 */
-.na-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: var(--na-radius-lg); background: color-mix(in oklch, var(--card, var(--bg)) 50%, transparent); }
+.na-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px; }
 .na-input { height: 32px; min-width: 10rem; flex: 1 1 10rem; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: var(--na-radius-lg); background: var(--bg); color: var(--fg); font: inherit; font-size: var(--font-body); }
-.na-table-wrap { overflow: auto; border: 1px solid var(--border); border-radius: var(--na-radius-lg); transition: opacity var(--dur-fast) var(--ease); }
+.na-table-wrap { overflow: auto; transition: opacity var(--dur-fast) var(--ease); }
 .na-table-wrap[data-busy] { pointer-events: none; opacity: .6; }
 .na-table { width: 100%; border-collapse: collapse; font-size: var(--font-body); font-variant-numeric: tabular-nums; }
 .na-table thead th { position: sticky; top: 0; z-index: 1; height: 40px; padding: 0 8px; background: var(--na-table-header); color: var(--fg); text-align: left; font-weight: var(--font-weight-medium); white-space: nowrap; border-bottom: 1px solid var(--border); }
@@ -213,8 +211,6 @@
 
 /* One set of data and rows: narrow containers read as labelled records rather than a wide table. */
 @container (max-width: 560px) {
-  .gg-usage-section { grid-template-columns: minmax(0, 1fr); }
-  .na-referral { overflow-wrap: anywhere; }
   .na-stat-label, .na-stat-value { overflow: visible; white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
   .na-stat-label { letter-spacing: normal; text-transform: none; }
   .na-card-head { display: grid; grid-template-columns: minmax(0, 1fr); }
@@ -248,20 +244,15 @@
   .na-cost { max-width: 100%; height: auto; min-height: 24px; overflow-wrap: anywhere; }
   .na-pager-btns { flex-wrap: wrap; min-width: 0; max-width: 100%; gap: var(--spacing-xs); }
   .na-pager-btn { min-width: var(--control-h-touch); height: var(--control-h-touch); }
-}
-
-/* The loading shapes follow the real stats and controls, without adding row height. */
-.na-referral-stats-frame { min-height: var(--lh-body); align-items: center; }
-.na-referral-link-frame { min-height: var(--control-h-md); }
-.na-referral-read-error { display: flex; align-items: center; gap: 8px; }
-.na-referral[data-read-failed] { position: relative; }
-.na-referral[data-read-failed] .na-referral-read-error { position: absolute; inset: 16px; }
-.na-referral-stats > span { line-height: var(--lh-body); }
-.na-referral-stat-skeleton { display: block; width: 80px; height: var(--lh-body); }
-.na-referral-field-skeleton { flex: 1; min-width: 0; background: var(--muted); }
-.na-referral-copy-skeleton { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--control-h-md); padding: 0 12px; border: 1px solid transparent; border-radius: var(--radius-control); font-size: var(--font-body); font-weight: var(--font-weight-medium); line-height: 1; white-space: nowrap; pointer-events: none; }
-@media (max-width: 719px) {
-  .na-referral-description, .na-referral-url, .na-referral-field-skeleton { display: none; }
-  .na-referral-link-frame, .na-referral-copy-skeleton { min-height: var(--control-h-touch); }
-  .na-referral-link > button, .na-referral-copy-skeleton { width: 100%; }
+  /* 即将过期的文件:同一份行,窄处文件名独占一行,群、大小、到期排在它下面;表头只留排序按钮。 */
+  .gg-file-table, .gg-file-table tbody { display: block; }
+  .gg-file-table colgroup { display: none; }
+  .gg-file-table thead { display: block; }
+  .gg-file-table thead tr { display: flex; flex-wrap: wrap; gap: var(--spacing-lg); border-bottom: 1px solid var(--border-color); padding-bottom: var(--spacing-xs); }
+  .gg-file-table thead th { display: block; border: 0; padding: 0; }
+  .gg-file-table tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; column-gap: var(--spacing-md); border-bottom: 1px solid var(--border-color); padding-block: var(--spacing-sm); }
+  .gg-file-table tbody td { border: 0; padding: 0; }
+  .gg-file-table td[data-field='name'] { grid-column: 1 / -1; }
+  .gg-file-table td:not([data-field='name']) { margin-top: 2px; font-size: var(--font-caption); color: var(--muted-fg); }
+  .gg-file-table td[data-field='group'] { padding-left: var(--spacing-2xl); }
 }

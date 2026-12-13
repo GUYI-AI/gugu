@@ -1,6 +1,11 @@
 import { openFixture } from '@tooling/utils/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppDb } from '@main/db/client';
+import { setSessionNamer } from './session-name';
+
+// Sessions are named at creation by the host's namer (session-name.ts); number defaults per provider.
+beforeEach(() => setSessionNamer({ defaultName: async (provider, taken) => `${provider} ${taken.length + 1}`, renameBound: async () => { throw new Error("no identities in this test") } }));
+afterEach(() => setSessionNamer(null));
 
 const mocks = vi.hoisted(() => ({
   db: undefined as AppDb | undefined,
@@ -21,15 +26,18 @@ vi.mock('@main/core/agent-hooks/agent-hook-service', () => ({
 vi.mock('@main/core/agent-status/agent-status-writer', () => ({
   agentStatusWriter: { birth: vi.fn(async () => undefined) },
 }));
-vi.mock('@main/core/agent-hooks/app-focus', () => ({ isAppFocused: () => false }));
-vi.mock('../agents/plugin-registry', () => ({
-  // fork 只对声明了 fork 能力的 provider 开放,attachAgentToSession 会先问这一句。
-  getPlugin: () => ({ capabilities: { sessions: { fork: 'supported' } } }),
-}));
+vi.mock('../agents/plugin-registry', () => ({ getPlugin: () => ({}) }));
+// fork 只对能在来源那条腿上分叉的 provider 开放,attachAgentToSession 会先问这一句。
+vi.mock('../agents/fork-legs', () => ({ forkRuntimes: () => ['pty', 'acp'] }));
 vi.mock('../projects/utils', () => ({
   resolveSession: () => ({ sessions: { startSession: mocks.startSession } }),
 }));
+vi.mock('../projects/resolve-session', () => ({
+  resolveSession: () => ({ sessions: { startSession: mocks.startSession } }),
+}));
 vi.mock('./session-events', () => ({ sessionEvents: { _emit: vi.fn() } }));
+// A terminal session is Life's: its first start is Life's start (the spawn stub stands in for the engine).
+vi.mock('./session-life', () => ({ sessionLife: () => ({ startAndAwait: () => mocks.startSession() }) }));
 // 落行之后挂载这条会话:挂载本身(工作区、provider)不是这里的命题。
 vi.mock('./spawn-session', () => ({
   mountSpawnedSession: async () => ({ workspaceId: 'workspace-1', path: '/repo' }),
@@ -73,7 +81,7 @@ describe('#2503 fork 继承源会话的 composer 模型选择', () => {
       provider: 'claude',
       title: '母会话-fork',
       type: 'pty',
-      origin: { kind: 'fork', forkedFrom: { sessionId: SOURCE, title: '母会话' } },
+      origin: { kind: 'fork', forkedFrom: { sessionId: SOURCE } },
       forkFromProviderSessionId: SOURCE,
     } as never);
   }
@@ -119,7 +127,7 @@ describe('#2503 fork 继承源会话的 composer 模型选择', () => {
       title: '母会话-fork',
       type: 'pty',
       platformModel: null,
-      origin: { kind: 'fork', forkedFrom: { sessionId: SOURCE, title: '母会话' } },
+      origin: { kind: 'fork', forkedFrom: { sessionId: SOURCE } },
       forkFromProviderSessionId: SOURCE,
     } as never);
 

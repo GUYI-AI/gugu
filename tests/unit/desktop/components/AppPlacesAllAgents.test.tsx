@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createNode, createReactHarness } from '../../../support/testHarness'
+import { clickElement, createNode, createReactHarness, typeInto } from '../../../support/testHarness'
 import { HERE_ALL, type EnablePlace } from '../../../../apps/desktop/src/session/shared/extensions/host-actions'
 
 vi.mock('../../../../apps/desktop/src/components/Avatar', () => ({
   Avatar: () => <span data-avatar />,
 }))
 
-import { AppPlacesEditor, AppPlacesSummary } from '../../../../apps/desktop/src/components/extensionBundle/AppPlaces'
+import { AppPlacesEditor, AppPlacesSummary } from '../../../../apps/desktop/src/components/appBundle/AppPlaces'
 
 /**
  * 编号 2 (10-12, 148 评审): a first install now ticks every agent on this computer. The sheet then showed 「All agents」 on and,
@@ -17,7 +17,7 @@ const places: EnablePlace[] = [
   { id: HERE_ALL, kind: 'here', enabled: true },
   { id: 'g1', kind: 'group', name: 'G1', enabled: false },
 ]
-const NOBODY = /还没有选|None chosen yet|appEnable\.empty/
+const NOBODY = /尚未选择|None selected|appEnable\.empty/
 
 let harness: ReturnType<typeof createReactHarness>
 beforeEach(() => {
@@ -28,6 +28,22 @@ afterEach(() => {
 })
 
 describe('the places editor with every agent here given', () => {
+  it('matches the topic in pinyin but selects its group, never the topic', async () => {
+    const onChange = vi.fn()
+    await harness.render(createNode(AppPlacesEditor, {
+      places: [{ id: 'g', kind: 'group', name: 'Studio', topics: ['设计周会'], enabled: false }],
+      enabled: new Set<string>(), onChange,
+    }))
+    await clickElement(harness.container.querySelector<HTMLElement>('[data-testid=app-places-add]')!)
+    const sheet = document.querySelector<HTMLElement>('[data-testid=app-places-picker]')!
+    await typeInto(sheet.querySelector('input')!, 'sheji')
+    const match = sheet.querySelector<HTMLElement>('[data-pick-row=g]')!
+    expect(match.textContent).toContain('设计周会')
+    await clickElement(match)
+    await clickElement(sheet.querySelector<HTMLElement>('[data-testid=app-places-picker-action]')!)
+    expect(onChange).toHaveBeenCalledWith([{ id: 'g', on: true }])
+  })
+
   it('says nothing of 「none chosen」 while every agent here is on', async () => {
     await harness.render(createNode(AppPlacesEditor, { places, enabled: new Set([HERE_ALL]), onChange: () => {} }))
     expect(harness.container.textContent ?? '').not.toMatch(NOBODY)
@@ -44,13 +60,13 @@ describe('the places editor with every agent here given', () => {
 describe('the places of another machine are named as that machine\'s', () => {
   it('the folded line and the open editor say its name — and, as a control, 「本机」 / 「这台电脑」 for this one', async () => {
     await harness.render(createNode(AppPlacesSummary, { places, machineName: 'Mac 1' }))
-    expect(harness.container.textContent).toContain('「Mac 1」上所有 agent')
+    expect(harness.container.textContent).toContain('「Mac 1」上所有智能体')
     expect(harness.container.textContent).not.toContain('本机')
     await harness.render(createNode(AppPlacesEditor, { places, machineName: 'Mac 1', enabled: new Set([HERE_ALL]), onChange: () => {} }))
     expect(harness.container.textContent).toContain('Mac 1')
     expect(harness.container.textContent).not.toContain('这台电脑')
 
     await harness.render(createNode(AppPlacesSummary, { places }))
-    expect(harness.container.textContent).toContain('本机所有 agent')
+    expect(harness.container.textContent).toContain('本机所有智能体')
   })
 })

@@ -1,10 +1,12 @@
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as engineTree from '@gugu/session-core/acp/node'
+import { pluginRegistry } from '@gugu/session-plugins/agents'
+import { SessionRuntimeCompatibilityError } from '@gugu/session-core/agents/plugins'
 import { awaitFact, awaitPending } from '../../../support/awaitFact'
 // 包一层,不替换:spawn 仍是真的(见下面 fakeAgent 的说明),只是让「慢但一直在推进」那条拿得到子进程的输出流。
 vi.mock('node:child_process', async (importOriginal) => {
@@ -16,6 +18,7 @@ const {
   __drainProbesForTest,
   __resetHarnessModelCatalogCache,
   __setInactivityLimitForTest,
+  clearCodexSubscriptionModelCatalog,
   getHarnessModelCatalog,
   lookupHarnessModelCatalog,
   probeHarnessModelCatalog,
@@ -81,13 +84,109 @@ async function useAgent(body: string): Promise<void> {
   const entry = await fakeAgent(body)
   setAcpSpawnResolver(async () => ({ command: process.execPath, args: [entry], env: {} }))
 }
+const readEngineTreeOps = engineTree.defaultEngineTreeOps
 beforeEach(() => {
   setAcpSpawnResolver(async () => null)
   setProbePlatformEnvResolver(async () => ({ env: {} }))
+  // The fake agents have no escaped descendants. Keep the real signal and
+  // process close, and give the cleanup code a fixture instead of a machine-wide ps.
+  vi.spyOn(engineTree, 'defaultEngineTreeOps').mockImplementation(() => ({
+    ...readEngineTreeOps(),
+    snapshotSync: () => [],
+  }))
 })
+afterEach(() => vi.mocked(engineTree.defaultEngineTreeOps).mockRestore())
 describe('ACP 模型目录探测', () => {
-  it('清理失败进入 unavailable，不发布 ready 或误报 harness 未安装', async () => {
+  it('keeps a provider\'s model and thinking pickers separate when legacy model ids encode both', async () => {
+    const entry = await fakeAgent(`
+function handle(msg) {
+  if (msg.method === 'initialize') return reply(msg.id, { protocolVersion: 1 });
+  if (msg.method === 'session/new') return reply(msg.id, {
+    sessionId: 'native-cli',
+    configOptions: [{ id: 'model', category: 'model', type: 'select', currentValue: 'claude-sonnet-5-5', options: [{ value: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' }] }],
+    models: { availableModels: [{ modelId: 'claude-sonnet-5-5-high', name: 'Claude Sonnet 5.5 (High)' }] },
+  });
+}
+`);
+    setAcpSpawnResolver(async () => ({ command: process.execPath, args: [entry], env: {}, modelSource: 'config-options' as const }));
+    const state = await probeHarnessModelCatalog('antigravity', 'acp');
+    expect(state).toMatchObject({ kind: 'ready', models: [{ id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' }] });
+  });
+  // gugu-dev#1644: before an agent has a session, its harness's commands are what the probe heard: the `session/new`
+  // answer's own list, or the latest `available_commands_update` (a full list each time) when one arrived.
+  it('keeps the commands the harness advertised to the probe, hint included', async () => {
+    await useAgent(`
+function handle(msg) {
+  if (msg.method === 'initialize') return reply(msg.id, { protocolVersion: 1 });
+  if (msg.method === 'session/new') return reply(msg.id, { sessionId: 'probe', availableCommands: [
+    { name: 'goal', description: 'Set a goal', input: { type: 'text', hint: '[--tokens N] <goal>' } }, { name: 'compact', description: 'Compact' }],
+    configOptions: [{ id: 'model', category: 'model', type: 'select', currentValue: 'a', options: [{ value: 'a', name: 'a' }] }] });
+}
+`)
+    expect(await probeHarnessModelCatalog('codex', 'acp')).toMatchObject({ kind: 'ready', commands: [
+      { name: 'goal', description: 'Set a goal', input: { hint: '[--tokens N] <goal>' } }, { name: 'compact', description: 'Compact' }] })
+
+    await useAgent(`
+function handle(msg) {
+  if (msg.method === 'initialize') return reply(msg.id, { protocolVersion: 1 });
+  if (msg.method === 'session/new') {
+    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'probe', update: {
+      sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'goal', description: 'Set a goal' }, { name: 'review', description: 'Review' }] } } }) + '\\n');
+    return reply(msg.id, { sessionId: 'probe', configOptions: [] });
+  }
+}
+`)
+    const heard = await probeHarnessModelCatalog('claude', 'acp')
+    expect(heard).toMatchObject({ kind: 'ready', commands: [{ name: 'goal', description: 'Set a goal' }, { name: 'review', description: 'Review' }] })
+
     await useAgent(SESSION_WITH_MODELS)
+    expect('commands' in await probeHarnessModelCatalog('claude', 'acp')).toBe(false)
+  })
+  it('binds native Fast to the selected model and drops the fact for an unsupported target', async () => {
+    await useAgent(`
+const options = model => [
+  { id: 'model', category: 'model', type: 'select', currentValue: model, options: ['a', 'b'].map(value => ({ value, name: value })) },
+  ...(model === 'a' ? [{ id: 'fast', category: 'model_config', type: 'select', currentValue: 'off', options: ['off', 'on'].map(value => ({ value, name: value })) }] : []),
+];
+function handle(msg) {
+  if (msg.method === 'initialize') return reply(msg.id, { protocolVersion: 1 });
+  if (msg.method === 'session/new') return reply(msg.id, { sessionId: 'probe', configOptions: options('a') });
+  if (msg.method === 'session/set_config_option') return reply(msg.id, { configOptions: options(msg.params.value) });
+}
+`)
+    expect(await probeHarnessModelCatalog('codex', 'acp', 'a')).toMatchObject({
+      kind: 'ready', selected: 'a', fastMode: { configId: 'fast', selected: 'off', available: [{ id: 'off', name: 'off' }, { id: 'on', name: 'on' }] },
+    })
+    const unsupported = await probeHarnessModelCatalog('codex', 'acp', 'b')
+    expect(unsupported).toMatchObject({ kind: 'ready', selected: 'b' })
+    expect('fastMode' in unsupported).toBe(false)
+  })
+  it.each(['target-low', 'target-none', 'ignored'])('reads the requested native model axis, refusing an unconfirmed switch (%s)', async (target) => {
+    await useAgent(`
+const options = (model, levels) => [
+  { configId: 'native-model', category: 'model', type: 'select', currentValue: model, options: ['default', 'target-low', 'target-none', 'ignored'].map(value => ({ value, name: value })) },
+  ...(levels.length ? [{ id: 'depth', category: 'thought_level', type: 'select', currentValue: levels[0], options: levels.map(value => ({ value, name: value })) }] : []),
+];
+function handle(msg) {
+  if (msg.method === 'initialize') return reply(msg.id, { protocolVersion: 1 });
+  if (msg.method === 'session/new') return reply(msg.id, { sessionId: 'probe', configOptions: options('default', ['high']) });
+  if (msg.method === 'session/set_config_option') {
+    if (msg.params.sessionId !== 'probe' || msg.params.configId !== 'native-model') return fail(msg.id, { code: -32602, message: 'wrong session or native axis' });
+    const model = msg.params.value;
+    return reply(msg.id, { configOptions: model === 'ignored' ? options('default', ['high']) : options(model, model === 'target-low' ? ['low'] : []) });
+  }
+}
+`)
+    const state = await probeHarnessModelCatalog('codex', 'acp', target)
+    if (target === 'ignored') {
+      expect(state).toMatchObject({ kind: 'unavailable', reason: expect.stringContaining('did not confirm') })
+    } else {
+      expect(state).toMatchObject({ kind: 'ready', selected: target, efforts: target === 'target-low' ? [{ id: 'low', name: 'low' }] : [] })
+    }
+  })
+  it('收树失败不改读数：仍发布读到的目录，不误报 harness 未安装', async () => {
+    await useAgent(SESSION_WITH_MODELS)
+    vi.mocked(engineTree.defaultEngineTreeOps).mockImplementationOnce(readEngineTreeOps)
     const stop = engineTree.signalEngineTree
     const spy = vi.spyOn(engineTree, 'signalEngineTree').mockImplementationOnce((...args) => {
       stop(...args)
@@ -95,7 +194,7 @@ describe('ACP 模型目录探测', () => {
     })
     try {
       const state = await probeHarnessModelCatalog('opencode', 'acp')
-      expect(state).toEqual({ kind: 'unavailable', reason: 'ACP model probe cleanup failed: cleanup command missing' })
+      expect(state).toMatchObject({ kind: 'ready' })
     } finally {
       spy.mockRestore()
     }
@@ -144,6 +243,23 @@ function handle(msg) {
     expect(seen[0]).toMatchObject({ mcpServers: [], _meta: meta })
     expect(seen[1]).not.toHaveProperty('_meta')
   })
+  it('waits for the config_option_update of a harness that publishes its models after session/new', async () => {
+    const entry = await fakeAgent(`
+function handle(msg) {
+  if (msg.method === 'initialize') return reply(msg.id, { protocolVersion: 1 });
+  if (msg.method === 'session/new') {
+    reply(msg.id, { sessionId: 'late', configOptions: [{ id: 'mode', category: 'mode', type: 'select', currentValue: 'a', options: [{ value: 'a', name: 'A' }] }] });
+    const update = (configOptions) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'late', update: { sessionUpdate: 'config_option_update', configOptions } } }) + '\\n');
+    update([{ id: 'mode', category: 'mode', type: 'select', currentValue: 'a', options: [{ value: 'a', name: 'A' }] }]);
+    setTimeout(() => update([{ id: 'model', category: 'model', type: 'select', currentValue: 'm1', options: [{ value: 'm1', name: 'M1' }, { value: 'm2', name: 'M2' }] }]), 50);
+  }
+}
+`)
+    setAcpSpawnResolver(async () => ({ command: process.execPath, args: [entry], env: {}, modelsInConfigUpdate: true }))
+    const state = await probeHarnessModelCatalog('kiro', 'acp')
+    expect(state).toMatchObject({ kind: 'ready', selected: 'm1' })
+    if (state.kind === 'ready') expect(state.models.map((model) => model.id)).toEqual(['m1', 'm2'])
+  })
   it('从 session/new 的 configOptions[category=model] 读出清单与当前选中', async () => {
     await useAgent(SESSION_WITH_MODELS)
     const state = await probeHarnessModelCatalog('claude', 'acp')
@@ -178,6 +294,38 @@ function handle(msg) {
     expect(state.models.map((model) => model.id)).toEqual(['openai-api:gpt-5.6', 'anthropic:claude-sonnet-5'])
     expect(state.models[0]).toEqual({ id: 'openai-api:gpt-5.6', name: 'GPT 5.6', description: 'OpenAI' })
     expect(state.selected).toBe('openai-api:gpt-5.6')
+  })
+  it.each(['dsh', 'kimi', 'qwen', 'zcode'].flatMap((providerId) =>
+    ['flat', 'grouped'].map((format) => ({ providerId, format }))
+  ))('reads $format SDK options for $providerId without rewriting values', async ({ providerId, format }) => {
+    const selected = JSON.stringify([providerId, 'first'])
+    const other = JSON.stringify([providerId, 'second'])
+    const choices = [
+      { value: selected, name: 'First', description: 'Provider-owned value' },
+      { value: other, name: 'Second' },
+    ]
+    const options = format === 'flat' ? choices : [{ group: 'own', name: 'Own provider', options: choices }]
+    await useAgent(`
+function handle(msg) {
+  if (msg.method === 'initialize') return reply(msg.id, { protocolVersion: 1, agentCapabilities: {} });
+  if (msg.method === 'session/new') return reply(msg.id, {
+    sessionId: 'grouped-select',
+    configOptions: [{ id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: ${JSON.stringify(selected)},
+      options: ${JSON.stringify(options)}
+    }]
+  });
+}
+`)
+    expect(await probeHarnessModelCatalog(providerId, 'acp')).toEqual({
+      kind: 'ready', autoReview: false, reviewerAvailable: false,
+      models: [
+        { id: selected, name: 'First', description: 'Provider-owned value' },
+        { id: other, name: 'Second' },
+      ],
+      selected,
+      efforts: [],
+      selectedEffort: null,
+    })
   })
   it('两种 ACP 清单同时存在时按 id 去重而不吞另一来源', async () => {
     await useAgent(`
@@ -244,25 +392,63 @@ function handle(msg) {
       },
     ])
   })
-  it('只对 Claude 解释 auth-status=none，其他 harness 保留模型目录', async () => {
-    await useAgent(`
+  describe('catalogNeedsSignIn: a list printed while signed out is not a runnable list', () => {
+    // Signed out, the agent still opens the session and lists its own models (Claude's adapter does).
+    const LISTS_SIGNED_OUT = `
 function handle(msg) {
-  if (msg.method === 'initialize') {
-    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: '_auth/status_update', params: { authStatus: { kind: 'none' } } }) + '\\n');
-    return reply(msg.id, { protocolVersion: 1 });
-  }
+  if (msg.method === 'initialize') return reply(msg.id, { protocolVersion: 1, authMethods: [{ id: 'claude-login', name: 'Log in' }] });
   if (msg.method === 'initialized') return;
   if (msg.method === 'session/new') return reply(msg.id, { sessionId: 's', configOptions: [
-    { id: 'model', category: 'model', type: 'select', currentValue: 'native-codex', options: [{ value: 'native-codex', name: 'Native Codex' }] },
+    { id: 'model', category: 'model', type: 'select', currentValue: 'own', options: [{ value: 'own', name: 'Own model' }] },
+    { id: 'effort', category: 'thought_level', type: 'select', currentValue: 'high', options: [{ value: 'high', name: 'High' }] },
   ] });
 }
-`)
-    const claudeState = await probeHarnessModelCatalog('claude', 'acp')
-    expect(claudeState.kind).toBe('auth-required')
-    const state = await probeHarnessModelCatalog('codex', 'acp')
-    expect(state.kind).toBe('ready')
-    if (state.kind !== 'ready') return
-    expect(state.models.map((model) => model.id)).toEqual(['native-codex'])
+`
+    async function useHarness(readSignIn: () => Promise<{ kind: 'authenticated' | 'unauthenticated' | 'unknown'; reason?: 'expired' }>): Promise<void> {
+      const entry = await fakeAgent(LISTS_SIGNED_OUT)
+      setAcpSpawnResolver(async () => ({ command: process.execPath, args: [entry], env: {}, readSignIn }))
+    }
+
+    it('signed out ⇒ auth-required with the advertised login and the efforts it read', async () => {
+      const reader = vi.fn(async () => ({ kind: 'unauthenticated' as const }))
+      await useHarness(reader)
+      const state = await probeHarnessModelCatalog('claude', 'acp')
+      expect(state).toMatchObject({
+        kind: 'auth-required',
+        authMethods: [{ id: 'claude-login', name: 'Log in' }],
+        efforts: [{ id: 'high', name: 'High' }],
+        selectedEffort: 'high',
+      })
+      // Asked once: the placeholder second pass runs on credentials that are not this account.
+      expect(reader).toHaveBeenCalledTimes(1)
+    })
+
+    it('signed out with the levels already read ⇒ no second cold start (gugu-dev#1859)', async () => {
+      let spawns = 0
+      const entry = await fakeAgent(LISTS_SIGNED_OUT)
+      setAcpSpawnResolver(async () => { spawns += 1; return { command: process.execPath, args: [entry], env: {}, readSignIn: async () => ({ kind: 'unauthenticated' as const }) } })
+      const state = await probeHarnessModelCatalog('claude', 'acp')
+      expect(state).toMatchObject({ kind: 'auth-required', efforts: [{ id: 'high', name: 'High' }] })
+      expect(spawns).toBe(1)
+    })
+
+    it.each([
+      ['unknown', { kind: 'unknown' as const }],
+      ['authenticated', { kind: 'authenticated' as const }],
+      ['marked expired (the renderer overlay owns it)', { kind: 'unauthenticated' as const, reason: 'expired' as const }],
+    ])('%s ⇒ the list stays', async (_, reading) => {
+      await useHarness(async () => reading)
+      const state = await probeHarnessModelCatalog('claude', 'acp')
+      expect(state.kind).toBe('ready')
+      if (state.kind !== 'ready') return
+      expect(state.models.map((model) => model.id)).toEqual(['own'])
+    })
+
+    it('Claude declares it; every harness that declares it has a sign-in reading', () => {
+      const declaring = pluginRegistry.getAll().filter((plugin) => plugin.behavior.acp?.catalogNeedsSignIn)
+      expect(declaring.map((plugin) => plugin.metadata.id)).toEqual(['claude'])
+      for (const plugin of declaring) expect(typeof plugin.behavior.auth?.checkStatus).toBe('function')
+    })
   })
   /**
    * 「有没有登录方式」这个读数,一半是咕咕自己发出去的。
@@ -458,9 +644,14 @@ function handle(msg) {
     if (state.kind !== 'auth-required') return
     expect(state.authMethods).toEqual([])
   })
-  it('起不来 → not-installed（而不是笼统的失败）', async () => {
-    setAcpSpawnResolver(async () => ({ command: '/nonexistent/agent-binary', args: [], env: {} }))
-    expect((await probeHarnessModelCatalog('ghost', 'acp')).kind).toBe('not-installed')
+  it.each(['binary', 'cwd'])('a missing %s at spawn does not prove the harness is absent', async missing => {
+    setAcpSpawnResolver(async (_plugin, _leg, cwd) => {
+      if (missing === 'cwd') await rm(cwd, { recursive: true })
+      return { command: missing === 'cwd' ? process.execPath : join(cwd, 'missing'), args: ['--version'], env: {} }
+    })
+    const state = await probeHarnessModelCatalog(missing === 'cwd' ? 'codex' : 'ghost', 'acp')
+    expect(state).toMatchObject({ kind: 'unavailable', reasonCode: 'spawn', reason: expect.stringContaining('ENOENT') })
+    expect(state).not.toHaveProperty('startupReason', 'missing')
   })
   it('没有这个插件 → not-installed', async () => {
     setAcpSpawnResolver(async () => 'not-found')
@@ -469,6 +660,15 @@ function handle(msg) {
   it('插件在、但压根不说 ACP → unsupported（❌ 不是 not-installed）', async () => {
     setAcpSpawnResolver(async () => null)
     expect((await probeHarnessModelCatalog('amp', 'acp')).kind).toBe('unsupported')
+  })
+  it('preserves the native Codex reason code across the catalog RPC response', async () => {
+    await useAgent(`
+function handle(msg) {
+  if (msg.method === 'initialize') return reply(msg.id, { protocolVersion: 1 });
+  if (msg.method === 'session/new') return fail(msg.id, { code: -32603, message: 'native exited', data: { codexStartupKind: 'exited' } });
+}
+`)
+    expect(await probeHarnessModelCatalog('codex', 'acp')).toMatchObject({ kind: 'unavailable', startupReason: 'exited' })
   })
   it('非认证类的 RPC 失败 → unavailable，带原因', async () => {
     await useAgent(`
@@ -482,6 +682,31 @@ function handle(msg) {
     expect(state.kind).toBe('unavailable')
     if (state.kind !== 'unavailable') return
     expect(state.reason).toContain('internal boom')
+    expect(state.reasonCode).toBe('protocol')
+  })
+  it('exits before answering → unavailable with the exited category', async () => {
+    await useAgent(`function handle() {}\nprocess.exit(3);`)
+    expect(await probeHarnessModelCatalog('quitter', 'acp')).toMatchObject({ kind: 'unavailable', reasonCode: 'exited' })
+  })
+  it('a failed version check before spawning → unavailable with the runtime-version category', async () => {
+    setAcpSpawnResolver(async () => {
+      throw new SessionRuntimeCompatibilityError({
+        code: 'runtime-version-probe-failed', providerId: 'opencode', surface: 'acp', installedVersion: null, supportedFloor: '1.18.0',
+      })
+    })
+    const state = await probeHarnessModelCatalog('opencode', 'acp')
+    expect(state).toMatchObject({ kind: 'unavailable', reasonCode: 'runtime-version' })
+    if (state.kind === 'unavailable') expect(state.reason).toContain('1.18.0 or newer; found unknown')
+  })
+  it('a version read below the floor → runtime-outdated with both versions', async () => {
+    setAcpSpawnResolver(async () => {
+      throw new SessionRuntimeCompatibilityError({
+        code: 'runtime-version-unsupported', providerId: 'kilocode', surface: 'acp', installedVersion: '7.5.6', supportedFloor: '7.8.27',
+      })
+    })
+    expect(await probeHarnessModelCatalog('kilocode', 'acp')).toMatchObject({
+      kind: 'unavailable', reasonCode: 'runtime-outdated', upgrade: { installedVersion: '7.5.6', supportedFloor: '7.8.27' },
+    })
   })
   it('Python SDK 的 -32603 把原因放在 data.details → unavailable 的原因是那句话,不是 Internal error', async () => {
     // hermes 0.21.5 没配 provider 时 session/new 的逐字形状(2026-09-28 mac1)。
@@ -629,14 +854,90 @@ describe('模型目录缓存', () => {
       env: {},
     }))
     const state = await getHarnessModelCatalog('claude', { leg: 'acp',  harnessVersion: '1' })
-    expect(state.kind).toBe('not-installed')
+    expect(state).toMatchObject({ kind: 'unavailable', reasonCode: 'spawn' })
     expect(Object.keys(disk.raw)).toEqual([])
+  })
+  it('a removed or expired Codex account loses its saved directory, and a probe already running cannot restore it', async () => {
+    const disk = memoryStore()
+    setCatalogStore(disk)
+    const release = join(await mkdtemp(join(tmpdir(), 'gugu-catalog-release-')), 'release')
+    // Answers `session/new` only while the release file exists, so a probe can be held open.
+    const entry = await fakeAgent(`
+import { existsSync } from 'node:fs';
+function handle(msg) {
+  if (msg.method === 'initialize') return reply(msg.id, { protocolVersion: 1, agentCapabilities: {} });
+  if (msg.method !== 'session/new') return;
+  const answer = () => existsSync(${JSON.stringify(release)}) ? reply(msg.id, { sessionId: 's', configOptions: [
+    { id: 'model', category: 'model', type: 'select', currentValue: 'luna', options: [{ value: 'luna', name: 'Luna' }] },
+  ] }) : setTimeout(answer, 10);
+  answer();
+}
+`)
+    setAcpSpawnResolver(async () => {
+      probes += 1
+      return { command: process.execPath, args: [entry], env: {} }
+    })
+    const personal = { leg: 'acp', harnessVersion: '1', connectionId: 'personal' } as const
+    const work = { ...personal, connectionId: 'work' }
+    await writeFile(release, 'open')
+    expect((await getHarnessModelCatalog('codex', personal)).kind).toBe('ready')
+    expect((await getHarnessModelCatalog('codex', work)).kind).toBe('ready')
+    const saved = Object.keys(disk.raw)
+    expect(saved).toHaveLength(2)
+
+    await clearCodexSubscriptionModelCatalog('personal')
+    expect(Object.keys(disk.raw)).toEqual(saved.filter((key) => !key.endsWith(':personal')))
+    expect(await lookupHarnessModelCatalog('codex', personal)).toMatchObject({ state: { kind: 'unknown' }, refreshing: true })
+    await __drainProbesForTest()
+
+    // Signed out while a reading of that account is still running: its answer is dropped, not saved.
+    await rm(release)
+    const before = probes
+    const running = getHarnessModelCatalog('codex', { ...personal, force: true })
+    await awaitFact('the account directory probe is running', async () => (probes > before ? true : undefined))
+    await clearCodexSubscriptionModelCatalog('personal')
+    await writeFile(release, 'open')
+    expect(await running).toEqual({ kind: 'unknown' })
+    expect(Object.keys(disk.raw).some((key) => key.endsWith(':personal'))).toBe(false)
+    expect(Object.keys(disk.raw).some((key) => key.endsWith(':work'))).toBe(true)
   })
   it('force 立刻重探 —— 用户刚装完/刚登录完不该等 TTL', async () => {
     await agentThatCounts()
     await getHarnessModelCatalog('claude', { leg: 'acp',  harnessVersion: '1' })
     await getHarnessModelCatalog('claude', { leg: 'acp',  harnessVersion: '1', force: true })
     expect(probes).toBe(2)
+  })
+  it('an hour-old directory is refreshed on demand, once across simultaneous readers', async () => {
+    const before = await fakeAgent(SESSION_WITH_MODELS)
+    const after = await fakeAgent(SESSION_WITH_MODELS.replace("{ value: 'haiku', name: 'Haiku' }", "{ value: 'new-model', name: 'New Model' }"))
+    let entry = before
+    setAcpSpawnResolver(async () => {
+      probes++
+      return { command: process.execPath, args: [entry], env: {} }
+    })
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const startedAt = Date.now()
+      const options = { leg: 'acp', harnessVersion: 'unchanged' } as const
+      const old = await getHarnessModelCatalog('codex', options)
+      entry = after
+      vi.setSystemTime(startedAt + 60 * 60_000 - 1)
+      expect(await lookupHarnessModelCatalog('codex', options)).toEqual({ state: old, refreshing: false })
+      expect(probes).toBe(1)
+
+      vi.setSystemTime(startedAt + 60 * 60_000)
+      expect(probes).toBe(1)
+      const [quickMenu, phoneMenu] = await Promise.all([
+        lookupHarnessModelCatalog('codex', options), getHarnessModelCatalog('codex', options),
+      ])
+      expect(quickMenu).toEqual({ state: old, refreshing: true })
+      expect(phoneMenu).toMatchObject({ kind: 'ready', models: expect.arrayContaining([{ id: 'new-model', name: 'New Model' }]) })
+      expect(await lookupHarnessModelCatalog('codex', options)).toEqual({ state: phoneMenu, refreshing: false })
+      expect(probes).toBe(2)
+    } finally {
+      await __drainProbesForTest()
+      vi.useRealTimers()
+    }
   })
   it('失败态很快就重探，成功态照旧吃缓存', async () => {
     vi.useFakeTimers()
@@ -727,7 +1028,7 @@ function handle(msg) {
   if (msg.method === 'initialized') return;
   if (msg.method === 'session/new') {
     if (!marked) return fail(msg.id, { code: -32000, message: 'Authentication required' });
-    return reply(msg.id, { sessionId: 's', configOptions: [
+    return reply(msg.id, { sessionId: 's', availableCommands: [{ name: 'goal', description: 'Set a goal' }], configOptions: [
       { id: 'effort', category: 'thought_level', type: 'select', currentValue: 'high', options: [
         { value: 'low', name: 'Low' },
         { value: 'high', name: 'High' },
@@ -760,6 +1061,25 @@ function handle(msg) {
     await expect(probeHarnessModelCatalog('qoder', 'acp')).rejects.toThrow(/qoder placeholder credentials unavailable/)
     expect(spawns).toBe(1)
   })
+  it('preserves Antigravity sign-in methods when its declared platform route is unsupported', async () => {
+    const { buildProbePlatformCredentials } = await import('../../../../apps/desktop/electron/harness-catalog-probe-env')
+    await useForkingAgent()
+    let scratch = ''
+    setProbePlatformEnvResolver(async (id, dir) => {
+      scratch = dir
+      return buildProbePlatformCredentials(id, dir)
+    })
+    await expect(probeHarnessModelCatalog('antigravity', 'acp')).resolves.toEqual({
+      kind: 'auth-required', authMethods: [{ id: 'moonshot', name: 'Sign in to Moonshot', kind: 'agent' }], efforts: [], selectedEffort: null,
+    })
+    expect(spawns).toBe(1)
+    expect(scratch).not.toBe('')
+    expect(existsSync(scratch)).toBe(false)
+  })
+  it('still rejects an unknown engine rather than treating a missing contract as unsupported', async () => {
+    const { buildProbePlatformCredentials } = await import('../../../../apps/desktop/electron/harness-catalog-probe-env')
+    await expect(buildProbePlatformCredentials('unknown-catalog-engine', '/unused')).rejects.toThrow('no Chat UI injection contract')
+  })
   /**
    * 文档载体那几家要把 settings 文档写进这一趟的临时目录 —— 探完必须整目录删掉,❌ 留在磁盘上。
    */
@@ -787,6 +1107,13 @@ function handle(msg) {
     if (state.kind !== 'auth-required') return
     expect(state.efforts.map((e) => e.id)).toEqual(['low', 'high'])
     expect(state.selectedEffort).toBe('high')
+  })
+  // gugu-dev#1644: commands are the engine's own as its levels are, and a person on Gugu's models never signs in here.
+  it('第二趟读到的命令表也挂回 auth-required', async () => {
+    await useForkingAgent()
+    setProbePlatformEnvResolver(async () => ({ env: { GUGU_PROBE_MARK: 'yes' } }))
+    const state = await probeHarnessModelCatalog('qwen', 'acp')
+    expect(state).toMatchObject({ kind: 'auth-required', commands: [{ name: 'goal', description: 'Set a goal' }] })
   })
   /**
    * 第二趟读到的模型清单是**仪器造出来的**(占位凭据把模型钉成一个不存在的 id),不是读数。
@@ -887,7 +1214,10 @@ describe('终止条件:停摆判据取代握手总预算', () => {
       }
       queueMicrotask(() => {
         child.stdout?.on('data', tick)
-        child.stderr?.on('data', tick)
+        child.stderr?.on('data', () => {
+          tick()
+          child.stdin!.write('{"method":"fixture/pulse-read"}\n')
+        })
       })
       return child
     }) as typeof spawn)
@@ -895,18 +1225,20 @@ describe('终止条件:停摆判据取代握手总预算', () => {
     try {
       __setInactivityLimitForTest(500)
       await useAgent(`
-const beat = setInterval(() => process.stderr.write('.'), 25);
+const beat = () => process.stderr.write('.');
+let onPulseRead;
+const activeReply = (reply) => {
+  onPulseRead = [beat, reply];
+  beat();
+};
 function handle(msg) {
-  if (msg.method === 'initialize') return setTimeout(() => reply(msg.id, { protocolVersion: 1 }), 800);
-  if (msg.method === 'initialized') return;
-  if (msg.method === 'session/new') return setTimeout(() => {
-    clearInterval(beat);
-    reply(msg.id, { sessionId: 's', configOptions: [
+  if (msg.method === 'fixture/pulse-read') return onPulseRead.shift()();
+  if (msg.method === 'initialize') return activeReply(() => reply(msg.id, { protocolVersion: 1 }));
+  if (msg.method === 'session/new') return activeReply(() => reply(msg.id, { sessionId: 's', configOptions: [
       { id: 'model', category: 'model', type: 'select', currentValue: 'slow-but-alive', options: [
         { value: 'slow-but-alive', name: 'Slow but alive' },
       ] },
-    ] });
-  }, 800);
+  ] }));
 }
 `)
       const state = await probeHarnessModelCatalog('slowpoke', 'acp')
@@ -922,14 +1254,50 @@ function handle(msg) {
    * 不设上限就会永远占着 `inFlight`,那家 harness 的目录卡在 `unknown` 直到重启 = 静默失败。
    * 这是停摆守卫存在的**唯一**理由,所以必须有一条断言钉着它真的会咬。
    */
+  it('Codex history preparation is owned by its native initialize budget, not the outer inactivity guard', async () => {
+    const actual = await vi.importActual<typeof import('node:child_process')>('node:child_process')
+    vi.mocked(spawn).mockImplementationOnce(((...args: Parameters<typeof actual.spawn>) => {
+      const child = actual.spawn(...args)
+      queueMicrotask(() => child.stdout?.on('data', () => vi.advanceTimersByTime(1_000)))
+      return child
+    }) as typeof spawn)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      __setInactivityLimitForTest(200)
+      await useAgent(`
+function handle(msg) {
+  if (msg.method === 'initialize') return reply(msg.id, { protocolVersion: 1 });
+  if (msg.method === 'session/new') return reply(msg.id, { sessionId: 's', configOptions: [
+    { id: 'model', category: 'model', type: 'select', currentValue: 'prepared', options: [{ value: 'prepared', name: 'Prepared' }] }
+  ] });
+}
+`)
+      const state = await probeHarnessModelCatalog('codex', 'acp')
+      expect(state.kind).toBe('ready')
+    } finally { vi.useRealTimers() }
+  })
+
   it('起来了但彻底不出声 → 被停摆守卫收掉,报出原因', async () => {
-    __setInactivityLimitForTest(200)
+    const actual = await vi.importActual<typeof import('node:child_process')>('node:child_process')
+    const spawned = Promise.withResolvers<void>()
+    vi.mocked(spawn).mockImplementationOnce(((...args: Parameters<typeof actual.spawn>) => {
+      const child = actual.spawn(...args)
+      child.once('spawn', spawned.resolve)
+      return child
+    }) as typeof spawn)
     await useAgent(`
 function handle(msg) {}
 setInterval(() => {}, 1000);
 `)
-    const state = await probeHarnessModelCatalog('mute', 'acp')
-    expect(state.kind).toBe('unavailable')
+    __setInactivityLimitForTest(200)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const pending = probeHarnessModelCatalog('mute', 'acp')
+    try {
+      await spawned.promise
+      await vi.advanceTimersByTimeAsync(200)
+    } finally { vi.useRealTimers() }
+    const state = await pending
+    expect(state).toMatchObject({ kind: 'unavailable', reasonCode: 'stalled' })
     if (state.kind !== 'unavailable') return
     expect(state.reason).toContain('停摆')
   })
@@ -994,7 +1362,7 @@ setInterval(() => {}, 1000);
    * 这里那趟永远答不完(靠停摆守卫兜底),所以「立刻返回」是唯一能过的行为。
    */
   it('缓存全空 → 立刻回 unknown + refreshing,❌ 不等那趟探测', async () => {
-    __setInactivityLimitForTest(3_000)
+    __setInactivityLimitForTest(100)
     // 探测停在 spawn 解析这一步,由用例放行。lookup 若等那趟探测,就等不到这道门打开 ——
     // 「不等」由「门还关着它就答了」这个事实证明,❌ 拿墙钟量它答得多快(慢机器上照样会慢过任何阈值)。
     let openGate!: () => void
@@ -1179,5 +1547,129 @@ function handle(msg) {
     await getHarnessModelCatalog('claude', { leg: 'acp', harnessVersion: '1' })
     await getHarnessModelCatalog('claude', { leg: 'tui', harnessVersion: '1' })
     expect(probes).toEqual([['claude', 'acp']])
+  })
+})
+
+describe('#2507 报了才认(Antigravity 的网关):探针与会话同一条', () => {
+  async function useGatewayAgent(seenFile: string): Promise<void> {
+    const entry = await fakeAgent(`
+import { appendFileSync } from 'node:fs';
+const gate = process.env.GATE === '1';
+let authed = false;
+function handle(msg) {
+  appendFileSync(${JSON.stringify(seenFile)}, JSON.stringify({ method: msg.method, params: msg.params }) + '\\n');
+  if (msg.method === 'initialize') {
+    const asked = msg.params.clientCapabilities?.auth?._meta?.gateway === true;
+    return reply(msg.id, { protocolVersion: 1, authMethods: [{ id: 'oauth-personal', name: 'Google' }, ...(gate && asked ? [{ id: 'gateway', name: 'Gateway' }] : [])] });
+  }
+  if (msg.method === 'authenticate') { authed = msg.params.methodId === 'gateway'; return reply(msg.id, {}); }
+  if (msg.method === 'session/new') {
+    if (!authed) return fail(msg.id, { code: -32000, message: 'Authentication required' });
+    return reply(msg.id, { sessionId: 's', configOptions: [
+      { id: 'model', category: 'model', type: 'select', currentValue: 'conn-model', options: [{ value: 'conn-model', name: 'conn-model' }] },
+    ] });
+  }
+}
+`)
+    setAcpSpawnResolver(async () => ({
+      command: process.execPath,
+      args: [entry],
+      env: { GATE: process.env.TEST_GATE ?? '' },
+      authenticateWhenAdvertised: { methodId: 'gateway', clientAuthMeta: { gateway: true } },
+    }))
+  }
+  const methods = async (file: string) => (await readFile(file, 'utf8')).trim().split('\n').map((line) => JSON.parse(line) as { method: string; params: Record<string, unknown> })
+
+  it('advertised (process launched with the connection): authenticate before session/new, the connection model is read', async () => {
+    const seen = join(await mkdtemp(join(tmpdir(), 'gugu-probe-gw-')), 'seen.jsonl')
+    await useGatewayAgent(seen)
+    vi.stubEnv('TEST_GATE', '1')
+    try {
+      expect(await probeHarnessModelCatalog('antigravity', 'acp')).toMatchObject({ kind: 'ready', selected: 'conn-model' })
+    } finally {
+      vi.unstubAllEnvs()
+    }
+    const calls = await methods(seen)
+    expect(calls.map((call) => call.method)).toEqual(['initialize', 'initialized', 'authenticate', 'session/new'])
+    expect(calls[0]!.params.clientCapabilities).toMatchObject({ auth: { terminal: true, _meta: { gateway: true } } })
+    expect(calls[2]!.params).toEqual({ methodId: 'gateway' })
+  })
+
+  it('not advertised (Google account process): no authenticate, the usual sign-in reading', async () => {
+    const seen = join(await mkdtemp(join(tmpdir(), 'gugu-probe-gw-')), 'seen.jsonl')
+    await useGatewayAgent(seen)
+    const state = await probeHarnessModelCatalog('antigravity', 'acp')
+    expect(state.kind).toBe('auth-required')
+    expect((await methods(seen)).map((call) => call.method)).not.toContain('authenticate')
+  })
+})
+
+
+describe('Codex catalog preparation facts', () => {
+  beforeEach(() => {
+    __resetHarnessModelCatalogCache()
+    setCatalogStore(null)
+    setSpawnIdentityResolver(async () => null)
+  })
+  afterEach(async () => {
+    await __drainProbesForTest()
+    __resetHarnessModelCatalogCache()
+  })
+
+  it.each(['ready', 'exit'] as const)('shares native preparation without new probes and clears it on %s', async (outcome) => {
+    const dir = await mkdtemp(join(tmpdir(), 'gugu-catalog-progress-'))
+    const release = join(dir, 'release')
+    const progress = { phase: 'history', startedAt: 123_000, attempt: 2 }
+    // The progress frame crosses chunks; Unicode separators in a diagnostic are not JSONL boundaries.
+    const line = '[gugu-codex-preparing] ' + JSON.stringify(progress) + '\r\n'
+    const entry = await fakeAgent(`
+import { existsSync } from 'node:fs';
+function handle(msg) {
+  if (msg.method === 'initialize') {
+    process.stderr.write('unrelated \u2028 \u2029 diagnostic\\n');
+    process.stderr.write(${JSON.stringify(line.slice(0, 15))});
+    setImmediate(() => process.stderr.write(${JSON.stringify(line.slice(15))}));
+    const timer = setInterval(() => {
+      if (!existsSync(${JSON.stringify(release)})) return;
+      clearInterval(timer);
+      if (${JSON.stringify(outcome)} === 'exit') return process.exit(7);
+      process.stderr.write('[gugu-codex-preparing] null\\n');
+      reply(msg.id, { protocolVersion: 1 });
+    }, 10);
+  }
+  if (msg.method === 'session/new') reply(msg.id, {
+    sessionId: 'prepared', configOptions: [{
+      id: 'model', category: 'model', type: 'select', currentValue: 'native',
+      options: [{ value: 'native', name: 'Native' }]
+    }]
+  });
+}
+`)
+    let spawns = 0
+    setAcpSpawnResolver(async () => {
+      spawns++
+      return { command: process.execPath, args: [entry], env: {} }
+    })
+    const options = { leg: 'acp' as const, harnessVersion: 'progress-fixture' }
+    try {
+      await lookupHarnessModelCatalog('codex', options)
+      const pending = await awaitFact('native catalog preparation reaches the lookup', async () => {
+        const lookup = await lookupHarnessModelCatalog('codex', options)
+        return lookup.preparation ? lookup : undefined
+      })
+      expect(pending).toEqual({ state: { kind: 'unknown' }, refreshing: true, preparation: progress })
+      const [reader1, reader2] = await Promise.all([
+        lookupHarnessModelCatalog('codex', options), lookupHarnessModelCatalog('codex', options),
+      ])
+      expect(reader1.preparation).toEqual(progress)
+      expect(reader2.preparation).toEqual(progress)
+      expect(spawns).toBe(1)
+    } finally { await writeFile(release, 'release') }
+    await __drainProbesForTest()
+    const final = await lookupHarnessModelCatalog('codex', options)
+    expect(final.refreshing).toBe(false)
+    expect(final.preparation).toBeUndefined()
+    expect(final.state.kind).toBe(outcome === 'ready' ? 'ready' : 'unavailable')
+    expect(spawns).toBe(1)
   })
 })

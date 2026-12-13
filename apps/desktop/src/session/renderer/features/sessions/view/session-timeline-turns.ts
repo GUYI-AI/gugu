@@ -1,13 +1,16 @@
-import { readDeliveryEnvelope, type DeliveryReading } from '@gugu/core/local/agent/deliveryEnvelope';
-import { shownSender, type SelfIdentity, type TranscriptTurn } from '@gugu/session-chat-ui';
+import { activityPreviewLabel, activityPreviewSources } from '@gugu/session-chat-ui/activity-preview';
+import { messageReferenceId } from '@gugu/session-core/acp/client';
+import { isAppRoute, readDeliveryEnvelope, type DeliveryReadFacts } from '@gugu/core/local/agent/deliveryEnvelope';
+import { timelineRailAdmits, timelineRailMessages, timelineRailPreviewText, type TimelineRailOptions } from '@gugu/core/shared/timelineRail';
+import { shownSender } from '@gugu/session-chat-ui/headless';
+import type { SelfIdentity, TranscriptTurn } from '@gugu/session-chat-ui';
 import { parseConversationLink } from '@gugu/core/shared/ui/guguLink';
+import { isHumanToolResultPreview } from '@gugu/core/shared/humanToolResult';
+import { OUTLINE_PROMPT_CHARS, type SessionOutlineTurn } from '@shared/core/sessions/session-outline';
+import { freezeInDev } from '@/lib/freeze-in-dev';
 
-/**
- * Who a delivered turn came from. The rail paints these ticks differently from
- * the user's own turns and names the sender in the preview (#4874, owner
- * 2026-09-04:「别人发过来的消息…要看出来消息来自于谁」— identical ticks made
- * the two indistinguishable).
- */
+/** Sender shown on a delivered turn's tick and preview. */
+// #4874 Owner 2026-09-04 asked to show who sent a delivered turn. Identical rail ticks had hidden its source; distinguish it and name the sender.
 export type TimelineSender =
   | { kind: 'chat'; name: string }
   /** `chatId` 从来源链接里取(信封的 chat 是群号,给 agent 寻址用);名字由画的那一层按它去认。 */
@@ -15,12 +18,13 @@ export type TimelineSender =
   | { kind: 'session'; name: string }
   /** #6387 An installed extension, relaying what the person did in it. */
   | { kind: 'extension'; name: string }
-  /** Someone in a forum post this agent was assigned to. */
-  | { kind: 'forum'; name: string }
   /** 咕咕 itself (a `system` notice), or a legacy / batched envelope that names nobody. */
   | { kind: 'gugu' };
 
-/** One navigable input and the first reply before the next input. */
+/**
+ * One navigable input and the first reply before the next input. Never changed once made (frozen in development): the
+ * rail redraws a tick only for a new turn object, so new content must come as a new turn.
+ */
 export interface TimelineTurn {
   id: string;
   /** Additional inputs can share a provider turn with the first input. */
@@ -33,18 +37,47 @@ export interface TimelineTurn {
   reply: string;
   /** Absent for the user's own turns. */
   sender?: TimelineSender;
+  /** Set while the turn is not loaded: the message's durable reference, which a jump asks the transcript to reveal. */
+  reference?: string;
 }
 
-function senderOf(delivery: DeliveryReading, self: SelfIdentity | null): TimelineSender {
-  const facts = delivery.segments.length === 1 ? delivery.segments[0]!.facts : null;
+/** What the machine that keeps the conversation says about one turn this window has not loaded (`getOutline`). */
+export type TimelineOutlineTurn = SessionOutlineTurn;
+
+function senderOf(facts: DeliveryReadFacts, self: SelfIdentity | null): TimelineSender {
   // #5048 the signed-in user's own delivered turn is named from the local profile, like the card.
-  const name = facts ? shownSender(facts.from, facts.fromId, self) : null;
-  if (!facts || !name || facts.route === 'system' || facts.route === 'scheduled') return { kind: 'gugu' };
+  const name = shownSender(facts.from, facts.fromId, self);
+  if (!name) return { kind: 'gugu' };
   if (facts.route === 'session-direct') return { kind: 'session', name };
-  if (facts.route === 'extension') return { kind: 'extension', name };
-  if (facts.route === 'forum') return { kind: 'forum', name };
+  if (isAppRoute(facts.route)) return { kind: 'extension', name };
   if (facts.chatKind === 'group') return { kind: 'group', name, chatId: (facts.sourceLink && parseConversationLink(facts.sourceLink)?.chatId) || null };
   return { kind: 'chat', name };
+}
+
+function timelineEntry(turnId: string, itemId: string, index: number, first: boolean, prompt: string, sender?: TimelineSender): TimelineTurn {
+  const isFirst = first && index === 0;
+  return {
+    id: isFirst ? turnId : `${turnId}:${itemId}${index ? `:${index}` : ''}`,
+    ...(isFirst ? {} : { sourceTurnId: turnId }),
+    anchorItemId: itemId, itemIds: [itemId], prompt, reply: '',
+    ...(sender ? { sender } : {}),
+  };
+}
+
+function appendTimelineInputs(
+  turn: TranscriptTurn, item: { id: string; text: string }, firstInput: boolean,
+  self: SelfIdentity | null, options: TimelineRailOptions, turns: TimelineTurn[],
+): TimelineTurn | undefined {
+  const delivery = readDeliveryEnvelope(item.text);
+  if (turn.initiator !== 'user' && !delivery) return undefined;
+  const humans = timelineRailMessages(item.text, { ...options, selfUserId: self?.userId ?? options.selfUserId });
+  let current: TimelineTurn | undefined;
+  for (const [index, human] of humans.entries()) {
+    current = timelineEntry(turn.id, item.id, index, firstInput, human.text, human.sender ? senderOf(human.sender, self) : undefined);
+    turns.push(current);
+  }
+  // A reply to a mixed batch cannot be attributed to any one human.
+  return delivery && delivery.segments.length !== humans.length ? undefined : current;
 }
 
 /**
@@ -55,47 +88,69 @@ function senderOf(delivery: DeliveryReading, self: SelfIdentity | null): Timelin
  */
 export function timelineTurnsFromTranscript(
   transcript: readonly TranscriptTurn[],
-  self: SelfIdentity | null = null
+  self: SelfIdentity | null = null,
+  options: TimelineRailOptions = {},
+  activityContext?: Parameters<typeof activityPreviewLabel>[1],
 ): TimelineTurn[] {
   const turns: TimelineTurn[] = [];
   for (const turn of transcript) {
+    const activitySources = activityContext ? activityPreviewSources(turn) : null;
     let current: TimelineTurn | undefined;
     let first = true;
     for (const item of turn.items) {
       if (item.kind === 'message' && item.role === 'user') {
-        const delivery = readDeliveryEnvelope(item.text);
-        const prompt = (delivery?.body ?? item.text).trim();
-        // Agent-only synthetic user rows are not user inputs. An actual
-        // delivery remains navigable even when it arrives in an agent turn.
-        if (!prompt || (turn.initiator !== 'user' && !delivery)) continue;
-        current = {
-          id: first ? turn.id : `${turn.id}:${item.id}`,
-          ...(first ? {} : { sourceTurnId: turn.id }),
-          anchorItemId: item.id,
-          itemIds: [],
-          prompt,
-          reply: '',
-          ...(delivery ? { sender: senderOf(delivery, self) } : {}),
-        };
+        // Every input ends the preceding preview, including a hidden delivery.
+        current = appendTimelineInputs(turn, item, first, self, options, turns);
         first = false;
-        turns.push(current);
+        continue;
       }
       if (!current) continue;
       current.itemIds.push(item.id);
       if (!current.reply && item.kind === 'message' && item.role === 'assistant') {
-        current.reply = item.text.trim();
+        const folded = activitySources && activityPreviewLabel(activitySources.get(messageReferenceId(turn, item.id) ?? item.id), activityContext!) !== null;
+        if (!folded) current.reply = timelineRailPreviewText(item.text);
       }
     }
   }
-  return turns;
+  return freezeInDev(turns);
+}
+
+/**
+ * The same entries for turns that are not loaded, from their outline. The machine listed every input some reader
+ * could show; this reader's directory decides, as it does for loaded turns, and the ids are the ones the entries
+ * will have once their turns load.
+ */
+export function timelineTurnsFromOutline(
+  outline: readonly TimelineOutlineTurn[],
+  self: SelfIdentity | null = null,
+  options: TimelineRailOptions = {},
+): TimelineTurn[] {
+  const admit = { ...options, selfUserId: self?.userId ?? options.selfUserId };
+  const turns: TimelineTurn[] = [];
+  for (const turn of outline) for (const input of turn.inputs) {
+    const humans = input.candidates.filter((candidate) => candidate.sender
+      ? timelineRailAdmits({ sender: candidate.sender as DeliveryReadFacts }, admit)
+      : candidate.literal || !isHumanToolResultPreview(candidate.text, OUTLINE_PROMPT_CHARS));
+    // A reply to a mixed batch cannot be attributed to any one human.
+    const attributed = input.segments === null || input.segments === humans.length;
+    for (const [index, human] of humans.entries()) {
+      const sender = human.sender ? senderOf(human.sender as DeliveryReadFacts, self) : undefined;
+      turns.push({
+        ...timelineEntry(turn.id, input.itemId, index, input.first, human.text, sender),
+        reply: attributed && index === humans.length - 1 ? input.reply : '',
+        reference: input.reference,
+      });
+    }
+  }
+  return freezeInDev(turns);
 }
 
 /**
  * 画在轨道上的一格。轮数超过轨道站得下的格数时一格代表多轮(见 `turnsPerTick`),
  * 于是「一格 = 一轮」不再恒成立,`from`/`to` 说清它到底代表哪几轮(1 基,闭区间)。
  */
-export interface TimelineTick {
-  /** 代表这一格的那一轮:格子里有投递就取第一条投递,否则取头一轮。 */
+interface TimelineTick {
+  /** 代表这一格的那一轮:正在读的那一轮在这一格里就是它;否则格子里有投递就取第一条投递,再否则取头一轮。 */
   turn: TimelineTurn;
   from: number;
   to: number;
@@ -107,21 +162,28 @@ export interface TimelineTick {
   delivered: boolean;
 }
 
-/** 按「一格 n 轮」把轮次切成格子:每一轮都归属某一格,❌ 没有一轮被丢在格子之外。 */
+/**
+ * 按「一格 n 轮」把轮次切成格子:每一轮都归属某一格,❌ 没有一轮被丢在格子之外。
+ * `currentIndex`(0 基)是正在读的那一轮:它那一格的预览与跳转说的是它 —— 一格 51 轮时,格子里第一条投递
+ * 是视口之前 50 条的那条(owner 2026-12-05:视口停在最新一条,「你在这」那格的卡片却是三天前的)。
+ */
 export function ticksFromTurns(
   turns: readonly TimelineTurn[],
-  turnsPerTick: number
+  turnsPerTick: number,
+  currentIndex = -1
 ): TimelineTick[] {
   const stride = Math.max(1, Math.floor(turnsPerTick));
   const ticks: TimelineTick[] = [];
   for (let start = 0; start < turns.length; start += stride) {
     const group = turns.slice(start, start + stride);
+    const reading = currentIndex >= start && currentIndex < start + group.length ? turns[currentIndex] : undefined;
     const delivered = group.find((turn) => turn.sender !== undefined);
     ticks.push({
-      turn: delivered ?? group[0],
+      turn: reading ?? delivered ?? group[0],
       from: start + 1,
       to: start + group.length,
-      delivered: delivered !== undefined,
+      // 正在读的那一格拿蓝(不看 delivered),卡片上的投递圆点与跳转说法跟着它代表的那一轮。
+      delivered: reading ? reading.sender !== undefined : delivered !== undefined,
     });
   }
   return ticks;

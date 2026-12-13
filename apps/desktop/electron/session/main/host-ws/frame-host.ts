@@ -6,7 +6,6 @@
 //   · WebSocket(浏览器形态 / dev 口,host-ws/server.ts)
 //   · 设备连接(别的桌面经 SSH 或咕咕云连进来,host-ws/device-session-host.ts)
 // 两种都只实现 FrameSocket;请求分发、wire 端口、事件订阅只有这一份。
-import { protocol14FileChanges } from '@gugu/session-core/session-record/contract';
 import type { MessagePortMainLike } from '@gugu/session-wire/api';
 import {
   decodeHostWsMessage,
@@ -41,12 +40,20 @@ export type FrameSocket = {
  */
 export type FrameInvokePolicy = (channel: string, args?: readonly unknown[]) => boolean;
 
+/**
+ * The policy refused this caller. Distinct from `No handler registered`, which only means this build lacks the
+ * channel (callers read that one as "the other side is older"); a refusal is never a version signal.
+ */
+const REMOTE_CALL_REFUSED = 'forbidden';
+const refusedMessage = (channel: string) => `'${channel}' is not allowed for this caller on this machine`;
+
 const FIRST_SENDER_ID = 1_000_000;
 /**
  * sender id 全进程只发一次:几个宿主(设备连接、网页 WebSocket)的线共用一张会话页路由表,
  * 表里按 sender 记的东西(订阅归谁)不能被另一个宿主的同号线拆掉。
  */
 let nextSenderId = FIRST_SENDER_ID;
+
 
 /** port1(宿主侧,PortLike):postMessage 走线,收到的 pm 帧以 {data} 事件派发给 portTransport。 */
 class HostPort implements MessagePortMainLike {
@@ -131,8 +138,6 @@ class Connection {
     private readonly host: FrameSessionHost,
     /** 这条线往外发的每一帧先过它(别的电脑经设备连接时:终端输出合帧限速,remote-pty-pacer.ts)。 */
     private readonly outgoing?: RemotePtyPacer,
-    /** 对端开窗时报的协议;差一档时线上降级(protocol14FileChanges,协议下次升级时删掉)。缺席 = 同版。 */
-    private readonly peerProtocol?: number,
   ) {
     this.sender = {
       id,
@@ -168,8 +173,7 @@ class Connection {
 
   private write(message: HostWsServerMessage): void {
     try {
-      const wire = this.peerProtocol === undefined ? message : protocol14FileChanges(message, this.peerProtocol, 'to-peer');
-      this.socket.send(encodeHostWsMessage(wire));
+      this.socket.send(encodeHostWsMessage(message));
     } catch (error) {
       log.warn('[session-host] send failed', { sender: this.id, error: String(error) });
     }
@@ -242,7 +246,8 @@ export class FrameSessionHost implements HostIpc {
    * 它名下若记了东西(订阅),当场按「线断了」收掉:推送只走窗口,❌ 留一条没人收的订阅。
    */
   async invokeOnce(channel: string, args: unknown[], policy?: FrameInvokePolicy): Promise<unknown> {
-    const handler = policy && !policy(channel, args) ? undefined : (this.handlers.get(channel) ?? this.fallback?.(channel));
+    if (policy && !policy(channel, args)) throw Object.assign(new Error(refusedMessage(channel)), { code: REMOTE_CALL_REFUSED });
+    const handler = this.handlers.get(channel) ?? this.fallback?.(channel);
     if (!handler) throw new Error(`No handler registered for '${channel}'`);
     const id = nextSenderId++;
     const sender: HostIpcInvokeEvent['sender'] = {
@@ -300,10 +305,10 @@ export class FrameSessionHost implements HostIpc {
   }
 
   /** 接上一条线。返回断开它的函数。 */
-  attach(socket: FrameSocket, options: { remote?: string; policy?: FrameInvokePolicy; outgoing?: RemotePtyPacer; peerProtocol?: number } = {}): () => void {
+  attach(socket: FrameSocket, options: { remote?: string; policy?: FrameInvokePolicy; outgoing?: RemotePtyPacer } = {}): () => void {
     const remote = options.remote ?? '?';
     const label = this.options.label ?? 'task-host';
-    const connection = new Connection(nextSenderId++, socket, this, options.outgoing, options.peerProtocol);
+    const connection = new Connection(nextSenderId++, socket, this, options.outgoing);
     this.connections.add(connection);
     log.info(`[${label}] client connected`, { sender: connection.id, remote });
     connection.send({
@@ -365,24 +370,18 @@ export class FrameSessionHost implements HostIpc {
   ): Promise<void> {
     switch (message.t) {
       case 'invoke': {
-        const handler =
-          policy && !policy(message.channel, message.args)
-            ? undefined
-            : (this.handlers.get(message.channel) ?? this.fallback?.(message.channel));
-        if (!handler) {
-          connection.send({
-            t: 'result',
-            id: message.id,
-            ok: false,
-            error: { name: 'Error', message: `No handler registered for '${message.channel}'` },
-          });
-          return;
+        const fail = (error: Extract<HostWsServerMessage, { t: 'result'; ok: false }>['error']) =>
+          connection.send({ t: 'result', id: message.id, ok: false, error });
+        if (policy && !policy(message.channel, message.args)) {
+          return fail({ name: 'Error', message: refusedMessage(message.channel), code: REMOTE_CALL_REFUSED });
         }
+        const handler = this.handlers.get(message.channel) ?? this.fallback?.(message.channel);
+        if (!handler) return fail({ name: 'Error', message: `No handler registered for '${message.channel}'` });
         try {
           const value = await handler(connection.event(), ...message.args);
           connection.send({ t: 'result', id: message.id, ok: true, value: value ?? null });
         } catch (error) {
-          connection.send({ t: 'result', id: message.id, ok: false, error: serializeHostWsError(error) });
+          fail(serializeHostWsError(error));
         }
         return;
       }

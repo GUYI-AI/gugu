@@ -1,5 +1,5 @@
 /**
- * #6264 咕咕 server 的账号进程里的本机 unix 套接字(协议见 attach-protocol.ts 抬头),接两种连接:
+ * #6264 咕咕 server 的账号进程里的本机套接字或 Windows 命名管道(协议见 attach-protocol.ts 抬头),接两种连接:
  *  · 设备连接(L):远程 SSH 的机器上,桌面经 `gugu-server link` 与它之间的一切;
  *  · 一问一答(C):这台机器上的程序经 `gugu-server open-url` 等把一句话交回账号进程。
  *
@@ -33,11 +33,15 @@ export type AttachDeps = {
    * 同一种信封,见 attach-protocol.ts)。send 把一条信封(应答或推送)交回这条连接;连接断了调 dispose。
    * 不给 = 这个进程不接设备连接(回 bad_request,桌面说「版本太旧」)。
    */
-  link?(send: (message: unknown) => void): { handle(message: unknown): void; dispose(): void };
+  /**
+   * `sendData`: a stream's bytes as a `D` frame, resolved once the socket takes more (its `drain`): a stream goes at the
+   * line's pace, never ahead of it into memory. Rejects once the connection is gone.
+   */
+  link?(send: (message: unknown) => void, sendData: (frame: Buffer) => Promise<void>): { handle(message: unknown): void; dispose(): void };
 };
 
 /** 连上之后多久还没说明是哪种连接,就断开。 */
-export const HELLO_TIMEOUT_MS = 10_000;
+const HELLO_TIMEOUT_MS = 10_000;
 
 export function serveAttachConnection(socket: Duplex, deps: AttachDeps, helloTimeoutMs = HELLO_TIMEOUT_MS): void {
   const decoder = new FrameDecoder();
@@ -48,6 +52,15 @@ export function serveAttachConnection(socket: Duplex, deps: AttachDeps, helloTim
   const send = (frame: Buffer) => {
     if (!closed && !socket.destroyed) socket.write(frame);
   };
+  const sendData = (frame: Buffer) => new Promise<void>((resolve, reject) => {
+    if (closed || socket.destroyed) return reject(new Error('device link closed'));
+    if (socket.write(frame)) return resolve();
+    const done = () => { socket.off('drain', drained); socket.off('close', gone); };
+    const drained = () => { done(); resolve(); };
+    const gone = () => { done(); reject(new Error('device link closed')); };
+    socket.once('drain', drained);
+    socket.once('close', gone);
+  });
   const finish = () => {
     if (closed) return;
     closed = true;
@@ -115,7 +128,7 @@ export function serveAttachConnection(socket: Duplex, deps: AttachDeps, helloTim
         if ('code' in hello) return fail(hello);
         if (!deps.link) return fail({ code: 'bad_request', message: 'this process does not accept device links' });
         try {
-          linked = deps.link((message) => send(encodeJsonFrame(FRAME.message, message)));
+          linked = deps.link((message) => send(encodeJsonFrame(FRAME.message, message)), sendData);
         } catch (error) {
           return fail({ code: 'unavailable', message: error instanceof Error ? error.message : String(error) });
         }
@@ -156,9 +169,11 @@ export async function startPtyAttachServer(
   deps: AttachDeps
 ): Promise<{ socketPath: string; close: () => Promise<void> }> {
   const socketPath = ptyAttachSocketPath(dataDir);
-  ensurePrivateDir(path.dirname(socketPath));
-  // 上一个进程留下的套接字文件:这个账号只有一个进程(单实例锁),留下的一定是死的。
-  fs.rmSync(socketPath, { force: true });
+  const unix = process.platform !== 'win32';
+  if (unix) {
+    ensurePrivateDir(path.dirname(socketPath));
+    fs.rmSync(socketPath, { force: true });
+  }
   const server = net.createServer((socket) => serveAttachConnection(socket, deps));
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
@@ -167,14 +182,14 @@ export async function startPtyAttachServer(
       resolve();
     });
   });
-  fs.chmodSync(socketPath, 0o600);
+  if (unix) fs.chmodSync(socketPath, 0o600);
   server.on('error', (error) => deps.warn('pty attach server error', { error: String(error) }));
   return {
     socketPath,
     close: () =>
       new Promise<void>((resolve) => {
         server.close(() => resolve());
-        fs.rmSync(socketPath, { force: true });
+        if (unix) fs.rmSync(socketPath, { force: true });
       }),
   };
 }

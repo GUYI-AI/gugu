@@ -1,9 +1,13 @@
-import { useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { requests } from '../../lib/connection/clock'
 import { platform } from '../../platform'
 import { useToast } from '../toastContext'
 import { Button } from '../ui/Button'
 import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
+import { useCopyConfirmation } from '@/hooks/useCopyConfirmation'
+import { useMobileShell } from '@/hooks/useMobileShell'
+import { Check } from '@/lib/icons'
 
 /**
  * #7199 这条线这次没读出来:说读不到、给重试。一行都没有时占满列表(❌ 落成「开始第一次对话」欢迎页 ——
@@ -15,14 +19,22 @@ export function MessageLoadFailure({ error, onRetry, inline }: { error: Error; o
   const [retrying, setRetrying] = useState(false)
   const [details, setDetails] = useState(false)
   const { toast } = useToast()
+  const mobile = useMobileShell()
+  const { copied, confirm } = useCopyConfirmation(error)
   // 复制没成(网页不安全上下文、平台不支持)要让人知道,❌ 按了没反应、只留一个未处理的拒绝。
   const copy = () => {
     // 有的平台不支持时是同步抛的:包进 promise 链里一起接住。
     void Promise.resolve().then(() => platform.writeClipboardText(error.message)).then(
-      () => toast(t('message.copied'), 'success'),
+      () => { if (mobile) confirm(); else toast(t('message.copied'), 'success') },
       (cause) => toast(t('actions.copyFailed', { ns: 'common' }), 'error', safeFailureLine(String((cause as Error)?.message ?? cause))),
     )
   }
+  // While this read stands failed it goes again on the retry clock, and at once when the link is back.
+  const retryRef = useRef(onRetry)
+  retryRef.current = onRetry
+  const key = useId()
+  useEffect(() => { requests.failed(key, () => { void retryRef.current().catch(() => undefined) }) }, [key, error])
+  useEffect(() => () => { requests.done(key) }, [key])
   const retry = () => {
     setRetrying(true)
     // 重试的结果由线自己记(成了清掉、又失败换成新原因),这里只管按钮别连点。
@@ -38,8 +50,8 @@ export function MessageLoadFailure({ error, onRetry, inline }: { error: Error; o
   )
   const detail = details ? (
     <div className="flex max-w-[360px] items-start gap-2 text-left" data-testid="chat-load-details">
-      <code className="min-w-0 flex-1 select-text break-words text-[length:var(--font-caption)] leading-[1.5] text-[var(--text-tertiary)]">{error.message}</code>
-      <Button size="sm" variant="ghost" onClick={copy} data-testid="chat-load-details-copy">{t('chatArea.loadFailedCopy')}</Button>
+      <code className="min-w-0 flex-1 select-text break-words text-[length:var(--font-caption)] leading-[1.5] text-[var(--text-secondary)]">{error.message}</code>
+      <Button size="sm" variant="ghost" onClick={copy} data-testid="chat-load-details-copy" aria-label={copied ? t('message.copied') : undefined}>{mobile && copied ? <Check size={16} /> : t('chatArea.loadFailedCopy')}</Button>
     </div>
   ) : null
   if (inline)
@@ -56,8 +68,8 @@ export function MessageLoadFailure({ error, onRetry, inline }: { error: Error; o
   return (
     <div role="alert" data-testid="chat-load-failed"
       className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
-      <div className="text-[length:var(--font-body)] font-semibold text-[var(--text-primary)]">{t('chatArea.loadFailedTitle')}</div>
-      <div className="max-w-[320px] text-[length:var(--font-caption)] leading-[1.5] text-[var(--text-tertiary)]">{t('chatArea.loadFailedBody')}</div>
+      <div className="text-[length:var(--font-body)] font-semibold text-[var(--fg)]">{t('chatArea.loadFailedTitle')}</div>
+      <div className="max-w-[320px] text-[length:var(--font-caption)] leading-[1.5] text-[var(--text-secondary)]">{t('chatArea.loadFailedBody')}</div>
       <div className="flex items-center gap-2">{actions}</div>
       {detail}
     </div>

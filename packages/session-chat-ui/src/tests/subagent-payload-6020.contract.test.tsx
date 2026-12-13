@@ -16,13 +16,13 @@ const decodeClaudeSessionUpdate = createClaudeSessionDecoder();
 
 it('native Codex child reasoning and results expand inside the existing subagent disclosure', async () => {
   const parser = new AcpTranscriptParser({ sessionId: 'native-subagent' });
-  parser.pushEvent(decodeSessionUpdate({ sessionUpdate: 'subagent_spawned', subagentSessionId: 'child', name: 'Audit native', task: 'Audit native', background: true, request: 'NATIVE_REQUEST' }));
+  parser.pushEvent(decodeSessionUpdate({ sessionUpdate: 'subagent_spawned', subagentSessionId: 'child', name: 'Audit native', session: 'Audit native', background: true, request: 'NATIVE_REQUEST' }));
   for (const [sessionUpdate, text] of [['agent_thought_chunk', 'NATIVE_REASONING'], ['agent_message_chunk', 'NATIVE_RESULT']]) {
     parser.pushEvent(decodeSessionUpdate({ sessionUpdate: 'subagent_stream', subagentSessionId: 'child', update: { sessionUpdate, content: { type: 'text', text } } }));
   }
   parser.pushEvent(decodeSessionUpdate({ sessionUpdate: 'subagent_state_update', subagentSessionId: 'child', state: 'completed' }));
   parser.endTurn();
-  const ctx = createChatContext({ layout: { preset: 'single', userGutter: 0 } });
+  const ctx = createChatContext({ locale: () => 'en-US', layout: { preset: 'single', userGutter: 0 } });
   const state = createChatState(ctx);
   state.transcript.history.seed([...parser.history]);
   const host = document.createElement('div');
@@ -57,7 +57,7 @@ it.each([false, true])('#6020 subagent details use shared disclosure, including 
     status: 'completed', rawInput: { query: 'CHILD_ARGUMENT' }, rawOutput: 'CHILD_RESULT',
     _meta: { claudeCode: { parentToolUseId: 'parent' } } }));
   parser.endTurn();
-  const ctx = createChatContext({ layout: { preset: 'single', userGutter: 0 } });
+  const ctx = createChatContext({ locale: () => 'en-US', layout: { preset: 'single', userGutter: 0 } });
   const state = createChatState(ctx);
   state.transcript.history.seed([...parser.history]);
   const host = document.createElement('div');

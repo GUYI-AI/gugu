@@ -26,12 +26,14 @@ vi.mock('@main/db/client', () => ({
   },
 }));
 vi.mock('@main/lib/events', () => ({ events: { emit: mocks.emit } }));
+vi.mock('./platform-model-selection', () => ({ sessionPlatformModel: async () => null }));
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 
 const { recordLiveSessionSetting } = await import('./record-live-session-setting');
 const { mapSessionRowToSession } = await import('./utils');
 const { sessions } = await import('@main/db/schema');
 const { eq } = await import('drizzle-orm');
+const { resolveSessionPermissionMode } = await import('@gugu/session-core/acp');
 
 const CONV = 'conv-1';
 
@@ -44,9 +46,9 @@ describe('活会话设置落库:改完 → 记录 → 重开读到新值', () =>
     mocks.emit.mockReset();
     fixture.sqlite.exec(`
       INSERT INTO projects (id, name, path) VALUES ('project-1', 'Project', '/repo');
-      INSERT INTO sessions (id, project_id, title, provider, runtime, config)
-        VALUES ('${CONV}', 'project-1', 'Task', 'claude', 'acp',
-                '{"version":"1","type":"acp","permissionMode":"full-access","model":"opus","effort":"high","firstUtterance":"hi","mcpSessionServers":["gugu"]}');
+      INSERT INTO sessions (id, project_id, provider, runtime, config)
+        VALUES ('${CONV}', 'project-1', 'claude', 'acp',
+                '{"version":"1","type":"acp","agentDisplayName":"Task","permissionMode":"full-access","model":"opus","effort":"high","firstUtterance":"hi","mcpSessionServers":["gugu"]}');
     `);
   });
 
@@ -74,8 +76,28 @@ describe('活会话设置落库:改完 → 记录 → 重开读到新值', () =>
     expect(mocks.emit).toHaveBeenCalledWith(sessionChangedChannel, {
       sessionId: CONV,
       projectId: 'project-1',
-      changes: { permissionMode: 'read-only' },
+      changes: { permissionMode: 'read-only', planMode: false },
     });
+  });
+
+  it('plan is not a tier: `/plan` keeps the tier to return to and starts in plan; choosing a tier leaves plan', async () => {
+    await recordLiveSessionSetting(CONV, { dimension: 'permission', modeId: 'plan' });
+    let session = await reopened();
+    expect(session).toMatchObject({ permissionMode: 'full-access', planMode: true });
+    expect(resolveSessionPermissionMode(session)).toBe('plan');
+
+    await recordLiveSessionSetting(CONV, { dimension: 'permission', modeId: 'bypassPermissions' });
+    session = await reopened();
+    expect(session.permissionMode).toBe('full-access');
+    expect(session.planMode).toBeUndefined();
+    expect(resolveSessionPermissionMode(session)).toBe('full-access');
+  });
+
+  it('keeps MiMo plan as a native tier rather than a Claude overlay', async () => {
+    fixture.sqlite.prepare("UPDATE sessions SET provider = 'mimocode' WHERE id = ?").run(CONV);
+    await recordLiveSessionSetting(CONV, { dimension: 'permission', modeId: 'plan' });
+    expect((await reopened()).permissionMode).toBe('plan');
+    expect((await reopened()).planMode).toBeUndefined();
   });
 
   it('权限:别名档(`dontAsk`)归到它声明的那一档', async () => {
@@ -83,11 +105,12 @@ describe('活会话设置落库:改完 → 记录 → 重开读到新值', () =>
     expect((await reopened()).permissionMode).toBe('read-only');
   });
 
-  it('权限:咕咕故意不映射的档(claude `auto`)不写 —— 硬归一档重开时会切到另一个 id', async () => {
+  it('权限:原生 Claude auto 记录为 AI 审查，重开仍是同一档', async () => {
     await recordLiveSessionSetting(CONV, { dimension: 'permission', modeId: 'auto' });
     const session = await reopened();
-    expect(session.permissionMode).toBe('full-access');
-    expect(mocks.emit).not.toHaveBeenCalled();
+    expect(session.permissionMode).toBe('ai-review');
+    expect(session.model).toBe('opus');
+    expect(mocks.emit).toHaveBeenCalledWith(sessionChangedChannel, { sessionId: CONV, projectId: 'project-1', changes: { permissionMode: 'ai-review', planMode: false } });
   });
 
   it('推理档:原样写回', async () => {
@@ -103,6 +126,16 @@ describe('活会话设置落库:改完 → 记录 → 重开读到新值', () =>
     const session = await reopened();
     expect(session.permissionMode).toBe('read-only');
     expect(session.effort).toBe('low');
+  });
+
+  it('keeps accepted Fast across reopen and preserves another simultaneous setting', async () => {
+    await Promise.all([
+      recordLiveSessionSetting(CONV, { dimension: 'fast', value: true }),
+      recordLiveSessionSetting(CONV, { dimension: 'effort', value: 'low' }),
+    ]);
+    expect(await reopened()).toMatchObject({ fastMode: true, effort: 'low', model: 'opus' });
+    await recordLiveSessionSetting(CONV, { dimension: 'fast', value: false });
+    expect((await reopened()).fastMode).toBe(false);
   });
 
   it('会话不存在 ⇒ 响亮失败', async () => {

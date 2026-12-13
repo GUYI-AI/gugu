@@ -1,8 +1,12 @@
 // @vitest-environment jsdom
+import { notifyManager } from '@tanstack/react-query';
+import { queryClient } from '@/lib/replica';
 import { act, type ReactNode } from 'react';
 import { CartesianTimeAxis } from '@visactor/vchart/cjs/component/axis/cartesian/time-axis';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { getLocaleSnapshot, setLocalePreference } from '@/i18n';
 import type { ResourcePoint, ResourceSnapshot } from '@shared/resource-monitor';
+import type { ResourceSamplingFailure } from '@shared/events/resourceEvents';
 import { createReactHarness, deferred } from '../../../../../../../../tests/support/testHarness';
 import { ResourceTimeline } from './resource-timeline';
 
@@ -12,10 +16,12 @@ type ChartProps = {
   options: unknown;
   onDimensionClick: (event: { dimensionInfo: { data: { datum: { id: number }[] }[] }[] }) => void;
 };
-const rig = vi.hoisted(() => ({ charts: [] as ChartProps[], history: vi.fn(), point: vi.fn(), snapshot: null as ResourceSnapshot | null }));
+const rig = vi.hoisted(() => ({ charts: [] as ChartProps[], history: vi.fn(), point: vi.fn(), snapshot: null as ResourceSnapshot | null, failure: null as ResourceSamplingFailure | null }));
 vi.mock('mobx-react-lite', () => ({ observer: (component: unknown) => component }));
 vi.mock('@visactor/react-vchart', () => ({ VChart: (props: ChartProps) => { rig.charts.push(props); return <div />; } }));
-vi.mock('@renderer/lib/stores/app-state', () => ({ appState: { resourceMonitor: { get snapshot() { return rig.snapshot; } } } }));
+vi.mock('@renderer/lib/stores/app-state', () => ({ appState: { resourceMonitor: { get snapshot() { return rig.snapshot; }, get samplingFailure() { return rig.failure; } } } }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ appState: (await import('@renderer/lib/stores/app-state')).appState, bindAppState: () => {} }));
 vi.mock('@renderer/features/command-palette/resource-monitor-view', () => ({
   ResourceMonitorView: ({ live, header }: { live: boolean; header: ReactNode }) => <div data-testid="process-table" data-live={String(live)}>{header}</div>,
 }));
@@ -33,14 +39,40 @@ const cpu = () => rig.charts.filter((p) => p.spec.yField === 'cpu').at(-1)!;
 const memory = () => rig.charts.filter((p) => p.spec.yField === 'mem').at(-1)!;
 const clickAt = (id: number) => cpu().onDimensionClick({ dimensionInfo: [{ data: [{ datum: [{ id }] }] }] });
 let harness: ReturnType<typeof createReactHarness>;
+let previousLocale: ReturnType<typeof getLocaleSnapshot>['preference'];
 beforeEach(() => {
-  vi.clearAllMocks(); rig.charts.length = 0; rig.snapshot = snapshot(1);
+  previousLocale = getLocaleSnapshot().preference;
+  vi.clearAllMocks(); rig.charts.length = 0; rig.snapshot = snapshot(1); rig.failure = null;
+  // The history is a replica: each case starts without it, and its answers land in the act() that brought them.
+  notifyManager.setScheduler((callback) => { callback(); }); queryClient.clear();
   document.documentElement.dataset.theme = 'light';
   rig.history.mockResolvedValue(history(points)); rig.point.mockResolvedValue({ success: true, data: snapshot(2000) });
   harness = createReactHarness();
 });
-afterEach(() => { harness.cleanup(); delete document.documentElement.dataset.theme; });
+afterEach(() => { harness.cleanup(); setLocalePreference(previousLocale); delete document.documentElement.dataset.theme; });
 const render = async (compact = false) => { await harness.render(<ResourceTimeline compact={compact} live />); await act(async () => { await vi.dynamicImportSettled(); }); };
+
+it.each([
+  [false, 'en-US', '05:06 PM'], [true, 'en-US', '05:06 PM'],
+  [false, 'zh-CN', '17:06'], [true, 'zh-CN', '17:06'],
+] as const)('labels stale samples with the locale clock (compact=%s, locale=%s)', async (compact, locale, clock) => {
+  setLocalePreference(locale);
+  rig.failure = { timestamp: new Date(2026, 10, 3, 17, 6, 2).getTime(), reason: 'process-list-read-failed' };
+  await render(compact);
+  const alert = harness.container.querySelector('[role="alert"]');
+  expect(alert?.textContent).toContain('resourceMonitor.processListFailed');
+  expect(alert?.textContent).toContain(clock);
+  expect(alert?.textContent).toContain('resourceMonitor.staleData');
+  rig.failure = null;
+  await render(compact);
+  expect(harness.container.querySelector('[data-resource-sampling-error]')).toBeNull();
+});
+
+it.each([false, true])('states the limited Windows scope in page and popup (compact=%s)', async (compact) => {
+  rig.snapshot = { ...snapshot(1), processTreeScope: 'electron-and-pty-roots' };
+  await render(compact);
+  expect(harness.container.textContent).toContain('resourceMonitor.windowsPartial');
+});
 
 it.each([false, true])('buckets history refreshes without dropping chart data (compact=%s)', async (compact) => {
   await render(compact);

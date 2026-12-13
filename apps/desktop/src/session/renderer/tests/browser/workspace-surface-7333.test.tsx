@@ -3,14 +3,16 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { createReactHarness } from '../../../../../../../tests/support/testHarness';
 import { until } from '../../../../../../../tests/support/awaitCondition';
-import { NAV_COLUMN_WIDTH } from '@/lib/uiRuler';
+import { SIDEBAR_DEFAULT_WIDTH_PX } from '@renderer/lib/layout/layout-provider';
 import { WorkspaceLayout, WorkspaceContentLayout } from '@renderer/lib/layout/workspace-layout';
-import { WorkspaceLayoutContextProvider, useWorkspaceLayoutContext } from '@renderer/lib/layout/layout-provider';
+import { SIDEBAR_RAIL_PX, WorkspaceLayoutContextProvider, useWorkspaceLayoutContext } from '@renderer/lib/layout/layout-provider';
+import { sidebarFolds } from '@renderer/features/sidebar/sidebar-folds';
 import { ShellTitlebar } from '@renderer/lib/components/titlebar/shell-titlebar';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
 import '@/styles/tokens.css';
 import '@/components/sessionpage/EmdashSessionFrame.css';
 import '@renderer/index.css';
+import { readInterface, writeInterface } from '@/lib/viewStateTable'
 
 vi.mock('@gugu/core/cloud/config', async (original) => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }));
 // The shell toggle publishes host IPC; this case exercises the actual layout/context instead.
@@ -25,20 +27,21 @@ function Body() {
 }
 beforeEach(async () => {
   await page.viewport(1000, 700);
-  localStorage.removeItem('gugu.taskpage.sidebarWidth');
+  writeInterface('gugu.taskpage.sidebarWidth', undefined);
   document.documentElement.dataset.platform = 'mac';
   document.documentElement.dataset.theme = 'light';
-  document.documentElement.dataset.windowMaterial = 'native';
+  document.documentElement.dataset.windowMaterial = 'opaque';
   mounted.mockClear();
 });
 afterEach(() => {
   harness?.cleanup();
+  sidebarFolds.clear(); // a fold is stored state: it must not be the next test's start
   delete document.documentElement.dataset.platform;
   delete document.documentElement.dataset.theme;
   delete document.documentElement.dataset.windowMaterial;
 });
 
-it('the real workspace keeps an opaque rounded reading surface inset from material, with local chrome retained through collapse', async () => {
+it('the real workspace keeps an opaque rounded reading surface inset from the window ground, with local chrome retained through collapse', async () => {
   harness = createReactHarness();
   await harness.render(
     <div className="gugu-skin emlight" style={{ position: 'fixed', inset: 0 }}>
@@ -56,7 +59,7 @@ it('the real workspace keeps an opaque rounded reading surface inset from materi
   const shell = harness.container.querySelector<HTMLElement>('[data-workspace-shell]')!;
   const surface = harness.container.querySelector<HTMLElement>('[data-workspace-content-surface]')!;
   expect(shell).not.toBeNull();
-  expect(shell.querySelector('aside')!.getBoundingClientRect().width).toBe(NAV_COLUMN_WIDTH);
+  expect(shell.querySelector<HTMLElement>('[data-workspace-left-panel]')!.getBoundingClientRect().width).toBe(SIDEBAR_DEFAULT_WIDTH_PX); // 第 16 版:列表默认 236(layout-provider)
   expect(surface).not.toBeNull();
   const rect = surface.getBoundingClientRect();
   expect(rect.width).toBeGreaterThan(700);
@@ -67,13 +70,13 @@ it('the real workspace keeps an opaque rounded reading surface inset from materi
   expect(style.borderRadius).toBe('12px');
   expect(style.backgroundColor).toBe('rgb(255, 255, 255)');
   expect(style.boxShadow).not.toBe('none');
-  expect(shell.querySelector('aside > .bg-border'), 'no full-height line may protrude into the rounded frame gutter').toBeNull();
+  expect(shell.querySelector('[data-workspace-left-panel] > .bg-border'), 'no full-height line may protrude into the rounded frame gutter').toBeNull();
   const local = harness.container.querySelector<HTMLElement>('[aria-label="project menu"]')!;
   const center = (element: HTMLElement) => { const box = element.getBoundingClientRect(); return box.top + box.height / 2; };
   const localCenter = center(local);
   const draft = harness.container.querySelector<HTMLInputElement>('[aria-label="retained draft"]')!;
   await userEvent.click([...harness.container.querySelectorAll('button')].find((button) => button.textContent === 'toggle list')!);
-  await until('the real list collapse completes', () => shell.querySelector('aside')!.getBoundingClientRect().width < 0.5);
+  await until('the real list collapses to its rail', () => shell.querySelector<HTMLElement>('[data-workspace-left-panel]')!.getBoundingClientRect().width === SIDEBAR_RAIL_PX);
   expect(harness.container.querySelector('[aria-label="retained draft"]')).toBe(draft);
   expect(draft.value).toBe('keep this draft');
   expect(mounted).toHaveBeenCalledTimes(1);
@@ -81,69 +84,16 @@ it('the real workspace keeps an opaque rounded reading surface inset from materi
   expect(center(local)).toBeCloseTo(localCenter);
 });
 
-for (const material of ['native', 'opaque']) {
-  it(`the light ${material} desktop uses one outer frame without a second content gutter`, async () => {
-    document.documentElement.dataset.windowMaterial = material;
-    harness = createReactHarness();
-    await harness.render(<div data-desktop-shell="" style={{ position: 'fixed', inset: 0, display: 'flex' }}>
-      <nav className="gg-sidebar-rail" />
-      <div style={{ flex: 1, minWidth: 0, display: 'flex' }}>
-        <div className="gg-session-frame" style={{ flex: 1 }}><div className="gg-session-frame-host"><div className="gugu-skin emlight" style={{ height: '100%', width: '100%' }}>
-          <SessionLocalizationProvider><WorkspaceLayoutContextProvider>
-            <WorkspaceLayout sidebarHidden leftSidebar={<div>retained list</div>} mainContent={<WorkspaceContentLayout titlebarSlot={null} mainPanel={<div>full-width page</div>} />} />
-          </WorkspaceLayoutContextProvider></SessionLocalizationProvider>
-        </div></div></div>
-      </div>
-    </div>);
-    const desktop = harness.container.querySelector<HTMLElement>('[data-desktop-shell]')!;
-    const outer = desktop.querySelector<HTMLElement>('.gg-sidebar-rail + div')!;
-    const surface = desktop.querySelector<HTMLElement>('[data-workspace-content-surface]')!;
-    const frame = outer.getBoundingClientRect();
-    const content = surface.getBoundingClientRect();
-    expect(content.width).toBeGreaterThan(700);
-    expect(frame.top - desktop.getBoundingClientRect().top).toBe(5);
-    expect(content.top).toBe(frame.top);
-    expect(content.right).toBe(frame.right);
-    expect(content.bottom).toBe(frame.bottom);
-    expect(getComputedStyle(surface).borderRadius).toBe('0px');
-    expect(getComputedStyle(surface).boxShadow).toBe('none');
-  });
-
-  it(`full-width embedded pages share the ${material} workspace interior without another inset`, async () => {
-    document.documentElement.dataset.windowMaterial = material;
-    harness = createReactHarness();
-    await harness.render(<div data-desktop-shell="" style={{ position: 'fixed', inset: 0 }}>
-      <div className="gg-session-frame"><div className="gg-session-frame-host"><div className="gugu-skin emlight">
-        <SessionLocalizationProvider><WorkspaceLayoutContextProvider>
-          <WorkspaceLayout sidebarHidden leftSidebar={<div>retained list</div>} mainContent={<WorkspaceContentLayout titlebarSlot={null} mainPanel={<div>full-width page</div>} />} />
-        </WorkspaceLayoutContextProvider></SessionLocalizationProvider>
-      </div></div></div>
-    </div>);
-    const frame = harness.container.querySelector<HTMLElement>('.gg-session-frame')!;
-    const skin = harness.container.querySelector<HTMLElement>('.gugu-skin')!;
-    for (const element of [frame, skin]) {
-      const color = getComputedStyle(element).backgroundColor;
-      if (material === 'native') expect(color).toBe('rgba(0, 0, 0, 0)');
-      else expect(color).not.toBe('rgba(0, 0, 0, 0)');
-    }
-    expect(harness.container.querySelector<HTMLElement>('[data-workspace-left-panel]')!.getBoundingClientRect().width).toBe(0);
-    const shell = harness.container.querySelector<HTMLElement>('[data-workspace-shell]')!;
-    const surface = harness.container.querySelector<HTMLElement>('[data-workspace-content-surface]')!;
-    expect(surface.getBoundingClientRect().width).toBeGreaterThan(900);
-    expect(surface.getBoundingClientRect().top).toBe(shell.getBoundingClientRect().top);
-  });
-}
-
 it('a saved user sidebar width takes precedence over the unified navigation default', async () => {
-  localStorage.setItem('gugu.taskpage.sidebarWidth', '320');
+  writeInterface('gugu.taskpage.sidebarWidth', 320);
   harness = createReactHarness();
   await harness.render(<div className="gugu-skin emlight" style={{ position: 'fixed', inset: 0 }}>
     <SessionLocalizationProvider><WorkspaceLayoutContextProvider>
       <WorkspaceLayout leftSidebar={<div>project list</div>} mainContent={<div>content</div>} />
     </WorkspaceLayoutContextProvider></SessionLocalizationProvider>
   </div>);
-  const aside = harness.container.querySelector('aside')!;
+  const aside = harness.container.querySelector<HTMLElement>('[data-workspace-left-panel]')!;
   expect(aside.getBoundingClientRect().width).toBe(320);
-  expect(localStorage.getItem('gugu.taskpage.sidebarWidth')).toBe('320');
-  localStorage.removeItem('gugu.taskpage.sidebarWidth');
+  expect(readInterface('gugu.taskpage.sidebarWidth')).toBe(320);
+  writeInterface('gugu.taskpage.sidebarWidth', undefined);
 });

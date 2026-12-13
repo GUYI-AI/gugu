@@ -1,6 +1,7 @@
-import type { AttachmentRef, PromptAttachment, ProviderPermissionModeMap } from '@gugu/session-core/acp';
+import type { AttachmentRef, GuguPermissionMode, LiveSettingResult, PromptAttachment, ProviderPermissionModeMap } from '@gugu/session-core/acp';
 import type {
   AcpAgentApi,
+  AcpRevert,
   IAcpBehavior,
   LiveSettingCapability,
   LiveSettingsCapability,
@@ -9,7 +10,7 @@ import type { AcpSendPromptError } from '@gugu/session-core/acp';
 import type { Result } from '@gugu/session-shared';
 import type { Logger } from '@gugu/session-shared/logger';
 
-export interface ResolvedPromptAttachment {
+interface ResolvedPromptAttachment {
   data: string;
   mimeType: string;
   /** The immutable copy retained by the runtime, also used by transcript clients. */
@@ -57,8 +58,7 @@ export type LiveSettingApplyResult =
        */
       substituted?: string;
     }
-  | { status: 'pending_next_turn'; requestedValue: string; channel: LiveSettingCapability['channel'] }
-  | { status: 'restart_required'; requestedValue: string; channel: LiveSettingCapability['channel'] };
+  | Extract<LiveSettingResult, { status: 'restart_required' }>;
 
 export interface SessionCellDeps {
   sessionId: string;
@@ -66,10 +66,13 @@ export interface SessionCellDeps {
   providerId: string;
   acpSessionId: string;
   /**
-   * 这条会话跑的是咕咕平台模型(宿主签了平台凭据)。那时被鉴权拒说的是平台那一侧,
+   * 这条会话的凭据由宿主提供(咕咕平台票,或模型连接里用户自己的 key)。那时被鉴权拒说的是那份凭据,
    * ❌ 说成「这家在这台机器上的登录已失效」(#6264)。
    */
-  platformCredentials?: boolean;
+  hostCredentials?: boolean;
+  /** #3939 The host credential is a key the person typed for a custom model: a 401/403 means that key, see `classifyTurnFailure`. */
+  customModelKey?: boolean;
+  billingRoute?: 'own' | 'platform' | 'unknown';
   agent?: AcpAgentApi;
   /** Provider-declared live setting contract. Missing declarations are an explicit runtime error. */
   liveSettings?: LiveSettingsCapability;
@@ -77,6 +80,7 @@ export interface SessionCellDeps {
   sessionModes?: 'permission' | 'none';
   /** Provider-declared replay evidence and native/original prompt binding. */
   historyRecovery?: IAcpBehavior['historyRecovery'];
+  withheldCommands?: IAcpBehavior['withheldCommands'];
   /**
    * 会话开出来时用户选的档是不是完全访问(`isAutoApproveIntent(input)`)。
    * 是 ⇒ `session/request_permission` 由 cell 当场替用户作答,不进待决、不带状态。
@@ -85,6 +89,9 @@ export interface SessionCellDeps {
   autoApprovePermissions?: boolean;
   /** 该家声明的原生档位 ↔ 咕咕四档对应表;会话中改档时据它判新档是不是完全访问。 */
   permissionModeMap?: ProviderPermissionModeMap;
+  /** The tier this process was launched in; with the map's `atLaunch` tier it says whether that argument is on. */
+  launchedPermissionMode?: GuguPermissionMode;
+  permissionReloadTarget?: string;
   resolveAttachment: ResolvePromptAttachment;
   /**
    * 这条会话的 agent 收不收 image 块(连接期 `initialize` 报的)。缺省 false = 协议默认。
@@ -93,15 +100,15 @@ export interface SessionCellDeps {
   acceptsImagePrompts?: boolean;
   /** Whether initialize negotiated the ACP `_session/steering` extension. */
   supportsSteering?: boolean;
-  /** Host-verified personal assistant owner; absent for task agents and ordinary sessions. */
-  assistantOwnerId?: string;
-  /** Synchronous queue persistence must have succeeded before cancelling a replied continuation. */
-  queuedPromptsPersisted?: () => boolean;
+  /** How this harness steps a conversation back (plugin `acp.revert`); absent = it cannot. */
+  revert?: AcpRevert;
   /** 这一家「失败报成正常结束」的识别(插件 `acp.turnFailure`,语义见那里)。 */
   turnFailure?: {
     fromAgentMessage?: (text: string) => string | null;
     /** 还会从 stderr 报(晚到的那一行要等一下)。 */
     watchesStderr: boolean;
+    /** 宿主没发过取消的 `cancelled` 是失败(插件 `acp.turnFailure.cancelledWithoutCancel`)。 */
+    cancelledWithoutCancel?: boolean;
   };
   /**
    * 把回合期间攒下的**多条投递信封**合成一条 provider 输入。
@@ -129,6 +136,8 @@ export interface SessionCellDeps {
    * ⚠️ 不进转录:用户看不见它(它的身份是系统提示词)。
    */
   sessionContext?: string;
+  /** The digest of the context this agent session was last sent (`AcpRuntimeStartInput.sessionContextSent`): not sent again. */
+  sessionContextSent?: string;
   callbacks?: SessionCellCallbacks;
 }
 

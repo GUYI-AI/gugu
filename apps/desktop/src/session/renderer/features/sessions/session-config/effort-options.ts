@@ -1,3 +1,8 @@
+import { customModelEfforts, customModelRefFromOption, runtimeModelId, type CustomModelConnection } from '@gugu/session-core/models/custom-model';
+import { platformEffortFacts, resolveCreateEfforts, type CreateEffortsInput } from '@shared/core/agents/create-efforts';
+import { platformOptionId } from '@shared/platform-model-id';
+import { metadataSeparator } from '@/i18n/format'
+import { EFFORT_LABEL_KEYS, isKnownEffort } from '@gugu/session-core/models/effort-labels';
 import type { ComposerEffortOption } from '@gugu/session-ui/react/components';
 import type { SessionMessageValues } from '@renderer/localization/locale-store';
 import type { SessionMessageLookupKey } from '@renderer/localization/messages';
@@ -9,34 +14,36 @@ type Options = Record<string, ComposerEffortOption>;
 // resolveEffortCatalog 搬去了 shared(主进程为手机端算推理档时要同一份);这里只保旧 import 路径。
 export { effortSourceFor, platformEffortFacts, resolveEffortCatalog } from '@shared/core/agents/create-efforts';
 
-/**
- * 推理档的**规范阶梯**。档名的取值域全库就这一条有序阶梯(`none < minimal < low < medium <
- * high < xhigh < max`,models.dev 2026-08-25 全量核过:2819/2821 个带 effort 的模型都是它的
- * 子集),`ultra` 是 codex 在 max 之上自己多的一档(它同时会自动分派子任务)。
- *
- * 键就是档位 id,值是词表里那两条 key —— 这里**只登记 id 与 key 的对应**,一个字的文案都不写。
- */
-const EFFORT_LABEL_KEYS = {
-  // Pi calls the zero-effort rung `off`; its meaning is the same as the product's `none` label.
-  off: ['taskConfig.effortNone', 'taskConfig.effortNoneHint'],
-  none: ['taskConfig.effortNone', 'taskConfig.effortNoneHint'],
-  minimal: ['taskConfig.effortMinimal', 'taskConfig.effortMinimalHint'],
-  low: ['taskConfig.effortLow', 'taskConfig.effortLowHint'],
-  medium: ['taskConfig.effortMedium', 'taskConfig.effortMediumHint'],
-  high: ['taskConfig.effortHigh', 'taskConfig.effortHighHint'],
-  xhigh: ['taskConfig.effortXhigh', 'taskConfig.effortXhighHint'],
-  max: ['taskConfig.effortMax', 'taskConfig.effortMaxHint'],
-  ultra: ['taskConfig.effortUltra', 'taskConfig.effortUltraHint'],
-  ultracode: ['taskConfig.effortUltracode', 'taskConfig.effortUltracodeHint'],
-} as const satisfies Record<string, readonly [SessionMessageLookupKey, SessionMessageLookupKey]>;
+/** Resolve the levels a destination model accepts using the same catalog as task creation. */
+export function resolveComposerTargetEfforts(
+  input: Omit<CreateEffortsInput, 'model' | 'platformModel'> & {
+    model: string | null;
+    platformModel: string | null;
+    platformModels: Parameters<typeof platformEffortFacts>[1];
+    customModels?: readonly CustomModelConnection[];
+  }
+) {
+  const { model, platformModel, platformModels, customModels, ...harness } = input;
+  const custom = customModelRefFromOption(model);
+  const entry = custom ? customModels?.find(connection => connection.id === custom.connectionId)
+    ?.models.find(choice => choice.id === custom.modelId) : undefined;
+  const customEfforts = customModelEfforts(entry, harness.effortCapability);
+  if (custom && !customEfforts) return null;
+  return resolveCreateEfforts({
+    ...harness,
+    model: harness.effortCapability?.kind === 'model-catalog' && (platformModel || custom)
+      ? (platformModel ? platformOptionId(platformModel) : model) : runtimeModelId(model) ?? null,
+    platformModel: customEfforts ? { reasoningEfforts: customEfforts } : platformEffortFacts(platformModel, platformModels),
+  });
+}
 
 /**
  * 一组推理档 id 写成一句给人看的话(模型悬浮详情卡,#7056):「低 · 高 · 极高」。
- * 与下面同一条「全换或全不换」:有一个阶梯外的 id 就整句不给(null),❌ 半中半英。
+ * 有一个阶梯外的 id 就整句不给(null):一句话里 ❌ 半中半英。
  */
 export function effortNamesLine(ids: readonly string[], translate: Translate): string | null {
-  if (ids.length === 0 || !ids.every((id) => id in EFFORT_LABEL_KEYS)) return null;
-  return ids.map((id) => translate(EFFORT_LABEL_KEYS[id as keyof typeof EFFORT_LABEL_KEYS][0])).join(' · ');
+  if (ids.length === 0 || !ids.every(isKnownEffort)) return null;
+  return ids.map((id) => translate(EFFORT_LABEL_KEYS[id][0])).join(metadataSeparator());
 }
 
 /**
@@ -48,30 +55,27 @@ export function effortNamesLine(ids: readonly string[], translate: Translate): s
  * 界面此前原样摆出来,于是英文壳下「Reasoning effort」的取值是「极高」「最高」,
  * 中文壳下换个 harness 又变回英文 —— **界面语言由数据来源决定**,那不是本地化。
  *
- * ⚠️ **全换或全不换,❌ 不许换一半**:上一次在权限档上按「这一档独一份才改名」做,
- * 结果是 5 英 1 中,比全英还糟(见 `permission-mode-options.ts` 抬头)。所以只要这份清单里
- * 出现一个阶梯外的 id(harness 自定义的档、`Thinking Off` 这类开关值),就整份原样交出去 ——
- * 阶梯外的那些咕咕手里根本没有对应的词,硬翻一半就是重蹈覆辙。
+ * 认得的档(`EFFORT_LABEL_KEYS` 里有的 id)一律换成词表里的词;表外的档(harness 自定义的档)保留 harness
+ * 自己报的名字。桌面和手机同一条规则。
+ *
+ * ⚠️ 桌面此前是「全换或全不换」:有一个表外 id 就整份原样交出。可「原样」并不是 harness 的词 ——
+ * `harnessCatalogToEfforts` 已经把认得的档换成了插件那份硬编码中文,于是 codex 给 gpt-6.3-astra
+ * 多报一档 `persistent`,英文界面整份推理档就变回「低 / 中 / 高 / 极高 / 最高 / 超量」加一个
+ * `persistent`(生产反馈 2026-12-13)。
  *
  * ❌ 不改插件那份 `effortOptions`:那张表的职责是**这家引擎有哪几档**(每一档都得送得到进程),
  * 不是文案表。id 留在那儿,词归词表。
  */
-export function localizeEffortOptions(
-  options: Options | null,
-  translate: Translate
-): Options | null {
+export function localizeEffortOptions(options: Options | null, translate: Translate, providerId?: string | null): Options | null {
   if (!options) return null;
-  const ids = Object.keys(options);
-  if (ids.length === 0) return options;
-  if (!ids.every((id) => id in EFFORT_LABEL_KEYS)) return options;
-
-  const localized: Options = {};
-  for (const id of ids) {
-    const [nameKey, hintKey] = EFFORT_LABEL_KEYS[id as keyof typeof EFFORT_LABEL_KEYS];
+  const localized = { ...options };
+  for (const id of Object.keys(options)) {
+    if (!isKnownEffort(id)) continue;
+    const [nameKey, hintKey] = EFFORT_LABEL_KEYS[id];
     localized[id] = {
       ...options[id],
       name: translate(nameKey),
-      description: translate(hintKey),
+      description: translate(id === 'ultra' && providerId === 'hermes' ? 'sessionSettings.effortHermesUltraHint' : hintKey),
     };
   }
   return localized;

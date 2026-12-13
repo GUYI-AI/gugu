@@ -6,15 +6,19 @@
  * 目录 ~/.config/咕咕/task-home,不是固定 id 的隐藏任务工作区)。重启后它们在 tmux 里的 agent 6 秒内拿旧卡来敲门,
  * 那时启动时的 `openAllEmdashProjects` 还没打开这个项目 → 唤醒失败 → MCP 回 401 → 这条会话里的咕咕工具全部失效。
  */
+import { mkdtemp, rmdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { canonicalPath, FilesRuntime } from '@gugu/session-core/files';
 import { describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ open: new Map<string, unknown>() }));
+const mocks = vi.hoisted(() => ({ open: new Map<string, unknown>(), acquire: vi.fn() }));
 
 vi.mock('@main/db/client', () => ({ db: {} }));
 vi.mock('@main/core/projects/project-manager', () => ({
   projectManager: { getProject: (id: string) => mocks.open.get(id) },
 }));
-vi.mock('@main/core/runtime/runtime-manager', () => ({ runtimeManager: {} }));
+vi.mock('@main/core/runtime/runtime-manager', () => ({ runtimeManager: { acquire: mocks.acquire } }));
 vi.mock('@main/core/sessions/session-builder', () => ({ buildSessionFromWorkspace: vi.fn(), emitSessionProvisionProgress: vi.fn() }));
 vi.mock('@main/lib/logger', () => {
   const log = { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn(), child: () => log };
@@ -28,7 +32,7 @@ const OLD_SESSION_HOME = '89648ac1-68dd-4d63-b473-b83eeee942e7';
 /** 只回答这一问要的那两行:会话行、工作区行。 */
 function fakeDb() {
   const rows = [
-    [{ id: 'session-1', projectId: OLD_SESSION_HOME, workspaceId: 'ws-1', title: 'late-cooks-wave' }],
+    [{ id: 'session-1', projectId: OLD_SESSION_HOME, workspaceId: 'ws-1', config: { version: '1', type: 'acp', agentDisplayName: 'late-cooks-wave' } }],
     [{ id: 'ws-1', type: 'local', kind: null, path: '/root/.config/咕咕/task-home', config: null }],
   ];
   let call = 0;
@@ -72,4 +76,25 @@ describe('ensureWorkspaceSetupForSession on a machine that was just upgraded and
     const service = new WorkspaceBootstrapService(fakeDb(), async () => null);
     await expect(service.ensureWorkspaceSetupForSession('session-1')).rejects.toThrow(`Project ${OLD_SESSION_HOME} not found`);
   });
+});
+
+it('returns the actual missing workspace path after the real filesystem rejects opening its tree', async () => {
+  const directory = canonicalPath(await mkdtemp(join(tmpdir(), 'gugu-workspace-gone-')));
+  await rmdir(directory);
+  const files = new FilesRuntime();
+  const release = vi.fn();
+  mocks.acquire.mockResolvedValue({ value: { files }, release });
+  try {
+    const service = new WorkspaceBootstrapService(fakeDb());
+    const result = await service.ensureWorkspaceSetup(
+      { id: 'missing-local-folder', type: 'local', kind: 'path', path: directory },
+      { id: 'task', title: 'Task' },
+      { projectId: 'fixture', repoPath: directory } as never,
+    );
+    expect(result).toEqual({ success: false, error: { type: 'workspace-folder-missing', path: directory } });
+    expect(release).toHaveBeenCalledOnce();
+  } finally {
+    await files.dispose();
+    mocks.acquire.mockReset();
+  }
 });

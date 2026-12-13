@@ -1,12 +1,55 @@
 import type { ChatComposerProps, PromptEditorRef } from '@gugu/session-ui/react/components';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { SubscriptionConnections } from '@renderer/features/settings/subscriptions/SubscriptionConnections';
+import { observer } from 'mobx-react-lite';
+import { composerDrafts } from '../composer-drafts';
+import { useCreateSessionCallback } from '../create-session-modal/use-create-session-callback';
+import type { CreateSessionState } from '../create-session-modal/use-create-session-state';
 import { JSDOM } from 'jsdom';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('@/lib/connection', () => import('../../../../../../../../tests/support/quietConnection'));
+const installAgents = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('@/components/firstRun/agent-installer', () => ({ installAgents }));
+vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({
+  getSessionManagerStore: () => ({ createSession: mocks.createSession }),
+  getSessionPageStore: () => ({ workspaceId: 'workspace' }),
+  sessionViewKind: () => 'ready',
+  asProvisioned: (value: unknown) => value,
+}));
+vi.mock('@/lib/sessionPublication', async original => ({ ...(await original<object>()), getRendererSession: () => ({ user: { id: 'fixture-owner' } }) }));
+vi.mock('@renderer/lib/shell-port', async original => {
+  const actual = await original<typeof import('@renderer/lib/shell-port')>();
+  return { ...actual, shellPort: () => ({ ...actual.shellPort(), ensureAgentAddress: async () => ({ chatId: 'fixture-chat' }) }) };
+});
+
 vi.mock('@/lib/supabase', () => ({
   dataClient: () => { throw new Error('Initial composer tests must not access the cloud'); },
+  identityDb: {},
+  getCurrentAuthUserId: () => 'fixture-owner',
 }));
+// The composer's Gugu group derives from the account's catalog (platform-model-catalog.ts). These tests describe a
+// catalog by what the host used to answer per engine (`platformCatalog(response)`): its models are the account's rows;
+// a host reason code is the account catalog failing (the group absent, the reason said).
+vi.mock('@/lib/agentModelSelection', async () => {
+  const { SESSIONPAGE_PLATFORM_CATALOG_CHANNEL: channel } = await import('@shared/core/agents/platform-model');
+  return {
+    readAgentModelSelection: vi.fn(),
+    fetchPlatformModelCatalog: async () => {
+      const response = await mocks.invoke(channel, {}) as { models?: Array<PlatformModelOption>; catalogError?: string | null };
+      if (response.catalogError) throw new Error(response.catalogError);
+      return (response.models ?? []).map((model) => ({
+        id: model.id, displayName: model.displayName, protocols: [model.protocol], enabled: true,
+        requiresMembership: model.requiresMembership === true, hidden: model.hidden === true,
+        creditMultiplier: model.creditMultiplier ?? null,
+        creditMultipliers: model.creditMultiplier ? { [model.protocol]: model.creditMultiplier } : {},
+        contextWindow: model.contextWindow ?? null, reasoningEfforts: model.reasoningEfforts ?? null,
+      }));
+    },
+  };
+});
 import {
   SESSIONPAGE_PLATFORM_CATALOG_CHANNEL,
   type PlatformModelCatalogResponse,
@@ -21,45 +64,39 @@ import { buildInitialSession } from '../create-session-modal/build-create-sessio
 import { LibraryHostProvider, machineLibraryHost } from '@renderer/features/library/library-host';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { runInAction } from 'mobx';
-import { queryClient } from '@renderer/lib/query-client';
+import { followRendererSession, queryClient } from '@/lib/replica';
+import { notifyManager } from '@tanstack/react-query';
+// Deliver query results in the same task they resolve in, so a test's flush sees them.
+notifyManager.setScheduler((callback) => callback());
 import {
   InitialSessionField,
   resolvePlatformModel,
-  sessionpageLegForCreation,
   terminalLegUnstartableForCreation,
   useInitialSessionState,
   type InitialSessionState,
 } from './initial-session-section';
-import { effortSourceFor, platformEffortFacts, resolveCreateEfforts, resolveEffortCatalog } from '@shared/core/agents/create-efforts';
+import { effortSourceFor, platformEffortFacts, resolveCreateEfforts, resolveEffortCatalog, resolveInitialEffort } from '@shared/core/agents/create-efforts';
+import { SessionViewControl } from './session-view-control';
 
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const mocks = vi.hoisted(() => ({
+  /** Settings > Models 里存好的 API key 连接(`listCustomModels` 的读数)。 */
+  customModels: [] as unknown[],
+  createSession: vi.fn(),
+  sendMessage: vi.fn(),
+  created: vi.fn(),
   setProviderOverride: vi.fn(),
   invoke: vi.fn(),
+  refreshAuthStatus: vi.fn(async () => ({ success: true, data: { kind: 'unauthenticated' } })),
   /** 访达拖进来的那条真路径;粘贴进来的是空串(Chromium 给不出路径)。 */
   droppedPath: '',
-  /** 那台机器(dev-ssh)上那一份:新建会话页的附件必须落在它那儿(#6264)。 */
-  remoteCommitAttachment: vi.fn(async (input: { name: string }) => ({
-    success: true as const,
-    data: { id: 'r1', storedPath: `/remote/${input.name}`, mentionPath: `/remote/${input.name}`, name: input.name, size: 1 },
-  })),
-  rpcCommitAttachment: vi.fn(
-    async (input: { sessionId: string; name: string; originalPath?: string }) => {
-      const storedPath = `/u/task-attachments/${input.sessionId}/att-${input.name}`;
-      return {
-        success: true as const,
-        data: {
-          id: `att-${input.name}`,
-          storedPath,
-          originalPath: input.originalPath,
-          mentionPath: input.originalPath ?? storedPath,
-        },
-      };
-    }
-  ),
+  /** 放进会话文件夹那一步(P3):只在发首轮时由 placeAttachments 发起。 */
+  placeFolderFile: vi.fn(async (file: File) => ({ itemId: `item-${file.name}`, name: file.name })),
+  /** A first turn's files go with it (`holdTurnFile`): put in the folder as it is sent, ❌ before. */
+  holdTurnFile: vi.fn((file: File, _where: unknown) => ({ itemId: `item-${file.name}`, name: file.name })),
   editorText: '',
   editorApi: {
     focus: vi.fn(),
@@ -74,9 +111,16 @@ const mocks = vi.hoisted(() => ({
     setMentionPending: vi.fn(),
   },
   lastChatComposerProps: null as unknown,
+  /** What the field last handed the attachment preview dialog. */
+  lastViewerProps: null as unknown,
+  /** The person's own prompts, as the prompt library hook reads them. */
+  promptLibrary: [] as Array<{ id: string; title: string; prompt: string }>,
+  appPrompts: [] as Array<{ key: string; appName: string; title: string; prompt: string; otherTitles: string[] }>,
+  promptOverrides: {},
   navigate: vi.fn(),
-  hostInstallNavigation: vi.fn(),
   toast: vi.fn(),
+  notify: vi.fn(),
+  dismissNotice: vi.fn(),
 }));
 
 vi.mock('@gugu/session-ui/react/components', () => ({
@@ -96,7 +140,10 @@ vi.mock('@gugu/session-ui/react/components', () => ({
   // ⚠️ 这份 mock **整体替换**了那个入口,所以被测组件用到的每一个具名导出都得在这儿列出来 ——
   // 少一个不会让哪条断言变红,而是 render 期抛一条 unhandled error,整个文件的用例一起挂
   // (#5269 两次都撞在这儿:先是 formatAttachmentSize,后是附件预览这一格)。
-  AttachmentViewerDialog: () => null,
+  AttachmentViewerDialog: (props: unknown) => {
+    mocks.lastViewerProps = props;
+    return null;
+  },
   readAttachmentPreviewText: async () => undefined,
 }));
 
@@ -114,6 +161,14 @@ vi.mock('@renderer/lib/electron-api', () => ({
   electronApi: () => ({ invoke: mocks.invoke, getPathForFile: () => mocks.droppedPath }),
 }));
 
+vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
+  getAgentConfigRuntimeClient: async () => ({
+    listCustomModels: async () => ({ success: true, data: mocks.customModels }),
+    listConnections: async () => ({ success: true, data: [{ id: 'native', kind: 'native', name: 'CLI', current: true }] }),
+    refreshAuthStatus: mocks.refreshAuthStatus,
+  }),
+}));
+
 vi.mock('@renderer/lib/pty/terminal-image-injection', () => ({
   resolveDroppedFile: vi.fn(async (file: File) => `/tmp/${file.name}`),
 }));
@@ -123,9 +178,14 @@ vi.mock('@renderer/features/sessions/acp/acp-chat-store', () => ({
 }));
 
 vi.mock('@renderer/lib/stores/app-state', () => ({
-  appState: {},
+  appState: { navigation: { viewParamsStore: {} } },
   sidebarStore: {},
 }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => {
+  const actual = await import('@renderer/lib/stores/app-state');
+  return { appState: actual.appState, sidebarStore: actual.sidebarStore, bindAppState: () => {} };
+});
 
 vi.mock('@renderer/features/projects/stores/project-selectors', () => ({
   getProjectManagerStore: vi.fn(() => ({ projects: new Map() })),
@@ -148,15 +208,15 @@ vi.mock('@renderer/features/integrations/use-connected-issue-providers', () => (
 }));
 
 vi.mock('@renderer/features/library/prompts/use-prompt-library', () => ({
-  usePromptLibrary: () => ({ value: [] }),
+  usePromptLibrary: () => ({ value: mocks.promptLibrary, overrides: mocks.promptOverrides }),
+}));
+vi.mock('@renderer/features/apps/installed-apps', async (original) => ({
+  ...(await original<object>()),
+  peekInstalledApps: () => mocks.appPrompts.length ? { appPrompts: mocks.appPrompts } : null,
 }));
 
 vi.mock('@renderer/features/integrations/provider-logo', () => ({
   ProviderLogo: () => null,
-}));
-
-vi.mock('../create-session-modal/use-prompt-file-drop', () => ({
-  usePromptFileDrop: () => ({ isDragOver: false, dropHandlers: {} }),
 }));
 
 vi.mock('../context-bar/add-context-popover', () => ({
@@ -174,6 +234,7 @@ const agentFixtureRef = vi.hoisted(() => ({
 vi.mock('@renderer/lib/stores/use-agent-installation-statuses', () => ({
   useAgentInstallationStatuses: () => ({ install: vi.fn() }),
   useInstallingAgents: () => agentFixtureRef.installing,
+  useAgentInstallProgress: () => null,
 }));
 
 vi.mock('@renderer/lib/layout/navigation-provider', () => ({
@@ -202,6 +263,8 @@ const READY_CATALOG = {
 // 可改写：四态里只有 ready 有模型可选，另外三态要能在这里摆出来，否则「没装也不说为什么」
 // 那个缺口（真机上抓到的）永远测不出。
 const harnessCatalogRef = vi.hoisted(() => ({ current: null as unknown }));
+/** The machine's own gate for the Gugu group, answered with its harness catalog (`agents.modelCatalog`'s `gugu`). */
+const guguOfferRef = vi.hoisted(() => ({ current: { offered: true } as { offered: true } | { offered: false; reason: string } }));
 /**
  * ⚠️ 参数是**真类型**,❌ 不是 `unknown`。
  *
@@ -213,10 +276,18 @@ function harnessCatalog(state: HarnessCatalogState) {
   harnessCatalogRef.current = state;
 }
 
+/** A re-read that failed over what was read: the agents list, the harness catalog (both stay drawn). */
+const keptReadErrors = vi.hoisted(() => ({ agents: null as Error | null, catalog: null as Error | null }));
+// Target capability queries have their own QueryClient-backed race tests.
+// These creation tests supply the default catalog directly.
+vi.mock('@renderer/lib/stores/use-target-model-catalog', () => ({
+  useTargetModelCatalog: () => undefined,
+}));
+
 vi.mock('@renderer/lib/stores/use-harness-model-catalog', () => ({
-  HARNESS_MODEL_CATALOG_QUERY_KEY: ['agents', 'modelCatalog'],
   useHarnessModelCatalog: () => ({
     state: harnessCatalogRef.current,
+    refreshFailed: keptReadErrors.catalog,
     isLoading: false,
     refresh: vi.fn(),
   }),
@@ -235,19 +306,18 @@ vi.mock('@renderer/lib/stores/use-harness-model-credential', () => ({
     modelId: string | null | undefined
   ) => {
     harnessCredentialRef.lastArgs = { providerId, modelId };
-    return {
-      // 与真 hook 同一口径:没有 modelId 就没有读数 —— 恒 unknown。
-      status: modelId ? harnessCredentialRef.current : 'unknown',
-      refresh: (harnessCredentialRef.refresh ??= vi.fn()),
-    };
+    // 与真 hook 同一口径:没有 modelId 就没有读数 —— 恒 unknown。
+    return modelId ? harnessCredentialRef.current : 'unknown';
   },
 }));
 
 vi.mock('@renderer/lib/stores/use-agents', () => ({
   useAgents: () => ({
-    data: (agentFixtureRef.current ??= [
+    state: 'value', stale: false, error: keptReadErrors.agents,
+    value: (agentFixtureRef.current ??= [
       {
         id: 'claude',
+        installOptions: [],
         name: 'Claude Code',
         // @@@task-fusion (#2802) — `status` 是 AgentPayload 的必填字段。vi.mock 的工厂不走
         // 类型检查,这份 fixture 从前漏了它。#6101 起 composer 分组读的是四态 `reading`
@@ -313,6 +383,7 @@ vi.mock('@renderer/lib/stores/use-agents', () => ({
           models: { kind: 'none' },
           effort: { kind: 'none' },
           vendorAccount: { kind: 'not-required', evidence: '只给 KIMI_MODEL_* 一族就跑得起来' },
+          modelProtocols: ['openai-chat-completions'],
           auth: {
             kind: 'supported',
             methods: [
@@ -472,33 +543,19 @@ vi.mock('@renderer/lib/ipc', () => {
     on: vi.fn(() => () => {}),
   },
   rpc: {
+    // The Gugu group's gate is the machine's answer, read with its harness catalog.
+    agents: { modelCatalog: async () => ({ state: harnessCatalogRef.current, refreshing: false, gugu: guguOfferRef.current }) },
+    sessions: { sendMessage: mocks.sendMessage },
+    sessionTimeline: { sessionStart: async () => ({ ok: true }) },
     issues: {
       searchIssues: vi.fn(),
       getIssueContext: vi.fn(),
-    },
-    // 附件的字节在**任务建出来之前**就按块传好、落盘(#5269、#6264)。替身照真实的形状回两条路径:
-    // `storedPath` = 我们自己那一份,`mentionPath` = 发给 agent 的那条(有原路径就是原路径)。
-    sessionCreate: {
-      writeAttachmentChunk: vi.fn(async () => ({ success: true as const, data: { received: 0 } })),
-      commitAttachmentUpload: mocks.rpcCommitAttachment,
-      discardAttachmentUpload: vi.fn(async () => ({ success: true as const, data: undefined })),
-      recordAttachments: vi.fn(async () => ({ success: true as const, data: undefined })),
     },
   },
   };
   // #6264 一套工作台:按机器路由的那几个口,替身里都落到本机这一份。
   return {
-    rpcOn: (machine: string | null) =>
-      machine === 'dev-ssh'
-        ? {
-            ...mod.rpc,
-            sessionCreate: {
-              writeAttachmentChunk: vi.fn(async () => ({ success: true as const, data: { received: 0 } })),
-              commitAttachmentUpload: mocks.remoteCommitAttachment,
-              discardAttachmentUpload: vi.fn(async () => ({ success: true as const, data: undefined })),
-            },
-          }
-        : mod.rpc,
+    rpcOn: () => mod.rpc,
     // 平台模型目录那一问经宿主通道走(本机 = electronApi().invoke)。
     invokeOnMachine: (_machine: string | null, channel: string, ...args: unknown[]) => mocks.invoke(channel, ...args),
     onMachineEvent: () => () => {},
@@ -506,8 +563,11 @@ vi.mock('@renderer/lib/ipc', () => {
   };
 });
 
+vi.mock('@/lib/attachmentsEndpoint', () => ({ placeFolderFile: mocks.placeFolderFile }));
+vi.mock('@/lib/outbox/kinds/sessionInput', () => ({ enqueueSessionInput: mocks.sendMessage, holdTurnFile: mocks.holdTurnFile }));
+
 vi.mock('@renderer/utils/logger', () => ({
-  log: { warn: vi.fn() },
+  log: { warn: vi.fn(), error: vi.fn() },
 }));
 
 // 新建会话的记忆在应用设置 `newSessionMemory`(这台设备一份,主进程的 spawnAgent 读同一份 —— L11 复核 58)。
@@ -528,7 +588,8 @@ vi.mock('@renderer/features/settings/use-app-settings-key', async () => {
   const { useSyncExternalStore } = await import('react');
   return {
     useAppSettingsKey: (key: string) => ({
-      value: useSyncExternalStore(settingsStore.subscribe, () => settingsStore.get(key)),
+      settings: ((value: unknown) => value === undefined ? { state: 'unknown' } : { state: 'value', value: { value, defaults: value, overrides: {} }, stale: false, error: null })(
+        useSyncExternalStore(settingsStore.subscribe, () => settingsStore.get(key))),
       update: (partial: Record<string, unknown>) => settingsStore.set(key, { ...((settingsStore.get(key) as object | undefined) ?? {}), ...partial }),
       updateAsync: async (partial: Record<string, unknown>) => {
         if (settingsStore.failure) throw settingsStore.failure;
@@ -538,11 +599,12 @@ vi.mock('@renderer/features/settings/use-app-settings-key', async () => {
   };
 });
 // 新任务框给不给「终端 | 通用」跟本机开关(应用设置 terminal.enabled)走:同一份内存设置里的 `terminal`。
-vi.mock('@renderer/features/settings/use-terminal-enabled', async () => {
+vi.mock('@renderer/features/settings/use-terminal-enabled', async (original) => {
   const { useSyncExternalStore } = await import('react');
   return {
-    useTerminalEnabled: () =>
-      useSyncExternalStore(settingsStore.subscribe, () => (settingsStore.get('terminal') as { enabled?: boolean | null } | undefined)?.enabled === true),
+    ...await original<object>(),
+    useTerminalEnabled: () => ({ state: 'value', stale: false, error: null,
+      value: useSyncExternalStore(settingsStore.subscribe, () => (settingsStore.get('terminal') as { enabled?: boolean | null } | undefined)?.enabled === true) }),
   };
 });
 const EMPTY_MEMORY = { lastPicked: null, lastStarted: null, sessionView: 'code' as const };
@@ -554,6 +616,8 @@ const remembered = () => settingsStore.get('newSessionMemory') as { lastPicked: 
 
 // 那两条短时提示（读不到目录的原因 / 未登录但咕咕模型可用）走 toast —— 要断言「它带没带一条
 // 去登录的路」，就得把 toast 收下来。❌ 不留真 sonner：它的 action 只活在 DOM 里，读不回来。
+vi.mock('@/lib/notices', () => ({ notify: mocks.notify, dismissNotice: mocks.dismissNotice }));
+
 vi.mock('@renderer/lib/hooks/use-toast', () => ({
   toast: mocks.toast,
   useToast: () => ({ toast: mocks.toast }),
@@ -579,6 +643,7 @@ vi.mock('@renderer/features/sessions/use-effective-provider', () => ({
     setProviderOverride: mocks.setProviderOverride,
     createDisabled: effectiveProviderRef.noProviderSelected,
     chosenByUser: true,
+    known: true,
   }),
 }));
 
@@ -604,13 +669,44 @@ function Probe({
   return null;
 }
 
+let latestCreation: ReturnType<typeof useCreateSessionCallback> | undefined;
+const creationState = {
+  isValid: true, linkedType: null, linkedIssue: null,
+  sessionName: { effectiveSessionName: 'fixture-task' },
+  workspaceConfig: { resolvedConfig: { version: '2' } },
+} as unknown as CreateSessionState;
+const CreationProbe = observer(function CreationProbe({ draftKey, local = false, agentCardChatId = 'chat-1' }: { draftKey: string; local?: boolean; agentCardChatId?: string }) {
+  const draft = React.useMemo(() => composerDrafts.forKey?.(draftKey), [draftKey]);
+  const state = useInitialSessionState('project-1', undefined, false, {
+    resetPromptOnProjectChange: false,
+    initialPrompt: draft ? undefined : composerDrafts.get(draftKey),
+    draft,
+  });
+  state.promptCapability = local ? undefined : { kind: 'none', startupDelivery: 'startup-prompt' };
+  // PromptEditor.setText emits onChange even for a programmatic state synchronization.
+  React.useEffect(() => state.setPrompt(state.prompt), [state.prompt, state.setPrompt]);
+  latestState = state;
+  latestCreation = useCreateSessionCallback({
+    selectedProjectId: 'project-1', state: creationState, initialSession: state,
+    navigate: mocks.navigate, onClose: () => {}, onCreated: mocks.created, agentCardChatId,
+  });
+  return React.createElement(React.Fragment, null,
+    React.createElement('textarea', { value: state.prompt, readOnly: true, 'data-draft-input': true }),
+    React.createElement('button', { disabled: !latestCreation.canCreate, onClick: latestCreation.handleCreateSession }, 'Send'),
+    React.createElement('span', { 'data-files': true }, state.attachments.map(chip => chip.name).join(',')),
+    React.createElement('span', { role: 'alert' }, JSON.stringify(latestCreation.deliveryError)),
+  );
+});
+
 function FieldProbe({
   linkedIssue,
   includeIssueContextByDefault = false,
   placeholder,
   enableMentions,
   provider,
-  creationSurface,
+  fieldProps,
+  stateOverrides,
+  options,
 }: {
   linkedIssue?: LinkedIssue;
   includeIssueContextByDefault?: boolean;
@@ -618,21 +714,25 @@ function FieldProbe({
   enableMentions?: boolean;
   /** 换一家 harness 来渲染 —— 登录那条链只在具体某一家身上才成立。 */
   provider?: string;
-  creationSurface?: 'chat-page' | 'session-page';
+  /** The field's other props (verb, inline send, attachments, the permission toggle), passed as given. */
+  fieldProps?: Partial<Omit<React.ComponentProps<typeof InitialSessionField>, 'state'>>;
+  /** Replaces part of what the field reads from the state, for a field branch the hook reaches only through a heavy setup. */
+  stateOverrides?: Partial<InitialSessionState>;
+  options?: InitialSessionOptions;
 }) {
   const state = useInitialSessionState(
     'project-1',
     provider as Parameters<typeof useInitialSessionState>[1],
-    undefined,
-    { creationSurface }
+    undefined, options,
   );
   latestState = state;
   return React.createElement(InitialSessionField, {
-    state,
+    state: stateOverrides ? { ...state, ...stateOverrides } : state,
     linkedIssue,
     includeIssueContextByDefault,
     enableMentions,
     placeholder,
+    ...fieldProps,
   });
 }
 
@@ -649,6 +749,8 @@ function chatComposerProps(): ChatComposerProps {
  * ❌ 不用 `expect(toolbarExtra).toBeTruthy()`：那排里还挂着 Chat UI 开关，它本身就让整块非空 ——
  * 提示丢了照样绿。要断言的是「这句话在不在」，就得把节点真渲出来读文字。
  */
+function noticeText(): string { return mocks.notify.mock.calls.map(([notice]) => notice.title ?? '').join('\n'); }
+
 function toolbarText(): string {
   const host = document.createElement('div');
   const localRoot = createRoot(host);
@@ -666,7 +768,7 @@ function toolbarText(): string {
  * ⚠️ 为什么不直接断言那句「去登录」文案不出现:那个词表键(`harnessCatalog.signInAction`)
  * 已经随按钮一起删掉,系统**根本不会再吐这个词** —— 断言一个不存在的词不出现永远为真,
  * 是个恒绿的假守卫,谁把按钮加回来它也不会红(那时用的多半还是另一个新键)。
- * ⇒ 断言**行为**:这一排里不存在任何通向登录的路(它搬去了模型清单)。
+ * ⇒ 断言**行为**:这一排里不存在任何通向登录的路。
  */
 function toolbarOpensSignIn(): boolean {
   const host = document.createElement('div');
@@ -690,13 +792,35 @@ function toolbarOpensSignIn(): boolean {
 
 // #6447 —— 一条会话能选的推理档 = 这条调用链路真正兑现的档。平台模型的档由**该模型**在目录里认的那一组
 // 与 harness 的清单取交集(网关对推理档是直通,上游各自校验);新建页(本组件)与会话内共用同一个 resolver。
+describe('initial thinking choice', () => {
+  it('selects medium for a new choice only if the model offers it', () => {
+    const supported = { options: { medium: { name: 'Medium' }, high: { name: 'High' } }, defaultId: null };
+    expect(resolveInitialEffort(supported, undefined)).toBe('medium');
+    expect(resolveInitialEffort(supported, 'high')).toBe('high');
+    expect(resolveInitialEffort(supported, 'default')).toBeNull();
+    expect(resolveInitialEffort(supported, null)).toBeNull();
+    expect(resolveInitialEffort({ options: { high: { name: 'High' } }, defaultId: null }, undefined)).toBeNull();
+  });
+
+  it('uses the new model default for an unsupported choice and leaves an unset choice to the harness', () => {
+    const supported = { options: { high: { name: 'High' } }, defaultId: 'high' };
+    expect(resolveInitialEffort(supported, 'max')).toBe('high');
+    expect(resolveInitialEffort(supported, undefined)).toBeNull();
+  });
+
+  it('does not arm any level for a model without thinking', () => {
+    expect(resolveInitialEffort(null, undefined)).toBeNull();
+    expect(resolveInitialEffort(null, 'medium')).toBeNull();
+  });
+});
+
 describe('推理档目录:平台模型按模型取交集 (#6447)', () => {
   const six = {
     low: { name: 'Low' }, medium: { name: 'Medium' }, high: { name: 'High' },
     xhigh: { name: 'Extra high' }, max: { name: 'Max' }, ultra: { name: 'Ultra' },
   };
   const pick = (ids: string[]) => Object.fromEntries(ids.map((id) => [id, six[id as keyof typeof six]]));
-  // 目录里的真实取值(models.dev 2026-09-25 众数,与官方文档 / 实测一致)。
+  // 目录里的真实取值(这两个模型的模型规格,人在中台填)。
   const GLM_53 = { reasoningEfforts: ['low', 'high', 'max'] };
   const CLAUDE_OPUS_5 = { reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'] };
   const create = {
@@ -776,8 +900,11 @@ describe('useInitialSessionState', () => {
   let container: HTMLDivElement;
 
   beforeEach(() => {
+    queryClient.clear();
+    followRendererSession('SIGNED_IN', 'fixture-owner');
     latestState = undefined;
     mocks.droppedPath = '';
+    mocks.customModels = [];
     harnessCatalog(READY_CATALOG);
     harnessCredentialRef.current = 'unknown';
     harnessCredentialRef.lastArgs = null;
@@ -827,11 +954,355 @@ describe('useInitialSessionState', () => {
     });
   }
 
+  it('opens a new own-provider session without starting a sign-in probe for the cost hint', async () => {
+    await renderProbe('project-1');
+    expect(latestState?.provider).toBe('claude');
+    expect(latestState?.platformModel).toBeNull();
+    expect(latestState?.autoReviewCostSource).toBe('unknown');
+    expect(mocks.refreshAuthStatus).not.toHaveBeenCalled();
+  });
+
   async function setPrompt(prompt: string) {
     await act(async () => {
       latestState?.setPrompt(prompt);
     });
   }
+
+  async function renderCreation(draftKey: string, local = false, agentCardChatId?: string) {
+    await act(async () => root.render(React.createElement(CreationProbe, { draftKey, local, agentCardChatId })));
+  }
+  async function remountCreation(draftKey: string, local = false) {
+    await act(async () => root.render(null));
+    await renderCreation(draftKey, local);
+  }
+  function deferCreation() {
+    let resolve!: () => void;
+    let reject!: (error: Error) => void;
+    mocks.createSession.mockReset();
+    mocks.sendMessage.mockReset().mockResolvedValue({ status: 'queued' });
+    mocks.created.mockReset();
+    mocks.createSession.mockImplementationOnce(() => new Promise<void>((yes, no) => { resolve = yes; reject = no; }));
+    return { resolve: () => resolve(), reject: () => reject(new Error('fixture-create-failed')) };
+  }
+
+  it('a remounted creation stays empty and cannot submit the in-flight first turn twice', async () => {
+    const key = 'remount-empty';
+    composerDrafts.set(key, 'submitted first turn');
+    const pending = deferCreation();
+    await renderCreation(key);
+    await act(async () => latestState?.enqueueAttachments([new File(['original'], 'original.txt')]));
+    await act(async () => latestCreation?.handleCreateSession());
+    expect(mocks.createSession).toHaveBeenCalledOnce();
+    await remountCreation(key);
+    expect(container.querySelector('textarea')?.value).toBe('');
+    expect(latestState?.attachments).toEqual([]);
+    expect(container.querySelector('button')?.disabled).toBe(true);
+    await act(async () => latestCreation?.handleCreateSession());
+    expect(mocks.createSession).toHaveBeenCalledOnce();
+    await act(async () => pending.resolve());
+    expect(container.querySelector('textarea')?.value).toBe('');
+    expect(composerDrafts.get(key)).toBe('');
+    expect(mocks.created).toHaveBeenCalledOnce();
+  });
+
+  it('a successful old instance retains the newer mounted text and file draft', async () => {
+    const key = 'remount-new-input';
+    composerDrafts.set(key, 'submitted first turn');
+    const pending = deferCreation();
+    await renderCreation(key);
+    await act(async () => latestCreation?.handleCreateSession());
+    await remountCreation(key);
+    await act(async () => latestState?.setPrompt('newer input'));
+    const file = new File(['new bytes'], 'new.txt');
+    await act(async () => latestState?.enqueueAttachments([file]));
+    await act(async () => pending.resolve());
+    expect(container.querySelector('textarea')?.value).toBe('newer input');
+    expect(composerDrafts.get(key)).toBe('newer input');
+    expect(latestState?.pendingAttachmentFiles()).toEqual([expect.objectContaining({ file })]);
+    expect(mocks.created).toHaveBeenCalledOnce();
+    expect(mocks.createSession).toHaveBeenCalledOnce();
+  });
+
+  it('a moved in-flight draft keeps its lock and returns both captions after unmounted failure', async () => {
+    const key = 'moving-creation';
+    const destination = 'moving-destination';
+    composerDrafts.set(key, 'original');
+    composerDrafts.set(destination, '');
+    const pending = deferCreation();
+    await renderCreation(key);
+    await act(async () => latestCreation?.handleCreateSession());
+    await act(async () => composerDrafts.moveToEmpty(key, destination));
+    await remountCreation(destination);
+    await act(async () => latestState?.setPrompt('new words'));
+    expect(latestCreation?.canCreate).toBe(false);
+    await act(async () => latestCreation?.handleCreateSession());
+    expect(mocks.createSession).toHaveBeenCalledOnce();
+    await act(async () => pending.reject());
+    expect(container.querySelector('textarea')?.value).toBe('original\nnew words');
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('fixture-create-failed');
+    expect(latestCreation?.canCreate).toBe(true);
+    await act(async () => latestState?.setPrompt('edited after failure'));
+    expect(latestCreation?.deliveryError).toBeNull();
+  });
+
+  it('a remounted sender cannot create a second task even if send is invoked directly', async () => {
+    const key = 'remount-duplicate';
+    composerDrafts.set(key, 'one task');
+    const pending = deferCreation();
+    await renderCreation(key);
+    await act(async () => latestCreation?.handleCreateSession());
+    await remountCreation(key);
+    await act(async () => latestState?.setPrompt('next task draft'));
+    await act(async () => latestCreation?.handleCreateSession());
+    expect(mocks.createSession).toHaveBeenCalledOnce();
+    await act(async () => pending.resolve());
+  });
+
+  it('pre-create failure returns submitted files before newer files without revoking the submitted preview', async () => {
+    const key = 'remount-file-failure';
+    composerDrafts.set(key, 'original caption');
+    const pending = deferCreation();
+    const revoke = vi.spyOn(URL, 'revokeObjectURL');
+    await renderCreation(key);
+    const original = new File(['original'], 'original.png', { type: 'image/png' });
+    await act(async () => latestState?.enqueueAttachments([original]));
+    const preview = latestState?.attachments[0]?.previewUrl;
+    await act(async () => latestCreation?.handleCreateSession());
+    await remountCreation(key);
+    expect(container.querySelector('[data-files]')?.textContent).toBe('');
+    expect(revoke).not.toHaveBeenCalledWith(preview);
+    await act(async () => latestState?.setPrompt('new caption'));
+    const newer = new File(['new'], 'new.txt');
+    await act(async () => latestState?.enqueueAttachments([newer]));
+    await act(async () => pending.reject());
+    expect(container.querySelector('textarea')?.value).toBe('original caption\nnew caption');
+    expect(latestState?.pendingAttachmentFiles().map(({ file }) => file)).toEqual([original, newer]);
+    expect(latestState?.attachments.map(({ name }) => name)).toEqual(['original.png', 'new.txt']);
+    expect(revoke).not.toHaveBeenCalledWith(preview);
+    await act(async () => latestState?.setAttachments([]));
+    expect(revoke).toHaveBeenCalledWith(preview);
+    revoke.mockRestore();
+  });
+
+  it('post-create send failure returns only text and a remounted retry sends once without recreating', async () => {
+    const key = 'remount-local-retry';
+    composerDrafts.set(key, 'original caption');
+    const pending = deferCreation();
+    mocks.sendMessage.mockRejectedValueOnce(new Error('fixture-send-failed'));
+    await renderCreation(key, true);
+    await act(async () => latestState?.enqueueAttachments([new File(['original'], 'original.txt')]));
+    await act(async () => latestCreation?.handleCreateSession());
+    await remountCreation(key, true);
+    await act(async () => latestState?.setPrompt('new caption'));
+    await act(async () => pending.resolve());
+    expect(latestState?.prompt).toBe('original caption\nnew caption');
+    expect(latestState?.attachments.map(({ name }) => name)).toEqual(['original.txt']);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('fixture-send-failed');
+    await remountCreation(key, true);
+    await act(async () => latestCreation?.handleCreateSession());
+    expect(mocks.createSession).toHaveBeenCalledOnce();
+    expect(mocks.sendMessage).toHaveBeenCalledTimes(2);
+    expect(mocks.sendMessage.mock.calls.map(([message]) => message.text)).toEqual(Array(2).fill('original caption\n\n[original.txt](gugu-file://item-original.txt)'));
+    expect(latestState?.prompt).toBe('new caption');
+    expect(mocks.created).toHaveBeenCalledOnce();
+  });
+
+  it('a pure attachment send failure keeps its retry until added text resends to the same task', async () => {
+    const key = 'attachment-only-retry';
+    composerDrafts.set(key, '');
+    const pending = deferCreation();
+    mocks.sendMessage.mockRejectedValueOnce(new Error('fixture-send-failed'));
+    await renderCreation(key, true);
+    await act(async () => latestState?.enqueueAttachments([new File(['image'], 'image.png', { type: 'image/png' })]));
+    await act(async () => latestCreation?.handleCreateSession());
+    await act(async () => pending.resolve());
+    expect(latestState?.prompt).toBe('');
+    expect(latestState?.attachments.map(({ name }) => name)).toEqual(['image.png']);
+    await remountCreation(key, true);
+    await act(async () => latestState?.setPrompt('retry this image'));
+    await act(async () => latestCreation?.handleCreateSession());
+    expect(mocks.createSession).toHaveBeenCalledOnce();
+    expect(mocks.sendMessage).toHaveBeenCalledTimes(2);
+    expect(mocks.sendMessage.mock.calls[1]?.[0].sessionId).toBe(mocks.sendMessage.mock.calls[0]?.[0].sessionId);
+    expect(mocks.sendMessage.mock.calls[1]?.[0].text).toBe('[image.png](gugu-file://item-image.png)');
+    expect(latestState?.prompt).toBe('retry this image');
+  });
+
+  /** placeFolderFile as the fixture has it, except that the named file fails the first time it is placed. */
+  function failFirstPlacementOf(name: string) {
+    const place = mocks.placeFolderFile.getMockImplementation()!;
+    let fail = true;
+    mocks.placeFolderFile.mockImplementation(async (file: File) => {
+      if (file.name === name && fail) { fail = false; throw new Error('fixture-place-failed'); }
+      return place(file);
+    });
+    return () => mocks.placeFolderFile.mockImplementation(place);
+  }
+  /** Each placement as [file name, chat id], in the order they were asked for. */
+  const placedInto = () => mocks.placeFolderFile.mock.calls.map((call) => {
+    const [file, to] = call as unknown as [File, { chatId: string }];
+    return [file.name, to.chatId];
+  });
+  const cardTurnText = () => mocks.createSession.mock.calls[0]?.[0].sessionConfig.initialSession.initialQueue[0].text;
+  const bothFiles = '[first.txt](gugu-file://item-first.txt)\n[second.txt](gugu-file://item-second.txt)';
+
+  it('a first turn\'s files go with it into its new session, held here, ❌ put in the folder before it is sent', async () => {
+    const key = 'first-turn-held-files';
+    composerDrafts.set(key, 'two files');
+    const pending = deferCreation();
+    mocks.holdTurnFile.mockClear(); mocks.placeFolderFile.mockClear();
+    await renderCreation(key, true);
+    const first = new File(['first'], 'first.txt');
+    const second = new File(['second'], 'second.txt');
+    await act(async () => latestState?.enqueueAttachments([first, second]));
+    await act(async () => latestCreation?.handleCreateSession());
+    await act(async () => pending.resolve());
+    expect(mocks.placeFolderFile).not.toHaveBeenCalled();
+    // Held when submitted (its agent's folder is named when it is sent), so the opened session draws them at once.
+    expect(mocks.holdTurnFile.mock.calls.map(([file, where]) => [file, where])).toEqual([[first, {}], [second, {}]]);
+    expect(mocks.sendMessage).toHaveBeenCalledOnce();
+    expect(mocks.sendMessage.mock.calls[0]?.[0]).toMatchObject({ text: `two files\n\n${bothFiles}`, folderChatId: expect.any(String) });
+  });
+
+  it('a card whose second file did not go into the chat places only that one on the next send', async () => {
+    const key = 'card-partial-placement';
+    composerDrafts.set(key, 'two files on a card');
+    const pending = deferCreation();
+    const restore = failFirstPlacementOf('second.txt');
+    try {
+      await renderCreation(key);
+      await act(async () => latestState?.enqueueAttachments([new File(['first'], 'first.txt'), new File(['second'], 'second.txt')]));
+      await act(async () => latestCreation?.handleCreateSession());
+      expect(mocks.createSession).not.toHaveBeenCalled();
+      expect(latestState?.attachments.map(({ name }) => name)).toEqual(['first.txt', 'second.txt']);
+      await act(async () => latestCreation?.handleCreateSession());
+      await act(async () => pending.resolve());
+      expect(placedInto()).toEqual([['first.txt', 'chat-1'], ['second.txt', 'chat-1'], ['second.txt', 'chat-1']]);
+      expect(mocks.createSession).toHaveBeenCalledOnce();
+      expect(cardTurnText()).toBe(`two files on a card\n\n${bothFiles}`);
+    } finally {
+      restore();
+    }
+  });
+
+  it('a card sent to another chat after a failed try places every file into that chat', async () => {
+    const key = 'card-chat-changed';
+    composerDrafts.set(key, 'two files on a card');
+    const pending = deferCreation();
+    const restore = failFirstPlacementOf('second.txt');
+    try {
+      await renderCreation(key, false, 'chat-1');
+      await act(async () => latestState?.enqueueAttachments([new File(['first'], 'first.txt'), new File(['second'], 'second.txt')]));
+      await act(async () => latestCreation?.handleCreateSession());
+      expect(mocks.createSession).not.toHaveBeenCalled();
+      await renderCreation(key, false, 'chat-2');
+      await act(async () => latestCreation?.handleCreateSession());
+      await act(async () => pending.resolve());
+      expect(placedInto()).toEqual([
+        ['first.txt', 'chat-1'], ['second.txt', 'chat-1'], ['first.txt', 'chat-2'], ['second.txt', 'chat-2'],
+      ]);
+      expect(mocks.createSession).toHaveBeenCalledOnce();
+      expect(cardTurnText()).toBe(`two files on a card\n\n${bothFiles}`);
+    } finally {
+      restore();
+    }
+  });
+
+  it('discarding a failed task retry lets a reopened composer create a different task', async () => {
+    const key = 'discard-retry';
+    composerDrafts.set(key, 'old task caption');
+    const pending = deferCreation();
+    mocks.sendMessage.mockRejectedValueOnce(new Error('fixture-send-failed'));
+    await renderCreation(key, true);
+    await act(async () => latestCreation?.handleCreateSession());
+    await act(async () => pending.resolve());
+    expect(latestCreation?.deliveryError).not.toBeNull();
+    await act(async () => composerDrafts.discard(key));
+    await remountCreation(key, true);
+    await act(async () => latestState?.setPrompt('a different task'));
+    mocks.createSession.mockResolvedValueOnce(undefined);
+    await act(async () => latestCreation?.handleCreateSession());
+    expect(mocks.createSession).toHaveBeenCalledTimes(2);
+    expect(mocks.sendMessage.mock.calls.map(([message]) => message.text)).toEqual(['old task caption', 'a different task']);
+    expect(mocks.sendMessage.mock.calls[1]?.[0].sessionId).not.toBe(mocks.sendMessage.mock.calls[0]?.[0].sessionId);
+    expect(latestState?.prompt).toBe('');
+  });
+
+  it('clearing an idle failed retry abandons it only after its last chip is removed', async () => {
+    const key = 'clear-idle-retry';
+    composerDrafts.set(key, 'old task caption');
+    const pending = deferCreation();
+    mocks.sendMessage.mockRejectedValueOnce(new Error('fixture-send-failed'));
+    await renderCreation(key, true);
+    await act(async () => latestCreation?.handleCreateSession());
+    await act(async () => pending.resolve());
+    await act(async () => latestState?.enqueueAttachments([new File(['new'], 'new.txt')]));
+    await act(async () => latestState?.setPrompt(''));
+    expect(composerDrafts.forKey(key).pendingMessage).not.toBeNull();
+    await act(async () => latestState?.setAttachments([]));
+    expect(composerDrafts.forKey(key).pendingMessage).toBeNull();
+    await act(async () => latestState?.setPrompt('a different task'));
+    mocks.createSession.mockResolvedValueOnce(undefined);
+    await act(async () => latestCreation?.handleCreateSession());
+    expect(mocks.createSession).toHaveBeenCalledTimes(2);
+    expect(mocks.sendMessage.mock.calls.map(([message]) => message.text)).toEqual(['old task caption', 'a different task']);
+  });
+
+  it('an external draft writer only changes the unsubmitted input during creation', async () => {
+    const key = 'external-during-creation';
+    composerDrafts.set(key, 'original caption');
+    const pending = deferCreation();
+    await renderCreation(key);
+    await act(async () => latestCreation?.handleCreateSession());
+    await act(async () => composerDrafts.set(key, 'external next draft'));
+    expect(container.querySelector('textarea')?.value).toBe('external next draft');
+    await act(async () => pending.resolve());
+    expect(mocks.createSession.mock.calls[0]?.[0].sessionConfig.initialSession.initialQueue[0].text).toBe('original caption');
+    expect(latestState?.prompt).toBe('external next draft');
+    expect(composerDrafts.get(key)).toBe('external next draft');
+  });
+
+  it('a completed request releases its preview once and cannot restore sent input after a callback error', async () => {
+    const key = 'success-once';
+    composerDrafts.set(key, 'original caption');
+    const pending = deferCreation();
+    const revoke = vi.spyOn(URL, 'revokeObjectURL');
+    mocks.created.mockImplementationOnce(() => { throw new Error('fixture-callback-failed'); });
+    await renderCreation(key);
+    await act(async () => latestState?.enqueueAttachments([new File(['image'], 'sent.png', { type: 'image/png' })]));
+    const preview = latestState?.attachments[0]?.previewUrl;
+    await act(async () => latestCreation?.handleCreateSession());
+    await remountCreation(key);
+    await act(async () => pending.resolve());
+    expect(latestState?.prompt).toBe('');
+    expect(latestState?.attachments).toEqual([]);
+    expect(mocks.createSession).toHaveBeenCalledOnce();
+    expect(mocks.created).toHaveBeenCalledOnce();
+    expect(revoke.mock.calls.filter(([url]) => url === preview)).toHaveLength(1);
+    expect(latestCreation?.deliveryError).toBeNull();
+    revoke.mockRestore();
+  });
+
+  it('discarding an in-flight task releases submitted previews on later failure without restoring the new draft', async () => {
+    const key = 'discard-pending';
+    composerDrafts.set(key, 'in-flight caption');
+    const pending = deferCreation();
+    const revoke = vi.spyOn(URL, 'revokeObjectURL');
+    await renderCreation(key);
+    await act(async () => latestState?.enqueueAttachments([new File(['image'], 'sent.png', { type: 'image/png' })]));
+    const preview = latestState?.attachments[0]?.previewUrl;
+    await act(async () => latestCreation?.handleCreateSession());
+    await act(async () => composerDrafts.discard(key));
+    await remountCreation(key);
+    await act(async () => latestState?.setPrompt('a different task'));
+    await act(async () => pending.reject());
+    expect(latestState?.prompt).toBe('a different task');
+    expect(latestState?.attachments).toEqual([]);
+    expect(latestCreation?.deliveryError).toBeNull();
+    expect(revoke.mock.calls.filter(([url]) => url === preview)).toHaveLength(1);
+    expect(mocks.createSession).toHaveBeenCalledOnce();
+    revoke.mockRestore();
+  });
 
   it('an explicit effort reset does not inherit the remembered level again', async () => {
     remember({
@@ -845,6 +1316,50 @@ describe('useInitialSessionState', () => {
     expect(latestState?.effort).toBeNull();
     await latestState?.rememberStartedConfiguration();
     expect(remembered()?.lastStarted).not.toHaveProperty('effort');
+  });
+
+  // gugu-dev#1579 (owner 2026-11-27 「B」) Only a level the person picked follows a model switch. The box says which one
+  // it is (`pickedEffort`, handed to the model menu), keeps it in the start memory across a restart and gives it to the
+  // session it starts; a level the app filled in is not one.
+  it('a level picked by hand is the picked level, kept across a restart and given to the session it starts', async () => {
+    // The last start ran at low, but nobody picked it.
+    remember({ provider: 'claude', model: 'claude-opus-4-8', effort: 'low' });
+    await renderProbe('project-1');
+    expect(latestState?.effort).toBe('low');
+    expect(latestState?.pickedEffort, 'a level remembered from a start is not a pick').toBeUndefined();
+    await act(async () => { latestState?.setEffort('high'); });
+    expect(latestState?.pickedEffort).toBe('high');
+    await latestState?.rememberStartedConfiguration('session-picked-1579');
+    expect(remembered()?.lastStarted).toMatchObject({ effort: 'high', pickedEffort: 'high' });
+    const { pickedEffort } = await import('./last-live-effort');
+    expect(pickedEffort('session-picked-1579')).toBe('high');
+
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await renderProbe('project-2');
+    expect(latestState?.pickedEffort, 'after a restart the level is still the person\'s').toBe('high');
+  });
+
+  it('a level picked on the model being switched to (the model card) is a pick; one carried by the switch is not', async () => {
+    await renderProbe('project-1');
+    await act(async () => { latestState?.setModel('claude-sonnet-5', 'low'); });
+    expect(latestState?.pickedEffort, 'carried or armed by the menu').toBeUndefined();
+    await act(async () => { latestState?.setModel('claude-opus-4-8', 'high', true); });
+    expect(latestState?.pickedEffort).toBe('high');
+  });
+
+  it('a level the app filled in is not remembered as picked, and a reset takes the pick back', async () => {
+    remember({ provider: 'claude', model: 'claude-opus-4-8', effort: 'low' });
+    await renderProbe('project-1');
+    expect(latestState?.effort).toBe('low');
+    await latestState?.rememberStartedConfiguration('session-filled-1579');
+    expect(remembered()?.lastStarted).not.toHaveProperty('pickedEffort');
+    const { pickedEffort } = await import('./last-live-effort');
+    expect(pickedEffort('session-filled-1579')).toBeUndefined();
+
+    await act(async () => { latestState?.setEffort('high'); });
+    await act(async () => { latestState?.setEffort(null); });
+    expect(latestState?.pickedEffort).toBeUndefined();
   });
 
   // #5973 —— 出厂偏好猜出来的那家不许当「上次用过的」:替身的答案顺序是
@@ -879,8 +1394,18 @@ describe('useInitialSessionState', () => {
     expect(mocks.setProviderOverride).not.toHaveBeenCalled();
   });
 
-  // owner 2026-09-21 真机实遇:在项目首页把 Codex 改成 Claude,回到「新建任务」又变回 Codex。
+  // owner 2026-09-21 真机实遇:在群页把 Codex 改成 Claude,回到「新建任务」又变回 Codex。
   // 换页面 = 重新挂载,而「这一次的选择」是挂载态;点一下就要落盘,❌ 不能等到会话建起来。
+  it('a guided one-off provider does not change the usual configuration even after creation', async () => {
+    remember({ provider: 'claude', model: 'usual-model' });
+    const before = remembered();
+    await renderProbe('project-1', { preferredProvider: 'codex', rememberConfiguration: false });
+    expect(latestState?.provider).toBe('codex');
+    await act(async () => { latestState?.setProvider('claude'); });
+    await latestState?.rememberStartedConfiguration('guided-session');
+    expect(remembered()).toEqual(before);
+  });
+
   it('carries a manual pick across a remount of the composer', async () => {
     await renderProbe('project-1');
     await act(async () => { latestState?.setProvider('codex'); });
@@ -926,6 +1451,48 @@ describe('useInitialSessionState', () => {
   });
 
   // 终端开关默认关:新会话走通用视角。
+  it('clears project-specific issue and permission choices while preserving the draft prompt', async () => {
+    const options = { resetPromptOnProjectChange: false };
+    await renderProbe('project-1', options);
+    const defaultPermission = latestState?.permissionMode;
+
+    await act(async () => {
+      latestState?.setPrompt('Preserve this draft');
+      latestState?.setIssueContext('Issue context for project one');
+      latestState?.setIssueContextEditorOpen(true);
+      latestState?.setIssueMentionContext('ENG-42', 'Details for ENG-42');
+      latestState?.setPermissionMode('full-access');
+    });
+    expect(latestState?.permissionMode).toBe('full-access');
+    expect(latestState?.issueContextEditorOpen).toBe(true);
+    expect(latestState?.issueMentionContexts).toEqual({ 'ENG-42': 'Details for ENG-42' });
+
+    await renderProbe('project-2', options);
+
+    expect(latestState?.prompt).toBe('Preserve this draft');
+    expect(latestState?.issueContext).toBeNull();
+    expect(latestState?.issueContextEditorOpen).toBe(false);
+    expect(latestState?.issueMentionContexts).toEqual({});
+    expect(latestState?.permissionMode).toBe(defaultPermission);
+  });
+
+  it('removes one issue mention context without removing other issues', async () => {
+    await renderProbe('project-1');
+
+    await act(async () => {
+      latestState?.setIssueMentionContext('ENG-42', 'Details for ENG-42');
+      latestState?.setIssueMentionContext('ENG-43', 'Details for ENG-43');
+    });
+    expect(latestState?.issueMentionContexts).toEqual({
+      'ENG-42': 'Details for ENG-42',
+      'ENG-43': 'Details for ENG-43',
+    });
+
+    await act(async () => latestState?.setIssueMentionContext('ENG-42', null));
+
+    expect(latestState?.issueMentionContexts).toEqual({ 'ENG-43': 'Details for ENG-43' });
+  });
+
   it('defaults to the general view when the provider supports ACP', async () => {
     await renderProbe('project-1');
 
@@ -970,19 +1537,21 @@ describe('useInitialSessionState', () => {
       expect(latestState?.attachments).toEqual([]);
     });
 
-    it('附件贴上来就传到那台机器 —— ❌ 按预留的任务 id 选线落到本机(那个 id 哪台机器都还不认识)', async () => {
+    it('附件在发首轮之前只是 chip:发的时候才放进那个会话的文件夹(P3),交回这一轮带的文件', async () => {
       await renderRemote(true);
-      mocks.remoteCommitAttachment.mockClear();
-      mocks.rpcCommitAttachment.mockClear();
+      mocks.placeFolderFile.mockClear();
       await act(async () => {
-        await latestState?.enqueuePathAttachments([new File(['x'], 'notes.txt', { type: 'text/plain' })]);
+        await latestState?.enqueueAttachments([new File(['x'], 'notes.txt', { type: 'text/plain' })]);
       });
+      expect(latestState?.attachments.map((chip) => chip.name)).toEqual(['notes.txt']);
+      expect(mocks.placeFolderFile).not.toHaveBeenCalled();
+      let files: unknown;
       await act(async () => {
-        expect(await latestState?.waitForPathAttachments()).toBe(true);
+        files = await latestState?.placeAttachments(async () => ({ chatId: 'dm-1', owner: 'owner-1' }), new Map());
       });
-      expect(mocks.remoteCommitAttachment).toHaveBeenCalledTimes(1);
-      expect(mocks.rpcCommitAttachment).not.toHaveBeenCalled();
-      expect(latestState?.pathAttachmentMentions()).toEqual(['@[notes.txt](/remote/notes.txt)']);
+      expect(mocks.placeFolderFile).toHaveBeenCalledExactlyOnceWith(expect.any(Object), { chatId: 'dm-1', owner: 'owner-1' },
+        { signal: expect.any(AbortSignal), onProgress: expect.any(Function) });
+      expect(files).toEqual([{ itemId: 'item-notes.txt', name: 'notes.txt' }]);
     });
 
     it('本机新建照常走本机附件通道', async () => {
@@ -1001,30 +1570,9 @@ describe('useInitialSessionState', () => {
     });
   });
 
-  it('scopes the inbound-none fallback to chat-page first turns', () => {
-    const kimiSessionpage = {
-      'acp': { identity: 'addressable' as const, messageTransport: 'router' as const },
-      'tui': {
-        identity: 'addressable' as const,
-        messageTransport: 'local-session' as const,
-        inbound: 'none' as const,
-      },
-    };
-
-    const legFrom = (creationSurface: 'session-page' | 'chat-page') => sessionpageLegForCreation({
-      sessionpage: kimiSessionpage,
-      preferred: 'tui',
-      terminalUnstartable: terminalLegUnstartableForCreation({
-        sessionpage: kimiSessionpage, prompt: { kind: 'argv' }, creationSurface, dispatchesToChat: false,
-      }),
-    });
-    expect(legFrom('session-page')).toBe('tui');
-    expect(legFrom('chat-page')).toBe('acp');
-  });
-
-  // 派进群里的任务(项目里的新任务)首句是任务卡:终端腿要有吃得下消息首句的启动通道,
+  // 派进群里的任务(项目里的新任务)首句是 Agent 卡:终端腿要有吃得下消息首句的启动通道,
   // 与主进程起 pty 时那道闸同一个函数(providerTakesMessageStartupInPty)。
-  it('locks Terminal for a dispatched task when the terminal leg cannot take the task card at startup', () => {
+  it('locks Terminal for a dispatched task when the terminal leg cannot take the Agent card at startup', () => {
     const codexLike = {
       sessionpage: {
         'acp': { identity: 'addressable' as const, messageTransport: 'router' as const },
@@ -1033,7 +1581,7 @@ describe('useInitialSessionState', () => {
       prompt: { kind: 'argv', startupDelivery: 'delivery-bridge' as const },
     };
     const unstartable = (prompt: typeof codexLike.prompt | { kind: string }, dispatchesToChat: boolean) =>
-      terminalLegUnstartableForCreation({ sessionpage: codexLike.sessionpage, prompt, creationSurface: 'session-page', dispatchesToChat });
+      terminalLegUnstartableForCreation({ sessionpage: codexLike.sessionpage, prompt, dispatchesToChat });
 
     expect(unstartable(codexLike.prompt, true)).toBe(true);
     expect(unstartable({ kind: 'argv' }, true)).toBe(false);
@@ -1110,9 +1658,10 @@ describe('useInitialSessionState', () => {
   // 存下、到点交给同一个翻译点。原来它把这一组关掉,工具栏上还自己编一句「咕咕模型尚未对 X 开通」——
   // 而那时咕咕的模型明明开着。
   it('offers the Gugu group on the unattended (scheduled) surface too', async () => {
-    platformCatalog({ models: [GLM], agentDefault: { modelId: 'glm-5.2' } });
+    platformCatalog({ models: [GLM], agentDefault: null });
 
     await renderProbe('project-1', { unattended: true }, true);
+    await act(async () => latestState?.setPlatformModel('glm-5.2'));
 
     expect(latestState?.platformModels).toEqual([GLM]);
     expect(latestState?.platformModel).toBe('glm-5.2');
@@ -1128,6 +1677,46 @@ describe('useInitialSessionState', () => {
     await act(async () => latestState?.setPlatformModel(null));
 
     expect(buildInitialSession(latestState!)).toHaveProperty('platformModel', null);
+  });
+
+  it('records a context choice only for its model in the new session', async () => {
+    platformCatalog({ models: [GLM], agentDefault: { modelId: 'glm-5.2' } });
+    await renderProbe('project-1');
+    await act(async () => latestState?.setPlatformModel('glm-5.2'));
+    expect(buildInitialSession(latestState!)).not.toHaveProperty('contextChoice');
+
+    const contextChoice = { model: 'platform:glm-5.2', window: 200_000 };
+    await act(async () => latestState?.setContextChoice?.(contextChoice));
+    expect(buildInitialSession(latestState!)).toMatchObject({
+      platformModel: { modelId: 'glm-5.2' },
+      contextChoice,
+    });
+    expect(settingsStore.get('contextThresholds')).toBeUndefined();
+
+    await act(async () => latestState?.setPlatformModel(null));
+    expect(buildInitialSession(latestState!)).not.toHaveProperty('contextChoice');
+  });
+
+  it('keeps a context choice with its draft and clears it once the new task exists', async () => {
+    const key = 'context-choice-creation';
+    const destination = 'context-choice-destination';
+    const choice = { model: 'platform:glm-5.2', window: 200_000 };
+    platformCatalog({ models: [GLM], agentDefault: { modelId: 'glm-5.2' } });
+    composerDrafts.set(key, 'first turn');
+    const pending = deferCreation();
+    await renderCreation(key);
+
+    await act(async () => latestState?.setPlatformModel('glm-5.2'));
+    await act(async () => latestState?.setContextChoice?.(choice));
+    await act(async () => composerDrafts.moveToEmpty(key, destination));
+    await remountCreation(destination);
+    await act(async () => latestState?.setPlatformModel('glm-5.2'));
+    expect(latestState?.contextChoice).toEqual(choice);
+
+    await act(async () => latestCreation?.handleCreateSession());
+    expect(mocks.createSession.mock.calls[0]?.[0].sessionConfig.initialSession.contextChoice).toEqual(choice);
+    await act(async () => pending.resolve());
+    expect(latestState?.contextChoice).toBeUndefined();
   });
 
   it('selects the provider default model instead of showing a generic model placeholder', async () => {
@@ -1204,54 +1793,6 @@ describe('useInitialSessionState', () => {
     // 只断言它的话,这条用例在档位退化回二值时照样绿。
     expect(latestState?.permissionMode).toBe('read-only');
     expect(latestState?.autoApprove).toBe(false);
-  });
-
-  // ⭐ #5597 —— 「草稿上显示的档 = 落库的档」在**聊天页**那一面。
-  //
-  // 之前这一面的决定不在 state 里:`buildInitialSession` 拿 `unattended` 无条件覆盖成
-  // full-access,于是草稿显示只读、会话开出 bypassPermissions,而且不报错。
-  // 现在这一面只保留一个**默认值**,选中值一律照选中的走。
-  describe('聊天页草稿的权限档(#5597)', () => {
-    it('默认是无人值守那一档 —— 那一面没有人守着答权限弹窗', async () => {
-      // autoApproveByDefault=false:会话页此刻的默认是 edit ⇒ 读到 full-access 只可能来自
-      // 聊天页那条分支,❌ 不可能是全局默认碰巧同值(否则这条用例证明不了任何事)。
-      await renderProbe('project-1', { creationSurface: 'chat-page' }, false);
-
-      expect(latestState?.permissionMode).toBe('full-access');
-      expect(latestState?.autoApprove).toBe(true);
-    });
-
-    // 阴控:同一把判据在会话页那一面必须读到**别的**值。少了它,上一条在
-    // 「creationSurface 整个没接上、两面都回落到同一个常量」时照样绿。
-    it('阴控:同一份设置下任务页那一面不是 full-access', async () => {
-      await renderProbe('project-1', { creationSurface: 'session-page' }, false);
-
-      expect(latestState?.permissionMode).toBe('edit');
-    });
-
-    // 只列这家 fixture **真声明过**的档(claude 没声明 plan ⇒ 选 plan 会被既有的降档钳夹成
-    // edit,那是另一条不变量,❌ 不要在这里混进来把判据搞成两件事)。
-    it.each(['read-only', 'edit'] as const)(
-      '在草稿上选 %s ⇒ state 就是它,❌ 不被无人值守默认顶掉',
-      async (mode) => {
-        await renderProbe('project-1', { creationSurface: 'chat-page' }, false);
-
-        await act(async () => latestState?.setPermissionMode(mode));
-
-        expect(latestState?.permissionMode).toBe(mode);
-        expect(latestState?.autoApprove).toBe(false);
-      },
-    );
-
-    // 聊天页不继承会话页那份「上次启动记住的档」:那是会话页的偏好(应用设置 newSessionMemory),
-    // 让它决定一个无人值守面的默认值,等于用一次无关的选择改掉这一面的产品默认。
-    it('不继承任务页记住的档', async () => {
-      remember({ provider: 'claude', permissionMode: 'read-only' });
-
-      await renderProbe('project-1', { creationSurface: 'chat-page' }, false);
-
-      expect(latestState?.permissionMode).toBe('full-access');
-    });
   });
 
   // 「已安排」到点自己开,也没人守着。它的表单不摆权限控件、主进程又只收无人值守那一档 ——
@@ -1355,6 +1896,8 @@ describe('InitialSessionField', () => {
   let container: HTMLDivElement;
 
   beforeEach(() => {
+    queryClient.clear();
+    followRendererSession('SIGNED_IN', 'fixture-owner');
     latestState = undefined;
     // ⚠️ 这一句原来**没有**,于是本 describe 的每个用例都继承上一个用例留下的目录状态 ——
     // 一直没出事,只因为在此之前没人在这里改过它,值恒是上一个 describe 的 beforeEach 留下的
@@ -1362,6 +1905,7 @@ describe('InitialSessionField', () => {
     // 而红的地方与那条用例毫无关系(「selectedModel 是 undefined」),看起来像别的 bug。
     // ⇒ 用例之间的独立性不能靠「没人碰过」。
     harnessCatalog(READY_CATALOG);
+    guguOfferRef.current = { offered: true };
     harnessCredentialRef.current = 'unknown';
     harnessCredentialRef.lastArgs = null;
     harnessCredentialRef.refresh = undefined;
@@ -1399,10 +1943,26 @@ describe('InitialSessionField', () => {
 
   async function renderField(props: React.ComponentProps<typeof FieldProbe> = {}) {
     await act(async () => {
-      root.render(React.createElement(FieldProbe, props));
+      // 「去登录」打开的连接面板读连接列表(react-query)。
+      root.render(React.createElement(QueryClientProvider, { client: queryClient }, React.createElement(FieldProbe, props)));
     });
-    await act(async () => {});
+    // The shared catalog query notifies on the next macrotask.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
   }
+
+  /**
+   * The Gugu catalog's answer is the second one after an empty first (auth race retry), so an
+   * empty or failing fixture answers after the retry delay. The harness notice waits for it: the
+   * catalog decides whether the session goes through the harness login at all.
+   */
+  async function guguCatalogAnswers() {
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)); });
+  }
+
+  it('lets task creation consume the draft after success instead of clearing on Enter', async () => {
+    await renderField();
+    expect((mocks.lastChatComposerProps as ChatComposerProps).editorOptions?.clearOnSubmit).toBe(false);
+  });
 
   /**
    * 清单口径:**acp 或 pty 任有一条可用即可**（owner 2026-08-28）。
@@ -1435,6 +1995,7 @@ describe('InitialSessionField', () => {
           {
             sessionId: 'codex-conversation',
             engine: 'codex',
+            title: 'Codex 1',
             identity: { users: { id: userId, display_name: 'Codex 1', gugu_number: null } },
           },
         ]);
@@ -1458,19 +2019,15 @@ describe('InitialSessionField', () => {
     ]);
   });
 
-  it('routes an uninstalled agent action to its agent detail in the library', async () => {
+  it('opens the product page of an agent Gugu cannot install here', async () => {
     await renderField();
-    (window as typeof window & {
-      __GUGU_OPEN_SESSIONPAGE_AGENT_INSTALL__?: (agentId: string) => void
-    }).__GUGU_OPEN_SESSIONPAGE_AGENT_INSTALL__ = mocks.hostInstallNavigation;
     const props = chatComposerProps();
     act(() => {
       props.onAgentAction?.('claude');
     });
-    expect(mocks.hostInstallNavigation).toHaveBeenCalledWith('claude');
-    expect(mocks.navigate).toHaveBeenCalledWith('library', {
-      tab: 'agents',
-      agentId: 'claude',
+    expect(mocks.navigate).toHaveBeenCalledWith('apps', {
+      location: { tab: 'agents', installed: undefined, detail: undefined },
+      agentDetail: { kind: 'agent-app-detail', agentId: 'claude' },
     });
   });
 
@@ -1511,6 +2068,7 @@ describe('InitialSessionField', () => {
           {
             sessionId: 'codex-conversation',
             engine: 'codex',
+            title: 'ENG-123 helper',
             identity: { users: { id: userId, display_name: 'ENG-123 helper', gugu_number: null } },
           },
         ]);
@@ -1716,9 +2274,10 @@ describe('InitialSessionField', () => {
   });
 
   it('leaves platformModel off the payload when a harness model is picked', async () => {
-    platformCatalog({ models: [GLM], agentDefault: { modelId: 'glm-5.2' } });
+    platformCatalog({ models: [GLM], agentDefault: null });
 
     await renderField();
+    await selectModel('platform:glm-5.2');
     expect(latestState?.platformModel).toBe('glm-5.2');
 
     await selectModel('claude-sonnet-5');
@@ -1732,8 +2291,8 @@ describe('InitialSessionField', () => {
   });
 
   // Chat UI(ACP)与终端(pty)都能用「咕咕提供的模型」,所以这个开关只决定会话类型 ——
-  // 它既不撤走分组,也不动已经选好的模型。
-  it('keeps the platform group selectable while the general view is selected', async () => {
+  // 它既不撤走咕咕模型，也不动已经选好的模型。
+  it('keeps platform models first when switching to the general view', async () => {
     platformCatalog({ models: [GLM], agentDefault: null });
 
     await renderField();
@@ -1747,9 +2306,9 @@ describe('InitialSessionField', () => {
     expect(latestState?.model).toBeNull();
     expect(chatComposerProps().selectedModel).toBe('platform:glm-5.2');
     expect(Object.keys(chatComposerProps().modelOptions ?? {})).toEqual([
+      'platform:glm-5.2',
       'claude-opus-4-8',
       'claude-sonnet-5',
-      'platform:glm-5.2',
     ]);
     // 没有冲突可说了:这行字只留给目录本身取不到的情况。
     expect(latestState?.platformNotice).toBeNull();
@@ -1762,10 +2321,11 @@ describe('InitialSessionField', () => {
   // 上一条是「切过去的过程中」,这条是「一进来就停在通用视角」(终端开关关着):
   // 预选、分组、载荷都得与编程视角一致,而不是靠切一次才回来。
   it('offers the platform group when the composer opens in the general view', async () => {
-    platformCatalog({ models: [GLM], agentDefault: { modelId: 'glm-5.2' } });
+    platformCatalog({ models: [GLM], agentDefault: null });
     settingsStore.set('terminal', { enabled: false });
 
     await renderField();
+    await selectModel('platform:glm-5.2');
 
     expect(latestState?.sessionView).toBe('general');
     expect(latestState?.platformModel).toBe('glm-5.2');
@@ -1792,32 +2352,35 @@ describe('InitialSessionField', () => {
     expect(payload?.platformModel).toEqual({ modelId: 'glm-5.2' });
   });
 
-  // 主进程给原因码,界面按码查文案表、❌ 原样转达原话(#6264 d22 / #6478 mac1)。
-  it('says why the platform group is missing by reason code, not by relaying the raw reason', async () => {
-    platformCatalog({ models: [], agentDefault: null, catalogError: 'gugu-models:runtime-not-connected' });
+  // The account catalog could not be read: the group is absent and the composer says so by reason code with a retry
+  // (it may clear by itself); ❌ the raw network or server text (#6264 d22 / #6478 mac1). Harness models stay selectable.
+  it('says a catalog that could not be read by reason code with a retry, never by the raw reason', async () => {
+    platformCatalog({ models: [], agentDefault: null, catalogError: 'net::ERR_PROXY_CONNECTION_FAILED' });
 
     await renderField();
+    await guguCatalogAnswers();
 
-    expect(latestState?.platformNotice).toBe('guguCatalog.reason.runtime-not-connected');
-    expect(toolbarText()).toContain('guguCatalog.reason.runtime-not-connected');
-    // 配置事实,重试不会变 ⇒ 不给重试。
-    expect(latestState?.retryPlatformCatalog).toBeUndefined();
-    expect(toolbarText()).not.toContain('harnessCatalog.retry');
-    // 说出原因不等于阻断:harness 模型照常可选。
+    expect(latestState?.platformNotice).toBe('guguCatalog.reason.host-not-ready');
+    expect(toolbarText()).not.toContain('net::');
+    expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({ title: 'guguCatalog.reason.host-not-ready', action: expect.objectContaining({ label: 'harnessCatalog.retry' }) }));
+    expect(latestState?.retryPlatformCatalog).toBeTypeOf('function');
     expect(chatComposerProps().selectedModel).toBe('claude-opus-4-8');
   });
 
-  it('shows an unreachable catalog as a retryable notice without the raw network error', async () => {
-    // 宿主把 `net::ERR_PROXY_CONNECTION_FAILED` 这类原文只记日志,界面上只收到码。
-    platformCatalog({ models: [], agentDefault: null, catalogError: 'gugu-models:unreachable' });
+  it('offers the Gugu group when the machine says it is offered, and withdraws it when the machine stops offering it', async () => {
+    platformCatalog({ models: [GLM], agentDefault: null });
 
     await renderField();
+    await guguCatalogAnswers();
+    expect(latestState?.platformModels).toEqual([GLM]);
+    expect(latestState?.platformNotice).toBeNull();
 
-    expect(latestState?.platformNotice).toBe('guguCatalog.reason.unreachable');
-    const text = toolbarText();
-    expect(text).not.toContain('net::');
-    expect(text).toContain('harnessCatalog.retry');
-    expect(latestState?.retryPlatformCatalog).toBeTypeOf('function');
+    guguOfferRef.current = { offered: false, reason: 'gugu-models:no-identity-chat' };
+    // The machine's answer is read again (as on every mount and focus): the group follows it.
+    await act(async () => { await queryClient.refetchQueries(); });
+    await guguCatalogAnswers();
+    expect(latestState?.platformModels).toEqual([]);
+    expect(latestState?.platformNotice).toBe('guguCatalog.reason.no-identity-chat');
   });
 
   // #137 owner 2026-10-23:「已经说了设备下线,这里有必要再说一个错误的提示吗」—— 目录是问那台机器要的,
@@ -1838,6 +2401,7 @@ describe('InitialSessionField', () => {
       await act(async () => {});
     };
     await renderOn(true);
+    await guguCatalogAnswers();
     expect(latestState?.platformNotice).toBe('guguCatalog.reason.host-not-ready');
     // 这边知道它没连上了:那句是机器离线的结果,不再说
     await renderOn(false);
@@ -1846,18 +2410,6 @@ describe('InitialSessionField', () => {
     expect(latestState?.retryPlatformCatalog).toBeUndefined();
     expect(toolbarText()).not.toContain('guguCatalog.reason');
     expect(toolbarText()).not.toContain('harnessCatalog.retry');
-  });
-
-  it('never puts a raw server message on screen (#6264 d22: "model access server is not configured")', async () => {
-    // 老版本宿主(或别的机器)把服务端原文塞进了原因那一格:认不出 ⇒ 说「暂时用不了」,旁边给重试;
-    // ❌ 原话,也 ❌ 静默。
-    platformCatalog({ models: [], agentDefault: null, catalogError: 'model access server is not configured' });
-
-    await renderField();
-
-    expect(latestState?.platformNotice).toBe('guguCatalog.reason.unknown');
-    expect(toolbarText()).not.toContain('not configured');
-    expect(latestState?.retryPlatformCatalog).toBeTypeOf('function');
   });
 
   it('defaults to the model the harness itself has selected', async () => {
@@ -1891,18 +2443,26 @@ describe('InitialSessionField', () => {
     expect(latestState?.model).toBeNull();
   });
 
-  it('says why the model picker is empty instead of just showing "Not selected"', async () => {
-    // 真机上抓到的缺口:mac1 没装 claude,composer 只显示一个「Model / Not selected」,
-    // 不给任何理由。选择器为空是对的,沉默不是。
-    harnessCatalog({ kind: 'not-installed' });
-
-    await renderField();
-
-    expect(chatComposerProps().modelOptions ?? {}).toEqual({});
-    // 断的是「取了哪条 key、插了哪个 agent 名」—— 文案本体在词表里，两语由 messages 元测试守。
-    expect(latestState?.harnessNotice).toBe('harnessCatalog.notInstalled|Claude Code');
-    expect(toolbarText()).toContain('harnessCatalog.notInstalled');
-    expect(toolbarText()).toContain('Claude Code');
+  it('the agents or the model list read before, a re-read that failed: said with a retry, both still offered', async () => {
+    harnessCatalog({ kind: 'ready', models: [{ id: 'opus', name: 'Opus' }], selected: 'opus', efforts: [], selectedEffort: null });
+    platformCatalog({ models: [GLM], agentDefault: null });
+    try {
+      keptReadErrors.agents = new Error('machine unreachable');
+      await renderField();
+      expect(noticeText()).toMatch(/Could not load the latest content|无法获取最新内容/);
+      expect(chatComposerProps().agentOptions?.length).toBeGreaterThan(0);
+      keptReadErrors.agents = null;
+      await renderField();
+      expect(mocks.dismissNotice).toHaveBeenCalled();
+      mocks.notify.mockClear();
+      keptReadErrors.catalog = new Error('harness gone');
+      await renderField();
+      expect(noticeText()).toMatch(/Could not load the latest content|无法获取最新内容/);
+      expect(Object.keys(chatComposerProps().modelOptions ?? {})).toContain('opus');
+    } finally {
+      keptReadErrors.agents = null;
+      keptReadErrors.catalog = null;
+    }
   });
 
   it('stays silent about the model catalog while no agent is selected', async () => {
@@ -1915,6 +2475,52 @@ describe('InitialSessionField', () => {
 
     expect(latestState?.harnessNotice).toBeNull();
     expect(toolbarText()).not.toContain('harnessCatalog.loading');
+  });
+
+  it('does not judge the harness login before the Gugu catalog says which route the session takes', async () => {
+    // Each New task mount starts from an empty Gugu catalog. Judging the harness then raised
+    // "Claude Code requires sign-in" and retracted it once the Gugu model arrived (owner 11-10).
+    harnessCatalog({
+      kind: 'auth-required',
+      authMethods: [{ id: 'oauth', name: 'OAuth', kind: 'agent' }],
+      efforts: [],
+      selectedEffort: null,
+    });
+    let answer: (response: PlatformModelCatalogResponse) => void = () => {};
+    mocks.invoke.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+
+    await renderField();
+    expect(mocks.notify).not.toHaveBeenCalled();
+
+    await act(async () => answer({ models: [GLM], agentDefault: null }));
+    expect(mocks.notify).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('keeps the install warning only when the remote auto-install explanation is absent (%s)', async (showNote) => {
+    harnessCatalog({ kind: 'not-installed' });
+    await renderField();
+    const agents = agentFixtureRef.current;
+    mocks.notify.mockClear();
+    agentFixtureRef.current = (agents as Array<{ id: string }>).map(agent =>
+      agent.id === 'claude' ? { ...agent, reading: 'not-detected' } : agent);
+    try {
+      await act(async () => root.render(React.createElement(QueryClientProvider, { client: queryClient },
+        React.createElement(LibraryHostProvider, {
+          value: machineLibraryHost({ deviceId: 'remote', deviceLabel: 'Remote', online: true, lastSeenAt: null }),
+          children: React.createElement(FieldProbe, { options: {
+            remoteInstall: { machine: { deviceId: 'remote', label: 'Remote' }, showNote },
+          } }),
+        }),
+      )));
+      expect(latestState?.remoteInstall.beforeCreate).toBeTypeOf('function');
+      expect(latestState?.machine).toBe('remote');
+      expect(latestState?.remoteInstall.note).not.toBeNull();
+      await guguCatalogAnswers();
+      const titles = noticeText();
+      expect(titles.includes('harnessCatalog.notInstalled')).toBe(!showNote);
+    } finally {
+      agentFixtureRef.current = agents;
+    }
   });
 
   it('tells apart not-installed from needs-login', async () => {
@@ -1931,109 +2537,40 @@ describe('InitialSessionField', () => {
     });
 
     await renderField();
+    await guguCatalogAnswers();
 
     expect(latestState?.harnessNotice).toBe('harnessCatalog.authRequiredWith|Claude Code|OAuth');
-    expect(toolbarText()).toContain('harnessCatalog.authRequiredWith');
+    expect(noticeText()).toContain('harnessCatalog.authRequiredWith');
   });
 
-  it('hands a needs-login harness a way to actually sign in, not just the news', async () => {
-    // owner 2026-08-26 实测的缺口:咕咕说了「需要先登录(Login with Kimi account)」,
-    // 然后就没有然后了 —— 一句陈述,没有下一步。这条断言钉的是「下一步存在,且它真的通向
-    // 那个跑 `<cli> login` 的登录终端」。
+  /** 「去登录」打开的是这一家的连接面板(#2507,与订阅页、资源库详情同一块),留在原草稿 —— ❌ 跳资源库、❌ 自己弹登录终端。 */
+  function expectConnectionPanel(provider: string, machine: string | null) {
+    const panel = latestState?.connectionPanel;
+    expect(React.isValidElement(panel)).toBe(true);
+    expect((panel as React.ReactElement).type).toBe(SubscriptionConnections);
+    expect((panel as React.ReactElement<{ agent: { id: string }; machine: string | null }>).props)
+      .toMatchObject({ agent: { id: provider }, machine });
+    expect(mocks.navigate).not.toHaveBeenCalled();
+    expect(modalStore.activeModalId).not.toBe('agentSignInModal');
+  }
+
+  it.each([
+    { provider: 'claude', expired: false },
+    { provider: 'codex', expired: false },
+    { provider: 'kimi', expired: false },
+    { provider: 'kimi', expired: true },
+  ])('omits the model menu login entry for $provider (expired: $expired)', async ({ provider, expired }) => {
     harnessCatalog({
       kind: 'auth-required',
-      authMethods: [{ id: 'login', name: 'Login with Kimi account', kind: 'agent' }],
+      authMethods: [{ id: 'login', name: 'Vendor sign-in', kind: 'agent' }],
       efforts: [],
       selectedEffort: null,
+      expired,
     });
-    platformCatalog({ models: [GLM], agentDefault: null });
-
-    await renderField({ provider: 'kimi' });
-
-    // ⚠️ **2026-08-28 换了载体**:这条路从前挂在一条右下角 toast(「{name} 未登录」)上,
-    //    现在挂在模型清单**里**的一组(渐进披露,owner 定;理由见组件那侧的
-    //    `ComposerModelUnlock`)。断言跟着换到入口本身,不再断言那条已删除的 toast。
-    const unlock = latestState?.harnessModelUnlock;
-    // 先证明入口本身还在 —— 没有它,下面那句「点了会开登录终端」会平凡地对 undefined 为真。
-    expect(unlock, '未登录时模型清单里那条「去登录」不见了').toBeTruthy();
-    // translate 的 mock 把参数拼在 key 后面 —— 所以顺带钉住「这一组说的是**哪一家**」。
-    // 组头与「登录之后」那一档共用同一个键 —— 同一档换内容不换标题。
-    expect(unlock?.groupLabel).toBe('harnessCatalog.ownModelsGroup|Kimi');
-    expect(unlock?.label).toBe('harnessCatalog.unlockModels|Kimi');
-
-    // 反例对照:那条 toast 必须**真的没了** —— 只删渲染、判据仍绿的话这里会红。
-    expect(
-      mocks.toast.mock.calls.some(([arg]) =>
-        (arg as { title?: string }).title?.startsWith('harnessCatalog.byokLoginOptional')
-      ),
-      '那条「未登录」toast 又回来了 —— 它对当下的任务没作用,是噪音'
-    ).toBe(false);
-
-    (window as typeof window & {
-      __GUGU_OPEN_SESSIONPAGE_AGENT_INSTALL__?: (agentId: string) => void
-    }).__GUGU_OPEN_SESSIONPAGE_AGENT_INSTALL__ = mocks.hostInstallNavigation;
-    act(() => latestState?.harnessSignIn?.());
-
-    /**
-     * 真的走到了那条路 —— 现在的落点是**抽屉的「账号」行**(#6100),不再是这里自己弹的登录终端。
-     * 入口的判据没变:这一条只对**自己声明了命令行登录方式**的家出现(kimi 声明了 kimi-login),
-     * 那道闸在 `resolveSignInMethod`,阴控在下面那条「没声明 CLI 登录的家没有这条出路」。
-     *
-     * 两半缺一不可:外壳管顶层 tab,会话页管自己的资源库路由。
-     */
-    expect(mocks.hostInstallNavigation).toHaveBeenCalledWith('kimi');
-    expect(mocks.navigate).toHaveBeenCalledWith('library', { tab: 'agents', agentId: 'kimi' });
-    // 阴控:composer ❌ 不再自己开登录终端。
+    await renderField({ provider });
+    expect(chatComposerProps()).not.toHaveProperty('modelUnlock');
+    expect(chatComposerProps()).not.toHaveProperty('onModelUnlock');
     expect(modalStore.activeModalId).not.toBe('agentSignInModal');
-  });
-
-  it('#6264 所选机器不是本机:「登录以使用」在那台机器上登录,❌ 跳本机资源库', async () => {
-    // owner 2026-09-23 真机:远端选 Codex,点「登录以使用 Codex 模型」打开的是**本机**资源库的 Codex
-    // (/opt/homebrew/bin/codex、「已登录」)—— 全是这台电脑的事。钉住:落点是登录窗口、目标是那台机器。
-    harnessCatalog({ kind: 'auth-required', authMethods: [], efforts: [], selectedEffort: null });
-    platformCatalog({ models: [GLM], agentDefault: null });
-    runInAction(() =>
-      remoteHostsStore.hosts.set('dev-walk', {
-        device: { id: 'dev-walk', label: '走查机', isOnline: true, platform: 'linux', lastSeenAt: null, sessionDigest: null, directTerminal: false },
-        link: 'open',
-        synced: true,
-      })
-    );
-    await act(async () => {
-      root.render(
-        React.createElement(
-          LibraryHostProvider,
-          { value: machineLibraryHost({ deviceId: 'dev-walk', deviceLabel: '走查机', online: true, lastSeenAt: null }) },
-          React.createElement(FieldProbe, { provider: 'kimi' })
-        )
-      );
-    });
-    await act(async () => {});
-
-    expect(latestState?.harnessModelUnlock?.label).toBe('harnessCatalog.unlockModels|Kimi');
-    (window as typeof window & {
-      __GUGU_OPEN_SESSIONPAGE_AGENT_INSTALL__?: (agentId: string) => void
-    }).__GUGU_OPEN_SESSIONPAGE_AGENT_INSTALL__ = mocks.hostInstallNavigation;
-    act(() => latestState?.harnessSignIn?.());
-
-    expect(modalStore.activeModalId).toBe('agentSignInModal');
-    const args = modalStore.activeModalArgs as {
-      providerId: string;
-      remote?: { deviceId: string; deviceLabel: string; headless: boolean; command: string };
-      onClose: () => void;
-    };
-    expect(args.providerId).toBe('kimi');
-    expect(args.remote).toMatchObject({ deviceId: 'dev-walk', deviceLabel: '走查机', command: 'kimi login' });
-    // 本机那条路一步都没走。
-    expect(mocks.navigate).not.toHaveBeenCalled();
-    expect(mocks.hostInstallNavigation).not.toHaveBeenCalled();
-    // 「去装」同理:远端没有跳本机资源库这一步。
-    expect(chatComposerProps().onAgentAction).toBeUndefined();
-    // 关窗(登没登成只有那台机器知道)⇒ 这一家的目录重问(那台机器那一份在同一前缀下)。
-    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
-    act(() => args.onClose());
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['agents', 'modelCatalog', 'kimi'] });
-    act(() => modalStore.closeModal());
   });
 
   it('tells a forced-login harness how to sign in, and does not claim Gugu models work', async () => {
@@ -2054,7 +2591,7 @@ describe('InitialSessionField', () => {
     //    照抄会变成一句**恒真**的空话。换成它真正守着的那件事:`byokLoginOptional` 对这一家
     //    必须仍为 false —— 它一旦被误判成 true,`harnessNoticeMessage` 就会被闭掉,
     //    工具栏上那句「需要先登录」会连同它一起消失。这一条能红。
-    expect(toolbarText(), '强制登录那一家的行内说明不该被 byokLoginOptional 闭掉').toContain(
+    expect(noticeText(), 'A required login must remain visible through the shared outlet').toContain(
       'harnessCatalog.authRequiredWith'
     );
 
@@ -2070,15 +2607,11 @@ describe('InitialSessionField', () => {
     expect(args.signInMethod?.id).toBe('qoder-login');
     expect(args.signInMethod?.description).toContain('qodercli login');
 
-    (window as typeof window & {
-      __GUGU_OPEN_SESSIONPAGE_AGENT_INSTALL__?: (agentId: string) => void
-    }).__GUGU_OPEN_SESSIONPAGE_AGENT_INSTALL__ = mocks.hostInstallNavigation;
-    act(() => args.onSuccess({ action: 'sign-in' }));
+    mocks.navigate.mockClear();
+    await act(async () => { args.onSuccess({ action: 'sign-in' }); });
 
-    // #6100:「去登录」把人送到抽屉的「账号」那一行,❌ 不在这里再弹一个登录终端。
-    expect(mocks.hostInstallNavigation).toHaveBeenCalledWith('qoder');
-    expect(mocks.navigate).toHaveBeenCalledWith('library', { tab: 'agents', agentId: 'qoder' });
-    expect(modalStore.activeModalId).not.toBe('agentSignInModal');
+    // #2507:「去登录」打开这一家的连接面板(「添加连接 → 账号」),❌ 跳资源库、❌ 这里再弹一个登录终端。
+    expectConnectionPanel('qoder', null);
   });
 
   it('offers no sign-in exit when the harness declares no CLI login', async () => {
@@ -2099,80 +2632,38 @@ describe('InitialSessionField', () => {
     ).toBeNull();
   });
 
-  it('keeps the only way to sign in inside the model list, never in the toolbar', async () => {
-    // 咕咕的模型这时**拿不到**（默认 invoke 就是 reject）⇒ 那句「需要先登录」占着工具栏。
-    // 这一排里从前还并排着一枚「去登录」，owner 2026-09-05 令删：用咕咕提供的模型不需要登录
-    // 任何一家，那颗按钮在用户扫一眼底排的那一刻与他要做的事无关；更硬的理由是它会退化成
-    // **语义为空** —— 选了平台模型时那句状态被刻意闭掉、按钮却不受这个条件管，于是变成一个
-    // 没有上下文的「去登录」贴在一个不需要登录的模型旁边（owner 截图报的正是这一格）。
+  it('shows the unavailable model catalog notice without a login button in the toolbar', async () => {
     harnessCatalog({
       kind: 'auth-required',
       authMethods: [{ id: 'login', name: 'Login with Kimi account', kind: 'agent' }],
       efforts: [],
       selectedEffort: null,
     });
-
     await renderField({ provider: 'kimi' });
-
-    // 阳性对照：那句状态确实还在这一排里 —— 否则下面「这一排点不出登录」平凡为真。
-    expect(toolbarText()).toContain('harnessCatalog.authRequiredWith');
-    expect(toolbarOpensSignIn(), '工具栏又长出一条通向登录的路了').toBe(false);
-
-    // 而这条路本身必须存在，它搬去了模型清单里那一组。
-    expect(latestState?.harnessModelUnlock, '路没了不等于搬走了').toBeTruthy();
-    (window as typeof window & {
-      __GUGU_OPEN_SESSIONPAGE_AGENT_INSTALL__?: (agentId: string) => void
-    }).__GUGU_OPEN_SESSIONPAGE_AGENT_INSTALL__ = mocks.hostInstallNavigation;
-    act(() => latestState?.harnessSignIn?.());
-    // #6100:落点从「这里自己弹一个登录终端」改成抽屉的「账号」行 —— 登录终端只有一个主人。
-    // ⚠️ 阴控在下面那行:composer ❌ 不再开任何弹窗。
-    expect(mocks.hostInstallNavigation).toHaveBeenCalledWith('kimi');
-    expect(mocks.navigate).toHaveBeenCalledWith('library', { tab: 'agents', agentId: 'kimi' });
-    expect(modalStore.activeModalId).not.toBe('agentSignInModal');
+    await guguCatalogAnswers();
+    expect(noticeText()).toContain('harnessCatalog.authRequiredWith');
+    expect(toolbarOpensSignIn()).toBe(false);
   });
 
-  it('puts no sign-in row in the model list when it has no login to offer', async () => {
-    // 阴性对照。少了它，上面那条与「这一格恒有值」同形。
-    // ❌ 摆一个点了打不开任何东西的「去登录」——控件要么真生效要么不渲染。
+  it('drops the sign-in notice when one of the person\'s API-key models runs on this harness', async () => {
+    // 阴性对照是上一条:同一家、同一个 auth-required,没有 API key 模型时那句「需要先登录」在。
+    // 有一条这家能跑的 API key 模型时,不登录也有路(Antigravity 没登 Google 照样跑完一轮),❌ 再说「需要先登录」。
     harnessCatalog({
       kind: 'auth-required',
-      authMethods: [{ id: 'oauth', name: 'OAuth', kind: 'agent' }],
+      authMethods: [{ id: 'login', name: 'Login with Kimi account', kind: 'agent' }],
       efforts: [],
       selectedEffort: null,
     });
-
-    await renderField({ provider: 'nologin' });
-
-    // 阳性对照：那句状态照说 —— 「没有下一步」不等于「什么都不说」。
-    expect(toolbarText()).toContain('harnessCatalog.authRequiredWith');
-    expect(latestState?.harnessSignIn).toBeNull();
-    expect(latestState?.harnessModelUnlock, '清单里摆了一条点不开的死行').toBeNull();
-  });
-
-  it('offers no sign-in for the other three catalog states', async () => {
-    // 「该去装」与「坏了可重试」各有各的去处 —— 共用这条路会把用户送去一个解决不了他问题的地方。
-    harnessCatalog({ kind: 'not-installed' });
+    mocks.customModels = [{
+      id: 'own-key', name: 'Own key', credentialRef: 'own-key-ref', keySaved: true, preset: null,
+      endpoints: [{ protocol: 'openai-chat-completions', baseUrl: 'http://127.0.0.1:9/v1' }],
+      models: [{ id: 'own-model', label: 'Own model' }],
+    }];
+    modalStore.closeModal(); // 单例:上一条用例开的窗会留到这里。
     await renderField({ provider: 'kimi' });
-    expect(latestState?.harnessSignIn).toBeNull();
-
-    harnessCatalog({ kind: 'unavailable', reason: 'boom' });
-    await renderField({ provider: 'kimi' });
-    expect(latestState?.harnessSignIn).toBeNull();
-  });
-
-  // #6692:读不到目录的原因从前只走 toast,而 <Toaster/> 只挂在会话页 —— 对话页「新建 Agent」用的是同一个
-  // section,原因在那里无处可见。现在就地一行,两页一样;原文只取第一行、遮掉路径(与启动失败同一个口径)。
-  it('says why the harness catalog could not be read right under the composer, not in a toast', async () => {
-    harnessCatalog({
-      kind: 'unavailable',
-      reason: 'Hermes is not connected to any AI provider yet. Run `hermes model` in /Users/me/.hermes\n    at probe (catalog.ts:12)',
-    });
-    await renderField({ provider: 'kimi' });
-
-    expect(latestState?.harnessNotice).toContain('harnessCatalog.unavailable');
-    const line = container.querySelector('[data-testid="harness-catalog-failure-detail"]');
-    expect(line?.textContent).toBe('Hermes is not connected to any AI provider yet. Run `hermes model` in [path]');
-    expect(mocks.toast).not.toHaveBeenCalled();
+    await guguCatalogAnswers();
+    expect(noticeText()).not.toContain('harnessCatalog.authRequiredWith');
+    expect(modalStore.activeModalId).not.toBe('harnessLoginRequiredModal');
   });
 
   it('drops the harness notice once a platform model is picked', async () => {
@@ -2188,11 +2679,29 @@ describe('InitialSessionField', () => {
     expect(toolbarText()).not.toContain('harnessCatalog.');
   });
 
-  it('stays quiet when the request itself never got through', async () => {
-    // 默认 invoke 就是 reject —— 我们编不出用户看得懂的原因,那就不说。
+  it('keeps an outdated engine said and blocks the start, a Gugu model or not (owner 12-06: Kilo 7.5.6)', async () => {
+    // A Gugu model still runs on this computer's harness: one below its floor fails to start either way.
+    harnessCatalog({
+      kind: 'unavailable', reason: 'kilocode acp requires harness runtime 7.8.27 or newer; found 7.5.6.',
+      reasonCode: 'runtime-outdated', upgrade: { installedVersion: '7.5.6', supportedFloor: '7.8.27' },
+    });
+    platformCatalog({ models: [GLM], agentDefault: null });
+
+    await renderField();
+    await selectModel('platform:glm-5.2');
+
+    expect(latestState?.platformModel).toBe('glm-5.2');
+    expect(latestState?.harnessNotice).toBe('harnessCatalog.runtimeOutdated|Claude Code|7.5.6|7.8.27');
+    expect(latestState?.engineOutdated).toBe(true);
+  });
+
+  it('holds the model trigger while the Gugu catalog is on its way (❌ the harness default, then a Gugu model)', async () => {
+    mocks.invoke.mockImplementation(() => new Promise(() => {}));
     await renderField();
 
+    expect(latestState?.modelKnown).toBe(false);
     expect(latestState?.platformNotice).toBeNull();
+    expect(chatComposerProps().modelUnknown).toBe(true);
   });
 
   it('remembers a started platform model so the next composer opens on it', async () => {
@@ -2218,6 +2727,486 @@ describe('InitialSessionField', () => {
     await renderField();
 
     expect(latestState?.platformModel).toBe('glm-5.2');
+  });
+
+  // What the field itself hands the composer (a stand-in here: these read its props and call its callbacks) for the
+  // controls the cases above leave alone.
+  describe('composer controls', () => {
+    /** The agent list before a case added to it, put back after the case. */
+    let agentsBefore: unknown[] | undefined;
+
+    afterEach(() => {
+      if (agentsBefore) agentFixtureRef.current = agentsBefore;
+      agentsBefore = undefined;
+      agentFixtureRef.installing.clear();
+      mocks.promptLibrary = [];
+      mocks.appPrompts = [];
+      mocks.droppedPath = '';
+      mocks.lastViewerProps = null;
+    });
+
+    /** Adds agents to the list for this case (the default list exists once something has read it), then clears the box. */
+    async function addAgents(...extra: object[]) {
+      await renderField();
+      agentsBefore = agentFixtureRef.current;
+      agentFixtureRef.current = [...(agentsBefore ?? []), ...extra];
+      await act(async () => root.render(null));
+    }
+
+    /** An installed agent with a chat (ACP) leg only; `capabilities` replaces any of its fields. */
+    function acpAgent(id: string, name: string, capabilities: object) {
+      return {
+        id,
+        name,
+        status: 'available',
+        reading: 'installed',
+        capabilities: {
+          acp: { kind: 'supported' },
+          autoApprove: { kind: 'none' },
+          models: { kind: 'none' },
+          effort: { kind: 'none' },
+          sessionpage: { acp: { identity: 'addressable', messageTransport: 'router' } },
+          ...capabilities,
+        },
+      };
+    }
+
+    it.each(['auto', 'method', 'path'])('lets only automatic Codex reach preflight below the chat floor (%s)', async (kind) => {
+      await addAgents({ ...acpAgent('codex', 'Codex', {}), used: { kind } });
+      harnessCatalog({ kind: 'unavailable', reason: 'old Codex', reasonCode: 'runtime-outdated',
+        upgrade: { installedVersion: '0.120.0', supportedFloor: '0.136.0' } });
+      await renderField({ provider: 'codex' });
+      expect(latestState?.provider).toBe('codex');
+      expect(latestState?.engineOutdated).toBe(kind !== 'auto');
+    });
+
+    it.each(['auto', 'path'])('selects broken Codex for preflight only in automatic mode (%s)', async (kind) => {
+      await addAgents({ ...acpAgent('codex', 'Codex', {}), used: { kind }, status: 'error', reading: 'detected-but-broken' });
+      await renderField();
+      const codex = chatComposerProps().agentOptions?.find(option => option.id === 'codex');
+      expect(codex).toBeDefined();
+      expect(Boolean(codex?.action)).toBe(kind !== 'auto');
+    });
+
+    async function flush() {
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    }
+
+    /** The Terminal / General control the field puts in the composer's toolbar, as it hands it over (null = none). */
+    function sessionViewControlProps(): React.ComponentProps<typeof SessionViewControl> | null {
+      const extra = chatComposerProps().toolbarExtra;
+      if (!React.isValidElement<{ children?: React.ReactNode }>(extra)) return null;
+      const control = React.Children.toArray(extra.props.children)
+        .find((child) => React.isValidElement(child) && child.type === SessionViewControl);
+      return control ? (control as React.ReactElement<React.ComponentProps<typeof SessionViewControl>>).props : null;
+    }
+
+    it('frames the composer: the placeholder names the agent, the verb tag is drawn for it, the inline send forwards', async () => {
+      await renderField();
+      expect(chatComposerProps().placeholder).toBe('Describe what the agent should do, or use / to select a prompt...');
+      expect(chatComposerProps().showSubmitButton).toBe(false);
+      expect(chatComposerProps().canSubmit).toBe(false);
+      // No send of its own: submitting does nothing.
+      expect(() => chatComposerProps().onSubmit('typed text')).not.toThrow();
+
+      const tag = vi.fn((agentId: string | undefined) => `tag:${agentId}`);
+      const onSubmit = vi.fn();
+      await renderField({ fieldProps: {
+        placeholder: (name: string) => `What should ${name} do?`,
+        verb: { tone: 'task', tag },
+        onSubmit,
+        canSubmit: true,
+        textareaClassName: 'fixture-textarea',
+      } });
+      const props = chatComposerProps();
+      expect(props.placeholder).toBe('What should Claude Code do?');
+      expect(props.tone).toBe('task');
+      expect(tag).toHaveBeenLastCalledWith('claude');
+      expect(props.leading).toBe('tag:claude');
+      expect(props.className).toBe('fixture-textarea');
+      expect(props.showSubmitButton).toBe(true);
+      expect(props.canSubmit).toBe(true);
+      void props.onSubmit('typed text');
+      expect(onSubmit).toHaveBeenCalledOnce();
+      expect(onSubmit).toHaveBeenCalledWith();
+
+      // No agent chosen yet: the tag is drawn for none.
+      effectiveProviderRef.noProviderSelected = true;
+      await renderField({ fieldProps: { verb: { tone: 'task', tag } } });
+      expect(tag).toHaveBeenLastCalledWith(undefined);
+      expect(chatComposerProps().selectedAgent).toBeUndefined();
+    });
+
+    it('lists the agents that have a session-page leg, offers to install a missing one, and a pick is the provider override', async () => {
+      await addAgents({
+        id: 'aider',
+        name: 'Aider',
+        status: 'missing',
+        reading: 'not-detected',
+        capabilities: {
+          acp: { kind: 'none' },
+          autoApprove: { kind: 'none' },
+          models: { kind: 'none' },
+          effort: { kind: 'none' },
+          sessionpage: { tui: { identity: 'addressable', messageTransport: 'local-session' } },
+        },
+      });
+      agentFixtureRef.installing.add('aider');
+      await renderField();
+
+      const options = chatComposerProps().agentOptions ?? [];
+      // Qoder and No Login CLI have no usable leg: not offered. The missing one sorts after the installed ones.
+      expect(options.map(({ id, groupLabel, disabled }) => [id, groupLabel, disabled])).toEqual([
+        ['claude', 'agentsPage.installed', false],
+        ['cursor', 'agentsPage.installed', false],
+        ['kimi', 'agentsPage.installed', false],
+        ['droid', 'agentsPage.installed', false],
+        ['opencode', 'agentsPage.installed', false],
+        ['aider', 'agentsPage.notInstalled', false],
+      ]);
+      expect(options.filter((option) => option.action).map(({ id, action }) => [id, action])).toEqual([
+        ['aider', { label: 'composer.agentInstall', busy: true, busyLabel: 'composer.agentInstalling' }],
+      ]);
+      expect(chatComposerProps().agentOptionsLoading).toBe(false);
+      expect(chatComposerProps().selectedAgent).toBe('claude');
+
+      await act(async () => chatComposerProps().onAgentChange?.('kimi'));
+      expect(mocks.setProviderOverride).toHaveBeenLastCalledWith('kimi');
+      expect(remembered()?.lastPicked).toBe('kimi');
+    });
+
+    it('starts the install from the menu and keeps the agent as the pick', async () => {
+      await addAgents({ id: 'aider', name: 'Aider', status: 'missing', reading: 'not-detected',
+        installOptions: [{ method: 'mise', managed: true }],
+        capabilities: { acp: { kind: 'none' }, autoApprove: { kind: 'none' }, models: { kind: 'none' }, effort: { kind: 'none' },
+          sessionpage: { tui: { identity: 'addressable', messageTransport: 'local-session' } } } });
+      await renderField();
+      await act(async () => chatComposerProps().onAgentAction?.('aider'));
+      expect(installAgents).toHaveBeenCalledWith(['aider']);
+      expect(remembered()?.lastPicked).toBe('aider');
+      expect(mocks.navigate).not.toHaveBeenCalled();
+    });
+
+    it('offers the permission levels by their Gugu names, selects the draft level, and takes back only Gugu levels', async () => {
+      await renderField();
+      const options = chatComposerProps().permissionModeOptions ?? {};
+      // Claude's own ids (default / acceptEdits / bypassPermissions) are keyed by the level each stands for.
+      expect(Object.keys(options)).toEqual(['read-only', 'edit', 'full-access', 'own']);
+      expect(options['read-only']).toMatchObject({
+        name: 'sessionSettings.permissionReadOnly',
+        description: 'sessionSettings.permissionReadOnlyHint|Claude Code',
+      });
+      expect(chatComposerProps().selectedPermissionMode).toBe('full-access');
+
+      await act(async () => chatComposerProps().onPermissionModeChange?.('read-only'));
+      expect(latestState?.permissionMode).toBe('read-only');
+      expect(chatComposerProps().selectedPermissionMode).toBe('read-only');
+      // A provider's own id is not a level of the draft.
+      await act(async () => chatComposerProps().onPermissionModeChange?.('bypassPermissions'));
+      expect(latestState?.permissionMode).toBe('read-only');
+
+      // The toggle off (the scheduled surface), or an agent without auto-approve: no menu, nothing selected.
+      await renderField({ fieldProps: { showAutoApproveToggle: false } });
+      expect(chatComposerProps().permissionModeOptions).toBeNull();
+      expect(chatComposerProps().selectedPermissionMode).toBeUndefined();
+      await renderField({ provider: 'cursor' });
+      expect(chatComposerProps().permissionModeOptions).toBeNull();
+      expect(chatComposerProps().selectedPermissionMode).toBeUndefined();
+    });
+
+    it('Grok always runs with full access: the toolbar says so and a pick does not change it', async () => {
+      await addAgents(acpAgent('grok', 'Grok', { autoApprove: { kind: 'supported' } }));
+      await renderField({ provider: 'grok' });
+
+      expect(toolbarText()).toContain('sessionSettings.grokPermissionWarning');
+      expect(latestState?.permissionMode).toBe('full-access');
+      expect(chatComposerProps().selectedPermissionMode).toBe('full-access');
+      await act(async () => chatComposerProps().onPermissionModeChange?.('read-only'));
+      expect(latestState?.permissionMode).toBe('full-access');
+      expect(latestState?.autoApprove).toBe(true);
+    });
+
+    it('an exhaustive level table moves a level it lacks to the nearest declared one that is not looser', async () => {
+      await addAgents(acpAgent('strict', 'Strict CLI', {
+        autoApprove: { kind: 'supported', modesExhaustive: true, modes: { 'read-only': { id: 'ask' }, 'full-access': { id: 'yolo' } } },
+      }));
+      // Remembered at Edit, which this agent lacks: the next stricter level it declares.
+      remember({ provider: 'strict', permissionMode: 'edit' });
+      await renderField({ provider: 'strict' });
+
+      expect(latestState?.permissionMode).toBe('read-only');
+      expect(latestState?.autoApprove).toBe(false);
+      expect(Object.keys(chatComposerProps().permissionModeOptions ?? {})).toEqual(['read-only', 'full-access', 'own']);
+      expect(chatComposerProps().selectedPermissionMode).toBe('read-only');
+
+      await act(async () => chatComposerProps().onPermissionModeChange?.('full-access'));
+      expect(latestState?.permissionMode).toBe('full-access');
+      expect(latestState?.autoApprove).toBe(true);
+      // Nothing declared at or below Plan: the strictest level it declares.
+      await act(async () => chatComposerProps().onPermissionModeChange?.('plan'));
+      expect(latestState?.permissionMode).toBe('read-only');
+    });
+
+    it('puts the Terminal / General control in the toolbar only when offered, showing the view the agent will run', async () => {
+      // Says it speaks ACP but declares no general leg: only the terminal runs.
+      await addAgents(acpAgent('halfwired', 'Half Wired', {
+        sessionpage: { tui: { identity: 'addressable', messageTransport: 'router' } },
+      }));
+      await renderField();
+      expect(chatComposerProps().toolbarExtra).toBeUndefined();
+
+      await act(async () => settingsStore.set('terminal', { enabled: true }));
+      await renderField();
+      expect(sessionViewControlProps()).toMatchObject({ value: 'general', lock: null, agentName: 'Claude Code', disabled: false });
+      await act(async () => sessionViewControlProps()?.onChange('code'));
+      expect(latestState?.sessionView).toBe('code');
+      expect(sessionViewControlProps()?.value).toBe('code');
+
+      // A chat leg only: General and locked there, whatever the box prefers.
+      await renderField({ provider: 'opencode' });
+      expect(sessionViewControlProps()).toMatchObject({
+        value: 'general', lock: { view: 'general', reason: 'general-only' }, agentName: 'OpenCode',
+      });
+      // A general leg it cannot reach: Terminal and locked there.
+      await renderField({ provider: 'halfwired' });
+      expect(sessionViewControlProps()).toMatchObject({
+        value: 'code', lock: { view: 'code', reason: 'code-only' }, agentName: 'Half Wired',
+      });
+    });
+
+    it('typing writes the prompt and the agents it mentions; removing the issue pill detaches the issue', async () => {
+      const linkedIssue: LinkedIssue = {
+        provider: 'linear',
+        identifier: 'ENG-123',
+        displayIdentifier: 'ENG-123',
+        title: 'Fix flaky tests',
+        url: 'https://linear.app/acme/issue/ENG-123/fix-flaky-tests',
+      };
+      const userId = '33333333-3333-4333-8333-333333333333';
+      mocks.invoke.mockImplementation((channel: string) => channel === 'sessionpage:session-peers'
+        ? Promise.resolve([{
+          sessionId: 'codex-conversation',
+          engine: 'codex',
+          title: 'Codex 1',
+          identity: { users: { id: userId, display_name: 'Codex 1', gugu_number: null } },
+        }])
+        : Promise.reject(new Error(`unexpected channel ${channel}`)));
+      Object.defineProperty(dom.window, 'electronAPI', { configurable: true, value: { invoke: mocks.invoke } });
+
+      await renderField({ linkedIssue, includeIssueContextByDefault: true });
+      expect(latestState?.issueContext).not.toBeNull();
+      // The @ popup has shown this agent, so its pill can be resolved from the text.
+      await chatComposerProps().mentionProvider!.search('codex');
+      mocks.editorApi.removeMention.mockClear();
+      mocks.editorApi.setText.mockClear();
+
+      const withIssue = `@[ENG-123](issue:linear:ENG-123) @[Codex 1](aid:${userId}) look again`;
+      mocks.editorText = withIssue;
+      await act(async () => chatComposerProps().onInputChange?.(withIssue));
+      expect(latestState?.prompt).toBe(withIssue);
+      expect(latestState?.mentionContext).toBe(`"@Codex 1" = aid:${userId} (agent)`);
+      expect(latestState?.issueContext).not.toBeNull();
+      expect(mocks.editorApi.removeMention).not.toHaveBeenCalled();
+
+      const withoutIssue = `@[Codex 1](aid:${userId}) look again`;
+      mocks.editorText = withoutIssue;
+      await act(async () => chatComposerProps().onInputChange?.(withoutIssue));
+      expect(latestState?.issueContext).toBeNull();
+      expect(mocks.editorApi.removeMention).toHaveBeenCalledWith('issue:linear:ENG-123');
+      // Typing is not written back into the editor; a prompt set from outside it (a draft, a reset) is.
+      expect(mocks.editorApi.setText).not.toHaveBeenCalled();
+      await act(async () => latestState?.setPrompt('from the draft'));
+      expect(mocks.editorApi.setText).toHaveBeenCalledWith('from the draft');
+    });
+
+    it('draws an issue pill with its provider icon and nothing for other pills; mentions off means no @ popup', async () => {
+      await renderField();
+      const renderIcon = chatComposerProps().renderMentionIcon!;
+      const icon = renderIcon({ id: 'issue:linear:ENG-123', label: 'issue:linear:ENG-123', kind: 'issue' });
+      expect(React.isValidElement<{ provider?: string }>(icon) ? icon.props.provider : null).toBe('linear');
+      expect(renderIcon({ id: 'issue:', label: 'issue:', kind: 'issue' })).toBeNull();
+      expect(renderIcon({ id: '/tmp/notes.txt', label: '/tmp/notes.txt', kind: 'file' })).toBeNull();
+      expect(chatComposerProps().mentionProvider).toBeDefined();
+
+      // Automation prompts are plain text.
+      await renderField({ enableMentions: false });
+      expect(chatComposerProps().mentionProvider).toBeUndefined();
+    });
+
+    it('the / menu groups commands, native skills, and saved prompts without changing the values sent to the editor', async () => {
+      harnessCatalog({
+        ...READY_CATALOG,
+        commands: [
+          { name: '$review-project', description: 'Review using a skill' },
+          { name: 'review', description: 'Review the diff', input: { hint: '<path>' } },
+          { name: 'init', description: 'Write AGENTS.md' },
+        ],
+      });
+      mocks.promptLibrary = [
+        { id: 'p1', title: 'Review checklist', prompt: 'Check the tests\nthen the docs' },
+        { id: 'p2', title: 'Release notes', prompt: 'Draft the notes' },
+      ];
+      mocks.appPrompts = [
+        { key: 'fixture/review', appName: 'Fixture app', title: 'Review app instructions', prompt: 'Check the App report', otherTitles: [] },
+      ];
+      await renderField();
+
+      expect(await chatComposerProps().queryCommands!(' REV ')).toEqual({
+        items: [
+          { id: 'review', name: 'review', token: '/review', description: 'Review the diff', behavior: 'insert', inputHint: '<path>', section: 'chat.commands' },
+          { id: '$review-project', name: '$review-project', token: '$review-project', description: 'Review using a skill', behavior: 'insert', section: 'chat.skills' },
+          { id: 'prompts:manage', name: 'Manage my prompts', label: 'Manage my prompts', behavior: 'execute', section: 'chat.promptCommandsGroup', sectionAction: true },
+          {
+            id: 'prompt:p1', name: 'Review checklist', label: 'Review checklist', description: 'Check the tests', behavior: 'insert',
+            kind: 'prompt', token: 'Check the tests\nthen the docs', section: 'chat.promptCommandsGroup',
+          },
+          {
+            id: 'app-prompt:fixture/review', name: 'Review app instructions', label: 'Review app instructions', description: 'Check the App report',
+            behavior: 'insert', kind: 'prompt', token: 'Check the App report', section: 'chat.promptCommandsGroup',
+          },
+        ],
+      });
+      expect(mocks.createSession).not.toHaveBeenCalled();
+    });
+
+    it('the / menu keeps the prompt plus for an App-only match', async () => {
+      harnessCatalog({ ...READY_CATALOG, commands: [] });
+      mocks.appPrompts = [{ key: 'fixture/one', appName: 'Fixture app', title: 'Only App', prompt: 'Use this exact text', otherTitles: [] }];
+      await renderField();
+      expect(await chatComposerProps().queryCommands!('only app')).toMatchObject({
+        items: [
+          { id: 'prompts:manage', behavior: 'execute', sectionAction: true, section: 'chat.promptCommandsGroup' },
+          { id: 'app-prompt:fixture/one', kind: 'prompt', token: 'Use this exact text', section: 'chat.promptCommandsGroup' },
+        ],
+      });
+    });
+
+    it.each([
+      { name: 'reported empty', catalog: { ...READY_CATALOG, commands: [] }, emptyLabel: 'chat.noMatchingCommands' },
+      { name: 'not reported', catalog: READY_CATALOG, emptyLabel: undefined },
+      { name: 'pending', catalog: { kind: 'unknown' } as const, emptyLabel: undefined },
+    ])('the / menu says no matches only for an authoritative catalog: $name', async ({ catalog, emptyLabel }) => {
+      harnessCatalog(catalog);
+      await renderField();
+      expect(await chatComposerProps().queryCommands!('no-match-here')).toEqual({ items: [], emptyLabel });
+      expect(mocks.createSession).not.toHaveBeenCalled();
+    });
+
+    it('the thinking control writes the level picked, and an empty pick resets it', async () => {
+      await renderField();
+      expect(Object.keys(chatComposerProps().effortOptions ?? {})).toEqual(['low', 'high']);
+
+      await act(async () => chatComposerProps().onEffortChange?.('low'));
+      expect(latestState?.effort).toBe('low');
+      expect(latestState?.pickedEffort).toBe('low');
+      expect(chatComposerProps().selectedEffort).toBe('low');
+      expect(chatComposerProps().pickedEffort).toBe('low');
+
+      await act(async () => chatComposerProps().onEffortChange?.(''));
+      expect(latestState?.effort).toBeNull();
+      expect(latestState?.pickedEffort).toBeUndefined();
+      expect(chatComposerProps().selectedEffort).toBeUndefined();
+    });
+
+    it('files dropped or picked become chips, images only where the model takes them, and a file chip opens its preview', async () => {
+      await renderField();
+      const picker = container.querySelector('input[type="file"]') as HTMLInputElement;
+      const click = vi.spyOn(picker, 'click').mockImplementation(() => {});
+      chatComposerProps().onAttach?.();
+      expect(click).toHaveBeenCalledOnce();
+
+      await act(async () => chatComposerProps().onFilesDropped?.([new File(['a'], 'notes.txt', { type: 'text/plain' })]));
+      await flush();
+      expect(latestState?.attachments.map((chip) => chip.name)).toEqual(['notes.txt']);
+      expect(chatComposerProps().attachments?.map((chip) => chip.name)).toEqual(['notes.txt']);
+
+      // The picker hands over its files and is emptied, so picking the same file again fires again.
+      let pickerValue = 'C:\\fakepath\\plan.md';
+      Object.defineProperty(picker, 'files', { configurable: true, value: [new File(['b'], 'plan.md', { type: 'text/markdown' })] });
+      Object.defineProperty(picker, 'value', { configurable: true, get: () => pickerValue, set: (next: string) => { pickerValue = next; } });
+      await act(async () => { picker.dispatchEvent(new dom.window.Event('change', { bubbles: true })); });
+      await flush();
+      expect(latestState?.attachments.map((chip) => chip.name)).toEqual(['notes.txt', 'plan.md']);
+      expect(pickerValue).toBe('');
+
+      // A model that takes no images: the images are refused out loud, the rest still queue.
+      await renderField({ stateOverrides: { acceptsImageAttachments: false } });
+      await act(async () => chatComposerProps().onImageFilesDropped?.([
+        new File(['i'], 'shot.png', { type: 'image/png' }),
+        new File(['c'], 'log.txt', { type: 'text/plain' }),
+      ]));
+      await flush();
+      expect(mocks.toast).toHaveBeenCalledWith({ title: 'customModels.imagesUnsupported', variant: 'destructive' });
+      expect(latestState?.attachments.map((chip) => chip.name)).toEqual(['notes.txt', 'plan.md', 'log.txt']);
+
+      // A file chip opens in the preview dialog (an image would open in the image viewer instead).
+      const notes = latestState!.attachments[0]!;
+      act(() => chatComposerProps().onViewAttachment?.(notes, document.createElement('div')));
+      expect(mocks.lastViewerProps).toMatchObject({ open: true, name: 'notes.txt' });
+      act(() => (mocks.lastViewerProps as { onOpenChange: (open: boolean) => void }).onOpenChange(false));
+      expect(mocks.lastViewerProps).toMatchObject({ open: false });
+
+      // The chip's × hands back the chips kept.
+      await act(async () => chatComposerProps().onAttachmentsChange?.(latestState!.attachments.filter((chip) => chip.name !== 'plan.md')));
+      expect(latestState?.attachments.map((chip) => chip.name)).toEqual(['notes.txt', 'log.txt']);
+
+      // Attachments off (the scheduled surface): no way to add, drop or remove files.
+      await renderField({ fieldProps: { enableAttachments: false } });
+      const props = chatComposerProps();
+      expect([props.onAttach, props.onImageFilesDropped, props.onFilesDropped, props.onDirectoriesDropped, props.onAttachmentsChange])
+        .toEqual([undefined, undefined, undefined, undefined, undefined]);
+    });
+
+    it('keeps a dropped file out of the chips if the attachment queue rejects it', async () => {
+      const enqueueAttachments = vi.fn<InitialSessionState['enqueueAttachments']>();
+      enqueueAttachments.mockRejectedValueOnce(new Error('queue unavailable'));
+      await renderField({ stateOverrides: { enqueueAttachments } });
+      const note = new File(['notes'], 'notes.txt', { type: 'text/plain' });
+
+      await act(async () => chatComposerProps().onFilesDropped?.([note]));
+      await flush();
+
+      expect(enqueueAttachments).toHaveBeenCalledExactlyOnceWith([note]);
+      expect(chatComposerProps().attachments).toEqual([]);
+    });
+
+    it('reports an image-only drop without enqueueing when the selected model cannot read images', async () => {
+      const enqueueAttachments = vi.fn<InitialSessionState['enqueueAttachments']>();
+      await renderField({ stateOverrides: { acceptsImageAttachments: false, enqueueAttachments } });
+      mocks.toast.mockClear();
+
+      await act(async () => chatComposerProps().onImageFilesDropped?.([
+        new File(['image'], 'shot.png', { type: 'image/png' }),
+      ]));
+
+      expect(enqueueAttachments).not.toHaveBeenCalled();
+      expect(mocks.toast).toHaveBeenCalledExactlyOnceWith({
+        title: 'customModels.imagesUnsupported',
+        variant: 'destructive',
+      });
+      expect(chatComposerProps().attachments).toEqual([]);
+    });
+
+    it('a folder dropped becomes a path pill on this computer; a machine reached without SSH refuses it out loud', async () => {
+      await renderField();
+      mocks.droppedPath = '/Users/me/notes';
+      act(() => chatComposerProps().onDirectoriesDropped?.([new File([], 'notes')], []));
+      expect(mocks.editorApi.insertMention).toHaveBeenCalledWith({ id: '/Users/me/notes', label: '/Users/me/notes', kind: 'file', name: 'notes' });
+
+      // No path for it (pasted, not dropped from the file manager): nothing is inserted.
+      mocks.editorApi.insertMention.mockClear();
+      mocks.droppedPath = '';
+      act(() => chatComposerProps().onDirectoriesDropped?.([new File([], 'pasted')], []));
+      expect(mocks.editorApi.insertMention).not.toHaveBeenCalled();
+
+      await renderField({ stateOverrides: { machine: 'dev-cloud' } });
+      mocks.droppedPath = '/Users/me/notes';
+      act(() => chatComposerProps().onDirectoriesDropped?.([new File([], 'notes')], []));
+      expect(mocks.toast).toHaveBeenCalledWith({
+        title: 'chat.folderDropUnsupportedTitle', description: 'chat.folderDropUnsupportedDescription', variant: 'destructive',
+      });
+      expect(mocks.editorApi.insertMention).not.toHaveBeenCalled();
+    });
   });
 });
 

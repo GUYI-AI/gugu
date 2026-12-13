@@ -28,9 +28,9 @@ import {
  * 来源写 `https://*` 就读全部(patches/@steipete__sweet-cookie@0.4.4.patch),整个配置只读一次、钥匙串只问一次。
  */
 
-export type DefaultBrowserInfo = { name: string; supported: boolean };
+type DefaultBrowserInfo = { name: string; supported: boolean };
 
-export type CookieImportResult =
+type CookieImportResult =
   | { ok: true; browser: string; imported: number; skipped: number; partial: 'keychain' | 'app-bound' | 'disk-access' | null }
   | { ok: false; browser: string; reason: 'unsupported-browser' | CookieReadFailure; detail?: string };
 

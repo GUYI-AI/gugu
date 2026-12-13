@@ -102,7 +102,7 @@ export class BrowserPageHandle {
 }
 
 /** 与 `<webview>` 同名的那几条事件,外加窗口焦点进出网页(focus / blur)。 */
-export type BrowserPageHandleEventMap = BrowserWebviewEventMap & { focus: Event; blur: Event };
+type BrowserPageHandleEventMap = BrowserWebviewEventMap & { focus: Event; blur: Event };
 
 export function createBrowserPageAdapter(page: BrowserPageHandle): BrowserWebviewAdapter {
   return {

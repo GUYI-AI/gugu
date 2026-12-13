@@ -9,7 +9,7 @@ export type DropEntry =
   | { isFile: true; isDirectory: false; name: string; file(success: (file: File) => void, failure?: (error: unknown) => void): void }
   | { isFile: false; isDirectory: true; name: string; createReader(): { readEntries(success: (entries: DropEntry[]) => void, failure?: (error: unknown) => void): void } };
 
-export function fileUploadItem(file: Blob & { name: string }, segments: string[] = [file.name]): UploadItem {
+function fileUploadItem(file: Blob & { name: string }, segments: string[] = [file.name]): UploadItem {
   return {
     segments,
     size: file.size,
@@ -37,23 +37,8 @@ async function collect(entry: DropEntry, prefix: string[], out: UploadItem[]): P
   for (const child of await readAll(entry)) await collect(child, segments, out);
 }
 
-/** 一个拖进来的文件夹里的全部文件(逐层名字从文件夹名起)。输入框把整个文件夹当一件附件传时用。 */
 export async function entryUploadItems(entry: DropEntry): Promise<UploadItem[]> {
-  const out: UploadItem[] = [];
-  await collect(entry, [], out);
-  return out;
-}
-
-/** 拖进来的东西(含文件夹,按层展开)。拖的不是文件(文字、页内拖动)= 空。 */
-export async function dropUploadItems(dataTransfer: Pick<DataTransfer, 'items' | 'files'>): Promise<UploadItem[]> {
-  const entries: DropEntry[] = [];
-  for (const item of Array.from(dataTransfer.items ?? [])) {
-    if (item.kind !== 'file') continue;
-    const entry = (item as DataTransferItem & { webkitGetAsEntry?: () => unknown }).webkitGetAsEntry?.() as DropEntry | null | undefined;
-    if (entry) entries.push(entry);
-  }
-  if (entries.length === 0) return Array.from(dataTransfer.files ?? []).map((file) => fileUploadItem(file));
-  const out: UploadItem[] = [];
-  for (const entry of entries) await collect(entry, [], out);
-  return out;
+  const items: UploadItem[] = [];
+  await collect(entry, [], items);
+  return items;
 }

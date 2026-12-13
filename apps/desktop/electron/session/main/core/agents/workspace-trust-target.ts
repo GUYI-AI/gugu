@@ -5,7 +5,7 @@ import { createPluginFs } from './plugin-fs';
 
 export type WorkspaceTrustHost = { kind: 'local'; homedir: string };
 
-export type TrustTarget = {
+type TrustTarget = {
   fs: PluginFs;
   lockKey: string;
   workspacePath: string;

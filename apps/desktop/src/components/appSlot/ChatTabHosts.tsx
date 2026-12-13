@@ -1,26 +1,40 @@
 import { observer } from 'mobx-react-lite'
-import { Fragment, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
-import { useTranslation } from 'react-i18next'
-import { Folder, Plus } from '@/lib/icons'
+import { Fragment, useEffect, useSyncExternalStore, type ComponentProps, type ReactNode } from 'react'
 import { chatTabSlotKey, readShellSlots } from '../../lib/shellSlots'
-import { folderItem } from '../../session/renderer/features/chats/chat-tabs/chat-panel-item'
-import { focusedChatTab, infoTabOf, openPanelItem, panelTabOf, panelTabsOf, returnToOf, topicTabOf, type ChatPanelTab } from '../../session/renderer/features/chats/chat-tabs/chat-layouts'
-import { useChatFolderName } from '../chat/chatFolderName'
-import { OpenAppMenuItems } from '../chat/OpenAppMenuItems'
-import { IconButton } from '../ui/IconButton'
-import { Menu, MenuItem } from '../ui/Menu'
+import { portalToPaneSlot } from './paneSlotPortal'
+import { chatLayoutOf, chatPaneOf, chatTabOf, focusedChatTab, infoTabOf, panelTabOf, panelTabsOf, type ChatPanelTab } from '../../session/renderer/features/chats/chat-tabs/chat-layouts'
+import { PaneValueProvider } from '@renderer/features/tabs/pane-context'
+import { makesPaneCurrent } from '@renderer/features/tabs/pane-activation'
 
 const EMPTY: ReadonlyMap<string, HTMLElement> = new Map()
 
+/** Input belongs to the React tree that draws it, including content portaled into a pane's empty DOM slot. */
+export const ChatPaneContent = observer(function ChatPaneContent({ chatId, tabId, inPane = false, ...props }: ComponentProps<'div'> & { chatId: string; tabId?: string; inPane?: boolean }) {
+  const focus = (event: { target: EventTarget }) => {
+    if (!makesPaneCurrent(event.target)) return
+    const layout = chatLayoutOf(chatId)
+    const id = tabId ?? chatTabOf(layout)
+    if (layout.focusedPane.resolvedActiveTabId === id) return
+    if (id) chatPaneOf(chatId, id)?.setActiveTab(id)
+  }
+  const content = <div {...props} onPointerDownCapture={focus} onFocusCapture={focus} />
+  if (!inPane) return content
+  // The conversation is portaled from the shell too: its Markdown needs the pane of that conversation,
+  // just as the file/App panels below do. The DOM slot around it cannot pass React context through a portal.
+  const layout = chatLayoutOf(chatId)
+  const id = tabId ?? chatTabOf(layout)
+  const owner = [...layout.groups, ...layout.windowPanes.values()].find(({ pane }) => id && pane.entries.has(id))
+  return owner ? <PaneValueProvider pane={owner.pane} paneId={owner.paneId} isFocusedPane={layout.activePaneId === owner.paneId}>{content}</PaneValueProvider> : content
+})
+
+
 /**
  * In a block, each tab of the chat that is on screen has a slot the session page's engine left for it (chat-tab-providers'
- * ShellTabSlots): what it shows is drawn into it here, in the chat's own tree — its state, its Apps, its topic line.
+ * ShellTabSlots): what it shows is drawn into it here, in the chat's own tree — its state, its Apps.
  */
-export const ChatTabPortals = observer(function ChatTabPortals({ chatId, panel, topic, info }: {
+export const ChatTabPortals = observer(function ChatTabPortals({ chatId, panel, info }: {
   chatId: string
   panel: (tab: ChatPanelTab) => ReactNode
-  topic: () => ReactNode
   info: () => ReactNode
 }) {
   const slots = readShellSlots()
@@ -28,18 +42,18 @@ export const ChatTabPortals = observer(function ChatTabPortals({ chatId, panel, 
     (listener) => slots?.subscribeSlots(listener) ?? (() => undefined),
     () => slots?.getSlots() ?? EMPTY,
   )
-  const topicTab = topicTabOf(chatId)
-  const topicSlot = topicTab ? entries.get(chatTabSlotKey(chatId, topicTab.tabId)) : undefined
   const infoTab = infoTabOf(chatId)
   const infoSlot = infoTab ? entries.get(chatTabSlotKey(chatId, infoTab.tabId)) : undefined
   return (
     <>
       {panelTabsOf(chatId).map((tab) => {
         const element = entries.get(chatTabSlotKey(chatId, tab.tabId))
-        return element ? createPortal(panel(tab), element, tab.tabId) : null
+        const layout = chatLayoutOf(chatId)
+        const owner = [...layout.groups, ...layout.windowPanes.values()].find(({ pane }) => pane.entries.has(tab.tabId))
+        // A portal inherits the shell's React context, not the pane around its DOM slot.
+        return element && owner ? portalToPaneSlot(<PaneValueProvider pane={owner.pane} paneId={owner.paneId} isFocusedPane={tab.focused && tab.shown}><ChatPaneContent chatId={chatId} tabId={tab.tabId} className="contents">{panel(tab)}</ChatPaneContent></PaneValueProvider>, element, tab.tabId) : null
       })}
-      {topicTab && topicSlot ? createPortal(topic(), topicSlot, topicTab.tabId) : null}
-      {infoTab && infoSlot ? createPortal(info(), infoSlot, infoTab.tabId) : null}
+      {infoTab && infoSlot ? portalToPaneSlot(<ChatPaneContent chatId={chatId} tabId={infoTab.tabId} className="contents">{info()}</ChatPaneContent>, infoSlot, infoTab.tabId) : null}
     </>
   )
 })
@@ -49,46 +63,19 @@ export const ChatTabPortals = observer(function ChatTabPortals({ chatId, panel, 
  * is its back. A tab and the 上一页 it goes back to are one page here (`key`: the first of them), so going back finds that
  * page as it was (G2: a phone frame is not kept anywhere else).
  */
-export const ChatTabPage = observer(function ChatTabPage({ chatId, panel, topic, info }: {
+export const ChatTabPage = observer(function ChatTabPage({ chatId, panel, info }: {
   chatId: string
   panel: (tab: ChatPanelTab) => ReactNode
-  topic: () => ReactNode
   info: () => ReactNode
 }) {
+  useEffect(() => {
+    const layout = chatLayoutOf(chatId)
+    layout.setSinglePaneHost(true)
+    return () => layout.setSinglePaneHost(false)
+  }, [chatId])
   const focused = focusedChatTab(chatId)
-  if (focused?.kind === 'topic') return <>{topic()}</>
   if (focused?.kind === 'info') return <>{info()}</>
   const tab = focused?.kind === 'panel' ? panelTabOf(chatId, focused.tabId) : null
   if (!tab) return null
-  let root = tab.tabId
-  for (let back = returnToOf(chatId, root); back && panelTabOf(chatId, back); back = returnToOf(chatId, back)) root = back
-  return <Fragment key={root}>{panel(tab)}</Fragment>
+  return <Fragment key={tab.tabId}>{panel(tab)}</Fragment>
 })
-
-/** The strip's 「+」 after a chat's tabs: its folder, and the Apps that open here (gugu-dev#181 第 ⑥ 步). */
-export function ChatPlusMenu({ chatId }: { chatId: string }) {
-  const { t } = useTranslation('messaging')
-  const plusRef = useRef<HTMLButtonElement>(null)
-  const [menuOpen, setMenuOpen] = useState(false)
-  return (
-    <>
-      <span className="flex h-full shrink-0 items-center px-1">
-        <IconButton ref={plusRef} size="sm" aria-label={t('header.openInGroup')} title={t('header.openInGroup')} data-testid="block-panel-plus" on={menuOpen || undefined} onClick={() => setMenuOpen(true)}>
-          <Plus />
-        </IconButton>
-      </span>
-      {menuOpen ? (
-        <Menu anchor={plusRef} onClose={() => setMenuOpen(false)}>
-          <MenuItem icon={<Folder size={16} />} onClick={() => openPanelItem(chatId, folderItem())}>
-            <FolderName chatId={chatId} />
-          </MenuItem>
-          <OpenAppMenuItems chatId={chatId} separated />
-        </Menu>
-      ) : null}
-    </>
-  )
-}
-
-function FolderName({ chatId }: { chatId: string }) {
-  return <>{useChatFolderName(chatId)}</>
-}

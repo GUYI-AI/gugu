@@ -6,6 +6,11 @@ import type { CliLoginOutcome, CliLoginRun } from './cli/cli-login';
 import type { CliLoginPrompt } from './cli/cli-tools';
 import type { McpOAuthCredentials } from '@gugu/session-plugins/integrations';
 import { installedCliTool } from './cli/cli-tool-installer';
+import { hostCatalog } from '../../../../../shared/host-localization';
+import { setSessionHostCopy } from '../host-copy';
+
+// The host injects its copy at startup; these cases read the Chinese host's.
+setSessionHostCopy(hostCatalog('zh-CN').sessionHost);
 
 /**
  * 官方命令行的连接:同一家先后点了几次「连接」、中途关了弹窗,每一次只收拾自己起的登录(审查 #7237 实撞的三种)。
@@ -188,8 +193,8 @@ function loginWorkDirs(): string[] {
   }
 }
 
-/** 改之前的实现在这几种情形里会让 `cliLoginStart` 永远不回:超时就是红,❌ 无限挂着。 */
-const TIMEOUT = 5_000;
+// 改之前的实现在下面几种情形里会让 `cliLoginStart` 永远不回。用例不计时(vitest.config.ts @@@no-case-budget):
+// 真挂住时由在飞心跳点名是哪一条。
 
 beforeEach(() => {
   guguHome = mkdtempSync(path.join(tmpdir(), 'gugu-cli-service-'));
@@ -237,7 +242,7 @@ describe('cliLoginStart —— 一次连接只收拾自己', () => {
     finishInstall();
     await expect(started).resolves.toMatchObject({ success: false });
     expect(fake.runs).toHaveLength(0);
-  }, TIMEOUT);
+  });
 
   it('关了又马上重开再点连接:只起一个登录,就是新的那一次的', async () => {
     const service = new IntegrationConnectionService();
@@ -252,7 +257,7 @@ describe('cliLoginStart —— 一次连接只收拾自己', () => {
     // 两次都落地了,不会再有人起登录:只有新的那一次起的那一个,而且没被撤。
     expect(fake.runs).toHaveLength(1);
     expect(fake.runs[0]!.cancelled).toBe(false);
-  }, TIMEOUT);
+  });
 
   it('旧的一次晚到的失败,不撤新的一次起的登录', async () => {
     const service = new IntegrationConnectionService();
@@ -271,10 +276,27 @@ describe('cliLoginStart —— 一次连接只收拾自己', () => {
     await expect(service.cliLoginWait('dingtalk')).resolves.toEqual({ status: 'connected' });
     expect(fake.records.get('dingtalk')).toMatchObject({ tool: 'dws' });
     expect(fake.launchers.has('dws')).toBe(true);
-  }, TIMEOUT);
+  });
 });
 
 describe('authorization activity reported by the account', () => {
+  it('releases account activity when installation is rejected before starting a login', async () => {
+    const service = new IntegrationConnectionService();
+    const installation = Promise.withResolvers<unknown>();
+    fake.install = installation;
+    const activity: boolean[] = [];
+    service.onAuthorizationActivityChange(() => activity.push(service.hasPendingAuthorizations()));
+    const started = start(service);
+    expect(activity).toEqual([true]);
+    installation.reject(new Error('permission denied'));
+    await expect(started).resolves.toEqual({
+      success: false, error: hostCatalog('zh-CN').sessionHost.integrations.permissionDenied,
+    });
+    expect(activity).toEqual([true, false]);
+    expect(fake.runs).toEqual([]);
+    expect(fake.records.size).toBe(0);
+  });
+
   it('stays busy while waiting beyond seven minutes without requiring result polling', async () => {
     const service = new IntegrationConnectionService();
     const activity: boolean[] = [];
@@ -433,25 +455,25 @@ describe('cliLoginWait —— 记录与命令同进同退', () => {
 
   it('命令放不上 PATH → 撤回记录,失败带原因(❌ 记着连着、agent 却敲不到)', async () => {
     fake.publishFails = true;
-    await expect(startAndExit(new IntegrationConnectionService())).resolves.toEqual({ status: 'failed', error: 'disk full' });
+    await expect(startAndExit(new IntegrationConnectionService())).resolves.toEqual({ status: 'failed', error: '磁盘空间不足，请清理后重试。' });
     expect(fake.records.has('dingtalk')).toBe(false);
-  }, TIMEOUT);
+  });
 
   it('记录存不进去 → 失败带原因,命令也不上 PATH', async () => {
     fake.storeFails = true;
     await expect(startAndExit(new IntegrationConnectionService())).resolves.toEqual({
       status: 'failed',
-      error: 'secure storage unavailable',
+      error: '无法保存授权信息，请检查安全存储后重试。',
     });
     expect(fake.launchers.size).toBe(0);
-  }, TIMEOUT);
+  });
 
   it('登录进程正常退出,但工具说没登上 → 失败,什么都不记', async () => {
     fake.loggedIn = false;
     await expect(startAndExit(new IntegrationConnectionService())).resolves.toMatchObject({ status: 'failed' });
     expect(fake.records.has('dingtalk')).toBe(false);
     expect(fake.launchers.size).toBe(0);
-  }, TIMEOUT);
+  });
 
   it('断开:命令和记录都没了', async () => {
     const service = new IntegrationConnectionService();
@@ -459,7 +481,21 @@ describe('cliLoginWait —— 记录与命令同进同退', () => {
     await expect(service.disconnect('dingtalk')).resolves.toEqual({ success: true });
     expect(fake.launchers.size).toBe(0);
     expect(fake.records.has('dingtalk')).toBe(false);
-  }, TIMEOUT);
+  });
+  it('owner device revocation removes the CLI login state and launcher for the exact account', async () => {
+    const service = new IntegrationConnectionService();
+    await startAndExit(service);
+    await service.disconnectLocalAccount('dingtalk','default');
+    expect(fake.launchers.size).toBe(0);
+    expect(fake.records.has('dingtalk')).toBe(false);
+  });
+  it('owner device revocation refuses another account before touching CLI state', async () => {
+    const service = new IntegrationConnectionService();
+    await startAndExit(service);
+    await expect(service.disconnectLocalAccount('dingtalk','another')).rejects.toMatchObject({ knownNoEffect: true,code: 'CONNECTION_ACCOUNT_MISMATCH' });
+    expect(fake.launchers.has('dws')).toBe(true);
+    expect(fake.records.has('dingtalk')).toBe(true);
+  });
 });
 
 
@@ -482,7 +518,7 @@ describe('飞书已验证的个人登录复用', () => {
   it('复用路径的启动器发布失败也必须撤回连接记录', async () => {
     configured();
     fake.publishFails = true;
-    await expect(new IntegrationConnectionService().cliLoginStart('feishu')).resolves.toEqual({ success: false, error: 'disk full' });
+    await expect(new IntegrationConnectionService().cliLoginStart('feishu')).resolves.toEqual({ success: false, error: '磁盘空间不足，请清理后重试。' });
     expect(fake.records.has('feishu')).toBe(false);
     expect(fake.launchers.size).toBe(0);
   });

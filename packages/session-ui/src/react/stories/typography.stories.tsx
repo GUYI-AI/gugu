@@ -5,7 +5,7 @@ import { Box } from '../primitives/box';
 import { ThemeProvider } from '../primitives/theme-provider';
 import { Heading } from '../primitives/typography/Heading';
 import { Text } from '../primitives/typography/Text';
-import { textVariants, type TextVariantProps } from '../primitives/typography/typography.variants';
+import { textVariants, type TextVariantProps } from '../primitives/typography/typography.variants.css';
 import * as s from '../story-layout.css';
 import { sx } from '@session-ui/styles/utilities/sprinkles.css';
 import { tokenVars } from '@session-ui/theme/tokens.css';

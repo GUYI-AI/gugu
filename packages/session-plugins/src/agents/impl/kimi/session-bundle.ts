@@ -9,16 +9,16 @@ import {
 } from 'node:path';
 import {
   materializeAcpSessionBundle,
+  sessionConfigRootView,
   UNVERIFIED_SESSION_BUNDLE_DELIVERY,
 } from '../../helpers/session-bundle';
-import { agentHomeSegments } from '@gugu/session-core/agents/plugins';
+import { agentHomeSegments, platformModelAcceptsImages, positiveWindow } from '@gugu/session-core/agents/plugins';
 import type {
   GeneratedArtifact,
   SessionBundleDescriptor,
   SessionCapabilityBundle,
   SessionMaterialization,
   SessionMaterializationContext,
-  SessionPromptBlocks,
   TomlOverlay,
 } from '@gugu/session-core/agents/plugins';
 import {
@@ -26,6 +26,7 @@ import {
   sessionMcpAuthorization,
   sessionMcpStdioConfig,
 } from '../../helpers/session-mcp';
+import { renderPromptBlocks } from '../../helpers/session-prompt-blocks';
 
 /** 这一家在 registry 里的 id —— 独立 home 的目录名跟着它走。 */
 const KIMI_PROVIDER_ID = 'kimi';
@@ -47,27 +48,9 @@ function kimiWorkspaceTrustPath(cwd: string): string {
  * Kimi Code 的数据根。**咕咕把它指向自己那一份** —— 见本文件 descriptor 上的 `configRoot`
  * (独立 home)。机制在 `session-core` 的 `capabilities/config-root.ts` + `helpers/agent-home.ts`。
  *
- * ## 三个方案,只有第三个成立
- *
- *  · **不设它、沿用用户那份** ——(2026-08-27~08-28 的状态)一个用户文件都不碰,代价是
- *    `support_efforts` / `[thinking] effort` / 咕咕的 `[[hooks]]` 全部落不了地:
- *    它们**只**认 config.toml,而咕咕写不进用户的全局配置。
- *  · **合成 home**(每会话一个空临时目录)—— ❌ 已否决。它把用户的登录态、skills、
- *    历史全挡在外面,`sessions/` 每次新 uuid ⇒ `sessions: {kind:'resumable'}` 与 `-S/-C`
- *    恒等于「没有可续的会话」。**登录写真 home、会话读临时目录,两者永不相遇。**
- *  · **独立 home** ✅ —— 首次触碰时把用户那份 `~/.kimi-code` **整份复制**成咕咕自己的一份,
- *    此后两份彻底分家(不同步、不合并、不回读)。第一次在咕咕里打开 kimi,与用户自己打开它,
- *    看到的是同一个东西;之后各自维护,所以**不存在漂移**。
- *
- * ⚠️ **登录写哪儿**这条以前是个洞,现在堵上了:`kimi login` 由咕咕经 `plugin-host.ts` 的
- *    `buildLoginCommand` 起,而它和起会话走的是**同一个** `resolveSpawnContext` ——
- *    两边拿到的 `KIMI_CODE_HOME` 必然是同一个值。
- *    (顺带纠正本注释的旧版本:它断言 `KIMI_CODE_HOME` 不在 `AGENT_ENV_VARS` 白名单里(今天是 kimi 的 `shellEnv.passThrough`)。
- *     **不成立** —— `agent-env.ts` 第 75 行就是它。那句话写下之后表被补过,而注释没跟。)
- *
- * ❌ **不许**「给 config.toml 软链回真 home」当补丁:那正是 codex 那条注释点名的绷带,
- *    而且 `hooks.ts` 会**经软链写穿到用户真文件**。独立 home 的复制因此一律解引用软链
- *    (见 `helpers/agent-home.ts` 的 `copyTree`)。
+ * The explicit import step copies selected local configuration into Gugu's root.
+ * OAuth credentials and session history stay out of imports. Platform runs use a view of this
+ * managed root: sign-in and history stay shared, but a concurrent start cannot replace this run's route.
  */
 export const KIMI_HOME_ENV = 'KIMI_CODE_HOME';
 
@@ -177,7 +160,7 @@ const unverifiedAutonomy = {
  *    (没有 `sessionpage['tui']`),所以界面上 Chat UI 那个开关会重新**锁死在开**
  *    (`initial-session-section.tsx`)—— owner 2026-08-28 实测时正是被这个锁挡住的。
  */
-export const KIMI_SESSION_TUI_ENABLED = true;
+const KIMI_SESSION_TUI_ENABLED = true;
 const SESSION_TUI_ENABLED = KIMI_SESSION_TUI_ENABLED;
 
 /**
@@ -205,20 +188,18 @@ export const kimiSessionBundleDescriptor = {
   platform: harnessPlatform,
   // `KIMI_CODE_HOME` 与 `CODEX_HOME` / `QWEN_HOME` 同类:用户把数据根挪过家时唯一的告知方式;它也是 `kimi login` 拿到的那份环境。
   shellEnv: { passThrough: ['KIMI_API_KEY', 'KIMI_CODE_HOME'] },
-  // 平台令牌同时在两处:咕咕自有 config.toml 的 `providers.<gugu>.api_key`(`modelConfigOverlay`)与宿主
-  // `kimi-model-env` 物化的 `KIMI_MODEL_API_KEY`。两处都只在 spawn 时读 ⇒ 到期按原形态重开。
+  // 咕咕自有 config.toml 的 `providers.<gugu>`(`modelConfigOverlay`)写的是宿主回环中转与宿主口令,
+  // spawn 时读一次;网关令牌留在宿主,到期在中转上续 / 换,进程不重开。
   credentialLifecycle: {
     'acp': {
-      delivery: 'child-process-env+process-config',
-      originalProcessRefresh: 'unsupported',
+      delivery: 'credential-proxy',
       recovery: 'reopen',
       inferenceOwner: 'provider-process',
       reopenEntry: 'host-session-reload',
       sourceChangeSession: 'preserve',
     },
     'tui': {
-      delivery: 'child-process-env+process-config',
-      originalProcessRefresh: 'unsupported',
+      delivery: 'credential-proxy',
       recovery: 'reopen',
       inferenceOwner: 'provider-process',
       reopenEntry: 'host-session-reload',
@@ -590,32 +571,36 @@ export const kimiSessionBundleDescriptor = {
    *  · 这个根下装着**全部**身家:登录凭据 `credentials/kimi-code.json`
    *    (`packages/oauth/src/toolkit.ts:127-129`)、会话历史 `sessions/`
    *    (`bootstrapService.ts:45-49`)、`config.toml` / `mcp.json` / `plugins/` /
-   *    `skills/` / `agents/` / `logs/`。⇒ **整份复制**才是对的,复制一个 config.toml
-   *    等于给用户一个没登录、没历史、没 skill 的 kimi。
+   *    `skills/` / `agents/` / `logs/`。导入按组复制配置；凭据与历史分别排除。
    */
+  skills: { configRoot: ['skills'], home: ['.agents/skills'], project: ['.kimi-code/skills', '.agents/skills'], evidence: 'MoonshotAI/kimi-code@243f3483 packages/agent-core-v2/src/features/skill/catalog/skillRoots.ts:8-11.' },
   configRoot: {
+    importGroups: [
+      { id: 'settings', paths: [{ path: 'config.toml', omitKeys: ['hooks'] }], evidence: 'Kimi bootstrap reads configuration from config.toml.' },
+      { id: 'hooks', paths: [{ path: 'config.toml', keys: ['hooks'] }], evidence: 'Kimi runs the hook declarations under [[hooks]] in config.toml.' },
+      { id: 'rules', paths: ['AGENTS.md', 'SYSTEM.md'], evidence: 'Kimi global instruction files.' },
+      { id: 'skills', paths: ['skills/'], evidence: 'Kimi skills directory.' },
+      { id: 'agents', paths: ['agents/', 'plugins/'], evidence: 'Kimi agents and plugins directories.' },
+    ],
+    credentialPaths: [{ path: 'credentials', evidence: 'Kimi OAuth credential directory; never imported.' }],
+    signIn: { link: ['credentials/', 'oauth/'], evidence: 'Kimi Code 1.53: a refresh renames a new file over the token file (a file link is replaced and the person\'s copy goes stale) and takes its lock beside it, so the two directories are linked (measured, GUYI-AI/gugu#4729).' },
     envVar: KIMI_HOME_ENV,
     userPath: '.kimi-code',
-    // ⚠️ 全仓**唯一**还在托管侧的家,也因此是唯一整份复制用户配置根的家(托管 ⇒ 必复制,
-    //    owner 2026-09-03:「托管但不复制」= 合成目录,严格禁止)。理由是实测的:档位
-    //    (support_efforts)只认它自己 `config.toml` 里的值,env 注入的模型在 kimi 内部是
-    //    `__kimi_env_model__`,挂不上去(#4834 四格矩阵 dd0463a634)。实测副本 178 MB。
+    // sessions/<workspace>/session_<uuid>/ is one chat, its state.json the file that makes it one; Gugu records its id as
+    // session_<uuid> (MoonshotAI/kimi-code agent-core-v2 project/sessionLifecycle/internal/addressing.ts sessionDirOf).
+    historySession: (path: string) => {
+      const match = /^sessions\/[^/]+\/(session_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/(.+)$/i.exec(path);
+      return match ? { id: match[1]!.toLowerCase(), primary: match[2] === 'state.json' } : null;
+    },
+    // Kimi reads thinking settings and Gugu hooks from this owned config root.
     evidence:
       'MoonshotAI/kimi-code@243f348329fc15e857dcaa0ae3cfe514729bd7a6 '
       + 'packages/agent-core-v2/src/app/bootstrap/bootstrap.ts:160-166 '
       + "`homeDir ?? env['KIMI_CODE_HOME'] ?? join(osHomeDir, '.kimi-code')`;"
       + '已在 npm @moonshot-ai/kimi-code@0.38.0 的 dist/main.mjs 复核一致;取证 2026-08-28',
-    // 分家时**不**带走的东西。默认全带 —— 只减去「引擎自己会重新长出来的」与
-    // 「咕咕自己会写的」。判据是**能不能重新长出来**,❌ 不是体积大小。
-    //
-    // ⚠️ 先做过反过来的版本(挑要带哪些),被判否:漏挑一条配置 = 静默丢用户设置,
-    //    而引擎的配置面随上游版本增删,白名单结构上跟不上。实证就是那一版本身 ——
-    //    按 mac1 那台的目录布局挑,漏了 `skills/`、`AGENTS.md`、`SYSTEM.md`、`agents/`
-    //    四条(它们只在用户用过那个功能后才存在,那台一个都没有)。理由钉在
-    //    `AgentConfigRoot.carryExclusions` 抬头。
-    //
-    // 布局实测:mac1 2026-09-04,`~/.kimi-code` 共 262 条 / 349 MB;排掉下面这些之后约 3 MB。
+    // Exclude regenerated artifacts and session history from explicit configuration import.
     carryExclusions: [
+      { path: 'sessions', upgradeHistory: true, evidence: 'Kimi bootstrap stores native conversation history here; it is not configuration.' },
       {
         path: 'bin',
         evidence:
@@ -743,13 +728,12 @@ function mcpConfigArtifact(
 }
 
 /**
- * kimi **支持的思考档位** —— 出处是官方文档 `configuration/config-files.html` 的
+ * kimi **认得的思考档位** —— 出处是官方文档 `configuration/config-files.html` 的
  * `[models.*] support_efforts`(「Thinking intensity levels」)与 `[thinking] effort`,
  * 以及 env 文档里 `KIMI_MODEL_THINKING_EFFORT` 的取值 `low/medium/high/xhigh/max`。
  *
- * ⚠️ 这是**引擎侧**的能力,不是某个上游模型的能力 —— kimi 把它翻译成
- * `reasoning_effort` 发给 openai 形状的上游,上游认不认是上游的事。
- * ❌ 别按上游模型去裁这张表:那会让同一个引擎在不同模型上长出不同的控件。
+ * 每个平台模型声明的是它**模型规格里的推理档**(gugu-cloud#259)里 kimi 认得的那几档;
+ * 推理档是 `[]` 的模型不声明 `thinking`。和 Pi 的 `reasoning` 同一个来源,❌ 再给全组一张固定表。
  */
 const KIMI_SUPPORT_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 
@@ -856,15 +840,28 @@ function modelConfigOverlay(bundle: SessionCapabilityBundle): TomlOverlay | null
 
   const models: Record<string, unknown> = {};
   for (const id of ids) {
+    // 每个模型用它自己模型规格里的窗口(gugu-cloud#259)。max_context_size 是必填(缺了整条 `[models.*]` 被拒),
+    // 平台模型的窗口又必在 —— 缺了就是上游对不上,响亮失败,❌ 拿一个猜的窗口顶上。
+    const window = id === selected
+      ? model.contextWindow
+      : model.platformModels?.find((entry) => entry.id === id)?.contextWindow;
+    if (!positiveWindow(window)) throw new Error(`Kimi platform model ${id} has no context window`);
+    const levels = model.platformModels?.find((entry) => entry.id === id)?.reasoningEfforts
+      ?? (id === selected ? model.reasoningEfforts : undefined);
+    const efforts = (KIMI_SUPPORT_EFFORTS as readonly string[]).filter((level) => levels?.includes(level));
     models[id] = {
       provider: GUGU_PROVIDER_KEY,
       model: id,
-      // ❌ 别省 max_context_size:它是必填,缺了整条 `[models.*]` 会被拒。
-      max_context_size:
-        model.contextWindow && model.contextWindow > 0 ? model.contextWindow : 262144,
-      capabilities: ['thinking', 'tool_use'],
-      support_efforts: [...KIMI_SUPPORT_EFFORTS],
-      ...(model.reasoningEffort && (KIMI_SUPPORT_EFFORTS as readonly string[]).includes(model.reasoningEffort)
+      max_context_size: window,
+      // 没有 `image_in` 时 kimi 不给模型 `ReadMediaFile` 工具(拿到的图片文件看不了),终端腿还会拒收贴进来的图。
+      // ACP 腿 prompt 里的图片块不受它管,照样发给上游(kimi 2.9.0 实测)。
+      capabilities: [
+        ...(efforts.length > 0 ? ['thinking'] : []),
+        'tool_use',
+        ...(platformModelAcceptsImages(model, id) ? ['image_in'] : []),
+      ],
+      ...(efforts.length > 0 ? { support_efforts: efforts } : {}),
+      ...(model.reasoningEffort && efforts.includes(model.reasoningEffort)
         ? { default_effort: model.reasoningEffort }
         : {}),
     };
@@ -873,7 +870,7 @@ function modelConfigOverlay(bundle: SessionCapabilityBundle): TomlOverlay | null
   return {
     sourcePath: configFile,
     path: configFile,
-    // 「读写咕咕自己那份」⇒ 补丁赢。第二次会话把 default_model / 凭据改成新值是正常的。
+    // Read the managed root as the base; the caller redirects the merged file into this run's view.
     conflict: 'gugu-owns',
     mode: 0o600,
     patch: {
@@ -935,16 +932,14 @@ function renderKimiAgentFile(prompt: string): string {
 
 const promptKeys = ['platform', 'identity'] as const;
 
-/**
+/*
+ * `renderPromptBlocks`(helpers/session-prompt-blocks.ts)
  * ⚠️ 只取 `platform` 与 `identity`，**不取 `threadBootstrap`**：agent 档在**会话创建时**
  *    读一次，之后 kimi 把它快照进会话记录、续跑时原样还原（0.39.0 的
  *    `agentProfileCatalog` + `restoreSnapshot`）。而 `threadBootstrap` 是「该 thread 最近
  *    那几十条历史」，每条消息都在变 —— 放进一份只读一次的档里，等于把一份**会一直过期**
  *    的历史钉死在系统提示词里。与 codex `@@@app-server` 那条同一个道理。
  */
-function renderPromptBlocks(blocks: SessionPromptBlocks): string {
-  return (blocks.platform ?? '') + (blocks.identity ?? '');
-}
 
 type AgentFileDelivery = {
   artifact: GeneratedArtifact;
@@ -1033,11 +1028,8 @@ function deliversAgentFile(ctx: SessionMaterializationContext): boolean {
  *
  * MCP 那一维由通用物化直接兑现（`units.mcp.channel === 'acp-session'`，形状恰好同形）。
  *
- * ❌ 这里**不写** `KIMI_CODE_HOME`：会话声明了就由通用物化原样透传，没声明就不存在 ——
- *    咕咕不替用户改他的家。理由与逐条出处见 `KIMI_HOME_ENV` 抬头。
- * ❌ 也不再落 `SYSTEM.md`：宿主的 artifact 落点被钳在 `within(guguHome, …)`
- *    （`electron/session-materialization.ts`），而 kimi 只从 `<KIMI_CODE_HOME>/SYSTEM.md` 读 ——
- *    不合成 home 就没有一条它会去读的路径。写一份没人读的文件 = 假投递。
+ * 平台会话只把本次生成的配置放进运行视图，登录、历史等仍指向同一个托管根；其他会话保持原来的家。
+ * ❌ 不另写 `SYSTEM.md`：两腿仍各用原来的身份载体。
  */
 export function materializeKimiSessionBundle(
   ctx: SessionMaterializationContext,
@@ -1049,13 +1041,19 @@ export function materializeKimiSessionBundle(
     mcpMaterializedByProvider: ctx.surface === 'tui',
   });
 
-  const env: Record<string, string> = { ...base.env };
+  const env: Record<string, string> = { ...base.env, KIMI_CODE_NO_AUTO_UPDATE: '1' };
   // 模型不再走 `KIMI_MODEL_*` env —— 那条路拿不到档位(实测四格矩阵见 `modelConfigOverlay`)。
   const modelOverlay = modelConfigOverlay(bundle);
   // 终端腿的编辑器偏好:关掉粘贴突发判定,否则注入的首句只会变成一个换行(见 `tuiEditorOverlay`)。
   const editorOverlay = ctx.surface === 'tui' ? tuiEditorOverlay(bundle) : null;
   // 终端腿的 MCP:整份写进咕咕自己那份 mcp.json(协议腿走 `session/new`,不产出这个)。
   const mcpArtifact = mcpConfigArtifact(ctx, bundle);
+  const view = modelOverlay
+    ? sessionConfigRootView(bundle, 'Kimi', 'kimi', guguKimiConfigPath(bundle, ''), ['sessions'])
+    : null;
+  if (view) env[KIMI_HOME_ENV] = view.dir;
+  const scoped = <T extends { path: string }>(item: T) =>
+    view ? { ...item, path: join(view.dir, basename(item.path)) } : item;
 
   // 终端腿的身份自述:写一份 agent 档到咕咕自己的目录 + `--agent-file` 指过去。
   // ⚠️ 只在 `tui` + `fresh` 上产出 —— 见 `deliversAgentFile` 抬头,那两个条件
@@ -1078,6 +1076,7 @@ export function materializeKimiSessionBundle(
   return {
     ...base,
     env,
+    ...(view ? { symlinks: view.symlinks, directorySymlinkOverlays: view.directorySymlinkOverlays } : {}),
     ...(sessionContextPrompt ? { prompt: sessionContextPrompt } : {}),
     argsAppend: agentFile
       ? [...base.argsAppend, '--agent-file', agentFile.path]
@@ -1085,13 +1084,13 @@ export function materializeKimiSessionBundle(
     artifacts: [
       ...base.artifacts,
       ...(agentFile ? [agentFile.artifact] : []),
-      ...(mcpArtifact ? [mcpArtifact] : []),
+      ...(mcpArtifact ? [scoped(mcpArtifact)] : []),
     ],
     // ⚠️ 顺序有意:模型那条放最后 —— 既有用例用 `.at(-1)` 拿它当读数锚。
     tomlOverlays: [
       ...(base.tomlOverlays ?? []),
-      ...(editorOverlay ? [editorOverlay] : []),
-      ...(modelOverlay ? [modelOverlay] : []),
+      ...(editorOverlay ? [scoped(editorOverlay)] : []),
+      ...(modelOverlay ? [scoped(modelOverlay)] : []),
     ],
     report: {
       ...base.report,

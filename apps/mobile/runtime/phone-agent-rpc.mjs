@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { sessionInputAdmission } from '../../../packages/core/src/shared/sessionInputAdmission.ts'
 import { deviceScopeError } from '../../../packages/core/src/shared/deviceActions.ts'
 import { createDeviceActionHost } from '../../../packages/core/src/cloud/deviceActionHost.ts'
 import { createDeviceRpcRequester } from '../../../packages/core/src/cloud/deviceRpcRequester.ts'
@@ -98,7 +99,7 @@ export async function startPhoneAgentRpc({ cloud, ownerId, deviceId, invoke, pro
               onAvailability?.(true)
               if (rejoined) handlers.onRejoined?.()
               else resolve(topic)
-            } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+            } else if (['CHANNEL_ERROR', 'TIMED_OUT', 'CLOSED'].includes(status)) {
               fail(epoch, error ?? new Error(`phone channel ${name}: ${status}`), status === 'CLOSED')
             }
           })
@@ -127,31 +128,26 @@ export async function startPhoneAgentRpc({ cloud, ownerId, deviceId, invoke, pro
         if (!alive || !request || request.user_id !== ownerId || request.type.endsWith(':reply')) return
         peer.lastAsked = Date.now()
         if (request.type === 'device.action' || request.type === 'device.action.result_ack') {
-          void sendPeerReply(peer, request, { error: deviceScopeError(deviceId) }).catch((error) => warn(error.message))
+          void sendPeerReply(id, peer, request, { error: deviceScopeError(deviceId) }).catch((error) => warn(error.message))
           return
         }
         let result = peer.requests.get(request.request_id)
         if (!result) {
           result = (async () => {
-            if(request.type==='assistantWork.deliver') {
-              try { return {result:await invoke('assistantWork.deliver',[request.payload],request.request_id)} }
-              catch(error) {return {error:{code:error.code ?? 'work_delivery_failed',message:error.message}}}
-            }
             if (request.type === 'taskhost.call') {
               const body = request.payload
-              if (!body || typeof body.channel !== 'string' || !Array.isArray(body.args)) return { error: { code: 'invalid_payload', message: 'channel 和 args 是必填的' } }
-              try { return { result: { value: await invoke(body.channel, body.args, request.request_id) } } } catch (error) { return { error: { code: error.code ?? 'session_action_failed', message: error.message } } }
+              if (!body || typeof body.channel !== 'string' || !Array.isArray(body.args)) return { error: { code: 'invalid_payload', message: 'channel and args are required' } }
+              try { return { result: { value: await invoke(body.channel, body.args, request.request_id) } } } catch (error) { return { error: { code: error.code ?? 'session_action_failed', message: error.message, admission: sessionInputAdmission(error) } } }
             }
-            return { error: { code: 'unknown_method', message: `手机宿主尚不支持 ${request.type}` } }
+            return { error: { code: 'unknown_method', message: `The phone host does not support ${request.type} yet` } }
           })()
           peer.requests.set(request.request_id, result)
           // Durability for creating sessions and admitting messages is owned by invoke's journal.
           // Other read requests need only this bounded connection-local response cache.
           if (peer.requests.size > 256) peer.requests.delete(peer.requests.keys().next().value)
         }
-        void result.then((reply) => sendPeerReply(peer, request, reply)).catch((error) => warn(error.message))
+        void result.then((reply) => sendPeerReply(id, peer, request, reply)).catch((error) => warn(error.message))
       },
-      onRejoined: () => undefined,
       onClosed: (error) => { warn(error.message); void closePeer(id) },
     }).catch((error) => {
       if (peers.get(id) === peer) peers.delete(id)
@@ -161,8 +157,8 @@ export async function startPhoneAgentRpc({ cloud, ownerId, deviceId, invoke, pro
     peers.set(id, peer)
     return peer
   }
-  const sendPeerReply = async (peer, request, reply) => {
-    if (alive && peers.get([...peers].find(([, value]) => value === peer)?.[0]) === peer) await send(await peer.topic, createDeviceRpcReplyEnvelope(request.type, request.request_id, reply))
+  const sendPeerReply = async (id, peer, request, reply) => {
+    if (alive && peers.get(id) === peer) await send(await peer.topic, createDeviceRpcReplyEnvelope(request.type, request.request_id, reply))
   }
   let shared
   let timer = null

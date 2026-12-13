@@ -26,6 +26,7 @@ export type UpdateStatus =
   | 'not-available'
   | 'downloaded'
   | 'downloaded-manual'
+  | 'installing'
   | 'disabled'
   | 'error'
 
@@ -40,7 +41,7 @@ export interface UpdateStatusPayload {
 }
 
 /** electron-updater 的 autoUpdater 用到的那几样。 */
-export interface UpdaterLike {
+interface UpdaterLike {
   onUpdateAvailable: (listener: (info: UpdateInfoLike) => void) => void
   onUpdateNotAvailable: (listener: (info: unknown) => void) => void
   onDownloadProgress: (listener: (progress: { percent: number }) => void) => void
@@ -50,11 +51,12 @@ export interface UpdaterLike {
   downloadUpdate: () => Promise<unknown>
 }
 
-export interface UpdateFlowDeps {
+interface UpdateFlowDeps {
   updater: UpdaterLike
   /** 这个包追不追更新(updaterPolicy.enabled)。 */
   enabled: boolean
-  getStatus: () => UpdateStatus
+  /** The host's current snapshot, including downloads started while a confirmation is open. */
+  getState: () => UpdateStatusPayload
   emit: (payload: UpdateStatusPayload) => void
   /** 下好了:界面那边的「可以装了」推送。 */
   onReady: () => void
@@ -63,11 +65,14 @@ export interface UpdateFlowDeps {
   /** @@@663 mac ad-hoc 存量包的 dmg 半自动路径:用不用、怎么起(它自己报进度与结果)。 */
   dmg: { applies: (info: UpdateInfoLike | null) => boolean; start: () => void }
   updateQuit: Pick<UpdateQuit, 'installAfterDownload' | 'downloaded' | 'downloadFailed'>
+  /** Same busyAgents reading used by the host's version-switch activity report. */
+  busyAgents: () => number | null
+  confirmInterrupt: (count: number | null) => Promise<boolean>
   logInfo: (message: string, detail?: Record<string, unknown>) => void
   logWarn: (message: string, detail?: Record<string, unknown>) => void
 }
 
-export interface UpdateFlow {
+interface UpdateFlow {
   /** feed 上最新查到的那一条(dmg 路径要它的 files/version)。 */
   readonly lastUpdateInfo: UpdateInfoLike | null
   markDownloading: (percent?: number) => void
@@ -79,6 +84,7 @@ export interface UpdateFlow {
 
 const versionOf = (info: UpdateInfoLike | null): string | null =>
   typeof info?.version === 'string' ? info.version : null
+const versionPayload = (version: string | null) => version === null ? null : { version }
 
 export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
   // @@@663 update-available 时暂存,mac dmg 路径下载要用它的 files/version(autoUpdater 不吐完整 URL)
@@ -86,28 +92,32 @@ export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
   // @@@5576 能静默下就静默下 —— 下完界面才出「重启更新」,装不装仍由用户点(product spec)。
   let silentDownloadActive = false
   let downloadedVersion: string | null = null
+  // null is consent without a count; undefined means no install is waiting on a download.
+  let acceptedBusyCount: number | null | undefined
+  let installFlight: Promise<void> | null = null
 
   // 「正在下」是状态源上的一个值(带 percent),❌ 另发一条进度事件:界面上「下载中」只有这一个来源。
   // 原先静默下载时进度被整段吞掉、状态停在 idle,用户点「检查更新」只得到「发现新版本」,
   // 198MB 在后台下了 7 分钟界面上什么都没有(owner 10-08 实测)。横幅照旧不为用户没要求的下载
   // 弹出来(@@@5576)—— 那由横幅自己判断,❌ 靠在这里瞒。
   function markDownloading(percent?: number): void {
-    const version = versionOf(lastUpdateInfo)
     deps.emit({
       success: true,
       status: 'downloading',
-      updateInfo: version === null ? null : { version },
+      updateInfo: versionPayload(versionOf(lastUpdateInfo)),
       ...(percent === undefined ? {} : { percent: Number.isFinite(percent) ? Math.max(0, Math.min(100, percent)) : 0 }),
     })
   }
 
   function settleDownloadFailure(error: unknown): void {
     // 已经结清过(同一次下载被调了两次,两个 Promise 都会被拒):第一个说了算。
-    if (deps.getStatus() !== 'downloading') return
+    if (deps.getState().status !== 'downloading') return
     const message = error instanceof Error ? error.message : String(error)
     // 按过「重启更新」之后的那次下载是用户要的:照实报错(横幅出「更新失败 + 重试」),
     // 「下好就装」随之作废 —— 以后某次静默下载下好时 ❌ 突然退出去装(装不装由用户定)。
-    const userAsked = deps.updateQuit.downloadFailed()
+    const quitPending = deps.updateQuit.downloadFailed()
+    const userAsked = acceptedBusyCount !== undefined || installFlight !== null || quitPending
+    acceptedBusyCount = undefined
     const silentFailure = silentDownloadActive && !userAsked
     silentDownloadActive = false
     // @@@5576 静默下载失败:用户从没按过任何键,弹一个错给他是无端打扰;但也**不能就这么算了** ——
@@ -156,14 +166,15 @@ export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
     return true
   }
 
-  deps.updater.onDownloadProgress((progress) => markDownloading(progress.percent))
+  // A rejected target or a rolled-back feed must clear the cached download URL.
+  function markNotAvailable(info: unknown): void {
+    lastUpdateInfo = null
+    deps.emit({ success: true, status: 'not-available', updateInfo: info, messageKey: 'about.updateUpToDate' })
+  }
 
+  deps.updater.onDownloadProgress((progress) => markDownloading(progress.percent))
   deps.updater.onUpdateAvailable((info) => {
-    if (deps.rejectTarget(info)) {
-      lastUpdateInfo = null // 不留缓存:用户即便手点「更新」也无从下到这个包
-      deps.emit({ success: true, status: 'not-available', updateInfo: info, messageKey: 'about.updateUpToDate' })
-      return
-    }
+    if (deps.rejectTarget(info)) return markNotAvailable(info)
     lastUpdateInfo = info
     // @@@5576 静默路径不发 'available':发了界面就会弹「发现新版本 [更新]」,然后自己变成下载中 ——
     // 用户看见一个不用点的按钮,那不是「后台把它下好」,是把准备工作演给他看。
@@ -171,11 +182,7 @@ export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
     deps.emit({ success: true, status: 'available', updateInfo: info, messageKey: 'about.updateAvailable' })
   })
 
-  deps.updater.onUpdateNotAvailable((info) => {
-    lastUpdateInfo = null // 发布被回滚(曾 available 现 not)后清缓存,防按旧 URL 下到 404(#663 review)
-    deps.emit({ success: true, status: 'not-available', updateInfo: info, messageKey: 'about.updateUpToDate' })
-  })
-
+  deps.updater.onUpdateNotAvailable(markNotAvailable)
   deps.updater.onUpdateDownloaded(markDownloaded)
 
   function markDownloaded(): void {
@@ -185,17 +192,23 @@ export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
       success: true,
       status: 'downloaded',
       // @@@5837 带上版本号:状态源要说得出等着装的是**哪一版**。
-      updateInfo: downloadedVersion === null ? null : { version: downloadedVersion },
+      updateInfo: versionPayload(downloadedVersion),
       messageKey: 'about.updateDownloaded',
     })
     deps.onReady()
-    deps.updateQuit.downloaded({ version: downloadedVersion })
+    if (acceptedBusyCount !== undefined) {
+      const accepted = acceptedBusyCount
+      acceptedBusyCount = undefined
+      installFlight = finishInstall(accepted).catch((error: unknown) => {
+        deps.logWarn('[updater] restart confirmation failed; update remains ready', { error: String(error) })
+      }).finally(() => { installFlight = null })
+    }
   }
 
   deps.updater.onError((error) => {
     // 正在下载时来的 'error' 要么属于这次下载(它的失败由 downloadUpdate 被拒那一处结清),要么是一次
     // 周期检查失败 —— 两种都 ❌ 碰下载与安装的状态。
-    if (deps.getStatus() === 'downloading') return
+    if (deps.getState().status === 'downloading') return
     deps.emit({ success: false, status: 'error', updateInfo: null, message: error.message })
   })
 
@@ -204,8 +217,31 @@ export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
   // 装完起来再查才发现更新的,于是一次更新要按好几次。
   // ⇒ 按下先查一次 feed(复用同一个 check → 静默下载 → update-downloaded):有更新的就先下(界面显示
   //   「下载中 N%」),下好了直接装 —— 用户已经说过要装;没有更新的、或者查不到(离线),装手上这一份。
-  async function install(): Promise<void> {
+  function readBusyAgents(): number | null {
+    try {
+      return deps.busyAgents()
+    } catch (error) {
+      deps.logWarn('[updater] activity unavailable; asking before restart without a count', { error: String(error) })
+      return null
+    }
+  }
+
+  async function finishInstall(accepted: number | null): Promise<void> {
+    const current = readBusyAgents()
+    if (accepted !== null && (current === null || current > accepted) && !await deps.confirmInterrupt(current)) {
+      deps.emit(deps.getState())
+      return
+    }
     deps.updateQuit.installAfterDownload()
+    deps.updateQuit.downloaded({ version: downloadedVersion })
+  }
+
+  async function requestInstall(): Promise<void> {
+    const accepted = readBusyAgents()
+    if ((accepted === null || accepted > 0) && !await deps.confirmInterrupt(accepted)) {
+      deps.emit(deps.getState())
+      return
+    }
     try {
       await deps.updater.checkForUpdates()
     } catch (error) {
@@ -213,11 +249,19 @@ export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
     }
     // 查到更新的一版时,update-available → startSilentDownload 已经把状态置成 downloading;
     // 它下好时由 update-downloaded 接着装。
-    if (deps.getStatus() === 'downloading') {
+    if (deps.getState().status === 'downloading') {
+      acceptedBusyCount = accepted
       deps.logInfo('[updater] 按下安装时 feed 上有更新的一版,先下它,下好就装', { staged: downloadedVersion })
       return
     }
-    deps.updateQuit.downloaded({ version: downloadedVersion })
+    await finishInstall(accepted)
+  }
+
+  function install(): Promise<void> {
+    if (installFlight) return installFlight
+    if (acceptedBusyCount !== undefined) return Promise.resolve()
+    installFlight = requestInstall().finally(() => { installFlight = null })
+    return installFlight
   }
 
   return {

@@ -1,4 +1,4 @@
-// #7341 项目首页贴底的输入框与会话页聊天的输入框同一个位置、同样宽:
+// #7341 群页贴底的输入框与会话页聊天的输入框同一个位置、同样宽:
 // 这边是 Tailwind 类名,那边(packages/session-chat-ui)是几何常量 —— 任一边改了,这里红。
 import { describe, expect, it } from 'vitest';
 import {

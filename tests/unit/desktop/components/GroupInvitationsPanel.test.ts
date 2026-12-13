@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GroupInvitationsPanel } from '../../../../apps/desktop/src/components/contacts/GroupInvitationsPanel'
 import { NewFriendsPanel } from '../../../../apps/desktop/src/components/NewFriendsPanel'
@@ -21,11 +22,38 @@ describe('group invitation owner consent', () => {
     await renderWithAppProviders(harness, createNode(GroupInvitationsPanel), {
       contacts: { groupInvitations: [invitation], refreshRequests },
     })
-    expect(harness.container.textContent).toContain('你和这个 Agent 将一同加入')
+    expect(harness.container.textContent).toContain('你和这个智能体将一同加入')
     expect(harness.container.textContent).toContain('审稿助手')
     await clickElement(harness.container.querySelector('[data-testid="group-invitation-accept"]') as HTMLButtonElement)
     expect(decideGroupInvitation).toHaveBeenCalledWith('invite-1', true)
     expect(refreshRequests).toHaveBeenCalledOnce()
+  })
+  it('serializes the decision, then reads the request list; the joined group comes by its own event', async () => {
+    const order: string[] = []
+    const decision = Promise.withResolvers<void>()
+    const refreshRequests = vi.fn(async () => { order.push('requests') })
+    vi.mocked(decideGroupInvitation).mockReturnValueOnce(decision.promise)
+    await renderWithAppProviders(harness, createNode(GroupInvitationsPanel), {
+      contacts: { groupInvitations: [invitation], refreshRequests },
+    })
+    const accept = harness.container.querySelector<HTMLButtonElement>('[data-testid="group-invitation-accept"]')!
+    const reject = harness.container.querySelector<HTMLButtonElement>('[data-testid="group-invitation-reject"]')!
+    await act(async () => { accept.click(); reject.click() })
+    expect(decideGroupInvitation).toHaveBeenCalledExactlyOnceWith('invite-1', true)
+    expect(accept.disabled).toBe(true)
+    expect(reject.disabled).toBe(true)
+    expect(order).toEqual([])
+    await act(async () => decision.resolve())
+    expect(order).toEqual(['requests'])
+    expect(accept.disabled).toBe(false)
+  })
+  it('shows the inviter\'s own note, not the one written for them when they gave none', async () => {
+    await renderWithAppProviders(harness, createNode(GroupInvitationsPanel), {
+      contacts: { groupInvitations: [invitation, { ...invitation, id: 'invite-2', message: '邀请你加入群聊「论文评审」。' }] },
+    })
+    const rows = harness.container.querySelectorAll('[data-testid="group-invitation"]')
+    expect(rows[0]!.textContent).toContain('请来讨论实验结果')
+    expect(rows[1]!.textContent).not.toContain('邀请你加入群聊「论文评审」。')
   })
   it('keeps the invitation and displays an acceptance failure', async () => {
     vi.mocked(decideGroupInvitation).mockRejectedValueOnce(new Error('Group member limit reached'))
@@ -44,7 +72,7 @@ describe('group invitation owner consent', () => {
       contacts: { groupInvitations: [{ ...invitation, status: 'rejected' as const }] },
     })
     expect(harness.container.textContent).toContain('已拒绝')
-    expect(harness.container.textContent).not.toContain('你和这个 Agent 将一同加入')
+    expect(harness.container.textContent).not.toContain('你和这个智能体将一同加入')
     expect(harness.container.querySelector('[data-testid="group-invitation-accept"]')).toBeNull()
   })
   it('declines without refreshing the joined conversation list', async () => {
@@ -57,8 +85,8 @@ describe('group invitation owner consent', () => {
     expect(decideGroupInvitation).toHaveBeenCalledWith('invite-1', false)
     expect(refreshChats).not.toHaveBeenCalled()
   })
-  it('shows the pending invitation on its own discoverable requests tab', async () => {
-    await renderWithAppProviders(harness, createNode(NewFriendsPanel), {
+  it('shows the pending invitation on its own discoverable requests tab (phone)', async () => {
+    await renderWithAppProviders(harness, createNode(NewFriendsPanel, { onBack: () => {} }), {
       contacts: { groupInvitations: [invitation] },
     })
     const tab = [...harness.container.querySelectorAll('[role="tab"]')].find((element) => element.textContent?.includes('群聊')) as HTMLButtonElement // @@@6418 页签改名「群聊」:群邀请 + 入群申请

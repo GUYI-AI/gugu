@@ -1,4 +1,6 @@
-import { dispatchMatchingHotkeys } from '@renderer/lib/hotkeys/dispatch-matching-hotkeys';
+import { bindDocumentKeys } from '@renderer/lib/commands/keyboard-dispatcher';
+import { sessionNavShortcutFor, deferToDefaultPrevented } from '@renderer/features/sidebar/session-nav-keymap';
+import { leaveComposer, regionKey } from '@renderer/app/keyboard-regions';
 import { isAnimationWindowVisible } from '@gugu/session-shared/animation-visibility';
 
 /**
@@ -14,13 +16,9 @@ export function mirrorDocument(from: Document, to: Document): () => void {
   };
   // The shared getter installs visibility listeners for this portal document.
   isAnimationWindowVisible(to);
-  const copyRootAttributes = () => {
-    // Theme attributes belong to the opener; native window visibility belongs
-    // to this portal document. A minimized opener can have a visible child.
-    const paused = to.documentElement.style.getPropertyValue('--gugu-animation-window-paused');
-    copyAttributes(from.documentElement, to.documentElement);
-    to.documentElement.style.setProperty('--gugu-animation-window-paused', paused);
-  };
+  // Theme attributes belong to the opener. Native window visibility belongs to this portal document and is not an
+  // attribute: a minimized opener can have a visible child, each document holds its own animations.
+  const copyRootAttributes = () => copyAttributes(from.documentElement, to.documentElement);
   copyRootAttributes();
   const rootObserver = new Observer(copyRootAttributes);
   rootObserver.observe(from.documentElement, { attributes: true });
@@ -69,28 +67,18 @@ export function mirrorDocument(from: Document, to: Document): () => void {
   };
 }
 
-/** 正在往一个输入框里打字:不带 ⌘ / Ctrl / Alt 的快捷键让给它(同 @tanstack/hotkeys 的 ignoreInputs)。 */
-function isTyping(target: EventTarget | null): boolean {
-  const element = target as { closest?: (selector: string) => unknown } | null;
-  return typeof element?.closest === 'function' && element.closest('input, textarea, select, [contenteditable="true"]') !== null;
-}
-
 /**
- * 快捷键在子窗口里也照常用:子窗的按键到不了主窗文档上的那套监听(它们挂在主窗的 document 上,而且跨窗口的
- * `instanceof` 判断会失败),所以在子窗文档上接住、交给同一张快捷键登记表。登记表里谁此刻生效由各自的
- * `enabled` 决定 —— 子窗里的页签快捷键只在这扇窗有焦点时生效(app/screen-block-context)。
+ * 快捷键在子窗口里也照常用:子窗的按键到不了主窗文档上的那个监听,所以在子窗文档上接住、交给同一个分发器。
+ * 谁此刻生效、在输入框里让不让,都由分发器按同一套规则决定。
  */
 export function bridgeHotkeys(doc: Document): () => void {
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.defaultPrevented) return;
-    const typing = isTyping(event.target);
-    dispatchMatchingHotkeys(event, {
-      filter: (registration) => {
-        const hotkey = registration.parsedHotkey;
-        return !typing || hotkey.meta || hotkey.ctrl || hotkey.alt;
-      },
-    });
-  };
-  doc.addEventListener('keydown', onKeyDown);
-  return () => doc.removeEventListener('keydown', onKeyDown);
+  return bindDocumentKeys(doc, (event, exit) => {
+    if (regionKey(event) || !exit) return;
+    // ProseMirror prevents Escape even when it has no popup to dismiss.
+    if (event.defaultPrevented && deferToDefaultPrevented(event.key, 'composer-text')) return;
+    if (sessionNavShortcutFor(event, 'composer-text', { 'session.leaveComposer': exit }) && leaveComposer(doc)) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  });
 }

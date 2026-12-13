@@ -10,7 +10,7 @@ import { localAgentForSession } from '../session/main/core/sessionpage/sessionpa
 export { guguAgentUserIdForSession, localAgentForSession } from '../session/main/core/sessionpage/sessionpage-session-agent'
 
 /** 分叉要沿用的那一份来源身份 —— 只读解析,一格都不写。 */
-export interface RuntimeForkSource {
+interface RuntimeForkSource {
   agentUserId: string
   /** 来源 agent 的显示名,进 IM 闸的报错文案。来源没名字时是空串,❌ 不编。 */
   forkOf: string

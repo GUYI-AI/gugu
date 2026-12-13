@@ -1,4 +1,3 @@
-import { useAssistantPanelPage } from '../../../apps/desktop/src/lib/assistantPanelPage'
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useState } from 'react'
@@ -6,7 +5,7 @@ import { SettingsDetailNavigation, type SettingsDetailState } from '../../../app
 import type { Device } from '@gugu/core/shared/types/chat'
 import { DeviceActionsPage, ThisDeviceActions } from '../../../apps/desktop/src/components/settings/DeviceActionsPage'
 import { PermissionsSection } from '../../../apps/desktop/src/components/settings/PermissionsSection'
-import type { DeviceActionsState } from '../../../apps/desktop/src/lib/deviceActionsIpc'
+import type { DeviceActionsState } from '../../../apps/desktop/shared/device-actions-ipc'
 import { UI_EVENTS } from '../../../apps/desktop/src/lib/uiEvents'
 import { DevicesContext, type DevicesContextValue } from '../../../apps/desktop/src/store/devicesContext'
 import { clickElement, createReactHarness, typeInto } from '../../support/testHarness'
@@ -14,13 +13,14 @@ import { clickElement, createReactHarness, typeInto } from '../../support/testHa
 const mocks = vi.hoisted(() => ({ invoke: vi.fn(), reload: vi.fn(), state: { supported: true, platform: 'darwin', denyAll: false, groups: [], recent: [] } as DeviceActionsState }))
 vi.mock('../../../apps/desktop/src/platform', () => ({ platform: { kind: 'electron', capabilities: { agentRuntime: false }, systemPermissions: ['notifications'], checkSystemPermission: async () => 'granted', subscribeAppForeground: () => () => {} } }))
 vi.mock('../../../apps/desktop/src/mobile/phone-device/PhonePermissionsList', () => ({ PhonePermissionsList: () => null }))
-vi.mock('../../../apps/desktop/src/platform/desktopIpc', () => ({ desktopIpc: () => ({ invoke: mocks.invoke }) }))
 vi.mock('../../../apps/desktop/src/hooks/useThisDeviceActions', () => ({ useThisDeviceState: () => ({ state: mocks.state, reload: mocks.reload }) }))
-vi.mock('../../../apps/desktop/src/components/assistant/assistant-app-client', () => ({ reportAssistantAppChange: vi.fn(async () => {}) }))
 
 let h: ReturnType<typeof createReactHarness>
-beforeEach(() => { h = createReactHarness(); vi.clearAllMocks(); mocks.state.groups = []; mocks.state.denyAll = false; mocks.invoke.mockResolvedValue(undefined) })
-afterEach(() => h.cleanup())
+beforeEach(() => {
+  h = createReactHarness(); vi.clearAllMocks(); mocks.state.groups = []; mocks.state.denyAll = false; mocks.invoke.mockResolvedValue(undefined)
+  vi.stubGlobal('electronAPI', { invoke: mocks.invoke, eventOn: () => () => undefined })
+})
+afterEach(() => { h.cleanup(); vi.unstubAllGlobals() })
 const device = (online: boolean, phone = false) => ({ device_id: 'remote', label: 'Remote', is_online: online, platform: phone ? 'android' : 'darwin',
   capabilities: { host_kind: phone ? 'phone' : 'desktop', actions: { actions: [{ name: 'calendar.list', title: 'Calendar', group: 'calendar', available: true }] } },
 }) as Device
@@ -28,12 +28,14 @@ const device = (online: boolean, phone = false) => ({ device_id: 'remote', label
 it('does not mark a cached available action as usable while the device is offline', async () => {
   await h.render(<DeviceActionsPage device={device(false)} isThisDevice={false} embedded />)
   const row = h.container.querySelector('[data-testid="settings-device-action-other-calendar"]')!
-  expect(row.textContent).toContain('离线')
   expect(row.textContent).not.toContain('可用')
+  expect(row.querySelector('button')).toBeNull()
+  expect(h.container.querySelector('[data-testid="machine-connection-notice"]')?.textContent).toContain('Remote 离线')
   expect(h.container.querySelector('[data-testid="settings-device-actions-back"]')).toBeNull()
-  expect(h.container.textContent).not.toContain('Remote')
+  expect(h.container.querySelector('[data-testid="settings-device-actions-rename"]')).toBeNull()
   await h.render(<DeviceActionsPage device={device(true)} isThisDevice={false} embedded />)
   expect(h.container.querySelector('[data-testid="settings-device-action-other-calendar"]')?.textContent).toContain('可用')
+  expect(h.container.querySelector('[data-testid="machine-connection-notice"]')).toBeNull()
 })
 
 it('renames another machine (desktop or server alike) from its page header through the devices store', async () => {
@@ -53,7 +55,7 @@ it('renames another machine (desktop or server alike) from its page header throu
 it('does not expose another phone as an assistant action list even when it reports grants', async () => {
   await h.render(<DeviceActionsPage device={device(true, true)} isThisDevice={false} />)
   expect(h.container.querySelector('[data-testid="settings-device-action-other-calendar"]')).toBeNull()
-  expect(h.container.textContent).toContain('这台手机上的任务 Agent')
+  expect(h.container.textContent).toContain('这台手机上的智能体')
   expect(h.container.textContent).not.toContain('可用')
 })
 
@@ -69,17 +71,10 @@ it('shows one failure for a failed permission write and does not emit a success 
   expect(mocks.reload).toHaveBeenCalledTimes(1)
 })
 
-it('uses the panel toolbar for desktop device navigation and keeps one current title', async () => {
-  const toolbar = createReactHarness(), back = vi.fn()
-  function Toolbar() { const page = useAssistantPanelPage(); return page ? <button onClick={page.back}>返回</button> : null }
-  try {
-    await toolbar.render(<Toolbar />)
-    await h.render(<ThisDeviceActions panelNavigation onBack={back} />)
-    expect(h.container.querySelectorAll('h1')).toHaveLength(1)
-    expect(h.container.querySelector('[data-testid="settings-device-actions-back"]')).toBeNull()
-    await clickElement(toolbar.container.querySelector('button')!)
-    expect(back).toHaveBeenCalledTimes(1)
-  } finally { toolbar.cleanup() }
+it('keeps one current title for desktop device navigation inside a panel', async () => {
+  await h.render(<ThisDeviceActions panelNavigation onBack={vi.fn()} />)
+  expect(h.container.querySelectorAll('h1')).toHaveLength(1)
+  expect(h.container.querySelector('[data-testid="settings-device-actions-back"]')).toBeNull()
 })
 
 it('shows only granted capabilities in device pages and points to the one permission manager', async () => {
@@ -112,7 +107,20 @@ it('keeps system permissions and every task grant together, including folder aut
   await clickElement(h.container.querySelector<HTMLElement>('[data-testid="settings-device-action-connect-files.documents"]')!)
   expect(mocks.invoke).toHaveBeenCalledWith('device-actions:connect', 'files.documents')
   expect(mocks.reload).toHaveBeenCalledTimes(1)
-  expect(h.container.querySelector('[data-testid="settings-device-action-detail-back"]')?.textContent).toContain('权限')
+  expect(h.container.querySelector('[data-testid="settings-device-action-detail-back"]')?.textContent).toContain('本机控制')
+})
+
+it('keeps the task grants on a desktop host that has no system permission rows (Linux)', async () => {
+  const { platform } = await import('../../../apps/desktop/src/platform')
+  const original = platform.systemPermissions
+  Object.assign(platform, { systemPermissions: [] })
+  try {
+    mocks.state.groups = [{ id: 'files.documents', connected: false, blocked: null, actions: [] }]
+    await h.render(<PermissionsSection />)
+    expect(h.container.querySelector('[data-testid="settings-device-action-group-files.documents"]')).not.toBeNull()
+    expect(h.container.querySelector('[data-testid^="settings-permission-"]')).toBeNull()
+    expect(h.container.querySelector('[data-testid="settings-permissions"] .gg-settings-card:empty')).toBeNull()
+  } finally { Object.assign(platform, { systemPermissions: original }) }
 })
 
 it('lets the permissions frame own a single title and its back action', async () => {
@@ -187,10 +195,10 @@ it('separates missing grants from unavailable or system-blocked capabilities in 
  await h.render(<ThisDeviceActions bare managePermissions />)
  const group=(id:string)=>h.container.querySelector(`[data-testid="settings-device-actions-${id}"]`)!
  expect(group('available').textContent).toContain('备忘录')
- expect(group('available').textContent).not.toContain('暂时用不了')
+ expect(group('available').textContent).not.toContain('暂不可用')
  expect(group('unsupported').textContent).toContain('日历')
  expect(group('system-blocked').textContent).toContain('通讯录')
- expect(h.container.textContent).not.toContain('任务 Agent')
+ expect(h.container.textContent).not.toContain('任务智能体')
 })
 
 it('keeps an online machine online when the selected version is offline', async () => {
@@ -198,8 +206,10 @@ it('keeps an online machine online when the selected version is offline', async 
   const offline = { ...device(false), device_id: 'development', tier: 'development' }
   await h.render(<DeviceActionsPage device={online} isThisDevice={false} embedded configurations={[online, offline]} />)
   await clickElement(h.container.querySelector<HTMLElement>('[data-testid="device-configuration-development"]')!)
-  expect(h.container.textContent).not.toContain('这台设备当前离线')
-  expect(h.container.querySelector('[data-testid="settings-device-action-other-calendar"]')!.textContent).toContain('离线')
+  expect(h.container.querySelector('[data-testid="machine-connection-notice"]')).toBeNull()
+  const row = h.container.querySelector('[data-testid="settings-device-action-other-calendar"]')!
+  expect(row.textContent).toContain('离线')
+  expect(row.textContent).not.toContain('可用')
   expect(h.container.querySelector('[data-testid="device-configuration-development"]')?.hasAttribute('data-selected')).toBe(true)
   expect(mocks.invoke).not.toHaveBeenCalled()
 })
@@ -208,9 +218,9 @@ it('shows the machine offline note only when every version is offline', async ()
   const old = { ...device(false), device_id: 'old' }
   const recent = { ...device(false), device_id: 'recent' }
   await h.render(<DeviceActionsPage device={recent} isThisDevice={false} configurations={[recent, old]} />)
-  expect(h.container.textContent).toContain('这台设备当前离线')
+  expect(h.container.querySelector('[data-testid="machine-connection-notice"]')?.textContent).toContain('Remote 离线')
   await clickElement(h.container.querySelector<HTMLElement>('[data-testid="device-configuration-old"]')!)
-  expect(h.container.textContent).toContain('这台设备当前离线')
+  expect(h.container.querySelector('[data-testid="machine-connection-notice"]')?.textContent).toContain('Remote 离线')
 })
 
 it('shares permission purpose copy with settings and omits the remote management note', async () => {

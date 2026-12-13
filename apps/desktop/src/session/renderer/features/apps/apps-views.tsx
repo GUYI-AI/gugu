@@ -1,58 +1,107 @@
-import type { AppDetailLink } from '@gugu/core/shared/ui/guguLink';
+import type { AgentAppDetailLink } from '@gugu/core/shared/ui/guguLink';
+import { retryOf } from '@/lib/replica';
 import { action, observable } from 'mobx';
 import { observer } from 'mobx-react-lite';
 import { AppErrorDetails, AppErrorMark } from '@/components/appSlot/AppErrorMark';
 import { WINDOW_CONTROL_BAR_HEIGHT_PX } from '@/lib/window-chrome';
-import type { ReactNode } from 'react';
+import { useContext, useState, type ReactElement, type ReactNode } from 'react';
 import type { ViewDefinition } from '@renderer/app/view-registry';
-import { SquareArrowOutUpRight } from '@/lib/icons';
-import { openAppInWindow } from '@renderer/features/extensions/app-dock';
-import { ExtensionSharedSlot } from '@renderer/features/extensions/extension-shared-slot';
-import { extensionSurfaceStore, extensionTabTitle } from '@renderer/features/extensions/extension-surface-store';
-import { installedExtensionsStore } from '@renderer/features/extensions/installed-extensions-store';
-import { ExtensionsLibraryPage } from '@renderer/features/library/extensions-library-page';
-import { LibraryHostProvider } from '@renderer/features/library/library-host';
-import { useSelectedLibraryHost } from '@renderer/features/library/library-view';
-import { DeviceScopeProvider } from '@renderer/features/remote-hosts/device-scope-picker';
-import { libraryDeviceStore } from '@renderer/features/remote-hosts/device-scope-store';
+import { SquareArrowOutUpRight, Settings } from '@/lib/icons';
+import { followLink } from '@/lib/guguLinks';
+import { openAppInWindow } from '@renderer/features/apps/app-dock';
+import { AppPagePlace } from './app-page-place';
+import { appSurfaceStore, appTabTitle } from '@renderer/features/apps/app-surface-store';
+import { LOCAL_HOST, useInstalledApps, type InstalledApps } from '@renderer/features/apps/installed-apps';
+import { Unknown } from '@/components/ui/Unknown';
+import { reloadAppPage } from '@renderer/features/apps/app-page-unsaved';
+import { AppsLibraryPage } from '@renderer/features/library/apps-library-page';
+import { LibraryHostProvider, LOCAL_LIBRARY_HOST } from '@renderer/features/library/library-host';
 import { TabBarActionRow } from '@renderer/features/sessions/titlebar-actions';
 import { PageContent, PageLayout } from '@renderer/lib/components/page-layout';
-import { ShellTitlebar } from '@renderer/lib/components/titlebar/shell-titlebar';
+import { PageModalClose, ShellTitlebar } from '@renderer/lib/components/titlebar/shell-titlebar';
+import { MODAL_HEADER_H, MODAL_TITLE } from '@/components/ui/modalGeometry';
 import { useParams } from '@renderer/lib/layout/navigation-provider';
+import { agentDetailHost } from './panel/market-detail-agent-devices';
+import { createAppOperations, AppOperationsContext } from '@renderer/features/apps/panel/app-pending';
+import { InstalledManager } from '@renderer/features/apps/installed/InstalledManager';
+import { appsLocation, closeAppsDetail, currentAppsLocation, moveAppsLocation, type AppsLocation } from './apps-location';
+import { AgentAppDetailDialog } from './agent-app-detail-dialog';
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
-/**
- * The far-left rail's 「App」: the person's Apps and the market — the page that was the library's 扩展 tab, as it was, with
- * the machine picker in its title (it has no column of its own to carry one). A place of its own on the rail, so no task
- * list beside it, like 消息 and 通讯录.
- */
-const AppsMainPanel = observer(function AppsMainPanel() {
-  const host = useSelectedLibraryHost();
-  const { params } = useParams('apps');
+const AppsMainPanel = observer(function AppsMainPanel(): ReactElement {
+  const { params, setParams } = useParams('apps');
+  const { agentDetail } = params;
+  const location = appsLocation(params);
+  const marketHost = location.deviceId ? agentDetailHost(location.deviceId) : LOCAL_LIBRARY_HOST;
+  const installed = location.installed;
+  // Skills keep their own place: the tab never reads or writes the Installed one (apps-location `skills`). Experts show
+  // their Installed in their own tab (AppsSettingsCard), not on the Installed page.
+  const listing = location.tab === 'skills' ? { place: location.skills ?? {}, key: 'skills' as const, section: 'skills' as const }
+    : location.tab === 'experts' ? undefined
+    : installed && { place: installed, key: 'installed' as const, section: location.tab === 'market' ? 'apps' as const : location.tab };
+  const [operations] = useState(createAppOperations);
+
   return (
-    <PageLayout>
-      {/* 照 Google Play 的应用首页铺满这一页(页面那层最宽 1060,owner 10-10「这个是我想要的」)。 */}
-      <PageContent className="max-w-none">
-        <DeviceScopeProvider store={libraryDeviceStore}>
-          <LibraryHostProvider value={host} key={host.key}>
-            <ExtensionsLibraryPage detail={params.detail} />
-          </LibraryHostProvider>
-        </DeviceScopeProvider>
-      </PageContent>
-    </PageLayout>
+    <>
+      <div className="contents">
+        <PageLayout wide fill>
+          <PageContent className="flex max-w-none flex-col px-0">
+            <AppOperationsContext.Provider value={operations}>
+              <LibraryHostProvider value={marketHost} key={marketHost.key}>
+                <AppsLibraryPage
+                  onOpenAgentDetail={(agentId) => setParams({
+                    agentDetail: { kind: 'agent-app-detail', agentId, ...(marketHost.remote && { deviceId: marketHost.remote.deviceId }) },
+                  })}
+                  installedPage={listing && <InstalledManager place={listing.place}
+                    section={listing.section}
+                    onPlace={(next) => moveAppsLocation((here) => ({ ...here, [listing.key]: next }))}
+                    onOpenAgent={(agentId, deviceId) => { void followLink({ kind: 'agent-app-detail', agentId, deviceId }); }}
+                    onOpenApp={(appId, deviceId) => { void followLink({ kind: 'app-detail', extensionId: appId, deviceId }); }} />}
+                />
+              </LibraryHostProvider>
+            </AppOperationsContext.Provider>
+          </PageContent>
+        </PageLayout>
+      </div>
+      {agentDetail && (
+        <AgentDetailHost key={`${agentDetail.deviceId ?? 'local'}:${agentDetail.agentId}`} target={agentDetail}>
+          <AgentAppDetailDialog
+            agentId={agentDetail.agentId}
+            restoreInstalledFocus={!!installed}
+            onClose={() => setParams({ agentDetail: undefined })}
+          />
+        </AgentDetailHost>
+      )}
+    </>
   );
 });
 
-type AppsViewParams = { detail?: AppDetailLink };
+const AgentDetailHost = observer(function AgentDetailHost({ target, children }: {
+  target: AgentAppDetailLink;
+  children: ReactNode;
+}) {
+  const host = target.deviceId ? agentDetailHost(target.deviceId) : LOCAL_LIBRARY_HOST;
+  return <LibraryHostProvider value={host}>{children}</LibraryHostProvider>;
+});
+
+type AppsViewParams = {
+  location?: AppsLocation;
+  agentDetail?: AgentAppDetailLink;
+};
 function AppsViewWrapper({ children }: { children: ReactNode } & AppsViewParams) { return <>{children}</>; }
 
 export const appsView = {
   WrapView: AppsViewWrapper,
-  transientParams: ['detail'],
+  placeParams: ['location'],
+  transientParams: ['agentDetail'],
   TitlebarSlot: ShellTitlebar,
   MainPanel: AppsMainPanel,
-  withoutSessionSidebar: true,
+  modal: true,
+  onModalClose: () => {
+    const location = currentAppsLocation();
+    return !!location.detail && closeAppsDetail(location.installed || location.tab === 'skills' ? { ...location, detail: undefined } : undefined);
+  },
 } satisfies ViewDefinition<AppsViewParams>;
 
 type AppViewParams = { appId?: string; tab?: string };
@@ -71,7 +120,11 @@ const errorDetailsShown = observable.set<string>();
 const toggleErrorDetails = action((kind: string) => {
   if (!errorDetailsShown.delete(kind)) errorDetailsShown.add(kind);
 });
-const pageError = () => extensionSurfaceStore.said(null, 'dock').error;
+const pageError = () => appSurfaceStore.said(null, 'dock').error;
+
+function pageOf(apps: InstalledApps, appId: string | undefined, tab: string | undefined) {
+  return tab ? apps.allTabContributions.find((entry) => entry.extensionId === appId && entry.kind === `${appId}.${tab}`) ?? null : appId ? apps.mainTabOf(appId) : null;
+}
 
 /**
  * 整页的顶栏:左边它的名字,右上角 ⧉ = 在新窗口打开(原型「它整页右上角 ⧉ = 窗口」)。⧉ 作用于这一页的内容,
@@ -80,16 +133,22 @@ const pageError = () => extensionSurfaceStore.said(null, 'dock').error;
 const AppTitlebar = observer(function AppTitlebar() {
   const { translate } = useSessionMessages();
   const { params } = useParams('app');
-  const main = params.tab ? installedExtensionsStore.allTabContributions.find((entry) => entry.extensionId === params.appId && entry.kind === `${params.appId}.${params.tab}`) : params.appId ? installedExtensionsStore.mainTabOf(params.appId) : null;
+  const installed = useInstalledApps(LOCAL_HOST);
+  const main = installed.state === 'value' ? pageOf(installed.value, params.appId, params.tab) : null;
   const error = main ? pageError() : null;
-  const heading = main ? extensionTabTitle(extensionSurfaceStore.said(null, 'dock'), main.extensionName) : null;
+  const heading = main ? appTabTitle(appSurfaceStore.said(null, 'dock'), main.extensionName) : null;
   const openInWindowLabel = translate('tabs.openInWindow');
+  // In a modal its name is the modal's title, as Settings' is (@@@page-modal-close).
+  const inModal = useContext(PageModalClose) !== null;
+  if (installed.state === 'unknown') {
+    return <ShellTitlebar leftSlot={<Unknown className="h-4 w-24" />} />;
+  }
   return (
     <ShellTitlebar
       leftSlot={
         main ? (
           <span className="flex min-w-0 items-center gap-1">
-            <span className="text-sm font-medium" title={heading?.tooltip}>{heading?.label}</span>
+            <span className="text-sm font-medium" style={inModal ? MODAL_TITLE : undefined} title={heading?.tooltip}>{heading?.label}</span>
             {error ? <AppErrorMark error={error} onToggle={() => toggleErrorDetails(main.kind)} testId="app-page-error" /> : null}
           </span>
         ) : null
@@ -97,7 +156,17 @@ const AppTitlebar = observer(function AppTitlebar() {
     >
       {main?.enabled && params.appId ? (
         <div className="absolute top-0 right-0 flex" style={{ height: WINDOW_CONTROL_BAR_HEIGHT_PX }}>
-          <TabBarActionRow atWindowEdge>
+          <TabBarActionRow>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={translate('apps.appSettings')}
+              title={translate('apps.appSettings')}
+              onClick={() => params.appId && void followLink({ kind: 'app-detail', extensionId: params.appId, fromApp: true })}
+              data-testid="app-page-settings"
+            >
+              <Settings />
+            </Button>
             <Button
               variant="ghost"
               size="icon-sm"
@@ -123,20 +192,31 @@ const AppTitlebar = observer(function AppTitlebar() {
 const AppMainPanel = observer(function AppMainPanel() {
   const { translate } = useSessionMessages();
   const { params } = useParams('app');
-  const main = params.tab ? installedExtensionsStore.allTabContributions.find((entry) => entry.extensionId === params.appId && entry.kind === `${params.appId}.${params.tab}`) : params.appId ? installedExtensionsStore.mainTabOf(params.appId) : null;
+  const installed = useInstalledApps(LOCAL_HOST);
+  const main = installed.state === 'value' ? pageOf(installed.value, params.appId, params.tab) : null;
   const error = main?.enabled ? pageError() : null;
   // The title bar is a zero-height band over the top of the main area (the App's name, the window's handle): the page
   // starts under it, as a session's tabs do (tab-bar.tsx) — an App drawing from its top edge sat beneath its own name
   // (125 10-06), and so did the line a switched-off App gets. Inline: tokens.css's `*{padding:0}` wipes utilities
   // outside the skinned shell.
+  // In a modal the title band is the modal's header, as tall as Settings' (@@@page-modal-close).
+  const inModal = useContext(PageModalClose) !== null;
   return (
-    <div className="flex h-full min-h-0 w-full flex-col" style={{ paddingTop: WINDOW_CONTROL_BAR_HEIGHT_PX }} data-testid="app-page">
-      {!main?.enabled ? (
-        <p className="text-sm text-foreground-muted" style={{ padding: 24 }}>{translate('extensions.turnOnInSettings')}</p>
+    <div className="flex h-full min-h-0 w-full flex-col" style={{ paddingTop: inModal ? MODAL_HEADER_H : WINDOW_CONTROL_BAR_HEIGHT_PX }} data-testid="app-page">
+      {installed.state === 'unknown' ? (
+        // ❌ 「已停用」 before the list says so.
+        <div className="min-h-0 flex-1" data-testid="app-page-unknown" aria-busy="true" />
+      ) : installed.state === 'error' ? (
+        <div className="flex flex-col items-start gap-2 text-sm text-foreground-muted" style={{ padding: 24 }} data-testid="app-page-unreadable">
+          <p>{translate('apps.loadFailed')}</p>
+          <Button variant="outline" size="sm" onClick={retryOf(installed)}>{translate('common.retry')}</Button>
+        </div>
+      ) : !main?.enabled ? (
+        <p className="text-sm text-foreground-muted" style={{ padding: 24 }}>{translate('apps.turnOnInSettings')}</p>
       ) : (
         <>
-          {error && errorDetailsShown.has(main.kind) ? <AppErrorDetails error={error} testId="app-page-error-details" /> : null}
-          <ExtensionSharedSlot tabKind={main.kind} tabId="dock" />
+          {error && errorDetailsShown.has(main.kind) ? <AppErrorDetails error={error} testId="app-page-error-details" onReload={() => void reloadAppPage(null, 'dock')} /> : null}
+          <AppPagePlace tabKind={main.kind} />
         </>
       )}
     </div>
@@ -147,5 +227,5 @@ export const appView = {
   WrapView: AppViewWrapper,
   TitlebarSlot: AppTitlebar,
   MainPanel: AppMainPanel,
-  withoutSessionSidebar: true,
+  modal: true,
 } satisfies ViewDefinition<AppViewParams>;

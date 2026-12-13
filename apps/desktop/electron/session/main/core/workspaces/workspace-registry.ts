@@ -26,18 +26,19 @@ type WorkspaceEntry = {
   release: () => Promise<void>;
 };
 
-export class WorkspaceRegistry {
+class WorkspaceRegistry {
   private entries = new Map<string, WorkspaceEntry>();
   private acquiring = new Map<string, Promise<WorkspaceAcquireResult>>();
 
   async acquire(
     key: string,
     projectId: string,
-    factory: () => Promise<WorkspaceFactoryResult>
+    factory: () => Promise<WorkspaceFactoryResult>,
+    { retain = true }: { retain?: boolean } = {}
   ): Promise<WorkspaceAcquireResult> {
     const existing = this.entries.get(key);
     if (existing) {
-      existing.refCount += 1;
+      if (retain) existing.refCount += 1;
       return { workspace: existing.workspace };
     }
 
@@ -45,7 +46,7 @@ export class WorkspaceRegistry {
     if (inFlight) {
       const acquired = await inFlight;
       const current = this.entries.get(key);
-      if (current) current.refCount += 1;
+      if (current && retain) current.refCount += 1;
       return acquired;
     }
 
@@ -54,17 +55,15 @@ export class WorkspaceRegistry {
         const workspace = result.workspace;
         this.entries.set(key, {
           workspace,
-          refCount: 1,
+          // A lookup can populate the cache without owning a session/draft lease.
+          // Its resources live until the normal project or process teardown.
+          refCount: retain ? 1 : 0,
           projectId,
           onDestroy: result.onDestroy,
           onDetach: result.onDetach,
           release: once(async () => {
             await workspace.dispose?.();
-            if (!workspace.dispose) {
-              await workspace.fileTree.dispose();
-              // gugu #2358: 非 git 工作区无 gitWorktree。
-              await workspace.gitWorktree?.dispose();
-            }
+            if (!workspace.dispose) await workspace.fileTree.dispose();
           }),
         });
         result.onCreateSideEffect?.(workspace);

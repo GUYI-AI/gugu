@@ -11,7 +11,7 @@ import type {
 
 export function usageUnavailable(
   reason: SubscriptionUsageUnavailableReason,
-  extra: { consoleUrl?: string; message?: string } = {}
+  extra: { consoleUrl?: string; message?: string; replacesPrevious?: true } = {}
 ): SubscriptionUsageReading {
   return { kind: 'unavailable', reason, ...extra, readAt: Date.now() };
 }

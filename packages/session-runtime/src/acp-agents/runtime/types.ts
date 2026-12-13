@@ -13,7 +13,7 @@ export type AcpStartInput = AcpRuntimeStartInput;
 
 export type ResolveAcpProvider = (providerId: string) => ResolvedAcpProvider | null;
 
-export type { ResolvedPromptAttachment, ResolvePromptAttachment } from '../session/cell-deps';
+export type { ResolvePromptAttachment } from '../session/cell-deps';
 import type { ResolvePromptAttachment } from '../session/cell-deps';
 
 /** The runtime machine's durable snapshot; no renderer-side queue is involved. */
@@ -26,7 +26,17 @@ export interface PromptQueueStore {
 export type AcpRuntimeProcessHost = Omit<AcpProcessHost, 'resolveSpawnContext'>;
 
 export interface AcpRuntimeDeps {
+  /** A session's preview may have changed (its running turn moved): readers project it from its timeline. */
+  messagePreview?: {
+    onChange: (event: { sessionId: string }) => void;
+  };
+  conversationPreview?: {
+    project: (turn: TranscriptTurn) => import('@gugu/session-core/session-record/personal-conversation').PersonalConversationPreview | null;
+    onChange: (event: { sessionId: string; preview: import('@gugu/session-core/session-record/personal-conversation').PersonalConversationPreview | null }) => void;
+  };
   onPromptSteered?: (sessionId: string) => void;
+  /** Every acquired connection reports whether its `initialize` advertised `sessionCapabilities.fork`. */
+  onForkHandshake?: (providerId: string, fork: boolean) => void;
   agentHost: AgentPluginHost;
   host: AcpRuntimeProcessHost;
   resolveAttachment: ResolvePromptAttachment;
@@ -50,7 +60,7 @@ export interface AcpRuntimeDeps {
   onTurnCommitted?: (event: {
     sessionId: string;
     providerId?: string;
-    platformCredentials?: boolean;
+    hostCredentials?: boolean;
     source: 'live' | 'replay' | 'revision' | 'backfill';
     turn: TranscriptTurn;
   }) => void;
@@ -65,4 +75,6 @@ export interface SendPromptInput {
    * `next-tool-call` 的调用方才允许带它。
    */
   steerIfBusy?: boolean;
+  /** The caller keeps the prompt until the agent takes it: refused (`session_busy`) where it would otherwise queue. */
+  noQueue?: boolean;
 }

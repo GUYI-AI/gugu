@@ -5,7 +5,7 @@ import type { JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js';
 import { spawnOwnedChild, type OwnedChild } from '@gugu/session-core/exec';
 import { loginShellEnv } from '@main/utils/userEnv';
 import { buildUserShellBaseEnv } from '@main/utils/childProcessEnv';
-import { getWindowsEnvValue } from '@main/utils/windows-env';
+import { getWindowsEnvValue } from '../../../../foundation/windows-env';
 
 const STOP_GRACE_MS = 2_000;
 const STDERR_TAIL_BYTES = 4096;
@@ -18,7 +18,7 @@ const STDERR_TAIL_BYTES = 4096;
  */
 const hostPath = () => (process.platform === 'win32' ? getWindowsEnvValue(process.env, 'PATH') : process.env.PATH) ?? '';
 
-export interface OwnedStdioSpawn {
+interface OwnedStdioSpawn {
   command: string;
   args: string[];
   cwd: string;
@@ -53,6 +53,8 @@ export class OwnedStdioTransport implements Transport {
   constructor(
     private readonly spawn: () => OwnedStdioSpawn,
     private readonly hooks: { onSpawned?: (child: ChildProcessWithoutNullStreams) => void; onClosed?: () => void } = {},
+    /** How long close() lets the program exit on its own after stdin closes, and then after TERM. Default 2 s. */
+    private readonly stopGraceMs = STOP_GRACE_MS,
   ) {}
 
   private receive(line: string): void {
@@ -74,8 +76,7 @@ export class OwnedStdioTransport implements Transport {
         env: { ...buildUserShellBaseEnv({ loginShellEnv: loginShellEnv() }), PATH: hostPath(), ...spec.env },
         stdio: spec.stdio ?? 'pipe',
         ...(spec.serialization ? { serialization: spec.serialization } : {}),
-        detached: process.platform !== 'win32',
-        windowsHide: true,
+        detached: true,
         onError: (error) => {
           reject(error);
           this.onerror?.(error);
@@ -117,8 +118,8 @@ export class OwnedStdioTransport implements Transport {
     if (child.exitCode === null && child.signalCode === null) {
       const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
       child.stdin.end();
-      await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, STOP_GRACE_MS))]);
+      await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, this.stopGraceMs))]);
     }
-    await owned.stop({ graceMs: STOP_GRACE_MS, killMs: STOP_GRACE_MS });
+    await owned.stop({ graceMs: this.stopGraceMs, killMs: this.stopGraceMs });
   }
 }

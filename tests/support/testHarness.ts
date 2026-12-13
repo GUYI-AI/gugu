@@ -1,19 +1,26 @@
 import { act, createElement, type ElementType, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { vi } from 'vitest'
+import type { Editor } from '../../packages/session-ui/node_modules/@tiptap/core'
 import type { ChatItem, Device, MessageItem, NotificationLevel } from '@gugu/core/shared/types/chat'
-import type { ContactUser } from '@gugu/core/shared/types/contacts'
+import { hasProfile, type ContactUser, type ContactWithProfile } from '@gugu/core/shared/types/contacts'
 import { ToastContext, type ToastContextValue } from '../../apps/desktop/src/components/toastContext'
 import { AuthContext, type AuthUser } from '../../apps/desktop/src/store/auth'
-import { ChatStoreProvider } from '../../apps/desktop/src/store/chatContext'
+import { followRendererSession, queryClient } from '../../apps/desktop/src/lib/replica'
+import { ChatStoreProvider, useDraftQuotesStore } from '../../apps/desktop/src/store/chatContext'
+import { createShellTabStore, ShellTabContext } from '../../apps/desktop/src/lib/shellTab'
+import type { SidebarTab } from '../../packages/core/src/shared/enums/sidebarTabModels'
 import type { ChatContextValue } from '../../apps/desktop/src/store/chatContext'
 import { chatWindowStub } from './chatWindowStub'
 import { deriveThreadScope } from '../../apps/desktop/src/store/threadScope'
 import { ContactsContext } from '../../apps/desktop/src/store/contactsContext'
 import type { ContactsContextValue } from '../../apps/desktop/src/store/contactsContext'
 import type { DisplayIdentity } from '../../apps/desktop/src/lib/displayIdentity'
+import { notifyManager } from '@tanstack/react-query'
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+// Replicas deliver their readings in the same tick (react-query's default is a timer): a case that awaits its mocks sees them.
+notifyManager.setScheduler((callback) => { callback() })
 
 export function createReactHarness() {
   const container = document.createElement('div')
@@ -27,11 +34,23 @@ export function createReactHarness() {
         root.render(node)
       })
     },
-    cleanup() {
+    /** `keepReads`: unmount only, the app keeps running (a case about what the cache keeps for a later mount). */
+    cleanup({ keepReads = false }: { keepReads?: boolean } = {}) {
+      // TipTap defers destruction to the next tick. Finish owned editor teardown
+      // while jsdom still exists, before Vitest removes its window global.
+      const editors = new Set(Array.from(
+        container.querySelectorAll<HTMLElement & { editor?: Editor }>('[contenteditable]'),
+        (element) => element.editor,
+      ).filter((editor): editor is Editor => typeof editor?.destroy === 'function'))
       act(() => {
         root.unmount()
+        for (const editor of editors) {
+          if (!editor.isDestroyed) editor.destroy()
+        }
       })
       container.remove()
+      // What the app read leaves with the harness, as on a new start: the next case's mocks are read, not this case's cache.
+      if (!keepReads) queryClient.clear()
       vi.restoreAllMocks()
     },
   }
@@ -48,6 +67,27 @@ function authUser(overrides: Partial<AuthUser> = {}): AuthUser {
   }
 }
 
+function TestChatStore({ value, children }: { value: ChatContextValue; children?: ReactNode }) {
+  const quotes = useDraftQuotesStore()
+  return createElement(ChatStoreProvider, { value: { ...value, ...quotes } }, children)
+}
+
+/**
+ * Contacts given are contacts read: the cells and lists the app would hold (lib/contactsReplicas), so no surface asks the
+ * server. Written by key: a test that draws no contacts does not load what reads them.
+ */
+export function holdContacts(owner: string, contacts: readonly ContactUser[]): Pick<ChatContextValue, 'identitiesById' | 'profilesById'> {
+  const idsOf = (type: 'human' | 'agent') => contacts.filter((contact) => (contact.type ?? 'human') === type).map((contact) => contact.id)
+  queryClient.setQueryData(['friendIds', owner], idsOf('human'))
+  queryClient.setQueryData(['friends', owner], idsOf('human'))
+  queryClient.setQueryData(['ownedAgents', owner], idsOf('agent'))
+  queryClient.setQueryData(['contactAliases', owner], Object.fromEntries(contacts.map((contact) => [contact.id, contact.alias ?? null])))
+  return {
+    identitiesById: Object.fromEntries(contacts.map((contact) => [contact.id, { type: 'human', ...contact }])) as ChatContextValue['identitiesById'],
+    profilesById: Object.fromEntries(contacts.filter(hasProfile).map((contact) => [contact.id, contact])) as unknown as ChatContextValue['profilesById'],
+  }
+}
+
 export async function renderWithAppProviders(
   harness: ReturnType<typeof createReactHarness>,
   node: ReactNode,
@@ -56,10 +96,16 @@ export async function renderWithAppProviders(
     chat?: Partial<ChatContextValue>
     contacts?: Partial<ContactsContextValue>
     toast?: ToastContextValue['toast']
+    /** Which shell tab is shown (ShellTabContext); surfaces read it themselves instead of an activeTab prop. */
+    shellTab?: SidebarTab
   } = {},
 ) {
+  // The replica follows the published session as the product does: the same signed-in user as AuthContext below.
+  followRendererSession(options.auth === null ? 'SIGNED_OUT' : 'SIGNED_IN', options.auth === null ? null : authUser(options.auth).id)
+  const held = options.auth !== null && options.contacts?.contacts ? holdContacts(authUser(options.auth).id, options.contacts.contacts) : undefined
   let tree = node
-  tree = createElement(ChatStoreProvider, { value: chatStore({ ...chatWindowStub(options.auth?.id), ...options.chat }) }, tree)
+  tree = createElement(ShellTabContext.Provider, { value: createShellTabStore(options.shellTab ?? 'chats') }, tree)
+  tree = createElement(TestChatStore, { value: chatStore({ ...chatWindowStub(options.auth?.id), ...held, ...options.chat }) }, tree)
   if (options.contacts) {
     tree = createElement(ContactsContext.Provider, { value: contactsStore(options.contacts) }, tree)
   }
@@ -136,6 +182,11 @@ export async function waitForCondition(cond: () => boolean, msg: string): Promis
   }, WAIT)
 }
 
+/** A row's unread fields: `count` unread messages from seq `firstSeq`, `calls` of them calling on you (no locator meant calls = count). */
+export function unread(count: number, calls = count, firstSeq = 1): Pick<ChatItem, 'first_unread' | 'calls' | 'first_call'> {
+  return { first_unread: count > 0 ? { message_id: `unread-${firstSeq}`, seq: firstSeq } : null, calls, first_call: null }
+}
+
 export function chat(overrides: Partial<ChatItem>): ChatItem {
   return {
     id: 'chat-1',
@@ -146,7 +197,9 @@ export function chat(overrides: Partial<ChatItem>): ChatItem {
     created_at: '2026-01-01T00:00:00.000Z',
     last_message_at: null,
     last_message_preview: null,
-    unread_count: 0,
+    first_unread: null,
+    calls: 0,
+    first_call: null,
     pinned_message_id: null,
     last_read_seq: 0,
     next_message_seq: 1,
@@ -210,6 +263,7 @@ export function chatStore(overrides: Partial<ChatContextValue> = {}): ChatContex
     getImRepository: async () => { throw new Error('test repository not configured') },
     subscribeAccountRevision: () => () => undefined,
     identitiesById: {},
+    profilesById: {},
     chats: [],
     activeChatId: null,
     activeChat: null,
@@ -218,6 +272,8 @@ export function chatStore(overrides: Partial<ChatContextValue> = {}): ChatContex
     chatsLoadFailed: false,
     chatsRead: true,
     loadingMessages: false,
+    messageWindowReady: true,
+    messageWindowCovered: true,
     messagesError: null,
     hasMoreOlder: false,
     loadingOlder: false,
@@ -226,9 +282,14 @@ export function chatStore(overrides: Partial<ChatContextValue> = {}): ChatContex
     markMessageVisible: () => {},
     returnToLatestMessages: async () => {},
     memberReadSeqs: {},
+    memberJoinSeqs: {},
     drafts: {},
     draftMentions: {},
     draftAttachments: {},
+    draftQuotes: {},
+    setDraftQuote: vi.fn(),
+    draftWhispers: {},
+    setDraftWhisper: vi.fn(),
     activeThreadRootId: null,
     threadMessages: [],
     loadingThread: false,
@@ -237,6 +298,9 @@ export function chatStore(overrides: Partial<ChatContextValue> = {}): ChatContex
     openUnreadChat: vi.fn(async () => {}),
     jumpToUnreadEntry: vi.fn(async () => {}),
     setActiveChatId: vi.fn(),
+    forwardMessage: vi.fn(async () => {}),
+    createTopic: vi.fn(async () => { throw new Error('test topic creation not configured') }),
+    sendAttachmentsToChat: vi.fn(async () => undefined),
     sendAttachments: vi.fn(async () => undefined),
     sendMessage: vi.fn(async () => undefined),
     sendMessageToChat: vi.fn(async () => undefined),
@@ -244,22 +308,25 @@ export function chatStore(overrides: Partial<ChatContextValue> = {}): ChatContex
     discardSend: vi.fn(),
     toggleReaction: vi.fn(async () => {}),
     refreshChats: vi.fn(async () => {}),
+    readChatRows: vi.fn(async () => []),
     refreshMessages: vi.fn(async () => {}),
     loadOlderMessages: vi.fn(async () => {}),
     setFollowingTail: vi.fn(),
     createGroupChat: vi.fn(async () => 'group-chat-1'),
-    clearMessages: vi.fn(async () => {}),
     removeMessage: vi.fn(),
     deleteMessage: vi.fn(async () => {}),
     appendMessage: vi.fn(),
     upsertChat: vi.fn(),
     pinChat: vi.fn(),
+    hideConversation: vi.fn(),
     deleteChat: vi.fn(async () => {}),
     leaveGroup: vi.fn(async () => {}),
-    markUnread: vi.fn(),
     setChatNotificationLevel: vi.fn(),
-    patchChat: vi.fn(),
+    setAlias: vi.fn(),
+    markRead: vi.fn(async () => {}),
     setDraft: vi.fn(),
+    keepDraft: vi.fn(),
+    holdDraft: vi.fn(() => () => {}),
     setDraftMentions: vi.fn(),
     setDraftAttachments: vi.fn(),
     ...overrides,
@@ -286,16 +353,19 @@ export function contact(overrides: Partial<ContactUser>): ContactUser {
     display_name: 'Contact One',
     avatar: 'https://db.example/storage/v1/object/public/avatars/fixture-owner.fixture-agent.png',
     email: 'contact@example.com',
-    bio: null,
     type: 'human',
     ...overrides,
   }
 }
 
+/** A contact whose profile was read too (@@@contact-profile). */
+export function contactWithProfile(overrides: Partial<ContactWithProfile>): ContactWithProfile {
+  return { bio: null, agent_public: null, desired_status: null, device_id: null, ...contact(overrides), ...overrides } as ContactWithProfile
+}
+
 export function contactsStore(overrides: Partial<ContactsContextValue> = {}): ContactsContextValue {
   return {
     contacts: [],
-    sharedGroupAgents: [],
     groups: [],
     groupChats: [],
     friendRequests: [],
@@ -314,10 +384,6 @@ export function contactsStore(overrides: Partial<ContactsContextValue> = {}): Co
     loadingGroups: false,
     contactsStatus: 'ready',
     groupChatsStatus: 'ready',
-    searchResults: [],
-    isSearching: false,
-    searchUsers: vi.fn(async () => {}),
-    clearSearch: vi.fn(),
     sendRequest: vi.fn(async () => {}),
     acceptRequest: vi.fn(async () => ({ chatId: null, name: null, kind: null, created: false, member_count: null })),
     rejectRequest: vi.fn(async () => {}),
@@ -328,17 +394,13 @@ export function contactsStore(overrides: Partial<ContactsContextValue> = {}): Co
     createGroup: vi.fn(async () => null),
     renameGroup: vi.fn(async () => {}),
     deleteGroup: vi.fn(async () => {}),
-    updateGroupMembers: vi.fn(async () => {}),
     updateContactAlias: vi.fn(async () => {}),
     setAgentPublic: vi.fn(async () => {}),
     setAgentDesiredStatus: vi.fn(async () => {}),
-    renameAgent: vi.fn(async () => {}),
     updateAgentProfile: vi.fn(async () => {}),
     uploadAgentAvatar: vi.fn(async () => {}),
-    setAgentLook: vi.fn(async () => {}),
     removeOwnedAgent: vi.fn(async () => {}),
     removeContact: vi.fn(async () => {}),
-    getCommonGroupChats: vi.fn(async () => []),
     ...overrides,
   }
 }

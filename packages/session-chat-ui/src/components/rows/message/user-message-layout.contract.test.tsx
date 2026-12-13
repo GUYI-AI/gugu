@@ -20,6 +20,7 @@ import type { ChatMessage } from '@session-chat/model';
 import type { ChatCommands } from '@session-chat/commands';
 import { render } from 'solid-js/web';
 import { describe, expect, it, vi } from 'vitest';
+import { cdp } from 'vitest/browser';
 import { messageUnitDef, normalizeMessage } from './message.def';
 
 const WIDTH = 640;
@@ -28,6 +29,8 @@ const SINGLE: ChatLayout = { preset: 'single', userGutter: 0 };
 const DOUBLE: ChatLayout = { preset: 'double', userGutter: GUTTER };
 
 const SHORT: ChatMessage = { kind: 'message', id: 'u-short', role: 'user', text: 'Hello, can you help me?' };
+const KEPT = '83f78a54-dd2e-464e-a3f2-63830653f64c';
+const BRIEF = 'b1f6e0c2-5a3e-4a1d-9c0e-2f4b7c9d8e11';
 const LONG: ChatMessage = {
   kind: 'message',
   id: 'u-long',
@@ -46,6 +49,9 @@ type Reading = {
   cardH: number;
   /** 这一行画出来的附件 chip 数(#5269)。 */
   chips: number;
+  /** 每一枚 chip 画出来的宽高。 */
+  boxes: Array<[number, number]>;
+  text: string;
   /** 画出来的气泡数:只有附件、没有正文时是 0。 */
   cards: number;
   left: number;
@@ -123,6 +129,8 @@ async function mountUser(item: ChatMessage, layout: ChatLayout, commands: ChatCo
       dom: root.offsetHeight,
       cardH: card.offsetHeight,
       chips: root.querySelectorAll('[data-attachment-chip]').length,
+      boxes: [...root.querySelectorAll<HTMLElement>('[data-attachment-chip]')].map((chip) => [chip.offsetWidth, chip.offsetHeight]),
+      text: root.textContent ?? '',
       cards,
       left: rect.left - hostRect.left,
       right: rect.right - hostRect.left,
@@ -146,6 +154,8 @@ async function mountUser(item: ChatMessage, layout: ChatLayout, commands: ChatCo
 
 describe('user message × layout preset contract (#4874)', () => {
   it('keyboard focus reveals the same action row without changing its height', async () => {
+    // A pointer left over the row reveals it by hover before keyboard focus.
+    await cdp().send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: innerHeight - 1 });
     const r = await mountUser(SHORT, DOUBLE, {}, true);
     expect(r.computed).toBe(r.dom);
     expect(r.actionOpacity).toBe(matchMedia('(hover: none)').matches ? '1' : '0');
@@ -214,106 +224,131 @@ describe('user message × layout preset contract (#4874)', () => {
 });
 
 /**
- * 正文里指着附件的 mention 要显示成附件条上的一枚 chip,而不是一枚裸的文字 pill(#5269)。
- *
- * 判据有两层,缺一不可:
- *   ① **画出来了** —— 卡片里真有一枚 chip(首轮附件只能以「正文里一条绝对路径」送达,
- *      从前那条路上一张图都画不出来);
- *   ② **测得准** —— measure() === offsetHeight。附件条会长高这张卡,行高是离屏算出来的,
- *      算漏了整个虚拟化列表就会错位。
- *
- * ⚠️ 第四条从前是反向对照「非图片不许摘」。owner 2026-09-10 推翻了它:同一条消息里图是
- * 缩略图、文件是正文末尾一枚裸 pill,两件附件长成两个样子。现在两种都进附件条,反向对照
- * 换成**相对路径**的 mention —— 那才是「正文里提到的文件」,摘走就等于凭空造出一件附件。
+ * 正文里的 `@[name](path)` 是引用:路径绝对也好、相对也好,都留在正文里画成胶囊,不升格成附件条上的
+ * 一枚 chip(11-14 owner:引用文件那条消息「有点粗糙然后 layout 也不对」)。附件条只画结构化的附件
+ * (`attachments`,以及正文末尾链到文件夹文件的那几行)。更早那些靠绝对路径送达的附件,如今也是正文里一枚胶囊。
  */
-describe('附件 mention → 附件条 (#5269)', () => {
-  const IMAGE_MENTION: ChatMessage = {
-    kind: 'message',
-    id: 'u-img',
-    role: 'user',
-    text: 'hello，这张图有什么\n@[image.png](/Users/me/Library/task-attachments/t1/abc-image.png)',
-  };
-  const FILE_MENTION: ChatMessage = {
-    kind: 'message',
-    id: 'u-file',
-    role: 'user',
-    text: '看下 @[notes.md](/Users/me/notes.md) 这份',
-  };
-  const WORKSPACE_MENTION: ChatMessage = {
-    kind: 'message',
-    id: 'u-rel',
-    role: 'user',
-    text: '看下 @[server.ts](src/server.ts) 这个文件',
-  };
-
-  it('画成一枚 chip,而且 measure === offsetHeight', async () => {
-    const item = normalizeMessage(IMAGE_MENTION);
-    expect(item.attachments?.map((a) => a.name)).toEqual(['image.png']);
-    // 正文里那枚 pill 不再出现 —— 图已经画在上面了。
-    expect(item.text).toBe('hello，这张图有什么');
-    const r = await mountUser(item, DOUBLE);
-    expect(r.computed).toBe(r.dom);
-    expect(r.chips).toBe(1);
-  });
-
-  it('阳控:同一条消息去掉那张图之后,卡片明显变矮 —— 说明附件条真的占了高度', async () => {
-    const withImage = await mountUser(normalizeMessage(IMAGE_MENTION), DOUBLE);
-    const withoutImage = await mountUser(
-      { kind: 'message', id: 'u-img-plain', role: 'user', text: 'hello，这张图有什么' },
-      DOUBLE
-    );
-    expect(withImage.dom).toBeGreaterThan(withoutImage.dom);
-    expect(withoutImage.chips).toBe(0);
-  });
-
-  it('同一张图既有上传的附件又有正文引用时,只画一张(刚发出去的那一轮就是这样)', async () => {
-    const item = normalizeMessage({
-      ...IMAGE_MENTION,
-      id: 'u-img-live',
-      attachments: [{ id: 'acp-1', name: 'image.png', dataUrl: 'data:image/png;base64,iVBORw0KGgo=' }],
-    });
-    expect(item.attachments?.length).toBe(1);
-    expect(item.text).toBe('hello，这张图有什么');
-    const r = await mountUser(item, DOUBLE);
-    expect(r.computed).toBe(r.dom);
-    expect(r.chips).toBe(1);
-  });
-
-  it('非图片的文件 mention 也进附件条,画成同一枚 chip', async () => {
-    const item = normalizeMessage(FILE_MENTION);
-    expect(item.attachments?.map((a) => [a.name, a.kind])).toEqual([['notes.md', 'file']]);
-    expect(item.text).toBe('看下 这份');
-    const r = await mountUser(item, DOUBLE);
-    expect(r.computed).toBe(r.dom);
-    expect(r.chips).toBe(1);
-  });
-
-  it('只有附件、没有正文(长文本自动转成的 pasted-text.txt):只画附件,不画空气泡;measure === offsetHeight', async () => {
-    const item = normalizeMessage({
-      kind: 'message',
-      id: 'u-pasted',
-      role: 'user',
-      text: '@[pasted-text.txt](/Users/me/Library/task-attachments/t1/abc-pasted-text.txt)',
-    });
-    expect(item.text).toBe('');
-    for (const layout of [DOUBLE, SINGLE]) {
-      const r = await mountUser(item, layout);
-      expect(r.chips).toBe(1);
-      expect(r.cards, 'an empty bubble is drawn: a full-width colored bar under the chip').toBe(0);
-      expect(r.computed).toBe(r.dom);
-    }
-    // 阳控:有正文时气泡照画。
-    expect((await mountUser(normalizeMessage(FILE_MENTION), DOUBLE)).cards).toBe(1);
-  });
-
-  it('❌ 相对路径的 mention 不摘 —— 那是正文里提到的文件,不是这条消息的附件', async () => {
-    // 阴控:判据若退回「见 mention 就摘」,agent 惯写的 `@[src/a.ts](src/a.ts)` 会变成
-    // 一件凭空出现的附件,而正文里那句话缺一块。
-    const item = normalizeMessage(WORKSPACE_MENTION);
+describe('a cite stays in the words; the strip draws attachments only', () => {
+  it.each([
+    'hello，这张图有什么\n@[image.png](/Users/me/Library/task-attachments/t1/abc-image.png)',
+    '看下 @[notes.md](/Users/me/notes.md) 这份',
+    '看下 @[server.ts](src/server.ts) 这个文件',
+  ])('%s', async (text) => {
+    const item = normalizeMessage({ kind: 'message', id: 'u-cite', role: 'user', text });
     expect(item.attachments ?? []).toEqual([]);
-    expect(item.text).toBe(WORKSPACE_MENTION.text);
+    expect(item.text).toBe(text);
     const r = await mountUser(item, DOUBLE);
     expect(r.computed).toBe(r.dom);
     expect(r.chips).toBe(0);
   });
+
+  it('an attachment draws its chip and grows the card; with no words, no empty bubble; measure === offsetHeight', async () => {
+    const image = { id: 'acp-1', name: 'image.png', dataUrl: 'data:image/png;base64,iVBORw0KGgo=' };
+    const plain = await mountUser({ kind: 'message', id: 'u-plain', role: 'user', text: 'hello，这张图有什么' }, DOUBLE);
+    const withImage = await mountUser(normalizeMessage({ kind: 'message', id: 'u-img', role: 'user', text: 'hello，这张图有什么', attachments: [image] }), DOUBLE);
+    expect([withImage.chips, withImage.cards]).toEqual([1, 1]);
+    expect(withImage.computed).toBe(withImage.dom);
+    expect(withImage.dom).toBeGreaterThan(plain.dom);
+    for (const layout of [DOUBLE, SINGLE]) {
+      const only = await mountUser(normalizeMessage({ kind: 'message', id: 'u-only', role: 'user', text: '', attachments: [image] }), layout);
+      expect([only.chips, only.cards]).toEqual([1, 0]);
+      expect(only.computed).toBe(only.dom);
+    }
+  });
+
+  it('a picture still being read is an empty frame, not the broken-picture mark; the mark only once its read came back with nothing', async () => {
+    const reads = new Map<string, (url: string | null) => void>();
+    const commands: ChatCommands = { resolveAttachment: (file) => new Promise((done) => reads.set(file.id, done)) };
+    const theme = buildChatTheme(DEFAULT_CONFIG, DOUBLE);
+    const caches = createChatCaches();
+    const measureCtx: MeasureCtx = { theme, width: WIDTH, isCollapsed: () => false, expanded: () => false, caches, expandedId: null };
+    const item = normalizeMessage({ kind: 'message', id: 'u-sending', role: 'user', text: 'hello',
+      attachments: [{ id: 'sent-1', name: 'sent.png' }, { id: 'lost-1', name: 'lost.png' }] });
+    const host = document.createElement('div');
+    host.style.width = `${WIDTH}px`;
+    host.dataset.chatLayout = DOUBLE.preset;
+    document.body.appendChild(host);
+    const Comp = messageUnitDef.Render;
+    const dispose = render(() => (
+      <ThemeContext.Provider value={() => theme}>
+        <CachesContext.Provider value={caches}>
+          <CommandsContext.Provider value={() => commands}>
+            <Comp data={item} ctx={{ viewState: { isCollapsed: () => false }, measureCtx: () => measureCtx }} vars={messageUnitDef.vars!} />
+          </CommandsContext.Provider>
+        </CachesContext.Provider>
+      </ThemeContext.Provider>
+    ), host);
+    const chips = () => [...host.querySelectorAll<HTMLElement>('[data-attachment-chip]')].map((chip) =>
+      chip.querySelector('img') ? 'picture' : chip.querySelector('.gg-file-row-icon svg') ? 'broken' : 'frame');
+    try {
+      await nextPaint();
+      expect(chips()).toEqual(['frame', 'frame']);
+      reads.get('sent-1')!('data:image/png;base64,iVBORw0KGgo=');
+      reads.get('lost-1')!(null);
+      await nextPaint();
+      expect(chips()).toEqual(['picture', 'broken']);
+    } finally {
+      dispose();
+      host.remove();
+    }
+  });
+
+  it('a picture placed in the words and each file linked after them are drawn above the words, at their files\' sizes once read; measure === offsetHeight', async () => {
+    const text = `First: ![Image 1](gugu-file://red) then: ![Image 2](gugu-file://blue)\n\n[kept.png](gugu-file://${KEPT})`;
+    const unread = normalizeMessage({ kind: 'message', id: 'u-inline', role: 'user', text });
+    expect(unread.text).toBe('First: then:');
+    expect(unread.attachments?.map(file => [file.id, file.name, file.kind])).toEqual([
+      ['gugu-file://red', 'Image 1', 'image'], ['gugu-file://blue', 'Image 2', 'image'], [`gugu-file://${KEPT}`, 'kept.png', 'image']]);
+    // The host read two of the three files' pixel sizes (`folderFileSize`); the third keeps the unknown size's box.
+    const sizes = new Map([['red', { width: 1600, height: 900 }], ['blue', { width: 300, height: 1200 }]]);
+    const read = normalizeMessage({ kind: 'message', id: 'u-inline', role: 'user', text }, undefined, itemId => sizes.get(itemId));
+    expect(read.attachments?.map(file => file.imageDimensions)).toEqual([{ width: 1600, height: 900 }, { width: 300, height: 1200 }, undefined]);
+    for (const layout of [DOUBLE, SINGLE]) {
+      // A chat bubble's picture: its proportions inside 280 × 280; one of unknown size gets a box 160 high.
+      expect((await mountUser(unread, layout)).boxes).toEqual([[280, 160], [280, 160], [280, 160]]);
+      const mounted = await mountUser(read, layout);
+      expect(mounted.boxes).toEqual([[280, 158], [70, 280], [280, 160]]);
+      expect(mounted.text).not.toContain('Image 1');
+      expect(mounted.computed).toBe(mounted.dom);
+    }
+  });
+
+  it('a folder file is drawn once by its link; the record\'s own pictures are drawn beside it, not matched by name', () => {
+    const [wide, tall] = ['5d7f3c1a-0b2e-4c6d-8e9f-1a2b3c4d5e6f', '6e8a4d2b-1c3f-4d7e-9fa0-2b3c4d5e6f70'];
+    const text = `![Image 1](gugu-file://${wide})\n\n[image.png](gugu-file://${wide})\n[image.png](gugu-file://${tall})`;
+    const item = normalizeMessage({ kind: 'message', id: 'u-once', role: 'user', text, attachments: [{ id: 'acp-0', name: 'image.png' }] });
+    expect(item.attachments?.map(each => each.id)).toEqual(['acp-0', `gugu-file://${wide}`, `gugu-file://${tall}`]);
+    expect(item.text).toBe('');
+  });
+
+  it('draws annotations within the same measured bubble, before its prose, without a duplicate attachment', async () => {
+    const annotations = [{ number: 1, target: 'docs/index.html', comment: 'Make it red', promptText: 'SELECTOR #hero VIEWPORT 800x600',
+      source: { kind: 'file' as const, excerpt: 'The copied file selection' } },
+      { number: 2, target: 'https://example.org/', comment: 'Shorter', promptText: 'PAGE URL https://example.org/', source: { kind: 'web' as const } },
+      { number: 3, target: 'Old author', comment: 'Still shown', promptText: 'PROMPT_ONLY' }];
+    const item = normalizeMessage({ kind: 'message', id: 'u-note', role: 'user', text: 'apply each comment', annotations });
+    expect(item.text).toBe('apply each comment');
+    expect(item.attachments).toBeUndefined();
+    for (const layout of [DOUBLE, SINGLE]) {
+      const mounted = await mountUser(item, layout);
+      expect([mounted.chips, mounted.cards]).toEqual([0, 1]);
+      expect(mounted.computed).toBe(mounted.dom);
+      expect(mounted.text).toMatch(/index.html.*The copied file selection.*Make it red.*example.org.*Shorter.*Still shown.*apply each comment/s);
+      expect(mounted.text).not.toMatch(/SELECTOR|VIEWPORT|PAGE URL|1 · index.html|Old author|PROMPT_ONLY/);
+      const only = await mountUser(normalizeMessage({ kind: 'message', id: 'u-note-only', role: 'user', text: '', annotations }), layout);
+      expect([only.chips, only.cards]).toEqual([0, 1]);
+      expect(only.computed).toBe(only.dom);
+    }
+  });
+});
+
+it('projects a file linked after the words as a file row that opens through its folder link, the words without the line', () => {
+  const item = normalizeMessage({ ...SHORT, text: `${SHORT.text}\n\n[brief.txt](gugu-file://${BRIEF})` });
+  expect(item.text).toBe(SHORT.text);
+  expect(item.attachments).toEqual([{ id: `gugu-file://${BRIEF}`, href: `gugu-file://${BRIEF}`, name: 'brief.txt', kind: 'file' }]);
+});
+
+it('projects a linked image file as an image the host can resolve', () => {
+  const item = normalizeMessage({ ...SHORT, text: `${SHORT.text}\n\n[shot.jpg](gugu-file://${KEPT})` });
+  expect(item.attachments).toEqual([{ id: `gugu-file://${KEPT}`, href: `gugu-file://${KEPT}`, name: 'shot.jpg', kind: 'image' }]);
 });

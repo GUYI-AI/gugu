@@ -13,10 +13,14 @@
 //
 // 一个 TUI agent 会话 = 一个 `codex app-server --listen <endpoint>` 进程(持有会话)+ 一个 WS 投递客户端。
 // 三件套:①起 app-server ②会话页后端的 pty 起 `codex --remote … resume <tid>`(remoteTuiArgs)③本模块
-// 经 WS 投递(turn/start,忙时 turn/steer)。接进 delivery-bridge 与 provisioning 是上层接线,另见那两处。
+// 经 WS 投递(闲时排进 codex 队列 `thread/queue/add` 再 `thread/queue/start`,忙时 `turn/steer`;本模块从不
+// `turn/start`,见 deliver)。接进 delivery-bridge 与 provisioning 是上层接线,另见那两处。
 
+import { routeSwitchHistory } from '../runtime/codex-route-history.mjs'
+import { initializeNativeCodexSession, nativeCodexSessionArgs } from '@gugu/core/local/codex-native-auth.mjs'
 import crypto from 'node:crypto'
-import WebSocket from 'ws'
+import type WebSocket from 'ws'
+import { loopbackWebSocket } from '@gugu/core/local/loopback'
 import { pluginRegistry, resolveSessionTuiDeliveryToolNames } from '@gugu/session-plugins/agents'
 import { NodeExecutionContext, spawnOwnedChild, type OwnedChild } from '@gugu/session-core/exec'
 import { harnessSelfUpdateLaunch, HarnessStartupError } from '@gugu/session-core/agents/plugins'
@@ -28,7 +32,9 @@ import {
 import { onErrorEvents, type SerializedError } from '@gugu/session-shared'
 import { isSignInFailure } from '@gugu/session-core/acp'
 import { loginShellPathDiagnosis } from '../shellPath'
-import { execFile, type ChildProcess } from 'node:child_process'
+import type { ChildProcess } from 'node:child_process'
+import { execFile } from '@gugu/core/local/childProcess'
+import { codexSpawnDiagnostic, codexVersionFromUserAgent } from '@gugu/core/local/codex-spawn-diagnostic.mjs'
 import { statSync } from 'node:fs'
 import { writeCodexModelCatalog } from '../runtime/codex-model-catalog.mjs'
 import {
@@ -61,10 +67,6 @@ import {
 } from './codex-app-server-transport'
 import { lastActionAtIso, pushRecentAction, recentActionList, type RecentActionEntry } from '../recentActionWindow'
 import { createLogger } from '../lib/logger'
-import {
-  observeCodexFork,
-  settleCodexForkObservation,
-} from '@main/core/sessions/codex-fork-observer'
 
 interface RpcMessage {
   id?: number
@@ -81,7 +83,7 @@ export type CodexTurnLifecycle = TurnLifecycleEdge
  * 输入也同形:codex 桥把 `turn.error` 原样当 JSON-RPC 错误的 `data`,这里拿到的就是那一份 `turn.error`。
  * 用在哪一侧(自家登录 / 咕咕额度)由宿主判,这里只报事实。
  */
-export function codexTurnSignInRequired(message: Pick<RpcMessage, 'method' | 'params'>): boolean {
+function codexTurnSignInRequired(message: Pick<RpcMessage, 'method' | 'params'>): boolean {
   if (message.method !== 'turn/completed') return false
   const error = (message.params?.turn as { error?: unknown } | undefined)?.error
   if (!error || typeof error !== 'object' || Array.isArray(error)) return false
@@ -93,7 +95,24 @@ export function codexTurnSignInRequired(message: Pick<RpcMessage, 'method' | 'pa
   })
 }
 
-export interface CodexAppServerRuntimeOptions {
+type CodexThreadModel = { model: string; modelProvider: string }
+type CodexThreadRecord = { providerSessionId: string; path: string }
+
+function observeCodexRecord(value: unknown, report?: (record: CodexThreadRecord) => void): void {
+  const thread = (value as { thread?: { id?: unknown; path?: unknown } })?.thread
+  if (typeof thread?.id === 'string' && typeof thread.path === 'string') report?.({ providerSessionId: thread.id, path: thread.path })
+}
+
+/** Only native thread responses/settings are evidence of the model actually selected. */
+function codexThreadModel(value: unknown): CodexThreadModel | null {
+  if (!value || typeof value !== 'object') return null
+  const { model, modelProvider } = value as Record<string, unknown>
+  return typeof model === 'string' && model.trim() && typeof modelProvider === 'string' && modelProvider.trim()
+    ? { model: model.trim(), modelProvider: modelProvider.trim() }
+    : null
+}
+
+interface CodexAppServerRuntimeOptions {
   platform?: NodeJS.Platform
   startupTimeoutMs?: number
   handshakeTimeoutMs?: number
@@ -108,6 +127,8 @@ export interface CodexAppServerRuntimeOptions {
   tmuxBackendDeps?: TmuxBackendDeps
   /** codex 给这条 thread 起了名(见 `observeThreadName`)。 */
   onThreadName?: (name: string) => void
+  onThreadModel?: (model: CodexThreadModel) => void
+  onThreadRecord?: (record: CodexThreadRecord) => void
 }
 
 const trackedCodexAppServerSessions = new Set<CodexAppServerSession>()
@@ -115,7 +136,7 @@ const deliveryLog = createLogger('sessionpage/codex-delivery')
 const CODEX_LIVE_WAIT_TIMEOUT_MS = 15_000
 
 // Long-running Codex turns stay valid, but a lost completion must not retain reply routing forever.
-export const CODEX_TURN_COMPLETION_TIMEOUT_MS = 15 * 60_000
+const CODEX_TURN_COMPLETION_TIMEOUT_MS = 15 * 60_000
 const CODEX_TURN_TEARDOWN_SETTLE_TIMEOUT_MS = 30_000
 
 /**
@@ -199,7 +220,7 @@ export function codexThreadWaitEdges(
 }
 
 /** `thread/name/updated` 带来的这条 thread 的新名字;别的消息、别的 thread、空名 ⇒ null。 */
-export function codexThreadName(
+function codexThreadName(
   message: Pick<RpcMessage, 'method' | 'params'>,
   threadId: string
 ): string | null {
@@ -210,45 +231,18 @@ export function codexThreadName(
   return name || null
 }
 
-export interface CodexForkStartedEvent {
-  threadId: string
-  forkedFromId: string
-  parentThreadId: string | null
-}
-
-/** Extract a user-visible fork from the broadcast thread/started notification. */
-export function codexForkStartedEvent(
-  message: Pick<RpcMessage, 'method' | 'params'>,
-): CodexForkStartedEvent | null {
-  if (message.method !== 'thread/started') return null
-  const thread = message.params?.thread
-  if (!thread || typeof thread !== 'object') return null
-  const record = thread as Record<string, unknown>
-  const threadId = typeof record.id === 'string' ? record.id : null
-  const forkedFromId = typeof record.forkedFromId === 'string'
-    ? record.forkedFromId
-    : typeof record.forked_from_id === 'string'
-      ? record.forked_from_id
-      : null
-  const parentThreadId = typeof record.parentThreadId === 'string'
-    ? record.parentThreadId
-    : typeof record.parent_thread_id === 'string'
-      ? record.parent_thread_id
-      : null
-  if (!threadId || !forkedFromId) return null
-  return { threadId, forkedFromId, parentThreadId }
-}
-
 /**
  * @@@6112 广播里那条「TUI 自己新建的」thread —— 既不是 fork,也不是 subagent。
  *
- * 判据是**两个血缘字段都空**:`forkedFromId` 有值 = 用户在 TUI 里 rewind 派生出来的分支
- * (那条归 codexForkStartedEvent 管),`parentThreadId` 有值 = subagent 的归属边(它永远不许
- * 顶替产品会话的活动 thread)。两者都空才是「这条 app-server 上刚出生的一条新会话」。
+ * 判据是**两个血缘字段都空**:`forkedFromId` 有值 = 一条分叉(TUI 的 `/fork`,归 fork-capture 的
+ * rollout 扫描去建自己的会话),`parentThreadId` 有值 = subagent 的归属边(它永远不许顶替产品会话的
+ * 活动 thread)。两者都空才是「这条 app-server 上刚出生的一条新会话」。
+ * TUI 里改写更早的一句(Esc-Esc)从 codex 0.156.0 起是原地 `thread/revert`,thread id 不变,不再派生
+ * 分叉(openai/codex#45845);TUI 腿的下界就是 0.156.0,所以这里没有「rewind 分叉」要认。
  *
  * 一条会话一个 app-server 进程,所以这条广播在本进程内唯一 —— 不必再按别的字段认领。
  */
-export function codexPlainThreadStartedId(
+function codexPlainThreadStartedId(
   message: Pick<RpcMessage, 'method' | 'params'>,
 ): string | null {
   if (message.method !== 'thread/started') return null
@@ -262,33 +256,8 @@ export function codexPlainThreadStartedId(
   return hasLineage ? null : threadId
 }
 
-function threadTurns(value: unknown): Array<{ id?: unknown }> | null {
-  const response = value && typeof value === 'object' ? value as Record<string, unknown> : null
-  const thread = response?.thread && typeof response.thread === 'object'
-    ? response.thread as Record<string, unknown>
-    : response
-  if (!thread || !Array.isArray(thread.turns)) return null
-  return thread.turns as Array<{ id?: unknown }>
-}
-
-/**
- * Rewind forks copy a strict history prefix, while an explicit `/fork` copies the source history
- * unchanged. A changed turn id at the same position also identifies a rewind after the edited
- * prompt has already been submitted.
- */
-export function codexForkRewritesHistory(parent: unknown, child: unknown): boolean {
-  const parentTurns = threadTurns(parent)
-  const childTurns = threadTurns(child)
-  if (!parentTurns || !childTurns) return false
-  if (childTurns.length < parentTurns.length) return true
-  return childTurns.some((turn, index) => {
-    const parentId = parentTurns[index]?.id
-    return typeof turn.id === 'string' && typeof parentId === 'string' && turn.id !== parentId
-  })
-}
-
 /** Map a real app-server item start to the compact action name presence exposes. */
-export function codexRecentActionFromEvent(
+function codexRecentActionFromEvent(
   message: Pick<RpcMessage, 'method' | 'params'>,
   threadId: string,
 ): string | null {
@@ -297,7 +266,10 @@ export function codexRecentActionFromEvent(
   if (typeof params.threadId === 'string' && params.threadId !== threadId) return null
   const item = params.item
   if (!item || typeof item !== 'object') return null
-  const record = item as Record<string, unknown>
+  return codexActionName(item as Record<string, unknown>)
+}
+
+function codexActionName(record: Record<string, unknown>): string | null {
   const type = typeof record.type === 'string' ? record.type : ''
   if (type === 'commandExecution') return 'Bash'
   if (type === 'fileChange') return 'Edit'
@@ -311,7 +283,7 @@ export function codexRecentActionFromEvent(
   return typeof name === 'string' && name ? name : null
 }
 
-export type CodexTurnCompletionStatus = 'completed' | 'failed' | 'unknown'
+type CodexTurnCompletionStatus = 'completed' | 'failed' | 'unknown'
 
 /** Read only the exact persisted turn from a thread/read response. */
 function codexTurnFromThread(value: unknown, threadId: string, turnId: string) {
@@ -360,7 +332,7 @@ export class CodexSessionClosedError extends Error {
   }
 }
 
-export interface CodexTurnRef {
+interface CodexTurnRef {
   /** 起了/插进了一轮 → 该轮 id;queued → codex 队列里那条 submission 的 id(准入身份,不是轮 id)。 */
   turnId: string
   /** @@@6112 交给 codex 自己的队列(`thread/queue/add`),由服务端在 thread 空闲时起轮。 */
@@ -391,22 +363,12 @@ export class CodexTurnCompletionTracker {
     if (turnId) this.activeTurnIds.set(turnId, Date.now())
   }
 
-  // @@@in-flight-upper-bound (#3961) — 「在飞」必须有上界,超过完成预算就不再算在飞。
-  //
-  // 为什么非有不可:start() 挂在**通知处理器**上,app-server 宣告的每个回合都会进来,包括用户在可见
-  // TUI 里自己敲的那些;而建定时器的 timeout() 只在 wait() 里挂,wait() 只走 gugu 自己注入的那条路。
-  // ⇒ 一个「被 start 过、没人 wait」的回合,若它的 stop/error 通知丢了,就永远留在这个集合里。
-  // 从前这只是账本泄漏(它只让 presence sweep 跳过这个 agent,权威行停在 idle,UI 侧照常自愈);
-  // 现在 presence 直接跟着 isActive 走,没有上界就等于把一次丢失的结算通知变成一个**永不消失、
-  // 且有权威背书**的「运行中」—— 那正是这次修复要消灭的东西,不能由它自己再造一个。
-  //
-  // 上界复用本 tracker 自己的完成预算:超过它还没结算,按本模块的契约就是「没在预算内完成」。
+  // @@@in-flight-upper-bound #3961 A TUI turn can start without a waiter, hence without a waiter timer.
+  // A lost stop/error would leave the agent permanently active. Expire the state on the completion budget.
   isActive(): boolean {
     const cutoff = Date.now() - this.timeoutMs
     for (const [turnId, startedAt] of this.activeTurnIds) {
-      if (startedAt <= cutoff) {
-        this.activeTurnIds.delete(turnId)
-      }
+      if (startedAt <= cutoff) this.activeTurnIds.delete(turnId)
     }
     return this.activeTurnIds.size > 0
   }
@@ -447,19 +409,8 @@ export class CodexTurnCompletionTracker {
       existing.timer = this.timeout(turnId, existing.reject)
       return existing.promise
     }
-    let resolve!: () => void
-    let reject!: (error: Error) => void
-    const promise = new Promise<void>((resolvePromise, rejectPromise) => {
-      resolve = resolvePromise
-      reject = rejectPromise
-    })
-    const waiter: TurnCompletionWaiter = {
-      promise,
-      resolve,
-      reject,
-      timer: this.timeout(turnId, reject),
-    }
-    this.waiters.set(turnId, waiter)
+    const { promise, resolve, reject } = Promise.withResolvers<void>()
+    this.waiters.set(turnId, { promise, resolve, reject, timer: this.timeout(turnId, reject) })
     return promise
   }
 
@@ -501,11 +452,7 @@ export class CodexTurnCompletionTracker {
   }
 }
 
-type TurnStartWaiter = {
-  resolve: () => void
-  reject: (error: Error) => void
-  timer: ReturnType<typeof setTimeout>
-}
+type TurnStartWaiter = Omit<TurnCompletionWaiter, 'promise'>
 
 export class CodexTurnStartTracker {
   private readonly waiters = new Map<string, TurnStartWaiter>()
@@ -555,7 +502,7 @@ export class CodexTurnStartTracker {
 }
 
 /** codex 回的 JSON-RPC 错:话是 codex 说的(#7103)。不改 `name`:打印与普通 Error 一样。导出只为测试。 */
-export class CodexRpcReplyError extends Error {
+class CodexRpcReplyError extends Error {
   constructor(readonly reply: unknown) {
     super(JSON.stringify(reply))
   }
@@ -571,19 +518,21 @@ export class CodexRpcReplyError extends Error {
  * codex app-server 的 WebSocket JSON-RPC 客户端(端点 `/rpc`),用 `ws`:Unix 走 `ws+unix://<sock>:/rpc`,
  * Windows 走 loopback `ws://host:port/rpc`。握手、分帧、ping 都归 `ws`。全程 fail-loud:未连 / 会话死 / 超时都 THROW。
  */
-export class CodexRpcClient {
+class CodexRpcClient {
   private socket: WebSocket | null = null
   private nextId = 1
   private readonly pending = new Map<number, Pending>()
   private readonly eventHandlers: Array<(m: RpcMessage) => void> = []
   onClose?: (error: Error) => void
+  onNativeAuthRefresh?: ((params: { previousAccountId?: string | null }) => Promise<unknown>) | null
+  nativeAuthSession?: Awaited<ReturnType<typeof initializeNativeCodexSession>>
 
   /** 连接 endpoint 的 `/rpc` 并完成升级握手。 */
   connect(endpoint: CodexAppServerEndpoint, timeoutMs = 15_000): Promise<void> {
     return new Promise((resolve, reject) => {
       const url = endpoint.kind === 'unix' ? `ws+unix://${endpoint.socketPath}:/rpc` : `ws://${endpoint.host}:${endpoint.port}/rpc`
       // 与原手写客户端同一个握手:不协商压缩扩展。
-      const socket = new WebSocket(url, { perMessageDeflate: false })
+      const socket = loopbackWebSocket(url, { perMessageDeflate: false })
       this.socket = socket
       let settled = false
       const timer = setTimeout(() => {
@@ -621,7 +570,7 @@ export class CodexRpcClient {
 
   private send(message: unknown): void {
     const socket = this.socket
-    if (!socket || socket.readyState !== WebSocket.OPEN) {
+    if (!socket || socket.readyState !== socket.OPEN) {
       throw new Error('codex app-server 未连接 — 无法发送(fail-loud,❌ 不回退 pty)')
     }
     socket.send(JSON.stringify(message))
@@ -642,6 +591,13 @@ export class CodexRpcClient {
         if (msg.error) p.reject(new CodexRpcReplyError(msg.error))
         else p.resolve(msg.result)
       } else if (msg.id !== undefined && msg.method !== undefined) {
+        if (msg.method === 'account/chatgptAuthTokens/refresh' && this.onNativeAuthRefresh) {
+          void this.onNativeAuthRefresh((msg.params ?? {}) as { previousAccountId?: string | null }).then(
+            result => this.send({ id: msg.id, result }),
+            error => this.send({ id: msg.id, error: { code: -32000, message: error instanceof Error ? error.message : 'Codex native sign-in unavailable; run codex login' } }),
+          ).catch(() => undefined) // The connection can close while its credential request is settling.
+          continue
+        }
         // codex 的【反向请求】(批准、问人……):这条投递连接一条都不答。app-server 把反向请求发给这个
         // thread 上**所有**订阅的连接,第一份应答算数(openai/codex@cd85a26cae00
         // `app-server/src/outgoing_message.rs` `send_request_to_connections`);同一个 thread 上挂着
@@ -655,17 +611,13 @@ export class CodexRpcClient {
   }
 
   rpc(method: string, params: unknown, timeoutMs = 20_000): Promise<unknown> {
-    if (this.socket?.readyState !== WebSocket.OPEN) {
+    if (!this.socket || this.socket.readyState !== this.socket.OPEN) {
       throw new Error(`codex app-server 未就绪 — 无法 ${method}(fail-loud,❌ 不回退 pty)`)
     }
     return new Promise((resolve, reject) => {
       const id = this.nextId++
-      this.pending.set(id, { resolve, reject })
       const timer = setTimeout(() => {
-        if (this.pending.has(id)) {
-          this.pending.delete(id)
-          reject(new Error(`codex app-server ${method} 未在 ${timeoutMs}ms 内响应(fail-loud)`))
-        }
+        if (this.pending.delete(id)) reject(new Error(`codex app-server ${method} 未在 ${timeoutMs}ms 内响应(fail-loud)`))
       }, timeoutMs)
       const wrapped: Pending = {
         resolve: (v) => {
@@ -702,7 +654,7 @@ function activeTurnIdFromThread(thread: unknown): string | null {
   const record = value && typeof value === 'object' && value.thread !== undefined
     ? value.thread
     : thread
-  const turns = (record as { turns?: Array<{ id?: string; status?: string }> })?.turns
+  const turns = (record as { turns?: Array<{ id?: string; status?: string } | null> } | null | undefined)?.turns
   if (!Array.isArray(turns)) return null
   for (let i = turns.length - 1; i >= 0; i--) {
     const t = turns[i]
@@ -740,15 +692,8 @@ interface CodexThreadRpc {
   rpc(method: string, params: unknown): Promise<unknown>
 }
 
-/**
- * initialize 的握手参数。
- *
- * `experimentalApi` 不是可选装饰:这里用到的 `thread/queue/add`、`thread/settings/update`、
- * `thread/backgroundTerminals/terminate` 在 codex 里都标着 `#[experimental]`
- * (`codex-rs/app-server-protocol/src/protocol/common.rs`),少了它会被 -32600 拒掉。
- *
- * 薄适配器(runtime/codex-app-server-acp.mjs)一直是这么握手的;这里与它对齐。
- */
+// Match the ACP bridge handshake. Without experimentalApi, Codex rejects queue operations,
+// settings updates and background-terminal termination with -32600.
 export const CODEX_INITIALIZE_PARAMS = {
   clientInfo: { name: 'gugu', version: '0' },
   capabilities: { experimentalApi: true },
@@ -765,7 +710,7 @@ function codexSelfUpdateArgs(): readonly string[] {
  * 从起 app-server 的那条 argv 里,按键取出要**同样**交给可见 TUI 的 `-c`(逐字原样,同键取最后一格 ——
  * 与 codex 自己「后给的 `-c` 覆盖先给的」一致;用户在设置里补的额外参数排在物化器之后,所以它赢)。
  */
-export function codexArgvConfigPins(
+function codexArgvConfigPins(
   extraArgs: readonly string[] | undefined,
   keys: readonly string[],
 ): string[] {
@@ -814,24 +759,11 @@ function codexTuiDirectOnlyArgs(threadConfig: Readonly<Record<string, unknown>> 
 }
 
 /**
- * #6264 新会话的**模型选择**(模型 / 推理强度 / 服务档)翻成 TUI 自己的 `-c`。
- *
- * 为什么是 TUI:@@@6112 起新 thread 由 TUI 建,而远端 TUI 发 `thread/start` 时带的是**它自己配置**
- * 里的 `model` / `service_tier`,推理强度也经它的配置覆盖白名单一起带过去(codex
- * `tui/src/app_server_session.rs` 的 `thread_start_params_from_config` /
- * `config_request_overrides_from_config`,rust-v0.153.4)。服务端照单全收 —— app-server 进程级的
- * `-c model=` 只在请求**没带**模型时才轮得到。于是用户 `~/.codex/config.toml` 里的
- * `model = "gpt-6-astra"` 顶掉了 composer 上选的咕咕模型,中转 403「This token has no access to
- * model gpt-6-astra」(d22 实机,codex 0.153.4)。
- *
- * 官方给的优先级是「CLI `-c` > 用户 config.toml」(learn.chatgpt.com/docs/config-file/config-basic
- * #configuration-precedence),所以把**同一份**选择也钉给 TUI,它发出去的就是用户选的那个 ——
- * 平台模型与 harness 自家模型同一条路,❌ 不改用户的配置文件。
- * provider 不在此列:远端模式 TUI 不发 `model_provider`(同文件 `model_provider_from_config`
- * 的 `Remote => None`),由 app-server 自己的配置决定。
- * resume 不走这里:那一路钉的是 **thread 自己存的**模型(codexTuiThreadSettingsArgs)。
+ * #6264 New threads use the remote TUI's model, effort and tier. Pass the composer's choices via
+ * CLI overrides so they win over user config.toml. The app-server still selects the provider.
+ * Resumed threads use their own saved settings (codexTuiThreadSettingsArgs).
  */
-export function codexTuiModelSelectionArgs(extraArgs: readonly string[] | undefined): string[] {
+function codexTuiModelSelectionArgs(extraArgs: readonly string[] | undefined): string[] {
   return codexArgvConfigPins(extraArgs, ['model', 'model_reasoning_effort', 'service_tier'])
 }
 
@@ -860,9 +792,8 @@ function codexBundledCatalog(
   const launch = resolveCodexAppServerSpawn(codexBin, ['debug', 'models', '--bundled'], platform, env)
   const read = new Promise<string>((resolve, reject) => {
     execFile(launch.command, launch.args, {
-      env,
+      env: launch.env ?? env,
       maxBuffer: 64 * 1024 * 1024,
-      windowsHide: true,
       windowsVerbatimArguments: launch.windowsVerbatimArguments,
     }, (error, stdout, stderr) => {
       if (error) reject(new Error(`${error.message}${stderr ? `: ${String(stderr).trim()}` : ''}`))
@@ -885,18 +816,23 @@ function codexBundledCatalog(
  *   (`-a` / `-s` 是 codex TUI 的根级参数,见其 cli.rs。)
  * ⚠️ 认不出的键或非字符串值 **THROW**:悄悄丢掉一格 = 悄悄把这条会话的权限换成默认档。
  *
- * 完全访问档(`danger-full-access` 沙箱是它在这份载荷里唯一的标志 —— 只读档的 approvalPolicy 同样是 never)
+ * 完全访问档(`danger-full-access` 沙箱是它在这份载荷里唯一的标志)
  * 还带 `--dangerously-bypass-hook-trust`,与 codex 普通终端那条腿的完全访问档同一组参数(codex 插件的
  * `autoApproveFlag`)。不带它,一个还没审阅过的 hook(例如刚装的插件带的)让 TUI 在建出 thread 之前停在
  * 「Hooks need review」上:会话永远不 live,每一条投递都被拒。其余档保留审阅,那是人的决定。
  * 只有新建这一路能免:`--remote … resume` 时 codex 不认这个参数(上游 is_persistent_resume,
  * codex-rs/tui/src/lib.rs,rust-v0.153.4 / rust-v0.163.0)。
  */
-export function codexTuiPermissionArgs(threadStart?: Readonly<Record<string, unknown>>): string[] {
+function codexTuiPermissionArgs(threadStart?: Readonly<Record<string, unknown>>): string[] {
   const FLAGS: Readonly<Record<string, string>> = { approvalPolicy: '-a', sandbox: '-s' }
   const args: string[] = []
   for (const [key, value] of Object.entries(threadStart ?? {})) {
     if (value === undefined || value === null) continue
+    if (key === 'approvalsReviewer') {
+      if (value !== 'user' && value !== 'auto_review') throw new Error('Invalid Codex approvals reviewer');
+      args.push('-c', `approvals_reviewer=${JSON.stringify(value)}`)
+      continue
+    }
     const flag = FLAGS[key]
     if (!flag) {
       throw new Error(
@@ -931,7 +867,7 @@ export function codexTuiPermissionArgs(threadStart?: Readonly<Record<string, unk
  * ❌ 为了「修 provider」让咕咕先 `thread/resume` 替 TUI 载入:TUI 会变成中途加入,Esc-Esc 回退失效(#6112)。
  * ❌ 给 TUI 传 `-c model_provider`:TUI 本地配置里没有那条 provider 声明,当场报错;远端模式也不转发它。
  */
-export function codexTuiThreadSettingsArgs(
+function codexTuiThreadSettingsArgs(
   thread: { id?: string; model?: unknown; reasoningEffort?: unknown },
   /**
    * 这次起进程时**指定**的模型 / 推理强度(会话记录里的那一份:换模型重开、咕咕模型)。给了就钉它,
@@ -984,7 +920,7 @@ export function codexTuiThreadSettingsArgs(
  * (`{a = 1}` 才是)—— 悄悄降级的结果是这条配置变成一个字符串字面量:不报错、不生效,和「没配」
  * 长得一模一样。❌ 不许静默。
  */
-export function codexThreadConfigProcessArgs(opts: {
+function codexThreadConfigProcessArgs(opts: {
   developerInstructions?: string
   threadConfig?: Readonly<Record<string, unknown>>
   /**
@@ -1002,6 +938,7 @@ export function codexThreadConfigProcessArgs(opts: {
 }): string[] {
   const THREAD_START_CONFIG_KEYS: Readonly<Record<string, string>> = {
     approvalPolicy: 'approval_policy',
+    approvalsReviewer: 'approvals_reviewer',
     sandbox: 'sandbox_mode',
   }
   const isScalar = (value: unknown): boolean =>
@@ -1047,6 +984,8 @@ export async function openCodexThread(
   developerInstructions?: string,
   config?: Readonly<Record<string, unknown>>,
   threadStart?: Readonly<Record<string, unknown>>,
+  onThreadModel?: (model: CodexThreadModel) => void,
+  onThreadRecord?: (record: CodexThreadRecord) => void,
 ): Promise<string> {
   const method = forkFromThreadId
     ? 'thread/fork'
@@ -1059,27 +998,15 @@ export async function openCodexThread(
   // the main-chat ACP adapter has its own supported declaration path.
   // Saved permissions belong to every thread-open operation. A resumed/forked
   // thread otherwise falls back to Codex defaults even while Gugu retains the tier.
-  const params = forkFromThreadId
-    ? {
-        threadId: forkFromThreadId,
-        cwd,
-        ...(developerInstructions ? { developerInstructions } : {}),
-        ...(config ? { config } : {}),
-        ...(threadStart ? { ...threadStart } : {}),
-      }
-    : resumeThreadId
-      ? {
-          threadId: resumeThreadId,
-          ...(config ? { config } : {}),
-          ...(threadStart ? { ...threadStart } : {}),
-        }
-      : {
-          cwd,
-          ...(developerInstructions ? { developerInstructions } : {}),
-          ...(config ? { config } : {}),
-          ...(threadStart ? { ...threadStart } : {}),
-        }
+  const startFields = { ...(config ? { config } : {}), ...threadStart }
+  const instructions = developerInstructions ? { developerInstructions } : {}
+  const params = forkFromThreadId ? { threadId: forkFromThreadId, cwd, ...instructions, ...startFields }
+    : resumeThreadId ? { threadId: resumeThreadId, ...startFields }
+      : { cwd, ...instructions, ...startFields }
   const started = (await client.rpc(method, params)) as { thread: { id: string } }
+  observeCodexRecord(started, onThreadRecord)
+  const model = codexThreadModel(started)
+  if (model) onThreadModel?.(model)
   return started.thread.id
 }
 
@@ -1099,11 +1026,8 @@ function describePathHydration(): string {
   if (diagnosis.hydrated) {
     return `PATH 补救:已生效。当时的 PATH=${diagnosis.path}`
   }
-  const why = {
-    windows: 'Windows 无登录 shell,走 ensureWindowsNpmGlobalBinInPath()',
-    'probe-failed': '探测登录 shell 失败(shell 起不来或超时)',
-    'invalid-output': '登录 shell 的输出里取不到 PATH(多半被 rc 文件的输出污染了)',
-  }[diagnosis.reason]
+  const why = diagnosis.reason === 'windows' ? 'Windows 无登录 shell,走 ensureWindowsNpmGlobalBinInPath()'
+    : `${diagnosis.from === 'windows-registry' ? '读注册表 PATH' : '探测登录 shell'}失败(${diagnosis.reason}: ${diagnosis.detail})`
   return `PATH 补救:**未生效** —— ${why}。所以 app 用的是 GUI 的最小 PATH,找不到 codex 是这一步的后果。`
 }
 
@@ -1128,7 +1052,7 @@ function spokenByCodex(error: Error, codexBin: string): boolean {
  * (❌ stderr:拆进程时会冒出「received SIGTERM」这类行)。界面只显示第一行,咕咕包的那句只进日志;
  * 不是 codex 说的 ⇒ 普通 Error,由起任务失败的分层说成「咕咕这边出错了」(#7103)。导出只为测试。
  */
-export function describeCodexStartFailure(
+function describeCodexStartFailure(
   codexBin: string,
   cause: unknown,
   stderr: string,
@@ -1142,7 +1066,7 @@ export function describeCodexStartFailure(
   const spoken = spokenByCodex(source, codexBin)
   const summary =
     spoken && code === 'ENOENT'
-      ? `Codex app-server 启动失败：找不到可执行文件 "${codexBin}"。请安装 Codex CLI，确保桌面 App 的 PATH 能解析该路径，然后重试。\n${describePathHydration()}`
+      ? `Codex app-server 启动失败：找不到可执行文件 "${codexBin}"。请安装 Codex CLI，确保桌面端的 PATH 能解析该路径，然后重试。\n${describePathHydration()}`
       : `Codex app-server 启动失败（${codexBin}）：${source.message}`
   const stderrTail = stderr.trim()
   const stderrDetails = stderrTail ? `Codex stderr:\n${stderrTail}` : ''
@@ -1158,6 +1082,37 @@ export function describeCodexStartFailure(
     : new Error(message, { cause: source })
   ;(wrapped as NodeJS.ErrnoException).code = code
   return wrapped
+}
+
+type CodexAppServerStartOptions = {
+  extraArgs?: string[]
+  threadConfig?: Readonly<Record<string, unknown>>
+  threadStart?: Readonly<Record<string, unknown>>
+  /** #6387 Installed Apps' skills as extra skill roots of this app-server (see codex session-bundle extensionSkillRoot). */
+  skillRoots?: readonly string[]
+  env?: NodeJS.ProcessEnv
+  /** Gives up waiting for the engine to come up (the person cancelled the start): the same failure and cleanup as the startup timeout. */
+  signal?: AbortSignal
+  developerInstructions?: string
+  forkFromThreadId?: string
+  resumeThreadId?: string
+  /** TUI resume 时要钉给它的模型 / 推理强度,见 `codexTuiThreadSettingsArgs` 的 `desired`。 */
+  resumeModel?: { model?: string | null; reasoningEffort?: string | null }
+  /**
+   * @@@6112 thread 一律由 **TUI** 载入,咕咕从不在这台 app-server 上先载入它:
+   *   · 'create' —— TUI 新建(argv 不带 resume),咕咕从广播 `thread/started` 认领(返回 null)。
+   *   · 'resume' —— TUI `resume <resumeThreadId>` 载入,咕咕等官方广播
+   *     `thread/status/changed`(该 thread 从未载入变为已载入)再订阅。
+   *
+   * 为什么:TUI 在「一轮正在跑」时接进 thread,此后永久停在 `is_task_running = true`
+   * (实测 3/3;上游同源缺陷 openai/codex#43952:resume 时把历史里的 InProgress 轮当成在跑,
+   * 丢掉了服务端给的 thread status;「接入进行中的会话」官方本就不支持,#37967)。
+   * rewind 的第一道闸正是这个标志 ⇒ Esc-Esc 全程无反应(#6112)。咕咕若先载入,队列里的消息
+   * 会立刻起轮,TUI 就又成了「中途加入」—— 所以载入权只给 TUI。
+   * fork 不在这里:它要带新身份的 developerInstructions(官方只认 start/fork 时给),由调用方
+   * 在一台临时 app-server 上 fork 落盘后,再以 'resume' 交给 TUI 载入。
+   */
+  tuiLoads?: 'create' | 'resume'
 }
 
 /**
@@ -1184,7 +1139,8 @@ export class CodexAppServerSession {
   private readonly turnStarts = new CodexTurnStartTracker()
   private readonly onThreadIdChanged?: (threadId: string) => Promise<void>
   private readonly onThreadName?: CodexAppServerRuntimeOptions['onThreadName']
-  private threadForkObservationQueue: Promise<void> = Promise.resolve()
+  private readonly onThreadModel?: CodexAppServerRuntimeOptions['onThreadModel']
+  private readonly onThreadRecord?: CodexAppServerRuntimeOptions['onThreadRecord']
   /** 新建与重开都给 TUI 的 `-c`:模型窗口 + 工作目录的按次信任(codexTuiSessionConfigArgs)+ 模型目录。 */
   private modelMetadataArgs: string[] = []
   /** 新建与重开都给 TUI 的 code mode 直接命名空间(codexTuiDirectOnlyArgs);resume 那条放进子命令里。 */
@@ -1196,8 +1152,8 @@ export class CodexAppServerSession {
   readonly sessionId: string
   /**
    * 这条会话服务的**产品** conversation(会话页那条会话的 id),没声明就是 null。
-   * @@@4629 它与上面那个的区别是 fail-loud 的分界:`liveSessionIdByAgent` 只认这一格 ——
-   * 退化成 agentKey 的那个**不是** conversation id,拿它去查按 conversation 键控的本机 outbox
+   * @@@4629 它与上面那个的区别是 fail-loud 的分界:`boundSessionIdByAgent` 只认这一格 ——
+   * 退化成 agentKey 的那个**不是** conversation id,拿它去查按 conversation 键控的东西
    * 会稳定查空,而那正是本次修的那类静默空手。
    */
   readonly productSessionId: string | null
@@ -1225,7 +1181,7 @@ export class CodexAppServerSession {
   private adoptedFromTui = false
   /** 咕咕接入 TUI 载入的 thread 的那一次按序动作;非 tuiLoads 模式恒为 null。 */
   private adoptedThreadAttached: Promise<void> | null = null
-  /** threadId 到位(= 这条会话成为可投递的认领,见 registry.liveSessionIdByAgent)时要通知的人。 */
+  /** threadId 到位(= 这条会话成为可投递的认领,见 registry.boundSessionIdByAgent)时要通知的人。 */
   private threadLiveListeners: Array<() => void> = []
   /**
    * @@@6112 tuiLoads='create':threadId 由 TUI 建出后,咕咕还要按序接入(attachToAdoptedThread)才算可投递。
@@ -1269,6 +1225,8 @@ export class CodexAppServerSession {
     this.turnCompletions = new CodexTurnCompletionTracker(runtimeOptions.turnCompletionTimeoutMs)
     this.onThreadIdChanged = runtimeOptions.onThreadIdChanged
     this.onThreadName = runtimeOptions.onThreadName
+    this.onThreadModel = runtimeOptions.onThreadModel
+    this.onThreadRecord = runtimeOptions.onThreadRecord
     this.sessionId = runtimeOptions.sessionId ?? agentKey
     this.productSessionId = runtimeOptions.sessionId ?? null
     this.pidfileEnabled = runtimeOptions.sessionId !== undefined
@@ -1295,6 +1253,12 @@ export class CodexAppServerSession {
   private observeThreadName(message: RpcMessage, threadId: string): void {
     const name = codexThreadName(message, threadId)
     if (name) this.onThreadName?.(name)
+  }
+
+  private observeThreadModel(message: RpcMessage, threadId: string): void {
+    if (message.method !== 'thread/settings/updated' || message.params?.threadId !== threadId) return
+    const model = codexThreadModel(message.params.threadSettings)
+    if (model) this.onThreadModel?.(model)
   }
 
   belongsToSession(sessionId: string): boolean {
@@ -1367,7 +1331,7 @@ export class CodexAppServerSession {
   /**
    * @@@6112 认领 TUI 刚建出来的那条会话 —— tuiLoads='create' 下的「拿到 threadId」这一刻。
    *
-   * 只认第一条:同一个 app-server 进程后面还会广播别的 thread(compact / subagent / rewind 分支),
+   * 只认第一条:同一个 app-server 进程后面还会广播别的 thread(compact / subagent / `/fork` 分叉),
    * 那些各有各的处理,❌ 不许顶替产品会话的活动 thread。
    */
   private adoptTuiThread(message: RpcMessage): boolean {
@@ -1435,8 +1399,8 @@ export class CodexAppServerSession {
   /** `item/started` 的 userMessage 带着入队时的 clientUserMessageId → 认领那一条的轮 id。 */
   private observeQueuedDispatch(message: RpcMessage): void {
     if (message.method !== 'item/started' || message.params?.threadId !== this.threadId) return
-    const item = message.params?.item as { type?: unknown; clientId?: unknown } | undefined
-    const turnId = message.params?.turnId
+    const { item: rawItem, turnId } = message.params
+    const item = rawItem as { type?: unknown; clientId?: unknown } | undefined
     if (item?.type !== 'userMessage' || typeof item.clientId !== 'string' || typeof turnId !== 'string') return
     const entry = this.queuedDeliveries.get(item.clientId)
     if (!entry) return
@@ -1517,20 +1481,27 @@ export class CodexAppServerSession {
     )
   }
 
+  private async readTuiResumeArgs(client: CodexRpcClient, threadId: string, desired?: CodexAppServerStartOptions['resumeModel']) {
+    const read = await client.rpc('thread/read', { threadId, includeTurns: false }) as {
+      thread: Parameters<typeof codexTuiThreadSettingsArgs>[0]
+    }
+    return codexTuiThreadSettingsArgs(read.thread, desired)
+  }
+
   private async attachToAdoptedThread(threadId: string, opts: { materialize: boolean }): Promise<void> {
     const client = this.client
     if (!client) throw new Error('codex app-server 会话未建立 — 无法接入 TUI 载入的 thread(fail-loud)')
     // 刚被 TUI 新建的 thread 还没落盘,resume 认不到 —— 先写盘;TUI resume 进来的本就在盘上。
     if (opts.materialize) await client.rpc('thread/section/move', { threadId, sectionId: null })
     const resumed = await client.rpc('thread/resume', { threadId })
+    observeCodexRecord(resumed, this.onThreadRecord)
+    const model = codexThreadModel(resumed)
+    if (model) this.onThreadModel?.(model)
     this.threadMaterialization = 'materialized'
     if (opts.materialize) {
       // TUI 建的这条日后若要重拉 TUI(崩溃重拉 / 重开),走的是 `resume <tid>`,同样得把 thread 自己的
       // 模型钉给 TUI(见 codexTuiThreadSettingsArgs)—— 否则被用户 config.toml 的默认模型顶掉。
-      const read = (await client.rpc('thread/read', { threadId, includeTurns: false })) as {
-        thread: { model?: unknown; reasoningEffort?: unknown }
-      }
-      this.tuiResumeArgs = codexTuiThreadSettingsArgs(read.thread)
+      this.tuiResumeArgs = await this.readTuiResumeArgs(client, threadId)
     }
     // resume 的返回是订阅成立那一刻服务端的真相:用户若已在 TUI 里抢先敲了一句,这里能看到它在跑
     // (官方 app-server-client README:bootstrap 要用启动响应与之后的事件对账)。
@@ -1619,111 +1590,21 @@ export class CodexAppServerSession {
     })
   }
 
-  private observeThreadStarted(message: RpcMessage): void {
-    if (this.adoptTuiThread(message)) return
-    const fork = codexForkStartedEvent(message)
-    const parentThreadId = this.threadId
-    // Subagent threads also carry lineage metadata, but their parent_thread_id is the
-    // ownership edge and must never replace the product conversation's active thread.
-    if (!fork || fork.parentThreadId || !parentThreadId || fork.forkedFromId !== parentThreadId) return
-
-    observeCodexFork(fork.threadId, parentThreadId)
-    this.threadForkObservationQueue = this.threadForkObservationQueue
-      .then(() => this.reconcileThreadFork(fork.threadId, parentThreadId))
-      .catch((error) => {
-        settleCodexForkObservation(fork.threadId, false)
-        deliveryLog.warn(
-          {
-            agent: this.agentKey,
-            sessionId: this.sessionId,
-            threadId: fork.threadId,
-            parentThreadId,
-            err: String(error),
-          },
-          'codex app-server fork observation failed',
-        )
-      })
-  }
-
-  private async reconcileThreadFork(childThreadId: string, parentThreadId: string): Promise<void> {
-    const client = this.client
-    if (!client || this.threadId !== parentThreadId) {
-      settleCodexForkObservation(childThreadId, false)
-      return
-    }
-
-    const [parent, child] = await Promise.all([
-      client.rpc('thread/read', { threadId: parentThreadId, includeTurns: true }),
-      client.rpc('thread/read', { threadId: childThreadId, includeTurns: true }),
-    ])
-    if (!codexForkRewritesHistory(parent, child)) {
-      // An explicit `/fork` keeps the full history and remains discoverable by the normal
-      // rollout scanner, so it still gets its own sidebar conversation.
-      settleCodexForkObservation(childThreadId, false)
-      return
-    }
-
-    this.threadId = childThreadId
-    this.threadMaterialization = 'materialized'
-    this.threadRefusesTurnsRead = false
-    this.recentActionWindow = []
-    for (const turnId of this.turnCompletions.activeTurnIdsSnapshot()) {
-      this.turnCompletions.complete(turnId)
-    }
-    await this.onThreadIdChanged?.(childThreadId)
-    settleCodexForkObservation(childThreadId, true)
-    deliveryLog.info(
-      {
-        agent: this.agentKey,
-        sessionId: this.sessionId,
-        parentThreadId,
-        threadId: childThreadId,
-      },
-      'codex app-server adopted TUI rewind thread',
-    )
-  }
-
   /**
    * 起 `codex app-server --listen <endpoint>`、WS 握手、initialize,再 thread/start 或
    * thread/fork;返回实际 threadId。
    * opts.extraArgs 拼进 app-server 的 argv,承载 adapter 物化的模型配置；权限由
    * opts.threadStart 进入 thread/start，避免进程 argv 遮住线程设置。MCP 由
    * thread-open 原生 `config` map 与 child env 承载，prompt 块则经 developerInstructions 进入原生
-   * thread-open RPC。Codex 继续使用用户真实 `CODEX_HOME` 读取 auth/跨 run 状态；workspace trust 由 capability bundle 的 session-owned overlay 与 `-c` 覆盖提供，用户全局 config.toml 不被改写。这里不补 provider `buildCommand` 的 `notify`：本路径
+   * thread-open RPC。Codex 从托管 `CODEX_HOME` 读取配置和跨会话状态。工作目录信任由进程级 `-c` 提供。
+   * 这里不补 provider `buildCommand` 的 `notify`：本路径
    * 直接消费 WS `turn/started` / `turn/completed` 驱动会话页后端的 lifecycle,且 divert 时不会加载会话页的 CLI
    * hooks,所以 app-server 进程不带 `--dangerously-bypass-hook-trust`;用户自己的 hook 由新建 thread 的 TUI
    * 按权限档处理(见 codexTuiPermissionArgs)。
    */
   async start(
     cwd: string,
-    opts?: {
-      extraArgs?: string[]
-      threadConfig?: Readonly<Record<string, unknown>>
-      threadStart?: Readonly<Record<string, unknown>>
-      /** #6387 Installed Apps' skills as extra skill roots of this app-server (see codex session-bundle extensionSkillRoot). */
-      skillRoots?: readonly string[]
-      env?: NodeJS.ProcessEnv
-      developerInstructions?: string
-      forkFromThreadId?: string
-      resumeThreadId?: string
-      /** TUI resume 时要钉给它的模型 / 推理强度,见 `codexTuiThreadSettingsArgs` 的 `desired`。 */
-      resumeModel?: { model?: string | null; reasoningEffort?: string | null }
-      /**
-       * @@@6112 thread 一律由 **TUI** 载入,咕咕从不在这台 app-server 上先载入它:
-       *   · 'create' —— TUI 新建(argv 不带 resume),咕咕从广播 `thread/started` 认领(返回 null)。
-       *   · 'resume' —— TUI `resume <resumeThreadId>` 载入,咕咕等官方广播
-       *     `thread/status/changed`(该 thread 从未载入变为已载入)再订阅。
-       *
-       * 为什么:TUI 在「一轮正在跑」时接进 thread,此后永久停在 `is_task_running = true`
-       * (实测 3/3;上游同源缺陷 openai/codex#43952:resume 时把历史里的 InProgress 轮当成在跑,
-       * 丢掉了服务端给的 thread status;「接入进行中的会话」官方本就不支持,#37967)。
-       * rewind 的第一道闸正是这个标志 ⇒ Esc-Esc 全程无反应(#6112)。咕咕若先载入,队列里的消息
-       * 会立刻起轮,TUI 就又成了「中途加入」—— 所以载入权只给 TUI。
-       * fork 不在这里:它要带新身份的 developerInstructions(官方只认 start/fork 时给),由调用方
-       * 在一台临时 app-server 上 fork 落盘后,再以 'resume' 交给 TUI 载入。
-       */
-      tuiLoads?: 'create' | 'resume'
-    }
+    opts?: CodexAppServerStartOptions
   ): Promise<string | null> {
     this.cwd = cwd
     this.stderrTail = ''
@@ -1733,192 +1614,23 @@ export class CodexAppServerSession {
       this.endpoint = endpoint
       removeCodexAppServerEndpoint(endpoint)
 
-      // @@@6112 权限两处都带,各管一路(实测依据见 codexThreadConfigProcessArgs 的 threadStart):
-      //   · TUI 新建 thread → 吃 TUI 自己的 `-a` / `-s`(见 remoteTuiArgs),进程级那份被它盖掉;
-      //   · TUI resume 载入 → sandbox 不随 thread 落盘,吃进程级 `-c sandbox_mode`。
-      this.tuiPermissionArgs = opts?.tuiLoads === 'create' ? codexTuiPermissionArgs(opts.threadStart) : []
-      this.tuiModelSelectionArgs = opts?.tuiLoads === 'create' ? codexTuiModelSelectionArgs(opts.extraArgs) : []
-      // 宿主算好的那一份(#5702)。❌ 不再铺 `...process.env`:worker/腿各自铺全量环境,正是
-      // 「同一家 agent 在两条腿上跑在两个不同环境里」的由来。没有宿主那份时才退回本进程的,
-      // 那条路只剩测试夹具在走。
-      const childEnv = opts?.env ? { ...opts.env } : { ...process.env }
-      const codexPlugin = pluginRegistry.get('codex')
-      if (!codexPlugin) throw new Error('Codex plugin is not registered; refusing to start app-server')
-      // ❌ 不在这里替它把 Windows 壳包好再递进去:那条边界只传得了 `{executable, args}`,
-      // 传不了 `windowsVerbatimArguments`,而包好的命令行少了那个开关就是一条散架的命令行
-      // (真机症状见 session-runtime-compatibility.ts 里 probeExecutable 的抬头)。
-      // 递原始路径,让执行上下文自己的 windows launcher 去包 —— 包壳只有一个属主。
-      // @@@engine-preflight (#3685 / #6183) — 用【将要 spawn 的那一份 env】先证明引擎跑得起来,
-      // 让「引擎起不来」当场红,而不是变成 15 秒后一条指着 socket 的超时。
-      // 版本探针只有这一个属主:它等 `--version` 退出这个事实,❌ 墙钟(这里曾另有一份 spawnSync 10s 的
-      // 私有预检,负载高时把「慢」判成「codex 起不来」,还挡住主线程);失败时带出引擎自己的话、errno 与 PATH。
-      await assertSessionRuntimeCompatible({
-        providerId: 'codex',
-        surface: 'app-server',
-        descriptor: codexPlugin.capabilities.sessionBundle,
+      const { launch, childEnv } = await this.prepareAppServerLaunch(endpoint, cwd, opts)
+      deliveryLog.info(codexSpawnDiagnostic({
         executable: this.codexBin,
-        versionLine: codexPlugin.capabilities.hostDependency.versionLine,
-        executionContext: new NodeExecutionContext({ root: cwd, env: childEnv }),
-        env: versionProbeEnv(childEnv),
-      })
-      // 平台模型的 codex 元数据(#5635):物化器把网关目录的事实放进 env,这里写成本会话自有的
-      // catalog 文件,app-server 与 remote TUI 都指向它。非平台会话没有事实 ⇒ 不写、不加参数。
-      // ⚠️ 必须排在上面那道「引擎跑得起来」的判定**之后**:写 catalog 要先跑一次
-      //    `codex debug models --bundled`,codex 不在 PATH 上时它会先炸,把「找不到可执行文件」
-      //    盖成一句「请升级 Codex」—— 用户被指去升级一个根本没装上的东西。
-      this.modelCatalog?.dispose()
-      this.modelCatalog = await writeCodexModelCatalog(
-        childEnv,
-        () => codexBundledCatalog(this.codexBin, this.platform, childEnv),
-      )
-      if (this.modelCatalog.windowUnknown.length > 0) {
-        deliveryLog.warn(
-          { sessionId: this.sessionId, models: this.modelCatalog.windowUnknown },
-          'gateway directory states no context window for these platform models; codex sizes them with its unknown-model window',
-        )
-      }
-      this.modelMetadataArgs = [...codexTuiSessionConfigArgs(opts?.extraArgs), ...this.modelCatalog.args]
-      this.tuiDirectOnlyArgs = codexTuiDirectOnlyArgs(opts?.threadConfig)
-      // @@@6112 thread 由 TUI 载入,咕咕手上没有 `thread/start` / `thread/resume` 可挂配置 ——
-      // 改由**进程级** `-c` 承载(实测:MCP 对 create/resume 都生效,以 `mcpServerStatus/list` 为证;
-      // developerInstructions 只对 create 生效,resume 沿用 thread 自己存的那份 —— 与从前一致,
-      // 从前的 resume 也从不重发指令)。
-      const appServerArgs = [
-        'app-server',
-        '--listen',
-        endpoint.address,
-        ...(opts?.extraArgs ?? []),
-        ...this.modelCatalog.args,
-        ...(opts?.tuiLoads
-          ? codexThreadConfigProcessArgs({
-            developerInstructions: opts.developerInstructions,
-            threadConfig: opts.threadConfig,
-            threadStart: opts.threadStart,
-          })
-          : []),
-      ]
-      const launch = resolveCodexAppServerSpawn(
-        this.codexBin,
-        appServerArgs,
-        this.platform,
-        childEnv
-      )
-      if (this.tmuxBackendName) {
-        // #6264 TUI 住在 tmux 里 ⇒ 它的推理进程也住进 tmux(见 tmux-backend.ts):宿主退出只断开,不杀;
-        // 新宿主按会话名接回同一台(adopt)。❌ 不写 pidfile:它的生命归 tmux,启动回收不该碰它。
-        const backend = await launchTmuxBackend({
-          name: this.tmuxBackendName,
-          kind: 'codex-app-server',
-          endpoint: endpoint.address,
-          command: launch.command,
-          args: launch.args,
-          env: childEnv,
-          cwd,
-        }, this.tmuxBackendDeps)
-        this.backend = backend
-        trackedCodexAppServerSessions.add(this)
-        await waitForCodexAppServerEndpointWhileAlive(endpoint, () => backend.isAlive(), this.startupTimeoutMs)
-      } else {
-        const appServer = spawnOwnedChild(launch.command, launch.args, {
-          cwd,
-          stdio: ['ignore', 'ignore', 'pipe'],
-          env: childEnv,
-          windowsHide: true,
-          windowsVerbatimArguments: launch.windowsVerbatimArguments,
-          detached: process.platform !== 'win32',
-          onError: (error) => this.reportProcessError(error),
-        })
-        const proc = appServer.child
-        this.proc = proc
-        this.appServer = appServer
-        proc.once('exit', (code, signal) => {
-          if (this.proc !== proc) return
-          this.transportClosed(new Error(`codex app-server exited (code=${code}, signal=${signal}) before turn/completed`))
-        })
-        // @@@unhandled-error-event (#4942) — 为什么在 spawn 的下一行就挂,而不是等 waitForCodexAppServerEndpoint:
-        // ① 那个 handler 是**一次性**的,握手成功后 cleanup() 会把它摘掉(摘是对的,它只该活到握手结束),
-        //    此后这条长驻引擎进程在整个会话生命周期里就没有 'error' 出口了;
-        // ② 就算不摘,spawn 与 waitFor… 之间还隔着 pidfile 落盘的 await,那段窗口一样是裸的。
-        // 没有监听者时 Node 把 'error' 抛成未捕获异常 —— 在会话页宿主里等于宿主连同所有会话一起死,而不是
-        // 这一条 codex 会话失败。这类失败(spawn 失败、kill 失败、stderr 管道 EPIPE)是**异步**送达的,
-        // start() 外面那圈 try/catch 一次也接不住。proc 本体的出口在 spawn 当场(onError);proc.stderr 是另一个独立发射器,挂在这里。
-        // ❌ 不是吞错:握手期由那个一次性 handler 照旧 reject,这里只保证「没人接 ⇒ 宿主死」这条路径断掉。
-        onErrorEvents([proc.stderr], (error) => this.reportProcessError(error))
-        trackedCodexAppServerSessions.add(this)
-        proc.stderr?.on('data', (chunk) => {
-          this.stderrTail = appendCodexStderrTail(this.stderrTail, chunk)
-        })
-        if (!proc.pid) throw new Error('codex app-server spawn returned no PID')
-        // spawn 时刻与 pid:端点就绪超时(startupTimeoutMs,pidfile 落盘后起算)报错时,凭这一行才分得清
-        // 「进程起晚了」与「起了但迟迟不监听」;没有它只能从失败时刻倒推。
-        deliveryLog.info(
-          { agent: this.agentKey, sessionId: this.sessionId, pid: proc.pid, codexBin: this.codexBin, endpoint: endpoint.address },
-          'codex app-server spawned',
-        )
-        if (this.pidfileEnabled) {
-          markEngineSpawned()
-          this.pidfilePgid = proc.pid
-          this.pidfileWritePromise = writeEnginePidfile({
-            pgid: proc.pid,
-            ownerMainPid: process.pid,
-            engineId: 'codex-app-server',
-            agentUserId: this.agentKey,
-            conversationId: this.sessionId,
-            threadRootId: null,
-            cwd,
-            command: launch.command,
-            args: launch.args,
-            startedAt: Date.now(),
-          })
-        await this.pidfileWritePromise
-        }
-        await waitForCodexAppServerEndpoint(endpoint, proc, this.startupTimeoutMs)
-      }
+        appVersion: process.env.GUGU_APP_VERSION, mode: 'app-server-ws', phase: 'spawn',
+      }), 'codex runtime selected for spawn')
+      await this.startAppServerProcess(endpoint, launch, cwd, childEnv, opts?.signal)
 
-      const client = new CodexRpcClient()
-      this.client = client
-      client.onClose = (error) => {
-        if (this.client === client) this.transportClosed(error)
-      }
-      await client.connect(endpoint, this.handshakeTimeoutMs)
-      await client.rpc('initialize', CODEX_INITIALIZE_PARAMS)
-      client.notify('initialized', {})
+      const client = await this.connectClient(endpoint, childEnv, userAgent => {
+        deliveryLog.info(codexSpawnDiagnostic({
+          executable: this.codexBin, nativeVersion: codexVersionFromUserAgent(userAgent),
+          appVersion: process.env.GUGU_APP_VERSION, mode: 'app-server-ws', phase: 'initialized', versionSource: 'initialize',
+        }), 'codex runtime initialized')
+      })
       // Before any thread: the roots are the app-server's, so the thread the TUI creates or resumes lists the skills.
       // Adopting a running app-server (below) skips this — it kept the roots it was started with.
       if (opts?.skillRoots?.length) await client.rpc('skills/extraRoots/set', { extraRoots: [...opts.skillRoots] })
-      if (opts?.tuiLoads === 'create') {
-        // 只 arm 认领:thread 由 TUI 建,threadId 等广播(adoptTuiThread)。事件处理器在下面注册,
-        // 而 TUI 要等本函数返回后才被 spawn —— 所以不存在「广播早于监听」的窗口。
-        this.awaitingTuiThread = true
-        this.liveAwaitsAttach = true
-      } else if (opts?.tuiLoads === 'resume') {
-        const resumeThreadId = opts.resumeThreadId?.trim()
-        if (!resumeThreadId) throw new Error("codex app-server tuiLoads='resume' 缺 resumeThreadId(fail-loud)")
-        // 只记下 id、❌ 不载入:载入的是 TUI(`resume <tid>`),咕咕等它的载入广播(见 onEvent)。
-        this.threadId = resumeThreadId
-        this.adoptedFromTui = true
-        this.awaitingTuiLoad = true
-        this.liveAwaitsAttach = true
-        this.threadMaterialization = 'materialized'
-        // TUI 要等本函数返回才 spawn,所以这份读数一定在 TUI 载入之前拿到(见 codexTuiThreadSettingsArgs)。
-        const read = (await client.rpc('thread/read', { threadId: resumeThreadId, includeTurns: false })) as {
-          thread: { model?: unknown; reasoningEffort?: unknown }
-        }
-        this.tuiResumeArgs = codexTuiThreadSettingsArgs(read.thread, opts.resumeModel)
-      } else {
-        this.threadId = await openCodexThread(
-          client,
-          cwd,
-          opts?.forkFromThreadId,
-          opts?.resumeThreadId,
-          opts?.developerInstructions,
-          opts?.threadConfig,
-          opts?.threadStart,
-        )
-        this.threadMaterialization = opts?.forkFromThreadId || opts?.resumeThreadId
-          ? 'unknown'
-          : 'unmaterialized'
-      }
+      await this.selectStartupThread(client, cwd, opts)
       this.subscribeEvents(client)
       return this.threadId
     } catch (error) {
@@ -1946,6 +1658,218 @@ export class CodexAppServerSession {
     }
   }
 
+  private async connectClient(endpoint: CodexAppServerEndpoint, env?: NodeJS.ProcessEnv, initialized?: (userAgent: unknown) => void) {
+    const client = new CodexRpcClient()
+    this.client = client
+    client.onClose = error => { if (this.client === client) this.transportClosed(error) }
+    await client.connect(endpoint, this.handshakeTimeoutMs)
+    const reply = await client.rpc('initialize', CODEX_INITIALIZE_PARAMS) as { userAgent?: unknown } | null
+    initialized?.(reply?.userAgent)
+    client.notify('initialized', {})
+    if (env) client.nativeAuthSession = await initializeNativeCodexSession(env, (method, params) => client.rpc(method, params), {
+      platform: Boolean(env.OPENAI_API_KEY || env.CODEX_API_KEY),
+      setRefresh: handler => { client.onNativeAuthRefresh = handler },
+    })
+    return client
+  }
+
+  private async prepareAppServerLaunch(
+    endpoint: CodexAppServerEndpoint,
+    cwd: string,
+    opts: CodexAppServerStartOptions | undefined,
+  ) {
+    // @@@6112 权限两处都带,各管一路(实测依据见 codexThreadConfigProcessArgs 的 threadStart):
+    //   · TUI 新建 thread → 吃 TUI 自己的 `-a` / `-s`(见 remoteTuiArgs),进程级那份被它盖掉;
+    //   · TUI resume 载入 → sandbox 不随 thread 落盘,吃进程级 `-c sandbox_mode`。
+    this.tuiPermissionArgs = opts?.tuiLoads === 'create' ? codexTuiPermissionArgs(opts.threadStart) : []
+    this.tuiModelSelectionArgs = opts?.tuiLoads === 'create' ? codexTuiModelSelectionArgs(opts.extraArgs) : []
+    // 宿主算好的那一份(#5702)。❌ 不再铺 `...process.env`:worker/腿各自铺全量环境,正是
+    // 「同一家 agent 在两条腿上跑在两个不同环境里」的由来。没有宿主那份时才退回本进程的,
+    // 那条路只剩测试夹具在走。
+    const childEnv = opts?.env ? { ...opts.env } : { ...process.env }
+    const codexPlugin = pluginRegistry.get('codex')
+    if (!codexPlugin) throw new Error('Codex plugin is not registered; refusing to start app-server')
+    // ❌ 不在这里替它把 Windows 壳包好再递进去:那条边界只传得了 `{executable, args}`,
+    // 传不了 `windowsVerbatimArguments`,而包好的命令行少了那个开关就是一条散架的命令行
+    // (真机症状见 session-runtime-compatibility.ts 里 probeExecutable 的抬头)。
+    // 递原始路径,让执行上下文自己的 windows launcher 去包 —— 包壳只有一个属主。
+    // @@@engine-preflight (#3685 / #6183) — 用【将要 spawn 的那一份 env】先证明引擎跑得起来,
+    // 让「引擎起不来」当场红,而不是变成 15 秒后一条指着 socket 的超时。
+    // 版本探针只有这一个属主:它等 `--version` 退出这个事实,❌ 墙钟(这里曾另有一份 spawnSync 10s 的
+    // 私有预检,负载高时把「慢」判成「codex 起不来」,还挡住主线程);失败时带出引擎自己的话、errno 与 PATH。
+    await assertSessionRuntimeCompatible({
+      providerId: 'codex',
+      surface: 'app-server',
+      descriptor: codexPlugin.capabilities.sessionBundle,
+      executable: this.codexBin,
+      versionLine: codexPlugin.capabilities.hostDependency.versionLine,
+      executionContext: new NodeExecutionContext({ root: cwd, env: childEnv }),
+      env: versionProbeEnv(childEnv),
+    })
+    // 平台模型的 codex 元数据(#5635):物化器把网关目录的事实放进 env,这里写成本会话自有的
+    // catalog 文件,app-server 与 remote TUI 都指向它。非平台会话没有事实 ⇒ 不写、不加参数。
+    // ⚠️ 必须排在上面那道「引擎跑得起来」的判定**之后**:写 catalog 要先跑一次
+    //    `codex debug models --bundled`,codex 不在 PATH 上时它会先炸,把「找不到可执行文件」
+    //    盖成一句「请升级 Codex」—— 用户被指去升级一个根本没装上的东西。
+    this.modelCatalog?.dispose()
+    this.modelCatalog = await writeCodexModelCatalog(
+      childEnv,
+      () => codexBundledCatalog(this.codexBin, this.platform, childEnv),
+    )
+    if (this.modelCatalog.windowUnknown.length > 0) {
+      deliveryLog.warn(
+        { sessionId: this.sessionId, models: this.modelCatalog.windowUnknown },
+        'gateway directory states no context window for these platform models; codex sizes them with its unknown-model window',
+      )
+    }
+    this.modelMetadataArgs = [...codexTuiSessionConfigArgs(opts?.extraArgs), ...this.modelCatalog.args]
+    this.tuiDirectOnlyArgs = codexTuiDirectOnlyArgs(opts?.threadConfig)
+    // @@@6112 thread 由 TUI 载入,咕咕手上没有 `thread/start` / `thread/resume` 可挂配置 ——
+    // 改由**进程级** `-c` 承载(实测:MCP 对 create/resume 都生效,以 `mcpServerStatus/list` 为证;
+    // developerInstructions 只对 create 生效,resume 沿用 thread 自己存的那份 —— 与从前一致,
+    // 从前的 resume 也从不重发指令)。
+    const appServerArgs = [
+      'app-server',
+      '--listen',
+      endpoint.address,
+      ...(opts?.extraArgs ?? []),
+      ...this.modelCatalog.args,
+      ...(opts?.tuiLoads
+        ? codexThreadConfigProcessArgs({
+          developerInstructions: opts.developerInstructions,
+          threadConfig: opts.threadConfig,
+          threadStart: opts.threadStart,
+        })
+        : []),
+      ...nativeCodexSessionArgs(childEnv),
+    ]
+    const launch = resolveCodexAppServerSpawn(
+      this.codexBin,
+      appServerArgs,
+      this.platform,
+      childEnv
+    )
+    return { launch, childEnv }
+  }
+
+  private async startAppServerProcess(
+    endpoint: CodexAppServerEndpoint,
+    launch: ReturnType<typeof resolveCodexAppServerSpawn>,
+    cwd: string,
+    childEnv: NodeJS.ProcessEnv,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    if (this.tmuxBackendName) {
+      // #6264 TUI 住在 tmux 里 ⇒ 它的推理进程也住进 tmux(见 tmux-backend.ts):宿主退出只断开,不杀;
+      // 新宿主按会话名接回同一台(adopt)。❌ 不写 pidfile:它的生命归 tmux,启动回收不该碰它。
+      const backend = await launchTmuxBackend({
+        name: this.tmuxBackendName,
+        kind: 'codex-app-server',
+        endpoint: endpoint.address,
+        command: launch.command,
+        args: launch.args,
+        env: launch.env ?? childEnv,
+        cwd,
+      }, this.tmuxBackendDeps)
+      this.backend = backend
+      trackedCodexAppServerSessions.add(this)
+      await waitForCodexAppServerEndpointWhileAlive(endpoint, () => backend.isAlive(), this.startupTimeoutMs, signal)
+    } else {
+      const appServer = spawnOwnedChild(launch.command, launch.args, {
+        cwd,
+        stdio: ['ignore', 'ignore', 'pipe'],
+        env: launch.env ?? childEnv,
+        windowsVerbatimArguments: launch.windowsVerbatimArguments,
+        detached: true,
+        onError: (error) => this.reportProcessError(error),
+      })
+      const proc = appServer.child
+      this.proc = proc
+      this.appServer = appServer
+      proc.once('exit', (code, signal) => {
+        if (this.proc !== proc) return
+        this.transportClosed(new Error(`codex app-server exited (code=${code}, signal=${signal}) before turn/completed`))
+      })
+      // @@@unhandled-error-event (#4942) — 为什么在 spawn 的下一行就挂,而不是等 waitForCodexAppServerEndpoint:
+      // ① 那个 handler 是**一次性**的,握手成功后 cleanup() 会把它摘掉(摘是对的,它只该活到握手结束),
+      //    此后这条长驻引擎进程在整个会话生命周期里就没有 'error' 出口了;
+      // ② 就算不摘,spawn 与 waitFor… 之间还隔着 pidfile 落盘的 await,那段窗口一样是裸的。
+      // 没有监听者时 Node 把 'error' 抛成未捕获异常 —— 在会话页宿主里等于宿主连同所有会话一起死,而不是
+      // 这一条 codex 会话失败。这类失败(spawn 失败、kill 失败、stderr 管道 EPIPE)是**异步**送达的,
+      // start() 外面那圈 try/catch 一次也接不住。proc 本体的出口在 spawn 当场(onError);proc.stderr 是另一个独立发射器,挂在这里。
+      // ❌ 不是吞错:握手期由那个一次性 handler 照旧 reject,这里只保证「没人接 ⇒ 宿主死」这条路径断掉。
+      onErrorEvents([proc.stderr], (error) => this.reportProcessError(error))
+      trackedCodexAppServerSessions.add(this)
+      proc.stderr?.on('data', (chunk) => {
+        this.stderrTail = appendCodexStderrTail(this.stderrTail, chunk)
+      })
+      if (!proc.pid) throw new Error('codex app-server spawn returned no PID')
+      // spawn 时刻与 pid:端点就绪超时(startupTimeoutMs,pidfile 落盘后起算)报错时,凭这一行才分得清
+      // 「进程起晚了」与「起了但迟迟不监听」;没有它只能从失败时刻倒推。
+      deliveryLog.info(
+        { agent: this.agentKey, sessionId: this.sessionId, pid: proc.pid, codexBin: this.codexBin, endpoint: endpoint.address },
+        'codex app-server spawned',
+      )
+      if (this.pidfileEnabled) {
+        markEngineSpawned()
+        this.pidfilePgid = proc.pid
+        this.pidfileWritePromise = writeEnginePidfile({
+          pgid: proc.pid,
+          ownerMainPid: process.pid,
+          engineId: 'codex-app-server',
+          agentUserId: this.agentKey,
+          conversationId: this.sessionId,
+          threadRootId: null,
+          cwd,
+          command: launch.command,
+          args: launch.args,
+          startedAt: Date.now(),
+        })
+        await this.pidfileWritePromise
+      }
+      await waitForCodexAppServerEndpoint(endpoint, proc, this.startupTimeoutMs, signal)
+    }
+  }
+
+  private async selectStartupThread(
+    client: CodexRpcClient,
+    cwd: string,
+    opts: CodexAppServerStartOptions | undefined,
+  ): Promise<void> {
+    if (opts?.tuiLoads === 'create') {
+      // 只 arm 认领:thread 由 TUI 建,threadId 等广播(adoptTuiThread)。事件处理器在下面注册,
+      // 而 TUI 要等本函数返回后才被 spawn —— 所以不存在「广播早于监听」的窗口。
+      this.awaitingTuiThread = true
+      this.liveAwaitsAttach = true
+    } else if (opts?.tuiLoads === 'resume') {
+      const resumeThreadId = opts.resumeThreadId?.trim()
+      if (!resumeThreadId) throw new Error("codex app-server tuiLoads='resume' 缺 resumeThreadId(fail-loud)")
+      // 只记下 id、❌ 不载入:载入的是 TUI(`resume <tid>`),咕咕等它的载入广播(见 onEvent)。
+      this.threadId = resumeThreadId
+      this.adoptedFromTui = true
+      this.awaitingTuiLoad = true
+      this.liveAwaitsAttach = true
+      this.threadMaterialization = 'materialized'
+      // TUI 要等本函数返回才 spawn,所以这份读数一定在 TUI 载入之前拿到(见 codexTuiThreadSettingsArgs)。
+      this.tuiResumeArgs = await this.readTuiResumeArgs(client, resumeThreadId, opts.resumeModel)
+    } else {
+      this.threadId = await openCodexThread(
+        client,
+        cwd,
+        opts?.forkFromThreadId,
+        opts?.resumeThreadId,
+        opts?.developerInstructions,
+        opts?.threadConfig,
+        opts?.threadStart,
+        this.onThreadModel,
+        this.onThreadRecord,
+      )
+      this.threadMaterialization = opts?.forkFromThreadId || opts?.resumeThreadId
+        ? 'unknown'
+        : 'unmaterialized'
+    }
+  }
+
   /**
    * #6264 接回一台活过上一个宿主进程的 app-server(它住在 tmux 里,TUI 一直连着它)。
    *
@@ -1964,6 +1888,7 @@ export class CodexAppServerSession {
       threadStart?: Readonly<Record<string, unknown>>
       /** The same thread config the app-server was started with: the TUI reopened over it needs its direct-only list. */
       threadConfig?: Readonly<Record<string, unknown>>
+      env?: NodeJS.ProcessEnv
     },
   ): Promise<string | null> {
     const endpoint = parseCodexAppServerEndpoint(backend.endpoint)
@@ -1976,14 +1901,7 @@ export class CodexAppServerSession {
     this.modelMetadataArgs = codexTuiSessionConfigArgs(opts.extraArgs)
     this.tuiDirectOnlyArgs = codexTuiDirectOnlyArgs(opts.threadConfig)
     try {
-      const client = new CodexRpcClient()
-      this.client = client
-      client.onClose = (error) => {
-        if (this.client === client) this.transportClosed(error)
-      }
-      await client.connect(endpoint, this.handshakeTimeoutMs)
-      await client.rpc('initialize', CODEX_INITIALIZE_PARAMS)
-      client.notify('initialized', {})
+      const client = await this.connectClient(endpoint, opts.env)
       trackedCodexAppServerSessions.add(this)
       const threadId = opts.threadId?.trim()
       if (threadId) {
@@ -1991,10 +1909,7 @@ export class CodexAppServerSession {
         this.adoptedFromTui = true
         this.threadMaterialization = 'materialized'
         this.liveAwaitsAttach = true
-        const read = (await client.rpc('thread/read', { threadId, includeTurns: false })) as {
-          thread: { model?: unknown; reasoningEffort?: unknown }
-        }
-        this.tuiResumeArgs = codexTuiThreadSettingsArgs(read.thread)
+        this.tuiResumeArgs = await this.readTuiResumeArgs(client, threadId)
         this.subscribeEvents(client)
         this.adoptedThreadAttached = this.beginAttach(threadId, { materialize: false })
         await this.adoptedThreadAttached
@@ -2039,10 +1954,11 @@ export class CodexAppServerSession {
   private subscribeEvents(client: CodexRpcClient): void {
     client.onEvent((message) => {
       if (this.terminalError) return
-      this.observeThreadStarted(message)
+      this.adoptTuiThread(message)
       this.observeTuiLoadedThread(message)
       if (!this.threadId) return
       this.observeThreadName(message, this.threadId)
+      this.observeThreadModel(message, this.threadId)
       this.observeQueuedDispatch(message)
       const action = codexRecentActionFromEvent(message, this.threadId)
       if (action) {
@@ -2161,19 +2077,23 @@ export class CodexAppServerSession {
   }
 
   /**
-   * 投递一条消息作为**新一轮**(spec ⑧「作为新一轮输入交付」)。fresh thread 的第一条投递直接
-   * turn/start，因为 Codex 在首条用户消息前不允许 thread/read includeTurns。已 materialize 的 thread 先读
-   * inProgress turn:忙 → turn/steer 中途插入(owner #85);闲 → turn/start。steer 输给正在结束的 turn 竞态失败则回退 turn/start。
+   * 投递一条消息作为**新一轮**(spec ⑧「作为新一轮输入交付」)。TUI 未载入 / 未接入,或 thread 尚未 materialize
+   * (Codex 在首条用户消息前不允许 thread/read includeTurns)⇒ 不读,直接排队。已 materialize 的 thread 先读
+   * inProgress turn:忙 → turn/steer 中途插入(owner #85);闲 → 排队。steer 输给正在结束的 turn 竞态失败也排队。
+   * 「排队」= enqueue:`thread/queue/add`,再 `thread/queue/start` 显式起咕咕这一条(上一轮被打断时队列不自动续跑)。
+   * 本模块从不 `turn/start`。
    */
-  async deliver(text: string): Promise<CodexTurnRef> {
-    if (this.terminalError) throw this.terminalError
+  async deliver(text: string, beforeAdmission?: () => void): Promise<CodexTurnRef> {
+    beforeAdmission?.()
+    this.assertTransportOpen()
     const client = this.client
     if (!client || !this.threadId) throw new Error('codex app-server 会话未建立(fail-loud)')
+    await client.nativeAuthSession?.ensure()
     const input = [{ type: 'text', text, text_elements: [] }]
     // @@@6112 TUI 还没载入 / 咕咕还没接入:❌ 不读、不起轮,直接交给 codex 队列 —— 服务端在 TUI
     // 载入之后才起这一轮,TUI 不会「中途加入」(实测:先排队、后 TUI resume,3/3 干净)。
     const attached = this.adoptedThreadAttachedSettled()
-    if (!attached) return this.enqueue(client, this.threadId, input)
+    if (!attached) return this.enqueue(client, this.threadId, input, beforeAdmission)
     let activeTurnId: string | null = null
     if (this.threadMaterialization !== 'unmaterialized' && !this.threadRefusesTurnsRead) {
       try {
@@ -2187,6 +2107,7 @@ export class CodexAppServerSession {
         else this.threadMaterialization = 'unmaterialized'
       }
     }
+    beforeAdmission?.()
     if (activeTurnId) {
       try {
         await client.rpc('turn/steer', {
@@ -2197,14 +2118,14 @@ export class CodexAppServerSession {
         deliveryLog.info({ threadId: this.threadId, turnId: activeTurnId }, 'codex delivery bytes accepted by app-server steer channel')
         return { turnId: activeTurnId }
       } catch {
-        // steer 竞态输给正在结束的 turn → 回退新起一轮。
+        // steer 竞态输给正在结束的 turn → 回退排队(enqueue,`thread/queue/add`)。
       }
     }
     // @@@6112 空闲时 ❌ 不 turn/start:外部程序往一个 TUI 在显示的会话里送消息,官方的路是
     // `thread/queue/add`(codex 自带的 `codex queue` 命令、Remote Control 都走它)—— 由服务端在
     // thread 空闲时自己起轮。咕咕自己 turn/start 是「我就是界面」的客户端才用的那条路。
     // 注意官方语义:上一轮被中断(用户按了 Esc)后,队列**不自动续跑**,等人发话。
-    return this.enqueue(client, this.threadId, input)
+    return this.enqueue(client, this.threadId, input, beforeAdmission)
   }
 
   /** 接入已完成 → true;还没开始 / 还在进行 → false;失败 → 抛(fail-loud)。非 tuiLoads 恒为 true。 */
@@ -2219,10 +2140,12 @@ export class CodexAppServerSession {
     client: CodexRpcClient,
     threadId: string,
     input: Array<Record<string, unknown>>,
+    beforeAdmission?: () => void,
   ): Promise<CodexTurnRef> {
+    beforeAdmission?.()
     const clientUserMessageId = crypto.randomUUID()
-    let entry!: { submissionId: string | null; resolve: (turnId: string) => void; reject: (error: unknown) => void }
-    const dispatched = new Promise<string>((resolve, reject) => { entry = { submissionId: null, resolve, reject } })
+    const { promise: dispatched, resolve, reject } = Promise.withResolvers<string>()
+    const entry: { submissionId: string | null; resolve: (turnId: string) => void; reject: (error: unknown) => void } = { submissionId: null, resolve, reject }
     dispatched.catch(() => undefined)
     // 先登记再入队:服务端可能在 add 的回应之前就派发并发出 item/started。
     this.queuedDeliveries.set(clientUserMessageId, entry)
@@ -2279,9 +2202,13 @@ export class CodexAppServerSession {
   }
 
   async waitForTurnLive(turnId: string, timeoutMs = 8000): Promise<void> {
-    if (this.terminalError) throw this.terminalError
+    this.assertTransportOpen()
     await this.turnStarts.wait(turnId, timeoutMs)
     await new Promise<void>((resolve) => setTimeout(resolve, 700))
+    this.assertTransportOpen()
+  }
+
+  private assertTransportOpen(): void {
     if (this.terminalError) throw this.terminalError
   }
 
@@ -2293,6 +2220,18 @@ export class CodexAppServerSession {
     const client = this.client
     if (!client || !this.threadId) throw new Error('codex app-server 会话未建立(fail-loud)')
     await client.rpc('thread/inject_items', { threadId: this.threadId, items })
+  }
+
+  /**
+   * 换计费路:把源线程的对话(去掉旧路账号封存的推理与服务端 id,见 @@@route-switch-history)注入本会话这条新线程。
+   * 与 ACP 桥换路时同一个 helper。
+   */
+  async inheritRouteSwitchHistory(sourceThreadId: string): Promise<{ sealedSummaryDropped: boolean }> {
+    const client = this.client
+    if (!client || !this.threadId) throw new Error('codex app-server 会话未建立(fail-loud)')
+    const history = await routeSwitchHistory((method, params) => client.rpc(method, params), sourceThreadId)
+    if (history.items.length) await client.rpc('thread/inject_items', { threadId: this.threadId, items: history.items })
+    return { sealedSummaryDropped: history.sealedSummaryDropped }
   }
 
   /** 往**正在跑的** turn 中途插入(owner #85 的 steer);expectedTurnId 不匹配活跃 turn 则 codex 报错。 */
@@ -2396,10 +2335,6 @@ export class CodexAppServerSession {
   }
 }
 
-export function trackedCodexAppServerRunCount(): number {
-  return trackedCodexAppServerSessions.size
-}
-
 export function resumeAllCodexAppServerTurnWaiters(): void {
   for (const session of trackedCodexAppServerSessions) session.resumeAfterHostWake()
 }
@@ -2425,8 +2360,8 @@ export function killAllCodexAppServerProcessGroupsSync(): void {
 
 /**
  * codex-TUI agent 的投递目标(delivery-bridge 的第二 driver 用):把 gugu agentUserId 映射到它的 codex
- * app-server 会话,`injectMessage` = 往该会话投一条新一轮(turn/start,忙时 steer)。实现 SessionpageDeliveryTarget:
- * 未映射 → `liveSessionIdByAgent` 返回 null(delivery-bridge 透传给下一 target / inner);映射了但会话死 →
+ * app-server 会话,`injectMessage` = 往该会话投一条新一轮(闲时排进 codex 队列,忙时 steer;见 deliver)。实现 SessionpageDeliveryTarget:
+ * 未映射 → `boundSessionIdByAgent` 返回 null(delivery-bridge 透传给下一 target / inner);映射了但会话死 →
  * `tryInjectMessage` 返回 false,上层保留本机债务(❌ 无 pty 兜底)。回复由 agent 经注入的
  * gugu MCP 自发回(与 ACP 路一致),此处不写回、不做 NO_REPLY。
  */
@@ -2496,11 +2431,10 @@ export class CodexAppServerRegistry implements SessionpageDeliveryTarget {
    * @@@4629 报的是 conversation,❌ 不是 threadId —— 接口(`SessionpageDeliveryTarget`)写的就是这个意思,
    * claude / opencode / droid / local-session 四家也都照它实现。这一格曾经报 threadId,于是任何按
    * 「agentUserId → 产品 conversation」解析的消费者到了 codex 腿就拿到一个**根本不是 conversation 的 id**:
-   * `session_spawn` 的启动委托是一条按 conversation 键控的本机 outbox 行,取不到它,pty child 就永远等不到
-   * 首轮投递,在 `settle` 挂满 `waitForNextInjectedTurnLive` 的 90s 后被补偿删除。
+   * 投递按 conversation 找收件会话,拿到一个不是 conversation 的 id 就投不进去。
    * conversation → provider session 的那把钥匙在 `sessionIdForConversation`,两个方向各归各的。
    */
-  liveSessionIdByAgent(guguAgentUserId: string): string | null {
+  boundSessionIdByAgent(guguAgentUserId: string): string | null {
     // #6531 登记即认领(与 claude / opencode / droid 同口径),❌ 不以 threadId 为准:@@@6112 新会话登记时
     // TUI 还没建出 thread,而 promoteSessionpageDeliveryOwner 已在同一回合摘掉离线占位 —— 这里若答 null,
     // 本机就有约 1s「无属主」,注入口 THROW「has no local session-page runtime」、读者向聊天披露失败,
@@ -2540,13 +2474,14 @@ export class CodexAppServerRegistry implements SessionpageDeliveryTarget {
   async tryInjectSessionMessage(
     threadId: string,
     message: { id: string; text: string; kind?: 'ordinary' | 'session-direct' },
+    beforeAdmission?: () => void,
   ): Promise<false | SessionpageTurnReceipt> {
-    return this.tryInjectMessage(threadId, message.text)
+    return beforeAdmission ? this.tryInjectMessage(threadId, message.text, beforeAdmission) : this.tryInjectMessage(threadId, message.text)
   }
 
   /**
    * @@@4526B SessionpageDeliveryTarget.cancelTurn —— 取消本管理器为这个 agent 认领的会话里在飞的轮。
-   * 按 agentUserId 键入,与同接口的 `liveSessionIdByAgent` / `unregisterAgent` 同一把钥匙。
+   * 按 agentUserId 键入,与同接口的 `boundSessionIdByAgent` / `unregisterAgent` 同一把钥匙。
    * 没认领 / 没有在飞的轮都返回 false(no-op);`turn/interrupt` 本身失败照常抛。
    */
   async cancelTurn(agentUserId: string): Promise<boolean> {
@@ -2582,14 +2517,14 @@ export class CodexAppServerRegistry implements SessionpageDeliveryTarget {
     })
   }
 
-  async tryInjectMessage(threadId: string, text: string): Promise<false | SessionpageTurnReceipt> {
+  async tryInjectMessage(threadId: string, text: string, beforeAdmission?: () => void): Promise<false | SessionpageTurnReceipt> {
     const session = [...this.byAgent.values()]
       .map((entry) => entry.session)
       .find((candidate) => candidate.threadId === threadId)
     if (!session?.isLive()) return false
     try {
       deliveryLog.info({ threadId }, 'codex tryInjectMessage entered provider delivery')
-      const turn = await session.deliver(text)
+      const turn = await (beforeAdmission ? session.deliver(text, beforeAdmission) : session.deliver(text))
       deliveryLog.info({ threadId, turnId: turn.turnId, queued: Boolean(turn.queued) }, 'codex tryInjectMessage reached provider delivery')
       if (turn.queued) {
         // 消息已在 codex 自己的队列里(TUI 可见)。completion 跟到它**真正起成的那一轮**结束为止:

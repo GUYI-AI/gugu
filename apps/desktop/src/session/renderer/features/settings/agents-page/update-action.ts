@@ -10,7 +10,7 @@ import type { AgentPayload, Installation, InstallMethod } from '@shared/core/age
  * - 对不上(来源 unknown / 别人装的 / 策略是 none):没有可执行的更新动作,❌ 不给一个
  *   点了什么都不发生的按钮。
  */
-export type UpdateAction = {
+type UpdateAction = {
   kind: 'package-manager';
   method: InstallMethod;
   registry: string | undefined;

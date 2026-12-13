@@ -10,7 +10,7 @@ import {
   type DeviceActionsCapability,
 } from '@gugu/core/shared/deviceActions'
 import type { DeviceActionPermit, DeviceActionProvider, DeviceActionRunContext } from '@gugu/core/cloud/deviceActionHost'
-import type { ActionDef, ActionFamily, ActionGroupDef, FamilyContext, FamilyDeps, Outcome } from './catalog'
+import { DEVICE_CONTROL, type ActionDef, type ActionFamily, type ActionGroupDef, type FamilyContext, type FamilyDeps, type Outcome } from './catalog'
 import type { DeviceActionGrantsStore } from './grants-store'
 import { MacScriptPermissionError } from './mac-scripts'
 import { NativeCallError } from './native/mac-helper-client'
@@ -26,11 +26,11 @@ const KNOWN_CODES: ReadonlySet<string> = new Set<DeviceActionErrorCode>([
  */
 const PICTURE_MAX_BASE64 = 700_000
 
-export type ConnectResult =
+type ConnectResult =
   | { ok: true }
   | { ok: false; code: 'os_permission' | 'execution_failed' | 'unsupported' | 'unknown_group'; message: string; settingsUrl?: string; restart?: true }
 
-export interface DeviceActionsProvider {
+interface DeviceActionsProvider {
   provider: DeviceActionProvider
   capability(): DeviceActionsCapability | null
   /** 这台电脑这个平台上有的分组(界面顺序)。 */
@@ -43,10 +43,16 @@ export interface DeviceActionsProvider {
   blocked(group: string): { reason: 'unsupported' | 'os_permission'; message: string } | null
   connect(group: string): Promise<ConnectResult>
   disconnect(group: string): void
+  /**
+   * The group a person could connect for this action right now, when that is the only thing missing: not connected, no
+   * "Deny all", not one action turned off on its own (those are the person's own no). Files has four locations to choose
+   * from, so it is not asked for here.
+   */
+  ungrantedGroup(action: string): string | null
 }
 
 /** 把一个错误统一成设备动作的结果(族里抛什么都行,这里收口)。 */
-export function outcomeOfError(error: unknown, appTitle: string): Outcome {
+function outcomeOfError(error: unknown, appTitle: string): Outcome {
   if (error instanceof MacScriptPermissionError) {
     return error.pending
       ? { ok: false, code: 'os_permission', message: `"${error.app}" did not answer: macOS is most likely asking on this computer whether 咕咕 may control ${error.app}. Click "Allow" there, then retry.` }
@@ -68,11 +74,6 @@ export function createDeviceActionsProvider(input: {
   deps: FamilyDeps
   /** 给人看的分组名(不可用说明里用):缺省用 id。 */
   groupTitle?(group: string): string
-  /**
-   * 开关在一个 App 上的分组(#7317:电脑控制的开关是 Computer Use):null = 不是;否则 on 就是连上了(❌ 设置里另有一个
-   * 「连接」),关着时这组的动作不登记(agent 看不到、不占 token),点名调用回 offMessage。
-   */
-  managedBy?(group: string): { on: boolean; offMessage: string } | null
 }): DeviceActionsProvider {
   const { store, deps } = input
   const platform = deps.platform
@@ -86,25 +87,11 @@ export function createDeviceActionsProvider(input: {
   const osBlocked = new Map<string, string>()
   const title = (group: string) => (group === 'files' ? 'Files' : input.groupTitle?.(group) ?? group)
 
-  const managed = (group: string) => input.managedBy?.(group) ?? null
-  /** 连上的分组:设置里连上的(原样,文件那几个根也在里面),开关在 App 上的则只看那个 App 开没开。 */
-  const grantedOf = (stored: Record<string, unknown>): ReadonlySet<string> => {
-    const granted = new Set(Object.keys(stored))
-    for (const g of groups) {
-      const m = managed(g.id)
-      if (m?.on) granted.add(g.id)
-      else if (m) granted.delete(g.id)
-    }
-    return granted
-  }
+  /** 连上的分组:设置里连上的(原样,文件那几个根也在里面)。 */
+  const grantedOf = (stored: Record<string, unknown>): ReadonlySet<string> => new Set(Object.keys(stored))
   const grantedSet = (): ReadonlySet<string> => grantedOf(store.read().groups)
   const groupGranted = (group: string, granted: ReadonlySet<string>) =>
     group === 'files' ? FILE_ROOTS.some((r) => granted.has(r)) : granted.has(group)
-  /** 这个动作的分组开关在 App 上、而 App 关着:这台电脑就没有它。 */
-  const switchedOff = (group: string) => {
-    const m = managed(group)
-    return m && !m.on ? m : null
-  }
   /** 动作所在的那几个分组(文件动作 = 四个根)。 */
   const groupsOf = (group: string) => (group === 'files' ? FILE_ROOTS.filter((r) => groupById.has(r)) : [group])
 
@@ -114,19 +101,17 @@ export function createDeviceActionsProvider(input: {
       const r = deps.macHelper().available()
       return r.ok ? null : r.message
     }
-    if (def?.needs === 'cua') {
-      const r = deps.cua().available()
-      return r.ok ? null : r.message
-    }
     return null
   }
 
+  // Where the person connects or turns things back on: Device control, not the read-only device summary.
   const notGrantedDetail = (group: string) => group === 'files'
-    ? 'On that computer, open 咕咕 → Settings → Devices → What this computer can do, and connect the locations needed (Desktop / Documents / Downloads / Other locations).'
-    : `On that computer, open 咕咕 → Settings → Devices → What this computer can do, and connect "${title(group)}".`
+    ? `On that computer, open ${DEVICE_CONTROL}, and connect the locations needed (Desktop / Documents / Downloads / Other locations).`
+    : `On that computer, open ${DEVICE_CONTROL} → "${title(group)}" → Connect.`
 
-  const markOs = (group: string, outcome: Outcome): Outcome => {
-    for (const g of groupsOf(group)) {
+  const permissionKeys = (def: ActionDef) => def.osPermissionScope === 'action' ? [def.name] : groupsOf(def.group)
+  const markOs = (keys: readonly string[], outcome: Outcome): Outcome => {
+    for (const g of keys) {
       if (outcome.ok) osBlocked.delete(g)
       else if (outcome.code === 'os_permission') osBlocked.set(g, outcome.message)
     }
@@ -136,14 +121,12 @@ export function createDeviceActionsProvider(input: {
   const permit = (action: string): DeviceActionPermit => {
     const def = byName.get(action)
     if (!def) return { ok: false, code: 'unknown_action', message: `This computer has no action ${action}` }
-    const off = switchedOff(def.group)
-    if (off) return { ok: false, code: 'not_granted', message: off.offMessage }
     const grants = store.read()
-    if (grants.denyAll) return { ok: false, code: 'not_granted', message: 'This computer is set to "Deny all": no action may be called. It can be turned off in 咕咕 → Settings → Devices → What this computer can do.' }
+    if (grants.denyAll) return { ok: false, code: 'not_granted', message: `This computer is set to "Deny all": no action may be called. It can be turned off in ${DEVICE_CONTROL}.` }
     const granted = grantedOf(grants.groups)
     if (!groupGranted(def.group, granted)) return { ok: false, code: 'not_granted', message: `This computer has not allowed "${title(def.group)}": ${notGrantedDetail(def.group)}` }
     if (grants.deniedActions.includes(action)) {
-      return { ok: false, code: 'not_granted', message: `This computer turned off "${def.titleEn}" (${action}) on its own; it can be turned back on in 咕咕 → Settings → Devices → What this computer can do → ${title(def.group)}.` }
+      return { ok: false, code: 'not_granted', message: `This computer turned off "${def.titleEn}" (${action}) on its own; it can be turned back on in ${DEVICE_CONTROL} → ${title(def.group)}.` }
     }
     const missing = groupsOf(def.group).map(nativeMissing).find(Boolean) ?? def.unsupportedReason?.(deps)
     if (missing) return { ok: false, code: 'unsupported', message: missing }
@@ -181,8 +164,7 @@ export function createDeviceActionsProvider(input: {
     if (actions.length === 0) return null
     const grants = store.read()
     const granted = grantedOf(grants.groups)
-    // A group whose App is off is not this computer's at all: not listed, so no agent reads it (and no token is spent).
-    const entries: DeviceActionManifestEntry[] = actions.filter((def) => !switchedOff(def.group)).map((def) => {
+    const entries: DeviceActionManifestEntry[] = actions.map((def) => {
       const roots = grantedRootTitles(granted)
       const base = {
         name: def.name,
@@ -193,25 +175,20 @@ export function createDeviceActionsProvider(input: {
         confirm: def.confirm,
         input_schema: def.input_schema,
       }
-      if (grants.denyAll) return { ...base, available: false, unavailable_reason: 'not_granted' as const, unavailable_detail: 'This computer is set to "Deny all" in 咕咕 → Settings → Devices.' }
+      if (grants.denyAll) return { ...base, available: false, unavailable_reason: 'not_granted' as const, unavailable_detail: `This computer is set to "Deny all" in ${DEVICE_CONTROL}.` }
       if (!groupGranted(def.group, granted)) return { ...base, available: false, unavailable_reason: 'not_granted' as const, unavailable_detail: notGrantedDetail(def.group) }
-      if (grants.deniedActions.includes(def.name)) return { ...base, available: false, unavailable_reason: 'not_granted' as const, unavailable_detail: `Turned off on its own in 咕咕 → Settings → Devices → ${title(def.group)}.` }
+      if (grants.deniedActions.includes(def.name)) return { ...base, available: false, unavailable_reason: 'not_granted' as const, unavailable_detail: `Turned off on its own in ${DEVICE_CONTROL} → ${title(def.group)}.` }
       const missing = groupsOf(def.group).map(nativeMissing).find(Boolean) ?? def.unsupportedReason?.(deps)
       if (missing) return { ...base, available: false, unavailable_reason: 'unsupported' as const, unavailable_detail: missing }
-      const blockedMessage = groupsOf(def.group).filter((g) => granted.has(g)).map((g) => osBlocked.get(g)).find(Boolean)
+      const blockedKeys = def.osPermissionScope === 'action' ? [def.name] : groupsOf(def.group).filter((g) => granted.has(g))
+      const blockedMessage = blockedKeys.map((g) => osBlocked.get(g)).find(Boolean)
       if (blockedMessage) return { ...base, available: false, unavailable_reason: 'os_permission' as const, unavailable_detail: blockedMessage }
       return { ...base, available: true }
-    })
-    // …but a caller naming one of its actions is told the App is off, not "no such action".
-    const off = groups.flatMap((g) => {
-      const m = switchedOff(g.id)
-      return m ? [{ group: g.id, detail: m.offMessage }] : []
     })
     return {
       v: DEVICE_ACTION_PROTOCOL_VERSION,
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       actions: entries,
-      ...(off.length > 0 ? { switched_off: off } : {}),
     }
   }
 
@@ -238,9 +215,9 @@ export function createDeviceActionsProvider(input: {
       if (!def) return { ok: false, code: 'unknown_action', message: `This computer has no action ${action}` }
       try {
         const outcome = await shrinkPictures(await def.run(args, { ...familyContext(ctx.signal, ctx.note), callId: ctx.callId, ...(ctx.caller ? { caller: ctx.caller } : {}), ...(ctx.remainingMs ? { remainingMs: ctx.remainingMs } : {}) }))
-        return def.succeedsWithoutPermission && outcome.ok ? outcome : markOs(def.group, outcome)
+        return def.succeedsWithoutPermission && outcome.ok ? outcome : markOs(permissionKeys(def), outcome)
       } catch (error) {
-        return markOs(def.group, outcomeOfError(error, def.titleEn))
+        return markOs(permissionKeys(def), outcomeOfError(error, def.titleEn))
       }
     },
     record: (entry) => store.record(entry),
@@ -264,8 +241,6 @@ export function createDeviceActionsProvider(input: {
     async connect(group) {
       const def = groupById.get(group)
       if (!def) return { ok: false, code: 'unknown_group', message: `No such group: ${group}` }
-      const off = switchedOff(group)
-      if (off) return { ok: false, code: 'unsupported', message: off.offMessage }
       const missing = nativeMissing(group)
       if (missing) return { ok: false, code: 'unsupported', message: missing }
       if (def.probe) {
@@ -275,7 +250,7 @@ export function createDeviceActionsProvider(input: {
         } catch (error) {
           outcome = outcomeOfError(error, group)
         }
-        markOs(group, outcome)
+        markOs(groupsOf(group), outcome)
         if (!outcome.ok) {
           const code = outcome.code === 'os_permission' ? 'os_permission' : 'execution_failed'
           // The page of the permission that is missing (a group can need several), else the group's own.
@@ -289,12 +264,17 @@ export function createDeviceActionsProvider(input: {
           }
         }
       }
-      // A group switched by its App is connected by the App alone: this only asked the system for what it needs.
-      if (!managed(group)) store.setGroup(group, true)
+      store.setGroup(group, true)
       return { ok: true }
     },
     disconnect(group) {
       store.setGroup(group, false)
+    },
+    ungrantedGroup(action) {
+      const def = byName.get(action)
+      const grants = store.read()
+      if (!def || def.group === 'files' || grants.denyAll || grants.deniedActions.includes(action)) return null
+      return groupGranted(def.group, grantedOf(grants.groups)) ? null : def.group
     },
   }
 }

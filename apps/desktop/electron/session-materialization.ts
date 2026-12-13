@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { chmod, lstat, mkdir, readFile, readdir, readlink, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, link, lstat, mkdir, readFile, readdir, readlink, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, resolve, sep } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type {
@@ -12,9 +12,10 @@ import type {
   TomlOverlay,
 } from '@gugu/session-core/agents/plugins'
 import { parse as parseToml, stringify as stringifyToml } from 'smol-toml'
-import { parseJsoncObject } from '@gugu/session-core/agents/plugins/helpers'
+import { createLogger } from './lib/logger'
+import { directoryLinkType, parseJsoncObject } from '@gugu/session-core/agents/plugins/helpers'
 
-export interface ApplicableSessionMaterialization {
+interface ApplicableSessionMaterialization {
   artifacts?: readonly GeneratedArtifact[]
   configMerges?: readonly JsonMerge[]
   tomlOverlays?: readonly TomlOverlay[]
@@ -93,7 +94,7 @@ async function readJsoncSource(file: string): Promise<Record<string, unknown>> {
   return parsed
 }
 
-async function atomicWrite(file: string, content: string, mode: number): Promise<void> {
+export async function atomicWrite(file: string, content: string, mode: number): Promise<void> {
   await mkdir(dirname(file), { recursive: true })
   const temp = `${file}.${randomUUID()}.tmp`
   try {
@@ -162,6 +163,20 @@ async function applyJsonOverlay(guguHome: string, overlay: JsonOverlay): Promise
   await atomicWrite(file, `${JSON.stringify(merged, null, 2)}\n`, overlay.mode)
 }
 
+const overlayWrites = new Map<string, Promise<void>>()
+
+/**
+ * 同一份文件的合并写排队:读—合并—改名不是一步,几条会话同时起、写同一份共用配置(Antigravity 的
+ * `mcp_config.json`)时,后落盘的那份会丢掉先落盘的键。
+ */
+export function oneWriterAtATime(file: string, write: () => Promise<void>): Promise<void> {
+  const next = (overlayWrites.get(file) ?? Promise.resolve()).catch(() => undefined).then(write)
+  overlayWrites.set(file, next)
+  return next.finally(() => {
+    if (overlayWrites.get(file) === next) overlayWrites.delete(file)
+  })
+}
+
 /**
  * 深合并,**补丁赢**。表(TOML 的 `[a.b]`)递归合并,其余整格替换 ——
  * ❌ 数组不做逐项合并:`support_efforts = [...]` 这类是一份**完整声明**,
@@ -193,45 +208,52 @@ async function pathKind(file: string): Promise<'missing' | 'file' | 'directory' 
   }
 }
 
+/**
+ * What a link source resolves to. A source that is itself a link (a Windows junction, a symlinked skill folder) counts
+ * as what it points at: judged by the link itself, a directory behind a junction looked like a file and got a file
+ * symlink, which a normal Windows account may not create (EPERM).
+ */
+async function sourcePathKind(file: string): Promise<'missing' | 'file' | 'directory'> {
+  try {
+    return (await stat(file)).isDirectory() ? 'directory' : 'file'
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 'missing'
+    throw error
+  }
+}
+
 async function applySymlink(guguHome: string, link: GeneratedSymlink): Promise<void> {
   if (link.ensureSourceDirectory && link.optionalSource) {
     throw new Error(
       `Session symlink '${link.path}' declares both ensureSourceDirectory and optionalSource`,
     )
   }
-  let sourceKind = await pathKind(link.sourcePath)
+  let sourceKind = await sourcePathKind(link.sourcePath)
   if (sourceKind === 'missing' && link.ensureSourceDirectory) {
     await mkdir(link.sourcePath, { recursive: true })
     sourceKind = 'directory'
   }
   if (sourceKind === 'missing') {
     if (link.optionalSource) return
-    throw new Error(`Session symlink source does not exist: ${link.sourcePath}`)
+    throw Object.assign(new Error(`Session symlink source does not exist: ${link.sourcePath}`), { code: 'ENOENT' })
   }
   const target = within(guguHome, link.path, 'Session symlink')
   const targetKind = await pathKind(target)
   if (targetKind === 'symlink') {
     const current = resolve(dirname(target), await readlink(target))
     if (current === resolve(link.sourcePath)) return
-    throw new Error(`Session symlink conflict at '${target}'`)
+    throw Object.assign(new Error(`Session symlink conflict at '${target}'`), { code: 'EEXIST' })
   }
-  if (targetKind !== 'missing') throw new Error(`Session symlink conflict at '${target}'`)
+  if (targetKind !== 'missing') throw Object.assign(new Error(`Session symlink conflict at '${target}'`), { code: 'EEXIST' })
   await mkdir(dirname(target), { recursive: true })
-  // Windows junction 不要求 Developer Mode / SeCreateSymbolicLinkPrivilege，普通安装也能挂载扩展 skill。
-  const linkType = sourceKind === 'directory'
-    ? (process.platform === 'win32' ? 'junction' : 'dir')
-    : 'file'
-  await symlink(link.sourcePath, target, linkType)
+  await symlink(link.sourcePath, target, sourceKind === 'directory' ? directoryLinkType(link.sourcePath) : 'file')
 }
 
 async function applyDirectorySymlinkOverlay(
   guguHome: string,
   overlay: DirectorySymlinkOverlay,
 ): Promise<void> {
-  if (overlay.conflict !== 'fail') {
-    throw new Error(`Unsupported directory overlay conflict policy for '${overlay.path}'`)
-  }
-  const sourceKind = await pathKind(overlay.sourcePath)
+  const sourceKind = await sourcePathKind(overlay.sourcePath)
   if (sourceKind === 'missing') {
     if (overlay.optionalSource) return
     throw new Error(`Directory overlay source does not exist: ${overlay.sourcePath}`)
@@ -244,11 +266,15 @@ async function applyDirectorySymlinkOverlay(
   const suffixes = overlay.includeSuffixes
   for (const entry of await readdir(overlay.sourcePath)) {
     if (suffixes && !suffixes.some((suffix) => entry.endsWith(suffix))) continue
-    await applySymlink(guguHome, {
-      sourcePath: resolve(overlay.sourcePath, entry),
-      path: resolve(target, entry),
-      optionalSource: false,
-    })
+    // The session's own file, or a link it already made.
+    if (await pathKind(resolve(target, entry)) !== 'missing') continue
+    const sourcePath = resolve(overlay.sourcePath, entry)
+    // Windows makes a file symlink only with developer mode; a hard link needs nothing and reads the same file.
+    if (process.platform === 'win32' && await sourcePathKind(sourcePath) === 'file') {
+      await link(sourcePath, within(guguHome, resolve(target, entry), 'Session directory overlay'))
+      continue
+    }
+    await applySymlink(guguHome, { sourcePath, path: resolve(target, entry), optionalSource: false })
   }
 }
 
@@ -284,11 +310,35 @@ async function retireArtifacts(
   }
 }
 
+/** A skill link that could not be made: the session starts without that one skill. */
+interface UnmountedSkill {
+  skill: string
+  path: string
+  /** The error as it was raised: the transcript row shows it on hover (owner 12-02 msg:d7980b6d, msg:54458bdc). */
+  reason: string
+}
+
+/** The transcript row for the skills a start could not mount: one row naming them all, the reasons on hover. */
+export function skillUnmountedNotice(unmounted: readonly UnmountedSkill[]): {
+  code: 'skill-unmounted'
+  detail: string
+  effectiveValue: string
+} | null {
+  if (unmounted.length === 0) return null
+  return {
+    code: 'skill-unmounted',
+    detail: unmounted.map((entry) => `${entry.skill}: ${entry.reason}`).join('\n'),
+    effectiveValue: unmounted.map((entry) => entry.skill).join(', '),
+  }
+}
+
 export async function applySessionMaterialization(input: {
   cwd: string
   guguHome: string
   materialization: ApplicableSessionMaterialization
-}): Promise<void> {
+  terminal?: { start: 'fresh' | 'reattach'; record(file: string): Promise<void> }
+}): Promise<{ unmountedSkills: UnmountedSkill[] }> {
+  const unmountedSkills: UnmountedSkill[] = []
   const cwd = resolve(input.cwd)
   if (!input.guguHome.trim()) throw new Error('Session materialization requires an explicit GUGU_HOME')
   const guguHome = resolve(input.guguHome)
@@ -296,13 +346,21 @@ export async function applySessionMaterialization(input: {
     await applyTomlOverlay(guguHome, overlay)
   }
   for (const overlay of input.materialization.jsonOverlays ?? []) {
-    await applyJsonOverlay(guguHome, overlay)
+    await oneWriterAtATime(resolve(overlay.path), () => applyJsonOverlay(guguHome, overlay))
   }
   for (const link of input.materialization.symlinks ?? []) {
-    await applySymlink(guguHome, link)
-  }
-  for (const overlay of input.materialization.directorySymlinkOverlays ?? []) {
-    await applyDirectorySymlinkOverlay(guguHome, overlay)
+    if (link.skill === undefined) {
+      await applySymlink(guguHome, link)
+      continue
+    }
+    try {
+      await applySymlink(guguHome, link)
+    } catch (error) {
+      createLogger('skill-mount').error({ skill: link.skill, path: link.path, err: error }, `skipped skill '${link.skill}'`)
+      // @@@skill-reason-shown - the error goes to the person as is (owner 12-02 msg:d7980b6d, msg:54458bdc), so
+      // user-copy-leak-check's baseline carries this one raw-error field on purpose.
+      unmountedSkills.push({ skill: link.skill, path: link.path, reason: error instanceof Error ? error.message : String(error) })
+    }
   }
   for (const artifact of input.materialization.artifacts ?? []) {
     if (!isAbsolute(artifact.path)) {
@@ -312,10 +370,18 @@ export async function applySessionMaterialization(input: {
     const file = within(root, artifact.path, artifact.target === 'workspace'
       ? 'Session workspace artifact'
       : 'Session artifact')
-    await atomicWrite(file, artifact.content, artifact.mode)
+    const terminal = artifact.terminalOwned ? input.terminal : undefined
+    if (terminal) within(resolve(guguHome, 'runtime-sessions'), file, 'Terminal artifact')
+    if (terminal?.start !== 'reattach') await atomicWrite(file, artifact.content, artifact.mode)
+    if (terminal) await terminal.record(file)
   }
   await retireArtifacts(cwd, guguHome, input.materialization.retiredArtifacts ?? [])
   for (const merge of input.materialization.configMerges ?? []) {
     await applyJsonMerge(cwd, merge)
   }
+  // Last: a view links only what the session did not write itself.
+  for (const overlay of input.materialization.directorySymlinkOverlays ?? []) {
+    await applyDirectorySymlinkOverlay(guguHome, overlay)
+  }
+  return { unmountedSkills }
 }

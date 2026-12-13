@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
-import { Spinner } from '@renderer/lib/ui/spinner';
+import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
 import { cn } from '@renderer/utils/utils';
 
 /**
@@ -11,9 +11,9 @@ import { cn } from '@renderer/utils/utils';
  * 滚到窗底后滚轮照常传给页面(❌ overscroll-contain):一页全是小窗,光标停在哪个窗上都得能接着翻页。
  *
  * 样子与咕咕其它清单统一(设计同事 2026-09-25「不统一,参考 design.md」):
- * - 一组行 = 一块**密度面板**(bg-foreground/[0.02],暗色 /[0.03]),❌ 外框、❌ 逐行发丝线(docs/ui-visual-spec.md §6.6)
+ * - 一组行 = 一块**密度面板**(bg-foreground/[0.02],暗色 /[0.03]),❌ 外框、❌ 逐行发丝线(docs/design/ui-visual-spec.md §6.6)
  * - 圆角是印在页上的那一档 rounded-sm(= --radius-document 6px),❌ 12px —— 那是浮起来的卡片(§5.1)
- * - 滚动条用全应用同一条安静的悬浮细条(皮肤的 scrollbar-width: thin),❌ 这里单独改成常驻 ——
+ * - 滚动条用全应用同一条安静的细条(styles/tokens.css 的 Themed scrollbar),❌ 这里单独改成常驻 ——
  *   design.md 的 Scrollbar:「A quiet overlay scrollbar for panes that keep their own scroll」
  */
 export function SessionHistorySectionBox({
@@ -49,7 +49,8 @@ export function SessionHistorySectionBox({
   }, [capped, hasMore, isLoadingMore, onReachEnd]);
 
   return (
-    <div className="overflow-hidden rounded-sm bg-foreground/[0.02] dark:bg-foreground/[0.03]">
+    // 不限高时不裁边:行外左侧那一格勾选框(第 2 稿 .gut)伸在面板外 44px;圆角由首尾两行自己带。
+    <div className={cn('rounded-sm bg-foreground/[0.02] dark:bg-foreground/[0.03]', capped && 'overflow-hidden')}>
       <div
         ref={boxRef}
         data-testid="session-history-section-box"
@@ -62,7 +63,7 @@ export function SessionHistorySectionBox({
             className="flex h-10 items-center justify-center"
             data-testid="session-history-section-loading"
           >
-            <Spinner size="sm" />
+            <LoadingIndicator size="inline" />
           </div>
         ) : null}
       </div>

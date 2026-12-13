@@ -22,7 +22,7 @@
 
 import type { JSX } from 'solid-js';
 import { Show } from 'solid-js';
-import { IconError, IconShieldAlert } from './icons';
+import { IconError } from './icons';
 import {
   chevron,
   chevronExpanded,
@@ -30,14 +30,14 @@ import {
   collapseHeaderLabel,
   collapsibleRow,
   collapseStatusError,
-  collapseStatusPermission,
 } from './collapse-header.css';
-import { ShimmerText } from './ShimmerText';
+import { runningText } from '@session-chat/styles/effects.css';
 import { useChatTranslator } from '@session-chat/localization';
 
-export type CollapseHeaderProps = {
+type CollapseHeaderProps = {
   /** The item id wired to data-collapse-id for ChatRoot delegation. */
   id: string;
+  anchorId?: string;
   /**
    * Whether expanding this row would show anything the collapsed row does not.
    *
@@ -51,15 +51,13 @@ export type CollapseHeaderProps = {
   /** Whether the section is currently expanded. */
   expanded: boolean;
   /**
-   * When true, applies `text-shimmer` to the label (streaming / running state).
+   * When true, the label takes the still running ink (`runningText`, streaming / running state).
    */
   active?: boolean;
   /** When true, renders the error icon pinned to the far right. */
   error?: boolean;
   /** Native tooltip shown when hovering the error icon. */
   errorTitle?: string;
-  /** When true, renders the awaiting-permission icon pinned to the far right. */
-  awaitingPermission?: boolean;
   /** Explicit pixel height for the header row. */
   height: number;
   /** Wrapped summaries use off-screen line breaks and an explicitly measured height. */
@@ -99,38 +97,29 @@ export function CollapseHeader(props: CollapseHeaderProps) {
       // track every toggle — a spread evaluated once would freeze it at whatever
       // the row mounted as. (The same shape tool.tsx uses, for the same reason.)
       role={props.collapsible ? 'button' : undefined}
+      tabIndex={props.collapsible ? 0 : undefined}
+      onKeyDown={event => {
+        if (props.collapsible && event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
+          event.preventDefault();
+          event.currentTarget.click();
+        }
+      }}
       aria-expanded={props.collapsible ? (props.expanded ? 'true' : 'false') : undefined}
       data-collapse-id={props.collapsible ? props.id : undefined}
+      data-collapse-anchor={props.anchorId}
     >
-      <ShimmerText multiline={props.wrap} class={collapseHeaderLabel} active={!!props.active} style={props.wrap ? { 'white-space': 'pre-wrap', overflow: 'visible', 'overflow-wrap': 'normal', 'font-size': `${props.labelSize ?? 12}px`, 'line-height': `${props.labelLineHeight ?? 18}px`, flex: '1 1 auto' } : undefined}>
+      <span class={collapseHeaderLabel} classList={{ [runningText]: !!props.active }} style={props.wrap ? { 'white-space': 'pre-wrap', overflow: 'visible', 'overflow-wrap': 'normal', 'font-size': `${props.labelSize ?? 12}px`, 'line-height': `${props.labelLineHeight ?? 18}px`, flex: '1 1 auto' } : undefined}>
         {props.children}
-      </ShimmerText>
+      </span>
       {props.trailing}
       <Show when={props.collapsible}>
         <span class={chevron} classList={{ [chevronExpanded]: props.expanded }} aria-hidden="true">
           ›
         </span>
       </Show>
-      <Show
-        when={props.awaitingPermission}
-        fallback={
-          <Show when={props.error}>
-            <span
-              class={collapseStatusError}
-              title={props.errorTitle ?? translate('transcript.failed')}
-              aria-label={translate('transcript.error')}
-            >
-              <IconError />
-            </span>
-          </Show>
-        }
-      >
-        <span
-          class={collapseStatusPermission}
-          title={translate('transcript.awaitingPermission')}
-          aria-label={translate('transcript.awaitingPermission')}
-        >
-          <IconShieldAlert />
+      <Show when={props.error}>
+        <span class={collapseStatusError} title={props.errorTitle ?? translate('transcript.failed')} aria-label={translate('transcript.error')}>
+          <IconError />
         </span>
       </Show>
     </div>

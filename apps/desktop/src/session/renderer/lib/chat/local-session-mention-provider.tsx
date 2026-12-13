@@ -1,10 +1,8 @@
 import type { ContextMentionProvider, MentionItem } from '@gugu/session-ui/react/components';
 import { AT_BARE_PATTERN } from '@gugu/session-shared/markdown';
-import type { LocalAgentCreationTool } from '@/lib/agentCreationTools';
+import type { LocalAgentCreationTool } from '../../../../lib/agents/agentCreationTools';
 import { filterMentionCandidates } from '@/lib/mentionMatch';
-import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
-import { formatSessionTitleForDisplay } from '@renderer/features/sessions/session-title-utils';
-import { getProjectManagerStore } from '@renderer/features/projects/stores/project-selectors';
+import { activityMs, compareByRecentActivity } from '@gugu/core/shared/ui/chatModels';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { shellPort } from '@renderer/lib/shell-port';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
@@ -13,64 +11,33 @@ import {
   registerLocalSessionMentions,
   type LocalSessionMention,
 } from './chat-mention-provider';
-import { resolveSessionDisplayName } from '@shared/core/sessions/session-display-name';
 import { log } from '@renderer/utils/logger';
 
-type MentionCandidate = LocalSessionMention & { number: string; sessionId?: string; session_archived_at?: string | null };
+type MentionCandidate = LocalSessionMention & { number: string; sessionId?: string };
 
 type MentionTool = Pick<LocalAgentCreationTool, 'icon'>;
 
-export type LocalSessionMentionOptions = {
+type LocalSessionMentionOptions = {
   excludeSessionId?: string;
-  creationToolsByEngine?: ReadonlyMap<string, MentionTool>;
+  creationToolsByEngine?: ReadonlyMap<string, MentionTool> | null;
 };
-
-/**
- * Find a peer conversation like the sidebar does: a mounted one by its store; one on another machine that is not
- * mounted by its row in the session directory (listing never mounts).
- */
-function findSessionForMention(
-  sessionId: string
-): { agentDisplayName?: string | null; providerId: string; title: string } | undefined {
-  for (const project of getProjectManagerStore().projects.values()) {
-    const sessions = project.mountedProject?.sessionManager?.sessions;
-    if (!sessions) continue;
-    for (const page of sessions.values()) {
-      const session = sessionRegistry.get(page.data.id)?.sessions.get(sessionId);
-      if (session) return session.data;
-    }
-  }
-  const listed = remoteHostsStore.findListedSession(sessionId);
-  return listed ? { providerId: listed.harness, title: listed.title } : undefined;
-}
 
 function candidatesFromRows(
   rows: readonly SessionShellPeer[],
   options: LocalSessionMentionOptions,
 ): MentionCandidate[] {
   return rows.flatMap((peer) => {
-    if (peer.sessionId === options.excludeSessionId) return [];
     const users = peer.identity.users;
-    const session = findSessionForMention(peer.sessionId);
-    const name = resolveSessionDisplayName({
-      identityName: users.display_name,
-      explicitName: session?.agentDisplayName,
-      providerId: session?.providerId,
-      title: session?.title,
-    });
-    if (!name) return [];
-
+    // An archived task is no one to mention: its candidate never enters the list (the group roster drops it at the source).
+    if (peer.sessionId === options.excludeSessionId || users.session_archived_at != null) return [];
     const engine = peer.engine;
     const iconUrl = engine ? options.creationToolsByEngine?.get(engine)?.icon?.trim() || '' : '';
     return [{
       id: users.id,
       sessionId: peer.sessionId,
-      name,
-      ...(users.session_archived_at != null ? { session_archived_at: users.session_archived_at } : {}),
+      // The task's one name, as its host projects it (the same name its sidebar row shows).
+      name: peer.title,
       number: users.gugu_number == null ? '' : String(users.gugu_number),
-      title: session
-        ? formatSessionTitleForDisplay(session.providerId, session.title).trim() || undefined
-        : undefined,
       engine: engine || undefined,
       iconUrl: iconUrl || undefined,
     }];
@@ -81,13 +48,11 @@ function mentionItemsFromLocalSessionCandidates(
   candidates: readonly MentionCandidate[],
   query: string,
 ): MentionItem[] {
-  // 与群聊 @ 同一套匹配:拼音全拼/首字母/混拼、咕咕号全等或前缀,标题当备注比。
+  // 与群聊 @ 同一套匹配:拼音全拼/首字母/混拼、咕咕号全等或前缀。
   const searchable = candidates.map((candidate) => ({
     candidate,
     name: candidate.name,
     type: 'agent' as const,
-    session_archived_at: candidate.session_archived_at,
-    alias: candidate.title,
     guguNumber: candidate.number ? Number(candidate.number) : null,
   }));
   return filterMentionCandidates(searchable, query)
@@ -100,7 +65,6 @@ function mentionItemsFromLocalSessionCandidates(
       kind: 'custom' as const,
       role: 'agent' as const,
       engine: candidate.engine,
-      description: candidate.title,
     }));
 }
 
@@ -116,10 +80,8 @@ export function localSessionMentionHiddenContext(
     .map((match) => match[1]);
   const bareTokens = [...text.matchAll(new RegExp(AT_BARE_PATTERN, 'g'))]
     .map((match) => match[1])
-    .filter((token): token is string => token?.startsWith('user:') === true);
-  const tokens = [...bracketTokens, ...bareTokens].filter(
-    (token): token is string => typeof token === 'string'
-  );
+    .filter((token) => token.startsWith('user:'));
+  const tokens = [...bracketTokens, ...bareTokens];
   const seen = new Set<string>();
   const facts = tokens.flatMap((token) => {
     // 去重按**归一之后**的地址算:同一条会话可能在一段话里既以新写法出现、又以旧的
@@ -145,7 +107,10 @@ async function loadLocalSessionMentionCandidates(
 ): Promise<{ candidates: MentionCandidate[]; notRead: readonly { id: string; label: string }[] }> {
   const local = await shellPort().sessionPeers(sessionId);
   const remote = remoteHostsStore.directoryPeers();
-  const candidates = candidatesFromRows([...local, ...remote.peers], options);
+  // This machine's and the others' in one agent order (compareByRecentActivity: last interaction, then session id); a
+  // search keeps it among equal matches (filterMentionCandidates) — the @ order with no chat to read signals from.
+  const stamp = (peer: SessionShellPeer) => ({ id: peer.sessionId, activityMs: activityMs(peer.last_active_at, null) });
+  const candidates = candidatesFromRows([...local, ...remote.peers].sort((a, b) => compareByRecentActivity(stamp(a), stamp(b))), options);
   if (options.mentionUri) {
     registerLocalSessionMentions(options.mentionUri, candidates);
   }

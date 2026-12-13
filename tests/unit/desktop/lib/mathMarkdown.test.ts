@@ -84,7 +84,7 @@ describe('normalizeLatexMathDelimiters', () => {
   // 内容形态(list 行与 code fence 混排)固化。尺寸与阈值是实测标定的:此内容(24 行 list marker)未修复
   // tokenizer 在 M 系 Mac 上要 ~30s(每加一个 block ×~24,事故原文 30 行 list = 天级,整个 renderer 冻死),
   // 修复后 <5ms。阈值 2s(本线程 CPU)给绿侧 ~400 倍余量;回归时同步代码不受 vitest timeout 抢占,靠本断言在有界时间内红。
-  it('tokenizes list-heavy documents with interleaved fences without exponential blowup', { timeout: 120_000 }, () => {
+  it('tokenizes list-heavy documents with interleaved fences without exponential blowup', () => {
     const block = [
       '- 调用时间:紧接上一步',
       '- 工具名:`mcp__example__call`',
@@ -107,6 +107,33 @@ describe('normalizeLatexMathDelimiters', () => {
     expect(segments.filter((segment) => segment.kind === 'code').length).toBe(18)
     expect(segments.map((segment) => segment.raw).join('')).toBe(markdown)
     expect(cpuMs).toBeLessThan(2_000)
+  })
+  // 一个 fence 回溯它上面的每一行 = 行数 × fence 数:这份文档未修复 ~16s(ThinkPad),修复后 ~20ms。
+  it('does not walk every line above each fence of a long document', () => {
+    const block = [
+      '## Section',
+      '',
+      'Some text with `code`.',
+      '',
+      '- one',
+      '- two',
+      '',
+      '```js',
+      'const value = 1',
+      '```',
+      '',
+    ].join('\n')
+    const markdown = block.repeat(6_000)
+    const { result: segments, cpuMs } = cpuMsOf(() => tokenizeMarkdownMath(markdown))
+    expect(segments.filter((segment) => segment.kind === 'code').length).toBe(12_000)
+    expect(segments.map((segment) => segment.raw).join('')).toBe(markdown)
+    expect(cpuMs).toBeLessThan(2_000)
+  })
+  it('keeps a fence in the list it is indented under, not past a line at the first column', () => {
+    const inList = '- item\n\n  ```\n  \\(fenced\\)\n  ```\n'
+    expect(tokenizeMarkdownMath(inList).filter((segment) => segment.kind === 'code').map((segment) => segment.raw)).toEqual(['```\n  \\(fenced\\)\n  ```\n'])
+    const pastIt = '- item\n\ntext\n\n     ```\n     \\(indented\\)\n'
+    expect(tokenizeMarkdownMath(pastIt).filter((segment) => segment.kind === 'code')).toEqual([])
   })
   it('does not backtrack through every prose backtick in nested containers', () => {
     const markdown = Array.from({ length: 48 }, (_, index) =>
@@ -174,6 +201,7 @@ describe('normalizeLatexMathDelimitersWithLines: each rewritten line says the so
 })
 
 // 单美元公式照 pandoc(tex_math_dollars)认:开头的 $ 后面不能是空白,结尾的 $ 前面不能是空白、后面不能紧跟数字。
+// 比 pandoc 多一条:结尾的 $ 后面也不能紧跟 shell 展开的开头(英文字母、_、(、{),否则命令里的 $(…) / $VAR 会变成公式。
 // 不然一句话里的两个价格之间的字被当成公式,渲染成斜体乱码(「…Backpack $29.99、Bike Light $9.99…」)。
 // 渲染(共用方言)与 message_send 校验用的分词(tokenizeMarkdownMath)必须一起改、认法一致。
 describe('single-dollar math follows pandoc: prices stay prose', () => {
@@ -191,6 +219,13 @@ describe('single-dollar math follows pandoc: prices stay prose', () => {
     'Cost $5 off\n\nx$y',
     '> quote $5 off\n>\n> x$y',
     '| item | price |\n| - | - |\n| a | $5 |\n| b | $10 |',
+    'for i in $(seq 1 40); do echo live-$i; done',
+    '$HOME/$USER',
+    '$PATH:$HOME/bin',
+    '$(date)-$(whoami)',
+    '${a}-${b}',
+    '$a$b',
+    '$FOO_$BAR',
   ]
   it.each(prose)('%s: no inline math anywhere', async (markdown) => {
     expect(await rendererBoundaryNodes(markdown)).toEqual([])
@@ -211,6 +246,8 @@ describe('single-dollar math follows pandoc: prices stay prose', () => {
     ['\\$5 escaped, then $x$', ['x']],
     ['> a $x\n>$y$', ['y']],
     ['- a $x\n  $y$', ['y']],
+    ['$x$是未知数', ['x']],
+    ['$f(x)$ and $(a+b)^2$', ['f(x)', '(a+b)^2']],
   ]
   it.each(math)('%s: still math', async (markdown, contents) => {
     expect(await rendererBoundaryNodes(markdown)).toEqual(contents.map(() => 'inlineMath'))
@@ -221,6 +258,7 @@ describe('single-dollar math follows pandoc: prices stay prose', () => {
     const cases: Array<[string, string, number]> = [
       ['area \\( x^2 \\) here', 'area $x^2$ here', 1],
       ['\\(x\\)5 times', '$$x$$5 times', 1],
+      ['the \\(n\\)th term', 'the $$n$$th term', 1],
       // A line break at an edge moves outside the dollars (with the next line's container prefix): no line added or
       // lost, and no `$$` at a line start opening a math block that swallows what follows.
       ['see \\(x\n\\) here', 'see $x$\n here', 1],

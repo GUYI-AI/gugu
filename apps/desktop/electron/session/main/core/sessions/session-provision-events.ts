@@ -8,7 +8,7 @@ type SessionProvisionProgress = {
   message: string;
 };
 
-export type SessionProvisionHooks = {
+type SessionProvisionHooks = {
   progress: (progress: SessionProvisionProgress) => void | Promise<void>;
 };
 

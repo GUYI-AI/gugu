@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { isBinaryForDiff } from '@renderer/lib/editor/fileKind';
-import { modelRegistry } from '@renderer/lib/monaco/monaco-model-registry';
-import { buildMonacoModelPath } from '@renderer/lib/monaco/monacoModelPath';
-import { getLanguageFromPath } from '@renderer/utils/languageUtils';
+import { modelRegistry } from '@renderer/lib/text-model/model-registry';
+import { buildModelUri } from '@renderer/lib/text-model/model-uri';
+import { fileLanguage } from '@gugu/session-shared/file-language';
 import { HEAD_REF, STAGED_REF, type GitRef } from '@shared/core/git/types';
 
 interface PrefetchEntry {
@@ -11,7 +11,7 @@ interface PrefetchEntry {
 }
 
 /**
- * Returns a stable callback that pre-warms Monaco models on hover so that when the user
+ * Returns a stable callback that pre-warms text models on hover so that when the user
  * clicks to open a diff the models are already loaded. Models are unregistered on unmount.
  * TTL eviction (60 s after last subscriber leaves) handles any remaining cleanup.
  *
@@ -40,9 +40,9 @@ export function usePrefetchDiffModels(
     (filePath: string) => {
       if (prefetchedRef.current.has(filePath)) return;
       if (isBinaryForDiff(filePath)) return;
-      const language = getLanguageFromPath(filePath);
+      const language = fileLanguage(filePath) ?? 'text';
       const root = `workspace:${workspaceId}`;
-      const uri = buildMonacoModelPath(root, filePath);
+      const uri = buildModelUri(root, filePath);
       const entry: PrefetchEntry = { gitUris: [] };
 
       if (group === 'disk') {
@@ -66,8 +66,7 @@ export function usePrefetchDiffModels(
           modelRegistry.toGitUri(uri, STAGED_REF),
         ];
       } else {
-        const effectiveModifiedRef =
-          (group === 'git' || group === 'pr') && modifiedRef ? modifiedRef : HEAD_REF;
+        const effectiveModifiedRef = modifiedRef || HEAD_REF;
         void modelRegistry
           .registerModel(projectId, workspaceId, root, filePath, language, 'git', originalRef)
           .catch(() => {});

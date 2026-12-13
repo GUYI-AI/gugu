@@ -6,7 +6,7 @@ type Auth = { userId: string; accessToken: string };
 const abortable = <T>(work: Promise<T>, signal: AbortSignal): Promise<T> => new Promise((resolve, reject) => {
   const abort = () => { signal.removeEventListener('abort', abort); reject(signal.reason); };
   signal.addEventListener('abort', abort, { once: true });
-  work.then(value => { signal.removeEventListener('abort', abort); resolve(value); }, error => { signal.removeEventListener('abort', abort); reject(error); });
+  work.then(value => { signal.removeEventListener('abort', abort); resolve(value); }, (error: unknown) => { signal.removeEventListener('abort', abort); reject(error); });
   if (signal.aborted) abort();
 });
 /** SDK channel(topic) deduplicates by name. A page's pipe must not share that mutable channel with another requester. */
@@ -33,7 +33,7 @@ export async function openProjectionDevicePipe(input: {
   signal.addEventListener('abort', release, { once: true });
   try {
     const opening = openCloudDeviceRpcPipe({ supabase: client, deviceId, asker, userId: async () => (await current()).userId, ...handlers });
-    void opening.then(pipe => { if (signal.aborted) pipe.close(); }, () => { /* The same rejection is awaited below. */ }).catch(error => {
+    void opening.then(pipe => { if (signal.aborted) pipe.close(); }, () => { /* The same rejection is awaited below. */ }).catch((error: unknown) => {
       try {
         if (input.report) input.report(error);
         else process.stderr.write(`Projection late pipe cleanup failed: ${String(error).slice(0, 1000)}\n`);

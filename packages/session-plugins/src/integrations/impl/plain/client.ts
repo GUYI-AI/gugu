@@ -1,15 +1,16 @@
 import { err, ok, type Result } from '@gugu/session-shared';
 import { parseCredentials } from '../../helpers/credentials';
+import { fetchGraphql } from '../../helpers/http';
 import type { IntegrationCredentials } from '../../host';
 import type { IntegrationError } from '../../types';
 import { toPlainIntegrationError } from './error';
-import { loadPlainSdk } from './sdk';
 import {
-  type PlainClient,
   type PlainCredentials,
   plainCredentialsSchema,
   type PlainVerifiedConnection,
 } from './types';
+
+const PLAIN_API_URL = 'https://core-api.uk.plain.com/graphql/v1';
 
 export function readPlainCredentials(
   credentials: IntegrationCredentials
@@ -17,9 +18,13 @@ export function readPlainCredentials(
   return parseCredentials(plainCredentialsSchema, credentials);
 }
 
-export async function createPlainClient(credentials: PlainCredentials): Promise<PlainClient> {
-  const { PlainClient: PlainSdkClient } = await loadPlainSdk();
-  return new PlainSdkClient({ apiKey: credentials.apiKey });
+/** One GraphQL request to Plain's API. A GraphQL `errors` answer throws with Plain's messages joined. */
+export function plainRequest<T>(
+  credentials: PlainCredentials,
+  query: string,
+  variables?: Record<string, unknown>
+): Promise<T> {
+  return fetchGraphql<T>(PLAIN_API_URL, { Authorization: `Bearer ${credentials.apiKey}` }, query, variables);
 }
 
 export async function verifyPlainCredentials(
@@ -28,13 +33,14 @@ export async function verifyPlainCredentials(
   const credentials = readPlainCredentials(rawCredentials);
   if (!credentials.success) return err(credentials.error);
 
-  const client = await createPlainClient(credentials.data);
   try {
-    await client.query.threads({ first: 1 });
+    await plainRequest(credentials.data, 'query Threads($first: Int) { threads(first: $first) { edges { node { id } } } }', {
+      first: 1,
+    });
     return ok({
       credentials: credentials.data,
     });
   } catch (error) {
-    return err(await toPlainIntegrationError(error, 'Failed to validate Plain API key.'));
+    return err(toPlainIntegrationError(error, 'Failed to validate Plain API key.'));
   }
 }

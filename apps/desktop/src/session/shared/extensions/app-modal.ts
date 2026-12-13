@@ -29,7 +29,7 @@ export type AppModalHostAction = { id: string } & (
 );
 
 interface AppModalOutcome { result: unknown; error?: string }
-export interface AppModalSession<T> {
+interface AppModalSession<T> {
   id: string;
   opener: number;
   child: number | null;

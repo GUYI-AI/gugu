@@ -8,7 +8,9 @@
 import type { McpServer } from '@agentclientprotocol/sdk';
 import type { GuguPermissionMode } from '@gugu/session-core/acp';
 import type { SessionPlatformModel } from '@main/core/sessions/platform-model-selection';
-import type { SessionExtensionDelivery } from '@shared/core/sessions/sessions';
+import type { BirthGroup } from '@shared/core/sessions/create-session';
+import type { SessionAppDelivery } from '@shared/core/sessions/sessions';
+import type { SessionpageChatContext } from '@shared/prompt-injection';
 
 /** The slice of the ACP start input the injector needs to decide what (if anything) to inject. */
 export interface EmdashSessionStartInfo {
@@ -48,6 +50,8 @@ export interface EmdashSessionStartInfo {
    * 字段名写错不会报错,❌ 只改一端。
    */
   reasoningEffort?: string | null;
+  /** Trusted own-account preference; always false for credits or an undecided route. */
+  fastMode?: boolean;
   /**
    * 这条会话**已解析**的咕咕权限档（四档，从严到松 plan < read-only < edit < full-access）。
    *
@@ -66,10 +70,12 @@ export interface EmdashSessionStartInfo {
   startupOrigin?: 'chat-page' | 'session-page';
   initialMessageId?: string;
   initialMessageText?: string;
-  /** gugu-dev#181: the chat whose composer dispatched this task — its first turn lands there as a task card. */
+  /** gugu-dev#181: the chat whose composer dispatched this task — its first turn lands there as an Agent card. */
   taskChatId?: string;
   /** Provider session recorded on the conversation row; `null` = never started (first spawn / restart). */
   providerSessionId?: string | null;
+  /** The provider session this start forks from, when it opens a fork of another conversation. */
+  forkFromProviderSessionId?: string;
   /**
    * 用户在 `/mcp` 里为这条会话**关掉**的那几台 MCP server(spec `mcp-session-toggle`)。
    *
@@ -87,7 +93,7 @@ export type EmdashSessionCapabilityInjection = {
    * #6387 What installed extensions put into this session (programs and skills, each with its
    * extension). Recorded on the conversation once the start succeeds, for the `/mcp` panel.
    */
-  extensionDelivery?: SessionExtensionDelivery;
+  extensionDelivery?: SessionAppDelivery;
   /** Trusted provider-process environment emitted by the selected adapter. */
   spawnEnv?: Record<string, string>;
   /** Trusted provider-process arguments emitted by the selected adapter. */
@@ -96,14 +102,21 @@ export type EmdashSessionCapabilityInjection = {
   sessionMeta?: Record<string, unknown>;
   /** 会话级系统提示词及其载体。见 {@link SessionPromptDelivery}。 */
   sessionPrompt?: SessionPromptDelivery;
-  /** Optional replacement for the renderer's bare startup queue after trusted envelope construction. */
-  initialQueue?: Array<{ text: string; hiddenContext?: string }>;
+  /** The first turn's gugu message has landed: how its pending row is written for the agent (renderFirstTurn). */
+  firstTurn?: import('@gugu/core/local/agent/firstTurnRender').FirstTurnRender;
   /** The provider adapter already included the selected platform model in its process config. */
   platformConfigured?: boolean;
   /** The platform model the adapter's process config pins (canonical id); present iff `platformConfigured`. */
   platformModel?: string;
   /** Non-secret platform access generation paired with this adapter instance. */
   platformAccessSessionId?: string;
+  /**
+   * Present when this start's Gugu tools only arrive once the engine has connected: resolves when `tools/list` has been
+   * answered, or the budget that starts with this call ran out. The first prompt waits for it.
+   */
+  awaitToolsListed?: () => Promise<void>;
+  /** Rows this start's capabilities leave in the transcript (a skill that could not be mounted), drawn once it starts. */
+  notices?: readonly import('./runtime-process/host').AcpAnnounceSessionInput['notice'][];
 };
 
 /**
@@ -125,8 +138,50 @@ export type SessionPromptDelivery = {
   carrier: 'system' | 'session-context';
 };
 
+/** The bound gugu identity of a session, as the capability injector consumes it. null = a runtime fork (private). */
+export interface EmdashSessionIdentity {
+  guguAgentUserId: string;
+  chatId: string;
+  agentIdentityFacts?: { specialFocus: string | null };
+  chatContext?: SessionpageChatContext;
+  /** A creation in a chat: the chat's answer (ProvisionedSessionpageAgent `admission`). */
+  admission?: Promise<void>;
+}
+
+interface EmdashIdentityRequest {
+  sessionId: string;
+  sourceSessionId?: string;
+  providerId: string;
+  projectId: string;
+  cwd: string;
+  displayName?: string;
+  lifecycle: 'fresh' | 'fork' | 'resume';
+  /** The leg the identity serves; absent = the ACP start this hook was made for. A creation also binds a PTY session. */
+  surface?: 'acp' | 'tui';
+  /** A creation in a chat, before its row exists: the identity is minted and admitted there; its answer is `admission`. */
+  birthGroup?: BirthGroup;
+}
+
+/** The single ACP identity step: bind (or reuse) the session's gugu identity. Throws when it cannot. */
+type EmdashIdentityProvisioner = (request: EmdashIdentityRequest) => Promise<EmdashSessionIdentity | null>;
+
+let provisioner: EmdashIdentityProvisioner | null = null;
+
+export function setEmdashIdentityProvisioner(fn: EmdashIdentityProvisioner | null): void {
+  provisioner = fn;
+}
+
+export function getEmdashIdentityProvisioner(): EmdashIdentityProvisioner {
+  if (!provisioner) throw new Error('ACP identity provisioner is not installed');
+  return provisioner;
+}
+
+export type ApplyAcpMaterialization = (apply: () => Promise<void>) => Promise<void>;
+
 export type EmdashMcpInjector = (
-  info: EmdashSessionStartInfo
+  info: EmdashSessionStartInfo,
+  identity: EmdashSessionIdentity | null,
+  applyMaterialization?: ApplyAcpMaterialization,
 ) => Promise<EmdashSessionCapabilityInjection>;
 
 let injector: EmdashMcpInjector | null = null;

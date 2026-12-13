@@ -1,3 +1,5 @@
+import { registerComposerModelCommand } from '@renderer/lib/commands/composer-model-command';
+import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ComposerModelMenu,
@@ -6,19 +8,24 @@ import {
   type ComposerModelItem,
 } from '@gugu/session-ui/react/components';
 import { platformModelIdFromOption } from '@/session/shared/platform-model-id';
-import { platformEffortFacts, resolveCreateEfforts } from '@shared/core/agents/create-efforts';
+import { useReplica } from '@/lib/replica';
+import { machineRegistry } from '@renderer/lib/machine-routing';
+import { customModels } from '../session-config/custom-models';
+import { pickedEffort, rememberPickedEffort } from '../session-config/last-live-effort';
 import { requestSessionReload } from '@renderer/features/sessions/request-session-reload';
 import { SessionReloadConfirm } from '@renderer/features/sessions/session-reload-confirm';
 import { useShowModal } from '@renderer/lib/modal/modal-provider';
 import { useAgents } from '@renderer/lib/stores/use-agents';
 import { findSessionHostBridge } from '@renderer/lib/electron-api';
-import { useHarnessModelCatalog } from '@renderer/lib/stores/use-harness-model-catalog';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { localizeEffortOptions } from '../session-config/effort-options';
+import { localizeEffortOptions, resolveComposerTargetEfforts } from '../session-config/effort-options';
 import { sessionStartupFailures } from '../stores/session-startup-failures';
-import { useTerminalModelMenuRequest } from './terminal-model-menu-request';
+import { requestTerminalModelMenu, useTerminalModelMenuRequest } from './terminal-model-menu-request';
+import { codexStartupKind, isCodexProviderStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
+import { sessionStartupFailureCopy } from '../session-input-failure-copy';
 import { usePlatformModelCatalog } from '../session-config/platform-model-catalog';
-import { composerModelFooter, useComposerModelOptions } from '../session-config/use-composer-model-options';
+import { useComposerModelFooter, useComposerModelOptions } from '../session-config/use-composer-model-options';
+import { useCodexPreparationNotice } from '@renderer/lib/stores/use-codex-preparation-notice';
 import { useHarnessModelOptions } from '../session-config/use-harness-model-options';
 import {
   planTerminalEffortSwitch,
@@ -77,10 +84,10 @@ export function TerminalModelMenu({
       if ((value as { sessionId?: unknown } | null)?.sessionId === sessionId) refreshPlatformCatalogRef.current();
     });
   }, [sessionId]);
-  const harnessOptions = useHarnessModelOptions(providerId, 'tui');
-  const harnessCatalog = useHarnessModelCatalog(providerId, 'tui');
-  const { data: agents } = useAgents();
-  const capabilities = agents?.find((agent) => agent.id === providerId)?.capabilities ?? null;
+  const harnessCatalog = useHarnessModelOptions(providerId, 'tui', sessionId);
+  const modelPreparationNotice = useCodexPreparationNotice(harnessCatalog.preparation);
+  const agents = useAgents();
+  const capabilities = agents.state === 'value' ? agents.value.find((agent) => agent.id === providerId)?.capabilities ?? null : null;
 
   /**
    * 重开成功后到记录被读回之前,先按用户刚选的那条高亮。平台那一路由下面的 `retry()` 读回;
@@ -94,38 +101,46 @@ export function TerminalModelMenu({
     sessionSelection: platformCatalog.sessionSelection,
     platformModelIds: platformCatalog.models.map((model) => model.id),
     recordedModel,
+    customModel: sessionRegistry.get(sessionId)?.sessions.get(sessionId)?.data.customModel,
   });
   const selectedOptionId = applied.optionId ?? recordedSelected;
   // 正在用的那个平台模型要会员了、或被他在设置里关掉了,也照列 —— 触发器写的就是它(见 `composerModelOptions`)。
+  const modelFooter = useComposerModelFooter(platformCatalog.models, machineRegistry.machineOf(sessionId) ?? null);
   const options = useComposerModelOptions(
-    harnessOptions,
+    harnessCatalog.options,
     platformCatalog.models,
     providerId,
-    selectedOptionId ? platformModelIdFromOption(selectedOptionId) : null
+    machineRegistry.machineOf(sessionId) ?? null,
+    selectedOptionId ? platformModelIdFromOption(selectedOptionId) : null,
+    selectedOptionId
   );
   const currentEffort =
     applied.effort !== undefined ? applied.effort : recordedEffort?.trim() || null;
 
+  const customReading = useReplica(customModels, [machineRegistry.machineOf(sessionId) ?? null]);
+  const customConnections = customReading.state === 'value' ? customReading.value : undefined;
   const effortsFor = useCallback(
     (optionId: string | undefined) => {
       const platformId = optionId ? platformModelIdFromOption(optionId) : null;
-      return resolveCreateEfforts({
+      return resolveComposerTargetEfforts({
         state: harnessCatalog.state,
         effortCapability: capabilities?.effort,
         staticModelsCapability:
           capabilities?.models.kind === 'selectable' ? capabilities.models : undefined,
         model: platformId === null ? (optionId ?? null) : null,
-        platformModel: platformEffortFacts(platformId, platformCatalog.models),
+        platformModel: platformId,
+        platformModels: platformCatalog.models,
+        customModels: customConnections,
         leg: 'tui',
       });
     },
-    [capabilities, harnessCatalog.state, platformCatalog.models]
+    [capabilities, harnessCatalog.state, platformCatalog.models, customConnections]
   );
   const efforts = useMemo(() => effortsFor(selectedOptionId), [effortsFor, selectedOptionId]);
   // 档名走词表 —— 插件那份是硬编码中文,原样摆出来英文壳里就漏中文(见 effort-options.ts)。
   const effortOptions = useMemo(
-    () => localizeEffortOptions(efforts?.options ?? null, translate),
-    [efforts, translate]
+    () => localizeEffortOptions(efforts?.options ?? null, translate, providerId),
+    [efforts, translate, providerId]
   );
 
   const modelItems = useMemo<ComposerModelItem[]>(
@@ -140,7 +155,7 @@ export function TerminalModelMenu({
   const panel = resolveComposerModelPanel({
     modelCount: modelItems.length,
     effortCount: effortItems.length,
-    unlock: false,
+    notice: !!modelPreparationNotice,
   });
 
   const [pending, setPending] = useState<PendingSwitch | null>(null);
@@ -161,15 +176,25 @@ export function TerminalModelMenu({
           ...(target.effort !== undefined ? { effort: target.effort } : {}),
         });
         if (!result.ok) {
+          const startupReason = result.startupReason ?? codexStartupKind(result.error);
+          const providerFailure = isCodexProviderStartupKind(startupReason);
+          if (providerFailure) setPending(null);
           // 原话直接给用户 —— 宿主已经把记录退回原设置,这句话说的是「为什么没换成」。
           showConfirm({
             title: translate('chat.modelSwitchFailedTitle', { target: target.label }),
-            description: result.error ?? '',
-            confirmLabel: translate('common.close'),
-            onSuccess: () => undefined,
+            description: startupReason ? sessionStartupFailureCopy({ startupReason }, translate) : result.error ?? '',
+            confirmLabel: translate(providerFailure ? 'sessionError.codexChooseModel' : 'common.close'),
+            onSuccess: () => {
+              if (providerFailure) {
+                setPending(null);
+                requestTerminalModelMenu(sessionId);
+              }
+            },
           });
           return false;
         }
+        // gugu-dev#1579 A level switched to on its own was picked by hand: it follows later model switches.
+        if (!target.model && target.effort !== undefined) rememberPickedEffort(sessionId, target.effort);
         setApplied((current) => ({
           optionId: target.model?.optionId ?? current.optionId,
           effort: target.effort !== undefined ? target.effort : current.effort,
@@ -195,22 +220,27 @@ export function TerminalModelMenu({
   );
 
   const handleModelChange = useCallback(
-    (optionId: string) => {
+    (optionId: string, effortId?: string, effortPicked?: boolean) => {
+      const targetEfforts = effortsFor(optionId)?.options;
+      if (effortId !== undefined && !targetEfforts?.[effortId]) return;
+      // gugu-dev#1579 A level picked on the model being switched to is the person's: it follows later switches.
+      if (effortPicked && effortId) rememberPickedEffort(sessionId, effortId);
       const plan = planTerminalModelSwitch({
         optionId,
         selectedOptionId,
-        options,
+        options: options ?? null,
         recordedEffort: currentEffort,
-        targetEffortIds: Object.keys(effortsFor(optionId)?.options ?? {}),
+        targetEffortIds: Object.keys(targetEfforts ?? {}),
       });
       if (plan.kind === 'none' || !plan.model) return;
+      const effort = effortId ?? plan.effort;
       propose({
         model: { ...plan.model, optionId },
-        ...(plan.effort !== undefined ? { effort: plan.effort } : {}),
+        ...(effort !== undefined ? { effort } : {}),
         label: plan.label,
       });
     },
-    [currentEffort, effortsFor, options, selectedOptionId, propose]
+    [currentEffort, effortsFor, options, selectedOptionId, propose, sessionId]
   );
 
   const handleEffortChange = useCallback(
@@ -243,15 +273,21 @@ export function TerminalModelMenu({
         panel={panel}
         disabled={reloading}
         modelItems={modelItems}
+        onOpen={harnessCatalog.refresh}
+        menuNotice={modelPreparationNotice}
         selectedModel={selectedOptionId}
+        modelUnknown={options === undefined || !platformCatalog.known}
         onModelChange={handleModelChange}
+        effortOptionsForModel={id => localizeEffortOptions(effortsFor(id)?.options ?? null, translate, providerId)}
+        registerOpenCommand={registerComposerModelCommand}
         openRequest={menuRequests - menuRequestsAtMount.current}
         // 底部「管理模型 / 升级解锁更多模型」(#7056),三个模型菜单同一份。
-        {...composerModelFooter(platformCatalog.models)}
+        {...modelFooter}
         effortItems={effortItems}
         selectedEffort={currentEffort && effortOptions?.[currentEffort] ? currentEffort : undefined}
         onEffortChange={handleEffortChange}
         defaultEffort={efforts?.defaultId ?? undefined}
+        pickedEffort={pickedEffort(sessionId)}
       />
       <SessionReloadConfirm
         open={pending !== null}

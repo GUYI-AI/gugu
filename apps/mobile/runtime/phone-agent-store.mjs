@@ -1,6 +1,8 @@
 import { randomUUID, createHash } from 'node:crypto'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { upgradeStoredTurnFiles } from '../../../packages/core/src/shared/ui/fileLinkLines.ts'
+import { admitPhonePersonalInput } from './phone-conversation-publications.mjs'
 
 export function uuid(value, label = 'id') {
   if (typeof value !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) throw new Error(`${label} must be a UUID`)
@@ -13,6 +15,24 @@ export function stableId(...parts) {
 }
 
 /** One owner-scoped journal. Admission is durable before the cloud read receipt advances. */
+/**
+ * A journal written before files were linked in the words keeps the files a person sent beside their words: a job's
+ * `files`, and an input record's (`agent.fileInputs`). Read as one written today (`upgradeStoredTurnFiles`): the words
+ * gain the files' link lines and `files` goes, so the next save stores today's shape.
+ */
+function upgradeStoredFiles(state) {
+  for (const job of Object.values(state.jobs)) {
+    if (!('files' in job)) continue
+    job.prompt = upgradeStoredTurnFiles({ text: job.prompt ?? '', files: job.files }).text
+    delete job.files
+  }
+  for (const agent of Object.values(state.agents)) {
+    for (const [record, input] of Object.entries(agent.fileInputs ?? {})) {
+      if ('files' in input) agent.fileInputs[record] = upgradeStoredTurnFiles(input)
+    }
+  }
+}
+
 export async function openPhoneAgentStore(root, ownerId) {
   uuid(ownerId, 'ownerId')
   if (!root) throw new Error('GUGU_AGENT_HOME is not configured')
@@ -27,6 +47,7 @@ export async function openPhoneAgentStore(root, ownerId) {
   if (state.version !== 1 || state.ownerId !== ownerId) throw new Error('phone host journal owner or version mismatch')
   state.artifacts ??= {}
   state.fileOutbox ??= {}
+  state.conversationOutbox ??= {}
   let writing = Promise.resolve()
   const save = () => {
     const serialized = JSON.stringify(state)
@@ -43,20 +64,36 @@ export async function openPhoneAgentStore(root, ownerId) {
     if (job.status === 'running') {
       job.status = 'interrupted'
       job.finishedAt = new Date().toISOString()
-      job.error = '手机运行进程中断，这轮执行结果尚未确认；请检查结果后重新发起任务。'
+      job.error = '手机运行进程中断，执行结果尚未确认；请检查结果后重新发起任务。'
       const agent = state.agents[job.agentUserId]
-      if (agent) { agent.status = 'error'; agent.lastError = job.error }
+      if (agent) { agent.status = 'error'; agent.agentStatusSeen = 0; agent.lastError = job.error }
     }
   }
   for (const job of Object.values(state.jobs)) if (job.status === 'interrupted' && !job.finishedAt) job.finishedAt = new Date().toISOString()
+  upgradeStoredFiles(state)
   await save()
   return { directory, state, save, flush: () => writing }
 }
 
-export async function admitPhoneJob(store, input) {
+/** New inbox jobs belong to a recipient/source pair. Keep an already admitted legacy
+ * chat job at its original ID so upgrading cannot replay a completed or interrupted turn. */
+export function phoneInboxJobId(store, agentUserId, sourceMessageId) {
+  uuid(agentUserId, 'agentUserId')
+  uuid(sourceMessageId, 'sourceMessageId')
+  const legacy = store.state.jobs[sourceMessageId]
+  if (legacy?.agentUserId === agentUserId && legacy.route?.kind === 'chat' && legacy.route.sourceMessageId === sourceMessageId) return sourceMessageId
+  return stableId('phone-inbox', agentUserId, sourceMessageId)
+}
+
+export async function admitPhoneJob(store, input, personalContext) {
   uuid(input.id, 'job id')
   uuid(input.agentUserId, 'agentUserId')
-  const job = store.state.jobs[input.id] ?? { ...input, status: 'queued', createdAt: new Date().toISOString() }
+  let job = store.state.jobs[input.id]
+  if (job && job.agentUserId !== input.agentUserId) throw new Error('phone job id belongs to another agent')
+  if (!job) {
+    job = { ...input, status: 'queued', createdAt: new Date().toISOString() }
+    if (personalContext) admitPhonePersonalInput(store, job, personalContext)
+  }
   store.state.jobs[input.id] = job
   // A prior save may have failed after admission entered memory. A duplicate is acknowledged
   // only after this save succeeds, without replacing or requeueing the original job.

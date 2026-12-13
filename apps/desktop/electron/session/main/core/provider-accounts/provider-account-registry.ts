@@ -2,8 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import type { AppDb, DrizzleTx } from '@main/db/client';
 import { providerAccounts, type ProviderAccountRow } from '@main/db/schema';
-import type { ProviderAccountMeta } from '@shared/core/provider-accounts/provider-account-meta';
+import type { ProviderAccountMeta } from './provider-account-meta';
 import { log } from '@main/lib/logger';
+import { compareAndSwapProviderSecret, nextProviderAccountUpdate, readProviderSecretGeneration } from './provider-secret-cas';
 
 /** Meta payload without the schema version field, which the registry supplies. */
 export type ProviderAccountMetaInput = Omit<ProviderAccountMeta, 'version'>;
@@ -18,7 +19,7 @@ export type ProviderAccount = {
   updatedAt: number;
 };
 
-export type ProviderAccountUpsert = {
+type ProviderAccountUpsert = {
   providerId: string;
   accountId: string;
   /**
@@ -28,15 +29,18 @@ export type ProviderAccountUpsert = {
   secret?: string;
   /** Replaces the stored meta when provided; omitted meta keeps the existing value. */
   meta?: ProviderAccountMetaInput;
+  /** A new row is the provider's default when none is yet. `false` keeps a row out of that (a removal record is not a connection). */
+  electDefault?: boolean;
   /**
    * Secret key override for accounts whose secret already lives at a released
-   * key (e.g. GitHub's `github-account-token:<id>`). Ignored when the account
-   * already exists — an account's credentialRef never changes.
+   * key (e.g. GitHub's `github-account-token:<id>`) or in the password vault
+   * (`vault:<id>`). Ignored when the account already exists: moving an existing
+   * account's secret is `relocateSecret`.
    */
   credentialRef?: string;
 };
 
-export type ProviderAccountUpsertResult = {
+type ProviderAccountUpsertResult = {
   account: ProviderAccount;
   status: 'created' | 'updated';
 };
@@ -45,7 +49,16 @@ export type ProviderAccountSecretStore = {
   getSecret(key: string): Promise<string | null>;
   setSecret(key: string, value: string): Promise<void>;
   deleteSecret(key: string): Promise<void>;
+  /** Stores that can read a secret with its sealed bytes and replace exactly those
+   * bytes inside a database transaction (the app's encrypted store). */
+  atomicSecretSnapshot?(db: AppDb | DrizzleTx, key: string): { sealed: string; secret: string } | null;
+  atomicSecretCompareAndSwap?(db: AppDb, key: string, expectedSealed: string, replacement: string): Promise<(tx: DrizzleTx) => boolean>;
 };
+
+/** `vault:<credentialId>`: a secret kept in the person's password vault (a GitHub token, on a host that has one); any other ref is the app's own
+ * encrypted store. The ref says where its secret lives; the registry never asks which provider it belongs to. */
+export const vaultCredentialRef = (credentialId: string) => `vault:${credentialId}`;
+export const vaultCredentialOf = (ref: string) => (ref.startsWith('vault:') ? ref.slice('vault:'.length) : null);
 
 export function defaultCredentialRef(providerId: string, accountId: string): string {
   return `provider-credential:${providerId}:${accountId}`;
@@ -92,6 +105,21 @@ export class ProviderAccountRegistry {
     private readonly secretStore: ProviderAccountSecretStore
   ) {}
 
+  /** Metadata-only rename, merged with the latest row in one transaction. */
+  async renameAccount(providerId: string, accountId: string, displayName: string): Promise<ProviderAccount> {
+    const renamed = this.db.transaction((tx) => {
+      const current = tx.select().from(providerAccounts)
+        .where(and(eq(providerAccounts.providerId, providerId), eq(providerAccounts.accountId, accountId))).get();
+      if (!current) throw new Error('Account no longer exists');
+      const meta: ProviderAccountMeta = { ...current.meta, version: '1', displayName };
+      const updatedAt = nextProviderAccountUpdate(current.updatedAt, Date.now());
+      tx.update(providerAccounts).set({ meta, updatedAt }).where(eq(providerAccounts.id, current.id)).run();
+      return toProviderAccount({ ...current, meta, updatedAt });
+    });
+    this.changed();
+    return renamed;
+  }
+
   async upsertAccount(input: ProviderAccountUpsert): Promise<ProviderAccountUpsertResult> {
     const existing = await this.findRow(input.providerId, input.accountId);
     const credentialRef =
@@ -120,11 +148,12 @@ export class ProviderAccountRegistry {
         .get();
 
       if (current) {
+        const updatedAt = nextProviderAccountUpdate(current.updatedAt, now);
         tx.update(providerAccounts)
-          .set({ updatedAt: now, ...(meta !== undefined ? { meta } : {}) })
+          .set({ updatedAt, ...(meta !== undefined ? { meta } : {}) })
           .where(eq(providerAccounts.id, current.id))
           .run();
-        return { ...current, updatedAt: now, meta: meta !== undefined ? meta : current.meta };
+        return { ...current, updatedAt, meta: meta !== undefined ? meta : current.meta };
       }
 
       const hasDefault = tx
@@ -143,7 +172,7 @@ export class ProviderAccountRegistry {
         providerId: input.providerId,
         accountId: input.accountId,
         credentialRef,
-        isDefault: !hasDefault,
+        isDefault: input.electDefault === false ? false : !hasDefault,
         meta: meta ?? null,
         createdAt: now,
         updatedAt: now,
@@ -166,6 +195,45 @@ export class ProviderAccountRegistry {
       .where(eq(providerAccounts.providerId, providerId))
       .orderBy(asc(providerAccounts.createdAt), asc(sql`rowid`));
     return rows.map(toProviderAccount);
+  }
+
+  /** Commit native Codex reference, aliases and default together; a prepared file operation can replay this. */
+  async commitCodexNativeReference(input: {
+    operationId: string; root: string; identity: string;
+    expected: { accountId: string; updatedAt: number; isDefault: boolean }[];
+    aliases: string[]; retained: { id: string; name: string }[]; defaultId: string;
+  }): Promise<void> {
+    const providerId = 'harness:codex';
+    this.db.transaction(tx => {
+      const current = tx.select().from(providerAccounts).where(eq(providerAccounts.providerId, providerId)).all();
+      if (current.find(row => row.accountId === 'native')?.meta?.harnessConnection?.nativeOAuth?.operationId === input.operationId) return;
+      if (current.length !== input.expected.length || input.expected.some(expected => !current.some(row =>
+        row.accountId === expected.accountId && row.updatedAt === expected.updatedAt && row.isDefault === expected.isDefault))) {
+        throw new Error('Codex connections changed during credential migration; retry after the current operation');
+      }
+      const now = Date.now();
+      for (const item of input.retained) {
+        if (current.some(row => row.accountId === item.id)) continue;
+        tx.insert(providerAccounts).values({ id: randomUUID(), providerId, accountId: item.id,
+          credentialRef: defaultCredentialRef(providerId, item.id), isDefault: false, createdAt: now, updatedAt: now,
+          meta: { version: '1', displayName: item.name, harnessConnection: { kind: 'account' } } }).run();
+      }
+      for (const row of current) {
+        if (row.accountId !== 'native' && !input.aliases.includes(row.accountId)) continue;
+        const native = row.accountId === 'native';
+        const meta: ProviderAccountMeta = { ...row.meta, version: '1', harnessConnection: {
+          ...row.meta?.harnessConnection, kind: native ? 'native' : 'account',
+          ...(native ? { nativeOAuth: { root: input.root, identity: input.identity, operationId: input.operationId } }
+            : { migratedTo: 'native', removed: true }),
+        } };
+        tx.update(providerAccounts).set({ meta, updatedAt: nextProviderAccountUpdate(row.updatedAt, now) })
+          .where(eq(providerAccounts.id, row.id)).run();
+      }
+      tx.update(providerAccounts).set({ isDefault: false }).where(eq(providerAccounts.providerId, providerId)).run();
+      tx.update(providerAccounts).set({ isDefault: true })
+        .where(and(eq(providerAccounts.providerId, providerId), eq(providerAccounts.accountId, input.defaultId))).run();
+    });
+    this.changed();
   }
 
   /**
@@ -219,6 +287,38 @@ export class ProviderAccountRegistry {
     return row ? toProviderAccount(row) : null;
   }
 
+  /** The secret with the generation it was read at, for a later conditional
+   * replacement. Null for a missing or platform-kept account. Stores without
+   * transactional snapshots answer null, so their callers never replace blindly. */
+  async resolveSecretGeneration(providerId: string, accountId: string): Promise<{ secret: string; generation: string } | null> {
+    if (!this.secretStore.atomicSecretSnapshot) return null;
+    return readProviderSecretGeneration(this.db, this.secretStore, providerId, accountId);
+  }
+
+  /** Replace the secret only if it is still the generation read before. */
+  async compareAndSwapSecret(providerId: string, accountId: string, generation: string, replacement: string): Promise<boolean> {
+    const swapped = await compareAndSwapProviderSecret(this.db, this.secretStore, providerId, accountId, generation, replacement);
+    if (swapped) this.changed();
+    return swapped;
+  }
+
+  /**
+   * The account's secret now lives at `credentialRef` (written there by the caller): the row points at it in one write, then
+   * the secret at the old ref goes. A failure before the write leaves the row on its old secret, intact.
+   */
+  async relocateSecret(providerId: string, accountId: string, credentialRef: string): Promise<void> {
+    const previous = this.db.transaction((tx) => {
+      const row = tx.select().from(providerAccounts)
+        .where(and(eq(providerAccounts.providerId, providerId), eq(providerAccounts.accountId, accountId))).get();
+      if (!row) throw new Error('Account no longer exists');
+      tx.update(providerAccounts).set({ credentialRef, updatedAt: nextProviderAccountUpdate(row.updatedAt) })
+        .where(eq(providerAccounts.id, row.id)).run();
+      return row.credentialRef;
+    });
+    try { if (previous !== credentialRef) await this.secretStore.deleteSecret(previous); }
+    finally { this.changed(); }
+  }
+
   /** Read the secret stored at the account's credentialRef. */
   async resolveSecret(providerId: string, accountId?: string): Promise<string | null> {
     const account = await this.getAccount(providerId, accountId);
@@ -269,6 +369,26 @@ export class ProviderAccountRegistry {
     try { await this.secretStore.deleteSecret(removed.credentialRef); }
     finally { this.changed(); }
     return toProviderAccount(removed);
+  }
+
+  /**
+   * Take a connection away but keep its row as a removal record (sessions bound to it, and discovery, still read the row).
+   * The only place a soft removal is written: the record never keeps the connection's secret. The secret goes first, so a
+   * failure here leaves a connection that is still listed (and can be removed again) rather than a removed one holding a key.
+   */
+  async retireAccount(providerId: string, accountId: string, meta: ProviderAccountMetaInput): Promise<ProviderAccount> {
+    const existing = await this.findRow(providerId, accountId);
+    if (!existing) throw new Error('Account no longer exists');
+    await this.secretStore.deleteSecret(existing.credentialRef);
+    return (await this.upsertAccount({ providerId, accountId, meta })).account;
+  }
+
+  /** Removal records written before they dropped the secret still hold it; drop it. A plain delete by key, no decryption. */
+  async dropRetiredSecrets(): Promise<number> {
+    const rows = this.db.select().from(providerAccounts).all()
+      .filter((row) => row.meta?.customModel?.removed || row.meta?.harnessConnection?.removed);
+    for (const row of rows) await this.secretStore.deleteSecret(row.credentialRef);
+    return rows.length;
   }
 
   /** Remove every account (and secret) for a provider. */

@@ -1,13 +1,13 @@
 import { existsSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 
-export type BuiltRendererRootInput = {
+type BuiltRendererRootInput = {
   appPath: string
   mainEntryPath: string
   pathExists?: (path: string) => boolean
 }
 
-export function resolveBuiltRendererRoot(input: BuiltRendererRootInput): string {
+function resolveBuiltRendererRoot(input: BuiltRendererRootInput): string {
   const appPath = resolve(input.appPath)
   const mainDirectory = dirname(resolve(input.mainEntryPath))
   const rendererRoot = appPath === mainDirectory

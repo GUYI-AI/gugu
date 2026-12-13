@@ -1,25 +1,23 @@
-import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
-import { reaction } from 'mobx';
+import { ExternalLink } from '@/lib/icons';
 import { useEffect, useRef, useState } from 'react';
 import { AcpAuthLoginBinding } from '@renderer/lib/acp/auth-login-binding';
+import { rendererLogger } from '@/lib/log';
 import type { BaseModalProps } from '@renderer/lib/modal/modal-provider';
-import { confirmOpenExternalLink } from '@renderer/lib/open-external-link';
 import { Button } from '@renderer/lib/ui/button';
 import {
   DialogContentArea,
   DialogFooter,
   DialogHeader,
+  DialogTitle,
 } from '@renderer/lib/ui/dialog';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { acpLoginAttemptSucceeded, acpLoginView, type AcpLoginView } from './login-success';
-import { SignInTitle } from './SignInTitle';
+import { acpLoginAttemptSucceeded, acpLoginView, loginFailureText, loginStartFailure, type AcpLoginView, type LoginFailure } from './login-success';
+import { SignInLinkBody, useSignInBrowserLink } from './SignInLinkBody';
 
 type Props = BaseModalProps<void> & {
   providerId: string;
   methodId: string;
-  program?: string;
   providerName: string;
-  stepLabel: string | null;
 };
 
 /**
@@ -37,16 +35,14 @@ type Props = BaseModalProps<void> & {
 export function AcpAuthenticateSignIn({
   providerId,
   methodId,
-  program,
   providerName,
-  stepLabel,
   onSuccess,
   onClose,
 }: Props) {
   const { translate } = useSessionMessages();
   const [attempt, setAttempt] = useState(0);
   const [view, setView] = useState<AcpLoginView>({ phase: 'starting', fallbackUrl: null });
-  const [startError, setStartError] = useState<string | null>(null);
+  const [startError, setStartError] = useState<LoginFailure | null>(null);
   const bindingRef = useRef<AcpAuthLoginBinding | null>(null);
   // 父组件每次渲染都可能给一个新的 onSuccess;❌ 不能让它进 effect 依赖 —— 那会把一趟正在等浏览器的
   // 登录取消掉重来。
@@ -58,7 +54,7 @@ export function AcpAuthenticateSignIn({
     let stopReaction: (() => void) | null = null;
     setStartError(null);
     setView({ phase: 'starting', fallbackUrl: null });
-    void AcpAuthLoginBinding.create({ providerId, methodId, program }).then(
+    void AcpAuthLoginBinding.create({ providerId, methodId }).then(
       (binding) => {
         if (disposed) {
           binding.dispose(true);
@@ -67,23 +63,20 @@ export function AcpAuthenticateSignIn({
         bindingRef.current = binding;
         // 判据同终端那条:挂载那一刻的读数是登录**前**的,❌ 不当本次结果(login-success.ts)。
         const progress = { sawInitialReading: false };
-        stopReaction = reaction(
-          () => binding.status.current(),
-          (state) => {
-            if (acpLoginAttemptSucceeded(state, progress)) {
-              binding.dispose(false);
-              bindingRef.current = null;
-              onSuccessRef.current();
-              return;
-            }
-            progress.sawInitialReading = true;
-            setView(acpLoginView(state));
-          },
-          { fireImmediately: true }
-        );
+        stopReaction = binding.status.follow((state) => {
+          if (acpLoginAttemptSucceeded(state, progress)) {
+            binding.dispose(false);
+            bindingRef.current = null;
+            onSuccessRef.current();
+            return;
+          }
+          progress.sawInitialReading = true;
+          setView(acpLoginView(state));
+        });
       },
       (error: unknown) => {
-        if (!disposed) setStartError(error instanceof Error ? error.message : String(error));
+        rendererLogger('settings/agent-sign-in').warn({ error, providerId }, 'login start failed');
+        if (!disposed) setStartError(loginStartFailure(error));
       }
     );
     return () => {
@@ -92,46 +85,33 @@ export function AcpAuthenticateSignIn({
       bindingRef.current?.dispose(true);
       bindingRef.current = null;
     };
-  }, [attempt, methodId, program, providerId]);
+  }, [attempt, methodId, providerId]);
 
-  const failure = startError ?? (view.phase === 'failed' ? view.message : null);
+  const failed = startError !== null || view.phase === 'failed';
+  const detail = startError ?? (view.phase === 'failed' ? view.failure : null);
+  const failure = detail ? loginFailureText(detail, translate) : null;
+  const link = view.phase === 'waiting' ? view.fallbackUrl : null;
+  const browser = useSignInBrowserLink(link, attempt);
 
+  // 与终端登录同一个样子(#2507):一句等待说明 + 复制链接,底部「打开授权页」。厂商已经自己开过浏览器,
+  // 这颗按钮就是从前那句「如果浏览器没打开,点这里」—— ❌ 自动再开一次。
   return (
     <>
       <DialogHeader>
-        <SignInTitle
-          title={translate('agentsPage.signInToProvider', { provider: providerName })}
-          stepLabel={stepLabel}
-        />
+        <DialogTitle>{translate('agentsPage.signInToProvider', { provider: providerName })}</DialogTitle>
       </DialogHeader>
-      <DialogContentArea className="flex min-h-[160px] flex-col items-center justify-center gap-3 text-sm">
-        {failure ? (
-          <p className="text-foreground-destructive" data-testid="acp-sign-in-error">
-            {translate('agentsPage.signInBrowserFailed', { message: failure })}
-          </p>
-        ) : (
-          <div className="flex items-center gap-2 text-foreground-muted" data-testid="acp-sign-in-waiting">
-            <LoadingIndicator size="inline" />
-            {translate(
-              view.phase === 'starting'
-                ? 'agentsPage.signInBrowserStarting'
-                : 'agentsPage.signInBrowserOpened'
-            )}
-          </div>
-        )}
-        {!failure && view.fallbackUrl && (
-          <Button
-            variant="link"
-            size="sm"
-            data-testid="acp-sign-in-fallback"
-            onClick={() => confirmOpenExternalLink(view.fallbackUrl!)}
-          >
-            {translate('agentsPage.signInBrowserFallback')}
-          </Button>
-        )}
+      <DialogContentArea className="pt-1" data-testid={failed ? 'acp-sign-in-error' : 'acp-sign-in-waiting'}>
+        <SignInLinkBody
+          phase={failed ? 'failed' : view.phase === 'starting' ? 'starting' : 'waiting'}
+          link={link}
+          userCode={null}
+          codeEntry={null}
+          failure={failure}
+          browserOpenFailed={browser.failed}
+        />
       </DialogContentArea>
-      <DialogFooter className="flex-wrap items-center gap-2">
-        {failure ? (
+      <DialogFooter>
+        {failed ? (
           <>
             <Button variant="outline" onClick={onClose}>
               {translate('common.close')}
@@ -141,16 +121,27 @@ export function AcpAuthenticateSignIn({
             </Button>
           </>
         ) : (
-          <Button
-            variant="ghost"
-            onClick={() => {
-              bindingRef.current?.dispose(true);
-              bindingRef.current = null;
-              onClose();
-            }}
-          >
-            {translate('agentsPage.signInCancel')}
-          </Button>
+          <>
+            <Button
+              variant="outline"
+              onClick={() => {
+                bindingRef.current?.dispose(true);
+                bindingRef.current = null;
+                onClose();
+              }}
+            >
+              {translate('agentsPage.signInCancel')}
+            </Button>
+            <Button
+              variant="default"
+              disabled={!link}
+              data-testid="acp-sign-in-fallback"
+              onClick={browser?.open}
+            >
+              <ExternalLink className="h-4 w-4" />
+              {translate('agentsPage.signInOpenPage')}
+            </Button>
+          </>
         )}
       </DialogFooter>
     </>

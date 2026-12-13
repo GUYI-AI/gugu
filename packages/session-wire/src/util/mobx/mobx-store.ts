@@ -66,7 +66,7 @@ export function createReactiveMobxStore<T>(): StateStore<T> {
   };
 }
 
-function applyMobxPatch(root: { get(): unknown; set(value: unknown): void }, patch: Patch): void {
+function applyMobxPatch(root: { get(): unknown; set(value: unknown): void }, patch: Omit<Patch, 'value'> & { value?: unknown }): void {
   if (patch.path.length === 0) {
     if (patch.op === 'remove') {
       root.set(undefined);

@@ -1,8 +1,8 @@
 import type { GitChange } from '@gugu/session-core/git';
-import { Minus } from 'lucide-react'
+import { Minus } from '@/lib/icons'
 import { observer } from 'mobx-react-lite';
-import { toast } from 'sonner';
-import { activeDiffEntry } from '@renderer/features/sessions/diff-view/pane-selectors';
+import { notify } from '@/lib/notices';
+import { activeDiffResource } from '@renderer/features/sessions/diff-view/pane-selectors';
 import {
   useSessionViewContext,
   useWorkspace,
@@ -36,7 +36,7 @@ export const StagedSection = observer(function StagedSection() {
   const changes = git.stagedFileChanges;
   const hasChanges = changes.length > 0;
 
-  const _activeDiff = activeDiffEntry(sessionView.activePane);
+  const _activeDiff = activeDiffResource(sessionView.activePane);
   const activePath = _activeDiff?.diffGroup === 'staged' ? _activeDiff.path : undefined;
 
   const prefetch = usePrefetchDiffModels(projectId, workspaceId, 'staged', HEAD_REF);
@@ -57,7 +57,7 @@ export const StagedSection = observer(function StagedSection() {
         },
         status: change.status,
       },
-      { preview: true }
+      { intent: 'navigate' }
     );
   };
 
@@ -73,7 +73,7 @@ export const StagedSection = observer(function StagedSection() {
         },
         status: change.status,
       },
-      { preview: false }
+      { intent: 'newTab' }
     );
   };
 
@@ -81,7 +81,7 @@ export const StagedSection = observer(function StagedSection() {
     const paths = [...changesView.stagedSelection];
     void git.unstageFiles(paths).then((result) => {
       if (!result.success) {
-        toast.error(vcsFailureText('unstage', result.error, translate, 'changes.unstageFailed'));
+        notify({ title: vcsFailureText('unstage', result.error, translate, 'changes.unstageFailed'), tier: 'error' });
         return;
       }
       changesView.removeStagedSelection(paths);
@@ -91,7 +91,7 @@ export const StagedSection = observer(function StagedSection() {
   const handleUnstageAll = () => {
     void git.unstageAllFiles().then((result) => {
       if (!result.success) {
-        toast.error(vcsFailureText('unstage', result.error, translate, 'changes.unstageFailed'));
+        notify({ title: vcsFailureText('unstage', result.error, translate, 'changes.unstageFailed'), tier: 'error' });
       }
     });
   };

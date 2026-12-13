@@ -35,7 +35,7 @@ import { createResizeScheduler, type ResizeScheduler } from './resize-scheduler'
 
 const PTY_RESIZE_DEBOUNCE_MS = 60;
 
-export interface PtyPaneResizeControls {
+interface PtyPaneResizeControls {
   /**
    * Observable box tracking the current cols/rows computed by the controller.
    * Mounted terminals subscribe to this to keep their xterm grid in sync without
@@ -117,6 +117,7 @@ export function usePtyPaneResize(
     if (prev?.cols !== dims.cols || prev.rows !== dims.rows) {
       runInAction(() => box.set(dims));
     }
+    for (const id of sessionsRef.current) getFrontendPty(id)?.onGridMeasured?.(dims);
     schedulerRef.current?.schedule(dims);
   }, []);
 

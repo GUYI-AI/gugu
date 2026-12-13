@@ -1,3 +1,4 @@
+import { createLogger } from './lib/logger'
 import { RuntimeAuthExpiredError, type RuntimeAuth, type RuntimeAuthProvider } from '@gugu/core'
 
 /**
@@ -18,5 +19,120 @@ export function createPushedRuntimeAuthProvider(pushedAuth: () => PushedRuntimeA
       if (pushed === 'lost') throw new RuntimeAuthExpiredError('Session permanently lost')
       return pushed ?? null
     },
+  }
+}
+
+export interface HumanAuthChangePermit {
+  leave(): Promise<void>
+  mutate<T>(operation: () => Promise<T>): Promise<T>
+}
+interface HumanAuthSessionHost<Mirror extends { access_token: string; refresh_token?: string | null }, Written, Cleared> {
+  toAuth: (tokens: { accessToken: string; refreshToken?: string | null }) => RuntimeAuth | null
+  set: (auth: PushedRuntimeAuth) => void
+  /** Revokes what the outgoing identity authorised (the projection signer) — before persistence is awaited. */
+  revoke: () => void
+  persist: (mirror: Mirror) => Promise<Written>
+  erase: () => Promise<Cleared>
+  /** session-life tears the old account down before its credentials are replaced or cleared (contract v3.1 #10). */
+  leaveIfChanging: (nextUserId: string | null) => Promise<void>
+  enter: () => Promise<void>
+  /** Everyone else learns of the change after it is recorded, whether persistence succeeded or not. */
+  changed: () => void
+  /** Optional native account-closure barrier. Runtime drains happen before it;
+   * only the short in-memory and on-disk credential mutation is serialized. */
+  mutate?<T>(nextUserId: string | null, operation: () => Promise<T>): Promise<T>
+  /** Native eligibility and source generation are captured before lifecycle effects. */
+  prepareChange?(nextUserId: string | null): Promise<HumanAuthChangePermit>
+}
+
+/**
+ * `human-auth-session:write` / `:clear`. 先记再写盘:落盘失败也不该让主进程继续用续期前的那份;
+ * 换号、登出时旧身份的授权(投屏签名)在等盘之前就收回 —— 写盘再慢,也不延长旧账号的权限。
+ */
+export function createHumanAuthSessionIpc<Mirror extends { access_token: string; refresh_token?: string | null }, Written, Cleared>(
+  host: HumanAuthSessionHost<Mirror, Written, Cleared>,
+) {
+  const mutate = <T>(owner: string | null, operation: () => Promise<T>) => host.mutate ? host.mutate(owner, operation) : operation()
+  return {
+    async write(mirror: Mirror): Promise<Written> {
+      const next = host.toAuth({ accessToken: mirror.access_token, refreshToken: mirror.refresh_token })
+      const change = await host.prepareChange?.(next?.userId ?? null)
+      await (change ? change.leave() : host.leaveIfChanging(next?.userId ?? null))
+      let changed = false
+      try {
+        const operation = async () => {
+          changed = true
+          host.set(undefined)
+          host.set(next)
+          host.revoke()
+          return host.persist(mirror)
+        }
+        return await (change ? change.mutate(operation) : mutate(next?.userId ?? null, operation))
+      } finally {
+        if (changed) { host.changed(); await host.enter() }
+      }
+    },
+    async clear(reason: unknown): Promise<Cleared> {
+      const change = await host.prepareChange?.(null)
+      await (change ? change.leave() : host.leaveIfChanging(null))
+      let changed = false
+      try {
+        const operation = async () => {
+          changed = true
+          host.set(reason === 'lost' ? 'lost' : null)
+          host.revoke()
+          return host.erase()
+        }
+        return await (change ? change.mutate(operation) : mutate(null, operation))
+      } finally {
+        if (changed) host.changed()
+      }
+    },
+  }
+}
+
+interface DesktopAccountChangeEffects {
+  notifyPublication: () => void
+  state: Readonly<{ pushedHumanAuth: PushedRuntimeAuth; emdashBridgeModule: Pick<typeof import('./sessionpage/emdash-main-bridge'), 'setSessionNameOwner'> | null }>
+  markRendererAccountKnown: () => void
+  resumeClosure: () => void
+  wakeQuestions: () => Promise<unknown>
+  notifyExternalImport: () => void
+  resumeDeclaredUploads: () => void
+  invalidateProjection: () => void
+  accountId: () => string | null
+  adoptCloudSessionNames: () => Promise<void> | undefined
+  notifyNativeFiles: (owner: string | null) => Promise<unknown>
+  refreshRealtimeAuth: () => Promise<unknown>
+  notifyDevice: () => void
+  notifyTunnels: () => void
+  localDeviceId: () => Promise<unknown>
+  handOffWechat: () => void
+  refreshPlatformCredentials: () => void
+}
+
+/** #5906 Rebind the device owner and command wake on auth changes; waiting for reconciliation can take 30 seconds. */
+export function createDesktopAccountChangeHandler(effects: DesktopAccountChangeEffects): () => void {
+  return () => {
+    effects.notifyPublication()
+    if (effects.state.pushedHumanAuth !== undefined) effects.markRendererAccountKnown()
+    effects.resumeClosure()
+    void effects.wakeQuestions()
+    effects.notifyExternalImport()
+    effects.resumeDeclaredUploads()
+    effects.invalidateProjection()
+    void effects.state.emdashBridgeModule?.setSessionNameOwner(effects.accountId())
+      .then(() => effects.adoptCloudSessionNames())
+      .catch(error => createLogger('sessionpage/names').error({ error: String(error) }, 'Task name owner change failed'))
+    void effects.notifyNativeFiles(effects.accountId()).catch(error => createLogger('files').warn({ error: String(error) }, 'File handle cleanup failed'))
+    void effects.refreshRealtimeAuth().catch((error: unknown) => {
+      createLogger('device-runtime/auth').warn({ error: String(error) }, 'Realtime account auth update failed')
+    })
+    effects.notifyDevice()
+    effects.notifyTunnels()
+    // Resolve the local device after sign-in so the window refreshes its device list.
+    void effects.localDeviceId()
+    void effects.handOffWechat()
+    effects.refreshPlatformCredentials()
   }
 }

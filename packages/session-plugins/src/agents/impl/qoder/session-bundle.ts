@@ -17,6 +17,7 @@ import {
   join,
 } from 'node:path';
 import { sessionContextPrompt, sessionRunHome } from '../../helpers/session-bundle';
+import { definedEnv, dropRemoteMcpAuthorizationEnv } from '../../helpers/session-bundle-env';
 
 const VERSION = '1.1.19';
 const unverified = (unit: string): Degradation => ({
@@ -43,8 +44,7 @@ const QODER_SETTINGS_FILE = 'gugu-session-settings.json';
  * 那份 settings 文档要靠 argv 上的 `--settings <path>` 才被读到，而 ACP 腿的注入信封
  * （`apps/desktop/electron/session/main/core/acp/emdash-mcp-injector.ts` 的
  * `EmdashSessionCapabilityInjection`）只有 `mcpServers / spawnEnv / sessionMeta /
- * sessionPrompt / platformConfigured` —— **没有任何 argv 字段**。文档会被写到盘上
- * （artifacts 两条腿都落），但没有任何一句话能让 ACP 腿的 qoder 去读它。
+ * sessionPrompt / platformConfigured` —— **没有任何 argv 字段**，所以 ACP 腿不生成文档。
  *
  * ⇒ 这里如实记 `unsupported-channel` 而不是 `unverified`：不是「还没验」，是这条腿上
  *   **没有载体**。❌ 别只发 `QODER_MODEL` 就算接通 —— 那样 key 指向一个不存在的自定义模型，
@@ -61,12 +61,11 @@ const unverifiedExtension = unverified('extension');
 export const qoderSessionBundleDescriptor = {
   injectionMode: 'runtime',
   platform: harnessPlatform,
-  // 只有终端腿拿得到平台模型(ACP 腿的注入契约 `wired: false`,信封没有 argv 载体)。令牌写在会话级
-  // 0600 BYOK settings 文档里、经 `--settings <path>` 指过去,spawn 时读一次 ⇒ 到期按原形态重开。
+  // 只有终端腿拿得到平台模型(ACP 腿的注入契约 `wired: false`,信封没有 argv 载体)。会话级 0600 BYOK settings
+  // 文档里写的是宿主回环中转与宿主口令,经 `--settings <path>` 指过去;网关令牌留在宿主,到期在中转上续 / 换。
   credentialLifecycle: {
     'tui': {
-      delivery: 'process-config',
-      originalProcessRefresh: 'unsupported',
+      delivery: 'credential-proxy',
       recovery: 'reopen',
       inferenceOwner: 'provider-process',
       reopenEntry: 'host-session-reload',
@@ -126,7 +125,13 @@ export const qoderSessionBundleDescriptor = {
      *    ⇒ 反过来说：用户自己在 extraArgs 里写了 `-m`，他的旗标赢，咕咕这一格静默让位。
      *      这是厂商定的优先级，如实记在这里。
      */
-    model: { kind: 'native', channel: 'process-config' },
+    model: {
+      kind: 'per-surface',
+      surfaces: {
+        acp: { kind: 'none', degraded: acpModelHasNoCarrier },
+        tui: { kind: 'native', channel: 'config-file' },
+      },
+    },
     /**
      * 自治级别 —— `QODER_PERMISSION_MODE`（等价于 `--permission-mode`）。
      *
@@ -335,7 +340,7 @@ function platformModelEntry(bundle: SessionCapabilityBundle): Record<string, unk
 /** 完全访问 ↔ 其余。❌ 不摆 `plan`：咕咕这一维只有两态，见 units.autonomy 的抬头。 */
 function permissionMode(bundle: SessionCapabilityBundle): string | null {
   if (!bundle.autonomy) return null;
-  return bundle.autonomy.mode === 'full-access' ? 'bypass_permissions' : 'default';
+  return bundle.autonomy.permissionMode === 'full-access' ? 'bypass_permissions' : 'default';
 }
 
 export function materializeQoderSessionBundle(
@@ -345,9 +350,7 @@ export function materializeQoderSessionBundle(
   if (!qoderSessionBundleDescriptor.surfaces.includes(ctx.surface as never)) {
     throw new Error(`Qoder session adapter does not support surface '${ctx.surface}'`);
   }
-  const env = Object.fromEntries(
-    Object.entries(bundle.env).filter((entry): entry is [string, string] => entry[1] !== undefined)
-  );
+  const env = definedEnv(bundle.env);
   // 自治级别两条腿都到得了：`QODER_PERMISSION_MODE` 走 spawnEnv，而 ACP 注入信封是有
   // `spawnEnv` 这一格的（缺的只是 argv）。
   const mode = permissionMode(bundle);
@@ -356,9 +359,7 @@ export function materializeQoderSessionBundle(
   if (ctx.surface === 'acp') {
     const mcpServers = sessionMcpProtocolServers(bundle, 'Qoder');
     const prompt = sessionContextPrompt(bundle.promptBlocks);
-    for (const server of bundle.mcpServers) {
-      if (server.transport !== 'stdio' && server.authorizationEnv) delete env[server.authorizationEnv];
-    }
+    dropRemoteMcpAuthorizationEnv(env, bundle.mcpServers);
     // ⚠️ 这条腿上**不发** `QODER_MODEL`：那份定义模型的 settings 文档没有载体（见
     //    `acpModelHasNoCarrier`），只发 key 会让 qoder 报 `Invalid model "…"`。
     return {
@@ -373,9 +374,7 @@ export function materializeQoderSessionBundle(
   }
 
   env.QODER_MCP_CONFIG = processConfig(bundle);
-  for (const server of bundle.mcpServers) {
-    if (server.transport !== 'stdio' && server.authorizationEnv) delete env[server.authorizationEnv];
-  }
+  dropRemoteMcpAuthorizationEnv(env, bundle.mcpServers);
 
   const entry = platformModelEntry(bundle);
   const argsAppend: string[] = [];

@@ -1,0 +1,47 @@
+import { observable } from 'mobx';
+import { createContext } from 'react';
+import type { SessionTranslate } from '../app-consent';
+
+/**
+ * What the extensions screen is doing to one extension right now. Every action
+ * there is an IPC round trip, and between the click and the result the row,
+ * card or sheet it belongs to must say so and take no second click — an install
+ * that can be submitted twice, or an uninstall whose row still offers its
+ * switches, is a defect in the state machine, not a polish item (#5265
+ * state-change review). One value, one label, drawn the same in all three places.
+ */
+export type AppPendingAction = 'inspecting' | 'downloading' | 'installing' | 'uninstalling';
+
+/** Shared by the inventory and detail views, including when either view remounts for a different device. */
+type AppOperation = {
+  phase?: AppPendingAction;
+  percent?: number;
+  result?: { version: string; error?: string };
+};
+export const createAppOperations = () => observable.map<string, AppOperation>([], { deep: false });
+export const AppOperationsContext = createContext<ReturnType<typeof createAppOperations> | null>(null);
+
+/**
+ * `percent` is only meaningful while `pending === 'downloading'` — it comes from
+ * `marketDownloadProgressChannel`, keyed separately by extension id because the
+ * pending action itself carries no payload (#5410). Absent while the first bytes
+ * have not arrived yet, so the label still reads as "reading…" for a moment.
+ */
+export function pendingLabel(
+  pending: AppPendingAction,
+  translate: SessionTranslate,
+  percent?: number
+): string {
+  if (pending === 'downloading') {
+    return percent === undefined
+      ? translate('apps.inspecting')
+      : translate('apps.downloading', { percent });
+  }
+  return translate(
+    pending === 'uninstalling'
+      ? 'apps.uninstalling'
+      : pending === 'installing'
+        ? 'apps.installing'
+        : 'apps.inspecting'
+  );
+}

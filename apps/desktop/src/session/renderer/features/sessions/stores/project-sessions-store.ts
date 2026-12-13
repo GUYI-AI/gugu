@@ -1,12 +1,11 @@
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
+import { customModelRefFromOption, runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { makeObservable, observable, reaction, runInAction, toJS } from 'mobx';
-import { toast } from 'sonner';
+import { notify } from '@/lib/notices';
 import { match } from 'ts-pattern';
 import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
 import type { GitRepositoryStore } from '@renderer/features/projects/stores/git-repository-store';
-import {
-  getProjectManagerStore,
-} from '@renderer/features/projects/stores/project-selectors';
+import { getProjectManagerStore } from '@renderer/features/projects/stores/project-selectors';
 import type { ProjectSettingsStore } from '@renderer/features/projects/stores/project-settings-store';
 import { getSessionGitWorktreeStore } from '@renderer/features/sessions/stores/session-selectors';
 import { onMachineEvent, rpc } from '@renderer/lib/ipc';
@@ -16,12 +15,12 @@ import { viewStateCache } from '@renderer/lib/stores/view-state-cache';
 import {
   sessionChangedChannel,
   sessionCreatedChannel,
-  sessionDeletedChannel,
 } from '@shared/core/sessions/sessionEvents';
-import type { Session } from '@shared/core/sessions/sessions';
+import { sessionBornInChatId, type Session } from '@shared/core/sessions/sessions';
 import { firstUtteranceOf, initialAgentStatus } from '@shared/core/sessions/initial-agent-status';
 import { gitWorktreeUpdateChannel } from '@shared/core/git/events';
 import { prSyncProgressChannel, prUpdatedChannel } from '@shared/core/pull-requests/prEvents';
+import type { PullRequest } from '@shared/core/pull-requests/pull-requests';
 import {
   lifecycleScriptStatusChannel,
   sessionProvisionProgressChannel,
@@ -35,9 +34,7 @@ import type {
 } from '@shared/core/sessions/create-session';
 import type { SessionViewSnapshot } from '@shared/view-state';
 import { SessionCreationFailedError, type SessionFailure } from './session-failure';
-import { describeSessionFailure } from './session-failure-message';
 
-export { SessionCreationFailedError };
 import {
   createUnprovisionedSession,
   createUnregisteredSession,
@@ -47,13 +44,13 @@ import {
   isUnregistered,
   type SessionPageStore,
 } from './session-store';
+import { hasWorkspaceFailure } from './session-page-guards';
 import { terminalRegistry } from './terminal-registry';
 import { workspaceRegistry } from './workspace-registry';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { rendererLogger } from '../../../../../lib/log';
-import { queryClient } from '@renderer/lib/query-client';
-import { AGENTS_METADATA_QUERY_KEY } from '@renderer/lib/stores/use-agents';
-import type { AgentPayload } from '@shared/core/agents/agent-payload';
+import { agentsMetadata } from '@renderer/lib/stores/agent-replicas';
+import { rememberSession } from '@renderer/features/command-palette/recent-sessions';
 
 /**
  * 这一家 hooks descriptor 的 kind(#6206 状态源判据的输入),读 `useAgents` 同一份清单:composer 选 harness 时
@@ -61,10 +58,9 @@ import type { AgentPayload } from '@shared/core/agents/agent-payload';
  * 同一组输入,❌ 猜一个 hooks kind。
  */
 async function agentHooksKind(provider: string): Promise<string> {
-  const agents = await queryClient.ensureQueryData<AgentPayload[]>({
-    queryKey: AGENTS_METADATA_QUERY_KEY,
-    queryFn: () => rpc.agents.list() as Promise<AgentPayload[]>,
-  });
+  // The list in hand (❌ read again past its 30 s, failing creation while it is right there); read only when none is.
+  const held = agentsMetadata.peek(null);
+  const agents = held.state === 'value' ? held.value : await agentsMetadata.fetch(null);
   const agent = agents.find((candidate) => candidate.id === provider);
   if (!agent) throw new Error(`session-manager: agent catalog has no '${provider}' at session creation`);
   return agent.capabilities.hooks.kind;
@@ -73,7 +69,7 @@ async function agentHooksKind(provider: string): Promise<string> {
 // 失败在 store 里只以**领域语义**存放（见 session-failure.ts）：不成句、不认识 catalog、不读 locale。
 // 成句在渲染边界（sessionErrorMessage）发生 —— 切换语言时那条已经显示出来的错误才会跟着变，
 // 而且不需要重跑任何创建/准备流程。setup step 名与底层 message 都作为具名字段原样保存。
-export function createSessionFailure(error: CreateSessionError): SessionFailure {
+function createSessionFailure(error: CreateSessionError): SessionFailure {
   return match<CreateSessionError, SessionFailure>(error)
     .with({ type: 'project-not-found' }, () => ({ kind: 'project-not-found' }))
     .with({ type: 'harness-unavailable' }, (e) => ({
@@ -82,6 +78,7 @@ export function createSessionFailure(error: CreateSessionError): SessionFailure 
       providerId: e.providerId,
       harnessName: e.harnessName,
       detail: e.detail,
+      ...(e.installError && { installError: e.installError }),
     }))
     .with({ type: 'provision-failed' }, (e) => ({ kind: 'raw' as const, detail: e.message }))
     .with({ type: 'provision-timeout' }, (e) => ({
@@ -91,32 +88,24 @@ export function createSessionFailure(error: CreateSessionError): SessionFailure 
     .exhaustive();
 }
 
-export function provisionWorkspaceFailure(error: ProvisionWorkspaceError): SessionFailure {
+function provisionWorkspaceFailure(error: ProvisionWorkspaceError): SessionFailure {
   return match<ProvisionWorkspaceError, SessionFailure>(error)
     .with({ type: 'no-intent' }, () => ({ kind: 'workspace-no-intent' }))
     .with({ type: 'missing-workspace' }, () => ({ kind: 'workspace-missing' }))
+    .with({ type: 'workspace-folder-missing' }, ({ path }) => ({ kind: 'workspace-folder-missing', path }))
     .with({ type: 'setup-failed' }, (e) => ({
       kind: 'setup-step-failed',
       stepKind: e.stepKind,
       stepErrorType: e.stepErrorType,
-      ...(e.message ? { detail: e.message } : {}),
     }))
     .exhaustive();
 }
 
 const sessionLog = rendererLogger('session-manager');
 
-/**
- * provision 时要恢复的视图状态:聚合快照 `session:<id>` 与页签布局 `session:<id>:tabs` 都经主进程取(#6799)。
- * 挂起时两个键都从渲染侧缓存里清掉了,而 paneLayout.hydrate 只同步读缓存 —— 只取聚合键,同一场里
- * 再打开的会话(闲置回收后)页签就没人读。
- */
-async function loadSavedSessionView(sessionId: string): Promise<SessionViewSnapshot | undefined> {
-  const [snapshot] = await Promise.all([
-    viewStateCache.get(`session:${sessionId}`),
-    viewStateCache.get(`session:${sessionId}:tabs`),
-  ]);
-  return snapshot as SessionViewSnapshot | undefined;
+/** provision 时要恢复的视图状态(聚合快照 `session:<id>`);页签布局 `session:<id>:tabs` 由 paneLayout.hydrate 同步读同一份缓存。 */
+function loadSavedSessionView(sessionId: string): SessionViewSnapshot | undefined {
+  return viewStateCache.read(`session:${sessionId}`) as SessionViewSnapshot | undefined;
 }
 
 function formatErrorMessage(error: unknown): string {
@@ -125,15 +114,26 @@ function formatErrorMessage(error: unknown): string {
 
 /**
  * 一个项目里的会话在会话页的那一份(按会话 id 记)。会话出现、消失跟着会话自己的事件走:
- * session:created(新建、派生、分叉、从历史恢复)放进来,session:deleted 与归档拿出去。
+ * session:created(新建、派生、分叉、从历史恢复)放进来,归档拿出去。
  */
+/**
+ * A session this page created, now that the host has its row: registered, its workspace being prepared. The one step
+ * from creating, whichever comes first (the host's session:created or the creation call's answer). Conversation and
+ * terminal registries were already acquired in the optimistic phase.
+ */
+function registerCreated(store: SessionPageStore): void {
+  const workspaceId = store.data.workspaceId;
+  store.transitionToUnprovisioned('provision');
+  if (workspaceId) store.workspaceId = workspaceId;
+}
+
 export class ProjectSessionsStore {
   private readonly projectId: string;
   private readonly _repository: GitRepositoryStore;
   private readonly _settingsStore: ProjectSettingsStore;
   private _loadPromise: Promise<void> | null = null;
   private _provisionPromises = new Map<string, Promise<void>>();
-  private readonly _offs: Array<() => void> = [];
+  private readonly _offs: Array<() => void>;
   private _disposeRepositoryReaction: (() => void) | null = null;
 
   sessions = observable.map<string, SessionPageStore>();
@@ -152,27 +152,28 @@ export class ProjectSessionsStore {
 
     // 这个项目在哪台机器上,它的会话事件就在那台机器上订(本机 = null)。
     const machine = machineRegistry.machineOf(projectId);
-    this._offs.push(
-      onMachineEvent(machine, sessionCreatedChannel, ({ session }) => {
-        this.acceptCreatedSession(session);
-      }),
-      onMachineEvent(machine, sessionDeletedChannel, ({ sessionId, projectId: evtProjectId }) => {
-        if (evtProjectId !== this.projectId) return;
-        this._removeSessionLocally(sessionId);
-      }),
+    this._offs = this._watchProject(machine);
+
+    this._disposeRepositoryReaction = reaction(
+      () => this._repository.pullRequestRepositoryUrl,
+      () => this._reloadProvisionedPrs()
+    );
+  }
+
+  private _watchProject(machine: ReturnType<typeof machineRegistry.machineOf>): Array<() => void> {
+    return [
+      onMachineEvent(machine, sessionCreatedChannel, ({ session }) => this.acceptCreatedSession(session)),
       // 归档 = 这条会话离开列表:与删除同形,收起它在会话页的那一份(恢复时 session:created 再放回来)。
       onMachineEvent(machine, sessionChangedChannel, ({ sessionId, projectId: evtProjectId, changes }) => {
         if (evtProjectId !== this.projectId || !changes.archivedAt) return;
+        rememberSession(sessionId, true);
         this._removeSessionLocally(sessionId);
       }),
       onMachineEvent(machine, sessionProvisionProgressChannel, ({ sessionId, projectId: evtProjectId, message }) => {
         if (evtProjectId !== this.projectId) return;
         const store = this.sessions.get(sessionId);
-        if (store?.isBootstrapping) {
-          runInAction(() => {
-            store.provisionProgressMessage = message;
-          });
-        }
+        if (!store?.isBootstrapping) return;
+        runInAction(() => { store.provisionProgressMessage = message; });
       }),
       onMachineEvent(machine, lifecycleScriptStatusChannel, (statusEvent) => {
         if (
@@ -186,19 +187,23 @@ export class ProjectSessionsStore {
         // 脚本是工作区的;报给人看时带上在这个工作区里的一条会话的名字。
         const sessionName = [...this.sessions.values()].find((session) => session.workspaceId === workspaceId)?.displayName;
         const label = type[0].toUpperCase() + type.slice(1);
-        toast.error(
-          sessionName
-            ? translateSessionMessage('taskError.scriptFailedForTask', { label, sessionName })
-            : translateSessionMessage('taskError.scriptFailed', { label }),
+        notify({
+          title: sessionName
+            ? translateSessionMessage('sessionError.scriptFailedForTask', { label, sessionName })
+            : translateSessionMessage('sessionError.scriptFailed', { label }),
           // description 是用户自己那段脚本的输出,不是内部报错 —— 留着。
-          { description: message }
-        );
+          description: message,
+          tier: 'error',
+        });
       }),
       // Handles sessions provisioned by the automation path (or any main-process caller)
       // without renderer-initiated RPCs. The `isUnprovisioned` guard prevents a
       // double-transition if the renderer-driven RPC already completed first.
       onMachineEvent(machine, sessionProvisionedChannel, ({ sessionId, projectId: evtProjectId, path, workspaceId }) => {
         if (evtProjectId !== this.projectId) return;
+        // A local retry gets its answer after the host has resumed the held start. The earlier mount event alone
+        // would open the transcript with the previous attempt's failed rows.
+        if (this._provisionPromises.has(sessionId) && hasWorkspaceFailure(this.sessions.get(sessionId))) return;
         void this._doHandleProvisioned(sessionId, path, workspaceId);
       }),
       // spec idle-reclaim:回收停的是会话**进程**,界面原样留着 —— 会话挂起成「没准备」,视图模型(页签、聊天那份
@@ -211,53 +216,58 @@ export class ProjectSessionsStore {
         if (!session || !isProvisioned(session)) return;
         runInAction(() => session.transitionToUnprovisioned('idle'));
       }),
-      onMachineEvent(machine, prUpdatedChannel, ({ prs }) => {
-        const repoUrl = this._repository.pullRequestRepositoryUrl;
-        if (!repoUrl) return;
-        for (const pr of prs) {
-          if (pr.repositoryUrl !== repoUrl) continue;
-          for (const [, store] of this.sessions) {
-            if (!isRegistered(store)) continue;
-            const branchName = getSessionGitWorktreeStore(this.projectId, store.id)?.branchName;
-            if (branchName !== pr.headRefName) continue;
-            runInAction(() => {
-              const idx = store.prs.findIndex((p) => p.url === pr.url);
-              store.prs = idx >= 0 ? store.prs.map((p, i) => (i === idx ? pr : p)) : [...store.prs, pr];
-            });
-          }
-        }
-      }),
+      onMachineEvent(machine, prUpdatedChannel, ({ prs }) => this._applyPullRequestUpdates(prs)),
       onMachineEvent(machine, prSyncProgressChannel, (progress) => {
         if (progress.status !== 'done') return;
         const repoUrl = this._repository.pullRequestRepositoryUrl;
-        if (!repoUrl || progress.remoteUrl !== repoUrl) return;
-        for (const [, store] of this.sessions) {
-          if (isProvisioned(store)) void this._reloadPrsForSession(store);
-        }
+        if (repoUrl && progress.remoteUrl === repoUrl) this._reloadProvisionedPrs();
       }),
       workspaceEvents.on(gitWorktreeUpdateChannel, (payload) => {
         if (payload.projectId !== this.projectId || payload.update.kind !== 'head') return;
-        for (const [, store] of this.sessions) {
-          if (isProvisioned(store) && store.workspaceId === payload.workspaceId) {
-            void this._reloadPrsForSession(store);
-          }
-        }
+        this._reloadProvisionedPrs(payload.workspaceId);
       })
-    );
+    ];
+  }
 
-    this._disposeRepositoryReaction = reaction(
-      () => this._repository.pullRequestRepositoryUrl,
-      () => {
-        for (const [, store] of this.sessions) {
-          if (isProvisioned(store)) void this._reloadPrsForSession(store);
-        }
+  private _applyPullRequestUpdates(prs: readonly PullRequest[]): void {
+    const repoUrl = this._repository.pullRequestRepositoryUrl;
+    if (!repoUrl) return;
+    for (const pr of prs) {
+      if (pr.repositoryUrl !== repoUrl) continue;
+      for (const [, store] of this.sessions) {
+        if (!isRegistered(store)) continue;
+        const branchName = getSessionGitWorktreeStore(this.projectId, store.id)?.branchName;
+        if (branchName !== pr.headRefName) continue;
+        runInAction(() => {
+          const idx = store.prs.findIndex((p) => p.url === pr.url);
+          store.prs = idx >= 0 ? store.prs.map((p, i) => (i === idx ? pr : p)) : [...store.prs, pr];
+        });
       }
-    );
+    }
+  }
+
+  private _reloadProvisionedPrs(workspaceId?: string): void {
+    for (const store of this.sessions.values()) {
+      if (isProvisioned(store) && (workspaceId === undefined || store.workspaceId === workspaceId)) {
+        void this._reloadPrsForSession(store);
+      }
+    }
   }
 
   acceptCreatedSession(session: Session): void {
-    if (session.projectId !== this.projectId || this.sessions.has(session.id)) return;
+    if (session.projectId !== this.projectId) return;
+    const held = this.sessions.get(session.id);
+    // This page's own optimistic session: the host has its row now, so creating is over (every create failure returns
+    // before the row is written; only preparing its workspace is left, which the creation call goes on to do). It is drawn
+    // as a session from here, ❌ held as "creating" until that whole call returns.
+    if (held && isUnregistered(held) && held.phase === 'creating') {
+      runInAction(() => registerCreated(held));
+      return;
+    }
+    // Losing the create reply can leave a failed optimistic row even though the host committed it.
+    if (held && held.phase !== 'create-error') return;
     runInAction(() => {
+      held?.dispose();
       this.sessions.set(session.id, createUnprovisionedSession(session));
       // Acquire conversation/terminal managers inside the same action so the
       // WorkspaceViewModel's reaction on `sessions.size` registers the
@@ -312,7 +322,6 @@ export class ProjectSessionsStore {
     store.workspaceGit = git;
     this.sessions.set(session.id, store);
     sessionRegistry.acquire(session.id, this.projectId, [session]);
-    terminalRegistry.acquire(session.id, this.projectId);
   }
 
   /**
@@ -323,11 +332,13 @@ export class ProjectSessionsStore {
     const { sessions, gitByWorkspace } = await this._readProject();
     runInAction(() => {
       for (const session of sessions) {
-        if (!this.sessions.has(session.id)) {
+        const held = this.sessions.get(session.id);
+        if (!held) {
           this._adopt(session, session.workspaceId ? gitByWorkspace.get(session.workspaceId) : undefined);
           continue;
         }
-        sessionRegistry.get(session.id)?.reconcile([session]);
+        if (held.phase === 'create-error') this.acceptCreatedSession(session);
+        else sessionRegistry.get(session.id)?.reconcile([session]);
       }
     });
   }
@@ -353,31 +364,38 @@ export class ProjectSessionsStore {
     return this._loadPromise;
   }
 
-  async createSession(params: CreateSessionParams) {
+  async createSession(params: CreateSessionParams, options?: { onOptimistic?: () => void }) {
     const ic = params.sessionConfig.initialSession;
     if (!ic) throw new Error('createSession: a session is created together with its initial agent config');
     const id = ic.id;
     const initialHooksKind = await agentHooksKind(ic.provider);
     const workspace = params.workspaceConfig.workspace;
     const firstUtterance = firstUtteranceOf(ic);
+    const now = new Date().toISOString();
     const optimistic: Session = {
       id,
       projectId: this.projectId,
-      // For repository-instance sessions the workspace is known at creation time —
-      // set it immediately so consumers can reference it before provisioning completes.
-      ...(workspace.kind === 'repository-instance' && { workspaceId: workspace.workspaceId }),
+      // Readers can reference the repository workspace before provisioning completes.
+      workspaceId: workspace.workspaceId,
       ...(params.sessionConfig.linkedIssue && { linkedIssue: params.sessionConfig.linkedIssue }),
       ...(params.automationRunId && { automationRunId: params.automationRunId }),
       providerId: ic.provider as AgentProviderId,
       title: ic.title ?? '',
-      lastInteractedAt: new Date().toISOString(),
+      // Born now: its row says it is being named (agentNamingUntil) until the host's name arrives.
+      createdAt: now,
+      lastInteractedAt: now,
       ...(ic.permissionMode !== undefined && { permissionMode: ic.permissionMode }),
-      model: ic.model,
+      model: runtimeModelId(ic.model),
+      customModel: customModelRefFromOption(ic.model) ?? undefined,
       effort: ic.effort,
       initialQueue: ic.initialQueue,
       startupOrigin: ic.startupOrigin,
       initialMessageId: ic.initialMessageId,
       taskChatId: ic.taskChatId,
+      // #2599 where this agent lives, by the row's own rule: this object stays the session's data after the host's
+      // `session:created` arrives (acceptCreatedSession keeps the one it holds), so leaving it out would show a just-created
+      // agent nowhere until the next restart.
+      bornInChatId: sessionBornInChatId({ birthChatId: params.birthGroup?.chatId, taskChatId: ic.taskChatId }),
       // spec session-resume：创建 = 带着第一句话开一件活，那句话此刻就在手上。漏掉它，面板会在
       // 首轮落进 transcript 之前把这条会话读成「空白会话」，于是「今天我们做点什么？」这块占位页
       // 闪一下再消失，输入框也跟着从「随心输入」切成「要求后续变更」—— 一次纯粹的假状态。
@@ -391,19 +409,47 @@ export class ProjectSessionsStore {
       agentStatus: initialAgentStatus(ic, { runtime: ic.type ?? 'pty', hooksKind: initialHooksKind }),
       agentStatusSeen: true,
     };
-    runInAction(() => {
-      this.sessions.set(id, createUnregisteredSession(optimistic));
-      sessionRegistry.acquire(id, this.projectId, [optimistic]);
-      terminalRegistry.acquire(id, this.projectId);
-    });
+    // The session is created on its project's machine: it is that machine's from now on. Its page opens before the machine
+    // answers the creation (onOptimistic), and what the page reads then (its history, whether it runs) must go there.
+    const machine = machineRegistry.machineOf(this.projectId);
+    if (machine) machineRegistry.propose(machine, [id]);
+    // A chat its creator saw full is asked before anything is created (gugu-dev#2565), drawn rows included: nothing shows
+    // until it admits the agent, and then the host's session:created draws the row (acceptCreatedSession).
+    const drawn = !params.birthGroup?.seenFull;
+    if (drawn) {
+      runInAction(() => {
+        this.sessions.set(id, createUnregisteredSession(optimistic));
+        sessionRegistry.acquire(id, this.projectId, [optimistic]);
+        terminalRegistry.acquire(id, this.projectId);
+      });
+    }
 
-    const result = await rpc.sessionCreate
-      .createSession(JSON.parse(JSON.stringify(toJS(params))) as typeof params)
+    const pending = this._completeCreateSession(params, optimistic);
+    this._provisionPromises.set(id, pending);
+    try {
+      if (drawn) options?.onOptimistic?.();
+      await pending;
+      if (!drawn) options?.onOptimistic?.();
+    } finally {
+      if (this._provisionPromises.get(id) === pending) this._provisionPromises.delete(id);
+    }
+  }
+
+  private async _completeCreateSession(params: CreateSessionParams, optimistic: Session) {
+    const id = optimistic.id;
+    const outcome = await rpc.sessionCreate
+      .createAndProvisionSession(JSON.parse(JSON.stringify(toJS(params))) as typeof params)
       .catch((e: unknown) => {
         // 抛出来的是未知错误：原文逐字存进 store，渲染时原样呈现、永不翻译。
         const message = e instanceof Error ? e.message : String(e);
         runInAction(() => {
           const current = this.sessions.get(id);
+          // The host had already made its row (session:created): the session exists, only preparing it failed.
+          if (current && isUnprovisioned(current) && current.phase === 'provision') {
+            current.phase = 'provision-error';
+            current.failure = { kind: 'raw', detail: message };
+            return;
+          }
           if (current && isUnregistered(current)) {
             current.phase = 'create-error';
             current.failure = { kind: 'raw', detail: message };
@@ -415,15 +461,15 @@ export class ProjectSessionsStore {
         throw e;
       });
 
-    if (!result.success) {
+    if (outcome.stage === 'create') {
+      const result = outcome.result;
       const failure = createSessionFailure(result.error);
       // @@@5173 引擎不可用 ⇒ 库里根本没建出这条会话(createSession 的前置检查在事务之前就返回了)。
       // 其余失败留一条 create-error 行,是为了让用户在侧栏看见原因;这一种**没有行可留** ——
       // 留下来的那条转不完的空行,恰恰就是本 issue 要消灭的「还得用户自己去删的东西」。
-      // 所以它改从右下角的瞬时通知说(owner 定),走的是「脚本失败」同一条 toast 通道:
-      // 这一轮什么都没落库,用户看完这句话就该接着用 composer 里那段还在的正文重试。
+      // The creation callback owns the shared notice and retained draft. The store only returns
+      // the typed failure; emitting another toast here duplicates the same catalog problem.
       if (result.error.type === 'harness-unavailable') {
-        toast.error(describeSessionFailure(failure, translateSessionMessage));
         this._removeSessionLocally(id);
         throw new SessionCreationFailedError(result.error.type, failure);
       }
@@ -441,19 +487,32 @@ export class ProjectSessionsStore {
 
     runInAction(() => {
       const current = this.sessions.get(id);
-      if (current && isUnregistered(current)) {
-        current.transitionToUnprovisioned('provision');
-        if (optimistic.workspaceId) current.workspaceId = optimistic.workspaceId;
-        // Conversation and terminal registries already acquired in the optimistic phase.
-      }
+      // Already registered when the host's session:created came first (acceptCreatedSession).
+      if (current && isUnregistered(current)) registerCreated(current);
     });
 
     this._settingsStore.pageData.invalidate();
 
-    await this.provisionSession(id);
+    // The host already prepared the workspace in the same call; its answer goes through the one provision path.
+    await this._doProvision(id, async () => {
+      if (outcome.stage === 'provision-error') throw new Error(outcome.message);
+      return outcome.result;
+    });
   }
 
-  async provisionSession(sessionId: string): Promise<void> {
+  provisionSession(sessionId: string): Promise<void> {
+    // An open of a task still being created or prepared joins that one host operation before any device read.
+    // Registered before the first await: two opens in the same moment (the pane and the view) are one provision.
+    const inFlight = this._provisionPromises.get(sessionId);
+    if (inFlight) return inFlight;
+    const promise = this._mountAndProvision(sessionId).finally(() => {
+      if (this._provisionPromises.get(sessionId) === promise) this._provisionPromises.delete(sessionId);
+    });
+    this._provisionPromises.set(sessionId, promise);
+    return promise;
+  }
+
+  private async _mountAndProvision(sessionId: string): Promise<void> {
     try {
       await getProjectManagerStore().mountProject(this.projectId);
       await this.loadSessions();
@@ -463,9 +522,6 @@ export class ProjectSessionsStore {
       throw error;
     }
 
-    const inFlight = this._provisionPromises.get(sessionId);
-    if (inFlight) return inFlight;
-
     const session = this.sessions.get(sessionId);
     if (!session || !isUnprovisioned(session)) return;
 
@@ -473,15 +529,11 @@ export class ProjectSessionsStore {
       session.phase = 'provision';
     });
 
-    const promise = this._doProvision(sessionId).finally(() => {
-      this._provisionPromises.delete(sessionId);
-    });
-
-    this._provisionPromises.set(sessionId, promise);
-    return promise;
+    await this._doProvision(sessionId);
   }
 
-  private async _doProvision(sessionId: string): Promise<void> {
+  private async _doProvision(sessionId: string,
+    provision = () => rpc.sessionCreate.provisionWorkspace(sessionId)): Promise<void> {
     const session = this.sessions.get(sessionId);
     if (!session || !isUnprovisioned(session)) return;
 
@@ -491,7 +543,7 @@ export class ProjectSessionsStore {
     if (wsId) workspaceRegistry.setBootstrapState(this.projectId, wsId, { kind: 'resolving' });
     let result: Awaited<ReturnType<typeof rpc.sessionCreate.provisionWorkspace>>;
     try {
-      result = await rpc.sessionCreate.provisionWorkspace(sessionId);
+      result = await provision();
     } catch (error) {
       // #6264 这一问没答回来(别的机器上的会话:连接此刻断了 / 连不上)。❌ 停在「正在准备文件…」一直转:
       // 落成失败态,界面给「重试」,话是连接那一层给的人话(「此刻连不上 Linux 2」)。
@@ -535,19 +587,20 @@ export class ProjectSessionsStore {
     path: string,
     workspaceId: string
   ): Promise<void> {
-    const savedSnapshot = await loadSavedSessionView(sessionId);
-    runInAction(() => {
+    const savedSnapshot = loadSavedSessionView(sessionId);
+    const opened = runInAction(() => {
       const current = this.sessions.get(sessionId);
-      if (current && isUnprovisioned(current)) {
-        sessionRegistry.acquire(sessionId, this.projectId);
-        terminalRegistry.acquire(sessionId, this.projectId);
-        current.transitionToProvisioned(path, workspaceId, this._repository, savedSnapshot);
-        current.activate();
-      }
+      if (!current || !isUnprovisioned(current)) return false;
+      sessionRegistry.acquire(sessionId, this.projectId);
+      terminalRegistry.acquire(sessionId, this.projectId);
+      current.transitionToProvisioned(path, workspaceId, this._repository, savedSnapshot);
+      current.activate();
+      return true;
     });
     // 会话的 PR 在它打开时取(会话页里的 PR 视图用);❌ 列出时给每条会话各问一次 —— 381 条就是 381 问。
-    const opened = this.sessions.get(sessionId);
-    if (opened && isProvisioned(opened)) void this._reloadPrsForSession(opened);
+    // 打开只有一次:准备的回包和 sessionProvisioned 广播都会走到这里,只有真正把它转成已准备的那一次去取。
+    const session = this.sessions.get(sessionId);
+    if (opened && session && isProvisioned(session)) void this._reloadPrsForSession(session);
   }
 
   async setSessionPinned(sessionId: string, isPinned: boolean): Promise<void> {

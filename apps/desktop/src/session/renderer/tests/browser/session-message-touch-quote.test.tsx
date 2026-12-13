@@ -1,13 +1,26 @@
 import { useEffect, useRef } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createChatContext, createChatState, createChatView, buildChatTheme, DEFAULT_CONFIG } from '@gugu/session-chat-ui';
 import type { AcpChatStore } from '../../features/sessions/acp/acp-chat-store';
 import { useSessionMessageQuotes } from '../../features/sessions/acp/use-session-message-quotes';
 import { getSessionQuote } from '../../features/sessions/acp/session-quote-draft';
-import { finishRendererContentMenu, RENDERER_CONTENT_MENU_OPEN } from '@/lib/contentContextMenu';
-import type { ContentContextMenu } from '@shared/content-context-menu';
+import { finishRendererContentMenu, RENDERER_CONTENT_MENU_OPEN, RENDERER_MESSAGE_MENU_OPEN } from '@/lib/contentContextMenu';
+import type { RendererContentContextMenu, RendererMessageMenu } from '@/lib/contentContextMenu';
+import { FORWARD_PIECES_OPEN } from '@/components/chat/forwardToChats';
+import { platform } from '@/platform';
 import { createReactHarness } from '../../../../../../../tests/support/testHarness';
-import { until } from '../../../../../../../tests/support/awaitCondition';
+import { until, untilStable } from '../../../../../../../tests/support/awaitCondition';
+import { createRoot } from 'react-dom/client';
+import { act } from 'react';
+import { userEvent } from 'vitest/browser';
+import { SelectionLineLayer } from '../../features/sessions/annotations/selection-line';
+import { sessionAnnotations } from '../../features/sessions/annotations/session-annotations';
+import { ChatStoreProvider } from '@/store/chatContext';
+import { chatStore } from '../../../../../../../tests/support/testHarness';
+// project-selectors / open-web-link read the store through app-state-ref, which app-state binds when it loads;
+// this test loaded app-state only through them, so load it here as before.
+import '@renderer/lib/stores/app-state';
 
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }));
 vi.mock('@/platform', () => ({ platform: { writeClipboardText: vi.fn() } }));
@@ -15,13 +28,13 @@ vi.mock('@/platform', () => ({ platform: { writeClipboardText: vi.fn() } }));
 let harness: ReturnType<typeof createReactHarness>;
 afterEach(() => { vi.useRealTimers(); harness?.cleanup(); document.getSelection()?.removeAllRanges(); });
 
-async function mountMessage() {
-  const store = { sessionId: 'task-a' } as AcpChatStore;
+async function mountMessage(phone = true) {
+  const store = { sessionId: 'task-a', setDraftText: vi.fn(), chatState: { transcript: { state: { committedTurns: [] } } } } as unknown as AcpChatStore;
   function Harness() {
     const parent = useRef<HTMLDivElement>(null);
-    const quotes = useSessionMessageQuotes(store, useRef(null));
+    const quotes = useSessionMessageQuotes(store, useRef(null), { phone });
     useEffect(() => {
-      const context = createChatContext({ theme: buildChatTheme(DEFAULT_CONFIG, { preset: 'double', userGutter: 48, agentConversation: true }) });
+      const context = createChatContext({ locale: () => 'en-US', theme: buildChatTheme(DEFAULT_CONFIG, { preset: 'double', userGutter: 48, agentConversation: true }) });
       const state = createChatState(context);
       state.transcript.history.seed([{ id: 'turn', seq: 1, initiator: 'user', items: [{ kind: 'message', id: 'source', role: 'user', seq: 0, text: 'Original message words' }] }]);
       const view = createChatView({ context, state, parent: parent.current!, commands: { onMessageTextMount: quotes.onMessageTextMount } });
@@ -30,38 +43,85 @@ async function mountMessage() {
     return <div ref={parent} style={{ width: 390, height: 500 }} />;
   }
   harness = createReactHarness();
-  await harness.render(<Harness />);
-  await until('real conversation bubble is mounted', () => !!harness.container.querySelector('[data-user-card="source"]'));
-  const bubble = harness.container.querySelector<HTMLElement>('[data-user-card="source"]')!;
+  const findBubble = () => harness.container.querySelector<HTMLElement>('[data-user-card="source"]');
+  const findViewport = () => findBubble()?.closest<HTMLElement>('[data-chat-scroll]');
+  let deliveredScrolls = 0;
+  let deliveredTop = 0;
+  const onScroll = (event: Event) => {
+    deliveredScrolls++;
+    const viewport = findViewport();
+    if (viewport && event.target === viewport) deliveredTop = viewport.scrollTop;
+  };
+  document.addEventListener('scroll', onScroll, true);
+  try {
+    await harness.render(<Harness />);
+    // The browser can write the layout's scrollTop before delivering the scroll event that cancels a hold.
+    // Wait for the real viewport and that delivery, then for its geometry and scroll events to stop changing.
+    await until('the measured message viewport has delivered its scroll position', () => {
+      const viewport = findViewport();
+      return { height: viewport?.clientHeight, scrollTop: viewport?.scrollTop, deliveredTop };
+    }, ({ height, scrollTop, deliveredTop }) => !!height && scrollTop === deliveredTop);
+    await untilStable('the message bubble and native scroll delivery have settled', () => {
+      const viewport = findViewport();
+      const rect = findBubble()?.getBoundingClientRect();
+      return { rect: rect?.toJSON(), scrollTop: viewport?.scrollTop, scrollHeight: viewport?.scrollHeight, deliveredScrolls };
+    });
+  } finally { document.removeEventListener('scroll', onScroll, true); }
+  const bubble = findBubble()!;
   const text = bubble.querySelector<HTMLElement>('[data-conversation-text]')!;
   return { store, bubble, text };
+}
+
+// Solid's conditional children can emit empty Text markers before the actual message.
+function messageWords(text: HTMLElement): Text {
+  const walker = document.createTreeWalker(text, NodeFilter.SHOW_TEXT, {
+    acceptNode: node => node.textContent === 'Original message words'
+      ? NodeFilter.FILTER_ACCEPT
+      : NodeFilter.FILTER_SKIP,
+  });
+  const words = walker.nextNode();
+  if (!(words instanceof Text)) throw new Error('Original message words were not rendered as text');
+  return words;
 }
 
 function touch(target: HTMLElement, type: string, x = 20, y = 20) {
   target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerType: 'touch', clientX: x, clientY: y }));
 }
 
-it('opens the whole-message quote menu from phone bubble padding and preserves its real source', async () => {
+it('lifts the bubble into the chat\'s message menu from phone bubble padding: copy, quote and forward', async () => {
   const { store, bubble } = await mountMessage();
-  const requests: ContentContextMenu[] = [];
-  const capture = (event: Event) => requests.push((event as CustomEvent<ContentContextMenu>).detail);
-  window.addEventListener(RENDERER_CONTENT_MENU_OPEN, capture);
+  const requests: RendererMessageMenu[] = [];
+  const capture = (event: Event) => requests.push((event as CustomEvent<RendererMessageMenu>).detail);
+  const forwards: unknown[] = [];
+  const forward = (event: Event) => forwards.push((event as CustomEvent).detail);
+  window.addEventListener(RENDERER_MESSAGE_MENU_OPEN, capture);
+  window.addEventListener(FORWARD_PIECES_OPEN, forward);
   try {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     touch(bubble, 'pointerdown');
     await vi.advanceTimersByTimeAsync(501);
     expect(requests).toHaveLength(1);
-    expect(requests[0].items.some(item => 'id' in item && item.id === 'quote')).toBe(true);
-    finishRendererContentMenu(requests[0].requestId, 'quote');
-    await Promise.resolve();
+    const menu = requests[0];
+    expect(menu.lift?.bubble).toBe(bubble);
+    expect(menu.lift?.mine).toBe(true);
+    expect(menu.onEditMessage).toBeUndefined();
+    expect(menu.onForkSession).toBeUndefined();
+    menu.onForward?.();
+    expect(forwards).toEqual([[{ kind: 'text', sender: null, text: 'Original message words' }]]);
+    // Quoted as the chat quotes: a card with its source, never `> ` lines in the typed words.
+    menu.onQuoteToComposer?.();
+    expect(store.setDraftText).not.toHaveBeenCalled();
     expect(getSessionQuote(store)).toMatchObject({ source: { kind: 'session', sessionId: 'task-a', itemId: 'source' }, text: 'Original message words' });
-  } finally { window.removeEventListener(RENDERER_CONTENT_MENU_OPEN, capture); }
+  } finally {
+    window.removeEventListener(RENDERER_MESSAGE_MENU_OPEN, capture);
+    window.removeEventListener(FORWARD_PIECES_OPEN, forward);
+  }
 });
 
 it('leaves native text selection alone and cancels a padding hold when scrolling or unmounting', async () => {
   const { bubble, text } = await mountMessage();
   const capture = vi.fn();
-  window.addEventListener(RENDERER_CONTENT_MENU_OPEN, capture);
+  window.addEventListener(RENDERER_MESSAGE_MENU_OPEN, capture);
   try {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     touch(text, 'pointerdown');
@@ -76,13 +136,13 @@ it('leaves native text selection alone and cancels a padding hold when scrolling
     harness.cleanup();
     await vi.advanceTimersByTimeAsync(501);
     expect(capture).not.toHaveBeenCalled();
-  } finally { window.removeEventListener(RENDERER_CONTENT_MENU_OPEN, capture); }
+  } finally { window.removeEventListener(RENDERER_MESSAGE_MENU_OPEN, capture); }
 });
 
 it.each(['before', 'after'] as const)('handles an Android context menu arriving %s the hold timer only once', async timing => {
   const { bubble } = await mountMessage();
   const capture = vi.fn();
-  window.addEventListener(RENDERER_CONTENT_MENU_OPEN, capture);
+  window.addEventListener(RENDERER_MESSAGE_MENU_OPEN, capture);
   try {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     touch(bubble, 'pointerdown');
@@ -90,13 +150,11 @@ it.each(['before', 'after'] as const)('handles an Android context menu arriving 
     bubble.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }));
     await vi.advanceTimersByTimeAsync(501);
     expect(capture).toHaveBeenCalledOnce();
-    const request = (capture.mock.calls[0][0] as CustomEvent<ContentContextMenu>).detail;
-    expect(request.items.some(item => 'id' in item && item.id === 'quote')).toBe(true);
-    finishRendererContentMenu(request.requestId);
-  } finally { window.removeEventListener(RENDERER_CONTENT_MENU_OPEN, capture); }
+  } finally { window.removeEventListener(RENDERER_MESSAGE_MENU_OPEN, capture); }
 });
 
-it('offers only copying for selected text instead of turning it into a whole-message quote', async () => {
+it('offers copying for selected text on Android and keeps its handle adjustments', async () => {
+  vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('android');
   const { text } = await mountMessage();
   const capture = vi.fn();
   window.addEventListener(RENDERER_CONTENT_MENU_OPEN, capture);
@@ -107,9 +165,104 @@ it('offers only copying for selected text instead of turning it into a whole-mes
     selection.removeAllRanges(); selection.addRange(range);
     text.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     expect(capture).toHaveBeenCalledOnce();
-    const request = (capture.mock.calls[0][0] as CustomEvent<ContentContextMenu>).detail;
+    const request = (capture.mock.calls[0][0] as CustomEvent<RendererContentContextMenu>).detail;
     expect(request.items.filter(item => 'id' in item).map(item => item.id)).toEqual(['copy']);
-    expect(selection.toString()).toContain('Original message words');
-    finishRendererContentMenu(request.requestId);
+    expect(!!request.selectionRange).toBe(true);
+    const node = messageWords(text);
+    selection.setBaseAndExtent(node, 0, node, 8);
+    finishRendererContentMenu(request.requestId, 'copy');
+    await Promise.resolve();
+    expect(platform.writeClipboardText).toHaveBeenLastCalledWith('Original');
   } finally { window.removeEventListener(RENDERER_CONTENT_MENU_OPEN, capture); }
+});
+
+it('leaves the Android context-menu event available if the text range disappears after the press', async () => {
+  const android = vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('android');
+  const { text } = await mountMessage();
+  // Recorded, not swallowed: the menu handler must not throw to leave the event alone.
+  const errors: unknown[] = [];
+  const onError = (event: ErrorEvent) => { errors.push(event.error); event.preventDefault(); };
+  const onContextMenu = vi.fn();
+  window.addEventListener('error', onError, true);
+  document.body.addEventListener('contextmenu', onContextMenu);
+  try {
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    const selection = document.getSelection()!;
+    selection.addRange(range);
+    text.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse', button: 2 }));
+    selection.removeAllRanges();
+    const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    text.dispatchEvent(event);
+    expect(errors).toEqual([]);
+    expect(event.defaultPrevented).toBe(false);
+    expect(onContextMenu).toHaveBeenCalledExactlyOnceWith(event);
+  } finally {
+    android.mockRestore();
+    window.removeEventListener('error', onError, true);
+    document.body.removeEventListener('contextmenu', onContextMenu);
+  }
+});
+
+it('offers the selection menu for selected text on the phone web build', async () => {
+  vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('web');
+  vi.mocked(platform.writeClipboardText).mockResolvedValue(undefined);
+  const { text } = await mountMessage();
+  const capture = vi.fn();
+  window.addEventListener(RENDERER_MESSAGE_MENU_OPEN, capture);
+  try {
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    const selection = document.getSelection()!;
+    selection.removeAllRanges(); selection.addRange(range);
+    text.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    expect(capture).toHaveBeenCalledOnce();
+    const request = (capture.mock.calls[0][0] as CustomEvent<RendererMessageMenu>).detail;
+    expect(request.hasSelection).toBe(true);
+    // A phone's selection is copied only (its quote and comment come with the phone's own change).
+    expect(request.onQuoteToComposer).toBeUndefined();
+    expect(request.onCommentSelection).toBeUndefined();
+    request.onCopy?.();
+    await Promise.resolve();
+    expect(platform.writeClipboardText).toHaveBeenLastCalledWith('Original message words');
+  } finally { window.removeEventListener(RENDERER_MESSAGE_MENU_OPEN, capture); }
+});
+
+it('offers 引用 and 评论 on a desktop selection: the comment at the selection, into the task\'s draft; the whole message is still quoted', async () => {
+  const draft = sessionAnnotations.forSession('task-a');
+  draft.clear();
+  const layerHost = document.createElement('div');
+  document.body.append(layerHost);
+  const layer = createRoot(layerHost);
+  await act(async () => layer.render(<ChatStoreProvider value={chatStore()}><SelectionLineLayer /></ChatStoreProvider>));
+  const { text } = await mountMessage(false);
+  const capture = vi.fn();
+  window.addEventListener(RENDERER_MESSAGE_MENU_OPEN, capture);
+  try {
+    const range = document.createRange();
+    const words = messageWords(text);
+    range.setStart(words, 0); range.setEnd(words, 'Original message'.length);
+    document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
+    const box = range.getBoundingClientRect();
+    text.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: box.left, clientY: box.bottom }));
+    const request = (capture.mock.calls[0][0] as CustomEvent<RendererMessageMenu>).detail;
+    expect(request.onQuoteToComposer).toBeDefined();
+    await act(async () => request.onCommentSelection!());
+    await until('the numbered comment box at the selection', () => document.querySelector('[data-selection-line] [data-annotation-editor]')?.textContent?.includes('1') ?? false);
+    await userEvent.keyboard('Say why');
+    await userEvent.keyboard('{Enter}');
+    await until('the comment joined the draft', () => draft.items.length === 1);
+    expect(draft.items[0]).toMatchObject({ kind: 'message', messageId: 'source', authorId: null, authorName: expect.any(String), text: 'Original message', annotation: 'Say why', number: 1 });
+    expect(document.querySelector('[data-selection-line]')).toBeNull();
+    document.getSelection()!.removeAllRanges();
+    text.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: box.left, clientY: box.bottom }));
+    const whole = (capture.mock.calls[1][0] as CustomEvent<RendererMessageMenu>).detail;
+    expect(whole.onCommentSelection).toBeUndefined();
+    expect(whole.onQuoteToComposer).toBeDefined();
+  } finally {
+    window.removeEventListener(RENDERER_MESSAGE_MENU_OPEN, capture);
+    draft.clear();
+    await act(async () => layer.unmount());
+    layerHost.remove();
+  }
 });

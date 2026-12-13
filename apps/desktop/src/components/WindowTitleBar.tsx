@@ -5,6 +5,7 @@ import type { SidebarTab } from '@gugu/core/shared/enums/sidebarTabModels'
 import type { ActiveSection } from '@gugu/core/shared/enums/settingsSectionModels'
 import { ArrowLeft, ArrowRight } from '@/lib/icons'
 import { listSlotOf, usePanelToggle } from '../lib/panelToggles'
+import { useHotkeyText, useShortcutTitle } from '@renderer/lib/ui/shortcut'
 import { UI_EVENTS } from '../lib/uiEvents'
 import type { WindowMenuCommand } from '../../shared/window-menu-commands'
 import type { ShellNavigation } from '../hooks/useShellNavigation'
@@ -14,7 +15,7 @@ import type { DesktopWindowBridge } from './WindowControls'
 import './WindowTitleBar.css'
 
 /**
- * @@@win-titlebar-row — Windows 的独立标题栏行:标准 Windows 应用的那条顶栏。
+ * @@@win-titlebar-row — Windows / Linux 的独立标题栏行:标准 Windows 应用的那条顶栏,Linux 同一条。
  *
  *   [← →] [文件 编辑 视图 帮助] ·········(拖拽区)········· [– □ ×]
  *
@@ -34,7 +35,7 @@ function focusedElement(): HTMLElement | null {
   return element instanceof HTMLElement && element !== document.body ? element : null
 }
 
-export interface WindowTitleBarProps {
+interface WindowTitleBarProps {
   /** 窗口桥(preload 的 desktopWindow);只在它存在时才会画这一行。 */
   desktopWindow: DesktopWindowBridge
   /** 最小化 / 最大化 / 关闭 —— 由挂载入口 WindowControls 交进来(按钮实现与状态都住在那边)。 */
@@ -55,6 +56,8 @@ export function WindowTitleBar({ desktopWindow: dw, controls, navigation, active
   // 编辑 / 缩放命令等菜单**关完**再下:关闭动画期间焦点还停在菜单项上(Base UI 在动画结束后才把焦点还回去),
   // 这时下「全选」会选中整页而不是输入框(实测:Undo 碰巧不挑焦点,Select all 挑)。
   const pendingCommandRef = useRef<WindowMenuCommand | null>(null)
+  const hotkeyText = useHotkeyText()
+  const shortcutTitle = useShortcutTitle()
   const listPanel = usePanelToggle(listSlotOf(activeTab))
 
   const rememberFocus = (event: SyntheticEvent) => {
@@ -91,7 +94,7 @@ export function WindowTitleBar({ desktopWindow: dw, controls, navigation, active
         <IconButton
           size="sm"
           aria-label={t('shell.titlebar.goBack')}
-          title={t('shell.titlebar.goBack')}
+          title={shortcutTitle(t('shell.titlebar.goBack'), 'app.navigateBack')}
           disabled={!navigation.canGoBack}
           onClick={navigation.goBack}
         >
@@ -100,7 +103,7 @@ export function WindowTitleBar({ desktopWindow: dw, controls, navigation, active
         <IconButton
           size="sm"
           aria-label={t('shell.titlebar.goForward')}
-          title={t('shell.titlebar.goForward')}
+          title={shortcutTitle(t('shell.titlebar.goForward'), 'app.navigateForward')}
           disabled={!navigation.canGoForward}
           onClick={navigation.goForward}
         >
@@ -110,18 +113,18 @@ export function WindowTitleBar({ desktopWindow: dw, controls, navigation, active
 
       <Menubar
         ref={menubarRef}
-        className="gg-titlebar-menubar"
+        className="gg-titlebar-menubar gg-focus-ring-ink"
         modal={false}
         aria-label={t('shell.titlebar.menubar')}
         onPointerDownCapture={rememberFocus}
         onKeyDownCapture={rememberFocus}
       >
         <TitlebarMenu label={t('shell.titlebar.menus.file')} restoreFocusRef={restoreFocusRef} onClosed={flushWindowCommand}>
-          <MenuItem onClick={onNewAgent}>{t('shell.titlebar.items.newAgent')}</MenuItem>
+          <MenuItem shortcut={hotkeyText('app.newSession')} onClick={onNewAgent}>{t('shell.titlebar.items.newAgent')}</MenuItem>
           <MenuSeparator />
-          <MenuItem onClick={() => onOpenSettings('account')}>{t('shell.titlebar.items.settings')}</MenuItem>
+          <MenuItem shortcut={hotkeyText('app.settings')} onClick={() => onOpenSettings('account')}>{t('shell.titlebar.items.settings')}</MenuItem>
           <MenuSeparator />
-          <MenuItem onClick={() => dw.close()}>{t('shell.titlebar.items.exit')}</MenuItem>
+          <MenuItem onClick={() => dw.quit()}>{t('shell.titlebar.items.exit')}</MenuItem>
         </TitlebarMenu>
 
         <TitlebarMenu label={t('shell.titlebar.menus.edit')} restoreFocusRef={restoreFocusRef} onClosed={flushWindowCommand}>
@@ -142,8 +145,8 @@ export function WindowTitleBar({ desktopWindow: dw, controls, navigation, active
           <MenuSeparator />
           <MenuItem shortcut={listPanel?.shortcut} disabled={!listPanel} onClick={() => listPanel?.toggle()}>{t('shell.titlebar.items.toggleSidebar')}</MenuItem>
           <MenuSeparator />
-          <MenuItem disabled={!navigation.canGoBack} onClick={navigation.goBack}>{t('shell.titlebar.goBack')}</MenuItem>
-          <MenuItem disabled={!navigation.canGoForward} onClick={navigation.goForward}>{t('shell.titlebar.goForward')}</MenuItem>
+          <MenuItem shortcut={hotkeyText('app.navigateBack')} disabled={!navigation.canGoBack} onClick={navigation.goBack}>{t('shell.titlebar.goBack')}</MenuItem>
+          <MenuItem shortcut={hotkeyText('app.navigateForward')} disabled={!navigation.canGoForward} onClick={navigation.goForward}>{t('shell.titlebar.goForward')}</MenuItem>
           <MenuSeparator />
           <MenuItem shortcut="Ctrl+0" onClick={() => runWindowCommand('resetZoom')}>{t('shell.titlebar.items.actualSize')}</MenuItem>
           <MenuItem shortcut="Ctrl++" onClick={() => runWindowCommand('zoomIn')}>{t('shell.titlebar.items.zoomIn')}</MenuItem>
@@ -153,7 +156,7 @@ export function WindowTitleBar({ desktopWindow: dw, controls, navigation, active
         </TitlebarMenu>
 
         <TitlebarMenu label={t('shell.titlebar.menus.help')} restoreFocusRef={restoreFocusRef} onClosed={flushWindowCommand}>
-          {/* 报障入口只有侧栏那一个弹窗,这里只是再给一个开它的地方(同一事件,见 Sidebar)。 */}
+          {/* 与头像菜单的「问题反馈」开同一个弹窗(同一事件,见 FeedbackHost)。 */}
           <MenuItem onClick={() => window.dispatchEvent(new CustomEvent(UI_EVENTS.sessionpageOpenFeedback))}>
             {t('shell.titlebar.items.feedback')}
           </MenuItem>

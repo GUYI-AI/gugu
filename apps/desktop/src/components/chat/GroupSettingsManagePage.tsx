@@ -3,8 +3,8 @@ import { useTranslation } from 'react-i18next'
 import type { GroupChatSettings, GroupJoinMode, UpdateGroupChatSettingsInput } from '@gugu/core/shared/types/chat'
 import { GroupAgentFloodSettings } from './GroupAgentFloodSettings'
 import { joinModeDescription } from './chatPresentation'
-import { isProjectGroupChat } from '../../lib/groupMemberPermissions'
-import { GroupInviteLinkBlock, SettingsToggleRow } from './groupSettingsUi'
+import { SettingsNavRow, SettingsToggleRow } from './groupSettingsUi'
+import { Unknown } from '../ui/Unknown'
 import {
   settingsCenteredRowStyle,
   settingsInputStyle,
@@ -16,7 +16,7 @@ import {
   settingsSelectStyle,
 } from './groupSettingsStyles'
 
-const firstSectionLabelStyle: CSSProperties = { ...settingsSectionLabelStyle, borderTop: 'none', paddingTop: 0, marginTop: 0 }
+const firstSectionLabelStyle: CSSProperties = { ...settingsSectionLabelStyle, marginTop: 0 }
 const limitErrorStyle: CSSProperties = { fontSize: 'var(--font-caption)', color: 'var(--danger-fg)', marginTop: -8, paddingBottom: 8 }
 const limitStyle: CSSProperties = { ...settingsMutedTextStyle, display: 'flex', alignItems: 'center', gap: 4 }
 
@@ -25,13 +25,15 @@ const limitStyle: CSSProperties = { ...settingsMutedTextStyle, display: 'flex', 
  * 原来这些开关对普通成员以禁用态铺在一级页上;现在整页只对管理者存在。
  * 所有项即时落库(useGroupChatSettings.update);成员上限是数字,回车或失焦才写。
  */
-export function GroupSettingsManagePage({ chatId, settings, totalMembers, inviteLink, onUpdate, onOpenPoster }: {
+export function GroupSettingsManagePage({ chatId, settings, totalMembers, onUpdate, webhookCount, onOpenWebhooks }: {
   chatId: string
   settings: GroupChatSettings
-  totalMembers: number
-  inviteLink: string | null
+  /** null until the roster is read. */
+  totalMembers: number | null
   onUpdate: (input: UpdateGroupChatSettingsInput) => Promise<boolean>
-  onOpenPoster: () => void
+  /** #3934 null until the group's webhooks are read. */
+  webhookCount: number | null
+  onOpenWebhooks: () => void
 }) {
   const { t } = useTranslation('messaging')
   const [maxMembersDraft, setMaxMembersDraft] = useState(String(settings.max_members))
@@ -47,15 +49,9 @@ export function GroupSettingsManagePage({ chatId, settings, totalMembers, invite
     void onUpdate({ max_members: next }).then((ok) => { if (!ok) setMaxMembersDraft(String(settings.max_members)) })
   }
 
-  const projectGroup = isProjectGroupChat(chatId)
   return (
     <>
       <div style={firstSectionLabelStyle}>{t('group.settings.sectionJoin')}</div>
-      {/* 项目群不拉人(gugu-dev#181):入群方式、成员邀请、邀请链接都不提供,说一句原因;agent 那几样照旧。 */}
-      {projectGroup ? (
-        <div data-testid="project-group-no-invite" style={settingsRowStyle}><div style={settingsRowSubtitleStyle}>{t('group.projectGroupNoInvite')}</div></div>
-      ) : (
-        <>
       <div style={settingsRowStyle}>
         <div>
           <div style={settingsRowTitleStyle}>{t('group.settings.joinMode')}</div>
@@ -79,8 +75,6 @@ export function GroupSettingsManagePage({ chatId, settings, totalMembers, invite
         checked={settings.allow_member_invite}
         onChange={(next) => { void onUpdate({ allow_member_invite: next }) }}
       />
-        </>
-      )}
       <SettingsToggleRow
         title={t('group.settings.agentApproval')}
         description={t('group.settings.agentApprovalDescription')}
@@ -89,8 +83,6 @@ export function GroupSettingsManagePage({ chatId, settings, totalMembers, invite
         onChange={(next) => { void onUpdate({ agent_join_approval: next }) }}
       />
 
-      {projectGroup ? null : (
-        <>
       <div style={settingsSectionLabelStyle}>{t('group.settings.sectionInvite')}</div>
       <SettingsToggleRow
         title={t('group.settings.inviteLink')}
@@ -99,21 +91,21 @@ export function GroupSettingsManagePage({ chatId, settings, totalMembers, invite
         checked={settings.invite_link_enabled}
         onChange={(next) => { void onUpdate({ invite_link_enabled: next }) }}
       />
-      {/* 开关关掉时链接对加入无效(DB RPC 拒 token join),所以连链接带海报一起收起(#1164-G2 / #445)。 */}
-      {settings.invite_link_enabled && inviteLink ? <GroupInviteLinkBlock inviteLink={inviteLink} onOpenPoster={onOpenPoster} /> : null}
 
-        </>
-      )}
 
       <div style={settingsSectionLabelStyle}>{t('group.settings.sectionAgents')}</div>
       {/* @@@5856 / #5999 agent 数量线(含话题阈值)统一在群设置里管,❌ 回到成员面板。 */}
-      <GroupAgentFloodSettings key={chatId} chatId={chatId} editable />
+      <GroupAgentFloodSettings key={chatId} chatId={chatId} scope="group" />
+
+      <div style={settingsSectionLabelStyle}>{t('group.settings.sectionExternal')}</div>
+      <SettingsNavRow title={t('group.webhooks.title')} testId="group-settings-webhooks" onClick={onOpenWebhooks}
+        value={webhookCount === null ? <Unknown className="w-[4ch]" /> : webhookCount ? t('group.webhooks.navCount', { count: webhookCount }) : t('group.webhooks.navNone')} />
 
       <div style={settingsSectionLabelStyle}>{t('group.settings.sectionMembers')}</div>
       <div style={settingsCenteredRowStyle}>
         <div style={settingsRowTitleStyle}>{t('group.settings.memberLimit')}</div>
         <div style={limitStyle}>
-          <span>{totalMembers} /</span>
+          <span>{totalMembers ?? <Unknown className="w-[2ch]" />} /</span>
           <input
             type="number"
             min={1}
@@ -128,13 +120,6 @@ export function GroupSettingsManagePage({ chatId, settings, totalMembers, invite
         </div>
       </div>
       {limitInvalid ? <div role="alert" style={limitErrorStyle}>{t('group.settings.memberLimitError')}</div> : null}
-      <SettingsToggleRow
-        title={t('group.settings.hideHistory')}
-        description={t('group.settings.hideHistoryDescription')}
-        ariaLabel={t('group.settings.hideHistoryAria')}
-        checked={settings.hide_history}
-        onChange={(next) => { void onUpdate({ hide_history: next }) }}
-      />
     </>
   )
 }

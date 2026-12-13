@@ -1,0 +1,49 @@
+import { renderDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
+import { expect, it } from 'vitest';
+import type { TranscriptMessage, TranscriptTurn } from '../acp/client';
+import { isOwnerTypedInput, personalConversationMessages, personalConversationPreview } from './personal-conversation';
+
+const chat = (chatKind: 'dm' | 'group') => renderDeliveryEnvelope({ route: 'chat', chat: `${chatKind}-1`, chatKind, from: 'Someone',
+  fromId: 'user:someone', fromType: 'human', messageId: `msg:${chatKind}`, at: '2026-12-06 08:00 UTC', content: 'hello' });
+const user = (id: string, text: string, _meta: Record<string, unknown>): TranscriptMessage =>
+  ({ kind: 'message', id, seq: 0, role: 'user', text, _meta });
+const reply = (id: string): TranscriptMessage => ({ kind: 'message', id: `reply-${id}`, seq: 0, role: 'assistant', text: `re ${id}` });
+const turn = (trigger: TranscriptTurn['trigger'], items: TranscriptMessage[]): TranscriptTurn =>
+  ({ id: 't', seq: 0, initiator: 'user', trigger, startedAt: 1, items });
+
+it('is the owner\'s typing only when the message was queued as manual and carries no envelope', () => {
+  expect(isOwnerTypedInput(user('a', 'typed here', { guguOrigin: 'manual' }))).toBe(true);
+  expect(isOwnerTypedInput(user('b', chat('dm'), { guguOrigin: 'manual' }))).toBe(false);
+  expect(isOwnerTypedInput(user('c', chat('group'), { guguOrigin: 'communication' }))).toBe(false);
+  expect(isOwnerTypedInput(user('d', 'opening brief', { guguOrigin: 'typed' }))).toBe(false);
+  expect(isOwnerTypedInput(user('e', 'no record', {}))).toBe(false);
+});
+
+it('decides each segment by its own message, whoever opened the turn', () => {
+  const selected = personalConversationMessages(turn({ kind: 'owner' }, [
+    user('group', chat('group'), { guguOrigin: 'communication' }), reply('group'),
+    user('typed', 'now this', { guguOrigin: 'manual' }), reply('typed'),
+  ]));
+  expect(selected.map(item => item.text)).toEqual(['now this', 're typed']);
+});
+
+it('still reads records written before guguOrigin by their stored owner flag and their turn', () => {
+  const selected = personalConversationMessages(turn({ kind: 'delivery' }, [
+    user('delivery', chat('group'), {}), reply('first'),
+    user('steer', 'owner steers', { guguOwnerInput: true }), reply('second'),
+  ]));
+  expect(selected.map(item => item.text)).toEqual(['owner steers', 're second']);
+});
+
+it('keeps a completed App delivery out of the sidebar without hiding a pasted example or the reply', () => {
+  const typed = (id: string, text: string) => user(id, text, { guguOrigin: 'manual' });
+  const preview = (...items: TranscriptMessage[]) => personalConversationPreview(turn({ kind: 'owner' }, items))?.text;
+  const example = '<gugu_human_tool_result>\n' + JSON.stringify({
+    tool: 'app_install', request_id: 'test', state: 'finished', result: { installed: false, outcome: 'declined' },
+  }) + '\n</gugu_human_tool_result>';
+  const receipt = typed('receipt', example + '\nThis is the actual outcome of the original human request. Pending was not approval. Continue only the corresponding work.');
+  expect(preview(receipt)).toBeUndefined();
+  expect(preview(typed('manual', 'My last question'), receipt)).toBe('My last question');
+  expect(preview(receipt, { ...reply('done'), at: 2 })).toBe('re done');
+  expect(preview(typed('example', example))).toBe(example.replaceAll('\n', ' '));
+});

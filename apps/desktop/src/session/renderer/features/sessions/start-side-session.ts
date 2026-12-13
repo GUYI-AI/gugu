@@ -1,12 +1,13 @@
+import { sessionConversationTabId } from './view/session-pane-policy';
 import { messageForUser } from '@/lib/userFacingError';
 import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
 import { getSessionView } from '@renderer/features/sessions/stores/session-selectors';
 import { toast } from '@renderer/lib/hooks/use-toast';
-import { rpcOn } from '@renderer/lib/ipc';
+import { agentMetadata } from '@renderer/lib/stores/agent-replicas';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { log } from '@renderer/utils/logger';
-import type { AgentPayload } from '@shared/core/agents/agent-payload';
+import { agentForksOn, type AgentPayload } from '@shared/core/agents/agent-payload';
 import { activeChatSessionId } from './view/session-pane-policy';
 
 /**
@@ -25,8 +26,7 @@ export function canStartSideSession(
     // Agent metadata is loaded asynchronously. An unresolved list is not evidence that
     // the provider lacks fork support; startSideSession performs the authoritative check.
     (agents === undefined ||
-      agents.find((agent) => agent.id === candidate.source.providerId)?.capabilities.sessions.fork ===
-        'supported')
+      agentForksOn(agents.find((agent) => agent.id === candidate.source.providerId)?.capabilities, 'acp'))
   );
 }
 
@@ -36,10 +36,9 @@ function sourceForSideSession(projectId: string, pageSessionId: string) {
   const sessionId = activeChatSessionId(paneLayout);
   if (!sessionId) return undefined;
   const source = sessionRegistry.get(sessionId)?.sessions.get(sessionId)?.data;
-  if (!source) return undefined;
-  const forkFromProviderSessionId = source.providerSessionId ?? (source.runtime === 'pty' ? source.id : undefined);
-  if (!forkFromProviderSessionId) return undefined;
-  return { source, forkFromProviderSessionId };
+  // Only a chat session: the host opens a side chat from an ACP session and refuses a terminal one.
+  if (source?.runtime !== 'acp' || !source.providerSessionId) return undefined;
+  return { source, forkFromProviderSessionId: source.providerSessionId };
 }
 
 /** Open a side chat and surface capability drift instead of silently creating a new session. */
@@ -50,10 +49,9 @@ export function startSideSession(projectId: string, sessionId: string): void {
   const { source, forkFromProviderSessionId } = candidate;
 
   // 能不能分叉问会话所在的那台机器(别的机器上的会话,agent 装在那台机器上)。
-  void rpcOn(machineRegistry.machineOf(source.id))
-    .agents.get(source.providerId)
+  void agentMetadata.reread(machineRegistry.machineOf(source.id), source.providerId)
     .then((agent) => {
-      if (agent?.capabilities.sessions.fork !== 'supported') {
+      if (!agentForksOn(agent?.capabilities, 'acp')) {
         throw new Error(
           translateSessionMessage('chat.forkUnsupported', {
             name: agent?.name ?? source.providerId,
@@ -70,7 +68,7 @@ export function startSideSession(projectId: string, sessionId: string): void {
             forkedFromSessionId: source.id,
           },
         },
-        { preview: false, beside: true }
+        { from: sessionConversationTabId(sessionView.paneLayout, source.id), intent: 'navigate' }
       );
       sessionView.setFocusedRegion('main');
     })

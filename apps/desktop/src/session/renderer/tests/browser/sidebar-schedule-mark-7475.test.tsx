@@ -1,4 +1,6 @@
 import { createRoot, type Root } from 'react-dom/client';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { Clock } from '@/lib/icons';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { until } from '../../../../../../../tests/support/awaitCondition';
@@ -40,11 +42,11 @@ async function mount(status: AgentStatus | null, schedule: SessionpageScheduleDi
   root.render(
     <SessionLocalizationProvider>
       <SessionRowShell
-        sessionId="s-1" rowVariant="tree" depth={0} hasChildren={false} expanded={false}
-        needsAttention={false} title="盯一下 CI" harness={null} presentation={status ? presentAgentStatus({ reading: { status, detail: null } }) : null}
+        sessionId="s-1" depth={0} hasChildren={false} expanded={false}
+        title="盯一下 CI" harness={null} presentation={status ? presentAgentStatus({ reading: { status, detail: null } }) : null}
         lastInteractedAt={new Date(Date.now() - 3 * 3600_000).toISOString()} schedule={schedule}
         doneUnread={false} isActive={false} isCursor={false} isPendingArchive={false}
-        quickActions={{ isPinned: false, onSetPinned: () => {}, archiveLabel: 'Archive', onArchive: () => {} }}
+        quickActions={{ isPinned: false, onSetPinned: () => {}, end: { label: 'Archive', icon: null, onClick: () => {} } }}
         onOpen={() => {}}
       />
     </SessionLocalizationProvider>,
@@ -52,7 +54,8 @@ async function mount(status: AgentStatus | null, schedule: SessionpageScheduleDi
   await until('row rendered', () => host.querySelector('[data-session-id]') != null);
 }
 
-const mark = () => host.querySelector<HTMLElement>('[data-session-schedule]');
+// The resting mark at the row's end (the hover layer carries the same glyph again, @@@one-row-mark).
+const mark = () => host.querySelector<HTMLElement>('[data-row-hover-actions] > :last-child [data-session-schedule]');
 const time = () => host.querySelector('[data-session-id] time');
 
 it('空闲:行尾只有一枚钟,盖掉最后活动的时间;读屏读得到整句', async () => {
@@ -61,6 +64,8 @@ it('空闲:行尾只有一枚钟,盖掉最后活动的时间;读屏读得到整�
   expect(mark()!.dataset.sessionSchedule).toBe('pending');
   expect(mark()!.textContent).toBe('');
   expect(mark()!.querySelector('svg')).not.toBeNull();
+  // #3371 定时一律是侧栏头「已安排」那枚钟(Clock),和行尾一样。
+  expect(mark()!.querySelector('svg')!.innerHTML).toBe(new DOMParser().parseFromString(renderToStaticMarkup(<Clock />), 'text/html').querySelector('svg')!.innerHTML);
   expect(time()).toBeNull();
   expect(mark()!.getAttribute('aria-label')).toContain('检查 CI 结果');
 });
@@ -69,23 +74,24 @@ it('鼠标:指针进行,钟排进 hover 层置顶 / 归档的左边(不叠),停�
   await mount('idle', inAnHour());
   const row = host.querySelector<HTMLElement>('[data-session-id]')!;
   await userEvent.hover(row);
-  const hoverMark = () => host.querySelector<HTMLElement>('[data-session-schedule-hover]');
+  const hoverMark = () => host.querySelector<HTMLElement>('[data-row-mark-tip]');
   await until('hover mark shown', () => hoverMark() != null && getComputedStyle(hoverMark()!.parentElement!).opacity === '1');
   const clock = hoverMark()!.getBoundingClientRect();
   const pin = host.querySelector<HTMLElement>('[data-row-hover-actions] button')!.getBoundingClientRect();
   expect(clock.width).toBeGreaterThan(0);
+  expect(hoverMark()!.querySelector('svg')!.innerHTML).toBe(new DOMParser().parseFromString(renderToStaticMarkup(<Clock />), 'text/html').querySelector('svg')!.innerHTML);
   expect(clock.right).toBeLessThanOrEqual(pin.left);
   // 车道留够了三枚:hover 层不越过这一格的左边(滚到末尾的标题不被盖)。
   const lane = host.querySelector<HTMLElement>('[data-row-hover-actions]')!.getBoundingClientRect();
   expect(clock.left).toBeGreaterThanOrEqual(lane.left - 0.5);
 
   await userEvent.hover(hoverMark()!);
-  await until('tooltip', () => document.querySelector('[data-testid="session-schedule-tooltip"]') != null);
-  const tip = document.querySelector('[data-testid="session-schedule-tooltip"]')!.textContent!;
+  await until('tooltip', () => document.querySelector('[data-testid="sidebar-row-mark-tooltip"]') != null);
+  const tip = document.querySelector('[data-testid="sidebar-row-mark-tooltip"]')!.textContent!;
   expect(tip).toContain('检查 CI 结果');
   expect(tip).toMatch(/\d\d:\d\d/);
   // 几条:那一句里的条数(界面语言跟着测试的 locale,两种都认)。
-  expect(tip).toMatch(/2 (个定时|scheduled)/);
+  expect(tip).toMatch(/2 (个定时|tasks scheduled)/);
 });
 
 it('阴控:没有定时就照旧是那个时间', async () => {
@@ -94,17 +100,19 @@ it('阴控:没有定时就照旧是那个时间', async () => {
   expect(mark()).toBeNull();
 });
 
-it.each(['working', 'needs_user', 'error'] as const)('%s:让位给状态的标志(hover 层也不多那一枚)', async (status) => {
+it.each(['working', 'needs_user', 'error'] as const)('%s:让位给状态的标志(hover 层也不多一枚钟)', async (status) => {
   await mount(status, inAnHour());
   await until('row settled', () => host.querySelector('[data-row-hover-actions]') != null);
   expect(mark()).toBeNull();
-  expect(host.querySelector('[data-session-schedule-hover]')).toBeNull();
+  expect(host.querySelector('[data-row-mark-tip] [data-session-schedule]')).toBeNull();
 });
 
-it('最近一次没送到:空闲时是 ⚠,在跑时同样让位', async () => {
+it('最近一次没送到不上行:还会回来的照旧是钟,只剩没送到的照旧是那个时间', async () => {
   const failing = { ...inAnHour(), attention: { kind: 'failed' as const, title: '回归汇总' } };
   await mount('idle', failing);
-  await until('attention mark', () => mark()?.dataset.sessionSchedule === 'attention');
-  await mount('working', failing);
-  await until('yields to working', () => mark() == null);
+  await until('clock mark', () => mark()?.dataset.sessionSchedule === 'pending');
+  expect(mark()!.querySelector('svg')!.innerHTML).toBe(new DOMParser().parseFromString(renderToStaticMarkup(<Clock />), 'text/html').querySelector('svg')!.innerHTML);
+  await mount('idle', { ...failing, nextAt: null });
+  await until('relative time', () => time() != null);
+  expect(mark()).toBeNull();
 });

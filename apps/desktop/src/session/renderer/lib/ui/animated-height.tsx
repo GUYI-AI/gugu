@@ -2,15 +2,7 @@ import { motion } from 'framer-motion';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { cn } from '@renderer/utils/utils';
 
-export function AnimatedHeight({
-  children,
-  className,
-  onAnimatingChange,
-}: {
-  children: React.ReactNode;
-  className?: string;
-  onAnimatingChange?: (isAnimating: boolean) => void;
-}) {
+export function AnimatedHeight({ children }: { children: React.ReactNode }) {
   const contentRef = useRef<HTMLDivElement>(null);
   // Track the last observed height in a ref so the ResizeObserver callback
   // can detect actual changes without putting a side effect (setIsAnimating)
@@ -52,15 +44,11 @@ export function AnimatedHeight({
     return () => ro.disconnect();
   }, []);
 
-  useEffect(() => {
-    onAnimatingChange?.(isAnimating);
-  }, [isAnimating, onAnimatingChange]);
-
   return (
     <motion.div
       animate={{ height: height ?? 'auto' }}
       transition={{ duration: 0.25, ease: 'easeInOut' }}
-      className={cn('w-full', isAnimating ? 'overflow-hidden' : 'overflow-visible', className)}
+      className={cn('w-full', isAnimating ? 'overflow-hidden' : 'overflow-visible')}
       onAnimationComplete={() => setIsAnimating(false)}
     >
       <div ref={contentRef}>{children}</div>

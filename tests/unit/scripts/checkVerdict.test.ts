@@ -23,6 +23,7 @@ import {
   deriveCheckProfiles,
   evaluateCheckSnapshots,
   eventHasSubscribingWorkflow,
+  hasUnsubscribedPushEvent,
   shouldReadPullRequestMergeState,
   GITHUB_PR_FILES_API_CAP,
   JOB_OUTPUTS_MARKER,
@@ -30,7 +31,7 @@ import {
   parseJobOutputsAnnotations,
   pullRequestEvents,
   workflowRunsForEvent
-} from '../../../scripts/check-verdict.mjs'
+} from '../../../scripts/ci/check-verdict.mts'
 
 type CheckRun = {
   id: number
@@ -42,6 +43,19 @@ type CheckRun = {
 
 function inventoryEntry(path: string, workflow: object) {
   return { path, source: YAML.stringify(workflow) }
+}
+
+function realCiEntry() {
+  const source = readFileSync('.github/workflows/ci.yml', 'utf8')
+  const workflow = YAML.parse(source)
+  const reusableWorkflows = Object.fromEntries(Object.values(workflow.jobs)
+    .filter((job) => (job as { uses?: string }).uses)
+    .map((job) => {
+      const use = (job as { uses: string }).uses
+      const [workflowPath, sha] = use.replace('GUYI-AI/gugu/', '').split('@')
+      return [use, { path: workflowPath, source: execFileSync('git', ['show', `${sha}:${workflowPath}`], { encoding: 'utf8' }) }]
+    }))
+  return { path: '.github/workflows/ci.yml', source, reusableWorkflows }
 }
 
 function event(overrides: Record<string, unknown> = {}) {
@@ -121,7 +135,7 @@ describe('exact-head check verdict', () => {
   it('rejects abbreviated head SHAs with a rev-parse repair hint', () => {
     const result = spawnSync(
       process.execPath,
-      [resolve('scripts/check-verdict.mjs'), '--sha', '7d435d2501', '--push', 'dev'],
+      [resolve('scripts/ci/check-verdict.mts'), '--sha', '7d435d2501', '--push', 'dev'],
       { cwd: process.cwd(), encoding: 'utf8' }
     )
 
@@ -137,7 +151,7 @@ describe('exact-head check verdict', () => {
     const result = spawnSync(
       process.execPath,
       [
-        resolve('scripts/check-verdict.mjs'),
+        resolve('scripts/ci/check-verdict.mts'),
         '--sha',
         '7d435d25015b2c15ea3c7f729799cddd399405a7',
         '--push',
@@ -421,6 +435,60 @@ describe('exact-head check verdict', () => {
     })
   })
 
+  it('treats an unsubscribed push as terminal without claiming CI passed', () => {
+    const workflows = [inventoryEntry('.github/workflows/ci.yml', {
+      on: { pull_request: null, workflow_dispatch: null },
+      jobs: { gate: { name: 'Typecheck, lint, and test', 'runs-on': 'fixture' } }
+    })]
+    const result = evaluateCheckSnapshots(deriveCheckProfiles([event({ workflows })]), [[]])
+    expect(result).toMatchObject({
+      verdict: 'INCOMPLETE', settling: false,
+      diagnostic: expect.stringContaining('waiting cannot create a retired push run')
+    })
+    expect(hasUnsubscribedPushEvent(result)).toBe(true)
+    const pr = evaluateCheckSnapshots(deriveCheckProfiles([event({
+      type: 'pull_request', action: 'synchronize', baseRef: 'dev', workflows
+    })]), [[]])
+    expect(hasUnsubscribedPushEvent(pr)).toBe(false)
+    expect(pr.verdict).toBe('INCOMPLETE')
+  })
+
+  it('returns from --push --watch after one snapshot when push CI was retired', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'gugu-no-push-ci-'))
+    const root = join(directory, 'repo')
+    mkdirSync(join(root, '.github/workflows'), { recursive: true })
+    writeFileSync(join(root, '.github/workflows/ci.yml'),
+      'on:\n  pull_request:\n  workflow_dispatch:\njobs:\n  gate:\n    name: Gate\n    runs-on: fixture\n')
+    execFileSync('git', ['init', '-q'], { cwd: root })
+    execFileSync('git', ['config', 'user.email', 'fixture@gugu.test'], { cwd: root })
+    execFileSync('git', ['config', 'user.name', 'Gugu fixture'], { cwd: root })
+    execFileSync('git', ['add', '.'], { cwd: root })
+    execFileSync('git', ['commit', '-qm', 'fixture'], { cwd: root })
+    const sha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim()
+    const log = join(directory, 'gh.ndjson')
+    const fakeGh = cachedFixtureExecutable('gh.mjs', `#!/usr/bin/env node
+import { appendFileSync } from 'node:fs'
+const args = process.argv.slice(2)
+appendFileSync(process.env.GUGU_GH_INVOCATION_LOG, JSON.stringify(args) + '\\n')
+const endpoint = args.find((arg) => arg.startsWith('repos/'))
+if (endpoint?.includes('/actions/runs?')) process.stdout.write('[{"workflow_runs":[]}]')
+else if (endpoint?.includes('/commits/')) process.stdout.write('[{"check_runs":[]}]')
+else { console.error('unexpected request'); process.exitCode = 24 }
+`)
+    try {
+      const result = spawnSync(process.execPath, [resolve('scripts/ci/check-verdict.mts'),
+        '--repo', 'fixture/repo', '--sha', sha, '--before', sha, '--push', 'dev', '--watch', '--json'
+      ], { cwd: root, encoding: 'utf8', timeout: 10_000,
+        env: { ...process.env, GUGU_GH: fakeGh, GUGU_GH_INVOCATION_LOG: log } })
+      expect(result.error).toBeUndefined()
+      expect(result.status).toBe(2)
+      expect(JSON.parse(result.stdout)).toMatchObject({
+        verdict: 'INCOMPLETE', diagnostic: expect.stringContaining('Post-merge CI is not configured')
+      })
+      expect(readFileSync(log, 'utf8').trim().split('\n')).toHaveLength(2)
+    } finally { rmSync(directory, { recursive: true, force: true }) }
+  })
+
   it('attaches merge state only to an event-mismatch zero-check result', () => {
     const eventMismatch = deriveCheckProfiles([
       event({
@@ -481,7 +549,7 @@ describe('exact-head check verdict', () => {
       cwd: fixtureRoot,
       encoding: 'utf8'
     }).trim()
-    // @@@4918 假 gh 经 GUGU_GH 被 check-verdict.mjs 执行。正文全静态
+    // @@@4918 假 gh 经 GUGU_GH 被 check-verdict.mts 执行。正文全静态
     // (调用日志与 sha 都走 env),所以能按内容寻址、跨 worker/跨 run 复用同一个 inode。
     const fakeGh = cachedFixtureExecutable(
       'gh.mjs',
@@ -514,7 +582,7 @@ if (args[0] === 'pr') {
       const result = spawnSync(
         process.execPath,
         [
-          resolve('scripts/check-verdict.mjs'),
+          resolve('scripts/ci/check-verdict.mts'),
           '--repo',
           'fixture/repo',
           '--sha',
@@ -729,7 +797,8 @@ if (args[0] === 'pr') {
     const ciSource = readFileSync('.github/workflows/ci.yml', 'utf8')
     const execute = vi.fn((_command: string, args: string[]) => {
       if (args[0] === 'ls-tree') return Buffer.from('.github/workflows/ci.yml\0')
-      if (args[0] === 'show') return ciSource
+      if (args[0] === 'show') return args[1] === 'candidate-sha:.github/workflows/ci.yml'
+        ? ciSource : execFileSync('git', ['show', args[1]], { encoding: 'utf8' })
       throw new Error(`unexpected git operation ${args[0]}`)
     })
     const workflows = loadWorkflowInventory('/candidate', 'candidate-sha', execute)
@@ -749,16 +818,17 @@ if (args[0] === 'pr') {
     // #5354: 分片 2 -> 4(池是 16 个并行槽,两片各 ~195s 时 unit 排在关键路径第二)。这份清单是
     // check-verdict 判绿的依据,分片数改了不同步,PR 会一直等两个永远不会出现的检查。
     // #6270: 4 -> 2(worker 按余量分)。清单是判绿依据,分片数不同步会让 PR 一直等不存在的检查。
-    // Community CI: 2 macOS shards -> 4 ubuntu shards (unit was the longest test job at ~7 min a shard).
-    expect(names).toContain('Unit tests (1/4)')
-    expect(names).toContain('Unit tests (4/4)')
+    // Community CI: three Ubuntu shards balanced by duration; canonical must require every member of the new matrix.
+    expect(names.filter(name => name.startsWith('Unit tests (')).sort())
+      .toEqual(Array.from({ length: 3 }, (_, i) => `Unit tests (${i + 1}/3)`))
     expect(names).not.toContain('Unit tests (1/2)')
     expect(names).toContain('Web E2E (local)')
     // #5354: electron 目标从 renderer-build 拆出来后自带的新必过检查名。
     expect(names).toContain('Renderer build (web target)')
     // #6270: linux 原生重编并进 desktop-build —— 清单里再出现它,PR 会一直等一个永远不会出现的检查。
     expect(names).not.toContain('Linux native addon rebuild (Electron headers)')
-    expect(names).toContain('Desktop app build (macos-15)')
+    expect(names).toContain('Desktop app build (macos-15) / Route')
+    expect(names).toContain('Desktop app build (macos-15) / Desktop app build (macos-15)')
     expect(names).toContain('Desktop app build (ubuntu-24.04)')
     expect(names).toContain('Typecheck, lint, and test')
     // 共享那两片 2026-08-12 摘出了必过闸(见 ci.yml 的 matrix 注释与 ci-spec-coverage.json 的
@@ -767,31 +837,15 @@ if (args[0] === 'pr') {
     expect(names).not.toContain('Web E2E (shared-1)')
     expect(names).not.toContain('Web E2E (shared-2)')
     expect(names).not.toContain('Fresh upstream and anchored suffix parity')
-    expect(execute.mock.calls).toEqual([
-      [
-        'git',
-        [
-          'ls-tree',
-          '-r',
-          '-z',
-          '--name-only',
-          'candidate-sha',
-          '--',
-          '.github/workflows'
-        ],
-        { cwd: '/candidate' }
-      ],
-      [
-        'git',
-        ['show', 'candidate-sha:.github/workflows/ci.yml'],
-        { cwd: '/candidate', encoding: 'utf8' }
-      ]
-    ])
+    for (const use of Object.keys(realCiEntry().reusableWorkflows)) {
+      const [workflowPath, sha] = use.replace('GUYI-AI/gugu/', '').split('@')
+      expect(execute).toHaveBeenCalledWith('git', ['show', `${sha}:${workflowPath}`], { cwd: '/candidate', encoding: 'utf8' })
+    }
   })
 
   describe('builds that the changes job skipped by design (@@@path-filtered-jobs)', () => {
     const DECIDER = 'Detect changed areas'
-    const MAC = 'Desktop app build (macos-15)'
+    const MAC = 'Desktop app build (macos-15) / Desktop app build (macos-15)'
     const ANDROID = 'Android debug build'
 
     function realCiProfiles() {
@@ -804,7 +858,7 @@ if (args[0] === 'pr') {
           changedPaths: ['apps/desktop/src/App.tsx'],
           inventoryRef: 'HEAD',
           workflows: [
-            { path: '.github/workflows/ci.yml', source: readFileSync('.github/workflows/ci.yml', 'utf8') }
+            realCiEntry()
           ]
         })
       ])
@@ -827,10 +881,25 @@ if (args[0] === 'pr') {
       const [profile] = realCiProfiles()
 
       expect(profile.pathFiltered).toEqual({
+        ...Object.fromEntries([1, 2, 3].map(shard => [
+          `Unit tests (${shard}/3)`, { decider: DECIDER, output: 'unit-hosted' },
+        ])),
+        'macOS unit tests / Route': { decider: DECIDER, output: 'unit-mac' },
+        'macOS unit tests / Unit tests': { decider: DECIDER, output: 'unit-mac' },
         'Renderer build (web target)': { decider: DECIDER, output: 'build' },
-        'Desktop app build (ubuntu-24.04)': { decider: DECIDER, output: 'build' },
+        'Desktop app build (ubuntu-24.04)': { decider: DECIDER, output: 'desktop-linux' },
         [MAC]: { decider: DECIDER, output: 'desktop-mac' },
-        [ANDROID]: { decider: DECIDER, output: 'android' }
+        'Desktop app build (macos-15) / Route': { decider: DECIDER, output: 'desktop-mac' },
+        [ANDROID]: { decider: DECIDER, output: 'android' },
+        ...Object.fromEntries([
+          'Session database, chat UI browser and tooling / Route',
+          'Session database, chat UI browser and tooling / Session database, chat UI browser and tooling',
+        ].map(name => [name, { decider: DECIDER, output: 'db' }])),
+        'Client and community database contracts': { decider: DECIDER, output: 'contract' },
+        'Tooling tests': { decider: DECIDER, output: 'tests' },
+        ...Object.fromEntries([
+          ...[1, 2, 3, 4].map(group => `Session browser project (${group}/4)`), 'Projection native media', 'Web E2E (local)',
+        ].map(name => [name, { decider: DECIDER, output: 'browser' }]))
       })
     })
 
@@ -847,6 +916,27 @@ if (args[0] === 'pr') {
         failed: [],
         skippedNotDue: [`pull_request/${ANDROID}`, `pull_request/${MAC}`]
       })
+    })
+
+    it.each([
+      ['unit-hosted', 'Unit tests (${{ matrix.shard }}/3)', 'Unit tests (1/3)'],
+      ['browser', 'Session browser project (${{ matrix.shard }}/4)', 'Session browser project (1/4)'],
+    ])('requires a verified %s decision to accept a skipped matrix template', (output, template, first) => {
+      const profiles = realCiProfiles()
+      const matrixNames = profiles[0].skippedMatrixNames ?? {}
+      const verdict = (due: string, conclusion = 'skipped', expandedFailure = false) => {
+        const runs = snapshot(profiles, { [DECIDER]: { outputs: { ...typicalSourcePr, [output]: due } } })
+          .filter(run => matrixNames[run.name] !== template)
+        runs.push({ ...completed(1001, 'pull_request', template), conclusion })
+        if (expandedFailure) runs.push({ ...completed(1002, 'pull_request', first), conclusion: 'failure' })
+        return evaluateCheckSnapshots(profiles, [runs, runs])
+      }
+      expect(verdict('false')).toMatchObject({
+        verdict: 'GREEN', skippedNotDue: expect.arrayContaining([`pull_request/${first}`])
+      })
+      expect(verdict('true').verdict).toBe('RED')
+      expect(verdict('false', 'success').verdict).toBe('INCOMPLETE')
+      expect(verdict('false', 'skipped', true).verdict).toBe('RED')
     })
 
     it('stays RED on a skip the changes job did not decide', () => {
@@ -875,10 +965,13 @@ if (args[0] === 'pr') {
         verdict: 'RED',
         failed: [`pull_request/${ANDROID} (skipped; ${DECIDER} failure)`, `pull_request/${DECIDER} (failure)`]
       })
-      // A job with no path filter must never be skipped.
+      // Unit skips require the original routing decision.
       expect(
-        verdict({ [DECIDER]: { outputs: typicalSourcePr }, 'Unit tests (1/4)': skipped })
-      ).toMatchObject({ verdict: 'RED', failed: ['pull_request/Unit tests (1/4) (skipped)'] })
+        verdict({ [DECIDER]: { outputs: typicalSourcePr }, 'Unit tests (1/3)': skipped })
+      ).toMatchObject({
+        verdict: 'RED',
+        failed: [`pull_request/Unit tests (1/3) (skipped; ${DECIDER} published no ci-job-outputs unit-hosted)`]
+      })
       // Decider still running: not decided yet.
       expect(
         verdict({ [DECIDER]: { status: 'in_progress', conclusion: null }, [MAC]: skipped })
@@ -911,6 +1004,78 @@ if (args[0] === 'pr') {
       ).toBeUndefined()
       expect(parseJobOutputsAnnotations([{ title: JOB_OUTPUTS_MARKER, message: 'build true' }])).toBeUndefined()
     })
+
+    it('retains the original decision for a proven inherited decider after a single-job rerun', () => {
+      const profiles = realCiProfiles()
+      const runs = snapshot(profiles, {
+        [MAC]: skipped,
+        [ANDROID]: skipped,
+      })
+      const original = runs.find(run => run.name === DECIDER)!
+      const inherited = { ...original, id: original.id + 1000 }
+      runs.push(inherited)
+      const fetchAnnotations = vi.fn((id: number) => id === original.id
+        ? [{ title: JOB_OUTPUTS_MARKER, message: 'build=true desktop-mac=false android=false' }]
+        : [])
+
+      attachDeciderOutputs(runs, profiles, fetchAnnotations, id => id === inherited.id ? original.id : undefined)
+
+      expect(evaluateCheckSnapshots(profiles, [runs, runs])).toMatchObject({
+        verdict: 'GREEN', failed: [], missing: [], pending: [],
+        skippedNotDue: [`pull_request/${ANDROID}`, `pull_request/${MAC}`],
+      })
+    })
+
+    it.each(['unproven', 'failed-source', 'wrong-source', 'wrong-event', 'missing-source-marker',
+      'malformed-source', 'duplicate-source', 'malformed', 'duplicate'] as const)(
+      'does not replace missing or invalid current evidence with an unrelated decision: %s', (scenario) => {
+        const profiles = realCiProfiles()
+        const runs = snapshot(profiles, { [ANDROID]: skipped })
+        const original = runs.find(run => run.name === DECIDER)!
+        const inherited = { ...original, id: original.id + 1000 }
+        runs.push(inherited)
+        if (scenario === 'failed-source') original.conclusion = 'failure'
+        if (scenario === 'wrong-source') original.name = 'Another decider'
+        if (scenario === 'wrong-event') original.event = 'push'
+        const marker = { title: JOB_OUTPUTS_MARKER, message: 'build=true desktop-mac=true android=false' }
+        attachDeciderOutputs(runs, profiles, (id) => {
+          if (id === original.id) {
+            if (scenario === 'missing-source-marker') return []
+            if (scenario === 'malformed-source') return [{ ...marker, message: 'android false' }]
+            return scenario === 'duplicate-source' ? [marker, marker] : [marker]
+          }
+          if (scenario === 'malformed') return [{ ...marker, message: 'android false' }]
+          if (scenario === 'duplicate') return [marker, marker]
+          return []
+        }, id => id === inherited.id && scenario !== 'unproven' ? original.id : undefined)
+        expect(evaluateCheckSnapshots(profiles, [runs, runs]).verdict).toBe('RED')
+      },
+    )
+  })
+
+
+  it('fails closed when a pinned child, original output binding, or child check is missing', () => {
+    const entry = realCiEntry()
+    const run = (workflows: unknown[]) => deriveCheckProfiles([event({
+      type: 'pull_request', action: 'synchronize', baseRef: 'dev', workflows
+    })])
+    expect(() => run([{ ...entry, reusableWorkflows: {} }])).toThrow('missing exact pinned workflow')
+    const workflow = YAML.parse(entry.source)
+    workflow.jobs['desktop-build-mac'].with['build-required'] = 'false'
+    expect(() => run([{ ...entry, source: YAML.stringify(workflow) }])).toThrow('original changes output binding')
+    workflow.jobs['desktop-build-mac'].with['build-required'] = '${{ needs.changes.outputs.desktop-mac }}'
+    workflow.jobs['desktop-build-mac'].if = "needs.changes.outputs.desktop-mac == 'true'"
+    expect(() => run([{ ...entry, source: YAML.stringify(workflow) }])).toThrow('conditional reusable callers')
+    const profiles = run([entry])
+    const runs = profiles.flatMap((profile) => profile.checks)
+      .filter((name) => !name.endsWith(' / Desktop app build (macos-15)'))
+      .map((name, index) => completed(index + 1, 'pull_request', name))
+    expect(evaluateCheckSnapshots(profiles, [runs, runs])).toMatchObject({
+      verdict: 'INCOMPLETE', missing: ['pull_request/Desktop app build (macos-15) / Desktop app build (macos-15)']
+    })
+    const changed = structuredClone(entry)
+    Object.values(changed.reusableWorkflows)[0].source += '\n# Changed fixed source\n'
+    expect(run([changed])[0].generation).not.toBe(profiles[0].generation)
   })
 
   it('fails loudly on ambiguous or dynamically named workflow inventory', () => {

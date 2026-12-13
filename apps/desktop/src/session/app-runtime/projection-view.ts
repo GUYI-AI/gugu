@@ -2,15 +2,24 @@ import { PROJECTION_NOT_SENT, PROJECTION_UNCONFIRMED, type ProjectionFrame, type
 import { ProjectionInputNotSent } from './projection-input-queue';
 import { projectionClient } from './projection-client';
 import type { ProjectionHost } from './projection-source';
-export type PendingProjectionText = { id: number; text: string; state: 'not-sent' | 'unconfirmed'; reason?: string };
+import { installLocalTouchViewing } from './projection-local-touch';
+import { installProjectionPresentation } from './projection-presentation-view';
+type PendingProjectionText = { id: number; text: string; state: 'not-sent' | 'unconfirmed'; reason?: string };
 export type ProjectionViewState = 'connecting' | 'live' | 'input-paused' | 'closed';
 
 /** The shared picture/input surface. Its App owns surrounding chrome, target selection, and driver code. */
 export async function mountProjection(host: ProjectionHost, root: HTMLElement, id: string, options: {
   state?(state: ProjectionViewState, reason?: string): void; error?(error: unknown): void;
+  painted?(frame: Pick<ProjectionFrame, 'sequence' | 'width' | 'height'> | null): void;
+  /** A host presentation can watch a thumbnail without admitting picture input. */
+  interactive?: boolean;
+  localTouchViewing?: boolean;
+  /** Shared host pictures can display App decorations; App pages may keep their own existing chrome. */
+  decorations?: boolean;
 } = {}) {
   const surface = document.createElement('div');
   surface.style.cssText = 'position:relative;width:100%;height:100%;overflow:hidden;touch-action:none';
+  // A session on another computer is watched the same way: its machine sends the pictures (projection-remote-host.ts).
   const image = document.createElement('img');
   image.alt = '';
   image.draggable = false;
@@ -21,9 +30,14 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
   input.autocomplete = 'off';
   input.style.cssText = 'position:absolute;left:0;top:0;width:1px;height:1px;opacity:0;resize:none';
   surface.append(image, input);
+  const presentation = options.decorations ? installProjectionPresentation(surface) : null;
   root.append(surface);
-  let frame: ProjectionFrame | null = null;
+  let frame: Pick<ProjectionFrame, 'sequence' | 'width' | 'height'> | null = null;
   let ready = false;
+  let interactive = options.interactive !== false;
+  let frozen = false;
+  let freezing: Promise<void> | undefined;
+  surface.style.pointerEvents = interactive ? 'auto' : 'none';
   let nextText = 0;
   const observed = new WeakSet<Promise<unknown>>();
   const pendingText = new Map<number, PendingProjectionText>();
@@ -46,7 +60,7 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
   const send = (value: ProjectionInput) => {
     const text = value.kind === 'text' ? { id: ++nextText, text: value.text, state: 'not-sent' as const } : undefined;
     if (text) pendingText.set(text.id, text);
-    if (!ready || !client) return;
+    if (!ready || !client || !interactive || frozen) return;
     const operation = client.input(value, () => { if (text && pendingText.has(text.id)) pendingText.set(text.id, { ...text, state: 'unconfirmed' }); });
     if (observed.has(operation)) return;
     observed.add(operation);
@@ -55,7 +69,7 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
       if (text && pendingText.has(text.id)) pendingText.set(text.id, { ...text, state: result.status === 'rejected' ? 'not-sent' : 'unconfirmed', reason: result.reason });
       if (result.status === 'unknown') pause(new Error(result.reason));
       else options.error?.(new Error(result.reason));
-    }, error => {
+    }, (error: unknown) => {
       if (text && pendingText.has(text.id)) pendingText.set(text.id, { ...text, state: error instanceof ProjectionInputNotSent ? 'not-sent' : 'unconfirmed', reason: error instanceof ProjectionInputNotSent ? PROJECTION_NOT_SENT : PROJECTION_UNCONFIRMED });
       if (error instanceof ProjectionInputNotSent) options.error?.(error);
       else pause(error);
@@ -66,9 +80,9 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
     ...(event.metaKey ? ['meta' as const] : []), ...(event.shiftKey ? ['shift' as const] : []),
   ];
   const point = (event: MouseEvent, clamp = false) => {
-    if (!frame || !ready) return null;
+    if (!frame || !ready || !interactive || frozen) return null;
     const box = image.getBoundingClientRect();
-    const ratio = (image.naturalWidth || frame.width) / (image.naturalHeight || frame.height);
+    const ratio = frame.width / frame.height;
     const width = Math.min(box.width, box.height * ratio);
     const height = width / ratio;
     if (width <= 0 || height <= 0) return null;
@@ -77,7 +91,11 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
     if (!clamp && (x < 0 || y < 0 || x > 1 || y > 1)) return null;
     return { x: Math.max(0, Math.min(1, x)), y: Math.max(0, Math.min(1, y)) };
   };
+  if (options.localTouchViewing) installLocalTouchViewing(surface, {
+    point: event => point(event), send, focus: () => input.focus({ preventScroll: true }), signal: lifetime.signal,
+  });
   surface.addEventListener('pointerdown', event => {
+    if (options.localTouchViewing && event.pointerType === 'touch') return;
     const at = point(event);
     if (!at || event.button > 2) return;
     event.preventDefault();
@@ -87,15 +105,18 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
     send({ kind: 'pointer', action: 'down', button, ...at, modifiers: modifiers(event) });
   });
   surface.addEventListener('pointermove', event => {
+    if (options.localTouchViewing && event.pointerType === 'touch') return;
     const at = point(event, surface.hasPointerCapture(event.pointerId));
     if (at) send({ kind: 'pointer', action: 'move', button, ...at, modifiers: modifiers(event) });
   });
   surface.addEventListener('pointerup', event => {
+    if (options.localTouchViewing && event.pointerType === 'touch') return;
     const at = point(event, true);
     if (at) send({ kind: 'pointer', action: 'up', button, ...at, modifiers: modifiers(event) });
     if (surface.hasPointerCapture(event.pointerId)) surface.releasePointerCapture(event.pointerId);
   });
   surface.addEventListener('pointercancel', event => {
+    if (options.localTouchViewing && event.pointerType === 'touch') return;
     const at = point(event, true);
     if (at) send({ kind: 'pointer', action: 'up', button, ...at, modifiers: modifiers(event) });
   });
@@ -138,25 +159,47 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
     });
   }
   try {
+    const changed = (state: 'connecting' | 'live' | 'closed', reason?: string) => {
+      ready = state === 'live'; input.disabled = !ready || !interactive || frozen; options.state?.(state, reason);
+    };
+    const painted = (next: Pick<ProjectionFrame, 'sequence' | 'width' | 'height'> | null) => {
+      frame = next; if (next) recoveryAttempts = 0; options.painted?.(next);
+    };
     client = await projectionClient(host, id, {
-      paint: async next => {
-        image.src = `data:${next.mime};base64,${next.data}`;
-        await image.decode();
+      paint: async (next, current) => {
+        const decoded = new Image();
+        decoded.src = `data:${next.mime};base64,${next.data}`;
+        await decoded.decode();
+        if (!current()) return;
+        image.src = decoded.src;
         await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-        frame = next;
-        recoveryAttempts = 0;
       },
-      state: (state, reason) => {
-        ready = state === 'live';
-        input.disabled = !ready;
-        options.state?.(state, reason);
-      },
+      painted,
+      presentation: value => presentation?.update(value),
+      state: changed,
       error: pause,
     });
-  } catch (error) { lifetime.abort(); surface.remove(); throw error; }
-  return Object.freeze({ pendingText: () => [...pendingText.values()].map(entry => ({ ...entry })), discardPendingText: (id: number) => pendingText.delete(id), close: async () => {
+  } catch (error) { lifetime.abort(); presentation?.close(); surface.remove(); throw error; }
+  const freeze = () => {
+    if (freezing) return freezing;
+    frozen = true; interactive = false; ready = false; input.disabled = true; surface.style.pointerEvents = 'none';
     lifetime.abort();
-    try { await client?.close(); }
-    finally { surface.remove(); }
-  } });
+    // Closing the watch releases held input. Keep its last decoded picture until the presentation is closed.
+    freezing = Promise.resolve(client.close());
+    return freezing;
+  };
+  return Object.freeze({
+    pendingText: () => [...pendingText.values()].map(entry => ({ ...entry })),
+    discardPendingText: (id: number) => pendingText.delete(id),
+    setInteractive(value: boolean) {
+      if (frozen || interactive === value) return;
+      interactive = value; input.disabled = !ready || !interactive; surface.style.pointerEvents = value ? 'auto' : 'none';
+      if (!value) { input.blur(); reset(); }
+    },
+    freeze,
+    close: async () => {
+      try { await freeze(); }
+      finally { presentation?.close(); surface.remove(); }
+    },
+  });
 }

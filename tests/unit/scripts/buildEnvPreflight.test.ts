@@ -1,27 +1,29 @@
 import { spawnSync } from 'node:child_process'
+import { generateKeyPairSync } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, test } from 'vitest'
 import {
+  activateDbEnv,
   announceActiveDb,
   applyActiveDbEnv,
   BAKE_SCAN_DIRS,
   checkBuildEnv,
-  DB_ENV_KEYS,
-  registryFileFor,
-  selectTargetEnv,
   checkTargetHost,
+  DB_ENV_KEYS,
   decodeJwtClaims,
   envFileOrder,
   parseEnvFile,
   PRODUCTION_DB_HOST,
   readScriptEnv,
+  registryFileFor,
   resetDbAnnounceForTest,
   resolveBuildEnv,
+  selectTargetEnv,
   verifyDistBake,
-} from '../../../scripts/build-env-preflight.mjs'
-import { loadDotEnvLocal } from '../../../scripts/env-file'
+} from '../../../scripts/build/build-env-preflight.mts'
+import { RELEASE_TRUST_TABLE } from '../../../scripts/build/release-trust-keys.mts'
 
 const tempDirs: string[] = []
 function tempEnvDir(files: Record<string, string>): string {
@@ -52,7 +54,7 @@ function viteLoadEnv(mode: string, dir: string, shellEnv: Record<string, string>
   return JSON.parse(run.stdout)
 }
 
-const script = path.join(repoRoot, 'scripts/build-env-preflight.mjs')
+const script = path.join(repoRoot, 'scripts/build/build-env-preflight.mts')
 function runCli(args: string[], cwd: string, shellEnv: Record<string, string>) {
   // 剥掉 VITE_*/GUGU_*：vitest.config.ts 注了假的 Supabase 值，继承进来会污染断言。
   const base = Object.fromEntries(
@@ -358,7 +360,7 @@ describe('--migrate（整份搬走，原地不留）', () => {
 
 // 这一组盯的是「谁能读到登记处」。第一版把激活放在构建 wrapper 里，是建立在「构建是唯一
 // 消费者」这个错误模型上的：`pnpm dev` 是裸 vite，而 e2e account 工厂 / 集成测试 /
-// admin:create-account / seed:yatu-accounts / chpay 探针共用 scripts/env-file.ts 一个 bootstrap，
+// admin:create-account / seed:yatu-accounts / chpay 探针共用一个 bootstrap(现在是 activateDbEnv)，
 // 它只读 .env.local。于是 `GUGU_DB_TARGET=local pnpm dev` 是空操作，搬迁完这些全部失去凭据。
 describe('applyActiveDbEnv（node 侧 bootstrap 与 vite 顶层共用的激活入口）', () => {
   const anon = jwt({ role: 'anon' })
@@ -385,7 +387,7 @@ describe('applyActiveDbEnv（node 侧 bootstrap 与 vite 顶层共用的激活�
     expect(env.SUPABASE_SERVICE_ROLE_KEY).toBe('srk-dev')
   })
 
-  test('loadDotEnvLocal writes the selected target file into process.env', () => {
+  test('activateDbEnv writes the selected target file into process.env', () => {
     const dir = withRegistry('shared-test', 'GUGU_3168_SENTINEL=arrived\n')
     const previous = {
       target: process.env.GUGU_DB_TARGET,
@@ -397,7 +399,7 @@ describe('applyActiveDbEnv（node 侧 bootstrap 与 vite 顶层共用的激活�
     delete process.env.GUGU_3168_SENTINEL
 
     try {
-      loadDotEnvLocal(dir)
+      activateDbEnv(dir)
       expect(process.env.GUGU_3168_SENTINEL).toBe('arrived')
     } finally {
       if (previous.target === undefined) delete process.env.GUGU_DB_TARGET
@@ -477,7 +479,7 @@ describe('applyActiveDbEnv（node 侧 bootstrap 与 vite 顶层共用的激活�
       expect(lines[0]).toContain('没找到库地址')
     })
 
-    test('同一进程只播一次 —— vite.config 与 env-file 可能先后都调到', () => {
+    test('同一进程只播一次 —— vite.config 与 Playwright config 可能先后都调到', () => {
       const dir = withRegistry('local')
       const env = { GUGU_DB_TARGET: 'local' }
       const { lines } = announce(dir, env)
@@ -555,14 +557,39 @@ describe('verifyDistBake', () => {
 describe('CLI（与 build:app 同路径调用）', () => {
   const anon = jwt({ role: 'anon' })
 
+  // #1931 正式版带的编译版发布信任表要有能用的钥匙：测试里现做一把 Ed25519，❌ 用仓里任何钥匙。
+  function withTrustTable(dir: string, publicKey: string | null): string {
+    const file = path.join(dir, RELEASE_TRUST_TABLE)
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, JSON.stringify({ schemaVersion: 1, keys: [{ id: 'gugu-assistant-release-1', appId: 'gugu-assistant', sourceRepo: 'GUYI-AI/gugu-assistant', publicKey }] }))
+    return dir
+  }
+  const testPublicKey = () => generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' }).toString()
+  const cdShape = { GUGU_DB_TARGET: 'prod', VITE_SUPABASE_URL: `https://${PRODUCTION_DB_HOST}`, VITE_SUPABASE_ANON_KEY: anon }
+
   test('CD 形状（shell 注入 VITE_* + 声明 prod）放行', () => {
-    const dir = tempEnvDir({})
-    const run = runCli([], dir, {
-      GUGU_DB_TARGET: 'prod',
-      VITE_SUPABASE_URL: `https://${PRODUCTION_DB_HOST}`,
-      VITE_SUPABASE_ANON_KEY: anon,
-    })
+    const run = runCli([], withTrustTable(tempEnvDir({}), testPublicKey()), cdShape)
     expect(run.status).toBe(0)
+  })
+
+  test('CD 形状但发布信任表只有空钥匙位 / 没有表 → 中止（正式版不许带着空表发出去）', () => {
+    const slot = runCli([], withTrustTable(tempEnvDir({}), null), cdShape)
+    expect(slot.status).toBe(1)
+    expect(slot.out).toContain('gugu-assistant: key slot gugu-assistant-release-1 is still empty')
+    const missing = runCli([], tempEnvDir({}), cdShape)
+    expect(missing.status).toBe(1)
+    expect(missing.out).toContain(`release trust table ${RELEASE_TRUST_TABLE} is missing`)
+    // 对照：仓里现在发的那份表（钥匙位还空着）在生产构建里同样中止。
+    const shipped = tempEnvDir({})
+    fs.mkdirSync(path.dirname(path.join(shipped, RELEASE_TRUST_TABLE)), { recursive: true })
+    fs.copyFileSync(path.join(repoRoot, RELEASE_TRUST_TABLE), path.join(shipped, RELEASE_TRUST_TABLE))
+    const shippedTable = JSON.parse(fs.readFileSync(path.join(repoRoot, RELEASE_TRUST_TABLE), 'utf8')) as { keys: Array<{ publicKey: string | null }> }
+    expect(runCli([], shipped, cdShape).status).toBe(shippedTable.keys.every((key) => key.publicKey === null) ? 1 : 0)
+  })
+
+  test('不是生产库的构建（Beta / 本地）不看发布信任表', () => {
+    const run = runCli([], tempEnvDir({}), { VITE_SUPABASE_URL: 'https://devdb.example:55433', VITE_SUPABASE_ANON_KEY: anon })
+    expect(run.out).not.toContain('release trust table')
   })
 
   test('通路分裂（shell 的 GUGU_ 与 .env.local 的 VITE_ 指向不同库）中止构建', () => {

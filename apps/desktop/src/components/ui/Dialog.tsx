@@ -1,18 +1,24 @@
 /* eslint-disable react-refresh/only-export-components -- compound component namespace is intentional. */
 
 import { useLayoutEffect, useState } from 'react'
+import type { ComponentProps } from 'react'
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { cn } from '@/lib/cn'
 import { useUiPortalContainer } from '@gugu/session-ui/react/primitives'
+import { noteOverlayRequest } from '@/lib/localRendererDiagnostics'
+import { useProbedRef } from '@/lib/overlayOcclusion'
+import { X } from '@/lib/icons'
 
 type ClassNameProp = { className?: string }
 
 
-function DialogRoot({ children, open, onOpenChangeComplete, ...props }: DialogPrimitive.Root.Props) {
+function DialogRoot({ children, open, onOpenChange, onOpenChangeComplete, ...props }: DialogPrimitive.Root.Props) {
   // Keep the last committed portal until Base UI finishes closing.
   const [retained, setRetained] = useState(() => children)
   useLayoutEffect(() => { if (open && children != null) setRetained(() => children) }, [open, children])
-  return <DialogPrimitive.Root {...props} open={open} onOpenChangeComplete={(next) => {
+  return <DialogPrimitive.Root {...props} open={open} onOpenChange={(next, details) => {
+    try { onOpenChange?.(next, details) } finally { noteOverlayRequest(details, 'app-dialog', next) }
+  }} onOpenChangeComplete={(next) => {
     if (!next && open) return
     if (!next) setRetained(null)
     onOpenChangeComplete?.(next)
@@ -52,15 +58,22 @@ function DialogViewport({
 
 function DialogPopup({
   className,
+  ref,
+  probeOwner = 'app-dialog',
   ...props
-}: Omit<DialogPrimitive.Popup.Props, 'className'> & ClassNameProp) {
+}: Omit<DialogPrimitive.Popup.Props, 'className'> & ClassNameProp & { probeOwner?: string }) {
   return (
     <DialogPrimitive.Popup
+      ref={useProbedRef(probeOwner, ref)}
       data-slot="dialog-popup"
       className={cn('gg-dialog-popup', className)}
       {...props}
     />
   )
+}
+
+export function DialogSurface({ className, ...props }: ComponentProps<typeof DialogPopup>) {
+  return <DialogPopup className={cn('pointer-events-auto flex w-full flex-col overflow-hidden rounded-[var(--radius-dialog)] border border-[var(--border)] bg-[var(--card)] text-[length:var(--font-body)] text-[var(--fg)] shadow-[var(--shadow-dialog)] outline-none', className)} {...props} />
 }
 
 function DialogTitle({
@@ -102,6 +115,18 @@ function DialogClose({
   )
 }
 
+function DialogHeader({ children, closeLabel, showCloseButton = true, className, contentClassName, ...props }:
+  ComponentProps<'div'> & { closeLabel: string; showCloseButton?: boolean; contentClassName?: string }) {
+  return (
+    <div data-slot="dialog-header" className={cn('flex shrink-0 items-center justify-between gap-2 p-6', className)} {...props}>
+      <div className={cn('flex items-center gap-2', contentClassName)}>{children}</div>
+      {showCloseButton && <DialogClose aria-label={closeLabel} className="inline-flex size-7 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]">
+        <X size={16} aria-hidden />
+      </DialogClose>}
+    </div>
+  )
+}
+
 /**
  * Gugu-owned dialog composition layer.
  *
@@ -115,6 +140,8 @@ export const Dialog = {
   Backdrop: DialogBackdrop,
   Viewport: DialogViewport,
   Popup: DialogPopup,
+  Surface: DialogSurface,
+  Header: DialogHeader,
   Title: DialogTitle,
   Description: DialogDescription,
   Close: DialogClose,

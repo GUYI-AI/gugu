@@ -1,5 +1,6 @@
 import { randomInt } from 'node:crypto'
-import WebSocket from 'ws'
+import type WebSocket from 'ws'
+import { loopbackWebSocket } from '@gugu/core/local/loopback'
 import { composeAgentSpawnEnv } from '@gugu/session-core/agents/agent-run-context'
 import { spawnOwnedChild, type OwnedChild } from '@gugu/session-core/exec'
 import { onErrorEvent } from '@gugu/session-shared'
@@ -50,6 +51,7 @@ export class DroidDaemonSessionDelivery implements SessionpageDeliveryTarget {
   private readonly bindings = new Map<string, Binding>()
   private readonly daemons = new Map<string, Daemon>()
   private nextRpcId = 1
+  private liveHooks: { onLive: (registration: { guguAgentUserId: string; sessionId: string }) => void } | null = null
 
   /**
    * Publish this conversation's claim — only from inside `promoteSessionpageDeliveryOwner`, the synchronous
@@ -59,6 +61,12 @@ export class DroidDaemonSessionDelivery implements SessionpageDeliveryTarget {
    */
   register(binding: Binding): void {
     this.bindings.set(binding.sessionId, binding)
+    this.liveHooks?.onLive({ guguAgentUserId: binding.agentUserId, sessionId: binding.sessionId })
+  }
+
+  /** The claim is published once the channel takes messages, so registering is this channel's live edge. */
+  setLiveHooks(hooks: { onLive: (registration: { guguAgentUserId: string; sessionId: string }) => void } | null): void {
+    this.liveHooks = hooks
   }
 
   async startSession(binding: Binding): Promise<Record<string, string>> {
@@ -70,7 +78,7 @@ export class DroidDaemonSessionDelivery implements SessionpageDeliveryTarget {
     }
   }
 
-  liveSessionIdByAgent(agentUserId: string): string | null {
+  boundSessionIdByAgent(agentUserId: string): string | null {
     return [...this.bindings.values()].find((b) => b.agentUserId === agentUserId)?.sessionId ?? null
   }
 
@@ -84,7 +92,8 @@ export class DroidDaemonSessionDelivery implements SessionpageDeliveryTarget {
     return binding ? { providerId: binding.providerId, surface: 'tui' } : null
   }
 
-  async tryInjectSessionMessage(sessionId: string, message: SessionpageSessionMessage): Promise<boolean> {
+  async tryInjectSessionMessage(sessionId: string, message: SessionpageSessionMessage, beforeAdmission?: () => void): Promise<boolean> {
+    beforeAdmission?.()
     const binding = this.bindings.get(sessionId)
     if (!binding) return false
     const daemon = await this.ensureDaemon(binding)
@@ -94,7 +103,7 @@ export class DroidDaemonSessionDelivery implements SessionpageDeliveryTarget {
       content: [{ type: 'text', text: message.text }],
       queuePlacement: 'end_of_loop',
       requestId,
-    })
+    }, beforeAdmission)
     if (result && typeof result === 'object' && 'error' in result) {
       throw new Error(`droid daemon rejected message for ${sessionId}`)
     }
@@ -213,7 +222,7 @@ export class DroidDaemonSessionDelivery implements SessionpageDeliveryTarget {
     // 从前这里写死 `~/.local/bin/droid`:用户在 Agents 设置里选了别的拷贝(brew 装的、
     // 自定义路径、切账号 wrapper),会话那条腿跑选中那份、这条 daemon 跑写死那份 ——
     // 而 `--droid-path` 还会把这份写死的路径继续传给 daemon 自己起的子进程。
-    // 编程腿(tui)的投递 daemon —— 跑的是这条腿的程序(#6335 起按腿取程序)。
+    // 编程腿(tui)的投递 daemon。
     const runContext = await resolveLocalAgentRunContext(binding.providerId, { role: 'tui' })
     if (runContext.cli.kind === 'unresolved') throw new Error(runContext.cli.message)
     const cli = runContext.cli.path
@@ -290,7 +299,7 @@ export class DroidDaemonSessionDelivery implements SessionpageDeliveryTarget {
       const deadline = Date.now() + 10_000
       let lastError: unknown
       const attempt = () => {
-        const socket = new WebSocket(url)
+        const socket = loopbackWebSocket(url)
         // 这一条 attempt 是否已经定局(open / 超时 / 错误)。下面的终身 'error' 出口靠它分岔。
         let settled = false
         const timer = setTimeout(() => {
@@ -345,9 +354,10 @@ export class DroidDaemonSessionDelivery implements SessionpageDeliveryTarget {
     })
   }
 
-  private async requestAny(socket: WebSocket, methods: string[], params: Record<string, unknown>): Promise<unknown> {
+  private async requestAny(socket: WebSocket, methods: string[], params: Record<string, unknown>, beforeAdmission?: () => void): Promise<unknown> {
     let lastError: unknown
     for (const method of methods) {
+      beforeAdmission?.()
       try { return await this.request(socket, method, params) } catch (error) { lastError = error }
     }
     throw lastError instanceof Error ? lastError : new Error(String(lastError))

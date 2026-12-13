@@ -1,22 +1,27 @@
+import semver from 'semver';
 import { Emitter, err, ok, type Result } from '@gugu/session-shared';
 import type { IExecutionContext } from '../../exec/execution-context';
 import { consoleLogger, type Logger } from '../../lib/logger';
 import type { InstallMethod, InstallOption, InstallTarget, Platform } from '../capability';
 import { resolveInstallOptions, pickInstallOption, toPlatform } from './install-options';
+import { installSourceIntent } from './install-source-intent';
 import type { HostDependencyLedger } from './ledger';
 import { createInstallMethodDetector, type InstallMethodDetector } from './method-detection';
 import {
   defaultProbeStatus,
+  isDesktopAppExecutable,
+  isMissingMacDeveloperTool,
+  isNodeScript,
   resolveAllCommandPaths,
   resolveCommandPath,
   resolveKnownPaths,
   resolveRealpath,
   runVersionProbe,
   VERSION_RE,
-  versionLineOf,
+  versionTextOf,
   withProbeSwitches,
 } from './probe';
-import { isDownloadStageFailure, readHostDependency,
+import { readHostDependency,
   type CustomTarget,
 } from './types';
 import type {
@@ -24,7 +29,6 @@ import type {
   DependencyDescriptor,
   DependencyId,
   DependencyInstallResult,
-  DependencyProbeOptions,
   DependencyState,
   DependencyStatus,
   DependencyStatusUpdatedEvent,
@@ -35,6 +39,7 @@ import type {
   InstallationReading,
   InstallCommandContext,
   InstallCommandError,
+  InstallCommandOutcome,
   Installation,
   InstallProgressReport,
   InstallRecord,
@@ -53,22 +58,11 @@ import { resolveActiveInstallation, resolveSelectedSource } from './types';
 export type InstallCommandRunner = (
   command: string,
   context?: InstallCommandContext,
-) => Promise<Result<void, InstallCommandError>>;
+) => Promise<Result<InstallCommandOutcome, InstallCommandError>>;
 export type HostDependencyRunOptions = {
   run?: InstallCommandRunner;
   /** Registry id for a concrete package-manager source selection. */
   registry?: string;
-  /**
-   * 本次下载的候选源,**按测速排好**(最先正确答出版本的在前,#6157)。
-   *
-   * 第一条就是这次用的源;下载那一段失败(超时 / 校验不过)时换第二条**重试一次**,
-   * 用户只看到进度继续。测速在应用层做(`install-source-race.ts`)—— 这一层不知道也不该知道
-   * 「哪个源快」,它只负责按给定顺序试。
-   *
-   * 用户在「高级」里手动指定了源时调用方传 `registry`,这一项就不该出现:他指名要那个源,
-   * ❌ 不许悄悄换成别的。
-   */
-  registries?: readonly string[];
   /** 中止这次安装。传到底会真的杀掉安装进程（#5719）。 */
   signal?: AbortSignal;
   /** 实时读数往哪儿报。不给就不量。 */
@@ -80,9 +74,11 @@ function operationContext(
   operation: 'install' | 'update' | 'uninstall',
   options: HostDependencyRunOptions,
   selectedPath?: string,
+  choices: readonly InstallOption[] = [],
+  minimumVersion?: string,
 ): InstallCommandContext {
   return {
-    ...(option?.target?.kind === 'mise' ? { mise: { target: option.target, operation, registry: options.registry ?? option.registry, selectedPath } } : {}),
+    ...(option?.target?.kind === 'mise' ? { mise: { target: option.target, operation, ...(operation !== 'uninstall' ? { source: installSourceIntent(option, choices, options.registry), minimumVersion } : {}), selectedPath } } : {}),
     ...(options.signal ? { signal: options.signal } : {}),
     ...(options.onProgress ? { onProgress: options.onProgress } : {}),
   };
@@ -177,6 +173,16 @@ function inheritTwinProvenance(
   }
 }
 
+function markCodexAutoSource(id: DependencyId, installations: Installation[]): void {
+  if (id !== 'codex') return;
+  const usable = installations.filter(i => i.status === 'available' && i.id !== 'path' && i.id !== 'cli');
+  const local = usable.find(i => !i.provenance.ours);
+  const managed = usable.find(i => i.provenance.ours && i.provenance.kind === 'mise');
+  const localVersion = semver.valid(local?.version ?? ''), managedVersion = semver.valid(managed?.version ?? '');
+  const auto = managedVersion && (!localVersion || semver.gt(managedVersion, localVersion)) ? managed : local ?? managed;
+  if (auto) installations.forEach(i => { i.isActive = i === auto; });
+}
+
 type PendingInstall = {
   method: InstallMethod | undefined;
   registry: string | null;
@@ -192,10 +198,10 @@ function resolveProbeStatus(resolvedPath: string | null, probe: ProbeResult, ver
 
 function extractVersion(probe: ProbeResult, versionLine?: RegExp): string | null {
   const raw = (probe.stdout || probe.stderr).trim();
-  // 声明了自己那一行却一行都没对上(reclaude 头一次只在 stderr 打「同步配置…」):没读到版本,❌ 退回第一行。
-  if (versionLine && !raw.split('\n').some((line) => versionLine.test(line.trim()))) return null;
-  // 这一家自己那一行(`versionLineOf`);不止一行对上、或没声明,照旧读第一行。
-  const line = versionLineOf(raw, versionLine) ?? raw.split('\n')[0]?.trim() ?? '';
+  // 声明了自己那一行就只认那一行(`versionTextOf`,认不出 = 没读到);没声明读第一行。
+  const text = versionTextOf(raw, versionLine);
+  if (text === null) return null;
+  const line = versionLine ? text : text.split('\n')[0]?.trim() ?? '';
   // 那一行里没有版本号就是没读到:❌ 拿原文冒充版本(界面曾画出「v同步配置…」)。
   return VERSION_RE.exec(line)?.[1] ?? null;
 }
@@ -225,7 +231,10 @@ function dependencyStateFromProbeResult(
     version,
     path: resolvedPath,
     checkedAt: Date.now(),
-    error: status === 'error' ? probe?.stderr?.trim() || 'Unknown error' : undefined,
+    error: status === 'error' ? probe?.stderr?.trim() || (probe?.signal ? `Process terminated by ${probe.signal}` : 'Unknown error') : undefined,
+    ...(status === 'error' && probe
+      ? { failure: { exitCode: probe.exitCode, timedOut: probe.timedOut, ...(probe.signal ? { signal: probe.signal } : {}) } }
+      : {}),
   };
 }
 
@@ -289,6 +298,68 @@ export type HostDependencyManagerOptions = {
   readManagedVersion?: (path: string) => Promise<string | null>;
 };
 
+function ledgerAccessors(options: HostDependencyManagerOptions): {
+  getSelection: (depId: DependencyId) => Promise<HostDependencySelection | null>;
+  getLastCustom: (depId: DependencyId) => Promise<CustomTarget | null>;
+  getInstallRecord: (depId: DependencyId) => Promise<InstallRecord | null>;
+  setInstallRecord: (depId: DependencyId, record: InstallRecord | null) => Promise<void>;
+} {
+  const ledger = options.ledger;
+  return {
+    getSelection:
+      ledger?.getSelection.bind(ledger) ?? options.getSelection ?? (() => Promise.resolve(null)),
+    getLastCustom:
+      ledger?.getLastCustom?.bind(ledger) ?? (() => Promise.resolve(null)),
+    getInstallRecord:
+      ledger?.getInstallRecord.bind(ledger) ??
+      options.getInstallRecord ??
+      (() => Promise.resolve(null)),
+    setInstallRecord:
+      ledger?.setInstallRecord.bind(ledger) ?? options.setInstallRecord ?? (() => Promise.resolve()),
+  };
+}
+
+function attributePendingInstall(
+  pending: PendingInstall,
+  installations: Installation[],
+): { installed: Installation | undefined; record: InstallRecord | null } {
+  // Attribute only to a package-manager target or a detector-confirmed installation. A PATH
+  // winner, and especially an unknown/inferred copy, is not evidence that this command wrote it.
+  const candidates = pending.method
+    ? installations.filter(
+        (i) =>
+          i.provenance.kind === pending.method &&
+          i.provenance.confidence === 'confirmed',
+      )
+    : [];
+  const targetCandidates = pending.targetRealpaths?.length
+    ? installations.filter((i) => pending.targetRealpaths!.includes(i.realpath))
+    : [];
+  const installed = pending.target
+    ? targetCandidates.find((i) => i.status === 'available')
+    : candidates.find((i) => i.isActive) ?? candidates[0];
+  const record: InstallRecord | null =
+    installed && (pending.method !== undefined || pending.registry !== null)
+      ? {
+          ...(pending.method ? { method: pending.method } : {}),
+          ...(pending.registry !== null ? { registry: pending.registry } : {}),
+          realpath: installed.realpath,
+          version: installed.version,
+        }
+      : null;
+  return { installed, record };
+}
+
+function knownMethodOption(
+  descriptor: DependencyDescriptor,
+  platform: Platform,
+  effectiveMethod: InstallMethod,
+  registry: string | undefined,
+): InstallOption | undefined {
+  return pickInstallOption(descriptor, platform, effectiveMethod, registry)
+    ?? descriptor.installCommands?.[platform]?.find((option) => option.replaces?.includes(effectiveMethod) && (registry === undefined || option.registry === registry));
+}
+
 /**
  * Portable dependency manager for a single host.
  * Responsible only for probing installed versions and running install/update/uninstall
@@ -347,17 +418,11 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
     this.ctx = ctx;
     this.connectionId = options.connectionId;
     this.platform = options.platform ?? toPlatform(process.platform);
-    const ledger = options.ledger;
-    this.getSelection =
-      ledger?.getSelection.bind(ledger) ?? options.getSelection ?? (() => Promise.resolve(null));
-    this.getLastCustom =
-      ledger?.getLastCustom?.bind(ledger) ?? (() => Promise.resolve(null));
-    this.getInstallRecord =
-      ledger?.getInstallRecord.bind(ledger) ??
-      options.getInstallRecord ??
-      (() => Promise.resolve(null));
-    this.setInstallRecord =
-      ledger?.setInstallRecord.bind(ledger) ?? options.setInstallRecord ?? (() => Promise.resolve());
+    const accessors = ledgerAccessors(options);
+    this.getSelection = accessors.getSelection;
+    this.getLastCustom = accessors.getLastCustom;
+    this.getInstallRecord = accessors.getInstallRecord;
+    this.setInstallRecord = accessors.setInstallRecord;
     this.logger = options.logger ?? consoleLogger;
     this._dependencies = options.dependencies ?? [];
     this._getDependencyDescriptor =
@@ -380,6 +445,7 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
           err({
             type: 'command-failed' as const,
             message: 'No install runner configured',
+            cause: 'No install runner configured',
             output: '',
             exitCode: undefined,
           }),
@@ -411,7 +477,10 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
     const state = this.state.get(id);
     const descriptor = this._getDependencyDescriptor(id);
     if (!state || !descriptor) return false;
-    const resolvedPath = await this.resolveFirstPath(descriptor);
+    const resolvedPath = await this.resolveFirstPath(descriptor).catch(() => undefined);
+    // A preparation failure makes the cached row uncertain. Re-probe through the per-provider
+    // error publisher instead of rejecting the whole inventory's cache validation.
+    if (resolvedPath === undefined) return false;
     return (resolvedPath !== null) === (state.status !== 'missing');
   }
 
@@ -518,15 +587,7 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
 
     // Try each command in order; stop once we get PATH hits to avoid mixing
     // different binary names (e.g., claude-code vs claude).
-    const probeEnv = await this.resolveProbeEnv(descriptor);
-    let allPaths: string[] = [];
-    for (const command of descriptor.commands) {
-      allPaths = await resolveAllCommandPaths(command, this.ctx, this.platform, probeEnv);
-      if (allPaths.length > 0) break;
-    }
-    if (allPaths.length === 0) {
-      allPaths = await resolveKnownPaths(descriptor.knownPaths?.[this.platform] ?? [], this.ctx, this.platform, probeEnv);
-    }
+    const allPaths = await this.discoverPaths(descriptor);
 
     const pending = this.pendingInstall.get(id);
     const targetPaths = pending?.target && this.detector.locateTarget
@@ -655,6 +716,8 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
     // 记录回放之后再抄 —— 这样手动指定那一行连「咕咕装的」也一并抄得到。
     inheritTwinProvenance(installations, descriptor);
 
+    markCodexAutoSource(id, installations);
+
     const hostDependency: HostDependency = {
       hostId,
       dependencyId: id,
@@ -768,30 +831,7 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
     const pending = this.pendingInstall.get(id);
     if (pending !== undefined) {
       this.pendingInstall.delete(id);
-      // Attribute only to a package-manager target or a detector-confirmed installation. A PATH
-      // winner, and especially an unknown/inferred copy, is not evidence that this command wrote it.
-      const candidates = pending.method
-        ? installations.filter(
-            (i) =>
-              i.provenance.kind === pending.method &&
-              i.provenance.confidence === 'confirmed',
-          )
-        : [];
-      const targetCandidates = pending.targetRealpaths?.length
-        ? installations.filter((i) => pending.targetRealpaths!.includes(i.realpath))
-        : [];
-      const installed = pending.target
-        ? targetCandidates.find((i) => i.status === 'available')
-        : candidates.find((i) => i.isActive) ?? candidates[0];
-      const record: InstallRecord | null =
-        installed && (pending.method !== undefined || pending.registry !== null)
-          ? {
-              ...(pending.method ? { method: pending.method } : {}),
-              ...(pending.registry !== null ? { registry: pending.registry } : {}),
-              realpath: installed.realpath,
-              version: installed.version,
-            }
-          : null;
+      const { installed, record } = attributePendingInstall(pending, installations);
       await this.setInstallRecord(id, record);
       this.lastInstallRecords.set(id, record);
       if (record && installed) {
@@ -1066,8 +1106,7 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
     | { kind: 'none' } {
     if (effectiveMethod != null) {
       // Known method: route to the matching PM option
-      const opt = pickInstallOption(descriptor, this.platform, effectiveMethod, registry)
-        ?? descriptor.installCommands?.[this.platform]?.find((option) => option.replaces?.includes(effectiveMethod) && (registry === undefined || option.registry === registry));
+      const opt = knownMethodOption(descriptor, this.platform, effectiveMethod, registry);
       if (opt) {
         if (operation === 'uninstall' && opt.uninstallCommand) {
           return { kind: 'package-manager', command: opt.uninstallCommand, option: opt };
@@ -1094,16 +1133,18 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
     return { kind: 'none' };
   }
 
-  async probeAll(options: DependencyProbeOptions = {}): Promise<void> {
-    await this.refreshShellEnvIfRequested(options);
+  /**
+   * A detection round looks things up in the user's PATH as it is now, not as it was when the app started:
+   * a CLI installed from another terminal, or an installer that edited the shell rc / the user PATH, is
+   * only visible after the context re-reads it.
+   */
+  async probeAll(): Promise<void> {
+    await this.ctx.refreshShellEnv?.();
     await this.probeMany(this._dependencies);
   }
 
-  async probeCategory(
-    cat: DependencyCategory,
-    options: DependencyProbeOptions = {},
-  ): Promise<void> {
-    await this.refreshShellEnvIfRequested(options);
+  async probeCategory(cat: DependencyCategory): Promise<void> {
+    await this.ctx.refreshShellEnv?.();
     const targets = this._dependencies.filter((d) => d.category === cat);
     await this.probeMany(targets);
   }
@@ -1117,6 +1158,11 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
         try { await this.probe(dependency.id, { waitForInstallations: true }); }
         catch (probErr) {
           this.logger.warn(`[HostDependencyManager] Failed to probe ${dependency.id}:`, probErr);
+          this.updateState({
+            id: dependency.id, category: dependency.category, status: 'error',
+            version: null, path: null, checkedAt: Date.now(),
+            error: probErr instanceof Error ? probErr.message : String(probErr),
+          });
         }
       }
     }));
@@ -1139,47 +1185,15 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
       return err({ type: 'unknown-dependency', id });
     }
 
-    // 本次要试的源,按顺序。用户手动指定了源就只有那一条 —— 他指名要它,❌ 不许悄悄换。
-    // 没指定时用测速排出来的顺序;一条都没有(还没测过)就走 descriptor 的推荐源。
-    const attempts: Array<string | undefined> =
-      options.registry !== undefined
-        ? [options.registry]
-        : options.registries && options.registries.length > 0
-          ? [...options.registries]
-          : [undefined];
-
-    let option = pickInstallOption(descriptor, this.platform, method, attempts[0]);
-    let command = option?.command;
-
-    if (!command) {
-      return err({ type: 'no-install-command', id });
-    }
-
+    const option = pickInstallOption(descriptor, this.platform, method, options.registry);
+    const command = option?.command;
+    if (!option || !command) return err({ type: 'no-install-command', id });
     await this.ctx.refreshShellEnv?.();
-
     const runInstallCommand = options.run ?? this.runInstallCommand;
-    let installResult: Result<void, InstallCommandError> | undefined;
-    // 下载那一段失败就换下一个源再来一次 —— **只换一次**(spec:「自动换下一个源重试一次」)。
-    // ❌ 不无限重试:一条都连不上时,用户要的是一句失败,不是三分钟的静默轮询。
-    for (let attempt = 0; attempt < Math.min(2, attempts.length); attempt += 1) {
-      const registry = attempts[attempt];
-      const picked = pickInstallOption(descriptor, this.platform, method, registry);
-      const pickedCommand = picked?.command;
-      // 这个源在这个平台上没有对应的安装选项 —— 跳过它,❌ 不拿上一条命令顶着跑。
-      if (!pickedCommand) continue;
-      option = picked;
-      command = pickedCommand;
-      this.logOperation('install', attempt === 0 ? 'started' : 'retry', id, {
-        command, method: option?.method ?? null, registry: registry ?? option?.registry ?? null,
-      });
-      // 安装命令的上下文按 option 声明的事实组装:出错时去哪儿找残骸、以及让这个安装器
-      // 不提问地跑完所需的环境变量(#5719)。两者都可能缺席,缺席就不传。
-      installResult = await runOperation(
-        runInstallCommand, command, operationContext(option, 'install', { ...options, registry }),
-      );
-      if (installResult.success) break;
-      if (!isDownloadStageFailure(installResult.error)) break;
-    }
+    this.logOperation('install', 'started', id, { command, method: option.method, registry: options.registry ?? null });
+    // The host installer owns source choice/retry, including paths that bypass this manager.
+    const installResult = await runOperation(runInstallCommand, command,
+      operationContext(option, 'install', options, undefined, this.getInstallOptions(id)));
     if (!installResult || !installResult.success) {
       const error = installResult?.error ?? ({ type: 'no-install-command', id } as const);
       this.logOperation('install', 'failed', id, { error: error.type });
@@ -1190,15 +1204,26 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
     await this.ctx.refreshShellEnv?.();
     this.detector.invalidate();
 
+    const pending = this.recordPendingInstall(id, option, command, installResult);
+
+    const state = await this.probe(id);
+    return this.finishInstall(id, option, pending, state);
+  }
+
+  private recordPendingInstall(
+    id: DependencyId, option: InstallOption, command: string, installResult: { data?: InstallCommandOutcome },
+  ): PendingInstall {
     const pending: PendingInstall = {
       method: option?.method,
-      registry: option?.target?.kind === 'mise' ? option.registry ?? 'official' : pinnedRegistryIn(command, option?.registry),
+      registry: option?.target?.kind === 'mise' ? installResult.data?.registry ?? null : pinnedRegistryIn(command, option?.registry),
       target: option?.target,
     };
     this.pendingInstall.set(id, pending);
     this.lastInstallRecords.delete(id);
+    return pending;
+  }
 
-    const state = await this.probe(id);
+  private finishInstall(id: DependencyId, option: InstallOption, pending: PendingInstall, state: DependencyState): DependencyInstallResult {
     if (state.status !== 'available' || (option?.target && !this.lastInstallRecords.get(id))) {
       // 说清「没找到」是哪一种:装的那份在哪儿找过、找到了什么、每一份探出来是什么。
       this.logOperation('install', 'failed', id, {
@@ -1236,16 +1261,8 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
       return err({ type: 'unknown-dependency', id });
     }
 
-    const updates = descriptor.updates;
-    if (!updates || updates.kind !== 'supported') {
-      return err({ type: 'no-update-strategy', id });
-    }
-
-    if (updates.update.kind === 'none') {
-      const state = this.state.get(id);
-      if (state) return ok(state);
-      return err({ type: 'no-update-strategy', id });
-    }
+    const initialResult = this.updateWithoutCommand(id, descriptor);
+    if (initialResult) return initialResult;
 
     // 要更新的就是这一份。基线与事后校验都盯着它 —— 两头问同一个文件,才答得出「它动了没有」。
     const { targetPath, blocked, effectiveMethod, effectiveRegistry } =
@@ -1283,18 +1300,13 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
       // ❌ 曾经从副本路径反推 npm prefix 来「更新用户自己那份」。那是对世界的推断,而且推错了:
       //    `~/.local/bin/codex` 看着像 npm 前缀,实际 npm 在 `~/.local` 下什么都不拥有。#4271
       const runResult = await runOperation(runInstallCommand, plan.command,
-        operationContext(plan.option, 'update', { ...options, registry: effectiveRegistry }, targetPath ?? undefined));
+        operationContext(plan.option, 'update', { ...options, registry: effectiveRegistry }, targetPath ?? undefined, this.getInstallOptions(id), versionBefore ?? undefined));
       if (!runResult.success) {
         this.logOperation('update', 'failed', id, { error: runResult.error.type });
         await this.refreshAfterFailedOperation(id);
         return err(runResult.error);
       }
-      this.pendingInstall.set(id, {
-        method: plan.option.method,
-        registry: plan.option.target?.kind === 'mise' ? effectiveRegistry ?? plan.option.registry ?? 'official' : pinnedRegistryIn(plan.command, plan.option.registry),
-        target: plan.option.target,
-      });
-      this.lastInstallRecords.delete(id);
+      this.recordPendingInstall(id, plan.option, plan.command, runResult);
     } else {
       this.logOperation('update', 'failed', id, { error: 'no-update-strategy' });
       return err({ type: 'no-update-strategy', id });
@@ -1304,10 +1316,7 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
     this.detector.invalidate();
 
     const state = await this.probe(id);
-    if (
-      state.status !== 'available' ||
-      (plan.kind === 'package-manager' && plan.option.target && !this.lastInstallRecords.get(id))
-    ) {
+    if (!this.detectedUpdate(id, plan, state)) {
       this.logOperation('update', 'failed', id, { error: 'not-detected-after-update' });
       return err({ type: 'not-detected-after-update', id });
     }
@@ -1317,12 +1326,42 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
     // 命令 exit 0、PATH 上也还有东西 —— 但真正要回答的是「**你选的那一份**动了没有」。
     // 所以回去问同一个路径,而不是问 PATH 上的赢家:那两个可以是不同的文件,而报错里报出
     // 哪一份,决定了用户看到的是一句能和面板对上的话,还是一句自相矛盾的话。#4271
-    const verificationPath = plan.kind === 'package-manager' && plan.option.target?.kind === 'mise'
-      ? this.lastInstallRecords.get(id)?.realpath ?? targetPath
-      : targetPath;
+    const verificationPath = this.updateVerificationPath(id, plan, targetPath);
     const versionAfter = verificationPath
       ? await this.probeVersionAt(descriptor, verificationPath)
       : state.version;
+    return this.finishUpdate(id, state, targetPath, verificationPath, versionBefore, versionAfter);
+  }
+
+  private updateWithoutCommand(id: DependencyId, descriptor: DependencyDescriptor): DependencyUpdateResult | undefined {
+    const updates = descriptor.updates;
+    if (!updates || updates.kind !== 'supported') {
+      return err({ type: 'no-update-strategy', id });
+    }
+
+    if (updates.update.kind === 'none') {
+      const state = this.state.get(id);
+      if (state) return ok(state);
+      return err({ type: 'no-update-strategy', id });
+    }
+    return undefined;
+  }
+
+  private detectedUpdate(id: DependencyId, plan: ReturnType<HostDependencyManager['resolveUpdatePlan']>, state: DependencyState): boolean {
+    return !(state.status !== 'available' ||
+      (plan.kind === 'package-manager' && plan.option.target && !this.lastInstallRecords.get(id)));
+  }
+
+  private updateVerificationPath(id: DependencyId, plan: ReturnType<HostDependencyManager['resolveUpdatePlan']>, targetPath: string | null): string | null {
+    return plan.kind === 'package-manager' && plan.option.target?.kind === 'mise'
+      ? this.lastInstallRecords.get(id)?.realpath ?? targetPath
+      : targetPath;
+  }
+
+  private finishUpdate(
+    id: DependencyId, state: DependencyState, targetPath: string | null, verificationPath: string | null,
+    versionBefore: string | null, versionAfter: string | null,
+  ): DependencyUpdateResult {
     if (versionBefore !== null && versionAfter === versionBefore) {
       this.logOperation('update', 'failed', id, {
         error: 'version-unchanged',
@@ -1457,21 +1496,34 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
   }
 
   private async resolveFirstPath(descriptor: DependencyDescriptor): Promise<string | null> {
+    return (await this.discoverPaths(descriptor))[0] ?? null;
+  }
+
+  /**
+   * The one discovery order: PATH hits of each command name (stopping at the first name that has an
+   * accepted hit), then the vendor's known paths. A hit that is not the descriptor's program is skipped,
+   * not returned: the zcode .deb puts its Electron app on PATH as `zcode`, and taking it would hide the
+   * CLI at the known path (`programKind`). On Windows a same-named Electron desktop app is skipped for every descriptor:
+   * the OpenCode desktop app on PATH answers `opencode` (`isDesktopAppExecutable`). macOS's `/usr/bin/git` stub without the
+   * developer tools is skipped the same way, without running it (`isMissingMacDeveloperTool`).
+   */
+  private async discoverPaths(descriptor: DependencyDescriptor): Promise<string[]> {
     // Discovery and version probes share the host's current environment. A worker's
     // inherited PATH predates installations completed after it was started (#465).
     const probeEnv = await this.resolveProbeEnv(descriptor);
     for (const command of descriptor.commands) {
-      const path = await resolveCommandPath(command, this.ctx, this.platform, probeEnv);
-      if (path) return path;
+      const hits = await this.programPaths(descriptor, await resolveAllCommandPaths(command, this.ctx, this.platform, probeEnv), probeEnv);
+      if (hits.length > 0) return hits;
     }
-    const known = await resolveKnownPaths(descriptor.knownPaths?.[this.platform] ?? [], this.ctx, this.platform, probeEnv);
-    return known[0] ?? null;
+    return this.programPaths(descriptor, await resolveKnownPaths(descriptor.knownPaths?.[this.platform] ?? [], this.ctx, this.platform, probeEnv), probeEnv);
   }
 
-  private async refreshShellEnvIfRequested(options: DependencyProbeOptions = {}): Promise<void> {
-    if (options.refreshShellEnv) {
-      await this.ctx.refreshShellEnv?.();
-    }
+  private async programPaths(descriptor: DependencyDescriptor, paths: string[], env?: Record<string, string>): Promise<string[]> {
+    const keep = await Promise.all(paths.map(async (candidate) =>
+      !await isMissingMacDeveloperTool(candidate, this.ctx, this.platform, env) &&
+      !await isDesktopAppExecutable(candidate, this.ctx, this.platform, env) &&
+      (descriptor.programKind !== 'node-script' || await isNodeScript(candidate, this.ctx, this.platform))));
+    return paths.filter((_, index) => keep[index]);
   }
 
   private updateState(state: DependencyState): void {

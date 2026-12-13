@@ -9,12 +9,11 @@ import { HookCore, type Hookable } from '@main/lib/hookable';
 import { log } from '@main/lib/logger';
 import { makePtySessionId } from '@shared/core/pty/ptySessionId';
 import type { SessionBootstrapStatus } from '@shared/core/sessions/create-session';
-import type { WorkspaceType as SharedWorkspaceType } from '@shared/core/workspaces/workspaces';
 import type {
   ProvisionResult,
   SessionMount,
 } from '../projects/project-provider';
-import { withTimeout } from '../projects/utils';
+import { withTimeout } from '@main/lib/timeout';
 import {
   formatProvisionSessionError,
   formatTeardownSessionError,
@@ -24,15 +23,9 @@ import {
   type TeardownSessionError,
 } from './provision-session-error';
 
-export type WorkspaceHint = {
-  id: string;
-  type: SharedWorkspaceType;
-  path?: string;
-};
-
 type StoredSession = ProvisionResult & { projectId: string; ctx: IExecutionContext };
 
-export type SessionManagerHooks = {
+type SessionManagerHooks = {
   'session:provisioned': (info: {
     projectId: string;
     sessionId: string;
@@ -46,7 +39,7 @@ export type SessionManagerHooks = {
     // @@@sessionpage TASKPAGE-FUSION — which teardown this was: what happened to the RUNTIME, not whether
     // the session still exists. App/project shutdown uses `terminate` too when tmux is off, and that session is
     // still there. A subscriber that projects session existence elsewhere (gugu: agent 联系人) must take death
-    // from `session:archived` / `session:deleted`, never from this mode (#6168).
+    // from persisted task inventory, never from this mode (#6168).
     mode: SessionTeardownMode;
   }) => void | Promise<void>;
 };
@@ -64,10 +57,10 @@ export type SessionManagerHooks = {
  *   restorable. Without this, archiving a tmux-backed task leaked its session and agent
  *   process indefinitely (#2689).
  */
-export type SessionTeardownMode = TeardownMode | 'archive';
+type SessionTeardownMode = TeardownMode | 'archive';
 
 /** teardown 要问「这条会话上还有什么在跑」,而 ACP 那半边只有 id 能问。 */
-export type SessionIdentity = { projectId: string; sessionId: string };
+type SessionIdentity = { projectId: string; sessionId: string };
 
 /**
  * 停掉这个任务在 ACP 运行时里的会话。
@@ -76,7 +69,7 @@ export type SessionIdentity = { projectId: string; sessionId: string };
  * 的中心件 —— 静态引它等于让每个碰过任务生命周期的模块都拖起那套东西。宿主组合根本来就同时认识两边
  * (它装 `setEmdashPlatformRelease` 那批钩子也是这个形状),由它把这条腿递进来。
  */
-export type SessionAcpSessionStopper = (session: SessionIdentity) => Promise<void>;
+type SessionAcpSessionStopper = (session: SessionIdentity, mode: Exclude<SessionTeardownMode, 'detach'>) => Promise<void>;
 
 let stopAcpSessionsForSession: SessionAcpSessionStopper | null = null;
 
@@ -84,7 +77,7 @@ export function setSessionAcpSessionStopper(stopper: SessionAcpSessionStopper | 
   stopAcpSessionsForSession = stopper;
 }
 
-export async function executeTeardown(
+async function executeTeardown(
   mount: SessionMount,
   workspaceId: string,
   mode: SessionTeardownMode,
@@ -101,11 +94,11 @@ export async function executeTeardown(
     // @@@4467 任务结束有**两条腿**。上面那条是 `SessionMount` 手里的 PTY 会话;ACP 会话不在它手里 ——
     // 它们活在 ACP worker 的 session manager 里,只认自己的 `stopSession`。少了这条腿,归档在用户眼里
     // 结束了,而那条会话的**平台令牌从没被结清**:那份带中转令牌的 0600 settings 文档留在盘上,
-    // 续期定时器每两分钟替一条不存在的会话续命(#4467 实测 3/3)。
+    // 预留一直占着额度窗口直到 TTL(#4467 当时还有续期定时器替不存在的会话续命,实测 3/3)。
     // ❌ 不在这里另写一套结清:结清挂在 `stopSession` 上(runtime 的 removeRecord 通知宿主 release),
     // 一个 producer 一个真相 —— 这里只负责让这条腿也走一遍它自己的 stop。
     if (stopAcpSessionsForSession) {
-      await stopAcpSessionsForSession(session);
+      await stopAcpSessionsForSession(session, mode);
     } else {
       // 没接上 = 宿主组合根漏了接线,不是「这个任务没有 ACP 会话」。响亮记一笔:静默跳过会让
       // 「归档后令牌没结清」以「日志安静」的形态活下去,而这正是 #4467 的病灶形状。
@@ -256,6 +249,10 @@ class SessionWorkspaceManager {
 
   getSession(sessionId: string): SessionMount | undefined {
     return this._lifecycle.get(sessionId)?.sessionMount;
+  }
+
+  sessionsOf(projectId: string): string[] {
+    return [...(this._sessionsByProject.get(projectId) ?? [])];
   }
 
   getWorkspaceId(sessionId: string): string | undefined {

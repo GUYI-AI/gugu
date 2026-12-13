@@ -1,14 +1,19 @@
+import '@/lib/engine-polyfills';
+import { installLocalRendererDiagnostics } from '@/lib/localRendererDiagnostics';
+import { MotionConfig } from 'framer-motion';
 // gugu-embedded entry: mount the session-page <App/> into a host-provided container
 // (window.__EMDASH_MOUNT__) instead of light-DOM #root, so gugu can portal it into a
 // Shadow DOM at the 会话页 tab (one build / one process / CSS-isolated, NOT a webview).
 // The gugu host sets window.electronAPI (stub or real RPC bridge) BEFORE loading this bundle.
 // 会话页是独立文档,壳里装的垫片不跨文档:非安全上下文(http://<ip>)下 crypto.randomUUID 缺席会让这里启动即白。
 import '@/lib/insecure-context-shims';
-import { hasEntryRoot, renderEntryRoot } from '@/lib/renderer-entry-root';
+installLocalRendererDiagnostics();
+import { hasEntryRoot, renderEntryRoot, unmountEntryRoot } from '@/lib/renderer-entry-root';
+import { chatListRestored } from '@/lib/chatSummariesBridge';
 import { installRemoteHostSessionpageBridges } from './features/remote-hosts/install-sessionpage-bridges';
 import './lib/install-sessionpage-history-bridge';
 import { setupNavigationGuards } from '@renderer/app/view-registry';
-import { prefetchAppSettingsKey } from '@renderer/features/settings/use-app-settings-key';
+import { prefetchAllAppSettings, wireNewSessionMemoryRefresh } from '@renderer/features/settings/app-settings-client';
 // @@@task-fusion (#2802) — session-ui 的 CSS 栈按它自己文档的契约显式引一次。
 // 从前这里是一行 `@gugu/session-ui/style.css`,那是 tsdown/vite lib 把下面这些打成的
 // 产物;并入本体后包按源码消费,VE 桶(layers/tokens/surfaces/reset/sprinkles/
@@ -22,7 +27,9 @@ import '@gugu/session-ui/styles/typography.css';
 import '@gugu/session-ui/styles/overflow-fade.css';
 import './index.css';
 import '@gugu/session-shared/animation-visibility.css';
+import '@gugu/session-shared/running-glyph.css';
 import { isAnimationWindowVisible } from '@gugu/session-shared/animation-visibility';
+import { scheduleIdle } from '@session-chat/components/engine/dom-utils';
 // @@@font-single-source (#3334) — 等宽规格是 JetBrains Mono Variable(见 tokens.css 的
 // --font-family-mono)。它的 @font-face 从前只由 ChatRoot 引入,于是「开过 transcript」与
 // 「没开过」两种状态下,会话页其余地方的等宽字是两张脸。在入口引一次,让它恒定可用。
@@ -37,26 +44,27 @@ import 'katex/dist/katex.min.css';
 // shadow root, so toasts render as a bare <ol>. Import it here so it lands in the build CSS
 // that the gugu host injects INTO the shadow root (the head copy is a harmless duplicate).
 import 'sonner/dist/styles.css';
-import { registerInstalledExtensionTabs } from '@renderer/features/extensions/register-extension-tabs';
-import { wireRemoteExtensionResync } from '@renderer/features/extensions/wire-remote-extension-resync';
-import { wireMarketRefresh } from '@renderer/features/extensions/wire-market-refresh';
-import { wireProgramNotifications } from '@renderer/features/extensions/wire-program-notifications';
-import { wireAppQuit } from '@renderer/features/extensions/app-dock';
-import { wireExtensionHostActions } from '@renderer/features/extensions/wire-extension-host-actions';
+import { wireInstalledAppTabs } from '@renderer/features/apps/register-app-tabs';
+import { wireRemoteAppResync } from '@renderer/features/apps/wire-remote-app-resync';
+import { wireMarketRefresh } from '@renderer/features/apps/wire-market-refresh';
+import { wireProgramNotifications } from '@renderer/features/apps/wire-program-notifications';
+import { wireAppQuit } from '@renderer/features/apps/app-dock';
+import { wirePromptChanges } from '@renderer/features/library/prompts/prompt-changes';
+import { wireAppHostActions } from '@renderer/features/apps/wire-app-host-actions';
 import { setupAppCommandProvider } from '@renderer/lib/commands/app-commands';
-import { setupExtensionCommandProvider } from '@renderer/features/extensions/extension-command-provider';
+import { setupInstalledAppCommandProvider } from '@renderer/features/apps/app-command-provider';
 import { setupViewCommandProvider } from '@renderer/lib/commands/view-command-provider';
-import { wireCommitHistoryInvalidation } from '@renderer/lib/commit-history-invalidation';
 import { wireExternalLinkRequests } from '@renderer/lib/external-link-requests';
 import { wireSessionsOnScreenReport } from '@renderer/app/sessions-on-screen';
-import { rpc } from '@renderer/lib/ipc';
-import { wireModelRegistryInvalidation } from '@renderer/lib/monaco/invalidation-bridges';
-import { monacoBootstrap } from '@renderer/lib/monaco/monaco-bootstrap';
-import { modelRegistry } from '@renderer/lib/monaco/monaco-model-registry';
-import { wirePrCacheInvalidation } from '@renderer/lib/pr-cache-invalidation';
+import { focusedChat, leaveSplit, openImageWindow, openInWindow, showInWindow } from '@renderer/app/screen-layout-actions';
+import { reaction } from 'mobx';
+import { auxWindows } from '@renderer/app/aux-windows';
+import { rpc, rpcOn } from '@renderer/lib/ipc';
+import { wireModelRegistryInvalidation } from '@renderer/lib/text-model/invalidation-bridges';
+import { modelRegistry } from '@renderer/lib/text-model/model-registry';
+import { wireAgentReadings } from '@renderer/lib/stores/agent-replicas';
 import { viewStateCache } from '@renderer/lib/stores/view-state-cache';
 import { log } from '@renderer/utils/logger';
-import { initSoundPlayer } from '@renderer/utils/soundPlayer';
 import type { NavigationSnapshot, SidebarSnapshot } from '@shared/view-state';
 import { App } from './App';
 import { migrateRenamedLocalStorageKeys } from './lib/renamed-storage-keys';
@@ -66,14 +74,18 @@ import { setEmbedVisible, setPortalContainer } from './lib/portal-container';
 import { setEmbedView, type EmbedView } from './lib/stores/embed-view';
 import { installSessionStartupFailureBridge } from './features/sessions/stores/session-startup-failures';
 import { installSessionViewRequestBridge } from './features/sessions/stores/session-view-requests';
-import { openChatOnScreen } from './features/chats/open-chat';
+import { openChatResource } from './features/sessions/open-chat-resource';
+import { openChatOnScreen, returnToChatOnScreen } from './features/chats/open-chat';
 import { showGroupParticipant } from './features/chats/group-participant-actions';
 import { groupParticipantRequests } from './features/chats/group-participant-requests';
 import { wireGroupParticipantAccount } from './features/chats/group-participant-account';
+import { openSidebarPin, unpinSessionFromSidebar } from './features/sidebar/sidebar-pin-actions';
 import { installSessionTabViews, prewarmSessionTabViews } from './features/sessions/session-tab-views';
 import { appState } from './lib/stores/app-state';
+import { restoreSavedScreenSessionLocations, savedScreenSessionIds } from './features/sessions/restore-session-projects';
 import { SessionLocalizationProvider } from './localization/localization-provider';
-import { reportSessionRendererBootFailure } from '@/session/shared/lib/session-renderer-boot';
+import { publishSessionPageEntry } from '@renderer/lib/lib/session-page-entry';
+import { wireSharedPreviewViews } from '@/components/wire-shared-preview-views';
 
 declare global {
   interface Window {
@@ -101,8 +113,7 @@ async function settleOptional<T>(promise: Promise<T> | null): Promise<T | null> 
 /**
  * 把本页这棵树渲染进它的 root。
  *
- * 单独拆出来是因为它有**两个**调用点:首次 bootstrap 的末尾,以及热更新重新求值时的快路径。
- * 后者只重渲染、不重跑一次性接线 —— 见 `bootstrap()` 开头那段。
+ * 两个调用点:`mountSessionPage` 的末尾,以及热更新重新求值时的快路径(只重渲染、不重跑一次性接线,见 `wireProcess`)。
  */
 function renderSessionTree(container: HTMLElement, mountEl: HTMLElement | undefined): void {
   renderEntryRoot(
@@ -116,32 +127,40 @@ function renderSessionTree(container: HTMLElement, mountEl: HTMLElement | undefi
     // 就会出现「session-ui 的 popover 从 lib/ui 的 dialog 里弹出来,却在另一个层叠上下文里」。
     // 传 null ⇒ 两套机制在这条路径上都回到 Base UI 的 document.body 默认,同一棵树只有一个答案。
     <UiPortalContainerProvider value={mountEl ?? null}>
-      <SessionLocalizationProvider>
-        <ErrorBoundary>
-          <App />
-        </ErrorBoundary>
-      </SessionLocalizationProvider>
+      {/* Every framer animation follows the system's reduced-motion setting (PanelTrack checks it itself). */}
+      <MotionConfig reducedMotion="user">
+        <SessionLocalizationProvider>
+          <ErrorBoundary>
+            <App />
+          </ErrorBoundary>
+        </SessionLocalizationProvider>
+      </MotionConfig>
+      {/* @@@root-stays-put: this page's popups portal into the mount element, after the tree above. With this fixed
+          sibling the page is never :last-child of the mount, so opening a popup does not re-style every table cell,
+          list item and paragraph on the page (same reason as the element after #root in index.html). */}
+      <div data-root-sibling hidden />
     </UiPortalContainerProvider>
   );
 }
 
-async function bootstrap() {
+/**
+ * Process lifetime: wiring that is the same whichever account is signed in (bridges, visibility, the embed view,
+ * invalidation and extension wiring). Runs once per evaluation of this module.
+ */
+function wireProcess(): void {
+  wireSharedPreviewViews();
   // Install the shared document listeners before any animated surface mounts.
   isAnimationWindowVisible();
-  // Portals (Base UI dialogs/popovers/tooltips + raw createPortal) must stay inside the shadow
-  // root — document.body is outside it and has none of the session page's CSS (dialogs render as bare
-  // unstyled text there). Give them a dedicated layer next to the app mount. Must run before
-  // any init below: monacoBootstrap's theme probe already reads CSS vars via this container.
+  // Portals use the mount element so they inherit the session page theme.
   const mountEl = window.__EMDASH_MOUNT__;
 
   // 页签的界面那半由这里登记(@@@tab-views):provider 里只留按 kind 取内容的薄壳。登记幂等,热更新再跑一遍无妨。
   // 宿主的 prewarmEmdashAssets 把这个入口预先拉下来求值;入口一起来,就趁空闲把各页签的界面也载好,第一次打开不再现等。
   installSessionTabViews();
-  requestIdleCallback(() => prewarmSessionTabViews());
+  scheduleIdle(prewarmSessionTabViews);
 
-  // ⚠️ 热更新会**重新执行整个入口模块** ⇒ `bootstrap()` 会被跑第二遍。下面那一整段是**一次性**
-  // 接线(可见性桥、命令提供者、缓存失效桥、扩展注册、导航/侧栏快照恢复),跑第二遍会挂重复监听,
-  // 并把开发者手上的导航位置拽回快照。已经有 root 就说明这一遍是热更新,只重渲染。
+  // ⚠️ 热更新会**重新执行整个入口模块** ⇒ 本函数会被跑第二遍。下面那一整段是**一次性**
+  // 接线(可见性桥、缓存失效桥、扩展注册),跑第二遍会挂重复监听。已经有 root 就说明这一遍是热更新,只重渲染。
   // 入口脚本是 `<script type="module">`(defer),模块执行时文档已解析完 ⇒ 这里取 `#root` 安全。
   const container = mountEl ?? (document.getElementById('root') as HTMLElement);
   // #4602: 会话启动失败账本的读端交给宿主 —— 对话页那棵树据此在当前 DM 里把 hydrate 失败显形。
@@ -150,15 +169,30 @@ async function bootstrap() {
   //    桥要跟着指向新的那份,否则宿主读的是旧实例里那张永远空着的 Map。装桥本身幂等,每次求值都装无妨。
   installSessionStartupFailureBridge(window);
   wireGroupParticipantAccount();
-  // gugu-dev#181 壳要打开一条对话:对话是这屏的一块(项目群开项目块)(session-view-requests.ts)。同上,热更新前装。
+  // gugu-dev#181 壳要打开一条对话:对话是这屏的一块(session-view-requests.ts)。同上,热更新前装。
   installSessionViewRequestBridge(window, {
     openChat: openChatOnScreen,
+    returnToChat: returnToChatOnScreen,
+    focusedChat,
+    openChatResource,
+    openChatInWindow: (chatId, fromWindowId) => openInWindow({ kind: 'chat', chatId }, undefined, fromWindowId),
+    openChatWithinWindow: (windowId, chatId) => showInWindow(windowId, { kind: 'chat', chatId }),
+    windowChatId: (windowId) => {
+      const content = auxWindows.windows.get(windowId)?.content;
+      return content?.kind === 'chat' ? content.chatId : null;
+    },
+    subscribeWindowContent: (windowId, listener) => reaction(() => auxWindows.windows.get(windowId)?.content, listener),
+    openImageWindow,
     openGroupChat: (sourceChatId, chatId) => showGroupParticipant(sourceChatId, { kind: 'chat', chatId }),
     prepareGroupSession: (sourceChatId, target) => groupParticipantRequests.prepare(sourceChatId, target),
+    unpinFromSidebar: unpinSessionFromSidebar,
+    openSidebarPin,
+    leaveSplit,
   });
   installRemoteHostSessionpageBridges(window, () => appState.navigation.navigate('new-session'));
   if (hasEntryRoot(container)) {
     renderSessionTree(container, mountEl);
+    hmrReevaluated = true;
     return;
   }
   // @@@task-fusion (#2802) — 拆掉 shadow root 后浮层不再需要重定向:document.body 就在同一棵
@@ -183,8 +217,8 @@ async function bootstrap() {
     setPortalContainer(mountEl);
   }
 
-  // gugu #2549: the ONE persistent embed instance can render either the full session-page Workspace
-  // or a composer-only root (对话页原地创建 Agent) — see lib/stores/embed-view.ts for why this is a
+  // The ONE persistent embed instance can render either the full session-page Workspace
+  // or the session-create root — see lib/stores/embed-view.ts for why this is a
   // reactive switch on a single instance rather than a second independent module load. The host
   // (gugu MainLayout) flips this via __EMDASH_SET_EMBED_VIEW__ whenever it needs the embed to show
   // a different root; App.tsx reads the store reactively. __EMDASH_EMBED_VIEW__ only seeds the
@@ -206,21 +240,39 @@ async function bootstrap() {
   }
 
   wireModelRegistryInvalidation(modelRegistry);
-  wirePrCacheInvalidation();
-  wireCommitHistoryInvalidation();
+  wireAgentReadings();
+  wireNewSessionMemoryRefresh();
   wireExternalLinkRequests();
   // 屏上的会话报给主进程:闲置回收不停人正看着的会话(spec idle-reclaim「不在屏上」)。
   wireSessionsOnScreenReport();
+  // Extensions register their tab providers off the critical path (#2374): a tab whose provider
+  // has not arrived yet is held as a placeholder and promoted in place once it registers, so the
+  // session page never waits on an inventory read to become usable. The providers follow the
+  // installedExtensions('local') replica from here on; this reads it once (the snapshot kept only the dock).
+  wireInstalledAppTabs();
+  // 有新版 / 被撤回 / 已弃用的提示在启动时查一次(#5410 spec:❌ 轮询、❌ 横幅),之后跟着市场目录变;自动更新做了什么进铃铛 ——
+  // 同样脱离关键路径;读失败落在 marketUpdates('local') 的读数上(App 页不写版本),不吞成「没有更新」。
+  wireMarketRefresh();
+  wireProgramNotifications();
+  wireRemoteAppResync();
+  // 左栏「开着」的小点:哪些 App 退出了、还没再打开,由主进程推过来(#7050)。
+  wireAppQuit();
+  // 某个 App 的程序改了提示词(Prompt 管理):重读一遍,删的那条当场给撤销。
+  wirePromptChanges();
+  // Synchronous on purpose: main refuses to deliver an extension's action until
+  // this side has declared itself ready, so an extension that acts the instant
+  // its surface loads must not race the restore's awaits.
+  wireAppHostActions();
+}
 
-  initSoundPlayer();
-
-  // Monaco must NOT gate the mount: even vendored locally it is a multi-MB async chunk.
-  // Editors await monacoBootstrap.init() themselves when opened — boot it in the background
-  // and render the app immediately.
-  void monacoBootstrap.init().catch((error: unknown) => {
-    log.warn('[monaco-bootstrap] init failed:', error);
-  });
-
+/**
+ * Account lifetime: the signed-in account's view (navigation, screen, sidebar, its stored conversations), then the tree.
+ * The host mounts the page when an account's product mounts and unmounts it when that product goes (sign-out, a
+ * lost session): the next account gets a fresh tree and a fresh restore, never the previous account's.
+ */
+async function mountSessionPage(): Promise<void> {
+  const mountEl = window.__EMDASH_MOUNT__;
+  const container = mountEl ?? (document.getElementById('root') as HTMLElement);
   // View-state/settings restoration is additive. Do not hold the only React mount behind a
   // non-critical RPC: a stale KV record, a first-run settings read, or a project mount failure
   // must leave the task surface usable and visible rather than an endless host skeleton.
@@ -230,51 +282,35 @@ async function bootstrap() {
     log.warn('Project bootstrap failed:', error);
   });
 
-  // Extensions register their tab providers off the critical path (#2374): a tab whose provider
-  // has not arrived yet is held as a placeholder and promoted in place once it registers, so the
-  // session page never waits on an inventory read to become usable.
-  void registerInstalledExtensionTabs().catch((error: unknown) => {
-    log.warn('Extension tab registration failed:', error);
-  });
-  // 有新版 / 被撤回 / 已弃用的提示在启动时查一次(#5410 spec:❌ 轮询、❌ 横幅),之后跟着市场目录变 ——
-  // 同样脱离关键路径,失败只进日志(installedExtensionsStore.checkUpdates 自己兜底)。
-  wireMarketRefresh();
-  wireProgramNotifications();
-  wireRemoteExtensionResync();
-  // 左栏「开着」的小点:哪些 App 退出了、还没再打开,由主进程推过来(#7050)。
-  wireAppQuit();
-  // Synchronous on purpose: main refuses to deliver an extension's action until
-  // this side has declared itself ready, so an extension that acts the instant
-  // its surface loads must not race the bootstrap's awaits.
-  wireExtensionHostActions();
   const results = await Promise.allSettled([
+    // Main checks the saved view against its sessions (an archived one is not reopened); the rest of the view state is
+    // in memory since preload (view-state-cache).
     settleOptional(rpc.viewState.get('navigation') as Promise<NavigationSnapshot> | null),
-    settleOptional(rpc.viewState.get('sidebar')),
-    settleOptional(rpc.viewState.getAll()),
-    settleOptional(prefetchAppSettingsKey('interface')),
-    settleOptional(prefetchAppSettingsKey('browser')),
+    settleOptional(rpcOn(null).viewState.getForRestore(savedScreenSessionIds())),
+    settleOptional(prefetchAllAppSettings()),
+    // The account's stored conversations (local rows, never the network): the list, the inner head and the open
+    // conversation are in the first frame instead of arriving after it.
+    chatListRestored(),
   ]);
-  const [navState, sidebarState, allViewStateResult] = results;
+  const [navState, restoreResult] = results;
   for (const result of results) {
     if (result.status === 'rejected') log.warn('Renderer bootstrap optional state failed:', result.reason);
   }
-  const navResult = navState.status === 'fulfilled' ? (navState.value as NavigationSnapshot) : null;
-  const sidebarResult = sidebarState.status === 'fulfilled' ? sidebarState.value : null;
-  const allViewState = allViewStateResult.status === 'fulfilled' && allViewStateResult.value
-    ? (allViewStateResult.value as Record<string, unknown>)
-    : {};
+  const savedNav = navState.status === 'fulfilled' ? (navState.value as NavigationSnapshot) : null;
+  const sidebarResult = viewStateCache.read('sidebar');
+  const restoreState = restoreResult.status === 'fulfilled' ? restoreResult.value : null;
+  restoreSavedScreenSessionLocations(restoreState?.locations ?? []);
 
-  viewStateCache.populate(allViewState);
-
-  setupNavigationGuards();
-  if (navResult) appState.navigation.restoreSnapshot(navResult);
-  setupAppCommandProvider();
-  setupExtensionCommandProvider();
-  setupViewCommandProvider();
+  if (!commandsReady) {
+    setupNavigationGuards();
+    setupAppCommandProvider();
+    setupInstalledAppCommandProvider();
+    setupViewCommandProvider();
+    commandsReady = true;
+  }
+  if (savedNav) appState.navigation.restoreSnapshot(savedNav);
   if (sidebarResult) {
     appState.sidebar.restoreSnapshot(sidebarResult as Partial<SidebarSnapshot>);
-  } else {
-    appState.sidebar.expandAllProjects();
   }
 
   renderSessionTree(container, mountEl);
@@ -284,7 +320,19 @@ async function bootstrap() {
 // 它落地后自己广播一次重测,见 terminal-font-ready.ts。
 watchTerminalFontReady();
 
-bootstrap().catch((error: unknown) => {
-  log.error('Renderer bootstrap (embedded) failed:', error);
-  reportSessionRendererBootFailure(error);
-});
+/** The account's product went away: drop its tree. The next `mountSessionPage` starts from a fresh root. */
+function unmountSessionPage(): void {
+  const container = window.__EMDASH_MOUNT__ ?? document.getElementById('root');
+  if (container) unmountEntryRoot(container);
+}
+
+let commandsReady = false;
+let hmrReevaluated = false;
+wireProcess();
+publishSessionPageEntry({ mountSessionPage, unmountSessionPage });
+// Opened on its own (session-embedded.html, no host): there is no account lifetime around it, so it mounts at once.
+if (!window.__EMDASH_MOUNT__ && !hmrReevaluated) {
+  mountSessionPage().catch((error: unknown) => {
+    log.error('Renderer bootstrap (embedded) failed:', error);
+  });
+}

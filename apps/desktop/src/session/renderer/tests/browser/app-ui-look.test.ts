@@ -17,9 +17,10 @@ import { until, untilStable } from '../../../../../../../tests/support/awaitCond
 type Context = {
   themeMode: 'light' | 'dark';
   locale: string;
+  typographyScale?: { body: number; title: number };
   chat: { id: string; name: string; kind: 'group'; members: { id: string; name: string; kind: 'human' | 'agent'; avatar?: string }[] };
 };
-const FACE = 'data:image/svg+xml;utf8,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 2"%3E%3Crect width="2" height="2" fill="%23c0aede"/%3E%3C/svg%3E';
+const FACE = 'data:image/svg+xml;utf8,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 2"%3E%3Crect width="2" height="2" fill="%23ecdab9"/%3E%3C/svg%3E';
 let push: ((context: Context) => void) | null = null;
 const context: Context = {
   themeMode: 'dark',
@@ -62,6 +63,14 @@ beforeAll(async () => {
       </ul>
       <gugu-time id="time"></gugu-time>
       <gugu-empty icon="checklist" id="empty"><strong>还没有投票</strong></gugu-empty>
+      <gugu-file-mark id="mark-pdf" name="report.pdf"></gugu-file-mark>
+      <gugu-file-mark id="mark-scan" name="scan" mime="application/pdf"></gugu-file-mark>
+      <gugu-file-mark id="mark-blob" name="blob.bin"></gugu-file-mark>
+      <gugu-file-mark id="tile-sheet" name="Q3 budget.vote.xlsx" tile style="width: 40px; height: 40px"></gugu-file-mark>
+      <gugu-file-mark id="tile-pdf" name="report.pdf" tile style="width: 24px; height: 24px"></gugu-file-mark>
+      <gugu-file-mark id="folder" folder></gugu-file-mark>
+      <gugu-file-mark id="folder-open" folder open></gugu-file-mark>
+      <gugu-file-mark id="folder-own" folder style="color: rgb(1, 2, 3)"></gugu-file-mark>
     </main>`;
   document.getElementById('time')!.setAttribute('datetime', new Date(Date.now() - 3 * 60_000).toISOString());
   await settle();
@@ -105,11 +114,26 @@ describe('an App page with gugu\'s look', () => {
     await until('primary reaches the light ink again', () => css(primary, 'background-color'), (value) => value === lightInk);
   });
 
+  it('applies body and title scales pushed with the theme to App typography', async () => {
+    const body = document.getElementById('plain')!;
+    const title = document.createElement('div');
+    title.style.fontSize = 'var(--em-font-title)';
+    document.body.append(title);
+    try {
+      push!({ ...context, typographyScale: { body: 1.5, title: 1.25 } });
+      await until('App body becomes 21px', () => css(body, 'font-size'), (value) => value === '21px');
+      expect(css(title, 'font-size')).toBe('20px');
+    } finally {
+      push!({ ...context, typographyScale: { body: 1, title: 1 } });
+      title.remove();
+    }
+  });
+
   it('keeps rendered Markdown nodes for a same-theme context, and repaints when the theme changes', async () => {
     const { renderer } = await import('@/session/app-runtime/markdown-entry');
     const target = document.createElement('article');
     document.body.append(target);
-    renderer({ openLink: async () => undefined, openBrowserTab: async () => undefined, reportError: async () => undefined, files: { open: async () => undefined, readVersion: async () => undefined, onChanged: () => () => undefined } })(target, '# Retained document\n\nThe same body.');
+    renderer({ openLink: async () => undefined, openBrowserTab: async () => undefined, reportError: async () => undefined, files: { open: async () => undefined, onChanged: () => () => undefined } })(target, '# Retained document\n\nThe same body.');
     const heading = target.querySelector('h1');
     const themeMode = document.documentElement.dataset.guguTheme as Context['themeMode'];
     push!({ ...context, themeMode, chat: { ...context.chat, name: 'Renamed chat' } });
@@ -130,9 +154,9 @@ describe('an App page with gugu\'s look', () => {
       await until(`the theme is ${themeMode}`, () => document.documentElement.dataset.guguTheme === themeMode);
       // The label colour has a transition: if it were theme-bound (the ink's inverse), its old value would still read
       // white on the first frames after the switch. So wait for it to settle, then compare — a quick match proves nothing.
-      await untilStable(`danger label settles in ${themeMode}`, () => css(danger, 'color'));
+      await untilStable(`danger button settles in ${themeMode}`, () => `${css(danger, 'color')} ${css(danger, 'background-color')}`);
       expect(css(danger, 'color')).toBe(white);
-      expect(css(danger, 'background-color')).toBe(tokenColor('--em-foreground-destructive'));
+      expect(css(danger, 'background-color')).toBe(tokenColor('--em-danger-solid'));
     }
   });
 
@@ -165,18 +189,41 @@ describe('an App page with gugu\'s look', () => {
     row.remove();
   });
 
-  it('draws the host\'s elements: an icon, a member\'s face (an agent\'s with ⚡), a neutral figure for anyone else', () => {
+  it('draws the host\'s elements: an icon, a member\'s face (an agent\'s without ⚡), a neutral figure for anyone else', () => {
     expect(document.querySelector('gugu-icon')!.shadowRoot!.querySelector('svg')).not.toBeNull();
     const member = document.querySelector('#member gugu-avatar')!.shadowRoot!;
     expect(member.querySelector('img')!.getAttribute('src')).toBe(FACE);
     expect(member.querySelector('.name')!.textContent).toBe('周报助手');
-    expect(member.querySelector('.badge')).not.toBeNull();
+    expect(member.querySelector('.badge, .bolt')).toBeNull();
     const stranger = document.querySelector('#stranger gugu-avatar')!;
     expect(stranger.shadowRoot!.querySelector('img')).toBeNull();
     expect(stranger.shadowRoot!.querySelector('svg')).not.toBeNull();
     expect(stranger.getAttribute('aria-label')).toBe('外群的人');
     expect(document.getElementById('time')!.shadowRoot!.textContent).toBe('3 分钟前');
     expect(document.getElementById('empty')!.shadowRoot!.querySelector('.icon svg')).not.toBeNull();
+  });
+
+  // The host's file icons and tile in an App page (API 56): what the Files App draws its files with, as the output cards do.
+  it('draws a file by its icon: in the icon\'s colour, or with `tile` the host\'s tile washed in that colour, sized by the App', () => {
+    const part = (id: string, name: string) => document.getElementById(id)!.shadowRoot!.querySelector(`[part="${name}"]`);
+    const icon = (id: string) => document.getElementById(id)!.dataset.fileIcon;
+    expect([icon('mark-pdf'), icon('mark-scan'), icon('mark-blob'), icon('tile-sheet')]).toEqual(['pdf', 'pdf', 'unknown', 'sheet']);
+    expect(part('mark-pdf', 'tile')).toBeNull();
+    expect(css(part('mark-pdf', 'mark')!, 'color')).toBe(tokenColor('--em-file-red', 'color'));
+    const sheet = part('tile-sheet', 'tile')!;
+    expect(css(sheet, '--gg-file-tile')).toBe(css(document.documentElement, '--em-file-green'));
+    expect(css(part('tile-pdf', 'tile')!, '--gg-file-tile')).toBe(css(document.documentElement, '--em-file-red'));
+    expect([sheet.getBoundingClientRect().width, part('tile-pdf', 'tile')!.getBoundingClientRect().width]).toEqual([40, 24]);
+    expect(css(sheet, 'background-color')).not.toBe('rgba(0, 0, 0, 0)');
+  });
+
+  // API 63: a folder from the same set, in the set's folder colour unless the App's CSS colours it.
+  it('draws a folder, closed or open, in the folder colour, which the App\'s own CSS can override', () => {
+    const icon = (id: string) => document.getElementById(id)!.dataset.fileIcon;
+    const mark = (id: string) => document.getElementById(id)!.shadowRoot!.querySelector('[part="mark"]')!;
+    expect([icon('folder'), icon('folder-open')]).toEqual(['folder', 'folder-open']);
+    expect(css(mark('folder'), 'color')).toBe(tokenColor('--em-file-mute', 'color'));
+    expect(css(mark('folder-own'), 'color')).toBe('rgb(1, 2, 3)');
   });
 
   it('loses to the App\'s own CSS, with no !important: the whole look is in @layer gugu', () => {
@@ -370,7 +417,7 @@ describe('the App primitives\' interaction states, like the host\'s (#7333)', ()
       await setTheme(themeMode);
       for (const [id, label, fill] of [
         ['icon-primary', '--em-accent-contrast', '--em-accent-9'],
-        ['icon-danger', '--em-color-white', '--em-foreground-destructive'],
+        ['icon-danger', '--em-color-white', '--em-danger-solid'],
       ] as const) {
         const button = byId(id);
         const ink = { color: tokenColor(label, 'color'), background: tokenColor(fill) };
@@ -488,13 +535,16 @@ describe('the App primitives\' interaction states, like the host\'s (#7333)', ()
     expect(await settled('switch disabled', byId('switch-off'))).toMatchObject({ opacity: 0.5 });
   });
 
-  it('draws tabs as the host\'s pill: radius 8, the selected one a neutral fill; hover, press and a ring on the others', async () => {
+  it('draws tabs as the host\'s outlined segments: one hairline frame of radius 8, the selected one a neutral fill; hover, press and a ring on the others', async () => {
     await setTheme('dark');
     const selected = byId('tab-on');
     const other = byId('tab-off');
     await away();
     blur();
-    expect(getComputedStyle(selected).borderRadius).toBe('8px');
+    // owner 11-06: the host file toolbar's segments — the frame is the tablist, the segments sit in it unrounded.
+    expect(getComputedStyle(selected.parentElement!).borderRadius).toBe('8px');
+    expect(getComputedStyle(selected.parentElement!).borderTopWidth).toBe('1px');
+    expect(getComputedStyle(selected).borderRadius).toBe('0px');
     expect(await settled('selected tab', selected)).toMatchObject({ background: tokenColor('--em-background-3'), color: tokenColor('--em-foreground', 'color') });
     expect(await settled('other tab at rest', other)).toMatchObject({ background: transparent, color: tokenColor('--em-foreground-muted', 'color') });
     await userEvent.hover(other);

@@ -1,0 +1,23 @@
+{"level":"warn","time":"T","proc":"gugu-session","pid":0,"count":3,"ok":true,"msg":"plain line"}
+{"level":"warn","time":"T","proc":"gugu-session","pid":0,"inputTokens":1200,"maxTokens":4096,"tokenCount":5,"signatureValid":true,"usage":{"output_tokens":7},"msg":"token counts"}
+{"level":"warn","time":"T","proc":"gugu-session","pid":0,"githubToken":"abcdEFGH12345678","apiKey":"[REDACTED]","password":"[REDACTED]","credentialSource":"keychain","signature":"deadbeefcafe","msg":"string values under secret-ish names"}
+{"level":"warn","time":"T","proc":"gugu-session","pid":0,"credentials":{"user":"bob","pass":"pw123456789"},"msg":"nested secret object"}
+{"level":"warn","time":"T","proc":"gugu-session","pid":0,"token":"[REDACTED]","nested":{"password":"[REDACTED]","depth":{"secret":"[REDACTED]"}},"accessToken":"[REDACTED]","apiKey":"[REDACTED]","msg":"exact session names"}
+{"level":"warn","time":"T","proc":"gugu-session","pid":0,"token":"[REDACTED]","sessionId":"b6c1f0de-2b4a-4c8e-9a51-0d2f0c7e1a11","msg":"null and undefined under secret names"}
+{"level":"warn","time":"T","proc":"gugu-session","pid":0,"msg":"auth failed for https://[REDACTED_CREDENTIALS]@git.example.com/repo.git with Bearer abcdefghijklmnop"}
+{"level":"warn","time":"T","proc":"gugu-session","pid":0,"msg":"jwt [REDACTED_JWT] here"}
+{"level":"warn","time":"T","proc":"gugu-session","pid":0,"msg":"key [REDACTED_OPENAI_KEY] and [REDACTED_ANTHROPIC_KEY]"}
+{"level":"warn","time":"T","proc":"gugu-session","pid":0,"msg":"gh [REDACTED_GITHUB_TOKEN] ghr_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb github_pat_cccccccccccccccccccccccccccccc"}
+{"level":"warn","time":"T","proc":"gugu-session","pid":0,"msg":"vendors [REDACTED_GITLAB_TOKEN] [REDACTED_NPM_TOKEN] [REDACTED_STRIPE_KEY] [REDACTED_SLACK_TOKEN] [REDACTED_AWS_KEY]"}
+{"level":"warn","time":"T","proc":"gugu-session","pid":0,"msg":"request headers Cookie: [REDACTED]"}
+{"level":"warn","time":"T","proc":"gugu-session","pid":0,"msg":"private key [REDACTED_PEM_BLOCK]"}
+{"level":"warn","time":"T","proc":"gugu-session","pid":0,"msg":"certificate [REDACTED_PEM_BLOCK]"}
+{"level":"warn","time":"T","proc":"gugu-session","pid":0,"argv":["gh","auth","login","--with-token","ghx_notatoken_value","--key","/Users/[REDACTED_USER]/.ssh/id"],"msg":"spawn"}
+{"level":"warn","time":"T","proc":"gugu-session","pid":0,"msg":"user [REDACTED_EMAIL] at [REDACTED_IP] from /Users/[REDACTED_USER]/project mac [REDACTED_MAC] ipv6 fe80::[REDACTED_IP] clock [REDACTED_IP] version [REDACTED_IP] port [REDACTED_IP]:5173"}
+{"level":"warn","time":"T","proc":"gugu-session","pid":0,"msg":"retry with token=[REDACTED] and password: [REDACTED]"}
+{"level":"warn","time":"T","proc":"gugu-session","pid":0,"msg":"authorization: [REDACTED] dXNlcjpwYXNz passphrase=[REDACTED]"}
+{"level":"warn","time":"T","proc":"gugu-session","pid":0,"msg":"Authorization: [REDACTED]"}
+{"level":"warn","time":"T","proc":"gugu-session","pid":0,"msg":"payload {\"token\":\"[REDACTED]\",\"n\":1}"}
+{"level":"warn","time":"T","proc":"gugu-session","pid":0,"msg":"git clone git@[REDACTED_HOST]:org/repo.git"}
+{"level":"warn","time":"T","proc":"gugu-session","pid":0,"err":{"type":"Object","message":"failed with [REDACTED_OPENAI_KEY] at /Users/[REDACTED_USER]/x","stack":"Error: failed with [REDACTED_OPENAI_KEY] at /Users/[REDACTED_USER]/x\n    at run (/Users/[REDACTED_USER]/app/main.js:10:5)","name":"Error"},"msg":"error object"}
+{"level":"warn","time":"T","proc":"gugu-session","pid":0,"msg":"home paths C:\\Users\\alice\\app and /home/[REDACTED_USER]/app"}

@@ -1,53 +1,34 @@
+import type { OutboxWiring } from '../../store/chatOutboxWiring'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
-import { formatAttachmentMetadata, inferAttachmentKind, resolveFileMimeType } from '@gugu/core/shared/ui/attachmentModels'
-import { type AttachmentsEndpoint } from '@gugu/core/cloud/attachmentsApi'
+import type { TurnAnnotation } from '@gugu/session-core/acp/client'
+import { formatAttachmentMetadata, inferAttachmentKind, resolveFileMimeType, sniffFileMimeType } from '@gugu/core/shared/ui/attachmentModels'
+import { rendererLogger } from '../../lib/log'
+import { acquireFilePreview, imageSize } from '../../lib/imagePreview'
+import { SEND_GROUP_MAX_FILES, type AttachmentsEndpoint } from '@gugu/core/cloud/attachmentsApi'
 import { attachmentsEndpoint, prepareChatAttachment, type PreparedChatAttachment } from '../../lib/attachmentsEndpoint'
 import { requireThreadCapableChat } from '../../lib/chatThreadGate'
-import { attachmentSendTiming, attachmentUploadTimeoutMs, type AttachmentSendTiming } from '../../lib/attachmentSendTiming'
-import { attachmentAttemptEndpoint, retryAttachmentUpload, settleAttachmentSend, type ObserveAttachmentMessage } from '../../lib/attachmentSendRecovery'
-import { setAttachmentUploadProgress } from '../../lib/attachmentUploadProgress'
+import { attachmentAttemptEndpoint, attachmentSendTiming, retryAttachmentUpload, type AttachmentSendTiming } from '../../lib/attachmentSendTiming'
+import { holdSentFile, dropSentFile } from '../../lib/sentFileCopies'
+import { chatSendFailureReason } from './chatSendFailureNotice'
+import { i18n } from '@/i18n'
 
-// @@@2188 composer 分阶段发送的附件批执行器(自 ChatAreaPanel.handleSendAttachments 抽出)。
-// #7290 gugu-3:字节经 attachments/upload 直传 OSS,attachments/commit 把它放进会话的「附件」、发一条附件消息(说明由服务端接在
-// 信封后面)。并发 upload、逐件按序 commit;正式回执/同 id 实时行即可确认,读回只用于恢复,经 onSent 按件回报,
-// composer 的失败回滚据此只恢复未提交残余。任一件失败即 throw、中止后续。没提交的上传不用清:暂存一小时没人用就过期回收。
-const UPLOAD_CONCURRENCY = 3
-
-function startBoundedUploads(files: File[], endpoint: AttachmentsEndpoint, scope: { chat_id: string; as: string; is_whisper?: boolean }, timings: AttachmentSendTiming[]): Promise<PreparedChatAttachment>[] {
-  const settle: Array<{ resolve: (value: PreparedChatAttachment) => void; reject: (error: unknown) => void }> = []
-  const results = files.map(() => new Promise<PreparedChatAttachment>((resolve, reject) => { settle.push({ resolve, reject }) }))
-  // 未被 await 到的失败(中止点之后的件)不应成为 unhandledrejection。
-  for (const result of results) result.catch(() => undefined)
-  let next = 0
-  const worker = async () => {
-    while (next < files.length) {
-      const index = next
-      next += 1
-      try {
-        const file = files[index]
-        const prepared = await retryAttachmentUpload(attempt => timings[index].stage('upload', attempt,
-          (signal, capDeadline, progress) => {
-            setAttachmentUploadProgress(timings[index].clientId)
-            return prepareChatAttachment(attachmentAttemptEndpoint(endpoint, signal), file,
-            { ...scope, request_id: timings[index].clientId }, plan => { capDeadline(plan.expires_at); progress() }, attempt > 1,
-            transfer => { progress(transfer.loaded, transfer.total); setAttachmentUploadProgress(timings[index].clientId, { ...transfer, attempt }) })
-          },
-          undefined, { timeoutMs: attachmentUploadTimeoutMs(file.size) }))
-        settle[index].resolve(prepared)
-      } catch (error) {
-        timings[index].finish('failed', 'upload')
-        settle[index].reject(error)
-      } finally {
-        setAttachmentUploadProgress(timings[index].clientId)
-      }
-    }
-  }
-  for (let lane = 0; lane < Math.min(UPLOAD_CONCURRENCY, files.length); lane += 1) void worker()
-  return results
+// A file is declared (its sha256, a plan) before its row commits; its bytes go up behind the message (attachmentUploads).
+// The composer lets go as soon as the rows are on screen: sending belongs to the rows, never to the composer.
+function prepareAll(files: File[], endpoint: Promise<AttachmentsEndpoint>, scope: { chat_id: string; as: string; is_whisper?: boolean }, timings: AttachmentSendTiming[]): Promise<PreparedChatAttachment>[] {
+  return files.map((file, index) => {
+    const prepared = retryAttachmentUpload(attempt => timings[index].stage('prepare', attempt, signal => endpoint.then(endpoint =>
+      prepareChatAttachment(attachmentAttemptEndpoint(endpoint, signal), file, { ...scope, message_id: timings[index].clientId }, signal))))
+    prepared.catch(() => timings[index].finish('failed', 'prepare'))
+    return prepared
+  })
 }
 
-function placeholderRow(file: File, caption: string | undefined, args: { chatId: string; senderId: string; toUserIds: string[] | null; isWhisper?: boolean; replyToMessageId?: string | null }) {
-  const previewUrl = URL.createObjectURL(file)
+/** What the send says beside its files, carried by the last one: the typed caption and the comments. */
+type Words = { caption?: string; annotations?: TurnAnnotation[] }
+
+function placeholderRow(file: File, dimensions: MessageItem['image_dimensions'], words: Words | undefined, args: { chatId: string; senderId: string; toUserIds: string[] | null; isWhisper?: boolean; replyToMessageId?: string | null; threadRootId?: string | null; isThreadRoot?: boolean; isSticker?: true }, sendGroup?: SendGroup) {
+  const preview = acquireFilePreview(file)
+  const previewUrl = preview.url
   const message: MessageItem = {
     id: crypto.randomUUID(),
     chat_id: args.chatId,
@@ -61,12 +42,13 @@ function placeholderRow(file: File, caption: string | undefined, args: { chatId:
       mimeType: resolveFileMimeType(file),
       url: previewUrl,
       sizeBytes: file.size,
-      caption,
+      caption: words?.caption,
     }),
     content_type: 'attachment',
+    ...(args.isSticker ? { is_sticker: true } : {}),
     reply_to_message_id: args.replyToMessageId ?? null,
-    thread_root_id: null,
-    is_thread_root: false,
+    thread_root_id: args.threadRootId ?? null,
+    is_thread_root: !!args.isThreadRoot,
     retracted_at: null,
     created_at: new Date().toISOString(),
     reactions: [],
@@ -74,13 +56,17 @@ function placeholderRow(file: File, caption: string | undefined, args: { chatId:
     delivered: false,
     delivery_status: null,
     local_send_state: 'sending',
+    ...(dimensions ? { image_dimensions: dimensions } : {}),
+    ...(sendGroup ? { send_group_id: sendGroup.id, send_group_size: sendGroup.size, local_send_index: sendGroup.index } : {}),
+    ...(words?.annotations?.length ? { annotations: words.annotations } : {}),
   }
-  // 预览 URL 等确认行换上真地址之后再释放(下一帧,避免那一帧的 <img> 指向已撤销的 blob)。
-  const release = () => { setTimeout(() => URL.revokeObjectURL(previewUrl), 1000) }
+  // The row reads its file from this device until it is delivered (then under its committed address) or discarded.
+  holdSentFile(message.id, file, previewUrl, dimensions ?? undefined, preview.release)
+  const release = () => { dropSentFile(message.id) }
   return { message, release }
 }
 
-export async function sendAttachmentBatch(args: {
+type BatchArgs = {
   files: File[]
   chatId: string
   senderId: string
@@ -89,66 +75,113 @@ export async function sendAttachmentBatch(args: {
   replyToMessageId?: string | null
   threadRootId?: string | null
   isThreadRoot?: boolean
-  onSent?: (file: File, index: number) => void
+  isSticker?: true
   caption?: string
-  observeMessage?: ObserveAttachmentMessage
+  annotations?: TurnAnnotation[]
+  /** The files among them sent read-only: the commit makes each a file nobody can change. */
+  readOnly?: ReadonlySet<File>
+  outbox: Pick<OutboxWiring, 'stageAttachment' | 'commitAttachment' | 'failAttachmentUpload'> & { outbox: Pick<OutboxWiring['outbox'], 'discard'> }
   appendMessage: (message: MessageItem) => void
-  /** 上传中的占位气泡要撤掉时(中止点及之后的件)调用;不给则不画占位。 */
-  removePlaceholder?: (messageId: string) => void
-}): Promise<string | undefined> {
-  let firstInsertedId: string | undefined
-  // 说明文字挂在最后一张**图**上:挂在末尾的 PDF 上时文件卡片不画说明,人就看不见这句话。
-  const captionIndex = args.files.findLastIndex((file) => inferAttachmentKind(file) === 'image')
-  // 点下发送的那一刻每件先上屏一个「发送中」占位(本地预览),确认行用同一个 id 原位替换它;
-  // 否则多张图要等上传+插入+读回全走完才冒出来,中间什么都看不到。话题回复不画(它不进主时间线)。
-  const placeholders = args.removePlaceholder && !args.threadRootId
-    ? args.files.map((file, i) => placeholderRow(file, i === captionIndex ? args.caption : undefined, args))
-    : null
-  for (const row of placeholders ?? []) args.appendMessage(row.message)
-  const messageIds = args.files.map((_, index) => placeholders?.[index].message.id ?? crypto.randomUUID())
-  const timings = messageIds.map(id => attachmentSendTiming(id, args.chatId))
-  let index = 0
+}
+type StagedRow = ReturnType<typeof placeholderRow>
+/** #2581 Files sent at once are one message: their rows share one id and say how many files the send holds. */
+type SendGroup = { id: string; size: number; index: number }
+
+/** Each file's send: every SEND_GROUP_MAX_FILES files in a row are one send; a file left on its own is no send of several. */
+function sendGroupsOf(count: number): (SendGroup | undefined)[] {
+  const groups: (SendGroup | undefined)[] = []
+  for (let start = 0; start < count; start += SEND_GROUP_MAX_FILES) {
+    const size = Math.min(SEND_GROUP_MAX_FILES, count - start)
+    const id = crypto.randomUUID()
+    for (let index = 0; index < size; index++) groups.push(size > 1 ? { id, size, index } : undefined)
+  }
+  return groups
+}
+
+/**
+ * Puts one row per file on screen, owned by the outbox, and returns the last row's id once they are there. Several files
+ * are one send (#2581), up to SEND_GROUP_MAX_FILES of them, then the next send: their rows share a group and the text rides on the
+ * last file, so the conversation shows one message per send. Each is declared, then the send's files are committed
+ * together, and their bytes go up behind the message; a file that cannot be declared fails on its own row.
+ * Throws only when no row was kept: the files then still belong to whoever passed them.
+ */
+export async function sendAttachmentBatch(args: BatchArgs): Promise<string | undefined> {
+  if (!args.files.length) return undefined
+  if (args.isSticker && args.files.length !== 1) throw new Error('A sticker send takes one attachment')
+  if (args.threadRootId != null || args.isThreadRoot === true) await requireThreadCapableChat(args.chatId, 'sendAttachmentBatch')
+  await Promise.all(args.files.map(sniffFileMimeType))
+  // The text is the message's, written under all of it: it rides on the last file, whatever kind it is.
+  const captionIndex = args.files.length - 1
+  const words: Words = { caption: args.caption, ...(args.annotations?.length ? { annotations: args.annotations } : {}) }
+  const sendGroups = sendGroupsOf(args.files.length)
+  // gugu#4903 Every picture is measured before any row is drawn, and the rows are drawn together: the send takes its
+  // final shape in its first frame.
+  const sizes = await Promise.all(args.files.map(file => inferAttachmentKind(file) === 'image' ? imageSize(file) : undefined))
+  const rows: StagedRow[] = []
   try {
-    // 私聊不支持话题(同 chatService.sendMessage 的闸,服务端不另核):在传任何字节之前拒。
-    if (args.threadRootId != null || args.isThreadRoot === true) await requireThreadCapableChat(args.chatId, 'sendAttachmentBatch')
-    // 上传并发(限 UPLOAD_CONCURRENCY 路)、提交仍按原顺序逐件:多张图不再一张等一张传完,顺序也不乱。
-    const endpoint = await attachmentsEndpoint()
-    const uploads = startBoundedUploads(args.files, endpoint, { chat_id: args.chatId, as: args.senderId, is_whisper: args.isWhisper }, timings)
-    for (; index < args.files.length; index += 1) {
-      const file = args.files[index]
-      const prepared = await uploads[index]
-      let pending = placeholders?.[index]
-      const persisted = await settleAttachmentSend({ endpoint, prepared, timing: timings[index], observeMessage: args.observeMessage,
-        onLateMessage: row => { args.appendMessage(row); pending?.release() }, commit: {
-        message_id: messageIds[index],
-        chat_id: args.chatId,
-        sender_user_id: args.senderId,
-        file_name: file.name || 'file',
-        content_type: resolveFileMimeType(file),
-        to_user_ids: args.toUserIds ?? [],
-        reply_to_message_id: args.replyToMessageId ?? null,
-        thread_root_id: args.threadRootId ?? null,
-        is_thread_root: !!args.isThreadRoot,
-        is_whisper: !!args.isWhisper,
-        ...(index === captionIndex && args.caption ? { caption: args.caption } : {}),
-      } })
-      // appendMessage 按 thread_root_id 自路由：话题附件进 threadMessages,主线附件进主时间线。
-      if (!persisted) pending ??= placeholderRow(file, index === captionIndex ? args.caption : undefined, args)
-      args.appendMessage(persisted ?? { ...pending!.message, id: messageIds[index], local_send_state: 'unknown' })
-      if (persisted) pending?.release()
-      firstInsertedId ??= messageIds[index]
-      args.onSent?.(file, index)
+    for (const [fileIndex, file] of args.files.entries()) {
+      const row = placeholderRow(file, sizes[fileIndex], fileIndex === captionIndex ? words : undefined, args, sendGroups[fileIndex])
+      rows.push(row)
+      // Durable ownership precedes visibility; uploading does not block the lane.
+      await args.outbox.stageAttachment(row.message)
     }
+    for (const row of rows) args.appendMessage(row.message)
   } catch (error) {
-    // @@@attachment-send-surface (#841) - do NOT swallow: rethrow so InputArea rolls back the
-    // optimistic clear and toasts the real reason (e.g. "mime type not supported", quota, RLS).
-    console.error('[sendAttachmentBatch] Failed to send attachment:', args.files[index]?.name, error)
-    // 中止点及之后的占位撤掉:这些件回到输入框草稿里,不能同时留一个永远「发送中」的气泡。
-    for (const row of placeholders?.slice(index) ?? []) {
-      args.removePlaceholder?.(row.message.id)
+    // A partially staged batch never leaves an upload marker with no upload task behind.
+    for (const row of rows) {
+      await args.outbox.outbox.discard(row.message.id)
       row.release()
     }
     throw error
   }
-  return firstInsertedId
+  const endpoint = attachmentsEndpoint()
+  endpoint.catch(() => undefined) // each row reports it through its own upload
+  const timings = rows.map(row => attachmentSendTiming(row.message.id, args.chatId))
+  const prepared = prepareAll(args.files, endpoint, { chat_id: args.chatId, as: args.senderId, is_whisper: args.isWhisper }, timings)
+  // The words go with the files that are sent: a file the server refuses fails on its own row and goes later on its own,
+  // so the words ride on the last file of the last send that the server took (its own row, if it took none).
+  const lastSend = args.files.length - (sendGroups.at(-1)?.size ?? 1)
+  void (async () => {
+    let captioned = captionIndex
+    // Commits keep the files' order; the outbox writes a send's files together once none of them is still being prepared.
+    for (const [index, row] of rows.entries()) {
+      if (index === lastSend) captioned = await lastTaken(prepared, lastSend) ?? captionIndex
+      await commitWhenPrepared(args, args.files[index], row, prepared[index], timings[index], index === captioned ? words : undefined, sendGroups[index])
+    }
+  })().catch((error: unknown) => rendererLogger('chat/send').error({ chatId: args.chatId, error: String(error) }, 'attachment failure not recorded'))
+  return rows.at(-1)?.message.id
+}
+
+/** The last of the files from `from` on whose declaring the server took, if any. */
+async function lastTaken(prepared: Promise<PreparedChatAttachment>[], from: number): Promise<number | undefined> {
+  const index = (await Promise.allSettled(prepared.slice(from))).findLastIndex(result => result.status === 'fulfilled')
+  return index === -1 ? undefined : from + index
+}
+
+async function commitWhenPrepared(args: BatchArgs, file: File, row: StagedRow, preparing: Promise<PreparedChatAttachment>, timing: AttachmentSendTiming, words: Words | undefined, sendGroup: SendGroup | undefined): Promise<void> {
+  // Declares the same file again under the same row, signed in afresh (it may be much later): a resend after it failed,
+  // or after the commit found the upload's permit lapsed.
+  const uploadAgain = () => {
+    const again = attachmentSendTiming(row.message.id, args.chatId)
+    const [retried] = prepareAll([file], attachmentsEndpoint(), { chat_id: args.chatId, as: args.senderId, is_whisper: args.isWhisper }, [again])
+    void commitWhenPrepared(args, file, row, retried, again, words, sendGroup)
+      .catch((failure: unknown) => rendererLogger('chat/send').error({ chatId: args.chatId, error: String(failure) }, 'attachment failure not recorded'))
+  }
+  try {
+    const prepared = await preparing
+    await args.outbox.commitAttachment(row.message, prepared, {
+      message_id: row.message.id, chat_id: args.chatId, sender_user_id: args.senderId,
+      file_name: file.name || 'file', content_type: resolveFileMimeType(file), to_user_ids: args.toUserIds ?? [],
+      reply_to_message_id: args.replyToMessageId ?? null, thread_root_id: args.threadRootId ?? null,
+      is_thread_root: !!args.isThreadRoot, is_whisper: !!args.isWhisper,
+      ...(words?.caption ? { caption: words.caption } : {}),
+      ...(words?.annotations?.length ? { annotations: words.annotations } : {}),
+      ...(sendGroup ? { send_group_id: sendGroup.id, send_group_size: sendGroup.size } : {}),
+      ...(args.readOnly?.has(file) ? { read_only: true } : {}),
+      ...(row.message.is_sticker ? { is_sticker: true } : {}),
+    }, timing, undefined, uploadAgain)
+  } catch (error) {
+    rendererLogger('chat/send').error({ chatId: args.chatId, messageId: row.message.id, error: String(error) }, 'attachment send failed')
+    await args.outbox.failAttachmentUpload(row.message.id, error, chatSendFailureReason(error, i18n.getFixedT(null, 'messaging')), uploadAgain)
+  }
 }

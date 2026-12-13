@@ -1,0 +1,16 @@
+[
+  "apps/desktop/src/components/AppErrorBoundary.tsx",
+  "apps/desktop/src/components/ChatAreaPanel.tsx",
+  "apps/desktop/src/components/CopyValue.tsx",
+  "apps/desktop/src/components/FeedbackModal.tsx",
+  "apps/desktop/src/components/MemberProfileCard.tsx",
+  "apps/desktop/src/components/MobileAgentCreatePage.tsx",
+  "apps/desktop/src/components/SharePosterDialog.tsx",
+  "apps/desktop/src/components/WindowControls.tsx",
+  "apps/desktop/src/components/agentsettings/AgentSettingsModal.tsx",
+  "apps/desktop/src/components/chat/AnnouncementDrawer.tsx",
+  "apps/desktop/src/components/chat/MessageBubble.tsx",
+  "apps/desktop/src/components/contactsDetailControls.tsx",
+  "apps/desktop/src/components/sessionpage/AgentSharePopover.tsx",
+  "apps/desktop/src/components/UpdateBanner.tsx"
+]

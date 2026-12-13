@@ -5,19 +5,21 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js'
 import { onErrorEvent } from '@gugu/session-shared'
 import { createLogger } from './lib/logger'
-import { agentEndpointServer, listenStable, type EndpointLog, type EndpointPorts, type PersistedRecords } from './session/main/lib/stable-endpoint'
+import { agentEndpointServer, listenStable, type EndpointLog, type EndpointPorts, type PersistedRecords } from './foundation/stable-endpoint'
+import { defaultServicePermissionRuntime } from './permissions/default-runtime'
+import { permissionTransport } from './permissions/transport'
+import type { ServicePermissionRuntime } from './permissions/runtime'
+import type { GuguMcpRequestTracker } from '../shared/mcp/request-tracker'
+export type { GuguMcpRequestTracker } from '../shared/mcp/request-tracker'
 const MCP_PATH = '/mcp'
+/** `<grant url>` + this = the session context of that grant's session (see `handleSessionContext`). */
+const SESSION_CONTEXT_SUFFIX = '/session-context'
 const MCP_BODY_MAX_BYTES = 40 * 1024 * 1024
 const MCP_DRAIN_TIMEOUT_MS = 5_000
 const MCP_PAYLOAD_TOO_LARGE = Symbol('MCP_PAYLOAD_TOO_LARGE')
 const log = createLogger('gugu-mcp-host')
 export interface GuguMcpGrant { url: string; capability: string }
-export interface GuguMcpGrantInvariant { ownerId: string; subjectId: string; toolScope: string }
-/**
- * Track each tool call. When supplied, `toolName` is also recorded with its elapsed time so slow IM
- * calls identify the actual tool instead of leaving the host log to guess.
- */
-export type GuguMcpRequestTracker = <T>(work: Promise<T>, toolName?: string) => Promise<T>
+interface GuguMcpGrantInvariant { ownerId: string; subjectId: string; toolScope: string }
 export type GuguMcpServerFactory<TContext> = (
   getContext: () => TContext,
   signal: AbortSignal,
@@ -25,15 +27,26 @@ export type GuguMcpServerFactory<TContext> = (
 ) => McpServer | Promise<McpServer>
 const SLOW_TOOL_CALL_MS = 10_000
 
-function trackToolCallDuration(work: Promise<unknown>, toolName: string): void {
+/** A failure named by type and numeric MCP code only: never its message, which may carry payload. */
+export function errorFields(error: unknown): { errorType: string; errorCode?: number } {
+  const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined
+  return { errorType: error instanceof Error ? error.name : typeof error, errorCode: typeof code === 'number' ? code : undefined }
+}
+
+function trackToolCallDuration(work: Promise<unknown>, toolName: string,
+  attribution: { mcpSessionId?: string; toolScope: string; requestId?: string | number }): void {
   const startedAt = Date.now()
-  const settle = (outcome: 'success' | 'error') => {
+  const settle = (outcome: 'success' | 'error', value: unknown) => {
     const elapsedMs = Date.now() - startedAt
-    const fields = { tool: toolName, elapsedMs, outcome }
+    // Promise settlement and a native MCP error result are separate facts. Log no payload or raw error text.
+    const fields = { tool: toolName, elapsedMs, outcome, ...attribution,
+      ...(outcome === 'success'
+        ? { resultIsError: (value as { isError?: unknown } | null)?.isError === true }
+        : errorFields(value)) }
     if (elapsedMs > SLOW_TOOL_CALL_MS) log.warn(fields, 'gugu MCP tool call exceeded 10s')
     else log.info(fields, 'gugu MCP tool call completed')
   }
-  void work.then(() => settle('success'), () => settle('error'))
+  void work.then((value) => settle('success', value), (error) => settle('error', error))
 }
 interface ClientRuntime {
   server: McpServer
@@ -72,7 +85,7 @@ interface GrantRecord<TContext> {
 export type PersistedGuguMcpGrant = { key: string; capability: string; slot: string; invariant: GuguMcpGrantInvariant; toolsListed?: boolean }
 
 /**
- * #6264 让发出去的卡活过宿主进程重启(见 session/main/lib/stable-endpoint.ts):端口绑回原来那个,卡的凭据与地址落盘,
+ * #6264 让发出去的卡活过宿主进程重启(见 foundation/stable-endpoint.ts):端口绑回原来那个,卡的凭据与地址落盘,
  * 新进程把它们原样认回来。重启前的 agent 拿着旧卡来敲门时,卡在盘上却还没人重新发过(那条会话还没被重新接上),
  * 就请 `restore` 把那条会话唤醒 —— 唤醒走的是正常起会话的路,会对同一个 key 再 grant 一次,
  * 而同一个 key、同一张卡面拿回的正是盘上那张卡。
@@ -106,6 +119,9 @@ export class GuguMcpHost<TContext> {
     createMcpServer: GuguMcpServerFactory<TContext>,
     invariantOf: (context: TContext) => GuguMcpGrantInvariant,
     persistence?: GuguMcpHostPersistence,
+    private readonly permissions: ServicePermissionRuntime = defaultServicePermissionRuntime(),
+    /** What a session holding this grant is told at its start (SessionStart hook, `GET <grant url>/session-context`). */
+    private readonly sessionContext?: (context: TContext) => Promise<string>,
   ) {
     this.createMcpServer = createMcpServer
     this.invariantOf = invariantOf
@@ -115,6 +131,15 @@ export class GuguMcpHost<TContext> {
         this.dormant.set(record.key, record)
       }
     }
+  }
+  /** Notify live clients without restarting their engines or replacing their grants. */
+  async notifyToolsListChanged(): Promise<void> {
+    await Promise.all([...this.grants.values()].filter((record) => !record.revoked).flatMap((record) =>
+      [...record.clientsByMcpSession.values()].filter((client) => !client.closing).map(async ({ server }) => {
+        try { await server.server.notification({ method: 'notifications/tools/list_changed' }) }
+        catch (error) { log.warn({ error: (error as Error).message }, 'MCP tool list change notification failed') }
+      }),
+    ))
   }
   async start(): Promise<void> {
     if (this.disposed) throw new Error('Gugu MCP host is disposed')
@@ -264,6 +289,11 @@ export class GuguMcpHost<TContext> {
       if (current.size === 0) this.toolsListedListeners.delete(key)
     }
   }
+  /** 本 host 发出的这个地址背后那张卡的 key;别处的地址是 undefined。 */
+  grantKeyFor(url: string): string | undefined {
+    for (const record of this.grants.values()) if (this.grantUrl(record.slot) === url) return record.key
+    return undefined
+  }
   /** 这张卡已经送出过 `tools/list` 应答(含宿主重启前) —— 晚于那一刻才来问的人(接回的会话)读这份状态。 */
   hasListedTools(key: string): boolean {
     return this.grants.get(key)?.toolsListed === true
@@ -396,6 +426,7 @@ export class GuguMcpHost<TContext> {
   private async handleMcp(record: GrantRecord<TContext>, request: IncomingMessage, response: ServerResponse): Promise<void> {
     try {
       if (record.revoked) return void response.writeHead(401).end()
+      if ((request.url?.split('?')[0] ?? '').endsWith(SESSION_CONTEXT_SUFFIX)) return await this.handleSessionContext(record, request, response)
       const mcpSessionId = request.headers['mcp-session-id']
       if (typeof mcpSessionId === 'string' && mcpSessionId) {
         const runtime = record.clientsByMcpSession.get(mcpSessionId)
@@ -441,6 +472,24 @@ export class GuguMcpHost<TContext> {
       if (!response.headersSent) response.writeHead(500).end()
     }
   }
+  /** The session context of the grant at `url` (a harness with no SessionStart hook gets it when its session opens). */
+  async sessionContextAt(url: string): Promise<string> {
+    const record = [...this.grants.values()].find((grant) => this.grantUrl(grant.slot) === url && !grant.revoked)
+    if (!record) throw new Error('session context: no live Gugu MCP grant at this URL')
+    if (!this.sessionContext) throw new Error('session context: this host does not serve one')
+    return this.sessionContext(record.context)
+  }
+  /**
+   * The harness's SessionStart hook reads this on start, resume and compaction. The answer is already in the shape both
+   * Claude Code and Codex take from a SessionStart hook's stdout. A failure answers 5xx: the hook fails and says so.
+   */
+  private async handleSessionContext(record: GrantRecord<TContext>, request: IncomingMessage, response: ServerResponse): Promise<void> {
+    if (request.method !== 'GET' || !this.sessionContext) return void response.writeHead(404).end()
+    const additionalContext = await this.sessionContext(record.context)
+    log.info({ grantKey: record.key, chars: additionalContext.length, rooms: (additionalContext.match(/<group_rules /g) ?? []).length }, 'session context read by the session start hook')
+    response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+    response.end(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext } }))
+  }
   private async initializeClient(record: GrantRecord<TContext>, request: IncomingMessage,
     response: ServerResponse, body: unknown): Promise<void> {
     const opening = this.createClient(record)
@@ -481,19 +530,23 @@ export class GuguMcpHost<TContext> {
     const server = await this.createMcpServer(() => {
       if (record.revoked) throw new Error('Gugu MCP grant is revoked')
       return record.context
-    }, record.abortController.signal, (work, toolName) => {
+    }, record.abortController.signal, (work, toolName, requestId) => {
       record.activeRequests.add(work)
       void work.then(
         () => record.activeRequests.delete(work),
         () => record.activeRequests.delete(work),
       )
-      if (toolName) trackToolCallDuration(work, toolName)
+      if (toolName) trackToolCallDuration(work, toolName, {
+        mcpSessionId: transport.sessionId, toolScope: record.invariant.toolScope, requestId,
+      })
       return work
     })
     const runtime: ClientRuntime = { server, transport, closing: null }
     try {
       if (record.revoked) throw new Error('Gugu MCP grant is revoked')
-      await server.connect(transport)
+      await server.connect(permissionTransport(transport, this.permissions, {
+        ...record.invariant, sessionId: record.key,
+      }, record.abortController.signal))
       // SDK 拒掉请求(400/406/…)时只把原因交给 onerror,响应体里的那句客户端未必会报出来;接到日志里,
       // 否则只看得到「没有 session id」(#6264 实测:codex 的 initialize 被 400,原因一个字都没有)。
       const onerror = transport.onerror
@@ -563,8 +616,8 @@ export class GuguMcpHost<TContext> {
  * standalone SSE 流会这样一直开着(出错的 GET 当场就结束了)。❌ 读 content-type:SDK 经 hono 用 writeHead 直接发头,
  * `getHeader` 读不到。
  */
-export const SSE_KEEPALIVE_MS = 60_000
-export function keepSseStreamAlive(response: ServerResponse): () => void {
+const SSE_KEEPALIVE_MS = 60_000
+function keepSseStreamAlive(response: ServerResponse): () => void {
   const timer = setInterval(() => {
     if (!response.headersSent || response.writableEnded || response.statusCode !== 200) return
     response.write(': keepalive\n\n')
@@ -583,7 +636,7 @@ export function keepSseStreamAlive(response: ServerResponse): () => void {
  * stream. A call without a token gets nothing: the spec only allows progress for a token the caller sent.
  */
 export const TOOL_CALL_PROGRESS_MS = 30_000
-export function reportToolCallProgress(server: McpServer, body: unknown): (() => void) | null {
+function reportToolCallProgress(server: McpServer, body: unknown): (() => void) | null {
   const call = body as { method?: unknown; id?: unknown; params?: { _meta?: { progressToken?: unknown } } } | null | undefined
   const progressToken = call?.params?._meta?.progressToken
   if (call?.method !== 'tools/call' || (typeof call.id !== 'string' && typeof call.id !== 'number')) return null

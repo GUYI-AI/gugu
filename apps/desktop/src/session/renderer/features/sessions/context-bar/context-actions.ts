@@ -4,10 +4,6 @@ import type { PromptLibraryPrompt } from '@shared/prompt-library';
 
 export { buildIssueContextText } from '@shared/core/issues/issue-context';
 
-// ─── Types ───────────────────────────────────────────────────────────────────
-
-export type ContextActionKind = 'linked-issue' | 'prompt';
-
 export interface IssueContextAction {
   id: string;
   kind: 'linked-issue';
@@ -36,7 +32,7 @@ export function buildContextActionText(action: ContextAction): string {
 
 // ─── Builders ────────────────────────────────────────────────────────────────
 
-export function buildLinkedIssueContextAction(issue?: LinkedIssue): IssueContextAction | null {
+function buildLinkedIssueContextAction(issue?: LinkedIssue): IssueContextAction | null {
   if (!issue) return null;
   return {
     id: `linked-issue:${issue.provider}:${issue.identifier}`,
@@ -46,7 +42,7 @@ export function buildLinkedIssueContextAction(issue?: LinkedIssue): IssueContext
   };
 }
 
-export function buildPromptLibraryContextActions(
+function buildPromptLibraryContextActions(
   prompts: PromptLibraryPrompt[]
 ): PromptContextAction[] {
   return prompts

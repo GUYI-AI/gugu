@@ -5,12 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { MessageActionItem } from '@/components/chat/messageActionItems'
 import type { PreviewFile } from '@/components/chat/useMessageFilePreview'
+import { FilePreviewHost } from '@/components/chat/filePreviewHost'
 
 // 字节、链接、交给系统应用都经 lib/attachmentBytes(一个入口);这里把它换掉,判的是预览自己的状态机。
 const bytesMocks = vi.hoisted(() => ({
   attachmentBytes: vi.fn(), downloadAttachment: vi.fn(),
-  attachmentPreview: vi.fn(),
+  videoAddress: vi.fn(),
   openAttachmentInSystemApp: vi.fn(),
+  openAttachmentImage: vi.fn(), openViewerFromClick: vi.fn(), workingCopyImageItem: vi.fn(),
   sourceKeyOf: (source: { kind: string; url?: string }) => `${source.kind}:${source.url ?? ''}`,
 }))
 const bytesOf = (text: () => Promise<string>) => ({ status: 'ready', blob: { text, arrayBuffer: async () => new ArrayBuffer(0) } })
@@ -22,25 +24,29 @@ vi.mock('framer-motion', () => ({
   AnimatePresence: ({ children }: { children: React.ReactNode }) => children,
 }))
 // Every group item uses the same opener; the message does not decide who claims it again.
-const appMocks = vi.hoisted(() => ({ openResource: vi.fn() }))
-vi.mock('@/lib/guguLinks', () => ({ openLinkTarget: appMocks.openResource }))
+const appMocks = vi.hoisted(() => ({ openResource: vi.fn(), OpenSuperseded: class extends Error {} }))
+vi.mock('@/lib/guguLinks', () => ({ openLinkTarget: appMocks.openResource, OpenSuperseded: appMocks.OpenSuperseded }))
 vi.mock('@/lib/attachmentBytes', () => bytesMocks)
-vi.mock('@/platform', () => ({ platform: { kind: 'electron' } }))
+const platformMock = vi.hoisted(() => ({ kind: 'electron', capabilities: { externalFileOpen: true } }))
+vi.mock('@/platform', () => ({ platform: platformMock }))
 const downloadMocks = vi.hoisted(() => ({ downloadBlob: vi.fn() }))
 vi.mock('@/lib/download', () => downloadMocks)
 vi.mock('@/components/chat/MessageFilePreviewPanel', () => ({
-  MessageFilePreviewPanel: ({ content, actions, onClose, onOpenExternal }: { content: string | ArrayBuffer | null; actions: MessageActionItem[]; onClose: () => void; onOpenExternal: () => void }) =>
-    React.createElement('div', null,
+  MessageFilePreviewPanel: ({ kind, content, actions, onClose, onOpenExternal, unreadableAction, onOpenImage }: { kind: string; content: string | ArrayBuffer | null; actions: MessageActionItem[]; onClose: () => void; onOpenExternal?: () => void; unreadableAction?: React.ReactNode; onOpenImage?: () => void }) =>
+    React.createElement('div', { 'data-kind': kind },
       React.createElement('output', { 'data-testid': 'preview-content' }, typeof content === 'string' ? content : ''),
+      unreadableAction,
+      onOpenImage ? React.createElement('button', { 'data-testid': 'preview-open-image', onClick: onOpenImage }) : null,
       ...actions.map((item) => React.createElement('button', { key: item.key, 'data-testid': `preview-${item.key}`, disabled: item.disabled, onClick: item.onSelect })),
       React.createElement('button', { 'data-testid': 'preview-close', onClick: onClose }),
-      React.createElement('button', { 'data-testid': 'preview-external', onClick: onOpenExternal })),
+      onOpenExternal ? React.createElement('button', { 'data-testid': 'preview-external', onClick: onOpenExternal }) : null),
 }))
 
 const previewToast = vi.hoisted(() => vi.fn())
 vi.mock('@/components/toastContext', () => ({ useToast: () => ({ toast: previewToast }) }))
 
 const { useMessageFilePreview } = await import('@/components/chat/useMessageFilePreview')
+const { MessageFilePreview } = await import('@/components/chat/MessageFilePreview')
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -59,28 +65,30 @@ const file: PreviewFile = {
 describe('useMessageFilePreview', () => {
   let container: HTMLDivElement
   let root: Root
+  let portalTarget: HTMLElement | null = null
   let openPreview: ((file: PreviewFile, message?: MessageItem, restore?: () => void) => void) | undefined
   let closePreview: (() => void) | undefined
-  const closeRightSurfaces = vi.fn(), onForward = vi.fn()
+  const closeRightSurfaces = vi.fn(), onForward = vi.fn(), toast = vi.fn()
   let mobile = false
   let visible = true
+  let readOnly = false
 
   function Probe() {
     const preview = useMessageFilePreview({
-      mobile,
+      mobile, readOnly,
       visible,
       closeRightSurfaces, onForward,
-      toast: vi.fn(),
+      toast,
     })
     openPreview = preview.open
     closePreview = preview.close
-    return preview.panel
+    return preview.beside(null)
   }
 
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
     bytesMocks.downloadAttachment.mockResolvedValue(undefined)
-    bytesMocks.attachmentPreview.mockResolvedValue({ status: 'ready', content: async () => ({ url: 'https://cdn.test/signed', expiresAt: Date.now() + 60_000 }), dispose: vi.fn() })
+    bytesMocks.videoAddress.mockResolvedValue({ videoUrl: 'https://cdn.test/signed', expiresAt: Date.now() + 60_000, release: vi.fn() })
     container = document.createElement('div')
     document.body.appendChild(container)
     root = createRoot(container)
@@ -89,14 +97,30 @@ describe('useMessageFilePreview', () => {
   afterEach(() => {
     act(() => root.unmount())
     container.remove()
+    portalTarget?.remove()
+    portalTarget = null
     mobile = false
     visible = true
+    readOnly = false
+    platformMock.capabilities.externalFileOpen = true
     vi.unstubAllGlobals()
     vi.clearAllMocks()
   })
 
+  it.each([false, true])('opens images without creating or closing a file panel (mobile=%s)', async (phone) => {
+    mobile = phone
+    await act(async () => { root.render(React.createElement(Probe)) })
+    const image: PreviewFile = { ...file, fileName: 'photo.png', mimeType: 'image/png', source: { kind: 'item', itemId: 'image' } }
+    const message = { id: 'message', chat_id: 'chat' } as MessageItem
+    act(() => openPreview?.(image, message))
+    expect(bytesMocks.openAttachmentImage).toHaveBeenCalledWith(image.source, image.fileName, { chatId: 'chat', messageId: 'message' })
+    expect(appMocks.openResource).not.toHaveBeenCalled()
+    expect(closeRightSurfaces).not.toHaveBeenCalled()
+    expect(container.querySelector('[data-testid="preview-content"]')).toBeNull()
+  })
+
   it.each([
-    ['a group item', { kind: 'item', itemId: 'item-1', version: 2 }, true],
+    ['a group item', { kind: 'item', itemId: 'item-1' }, true],
     ['an old URL attachment', { kind: 'url', url: 'https://files.test/deck.pptx' }, false],
   ] as const)('%s: uses the shared group opener = %s', async (_label, source, toApp) => {
     appMocks.openResource.mockResolvedValue(undefined)
@@ -105,7 +129,7 @@ describe('useMessageFilePreview', () => {
     await act(async () => { root.render(React.createElement(Probe)) })
     await act(async () => { openPreview?.(deck) })
     expect(appMocks.openResource).toHaveBeenCalledTimes(toApp ? 1 : 0)
-    if (toApp) expect(appMocks.openResource).toHaveBeenCalledWith({ kind: 'file', itemId: 'item-1' }, { message: undefined, restore: expect.any(Function) })
+    if (toApp) expect(appMocks.openResource).toHaveBeenCalledWith({ kind: 'file', itemId: 'item-1' }, { message: undefined, restore: expect.any(Function), fileName: deck.fileName })
     expect(closeRightSurfaces).toHaveBeenCalledTimes(toApp ? 0 : 1)
     expect(container.querySelector('[data-testid="preview-content"]') !== null).toBe(!toApp)
   })
@@ -113,13 +137,69 @@ describe('useMessageFilePreview', () => {
   it('passes the originating message into the shared group-file route', async () => {
     appMocks.openResource.mockResolvedValue(undefined)
     const message = { id: 'origin', content: 'attachment' } as MessageItem
-    const attachment = { ...file, source: { kind: 'item' as const, itemId: 'group-file', version: 1 } }
+    const attachment = { ...file, source: { kind: 'item' as const, itemId: 'group-file' } }
     await act(async () => { root.render(React.createElement(Probe)) })
     const restore = vi.fn()
     await act(async () => { openPreview?.(attachment, message, restore) })
-    expect(appMocks.openResource).toHaveBeenCalledWith({ kind: 'file', itemId: 'group-file' }, { message, restore })
+    expect(appMocks.openResource).toHaveBeenCalledWith({ kind: 'file', itemId: 'group-file' }, { message, restore, fileName: attachment.fileName })
     expect(restore).not.toHaveBeenCalled()
     expect(container.querySelector('[data-testid="preview-content"]')).toBeNull()
+  })
+
+  it('uses the built-in preview for a read-only group file and leaves out forwarding', async () => {
+    bytesMocks.attachmentBytes.mockResolvedValue(bytesOf(async () => 'body'))
+    const message = { id: 'origin', content: 'attachment', retracted_at: null } as MessageItem
+    const attachment = { ...file, source: { kind: 'item' as const, itemId: 'group-file' } }
+    readOnly = true
+    await act(async () => { root.render(React.createElement(Probe)) })
+
+    await act(async () => { openPreview?.(attachment, message) })
+    expect(appMocks.openResource).not.toHaveBeenCalled()
+    expect(closeRightSurfaces).toHaveBeenCalledOnce()
+    expect(container.querySelector('[data-testid="preview-content"]')?.textContent).toBe('body')
+    expect(container.querySelector('[data-testid="preview-forward"]')).toBeNull()
+  })
+
+  it('reports a group opener failure while ignoring a superseded opening', async () => {
+    const attachment = { ...file, source: { kind: 'item' as const, itemId: 'group-file' } }
+    appMocks.openResource
+      .mockRejectedValueOnce(new appMocks.OpenSuperseded())
+      .mockRejectedValueOnce(new Error('Group file unavailable'))
+    await act(async () => { root.render(React.createElement(Probe)) })
+
+    await act(async () => { openPreview?.(attachment) })
+    expect(appMocks.openResource).toHaveBeenCalledOnce()
+    expect(toast).not.toHaveBeenCalled()
+    await act(async () => { openPreview?.(attachment) })
+    expect(toast).toHaveBeenCalledExactlyOnceWith('无法下载文件', 'error', 'Group file unavailable')
+    expect(closeRightSurfaces).not.toHaveBeenCalled()
+    expect(container.querySelector('[data-testid="preview-content"]')).toBeNull()
+  })
+
+  it('shows a hosted file in its portal and restores the chat only for a handled Escape', async () => {
+    const target = document.body.appendChild(document.createElement('aside'))
+    portalTarget = target
+    const restore = vi.fn(), onOpenChange = vi.fn()
+    bytesMocks.attachmentBytes.mockResolvedValue(bytesOf(async () => 'portal body'))
+    const attachment = { ...file, source: { kind: 'item' as const, itemId: 'group-file' } }
+    const host = { target, onOpenChange, chatNavigation: true }
+    await act(async () => { root.render(React.createElement(FilePreviewHost.Provider, { value: host }, React.createElement(Probe))) })
+    await act(async () => { openPreview?.(attachment, undefined, restore) })
+
+    expect(appMocks.openResource).not.toHaveBeenCalled()
+    expect(target.querySelector('[data-testid="preview-content"]')?.textContent).toBe('portal body')
+    expect(onOpenChange).toHaveBeenLastCalledWith(true)
+    const composing = new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, cancelable: true })
+    await act(async () => { window.dispatchEvent(composing) })
+    expect(composing.defaultPrevented).toBe(false)
+    expect(restore).not.toHaveBeenCalled()
+
+    const escape = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true })
+    await act(async () => { window.dispatchEvent(escape) })
+    expect(escape.defaultPrevented).toBe(true)
+    expect(restore).toHaveBeenCalledOnce()
+    expect(onOpenChange).toHaveBeenLastCalledWith(false)
+    expect(target.querySelector('[data-testid="preview-content"]')).toBeNull()
   })
 
   it('forwards the originating message without downloading or closing the preview; originless previews offer download only', async () => {
@@ -132,7 +212,8 @@ describe('useMessageFilePreview', () => {
     expect(downloadMocks.downloadBlob).not.toHaveBeenCalled()
     expect(container.querySelector('[data-testid="preview-content"]')).not.toBeNull()
     await act(async () => { (container.querySelector('[data-testid="preview-download"]') as HTMLButtonElement).click() })
-    expect(downloadMocks.downloadBlob).toHaveBeenCalledWith(expect.anything(), file.fileName)
+    // A chat's file is saved the way a message's Download saves it (main, on the desktop).
+    expect(bytesMocks.downloadAttachment).toHaveBeenCalledWith(file.source, file.fileName)
     await act(async () => { openPreview?.(file) })
     expect(container.querySelector('[data-testid="preview-forward"]')).toBeNull()
     expect(container.querySelector('[data-testid="preview-download"]')).not.toBeNull()
@@ -146,10 +227,20 @@ describe('useMessageFilePreview', () => {
     await act(async () => { root.render(React.createElement(Probe)) })
     await act(async () => { openPreview?.(html) })
     await act(async () => { (container.querySelector('[data-testid="preview-external"]') as HTMLButtonElement).click() })
-    expect(bytesMocks.openAttachmentInSystemApp).toHaveBeenCalledWith(html.source, html.fileName)
+    expect(bytesMocks.openAttachmentInSystemApp).toHaveBeenCalledWith(html.source, html.fileName, undefined)
     expect(downloadMocks.downloadBlob).not.toHaveBeenCalled()
     expect(windowOpen).not.toHaveBeenCalled()
     windowOpen.mockRestore()
+  })
+
+  it('offers no Open externally where the platform cannot open files', async () => {
+    platformMock.capabilities.externalFileOpen = false
+    bytesMocks.attachmentBytes.mockResolvedValue(bytesOf(async () => '<h1>page</h1>'))
+    await act(async () => { root.render(React.createElement(Probe)) })
+    await act(async () => { openPreview?.({ ...file, fileName: 'report.html' }) })
+    expect(container.querySelector('[data-testid="preview-content"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="preview-external"]')).toBeNull()
+    expect(container.querySelector('[data-testid="preview-download"]')).not.toBeNull()
   })
 
   it.each([
@@ -163,7 +254,7 @@ describe('useMessageFilePreview', () => {
     await act(async () => { root.render(React.createElement(Probe)) })
     await act(async () => { openPreview?.(html) })
     await act(async () => { (container.querySelector('[data-testid="preview-external"]') as HTMLButtonElement).click() })
-    expect(bytesMocks.openAttachmentInSystemApp).toHaveBeenCalledWith(html.source, expectedName)
+    expect(bytesMocks.openAttachmentInSystemApp).toHaveBeenCalledWith(html.source, expectedName, undefined)
   })
 
   it('does not let an old request overwrite a newer request for the same file', async () => {
@@ -196,7 +287,19 @@ describe('useMessageFilePreview', () => {
     expect(container.querySelector('[data-testid="preview-content"]')?.textContent).toBe('fresh content')
   })
 
-  it('shows unsupported file details without executing it or fetching its bytes', async () => {
+  it('an image tab (an agent opened it with open_in_tab) draws the picture; a click on it opens the image viewer', async () => {
+    const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:photo')
+    bytesMocks.attachmentBytes.mockResolvedValue({ status: 'ready', blob: new Blob(['png']) })
+    const image: PreviewFile = { ...file, fileName: 'photo.png', mimeType: 'image/png', source: { kind: 'url', url: 'https://files.test/photo.png' } }
+    await act(async () => { root.render(React.createElement(MessageFilePreview, { file: image, onClose() {} })) })
+    await vi.waitFor(() => expect(container.querySelector('[data-testid="preview-content"]')?.textContent).toBe('blob:photo'))
+    expect(container.querySelector('[data-kind]')?.getAttribute('data-kind')).toBe('image')
+    act(() => container.querySelector<HTMLButtonElement>('[data-testid="preview-open-image"]')!.click())
+    expect(bytesMocks.openAttachmentImage).toHaveBeenCalledWith(image.source, 'photo.png', undefined)
+    createObjectURL.mockRestore()
+  })
+
+  it('shows unsupported file details without executing it', async () => {
     bytesMocks.openAttachmentInSystemApp.mockResolvedValue(undefined)
     const unsupported: PreviewFile = {
       kind: 'file',
@@ -213,21 +316,20 @@ describe('useMessageFilePreview', () => {
     })
 
     expect(bytesMocks.openAttachmentInSystemApp).not.toHaveBeenCalled()
-    expect(bytesMocks.attachmentBytes).not.toHaveBeenCalled()
     expect(container.querySelector('[data-testid="preview-content"]')).not.toBeNull()
     expect(closeRightSurfaces).toHaveBeenCalledTimes(1)
   })
 
   // 手机上点视频要能直接播(#6682):进应用内预览、由 <video> 按需取签好的链接,❌ 整段读进内存,❌ 交给系统应用。
   it('previews playable videos in place from the signed link without fetching the whole file', async () => {
-    bytesMocks.attachmentPreview.mockResolvedValue({ status: 'ready', url: 'https://cdn.test/promo?auth_key=1', thumbUrl: null, sha256: null, width: null, height: null })
+    bytesMocks.videoAddress.mockResolvedValue({ videoUrl: 'https://cdn.test/promo?auth_key=1', expiresAt: Date.now() + 60_000, release: async () => {} })
     const video: PreviewFile = { kind: 'file', fileName: 'promo.mp4', mimeType: '', sizeBytes: 9_000_000, source: { kind: 'url', url: 'https://files.test/promo.mp4' } }
 
     await act(async () => { root.render(React.createElement(Probe)) })
     await act(async () => { openPreview?.(video); await Promise.resolve() })
 
     expect(container.querySelector('[data-testid="preview-content"]')).not.toBeNull()
-    expect(bytesMocks.attachmentPreview).toHaveBeenCalledWith(video.source)
+    expect(bytesMocks.videoAddress).toHaveBeenCalledWith(video.source)
     expect(bytesMocks.attachmentBytes).not.toHaveBeenCalled()
     expect(bytesMocks.openAttachmentInSystemApp).not.toHaveBeenCalled()
   })
@@ -236,7 +338,7 @@ describe('useMessageFilePreview', () => {
   it('closes the mobile preview on Android back before the page underneath moves', async () => {
     mobile = true
     const { isSheetOpen, NATIVE_BACK_EVENT } = await import('@/components/ui/sheetStack')
-    bytesMocks.attachmentPreview.mockResolvedValue({ status: 'ready', url: 'https://cdn.test/promo', thumbUrl: null, sha256: null, width: null, height: null })
+    bytesMocks.videoAddress.mockResolvedValue({ videoUrl: 'https://cdn.test/promo', expiresAt: Date.now() + 60_000, release: async () => {} })
     const video: PreviewFile = { kind: 'file', fileName: 'promo.mp4', mimeType: 'video/mp4', sizeBytes: 1, source: { kind: 'url', url: 'https://files.test/promo.mp4' } }
     await act(async () => { root.render(React.createElement(Probe)) })
     await act(async () => { openPreview?.(video); await Promise.resolve() })
@@ -308,7 +410,7 @@ describe('useMessageFilePreview', () => {
     await act(async () => { root.render(React.createElement(Probe)); await Promise.resolve() })
     await act(async () => { openPreview?.(file); await Promise.resolve() })
     const error = new Error('Attachment access denied /Users/test/private sk-synthetic-secret\nstack detail')
-    if (action === 'download') bytesMocks.attachmentBytes.mockRejectedValue(error)
+    if (action === 'download') bytesMocks.downloadAttachment.mockRejectedValue(error)
     else bytesMocks.openAttachmentInSystemApp.mockRejectedValue(error)
     previewToast.mockClear()
     await act(async () => { (container.querySelector(`[data-testid="preview-${action}"]`) as HTMLElement).click(); await Promise.resolve() })

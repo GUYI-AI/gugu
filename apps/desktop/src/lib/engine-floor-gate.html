@@ -1,0 +1,60 @@
+    <!-- @@@engine-floor: a classic script can run before an older engine tries to parse the main bundle.
+         Use sRGB for the upgrade view. Android reports its first frame through the native startup handoff. -->
+    <script>
+      (function() {
+        if (supported()) return;
+        function supported() {
+          if (!window.CSSLayerBlockRule) return false;
+          try {
+            return new RegExp('(?<=a)b').test('ab') && !!navigator.userActivation;
+          } catch (error) {
+            return false;
+          }
+        }
+        // Everything after this point, the bundle's module and stylesheet tags included, parses as inert hidden text.
+        // (window.stop() would also prevent loading, but it aborts before <body> and Chromium then never paints.)
+        document.write('<plaintext hidden>');
+        document.addEventListener('DOMContentLoaded', show);
+        function show() {
+          var cap = window.Capacitor;
+          var platform = cap && cap.getPlatform && cap.getPlatform();
+          var android = platform === 'android';
+          var ios = platform === 'ios' || /iPhone|iPad|iPod/.test(navigator.userAgent)
+            || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+          var zh = /^zh/i.test(navigator.language || '');
+          var text = zh
+            ? (android
+              ? ['需要更新 Android System WebView', '手机上的 Android System WebView 版本太旧，咕咕无法正常显示。请在应用商店更新“Android System WebView”（有的手机是“Chrome”），然后完全退出咕咕再重新打开。', '去应用商店更新']
+              : ios
+                ? ['需要更新系统', '请将 iPhone 或 iPad 更新到 iOS 或 iPadOS 16.4 或更高版本，再重新打开咕咕。']
+                : ['需要更新浏览器', '当前浏览器版本太旧，咕咕无法正常显示。请更新浏览器后重新打开。'])
+            : (android
+              ? ['Update Android System WebView', 'Android System WebView on this phone is too old to display Gugu. Update “Android System WebView” (on some phones, “Chrome”) in your app store, then fully close and reopen Gugu.', 'Open app store']
+              : ios
+                ? ['Update your device', 'Update your iPhone or iPad to iOS or iPadOS 16.4 or later, then reopen Gugu.']
+                : ['Update your browser', 'Your browser is too old to display Gugu. Update your browser, then reopen Gugu.']);
+          var root = document.documentElement;
+          root.lang = zh ? 'zh-CN' : 'en';
+          var body = document.body;
+          body.setAttribute('style', 'margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:32px 28px;box-sizing:border-box;background:#fff;color:#0a0a0a;font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif');
+          var box = body.appendChild(document.createElement('div'));
+          box.setAttribute('style', 'max-width:360px');
+          var title = box.appendChild(document.createElement('h1'));
+          title.setAttribute('style', 'margin:0 0 12px;font-size:20px;line-height:28px;font-weight:600');
+          title.textContent = text[0];
+          var note = box.appendChild(document.createElement('p'));
+          note.setAttribute('style', 'margin:0;color:#4b4c4e');
+          note.textContent = text[1];
+          if (android) {
+            var link = box.appendChild(document.createElement('a'));
+            link.href = 'https://play.google.com/store/apps/details?id=com.google.android.webview';
+            link.setAttribute('style', 'display:block;margin-top:24px;padding:12px 16px;border-radius:12px;background:#3b82f6;color:#fff;text-align:center;text-decoration:none;font-weight:600');
+            link.textContent = text[2];
+            cap.nativePromise('GuguShellChrome', 'startupContext', {}).then(function(context) {
+              if (context && context.enabled)
+                return cap.nativePromise('GuguShellChrome', 'startupContentReady', { attemptId: context.attemptId });
+            });
+          }
+        }
+      })();
+    </script>

@@ -11,7 +11,7 @@
  *
  * 成本:每台通着的机器一个 frpc 进程 + 一条 ssh 共享连接;只在渲染层要(那台机器在线且中转通着)时才建。
  */
-import { spawn } from 'node:child_process'
+import { spawn } from '@gugu/core/local/childProcess'
 import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
@@ -24,7 +24,7 @@ import type { DeviceRpcResponse } from '@gugu/core/cloud/deviceRpcProtocol'
 import { frpcConfig, killStaleFrpc, startFrpc, type FrpcRunner } from './frpc-runner'
 import { buildEnsureMasterArgs, buildMuxControlArgs, type SshTarget } from './ssh-install/logic'
 import { sshBatchArgs } from './ssh-batch'
-import type { TunnelProblem, TunnelState } from '../../src/lib/tunnelMachines'
+import type { TunnelProblem, TunnelState } from '../../shared/tunnel-machines'
 
 const ID = /^[A-Za-z0-9_-]{1,128}$/
 
@@ -37,7 +37,7 @@ const SSH_READY_TIMEOUT_MS = 30_000
 const RETRY_MIN_MS = 5_000
 const RETRY_MAX_MS = 5 * 60_000
 
-export type { TunnelProblem, TunnelState }
+export type { TunnelState }
 
 /** 设备 id → known_hosts 里用的名字(HostKeyAlias):与任何真实主机名都撞不上。 */
 export function tunnelHostAlias(deviceId: string): string {
@@ -89,7 +89,7 @@ export function tunnelSshTarget(input: {
 }
 
 /** 本机回环上一个此刻空着的端口(给 frpc 访问端绑)。 */
-export function freeLoopbackPort(): Promise<number> {
+function freeLoopbackPort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const server = net.createServer()
     server.once('error', reject)
@@ -99,6 +99,14 @@ export function freeLoopbackPort(): Promise<number> {
       server.close(() => (port ? resolve(port) : reject(new Error('拿不到空端口'))))
     })
   })
+}
+
+/**
+ * frpc 起不来 → 原因码:系统不让跑(EPERM / EACCES:Windows 安全中心拦住「可能不需要的应用」时 spawn 就这样,GUYI-AI/gugu-dev#1342)
+ * = frpcBlocked;别的(文件没了……)= local。纯函数。
+ */
+export function frpcSpawnProblem(code: string | null): TunnelProblem {
+  return code === 'EPERM' || code === 'EACCES' ? 'frpcBlocked' : 'local'
 }
 
 /** tunnel.open 的应答(或失败)→ 原因码。纯函数。 */
@@ -131,6 +139,19 @@ export type TunnelMachines = {
   linkMachine(deviceId: string): { target: SshTarget; accountUserId: string } | null
   /** 设备连接 / 转发发现这条路断了:重建。 */
   reportBroken(deviceId: string): void
+  /**
+   * The route works but the machine's server refused the device link (not installed for this desktop's channel, not
+   * running, another account, too old). The tunnel is of no use until that changes: it stops counting as linked, so calls
+   * go through Gugu Cloud, and it is tried again on the backoff.
+   */
+  linkRefused(deviceId: string, detail: string): void
+  /** A device link opened over it: the route is proven, the backoff starts over. */
+  linkOpened(deviceId: string): void
+  /**
+   * 这台电脑登着的账号变了(登上、换号、登出;刷新令牌也会来):没在为此刻这个账号通着的那几台当场重连,❌ 等退避 ——
+   * 开机时窗口还没把登录递过来,第一次建连必然是「没登录」,登录一到就该连上。
+   */
+  accountChanged(): void
   closeAll(): void
 }
 
@@ -182,7 +203,7 @@ export function createTunnelMachines(deps: {
   }
 
   const runSsh = deps.runSsh ?? ((args, timeoutMs) => new Promise((resolve) => {
-    const child = spawn('ssh', args, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true })
+    const child = spawn('ssh', args, { stdio: ['ignore', 'ignore', 'pipe'] })
     let stderr = ''
     child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
       if (stderr.length < 16_384) stderr += chunk
@@ -236,6 +257,12 @@ export function createTunnelMachines(deps: {
   const establish = async (tunnel: Tunnel): Promise<void> => {
     if (tunnel.establishing || !current(tunnel)) return
     tunnel.establishing = true
+    // How long each step took (`tunnel: connected`): the cloud round trip that opens the relay, the visitor coming up through
+    // it, the ssh handshake over it. A slow connect says which.
+    const started = Date.now()
+    const ms: Record<string, number> = {}
+    let mark = started
+    const lap = (step: string) => { const now = Date.now(); ms[step] = now - mark; mark = now }
     try {
       teardown(tunnel)
       const userId = await deps.currentUserId()
@@ -253,14 +280,16 @@ export function createTunnelMachines(deps: {
       if (!current(tunnel)) return
       let response: DeviceRpcResponse<unknown>
       try {
+        lap('prepare')
         response = await deps.callCloud(tunnel.deviceId, TUNNEL_OPEN_RPC_TYPE, { publicKey: key.publicKey }, OPEN_RPC_TIMEOUT_MS)
+        lap('open')
       } catch (error) {
         return fail(tunnel, 'unreachable', (error as Error).message)
       }
       const open: TunnelOpenResponse | null = response.error ? null : parseTunnelOpenResponse(response.result)
       if (!open) return fail(tunnel, classifyOpenFailure(response), response.error?.message ?? 'tunnel.open 的应答形状不对')
       // 那台机器登的必须是此刻这个人(换号那一瞬的应答 ❌ 拿来连)。
-      if (open.relay.user !== userId) return fail(tunnel, 'unsupported', '那台机器登的不是这个账号')
+      if (open.relay.user !== userId) return fail(tunnel, 'unsupported', '该设备登录的不是当前账号')
       if (!current(tunnel)) return
 
       const dir = deps.stateDir()
@@ -305,7 +334,8 @@ export function createTunnelMachines(deps: {
       })
       tunnel.frpc = frpc
       const up = await frpc.waitUp(VISITOR_UP_TIMEOUT_MS)
-      if (!up.ok) return fail(tunnel, 'visitorFailed', `${up.reason}: ${up.detail}`)
+      lap('visitor')
+      if (!up.ok) return fail(tunnel, up.reason === 'spawn' ? frpcSpawnProblem(up.code) : 'visitorFailed', `${up.reason}: ${up.detail}`)
       if (!current(tunnel)) return teardown(tunnel)
 
       const target = tunnelSshTarget({
@@ -323,13 +353,15 @@ export function createTunnelMachines(deps: {
         ? ['-o', 'BatchMode=yes', ...buildEnsureMasterArgs(target, controlPath)]
         : sshBatchArgs(target, 'exit 0', null)
       const ssh = await runSsh(args, SSH_READY_TIMEOUT_MS)
+      lap('ssh')
       if (ssh.code !== 0) return fail(tunnel, 'sshFailed', ssh.stderr.trim().split('\n').slice(-2).join(' ') || `ssh 退出码 ${String(ssh.code)}`)
       if (!current(tunnel)) return teardown(tunnel)
       tunnel.accountUserId = open.relay.user
       tunnel.ready = true
-      tunnel.retryDelay = RETRY_MIN_MS
+      // The backoff restarts when a device link opens over it (`linkOpened`), not here: a machine whose server refuses the
+      // link connects this far every time.
       problems.delete(tunnel.deviceId)
-      deps.log('tunnel: connected', { deviceId: tunnel.deviceId, localPort })
+      deps.log('tunnel: connected', { deviceId: tunnel.deviceId, localPort, ms: { ...ms, total: Date.now() - started } })
       emit()
     } catch (error) {
       fail(tunnel, 'local', (error as Error).message)
@@ -390,6 +422,26 @@ export function createTunnelMachines(deps: {
       tunnel.ready = false
       emit()
       void establish(tunnel)
+    },
+    linkRefused(deviceId, detail) {
+      const tunnel = tunnels.get(deviceId)
+      if (!tunnel || tunnel.establishing || !tunnel.ready) return
+      fail(tunnel, 'linkRefused', detail)
+    },
+    linkOpened(deviceId) {
+      const tunnel = tunnels.get(deviceId)
+      if (tunnel?.ready) tunnel.retryDelay = RETRY_MIN_MS
+    },
+    accountChanged() {
+      void deps.currentUserId().then((userId) => {
+        for (const tunnel of tunnels.values()) {
+          if (tunnel.establishing || (tunnel.ready && tunnel.accountUserId === userId)) continue
+          if (tunnel.retryTimer) clearTimeout(tunnel.retryTimer)
+          tunnel.retryTimer = null
+          tunnel.retryDelay = RETRY_MIN_MS
+          void establish(tunnel)
+        }
+      })
     },
     closeAll() {
       wanted = new Set()

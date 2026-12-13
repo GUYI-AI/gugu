@@ -3,8 +3,8 @@ import { HookCore, type Hookable } from '@main/lib/hookable';
 import { log } from '@main/lib/logger';
 import type { Session } from '@shared/core/sessions/sessions';
 
-export type SessionCrudHooks = {
-  'session:created': (session: Session) => void | Promise<void>;
+type SessionCrudHooks = {
+  'session:created': (session: Session, restored?: boolean) => void | Promise<void>;
   'session:renamed': (
     sessionId: string,
     projectId: string,

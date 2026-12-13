@@ -3,10 +3,11 @@
  * `enabled` retains the installation-bound consent gate for existing grants; the
  * UI enables it only with an explicit category choice. It never permits remote actions.
  */
+import { mobileWorkspaceText } from '@/i18n/registerMobileWorkspaceCatalog'
 import { useSyncExternalStore } from 'react'
 import { PHONE_ACTION_GROUPS, type PhoneActionGroup, type PhoneGroupGrants } from './phoneActionCatalog'
 
-export interface PhoneDeviceSettings {
+interface PhoneDeviceSettings {
   enabled: boolean
   /** Agent hosting is an independent opt-in; it never grants phone data access. */
   hostEnabled: boolean
@@ -21,7 +22,7 @@ const INSTALL_BOUND_KEY = 'gugu.phoneDevice.installBoundTo'
 const allOff = (): PhoneGroupGrants =>
   Object.fromEntries(PHONE_ACTION_GROUPS.map((group) => [group, false])) as PhoneGroupGrants
 
-export const DEFAULT_PHONE_DEVICE_SETTINGS: PhoneDeviceSettings = { enabled: false, hostEnabled: false, groups: allOff() }
+const DEFAULT_PHONE_DEVICE_SETTINGS: PhoneDeviceSettings = { enabled: false, hostEnabled: false, groups: allOff() }
 
 const listeners = new Set<() => void>()
 const cache = new Map<string, PhoneDeviceSettings>()
@@ -65,6 +66,18 @@ export function setPhoneDeviceEnabled(userId: string, enabled: boolean): void {
 
 export function setPhoneAgentHostEnabled(userId: string, hostEnabled: boolean): void {
   write(userId, { ...read(userId), hostEnabled })
+}
+
+/** Closure must durably pause publication; a stale enabled disk value could restart after cancellation. */
+export function pausePhoneDeviceForAccountClosure(userId: string): void {
+  const next = { ...read(userId), enabled: false, hostEnabled: false }
+  try {
+    localStorage.setItem(KEY_PREFIX + userId, JSON.stringify(next))
+    const saved = JSON.parse(localStorage.getItem(KEY_PREFIX + userId) ?? 'null') as Partial<PhoneDeviceSettings> | null
+    if (!saved || saved.enabled !== false || saved.hostEnabled !== false) throw new Error('Pause was not stored')
+  } catch { throw Object.assign(new Error('Phone publication pause could not be saved'), { code: 'closure_storage_unavailable' }) }
+  cache.set(userId, next)
+  for (const listener of [...listeners]) listener()
 }
 
 export function setPhoneActionGroup(userId: string, group: PhoneActionGroup, on: boolean): void {
@@ -131,7 +144,7 @@ export function cachedPhoneInstallation(): { cachedInstallId: string | null; cac
 
 /** Cache the native registration; a restored WebView cannot carry consent to another installation. */
 export function phoneInstallId(installKey: string, registrationId: string, previousInstallKey?: string | null): string {
-  if (!installKey?.trim() || !registrationId?.trim()) throw new Error('无法读取这台手机的原生设备登记。请更新手机安装包后重试。')
+  if (!installKey?.trim() || !registrationId?.trim()) throw new Error(mobileWorkspaceText('phoneDevice.nativeRegistrationUnreadable'))
   try {
     const boundTo = localStorage.getItem(INSTALL_BOUND_KEY)
     if (boundTo !== installKey && (!previousInstallKey || boundTo !== previousInstallKey)) clearInstallationChoices()
@@ -140,7 +153,7 @@ export function phoneInstallId(installKey: string, registrationId: string, previ
     localStorage.setItem(INSTALL_BOUND_KEY, installKey)
     return registrationId
   } catch {
-    throw new Error('这台手机存不下设备标识(localStorage 不可用),没法登记成设备')
+    throw new Error(mobileWorkspaceText('phoneDevice.installIdUnavailable'))
   }
 }
 

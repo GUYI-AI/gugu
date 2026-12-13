@@ -1,13 +1,13 @@
 import type { Device } from '@gugu/core/shared/types/chat'
 import { machineKeyOf } from '@gugu/core/shared/deviceMachines'
-import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/contacts'
+import { hasProfile, type ContactGroupChat, type ContactUser } from '@gugu/core/shared/types/contacts'
 
 // #5019 通讯录按设备分段(product spec「通讯录按设备分段」):会话页会话的 agent 和群是「这台电脑上的
 // 文件夹」在社交侧的投影,归属是设备不是云。三句模型:账号有号、设备是电脑、会话是文件夹。
 //
 // 归属只看云端事实:identity.users.device_id 是 agent 出生时一次性绑死的(不可变),渲染层随 DisplayIdentity
 // 一起拿到;「我的设备」列表由设备 store 给(RLS 只回自己的设备),命中 is_current_device 的就是本机。
-// 群没有设备列 —— 群的设备 = 群里我自己 agent 的设备:项目群里的成员就是这个项目的会话 agent。
+// 群没有设备列 —— 这里按群里我自己第一个 agent 的设备给群归类。
 //
 // ❌ 未知设备回落成「本机」:那正是 #1759 消掉的误导。设备表还没加载/网页版没有本机 → 归「unknown」,
 //    以通用「Agent」段呈现,等设备表到了自然分开。
@@ -31,7 +31,7 @@ export interface ContactsDeviceSection {
   groups: ContactGroupChat[]
 }
 
-export interface ContactsDevicePartition {
+interface ContactsDevicePartition {
   /** 设备段,按「本机 → 其他设备(设备 store 顺序) → 咕咕云 → 未知」排;主段恒在,其余空则不出现。 */
   sections: ContactsDeviceSection[]
   /** 没有任何我的 agent 的群 = 云段的群(别人的群 / 手工建的纯人群)。 */
@@ -40,12 +40,7 @@ export interface ContactsDevicePartition {
   primaryKey: string
 }
 
-/** A folded device section still contains contacts; empty states use all partitions. */
-export function contactsAreEmpty(people: readonly ContactUser[], agents: readonly ContactUser[], groups: readonly ContactGroupChat[]): boolean {
-  return people.length === 0 && agents.length === 0 && groups.length === 0
-}
-
-export const CLOUD_DEVICE_PREFIX = 'cloud:'
+const CLOUD_DEVICE_PREFIX = 'cloud:'
 
 // #4277 段按**电脑**归并,不按设备行(三句模型「设备是电脑」)。设备 id 由(机器, 账号, tier)派生(#523),同一台
 // 电脑上正式版与测试版是两条设备行、两个 device_id;没有这一步归并,通讯录会把一台 Mac 显示成两段
@@ -66,6 +61,7 @@ function sectionKeyFor(deviceId: string | null | undefined, devices: Device[]): 
 export function partitionContactsByDevice(
   agents: ContactUser[],
   groups: ContactGroupChat[],
+  rosterIds: Readonly<Record<string, readonly string[]>>,
   devices: Device[],
   currentUserId?: string | null,
 ): ContactsDevicePartition {
@@ -87,16 +83,18 @@ export function partitionContactsByDevice(
   const agentDevice = new Map<string, string | null>()
   for (const agent of agents) {
     const belongsToAnotherUser = Boolean(currentUserId && agent.owner_user_id && agent.owner_user_id !== currentUserId)
-    ensure(belongsToAnotherUser ? `${CLOUD_DEVICE_PREFIX}shared` : agent.device_id).agents.push(agent)
-    // Only my agents give a project group device ownership. Somebody else's Agent remains a
+    // Its profile not read yet: which machine is not known, so it stands in the 「unknown」 section until it is.
+    const deviceId = hasProfile(agent) ? agent.device_id : null
+    ensure(belongsToAnotherUser ? `${CLOUD_DEVICE_PREFIX}shared` : deviceId).agents.push(agent)
+    // Only my agents place a group under a device. Somebody else's Agent remains a
     // cloud contact and must not make their shared group look like it belongs to their machine.
-    if (!belongsToAnotherUser) agentDevice.set(agent.id, agent.device_id ?? null)
+    if (!belongsToAnotherUser) agentDevice.set(agent.id, deviceId)
   }
 
   const cloudGroups: ContactGroupChat[] = []
   for (const group of groups) {
-    // 群的设备 = 群里我第一个 agent 成员的设备(项目群的 agent 同属一个项目、同一台机器)。
-    const member = (group.member_user_ids ?? []).find((id) => agentDevice.has(id))
+    // 群的设备 = 群里我第一个 agent 成员的设备。
+    const member = (rosterIds[group.id] ?? []).find((id) => agentDevice.has(id))
     if (member === undefined) {
       cloudGroups.push(group)
       continue
@@ -115,14 +113,12 @@ export function partitionContactsByDevice(
     .sort((a, b) => order(a) - order(b))
 
   // 同名设备消歧:只给真重名的那几个补 id,别的保持干净的原名。
+  const namedDevices = sections.filter((section): section is ContactsDeviceSection & { deviceLabel: string } =>
+    section.scope === 'device' && !!section.deviceLabel)
   const labelCount = new Map<string, number>()
-  for (const section of sections) {
-    if (section.scope !== 'device' || !section.deviceLabel) continue
-    labelCount.set(section.deviceLabel, (labelCount.get(section.deviceLabel) ?? 0) + 1)
-  }
-  for (const section of sections) {
-    if (section.scope !== 'device' || !section.deviceLabel) continue
-    if ((labelCount.get(section.deviceLabel) ?? 0) > 1) section.displayLabel = `${section.deviceLabel} · ${section.key.slice(0, 6)}`
+  for (const { deviceLabel } of namedDevices) labelCount.set(deviceLabel, (labelCount.get(deviceLabel) ?? 0) + 1)
+  for (const section of namedDevices) {
+    if ((labelCount.get(section.deviceLabel) ?? 0) > 1) section.displayLabel = `${section.deviceLabel} (${section.key.slice(0, 6)})`
   }
 
   return { sections, cloudGroups, primaryKey }

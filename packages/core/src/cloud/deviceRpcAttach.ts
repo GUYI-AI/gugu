@@ -13,8 +13,7 @@
  *
  * 两条线一个看门狗规则(#840:后端卡住时广播悄悄不投,socket 与它的心跳照旧活着,只有「该到的广播没到」说得出来):
  * 宿主每 60 s 在共用 topic 和每条它在的 asker topic 上各发一条 alive;任何一条 2 分钟没收到任何东西就算死。
- * 渲染层的频道那层自己有这个看门狗(realtimeChannel.ts 的 stale watchdog,判死就重订);主进程的频道没有,由这里的
- * `watchdog` 选项来做。
+ * 由这里的 `watchdog` 选项来做,渲染层和主进程同一份;频道那层只管 socket 和频道还在不在。
  *
  * 任何一条断过又订上(看门狗判死后重订、socket 断了又连上)都一样处理:整条管道作废(`rejoined`),请求方换一条新管道
  * —— 两条重新订、重新报到 —— 把在途的问原样重发一次(deviceRpcRequester;同一个 request_id,宿主去重)。断着那段推来的
@@ -31,16 +30,17 @@ import {
   deviceRpcFrameType,
   deviceRpcReplyType,
   parseDeviceRpcReply,
+  parseDeviceRpcRequest,
 } from './deviceRpcProtocol'
 import { DeviceRpcChannelError, DeviceRpcRefused, type DeviceRpcPipe, type DeviceRpcPipeHandlers } from './deviceRpcRequester'
-import { MIN_SERVER_PROTOCOL, REMOTE_PROTOCOL_VERSION } from './serverMachineHealth'
+import { MIN_SERVER_PROTOCOL, REMOTE_PROTOCOL_VERSION, SERVER_UPDATE_CONTROL_RPCS } from './serverMachineHealth'
 
 /** 订上一条私有 topic 之后手里的那一条:往上发,关掉(交回的 promise 在这条退完时落定)。 */
 export type DeviceTopic = { send(message: unknown): Promise<void>; close(): void | Promise<void> }
 
-export type DeviceTopicHandlers = {
+type DeviceTopicHandlers = {
   onMessage(payload: unknown): void
-  /** 这条订上过、断了又重新订上了(频道那层的看门狗判死后重订也算):中间的帧可能丢了。 */
+  /** 这条订上过、断了又重新订上了:中间的帧可能丢了。 */
   onRejoined(): void
   /** 这条再也订不上了(被拒 —— 设备已不在账号名下):整条管道作废。 */
   onClosed(error: unknown): void
@@ -49,7 +49,7 @@ export type DeviceTopicHandlers = {
 /** 订上一条 topic;订上了才 resolve,订不上就 reject。 */
 export type JoinDeviceTopic = (topic: string, handlers: DeviceTopicHandlers) => Promise<DeviceTopic>
 
-export type AttachedDeviceRpcPipeOptions = DeviceRpcPipeHandlers & {
+type AttachedDeviceRpcPipeOptions = DeviceRpcPipeHandlers & {
   deviceId: string
   /** 这个发问端的 id:一个请求方实例一个,整段生命里不变(❌ 用会话页窗口的 client —— 它每开一次窗口都换)。 */
   asker: string
@@ -60,11 +60,11 @@ export type AttachedDeviceRpcPipeOptions = DeviceRpcPipeHandlers & {
   newRequestId?: () => string
   /** 断过又订上了(管道随即作废、换新的):调用方据此作废开着的窗口 —— 断着那段推给它们的帧丢了。 */
   onRejoined?: () => void
-  /** 频道那层没有看门狗时(主进程)由这里判:两条中任何一条 `staleMs` 没收到任何东西 ⇒ 管道作废,换新的。 */
+  /** 两条中任何一条 `staleMs` 没收到任何东西 ⇒ 管道作废,换新的。 */
   watchdog?: { staleMs?: number; checkEveryMs?: number; now?: () => number }
 }
 
-export const DEVICE_RPC_ATTACH_TIMEOUT_MS = 12_000
+const DEVICE_RPC_ATTACH_TIMEOUT_MS = 12_000
 
 /**
  * 同名的 topic 退完再订。realtime-js(2.103)的 channel(topic) 在同名那条还没退完(phx_leave 的应答还没回)时把它交回来:
@@ -105,6 +105,7 @@ export async function openAttachedDeviceRpcPipe(options: AttachedDeviceRpcPipeOp
   let watchdogTimer: ReturnType<typeof setInterval> | null = null
   let mine: Promise<DeviceTopic> | null = null
   let attached: Promise<void> | null = null
+  let peerProtocol: number | null = null
   /** 正在等的那一声报到应答:共用 topic 上(旧机器回 unknown_method)和自己那条上(新机器)都认。 */
   let attachWaiter: { requestId: string; settle(reply: ReturnType<typeof parseDeviceRpcReply>): void } | null = null
   const heard = { shared: now(), mine: now() }
@@ -135,6 +136,7 @@ export async function openAttachedDeviceRpcPipe(options: AttachedDeviceRpcPipeOp
   /** 宿主不在自己那条上了(或说不准):下一问之前重新报到。自己那条一并离开 —— 它只在报到着时开着(看门狗才有 alive 可等)。 */
   const detach = () => {
     attached = null
+    peerProtocol = null
     const joining = mine
     mine = null
     if (!joining) return
@@ -162,39 +164,22 @@ export async function openAttachedDeviceRpcPipe(options: AttachedDeviceRpcPipeOp
     return true
   }
 
-  const joinShared = (): Promise<DeviceTopic> =>
-    join(sharedName, {
+  const joinLane = (lane: keyof typeof heard, name: string): Promise<DeviceTopic> =>
+    track(name, join(name, {
       onMessage: (payload) => {
         if (closed) return
-        heard.shared = now()
+        heard[lane] = now()
         if (takeAttachReply(payload)) return
         const type = deviceRpcFrameType(payload)
         if (type === DEVICE_RPC_ALIVE) return
-        // 宿主刚起来:它手里没有任何发问端了。帧照样交出去(会话页窗口据此重开)。
-        if (type === 'taskhost.ready') detach()
+        if (type === DEVICE_RPC_DETACHED && lane === 'mine') return detach()
+        // 宿主重启后清掉报到状态，仍把 ready 交给会话页重开窗口。
+        if (type === 'taskhost.ready' && lane === 'shared') detach()
         options.onMessage(payload)
       },
-      onRejoined: () => rejoined(`${sharedName} rejoined`),
+      onRejoined: () => rejoined(`${name} rejoined`),
       onClosed: fail,
-    })
-
-  const joinMine = (): Promise<DeviceTopic> =>
-    join(askerName, {
-      onMessage: (payload) => {
-        if (closed) return
-        heard.mine = now()
-        if (takeAttachReply(payload)) return
-        const type = deviceRpcFrameType(payload)
-        if (type === DEVICE_RPC_ALIVE) return
-        if (type === DEVICE_RPC_DETACHED) {
-          detach()
-          return
-        }
-        options.onMessage(payload)
-      },
-      onRejoined: () => rejoined(`${askerName} rejoined`),
-      onClosed: fail,
-    })
+    }))
 
   const attach = (): Promise<void> => {
     attached ??= new Promise<void>((resolve, reject) => {
@@ -209,7 +194,7 @@ export async function openAttachedDeviceRpcPipe(options: AttachedDeviceRpcPipeOp
           : `could not join ${askerName} within ${attachTimeoutMs} ms`, 'unreachable'))
       }, attachTimeoutMs)
       void (async () => {
-        mine ??= track(askerName, joinMine())
+        mine ??= joinLane('mine', askerName)
         await mine
         // 到期了才订上:这次报到已经算失败(自己那条在订上后离开),❌ 再报到一次
         if (expired) return
@@ -234,9 +219,7 @@ export async function openAttachedDeviceRpcPipe(options: AttachedDeviceRpcPipeOp
         })
         if (reply?.error) throw new DeviceRpcRefused(reply.error)
         const protocol = (reply?.result as { protocol?: unknown } | undefined)?.protocol
-        if (typeof protocol !== 'number' || protocol < MIN_SERVER_PROTOCOL) {
-          throw new DeviceRpcRefused({ code: 'server_outdated', message: '请更新那台机器上的咕咕' })
-        }
+        peerProtocol = typeof protocol === 'number' ? protocol : null
       })().then(
         () => {
           clearTimeout(timer)
@@ -257,7 +240,7 @@ export async function openAttachedDeviceRpcPipe(options: AttachedDeviceRpcPipeOp
     return attempt
   }
 
-  shared = track(sharedName, joinShared())
+  shared = joinLane('shared', sharedName)
   await shared
 
   if (options.watchdog) {
@@ -288,7 +271,13 @@ export async function openAttachedDeviceRpcPipe(options: AttachedDeviceRpcPipeOp
         if (closed) throw new DeviceRpcChannelError('device channel closed', 'closed')
         await attach()
         const topic = mine
-        if (topic) return (await topic).send(message)
+        if (topic) {
+          if ((peerProtocol === null || peerProtocol < MIN_SERVER_PROTOCOL)
+            && !SERVER_UPDATE_CONTROL_RPCS.has(parseDeviceRpcRequest(message)?.type ?? '')) {
+            throw new DeviceRpcRefused({ code: 'server_outdated', message: '请更新那台机器上的咕咕' })
+          }
+          return (await topic).send(message)
+        }
       }
       throw new DeviceRpcChannelError('detached twice while sending', 'closed')
     },

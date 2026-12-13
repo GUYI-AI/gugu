@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { setImmediate as yieldToLoop } from 'node:timers/promises'
 import { z } from 'zod'
-import { activityEventSchema, activityQuerySchema, type ActivityQuery } from '@shared/core/activity'
+import { activityEventSchema, activityQuerySchema, type ActivityQuery } from './foundation/activity-contract'
 
 export type ActivityDevice = { device_id: string; label: string | null; online: boolean; this_machine: boolean;
   session_titles?: Record<string, string> }

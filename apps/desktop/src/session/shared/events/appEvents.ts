@@ -1,3 +1,4 @@
+import type { ExtensionFileChangeBatch } from '@shared/extensions/bridge-protocol';
 import type { GuguLinkTarget } from '@gugu/core/shared/ui/guguLink';
 import type { AgentInstallProgress } from '@gugu/session-core/workspace-server';
 import type { SessionPaneTab, SessionPaneTabsResult } from '@gugu/session-core/session-record/contract';
@@ -6,12 +7,15 @@ import { defineEvent } from '@shared/lib/ipc/events';
 import type { CommandId } from '@shared/commands';
 import type { TabNavigationDirection } from '@shared/shortcuts';
 
+/** A working copy's file or folder moved (`to`: its path there now) or deleted (`to` null): what shows it follows. */
+export const workingCopyMovedChannel = defineEvent<{ workspace: string; from: string; to: string | null }>('app:working-copy-moved');
+
 // App editing actions (renderer → main, no payload)
 export const appUndoChannel = defineEvent<void>('app:undo');
 export const appRedoChannel = defineEvent<void>('app:redo');
 export const appPasteChannel = defineEvent<void>('app:paste');
 
-export type TerminalContextMenuAction = 'paste' | 'select-all' | 'clear';
+export type TerminalContextMenuAction = 'paste' | 'select-all' | 'clear' | 'open-link';
 
 export const terminalContextMenuActionChannel = defineEvent<{
   requestId: string;
@@ -20,16 +24,11 @@ export const terminalContextMenuActionChannel = defineEvent<{
 
 // Menu events (main → renderer, no payload)
 export const menuOpenSettingsChannel = defineEvent<void>('menu:open-settings');
-export const menuUndoChannel = defineEvent<void>('menu:undo');
-export const menuRedoChannel = defineEvent<void>('menu:redo');
-export const menuCloseTabChannel = defineEvent<void>('menu:close-tab');
+/** 应用菜单的「关闭」(⌘W):交给渲染层按同一份登记处理 —— 有页签先关页签,没有才关窗。 */
+export const menuCloseChannel = defineEvent<boolean>('menu:close');
+/** 渲染层向主进程认领(true)或放下(false)「关闭」:没人认领时主进程自己关窗。 */
+export const menuCloseHandlerChannel = defineEvent<boolean>('menu:close-handler');
 export const menuQuitRequestedChannel = defineEvent<void>('menu:quit-requested');
-export const menuGiveFeedbackChannel = defineEvent<void>('menu:give-feedback');
-
-/** Emitted by main process when the window maximize state changes (Linux custom controls). */
-export const windowMaximizeChangedChannel = defineEvent<{ maximized: boolean }>(
-  'window:maximize-changed'
-);
 
 export const externalLinkOpenRequestedChannel = defineEvent<{ url: string }>(
   'external-link:open-requested'
@@ -48,7 +47,7 @@ export const browserAppShortcutChannel = defineEvent<{
 export const notificationFocusSessionChannel = defineEvent<{
   projectId: string;
   sessionId: string;
-  /** On the screen view: beside what is there, the layout kept (a task card's click). */
+  /** On the screen view: beside what is there, the layout kept (an Agent card's click). */
   beside?: true;
   /** Receipt for one group participant click; ordinary task opens never carry it. */
   groupParticipantRequestId?: string;
@@ -93,8 +92,10 @@ export const sessionOpenBrowserInPaneChannel = defineEvent<{
   url: string;
   linkTarget?: GuguLinkTarget;
   intent: 'preview' | 'pinned';
-  /** Browser Use resolves a persisted tab before restoring its page; ordinary open_in_tab still opens a URL. */
-  acquire?: { browserId?: string; createIfMissing: boolean; deadline: number };
+  /** Resolves a persisted tab before restoring its page, for an agent or an App; ordinary open_in_tab still opens a URL. */
+  /** `tabId`: the tab the App asked for; absent = the tab the person looked at last. */
+  /** `newTab`: a tab of its own for `url`, whatever is open. */
+  acquire?: { tabId?: string; createIfMissing: boolean; newTab?: boolean; deadline: number };
 }>('session:open-browser-in-pane');
 
 /** Renderer acknowledgement for a host-requested browser tab. */
@@ -103,21 +104,45 @@ export const sessionOpenBrowserInPaneResultChannel = defineEvent<{
   success: boolean;
   error?: string;
   browserId?: string;
-  /** Browser Use 这一次新开了页签(会话原来一个浏览器页签都没有):宿主据此把它记成这条会话的产出。 */
+  /** 这一次新开了页签(会话原来一个浏览器页签都没有):宿主据此把它记成这条会话的产出。 */
   created?: boolean;
   tabs?: SessionPaneTab[];
 }>('session:open-browser-in-pane-result');
 
-/** Cancel a Browser Use acquisition that timed out or whose caller ended before the pane replied. */
+/** Cancel an acquisition that timed out or whose caller ended before the pane replied. */
 export const sessionCancelBrowserAcquireChannel = defineEvent<{ requestId: string }>('session:cancel-browser-acquire');
 
+/** One read of local native panes, never a public tool or a source of membership. */
+export type ComputerPaneTab = {
+  scope: 'session' | 'chat'; scopeId: string; tabId: string; title: string;
+  kind: 'browser' | 'app' | 'file'; browserId?: string; slot?: string;
+  /** An App's page at a phone's width. */
+  phone?: boolean;
+};
+export type ComputerPaneRequest = { projectId: string; sessionId: string; chatIds: string[]; close?: string; wake?: string; rest?: string };
+export const computerPaneReadChannel = defineEvent<ComputerPaneRequest & { requestId: string }>('session:computer-pane-read');
+export const computerPaneResultChannel = defineEvent<{
+  requestId: string; tabs: ComputerPaneTab[];
+}>('session:computer-pane-result');
+
 export const sessionManageTabsChannel = defineEvent<{
-  requestId: string; projectId: string; sessionId: string; tabId?: string;
+  requestId: string; projectId: string; sessionId: string;
+  /** Close the browser tab holding this page (an App closing the page it was lent). */
+  browserId: string;
 }>('session:manage-tabs');
 
 export const sessionManageTabsResultChannel = defineEvent<SessionPaneTabsResult & {
   requestId: string; success: boolean; error?: string;
 }>('session:manage-tabs-result');
+
+/**
+ * A page hears one file or folder of a session on another machine: that machine's file changes reach the window only, so main asks
+ * the window to listen and to tell it (`app-file-watches-elsewhere`).
+ */
+export const appFileWatchElsewhereChannel = defineEvent<{ key: string; sessionId: string; on: boolean } & ({ file: string } | { folder: string })>('session:app-file-watch-elsewhere');
+/** A file call its machine is too old for: the window says so, with the way to update that machine. */
+export const appFileMachineOutdatedChannel = defineEvent<{ deviceId: string; label: string }>('session:app-file-machine-outdated');
+export const appFileHeardElsewhereChannel = defineEvent<{ key: string; change: ExtensionFileChangeBatch }>('session:app-file-heard-elsewhere');
 
 /**
  * #6264 预览要别的机器上的一块字节(`gugu-preview://` 的远端登记,见 preview-protocol.ts):
@@ -132,6 +157,16 @@ export const remotePreviewReadChannel = defineEvent<{
   length: number;
 }>('session:remote-preview-read');
 
+/**
+ * A chat document's preview asked for a file kept on a machine that is off (`gugu-preview://` chat registration): the
+ * page around it says which machine, and reads again when that machine is back.
+ */
+export const previewHolderOfflineChannel = defineEvent<{
+  previewId: string;
+  deviceId: string;
+  machine: string;
+}>('session:preview-holder-offline');
+
 /** 渲染层取回来的那一块(base64,与读文件动词同形),或那台机器给的原因码。 */
 export const remotePreviewReadResultChannel = defineEvent<{
   requestId: string;
@@ -144,7 +179,7 @@ export const remotePreviewReadResultChannel = defineEvent<{
  * `tabKind` is the runtime `<extension-id>.<tab-name>` string; the renderer opens it
  * through the pane layout, which is what takes a runtime kind.
  */
-export const sessionOpenExtensionInPaneChannel = defineEvent<{
+export const sessionOpenAppInPaneChannel = defineEvent<{
   requestId: string;
   projectId: string;
   sessionId: string;
@@ -163,10 +198,12 @@ export const sessionOpenExtensionInPaneChannel = defineEvent<{
    * left where it is and as it is — ❌ moved beside the conversation again, ❌ brought forward.
    */
   ifAbsent?: boolean;
+  /** A page of its own at a phone's width. */
+  phone?: boolean;
 }>('session:open-extension-in-pane');
 
 /** Renderer acknowledgement for a host-requested extension tab. */
-export const sessionOpenExtensionInPaneResultChannel = defineEvent<{
+export const sessionOpenAppInPaneResultChannel = defineEvent<{
   tabs?: SessionPaneTab[];
   requestId: string;
   success: boolean;
@@ -177,7 +214,7 @@ export const ptyStartedChannel = defineEvent<{
   id: string;
 }>('pty:started');
 
-export type PlanEvent = {
+type PlanEvent = {
   type: 'write_blocked' | 'remove_blocked';
   root: string;
   path: string;
@@ -186,28 +223,6 @@ export type PlanEvent = {
 };
 
 export const planEventChannel = defineEvent<PlanEvent>('plan:event');
-
-export const ptyDataChannel = defineEvent<string>('pty:data');
-
-export const ptyExitChannel = defineEvent<{
-  exitCode: number;
-  signal?: number;
-}>('pty:exit');
-
-/** Emitted by main process when a PTY is definitively killed (e.g. on deleteTask/deleteConversation). */
-export const ptyKilledChannel = defineEvent<{ id: string }>('pty:killed');
-
-/** Emitted by main process when a lifecycle/dev-server shell session is created.
- *  These sessions are standalone PTYs — they are NOT backed by a DB conversation record.
- *  The renderer uses sessionId (not conversationId) to connect to the PTY terminal.
- */
-export const shellSessionStartedChannel = defineEvent<{
-  sessionId: string;
-  /** Opaque UUID identifying this PTY session — not a DB conversationId. */
-  ptySessionId: string;
-  ptyId: string;
-  title: string;
-}>('shell:session-started');
 
 /** Emitted when an agent installation status changes (probe, install, update, or selection change). */
 export const agentInstallationStatusUpdatedChannel = defineEvent<AgentInstallationStatus>(

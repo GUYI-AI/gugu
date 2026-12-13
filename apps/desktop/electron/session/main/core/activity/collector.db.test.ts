@@ -24,9 +24,10 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { runActivityAction, type ActivityAction } from './actions';
 import { projectEvents } from '../projects/project-events';
-import { scaffoldExtension } from '../extensions/extension-authoring';
-import { ExtensionsService } from '../extensions/extensions-service';
+import { scaffoldApp } from '../apps/app-authoring';
+import { AppsService } from '../apps/apps-service';
 import { EXTENSION_API_VERSION } from '@shared/extensions/manifest';
+import type { CanonicalPath } from '@gugu/session-shared/canonical-path';
 
 let fixture: Awaited<ReturnType<typeof openFixture>>;
 let stop: () => void;
@@ -41,7 +42,7 @@ const query = () => activityJournal().list({ since: '2020-01-01T00:00:00Z', unti
 
 describe('boot-installed collector and real committed producers', () => {
   it('records project identities without copying their name or directory', async () => {
-    projectEvents._emit('project:created', { type: 'local', id: 'p1', name: 'PRIVATE PROJECT', path: '/PRIVATE/DIRECTORY',
+    projectEvents._emit('project:created', { type: 'local', id: 'p1', name: 'PRIVATE PROJECT', path: '/PRIVATE/DIRECTORY' as CanonicalPath,
       createdAt: '2026-10-21 00:00:00', updatedAt: '2026-10-21 00:00:00', baseRef: null, repositoryWorkspaceId: null });
     projectEvents._emit('project:deleted', 'p1');
     await new Promise<void>(resolve => setImmediate(resolve));
@@ -51,12 +52,12 @@ describe('boot-installed collector and real committed producers', () => {
   });
   it('separates completed App source writes from successful install/replacement, with no save watcher or failed-install fact', () => {
     const targetDir = join(home, 'source');
-    const manifest = { id: 'activity-demo', name: 'PRIVATE APP NAME', version: '1.0.0', apiVersion: EXTENSION_API_VERSION,
+    const manifest = { id: 'activity-demo', name: 'PRIVATE APP NAME', version: '1.0.0', apiVersion: EXTENSION_API_VERSION, defaultLocale: 'en',
       platforms: ['desktop'],
       entry: 'index.html', contributes: { tabs: [{ name: 'main', title: 'PRIVATE TAB' }] } };
-    const make = (version: string, update = false) => scaffoldExtension({ targetDir, manifest: { ...manifest, version },
+    const make = (version: string, update = false) => scaffoldApp({ targetDir, manifest: { ...manifest, version },
       files: { 'index.html': '<p>PRIVATE APP SOURCE</p>' }, update });
-    const service = new ExtensionsService(join(home, 'installed'));
+    const service = new AppsService(join(home, 'installed'));
     make('1.0.0');
     const first = service.inspectDirectory(targetDir);
     expect(() => service.installFromDirectory(targetDir, 'wrong-digest', 'folder')).toThrow();
@@ -67,7 +68,7 @@ describe('boot-installed collector and real committed producers', () => {
     service.installFromDirectory(targetDir, service.inspectDirectory(targetDir).manifestDigest, 'folder');
     writeFileSync(join(targetDir, 'index.html'), 'PRIVATE UNSAVED-INSTALL EDIT');
     expect(() => make('3.0.0')).toThrow();
-    const internal = new ExtensionsService(join(home, 'internal'));
+    const internal = new AppsService(join(home, 'internal'));
     internal.installFromDirectory(targetDir, internal.inspectDirectory(targetDir).manifestDigest, 'preinstalled');
     expect(query().events.map(e => e.kind)).toEqual([
       'app.source_created', 'app.installed', 'app.source_updated', 'app.replaced', 'app.replaced',
@@ -108,6 +109,8 @@ describe('boot-installed collector and real committed producers', () => {
   });
   it('reads a committed activity through the real HTTP grant and catalog tool, without a preview call', async () => {
     sessionEvents._emit('session:renamed', 's1', 'p1', 'SECRET RENAMED TITLE');
+    projectEvents._emit('project:created', { type: 'local', id: 'p1', name: 'P1', path: '/p1' as CanonicalPath,
+      createdAt: '2026-10-21 00:00:00', updatedAt: '2026-10-21 00:00:00', baseRef: null, repositoryWorkspaceId: null });
     await new Promise<void>(resolve => setImmediate(resolve));
     const host = createDesktopGuguMcpHost();
     const client = new Client({ name: 'activity-product-path', version: '1' });
@@ -123,6 +126,12 @@ describe('boot-installed collector and real committed producers', () => {
       expect(result.isError).not.toBe(true);
       expect(result.content).toMatchObject([{ type: 'text', text: expect.stringContaining('session.renamed') }]);
       expect(JSON.stringify(result)).not.toContain('SECRET');
+      // A local project id never leaves this machine: events answer without one, and the query takes no project filter.
+      const events = JSON.parse((result.content as Array<{ text: string }>)[0]!.text).events as Array<Record<string, unknown>>;
+      expect(events.every(event => !('project_id' in event))).toBe(true);
+      const byProject = await client.callTool({ name: 'catalog_call', arguments: { tool: 'activity_list',
+        args: { since: '2020-01-01T00:00:00Z', until: '2100-01-01T00:00:00Z', project_id: 'p1' } } });
+      expect(byProject.isError).toBe(true);
     } finally { await client.close(); await host.dispose(); }
   });
 });

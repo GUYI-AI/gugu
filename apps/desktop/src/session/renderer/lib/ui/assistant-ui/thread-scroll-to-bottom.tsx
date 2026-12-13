@@ -9,11 +9,14 @@
  * 贴底时只是不可见不可点。这样 a11y 名字稳定,也不会在贴底边界上反复 mount/unmount。
  */
 import { ArrowDownIcon } from '@/lib/icons'
+import { Hint, Tooltip } from '@/components/ui/Tooltip';
 import type { FC } from 'react';
+import { Button } from '@renderer/lib/ui/button';
+import { BoundShortcut } from '@renderer/lib/ui/shortcut';
 import { cn } from '@renderer/utils/utils';
-import { TooltipIconButton } from './tooltip-icon-button';
+import { composerBandClearance } from './thread-scroll-to-bottom.css';
 
-export type ThreadScrollToBottomProps = {
+type ThreadScrollToBottomProps = {
   /** 视口是否已在末尾。true ⇒ 按钮 disabled 且不可见。 */
   atBottom: boolean;
   onScrollToBottom: () => void;
@@ -31,21 +34,20 @@ export const ThreadScrollToBottom: FC<ThreadScrollToBottomProps> = ({
   <div
     data-slot="aui-thread-scroll-to-bottom"
     className={cn(
-      // 骑在输入框上沿:露在外面的半截落在那道渐隐里,压着的是已经淡出的字,不是正读着的那一行。
+      // Keep the legacy half overlap only when the composer has no content band.
       'pointer-events-none absolute inset-x-0 bottom-full -mb-4 flex justify-center',
+      composerBandClearance,
       className
     )}
   >
-    <TooltipIconButton
-      tooltip={label}
-      side="top"
-      variant="outline"
-      size="icon-md"
-      disabled={atBottom}
-      onClick={onScrollToBottom}
-      className="aui-thread-scroll-to-bottom pointer-events-auto shadow-lift disabled:invisible"
-    >
-      <ArrowDownIcon />
-    </TooltipIconButton>
+    <Tooltip.Provider delay={0}>
+      <Hint label={<>{label} <BoundShortcut commandId="chat.scrollToBottom" /></>} side="top" sideOffset={4}>
+        <Button variant="outline" size="icon-md" disabled={atBottom} onClick={onScrollToBottom}
+          className="aui-button-icon active:scale-90 aui-thread-scroll-to-bottom pointer-events-auto shadow-lift disabled:invisible">
+          <ArrowDownIcon />
+          <span className="sr-only">{label}</span>
+        </Button>
+      </Hint>
+    </Tooltip.Provider>
   </div>
 );

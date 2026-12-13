@@ -14,7 +14,7 @@ import {
   OWN_CHUNK_THRESHOLD,
   ownByteRatio,
   parseObfuscateFlag,
-} from '../../../scripts/obfuscate-own-chunks.mts'
+} from '../../../scripts/build/obfuscate-own-chunks.mts'
 
 const repoRoot = path.resolve(__dirname, '../../..')
 
@@ -217,5 +217,5 @@ describe('与 Vite 的预加载依赖表联用(真构建)', () => {
     expect(obfuscated, '控:混淆确实发生了').not.toBe(plain)
     expect(obfuscated).not.toContain('__VITE_PRELOAD__')
     expect(depsCalls(obfuscated)).toBe(LAZY.length)
-  }, 60_000)
+  })
 })

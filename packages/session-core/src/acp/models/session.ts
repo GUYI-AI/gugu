@@ -97,7 +97,13 @@ export const sessionFailureSchema = z.discriminatedUnion('kind', [
 ]);
 export type SessionFailure = z.infer<typeof sessionFailureSchema>;
 
+/** A provider-reported retry in the current foreground cycle; independent of the four activity states. */
+export const sessionRetryingSchema = z.object({ since: z.number().int().nonnegative(), message: z.string() });
+export type SessionRetrying = z.infer<typeof sessionRetryingSchema>;
+
 export const sessionStateSchema = z.object({
+  /** Missing on older hosts; null means no retry has been reported for the current cycle. */
+  retrying: sessionRetryingSchema.nullable().optional(),
   lifecycle: sessionLifecycleSchema,
   /** The transcript's open group (display grouping), or null. Not the agent's state: see `lifecycle`. */
   activeTurnId: z.string().nullable(),
@@ -149,6 +155,7 @@ export const acpStartStageSchema = z.enum([
 export type AcpStartStage = z.infer<typeof acpStartStageSchema>;
 export const acpStartProgressSchema = z.object({
   stage: acpStartStageSchema,
+  preparation: z.object({ phase: z.enum(['preparing', 'history']), startedAt: z.number(), attempt: z.number().int().positive() }).optional(),
   /** 这一步开始的时刻。 */
   since: z.number(),
   /** 整次启动开始的时刻。 */
@@ -169,6 +176,7 @@ export const pendingPermissionWaitSchema = z.object({
 export type PendingPermissionWait = z.infer<typeof pendingPermissionWaitSchema>;
 
 export const sessionSummarySchema = z.object({
+  retrying: sessionRetryingSchema.nullable().optional(),
   sessionId: z.string(),
   projectId: z.string(),
   providerId: z.string(),
@@ -180,6 +188,8 @@ export const sessionSummarySchema = z.object({
   lastStopReason: stopReasonSchema.nullable(),
   /** How the last turn ended. Parallel to `lastStopReason`; see `lastTurnOutcomeSchema`. */
   lastTurnOutcome: lastTurnOutcomeSchema,
+  /** The last failed turn's diagnostic, for host-side notification identity; absent on older runtimes. */
+  lastTurnError: z.string().nullable().optional(),
   pendingPermissionCount: z.number().int(),
   /** The same pending requests as `pendingPermissionCount`, in arrival order, each with what it waits on. */
   pendingPermissionWaits: z.array(pendingPermissionWaitSchema),
@@ -198,11 +208,16 @@ export const sessionSummarySchema = z.object({
   contextModelId: z.string().nullable().optional(),
   /** The model this session reports it runs (ACP `currentModelId`); null until reported, absent from an older runtime. */
   modelId: z.string().nullable().optional(),
+  /** Credential route of this runtime, carried with its model observation rather than inferred from a later choice. */
+  modelSource: z.enum(['harness', 'gugu']).optional(),
   /** The account's limit as this session's engine last reported it (`usage.rateLimit`); null until it reports one in this process. */
   rateLimit: sessionUsageSchema.shape.rateLimit,
+  rateLimitReadAt: z.number().optional(),
   title: z.string().nullable(),
   /** The session record path the harness itself reported (`transcript_path` event); absent until it reports one. Host-local. */
   transcriptPath: z.string().optional(),
+  /** Native identity accompanying a reported record path. */
+  providerSessionId: z.string().optional(),
   /** Rolling provider tool names for the shared agent-presence projection. */
   recentActions: z.array(z.string()).optional(),
   /** Wall-clock time of the newest live tool action, when known — kept past the recent-actions window (same as the record timeline). */
@@ -212,10 +227,10 @@ export const sessionSummarySchema = z.object({
   /** Present only while `lifecycle === 'starting'`: which start step is being awaited. */
   startProgress: acpStartProgressSchema.nullable().optional(),
   /**
-   * 适配器声明了 `loadSession`:停掉之后下一次启动能按原 provider session 接回来。
+   * 适配器声明了 `loadSession` 或 `sessionCapabilities.resume`:停掉之后下一次启动能按原 provider session 接回来。
    * 起动占位摘要(还没有 cell)不带;缺席 = 不知道,读者按「接不回来」处理。
    */
-  canLoadSession: z.boolean().optional(),
+  canReattach: z.boolean().optional(),
   updatedAt: z.number(),
 });
 export type SessionSummary = z.infer<typeof sessionSummarySchema>;

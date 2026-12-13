@@ -1,8 +1,9 @@
 import { createContext, useContext } from 'react'
-import type { SessionCoordinatorStatus } from '../lib/sessionCoordinator'
+import type { SessionCoordinatorStatus } from '../lib/sessionCoordinatorStatus'
 
 export interface AuthUser {
   id: string
+  accountKind?: import('../session/shared/team/types').TeamAccountKind
   /** Session ownership is established, but the canonical identity row has not committed yet. */
   identityPending?: boolean
   gugu_number?: number | null
@@ -18,7 +19,8 @@ interface AuthContextValue {
   user: AuthUser | null
   loading: boolean
   status: SessionCoordinatorStatus
-  updateUser: (user: AuthUser) => void
+  /** These fields of `userId` were saved (the coordinator puts them on who I am now, not on a copy taken before the save). */
+  updateUser: (userId: string, fields: Partial<AuthUser>) => void
   logout: () => Promise<{ success: boolean }>
 }
 

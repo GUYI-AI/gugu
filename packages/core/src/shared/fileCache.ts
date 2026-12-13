@@ -1,11 +1,19 @@
-import type { FileSink } from './fileCipher'
+import type { FileSink } from './fileDigest'
 import { requireFileRange } from './fileResolver'
 
-/** Existing caches store bounded raw chunks. They never confer file access or carry encryption keys. */
+/** Existing caches store bounded raw chunks. They never confer file access. */
 export interface FileChunkCache {
   get(key: string, index: number): Promise<Uint8Array | null>
   put(key: string, index: number, bytes: Uint8Array): Promise<void>
   clear(key: string): Promise<void>
+  /**
+   * A host with a filesystem keeps a key's chunks in one file, each chunk written once at its own offset. `take`: that
+   * file, once it holds all `chunks`, handed over whole and out of the cache (`null` before then), for a sink to make
+   * its own (`FileSink.adopt`) instead of being handed the same bytes a second time.
+   */
+  take?(key: string, chunks: number): Promise<string | null>
+  /** A read ended and left its chunks for the next one: nothing of them stays open. */
+  rest?(key: string): Promise<void>
 }
 
 /** Browser private staging uses the existing cache, with an unguessable temporary namespace. */
@@ -19,6 +27,7 @@ export function createCachedFileSink(cache: FileChunkCache, size: number): FileS
       requireFileRange(size, written, bytes.length)
       if (committed || disposed) throw new Error('File staging is closed')
       await cache.put(key, entries.length, bytes)
+      if (disposed) { await cache.clear(key); throw new Error('File staging is closed') }
       entries.push({ offset: written, length: bytes.length }); written += bytes.length
     },
     async commit() {
@@ -32,6 +41,7 @@ export function createCachedFileSink(cache: FileChunkCache, size: number): FileS
           const start = Math.max(offset, entry.offset), end = Math.min(offset + length, entry.offset + entry.length)
           if (start >= end) continue
           const part = await cache.get(key, index)
+          if (disposed) throw new Error('File snapshot is disposed')
           if (!part || part.length !== entry.length) throw new Error('File staging was removed or changed')
           bytes.set(part.subarray(start - entry.offset, end - entry.offset), start - offset)
         }

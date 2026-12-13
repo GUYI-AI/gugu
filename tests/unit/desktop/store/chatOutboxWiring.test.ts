@@ -1,18 +1,50 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import * as attachmentEndpoint from '../../../../apps/desktop/src/lib/attachmentsEndpoint'
+import * as attachmentsApi from '@gugu/core/cloud/attachmentsApi'
+import * as fileAccess from '../../../../apps/desktop/src/lib/fileAccess'
+import { fileOnDisk } from '../../../../apps/desktop/src/lib/fileOnDisk'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { upsertMessageById } from '@gugu/core/shared/ui/messageListModels'
 import { chatService } from '../../../../apps/desktop/src/lib/chat'
+import { topicService } from '../../../../apps/desktop/src/lib/topics'
 import { createMemoryLocalSyncDb } from '../../../../apps/desktop/src/lib/localSyncDb'
 import { openImRepository, type AccountImRepository } from '../../../../apps/desktop/src/lib/imRepository'
+import { createOutbox, type Outbox, type OutboxItem } from '../../../../apps/desktop/src/lib/outbox/core'
+import { recordOf, type ChatSend } from '../../../../apps/desktop/src/store/chatOutbox'
+import { fakeAccount, memoryStorage } from './chatOutboxHarness'
 import {
+  bindOutboxActions,
   createOutboxWiring,
   resolveOutboxRecipients,
   type OutboxWiringIo,
 } from '../../../../apps/desktop/src/store/chatOutboxWiring'
 import type { OutboxRecord } from '../../../../apps/desktop/src/lib/imRepository'
+import { setLocalePreference } from '../../../../apps/desktop/src/i18n'
+import { chat } from '../../../support/testHarness'
+import { freshLink } from '../../../support/freshLink'
+import { link } from '../../../../apps/desktop/src/lib/connection/link'
 const logError = vi.hoisted(() => vi.fn())
 vi.mock('../../../../apps/desktop/src/lib/log', () => ({ rendererLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: logError }) }))
+vi.mock('../../../../apps/desktop/src/lib/loading/LoadingIndicator', () => ({ LoadingIndicator: () => null }))
+const notices = vi.hoisted(() => {
+  const visible = new Map<string | number, string>()
+  let sequence = 0
+  const show = vi.fn((title: string, options?: { id?: string }) => {
+    const id = options?.id ?? ++sequence
+    visible.set(id, title)
+    return id
+  })
+  return { visible, show, dismiss: vi.fn((id: string | number) => { visible.delete(id) }) }
+})
+vi.mock('sonner', () => ({ toast: Object.assign(notices.show, {
+  success: notices.show, error: notices.show, warning: notices.show, info: notices.show, dismiss: notices.dismiss,
+}) }))
+import { notify } from '../../../../apps/desktop/src/lib/notices'
+vi.mock('../../../../apps/desktop/src/lib/widgetLabels', () => ({ widgetReferenceTexts: async () => new Map() }))
+// A delivered send advances the read marker, whose write would go to the network: it failed late, inside a later test,
+// and the failed write's probe request counted as that test's pull (CI: called 2 times). No test here is about reads.
+vi.mock('../../../../apps/desktop/src/lib/readWriter', async (original) => ({ ...(await original<object>()), writeRead: async () => {} }))
 
 function persistedMessage(id: string): MessageItem {
   return {
@@ -45,11 +77,11 @@ function optimisticMessage(id: string): MessageItem {
   }
 }
 
-function wiringHarness(messageId: string) {
+function wiringHarness(messageId: string, overrides: Partial<OutboxWiringIo> = {}) {
   let messages = [optimisticMessage(messageId)]
   let threadMessages: MessageItem[] = []
-  const toast = vi.fn<OutboxWiringIo['toast']>()
-  const patchChat = vi.fn<OutboxWiringIo['patchChat']>()
+  const toast = vi.fn<OutboxWiringIo['toast']>((title, tier) => { notify({ title, tier }) })
+  const sent = vi.fn<OutboxWiringIo['sent']>()
   // @@@4439 — store 摄入 chokepoint 的替身:按 id 归并进主线(跳号重验证语义属 store 侧,
   // 由 chatMessageWindow 的 seqJumpRepairCursor 纯函数测试钉住)。
   const appendMessage = vi.fn<OutboxWiringIo['appendMessage']>((message) => {
@@ -57,27 +89,28 @@ function wiringHarness(messageId: string) {
   })
   const repository = openImRepository('owner-1', {
     adapter: createMemoryLocalSyncDb(),
-    storage: window.localStorage,
   })
   const io: OutboxWiringIo = {
     getImRepository: () => repository,
     user: () => ({ id: 'owner-1', nickname: 'Owner', avatarUrl: null }),
     identity: () => undefined,
     chats: () => [],
-    activeChatId: () => 'chat-1',
+    chatShown: (id) => id === 'chat-1',
     activeThreadRootId: () => null,
     setMessagesAndCache: (updater) => { messages = updater(messages) },
     setThreadMessages: (updater) => {
       threadMessages = typeof updater === 'function' ? updater(threadMessages) : updater
     },
-    patchChat,
+    sent,
     toast,
     appendMessage,
+    ...overrides,
   }
   return {
+    repository,
     wiring: createOutboxWiring(io),
     messages: () => messages,
-    patchChat,
+    sent,
     toast,
     appendMessage,
   }
@@ -107,24 +140,123 @@ async function flushMicrotasks(rounds = 10): Promise<void> {
   for (let i = 0; i < rounds; i += 1) await Promise.resolve()
 }
 
+// The window's one outbox (lib/outbox `outbox()`), real, over memory, for the account the wiring sends as.
+let box: Outbox
+const outboxRows = () => (box.items() as OutboxItem<ChatSend>[]).map(recordOf)
+beforeEach(() => {
+  freshLink()
+  box = createOutbox({ storage: memoryStorage(), account: fakeAccount('owner-1') })
+  ;(globalThis as Record<string, unknown>).__GUGU_OUTBOX__ = box
+})
 afterEach(() => {
+  box.dispose()
+  delete (globalThis as Record<string, unknown>).__GUGU_OUTBOX__
+  notices.visible.clear()
+  setLocalePreference('zh-CN')
   logError.mockClear()
   vi.clearAllTimers()
   vi.useRealTimers()
   vi.restoreAllMocks()
 })
 
+describe('message-owned send failure notices', () => {
+  it.each(['direct-peer', 'group-agent'])('retires the exact offscreen failure after retry succeeds (%s)', async recipient => {
+    vi.useFakeTimers()
+    const row = persistedMessage(`retry-${recipient}`)
+    const send = vi.spyOn(chatService, 'sendMessage').mockRejectedValue(new Error('offline'))
+    const h = wiringHarness(row.id, { chatShown: () => false })
+    await h.wiring.enqueue({ ...enqueueInput(row.id), toUserIds: [recipient] })
+    await vi.advanceTimersByTimeAsync(25_000)
+    expect(h.messages()[0]).toMatchObject({ id: row.id, local_send_state: 'failed' })
+    expect(notices.visible.size).toBe(1)
+    send.mockResolvedValue(row)
+    h.wiring.retrySend(row.id)
+    await vi.advanceTimersByTimeAsync(100)
+    // The acknowledgement settles the row after its message-store write lands.
+    await vi.waitFor(() => expect(h.messages()[0]).toMatchObject({ id: row.id, seq: 42, local_send_state: null }))
+    expect(notices.visible.size, 'the acknowledged message still has its old failure notice').toBe(0)
+    h.wiring.dispose()
+  })
+
+  // #2565: a chat block on the task page shows its conversation without selecting it; the row is in front of the user.
+  it('a failure in a conversation that is shown stays on its own row, with no notice to go back there', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(chatService, 'sendMessage').mockRejectedValue(new Error('offline'))
+    const h = wiringHarness('shown', { chatShown: (id) => id === 'chat-1' })
+    await h.wiring.enqueue(enqueueInput('shown'))
+    await vi.advanceTimersByTimeAsync(25_000)
+    expect(h.messages()[0]).toMatchObject({ id: 'shown', local_send_state: 'failed' })
+    expect(notices.visible.size).toBe(0)
+    h.wiring.dispose()
+  })
+
+  it('a thread reply counts as shown only while its thread is open in the shown conversation', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(chatService, 'sendMessage').mockRejectedValue(new Error('offline'))
+    let openThread: string | null = 'root-other'
+    const h = wiringHarness('reply', { chatShown: () => true, activeThreadRootId: (chatId) => chatId === 'chat-1' ? openThread : null })
+    await h.wiring.enqueue({ ...enqueueInput('reply'), threadRootId: 'root-1' })
+    await vi.advanceTimersByTimeAsync(25_000)
+    expect(notices.visible.size, 'another thread is open: the failed reply is out of sight').toBe(1)
+    openThread = 'root-1'
+    await h.wiring.enqueue({ ...enqueueInput('reply-2'), threadRootId: 'root-1' })
+    await vi.advanceTimersByTimeAsync(25_000)
+    expect(notices.visible.size, 'its thread is open: the row says it').toBe(1)
+    h.wiring.dispose()
+  })
+
+  it('updates a failed retry without duplicating the notice or clearing another message failure', async () => {
+    vi.useFakeTimers()
+    const send = vi.spyOn(chatService, 'sendMessage').mockRejectedValue(new Error('offline'))
+    const h = wiringHarness('first', { chatShown: () => false })
+    await h.wiring.enqueue(enqueueInput('first'))
+    await h.wiring.enqueue(enqueueInput('second'))
+    await vi.advanceTimersByTimeAsync(50_000)
+    expect(notices.visible.size).toBe(2)
+    h.wiring.retrySend('first')
+    await vi.advanceTimersByTimeAsync(25_000)
+    expect(notices.visible.size, 'the failed retry stacked another unowned notice').toBe(2)
+    send.mockResolvedValue(persistedMessage('first'))
+    h.wiring.retrySend('first')
+    await vi.advanceTimersByTimeAsync(100)
+    await vi.waitFor(() => expect(notices.visible.size, 'success must retire only the matching message').toBe(1))
+    h.wiring.dispose()
+  })
+})
+
+it('queues the source and explicit recipients through the existing topic service', async () => {
+  const sourceMessageId = 'topic-source'
+  const created = { chat_id: 'created-topic', public_id: null, name: 'Source contract',
+    source_chat_id: 'chat-1', source_message_id: sourceMessageId, creator_user_id: 'owner-1' }
+  const create = vi.spyOn(topicService, 'createTopic').mockResolvedValue(created)
+  const send = vi.spyOn(chatService, 'sendMessage').mockRejectedValue(new Error('Topics must use create_topic'))
+  const f = wiringHarness(sourceMessageId)
+  try {
+    const actions = bindOutboxActions({ current: f.wiring }, 'owner-1')
+    expect(await actions.createTopic({ sourceChatId: 'chat-1', sourceMessageId, name: 'Source contract', memberUserIds: ['explicit-peer'] }))
+      .toEqual(created)
+    expect(create).toHaveBeenCalledExactlyOnceWith({ sourceChatId: 'chat-1', sourceMessageId,
+      name: 'Source contract', memberUserIds: ['explicit-peer'], topicId: expect.any(String) })
+    expect(send).not.toHaveBeenCalled()
+    expect(box.items().filter((item) => item.kind === 'chatMessage')).toEqual([]) // the read position a send advances is its own write
+  } finally {
+    f.wiring.dispose()
+    const repository = await f.repository
+    repository.close()
+  }
+})
+
 describe('committed outbound reconciliation', () => {
   it('stale restoreAndWatch after dispose never reacquires the repository', async () => {
     const getImRepository = vi.fn(async () => openImRepository('owner-1', {
-      adapter: createMemoryLocalSyncDb(), storage: window.localStorage,
+      adapter: createMemoryLocalSyncDb(),
     }))
     const io: OutboxWiringIo = {
       getImRepository,
       user: () => ({ id: 'owner-1', nickname: 'Owner', avatarUrl: null }),
       identity: () => undefined,
-      chats: () => [], activeChatId: () => null, activeThreadRootId: () => null,
-      setMessagesAndCache: () => {}, setThreadMessages: () => {}, patchChat: () => {},
+      chats: () => [], chatShown: () => false, activeThreadRootId: () => null,
+      setMessagesAndCache: () => {}, setThreadMessages: () => {}, sent: () => {},
       toast: () => {},
       appendMessage: () => {},
     }
@@ -141,14 +273,14 @@ describe('committed outbound reconciliation', () => {
   it('rejects if dispose wins before repository acquisition instead of acknowledging an absent row', async () => {
     const repositoryReady = deferred<AccountImRepository>()
     const repository = await openImRepository('owner-1', {
-      adapter: createMemoryLocalSyncDb(), storage: window.localStorage,
+      adapter: createMemoryLocalSyncDb(),
     })
     const io: OutboxWiringIo = {
       getImRepository: () => repositoryReady.promise,
       user: () => ({ id: 'owner-1', nickname: 'Owner', avatarUrl: null }),
       identity: () => undefined,
-      chats: () => [], activeChatId: () => null, activeThreadRootId: () => null,
-      setMessagesAndCache: () => {}, setThreadMessages: () => {}, patchChat: () => {},
+      chats: () => [], chatShown: () => false, activeThreadRootId: () => null,
+      setMessagesAndCache: () => {}, setThreadMessages: () => {}, sent: () => {},
       toast: () => {},
       appendMessage: () => {},
     }
@@ -159,7 +291,7 @@ describe('committed outbound reconciliation', () => {
     repositoryReady.resolve(repository)
 
     await expect(enqueue).rejects.toThrow(/disposed before durable enqueue/i)
-    expect(repository.snapshot().outbox).toEqual([])
+    expect(box.items().filter((item) => item.kind === 'chatMessage')).toEqual([]) // the read position a send advances is its own write
   })
 
   it('commits the RPC row directly without a getMessageById round trip', async () => {
@@ -197,6 +329,17 @@ describe('committed outbound reconciliation', () => {
       expect(harness.messages().find((m) => m.id === row.id)).toMatchObject({ seq: 42 })
     })
   })
+
+  it('a taken send goes to the list as the server took it, references and all', async () => {
+    const row = persistedMessage('reference-preview')
+    row.content = 'gugu-widget://private\n\ngugu-chat://11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222'
+    vi.spyOn(chatService, 'sendMessage').mockResolvedValue(row)
+    const harness = wiringHarness(row.id)
+    await harness.wiring.enqueue({ ...enqueueInput(row.id), content: row.content })
+    // Its line in the list is the row the server took, words and all (@@@mine-sent in the list's own tests).
+    await vi.waitFor(() => expect(harness.sent).toHaveBeenCalledExactlyOnceWith(row))
+    expect(harness.messages()[0]?.content).toBe(row.content)
+  })
 })
 
 describe('投递前置:乐观行先上屏,就绪/对端解析在投递阶段 (C1/C2)', () => {
@@ -226,7 +369,7 @@ describe('投递前置:乐观行先上屏,就绪/对端解析在投递阶段 (C1
     const harness = wiringHarness('message-c2-missing')
 
     await harness.wiring.enqueue({ ...enqueueInput('message-c2-missing'), toUserIds: null, resolveDmPeer: true })
-    await vi.advanceTimersByTimeAsync(20_000)
+    await vi.advanceTimersByTimeAsync(25_000)
 
     expect(send).not.toHaveBeenCalled()
     expect(harness.messages()[0]).toMatchObject({ id: 'message-c2-missing', local_send_state: 'failed' })
@@ -242,8 +385,8 @@ describe('投递前置:乐观行先上屏,就绪/对端解析在投递阶段 (C1
 
     await harness.wiring.enqueue({ ...enqueueInput(row.id), beforeDeliver })
     expect(harness.messages()[0]).toMatchObject({ id: row.id, local_send_state: 'sending' })
-    await vi.advanceTimersByTimeAsync(20_000)
-    expect(beforeDeliver).toHaveBeenCalledTimes(3) // 3 次尝试,每次先过前置
+    await vi.advanceTimersByTimeAsync(25_000)
+    expect(beforeDeliver).toHaveBeenCalledTimes(4) // 首发加 3 次重试,每次先过前置
     expect(send).not.toHaveBeenCalled()
     expect(harness.messages()[0]).toMatchObject({ local_send_state: 'failed', local_send_error: 'session not ready' })
     expect(harness.toast).not.toHaveBeenCalled()
@@ -253,9 +396,43 @@ describe('投递前置:乐观行先上屏,就绪/对端解析在投递阶段 (C1
     ready = true
     harness.wiring.retrySend(row.id)
     await vi.advanceTimersByTimeAsync(100)
-    expect(beforeDeliver).toHaveBeenCalledTimes(4)
+    expect(beforeDeliver).toHaveBeenCalledTimes(5)
     expect(send).toHaveBeenCalledTimes(1)
-    expect(harness.messages()[0]).toMatchObject({ seq: 42, local_send_state: null })
+    await vi.waitFor(() => expect(harness.messages()[0]).toMatchObject({ seq: 42, local_send_state: null }))
+  })
+
+  it.each(['zh-CN', 'en-US'] as const)('names the original conversation in an off-screen failure (%s)', async (locale) => {
+    setLocalePreference(locale)
+    vi.useFakeTimers()
+    const harness = wiringHarness('offscreen', {
+      chatShown: () => false,
+      chats: () => [chat({ id: 'chat-1', kind: 'group', name: 'Research files', alias: '论文附件' })],
+    })
+    await harness.wiring.enqueue({ ...enqueueInput('offscreen'), beforeDeliver: async () => { throw new Error('private transport error') } })
+    await vi.advanceTimersByTimeAsync(25_000)
+    expect([...notices.visible.values()]).toEqual([locale === 'zh-CN'
+      ? '「论文附件」中的消息未送达，回到该对话可重试或丢弃'
+      : 'A message in “论文附件” was not delivered. Return to that conversation to retry or discard it.'])
+    harness.wiring.dispose()
+  })
+
+  it.each([
+    { row: chat({ id: 'chat-1', kind: 'dm', peer_user_id: 'peer', peer_alias: '小林' }), name: '小林' },
+    { row: chat({ id: 'chat-1', kind: 'dm', peer_user_id: 'peer' }), name: 'Lin' },
+    { row: chat({ id: 'chat-1', kind: 'topic', name: '附件讨论' }), name: '附件讨论' },
+    { row: null, name: '会话 chat-1' },
+  ])('resolves the off-screen target as $name', async ({ row, name }) => {
+    setLocalePreference('zh-CN')
+    vi.useFakeTimers()
+    const harness = wiringHarness('target-name', {
+      chatShown: () => false,
+      chats: () => row ? [row] : [],
+      identity: () => ({ type: 'human', display_name: 'Lin', avatar: null }),
+    })
+    await harness.wiring.enqueue({ ...enqueueInput('target-name'), beforeDeliver: async () => { throw new Error('failed') } })
+    await vi.advanceTimersByTimeAsync(25_000)
+    expect([...notices.visible.values()]).toEqual([`「${name}」中的消息未送达，回到该对话可重试或丢弃`])
+    harness.wiring.dispose()
   })
 })
 
@@ -278,4 +455,333 @@ describe('resolveOutboxRecipients (C2)', () => {
     expect(resolved.payload).toMatchObject({ toUserIds: ['peer-1'], resolveDmPeer: false })
     await expect(resolveOutboxRecipients(pending, async () => { throw new Error('network down') })).rejects.toThrow('network down')
   })
+})
+
+const endpoint = { supabaseUrl: 'https://db.test', anonKey: 'anon', token: 'token' }
+const nativeCommit = (id: string, name: string, extra: Record<string, unknown> = {}) => ({ message_id: id, chat_id: 'chat-1', sender_user_id: 'owner-1', file_name: name, to_user_ids: [], ...extra })
+
+it('confirms a native send whose file is gone (a restart) by reading its message back, never publishing again', async () => {
+  const f = wiringHarness('native-restart')
+  const persisted = { ...persistedMessage('native-restart'), content_type: 'attachment' as const }
+  const read = vi.spyOn(chatService, 'getMessageById').mockResolvedValue(persisted)
+  const publish = vi.spyOn(attachmentEndpoint, 'commitPreparedChatAttachment')
+  const now = new Date().toISOString()
+  // What a previous run left: the row committed for native publication, its File gone with that run.
+  await f.wiring.outbox.enqueue({ clientMessageId: persisted.id, chatId: 'chat-1', senderUserId: 'owner-1',
+    payload: { content: 'native.txt', contentType: 'attachment', toUserIds: [], replyToMessageId: null, threadRootId: null, isThreadRoot: false, isWhisper: false },
+    operation: { kind: 'nativeAttachment', commit: nativeCommit(persisted.id, 'native.txt') },
+    state: 'pending', attempts: 0, lastError: null, enqueuedAt: now, updatedAt: now })
+  await vi.waitFor(() => expect(f.appendMessage).toHaveBeenCalledWith(expect.objectContaining({ id: persisted.id, seq: 42 })))
+  expect(read).toHaveBeenCalledWith(persisted.id, 'owner-1')
+  expect(publish).not.toHaveBeenCalled()
+  expect(box.items().filter((item) => item.kind === 'chatMessage')).toEqual([]) // the read position a send advances is its own write
+  f.wiring.dispose()
+})
+
+it('publishes a native send again from its disk path after a restart when its message was never committed', async () => {
+  const f = wiringHarness('native-resume')
+  const persisted = { ...persistedMessage('native-resume'), content_type: 'attachment' as const }
+  vi.spyOn(chatService, 'getMessageById').mockResolvedValue(null)
+  const committed = vi.spyOn(attachmentEndpoint, 'commitPreparedChatAttachment')
+  const publish = vi.spyOn(attachmentEndpoint, 'publishDiskFile').mockResolvedValue(persisted as unknown as Record<string, unknown>)
+  const onDisk = { name: 'native.txt', path: '/Users/someone/native.txt', size: 5, contentType: 'text/plain' }
+  const now = new Date().toISOString()
+  // What a previous run left: queued for native publication, its File gone with that run, its disk path kept.
+  await f.wiring.outbox.enqueue({ clientMessageId: persisted.id, chatId: 'chat-1', senderUserId: 'owner-1',
+    payload: { content: 'native.txt', contentType: 'attachment', toUserIds: [], replyToMessageId: null, threadRootId: null, isThreadRoot: false, isWhisper: false },
+    operation: { kind: 'nativeAttachment', commit: nativeCommit(persisted.id, 'native.txt'), file: onDisk },
+    state: 'pending', attempts: 0, lastError: null, enqueuedAt: now, updatedAt: now })
+  await vi.waitFor(() => expect(f.appendMessage).toHaveBeenCalledWith(expect.objectContaining({ id: persisted.id, seq: 42 })))
+  expect(publish).toHaveBeenCalledWith(onDisk, nativeCommit(persisted.id, 'native.txt'))
+  expect(committed).not.toHaveBeenCalled()
+  f.wiring.dispose()
+})
+
+it('keeps where a kept file is on disk with its queued send, never its bytes', async () => {
+  const f = wiringHarness('native-path')
+  vi.spyOn(attachmentEndpoint, 'commitPreparedChatAttachment').mockReturnValue(new Promise(() => {}))
+  vi.spyOn(attachmentEndpoint, 'attachmentsEndpoint').mockResolvedValue(endpoint)
+  const native = { ...optimisticMessage('native-path'), content_type: 'attachment' as const }
+  await f.wiring.stageAttachment(native)
+  await f.wiring.commitAttachment(native, { local: fileOnDisk(new File(['bytes'], 'kept.txt', { type: 'text/plain' }), '/Users/someone/kept.txt') }, nativeCommit(native.id, 'kept.txt'))
+  expect(box.get<ChatSend>('native-path')?.payload.operation).toEqual({ kind: 'nativeAttachment', commit: nativeCommit(native.id, 'kept.txt'),
+    file: { name: 'kept.txt', path: '/Users/someone/kept.txt', size: 5, contentType: 'text/plain' } })
+  f.wiring.dispose()
+})
+
+it('a file sent into a topic is recorded, once its message is confirmed, in the folder of the chat it came from; an unlisted chat records nothing', async () => {
+  const recorded = vi.spyOn(fileAccess, 'recordSentFile').mockResolvedValue()
+  vi.spyOn(attachmentEndpoint, 'attachmentsEndpoint').mockResolvedValue(endpoint)
+  vi.spyOn(attachmentsApi, 'sendAttachments').mockImplementation(async (_endpoint, _route, files) =>
+    files.map(args => ({ ...persistedMessage(args.message_id), chat_id: (args as unknown as { chat_id: string }).chat_id, content_type: 'attachment', file_item_id: 'item-1' })))
+  const sha256 = 'ab'.repeat(32)
+  const send = async (id: string, chats: OutboxWiringIo['chats']) => {
+    const f = wiringHarness(id, { chats })
+    const now = new Date().toISOString()
+    await f.wiring.outbox.enqueue({ clientMessageId: id, chatId: 'topic-1', senderUserId: 'owner-1',
+      payload: { content: 'a.txt', contentType: 'attachment', toUserIds: [], replyToMessageId: null, threadRootId: null, isThreadRoot: false, isWhisper: false },
+      operation: { kind: 'attachment', commit: { ...nativeCommit(id, 'a.txt'), chat_id: 'topic-1', staging_key: 'staged', sha256, size_bytes: 5 } },
+      state: 'pending', attempts: 0, lastError: null, enqueuedAt: now, updatedAt: now })
+    await vi.waitFor(() => expect(f.appendMessage).toHaveBeenCalledWith(expect.objectContaining({ id, seq: 42 })))
+    f.wiring.dispose()
+  }
+  await send('topic-file', () => [chat({ id: 'topic-1', kind: 'topic', name: 'Topic', source_chat_id: 'chat-1' })])
+  await vi.waitFor(() => expect(recorded).toHaveBeenCalledOnce())
+  expect(recorded).toHaveBeenCalledWith(expect.objectContaining({ item_id: 'item-1', chat_id: 'chat-1', sha256, size_bytes: 5 }))
+  await send('unlisted-file', () => [])
+  await flushMicrotasks(10)
+  expect(recorded).toHaveBeenCalledOnce()
+})
+
+it('publishes a native file in its chat lane with no request deadline; what was sent after it waits for it', async () => {
+  vi.useFakeTimers()
+  const f = wiringHarness('native-slow')
+  const publication = deferred<Record<string, unknown>>()
+  const publish = vi.spyOn(attachmentEndpoint, 'commitPreparedChatAttachment').mockReturnValue(publication.promise)
+  vi.spyOn(attachmentEndpoint, 'attachmentsEndpoint').mockResolvedValue(endpoint)
+  const send = vi.spyOn(chatService, 'sendMessage').mockImplementation(async (_chat, _sender, _content, id) => persistedMessage(id!))
+  const native = { ...optimisticMessage('native-slow'), content_type: 'attachment' as const }
+  await f.wiring.stageAttachment(native)
+  await f.wiring.commitAttachment(native, { local: new File(['bytes'], 'large.txt') }, nativeCommit(native.id, 'large.txt'))
+  await f.wiring.enqueue(enqueueInput('later-text'))
+  await vi.advanceTimersByTimeAsync(60_000) // far past the 20 s request deadline: a native publication hashes the file first
+  expect(publish).toHaveBeenCalledOnce()
+  expect(send, 'later text keeps its place behind the file').not.toHaveBeenCalled()
+  expect(box.get('native-slow')?.state).toBe('sending')
+  publication.resolve({ ...persistedMessage(native.id), content_type: 'attachment' })
+  await vi.advanceTimersByTimeAsync(10)
+  // The acknowledgement settles the row after its message-store write lands.
+  await vi.waitFor(() => expect(f.messages().find(row => row.id === native.id)?.seq).toBe(42))
+  expect(send).toHaveBeenCalledOnce()
+  await vi.waitFor(() => expect(box.items().filter((item) => item.kind === 'chatMessage')).toEqual([])) // the read position a send advances is its own write
+  f.wiring.dispose()
+})
+
+it('does not publish a native reply discarded while its source is still uploading', async () => {
+  const f = wiringHarness('native-waiting')
+  const publish = vi.spyOn(attachmentEndpoint, 'commitPreparedChatAttachment')
+  const source = { ...optimisticMessage('uploading-source'), content_type: 'attachment' as const }
+  const native = { ...optimisticMessage('native-waiting'), reply_to_message_id: source.id, content_type: 'attachment' as const }
+  await f.wiring.stageAttachment(source)
+  await f.wiring.stageAttachment(native)
+  await f.wiring.commitAttachment(native, { local: new File(['bytes'], 'reply.txt') }, nativeCommit(native.id, 'reply.txt', { reply_to_message_id: source.id }))
+  await flushMicrotasks(30)
+  expect(publish).not.toHaveBeenCalled()
+  await f.wiring.outbox.discard(native.id)
+  await flushMicrotasks(30)
+  expect(publish).not.toHaveBeenCalled()
+  expect(outboxRows().map(row => row.clientMessageId)).toEqual([source.id])
+  f.wiring.dispose()
+})
+
+it('sends a failed row again when the backend recovers, not while it kept answering', async () => {
+  vi.useFakeTimers()
+  const f = wiringHarness('outage-row')
+  const send = vi.spyOn(chatService, 'sendMessage').mockRejectedValue(new Error('Failed to fetch'))
+  await f.wiring.enqueue(enqueueInput('outage-row'))
+  await vi.advanceTimersByTimeAsync(25_000)
+  expect(f.messages()[0]).toMatchObject({ id: 'outage-row', local_send_state: 'failed' })
+  expect(send).toHaveBeenCalledTimes(4)
+  send.mockImplementation(async (_chat, _sender, _content, id) => persistedMessage(id!))
+  link.request()('answered') // the backend kept answering: not a return, no resend loop
+  await vi.advanceTimersByTimeAsync(10)
+  expect(send).toHaveBeenCalledTimes(4)
+  link.os(false)
+  link.os(true)
+  await vi.advanceTimersByTimeAsync(10)
+  expect(send).toHaveBeenCalledTimes(5)
+  await vi.waitFor(() => expect(box.items().filter((item) => item.kind === 'chatMessage')).toEqual([])) // the read position a send advances is its own write
+  f.wiring.dispose()
+})
+
+it('a failed upload whose bytes this run holds is resent from its own row; after a reload the file must be selected again', async () => {
+  const f = wiringHarness('upload-1')
+  const row = { ...optimisticMessage('upload-1'), content_type: 'attachment' as const }
+  await f.wiring.stageAttachment(row)
+  const retry = vi.fn()
+  await f.wiring.failAttachmentUpload('upload-1', new Error('network lost'), '发送未完成，请稍后重新发送', retry)
+  expect(f.messages().find(m => m.id === 'upload-1')).toMatchObject({ local_send_state: 'failed', local_send_error: '发送未完成，请稍后重新发送', local_send_retryable: true })
+  f.wiring.retrySend('upload-1')
+  await vi.waitFor(() => expect(retry).toHaveBeenCalledOnce())
+  expect(f.messages().find(m => m.id === 'upload-1')?.local_send_state).toBe('sending')
+  expect(outboxRows()).toEqual([expect.objectContaining({ clientMessageId: 'upload-1', state: 'uploading', lastError: null })])
+  f.wiring.retrySend('upload-1')
+  await flushMicrotasks(30)
+  expect(retry, 'an upload already going again is not started twice').toHaveBeenCalledOnce()
+  await f.wiring.failAttachmentUpload('upload-1', new Error('network lost'), '发送未完成，请稍后重新发送', retry)
+  f.wiring.dispose()
+  let restored: MessageItem[] = []
+  const g = createOutboxWiring({ getImRepository: () => f.repository, user: () => ({ id: 'owner-1', nickname: 'Owner', avatarUrl: null }), identity: () => undefined, chats: () => [],
+    chatShown: (id) => id === 'chat-1', activeThreadRootId: () => null, setMessagesAndCache: (updater) => { restored = updater(restored) }, setThreadMessages: () => {},
+    sent: f.sent, toast: f.toast, appendMessage: f.appendMessage })
+  g.restoreAndWatch()
+  await vi.waitFor(() => expect(restored.find(m => m.id === 'upload-1')).toMatchObject({ local_send_state: 'failed', local_send_retryable: false, local_send_error: '上传已中断，请重新选择文件。' }))
+  g.dispose()
+})
+it('text sent with a file is delivered after that file, never before it', async () => {
+  const f = wiringHarness('file-1')
+  const publication = deferred<Record<string, unknown>>()
+  vi.spyOn(attachmentEndpoint, 'commitPreparedChatAttachment').mockReturnValue(publication.promise)
+  vi.spyOn(attachmentEndpoint, 'attachmentsEndpoint').mockResolvedValue(endpoint)
+  const send = vi.spyOn(chatService, 'sendMessage').mockImplementation(async (_chat, _sender, _content, id) => persistedMessage(id!))
+  const file = { ...optimisticMessage('file-1'), content_type: 'attachment' as const }
+  await f.wiring.stageAttachment(file)
+  await f.wiring.enqueue({ ...enqueueInput('caption-text'), dependsOn: 'file-1' })
+  expect(outboxRows()).toContainEqual(expect.objectContaining({ clientMessageId: 'caption-text', dependsOn: 'file-1' }))
+  await flushMicrotasks(30)
+  expect(send).not.toHaveBeenCalled()
+  await f.wiring.commitAttachment(file, { local: new File(['bytes'], 'notes.txt') }, nativeCommit(file.id, 'notes.txt'))
+  await flushMicrotasks(30)
+  expect(send, 'the text waits while its file is still being published').not.toHaveBeenCalled()
+  publication.resolve({ ...persistedMessage(file.id), content_type: 'attachment' })
+  await vi.waitFor(() => expect(send).toHaveBeenCalledOnce())
+  expect(send.mock.calls[0][3]).toBe('caption-text')
+  f.wiring.dispose()
+})
+it('a native publication that keeps failing is shown failed and resent from its row while this run holds the file', async () => {
+  vi.useFakeTimers()
+  const f = wiringHarness('native-refused')
+  const publish = vi.spyOn(attachmentEndpoint, 'commitPreparedChatAttachment').mockRejectedValue(new Error('file host unavailable'))
+  vi.spyOn(attachmentEndpoint, 'attachmentsEndpoint').mockResolvedValue(endpoint)
+  vi.spyOn(chatService, 'getMessageById').mockResolvedValue(null)
+  const native = { ...optimisticMessage('native-refused'), content_type: 'attachment' as const }
+  await f.wiring.stageAttachment(native)
+  await f.wiring.commitAttachment(native, { local: new File(['bytes'], 'plan.txt') }, nativeCommit(native.id, 'plan.txt'))
+  await vi.advanceTimersByTimeAsync(25_000)
+  expect(f.messages().find(m => m.id === native.id)).toMatchObject({ local_send_state: 'failed', local_send_retryable: true })
+  expect(publish).toHaveBeenCalledTimes(4)
+  publish.mockResolvedValue({ ...persistedMessage(native.id), content_type: 'attachment' })
+  f.wiring.retrySend(native.id)
+  await vi.advanceTimersByTimeAsync(10)
+  expect(publish).toHaveBeenCalledTimes(5)
+  await vi.waitFor(() => expect(f.messages().find(m => m.id === native.id)?.seq).toBe(42))
+  f.wiring.dispose()
+})
+
+it('keeps a refused nonfriend DM failed and puts its cause in the existing offscreen notice', async () => {
+  setLocalePreference('zh-CN')
+  vi.useFakeTimers()
+  vi.spyOn(chatService, 'sendMessage').mockRejectedValue(new Error('dm_friendship_required'))
+  const h = wiringHarness('not-friends', { chatShown: () => false })
+  await h.wiring.enqueue({ ...enqueueInput('not-friends'), toUserIds: ['human-peer'] })
+  await vi.advanceTimersByTimeAsync(25_000)
+  expect(h.messages()[0]).toMatchObject({ id: 'not-friends', local_send_state: 'failed', local_send_error: 'dm_friendship_required', seq: -1 })
+  expect(notices.visible.size).toBe(1)
+  expect(notices.show).toHaveBeenLastCalledWith(expect.any(String), expect.objectContaining({ description: '请先添加对方为好友，再发送消息。' }))
+  h.wiring.dispose()
+})
+
+// gugu#4903 A send of several files is written in one request: its first row waits while a sibling is still being
+// prepared, then all go together, so a reader receives the send at once instead of redrawing it per row.
+it('the files of one send are committed together, once every one of them is ready', async () => {
+  vi.spyOn(attachmentEndpoint, 'attachmentsEndpoint').mockResolvedValue(endpoint)
+  const committed = vi.spyOn(attachmentsApi, 'sendAttachments').mockImplementation(async (_endpoint, _route, files) =>
+    files.map(args => ({ ...persistedMessage(args.message_id), content_type: 'attachment', file_item_id: `item-${args.message_id}` })))
+  const ids = ['send-a', 'send-b', 'send-c']
+  const f = wiringHarness(ids[0]!)
+  const rows = ids.map(id => ({ ...optimisticMessage(id), content_type: 'attachment' as const, send_group_id: 'send-1', send_group_size: 3 }))
+  for (const row of rows) await f.wiring.stageAttachment(row)
+  for (const [index, row] of rows.entries()) {
+    await f.wiring.commitAttachment(row, { staging_key: `staged-${index}`, sha256: 'ab'.repeat(32), size_bytes: 5 }, nativeCommit(row.id, `${row.id}.png`, { send_group_id: 'send-1', send_group_size: 3 }))
+    // Nothing goes while a file of the send is still being prepared.
+    if (index < rows.length - 1) expect(committed).not.toHaveBeenCalled()
+  }
+  await vi.waitFor(() => { for (const id of ids) expect(f.appendMessage).toHaveBeenCalledWith(expect.objectContaining({ id, seq: 42 })) })
+  expect(committed).toHaveBeenCalledOnce()
+  expect(committed.mock.calls[0]![2].map(args => args.message_id)).toEqual(ids)
+  f.wiring.dispose()
+})
+
+// Read-only is decided when the message is sent: the flag is part of the durable commit, so a send that has to be made
+// again (a restart, a retry) still makes the file read-only.
+it('a file sent read-only keeps read_only in its durable commit and sends it with the commit', async () => {
+  vi.spyOn(attachmentEndpoint, 'attachmentsEndpoint').mockResolvedValue(endpoint)
+  let answer!: () => void
+  const committed = vi.spyOn(attachmentsApi, 'sendAttachments').mockImplementation(async (_endpoint, _route, files) => {
+    await new Promise<void>((resolve) => { answer = resolve })
+    return files.map(args => ({ ...persistedMessage(args.message_id), content_type: 'attachment', file_item_id: 'item-read-only' }))
+  })
+  const f = wiringHarness('read-only-1')
+  const row = { ...optimisticMessage('read-only-1'), content_type: 'attachment' as const }
+  await f.wiring.stageAttachment(row)
+  await f.wiring.commitAttachment(row, { staging_key: 'staged', sha256: 'ab'.repeat(32), size_bytes: 5 }, nativeCommit('read-only-1', 'deck.pdf', { read_only: true }))
+  await vi.waitFor(() => expect(committed).toHaveBeenCalledOnce())
+  expect(committed.mock.calls[0]![1]).toBe('commit')
+  expect(committed.mock.calls[0]![2]).toEqual([expect.objectContaining({ message_id: 'read-only-1', staging_key: 'staged', read_only: true })])
+  expect(outboxRows()).toEqual([expect.objectContaining({ clientMessageId: 'read-only-1',
+    operation: { kind: 'attachment', commit: expect.objectContaining({ staging_key: 'staged', read_only: true }) } })])
+  answer()
+  await vi.waitFor(() => expect(f.appendMessage).toHaveBeenCalledWith(expect.objectContaining({ id: 'read-only-1', seq: 42 })))
+  f.wiring.dispose()
+})
+
+// A folder rule of the chat refuses the sent file when it is committed. The same file gets the same answer while the
+// rule stands, so its failed row offers no resend (only discard); a send the network failed is still resent.
+it('a file a folder rule refuses offers no resend; a send the network failed still does', async () => {
+  vi.spyOn(attachmentEndpoint, 'attachmentsEndpoint').mockResolvedValue(endpoint)
+  const committed = vi.spyOn(attachmentsApi, 'sendAttachments').mockRejectedValue(new attachmentsApi.AttachmentsError('commit', 400, 'workspace_rule_denied',
+    'A folder rule of this chat does not allow putting /附件/setup.exe there: 群里不收可执行文件.', JSON.stringify({ op: 'create', path: '/附件/setup.exe', line: 8, message: '群里不收可执行文件' })))
+  const f = wiringHarness('ruled-1')
+  const row = { ...optimisticMessage('ruled-1'), content_type: 'attachment' as const }
+  await f.wiring.stageAttachment(row)
+  await f.wiring.commitAttachment(row, { staging_key: 'staged', sha256: 'ab'.repeat(32), size_bytes: 5 }, nativeCommit('ruled-1', 'setup.exe'))
+  await vi.waitFor(() => expect(f.messages().find(m => m.id === 'ruled-1')).toMatchObject({ local_send_state: 'failed', local_send_retryable: false }))
+  expect(f.messages().find(m => m.id === 'ruled-1')!.local_send_error).toContain('群里不收可执行文件')
+  expect(committed).toHaveBeenCalledOnce()
+  expect(outboxRows()).toEqual([expect.objectContaining({ clientMessageId: 'ruled-1', state: 'failed', refusedByRule: true })])
+
+  f.wiring.dispose()
+
+  committed.mockRejectedValue(new TypeError('Failed to fetch'))
+  vi.spyOn(chatService, 'getMessageById').mockResolvedValue(null)
+  const g = wiringHarness('offline-1')
+  const other = { ...optimisticMessage('offline-1'), content_type: 'attachment' as const }
+  await g.wiring.stageAttachment(other)
+  vi.useFakeTimers()
+  try {
+    await g.wiring.commitAttachment(other, { staging_key: 'staged-2', sha256: 'cd'.repeat(32), size_bytes: 5 }, nativeCommit('offline-1', 'notes.txt'))
+    await vi.advanceTimersByTimeAsync(25_000)
+  } finally { vi.useRealTimers() }
+  await vi.waitFor(() => expect(g.messages().find(m => m.id === 'offline-1')).toMatchObject({ local_send_state: 'failed', local_send_retryable: true }))
+  expect(outboxRows().find(r => r.clientMessageId === 'offline-1')).not.toHaveProperty('refusedByRule')
+  g.wiring.dispose()
+})
+
+
+it('keeps sticker intent in a staged row, its retryable commit and the authoritative ordinary attachment', async () => {
+  vi.spyOn(attachmentEndpoint, 'attachmentsEndpoint').mockResolvedValue(endpoint)
+  let answer!: () => void
+  const committed = vi.spyOn(attachmentsApi, 'sendAttachments').mockImplementation(async (_endpoint, _route, files) => {
+    await new Promise<void>(resolve => { answer = resolve })
+    return files.map(args => ({ ...persistedMessage(args.message_id), content_type: 'attachment', file_item_id: 'group-file', is_sticker: true }))
+  })
+  const id = 'sticker-1'
+  const f = wiringHarness(id)
+  const row = { ...optimisticMessage(id), content_type: 'attachment' as const, is_sticker: true }
+  await f.wiring.stageAttachment(row)
+  expect(outboxRows().find(row => row.clientMessageId === id)?.preview?.is_sticker).toBe(true)
+  await f.wiring.commitAttachment(row, { staging_key: 'staged', sha256: 'ab'.repeat(32), size_bytes: 5 }, nativeCommit(id, 'sticker.webp', { is_sticker: true }))
+  await vi.waitFor(() => expect(committed).toHaveBeenCalledOnce())
+  expect(committed.mock.calls[0]![1]).toBe('commit')
+  expect(committed.mock.calls[0]![2]).toEqual([expect.objectContaining({ message_id: id, is_sticker: true })])
+  expect(outboxRows().find(row => row.clientMessageId === id)).toMatchObject({ preview: { is_sticker: true },
+    operation: { kind: 'attachment', commit: { is_sticker: true } } })
+  answer()
+  await vi.waitFor(() => expect(f.appendMessage).toHaveBeenCalledWith(expect.objectContaining({ id, seq: 42, file_item_id: 'group-file', is_sticker: true })))
+  f.wiring.dispose()
+})
+
+it('renders the server-derived marker of a normal forward without sending a claimed sticker flag', async () => {
+  vi.spyOn(attachmentEndpoint, 'attachmentsEndpoint').mockResolvedValue(endpoint)
+  const forwarded = vi.spyOn(attachmentsApi, 'sendAttachments').mockImplementation(async (_endpoint, _route, files) =>
+    files.map(args => ({ ...persistedMessage(args.message_id), content_type: 'attachment', file_item_id: 'forwarded-file', is_sticker: true })))
+  const f = wiringHarness('source')
+  const source = { ...persistedMessage('source'), content_type: 'attachment' as const, file_item_id: 'source-file', is_sticker: true }
+  await f.wiring.forward(source, 'chat-1', 'owner-1')
+  await vi.waitFor(() => expect(forwarded).toHaveBeenCalledOnce())
+  expect(forwarded.mock.calls[0]![1]).toBe('forward')
+  expect(forwarded.mock.calls[0]![2][0]).toMatchObject({ source_message_id: 'source', chat_id: 'chat-1' })
+  expect(forwarded.mock.calls[0]![2][0]).not.toHaveProperty('is_sticker')
+  await vi.waitFor(() => expect(f.appendMessage).toHaveBeenCalledWith(expect.objectContaining({ file_item_id: 'forwarded-file', is_sticker: true })))
+  f.wiring.dispose()
 })

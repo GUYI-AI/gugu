@@ -1,15 +1,14 @@
 import { detectPlatform, parseHotkey, type Hotkey } from '@tanstack/react-hotkeys';
-import { ArrowBigUp } from 'lucide-react'
+import { ArrowBigUp } from '@/lib/icons'
 import { useMemo } from 'react';
-import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key';
 import {
   getEffectiveHotkey,
-  type CommandId,
-} from '@renderer/lib/hooks/useKeyboardShortcuts';
+  type CommandId, useShortcutOverrides } from '@renderer/lib/hooks/useKeyboardShortcuts';
 import { cn } from '@renderer/utils/utils';
 import { Kbd } from './kbd';
 import {
   describeShortcut,
+  formatHotkeyText,
   formatShortcutKey,
   getShortcutKeyOpticalAlignClass,
   getShortcutKeys,
@@ -104,12 +103,40 @@ interface BoundShortcutProps {
   variant?: ShortcutVariant;
 }
 
+export function ariaHotkey(hotkey: Hotkey | null): string | undefined {
+  if (!hotkey) return undefined;
+  return getShortcutKeys(parseHotkey(hotkey, PLATFORM), PLATFORM).join('+');
+}
+
+export function useCommandAriaShortcut(command?: CommandId): string | undefined {
+  const keyboard = useShortcutOverrides();
+  return command ? ariaHotkey(getEffectiveHotkey(command, keyboard)) : undefined;
+}
+
+/** A command's current key as text, for a menu row's end. */
+export function useHotkeyText() {
+  const keyboard = useShortcutOverrides();
+  return (commandId: CommandId): string | undefined => {
+    const hotkey = getEffectiveHotkey(commandId, keyboard);
+    return hotkey ? formatHotkeyText(hotkey) : undefined;
+  };
+}
+
+/** A control with no room for its key: the key rides in the hover title. */
+export function useShortcutTitle() {
+  const hotkeyText = useHotkeyText();
+  return (title: string, commandId?: CommandId) => {
+    const key = commandId && hotkeyText(commandId);
+    return key ? `${title} ${key}` : title;
+  };
+}
+
 /** Display a shortcut directly from an app shortcut settings key. */
 function BoundShortcut({ commandId, className, variant }: BoundShortcutProps) {
-  const { value: keyboard } = useAppSettingsKey('keyboard');
+  const keyboard = useShortcutOverrides();
   const hotkey = getEffectiveHotkey(commandId, keyboard);
 
   return <Shortcut hotkey={hotkey} className={className} variant={variant} />;
 }
 
-export { BoundShortcut, Shortcut, type ShortcutVariant };
+export { BoundShortcut, Shortcut };

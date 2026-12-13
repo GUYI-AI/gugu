@@ -2,47 +2,52 @@ import type { IDisposable, IInitializable } from '@gugu/session-shared';
 import path from 'node:path';
 import { app } from 'electron';
 import { getPlugin } from '@main/core/agents/plugin-registry';
+import { applyHarnessTitle } from '@main/core/sessions/renameSession';
 import { sessionEvents } from '@main/core/sessions/session-events';
 import { setProviderSessionId } from '@main/core/sessions/set-session-id';
+import { captureExternalForks } from '@main/core/sessions/fork-capture';
 import { loadHarnessConfigRoots } from './harness-config-roots';
+import { observeSessionRecordLocation } from '@main/core/sessions/session-record-location';
 import { HookCore, type Hookable } from '@main/lib/hookable';
 import { log } from '@main/lib/logger';
 import type { AgentEvent } from '@shared/core/agents/agentEvents';
 import { parseHookEvent } from './event-enricher';
 import { forgetSessionAutonomy } from './turn-autonomy';
 import { HookServer, type HookSource, type PersistedHookSource } from './hook-server';
-import { EndpointPorts, PersistedRecords } from '@main/lib/stable-endpoint';
-import { isAppFocused } from './app-focus';
+import { EndpointPorts, PersistedRecords } from '../../../../foundation/stable-endpoint';
 import {
   applyHookToAuthExpiry,
-  sessionUsesPlatformCredentials,
+  sessionUsesHostCredentials,
   type AuthExpiryWriter,
 } from '@main/core/agent-config/auth-expiry-from-turns';
+import { and, eq, ne, or } from 'drizzle-orm';
+import { db } from '@main/db/client';
+import { sessions } from '@main/db/schema';
+import { customModelRefFromOption } from '@gugu/session-core/models/custom-model';
 
-/** 用时再 import:agent-config 那一侧的 worker ❌ 因为钩子服务起来就被提前拉起(同 acp runtime-process/host)。 */
-const hookAuthExpiryWriter: AuthExpiryWriter = {
-  mark: async (providerId, sessionId) => (await import('@main/core/agent-config/runtime-process/host')).markAgentAuthExpired(providerId, sessionId),
-  clear: async (providerId, sessionId) => (await import('@main/core/agent-config/runtime-process/host')).clearAgentAuthExpired(providerId, sessionId),
-  log: (message, detail) => log.warn(message, detail),
-};
+/** A custom model's key is the host's to supply, as the platform ticket is (ACP: `runContext.customModel`). */
+function terminalUsesHostCredentials(sessionId: string): boolean {
+  if (sessionUsesHostCredentials(sessionId)) return true;
+  return Boolean(customModelRefFromOption(db.select({ config: sessions.config }).from(sessions).where(eq(sessions.id, sessionId)).get()?.config?.model));
+}
 
 /** #6264「编程」终端会话里登录被拒同样回写「登录已失效」;正常结束一轮就撤掉(见 auth-expiry-from-turns.ts)。 */
-function learnAuthExpiryFromEvent(event: AgentEvent): void {
-  if (event.type !== 'error' && event.type !== 'stop') return;
+function learnAuthExpiryFromEvent(event: AgentEvent, writer: AuthExpiryWriter | undefined): void {
+  if (!writer || (event.type !== 'error' && event.type !== 'stop')) return;
   void applyHookToAuthExpiry(
     {
       providerId: event.providerId,
       sessionId: event.sessionId,
       type: event.type,
       signInRequired: event.payload.signInRequired,
-      platformCredentials: sessionUsesPlatformCredentials(event.sessionId),
+      hostCredentials: terminalUsesHostCredentials(event.sessionId),
     },
-    hookAuthExpiryWriter
+    writer
   );
 }
 
-export type AgentHookServiceHooks = {
-  'agent:event': (event: AgentEvent, appFocused: boolean) => void | Promise<void>;
+type AgentHookServiceHooks = {
+  'agent:event': (event: AgentEvent) => void | Promise<void>;
   /** The harness of this spawn called the hook server (any type) — never an event the host emits on its behalf. */
   'agent:hook': (input: { sourceId: string }) => void | Promise<void>;
   'agent:session': (input: {
@@ -61,7 +66,7 @@ export function providerSupportsNativeStartHook(providerId: string): boolean {
 
 /**
  * 终端腿的回合起点已经有一个真生产者:宿主适配器从引擎自己的事件流发布回合边界,经 `onTurnLifecycle`
- * relay 进来 —— opencode / mimocode 的 serve/attach(SSE `session.status{busy}` → `session.idle/error`)、
+ * relay 进来 —— mimocode / kilocode 的 serve/attach(SSE `session.status{busy}` → `session.idle/error`)、
  * codex 的 app-server(`turn/started` → `turn/completed`)。终点只在真起过回合之后才有。
  * 这种腿上再按回车合成一条 start,就是一个**没有终点的起点**:空回车、斜杠命令 / 对话框里的回车、
  * 起回合之前就失败的提交都不起回合,working 于是永远没人拉回(opencode #6391、codex #6410)。
@@ -72,21 +77,45 @@ const TURN_LIFECYCLE_RELAY_HOST_ADAPTERS: ReadonlySet<string> = new Set([
   'codex-app-server-v1',
 ]);
 
-export function sessionTuiTurnStartPublishedByHostAdapter(providerId: string): boolean {
+function sessionTuiTurnStartPublishedByHostAdapter(providerId: string): boolean {
   const plugin = getPlugin(providerId);
   const hostAdapter = plugin.capabilities.sessionBundle.sessionpage['tui']?.hostAdapter
     ?? plugin.behavior.sessionBundle?.sessionTuiHostAdapter;
   return hostAdapter !== undefined && TURN_LIFECYCLE_RELAY_HOST_ADAPTERS.has(hostAdapter);
 }
 
-async function handleSessionEvent(
+export async function handleSessionEvent(
   ctx: { sessionId: string; projectId: string; providerId: string },
-  providerSessionId: string
+  providerSessionId: string,
+  transcriptPath?: string
 ): Promise<string | undefined> {
   // Provider-specific session-id validation lives in the plugin (e.g. Droid UUIDs,
   // Amp 'T-' threads). Absent a validator the id is accepted as-is.
-  const validateProviderSessionId = getPlugin(ctx.providerId).behavior?.sessions?.validateProviderSessionId;
+  const validateProviderSessionId = getPlugin(ctx.providerId).behavior.sessions?.validateProviderSessionId;
   if (validateProviderSessionId && !validateProviderSessionId(providerSessionId)) return undefined;
+
+  // @@@hook-fork-id - a TUI fork the person makes (claude `/branch`) moves the terminal onto the child session, and
+  // the hook reports the child's id from this session's terminal. The child is a new conversation with its own row
+  // (fork capture registers it, named by that id); re-pointing this row to it would leave the original conversation
+  // with no row at all. So a new id is first offered to fork capture, and an id another row already holds is not
+  // taken. A new id that is not a fork (`/clear`, this row's own provider-minted id) belongs to no other row.
+  const [row] = await db.select({ providerSessionId: sessions.providerSessionId })
+    .from(sessions).where(eq(sessions.id, ctx.sessionId));
+  if (row && row.providerSessionId !== providerSessionId.trim()) {
+    await captureExternalForks(ctx.projectId, ctx.sessionId);
+    const [owner] = await db.select({ id: sessions.id }).from(sessions).where(and(
+      ne(sessions.id, ctx.sessionId),
+      or(eq(sessions.id, providerSessionId.trim()), eq(sessions.providerSessionId, providerSessionId.trim())),
+    )).limit(1);
+    if (owner) {
+      log.info('AgentHookService: reported session id belongs to another session; this session keeps its own', {
+        sessionId: ctx.sessionId,
+        providerSessionId: providerSessionId.trim(),
+        ownerSessionId: owner.id,
+      });
+      return undefined;
+    }
+  }
 
   const result = await setProviderSessionId(ctx.sessionId, providerSessionId);
   if (!result.success) {
@@ -97,6 +126,8 @@ async function handleSessionEvent(
     return undefined;
   }
 
+  // Only for an id the session took: the record of the conversation it is on (the chat panel's is `recordLocation`).
+  if (transcriptPath) observeSessionRecordLocation(ctx.sessionId, ctx.providerId, providerSessionId.trim(), transcriptPath);
   return providerSessionId.trim();
 }
 
@@ -105,8 +136,9 @@ async function handleSessionEvent(
  * 回车合成、宿主中转的回合边也都往这同一条总线上发。状态由写入者订这条总线得出(spec agent-status-writer),
  * 这里 ❌ 写状态。
  */
-class AgentHookService implements IInitializable, IDisposable, Hookable<AgentHookServiceHooks> {
+export class AgentHookService implements IInitializable, IDisposable, Hookable<AgentHookServiceHooks> {
   private server = new HookServer();
+  private authExpiryWriter: AuthExpiryWriter | undefined;
   private readonly disposers: Array<() => void> = [];
   private readonly _hooks = new HookCore<AgentHookServiceHooks>((name, e) =>
     log.error(`AgentHookService: ${String(name)} hook error`, e)
@@ -116,23 +148,27 @@ class AgentHookService implements IInitializable, IDisposable, Hookable<AgentHoo
     return this._hooks.on(name, handler);
   }
 
-  emitAgentEvent(event: AgentEvent, appFocused: boolean): void {
-    this._hooks.callHookBackground('agent:event', event, appFocused);
+  emitAgentEvent(event: AgentEvent): void {
+    this._hooks.callHookBackground('agent:event', event);
+  }
+
+  setAuthExpiryWriter(writer: AuthExpiryWriter): void {
+    this.authExpiryWriter = writer;
   }
 
   /**
    * 不经 CLI 钩子服务器的终端会话回合边界(codex app-server / opencode serve 的 sidecar)。
    * 与钩子那条腿同一套后续:先把回合终局落到「登录已失效」标记上,再照常播状态事件(#6264)。
    */
-  emitProviderLifecycleEvent(event: AgentEvent, appFocused: boolean): void {
-    learnAuthExpiryFromEvent(event);
-    this.emitAgentEvent(event, appFocused);
+  emitProviderLifecycleEvent(event: AgentEvent): void {
+    learnAuthExpiryFromEvent(event, this.authExpiryWriter);
+    this.emitAgentEvent(event);
   }
 
   async initialize(): Promise<void> {
     this.useStableEndpoint();
     this.disposers.push(
-      sessionEvents.on('session:deleted', (sessionId) => forgetSessionAutonomy(sessionId))
+      sessionEvents.on('session:archived', (sessionId) => forgetSessionAutonomy(sessionId))
     );
 
     this.disposers.push(
@@ -151,7 +187,7 @@ class AgentHookService implements IInitializable, IDisposable, Hookable<AgentHoo
               timestamp: Date.now(),
               payload: {},
             };
-            this.emitAgentEvent(agentEvent, isAppFocused());
+            this.emitAgentEvent(agentEvent);
           }
         }
       )
@@ -162,7 +198,7 @@ class AgentHookService implements IInitializable, IDisposable, Hookable<AgentHoo
     await this.server.start(async (raw) => {
       // 这一发 spawn 的 harness 自己打回了一条 hook(❌ 宿主替它发的回合边沿):起没起来的诊断只认这一条(pty-first-turn-watch)。
       this._hooks.callHookBackground('agent:hook', { sourceId: raw.sourceId });
-      let parsed;
+      let parsed: Awaited<ReturnType<typeof parseHookEvent>>;
       try {
         parsed = await parseHookEvent(raw);
       } catch (error) {
@@ -180,7 +216,7 @@ class AgentHookService implements IInitializable, IDisposable, Hookable<AgentHoo
       if (parsed.kind === 'ignore') return;
 
       if (parsed.kind === 'session') {
-        await handleSessionEvent(parsed.ctx, parsed.providerSessionId)
+        await handleSessionEvent(parsed.ctx, parsed.providerSessionId, parsed.transcriptPath)
           .then((providerSessionId) => {
             if (!providerSessionId) return;
             this._hooks.callHookBackground('agent:session', {
@@ -188,7 +224,7 @@ class AgentHookService implements IInitializable, IDisposable, Hookable<AgentHoo
               providerSessionId,
             });
           })
-          .catch((error) => {
+          .catch((error: unknown) => {
             log.warn('AgentHookService: failed to persist session id', {
               ptyId: raw.ptyId,
               error: String(error),
@@ -197,12 +233,19 @@ class AgentHookService implements IInitializable, IDisposable, Hookable<AgentHoo
         return;
       }
 
+      if (parsed.kind === 'title') {
+        await applyHarnessTitle(parsed.ctx.sessionId, parsed.title).catch((error: unknown) => {
+          log.warn('AgentHookService: failed to apply the harness session title', {
+            sessionId: parsed.ctx.sessionId,
+            error: String(error),
+          });
+        });
+        return;
+      }
+
       const event = parsed.event;
-      learnAuthExpiryFromEvent(event);
-      // appFocused 只喂给下游的**提示音**(用户可在任务设置里选「只在未聚焦时响」);
-      // 系统通知本身不看聚焦,见 maybeShowNotification 的注释。
-      const appFocused = isAppFocused();
-      this.emitAgentEvent(event, appFocused);
+      learnAuthExpiryFromEvent(event, this.authExpiryWriter);
+      this.emitAgentEvent(event);
     });
   }
 

@@ -17,12 +17,9 @@ import '@renderer/index.css';
 // This suite checks settings-shell composition without either a host or a cloud account.
 // Subscription details have their own connected-data suite; no Supabase client is constructed here.
 vi.mock('@/lib/billing', () => ({
-  getMembership: async () => null,
-  useSpendingPower: () => ({ power: null, windows: null, balanceError: null, windowsError: null, activityRevision: 0 }),
+  useSpendingPower: () => ({ membership: null, power: null, windows: null, balanceError: null, windowsError: null, activityRevision: 0 }),
   formatCredits: (value: number) => String(value),
   quotaWindowViews: vi.fn(),
-  periodUsdFor: vi.fn(),
-  quotaWindowLabel: vi.fn(),
   refreshSpendingPower: vi.fn(),
 }));
 
@@ -38,7 +35,8 @@ let root: Root;
 let host: HTMLDivElement;
 let layer: HTMLDivElement;
 const thrown: unknown[] = [];
-const onError = (event: ErrorEvent) => thrown.push(event.error);
+// 只收真抛出来的东西:ResizeObserver 循环提示也走 window error 但 error 为 null,不是异常(原委见 subscriptions-settings-page.test.tsx)。
+const onError = (event: ErrorEvent) => { if (event.error !== null) thrown.push(event.error); };
 
 beforeEach(() => {
   host = document.createElement('div');
@@ -59,7 +57,7 @@ afterEach(() => {
   layer.remove();
 });
 
-const SECTIONS: SessionSettingsSection[] = ['sessions', 'interface', 'browser', 'subscriptions', 'resource-monitor'];
+const SECTIONS: SessionSettingsSection[] = ['sessions', 'interface', 'browser', 'subscriptions', 'resource-monitor', 'auxiliary-models'];
 
 it.each(SECTIONS)('draws the 「%s」 section outside the task page tree', async (section) => {
   root.render(<SessionSettingsContent section={section} portalContainer={layer} />);

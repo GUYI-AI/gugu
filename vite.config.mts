@@ -1,7 +1,6 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import electron, { type ElectronOptions } from 'vite-plugin-electron'
-import renderer from 'vite-plugin-electron-renderer'
 import { fileURLToPath } from 'node:url'
 import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
@@ -11,14 +10,17 @@ import { createRequire } from 'node:module'
 import {
   rendererChunkCycleGuard,
   rendererAsciiOutput,
-  entryAwareRendererManualChunk,
+  rendererCodeSplitting,
   guguEntryReachabilityPlugin,
   type EntryReachability,
-} from './scripts/renderer-chunking.mjs'
-import { obfuscateOwnChunks, parseObfuscateFlag } from './scripts/obfuscate-own-chunks.mjs'
-import { monacoWorkerSingleBundlePlugin } from './scripts/monaco-worker-bundle.mjs'
-import { deterministicModuleSideEffects } from './scripts/deterministic-module-side-effects.mjs'
-import { announceActiveDb, applyActiveDbEnv, serverChannelForDb } from './scripts/build-env-preflight.mjs'
+} from './scripts/build/renderer-chunking.mjs'
+import { obfuscateOwnChunks, parseObfuscateFlag } from './scripts/build/obfuscate-own-chunks.mjs'
+import { deterministicModuleSideEffects } from './scripts/build/deterministic-module-side-effects.mjs'
+import { devNodeExternals, type DependencyManifest } from './scripts/build/dev-node-externals.mjs'
+import { NODE_ESM_BUNDLE } from './scripts/build/node-esm-bundle.mjs'
+import { activateDbEnv, serverChannelForDb } from './scripts/build/build-env-preflight.mts'
+import { serverPackageIdentity } from './scripts/build/server-package-identity.mts'
+import { rendererNodeBuiltinGuard } from './scripts/build/renderer-node-builtin-guard.mts'
 import { vanillaExtractPlugin } from '@vanilla-extract/vite-plugin'
 import solid from 'vite-plugin-solid'
 import { emdashAliasEntries } from './apps/desktop/electron/sessionpage/emdash-aliases.mjs'
@@ -28,7 +30,7 @@ import {
   webHostEntries,
   desktopPreloadEntry,
   extensionPreloadEntry,
-} from './scripts/product-build-entries.mjs'
+} from './scripts/build/product-build-entries.mts'
 import {
   EMDASH_EXTERNAL,
   SESSIONPAGE_NODE18_BANNER,
@@ -38,6 +40,11 @@ import {
 } from './apps/desktop/electron/sessionpage/sessionpage-main-build.mjs'
 import { LAZY_LANG_MODULES } from './packages/session-chat-ui/src/core/highlight/lazy-langs'
 import { appPaletteCss } from './apps/desktop/src/session/app-runtime/ui/app-palette.mjs'
+import { startupFirstFrame } from './scripts/build/startup-first-frame.mts'
+import { pdfjsResources } from './scripts/build/pdfjs-resources.mts'
+import { ENGINE_FLOOR_BUILD_TARGET } from './scripts/build/engine-floor.mts'
+import { Features } from 'lightningcss'
+import { colorMixFallback } from './scripts/build/color-mix-fallback.mts'
 
 const require = createRequire(import.meta.url)
 
@@ -52,9 +59,10 @@ const SESSION_CHAT_UI_GLOB = '**/packages/session-chat-ui/**'
 // GUGU_BUILD_VERSION (#4703) is the dogfood build's stamped prerelease version — the same variable
 // electron-builder.cjs bakes into the app bundle — so About shows exactly what the dmg name says
 // without anyone editing package.json in the checkout.
-const appVersion =
-  process.env.GUGU_BUILD_VERSION ??
-  (JSON.parse(readFileSync(fileURLToPath(new URL('./package.json', import.meta.url)), 'utf-8')).version as string)
+const packageManifest = JSON.parse(
+  readFileSync(fileURLToPath(new URL('./package.json', import.meta.url)), 'utf-8'),
+) as DependencyManifest & { version: string }
+const appVersion = process.env.GUGU_BUILD_VERSION ?? packageManifest.version
 const buildTag = process.env.GUGU_BUILD_TAG ?? ''
 // @@@obfuscate-own-chunks (#7195) — 默认关。只作用于本次渲染层 rollup 构建,不碰主进程 / preload / worker 那些单独的构建。
 const obfuscateRenderer = parseObfuscateFlag(process.env.GUGU_OBFUSCATE_RENDERER)
@@ -66,22 +74,21 @@ const obfuscateRenderer = parseObfuscateFlag(process.env.GUGU_OBFUSCATE_RENDERER
 // Electron 那条路一律走主进程,按 process.platform 现算地址 —— 见 updateFeeds.ts。
 // 所以这里烘的是 android:web 构建就是手机端那份产物。
 // 单点仍在 apps/desktop/electron/updateFeeds.json,与 electron 侧读同一个值,改域名不会漂。
-const changelogUrl = new URL(
-  'help/release-notes/android/changelog.json',
-  JSON.parse(
-    readFileSync(fileURLToPath(new URL('./apps/desktop/electron/updateFeeds.json', import.meta.url)), 'utf-8'),
-  ).site as string,
-).toString()
+const updateFeeds = JSON.parse(
+  readFileSync(fileURLToPath(new URL('./apps/desktop/electron/updateFeeds.json', import.meta.url)), 'utf-8'),
+) as { site: string; market: string }
+const changelogUrl = new URL('help/release-notes/android/changelog.json', updateFeeds.site).toString()
+// The App market's base URL for the page (phoneApps.ts), baked from the same file so the renderer never imports it.
+const marketUrl = updateFeeds.market
 const buildTestNotes = process.env.GUGU_TEST_NOTES ?? ''
 
 // @@@env-registry (#2782) - 必须在下面读 process.env 之前跑：GUGU_DB_TARGET 选中的那套整体写进
 // process.env，于是 renderer inline（vite loadEnv 末尾的 shell 覆盖循环）与烘焙 define（本文件
 // 顶层直读 process.env）拿到的是同一组值 —— 两条通路由构造同源，而不是事后比对才发现分叉。
 // 这也让裸 `vite` 起的 `pnpm dev` 认得登记处，无需任何 wrapper。
-applyActiveDbEnv(process.cwd(), process.env)
 // @@@db-announce `pnpm dev` 是裸 vite，此前整条路上没有任何一层说过「这次连的是哪个库」。
 // product spec 要求未声明时也必须把库显示出来，不允许悄悄连上。
-announceActiveDb(process.cwd(), process.env)
+activateDbEnv()
 
 const guguTarget = process.env.GUGU_TARGET ?? 'electron'
 const isElectronTarget = guguTarget === 'electron'
@@ -124,7 +131,7 @@ const isGuguEntry = (id: string) => id.endsWith('apps/desktop/index.html')
 // @@@4865 三个 electron 入口(主进程+会话页主进程图+三个 worker / preload / extension-bridge preload)。
 // 抽成导出常量,两处消费:
 //  · dev(`vite`):下方按常规挂 vite-plugin-electron,在 vite 进程内 watch 构建 + 拉起 Electron;
-//  · build(`build:app` → scripts/build-electron-app.mts):渲染层 rollup(~1 万模块,本就贴着 V8 默认堆顶)
+//  · build(`build:app` → scripts/build/build-electron-app.mts):渲染层 rollup(~1 万模块,本就贴着 V8 默认堆顶)
 //    与主进程 rollup(并入会话页图后 4000 模块)若共用一个 node 进程,渲染层的图还在堆上时主进程构建就
 //    OOM(CI 实测 4GB 顶爆)。脚本在子进程跑渲染层(GUGU_ELECTRON_BUILD=separate → 这里不挂插件),
 //    同时在自己进程里用同一份 entries 调 vite-plugin-electron 导出的 build() —— 两条路吃同一份配置,不会漂。
@@ -142,39 +149,59 @@ const sessionMainVite: ElectronOptions['vite'] = {
   },
   define: {
     ...bakedSupabaseDefine,
+    __GUGU_MARKET_URL__: JSON.stringify(marketUrl),
     __GUGU_TIER__: JSON.stringify(guguTier),
     __GUGU_BUILD_DISTRIBUTION__: JSON.stringify(guguBuildDistribution),
-    // 给别的机器装哪条通道的 server:跟这次构建连的库走(scripts/build-env-preflight.mjs serverChannelForDb)。
+    __GUGU_ERROR_REPORTING_ENDPOINT__: JSON.stringify(process.env.GUGU_ERROR_REPORTING_ENDPOINT ?? ''),
+    // 给别的机器装哪条通道的 server:跟这次构建连的库走(scripts/build/build-env-preflight.mts serverChannelForDb)。
     __GUGU_SERVER_CHANNEL__: JSON.stringify(serverChannelForDb(process.env.VITE_SUPABASE_URL || bakedSupabaseUrl || null)),
   },
   // 与渲染层同一条(@@@renderer-ascii-output,#6484):V8 把每个模块的源码常驻堆里,一个非 Latin-1 字符
   // 就让整份按双字节存。主进程与几个 helper 各自常驻一份(10-27 Linux 2 实测主进程堆 125 MB 里源码串 38.6 MB)。
-  // 不压缩,只去掉注释、非 ASCII 转义;esbuild 不经手的依赖代码由 rendererAsciiOutput() 收尾。
-  esbuild: { charset: 'ascii', legalComments: 'none' },
+  // 不压缩,只去掉注释(output.comments);非 ASCII 转义全部由 rendererAsciiOutput() 在产物上做。
   build: {
     // ❌ 不压缩主进程图。并图前这张图由 esbuild 单独打、从不压缩;并图后 vite lib 构建默认用 esbuild 压缩,
     // 而 esbuild 压缩会把 xterm(TUI 屏幕解析)里 TypeScript 枚举 `var V;(fn)(V||(V={}))` 的声明丢掉、
     // 只剩 `void 0||(t={})` —— 严格模式下终端一发 DECRQM 就 ReferenceError。verify-emdash-bundle-no-undef
     // 守卫在 build:app 里抓到(mac1 实测:minify=false 即过)。主进程在 Node 里跑,压缩只省磁盘、还毁日志栈。
     minify: false,
-    rollupOptions: {
+    rolldownOptions: {
+      // vite-plugin-electron builds this graph as a client environment, so Vite defaults rolldown to
+      // platform 'browser', which leaves `import.meta.url` in the CJS output as `{}.url`. This is Node code.
+      platform: 'node',
       // 原生 addon(better-sqlite3 / node-pty / @parcel/watcher / cpu-features)运行时提供,
       // 绝不内联;清单是 verify-packaged-natives 探针的单一来源。
       // #7191 浏览器工具(@playwright/mcp + 它锁定的 playwright-core)运行时从 app/node_modules 加载:它们靠 __dirname
       // 找自己的文件,打进主进程包会断;根 dependencies 声明两者,electron-builder 原样带进包。
-      external: ['ws', '@playwright/mcp', 'playwright-core', ...EMDASH_EXTERNAL],
+      // sharp draws image previews in the plain-Node server (core local/files/nodeImagePreview); never loaded in Electron.
+      // The desktop-only Cursor reader ships as an npm dependency with its license and uses the same native SQLite module.
+      external: ['ws', '@playwright/mcp', 'playwright-core', 'cursor-history', 'classic-level', 'sharp', './server-boot.cjs', ...EMDASH_EXTERNAL],
       output: {
+        paths: id => id.replaceAll('\\', '/').endsWith('/server-boot.cjs') ? './server-boot.cjs' : id,
         // Electron 28 = Node 18:`globalThis.crypto` 不是全局,会话页 runtime 裸用
         // crypto.randomUUID()。注入到每个产物(主进程、worker、共享 chunk),幂等。
         // 用 intro ❌ banner:banner 排在 rollup 写的 `'use strict';` **前面**,把指令序言变成
         // 一条普通字符串语句,整个 chunk 静默退出严格模式(review 抓到);intro 在指令之后。
         intro: SESSIONPAGE_NODE18_BANNER,
+        comments: false,
       },
     },
   },
   plugins: [
+    {
+      name: 'gugu-server-boot-preload',
+      generateBundle() {
+        // Both the launcher and application import this exact, unbundled implementation.
+        this.emitFile({ type: 'asset', fileName: 'server-boot.cjs', source: readFileSync(
+          fileURLToPath(new URL('./apps/desktop/electron/server/server-boot.cjs', import.meta.url)), 'utf8') })
+      },
+    },
+    // 开发态由 Node 直接加载已安装的依赖，避免 Rollup watch 常驻它们的语法树。
+    // 只对 watch 生效；生产打包、workspace 源码与原有 external 规则保持原路径。
+    devNodeExternals(packageManifest),
     // @@@deterministic-mse (#7066) — 渲染层、主进程、两个 preload 共用这一个插件:同一个 sha 打几次产物逐字节相同。
     deterministicModuleSideEffects(),
+    serverPackageIdentity(bakedSupabaseUrl, serverChannelForDb(process.env.VITE_SUPABASE_URL || bakedSupabaseUrl || null)),
     {
       // @@@4865 清掉旧布局的产物目录:dist-electron/taskpage/ 是 gitignore 的,CI 槽位与开发
       // 检出都会留着上一版的 emdash-main-bridge.cjs;electron-builder 按 dist-electron/**
@@ -219,26 +246,17 @@ const sessionMainVite: ElectronOptions['vite'] = {
             import.meta.url,
           ))],
           outfile: resolve(outDir, 'codex-app-server-acp.mjs'),
-          bundle: true,
-          platform: 'node',
-          format: 'esm',
-          target: 'node18',
+          ...NODE_ESM_BUNDLE,
         })
         // Hermes over `hermes serve` (Hermes Desktop's backend): ACP to Gugu, the serve gateway's JSON-RPC to the
-        // user's own hermes. WebSocket is the runtime's global (Electron's Node), so nothing extra is bundled for it.
+        // user's own hermes over the local transport (@gugu/core/local/loopback).
         await esbuild.build({
           entryPoints: [fileURLToPath(new URL(
             './apps/desktop/electron/runtime/hermes-serve-acp.ts',
             import.meta.url,
           ))],
           outfile: resolve(outDir, 'hermes-serve-acp.mjs'),
-          bundle: true,
-          platform: 'node',
-          format: 'esm',
-          target: 'node18',
-          // `yaml` resolves to its CommonJS build under the node condition and calls `require('process')`;
-          // an ESM bundle has no `require`, so the bridge died before its first line (mac1 A/B 10-04).
-          banner: { js: "import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);" },
+          ...NODE_ESM_BUNDLE,
         })
         // #6335 咕咕 MCP 的 stdio ⇄ HTTP 中继:Antigravity 终端腿的 `agy` 按托管 mcp_config.json 起它
         // (理由见文件抬头)。SDK 一并打进单文件 —— 它由 agy 在用户机器上起,旁边没有 node_modules。
@@ -284,7 +302,7 @@ const sessionMainVite: ElectronOptions['vite'] = {
 const sessionHostEnabled = process.env.GUGU_TASK_HOST !== '0'
 const sessionHostDevToken =
   process.env.GUGU_TASK_HOST_TOKEN ?? randomBytes(18).toString('base64url')
-// 端口与数据目录默认按 worktree 路径哈希(与 playwright.config.ts #1897 的 e2e 端口同一套办法):
+// 端口与数据目录默认按 worktree 路径哈希(与 playwright.config.mts #1897 的 e2e 端口同一套办法):
 // fleet 机器上几十个 worktree / 16 个 CI 槽并行起 dev:web,固定端口 + 共享 ~/.gugu-task-host
 // 会互相撞死(第二个宿主绑不上口 → 退出 → vite 跟着退)。显式 env 仍然优先。
 const sessionHostWorktreeHash = (() => {
@@ -361,6 +379,9 @@ export const electronBuildEntries: ElectronOptions[] = [
       resolve: {
         alias: workspaceAliases,
       },
+      // The preload decides which trusted bridges exist (e.g. Settings → 密码 in Beta). Without the tier it reads
+      // `typeof __GUGU_TIER__` at runtime, gets undefined, and silently withholds every Beta-only bridge.
+      define: { __GUGU_TIER__: JSON.stringify(guguTier) },
       plugins: [deterministicModuleSideEffects()],
     },
     onstart(options) {
@@ -379,6 +400,7 @@ export const electronBuildEntries: ElectronOptions[] = [
       resolve: {
         alias: workspaceAliases,
       },
+      define: { __GUGU_TIER__: JSON.stringify(guguTier) },
       plugins: [deterministicModuleSideEffects()],
     },
     onstart(options) {
@@ -397,6 +419,11 @@ function appRuntimeVersion(): string {
   ).version
 }
 
+// App pages run in the phone's System WebView too, and one that never updated stays on Chrome 91, which rejects
+// class static blocks (`SyntaxError`; files.js / codemirror.js fail to load). esbuild's table lists them for
+// chrome91 (V8 9.1 had them behind a flag), so the floor is written as chrome90 to make esbuild lower them.
+const APP_PAGE_TARGET = ['es2022', 'chrome90']
+
 /**
  * The App runtime's bytes into `outDir`: `gugu.js`, the classic script the host puts first in an
  * App document, and files.js / codemirror.js / markdown.js, ES modules it imports on first use — split so they
@@ -412,7 +439,7 @@ async function buildAppRuntime(outDir: string): Promise<void> {
   const common = {
     bundle: true,
     platform: 'browser',
-    target: 'es2022',
+    target: APP_PAGE_TARGET,
     minify: true,
     legalComments: 'none',
     // Served by the host, never bundled: the entry imports the modules by URL.
@@ -422,7 +449,15 @@ async function buildAppRuntime(outDir: string): Promise<void> {
   await esbuild.build({ ...common, entryPoints: [src('gugu-entry.ts')], outfile: resolve(outDir, 'gugu.js'), format: 'iife' })
   // The host's look, which gugu.js writes into every App page right after itself (app-runtime/ui): ui.js, and ui.css
   // = the palette app-palette.mjs resolves from this build's tokens.css, then ui/ui.css with its fonts beside it.
-  await esbuild.build({ ...common, entryPoints: [src('ui/ui-entry.ts')], outfile: resolve(outDir, 'ui.js'), format: 'iife' })
+  // `?raw` as vite reads it (the tests import ui-entry through vite): the file's text, here the shared file-tile.css.
+  const raw: import('esbuild').Plugin = {
+    name: 'raw',
+    setup(build) {
+      build.onResolve({ filter: /\?raw$/ }, async ({ path, kind, resolveDir }) => ({ path: (await build.resolve(path.slice(0, -4), { kind, resolveDir })).path, namespace: 'raw' }))
+      build.onLoad({ filter: /.*/, namespace: 'raw' }, ({ path }) => ({ contents: readFileSync(path, 'utf-8'), loader: 'text' }))
+    },
+  }
+  await esbuild.build({ ...common, entryPoints: [src('ui/ui-entry.ts')], outfile: resolve(outDir, 'ui.js'), format: 'iife', plugins: [raw] })
   await esbuild.build({
     ...common,
     entryPoints: [src('ui/ui.css')],
@@ -494,11 +529,13 @@ async function buildAppRuntime(outDir: string): Promise<void> {
  * not take that module): the same tag, right after the doctype, once. app-runtime-protocol.test.ts
  * pins the tag's form, so a change there fails a test instead of drifting from here.
  */
-function injectAppRuntimeTag(html: string): string {
+function injectAppRuntimeTag(html: string, apiVersion: number): string {
   const tag = `<script src="/_gugu/${appRuntimeVersion()}/gugu.js"></script>`
-  if (html.includes(tag)) return html
+  const declared = tag.replace('></script>', ` data-gugu-api-version="${apiVersion}"></script>`)
+  if (html.includes(declared)) return html
+  if (html.includes(tag)) return html.replace(tag, declared)
   const doctype = /^(\uFEFF?\s*<!doctype[^>]*>)/i.exec(html)
-  return doctype ? doctype[1] + tag + html.slice(doctype[1]!.length) : tag + html
+  return doctype ? doctype[1] + declared + html.slice(doctype[1]!.length) : declared + html
 }
 
 /**
@@ -514,21 +551,25 @@ function phoneAppsPlugin(outDir: string) {
     async closeBundle() {
       const runtimeDir = resolve(outDir, `_gugu/${appRuntimeVersion()}`)
       await buildAppRuntime(runtimeDir)
-      // The phone's own page in every App origin, which forgets the App's storage when it is uninstalled
-      // (forget-entry.ts; APP_RUNTIME_FORGET_PAGE names it). A classic script of its own: the App's CSP is `script-src 'self'`.
+      // The phone's own pages, each a classic script of its own (the CSP they are served with is `script-src 'self'`):
+      // the one in every App origin that forgets the App's storage when it is uninstalled (forget-entry.ts;
+      // APP_RUNTIME_FORGET_PAGE), and the one in every App's gate origin that frames its pages (gate-entry.ts; APP_RUNTIME_GATE_PAGE).
       const esbuild = await import('esbuild')
-      await esbuild.build({
-        entryPoints: [fileURLToPath(new URL('./apps/desktop/src/session/app-runtime/forget-entry.ts', import.meta.url))],
-        outfile: resolve(runtimeDir, 'forget.js'),
-        bundle: true,
-        platform: 'browser',
-        target: 'es2022',
-        minify: true,
-        legalComments: 'none',
-        format: 'iife',
-        logLevel: 'warning',
-      })
+      for (const name of ['forget', 'gate']) {
+        await esbuild.build({
+          entryPoints: [fileURLToPath(new URL(`./apps/desktop/src/session/app-runtime/${name}-entry.ts`, import.meta.url))],
+          outfile: resolve(runtimeDir, `${name}.js`),
+          bundle: true,
+          platform: 'browser',
+          target: APP_PAGE_TARGET,
+          minify: true,
+          legalComments: 'none',
+          format: 'iife',
+          logLevel: 'warning',
+        })
+      }
       writeFileSync(resolve(runtimeDir, 'forget.html'), '<!doctype html><meta charset="utf-8"><title>gugu</title><script src="forget.js"></script>\n')
+      writeFileSync(resolve(runtimeDir, 'gate.html'), '<!doctype html><meta charset="utf-8"><title>gugu</title><body><script src="gate.js"></script></body>\n')
       const shipped = fileURLToPath(new URL('./apps/desktop/preinstalled-apps/', import.meta.url))
       const appsDir = resolve(outDir, 'apps')
       rmSync(appsDir, { recursive: true, force: true })
@@ -539,9 +580,9 @@ function phoneAppsPlugin(outDir: string) {
         const target = resolve(appsDir, entry.name)
         // The whole bundle, README.md included: the App's details read it from the installed package.
         cpSync(resolve(shipped, entry.name), target, { recursive: true })
-        const manifest = JSON.parse(readFileSync(resolve(target, 'manifest.json'), 'utf-8')) as { entry?: string }
+        const manifest = JSON.parse(readFileSync(resolve(target, 'manifest.json'), 'utf-8')) as { entry?: string; apiVersion: number }
         const page = resolve(target, manifest.entry ?? 'index.html')
-        writeFileSync(page, injectAppRuntimeTag(readFileSync(page, 'utf-8')))
+        writeFileSync(page, injectAppRuntimeTag(readFileSync(page, 'utf-8'), manifest.apiVersion))
         shippedManifests.push(manifest)
       }
       // What the phone has installed: the outer page reads it for each App's grants and for 「用 X 打开」.
@@ -560,7 +601,8 @@ export default defineConfig(({ command }) => ({
   // Electron sub-builds write here while the renderer server is live. Generated output must not
   // feed back into the renderer watcher; source changes are already handled by the Electron plugin.
   server: {
-    watch: { ignored: ['**/dist-electron/**'] },
+    headers: isElectronTarget ? { 'Document-Policy': 'include-js-call-stacks-in-crash-reports' } : undefined,
+    watch: { ignored: ['**/dist-electron/**', '**/.ci-cache/**'] },
   },
   optimizeDeps: {
     // @@@4865 冷启第一次打开会话页必退出的根因(owner 2026-09-03 实机撞到,MBP 复现):vite 开门前
@@ -589,9 +631,15 @@ export default defineConfig(({ command }) => ({
   // @@@renderer-ascii-output — 渲染层产物只出 ASCII(非 ASCII 字符转义成 \uXXXX,语义不变)。Blink 把每个
   // 脚本的源码常驻在渲染进程里,只要源码里有一个非 Latin-1 字符(中文文案就是),整份就按 UTF-16 存、
   // 内存翻倍。mac1 2026-09-25:登录后渲染进程里脚本源码串 27 MB,全部是双字节(#6484)。
-  // 压缩这一步(vite 的 esbuild renderChunk)与 CSS 压缩都读这里的 charset;esbuild 不转的正则字面量等残留
-  // 由 rendererAsciiOutput()(scripts/renderer-chunking.mts)收尾。
-  esbuild: { charset: 'ascii' },
+  // 转义由 rendererAsciiOutput()(scripts/build/renderer-chunking.mts)在压缩之后对整个产物做。CSS 由 lightningcss
+  // 压缩(build.cssMinify),样式表文本不常驻成脚本源码,不在这条约束里。
+  // @@@engine-floor - light-dark() stays as written: lightningcss would rewrite it into variables that only rules declaring
+  // a literal color-scheme set, and our surfaces set color-scheme through var() (inverted user bubbles). See
+  // scripts/build/engine-floor.mts for what an older engine does with it.
+  // errorRecovery: session-ui's tokens.css.ts writes var(var(--em-…)) (32 typography roles; index.css documents and
+  // overrides the font-family ones). Those values never resolve in any engine; lightningcss refuses the whole sheet on
+  // them unless it may drop them, which changes nothing that renders. The build log lists every dropped declaration.
+  css: { lightningcss: { exclude: Features.LightDark, errorRecovery: true } },
   // Resolve .tsx/.ts before .js so any future stray .js (build artefact, etc.)
   // can never shadow the actual TypeScript source again. Vite's default order
   // is .mjs > .js > .mts > .ts > .jsx > .tsx > .json; under that order, stale
@@ -608,7 +656,11 @@ export default defineConfig(({ command }) => ({
   build: {
     outDir: '../../dist',
     emptyOutDir: true,
-    rollupOptions: {
+    // @@@engine-floor - the same floor index.html's first script enforces; see scripts/build/engine-floor.mts.
+    // cssTarget follows target; lightningcss minifies to it, writing an sRGB declaration ahead of every oklch()/lab().
+    target: ENGINE_FLOOR_BUILD_TARGET,
+    cssMinify: 'lightningcss',
+    rolldownOptions: {
       // @@@task-fusion (#2802) — 会话页是本次 rollup 的第二个入口。
       // ⚠️ HTML 入口必须落在 root(apps/desktop)之内:vite:build-html 拒收路径逃出 root 的 HTML。
       // @@@task-web-host — 会话页在两个目标下都是入口:web 目标由无头宿主(session/headless)供后端,
@@ -619,12 +671,12 @@ export default defineConfig(({ command }) => ({
         // #1163 keeps editor/emoji dependencies behind their dynamic import. #2438 narrows the
         // React chunk to the dependency-free core and rejects static cross-chunk cycles at build time.
         // 两个入口后按可达性分 chunk:只被会话页用到的模块不该压进咕咕首屏。
-        manualChunks: entryAwareRendererManualChunk(reachability),
+        codeSplitting: rendererCodeSplitting(reachability),
       },
     },
   },
   // 依赖预构建缓存**按目标分开**。默认是 node_modules/.vite,electron 与 web 两个目标会共用它 ——
-  // 而两者的 define(__GUGU_TARGET__ 等)与插件集并不相同,同时跑两个 dev server 时后启动的那个
+  // 而两者的 define(__GUGU_SESSION_HOST_DEV__ 等)与插件集并不相同,同时跑两个 dev server 时后启动的那个
   // 会把前一个的预构建产物覆盖掉。症状不是报错,是渲染层抛
   // `Invalid hook call` / `useSyncExternalStore of null` —— 一副「装了两份 React」的面孔,
   // 会让人去查依赖树,而真因在这里。
@@ -635,12 +687,14 @@ export default defineConfig(({ command }) => ({
     __GUGU_TIER__: JSON.stringify(guguTier),
     __APP_VERSION__: JSON.stringify(appVersion),
     __GUGU_CHANGELOG_URL__: JSON.stringify(changelogUrl),
+    __GUGU_MARKET_URL__: JSON.stringify(marketUrl),
     __GUGU_BUILD_TAG__: JSON.stringify(buildTag),
     __GUGU_TEST_NOTES__: JSON.stringify(buildTestNotes),
+    __GUGU_TARGET__: JSON.stringify(guguTarget),
+    // 渲染层也要知道这次构建连的是不是正式库(lib/session/appLinks.ts dashboardSharesLogin);与主进程那一份同一个算法。
+    __GUGU_SERVER_CHANNEL__: JSON.stringify(serverChannelForDb(process.env.VITE_SUPABASE_URL || bakedSupabaseUrl || null)),
     // #7199 云电脑管家的地址:开发实例用它指到本机假服务 / 隧道;不设 = 这套库的 /functions/v1/cloud-computer。
     __GUGU_CLOUD_COMPUTER_URL__: JSON.stringify(process.env.GUGU_CLOUD_COMPUTER_URL ?? ''),
-    // @@@web-target-gate - renderer-wide target constant; lib/target.ts is the sole reader.
-    __GUGU_TARGET__: JSON.stringify(guguTarget),
     // @@@task-web-host — dev serve 下把无头宿主的地址与 token 直接交给渲染层;生产 web 构建为 null,
     // 浏览器改从地址栏 hash(宿主启动日志打印)取。
     __GUGU_SESSION_HOST_DEV__: JSON.stringify(
@@ -650,13 +704,17 @@ export default defineConfig(({ command }) => ({
     ),
   },
   plugins: [
+    startupFirstFrame(isElectronTarget),
+    pdfjsResources(),
+    colorMixFallback(),
     deterministicModuleSideEffects(),
     guguEntryReachabilityPlugin(reachability, isGuguEntry),
-    monacoWorkerSingleBundlePlugin(),
     // @@@task-fusion (#2802) — 会话页的 @gugu/session-ui / session-chat-ui 用 vanilla-extract 写样式。
     // 并入本体后它们不再各自 tsdown 出 dist,而是由这一次构建直接编 .css.ts —— 少一套构建。
     vanillaExtractPlugin(),
     rendererChunkCycleGuard(),
+    // #1931 The renderer has no Node: our own source importing a Node built-in fails the build (both targets).
+    rendererNodeBuiltinGuard(fileURLToPath(new URL('.', import.meta.url))),
     // ⚠️ 必须在 rendererAsciiOutput() 之前:ASCII 转义要最后收尾(#6484),顺序由 obfuscateOwnChunks7195 测试钉住。
     ...(obfuscateRenderer ? [obfuscateOwnChunks({ version: appVersion })] : []),
     rendererAsciiOutput(),
@@ -669,12 +727,9 @@ export default defineConfig(({ command }) => ({
     // The phone serves the App runtime and the preinstalled Apps from this bundle (phoneAppsPlugin).
     ...(isElectronTarget || command !== 'build' ? [] : [phoneAppsPlugin(fileURLToPath(new URL('./dist/', import.meta.url)))]),
     ...(isElectronTarget
-      ? [
-          ...(separateElectronBuild ? [] : [electron(electronBuildEntries)]),
-          renderer(),
-        ]
+      ? separateElectronBuild ? [] : [electron(electronBuildEntries)]
       : // 网页版:同一套主进程图以无头宿主入口构建;dev 下由插件拉起并热重启(见 sessionHostBuildEntries)。
-        // build 走 scripts/build-electron-app.mts 的两阶段(理由同 electronBuildEntries 的注释:渲染层
+        // build 走 scripts/build/build-electron-app.mts 的两阶段(理由同 electronBuildEntries 的注释:渲染层
         // 与会话页主进程图共用一个 node 进程会 OOM,CI 的 build:renderer 实撞 4GB 顶爆)。
         separateElectronBuild ? [] : [electron(sessionHostBuildEntries)]),
   ],

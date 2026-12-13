@@ -5,8 +5,8 @@ import type { IntegrationFormInput } from './types';
 // 共用,两端只画法不同:这里不碰界面、不碰 rpc。
 
 type AuthMethods = IntegrationMetadata['auth']['methods'];
-export type FormAuthMethod = Extract<AuthMethods[number], { kind: 'form' }>;
-export type CliAuthMethod = Extract<AuthMethods[number], { kind: 'cli' }>;
+type FormAuthMethod = Extract<AuthMethods[number], { kind: 'form' }>;
+type CliAuthMethod = Extract<AuthMethods[number], { kind: 'cli' }>;
 type Authable = { auth: { methods: readonly { kind: string }[] } };
 
 export function formMethodOf(metadata: Authable | undefined): FormAuthMethod | undefined {
@@ -16,7 +16,9 @@ export function formMethodOf(metadata: Authable | undefined): FormAuthMethod | u
 
 /** #921 这一家的凭据由平台保管(表单标了 `custody: 'platform'`):填一次每台设备都能用,在哪断开都是全部断开。 */
 export function keptByPlatform(metadata: Authable | undefined): boolean {
-  return formMethodOf(metadata)?.custody === 'platform';
+  return (metadata?.auth.methods as AuthMethods | undefined)?.some((method) =>
+    (method.kind === 'form' || method.kind === 'mcp-oauth') && method.custody === 'platform'
+  ) ?? false;
 }
 
 export function cliMethodOf(metadata: Authable): CliAuthMethod | undefined {
@@ -33,12 +35,6 @@ export function cliInstructionKey(metadata: Authable) {
 
 export function usesBrowserAuthorization(metadata: Authable): boolean {
   return metadata.auth.methods.some((method) => method.kind === 'mcp-oauth');
-}
-
-/** 浏览器授权(mcp-oauth)那一家要去的授权服务地址;不是这条路 = null。 */
-export function mcpOAuthServerUrlOf(metadata: Authable): string | null {
-  const method = (metadata.auth.methods as AuthMethods).find((candidate) => candidate.kind === 'mcp-oauth');
-  return method?.kind === 'mcp-oauth' ? method.serverUrl : null;
 }
 
 type FormField = FormAuthMethod['fields'][number];

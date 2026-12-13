@@ -1,6 +1,17 @@
-import { execFile } from 'node:child_process'
+import { isUserFacingModelId } from '@gugu/session-core/acp/client'
+import { customModelEffortResultSchema, type CustomModelEffortResult } from '@gugu/session-core/models/custom-model'
+import { egress } from '@gugu/core/shared/egress'
+import { execFile, windowsSystemProgram } from '@gugu/core/local/childProcess'
 import { mkdir, readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { identityFundingTaskId, assertSameTeamFunding, assertTeamTaskActor, assertTeamTaskSession, teamAuthSessionId, parseTeamTaskFunding, teamIssueContext, teamModelStopReason, TeamFundingError, type TeamTaskIdentity } from './team-model-funding'
+import { teamAccountTokenHint } from '../shared/team-account-claims'
+import { teamCreditStopReason, type TeamCreditStopReason } from '@gugu/session-core/session-record/team-credits'
+import { createTaskPayerStore } from './task-payer-store'
+import { hostCopy } from './host-locale-store'
+import { hostText } from '../shared/host-localization'
+import { createTeamIssueIntentStore, type TeamIssueBody, type TeamIssueSlot } from './team-issue-intents'
 import {
   agentModelSelectionForProtocol,
   atomicWriteText,
@@ -18,13 +29,14 @@ import {
   type RuntimeAuthProvider,
 } from '@gugu/core'
 import { platformProtocolForEngine } from './engine-injection-contract'
-import * as electron from 'electron'
 import type { PlatformCallableRoutes } from '@gugu/session-core/agents/plugins'
 import type { GuguCatalogReason } from '@gugu/session-core/session-record/contract'
 import { createLogger } from './lib/logger'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import { platformModelsEnabled } from '@gugu/core/cloud/optionalServices'
-import { parsePlatformReasoningEfforts } from '../src/session/shared/core/agents/platform-model'
+import { withServerClock } from '@gugu/core/shared/serverClock'
+import { modelContextLengths } from '@gugu/session-core/models/context-threshold'
+import { parsePlatformCreditMultipliers, parsePlatformReasoningEfforts, platformDefaultReasoningEffort } from '../src/session/shared/core/agents/platform-model'
 
 // Protocol membership is decided by the shared protocol table, so adding a
 // protocol never means editing a literal union in this file.
@@ -33,7 +45,7 @@ function isModelAccessProtocol(value: unknown): value is ModelAccessProtocol {
     && (MODEL_ACCESS_PROTOCOL_IDS as string[]).includes(value)
 }
 
-export interface PlatformModelCatalogItem {
+interface PlatformModelCatalogItem {
   id: string
   displayName: string
   protocols: ModelAccessProtocol[]
@@ -52,11 +64,16 @@ export interface PlatformModelCatalogItem {
    * CLAUDE_CODE_AUTO_COMPACT_WINDOW —— null 就不注入,让 harness 用默认。display 侧也可用它标注窗口。
    */
   contextWindow: number | null
+  contextLengths?: readonly number[]
+  defaultContextLength?: number
   /**
    * 这个模型认的推理档(`billing.platform_models.reasoning_efforts`,#6447)。选档那一步与 harness 的清单
-   * 取交集;null = 目录没有这条事实(旧服务端 / 还没从 models.dev 查过)⇒ 这个模型不画推理档。
+   * 取交集;null = 这个模型还没填模型规格(目录也列没上架的行)⇒ 这个模型不画推理档。
+   * 推理档是平台模型的模型规格,人在中台填;models.dev ❌ 来源(中台只把它当填写时的参考)。
    */
   reasoningEfforts: readonly string[] | null
+  /** 目录给的默认档(`default_reasoning_effort`,gugu-dev#1556),一定在 `reasoningEfforts` 里;旧服务端不带。 */
+  defaultReasoningEffort?: string
   /** 这一档用不了、要开会员(目录 `requires_membership`,#7056)。旧服务端不带 ⇒ false。 */
   requiresMembership: boolean
   /** 他在设置「模型」页关掉了这一条 —— 不进他的模型下拉(目录 `hidden`,#7056)。旧服务端不带 ⇒ false。 */
@@ -64,6 +81,7 @@ export interface PlatformModelCatalogItem {
 }
 
 export interface IssuedModelAccess {
+  teamTask?: TeamTaskIdentity
   accessSessionId: string
   relayUrl: string
   token: string
@@ -71,12 +89,12 @@ export interface IssuedModelAccess {
   protocol: ModelAccessProtocol
   expiresAt: string
   /**
-   * @@@2503 C6 —— 本次签发模型的总上下文窗口(token),签发时由服务端从 billing.platform_models 读出。
-   * 注入进 `--settings` 的 env 块以压过用户自设的窗口值(见 modelAccess.ts inject)。null = 未知 → 不注入。
+   * @@@2503 C6 —— 本次签发模型的总上下文窗口(token),模型规格(gugu-cloud#259)的一项,服务端必带。
+   * 注入进 `--settings` 的 env 块以压过用户自设的窗口值(见 modelAccess.ts inject)。
    */
-  contextWindow: number | null
-  /** 本次签发模型认的推理档(目录逐模型下发,#6447);null = 目录没有这条事实。 */
-  reasoningEfforts: readonly string[] | null
+  contextWindow: number
+  /** 本次签发模型认的推理档(模型规格,服务端必带);[] = 这个模型没有推理档。 */
+  reasoningEfforts: readonly string[]
   /**
    * 这枚会话令牌**还允许换到哪些模型** —— 这条协议下上架的全部平台模型(服务端 `switchableModelSet`)。
    * 永远包含 `model` 自己。会话票就是「这个用户的平台额度」这一件事,不是「这次选的那个模型」。
@@ -91,10 +109,10 @@ export interface IssuedModelAccess {
     id: string
     displayName: string
     alias: string
-    /** 这一条自己的上下文窗口;服务端没给(或非正整数)时为 null → 注入侧省略,让 harness 用自己的默认。 */
-    contextWindow: number | null
-    /** 这一条自己的推理档;同窗口一样各带各的(#6447)。 */
-    reasoningEfforts: readonly string[] | null
+    /** 这一条自己的模型规格(gugu-cloud#259):窗口、推理档([] = 没有)、收不收图。服务端必带,缺了就整单报错。 */
+    contextWindow: number
+    reasoningEfforts: readonly string[]
+    inputImage: boolean
   }[]
   /** Stable platform model id used to reissue an expired Claude lease. Older edge functions omit it. */
   modelId?: string
@@ -102,7 +120,7 @@ export interface IssuedModelAccess {
    * 这枚会话令牌在每条网关路由上能调哪些模型(#6921,服务端 gugu-supabase#95):键是网关路由原文
    * (`/v1/responses`、`/v1/images/generations`…),值是那条路由上能调的模型。
    *
-   * 只给 harness 判断要不要打开它自己的内置工具(codex 出图打 `/v1/images/generations` 的 `gpt-image-2`),
+   * 宿主据此判断这枚令牌能不能用 generate_image(出图路由上给的模型)和联网搜索,
    * ❌ 不进模型选择器 —— 选择器仍只认 `switchableModels`。
    * 老服务端不带这一项 ⇒ 空表 = 没有任何额外能力,行为与改动前逐字一致;❌ 不因缺席报错。
    */
@@ -114,17 +132,15 @@ export interface IssuedModelAccess {
   membershipLocked: readonly string[]
 }
 
-function modelAccessFetch(url: string, init: RequestInit): Promise<Response> {
-  const netFetch = (electron as { net?: { fetch?: typeof fetch } } | undefined)?.net?.fetch
-  return netFetch ? netFetch(url, init) : fetch(url, init)
-}
+// A ticket's `expires_at` is on the backend's clock: its answers tune the main process's `serverNow()` (`@@@server-clock`).
+const modelAccessFetch = withServerClock((url: string, init: RequestInit): Promise<Response> => egress.fetch(url, init))
 
 /**
  * model-access 的非 2xx 回应;status 让调用方分清「这张票服务端不认识」(404)与其它失败。
  * `reason` 是服务端给的机读定性(目前只有 `membership_required`,#7056);没给 = null。
  */
 export class ModelAccessHttpError extends Error {
-  constructor(message: string, readonly status: number, readonly reason: string | null = null) {
+  constructor(message: string, readonly status: number, readonly reason: string | null = null, readonly code?: string, readonly reason_code?: TeamCreditStopReason) {
     super(message)
     this.name = 'ModelAccessHttpError'
   }
@@ -132,7 +148,7 @@ export class ModelAccessHttpError extends Error {
 
 export type ModelAccessFailureReason = Extract<
   GuguCatalogReason,
-  'signed-out' | 'membership-required' | 'model-unavailable' | 'unreachable' | 'service-unavailable'
+  'signed-out' | 'membership-required' | 'model-unavailable' | 'unreachable' | 'service-unavailable' | 'team-monthly-cap-reached' | 'team-credits-exhausted'
 >
 
 /** 服务端会让界面说话的那几个 `reason`(product spec「被拒时谁说话」);其余都不是说给人听的。 */
@@ -150,6 +166,8 @@ const SPOKEN_SERVER_REASONS: ReadonlyMap<string, ModelAccessFailureReason> = new
  * 本机这一侧:没登录、登录服务明说票不认 = 登录失效;登录服务连不上 / 5xx / 超时 = 咕咕这边出错了(规格:停库 ❌ 说成登录失效)。
  */
 export function modelAccessFailureReason(error: unknown): ModelAccessFailureReason {
+  const team = teamModelStopReason(error)
+  if (team) return team === 'team_credits_exhausted' ? 'team-credits-exhausted' : 'team-monthly-cap-reached'
   if (error instanceof RuntimeAuthUnavailableError) return 'service-unavailable'
   if (error instanceof RuntimeAuthError) return 'signed-out'
   if (error instanceof ModelAccessUnreachableError) return 'unreachable'
@@ -159,7 +177,7 @@ export function modelAccessFailureReason(error: unknown): ModelAccessFailureReas
 }
 
 /** 请求根本没到 model-access(断网、DNS、TLS):与「到了但被拒」分开,界面要说的下一步不同。 */
-export class ModelAccessUnreachableError extends Error {
+class ModelAccessUnreachableError extends Error {
   constructor(cause: unknown) {
     super(`model access unreachable: ${cause instanceof Error ? cause.message : String(cause)}`, { cause })
     this.name = 'ModelAccessUnreachableError'
@@ -171,16 +189,43 @@ async function invokeModelAccess(
   body: Record<string, unknown>,
   operation: string,
 ): Promise<Record<string, unknown>> {
-  return invokeModelAccessAs(await requireRuntimeAuth(authProvider, operation), body)
+  const auth = await requireRuntimeAuth(authProvider, operation)
+  if (typeof body.session_id === 'string') {
+    const ledger = await readAccessLedgerEntry(accessLedgerPath(body.session_id))
+    assertTeamTaskActor(auth, ledger?.teamTask)
+  }
+  return invokeModelAccessAs(auth, body)
+}
+
+export function invokeMediaModelAccess(
+  auth: RuntimeAuth,
+  body: ({ action: 'generate_video' | 'video_status'; session_id: string } | { action: 'media_models'; modality: 'video' | 'image'; size?: string; edit?: boolean }) & Record<string, unknown>,
+  signal: AbortSignal,
+): Promise<Record<string, unknown>> {
+  return invokeModelAccessAs(auth, body, signal)
+}
+
+/** The account tools ticket's own actions (gugu-dev#2548; `sessionpage/account-tools-ticket.ts` holds it). */
+export function invokeAccountToolsTicket(
+  auth: RuntimeAuth,
+  body: { action: 'issue' | 'renew' | 'revoke'; session_id: string },
+  signal: AbortSignal,
+): Promise<Record<string, unknown>> {
+  return invokeModelAccessAs(auth, { purpose: 'account_tools', ...body }, signal)
+}
+
+/** The catalog's models that make `outputModality` (images or videos), with one call's price; text stays the composer's. */
+export function invokeToolModelCatalog(auth: RuntimeAuth, modalities: readonly string[], signal: AbortSignal): Promise<Record<string, unknown>> {
+  return invokeModelAccessAs(auth, { action: 'catalog', output_modalities: modalities.join(',') }, signal)
 }
 
 async function invokeModelAccessAs(
   { accessToken }: RuntimeAuth,
   body: Record<string, unknown>,
+  signal?: AbortSignal,
 ): Promise<Record<string, unknown>> {
   if (!platformModelsEnabled()) throw new Error('Official model service is not configured')
-  // #5331 签令牌走 Chromium 连接池(与 supabase-js 同池,空闲保活约 5 分钟);Node 全局 fetch 的 undici 池
-  // 4 s 就断,两次新建会话之间必然冷掉,每次都重握 0.95 s 的 TLS。electron 缺席(单测)时退回全局 fetch。
+  // Model credentials and other cloud requests share the selected egress backend and its connection pool.
   const response = await modelAccessFetch(`${getSupabaseUrl().replace(/\/$/, '')}/functions/v1/model-access`, {
     method: 'POST',
     headers: {
@@ -189,13 +234,17 @@ async function invokeModelAccessAs(
       Authorization: `Bearer ${accessToken}`,
     },
     body: JSON.stringify(body),
+    signal,
   }).catch((error: unknown) => { throw new ModelAccessUnreachableError(error) })
   const payload = await response.json().catch(() => ({})) as Record<string, unknown>
   if (!response.ok) {
+    const refusal = payload.error && typeof payload.error === 'object' ? payload.error as Record<string, unknown> : null
     throw new ModelAccessHttpError(
-      typeof payload.error === 'string' ? payload.error : `model access HTTP ${response.status}`,
+      refusal ? 'Team model access was refused' : typeof payload.error === 'string' ? payload.error : `model access HTTP ${response.status}`,
       response.status,
       typeof payload.reason === 'string' && payload.reason ? payload.reason : null,
+      typeof refusal?.code === 'string' ? refusal.code : undefined,
+      teamCreditStopReason(refusal?.reason_code) ?? undefined,
     )
   }
   return payload
@@ -212,8 +261,8 @@ export async function assertAgentModelSelectionOpen(input: {
   selection: AgentModelSelection
 }): Promise<void> {
   if (input.selection.source !== 'platform') return
-  if (!input.authProvider) throw new Error('Agent 运行时尚未连接')
-  if (!input.engineId) throw new Error('这个 Agent 的引擎不支持咕咕提供的模型')
+  if (!input.authProvider) throw new Error(hostCopy().hostErrors.agentRuntimeNotConnected)
+  if (!input.engineId) throw new Error(hostCopy().hostErrors.engineWithoutGuguModels)
   // 协议**按引擎重新算**,❌ 不拿传进来的那份去比。传进来的可能是一条存下来的旧选择,而协议是
   // 派生值:#5824 改了几家 harness 的线协议之后,那一栏在所有旧记录里都是过期的,照旧比对会把
   // 一个完全正常的模型判成「尚未开放」。真正要问的是**这个模型在这个引擎的协议上有没有上架**。
@@ -222,10 +271,10 @@ export async function assertAgentModelSelectionOpen(input: {
   const models = await listPlatformModels(input.authProvider)
   const model = models.find((candidate) => candidate.id === selection.modelId)
   if (!model?.enabled || !model.protocols.includes(selection.protocol)) {
-    throw new Error(`这个平台模型尚未对当前 Agent 开放（${selection.modelId} / ${selection.protocol}）`)
+    throw new Error(hostText(hostCopy().hostErrors.guguModelNotOpen, { model: selection.modelId, protocol: selection.protocol }))
   }
   // 存成 Agent 默认也一样:免费档存一个会员模型,下一次开会话只会在签发那一步被拒(#7056)。
-  if (model.requiresMembership) throw new Error(`咕咕 ${model.displayName} 要开会员才能用`)
+  if (model.requiresMembership) throw new Error(hostText(hostCopy().hostErrors.membershipRequired, { model: model.displayName }))
 }
 
 export async function listPlatformModels(authProvider: RuntimeAuthProvider): Promise<PlatformModelCatalogItem[]> {
@@ -236,6 +285,7 @@ export async function listPlatformModels(authProvider: RuntimeAuthProvider): Pro
     if (!value || typeof value !== 'object') return []
     const row = value as Record<string, unknown>
     const id = typeof row.id === 'string' ? row.id.trim() : ''
+    if (!isUserFacingModelId(id)) return [];
     const displayName = typeof row.display_name === 'string' ? row.display_name.trim() : ''
     const protocols = Array.isArray(row.protocols)
       ? row.protocols.filter(isModelAccessProtocol)
@@ -246,9 +296,11 @@ export async function listPlatformModels(authProvider: RuntimeAuthProvider): Pro
         displayName,
         protocols,
         enabled: row.enabled === true,
-        creditMultipliers: creditMultipliers(row.credit_multipliers),
+        creditMultipliers: parsePlatformCreditMultipliers(row.credit_multipliers),
         contextWindow: positiveIntOrNull(row.context_window),
+        ...modelContextLengths(row.context_lengths, row.default_context_length, positiveIntOrNull(row.context_window)),
         reasoningEfforts: parsePlatformReasoningEfforts(row.reasoning_efforts),
+        ...platformDefaultReasoningEffort(row.default_reasoning_effort, parsePlatformReasoningEfforts(row.reasoning_efforts)),
         requiresMembership: row.requires_membership === true,
         hidden: row.hidden === true,
       }]
@@ -256,25 +308,46 @@ export async function listPlatformModels(authProvider: RuntimeAuthProvider): Pro
   })
 }
 
-/** 目录/签发里的上下文窗口:只认正整数,其余(缺省、0、负、非数)一律 null → 注入侧不注入该键。 */
-function positiveIntOrNull(value: unknown): number | null {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null
+export async function listCustomModelEffortFacts(
+  authProvider: RuntimeAuthProvider,
+  ids: readonly string[],
+): Promise<Map<string, CustomModelEffortResult>> {
+  const requested = new Set(ids)
+  const payload = await invokeModelAccess(authProvider, { action: 'model_efforts', model_ids: ids }, 'model effort catalog')
+  const facts = new Map<string, CustomModelEffortResult>()
+  for (const raw of Array.isArray(payload.models) ? payload.models : []) {
+    if (!raw || typeof raw.id !== 'string' || !requested.has(raw.id)) continue
+    const parsed = customModelEffortResultSchema.safeParse(raw)
+    if (parsed.success) facts.set(raw.id, parsed.data)
+  }
+  return facts
 }
 
 /**
- * 目录里的倍率映射,只留下这台客户端认识的协议和真实的正数。
- *
- * 旧版服务端不带这个字段 → 空表 → UI 只是不显示数字。倍率缺失从来不是错误路径。
+ * 模型规格(gugu-cloud#259):窗口、推理档、收不收图。服务端只给模型规格齐全的模型签票、放进可切集合,
+ * 所以签发响应里这三项必在。缺了就是服务端与客户端对不上 —— 响亮失败,
+ * ❌ 当成「未知」悄悄省略(harness 会用自己猜的窗口、档位,或把图片悄悄丢掉)。
  */
-function creditMultipliers(value: unknown): Partial<Record<ModelAccessProtocol, number>> {
-  if (!value || typeof value !== 'object') return {}
-  const parsed: Partial<Record<ModelAccessProtocol, number>> = {}
-  for (const [protocol, raw] of Object.entries(value as Record<string, unknown>)) {
-    if (!isModelAccessProtocol(protocol)) continue
-    const ratio = Number(raw)
-    if (Number.isFinite(ratio) && ratio > 0) parsed[protocol] = ratio
-  }
-  return parsed
+function specWindow(value: unknown, id: string): number {
+  const window = positiveIntOrNull(value)
+  if (window === null) throw new Error(`model access response is malformed: ${id} is missing model spec value context_window`)
+  return window
+}
+
+function specEfforts(value: unknown, id: string): string[] {
+  const efforts = parsePlatformReasoningEfforts(value)
+  if (efforts === null) throw new Error(`model access response is malformed: ${id} is missing model spec value reasoning_efforts`)
+  return efforts
+}
+
+function specImage(value: unknown, id: string): boolean {
+  if (typeof value !== 'boolean') throw new Error(`model access response is malformed: ${id} is missing model spec value input_image`)
+  return value
+}
+
+/** 目录里的上下文窗口:只认正整数,其余一律 null。目录也列还没填模型规格、没上架的模型,那些没有窗口。 */
+function positiveIntOrNull(value: unknown): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null
 }
 
 export async function issuePlatformModelAccess(input: {
@@ -284,13 +357,32 @@ export async function issuePlatformModelAccess(input: {
   modelId: string
   protocol: ModelAccessProtocol
   providerSessionId?: string | null
-  /** 这张票属于哪条会话 —— 只进结清账本,便于从账本追回会话;不发给服务端。 */
+  /** The stable local task identity is also the team task_id. Personal requests retain their existing wire shape. */
   sessionId?: string
   /** 凭据轮换时被替换的那条平台会话:新票继承它启动时给过 harness 的可切清单(#6081)。 */
   keepFromAccessSessionId?: string
 }): Promise<IssuedModelAccess> {
   const auth = await requireRuntimeAuth(input.authProvider, 'platform model token')
-  const payload = await invokeModelAccessAs(auth, {
+  const prior = input.keepFromAccessSessionId ? await readAccessLedgerEntry(accessLedgerPath(input.keepFromAccessSessionId)) : null
+  assertTeamTaskSession(auth, prior?.teamTask)
+  if (input.keepFromAccessSessionId && teamAccountTokenHint(auth.accessToken) === 'team' && !prior?.teamTask) throw new TeamFundingError('team_identity_required')
+  const localTaskId = prior?.teamTask?.funding.task_id ?? (input.sessionId ? identityFundingTaskId(auth, input.sessionId) : null)
+  const issueSlot: TeamIssueSlot = { actorUserId: auth.userId, localTaskId, agentUserId: input.agentUserId,
+    engineId: input.engineId, modelId: input.modelId, protocol: input.protocol, providerSessionId: input.providerSessionId ?? null,
+    keepFromAccessSessionId: input.keepFromAccessSessionId ?? null }
+  const intents = createTeamIssueIntentStore(resolveGuguHome(process.env))
+  const pending = teamAccountTokenHint(auth.accessToken) === 'team' ? await intents.read(issueSlot) : null
+  const authSessionId = teamAccountTokenHint(auth.accessToken) === 'team' ? teamAuthSessionId(auth) : null
+  if (pending && pending.auth_session_id !== authSessionId) throw new TeamFundingError('team_task_auth_session_changed')
+  let taskId = pending?.body.task_id ?? localTaskId ?? randomUUID()
+  if (prior?.teamTask && input.sessionId && identityFundingTaskId(auth, input.sessionId) !== taskId) throw new Error('A replacement cannot change the team task')
+  const payers = createTaskPayerStore(resolveGuguHome(process.env)), existing = await payers.read(taskId)
+  if (existing && existing.actorUserId !== auth.userId) throw new Error('The task belongs to another account')
+  let expected = prior?.teamTask ?? existing?.teamTask
+  const team = await teamIssueContext(auth, taskId, modelAccessFetch, expected, pending ? {
+    teamId: pending.body.team_id, memberIdentityId: pending.body.member_identity_id,
+  } : undefined)
+  const body = {
     action: 'issue',
     agent_user_id: input.agentUserId,
     engine_id: input.engineId,
@@ -298,24 +390,55 @@ export async function issuePlatformModelAccess(input: {
     protocol: input.protocol,
     provider_session_id: input.providerSessionId ?? null,
     ...(input.keepFromAccessSessionId ? { keep_from_session_id: input.keepFromAccessSessionId } : {}),
-  })
+    ...(team ? { team_id: team.teamId, member_identity_id: team.memberIdentityId, task_id: taskId, expected_membership_revision: team.membershipRevision } : {}),
+  }
+  const intent = team ? await intents.prepare(issueSlot, body as TeamIssueBody, authSessionId!) : null
+  if (intent && intent.body.task_id !== taskId) {
+    // Concurrent utility callers adopt the first persisted intent, including its generated task ID.
+    taskId = intent.body.task_id
+    const bound = await payers.read(taskId)
+    if (bound && bound.actorUserId !== auth.userId) throw new TeamFundingError('team_identity_required')
+    expected = prior?.teamTask ?? bound?.teamTask
+  }
+  await payers.reserve({ version: 1, taskId, actorUserId: auth.userId, kind: team ? 'team' : 'personal',
+    ...(team ? { teamId: team.teamId, memberIdentityId: team.memberIdentityId } : {}) })
+  let payload: Record<string, unknown>
+  try { payload = await invokeModelAccessAs(auth, intent ? { ...intent.body, idempotency_key: intent.idempotency_key } : body) }
+  catch (cause) {
+    if (intent && cause instanceof ModelAccessHttpError && ['issue_intent_ended', 'issue_revision_conflict'].includes(cause.code ?? '')) await intents.finish(issueSlot, intent)
+    throw cause
+  }
   const protocol = payload.protocol
   if (!isModelAccessProtocol(protocol)) {
     throw new Error('model access response has an invalid protocol')
   }
   const accessSessionId = required(payload.session_id, 'session_id')
-  await recordIssuedAccess(auth, accessSessionId, input.sessionId)
-  return {
+  let teamTask: TeamTaskIdentity | undefined
+  try {
+    if (team) {
+      const funding = parseTeamTaskFunding(payload.funding)
+      if (funding.team_id !== team.teamId || funding.member_id !== team.memberId || funding.task_id !== taskId) throw new Error('Team funding does not match the authorized task')
+      if (expected) assertSameTeamFunding(funding, expected.funding)
+      teamTask = { actorUserId: auth.userId, memberIdentityId: team.memberIdentityId, authSessionId: authSessionId!, funding }
+      await payers.lockTeam(taskId, teamTask)
+    } else if (payload.funding && (payload.funding as { kind?: unknown }).kind === 'team') throw new Error('Unexpected team funding on personal access')
+  } catch (cause) {
+    // A minted but invalid ticket still needs settlement tracking if its immediate revocation fails.
+    await recordIssuedAccess(auth, accessSessionId, input.sessionId)
+    await revokePlatformModelAccess(input.authProvider, accessSessionId)
+    throw cause
+  }
+  await recordIssuedAccess(auth, accessSessionId, input.sessionId, teamTask)
+  const issued: IssuedModelAccess = {
+    ...(teamTask ? { teamTask } : {}),
     accessSessionId,
     relayUrl: required(payload.relay_url, 'relay_url').replace(/\/$/, ''),
     token: required(payload.token, 'token'),
     model: required(payload.model, 'model'),
     protocol,
     expiresAt: required(payload.expires_at, 'expires_at'),
-    // 缺省即 null → 注入侧按引擎方言处理：能吃自身默认窗口的 harness 省略该键；
-    // 配置文档要求 `limit.context` 的 OpenCode 家族在物化时响亮失败，绝不发无效文档。
-    contextWindow: positiveIntOrNull(payload.context_window),
-    reasoningEfforts: parsePlatformReasoningEfforts(payload.reasoning_efforts),
+    contextWindow: specWindow(payload.context_window, required(payload.model, 'model')),
+    reasoningEfforts: specEfforts(payload.reasoning_efforts, required(payload.model, 'model')),
     switchableModels: switchableModels(payload.switchable_models),
     callableRoutes: callableRoutes(payload.callable_routes),
     membershipLocked: membershipLockedAliases(payload.membership_locked),
@@ -323,11 +446,13 @@ export async function issuePlatformModelAccess(input: {
       ? { modelId: payload.model_id.trim() }
       : {}),
   }
+  if (intent) await intents.finish(issueSlot, intent)
+  return issued
 }
 
 /**
- * 服务端报的可切集合。形状不对的条目**逐条丢掉**而不是整单抛:少一条候选只是少一个可选模型,
- * 而抛出去会让一条本来跑得动的会话开不起来 —— 这一项是「还能换到哪些」,不是「这次用哪个」。
+ * 服务端报的可切集合。没有别名的条目逐条丢掉;有别名却缺模型规格的整单抛(见 `specWindow`)——
+ * 服务端只把模型规格齐全的模型放进来,缺了就是两边对不上,悄悄省略会让 harness 按猜的能力用它。
  * 整项缺席(旧版 edge function)⇒ 空数组 ⇒ 注入侧退回单模型形态。
  */
 function switchableModels(
@@ -341,13 +466,15 @@ function switchableModels(
     const alias = typeof row.alias === 'string' ? row.alias.trim() : ''
     if (!alias) continue
     const id = typeof row.id === 'string' && row.id.trim() ? row.id.trim() : alias
+    if (!isUserFacingModelId(id)) continue;
     const displayName = typeof row.display_name === 'string' && row.display_name.trim()
       ? row.display_name.trim()
       : id
     out.push({
       id, displayName, alias,
-      contextWindow: positiveIntOrNull(row.context_window),
-      reasoningEfforts: parsePlatformReasoningEfforts(row.reasoning_efforts),
+      contextWindow: specWindow(row.context_window, id),
+      reasoningEfforts: specEfforts(row.reasoning_efforts, id),
+      inputImage: specImage(row.input_image, id),
     })
   }
   return out
@@ -355,12 +482,6 @@ function switchableModels(
 
 const accessLog = createLogger('model-access')
 
-/**
- * 服务端报的「路由 → 能调的模型」。与 `switchableModels` 同一条纪律:形状不对的**逐条丢掉**,❌ 整单抛 ——
- * 这一项只决定 harness 要不要多开一个内置工具,而抛出去会让一条本来跑得动的会话开不起来。
- * 整项缺席(老服务端)⇒ 空表,不出声;**在场却丢了东西**就记一笔 —— 否则服务端契约坏掉与「老服务端」
- * 在产品面上一模一样(出图工具不在),而排查要从界面一路挖到 edge function。
- */
 /** 服务端 `membership_locked`:签发与续期同一个形状,坏值丢掉。 */
 function membershipLockedAliases(value: unknown): string[] {
   return Array.isArray(value)
@@ -368,6 +489,11 @@ function membershipLockedAliases(value: unknown): string[] {
     : []
 }
 
+/**
+ * 服务端报的「路由 → 能调的模型」。与 `switchableModels` 同一条纪律:形状不对的**逐条丢掉**,❌ 整单抛 ——
+ * 这一项只决定 harness 要不要多开一个内置工具,而抛出去会让一条本来跑得动的会话开不起来。
+ * 整项缺席(老服务端)⇒ 空表,不出声;**在场却丢了东西**就记一笔,否则服务端契约坏掉与「老服务端」分不开。
+ */
 function callableRoutes(value: unknown): PlatformCallableRoutes {
   if (value === undefined || value === null) return {}
   if (typeof value !== 'object' || Array.isArray(value)) {
@@ -428,6 +554,7 @@ const ledgerLog = createLogger('platform-access-ledger')
  * 文件只含撤销需要的标识(id、属主、签发进程、签发时刻、会话),❌ 令牌、❌ 中转地址。0600,目录 0700。
  */
 type AccessLedgerEntry = {
+  teamTask?: TeamTaskIdentity
   accessSessionId: string
   /** 撤销以票的属主身份调用 ⇒ 结清只能在这个账号登录时进行。 */
   ownerUserId: string
@@ -440,8 +567,8 @@ type AccessLedgerEntry = {
   issuedAt: string
   sessionId?: string
   /**
-   * 宿主退出时这张票的会话仍在 tmux 里跑、且凭据不经宿主供给(写进进程环境的那类)⇒ 票不撤、行标 detached,
-   * 由下次启动的宿主接回续期(会话还活着)或结清(已经死了)。
+   * 宿主退出时这张票的会话仍在 tmux 里跑、且它的 route 落了盘(#6264)⇒ 票不撤、行标 detached,
+   * 由下次启动的宿主在认回 route 时改记本进程(claimPlatformAccessForThisProcess);没被认回的由启动结清撤掉。
    */
   detached?: true
   lastRevokeError?: string
@@ -459,7 +586,7 @@ function accessLedgerPath(accessSessionId: string): string {
   return join(accessLedgerDir(), `${accessSessionId}.json`)
 }
 
-async function recordIssuedAccess(auth: RuntimeAuth, accessSessionId: string, sessionId?: string): Promise<void> {
+async function recordIssuedAccess(auth: RuntimeAuth, accessSessionId: string, sessionId?: string, teamTask?: TeamTaskIdentity): Promise<void> {
   try {
     const entry: AccessLedgerEntry = {
       accessSessionId,
@@ -468,6 +595,7 @@ async function recordIssuedAccess(auth: RuntimeAuth, accessSessionId: string, se
       processStartedAt: new Date(await ownProcessStartedAt()).toISOString(),
       issuedAt: new Date().toISOString(),
       ...(sessionId ? { sessionId } : {}),
+      ...(teamTask ? { teamTask } : {}),
     }
     await mkdir(accessLedgerDir(), { recursive: true, mode: 0o700 })
     await atomicWriteText(accessLedgerPath(accessSessionId), `${JSON.stringify(entry)}\n`)
@@ -530,11 +658,11 @@ function ownProcessStartedAt(): Promise<number> {
 /** 某个 pid 现在那个进程的启动时刻;进程不在返回 null。读不出(工具失败)就抛,❌ 当成「不在」。 */
 export function processStartedAt(pid: number): Promise<number | null> {
   const [file, args] = process.platform === 'win32'
-    ? ['powershell.exe', ['-NoProfile', '-Command',
+    ? [windowsSystemProgram('WindowsPowerShell\\v1.0\\powershell.exe'), ['-NoProfile', '-Command',
       `$p = Get-Process -Id ${pid} -ErrorAction SilentlyContinue; if ($p) { $p.StartTime.ToUniversalTime().ToString('o') }`]]
     : ['ps', ['-o', 'lstart=', '-p', String(pid)]]
   return new Promise((resolve, reject) => {
-    execFile(file, args, { env: { ...process.env, LC_ALL: 'C' }, windowsHide: true }, (error, stdout) => {
+    execFile(file, args, { env: { ...process.env, LC_ALL: 'C' } }, (error, stdout) => {
       const text = String(stdout).trim()
       // ps 对不存在的 pid 以 1 退出且无输出;这是「不在」,不是工具失败。
       if (!text) {
@@ -553,7 +681,7 @@ async function issuerStillRunning(entry: AccessLedgerEntry): Promise<boolean> {
   return startedAt !== null && startedAt === Date.parse(entry.processStartedAt)
 }
 
-/** 把这张票标成 detached:宿主退出时不撤,留给下次启动的宿主接回或结清。 */
+/** 把这张票标成 detached:宿主退出时不撤,留给下次启动的宿主认回或结清。 */
 export async function markPlatformAccessDetached(accessSessionId: string): Promise<void> {
   const path = accessLedgerPath(accessSessionId)
   const entry = await readAccessLedgerEntry(path)
@@ -578,11 +706,9 @@ export async function claimPlatformAccessForThisProcess(accessSessionId: string)
   })}\n`)
 }
 
-export type ResidualAccessSettlement = {
+type ResidualAccessSettlement = {
   /** 本次撤销成功的票。 */
   settled: string[]
-  /** detached 且其会话仍在运行、由本宿主接回续期的票。 */
-  adopted: string[]
   /** 服务端已不认识(404)的票:没有可撤的东西,账本行删掉。 */
   unknown: string[]
   /** 撤销失败、账本行保留待下次重试的票,带失败原文。 */
@@ -598,15 +724,8 @@ export type ResidualAccessSettlement = {
  */
 export async function settleResidualPlatformModelAccess(
   authProvider: RuntimeAuthProvider,
-  /**
-   * 仍在运行的 detach 会话(按 conversation id);由宿主提供,这里不认识 tmux。整次结清只取一次快照。
-   * 取不到(抛出)时 detached 行记 failed 并保留 —— ❌ 当成「都不在」撤掉仍在跑的进程的票。
-   */
-  liveDetachedSessions: () => Promise<ReadonlySet<string>>,
 ): Promise<ResidualAccessSettlement> {
-  const result: ResidualAccessSettlement = { settled: [], adopted: [], unknown: [], failed: [], skipped: 0 }
-  let liveSnapshot: Promise<ReadonlySet<string>> | undefined
-  const live = () => (liveSnapshot ??= liveDetachedSessions())
+  const result: ResidualAccessSettlement = { settled: [], unknown: [], failed: [], skipped: 0 }
   let names: string[]
   try {
     names = await readdir(accessLedgerDir())
@@ -635,12 +754,6 @@ export async function settleResidualPlatformModelAccess(
         result.skipped += 1
         continue
       }
-      if (entry.detached && entry.sessionId && (await live()).has(entry.sessionId)) {
-        if (await adoptDetachedAccess(authProvider, entry, liveDetachedSessions)) {
-          result.adopted.push(entry.accessSessionId)
-          continue
-        }
-      }
       await revokePlatformModelAccess(authProvider, entry.accessSessionId)
       result.settled.push(entry.accessSessionId)
     } catch (error) {
@@ -653,123 +766,6 @@ export async function settleResidualPlatformModelAccess(
     }
   }
   return result
-}
-
-/** 续期链的总寿命上限,与会话页宿主自己的上限同值(sessionpage-platform-model MAX_RENEWED_LIFETIME_MS)。 */
-const ADOPTED_MAX_LIFETIME_MS = 8 * 60 * 60 * 1000
-/** 剩余寿命低于这个就不再续(不够一个来回),与会话页宿主同值。 */
-const ADOPTED_RENEWAL_FLOOR_MS = 30_000
-/** 本宿主接回的 detached 租约,按会话:重连路径(#6193)要复用这一张,而不是再签一张。 */
-type AdoptedLease = {
-  accessSessionId: string
-  expiresAt: string
-  authProvider: RuntimeAuthProvider
-  timer?: ReturnType<typeof setTimeout>
-}
-const adoptedLeases = new Map<string, AdoptedLease>()
-
-/** 这条会话若有本宿主接回的 detached 租约,返回它(只读)。 */
-export function adoptedPlatformAccessForSession(
-  sessionId: string,
-): { accessSessionId: string; expiresAt: string } | null {
-  const lease = adoptedLeases.get(sessionId)
-  return lease ? { accessSessionId: lease.accessSessionId, expiresAt: lease.expiresAt } : null
-}
-
-/**
- * 宿主退出时处理接回的租约:停掉续期;会话已不在的撤销结清;仍在跑的保持 detached(账本行已记本进程),
- * 交给下次启动。`liveSessions` 为 null = 读不出 tmux,全部保留交给下次启动判定。
- */
-export async function settleAdoptedPlatformAccessAtExit(liveSessions: ReadonlySet<string> | null): Promise<void> {
-  const leases = [...adoptedLeases.entries()]
-  adoptedLeases.clear()
-  await Promise.allSettled(leases.map(async ([sessionId, lease]) => {
-    if (lease.timer) clearTimeout(lease.timer)
-    if (liveSessions === null || liveSessions.has(sessionId)) return
-    await revokePlatformModelAccess(lease.authProvider, lease.accessSessionId).catch((error: unknown) => {
-      ledgerLog.error({ accessSessionId: lease.accessSessionId, err: error }, '接回的 detached 票撤销失败;账本行保留,下次启动结清')
-    })
-  }))
-}
-
-/**
- * 接回一张 detached 票:本宿主成为它的续期者。先续一次(续不上 = 票已过期或服务端不认,返回 false 交回结清),
- * 把账本行改记本进程(detached 标记保留:本宿主再退出时同样不撤),然后按剩余寿命过半续期;每次续期前先看
- * 那个会话还在不在,不在了就撤销结清。续期链总寿命从签发时刻起算,不超过上限。
- */
-async function adoptDetachedAccess(
-  authProvider: RuntimeAuthProvider,
-  entry: AccessLedgerEntry,
-  liveSessions: () => Promise<ReadonlySet<string>>,
-): Promise<boolean> {
-  let expiresAt: string
-  try {
-    expiresAt = (await renewPlatformModelAccess(authProvider, entry.accessSessionId)).expiresAt
-  } catch (error) {
-    ledgerLog.error({ accessSessionId: entry.accessSessionId, err: error }, 'detached 票续期失败,改为撤销结清')
-    return false
-  }
-  await atomicWriteText(accessLedgerPath(entry.accessSessionId), `${JSON.stringify({
-    ...entry,
-    pid: process.pid,
-    processStartedAt: new Date(await ownProcessStartedAt()).toISOString(),
-  })}\n`)
-  ledgerLog.info({ accessSessionId: entry.accessSessionId, sessionId: entry.sessionId, expiresAt }, 'detached 票已由本宿主接回续期')
-  const sessionId = entry.sessionId
-  if (!sessionId) return true
-  adoptedLeases.set(sessionId, { accessSessionId: entry.accessSessionId, expiresAt, authProvider })
-  scheduleAdoptedRenewal(sessionId, entry, expiresAt, liveSessions)
-  return true
-}
-
-/**
- * 按剩余寿命过半续期接回的租约。每次先复核会话还在:不在了撤销结清;读不出 tmux 就不动它、下一拍再看。
- * 续期失败按剩余寿命折半重试(与会话页宿主自己的续期同一策略),直到剩余不够一个来回 —— 那时让它自然过期,
- * 账本行在,下次启动结清。续期链总寿命从签发时刻起算,不超过上限。
- */
-function scheduleAdoptedRenewal(
-  sessionId: string,
-  entry: AccessLedgerEntry,
-  expiresAt: string,
-  liveSessions: () => Promise<ReadonlySet<string>>,
-): void {
-  const lease = adoptedLeases.get(sessionId)
-  if (!lease || lease.accessSessionId !== entry.accessSessionId) return
-  const remaining = Date.parse(expiresAt) - Date.now()
-  if (Date.now() >= Date.parse(entry.issuedAt) + ADOPTED_MAX_LIFETIME_MS || remaining <= ADOPTED_RENEWAL_FLOOR_MS) {
-    ledgerLog.error({ accessSessionId: entry.accessSessionId, expiresAt }, 'detached 票不再续期,将自然过期,由下次启动结清')
-    return
-  }
-  lease.timer = setTimeout(() => {
-    void (async () => {
-      if (adoptedLeases.get(sessionId) !== lease) return
-      let running: boolean
-      try {
-        running = (await liveSessions()).has(sessionId)
-      } catch (error) {
-        ledgerLog.error({ accessSessionId: entry.accessSessionId, err: error }, '读不出 tmux 会话,detached 票这一拍不动')
-        scheduleAdoptedRenewal(sessionId, entry, expiresAt, liveSessions)
-        return
-      }
-      if (!running) {
-        ledgerLog.info({ accessSessionId: entry.accessSessionId }, 'detached 会话已结束,撤销结清它的票')
-        adoptedLeases.delete(sessionId)
-        await revokePlatformModelAccess(lease.authProvider, entry.accessSessionId)
-        return
-      }
-      let next = expiresAt
-      try {
-        next = (await renewPlatformModelAccess(lease.authProvider, entry.accessSessionId)).expiresAt
-        lease.expiresAt = next
-      } catch (error) {
-        ledgerLog.error({ accessSessionId: entry.accessSessionId, err: error }, 'detached 票续期失败,按剩余寿命折半重试')
-      }
-      scheduleAdoptedRenewal(sessionId, entry, next, liveSessions)
-    })().catch((error: unknown) => {
-      ledgerLog.error({ accessSessionId: entry.accessSessionId, err: error }, 'detached 票结清失败;账本行保留,下次启动结清')
-    })
-  }, Math.floor(remaining / 2))
-  lease.timer.unref?.()
 }
 
 /** Settle every request currently visible for a live session without revoking its credential. */
@@ -797,12 +793,14 @@ export async function renewPlatformModelAccess(
   authProvider: RuntimeAuthProvider,
   accessSessionId: string,
 ): Promise<{ expiresAt: string; membershipLocked: readonly string[] }> {
-  const payload = await invokeModelAccess(
-    authProvider,
-    { action: 'renew', session_id: accessSessionId },
-    'platform model renewal',
-  )
+  const ledger = await readAccessLedgerEntry(accessLedgerPath(accessSessionId))
+  const auth = await requireRuntimeAuth(authProvider, 'platform model renewal')
+  assertTeamTaskSession(auth, ledger?.teamTask)
+  const hint = teamAccountTokenHint(auth.accessToken)
+  if (hint === 'unknown' || (hint === 'team' && !ledger?.teamTask)) throw new TeamFundingError('team_identity_required')
+  const payload = await invokeModelAccessAs(auth, { action: 'renew', session_id: accessSessionId })
   const locked = membershipLockedAliases(payload.membership_locked)
+  if (ledger?.teamTask) assertSameTeamFunding(parseTeamTaskFunding(payload.funding), ledger.teamTask.funding)
   return { expiresAt: required(payload.expires_at, 'expires_at'), membershipLocked: locked }
 }
 

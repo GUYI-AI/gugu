@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
-import { act, useLayoutEffect, useState } from 'react'
+import { requestGroupAgentCreation } from '@/lib/uiEvents'
+import { act, useLayoutEffect, useState, useSyncExternalStore } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChatMessageComposer } from '../../../../apps/desktop/src/components/chat/ChatMessageComposer'
+import { useChatDraftState } from '../../../../apps/desktop/src/components/chat/useChatDraft'
+import type { ChatMessageComposerProps } from '../../../../apps/desktop/src/components/chat/chatComposerModels'
 import { createReactHarness, renderWithAppProviders } from '../../../support/testHarness'
 import { readComposer, writeComposer } from '../../../support/composerEditor'
 import { plainTextDoc, serializeDoc } from '../../../../packages/session-ui/src/react/components/prompt-editor/serialize'
@@ -9,17 +12,21 @@ import { useChatStore, useTextDraftStore, ChatStoreProvider } from '../../../../
 import { chat, chatStore, clickElement, device } from '../../../support/testHarness'
 import { setComposerVerb, takeComposerCarry } from '../../../../apps/desktop/src/lib/composerVerbBridge'
 import { ChatLineScope } from '../../../../apps/desktop/src/store/chatLineScope'
-import { ShareIntakeContent } from '../../../../apps/desktop/src/mobile/share-intake/ShareIntakeSheet'
-import { landPendingStarters } from '../../../../apps/desktop/src/lib/starterContinuation'
-import { AssistantChatSlot } from '../../../../apps/desktop/src/components/assistant/AssistantChatSlot'
-import { installAssistantShellBridge, readAssistantShellBridge } from '../../../../apps/desktop/src/lib/assistantShellBridge'
-import { MobileAssistantApp } from '../../../../apps/desktop/src/mobile/assistant/MobileAssistantApp'
-import { i18n } from '../../../../apps/desktop/src/i18n'
-import { InChatSlot } from '../../../../apps/desktop/src/lib/shellSlots'
+import { ShareIntakeSheet } from '../../../../apps/desktop/src/mobile/share-intake/ShareIntakeSheet'
 import { DevicesContext, useDevicesStore } from '../../../../apps/desktop/src/store/devicesContext'
-import { startPhoneNewTask } from '../../../../apps/desktop/src/mobile/chat/PhoneNewTask'
-import * as taskDispatch from '../../../../apps/desktop/src/mobile/agent-watch/createTaskInGroup'
-import * as sessionRpc from '../../../../apps/desktop/src/mobile/agent-watch/sessionpage-rpc'
+import { PhoneGroupAgentCreation } from '../../../../apps/desktop/src/mobile/chat/PhoneNewSession'
+import * as sessionRpc from '../../../../apps/desktop/src/components/session-watch/sessionpage-rpc'
+
+// The group has one of my folders mounted on 'machine': a group task starts only in one of the group's folders.
+vi.mock('@/lib/groups/groupMounts', async original => ({ ...await original<object>(),
+  useAgentCreationMounts: (chatId: string | null) => chatId === 'chat'
+    ? { state: 'value', value: [{ chatId, deviceId: 'machine', path: '/fixture', createdAt: '2026-12-04T00:00:00.000Z' }], stale: false, error: null }
+    : { state: 'unknown' },
+}))
+vi.mock('@renderer/features/settings/subscriptions/ensure-agent-home', () => ({
+  ensureAgentHomeImported: async () => undefined,
+}))
+
 
 let harness: ReturnType<typeof createReactHarness>
 const input = () => harness.container.querySelector<HTMLElement>('[data-testid="chat-composer"]')!
@@ -38,6 +45,28 @@ async function send() {
 }
 
 describe('chat editor draft writes', () => {
+  it('keeps the exact draft live without committing toolbar updates for more ordinary characters', async () => {
+    const commits: string[] = []
+    let draft!: ReturnType<typeof useChatDraftState>
+    function Toolbar() {
+      draft = useChatDraftState('chat')
+      const shape = useSyncExternalStore(draft.live.subscribe, draft.live.shape)
+      useLayoutEffect(() => { commits.push(shape) })
+      return null
+    }
+    await renderWithAppProviders(harness, <Toolbar />)
+    await act(async () => { draft.setText(' ') })
+    await act(async () => { draft.setText(' h') })
+    const atFirstWord = commits.length
+    await act(async () => { draft.setText(' he') })
+    await act(async () => { draft.setText(value => value + 'llo') })
+    expect(draft.live.read()).toBe(' hello')
+    expect(commits).toHaveLength(atFirstWord)
+    await act(async () => { draft.setText('') })
+    expect(commits).toContain('whitespace')
+    expect(commits.at(-1)).toBe('empty')
+  })
+
   it('keeps editor input that advances after React renders but before passive effects run', async () => {
     let advance!: () => void
     function LaterInput({ pending }: { pending: boolean }) {
@@ -58,7 +87,7 @@ describe('chat editor draft writes', () => {
 
   it('inserts multiline program content after live unsaved input without replacing its mention nodes', async () => {
     await renderComposer()
-    await act(async () => { store.writeDraft('chat', 'draft @[document](gugu-file://0c000000-0000-4000-8000-0000000000a1?v=7)') })
+    await act(async () => { store.writeDraft('chat', 'draft @[document](gugu-file://0c000000-0000-4000-8000-0000000000a1)') })
     const before = readComposer(input())
     const mention = editor().state.doc.firstChild!.lastChild!
     await act(async () => { store.writeDraft('chat', { at: 'end', text: 'App line 1\nApp line 2' }) })
@@ -85,6 +114,54 @@ describe('chat editor draft writes', () => {
     expect(readComposer(input())).toBe('original\nnewer')
   })
 
+  it('passes readiness to the text delivery and clears the composer before readiness runs', async () => {
+    const beforeSend = vi.fn(async () => {})
+    const onSend = vi.fn(async () => {})
+    await renderWithAppProviders(harness, <ChatMessageComposer chatId="chat" beforeSend={beforeSend} onSend={onSend} />)
+    await act(async () => { writeComposer(input(), 'ready later') })
+    await send()
+
+    expect(onSend).toHaveBeenCalledExactlyOnceWith('ready later', expect.objectContaining({ beforeDeliver: beforeSend }))
+    expect(beforeSend).not.toHaveBeenCalled()
+    expect(readComposer(input())).toBe('')
+  })
+
+  it('reuses the submission id when retrying the restored text unchanged', async () => {
+    const onSend = vi.fn<ChatMessageComposerProps['onSend']>().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined)
+    await renderWithAppProviders(harness, <ChatMessageComposer chatId="chat" onSend={onSend} />)
+    await act(async () => { writeComposer(input(), 'send again') })
+    await send()
+    expect(readComposer(input())).toBe('send again')
+    await send()
+
+    expect(onSend).toHaveBeenCalledTimes(2)
+    const firstId = onSend.mock.calls[0][1]?.clientMessageId
+    expect(firstId).toEqual(expect.any(String))
+    expect(onSend.mock.calls[1][1]?.clientMessageId).toBe(firstId)
+    expect(readComposer(input())).toBe('')
+  })
+
+  it('restores a failed message only to its original chat when the composer switches', async () => {
+    let reject!: (reason: Error) => void
+    let choose!: (chatId: string) => void
+    const onSend = vi.fn(() => new Promise<void>((_resolve, fail) => { reject = fail }))
+    function Host() {
+      const drafts = useTextDraftStore()
+      const [base] = useState(chatStore)
+      const [chatId, setChatId] = useState('chat')
+      choose = setChatId
+      return <ChatStoreProvider value={{ ...base, ...drafts }}><ChatMessageComposer chatId={chatId} onSend={onSend} /></ChatStoreProvider>
+    }
+    await renderWithAppProviders(harness, <Host />)
+    await act(async () => { writeComposer(input(), 'first chat only') })
+    await send()
+    await act(async () => { choose('other') })
+    await act(async () => { writeComposer(input(), 'different draft'); reject(new Error('send refused')) })
+    expect(readComposer(input())).toBe('different draft')
+    await act(async () => { choose('chat') })
+    expect(readComposer(input())).toBe('first chat only')
+  })
+
   it('returns the new-task draft directly to the editor when the task is cancelled', async () => {
     await renderComposer()
     await act(async () => { setComposerVerb('chat', 'task') })
@@ -92,38 +169,35 @@ describe('chat editor draft writes', () => {
     expect(readComposer(input())).toBe('returned task text')
   })
 
-  it('carries the current document into a new task and clears it through the shared writer', async () => {
-    await renderWithAppProviders(harness, <InChatSlot.Provider value={{ projectName: null }}><ChatMessageComposer chatId="chat" isGroupChat onSend={async () => {}} /></InChatSlot.Provider>)
-    await act(async () => { writeComposer(input(), 'React snapshot') })
-    await act(async () => { editor().commands.setContent(plainTextDoc('current document'), { emitUpdate: false }) })
-    await clickElement(harness.container.querySelector<HTMLElement>('[data-testid="composer-verb-task"]')!)
-    expect(takeComposerCarry('chat')).toBe('current document')
-    expect(readComposer(input())).toBe('')
-  })
-
-  it('clears the same live editor after a phone task is accepted', async () => {
+  it('keeps the live group message draft when the separate creation sheet sends a task', async () => {
     const width = Object.getOwnPropertyDescriptor(window, 'innerWidth')!
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 412 })
-    const created = vi.spyOn(taskDispatch, 'createTaskInGroup').mockResolvedValue({ sessionId: 'session' })
+    const created = vi.spyOn(sessionRpc, 'createSession').mockResolvedValue({ conversationId: 'session', projectId: 'project', title: 'Task', taskMessageId: 'card' })
     vi.spyOn(sessionRpc, 'fetchCreateOptions').mockResolvedValue({ projects: [], lastUsed: null, harnesses: [
       { id: 'codex', name: 'Codex', status: 'available', watchable: true, sessionViews: ['general'], permissionModes: ['full-access'] },
     ] })
     vi.spyOn(sessionRpc, 'fetchCreateModels').mockResolvedValue({ harness: 'codex', transport: 'acp', models: [], efforts: [], selected: null, selectedEffort: null, harnessState: 'unknown', harnessReason: null, guguReason: null })
+    // The group's folder is already the root of a project on that computer.
+    vi.spyOn(sessionRpc, 'machineRpc').mockReturnValue({ projects: {
+      inspectProjectPath: async () => ({ isDirectory: true, existingProject: { id: 'project' }, existingFolderPath: '/fixture' }),
+      listProjectFolders: async () => ({ success: true, data: [{ kind: 'root', path: '/fixture' }] }),
+    } } as unknown as ReturnType<typeof sessionRpc.machineRpc>)
     function Host() {
       const base = useDevicesStore()
-      return <DevicesContext.Provider value={{ ...base, devices: [device('machine', [], { projects: [{
-        localProjectId: 'project', name: 'Project', rootPath: '/project', createdAt: '2026-10-26T00:00:00Z', chatId: 'chat',
-        folders: [{ workspaceId: 'workspace', kind: 'root', path: '/project', attachedAt: null }],
-      }] })] }}><ChatMessageComposer chatId="chat" isGroupChat onSend={async () => {}} /></DevicesContext.Provider>
+      return <DevicesContext.Provider value={{ ...base, devices: [device('machine', [])] }}><ChatMessageComposer chatId="chat" isGroupChat onSend={async () => {}} /><PhoneGroupAgentCreation chatId="chat" name="Project group" /></DevicesContext.Provider>
     }
     try {
+      await import('@/mobile/agent-watch/CreateSessionPage')
       await renderWithAppProviders(harness, <Host />)
-      await act(async () => { writeComposer(input(), 'phone task draft'); startPhoneNewTask('chat') })
-      await clickElement(harness.container.querySelector<HTMLElement>('[data-testid="project-folder-paper"]')!)
-      await send()
-      expect(created).toHaveBeenCalledWith(expect.objectContaining({ chatId: 'chat', prompt: 'phone task draft' }))
-      expect(readComposer(input())).toBe('')
-      expect(harness.container.querySelector('[data-testid="phone-task-tag"]')).toBeNull()
+      const chatInput = input()
+      await act(async () => { writeComposer(chatInput, 'group message draft'); requestGroupAgentCreation('chat') })
+      const sheet = document.querySelector<HTMLElement>('[data-testid="agent-watch-create-page"]')!
+      await act(async () => { writeComposer(sheet.querySelector<HTMLElement>('[contenteditable="true"]')!, 'phone task draft') })
+      await clickElement(sheet.querySelector<HTMLButtonElement>('button[aria-label="发送消息"]')!)
+      expect(created).toHaveBeenCalledWith('machine', expect.objectContaining({ chatId: 'chat', taskChatId: 'chat', projectId: 'project', cwd: '/fixture', prompt: 'phone task draft' }))
+      expect(document.querySelector('[data-testid="agent-watch-create-page"]')).toBeNull()
+      expect(input()).toBe(chatInput)
+      expect(readComposer(chatInput)).toBe('group message draft')
     } finally { Object.defineProperty(window, 'innerWidth', width) }
   })
 
@@ -162,43 +236,12 @@ describe('chat editor draft writes', () => {
     const shared = new File(['shared'], 'shared.txt')
     const onDone = vi.fn()
     await renderWithAppProviders(harness, <><Actions /><ChatMessageComposer chatId="chat" onSend={async () => {}} />
-      <ShareIntakeContent share={{ text: 'shared text', files: [shared], failures: [] }} onDone={onDone} /></>,
+      <ShareIntakeSheet share={{ text: 'shared text', files: [shared], failures: [] }} open onDone={onDone} onClosed={() => {}} /></>,
     { chat: { chats: [chat({ id: 'chat', name: 'Share target', kind: 'group' })], drafts: { chat: 'old snapshot' } } })
     await act(async () => { writeComposer(input(), 'live phone input') })
-    const target = [...harness.container.querySelectorAll<HTMLElement>('[role="button"], button')].find((button) => button.textContent?.includes('Share target'))!
+    const target = [...document.querySelectorAll<HTMLElement>('[data-pick-row]')].find((row) => row.textContent?.includes('Share target'))!
     await clickElement(target)
     expect(readComposer(input())).toBe('live phone input\nshared text')
     expect(onDone).toHaveBeenCalledOnce()
-  })
-
-  it('lands a pending starter directly into a mounted editor and consumes its durable pointer', async () => {
-    await renderComposer()
-    const key = 'gugu:agent-provision:starter:owner'
-    window.localStorage.setItem(key, JSON.stringify([{ version: 1, ownerUserId: 'owner', operationId: 'operation', groupChatId: 'chat', starter: '  opening task  ' }]))
-    await act(async () => { await landPendingStarters(store.writeDraft, async () => 'owner') })
-    expect(readComposer(input())).toBe('  opening task  ')
-    expect(window.localStorage.getItem(key)).toBeNull()
-  })
-
-  it('appends a desktop assistant request through the same writer used outside its chat scope', async () => {
-    installAssistantShellBridge()
-    readAssistantShellBridge()!.takeChatDraft()
-    await renderWithAppProviders(harness, <><ChatMessageComposer chatId="chat" onSend={async () => {}} />
-      <AssistantChatSlot dm={{ chatId: 'chat', failed: null, retry: () => {} }} assistantId="assistant" assistantName="Assistant" visible={false} /></>)
-    await act(async () => { writeComposer(input(), 'human draft'); readAssistantShellBridge()!.fillChatDraft('assistant request') })
-    expect(readComposer(input())).toBe('human draft\nassistant request')
-  })
-
-  it('appends the phone assistant health-report request without replacing live human text', async () => {
-    await renderWithAppProviders(harness, <><ChatMessageComposer chatId="chat" onSend={async () => {}} />
-      <MobileAssistantApp chatId="chat" assistant={{ id: 'assistant', display_name: 'Assistant', avatar: null, created_at: null }}
-        ownerName="Owner" homeDeviceId={null} cloudDeviceId={null} home={null} visible={false} chatRequest={0} /></>)
-    await act(async () => { writeComposer(input(), 'phone draft') })
-    const upload = harness.container.querySelector<HTMLInputElement>('[data-testid="mobile-assistant-health-report-input"]')!
-    await act(async () => {
-      Object.defineProperty(upload, 'files', { value: [new File(['report'], 'report.pdf', { type: 'application/pdf' })] })
-      upload.dispatchEvent(new Event('change', { bubbles: true }))
-    })
-    expect(readComposer(input())).toBe(`phone draft\n${i18n.t('health.healthReportMessage', { ns: 'assistant' })}`)
   })
 })

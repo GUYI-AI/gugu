@@ -8,7 +8,7 @@ type ErrorFormatter = (translate: Translate, msg?: string) => string;
 // key,会把本域 catalog 灌进 apps/desktop/src/i18n/locales/**,让 pnpm i18n:check 变红。
 // @@@stable code → shell — 只有已知的 step/code 组合映射成本地化外壳;分支名、超时毫秒数、
 // remote 名和未识别的 code/message 一律作为原始 detail 插值或直出。
-const RUN_ERROR_DISPLAY: Record<RunError['step'], Record<string, ErrorFormatter>> = {
+const RUN_ERROR_DISPLAY: Record<RunError['step'], Partial<Record<string, ErrorFormatter>>> = {
   queue: {
     deadline_exceeded: (translate) => translate('automations.errorQueueDeadline'),
     no_project: (translate) => translate('automations.errorQueueNoProject'),
@@ -74,7 +74,7 @@ export function formatRunTriggerKindLabel(
   }
 }
 
-const FORM_ERROR_MESSAGE_KEYS: Record<string, Parameters<Translate>[0]> = {
+const FORM_ERROR_MESSAGE_KEYS: Partial<Record<string, Parameters<Translate>[0]>> = {
   name_required: 'automations.formNameRequired',
   name_too_long: 'automations.formNameTooLong',
   actions_required: 'automations.formActionsRequired',

@@ -3,7 +3,8 @@ import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/pro
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { zstdCompressSync } from 'node:zlib';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { awaitPending } from '../../../../../tests/support/awaitFact';
 
 import type { RecordEntry, SessionRecordSource, TimelineAfterResult } from '../contract';
@@ -16,11 +17,17 @@ import {
   type ToolItemView
 } from '../test-support';
 import { toolDisplayName, type ToolCallItem } from '../../acp/models/turns/tool-calls';
+import type { TranscriptTurn } from '../../acp/models/turns/turn';
 import { createCodexJsonlSource } from './codex-jsonl';
+import { readRecordImage } from './record-images';
+import { sentChatMessagesOf } from '../sent-message';
 import { SessionRecordNotFoundError } from './shared';
+import { TailReader } from './tail-reader';
 
 const FIXTURE = fileURLToPath(new URL('../__fixtures__/codex-rollout.jsonl', import.meta.url));
 const THREAD_ID = '019ed98a-a0ce-7f63-a9aa-04e0760a80c2';
+/** One turn of a Codex 0.174.0 rollout whose `exec` code made a picture (juma3, Beta 0.3.19, 2026-12-06); ids kept, base64 cut. */
+const EXTENSION_IMAGE_FIXTURE = fileURLToPath(new URL('../__fixtures__/codex-0174-image-extension.jsonl', import.meta.url));
 
 const disposers: Array<() => void | Promise<void>> = [];
 
@@ -56,7 +63,144 @@ function start(source: SessionRecordSource): Promise<ContentEntry[]> {
   return startAll(source).then(contentEntries);
 }
 
+/** A gateway's 400 body as Codex records it on a failed turn's `task_complete` (gpu2, Codex + DeepSeek V4.1 Flash, 2026-12-01). */
+const GATEWAY_REFUSAL = '{"error":{"message":"Chat Completions search uses web_search_options or enable_search, not a hosted tool declaration","type":"invalid_request_error","param":"","code":"bad_response_status_code"}}';
+
 describe('codex rollout 记录源', () => {
+  it('rejects an oversized rollout before structured-cloning its resume state', async () => {
+    const staged = await stage();
+    const source = createCodexJsonlSource(
+      { harness: 'codex', providerSessionId: THREAD_ID, roots: [staged.root] },
+      { pollIntervalMs: 100_000 },
+    );
+    await startAll(source);
+    const metadata = vi.spyOn(TailReader.prototype, 'consumedBytes', 'get').mockReturnValue(600 * 1024 * 1024);
+    const clone = vi.spyOn(globalThis, 'structuredClone');
+    try {
+      expect(await source.resumePoint!({ remainingBytes: 8 * 1024 * 1024 })).toBeNull();
+      expect(clone).not.toHaveBeenCalled();
+    } finally { source.stop(); clone.mockRestore(); metadata.mockRestore(); }
+  });
+
+  it('charges consumed offsets rather than a larger file size not yet read', async () => {
+    const staged = await stage();
+    const source = createCodexJsonlSource(
+      { harness: 'codex', providerSessionId: THREAD_ID, roots: [staged.root] },
+      { pollIntervalMs: 100_000 },
+    );
+    await startAll(source);
+    const point = TailReader.prototype.resumePoint;
+    const metadata = vi.spyOn(TailReader.prototype, 'resumePoint').mockImplementation(async function (this: TailReader) {
+      const tail = await point.call(this);
+      return tail ? { ...tail, size: 600 * 1024 * 1024 } : null;
+    });
+    try {
+      const budget = { remainingBytes: 7 * 1024 * 1024 };
+      expect(await source.resumePoint!(budget)).not.toBeNull();
+      expect(budget.remainingBytes).toBe(7 * 1024 * 1024 - Buffer.byteLength(await readFile(staged.file)));
+    } finally { source.stop(); metadata.mockRestore(); }
+  });
+
+  it('reads archived zstd through the same decoder only in snapshot mode', async () => {
+    const { root, file } = await stage();
+    const expected = await startAll(createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] }));
+    await writeFile(`${file}.zst`, zstdCompressSync(await readFile(file)));
+    await rm(file);
+    const locator = { harness: 'codex' as const, providerSessionId: THREAD_ID, roots: [root] };
+    await expect(startAll(createCodexJsonlSource(locator))).rejects.toBeInstanceOf(SessionRecordNotFoundError);
+    const source = createCodexJsonlSource(locator, { readMode: 'snapshot' });
+    const entries = await startAll(source);
+    expect(recordProjection(entries)).toEqual(recordProjection(expected));
+    await source.catchUp?.();
+    expect(recordProjection(entries)).toEqual(recordProjection(expected));
+    expect(await source.resumePoint?.()).toBeNull();
+    expect(entries.every(entry => !entry.imageOrigins)).toBe(true);
+  });
+
+  it('keeps compressed tool images inline instead of assigning unreadable compressed-file offsets', async () => {
+    const line = (payload: unknown) => JSON.stringify({ type: 'response_item', payload });
+    const { root, file } = await stage([
+      line({ type: 'function_call', name: 'catalog_call', namespace: 'mcp__gugu', arguments: '{}', call_id: 'picture' }),
+      line({ type: 'function_call_output', call_id: 'picture', output: [{ type: 'input_image', image_url: 'data:image/png;base64,aGVsbG8=' }] }),
+    ]);
+    await writeFile(`${file}.zst`, zstdCompressSync(await readFile(file)));
+    await rm(file);
+    const timeline = await createSessionTimeline(createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID,
+      roots: [root] }, { readMode: 'snapshot' }), { sessionId: 'compressed' });
+    disposers.push(() => timeline.dispose());
+    const tool = collectItems(timeline.getSnapshot().turns).find((item): item is ToolCallItem => item.kind.endsWith('-tool-call'));
+    expect(tool?.images).toEqual([{ mimeType: 'image/png', data: 'aGVsbG8=' }]);
+    expect(tool).not.toHaveProperty('imageRefs');
+  });
+
+  it('prefers an available JSONL in another root over a compressed archive', async () => {
+    const archived = await stage([]), live = await stage();
+    await writeFile(`${archived.file}.zst`, zstdCompressSync(await readFile(archived.file)));
+    await rm(archived.file);
+    const entries = await startAll(createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID,
+      roots: [archived.root, live.root] }, { readMode: 'snapshot' }));
+    expect(entries.length).toBeGreaterThan(0);
+  });
+
+  it.each(['damaged', 'truncated'])('fails a %s zstd snapshot rather than returning empty history', async damage => {
+    const { root, file } = await stage();
+    const compressed = zstdCompressSync(await readFile(file));
+    await writeFile(`${file}.zst`, damage === 'damaged' ? Buffer.from('not zstd') : compressed.subarray(0, compressed.length - 4));
+    await rm(file);
+    await expect(startAll(createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] },
+      { readMode: 'snapshot' }))).rejects.toThrow();
+  });
+
+  it('rejects a zero-byte zstd archive as damaged history', async () => {
+    const { root, file } = await stage();
+    await writeFile(`${file}.zst`, Buffer.alloc(0)); await rm(file);
+    await expect(startAll(createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] },
+      { readMode: 'snapshot' }))).rejects.toThrow('Empty zstd snapshot');
+  });
+
+  it.each(['half-line', 'unterminated-object'])('reads only newline-terminated JSONL records before a %s', async kind => {
+    const { root, file } = await stage();
+    const expected = recordProjection(await startAll(createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] })));
+    const fragment = kind === 'half-line' ? '{"type":' : JSON.stringify({ type: 'event_msg',
+      payload: { type: 'user_message', message: 'not a newline-terminated record' } });
+    await appendFile(file, fragment);
+    const warn = vi.fn();
+    const source = createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] }, { readMode: 'snapshot', warn });
+    expect(recordProjection(await startAll(source))).toEqual(expected);
+    expect(warn).toHaveBeenCalledExactlyOnceWith('Ignored unterminated JSONL snapshot fragment', { bytes: Buffer.byteLength(fragment) });
+    await source.catchUp?.();
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['empty', 'no-newline', 'half-line', 'wrong-size'])('rejects a %s compressed snapshot instead of claiming complete history', async kind => {
+    const { root, file } = await stage();
+    const complete = await readFile(file);
+    const content = kind === 'empty' ? Buffer.alloc(0) : kind === 'no-newline' ? complete.subarray(0, complete.length - 1)
+      : kind === 'half-line' ? Buffer.concat([complete, Buffer.from('{"type":')]) : complete;
+    const compressed = zstdCompressSync(content);
+    if (kind === 'wrong-size') {
+      const descriptor = compressed[4];
+      const offset = 5 + (descriptor & 32 ? 0 : 1) + [0, 1, 2, 4][descriptor & 3];
+      compressed[offset] ^= 1;
+    }
+    await writeFile(`${file}.zst`, compressed); await rm(file);
+    await expect(startAll(createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] },
+      { readMode: 'snapshot' }))).rejects.toThrow();
+  });
+
+  it('reads concatenated complete frames, including a skipped metadata frame, through the same UTF-8 decoder', async () => {
+    const { root, file } = await stage();
+    const content = await readFile(file);
+    const expected = await startAll(createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] }));
+    const metadata = Buffer.alloc(11);
+    metadata.writeUInt32LE(0x184d2a50, 0); metadata.writeUInt32LE(3, 4); metadata.fill(1, 8);
+    const split = Math.floor(content.length / 2);
+    await writeFile(`${file}.zst`, Buffer.concat([zstdCompressSync(content.subarray(0, split)), metadata, zstdCompressSync(content.subarray(split))]));
+    await rm(file);
+    const entries = await startAll(createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] }, { readMode: 'snapshot' }));
+    expect(recordProjection(entries)).toEqual(recordProjection(expected));
+  });
+
   it('resets an old client after restoring a stale archive, even after the publisher passes its old seq', async () => {
     const { root, file } = await stage();
     const open = async (epoch: string, archive?: TimelineArchive | null) => {
@@ -119,6 +263,8 @@ describe('codex rollout 记录源', () => {
       line('event_msg', { type: 'item_completed', item: { type: 'SubAgentActivity', id: 'spawn', kind: 'started', agent_thread_id: childId, agent_path: '/root/audit' } }),
       line('response_item', { type: 'function_call_output', call_id: 'spawn', output: '{"task_name":"/root/audit"}' }),
       line('event_msg', { type: 'item_completed', item: { type: 'SubAgentActivity', id: 'done', kind: 'completed', agent_thread_id: childId, agent_path: '/root/audit' } }),
+      line('response_item', { type: 'agent_message', author: '/root/audit', recipient: '/root',
+        content: [{ type: 'input_text', text: 'Message Type: FINAL_ANSWER\nTask name: /root\nSender: /root/audit\nPayload:\nCHILD_RESULT' }] }),
       line('response_item', { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'PARENT_RESULT' }] }),
       line('event_msg', { type: 'task_complete' }),
     ]);
@@ -130,6 +276,9 @@ describe('codex rollout 记录源', () => {
       line('response_item', { type: 'function_call_output', call_id: 'child-step', output: 'CHILD_TOOL_RESULT' }),
       line('response_item', { type: 'function_call', namespace: 'collaboration', name: 'spawn_agent', call_id: 'nested-spawn', arguments: JSON.stringify({ message: 'Nested audit' }) }),
       line('event_msg', { type: 'item_completed', item: { type: 'SubAgentActivity', id: 'nested-spawn', kind: 'started', agent_thread_id: nestedId, agent_path: '/root/audit/nested' } }),
+      line('event_msg', { type: 'item_completed', item: { type: 'SubAgentActivity', id: 'nested-done', kind: 'completed', agent_thread_id: nestedId, agent_path: '/root/audit/nested' } }),
+      line('response_item', { type: 'agent_message', author: '/root/audit/nested', recipient: '/root/audit',
+        content: [{ type: 'input_text', text: 'Message Type: FINAL_ANSWER\nTask name: /root/audit\nSender: /root/audit/nested\nPayload:\nNESTED_RESULT' }] }),
       line('response_item', { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'CHILD_RESULT' }] }),
       line('event_msg', { type: 'task_complete' }),
     ].join('\n') + '\n');
@@ -146,14 +295,19 @@ describe('codex rollout 记录源', () => {
     expect(all.filter((item) => item.kind === 'message' && item.role === 'assistant').map((item) => item.kind === 'message' ? item.text : ''))
       .toEqual(['PARENT_RESULT']);
     const launch = all.find((item) => item.kind === 'spawn-subagent-tool-call');
-    expect(launch).toMatchObject({ agentStatus: 'completed', outputText: 'CHILD_RESULT', reasoningText: 'CHILD_THOUGHT',
-      children: [expect.objectContaining({ toolCallId: 'child-step' }),
-        expect.objectContaining({ kind: 'spawn-subagent-tool-call', agentStatus: 'completed', outputText: 'NESTED_RESULT' })] });
-    expect(all.filter((item) => item.kind === 'subagent-done-tool-call')).toHaveLength(2);
-    expect(all.filter((item) => item.kind === 'subagent-done-tool-call')).toEqual(expect.arrayContaining([
-      expect.objectContaining({ outputText: 'NESTED_RESULT' }),
-      expect.objectContaining({ outputText: 'CHILD_RESULT' }),
-    ]));
+    expect(launch).toMatchObject({ agentStatus: 'completed', outputText: 'CHILD_RESULT', reasoningText: 'CHILD_THOUGHT' });
+    // The child's own calls, its nested launch among them, are not copied into the turn that launched it (#2500).
+    expect(launch && 'children' in launch ? launch.children ?? [] : []).toEqual([]);
+    // Every child here has finished, so the timeline reports no running subagent.
+    expect(snapshot.subagents).toEqual([]);
+    // The parent's own record says the child finished, in the parent's turn. The nested child's finish is a line in
+    // the child's record: it completes the nested card (above) and adds no row. Neither makes a turn of its own.
+    expect(snapshot.turns).toHaveLength(1);
+    // `completed` and the FINAL_ANSWER after it are two events for one child: one row, with the reply.
+    expect(all.filter((item) => item.kind === 'subagent-done-tool-call')).toEqual([
+      expect.objectContaining({ launchToolCallId: childId, outcome: 'completed', outputText: 'CHILD_RESULT' }),
+    ]);
+    expect(JSON.stringify(launch)).not.toContain('subagent-done-tool-call');
     const pendingArchive = timeline.archive!();
     timeline.dispose();
     const archive = await pendingArchive;
@@ -176,24 +330,61 @@ describe('codex rollout 记录源', () => {
     expect(afterFollowup.filter((item) => item.kind === 'spawn-subagent-tool-call')).toEqual([
       expect.objectContaining({ agentStatus: 'completed', outputText: 'FOLLOW_UP_RESULT' }),
     ]);
-    expect(afterFollowup.filter((item) => item.kind === 'subagent-done-tool-call')).toHaveLength(2);
-    expect(afterFollowup.filter((item) => item.kind === 'subagent-done-tool-call')).toEqual(expect.arrayContaining([
-      expect.objectContaining({ outputText: 'NESTED_RESULT' }),
-      expect.objectContaining({ outputText: 'FOLLOW_UP_RESULT' }),
-    ]));
+    // The child's record alone does not add a row to the parent's timeline.
+    expect(reopened.getSnapshot().turns).toHaveLength(1);
+    expect(afterFollowup.filter((item) => item.kind === 'subagent-done-tool-call')).toEqual([
+      expect.objectContaining({ launchToolCallId: childId, outputText: 'CHILD_RESULT' }),
+    ]);
     expect(afterFollowup.filter((item) => item.kind === 'message' && item.role === 'assistant')).toEqual([
       expect.objectContaining({ text: 'PARENT_RESULT' }),
     ]);
   });
 
-  it('找不到 rollout 时响亮地失败', async () => {
+  it('a child ended in the parent\'s record: completed with its reply, interrupted as stopped; a reused path is the latest child', async () => {
+    const line = (type: string, payload: object) => JSON.stringify({ type, timestamp: '2026-06-18T07:03:21Z', payload });
+    const spawn = (id: string, thread: string, path: string) => [
+      line('response_item', { type: 'function_call', namespace: 'collaboration', name: 'spawn_agent', call_id: id, arguments: JSON.stringify({ message: `task ${thread}` }) }),
+      line('event_msg', { type: 'item_completed', item: { type: 'SubAgentActivity', id, kind: 'started', agent_thread_id: thread, agent_path: path } }),
+      line('response_item', { type: 'function_call_output', call_id: id, output: '{}' }),
+    ];
+    const ended = (thread: string, path: string, kind: string) =>
+      line('event_msg', { type: 'item_completed', item: { type: 'SubAgentActivity', id: `end-${thread}`, kind, agent_thread_id: thread, agent_path: path } });
+    const answer = (path: string, text: string) => line('response_item', { type: 'agent_message', author: path, recipient: '/root',
+      content: [{ type: 'input_text', text: `Message Type: FINAL_ANSWER\nTask name: /root\nSender: ${path}\nPayload:\n${text}` }] });
+    const { root, file } = await stage([
+      line('event_msg', { type: 'task_started' }),
+      line('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Run three' }] }),
+      ...spawn('s1', 'first', '/root/worker'), ended('first', '/root/worker', 'completed'), answer('/root/worker', 'FIRST_RESULT'),
+      ...spawn('s2', 'second', '/root/worker'), ended('second', '/root/worker', 'completed'), answer('/root/worker', 'SECOND_RESULT'),
+      ...spawn('s3', 'third', '/root/other'), ended('third', '/root/other', 'interrupted'),
+      line('response_item', { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'DONE' }] }),
+      line('event_msg', { type: 'task_complete' }),
+    ]);
+    for (const [thread, end] of [['first', {}], ['second', {}], ['third', null]] as const) await writeFile(file.replace(THREAD_ID, thread), [
+      line('event_msg', { type: 'task_started' }),
+      line('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: `task ${thread}` }] }),
+      end ? line('event_msg', { type: 'task_complete' }) : line('event_msg', { type: 'turn_aborted' }),
+    ].join('\n') + '\n');
+    const timeline = await createSessionTimeline(createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] }), { sessionId: 'ended' });
+    disposers.push(() => timeline.dispose());
+    const turns = timeline.getSnapshot().turns;
+    expect(turns).toHaveLength(1);
+    expect(turns[0].items.filter((item) => item.kind === 'subagent-done-tool-call')).toEqual([
+      expect.objectContaining({ launchToolCallId: 'first', outcome: 'completed', outputText: 'FIRST_RESULT' }),
+      expect.objectContaining({ launchToolCallId: 'second', outcome: 'completed', outputText: 'SECOND_RESULT' }),
+      expect.objectContaining({ launchToolCallId: 'third', outcome: 'stopped' }),
+    ]);
+  });
+
+  it('a rollout that is nowhere is not written yet for a live read, and a failure for a snapshot', async () => {
     const root = await mkdtemp(join(tmpdir(), 'codex-empty-'));
     disposers.push(() => rm(root, { recursive: true, force: true }));
-    await expect(
-      start(
-        createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] })
-      )
-    ).rejects.toBeInstanceOf(SessionRecordNotFoundError);
+    const locator = { harness: 'codex' as const, providerSessionId: THREAD_ID, roots: [root] };
+    const live = createCodexJsonlSource(locator);
+    disposers.push(() => live.stop());
+    await expect(startAll(live)).resolves.toEqual([]);
+    expect(live.awaiting?.()).toBe(true);
+    await expect(start(createCodexJsonlSource(locator, { readMode: 'snapshot' }))).rejects.toBeInstanceOf(SessionRecordNotFoundError);
   });
 
   it('在 年/月/日 目录下钻找到 rollout 并解码', async () => {
@@ -327,6 +518,49 @@ describe('codex rollout 记录源', () => {
     expect(userTexts).toEqual(['真实用户问题']);
   });
 
+  it("carries Codex's own ids for the turn's messages, the ones the app-server gives them live", async () => {
+    // Codex 0.172.0: the prompt, then its UserMessage item (the id the bridge's receipt and live message carry);
+    // each output's item, then the output under the same id (the id `item/*/delta` streams it under).
+    const at = (s: number) => `2026-11-30T03:44:${String(s).padStart(2, '0')}.000Z`;
+    const { root } = await stage([
+      JSON.stringify({ timestamp: at(0), type: 'event_msg', payload: { type: 'task_started', turn_id: 'turn-1' } }),
+      JSON.stringify({ timestamp: at(1), type: 'response_item', payload: { type: 'message', role: 'user', id: 'msg_prompt',
+        content: [{ type: 'input_text', text: 'Say pong.' }] } }),
+      JSON.stringify({ timestamp: at(1), type: 'event_msg', payload: { type: 'item_completed', turn_id: 'turn-1',
+        item: { type: 'UserMessage', id: '01a22a8d-fada-70c2-93b0-ced9b91d58cd', client_id: 'bridge-client', content: [{ type: 'text', text: 'Say pong.' }] } } }),
+      JSON.stringify({ timestamp: at(2), type: 'event_msg', payload: { type: 'item_completed', turn_id: 'turn-1', item: { type: 'Reasoning', id: 'rs_1' } } }),
+      JSON.stringify({ timestamp: at(2), type: 'response_item', payload: { type: 'reasoning', id: 'rs_1', summary: [{ type: 'summary_text', text: 'Easy.' }] } }),
+      JSON.stringify({ timestamp: at(3), type: 'event_msg', payload: { type: 'item_completed', turn_id: 'turn-1', item: { type: 'AgentMessage', id: 'msg_reply' } } }),
+      JSON.stringify({ timestamp: at(3), type: 'response_item', payload: { type: 'message', role: 'assistant', id: 'msg_reply',
+        content: [{ type: 'output_text', text: 'pong' }] } }),
+      JSON.stringify({ timestamp: at(4), type: 'event_msg', payload: { type: 'task_complete', turn_id: 'turn-1' } }),
+    ]);
+    const timeline = await createSessionTimeline(createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] }),
+      { sessionId: 'codex-own-ids' });
+    disposers.push(() => timeline.dispose());
+    const [turn] = timeline.getSnapshot().turns;
+    expect(turn!.items.map(item => [item.kind, item.id.replace(`${turn!.id}:`, ''), 'text' in item ? item.text : undefined,
+      item.kind === 'message' ? item._meta?.guguNativeMessageId : undefined])).toEqual([
+      ['message', expect.stringMatching(/^message:codex:/), 'Say pong.', '01a22a8d-fada-70c2-93b0-ced9b91d58cd'],
+      ['thinking', 'thinking:rs_1', 'Easy.', undefined],
+      ['message', 'message:msg_reply', 'pong', undefined],
+    ]);
+    // Only the id is added: the prompt is as recorded, so its receipt is too.
+    expect(turn!.items[0]).toMatchObject({ content: [{ type: 'text', text: 'Say pong.' }] });
+  });
+
+  it('a rollout that writes no UserMessage item keeps the prompt as it is', async () => {
+    const { root } = await stage([
+      JSON.stringify({ type: 'event_msg', payload: { type: 'task_started', turn_id: 'turn-1' } }),
+      JSON.stringify({ type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Say pong.' }] } }),
+      JSON.stringify({ type: 'event_msg', payload: { type: 'task_complete', turn_id: 'turn-1' } }),
+    ]);
+    const entries = await start(createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] }));
+    expect(entries.map(entry => entry.event).filter(event => event.kind === 'message'))
+      .toEqual([expect.objectContaining({ kind: 'message', role: 'user', text: 'Say pong.' })]);
+    expect(entries[0]!.event).not.toHaveProperty('_meta');
+  });
+
   it('canonical gugu delivery input is retained as a user message', async () => {
     const delivery = '<gugu_delivery route="chat"><![CDATA[来自聊天页的消息]]></gugu_delivery>';
     const { root } = await stage([
@@ -357,6 +591,145 @@ describe('codex rollout 记录源', () => {
       disposers.push(() => timeline.dispose());
       return { ...staged, timeline };
     }
+
+    it('replays a native generation once and preserves failed status after the model-facing result', async () => {
+      const line = (type: string, payload: unknown) => JSON.stringify({ timestamp: '2026-12-04T02:40:00Z', type, payload });
+      const event = (type: string, call_id: string, more = {}) => line('event_msg', { type, call_id, ...more });
+      const call = (call_id: string) => line('response_item', { type: 'function_call', namespace: 'image_gen', name: 'imagegen', arguments: '{}', call_id });
+      const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=';
+      const { timeline } = await build([
+        call('successful'), event('image_generation_begin', 'successful'),
+        event('image_generation_end', 'successful', { status: 'completed', result: pixel }),
+        line('response_item', { type: 'function_call_output', call_id: 'successful', output: 'Saved the image' }),
+        call('failed'), event('image_generation_begin', 'failed'),
+        event('image_generation_end', 'failed', { status: 'failed', result: '' }),
+        line('response_item', { type: 'function_call_output', call_id: 'failed', output: 'The image service returned an error' }),
+      ]);
+      const tools = collectItems(timeline.getSnapshot().turns).filter((item): item is ToolCallItem => item.kind.endsWith('-tool-call'));
+      expect(tools).toMatchObject([
+        { toolCallId: 'successful', title: 'image_gen.imagegen', status: 'done', images: [{ mimeType: 'image/png', data: pixel }] },
+        { toolCallId: 'failed', title: 'image_gen.imagegen', status: 'error', outputText: 'The image service returned an error' },
+      ]);
+    });
+
+    it('Codex 0.174 records an exec-made picture as an Extension item: drawn while the turn runs and after reopening from the archive', async () => {
+      const lines = (await readFile(EXTENSION_IMAGE_FIXTURE, 'utf8')).split('\n').filter((line) => line.trim());
+      const generation = JSON.parse(lines.find((line) => line.includes('"Extension"'))!).payload.item as { id: string; result: string };
+      const picture = { mimeType: 'image/jpeg', data: generation.result };
+      const running = lines.findIndex((line) => line.includes('"custom_tool_call_output"')) + 1;
+      const { root, file } = await stage(lines.slice(0, running));
+      const open = async (archive?: TimelineArchive) => {
+        const source = createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] }, { pollIntervalMs: 50 });
+        const timeline = await createSessionTimeline(source, { sessionId: 'conv-codex', archive, readRecordImage });
+        disposers.push(() => timeline.dispose());
+        return timeline;
+      };
+      const generated = (timeline: Awaited<ReturnType<typeof open>>) => collectItems(timeline.getSnapshot().turns)
+        .filter((item): item is ToolCallItem => item.kind.endsWith('-tool-call'))
+        .filter((item) => item.title === 'image_gen.imagegen');
+
+      const live = await open();
+      expect(live.getSnapshot().turns.at(-1)?.outcome).toBeUndefined();
+      expect(generated(live)).toMatchObject([{ toolCallId: generation.id, status: 'done', images: [picture] }]);
+      await expect(live.readToolImage!(generated(live)[0]!.id, 0)).resolves.toEqual(picture);
+
+      await appendFile(file, lines.slice(running).join('\n') + '\n');
+      await vi.waitFor(() => expect(live.getSnapshot().turns.at(-1)?.outcome).toMatchObject({ kind: 'done' }), { timeout: 5000 });
+      const archive = JSON.parse(JSON.stringify(await live.archive!())) as TimelineArchive;
+      live.dispose();
+
+      const reopened = await open(archive);
+      expect(generated(reopened)).toMatchObject([{ toolCallId: generation.id, status: 'done' }]);
+      await expect(reopened.readToolImage!(generated(reopened)[0]!.id, 0)).resolves.toEqual(picture);
+    });
+
+    describe('a picture in the runtime turn in progress is read from the record copy of its tool call', () => {
+      // As the runtime publishes its turn: the item under its own id, its pictures cut down to refs (trimItemsForTransport).
+      const runtimeTurn = (recorded: ToolCallItem): TranscriptTurn => {
+        const { images, ...rest } = recorded;
+        return {
+          id: 'runtime:turn:1', seq: 0, initiator: 'user',
+          items: [
+            { kind: 'message', id: 'runtime:message:1', seq: 0, role: 'user', text: 'draw it' },
+            { ...rest, id: 'runtime:tool:1', seq: 1, imageRefs: (images ?? []).map(({ mimeType, data }) => ({ mimeType, chars: data.length })) },
+          ],
+        } as TranscriptTurn;
+      };
+      const shownItem = (timeline: Awaited<ReturnType<typeof build>>['timeline']) =>
+        timeline.getSnapshot().turns.find((turn) => turn.id === 'runtime:turn:1')?.items.find((item) => item.id === 'runtime:tool:1') as ToolCallItem | undefined;
+      const recordedItem = async (lines: string[], match: (item: ToolCallItem) => boolean) => {
+        const { timeline } = await build(lines);
+        const item = collectItems(timeline.getSnapshot().turns).find((one): one is ToolCallItem => 'toolCallId' in one && match(one as ToolCallItem))!;
+        timeline.dispose();
+        return item;
+      };
+      const extension = async () => {
+        const lines = (await readFile(EXTENSION_IMAGE_FIXTURE, 'utf8')).split('\n').filter((line) => line.trim());
+        const generation = JSON.parse(lines.find((line) => line.includes('"Extension"'))!).payload.item as { result: string };
+        const running = lines.findIndex((line) => line.includes('"custom_tool_call_output"')) + 1;
+        return { lines, running, written: lines.findIndex((line) => line.includes('"Extension"')), picture: { mimeType: 'image/jpeg', data: generation.result } };
+      };
+
+      it('the record already holds it: the item is shown with its ref and reads the picture', async () => {
+        const { lines, running, picture } = await extension();
+        const runtime = runtimeTurn(await recordedItem(lines, (item) => item.title === 'image_gen.imagegen'));
+        const { timeline } = await build(lines.slice(0, running));
+        timeline.syncActiveTurn(runtime);
+        expect(shownItem(timeline)?.imageRefs).toEqual([{ mimeType: 'image/jpeg', chars: picture.data.length }]);
+        await expect(timeline.readToolImage!('runtime:tool:1', 0)).resolves.toEqual(picture);
+      });
+
+      it('the record writes it later: the item is shown without a ref, then published again with it, and reads the picture', async () => {
+        const { lines, written, running, picture } = await extension();
+        const runtime = runtimeTurn(await recordedItem(lines, (item) => item.title === 'image_gen.imagegen'));
+        const { timeline, file } = await build(lines.slice(0, written));
+        timeline.syncActiveTurn(runtime);
+        expect(shownItem(timeline)).toMatchObject({ status: 'done' });
+        expect(shownItem(timeline)?.imageRefs).toBeUndefined();
+        await expect(timeline.readToolImage!('runtime:tool:1', 0)).resolves.toBeNull();
+        const cursor = timeline.getSnapshot().cursor;
+
+        await appendFile(file, lines.slice(written, running).join('\n') + '\n');
+        await vi.waitFor(() => {
+          const after = timeline.getAfter(cursor);
+          const update = after.ok ? after.batch.turns.find((turn) => turn.id === 'runtime:turn:1') : undefined;
+          expect(update?.items.find((item) => item.id === 'runtime:tool:1')).toMatchObject({ imageRefs: [{ mimeType: 'image/jpeg', chars: picture.data.length }] });
+        }, { timeout: 5000 });
+        await expect(timeline.readToolImage!('runtime:tool:1', 0)).resolves.toEqual(picture);
+      });
+
+      it('a picture recorded by the older image_generation_begin/_end events takes the same path', async () => {
+        const line = (type: string, payload: unknown) => JSON.stringify({ timestamp: '2026-12-04T02:40:00Z', type, payload });
+        const event = (type: string, more = {}) => line('event_msg', { type, call_id: 'call_draw', ...more });
+        const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=';
+        const started = [
+          line('response_item', { type: 'function_call', namespace: 'image_gen', name: 'imagegen', arguments: '{}', call_id: 'call_draw' }),
+          event('image_generation_begin'),
+        ];
+        const ended = event('image_generation_end', { status: 'completed', result: pixel });
+        const runtime = runtimeTurn(await recordedItem([...started, ended], (item) => item.title === 'image_gen.imagegen'));
+        const { timeline, file } = await build(started);
+        timeline.syncActiveTurn(runtime);
+        expect(shownItem(timeline)?.imageRefs).toBeUndefined();
+        await appendFile(file, ended + '\n');
+        await vi.waitFor(() => expect(shownItem(timeline)?.imageRefs).toEqual([{ mimeType: 'image/png', chars: pixel.length }]), { timeout: 5000 });
+        await expect(timeline.readToolImage!('runtime:tool:1', 0)).resolves.toEqual({ mimeType: 'image/png', data: pixel });
+      });
+
+      it('a browser screenshot takes the same path', async () => {
+        const line = (payload: unknown) => JSON.stringify({ timestamp: '2026-12-06T09:19:00.000Z', type: 'response_item', payload });
+        const call = line({ type: 'function_call', name: 'browser_take_screenshot', namespace: 'mcp__browser_use', arguments: '{}', call_id: 'call_shot' });
+        const output = line({ type: 'function_call_output', call_id: 'call_shot', output: [{ type: 'input_image', image_url: 'data:image/png;base64,iVBORBBBB', detail: 'auto' }] });
+        const runtime = runtimeTurn(await recordedItem([call, output], (item) => item.kind === 'mcp-tool-call' && item.tool === 'browser_take_screenshot'));
+        expect(runtime.items[1]).toMatchObject({ kind: 'mcp-tool-call', server: 'browser_use' });
+        const { timeline, file } = await build([call]);
+        timeline.syncActiveTurn(runtime);
+        expect(shownItem(timeline)?.imageRefs).toBeUndefined();
+        await appendFile(file, output + '\n');
+        await vi.waitFor(() => expect(shownItem(timeline)?.imageRefs).toEqual([{ mimeType: 'image/png', chars: 9 }]), { timeout: 5000 });
+        await expect(timeline.readToolImage!('runtime:tool:1', 0)).resolves.toEqual({ mimeType: 'image/png', data: 'iVBORBBBB' });
+      });
+    });
 
     it('MCP 工具记成 namespace + 名字:按 mcp__<server>__<tool> 认成 MCP 调用(#6900,手机看 Codex 会话)', async () => {
       const call = (name: string, namespace: string, args: unknown) => JSON.stringify({
@@ -399,9 +772,37 @@ describe('codex rollout 记录源', () => {
         { mimeType: 'image/jpeg', data: '/9j/AAAA' },
         { mimeType: 'image/png', data: 'iVBORBBBB' },
       ]);
-      expect(pictures.outputText).toBe('Wall time: 3.7 seconds\nOutput:\nPicture: 952 wide, light');
+      expect(pictures.outputText).toBe('Picture: 952 wide, light');
       expect(words.outputText).toBe('only words');
       expect(words).not.toHaveProperty('images');
+    });
+
+    // #4854 (a real record, 12-07): file_put's answer is read back as the tool gave it, so its link is known; Codex's
+    // "Wall time" item before it is its framing, not the answer.
+    it('a file_put read back: its answer is the tool JSON, without Codex\'s Wall time item', async () => {
+      const line = (payload: unknown) => JSON.stringify({ timestamp: '2026-12-07T14:34:12.000Z', type: 'response_item', payload });
+      const answer = '{"status":"put","file":"gugu-file://1325e9d6-c8f0-4f23-bc36-daba40129266","path":"d.md","type":"document"}';
+      const { timeline } = await build([
+        line({ type: 'function_call', name: 'file_put', namespace: 'mcp__gugu', arguments: JSON.stringify({ chat_id: 'gugu:1', file_path: '/home/me/d.md' }), call_id: 'call_put' }),
+        line({ type: 'function_call_output', call_id: 'call_put', output: [
+          { type: 'input_text', text: 'Wall time: 1.6564 seconds\nOutput:' },
+          { type: 'input_text', text: answer },
+        ] }),
+      ]);
+      const [put] = collectItems(timeline.getSnapshot().turns).filter((item): item is ToolCallItem => item.kind.endsWith('-tool-call'));
+      expect(put).toMatchObject({ kind: 'mcp-tool-call', server: 'gugu', tool: 'file_put', outputText: answer });
+    });
+
+    // Code mode (11-23, a real record): the model's call is `exec` and its script output; the MCP call the script made,
+    // with its server, tool, arguments and result, is only in the `McpToolCall` item. A widget_send there is drawn on the
+    // task page from that receipt, so it must come out of the record as the same MCP call the live stream shows.
+    it('a code-mode MCP call is read from its McpToolCall item: a widget_send there is a sent widget message', async () => {
+      const lines = (await readFile(new URL('../__fixtures__/codex-code-mode-widget-send.jsonl', import.meta.url), 'utf8')).split('\n').filter(Boolean);
+      const { timeline } = await build(lines);
+      const tools = collectItems(timeline.getSnapshot().turns).filter((item): item is ToolCallItem => item.kind.endsWith('-tool-call'));
+      expect(tools.map((tool) => tool.kind)).toEqual(['unknown-tool-call', 'mcp-tool-call']);
+      expect(tools[1]).toMatchObject({ server: 'gugu', tool: 'catalog_call', status: 'done' });
+      expect(sentChatMessagesOf(tools[1]!)[0]).toMatchObject({ id: '00000000-0000-4000-8000-0000000000b1', chat_id: '00000000-0000-4000-8000-0000000000d1', content_type: 'widget' });
     });
 
     // 复核 10f3ea946c:同一批图别存两份(rawOutput 一份、images 一份 —— 真记录里存档 6.7 → 13.4 MB)。
@@ -529,6 +930,92 @@ describe('codex rollout 记录源', () => {
       expect(turns.map(users)).toEqual([['第一句', '插进来的第二句', '压缩后插进来的第三句'], ['下一轮']]);
       expect(turns.map((turn) => turn.outcome?.kind)).toEqual(['done', 'error']);
     });
+
+    // The rollout of a `/compact` (gpu2 11-30, Codex via app-server): Codex completes an item for every reply and
+    // reasoning it shows, just before writing that output; the compaction's own model output (the handoff summary) has
+    // none, and its end is the `ContextCompaction` item. Read as replies, the summary was a reply above `/compact` and
+    // the turn held no compaction, so the running turn never found its recorded twin and stayed "compacting".
+    describe('a /compact turn', () => {
+      const line = (type: string, payload: Record<string, unknown>) => JSON.stringify({ timestamp: '2026-11-30T02:04:18.000Z', type, payload });
+      const answered = [
+        line('event_msg', { type: 'task_started', turn_id: 'turn-a' }),
+        line('response_item', { type: 'message', role: 'user', id: 'msg_u', content: [{ type: 'input_text', text: 'reply ok' }] }),
+        line('event_msg', { type: 'item_completed', item: { type: 'UserMessage', id: 'u1' } }),
+        line('event_msg', { type: 'item_completed', item: { type: 'Reasoning', id: 'rs_a' } }),
+        line('response_item', { type: 'reasoning', id: 'rs_a', summary: [{ type: 'summary_text', text: 'thinking about ok' }] }),
+        line('event_msg', { type: 'item_completed', item: { type: 'AgentMessage', id: 'msg_a' } }),
+        line('response_item', { type: 'message', role: 'assistant', id: 'msg_a', phase: 'final_answer', content: [{ type: 'output_text', text: 'ok' }] }),
+        line('event_msg', { type: 'task_complete', turn_id: 'turn-a', last_agent_message: 'ok' }),
+      ];
+      const compactTurn = (end: 'compacted' | 'none') => [
+        line('event_msg', { type: 'task_started', turn_id: 'turn-c' }),
+        line('response_item', { type: 'reasoning', id: 'rs_c', summary: [{ type: 'summary_text', text: 'Summarizing the task' }] }),
+        line('response_item', { type: 'message', role: 'assistant', id: 'msg_c', phase: 'final_answer', content: [{ type: 'output_text', text: '## Handoff summary' }] }),
+        ...(end === 'compacted' ? [
+          line('compacted', { message: 'Another language model … ## Handoff summary', replacement_history: [] }),
+          line('event_msg', { type: 'item_completed', item: { type: 'ContextCompaction', id: 'cmp_1' } }),
+        ] : []),
+        line('event_msg', { type: 'task_complete', turn_id: 'turn-c', last_agent_message: null }),
+      ];
+      const kinds = (turn: { items: readonly { kind: string }[] }) => turn.items.map((item) => item.kind);
+
+      it('is a completed compaction holding the summary, with no reply and no thinking of its own', async () => {
+        const { timeline } = await build([...answered, ...compactTurn('compacted')]);
+        const [first, compact] = timeline.getSnapshot().turns;
+        expect(kinds(first!)).toEqual(['message', 'thinking', 'message']);
+        expect(kinds(compact!)).toEqual(['compaction']);
+        expect(compact!.items[0]).toMatchObject({ kind: 'compaction', compactionId: 'cmp_1', status: 'completed', summary: '## Handoff summary' });
+        expect(compact!.outcome?.kind).toBe('done');
+      });
+
+      it('control: an output Codex completed no item for, in a turn with no compaction, is still read at its end', async () => {
+        const { timeline } = await build([...answered, ...compactTurn('none')]);
+        const texts = timeline.getSnapshot().turns[1]!.items.flatMap((item) => item.kind === 'message' ? [item.text] : []);
+        expect(texts).toEqual(['## Handoff summary']);
+      });
+    });
+
+    describe('thread_rolled_back', () => {
+      const line = (type: string, payload: Record<string, unknown>) => JSON.stringify({ timestamp: '2026-07-17T01:00:00.000Z', type, payload });
+      const rollback = line('event_msg', { type: 'thread_rolled_back', num_turns: 1 });
+      const turn = (id: string, text: string | null, end: 'task_complete' | 'turn_aborted') => [
+        line('event_msg', { type: 'task_started', turn_id: id }),
+        ...(text === null ? [] : [line('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text }] })]),
+        line('event_msg', { type: end, turn_id: id }),
+      ];
+      const userTexts = (timeline: Awaited<ReturnType<typeof build>>['timeline']) =>
+        timeline.getSnapshot().turns.map((one) => one.items.flatMap((item) => item.kind === 'message' && item.role === 'user' ? [item.text] : []));
+
+      // Codex's own history (app-server ThreadHistoryBuilder) drops the last N turns still in it; each task_started is one,
+      // an empty one too. The rolled-back lines stay in the file.
+      it('drops the last turns still in the thread, an empty turn being one, and never a turn already dropped', async () => {
+        const { timeline } = await build([
+          ...turn('t1', '一', 'task_complete'),
+          ...turn('t2', '二', 'turn_aborted'), rollback,
+          ...turn('t3', '三', 'task_complete'),
+          ...turn('t4', null, 'turn_aborted'), rollback,
+          ...turn('t5', '五', 'turn_aborted'), rollback,
+          ...turn('t6', '六', 'turn_aborted'), rollback,
+          ...turn('t7', '七', 'task_complete'),
+        ]);
+        expect(userTexts(timeline)).toEqual([['一'], ['三'], ['七']]);
+      });
+
+      it('a rollback written while tailing takes the turn back out', async () => {
+        const { file, timeline } = await build([...turn('t1', '一', 'task_complete')]);
+        const after = async (lines: string[], expected: string[][]) => {
+          const shown = new Promise<void>((resolve) => {
+            const check = () => { if (JSON.stringify(userTexts(timeline)) === JSON.stringify(expected)) resolve(); };
+            disposers.push(timeline.subscribe(timeline.getSnapshot().cursor, check));
+          });
+          await appendFile(file, lines.join('\n') + '\n');
+          await awaitPending('the timeline shows the appended turns', shown);
+        };
+        await after(turn('t2', '二', 'turn_aborted'), [['一'], ['二']]);
+        await after([rollback], [['一']]);
+        await after(turn('t3', '三', 'task_complete'), [['一'], ['三']]);
+      });
+    });
   });
 
   it('task_complete 出边界，task_started 不出', async () => {
@@ -553,7 +1040,7 @@ describe('codex rollout 记录源', () => {
     const failed = lines.map((line) => {
       const record = JSON.parse(line) as { type?: string; payload?: { type?: string } & Record<string, unknown> };
       if (record.type !== 'event_msg' || record.payload?.type !== 'task_complete') return line;
-      return JSON.stringify({ ...record, payload: { ...record.payload, error: { message: 'stream disconnected before completion' } } });
+      return JSON.stringify({ ...record, payload: { ...record.payload, error: { message: GATEWAY_REFUSAL, codex_error_info: 'other' } } });
     });
     // 对照:改的确实是那条收尾行 —— 没有 task_complete 的话这条用例什么都没测。
     expect(failed.join('\n')).not.toBe(lines.join('\n'));
@@ -561,7 +1048,12 @@ describe('codex rollout 记录源', () => {
     const bounds = boundaryEntries(
       await startAll(createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] }))
     );
-    expect(bounds.map((bound) => bound.boundary)).toEqual([{ kind: 'turn_failed' }]);
+    expect(bounds.map((bound) => bound.boundary)).toEqual([{ kind: 'turn_failed', detail: GATEWAY_REFUSAL }]);
+    // A turn rebuilt from the rollout says what the gateway said, as the live turn did (not just "could not be completed").
+    const timeline = await createSessionTimeline(createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] }), { sessionId: 'codex-failed' });
+    disposers.push(() => timeline.dispose());
+    expect(timeline.getSnapshot().turns.at(-1)?.outcome).toEqual({ kind: 'error', reason: 'prompt_failed', detail: GATEWAY_REFUSAL,
+      said: 'Chat Completions search uses web_search_options or enable_search, not a hosted tool declaration' });
   });
 
 

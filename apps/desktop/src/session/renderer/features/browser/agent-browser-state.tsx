@@ -5,11 +5,11 @@ import { log } from '@renderer/utils/logger';
 import { browserAgentStateChannel, type BrowserAgentState } from '@shared/events/browserEvents';
 
 /**
- * Main owns tab activity. The native cursor layer uses it to decide whether to draw;
- * run control belongs to the Agent conversation, not the browser.
+ * Main reports whether an Agent holds each page and is operating it (core/browser/agent-browser-state.ts); the page's
+ * tab draws the Agent bar from it. Run control belongs to the Agent conversation, not the browser.
  */
 const states = observable.map<string, BrowserAgentState>();
-/** 每个页签收到过几次状态事件:补问(见 syncAgentBrowserState)的回复回来时,期间到过事件就以事件为准。 */
+/** Events seen per page: when a query (syncAgentBrowserState) answers after an event arrived, the event wins. */
 const eventCount = new Map<string, number>();
 const queryCount = new Map<string, number>();
 
@@ -30,14 +30,14 @@ export async function syncAgentBrowserState(browserId: string): Promise<void> {
   queryCount.set(browserId, query);
   try {
     const { state } = await rpc.browser.agentState(browserId);
-    if (queryCount.get(browserId) !== query || (eventCount.get(browserId) ?? 0) !== before) return; // 问的途中事件到了:事件更新,别拿旧回复盖掉
+    if (queryCount.get(browserId) !== query || (eventCount.get(browserId) ?? 0) !== before) return;
     runInAction(() => record(browserId, state));
   } catch (error) {
     log.warn('[agent-browser-state] could not read the agent state', { browserId, error });
   }
 }
 
-/** 页签在屏上时补问当前状态,并在宿主窗口重新拿到焦点时再问一次(人切去别的应用再回来)。 */
+/** Ask while the tab is on screen, and again when its window regains focus (the person came back from another app). */
 export function useAgentBrowserStateSync(browserId: string, active: boolean, hostWindow: Window): void {
   useEffect(() => {
     if (!active) return;

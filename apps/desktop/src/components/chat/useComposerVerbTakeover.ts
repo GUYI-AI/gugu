@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { takeComposerCarry, useComposerVerb } from '../../lib/composerVerbBridge'
+import { readComposerVerbChat, takeComposerCarry, useComposerVerb } from '../../lib/composerVerbBridge'
 import { useChatStore } from '../../store/chatContext'
 
 /**
@@ -8,10 +8,14 @@ import { useChatStore } from '../../store/chatContext'
  */
 export function useComposerVerbTakeover(chatId: string | null | undefined): boolean {
   const { writeDraft } = useChatStore('writeDraft')
-  const verbTakesOver = useComposerVerb(chatId) !== null
+  const verb = useComposerVerb(chatId)
+  const chosen = verb !== null
   useEffect(() => {
-    const back = verbTakesOver || !chatId ? '' : takeComposerCarry(chatId)
+    const back = chosen || !chatId ? '' : takeComposerCarry(chatId)
     if (back) writeDraft(chatId, back)
-  }, [verbTakesOver, chatId, writeDraft])
-  return verbTakesOver
+  }, [chosen, chatId, writeDraft])
+  // A group's Create Agent page lies over the whole chat (group-agent-creation.tsx), which stays laid out under it: its box
+  // stays too, so the chat does not change shape when the page goes and the card just sent does not move.
+  const overTheChat = verb === 'task' && !!chatId && readComposerVerbChat(chatId)?.joinable === true
+  return chosen && !overTheChat
 }

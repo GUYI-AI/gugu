@@ -1,10 +1,12 @@
-import { execFile } from 'node:child_process';
+import { findWindowsRegisteredPaths } from '@gugu/core/local/windowsRegistry';
+import { execFile } from '@gugu/core/local/childProcess';
 import { promisify } from 'node:util';
 import type { ExecContextOptions, IExecutionContext } from './execution-context';
 import type { ExecResult } from './types';
 import { spawnOwnedChild } from './owned-child';
 import { execInProcessGroup } from './process-group';
-import { planDirectSpawn } from './windows-launcher';
+import { findWindowsCommandPaths, planDirectSpawn } from './windows-launcher';
+import { anySignal } from '@gugu/core/shared/anySignal';
 
 const execFileAsync = promisify(execFile);
 
@@ -20,6 +22,16 @@ export class NodeExecutionContext implements IExecutionContext {
   }
 
   private readonly env: NodeJS.ProcessEnv | undefined;
+
+  async findWindowsCommandPaths(command: string, env?: Record<string, string>): Promise<string[] | null> {
+    if (process.platform !== 'win32') return null;
+    return findWindowsCommandPaths(command, { env: env ?? this.env, cwd: this.root || undefined });
+  }
+
+  async findWindowsRegisteredPaths(registryKey: string, relativePath: string, env?: Record<string, string>): Promise<string[]> {
+    if (process.platform !== 'win32') return [];
+    return findWindowsRegisteredPaths(registryKey, relativePath, env ?? this.env);
+  }
 
   exec(command: string, args: string[] = [], opts: ExecContextOptions = {}): Promise<ExecResult> {
     // 调用方给的那份是**完整**的,照单全用(#5702)。
@@ -38,7 +50,7 @@ export class NodeExecutionContext implements IExecutionContext {
     }
     return execFileAsync(launch.command, launch.args, {
       cwd: this.root || undefined,
-      env,
+      env: launch.env ?? env,
       timeout: opts.timeout,
       maxBuffer: opts.maxBuffer,
       signal: this.signal(opts.signal),
@@ -70,7 +82,7 @@ export class NodeExecutionContext implements IExecutionContext {
       const onAbort = () => {
         if (settled) return;
         settled = true;
-        const reason = signal.reason ?? new DOMException('Aborted', 'AbortError');
+        const reason: unknown = signal.reason ?? new DOMException('Aborted', 'AbortError');
         owned.stop().then(() => reject(reason), reject);
       };
       signal.addEventListener('abort', onAbort, { once: true });
@@ -105,8 +117,6 @@ export class NodeExecutionContext implements IExecutionContext {
   }
 
   private signal(callerSignal?: AbortSignal): AbortSignal {
-    return callerSignal
-      ? AbortSignal.any([this.lifetime.signal, callerSignal])
-      : this.lifetime.signal;
+    return anySignal([this.lifetime.signal, callerSignal]);
   }
 }

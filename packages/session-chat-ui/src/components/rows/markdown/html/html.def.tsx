@@ -7,7 +7,8 @@
  * paint adds on top never moves a box:
  *  - mention icons fill a fixed-size slot the measurement already reserved;
  *  - streaming fades the text appended since the last paint (opacity only);
- *  - code nested inside a list or quote is coloured in place (monospace, no wrap).
+ *  - code is coloured in place (monospace, no wrap);
+ *  - a figure is drawn in the box the measurement sized (figures.ts).
  */
 
 import { useCaches } from '@session-chat/components/contexts/CachesContext';
@@ -15,34 +16,34 @@ import { useCommands } from '@session-chat/components/contexts/CommandsContext';
 import { useStreamAnimation } from '@session-chat/components/contexts/StreamContext';
 import { useTheme } from '@session-chat/components/contexts/ThemeContext';
 import { BlockFrame } from '@session-chat/components/engine/block-frame';
-import { MentionAtIcon, MentionFileIcon, MentionIssueIcon, MentionSymbolIcon } from '@session-chat/components/primitives/icons';
-import { glyphIcon } from '@session-chat/components/primitives/icons.css';
+import { FileMark, MentionAtIcon, MentionIssueIcon, MentionSymbolIcon } from '@session-chat/components/primitives/icons';
 import { defineBlock } from '@session-chat/components/rows/markdown/block-def';
-import type { ChatCaches } from '@session-chat/core/caches';
-import { paintHighlight } from '@session-chat/core/highlight/highlighter';
+import { highlightCodeBlocks } from '@session-chat/core/highlight/highlighter';
+import { drawFigures } from '@session-chat/core/markdown/figures';
 import type { Measured, MeasureCtx } from '@session-chat/core/define';
 import type { HtmlLeafLayout } from '@session-chat/core/layout/layout-types';
 import type { HtmlBlock } from '@session-chat/core/markdown/document';
-import { onCleanup, onMount } from 'solid-js';
+import { hookLinkIconFallback } from '@gugu/session-shared/markdown/dialect';
+import { useChatTranslator } from '@session-chat/localization';
+import { useViewShown } from '@session-chat/view-visibility';
+import { createEffect, createMemo, createRoot, on, onCleanup, untrack } from 'solid-js';
 import { render } from 'solid-js/web';
-import { applyBodyType, htmlBlockClass, measureHtml } from './layout';
+import { applyBodyType, applyTailRoom, htmlBlockClass, measureHtml } from './layout';
 
-const KIND_ICONS = { file: MentionFileIcon, issue: MentionIssueIcon, symbol: MentionSymbolIcon } as const;
+const KIND_ICONS = { issue: MentionIssueIcon, symbol: MentionSymbolIcon } as const;
 type MentionKind = 'file' | 'issue' | 'symbol' | 'custom';
 
 function hydrateMentionIcons(root: HTMLElement): () => void {
   const disposers: (() => void)[] = [];
   for (const slot of root.querySelectorAll<HTMLElement>('.gg-md-mention-icon')) {
-    const { icon, iconUrl, iconClass } = slot.dataset;
+    const { icon, iconUrl, iconName } = slot.dataset;
     if (icon === 'url' && iconUrl) {
       const img = document.createElement('img');
       img.src = iconUrl;
       img.alt = '';
       slot.appendChild(img);
-    } else if (icon === 'class' && iconClass) {
-      const glyph = document.createElement('i');
-      glyph.className = `${iconClass} ${glyphIcon}`;
-      slot.appendChild(glyph);
+    } else if (icon === 'file') {
+      disposers.push(render(() => <FileMark name={iconName ?? ''} size={12} ink />, slot));
     } else {
       const Icon = KIND_ICONS[icon as keyof typeof KIND_ICONS] ?? MentionAtIcon;
       disposers.push(render(() => <Icon />, slot));
@@ -51,11 +52,34 @@ function hydrateMentionIcons(root: HTMLElement): () => void {
   return () => disposers.forEach((dispose) => dispose());
 }
 
-/** Wraps the text past `from` characters in a fading span; returns the block's character count. */
-function fadeFreshText(root: HTMLElement, from: number): number {
+// ArcMD's answer stream (itself LobeHub Streamdown's char animation): each new letter is born a pace after the one
+// before it, the pace spreading a paint's letters over the time since the last paint, so the text keeps gliding in.
+// Faded a word at a time, each word born at its first letter's time: a span per letter breaks kerning at its edges and
+// moves glyphs by fractions of a pixel, while text is never shaped across a space.
+const FADE_MS = 180;
+const LETTER_PACE_MS = 18;
+const words = typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter(undefined, { granularity: 'word' }) : null;
+
+/** The text cut into words, each with the spaces and punctuation after it (only the first piece may lack a word). */
+function splitWords(text: string): string[] {
+  const pieces = words ? Array.from(words.segment(text), ({ segment, isWordLike }) => ({ segment, isWordLike: !!isWordLike })) : text.split(/(\s+)/).map((segment) => ({ segment, isWordLike: !!segment.trim() }));
+  const out: string[] = [];
+  for (const { segment, isWordLike } of pieces) {
+    if (!segment) continue;
+    if (out.length && !isWordLike) out[out.length - 1] += segment;
+    else out.push(segment);
+  }
+  return out;
+}
+
+/**
+ * Wraps each word past `from` characters in a fading span, each a pace per letter later than the one before (`gapMs`: the time
+ * since this block last painted); returns the block's character count. Opacity and delay only: no box moves.
+ */
+function fadeFreshText(root: HTMLElement, from: number, gapMs: number): number {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode: (node) =>
-      node.parentElement?.closest('.katex, .gg-md-mention') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+      node.parentElement?.closest('.katex, .gg-md-mention, .gg-md-code, .gg-md-figure') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
   });
   const texts: { node: Text; start: number }[] = [];
   let offset = 0;
@@ -63,26 +87,29 @@ function fadeFreshText(root: HTMLElement, from: number): number {
     texts.push({ node, start: offset });
     offset += node.data.length;
   }
-  for (const { node, start } of texts) {
-    if (start + node.data.length <= from) continue;
+  const freshTexts = texts.filter(({ node, start }) => start + node.data.length > from);
+  const freshCount = freshTexts.reduce((sum, { node, start }) => sum + node.data.length - Math.max(0, from - start), 0);
+  const gap = Math.min(160, Math.max(16, gapMs));
+  const pace = Math.min(LETTER_PACE_MS, Math.max(2, gap / Math.max(1, freshCount)));
+  let born = 0;
+  for (const { node, start } of freshTexts) {
     const fresh = from > start ? node.splitText(from - start) : node;
-    if (!fresh.data.trim()) continue;
-    const span = document.createElement('span');
-    span.className = 'gg-md-fresh';
-    fresh.replaceWith(span);
-    span.appendChild(fresh);
+    if (!fresh.data.trim()) {
+      born += fresh.data.length;
+      continue;
+    }
+    const spans = document.createDocumentFragment();
+    for (const word of splitWords(fresh.data)) {
+      const span = document.createElement('span');
+      span.className = 'gg-md-fresh';
+      span.style.setProperty('--gg-md-fresh-delay', `${Math.round(Math.min(born * pace, FADE_MS + gap))}ms`);
+      span.textContent = word;
+      spans.append(span);
+      born += word.length;
+    }
+    fresh.replaceWith(spans);
   }
   return offset;
-}
-
-function highlightNestedCode(root: HTMLElement, caches: ChatCaches): void {
-  for (const code of root.querySelectorAll<HTMLElement>('pre > code[class*="language-"]')) {
-    const lang = /language-(\S+)/.exec(code.className)?.[1];
-    if (!lang) continue;
-    void caches.highlightWhenReady(code.textContent ?? '', lang).then((result) => {
-      if (result && code.isConnected) paintHighlight(code, result);
-    });
-  }
 }
 
 function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
@@ -90,16 +117,67 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
   const caches = useCaches();
   const stream = useStreamAnimation();
   const theme = useTheme();
+  const translate = useChatTranslator();
+  const viewShown = useViewShown();
   let root!: HTMLDivElement;
+  let lastPaint = -Infinity;
+  hookLinkIconFallback();
 
-  onMount(() => {
-    const layout = props.node.layout;
-    applyBodyType(root, theme());
-    root.innerHTML = layout.html;
-    onCleanup(hydrateMentionIcons(root));
-    highlightNestedCode(root, caches);
-    if (stream) stream.frontier.set(layout.id, fadeFreshText(root, stream.frontier.get(layout.id) ?? 0));
-  });
+  // The block stays mounted across re-measures of the same source block (domFromContentOnly): a width change only
+  // moves and resizes its frame. What is painted follows the html (a collapsed block's is empty) and the theme's type.
+  createEffect(() => applyBodyType(root, theme()));
+  createEffect(() => applyTailRoom(root, props.node.layout.raw));
+  // A memo, so a re-measure that hands over the same html notifies nothing.
+  const html = createMemo(() => props.node.layout.html);
+  createEffect(
+    on(
+      html,
+      (html) => {
+        const id = untrack(() => props.node.layout.id);
+        root.innerHTML = html;
+        onCleanup(hydrateMentionIcons(root));
+        // The chat files its pills link: the host reads them, and the block is built again with what it read.
+        const files = untrack(() => props.node.layout.raw.fileLinks);
+        const shown = files && commands().onFileLinksShown?.(files);
+        if (shown) onCleanup(shown);
+        for (const button of root.querySelectorAll('[data-gg-copy]')) button.setAttribute('aria-label', translate('transcript.copyCode'));
+        if (untrack(() => props.node.layout.raw.figure)) {
+          onCleanup(drawFigures(root, {
+            labels: {
+              diagram: translate('transcript.mermaidDiagram'),
+              diagramFailed: translate('transcript.mermaidError'),
+              viewDiagram: translate('transcript.viewMermaid'),
+              viewSvg: translate('transcript.viewSvg'),
+              page: translate('transcript.htmlRenderTitle'),
+              expandPage: translate('transcript.htmlRenderExpand'),
+              closePage: translate('transcript.htmlRenderClose'),
+            },
+            peekMermaid: caches.peekMermaid,
+            renderMermaid: caches.renderMermaid,
+            pageHeight: (source, width) => untrack(() => caches.htmlRenderHeight(source, width)),
+            setPageHeight: caches.setHtmlRenderHeight,
+            watchShown: changed => createRoot(dispose => {
+              createEffect(() => changed(viewShown()));
+              return dispose;
+            }),
+            openLink: (url) => void (commands().onOpenLink?.(url) || window.open(url, '_blank', 'noopener,noreferrer')),
+            viewMermaid: (chart, thumb) => commands().onViewMermaid?.({ chart, blockId: id, source: 'mermaid-block', thumb }),
+            viewSvg: commands().onViewSvg && ((svg, thumb) => commands().onViewSvg?.(svg, thumb)),
+          }));
+        }
+        // While the reply is written its last code block grows with every paint: it is coloured once it is whole.
+        highlightCodeBlocks(root, caches, stream?.streaming() ? root.querySelector<HTMLElement>(':scope > .gg-md-code:last-child pre > code') : null);
+        // A reply that just committed is parsed whole (one block where streaming had many): its text is already on screen.
+        if (stream?.streaming()) {
+          const now = performance.now();
+          // A block first painted before the reply grew was already there when its row mounted: none of it fades.
+          const from = stream.frontier.get(id) ?? (stream.grewSinceMount() ? 0 : Infinity);
+          stream.frontier.set(id, fadeFreshText(root, from, now - lastPaint));
+          lastPaint = now;
+        }
+      },
+    ),
+  );
 
   const onClick = (event: MouseEvent) => {
     const target = event.target as Element;
@@ -110,11 +188,26 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
       if (mention.dataset.mentionKind === 'file' && commands().onOpenLink?.(mention.dataset.mentionId ?? '')) return;
       commands().onClickMention?.({
         id: mention.dataset.mentionId ?? '',
-        label: mention.dataset.mentionLabel ?? mention.textContent ?? '',
+        label: mention.dataset.mentionLabel ?? mention.textContent,
         kind: mention.dataset.mentionKind as MentionKind,
         itemId: props.node.layout.id,
         source: 'prose-mention',
       });
+      return;
+    }
+    // A markdown link the sanitizer kept without its address still looks like a link: its click is said, not dropped.
+    if (target.closest('a[data-pane-opener]:not([href])')) {
+      event.preventDefault();
+      commands().onUnopenableLink?.();
+      return;
+    }
+    const copy = target.closest('[data-gg-copy]');
+    if (copy) {
+      const write = commands().writeClipboardText;
+      void Promise.resolve(write?.((copy.closest('.gg-md-code')?.querySelector('pre')?.textContent ?? '').replace(/\n$/, '')) ?? Promise.reject(new Error('The transcript host does not provide clipboard writing'))).then(
+        () => { copy.setAttribute('data-copied', ''); setTimeout(() => copy.removeAttribute('data-copied'), 1500); },
+        (error: unknown) => commands().onCopyError?.(error),
+      );
       return;
     }
     const link = target.closest<HTMLAnchorElement>('a[href]');
@@ -126,9 +219,7 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
     const kind = commands().classifyLink?.(href);
     if (kind?.kind === 'workspace-file') {
       commands().onOpenFile?.({ path: kind.path, itemId: props.node.layout.id, source: 'prose-link', ...(kind.at ? { at: kind.at } : {}) });
-      return;
-    }
-    window.open(href, '_blank', 'noopener,noreferrer');
+    } else if (!commands().onOpenWebLink?.(href, event)) window.open(href, '_blank', 'noopener,noreferrer');
   };
 
   return (
@@ -140,22 +231,27 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
 
 export const htmlBlockDef = defineBlock<HtmlBlock, HtmlLeafLayout>({
   kind: 'html',
-  margin: () => ({ top: 6, bottom: 6 }),
+  margin: (block) => (block.figure ? { top: 8, bottom: 8 } : { top: 6, bottom: 6 }),
 
   measure(block: HtmlBlock, ctx: MeasureCtx): Measured<HtmlLeafLayout> {
     const width = Math.max(1, ctx.width);
-    const metrics = measureHtml(block, width, ctx.theme);
+    // A reactive read: the block is measured again when its page reports its height.
+    const figure = block.figure;
+    const metrics = measureHtml(block, width, ctx.theme, figure?.kind === 'html-render' ? ctx.caches.htmlRenderHeight(figure.source, width) : undefined);
+    // A diagram and a page fill the row; a figure and text are as wide as they are.
+    const contentWidth = figure && figure.kind !== 'svg' ? width : metrics.width;
     const layout: HtmlLeafLayout = {
       kind: 'html',
       id: block.id,
       top: 0,
       height: metrics.height,
-      contentWidth: metrics.width,
+      contentWidth,
       html: block.html,
       raw: block,
     };
-    return { height: metrics.height, width: metrics.width, layout };
+    return { height: metrics.height, width: contentWidth, layout };
   },
 
+  domFromContentOnly: true,
   Render: HtmlBlockView,
 });

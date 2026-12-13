@@ -20,15 +20,18 @@ vi.mock('@renderer/lib/chat/use-session-chat-layout', () => ({ useSessionChatLay
 vi.mock('@renderer/features/integrations/use-connected-issue-providers', () => ({ useConnectedIssueProviders: () => ({ connectedProviders: [], isProviderUsable: () => false }) }))
 vi.mock('@renderer/features/library/prompts/use-prompt-library', () => ({ usePromptLibrary: () => ({ value: [] }) }))
 vi.mock('@renderer/lib/stores/use-agents', () => ({
-  AGENTS_METADATA_QUERY_KEY: ['agents', 'metadata'],
-  useAgents: () => ({ data: [] }), useAgent: () => ({ data: undefined }), useAgentIcon: () => undefined,
+  useAgents: () => ({ state: 'value', value: [], stale: false, error: null }), useAgent: () => ({ state: 'unknown' }), useAgentIcon: () => undefined,
 }))
 
 Object.defineProperty(window, 'electronAPI', {
   configurable: true,
-  value: { invoke: async () => [], eventOn: () => () => {}, eventSend: () => {}, getPathForFile: () => '' },
+  value: { invoke: async () => [], eventOn: () => () => {}, eventSend: () => {}, getPathForFile: () => '',
+    subscribeAppActive: (listener: (active: boolean) => void) => { listener(true); return () => {} },
+  },
 })
 const { AcpChatStore } = await import('@renderer/features/sessions/acp/acp-chat-store')
+// app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.
+await import('@renderer/lib/stores/app-state')
 const { AcpChatPanel } = await import('@renderer/features/sessions/acp/acp-chat-panel')
 let root: Root | null = null
 let host: HTMLDivElement | null = null
@@ -56,7 +59,7 @@ describe.each([1100, 390])('Restore prompt at viewport width %i', (width) => {
     active.store = store
     const current = store
     const internals = current as unknown as { _bootstrapped: boolean }
-    const submit = vi.spyOn(store, 'submitPrompt').mockImplementation(() => {})
+    const submit = vi.spyOn(store, 'submitPrompt').mockImplementation(() => Promise.resolve())
     store.chatState.transcript.history.seed([{
       id: 'failed-turn', seq: 0, initiator: 'user',
       items: [{ kind: 'message', id: 'original-prompt', seq: 0, role: 'user', text: original }],

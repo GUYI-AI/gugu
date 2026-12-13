@@ -1,6 +1,6 @@
 // @@@5080 「这份数据目录现在还有别的活宿主在用吗」。
 //
-// 为什么需要:开机那两段收残(`agentStatusWriter.settleAfterRestart` / `claimInterruptedDispatches`)做的是
+// 为什么需要:开机那两段收残(`agentStatusWriter.settleAfterRestart` / `claimInterruptedDeferredMessages`)做的是
 // 「上一个进程死了,把它留下的残留状态收干净」。它们没有任何限定条件 —— 一条 UPDATE 扫全表、
 // 一次 select 取全表 —— 因为在**一台机器一个宿主**的世界里,「我刚启动」就等于「库里标着正在跑的
 // 都是残留」。

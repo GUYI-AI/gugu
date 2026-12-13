@@ -16,13 +16,13 @@
  *
  * 装进 authorized_keys 的那一行末尾是 `gugu@<这台电脑>`,认得出是谁加的;同一把钥匙已经在了就不再追加。
  */
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from '@gugu/core/local/childProcess'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { SshKeyInstallOutcome } from '../../src/session/shared/ssh-prompt'
 import { describePrompt, type SshTarget } from './ssh-install/logic'
-import { quoteShellArg } from '../session/main/utils/shellEscape'
+import { quoteShellArg } from '../foundation/shell-escape'
 import type { SpawnSsh } from './ssh-install/runner'
 import { systemSpawnSsh } from './ssh-install/system'
 import { openAskpassWorkspace } from './ssh-prompts'
@@ -30,7 +30,7 @@ import { openAskpassWorkspace } from './ssh-prompts'
 export type { SshKeyInstallOutcome }
 
 /** 咕咕自己那把钥匙的文件名(放在咕咕数据目录下的 ssh/ 里)。 */
-export const GUGU_KEY_FILE = 'id_ed25519'
+const GUGU_KEY_FILE = 'id_ed25519'
 
 const ADDED = '__GUGU_KEY_ADDED__'
 const PRESENT = '__GUGU_KEY_PRESENT__'
@@ -160,7 +160,7 @@ export function classifyVerifyFailure(stderr: string): 'not-accepted' | 'unreach
     : 'unreachable'
 }
 
-export type GuguKeyDeps = {
+type GuguKeyDeps = {
   /** 放咕咕钥匙的目录(咕咕数据目录下的 ssh/)。 */
   dir: string
   /** 跑 ssh-keygen;找不到它 = 拒绝。 */
@@ -169,7 +169,7 @@ export type GuguKeyDeps = {
 
 function defaultKeygen(args: string[]): Promise<{ code: number | null; stderr: string }> {
   return new Promise((resolve, reject) => {
-    const child = spawn('ssh-keygen', args, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true })
+    const child = spawn('ssh-keygen', args, { stdio: ['ignore', 'ignore', 'pipe'] })
     let stderr = ''
     child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
       if (stderr.length < 16_384) stderr += chunk

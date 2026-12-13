@@ -22,22 +22,49 @@
  * 去回答一个本来就是「按树分」的问题**。宿主传语义 z-index(`popupZIndex`)治不了它:
  * 那个 z-index 被关在 overlay 自己的层叠上下文里,而 `visibility:hidden` 照样继承下来。
  */
-import { createContext, useContext } from 'react';
+import { createContext, createElement, useContext, type ReactNode } from 'react';
 
-const UiPortalContainerContext = createContext<HTMLElement | null>(null);
+const UiPortalContainerContext = createContext<{
+  container: HTMLElement | null;
+  zIndex?: number | string;
+}>({ container: null });
 
 /**
  * Declares the portal layer for everything rendered inside it. Pass the element that carries this
  * surface's theme scope — popups portal into it, so they inherit exactly what their trigger does.
  */
-export const UiPortalContainerProvider = UiPortalContainerContext.Provider;
+export function UiPortalContainerProvider({ value, zIndex, children }: {
+  value?: HTMLElement | null;
+  zIndex?: number | string;
+  children: ReactNode;
+}) {
+  const parent = useContext(UiPortalContainerContext);
+  return createElement(UiPortalContainerContext.Provider, {
+    value: { container: value === undefined ? parent.container : value, zIndex: zIndex ?? parent.zIndex },
+  }, children);
+}
+
+/**
+ * The one stacking rule for every portaled layer (menu, popover, tooltip, select, sheet, dialog): its own layer (`base`, e.g.
+ * `var(--z-menu)`) when opened on the page, and never below the surface it was opened from — inside a sheet that declared its
+ * layer (a page modal at --z-settings) it goes one above that layer. `undefined` = no surface declared a layer and no base
+ * given: the caller's own class keeps deciding.
+ */
+export function useUiPopupZIndex(base: number | string): string;
+export function useUiPopupZIndex(base?: number | string): string | undefined;
+export function useUiPopupZIndex(base?: number | string): string | undefined {
+  const { zIndex } = useContext(UiPortalContainerContext);
+  if (zIndex === undefined) return base === undefined ? undefined : String(base);
+  const above = `calc(${zIndex} + 1)`;
+  return base === undefined ? above : `max(${base}, ${above})`;
+}
 
 /** `undefined` → Base UI's `<Portal>` falls back to `document.body`. */
 export function useUiPortalContainer(): HTMLElement | undefined {
-  return useContext(UiPortalContainerContext) ?? undefined;
+  return useContext(UiPortalContainerContext).container ?? undefined;
 }
 
 /** For raw `createPortal` call sites, which need a concrete element (never `undefined`). */
 export function useUiPortalContainerOrBody(): HTMLElement {
-  return useContext(UiPortalContainerContext) ?? document.body;
+  return useContext(UiPortalContainerContext).container ?? document.body;
 }

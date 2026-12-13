@@ -12,22 +12,13 @@ packages:
 # download and `pnpm install` exits non-zero on the ignored builds, failing every `pnpm build:*`.
 # Kept in sync with package.json's pnpm.onlyBuiltDependencies, which older pnpm 9 (CI / mac) reads.
 allowBuilds:
-  # @ffmpeg-installer ships a per-platform binary package, each with a postinstall
-  # that chmod's the ffmpeg binary executable. The e2e video compositing (video.ts)
-  # needs it runnable, so every platform a contributor/test-machine might use is allowed.
-  '@ffmpeg-installer/darwin-arm64': true
-  '@ffmpeg-installer/darwin-x64': true
-  '@ffmpeg-installer/linux-arm64': true
-  '@ffmpeg-installer/linux-x64': true
-  '@ffmpeg-installer/win32-x64': true
-  # @@@sessionpage-spike - the session page's native addons; built for node here, then rebuilt for electron 28
-  # ABI 119 by `pnpm rebuild:native` (@electron/rebuild).
-  # @@@task-fusion (#2802) — better-sqlite3 曾被 pin 在 ^11,理由写的是「^12 drops node 18」。那条理由
-  # 已作废:engines.node 是 >=24、.node-version 是 24.14.0,node 18 不再是目标。而会话页一侧用的是
-  # ^12.6.0 —— 原则是**低版本升到高版本的稳定版求一致**,不是让两个大版本并存,故统一到 ^12.6.0。
+  # better-sqlite3 13.2.0 ships N-API 10 binaries in its locked npm package; Electron packaging still
+  # forces a per-architecture source build. Keep the root, session-core and isolated Node copy aligned.
   # ⚠️ 改动它必须同步改 apps/desktop/session-tooling/node-deps/package.json:那份是 DB 测试用的
   # system-node 副本,版本一旦漂开,测试跑的就不是出厂跑的那个大版本。
   better-sqlite3: true
+  # The standalone Chrome adapter may only load the published N-API prebuild.
+  classic-level: false
   node-pty: true
   # @@@sessionpage — the session-page fs-watch worker require()s it at runtime; N-API (prebuilt, ABI-stable →
   # no electron-rebuild). Must be a gugu dep so it resolves from the bundle's require path (#confirmed
@@ -44,7 +35,7 @@ allowBuilds:
 # @@@single-install (Phase 2) - 有意**不**把 @openai/codex-* 与 @anthropic-ai/claude-agent-sdk-*
 # 共 14 个平台二进制列进 ignoredOptionalDependencies:咕咕真的用它们:apps/desktop/electron/engine-downloader.ts 按
 # `node_modules/@anthropic-ai/claude-agent-sdk-<platform>-<arch>/…` 解析原生 bin,
-# scripts/fetch-acp-adapters.mjs 也依赖同一批包。实测当前 .pnpm 里确有
+# scripts/build/fetch-acp-adapters.mjs 也依赖同一批包。实测当前 .pnpm 里确有
 # @openai+codex@0.142.5-linux-x64 / @anthropic-ai+claude-agent-sdk-linux-x64。
 # 把它们列进 ignore = 静默掐断咕咕的 ACP 引擎,且只在运行时才炸。
 # ignoredBuiltDependencies(cpu-features / ssh2)则在 package.json —— 那两个只是

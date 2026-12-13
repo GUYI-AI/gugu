@@ -6,7 +6,7 @@
 - `apps/desktop/electron/session/main/core/pty/ssh2-pty.ts`
 - `apps/desktop/electron/session/main/core/fs/impl/ssh-fs.ts`
 - `apps/desktop/electron/session/main/core/terminals/impl/ssh-terminal-provider.ts`
-- `apps/desktop/electron/session/main/utils/shellEscape.ts`
+- `apps/desktop/electron/foundation/shell-escape.ts`
 
 ## Current Model
 

@@ -3,10 +3,15 @@ import { useEffect, useRef, useState } from 'react';
 import { findAcpChatStore } from '@renderer/features/sessions/acp/acp-chat-resource-manager';
 import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
 import { getSharedChatContext } from '@renderer/lib/chat/shared-chat-context';
-import { READING_LINE, SYNTHETIC_ROW_SUFFIXES } from './session-timeline-geometry';
+import { SYNTHETIC_ROW_SUFFIXES } from './session-timeline-geometry';
+import { observeReadingTurn } from './session-timeline-reading';
 import { SessionTimelineRail } from './session-timeline-rail';
 import type { TimelineTurn } from './session-timeline-turns';
+import { useOutline } from './session-timeline-outline';
 import { useTranscriptTimeline } from './use-transcript-timeline';
+import { askSessionReveal } from '@/hooks/useSourceMessageReveal';
+import { UI_EVENTS } from '@/lib/uiEvents';
+import { messageQuoteLink } from '@gugu/core/shared/ui/messageQuote';
 
 /**
  * @@@sessionpage layout — conversation timeline scrubber (behavior
@@ -31,13 +36,12 @@ import { useTranscriptTimeline } from './use-transcript-timeline';
  * 连「你在这」那枚也常在框外。现在轨道占满这一列,**它的高度决定能站下多少格**,
  * 行高钉死 12px、轮数超了就一格代表多轮(见 session-timeline-geometry 的
  * `railCapacity` / `turnsPerTick` 与 session-timeline-turns 的 `ticksFromTurns`)。
+ * 格数还有固定上限 `MAX_TICKS`:只按列高封顶时,长会话是一整列从顶栏排到输入框的梳子。
  * ❌ 不是把行距压细:那版试过,260 轮时一行 3.3px,owner:「要不弄个上限吧,现在太密了」。
  *
- * Ticks of turns that *arrived* (another agent / a person, through 咕咕) are
- * painted in the info colour and their preview names the sender; the user's
- * own turns stay neutral (owner 2026-09-04:「要看出来消息来自于谁」)。一格代表多轮时
- * 这条判在格子层面:格里有投递就整格标投递色、代表取那一条 —— 否则投递被埋在格中间
- * 就整格看不出来。
+ * Only human inputs are projected onto the rail. Human deliveries keep their
+ * sender label; agent, system and scheduled inputs remain in the transcript
+ * but have no marker or preview. Grouping only considers eligible human inputs.
  */
 
 /**
@@ -58,13 +62,15 @@ function useSessionTimelineProjection<T>(
   void session?.status;
   const store = sessionId ? findAcpChatStore(sessionId) : undefined;
   void store?.messageCount;
-  return useTranscriptTimeline(store?.chatState.transcript, getSharedChatContext().selfIdentity, select, store?.chatState.session);
+  // The turns older than the loaded ones come from their outline, so the rail covers the whole conversation.
+  const outline = useOutline(sessionId, store?.chatState.transcript.state.committedTurns, store?.canLoadOlderHistory === true);
+  return useTranscriptTimeline(store?.chatState.transcript, getSharedChatContext().selfIdentity, select, store?.chatState.session, outline);
 }
 
 const selectTurns = (turns: TimelineTurn[]) => turns;
 const selectHasTurns = (turns: TimelineTurn[]) => turns.length > 0;
 
-export function useSessionTimelineTurns(sessionId: string | undefined) {
+function useSessionTimelineTurns(sessionId: string | undefined) {
   return useSessionTimelineProjection(sessionId, selectTurns);
 }
 
@@ -74,7 +80,7 @@ export function useSessionTimelinePresence(sessionId: string | undefined) {
 }
 
 /**
- * The turn under the reading line, read off the transcript DOM. The engine
+ * The turn under the reading line, read off the transcript DOM — the last turn once the transcript is scrolled to its end. The engine
  * owns scrolling and virtualisation and exposes no「current anchor」, so the
  * rail listens for scroll in the capture phase on its own parent — scroll
  * does not bubble, but it does capture, and this survives the chat root
@@ -85,9 +91,9 @@ export function useSessionTimelinePresence(sessionId: string | undefined) {
  * the store, Solid paints on a later frame), and a transcript shorter than
  * the viewport never scrolls at all — so the first reading would find no
  * rows and nothing would ever re-read it (seen on the real app 2026-09-04:
- * no tick current until a synthetic scroll event). A MutationObserver on the
- * same parent re-reads whenever the transcript DOM changes; both feed one
- * rAF-throttled read.
+ * no tick current until a synthetic scroll event). Browser intersection observations
+ * track the reading line without synchronous geometry reads. A MutationObserver
+ * keeps observed row membership current as the transcript paints.
  */
 function useReadingTurn(
   navRef: React.RefObject<HTMLElement | null>,
@@ -113,36 +119,7 @@ function useReadingTurn(
         }
       }
     }
-    let frame = 0;
-    const read = () => {
-      frame = 0;
-      const scroller = host.querySelector<HTMLElement>('[data-chat-scroll]');
-      if (!scroller) return;
-      const line = scroller.getBoundingClientRect().top + READING_LINE;
-      let best: string | null = null;
-      let bestBottom = Number.POSITIVE_INFINITY;
-      for (const row of scroller.querySelectorAll<HTMLElement>('[data-item-id]')) {
-        const bottom = row.getBoundingClientRect().bottom;
-        if (bottom <= line || bottom >= bestBottom) continue;
-        const turn = turnOfItem.get(row.dataset.itemId ?? '');
-        if (!turn) continue;
-        best = turn;
-        bestBottom = bottom;
-      }
-      setCurrent(best);
-    };
-    const onScroll = () => {
-      if (!frame) frame = requestAnimationFrame(read);
-    };
-    host.addEventListener('scroll', onScroll, { capture: true, passive: true });
-    const observer = new MutationObserver(onScroll);
-    observer.observe(host, { childList: true, subtree: true });
-    read();
-    return () => {
-      observer.disconnect();
-      host.removeEventListener('scroll', onScroll, { capture: true });
-      if (frame) cancelAnimationFrame(frame);
-    };
+    return observeReadingTurn(host, turnOfItem, setCurrent, turnsRef.current.at(-1)?.id ?? null);
   }, [navRef, signature]);
   return current;
 }
@@ -162,7 +139,13 @@ export const SessionTimeline = observer(function SessionTimeline({
     <SessionTimelineRail
       turns={turns}
       currentTurnId={currentTurnId}
-      onJump={(anchorItemId) => store?.scrollToItem(anchorItemId)}
+      onJump={(anchorItemId) => {
+        // A turn that is not loaded is revealed the way a search hit is: the transcript loads back to it, then shows it.
+        const reference = turns.find((turn) => turn.anchorItemId === anchorItemId)?.reference;
+        if (!reference) { store?.scrollToItem(anchorItemId); return; }
+        askSessionReveal(sessionId, messageQuoteLink({ kind: 'session', sessionId, itemId: reference }));
+        window.dispatchEvent(new CustomEvent(UI_EVENTS.chatAsked));
+      }}
       railRef={navRef}
     />
   );

@@ -1,14 +1,18 @@
-import { execFile } from 'node:child_process';
+import { findWindowsRegisteredPaths } from '@gugu/core/local/windowsRegistry';
+import { realpath as fsRealpath } from 'node:fs/promises';
+import { execFile } from '@gugu/core/local/childProcess';
 import { promisify } from 'node:util';
 import {
   getGitExecutable,
   isMissingGitExecutableError,
   missingGitExecutableError,
 } from '@main/core/utils/exec';
-import { execInProcessGroup, planDirectSpawn, spawnOwnedChild } from '@gugu/session-core/exec';
+import { execInProcessGroup, findWindowsCommandPaths, planDirectSpawn, spawnOwnedChild } from '@gugu/session-core/exec';
 import { NON_INTERACTIVE_GIT_ENV } from './non-interactive-git-env';
-import { buildExternalToolEnv } from '@main/utils/childProcessEnv';
+import { buildExternalToolEnv } from '../../../../foundation/external-tool-env';
+import { refreshUserPath } from '@main/utils/userEnv';
 import type { ExecContextOptions, ExecResult, IExecutionContext } from '@gugu/session-core/exec';
+import { anySignal } from '@gugu/core/shared/anySignal';
 
 const execFileAsync = promisify(execFile);
 
@@ -32,11 +36,31 @@ export class LocalExecutionContext implements IExecutionContext {
   private _signal(callerSignal?: AbortSignal): AbortSignal {
     const signals: AbortSignal[] = [this._lifetime.signal];
     if (callerSignal) signals.push(callerSignal);
-    return AbortSignal.any(signals);
+    return anySignal(signals);
   }
 
   private resolveCommand(command: string): string {
     return command === 'git' ? getGitExecutable() : command;
+  }
+
+  realpath(path: string): Promise<string> {
+    return fsRealpath(path);
+  }
+
+  /** Every detection re-reads the user's current PATH (login shell / Windows registry) into this process. */
+  refreshShellEnv(): Promise<void> {
+    return refreshUserPath();
+  }
+
+  async findWindowsCommandPaths(command: string, env?: Record<string, string>): Promise<string[] | null> {
+    if (process.platform !== 'win32') return null;
+    // 与 exec 同一份环境:找到的就是 exec 会跑的那个。
+    return findWindowsCommandPaths(command, { env: env ?? buildExternalToolEnv(), cwd: this.root || undefined });
+  }
+
+  async findWindowsRegisteredPaths(registryKey: string, relativePath: string, env?: Record<string, string>): Promise<string[]> {
+    if (process.platform !== 'win32') return [];
+    return findWindowsRegisteredPaths(registryKey, relativePath, env ?? buildExternalToolEnv());
   }
 
   exec(command: string, args: string[] = [], opts: ExecContextOptions = {}): Promise<ExecResult> {
@@ -59,12 +83,12 @@ export class LocalExecutionContext implements IExecutionContext {
     }
     return execFileAsync(launch.command, launch.args, {
       cwd: this.root || undefined,
-      env,
+      env: launch.env ?? env,
       timeout,
       maxBuffer,
       signal: this._signal(opts.signal),
       ...launch.spawnOverrides,
-    }).catch((error) => {
+    }).catch((error: unknown) => {
       if (command === 'git' && isMissingGitExecutableError(error)) {
         throw missingGitExecutableError();
       }
@@ -98,7 +122,7 @@ export class LocalExecutionContext implements IExecutionContext {
       const onAbort = () => {
         if (settled) return;
         settled = true;
-        const reason = signal.reason ?? new DOMException('Aborted', 'AbortError');
+        const reason: unknown = signal.reason ?? new DOMException('Aborted', 'AbortError');
         owned.stop().then(() => reject(reason), reject);
       };
       signal.addEventListener('abort', onAbort, { once: true });

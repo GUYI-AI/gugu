@@ -10,7 +10,7 @@ import type { VersionedSchema } from '@shared/lib/versioned-schema/versioned-sch
  * Exported separately from `versionedJsonColumn` so it can be tested in isolation
  * without accessing Drizzle's protected `ColumnBuilder.config` property.
  */
-export function parseVersionedColumn<T>(
+function parseVersionedColumn<T>(
   schema: VersionedSchema<T>,
   value: string | null
 ): T | null {
@@ -51,7 +51,7 @@ export function parseVersionedColumn<T>(
  *
  * Exported separately from `versionedJsonColumn` so it can be tested in isolation.
  */
-export function serializeVersionedColumn<T>(
+function serializeVersionedColumn<T>(
   schema: VersionedSchema<T>,
   value: T | null | undefined
 ): string | null {

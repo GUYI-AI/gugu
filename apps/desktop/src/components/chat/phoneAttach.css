@@ -1,0 +1,95 @@
+/* 手机附件面板:占键盘的位置,从下面升起。The gallery scrolls by whole rows; its bottom bar never scrolls. */
+.gg-phone-attach {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  block-size: 100%;
+  min-block-size: 0;
+}
+.gg-phone-attach .gg-phone-attach-bar {
+  flex: none;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  padding: 0 4px;
+  margin-block-start: auto;
+  -webkit-font-smoothing: auto;
+}
+.gg-phone-attach .gg-phone-attach-bar > .gg-phone-attach-tile.gg-phone-attach-tile,
+.gg-phone-attach .gg-phone-attach-bar > .gg-phone-attach-original {
+  height: 32px;
+  flex-direction: row;
+  min-height: 32px;
+  gap: 8px;
+  padding: 0 8px;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: normal;
+  border: 0;
+}
+.gg-phone-attach .gg-phone-attach-tile { color: var(--fg); background: transparent; }
+.gg-phone-attach .gg-phone-attach-icon { display: block; color: var(--muted-fg); }
+.gg-phone-attach .gg-phone-attach-icon > svg { display: block; width: 20px; height: 20px; }
+.gg-phone-attach .gg-phone-recent-photos { flex: 1; min-width: 0; min-height: 0; }
+.gg-phone-attach .gg-phone-recent-grid {
+  height: 100%;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  /* Divide the measured keyboard slot after its 1px rule, 40px bar, 2px top and two 2px gaps.
+     Resolving a percentage first rounds each row down and resamples otherwise identical photos. */
+  grid-auto-rows: calc((var(--gg-phone-picker-height) - env(safe-area-inset-bottom) - 47px) / 3);
+  align-content: start;
+  gap: 2px;
+  padding-top: 2px;
+  overflow-y: auto;
+  scrollbar-width: none;
+  scroll-snap-type: y mandatory;
+  scroll-padding-top: 2px;
+}
+.gg-phone-attach .gg-phone-recent-photo {
+  position: relative;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: var(--muted);
+  color: var(--muted-fg);
+  scroll-snap-align: start;
+}
+.gg-phone-attach .gg-phone-recent-photo img { width: 100%; height: 100%; min-height: 0; object-fit: cover; }
+/* Selection is not focus: pointer focus must not erase the selected photo border. */
+.gg-phone-attach .gg-phone-recent-photo[aria-pressed='true'] { outline: 0; }
+.gg-phone-attach .gg-phone-recent-photo[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--live);
+  pointer-events: none;
+}
+.gg-phone-attach .gg-phone-recent-check {
+  position: absolute;
+  inset: 4px 4px auto auto;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-capsule);
+  background: var(--live-light);
+  color: var(--color-white);
+}
+.gg-phone-attach .gg-phone-recent-check > svg { width: 13px; height: 13px; }
+.gg-phone-attach .gg-phone-attach-original { margin-inline-start: auto; color: var(--muted-fg); }
+.gg-phone-attach .gg-phone-attach-original-mark {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius-capsule);
+}
+.gg-phone-attach .gg-phone-attach-original[aria-pressed='true'] .gg-phone-attach-original-mark { border-color: var(--live-light); background: var(--live-light); color: var(--color-white); }
+.gg-phone-attach .gg-phone-attach-original-mark > svg { width: 12px; height: 12px; }

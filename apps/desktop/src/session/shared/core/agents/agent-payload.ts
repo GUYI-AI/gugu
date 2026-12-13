@@ -1,3 +1,4 @@
+import { normalizeAgentAuthCapabilities } from '@gugu/session-plugins/agents/connection-capabilities';
 import type { GuguPermissionMode, ProviderPermissionModeMap } from '@gugu/session-core/acp/client';
 import { declaredInjectionTiming } from '@gugu/session-core/agents/plugins';
 import type {
@@ -13,7 +14,7 @@ import type {
   SelectedSource,
 } from '@gugu/session-core/deps/runtime/types';
 import type { ProviderCustomConfig } from '@shared/core/app-settings';
-import type { SessionView, SessionpageLeg } from '@shared/core/sessions/sessions';
+import type { SessionRuntime, SessionView } from '@shared/core/sessions/sessions';
 
 // ---------------------------------------------------------------------------
 // Install-source model — re-exported from @gugu/session-core, never re-declared here.
@@ -79,7 +80,7 @@ export type InstallSourceVersions = Record<string, InstallSourceVersion>;
 
 export type AgentUpdateStrategy = { kind: 'package-manager' } | { kind: 'none' };
 
-export type AgentUninstallStrategy = { kind: 'package-manager' } | { kind: 'none' };
+type AgentUninstallStrategy = { kind: 'package-manager' } | { kind: 'none' };
 
 export type AgentHostDependencyInfo = {
   updates: { kind: 'supported'; update: AgentUpdateStrategy } | { kind: 'none' };
@@ -99,12 +100,13 @@ export type AgentModelOption = {
   defaultEffortId?: string;
 };
 
-export type AgentEffortOption = {
+type AgentEffortOption = {
   name: string;
   description?: string;
 };
 
 export type AgentEffortCapability =
+  | { kind: 'model-catalog' }
   | { kind: 'none' }
   | {
       kind: 'selectable';
@@ -132,11 +134,14 @@ export type AgentCapabilities = {
     startup?: { noticeKey: string };
   };
   auth: AgentAuthDescriptor;
+  modelProtocols?: readonly import('@gugu/session-core/models/custom-model').ModelProtocol[];
+  customModel?: { modelOptional?: true; convertFrom?: readonly import('@gugu/session-core/models/custom-model').ModelProtocol[] };
   hostDependency: AgentHostDependencyInfo;
+  subscription?: boolean;
   models: AgentModelsCapability;
   effort: AgentEffortCapability;
   prompt: { kind: string; startupDelivery?: 'startup-prompt' | 'delivery-bridge' };
-  sessions: { kind: string; fork?: 'supported'; freshPtyPrompt?: 'required' };
+  sessions: { kind: string; fork?: readonly SessionRuntime[]; freshPtyPrompt?: 'required' };
   autoApprove: {
     kind: string;
     /** harness 自报的原生档位 ↔ 咕咕三档;缺席 = 这个 harness 没声明过对应关系。 */
@@ -166,6 +171,20 @@ export type AgentCapabilities = {
 
 export function agentSupportsAcp(capabilities: AgentCapabilities | undefined | null): boolean {
   return capabilities?.acp.kind === 'supported';
+}
+
+/** Subscription forms manage accounts; custom addresses and models live in Settings > Models. */
+type AgentAccountForm = { accounts: boolean; vendorKey: boolean };
+
+export function agentAccountForm(agent: Pick<AgentPayload, 'id' | 'capabilities'> | undefined | null): AgentAccountForm | null {
+  const auth = agent?.capabilities.auth;
+  if (auth?.kind === 'supported' && auth.vendorKey) return { accounts: false, vendorKey: true };
+  return agentSupportsConnectionManagement(agent) ? { accounts: true, vendorKey: false } : null;
+}
+
+function agentSupportsConnectionManagement(agent: Pick<AgentPayload, 'id' | 'capabilities'> | undefined | null): boolean {
+  const auth = normalizeAgentAuthCapabilities(agent?.id, agent?.capabilities.auth);
+  return auth?.kind === 'supported' && auth.connections?.kind === 'managed';
 }
 
 /**
@@ -201,6 +220,17 @@ export function agentSteersActiveAcpTurn(
   return declaredInjectionTiming(capabilities?.sessionpage?.['acp']) === 'next-tool-call';
 }
 
+/**
+ * 这一家能不能在**这条腿**上分叉。Side chat 永远在 acp 腿上分叉;Fork 任务与来源同 runtime。
+ * 入口显不显示、主进程拒不拒都问这一处 —— 终端腿的 `--fork` 证明不了聊天腿(pi:CLI 能分、pi-acp 不报 fork)。
+ */
+export function agentForksOn(
+  capabilities: Pick<AgentCapabilities, 'sessions'> | undefined | null,
+  runtime: SessionRuntime,
+): boolean {
+  return capabilities?.sessions.fork?.includes(runtime) === true;
+}
+
 export function agentSupportsAutoApprove(
   capabilities: AgentCapabilities | undefined | null,
 ): boolean {
@@ -215,25 +245,15 @@ export function agentSupportsAutoApprove(
  * codex 的 permissionProfile 里没有规划档,claude 有 `plan`。
  */
 export function agentSupportsPermissionMode(
-  capabilities: AgentCapabilities | undefined | null,
+  capabilities: Pick<AgentCapabilities, 'autoApprove'> | undefined | null,
   mode: GuguPermissionMode,
   /** 会话跑在哪条腿;给了就只认这条腿兑现得了的档(见 `autoApprove.modes[*].legs`)。 */
   leg?: 'acp' | 'tui',
 ): boolean {
+  // 「用 agent 自己的设置」不需要声明:有权限控制的 agent 都能「什么都不下发」。
+  if (mode === 'own') return capabilities?.autoApprove.kind === 'supported';
   const entry = capabilities?.autoApprove.modes?.[mode];
   return !!entry && (!leg || !entry.legs || entry.legs.includes(leg));
-}
-
-/**
- * Edit 档摆不摆(#6221):只有档位表**完整**的家才按表决定 —— qwen、cursor 的表里没有 edit,
- * 摆出来就是一句引擎兑现不了的承诺(qwen 落进 auto、cursor 落进全权 agent 模式,都比 Edit 更松)。
- * 其余家保持现状(恒摆,#6231 逐家实测后再收)。
- */
-export function agentOffersEditMode(
-  capabilities: AgentCapabilities | undefined | null,
-  leg?: 'acp' | 'tui',
-): boolean {
-  return !capabilities?.autoApprove.modesExhaustive || agentSupportsPermissionMode(capabilities, 'edit', leg);
 }
 
 export function agentSupportsReadOnlyMode(
@@ -241,27 +261,6 @@ export function agentSupportsReadOnlyMode(
   leg?: 'acp' | 'tui',
 ): boolean {
   return agentSupportsPermissionMode(capabilities, 'read-only', leg);
-}
-
-export function agentSupportsPlanMode(
-  capabilities: AgentCapabilities | undefined | null,
-  leg?: 'acp' | 'tui',
-): boolean {
-  return agentSupportsPermissionMode(capabilities, 'plan', leg);
-}
-
-/**
- * Can this provider start an empty fresh PTY session? Codex says no: its PTY is diverted onto an
- * app-server thread whose rollout only exists once a real turn has run. This capability only gates
- * empty creation; ordinary user text always uses the message transport.
- *
- * ACP is not covered; an ACP conversation created empty is a legitimately idle chat and bootstrap
- * payloads remain system-owned (spec session-initial-status).
- */
-export function agentRequiresFreshPtyPrompt(
-  capabilities: AgentCapabilities | undefined | null,
-): boolean {
-  return capabilities?.sessions.freshPtyPrompt === 'required';
 }
 
 // ---------------------------------------------------------------------------
@@ -302,35 +301,37 @@ export type AgentMetadata = {
   id: string;
   name: string;
   description: string;
+  publisher?: string;
   websiteUrl: string;
-  icon: AgentIconAsset;
   capabilities: AgentCapabilities;
   /** Link to installation documentation, null if not set by the plugin. */
   installDocs: string | null;
 };
 
-/**
- * 一家由几个程序组成时,每个程序各自的读数(#6335:Antigravity 聊天面板腿 `agy_acp_server`、
- * 终端腿 `agy`)。只有带伴随程序的家才有这一格 —— 其余家就是顶层那一份,❌ 不为它们造一行。
- */
-export type AgentProgramStatus = {
-  /** 依赖管理器里那一行的 id(主程序 = 插件 id)。 */
-  dependencyId: string;
-  /** 给人看的名字(伴随程序声明的 `name`;主程序 = 这一家的名字)。 */
-  name: string;
-  /** PATH 上认的二进制名(`agy`)。 */
-  binaryName: string;
-  /** 这个程序服务哪几条腿。 */
-  legs: SessionpageLeg[];
-  reading: InstallationReading;
-  status: DependencyStatus;
-  version: string | null;
-  /** 咕咕这台机器上有没有**自己装的**那一份(安装按钮按它判「还差哪个」)。 */
-  managed: boolean;
-  /** 咕咕那一份的版本(「咕咕管理」那一行报的就是它);没有那一份就是 null。 */
-  managedVersion: string | null;
-  /** 咕咕那一份有新版本 —— 更新动作只动这些程序。 */
-  managedUpdateAvailable: boolean;
+/** Where the PATH of the last lookup came from (`refreshUserPath`, re-read before every detection). */
+export type LookupPathSource = {
+  from: 'login-shell' | 'windows-registry';
+  /** The login shell that was asked; absent on Windows. */
+  shell?: string;
+  at: number;
+  /** How long the re-read took. */
+  tookMs: number;
+  /** The re-read failed and the previous PATH was used. */
+  failed?: 'timed-out' | 'probe-failed' | 'invalid-output';
+  /** What the failed read said (the program's error, the timeout) — for the log, not for user copy. */
+  failedDetail?: string;
+};
+
+/** What the last lookup saw, so the panel can say why nothing usable was found. */
+export type AgentLookup = {
+  /** Names looked up on PATH, in order. */
+  commands: string[];
+  /** The program found, when it was found but `--version` failed. */
+  path: string | null;
+  versionArgs: string[];
+  /** How `--version` failed; null when nothing was found. */
+  failure: { exitCode: number | null; timedOut: boolean; signal?: string } | null;
+  pathSource: LookupPathSource | null;
 };
 
 /** Installation status on this machine; returned by `agents.listAgentInstallationStatus()`. */
@@ -356,26 +357,14 @@ export type AgentInstallationStatus = {
   usedId: string;
   /** Platform-resolved install options for this agent on the host. */
   installOptions: InstallOption[];
+  /** Why the last lookup found no usable program; only when `reading` is not-detected or detected-but-broken. */
+  lookup?: AgentLookup;
   /**
-   * 带伴随程序的家(#6335)才有:主程序在前,逐个程序的读数。此时顶层的 `reading` / `status` /
-   * `updateAvailable` 是**合并**过的(任一条腿的程序没装 ⇒ 不算装好),`installations` / `used` /
-   * `version` 仍只说主程序(来源列表是主程序那一份的)。
+   * Whether session start would accept the copy in use on every declared surface (`harnessVersionSupported`);
+   * null when its version is unknown or unreadable.
    */
-  programs?: AgentProgramStatus[];
-  /** 每条腿的读数 —— 起某条腿之前按它问(`agentReadingForLeg`),缺席就是顶层 `reading`。 */
-  legReadings?: Partial<Record<SessionpageLeg, InstallationReading>>;
+  versionSupported?: boolean | null;
 };
-
-/**
- * 这一家的**某条腿**现在是什么处境。选择器建的是某一条腿的会话,问的就该是那条腿的程序:
- * Antigravity 只装了聊天面板那个程序时,通用视角照样能选,编程视角要先装 `agy`(#6335)。
- */
-export function agentReadingForLeg(
-  agent: Pick<AgentInstallationStatus, 'reading' | 'legReadings'>,
-  leg: SessionpageLeg,
-): InstallationReading {
-  return agent.legReadings?.[leg] ?? agent.reading;
-}
 
 /** Combined payload — used for gradual renderer migration. */
 export type AgentPayload = AgentMetadata &

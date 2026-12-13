@@ -9,7 +9,12 @@ export async function annotationItem(item: ImageViewerItem): Promise<ImageViewer
   if (!session) throw new Error('Sign in to read the source of this file')
   const file = item.resource.target
   const detail = await composeInChat({ account: async () => ({ token: session.access_token, userId: session.user.id }) }, {
-    text: '', refs: [{ file: { id: file.itemId }, ...(file.version !== undefined ? { version: file.version } : {}) }],
+    text: '', refs: [{ file: { id: file.itemId } }],
   })
   return { ...item, source: { chatId: detail.chatId } }
+}
+
+/** Whether "Done" can send to or save in a chat: the item names its chat, or it is a folder file whose chat `annotationItem` asks. */
+export function hasAnnotationSource(item: ImageViewerItem): boolean {
+  return !!item.source?.chatId || item.resource?.target.kind === 'file'
 }

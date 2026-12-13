@@ -9,18 +9,17 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@renderer/lib/stores/app-state', () => ({
   appState: { projects: { projects: mocks.projects, pendingCreationIds: mocks.pending } },
 }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ appState: (await import('@renderer/lib/stores/app-state')).appState, bindAppState: () => {} }));
 vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({
-  remoteHostsStore: { awaitsMachineLists: () => mocks.awaiting },
+  remoteHostsStore: {
+    awaitsMachineLists: () => mocks.awaiting,
+  },
 }));
 vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({ getSessionManagerStore: () => undefined }));
-vi.mock('@renderer/features/sessions/leave-session-view', () => ({ sessionLeaveDestination: () => ({ viewId: 'home' }) }));
-vi.mock('./components/project-view-wrapper', () => ({ ProjectViewWrapper: () => null }));
-vi.mock('./components/main-panel/main-panel', () => ({ ProjectMainPanel: () => null }));
-vi.mock('./components/project-titlebar', () => ({ ProjectTitlebar: () => null }));
 
 const { projectPresence } = await import('./project-presence');
 const { sessionViewCanActivate } = await import('@renderer/features/sessions/session-view-guard');
-const { projectView } = await import('./view');
 
 // Restoring the last view at boot: a project of another machine is not in the table yet — its list comes later.
 // Only a project known to be deleted sends the person away.
@@ -43,12 +42,10 @@ describe('project presence: "not in the table yet" is not "deleted"', () => {
     expect(projectPresence('local')).toBe('present');
   });
 
-  it('both guards let an unknown project through and send a deleted one home', () => {
+  it('the session guard lets an unknown project through and sends a deleted one home', () => {
     mocks.awaiting = true;
     expect(sessionViewCanActivate({ projectId: 'on-a-server', sessionId: 's' })).toEqual({ ok: true });
-    expect(projectView.canActivate({ projectId: 'on-a-server' })).toEqual({ ok: true });
     mocks.awaiting = false;
     expect(sessionViewCanActivate({ projectId: 'gone', sessionId: 's' })).toEqual({ ok: false, redirect: 'home' });
-    expect(projectView.canActivate({ projectId: 'gone' })).toEqual({ ok: false, redirect: 'home' });
   });
 });

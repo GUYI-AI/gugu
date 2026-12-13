@@ -1,16 +1,16 @@
 import type { ManagedFileKind } from './types';
 
-/** Raster image extensions — rendered with <img>, not Monaco. */
-export const RASTER_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'ico', 'bmp']);
+/** Raster image extensions — rendered with <img>, not the code editor. */
+const RASTER_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'ico', 'bmp']);
 
 /** HTML extensions — rendered with the HTML preview iframe. */
-export const HTML_EXTS = new Set(['html', 'htm']);
+const HTML_EXTS = new Set(['html', 'htm']);
 
 /**
  * Known binary / non-text extensions — shown as "unsupported" instead of
- * attempting to load into Monaco.
+ * attempting to load into the code editor.
  */
-export const BINARY_EXTS = new Set([
+const BINARY_EXTS = new Set([
   'exe',
   'dll',
   'so',
@@ -74,7 +74,9 @@ export const OFFICE_KINDS = { docx: 'docx', pptx: 'pptx', xlsx: 'xlsx', xlsm: 'x
  * and checking the `truncated` flag from the FS layer.
  */
 export function getFileKind(filePath: string): Exclude<ManagedFileKind, 'too-large'> {
-  const ext = filePath.split('.').pop()?.toLowerCase() ?? '';
+  const name = filePath.split(/[\\/]/).pop() ?? '';
+  const dot = name.lastIndexOf('.');
+  const ext = dot >= 0 ? name.slice(dot + 1).toLowerCase() : '';
   if (RASTER_EXTS.has(ext)) return 'image';
   // PDF 有自己的渲染器(pdf.js,与主 app 聊天里那份文档预览同一份),❌ 不再和 .exe/.zip
   // 一起归进 binary —— 归错的代价是文件 tab 给它画一张「不支持的文件格式」占位卡(#5269)。
@@ -88,11 +90,6 @@ export function getFileKind(filePath: string): Exclude<ManagedFileKind, 'too-lar
   return 'text';
 }
 
-/** True for file kinds that default to rendered/preview mode. */
-export function isPreviewableKind(kind: ManagedFileKind): boolean {
-  return kind === 'svg' || kind === 'markdown' || kind === 'html' || kind === 'csv';
-}
-
 /**
  * True for kinds whose renderer goes and fetches its own bytes(#5269)。
  *
@@ -104,7 +101,7 @@ export function isPreviewableKind(kind: ManagedFileKind): boolean {
  * 图片不在这里:它的渲染器不取字节,外部图片由那条通用读取改走 `readImage`
  * (`external-file-load.ts`,#6455)。把 image 加进来,外部图片就再没人去读了。
  */
-export function isSelfLoadingKind(kind: ManagedFileKind): boolean {
+function isSelfLoadingKind(kind: ManagedFileKind): boolean {
   return kind === 'pdf' || isOfficeKind(kind);
 }
 
@@ -113,19 +110,8 @@ export function isOfficeKind(kind: ManagedFileKind): kind is 'docx' | 'pptx' | '
   return kind === 'docx' || kind === 'pptx' || kind === 'xlsx';
 }
 
-/** True for files backed by Monaco text models for source editing and saving. */
-export function isMonacoBackedKind(kind: ManagedFileKind): boolean {
-  return kind === 'text' || isPreviewableKind(kind);
-}
-
-/** True for files the diff viewer must not load into Monaco. */
+/** True for files the diff viewer must not load as text. */
 export function isBinaryForDiff(filePath: string): boolean {
   const kind = getFileKind(filePath);
-  return kind === 'binary' || kind === 'image' || kind === 'svg' || isOfficeKind(kind);
-}
-
-/** True for files the diff viewer renders as an `<img>` preview instead of text. */
-export function isImageForDiff(filePath: string): boolean {
-  const kind = getFileKind(filePath);
-  return kind === 'image' || kind === 'svg';
+  return kind === 'binary' || kind === 'image' || kind === 'svg' || isSelfLoadingKind(kind);
 }

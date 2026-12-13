@@ -1,12 +1,11 @@
 // @@@task-web-host — 注册器只认这个形状,不认 electron 的 IpcMain:宿主可能把请求从 WebSocket 接进来。
-export type RpcIpcMainLike = {
+type RpcIpcMainLike = {
   handle(
     channel: string,
     listener: (event: { sender: { id: number } }, ...args: unknown[]) => unknown
   ): void;
 };
 
-// oxlint-disable-next-line typescript/no-explicit-any
 type ProcedureMap = Record<string, (...args: any[]) => unknown>;
 
 const senderHandlerSymbol = Symbol.for('emdash.rpc.senderHandler');
@@ -39,7 +38,6 @@ export function createRPCNamespace<T extends Record<string, ProcedureMap>>(contr
 
 // Accepts both flat controllers (ProcedureMap values) and namespace groups
 // (Record<string, ProcedureMap> values) at the top level.
-// oxlint-disable-next-line typescript/no-explicit-any
 type RouterMap = Record<string, Record<string, any>>;
 
 export function createRPCRouter<T extends RouterMap>(routers: T): T {

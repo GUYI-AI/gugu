@@ -1,24 +1,21 @@
+import { isDeepStrictEqual } from 'node:util';
+import { OPENCODE_PERMISSION_MODES } from './permission-modes';
 import { harnessPlatform } from './platform';
-import { join } from 'node:path';
 import {
   openCodeFamilyModelConfig,
   OPENCODE_REASONING_VARIANTS,
   type OpenCodeFamilyModelSpec,
 } from '../../helpers/opencode-family-model-config';
 import {
-  openCodeFamilyPermissionConfig,
+  openCodeFamilyModePermissionConfig,
   type OpenCodeFamilyPermissionSpec,
 } from '../../helpers/opencode-family-permission-config';
+import { opencodeIs2x } from '../../helpers/opencode-family-catalog-probe';
+import { parseOpenCodeFamilyConfig, type OpenCodeFamilyConfigSpec } from '../../helpers/opencode-family-session-config';
 import {
-  definedEnv,
-  applyOpenCodeFamilyDisabledMcp,
-  mergeOpenCodeFamilyOwnedConfig,
-  openCodeFamilyMcpConfig,
-  openCodeFamilyRunHome,
-  parseOpenCodeFamilyConfig,
-  type OpenCodeFamilyConfigSpec,
-} from '../../helpers/opencode-family-session-config';
-import { mcpToggleDirective, type McpToggleServer } from '@gugu/session-core/mcp';
+  materializeOpenCodeFamilySession,
+  type OpenCodeFamilySessionBrand,
+} from '../../helpers/opencode-family-session-bundle';
 import { resolveSessionCredentialLifecycle } from '@gugu/session-core/agents/plugins';
 import type {
   CapabilityPackage,
@@ -28,12 +25,12 @@ import type {
   SessionMaterialization,
   SessionMaterializationContext,
   SessionModelCapability,
-  SessionPromptBlocks,
 } from '@gugu/session-core/agents/plugins';
 import { OPENCODE_PLUGIN_CONTENT } from './plugin-file';
+import { OPENCODE_STATUS_PLUGIN_FILES } from './status-plugin-file';
 
-export const OPENCODE_GUGU_PACKAGE_ID = 'gugu-product-opencode';
-export const OPENCODE_GUGU_PACKAGE_VERSION = '1.0.0';
+const OPENCODE_GUGU_PACKAGE_ID = 'gugu-product-opencode';
+const OPENCODE_GUGU_PACKAGE_VERSION = '1.0.0';
 export const OPENCODE_GUGU_EVENT_MODULE_PATH = '.opencode/plugins/gugu-notifications.js';
 const OPENCODE_PLATFORM_PROVIDER_ID = 'gugu-platform';
 const OPENCODE_PLATFORM_PROVIDER_NAME = 'Gugu 平台额度';
@@ -77,17 +74,16 @@ export const opencodeSessionBundleDescriptor = {
   credentialLifecycle: {
     'acp': {
       delivery: 'credential-proxy',
-      originalProcessRefresh: 'supported',
       recovery: 'reopen',
       inferenceOwner: 'serve-process-descendants',
       reopenEntry: 'host-session-reload',
-      sourceChangeSession: 'replace',
+      // ACP loads the native history, then applyInitialModel sets the recorded model from the selected channel.
+      sourceChangeSession: 'preserve',
     },
     'tui': {
       delivery: 'credential-proxy',
-      originalProcessRefresh: 'supported',
       recovery: 'reopen',
-      inferenceOwner: 'serve-process-descendants',
+      inferenceOwner: 'provider-process',
       reopenEntry: 'host-session-reload',
       sourceChangeSession: 'replace',
     },
@@ -102,8 +98,6 @@ export const opencodeSessionBundleDescriptor = {
    *    OpenCode Zen 默认)⇒ 因果成立,不是碰巧。
    *  · 首条消息:`--prompt <text>` 随启动自动提交(请求体里逐字出现探针串)。
    *  · promptBlocks:config `instructions` 指向的文件内容进了 system 载荷(魔法串命中)。
-   *  · event module:工作区 `.opencode/plugins/gugu-notifications.js` 在 TUI 模式装载,
-   *    带 `X-Gugu-Token`/`X-Gugu-Pty-Id` POST 出 `ses_*` 原生会话 id 与 idle 通知。
    *  · 续跑:`--session ses_…` 带回完整历史(与 prompt.buildCommand 里既有的
    *    `sessionIdOnResumeOnly + validateSessionId('ses') + --continue` 谱一致)。
    *  ⚠️ 1.18.23 校验自定义模型条目**必须带 `limit.context`**,缺了整个配置被拒、会话起不来
@@ -126,23 +120,11 @@ export const opencodeSessionBundleDescriptor = {
           + '(模型 opencode/mimo-v2.5-free)',
       },
     },
-    // tui 经 serve/attach 走 router transport(专用 opencode-serve-attach-v1 adapter);delivery 不写 PTY。
-    'tui': {
-      identity: 'addressable',
-      messageTransport: 'router',
-      hostAdapter: 'opencode-serve-attach-v1',
-    },
+    'tui': { identity: 'addressable', messageTransport: 'local-session' },
   },
   runtimeCompatibility: {
     'acp': { kind: 'semver-supported-floor', supportedFloor: '1.18.0', versionArgs: ['--version'] },
-    // Fork endpoint provenance: upstream commit 6417edf99806b5aa93625622ba1726feae1a11fd
-    // (https://github.com/anomalyco/opencode/commit/6417edf99806b5aa93625622ba1726feae1a11fd,
-    // 2025-10-06, "Add todo list and session forking API endpoints") first added
-    // POST /session/:id/fork and shipped in v0.14.4
-    // (https://github.com/anomalyco/opencode/releases/tag/v0.14.4, 2025-10-07). The later v1.0.168
-    // changelog entry is only the TUI slash-command. 1.18.23 is still the first
-    // serve/attach runtime measured by Gugu; its floor is higher than the fork endpoint's
-    // floor, so installs below 1.18.23 remain disabled for the complete sessionpage contract.
+    // 1.18.23 is the first version this leg was measured on; 2.x starts the same way.
     'tui': { kind: 'semver-supported-floor', supportedFloor: '1.18.23', versionArgs: ['--version'] },
   },
   /**
@@ -233,16 +215,13 @@ export const opencodeSessionBundleDescriptor = {
     //    __snapshots__/acp-fixture.test.ts.snap 里 config.availableCommands 是满的,而该字段只由
     //    `available_commands_update` 这条 session/update 写入(session-core acp/reducer/reducer.ts:511),
     //    tooling/fixtures/acp/drive-parser.ts 只补 config_option_update —— 只能是 opencode 自己发的通知。
-    // ⚠️ 只取 acp-update 一个 channel:plugin-file.ts 那条 session.idle/session.error POST 到
-    //    GUGU_HOOK_PORT(由 宿主 agent-hook-service 的 deriveAgentStatus 消费)是
-    //    event-stream 的第二条通道,但一维只能记一个,ACP 腿这条更全,取它。
+    // ⚠️ 只取 acp-update 一个 channel:终端腿的状态插件(status-plugin-file.ts)是第二条通道,
+    //    但一维只能记一个,ACP 腿这条更全,取它。
     observability: { kind: 'native', channel: 'acp-update' },
     //  · session/request_permission 经 agent-client.ts:57 → session-manager.ts:641 → cell.ts:318
     //    落进 pendingPermissions → session-chat-ui/src/state/chat-state.ts:364 摆到界面 →
     //    cell.ts:299 由人点选回填,是带 options 的往返、❌ 不是单向通知。
-    //    这条腿确实按权限拦:opencode 只上报 build/plan 两档,「完全访问」只有 --auto /
-    //    OPENCODE_PERMISSION 那条 TUI 路给得了(index.ts:44-46 登记在案的缺口),所以 ACP 会话跑的是
-    //    「按配置权限执行」。⚠️ 证据分级:与 claude 不同,本目录没有可用的真机 transcript
+    //    ⚠️ 证据分级:与 claude 不同,本目录没有可用的真机 transcript
     //    (__snapshots__ 那份是 #2804 并入时留下的孤儿快照,那一跑 agent 一句都没答上来),
     //    所以判「通」的依据是**咕咕侧从客户端半边到界面回填没有任何截断点**,不是逐字录到过这次往返。
     // ❌ 不是澄清型的 mcp-elicitation / native-tool:咕咕没有那条路。
@@ -275,7 +254,7 @@ export function opencodeCredentialLifecycle(surface: HarnessSessionSurface) {
  * 这一家在 opencode 系共用件里的身份。报错串与目录名与重构前**逐字相同** ——
  * 那些串是用户会看见的、也是测试钉住的。
  */
-export const OPENCODE_FAMILY_CONFIG_SPEC: OpenCodeFamilyConfigSpec = {
+const OPENCODE_FAMILY_CONFIG_SPEC: OpenCodeFamilyConfigSpec = {
   displayName: 'OpenCode',
   configEnvKey: 'OPENCODE_CONFIG_CONTENT',
   runHomeSlug: 'opencode-capability-runs',
@@ -304,196 +283,82 @@ function modelConfig(model: SessionModelCapability | null): Record<string, unkno
  * `toolKeys` 从 opencode `packages/core/src/v1/config/permission.ts` 逐字转录
  * （2026-08-25 核对 opencode-ai@1.18.23）。MiMo 的那份**不一样**，别互相抄。
  */
-export const OPENCODE_FAMILY_PERMISSION_SPEC: OpenCodeFamilyPermissionSpec = {
+const OPENCODE_FAMILY_PERMISSION_SPEC: OpenCodeFamilyPermissionSpec & { subagentKey: string } = {
   displayName: 'OpenCode',
   toolKeys: [
     'read', 'edit', 'glob', 'grep', 'list', 'bash', 'task',
     'external_directory', 'todowrite', 'question', 'webfetch', 'websearch',
     'lsp', 'doom_loop', 'skill',
   ],
-  approvalGatedKeys: ['bash', 'webfetch', 'websearch', 'external_directory', 'doom_loop'],
+  approvalGatedKeys: ['edit', 'bash', 'webfetch', 'websearch', 'external_directory', 'doom_loop'],
+  subagentKey: 'task',
 };
 
-function permissionConfig(autonomy: SessionCapabilityBundle['autonomy']): Record<string, unknown> {
-  if (!autonomy) return {};
-
-  // `permissionMode` is transported unchanged until this provider boundary. OpenCode has two
-  // native control channels: `session/new.agent` selects `plan` or `build`, while the config
-  // document's `permission` rules control per-tool approval. An omitted field stays on the
-  // legacy coarse mode (`edit` for the old false boolean), so old callers retain their behavior.
-  if (autonomy.permissionMode !== undefined) {
-    // `OPENCODE_PERMISSION_MODES.plan` is a native session mode (`agent: 'plan'`), not a
-    // permission-rule alias. The session-create patch below is the only place that selects it.
-    if (autonomy.permissionMode === 'plan') return {};
-    const config = openCodeFamilyPermissionConfig(OPENCODE_FAMILY_PERMISSION_SPEC, {
-      mode: autonomy.permissionMode === 'full-access' ? 'full-access' : 'approval-required',
-    });
-    if (autonomy.permissionMode === 'read-only') {
-      // This branch is currently unreachable from the product because `OPENCODE_PERMISSION_MODES`
-      // declares only `plan` and `edit` (OpenCode has no advertised read-only tier). Keep the
-      // complete mapping so it becomes reachable without silently falling back to edit if that
-      // declaration later adds `read-only`; its product reachability then requires a declaration
-      // change, not a second materializer rule.
-      // OpenCode has no separate read-only mode in serve/attach. Deny `edit` explicitly and keep
-      // `bash: ask`: the latter is required because the provider has no OS sandbox, so a shell
-      // write must be blocked or ask instead of executing. The helper's approval-required rule
-      // set is `bash/webfetch/websearch/external_directory/doom_loop: ask`; all other tools,
-      // including `read/glob/grep/list/lsp`, remain on the provider's default allow rule. This
-      // is also the edit tier's contract, except edit does not add `edit: deny`.
-      // Cross-provider guarantee is intentionally different: Codex's `sandbox_mode=read-only`
-      // makes a write impossible (the command exits with an error, without asking), while
-      // OpenCode's tool-granular model cannot deny `bash` without also denying `ls/cat/grep`.
-      // Here a write may proceed only after the user approves the bash request; keep this ask
-      // shape instead of copying Codex's hard sandbox semantics into OpenCode.
-      const permission = config.permission;
-      if (typeof permission !== 'object' || permission === null) {
-        throw new Error('OpenCode read-only permission materialization did not produce a rule map');
-      }
-      return { permission: { ...permission, edit: 'deny' } };
-    }
-    return config;
-  }
-
-  return openCodeFamilyPermissionConfig(OPENCODE_FAMILY_PERMISSION_SPEC, autonomy);
-}
-
-function sessionCreatePatch(
-  autonomy: SessionCapabilityBundle['autonomy'],
-): Readonly<{ agent?: string }> | undefined {
-  return autonomy?.permissionMode === 'plan' ? { agent: 'plan' } : undefined;
-}
-
-function renderPromptBlocks(blocks: SessionPromptBlocks): string {
-  return (blocks.platform ?? '') + (blocks.identity ?? '');
-}
-
-function report(
-  ctx: SessionMaterializationContext,
-  bundle: SessionCapabilityBundle,
-  config: Record<string, unknown>,
-  promptValue: string
-): SessionMaterialization['report'] {
-  const loaded = () => ({ status: 'loaded' as const });
-  const absent = (unit: string) => ({
-    status: 'degraded' as const,
-    reason: { code: 'unverified' as const, reason: `No ${unit} was declared.` },
-  });
-  // #4895:event module 声明还在(descriptor.extension = event-module),但 OpenCode 把任何工作区
-  // 插件当 plugin origin 并在应答 ACP initialize 前冷装 46.4M 依赖树,而两条腿都没有它的消费者
-  // (无 `GUGU_HOOK_*`)⇒ 投放它只会打断启动。所以这一格既不 loaded 也不是「没声明」,而是
-  // 上游行为使其**不可安全交付**:degraded/upstream-broken。materializer 转而回收历史残留。
-  const packages = {
-    status: 'degraded' as const,
-    reason: {
-      code: 'upstream-broken' as const,
-      reason:
-        'OpenCode treats any workspace .opencode/plugins/*.js as a plugin origin and cold-installs '
-        + '@opencode-ai/plugin before answering ACP initialize; neither session surface consumes the module '
-        + '(no GUGU_HOOK_*), so it is retired rather than materialized (#4895).',
-    },
-  };
+/**
+ * @@@opencode-1x-subagent-approval - OpenCode 1.x drops a subagent's permission request over ACP: it looks the child
+ * session up, does not find it, and returns. The subagent waits for good and the turn never ends (measured 1.19.6: a
+ * command in `general` or `explore`, and `general` reading a `.env`). So what would ask is denied in both, and
+ * `general` says so, for the model to do that step itself, where approval works. 2.x sends the request (2.4.3).
+ */
+const OPENCODE_1X_SUBAGENTS = (() => {
+  const denied = Object.fromEntries(OPENCODE_FAMILY_PERMISSION_SPEC.approvalGatedKeys.map((key) => [key, 'deny']));
   return {
-    adapterId: 'opencode',
-    surface: ctx.surface,
-    units: {
-      mcp: loaded(),
-      env: loaded(),
-      model: bundle.model || typeof config.model === 'string' ? loaded() : absent('model'),
-      autonomy: bundle.autonomy ? loaded() : absent('autonomy'),
-      promptBlocks: promptValue ? loaded() : absent('prompt blocks'),
-      packages,
+    general: {
+      description: 'General-purpose agent for researching complex questions and executing multi-step tasks. Use this agent to '
+        + 'execute multiple units of work in parallel. Here it cannot run commands, open web pages, read .env files or leave '
+        + 'the project folder, because OpenCode 1.x does not pass on approval requests from subagents. Do those steps '
+        + 'yourself, and tell the user that OpenCode 2.x lets subagents ask for approval.',
+      permission: { ...denied, read: { '*.env': 'deny', '*.env.*': 'deny', '*.env.example': 'allow' } },
     },
-    discoveredCommands: [],
+    explore: { permission: denied },
   };
+})();
+
+// Inspect the exact config passed at spawn, not the version now installed. An ACP mode
+// switch changes the primary agent but cannot replace the 1.x subagent rules above.
+export function opencodePermissionReloadTarget(env: Readonly<Record<string, string>>) {
+  const spec = OPENCODE_FAMILY_CONFIG_SPEC;
+  const { agent } = parseOpenCodeFamilyConfig(spec, env[spec.configEnvKey]);
+  if (!agent || typeof agent !== 'object') return undefined;
+  const { general, explore } = agent as Record<string, unknown>;
+  return isDeepStrictEqual({ general, explore }, OPENCODE_1X_SUBAGENTS)
+    ? OPENCODE_PERMISSION_MODES['full-access'].id : undefined;
 }
+
+function permissionConfig(
+  autonomy: SessionCapabilityBundle['autonomy'],
+  _mcpServers: SessionCapabilityBundle['mcpServers'],
+  surface: HarnessSessionSurface,
+  harnessVersion: string | null | undefined,
+): Record<string, unknown> {
+  if (autonomy?.permissionMode === 'own') return {};
+  const config = openCodeFamilyModePermissionConfig(OPENCODE_FAMILY_PERMISSION_SPEC, autonomy, surface);
+  if (surface === 'acp' && autonomy && autonomy.permissionMode !== 'full-access' && !opencodeIs2x(harnessVersion)) {
+    return { ...config, agent: { ...config.agent as Record<string, unknown>, ...OPENCODE_1X_SUBAGENTS } };
+  }
+  // A terminal still carrying a pre-migration plan starts on its native plan agent.
+  return autonomy?.permissionMode === 'plan' && surface === 'tui' ? { ...config, default_agent: 'plan' } : config;
+}
+
+const OPENCODE_SESSION_BRAND: OpenCodeFamilySessionBrand = {
+  adapterId: 'opencode',
+  configSpec: OPENCODE_FAMILY_CONFIG_SPEC,
+  surfaces: opencodeSessionBundleDescriptor.surfaces,
+  credentialLifecycle: opencodeCredentialLifecycle,
+  modelConfig,
+  permissionConfig,
+  eventModulePath: OPENCODE_GUGU_EVENT_MODULE_PATH,
+  eventModuleContent: OPENCODE_PLUGIN_CONTENT,
+  statusPluginFiles: OPENCODE_STATUS_PLUGIN_FILES,
+  eventModuleRetiredReason:
+    'OpenCode treats any workspace .opencode/plugins/*.js as a plugin origin and cold-installs '
+    + '@opencode-ai/plugin before answering ACP initialize, so it is retired rather than materialized (#4895). '
+    + 'The terminal leg reports through the status plugin its config names.',
+};
 
 export function materializeOpencodeSessionBundle(
   ctx: SessionMaterializationContext,
   bundle: SessionCapabilityBundle
 ): SessionMaterialization {
-  if (!opencodeSessionBundleDescriptor.surfaces.includes(ctx.surface as never)) {
-    throw new Error(`OpenCode session adapter does not support surface '${ctx.surface}'`);
-  }
-  const credentialLifecycle = opencodeCredentialLifecycle(ctx.surface);
-  if (credentialLifecycle.delivery !== 'credential-proxy' || credentialLifecycle.recovery !== 'reopen') {
-    throw new Error(`OpenCode credential lifecycle for '${ctx.surface}' does not match OPENCODE_CONFIG_CONTENT`);
-  }
-  const runHome = openCodeFamilyRunHome(OPENCODE_FAMILY_CONFIG_SPEC, bundle);
-  const promptValue = renderPromptBlocks(bundle.promptBlocks);
-  const instructionsPath = join(runHome, 'instructions', 'gugu-session.md');
-  const baseConfig = parseOpenCodeFamilyConfig(
-    OPENCODE_FAMILY_CONFIG_SPEC,
-    bundle.env.OPENCODE_CONFIG_CONTENT
-  );
-  const merge = (base: Record<string, unknown>, patch: Record<string, unknown>) =>
-    mergeOpenCodeFamilyOwnedConfig(OPENCODE_FAMILY_CONFIG_SPEC, base, patch);
-  const config = merge(
-    merge(
-      merge(baseConfig, modelConfig(bundle.model)),
-      permissionConfig(bundle.autonomy),
-    ),
-    {
-      // ⚠️ 这一句**必须留在这里求值**,❌ 不许提到上面去当局部变量:它在缺 Authorization 令牌时
-      //    会抛,而提前求值会把它排到 model / permission 两次合并**之前** ——
-      //    于是「用户自己写过 permission」那一格撞车时,用户看到的错从「permission 撞车」
-      //    变成「MCP 令牌缺失」,病根指错了地方(单测抓到过,GATE-FAIL test:unit)。
-      mcp: openCodeFamilyMcpConfig(OPENCODE_FAMILY_CONFIG_SPEC, bundle),
-      ...(promptValue ? { instructions: [instructionsPath] } : {}),
-    }
-  );
-  // spec `mcp-session-toggle`:用户在 `/mcp` 里关掉的那几台,写成 `mcp.<名>.enabled = false`。
-  //
-  // ⚠️ **在合并之后**单独做 —— 上面那个 merge 对 `mcp` 下的同名是当场炸的,
-  //    而那条守卫防的是「咕咕顶掉用户同名的 server」;这里**同名正是目的**。
-  //
-  // ⚠️ 归属(`owner`)在这里现算,**❌ 不比对名字常量**:咕咕自己那几台就是 `bundle.mcpServers`
-  //    ——上面那个 patch 的 `mcp` 键正是逐个从它生成的,所以这是结构上的同一份事实,
-  //    不会随「声明名 ≠ 配置键」漂掉。领域规则拿到 `owner: 'gugu'` 后会把它按回开着:
-  //    关掉咕咕那台 = agent 变哑巴(活着、在干活、一个字传不回来),而用户只看到"没反应"。
-  //    面板不列它是第一道;这里是第二道,因为面板不是这条路径唯一的入口。
-  const guguOwned = new Set(bundle.mcpServers.map((server) => server.name));
-  const toggleServers: McpToggleServer[] = (bundle.mcpDisabled ?? []).map((name) => ({
-    name,
-    enabled: false,
-    owner: guguOwned.has(name) ? 'gugu' : 'user',
-  }));
-  const directive = mcpToggleDirective('config-content-enabled', toggleServers);
-  const configWithToggles =
-    directive.kind === 'config-content'
-      ? applyOpenCodeFamilyDisabledMcp(config, directive.disabled)
-      : config;
-  const env = definedEnv(bundle.env);
-  env.OPENCODE_CONFIG_CONTENT = JSON.stringify(configWithToggles);
-  const createPatch = sessionCreatePatch(bundle.autonomy);
-
-  // @@@no-workspace-plugin-4895 — event module 不再投放到**任何** task surface。
-  // OpenCode 把工作区里任何 `.opencode/plugins/*.js` 当 plugin origin,在应答 ACP `initialize` 前
-  // 同步冷装 `@opencode-ai/plugin`(46.4M effect 树);冷装一旦超过 `DEFAULT_READY_TIMEOUT_MS`(10s)
-  // 用户就看到 `Failed to load chat. / ACP initialize/ready timed out after 10000ms`(#4895)。
-  // 而这个模块本就零消费者:acp 是 `opencode acp` + connectStdioAcp 的 **stdio** 子进程,
-  // 经 `buildAgentEnv({ agentApiVars: true })` 起,**从不拿到 `GUGU_HOOK_*`**;tui 走
-  // serve/attach,回合边界从 serve 的 `/event` SSE 读,attach 那条 pty 同样没有 hook env。
-  // ⇒ 两条腿都不投放。materializer 反而在两条腿上发 `retiredArtifacts`,按**逐字节**回收咕咕自己
-  // 历史上写进工作区的那份插件(存量机器上它就是 ACP initialize 死循环的根)。见 spec [[opencode-session-bundle]]。
-  const artifacts = promptValue
-    ? [{ path: instructionsPath, content: promptValue, mode: 0o600 as const }]
-    : [];
-  const retiredArtifacts = [
-    {
-      path: join(ctx.cwd, OPENCODE_GUGU_EVENT_MODULE_PATH),
-      content: OPENCODE_PLUGIN_CONTENT,
-      target: 'workspace' as const,
-    },
-  ];
-
-  return {
-    argsAppend: [],
-    env,
-    ...(createPatch ? { sessionCreatePatch: createPatch } : {}),
-    acp: { mcpServers: [] },
-    configMerges: [],
-    artifacts,
-    retiredArtifacts,
-    report: report(ctx, bundle, config, promptValue),
-  };
+  return materializeOpenCodeFamilySession(OPENCODE_SESSION_BRAND, ctx, bundle);
 }

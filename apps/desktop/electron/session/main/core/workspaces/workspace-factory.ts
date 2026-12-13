@@ -1,10 +1,9 @@
 import { ok } from '@gugu/session-shared';
+import type { CanonicalPath } from '@gugu/session-core/files';
 import { LocalSessionProvider } from '@main/core/sessions/impl/local-session';
 import type { SessionProvider } from '@main/core/sessions/types';
 import { LocalExecutionContext } from '@main/core/execution-context/local-execution-context';
-import { FileTreeProjector } from '@main/core/files/file-tree/projector';
-import { GitRepositoryFetchService } from '@main/core/git/repository/fetch-service';
-import { GitRepositoryService } from '@main/core/git/repository/service';
+import { DirectoryGit, workspaceGit } from '@main/core/git/repository/directory-git';
 import { previewServerService } from '@main/core/preview-servers/preview-server-service-instance';
 import type { RuntimeManager } from '@main/core/runtime/types';
 import { workspaceFileIndexService } from '@main/core/search/workspace-file-index-service';
@@ -22,7 +21,7 @@ import { handleGitWorktreeUpdate } from '@main/core/workspaces/workspace-worktre
 import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
 import type { IFileSystem } from '@gugu/session-core/files';
-import { fileChangesChannel, fileTreeProjectionChannel } from '@shared/core/fs/fsEvents';
+import { fileChangesChannel } from '@shared/core/fs/fsEvents';
 import {
   PROJECT_CONFIG_FILE,
   PROJECT_CONFIG_FILE_NAMES,
@@ -39,24 +38,17 @@ import { getSessionEnvVars } from './workspace-env';
 export type WorkspaceFactoryContext = {
   /** 第一次把这个工作区挂上的那条会话。 */
   session: MountedSession;
-  workDir: string;
+  workDir: CanonicalPath;
   projectId: string;
   projectPath: string;
   workspaceRuntime: { manager: Pick<RuntimeManager, 'acquire'> };
   settings: ProjectSettingsProvider;
   logPrefix: string;
-  /** gugu #2358: 非 git 项目 —— 不开 git worktree,工作区无 git 服务,agent 直接在目录里跑。 */
-  gitless?: boolean;
   /**
-   * #7341 拿工作区时按哪个目录复查「还是不是 git」;不给 = `projectPath`(根目录与旧 worktree 行一直如此)。
-   * 挂上来的文件夹是它自己的仓库或根本不是仓库,要照它自己的目录判(workspace-git-context.ts)。
+   * The repository this workspace's directory belongs to (the project's own, for its root). Absent = the workspace's
+   * directory is its own repository or none (#7341 attached folders); the workspace then reads and owns it.
    */
-  gitProbePath?: string;
-  /** Inject an existing repository service (e.g. the project-level singleton). */
-  gitRepository?: GitRepositoryService;
-  /** Inject an existing fetch service. When absent, the factory creates and manages one.
-   *  Lifecycle (start/stop) is only managed by the factory when it creates the instance. */
-  gitRepositoryFetchService?: GitRepositoryFetchService;
+  git?: DirectoryGit;
   extraHooks?: {
     onCreate?: (ws: Workspace) => Promise<void>;
     onDestroy?: (ws: Workspace) => Promise<void>;
@@ -78,13 +70,8 @@ export function createWorkspaceFactory(
 
     const ctx = new LocalExecutionContext();
 
-    const runtime = await acquireWorkspaceRuntime(
-      context.workspaceRuntime,
-      workDir,
-      context.gitless ?? false,
-      context.gitless === undefined ? undefined : (context.gitProbePath ?? context.projectPath)
-    );
-    const { gitWorktree, fileTree, filesRuntime } = runtime;
+    const runtime = await acquireWorkspaceRuntime(context.workspaceRuntime, workDir);
+    const { fileTree, filesRuntime } = runtime;
     const openedFileSystem = filesRuntime.fileSystem();
     if (!openedFileSystem.success) {
       await runtime.release();
@@ -133,28 +120,16 @@ export function createWorkspaceFactory(
       terminals: workspaceTerminals,
     });
 
-    // gugu #2358: 非 git 项目无 gitWorktree/gitRepository → git 服务全缺省。
-    const gitRepository = gitWorktree
-      ? context.gitRepository ?? new GitRepositoryService(gitWorktree.repository, context.settings)
-      : undefined;
-
-    const ownsFetchService = !context.gitRepositoryFetchService && !!gitRepository;
-    const gitRepositoryFetchService = gitRepository
-      ? context.gitRepositoryFetchService ??
-        new GitRepositoryFetchService(gitRepository, () => gitRepository.getBaseRemote())
-      : undefined;
-    let unsubscribeGitUpdates: (() => void) | undefined;
-    let unsubscribeFileChanges: (() => void) | undefined;
-
-    const fileTreeProjector = new FileTreeProjector(fileTree, (update) =>
-      events.emit(fileTreeProjectionChannel, {
-        projectId: context.projectId,
-        workspaceId,
-        subscriptionId: update.subscriptionId,
-        version: update.version,
-        scopes: update.scopes,
-      })
+    const directoryGit = context.git ??
+      new DirectoryGit(workDir, filesRuntime.path.join(workDir, '.git'), runtime.git, fileSystem, context.settings);
+    const git = workspaceGit(directoryGit, workDir, runtime.git, (worktree) =>
+      worktree.subscribe((update) =>
+        handleGitWorktreeUpdate(workspaceId, update, (emitted) => {
+          events.emit(gitWorktreeUpdateChannel, { projectId: context.projectId, workspaceId, update: emitted });
+        })
+      )
     );
+    let unsubscribeFileChanges: (() => void) | undefined;
 
     const watchedDirectories = new Set<() => void>();
     const workspace: Workspace = {
@@ -171,22 +146,22 @@ export function createWorkspaceFactory(
         watchedDirectories.add(release);
         return ok(release);
       },
-      nudge: () => filesRuntime.nudge(workDir),
+      // A nudge is also a read of whether the directory has Git: a repository made since (`git init`) opens here.
+      nudge: async () => {
+        await git.read();
+        return filesRuntime.nudge(workDir);
+      },
       id: workspaceId,
       path: workDir,
       configPath,
       fileSystem,
       fileTree,
-      fileTreeProjector,
-      gitWorktree,
+      git: git.read,
       settings: context.settings,
       lifecycleService,
-      gitRepository,
-      gitRepositoryFetchService,
       dispose: async () => {
-        unsubscribeGitUpdates?.();
-        unsubscribeGitUpdates = undefined;
-        fileTreeProjector.dispose();
+        await git.close();
+        if (!context.git) await directoryGit.close();
         unsubscribeFileChanges?.();
         unsubscribeFileChanges = undefined;
         for (const release of [...watchedDirectories]) release();
@@ -207,19 +182,6 @@ export function createWorkspaceFactory(
             return fs.success ? fs.data.enumerate(root, options) : fs;
           },
         });
-        // gugu #2358: 非 git 工作区无 gitWorktree,不订阅 git 更新。
-        if (ws.gitWorktree) {
-          const gitWorktree = ws.gitWorktree;
-          unsubscribeGitUpdates = gitWorktree.subscribe((update) =>
-            handleGitWorktreeUpdate(workspaceId, update, (emitted) => {
-              events.emit(gitWorktreeUpdateChannel, {
-                projectId: context.projectId,
-                workspaceId,
-                update: emitted,
-              });
-            })
-          );
-        }
         // 这条变更流是共享的:编辑器里打开的任何文件(哪怕在 dist/、build/、.claude/ 下)、HTML 预览引用的资源、
         // 项目设置、文件索引都从这里拿。所以 ❌ 拿搜索索引的边界剪它 —— 那会让 dist/ 下打开的页签永远收不到变化;
         // 索引自己在 applyChanges 里照自己的边界再筛一遍。
@@ -254,9 +216,6 @@ export function createWorkspaceFactory(
           });
         }
 
-        if (ownsFetchService) {
-          gitRepositoryFetchService?.start();
-        }
         void (async () => {
           if (scripts?.setup && (projectSettings.autoRunSetupScriptOnSessionCreation ?? true)) {
             const setupResult = await runLifecycleScriptWithPolicy({
@@ -303,9 +262,6 @@ export function createWorkspaceFactory(
 
       onDestroy: async (ws) => {
         await previewServerService.stopForWorkspace(context.projectId, workspaceId);
-        if (ownsFetchService) {
-          gitRepositoryFetchService?.stop();
-        }
         workspaceFileIndexService.onWorkspaceDeactivated(workspaceId);
         const latestProjectSettings = await context.settings.get();
         const latestSessionSettings = await getEffectiveSessionSettings({

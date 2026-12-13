@@ -5,7 +5,6 @@ import { sx } from '@session-chat/styles/sprinkles.css';
 import { vars } from '@session-chat/styles/theme.css';
 import { summaryChip } from '@session-chat/components/primitives/summary-chip.css';
 import { createVariableThemeContract } from '@session-chat/styles/variable-theme-contract.css';
-import { TOOL_THUMB_GAP, TOOL_THUMB_H, TOOL_THUMB_PAD_TOP, TOOL_THUMB_W } from './tool-images';
 
 // ── Runtime geometry contract ─────────────────────────────────────────────────
 
@@ -93,18 +92,11 @@ export const toolName = style({
 // 两处各写一份迟早会分叉,而「shell 命令和搜索查询看上去是同一类东西」正是这一轮的目的。
 export const toolSummary = style([summaryChip]);
 
-export const toolStatusIcon = style({
+const toolStatusIcon = style({
   marginLeft: 'auto',
   display: 'inline-flex',
   flexShrink: 0,
 });
-
-export const toolPermissionIcon = style([
-  toolStatusIcon,
-  {
-    color: vars.fgPermission,
-  },
-]);
 
 export const toolErrorIcon = style([
   toolStatusIcon,
@@ -116,57 +108,6 @@ export const toolErrorIcon = style([
 // 「做完了」那个绿勾已退休(#4981):这一格只留需要读者看一眼的记号。
 // 理由写在 `Tool.tsx` 的渲染处 —— 上游 tool-call 与 tool-timeline 在这一格上说的不是
 // 一件事,gugu 的工具行两个身份都当,只能取一个,取的是 timeline。
-
-// ── Picture strip (tool-images.ts) ────────────────────────────────────────────
-
-// Every number here is the one tool-images.ts measured with: the strip's height is set inline from the strip, the
-// boxes are fixed, and the picture is contained in its box — so no picture, of any size, moves the row.
-export const toolThumbs = style({
-  display: 'flex',
-  alignItems: 'flex-start',
-  gap: `${TOOL_THUMB_GAP}px`,
-  paddingTop: `${TOOL_THUMB_PAD_TOP}px`,
-  boxSizing: 'border-box',
-  flexShrink: 0,
-  overflow: 'hidden',
-});
-
-export const toolThumb = style({
-  position: 'relative',
-  flex: '0 0 auto',
-  width: `${TOOL_THUMB_W}px`,
-  maxWidth: '100%',
-  height: `${TOOL_THUMB_H}px`,
-  padding: 0,
-  border: 'none',
-  borderRadius: vars.radiusMd,
-  background: vars.bgHover,
-  overflow: 'hidden',
-  cursor: 'zoom-in',
-});
-
-globalStyle(`${toolThumb}:hover`, { background: vars.bgPress });
-
-export const toolThumbImage = style({
-  display: 'block',
-  width: '100%',
-  height: '100%',
-  objectFit: 'contain',
-});
-
-/** 「还有几张」:一枚小片压在最后一个框的右下角,❌ 盖住整张图。 */
-export const toolThumbMore = style({
-  position: 'absolute',
-  right: '4px',
-  bottom: '4px',
-  padding: '0 6px',
-  borderRadius: vars.radiusFull,
-  background: vars.bg,
-  color: vars.fg,
-  // 标记档 12/18(#7333)。
-  fontSize: vars.typeChromeTinyFontSize,
-  lineHeight: '18px',
-});
 
 // ── Payload panel ─────────────────────────────────────────────────────────────
 
@@ -214,6 +155,11 @@ export const toolPayloadLine = style({
   fontWeight: vars.typeCodeFontWeight,
   fontFamily: vars.typeCodeFontFamily,
   userSelect: 'text',
+  // Hanging indent: a line opens with its two-column marker (`! `, `→ `, or two spaces under it), and the part a long
+  // line wraps onto starts under the text, ❌ back at the marker's column. `PAYLOAD_HANG_COLUMNS` in tool.layout
+  // measures the wrap against the narrower width these lines really have.
+  paddingLeft: '2ch',
+  textIndent: '-2ch',
 });
 
 // Request reads as the quieter half — it restates what the header already
