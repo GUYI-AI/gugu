@@ -1427,6 +1427,20 @@ describe('session timeline service', () => {
     service.unsubscribe('sub-1');
   });
 
+  it('an ACP session opens on its journal while its turn runs, though its agent keeps a record gugu reads', async () => {
+    const inputs: Array<{ locator: unknown; journalPrimary?: boolean }> = [];
+    service.setSessionTimelineFactory(async ({ locator, journal, journalPrimary }) => {
+      expect(journal?.providerSessionId).toBe('conv-1');
+      inputs.push({ locator, journalPrimary });
+      return makeTimeline().timeline;
+    });
+    state.rows = [row({ provider: 'claude', providerSessionId: null, agentStatus: 'working', config: { type: 'acp', firstUtterance: 'hi' } })];
+    expect(await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'sub-1', cursor: UNKNOWN }, () => undefined)).toMatchObject({ ok: true });
+    await awaitFact('the journal timeline opened', () => inputs.length > 0 || undefined);
+    expect(inputs).toEqual([{ locator: null, journalPrimary: true }]);
+    service.unsubscribe('sub-1');
+  });
+
   describe('a record its agent has not written yet (@@@record-arrival)', () => {
     // The factory finds no record (as Claude Code's, written after the first prompt) until the file is there; the wait
     // watches the very file the harness reported (`nativeRecord`), on the real file system.

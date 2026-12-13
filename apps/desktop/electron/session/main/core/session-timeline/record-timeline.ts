@@ -26,8 +26,10 @@ export type SessionTimelineFactory = (input: {
   onError?: (error: unknown) => void;
   /** The agent's record; null = it has none gugu reads, and the journal is all there is. */
   locator: SessionRecordLocator | null;
-  /** Gugu's journal of the session (`session-journal.ts`), read beside the record. */
+  /** Gugu's journal of the session (`session-journal.ts`): an ACP session's turns; a pty session's sent turns. */
   journal?: SessionRecordLocator | null;
+  /** The journal is the session's turns and the record only fills them in (an ACP session); else the record is. */
+  journalPrimary?: boolean;
   conversationId: string;
   /** 记录里认出来的提问宿主能不能代答(#6798);能 ⇒ 提问结算带上整份题目。 */
   answerableQuestions?: boolean;
@@ -42,7 +44,7 @@ export type SessionTimelineFactory = (input: {
  * The session's record and journal are folded on the fold thread (@@@one-fold, `fold-worker.ts`), and followed here
  * (`FoldFeed`): this thread holds the tail the fold pushes, the runtime's turn and the live state, never the record.
  */
-const defaultTimelineFactory: SessionTimelineFactory = async ({ locator, journal, conversationId: sessionId, answerableQuestions, parentLineage, onError }) => {
+const defaultTimelineFactory: SessionTimelineFactory = async ({ locator, journal, journalPrimary, conversationId: sessionId, answerableQuestions, parentLineage, onError }) => {
   const { createFeedTimeline, createSessionRecordSource, createSessionTimeline, emptyRecordSource, readRecordImage } = await import(
     '@gugu/session-core/session-record'
   );
@@ -51,7 +53,7 @@ const defaultTimelineFactory: SessionTimelineFactory = async ({ locator, journal
   const row = readSessionRow(sessionId, { includeArchived: true });
   const pty = row && row.runtime !== 'acp';
   const hostTurnEnds = pty && locator ? ptyTurnEnds(sessionId, locator.providerSessionId) : undefined;
-  const request = foldRequest({ locator, journal: journal ?? null, sessionId, parentLineage, answerableQuestions, journalPrimary: !!row && row.runtime === 'acp' });
+  const request = foldRequest({ locator, journal: journal ?? null, sessionId, parentLineage, answerableQuestions, journalPrimary });
   let timeline: SessionTimeline;
   if (request) {
     const feed = await openFeed({ ...request, ...(hostTurnEnds ? { hostEnds: hostTurnEnds.read() } : {}) }, hostTurnEnds, onError);
@@ -64,6 +66,7 @@ const defaultTimelineFactory: SessionTimelineFactory = async ({ locator, journal
       sessionId,
       ...(hostTurnEnds ? { hostTurnEnds } : {}),
       ...(journal ? { journal: createSessionRecordSource(journal) } : {}),
+      ...(journalPrimary && journal ? { journalPrimary: true } : {}),
       ...(answerableQuestions ? { answerableQuestions } : {}),
       hostPrompts: (digest) => nativePromptReceipt(sessionId, digest),
       promptTurns: { byReceipt: (digest) => promptTurnsByReceipt(sessionId, digest), byNativeId: (nativeId) => promptTurnByNativeId(sessionId, nativeId) },

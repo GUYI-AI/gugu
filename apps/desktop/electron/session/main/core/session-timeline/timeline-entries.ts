@@ -16,7 +16,7 @@ import { sessionLife } from '@main/core/sessions/session-life';
 import { attachInteractive } from './live-feed';
 import { foldedIndexSources, timelineFactory } from './record-timeline';
 import { entries, type TimelineEntry } from './timeline-entry-cache';
-import { journalOnly, locateRow, readSessionRow, remoteAnswerFor, summaryRuntime } from './session-rows';
+import { opensOnJournal, locateRow, readSessionRow, remoteAnswerFor, summaryRuntime } from './session-rows';
 
 /**
  * 宿主侧会话时间线服务。
@@ -121,9 +121,9 @@ export async function acquire(conversationId: string, { cachedOnly = false } = {
   if (cachedOnly) return fail('timeline_unavailable', 'The session timeline is not loaded.');
 
   const location = locateRow(row);
-  // An ACP session's journal holds the turns gugu adds to it, and all its turns when its agent keeps no record gugu reads.
+  // An ACP session's journal is its turns (the record only fills in); a pty session has one once gugu sent it a turn.
   const journal = summaryRuntime(row.runtime) === 'acp' || journalHasTurns(conversationId) ? journalLocator(conversationId) : null;
-  if (!location.supported && !(journal && journalOnly(row))) {
+  if (!location.supported && !(journal && opensOnJournal(row))) {
     // 没有记录可读也要打得开(spec session-always-openable):给一个只含第一句话的替身,
     // 为什么、怎么再试由各端按会话摘要画在转录末尾。❌ 回 record_unsupported 让它变成一行点不开的灰字。
     return { ok: true, value: standInEntry(row) };
@@ -155,7 +155,7 @@ export async function acquire(conversationId: string, { cachedOnly = false } = {
   const generation = resetGeneration;
   // 审批只有 ACP 腿有可结算的请求 id；TUI 腿的审批画在终端里，没有通道
   // （`write-bridge` 对它 fail loud）。所以这条订阅只对 ACP 腿开。
-  const promise = factory({ locator: location.supported ? location.locator : null, journal, conversationId, answerableQuestions: remoteAnswerFor(row),
+  const promise = factory({ locator: location.supported ? location.locator : null, journal, journalPrimary: summaryRuntime(row.runtime) === 'acp', conversationId, answerableQuestions: remoteAnswerFor(row),
     onError: error => recordFailed(conversationId, error) }).then((timeline) => registerOpenedTimeline(timeline, conversationId, generation, location, row));
   opening.set(conversationId, promise);
   try {

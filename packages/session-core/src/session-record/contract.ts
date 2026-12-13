@@ -438,7 +438,7 @@ export type TimelineSnapshot = {
   queuedPrompts?: Pick<QueuedPrompt, 'id' | 'text' | 'queueEdit' | 'clientMessageId'>[];
   /** Actual in-flight reply stage; absent on older hosts, null when no live reply is present. */
   liveReply?: SessionLiveReply | null;
-  /** Live presentation only; not serialized into the native-record archive. */
+  /** Live presentation only; not kept in the fold checkpoint or the stored turns. */
   terminals?: readonly TerminalState[];
   /** Running subagents with their calls; absent on older hosts. See `TimelineSubagent`. */
   subagents?: TimelineSubagent[];
@@ -493,7 +493,7 @@ export type TimelineBatch = {
   /** Running subagents, each with the calls changed since `from`; absent on older hosts. See `TimelineSubagent`. */
   subagents?: TimelineSubagent[];
   /**
-   * Live presentation only; not serialized into the native-record archive. Without `terminalIds`: the whole list. With
+   * Live presentation only; not kept in the fold checkpoint or the stored turns. Without `terminalIds`: the whole list. With
    * `terminalIds`: only the terminals changed since `from` (asked for with `terminalPatch`). Absent: unchanged.
    */
   terminals?: readonly TerminalState[];

@@ -13,7 +13,7 @@ import { getPlugin, isValidProviderId } from '@main/core/agents/plugin-registry'
 import { db } from '@main/db/client';
 import { sessions, projects, type SessionRow } from '@main/db/schema';
 import { log } from '@main/lib/logger';
-import { locateSessionRecord, sessionRecordHarnessForProvider, type SessionRecordLocation } from './locate';
+import { locateSessionRecord, type SessionRecordLocation } from './locate';
 import { journalHasTurns, journalLocator } from '../sessions/session-journal';
 import { isAgentActive, parseAgentStatus } from '@gugu/core/shared/agentStatus';
 import { knownHarnessConfigRoots } from '@main/core/agent-hooks/harness-config-roots';
@@ -194,12 +194,13 @@ export async function sessionRecordFile(sessionId: string) {
 }
 
 /**
- * Its agent keeps no record gugu reads: gugu's journal is its record once it holds a turn, or once a turn runs. The
- * first turn is journaled only when it ends; a stand-in while it runs would hide it, since a stand-in takes no live turn.
+ * The session opens on gugu's journal: an ACP session's turns are the journal's, whatever record its agent keeps, once it
+ * holds a turn or a turn runs. The first turn is journaled only when it ends; a stand-in while it runs would hide it,
+ * since a stand-in takes no live turn.
  */
-export function journalOnly(row: SessionRow): boolean {
+export function opensOnJournal(row: SessionRow): boolean {
   if (!row.providerSessionId && journalHasTurns(row.id)) return true;
-  if (summaryRuntime(row.runtime) !== 'acp' || sessionRecordHarnessForProvider(row.provider) !== null) return false;
+  if (summaryRuntime(row.runtime) !== 'acp') return false;
   const status = parseAgentStatus(row.agentStatus);
   return journalHasTurns(row.id) || isAgentActive(status === null ? null : { status });
 }
@@ -207,7 +208,7 @@ export function journalOnly(row: SessionRow): boolean {
 /** The session has a record to read by now: a stand-in for it gives way to the timeline of that record. */
 export function recordReadable(conversationId: string): boolean {
   const row = readSessionRow(conversationId);
-  return row !== null && (locateRow(row).supported || journalOnly(row));
+  return row !== null && (locateRow(row).supported || opensOnJournal(row));
 }
 
 export function indexSource(row: SessionRow, location: SessionRecordLocation): IndexSource {

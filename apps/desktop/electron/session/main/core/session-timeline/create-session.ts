@@ -151,7 +151,7 @@ export async function harnessOptions(): Promise<SessionpageHarnessOption[]> {
       name: agent.name,
       status: agent.status,
       reading: agent.reading,
-      // A chat session is read from gugu's own journal when the agent keeps no record gugu reads (`journalOnly`).
+      // A chat session is read from gugu's own journal when the agent keeps no record gugu reads (`opensOnJournal`).
       watchable: sessionRecordHarnessForProvider(agent.id) !== null || sessionViews.includes('general'),
       sessionViews,
       permissionModes: declaredPermissionModes(agent),
