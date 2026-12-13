@@ -13,7 +13,7 @@ import { RETIRED_REMOTE_WORKSPACE_MESSAGE } from '@main/core/workspaces/resolve-
 import { getSessions } from '@main/core/sessions/getSessions';
 import { sessionService } from '@main/core/sessions/session-service';
 import { recordRuntimeForkOwnership } from '@main/core/sessions/runtime-fork-ownership';
-import type { LegAdapter, LegStartStep, PendingRow } from '../sessions/session-life-adapter';
+import { rowSource, type LegAdapter, type LegStartStep, type PendingRow } from '../sessions/session-life-adapter';
 import { forkStore, type RuntimeFork } from '../sessions/session-life-forks';
 import { localAgentForSession } from '@main/core/sessionpage/sessionpage-session-agent';
 import { acpAgentStatusBridge } from './agent-status-bridge';
@@ -376,8 +376,9 @@ function sendAcpPrompt(
 ): Promise<AcpAdmission> {
   const { sessionId } = attempt;
   const { delivery } = pending.message;
-  // The row carries the sender's choice; an envelope's own origin is still read from its text.
-  const origin = turn.origin ?? delivery?.origin;
+  // The row carries the sender's choice. The owner's own private-chat message is their words (`manual`), said by the
+  // row's source; any other envelope is a communication.
+  const origin = turn.origin ?? delivery?.origin ?? (rowSource(pending) === 'ownerDm' ? 'manual' as const : undefined);
   // The host decided: steer goes into the running turn; nothing goes into the runtime's queue. Where the runtime cannot
   // take it now (an idle-only agent working, a steer while it cancels or compacts) it says busy, and the row waits for idle.
   return injectEmdashPromptDetached(sessionId, pending.message.text, {

@@ -1,5 +1,5 @@
 import type { PromptInput } from '@gugu/session-core/acp/client';
-import { isHumanDmDelivery, readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
+import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { getAcpRuntimeClient } from './runtime-process/host';
 import { withDeferredMessagesBeforeAdmission } from '../sessions/session-deferred-messages';
 import { err, ok, toSerializedError, type Result, type SerializedError } from '@gugu/session-shared';
@@ -8,8 +8,10 @@ type DetachedPromptOptions = Pick<
   PromptInput, 'clientMessageId' | 'sentAt' | 'coalesceKey' | 'origin' | 'hiddenContext' | 'attachments' | 'annotations' | 'pictureSizes'
 > & { steerIfBusy?: boolean; noQueue?: boolean; deferredDispatch?: true };
 
-function promptOrigin(text: string, prepared: string, opts?: DetachedPromptOptions): PromptInput['origin'] {
-  return opts?.origin ?? (isHumanDmDelivery(text) ? 'manual' : readDeliveryEnvelope(prepared) ? 'communication' : 'manual');
+/** The caller says whose words these are (the owner's own private-chat message is `manual`); unsaid, an envelope is a
+ * communication and anything else was typed. */
+function promptOrigin(prepared: string, opts?: DetachedPromptOptions): PromptInput['origin'] {
+  return opts?.origin ?? (readDeliveryEnvelope(prepared) ? 'communication' : 'manual');
 }
 
 function buildDetachedPrompt(text: string, prepared: string, opts?: DetachedPromptOptions, deferred?: string): PromptInput {
@@ -22,7 +24,7 @@ function buildDetachedPrompt(text: string, prepared: string, opts?: DetachedProm
     ...(hiddenContext ? { hiddenContext } : {}),
     ...(opts?.attachments?.length ? { attachments: opts.attachments } : {}),
     ...(opts?.pictureSizes ? { pictureSizes: opts.pictureSizes } : {}),
-    origin: promptOrigin(text, prepared, opts),
+    origin: promptOrigin(prepared, opts),
     ...(opts?.coalesceKey ? { coalesceKey: opts.coalesceKey } : {}),
   };
 }

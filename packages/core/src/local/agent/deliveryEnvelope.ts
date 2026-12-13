@@ -1109,9 +1109,3 @@ function escapeXmlAttribute(value: string): string {
 function toCdata(value: string): string {
   return value.replaceAll(']]>', ']]]]><![CDATA[>')
 }
-
-/** Human DMs use the same manual queue as the project composer; agent communications keep their own admission policy. */
-export function isHumanDmDelivery(text: string): boolean {
-  const parts = readDeliveryEnvelope(text)?.segments
-  return !!parts?.length && parts.every(({ facts }) => facts?.route === 'chat' && facts.fromType === 'human' && facts.chatKind === 'dm')
-}

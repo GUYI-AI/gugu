@@ -143,14 +143,15 @@ describe('shared ACP prompt admission', () => {
     expect(userTexts).toEqual(['Run the long tool', ...texts]);
   });
 
-  it('keeps human DMs in the same editable manual queue as project prompts', async () => {
+  // Whose words a prompt is comes from its caller (the queued row's source), never from parsing the envelope.
+  it('keeps the owner\'s private-chat messages in the same editable manual queue as project prompts', async () => {
     const { harness, runtime, finish } = await busySession();
     const envelopes = ['first request', 'second request'].map((content, index) => renderDeliveryEnvelope({
       route: 'chat', chat: 'dm-1', chatKind: 'dm', from: 'Owner', fromId: 'user:owner', fromType: 'human',
       messageId: `msg:human-${index}`, at: '2026-10-24 20:00 UTC', content,
     }));
     const deliveries = [];
-    for (const text of envelopes) deliveries.push(await injectEmdashPromptDetached('conv-1', text));
+    for (const text of envelopes) deliveries.push(await injectEmdashPromptDetached('conv-1', text, { origin: 'manual' }));
     const state = runtime.getSessionState('conv-1');
     expect(state.queuedPrompts.map(prompt => prompt.origin)).toEqual(['manual', 'manual']);
     await finish();

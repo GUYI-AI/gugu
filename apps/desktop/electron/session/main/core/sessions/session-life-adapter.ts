@@ -1,3 +1,9 @@
+// WHICH ROWS GO IN WHILE THE AGENT WORKS IS DECIDED IN pendingView BELOW FROM ONE TABLE: DELIVERY_POLICY IN
+// packages/core/src/local/delivery/policy.ts, KEYED BY rowSource(row). THE SOURCE COMES FROM THE CLOUD ROWS THE QUEUED ROW
+// SETTLES, NEVER FROM ITS TEXT. A ROOM'S MESSAGE STEERS IN WHERE THE CHANNEL TAKES INPUT MID-REPLY; THE OWNER'S
+// PRIVATE-CHAT MESSAGE WAITS FOR IDLE. EITHER WAY ITS SOURCES ARE MARKED READ WHEN THE CHANNEL ACCEPTS IT, AND ONLY THEN:
+// receiptEffects IN step.ts. READ STATE HAS NOTHING TO DO WITH TOOL-BOUNDARY INJECTION AND NOTHING TO DO WITH THE DAMN
+// TURN. IF YOU ARE ABOUT TO MAKE IT WAIT FOR EITHER, OR TO WRITE IT EARLIER "SO THE PULL STOPS", STOP.
 import type {
   ExitFact, Gen, Have, PendingView, SerializedError, StageName, StageOut, Timing,
 } from '@gugu/core/local/session-life/types';
@@ -6,7 +12,7 @@ import type { SessionMessage, SessionMessageDelivery } from '@shared/core/sessio
 import type { QueuedPromptEdit } from '@gugu/session-core/acp/client';
 import { CONTEXT_COMMAND } from '@gugu/session-core/acp/commands';
 import type { AgentInboxSource } from '@gugu/core/local/agent/agentInboxReader';
-import { isHumanDmDelivery } from '@gugu/core/local/agent/deliveryEnvelope';
+import { DELIVERY_POLICY, deliverySource, type DeliverySource } from '@gugu/core/local/delivery/policy';
 
 /** One inbox row an inbox-batch settles: marked read (with what acceptance records) when the agent accepts the batch. */
 export type PendingSource = AgentInboxSource & { readonly agentUserId: string };
@@ -74,8 +80,12 @@ export const isInserted = ({ message: { delivery } }: Pick<PendingRow, 'message'
 /** A `/compact` never goes into a running turn and never stops one, even sent now: it waits for that turn to end. */
 export const isCompact = ({ message }: Pick<PendingRow, 'message'>): boolean => CONTEXT_COMMAND.exec(message.text)?.[1] === 'compact';
 
-/** What the life reducer reads of a session's rows: their states, and which waiting rows may go in mid-reply. A person's
- * message (queue) and a personal DM wait for the agent unless inserted; other deliveries go in where the harness takes them. */
+/** Where a row came from: the cloud rows it settles say so. Its text is never asked. */
+export const rowSource = (row: Pick<PendingRow, 'sources'>): DeliverySource => deliverySource(row.sources.map(source => source.row));
+
+/** What the life reducer reads of a session's rows: their states, and which waiting rows may go in mid-reply. A message
+ * its sender queued waits for the agent unless inserted; any other goes in where the harness takes it when its source
+ * does (DELIVERY_POLICY: the owner's private-chat message waits, a room's does not). */
 export function pendingView(rows: readonly PendingRow[]): PendingView {
   const queued = rows.filter(row => row.state === 'queued'), dispatching = rows.filter(row => row.state === 'dispatching')
   return {
@@ -84,7 +94,7 @@ export function pendingView(rows: readonly PendingRow[]): PendingView {
     dispatchingInserts: dispatching.filter(row => discardable(row) && isInserted(row)).map(row => row.seq),
     inserted: queued.filter(isInserted).map(row => row.seq),
     betweenTurns: queued.filter(row => row.message.delivery?.afterTurn || isCompact(row)).map(row => row.seq),
-    eager: queued.filter(row => !row.message.delivery?.queue && !isHumanDmDelivery(row.message.text)).map(row => row.seq),
+    eager: queued.filter(row => !row.message.delivery?.queue && DELIVERY_POLICY[rowSource(row)].whenBusy === 'now').map(row => row.seq),
     editing: queued.filter(row => row.message.delivery?.queueEdit).map(row => row.seq),
     ownIds: Object.fromEntries(rows.filter(row => (row.state === 'queued' || row.state === 'dispatching') && discardable(row)).map(row => [row.seq, row.message.id])),
   }

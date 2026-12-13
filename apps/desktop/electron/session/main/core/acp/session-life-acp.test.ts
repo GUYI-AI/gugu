@@ -398,6 +398,16 @@ describe('session-life ACP leg', () => {
     await adapter.dispatch({ capabilities: { injection: { firstTurn: { kind: 'plain' } } } } as never, first, ctx());
     expect(h.inject).toHaveBeenLastCalledWith('s', 'hi', { clientMessageId: 'm', origin: 'manual', noQueue: true });
     await expect(adapter.dispatch({ capabilities: { injection: {} } } as never, first, ctx())).rejects.toThrow(/did not land/);
+    // Whose words an inbox row is comes from the cloud rows it settles: the owner's own private-chat message is theirs.
+    const inbox = (rows: Array<Record<string, unknown>>) => ({ ...(row as object), kind: 'inbox-batch',
+      sources: rows.map(source => ({ row: { senderUserId: 'u', ...source }, agentUserId: 'a' })) }) as never;
+    await adapter.dispatch({} as StageOut, inbox([{ chatKind: 'dm', senderType: 'human' }]), ctx());
+    expect(h.inject).toHaveBeenLastCalledWith('s', 'hi', { clientMessageId: 'm', origin: 'manual', noQueue: true });
+    for (const rows of [[{ chatKind: 'group', senderType: 'human' }], [{ chatKind: 'dm', senderType: 'agent' }],
+      [{ chatKind: 'dm', senderType: 'human' }, { chatKind: 'group', senderType: 'human' }]]) {
+      await adapter.dispatch({} as StageOut, inbox(rows), ctx());
+      expect(h.inject).toHaveBeenLastCalledWith('s', 'hi', { clientMessageId: 'm', noQueue: true });
+    }
   });
 
   it('rejects an unknown stored turn kind before sending it to the provider', async () => {

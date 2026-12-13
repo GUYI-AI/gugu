@@ -1,3 +1,9 @@
+// A ROW IS READ WHEN THE RUNNING ENGINE'S INPUT CHANNEL ACCEPTS IT: 'accepted' -> 'mark-source-read' IN receiptEffects,
+// AND NOTHING ELSE. NOT WHEN IT IS QUEUED, NOT WHEN THE SESSION STARTS, NOT AT A TOOL CALL, NOT WHEN THE TURN ENDS. DO NOT
+// F*CKING TIE IT TO THE TURN. A SESSION THAT IS NOT RUNNING STARTS FIRST (dormantStart), THEN THE ROW IS DISPATCHED (pump),
+// THEN IT IS READ. WHICH ROWS GO IN WHILE THE AGENT WORKS (goesWhileBusy) IS NOT DECIDED HERE: pendingView IN
+// session-life-adapter.ts READS IT FROM DELIVERY_POLICY (packages/core/src/local/delivery/policy.ts). THIS FILE ONLY
+// ORDERS THE ROWS IT IS GIVEN.
 import type {
   Destination, Effect, Event, Gen, Hold, InterruptEvent, Life, LifeShape, PendingView,
   Progress, ReceiptEvent, Seq, SerializedError, StageResult, StepContext, Transition,
