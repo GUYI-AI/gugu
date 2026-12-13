@@ -162,7 +162,7 @@ export class TurnFold {
   private hostEnded = new WeakMap<TranscriptTurn, TranscriptTurn>();
   private merged: { history: readonly TranscriptTurn[]; active: TranscriptTurn | null; journal: number; sent: number; hostEnds: unknown;
     lines: JournalTurn[]; value: FoldedTurn[]; tail: TranscriptTurn[] } | null = null;
-  private placed = new WeakMap<TranscriptTurn, TranscriptTurn>();
+  private readonly withSeq = placing();
   /** Segments not on disk yet: read from here until they are. */
   private writing = new Map<number, Promise<TimelineSegment>>();
   private writes: Promise<void> = Promise.resolve();
@@ -330,7 +330,6 @@ export class TurnFold {
   /** The record's subagents, the running ones with their calls (`subagent_update`). */
   get agents(): readonly AgentState[] { return this.parser.agents; }
 
-  get lastActivityAt(): number | null { return this.lastAt; }
 
   /** The questions the record holds (`readQuestion`), as the record answered them; a host's claims are not here. */
   questions(): ReadonlyMap<string, Settlement> { return this.questionMap; }
@@ -535,6 +534,7 @@ export class TurnFold {
     this.recentSeen = new Set();
     for (const turn of checkpoint.parser.transcript.committed) forEachAction(turn.items, (item) => this.recentSeen.add(item.id));
     forEachAction(checkpoint.parser.transcript.active?.items ?? [], (item) => this.recentSeen.add(item.id));
+    for (const agent of this.parser.agents) for (const step of agent.steps ?? []) this.recentSeen.add(step.id);
     this.archivedImages = new Map(checkpoint.images);
   }
 
@@ -557,6 +557,7 @@ export class TurnFold {
         // The turn an entry opens is named by the record (`RecordEntry.turn`, else its key), not by counting turns.
         this.parser.pushRecordEvent(event, at, this.lastBoundaryMessageId, { key: entry.turn ?? entry.key, opens: entry.turn !== undefined });
         this.recordRecentActions(this.parser.activeTurn?.items ?? [], at);
+        this.recordSubagentActions(at);
         this.trackQuestion(event, at);
       }
       changed = true;
@@ -798,15 +799,6 @@ export class TurnFold {
       || (one.from !== null && began !== undefined && began >= one.from && began <= (one.until ?? Infinity)));
   }
 
-  private withSeq(turn: TranscriptTurn, seq: number): TranscriptTurn {
-    if (turn.seq === seq) return turn;
-    const cached = this.placed.get(turn);
-    if (cached?.seq === seq) return cached;
-    const placed = { ...turn, seq };
-    this.placed.set(turn, placed);
-    return placed;
-  }
-
   /**
    * @@@resident-turns - once more than `RESIDENT_TURNS` merged turns are held, the oldest whole segments go to the store
    * and leave memory, with the record's and the journal's turns they were drawn from. A turn with a call still running
@@ -843,8 +835,9 @@ export class TurnFold {
         ({ turn: tail[at + offset]!, line: line === null ? null : lines[line]!, records: rows.map((row) => committed[row]!) }));
       const built = this.segmentOf(parts, origins);
       this.writing.set(index, built);
+      // Once written, what named its record turns goes too: they are not folded again but from the start.
       this.writes = this.writes.then(() => built).then((segment) => store.write(generation, index, segment)).then(
-        () => { if (this.stored.generation === generation) this.writing.delete(index); },
+        () => { if (this.stored.generation === generation) { this.writing.delete(index); this.sent.forget(parts.flatMap(({ records }) => records)); } },
         (error: unknown) => this.deps.onError?.(error));
     }
     const rows = new Set(leaving.flatMap(({ rows: one }) => one));
@@ -974,6 +967,13 @@ export class TurnFold {
     });
   }
 
+  /** A subagent's call is an action of this session, as it was when it sat inside the launching turn. */
+  private recordSubagentActions(at: number): void {
+    for (const agent of this.parser.agents) {
+      for (const step of agent.steps ?? []) if (step.kind !== 'tool-group') this.recordRecentActions([step], step.at ?? at);
+    }
+  }
+
   /** Recent actions are kept to the newest the checkpoint needs: the last one, and those a snapshot can show. */
   private prune(): void {
     const latest = [...this.recent.values()].sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
@@ -1047,7 +1047,7 @@ export class TurnFold {
 }
 
 /** The tool calls a turn's items show as actions (`recentActionName`), nested ones included. */
-export function forEachAction(items: readonly TranscriptItem[], visit: (item: TranscriptItem, name: string) => void): void {
+function forEachAction(items: readonly TranscriptItem[], visit: (item: TranscriptItem, name: string) => void): void {
   for (const item of items) {
     if (item.kind === 'message' || item.kind === 'thinking' || item.kind === 'compaction' || item.kind === 'context-reset' || item.kind === 'session-notice') continue;
     if (item.kind === 'tool-group') {
@@ -1123,3 +1123,19 @@ function hasRunningItem(items: readonly TranscriptItem[]): boolean {
 }
 
 export type { ToolNode };
+
+/**
+ * A turn at its place (`seq`) in the timeline: the same copy while it stays there, so a reader diffing turns sees it
+ * unchanged. Copies are kept by the turn they were made of, and go with it.
+ */
+export function placing(): (turn: TranscriptTurn, seq: number) => TranscriptTurn {
+  const placed = new WeakMap<TranscriptTurn, TranscriptTurn>();
+  return (turn, seq) => {
+    if (turn.seq === seq) return turn;
+    const cached = placed.get(turn);
+    if (cached?.seq === seq) return cached;
+    const next = { ...turn, seq };
+    placed.set(turn, next);
+    return next;
+  };
+}

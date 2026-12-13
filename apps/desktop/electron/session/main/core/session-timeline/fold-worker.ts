@@ -187,7 +187,6 @@ function pushOf(live: Live, feed: number, change: FoldChange, whole: boolean): F
     questions: whole ? [...questions.values()] : (change.questions ?? []).flatMap((itemId) => questions.get(itemId) ?? []),
     recentActions: fold.recentActions(),
     agents: fold.agents,
-    lastActivityAt: fold.lastActivityAt,
     awaiting: fold.awaiting(),
     lineage: fold.lineage(),
     ...(keysChanged ? { journalKeys: lines } : {}),

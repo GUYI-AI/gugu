@@ -53,7 +53,6 @@ export type FeedPush = {
   questions: readonly Settlement[];
   recentActions: readonly { id: string; name: string; at: number }[];
   agents: readonly AgentState[];
-  lastActivityAt: number | null;
   awaiting: boolean;
   lineage: readonly RecordLineageNode[] | null;
   /** The journal's lines not stored yet (`TurnFold.journaled`), when they changed. */

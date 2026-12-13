@@ -12,7 +12,7 @@ import type { ToolImage, ToolNode } from '../acp/models/turns/tool-calls';
 import type { TranscriptItem, TranscriptTurn } from '../acp/models/turns/turn';
 import { messageReferenceId } from '../acp/models/turns/message-reference';
 import { RECENT_ACTION_MAX_ENTRIES, RECENT_ACTION_WINDOW_MS } from '../acp/recent-actions';
-import { findItem, forEachAction, PENDING_RESOLUTION, toolNameIn, TurnFold, type FoldChange, type FoldCheckpoint, type RecentAction, type TurnFoldDeps } from './turn-fold';
+import { findItem, PENDING_RESOLUTION, placing, toolNameIn, TurnFold, type FoldChange, type FoldCheckpoint, type RecentAction, type TurnFoldDeps } from './turn-fold';
 import type {
   PendingRequest,
   RecordCursor,
@@ -57,7 +57,6 @@ export interface TurnFeed {
   /** Merged turns in the store; the tail's first turn has this `seq`. */
   readonly storedCount: number;
   readonly agents: readonly AgentState[];
-  readonly lastActivityAt: number | null;
   tail(): readonly TranscriptTurn[];
   segment(index: number): Promise<TimelineSegment>;
   /** When the turns of each stored segment ended ran (the latest `ranFrom` in it; null: none has a time). */
@@ -123,6 +122,8 @@ export type SessionTimelineDeps = {
  * 78KB 一包，而打开会话的首屏只需要最近几轮，更早的走 `getOlder` 懒加载。
  */
 const DEFAULT_LIMIT = 20;
+/** How many turns past the tail `RecordTimeline.knownSeq` keeps where it saw: a few pages a reader turns back through. */
+const KNOWN_SEQS = 512;
 
 /**
  * 世代号（epoch）必须在**进程之间**也不重复。
@@ -202,7 +203,6 @@ type PublishedTurn = {
   /** 上面几个 seq 里最大的那个：这一轮最后一次有任何变化的发布序号。 */
   touchedSeq: number;
 };
-type RecentActionEntry = { id: string; name: string; at: number };
 type QueuedPromptText = Pick<QueuedPrompt, 'id' | 'text' | 'queueEdit' | 'clientMessageId'>;
 type Placeholder = HeldInsert['insert'];
 
@@ -283,8 +283,6 @@ class RecordTimeline implements SessionTimeline {
   private liveReplyTimer: ReturnType<typeof setTimeout> | null = null;
   private subscribers = new Set<Subscriber>();
   /** The subagents' calls timed as their steps are first published; the record's own are the fold's. */
-  private recentActionEntries = new Map<string, RecentActionEntry>();
-  private recentActionSeen = new Set<string>();
   /** 这一代是被什么换掉的。拿旧 epoch 游标来续的人要看到真原因，不是笼统的 epoch_changed。 */
   private lastResetReason: RecordResetReason | null = null;
   private needsPublish = false;
@@ -293,8 +291,11 @@ class RecordTimeline implements SessionTimeline {
   private stopHostTurnEnds: (() => void) | undefined;
   /** The tail as last drawn, with what it was drawn from: the live state changes many times a turn, the tail does not. */
   private drawn: { tail: readonly TranscriptTurn[]; live: string; inserts: number; value: TranscriptTurn[] } | null = null;
-  private placed = new WeakMap<TranscriptTurn, TranscriptTurn>();
-  /** Where turns no longer in the tail were seen (paged): `getOlder` finds its turn by id without a scan. */
+  private readonly withSeq = placing();
+  /**
+   * Where the latest turns no longer in the tail were seen (paged, or left for the store), up to `KNOWN_SEQS`: `getOlder`
+   * finds its turn by id without a scan. Older ones are found in the store (`storedSeqOf`).
+   */
   private knownSeq = new Map<string, number>();
 
   constructor(
@@ -433,7 +434,7 @@ class RecordTimeline implements SessionTimeline {
     // An earlier segment can retire a placeholder already collected further down this very page.
     turns = turns.filter((turn) => !this.hiddenInsert(turn));
     const page = turns.slice(found >= 0 ? found : Math.max(0, turns.length - limit));
-    for (const turn of page) if (turn.seq < this.feed.storedCount) this.knownSeq.set(turn.id, turn.seq);
+    for (const turn of page) if (turn.seq < this.feed.storedCount) this.knowSeq(turn.id, turn.seq);
     return { epoch, turns: page, hasOlder: turns.length > page.length || segment >= 0 };
   }
 
@@ -739,8 +740,6 @@ class RecordTimeline implements SessionTimeline {
     // 换代后这张表也清空:宿主下一次同步会把当前全集重新报一遍。留着旧 id 只会让
     // 「这次没报 ⇒ 撤销」在一份还没被同步过的新代上误开火。
     this.liveItemIds = new Set();
-    this.recentActionEntries = new Map();
-    this.recentActionSeen = new Set();
     this.knownSeq = new Map();
     this.drawn = null;
     this.needsPublish = true;
@@ -853,13 +852,10 @@ class RecordTimeline implements SessionTimeline {
     return changed ? next : null;
   }
 
-  private withSeq(turn: TranscriptTurn, seq: number): TranscriptTurn {
-    if (turn.seq === seq) return turn;
-    const cached = this.placed.get(turn);
-    if (cached?.seq === seq) return cached;
-    const placed = { ...turn, seq };
-    this.placed.set(turn, placed);
-    return placed;
+  private knowSeq(id: string, seq: number): void {
+    this.knownSeq.delete(id);
+    this.knownSeq.set(id, seq);
+    if (this.knownSeq.size > KNOWN_SEQS) this.knownSeq.delete(this.knownSeq.keys().next().value!);
   }
 
   /**
@@ -885,7 +881,7 @@ class RecordTimeline implements SessionTimeline {
     for (const [id, entry] of this.published) {
       if (alive.has(id) || entry.turn.seq >= stored) continue;
       this.published.delete(id);
-      this.knownSeq.set(id, entry.turn.seq);
+      this.knowSeq(id, entry.turn.seq);
     }
     if (!dirty && staged.size === 0 && stagedSteps.size === 0 && settledSubagents.length === 0 && gone.length === 0) return;
 
@@ -971,9 +967,6 @@ class RecordTimeline implements SessionTimeline {
       if (step.kind === 'tool-group') continue;
       const was = prior?.steps.get(step.toolCallId);
       steps.set(step.toolCallId, was && was.step === step ? was : { step, seq: nextSeq });
-      // A subagent's call is an action of this session, as it was when it sat inside the launching turn.
-      const at = step.at ?? this.feed.lastActivityAt;
-      if (!was && at !== null && at !== undefined) this.recordRecentActions([step], at);
     }
     return steps;
   }
@@ -1046,26 +1039,14 @@ class RecordTimeline implements SessionTimeline {
     };
   }
 
-  private recordRecentActions(items: readonly TranscriptItem[], at: number): void {
-    forEachAction(items, (item, name) => {
-      if (this.recentActionSeen.has(item.id)) return;
-      this.recentActionSeen.add(item.id);
-      this.recentActionEntries.set(item.id, { id: item.id, name, at });
-    });
-  }
-
-  /** The record's actions (the fold's) with the subagents' published here: the newest in the window, and the last time. */
+  /** The record's actions (the fold's, its subagents' among them): the newest in the window, and the last time. */
   private recentActionsSnapshot(): { recentActions: string[]; lastActionAt: number | null } {
     const now = this.now();
-    const entries = [...this.feed.recentActions(), ...this.recentActionEntries.values()].sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
+    const entries = [...this.feed.recentActions()].sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
     const latest = entries.at(-1);
     const recent = entries
       .filter((entry) => now - entry.at <= RECENT_ACTION_WINDOW_MS)
       .slice(-RECENT_ACTION_MAX_ENTRIES);
-    const keepIds = new Set(recent.map((entry) => entry.id));
-    // The last active time survives after its action leaves the visible window.
-    if (latest) keepIds.add(latest.id);
-    for (const { id } of [...this.recentActionEntries.values()]) if (!keepIds.has(id)) this.recentActionEntries.delete(id);
     return { recentActions: recent.map((entry) => entry.name), lastActionAt: latest?.at ?? null };
   }
 }

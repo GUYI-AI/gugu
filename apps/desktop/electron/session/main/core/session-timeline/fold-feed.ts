@@ -22,7 +22,6 @@ export class FoldFeed implements TurnFeed {
   epoch = '';
   storedCount = 0;
   agents: readonly AgentState[] = [];
-  lastActivityAt: number | null = null;
   private ends: readonly (number | null)[] = [];
   private turns = new Map<string, TranscriptTurn>();
   private tailValue: readonly TranscriptTurn[] = [];
@@ -63,7 +62,6 @@ export class FoldFeed implements TurnFeed {
     for (const question of push.questions) this.questionMap.set(question.itemId, question);
     this.recent = push.recentActions;
     this.agents = push.agents;
-    this.lastActivityAt = push.lastActivityAt;
     this.waiting = push.awaiting;
     this.lineageValue = push.lineage;
     if (push.journalKeys) this.journalKeys = new Set(push.journalKeys);
