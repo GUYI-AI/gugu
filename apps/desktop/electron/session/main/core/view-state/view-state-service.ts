@@ -31,6 +31,8 @@ function stage(key: string, value: string | null): void {
     }
   }, FLUSH_DELAY_MS);
   flushTimer.unref();
+  // Do not resurrect an already submitted or cleared task draft on a hard exit. Keep edits batched.
+  if (value === null && /^view:[^/]+\/task:.*\/draft$/.test(key)) flushViewState();
 }
 
 export function flushViewState(): void {

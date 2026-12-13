@@ -22,7 +22,7 @@ function rowPropsFor(rows: ChatListRowItem[]): MessageListRowProps {
   return {
     rows, messages: rows.map(({ message }) => message), mobile: false, memberReadSeqs: {},
     deliveryWaits: new Map(), recipientFacts: { agentIds: new Set(), wakes: new Map() }, memberProfiles: {},
-    isGroupChat: false, onReaction: noop, onQuote: noop, onForward: noop, onDelete: noop, onVisible: noop,
+    isRoomChat: false, onReaction: noop, onQuote: noop, onForward: noop, onDelete: noop, onVisible: noop,
     selectMode: false, selectedIds: new Set(), onToggleSelect: noop, onEnterSelectMode: undefined,
     flashMessageId: null, readReceiptHandle: undefined, memberProfileOpener: undefined,
     onOpenTopic: undefined, topicAnchors: undefined, onOpenTopicAnchor: undefined, agentFloodNoticeMessageId: undefined,
@@ -37,11 +37,34 @@ async function renderList(rows: ChatListRowItem[], props: Partial<ListProps>) {
 const scroller = () => harness.container.querySelector<HTMLElement>('[data-testid="chat-message-list"]')!
 const unreadButton = () => harness.container.querySelector<HTMLButtonElement>('[data-unread-above]')
 
+// jsdom lays nothing out: rows are placed by hand, as the browser's intersection geometry would report them (@@@row-placement).
+const VIEW = new DOMRect(0, 0, 400, 300)
+let observers: { callback: IntersectionObserverCallback; targets: Set<Element> }[] = []
+async function place(id: string, top: number, height = 20) {
+  const bounds = new DOMRect(0, top, 400, height)
+  const shown = Math.max(0, Math.min(top + height, VIEW.bottom) - Math.max(top, VIEW.top))
+  await act(async () => {
+    for (const observer of observers) for (const target of observer.targets) {
+      if ((target as HTMLElement).dataset.msgId !== id) continue
+      observer.callback([{ target, time: 0, isIntersecting: shown > 0, intersectionRatio: shown / height, boundingClientRect: bounds, rootBounds: VIEW,
+        intersectionRect: new DOMRect(0, Math.max(top, 0), 400, shown) }], observer as never)
+    }
+  })
+}
+
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class {
     observe() {}
     unobserve() {}
     disconnect() {}
+  })
+  observers = []
+  vi.stubGlobal('IntersectionObserver', class {
+    private readonly observed: { callback: IntersectionObserverCallback; targets: Set<Element> }
+    constructor(callback: IntersectionObserverCallback) { this.observed = { callback, targets: new Set() }; observers.push(this.observed) }
+    observe(target: Element) { this.observed.targets.add(target) }
+    unobserve(target: Element) { this.observed.targets.delete(target) }
+    disconnect() { this.observed.targets.clear() }
   })
   harness = createReactHarness()
 })
@@ -76,11 +99,6 @@ describe('MessageList first unread', () => {
   it('tracks the visible album row for an unread file inside that album', async () => {
     const group = { content_type: 'attachment', send_group_id: 'one-send', send_group_size: 2 } satisfies Partial<MessageItem>
     const rows = [row('first-file', 10, group), row('unread-file', 11, group), row('latest', 12)]
-    let above = true
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      if (this.dataset.msgId === 'first-file') return new DOMRect(0, above ? -40 : 40, 400, 20)
-      return new DOMRect(0, 0, 400, 300)
-    })
     const onSeen = vi.fn()
     await renderList(rows, {
       unreadAbove: { messageId: 'unread-file', messageSeq: 11, calls: 0, onJump: vi.fn(), onSeen },
@@ -88,11 +106,12 @@ describe('MessageList first unread', () => {
     const drawn = [...scroller().querySelectorAll<HTMLElement>('[role="listitem"]')]
     expect(drawn.map((element) => [element.dataset.msgId, element.getAttribute('aria-posinset'), element.getAttribute('aria-setsize')]))
       .toEqual([['first-file', '1', '2'], ['latest', '2', '2']])
+    await place('first-file', -40)
     expect(unreadButton()).not.toBeNull()
     expect(onSeen).not.toHaveBeenCalled()
 
-    above = false
-    await act(async () => scroller().dispatchEvent(new Event('scroll')))
+    // Shown with no scroll: the row moving into the view is what counts.
+    await place('first-file', 40)
     expect(onSeen).toHaveBeenCalledTimes(1)
     expect(unreadButton()).toBeNull()
   })
@@ -109,7 +128,7 @@ describe('MessageList sender avatar mention', () => {
   }
   async function renderGroup(onMentionMember: (target: { id: string; name: string }) => void) {
     const rows = [row('hello', 10, { sender_user_id: 'peer', is_mine: false })]
-    await renderList(rows, { rowProps: { ...rowPropsFor(rows), isGroupChat: true, memberProfiles: { peer: sender }, onMentionMember } })
+    await renderList(rows, { rowProps: { ...rowPropsFor(rows), isRoomChat: true, memberProfiles: { peer: sender }, onMentionMember } })
   }
 
   it('mentions the sender on a touch long-press, where iOS sends no contextmenu', async () => {

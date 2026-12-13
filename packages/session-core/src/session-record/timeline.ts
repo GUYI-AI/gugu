@@ -1,6 +1,6 @@
-import { endedTurnIds, tookOver, withDrawnTurns, type DrawnTurn } from './runtime-turn';
+import { endedTurnIds, ranFrom, tookOver, withDrawnTurns, type DrawnTurn } from './runtime-turn';
 import { withJournalTurns } from './journal-turns';
-import { drawnWith, insertTurn, type HeldInsert } from './inserts';
+import { drawnWith, insertTurn, saidIn, withoutRanInserts, type HeldInsert } from './inserts';
 import { InsertEchoes } from './insert-echoes';
 import { guguToolEvent } from '../acp/transport/gugu-tool-identity';
 import { HostPrompts, type HostPromptReceipts, type PromptTurnReceipts } from './host-prompts';
@@ -331,7 +331,7 @@ class RecordTimeline implements SessionTimeline {
    * The parser's history and turns are replaced, never changed in place; the journal and host ends are dropped here.
    */
   private recorded: { history: readonly TranscriptTurn[]; active: TranscriptTurn | null; sent: number; hostEnds: readonly HostTurnEnd[];
-    edge: readonly TranscriptTurn[]; journal: unknown; value: TranscriptTurn[] } | null = null;
+    edge: readonly TranscriptTurn[]; journal: unknown; live: string; value: TranscriptTurn[] } | null = null;
   private placed = new WeakMap<TranscriptTurn, TranscriptTurn>();
   /** The record's turns in the turn store (@@@resident-turns); the parser holds the ones after them. */
   private stored: StoredTurns = { generation: defaultNewEpoch(), count: 0, startedAt: [] };
@@ -1295,15 +1295,21 @@ class RecordTimeline implements SessionTimeline {
     return 'imageRefs' in copy && !!copy.imageRefs?.length && this.archivedImages.has(copy.id);
   }
 
+  /** The person's messages in the runtime's turns: the one it runs, and those it let go of that the journal lacks yet. */
+  private liveSaid(): string[] {
+    return [...this.heldTurns.map((held) => held.turn), ...(this.runtimeTurn ? [this.runtimeTurn] : [])].flatMap(saidIn);
+  }
+
   /** The resident record turns with the journal's, before the runtime's turn in progress takes its place. */
   private recordedTurns(): TranscriptTurn[] {
     const history = this.parser.history;
     const active = this.parser.activeTurn;
+    const live = this.liveSaid().join('\n');
     const kept = this.recorded;
     if (kept && kept.history === history && kept.active === active && kept.sent === this.sent.revision && kept.hostEnds === this.hostEnds
-      && kept.edge === this.edge && kept.journal === this.journalTurns) return kept.value;
+      && kept.edge === this.edge && kept.journal === this.journalTurns && kept.live === live) return kept.value;
     const value = this.assemble([...this.edge, ...this.residentRows()], this.stored.count - this.edge.length, this.residentFrom(), Infinity);
-    this.recorded = { history, active, sent: this.sent.revision, hostEnds: this.hostEnds, edge: this.edge, journal: this.journalTurns, value };
+    this.recorded = { history, active, sent: this.sent.revision, hostEnds: this.hostEnds, edge: this.edge, journal: this.journalTurns, live, value };
     return value;
   }
 
@@ -1326,23 +1332,30 @@ class RecordTimeline implements SessionTimeline {
   }
 
   /**
-   * Where each journal turn and each undelivered message goes among the record's turns, by start (`withJournalTurns`; a
-   * message starts when it was sent, by the same device's clock): before the turn at its place.
+   * Where each journal turn and each undelivered message goes among the record's turns, by when it ran here (`ranFrom`;
+   * a message not yet taken, by when it was sent, by the same device's clock): before the turn at its place.
    */
   private journalPlaces(): { lines: TranscriptTurn[]; places: number[] } {
     const history = this.parser.history;
     const active = this.parser.activeTurn;
-    const key = [this.journalTurns, this.undelivered, this.stored, history, active];
+    const live = this.liveSaid();
+    const key = [this.journalTurns, this.undelivered, this.stored, history, active, live.join('\n')];
     const kept = this.journalPlacing;
     if (kept && kept.key.every((part, index) => part === key[index])) return kept;
-    const lines = [...this.journalTurns.values(), ...[...this.undelivered.values()].map((insert) => this.ownInsertTurn(insert))]
-      .sort((a, b) => (a.startedAt ?? -Infinity) - (b.startedAt ?? -Infinity));
+    // By when each ran on this device (`ranFrom`), not when its prompt was sent: a prompt held while the engine had lost
+    // the session was sent before "continue in a new engine session" was clicked, and runs after the line that click wrote
+    // (`restart@…`, dated at the click). Earlier builds sorted by send time, and a second restart on one copied that order
+    // into the journal; read by run time, every restart line goes back above the first turn its session ran.
+    // A held message's own turn, copied there by a restart while it was held, steps aside once the turn it went into is
+    // drawn (`withoutRanInserts`): from the journal, or from the runtime while it runs and until the journal has it.
+    const lines = [...withoutRanInserts([...this.journalTurns.values()], live), ...[...this.undelivered.values()].map((insert) => this.ownInsertTurn(insert))]
+      .sort((a, b) => (ranFrom(a) ?? -Infinity) - (ranFrom(b) ?? -Infinity));
     const places: number[] = [];
     const starts = [...this.stored.startedAt, ...this.residentRows().map((turn) => turn.startedAt ?? null)];
     for (let row = 0; row < starts.length && places.length < lines.length; row += 1) {
       const start = starts[row];
       if (start === null || start === undefined) continue;
-      while (places.length < lines.length && (lines[places.length]!.startedAt ?? -Infinity) < start) places.push(row);
+      while (places.length < lines.length && (ranFrom(lines[places.length]!) ?? -Infinity) < start) places.push(row);
     }
     while (places.length < lines.length) places.push(starts.length);
     this.journalPlacing = { key, lines, places };

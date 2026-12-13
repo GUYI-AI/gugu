@@ -26,7 +26,6 @@ import { announceMessageArrivals } from '../messageArrivals'
 import { announceMessageGone } from '../messageGone'
 import { ingestMessages, prefetchMessages } from '../messageIngest'
 import { messagePreviewLines } from '../messagePreviews'
-import { announceLiveCalls } from '../messages/liveCalls'
 import { isChatOnScreen } from '../onScreenChat'
 import { cloudReadTarget, writeRead } from '../readWriter'
 import { hasLine, subscribeRoomChanges } from '../roomChanges'
@@ -37,7 +36,7 @@ import { announceTopicLineChange } from '../topicLineChanges'
 import { topicService } from '../topics'
 import { arrivalOf, createAlertClaims, notify, type AlertSettings } from './alerts'
 import { createCellTable } from './cells'
-import { isListed, lineOf, type Conversation, type ListRow, type Preview, type Setting } from './conversation'
+import { isListed, type Conversation, type ListRow, type Preview, type Setting } from './conversation'
 import { createInView } from './inView'
 import { forgetArchivedGroups, noteGroupArchived } from '../groups/archivedGroupsRead'
 import { aliasKey } from './listAnswers'
@@ -234,17 +233,7 @@ export function createAccountList(at: {
 
   const list = createListRead({
     viewerId, table, connection: channels, link, clock: requests, people, unnamed, announce, told, behind,
-    // A later list may already be read here (or be read by inView above). Preserve only the count for
-    // the matching opening, never a live message, a second acknowledgement or a change to the read position.
-    listed(rows) {
-      for (const row of rows) {
-        if (!row.first_call || !isChatOnScreen(row.id)) continue
-        const c = table.get(row.id)
-        if (c && isListed(c) && row.calls > lineOf(c).calls) {
-          announceLiveCalls([], { accountId: viewerId, chatId: row.id, firstSeq: row.first_call.seq, count: row.calls })
-        }
-      }
-    },
+    seated: (group, { v, seats }) => rosters.seated(group, v, seats),
     server: {
       myList: ids => ask(chatDb.rpc('my_list', ids ? { p_chat_ids: [...ids] } : {})),
       isMember: async id => await ask(chatDb.rpc('is_member', { p_chat_id: id })) === true,
@@ -334,7 +323,9 @@ export function createAccountList(at: {
     at.listeners.subscribe('message_file_changed', (operations) => {
       for (const { payload } of operations) { const id = readRevisionResourceKey(payload, 'message_file_changed').entityId; if (id) noteAttachmentChanged(id, 'account') }
     }, noteAttachmentChangesSkipped),
-    subscribeRoomChanges((viewer, chatId, kind, v) => { if (viewer === viewerId && kind === 'roster') table.write([{ kind: 'fact-owed', key: rosterKey(chatId), v: String(v) }]) }),
+    subscribeRoomChanges((viewer, chatId, kind, v, seats) => {
+      if (viewer === viewerId && kind === 'roster' && !(seats && rosters.seated(chatId, v, seats))) table.write([{ kind: 'fact-owed', key: rosterKey(chatId), v: String(v) }])
+    }),
     attachMyCopies(viewerId, channels.listen, copies => ingestMessages(viewerId, { writes: copies })),
     bindRosters(viewerId, rosters),
     followAccountEvents({ accountId: viewerId, listen: channels.listenAccount, onAnswered: channels.onAnswered, link }),

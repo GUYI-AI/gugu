@@ -765,6 +765,7 @@ export default {
       "renamed": "Renamed"
     },
     "settings": {
+      "operationFailed": "Could not complete this action. Try again.",
       "notLoaded": "Group settings are still loading. Try again in a moment.",
       "manage": "Group management",
       "qrCode": "QR code",
@@ -848,6 +849,8 @@ export default {
     "topicSummary": "Topic · {{count}} people",
     "topicSummary_one": "Topic · {{count}} person",
     "topicSource": "From group “{{name}}”",
+    "directTopicSource": "From direct chat with {{name}}",
+    "backToDirect": "Back to direct chat",
     "backToGroup": "Back to group",
     "searchHistory": "Search",
     "searchChat": "Search",

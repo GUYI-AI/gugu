@@ -7,6 +7,16 @@ import static org.junit.Assert.assertEquals;
 import org.junit.Test;
 
 public final class GuguRecordingSyncTest {
+    @Test public void recordingSyncIsOnlyAvailableInLocalNonBetaDebugBuilds() {
+        assertTrue(GuguRecordingSyncApi.supported(30, true, "local", "stable"));
+        assertFalse(GuguRecordingSyncApi.supported(29, true, "local", "stable"));
+        assertFalse(GuguRecordingSyncApi.supported(36, false, "local", "stable"));
+        assertFalse(GuguRecordingSyncApi.supported(36, true, "published", "stable"));
+        assertFalse(GuguRecordingSyncApi.supported(36, true, "local", "beta"));
+        assertFalse(GuguRecordingSyncApi.supported(36, true, "published", "beta"));
+        assertFalse(GuguRecordingSyncApi.supported(36, false, "published", "beta"));
+    }
+
     @Test public void unsupportedAndroid24And25NeverQueriesProducerOrChannels() {
         for (int sdk : new int[] {24, 25}) {
             assertFalse(GuguRecordingSyncApi.ifSupported(sdk, () -> { throw new AssertionError("Called on unsupported Android"); }));

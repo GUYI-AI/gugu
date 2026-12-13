@@ -35,7 +35,7 @@ const log = rendererLogger('settings/account')
 interface AccountSectionProps {
   mobile?: boolean
   user: AuthUser | null
-  updateUser: (user: AuthUser) => void
+  updateUser: (userId: string, fields: Partial<AuthUser>) => void
   logout: () => Promise<{ success: boolean }>
 }
 
@@ -97,16 +97,16 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
     // fail loud: 名称必填，空名称不静默跳过(否则会假报「已保存」却没写库)
     if (!trimmedName) { setSaveError(t('account.nameRequired')); return }
     setSaving(true); setSaveError(''); setSaved(false)
-    const next = { ...user }
+    const saved: Partial<AuthUser> = {}
     if (trimmedName !== user.nickname) {
       const res = await authService.updateNickname(user.id, trimmedName)
       if (!res.success) { saveFailed(res.error ?? t('account.saveFailed')); return }
-      next.nickname = trimmedName
+      saved.nickname = trimmedName
     }
     if (bio !== savedBio) {
       const res = await authService.updateBio(user.id, bio)
       if (!res.success) { saveFailed(res.error ?? t('account.saveFailed')); return }
-      next.bio = bio.trim() || null
+      saved.bio = bio.trim() || null
     }
     if (occupationDirty) {
       if (!occupationComplete(occupation.draft)) { saveFailed(t('account.occupationRequired')); return }
@@ -117,7 +117,7 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
         saveFailed(messageForUser(e)); return
       }
     }
-    updateUser(next)
+    updateUser(user.id, saved)
     // 存好了:没存的那一份不要了 → 显示持久值(去空白)、dirty 归零、显示「已保存」
     clearViewState(ACCOUNT_EDIT)
     setSaving(false)
@@ -131,7 +131,7 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
     const res = await authService.updateAvatar(user.id, file)
     setAvatarUploading(false)
     if (!res.success) { setAvatarError(res.error ?? t('account.uploadFailed')); return }
-    updateUser({ ...user, avatarUrl: res.avatarUrl })
+    updateUser(user.id, { avatarUrl: res.avatarUrl })
     e.target.value = ''
   }
 
@@ -275,7 +275,7 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
     </SettingsGroup>
 
     {teamAccount ? <TeamAccountMethods /> : <>
-      {user && <AccountLoginMethods key={user.id} userId={user.id} onEmailChanged={email => updateUser({ ...user, email })} />}
+      {user && <AccountLoginMethods key={user.id} userId={user.id} onEmailChanged={email => updateUser(user.id, { email })} />}
       {user && <PasswordRecoveryGroup />}
       <ReferralAccountPreview />
     </>}

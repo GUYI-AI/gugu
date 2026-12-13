@@ -17,7 +17,7 @@ describe('open_chat\'s answer as the store writes it', () => {
     const { batch, opened, people } = openedBatch(CHAT, B, samples.open_chat, sent)
     // Everyone the rows draw, as identity cells (absent fields are null).
     expect(people.map(person => [person.id, person.display_name, person.avatar])).toEqual([[A, 'A', null], [B, 'B', null]])
-    expect(opened).toEqual({ ev: 5, latestSeq: 3, viewV: 0, room: { roster: 3, settings: 1, tasks: 1, announcements: 0 }, reads: { [A]: 0, [B]: 2 } })
+    expect(opened).toEqual({ ev: 5, latestSeq: 3, viewV: 0, room: { roster: 3, settings: 1, tasks: 1, announcements: 0 }, reads: { [A]: 0, [B]: 2 }, joins: {} })
     // changed: seq 2 was deleted after ev 2; latest: the whisper to b (seq 3).
     expect(batch.writes).toEqual([
       { type: 'chatAccess', access: { chatId: CHAT, viewV: 0 } },

@@ -1564,6 +1564,23 @@ describe('the owner’s already-held SSH link', () => {
     expect(await ownSshFileProvider(links)(revision, { ref, actor: who })).toBeNull()
     expect(links.tap).not.toHaveBeenCalled(); expect(links.send).not.toHaveBeenCalled(); expect(links.open).not.toHaveBeenCalled()
   })
+  // @@@one-retry-layer: opening the link is under the file reads' one retry budget; the preview no longer reads it again.
+  it('asks again for a machine not reachable for a moment, under the file reads\' retry budget; a sign-in it needs is said at once', async () => {
+    vi.useFakeTimers()
+    try {
+      const links = (reason: string) => ({ owned: vi.fn(async () => true), open: vi.fn(async () => ({ ok: false as const, reason })), protocol: () => 21, hold: vi.fn(() => () => undefined), tap: vi.fn(), send: vi.fn() })
+      const signIn = links('signInRequired')
+      await expect(ownSshFileProvider(signIn as never)(revision, { ref, actor })).rejects.toThrow('not available (signInRequired)')
+      expect(signIn.open).toHaveBeenCalledTimes(1)
+      const away = links('unreachable'), stop = new AbortController()
+      const read = ownSshFileProvider(away as never)(revision, { ref, actor, signal: stop.signal })
+      read.catch(() => undefined)
+      await vi.advanceTimersByTimeAsync(3_000)
+      expect(away.open.mock.calls.length).toBeGreaterThan(1)
+      stop.abort(new Error('closed'))
+      await expect(read).rejects.toThrow()
+    } finally { vi.useRealTimers() }
+  })
 })
 
 describe('a file this device keeps goes up when someone asks for it', () => {

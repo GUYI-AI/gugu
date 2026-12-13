@@ -17,7 +17,11 @@ import java.util.UUID;
 public class GuguAgentPlugin extends Plugin {
     private static WeakReference<GuguAgentPlugin> active = new WeakReference<>(null);
     private volatile boolean foreground;
-    @Override public void load() { active = new WeakReference<>(this); foreground = getActivity() != null && getActivity().hasWindowFocus(); }
+    @Override public void load() {
+        active = new WeakReference<>(this);
+        foreground = getActivity() != null && getActivity().hasWindowFocus();
+        execute(() -> GuguRecordingSync.stopIfUnsupported(getContext()));
+    }
     @Override protected void handleOnResume() { foreground = true; }
     @Override protected void handleOnPause() { foreground = false; }
     @Override protected void handleOnDestroy() { foreground = false; if (active.get() == this) active.clear(); }
@@ -79,7 +83,6 @@ public class GuguAgentPlugin extends Plugin {
                 if (activity == null || !activity.hasWindowFocus()) throw new SecurityException("Recording settings need a foreground window");
                 switch (action) {
                     case "permission":
-                        if (android.os.Build.VERSION.SDK_INT < 30) throw new SecurityException("Recording sync requires Android 11");
                         startActivityForResult(call, GuguRecordingSync.picker(call.getString("folder", "Recordings")), "recordingDirectoryPicked");
                         return;
                     case "start":

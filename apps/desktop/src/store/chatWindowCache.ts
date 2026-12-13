@@ -6,8 +6,13 @@ import { trimToMessageWindow } from './chatMessageWindow'
 export type ConversationSnapshot = {
   messageWindow: HistoryWindow
   openSettled: boolean
+  /** An open has answered for this observation (a retry's too): its snapshot holds the conversation, and what comes after
+   * lands live. A failed open settles without it. */
+  openCovered: boolean
   loading: boolean
   memberReadSeqs: Record<string, number>
+  /** Where members joined, for those the server knows it of: a message at or below it is from before they came. */
+  memberJoinSeqs: Record<string, number>
   activeThreadRootId: string | null
   threadMessages: MessageItem[]
   loadingThread: boolean
@@ -15,16 +20,17 @@ export type ConversationSnapshot = {
 /** `passive`: a viewport that only looks (a preview) starts the conversation's reads only when nothing is local yet. */
 export type ConversationViewport = { chatId?: string | null; passive?: boolean; owner?: ChatWindowCache; following?: boolean; window?: ChatHistoryWindow; snapshot?: ConversationSnapshot; shared?: ConversationSnapshot }
 type Listener = (rows: MessageItem[]) => void
-const NO_READS = Object.freeze({})
+const NO_SEED = Object.freeze({ memberReadSeqs: Object.freeze({}), memberJoinSeqs: Object.freeze({}) })
 
 /** Account data and receipts are shared; each presenter owns its history range and navigation. */
 export class ChatWindowCache extends Map<string, MessageItem[]> {
   constructor(private readonly accountId: string | null = null, private readonly isGroup: (id: string) => boolean = () => false) { super() }
   // Display only. Never feed a prior opening's reads into the new opening's monotone merge.
-  private readonly readSeeds = new Map<string, Record<string, number>>()
+  private readonly readSeeds = new Map<string, Pick<ConversationSnapshot, 'memberReadSeqs' | 'memberJoinSeqs'>>()
   clearReadSeeds(): void { this.readSeeds.clear() }
+  /** Its roster moved: a conversation a line reads follows it by its events (@@@roster-delta), any other is unknown now. */
   forgetReadSeed(chatId: string): void {
-    if (this.readSeeds.delete(chatId)) this.publish(chatId)
+    if (!this.histories.get(chatId)?.stopReading && this.readSeeds.delete(chatId)) this.publish(chatId)
   }
   private readonly histories = new Map<string, { window: ChatHistoryWindow; stop: () => void; stopReading?: () => void; receipts: Set<string>; peopleRead: Set<string>; view: ConversationSnapshot }>()
   private readonly listeners = new Map<string, Map<Listener, ConversationViewport>>()
@@ -49,6 +55,14 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
     else { super.set(chatId, trimToMessageWindow(next)); this.publish(chatId) }
     for (const viewport of this.listeners.get(chatId)?.values() ?? []) viewport.window?.update(apply)
     return this
+  }
+  /** Rows the tail left behind across a hole (@@@contiguous-window). Unlike a deletion, a reader keeps what it reads. */
+  leaveBehind(chatId: string, ids: readonly string[]): void {
+    const behind = new Set(ids)
+    const history = this.getHistory(chatId)
+    if (history) history.leaveBehind(behind)
+    else if (this.rows(chatId).some(row => behind.has(row.id))) { super.set(chatId, this.rows(chatId).filter(row => !behind.has(row.id))); this.publish(chatId) }
+    for (const viewport of this.listeners.get(chatId)?.values() ?? []) viewport.window?.leaveBehind(behind)
   }
   establishTail(chatId: string, rows: MessageItem[]): void {
     this.history(chatId).establishTail(rows)
@@ -83,24 +97,20 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
   view(chatId: string, viewport?: ConversationViewport): ConversationSnapshot {
     const window = this.history(chatId, viewport), shared = this.histories.get(chatId)!.view
     if (!viewport) return shared
-    const memberReadSeqs = this.readSeeds.get(chatId) ?? NO_READS
+    const { memberReadSeqs, memberJoinSeqs } = this.readSeeds.get(chatId) ?? NO_SEED
     if (viewport.shared !== shared || viewport.snapshot?.messageWindow !== window.getSnapshot() || viewport.snapshot.memberReadSeqs !== memberReadSeqs) {
       viewport.shared = shared
-      viewport.snapshot = { ...shared, memberReadSeqs, messageWindow: window.getSnapshot() }
+      viewport.snapshot = { ...shared, memberReadSeqs, memberJoinSeqs, messageWindow: window.getSnapshot() }
     }
     return viewport.snapshot!
   }
-  patchView(chatId: string, patch: Partial<ConversationSnapshot>, reader: string | null = null): void {
+  patchView(chatId: string, patch: Partial<ConversationSnapshot>): void {
     const entry = this.histories.get(chatId)
     if (!entry || Object.entries(patch).every(([key, value]) => Object.is(entry.view[key as keyof ConversationSnapshot], value))) return
-    if (patch.memberReadSeqs && this.accountId) {
-      // A delta can advance only a member of this opening's complete answer. A borrowed seed
-      // never shares its object with the new window, whose live reads start empty.
-      const prior = entry.view.memberReadSeqs
-      if (reader === null || (this.readSeeds.get(chatId) === prior && Object.hasOwn(prior, reader))) this.readSeeds.set(chatId, patch.memberReadSeqs)
-      else this.readSeeds.delete(chatId)
-    }
     entry.view = { ...entry.view, ...patch }
+    // Reads are written only once this opening has answered who the members are (chatLineChannel holds them till then),
+    // so what it has is the painted seed.
+    if (patch.memberReadSeqs && this.accountId) this.readSeeds.set(chatId, { memberReadSeqs: entry.view.memberReadSeqs, memberJoinSeqs: entry.view.memberJoinSeqs })
     this.publish(chatId)
   }
   history(chatId: string, viewport?: ConversationViewport): ChatHistoryWindow {
@@ -124,7 +134,7 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
       this.publish(chatId)
     })
     this.histories.set(chatId, { window, stop, receipts: new Set(), peopleRead: new Set(), view: {
-      messageWindow: window.getSnapshot(), openSettled: false, loading: window.getSnapshot().messages.length === 0, memberReadSeqs: {},
+      messageWindow: window.getSnapshot(), openSettled: false, openCovered: false, loading: window.getSnapshot().messages.length === 0, memberReadSeqs: {}, memberJoinSeqs: {},
       activeThreadRootId: null, threadMessages: [], loadingThread: false,
     } })
     super.set(chatId, window.getSnapshot().messages)
