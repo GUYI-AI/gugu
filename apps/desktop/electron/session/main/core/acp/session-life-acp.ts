@@ -29,7 +29,7 @@ import {
   withEmdashPlatformInjection, withHostResolvedCli,
 } from './runtime-process/host';
 import { resumeHistoryFacts } from './runtime-process/resume-history';
-import { renderFirstTurn } from '@gugu/core/local/agent/firstTurnRender';
+import { renderFirstTurn, type FirstTurnRender } from '@gugu/core/local/agent/firstTurnRender';
 import { ACP_START_FAILED } from '@shared/core/sessions/session-life';
 import { lifeStore } from '../sessions/session-pending';
 import { sessionLifeSources } from '../sessions/session-life-host';
@@ -362,7 +362,13 @@ async function admitAcpPendingTurn(attempt: AcpAttempt, have: StageOut, pending:
   let sent: AcpAdmission;
   switch (pending.turn.kind) {
     case 'prompt': sent = await sendAcpPrompt(attempt, pending, pending.turn, attachments, steer); break;
-    case 'chat-page-first-turn': sent = await sendAcpFirstTurn(attempt, have, pending, attachments); break;
+    case 'chat-page-first-turn': {
+      // A ROW THAT CANNOT BE RENDERED FAILS, AS A ROW: NOTHING WAS SENT, THE PERSON SEES WHY, THE SESSION RUNS ON.
+      // Throwing here would end the run as if the channel had taken bytes and leave the row's outcome unknown.
+      const render = read<Capabilities>(have.capabilities).injection.firstTurn;
+      if (!render) return { result: 'rejected-before-admission', cause: { name: 'FirstTurnNotLanded', message: 'This first message has no chat to land in, so it was not sent. Send it again.' } };
+      sent = await sendAcpFirstTurn(attempt, render, pending, attachments); break;
+    }
   }
   return acpDispatchReceipt(attempt, pending, sent);
 }
@@ -393,10 +399,8 @@ function sendAcpPrompt(
   });
 }
 
-async function sendAcpFirstTurn(attempt: AcpAttempt, have: StageOut, pending: PendingRow, attachments: AcpTurnBeside): Promise<AcpAdmission> {
+async function sendAcpFirstTurn(attempt: AcpAttempt, render: FirstTurnRender, pending: PendingRow, attachments: AcpTurnBeside): Promise<AcpAdmission> {
   const { sessionId } = attempt;
-  const render = read<Capabilities>(have.capabilities).injection.firstTurn;
-  if (!render) throw new Error(`Session ${sessionId}: the first turn's gugu message did not land in this attempt`);
   // An Agent card's opening harness command goes before its delivery envelope, which would turn it into text.
   if (render.kind === 'envelope' && await leadsWithHarnessCommand(knownAcpRow(attempt).providerId, pending.message.text)) {
     const command = await injectEmdashPromptDetached(sessionId, pending.message.text, {

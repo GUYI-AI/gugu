@@ -397,7 +397,8 @@ describe('session-life ACP leg', () => {
     const first = { ...(row as object), turn: { kind: 'chat-page-first-turn' } } as never;
     await adapter.dispatch({ capabilities: { injection: { firstTurn: { kind: 'plain' } } } } as never, first, ctx());
     expect(h.inject).toHaveBeenLastCalledWith('s', 'hi', { clientMessageId: 'm', origin: 'manual', noQueue: true });
-    await expect(adapter.dispatch({ capabilities: { injection: {} } } as never, first, ctx())).rejects.toThrow(/did not land/);
+    // A first turn with nothing to render it from fails as a row; nothing is sent and the run goes on.
+    await expect(adapter.dispatch({ capabilities: { injection: {} } } as never, first, ctx())).resolves.toMatchObject({ result: 'rejected-before-admission', cause: { name: 'FirstTurnNotLanded' } });
     // Whose words an inbox row is comes from the cloud rows it settles: the owner's own private-chat message is theirs.
     const inbox = (rows: Array<Record<string, unknown>>) => ({ ...(row as object), kind: 'inbox-batch',
       sources: rows.map(source => ({ row: { senderUserId: 'u', ...source }, agentUserId: 'a' })) }) as never;
