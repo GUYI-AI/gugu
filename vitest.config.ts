@@ -1,4 +1,4 @@
-import { defineConfig, type TestProjectInlineConfiguration } from 'vitest/config'
+import { configDefaults, defineConfig, type TestProjectInlineConfiguration } from 'vitest/config'
 import { availableParallelism, loadavg } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
@@ -184,12 +184,18 @@ const browserApi = (name: string) => browserApiPorts[name]
   ? { host: '127.0.0.1', port: browserApiPorts[name], strictPort: true }
   : { host: '127.0.0.1' }
 
-const browserOptions = (name: string) => ({
+// Chromium's touch emulation changes the whole page. Disabling it resets maxTouchPoints
+// but leaves (hover: hover) and (pointer: fine) false, even in the next Vitest iframe.
+// Give each file that toggles it a fresh page while keeping it in the same project and shard.
+const browserOptions = (name: string, isolated: string[] = []) => ({
   enabled: true as const,
   api: browserApi(name),
   provider: playwright({ contextOptions: { locale: 'en-US' } }),
   headless: true,
-  instances: [{ browser: 'chromium' as const, name: `${name}-chromium` }],
+  instances: [
+    { browser: 'chromium' as const, name: `${name}-chromium`, exclude: [...configDefaults.exclude, ...isolated] },
+    ...isolated.map(file => ({ browser: 'chromium' as const, name: `${name}-${file.split('/').pop()}`, include: [file] })),
+  ],
   // @@@pointer-park — the mouse belongs to the page, and the files of one worker run one after another in that page:
   // where one file's last `userEvent.hover` left it, the next file's rows mount under it and `:hover` reveals what a
   // test reads at rest (CI: a bubble's time/copy at opacity 1). tests/support/browser-pointer-reset.ts parks it off the
@@ -503,7 +509,10 @@ export default defineConfig({
           // 串行跑。默认并行时多个测试文件共用同一个浏览器同时跑,终端那几个文件测的是
           // 字元格尺寸与 resize 时序 —— 旁边只要有个吃 CPU 的组件测试文件,它们就整片超时。
           fileParallelism: false,
-          browser: browserOptions('session-browser'),
+          browser: browserOptions('session-browser', [
+            'apps/desktop/src/session/renderer/tests/browser/workspace-block-menu-reachability-1147.test.ts',
+            'apps/desktop/src/session/renderer/tests/browser/html-render-phone-height.test.tsx',
+          ]),
           setupFiles: ['tests/support/browser-locale-reset.ts', 'tests/support/browser-replica-reset.ts', 'tests/support/browser-pointer-reset.ts', 'tests/support/browser-focus-modality.ts'],
           include: ['apps/desktop/src/session/renderer/tests/browser/**/*.test.{ts,tsx}'],
         },

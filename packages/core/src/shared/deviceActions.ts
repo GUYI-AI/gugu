@@ -296,6 +296,14 @@ export function switchedOffGroupOf(capability: DeviceActionsCapability, action: 
   return capability.switched_off?.find((off) => action.startsWith(`${off.group}.`)) ?? null
 }
 
+/**
+ * Actions another device of the same account may call (read-only performance readings). The receiving host decides with
+ * this; the topic it arrives on is writable only by the device's owner (realtime.messages RLS on `gugu:{deviceId}:rpc`).
+ */
+export function crossDeviceAction(action: string): boolean {
+  return action.startsWith('perf.')
+}
+
 /** Built by the receiving host, never from caller-supplied device claims. */
 export function deviceScopeError(deviceId: string) {
   return { code: 'device_scope_mismatch' as const, message: `设备能力只能由这台设备上的任务 Agent 使用。请在这台设备上创建任务 Agent：session_spawn device="device:${deviceId}"。若任务宿主未启用，请主人先到那台设备开启任务宿主；不能由其他设备代调。` }
