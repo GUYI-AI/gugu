@@ -167,6 +167,11 @@ interface UpdateHostDeps {
   loadEmdashBridge: () => { sessionpageVersionSwitchActivity(): { busyAgents: number } } | null
 }
 
+function readPackageType(): string | null {
+  const file = join(process.resourcesPath, 'package-type')
+  return existsSync(file) ? readFileSync(file, 'utf8').trim() : null
+}
+
 /**
  * Feed, update state, checks, downloads and install. Called once, at module load of main.ts; creating it points
  * electron-updater at the feed and registers the updater listeners (through the factories below), in this order.
@@ -179,6 +184,9 @@ export function createUpdateHost(deps: UpdateHostDeps) {
     isPackaged: app.isPackaged,
     distribution: parseBuildDistribution(buildDistribution),
     channel: updateChannel,
+    // electron-builder writes resources/package-type only into fpm packages (deb); AppImage has none.
+    systemPackage:
+      app.isPackaged && process.platform === 'linux' && readPackageType() === 'deb',
   })
 
   // @@@5737 两道闸,缺一不可:

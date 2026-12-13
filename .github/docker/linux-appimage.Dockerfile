@@ -2,7 +2,7 @@
 # @@@linux-target:vendored tmux 是平台相关的,macOS 宿主会把 Mach-O tmux 打进 Linux 包 ——
 # 构建全绿、产物是坏的)。gugu-vps 退租后 fleet 里已经没有这样一台机器,这个镜像就是那台机器。
 #
-# 三件事决定了它的内容,❌ 别随手精简:
+# 四件事决定了它的内容,❌ 别随手精简:
 #  ① glibc 基底(❌ alpine/musl):锁文件里的原生 optional dep 是 @parcel/watcher-linux-x64-glibc
 #     与 @rollup/rollup-linux-x64-gnu —— musl 基底装到的是另一组包,任务页后端出厂即死(#2299 同型)。
 #  ② tmux:build:tmux 靠 `which tmux` 把宿主 tmux 打进包;镜像里没有它就 warn + skip,
@@ -16,6 +16,9 @@
 #    换更新的基底会抬高地板,把 Ubuntu 22.04(2.35)这类存量用户挡在门外,而**冒烟抓不到**
 #    (验证者和被验证者在同一个容器里)。换基底前必须重跑这个比对。
 #    当前状态:本镜像产出的两个 .node 实测仍是 GLIBC_2.34 → 零回归。
+#
+# ④ apt-utils + gnupg(Q1229):Ubuntu 的 deb 发布到自家 APT 源,索引由 apt-ftparchive 生成、gpg 签名,
+#    发布 job 在本镜像里跑这两步(mac 宿主没有这两个工具)。
 #
 # ❌ 不放 xvfb:出厂启动冒烟不在这里跑(容器没有 FUSE,AppImage 无法自挂载),
 #    见 cd-release.yml 的 linux-boot-smoke job。
@@ -48,7 +51,7 @@ RUN sed -i 's|deb.debian.org|mirrors.aliyun.com|g; s|security.debian.org|mirrors
       echo 'APT phase=toolchain-and-badge-extractor' && \
       apt-get install -y --no-install-recommends \
         python3 make g++ pkg-config git ca-certificates curl file xz-utils procps binutils \
-        tmux squashfs-tools && \
+        tmux squashfs-tools apt-utils gnupg && \
       echo 'APT phase=electron-libraries' && \
       apt-get install -y --no-install-recommends \
         libnss3 libnspr4 libgtk-3-0 libgbm1 libdrm2 libasound2 libcups2 libdbus-1-3 \

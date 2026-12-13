@@ -11,7 +11,7 @@ export type UpdaterPolicy =
   | {
       enabled: false
       status: 'disabled'
-      reason: 'development-build' | 'local-build' | 'no-channel'
+      reason: 'development-build' | 'local-build' | 'no-channel' | 'system-package'
       messageKey: string
     }
 
@@ -28,6 +28,8 @@ export function resolveUpdaterPolicy(input: {
   isPackaged: boolean
   distribution: BuildDistribution
   channel: UpdateChannel
+  /** Installed by the system package manager (the Linux deb); it alone replaces the files. */
+  systemPackage?: boolean
 }): UpdaterPolicy {
   if (!input.isPackaged) {
     return {
@@ -55,6 +57,16 @@ export function resolveUpdaterPolicy(input: {
       status: 'disabled',
       reason: 'no-channel',
       messageKey: 'about.updateDisabledNoChannel',
+    }
+  }
+  // @@@q1229-deb electron-updater would install a deb itself (pkexec dpkg -i), past the APT signature and the
+  // package manager's own upgrade path; apt updates it.
+  if (input.systemPackage) {
+    return {
+      enabled: false,
+      status: 'disabled',
+      reason: 'system-package',
+      messageKey: 'about.updateDisabledSystemPackage',
     }
   }
   return { enabled: true }

@@ -61,6 +61,14 @@ describe('local build update identity — eligibility is decided before semver',
       messageKey: 'about.updateDisabledNoChannel',
     })
   })
+  it('Q1229 系统软件包(deb)交给 apt 升级,应用内更新器不启用', () => {
+    expect(resolveUpdaterPolicy({ isPackaged: true, distribution: 'published', channel: 'stable', systemPackage: true })).toEqual({
+      enabled: false,
+      status: 'disabled',
+      reason: 'system-package',
+      messageKey: 'about.updateDisabledSystemPackage',
+    })
+  })
   it('missing identity defaults local while unknown identity fails loudly', () => {
     expect(parseBuildDistribution(undefined)).toBe('local')
     expect(parseBuildDistribution('published')).toBe('published')

@@ -99,6 +99,13 @@ const { verifyPackedClaudePayload } = require('./scripts/checks/verify-packed-cl
 const PACKED_APP_ENTRIES = new Set(['apps', 'build-resources', 'dist', 'node_modules', 'package.json'])
 const excludeClaudeNative = '!**/node_modules/@anthropic-ai/claude-agent-sdk-*/**'
 const targetArgs = new Set(process.argv.slice(2))
+// @@@q1229-deb - the deb is packed in its own run from the AppImage run's linux-unpacked (build:linux:deb,
+// --prepackaged), so the AppImage run reads exactly the config it read before. fpm installs to
+// /opt/<sanitized top-level productName> (app-builder-lib FpmTarget.js:215, appInfo.js:54) and no per-target
+// option reaches that path, so only this run names the product after the ASCII artifactPrefix. The bundled
+// package.json was written by the AppImage run (extraMetadata.productName), so app.getName() and userData are
+// still 咕咕 / 咕咕 Beta.
+const isDebBuild = targetArgs.has('deb')
 const isWindowsOnlyBuild =
   (targetArgs.has('--win') || targetArgs.has('-w')) &&
   !(targetArgs.has('--mac') || targetArgs.has('-m') || targetArgs.has('--linux') || targetArgs.has('-l'))
@@ -240,7 +247,7 @@ const macSigning = macIdentitySource
 
 module.exports = {
   appId: t.appId,
-  productName: t.productName,
+  productName: isDebBuild ? t.artifactPrefix : t.productName,
   // @@@tier-app-name - merge both name and productName into the bundled app package.json.
   // productName keeps app.getName()/userData tier-correct; name keeps one-click Windows NSIS installs
   // tier-correct because its default APP_FILENAME uses sanitized package name, not productName.
@@ -582,6 +589,30 @@ module.exports = {
     category: 'Network',
     target: [{ target: 'AppImage', arch: ['x64'] }]
   },
+  // @@@q1229-deb - Ubuntu 23.10+ lets only AppArmor-profiled binaries create user namespaces, which Chromium's
+  // sandbox needs. The deb installs to a fixed root-owned path and ships a profile granting `userns` to that one
+  // binary; our own maintainer scripts replace app-builder-lib's, which make chrome-sandbox SUID and skip a profile
+  // that does not parse (see the comments in build-resources/linux/). The APT source and its key ride in the package,
+  // so a downloaded deb keeps updating through apt.
+  ...(isDebBuild && {
+    deb: {
+      afterInstall: 'build-resources/linux/deb-postinst.sh',
+      afterRemove: 'build-resources/linux/deb-postrm.sh',
+      appArmorProfile: 'build-resources/linux/apparmor-profile',
+      maintainer: 'Gugu <lexicalmathical@gmail.com>',
+      // 24.04 has no libappindicator3-1 (electron-builder's default).
+      recommends: ['libayatana-appindicator3-1'],
+      // fpm's single-threaded xz took 10+ minutes on a native x86 host and the CI build runs under emulation;
+      // zstd took under a minute. dpkg reads zstd debs since Ubuntu 21.10 / Debian 12.
+      compression: 'zst',
+      // GNOME search does not match the Exec name, so Latin-keyboard users typing "gugu" would not find 咕咕.
+      desktop: { entry: { Name: t.productName, Keywords: 'gugu;' } },
+      fpm: [
+        `build-resources/linux/apt/${t.artifactPrefix}.sources=/etc/apt/sources.list.d/${t.artifactPrefix}.sources`,
+        `build-resources/linux/apt/${t.artifactPrefix}-archive-keyring.gpg=/usr/share/keyrings/${t.artifactPrefix}-archive-keyring.gpg`
+      ]
+    }
+  }),
   publish: {
     provider: 'generic',
     url: t.feedUrl,

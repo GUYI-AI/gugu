@@ -98,6 +98,7 @@ export default {
     "updateDisabledDevelopment": "Development builds do not receive automatic updates",
     "updateDisabledLocal": "Local builds do not receive automatic updates; install an official release to rejoin the update channel",
     "updateDisabledNoChannel": "Acceptance builds do not receive automatic updates; for a newer build, contact the provider of this one",
+    "updateDisabledSystemPackage": "Installed as a system package; updates come through apt (Software Updater or sudo apt upgrade)",
     "tagline": "Stay connected, wherever you are",
     "updateDownloaded": "The update is downloaded. Restart to install it."
   },

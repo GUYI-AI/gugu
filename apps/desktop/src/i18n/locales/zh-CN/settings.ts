@@ -98,6 +98,7 @@ export default {
     "updateDisabledDevelopment": "开发模式不接收自动更新",
     "updateDisabledLocal": "本地构建不接收自动更新；请安装官方发行包以重新加入更新通道",
     "updateDisabledNoChannel": "验收包不接收自动更新；如需新版本，请联系此安装包的提供者",
+    "updateDisabledSystemPackage": "通过系统软件包安装的咕咕由系统更新（apt）升级，请用「软件更新器」或 sudo apt upgrade",
     "tagline": "保持联系，随时随地",
     "updateDownloaded": "更新已下载，点击重启安装"
   },
