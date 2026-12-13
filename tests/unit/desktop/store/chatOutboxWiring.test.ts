@@ -856,7 +856,7 @@ describe('a send whose comments one message cannot hold', () => {
     const { stored } = server(id => quit && id === third)
     const first = wiringHarness('review')
     await first.wiring.enqueue({ ...enqueueInput('review'), annotations: review(4) })
-    await vi.advanceTimersByTimeAsync(10)
+    for (let step = 0; step < 40 && stored.length < 3; step++) { await vi.advanceTimersByTimeAsync(5); await new Promise(resolve => realTimeout(resolve, 2)) }
     expect(stored.map(row => row.comments)).toEqual([[1], [2], [3]])
     first.wiring.dispose()
     box.dispose()
@@ -872,23 +872,96 @@ describe('a send whose comments one message cannot hold', () => {
     second.wiring.dispose()
   })
 
-  it('a file carries its first comments; once committed it is read back, never committed again, and the rest follow it', async () => {
-    vi.useFakeTimers()
+  /** The outbox over `storage` as a new run finds it: the window closed, the app started again. */
+  function reopen(storage: ReturnType<typeof memoryStorage>) {
+    box.dispose()
+    box = createOutbox({ storage, account: fakeAccount('owner-1') })
+    ;(globalThis as Record<string, unknown>).__GUGU_OUTBOX__ = box
+  }
+  /** A pasted file (no disk path) sent with a review of four comments: the file carries the first. */
+  async function sendPastedFileWithReview(f: ReturnType<typeof wiringHarness>, write: (id: string, comments: number[]) => unknown) {
     vi.spyOn(attachmentEndpoint, 'attachmentsEndpoint').mockResolvedValue(endpoint)
-    const [second] = followers('file-1', 1)
-    const { stored, write } = server((id, call) => id === second && call === 1)
-    const committed = vi.spyOn(attachmentsApi, 'sendAttachments').mockImplementation(async (_endpoint, _route, files) =>
-      files.map(args => ({ ...write(args.message_id, ((args as { annotations?: { number: number }[] }).annotations ?? []).map(row => row.number)), content_type: 'attachment' })))
-    vi.spyOn(chatService, 'getMessageById').mockImplementation(async id => stored.some(row => row.id === id) ? { ...persistedMessage(id), content_type: 'attachment' } : null)
-    const f = wiringHarness('file-1')
+    vi.spyOn(attachmentEndpoint, 'commitPreparedChatAttachment').mockImplementation(async (_endpoint, _prepared, args) =>
+      ({ ...write(args.message_id, (args.annotations ?? []).map(row => row.number)) as object, content_type: 'attachment' }))
     const row = { ...optimisticMessage('file-1'), content_type: 'attachment' as const }
     await f.wiring.stageAttachment(row)
-    await f.wiring.commitAttachment(row, { staging_key: 'staged-1', sha256: 'ab'.repeat(32), size_bytes: 5 }, nativeCommit('file-1', 'draft.html', { caption: 'review', annotations: review(3) }))
+    await f.wiring.commitAttachment(row, { local: new File(['bytes'], 'shot.png') }, nativeCommit('file-1', 'shot.png', { caption: 'review', annotations: review(4) }))
+  }
+
+  // gugu#5530 Dot P1: an older version reads the file back as sent and drops its record. Whatever that record held of the
+  // review, the rest of it is queued on its own and still goes.
+  it.each([
+    ['the link drops before the second message', 'down'],
+    ['the second message is written and its answer lost', 'second'],
+    ['the third message is written and its answer lost', 'third'],
+  ] as const)('a file\'s later comments go even when an older version takes the file as the whole send: %s', async (_case, cut) => {
+    vi.useFakeTimers()
+    const storage = memoryStorage()
+    reopen(storage)
+    const [second, third] = followers('file-1', 2)
+    // `quit`: the app is closing, nothing more reaches the server; `cutDone`: the cut happened once.
+    let quit = false, cutDone = false
+    const stored: { id: string; comments: number[] }[] = []
+    const write = (id: string, comments: number[]) => {
+      if (quit) throw new Error('Failed to fetch')
+      if (!cutDone && cut === 'down' && id === second) { quit = cutDone = true; throw new Error('Failed to fetch') }
+      if (!stored.some(row => row.id === id)) stored.push({ id, comments })
+      if (!cutDone && (cut === 'second' && id === second || cut === 'third' && id === third)) { quit = cutDone = true; throw new Error('Failed to fetch') }
+      return { ...persistedMessage(id), seq: 42 + stored.findIndex(row => row.id === id) }
+    }
+    vi.spyOn(chatService, 'sendMessage').mockImplementation(async (_chat, _sender, _content, id, _type, options) => write(id!, (options?.annotations ?? []).map(row => row.number)))
+    vi.spyOn(chatService, 'getMessageById').mockImplementation(async id => stored.some(row => row.id === id) ? { ...persistedMessage(id), content_type: 'attachment' } : null)
+    const first = wiringHarness('file-1')
+    await sendPastedFileWithReview(first, write)
+    for (let step = 0; step < 40 && !quit; step++) { await vi.advanceTimersByTimeAsync(5); await new Promise(resolve => realTimeout(resolve, 2)) }
+    expect(quit).toBe(true)
+    first.wiring.dispose()
+    // The older version: its file row is read back as sent and removed; it knows nothing else of the send.
+    for (const key of [...storage.rows.keys()]) if (key.endsWith('/file-1')) storage.rows.delete(key)
+    quit = false
+    reopen(storage)
+    const next = wiringHarness('file-1')
+    next.wiring.restoreAndWatch()
     await drain()
     expect(queued()).toEqual([])
-    expect(committed).toHaveBeenCalledOnce()
-    expect(stored.map(row => row.comments)).toEqual([[1], [2], [3]])
-    f.wiring.dispose()
+    expect(stored.map(row => row.comments)).toEqual([[1], [2], [3], [4]])
+    expect(new Set(stored.map(row => row.id)).size).toBe(4)
+    next.wiring.dispose()
+  })
+
+  // gugu#5530 Dot P2: a later comment the server refuses stays failed after a restart, and can be sent again from there:
+  // the pasted file went already, only the comments are left.
+  it('a refused later comment of a pasted file can be retried after a restart', async () => {
+    vi.useFakeTimers()
+    const storage = memoryStorage()
+    reopen(storage)
+    const [, third] = followers('file-1', 2)
+    let refuse = true
+    const { stored, write } = server()
+    vi.mocked(chatService.sendMessage).mockImplementation(async (_chat, _sender, _content, id, _type, options) => {
+      if (refuse && id === third) throw Object.assign(new Error('refused'), { code: 'P0001' })
+      return write(id!, (options?.annotations ?? []).map(row => row.number))
+    })
+    const first = wiringHarness('file-1')
+    await sendPastedFileWithReview(first, write)
+    await drain()
+    expect(stored.map(row => row.comments)).toEqual([[1], [2]])
+    first.wiring.dispose()
+    reopen(storage)
+    const next = wiringHarness('file-1')
+    next.wiring.restoreAndWatch()
+    await vi.waitFor(() => expect(next.messages().find(row => row.local_send_state === 'failed')).toMatchObject({ id: third, local_send_retryable: true }))
+    refuse = false
+    next.wiring.retrySend(third)
+    await drain()
+    // The one after it failed with it, waiting for it ("前一条消息未发送"): it is sent again as any such message is.
+    const [, , fourth] = followers('file-1', 3)
+    expect(next.messages().find(row => row.id === fourth)).toMatchObject({ local_send_state: 'failed', local_send_retryable: true })
+    next.wiring.retrySend(fourth)
+    await drain()
+    expect(queued()).toEqual([])
+    expect(stored.map(row => row.comments)).toEqual([[1], [2], [3], [4]])
+    next.wiring.dispose()
   })
 
   it('a send whose comments fit one message (as every send queued by an older version does) goes as one message', async () => {
