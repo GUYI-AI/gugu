@@ -291,6 +291,13 @@ it.each(['dm', 'topic', 'group'] as const)('shows Find and separates only visibl
 })
 
 const laneBViewport = { width: 348, height: 694 }
+
+function expectSignedPhoneRowTitle(row: Element) {
+  const label = row.querySelector('.gg-list-row-title')!
+  const typography = getComputedStyle(label)
+  expect([typography.fontSize, typography.lineHeight]).toEqual(['15px', '20px'])
+}
+
 const profileRoster: GroupCollabSnapshot = {
   humans: [{ id: 'user-1', role: 'owner', type: 'human', account_status: null }, { id: 'reader', role: 'member', type: 'human', account_status: null }],
   agents: [{ id: 'profile-fixture-agent', role: 'member', type: 'agent', account_status: null, listen_mode: 'active' }],
@@ -429,6 +436,7 @@ it('Lane B F20: shows permitted invite actions and keeps existing members locked
   await expect.element(member).toHaveAttribute('aria-disabled', 'true')
   await expect.element(member).toHaveAttribute('aria-selected', 'true')
   const row = member.element()
+  expectSignedPhoneRowTitle(row)
   const marker = row.querySelector(".gg-list-row-leading > span:first-child[aria-hidden='true']")!.getBoundingClientRect()
   const title = row.querySelector('.gg-list-row-title')!.getBoundingClientRect()
   expect(marker.left).toBeGreaterThanOrEqual(title.right)
@@ -445,7 +453,9 @@ it('Lane B F20: does not expose an invitation link when disabled', async () => {
 it('Lane B F32: selects several recipients and opens the real forwarding confirmation', async () => {
   await mountLaneB('group', 'forward')
   const sheet = page.getByTestId('forward-message-dialog')
-  await expect.element(sheet.getByRole('option', { name: /布局交流/ })).toBeVisible()
+  const destination = sheet.getByRole('option', { name: /布局交流/ })
+  await expect.element(destination).toBeVisible()
+  expectSignedPhoneRowTitle(destination.element())
   await captureLaneB('F32')
   await sheet.getByTestId('forward-several').click()
   await sheet.getByRole('option', { name: /布局交流/ }).click()
@@ -533,6 +543,7 @@ it('Lane B F24/F25: shows the active-agent menu and opens its mobile profile sep
   const { host } = await mount('group', 'details', true, 'zh-CN', 'light', true, undefined, laneBViewport)
   const row = host.querySelector<HTMLElement>('[data-member-row="profile-fixture-agent"]')!
   expect(row).toBeTruthy()
+  expectSignedPhoneRowTitle(row)
   const manage = i18n.t('messaging:group.memberList.manage', { name: '布局验收智能体' })
   await page.getByRole('button', { name: manage, exact: true }).click()
   const menu = page.getByRole('menu', { name: manage, exact: true })
