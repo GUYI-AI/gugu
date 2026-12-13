@@ -425,6 +425,27 @@ describe('an enqueuing host (session-life)', () => {
       } finally { vi.useRealTimers() }
     })
 
+    it('a row whose session is gone by the time the retry is due is dropped, and the other rows are still said', async () => {
+      vi.useFakeTimers()
+      try {
+        const cloud = cloudWith(1, 2)
+        let failing503 = true
+        const { deps } = makeDeps(cloud, { markRead: async (input) => {
+          if (failing503) throw failing(503)
+          await cloud.markRead(input)
+        } })
+        const source = (seq: number) => [{ row: row(seq) }] as never
+        void markInboxRowsRead(AGENT, source(1), deps, () => { throw new Error('Pending message does not belong to session') }).catch(() => undefined)
+        const second = (): void => void markInboxRowsRead(AGENT, source(2), deps, second).catch(() => undefined)
+        second()
+        await vi.advanceTimersByTimeAsync(0)
+        failing503 = false
+        await vi.advanceTimersByTimeAsync(1_000)
+        await vi.waitFor(() => expect(cloud.readRows.has(`${row(2).id}:${AGENT}`)).toBe(true))
+        expect(cloud.readRows.has(`${row(1).id}:${AGENT}`)).toBe(false)
+      } finally { vi.useRealTimers() }
+    })
+
     it('a refusal that is neither a network error nor a 5xx is not retried', async () => {
       vi.useFakeTimers()
       try {
