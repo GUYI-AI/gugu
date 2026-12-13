@@ -287,16 +287,32 @@ describe('opening links in the chat shell', () => {
     state.fileLookupFails = new TypeError('Failed to fetch');
     try {
       link.os(false);
+      const before = state.fileLookup.mock.calls.length;
       await act(async () => { await expect(openLinkTarget({ kind: 'file', itemId: ITEM }, { from: { chatId: TOPIC } })).rejects.toBeInstanceOf(OpenOffline); });
-      // Superseded while it waited: its offline answer opens nothing.
-      const pending = Promise.withResolvers<void>();
+      // Offline already: the opener is not asked at all.
+      expect(state.fileLookup).toHaveBeenCalledTimes(before);
+      // Online when asked, offline when its answer failed: said as offline too.
+      link.os(true);
+      let pending = Promise.withResolvers<void>();
       state.fileLookupPending = pending.promise;
-      const asked = state.fileLookup.mock.calls.length;
+      await act(async () => {
+        const asking = openLinkTarget({ kind: 'file', itemId: ITEM }, { from: { chatId: TOPIC } });
+        const offline = expect(asking).rejects.toBeInstanceOf(OpenOffline);
+        await vi.waitFor(() => expect(state.fileLookup).toHaveBeenCalledTimes(before + 1));
+        link.os(false);
+        pending.resolve();
+        await offline;
+      });
+      // Superseded while it waited: its offline answer opens nothing.
+      link.os(true);
+      pending = Promise.withResolvers<void>();
+      state.fileLookupPending = pending.promise;
       await act(async () => {
         const first = openLinkTarget({ kind: 'file', itemId: ITEM }, { from: { chatId: TOPIC } });
         const superseded = expect(first).rejects.toBeInstanceOf(OpenSuperseded);
-        await vi.waitFor(() => expect(state.fileLookup).toHaveBeenCalledTimes(asked + 1));
+        await vi.waitFor(() => expect(state.fileLookup).toHaveBeenCalledTimes(before + 2));
         await openLinkTarget({ kind: 'chat', chatId: TOPIC });
+        link.os(false);
         pending.resolve();
         await superseded;
       });

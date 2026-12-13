@@ -137,6 +137,8 @@ async function openFileTarget(
     if (!appsHere) throw new Error('The file opener is unavailable')
     // Asked in a chat (an App page naming it): it must be in that chat's folder — the host reads a topic as its source.
     // @@@open-offline - the opener is the backend's answer: one that could not be had offline is said as that, and only that.
+    // Offline already, it is not asked (a request there hangs until its deadline: 30 s on a phone).
+    if (link.state() === 'down') throw new OpenOffline(new Error('offline'))
     const found = await appsHere.groupFileOpener(linkFileLookupArgs(request, target, request.chatId)).catch((error: unknown) => {
       throw isCurrent() && link.state() === 'down' ? new OpenOffline(error) : error
     })
