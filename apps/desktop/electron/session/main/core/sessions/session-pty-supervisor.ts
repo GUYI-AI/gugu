@@ -11,13 +11,9 @@ type SessionSpawnToken = {
 
 type SpawnInFlight = SessionSpawnToken & { abort: AbortController };
 
-type ActiveSessionPty = {
-  pty: Pty;
-};
-
 type SessionRuntime = {
   desired: boolean;
-  active?: ActiveSessionPty;
+  active?: { pty: Pty };
   spawnInFlight?: SpawnInFlight;
 };
 
