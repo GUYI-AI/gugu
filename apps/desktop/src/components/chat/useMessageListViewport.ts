@@ -42,7 +42,7 @@ export function useMessageListViewport({ line, chatId, messageIds, listedMessage
   })
   const unreadNavigationPending = useUnreadLocatorNavigation({ activeChatId: chatId, navigationTarget, revealMessage, enabled: navigate, scrollerRef, setFlashMessageId, flashTimerRef })
   const { viewportAtBottom, onAtBottomChange } = useFollowingTail({ resetKey, unreadNavigationPending: !!unreadNavigationPending, hasNewer: !!messageWindow?.hasNewer, loading: !!messageWindow?.loading, isPreservingPosition, isAtBottomRef, setFollowingTail })
-  useChatHistoryPagination({ resetKey, messages, enabled: !unreadNavigationPending, scroller: scrollerEl, atBottom: viewportAtBottom, loadOlder: loadOlderMessages, loadNewer: loadNewerMessages, window: messageWindow, onError })
+  const { readBackError, retryReadBack } = useChatHistoryPagination({ resetKey, messages, enabled: !unreadNavigationPending, scroller: scrollerEl, atBottom: viewportAtBottom, loadOlder: loadOlderMessages, loadNewer: loadNewerMessages, window: messageWindow, onError })
   const { pinToBottom } = useTailPinning({ resetKey, messages: listedMessages,
     enabled: !unreadNavigationPending, messageWindow, scrollerRef, listRef, isAtBottomRef,
     isPreservingPosition, prepareForSavedPosition, forgetSavedPosition, returnToLatest: returnToLatestMessages, onError })
@@ -50,7 +50,7 @@ export function useMessageListViewport({ line, chatId, messageIds, listedMessage
   // At the conversation's real tail (useFollowingTail's `following`): the bottom of the loaded window is not, while newer is still to load.
   const atTail = viewportAtBottom && !unreadNavigationPending && !messageWindow?.hasNewer && !messageWindow?.loading
   // Rows in the window, none of them drawn, history above: the pager is reading back to drawn rows (@@@underfilled-edge) —
-  // the empty list says it is loading, ❌ "no messages yet".
-  const readingBack = listedMessages.length === 0 && messages.length > 0 && !!messageWindow?.hasOlder
-  return { scrollerRef, setScrollerRef, openLocation, revealMessage, unreadNavigationPending, onAtBottomChange, pinToBottom, followTail, atTail, readingBack }
+  // the empty list says it is loading, ❌ "no messages yet"; failed, it says so (readBackError) and offers the retry.
+  const readingBack = listedMessages.length === 0 && messages.length > 0 && !!messageWindow?.hasOlder && !readBackError
+  return { scrollerRef, setScrollerRef, openLocation, revealMessage, unreadNavigationPending, onAtBottomChange, pinToBottom, followTail, atTail, readingBack, readBackError, retryReadBack }
 }

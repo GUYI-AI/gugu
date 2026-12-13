@@ -17,7 +17,7 @@ export function useChatHistoryPagination({ resetKey, messages, enabled, scroller
   loadNewer?: () => Promise<void>
   window?: HistoryWindow
   onError?: (error: unknown) => void
-}): number {
+}): { firstItemIndex: number; readBackError: Error | null; retryReadBack: () => Promise<void> } {
   const [position, setPosition] = useState<{ resetKey: string; firstId: string | null; index: number }>({
     resetKey, firstId: messages[0]?.id ?? null, index: VIRTUOSO_START_INDEX,
   })
@@ -36,11 +36,19 @@ export function useChatHistoryPagination({ resetKey, messages, enabled, scroller
   const { capture, cancel, isRestoring } = useHistoryPageAnchor({ resetKey, enabled, scroller, window, onError })
   // Every row of the window is one the list hides: no list is mounted for it (ChatAreaPanel shows its empty state).
   const nothingDrawn = messages.length > 0 && messages.every(isPendingDelivery)
+  // A failed read-back with nothing drawn is said where the rows would be (MessageLoadFailure: its retry button, retry clock and
+  // link-back retry), ❌ "loading" with no read in flight, ❌ "no messages". It stands for this conversation until a read lands.
+  const [readBack, setReadBack] = useState<{ resetKey: string; error: Error } | null>(null)
+  const readBackError = readBack?.resetKey === resetKey ? readBack.error : null
+  const readBackOlder = useCallback(async () => {
+    try { await loadOlder() } catch (error) { setReadBack({ resetKey, error: error instanceof Error ? error : new Error(String(error)) }); throw error }
+    setReadBack(null)
+  }, [loadOlder, resetKey])
   const requestAtEdge = useCallback((edges: 'both' | 'bottom' | 'underfilled') => {
     if (!enabled || window?.loading) return
     // @@@underfilled-edge with no list at all: the page above, with no layout to read and no row to hold.
     if (nothingDrawn) {
-      if (edges !== 'bottom' && !atBeginning && !window?.hasNewer) void loadOlder().catch((error: unknown) => { if (onError) onError(error); else throw error })
+      if (edges !== 'bottom' && !atBeginning && !window?.hasNewer && !readBackError) void readBackOlder().catch(() => undefined)
       return
     }
     if (!scroller) return
@@ -76,7 +84,7 @@ export function useChatHistoryPagination({ resetKey, messages, enabled, scroller
       if (!underfilled) capture()
       void request().catch((error: unknown) => { cancel(); if (onError) onError(error); else throw error })
     }
-  }, [enabled, scroller, nothingDrawn, atBeginning, loadOlder, loadNewer, window?.hasNewer, window?.loading, onError, capture, cancel, isRestoring])
+  }, [enabled, scroller, nothingDrawn, readBackError, readBackOlder, atBeginning, loadOlder, loadNewer, window?.hasNewer, window?.loading, onError, capture, cancel, isRestoring])
   // The edge check waits for the paint; a re-render in between must not cancel it (see useConversationScrollMemory).
   const requestAtEdgeRef = useRef(requestAtEdge)
   requestAtEdgeRef.current = requestAtEdge
@@ -113,5 +121,5 @@ export function useChatHistoryPagination({ resetKey, messages, enabled, scroller
   useEffect(() => {
     if (atBottom) requestAtEdge('bottom')
   }, [atBottom, requestAtEdge])
-  return window?.firstItemIndex ?? position.index
+  return { firstItemIndex: window?.firstItemIndex ?? position.index, readBackError, retryReadBack: readBackOlder }
 }
