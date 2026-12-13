@@ -11,7 +11,7 @@ type Owned = 'value' | 'onChange' | 'onBlur' | 'onKeyDown' | 'disabled' | 'maxLe
  * The private alias field (#5645, WeChat-style) for a person, an agent or a group: type straight into it,
  * Enter or blur saves, Esc restores, 80 characters (the database limit), empty clears it. It reads as its row's value:
  * no border, the host's font, colour and alignment; hover and focus only tint it, so nothing moves. A failed save stays
- * in it in the danger colour over a thin danger underline, marked invalid with the reason as its title; typing again
+ * in it in the danger colour, underlined, marked invalid with the reason as its title; typing again
  * clears the mark.
  * An external update replaces the text only when there is no unsaved edit. Typing back to the saved value counts as
  * no edit.
@@ -65,7 +65,7 @@ export function AliasInput({ alias, onSave, className, ...input }: {
       title={failed || input.title}
       className={cn('min-w-0 rounded-[var(--radius-document)] border-0 bg-transparent outline-none [font-family:inherit] placeholder:text-[var(--faint-fg)] hover:bg-[var(--bg-secondary)] focus:bg-[var(--bg-secondary)] focus:text-[var(--fg)]', className)}
       // Inline, so it wins over any host colour: the failure keeps the value's look, only in the danger colour.
-      style={failed ? { ...input.style, color: 'var(--danger-fg)', boxShadow: 'inset 0 -1px 0 var(--danger)' } : input.style}
+      style={failed ? { ...input.style, color: 'var(--danger-fg)', textDecorationLine: 'underline', textUnderlineOffset: 3 } : input.style}
       onChange={(event) => { setDraft(event.target.value); setFailure(null) }}
       onBlur={() => void save()}
       onKeyDown={(event) => {

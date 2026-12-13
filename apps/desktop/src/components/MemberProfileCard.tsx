@@ -150,7 +150,7 @@ function AliasField({ controls }: { controls: MemberProfileAliasControls }) {
     <div className={profileFieldRowClass}>
       <span className={profileFieldLabelClass}>{t('profile.alias')}</span>
       <AliasInput data-profile-alias-input alias={controls.alias} onSave={controls.onSave}
-        className="-mx-1 px-1 text-[length:var(--font-caption)] leading-[var(--lh-caption)] text-[var(--text-secondary)]" />
+        className="-mx-1 max-w-full px-1 [field-sizing:content] text-[length:var(--font-caption)] leading-[var(--lh-caption)] text-[var(--text-secondary)]" />
     </div>
   )
 }

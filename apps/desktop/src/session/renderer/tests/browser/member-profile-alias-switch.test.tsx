@@ -89,10 +89,10 @@ it('equal aliases on A and B: a failure on A does not show on B', async () => {
 
 it('a failed save is visible on the member card, not only in its title', async () => {
   await show('a', 'A saved', vi.fn(async () => { throw new Error('offline') }))
-  const before = getComputedStyle(field()).boxShadow
+  const before = getComputedStyle(field()).textDecorationLine
   await typeAndSubmit('Private A')
   await vi.waitFor(() => expect(field().getAttribute('aria-invalid')).toBe('true'))
   expect(before).toBe('none')
-  expect(getComputedStyle(field()).boxShadow).toMatch(/inset/)
+  expect(getComputedStyle(field()).textDecorationLine).toBe('underline')
   expect(getComputedStyle(field()).borderTopWidth).toBe('0px')
 })
