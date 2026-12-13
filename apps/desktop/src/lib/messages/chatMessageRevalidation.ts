@@ -86,15 +86,20 @@ async function fetchWakeRows(messageIds: readonly string[]): Promise<{ message_i
   const rows: { message_id: string; agent_user_id: string }[] = []
   for (let i = 0; i < messageIds.length; i += OVERLAY_IN_CHUNK) {
     const chunk = messageIds.slice(i, i + OVERLAY_IN_CHUNK)
-    for (let read = 0, total = Infinity; read < total;) {
+    // The first answer's count is the chunk's: one that is not a count, that changes between pages (an agent removed
+    // meanwhile), or a page that is empty or runs past it, refuses the whole read before anything is stored.
+    for (let read = 0, total: number | null = null; total === null || read < total;) {
       const { data, error, count } = await chatDb.from('message_agent_wakes').select('message_id, agent_user_id', { count: 'exact' })
         .in('message_id', chunk).order('message_id').order('agent_user_id').range(read, read + WAKE_PAGE - 1)
       if (error) throw new Error(`Message recipients are unavailable: ${error.message}`)
       const page = (data ?? []) as { message_id: string; agent_user_id: string }[]
-      if (count === null || (page.length === 0 && read < count)) throw new Error('Message recipients are unavailable: the answer was not whole')
+      const whole = (n: number) => !((page.length === 0 && read < n) || read + page.length > n)
+      if (count === null || !Number.isSafeInteger(count) || count < 0 || (total !== null && count !== total) || !whole(count)) {
+        throw new Error('Message recipients are unavailable: the answer was not whole')
+      }
+      total = count
       rows.push(...page)
       read += page.length
-      total = count
     }
   }
   return rows

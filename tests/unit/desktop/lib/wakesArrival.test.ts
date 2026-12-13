@@ -9,7 +9,7 @@ import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { createReactHarness } from '../../../support/testHarness'
 
 const me = 'aaaaaaaa-0000-4000-8000-000000000001', them = 'bbbbbbbb-0000-4000-8000-000000000002'
-const state = vi.hoisted(() => ({ rows: [] as Array<Record<string, unknown>>, asked: [] as string[][], fail: false, perMessage: 1, cap: Infinity, latest: [] as unknown[], ev: 100, end: 100 }))
+const state = vi.hoisted(() => ({ rows: [] as Array<Record<string, unknown>>, asked: [] as string[][], fail: false, perMessage: 1, cap: Infinity, latest: [] as unknown[], ev: 100, end: 100, counts: [] as number[] }))
 vi.mock('@/lib/supabase', () => ({ identityDb: {}, dataClient: {}, chatDb: {
   from(table: string) {
     let asc = false, high = Infinity, low = 0, ids: string[] = []
@@ -27,7 +27,9 @@ vi.mock('@/lib/supabase', () => ({ identityDb: {}, dataClient: {}, chatDb: {
         state.asked.push(ids)
         if (state.fail) return { data: null, error: { message: 'synthetic network interruption' }, count: null }
         const all = ids.flatMap(message_id => Array.from({ length: state.perMessage }, (_, i) => ({ message_id, agent_user_id: 'a' + i })))
-        return { data: all.slice(from, Math.min(to + 1, from + state.cap)), error: null, count: all.length }
+        // `counts`: what the server says in all, call by call, where a case makes it change or not be a count.
+        const count = state.counts.length ? state.counts.shift()! : all.length
+        return { data: all.slice(from, Math.min(to + 1, from + state.cap)), error: null, count }
       },
     }
     return query
@@ -58,7 +60,7 @@ const raw = (i: number, mine = true, extra: Record<string, unknown> = {}) => ({ 
 const wire = (i: number, extra: Record<string, unknown> = {}) => raw(i, true, { reactions: [], deliveries: [], delivery_blocks: [], ...extra })
 beforeEach(() => {
   vi.stubGlobal('indexedDB', new IDBFactory()); vi.stubGlobal('IDBKeyRange', IDBKeyRange); initializeMessages(me)
-  Object.assign(state, { rows: [], asked: [], fail: false, perMessage: 1, cap: Infinity, latest: [], ev: 100, end: 100 })
+  Object.assign(state, { rows: [], asked: [], fail: false, perMessage: 1, cap: Infinity, latest: [], ev: 100, end: 100, counts: [] })
 })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -118,4 +120,15 @@ it('wake rows past the server\'s cap are read on: the last message keeps all its
   const got = await ingestFetchedMessagePage(page as never, me, { chatId: 'room', ev: 100, limit: 60, beforeSeq: 61 })
   expect(got.at(-1)?.wakes).toHaveLength(18)
   expect(await ring(got.at(-1)!, 18)).toEqual([1, 19, 'sent'])
+})
+
+// Q1418 round 2: a count that changes between pages (an agent removed meanwhile: 1,080 then 1,020), or that is not a count
+// (the SDK reads `0-999/*` as NaN), refuses the read before the page or its coverage is stored.
+it.each([['changes between pages', [1080, 1020]], ['is not a count', [Number.NaN]]] as const)('a wake count that %s refuses the page whole', async (_name, counts) => {
+  state.perMessage = 18
+  state.cap = 1000
+  state.counts = [...counts]
+  const page = Array.from({ length: 60 }, (_, i) => raw(60 - i))
+  await expect(ingestFetchedMessagePage(page as never, me, { chatId: 'room', ev: 100, limit: 60, beforeSeq: 61 })).rejects.toThrow('not whole')
+  expect((await readMessageCoverage(me, 'room')).ranges).toEqual([])
 })
