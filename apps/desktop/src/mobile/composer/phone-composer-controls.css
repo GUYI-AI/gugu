@@ -74,6 +74,10 @@
 .gg-phone-composer-choice-rate { color: var(--text-secondary); font-size: var(--font-caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .gg-phone-composer-choice:not([data-selected]) .gg-phone-composer-choice-check { visibility: hidden; }
 .gg-phone-composer-summary-value { margin-left: auto; }
+/* F45/F46/F53: settings-style row labels are body text; secondary values keep their separate treatment. */
+:is(.gg-phone-task-picker, [data-testid="agent-watch-create-controls-sheet"]) .gg-phone-composer-choice {
+  font-size: var(--font-prose-phone); line-height: var(--lh-prose-phone);
+}
 .gg-phone-composer-sheet-status { padding: 12px 8px; font-size: var(--font-body); color: var(--text-secondary); }
 .gg-phone-composer-search { display: flex; align-items: center; min-height: 44px; gap: 10px; padding-inline: 4px; }
 .gg-phone-composer-search > svg { width: 20px; height: 20px; color: var(--text-secondary); }
