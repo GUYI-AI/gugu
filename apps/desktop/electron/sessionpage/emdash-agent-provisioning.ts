@@ -708,6 +708,8 @@ async function reuseSessionpageAgentBinding(
   // A pre-cloud roster row has no stored state; its identity already landed.
   const landed = !['pending', 'failed'].includes(cacheString(existing.cache, CLOUD_STATE_CACHE_KEY))
   if (!landed) retryReusedSessionpageCloudIdentity(info, deps, ctx, ownerAuth, existing)
+  // `existing` was read before this write: only this step's keys go back (@@@cache-patch). Writing the snapshot back put
+  // 'pending' over the 'ready' an earlier start's cloud answer had recorded meanwhile, and that row was never reconciled.
   await updateAgent({ guguUserId: existing.gugu_user_id }, {
     ...(existing.status === 'archived' ? { status: 'idle' } : {}),
     cache: {
@@ -844,8 +846,8 @@ async function provisionNewSessionpageAgentBinding(
         [PROVIDER_CACHE_KEY]: info.providerId,
         [SURFACE_CACHE_KEY]: info.surface,
         [OWNER_CACHE_KEY]: ownerUserId,
-        // #5331 接来的既有身份本就在云端 = ready。本机先起的行 ❌ 在这里写:它归铸身份那一发(开始 pending、落地 ready、
-        // 失败 failed);这里拼进去的是等锁之前读的值,铸得比这一步快时会把 ready 盖回 pending,对账从此不再问它。
+        // #5331 接来的既有身份本就在云端 = ready。本机铸的行由铸身份那一发写(开始 pending、落地 ready、失败 failed),
+        // 这里不碰:谁都只写自己的键(@@@cache-patch)。
         ...(identityCreated ? {} : { [CLOUD_STATE_CACHE_KEY]: 'ready' }),
       },
     },
