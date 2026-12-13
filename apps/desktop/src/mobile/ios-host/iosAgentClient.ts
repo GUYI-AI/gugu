@@ -3,8 +3,8 @@ import { Capacitor, registerPlugin } from '@capacitor/core'
 import { redactSecrets } from '@gugu/session-shared/logger'
 import type { IOSOwnerBinding } from '../ios-runtime/iosOwnerClient'
 
-export type IOSHostStatus = 'starting' | 'ready' | 'failed' | 'stopped' | 'interrupted'
-export interface IOSHostSession {
+type IOSHostStatus = 'starting' | 'ready' | 'failed' | 'stopped' | 'interrupted'
+interface IOSHostSession {
   agentUserId: string
   sessionId: string
   displayName: string
@@ -32,7 +32,7 @@ export type IOSHostChannel =
     | 'sessionCreate' | 'sessionSend' | 'sessionRespond' | 'sessionQueue' | 'sessionCancel'
     | 'sessionSetOption' | 'sessionReloadModel'}`
   | 'sessions.markSessionSeen'
-export type IOSHostReply<T> = { result: T } | { error: { code: string; message: string; admission: 'rejected' | 'uncertain' } }
+type IOSHostReply<T> = { result: T } | { error: { code: string; message: string; admission: 'rejected' | 'uncertain' } }
 export interface IOSAgentClient {
   available(): boolean
   configure(binding: IOSOwnerBinding, label?: string): Promise<IOSHostState>

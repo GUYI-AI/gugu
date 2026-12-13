@@ -1,7 +1,7 @@
 import { mobileWorkspaceText } from '@/i18n/registerMobileWorkspaceCatalog'
 import { Capacitor, registerPlugin } from '@capacitor/core'
 
-export type IOSCalendarAuthorization = 'notDetermined' | 'denied' | 'restricted' | 'writeOnly' | 'fullAccess'
+type IOSCalendarAuthorization = 'notDetermined' | 'denied' | 'restricted' | 'writeOnly' | 'fullAccess'
 
 /** OS permission only. Native per-owner category consent is a separate host decision. */
 export interface IOSCalendarPermissionStatus {
@@ -10,7 +10,7 @@ export interface IOSCalendarPermissionStatus {
   os_writable: boolean
 }
 
-export interface IOSCalendarBinding {
+interface IOSCalendarBinding {
   ownerId: string
   deviceId: string
   installationId: string
