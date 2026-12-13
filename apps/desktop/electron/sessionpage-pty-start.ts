@@ -2,12 +2,9 @@ import { hostname } from 'os'
 import { renderFirstTurn, type FirstTurnRender } from '@gugu/core/local/agent/firstTurnRender'
 import { formatDeliveryTimestamp, type GuguIdentity } from '@gugu/core/local/agent/deliveryEnvelope'
 import { createLogger } from './lib/logger'
-import { makeChatClient, makeIdentityClient } from './supabase'
 import type { createAccountAuth } from './foundation/account'
 import { landAgentCardFirstTurn } from './sessionpage/agent-card-first-turn'
-import { privateFolderPlace } from './sessionpage/sessionpage-identity-host'
 import {
-  openOwnerDirectChatForAgent,
   provisionSessionpageAgentForSession,
   type SessionpageProvisionDeps,
 } from './sessionpage/emdash-agent-provisioning'
@@ -100,20 +97,17 @@ export function createDesktopSessionTuiHostContext(deps: DesktopSessionTuiContex
 export interface LandChatPageFirstTurnDeps {
   getSessionpageAuth: ReturnType<typeof createAccountAuth>['sessionpageAuth']
   localDeviceId: () => Promise<string | null>
-  /** The folder its private chat gets when it was born outside a chat (`sessionPrivateFolder`). */
-  privateFolderOf: (sessionId: string) => Promise<string | null>
   getLocalDeviceSelfSnapshot: () => Promise<{ label: string } | null>
   envelopeSenderIdentities: (senderUserId: string, accessToken: string | undefined) => Promise<Map<string, GuguIdentity>>
 }
 
-// Land the first prompt idempotently in chat before startup, then mark it read to prevent redelivery.
+// A dispatched task's first prompt lands as an Agent card in its chat before startup (agent-card-first-turn.ts).
 // ACP and PTY both render this temporary envelope; the persisted prompt stays plain text.
 export function createLandChatPageFirstTurn(deps: LandChatPageFirstTurnDeps) {
-  const { getSessionpageAuth, localDeviceId, privateFolderOf, getLocalDeviceSelfSnapshot, envelopeSenderIdentities } = deps
+  const { getSessionpageAuth, localDeviceId, getLocalDeviceSelfSnapshot, envelopeSenderIdentities } = deps
   return async (input: {
     sessionId: string
     guguAgentUserId: string
-    knownChatId: string | null | undefined
     messageId: string
     text: string
     /** gugu-dev#181 派任务:首句落成这个对话里的一张 Agent 卡(agent-card-first-turn.ts),❌ 进 agent 私聊。 */
@@ -121,57 +115,26 @@ export function createLandChatPageFirstTurn(deps: LandChatPageFirstTurnDeps) {
     projectId: string
   }): Promise<{ chatId: string; render: FirstTurnRender }> => {
     const content = input.text.trim()
-    if (!content) throw new Error(`chat-page first turn for ${input.sessionId} has no text`)
+    if (!content) throw new Error(`first turn for ${input.sessionId} has no text`)
     const auth = await getSessionpageAuth()
-    if (!auth) throw new Error('chat-page startup envelope: owner not authenticated')
-    if (input.taskChatId) {
-      const deviceId = await localDeviceId()
-      if (!deviceId) throw new Error(`Agent card for ${input.sessionId}: this device is not registered yet`)
-      return landAgentCardFirstTurn({
-        auth,
-        sessionId: input.sessionId,
-        projectId: input.projectId,
-        agentUserId: input.guguAgentUserId,
-        chatId: input.taskChatId,
-        messageId: input.messageId,
-        text: content,
-        deviceId,
-        machineLabel: (await getLocalDeviceSelfSnapshot())?.label || hostname(),
-        senderIdentities: await envelopeSenderIdentities(auth.userId, auth.accessToken),
-        timestamp: formatDeliveryTimestamp(new Date().toISOString()),
-        env: process.env,
-      })
-    }
-    const chatId = input.knownChatId || await openOwnerDirectChatForAgent(input.guguAgentUserId, auth.accessToken, process.env,
-      await privateFolderPlace(privateFolderOf, localDeviceId, input.sessionId))
-    // The row's own text is rendered later (renderFirstTurn); landing fixes the chat facts it renders with.
-    const render: FirstTurnRender = {
-      kind: 'envelope',
-      envelope: { guguUserId: input.guguAgentUserId, chatId, messageId: input.messageId, senderUserId: auth.userId, replyTo: null, threadRootId: null },
-      identities: await envelopeSenderIdentities(auth.userId, auth.accessToken),
-      chat: { publicId: null, name: null, kind: 'dm' },
+    if (!auth) throw new Error('first-turn startup envelope: owner not authenticated')
+    if (!input.taskChatId) throw new Error(`First turn for ${input.sessionId} names no chat to land in`)
+    const deviceId = await localDeviceId()
+    if (!deviceId) throw new Error(`Agent card for ${input.sessionId}: this device is not registered yet`)
+    return landAgentCardFirstTurn({
+      auth,
+      sessionId: input.sessionId,
+      projectId: input.projectId,
+      agentUserId: input.guguAgentUserId,
+      chatId: input.taskChatId,
+      messageId: input.messageId,
+      text: content,
+      deviceId,
+      machineLabel: (await getLocalDeviceSelfSnapshot())?.label || hostname(),
+      senderIdentities: await envelopeSenderIdentities(auth.userId, auth.accessToken),
       timestamp: formatDeliveryTimestamp(new Date().toISOString()),
-    }
-    const { error: messageError } = await makeChatClient(auth.accessToken).rpc('send_message_idempotent', {
-      p_message_id: input.messageId,
-      p_chat_id: chatId,
-      p_sender_user_id: auth.userId,
-      p_to_user_ids: [input.guguAgentUserId],
-      p_content: content,
-      p_content_type: 'text',
-      p_reply_to_message_id: null,
-      p_thread_root_id: null,
-      p_is_thread_root: false,
-      p_is_whisper: false,
+      env: process.env,
     })
-    if (messageError) throw new Error(`chat-page initial message write failed: ${messageError.message}`)
-    const { error: readError } = await makeIdentityClient(auth.accessToken).rpc('mark_read_on_deliver', {
-      p_chat_id: chatId,
-      p_message_id: input.messageId,
-      p_user_id: input.guguAgentUserId,
-    })
-    if (readError) throw new Error(`chat-page initial message read mark failed: ${readError.message}`)
-    return { chatId, render }
   }
 }
 
@@ -278,7 +241,6 @@ export function createEmdashPtyChatStartupEnvelope({ sessionpageProvisionDeps, l
     const delivered = await landChatPageFirstTurn({
       sessionId: request.sessionId,
       guguAgentUserId: provisioned.guguAgentUserId,
-      knownChatId: provisioned.chatId,
       messageId: request.messageId,
       text: request.text,
       taskChatId: request.taskChatId,

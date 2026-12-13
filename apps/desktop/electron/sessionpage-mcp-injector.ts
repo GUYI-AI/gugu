@@ -69,7 +69,6 @@ export interface SessionpageMcpInjectorDeps {
   landChatPageFirstTurn: (input: {
     sessionId: string
     guguAgentUserId: string
-    knownChatId: string | null | undefined
     messageId: string
     text: string
     taskChatId?: string
@@ -301,48 +300,21 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
     if (info.initialMessageId && !info.startupOrigin) {
       throw new Error(`startup first turn for ${info.sessionId} requires an explicit creation surface`)
     }
-    // @@@5004 首句只随首次 spawn 的载荷来(spec delivery-routing)。`startupOrigin`/`initialMessageId`
-    // 是创建那一刻的事实、随会话永久持久化;`initialMessageText` 才是这次 start 的载荷 —— 渲染端只在
-    // 行上 sessionId 为空时(首次 spawn / restart)才把 initialQueue 递过来。会话页 store 重建后重新
-    // 挂载(渲染进程重载、页签释放过宽限)、宿主唤醒冷会话,都是「再打开一条启动过的会话」:没有
-    // 载荷,注入器就无事可做。此前这里对每一次 lifecycle=fresh 的 chat-page start 都索要 id+text,
-    // 于是聊天页照常回复、会话页却报 requires initial message id and text —— 把一条活着的会话读成
-    // 打不开。与 PTY 腿(local-session.ts 的 chatPageFirstTurn)同一判据:有载荷才落首句。
-    // 这一腿上两种不一致仍响亮失败:载荷在而稳定 id 缺(没有 id 就写不出那条幂等的聊天行);
-    // 行上 sessionId 为空(首次 spawn / 重来)却没带载荷 —— 那是载荷没跟上会话行,❌ 不许静默开一条
-    // 空会话冒充首轮(重来路径的载荷失联本身归 session-resume 那条票,这里只保证它响亮)。
-    // gugu-dev#181:派出去的任务(taskChatId)与对话页同形 —— 首句是一条真的咕咕消息(那张 Agent 卡)。
-    const chatPageFirstTurnText = (info.startupOrigin === 'chat-page' || info.taskChatId) && info.lifecycle === 'fresh'
+    // @@@5004 A dispatched task (taskChatId, gugu-dev#181) lands its first turn as a real gugu message, the Agent card,
+    // and only with the first spawn's payload (`initialMessageText`): reopening a session that already started
+    // carries none, and there is nothing to land.
+    const chatPageFirstTurnText = info.taskChatId && info.lifecycle === 'fresh'
       ? info.initialMessageText?.trim()
       : undefined
-    // ⚠️ 闸的条件是「**承诺过**一份首句载荷却没交出来」,不是「来自聊天页」。承诺的凭据是
-    // `initialMessageId`:创建面只在这一轮真的把首句交给 spawn 时才铸它(#5049)。少了这一格,
-    // 任何**没有** startup 载荷的聊天页创建都会被这道闸打死 —— 纯附件的一轮(附件行是普通 DM 行,
-    // 由读者在会话 live 后投递),以及 provider 没声明启动通道、首轮本就走普通私聊消息的那一格。
-    // 它们都不欠注入器任何东西,而 `startupOrigin` 只是「这条会话由哪一面创建」的事实(#5004),
-    // ❌ 不是一张欠条。
-    if (
-      !chatPageFirstTurnText
-      && info.startupOrigin === 'chat-page'
-      && info.initialMessageId
-      && info.lifecycle === 'fresh'
-      && info.providerSessionId === null
-    ) {
-      throw new Error(
-        `chat-page first spawn for ${info.sessionId} reached the injector without its first-turn payload `
-        + '(the session row has no provider session yet, but the start carried no initialQueue text)',
-      )
-    }
     if (chatPageFirstTurnText) {
       if (!info.initialMessageId) {
         throw new Error(
-          `chat-page first turn for ${info.sessionId} carries text but no stable message id`,
+          `first turn for ${info.sessionId} carries text but no stable message id`,
         )
       }
       const delivered = await landChatPageFirstTurn({
         sessionId: info.sessionId,
         guguAgentUserId: provisioned.guguAgentUserId,
-        knownChatId: provisionedChatId,
         messageId: info.initialMessageId,
         text: chatPageFirstTurnText,
         taskChatId: info.taskChatId,

@@ -24,7 +24,7 @@ export async function admitCreationTurns(session: CreationTurns): Promise<void> 
   if (!enqueueCreationTurns(session, context)) sessionLife().start(session.id, 'user-open');
 }
 
-type CreationTurns = Pick<Session, 'id' | 'initialQueue' | 'initialMessageId' | 'startupOrigin' | 'taskChatId'>;
+type CreationTurns = Pick<Session, 'id' | 'initialQueue' | 'initialMessageId' | 'taskChatId'>;
 
 /**
  * The desktop task page's launch: it creates its own session, then asks for its workspace; once that exists (a fresh
@@ -51,7 +51,7 @@ export function startAfterWorkspace(sessionId: string): void {
 export function enqueueCreationTurns(session: CreationTurns, context: NativePublicationContext | null = null): number {
   const queue = session.initialQueue ?? [];
   const life = sessionLife();
-  const landsFirst = Boolean(session.initialMessageId && (session.startupOrigin === 'chat-page' || session.taskChatId));
+  const landsFirst = Boolean(session.initialMessageId && session.taskChatId);
   queue.forEach((turn, index) => {
     const messageId = creationMessageId(session, index);
     life.enqueue({

@@ -235,7 +235,6 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     const landChatPageFirstTurn = createLandChatPageFirstTurn({
       getSessionpageAuth,
       localDeviceId,
-      privateFolderOf: (sessionId) => emdash.emdashPrivateFolder(sessionId),
       getLocalDeviceSelfSnapshot,
       envelopeSenderIdentities,
     })

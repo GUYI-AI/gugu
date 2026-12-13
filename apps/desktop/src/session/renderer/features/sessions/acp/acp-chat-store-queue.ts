@@ -3,7 +3,6 @@ import type { SessionpageQueueAction } from '@gugu/session-core/session-record/c
 import type { ComposerQueuedPrompt } from '@gugu/session-ui/react/components';
 import { runInAction } from 'mobx';
 import { sessionSendQueueOrder } from '@/lib/sessionSendQueueOrder';
-import { conversationQueueText } from '@shared/core/sessions/conversation-queue-text';
 import { isVisibleQueuedPrompt } from '@shared/core/sessions/visible-queued-prompt';
 import type { AcpChatStore } from './acp-chat-store';
 import { changeSessionQueue, sessionLifeView } from '../stores/session-life-views';
@@ -28,7 +27,7 @@ export function queuedPrompts(store: QueueHost): ComposerQueuedPrompt[] {
     return prompt.origin === 'communication' ? [] : [{ id: `stored:${index}`, text: prompt.text, origin: prompt.origin, locked: true }];
   });
   return [...stored, ...queuedPromptModels(store).filter((prompt): prompt is DisplayQueuedPrompt & { origin: 'manual' | 'typed' } => isVisibleQueuedPrompt(prompt)).map(prompt => ({
-    id: prompt.id, text: conversationQueueText(prompt.text), origin: prompt.origin,
+    id: prompt.id, text: prompt.text, origin: prompt.origin,
     ...(prompt.insertCancellationRetry ? { insertCancellationRetry: true, locked: true } : {}),
     ...(prompt.awaitingReceipt ? { awaitingReceipt: true, locked: true } : {}),
     ...(sending(store).some(input => input.id === prompt.id) ? { locked: true } : {}),
@@ -88,7 +87,7 @@ export async function beginQueuedPromptEdit(store: QueueHost, id: string): Promi
   if (!prompt) return;
   store.queueEditPending = true;
   try {
-    await store.editQueuedPrompt(id, conversationQueueText(prompt.text), { draftText: conversationQueueText(prompt.text), originalDraftText: store.draftText });
+    await store.editQueuedPrompt(id, prompt.text, { draftText: prompt.text, originalDraftText: store.draftText });
   } finally {
     runInAction(() => { store.queueEditPending = false; });
   }
@@ -104,7 +103,7 @@ export function changeQueuedPromptEdit(store: QueueHost, text: string): void {
     const current = store.queuedPromptEdit;
     const prompt = queuedPromptModels(store).find((entry) => entry.id === edit.id);
     if (!current || current.id !== edit.id || !prompt) return;
-    void store.editQueuedPrompt(edit.id, conversationQueueText(prompt.text), {
+    void store.editQueuedPrompt(edit.id, prompt.text, {
       draftText: current.text, originalDraftText: current.originalDraftText,
     });
   }, 300);
@@ -119,7 +118,7 @@ export async function finishQueuedPromptEdit(store: QueueHost, text: string | nu
   store._queueEditTimer = null;
   store.queueEditPending = true;
   try {
-    const saved = await store.editQueuedPrompt(edit.id, text ?? conversationQueueText(prompt.text), null);
+    const saved = await store.editQueuedPrompt(edit.id, text ?? prompt.text, null);
     if (saved) runInAction(() => { store.queuedEditDraft = null; });
   } finally {
     runInAction(() => { store.queueEditPending = false; });
