@@ -25,7 +25,7 @@ export function isTransientFileReadError(error: unknown): boolean {
 const safeMessage = (error: unknown) => String(error instanceof Error ? error.message : error)
   .replace(/https?:\/\/[^\s"'<>]+/gi, url => { try { return new URL(url).host } catch { return '[URL]' } })
   .replace(/Bearer\s+\S+/gi, 'Bearer [redacted]')
-type Hop = { stage: 'metadata' | 'signature' | 'cdn' | 'oss'; url: string }
+type Hop = { stage: 'metadata' | 'signature' | 'cdn' | 'oss' | 'ssh'; url: string }
 export class FileDownloadFailure extends Error {
   readonly code: string
   readonly status?: number
@@ -42,7 +42,7 @@ export class FileDownloadFailure extends Error {
     if (typeof status === 'number') this.status = status
   }
 }
-/** Only authenticated file-read requests and the existing chunk reader use this budget. */
+/** File reads' one retry budget: authenticated file-read requests, the chunk reader, and opening this account's own device link. */
 export async function retryFileDownload<T>(hop: () => Hop, action: () => Promise<T>, signal?: AbortSignal, prepareRetry?: () => Promise<void>): Promise<T> {
   const started = Date.now()
   for (let attempt = 0;; attempt++) {

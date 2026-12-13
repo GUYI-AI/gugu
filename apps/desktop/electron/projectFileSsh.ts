@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { createDeviceRpcRequestEnvelope, parseDeviceRpcReply } from '@gugu/core/cloud/deviceRpcProtocol'
 import { requireFileRange, requireFileRevision, type FileBytes, type FileContext, type FileRevision } from '@gugu/core/shared/fileResolver'
+import { retryFileDownload } from '@gugu/core/cloud/fileDownloadRetry'
 import type { SharedSshLinks } from './device-rpc-requester'
 import { PROJECT_FILE_STREAM } from './projectFileHost'
 
@@ -35,7 +36,9 @@ export function ownSshFileProvider(links: HeldFileSshLinks) {
     if (context.actor.actorId !== accountId || revision.host_account_id !== accountId || !await links.owned(deviceId, accountId)) return null
     const release = links.hold(deviceId)
     try {
-      await openLink(links, deviceId)
+      // The link is opened under the file reads' one retry budget (retryFileDownload): a machine not reachable for a moment is
+      // asked again there, as a dropped cloud read is; what is said after it is the line's last word.
+      await retryFileDownload(() => ({ stage: 'ssh', url: 'ssh://own-device' }), () => openLink(links, deviceId), context.signal)
       // One stream of raw bytes; a server below MIN_SERVER_PROTOCOL refuses it as outdated (no part reader to fall back on).
       const source = await openProjectFileStream(revision, { links, deviceId, accountId, signal: context.signal }, context.progress)
       return { ...source, async dispose() { try { await source.dispose() } finally { release() } } }
@@ -66,7 +69,7 @@ export function remoteFileStreams(links: () => HeldFileSshLinks | null, account:
       if (!await reaches(deviceId)) return false
       const held = linkOf()
       await openLink(held, deviceId)
-      if (held.protocol(deviceId) === null) throw new Error('The SSH connection to this machine closed while it was opened')
+      if (held.protocol(deviceId) === null) throw droppedLine('The SSH connection to this machine closed while it was opened')
       return true
     },
     async open(deviceId: string, type: string, request: (offset: number, stream: string, etag?: string) => Record<string, unknown>, pin: { etag?: string }, from: number, signal?: AbortSignal): Promise<LinkStream> {
@@ -81,9 +84,17 @@ export function remoteFileStreams(links: () => HeldFileSshLinks | null, account:
   }
 }
 
+/**
+ * A link that dropped or did not reach the machine carries the code the file reads' rule counts as the line's
+ * (`isTransientFileReadError`, FileDownloadFailure's NETWORK_ERROR): across IPC too, the window says it as an interrupted read.
+ */
+const droppedLine = (message: string) => Object.assign(new Error(message), { code: 'NETWORK_ERROR' })
+
 async function openLink(links: Pick<HeldFileSshLinks, 'open'>, deviceId: string) {
   const opened = await links.open(deviceId)
-  if (!opened.ok && !opened.controlOnly) throw new Error(`The SSH connection to this machine is not available (${opened.reason})`)
+  if (opened.ok || opened.controlOnly) return
+  const message = `The SSH connection to this machine is not available (${opened.reason})`
+  throw opened.reason === 'unreachable' ? droppedLine(message) : new Error(message)
 }
 
 /**
@@ -145,7 +156,7 @@ function openLinkStream(line: StreamLine, type: string, request: (offset: number
   const run = async () => {
     for (let attempt = 1; version === null || received < version.size; attempt++) {
       line.signal?.throwIfAborted()
-      if (attempt > STREAM_ATTEMPTS) throw new Error('The connection to this machine kept dropping; the file could not be read. Read it again.')
+      if (attempt > STREAM_ATTEMPTS) throw droppedLine('The connection to this machine kept dropping; the file could not be read. Read it again.')
       if (attempt > 1) { stuck(); await new Promise(resolve => setTimeout(resolve, Math.min(16_000, 1_000 * 2 ** (attempt - 2)))); await openLink(line.links, line.deviceId) }
       const stream = randomUUID().replace(/-/g, ''), requestId = randomUUID()
       const outcome = await new Promise<'done' | 'again'>((resolve, reject) => {
