@@ -324,11 +324,13 @@ async function resolveMessagePrefixes(args, deps) {
   const out = { ...args }
   for (const field of fields) out[field] = await fullMessageId(deps, out[field], chatId, address)
   for (const field of lists) out[field] = await Promise.all(out[field].map((value) => fullMessageId(deps, value, chatId, address)))
-  if (recipients) {
-    // With no chat_id the send itself is refused (requireChat); there is nothing to match the prefix among.
-    const recipientChatId = chatId ?? (address ? await requireChat(args, deps) : null)
-    if (!recipientChatId) return out
-    const members = (await memberRowsOfMyChat(recipientChatId, deps)).map((row) => String(row.user_id))
+  // With no chat_id the send itself is refused (requireChat); there is nothing to match the prefix among.
+  if (recipients && address) {
+    // The owner's address names the private chat of this agent and its owner: those two are its members, known without
+    // opening it (a write the owner reads in this session or its terminal never opens that chat).
+    const members = chatId
+      ? (await memberRowsOfMyChat(chatId, deps)).map((row) => String(row.user_id))
+      : [String(deps.context.agentId), await currentAuthUserId(deps)]
     out.to_user_ids = out.to_user_ids.map((id) => prefixed(id) ? matchIdPrefix({
       kind: 'user', id, rows: members, keyOf: (member) => member, noun: 'members',
       notFound: (written) => `to_user_ids: no member of chat ${address} matches ${written}; message_members lists them (someone outside the chat takes the whole id)`,

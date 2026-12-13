@@ -1052,10 +1052,9 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     const dm = '00000000-0000-4000-8000-0000000000d1'
     const h = harness(['agent-1', OWNER])
     const baseRestRpc = h.deps.restRpc as (name: string, body: Record<string, unknown>, profile?: string) => Promise<unknown>
-    const memberReads: unknown[] = []
+    let opened = 0
     const restRpc = async (name: string, body: Record<string, unknown>, profile?: string) => {
-      if (name === 'open_dm') return dm
-      if (name === 'list_member_ids') memberReads.push(body.p_chat_id)
+      if (name === 'open_dm') { opened += 1; return dm }
       return baseRestRpc(name, body, profile)
     }
     const server = createGuguImServerImpl(() => ({ ...TEST_CONTEXT, getAccessToken: async () => ownerToken }),
@@ -1064,18 +1063,52 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     const client = new Client({ name: 'test', version: '1.0.0' })
     await Promise.all([server.connect(st), client.connect(ct)])
     try {
+      const whole = await client.callTool({
+        name: 'message_send', arguments: { chat_id: `user:${OWNER}`, text: '收到', to_user_ids: [`user:${OWNER}`] },
+      })
+      expect(text(whole)).toMatch(/^sent/)
+      const openedForWhole = opened
       const sent = await client.callTool({
         name: 'message_send', arguments: { chat_id: `user:${OWNER}`, text: '收到', to_user_ids: [`user:${OWNER.slice(0, 8)}`] },
       })
       expect(text(sent)).toMatch(/^sent/)
-      expect((h.calls.inserts[0][1] as Record<string, unknown>).to_user_ids).toEqual([OWNER])
-      expect(memberReads).toContain(dm)
+      expect((h.calls.inserts[1][1] as Record<string, unknown>).to_user_ids).toEqual([OWNER])
+      // Matching the prefix opens nothing the whole id would not.
+      expect(opened - openedForWhole).toBe(openedForWhole)
       const short = await client.callTool({
         name: 'message_send', arguments: { chat_id: `user:${OWNER}`, text: '收到', to_user_ids: ['user:18fc30b8'] },
       })
       expect(short.isError).toBe(true)
       expect(text(short)).toMatch(/no member of chat user:55555555-5555-4555-8555-555555555555 matches user:18fc30b8/)
-      expect(h.calls.inserts).toHaveLength(1)
+      expect(h.calls.inserts).toHaveLength(2)
+      expect(opened).toBe(2 * openedForWhole)
+    } finally {
+      await client.close()
+    }
+  })
+  test('a short owner recipient in a terminal session gets the terminal refusal and opens no private chat', async () => {
+    const OWNER = '55555555-5555-4555-8555-555555555555'
+    const ownerToken = `x.${Buffer.from(JSON.stringify({ sub: OWNER })).toString('base64url')}.x`
+    const h = harness(['agent-1', OWNER])
+    const baseRestRpc = h.deps.restRpc as (name: string, body: Record<string, unknown>, profile?: string) => Promise<unknown>
+    let opened = 0
+    const restRpc = async (name: string, body: Record<string, unknown>, profile?: string) => {
+      if (name === 'open_dm') { opened += 1; return '00000000-0000-4000-8000-0000000000d1' }
+      return baseRestRpc(name, body, profile)
+    }
+    const server = createGuguImServerImpl(() => ({ ...TEST_CONTEXT, ownerReads: 'terminal', getAccessToken: async () => ownerToken }),
+      { trackRequest: passThrough, ...h.deps, restRpc })
+    const [ct, st] = InMemoryTransport.createLinkedPair()
+    const client = new Client({ name: 'test', version: '1.0.0' })
+    await Promise.all([server.connect(st), client.connect(ct)])
+    try {
+      const result = await client.callTool({
+        name: 'message_send', arguments: { chat_id: `user:${OWNER}`, text: '收到', to_user_ids: [`user:${OWNER.slice(0, 8)}`] },
+      })
+      expect(result.isError).toBe(true)
+      expect(text(result)).toMatch(/your owner reads this terminal session/)
+      expect(opened).toBe(0)
+      expect(h.calls.inserts).toHaveLength(0)
     } finally {
       await client.close()
     }
