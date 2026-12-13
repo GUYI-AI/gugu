@@ -7,7 +7,8 @@ import { isAbsolute, join, relative, sep } from 'node:path'
 import { DEVICE_STORE, FILE_CHUNK_BYTES, type FileRevision } from '@gugu/core/shared/fileResolver'
 import { ATTACHMENTS_FOLDER } from '@gugu/core/shared/attachmentFolderLine'
 import { canonicalPath } from '@gugu/session-core/files'
-import { imagePixelSize } from '@gugu/core/shared/imagePixelSize'
+import { imagePixelSize, svgPixelSize } from '@gugu/core/shared/imagePixelSize'
+import { normalizeMimeType } from '@gugu/core/shared/imageMime.mjs'
 import { readWorkspaceChunk } from './sessionpage/host-api/project-files'
 import { rememberProjectFile } from './heldFileRecords'
 import { importProjectFile } from './projectFileImport'
@@ -34,7 +35,9 @@ async function hashImportedCopy(root: string, path: string, file: SelectedProjec
     const length = Math.min(FILE_CHUNK_BYTES, size - offset), part = await readWorkspaceChunk(root, { path, offset, length })
     const bytes = Buffer.from(part.data, 'base64')
     if (part.etag !== etag || bytes.length !== length) throw new Error('Project file changed during publication')
-    if (offset === 0 && file.contentType.startsWith('image/')) pixels = imagePixelSize(bytes)
+    // An SVG states its size in its root tag (one with only a viewBox is drawn 0×0 by a reader given none), as the
+    // renderer's imageSize reads it for a file it uploads.
+    if (offset === 0 && file.contentType.startsWith('image/')) pixels = normalizeMimeType(file.contentType) === 'image/svg+xml' ? svgPixelSize(bytes) : imagePixelSize(bytes)
     hash.update(bytes)
   }
   return { size, pixels, sha256: hash.digest('hex') }

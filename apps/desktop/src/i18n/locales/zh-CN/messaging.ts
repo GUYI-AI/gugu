@@ -761,6 +761,7 @@ export default {
       "renamed": "已改名"
     },
     "settings": {
+      "operationFailed": "操作未完成，请重试",
       "notLoaded": "群设置尚未加载完成，请稍后重试",
       "manage": "群管理",
       "qrCode": "二维码",

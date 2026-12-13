@@ -6,11 +6,9 @@ import { Switch } from '../ui/Switch'
 import { ChatNotificationLevelControl } from './ChatNotificationLevelControl'
 import { SettingsPageHead } from './groupSettingsUi'
 import { managementSettingsRowStyle, settingsMobileBodyStyle, settingsSectionLabelStyle } from './groupSettingsStyles'
-import { rendererLogger } from '../../lib/log'
+import { groupPanelError } from './groupPanelError'
 import { Bell, Pin } from '@/lib/icons'
 import { DetailsList, DetailsRow, DetailsSegmented, DetailsSwitch } from '../details/DetailsParts'
-
-const managementLog = rendererLogger('chat/management-actions')
 
 // @@@6418 会话管理动作(通知 / 置顶;查找聊天记录只在页头「…」里,❌ 这里再放一份)。单聊和群聊的设置抽屉共用这一份 ——
 // 从 ChatAreaPanel 搬出来,群设置不再是「单聊有、群聊没有」。
@@ -72,9 +70,7 @@ export function ChatManagementActions({ activeChat, onSetNotificationLevel, onTo
     setActionError(null)
     onSetNotificationLevel(level)
       .catch((err: unknown) => {
-        const message = String((err as Error)?.message ?? err)
-        setActionError(t('chatArea.management.notificationFailed', { reason: message }))
-        managementLog.error({ error: err, chatId: activeChat.id, level }, 'set notification level failed')
+        setActionError(t('chatArea.management.notificationFailed', { reason: groupPanelError(err, 'chat/notification-level') }))
       })
       .finally(() => setSettingNotificationLevel(false))
   }
@@ -83,9 +79,7 @@ export function ChatManagementActions({ activeChat, onSetNotificationLevel, onTo
     setActionError(null)
     onTogglePinned(next)
       .catch((err: unknown) => {
-        const message = String((err as Error)?.message ?? err)
-        setActionError(t('chatArea.management.pinFailed', { reason: message }))
-        managementLog.error({ error: err, chatId: activeChat.id, pinned: next }, 'pin chat failed')
+        setActionError(t('chatArea.management.pinFailed', { reason: groupPanelError(err, 'chat/pin') }))
       })
       .finally(() => setPinning(false))
   }
