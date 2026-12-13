@@ -304,33 +304,37 @@ export function leaveComposer(doc: Document): boolean {
 /**
  * Enter on the group's head row: the main chat opens in the pane beside the column, and the keyboard goes on to its
  * newest message, or to its message box once it has read that there is none. The column and the pane are drawn apart:
- * wait for the pane to hold the group's own chat, and for that chat to have read its messages.
+ * wait for one pane on screen to hold the group's own chat, drawn into its slot and read, and hand over only while that
+ * same slot stays in that same pane. An open that raised another window, which already shows the group, retires here.
  */
 function openMainChat(head: HTMLElement): void {
   const doc = head.ownerDocument;
   const view = doc.defaultView!;
   const chatId = head.closest<HTMLElement>('[data-inner-head]')?.dataset.innerHead;
   if (!chatId) throw new Error('the head row is outside its group');
+  const slotOf = `[data-chat-slot="${CSS.escape(chatId)}"]`;
   head.click();
   // Anything the person did meanwhile (a click, another key) wins.
   const input = untouched(doc);
-  const still = () => lit.get()?.row === head || focused(doc) === head;
+  const still = () => doc.hasFocus() && (lit.get()?.row === head || focused(doc) === head);
+  // The group's chat where it is drawn: one slot with something in it, wherever the column has scrolled.
+  const target = () => {
+    const found = regionsOf(doc).filter((region) => region.matches(PANE))
+      .flatMap((pane) => all(pane, slotOf).filter(drawn).map((slot) => ({ pane, slot })));
+    return found.length === 1 ? found[0] : undefined;
+  };
   const deadline = view.performance.now() + TAIL_WAIT_MS;
-  let opened = false;
   const settle = () => {
     if (!input.quiet() || !still()) return input.done();
-    // The pane that holds the group's own chat, wherever the column has scrolled: not the region after the topics.
-    const pane = regionsOf(doc).find((region) => region.matches(PANE) && region.querySelector(`[data-chat-slot="${CSS.escape(chatId)}"]`));
-    opened ||= !!pane;
-    if (pane && !pane.querySelector(READING)) {
+    const chat = target();
+    const read = chat && !chat.slot.querySelector(READING) && chat.slot.querySelector(`${MESSAGE_ROW}, ${MESSAGE_BOX}`);
+    if (chat && read) {
       input.done();
-      if (!focusNewest(pane, still)) enter(pane);
+      const same = () => { const now = target(); return now?.slot === chat.slot && now.pane === chat.pane; };
+      if (!focusNewest(chat.pane, () => still() && same())) enter(chat.pane);
     } else if (view.performance.now() < deadline) view.requestAnimationFrame(settle);
-    else {
-      input.done();
-      // A slow read leaves the keyboard on the group's row; a chat that never opened is a fault.
-      if (!opened) throw new Error('the main chat did not open beside its topics');
-    }
+    // A read slower than the wait leaves the keyboard on the group's row.
+    else input.done();
   };
   view.requestAnimationFrame(settle);
 }

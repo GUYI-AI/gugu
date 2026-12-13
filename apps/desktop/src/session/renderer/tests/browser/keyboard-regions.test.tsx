@@ -168,13 +168,18 @@ describe('from region to region', () => {
     const head = group.appendChild(document.createElement('button'));
     head.dataset.innerHeadOpen = '';
     head.textContent = 'Group';
-    // The real head row opens the main chat: the pane draws the group's chat a little later, and the row is the current page.
+    // The real head row opens the main chat: a little later the pane holds the group's slot with its chat drawn in it,
+    // and the row is the current page.
     head.addEventListener('click', () => {
       $('[data-topic-row="t1"]').removeAttribute('aria-current');
       head.setAttribute('aria-current', 'page');
-      const slot = document.createElement('div');
-      slot.dataset.chatSlot = 'g';
-      setTimeout(() => $('[data-screen-block="b"] [data-pane-content]').prepend(slot), 50);
+      setTimeout(() => {
+        const pane = $('[data-screen-block="b"] [data-pane-content]');
+        const slot = document.createElement('div');
+        slot.dataset.chatSlot = 'g';
+        slot.append(...pane.childNodes);
+        pane.append(slot);
+      }, 50);
     });
     $('[data-region="inner-sidebar"]').prepend(group);
     composer().focus();
@@ -205,8 +210,12 @@ describe('from region to region', () => {
   });
 
   describe("Enter on the group's row, as its chat arrives", () => {
-    /** The group's row above the column. Its click opens the main chat: a little later the pane holds the chat `fill` draws. */
-    const groupRow = (fill: (slot: HTMLElement) => void) => {
+    /**
+     * The group's row above the column. Its click opens the main chat: a little later the pane holds the group's slot,
+     * its message box inside as in the app (unless `box` is false: a slot registered before its chat is drawn into it),
+     * and `fill` draws the rest.
+     */
+    const groupRow = (fill: (slot: HTMLElement) => void, { box = true } = {}) => {
       const group = document.createElement('div');
       group.dataset.innerHead = 'g';
       const head = group.appendChild(document.createElement('button'));
@@ -218,7 +227,8 @@ describe('from region to region', () => {
         setTimeout(() => {
           const slot = document.createElement('div');
           slot.dataset.chatSlot = 'g';
-          $('[data-screen-block="b"] [data-pane-content]').replaceChildren(slot, composer());
+          if (box) slot.append(composer());
+          $('[data-screen-block="b"] [data-pane-content]').replaceChildren(slot);
           fill(slot);
         }, 50);
       });
@@ -298,6 +308,70 @@ describe('from region to region', () => {
       composer().focus();
       await toGroup();
       await until('the box takes the keyboard', at, (row) => row === 'prompt-editor');
+    });
+
+    /** A slot of chat `id` holding its messages `ids`, its own box beneath. */
+    const chat = (id: string, ids: string[]) => {
+      const slot = document.createElement('div');
+      slot.dataset.chatSlot = id;
+      slot.append(...ids.map((row) => message(row)));
+      return slot;
+    };
+
+    it('waits for a slot that is registered before its chat is drawn into it', async () => {
+      groupRow((slot) => setTimeout(() => slot.append(message('g1'), message('g2'), composer()), 150), { box: false });
+      composer().focus();
+      await toGroup();
+      await until('its newest message takes the keyboard', at, (row) => row === 'g2');
+      await press('k');
+      expect(at()).toBe('g1');
+    });
+
+    it.each([
+      ['the pane is given to another chat', (g: HTMLElement, pane: HTMLElement, w: HTMLElement) => { g.remove(); pane.replaceChildren(w); }],
+      ['the group moves to another pane and another chat takes this one', (g: HTMLElement, pane: HTMLElement, w: HTMLElement) => {
+        $('#right').replaceChildren(g);
+        pane.replaceChildren(w);
+      }],
+    ])('drops the wait for its latest when %s', async (_, move) => {
+      let release = () => {};
+      const head = groupRow((slot) => {
+        const list = slot.insertBefore(document.createElement('div'), slot.firstChild);
+        list.dataset.unreadStreamSurface = 'main';
+        list.append(message('g1'), message('g2'));
+        const notice = slot.insertBefore(document.createElement('div'), list.nextSibling);
+        notice.dataset.testid = 'chat-tail-notice';
+        notice.textContent = 'Back to latest';
+        release = () => { notice.remove(); list.append(message('g3'), message('g4')); };
+      });
+      composer().focus();
+      await toGroup();
+      await until('the group waits for its latest', () => !!screen.querySelector('[data-chat-slot="g"] [data-testid="chat-tail-notice"]'));
+      await new Promise((done) => setTimeout(done, 100));
+      const pane = $('[data-screen-block="b"] [data-pane-content]');
+      move($('[data-chat-slot="g"]'), pane, chat('w', ['w1', 'w2', 'w3', 'w4']));
+      await new Promise((done) => setTimeout(done, 200));
+      release();
+      await new Promise((done) => setTimeout(done, 200));
+      expect(at()).not.toBe('w4');
+      expect(at()).not.toBe('g4');
+      expect(document.activeElement).toBe(head);
+    });
+
+    it('retires when the group opens in another window instead', async () => {
+      const head = groupRow(() => {});
+      composer().focus();
+      const away = vi.spyOn(document, 'hasFocus');
+      try {
+        await press(prev, 'k', 'k', '{Enter}');
+        // The open raised the window that already shows the group: this one is no longer in front.
+        away.mockReturnValue(false);
+        await new Promise((done) => setTimeout(done, 200));
+        expect(document.activeElement).toBe(head);
+        expect(at()).not.toBe('prompt-editor');
+      } finally {
+        away.mockRestore();
+      }
     });
 
     it('brings a scrolled-up group list back to its latest before taking its newest message', async () => {
