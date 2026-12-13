@@ -49,8 +49,6 @@ export const FOLD_CHECKPOINT_VERSION = 13;
 
 export type FoldCheckpoint = {
   readonly version: number;
-  /** Total record bytes consumed, children included. */
-  readonly sourceBytes?: number;
   readonly resume: SessionRecordResume | null;
   readonly journalResume: SessionRecordResume | null;
   readonly epoch: string;
@@ -441,8 +439,7 @@ export class TurnFold {
   /** The checkpoint of this fold as it stands; null when the record cannot be read on from here. */
   async checkpoint(): Promise<FoldCheckpoint | null> {
     if (this.disposed || this.restarting) return null;
-    const budget = { remainingBytes: Number.MAX_SAFE_INTEGER };
-    const reading = this.record.resumePoint?.(budget);
+    const reading = this.record.resumePoint?.();
     const journalReading = this.journalSource?.resumePoint?.();
     // The checkpoint names the stored segments: each must be on disk first.
     await this.writes;
@@ -453,7 +450,6 @@ export class TurnFold {
     this.prune();
     return {
       version: FOLD_CHECKPOINT_VERSION,
-      sourceBytes: Number.MAX_SAFE_INTEGER - budget.remainingBytes,
       resume: resume ?? null,
       journalResume: journalResume ?? null,
       epoch: this.epochValue,

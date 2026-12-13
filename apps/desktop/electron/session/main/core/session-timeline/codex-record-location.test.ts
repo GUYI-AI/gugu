@@ -156,7 +156,7 @@ it.each([false, true])('resumes the same Codex file, but rebuilds the old projec
   const first = createSessionRecordSource(before.locator);
   cleanups.push(() => first.stop());
   await first.start({ onEntries: () => {}, onReset: () => {} });
-  const point = await first.resumePoint?.({ remainingBytes: 2 * 1024 * 1024 });
+  const point = await first.resumePoint?.();
   if (!point) throw new Error('missing Codex resume point');
   // v14 could contain the original reply verbatim. Even on the same inode it must be rebuilt.
   if (legacy) (point.data as { root: { data: { version: number } } }).root.data.version = 14;

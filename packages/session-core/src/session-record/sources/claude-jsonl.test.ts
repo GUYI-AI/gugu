@@ -442,11 +442,7 @@ describe('claude jsonl 记录源', () => {
     const entries = await start(forkSource);
     await forkSource.catchUp!();
     expect(wholeReads.get(forkPath)).toBe(1);
-    const consumed = (await stat(file)).size + (await stat(forkPath)).size;
-    const budget = { remainingBytes: consumed };
-    expect(await forkSource.resumePoint!(budget)).not.toBeNull();
-    expect(budget.remainingBytes).toBe(0);
-    expect(await forkSource.resumePoint!({ remainingBytes: consumed - 1 })).toBeNull();
+    expect(await forkSource.resumePoint!()).not.toBeNull();
     const texts = entries
       .filter((entry) => (entry.event.kind === 'message' && entry.event.role === 'assistant'))
       .map((entry) => (entry.event as { text: string }).text);

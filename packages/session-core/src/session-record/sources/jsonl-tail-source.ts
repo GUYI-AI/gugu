@@ -1,5 +1,4 @@
 import type {
-  RecordArchiveBudget,
   RecordEntry,
   RecordLine,
   SessionRecordLocator,
@@ -188,7 +187,7 @@ class JsonlTailSource<S> {
         const info = await stat(found);
         return `${found}:${info.ino}:${info.size}:${info.mtimeMs}`;
       },
-      resumePoint: (budget) => this.resumePoint(budget),
+      resumePoint: () => this.resumePoint(),
       stop: () => this.stop(),
     };
     return source;
@@ -326,14 +325,10 @@ class JsonlTailSource<S> {
     await this.again;
   }
 
-  private async resumePoint(budget?: RecordArchiveBudget) {
+  private async resumePoint() {
     if (!this.record.reader || !this.record.path || this.options?.readMode === 'snapshot') return null;
-    // Debit before yielding/cloning; native children share this counter.
-    const consumedBytes = this.record.reader.consumedBytes + this.record.prefixBytes;
-    if (budget && (budget.remainingBytes -= consumedBytes) < 0) return null;
     const tail = await this.record.reader.resumePoint();
     if (!tail) return null;
-    if (budget && (budget.remainingBytes -= Math.max(0, tail.lineOffset + this.record.prefixBytes - consumedBytes)) < 0) return null;
     const data: ResumeData<S> = { version: this.format.resumeVersion, path: this.record.path, tail, state: structuredClone(this.record.state), ...(this.record.prefixBytes ? { prefixBytes: this.record.prefixBytes } : {}) };
     return { data, fingerprint: `${this.format.name}:${this.record.path}:${tail.ino}:${tail.size}:${tail.mtimeMs}` } satisfies SessionRecordResume;
   }

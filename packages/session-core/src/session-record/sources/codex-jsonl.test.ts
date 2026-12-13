@@ -68,40 +68,6 @@ function start(source: SessionRecordSource): Promise<ContentEntry[]> {
 const GATEWAY_REFUSAL = '{"error":{"message":"Chat Completions search uses web_search_options or enable_search, not a hosted tool declaration","type":"invalid_request_error","param":"","code":"bad_response_status_code"}}';
 
 describe('codex rollout 记录源', () => {
-  it('rejects an oversized rollout before structured-cloning its resume state', async () => {
-    const staged = await stage();
-    const source = createCodexJsonlSource(
-      { harness: 'codex', providerSessionId: THREAD_ID, roots: [staged.root] },
-      { pollIntervalMs: 100_000 },
-    );
-    await startAll(source);
-    const metadata = vi.spyOn(TailReader.prototype, 'consumedBytes', 'get').mockReturnValue(600 * 1024 * 1024);
-    const clone = vi.spyOn(globalThis, 'structuredClone');
-    try {
-      expect(await source.resumePoint!({ remainingBytes: 8 * 1024 * 1024 })).toBeNull();
-      expect(clone).not.toHaveBeenCalled();
-    } finally { source.stop(); clone.mockRestore(); metadata.mockRestore(); }
-  });
-
-  it('charges consumed offsets rather than a larger file size not yet read', async () => {
-    const staged = await stage();
-    const source = createCodexJsonlSource(
-      { harness: 'codex', providerSessionId: THREAD_ID, roots: [staged.root] },
-      { pollIntervalMs: 100_000 },
-    );
-    await startAll(source);
-    const point = TailReader.prototype.resumePoint;
-    const metadata = vi.spyOn(TailReader.prototype, 'resumePoint').mockImplementation(async function (this: TailReader) {
-      const tail = await point.call(this);
-      return tail ? { ...tail, size: 600 * 1024 * 1024 } : null;
-    });
-    try {
-      const budget = { remainingBytes: 7 * 1024 * 1024 };
-      expect(await source.resumePoint!(budget)).not.toBeNull();
-      expect(budget.remainingBytes).toBe(7 * 1024 * 1024 - Buffer.byteLength(await readFile(staged.file)));
-    } finally { source.stop(); metadata.mockRestore(); }
-  });
-
   it('reads archived zstd through the same decoder only in snapshot mode', async () => {
     const { root, file } = await stage();
     const expected = await startAll(createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] }));

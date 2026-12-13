@@ -113,7 +113,7 @@ export async function openFold(request: FoldRequest, options: {
 
 /** Where a checkpoint has read both sources to, and what it stored: two that say the same hold the same. */
 function said(checkpoint: FoldCheckpoint): string {
-  return JSON.stringify([checkpoint.resume, checkpoint.journalResume, checkpoint.stored.generation, checkpoint.stored.count, checkpoint.sourceBytes]);
+  return JSON.stringify([checkpoint.resume, checkpoint.journalResume, checkpoint.stored.generation, checkpoint.stored.count]);
 }
 
 /**

@@ -92,7 +92,7 @@ describe('fold off the main thread', () => {
     const grown = await folded(request);
     expect(grown.fold.generation).toBe(first.fold.generation);
     await grown.write();
-    expect(JSON.parse(await readFile(checkpoint, 'utf8')).sourceBytes).toBe((await stat(record)).size);
+    expect(JSON.parse(await readFile(checkpoint, 'utf8')).resume.fingerprint).toContain(`:${(await stat(record)).size}:`);
     expect(shown(grown.timeline)).toEqual(shown(await whole(locator)));
     expect(JSON.stringify(shown(grown.timeline))).toContain('one more');
   });

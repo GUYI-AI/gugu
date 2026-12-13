@@ -10,7 +10,6 @@ import { claudeCompactAnchor, claudeCompactCommand, claudeCompactSummary, readCl
 
 import {
   type RecordEntry,
-  type RecordArchiveBudget,
   type RecordLineageNode,
   type SessionRecordLocator,
   type SessionRecordResume,
@@ -120,10 +119,8 @@ class ClaudeJsonlSource implements SessionRecordSource {
   private inherited = 0;
   private ownIncrement = false;
   private consumedFiles = new Map<string, number>();
-  private consumedBytes = 0;
 
   private rememberConsumed(path: string, bytes: number): void {
-    this.consumedBytes += bytes - (this.consumedFiles.get(path) ?? 0);
     this.consumedFiles.set(path, bytes);
   }
 
@@ -209,7 +206,6 @@ class ClaudeJsonlSource implements SessionRecordSource {
           this.lastUuid = null;
           this.anchors = new Set();
           this.consumedFiles.clear();
-          this.consumedBytes = 0;
           this.knownForks = [];
           this.resetTree();
           events.onReset(reason);
@@ -229,7 +225,6 @@ class ClaudeJsonlSource implements SessionRecordSource {
     // fork cursor lacks the earlier file offsets, so rebuild it once.
     if (!data.consumedFiles && data.tailPath !== path) return false;
     this.consumedFiles.clear();
-    this.consumedBytes = 0;
     for (const [file, bytes] of data.consumedFiles ?? [[path, data.tail.lineOffset]]) {
       this.rememberConsumed(file, bytes);
     }
@@ -255,18 +250,15 @@ class ClaudeJsonlSource implements SessionRecordSource {
     return true;
   }
 
-  async resumePoint(budget?: RecordArchiveBudget): Promise<SessionRecordResume | null> {
+  async resumePoint(): Promise<SessionRecordResume | null> {
     if (this.options?.readMode === 'snapshot') return null;
     // 存档在拆除时取,紧接着同步 stop() 把 this.reader 置空 —— await 之后只认这一刻的 reader。
     const reader = this.reader;
     if (!reader || !this.primaryPath) return null;
     this.rememberConsumed(reader.currentPath, Math.max(this.consumedFiles.get(reader.currentPath) ?? 0, reader.consumedBytes));
-    const consumedBytes = this.consumedBytes;
-    if (budget && (budget.remainingBytes -= consumedBytes) < 0) return null;
     const tail = await reader.resumePoint();
     if (!tail) return null;
     this.rememberConsumed(reader.currentPath, Math.max(this.consumedFiles.get(reader.currentPath) ?? 0, tail.lineOffset));
-    if (budget && (budget.remainingBytes -= this.consumedBytes - consumedBytes) < 0) return null;
     const data: ClaudeResumeData = {
       version: CLAUDE_RESUME_VERSION,
       primaryPath: this.primaryPath,
@@ -323,7 +315,6 @@ class ClaudeJsonlSource implements SessionRecordSource {
 
   private async fullRead(path: string): Promise<void> {
     this.consumedFiles.clear();
-    this.consumedBytes = 0;
     this.launches = {};
     this.backgroundTasks = new Set();
     this.childRoots = {};
