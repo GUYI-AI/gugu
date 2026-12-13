@@ -85,6 +85,10 @@ final class IOSShellThemeTests: XCTestCase {
         let web = try XCTUnwrap(controller.webView)
         for _ in 0..<120 where web.isLoading { try await Task.sleep(nanoseconds: 250_000_000) }
         XCTAssertFalse(web.isOpaque, "An opaque web view flashes white before a dark page paints")
+        // One of the two is opposite to the system's appearance: the window then carries a saved theme the system does not
+        // have, as at a cold start with them different (the scene delegate sets the same override from the saved one).
+        let system = try XCTUnwrap(controller.view.window?.windowScene).traitCollection.userInterfaceStyle
+        XCTAssertTrue(system == .light || system == .dark)
         for (preference, style, level) in [("dark", UIUserInterfaceStyle.dark, 15.0 / 255), ("light", .light, 1)] {
             // A call to a plugin the shell does not have is never answered, so ask first.
             _ = try await web.callAsyncJavaScript("if (!window.Capacitor.isPluginAvailable('GuguShellChrome')) throw new Error('not registered'); await window.Capacitor.nativePromise('GuguShellChrome', 'syncTone', { tone: theme, preference: theme })",
@@ -105,37 +109,19 @@ final class IOSShellThemeTests: XCTestCase {
         }
     }
 
-    /// A saved preference opposite to the system's, put on the window the way the scene delegate does at launch: the
-    /// status bar takes the saved one, not the system's (Beta 1213: white clock over the white app at a cold start).
-    func testStatusBarTakesASavedThemeOppositeToTheSystem() async throws {
-        let controller = try shellController()
-        let window = try XCTUnwrap(controller.view.window)
-        let system = try XCTUnwrap(window.windowScene).traitCollection.userInterfaceStyle
-        let opposite = system == .dark ? "light" : "dark"
-        let before = window.overrideUserInterfaceStyle
-        defer { window.overrideUserInterfaceStyle = before; GuguShellTheme.save(before == .dark ? "dark" : before == .light ? "light" : "system") }
-        GuguShellTheme.save(opposite)
-        window.overrideUserInterfaceStyle = GuguShellTheme.saved
-        let expected: UIStatusBarStyle = opposite == "dark" ? .lightContent : .darkContent
-        let shown = await statusBarStyle(of: controller, becoming: expected)
-        XCTAssertEqual(shown, expected)
-    }
-
     /// The full-screen image viewer turns the status bar white on its black page, and leaving it gives back the theme's.
     func testStatusBarFollowsTheImageViewerInAndOut() async throws {
         let controller = try shellController()
-        let window = try XCTUnwrap(controller.view.window)
-        let before = window.overrideUserInterfaceStyle
-        defer { window.overrideUserInterfaceStyle = before }
-        window.overrideUserInterfaceStyle = .light
-        let light = await statusBarStyle(of: controller, becoming: .darkContent)
-        XCTAssertEqual(light, .darkContent)
+        // The theme as it stands (changing it here would set the page re-syncing it under the next test).
+        let themed: UIStatusBarStyle = controller.traitCollection.userInterfaceStyle == .dark ? .lightContent : .darkContent
+        let before = await statusBarStyle(of: controller, becoming: themed)
+        XCTAssertEqual(before, themed)
         controller.setImageViewerActive(true)
         let viewing = await statusBarStyle(of: controller, becoming: .lightContent)
         XCTAssertEqual(viewing, .lightContent)
         controller.setImageViewerActive(false)
-        let left = await statusBarStyle(of: controller, becoming: .darkContent)
-        XCTAssertEqual(left, .darkContent)
+        let left = await statusBarStyle(of: controller, becoming: themed)
+        XCTAssertEqual(left, themed)
     }
 
     private func shellController() throws -> GuguViewController {
