@@ -64,7 +64,7 @@ export function AliasInput({ alias, onSave, className, ...input }: {
       placeholder={t('profile.addAlias')}
       aria-invalid={!!failed || undefined}
       title={failed || input.title}
-      className={cn('min-w-0 rounded-[var(--radius-document)] border-0 bg-transparent outline-none [font-family:inherit] placeholder:text-[var(--faint-fg)] focus:bg-[var(--bg-secondary)] focus:text-[var(--fg)]', className,
+      className={cn('min-w-0 rounded-[var(--radius-document)] border-0 bg-transparent outline-none [font-family:inherit] placeholder:text-[var(--faint-fg)] focus:bg-[var(--muted)] focus:text-[var(--fg)]', className,
         // Last, so it wins over the host's colour: the value's own look, in the danger colour over a thin line.
         failed && 'rounded-none text-[var(--danger-fg)] shadow-[inset_0_-1px_0_var(--danger-fg)] focus:text-[var(--danger-fg)]')}
       onChange={(event) => { setDraft(event.target.value); setFailure(null) }}
