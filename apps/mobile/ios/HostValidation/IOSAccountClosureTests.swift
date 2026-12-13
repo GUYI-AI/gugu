@@ -108,6 +108,31 @@ final class IOSShellThemeTests: XCTestCase {
         return background.resolvedColor(with: traits).getWhite(&white, alpha: nil) && abs(white - level) <= 0.001
     }
 }
+// The keyboard shortens the web view; nothing scrolls the page up under the shell (@@@keyboard-ends-web-view).
+@MainActor
+final class IOSKeyboardShellTests: XCTestCase {
+    func testWebViewEndsAtTheKeyboardAndNeverPans() throws {
+        let controller = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }.compactMap { $0.rootViewController as? GuguViewController }.first)
+        let web = try XCTUnwrap(controller.webView)
+        let container = try XCTUnwrap(controller.view)
+        let screen = container.window?.bounds ?? container.bounds
+        let resting = container.bounds.maxY - container.safeAreaInsets.bottom
+        func keyboard(height: CGFloat) {
+            let end = CGRect(x: 0, y: screen.maxY - height, width: screen.width, height: height)
+            NotificationCenter.default.post(name: UIResponder.keyboardWillChangeFrameNotification, object: nil,
+                                            userInfo: [UIResponder.keyboardFrameEndUserInfoKey: end])
+        }
+        keyboard(height: 336)
+        XCTAssertEqual(web.frame.maxY, container.convert(CGPoint(x: 0, y: screen.maxY - 336), from: nil).y, accuracy: 0.5)
+        // WKWebView reveals a focused field by scrolling itself, with the keyboard's animation.
+        web.scrollView.setContentOffset(CGPoint(x: 0, y: 336), animated: true)
+        XCTAssertEqual(web.scrollView.contentOffset, .zero)
+        XCTAssertNil(web.scrollView.layer.animationKeys())
+        keyboard(height: 0)
+        XCTAssertEqual(web.frame.maxY, resting, accuracy: 0.5)
+    }
+}
 // Explicitly opt in only on a newly created simulator; ordinary native suites never seed a login.
 @MainActor
 final class IOSChannelIdentityTests: XCTestCase {

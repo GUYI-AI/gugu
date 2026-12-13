@@ -6,6 +6,7 @@ final class GuguViewController: CAPBridgeViewController {
     private var imageViewerActive = false
     private var normalBackground: UIColor?
     private var textScaleScript: WKUserScript?
+    private var documentPin: NSKeyValueObservation?
     override var preferredStatusBarStyle: UIStatusBarStyle {
         imageViewerActive ? .lightContent : super.preferredStatusBarStyle
     }
@@ -73,12 +74,33 @@ final class GuguViewController: CAPBridgeViewController {
         view = container
         container.addSubview(content)
         content.translatesAutoresizingMaskIntoConstraints = false
+        let bottom = content.bottomAnchor.constraint(equalTo: container.safeAreaLayoutGuide.bottomAnchor)
         NSLayoutConstraint.activate([
             content.topAnchor.constraint(equalTo: container.safeAreaLayoutGuide.topAnchor),
-            content.bottomAnchor.constraint(equalTo: container.safeAreaLayoutGuide.bottomAnchor),
+            bottom,
             content.leadingAnchor.constraint(equalTo: container.safeAreaLayoutGuide.leadingAnchor),
             content.trailingAnchor.constraint(equalTo: container.safeAreaLayoutGuide.trailingAnchor),
         ])
+        endAtKeyboard(bottom)
+    }
+
+    // @@@keyboard-ends-web-view - The web view ends where the keyboard will end, set once without animation, as Android's
+    // window resizes; the page lays out in the space left. WKWebView instead scrolls its own scroll view to reveal the
+    // focused field, by the keyboard's height and with the keyboard's animation: the whole page, header first, slides
+    // down mid-screen and the page under the conversation, tab bar and all, shows. The phone page never scrolls its
+    // document (the shell is fixed and scrolls inside itself), so the scroll view stays at zero. Following
+    // keyboardLayoutGuide instead animates the web view's frame, which slides the page the same way.
+    private func endAtKeyboard(_ bottom: NSLayoutConstraint) {
+        NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main) { [weak self] note in
+            guard let container = self?.view, let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+            bottom.constant = -max(0, container.bounds.maxY - container.safeAreaInsets.bottom - container.convert(end, from: nil).minY)
+            UIView.performWithoutAnimation { container.layoutIfNeeded() }
+        }
+        documentPin = webView?.scrollView.observe(\.contentOffset) { scroller, _ in
+            guard scroller.contentOffset != .zero else { return }
+            scroller.contentOffset = .zero
+            scroller.layer.removeAllAnimations()
+        }
     }
 
     /// Internal Beta diagnostics only; never inherit Capacitor's debug-build default in production.
