@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next'
 import '../i18n/registerLinksCatalog'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
-import { chatShowingFile, folderChatOf, OPEN_LINK_TARGET, OpenSuperseded, type LinkNavigation } from '../lib/guguLinks'
+import { chatShowingFile, folderChatOf, OPEN_LINK_TARGET, OpenOffline, OpenSuperseded, type LinkNavigation } from '../lib/guguLinks'
+import { link } from '../lib/connection/link'
 import { privateChatFolderChat } from '../lib/sessionConversation'
 import { askedSince, asksSoFar, beginWait, endWait, revealChatWorkspaceMessage } from '../session/renderer/features/chats/chat-tabs/chat-layouts'
 import type { ExtensionAppDetailLink, GuguLinkTarget, LinkPlace } from '@gugu/core/shared/ui/guguLink'
@@ -69,6 +70,8 @@ function listenForLinkNavigation(readState: () => LinkNavigationState, readTrans
     const done: Promise<LinkOpenResult> = routeLinkRequest(request, state, isCurrent, readTranslate).catch((error: unknown) => {
       if ((asked !== generation || owner !== readState().ownerId) && request.target.kind !== 'file') return undefined
       // A file that did not open is not a deleted message: say so plainly (its cause stays on the error for App pages).
+      // An offline answer for a request since superseded opens nothing.
+      if (error instanceof OpenOffline) throw isCurrent() ? error : new OpenSuperseded()
       throw error instanceof OpenSuperseded ? error : targetError(request.target, error, readTranslate())
     }).finally(() => { if (opening?.done === done) opening = null })
     if (file) opening = { file, done }
@@ -132,8 +135,12 @@ async function openFileTarget(
     const { appsHere } = await import('../components/appSlot/appsHere')
     if (!appsHere) throw new Error('The file opener is unavailable')
     // Asked in a chat (an App page naming it): it must be in that chat's folder — the host reads a topic as its source.
-    const found = await appsHere.groupFileOpener(linkFileLookupArgs(request, target, request.chatId))
+    // @@@open-offline - the opener is the backend's answer: one that could not be had offline is said as that, and only that.
+    const found = await appsHere.groupFileOpener(linkFileLookupArgs(request, target, request.chatId)).catch((error: unknown) => {
+      throw isCurrent() && link.state() === 'down' ? new OpenOffline(error) : error
+    })
     if (!isCurrent()) throw new OpenSuperseded()
+    if ((!found.success || !found.data) && link.state() === 'down') throw new OpenOffline(found)
     if (!found.success || !found.data) throw Object.assign(new Error(found.error || 'File reference is unavailable'), 'code' in found && found.code ? { code: found.code } : {})
     // Access is resolved against the file's own chat; it shows where it was asked when that conversation shows the same
     // folder (`folderChatOf`) — a conversation not listed here yet is read first, never taken for another group's.

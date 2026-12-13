@@ -9,8 +9,13 @@ const RETRY_WINDOW_MS = 90_000
  * @@@offline-now - whether this process's system says it is offline, as its host tells it once (`setFileReadsOffline`: the
  * page's link, desktop main's net.isOnline). Only a judgement, asked at a failure: it never waits. Absent: never offline.
  */
-let offlineNow: () => boolean = () => false
-export function setFileReadsOffline(probe: () => boolean): void { offlineNow = probe }
+let offlineNow: () => boolean = () => false, askNothingOffline = false
+/**
+ * How this process knows it is offline. `before`: the probe is the process's own link, proven by every answer, so nothing
+ * is asked while it says offline (a request there can hang until a deadline). Without it the probe is a sampled reading
+ * (Electron's net.isOnline) that may lag: it only says a request that already failed at once.
+ */
+export function setFileReadsOffline(probe: () => boolean, { before = false }: { before?: boolean } = {}): void { offlineNow = probe; askNothingOffline = before }
 export function isDownloadConnectionError(error: unknown): boolean {
   if ((error as { name?: unknown } | null)?.name === 'AbortError' || typeof (error as { status?: unknown } | null)?.status === 'number') return false
   // A terminated undici response body carries its socket cause rather than "fetch failed". NETWORK_ERROR: the code a
@@ -59,7 +64,7 @@ export async function retryFileDownload<T>(hop: () => Hop, action: () => Promise
     signal?.throwIfAborted()
     const target = hop()
     // Offline already: nothing is asked of a line the system says is not there (a request then hangs until a deadline).
-    if (offlineNow()) throw new FileDownloadFailure(target.stage, target.url, Date.now() - started, Object.assign(new Error('offline'), { code: 'OFFLINE' }))
+    if (askNothingOffline && offlineNow()) throw new FileDownloadFailure(target.stage, target.url, Date.now() - started, Object.assign(new Error('offline'), { code: 'OFFLINE' }))
     try {
       const result = await action()
       signal?.throwIfAborted()

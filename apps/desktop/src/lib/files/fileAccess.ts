@@ -54,7 +54,16 @@ const chunks: FileChunkCache = {
   async clear(id) { const cache = await attachmentCache(); await Promise.all((await cache.keys()).filter(request => request.url.startsWith(`${attachmentCacheOrigin}/chunks/${id}/`)).map(request => cache.delete(request))) },
 }
 // @@@offline-now: the page's file reads (the web, the phone, the window's own requests) are offline when its link is down.
-setFileReadsOffline(() => link.state() === 'down')
+setFileReadsOffline(() => link.state() === 'down', { before: true })
+/**
+ * The line is back for file reads: the link's return here, or (on the desktop) main's backend answering again, since main
+ * carries the transfer and may have judged itself offline after this page's link came back. Each says one edge only.
+ */
+export function onFileReadsBack(listener: () => void): () => void {
+  const offLink = link.onReadAgain(listener)
+  const offMain = globalThis.window?.electronAPI?.eventOn('files:back', () => listener())
+  return () => { offLink(); offMain?.() }
+}
 const metadata = createFileMetadataLoader(async (context, refs) => attachmentRequest(await endpoint(context), 'file-resolve', { refs, as: context.actor.actorId }, context.signal,
   () => context.progress?.(0, 0, true)))
 /** A failure main hands back as a value (`fileReadFailure`) is the same error here (`fileReadError`): its kind survives IPC. */

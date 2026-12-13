@@ -72,6 +72,8 @@ export function installDesktopFileHost({
   const resumeDeclaredUploads = () => { void attachmentUploads.resume().catch(error => createLogger('files/attachment-uploads').warn({ error: String(error) }, 'Pending attachment uploads not read')) }
   // Main owns the desktop's pending uploads: it resumes them at start, at sign-in and when the backend comes back.
   subscribeBackendRecovered(resumeDeclaredUploads)
+  // Main carries the desktop's file reads: its backend answering again is the windows' cue to read what the line failed.
+  subscribeBackendRecovered(() => { for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send('files:back') })
   const nativeFiles = createNativeFileHost({ attachments: attachmentUploads,
     owner: async () => (await readAuth())?.userId ?? null,
     alive: scope => !!webContents.fromId(scope) && !webContents.fromId(scope)!.isDestroyed(),

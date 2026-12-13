@@ -67,6 +67,8 @@ export function openWithPlace(detail: { askedIn?: string; chatId: string; from?:
 
 /** The person asked for something else before this open arrived: nothing failed, and no notice is owed for it. */
 export class OpenSuperseded extends Error { constructor() { super('The file opening was superseded') } }
+/** Which App opens the file could not be asked: this computer is offline. Only the latest request is told so. */
+export class OpenOffline extends Error { constructor(cause: unknown) { super('The file opener could not be asked offline', { cause }) } }
 
 export type LinkSource = Pick<LinkNavigation, 'message' | 'restore' | 'fileName' | 'from' | 'intent' | 'chatId' | 'among' | 'origin'>
 export function openLinkTarget(target: GuguLinkTarget | SenderChatTarget, source: LinkSource = {}): Promise<LinkPlace | 'own' | void> {

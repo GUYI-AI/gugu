@@ -21,6 +21,7 @@ import { platform } from '../../platform'
 import { holderText, unreadableHolder, useHolderBack } from '../../lib/fileHost'
 import { messageForUser } from '../../lib/userFacingError'
 import { link } from '../../lib/connection/link'
+import { onFileReadsBack } from '../../lib/fileAccess'
 import { useToast } from '../toastContext'
 import { MessageFilePreviewPanel } from './MessageFilePreviewPanel'
 import { classifyDocumentPreview, UNKNOWN_TEXT_MAX_BYTES, unknownFileText, type DocumentPreviewKind } from './documentPreview'
@@ -316,7 +317,7 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
     let backWhileReading = false
     waitingOnLine.current = false
     const stopBack = source.kind === 'hosted' ? () => undefined
-      : link.onReadAgain(() => {
+      : onFileReadsBack(() => {
         if (!live) return
         linkReturns.current += 1
         if (waitingOnLine.current) { waitingOnLine.current = false; setAttempt((n) => n + 1) } else backWhileReading = true
