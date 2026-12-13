@@ -1,6 +1,6 @@
 import { contentTypeOf, tooLargeError, viewedAmongOf } from '../../session/shared/extensions/app-files-core'
 import { APP_FILE_MAX_BYTES, type AppFileUpload, type AppInChat, type AppOpenWithDetail } from '../../session/shared/extensions/app-runtime-protocol'
-import { bridgeFailure, type ErrorDetail, type ExtensionHostEvent } from '../../session/shared/extensions/bridge-protocol'
+import { bridgeFailure, type BridgeErrorCode, type ErrorDetail, type ExtensionHostEvent } from '../../session/shared/extensions/bridge-protocol'
 import { openerChoice, placeFor, placeLink, type FileOpenerCandidate } from '../../session/shared/extensions/file-openers'
 import { phoneApps } from './phoneApps'
 import { frames, appsHereNow, files, type PhoneAppBinding } from './phoneHostState'
@@ -45,11 +45,12 @@ export function pickFiles(): Promise<AppFileUpload[]> {
   })
 }
 
-type Result<T> = { success: true; data: T } | { success: false; error: string; detail?: ErrorDetail }
-// Its detail goes along, as an App is told it (a folder rule's line and words).
-const failure = (error: unknown): { success: false; error: string; detail?: ErrorDetail } => {
-  const { message, detail } = bridgeFailure(error)
-  return { success: false, error: message, ...(detail ? { detail } : {}) }
+type Result<T> = { success: true; data: T } | { success: false; error: string; code?: BridgeErrorCode; detail?: ErrorDetail }
+// Its code and detail go along, as main's answer carries them and an App is told them (a folder rule's line and words):
+// a definite answer (`not-found`) stays that answer, ❌ read as a line that dropped.
+const failure = (error: unknown): { success: false; error: string; code?: BridgeErrorCode; detail?: ErrorDetail } => {
+  const { code, message, detail } = bridgeFailure(error)
+  return { success: false, error: message, ...(code !== 'failed' ? { code } : {}), ...(detail ? { detail } : {}) }
 }
 
 /**
