@@ -1,4 +1,6 @@
+import { loadOnce } from '@/lib/loadOnce'
 import { lazy, Suspense, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type MouseEvent, type ReactNode } from 'react'
+import { rendererLogger } from '@/lib/log'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import type { Element as HastElement, ElementContent, Root } from 'hast'
@@ -124,7 +126,7 @@ function takeSlots(root: HTMLElement, { chat, pictures }: { chat: boolean; pictu
 
 type Caches = ReturnType<typeof import('@gugu/session-chat-ui/caches').createSharedCaches>
 let caches: Caches | null = null
-let loading: Promise<Caches> | null = null
+const loadCaches = loadOnce(() => import('@gugu/session-chat-ui/caches').then(module => (caches = module.createSharedCaches())))
 /**
  * Code is coloured and figures are drawn from the transcript's caches (highlights, drawn diagrams, the heights pages
  * reported); they stay out of the first chunk until a block needs them. Returns the undo of what it drew.
@@ -151,7 +153,7 @@ function finish(root: HTMLElement, labels: FigureHost['labels']): () => void {
   else {
     // Until the caches are here (the first block of the session) every box is already the size it opens at.
     layFigures(root, () => undefined, labels.svgFailed)
-    void (loading ??= import('@gugu/session-chat-ui/caches').then((module) => (caches = module.createSharedCaches()))).then(run)
+    void loadCaches().then(run, (error: unknown) => rendererLogger('markdown').error({ error }, 'Could not load code and diagram caches'))
   }
   return () => { gone = true; undo() }
 }

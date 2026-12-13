@@ -14,6 +14,7 @@
 //
 // 与桌面的一处不同是有意的:**走流量时不静默下载**,先提示「发现新版本」由用户点了再下 ——
 // 几十 MB、一天可能几版,替用户花流量不是「不打扰」。走 Wi-Fi 时与桌面一样静默下好再提示。
+import { loadOnce } from '../lib/loadOnce'
 import { mobileWorkspaceText } from '@/i18n/registerMobileWorkspaceCatalog'
 import { registerPlugin } from '@capacitor/core'
 import semver from 'semver'
@@ -124,8 +125,6 @@ interface Identity {
   policy: UpdaterPolicy
 }
 
-let identityPromise: Promise<Identity> | null = null
-let prepared: Promise<Identity> | null = null
 const states = createUpdateState<AppUpdateStatus>({ success: true, status: 'idle', updateInfo: null })
 /** 已经下好、等用户按的那一份。 */
 let staged: StoredPackage | null = null
@@ -133,8 +132,8 @@ let staged: StoredPackage | null = null
 let offered: AndroidUpdateTarget | null = null
 let downloading: Promise<void> | null = null
 
-function identity(): Promise<Identity> {
-  identityPromise ??= plugin.identity().then((id) => {
+const identity = loadOnce(() =>
+  plugin.identity().then((id): Identity => {
     if (id.channel !== 'stable' && id.channel !== 'beta') throw new Error(`Unknown android update channel '${id.channel}'`)
     const policy = resolveUpdaterPolicy({
       isPackaged: true,
@@ -142,9 +141,7 @@ function identity(): Promise<Identity> {
       channel: id.channel,
     })
     return { installed: id.version, channel: id.channel, policy }
-  })
-  return identityPromise
-}
+  }))
 
 /** 状态的唯一写入口:先落到值上,再推给界面;退不回去的(下好的包被后来的消息盖掉)不推。 */
 function emit(next: AppUpdateStatus): VersionedUpdateState<AppUpdateStatus> {
@@ -177,16 +174,19 @@ async function reconcileDownloads(installed: string): Promise<void> {
   if (staged) emit(downloadedStatus(staged.version))
 }
 
+// Reconciliation can fail after registration. Reuse the installed listener on the next attempt.
+const listenForProgress = loadOnce(() => plugin.addListener('downloadProgress', (progress) => {
+  if (offered) emit(downloadingStatus(offered.version, progress.percent))
+}))
+
 /**
  * 第一次有界面来问更新状态时起步(UpdateBanner 全局常挂,应用一打开就会问):
  * 先对本地的账,再查一次线上,之后每 30 分钟查一次 —— 与桌面主进程同一个节奏。
  */
-function prepare(): Promise<Identity> {
-  prepared ??= identity().then(async (id) => {
+const prepare = loadOnce(() =>
+  identity().then(async (id) => {
     if (!id.policy.enabled) return id
-    await plugin.addListener('downloadProgress', (progress) => {
-      if (offered) emit(downloadingStatus(offered.version, progress.percent))
-    })
+    await listenForProgress()
     await reconcileDownloads(id.installed)
     const scheduledCheck = () => {
       void checkForUpdates().catch((error: unknown) => log.warn({ error: errorMessage(error) }, '自动检查更新失败'))
@@ -199,9 +199,7 @@ function prepare(): Promise<Identity> {
     // 所以原因必须在这里留下,❌ 让它安静地变成「一直没有新版本」。
     log.error({ error: errorMessage(error) }, '应用内更新起不来')
     throw error
-  })
-  return prepared
-}
+  }))
 
 function downloadOffered(silent: boolean): Promise<void> {
   const target = offered

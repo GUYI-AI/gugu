@@ -1,3 +1,4 @@
+import { loadFor } from './loadOnce'
 import type { Expert } from './experts'
 import { EXPERT_FACE_COLORS } from '../assets/expert-faces/colors'
 
@@ -9,9 +10,7 @@ const faces = new Map<string, Promise<string>>()
 export function loadFace(slug: string): Promise<string> | null {
   const file = FACE_FILES[`../assets/expert-faces/${slug}.svg`]
   if (!file) return null
-  let face = faces.get(slug)
-  if (!face) { face = file(); faces.set(slug, face) }
-  return face
+  return loadFor(faces, slug, file)
 }
 
 export function expertFaceSvg(face: string, [background, body]: readonly [string, string]): string {

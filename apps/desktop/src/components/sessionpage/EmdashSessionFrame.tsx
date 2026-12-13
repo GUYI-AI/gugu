@@ -10,6 +10,7 @@
 // (--bg/--fg/--primary/--border-color… 从咕咕的 :root 继承下来)。桥接规则不进 @layer、且
 // 注入在后 → 稳压会话页的分层/在前规则。gugu 切明暗 → 挂载类翻转 → 会话页整体跟随。
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { loadFor, loadOnce } from '@/lib/loadOnce'
 import { createSelectStore, useSelect } from '@/lib/selectStore'
 import { useTranslation } from 'react-i18next'
 import { platform } from '@/platform'
@@ -49,11 +50,7 @@ import './EmdashSessionFrame.css'
 const EMDASH_BASE_URL = new URL('.', document.baseURI)
 const EMDASH_MANIFEST_URL = new URL('session-embedded.html', EMDASH_BASE_URL)
 
-interface EmdashAssets {
-  jsUrl: string
-  /** null = Vite dev module graph owns style delivery; otherwise every built stylesheet has loaded (document order). */
-  sheetsLoaded: Promise<void> | null
-}
+const sheets = new Map<string, Promise<void>>()
 
 /**
  * 会话页的一张构建 CSS,以 `<link rel="stylesheet">` 挂进 document.head(@@@entry-css-as-link)。
@@ -64,23 +61,27 @@ interface EmdashAssets {
  * 两个入口共用的 chunk(vendor、mermaid…)index.html 已经挂过：再挂一个 link，同一份规则就进文档两次，
  * 还被挪到宿主自己的表之后，改了层叠序。已经挂着的那张直接用。
  */
-function attachStylesheet(href: string): Promise<void> {
-  return new Promise((resolve, reject) => {
+function attachStylesheet(href: string, index: number, urls: string[]): Promise<void> {
+  return loadFor(sheets, href, () => new Promise<void>((resolve, reject) => {
     // index.html 的样式表会阻塞渲染：脚本跑到这里时它们早已加载完。
-    if ([...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')].some((link) => link.href === href)) return resolve()
+    const links = [...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')]
+    if (links.some((link) => link.href === href)) return resolve()
     const link = document.createElement('link')
     link.rel = 'stylesheet'
     link.href = href
     link.setAttribute('data-sessionpage-css', '')
     link.onload = () => resolve()
-    link.onerror = () => reject(new Error(`embedded stylesheet failed to load: ${href}`))
-    document.head.appendChild(link)
-  })
+    link.onerror = () => {
+      link.remove()
+      reject(new Error(`embedded stylesheet failed to load: ${href}`))
+    }
+    // A retry must precede its surviving siblings, even while they are still loading.
+    const next = links.find((node) => node.parentNode === document.head && urls.indexOf(node.href) > index && node.hasAttribute('data-sessionpage-css'))
+    document.head.insertBefore(link, next ?? null)
+  }))
 }
 
-let emdashAssetsPromise: Promise<EmdashAssets> | null = null
-
-async function loadEmdashAssets(): Promise<EmdashAssets> {
+const readManifest = loadOnce(async () => {
   const response = await fetch(EMDASH_MANIFEST_URL.href)
   if (!response.ok && response.status !== 0) {
     throw new Error(`embedded manifest request failed (${response.status})`)
@@ -100,18 +101,16 @@ async function loadEmdashAssets(): Promise<EmdashAssets> {
 
   // Vite dev serves source HTML: CSS imports belong to the module graph and intentionally do not
   // appear as stylesheet links. Built HTML externalizes CSS, so the host attaches every listed sheet.
-  if (transport === 'vite-dev') return { jsUrl, sheetsLoaded: null }
+  return { jsUrl, stylesheets: transport === 'vite-dev' ? null : refs.stylesheets.map(resolveEmdashAsset) }
+})
 
+const getEmdashAssets = loadOnce(async () => {
+  const { jsUrl, stylesheets } = await readManifest()
   // ⚠️ 全部 stylesheet,不是第一张 —— 张数由 vite 的 chunk 切分决定(见 emdash-manifest.ts)。
   // 挂的顺序 = 文档序 = 构建产出的层叠序,❌ 不能重排(后表覆盖前表)。预热时就挂上：会话页规则收窄在 .gugu-skin 下，早挂不伤咕咕。
-  const sheetsLoaded = Promise.all(refs.stylesheets.map((href) => attachStylesheet(resolveEmdashAsset(href)))).then(() => undefined)
-  return { jsUrl, sheetsLoaded }
-}
-
-function getEmdashAssets(): Promise<EmdashAssets> {
-  emdashAssetsPromise ??= loadEmdashAssets()
-  return emdashAssetsPromise
-}
+  if (stylesheets) await Promise.all(stylesheets.map(attachStylesheet))
+  return { jsUrl, built: stylesheets !== null }
+})
 
 // One mount element for the process: the entry's process-wide wiring (popup layer, visibility) is bound to it.
 let sessionMount: HTMLDivElement | null = null
@@ -125,22 +124,19 @@ function sessionMountElement(): HTMLDivElement {
   return sessionMount
 }
 
-let sessionEntryPromise: Promise<SessionPageEntry> | null = null
-function loadSessionEntry(jsUrl: string, sheetsLoaded: Promise<void> | null): Promise<SessionPageEntry> {
+const loadSessionEntry = loadOnce(async (jsUrl: string, built: boolean): Promise<SessionPageEntry> => {
   // 构建 CSS 全部到了再挂内容(不闪无样式的一帧);皮肤桥紧跟在它们后面，赢得层叠。Vite dev 下样式随 module 求值注入,
   // 皮肤桥要排在它们之后,所以等 import 兑现再挂。
   // import() 兑现 = 整张模块图求值完了(等宏任务的顶层 await 也算在内);取文件失败、解析错、求值时抛错、顶层 await
   // 被拒都让它被拒，拒绝原因就是那个真实的错误。
-  sessionEntryPromise ??= (sheetsLoaded ? Promise.resolve(appendSkinBridge()) : Promise.resolve())
-    .then(() => importSessionEntry(jsUrl))
-    .then(() => {
-      if (!sheetsLoaded) appendSkinBridge()
-      return sessionPageEntry()
-    })
-  return sessionEntryPromise
-}
+  if (built) appendSkinBridge()
+  await importSessionEntry(jsUrl)
+  if (!built) appendSkinBridge()
+  return sessionPageEntry()
+})
 
 function appendSkinBridge(): void {
+  if (document.head.querySelector('style[data-gugu-skin]')) return
   const bridge = document.createElement('style')
   bridge.setAttribute('data-gugu-skin', '')
   bridge.textContent = GUGU_SKIN_BRIDGE_CSS
@@ -375,10 +371,9 @@ export function EmdashSessionFrame() {
     // unmounted when the frame goes (sign-out, a lost session). Mount and unmount run one after another, so a frame
     // that goes while its account is still restoring leaves no tree behind (and StrictMode's setup → cleanup → setup
     // ends mounted).
-    const entry = getEmdashAssets().then(async ({ sheetsLoaded, jsUrl }) => {
-      if (sheetsLoaded) await sheetsLoaded
+    const entry = getEmdashAssets().then(({ built, jsUrl }) => {
       host.appendChild(mount)
-      return loadSessionEntry(jsUrl, sheetsLoaded)
+      return loadSessionEntry(jsUrl, built)
     })
     queueSessionPage(() => entry.then((page) => live ? page.mountSessionPage() : undefined).catch(failBoot))
     return () => {

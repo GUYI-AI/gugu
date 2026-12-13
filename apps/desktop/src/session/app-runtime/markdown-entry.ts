@@ -1,5 +1,6 @@
+import { loadOnce } from '../../lib/loadOnce';
 import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
-import type { ChatHighlighter, HighlightResult } from '@gugu/session-chat-ui/highlight';
+import type { HighlightResult } from '@gugu/session-chat-ui/highlight';
 import { documentToHtml } from '@gugu/session-chat-ui/markdown-html';
 import type { MarkdownTrust } from '@gugu/session-shared/markdown/dialect';
 import { APP_RUNTIME_MARKDOWN_CSS } from '@shared/extensions/app-runtime-protocol';
@@ -58,16 +59,16 @@ function optionsOf(value: unknown): RenderOptions {
 
 // ── code: the transcript's highlighter, loaded with the first page that has code ──
 
-let highlighter: Promise<{ hl: ChatHighlighter; paint: (code: HTMLElement, result: HighlightResult) => void }> | null = null;
+const highlighter = loadOnce(() => import('@gugu/session-chat-ui/highlight')
+  .then((m) => ({ hl: m.createDefaultHighlighter(), paint: m.paintHighlight })));
 const MAX_HIGHLIGHTED = 200;
 const highlighted = new Map<string, HighlightResult>();
 
-function colourCode(root: HTMLElement): void {
+function colourCode(root: HTMLElement, gugu: LinkVerbs): void {
   const blocks = [...root.querySelectorAll<HTMLElement>('pre > code[class*="language-"]')].filter((code) => !code.closest('.gg-md-figure'));
   if (blocks.length === 0) return;
-  highlighter ??= import('@gugu/session-chat-ui/highlight').then((m) => ({ hl: m.createDefaultHighlighter(), paint: m.paintHighlight }));
   // Once loaded, this runs as a microtask, before the page paints: a re-render does not flash uncoloured code.
-  void highlighter.then(({ hl, paint }) => {
+  void highlighter().then(({ hl, paint }) => {
     for (const code of blocks) {
       const lang = /language-(\S+)/.exec(code.className)?.[1];
       const text = code.textContent;
@@ -85,7 +86,7 @@ function colourCode(root: HTMLElement): void {
       };
       if (!done()) void hl.load?.(lang)?.then(done);
     }
-  });
+  }, (error: unknown) => gugu.reportError(error instanceof Error ? error.message : String(error)));
 }
 
 // ── mermaid: the renderer and the drawing the host's documents use (securityLevel strict) ──
@@ -277,7 +278,7 @@ function paint(entry: Rendered): void {
   }
   // Only when it is not there yet: taking the root out and back would drop the scroll position of a scrolling target.
   if (root.parentNode !== target || target.childNodes.length !== 1) target.replaceChildren(root);
-  colourCode(root);
+  colourCode(root, entry.gugu);
   drawDiagrams(root);
   paintImages(entry);
 }

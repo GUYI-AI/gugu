@@ -1,3 +1,4 @@
+import { loadOnce } from '../lib/loadOnce'
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { rendererLogger } from '../lib/log'
 
@@ -24,7 +25,6 @@ interface AndroidStartupMotionApi {
 
 const chrome = registerPlugin<StartupChrome>('GuguShellChrome')
 const log = rendererLogger('mobile/startup')
-let contextPromise: Promise<{ enabled: boolean; attemptId: string; tone: Tone }> | undefined
 let bootstrap: Promise<void> | undefined
 let rootCommitted = false
 let rootCommit: Promise<void> | undefined
@@ -33,13 +33,12 @@ export function isAndroidStartupRuntime(): boolean {
   return Capacitor.getPlatform() === 'android'
 }
 
-function context() {
-  return contextPromise ??= chrome.startupContext().then(({ attemptId, tone, enabled }) => {
-    if (!attemptId || (tone !== 'light' && tone !== 'dark') || typeof enabled !== 'boolean')
-      throw new Error('Invalid native startup context')
-    return { attemptId, tone, enabled }
-  })
-}
+const context = loadOnce(async (): Promise<{ enabled: boolean; attemptId: string; tone: Tone }> => {
+  const { attemptId, tone, enabled } = await chrome.startupContext()
+  if (!attemptId || (tone !== 'light' && tone !== 'dark') || typeof enabled !== 'boolean')
+    throw new Error('Invalid native startup context')
+  return { attemptId, tone, enabled }
+})
 
 async function runBootstrap(api: AndroidStartupMotionApi): Promise<void> {
   // These must run before the first native await. React may already be committing by its return.
@@ -127,16 +126,12 @@ export function bootstrapAndroidStartup(api: AndroidStartupMotionApi): Promise<v
   return bootstrap
 }
 
-let clockSample: Promise<{ offsetMs: number; uncertaintyMs: number }> | undefined
-function startupClockSample() {
-  clockSample ??= (async () => {
-    const before = performance.now()
-    const clock = await chrome.startupClock()
-    const after = performance.now()
-    return { offsetMs: clock.elapsedMs - (before + after) / 2, uncertaintyMs: (after - before) / 2 }
-  })()
-  return clockSample
-}
+const startupClockSample = loadOnce(async () => {
+  const before = performance.now()
+  const clock = await chrome.startupClock()
+  const after = performance.now()
+  return { offsetMs: clock.elapsedMs - (before + after) / 2, uncertaintyMs: (after - before) / 2 }
+})
 
 /** Async diagnostic samples never enter the visual readiness dependency chain. */
 function traceStartup(stage: string, at = performance.now()): void {

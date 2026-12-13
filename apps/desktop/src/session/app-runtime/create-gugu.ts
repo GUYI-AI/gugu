@@ -1,3 +1,4 @@
+import { loadOnce } from '../../lib/loadOnce';
 import { BRIDGE_VERBS } from '@shared/extensions/bridge-protocol';
 import { coded, guguError, type GuguHost } from './host';
 import { selectionMenuApi } from './selection-menu';
@@ -35,7 +36,6 @@ export function createGugu(
       return m;
     });
   let editor: CodemirrorModule | null = null;
-  let editorLoading: Promise<CodemirrorModule['codemirror']> | null = null;
 
   const selectionMenu = selectionMenuApi(host);
   // `gugu.files` is built in create-gugu-files.ts; the other areas' members in create-gugu-parts.ts, assigned below in turn.
@@ -82,8 +82,8 @@ export function createGugu(
         return filesModule.bindText(view, file);
       },
     });
-    api.codemirror = () =>
-      (editorLoading ??= loadCodemirror().then((m) => {
+    api.codemirror = loadOnce(() =>
+      loadCodemirror().then((m) => {
         editor = m;
         return m.codemirror;
       }));
@@ -93,8 +93,7 @@ export function createGugu(
   // The host's markdown rendering for a page (markdown-entry.ts): links in it go through this very `gugu`.
   if (load.markdown) {
     const loadMarkdown = load.markdown;
-    let markdown: ReturnType<MarkdownModule['markdownFor']> | null = null;
-    api.markdown = () => (markdown ??= loadMarkdown().then((m) => m.markdownFor(api as never)));
+    api.markdown = loadOnce(() => loadMarkdown().then((m) => m.markdownFor(api as never)));
   }
   return Object.freeze(api);
 }
