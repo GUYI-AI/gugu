@@ -116,8 +116,10 @@ it.each([false, true])(
       expect(attachment).not.toBeNull()
       expect(attachment.getBoundingClientRect().top).toBeGreaterThanOrEqual(editor.getBoundingClientRect().bottom)
       expect(harness.container.querySelector('button[aria-label="发送消息"]')).toBeNull()
-      const chooseFile = vi.spyOn(harness.container.querySelector<HTMLInputElement>('input[type="file"]')!, 'click').mockImplementation(() => {})
+      // The group's tray: photos, camera and File, and File is the session's own picker.
+      const chooseFile = vi.spyOn(harness.container.querySelector<HTMLInputElement>('input[type="file"]:not([accept="image/*"])')!, 'click').mockImplementation(() => {})
       await userEvent.click(attachment)
+      await userEvent.click(page.getByTestId('chat-composer-attach-file'))
       expect(chooseFile).toHaveBeenCalledOnce()
     }
     const richEditor = editor as HTMLElement & { editor: { commands: { setContent: (html: string) => void } } }
@@ -161,7 +163,7 @@ it.each([false, true])(
 )
 
 it.each([false, true])(
-  '1292 ordinary phone composer keeps attachment and send inside its capsule (group=%s)',
+  '1292 ordinary phone composer keeps attachment and send in the group composer (group=%s)',
   async (group) => {
     await i18n.changeLanguage('zh-CN')
     await page.viewport(390, 844)
@@ -185,21 +187,22 @@ it.each([false, true])(
     )
     const bar = harness.container.querySelector('[data-slot="composer-bar"]')!
     const editor = harness.container.querySelector('[data-testid="chat-composer"]')!
-    const input = bar.querySelector('[data-slot="composer-input"]')!.getBoundingClientRect()
-    const attach = harness.container.querySelector('[data-phone-attachment]')!
+    const attach = harness.container.querySelector('[data-testid="chat-composer-attach-menu"]')!
     const clip = attach.getBoundingClientRect()
-    expect(getComputedStyle(bar).gridTemplateColumns.split(' ')).toHaveLength(3)
+    const tools = () => [...harness.container.querySelectorAll('[data-slot="composer-phone-chat-tools"] button')]
     expect(harness.container.querySelector('[data-composer-locked-agent]')).toBeNull()
     expect(harness.container.querySelector('[data-phone-send]')).toBeNull()
-    const end = [...harness.container.querySelectorAll('[data-slot="composer-actions-end"] > button')]
-    expect(end.map(button => button.hasAttribute('data-voice-microphone'))).toEqual([true, false, false])
-    expect(clip.right).toBeLessThanOrEqual(input.right)
-    expect(clip.left).toBeGreaterThanOrEqual(editor.getBoundingClientRect().right)
+    // The group's one composer in any chat: empty, the input, then microphone, expressions and the paperclip in the row under it.
+    expect(tools().map(button => button.hasAttribute('data-voice-microphone'))).toEqual([true, false, false])
+    expect(clip.right).toBeLessThanOrEqual(bar.getBoundingClientRect().right)
+    expect(clip.top).toBeGreaterThanOrEqual(harness.container.querySelector('[data-slot="composer-input"]')!.getBoundingClientRect().bottom)
     const engine = (editor as HTMLElement & { editor: { commands: { setContent: (html: string) => void } } }).editor
     engine.commands.setContent('<p>文字</p>')
-    await until('right slot turns into Send', () => !!bar.querySelector('[data-phone-send]'))
-    expect(bar.querySelector('[data-phone-attachment]')).toBeNull()
-    expect(bar.querySelector('[data-phone-send]')!.getBoundingClientRect().left).toBe(clip.left)
+    await until('Send joins the keys', () => !!bar.querySelector('[data-phone-send]'))
+    // With a draft the paperclip stays, and Send comes after it.
+    expect(tools().map(button => button.hasAttribute('data-voice-microphone'))).toEqual([true, false, false, false])
+    expect(bar.querySelector('[data-phone-send]')!.getBoundingClientRect().left).toBeGreaterThanOrEqual(
+      harness.container.querySelector('[data-testid="chat-composer-attach-menu"]')!.getBoundingClientRect().right)
     await page.screenshot({
       path: `${out}/${group ? 'phone-group-control' : 'phone-dm-control'}.png`
     })

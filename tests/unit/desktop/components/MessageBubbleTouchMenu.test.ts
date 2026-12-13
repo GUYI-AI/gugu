@@ -175,9 +175,12 @@ describe('MessageBubble touch menu', () => {
     await longPress(link)
     expect(window.getSelection()?.toString()).toBe('')
     expect(document.querySelector('[data-testid="message-action-menu"]')).not.toBeNull()
-    for (const action of ['reply', 'forward', 'delete', 'openLink', 'copyLink']) {
+    for (const action of ['reply', 'forward', 'openLink', 'copyLink', 'more']) {
       expect(document.querySelector(`[data-testid="message-action-${action}"]`), action).not.toBeNull()
     }
+    // The link's rows take cells, so the folded ones (delete) wait behind 更多.
+    await clickElement(document.querySelector('[data-testid="message-action-more"]')!)
+    expect(document.querySelector('[data-testid="message-action-delete"]')).not.toBeNull()
   })
   it('answers the system long-press on phone message text with the message menu, not the native one', async () => {
     await renderMessage()
