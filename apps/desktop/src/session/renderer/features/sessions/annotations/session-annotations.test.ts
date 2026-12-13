@@ -332,3 +332,14 @@ it('only truncates the visible source and keeps the full excerpt in the agent pr
   expect(row.source?.excerpt).toBe('界'.repeat(360) + '…');
   expect(row.promptText).toContain(text);
 });
+
+it('ends a card excerpt between graphemes: a joined emoji or a flag is whole or left out', () => {
+  const excerpt = (text: string) => {
+    const draft = new SessionAnnotations();
+    draft.add({ kind: 'file', file: { name: 'test.md', target: 'gugu-file://fixture' }, places: [], text, annotation: 'check the end' });
+    return annotatedSend('', draft.items).annotations![0]!.source?.excerpt;
+  };
+  expect(excerpt('a'.repeat(358) + '👩‍💻' + 'tail')).toBe('a'.repeat(358) + '…');
+  expect(excerpt('a'.repeat(359) + '🇨🇳' + 'tail')).toBe('a'.repeat(359) + '…');
+  expect(excerpt('a'.repeat(357) + '🇨🇳' + 'tail')).toBe('a'.repeat(357) + '🇨🇳' + 't…');
+});

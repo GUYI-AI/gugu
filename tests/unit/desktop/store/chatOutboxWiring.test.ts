@@ -24,6 +24,7 @@ import { setLocalePreference } from '../../../../apps/desktop/src/i18n'
 import { chat } from '../../../support/testHarness'
 import { freshLink } from '../../../support/freshLink'
 import { link } from '../../../../apps/desktop/src/lib/connection/link'
+import { followingMessageId } from '@gugu/core/shared/turnAnnotations'
 const logError = vi.hoisted(() => vi.fn())
 vi.mock('../../../../apps/desktop/src/lib/log', () => ({ rendererLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: logError }) }))
 vi.mock('../../../../apps/desktop/src/lib/loading/LoadingIndicator', () => ({ LoadingIndicator: () => null }))
@@ -638,28 +639,6 @@ it('text sent with a file is delivered after that file, never before it', async 
   expect(send.mock.calls[0][3]).toBe('caption-text')
   f.wiring.dispose()
 })
-it('what follows the words follows them to the file that carries them when the last file is refused', async () => {
-  const f = wiringHarness('file-1')
-  vi.spyOn(attachmentEndpoint, 'commitPreparedChatAttachment').mockResolvedValue({ ...persistedMessage('file-1'), content_type: 'attachment' })
-  vi.spyOn(attachmentEndpoint, 'attachmentsEndpoint').mockResolvedValue(endpoint)
-  const send = vi.spyOn(chatService, 'sendMessage').mockImplementation(async (_chat, _sender, _content, id) => persistedMessage(id!))
-  const [first, second] = ['file-1', 'file-2'].map(id => ({ ...optimisticMessage(id), content_type: 'attachment' as const }))
-  await f.wiring.stageAttachment(first!)
-  await f.wiring.stageAttachment(second!)
-  // The comments were queued behind the last file, which was to carry the words.
-  await f.wiring.enqueue({ ...enqueueInput('comments-2'), dependsOn: 'file-2' })
-  // The server refused the last file: the words go on the first, and so does what follows them.
-  await f.wiring.outbox.redirectDependents('file-2', 'file-1')
-  expect(outboxRows()).toContainEqual(expect.objectContaining({ clientMessageId: 'comments-2', dependsOn: 'file-1' }))
-  await f.wiring.failAttachmentUpload('file-2', new Error('too large'), 'refused', () => {})
-  await flushMicrotasks(30)
-  expect(send, 'the comments wait for the file that carries the words').not.toHaveBeenCalled()
-  await f.wiring.commitAttachment(first!, { local: new File(['bytes'], 'a.txt') }, nativeCommit('file-1', 'a.txt'))
-  await vi.waitFor(() => expect(send).toHaveBeenCalledOnce())
-  expect(send.mock.calls[0][3]).toBe('comments-2')
-  expect(outboxRows()).not.toContainEqual(expect.objectContaining({ clientMessageId: 'comments-2' }))
-  f.wiring.dispose()
-})
 it('a native publication that keeps failing is shown failed and resent from its row while this run holds the file', async () => {
   vi.useFakeTimers()
   const f = wiringHarness('native-refused')
@@ -806,4 +785,118 @@ it('renders the server-derived marker of a normal forward without sending a clai
   expect(forwarded.mock.calls[0]![2][0]).not.toHaveProperty('is_sticker')
   await vi.waitFor(() => expect(f.appendMessage).toHaveBeenCalledWith(expect.objectContaining({ file_item_id: 'forwarded-file', is_sticker: true })))
   f.wiring.dispose()
+})
+
+// gugu#5530 A review longer than one message holds is one send: the outbox delivers it as the message and, after it, the
+// rest of its comments in messages of their own whose ids come from the message's.
+describe('a send whose comments one message cannot hold', () => {
+  // About 40 KB each as stored: one comment per message.
+  const review = (count: number, size = 20_000) => Array.from({ length: count }, (_, i) => ({
+    number: i + 1, target: 'draft.html', comment: `${i + 1} ${'x'.repeat(size)}`, promptText: `## ${i + 1}\n${'x'.repeat(size)}` }))
+  /** The server: each id is one message, its first write wins; `drop(id, call)` loses the answer after the write. */
+  function server(drop: (id: string, call: number) => boolean = () => false) {
+    const stored: { id: string; comments: number[] }[] = []
+    const calls = new Map<string, number>()
+    const write = (id: string, comments: number[]) => {
+      const call = (calls.get(id) ?? 0) + 1
+      calls.set(id, call)
+      if (!stored.some(row => row.id === id)) stored.push({ id, comments })
+      if (drop(id, call)) throw new Error('Failed to fetch')
+      return { ...persistedMessage(id), seq: 42 + stored.findIndex(row => row.id === id) }
+    }
+    vi.spyOn(chatService, 'sendMessage').mockImplementation(async (_chat, _sender, _content, id, _type, options) =>
+      write(id!, (options?.annotations ?? []).map(row => row.number)))
+    return { stored, write }
+  }
+  const followers = (id: string, count: number) => Array.from({ length: count }, (_, i) => followingMessageId(id, i + 1))
+  const queued = () => box.items().filter(item => item.kind === 'chatMessage')
+  const realTimeout = globalThis.setTimeout
+  /** Fake time in small steps with real turns between them, so the store's own I/O keeps pace with the retry clock (a
+   * restored box loads its items in the first steps). */
+  async function drain() {
+    for (let step = 0; step < 240 && (step < 8 || queued().length); step++) {
+      await vi.advanceTimersByTimeAsync(250)
+      await new Promise(resolve => realTimeout(resolve, 2))
+    }
+  }
+
+  it('delivers the message with its first comments, then the rest in order under ids derived from it', async () => {
+    const { stored } = server()
+    const f = wiringHarness('review')
+    await f.wiring.enqueue({ ...enqueueInput('review'), annotations: review(3) })
+    await vi.waitFor(() => expect(queued()).toEqual([]))
+    const [second, third] = followers('review', 2)
+    expect(stored).toEqual([{ id: 'review', comments: [1] }, { id: second, comments: [2] }, { id: third, comments: [3] }])
+    f.wiring.dispose()
+  })
+
+  it('a replay after a lost answer writes no message twice and keeps the order', async () => {
+    vi.useFakeTimers()
+    const [second] = followers('review', 1)
+    // The server took the message and the second one, but their answers were lost once each.
+    const { stored } = server((id, call) => call === 1 && (id === 'review' || id === second))
+    const f = wiringHarness('review')
+    await f.wiring.enqueue({ ...enqueueInput('review'), annotations: review(4) })
+    await drain()
+    expect(queued()).toEqual([])
+    expect(stored.map(row => row.comments)).toEqual([[1], [2], [3], [4]])
+    expect(new Set(stored.map(row => row.id)).size).toBe(4)
+    f.wiring.dispose()
+  })
+
+  it('an app that quit halfway goes on after the restart: 1, 2, 3, 4, none twice', async () => {
+    vi.useFakeTimers()
+    const storage = memoryStorage()
+    box.dispose()
+    box = createOutbox({ storage, account: fakeAccount('owner-1') })
+    ;(globalThis as Record<string, unknown>).__GUGU_OUTBOX__ = box
+    const [, third] = followers('review', 2)
+    // The third went to the server, then the app quit before its answer came.
+    let quit = true
+    const { stored } = server(id => quit && id === third)
+    const first = wiringHarness('review')
+    await first.wiring.enqueue({ ...enqueueInput('review'), annotations: review(4) })
+    await vi.advanceTimersByTimeAsync(10)
+    expect(stored.map(row => row.comments)).toEqual([[1], [2], [3]])
+    first.wiring.dispose()
+    box.dispose()
+    quit = false
+    box = createOutbox({ storage, account: fakeAccount('owner-1') })
+    ;(globalThis as Record<string, unknown>).__GUGU_OUTBOX__ = box
+    const second = wiringHarness('review')
+    second.wiring.restoreAndWatch()
+    await drain()
+    expect(queued()).toEqual([])
+    expect(stored.map(row => row.comments)).toEqual([[1], [2], [3], [4]])
+    expect(new Set(stored.map(row => row.id)).size).toBe(4)
+    second.wiring.dispose()
+  })
+
+  it('a file carries its first comments; once committed it is read back, never committed again, and the rest follow it', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(attachmentEndpoint, 'attachmentsEndpoint').mockResolvedValue(endpoint)
+    const [second] = followers('file-1', 1)
+    const { stored, write } = server((id, call) => id === second && call === 1)
+    const committed = vi.spyOn(attachmentsApi, 'sendAttachments').mockImplementation(async (_endpoint, _route, files) =>
+      files.map(args => ({ ...write(args.message_id, ((args as { annotations?: { number: number }[] }).annotations ?? []).map(row => row.number)), content_type: 'attachment' })))
+    vi.spyOn(chatService, 'getMessageById').mockImplementation(async id => stored.some(row => row.id === id) ? { ...persistedMessage(id), content_type: 'attachment' } : null)
+    const f = wiringHarness('file-1')
+    const row = { ...optimisticMessage('file-1'), content_type: 'attachment' as const }
+    await f.wiring.stageAttachment(row)
+    await f.wiring.commitAttachment(row, { staging_key: 'staged-1', sha256: 'ab'.repeat(32), size_bytes: 5 }, nativeCommit('file-1', 'draft.html', { caption: 'review', annotations: review(3) }))
+    await drain()
+    expect(queued()).toEqual([])
+    expect(committed).toHaveBeenCalledOnce()
+    expect(stored.map(row => row.comments)).toEqual([[1], [2], [3]])
+    f.wiring.dispose()
+  })
+
+  it('a send whose comments fit one message (as every send queued by an older version does) goes as one message', async () => {
+    const { stored } = server()
+    const f = wiringHarness('short')
+    await f.wiring.enqueue({ ...enqueueInput('short'), annotations: review(20, 100) })
+    await vi.waitFor(() => expect(queued()).toEqual([]))
+    expect(stored).toEqual([{ id: 'short', comments: Array.from({ length: 20 }, (_, i) => i + 1) }])
+    f.wiring.dispose()
+  })
 })

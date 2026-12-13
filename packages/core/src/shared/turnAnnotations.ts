@@ -1,3 +1,4 @@
+import { sha256 } from '@noble/hashes/sha2.js';
 import { z } from 'zod';
 
 /** Visible source excerpts are plain text. Full source/UI metadata is not part of the visible record. */
@@ -90,4 +91,17 @@ export function messageAnnotationBatches(rows: readonly TurnAnnotation[]): TurnA
     }
   }
   return batches;
+}
+
+/**
+ * The id of the `index`th message (1-based) that goes on with a message's comments: derived from the message's own id,
+ * so a send replayed after a lost answer or a restart writes the same messages again, never new ones. SHA-256 of the
+ * pair, written as a UUID (version 8).
+ */
+export function followingMessageId(messageId: string, index: number): string {
+  const hex = [...sha256(new TextEncoder().encode(`${messageId}#comments-${index}`)).slice(0, 16)].map(byte => byte.toString(16).padStart(2, '0'))
+  hex[6] = `8${hex[6]![1]}`;
+  hex[8] = (0x80 | (parseInt(hex[8]!, 16) & 0x3f)).toString(16);
+  const id = hex.join('');
+  return `${id.slice(0, 8)}-${id.slice(8, 12)}-${id.slice(12, 16)}-${id.slice(16, 20)}-${id.slice(20, 32)}`;
 }

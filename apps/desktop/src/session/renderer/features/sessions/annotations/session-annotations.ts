@@ -162,7 +162,18 @@ function promptCopy(locale: SupportedLocale) {
  * heading, so the agent's texts joined by a blank line read as one sectioned list.
  */
 type AnnotationAudience = { chatId: string | null; senderUserId?: string | null; whisperId?: string };
-const excerptPrefix = new RegExp(`^.{1,${ANNOTATION_EXCERPT_CHARS}}`, 'su');
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+/** The first whole graphemes of `text` within the excerpt's budget of code points (an emoji sequence is never cut). */
+function excerptPrefix(text: string): string {
+  let prefix = '', points = 0;
+  for (const { segment } of graphemes.segment(text)) {
+    points += [...segment].length;
+    if (points > ANNOTATION_EXCERPT_CHARS) break;
+    prefix += segment;
+  }
+  return prefix;
+}
 
 function sourceHidden(item: SessionAnnotation, audience?: AnnotationAudience): boolean {
   if (item.kind !== 'message' || !item.audience?.is_whisper) return false;
@@ -172,7 +183,7 @@ function sourceHidden(item: SessionAnnotation, audience?: AnnotationAudience): b
 
 function visibleSource(item: SessionAnnotation, text: string | undefined): AnnotationSource | undefined {
   const normalized = text?.replace(/\r\n?/g, '\n');
-  const prefix = normalized?.match(excerptPrefix)?.[0];
+  const prefix = normalized ? excerptPrefix(normalized) || undefined : undefined;
   const excerpt = prefix && normalized !== prefix ? prefix + '…' : prefix;
   if (item.kind === 'message') return item.source && excerpt ? { ...item.source, excerpt } : undefined;
   return { kind: item.kind === 'browser' ? 'web' : item.kind, ...(excerpt ? { excerpt } : {}) };
@@ -215,10 +226,10 @@ function promptAnnotations(items: readonly SessionAnnotation[], locale: Supporte
 function withinMessage(row: (text: string | undefined) => TurnAnnotation, text: string | undefined): TurnAnnotation {
   const whole = row(text);
   if (!text || annotationFitsMessage(whole)) return whole;
-  const graphemes = Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text), part => part.segment);
-  const quoting = (count: number) => row(`${graphemes.slice(0, count).join('')}…`);
+  const parts = Array.from(graphemes.segment(text), part => part.segment);
+  const quoting = (count: number) => row(`${parts.slice(0, count).join('')}…`);
   // The longest quotation that fits: `low` always fits (or is 0), `high` never does.
-  let low = 0, high = graphemes.length;
+  let low = 0, high = parts.length;
   while (high - low > 1) {
     const mid = Math.floor((low + high) / 2);
     if (annotationFitsMessage(quoting(mid))) low = mid; else high = mid;

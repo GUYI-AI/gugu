@@ -87,8 +87,6 @@ export interface ChatOutbox {
   /** A failed upload whose bytes this run still holds goes back to uploading; false when it is no longer a failed upload. */
   resumeUpload(clientMessageId: string): Promise<boolean>
   discard(clientMessageId: string): Promise<void>
-  /** The rows that wait on `from` wait on `to` instead. */
-  redirectDependents(from: string, to: string): Promise<void>
   /** The account's chat writes once loaded; uploads interrupted by a restart now need their file again. */
   restore(): Promise<OutboxRecord[]>
   pendingFor(chatId: string, threadRootId: string | null): OutboxRecord[]
@@ -124,7 +122,6 @@ export function createChatOutbox(outbox: Outbox, deps: ChatOutboxDeps): ChatOutb
       finishChatSendTiming(id)
       if (chatItem(id)) await outbox.discard(id)
     },
-    redirectDependents: (from, to) => outbox.redirectDependents(from, to),
     restore: () => restoreChatOutbox(outbox, chatItem),
     pendingFor: (chatId, threadRootId) => (outbox.items() as OutboxItem<ChatSend>[])
       .filter((item) => item.kind === CHAT_MESSAGE && item.payload.chatId === chatId && (item.payload.payload.threadRootId ?? null) === threadRootId)

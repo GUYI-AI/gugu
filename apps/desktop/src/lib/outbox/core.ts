@@ -135,8 +135,6 @@ export interface Outbox {
   /** failed → queued with a fresh attempt budget. */
   retry(id: string): Promise<void>
   discard(id: string): Promise<void>
-  /** What waits on `from` waits on `to` instead (a send's words moved to another of its files). On disk first. */
-  redirectDependents(from: string, to: string): Promise<void>
   /** A kind fails one of its own writes (its bytes could not go up). */
   fail(id: string, failure: OutboxFailure): Promise<void>
   get<P = unknown>(id: string): OutboxItem<P> | undefined
@@ -544,15 +542,6 @@ export function createOutbox(deps: {
       settle(id, { ok: false, error: new Error('discarded') })
       for (const row of failed) { notify(row); settle(row.id, { ok: false, error: new Error(failure.message) }) }
       try { kindOf(item)?.onDiscard?.(item) } catch (error) { log.error({ error: String(error), kind: item.kind }, 'outbox onDiscard failed') }
-      pump()
-    },
-    async redirectDependents(from, to) {
-      const moved = [...items.values()].filter((row) => row.dependsOn.includes(from))
-        .map((row) => ({ ...row, dependsOn: row.dependsOn.map((id) => id === from ? to : id) }))
-      if (!moved.length) return
-      await persist(moved[0]!.accountId, moved)
-      for (const row of moved) items.set(row.id, row)
-      publish()
       pump()
     },
     async fail(id, failure) {
