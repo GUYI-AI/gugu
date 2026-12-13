@@ -51,6 +51,21 @@ function nextRunLabel(iso: string | null, enabled: boolean, t: TFunction<'agents
   return t('settings.tasks.daysLater', { count: Math.round(hr / 24) })
 }
 
+function AgentTasksHeader({ mobile, count, showForm, onToggle, t }: {
+  mobile: boolean; count: number | null; showForm: boolean; onToggle: () => void; t: TFunction<'agents'>
+}) {
+  return (
+    <div className={mobile ? "mb-3 flex" : asClass.tasksHead}>
+      {/* Not read yet: the count's place is a placeholder, ❌「（0）」. */}
+      {!mobile && <div className={asClass.tasksHeading}>{count !== null ? t('settings.tasks.title', { count }) : <>{t('settings.tasks.titleLabel')} <Unknown className="w-[2ch]" /></>}</div>}
+      <Button size="sm" variant={mobile ? "ghost" : "primary"} onClick={onToggle} data-testid="agent-task-add">
+        {!mobile && <SquarePlus size={13} />}
+        {showForm ? t('common.collapse') : t('common.add')}
+      </Button>
+    </div>
+  )
+}
+
 export function AgentTasksPane({ agent }: AgentSettingsPaneProps) {
   const mobile = useMobileShell()
   const { t } = useTranslation('agents')
@@ -113,14 +128,8 @@ export function AgentTasksPane({ agent }: AgentSettingsPaneProps) {
 
   return (
     <div className={agentSettingsPaneClass(true)} data-pane="tasks">
-      <div className={mobile ? "mb-3 flex" : asClass.tasksHead}>
-        {/* Not read yet: the count's place is a placeholder, ❌「（0）」. */}
-        {!mobile && <div className={asClass.tasksHeading}>{reading.state === 'value' ? t('settings.tasks.title', { count: reading.value.length }) : <>{t('settings.tasks.titleLabel')} <Unknown className="w-[2ch]" /></>}</div>}
-        <Button size="sm" variant={mobile ? "ghost" : "primary"} onClick={() => setShowForm((v) => !v)} data-testid="agent-task-add">
-          {!mobile && <SquarePlus size={13} />}
-          {showForm ? t('common.collapse') : t('common.add')}
-        </Button>
-      </div>
+      <AgentTasksHeader mobile={mobile} count={reading.state === 'value' ? reading.value.length : null}
+        showForm={showForm} onToggle={() => setShowForm(v => !v)} t={t} />
 
       {showForm && (
         <div

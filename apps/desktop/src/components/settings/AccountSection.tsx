@@ -42,6 +42,19 @@ interface AccountSectionProps {
 type AccountEdit = { nickname?: string; bio?: string; occupation?: { draft: Occupation | null } }
 const ACCOUNT_EDIT = { conversation: '', panel: 'settings/account', persist: false }
 
+function AccountBioField({ mobile, value, placeholder, onChange, onKeyDown }: {
+  mobile: boolean
+  value: string
+  placeholder: string
+  onChange: (value: string) => void
+  onKeyDown: React.KeyboardEventHandler<HTMLInputElement>
+}) {
+  const field = { id: 'settings-account-bio', className: 'gg-settings-input window-no-drag-region', value, placeholder }
+  return mobile
+    ? <textarea {...field} rows={2} onChange={event => onChange(event.target.value)} />
+    : <input {...field} data-field="wide" onKeyDown={onKeyDown} onChange={event => onChange(event.target.value)} />
+}
+
 export function AccountSection({ user, updateUser, logout, mobile = false }: AccountSectionProps) {
   const { t } = useTranslation('settings')
   const { t: tMain } = useTranslation('main')
@@ -252,26 +265,8 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
         layout="field"
         data-settings-span="full"
         title={<label htmlFor="settings-account-bio">{t('account.bio')}</label>}
-        control={mobile ? (
-          <textarea
-            id="settings-account-bio"
-            className="gg-settings-input window-no-drag-region"
-            value={bio}
-            onChange={e => updateDraft({ bio: e.target.value })}
-            placeholder={t('account.bioPlaceholder')}
-            rows={2}
-          />
-        ) : (
-          <input
-            id="settings-account-bio"
-            className="gg-settings-input window-no-drag-region"
-            data-field="wide"
-            value={bio}
-            onChange={e => updateDraft({ bio: e.target.value })}
-            onKeyDown={saveOnEnter}
-            placeholder={t('account.bioPlaceholder')}
-          />
-        )}
+        control={<AccountBioField mobile={mobile} value={bio} placeholder={t('account.bioPlaceholder')}
+          onChange={value => updateDraft({ bio: value })} onKeyDown={saveOnEnter} />}
       />
       {/* 保存:表单的最后一行,靠右;状态(失败 / 已保存)在按钮左边。 */}
       <div className="gg-settings-actions">
