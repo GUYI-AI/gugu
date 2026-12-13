@@ -373,6 +373,38 @@ it.each([
   } finally { style.setProperty('--text-scale', previous) }
 })
 
+it('keeps the remaining people inside the phone sky below the last member at 150%', async () => {
+  const height = 778, header = 64, people = 6
+  await page.viewport(320, height)
+  await i18n.changeLanguage('en')
+  const base = spied(), style = document.documentElement.style, previous = style.getPropertyValue('--text-scale')
+  const roster: TeamApi['roster'] = async input => {
+    const data = await base.roster(input), seat = data.rows[0]
+    if (input.filter.unit_ids?.[0] !== 'unit-mobile' || seat?.state !== 'active') return data
+    const rows = Array.from({ length: people }, (_, i) => ({
+      ...seat, id: seat.id + i, identity_id: seat.identity_id + i, name: 'Member ' + i, agents: 'thousands' as const,
+    }))
+    return { ...data, rows, total_count: rows.length }
+  }
+  style.setProperty('--text-scale', '1.5')
+  try {
+    await mount({ ...base, roster }, <div style={{ display: 'flex', height: height - header }}><TeamMobilePage /></div>)
+    await userEvent.click(word('研发部'))
+    await until('the preview settles', () => !!sky().querySelector('[data-rest]') && !sky().querySelector('[data-flying]'))
+    const members = sky().querySelectorAll('[data-member]')
+    const rest = sky().querySelector<HTMLElement>('[data-rest]')!
+    expect(members.length).toBeGreaterThan(0)
+    expect(rest.textContent).toBe(`${people - members.length} more people`)
+    expect(rest.scrollWidth).toBeLessThanOrEqual(rest.clientWidth)
+    const text = document.createRange()
+    text.selectNodeContents(rest)
+    const box = text.getBoundingClientRect()
+    expect(box.right).toBeLessThanOrEqual(sky().getBoundingClientRect().right)
+    expect(box.top).toBeGreaterThan(members[members.length - 1].getBoundingClientRect().bottom)
+    expect(box.bottom).toBeLessThan(sky().querySelector('.gg-team-canvas-legend')!.getBoundingClientRect().top)
+  } finally { style.setProperty('--text-scale', previous) }
+})
+
 it('draws the same sky on the phone under its own switch, without the path', async () => {
   await page.viewport(390, 844)
   await mount(spied(), <div className="gg-settings-body" data-team-settings style={{ display: 'flex', height: 844 }}><TeamMobilePage /></div>)
