@@ -1,0 +1,492 @@
+{
+  "pr": 5519,
+  "zone": [
+    "packages/session-core/src/session-record/timeline.ts",
+    "packages/session-core/src/session-record/journal-turns.ts",
+    "packages/session-core/src/session-record/runtime-turn.ts",
+    "packages/session-core/src/session-record/inserts.ts",
+    "packages/session-core/src/session-record/insert-echoes.ts",
+    "packages/session-core/src/session-record/held-turn.ts",
+    "packages/session-core/src/session-record/host-prompts.ts",
+    "packages/session-core/src/session-record/host-turn-end.ts",
+    "packages/session-core/src/session-record/contract.ts#SessionRecordLocator",
+    "packages/session-core/src/session-record/contract.ts#RecordCursor",
+    "packages/session-core/src/session-record/contract.ts#RecordEntry",
+    "packages/session-core/src/session-record/contract.ts#TimelineTurnStore",
+    "packages/session-core/src/session-record/contract.ts#TimelineSegment",
+    "packages/session-core/src/session-record/contract.ts#TIMELINE_SEGMENT_TURNS",
+    "packages/session-core/src/session-record/contract.ts#SessionRecordSourceEvents",
+    "packages/session-core/src/session-record/contract.ts#SessionRecordResume",
+    "packages/session-core/src/session-record/contract.ts#RecordArchiveBudget",
+    "packages/session-core/src/session-record/contract.ts#SessionRecordSource",
+    "packages/session-core/src/session-record/contract.ts#TimelineSnapshot",
+    "packages/session-core/src/session-record/contract.ts#TimelineBatch",
+    "packages/session-core/src/session-record/contract.ts#TimelineAfterResult",
+    "packages/session-core/src/session-record/contract.ts#TimelineOlderResult",
+    "packages/session-core/src/session-record/contract.ts#SessionTimeline",
+    "packages/session-core/src/session-record/contract.ts#SessionpageSessionSnapshotRequest",
+    "packages/session-core/src/session-record/contract.ts#SessionpageSessionAfterRequest",
+    "packages/session-core/src/session-record/contract.ts#SessionpageSessionOlderRequest",
+    "packages/session-core/src/session-record/contract.ts#SessionpageSessionSubscribeRequest",
+    "packages/session-core/src/session-record/contract.ts#SessionpageSessionUnsubscribeRequest",
+    "packages/session-core/src/session-record/index.ts",
+    "packages/session-core/src/session-record/sources/jsonl-tail-source.ts",
+    "packages/session-core/src/session-record/sources/gugu-journal.ts",
+    "apps/desktop/electron/session/main/core/session-timeline/service.ts#snapshot",
+    "apps/desktop/electron/session/main/core/session-timeline/service.ts#after",
+    "apps/desktop/electron/session/main/core/session-timeline/service.ts#older",
+    "apps/desktop/electron/session/main/core/session-timeline/service.ts#RecordHistoryPage",
+    "apps/desktop/electron/session/main/core/session-timeline/service.ts#recordHistoryPage",
+    "apps/desktop/electron/session/main/core/session-timeline/service.ts#revertPointStartedAt",
+    "apps/desktop/electron/session/main/core/session-timeline/service.ts#readTurnPages",
+    "apps/desktop/electron/session/main/core/session-timeline/service.ts#findTurn",
+    "apps/desktop/electron/session/main/core/session-timeline/service.ts#backfillSessionIndex",
+    "apps/desktop/electron/session/main/core/session-timeline/service.ts#openIngestionRecord",
+    "apps/desktop/electron/session/main/core/session-timeline/service.ts#watchRecordSettled",
+    "apps/desktop/electron/session/main/core/session-timeline/service.ts#readToolImage",
+    "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts",
+    "apps/desktop/electron/session/main/core/session-timeline/record-timeline.ts",
+    "apps/desktop/electron/session/main/core/session-timeline/fold.ts",
+    "apps/desktop/electron/session/main/core/session-timeline/fold-client.ts",
+    "apps/desktop/electron/session/main/core/session-timeline/fold-worker.ts",
+    "apps/desktop/electron/session/main/core/session-timeline/subscriptions.ts",
+    "apps/desktop/electron/session/main/core/session-timeline/record-arrival.ts",
+    "apps/desktop/electron/session/main/core/session-timeline/stand-in-timeline.ts",
+    "apps/desktop/electron/session/main/core/session-timeline/timeline-entry-cache.ts",
+    "apps/desktop/electron/session/main/core/session-timeline/turn-store.ts",
+    "apps/desktop/electron/session/main/core/session-timeline/recorded-turn.ts",
+    "apps/desktop/electron/session/main/core/session-timeline/controller.ts#sessionTimelineController",
+    "apps/desktop/electron/session/main/core/session-timeline/session-rows.ts#locateRow",
+    "apps/desktop/electron/session/main/core/session-timeline/session-rows.ts#sessionRecordFile",
+    "apps/desktop/electron/session/main/core/session-timeline/session-rows.ts#journalOnly",
+    "apps/desktop/electron/session/main/core/session-timeline/session-rows.ts#recordReadable",
+    "apps/desktop/electron/session/main/core/session-timeline/session-rows.ts#indexSource",
+    "apps/desktop/electron/session/main/core/session-timeline/locate.ts#locateSessionRecord",
+    "apps/desktop/electron/session/main/core/session-timeline/locate.ts#sessionRecordHarnessForProvider",
+    "apps/desktop/electron/session/main/core/session-index/session-index.ts",
+    "apps/desktop/electron/session/main/core/session-index/worker.ts",
+    "apps/desktop/electron/session/main/core/session-index/background.ts",
+    "apps/desktop/electron/session/main/core/sessions/session-journal.ts#journalLocator",
+    "apps/desktop/electron/session/main/core/sessions/session-journal.ts#journalCommittedTurn",
+    "apps/desktop/electron/session/main/core/sessions/session-journal.ts#committedLine",
+    "apps/desktop/electron/session/main/core/sessions/session-journal.ts#recoverRunningTurn",
+    "apps/desktop/electron/session/main/core/acp/running-turns.ts#watchRunningTurns",
+    "apps/desktop/src/mobile/local-agent/phoneTimelineClient.ts",
+    "apps/desktop/src/mobile/local-agent/phoneHostRpc.ts",
+    "apps/desktop/src/mobile/local-agent/nativeAgent.ts#nativeAgent",
+    "apps/desktop/src/mobile/local-agent/nativeAgent.ts#PhoneAgentHostCall",
+    "apps/desktop/src/components/session-watch/useAgentWatchSession.ts",
+    "apps/desktop/src/lib/sessionpageRpc.ts#host",
+    "apps/desktop/src/lib/sessionpageRpc.ts#subscribeSession",
+    "apps/mobile/runtime/phone-agent-timeline.mjs",
+    "apps/mobile/runtime/phone-agent-rpc.mjs",
+    "apps/mobile/runtime/phone-agent-task-api.mjs#createPhoneTaskApi",
+    "apps/mobile/runtime/phone-agent-task-api.mjs#timelineReads",
+    "apps/mobile/runtime/phone-agent-task-api.mjs#methods"
+  ],
+  "keep": [
+    {
+      "blocks": [
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.settle",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.syncPendingRequests",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.questionOpen",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.cancelSettlement",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.releaseSettlement",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.trackSettlement",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.openQuestionSettlement",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.fillLateQuestion",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.closeQuestionSettlement",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.putSettlement",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.questionToolName",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.cancelRequestsFromEndedTurns",
+        "packages/session-core/src/session-record/timeline.ts#PENDING_RESOLUTION",
+        "packages/session-core/src/session-record/timeline.ts#pendingRequestSettlement",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.settlements",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.questionsAwaitingInput",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.settlementSeq",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.dirtySettlements"
+      ],
+      "why": "Questions and permission requests are settled against the running turn and the tool calls the timeline sees; where settled turns are read from does not change them."
+    },
+    {
+      "blocks": [
+        "packages/session-core/src/session-record/timeline.ts#PublishedSubagent",
+        "packages/session-core/src/session-record/timeline.ts#NO_STEPS",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.publishedSteps",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.subagentSteps",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.stagePublishedSubagents",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.stageSubagentSteps"
+      ],
+      "why": "Subagent steps are published from the running turn; the store holds settled turns only."
+    },
+    {
+      "blocks": [
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.terminals",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.terminalsDirty",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.publishedTerminals",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.terminalOrder",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.terminalOrderSeq",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.syncTerminals",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.stampTerminals",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.terminalsAfter"
+      ],
+      "why": "Live terminals are runtime state pushed beside the turns; a settled turn carries its own terminals in the store."
+    },
+    {
+      "blocks": [
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.liveReply",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.liveReplyDirty",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.liveReplyTimer",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.syncLiveReply",
+        "packages/session-core/src/session-record/timeline.ts#compareLiveReply"
+      ],
+      "why": "The live reply is the running turn's text in flight; nothing about it is read from a record."
+    },
+    {
+      "blocks": [
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.recentActionEntries",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.recentActionSeen",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.recordRecentActions",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.recentActionsSnapshot",
+        "packages/session-core/src/session-record/timeline.ts#forEachAction",
+        "packages/session-core/src/session-record/timeline.ts#RecentActionEntry"
+      ],
+      "why": "Recent actions are collected from turns as they settle, whoever folds them."
+    },
+    {
+      "blocks": [
+        "packages/session-core/src/session-record/timeline.ts#QueuedPromptText",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.queued",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.queuedDirty",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.syncQueuedPrompts"
+      ],
+      "why": "Queued prompts come from the runtime, not from either source file."
+    },
+    {
+      "blocks": [
+        "packages/session-core/src/session-record/timeline.ts#EPOCH_RUN_ID",
+        "packages/session-core/src/session-record/timeline.ts#epochCounter",
+        "packages/session-core/src/session-record/timeline.ts#epochRandomSuffix",
+        "packages/session-core/src/session-record/timeline.ts#defaultNewEpoch",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.epoch",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.newEpoch",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.now",
+        "packages/session-core/src/session-record/timeline.ts#DEFAULT_LIMIT",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.defaultLimit"
+      ],
+      "why": "The cursor stays {epoch, seq} and a first page stays 20 turns: the reader contract does not change."
+    },
+    {
+      "blocks": [
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.readToolImage",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.pictureOf",
+        "packages/session-core/src/session-record/timeline.ts#sameImage",
+        "packages/session-core/src/session-record/timeline.ts#forEachImage",
+        "packages/session-core/src/session-record/timeline.ts#findItem",
+        "packages/session-core/src/session-record/timeline.ts#recordedCopy",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.recordedPicture"
+      ],
+      "why": "A picture is read from its item or its stored place; with the record as the secondary source (pty, crash-recovered turns) the record still holds pictures the running copy names by ref."
+    },
+    {
+      "blocks": [
+        "packages/session-core/src/session-record/timeline.ts#turnMeta",
+        "packages/session-core/src/session-record/timeline.ts#sameOrder",
+        "packages/session-core/src/session-record/timeline.ts#toolNameIn",
+        "packages/session-core/src/session-record/timeline.ts#outcomeOf",
+        "packages/session-core/src/session-record/timeline.ts#hasRunningItem",
+        "packages/session-core/src/session-record/timeline.ts#timelineFailure",
+        "packages/session-core/src/session-record/timeline.ts#countBelow",
+        "packages/session-core/src/session-record/timeline.ts#stagePublishedItems",
+        "packages/session-core/src/session-record/timeline.ts#PublishedItem",
+        "packages/session-core/src/session-record/timeline.ts#PublishedTurn",
+        "packages/session-core/src/session-record/timeline.ts#Subscriber",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.subscribe",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.deliver",
+        "packages/session-core/src/session-record/timeline.ts#RecordTimeline.subscribers"
+      ],
+      "why": "Diffing turns into batches and delivering them to subscribers is the push the readers already get; it stays as the one push path."
+    },
+    {
+      "blocks": [
+        "packages/session-core/src/session-record/runtime-turn.ts#coveredBy",
+        "packages/session-core/src/session-record/runtime-turn.ts#ranFrom",
+        "packages/session-core/src/session-record/runtime-turn.ts#withoutCopiesOf",
+        "packages/session-core/src/session-record/runtime-turn.ts#DrawnTurn",
+        "packages/session-core/src/session-record/runtime-turn.ts#withDrawnTurns",
+        "packages/session-core/src/session-record/runtime-turn.ts#tookOver",
+        "packages/session-core/src/session-record/runtime-turn.ts#endedTurnIds",
+        "packages/session-core/src/session-record/runtime-turn.ts#turnAnchor",
+        "packages/session-core/src/session-record/runtime-turn.ts#ownIdsOf",
+        "packages/session-core/src/session-record/runtime-turn.ts#ownIds",
+        "packages/session-core/src/session-record/runtime-turn.ts#identityKeys",
+        "packages/session-core/src/session-record/runtime-turn.ts#splitActiveTurn"
+      ],
+      "why": "Pure rules of turn identity (which turn covers which, when one ran): the folder applies them once when it folds instead of on every read."
+    },
+    {
+      "blocks": [
+        "packages/session-core/src/session-record/inserts.ts#PlacedInsert",
+        "packages/session-core/src/session-record/inserts.ts#Message",
+        "packages/session-core/src/session-record/inserts.ts#leaves",
+        "packages/session-core/src/session-record/inserts.ts#placeInsert",
+        "packages/session-core/src/session-record/inserts.ts#echoOf",
+        "packages/session-core/src/session-record/inserts.ts#echoIndexes",
+        "packages/session-core/src/session-record/inserts.ts#isEcho",
+        "packages/session-core/src/session-record/inserts.ts#clientMessageIdOf",
+        "packages/session-core/src/session-record/inserts.ts#insertItem",
+        "packages/session-core/src/session-record/inserts.ts#cutAt",
+        "packages/session-core/src/session-record/inserts.ts#after",
+        "packages/session-core/src/session-record/inserts.ts#withInserts",
+        "packages/session-core/src/session-record/inserts.ts#echoesIn",
+        "packages/session-core/src/session-record/inserts.ts#inputIndexes",
+        "packages/session-core/src/session-record/inserts.ts#insertTurnId",
+        "packages/session-core/src/session-record/inserts.ts#saidIn",
+        "packages/session-core/src/session-record/inserts.ts#insertTurn",
+        "packages/session-core/src/session-record/inserts.ts#HeldInsert",
+        "packages/session-core/src/session-record/inserts.ts#InsertPlaces",
+        "packages/session-core/src/session-record/inserts.ts#drawnWith",
+        "packages/session-core/src/session-record/inserts.ts#splits"
+      ],
+      "why": "Where a message sent mid-turn is drawn and which item echoes it are rules on a turn, the same in a running turn and in a folded one."
+    },
+    {
+      "blocks": [
+        "packages/session-core/src/session-record/held-turn.ts#Held",
+        "packages/session-core/src/session-record/held-turn.ts#turnHeld",
+        "packages/session-core/src/session-record/host-turn-end.ts#HostTurnEnd",
+        "packages/session-core/src/session-record/host-turn-end.ts#HostTurnEnds",
+        "packages/session-core/src/session-record/host-turn-end.ts#applyHostTurnEnd",
+        "packages/session-core/src/session-record/host-prompts.ts#HostPromptReceipts",
+        "packages/session-core/src/session-record/host-prompts.ts#PromptTurnReceipts",
+        "packages/session-core/src/session-record/host-prompts.ts#TurnNameMiss",
+        "packages/session-core/src/session-record/host-prompts.ts#HostPrompts",
+        "packages/session-core/src/session-record/host-prompts.ts#renamed",
+        "packages/session-core/src/session-record/host-prompts.ts#joinedTurn"
+      ],
+      "why": "Rules applied to a record turn as it is folded (held prompts, host turn ends, names from prompt receipts); they move with the fold, unchanged."
+    },
+    {
+      "blocks": [
+        "packages/session-core/src/session-record/contract.ts#SessionRecordLocator",
+        "packages/session-core/src/session-record/contract.ts#RecordCursor",
+        "packages/session-core/src/session-record/contract.ts#TimelineTurnStore",
+        "packages/session-core/src/session-record/contract.ts#TimelineSegment",
+        "packages/session-core/src/session-record/contract.ts#TIMELINE_SEGMENT_TURNS",
+        "packages/session-core/src/session-record/contract.ts#TimelineSnapshot",
+        "packages/session-core/src/session-record/contract.ts#TimelineBatch",
+        "packages/session-core/src/session-record/contract.ts#TimelineAfterResult",
+        "packages/session-core/src/session-record/contract.ts#TimelineOlderResult",
+        "packages/session-core/src/session-record/contract.ts#SessionpageSessionSnapshotRequest",
+        "packages/session-core/src/session-record/contract.ts#SessionpageSessionAfterRequest",
+        "packages/session-core/src/session-record/contract.ts#SessionpageSessionOlderRequest",
+        "packages/session-core/src/session-record/contract.ts#SessionpageSessionSubscribeRequest",
+        "packages/session-core/src/session-record/contract.ts#SessionpageSessionUnsubscribeRequest"
+      ],
+      "why": "The one reader contract (snapshot, older, after with a cursor, subscribe) and the segment store keep their shapes; what changes is who fills them."
+    },
+    {
+      "blocks": [
+        "apps/desktop/electron/session/main/core/session-timeline/service.ts#snapshot",
+        "apps/desktop/electron/session/main/core/session-timeline/service.ts#after",
+        "apps/desktop/electron/session/main/core/session-timeline/service.ts#older",
+        "apps/desktop/electron/session/main/core/session-timeline/service.ts#readToolImage"
+      ],
+      "why": "Each answers one reader call through the timeline contract, which keeps its shape."
+    },
+    {
+      "blocks": [
+        "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#IDLE_DISPOSE_MS",
+        "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#SessionTimelineFailure",
+        "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#SessionTimelineResult",
+        "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#fail",
+        "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#resetGeneration",
+        "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#disposeEntry",
+        "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#scheduleIdleDispose",
+        "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#retainCachedEntry",
+        "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#rowCreatedAt",
+        "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#firstMessageOf",
+        "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#beginEntriesReset",
+        "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#disposeAllEntries",
+        "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#evict",
+        "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#release",
+        "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#withTimeline",
+        "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#acquireForReader"
+      ],
+      "why": "The lifetime of an open entry (reference counts, idle disposal, resets) does not depend on how its turns are read."
+    },
+    {
+      "blocks": [
+        "apps/desktop/electron/session/main/core/session-timeline/record-timeline.ts#timelineFactory",
+        "apps/desktop/electron/session/main/core/session-timeline/record-timeline.ts#setSessionTimelineFactory"
+      ],
+      "why": "The seam tests use to give a timeline; it stays."
+    },
+    {
+      "blocks": [
+        "apps/desktop/electron/session/main/core/session-timeline/fold.ts#FoldReply",
+        "apps/desktop/electron/session/main/core/session-timeline/fold-client.ts#Pending",
+        "apps/desktop/electron/session/main/core/session-timeline/fold-client.ts#FoldThreadError",
+        "apps/desktop/electron/session/main/core/session-timeline/fold-worker.ts#port",
+        "apps/desktop/electron/session/main/core/session-timeline/fold-worker.ts#queued",
+        "apps/desktop/electron/session/main/core/session-timeline/fold-worker.ts#running",
+        "apps/desktop/electron/session/main/core/session-timeline/fold-worker.ts#startReady"
+      ],
+      "why": "The fold thread's messaging and lanes stay; what a fold reads and writes changes."
+    },
+    {
+      "blocks": [
+        "apps/desktop/electron/session/main/core/session-timeline/subscriptions.ts#ActiveSubscription",
+        "apps/desktop/electron/session/main/core/session-timeline/subscriptions.ts#subscriptions",
+        "apps/desktop/electron/session/main/core/session-timeline/subscriptions.ts#SESSION_STOPPED",
+        "apps/desktop/electron/session/main/core/session-timeline/subscriptions.ts#subscribePreview",
+        "apps/desktop/electron/session/main/core/session-timeline/subscriptions.ts#unsubscribe",
+        "apps/desktop/electron/session/main/core/session-timeline/subscriptions.ts#unsubscribeAll"
+      ],
+      "why": "Subscription bookkeeping per connection; only how a subscription is filled changes."
+    },
+    {
+      "blocks": [
+        "apps/desktop/electron/session/main/core/session-timeline/record-arrival.ts#RECORD_WAIT_WINDOW_MS",
+        "apps/desktop/electron/session/main/core/session-timeline/record-arrival.ts#MAX_WATCHES",
+        "apps/desktop/electron/session/main/core/session-timeline/record-arrival.ts#WATCH_TAKES_HOLD_MS",
+        "apps/desktop/electron/session/main/core/session-timeline/record-arrival.ts#Waiter",
+        "apps/desktop/electron/session/main/core/session-timeline/record-arrival.ts#Wait",
+        "apps/desktop/electron/session/main/core/session-timeline/record-arrival.ts#waits",
+        "apps/desktop/electron/session/main/core/session-timeline/record-arrival.ts#openWatches",
+        "apps/desktop/electron/session/main/core/session-timeline/record-arrival.ts#nearestExisting"
+      ],
+      "why": "Waiting for a pty session's native record to appear stays; ACP no longer waits for it."
+    },
+    {
+      "blocks": [
+        "apps/desktop/electron/session/main/core/session-timeline/stand-in-timeline.ts#STAND_IN_EPOCH_PREFIX",
+        "apps/desktop/electron/session/main/core/session-timeline/stand-in-timeline.ts#StandInTimelineInput",
+        "apps/desktop/electron/session/main/core/session-timeline/stand-in-timeline.ts#standInTurns"
+      ],
+      "why": "What a session shows before anything is folded is unchanged."
+    },
+    {
+      "blocks": [
+        "apps/desktop/electron/session/main/core/session-timeline/timeline-entry-cache.ts#entries",
+        "apps/desktop/electron/session/main/core/session-timeline/turn-store.ts#createTurnStore",
+        "apps/desktop/electron/session/main/core/session-timeline/turn-store.ts#keepTurnGeneration"
+      ],
+      "why": "The segment files on disk are the timeline now: their format and generations stay, and more is written to them."
+    },
+    {
+      "blocks": [
+        "apps/desktop/electron/session/main/core/session-timeline/locate.ts#locateSessionRecord",
+        "apps/desktop/electron/session/main/core/session-timeline/locate.ts#sessionRecordHarnessForProvider"
+      ],
+      "why": "Finding an agent's native record stays; whether it is the primary source is decided by the run mode elsewhere."
+    },
+    {
+      "blocks": [
+        "apps/desktop/electron/session/main/core/session-index/session-index.ts#IndexResult",
+        "apps/desktop/electron/session/main/core/session-index/session-index.ts#worker",
+        "apps/desktop/electron/session/main/core/session-index/session-index.ts#reader",
+        "apps/desktop/electron/session/main/core/session-index/session-index.ts#indexReady",
+        "apps/desktop/electron/session/main/core/session-index/session-index.ts#nextId",
+        "apps/desktop/electron/session/main/core/session-index/session-index.ts#waiters",
+        "apps/desktop/electron/session/main/core/session-index/session-index.ts#followers",
+        "apps/desktop/electron/session/main/core/session-index/session-index.ts#readIndex",
+        "apps/desktop/electron/session/main/core/session-index/session-index.ts#removeSessionFromIndex",
+        "apps/desktop/electron/session/main/core/session-index/session-index.ts#prepareSessionIndex",
+        "apps/desktop/electron/session/main/core/session-index/session-index.ts#sessionIndexed",
+        "apps/desktop/electron/session/main/core/session-index/session-index.ts#sessionIndexDue",
+        "apps/desktop/electron/session/main/core/session-index/session-index.ts#indexedTurnCount",
+        "apps/desktop/electron/session/main/core/session-index/session-index.ts#lastIndexedTurn",
+        "apps/desktop/electron/session/main/core/session-index/session-index.ts#FLUSH_MS"
+      ],
+      "why": "The index thread's lifecycle and its queries stay; only what it reads turns from changes."
+    },
+    {
+      "blocks": [
+        "apps/desktop/electron/session/main/core/session-index/worker.ts#port",
+        "apps/desktop/electron/session/main/core/session-index/worker.ts#database",
+        "apps/desktop/electron/session/main/core/session-index/worker.ts#index",
+        "apps/desktop/electron/session/main/core/session-index/worker.ts#sessions",
+        "apps/desktop/electron/session/main/core/session-index/worker.ts#active",
+        "apps/desktop/electron/session/main/core/session-index/worker.ts#store",
+        "apps/desktop/electron/session/main/core/session-index/worker.ts#retryDelay",
+        "apps/desktop/electron/session/main/core/session-index/worker.ts#pending",
+        "apps/desktop/electron/session/main/core/session-index/worker.ts#<if (!parentPort) throw new Error('Sessio>"
+      ],
+      "why": "The index database and its store are unchanged."
+    },
+    {
+      "blocks": [
+        "apps/desktop/electron/session/main/core/session-index/background.ts#SessionIndexLogger",
+        "apps/desktop/electron/session/main/core/session-index/background.ts#controller",
+        "apps/desktop/electron/session/main/core/session-index/background.ts#unsubscribe",
+        "apps/desktop/electron/session/main/core/session-index/background.ts#stopSessionIndexBackfill"
+      ],
+      "why": "Background pass control stays; the pass reads the store."
+    },
+    {
+      "blocks": [
+        "apps/desktop/electron/session/main/core/sessions/session-journal.ts#journalLocator",
+        "apps/desktop/electron/session/main/core/sessions/session-journal.ts#recoverRunningTurn"
+      ],
+      "why": "Decided: a crash-recovered turn keeps being written from its running copy, and the native record fills what that copy lacks."
+    },
+    {
+      "blocks": [
+        "apps/desktop/src/mobile/local-agent/phoneHostRpc.ts#STARTUP_READS",
+        "apps/desktop/src/mobile/local-agent/nativeAgent.ts#PhoneAgentHostCall"
+      ],
+      "why": "Request and reply calls to the phone host stay; push is added beside them."
+    },
+    {
+      "blocks": [
+        "apps/mobile/runtime/phone-agent-timeline.mjs#failure",
+        "apps/mobile/runtime/phone-agent-timeline.mjs#terminal",
+        "apps/mobile/runtime/phone-agent-timeline.mjs#permissionCodes",
+        "apps/mobile/runtime/phone-agent-timeline.mjs#piRecordId",
+        "apps/mobile/runtime/phone-agent-timeline.mjs#hiddenNotice",
+        "apps/mobile/runtime/phone-agent-timeline.mjs#timestamp",
+        "apps/mobile/runtime/phone-agent-timeline.mjs#message"
+      ],
+      "why": "Shaping the phone's own turns stays; how they reach a reader changes."
+    }
+  ],
+  "out": [
+    {
+      "file": "packages/session-core/src/session-record/sources/*-jsonl.ts, *-sqlite.ts, *-events.ts, shared.ts, record-tree.ts, record-images.ts and the other format readers",
+      "why": "Each decodes one agent's record format; the folder reads through them unchanged."
+    },
+    {
+      "file": "packages/session-core/src/session-record/sources/tail-reader.ts, jsonl-lines.ts",
+      "why": "Reading a file from a byte cursor and splitting lines: the folder's two cursors are these offsets."
+    },
+    {
+      "file": "packages/session-core/src/session-record/transport-trim.ts",
+      "why": "Shapes turns for transport; the reader contract it serves keeps its shape."
+    },
+    {
+      "file": "packages/session-core/src/session-record/live-reply.ts, live-requests.ts",
+      "why": "Running-turn state only."
+    },
+    {
+      "file": "apps/desktop/electron/session/main/core/session-timeline/fold-schedule.ts, archive-store.ts, live-feed.ts",
+      "why": "Fold lanes, archive paths and pending asks: unaffected by where turns are read."
+    },
+    {
+      "file": "apps/desktop/electron/session/main/core/session-index/store.ts",
+      "why": "Writes index rows from turns, whichever reader hands them over."
+    },
+    {
+      "file": "apps/desktop/electron/session/main/host-ws/device-session-host.ts, apps/desktop/src/session/shared/lib/ipc/session-host-device-frames.ts, apps/desktop/src/components/session-watch/host-timeline.ts",
+      "why": "The desktop host's window and frame push is the protocol the phone host adopts; reused as it is."
+    },
+    {
+      "file": "apps/mobile/runtime/ios/timeline.mjs",
+      "why": "A phone-hosted session's own folder on the phone."
+    },
+    {
+      "file": "usage-token-scan, local-session-preview",
+      "why": "Decided: they read native files but build no timeline."
+    }
+  ]
+}
