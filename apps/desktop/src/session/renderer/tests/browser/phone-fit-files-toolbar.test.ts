@@ -20,14 +20,14 @@ const LABELS = {
   zh: { chat: ['聊天文件', '聊天'], computer: ['电脑文件', '电脑'], sort: '最近', filtered: '最近 · 已筛选', pick: '选择' },
 };
 
-async function bar(width: number, locale: keyof typeof LABELS, filtered: boolean) {
+async function bar(width: number, locale: keyof typeof LABELS, filtered: boolean, scale = 1) {
   frame = document.createElement('iframe');
   frame.style.cssText = `width:${width}px;height:400px;border:0`;
   document.body.append(frame);
   const doc = frame.contentDocument!;
   doc.open(); doc.write(html.replace(/<link[^>]*>|<script[^>]*>[\s\S]*?<\/script>/g, '')); doc.close();
   const style = doc.createElement('style');
-  style.textContent = `:root { --em-font-body:14px; --em-lh-body:20px; --em-font-caption:12px; --em-lh-caption:18px; --em-spacing-xs:4px; --em-spacing-sm:8px; --em-spacing-md:12px; --em-spacing-lg:16px; --em-control-h-md:44px; --em-radius-control:8px; }\n${ui}\n${css.replaceAll('@media (hover: none) and (pointer: coarse)', '@media all')}`;
+  style.textContent = `:root { --em-font-body:${14 * scale}px; --em-lh-body:${20 * scale}px; --em-font-caption:${12 * scale}px; --em-lh-caption:${18 * scale}px; --em-spacing-xs:4px; --em-spacing-sm:8px; --em-spacing-md:12px; --em-spacing-lg:16px; --em-control-h-touch:44px; --em-icon-lg:20px; --em-control-h-md:44px; --em-radius-control:8px; }\n${ui}\n${css.replaceAll('@media (hover: none) and (pointer: coarse)', '@media all')}`;
   doc.head.append(style);
   const get = (id: string) => doc.getElementById(id)!;
   const t = LABELS[locale];
@@ -79,5 +79,36 @@ it('gives the phone toolbar real 44px targets and body text', async () => {
   for (const button of controls) {
     expect(button.getBoundingClientRect().height, button.id || button.textContent).toBeGreaterThanOrEqual(44);
     expect(getComputedStyle(button).fontSize).toBe('14px');
+  }
+});
+
+it.each([[375, 1], [375, 1.3], [390, 1], [390, 1.3]])('lines up all five phone Files controls at %spx and %sx text', async (width, scale) => {
+  await page.viewport(1100, 800);
+  const { get, toolbar } = await bar(width, 'en', false, scale);
+  const controls = ['place-switch', 'search-toggle', 'sort', 'select-files', 'new-doc'].map(get);
+  const boxes = controls.map((control) => control.getBoundingClientRect());
+  const add = boxes[4];
+  for (const [index, box] of boxes.entries()) {
+    expect(box.width, controls[index].id).toBeGreaterThan(0);
+    expect(box.height, controls[index].id).toBe(44);
+    expect(Math.abs(box.top + box.height / 2 - (add.top + add.height / 2)), controls[index].id).toBeLessThanOrEqual(0.5);
+  }
+  expect(add.width).toBe(add.height);
+  expect(width - add.right).toBeGreaterThanOrEqual(12);
+  expect(get('sort-label').scrollWidth).toBeLessThanOrEqual(get('sort-label').clientWidth);
+  const segments = get('place-switch').querySelectorAll('button');
+  expect(segments).toHaveLength(2);
+  for (const segment of segments) {
+    const pad = segment.getBoundingClientRect();
+    expect(pad.height).toBe(add.height);
+    expect(pad.width).toBeGreaterThanOrEqual(add.width);
+    if (toolbar.classList.contains('places-icons')) {
+      expect(pad.width).toBe(add.width);
+      const icon = segment.querySelector('gugu-icon')!.getBoundingClientRect();
+      expect(icon.width).toBe(20);
+      expect(icon.height).toBe(icon.width);
+      expect(icon.x + icon.width / 2).toBe(pad.x + pad.width / 2);
+      expect(icon.y + icon.height / 2).toBe(pad.y + pad.height / 2);
+    }
   }
 });

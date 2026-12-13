@@ -457,6 +457,16 @@ body[data-state='doc'] .doc-message, body.gone .modes { display: none; }
   .files-toolbar { position: relative; }
   .files-toolbar button, .pick-bar button { min-height: 44px; font-size: var(--em-font-body); }
   .files-toolbar > :is(#search-toggle, #new-doc) { min-height: 44px; }
+  @container (max-width: 600px) {
+    .files-toolbar { padding-inline: var(--em-spacing-md); }
+    .place-switch { padding: 0; gap: 0; }
+    /* Inset the fill, not the finger target. */
+    .files-toolbar .place-switch button { min-width: var(--em-control-h-touch); justify-content: center; border: 2px solid transparent; background-clip: padding-box; }
+    .files-toolbar > #new-doc { width: var(--em-control-h-touch); }
+    .files-toolbar.places-icons > #search-toggle { flex: 0 1 var(--em-control-h-touch); min-width: 28px; }
+    .files-toolbar > .sort { padding-inline: var(--em-spacing-xs); }
+    .files-toolbar.places-icons .place-switch gugu-icon, .files-toolbar > :is(#search-toggle, #new-doc) gugu-icon { width: var(--em-icon-lg); height: var(--em-icon-lg); }
+  }
   .files-toolbar > .search { position: absolute; inset: 0; z-index: 1; padding: 2px 8px; background: var(--em-background); }
   .search-field { height: 44px; max-width: none; }
   .search-cancel { flex: none; border: 0; background: none; padding: 2px 6px; }
