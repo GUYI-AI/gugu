@@ -306,7 +306,7 @@ export function leaveComposer(doc: Document): boolean {
  * newest message, or to its message box once it has read that there is none. The column and the pane are drawn apart:
  * wait for the pane to hold the group's own chat, and for that chat to have read its messages.
  */
-function openMainChat(head: HTMLElement, topics: HTMLElement): void {
+function openMainChat(head: HTMLElement): void {
   const doc = head.ownerDocument;
   const view = doc.defaultView!;
   const chatId = head.closest<HTMLElement>('[data-inner-head]')?.dataset.innerHead;
@@ -319,10 +319,10 @@ function openMainChat(head: HTMLElement, topics: HTMLElement): void {
   let opened = false;
   const settle = () => {
     if (!input.quiet() || !still()) return input.done();
-    const regions = regionsOf(doc);
-    const pane = regions[regions.indexOf(topics) + 1];
-    opened ||= !!pane?.matches(PANE) && !!pane.querySelector(`[data-chat-slot="${CSS.escape(chatId)}"]`);
-    if (opened && pane && !pane.querySelector(READING)) {
+    // The pane that holds the group's own chat, wherever the column has scrolled: not the region after the topics.
+    const pane = regionsOf(doc).find((region) => region.matches(PANE) && region.querySelector(`[data-chat-slot="${CSS.escape(chatId)}"]`));
+    opened ||= !!pane;
+    if (pane && !pane.querySelector(READING)) {
       input.done();
       if (!focusNewest(pane, still)) enter(pane);
     } else if (view.performance.now() < deadline) view.requestAnimationFrame(settle);
@@ -357,9 +357,9 @@ function scrollPage(frame: HTMLElement, steps: number): void {
   scroller?.scrollBy({ top: steps * LINE_PX });
 }
 
-function openRow(row: HTMLElement, frame: HTMLElement): boolean {
+function openRow(row: HTMLElement): boolean {
   if (row.matches(HEAD_ROW)) {
-    openMainChat(row, frame);
+    openMainChat(row);
     return true;
   }
   if (row.matches(MESSAGE_ROW)) {
@@ -402,7 +402,7 @@ const MODIFIER = /^(Shift|Control|Alt|AltGraph|Meta|CapsLock)$/;
 const isOthers = (event: KeyboardEvent) => event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey;
 
 /** Enter opens the row. Elsewhere, and on a row that opens itself, Enter is the page's. */
-const opens = (row: HTMLElement | null, frame: HTMLElement) => !!row && openRow(row, frame);
+const opens = (row: HTMLElement | null) => !!row && openRow(row);
 
 function move(now: { frame: HTMLElement; row: HTMLElement | null }, steps: number): void {
   if (now.row) walk(now.frame, now.row, steps);
@@ -422,7 +422,7 @@ export function regionKey(event: KeyboardEvent): boolean {
   const step = stepOf(key);
   if (step !== 0) move(now, Number(pressed || 1) * (event.shiftKey ? JUMP : 1) * step);
   else if (key === 'Enter') {
-    if (!opens(now.row, now.frame)) return true;
+    if (!opens(now.row)) return true;
   } else if (key.length > 1) return false;
   else if (/^\d$/.test(key)) count = String(Number(pressed + key) || '').slice(0, 3);
   event.preventDefault();

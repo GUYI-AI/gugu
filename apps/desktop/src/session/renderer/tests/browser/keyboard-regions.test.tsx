@@ -271,6 +271,28 @@ describe('from region to region', () => {
       expect(composer().textContent).toBe('');
     });
 
+    it('lands in the group\'s chat even when its topics scroll out of view while it reads', async () => {
+      let release = () => {};
+      groupRow((slot) => {
+        const reading = slot.appendChild(document.createElement('div'));
+        reading.dataset.testid = 'chat-message-list';
+        reading.setAttribute('role', 'status');
+        release = () => { reading.remove(); slot.append(message('g1'), message('g2')); };
+      });
+      // As the app's column: the group's row stays on top, topics and agents scroll beneath it.
+      const scroll = $('[data-region="inner-sidebar"]').appendChild(document.createElement('div'));
+      scroll.style.cssText = 'height:100px;overflow:auto';
+      scroll.append($('[data-inner-sidebar-section="topics"]'), $('[data-inner-sidebar-section="agents"]'));
+      composer().focus();
+      await toGroup();
+      await until('the group is open and still reading', () => !!screen.querySelector('[data-chat-slot="g"] [role="status"]'));
+      scroll.scrollTop = 130;
+      await new Promise((done) => setTimeout(done, 100));
+      release();
+      await until('its newest message takes the keyboard', at, (row) => row === 'g2');
+      expect(composer().textContent).toBe('');
+    });
+
     it('goes to the box of a group that has read it has no message', async () => {
       groupRow(() => {});
       composer().focus();
