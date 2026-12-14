@@ -383,11 +383,19 @@ div.gg-phone-setup-body { display: flex; flex: 1 1 auto; flex-direction: column;
   align-content: start;
   align-items: start;
   row-gap: 0;
-  min-height: 87px;
-  padding-block: 9px 8px;
+  min-height: 88px;
+  padding-block: 9px 9px;
   padding-inline: 20px 0;
 }
-.gg-settings-detail[data-mobile] .gg-phone-device-list .gg-device-summary[data-slot] > svg:first-child { width: 20px; height: 20px; }
+.gg-settings-detail[data-mobile] .gg-phone-device-list .gg-device-summary[data-slot] > svg:first-child {
+  width: 20px;
+  height: 20px;
+  /* Keep the original grid track, name and type baseline; align just the painted glyph. */
+  position: relative;
+  inset-inline-start: -4px;
+  inset-block-start: 1px;
+  transform: scale(.97, .94);
+}
 .gg-settings-detail[data-mobile] .gg-phone-device-list .gg-device-summary[data-slot] .gg-device-identity { display: contents; }
 .gg-settings-detail[data-mobile] .gg-phone-device-list .gg-device-summary[data-slot] .gg-device-identity strong {
   font-size: var(--font-prose-phone);
