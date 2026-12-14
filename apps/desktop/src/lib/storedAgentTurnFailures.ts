@@ -56,13 +56,13 @@ function* latestAgentRows(rows: unknown[], agentIds: readonly string[]) {
 }
 
 /** Where the failures are read: one chat line (the chat's composer), or every line of these agents (their task page). */
-export type StoredFailureScope = { chatId: string; threadRootId: string | null } | 'any-chat'
+export type StoredFailureScope = { chatId: string } | 'any-chat'
 
 export async function readStoredAgentTurnFailures(scope: StoredFailureScope, agentIds: readonly string[]) {
   // A null chat reads the latest delivery per agent over every chat (gugu-supabase: read_agent_turn_outcomes with p_chat_id null).
   const { data, error } = await identityDb.rpc('read_agent_turn_outcomes', {
     p_chat_id: scope === 'any-chat' ? null : scope.chatId,
-    p_thread_root_id: scope === 'any-chat' ? null : scope.threadRootId || null,
+    p_thread_root_id: null,
   })
   if (error) throw new Error(error.message)
   return { failures: storedAgentTurnFailures(data ?? [], agentIds), recovered: storedAgentRecoveries(data ?? [], agentIds) }

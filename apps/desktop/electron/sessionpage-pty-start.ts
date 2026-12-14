@@ -147,7 +147,7 @@ export function createLandChatPageFirstTurn(deps: LandChatPageFirstTurnDeps) {
     // The row's own text is rendered later (renderFirstTurn); landing fixes the chat facts it renders with.
     const render: FirstTurnRender = {
       kind: 'envelope',
-      envelope: { guguUserId: input.guguAgentUserId, chatId, messageId: input.messageId, senderUserId: auth.userId, replyTo: null, threadRootId: null },
+      envelope: { guguUserId: input.guguAgentUserId, chatId, messageId: input.messageId, senderUserId: auth.userId, replyTo: null },
       identities: await envelopeSenderIdentities(auth.userId, auth.accessToken),
       chat: { publicId: null, name: null, kind: 'dm' },
       timestamp: formatDeliveryTimestamp(new Date().toISOString()),

@@ -106,6 +106,8 @@ export interface SessionpageDeliveryTarget {
    * settles with the row: accepted, or failed with what the host disclosed.
    */
   enqueueInbox?(sessionId: string, unit: { text: string; agentUserId: string; sources: readonly AgentInboxSource[] }): Promise<void>
+  /** Whether this session's inbox goes through `enqueueInbox`; absent = every session of a target that has it. */
+  queuesInbox?(sessionId: string): boolean
 }
 
 export type SessionpageSessionMessage = {
@@ -151,6 +153,11 @@ async function sessionInjectionCapabilityForSession(
 ): Promise<SessionpageInjectionCapability | null> {
   const channel = await target.sessionProviderSurface(deliveryKey)
   return channel ? sessionInjectionCapabilityFor(channel.providerId, channel.surface) : null
+}
+
+/** A session whose inbox its owner takes into the host's durable queue instead of being injected by the reader. */
+function inboxQueued(owner: SessionpageDeliveryTarget, sessionId: string): boolean {
+  return !!owner.enqueueInbox && (owner.queuesInbox?.(sessionId) ?? true)
 }
 
 type InboxUnitMessage = { id: string; text: string; kind?: 'ordinary' | 'session-direct'; sources?: readonly AgentInboxSource[] }
@@ -486,7 +493,9 @@ export class SessionpageLocalDeliveryRouter {
   }
 
   queuesInbox(agentUserId: string): boolean {
-    return !!this.deliveryTargetFor(agentUserId)?.enqueueInbox
+    const owner = this.deliveryTargetFor(agentUserId)
+    const sessionId = owner?.boundSessionIdByAgent(agentUserId)
+    return !!owner && !!sessionId && inboxQueued(owner, sessionId)
   }
 
   private async injectForAgentResult(
@@ -501,7 +510,7 @@ export class SessionpageLocalDeliveryRouter {
     // 'not-live',消息留在收件箱等下一次触发(reader 对 'not-live' 不动游标并 wake)。
     const sessionId = mappedOwner.boundSessionIdByAgent(agentUserId)
     if (!sessionId) return 'not-live'
-    if (mappedOwner.enqueueInbox) {
+    if (mappedOwner.enqueueInbox && inboxQueued(mappedOwner, sessionId)) {
       const completion = mappedOwner.enqueueInbox(sessionId, { text: message.text, agentUserId, sources: message.sources ?? [] })
       return { verdict: 'enqueued', completion }
     }

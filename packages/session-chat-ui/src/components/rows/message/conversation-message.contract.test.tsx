@@ -574,7 +574,7 @@ describe('agent-centered conversation bubbles', () => {
   });
   it('a sent bubble keeps a single destination inside its bottom while time and copy wait for hover', async () => {
     const view = await mount({ kind: 'message', id: 'call:sent:x', role: 'assistant', text: '完成', at: Date.now(), conversationPart: 'body',
-      sentTo: { kind: 'chat', conversationId: null, threadRootId: null, whisper: false } });
+      sentTo: { kind: 'chat', conversationId: null, whisper: false } });
     try {
       const actions = view.host.querySelector<HTMLElement>('[data-user-message-actions]')!;
       const note = view.host.querySelector<HTMLElement>('[data-user-card] [data-slot="sent-to"]')!;
@@ -666,7 +666,7 @@ describe('conversation density', () => {
     const cleanup = vi.fn();
     const targets: { root: HTMLElement; text: string }[] = [];
     const view = await mount({ kind: 'message', id: 'sent', role: 'assistant', text: '完成', conversationPart: 'body', sentTo:
-      { kind: 'chat', conversationId: null, threadRootId: null, whisper: false, peer: '很长的群聊去处'.repeat(12) } }, 320, {
+      { kind: 'chat', conversationId: null, whisper: false, peer: '很长的群聊去处'.repeat(12) } }, 320, {
         onTooltipMount: target => { targets.push(target); return cleanup; },
       });
     try {
@@ -742,7 +742,7 @@ it('reviewer: a collapsed adjacent quote does not leave an empty repeated-speake
 it('reviewer: a sent file without a caption retains exactly one destination', async () => {
   const view = await mount({ kind: 'message', id: 'file:sent:receipt', role: 'assistant', text: 'proof.txt', conversationPart: 'body',
     sentAttachment: { messageId: 'receipt', name: 'proof.txt', href: 'gugu-file://proof' },
-    sentTo: { kind: 'chat', conversationId: null, threadRootId: null, whisper: false, peer: '验收群' } });
+    sentTo: { kind: 'chat', conversationId: null, whisper: false, peer: '验收群' } });
   try {
     expect(view.host.querySelector('[data-attachment-chip]')).not.toBeNull();
     const destinations = view.host.querySelectorAll('[data-slot="sent-to"]');
@@ -773,7 +773,7 @@ it.each([
 ] as const)('keeps one destination and measured geometry for a sent %s with caption %s', async (kind, caption) => {
   const view = await mount({ kind: 'message', id: `attachment:sent:${kind}`, role: 'assistant', text: 'proof', conversationPart: 'body',
     sentAttachment: { messageId: 'receipt', kind, name: kind === 'image' ? 'proof.png' : 'proof.txt', href: 'gugu-file://proof', caption },
-    sentTo: { kind: 'chat', conversationId: null, threadRootId: null, whisper: false, peer: '很长的目标群名'.repeat(20) } }, 220);
+    sentTo: { kind: 'chat', conversationId: null, whisper: false, peer: '很长的目标群名'.repeat(20) } }, 220);
   try {
     expect(view.host.querySelectorAll('[data-attachment-chip]')).toHaveLength(1);
     const destinations = view.host.querySelectorAll<HTMLElement>('[data-slot="sent-to"]');
@@ -826,7 +826,7 @@ it.each([188, 220, 320, 390, 600])('shared name and process prefixes stay visibl
 });
 it.each([188, 220, 320, 390, 600])('destination prefix stays visible and capped at width %s', async width => {
   const view = await mount({ kind: 'message', id: 'destination-prefix', role: 'assistant', text: 'Done', conversationPart: 'body',
-    sentTo: { kind: 'chat', conversationId: null, threadRootId: null, whisper: false, peer: '非常长的接收群名字'.repeat(20) } }, width);
+    sentTo: { kind: 'chat', conversationId: null, whisper: false, peer: '非常长的接收群名字'.repeat(20) } }, width);
   try {
     const row = view.host.querySelector<HTMLElement>('[data-agent-conversation-message]')!, target = row.querySelector<HTMLElement>('[data-slot="sent-to"]')!;
     assertVisiblePrefix(target, row);

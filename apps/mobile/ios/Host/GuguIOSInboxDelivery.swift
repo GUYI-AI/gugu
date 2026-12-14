@@ -21,8 +21,7 @@ struct GuguIOSInboxDelivery {
               ["text", "system"].contains(row["content_type"] as? String ?? ""),
               row["file_item_id"] is NSNull, row["file_blob_id"] is NSNull else { throw fail() }
         let sender = row["sender_user_id"] as? String
-        let thread = row["thread_root_id"] as? String ?? (row["is_thread_root"] as? Bool == true ? id : nil)
-        guard route["senderUserId"] as? String == sender, route["threadRootId"] as? String == thread,
+        guard route["senderUserId"] as? String == sender,
               route["whisper"] as? Bool == (row["is_whisper"] as? Bool == true) else { throw fail() }
         self.sourceMessageId = id; self.chatId = chat; self.prompt = prompt; self.route = route
     }

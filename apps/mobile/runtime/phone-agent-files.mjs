@@ -83,7 +83,7 @@ async function readSavedPicture(access, chatId, saved) {
 }
 
 // Preserve the existing idempotency key for sends that aren't replies.
-const replyIdentity = (replyTo, threadRootId) => replyTo ? [replyTo, threadRootId] : []
+const replyIdentity = (replyTo) => replyTo ? [replyTo] : []
 
 /**
  * @@@one-file-put - message_send's file_path on the phone: the same placement as the desktop's (file_put's): the file goes
@@ -96,7 +96,7 @@ export function phoneFileSender({ access, agent, job, cloud, store, authorize, e
   const place = async (args, saved) => {
     refuseFileSendArgs(args)
     const id = await access.chatId(args.chat_id)
-    const { replyToMessageId: replyTo, threadRootId, recipients: targets } = await access.sendTarget(args, id)
+    const { replyToMessageId: replyTo, recipients: targets } = await access.sendTarget(args, id)
     const recipients = targets ?? []
     const { file, bytes } = saved ? await readSavedPicture(access, id, saved) : await artifact(args.file_path)
     const groups = [...new Set([...(job.usedGroups ?? []), ...file.groups])]
@@ -107,11 +107,11 @@ export function phoneFileSender({ access, agent, job, cloud, store, authorize, e
     const sendGroup = args.sendGroup ?? null
     const messageId = saved ? stableId('phone-saved-sticker', agent.agentUserId, job.id, saved.callId)
       : stableId('phone-file-message', agent.agentUserId, job.id, id, file.sha256, name, recipients, caption, folder, sendGroup?.id ?? '',
-        ...replyIdentity(replyTo, threadRootId))
+        ...replyIdentity(replyTo))
     store.state.fileOutbox ??= {}
-    const entry = store.state.fileOutbox[messageId] ??= { id: messageId, agentUserId: agent.agentUserId, artifactId: file.artifact_id, groups, status: 'pending', chatId: id, fileName: name, folder, recipients, caption, replyToMessageId: replyTo, threadRootId, readOnly: args.read_only === true, sendGroup }
-    if (saved && JSON.stringify([entry.artifactId, entry.chatId, entry.recipients, entry.caption, entry.replyToMessageId, entry.threadRootId])
-      !== JSON.stringify([file.artifact_id, id, recipients, caption, replyTo, threadRootId])) {
+    const entry = store.state.fileOutbox[messageId] ??= { id: messageId, agentUserId: agent.agentUserId, artifactId: file.artifact_id, groups, status: 'pending', chatId: id, fileName: name, folder, recipients, caption, replyToMessageId: replyTo, readOnly: args.read_only === true, sendGroup }
+    if (saved && JSON.stringify([entry.artifactId, entry.chatId, entry.recipients, entry.caption, entry.replyToMessageId])
+      !== JSON.stringify([file.artifact_id, id, recipients, caption, replyTo])) {
       throw new Error('The saved-sticker invocation was already used with different content or destination')
     }
     if (entry.status !== 'sent') {
@@ -129,7 +129,7 @@ export function phoneFileSender({ access, agent, job, cloud, store, authorize, e
     const due = placed.filter(({ entry }) => entry.status !== 'sent')
     if (due.length) {
       const messages = await sendAttachments(await cloud.attachmentEndpoint(), 'share', due.map(({ entry, messageId, id, isSticker }) => ({ item_id: entry.itemId, message_id: messageId, chat_id: id,
-        sender_user_id: agent.agentUserId, to_user_ids: entry.recipients, reply_to_message_id: entry.replyToMessageId, thread_root_id: entry.threadRootId ?? null,
+        sender_user_id: agent.agentUserId, to_user_ids: entry.recipients, reply_to_message_id: entry.replyToMessageId, thread_root_id: null,
         ...(entry.caption.trim() ? { caption: entry.caption } : {}),
         ...(isSticker ? { is_sticker: true } : {}),
         ...(entry.sendGroup ? { send_group_id: entry.sendGroup.id, send_group_size: entry.sendGroup.size } : {}) })))
