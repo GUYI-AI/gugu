@@ -332,6 +332,20 @@ describe('my agents changed, as the account log says', () => {
     await wait(1_000)
     expect(told).toEqual([])
   })
+
+  it('one of mine not held yet (just made elsewhere) renamed: told once its read says it is mine; another\'s, never', async () => {
+    backend.myAgents.add('bot')
+    backend.people.set('bot', '数字核对'); backend.people.set('bob', 'Robert')
+    await start(); await wait(1_000)
+    ownedAgents.at().set([]) // My agents listed, neither held
+    told.length = 0
+    logs('agent_changed', { agent_user_id: 'bob' })
+    await wait(1_000)
+    expect(told).toEqual([])
+    logs('agent_changed', { agent_user_id: 'bot' })
+    await wait(1_000)
+    expect(told).toEqual([['sessionpage:owned-agents-changed']])
+  })
 })
 
 describe('a phone told by a push', () => {

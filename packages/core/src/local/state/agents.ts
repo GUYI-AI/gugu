@@ -255,13 +255,15 @@ export async function updateAgent(
  * - `published`: the cloud accepted `name`; clears pending if the name is still the one published.
  * - `cloud`: the cloud identity's name observed (another device, provisioning, refusal); never
  *   replaces a pending local name.
+ * `over`: write only if the stored name is still this one (a cloud answer asked before a local rename is older than it).
  * Returns whether the stored name changed.
  */
 export async function writeAgentName(
   guguUserId: string,
   name: string,
   origin: 'local' | 'published' | 'cloud',
-  env: NodeJS.ProcessEnv = process.env
+  env: NodeJS.ProcessEnv = process.env,
+  over?: string
 ): Promise<boolean> {
   const next = name.trim()
   if (!next) throw new Error(`Agent '${guguUserId}' cannot be given an empty name`)
@@ -272,6 +274,7 @@ export async function writeAgentName(
     if (!agent) throw new Error(`Agent '${guguUserId}' does not exist`)
     const pending = agent.cache?.name_pending === true
     if (origin === 'cloud' && pending) return false
+    if (over !== undefined && agent.name !== over) return false
     if (origin === 'published' && agent.name !== next) return false
     const before = agent.name
     agent.name = origin === 'published' ? agent.name : next

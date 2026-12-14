@@ -130,4 +130,21 @@ describe('shared identity host ownership and names', () => {
     await identityHost.publishPendingNames()
     expect(query.update).toHaveBeenCalledTimes(2)
   })
+
+  it('does not let a cloud answer asked before a confirmed local rename take the name back (@@@late-cloud-name)', async () => {
+    const env = await isolatedGuguEnv('gugu-late-cloud-name-')
+    await bind(env, 'emdash_session_id')
+    await writeAgentName('old-agent', 'Old name', 'cloud', env)
+    const answer = Promise.withResolvers<{ data: unknown; error: null }>()
+    const read = { select: vi.fn().mockReturnThis(), is: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), in: vi.fn(() => answer.promise) }
+    cloud.from.mockReturnValue(read)
+    const adopting = host(env).adoptCloudNames()
+    await vi.waitFor(() => expect(read.in).toHaveBeenCalledOnce())
+    await writeAgentName('old-agent', 'New name', 'local', env)
+    await writeAgentName('old-agent', 'New name', 'published', env)
+    answer.resolve({ data: [{ id: 'old-agent', gugu_number: null, display_name: 'Old name' }], error: null })
+    await adopting
+    const local = (await listAgents(env, { includeGuests: true })).find((entry) => entry.gugu_user_id === 'old-agent')
+    expect(local?.name).toBe('New name')
+  })
 })

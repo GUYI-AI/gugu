@@ -102,6 +102,14 @@ export function createAccountList(at: {
   let stopped = false
   const claim = createAlertClaims()
   const failed = (what: string) => (error: unknown): void => { if (!stopped) log.error({ error: String(error) }, what) }
+  // @@@owned-agents-changed — the main process keeps its own copy of my agents' names (the tasks' names) and naming
+  // facts, and listens to no channel of its own: one word tells it to read them again. Said once per batch that names one
+  // of my agents (one not held yet: once its read says it is mine), and once whenever my whole list was read (a
+  // start, a return, too far behind): what the log said meanwhile is told to nobody.
+  const ownedAgentsChanged = (): void => {
+    void desktopIpc()?.invoke('sessionpage:owned-agents-changed').catch(failed('my agents\' change could not reach this computer\'s tasks'))
+  }
+
   const table = createCellTable(viewerId, group => behind(group))
   const people = (rows: Identity[], sent?: PeopleAsk): Promise<void> => repository.putIdentities(rows, sent)
 
@@ -109,6 +117,8 @@ export function createAccountList(at: {
 
   /** People I hold whose own row changed, and those an answer named without them. */
   const owed = new Set<string>()
+  /** Of those, the ones an agent_changed named that I did not hold: mine or not is known when their row is read. */
+  const maybeMine = new Set<string>()
   let readingOwed = false
   /** The read of owed people under way, and those it settles: contradicted by an event it was asked after, kept off `owed`. */
   let confirming: { ids: ReadonlySet<string>; sent: number } | null = null
@@ -129,6 +139,9 @@ export function createAccountList(at: {
       } finally { confirming = null; settledBy.clear() }
     }).then((rows) => {
       placeOwnedAgents(viewerId, ids, rows)
+      // An agent_changed named one I did not hold: told only now that its row says it is mine (@@@owned-agents-changed).
+      if (rows.some(row => maybeMine.has(row.id) && row.type === 'agent' && row.owner_user_id === viewerId)) ownedAgentsChanged()
+      for (const id of ids) maybeMine.delete(id)
       if (rows.length < ids.length) log.error({ asked: ids.length, answered: rows.length }, 'people the list names have no row')
       requests.done(PEOPLE)
     }, (error: unknown) => {
@@ -318,23 +331,16 @@ export function createAccountList(at: {
       }
       if (event !== 'agent_changed') continue
       const id = text(raw, 'agent_user_id', event), person = held[id], removed_at = readIdentityRemoval(payload)
-      if (person?.owner_user_id === viewerId || ownedAgents.peekValue()?.includes(id)) mine = true
+      const known = person?.owner_user_id === viewerId || !!ownedAgents.peekValue()?.includes(id)
+      if (known) mine = true
       if (removed_at) gone.push(id)
       if (person && removed_at) gonePeople.push({ ...person, removed_at })
-      else if (!removed_at && (person || listed)) owed.add(id)
+      else if (!removed_at && (person || listed)) { owed.add(id); if (!person && !known) maybeMine.add(id) }
     }
     if (gone.length) placeOwnedAgents(viewerId, gone, [])
     if (mine) ownedAgentsChanged()
     readOwed()
     if (gonePeople.length) await repository.putIdentities(gonePeople)
-  }
-
-  // @@@owned-agents-changed — the main process keeps its own copy of my agents' names (the tasks' names) and naming
-  // facts, and listens to no channel of its own: one word tells it to read them again. Said once per batch that names one
-  // of my agents, and once whenever my whole list was read (a start, a return, too far behind): what the log said
-  // meanwhile is told to nobody.
-  const ownedAgentsChanged = (): void => {
-    void desktopIpc()?.invoke('sessionpage:owned-agents-changed').catch(failed('my agents\' change could not reach this computer\'s tasks'))
   }
 
   const hint = (said: unknown): void => {
