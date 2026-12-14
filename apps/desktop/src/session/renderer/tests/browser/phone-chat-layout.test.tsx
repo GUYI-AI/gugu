@@ -274,16 +274,21 @@ it.each(['light', 'dark'] as const)('keeps the phone conversation identity and a
   const chip = header.querySelector<HTMLElement>('.gg-phone-conversation-heading')!
   const actions = [...header.querySelectorAll<HTMLElement>('[data-slot="icon-button"]')]
   expect(actions).toHaveLength(3)
-  expect(header.getBoundingClientRect().height).toBe(60)
+  expect(header.getBoundingClientRect().height).toBe(52)
   const typography = getComputedStyle(chip)
   expect([typography.fontSize, typography.lineHeight, typography.fontWeight]).toEqual(['15px', '20px', '600'])
   const bounds = chip.getBoundingClientRect()
-  expect(bounds.height).toBe(44)
+  expect(bounds.height).toBe(36)
   expect(Math.abs(bounds.x + bounds.width / 2 - header.getBoundingClientRect().width / 2)).toBeLessThan(1)
+  expect([typography.paddingTop, typography.paddingRight, typography.paddingBottom, typography.paddingLeft]).toEqual(['6px', '4px', '6px', '6px'])
+  expect(actions[2]!.getBoundingClientRect().left - actions[1]!.getBoundingClientRect().left).toBe(44)
   for (const action of actions) {
     const hit = action.getBoundingClientRect()
     const glyph = action.querySelector('svg')!.getBoundingClientRect()
-    expect([hit.width, hit.height, glyph.width, glyph.height]).toEqual([44, 44, 22, 22])
+    expect([hit.width, hit.height, glyph.width, glyph.height]).toEqual([44, 44, 20, 20])
+    expect(hit.y + hit.height / 2 - header.getBoundingClientRect().y).toBe(26)
+    const face = getComputedStyle(action, "::before")
+    expect([face.top, face.right, face.bottom, face.left]).toEqual(["4px", "4px", "4px", "4px"])
     expect(hit.right <= bounds.left || hit.left >= bounds.right).toBe(true)
   }
   await userEvent.click(chip)
@@ -531,6 +536,9 @@ it('Lane B F42: keeps the phone text document and its file actions visible at na
   const header = preview.querySelector('.gg-phone-file-head')!
   expect(header.querySelector('[data-testid="message-file-preview-meta"]')?.textContent).toContain('TXT')
   expect(header.querySelectorAll('button[data-phone-page-back]')).toHaveLength(1)
+  expect(header.getBoundingClientRect().height).toBe(52)
+  const fileBack = header.querySelector<HTMLElement>('button[data-phone-page-back]')!
+  expect([fileBack.offsetWidth, fileBack.offsetHeight, getComputedStyle(fileBack, '::before').top]).toEqual([44, 44, '4px'])
   const downloads = page.getByRole('button', { name: '下载', exact: true })
   await expect.element(downloads).toBeVisible()
   for (const button of header.querySelectorAll('button')) {

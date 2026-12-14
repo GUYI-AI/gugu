@@ -13,21 +13,6 @@
   color: var(--fg);
   background: var(--bg);
 }
-.gg-room-page-head .gg-icon-btn {
-  width: 44px;
-  height: 44px;
-  flex: none;
-}
-.gg-room-page-head .gg-icon-btn:where(:not([data-phone-page-back])) {
-  border-radius: 50%;
-  background: color-mix(in oklab, var(--card) 80%, transparent);
-  -webkit-backdrop-filter: blur(20px) saturate(1.4);
-  backdrop-filter: blur(20px) saturate(1.4);
-  box-shadow: var(--shadow-lift);
-}
-.gg-room-page-head .gg-icon-btn svg { width: 22px; height: 22px; }
-.gg-room-page-head .gg-icon-btn:active { transform: scale(.96); }
-
 .gg-room-name { display: flex; align-items: center; gap: 8px; padding: 8px; min-width: 0; }
 .gg-room-name > :last-child { flex: 1; justify-content: flex-start; }
 .gg-room-name [data-testid='group-name-display'] { width: 100%; padding: 0; text-align: start; font-size: var(--font-prose-phone); line-height: var(--lh-heading); }

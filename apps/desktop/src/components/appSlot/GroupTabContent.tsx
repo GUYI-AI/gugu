@@ -332,7 +332,7 @@ export const GroupTabContent = observer(function GroupTabContent({ chatId, tabId
       ))}
       {folded.length > 0 || fileHost ? (
         <DropdownMenu.Root>
-          <DropdownMenu.Trigger className="gg-ghost" data-testid="group-app-slot-more" aria-label={t('chatArea.openWith.more')}>
+          <DropdownMenu.Trigger className="gg-ghost" data-phone-header-round={mobile ? '' : undefined} data-testid="group-app-slot-more" aria-label={t('chatArea.openWith.more')}>
             <MoreHorizontal size={16} />
           </DropdownMenu.Trigger>
           <DropdownMenu.Content align="end">

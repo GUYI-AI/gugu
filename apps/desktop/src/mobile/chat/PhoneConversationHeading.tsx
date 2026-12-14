@@ -55,8 +55,8 @@ function ConversationChip({ name, label, identity, onOpen }: HeadingProps & { id
     seed={owner.peer_user_id ?? owner.id} isAgent={isAgent}
     variant={owner.kind === 'group' ? 'group' : 'default'} />
   return <Popover.Root open={open} onOpenChange={setOpen}>
-    <Popover.Trigger aria-label={label} className="gg-phone-conversation-heading gg-room-chip window-no-drag-region">
-      {portrait(28)}
+    <Popover.Trigger aria-label={label} data-phone-header-capsule="" className="gg-phone-conversation-heading gg-room-chip window-no-drag-region">
+      {portrait(24)}
       <span className="min-w-0 text-start">
         <span className="block truncate">{title}</span>
         {sourceName && <span className="block truncate" data-phone-header-source="">{sourceName}</span>}
