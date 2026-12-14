@@ -22,6 +22,7 @@ import {
   unregisterLocalSessionDelivery as unregisterThroughBridge,
 } from './local-session-delivery'
 import { SessionpageLocalDeliveryRouter } from '../../../../sessionpage/session-injection'
+import { emdashAgentRegistry } from '../../../../sessionpage/emdash-agent-registry'
 import {
   clearSessionpageSessionIntegrationOverridesForTest,
   setSessionpageSessionIntegrationOverrideForTest,
@@ -220,6 +221,30 @@ describe('local-session taskpage delivery owner', () => {
       text: 'router selection',
     })).resolves.toBe(true)
     expect(sendMessage).toHaveBeenCalledOnce()
+  })
+
+  it('takes a native-input terminal\'s inbox into the session queue and still injects a typed terminal\'s', async () => {
+    const enqueue = vi.spyOn(emdashAgentRegistry, 'enqueueInbox').mockResolvedValue(undefined)
+    const opencodeSend = vi.fn()
+    const piSend = vi.fn().mockResolvedValue({ status: 'accepted', messageId: 'pi-1' })
+    registerLocalSessionDelivery('agent-opencode', { sessionId: 'conv-opencode', providerId: 'opencode', sendMessage: opencodeSend })
+    registerLocalSessionDelivery('agent-pi', { sessionId: 'conv-pi', providerId: 'pi', sendMessage: piSend })
+    const router = new SessionpageLocalDeliveryRouter([localSessionDeliveryTarget])
+    const sources = [{ row: { id: 'chat-msg-1', content: 'hello' } }] as never
+
+    // OpenCode declares nativeInput: one durable row per unit, read when the harness takes it (not here).
+    expect(router.queuesInbox('agent-opencode')).toBe(true)
+    await expect(router.injectForAgentWithCompletion('agent-opencode', { id: 'pull-1', text: 'hello', sources }))
+      .resolves.toMatchObject({ verdict: 'enqueued' })
+    expect(enqueue).toHaveBeenCalledWith('conv-opencode', { text: 'hello', agentUserId: 'agent-opencode', sources })
+    expect(opencodeSend).not.toHaveBeenCalled()
+
+    // pi is typed into: the reader injects it directly, as before.
+    expect(router.queuesInbox('agent-pi')).toBe(false)
+    await expect(router.injectForAgentWithCompletion('agent-pi', { id: 'pull-2', text: 'hi' })).resolves.toBe('accepted')
+    expect(piSend).toHaveBeenCalledOnce()
+    expect(enqueue).toHaveBeenCalledOnce()
+    enqueue.mockRestore()
   })
 
   it('uses the conversation-keyed owner as the only injection authority', async () => {
