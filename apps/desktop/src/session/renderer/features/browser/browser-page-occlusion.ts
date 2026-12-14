@@ -124,6 +124,25 @@ function rectsOverlap(a: PageRect, b: { left: number; top: number; right: number
   return b.right > a.left && b.left < a.left + a.width && b.bottom > a.top && b.top < a.top + a.height;
 }
 
+/**
+ * @@@scroll-look — whether a scroll is worth a hit test of the page: a drag is on, the page was covered (a scroll may
+ * have taken that away), or a marked overlay (@@@occluder-set) lies over `rect` (it may have scrolled under one, or one
+ * scrolled over it). Otherwise the last look is kept: a scroll beside the page (an agent streaming), or one moving it
+ * with nothing marked around, costs a few boxes read, ❌ 24 hit-test points per scroll (#5644 A/B: renderer main thread
+ * 149 → 319 ms/s while a scroll moved the page). Anything unmarked a scroll brings over it is @@@occlusion-watch's, at
+ * most BUSY_CHECK_MS later.
+ */
+export function mayBeCovered(placeholder: HTMLElement, rect: PageRect, wasOccluded: boolean): boolean {
+  const doc = placeholder.ownerDocument;
+  if (wasOccluded || doc.documentElement.hasAttribute('data-gugu-dragging')) return true;
+  for (const element of trackedOccluders(doc)) {
+    if (placeholder.contains(element) || element.contains(placeholder)) continue;
+    const box = element.getBoundingClientRect();
+    if (box.width > 0 && box.height > 0 && rectsOverlap(rect, box) && isElementVisible(element, { opacity: true })) return true;
+  }
+  return false;
+}
+
 /** 网页那一块此刻被界面里的什么东西盖着(见文件头)。`placeholder` 是页签里那块占位。 */
 export function isBrowserPageOccluded(placeholder: HTMLElement, rect: PageRect): boolean {
   const doc = placeholder.ownerDocument;

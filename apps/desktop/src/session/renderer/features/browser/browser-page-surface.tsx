@@ -4,7 +4,7 @@ import { events, rpc } from '@renderer/lib/ipc';
 import { browserPageEventChannel, type BrowserPageMode } from '@shared/events/browserEvents';
 import { forgetPageFocus, guardHostFocus, notePageFocus } from './browser-host-focus';
 import { BrowserPageHandle } from './browser-page-handle';
-import { isBrowserPageOccluded, watchPageOcclusion, type PageRect } from './browser-page-occlusion';
+import { isBrowserPageOccluded, mayBeCovered, watchPageOcclusion, type PageRect } from './browser-page-occlusion';
 import { clippedElementBox, isElementVisible } from '@/lib/elementVisibility';
 import { followBox } from '@renderer/lib/layout/follow-box';
 
@@ -117,9 +117,8 @@ export function BrowserPageSurface({
     for (const type of PICTURE_ON) handle.addEventListener(type, takePicture);
     element.ownerDocument.documentElement.addEventListener('pointerenter', takePicture);
 
-    // `sample` false: followBox saw no motion (a scroll): sampled only if the box moved since what was last sent (it may
-    // have scrolled under an open overlay); still, the last sample is kept and what the scroll may have brought over the
-    // page is @@@occlusion-watch's (recheck).
+    // `sample` false: followBox saw no motion (a scroll): hit-tested at once only if something may cover the page or
+    // have stopped covering it (@@@scroll-look); else the last look is kept.
     const tick = (sample = true) => {
       if (!mounted) return;
       const now = win.performance.now();
@@ -131,10 +130,8 @@ export function BrowserPageSurface({
         rect.height > 0 &&
         box.right > 0 && // a cell at nothing is moved out of the window
         isElementVisible(element, { opacity: true });
-      const moved = !lastSent.endsWith(`:${Math.round(rect.left)},${Math.round(rect.top)},${Math.round(rect.width)},${Math.round(rect.height)}`);
-      // Moved by a scroll since what was last sent: sampled now, whatever the last look was — its first report at the new
-      // place must carry what covers it there. Frames of a motion (`sample`) stay at one look per OCCLUSION_CHECK_MS.
-      if (onScreen && (coveredRef.current || (moved && !sample) || ((sample || moved) && now - lastOcclusionCheck >= OCCLUSION_CHECK_MS))) {
+      // Frames of a motion (`sample`) look at most once per OCCLUSION_CHECK_MS.
+      if (onScreen && (coveredRef.current || (sample ? now - lastOcclusionCheck >= OCCLUSION_CHECK_MS : mayBeCovered(element, rect, occluded)))) {
         lastOcclusionCheck = now;
         occluded = coveredRef.current || isBrowserPageOccluded(element, rect);
       }

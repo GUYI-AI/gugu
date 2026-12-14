@@ -64,10 +64,9 @@ export function followBox(element: HTMLElement, onChange: (moving: boolean) => v
     restyled.observe(node, { attributes: true, attributeFilter: ['style', 'class', 'hidden', 'inert'] });
   }
   win.addEventListener('resize', change);
-  // A scroll anywhere fires here (capture). It is never a frame of a motion (`moving` false): the caller compares the box
-  // with what it last reported — moved: placed and hit-tested at once (it may have scrolled under an open overlay);
-  // still: placed, no hit test, what the scroll may have brought over it is @@@occlusion-watch's. ❌ a hit test per scroll
-  // (#5644 A/B: 62 of 101 occlusion samples in 10 s of an agent streaming beside the box).
+  // A scroll anywhere fires here (capture). It is never a frame of a motion (`moving` false): the caller places the box
+  // where it now is and hit-tests it only if something may cover it (@@@scroll-look). ❌ a hit test per scroll (#5644 A/B:
+  // 62 of 101 occlusion samples in 10 s of an agent streaming beside the box).
   const scrolled = () => { changedAt = rectOf(); onChange(false); };
   doc.addEventListener('scroll', scrolled, true);
   doc.addEventListener('visibilitychange', change);

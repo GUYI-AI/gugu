@@ -16,7 +16,7 @@ import { AppActivationFailure, useAppActivation } from './app-activation';
 import { AppSettingsPage } from './app-settings-page';
 import { AppGuestBinding, type AppGuestTarget } from './app-guest-binding';
 import { nativeAppSurfaceMetrics } from './native-app-surface';
-import { watchPageOcclusion } from '../browser/browser-page-occlusion';
+import { mayBeCovered, watchPageOcclusion } from '../browser/browser-page-occlusion';
 import { pageCorners } from './page-corners';
 import { ancestorsOf, followBox } from '@renderer/lib/layout/follow-box';
 import { tabFullscreen } from '@renderer/features/tabs/tab-fullscreen';
@@ -484,10 +484,11 @@ export const AppPage = observer(function AppPage({
           // `sample`: place and hit-test (@@@occlusion-watch asked, the slot settled). `moving`: placed because the slot
           // moved (a frame of a panel's motion): occlusion is not sampled again — a hit test right after the motion's
           // writes lays out the whole page in that frame —, it is deferred until the slot holds still for MOVING_MS, when
-          // `look` takes it. `geometry`: followBox saw no motion (a scroll): placed from where the slot is now — moved since
-          // the last placing, it is sampled at once (it may have scrolled under an open overlay); still, the last sample is
-          // kept and the watcher looks at what may have come over it.
-          let placedAt = '';
+          // `look` takes it. `geometry`: followBox saw no motion (a scroll): placed from where the slot is now, hit-tested at
+          // once only if something may cover what is shown of it or have stopped covering it (@@@scroll-look).
+          // Placed without a hit test: a frame of a motion, or a scroll where nothing may cover what is shown of it.
+          const keepsLook = (how: 'sample' | 'moving' | 'geometry', shownAt: Box) => how === 'moving'
+            || (how === 'geometry' && !mayBeCovered(claim.element, shownAt, occludedRef.current));
           const place = (how: 'sample' | 'moving' | 'geometry' = 'sample') => {
             if (how === 'moving') {
               followedAt = performance.now();
@@ -497,9 +498,7 @@ export const AppPage = observer(function AppPage({
             // Everything this placing reads is read before it writes (@@@place-reads-first): a read after the box's writes laid the
             // whole page out again, in every frame of a panel's motion.
             const { full, clip, origin, opacity } = boxOf(claim.element, layer);
-            const where = `${origin.left + full.left},${origin.top + full.top},${full.width},${full.height}|${clip.left},${clip.top},${clip.width},${clip.height}`;
-            const following = how === 'moving' || (how === 'geometry' && where === placedAt);
-            placedAt = where;
+            const following = keepsLook(how, { left: origin.left + clip.left, top: origin.top + clip.top, width: clip.width, height: clip.height });
             const shown =
               clip.width > 0 &&
               clip.height > 0 &&

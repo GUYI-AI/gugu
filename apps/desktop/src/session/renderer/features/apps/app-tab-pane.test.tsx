@@ -124,7 +124,10 @@ it('reports changed visibility for the same already-bound guest without rebindin
 it('reports a page whose clip scrolls under an open overlay as occluded in its first report', async () => {
   const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
   const hitTest = Object.getOwnPropertyDescriptor(document, 'elementsFromPoint');
+  // An open popover (marked, @@@occluder-set) over the lower half: the scroll that brings the clip there looks at once.
   const overlay = document.body.appendChild(document.createElement('div'));
+  overlay.setAttribute('data-slot', 'popover-popup');
+  vi.spyOn(overlay, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 200, 400, 200));
   try {
     await act(async () => root.render(pane('tab', '/w/a.md')));
     const webview = host.querySelector('webview') as Guest;

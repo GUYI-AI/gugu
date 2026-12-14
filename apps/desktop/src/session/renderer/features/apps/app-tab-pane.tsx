@@ -11,7 +11,7 @@ import type { BrowserWebviewElement } from '@renderer/features/browser/browser-w
 import { appSurfaceStore } from './app-surface-store';
 import { AppTabToolbar } from './app-tab-toolbar';
 import { nativeAppSurfaceMetrics } from './native-app-surface';
-import { watchPageOcclusion } from '../browser/browser-page-occlusion';
+import { mayBeCovered, watchPageOcclusion } from '../browser/browser-page-occlusion';
 import { bindAppPageZoom } from '@/components/preview/file-content-zoom';
 
 /**
@@ -174,12 +174,9 @@ function useAppLayoutReports(
     if (!container) return;
     // The window this pane is drawn in (a pop-out is another document of this renderer).
     const doc = container.ownerDocument;
-    // `sample` false: a scroll — re-reported from where the pane is now (main drops an unchanged report). If what is
-    // reported moved (the page's place, or the part of it its clip and the window leave — a scroll of the clip alone, or
-    // a page scrolled back out from under it), it is sampled at once: it may have scrolled under an open overlay. If not,
-    // the last sample is kept and what the scroll may have brought over it is @@@occlusion-watch's.
+    // `sample` false: a scroll — re-reported from where the pane is now (main drops an unchanged report), hit-tested at
+    // once only if something may cover what is shown of it or have stopped covering it (@@@scroll-look).
     let occluded = false;
-    let reportedAt = '';
     const report = (sample = true) => {
       const element = webviewRef.current ?? container;
       const box = element.getBoundingClientRect();
@@ -188,9 +185,11 @@ function useAppLayoutReports(
       // Collapsed to nothing, or the window is not being shown at all: either way the user is not looking at this surface.
       const visible = shownRef.current && doc.visibilityState === 'visible' && width > 0 && height > 0;
       let metrics = nativeAppSurfaceMetrics(element, container, visible, width, height, sample ? undefined : occluded);
-      const at = JSON.stringify([metrics.x, metrics.y, metrics.clip]);
-      if (!sample && at !== reportedAt) metrics = nativeAppSurfaceMetrics(element, container, visible, width, height);
-      reportedAt = at;
+      const shown = metrics.clip;
+      if (!sample && metrics.visible && shown
+        && mayBeCovered(element, { left: shown.x, top: shown.y, width: shown.width, height: shown.height }, occluded)) {
+        metrics = nativeAppSurfaceMetrics(element, container, visible, width, height);
+      }
       occluded = metrics.occluded ?? false;
       void rpc.extensions
         .reportLayout({ webContentsId, ...metrics })

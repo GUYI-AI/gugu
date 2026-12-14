@@ -121,10 +121,10 @@ it('does not hit-test a page on screen while nothing changes', async () => {
   await new Promise((resolve) => setTimeout(resolve, 1000));
   expect(hits).not.toHaveBeenCalled();
 
-  // A chat scrolling beside the page (an agent streaming): the page did not move, so at most the watcher's rate-limited
+  // A chat scrolling beside the page (an agent streaming; off the page, not over it): at most the watcher's rate-limited
   // looks, ❌ one hit test per scroll.
   const chat = document.createElement('div');
-  chat.style.cssText = 'position:fixed;left:0;top:0;width:50px;height:50px;overflow:auto';
+  chat.style.cssText = 'position:fixed;left:-60px;top:0;width:50px;height:50px;overflow:auto';
   chat.innerHTML = '<div style="height:5000px"></div>';
   document.body.append(chat);
   await nextFrame();
@@ -243,7 +243,7 @@ it('keeps a page shown over the Sheet it opens in, and hides it under a menu ope
 it('looks again when a hover paints an overlay over the page with no DOM change', async () => {
   ipc.browser.mountPage.mockResolvedValue({ success: true, reused: false, ready: true, state: blank });
   await harness.render(<>
-    <style>{'.hover-trigger { position: fixed; left: 0; top: 0; width: 40px; height: 40px } .hover-pop { display: none; position: fixed; left: 100px; top: 160px; width: 200px; height: 200px; background: #000 } .hover-trigger:hover + .hover-pop { display: block } [data-browser-page] { width: 100%; height: 100%; }'}</style>
+    <style>{'.hover-trigger { position: fixed; left: 0; top: 0; width: 40px; height: 40px } .hover-pop { display: none; position: fixed; left: 100px; top: 160px; width: 200px; height: 200px; background: #000; z-index: 10 } .hover-trigger:hover + .hover-pop { display: block } [data-browser-page] { width: 100%; height: 100%; }'}</style>
     <div className="hover-trigger" />
     <div className="hover-pop" />
     <div style={{ position: 'fixed', left: 0, top: 60, right: 0, bottom: 0 }}>
@@ -272,12 +272,70 @@ it('reports a page that scrolls under an overlay already open as occluded in its
   await until('the page is shown beside the overlay', () => modes().at(-1) === 'shown');
   // Right after a look (within a frame of it), not after the busy interval has passed.
   const scroller = harness.container.querySelector<HTMLElement>('[data-testid="scroller"]')!;
+  const sent = ipc.browser.layoutPage.mock.calls.length;
   scroller.scrollTop = 10;
-  await nextFrame();
+  await until('the page at its new place is reported', () => ipc.browser.layoutPage.mock.calls.length > sent);
   ipc.browser.layoutPage.mockClear();
   scroller.scrollTop = 250;
   await until('the scrolled page is reported', () => modes().length > 0);
   expect(modes()[0]).toBe('occluded');
+});
+
+// @@@scroll-look: a scroll that moves the page with nothing marked around it costs no hit test of its own — at most the
+// watcher's one look per busy window (❌ 24 points per scroll: #5644 A/B, renderer main thread 149 → 319 ms/s).
+it('does not hit-test a page per scroll while a scroll moves it with nothing over it', async () => {
+  ipc.browser.mountPage.mockResolvedValue({ success: true, reused: false, ready: true, state: blank });
+  await harness.render(
+    <div data-testid="scroller" style={{ position: 'fixed', left: 0, top: 0, width: 400, height: 500, overflow: 'auto' }}>
+      <div style={{ height: 100 }} />
+      <div style={{ height: 200 }}>
+        <style>{'[data-browser-page] { width: 100%; height: 100%; }'}</style>
+        <BrowserPageSurface browserId="travel" partition="persist:test" initialUrl="about:blank" visible onHandle={() => {}} />
+      </div>
+      <div style={{ height: 2000 }} />
+    </div>);
+  await until('the page is shown', () => modes().at(-1) === 'shown');
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  const scroller = harness.container.querySelector<HTMLElement>('[data-testid="scroller"]')!;
+  const hits = vi.spyOn(document, 'elementsFromPoint');
+  const startedAt = performance.now();
+  for (let i = 1; i <= 30; i++) {
+    scroller.scrollTop = i * 2;
+    await nextFrame();
+  }
+  const looks = Math.ceil((performance.now() - startedAt) / 250) + 1;
+  expect(hits.mock.calls.length).toBeLessThanOrEqual(looks * 24);
+  expect(modes().at(-1)).toBe('shown');
+});
+
+// The page holds still; a scroll beside it carries a marked overlay over it (#5644 A/B scrollCover: reported 215 ms
+// later, while the busy window the scroll's first frame opened ran out). The scroll that brings it over looks at once.
+it('reports a still page occluded in the frame a scroll carries a marked overlay over it', async () => {
+  ipc.browser.mountPage.mockResolvedValue({ success: true, reused: false, ready: true, state: blank });
+  await harness.render(<>
+    <div style={{ position: 'fixed', left: 0, top: 100, width: 600, height: 500 }}>
+      <style>{'[data-browser-page] { width: 100%; height: 100%; }'}</style>
+      <BrowserPageSurface browserId="still" partition="persist:test" initialUrl="about:blank" visible onHandle={() => {}} />
+    </div>
+    <div data-testid="carrier" style={{ position: 'fixed', left: 0, top: 0, width: 600, height: 700, overflow: 'hidden', pointerEvents: 'none', zIndex: 5 }}>
+      <div style={{ height: 700 }} />
+      <div data-occludes-browser-page="" data-testid="carried" style={{ height: 200, background: '#000', pointerEvents: 'auto' }} />
+      <div style={{ height: 2000 }} />
+    </div>
+  </>);
+  await until('the page is shown', () => modes().at(-1) === 'shown');
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  const carrier = harness.container.querySelector<HTMLElement>('[data-testid="carrier"]')!;
+  const carried = harness.container.querySelector<HTMLElement>('[data-testid="carried"]')!;
+  let overAt = 0;
+  for (let i = 1; i <= 20 && !overAt; i++) {
+    carrier.scrollTop = i * 20;
+    if (carried.getBoundingClientRect().top < 600) overAt = performance.now();
+    await nextFrame();
+  }
+  expect(overAt).toBeGreaterThan(0);
+  await until('the carried overlay over the page is reported', () => modes().at(-1) === 'occluded');
+  expect(performance.now() - overAt).toBeLessThan(60);
 });
 
 it('keeps a page its own start page covers occluded even on a frame where hit testing cannot see the cover', async () => {
