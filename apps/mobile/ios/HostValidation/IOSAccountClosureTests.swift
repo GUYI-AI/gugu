@@ -172,12 +172,12 @@ final class IOSKeyboardShellTests: XCTestCase {
 
     /// A keyboard change as UIKit announces it: the end frame in the screen's coordinates, with the screen as the object,
     /// first as it starts to move and then once it is there.
-    private func keyboard(_ end: CGRect, on window: UIWindow, arrived: Bool = true, screen: UIScreen? = nil) {
+    private func keyboard(_ end: CGRect, on window: UIWindow, arrived: Bool = true, screen: AnyObject? = nil) {
         keyboard(will: true, end, on: window, screen: screen)
         if arrived { keyboard(will: false, end, on: window, screen: screen) }
     }
 
-    private func keyboard(will: Bool, _ end: CGRect, on window: UIWindow, screen: UIScreen? = nil) {
+    private func keyboard(will: Bool, _ end: CGRect, on window: UIWindow, screen: AnyObject? = nil) {
         NotificationCenter.default.post(name: will ? UIResponder.keyboardWillChangeFrameNotification : UIResponder.keyboardDidChangeFrameNotification,
                                         object: screen ?? window.windowScene?.screen, userInfo: [UIResponder.keyboardFrameEndUserInfoKey: end])
     }
@@ -376,21 +376,37 @@ final class IOSKeyboardShellTests: XCTestCase {
     // A keyboard on another screen comes and goes while this one is docked, and in the middle of this one's close.
     func testAKeyboardOnAnotherScreenLeavesThisOneAlone() throws {
         let (_, web, _, window) = try shell()
-        // UIKit will not make a screen; another one only has to be a different UIScreen object. Kept, never released.
-        let other = try XCTUnwrap(class_createInstance(UIScreen.self, 0) as? UIScreen)
-        _ = Unmanaged.passRetained(other)
+        // Only the screen's identity counts: any object other than this window's screen names another one.
+        let other = NSObject()
         let whole = web.convert(web.bounds, to: window).maxY
         keyboard(docked(336, on: window), on: window)
         let top = keyboardTop(336, in: window)
-        keyboard(docked(0, on: window), on: window, screen: other)
         keyboard(docked(300, on: window), on: window, screen: other)
-        XCTAssertEqual(web.convert(web.bounds, to: window).maxY, top, accuracy: 0.5, "the other screen's keyboard moved this page")
+        XCTAssertEqual(web.convert(web.bounds, to: window).maxY, top, accuracy: 0.5, "the other screen's rising keyboard moved this page")
+        keyboard(docked(0, on: window), on: window, screen: other)
+        XCTAssertEqual(web.convert(web.bounds, to: window).maxY, top, accuracy: 0.5, "the other screen's closing keyboard moved this page")
         keyboard(docked(336, on: window), on: window)
         XCTAssertEqual(web.convert(web.bounds, to: window).maxY, top, accuracy: 0.5)
         keyboard(docked(0, on: window), on: window, arrived: false)
         keyboard(will: true, docked(300, on: window), on: window, screen: other)
         keyboard(will: false, docked(0, on: window), on: window)
         XCTAssertEqual(web.convert(web.bounds, to: window).maxY, whole, accuracy: 0.5, "the other screen's keyboard kept this one's close")
+    }
+
+    // Older systems name no screen: the keyboard is this window's.
+    func testAKeyboardThatNamesNoScreenIsThisOnes() throws {
+        let (_, web, _, window) = try shell()
+        let whole = web.convert(web.bounds, to: window).maxY
+        for (end, will) in [(docked(336, on: window), true), (docked(336, on: window), false)] {
+            NotificationCenter.default.post(name: will ? UIResponder.keyboardWillChangeFrameNotification : UIResponder.keyboardDidChangeFrameNotification,
+                                            object: nil, userInfo: [UIResponder.keyboardFrameEndUserInfoKey: end])
+        }
+        XCTAssertEqual(web.convert(web.bounds, to: window).maxY, keyboardTop(336, in: window), accuracy: 0.5)
+        for will in [true, false] {
+            NotificationCenter.default.post(name: will ? UIResponder.keyboardWillChangeFrameNotification : UIResponder.keyboardDidChangeFrameNotification,
+                                            object: nil, userInfo: [UIResponder.keyboardFrameEndUserInfoKey: docked(0, on: window)])
+        }
+        XCTAssertEqual(web.convert(web.bounds, to: window).maxY, whole, accuracy: 0.5)
     }
 
     // A floating keyboard, or one in the window beside this one, covers nothing here.

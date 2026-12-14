@@ -128,8 +128,9 @@ final class GuguViewController: CAPBridgeViewController {
     private func followKeyboard(_ note: Notification, rising: Bool, bottom: NSLayoutConstraint) {
         guard let container = view, let content = webView, let screen = container.window?.windowScene?.screen,
               let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
-        // A keyboard on another screen is not this window's: it neither cuts the page nor gives the space back.
-        if let other = note.object as? UIScreen, other !== screen { return }
+        // A keyboard on another screen is not this window's: it neither cuts the page nor gives the space back. The
+        // notification names its screen (none on older systems, which have one).
+        if let named = note.object as AnyObject?, named !== screen { return }
         // A keyboard that arrives where an earlier change was bound is stale: it was sent back before it got there.
         if rising { keyboardBound = end } else if end != keyboardBound { return }
         // The frame is in the coordinates of this screen. Only the part over this window counts, and only when it rises
