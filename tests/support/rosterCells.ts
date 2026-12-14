@@ -5,7 +5,7 @@ import type { Roster, RosterSeat } from '../../apps/desktop/src/lib/sync/listAns
 import { announceRosterCells, bindRosters } from '../../apps/desktop/src/lib/rosterChanges'
 
 /** A drawn snapshot's members as the seats of a roster cell (@@@roster-cell). */
-export function seatsOf(snapshot: GroupCollabSnapshot): RosterSeat[] {
+function seatsOf(snapshot: GroupCollabSnapshot): RosterSeat[] {
   return [
     ...snapshot.humans.map((member): RosterSeat => ({ user_id: member.id, role: member.role, type: member.type, listen_mode: null })),
     ...snapshot.agents.map((member): RosterSeat => ({ user_id: member.id, role: member.role, type: 'agent', listen_mode: member.listen_mode })),
@@ -49,5 +49,5 @@ export function rosterOf(chatId: string, snapshot: GroupCollabSnapshot, v = 1): 
 export const bindRoomsFor = (viewerId: string, others: readonly string[] = []): () => void => bindMembersOf(viewerId, () => [viewerId, ...others])
 
 /** The room MemberListPanelFixture draws, read as the conversation would: as drawn, and the people its roster read brought. */
-export type DrawnRoom = { snapshot: GroupCollabSnapshot; identities: DisplayIdentity[] }
+type DrawnRoom = { snapshot: GroupCollabSnapshot; identities: DisplayIdentity[] }
 export const readRoom = vi.fn<(chatId: string) => Promise<DrawnRoom>>()

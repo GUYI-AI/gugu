@@ -62,7 +62,7 @@ describe.each(['codex', 'claude'] as const)('a %s record shows what the person s
     const timeline = await createSessionTimeline(createSessionRecordSource({ harness, providerSessionId, roots: [root] }),
       { sessionId: 'S', hostPrompts: (digest) => kept.get(digest) });
     try {
-      const turns = timeline.getSnapshot({ limit: 100 }).turns;
+      const turns = (await timeline.getSnapshot({ limit: 100 })).turns;
       expect(users(turns)).toEqual([{ text: '' }, { text: 'look at this' }]);
       expect(JSON.stringify(turns)).not.toContain('issue_view');
     } finally { timeline.dispose(); }
@@ -75,9 +75,9 @@ describe.each(['codex', 'claude'] as const)('a %s record shows what the person s
     const timeline = await createSessionTimeline(createSessionRecordSource({ harness, providerSessionId, roots: [root] }),
       { sessionId: 'S', hostPrompts: (asked) => asked === digest ? { ...prompt, files: [file] } as HostPrompt : undefined });
     try {
-      const picture = timeline.getSnapshot({ limit: 100 }).turns.flatMap(turn => turn.items).find(item => item.kind === 'message' && item.role === 'user');
+      const picture = (await timeline.getSnapshot({ limit: 100 })).turns.flatMap(turn => turn.items).find(item => item.kind === 'message' && item.role === 'user');
       expect(picture).toMatchObject({ _meta: { guguFilePictureSizes: { [file.itemId]: file.imageDimensions } } });
-      expect(users(timeline.getSnapshot({ limit: 100 }).turns)).toEqual([{ text: `look at this\n\n[shot.png](gugu-file://${file.itemId})` }]);
+      expect(users((await timeline.getSnapshot({ limit: 100 })).turns)).toEqual([{ text: `look at this\n\n[shot.png](gugu-file://${file.itemId})` }]);
     } finally { timeline.dispose(); }
   });
 
@@ -90,7 +90,7 @@ describe.each(['codex', 'claude'] as const)('a %s record shows what the person s
     const timeline = await createSessionTimeline(createSessionRecordSource({ harness, providerSessionId, roots: [root] }),
       { sessionId: 'S', hostPrompts: (asked) => asked === digest ? { ...prompt, pictureSizes } : undefined });
     try {
-      const picture = timeline.getSnapshot({ limit: 100 }).turns.flatMap(turn => turn.items).find(item => item.kind === 'message' && item.role === 'user');
+      const picture = (await timeline.getSnapshot({ limit: 100 })).turns.flatMap(turn => turn.items).find(item => item.kind === 'message' && item.role === 'user');
       expect(picture).toMatchObject({ text: words, _meta: { guguFilePictureSizes: pictureSizes } });
     } finally { timeline.dispose(); }
   });
@@ -102,7 +102,7 @@ describe.each(['codex', 'claude'] as const)('a %s record shows what the person s
     const timeline = await createSessionTimeline(createSessionRecordSource({ harness, providerSessionId, roots: [root] }),
       { sessionId: 'S', hostPrompts: (asked) => asked === digest ? { ...prompt, annotations } : undefined });
     try {
-      const [turn] = timeline.getSnapshot({ limit: 100 }).turns;
+      const [turn] = (await timeline.getSnapshot({ limit: 100 })).turns;
       expect(turn.items.find((item) => item.kind === 'message' && item.role === 'user')).toMatchObject({ text: 'apply each comment', annotations });
     } finally { timeline.dispose(); }
   });
@@ -111,7 +111,7 @@ describe.each(['codex', 'claude'] as const)('a %s record shows what the person s
     const root = await record(harness, ['']);
     const timeline = await createSessionTimeline(createSessionRecordSource({ harness, providerSessionId, roots: [root] }), { sessionId: 'S' });
     try {
-      expect(users(timeline.getSnapshot({ limit: 100 }).turns).map((one) => one.text)).toEqual([HINT]);
+      expect(users((await timeline.getSnapshot({ limit: 100 })).turns).map((one) => one.text)).toEqual([HINT]);
     } finally { timeline.dispose(); }
   });
 });
@@ -126,9 +126,9 @@ describe('a running turn that sent only a picture', () => {
     const timeline = await createSessionTimeline(createSessionRecordSource({ harness: 'codex', providerSessionId: THREAD, roots: [root] }), { sessionId: 'S' });
     try {
       timeline.syncActiveTurn(runtime);
-      expect(timeline.getSnapshot({ limit: 100 }).turns.map((turn) => turn.id)).toEqual(['S:turn:live']);
+      expect((await timeline.getSnapshot({ limit: 100 })).turns.map((turn) => turn.id)).toEqual(['S:turn:live']);
       timeline.syncActiveTurn(null);
-      expect(users(timeline.getSnapshot({ limit: 100 }).turns)).toEqual([{ text: '' }]);
+      expect(users((await timeline.getSnapshot({ limit: 100 })).turns)).toEqual([{ text: '' }]);
     } finally { timeline.dispose(); }
   });
 
@@ -148,10 +148,10 @@ describe('a running turn that sent only a picture', () => {
     const root = await record('codex', ['']);
     const timeline = await createSessionTimeline(createSessionRecordSource({ harness: 'codex', providerSessionId: THREAD, roots: [root] }), { sessionId: 'S' });
     try {
-      const before = timeline.getSnapshot({ limit: 100 }).turns.map((turn) => turn.id);
+      const before = (await timeline.getSnapshot({ limit: 100 })).turns.map((turn) => turn.id);
       expect(before).toHaveLength(1);
       timeline.syncActiveTurn(runtime);
-      expect(timeline.getSnapshot({ limit: 100 }).turns.map((turn) => turn.id)).toEqual([...before, 'S:turn:live']);
+      expect((await timeline.getSnapshot({ limit: 100 })).turns.map((turn) => turn.id)).toEqual([...before, 'S:turn:live']);
     } finally { timeline.dispose(); }
   });
 });
@@ -170,7 +170,7 @@ describe('a long record on each live update', () => {
     const timeline = await createSessionTimeline(createSessionRecordSource({ harness: 'claude', providerSessionId: SESSION, roots: [root] }),
       { sessionId: 'S', promptTurns });
     timeline.syncActiveTurn(live());
-    expect(timeline.getSnapshot({ limit: TURNS + 10 }).turns).toHaveLength(TURNS + 1);
+    expect((await timeline.getSnapshot({ limit: TURNS + 10 })).turns).toHaveLength(TURNS + 1);
     return { timeline, promptTurns };
   }
 

@@ -11,7 +11,7 @@ const flush = () => new Promise((resolve) => setImmediate(resolve))
 const advance = async (t, ms) => { t.mock.timers.tick(ms); await flush() }
 
 /** Drive the production adapter through the same channel/token surface supplied by supabase-js. */
-function fixture({ autoSubscribe = () => true, onCommand = async () => undefined } = {}) {
+function fixture({ autoSubscribe = () => true, onCommand = async () => undefined, sessionHost } = {}) {
   const channels = []
   const connectivity = []
   const warnings = []
@@ -47,6 +47,7 @@ function fixture({ autoSubscribe = () => true, onCommand = async () => undefined
   const starting = startPhoneAgentRpc({
     cloud, ownerId, deviceId,
     invoke: async (...args) => { invocations.push(args); return { accepted: true } },
+    sessionHost,
     provider: { manifest: () => [], permit: () => ({ ok: true }), run: async () => { deviceRuns++; return { ok: true } } },
     onCommand: async () => { ticks++; return onCommand() },
     onConnectivity: (connected) => connectivity.push(connected), warn: (message) => warnings.push(message),
@@ -251,3 +252,41 @@ test('remote actions and result acknowledgments cannot reuse a control reply or 
   } finally { await rpc.close() }
 })
 
+
+test('a peer\'s session-host window and its protocol calls are the session host\'s; its windows go with the peer', async () => {
+  const handled = []
+  const closed = []
+  const sessionHost = {
+    handle: async (type, payload, { owner, source, publish }) => {
+      handled.push({ type, payload, owner, source })
+      if (type === 'taskhost.open') await publish({ type: 'taskhost.frame', client: payload.client, seq: 0, frames: [{ f: 'hello' }] })
+      return { result: { answered: type } }
+    },
+    closeOwner: (owner) => closed.push(owner),
+  }
+  const fx = fixture({ sessionHost })
+  const rpc = await fx.starting
+  try {
+    fx.named(sharedName)[0].broadcast({ type: 'taskhost.attach', request_id: 'attach', user_id: ownerId, payload: { asker: 'windowPeer01', protocol: REMOTE_PROTOCOL_VERSION } })
+    await flush(); await flush()
+    const peer = fx.named(`${sharedName}:windowPeer01`)[0]
+    peer.broadcast({ type: 'taskhost.open', request_id: 'open-1', user_id: ownerId, payload: { client: 'windowclient' } })
+    await flush(); await flush()
+    assert.deepEqual(peer.sent.map((message) => message.payload.type).slice(-2), ['taskhost.frame', 'taskhost.open:reply'])
+    assert.deepEqual(peer.sent.at(-1).payload.result, { answered: 'taskhost.open' })
+    assert.equal(handled[0].source.kind, 'device-rpc')
+
+    peer.broadcast({ type: 'taskhost.call', request_id: 'call-1', user_id: ownerId, payload: { channel: 'sessionTimeline.sessionSnapshot', args: [{}], protocol: REMOTE_PROTOCOL_VERSION } })
+    peer.broadcast({ type: 'taskhost.call', request_id: 'call-2', user_id: ownerId, payload: { channel: 'agentSession.message', args: [] } })
+    await flush(); await flush()
+    // A call that says no protocol is the durable host call it always was, never the session host's, answered with the raw value.
+    assert.deepEqual(handled.map((entry) => entry.type), ['taskhost.open', 'taskhost.call'])
+    assert.equal(fx.invocations.length, 1)
+    assert.deepEqual(peer.sent.find((message) => message.payload.request_id === 'call-2').payload.result, { value: { accepted: true } })
+
+    peer.status('CLOSED')
+    await flush(); await flush()
+    assert.equal(closed.length, 1)
+    assert.equal(closed[0], handled[0].owner)
+  } finally { await rpc.close() }
+})

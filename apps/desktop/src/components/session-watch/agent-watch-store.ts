@@ -35,6 +35,8 @@ export type AgentWatchTimeline = {
   settlements: Readonly<Record<string, Settlement>>
   /** 快照只取最近若干轮;true = 更早的轮不在手里(如实说,❌ 假装这就是全部)。 */
   hasOlder: boolean
+  /** More turns are before these but cannot be read now (`TimelineSnapshot.olderLost`): not the session's start. */
+  olderLost?: true
   /** 与桌面聊天浮层共享的时间线动作投影。 */
   recentActions: readonly string[]
   /** 最近一次已知动作的 provider 时间;没有动作时为 null。 */
@@ -120,6 +122,7 @@ export function applySnapshot(
     turns: sortTurns([...snapshot.turns]),
     settlements: indexSettlements(snapshot.settlements),
     hasOlder: snapshot.hasOlder,
+    ...(snapshot.olderLost ? { olderLost: true as const } : {}),
     recentActions: snapshot.recentActions ?? [],
     lastActionAt: snapshot.lastActionAt ?? null,
     nativePublicationFailures: snapshot.nativePublicationFailures ?? [],
@@ -154,6 +157,7 @@ export function prependOlder(
     ...state,
     turns,
     hasOlder: older.hasOlder,
+    ...(older.olderLost ? { olderLost: true as const } : {}),
   }
 }
 
@@ -229,6 +233,7 @@ export function applyBatch(state: AgentWatchTimeline, batch: TimelineBatch): Age
     turns,
     settlements: mergeSettlements(state.settlements, batch.settlements, !state.cursor || batch.cursor.seq > state.cursor.seq),
     hasOlder: state.hasOlder,
+    ...(state.olderLost ? { olderLost: true as const } : {}),
     ...liveBatchState(state, batch),
     terminals,
     // 一条正常增量到了 = 重载后的那份已经接上了,「时间线已整份重载」的横幅到此为止。

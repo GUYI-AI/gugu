@@ -2140,6 +2140,66 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {}
     },
+    "session_prompt_receipts": {
+      "name": "session_prompt_receipts",
+      "columns": {
+        "session_id": {
+          "name": "session_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "value": {
+          "name": "value",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "session_prompt_receipts_session_id_sessions_id_fk": {
+          "name": "session_prompt_receipts_session_id_sessions_id_fk",
+          "tableFrom": "session_prompt_receipts",
+          "tableTo": "sessions",
+          "columnsFrom": [
+            "session_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "session_prompt_receipts_session_id_kind_key_pk": {
+          "columns": [
+            "session_id",
+            "kind",
+            "key"
+          ],
+          "name": "session_prompt_receipts_session_id_kind_key_pk"
+        }
+      },
+      "uniqueConstraints": {}
+    },
     "session_run_intervals": {
       "name": "session_run_intervals",
       "columns": {
@@ -2924,6 +2984,6 @@
   "internal": {
     "indexes": {}
   },
-  "id": "36510598-ed21-407c-8d2b-933d595aeff9",
+  "id": "23dce66b-9345-477a-8381-5ce1fa9d63e9",
   "prevId": "3ea6742f-fcd3-42ff-8a6c-352e22bf4101"
 }

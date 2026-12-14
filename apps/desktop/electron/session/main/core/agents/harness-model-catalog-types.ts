@@ -93,7 +93,7 @@ export interface HarnessAuthMethod {
  * 四种状态各自对应一种界面表现，❌ 不要合并成「有/没有」：用户需要知道的是「该去装」
  * 还是「该去登录」还是「坏了」，这三件事的下一步动作完全不同。
  */
-export type SubscriptionModelGroup = {
+type SubscriptionModelGroup = {
   connectionId: string;
   name: string;
   current: boolean;

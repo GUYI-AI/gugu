@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // A message row carries the agents it wakes (message_row's `wakes`), so my new message's first read ring needs no
 // further read. Rows stored before had none and nothing sends them again: the phone's message cache goes once at v5
-// (the desktop's session migration 0071), keeping tombstones, view versions and overlays; nothing unsent lives there.
+// (the desktop's session migration 0072), keeping tombstones, view versions and overlays; nothing unsent lives there.
 import { createElement } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'

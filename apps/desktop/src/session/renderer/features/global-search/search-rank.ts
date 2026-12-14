@@ -5,14 +5,16 @@ const DAY = 86_400_000
 const HALF_LIFE_DAYS = 14
 
 const fold = (value: string) => foldNameKey(value).key
-const LATIN_OR_DIGIT = /[\p{Script=Latin}\p{N}]/u
-const WORD_CHARACTER = /[\p{L}\p{N}]/u
 
 /** Whether `phrase` stands in `text` as whole words. Only a Latin letter or digit at the phrase's edge needs a boundary there. */
 function standsAlone(text: string, phrase: string): boolean {
+  const needsLeft = /^[\p{Script=Latin}\p{N}]/u.test(phrase)
+  const needsRight = /[\p{Script=Latin}\p{N}]$/u.test(phrase)
   for (let at = text.indexOf(phrase); at !== -1; at = text.indexOf(phrase, at + 1)) {
-    const opens = !LATIN_OR_DIGIT.test(phrase[0]!) || !WORD_CHARACTER.test(text[at - 1] ?? '')
-    const closes = !LATIN_OR_DIGIT.test(phrase.at(-1)!) || !WORD_CHARACTER.test(text[at + phrase.length] ?? '')
+    // Give the anchored tests up to two UTF-16 units so a supplementary letter is not a word break.
+    const end = at + phrase.length
+    const opens = !needsLeft || !/[\p{L}\p{N}]$/u.test(text.slice(Math.max(0, at - 2), at))
+    const closes = !needsRight || !/^[\p{L}\p{N}]/u.test(text.slice(end, end + 2))
     if (opens && closes) return true
   }
   return false

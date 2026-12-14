@@ -47,7 +47,7 @@ function openDatabase(indexedDb: IDBFactory): Promise<IDBDatabase> {
     // The desktop's session migration 0068, the same step: the store no longer replays the account log, so the
     // cursor it kept goes; every stored row, range and access fact stays.
     if (event.oldVersion >= 1 && event.oldVersion < 4) db.deleteObjectStore('accounts')
-    // The desktop's session migration 0071, the same step: rows stored before a message carried its wakes have none and
+    // The desktop's session migration 0072, the same step: rows stored before a message carried its wakes have none and
     // nothing sends them again, so the message cache goes once; tombstones, view versions and overlays stay.
     if (event.oldVersion >= 1 && event.oldVersion < 5) for (const store of ['messages', 'ranges'] as const) opening.transaction!.objectStore(store).clear()
   }

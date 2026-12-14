@@ -107,7 +107,7 @@ export const noticeDismiss = style({
 
 export const noticeAnimWrapper = style({
   display: 'grid',
-  transition: `grid-template-rows ${durMed} ${easeStandard}, opacity ${durMed} ${easeStandard}`,
+  transition: `transform ${durMed} ${easeStandard}, opacity ${durMed} ${easeStandard}`,
   '@media': {
     '(prefers-reduced-motion: reduce)': {
       transition: 'none',
@@ -115,8 +115,8 @@ export const noticeAnimWrapper = style({
   },
 });
 
-export const noticeAnimVisible = style({ gridTemplateRows: '1fr', opacity: 1 });
-export const noticeAnimHidden = style({ gridTemplateRows: '0fr', opacity: 0 });
+export const noticeAnimVisible = style({ gridTemplateRows: '1fr', opacity: 1, transform: 'none' });
+export const noticeAnimHidden = style({ gridTemplateRows: '0fr', opacity: 0, transform: 'translateY(4px)' });
 
 export const noticeOverflowClip = style({ overflow: 'hidden' });
 

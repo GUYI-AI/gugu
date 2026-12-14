@@ -330,9 +330,9 @@ export class World {
   }
   /** What the session page's host hands the page now: the timeline's turns, the runtime's running turn, the host's rows
    * as its projection draws them, and my message while it is on its way (the sender's own copy). */
-  snapshot(): { turns: TranscriptTurn[]; running: string | null; pending: PendingPrompt[]; sending: PendingPrompt | null } {
+  async snapshot(): Promise<{ turns: TranscriptTurn[]; running: string | null; pending: PendingPrompt[]; sending: PendingPrompt | null }> {
     if (this.reopened) return { turns: this.reopened, running: null, pending: projectSessionPendingDeliveries([], this.hostView(), this.reopened), sending: null };
-    const turns = this.timelineTurns();
+    const turns = await this.timelineTurns();
     this.previous = projectSessionPendingDeliveries(this.previous, this.hostView(), turns);
     const sending: PendingPrompt | null = this.mine === 'sending' ? { id: 'm1', text: MINE, sentAt: this.sentAt, delivery: { state: 'sending' },
       ...(this.variant.picture ? { attachments: PICTURE } : {}) } as PendingPrompt : null;
@@ -350,14 +350,14 @@ export class World {
     this.places.ended();
   }
   /** The timeline's turns as its host feeds it: the inserts where they stand (live-feed.ts `syncInserts`), then the read. */
-  timelineTurns(): TranscriptTurn[] {
+  async timelineTurns(): Promise<TranscriptTurn[]> {
     this.hold();
     this.timeline.syncInserts(this.places.list());
-    return this.timeline.getSnapshot({ limit: 500 }).turns as unknown as TranscriptTurn[];
+    return (await this.timeline.getSnapshot({ limit: 500 })).turns as unknown as TranscriptTurn[];
   }
-  page(): Seen[] {
+  async page(): Promise<Seen[]> {
     // The chain ChatRoot runs on what the host hands it (`snapshot`).
-    const { turns, running, pending: incoming, sending } = this.snapshot();
+    const { turns, running, pending: incoming, sending } = await this.snapshot();
     const { settled, active } = splitActiveTurn(turns, running);
     return pageOf([...settled], active, sending, incoming, this.cache, this.asking);
   }
@@ -366,7 +366,7 @@ export class World {
     const fed = handFedSource({ harness: 'claude', providerSessionId: 'rv-exhaustive', roots: [] } as never, this.pushed as never);
     const journal = handFedSource({ harness: 'gugu', providerSessionId: 'rv-exhaustive', roots: [] } as never, this.journaled as never);
     const opened = await createSessionTimeline(fed.source, { ...timelineOptions('claude'), journal: journal.source });
-    const turns = opened.getSnapshot({ limit: 500 }).turns as unknown as TranscriptTurn[];
+    const turns = (await opened.getSnapshot({ limit: 500 })).turns as unknown as TranscriptTurn[];
     opened.dispose();
     return turns;
   }

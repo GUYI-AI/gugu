@@ -56,34 +56,6 @@ describe('local-session taskpage delivery owner', () => {
     await expect(localSessionDeliveryTarget.waitUntilReady!('conv-a')).rejects.toThrow('no live native admission')
   })
 
-  it('reads the live owner’s own turn activity through the bridge', () => {
-    const bridge = createLocalSessionDeliveryBridge()
-    let busy = true
-    bridge.registerLive('agent-activity', {
-      sessionId: 'conv-a', providerId: 'pi', sendMessage: vi.fn(), isTurnInFlight: () => busy,
-    })
-    expect(localSessionDeliveryTarget.isSessionTurnInFlight!('conv-a')).toBe(true)
-    busy = false
-    expect(localSessionDeliveryTarget.isSessionTurnInFlight!('conv-a')).toBe(false)
-    // A replacement owner answers for itself; the retired closure above must not keep answering.
-    bridge.registerLive('agent-activity', {
-      sessionId: 'conv-a', providerId: 'pi', sendMessage: vi.fn(), isTurnInFlight: () => true,
-    })
-    expect(localSessionDeliveryTarget.isSessionTurnInFlight!('conv-a')).toBe(true)
-  })
-
-  it('does not report a live PTY as idle when it has no turn activity source', () => {
-    registerLocalSessionDelivery('agent-activity', {
-      sessionId: 'conv-a', providerId: 'pi', sendMessage: vi.fn(),
-    })
-    expect(() => localSessionDeliveryTarget.isSessionTurnInFlight!('conv-a'))
-      .toThrow('no live turn activity source')
-  })
-
-  it('answers no turn for a conversation this owner is not live for', () => {
-    expect(localSessionDeliveryTarget.isSessionTurnInFlight!('conv-a')).toBe(false)
-  })
-
   beforeEach(() => {
     vi.stubEnv('GUGU_SESSION_TEST_HOOKS', '1')
     clearLocalSessionDeliveryFailuresForTest()

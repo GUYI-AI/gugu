@@ -192,6 +192,8 @@ export function createOutbox(deps: {
   let generation = 0
   let lastOrder = 0
   let loading: Promise<string | null> = Promise.resolve(null)
+  let loadFailed = false
+  let loadAttempt = 0
   let writes: Promise<unknown> = Promise.resolve()
   let snapshot: readonly OutboxItem[] = []
   let disposed = false
@@ -225,10 +227,14 @@ export function createOutbox(deps: {
     return persist(item.accountId, [item])
   }
 
-  async function load(next: string | null, gen: number): Promise<string | null> {
+  // A load stages what it read and publishes it once, after its write-back is on disk and only if it is still the current
+  // attempt of the current account: a failed or unconfirmed write-back publishes nothing, and the next load reads the disk.
+  async function load(next: string | null, gen: number, attempt: number): Promise<string | null> {
     if (!next) return null
     const rows = await deps.storage.list(next)
-    if (!current(gen)) return account
+    const stale = () => !current(gen) || attempt !== loadAttempt
+    if (stale()) return account
+    const staged: OutboxItem[] = []
     const restarted: OutboxItem[] = []
     for (const row of rows) {
       // A write that died in flight is sent again: the id makes the replay harmless. A start is itself a sign the target
@@ -237,10 +243,14 @@ export function createOutbox(deps: {
       const item = row.state === 'sending' || (row.state as string) === 'held' ? { ...row, state: 'queued' as const }
         : (row.state === 'waiting' || row.state === 'failed' && row.failure?.reason === 'unreachable') && row.retryAt !== 0 ? { ...row, retryAt: 0 } : row
       if (item !== row) restarted.push(item)
-      lastOrder = Math.max(lastOrder, item.order)
-      items.set(item.id, { ...item, rev: item.rev ?? 0 })
+      staged.push({ ...item, rev: item.rev ?? 0 })
     }
     if (restarted.length) await persist(next, restarted)
+    if (stale()) return account
+    for (const item of staged) {
+      lastOrder = Math.max(lastOrder, item.order)
+      items.set(item.id, item)
+    }
     publish()
     for (const item of items.values()) notify(item)
     pump()
@@ -259,11 +269,25 @@ export function createOutbox(deps: {
     items.clear()
     lastOrder = 0
     account = next
+    // The new account's load is in place before anyone hears of the change: a reader it wakes waits on that load.
+    startLoad(next, generation)
     publish()
-    loading = load(next, generation).catch((error: unknown) => {
+  }
+
+  // A load that failed (its database was gone) fails the callers waiting on it, once; the next caller loads again.
+  function startLoad(next: string | null, gen: number): void {
+    loadFailed = false
+    loadAttempt += 1
+    const attempt: Promise<string | null> = load(next, gen, loadAttempt).catch((error: unknown) => {
       log.error({ error: String(error) }, 'outbox rows could not be loaded')
+      if (loading === attempt) loadFailed = true
       throw error
     })
+    loading = attempt
+  }
+  const currentLoad = () => {
+    if (loadFailed && !disposed) startLoad(account, generation)
+    return loading
   }
 
   // ── drain ──────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -323,7 +347,10 @@ export function createOutbox(deps: {
         await attempt(item, kind, gen)
       }
     } catch (error) {
+      // Its own disk write failed (the storage connection was lost): the lane goes again on the clock, not only when
+      // something else happens to pump it. The row keeps its id, so a write the target already took is not taken twice.
       log.error({ error: String(error), lane }, 'outbox lane stopped')
+      if (current(gen)) backoff.failed(`lane:${lane}`, pump)
     } finally {
       if (current(gen)) busy.delete(lane)
     }
@@ -332,8 +359,8 @@ export function createOutbox(deps: {
   async function fail(item: OutboxItem, failure: OutboxFailure, gen: number): Promise<void> {
     if (!current(gen) || !items.has(item.id)) return
     const failed: OutboxItem = { ...item, state: 'failed', failure, retryAt: undefined }
-    await put(failed)
-    settle(item.id, { ok: false, error: new Error(failure.message) })
+    // Failed is what it is, written down or not: whoever waits on it hears so either way.
+    try { await put(failed) } finally { settle(item.id, { ok: false, error: new Error(failure.message) }) }
   }
 
   async function attempt(item: OutboxItem, kind: OutboxKind, gen: number): Promise<void> {
@@ -372,9 +399,12 @@ export function createOutbox(deps: {
       items.delete(item.id)
       backoff.done(item.id)
       publish()
-      await persist(item.accountId, [], [item.id])
+      // The target took it: that is settled whether or not its row could be taken off the disk yet. A removal that could
+      // not be written goes again on the clock; until it lands, a reload sends the row again under its own id, which the
+      // target takes once.
       settle(item.id, { ok: true, value: result })
       try { kind.onAck?.(sending, result) } catch (ackError) { log.error({ error: String(ackError), kind: item.kind }, 'outbox onAck failed') }
+      removeConfirmed(item.accountId, item.id, gen)
       pump() // what waited for it, in other lanes
       return
     }
@@ -393,13 +423,30 @@ export function createOutbox(deps: {
       return
     }
     if (attempts === 1) { backoff.done(item.id); served.delete(item.id) } // a first try (of a newer payload, too) starts over
-    await put({ ...live, state: 'waiting', attempts, failure, retryAt: undefined })
-    if (!current(gen)) return
+    // Its turn is set before the write: a write that fails (the storage was gone) leaves it waiting in memory, and its
+    // turn still comes.
     backoff.failed(item.id, () => {
       const waiting = items.get(item.id)
       if (waiting?.state !== 'waiting') return
       items.set(item.id, { ...waiting, retryAt: 0 })
       pump()
+    })
+    await put({ ...live, state: 'waiting', attempts, failure, retryAt: undefined })
+  }
+
+  /**
+   * Take a confirmed write's row off the disk. Ids come back (a stream's read, a reaction taken back and given again): a
+   * newer write under the same id owns its row once it is queued, so the removal goes only while none is (one being
+   * enqueued is waited for), and in the one order of disk writes (persist).
+   */
+  function removeConfirmed(owner: string, id: string, gen: number): void {
+    const key = `removed:${id}`
+    // An enqueue of the id is out: whether its row replaced this one is known only once it settles (a refused one did not).
+    const turn = enqueuing.get(id)
+    if (turn) { void turn.catch(() => undefined).then(() => removeConfirmed(owner, id, gen)); return }
+    if (!current(gen) || items.has(id)) { backoff.done(key); return }
+    persist(owner, [], [id]).then(() => backoff.done(key), () => {
+      if (current(gen)) backoff.failed(key, () => removeConfirmed(owner, id, gen))
     })
   }
 
@@ -409,6 +456,8 @@ export function createOutbox(deps: {
   /** Recovery: everything waiting goes now, every unreachable failure goes again. */
   function recover(kind?: string, matches?: (item: OutboxItem) => boolean): void {
     if (!account) return
+    // Rows that never loaded (the storage was gone): load them first; a load that succeeds pumps them.
+    if (loadFailed) { void currentLoad().catch(() => undefined); return }
     const due: OutboxItem[] = []
     for (const item of items.values()) {
       if (kind && item.kind !== kind || matches && !matches(item)) continue
@@ -442,7 +491,7 @@ export function createOutbox(deps: {
 
   const requireLoaded = async (): Promise<{ owner: string; gen: number }> => {
     const gen = generation
-    const owner = await loading
+    const owner = await currentLoad()
     if (!owner || !current(gen) || owner !== account) throw new Error('No account is signed in for the outbox')
     return { owner, gen }
   }
@@ -577,7 +626,7 @@ export function createOutbox(deps: {
       })
     },
     kick: recover,
-    loaded: () => loading,
+    loaded: currentLoad,
     accountId: () => account,
     dispose() {
       if (disposed) return

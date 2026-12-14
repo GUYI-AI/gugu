@@ -20,7 +20,7 @@ registerLocaleNamespace('mobileCreateControls', {
       gpt56terra: '适合日常编程',
       gpt56luna: '适合简单任务',
     },
-    failedSkills: '暂时无法读取这台设备的技能', retry: '重试',
+    skills: 'Skill', failedSkills: '暂时无法读取这台设备的技能', retry: '重试',
     phoneSkills: {
       configure: '配置 Skill', configureOffline: '连接这台手机后配置 Skill',
       title: '任务 Skill', newSkill: '新 Skill', backToList: '返回 Skill 列表', delete: '删除这个 Skill',
@@ -74,7 +74,7 @@ registerLocaleNamespace('mobileCreateControls', {
       gpt56terra: 'For everyday coding',
       gpt56luna: 'For simple tasks',
     },
-    failedSkills: 'Could not read skills from this device', retry: 'Retry',
+    skills: 'Skills', failedSkills: 'Could not read skills from this device', retry: 'Retry',
     phoneSkills: {
       configure: 'Configure skills', configureOffline: 'Connect this phone to configure skills',
       title: 'Task skills', newSkill: 'New skill', backToList: 'Back to skills', delete: 'Delete this skill',

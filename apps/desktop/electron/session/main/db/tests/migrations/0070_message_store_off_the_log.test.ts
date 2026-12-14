@@ -8,7 +8,7 @@ describe('0070 message store off the log', () => {
   afterEach(() => fixture?.close());
 
   // An installed client opens the new build once: the view version stays; the log cursor (its table) and what it said of my
-  // seat go. 0071 then drops the cached messages and ranges (rows stored before carried no wakes).
+  // seat go. 0072 then drops the cached messages and ranges (rows stored before carried no wakes).
   it('upgrades the previous build\'s store in place: the view stays, the cursor and the seat facts go', async () => {
     fixture = await openFixture('empty', { through: '0069_drop_im_message_claimed_revision' });
     const sql = fixture.sqlite;

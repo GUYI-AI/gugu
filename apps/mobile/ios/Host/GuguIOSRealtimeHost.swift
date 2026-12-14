@@ -24,13 +24,17 @@ final class GuguIOSRealtimeHost {
     private var stopped = true
     private var peers: [String: Peer] = [:]
     private var alive: DispatchWorkItem?
+    private let sessions: GuguIOSSessionHost
     private var shared: String { "gugu:\(binding.deviceId):rpc" }
 
     init(binding: GuguIOSHostBinding, transport: GuguIOSRealtimeTransport, protocolVersion: Int, minimumProtocol: Int,
-         check: @escaping () throws -> Void, invoke: @escaping Invoke, command: @escaping () -> Void, connectivity: @escaping (Bool) -> Void) {
+         sessionHostProtocol: Int, check: @escaping () throws -> Void, invoke: @escaping Invoke, command: @escaping () -> Void, connectivity: @escaping (Bool) -> Void) {
         self.binding = binding; self.transport = transport; self.protocolVersion = protocolVersion; self.minimumProtocol = minimumProtocol
         self.check = check; self.invoke = invoke; self.command = command; self.connectivity = connectivity
+        sessions = GuguIOSSessionHost(protocolVersion: sessionHostProtocol, invoke: invoke)
     }
+    /// The host's tasks changed: the windows readers opened here read on what they subscribed to.
+    func timelinesChanged() { sessions.changed() }
     func open() {
         queue.async {
             guard self.stopped else { return }; self.stopped = false
@@ -52,7 +56,7 @@ final class GuguIOSRealtimeHost {
     func close(completion: @escaping () -> Void) {
         queue.async {
             self.stopped = true; self.alive?.cancel(); self.sharedAvailable = false; self.commandsAvailable = false; self.connectivity(false)
-            self.peers.removeAll(); self.transport.close(completion: completion)
+            self.peers.removeAll(); self.sessions.close(); self.transport.close(completion: completion)
         }
     }
     private func sharedMessage(_ value: [String: Any]) {
@@ -86,6 +90,16 @@ final class GuguIOSRealtimeHost {
     private func peerMessage(_ asker: String, _ value: [String: Any]) {
         guard !stopped, (try? check()) != nil, peers[asker]?.joined == true, let request = request(value) else { return }
         peers[asker]?.lastAsked = Date()
+        // A reader's session-host window (and a call that says its protocol) is the session host's; the window's heartbeat
+        // frames are what keep this peer asked, so an open window is never let go for quiet.
+        if ["taskhost.open", "taskhost.frame", "taskhost.close"].contains(request.type) || (request.type == "taskhost.call" && (request.body as? [String: Any])?["protocol"] is Int) {
+            let name = peerName(asker)
+            sessions.handle(request.type, request.body, owner: asker, publish: { payload in self.queue.async { if !self.stopped { self.send(name, payload) } } }) { reply in self.queue.async {
+                guard !self.stopped, self.peers[asker]?.joined == true else { return }
+                self.reply(name, request, reply ?? self.error("unknown_method", "The phone host does not support \(request.type)"))
+            } }
+            return
+        }
         guard request.type == "taskhost.call", let body = request.body as? [String: Any], let channel = body["channel"] as? String, let args = body["args"] as? [Any] else {
             reply(peerName(asker), request, error(request.type.hasPrefix("device.action") ? "device_scope_mismatch" : "unknown_method", "请通过这台手机上的任务智能体委托本机工作")); return
         }
@@ -127,7 +141,7 @@ final class GuguIOSRealtimeHost {
             if self.sharedAvailable { self.send(self.shared, ["type": "taskhost.alive"]) }
             for (asker, peer) in self.peers {
                 if Date().timeIntervalSince(peer.lastAsked) > 300 {
-                    self.send(self.peerName(asker), ["type": "taskhost.detached"]); self.transport.leave(name: self.peerName(asker)); self.peers.removeValue(forKey: asker)
+                    self.send(self.peerName(asker), ["type": "taskhost.detached"]); self.transport.leave(name: self.peerName(asker)); self.peers.removeValue(forKey: asker); self.sessions.closeOwner(asker)
                 } else if peer.joined { self.send(self.peerName(asker), ["type": "taskhost.alive"]) }
             }
             self.armAlive()

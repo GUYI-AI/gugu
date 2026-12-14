@@ -20,6 +20,7 @@ export type StartupSettingsDeps = Pick<AcpRuntimeDeps, 'agentHost' | 'logger'> &
 };
 
 const LATE_MODEL_DIMENSION_WAIT_MS = 30_000;
+const LATE_MODEL_DIMENSION_POLL_MS = 100;
 
 /**
  * A harness that publishes its model option after `session/new` (`catalogModelsInConfigUpdate`) is not ready for a
@@ -43,7 +44,7 @@ async function awaitLateModelDimension(deps: StartupSettingsDeps, record: Sessio
       });
       return;
     }
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await new Promise((resolve) => setTimeout(resolve, LATE_MODEL_DIMENSION_POLL_MS));
   }
 }
 

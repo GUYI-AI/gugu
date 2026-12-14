@@ -154,7 +154,7 @@ export function sourceKeyOf(source: AttachmentSource): string {
 /** `acknowledged`: only for 'shown' — the bytes came before the server acknowledged the read; rejecting means take them down. */
 /** `pending`: its message declared it and its sender's upload is still on its way; `unsent`: that upload did not complete. */
 /** `expired` with `thumb`: a thumbnail read of an image whose original expired, its sender's preview. */
-export type AttachmentBytes = { status: 'ready'; blob: Blob; link: FileRevision; acknowledged?: Promise<void> } | { status: 'gone' | 'missing' | 'pending' | 'unsent' } | { status: 'expired'; thumb?: Blob }
+type AttachmentBytes = { status: 'ready'; blob: Blob; link: FileRevision; acknowledged?: Promise<void> } | { status: 'gone' | 'missing' | 'pending' | 'unsent' } | { status: 'expired'; thumb?: Blob }
 type ReadBytes = Exclude<AttachmentBytes, { status: 'unsent' }> | { status: 'failed' }
 
 /** Thumbnails only display; original blobs are created exclusively from a fully verified file handle. */

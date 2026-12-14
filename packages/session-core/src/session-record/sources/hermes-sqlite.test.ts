@@ -151,7 +151,7 @@ describe('hermes state.db 记录源', () => {
       { sessionId: 'conv-hermes' }
     );
     disposers.push(() => timeline.dispose());
-    expect(timeline.getSnapshot().turns.map((turn) => turn.outcome?.kind)).toEqual(['done', 'done', 'cancelled', 'done', 'done', 'cancelled']);
+    expect((await timeline.getSnapshot()).turns.map((turn) => turn.outcome?.kind)).toEqual(['done', 'done', 'cancelled', 'done', 'done', 'cancelled']);
   });
 
   it('会话还开着时最后一轮不收尾(还在跑的那一轮不能被画成打断)', async () => {
@@ -230,7 +230,7 @@ describe('hermes state.db 记录源', () => {
       { sessionId: 'conv-hermes' },
     );
     disposers.push(() => timeline.dispose());
-    const send = collectItems(timeline.getSnapshot().turns).find((item) => item.kind === 'mcp-tool-call');
+    const send = collectItems((await timeline.getSnapshot()).turns).find((item) => item.kind === 'mcp-tool-call');
     expect(send && 'outputText' in send ? send.outputText : undefined).toBe(receipt);
     expect(send && sentChatMessagesOf(send)[0]).toMatchObject({ id: message, chat_id: chat, content: 'HERMES-OK' });
   });

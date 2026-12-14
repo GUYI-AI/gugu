@@ -12,6 +12,8 @@ import { sessions } from '@main/db/schema';
 import { sessionRecordHarnessForProvider } from '../session-timeline/locate';
 import { keepNativePromptReceipts } from './native-prompt-receipts';
 import { keyedSerialQueue } from './keyed-serial-queue';
+import { sessionWasPermanentlyDeleted } from './session-tombstones';
+import { log } from '@main/lib/logger';
 
 /**
  * Gugu's journal of each session (`@gugu/session-core` `sources/gugu-journal.ts` reads it): every turn its runtime
@@ -36,10 +38,28 @@ function fileOf(sessionId: string): string {
   return join(root(), `${sessionId}.jsonl`);
 }
 
-/** 永久删除(已归档 → 永久删除)删掉这条会话的咕咕日志;没有就算了。 */
-export async function dropJournal(sessionId: string): Promise<void> {
-  lastLines.delete(fileOf(sessionId));
-  await rm(fileOf(sessionId), { force: true });
+/**
+ * 永久删除(已归档 → 永久删除)删掉这条会话的咕咕日志和它留下的运行中副本;没有就算了。在这条会话的队列里跑:排在它前面的写
+ * 先写完再删;排在它后面的写见到墓碑就不写(`@@@journal-closed`)。
+ */
+export function dropJournal(sessionId: string): Promise<void> {
+  return queued(sessionId, async () => {
+    lastLines.delete(fileOf(sessionId));
+    await rm(fileOf(sessionId), { force: true });
+    const names = await readdir(join(root(), RUNNING)).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return [] as string[];
+      throw error;
+    });
+    for (const name of names) if (sessionOfCopy(name) === sessionId) await rm(join(root(), RUNNING, name), { force: true });
+  });
+}
+
+/**
+ * @@@journal-closed - A permanently deleted session's journal is never written again: a commit or running copy that
+ * arrives late, a copy left by a dead worker, a restart's history. Every writer below asks this first.
+ */
+function journalClosed(sessionId: string): boolean {
+  return sessionWasPermanentlyDeleted(sessionId);
 }
 
 export function journalLocator(sessionId: string): SessionRecordLocator {
@@ -51,10 +71,28 @@ export function journalLineId(turn: Pick<TranscriptTurn, 'id' | 'startedAt'>): s
   return `${turn.id}@${turn.startedAt ?? 0}`;
 }
 
-const queued = keyedSerialQueue();
+const serial = keyedSerialQueue();
+const writtenListeners = new Set<(sessionId: string) => void>();
+
+/** Every change to a session's journal goes through here, and its readers are told once it is on disk. */
+function queued<T>(sessionId: string, change: () => Promise<T>): Promise<T> {
+  return serial(sessionId, change).finally(() => { for (const listener of writtenListeners) listener(sessionId); });
+}
+
+/** Told the session whose journal changed: what drives an open journal's reads (it is opened with no poll of its own). */
+export function onJournalWritten(listener: (sessionId: string) => void): () => void {
+  writtenListeners.add(listener);
+  return () => writtenListeners.delete(listener);
+}
 
 /** The journal exists (empty if nothing was written yet), so a reader can tail it from the start. */
-export async function ensureJournal(sessionId: string): Promise<void> {
+export function ensureJournal(sessionId: string): Promise<void> {
+  return queued(sessionId, () => createJournalFile(sessionId));
+}
+
+/** Inside the session's queue (a delete's `dropJournal` is in it too): the empty journal, unless the session was deleted. */
+async function createJournalFile(sessionId: string): Promise<void> {
+  if (journalClosed(sessionId)) return;
   await mkdir(root(), { recursive: true });
   await (await open(fileOf(sessionId), 'a')).close();
 }
@@ -79,20 +117,23 @@ export function appendJournalTurn(sessionId: string, turn: TranscriptTurn, recor
 const lastLines = new Map<string, Map<string, string>>();
 const digest = (text: string) => createHash('sha1').update(text).digest('hex');
 
+const idOf = (raw: string): string => {
+  const id = /^\{"id":("(?:[^"\\]|\\.)*")/.exec(raw)?.[1];
+  return id === undefined ? (JSON.parse(raw) as JournalLine).id : (JSON.parse(id) as string);
+};
+
 async function lastLinesOf(sessionId: string): Promise<Map<string, string>> {
   const known = lastLines.get(fileOf(sessionId));
   if (known) return known;
   const lines = new Map<string, string>();
-  await eachLine(sessionId, (raw) => {
-    const id = /^\{"id":("(?:[^"\\]|\\.)*")/.exec(raw)?.[1];
-    lines.set(id === undefined ? (JSON.parse(raw) as JournalLine).id : (JSON.parse(id) as string), digest(raw));
-  });
+  await eachLine(sessionId, (raw) => lines.set(idOf(raw), digest(raw)));
   lastLines.set(fileOf(sessionId), lines);
   return lines;
 }
 
 /** Inside the session's queue: appends `line`, unless the journal's last line of its id is the same line. */
 async function appendLine(sessionId: string, line: JournalLine): Promise<void> {
+  if (journalClosed(sessionId)) return;
   const known = await lastLinesOf(sessionId);
   const text = JSON.stringify(line);
   const hash = digest(text);
@@ -128,6 +169,7 @@ async function readLines(sessionId: string): Promise<Map<string, JournalLine>> {
 }
 
 async function rewrite(sessionId: string, lines: Iterable<JournalLine>): Promise<void> {
+  if (journalClosed(sessionId)) return;
   lastLines.delete(fileOf(sessionId));
   const file = fileOf(sessionId);
   const tmp = `${file}.${process.pid}.tmp`;
@@ -138,7 +180,8 @@ async function rewrite(sessionId: string, lines: Iterable<JournalLine>): Promise
 /** Keep the old timeline under its original turn IDs before the session row moves to a new engine record. */
 export function keepHistoryAcrossRestart(sessionId: string, providerSessionId: string, pages: AsyncIterable<readonly TranscriptTurn[]>): Promise<void> {
   return queued(sessionId, async () => {
-    await ensureJournal(sessionId);
+    if (journalClosed(sessionId)) return;
+    await createJournalFile(sessionId);
     const file = fileOf(sessionId);
     const tmp = `${file}.restart.tmp`;
     const boundaryId = `restart@${providerSessionId}`;
@@ -178,19 +221,43 @@ export async function journalTurns(sessionId: string): Promise<TranscriptTurn[]>
   return [...(await readLines(sessionId)).values()].map((line) => line.turn);
 }
 
+/** The turn id a line id names (`journalLineId`; a line merged from the old turn table is named by the turn id alone). */
+const turnIdOf = (lineId: string) => lineId.replace(/@\d+$/, '');
+
+/**
+ * The last line of each turn `wanted` takes (by its turn id), read as a stream: only those lines are parsed, so a
+ * lookup in a long journal holds what it found, not the journal.
+ */
+export async function journalLinesOf(sessionId: string, wanted: (turnId: string) => boolean): Promise<Map<string, JournalLine>> {
+  const lines = new Map<string, JournalLine>();
+  await eachLine(sessionId, (raw) => {
+    const id = idOf(raw);
+    if (wanted(turnIdOf(id))) lines.set(id, JSON.parse(raw) as JournalLine);
+  });
+  return lines;
+}
+
+/** Owner notifications are journal turns under these ids (`owner-notifications.ts`). */
+export const OWNER_NOTIFICATION_ID = 'owner-notify:';
+
 /**
  * Where a resumed runtime numbers its turns from: past every runtime turn the journal names, its own turns and the
  * turns its owner notifications came from. A notification joins its turn by that id, so a new turn must not take it.
  */
 export async function journalTurnIndexBase(sessionId: string): Promise<number> {
   let max = -1;
-  for (const line of (await readLines(sessionId)).values()) {
-    const sources = [line.turn.id, ...line.turn.items.flatMap((item) => item.kind === 'message' && item.ownerNotification?.sourceTurnId ? [item.ownerNotification.sourceTurnId] : [])];
-    for (const id of sources) {
-      const index = /:turn:(\d+)$/.exec(id)?.[1];
-      if (index !== undefined) max = Math.max(max, Number(index));
+  const take = (id: string) => {
+    const index = /:turn:(\d+)$/.exec(id)?.[1];
+    if (index !== undefined) max = Math.max(max, Number(index));
+  };
+  await eachLine(sessionId, (raw) => {
+    const id = turnIdOf(idOf(raw));
+    take(id);
+    if (!id.startsWith(OWNER_NOTIFICATION_ID)) return;
+    for (const item of (JSON.parse(raw) as JournalLine).turn.items) {
+      if (item.kind === 'message' && item.ownerNotification?.sourceTurnId) take(item.ownerNotification.sourceTurnId);
     }
-  }
+  });
   return max + 1;
 }
 
@@ -237,7 +304,7 @@ export function mergeIntoJournal(sessionId: string, incoming: readonly JournalLi
  * A turn the runtime committed, kept here as its host drew it: the journal is where what was drawn, and in which order,
  * is kept (what the agent wrote, the messages sent into the turn where they stood, gugu's own notices, an input the
  * agent keeps no record of, how the turn ended). An agent's record of the same turn (`recorded`) is read beside it, for
- * what only the record holds (`withJournalTurns`). A replay is history the runtime read back, already here.
+ * what only the record holds (`foldJournal`). A replay is history the runtime read back, already here.
  */
 export function journalCommittedTurn(event: { sessionId: string; providerId?: string; source: string; turn: TranscriptTurn }): Promise<void> {
   if (event.source === 'replay') return Promise.resolve();
@@ -250,10 +317,9 @@ export function journalCommittedTurn(event: { sessionId: string; providerId?: st
 }
 
 function committedLine(turn: TranscriptTurn, provider?: string | null): JournalLine {
-  // The record's copy keeps its own terminals. An exit must not make the journal append another whole turn.
-  const recorded = sessionRecordHarnessForProvider(provider) !== null;
-  const { terminals: _terminals, ...ended } = turn;
-  return lineOf(recorded ? ended : turn, recorded);
+  // The journal is the turn as drawn, its terminals too (@@@one-fold: an ACP session's turns are the journal's; the
+  // record only fills in what the journal lacks). A terminal ending after its turn is a revision of the turn, a line.
+  return lineOf(turn, sessionRecordHarnessForProvider(provider) !== null);
 }
 
 /**
@@ -272,6 +338,7 @@ function runningFileOf(sessionId: string, turn: TranscriptTurn): string {
 export function keepRunningTurn(sessionId: string, providerId: string, turn: TranscriptTurn): Promise<void> {
   const owner = generation;
   return queued(sessionId, async () => {
+    if (journalClosed(sessionId)) return;
     const file = runningFileOf(sessionId, turn);
     await mkdir(join(root(), RUNNING), { recursive: true });
     await writeFile(`${file}.tmp`, JSON.stringify({ at: Date.now(), providerId, turn, owner }), 'utf8');
@@ -286,6 +353,11 @@ async function recoverRunningTurn(sessionId: string, file: string): Promise<bool
     throw error;
   });
   if (raw === null) return false;
+  // A copy of a session deleted since: dropped before anything of it is kept again (receipts, the journal).
+  if (journalClosed(sessionId)) {
+    await rm(file, { force: true });
+    return false;
+  }
   const left = JSON.parse(raw) as { at: number; providerId: string; turn: TranscriptTurn; owner?: string };
   if (left.owner === generation) return false;
   const saved = (await lastLinesOf(sessionId)).has(journalLineId(left.turn));
@@ -308,9 +380,20 @@ export async function commitLeftRunningTurns(): Promise<string[]> {
   });
   const committed: string[] = [];
   for (const name of names) {
-    const sessionId = /^([A-Za-z0-9_-]{1,128})\.(?:json|[a-f0-9]{40}\.running)$/.exec(name)?.[1];
+    const sessionId = sessionOfCopy(name);
     if (!sessionId) continue;
-    if (await queued(sessionId, () => recoverRunningTurn(sessionId, join(dir, name)))) committed.push(sessionId);
+    // One copy that cannot be committed (an I/O error) stays for the next sweep and is reported; the others still go.
+    // ❌ One failure ending the sweep, leaving every later session's interrupted turn unsettled.
+    try {
+      if (await queued(sessionId, () => recoverRunningTurn(sessionId, join(dir, name)))) committed.push(sessionId);
+    } catch (error) {
+      log.error('sessionJournal: a running turn copy was not committed; kept for the next sweep', { sessionId, file: name, error: String(error) });
+    }
   }
   return committed;
+}
+
+/** The session a running copy belongs to (`<session>.<turn digest>.running`, or an older `<session>.json`). */
+function sessionOfCopy(name: string): string | undefined {
+  return /^([A-Za-z0-9_-]{1,128})\.(?:json|[a-f0-9]{40}\.running)$/.exec(name)?.[1];
 }

@@ -122,7 +122,7 @@ describe('permanent native IM retirement', () => {
     const oldLedger = sql.prepare('SELECT * FROM __drizzle_migrations ORDER BY id').all()
     expect(oldRows).toHaveLength(1)
     await initializeDatabase(sql)
-    // 0071 drops the message cache (rows stored before carried no wakes); the migration receipts before stay as they were.
+    // 0072 drops the message cache (rows stored before carried no wakes); the migration receipts before stay as they were.
     expect(sql.prepare('SELECT * FROM im_messages').all()).toEqual([])
     expect(sql.prepare('SELECT * FROM __drizzle_migrations ORDER BY id').all().slice(0,oldLedger.length)).toEqual(oldLedger)
     expect(rows('im_message_retired_accounts')).toEqual([])
