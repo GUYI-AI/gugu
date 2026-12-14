@@ -36,6 +36,10 @@ export function formatAttachmentSize(bytes: number): string {
     size /= 1024;
     unit += 1;
   }
+  if (unit < units.length - 1 && Number(size.toFixed(1)) >= 1024) {
+    size /= 1024;
+    unit += 1;
+  }
   return `${size.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`;
 }
 
