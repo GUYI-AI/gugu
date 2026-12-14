@@ -279,12 +279,17 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
   /** A failure the line caused is said (the read's, or a shown video's renewal): the link's next return reads again. */
   const waitingOnLine = useRef(false)
   /**
-   * The line as the video's current load began (a read, a renewed link) or last loaded: how many returns, how many breaks,
-   * and whether it was up. A load that got nothing is the line's only if the line broke or was not up since then (❌ a
-   * version that played before: a new answer may be bytes no player plays); a return since then reads again at once.
+   * The line as the video's current load began (a read, a renewed link) or last loaded: how many breaks, and whether it
+   * was down. A load of a signed link that got nothing is the line's only if the line broke or was down since then (❌ a
+   * version that played before: a new answer may be bytes no player plays; ❌ `unknown`: no request was refused).
    */
-  const loadMark = useRef({ returns: 0, breaks: 0, down: false })
-  const markLoad = () => { loadMark.current = { returns: linkReturns.current, breaks: link.breaks(), down: link.state() !== 'up' } }
+  const loadMark = useRef({ breaks: 0, down: false })
+  const markLoad = () => { loadMark.current = { breaks: link.breaks(), down: link.state() === 'down' } }
+  /**
+   * The link's returns this preview has read again for: each return is spent once. A read spends the returns before it; a
+   * line failure after an unspent return (it came back while that load ran, whatever loaded since) reads again at once.
+   */
+  const spentReturns = useRef(0)
   /** Where a video the line stopped was: the next video of the same file plays on from there, once (`onVideoLoaded`). */
   const [videoStartAt, setVideoStartAt] = useState<{ at: number }>()
   /** How many times the link came back during this read: a renewal compares it with its start (`@@@link-back`). */
@@ -326,6 +331,7 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
     let backWhileReading = false
     waitingOnLine.current = false
     markLoad()
+    spentReturns.current = linkReturns.current
     const stopBack = source.kind === 'hosted' ? () => undefined
       : onFileReadsBack(() => {
         if (!live) return
@@ -396,28 +402,30 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
     const current = read
     if (video.dataset.renewing) return
     // A video that stopped before its first frame's place was known (no metadata yet) is still where it was to start.
-    const returnsAtStart = loadMark.current.returns, stoppedAt = video.readyState < HAVE_METADATA ? videoStartAt?.at ?? video.currentTime : video.currentTime
+    const stoppedAt = video.readyState < HAVE_METADATA ? videoStartAt?.at ?? video.currentTime : video.currentTime
     const fail = (error?: unknown) => {
       // A newer read replaced the one renewed: this renewal says nothing and restarts nothing.
       if (shownRead.current !== current) return
       const failure = previewFailure(error, t)
-      // A renewal the line failed is read again on the link's return, as a read the line failed is (`@@@link-back`); one
-      // that came back while the renewal still ran is not heard again, so the read starts now.
+      // A renewal the line failed is read again on the link's return, as a read the line failed is (`@@@link-back`); a
+      // return this preview has not read again for yet (`spentReturns`: it came back while that load ran) is not heard
+      // again, so the read starts now, once for that return.
       if (failure.transient && file.source.kind !== 'hosted') {
         // Read again, it plays on from where this stop found it (each stop its own place: ❌ an earlier one's, ❌ 0).
         setVideoStartAt({ at: stoppedAt })
-        if (linkReturns.current !== returnsAtStart && link.state() === 'up') { setAttempt((n) => n + 1); return }
+        if (linkReturns.current !== spentReturns.current && link.state() === 'up') { spentReturns.current = linkReturns.current; setAttempt((n) => n + 1); return }
         waitingOnLine.current = true
       }
       setRead(row => row === current ? { ...row, ...failure } : row)
     }
     // @@@video-line - a <video> reading its ranges over a line that dropped stops (MEDIA_ERR_NETWORK) with its link still
     // valid: that is the line's failure, said as one and read again on the link's return, from where it stopped. So is a
-    // load that got nothing (MEDIA_ERR_SRC_NOT_SUPPORTED) while the line was down or broke since that load began
-    // (`loadMark`): the element reloads from byte 0 after a renewed link, and offline that load fails as "no source".
+    // load of a signed link that got nothing (MEDIA_ERR_SRC_NOT_SUPPORTED) while the line was down or broke since that load
+    // began (`loadMark`): the element reloads from byte 0 after a renewed link, and offline that load fails as "no source".
+    // A video on this machine (no link to renew) asks no line: its "no source" is its format.
     const mark = loadMark.current
     const lineFailed = video.error?.code === MEDIA_ERR_NETWORK
-      || video.error?.code === MEDIA_ERR_SRC_NOT_SUPPORTED && (link.state() !== 'up' || mark.down || link.breaks() !== mark.breaks)
+      || video.error?.code === MEDIA_ERR_SRC_NOT_SUPPORTED && !!current?.renew && (link.state() === 'down' || mark.down || link.breaks() !== mark.breaks)
     if (lineFailed && (!current?.renew || serverNow() < (current.expiresAt ?? Infinity))) {
       fail(Object.assign(new Error('video stream failed'), { code: link.state() === 'down' ? 'OFFLINE' : 'NETWORK_ERROR' }))
       return

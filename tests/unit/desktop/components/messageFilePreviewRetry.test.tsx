@@ -273,3 +273,33 @@ it('a renewal that answers after another file opened moves nothing of the new fi
   await act(async () => { other.dispatchEvent(new Event('loadedmetadata')) })
   expect(other.currentTime).toBe(0)
 })
+
+it('a return that came while a load ran is read again for once, even after that load played and then failed on the line', async () => {
+  await renewing(async () => ({ videoUrl: 'blob:renewed', expiresAt: Date.now() + 3_600_000 }))()
+  await open(null, { kind: 'file', fileName: 'clip.mp4', mimeType: 'video/mp4', sizeBytes: 250_000_000, source: { kind: 'item', itemId: 'v10' } })
+  const video = harness.container.querySelector('video')!
+  Object.defineProperty(video, 'currentTime', { value: 30, writable: true, configurable: true })
+  await act(async () => { link.os(false) })
+  await failWith(video, 2) // renewed while offline
+  await act(async () => { link.os(true) }) // the only return
+  await settle()
+  await act(async () => { video.dispatchEvent(new Event('loadedmetadata')) }) // a playable prefix came: it plays
+  await failWith(video, 2) // then that range fails, the link still up
+  expect(read.videos).toBe(2)
+  // The return is spent: the read it started failing the same way waits for a newer return.
+  const again = harness.container.querySelector('video')!
+  await failWith(again, 2)
+  expect(read.videos).toBe(2)
+})
+
+it('a video on this machine that no player plays is its format, whatever the link says', async () => {
+  const { videoAddress } = await import('@/lib/attachmentBytes')
+  vi.mocked(videoAddress).mockImplementationOnce(async () => { read.videos++; return { videoUrl: 'blob:local-qtrle', expiresAt: Infinity, release: async () => {} } })
+  await open(null, { kind: 'file', fileName: 'clip.mov', mimeType: 'video/mp4', sizeBytes: 250_000_000, source: { kind: 'item', itemId: 'v11' } })
+  link.socketEnded(true, link.proofs()) // the socket fell: the link is unknown, nothing was refused
+  try {
+    await failWith(harness.container.querySelector('video')!, 4, 0)
+    expect(harness.container.textContent).not.toContain('chatArea.filePreview.offline')
+    expect(harness.container.textContent).not.toContain('chatArea.filePreview.interrupted')
+  } finally { link.os(true) }
+})
