@@ -276,10 +276,19 @@ div.gg-phone-setup-body { display: flex; flex: 1 1 auto; flex-direction: column;
 [data-testid='server-login-approve'][data-sheet-mobile='true'] .gg-phone-approve-close[data-slot='icon-button'] > svg {
   width: 22px;
   height: 22px;
+  position: relative;
+  inset-inline-start: 2px;
+  inset-block-start: -2px;
+}
+[data-testid='server-login-approve'][data-sheet-mobile='true'] .gg-phone-approve-close[data-slot='icon-button'] > svg > path {
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scaleX(1.05);
 }
 [data-testid='server-login-approve'][data-sheet-mobile='true'] h2 {
   font-size: var(--font-prose-phone);
   line-height: var(--lh-prose-phone);
+  letter-spacing: -.025em;
 }
 [data-testid='server-login-approve'][data-sheet-mobile='true'] :is(.gg-phone-approve-details, .gg-phone-approve-warning) {
   font-size: var(--font-caption);
