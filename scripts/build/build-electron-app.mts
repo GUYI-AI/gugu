@@ -11,11 +11,13 @@ import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'vite-plugin-electron'
+import { applyU19CjkReview, readU19CjkReviewMode } from './u19-cjk-font-review.mts'
 
 const require = createRequire(import.meta.url)
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url))
 // vite 的 exports 表不暴露 bin/,`require.resolve('vite/bin/vite.js')` 会 ERR_PACKAGE_PATH_NOT_EXPORTED;经 package.json 定位包根。
 const viteBin = join(dirname(require.resolve('vite/package.json')), 'bin', 'vite.js')
+const u19Mode = readU19CjkReviewMode(process.env)
 const t0 = performance.now()
 const elapsed = () => `${((performance.now() - t0) / 1000).toFixed(1)}s`
 
@@ -66,6 +68,10 @@ const results = process.env.GUGU_BUILD_SERIAL === '1'
   ? [...await Promise.allSettled([rendererStage()]), ...await Promise.allSettled([mainStage()])]
   : await Promise.allSettled([rendererStage(), mainStage()])
 const failures = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected')
+if (!failures.length && u19Mode) {
+  applyU19CjkReview(join(repoRoot, 'dist'), join(repoRoot, 'scripts/build/u19-cjk-font'), u19Mode)
+  console.log(`[build-electron-app] staged isolated U19 ${u19Mode} renderer`)
+}
 for (const failure of failures) console.error('[build-electron-app]', failure.reason)
 // exitCode 而非 exit():macOS 上 stdout 接管道时是异步写,exit() 会截掉尾部日志。
 process.exitCode = failures.length > 0 ? 1 : 0

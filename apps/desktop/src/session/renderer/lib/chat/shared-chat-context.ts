@@ -22,6 +22,28 @@ const PHONE_CHAT_BODY_PX = 15;
 let shared: ChatContext | null = null;
 let didPreloadIssueMentionIcons = false;
 
+// Review-only switch comes from the generated entry, before any module executes.
+const U19_FONT = 'Gugu Hans';
+const u19FontEnabled = () => typeof document !== 'undefined'
+  && document.documentElement.hasAttribute('data-u19-font-review');
+
+function invalidateWhenU19FontLoads(context: ChatContext): ChatContext {
+  if (!u19FontEnabled() || !document.fonts) return context;
+  const fontSet = document.fonts;
+  const update = (event: FontFaceSetLoadEvent) => {
+    if (!event.fontfaces.some(face => face.family.replace(/['"]/g, '') === U19_FONT)) return;
+    context.sharedCaches.clearTextMeasure();
+    context.bumpEpoch();
+  };
+  fontSet.addEventListener('loadingdone', update);
+  const dispose = context.dispose.bind(context);
+  context.dispose = () => {
+    fontSet.removeEventListener('loadingdone', update);
+    dispose();
+  };
+  return context;
+}
+
 // The transcript measures text on a canvas from these numbers, so they take the system font size the same way CSS does
 // (@@@text-scale, mobile/textScale.ts). Read when a context is created; a change of the setting reloads the page.
 function sessionChatConfig(phone: boolean): ChatConfig {
@@ -35,7 +57,7 @@ function sessionChatConfig(phone: boolean): ChatConfig {
     ...DEFAULT_CONFIG,
     roles,
     fonts: {
-      sans: [...SESSION_CHAT_FONT_STACK.sans],
+      sans: [...(u19FontEnabled() ? [`'${U19_FONT}'`] : []), ...SESSION_CHAT_FONT_STACK.sans],
       mono: [...SESSION_CHAT_FONT_STACK.mono],
     },
   };
@@ -63,7 +85,7 @@ export function initSharedChatContext(): ChatContext {
  * would restyle every other transcript in the window (the phone's delivery cards, thinking rows).
  */
 export function createSessionChatContext(phone = window.__guguFontScale !== undefined): ChatContext {
-  return createChatContext({
+  return invalidateWhenU19FontLoads(createChatContext({
     actor: chatActor,
     folderFileSize: folderPictureSize,
     subscribeActors: subscribeSenderAvatars,
@@ -97,7 +119,7 @@ export function createSessionChatContext(phone = window.__guguFontScale !== unde
     chatName: chatDisplayName,
     chatKind: id => readChatSummary(resolveChatId(id) ?? id)?.kind ?? null,
     subscribeChatNames,
-  });
+  }));
 }
 
 /**

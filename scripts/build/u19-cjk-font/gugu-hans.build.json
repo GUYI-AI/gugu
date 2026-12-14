@@ -1,0 +1,53 @@
+{
+  "upstream": "https://github.com/google/fonts/tree/a85815a42757630ce188fdad368c2dfc444d4773/ofl/notosanssc",
+  "source_sha256": "a3041811a78c361b1de50f953c805e0244951c21c5bd412f7232ef0d899af0da",
+  "source_bytes": 17772300,
+  "common_repertoire_source_sha256": "425261a811e057aaa2e19c07ba351f627c416fd7aa1becf5a04758ccb33cd797",
+  "classification_unicode": "16.0.0",
+  "family": "Gugu Hans",
+  "postscript_name": "GuguHans-Thin",
+  "wght": [
+    100,
+    100,
+    900
+  ],
+  "upstream_cmap_codepoints": 30890,
+  "han_codepoints": 27901,
+  "chinese_punctuation": 137,
+  "license": {
+    "filename": "gugu-hans.OFL.txt",
+    "sha256": "1c05c68c34f9708415aada51f17e1b0092d2cea709bf4a94cd38114f9e73d7d9"
+  },
+  "outputs": [
+    {
+      "file": "gugu-hans.woff2",
+      "codepoints": 28038,
+      "glyphs": 27936,
+      "bytes": 7371320,
+      "sha256": "5b4fed65a72c148f23d20edf216892d662bbae1768b38ce7dcd883c10a71afe6",
+      "unicode_range_entries": 292,
+      "unicode_range_bytes": 2614,
+      "uvs_selectors": 0
+    },
+    {
+      "file": "gugu-hans-common.woff2",
+      "codepoints": 3655,
+      "glyphs": 3672,
+      "bytes": 954868,
+      "sha256": "372b29a2e86e3e3af079ce1e461b478b50891470c82a3b6eac70cf8c54eb18ff",
+      "unicode_range_entries": 2527,
+      "unicode_range_bytes": 20986,
+      "uvs_selectors": 0
+    },
+    {
+      "file": "gugu-hans-rare.woff2",
+      "codepoints": 24383,
+      "glyphs": 24323,
+      "bytes": 6594524,
+      "sha256": "44ce8960d2a885d664195b82ede886d85b24aa95e416b83df621926422ac4f21",
+      "unicode_range_entries": 2761,
+      "unicode_range_bytes": 29104,
+      "uvs_selectors": 0
+    }
+  ]
+}

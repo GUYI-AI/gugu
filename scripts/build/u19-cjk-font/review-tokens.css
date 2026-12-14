@@ -1,0 +1,13 @@
+/* Review-only marker: changed across all native package types, not their normal output. */
+:root[data-u19-font-review] {
+  --font-family-system: 'Gugu Hans', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', 'Helvetica Neue', sans-serif;
+  --em-font-sans: var(--font-family-system);
+}
+:root[data-u19-font-review] .gugu-skin,
+:root[data-u19-font-review] .emlight,
+:root[data-u19-font-review] .emdark {
+  --em-font-sans: var(--font-family-system);
+}
+:root[data-u19-font-review] [data-phone-chat-surface] {
+  --font-sans: 'Gugu Hans', -apple-system, 'PingFang SC', 'Noto Sans CJK SC', 'HarmonyOS Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
+}
