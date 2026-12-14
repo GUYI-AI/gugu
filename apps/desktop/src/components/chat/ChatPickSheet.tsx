@@ -103,7 +103,6 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
     </div>
   )
   const chips = single ? [] : [...selected].flatMap((id) => seen.get(id) ?? [])
-  const close = <IconButton aria-label={t('common.close')} onClick={props.onClose}><X size={18} /></IconButton>
   return (
     <Sheet
       open={props.open}
@@ -118,12 +117,7 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
       zIndex={props.zIndex}
     >
       <div className="flex min-h-0 flex-1 flex-col">
-        <div className={cn('flex items-center gap-2', mobile ? '!px-3 !pt-3 !pb-2' : '!px-5 !pt-4 !pb-3')}>
-          {mobile ? close : null}
-          <h3 className={cn('m-0 min-w-0 flex-1 truncate text-[length:var(--font-heading)] font-semibold text-[var(--fg)]', mobile && 'text-center')}>{props.title}</h3>
-          {props.headerAction}
-          {mobile ? (props.headerAction ? null : <span aria-hidden className="w-[var(--control-h-touch)] shrink-0" />) : close}
-        </div>
+        {pickerHeader(props, mobile, t('common.close'))}
         <div className={cn('flex flex-col gap-2 !pb-2', mobile ? '!px-3' : '!px-5')}>
           {props.above}
           <SearchField value={query} onChange={(event) => props.onQuery(event.target.value)} placeholder={props.placeholder} autoFocus={!mobile} onKeyDown={keys.onKeyDown}
@@ -145,6 +139,18 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
         {pickerFooter(props, mobile)}
       </div>
     </Sheet>
+  )
+}
+
+function pickerHeader(props: ChatPickSheetProps, mobile: boolean, closeLabel: string) {
+  const close = <IconButton aria-label={closeLabel} onClick={props.onClose}><X size={18} /></IconButton>
+  return (
+    <div className={cn('flex items-center gap-2', mobile ? '!px-3 !pt-3 !pb-2' : '!px-5 !pt-4 !pb-3')}>
+      {mobile ? close : null}
+      <h3 className={cn('m-0 min-w-0 flex-1 truncate text-[length:var(--font-heading)] font-semibold text-[var(--fg)]', mobile && 'text-center')}>{props.title}</h3>
+      {props.headerAction}
+      {mobile ? (props.headerAction ? null : <span aria-hidden className="w-[var(--control-h-touch)] shrink-0" />) : close}
+    </div>
   )
 }
 

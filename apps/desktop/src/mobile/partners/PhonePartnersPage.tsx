@@ -25,7 +25,7 @@ import type { QrScanRoute } from '@/lib/qrScanRoute'
 import { RETAINED_SURFACE_HIDDEN_STYLE } from '@/lib/retainedSurface'
 import { navigateMobile } from '@/mobile/navigateMobile'
 import type { AuthUser } from '@/store/auth'
-import { useContactsStore } from '@/store/contactsContext'
+import { useContactsStore, type ContactsContextValue } from '@/store/contactsContext'
 import { usePartnerDirectory } from './usePartnerDirectory'
 import { partnerGroupAgents } from './partnersModel'
 import './partners.css'
@@ -55,6 +55,30 @@ function RoomRow({ room, open }: { room: ContactGroupChat; open?: (room: Contact
     <ListRow mobile role="button" tabIndex={0} data-testid="phone-partners-group"
       leading={<Avatar name={title} avatarUrl={room.avatar_url} variant="group" seed={room.id} size={32} />}
       title={title} onClick={enter} onKeyDown={rowKeyActivate(enter)} />
+  )
+}
+
+function directoryNotices({ contactsEmpty, roomsEmpty, contactsStatus, groupChatsStatus, refreshContacts, emptyLabel }: Pick<
+  ContactsContextValue, 'contactsStatus' | 'groupChatsStatus' | 'refreshContacts'
+> & { contactsEmpty: boolean; roomsEmpty: boolean; emptyLabel: string }) {
+  return (
+    <>
+    {contactsEmpty && contactsStatus !== 'ready' ? (
+      <div className="gg-partners-status" data-testid="phone-partners-contacts-status">
+        <ContactsSectionState status={contactsStatus} isEmpty onRetry={() => { void refreshContacts() }} align="start" />
+      </div>
+    ) : null}
+    {roomsEmpty && groupChatsStatus !== 'ready' && (contactsStatus === 'ready' || groupChatsStatus === 'error') ? (
+      <div className="gg-partners-status" data-testid="phone-partners-groups-status">
+        <ContactsGroupSectionState isEmpty />
+      </div>
+    ) : null}
+    {contactsEmpty && roomsEmpty && contactsStatus === 'ready' && groupChatsStatus === 'ready' ? (
+      <div className="gg-partners-status" data-testid="phone-partners-empty">
+        <ContactsSectionState status="ready" isEmpty emptyLabel={emptyLabel} />
+      </div>
+    ) : null}
+    </>
   )
 }
 
@@ -169,21 +193,7 @@ export function PhonePartnersPage({
               <NavRow icon={<Search size={20} />} label={ct('panel.addContact')} testId="phone-partners-add" onClick={() => push({ kind: 'add', seed: null })} />
             </div>
             <div className="gg-partners-list">
-              {contactsEmpty && contactsStatus !== 'ready' ? (
-                <div className="gg-partners-status" data-testid="phone-partners-contacts-status">
-                  <ContactsSectionState status={contactsStatus} isEmpty onRetry={() => { void refreshContacts() }} align="start" />
-                </div>
-              ) : null}
-              {roomsEmpty && groupChatsStatus !== 'ready' && (contactsStatus === 'ready' || groupChatsStatus === 'error') ? (
-                <div className="gg-partners-status" data-testid="phone-partners-groups-status">
-                  <ContactsGroupSectionState isEmpty />
-                </div>
-              ) : null}
-              {contactsEmpty && roomsEmpty && contactsStatus === 'ready' && groupChatsStatus === 'ready' ? (
-                <div className="gg-partners-status" data-testid="phone-partners-empty">
-                  <ContactsSectionState status="ready" isEmpty emptyLabel={ct('panel.noContacts')} />
-                </div>
-              ) : null}
+              {directoryNotices({ contactsEmpty, roomsEmpty, contactsStatus, groupChatsStatus, refreshContacts, emptyLabel: ct('panel.noContacts') })}
               {grouped.map(({ key, label, agents, rooms }) => (
                 <section key={key} data-testid="phone-partners-device">
                   <SectionLabel>{sectionTitle(label, agents.length + rooms.length)}</SectionLabel>

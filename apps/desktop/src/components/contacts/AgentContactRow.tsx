@@ -13,6 +13,10 @@ import { SelectionCheckbox } from './ContactSearch'
 import { ContactRowContextMenu, ContactRowDeleteButton, type ContactRowMenuActions } from './ContactRowActions'
 import { ct, rowKeyActivate } from './contactsPanelStyles'
 
+function rowAvatarSize(mobile: boolean, override?: number): number | 'md' | 'sm' {
+  return override ?? (mobile ? 'md' : 'sm')
+}
+
 // @@@agent-row-memo - 一个 agent 变了只重画那一行:props 只有这一行自己的数据 + 一份稳定的动作,
 // 行里读的也都是按 id 选择的外部 store(在线态、身份目录、设备目录),❌ 整份通讯录 / 设备 context。
 export const AgentContactRow = memo(function AgentContactRow({
@@ -73,7 +77,7 @@ export const AgentContactRow = memo(function AgentContactRow({
         leading={
           <>
             {selectionMode ? <SelectionCheckbox checked={multiSelected} /> : null}
-            <Avatar name={shownName} avatarUrl={contact.avatar} seed={contact.id} size={avatarSize ?? (mobile ? 'md' : 'sm')} isAgent agentStatus={tone ?? undefined} />
+            <Avatar name={shownName} avatarUrl={contact.avatar} seed={contact.id} size={rowAvatarSize(mobile, avatarSize)} isAgent agentStatus={tone ?? undefined} />
           </>
         }
         title={shownName}

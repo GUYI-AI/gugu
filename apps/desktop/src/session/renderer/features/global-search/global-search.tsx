@@ -97,6 +97,8 @@ function useMatchingNames({ query, unresolved, scopes }: ReturnType<typeof useGl
 const filtersFoundNothing = (scopes: readonly SearchChip[]) =>
   scopes.some((chip) => chip.kind === 'type' && chip.type === 'starred') ? 'globalSearch.noStarred' : 'globalSearch.noneForFilters'
 
+const searchPanelScope = (chatId: string | null) => chatId ? 'conversation' : 'everywhere'
+
 /** Search chats and local sessions. Opening a result yields focus to it instead of returning focus to the opener. */
 export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean; onClose: () => void; onOpen: () => void }) {
   const { translate } = useSessionMessages()
@@ -284,7 +286,7 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
   // No line when the other conversations have nothing (❌ "0 more").
   const elsewhere = (() => hasQuery && chips.some(chip => chip.kind === 'in') && view.elsewhere?.count ? view.elsewhere : null)()
   return (
-    <div className={PANEL_CLASS} data-testid="global-search" data-global-search-scope={inChat ? 'conversation' : 'everywhere'}>
+    <div className={PANEL_CLASS} data-testid="global-search" data-global-search-scope={searchPanelScope(inChat)}>
       <SearchFieldRow cancel={<button type="button" data-search-close="" onClick={onClose} className="-mr-2 min-h-11 shrink-0 px-2 text-[length:var(--font-title)] text-foreground sm:hidden">{translate('globalSearch.cancel')}</button>}>
         {chips.map((chip, index) => (
           <span key={`${chip.kind}:${index}`} className="flex h-6 min-w-0 max-w-40 items-center gap-1 rounded-md bg-foreground/[0.06] pl-2 pr-1 text-xs text-foreground/75">
