@@ -1,7 +1,7 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { PhoneViewportContext } from '@/mobile/usePhoneViewport'
 
-const MEASURED_PANEL_FALLBACK = 296
+const DEFAULT_PICKER_HEIGHT = 296
 
 /** A picker fills only the part of the keyboard slot that the system IME is not occupying. */
 export function usePhonePickerTransition(enabled: boolean, panelOpen: boolean, close: () => void) {
@@ -9,7 +9,8 @@ export function usePhonePickerTransition(enabled: boolean, panelOpen: boolean, c
   const openHeight = viewport?.viewportHeight
   const frame = useRef({ width: 0, closedHeight: 0, imeVisible: false })
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const [heights, setHeights] = useState({ pickerHeight: MEASURED_PANEL_FALLBACK, occupiedHeight: 0 })
+  // Until the IME has been measured, the default sizes the tray only. A shorter keyboard can take over the whole slot.
+  const [heights, setHeights] = useState({ pickerHeight: 0, occupiedHeight: 0 })
   const [returning, setReturning] = useState(false)
   const resetTimer = useCallback(() => {
     if (timer.current) clearTimeout(timer.current)
@@ -42,7 +43,8 @@ export function usePhonePickerTransition(enabled: boolean, panelOpen: boolean, c
   }, [enabled, openHeight, viewport?.keyboardVisible, viewport?.inputFocused, panelOpen, returning])
 
   useLayoutEffect(() => {
-    if (returning && heights.occupiedHeight >= heights.pickerHeight - 1) completeReturn()
+    const { occupiedHeight, pickerHeight } = heights
+    if (returning && occupiedHeight > 0 && occupiedHeight >= pickerHeight - 1) completeReturn()
   }, [returning, heights, completeReturn])
 
   const returnToKeyboard = useCallback(() => {
@@ -54,5 +56,5 @@ export function usePhonePickerTransition(enabled: boolean, panelOpen: boolean, c
     timer.current = setTimeout(completeReturn, 700)
   }, [completeReturn, enabled, panelOpen, resetTimer, viewport])
   useEffect(() => resetTimer, [resetTimer])
-  return { ...heights, returnToKeyboard, cancelReturn }
+  return { pickerHeight: heights.pickerHeight || DEFAULT_PICKER_HEIGHT, occupiedHeight: heights.occupiedHeight, returnToKeyboard, cancelReturn }
 }

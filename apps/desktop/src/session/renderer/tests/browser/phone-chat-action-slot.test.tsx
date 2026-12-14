@@ -758,10 +758,11 @@ it.each(['attachments', 'expressions', 'editor'])('holds the tray until the firs
   await page.elementLocator(route === 'editor' ? u.editor : key).click()
   await until('the original editor has focus', () => document.activeElement === u.editor)
   expect(panel()?.inert, 'a falling tray would still occupy space above the IME').toBe(false)
-  await page.viewport(375, 512)
-  await until('the phone shell has resized', () => u.get('.gg-phone-viewport-shell').getBoundingClientRect().height === 512)
-  expect(u.input.getBoundingClientRect().top).toBe(top)
-  expect(panel()).toBeNull()
+  const keyboard = route === 'attachments' ? 287 : 296
+  await page.viewport(375, 808 - keyboard)
+  await until('the phone shell has resized', () => u.get('.gg-phone-viewport-shell').getBoundingClientRect().height === 808 - keyboard)
+  expect(panel(), 'no strip of the estimated tray remains above a shorter keyboard').toBeNull()
+  expect(u.input.getBoundingClientRect().top).toBe(top + 296 - keyboard)
 })
 
 it('returns focus and releases the attachment tray even without a resize', async () => {
