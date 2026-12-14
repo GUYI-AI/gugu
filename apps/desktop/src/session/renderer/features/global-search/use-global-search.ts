@@ -29,7 +29,9 @@ type MessageRow = { id: string; chat_id: string; sender_user_id: string | null; 
   mentions_reader: boolean }
 
 export type SearchHit =
-  | { kind: 'message'; id: string; group: string; chatId: string; messageId: string; senderId: string | null; sender: string | null; text: string; at: string; file: boolean; fileName: string | null }
+  | { kind: 'message'; id: string; group: string; chatId: string; messageId: string; senderId: string | null; sender: string | null; text: string; at: string; file: boolean; fileName: string | null
+      /** A file's caption around the words, shown under its name (null: no caption). */
+      caption: string | null }
   | { kind: 'task'; id: string; group: string; taskId: string; projectId: string; title: string; itemId: string; role: 'user' | 'assistant'; text: string; at: string; activity?: boolean }
 
 export interface SearchView {
@@ -171,20 +173,20 @@ function resolveSearchText(text: string, chips: readonly SearchChip[],
 
 const readText = (text: string) => markdownPlainText(renderMentionTokens(composerCardLine(text)))
 /** What a message says, as a person reads it, without its markup: a file's name and its caption (the words the
- *  database matched may be in either), or the text. `shown` cuts the name and the caption each around the words, so a
- *  match deep in a caption does not push the name out of the row. */
-function messageText(row: MessageRow, query: string): { text: string; shown: string; fileName: string | null } {
+ *  database matched may be in either), or the text. */
+function messageText(row: MessageRow): { text: string; fileName: string | null; caption: string | null } {
   const file = parseAttachmentContent(row.content)
-  if (!file) { const text = readText(row.content ?? ''); return { text, shown: excerpt(text, query), fileName: null } }
-  const caption = file.caption ? readText(file.caption) : ''
-  return { text: `${file.fileName} ${caption}`.trim(), shown: `${excerpt(file.fileName, query)} ${excerpt(caption, query)}`.trim(), fileName: file.fileName }
+  if (!file) return { text: readText(row.content ?? ''), fileName: null, caption: null }
+  const caption = file.caption ? readText(file.caption) : null
+  return { text: caption ? `${file.fileName} ${caption}` : file.fileName, fileName: file.fileName, caption }
 }
 
 function toMessageHit(row: MessageRow, query: string): Extract<SearchHit, { kind: 'message' }> {
-  const { shown, fileName } = messageText(row, query)
+  const { text, fileName, caption } = messageText(row)
+  // A file's row: its name as the title, the caption under it starting just before the words, so they stay in view.
   return { kind: 'message', id: `m:${row.id}`, group: row.chat_id, chatId: row.chat_id, messageId: row.id, senderId: row.sender_user_id,
-    sender: row.sender_user_id === null ? null : row.sender_name,
-    text: shown, at: row.created_at, file: row.file_item_id !== null, fileName }
+    sender: row.sender_user_id === null ? null : row.sender_name, text: excerpt(fileName ?? text, query), at: row.created_at,
+    file: row.file_item_id !== null, fileName, caption: caption === null ? null : excerpt(caption, query, 8) }
 }
 
 function toSessionHit(hit: SessionTurnHit, me: string | null): SearchHit {
@@ -246,7 +248,7 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
     // Parse each timestamp once. Calling instant in the sort comparator would parse O(n log n) timestamps.
     const messageEntries = rows.map(row => {
       const hit = toMessageHit(row, query), at = instant(hit.at)
-      return { hit, at, score: score({ text: messageText(row, query).text, at, mentionsMe: row.mentions_reader, close: close(row.chat_id) }) }
+      return { hit, at, score: score({ text: messageText(row).text, at, mentionsMe: row.mentions_reader, close: close(row.chat_id) }) }
     })
     const sessionEntries = turnHits.filter(shownTurn).map(turn => {
       const hit = toSessionHit(turn, me), at = instant(hit.at)

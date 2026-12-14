@@ -26,12 +26,12 @@ export interface SessionTurnHit {
   at: string;
 }
 
-/** The visible part of a matched text around the query's first piece, for a result row. */
-export function excerpt(text: string, query: string): string {
+/** The visible part of a matched text around the query's first piece, for a result row: `lead` characters before it. */
+export function excerpt(text: string, query: string, lead = 30): string {
   const flat = text.replace(/\s+/g, ' ').trim();
   const first = query.trim().split(/\s+/)[0] ?? '';
   const at = matchRanges(flat, first)[0]?.start ?? 0;
-  const start = Math.max(0, at - 30);
+  const start = Math.max(0, at - lead);
   const end = Math.min(flat.length, start + 120);
   return `${start > 0 ? '…' : ''}${sliceWholeCharacters(flat, start, end)}${end < flat.length ? '…' : ''}`;
 }

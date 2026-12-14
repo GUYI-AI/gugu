@@ -236,14 +236,18 @@ describe('global search sender avatars', () => {
     const content = '[附件] image (407).png (image/png)\n[Size] 72471\n[Kind] image\n[Caption]\n现在在文件夹里面**创建文档**并重命名的链路很有问题'
     remote.messages.mockResolvedValue({ data: [{ ...rows[1]!, content }], error: null })
     await render('创建文档')
-    expect(options()[0]!.textContent).toContain('image (407).png 现在在文件夹里面创建文档并重命名')
+    const row = options()[0]!
+    expect(row.querySelector('.gg-list-row-title')?.textContent).toBe('image (407).png')
+    expect(row.textContent).toContain('小林 · 现在在文件夹里面创建文档并重命名')
   })
 
   it('keeps a file\'s name in the row when the words are deep in its caption', async () => {
     const content = `[附件] important-summary.pdf (application/pdf)\n[Size] 1\n[Kind] file\n[Caption]\n${'背景说明。'.repeat(60)}specificneedle behind the heading`
     remote.messages.mockResolvedValue({ data: [{ ...rows[1]!, content }], error: null })
     await render('specificneedle')
-    expect(options()[0]!.textContent).toMatch(/^important-summary\.pdf ….*specificneedle behind the heading/)
+    const row = options()[0]!
+    expect(row.querySelector('.gg-list-row-title')?.textContent).toBe('important-summary.pdf')
+    expect(row.textContent).toContain('小林 · …说明。背景说明。specificneedle behind the heading')
   })
 
   it('follows the existing task-agent binding and keeps an unbound turn unchanged', async () => {

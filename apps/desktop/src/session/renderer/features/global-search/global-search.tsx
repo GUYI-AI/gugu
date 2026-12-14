@@ -374,7 +374,8 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
             const sender = hit.kind === 'message' ? hit.sender ?? translate('globalSearch.system') : translate(hit.role === 'assistant' || hit.activity ? 'globalSearch.agent' : 'globalSearch.you')
             return (
               <ResultRow id={hit.id} testId="global-search-hit" face={<ResultAvatar hit={hit} name={sender} />}
-                title={<Highlighted text={hit.text} query={view.query} />} meta={formatWhen(hit.at)} subtitle={sender}
+                title={<Highlighted text={hit.text} query={view.query} />} meta={formatWhen(hit.at)}
+                subtitle={hit.kind === 'message' && hit.caption ? <>{sender} · <Highlighted text={hit.caption} query={view.query} /></> : sender}
                 selected={isSelected} onSelect={() => { if (!isSelected) updateSearchSession({ selectedId: hit.id }) }} onOpen={(beside) => open(hit, beside)} />
             )
           }}
