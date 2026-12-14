@@ -1,8 +1,0 @@
-{
-  "provenance": "[render-verify] code c4d9f3ecc64 · origin/dev 7aaaf1289b5 · 4 commits behind",
-  "family": "two deliveries during output (12 events)",
-  "runs": 4536,
-  "sampled": null,
-  "ms": 20457,
-  "byRule": {}
-}
