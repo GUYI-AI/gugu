@@ -1,4 +1,5 @@
 import { androidPushConfirmed, suppressAndroidLocalPushNotification } from '../mobile/android-push/androidPushState'
+import { readAndroidFreeCreditsStatus } from '../mobile/android-free-credits/startAndroidFreeCredits'
 import { nativeAndroidAccountClosure } from './androidAccountClosure'
 import { nativeAndroidAccountClosureV2 } from './androidAccountClosureV2'
 import { nativePhoneAgentHostAvailable } from './phoneAgentHostCapability'
@@ -206,6 +207,7 @@ export const capacitorPlatform: AppPlatform = {
     subscribe: (listener, onError) => subscribeNativeOpenedLinks('auth', listener, onError),
   },
   watchOpenedLinks: watchNativeOpenedLinks,
+  readDeviceFreeCreditsStatus: readAndroidFreeCreditsStatus,
   capabilities: { ...base.capabilities, clipboard: true, barcodeScan: true, notifications: true, backgroundWatch: true, appUpdates: true, shareToApps: true, externalFileOpen: true, mobileApps: true, phoneDevice: true, get conversationNotifications() { return conversationNotificationsAvailable() }, get phoneAgentHost() { return nativePhoneAgentHostAvailable('android') } },
   async writeClipboardText(value) {
     await Clipboard.write({ string: value })
