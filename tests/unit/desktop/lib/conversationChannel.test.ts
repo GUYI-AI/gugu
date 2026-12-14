@@ -776,3 +776,86 @@ describe('what reaches only me on user:', () => {
     expect(bus.topics()).toEqual([])
   })
 })
+
+// @@@head-gaps - cold review 6325398506: a read owed for a gap is checked again at its turn (a read sent meanwhile may
+// have covered it), and what tells a topic's group lives with its line and its account, no longer.
+const channel = await import('../../../../apps/desktop/src/lib/conversationChannel')
+describe('a topic owes a read for its group\'s head gap newer than its last read (@@@head-gaps)', () => {
+  const gaps = channel as typeof channel & { noteHeadGap: (viewer: string, group: string) => void; noteConversationGroup: (viewer: string, chat: string, group: string) => void; forgetHeadGaps?: (viewer: string) => void }
+  const GROUP = 'group-1'
+  const room = { ev: 1, latestSeq: 1, room: ROOM }
+  /** A topic line of viewer `who`: its socket stands; `ports` overrides what it is told. */
+  function topic(who: string, ports: Partial<Ports> = {}) {
+    const bus = topicBus(), name = `chat:${CHAT}`
+    const all = {
+      open: vi.fn(async () => room), land: vi.fn(async () => undefined),
+      eventsSince: vi.fn(async (ev: number) => ({ events: ev < 2 ? [readConversationEvent(CHAT, 'message', message(2, 2), who)] : [], truncated: false })),
+      read: vi.fn(), room: vi.fn(), failed: vi.fn(), current: vi.fn(), ...ports,
+    }
+    const link = { breaks: () => 0, onLook: () => () => undefined }
+    const { stop } = attachConversationChannel(CHAT, who, { ...bus, link, clock: createClock(() => true) }, all as Ports)
+    bus.stood(name); bus.settled(name)
+    return { ports: all as unknown as Record<'open' | 'eventsSince' | 'failed', ReturnType<typeof vi.fn>>, stop }
+  }
+
+  it('a gap before its first open is sent: the open covers it, nothing more is read', async () => {
+    const ready = Promise.withResolvers<void>()
+    const line = topic('viewer-1', { ready: () => ready.promise, group: () => GROUP, open: vi.fn(async () => ({ ev: 2, latestSeq: 2, room: ROOM })) } as Partial<Ports>)
+    gaps.noteConversationGroup('viewer-1', CHAT, GROUP) // the parent's way of telling it
+    await settle()
+    gaps.noteHeadGap('viewer-1', GROUP)
+    ready.resolve(); await settle(); await settle()
+    expect(line.ports.open).toHaveBeenCalledTimes(1)
+    expect(line.ports.eventsSince).not.toHaveBeenCalled()
+    line.stop()
+  })
+
+  it('a gap queued behind events_since(1), whose truncated answer opens it as of a later gap: nothing more is read, the number held stays', async () => {
+    const first = Promise.withResolvers<{ events: never[]; truncated: boolean }>()
+    const since = vi.fn((ev: number) => ev === 1 ? first.promise : Promise.reject(new Error('events_since failed')))
+    const open = vi.fn(async () => room).mockImplementationOnce(async () => room).mockImplementation(async () => ({ ev: 3, latestSeq: 3, room: ROOM }))
+    const line = topic('viewer-2', { group: () => GROUP, eventsSince: since, open } as Partial<Ports>)
+    gaps.noteConversationGroup('viewer-2', CHAT, GROUP)
+    await settle()
+    gaps.noteHeadGap('viewer-2', GROUP); await settle() // events_since(1) goes
+    gaps.noteHeadGap('viewer-2', GROUP) // another, while it is out
+    first.resolve({ events: [], truncated: true }) // too many: it is opened again, after the second gap
+    await settle(); await settle(); await settle()
+    expect(since.mock.calls).toEqual([[1]])
+    expect(open).toHaveBeenCalledTimes(2)
+    expect(heldConversationEv('viewer-2', CHAT)).toBe(3)
+    expect(line.ports.failed).not.toHaveBeenCalled()
+    line.stop()
+  })
+
+  it('a line stopped leaves nothing: the same topic attached again without its group reads nothing for a gap', async () => {
+    const before = topic('viewer-3', { group: () => GROUP } as Partial<Ports>)
+    gaps.noteConversationGroup('viewer-3', CHAT, GROUP)
+    await settle()
+    before.stop()
+    const again = topic('viewer-3'); await settle()
+    gaps.noteHeadGap('viewer-3', GROUP); await settle()
+    expect(again.ports.eventsSince).not.toHaveBeenCalled()
+    again.stop()
+  })
+
+  it('stopped and opened again, the P1 order still reads once: its open, the gap, then its group', async () => {
+    topic('viewer-4').stop()
+    const line = topic('viewer-4'); await settle()
+    gaps.noteHeadGap('viewer-4', GROUP); await settle()
+    expect(line.ports.eventsSince).not.toHaveBeenCalled()
+    gaps.noteConversationGroup('viewer-4', CHAT, GROUP); await settle()
+    expect(line.ports.eventsSince.mock.calls).toEqual([[1]])
+    line.stop()
+  })
+
+  it('another account\'s gaps, and its list stopped, read nothing for this account', async () => {
+    const line = topic('viewer-6', { group: () => GROUP } as Partial<Ports>); await settle()
+    gaps.noteHeadGap('viewer-5', GROUP)
+    gaps.forgetHeadGaps?.('viewer-5')
+    gaps.noteConversationGroup('viewer-5', CHAT, GROUP) // a late read of the topic for the account that left
+    gaps.noteConversationGroup('viewer-6', CHAT, GROUP); await settle()
+    expect(line.ports.eventsSince).not.toHaveBeenCalled()
+    line.stop()
+  })
+})

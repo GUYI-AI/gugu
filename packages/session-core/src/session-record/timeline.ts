@@ -278,11 +278,13 @@ class RecordTimeline implements SessionTimeline {
   private runtimeDirty = false;
   /**
    * The turns the runtime let go of that the fold has not drawn from the journal yet, oldest first: each is shown until
-   * it is (`journaled`), so a turn never leaves the timeline between its runtime letting go and its line being read. One
+   * it is (`journaled`, or stored: `onFold`), so a turn never leaves the timeline between its runtime letting go and its line being read. One
    * the runtime took back instead of ending (a prompt its agent refused) is never written: it goes when the runtime's
    * turn holds its message (`tookOver`).
    */
   private heldTurns: DrawnTurn[] = [];
+  /** The runtime's turn, when the fold stored it before the runtime let go of it: it is not held then (`onFold`). */
+  private storedRuntimeTurn: string | null = null;
   /** A drawn runtime turn as shown against one reading of the tail (`withRecordedPictures`). */
   private picturedTurns = new WeakMap<TranscriptTurn, { tail: readonly TranscriptTurn[]; value: TranscriptTurn }>();
   private liveReplyDirty = false;
@@ -345,6 +347,12 @@ class RecordTimeline implements SessionTimeline {
     if (change.reset || this.feed.epoch !== this.folded) this.reset(change.reset ?? 'source_replaced');
     else if (change.left) {
       for (const turn of change.left) this.leaving.set(turn.id, turn);
+      // The runtime's turns stored now are drawn from the store: the fold stores a turn in the same read that brought its
+      // journal line once nothing else is awaited for it, so that line may never stand in the tail (`journaled`).
+      const stored = new Set(change.left.map((turn) => turn.id));
+      const isStored = (turn: TranscriptTurn) => stored.has(turn.id) || stored.has(`${turn.id}@${turn.startedAt ?? 0}`);
+      this.heldTurns = this.heldTurns.filter((held) => !isStored(held.turn));
+      if (this.runtimeTurn && isStored(this.runtimeTurn)) this.storedRuntimeTurn = this.runtimeTurn.id;
       // A turn that left is read once more as it was written: a message in it retires its placeholder, as a page read does.
       const revision = this.echoes.revision;
       for (const turn of change.left) this.echoes.read(turn.seq, turn.seq + 1, [turn], (seq) => seq);
@@ -727,7 +735,8 @@ class RecordTimeline implements SessionTimeline {
     const prior = this.runtimeTurn;
     if (prior === turn) return;
     const moved = turn?.id !== prior?.id;
-    if (moved && prior) this.heldTurns.push({ turn: prior, before: this.endedBeforeRuntime, until: this.now() });
+    if (moved && prior && prior.id !== this.storedRuntimeTurn) this.heldTurns.push({ turn: prior, before: this.endedBeforeRuntime, until: this.now() });
+    if (moved) this.storedRuntimeTurn = null;
     if (turn && moved) {
       const before = endedTurnIds(this.feed.tail());
       // When the host attaches after the record was read, the record may already have closed its

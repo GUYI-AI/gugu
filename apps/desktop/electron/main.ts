@@ -92,6 +92,7 @@ import './owned-agent-changes' // load order only: used by ./sessionpage/desktop
 import './sessionpage/cloud-session-names' // load order only: used by ./sessionpage/desktop-identity-boot
 import './device-rpc-responder' // load order only: used by ./device-runtime-start
 import { registerAgentCreationToolsIpc } from './sessionpage/agent-creation-tools-ipc'
+import { refreshAgentNamingFacts } from './sessionpage/agent-naming'
 import { createPlatformCredentialRefresh } from './sessionpage/desktop-platform-credentials'
 import { installResourceMonitorHost } from './sessionpage/resource-monitor-host'
 import '@gugu/session-core/session-record/message-preview' // load order only: used by ./sessionpage/primary-device-rpc-host
@@ -1099,6 +1100,12 @@ registerSessionpageAgentIpcHandlers({
   localDeviceId,
   deviceRuntimeHost: () => state.deviceRuntimeHost,
   readAuth,
+  // My agents changed (renamed, made or removed anywhere): their tasks take the cloud names, and naming takes the numbers used.
+  ownedAgentsChanged: async () => {
+    void state.adoptCloudSessionNames?.()
+    const auth = await readAuth()
+    if (auth) refreshAgentNamingFacts(auth)
+  },
 })
 // 主进程 → 界面的事件只经这一个口发,通道名取自 MAIN_UI_EVENTS(preload 按同一份定义转发),❌ 手写通道字符串。
 function sendUiEvent<T>(event: EventDefinition<T>, ...payload: T extends void ? [] : [T]): void {
