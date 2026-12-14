@@ -145,10 +145,11 @@ interface RecoveryObservation {
 function same(a: Gen, b: Gen): boolean { return a.auth === b.auth && a.attempt === b.attempt; }
 /** How often owed read receipts are said again while any is owed. */
 const OWED_READ_SWEEP_MS = 60_000;
-/** The cloud refused the receipt itself (a 4xx, a permission denial): saying it again cannot help. */
+/** The cloud refused the receipt itself (a 4xx, a permission denial): saying it again cannot help. A timeout (408)
+ * or a rate limit (429) is not a refusal. */
 function refused(error: unknown): boolean {
   const { status, code } = (error ?? {}) as { status?: unknown; code?: unknown };
-  return (typeof status === 'number' && status >= 400 && status < 500) || code === '42501';
+  return (typeof status === 'number' && status >= 400 && status < 500 && status !== 408 && status !== 429) || code === '42501';
 }
 function terminal(life: Life): boolean { return life.kind === 'dormant' || life.kind === 'failed' || life.kind === 'archived'; }
 /**

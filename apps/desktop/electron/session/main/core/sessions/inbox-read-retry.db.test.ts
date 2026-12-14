@@ -73,12 +73,13 @@ it('an owed read receipt is said again by the sweep with no pull and no new mess
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   try {
     const said: string[] = [];
-    let answer: 'transient' | 'refused' | 'ok' = 'transient';
+    let answer: 'transient' | 'limited' | 'refused' | 'ok' = 'transient';
     const life: SessionLife = new SessionLife({ logger: { info: () => {} }, sessions: () => ['s'], store: () => lifeStore, adapter: () => { throw new Error('Must not start a provider'); },
       forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
       markRead: async row => {
         said.push(row.message.id);
         if (answer === 'transient') throw Object.assign(new Error('EgressError: egress connect'), { status: 0 });
+        if (answer === 'limited') throw Object.assign(new Error('rate limited'), { status: 429 });
         if (answer === 'refused') throw Object.assign(new Error('not authorized to mark read'), { status: 403 });
       },
       letGo: async () => {}, reportFailure: async () => {}, publish: vi.fn(), removed: vi.fn(), failed: vi.fn(), now: Date.now });
@@ -95,6 +96,10 @@ it('an owed read receipt is said again by the sweep with no pull and no new mess
     // Still failing a minute later: said again by the sweep, and still owed.
     await vi.advanceTimersByTimeAsync(60_000); await flush();
     expect(said.filter(id => id === lifeStore.row('s', first).message.id)).toHaveLength(2);
+    expect(lifeStore.acceptedUnsettled('s')).toEqual([first]);
+    // A rate limit is not a refusal: still owed, said again by the next sweep.
+    answer = 'limited';
+    await vi.advanceTimersByTimeAsync(60_000); await flush();
     expect(lifeStore.acceptedUnsettled('s')).toEqual([first]);
     // The network is back: the next sweep settles it.
     answer = 'ok';
