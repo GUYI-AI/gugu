@@ -13,12 +13,14 @@ import { DevicesContext } from '@/store/devicesContext'
 import { ToastContext } from '@/components/toastContext'
 import { unread } from '../../../support/testHarness'
 
-// The note's editor and @ are the composer's (ForwardNoteEditor); here it is a plain field saying which chat it may @ in.
+// The note's editor and @ are the composer's (ForwardNoteEditor); here it is a plain field saying which chat it may @ in,
+// addressing `noteAudience.ids` there.
+const noteAudience = vi.hoisted(() => ({ ids: ['agent-1'] }))
 vi.mock('../../../../apps/desktop/src/components/chat/ForwardNoteEditor', async () => {
   const { createElement: h } = await import('react')
   return { ForwardNoteEditor: ({ chat, onChange }: { chat: ChatItem | null; onChange: (note: { text: string; toUserIds: string[] }) => void }) =>
     h('input', { 'data-testid': 'forward-note', 'data-mention-chat': chat?.id ?? '',
-      onChange: (event: { target: { value: string } }) => onChange({ text: event.target.value, toUserIds: chat ? ['agent-1'] : [] }) }) }
+      onChange: (event: { target: { value: string } }) => onChange({ text: event.target.value, toUserIds: chat ? noteAudience.ids : [] }) }) }
 })
 // A person picked is their private chat once sending begins: here a fixed one, so the page's own steps are what is tested.
 const resolved = vi.hoisted(() => ({ ids: (ids: readonly string[]) => ids.map((id) => id.replace(/^person:/, 'dm-')) }))
@@ -177,6 +179,7 @@ beforeEach(() => {
 afterEach(() => {
   heldRosters.clear()
   freshRoster.mockReset()
+  noteAudience.ids = ['agent-1']
   act(() => root.unmount())
   container.remove()
   vi.restoreAllMocks()
@@ -544,6 +547,18 @@ it('does not add a roster request for an unaddressed room forward', async () => 
   await flush()
   expect(freshRoster).not.toHaveBeenCalled()
   expect(onForward).toHaveBeenCalledExactlyOnceWith(['destination'], { text: '', toUserIds: [] }, expect.any(Function))
+})
+
+it('does not add a roster request for a room forward that only mentions everyone', async () => {
+  const onForward = vi.fn(async () => {})
+  noteAudience.ids = ['*']
+  await open({ onForward, chats: groupTargets() })
+  await click($('[data-pick-row="destination"]'))
+  await typeNote('@所有人 please read')
+  await click($('[data-testid="forward-send"]'))
+  await flush()
+  expect(freshRoster).not.toHaveBeenCalled()
+  expect(onForward).toHaveBeenCalledExactlyOnceWith(['destination'], { text: '@所有人 please read', toUserIds: ['*'] }, expect.any(Function))
 })
 
 it('does not enqueue a forward if confirmation is cancelled while the roster is being checked', async () => {
