@@ -52,7 +52,6 @@ import {
 } from '../../cloud/deviceCommands'
 import type { DeviceOperationTimeoutOverrides } from '../../cloud/deviceOperationTimeouts'
 import { encodeTypedId } from '../../shared/typedId.mjs'
-import type { ThreadMessageRow } from './threadBootstrap'
 import { coreLogger } from '../../log'
 import { buildAgentDeliveryEnvelope, buildSystemTaskEnvelope, formatDeliveryTimestamp } from './deliveryEnvelope'
 import type { ChatKind } from '../../shared/types/chat'
@@ -115,7 +114,6 @@ export interface AgentDeliverDevicePayload {
   listen_mode?: unknown
   to_user_ids?: unknown
   is_whisper?: unknown
-  thread_root_id?: unknown
   /** 不是聊天来的:一个 App 的 id,那个 App 里的一件事(没有 chat_id,内容由它的程序给,appInbox.ts)。 */
   source?: unknown
 }
@@ -328,19 +326,12 @@ export interface HandleAgentDeliverDeviceCommandOptions {
   signal?: AbortSignal
   reportRuntimeState?: (state: AgentRuntimeStateReport) => Promise<void> | void
   onRuntimeStateReportError?: (error: unknown) => void
-  // @@@gugu-id-envelope - injected so production resolves sender 咕咕号 + display name (thread bootstrap labels)
-  resolveGuguIds?: (
-    userIds: Array<string | undefined>,
-    accessToken: string | undefined
-  ) => Promise<Map<string, GuguIdentity>>
   // @@@delivered-read-eager (#800) - injectable so cursor advance is unit-testable without a live RPC.
   markDeliveredRead?: (input: AgentDeliveredMessageRead) => Promise<void> | void
   // @@@agent-init-held (#1594) - the command's created_at, bounding the transient-infrastructure
   // held-retry window: a transient network failure re-queues (held) only within
   // AGENT_INIT_HELD_TIMEOUT_MS of creation (withinAgentInitHeldWindow), else it lands a terminal failure.
   commandCreatedAt?: string
-  // @@@1379 thread bootstrap — host 注入:取某 thread 历史(时间正序),给「首进 thread」注入上下文 seed。
-  fetchThreadMessages?: (chatId: string, threadRootId: string) => Promise<ThreadMessageRow[]>
   /** Test seam: override the reader (unit tests drive the pull deterministically). */
   pullInbox?: (agentUserId: string, deps: AgentInboxReaderDeps) => Promise<AgentInboxPullResult>
   /** Test seam: extra reader deps overrides (fetchUnread/markRead/…). */
@@ -531,7 +522,6 @@ export async function handleAgentCreateDeviceCommand(
             senderUserId: options.ownerUserId!,
             content: initialText,
             replyTo: null,
-            threadRootId: null,
           },
           await firstTurnSenderIdentity(options),
           { publicId: initialChatPublicId, name: null, kind: (initialChatKind || 'dm') as ChatKind },
@@ -644,8 +634,6 @@ export async function handleAgentDeliverDeviceCommand(
     env,
     runtimeBridge,
     ...(appSource ? { appSource } : {}),
-    fetchThreadMessages: options.fetchThreadMessages,
-    resolveGuguIds: options.resolveGuguIds,
     markDeliveredRead: options.markDeliveredRead,
     overrides: options.readerDeps,
   })
@@ -688,7 +676,7 @@ function discloseMissingAgent(
   return text(payload.source)
     ? discloseAppUndeliverable(text(payload.source), guguUserId, payload as Record<string, unknown>, options)
     : discloseUndeliverable(
-      { agentUserId: guguUserId, chatId, messageId, threadRootId: text(payload.thread_root_id) || null, isWhisper: payload.is_whisper === true },
+      { agentUserId: guguUserId, chatId, messageId, isWhisper: payload.is_whisper === true },
       options,
     )
 }
@@ -699,11 +687,6 @@ export function agentInboxDepsFromBridge(input: {
   ownerUserId?: string
   env?: NodeJS.ProcessEnv
   runtimeBridge: AgentRuntimeBridge
-  fetchThreadMessages?: (chatId: string, threadRootId: string) => Promise<ThreadMessageRow[]>
-  resolveGuguIds?: (
-    userIds: Array<string | undefined>,
-    accessToken: string | undefined,
-  ) => Promise<Map<string, GuguIdentity>>
   markDeliveredRead?: (read: AgentDeliveredMessageRead) => Promise<void> | void
   overrides?: Partial<AgentInboxReaderDeps>
   /** The App this command named: its failure to answer is this command's. */
@@ -737,8 +720,6 @@ export function agentInboxDepsFromBridge(input: {
     ...(bridge.deliveryTiming
       ? { deliveryTiming: (agentUserId: string) => bridge.deliveryTiming!(agentUserId) }
       : {}),
-    ...(input.fetchThreadMessages ? { fetchThreadMessages: input.fetchThreadMessages } : {}),
-    ...(input.resolveGuguIds ? { resolveGuguIds: input.resolveGuguIds } : {}),
     ...(input.markDeliveredRead
       ? { markRead: async (read: AgentDeliveredMessageRead) => { await input.markDeliveredRead!(read) } }
       : {}),
@@ -1082,7 +1063,7 @@ async function discloseAppUndeliverable(
 }
 
 async function discloseUndeliverable(
-  input: { agentUserId: string; chatId: string; messageId: string; threadRootId: string | null; isWhisper: boolean },
+  input: { agentUserId: string; chatId: string; messageId: string; isWhisper: boolean },
   options: HandleAgentDeliverDeviceCommandOptions,
 ): Promise<boolean> {
   // This row is public: saying it about a whisper would tell the chat who was whispered to. The command error stays private.
@@ -1098,7 +1079,7 @@ async function discloseUndeliverable(
     ?? ((row: Parameters<typeof postDeliveryDisclosureRow>[0]) => postDeliveryDisclosureRow(row, options.accessToken!))
   const key = `undeliverable:${input.agentUserId}:${input.messageId}`
   try {
-    await post({ agentUserId: input.agentUserId, chatId: input.chatId, threadRootId: input.threadRootId, key, reason: 'undelivered' })
+    await post({ agentUserId: input.agentUserId, chatId: input.chatId, key, reason: 'undelivered' })
     return true
   } catch (error) {
     log.error(

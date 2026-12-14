@@ -962,7 +962,7 @@ describe('a message that cannot be read', () => {
     await wait(1_000)
     counts()
     const failed = vi.fn()
-    const stop = attachChatLine({ userId: 'me', chatId: 'g2', open: () => openConversation('me', 'g2'), failed, current: vi.fn(), threadRootId: () => null, setThreadMessages: vi.fn(),
+    const stop = attachChatLine({ userId: 'me', chatId: 'g2', open: () => openConversation('me', 'g2'), failed, current: vi.fn(),
       noteCommittedMessages: vi.fn(), setMemberReadSeqs: vi.fn(), readMemberReadSeqs: () => ({}) })
     const held = async (): Promise<string[]> => {
       let rows: string[] | null = null
@@ -1012,7 +1012,7 @@ describe('a network that lets HTTP through and no socket (SPEC scenario 16)', ()
     const open = async (chatId: string) => {
       let done = false
       closing.push(attachChatLine({ userId: 'me', chatId, open: () => openConversation('me', chatId).then(opened => { done = true; return opened }), failed: vi.fn(), current: vi.fn(),
-        threadRootId: () => null, setThreadMessages: vi.fn(), noteCommittedMessages: vi.fn(), setMemberReadSeqs: vi.fn(), readMemberReadSeqs: () => ({}) }))
+        noteCommittedMessages: vi.fn(), setMemberReadSeqs: vi.fn(), readMemberReadSeqs: () => ({}) }))
       await vi.waitFor(async () => { await wait(); expect(done).toBe(true) })
     }
     const held = async (chatId: string) => {

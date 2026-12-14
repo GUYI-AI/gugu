@@ -71,7 +71,6 @@ vi.mock('../../../../apps/desktop/src/lib/chat', () => ({
     // @@@5856 话题分栏是**另一条 chat**,它自己拉自己的消息 —— 所以这份 mock 必须给 getMessages,
     // 否则分栏一挂载就抛(而抛出的位置在 effect 里,表现成「面板没出来」,很容易误读成入口没接上)。
     getMessages: vi.fn(async () => []),
-    getThreadMessages: vi.fn(async () => []),
     // The chat surface reads the viewer's authority from the server projection (group_info_as).
     getGroupChatSettings: vi.fn(async () => ({ id: 'chat-1', my_role: 'member', can_manage: false, can_dissolve: false, can_archive_topic: false, allow_member_invite: false })),
   },

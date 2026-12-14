@@ -196,10 +196,9 @@ it.each(['light', 'dark'])('centers +5 in the %s group running pill at 375px and
 })
 
 const surfaces = [
-  { name: 'topic', kind: 'topic', thread: false },
-  { name: 'group', kind: 'group', thread: false },
-  { name: 'thread', kind: 'group', thread: true },
-  { name: 'dm', kind: 'dm', thread: false },
+  { name: 'topic', kind: 'topic' },
+  { name: 'group', kind: 'group' },
+  { name: 'dm', kind: 'dm' },
 ] as const
 for (const surface of surfaces) for (const theme of ['light', 'dark']) {
   it(`${surface.name} ${theme}: the transcript does not show through the running pills while it scrolls behind them`, async () => {
@@ -215,7 +214,7 @@ for (const surface of surfaces) for (const theme of ['light', 'dark']) {
     await renderWithAppProviders(harness, <LocalizationProvider><PhoneViewportShell mobile style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
       <ChatAreaPanel mobile imPage />
     </PhoneViewportShell></LocalizationProvider>, { chat: {
-      activeChat: room, activeChatId: room.id, activeThreadRootId: surface.thread ? 'strip-0' : null,
+      activeChat: room, activeChatId: room.id,
       messages: Array.from({ length: 6 }, (_, i) => message({ id: `strip-${i}`, seq: i + 1, chat_id: room.id, content: line.repeat(3) })),
     } })
     const root = harness.container

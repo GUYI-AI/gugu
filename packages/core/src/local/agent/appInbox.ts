@@ -71,8 +71,6 @@ export function appInboxUnreadRow(source: string, raw: AppInboxRow): AgentInboxU
     replyToMessageId: null,
     replyToSenderUserId: null,
     replyToContent: null,
-    threadRootId: null,
-    isThreadRoot: false,
     createdAt: raw.created_at,
     app: {
       source,

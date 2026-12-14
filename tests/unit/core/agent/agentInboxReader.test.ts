@@ -56,7 +56,6 @@ type CloudRow = {
   replyToSenderUserId?: string | null
   replyToMessageId?: string | null
   replyToContent?: string | null
-  threadRootId?: string | null
   /** #5258:入群门比的是这一格。缺省 = 会话开张那一刻,即所有成员都在场之后。 */
   createdAt?: string
   ingestSeq?: number
@@ -159,8 +158,6 @@ class FakeCloud {
         replyToMessageId: row.replyToMessageId ?? null,
         replyToSenderUserId: row.replyToSenderUserId ?? null,
         replyToContent: row.replyToContent ?? null,
-        threadRootId: row.threadRootId ?? null,
-        isThreadRoot: false,
         createdAt: row.createdAt ?? this.now,
         scanFence: input.scanFence ?? this.ingest,
       })
@@ -443,7 +440,7 @@ describe('an enqueuing host (session-life)', () => {
     const { deps } = makeDeps(cloud, { postDisclosure: async (row) => { said.push({ reason: row.reason }) }, markRead: async ({ messageId }) => { marked.push(messageId) } })
     const source = (seq: number) => ({ row: { ...row(seq), chatKind: 'dm', chatPublicId: null, chatName: null, chatCreatorUserId: null, listenMode: 'active',
       notificationLevel: 'all', lastReadSeq: 0, senderType: 'human', senderDisplayName: null, senderGuguNumber: null, contentType: 'text', toUserIds: null,
-      isWhisper: false, replyToMessageId: null, replyToSenderUserId: null, replyToContent: null, threadRootId: null, isThreadRoot: false } as AgentInboxUnreadRow })
+      isWhisper: false, replyToMessageId: null, replyToSenderUserId: null, replyToContent: null } as AgentInboxUnreadRow })
     await discloseInboxRowsFailed(AGENT, [source(1)], deps, { kind: 'unknown' })
     await discloseInboxRowsFailed(AGENT, [source(2)], deps, { kind: 'retained' })
     expect(said.map((entry) => entry.reason)).toEqual(['outcomeUnknown', 'notAdmitted'])
@@ -458,7 +455,7 @@ describe('an enqueuing host (session-life)', () => {
     const { deps } = makeDeps(cloud, { postDisclosure: async (row) => { said.push({ reason: row.reason, chatId: row.chatId, turn: row.key.startsWith('turn-failure:'), detail: row.detail }) }, markRead: async ({ messageId }) => { marked.push(messageId) } })
     const source = { row: { ...row(1), chatKind: 'group', chatPublicId: null, chatName: null, chatCreatorUserId: null, listenMode: 'active',
       notificationLevel: 'all', lastReadSeq: 0, senderType: 'human', senderDisplayName: null, senderGuguNumber: null, contentType: 'text', toUserIds: [AGENT],
-      isWhisper: false, replyToMessageId: null, replyToSenderUserId: null, replyToContent: null, threadRootId: null, isThreadRoot: false } as AgentInboxUnreadRow }
+      isWhisper: false, replyToMessageId: null, replyToSenderUserId: null, replyToContent: null } as AgentInboxUnreadRow }
     const disclosure = await discloseInboxRowsFailed(AGENT, [source], deps, { kind: 'turnFailed', cause: { name: 'WireError', message: 'The Claude Agent process exited unexpectedly' } })
     expect(disclosure).toEqual({ said: true, reason: 'generic' })
     // Unclassified, so the row says the agent's own error as it was given.
@@ -473,7 +470,7 @@ describe('an enqueuing host (session-life)', () => {
     const { deps } = makeDeps(cloud, { postDisclosure: async (row) => { said.push({ reason: row.reason }) } })
     const source = (seq: number, isWhisper: boolean) => ({ row: { ...row(seq), chatKind: 'group', chatPublicId: null, chatName: null, chatCreatorUserId: null, listenMode: 'active',
       notificationLevel: 'all', lastReadSeq: 0, senderType: 'human', senderDisplayName: null, senderGuguNumber: null, contentType: 'text', toUserIds: [AGENT],
-      isWhisper, replyToMessageId: null, replyToSenderUserId: null, replyToContent: null, threadRootId: null, isThreadRoot: false } as AgentInboxUnreadRow })
+      isWhisper, replyToMessageId: null, replyToSenderUserId: null, replyToContent: null } as AgentInboxUnreadRow })
     await discloseInboxRowsFailed(AGENT, [source(1, true)], deps, { kind: 'failed', cause: new Error('fetch failed') })
     expect(said).toEqual([])
     await discloseInboxRowsFailed(AGENT, [source(1, true), source(2, false)], deps, { kind: 'failed', cause: new Error('fetch failed') })
@@ -488,7 +485,7 @@ describe('an enqueuing host (session-life)', () => {
     const { deps } = makeDeps(cloud, { postDisclosure: async (row) => { said.push({ reason: row.reason }) } })
     const source = (seq: number, isWhisper: boolean) => ({ row: { ...row(seq), chatKind: 'group', chatPublicId: null, chatName: null, chatCreatorUserId: null, listenMode: 'active',
       notificationLevel: 'all', lastReadSeq: 0, senderType: 'human', senderDisplayName: null, senderGuguNumber: null, contentType: 'text', toUserIds: [AGENT],
-      isWhisper, replyToMessageId: null, replyToSenderUserId: null, replyToContent: null, threadRootId: null, isThreadRoot: false } as AgentInboxUnreadRow })
+      isWhisper, replyToMessageId: null, replyToSenderUserId: null, replyToContent: null } as AgentInboxUnreadRow })
     await expect(discloseInboxRowsFailed(AGENT, [source(1, true)], deps, { kind: 'failed', cause: { name: 'Error', message: "You've hit your weekly limit" } }))
       .resolves.toEqual({ said: false, reason: 'weeklyQuota' })
     await expect(discloseInboxRowsFailed(AGENT, [source(2, false)], deps, { kind: 'failed', cause: { name: 'TypeError', message: 'fetch failed' } }))
@@ -539,109 +536,6 @@ beforeEach(() => {
 })
 
 describe('inbox batch request budgets', () => {
-  const chatId = '60000000-0000-4000-8000-000000000001'
-  const thread = (index: number) => `61000000-0000-4000-8000-${String(index).padStart(12, '0')}`
-  const seed = 'BATCH-THREAD-CONTEXT'
-
-  function batch(roots: number[], timing: AgentInboxDeliveryTiming = 'idle-only') {
-    const cloud = new FakeCloud()
-    cloud.addChat(chatId, 'dm')
-    cloud.join(chatId, AGENT)
-    const append = (seq: number, root: number) => cloud.post({
-      chatId, id: `62000000-0000-4000-8000-${String(seq).padStart(12, '0')}`, seq,
-      senderUserId: HUMAN, senderType: 'human', content: `Batch message ${seq}`, threadRootId: thread(root),
-    })
-    roots.forEach((root, index) => append(index + 1, root))
-    const fetchThreadMessages = vi.fn(async () => [{ senderUserId: HUMAN, content: seed, createdAt: cloud.now }])
-    const resolveGuguIds = vi.fn(async () => new Map([[HUMAN, { guguNumber: 1001, displayName: 'Ada' }]]))
-    const d = makeDeps(cloud, { fetchThreadMessages, resolveGuguIds, deliveryTiming: () => timing, postDisclosure: async () => {} })
-    return { ...d, append, fetchThreadMessages, resolveGuguIds }
-  }
-
-  it('t1: fetches one seed for three idle admissions and attaches it only to the first', async () => {
-    const d = batch([1, 1, 1])
-    expect(await pullAgentInbox(AGENT, d.deps)).toMatchObject({ injected: 3, verdict: 'accepted' })
-    expect({ fetches: d.fetchThreadMessages.mock.calls.length, identities: d.resolveGuguIds.mock.calls.length,
-      contexts: d.injections.map((entry) => entry.text.includes(seed)) })
-      .toEqual({ fetches: 1, identities: 1, contexts: [true, false, false] })
-  })
-
-  it('t2: attaches one seed when the three rows share a next-tool-call unit', async () => {
-    const d = batch([1, 1, 1], 'next-tool-call')
-    await pullAgentInbox(AGENT, d.deps)
-    expect(d.injections).toHaveLength(1)
-    expect({ fetches: d.fetchThreadMessages.mock.calls.length, identities: d.resolveGuguIds.mock.calls.length,
-      contexts: d.injections[0]!.text.split(seed).length - 1 }).toEqual({ fetches: 1, identities: 1, contexts: 1 })
-  })
-
-  it('t3: fetches one seed for each of two threads in the same batch', async () => {
-    const d = batch([1, 1, 2, 2])
-    await pullAgentInbox(AGENT, d.deps)
-    expect({ fetches: d.fetchThreadMessages.mock.calls.length, identities: d.resolveGuguIds.mock.calls.length,
-      contexts: d.injections.map((entry) => entry.text.includes(seed)) })
-      .toEqual({ fetches: 2, identities: 2, contexts: [true, false, true, false] })
-  })
-
-  it('t4: a settled thread needs no seed requests in the next batch', async () => {
-    const d = batch([1, 1, 1])
-    await pullAgentInbox(AGENT, d.deps)
-    d.fetchThreadMessages.mockClear()
-    d.resolveGuguIds.mockClear()
-    d.injections.length = 0
-    d.append(4, 1)
-    await pullAgentInbox(AGENT, d.deps)
-    expect(d.fetchThreadMessages).not.toHaveBeenCalled()
-    expect(d.resolveGuguIds).not.toHaveBeenCalled()
-    expect(d.injections.map((entry) => entry.text.includes(seed))).toEqual([false])
-  })
-
-  it('t5: a rejected admission leaves bootstrap uncommitted so a later item fetches once again', async () => {
-    const d = batch([1, 1, 1])
-    installTerminalRejections(d.deps)
-    const inject = d.deps.inject
-    d.deps.inject = async () => { throw new Error('admission rejected') }
-    await expect(pullAgentInbox(AGENT, d.deps)).rejects.toThrow('admission rejected')
-    const first = { fetches: d.fetchThreadMessages.mock.calls.length, identities: d.resolveGuguIds.mock.calls.length }
-    d.fetchThreadMessages.mockClear()
-    d.resolveGuguIds.mockClear()
-    d.deps.inject = inject
-    d.append(4, 1)
-    await pullAgentInbox(AGENT, d.deps)
-    expect({ first, second: { fetches: d.fetchThreadMessages.mock.calls.length, identities: d.resolveGuguIds.mock.calls.length },
-      contexts: d.injections.map((entry) => entry.text.includes(seed)) })
-      .toEqual({ first: { fetches: 1, identities: 1 }, second: { fetches: 1, identities: 1 }, contexts: [true] })
-  })
-
-  it('a rejected first queued item passes the uncommitted thread seed to the next item without refetching', async () => {
-    const d = batch([1, 1, 1])
-    installTerminalRejections(d.deps)
-    const inject = d.deps.inject
-    d.deps.inject = async input => {
-      if (input.sources?.[0]?.row.seq === 1) throw new Error('bad first item')
-      return inject(input)
-    }
-    await expect(pullAgentInbox(AGENT, d.deps)).rejects.toThrow('bad first item')
-    expect(d.injections.map(entry => entry.text.includes(seed))).toEqual([true, false])
-    expect(d.fetchThreadMessages).toHaveBeenCalledTimes(1)
-    expect(d.resolveGuguIds).toHaveBeenCalledTimes(1)
-  })
-
-  it('t6: a failed fetch is tried once this batch and retried for the next batch', async () => {
-    const d = batch([1, 1, 1])
-    d.fetchThreadMessages.mockRejectedValue(new Error('thread unavailable'))
-    await pullAgentInbox(AGENT, d.deps)
-    const first = { fetches: d.fetchThreadMessages.mock.calls.length, identities: d.resolveGuguIds.mock.calls.length,
-      contexts: d.injections.map((entry) => entry.text.includes(seed)) }
-    d.fetchThreadMessages.mockClear()
-    d.fetchThreadMessages.mockResolvedValue([{ senderUserId: HUMAN, content: seed, createdAt: '2026-08-29T00:00:00Z' }])
-    d.injections.length = 0
-    d.append(4, 1)
-    await pullAgentInbox(AGENT, d.deps)
-    expect({ first, second: { fetches: d.fetchThreadMessages.mock.calls.length, identities: d.resolveGuguIds.mock.calls.length,
-      contexts: d.injections.map((entry) => entry.text.includes(seed)) } })
-      .toEqual({ first: { fetches: 1, identities: 0, contexts: [false, false, false] }, second: { fetches: 1, identities: 1, contexts: [true] } })
-  })
-
   function appBatch(timing: AgentInboxDeliveryTiming) {
     const key = '63000000-0000-4000-8000-000000000001'
     const rows = [1, 2].map((seq) => appInboxUnreadRow('notes', {
@@ -680,7 +574,7 @@ describe('reader 对 RPC 交来的行不做资格判断', () => {
     id: '10000000-0000-4000-8000-00000000000f', seq: 1, senderUserId: HUMAN, senderType: 'human', senderDisplayName: 'Ada',
     senderGuguNumber: null, content: 'hi', contentType: 'text', toUserIds: null, isWhisper: false,
     replyToMessageId: null, replyToSenderUserId: null, replyToContent: null,
-    threadRootId: null, isThreadRoot: false, createdAt: '2026-08-29T10:00:00.000Z',
+    createdAt: '2026-08-29T10:00:00.000Z',
   }
 
   it('injects senderless system events once, under the system identity', async () => {
@@ -731,7 +625,7 @@ describe('reader 对 RPC 交来的行不做资格判断', () => {
   })
 
   it('a sender-less row is either a system notice or a webhook\'s message; anything else is refused', () => {
-    const input = { guguUserId: AGENT, chatId: base.chatId, messageId: base.id, senderUserId: null, contentType: 'text', content: 'x', replyTo: null, threadRootId: null }
+    const input = { guguUserId: AGENT, chatId: base.chatId, messageId: base.id, senderUserId: null, contentType: 'text', content: 'x', replyTo: null }
     const chat = { publicId: 1, name: 'g', kind: 'group' as const }
     expect(() => buildAgentDeliveryEnvelope(input, new Map(), chat, 'now')).toThrow('only a system or webhook chat message may omit its sender identity')
     expect(buildAgentDeliveryEnvelope({ ...input, viaWebhook: { id: 'h', name: 'CI' } }, new Map(), chat, 'now')).toContain('from_id="webhook:h"')
@@ -775,7 +669,7 @@ describe('reader 对 RPC 交来的行不做资格判断', () => {
 })
 
 describe('P-E4 离线追赶:未读行逐条受理,由队列 drain 合批', () => {
-  it.each([null, 'thread-root'])('preserves body and mention context with thread %s', async (threadRootId) => {
+  it('preserves body and mention context', async () => {
     const cloud = new FakeCloud()
     cloud.addChat('00000000-0000-4000-8000-00000000000c', 'dm')
     cloud.join('00000000-0000-4000-8000-00000000000c', AGENT)
@@ -783,7 +677,6 @@ describe('P-E4 离线追赶:未读行逐条受理,由队列 drain 合批', () =>
     cloud.post({
       chatId: '00000000-0000-4000-8000-00000000000c',
       id: '10000000-0000-4000-8000-000000000013',
-      threadRootId,
       seq: 1,
       senderUserId: HUMAN,
       senderType: 'human',
@@ -791,9 +684,7 @@ describe('P-E4 离线追赶:未读行逐条受理,由队列 drain 合批', () =>
       toUserIds: [AGENT, OTHER_AGENT],
     })
     cloud.identities.set(OTHER_AGENT, { guguNumber: null, displayName: 'Codex 2', isAgent: true })
-    const { deps, injections } = makeDeps(cloud, {
-      fetchThreadMessages: async () => [{ senderUserId: HUMAN, content: 'Earlier thread context', createdAt: '2026-09-20T10:00:00Z' }],
-    })
+    const { deps, injections } = makeDeps(cloud)
 
     await expect(pullAgentInbox(AGENT, deps)).resolves.toMatchObject({ injected: 1, verdict: 'accepted' })
     expect(injections[0]!.text).toContain(
@@ -803,7 +694,6 @@ describe('P-E4 离线追赶:未读行逐条受理,由队列 drain 合批', () =>
     expect(injections[0]!.text).not.toContain('scope=')
     expect(injections[0]!.text).not.toContain('send with session_message')
     expect(cloud.rows[0]!.content).toBe('@Codex 2 DM-MENTION-9440')
-    if (threadRootId) expect(injections[0]!.text).toContain('<thread_context>')
   })
 
   // A quoted message names its sender, even when that is the receiving agent itself (its owner replying to what the agent
@@ -1462,12 +1352,13 @@ describe('三态判决与失败面', () => {
     const post = vi.fn<typeof fetch>(async () => new Response('', { status: 201 }))
     vi.stubGlobal('fetch', post)
     try {
-      await postDeliveryDisclosureRow({ agentUserId: AGENT, chatId: 'chat-a', key: 'notice', threadRootId: null, reason: 'notAdmitted' }, 'test-token')
+      await postDeliveryDisclosureRow({ agentUserId: AGENT, chatId: 'chat-a', key: 'notice', reason: 'notAdmitted' }, 'test-token')
       const body = JSON.parse(post.mock.calls[0]![1]!.body as string)
       // A notice addresses no one: a reply target reads to the backend as naming its sender, and two agents' failure
-      // notices then woke each other in turn. It stays in its thread.
+      // notices then woke each other in turn. It goes on the chat's main timeline.
       expect(body).not.toHaveProperty('reply_to_message_id')
-      expect(body).toMatchObject({ content_type: 'system', thread_root_id: null, is_thread_root: false })
+      expect(body).toMatchObject({ content_type: 'system' })
+      expect(body).not.toHaveProperty('thread_root_id')
       expect(body.content).toBe('消息已保留，助理就绪后回复。')
       expect(body.content).not.toMatch(/failed|could not hand|失败/)
     } finally { vi.unstubAllGlobals() }
@@ -1891,7 +1782,7 @@ describe('a failure notice from another agent reaches the agent whose message it
     const post = vi.fn<typeof fetch>(async () => new Response('', { status: 201 }))
     vi.stubGlobal('fetch', post)
     try {
-      const row = { agentUserId: OTHER_AGENT, chatId: CHAT, key: NOTICE, threadRootId: null, reason: 'quota' as const }
+      const row = { agentUserId: OTHER_AGENT, chatId: CHAT, key: NOTICE, reason: 'quota' as const }
       await postDeliveryDisclosureRow(row, 'test-token')
       await postDeliveryDisclosureRow(row, 'test-token')
       const [first, second] = post.mock.calls.map((call) => JSON.parse(call[1]!.body as string))

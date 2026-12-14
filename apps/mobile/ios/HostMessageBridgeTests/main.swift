@@ -142,9 +142,9 @@ private final class Fixture {
         try require(bare["code"] as? String == "invalid_args", "Bare digits were taken as a message reference")
         let missing = try refs.invoke(refsBridge, "message_send", ["chat_id": refs.chat, "text": "missing seq", "to_user_ids": ["user:\(refs.recipient)"], "reply_to_message_id": "#20"])
         try require(missing["code"] as? String == "invalid_args", "A seq no timeline holds was not refused")
-        let threadRead = try refs.invoke(refsBridge, "message_history", ["chat_id": refs.chat, "thread_root_id": "#19"])
-        let threadQuery = refs.requestBodies.last { $0["p_limit"] as? Int == 20 }
-        try require(threadRead["ok"] as? Bool == true && threadQuery?["p_thread_root_id"] as? String == onMain, "thread_root_id #<seq> did not read that thread")
+        let historyRead = try refs.invoke(refsBridge, "message_history", ["chat_id": refs.chat])
+        let historyQuery = refs.requestBodies.last { $0["p_limit"] as? Int == 20 }
+        try require(historyRead["ok"] as? Bool == true && historyQuery?["p_thread_root_id"] is NSNull, "History did not read the chat's main timeline")
         cases.append("message_references_take_full_id_prefix_or_seq_on_any_timeline")
         print(String(decoding: try JSONSerialization.data(withJSONObject: ["result": "pass", "kind": "native_message_outbox_APFS_with_synthetic_agent_as_HTTP", "cases": cases, "realCloudHTTPCalls": 0, "realMessagesSent": 0, "realModelCalls": 0, "iosAppRuns": 0], options: [.prettyPrinted, .sortedKeys]), as: UTF8.self))
     }

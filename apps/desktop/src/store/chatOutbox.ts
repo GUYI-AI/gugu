@@ -90,7 +90,7 @@ export interface ChatOutbox {
   discard(clientMessageId: string): Promise<void>
   /** The account's chat writes once loaded; uploads interrupted by a restart now need their file again. */
   restore(): Promise<OutboxRecord[]>
-  pendingFor(chatId: string, threadRootId: string | null): OutboxRecord[]
+  pendingFor(chatId: string): OutboxRecord[]
   /** Resolves when confirmed; rejects when it fails or is discarded. */
   delivered(clientMessageId: string): Promise<void>
 }
@@ -124,8 +124,8 @@ export function createChatOutbox(outbox: Outbox, deps: ChatOutboxDeps): ChatOutb
       if (chatItem(id)) await outbox.discard(id)
     },
     restore: () => restoreChatOutbox(outbox, chatItem),
-    pendingFor: (chatId, threadRootId) => (outbox.items() as OutboxItem<ChatSend>[])
-      .filter((item) => item.kind === CHAT_MESSAGE && item.payload.chatId === chatId && (item.payload.payload.threadRootId ?? null) === threadRootId)
+    pendingFor: (chatId) => (outbox.items() as OutboxItem<ChatSend>[])
+      .filter((item) => item.kind === CHAT_MESSAGE && item.payload.chatId === chatId)
       .map(recordOf),
     delivered: async (id) => { await outbox.settled(id) },
   }

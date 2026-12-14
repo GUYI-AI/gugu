@@ -123,12 +123,7 @@ final class GuguIOSMessageBridge {
                                         let limit = args["limit"] as? Int ?? 20
                                         guard (1...100).contains(limit), args["limit"] == nil || args["limit"] is Int else { throw Self.failure("invalid_args", "History limit is invalid") }
                                         if let raw = args["before_seq"], !(raw is Int) { throw Self.failure("invalid_args", "History sequence must be an integer") }
-                                        self.messageRef(args["thread_root_id"], chat: chat, agentId: context.agentUserId, authorize) { resolved in self.queue.async {
-                                            do {
-                                                let thread = try resolved.get()
-                                                self.perform(.chatHistory(chatId: chat, agentId: context.agentUserId, before: args["before_seq"] as? Int, limit: limit, thread: thread), authorize) { done($0.map { Self.typed($0, messages: true) }) }
-                                            } catch { done(.failure(error)) }
-                                        } }
+                                        self.perform(.chatHistory(chatId: chat, agentId: context.agentUserId, before: args["before_seq"] as? Int, limit: limit), authorize) { done($0.map { Self.typed($0, messages: true) }) }
                                     } catch { done(.failure(error)) }
                                 } }
                             } catch { done(.failure(error)) }
@@ -200,18 +195,10 @@ final class GuguIOSMessageBridge {
         } catch { done(.failure(error)) }
         } }
     }
-    /// A message of `chat` as the agent wrote it — `msg:<id>`, its first 8+ characters, or `#<seq>` — as its full id; nil when
-    /// absent. The same contract as the desktop's idPrefix.ts: a prefix or a seq is one messages_by_id_as read among the
-    /// messages the agent can read in this chat, on any of its timelines. Bare digits are not a seq: eight of them already
-    /// read as an id prefix.
-    private func messageRef(_ value: Any?, chat: String, agentId: String, _ authorize: @escaping Authorize, _ done: @escaping (Result<String?, Error>) -> Void) {
-        if let written = (value as? String)?.trimmingCharacters(in: .whitespaces) {
-            let id = written.hasPrefix("msg:") ? String(written.dropFirst(4)) : written
-            if UUID(uuidString: id) != nil { done(.success(id)); return }
-        }
-        messageRow(value, chat: chat, agentId: agentId, authorize) { done($0.map { $0?["id"] as? String }) }
-    }
     /// The message a reference names in this chat, among what this agent may read: its row (id, thread_root_id, ...).
+    /// The same contract as the desktop's idPrefix.ts: `msg:<id>`, its first 8+ characters, or `#<seq>`, one
+    /// messages_by_id_as read among the messages the agent can read in this chat. Bare digits are not a seq: eight of them
+    /// already read as an id prefix.
     private func messageRow(_ value: Any?, chat: String, agentId: String, _ authorize: @escaping Authorize, _ done: @escaping (Result<[String: Any]?, Error>) -> Void) {
         guard let value else { done(.success(nil)); return }
         guard let raw = value as? String else { done(.failure(Self.failure("invalid_args", "A message reference is msg:<id>, its first 8+ characters, or #<seq>"))); return }

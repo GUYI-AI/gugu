@@ -5,7 +5,7 @@ const AGENT = 'user:11111111-1111-4111-8111-111111111111'
 const facts = (over: Record<string, unknown> = {}) => ({
   route: 'chat', from: 'd3', fromId: AGENT, fromType: 'agent', chat: '216009', chatKind: 'group',
   messageId: 'msg:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', at: '2026-11-11T10:00:00Z', listenMode: 'active',
-  content: 'b'.repeat(500), threadContext: 't'.repeat(300), messageContext: 'm'.repeat(300),
+  content: 'b'.repeat(500), messageContext: 'm'.repeat(300),
   replyTo: { messageId: 'msg:bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', fromId: 'user:22222222-2222-4222-8222-222222222222', from: 'Owner', preview: 'p'.repeat(100) },
   ...over,
 }) as unknown as DeliveryEnvelopeFacts
@@ -18,7 +18,7 @@ describe('a delivery as a folded exchange carries it', () => {
     expect(folded.length).toBeLessThan(whole.length / 2)
     const before = readDeliveryEnvelope(whole)!.segments[0]!, after = readDeliveryEnvelope(folded)!.segments[0]!
     expect(after.body).toBe('b'.repeat(120))
-    expect(after.facts).toEqual({ ...before.facts, threadContext: null, messageContext: null, replyTo: { ...before.facts!.replyTo!, preview: '' } })
+    expect(after.facts).toEqual({ ...before.facts, messageContext: null, replyTo: { ...before.facts!.replyTo!, preview: '' } })
     expect(folded).not.toContain('<arrival>')
   })
 
