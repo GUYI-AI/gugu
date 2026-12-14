@@ -195,9 +195,10 @@ export function SettingsNav({ activeSection, sections: availableSections, mobile
         title={navTitle}
         mobile={mobile}
         className="gg-settings-nav-header"
+        data-phone-header-row={mobile ? "" : undefined}
         leading={mobile && onBack ? (
           // @@@1787 手机导航规范(owner):出口=左上返回箭头(✗ 只留桌面)
-          <IconButton size="lg" aria-label={t('settings.back')} onClick={onBack}>
+          <IconButton size="lg" data-phone-header-round="" aria-label={t('settings.back')} onClick={onBack}>
             <ChevronLeft />
           </IconButton>
         ) : undefined}

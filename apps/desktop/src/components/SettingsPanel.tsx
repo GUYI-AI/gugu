@@ -188,6 +188,7 @@ export function SettingsPanel({
               mobile={mobile}
               title={detailPage?.title ?? sectionTitle}
               titleLevel={mobile ? 'panel' : undefined}
+              data-phone-header-row={mobile ? "" : undefined}
               leading={mobile || detailPage ? (
                 <ModalBack label={t(detailPage || parentSection ? 'settings.back' : 'settings.backToMy')} onBack={back} />
               ) : undefined}
@@ -198,7 +199,7 @@ export function SettingsPanel({
                 <ModalClose label={t('settings.close')} onClose={() => onClose?.()} />
                 </>
               ) : activeSection === 'apps' && !detailPage ? (
-                <Button size="sm" variant="ghost" data-testid="phone-market-show-installed" onClick={() => setMarketInstalled(true)}>
+                <Button size="sm" variant="ghost" data-phone-header-capsule="" data-testid="phone-market-show-installed" onClick={() => setMarketInstalled(true)}>
                   {t('phoneMarket.installed')}
                 </Button>
               ) : undefined}

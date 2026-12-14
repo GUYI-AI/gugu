@@ -2225,7 +2225,7 @@ body.barcode-scanner-active #root {
 .gg-icon-btn[data-size='lg'] > svg { width: var(--icon-lg); height: var(--icon-lg); }
 
 /* One secondary-page Back treatment, including phone sheets mounted in a portal. */
-.gg-icon-btn[data-mobile][data-phone-page-back] {
+.gg-icon-btn[data-mobile][data-phone-page-back]:not(:where(.gg-pane-header[data-mobile] *)) {
   border: 0;
   border-radius: var(--radius-capsule);
   background: color-mix(in srgb, var(--card) 80%, transparent);
@@ -2240,19 +2240,19 @@ body.barcode-scanner-active #root {
     inset 0 1px 0 var(--phone-page-back-rim-top),
     inset 0 -1px 0 var(--phone-page-back-rim-bottom);
 }
-.dark .gg-icon-btn[data-mobile][data-phone-page-back] {
+.dark .gg-icon-btn[data-mobile][data-phone-page-back]:not(:where(.gg-pane-header[data-mobile] *)) {
   --phone-page-back-rim-top: rgb(255 255 255 / 8%);
   --phone-page-back-rim-bottom: rgb(255 255 255 / 12%);
   box-shadow: var(--shadow-lift-dark),
     inset 0 1px 0 var(--phone-page-back-rim-top),
     inset 0 -1px 0 var(--phone-page-back-rim-bottom);
 }
-.gg-icon-btn[data-mobile][data-phone-page-back] > svg {
+.gg-icon-btn[data-mobile][data-phone-page-back]:not(:where(.gg-pane-header[data-mobile] *)) > svg {
   width: var(--icon-sm);
   height: var(--icon-sm);
   color: var(--fg);
 }
-.gg-icon-btn[data-mobile][data-phone-page-back] > svg > path { stroke-width: 2.5; }
+.gg-icon-btn[data-mobile][data-phone-page-back]:not(:where(.gg-pane-header[data-mobile] *)) > svg > path { stroke-width: 2.5; }
 
 /* 小标签 chip:设备名 / 群聊 / 共享 / 计数。18px 高、药丸、caption 字号,可截断,不抢名字的宽度。 */
 .gg-chip {
