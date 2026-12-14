@@ -1,5 +1,5 @@
 {
   "repository": "GUYI-AI/gugu-supabase",
-  "ref": "1a2d7e09a3e2afdc8428fa8be8f8b490178e7807",
-  "status": "gugu-supabase#593 (my_list, list numbers and the sync model's reads) is merged into dev and deployed to devdb."
+  "ref": "d9c4bbf3ab0e76e9a026dca39f2b4a8c5a8c4d5d",
+  "status": "gugu-supabase#659 (each seat's join point and read in list_rosters) is merged into dev and deployed to devdb (staging pin 67702b8d)."
 }
