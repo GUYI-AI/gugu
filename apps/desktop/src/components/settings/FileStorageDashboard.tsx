@@ -5,7 +5,6 @@ import { useTranslation } from 'react-i18next'
 import { formatBytes } from '@gugu/core/cloud/serverMachineHealth'
 import { Info, Monitor, X } from '@/lib/icons'
 import { useMobileShell } from '@/hooks/useMobileShell'
-import { PhoneSheetHandle } from '@/mobile/PhoneSheetHandle'
 import { IconButton } from '../ui/IconButton'
 import { Sheet } from '../ui/Sheet'
 import { FileMark } from '@gugu/session-ui/file-mark'
@@ -161,7 +160,6 @@ export function FileStorageDashboard() {
       </section>
 
       {mobile && <Sheet open={rulesOpen} onClose={closeRules} mobileFitContent mobileViewportRoot dimNested focusFrame testId="file-storage-rules-sheet" titleId={rulesTitleId}>
-        <PhoneSheetHandle onDismiss={closeRules} />
         <div className="gg-phone-settings-info-body">
           <div className="gg-phone-settings-info-head">
             <h2 id={rulesTitleId}>{rulesLabel}</h2>

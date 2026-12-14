@@ -1,7 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Info, X } from '@/lib/icons';
-import { PhoneSheetHandle } from '@/mobile/PhoneSheetHandle';
 import { IconButton } from '@/components/ui/IconButton';
 import { Sheet } from '@/components/ui/Sheet';
 import { platform } from '@/platform';
@@ -82,7 +81,6 @@ function VoiceInputModelRow() {
       }}
     </SettingValue>{mobile && <IconButton size="sm" className="gg-phone-settings-info-button" aria-label={label} data-testid="voice-input-info-open" onClick={() => setInfoOpen(true)}><Info /></IconButton>}</>} />
     {mobile && <Sheet open={infoOpen} onClose={closeInfo} mobileFitContent mobileViewportRoot dimNested focusFrame testId="voice-input-info-sheet" titleId={infoTitleId}>
-      <PhoneSheetHandle onDismiss={closeInfo} />
       <div className="gg-phone-settings-info-body">
         <div className="gg-phone-settings-info-head">
           <h2 id={infoTitleId}>{label}</h2>

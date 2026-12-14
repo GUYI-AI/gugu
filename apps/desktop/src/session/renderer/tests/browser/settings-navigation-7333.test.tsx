@@ -202,6 +202,7 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
     await expect.element(rules).toHaveTextContent('1 MB');
     await vi.waitFor(() => {
       const popup = rules.element();
+      expect(popup.querySelector('.gg-phone-sheet-drag-handle')).toBeNull();
       const rulesBox = popup.getBoundingClientRect();
       expect(harness.container.contains(popup)).toBe(false);
       expect([rulesBox.left, rulesBox.right]).toEqual([8, 340]);

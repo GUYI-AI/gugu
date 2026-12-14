@@ -97,6 +97,7 @@ it.each([['F60', 'model', 'settings-model-pane'], ['F62', 'apps', 'phone-market'
       await expect.element(info).toHaveTextContent('语音转文字用的模型')
       await vi.waitFor(() => {
         const popup = info.element()
+        expect(popup.querySelector('.gg-phone-sheet-drag-handle')).toBeNull()
         const box = popup.getBoundingClientRect()
         expect(harness.container.contains(popup)).toBe(false)
         expect([box.left, box.right]).toEqual([8, 340])

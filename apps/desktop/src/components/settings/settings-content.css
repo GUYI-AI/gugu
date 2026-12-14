@@ -664,9 +664,6 @@ div.phone-market { padding-block-start: var(--spacing-md); }
   margin: var(--spacing-sm);
   border-radius: calc(var(--radius-control) + var(--spacing-lg)) !important; /* Sheet owns the default inline radius. */
 }
-[data-sheet-mobile='true']:is([data-testid='file-storage-rules-sheet'], [data-testid='voice-input-info-sheet']) > .gg-phone-sheet-drag-handle {
-  margin-block-end: calc(-1 * var(--spacing-lg));
-}
 .gg-phone-settings-info-body {
   padding: 0 var(--spacing-xl) var(--spacing-xl);
   min-height: 0;

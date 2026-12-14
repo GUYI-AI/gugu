@@ -2230,8 +2230,11 @@ body.barcode-scanner-active #root {
   border-radius: var(--radius-capsule);
   background: color-mix(in srgb, var(--card) 90%, transparent);
   color: var(--fg);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--fg) 2.5%, transparent),
-    0 1px 3px color-mix(in srgb, var(--fg) 5%, transparent);
+  /* WebView 113 drops the alpha from a direct color-mix() in box-shadow. */
+  --phone-page-back-ring: color-mix(in srgb, var(--fg) 2.5%, transparent);
+  --phone-page-back-shadow: color-mix(in srgb, var(--fg) 5%, transparent);
+  box-shadow: 0 0 0 1px var(--phone-page-back-ring),
+    0 1px 3px var(--phone-page-back-shadow);
 }
 .gg-icon-btn[data-mobile][data-phone-page-back] > svg {
   width: var(--icon-md);
