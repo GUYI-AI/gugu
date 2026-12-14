@@ -14,6 +14,15 @@ const { createOutbox } = await import('../../../../../apps/desktop/src/lib/outbo
 const { link } = await import('../../../../../apps/desktop/src/lib/connection/link')
 
 const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+/** Steps virtual time until `happened`; a regression that stops it fails here, naming it, instead of stepping for good.
+ * The socket's turns come 10 s apart at the longest while nothing else asks, so 15 s holds at least one. */
+async function until(happened: () => boolean, what: string, withinMs = 15_000): Promise<void> {
+  const deadline = Date.now() + withinMs
+  while (!happened()) {
+    if (Date.now() >= deadline) throw new Error(`${what}: not within ${withinMs} ms`)
+    await wait(1)
+  }
+}
 let stop = () => {}
 beforeEach(async () => {
   resetServer(); freshLink()
@@ -28,60 +37,68 @@ it('not sent while the server was away: sent in the moment it is reached again (
   let answers = true
   const sent: { at: number; stood: boolean }[] = []
   const box = createOutbox({ storage: memoryStorage(), account: fakeAccount('me') })
-  box.register({ name: 'note', lane: () => 'notes', async send() {
-    if (!answers) throw new TypeError('Failed to fetch')
-    sent.push({ at: Date.now(), stood: stands('chat:1') })
-  } })
-  expect(stands('chat:1')).toBe(true)
-
-  server.reachable = 'refuses'; answers = false
-  server.sockets.at(-1)!.drop()
-  await box.enqueue('note', { text: 'hi' }, { id: 'n1' })
-  await wait(40_000)
-  expect(box.items()[0]?.state).toBe('failed')
-
   // Reached again: the link comes back on whichever turn finds the server first, a socket or a probe (one asked just
   // before the server returned may be answered after it did, as a real one can be).
   const back: { at: number | null } = { at: null }
-  const stopBack = link.onBack(() => { back.at ??= Date.now() })
-  server.reachable = 'yes'; answers = true
-  const returned = Date.now()
-  while (back.at === null) await wait(1)
-  await wait(server.latency)
-  stopBack()
-  expect(back.at).toBeGreaterThan(returned)
-  expect(sent).toEqual([{ at: back.at, stood: false }])
-  expect(box.items()).toEqual([])
-  box.dispose()
+  let stopBack = () => {}
+  try {
+    box.register({ name: 'note', lane: () => 'notes', async send() {
+      if (!answers) throw new TypeError('Failed to fetch')
+      sent.push({ at: Date.now(), stood: stands('chat:1') })
+    } })
+    expect(stands('chat:1')).toBe(true)
+
+    server.reachable = 'refuses'; answers = false
+    server.sockets.at(-1)!.drop()
+    await box.enqueue('note', { text: 'hi' }, { id: 'n1' })
+    await wait(40_000)
+    expect(box.items()[0]?.state).toBe('failed')
+
+    stopBack = link.onBack(() => { back.at ??= Date.now() })
+    server.reachable = 'yes'; answers = true
+    const returned = Date.now()
+    await until(() => back.at !== null, 'the link back after the server returned')
+    await wait(server.latency)
+    expect(back.at).toBeGreaterThan(returned)
+    expect(sent).toEqual([{ at: back.at, stood: false }])
+    expect(box.items()).toEqual([])
+  } finally {
+    stopBack()
+    box.dispose()
+  }
 })
 
 it('the server back while a probe is out: the answer of that probe is the link back, and the write goes in that moment', async () => {
   let answers = true
   const sent: number[] = []
   const box = createOutbox({ storage: memoryStorage(), account: fakeAccount('me') })
-  box.register({ name: 'note', lane: () => 'notes', async send() {
-    if (!answers) throw new TypeError('Failed to fetch')
-    sent.push(Date.now())
-  } })
-  server.reachable = 'refuses'; answers = false
-  server.sockets.at(-1)!.drop()
-  await box.enqueue('note', { text: 'hi' }, { id: 'n1' })
-  await wait(40_000)
-  const probes = server.probes
-  while (server.probes === probes) await wait(1)
-  const asked = Date.now()
-  await wait(server.latency / 2)
   const back: { at: number | null } = { at: null }
-  const stopBack = link.onBack(() => { back.at ??= Date.now() })
-  server.reachable = 'yes'; answers = true
-  while (back.at === null) await wait(1)
-  await wait(server.latency)
-  stopBack()
-  // That probe's own answer (asked within the last millisecond step): the server it reached had come back meanwhile.
-  expect(back.at - asked).toBeGreaterThan(server.latency / 2)
-  expect(back.at - asked).toBeLessThanOrEqual(server.latency)
-  expect(sent).toEqual([back.at])
-  box.dispose()
+  let stopBack = () => {}
+  try {
+    box.register({ name: 'note', lane: () => 'notes', async send() {
+      if (!answers) throw new TypeError('Failed to fetch')
+      sent.push(Date.now())
+    } })
+    server.reachable = 'refuses'; answers = false
+    server.sockets.at(-1)!.drop()
+    await box.enqueue('note', { text: 'hi' }, { id: 'n1' })
+    await wait(40_000)
+    const probes = server.probes
+    await until(() => server.probes !== probes, 'a probe turn while the server refuses')
+    const asked = Date.now()
+    await wait(server.latency / 2)
+    stopBack = link.onBack(() => { back.at ??= Date.now() })
+    server.reachable = 'yes'; answers = true
+    await until(() => back.at !== null, 'the link back by that probe')
+    await wait(server.latency)
+    // That probe's own answer (asked within the last millisecond step): the server it reached had come back meanwhile.
+    expect(back.at! - asked).toBeGreaterThan(server.latency / 2)
+    expect(back.at! - asked).toBeLessThanOrEqual(server.latency)
+    expect(sent).toEqual([back.at])
+  } finally {
+    stopBack()
+    box.dispose()
+  }
 })
 
 it('a try still out when the link comes back goes with the old connection: sent again in that moment, once, and no try is counted', async () => {
