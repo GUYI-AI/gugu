@@ -208,14 +208,15 @@ export function createAccountLog(at: {
       stoodAgain = false
     }),
     // What was said meanwhile is in the log from where it was: read from there now, beside my list. What could not be
-    // read before is read again now.
+    // read before is read again now. A page already out is that read: the return woke the clock first, and a page that
+    // failed before it went then; one sent before the break and answered after it is followed by my list's answer.
     at.link.onLook(() => {
       jumped = false
       pages = 0
       asking = false
       clock.done(LOG)
       at.listeners.readFailed()
-      if (cursor !== null) wake(null)
+      if (cursor !== null && !reading) wake(null)
     }),
   ]
   return {

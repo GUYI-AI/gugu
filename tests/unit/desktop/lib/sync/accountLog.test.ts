@@ -4,10 +4,10 @@ import { createAccountListeners, createAccountLog, headOf, PAGE, PAGES } from '.
 import { createClock } from '../../../../../apps/desktop/src/lib/connection/clock'
 
 /** The log of a server that has said `head` numbers, and one account reading it. */
-function account() {
+function account(mayRun: () => boolean = () => true) {
   const server = { head: 0, held: 0, fails: 0 }
   const say = {} as { number: (payload: unknown) => void; stood: (again: boolean) => void; settled: (topics: readonly string[]) => void; look: () => void }
-  const clock = createClock(() => true), listeners = createAccountListeners(clock)
+  const clock = createClock(mayRun), listeners = createAccountListeners(clock)
   const since = vi.fn(async (cursor: string): Promise<unknown> => {
     if (server.fails > 0) { server.fails -= 1; throw new Error('503') }
     const from = Number(cursor)
@@ -24,7 +24,7 @@ function account() {
   })
   const heard: number[] = [], again = vi.fn()
   listeners.subscribe('friendship_changed', (operations) => { for (const { payload } of operations) heard.push((payload as { n: number }).n) }, again)
-  return { server, log, since, readWhole, heard, again, listeners, say, pages: () => since.mock.calls.map(([cursor]) => cursor) }
+  return { server, log, since, readWhole, heard, again, listeners, say, clock, pages: () => since.mock.calls.map(([cursor]) => cursor) }
 }
 const announce = (at: ReturnType<typeof account>, by = 1) => { at.server.head += by; at.say.number({ revision: at.server.head }) }
 const pass = (ms = 0) => vi.advanceTimersByTimeAsync(ms)
@@ -90,6 +90,34 @@ describe('from where it goes on', () => {
     expect(at.pages()).toEqual(['0'])
     expect(at.heard).toEqual([1, 2, 3])
     expect(at.readWhole).not.toHaveBeenCalled()
+  })
+
+  it('a page failed as the link went: at the return its retry and the return are one page, not two', async () => {
+    // The link's return wakes the clock first (what failed goes now), then says look: both would read from the same number.
+    let up = true
+    const at = account(() => up)
+    at.log.whole('0')
+    up = false
+    at.server.fails = 1; announce(at); await pass(60_000)
+    expect(at.pages()).toEqual(['0'])
+    up = true
+    at.clock.wake(); at.say.look(); await pass()
+    expect(at.pages()).toEqual(['0', '0'])
+    expect(at.heard).toEqual([1])
+  })
+
+  it('a page sent before the break and answered after the return: my list\'s answer reads what was said meanwhile', async () => {
+    const at = account()
+    at.log.whole('0')
+    const out = Promise.withResolvers<void>(), read = at.since.getMockImplementation()!
+    at.since.mockImplementationOnce(async (cursor) => { const answer = await read(cursor); await out.promise; return answer })
+    announce(at); await pass()
+    at.server.head = 3; at.say.look()
+    out.resolve(); await pass()
+    expect(at.heard).toEqual([1])
+    at.log.whole('3'); await pass()
+    expect(at.pages()).toEqual(['0', '1'])
+    expect(at.heard).toEqual([1, 2, 3])
   })
 
   it('a break, and my list answers twice: the second answer reads nothing the first had read', async () => {
