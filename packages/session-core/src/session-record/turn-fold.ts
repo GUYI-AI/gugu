@@ -83,9 +83,11 @@ export type RecentAction = { id: string; name: string; at: number };
 /**
  * A stored turn whose call still runs (a background subagent): its record turns (`rows`, by id) stay in the reducer, which
  * the call's next lines update, and the turn is written again at its place (`seq`) as they change, until the call ends.
- * `journal`: the journal turn it was drawn with; `written`: the record turns as last written (not checkpointed).
+ * `journal`: the journal turn it was drawn with, whole; `written`: the record turns as last written (not checkpointed).
+ * `reading`: its journal turn is still a skeleton, read back whole when its segment is built; it is not written again
+ * before (not checkpointed: a checkpoint waits for the segment).
  */
-type Parked = { readonly seq: number; readonly rows: readonly string[]; readonly journal: TranscriptTurn | null; written?: readonly TranscriptTurn[] };
+type Parked = { readonly seq: number; readonly rows: readonly string[]; journal: TranscriptTurn | null; written?: readonly TranscriptTurn[]; reading?: true };
 /** A journal turn the fold holds: whole, or its skeleton (`journalSkeleton`) until it is read back from its line. */
 type JournalTurn = { readonly key: string; turn: TranscriptTurn; readonly line?: RecordLine; whole: boolean };
 
@@ -909,8 +911,12 @@ export class TurnFold {
       const until = Math.min(cut, (index + 1) * TIMELINE_SEGMENT_TURNS - start);
       const parts = leaving.slice(first, until).map(({ rows, line }, offset) =>
         ({ turn: tail[first + offset]!, line: line === null ? null : lines[line]!, records: rows.map((row) => committed[row]!) }));
+      const readingBack = new Map<JournalTurn, Parked>();
       for (const { turn, line, records } of parts) {
-        if (records.length > 0 && hasRunningItem(turn.items)) parking.push({ seq: turn.seq, rows: records.map((one) => one.id), journal: line?.turn ?? null, written: records });
+        if (records.length === 0 || !hasRunningItem(turn.items)) continue;
+        const one: Parked = { seq: turn.seq, rows: records.map((row) => row.id), journal: line?.turn ?? null, written: records, ...(line && !line.whole ? { reading: true as const } : {}) };
+        parking.push(one);
+        if (one.reading) readingBack.set(line!, one);
       }
       const joins = start + first > index * TIMELINE_SEGMENT_TURNS ? start + first : null;
       // Built (its journal turns read back whole) only when the segment before it is written: built at once, every
@@ -918,7 +924,10 @@ export class TurnFold {
       const built = this.writes.then(async () => {
         // Nothing more is read back for a store that failed, or for a generation the fold no longer writes.
         if (this.storeFailed || this.stored.generation !== generation) throw new SegmentDropped();
-        const own = await this.segmentOf(parts, origins);
+        const own = await this.segmentOf(parts, origins, (line, whole) => {
+          const one = readingBack.get(line);
+          if (one) { one.journal = whole; delete one.reading; }
+        });
         if (tell && this.stored.generation === generation) {
           for (const turn of own.turns) this.left.set(turn.id, turn);
           this.changed({});
@@ -1058,6 +1067,8 @@ export class TurnFold {
     if (this.parked.length === 0) return;
     const byId = new Map(this.parser.history.map((turn) => [turn.id, turn]));
     for (const one of [...this.parked]) {
+      // Its journal turn is read back whole with its segment first: written before, it would be written as its skeleton.
+      if (one.reading) continue;
       const rows = one.rows.map((id) => byId.get(id));
       if (rows.some((row) => row === undefined)) { this.parked.splice(this.parked.indexOf(one), 1); continue; }
       const records = rows as TranscriptTurn[];
@@ -1127,13 +1138,14 @@ export class TurnFold {
    * record's turns it was drawn with; settled tool pictures left in the record where their places are known.
    */
   private async segmentOf(parts: { turn: TranscriptTurn; line: JournalTurn | null; records: TranscriptTurn[] }[],
-    origins: ReadonlyMap<string, RecordImageRef>): Promise<TimelineSegment> {
+    origins: ReadonlyMap<string, RecordImageRef>, readBack?: (line: JournalTurn, whole: TranscriptTurn) => void): Promise<TimelineSegment> {
     const turns: TranscriptTurn[] = [];
     for (const { turn, line, records } of parts) {
       if (!line || line.whole) { turns.push(turn); continue; }
       const read = await this.readBack(line);
       if (read === null) this.unread = this.stored.generation;
       const whole = read ?? line.turn;
+      if (read !== null) readBack?.(line, read);
       const drawn = foldJournal(this.recordTurns(records), [whole]).find((one) => one.line === 0)?.turn ?? whole;
       turns.push({ ...drawn, seq: turn.seq });
     }
