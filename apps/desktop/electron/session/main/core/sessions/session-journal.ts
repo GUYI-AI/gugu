@@ -12,6 +12,8 @@ import { sessions } from '@main/db/schema';
 import { sessionRecordHarnessForProvider } from '../session-timeline/locate';
 import { keepNativePromptReceipts } from './native-prompt-receipts';
 import { keyedSerialQueue } from './keyed-serial-queue';
+import { sessionWasPermanentlyDeleted } from './session-tombstones';
+import { log } from '@main/lib/logger';
 
 /**
  * Gugu's journal of each session (`@gugu/session-core` `sources/gugu-journal.ts` reads it): every turn its runtime
@@ -36,10 +38,28 @@ function fileOf(sessionId: string): string {
   return join(root(), `${sessionId}.jsonl`);
 }
 
-/** 永久删除(已归档 → 永久删除)删掉这条会话的咕咕日志;没有就算了。 */
-export async function dropJournal(sessionId: string): Promise<void> {
-  lastLines.delete(fileOf(sessionId));
-  await rm(fileOf(sessionId), { force: true });
+/**
+ * 永久删除(已归档 → 永久删除)删掉这条会话的咕咕日志和它留下的运行中副本;没有就算了。在这条会话的队列里跑:排在它前面的写
+ * 先写完再删;排在它后面的写见到墓碑就不写(`@@@journal-closed`)。
+ */
+export function dropJournal(sessionId: string): Promise<void> {
+  return queued(sessionId, async () => {
+    lastLines.delete(fileOf(sessionId));
+    await rm(fileOf(sessionId), { force: true });
+    const names = await readdir(join(root(), RUNNING)).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return [] as string[];
+      throw error;
+    });
+    for (const name of names) if (sessionOfCopy(name) === sessionId) await rm(join(root(), RUNNING, name), { force: true });
+  });
+}
+
+/**
+ * @@@journal-closed - A permanently deleted session's journal is never written again: a commit or running copy that
+ * arrives late, a copy left by a dead worker, a restart's history. Every writer below asks this first.
+ */
+function journalClosed(sessionId: string): boolean {
+  return sessionWasPermanentlyDeleted(sessionId);
 }
 
 export function journalLocator(sessionId: string): SessionRecordLocator {
@@ -66,7 +86,13 @@ export function onJournalWritten(listener: (sessionId: string) => void): () => v
 }
 
 /** The journal exists (empty if nothing was written yet), so a reader can tail it from the start. */
-export async function ensureJournal(sessionId: string): Promise<void> {
+export function ensureJournal(sessionId: string): Promise<void> {
+  return queued(sessionId, () => createJournalFile(sessionId));
+}
+
+/** Inside the session's queue (a delete's `dropJournal` is in it too): the empty journal, unless the session was deleted. */
+async function createJournalFile(sessionId: string): Promise<void> {
+  if (journalClosed(sessionId)) return;
   await mkdir(root(), { recursive: true });
   await (await open(fileOf(sessionId), 'a')).close();
 }
@@ -107,6 +133,7 @@ async function lastLinesOf(sessionId: string): Promise<Map<string, string>> {
 
 /** Inside the session's queue: appends `line`, unless the journal's last line of its id is the same line. */
 async function appendLine(sessionId: string, line: JournalLine): Promise<void> {
+  if (journalClosed(sessionId)) return;
   const known = await lastLinesOf(sessionId);
   const text = JSON.stringify(line);
   const hash = digest(text);
@@ -142,6 +169,7 @@ async function readLines(sessionId: string): Promise<Map<string, JournalLine>> {
 }
 
 async function rewrite(sessionId: string, lines: Iterable<JournalLine>): Promise<void> {
+  if (journalClosed(sessionId)) return;
   lastLines.delete(fileOf(sessionId));
   const file = fileOf(sessionId);
   const tmp = `${file}.${process.pid}.tmp`;
@@ -152,7 +180,8 @@ async function rewrite(sessionId: string, lines: Iterable<JournalLine>): Promise
 /** Keep the old timeline under its original turn IDs before the session row moves to a new engine record. */
 export function keepHistoryAcrossRestart(sessionId: string, providerSessionId: string, pages: AsyncIterable<readonly TranscriptTurn[]>): Promise<void> {
   return queued(sessionId, async () => {
-    await ensureJournal(sessionId);
+    if (journalClosed(sessionId)) return;
+    await createJournalFile(sessionId);
     const file = fileOf(sessionId);
     const tmp = `${file}.restart.tmp`;
     const boundaryId = `restart@${providerSessionId}`;
@@ -309,6 +338,7 @@ function runningFileOf(sessionId: string, turn: TranscriptTurn): string {
 export function keepRunningTurn(sessionId: string, providerId: string, turn: TranscriptTurn): Promise<void> {
   const owner = generation;
   return queued(sessionId, async () => {
+    if (journalClosed(sessionId)) return;
     const file = runningFileOf(sessionId, turn);
     await mkdir(join(root(), RUNNING), { recursive: true });
     await writeFile(`${file}.tmp`, JSON.stringify({ at: Date.now(), providerId, turn, owner }), 'utf8');
@@ -323,6 +353,11 @@ async function recoverRunningTurn(sessionId: string, file: string): Promise<bool
     throw error;
   });
   if (raw === null) return false;
+  // A copy of a session deleted since: dropped before anything of it is kept again (receipts, the journal).
+  if (journalClosed(sessionId)) {
+    await rm(file, { force: true });
+    return false;
+  }
   const left = JSON.parse(raw) as { at: number; providerId: string; turn: TranscriptTurn; owner?: string };
   if (left.owner === generation) return false;
   const saved = (await lastLinesOf(sessionId)).has(journalLineId(left.turn));
@@ -345,9 +380,20 @@ export async function commitLeftRunningTurns(): Promise<string[]> {
   });
   const committed: string[] = [];
   for (const name of names) {
-    const sessionId = /^([A-Za-z0-9_-]{1,128})\.(?:json|[a-f0-9]{40}\.running)$/.exec(name)?.[1];
+    const sessionId = sessionOfCopy(name);
     if (!sessionId) continue;
-    if (await queued(sessionId, () => recoverRunningTurn(sessionId, join(dir, name)))) committed.push(sessionId);
+    // One copy that cannot be committed (an I/O error) stays for the next sweep and is reported; the others still go.
+    // ❌ One failure ending the sweep, leaving every later session's interrupted turn unsettled.
+    try {
+      if (await queued(sessionId, () => recoverRunningTurn(sessionId, join(dir, name)))) committed.push(sessionId);
+    } catch (error) {
+      log.error('sessionJournal: a running turn copy was not committed; kept for the next sweep', { sessionId, file: name, error: String(error) });
+    }
   }
   return committed;
+}
+
+/** The session a running copy belongs to (`<session>.<turn digest>.running`, or an older `<session>.json`). */
+function sessionOfCopy(name: string): string | undefined {
+  return /^([A-Za-z0-9_-]{1,128})\.(?:json|[a-f0-9]{40}\.running)$/.exec(name)?.[1];
 }

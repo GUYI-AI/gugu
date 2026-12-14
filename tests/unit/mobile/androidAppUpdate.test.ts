@@ -419,3 +419,20 @@ describe('原生那一侧接上了', () => {
     expect(site).toContain('return new URI(url.replaceAll("(?i)%2e", ".")).normalize().toString();')
   })
 })
+
+it.each(['identity', 'addListener', 'listDownloads'])('retries update preparation after %s fails, without duplicate listeners', async phase => {
+  const { progress } = fakeNative({ version: '0.3.1' })
+  const error = new Error(phase)
+  const step = vi.fn(native.impl![phase]!).mockRejectedValueOnce(error)
+  native.impl![phase] = step
+  vi.useFakeTimers()
+  try {
+    const update = await load()
+    await expect(update.updateState()).rejects.toBe(error)
+    await Promise.all([update.updateState(), update.updateState()])
+    await update.updateState()
+    expect(step).toHaveBeenCalledTimes(2)
+    expect(progress).toHaveLength(1)
+    expect(vi.getTimerCount()).toBe(1)
+  } finally { vi.useRealTimers() }
+})
