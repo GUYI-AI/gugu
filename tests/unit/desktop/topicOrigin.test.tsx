@@ -3,6 +3,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
+import { followRendererSession } from '@/lib/replica'
 import { useTopicOrigin } from '@/components/chat/useTopicOrigin'
 import { announceMessageGone } from '@/lib/messageGone'
 import { announceRosterChanges } from '@/lib/rosterChanges'
@@ -31,6 +32,7 @@ function Probe({ viewer }: { viewer: string | null }) {
 }
 
 beforeEach(() => {
+  followRendererSession('SIGNED_IN', 'viewer')
   vi.clearAllMocks()
   read.mockResolvedValue(origin)
   visible.mockImplementation(async (_viewer, rows) => rows)
@@ -40,11 +42,13 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount())
   host.remove()
+  followRendererSession('SIGNED_OUT', null)
 })
 
 it('shows the authorized original, then clears it before a seat change can resolve', async () => {
   await act(async () => root.render(<Probe viewer="viewer" />))
-  expect(host.textContent).toBe('Source Author: Read-only source')
+  await act(async () => { await vi.waitFor(() => expect(identities).toHaveBeenCalled()) })
+  await vi.waitFor(() => expect(host.textContent).toBe('Source Author: Read-only source'))
   expect(read).toHaveBeenCalledWith('source-message', 'viewer', expect.any(AbortSignal))
   let finish!: (value: MessageItem | null) => void
   read.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
@@ -57,10 +61,12 @@ it('shows the authorized original, then clears it before a seat change can resol
 it('discards late results after account switch and respects local hide before display', async () => {
   let finish!: (value: MessageItem | null) => void
   read.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+  followRendererSession('SIGNED_IN', 'old')
   await act(async () => root.render(<Probe viewer="old" />))
+  await vi.waitFor(() => expect(read).toHaveBeenCalled())
   const firstSignal = read.mock.calls[0]![2]
   read.mockResolvedValueOnce(null)
-  await act(async () => root.render(<Probe viewer="other" />))
+  await act(async () => { followRendererSession('SIGNED_IN', 'other'); root.render(<Probe viewer="other" />) })
   expect(firstSignal.aborted).toBe(true)
   await act(async () => finish(origin))
   expect(host.textContent).toBe('')
@@ -77,5 +83,6 @@ it.each([
   read.mockResolvedValueOnce({ ...origin, ...patch })
   await act(async () => root.render(<Probe viewer="viewer" />))
   expect(host.textContent).toBe('')
+  await vi.waitFor(() => expect(read).toHaveBeenCalled())
   expect(identities).not.toHaveBeenCalled()
 })

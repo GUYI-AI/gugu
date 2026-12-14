@@ -35,6 +35,7 @@ vi.mock('../../../../apps/desktop/src/lib/topics', () => ({
   },
 }))
 vi.mock('../../../../apps/desktop/src/lib/chat', () => ({
+  readAuthorizedMessageById: vi.fn(async () => null),
   chatService: {
     getChatFiles: vi.fn(async () => []),
     getMessages: vi.fn(async () => []),
