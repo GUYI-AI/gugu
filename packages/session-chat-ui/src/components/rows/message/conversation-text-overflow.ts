@@ -1,7 +1,7 @@
 import { measureNaturalWidth, prepareWithSegments } from '@chenglou/pretext';
 import { buildChatTheme } from '@session-chat/core/config';
 import type { MeasureCtx } from '@session-chat/core/define';
-import { conversationNarrationText } from './conversation-body';
+import { narrationIsTruncated } from './conversation-body';
 
 export function conversationTextTheme(ctx: MeasureCtx, size = 14) {
   const config = ctx.theme.config;
@@ -18,6 +18,6 @@ export function conversationTextOverflow(text: string, ctx: MeasureCtx, width: n
 }
 
 export function narrationCanExpand(text: string, ctx: MeasureCtx): boolean {
-  return conversationNarrationText(text) !== text.replace(/\s+/g, ' ')
+  return narrationIsTruncated(text)
     || conversationTextOverflow(text, ctx, ctx.width - 20);
 }
