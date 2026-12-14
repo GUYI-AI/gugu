@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// 只用手机的新号也要认领免费额度:安卓在账号登录后按 ANDROID_ID 认领,与桌面同一份规矩、同一个设备哈希。
+// 只用手机的新号也要认领免费额度:账号登录后,安卓按 ANDROID_ID、iOS 按 identifierForVendor 认领,与桌面同一份规矩、同一个设备哈希。
 // 一次失败不能把这个账号整次启动挡在外面;正在问的不重发;问定了的不再问;退避期间的唤醒不算尝试;计时器只替定它的账号问。
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { deviceClaimHash } from '../../../../apps/desktop/shared/device-free-credits'
@@ -16,12 +16,20 @@ const h = vi.hoisted(() => {
     rpc: vi.fn(async (_name: string, _args: unknown): Promise<{ data: unknown; error: { message: string } | null }> => ({ data: { status: 'granted', device_accounts: 1 }, error: null })),
     client: vi.fn((_options: { schema: string; accessToken: () => Promise<string> }) => ({ rpc: h.rpc })),
     deviceId: vi.fn(async () => ({ id: 'android-id-1' })),
+    iosDeviceId: vi.fn(async () => ({ id: 'IOS-VENDOR-ID-1' })),
+    plugins: new Set(['GuguPhoneActions', 'GuguDeviceIdentity']),
     refresh: vi.fn(async () => {}),
     warn: vi.fn(),
     info: vi.fn(),
   }
 })
-vi.mock('@capacitor/core', () => ({ Capacitor: { getPlatform: () => h.platform, isPluginAvailable: () => true } }))
+vi.mock('@capacitor/core', () => ({
+  Capacitor: { getPlatform: () => h.platform, isPluginAvailable: (name: string) => h.plugins.has(name) },
+  registerPlugin: (name: string) => {
+    if (name !== 'GuguDeviceIdentity') throw new Error(`unexpected plugin ${name}`)
+    return { freeCreditsDeviceId: h.iosDeviceId }
+  },
+}))
 vi.mock('@gugu/core/cloud/optionalServices', () => ({ officialServicesEnabled: () => h.official }))
 vi.mock('@gugu/core/cloud/supabase', () => ({ createGuguSupabaseClient: h.client }))
 vi.mock('@/lib/authBoundedFetch', () => ({ authBoundedFetch: vi.fn() }))
@@ -60,16 +68,18 @@ let t0 = 0
 const at = async (ms: number) => { await vi.advanceTimersByTimeAsync(t0 + ms - Date.now()) }
 
 let module: {
-  startAndroidFreeCredits: () => () => void
-  readAndroidFreeCreditsStatus: (expectedUserId?: string) => Promise<string | null>
+  startPhoneFreeCredits: () => () => void
+  readPhoneFreeCreditsStatus: (expectedUserId?: string) => Promise<string | null>
 }
 let stops: Array<() => void> = []
-const start = () => { const stop = module.startAndroidFreeCredits(); stops.push(stop); return stop }
+const start = () => { const stop = module.startPhoneFreeCredits(); stops.push(stop); return stop }
 
 beforeEach(async () => {
   vi.clearAllMocks()
   h.rpc.mockImplementation(async () => granted)
   h.deviceId.mockImplementation(async () => ({ id: 'android-id-1' }))
+  h.iosDeviceId.mockImplementation(async () => ({ id: 'IOS-VENDOR-ID-1' }))
+  h.plugins = new Set(['GuguPhoneActions', 'GuguDeviceIdentity'])
   localStorage.clear()
   h.listeners.length = 0
   h.platform = 'android'
@@ -79,9 +89,9 @@ beforeEach(async () => {
   t0 = Date.now()
   // The per-owner claim state lives in the module (it survives an effect remount): a fresh module per test.
   vi.resetModules()
-  const { startAndroidFreeCredits } = await import('../../../../apps/desktop/src/mobile/android-free-credits/startAndroidFreeCredits')
-  const { readAndroidFreeCreditsStatus } = await import('../../../../apps/desktop/src/mobile/android-free-credits/androidFreeCreditsStatus')
-  module = { startAndroidFreeCredits, readAndroidFreeCreditsStatus }
+  const { startPhoneFreeCredits } = await import('../../../../apps/desktop/src/mobile/phone-free-credits/startPhoneFreeCredits')
+  const { readPhoneFreeCreditsStatus } = await import('../../../../apps/desktop/src/mobile/phone-free-credits/phoneFreeCreditsStatus')
+  module = { startPhoneFreeCredits, readPhoneFreeCreditsStatus }
 })
 afterEach(() => {
   stops.forEach(stop => stop())
@@ -94,8 +104,8 @@ it('claims once for the signed-in phone owner with the desktop device hash of AN
   await until(() => expect(h.refresh).toHaveBeenCalledOnce())
   expect(h.client).toHaveBeenCalledWith(expect.objectContaining({ schema: 'billing' }))
   expect(h.rpc).toHaveBeenCalledExactlyOnceWith('claim_device_free_credits', { p_device_hash: await deviceClaimHash('android-id-1') })
-  await expect(module.readAndroidFreeCreditsStatus('owner')).resolves.toBe('granted')
-  await expect(module.readAndroidFreeCreditsStatus('someone-else')).resolves.toBeNull()
+  await expect(module.readPhoneFreeCreditsStatus('owner')).resolves.toBe('granted')
+  await expect(module.readPhoneFreeCreditsStatus('someone-else')).resolves.toBeNull()
   // Token refreshes publish the session again: a settled owner is not asked again.
   republish()
   await at(400_000)
@@ -108,11 +118,11 @@ it('a failed first claim recovers without a restart, grants once and refreshes t
   start()
   await until(() => expect(h.warn).toHaveBeenCalledOnce())
   expect(h.refresh).not.toHaveBeenCalled()
-  await expect(module.readAndroidFreeCreditsStatus('owner')).resolves.toBeNull()
+  await expect(module.readPhoneFreeCreditsStatus('owner')).resolves.toBeNull()
   await at(15_000)
   await until(() => expect(h.refresh).toHaveBeenCalledOnce())
   expect(h.rpc).toHaveBeenCalledTimes(2)
-  await expect(module.readAndroidFreeCreditsStatus('owner')).resolves.toBe('granted')
+  await expect(module.readPhoneFreeCreditsStatus('owner')).resolves.toBe('granted')
   republish()
   await at(400_000)
   await settle()
@@ -139,7 +149,7 @@ it('wake-ups during the backoff do not spend attempts: a burst early on still le
   await at(75_000)
   await until(() => expect(h.refresh).toHaveBeenCalledOnce())
   expect(h.rpc).toHaveBeenCalledTimes(3)
-  await expect(module.readAndroidFreeCreditsStatus('owner')).resolves.toBe('granted')
+  await expect(module.readPhoneFreeCreditsStatus('owner')).resolves.toBe('granted')
 })
 
 it('retries at 15 s, 1 min and 5 min, at most four attempts in a run (native id unreadable)', async () => {
@@ -179,9 +189,9 @@ it("an owner's retry timer runs for that owner only: it neither asks as the next
   signIn('owner') // A is back: its retry is overdue and runs now, as A
   await until(() => expect(finished()).toBe(4))
   expect(await tokensSent()).toEqual([h.tokenFor('owner'), h.tokenFor('second'), h.tokenFor('second'), h.tokenFor('owner')])
-  await expect(module.readAndroidFreeCreditsStatus('owner')).resolves.toBe('granted')
+  await expect(module.readPhoneFreeCreditsStatus('owner')).resolves.toBe('granted')
   h.session = { user: { id: 'second' }, access_token: h.tokenFor('second') }
-  await expect(module.readAndroidFreeCreditsStatus('second')).resolves.toBe('granted')
+  await expect(module.readPhoneFreeCreditsStatus('second')).resolves.toBe('granted')
 })
 
 it("a late answer for the previous account keeps its receipt but does not reread the next account's balance", async () => {
@@ -196,18 +206,18 @@ it("a late answer for the previous account keeps its receipt but does not reread
   await until(() => expect(finished()).toBe(2))
   expect(h.refresh).not.toHaveBeenCalled()
   h.session = { user: { id: 'owner' }, access_token: h.tokenFor('owner') }
-  await expect(module.readAndroidFreeCreditsStatus('owner')).resolves.toBe('already_claimed')
+  await expect(module.readPhoneFreeCreditsStatus('owner')).resolves.toBe('already_claimed')
 })
 
 it('an already_claimed answer from the server (grant landed, reply lost) refreshes the balance; a cached one does not', async () => {
   h.rpc.mockResolvedValueOnce({ data: { status: 'already_claimed', device_accounts: 1 }, error: null })
   start()
   await until(() => expect(h.refresh).toHaveBeenCalledOnce())
-  await expect(module.readAndroidFreeCreditsStatus('owner')).resolves.toBe('already_claimed')
+  await expect(module.readPhoneFreeCreditsStatus('owner')).resolves.toBe('already_claimed')
   // Next start (fresh module, same storage): known locally, no request, no refresh.
   vi.resetModules()
-  const again = await import('../../../../apps/desktop/src/mobile/android-free-credits/startAndroidFreeCredits')
-  stops.push(again.startAndroidFreeCredits())
+  const again = await import('../../../../apps/desktop/src/mobile/phone-free-credits/startPhoneFreeCredits')
+  stops.push(again.startPhoneFreeCredits())
   await until(() => expect(finished()).toBe(2))
   expect(h.rpc).toHaveBeenCalledOnce()
   expect(h.refresh).toHaveBeenCalledOnce()
@@ -224,7 +234,7 @@ it('a remount while a claim is in flight does not send a second request', async 
   expect(h.rpc).toHaveBeenCalledOnce()
   answer(granted)
   await until(() => expect(h.refresh).toHaveBeenCalledOnce())
-  await expect(module.readAndroidFreeCreditsStatus('owner')).resolves.toBe('granted')
+  await expect(module.readPhoneFreeCreditsStatus('owner')).resolves.toBe('granted')
 })
 
 it('a remount during the backoff keeps the due time', async () => {
@@ -246,13 +256,13 @@ it('claims for the next account after a switch, keeping each account its own rec
   signIn('second')
   await until(() => expect(h.refresh).toHaveBeenCalledTimes(2))
   expect(h.rpc).toHaveBeenCalledTimes(2)
-  await expect(module.readAndroidFreeCreditsStatus('second')).resolves.toBe('granted')
+  await expect(module.readPhoneFreeCreditsStatus('second')).resolves.toBe('granted')
   h.session = { user: { id: 'owner' }, access_token: h.tokenFor('owner') }
-  await expect(module.readAndroidFreeCreditsStatus('owner')).resolves.toBe('granted')
+  await expect(module.readPhoneFreeCreditsStatus('owner')).resolves.toBe('granted')
 })
 
-it('does nothing off Android, without official services, or signed out', async () => {
-  h.platform = 'ios'
+it('does nothing in a browser, without official services, or signed out', async () => {
+  h.platform = 'web'
   start()
   h.platform = 'android'
   h.official = false
@@ -261,6 +271,44 @@ it('does nothing off Android, without official services, or signed out', async (
   h.session = null
   start()
   await settle()
+  expect(h.deviceId).not.toHaveBeenCalled()
+  expect(h.iosDeviceId).not.toHaveBeenCalled()
+  expect(h.rpc).not.toHaveBeenCalled()
+})
+
+it('on iOS claims once with the desktop device hash of identifierForVendor, and the account sees its status', async () => {
+  h.platform = 'ios'
+  start()
+  await until(() => expect(h.refresh).toHaveBeenCalledOnce())
+  expect(h.iosDeviceId).toHaveBeenCalledOnce()
+  expect(h.deviceId).not.toHaveBeenCalled()
+  expect(h.rpc).toHaveBeenCalledExactlyOnceWith('claim_device_free_credits', { p_device_hash: await deviceClaimHash('IOS-VENDOR-ID-1') })
+  await expect(module.readPhoneFreeCreditsStatus('owner')).resolves.toBe('granted')
+  republish()
+  await at(400_000)
+  await settle()
+  expect(h.rpc).toHaveBeenCalledOnce()
+})
+
+it('on iOS an unreadable identifierForVendor (locked after a restart) is retried like any failed attempt', async () => {
+  h.platform = 'ios'
+  h.iosDeviceId.mockRejectedValueOnce(new Error('identifierForVendor unavailable'))
+  start()
+  await until(() => expect(h.warn).toHaveBeenCalledOnce())
+  expect(h.rpc).not.toHaveBeenCalled()
+  await at(15_000)
+  await until(() => expect(h.refresh).toHaveBeenCalledOnce())
+  expect(h.rpc).toHaveBeenCalledOnce()
+})
+
+it('a shell without its native identity plugin does not claim (older iOS or Android builds)', async () => {
+  h.plugins = new Set()
+  h.platform = 'ios'
+  start()
+  h.platform = 'android'
+  start()
+  await settle()
+  expect(h.iosDeviceId).not.toHaveBeenCalled()
   expect(h.deviceId).not.toHaveBeenCalled()
   expect(h.rpc).not.toHaveBeenCalled()
 })

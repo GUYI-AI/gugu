@@ -1,6 +1,6 @@
-// 安卓这一端的免费额度认领:账号在这台手机上登录(或启动时已登录、换号)时认领,与桌面主进程同一份规矩
+// 手机这一端(安卓、iOS)的免费额度认领:账号在这台手机上登录(或启动时已登录、换号)时认领,与桌面主进程同一份规矩
 // (shared/device-free-credits.ts)。只用手机的新号原来从没认领过,注册礼包和免费档每期额度都是 0。
-import { Capacitor } from '@capacitor/core'
+import { Capacitor, registerPlugin } from '@capacitor/core'
 import { officialServicesEnabled } from '@gugu/core/cloud/optionalServices'
 import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase'
 import { claimDeviceFreeCredits, isSettledClaim } from '../../../shared/device-free-credits'
@@ -9,11 +9,20 @@ import { refreshSpendingPower } from '@/lib/billing'
 import { rendererLogger } from '@/lib/log'
 import { getRendererSession, observeRendererSession } from '@/lib/sessionPublication'
 import { nativePhoneActions } from '../phone-device/nativePhoneActions'
-import { androidClaimStore } from './androidFreeCreditsStatus'
+import { phoneClaimStore } from './phoneFreeCreditsStatus'
 
 const log = rendererLogger('billing/device-claim')
 
-const available = () => Capacitor.getPlatform() === 'android' && Capacitor.isPluginAvailable('GuguPhoneActions')
+/** iOS 的标识是 identifierForVendor(GuguViewController.swift 的 GuguDeviceIdentityPlugin);安卓是 ANDROID_ID。 */
+const iosDeviceIdentity = registerPlugin<{ freeCreditsDeviceId(): Promise<{ id: string }> }>('GuguDeviceIdentity')
+
+/** 这台手机交给认领的原生标识(只在本机,交给云端前先哈希);拿不到这个原生能力的壳不认领。 */
+function nativeDeviceId(): (() => Promise<{ id: string }>) | null {
+  const platform = Capacitor.getPlatform()
+  if (platform === 'android' && Capacitor.isPluginAvailable('GuguPhoneActions')) return () => nativePhoneActions.freeCreditsDeviceId()
+  if (platform === 'ios' && Capacitor.isPluginAvailable('GuguDeviceIdentity')) return () => iosDeviceIdentity.freeCreditsDeviceId()
+  return null
+}
 
 /** 认领失败(网络、RPC、原生标识读不到)或邮箱还没确认时,这次启动里再问的间隔;连第一次最多问 4 次,问完等下次启动。 */
 const RETRY_MS = [15_000, 60_000, 300_000]
@@ -51,7 +60,11 @@ function wake(userId: string): void {
 async function attempt(userId: string, accessToken: string, owner: OwnerClaim): Promise<void> {
   owner.inFlight = true
   const outcome = await claimDeviceFreeCredits({
-    machineId: async () => (await nativePhoneActions.freeCreditsDeviceId()).id,
+    machineId: async () => {
+      const read = nativeDeviceId()
+      if (!read) throw new Error('native device id unavailable')
+      return (await read()).id
+    },
     claim: async (token, deviceHash) => {
       const client = createGuguSupabaseClient({
         schema: 'billing',
@@ -62,7 +75,7 @@ async function attempt(userId: string, accessToken: string, owner: OwnerClaim): 
       if (error) throw new Error(error.message)
       return data
     },
-    store: androidClaimStore,
+    store: phoneClaimStore,
     warn: (message) => log.warn({ ownerUserId: userId }, message),
   }, { userId, accessToken })
   owner.inFlight = false
@@ -82,8 +95,8 @@ async function attempt(userId: string, accessToken: string, owner: OwnerClaim): 
   wake(userId)
 }
 
-export function startAndroidFreeCredits(): () => void {
-  if (!available() || !officialServicesEnabled()) return () => {}
+export function startPhoneFreeCredits(): () => void {
+  if (!nativeDeviceId() || !officialServicesEnabled()) return () => {}
   mounted += 1
   // 登录 / 换号 / 令牌刷新:当前账号「到点了就问」。
   const wakeCurrentOwner = () => {
