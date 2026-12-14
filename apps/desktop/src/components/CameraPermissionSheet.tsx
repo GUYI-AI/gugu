@@ -1,10 +1,9 @@
+import { PhoneBottomSheetHeader } from '@/mobile/PhoneBottomSheetHeader'
 import { useState, type CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
 import { platform } from '../platform'
 import { Sheet } from './ui/Sheet'
 import { Button } from './ui/Button'
-import { IconButton } from './ui/IconButton'
-import { X } from '@/lib/icons'
 import { useMobileShell } from '../hooks/useMobileShell'
 
 /**
@@ -20,7 +19,6 @@ const ACTIONS_STYLE: CSSProperties = { display: 'flex', justifyContent: 'flex-en
 
 export function CameraPermissionSheet({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation('main')
-  const { t: translate } = useTranslation()
   const mobile = useMobileShell()
   const [pending, setPending] = useState(false)
   const [unreachable, setUnreachable] = useState(false)
@@ -60,11 +58,11 @@ export function CameraPermissionSheet({ onClose }: { onClose: () => void }) {
       testId="camera-permission-sheet"
       ariaLabel={t('shell.cameraPermission.title')}
     >
+      {mobile && <PhoneBottomSheetHeader title={t('shell.cameraPermission.title')} onClose={onClose} />}
       <div className="gg-camera-permission-body" style={mobile ? undefined : BODY_STYLE}>
-        <div className="gg-camera-permission-header" style={TITLE_STYLE}>
+        {!mobile && <div className="gg-camera-permission-header" style={TITLE_STYLE}>
           {t('shell.cameraPermission.title')}
-          {mobile ? <IconButton aria-label={translate('dialog.close')} onClick={onClose}><X size={20} /></IconButton> : null}
-        </div>
+        </div>}
         <div role={unreachable ? 'status' : undefined} className="gg-camera-permission-description" style={mobile ? { color: DESCRIPTION_STYLE.color } : DESCRIPTION_STYLE}>
           {t(unreachable ? 'shell.cameraPermission.unreachable' : 'shell.cameraPermission.description')}
         </div>

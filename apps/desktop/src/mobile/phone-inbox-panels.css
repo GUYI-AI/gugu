@@ -146,16 +146,6 @@
   padding-inline: 16px;
 }
 
-:root[data-phone-root] :is(.gg-sheet-content:has(> .gg-camera-permission-body), .gg-sheet-content:has(> :is(.gg-group-join-confirm-body, .gg-group-invite-sheet-body)))::before {
-  content: '';
-  display: block;
-  flex: none;
-  width: 32px;
-  height: 4px;
-  margin: 8px auto 0;
-  border-radius: 100px;
-  background: var(--border);
-}
 
 :root[data-phone-root] [data-phone-group-members] > :first-child {
   gap: 12px;
@@ -174,16 +164,6 @@
   margin-inline: 8px;
   margin-block-end: max(8px, env(safe-area-inset-bottom));
   border-radius: 32px !important;
-}
-:root[data-phone-root] [data-phone-group-name]::before {
-  content: '';
-  display: block;
-  align-self: center;
-  width: 36px;
-  height: 4px;
-  margin-block-start: 12px;
-  border-radius: 100px;
-  background: var(--border);
 }
 :root[data-phone-root] [data-phone-group-name] .gg-group-name-header {
   min-height: 48px;
@@ -299,9 +279,6 @@
   letter-spacing: -0.02em;
 }
 
-:root[data-phone-root] .gg-sheet-content:has(> .gg-camera-permission-body)::before {
-  margin-block-start: 12px;
-}
 :root[data-phone-root] :is(.gg-camera-permission-header, .gg-group-name-header) > [data-slot='icon-button'] {
   color: var(--fg);
 }

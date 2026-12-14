@@ -1,0 +1,44 @@
+/* U17: share one grip, title and close ruler; full-screen phone pages use phone-header-chrome. */
+.gg-phone-bottom-sheet-header {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+}
+.gg-phone-bottom-sheet-header > .gg-phone-sheet-drag-handle[data-slot='icon-button'] {
+  block-size: 28px;
+  min-block-size: 28px;
+}
+.gg-phone-bottom-sheet-header > .gg-phone-sheet-drag-handle > span {
+  inline-size: 36px;
+  block-size: 4px;
+  background: color-mix(in srgb, var(--fg) 7.5%, transparent);
+}
+.gg-phone-bottom-sheet-title-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--control-h-touch);
+  gap: var(--spacing-sm);
+  align-items: start;
+  padding-inline: var(--spacing-xl);
+}
+.gg-phone-bottom-sheet-title-row[data-leading] {
+  grid-template-columns: var(--control-h-touch) minmax(0, 1fr) var(--control-h-touch);
+}
+.gg-phone-bottom-sheet-title-row > h2 {
+  min-inline-size: 0;
+  margin: 0;
+  color: var(--fg);
+  font-size: var(--font-prose-phone);
+  line-height: var(--lh-prose-phone);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: -.025em;
+  overflow-wrap: anywhere;
+}
+.gg-phone-bottom-sheet-close[data-slot='icon-button'] {
+  inline-size: var(--control-h-touch);
+  block-size: var(--control-h-touch);
+  color: var(--fg);
+}
+.gg-phone-bottom-sheet-close[data-slot='icon-button'] > svg {
+  inline-size: 22px;
+  block-size: 22px;
+}

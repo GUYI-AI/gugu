@@ -1,3 +1,4 @@
+import { PhoneBottomSheetHeader } from '@/mobile/PhoneBottomSheetHeader'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { useGroupDisplayName } from '../../hooks/useGroupDisplayName'
 import { messageForUser } from '@/lib/userFacingError';
@@ -78,10 +79,11 @@ export function GroupJoinConfirmDialog({
       <div className="gg-group-join-confirm-body"
         style={{ position: 'relative', display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1, overflow: 'hidden' }}
       >
+        {mobile && <PhoneBottomSheetHeader title={t(isApproval ? 'groupInvite.requestTitle' : 'groupInvite.joinTitle')} onClose={onCancel} />}
         <div style={{ padding: 20 }}>
-          <div style={{ fontSize: 'var(--font-title)', lineHeight: 'var(--lh-title)', fontWeight: 600, color: 'var(--fg)', marginBottom: 8 }}>
+          {!mobile && <div style={{ fontSize: 'var(--font-title)', lineHeight: 'var(--lh-title)', fontWeight: 600, color: 'var(--fg)', marginBottom: 8 }}>
             {isApproval ? t('groupInvite.requestTitle') : t('groupInvite.joinTitle')}
-          </div>
+          </div>}
           <div
             style={{
               border: '1px solid var(--border-color)',
@@ -242,10 +244,10 @@ export function GroupInviteJoinModal({
       <div className="gg-group-invite-sheet-body"
         style={{ position: 'relative', display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1, overflow: 'hidden' }}
       >
-        <div className="gg-group-invite-sheet-header" style={{ ...(mobile ? {} : { padding: 16, borderBottom: '1px solid var(--border-subtle)' }), display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        {mobile ? <PhoneBottomSheetHeader title={t('groupInvite.joinTitle')} onClose={onClose} /> : <div className="gg-group-invite-sheet-header" style={{ padding: 16, borderBottom: '1px solid var(--border-subtle)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <span style={{ fontSize: 'var(--font-title)', lineHeight: 'var(--lh-title)', fontWeight: 600, color: 'var(--fg)' }}>{t('groupInvite.joinTitle')}</span>
           <IconButton aria-label={t('common.close')} onClick={onClose}><X size={16} /></IconButton>
-        </div>
+        </div>}
         {reading.state === 'unknown' ? (
           <div style={{ padding: 16, color: 'var(--text-secondary)', fontSize: 'var(--font-body)', lineHeight: 'var(--lh-body)' }}>{t('groupInvite.lookingUp')}</div>
         ) : reading.state === 'error' ? (

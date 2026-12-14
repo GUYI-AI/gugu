@@ -1,3 +1,4 @@
+import { PhoneBottomSheetHeader } from '@/mobile/PhoneBottomSheetHeader'
 import { useState } from 'react'
 import { TOUR_GROUP_CREATED } from '@/lib/productTourTask'
 import { useTranslation } from 'react-i18next'
@@ -78,10 +79,10 @@ export function CreateGroupChatSheet({ open, onClose, onClosed, onCreated, initi
         />
       ) : (
         <div className="flex flex-col" data-phone-group-name={mobile ? '' : undefined}>
-          <div className={cn("gg-group-name-header flex items-center gap-2 !px-5", !mobile && "!pt-5 !pb-2")}>
+          {mobile ? <PhoneBottomSheetHeader title={t('createGroup.title')} onClose={onClose} /> : <div className="gg-group-name-header flex items-center gap-2 !px-5 !pt-5 !pb-2">
             <h3 className="m-0 min-w-0 flex-1 truncate text-[length:var(--font-title)] leading-[var(--lh-title)] font-semibold text-[var(--fg)]">{t('createGroup.title')}</h3>
             <IconButton aria-label={t('common.close')} onClick={onClose}><X size={18} /></IconButton>
-          </div>
+          </div>}
           <Field.Root className={cn("gg-group-name-fields gap-2 !px-5", !mobile && "!pt-2 !pb-5")}>
             {!mobile ? <Field.Label>{t('createGroup.nameLabel')}</Field.Label> : null}
             <div className={mobile ? "flex items-center gap-2" : "flex items-center gap-3"}>
