@@ -516,6 +516,8 @@ export const ownerCases: readonly { name: string; run: () => Promise<void> }[] =
     assert.deepEqual(r.marked, []); assert.equal(r.failures.length, 1);
     const again = await r.owner.enqueue({ sessionId: 's', messageId: 'cloud-1', text: 'cloud-1', kind: 'ordinary' });
     assert.deepEqual(again, { seq: message, state: 'accepted' });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.deepEqual(r.marked, [], 'the duplicate itself says nothing');
     r.owner.wakeOwedReads();
     await new Promise(resolve => setTimeout(resolve, 0));
     assert.deepEqual(r.marked, [message]); assert.deepEqual(r.dispatched, [message]);
