@@ -599,16 +599,18 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     clear() {
       if (editor) clearDocument(editor);
     },
-    followSent() {
+    followSent(onGone) {
       if (!editor) return null;
       const ed = editor;
       // The sent words keep their place through later edits. Any edit inside them, the person's or the host's (a restored
       // or replaced draft), means they are no longer what was sent; only the picture sync (a preview, a chip the host
       // lets go of) moves them without counting as a change.
-      let from = 1, to = Math.max(1, ed.state.doc.content.size - 1), touched = false, done = false;
-      let settle: ((rest: string, whole: string) => void) | null = null;
+      let from = 1, to = Math.max(1, ed.state.doc.content.size - 1), done = false;
+      let owned: (() => boolean) | null = null;
       const remaining = () => ed.state.tr.delete(from, to);
+      const stop = () => { done = true; ed.off('transaction', follow); ed.off('destroy', destroyed); };
       const follow = ({ transaction }: { transaction: Transaction }) => {
+        let touched = false;
         for (const map of transaction.mapping.maps) {
           if (!transaction.getMeta(IMAGE_SYNC)) map.forEach((start, end) => {
             if (start === end ? start > from && start < to : start < to && end > from) touched = true;
@@ -617,30 +619,27 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
         }
         if (touched) stop();
       };
-      // A removal still waiting (the composition never ended) when the editor goes: the caller settles what would remain.
-      // It settles after the teardown, whose last flush of the composition reports the draft once more.
+      // Torn down with the words untouched: hand over what would remain, for the caller to settle on acceptance.
       const destroyed = () => {
         stop();
-        const rest = serializeDoc(remaining().doc), whole = serializeDoc(ed.state.doc), onSettle = settle;
-        if (onSettle) setTimeout(() => onSettle(rest, whole));
+        onGone?.(serializeDoc(remaining().doc), serializeDoc(ed.state.doc));
       };
-      const stop = () => { done = true; ed.off('transaction', follow); ed.off('destroy', destroyed); };
-      // Changing the text an IME is composing in ends the composition with its raw letters: wait for it to finish.
+      // Changing the text an IME is composing in ends the composition with its raw letters: wait for it to finish, then
+      // check again that the draft is still this editor's before removing anything.
       const drop = () => {
         if (done) return;
         if (ed.view.composing) { setTimeout(drop, 100); return; }
         stop();
-        if (to > from) ed.view.dispatch(remaining().setMeta('addToHistory', false).setMeta(HOST_EDIT, true));
+        if (to > from && owned?.()) ed.view.dispatch(remaining().setMeta('addToHistory', false).setMeta(HOST_EDIT, true));
       };
       ed.on('transaction', follow);
       ed.on('destroy', destroyed);
       return {
-        drop(onSettle) {
-          if (done) return;
-          settle = onSettle;
+        drop(isOwned) {
+          owned = isOwned;
           drop();
         },
-        release: stop,
+        release: () => { if (!done) stop(); },
       };
     },
     getText() {

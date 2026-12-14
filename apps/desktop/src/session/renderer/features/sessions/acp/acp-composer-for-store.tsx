@@ -221,6 +221,7 @@ export const ComposerForStore = observer(function ComposerForStore({
         setAttachments(retained);
         prepareAnnotationImages(annotated, fileUploads);
         const acceptedDraft = captureComposerDraft(store, editorApiRef);
+        let taken = false;
         await sendComposerInput(annotatedSend(value, annotated, locale), {
           started: onScrollToBottom,
           hasFailedAttachments: () => attachmentsRef.current.some(att => att.state === 'error'),
@@ -231,6 +232,7 @@ export const ComposerForStore = observer(function ComposerForStore({
             return deliver(composerTurnText(text, ids, id => files.get(id), translate('composer.inlineImage')), annotations, accepted);
           },
           committed: () => {
+            taken = true;
             acceptedDraft();
             // Remove the same attachments before the outbox publishes the cleared editor.
             // Otherwise reconciliation can put the images (and their spacing) back.
@@ -239,6 +241,8 @@ export const ComposerForStore = observer(function ComposerForStore({
             fileUploads.clear();
           },
         });
+        // A send that failed, or never left, stops following its words.
+        if (!taken) acceptedDraft.release();
         // 只在本机发起时选择跟随；等待期间的上翻优先，提交完成不再改阅读位置。
       } finally {
         sendingRef.current = false;

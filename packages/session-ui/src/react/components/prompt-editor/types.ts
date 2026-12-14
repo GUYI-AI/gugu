@@ -138,8 +138,9 @@ export type CommandQuery = (query: string, requery?: boolean) => Promise<Command
 // ── Props ─────────────────────────────────────────────────────────────────────
 
 export interface SentWords {
-  /** `whole` is the draft the editor last held, so a caller can tell whether it changed elsewhere since. */
-  drop(settle: (rest: string, whole: string) => void): void;
+  /** Remove the words once nothing touched them and any composition ended, if `owned` still holds at that moment. */
+  drop(owned: () => boolean): void;
+  /** Stop following (the send failed or was settled another way). */
   release(): void;
 }
 
@@ -151,11 +152,10 @@ export interface PromptEditorRef {
   /** Clear all content. */
   clear(): void;
   /**
-   * Follow the draft as it is now (the words a send takes). `drop` removes them later unless the person changed them
-   * or the host replaced them meanwhile, after any IME composition ends; if the editor goes while it waits, `settle`
-   * gets what would remain.
+   * Follow the draft as it is now (the words a send takes) through later edits; any edit inside them, the person's or
+   * the host's, ends it. If the editor is torn down first, `onGone` gets what would remain and the whole draft.
    */
-  followSent(): SentWords | null;
+  followSent(onGone?: (rest: string, whole: string) => void): SentWords | null;
   /** Read the current serialized plain text. */
   getText(): string;
   /** True only for the initial empty document, including no whitespace or blank lines. */
