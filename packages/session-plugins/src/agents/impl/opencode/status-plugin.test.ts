@@ -112,7 +112,7 @@ describe('OpenCode status plugin', () => {
 });
 
 /** A host end of the native input: hands out `frames` to polls that name a session, records polls and acks. */
-async function inputHost(frames: { key: string; id: string; text: string }[], options: { acksLost?: boolean } = {}) {
+async function inputHost(frames: { key: string; id: string; text: string }[], options: { acksLost?: 'socket' | number } = {}) {
   const polls: (string | null)[] = [];
   const acks: unknown[] = [];
   const server = createServer((request, response) => {
@@ -130,7 +130,8 @@ async function inputHost(frames: { key: string; id: string; text: string }[], op
       else setTimeout(() => { if (!response.writableEnded) response.writeHead(204).end(); }, 200);
       return;
     }
-    if (options.acksLost) { request.socket.destroy(); return; }
+    if (options.acksLost === 'socket') { request.socket.destroy(); return; }
+    if (options.acksLost) { response.writeHead(options.acksLost).end(); return; }
     let body = '';
     request.on('data', (chunk: Buffer) => { body += chunk.toString(); });
     request.on('end', () => {
@@ -189,8 +190,8 @@ describe('OpenCode native input', () => {
     }
   });
 
-  it('does not spin when its acks keep failing: the next poll waits as after a failed poll', async () => {
-    const host = await inputHost([{ key: 'k1', id: 'm1', text: 'hello' }], { acksLost: true });
+  it.each(['socket', 503] as const)('does not spin when its acks keep failing (%s): the next poll waits as after a failed poll', async (acksLost) => {
+    const host = await inputHost([{ key: 'k1', id: 'm1', text: 'hello' }], { acksLost });
     const prompts: unknown[] = [];
     try {
       const stop = await start(host, async (input) => { prompts.push(input); return { id: input.id }; }, [], { [OPENCODE_RESUMED_SESSION_ENV]: 'ses_root' });

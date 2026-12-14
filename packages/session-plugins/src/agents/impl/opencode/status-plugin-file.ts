@@ -132,18 +132,16 @@ async function takeInput(ctx, stopped, sessionNow, input) {
     } catch (error) {
       ack = { key: frame.key, ok: false, error: String(error?.message ?? error) };
     }
-    try {
-      await fetch(hookUrl('/input-ack'), {
-        method: 'POST',
-        headers: hookHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify(ack),
-        signal: AbortSignal.timeout(5000),
-      });
-    } catch {
-      // The host offers the same frame to the next poll; OpenCode answers it with the same item. Not at once: each offer
-      // is a prompt OpenCode runs again, so a host whose acks keep failing waits as after a failed poll.
-      if (!stopped.signal.aborted) await new Promise((resolve) => setTimeout(resolve, 500));
-    }
+    // An ack that did not land (no answer, or one that is not ok): the host offers the same frame to the next poll, and
+    // OpenCode answers it with the same item. Not at once: each offer is a prompt OpenCode runs again, so a host whose
+    // acks keep failing waits as after a failed poll.
+    const landed = await fetch(hookUrl('/input-ack'), {
+      method: 'POST',
+      headers: hookHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(ack),
+      signal: AbortSignal.timeout(5000),
+    }).then((response) => response.ok, () => false);
+    if (!landed && !stopped.signal.aborted) await new Promise((resolve) => setTimeout(resolve, 500));
   }
 }
 
