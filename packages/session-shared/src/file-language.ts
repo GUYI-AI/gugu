@@ -67,8 +67,11 @@ const extensions: Readonly<Record<string, string>> = {
 /** Shared by Files, Git changes and tool output; each viewer loads its own grammar. */
 export function fileLanguage(path: string): string | undefined {
   const name = path.split(/[\\/]/).pop()?.toLowerCase() ?? '';
-  if (name.startsWith('dockerfile.')) return 'dockerfile';
-  if (name.startsWith('makefile.') || name === 'gnumakefile') return 'makefile';
-  const extension = name.slice(name.lastIndexOf('.') + 1);
+  if (name === 'dockerfile' || name.startsWith('dockerfile.')) return 'dockerfile';
+  if (name === 'makefile' || name.startsWith('makefile.') || name === 'gnumakefile') return 'makefile';
+  // A bare fence label like "ts" is an alias, but "src/ts" names a file.
+  const dot = name.lastIndexOf('.');
+  if (dot < 0 && /[\\/]/.test(path)) return undefined;
+  const extension = name.slice(dot + 1);
   return Object.hasOwn(extensions, extension) ? extensions[extension] : undefined;
 }

@@ -9,6 +9,14 @@ describe('fileLanguage', () => {
     expect(fileLanguage('component.jsx')).toBe('jsx');
   });
 
+  it('does not infer an extension from an entire path segment, but preserves bare language aliases', () => {
+    expect(fileLanguage('src/py')).toBeUndefined();
+    expect(fileLanguage('C:\src\TS')).toBeUndefined();
+    expect(fileLanguage('py')).toBe('python');
+    expect(fileLanguage('a/Dockerfile')).toBe('dockerfile');
+    expect(fileLanguage('a/Makefile')).toBe('makefile');
+  });
+
   it('recognizes build filenames without matching directories or unknown suffixes', () => {
     expect(fileLanguage('infra/Dockerfile.dev')).toBe('dockerfile');
     expect(fileLanguage('GNUmakefile')).toBe('makefile');
