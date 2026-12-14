@@ -91,7 +91,7 @@ describe('writeHostInput on a real PTY', () => {
     try {
       await writeTerminalInput({ pty, data: 'x', submitSeparationMs: 0 });
       await writeTerminalInput({ pty, data: '\r', submitSeparationMs: 0 });
-      // OpenCode's declared separation, as in production: the message waits 30 ms after the person's Enter.
+      // A declared separation of 30 ms: the message waits 30 ms after the person's Enter.
       const typed = writeHostInput(pty, 30, (type) => type('message\r'));
       await exited;
       await vi.advanceTimersByTimeAsync(30);
@@ -145,7 +145,7 @@ describe('a host message and a PTY killed by detachAll', () => {
     return { pty, write, exit: () => { for (const handler of exits) handler({ exitCode: 0, signal: undefined }); } };
   }
 
-  // The person types x and presses Enter at 100 ms; a message asked for right after it keeps OpenCode's 30 ms
+  // The person types x and presses Enter at 100 ms; a message asked for right after it keeps a declared 30 ms
   // separation ⇒ its write is due at 130 ms.
   async function run(detach: { killAt: number; exitAt: number } | null) {
     vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] });

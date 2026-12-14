@@ -7,8 +7,8 @@ import type { Pty } from './pty';
  *
  * A submit stays a separate event in the byte stream (#4525), on both sides. When a submit key and the bytes next
  * to it arrive together, a harness can read them at once and settle the wrong composer: text right before it is
- * lost (Codex 0.147), and text right after it joins the line it submits (OpenCode 1.18: an Enter and a chat message
- * 1 ms later became one queued prompt). So a submit key waits until it is the harness's declared separation after
+ * lost (Codex 0.147), and text right after it joins the line it submits (OpenCode 1.18, when its terminal still took typed
+ * messages: an Enter and a chat message 1 ms later became one queued prompt). So a submit key waits until it is the harness's declared separation after
  * the previous write, and the next write waits as long after the submit key. Other text goes out at once;
  * harnesses that declare nothing pay nothing.
  *
