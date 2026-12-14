@@ -23,6 +23,7 @@ vi.mock('../../../../apps/desktop/electron/sessionpage/local-session-delivery', 
 }))
 
 const { settleSessionOwners } = await import('../../../../apps/desktop/electron/sessionpage/session-owner-settle')
+const { releasedArchivalState } = await import('../../../../apps/desktop/electron/sessionpage/released-agent')
 
 const SESSION = 'emdash_session_id'
 const PARKED = 'sessionpage_parked_session_id'
@@ -56,6 +57,12 @@ it('returns a carried session to its creator and gives every session the owner i
   expect((await row(env, 'bob-1'))?.cache?.[SESSION]).toBeUndefined()
   expect(await row(env, 'bob-2')).toMatchObject({ cache: { [SESSION]: 'of-bob' } })
   expect(unregistered).toEqual(['bob-1'])
+  // For bob, his agent's own session is archived since the release, so his account's sidebar drops it once published.
+  const released = releasedArchivalState((await row(env, 'bob-1'))!)
+  expect(released).toMatchObject({ sessionId: 'carried', revision: 1, intervals: [{ restoredAt: null }] })
+  expect(released?.intervals[0]?.archivedAt).toBe(released?.archivedAt)
+  expect(releasedArchivalState((await row(env, 'alice-1'))!)).toBeNull()
+  expect(releasedArchivalState((await row(env, 'bob-2'))!)).toBeNull()
 
   // Settled: a second start changes nothing.
   const before = JSON.stringify(await core.listAgents(env, { includeGuests: true }))

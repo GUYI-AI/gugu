@@ -7,6 +7,7 @@ import { agentSessionArchivalRevision, syncAgentSessionArchival, type AgentSessi
 import type { SessionArchivalState } from '@gugu/core/shared/sessionArchival'
 import { OWNER_CACHE_KEY, SESSION_CACHE_KEY } from './emdash-agent-provisioning'
 import { cacheString } from './roster-cache'
+import { releasedArchivalState } from './released-agent'
 import { createLogger } from '../lib/logger'
 
 interface SyncedAgent {
@@ -32,7 +33,8 @@ export interface SessionpageArchivalSyncDeps {
   subscribe: (listener: (reason?: string, sessionId?: string) => void) => () => void
   liveState?: (sessionId: string) => SessionArchivalState | null
   env?: NodeJS.ProcessEnv
-  bindings?: () => Promise<Array<{ agentUserId: string; ownerUserId: string; sessionId: string }>>
+  /** `state`: the agent's own archive when it differs from its session's (a row released to the session's owner). */
+  bindings?: () => Promise<Array<{ agentUserId: string; ownerUserId: string; sessionId: string; state?: SessionArchivalState }>>
   readRevision?: typeof agentSessionArchivalRevision
   synchronize?: typeof syncAgentSessionArchival
   projectRoster?: typeof projectArchivalOntoRoster
@@ -128,13 +130,15 @@ export class SessionpageAgentArchivalSync {
     if (!deviceId) return
     const store = await this.load()
     const states = new Map(inventory.archival.map((state) => [state.sessionId, state]))
-    const bindings = this.deps.bindings ? await this.deps.bindings() : (await listAgents(this.deps.env ?? process.env, { includeGuests: true })).map((agent) => ({
-      agentUserId: agent.gugu_user_id, ownerUserId: cacheString(agent.cache, OWNER_CACHE_KEY), sessionId: boundSessionId(agent),
-    }))
+    const bindings = this.deps.bindings ? await this.deps.bindings() : (await listAgents(this.deps.env ?? process.env, { includeGuests: true })).map((agent) => {
+      const released = releasedArchivalState(agent)
+      return { agentUserId: agent.gugu_user_id, ownerUserId: cacheString(agent.cache, OWNER_CACHE_KEY),
+        sessionId: released?.sessionId ?? boundSessionId(agent), ...(released ? { state: released } : {}) }
+    })
     const failures: unknown[] = []
     for (const binding of bindings) {
       if (binding.ownerUserId !== auth.userId || !binding.agentUserId) continue
-      const local = states.get(binding.sessionId)
+      const local = binding.state ?? states.get(binding.sessionId)
       if (!local || local.revision === 0 || local.removedIdentity?.userId === binding.agentUserId) continue
       try {
         const previous = store.agents[binding.agentUserId]
@@ -166,7 +170,7 @@ export class SessionpageAgentArchivalSync {
             if ((error as { code?: string }).code === 'PT409') {
               // Rebase from today's local journal, never from an old pending
               // archive that a later restore has already superseded.
-              const latest = (await this.deps.inventory()).archival.find((item) => item.sessionId === binding.sessionId)
+              const latest = binding.state ?? (await this.deps.inventory()).archival.find((item) => item.sessionId === binding.sessionId)
               if (!latest) throw new Error('Session disappeared while archival synchronization was pending')
               state.pending = { operationId: randomUUID(), archivedAt: latest.archivedAt, intervals: changedIntervals(latest, state),
                 revision: 1 + await (this.deps.readRevision ?? agentSessionArchivalRevision)(binding.agentUserId, auth.accessToken) }

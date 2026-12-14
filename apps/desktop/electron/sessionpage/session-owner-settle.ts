@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { listAgents, updateAgentIfPresent } from '@gugu/core'
 import { agentOwnerUserId } from '@gugu/core/local/state/agentOwner'
 import { listReapedAgents } from '@gugu/core/local/state/agentTombstones'
@@ -5,15 +6,9 @@ import { backfillSessionOwners, sessionOwners } from '../session/main/core/sessi
 import { SESSIONPAGE_SESSION_CACHE_KEY as SESSION_CACHE_KEY } from '../session/main/core/sessionpage/sessionpage-session-agent'
 import { createLogger } from '../lib/logger'
 import { cacheString } from './roster-cache'
+import { LEGACY_PARKED_SESSION_CACHE_KEY, RELEASE_INTERVAL_CACHE_KEY, RELEASED_AT_CACHE_KEY } from './released-agent'
 import { unregisterEmdashAgent } from './emdash-agent-registry'
 import { unregisterLocalSessionDeliveryForAgent } from './local-session-delivery'
-
-/**
- * Where builds before session ownership kept a binding when another account signed in on this computer took the session
- * over (#4277 parking: each account got its own agent for the same session). Read here only, to undo that once; a row a
- * settled session releases keeps the session it was minted for here, inert: no reader binds or routes by this key.
- */
-const LEGACY_PARKED_SESSION_CACHE_KEY = 'sessionpage_parked_session_id'
 
 type Roster = Awaited<ReturnType<typeof listAgents>>
 
@@ -45,7 +40,8 @@ function sessionCreators(roster: Roster, tombstones: Awaited<ReturnType<typeof l
 /**
  * At start, before the roster's bindings are registered: every session gets the owner its records name, and a session an
  * earlier build carried over to another account goes back to its owner. The other account's agent for it is archived on
- * this computer (its cloud identity stays); the owner's own agent, parked meanwhile, is bound again. Nothing is deleted.
+ * this computer, and that archive is published for its own account (released-agent.ts; its cloud identity stays); the
+ * owner's own agent, parked meanwhile, is bound again. Nothing is deleted.
  * Idempotent: a settled computer changes nothing.
  */
 export async function settleSessionOwners(env: NodeJS.ProcessEnv = process.env): Promise<void> {
@@ -61,7 +57,8 @@ export async function settleSessionOwners(env: NodeJS.ProcessEnv = process.env):
     if (!agent.gugu_user_id || !owner || !sessionOwner || owner === sessionOwner) continue
     await updateAgentIfPresent({ guguUserId: agent.gugu_user_id }, () => ({
       status: 'archived',
-      cache: { [SESSION_CACHE_KEY]: null, [LEGACY_PARKED_SESSION_CACHE_KEY]: sessionId },
+      cache: { [SESSION_CACHE_KEY]: null, [LEGACY_PARKED_SESSION_CACHE_KEY]: sessionId,
+        [RELEASED_AT_CACHE_KEY]: new Date().toISOString(), [RELEASE_INTERVAL_CACHE_KEY]: randomUUID() },
     }), env)
     unregisterEmdashAgent(agent.gugu_user_id)
     unregisterLocalSessionDeliveryForAgent(agent.gugu_user_id, sessionId)
