@@ -21,6 +21,7 @@ import { platform } from '../../platform'
 import { holderText, unreadableHolder, useHolderBack } from '../../lib/fileHost'
 import { messageForUser } from '../../lib/userFacingError'
 import { link } from '../../lib/connection/link'
+import { transferBudgetText } from '../../lib/files/transferBudgetText'
 import { onFileReadsBack } from '../../lib/fileAccess'
 import { useToast } from '../toastContext'
 import { MessageFilePreviewPanel } from './MessageFilePreviewPanel'
@@ -134,19 +135,10 @@ function unavailableReason(error: unknown, status: number | undefined, t: TFunct
   return t(previewErrorKey.failed)
 }
 
-/**
- * @@@download-full - the server's transfer budget refused the read (a 429 with `<scope>_download_full`): its scope, said
- * as such (❌ "unavailable" with a Read again that asks into the same refusal).
- */
-function downloadFullScope(error: unknown): 'account' | 'group' | 'global' | null {
-  const code = (error as { code?: unknown } | null)?.code
-  const scope = typeof code === 'string' ? /^(account|group|global)_download_full$/.exec(code)?.[1] : undefined
-  return scope === 'account' || scope === 'group' || scope === 'global' ? scope : null
-}
-
 function failureOf(error: unknown, t: TFunction<'messaging'>): PreviewRead {
-  const full = downloadFullScope(error)
-  if (full) return { content: null, errorStatus: 'failed', retryable: false, error: t(`chatArea.filePreview.downloadFull.${full}`) }
+  // A used-up transfer allowance (`@@@transfer-full`): said as that, with nothing to read again (it asks into the same refusal).
+  const full = transferBudgetText(error)
+  if (full) return { content: null, errorStatus: 'failed', retryable: false, error: full }
   if (error instanceof FileReadRevokedError && (error.reason === 'access' || error.reason === 'revision')) return { content: null, errorStatus: 'failed', error: t(error.reason === 'access' ? 'attachmentView.fileNoAccess' : 'attachmentView.fileUpdated') }
   // The same bytes come again on a retry: not retryable.
   if (isFileIntegrityError(error)) return { content: null, errorStatus: 'failed', retryable: false, error: t('attachmentView.fileIntegrity') }
@@ -165,8 +157,7 @@ function previewFailure(error: unknown, t: TFunction<'messaging'>): PreviewRead 
   const said = messageForUser(error, { fallback: read.error!, scope: 'chat/file-open' })
   // A failure the line caused is said by the preview, the same on every host: a fetch the page made itself fails as
   // "Failed to fetch" (said generically there), one desktop main made as a FileDownloadFailure.
-  // A used-up download allowance is said by the preview too: the server's prose names no scope the person reads.
-  return { ...read, error: read.transient || downloadFullScope(error) ? read.error : said }
+  return { ...read, error: read.transient ? read.error : said }
 }
 /** Only a server refusal takes already shown bytes down; a network/5xx failure says nothing about them. */
 function previewRefusal(error: unknown): Error | null {

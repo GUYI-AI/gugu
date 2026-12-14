@@ -1,5 +1,6 @@
 import { holdIOSImageViewerChrome } from '../platform/capacitorShellChrome'
 import { messageForUser } from '@/lib/userFacingError';
+import { transferBudgetText } from '@/lib/files/transferBudgetText';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { matchesKeyboardEvent } from '@tanstack/react-hotkeys'
@@ -221,6 +222,9 @@ function wireViewer(pswp: PhotoSwipe, view: ViewerWindow, mobile: boolean, dialo
         const content = pswp.contentLoader.getContentByIndex(index)
         if (content) { content.state = 'error'; content.displayError() }
       }
+      // A used-up transfer allowance (`@@@transfer-full`) is said beside the image, with no "Read again" into the same refusal.
+      const full = transferBudgetText(error)
+      if (full) { data.retry = undefined; data.why = full; if (index === pswp.currIndex) redraw(); return }
       data.retry = () => {
         data.retry = undefined
         data.why = undefined
@@ -410,7 +414,7 @@ function ViewerButton({ className, ...props }: ComponentProps<typeof IconButton>
 }
 
 function imageFailureLine(error: unknown): string {
-  return safeFailureLine(String((error as { message?: unknown } | null | undefined)?.message ?? error))
+  return transferBudgetText(error) ?? safeFailureLine(String((error as { message?: unknown } | null | undefined)?.message ?? error))
 }
 
 function ViewerZoomControls({ pswp, mobile }: { pswp: PhotoSwipe; mobile: boolean }) {
