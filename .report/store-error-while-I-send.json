@@ -1,0 +1,19 @@
+{
+  "provenance": "[render-verify] code c4d9f3ecc64 · origin/dev 7aaaf1289b5 · 4 commits behind",
+  "family": "error while I send",
+  "runs": 20,
+  "sampled": null,
+  "ms": 1116,
+  "byRule": {
+    "closed paragraph changes": {
+      "count": 6,
+      "shortest": "T W S w",
+      "detail": "closed paragraph changes: rv-claude:ref:0:message:a1 grew 6→12 after rv-claude:ref:0:process closed"
+    },
+    "R2 later output below the insert": {
+      "count": 14,
+      "shortest": "S T",
+      "detail": "R2 later output below the insert: rv-claude:ref:0:tool:t1 (rv-claude:ref:0:process) appeared above m1"
+    }
+  }
+}

@@ -21,8 +21,7 @@ export function installSessionLifeSourceHost(
     // The agent accepted the row: its unit's delivery succeeded, whether or not the read receipt then lands.
     markRead: async (row) => {
       emdashAgentRegistry.settleInbox([row])
-      await settleSessionLifeSources([row], (agent, sources, deps) =>
-        markInboxRowsRead(agent, sources, deps, () => emdash.sessionLife().reconcileRead(row.sessionId, row.seq)))
+      await settleSessionLifeSources([row], markInboxRowsRead)
     },
     // By the row's state: failed and unknown are final (Life never redelivers them) and fail the unit's delivery with what
     // was disclosed, so its command records it; a start failure's rows stay queued and their units wait for the retry.

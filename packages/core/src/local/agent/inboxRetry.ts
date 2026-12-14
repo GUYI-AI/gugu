@@ -33,62 +33,42 @@ export function retryInboxFailure(agentUserId: string, error: unknown, pull: () 
 }
 
 /**
- * Something the host owes the cloud about rows it holds failed (a network error or a 5xx): the read receipt of rows
- * its agent accepted, or the close of rows that will never arrive. It is said again with backoff, by the rows' owner
- * (`again`), NOT BY PULLING: a closed row is never pulled again, so a retry that waited for a pull would wait forever.
- * EACH DEBT KEEPS ITS OWN COUNT AND ITS OWN TIMER (`key` names the rows). ONE DEBT LANDING, FAILING OR RUNNING OUT SAYS
- * NOTHING ABOUT ANOTHER. Bounded; a debt that ran out STAYS RUN OUT for a while (`SPENT_DEBT_KEPT_MS`) or until it
- * lands: a late answer to a request still in flight, or the same debt reported once more, must not buy it a second
- * budget. All of it belongs to one sign-in and is forgotten at sign-out (`forgetInboxReceiptDebts`).
+ * A read receipt the host writes after acceptance failed (a network error or a 5xx): re-pull with backoff — the
+ * re-pulled row is already accepted, so the host only writes its receipt again. Its own count, cleared only when a
+ * receipt lands: a pull succeeding says nothing about the receipt, which the host writes without waiting. Bounded;
+ * after the last round the next ordinary trigger settles it.
  */
 const RECEIPT_RETRY_DELAYS_MS: readonly number[] = [1_000, 2_000, 4_000, 8_000, 16_000]
-/** A spent debt is remembered this long: far longer than any request stays in flight, far shorter than for good. */
-const SPENT_DEBT_KEPT_MS = 10 * 60_000
 const receiptRetries = new Map<string, Retry>()
-/** The sign-in these debts belong to. A reply that left under an earlier one is no longer anybody's (`era`). */
-let receiptEra = 0
-export const inboxReceiptEra = (): number => receiptEra
 
-export function retryInboxReceipt(key: string, error: unknown, again: () => void, era: number = receiptEra): void {
-  if (era !== receiptEra) return
-  const retry = receiptRetries.get(key) ?? { attempts: 0 }
-  // Waiting for its next round, or spent (the timer of a spent debt is the one that forgets it).
+export function retryInboxReceipt(agentUserId: string, error: unknown, pull: () => void): void {
+  const retry = receiptRetries.get(agentUserId) ?? { attempts: 0 }
+  receiptRetries.set(agentUserId, retry)
+  // Several rows failing in one round schedule one re-pull.
   if (retry.timer) return
   const delayMs = RECEIPT_RETRY_DELAYS_MS.at(retry.attempts)
   const err = error instanceof Error ? error.message : String(error)
   if (delayMs === undefined) {
-    retry.timer = setTimeout(() => { if (receiptRetries.get(key) === retry) receiptRetries.delete(key) }, SPENT_DEBT_KEPT_MS)
-    retry.timer.unref()
-    log.error({ key, attempts: retry.attempts, err }, 'agent inbox receipt still failing; not said again until the next start')
+    log.error({ agentUserId, attempts: retry.attempts, err }, 'agent read receipt still failing; no more re-pulls until the next trigger')
     return
   }
-  receiptRetries.set(key, retry)
   retry.attempts += 1
   retry.timer = setTimeout(() => {
-    if (receiptRetries.get(key) !== retry) return
+    if (receiptRetries.get(agentUserId) !== retry) return
     retry.timer = undefined
-    // A retry that throws stays owed; a row that is gone is its owner's to know, and its owner says nothing.
-    try { again() } catch (failure) { retryInboxReceipt(key, failure, again, era) }
+    pull()
   }, delayMs)
   retry.timer.unref()
-  log.warn({ key, attempt: retry.attempts, delayMs, err }, 'agent inbox receipt failed; said again after a delay')
+  log.warn({ agentUserId, attempt: retry.attempts, delayMs, err }, 'agent read receipt failed; re-pull scheduled')
 }
 
-/** This debt landed. */
-export function clearInboxReceiptRetry(key: string): void {
-  const retry = receiptRetries.get(key)
+export function clearInboxReceiptRetry(agentUserId: string): void {
+  const retry = receiptRetries.get(agentUserId)
   if (retry?.timer) clearTimeout(retry.timer)
-  receiptRetries.delete(key)
-}
-
-/** The account signs out: what its rows owed is not the next sign-in's. Its start says again whatever is still owed
- * (the session life's sweep of accepted, unsettled rows), each with a full count. */
-export function forgetInboxReceiptDebts(): void {
-  receiptEra += 1
-  for (const key of [...receiptRetries.keys()]) clearInboxReceiptRetry(key)
+  receiptRetries.delete(agentUserId)
 }
 
 export function resetInboxRetries(): void {
   for (const agentUserId of retries.keys()) clearInboxRetry(agentUserId)
-  forgetInboxReceiptDebts()
+  for (const agentUserId of receiptRetries.keys()) clearInboxReceiptRetry(agentUserId)
 }

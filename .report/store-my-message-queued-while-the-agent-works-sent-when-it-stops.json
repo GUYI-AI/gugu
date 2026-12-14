@@ -1,0 +1,8 @@
+{
+  "provenance": "[render-verify] code c4d9f3ecc64 · origin/dev 7aaaf1289b5 · 4 commits behind",
+  "family": "my message queued while the agent works, sent when it stops",
+  "runs": 40,
+  "sampled": null,
+  "ms": 1033,
+  "byRule": {}
+}

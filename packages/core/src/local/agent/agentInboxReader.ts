@@ -44,7 +44,7 @@ import { agentFailureReason, agentQuotaResetAt, type AgentFailureReason } from '
 import { replyFailureResetLine, turnFailureDetailLine } from '../../shared/replyFailure'
 import { turnFailureMarker } from '../../shared/ui/systemNotice'
 import { sessionArchiveRefusesMessage, type SessionArchivalState } from '../../shared/sessionArchival'
-import { beginInboxAttempt, clearInboxReceiptRetry, clearInboxRetry, inboxReceiptEra, resetInboxRetries, retryInboxFailure, retryInboxReceipt } from './inboxRetry'
+import { beginInboxAttempt, clearInboxReceiptRetry, clearInboxRetry, resetInboxRetries, retryInboxFailure, retryInboxReceipt } from './inboxRetry'
 import { isTransientNetworkError } from '../../shared/networkError'
 import { annotatedMessageText, annotationPromptText } from '../../shared/turnAnnotations'
 import { annotationsFromRow } from '../../cloud/messageItem'
@@ -251,8 +251,7 @@ async function identityRpc(name: string, body: Record<string, unknown>, accessTo
     },
     body: JSON.stringify(body),
   })
-  // The HTTP status travels with the error: only a network failure or a 5xx is said again.
-  if (!response.ok) throw Object.assign(new Error(`${name} failed: HTTP ${response.status} ${await response.text().catch(() => '')}`), { status: response.status })
+  if (!response.ok) throw new Error(`${name} failed: HTTP ${response.status} ${await response.text().catch(() => '')}`)
   return response.json()
 }
 
@@ -1186,34 +1185,21 @@ async function settleAccepted(agentUserId: string, sources: readonly AgentInboxS
   }
 }
 
-/** What a host owes the cloud about these rows, named so that each debt is retried on its own (`retryInboxReceipt`). */
-const owed = (what: 'read' | 'closed', agentUserId: string, sources: readonly AgentInboxSource[]): string =>
-  `${what}:${agentUserId}:${sources.map(source => source.row.id).join(',')}`
-
-/** Between two rows of one batch the account may have signed out: the rest is not this sign-in's to say. It throws,
- * so the rows stay owed (an accepted row stays unsettled) and the sign-in that owns them says them. */
-function stillSignedIn(era: number): void {
-  if (era !== inboxReceiptEra()) throw new Error('The account signed out before the rest of this batch was said')
-}
-
-// supabase-js answers a request that got no response with status 0, keeping only the transport error's text.
-const transient = (error: unknown): boolean => {
-  const status = (error as { status?: unknown } | null)?.status
-  return (typeof status === 'number' && (status === 0 || status >= 500)) || isTransientNetworkError(error)
-}
-
 /**
  * An enqueuing host's agent accepted these rows: settle them exactly as an accepted injection does. This runs outside
- * any pull, so a receipt that failed on the network or a 5xx is said again by its owner (`again`, bounded:
- * `retryInboxReceipt`). Any other refusal is not retried.
+ * any pull, so a receipt that failed on the network or a 5xx schedules its own bounded re-pull (`retryInboxReceipt`)
+ * — ❌ waiting for the next message to re-pull it. Any other refusal is not retried.
  */
-export async function markInboxRowsRead(agentUserId: string, sources: readonly AgentInboxSource[], deps: AgentInboxReaderDeps, again: () => void): Promise<void> {
-  const debt = owed('read', agentUserId, sources), era = inboxReceiptEra()
+export async function markInboxRowsRead(agentUserId: string, sources: readonly AgentInboxSource[], deps: AgentInboxReaderDeps): Promise<void> {
   try {
     await settleAccepted(agentUserId, sources, deps)
-    clearInboxReceiptRetry(debt)
+    clearInboxReceiptRetry(agentUserId)
   } catch (error) {
-    if (transient(error)) retryInboxReceipt(debt, error, again, era)
+    // supabase-js answers a request that got no response with status 0, keeping only the transport error's text.
+    const status = (error as { status?: unknown } | null)?.status
+    if ((typeof status === 'number' && (status === 0 || status >= 500)) || isTransientNetworkError(error)) {
+      retryInboxReceipt(agentUserId, error, () => kickAgentInboxPull(agentUserId, deps, 'receipt-retry'))
+    }
     throw error
   }
 }
@@ -1235,21 +1221,13 @@ export async function discloseInboxRowsFailed(agentUserId: string, sources: read
   if (outcome.kind === 'failed') {
     return discloseBatchFailure(agentUserId, sources, deps, outcome.cause, agentFailureReason(errorText(outcome.cause)) ?? 'deliveryRejected', true)
   }
-  // Handed over, never resent, outcome unknown: said truthfully, then closed. A close that cannot land (an identity
-  // removed by the archive may not mark its inbox) was logged and must not stop the unit from settling; one that failed
-  // on the network or a 5xx is said again (bounded), since no pull will ever bring the chance back.
-  // The sign-in this work began under, read before anything is awaited: once the account has signed out, what is left
-  // of it does nothing more (the next sign-in says what is still owed).
-  const era = inboxReceiptEra()
+  // Handed over, never resent, outcome unknown: said truthfully, then closed. A close that cannot land is logged and does
+  // not stop the unit from settling: the row stays open and unread in the cloud, and this host never hands it over again.
   const said = await discloseBatchFailure(agentUserId, sources, deps, undefined, 'outcomeUnknown')
-  if (era !== inboxReceiptEra()) return said
-  const debt = owed('closed', agentUserId, sources)
-  const close = (): Promise<void> => closeInboxRows(agentUserId, sources, deps, 'unknown').then(() => clearInboxReceiptRetry(debt), (error: unknown) => {
+  await closeInboxRows(agentUserId, sources, deps, 'unknown').catch((error: unknown) => {
     if (isSqliteBusy(error)) throw error
     log.error({ agentUserId, err: error instanceof Error ? error.message : String(error) }, 'inbox rows with an unknown outcome could not be closed')
-    if (transient(error)) retryInboxReceipt(debt, error, () => void close(), era)
   })
-  await close()
   return said
 }
 
@@ -1264,10 +1242,8 @@ export async function closeInboxRows(agentUserId: string, sources: readonly Agen
   reason: InboxRowsClosed['reason']): Promise<void> {
   const messageIds = sources.filter(source => !source.row.app).map(source => source.row.id)
   // One call a row: the cloud function holds one row's lock and nothing else, so it cannot deadlock with another writer.
-  const era = inboxReceiptEra()
   const close = deps.closeRows ?? (async (input: InboxRowsClosed) => {
     for (const messageId of input.messageIds) {
-      stillSignedIn(era)
       await identityRpc('agent_inbox_mark', { p_agent_user_id: input.agentUserId, p_message_id: messageId, p_what: 'closed', p_reason: input.reason }, deps.accessToken)
     }
   })
@@ -1300,12 +1276,10 @@ async function advanceCursor(
       appSeqs.set(key, Math.max(appSeqs.get(key) ?? member.row.app.seq, member.row.app.seq))
     }
   }
-  const era = inboxReceiptEra()
   for (const [chatId, chatMembers] of byChat) {
     const ordered = [...chatMembers].sort((a, b) => a.row.seq - b.row.seq)
     for (const member of ordered) {
       try {
-        stillSignedIn(era)
         if (member.row.app) {
           const seq = appSeqs.get(appKey(member.row.app))
           if (seq === undefined) continue

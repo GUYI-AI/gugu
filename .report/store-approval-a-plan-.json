@@ -1,0 +1,14 @@
+{
+  "provenance": "[render-verify] code c4d9f3ecc64 · origin/dev 7aaaf1289b5 · 4 commits behind",
+  "family": "approval (a plan)",
+  "runs": 2,
+  "sampled": null,
+  "ms": 868,
+  "byRule": {
+    "R3 approval reply is a message": {
+      "count": 8,
+      "shortest": "T K P Q",
+      "detail": "R3 approval reply is a message: my answer is not drawn"
+    }
+  }
+}
