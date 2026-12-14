@@ -181,3 +181,15 @@ it('a video that stops again before it knew its place keeps the place it was to 
   await act(async () => { last.dispatchEvent(new Event('loadedmetadata')) })
   expect(last.currentTime).toBe(7)
 })
+
+it.each(['account', 'group', 'global'])('a used-up %s download allowance (429) is said as that, with nothing to read again', async (scope) => {
+  // As the server answers file-download, and as desktop main hands it back (status and code kept across IPC).
+  const text = await open(Object.assign(new Error('attachments/file-download: File transfer account download quota is exhausted'), { status: 429, code: `${scope}_download_full` }))
+  expect(read.calls).toBe(1)
+  expect(text).toContain(`chatArea.filePreview.downloadFull.${scope}`)
+  expect(text).not.toContain('attachmentView.fileUnavailable')
+  expect(text).not.toContain('chatArea.filePreview.readAgain')
+  await act(async () => { link.os(false); link.os(true) })
+  await settle()
+  expect(read.calls).toBe(1)
+})
