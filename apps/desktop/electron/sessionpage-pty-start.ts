@@ -8,7 +8,7 @@ import { landAgentCardFirstTurn } from './sessionpage/agent-card-first-turn'
 import { privateFolderPlace } from './sessionpage/sessionpage-identity-host'
 import {
   openOwnerDirectChatForAgent,
-  provisionSessionpageAgentForSession,
+  sessionpageAgentForSession,
   type SessionpageProvisionDeps,
 } from './sessionpage/emdash-agent-provisioning'
 import {
@@ -260,7 +260,8 @@ export function createEmdashPtyChatStartupEnvelope({ sessionpageProvisionDeps, l
   landChatPageFirstTurn: ReturnType<typeof createLandChatPageFirstTurn>
 }): EmdashPtyChatStartupEnvelope {
   return async (request) => {
-    const provisioned = await provisionSessionpageAgentForSession(
+    // Only the identity is needed here; the terminal's own start provisions the session (and takes a binding made here).
+    const provisioned = await sessionpageAgentForSession(
       {
         sessionId: request.sessionId,
         providerId: request.providerId,

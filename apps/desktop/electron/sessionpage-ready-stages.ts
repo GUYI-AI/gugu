@@ -318,9 +318,9 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     //
     // 与 ACP 腿共用 `landChatPageFirstTurn`,所以「首句怎么变成一条消息」两条腿只有一条链。
     // 这里多出来的只有身份供给:ACP 腿的注入器本来就拿着 `provisioned`,PTY 腿的 sessionpage hook 要
-    // 等到 buildCommand 之后才跑,而信封必须在 buildCommand **之前**就位 —— 所以在这里自己解析一次。
-    // `provisionSessionpageAgentForSession` 幂等,稍后 hook 里那次会拿到同一个身份;私聊 id 也已由
-    // `openOwnerDirectChatForAgent` 写回 roster 缓存,于是那次物化能力包时读到的就是这条 DM。
+    // 等到 buildCommand 之后才跑,而信封必须在 buildCommand **之前**就位 —— 所以在这里只取身份
+    // (`sessionpageAgentForSession`):已绑定就读名册;还没绑定就在这里绑,稍后 hook 里的启动直接接过这份绑定,
+    // 不再开一次户。私聊 id 也已由 `openOwnerDirectChatForAgent` 写回 roster 缓存,那次物化能力包时读到的就是这条 DM。
     emdash.setEmdashPtyChatStartupEnvelope(createEmdashPtyChatStartupEnvelope({
       sessionpageProvisionDeps,
       landChatPageFirstTurn,

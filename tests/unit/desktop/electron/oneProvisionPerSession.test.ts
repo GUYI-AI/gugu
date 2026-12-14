@@ -87,6 +87,25 @@ describe('one provision per session', () => {
     expect(await listAgents(env, { includeGuests: true })).toHaveLength(1)
   })
 
+  it('an address asked cold, before the start, binds once and hands that binding to the start', async () => {
+    const env = await isolatedGuguEnv('gugu-one-provision-cold-')
+    const identity = host(env)
+    // The address reads the roster first; the start is asked while that read is held.
+    let start: Promise<unknown> | null = null
+    cloud.holdNextRead = async () => { start = identity.provisionSessionStart({ ...facts('session-cold'), lifecycle: 'fresh' }) }
+    const address = identity.ensureAgentAddress({ projectId: 'project', sessionId: 'session-cold' })
+    await vi.waitFor(() => expect(cloud.trips).toHaveLength(1))
+    const agentId = (await listAgents(env, { includeGuests: true }))[0]!.gugu_user_id
+    cloud.trips[0]!.resolve({ agentId, displayName: 'Codex 1', chatStatus: null })
+    await expect(address).resolves.toEqual({ chatId: 'dm-1', agentUserId: agentId })
+    await expect(start).resolves.toMatchObject({ guguAgentUserId: agentId })
+    expect(cloud.prepared, 'the delivery owner was prepared once, by the one provision').toBe(1)
+    expect(cloud.trips, 'one mint').toHaveLength(1)
+    // The session's next address is read: a live owner is never prepared again by it.
+    await identity.ensureAgentAddress({ projectId: 'project', sessionId: 'session-cold' })
+    expect(cloud.prepared).toBe(1)
+  })
+
   it.each([true, false])('an agent bound at its creation is provisioned once from creation to start (in a chat: %s)', async (inChat) => {
     const env = await isolatedGuguEnv('gugu-one-provision-created-')
     const sessionId = `session-created-${inChat}`

@@ -81,6 +81,8 @@ import {
   unregisterLocalSessionDeliveryForAgent,
 } from '../../../../apps/desktop/electron/sessionpage/local-session-delivery'
 import { prepareSessionpageDeliveryOwner, promoteSessionpageDeliveryOwner } from '../../../../apps/desktop/electron/sessionpage/sessionpage-delivery-owner-registry'
+import { sessionpageAgentForSession } from '../../../../apps/desktop/electron/sessionpage/emdash-agent-provisioning'
+import { createTestLocalAgent, isolatedGuguEnv } from '../../../support/deviceRuntimeHarness'
 
 const AGENT = 'agent-5049'
 const SESSION = 'conv-5049'
@@ -118,6 +120,44 @@ describe('native claimants publish their claim at promotion, never while booting
   })
 
   describe('opencode serve/attach', () => {
+    it.each([
+      ['kilocode', false],
+      ['mimocode', true],
+    ] as const)('keeps its own %s serve when its address is asked (HTTP ready: %s)', async (providerId, ready) => {
+      const opencode = opencodeServeAttachSessionDelivery
+      const claim = { guguAgentUserId: AGENT, sessionId: SESSION }
+      const binding = { agentUserId: AGENT, sessionId: SESSION, providerId, cwd: process.cwd(), command: providerId, env: {} }
+      const router = new SessionpageLocalDeliveryRouter([localSessionDeliveryTarget, opencode])
+      const env = await isolatedGuguEnv('gugu-5049-address-')
+      await createTestLocalAgent(env, { gugu_user_id: AGENT, name: 'Mimo 1' }, {
+        cache: { emdash_session_id: SESSION, sessionpage_owner_user_id: 'owner', sessionpage_direct_chat_id: 'dm', sessionpage_cloud_identity_state: 'ready' },
+      })
+      await prepareSessionpageDeliveryOwner('native', claim, { providerId })
+      const starting = opencode.startSession(binding, null)
+      await vi.waitFor(() => expect(transport.started).toBe(1))
+      if (ready) { transport.releaseStart!(); await starting }
+      try {
+        // What a publication, the inbox or an attachment asks while the serve boots or runs.
+        const address = await sessionpageAgentForSession({ sessionId: SESSION, providerId, surface: 'tui', cwd: process.cwd() }, {
+          env, getAuth: async () => ({ accessToken: 'token', refreshToken: '', userId: 'owner' }),
+          resolveDeviceId: async () => 'device', provisionOneTrip: () => new Promise<never>(() => undefined),
+        })
+        expect(address).toMatchObject({ guguAgentUserId: AGENT, chatId: 'dm' })
+        expect(transport.disposed).toBe(0)
+        expect(router.deliveryTargetFor(AGENT)).toBe(localSessionDeliveryTarget)
+        transport.releaseStart!()
+        const handle = await starting
+        promoteSessionpageDeliveryOwner(AGENT, () => opencode.register({ ...binding, nativeSessionId: handle.providerSessionId }))
+        expect(router.deliveryTargetFor(AGENT)).toBe(opencode)
+        expect(opencode.hasLiveServe(SESSION)).toBe(true)
+        expect(transport.started).toBe(1)
+      } finally {
+        transport.releaseStart!()
+        await starting.catch(() => {})
+        await opencode.teardownSession(SESSION)
+      }
+    })
+
     it.each(['new-conversation', 'stop'] as const)('still reaps a booting serve on %s', async (action) => {
       const opencode = opencodeServeAttachSessionDelivery
       const binding = { agentUserId: AGENT, sessionId: SESSION, providerId: 'mimocode', cwd: process.cwd(), command: 'mimo', env: {} }
