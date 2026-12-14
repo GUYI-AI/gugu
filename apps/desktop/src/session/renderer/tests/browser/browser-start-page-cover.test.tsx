@@ -159,6 +159,31 @@ it('does not hit-test a page on screen while nothing changes', async () => {
   portal.remove();
 });
 
+// The chat measures each streamed block in a hidden box kept on body: a child put in and taken out every frame is a
+// stream of changes (one look per busy window), ❌ an urgent look per frame.
+it('looks at most once per busy window while a hidden box under body is written every frame', async () => {
+  ipc.browser.mountPage.mockResolvedValue({ success: true, reused: false, ready: true, state: blank });
+  await harness.render(<div style={{ position: 'fixed', inset: 0 }}>
+    <style>{'[data-browser-page] { width: 100%; height: 100%; }'}</style>
+    <BrowserPageSurface browserId="measure" partition="persist:test" initialUrl="about:blank" visible onHandle={() => {}} />
+  </div>);
+  await until('the page is shown', () => modes().includes('shown'));
+  const measure = document.createElement('div');
+  measure.style.cssText = 'position:absolute;top:0;left:-99999px;visibility:hidden;pointer-events:none';
+  document.body.append(measure);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  const hits = vi.spyOn(document, 'elementsFromPoint');
+  const startedAt = performance.now();
+  while (performance.now() - startedAt < 200) {
+    const block = measure.appendChild(document.createElement('div'));
+    block.textContent = 'streamed';
+    block.remove();
+    await nextFrame();
+  }
+  expect(hits.mock.calls.length).toBeLessThanOrEqual(24);
+  measure.remove();
+});
+
 it('looks again when a hover paints an overlay over the page with no DOM change', async () => {
   ipc.browser.mountPage.mockResolvedValue({ success: true, reused: false, ready: true, state: blank });
   await harness.render(<>

@@ -174,30 +174,26 @@ function useAppLayoutReports(
     if (!container) return;
     // The window this pane is drawn in (a pop-out is another document of this renderer).
     const doc = container.ownerDocument;
-    // `sample` false: a scroll — re-reported from where the pane is now (main drops an unchanged report). Moved since the
-    // last report, it is sampled at once (it may have scrolled under an open overlay); still, the last sample is kept and
-    // what the scroll may have brought over it is @@@occlusion-watch's.
+    // `sample` false: a scroll — re-reported from where the pane is now (main drops an unchanged report). If what is
+    // reported moved (the page's place, or the part of it its clip and the window leave — a scroll of the clip alone, or
+    // a page scrolled back out from under it), it is sampled at once: it may have scrolled under an open overlay. If not,
+    // the last sample is kept and what the scroll may have brought over it is @@@occlusion-watch's.
     let occluded = false;
     let reportedAt = '';
     const report = (sample = true) => {
-      const box = (webviewRef.current ?? container).getBoundingClientRect();
-      const at = `${box.left},${box.top},${box.width},${box.height}`;
-      const fresh = sample || at !== reportedAt;
-      reportedAt = at;
+      const element = webviewRef.current ?? container;
+      const box = element.getBoundingClientRect();
       const width = Math.round(box.width);
       const height = Math.round(box.height);
+      // Collapsed to nothing, or the window is not being shown at all: either way the user is not looking at this surface.
+      const visible = shownRef.current && doc.visibilityState === 'visible' && width > 0 && height > 0;
+      let metrics = nativeAppSurfaceMetrics(element, container, visible, width, height, sample ? undefined : occluded);
+      const at = JSON.stringify([metrics.x, metrics.y, metrics.clip]);
+      if (!sample && at !== reportedAt) metrics = nativeAppSurfaceMetrics(element, container, visible, width, height);
+      reportedAt = at;
+      occluded = metrics.occluded ?? false;
       void rpc.extensions
-        .reportLayout({
-          webContentsId,
-          // Collapsed to nothing, or the window is not being shown at all: either
-          // way the user is not looking at this surface.
-          ...(() => {
-            const metrics = nativeAppSurfaceMetrics(webviewRef.current ?? container, container,
-              shownRef.current && doc.visibilityState === 'visible' && width > 0 && height > 0, width, height, fresh ? undefined : occluded);
-            occluded = metrics.occluded ?? false;
-            return metrics;
-          })(),
-        })
+        .reportLayout({ webContentsId, ...metrics })
         .catch((error: unknown) => {
           log.warn('Failed to report extension surface layout:', error);
         });

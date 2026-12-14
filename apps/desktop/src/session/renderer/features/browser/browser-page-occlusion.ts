@@ -162,10 +162,11 @@ const occlusionWatches = new WeakMap<Document, OcclusionWatch>();
  * paints an overlay with no change to the page at all is the pointer or focus moving (`:hover`, `:focus-within`): those
  * events are the change for it. ❌ a slow safety timer beside them: a second path, and the idle cost this replaced.
  * The first change after a quiet spell is looked at in the next frame; under a stream of changes, once per
- * BUSY_CHECK_MS. What is urgent is looked at in the next frame regardless: something hung on `body` or in a portal
- * container right under it (where overlays are portaled), a marked overlay (@@@occluder-set) coming or going at any depth — a menu closing inside its portal must give
- * the page back at once, not up to BUSY_CHECK_MS later —, a drag starting or ending, or the view's own layer gaining or
- * losing a child (its start page).
+ * BUSY_CHECK_MS. What is urgent is looked at in the next frame regardless: something hung on `body`, a marked overlay
+ * (@@@occluder-set) coming or going at any depth — a menu closing inside its portal must give the page back at once, not up
+ * to BUSY_CHECK_MS later —, a drag starting or ending, or the view's own layer gaining or losing a child (its start page).
+ * ❌ any change inside a container right under `body`: the chat's hidden measuring box lives there and is written on every
+ * streamed block (12-14: a look every 40 ms while an agent wrote); overlays are the marked ones.
  * Moving with its slot, scroll and resize are the caller's (followBox).
  */
 export function watchPageOcclusion(placeholder: HTMLElement, check: () => void): () => void {
@@ -192,8 +193,7 @@ export function watchPageOcclusion(placeholder: HTMLElement, check: () => void):
       }
     };
     const urgent = (record: MutationRecord) => record.type === 'childList'
-      ? record.target === doc.body || record.target.parentNode === doc.body
-        || [...w.views.values()].some((view) => view.parentNode === record.target)
+      ? record.target === doc.body || [...w.views.values()].some((view) => view.parentNode === record.target)
       : record.attributeName === 'data-gugu-dragging';
     const observer = new MutationObserver((records) => schedule(records.some(urgent)));
     observer.observe(doc.documentElement, { subtree: true, childList: true, attributes: true });

@@ -119,3 +119,35 @@ it('reports changed visibility for the same already-bound guest without rebindin
     visibility.mockRestore();
   }
 });
+
+// The page stays where it is; only the clip it is drawn through scrolls, onto the part an open overlay covers.
+it('reports a page whose clip scrolls under an open overlay as occluded in its first report', async () => {
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  const hitTest = Object.getOwnPropertyDescriptor(document, 'elementsFromPoint');
+  const overlay = document.body.appendChild(document.createElement('div'));
+  try {
+    await act(async () => root.render(pane('tab', '/w/a.md')));
+    const webview = host.querySelector('webview') as Guest;
+    webview.getWebContentsId = () => 7;
+    webview.setZoomFactor = vi.fn();
+    // The overlay covers the lower half of the page.
+    Object.defineProperty(document, 'elementsFromPoint', { configurable: true,
+      value: (_x: number, y: number) => (y >= 200 ? [overlay, webview] : [webview]) });
+    const clip = vi.spyOn(host.firstElementChild!, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 400, 200));
+    vi.spyOn(webview, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 400, 400));
+    await act(async () => webview.dispatchEvent(new Event('dom-ready')));
+    expect(h.reportLayout).toHaveBeenLastCalledWith(expect.objectContaining({ visible: true, occluded: false }));
+
+    h.reportLayout.mockClear();
+    clip.mockReturnValue(new DOMRect(0, 200, 400, 200));
+    document.dispatchEvent(new Event('scroll'));
+    expect(h.reportLayout).toHaveBeenCalledOnce();
+    expect(h.reportLayout).toHaveBeenLastCalledWith(expect.objectContaining({
+      visible: true, occluded: true, clip: { x: 0, y: 200, width: 400, height: 200 } }));
+  } finally {
+    overlay.remove();
+    if (hitTest) Object.defineProperty(document, 'elementsFromPoint', hitTest);
+    else Reflect.deleteProperty(document, 'elementsFromPoint');
+    visibility.mockRestore();
+  }
+});
