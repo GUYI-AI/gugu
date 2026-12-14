@@ -49,6 +49,9 @@ export class CrossMachineError extends Error {
   }
 }
 
+// Keep the caller-visible wire code even if a legacy host only sent a generic one.
+class RemoteSessionNotFound extends CrossMachineError {}
+
 type Action = { action: string } & Record<string, unknown>
 
 /** 等对端多久:message 可能要先唤醒一条停着的会话;spawn / list_models 可能要探一次模型目录。 */
@@ -244,7 +247,15 @@ export function createCrossMachineSessions(deps: CrossMachineDeps) {
     // 「No handler registered for '<方法>'」)。两种都是那台机器太旧。
     if (response.error?.code === 'unknown_method' || response.error?.message.startsWith('No handler registered for ')) throw outdated()
     // 对端的工具错误原样带回(那台机器上同一个工具会说的那句话),前面点名是哪台机器。
-    if (response.error) throw new CrossMachineError(response.error.code || 'SESSION_REMOTE_ERROR', `on ${describe(device)}: ${response.error.message}`)
+    if (response.error) {
+      const { code, message } = response.error
+      // Older hosts have no dedicated code for the two missing-row errors. Match only their wire
+      // prefix, before adding the device label; never interpret a different typed failure as absence.
+      const legacyMissing = code === 'session_action_failed' &&
+        (message === 'session not found on this machine' || message.startsWith('session not found on this machine — '))
+      const Failure = code === 'session_not_found' || legacyMissing ? RemoteSessionNotFound : CrossMachineError
+      throw new Failure(code || 'SESSION_REMOTE_ERROR', `on ${describe(device)}: ${message}`)
+    }
     const result = response.result as { value?: unknown; protocol?: number } | undefined
     return result?.value
   }
@@ -390,7 +401,7 @@ export function createCrossMachineSessions(deps: CrossMachineDeps) {
     try {
       return onDevice(await call(deviceId, caller, action, signal), deviceId, await labelOf(deviceId))
     } catch (error) {
-      if (error instanceof CrossMachineError && error.message.includes('session not found on this machine')) known.delete(sessionId)
+      if (error instanceof RemoteSessionNotFound && known.get(sessionId) === deviceId) known.delete(sessionId)
       throw error
     }
   }
