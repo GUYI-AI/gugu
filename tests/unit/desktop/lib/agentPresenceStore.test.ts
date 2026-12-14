@@ -834,6 +834,8 @@ describe('every cell comes to rest on what is true', () => {
     // it, one read from nothing is pending (applyError keeps the state drawn). Pinned here, not fixed by reading again.
     expect(truth.status).toBe('pending')
     if (at.known) expect(look1(drawn), 'known difference: what was drawn before the error stays drawn').toEqual(at.before)
+    else if (drawn.payload) expect(drawn.status, 'a cell that kept a value draws it, not pending').not.toBe('pending')
+    else expect(drawn.status).toBe('pending')
   }
   const cases = (['desktop', 'web'] as const).flatMap(platform => Object.keys(scripts).map(name => [platform, name] as const))
   let n = 0
