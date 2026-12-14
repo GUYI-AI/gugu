@@ -168,13 +168,16 @@ div.gg-phone-setup-body { display: flex; flex: 1 1 auto; flex-direction: column;
 .gg-settings-detail[data-mobile] .gg-phone-capabilities .gg-section-label {
   position: relative;
   inset-block-start: 6px;
+  letter-spacing: -.025em;
 }
 .gg-settings-detail[data-mobile] .gg-phone-capabilities .gg-settings-group + .gg-settings-group {
   padding-block-start: 18px;
 }
-.gg-settings-detail[data-mobile] .gg-phone-capabilities .gg-settings-row-control > svg,
+.gg-settings-detail[data-mobile] .gg-phone-capabilities .gg-settings-row-control > svg { color: var(--muted-fg); }
 .gg-settings-detail[data-mobile] .gg-phone-device-page [data-testid='phone-device-open-permissions'] .gg-settings-row-control > svg {
-  color: var(--muted-fg);
+  position: relative;
+  inset-inline-start: .75px;
+  stroke: var(--muted-fg);
 }
 .gg-settings-detail[data-mobile] .gg-phone-capabilities .gg-settings-row .gg-settings-row-body { gap: 18px; }
 .gg-settings-detail[data-mobile] .gg-phone-capabilities .gg-settings-row .gg-settings-row-description { margin-top: 0; }
