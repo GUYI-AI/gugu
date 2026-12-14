@@ -520,6 +520,7 @@ export function provisionStartIdentity(
   input: { sessionId: string; sourceSessionId?: string; providerId: string; projectId: string; cwd: string },
   lifecycle: 'fresh' | 'fork' | 'resume',
   facts: Pick<SessionInjectionFacts, 'agentDisplayName'>,
+  creation = false,
 ): Promise<EmdashSessionIdentity | null> {
   return getEmdashIdentityProvisioner()({
     sessionId: input.sessionId,
@@ -529,6 +530,7 @@ export function provisionStartIdentity(
     cwd: input.cwd,
     displayName: facts.agentDisplayName,
     lifecycle,
+    ...(creation ? { creation: true } : {}),
   });
 }
 

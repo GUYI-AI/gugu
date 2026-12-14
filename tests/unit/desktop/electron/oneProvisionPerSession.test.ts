@@ -1,4 +1,5 @@
-// One provision per session. Asking for a session's address (a published message, the inbox, an attachment) used to run
+// One provision per session. A creation that binds the identity before its session starts (in a chat, a spawn) hands
+// that binding to the start, which provisioned it a second time. Asking for a session's address (a published message, the inbox, an attachment) used to run
 // the whole provisioning entry again: at a new agent's start it overlapped the start's own provision while the cloud
 // mint that start began was in flight, and at every turn end it provisioned the bound session again (roster write,
 // delivery owner, "provisioned" event, inbox pull). A start that read the row as minting just before the mint landed
@@ -84,6 +85,28 @@ describe('one provision per session', () => {
     expect(cloud.prepared, 'the delivery owner was prepared by one provision').toBe(1)
     expect(cloud.trips, 'one mint').toHaveLength(1)
     expect(await listAgents(env, { includeGuests: true })).toHaveLength(1)
+  })
+
+  it.each([true, false])('an agent bound at its creation is provisioned once from creation to start (in a chat: %s)', async (inChat) => {
+    const env = await isolatedGuguEnv('gugu-one-provision-created-')
+    const sessionId = `session-created-${inChat}`
+    const identity = host(env)
+    const created = await identity.provisionSessionStart({
+      ...facts(sessionId), lifecycle: 'fresh', creation: true, ...(inChat ? { birthGroup: { chatId: 'group-1', asTask: true } } : {}),
+    })
+    await vi.waitFor(() => expect(cloud.trips).toHaveLength(1))
+    cloud.trips[0]!.resolve({ agentId: created!.guguAgentUserId, displayName: 'Codex 1', chatStatus: inChat ? 'joined' : null })
+    await vi.waitFor(async () => expect((await rowOf(env, created!.guguAgentUserId))?.cache?.sessionpage_cloud_identity_state).toBe('ready'))
+    // The session's start, after the creation wrote its row.
+    const started = await identity.provisionSessionStart({ ...facts(sessionId), lifecycle: 'fresh' })
+    expect(started?.guguAgentUserId).toBe(created!.guguAgentUserId)
+    expect(cloud.prepared, 'the creation\'s provision is the start\'s').toBe(1)
+    expect(cloud.trips, 'one mint, so one admission into the chat').toHaveLength(1)
+    // The seat the start hands its agent is the row's now: the mint landed and the chat admitted it.
+    if (inChat) expect(started?.chatContext).toMatchObject({ chatId: 'group-1', membership: 'member' })
+    // A later start provisions as every start does.
+    await identity.provisionSessionStart({ ...facts(sessionId), lifecycle: 'resume' })
+    expect(cloud.prepared).toBe(2)
   })
 
   it('an address of a bound session reads its binding and provisions nothing', async () => {

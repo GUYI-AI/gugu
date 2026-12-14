@@ -89,6 +89,8 @@ interface SessionpageSessionStartFacts {
   lifecycle?: 'fresh' | 'fork' | 'resume'
   /** A creation in a chat, before its row exists (SessionpageSessionInfo `birthGroup`). */
   birthGroup?: BirthGroup
+  /** A creation binding the identity before its session starts (SessionpageSessionInfo `creation`). */
+  creation?: boolean
 }
 
 interface SessionpageIdentityHost extends SessionIdentityHost {
@@ -385,6 +387,7 @@ export function createSessionpageIdentityHost(deps: SessionpageIdentityHostDeps)
         displayName: facts.displayName,
         lifecycle: facts.lifecycle,
         ...(facts.birthGroup ? { birthGroup: facts.birthGroup } : {}),
+        ...(facts.creation ? { creation: true } : {}),
       }
       return provisionSessionpageAgentForSession(info, provisionDeps)
     },

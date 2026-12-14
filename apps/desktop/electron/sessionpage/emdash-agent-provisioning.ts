@@ -153,6 +153,11 @@ export interface SessionpageSessionInfo {
   projectId?: string | null
   /** Native transports can delay the UI notification until their delivery target is also registered. */
   deferProvisionedEvent?: boolean
+  /**
+   * A creation binding the identity before its session starts (a creation in a chat, a spawn that binds first). The session's
+   * next start takes this binding instead of provisioning it again: from creation to start the session is provisioned once.
+   */
+  creation?: boolean
   /** Session lifecycle from the start path. 'resume' rides the background lane of the provisioning
    *  queue so a user-initiated fresh spawn never starves behind a boot-time resume flood (#4162). */
   lifecycle?: 'fresh' | 'fork' | 'resume'
@@ -556,7 +561,10 @@ export function provisionSessionpageAgentForSession(
   info: SessionpageSessionInfo,
   deps: SessionpageProvisionDeps,
 ): Promise<ProvisionedSessionpageAgent | null> {
-  const work = provisionSessionpageAgentOnce(info, deps)
+  const created = info.creation ? undefined : creationBindingBySession.get(info.sessionId)
+  if (created) creationBindingBySession.delete(info.sessionId)
+  const work = created ? startCreatedBinding(info, deps, created) : provisionSessionpageAgentOnce(info, deps)
+  if (info.creation) creationBindingBySession.set(info.sessionId, work)
   provisionBySession.set(info.sessionId, work)
   const settled = () => { if (provisionBySession.get(info.sessionId) === work) provisionBySession.delete(info.sessionId) }
   work.then(settled, settled)
@@ -565,6 +573,25 @@ export function provisionSessionpageAgentForSession(
 
 /** The provision running for each session, for the callers that only need its identity (sessionpageAgentForSession). */
 const provisionBySession = new Map<string, Promise<ProvisionedSessionpageAgent | null>>()
+/** A creation's binding, until its session's start takes it (SessionpageSessionInfo `creation`). */
+const creationBindingBySession = new Map<string, Promise<ProvisionedSessionpageAgent | null>>()
+
+/**
+ * The start of a session its creation bound: the creation's provision is this start's (it bound the identity, stamped the
+ * roster and prepared the delivery owner moments ago). Its chat seat is read as the row has it now. A binding the row no
+ * longer holds (a refused creation's identity was withdrawn) is provisioned as any start is.
+ */
+async function startCreatedBinding(
+  info: SessionpageSessionInfo,
+  deps: SessionpageProvisionDeps,
+  created: Promise<ProvisionedSessionpageAgent | null>,
+): Promise<ProvisionedSessionpageAgent | null> {
+  const binding = await created.catch(() => null)
+  const row = binding ? await localAgentForSession(info.sessionId, deps.env ?? process.env) : null
+  if (!binding || row?.gugu_user_id !== binding.guguAgentUserId) return provisionSessionpageAgentOnce(info, deps)
+  const seat = binding.chatContext ? birthChatSeat(row, binding.chatContext.chatId) : null
+  return { ...binding, ...(seat ? { chatContext: seat } : {}) }
+}
 
 /**
  * @@@one-provision - The identity of a session for a caller that only needs it (an address, a platform token): the provision
