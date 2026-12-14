@@ -86,7 +86,7 @@ it('a newer write to the same id, sent and settled while the older one is being 
   expect(box.items()).toEqual([])
 })
 
-it('a failed read of the disk on return keeps the accepted write, which the next kick loads and sends', async () => {
+it('a failed read of the disk on return keeps the accepted write, which a retry loads and sends without anyone calling', async () => {
   const { storage, sent, enqueued, release } = await awayAndBackWhileWriting()
   const list = storage.list
   let failed = false
@@ -100,6 +100,60 @@ it('a failed read of the disk on return keeps the accepted write, which the next
   await expect(returning).rejects.toThrow('closing')
   expect(storage.rows.has('a/n1')).toBe(true)
   expect(sent).toEqual([])
-  box.kick('note')
-  await vi.waitFor(() => expect(sent).toEqual(['superseded']))
+  await vi.waitFor(() => expect(sent).toEqual(['superseded']), { timeout: 3_000 })
+})
+
+it('a load that keeps failing is retried a bounded number of times', async () => {
+  vi.useFakeTimers()
+  try {
+    const storage = memoryStorage()
+    let reads = 0
+    storage.list = async () => { reads += 1; throw new DOMException('The database connection is closing.', 'InvalidStateError') }
+    box = createOutbox({ storage, account: fakeAccount('a') })
+    await expect(box.loaded()).rejects.toThrow('closing')
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(reads).toBe(4)
+  } finally { vi.useRealTimers() }
+})
+
+it('a load retry after the account changed publishes nothing of the account it failed for', async () => {
+  const storage = memoryStorage()
+  storage.rows.set('a/old', { accountId: 'a', id: 'old', kind: 'note', lane: 'notes', order: 1, dependsOn: [], payload: { text: 'from a' }, state: 'queued', attempts: 0, rev: 0 } as never)
+  const account = fakeAccount('a')
+  const list = storage.list
+  let failed = false
+  storage.list = async (id) => {
+    if (id === 'a' && !failed) { failed = true; throw new DOMException('The database connection is closing.', 'InvalidStateError') }
+    return list(id)
+  }
+  const sent: string[] = []
+  box = createOutbox({ storage, account })
+  box.register({ name: 'note', lane: () => 'notes', async send(item) { sent.push((item.payload as { text: string }).text) } })
+  await expect(box.loaded()).rejects.toThrow('closing')
+  account.set('b')
+  await expect(box.loaded()).resolves.toBe('b')
+  await new Promise(resolve => setTimeout(resolve, 1_500))
+  expect(box.items()).toEqual([])
+  expect(sent).toEqual([])
+})
+
+it('an account switched away and back while the enqueue returns from its account check refuses the write before it is stored', async () => {
+  const storage = memoryStorage()
+  const account = fakeAccount('a')
+  const sent: string[] = []
+  box = createOutbox({ storage, account })
+  box.register({ name: 'note', lane: () => 'notes', async send(item) { sent.push((item.payload as { text: string }).text) } })
+  await box.loaded()
+  const enqueued = box.enqueue('note', { text: 'hi' }, { id: 'n1' })
+  void enqueued.catch(() => undefined)
+  await Promise.resolve()
+  account.set('b')
+  account.set('a')
+  const outcome = await enqueued.then(() => 'accepted', () => 'refused')
+  await box.loaded()
+  await new Promise(resolve => setTimeout(resolve, 50))
+  // Accepted means sent; refused means the caller still holds it. Never accepted and left unsent.
+  if (outcome === 'accepted') expect(sent).toEqual(['hi'])
+  else expect([...storage.rows.keys()]).toEqual([])
+  expect(outcome).toBe('refused')
 })
