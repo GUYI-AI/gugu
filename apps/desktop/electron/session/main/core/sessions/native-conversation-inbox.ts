@@ -43,40 +43,32 @@ export function startNativeConversationInboxHost(deps: {
   const token = {}; activeHost = token;
   const publication = deps.publication ? startNativeConversationPublicationHost({ ...deps.publication, failed: deps.failed }) : undefined;
   let stopped = false;
-  let requested = false;
-  let running: Promise<void> | null = null;
   let retry: ReturnType<typeof setTimeout> | undefined;
   const reported = new Set<string>();
-  const flush = (): Promise<void> => {
-    if (stopped) return Promise.resolve();
-    if (running) return running;
-    clearTimeout(retry);
-    running = (async () => {
-      do {
-        requested = false;
-        for (const target of pendingNativeConversationInbox()) {
-          if (stopped) break;
-          try {
-            const chatId = await deps.open(target);
-            if (!chatId) throw new Error(`Native inbox address is empty: ${target.sessionId}`);
-            if (stopped) break;
-            db.insert(kv).values({ key: PREFIX + target.sessionId, value: JSON.stringify({ projectId: target.projectId, chatId }), updatedAt: Date.now() })
-              .onConflictDoUpdate({ target: kv.key, set: { value: JSON.stringify({ projectId: target.projectId, chatId }), updatedAt: Date.now() } }).run();
-            reported.delete(target.sessionId);
-          } catch (error) {
-            if (!reported.has(target.sessionId)) { reported.add(target.sessionId); deps.failed(error); }
-          }
-        }
-      } while (requested && !stopped);
-    })().finally(() => {
-      running = null;
-      if (!stopped && pendingNativeConversationInbox().length) {
-        retry = setTimeout(kick, 15_000); retry.unref();
-      }
-    });
-    return running;
+  // Each target opens on its own: one whose session is still binding (up to 15 s) holds back no other target.
+  const opening = new Map<string, Promise<void>>();
+  const open = async (target: Target): Promise<void> => {
+    try {
+      const chatId = await deps.open(target);
+      if (!chatId) throw new Error(`Native inbox address is empty: ${target.sessionId}`);
+      if (stopped) return;
+      db.insert(kv).values({ key: PREFIX + target.sessionId, value: JSON.stringify({ projectId: target.projectId, chatId }), updatedAt: Date.now() })
+        .onConflictDoUpdate({ target: kv.key, set: { value: JSON.stringify({ projectId: target.projectId, chatId }), updatedAt: Date.now() } }).run();
+      reported.delete(target.sessionId);
+    } catch (error) {
+      if (!reported.has(target.sessionId)) { reported.add(target.sessionId); deps.failed(error); }
+      if (!stopped) { clearTimeout(retry); retry = setTimeout(kick, 15_000); retry.unref(); }
+    }
   };
-  const kick = () => { requested = true; void flush().catch(deps.failed); };
+  const flush = async (): Promise<void> => {
+    if (stopped) return;
+    for (const target of pendingNativeConversationInbox()) {
+      if (opening.has(target.sessionId)) continue;
+      opening.set(target.sessionId, open(target).finally(() => opening.delete(target.sessionId)));
+    }
+    await Promise.all(opening.values());
+  };
+  const kick = () => { void flush().catch(deps.failed); };
   listeners.add(kick);
   kick();
   return { identityChanged: () => publication?.identityChanged(), flush: async () => { await flush(); await publication?.flush(); }, dispose: () => { stopped = true; publication?.dispose(); clearTimeout(retry); listeners.delete(kick); if (activeHost === token) activeHost = null; } };

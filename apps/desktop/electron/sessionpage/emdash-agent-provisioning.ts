@@ -554,18 +554,29 @@ export async function readSessionpageAgentBinding(
 ): Promise<ProvisionedSessionpageAgent | null> {
   const { sessionId } = info
   if ((info.sourceSessionId?.trim() || sessionId) !== sessionId || !canProvisionSessionpageAgent(info.providerId, info.surface)) return null
-  const env = deps.env ?? process.env
   const owner = (await deps.getAuth())?.userId
   if (!owner) throw new Error(`${caller}: session ${sessionId}: owner not authenticated`)
+  const read = await readBindingOf(info, deps, owner)
+  if (read !== undefined) return read
+  if (!unbound) throw new Error(`${caller}: session ${sessionId} has no gugu identity: only its start binds one`)
+  await unbound() // the address of a session no start has bound: it is started, and read again once bound
+  // Read again only as the account that asked: a sign-out or account change meanwhile fails the read.
+  if ((await deps.getAuth())?.userId !== owner) throw new Error(`${caller}: session ${sessionId}: the account changed while its start bound an identity`)
+  const bound = await readBindingOf(info, deps, owner)
+  if (bound === undefined) throw new Error(`${caller}: session ${sessionId} has no gugu identity after its start bound one`)
+  return bound
+}
+
+/** `undefined`: no binding of `owner` for the session; null: removed by its owner (@@@4526). */
+async function readBindingOf(
+  info: Pick<SessionpageSessionInfo, 'sessionId'>, deps: Pick<SessionpageProvisionDeps, 'env' | 'birthGroupOf'>, owner: string,
+): Promise<ProvisionedSessionpageAgent | null | undefined> {
+  const { sessionId } = info
+  const env = deps.env ?? process.env
   const row = (await listAgents(env, { includeGuests: true })).find((agent) =>
     cacheString(agent.cache, SESSION_CACHE_KEY) === sessionId && cacheString(agent.cache, OWNER_CACHE_KEY) === owner
     && agent.status !== 'archived')
-  if (!row?.gugu_user_id) {
-    if ((await listReapedAgentsForSession(sessionId, env, owner)).length) return null // removed by its owner (@@@4526)
-    if (!unbound) throw new Error(`${caller}: session ${sessionId} has no gugu identity: only its start binds one`)
-    await unbound() // the address of a session no start has bound: it is started, and read again once bound
-    return readSessionpageAgentBinding(info, deps, caller)
-  }
+  if (!row?.gugu_user_id) return (await listReapedAgentsForSession(sessionId, env, owner)).length ? null : undefined
   const { directChatId } = resolveCachedSessionpageChats(row)
   const seat = birthChatSeat(row, (await deps.birthGroupOf?.(sessionId))?.chatId)
   return {

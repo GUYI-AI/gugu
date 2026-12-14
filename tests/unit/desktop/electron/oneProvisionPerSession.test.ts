@@ -104,6 +104,15 @@ describe('one provision per session', () => {
     expect(await listAgents(env, { includeGuests: true }), 'no row').toHaveLength(0)
   })
 
+  it('an address whose account changed while its start bound fails rather than reading another account\'s binding', async () => {
+    const env = await isolatedGuguEnv('gugu-one-provision-cold-account-')
+    const identity = host(env, async () => { auth.userId = 'another-owner' })
+    try {
+      await expect(identity.ensureAgentAddress({ projectId: 'project', sessionId: 'session-cold' })).rejects.toThrow('the account changed')
+    } finally { auth.userId = OWNER }
+    expect(cloud.trips, 'no mint').toHaveLength(0)
+  })
+
   it('an address asked while a new agent\'s mint is in flight reads its start\'s binding', async () => {
     const env = await isolatedGuguEnv('gugu-one-provision-start-')
     const identity = host(env)

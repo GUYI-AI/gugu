@@ -49,3 +49,15 @@ it('fails with the reason its start bound no identity', async () => {
   await vi.advanceTimersByTimeAsync(15_000);
   await failed;
 });
+
+it('fails a read whose start ended before binding (Stop, sign-out, delete): it never reads a later start', async () => {
+  const bound = startToBind('s');
+  life.resolve('ended');
+  await expect(bound).rejects.toThrow('Session s: its start ended before binding an identity');
+});
+
+it('unregisters its wait and keeps the reason when the start is refused at once', async () => {
+  life.startIfNeverHeld.mockImplementationOnce(() => { throw new Error('Sign in before starting this session'); });
+  await expect(startToBind('s')).rejects.toThrow('Sign in before starting this session');
+  expect(life.cancel).toHaveBeenCalledOnce();
+});

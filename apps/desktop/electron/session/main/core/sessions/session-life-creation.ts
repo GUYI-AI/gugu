@@ -110,10 +110,14 @@ export function bindAtCreation(sessionId: string): (answering: boolean) => Promi
   };
 }
 
-/** A session asked for its address before any start bound one (an import's first files): started now, answered once bound. */
+/** A session asked for its address before any start bound one (an import's first files): started now, answered once
+ *  that start bound it. A start that ended (Stop, sign-out, delete) or a refused start fails the read. */
 export async function startToBind(sessionId: string): Promise<void> {
-  const answer = bindAtCreation(sessionId);
-  sessionLife().startIfNeverHeld(sessionId);
-  const unbound = await answer(true);
-  if (unbound) throw new Error(unbound);
+  const { outcome, cancel } = sessionLife().awaitStartIdentity(sessionId);
+  try { sessionLife().startIfNeverHeld(sessionId); } catch (error) { cancel(); throw error; }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const result = await Promise.race([outcome, new Promise<'timeout'>((resolve) => { timer = setTimeout(resolve, 15_000, 'timeout'); })])
+    .finally(() => clearTimeout(timer));
+  if (result === 'timeout') cancel();
+  if (result !== 'bound') throw new Error(`Session ${sessionId}: ${result === 'timeout' ? 'its start is still binding its identity after 15 s' : 'its start ended before binding an identity'}`);
 }

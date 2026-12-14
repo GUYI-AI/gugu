@@ -67,3 +67,16 @@ it('does not recreate an agent address for a task deleted before its pending req
   await host.flush();
   expect(open).not.toHaveBeenCalled();
 });
+
+it('opens another address at once while one session is still binding its identity', async () => {
+  queueNativeConversationInbox('s', fixture.db);
+  let release!: (value: string) => void;
+  const open = vi.fn(({ sessionId }: { sessionId: string }) => sessionId === 's' ? new Promise<string>(resolve => { release = resolve; }) : Promise.resolve('dm-second'));
+  host = startNativeConversationInboxHost({ open, failed: error => { throw error; } });
+  queueNativeConversationInbox('second', fixture.db); publishNativeConversationInbox();
+  await vi.waitFor(() => expect(pendingNativeConversationInbox()).toEqual([{ sessionId: 's', projectId: 'p' }]));
+  publishNativeConversationInbox(); // the session still opening is not asked twice
+  release('dm'); await host.flush();
+  expect(open.mock.calls.map(([target]) => target.sessionId)).toEqual(['s', 'second']);
+  expect(pendingNativeConversationInbox()).toEqual([]);
+});
