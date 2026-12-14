@@ -5,8 +5,8 @@
  *
  * - Here, a number came: pages from there, up to PAGES of them. Still not at the end, or the server no longer holds what
  *   comes next: my whole list once, whose answer carries the number to go on from (@@@jump).
- * - After a break: the pages from where it was, as if a number came; my list's answer says how far there is to read. What
- *   could not be read before is read again.
+ * - After a break: the pages from where it was, at once, as if a number came, beside my list (no number waits for its
+ *   answer). With no number held (none yet, or jumped), my list's answer says it. What could not be read before is read again.
  * - At the start: nothing is read. My list's first answer says the number; whoever is on screen reads its own present
  *   value once.
  * - Its topic stood again alone: as if a number came. With the whole connection: my list's answer says the number.
@@ -207,14 +207,15 @@ export function createAccountLog(at: {
       if (stoodAgain && !topics.includes(userChannel(at.accountId))) wake(null)
       stoodAgain = false
     }),
-    // What was said meanwhile is in the log from where it was: the same moment reads my list, whose answer says how far.
-    // What could not be read before is read again now.
+    // What was said meanwhile is in the log from where it was: read from there now, beside my list. What could not be
+    // read before is read again now.
     at.link.onLook(() => {
       jumped = false
       pages = 0
       asking = false
       clock.done(LOG)
       at.listeners.readFailed()
+      if (cursor !== null) wake(null)
     }),
   ]
   return {

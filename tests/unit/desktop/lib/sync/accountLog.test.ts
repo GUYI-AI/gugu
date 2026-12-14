@@ -63,18 +63,18 @@ describe('from where it goes on', () => {
     expect(at.heard).toEqual([1, 2, 3, 4])
   })
 
-  it('a break with nothing said: no page, and nobody reads again', async () => {
+  it('a break with nothing said: one empty page from where it was, at once, and nobody reads again', async () => {
     const at = account()
     at.log.whole('0')
     at.say.look(); at.log.whole('0'); await pass(60_000)
-    expect(at.pages()).toEqual([])
+    expect(at.pages()).toEqual(['0'])
     expect(at.again).toHaveBeenCalledTimes(1)
   })
 
   it('a break with something said: one page from where it was, heard in order; nobody reads again', async () => {
     const at = account()
     at.log.whole('0')
-    at.say.look(); at.server.head = 3
+    at.server.head = 3; at.say.look()
     at.log.whole('3'); await pass(60_000)
     expect(at.pages()).toEqual(['0'])
     expect(at.heard).toEqual([1, 2, 3])
@@ -82,10 +82,20 @@ describe('from where it goes on', () => {
     expect(at.readWhole).not.toHaveBeenCalled()
   })
 
+  it('a break: the page goes at the return, not after my list\'s answer; one my list never answers holds up nothing', async () => {
+    const at = account()
+    at.log.whole('0')
+    at.server.head = 3
+    at.say.look(); await pass()
+    expect(at.pages()).toEqual(['0'])
+    expect(at.heard).toEqual([1, 2, 3])
+    expect(at.readWhole).not.toHaveBeenCalled()
+  })
+
   it('a break, and my list answers twice: the second answer reads nothing the first had read', async () => {
     const at = account()
     at.log.whole('0')
-    at.say.look(); at.server.head = 3
+    at.server.head = 3; at.say.look()
     at.log.whole('3'); await pass()
     at.log.whole('3'); await pass()
     expect(at.pages()).toEqual(['0'])
@@ -97,7 +107,7 @@ describe('from where it goes on', () => {
   it('a break with more than PAGES pages said: PAGES of them, then my list once more, and on from where it stands', async () => {
     const at = account()
     at.log.whole('0')
-    at.say.look(); at.server.head = PAGE * PAGES + 10
+    at.server.head = PAGE * PAGES + 10; at.say.look()
     at.log.whole(String(at.server.head)); await pass(60_000)
     expect(at.pages()).toEqual(Array.from({ length: PAGES }, (_, i) => String(i * PAGE)))
     expect(at.heard).toEqual(Array.from({ length: (PAGES - 1) * PAGE }, (_, i) => i + 1))
@@ -111,7 +121,7 @@ describe('from where it goes on', () => {
   it('a break, too far before the return\'s list has answered: my list once more; the return\'s answers then read nothing again', async () => {
     const at = account()
     at.log.whole('0')
-    at.say.look(); at.server.head = PAGE * PAGES + 10
+    at.server.head = PAGE * PAGES + 10; at.say.look()
     at.say.stood(true); at.say.settled(['gugu:user:me:events']); await pass(60_000)
     expect(at.pages()).toHaveLength(PAGES)
     expect(at.readWhole).toHaveBeenCalledTimes(1)
@@ -125,7 +135,7 @@ describe('from where it goes on', () => {
   it('a break after which the server no longer holds where it was: my list once more, and on from where it stands', async () => {
     const at = account()
     at.log.whole('0')
-    at.say.look(); at.server.held = 900; at.server.head = 1_000
+    at.server.held = 900; at.server.head = 1_000; at.say.look()
     at.log.whole('1000'); await pass(60_000)
     expect(at.pages()).toEqual(['0'])
     expect(at.readWhole).toHaveBeenCalledTimes(1)
@@ -242,9 +252,9 @@ describe('@@@floor: an answer of my list from before what was read', () => {
   it('a return\'s list answers late and old, after a jump joined it: not taken, and my list is read once more on the clock', async () => {
     const at = account(), list = heldList(at)
     at.log.whole('0')
-    at.say.look(); void at.readWhole() // the return's read, out and held, as of 0
     at.server.head = PAGE * PAGES + 11
-    announce(at, 0); await pass()
+    at.say.look(); void at.readWhole() // the return's read, out and held, as of 0; the pages go from the return itself
+    await pass()
     expect(at.pages()).toHaveLength(PAGES)
     expect(at.readWhole).toHaveBeenCalledTimes(2) // the jump joined the return's read: no new one
     expect(list.out).toHaveLength(1)

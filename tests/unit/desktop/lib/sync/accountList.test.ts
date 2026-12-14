@@ -788,7 +788,8 @@ describe('who sits in a room', () => {
     goOnline()
     await wait(12_000)
     expect(heldRoster('me', 'g1')?.seats).toHaveLength(3)
-    expect(counts()).toEqual({ my_list: 2, list_rosters: 1 })
+    // The return reads the account log from where it was, beside my list (@@@account-log): one page, empty here.
+    expect(counts()).toEqual({ my_list: 2, list_rosters: 1, sync_since: 1 })
     stop()
 
     goOffline()
@@ -796,7 +797,7 @@ describe('who sits in a room', () => {
     counts()
     goOnline()
     await wait(12_000)
-    expect(counts()).toEqual({ my_list: 2 })
+    expect(counts()).toEqual({ my_list: 2, sync_since: 1 })
   })
 })
 
