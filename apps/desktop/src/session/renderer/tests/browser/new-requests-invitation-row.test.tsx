@@ -207,7 +207,7 @@ it('opens existing phone request and add-contact pages from Partners', async () 
   await renderWithAppProviders(harness, <LocalizationProvider><div data-phone-shell="" style={{ display: 'flex', flex: 1 }}>
     <PhonePartnersPage user={user} active onPushedChange={() => {}} />
   </div></LocalizationProvider>, {
-    auth: user, contacts: { contacts: [], groupChats: [], contactsStatus: 'ready', groupChatsStatus: 'ready', friendRequests: [request], pendingRequestCount: 1 },
+    auth: user, contacts: { contacts: [], groupChats: [], contactsStatus: 'ready', groupChatsStatus: 'ready', friendRequests: [{ direction: 'received', request }], pendingRequestCount: 1 },
   });
   await page.getByTestId('phone-partners-requests').click();
   await until('the requests page opens', () => !!document.querySelector('[data-partner-page=requests]'));
