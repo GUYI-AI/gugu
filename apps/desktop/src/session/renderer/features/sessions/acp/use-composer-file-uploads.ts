@@ -5,6 +5,7 @@
  * 失败在 chip 上说、能重试,有一件失败就不发;发送时还没放完 ❌ 等:交给这一轮带着走(`handOver`)。
  */
 import { metadataSeparator } from '@/i18n/format'
+import { transferPercent } from '@/lib/files/transferPercent';
 import type { ComposerAttachment } from '@gugu/session-ui/react/components';
 import type { LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines';
 import { AttachmentsError } from '@gugu/core/cloud/attachmentsApi';
@@ -21,7 +22,7 @@ type Translate = (key: SessionMessageLookupKey, values?: Record<string, string |
 type Upload = { file: File; controller: AbortController; settled: Promise<boolean>; placed: LinkedFolderFile | null; status: 'running' | 'done' | 'failed' };
 
 function progressMeta(sent: number, total: number): string {
-  const percent = total > 0 ? Math.min(100, Math.floor((sent / total) * 100)) : 100;
+  const percent = total > 0 ? transferPercent(sent, total) : 100;
   return `${formatBytes(sent)} / ${formatBytes(total)}${metadataSeparator()}${percent}%`;
 }
 
@@ -174,9 +175,10 @@ export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs
       if (!upload) continue;
       const file = await selectedScreenshot(upload.file);
       if (upload.placed) { fileOf.set(id, await holdTurnFile(file, { inFolder: upload.placed })); continue; }
+      // Keep the chip retryable if the shared folder lookup fails before the turn can take it.
+      folderChatId ??= (await (target.current ??= readArgs().to().catch((error: unknown) => { target.current = null; throw error; }))).chatId;
       upload.controller.abort();
       uploads.delete(id);
-      folderChatId ??= (await (target.current ??= readArgs().to().catch((error: unknown) => { target.current = null; throw error; }))).chatId;
       fileOf.set(id, await holdTurnFile(file, { folderChatId }));
     }
     return fileOf;

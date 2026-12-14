@@ -2,85 +2,72 @@ import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { callAlbum, callsMe, type LiveCall } from './liveCalls'
 
 /**
- * @@@call-stop-cursor — the calls the 「↑ New messages」 pill steps through in one opening of a conversation: the first
- * call the list named when it opened, the ones the server gives after it a batch at a time (readNextCalls), and the
- * ones that land while it stays open, in seq order. `next` is the stop the pill goes to; each press moves past it. Nothing is written back: the opening's read
- * already cleared the list's calls.
+ * @@@call-stop-cursor — the calls the 「↑ New messages」 pill steps through in one opening of a conversation, in seq order:
+ * the server's calls after what the list had read as it opened (openingCalls, one answer per opening), and the
+ * ones that land while it stays open. A call seen on screen or reached by a press is taken and never a stop again. The
+ * pill counts only this: no count the list keeps is ever subtracted from, so no number is drawn the server has not given
+ * (the list's red number counts unread calls, the pill the calls of this opening not yet on screen: two quantities).
+ * Nothing is written back: the opening's read already cleared the list's calls.
  */
 export type CallStopCursor = {
   chatId: string
-  /** The same object for the whole opening: a press still current when calls join or stops pass. */
+  /** The same object for the whole opening: a press still current when calls join or stops are taken. */
   opening: object
-  seqs: readonly number[]
-  /** The sends (sender:send_group_id) already a stop: the other files of one send are not another. */
+  /** What the list had read as this opening began, null for no answer to ask (none known, or dismissed), and the
+   * opening's generation: together they name the server's answer for this opening. */
+  after: number | null
+  generation: number
+  /** Calls that landed on the open conversation since it opened. */
+  live: readonly number[]
+  /** The sends (sender:send_group_id) already a live stop: the other files of one send are not another. */
   albums: ReadonlySet<string>
-  next: number
-  /** The server's calls are known up to here; `more`: it may hold some after. */
-  asked: number
-  more: boolean
-  /** The list's count for this opening's first call, including any refresh before the opening read clears it. */
-  calls: number
+  /** Calls seen on screen or reached by a press. */
+  taken: ReadonlySet<number>
 }
 
-export function startCallStops(chatId: string, firstCall: number | null, calls = 0): CallStopCursor {
-  return { chatId, opening: {}, seqs: firstCall === null ? [] : [firstCall], albums: new Set(), next: 0,
-    asked: firstCall ?? 0, more: firstCall !== null, calls }
-}
-
-/** The server's next batch after `cursor.asked`; fewer than `batch` means it holds no more. */
-export function withServerCalls(cursor: CallStopCursor, seqs: readonly number[], batch: number): CallStopCursor {
-  const known = new Set(cursor.seqs)
-  const added = seqs.filter(seq => !known.has(seq))
-  return { ...cursor, seqs: added.length ? [...cursor.seqs, ...added].sort((a, b) => a - b) : cursor.seqs,
-    asked: seqs.length ? seqs[seqs.length - 1]! : cursor.asked, more: seqs.length === batch }
+export function startCallStops(chatId: string, after: number | null, generation = 0): CallStopCursor {
+  return { chatId, opening: {}, after, generation, live: [], albums: new Set(), taken: new Set() }
 }
 
 export function withLiveCalls(cursor: CallStopCursor, calls: readonly LiveCall[]): CallStopCursor {
-  let seqs: number[] | null = null
+  let live: number[] | null = null
   let albums: Set<string> | null = null
   for (const call of calls) {
-    if (call.chatId !== cursor.chatId || (seqs ?? cursor.seqs).includes(call.seq)
+    if (call.chatId !== cursor.chatId || (live ?? cursor.live).includes(call.seq) || cursor.taken.has(call.seq)
       || (call.album && (albums ?? cursor.albums).has(call.album))) continue
-    seqs ??= [...cursor.seqs]
-    seqs.push(call.seq)
+    ;(live ??= [...cursor.live]).push(call.seq)
     if (call.album) (albums ??= new Set(cursor.albums)).add(call.album)
   }
-  if (!seqs) return cursor
-  return { ...cursor, seqs: seqs.sort((a, b) => a - b), albums: albums ?? cursor.albums }
+  return live ? { ...cursor, live, albums: albums ?? cursor.albums } : cursor
 }
 
-/** The stops still ahead: those known, or while the server may hold more, the list's count less those passed. */
-export function remainingCallStops(cursor: CallStopCursor | null): number {
-  if (!cursor) return 0
-  const known = cursor.seqs.length - cursor.next
-  // A possible next page is not itself an unread call.
-  return cursor.more ? Math.max(known, cursor.calls - cursor.next) : known
+/** The stops left, in seq order; null while the server has not answered for this opening's calls. */
+export function callStops(cursor: CallStopCursor | null, answer: readonly number[] | undefined): number[] | null {
+  if (!cursor) return []
+  if (cursor.after !== null && !answer) return null
+  return [...new Set([...answer ?? [], ...cursor.live])].filter(seq => !cursor.taken.has(seq)).sort((a, b) => a - b)
 }
 
-/** Between pages use the next actual call in the loaded window, not the ordinary message after the last stop.
- * Its position is provisional: a press still asks for the page in case an earlier stop lies outside the window. */
-export function currentCallStop(cursor: CallStopCursor | null, messages: readonly MessageItem[] = [], viewer?: string | null): number | undefined {
-  const known = cursor?.seqs[cursor.next]
-  if (!cursor || !viewer || !needsServerCalls(cursor) || !remainingCallStops(cursor)) return known
-  let passedAlbum: string | undefined
+/**
+ * Every call the reader may see before a press reaches it: the stops and, until the server answers, the loaded calls
+ * after the opening's read position (a send of files once), so a call seen while the answer is on its way is not counted when it lands.
+ */
+export function callStopsAhead(cursor: CallStopCursor | null, answer: readonly number[] | undefined, messages: readonly MessageItem[], viewer?: string | null): number[] {
+  const stops = callStops(cursor, answer)
+  if (!cursor || stops) return stops ?? []
+  const ahead = new Set(cursor.live.filter(seq => !cursor.taken.has(seq)))
+  const albums = new Set<string>()
   for (const row of messages) {
-    if (row.chat_id !== cursor.chatId) continue
-    if (row.seq === cursor.asked) passedAlbum = callAlbum(row)
-    if (row.seq > cursor.asked && (known === undefined || row.seq < known) && callsMe(row, viewer)
-      && (!passedAlbum || callAlbum(row) !== passedAlbum)) return row.seq
+    if (!viewer || row.chat_id !== cursor.chatId || row.seq <= cursor.after! || !callsMe(row, viewer)) continue
+    const album = callAlbum(row)
+    if (album && albums.has(album)) continue
+    if (album) albums.add(album)
+    if (!cursor.taken.has(row.seq)) ahead.add(row.seq)
   }
-  return known
+  return [...ahead].sort((a, b) => a - b)
 }
 
-/** The press has to ask the server first: nothing known is ahead, or what is ahead lies past what the server answered. */
-export function needsServerCalls(cursor: CallStopCursor): boolean {
-  if (!cursor.more) return false
-  const stop = cursor.seqs[cursor.next]
-  return stop === undefined || stop > cursor.asked
-}
-
-/** Past the stop at `seq` (reached, or no longer there); a cursor already past it stays as it is. */
-export function passCallStop(cursor: CallStopCursor, seq: number): CallStopCursor {
-  const at = cursor.seqs.indexOf(seq)
-  return at < cursor.next ? cursor : { ...cursor, next: at + 1 }
+/** The call at `seq` was seen on screen (@@@row-placement) or reached by a press: it is no longer a stop. */
+export function takeCallStop(cursor: CallStopCursor, seq: number): CallStopCursor {
+  return cursor.taken.has(seq) ? cursor : { ...cursor, taken: new Set(cursor.taken).add(seq) }
 }

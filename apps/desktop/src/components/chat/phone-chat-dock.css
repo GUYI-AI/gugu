@@ -84,6 +84,10 @@
   grid-row: 4; grid-column: 1 / -1; z-index: 3; max-width: calc(100% - var(--phone-tool-count, 3) * var(--phone-key-width)); height: var(--phone-key-height);
 }
 [data-agent-conversation] [data-phone-chat-draft]:not([data-phone-expanded]) [data-slot='composer-permission-mode'] { flex-shrink: 0; }
+/* When Work holds the permissions (SessionConversation's gg-work-permissions), it offers them while its row shows above
+   the draft; the row folds while editing or with a draft and then the key below the draft carries them.
+   PhoneComposerControls marks the composer while the row shows. Without both, the key stays. */
+[data-agent-conversation] [data-slot='composer'].gg-work-permissions[data-phone-menu-row] [data-slot='composer-actions-start'] > button.gg-composer-permission-trigger { display: none; }
 [data-agent-conversation] [data-phone-chat-draft]:not([data-phone-expanded]) [data-icon-only] > svg { display: inline-flex; position: absolute; }
 [data-agent-conversation] [data-phone-chat-draft]:not([data-phone-expanded]) [data-icon-only] > :last-child { visibility: hidden; }
 [data-phone-chat-surface] [data-phone-expanded] .gg-phone-room-controls { display: none; }

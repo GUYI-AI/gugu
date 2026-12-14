@@ -16,8 +16,15 @@ final class GuguViewController: CAPBridgeViewController {
         for observer in keyboardObservers { NotificationCenter.default.removeObserver(observer) }
     }
 
+    // @@@ios-status-bar-style - Named from this view's own appearance, not `.default`. With the system dark and Gugu light,
+    // `.default` kept the system's white text through the cold-start cross-fade into the white app (Beta 1213 F58).
     override var preferredStatusBarStyle: UIStatusBarStyle {
-        imageViewerActive ? .lightContent : super.preferredStatusBarStyle
+        imageViewerActive || traitCollection.userInterfaceStyle == .dark ? .lightContent : .darkContent
+    }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        if previous?.userInterfaceStyle != traitCollection.userInterfaceStyle { setNeedsStatusBarAppearanceUpdate() }
     }
 
     func setImageViewerActive(_ active: Bool) {

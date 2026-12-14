@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { TerminalState, TranscriptTurn } from '@gugu/session-core/acp';
 import { UNRECORDED_PROMPT } from '@gugu/session-core/acp/native-prompt';
+import { createSessionRecordSource, createSessionTimeline, emptyRecordSource } from '@gugu/session-core/session-record';
 
 const mocks = vi.hoisted(() => ({ userData: '', receipts: [] as unknown[] }));
 vi.mock('electron', () => ({ app: { getPath: () => mocks.userData } }));
@@ -13,7 +14,7 @@ vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error:
 vi.mock('./native-prompt-receipts', () => ({ keepNativePromptReceipts: (sessionId: string, turn: unknown) => mocks.receipts.push({ sessionId, turn }) }));
 vi.mock('../session-timeline/locate', () => ({ sessionRecordHarnessForProvider: (provider?: string) => provider === 'codex' ? 'codex' : null }));
 
-const { commitLeftRunningTurns, journalCommittedTurn, journalTurns, keepRunningTurn } = await import('./session-journal');
+const { commitLeftRunningTurns, journalCommittedTurn, journalLocator, journalTurns, keepHistoryAcrossRestart, keepRunningTurn } = await import('./session-journal');
 
 beforeEach(async () => { mocks.userData = await mkdtemp(join(tmpdir(), 'journal-')); mocks.receipts = []; });
 afterEach(async () => { await rm(mocks.userData, { recursive: true, force: true }); });
@@ -160,4 +161,122 @@ it('does not discard another unfinished turn on the next write after a failed co
   await rmdir(journalFile());
   await commitLeftRunningTurns();
   expect((await journalTurns('S')).map(t => t.startedAt).sort()).toEqual([1000, 6000]);
+});
+
+const exchange = (id: string, startedAt: number, said: string, reply: string, openedAt = startedAt): TranscriptTurn => ({
+  id: `S:${id}`, referenceId: id, seq: 0, initiator: 'user', startedAt, ...(openedAt !== startedAt ? { openedAt } : {}),
+  endedAt: openedAt + 100, outcome: { kind: 'done' },
+  items: [
+    { kind: 'message', id: `msg-${id}`, seq: 0, role: 'user', text: said, _meta: { guguClientMessageId: `msg-${id}` } },
+    { kind: 'message', id: `S:${id}:reply`, seq: 1, role: 'assistant', text: reply },
+  ],
+} as TranscriptTurn);
+/** The stand-in a held message is drawn as until its turn runs: its send time only, and the same message. */
+const heldStandIn = (id: string, sentAt: number, said: string): TranscriptTurn => ({
+  id: `pending:msg-${id}:turn`, seq: 0, initiator: 'user', startedAt: sentAt,
+  items: [{ kind: 'message', id: `msg-${id}`, seq: 0, role: 'user', text: said, _meta: { guguClientMessageId: `msg-${id}` }, at: sentAt }],
+} as TranscriptTurn);
+const restartLine = (engine: string, at: number) => ({ id: `restart@${engine}`, at, turn: {
+  id: `restart@${engine}`, seq: 0, initiator: 'agent', startedAt: at, endedAt: at, outcome: { kind: 'done' },
+  items: [{ kind: 'context-reset', id: `restart@${engine}:context-reset`, seq: 0, at, reason: 'The session continued in a new engine session.' }],
+} });
+const line = (turn: TranscriptTurn, recorded = false) => ({ id: `${turn.id}@${turn.startedAt}`, at: turn.startedAt, turn, ...(recorded ? { recorded: true } : {}) });
+/** What `keepHistoryAcrossRestart` writes for a turn it copies: the line id is the turn id. */
+const copied = (turn: TranscriptTurn) => ({ id: turn.id, at: turn.startedAt, turn });
+
+async function drawnFromJournal(lines: readonly object[]): Promise<string[]> {
+  await mkdir(join(mocks.userData, 'session-journal'), { recursive: true });
+  await writeFile(join(mocks.userData, 'session-journal', 'S.jsonl'), lines.map((one) => JSON.stringify(one) + '\n').join(''));
+  const timeline = await createSessionTimeline(emptyRecordSource(journalLocator('S')), {
+    sessionId: 'S', newEpoch: () => 'e', journal: createSessionRecordSource(journalLocator('S')),
+  });
+  try {
+    return timeline.getSnapshot().turns.flatMap((turn) => turn.items.map((item) => item.kind === 'message' ? item.text : item.kind));
+  } finally { timeline.dispose(); }
+}
+
+// A session whose engine record is gone holds what was typed meanwhile; "continue in a new engine session" sends it there.
+// The first held message's turn starts at its send time, before the click (even before an old turn began, on another
+// device's clock), and opens after it. The line "the engine started a new session" stands above it: that is the first
+// message the new session received. Read from journals as the builds before this one wrote them, the line dated at the click.
+it.each([
+  { case: 'sent after the old turns', firstSent: 5000 },
+  { case: 'sent before an old turn began', firstSent: 500 },
+])('draws the new engine session line above every message the new session received ($case)', async ({ firstSent }) => {
+  expect(await drawnFromJournal([
+    line(exchange('old-1', 1000, 'round 1', 'R1')), line(exchange('old-2', 2000, 'round 2', 'R2')), restartLine('old-thread', 9000),
+    line(exchange('new-1', firstSent, 'first', 'A1-OK', 9100), true), line(exchange('new-2', 9200, 'second', 'A2-OK', 9300), true),
+  ])).toEqual(['round 1', 'R1', 'round 2', 'R2', 'context-reset', 'first', 'A1-OK', 'second', 'A2-OK']);
+});
+
+// Two restarts on a build before this one: the second copied the first's wrong order (by send time) into the journal,
+// ahead of its own line, with the stand-ins of the messages held each time. Each line still goes back above the first
+// message its session received, however many there were, and each message is drawn once.
+it.each([
+  { case: 'sent after the old turn', firstSent: 5000 },
+  { case: 'sent before the old turn began', firstSent: 500 },
+])('puts every restart line back in place after two restarts on an earlier build ($case)', async ({ firstSent }) => {
+  const first = exchange('new-1', firstSent, 'first', 'A1-OK', 9100);
+  expect(await drawnFromJournal([
+    copied(exchange('old-1', 1000, 'round 1', 'R1')), copied(heldStandIn('new-1', firstSent, 'first')), copied(first),
+    copied(restartLine('old-thread', 9000).turn as TranscriptTurn), copied(heldStandIn('new-2', 14000, 'second')),
+    restartLine('middle-thread', 15000), line(exchange('new-2', 14000, 'second', 'A2-OK', 15100), true),
+  ])).toEqual(['round 1', 'R1', 'context-reset', 'first', 'A1-OK', 'context-reset', 'second', 'A2-OK']);
+});
+
+// The same journal while the second session's first message is being answered: the stand-in a restart copied of it is
+// in the journal, and the turn it went into is not yet, only with the runtime; then the runtime lets go of it before the
+// journal has it; then the journal has it. The message is drawn once at each, after the second restart line.
+it('draws a held message once while the turn it went into runs, and until the journal has that turn', async () => {
+  await mkdir(join(mocks.userData, 'session-journal'), { recursive: true });
+  await writeFile(join(mocks.userData, 'session-journal', 'S.jsonl'), [
+    copied(exchange('old-1', 1000, 'round 1', 'R1')), copied(heldStandIn('new-1', 5000, 'first')), copied(exchange('new-1', 5000, 'first', 'A1-OK', 9100)),
+    copied(restartLine('old-thread', 9000).turn as TranscriptTurn), copied(heldStandIn('new-2', 14000, 'second')),
+    restartLine('middle-thread', 15000),
+  ].map((one) => JSON.stringify(one) + '\n').join(''));
+  const timeline = await createSessionTimeline(emptyRecordSource(journalLocator('S')), {
+    sessionId: 'S', newEpoch: () => 'e', journal: createSessionRecordSource(journalLocator('S')),
+  });
+  const drawn = () => timeline.getSnapshot().turns.flatMap((turn) => turn.items.map((item) => item.kind === 'message' ? item.text : item.kind));
+  const settled = exchange('new-2', 14000, 'second', 'A2-OK', 15100);
+  const { endedAt: _endedAt, outcome: _outcome, ...running } = settled;
+  const shown = ['round 1', 'R1', 'context-reset', 'first', 'A1-OK', 'context-reset', 'second', 'A2-OK'];
+  try {
+    timeline.syncActiveTurn(running as TranscriptTurn);
+    expect(drawn()).toEqual(shown);
+    timeline.syncActiveTurn(null);
+    expect(drawn()).toEqual(shown);
+    await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn: settled });
+    await vi.waitFor(() => expect(timeline.getSnapshot().turns.some((turn) => turn.id === settled.id && turn.endedAt !== undefined)).toBe(true), { timeout: 5000 });
+    expect(drawn()).toEqual(shown);
+  } finally { timeline.dispose(); }
+});
+
+// The first held prompt keeps its send time, even though its engine turn only opens after Continue.
+it.each([
+  { held: 2, reopen: false }, { held: 1, reopen: false }, { held: 2, reopen: true }, { held: 0, reopen: false },
+])('puts the reset before the first new turn ($held held, reopen: $reopen)', async ({ held, reopen }) => {
+  const turn = (n: number, startedAt: number, openedAt: number): TranscriptTurn => ({
+    id: `t${n}`, seq: n, initiator: 'user', startedAt, openedAt, endedAt: openedAt + 500, outcome: { kind: 'done' },
+    items: [
+      { kind: 'message', id: `u${n}`, seq: 0, role: 'user', text: `U${n}` },
+      { kind: 'message', id: `a${n}`, seq: 1, role: 'assistant', text: `A${n}` },
+    ],
+  });
+  const before = Date.now() - 10_000;
+  await keepHistoryAcrossRestart('S', 'old', (async function* () { yield [turn(0, before, before)]; })());
+  const at = (await journalTurns('S'))[1]!.startedAt!;
+  const open = () => createSessionTimeline(emptyRecordSource(journalLocator('S')), {
+    sessionId: 'S', journal: createSessionRecordSource(journalLocator('S')),
+  });
+  let timeline = await open();
+  try {
+    const first = turn(1, held ? at - 1000 : at + 1000, at + 1000);
+    await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn: first });
+    if (held === 2) await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn: turn(2, first.endedAt!, at + 2000) });
+    if (reopen) { timeline.dispose(); timeline = await open(); }
+    await timeline.catchUp();
+    const items = timeline.getSnapshot().turns.flatMap(t => t.items.map(i => i.kind === 'message' ? i.text : i.kind));
+    expect(items).toEqual(['U0', 'A0', 'context-reset', 'U1', 'A1', ...(held === 2 ? ['U2', 'A2'] : [])]);
+  } finally { timeline.dispose(); }
 });

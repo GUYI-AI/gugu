@@ -10,9 +10,9 @@ import type { ChatMessage } from './model';
 
 const cleanup: (() => void)[] = [];
 afterEach(() => cleanup.splice(0).reverse().forEach(close => close()));
-function status(state: NonNullable<ChatMessage['sendStatus']>['state'], retryable: boolean, commands: ChatCommands, chinese = false, publicationFailed = false) {
+function status(state: NonNullable<ChatMessage['sendStatus']>['state'], retryable: boolean, commands: ChatCommands, chinese = false, publicationFailed = false, retrying = false) {
   const host = document.createElement('div'); document.body.appendChild(host);
-  const item: ChatMessage = { kind: 'message', id: 'input-one', seq: 0, role: 'user', text: 'test input', publicationFailed, sendStatus: { state, retryable } };
+  const item: ChatMessage = { kind: 'message', id: 'input-one', seq: 0, role: 'user', text: 'test input', publicationFailed, sendStatus: { state, retryable, ...(retrying ? { retrying: true, reason: "Retrying…" } : {}) } };
   const dispose = render(() => <ChatTranslationProvider value={{ locale: () => chinese ? 'zh-CN' : 'en-US', translate: key =>
     !chinese ? defaultChatTranslator(key) : key === 'transcript.retrySend' ? '重发' : key === 'transcript.sendFailed' ? '发送失败' : defaultChatTranslator(key) }}>
     <CommandsContext.Provider value={() => commands}><InputSendStatus item={item} top={0} right={0} /></CommandsContext.Provider>
@@ -72,4 +72,12 @@ it('receiving (the host has it, the agent has not taken it in) is three dots, no
 
 it('delivered draws nothing', () => {
   expect(status('accepted', false, { onRetrySend: vi.fn() }).childElementCount).toBe(0);
+});
+
+it('a recovery is visibly retrying, not failed with an active retry button', () => {
+  const host = status('sending', false, { onRetrySend: vi.fn() }, false, false, true);
+  const note = host.querySelector<HTMLElement>('[data-send-state="retrying"]');
+  expect(note?.textContent).toBe('Retrying…');
+  expect(note?.getBoundingClientRect().height).toBe(INPUT_SEND_FAILURE_HEIGHT);
+  expect(host.querySelector('[role=alert], button')).toBeNull();
 });

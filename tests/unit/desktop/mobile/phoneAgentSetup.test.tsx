@@ -8,7 +8,7 @@ import { freshReplicaAccount } from '../../../support/replicaAccount'
 
 const mocks = vi.hoisted(() => ({
   kind: 'capacitor', permissions: ['notifications', 'batteryOptimization', 'camera', 'microphone'], host: null as PhoneAgentHostState | null,
-  owner: 'setup-owner', installKey: 'native-install-a', available: true, restartHost: vi.fn(),
+  owner: 'setup-owner', installKey: 'native-install-a', available: true, restartHost: vi.fn(), recordingSync: vi.fn(),
   runtimeRequest: vi.fn(), dataRequest: vi.fn(), healthRequest: vi.fn(), nativeSettings: vi.fn(),
   check: vi.fn(), request: vi.fn(), settings: vi.fn(), foreground: [] as Array<() => void>, os: null as PhoneOsState | null, osError: null as Error | null, refresh: vi.fn(),
 }))
@@ -17,7 +17,9 @@ vi.mock('../../../../apps/desktop/src/lib/sessionPublication', async original =>
   ...await original<typeof import('../../../../apps/desktop/src/lib/sessionPublication')>(),
   getRendererSession: () => ({ user: { id: mocks.owner } }),
 }))
-vi.mock('../../../../apps/desktop/src/mobile/local-agent/nativeAgent', () => ({ phoneAgentAvailable: () => mocks.available }))
+vi.mock('../../../../apps/desktop/src/mobile/local-agent/nativeAgent', () => ({
+  phoneAgentAvailable: () => mocks.available, nativeAgent: { recordingSync: mocks.recordingSync },
+}))
 vi.mock('../../../../apps/desktop/src/mobile/phone-device/nativePhoneActions', () => ({
   HEALTH_TYPES: ['steps', 'sleep'], nativePhoneActions: { deviceInfo: async () => ({ install_key: mocks.installKey, registration_id: `registration-${mocks.installKey}` }), requestPermissions: mocks.runtimeRequest, healthRequest: mocks.healthRequest, openSettings: mocks.nativeSettings },
 }))
@@ -74,11 +76,30 @@ beforeEach(async () => {
   vi.clearAllMocks(); localStorage.clear(); mocks.kind = 'capacitor'; mocks.permissions.splice(0, mocks.permissions.length, 'notifications', 'batteryOptimization', 'camera', 'microphone')
   mocks.host = null; mocks.owner = `setup-owner-${++ownerSequence}`; mocks.installKey = 'native-install-a'; mocks.available = true; mocks.os = osState(); mocks.osError = null; mocks.foreground = []
   mocks.check.mockReset().mockResolvedValue('prompt'); mocks.request.mockReset().mockResolvedValue('blocked'); mocks.settings.mockReset().mockResolvedValue(true)
+  mocks.recordingSync.mockReset().mockResolvedValue({ supported: false, configured: false })
   mocks.runtimeRequest.mockReset().mockResolvedValue({}); mocks.nativeSettings.mockReset().mockResolvedValue(undefined); mocks.dataRequest.mockReset().mockResolvedValue({}); mocks.refresh.mockReset().mockResolvedValue(undefined)
 })
 afterEach(() => { for (const h of active.splice(0)) h.cleanup() })
 
 describe('single phone permissions destination', () => {
+  it('keeps recording sync hidden until Android confirms support, even if the status request fails', async () => {
+    const title = i18n.t('devices.phoneActions.recordingSync.title', { ns: 'settings' })
+    const request = Promise.withResolvers<never>()
+    mocks.recordingSync.mockReturnValueOnce(request.promise)
+    const h = await render(PhoneDeviceActionsPage)
+    expect(mocks.recordingSync).toHaveBeenCalledWith({ ownerId: mocks.owner, action: 'status' })
+    expect(h.container.textContent).not.toContain(title)
+    await act(async () => { request.reject(new Error('Unavailable')) })
+    expect(h.container.textContent).not.toContain(title)
+    expect(byId('phone-device-open-permissions')).not.toBeNull()
+  })
+  it.each([false, true])('shows recording sync only for supported Android builds (supported=%s)', async supported => {
+    mocks.recordingSync.mockResolvedValue({ supported, configured: false })
+    const h = await render(PhoneDeviceActionsPage)
+    const title = i18n.t('devices.phoneActions.recordingSync.title', { ns: 'settings' })
+    expect(h.container.textContent?.includes(title)).toBe(supported)
+    expect(byId('phone-device-open-permissions')).not.toBeNull()
+  })
   it('offers one permission link on installation, with no duplicate permission rows or automatic requests', async () => {
     await renderGate()
     expect(byId('phone-setup-open-permissions')).not.toBeNull()

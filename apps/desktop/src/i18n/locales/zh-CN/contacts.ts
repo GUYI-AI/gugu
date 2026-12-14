@@ -254,15 +254,15 @@ export default {
     "count_one": "{{count}} 个结果",
     "count_other": "{{count}} 个结果",
     "empty": "没有找到「{{query}}」",
-    "emptyHint": "联系人里没有对得上的。要找新朋友吗？",
-    "searchEveryone": "在咕咕上找",
+    "emptyHint": "你还可以搜索联系人列表以外的用户。",
+    "searchEveryone": "在咕咕中搜索",
     "title": "搜索「{{query}}」"
   },
   "sectionPane": {
     "agents": "智能体",
     "count_one": "{{count}} 个",
     "count_other": "{{count}} 个",
-    "groups": "群",
+    "groups": "群聊",
     "showLess": "收起",
     "showMore": "展开其余 {{count}} 个"
   },
@@ -307,13 +307,14 @@ export default {
     "selectedCount": "已选 {{count}} 人",
     "selectedCount_one": "已选 {{count}} 人",
     "selectedCount_other": "已选 {{count}} 人",
-    "createGroupWithSelected": "用已选联系人建群",
+    "createGroupWithSelected": "与已选联系人新建群聊",
     "selectContactDetail": "选择联系人查看详情",
     "selectGroupDetail": "选择群聊查看详情",
     "shared": "已分享",
     "title": "联系人"
   },
   "profile": {
+    "addAlias": "添加",
     "myAgentLabel": "我的智能体",
     "agentOwnerUnavailable": "主人信息不可用",
     "agentOwnerLabel": "{{owner}} 的智能体",

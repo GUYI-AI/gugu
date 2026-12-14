@@ -8,7 +8,7 @@ import { detectPlatform } from '@tanstack/react-hotkeys'
 import { KeyboardDispatcher } from '../../../../apps/desktop/src/session/renderer/lib/commands/keyboard-dispatcher'
 import { commandRegistry } from '../../../../apps/desktop/src/session/renderer/lib/commands/registry'
 import { ImagePreviewProvider } from '../../../../apps/desktop/src/components/ImagePreviewProvider'
-import { openImageViewer } from '../../../../apps/desktop/src/lib/imageViewer'
+import { downloadNameFor, openImageViewer } from '../../../../apps/desktop/src/lib/imageViewer'
 import { isSheetOpen } from '../../../../apps/desktop/src/components/ui/sheetStack'
 import { AUTOMATION_TEST_IDS } from '../../../../apps/desktop/src/lib/automationDom'
 import { Dialog } from '../../../../apps/desktop/src/components/ui/Dialog'
@@ -809,6 +809,18 @@ describe('ImagePreviewProvider', () => {
       if (previousPlatform === undefined) delete document.documentElement.dataset.platform
       else document.documentElement.dataset.platform = previousPlatform
     }
+  })
+
+  it.each([
+    ['https://example.test/one.png?crop=200/300', 'one.png'],
+    ['../charts/two.png#view/2', 'two.png'],
+    ['//example.test/a%2Fb%23c.png#frame', 'a%2Fb%23c.png'],
+    ['https://example.test?size=1/2', 'image.png'],
+    ['/gallery/?size=1/2', 'image.png'],
+    ['blob:https://example.test/id', 'image.png'],
+    ['data:image/png;base64,AAAA', 'image.png'],
+  ] as const)('takes the save name only from the path of %s', (url, expected) => {
+    expect(downloadNameFor({ url }, 'image/png')).toBe(expected)
   })
 
   // @@@1892 - the image is fetched as a blob first (a cross-origin URL is never handed to a download), then saved by the

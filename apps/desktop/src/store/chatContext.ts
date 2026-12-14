@@ -11,7 +11,7 @@ import type { AttachmentKind } from '@gugu/core/shared/ui/attachmentModels'
 import type { ThreadScope } from './threadScope'
 import type { AccountImRepository } from '../lib/imRepository'
 import type { Identity, Profile } from '../lib/displayIdentity'
-import type { CapturedUnreadEntry } from '../lib/chatUnreadLocator'
+import type { CapturedUnreadEntry, ConversationOpening } from '../lib/chatUnreadLocator'
 import type { AccountRevisionEvent } from '../lib/account/accountEvents'
 import type { Named } from '../lib/sync/accountList'
 import type { AccountRevisionListener, AccountRevisionResync } from '../lib/account/accountLog'
@@ -93,6 +93,8 @@ export interface ChatContextValue {
   chatsRead: boolean
   /** The opening read has settled. A cached message can already be painted while it is in flight. */
   messageWindowReady: boolean
+  /** An open of this conversation has answered (not only settled): see ConversationSnapshot.openCovered. */
+  messageWindowCovered: boolean
   loadingMessages: boolean
   // #7199 这条线这次没读出来(读库报错):消息列表据此说「读不到 + 重试」,❌ 空列表落成首次对话欢迎页。读成了 / 换线 = null。
   messagesError: Error | null
@@ -106,6 +108,8 @@ export interface ChatContextValue {
   returnToLatestMessages: () => Promise<void>
   // @@@recipient-read (#521) - each other member's last_read_seq, keyed by user_id; read-receipt
   memberReadSeqs: Record<string, number>
+  /** Where members joined, where the server knows it (@@@roster-delta): a message at or below it is from before them. */
+  memberJoinSeqs: Record<string, number>
   drafts: Record<string, string>
   // @@@at-mention-draft (#4304/#951) - per-chat persisted @-mention targets, parallel to `drafts`.
   draftMentions: Record<string, DraftMention[]>
@@ -131,6 +135,8 @@ export interface ChatContextValue {
   // @@@6530 列表点开有未读的会话停在最新处;unreadEntry = 这次打开时的第一条未读(「↑ 新消息」),jumpToUnreadEntry 跳过去。
   openUnreadChat: (chatId: string, alreadyOpen?: boolean) => Promise<void>
   unreadEntry?: CapturedUnreadEntry | null
+  /** This opening: the read position the server's calls for its pill are asked after (@@@opening-calls). */
+  unreadOpening?: ConversationOpening | null
   jumpToUnreadEntry: (viewport?: HTMLElement | null) => Promise<void>
   setActiveChatId: (id: string | null) => void
   // @@@threads — threadRootId 非空时这条消息发进该话题（thread_root_id），不刷主时间线。
@@ -177,8 +183,6 @@ export interface ChatContextValue {
   markRead: (chatId: string, seq: number) => Promise<void>
   /** Editor persistence sink; programmatic changes go through writeDraft. */
   setDraft: (chatId: string, content: SetStateAction<string>) => void
-  /** Keep the submitted text in the same disk slot until the outbox takes it, without showing it in the editor. */
-  holdDraft: (chatId: string, text: string) => (accepted: boolean) => void
   /** The editor's words and @ picks to the disk at every edit, ahead of setDraft's debounced store copy: a quit right after keeps them. */
   keepDraft: (chatId: string, draft: { text?: string; mentions?: DraftMention[] }) => void
   // @@@at-mention-draft (#4304/#951)
@@ -201,7 +205,7 @@ const EMPTY_CHAT_STORE: ChatContextValue = {
   loadingChats: false,
   chatsLoadFailed: false,
   chatsRead: false,
-  loadingMessages: false, messageWindowReady: false,
+  loadingMessages: false, messageWindowReady: false, messageWindowCovered: false,
   messagesError: null,
   hasMoreOlder: false,
   loadingOlder: false,
@@ -210,6 +214,7 @@ const EMPTY_CHAT_STORE: ChatContextValue = {
   markMessageVisible: () => {},
   returnToLatestMessages: async () => {},
   memberReadSeqs: {},
+  memberJoinSeqs: {},
   drafts: {},
   draftMentions: {},
   draftAttachments: {},
@@ -252,7 +257,6 @@ const EMPTY_CHAT_STORE: ChatContextValue = {
   setAlias: () => {},
   markRead: async () => {},
   setDraft: () => {},
-  holdDraft: () => () => {},
   keepDraft: () => {},
   setDraftMentions: () => {},
   setDraftAttachments: () => {},
@@ -393,37 +397,20 @@ export function useTextDraftStore(accountId: string | null = null): {
   drafts: Record<string, string>
   setDraft: (chatId: string, content: SetStateAction<string>) => void
   dropTextDraft: (chatId: string) => void
-  holdDraft: (chatId: string, text: string) => (accepted: boolean) => void
   keepDraft: (chatId: string, draft: { text?: string; mentions?: DraftMention[] }) => void
 } {
   const { value: drafts, ref, replace } = useAccountDrafts(accountId, (account) => readChatDrafts(account).texts)
-  // During a file-author lookup the editor shows only the next draft, but reopening must recover both.
-  const held = useMemo(() => accountId ? new Map<string, { sent: string; next: string }>() : null, [accountId])
-  // Each edit is already on disk. A retiring composer's final mirror flush must not overwrite it after the hold is gone.
-  const active = useRef(held)
+  // Each edit is already on disk. A retiring composer's final mirror flush must not write after its account is gone.
+  const generation = useMemo(() => accountId ? {} : null, [accountId])
+  const active = useRef(generation)
   useLayoutEffect(() => {
-    active.current = held
-    return () => { active.current = null; held?.clear() }
-  }, [held])
-  const holdDraft = useCallback((chatId: string, sent: string) => {
-    if (!held) return () => {}
-    const entry = { sent, next: '' }
-    held.set(chatId, entry)
-    return (accepted: boolean) => {
-      if (held.get(chatId) !== entry) return
-      held.delete(chatId)
-      if (accepted) writeChatDraft(accountId, chatId, { text: entry.next })
-    }
-  }, [held, accountId])
+    active.current = generation
+    return () => { active.current = null }
+  }, [generation])
   const keepDraft = useCallback((chatId: string, { text, mentions }: { text?: string; mentions?: DraftMention[] }) => {
-    if (active.current !== held) return
-    const entry = held?.get(chatId)
-    if (entry && text !== undefined) {
-      entry.next = text
-      text = text ? entry.sent + '\n' + text : entry.sent
-    }
+    if (active.current !== generation) return
     writeChatDraft(ref.current.accountId, chatId, { text, mentions: mentions?.map(({ userId, displayName }) => ({ userId, displayName })) })
-  }, [ref, held])
+  }, [ref, generation])
   const setDraft = useCallback((chatId: string, content: SetStateAction<string>) => {
     const text = typeof content === 'function' ? content(ref.current.value[chatId] ?? '') : content
     replace({ ...ref.current.value, [chatId]: text })
@@ -431,14 +418,13 @@ export function useTextDraftStore(accountId: string | null = null): {
   }, [ref, replace, keepDraft])
   // The chat was left or deleted: its draft goes, and with it everything else kept for it (reading position, tabs, panels).
   const dropTextDraft = useCallback((chatId: string) => {
-    held?.delete(chatId)
     forgetConversation(chatId)
     if (!(chatId in ref.current.value)) return
     const next = { ...ref.current.value }
     delete next[chatId]
     replace(next)
-  }, [ref, replace, held])
-  return { drafts, setDraft, dropTextDraft, keepDraft, holdDraft }
+  }, [ref, replace])
+  return { drafts, setDraft, dropTextDraft, keepDraft }
 }
 
 export function useDraftMentionsStore(accountId: string | null = null): {

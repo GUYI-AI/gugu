@@ -68,7 +68,7 @@ import { existsSync } from 'fs'
 import { join } from 'path'
 import 'electron-updater' // load order only: used by ./update-host
 import './main-window-size' // load order only: used by ./main-window
-import './main-window-state' // load order only: used by ./main-window
+import { saveMainWindowState } from './main-window-state'
 import '@shared/extensions/app-places' // load order only: used by ./sessionpage-boot-continuation
 import './harness-catalog-probe-env' // load order only: used by ./emdash-bridge-loader
 import './updaterCache' // load order only: used by ./update-host
@@ -933,7 +933,10 @@ app.on('before-quit', createRuntimeBeforeQuitHandler({
   warn: (message) => console.warn(message),
   reportPhase: reportShutdownPhase,
   stopOwnedResources: stopDesktopOwnedResources,
-  flushDurableStorage: () => session.defaultSession.flushStorageData(),
+  flushDurableStorage: () => {
+    saveMainWindowState()
+    return session.defaultSession.flushStorageData()
+  },
 }))
 
 // 崩溃/信号路径同步回收 Desktop 自己拥有的**每一条**原生腿的进程组。

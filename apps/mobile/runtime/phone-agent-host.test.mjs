@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { startPhoneAgentHost } from './phone-agent-host.mjs'
-import { openPhoneAgentStore } from './phone-agent-store.mjs'
+import { admitPhoneJob, openPhoneAgentStore } from './phone-agent-store.mjs'
 import { createPhoneTimelineRuntime } from './phone-agent-timeline.mjs'
 import { bindAgentEntry, createAgentEntry } from './agent-entry.mjs'
 import { createPhoneProvisioner } from './phone-agent-provision.mjs'
@@ -172,6 +172,22 @@ const untilNetworkQueued = (fx) => until(async () => {
   const journal = JSON.parse(await readFile(join(fx.root, 'hosts', ownerId, 'host.json'), 'utf8'))
   return !fx.host.state().execution && Object.values(journal.jobs).some(job => job.status === 'queued' && job.networkWait)
 }, fx.events)
+
+test('reconfiguring the same host with recording sync disabled cancels its active directory watch', async () => {
+  let watch
+  const fx = await fixture(async () => {}, { nativeCall: async (name, _args, signal) => {
+    if (name === 'recording_sync.configuration') return { ok: true, data: { enabled: true, ownerId, epoch: 'old', target: 'desktop' } }
+    if (name === 'recording_sync.directory_version') { watch = signal; return { ok: true, data: { version: 1 } } }
+    return { ok: true, data: { files: [] } }
+  } })
+  try {
+    await fx.host.handle({ type: 'recording_sync_enabled', ownerId, enabled: true })
+    await until(() => watch, fx.events)
+    assert.equal(watch.aborted, false)
+    await fx.host.handle({ type: 'configure', ...fx.config, recordingSyncEnabled: false })
+    assert.equal(watch.aborted, true)
+  } finally { await fx.close() }
+})
 
 test('host start drops file-cache chunks older than an hour and keeps fresh ones', async () => {
   const cache = (root) => join(root, 'hosts', ownerId, 'file-cache')
@@ -2243,4 +2259,24 @@ test('a send to an archived recipient beside an active one is refused whole befo
       assert.deepEqual(Object.values(journal.jobs), [], `order ${order.join(', ')}`)
     } finally { await fx.close() }
   }
+})
+
+test('startup checks the retained phone agent before draining a pending personal message', async () => {
+  let id
+  const fx = await fixture(async () => assert.fail('must not run a model'), { prepare: async context => {
+    await seedInboxAgents(context, [agentId])
+    const store = await openPhoneAgentStore(context.root, ownerId)
+    const job = await admitPhoneJob(store, { id: randomUUID(), agentUserId: agentId, prompt: 'saved',
+      route: { kind: 'task', senderUserId: ownerId, personalAdmission: 'owner-input' } }, { agent: store.state.agents[agentId], deviceId })
+    job.status = 'done'
+    id = job.personalMessages.input.publicationId
+    await store.save()
+    context.users.splice(0, 1)
+  } })
+  try {
+    assert.match(fx.host.state().sessions[0].lastError, /历史已保留/)
+    const saved = JSON.parse(await readFile(join(fx.root, 'hosts', ownerId, 'host.json'), 'utf8'))
+    assert.equal(fx.calls.filter(([name]) => name === 'publish_native_conversation_message').length, 0)
+    assert.equal(saved.conversationOutbox[id].status, 'pending')
+  } finally { await fx.close() }
 })

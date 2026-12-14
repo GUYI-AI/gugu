@@ -3,7 +3,10 @@ import { codexTerminalUpdate } from './codex-terminals.mjs'
 const terminalState = (status) => ({ completed: 'completed', failed: 'failed', errored: 'failed', interrupted: 'cancelled', shutdown: 'cancelled', notFound: 'disconnected' })[status]
 
 // A child's prompt is its task, not its name: keep the list label short (a real nickname from thread/started overrides it).
-const shortName = (prompt) => { const line = (prompt ?? '').trim().split('\n')[0]; return line.length > 30 ? `${line.slice(0, 30)}…` : line || undefined }
+const shortName = (prompt) => {
+  const line = (prompt ?? '').trim().split('\n')[0]
+  return line.length > 30 ? `${line.slice(0, 30).replace(/[\ud800-\udbff]$/, '')}…` : line || undefined
+}
 
 /** Consumes the official app-server's child-thread events. No provider fork or additional agent process. */
 export function createCodexSubagents({ rootId, emit, request, itemTool, reasoningText }) {

@@ -161,6 +161,7 @@ async function onPhoneAuthChanged(host, session, error) {
     return
   }
   emit({ type: 'auth_session', ownerId, session, accessToken: session.access_token, refreshToken: session.refresh_token, expiresAt: session.expires_at })
+  host.conversationPublisher.identityChanged()
   host.authenticated = true; healthErrors.auth = null; host.updateReadiness()
 }
 
@@ -169,7 +170,8 @@ function initializePhoneCloud(host, cloudFactory, modelFactory) {
   host.restoreLogger = setCoreLoggerFactory((scope) => Object.fromEntries(['debug', 'info', 'warn', 'error'].map((level) => [level, (_fields, message) => emit({ type: 'host_log', ownerId, level, message: `${scope}: ${message}` })])))
   host.recordRequestFailure = recordPhoneRequestFailure.bind(null, host)
   host.cloud = cloudFactory(host.config, onPhoneAuthChanged.bind(null, host), undefined, { onRequestFailure: host.recordRequestFailure })
-  host.conversationPublisher = createPhoneConversationPublisher({ store, cloud: host.cloud, isReady: () => host.authenticated && !host.stopped && !host.signingOut, authorize: (...args) => host.authorizeReply(...args), published: async receipt => {
+  // The first heartbeat precedes restorePhoneHostAgents; never drain a stale roster there.
+  host.conversationPublisher = createPhoneConversationPublisher({ store, deviceId: host.deviceId, cloud: host.cloud, isReady: () => host.startupComplete && host.authenticated && !host.stopped && !host.signingOut, authorize: (...args) => host.authorizeReply(...args), published: async receipt => {
     if (!store.state.personalAccountRevision || BigInt(receipt.account_revision) > BigInt(store.state.personalAccountRevision)) { store.state.personalAccountRevision = receipt.account_revision; await store.save(); host.publish() }
   }, warn: ({ code }) => host.warn(`personal conversation publication: ${code}`) })
   host.models = modelFactory(host.cloud, store, host.warn)
@@ -1177,6 +1179,7 @@ async function handlePhoneHostCommand(host, command) {
       setRecordingStream(host, false)
       throw new Error('不能在当前手机宿主上切换账号或设备')
     }
+    if (next.recordingSyncEnabled === false) setRecordingStream(host, false)
     await host.cloud.configure(next); host.config = { ...next }; await host.heartbeat(); host.publish(); return
   }
   if (command.type === 'recording_sync_enabled') {

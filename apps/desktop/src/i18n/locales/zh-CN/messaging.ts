@@ -328,8 +328,8 @@ export default {
     "createGroupMobile": "新建群聊",
     "disableNotifications": "关闭通知",
     "deleteFailed": "无法删除这条对话",
-    "deleteChat": "删除聊天",
-    "deleteChatConfirm": "删除和「{{name}}」的这条聊天？聊天记录将一并删除。",
+    "deleteChat": "删除对话",
+    "deleteChatConfirm": "删除与「{{name}}」的对话？聊天记录将一并删除。",
     "deleteTopic": "删除话题",
     "closeTopic": "关闭话题",
     "deleteTopicConfirm": "删除话题「{{name}}」？所有成员的列表中都将不再显示该话题。",
@@ -405,7 +405,7 @@ export default {
 
     "fileUnavailable": "文件暂时无法打开",
     "fileIntegrity": "文件校验没通过：内容和它的校验值对不上，没有打开",
-    "fileServerOutdated": "这台机器上的咕咕版本太旧，更新后才能打开文件",
+    "fileServerOutdated": "文件所在设备的咕咕版本过旧，请先在该设备上更新咕咕。",
     "fileNoAccess": "你已无权访问这个文件",
     "fileUpdated": "文件已更新，请重新打开",
     "holderOffline": "{{machine}} 离线，上线后才能打开这个文件。",
@@ -480,7 +480,7 @@ export default {
     },
     "phoneTask": {
       "failed": {
-        "host_outdated": "{{machine}} 上的咕咕版本过旧，请更新后重新创建智能体"
+        "host_outdated": "{{machine}} 上的咕咕版本过旧，请更新后再新建智能体。"
       }
     },
     "notInGroup": "不在本群",
@@ -709,8 +709,8 @@ export default {
       "disabledTag": "已停用",
       "disabledLine": "停用中，发来的消息会被拒绝",
       "lastUsed": "最近发送：{{time}}",
-      "neverUsed": "还没发过",
-      "missing": "这个 Webhook 已经不在了",
+      "neverUsed": "暂无发送记录",
+      "missing": "此 Webhook 已不存在",
       "name": "名称",
       "nameHint": "消息显示这个名字，旁边带「Webhook」标签",
       "namePlaceholder": "比如：部署告警",
@@ -761,6 +761,7 @@ export default {
       "renamed": "已改名"
     },
     "settings": {
+      "operationFailed": "操作未完成，请重试",
       "notLoaded": "群设置尚未加载完成，请稍后重试",
       "manage": "群管理",
       "qrCode": "二维码",
@@ -844,6 +845,8 @@ export default {
     "topicSummary": "话题 · {{count}} 人",
     "topicSummary_one": "话题 · {{count}} 人",
     "topicSource": "来自群「{{name}}」",
+    "directTopicSource": "来自私聊「{{name}}」",
+    "backToDirect": "回到私聊",
     "backToGroup": "回到群",
     "searchHistory": "搜索聊天记录",
     "searchChat": "搜索对话",
@@ -865,7 +868,7 @@ export default {
     "groupInfoAndSettings": "群信息与设置",
     "noApps": "本设备暂无可用的应用。",
     "announcement": "群公告",
-    "chatInfo": "会话信息",
+    "chatInfo": "对话信息",
     "memberList": "成员列表",
     "more": "更多操作",
     "searchChat": "搜索对话",
@@ -1002,6 +1005,7 @@ export default {
     "widgetUnavailable": zhCNWidgetUnavailable
   },
   "outbox": {
+    "retrying": "重试中…",
     "selectFileAgain": "上传已中断，请重新选择文件。",
     "clearWhileWorking": "智能体还在干活，完成后再发 /clear。",
     "commandWithFiles": "{{command}} 不能带图片或文件，请先移除。",

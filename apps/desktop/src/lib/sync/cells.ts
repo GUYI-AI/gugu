@@ -188,11 +188,11 @@ export function createCellTable(viewerId: string, onGap: (group: string) => void
       for (const listener of listeners) listener(keys)
       return rings
     },
-    /** What was stored on disk: old cells until they are read. */
-    restore(stored: readonly Conversation[], known: ReadonlyMap<string, unknown> = new Map()): void {
+    /** What was stored on disk: old cells until they are read; a fact with the version it was read at and the one owed past it. */
+    restore(stored: readonly Conversation[], known: ReadonlyMap<string, { value: unknown; v?: string; owed?: string }> = new Map()): void {
       pending = undefined
       for (const c of stored) if (!conversations.has(c.id)) conversations.set(c.id, forgetClock(c))
-      for (const [key, value] of known) if (!facts.has(key)) facts.set(key, { value, v: null, at: 0, owed: null })
+      for (const [key, { value, v, owed }] of known) if (!facts.has(key)) facts.set(key, { value, v: v ?? null, at: 0, owed: owed ? { v: owed, at: 0 } : null })
     },
     subscribe(listener: (keys: ReadonlySet<string>) => void): () => void {
       listeners.add(listener)
@@ -202,6 +202,8 @@ export function createCellTable(viewerId: string, onGap: (group: string) => void
     all: (): Conversation[] => [...conversations.values()],
     listed: (): Conversation[] => [...conversations.values()].filter(isListed),
     fact: (key: string): unknown => facts.get(key)?.value,
+    /** The newest version announced for it and not read yet, if any. */
+    owedVersion: (key: string): string | null => facts.get(key)?.owed?.v ?? null,
     isCurrent: (id: string): boolean => { const c = conversations.get(id); return !!c && isCurrent(c) },
     /** When this channel last stood, if it stands. */
     stoodAt: (channel: string): number | undefined => stood.get(channel),

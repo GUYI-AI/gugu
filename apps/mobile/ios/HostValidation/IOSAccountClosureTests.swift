@@ -75,7 +75,8 @@ final class IOSAccountClosureTests: XCTestCase {
         XCTAssertThrowsError(try native.eraseLocal(uncaptured))
     }
 }
-// The page's theme, not the device's, colours the native strips behind the status bar and the home indicator.
+// The page's theme, not the device's, colours the native strips behind the status bar and the home indicator, and the
+// status bar's text.
 @MainActor
 final class IOSShellThemeTests: XCTestCase {
     func testStripsTakeThePagesTheme() async throws {
@@ -84,6 +85,16 @@ final class IOSShellThemeTests: XCTestCase {
         let web = try XCTUnwrap(controller.webView)
         for _ in 0..<120 where web.isLoading { try await Task.sleep(nanoseconds: 250_000_000) }
         XCTAssertFalse(web.isOpaque, "An opaque web view flashes white before a dark page paints")
+        // The page tells the shell its own theme once as it boots (startShellChromeTone, before it renders), and again whenever
+        // its theme changes. Wait for it to render: the bridge then handles that boot call before any call below. A page
+        // following the system would answer each override below with its own call and undo it, so it must have a fixed one.
+        let pagePreference = try await web.callAsyncJavaScript("for (let i = 0; i < 120 && !document.getElementById('root')?.childElementCount; i++) await new Promise(r => setTimeout(r, 250)); return document.documentElement.dataset.themePreference ?? null",
+                                                               arguments: [:], in: nil, contentWorld: .page) as? String
+        XCTAssertTrue(pagePreference == "light" || pagePreference == "dark", "the page's own theme must not follow the system here: \(pagePreference ?? "none")")
+        // One of the two is opposite to the system's appearance: the window then carries a saved theme the system does not
+        // have, as at a cold start with them different (the scene delegate sets the same override from the saved one).
+        let system = try XCTUnwrap(controller.view.window?.windowScene).traitCollection.userInterfaceStyle
+        XCTAssertTrue(system == .light || system == .dark)
         for (preference, style, level) in [("dark", UIUserInterfaceStyle.dark, 15.0 / 255), ("light", .light, 1)] {
             // A call to a plugin the shell does not have is never answered, so ask first.
             _ = try await web.callAsyncJavaScript("if (!window.Capacitor.isPluginAvailable('GuguShellChrome')) throw new Error('not registered'); await window.Capacitor.nativePromise('GuguShellChrome', 'syncTone', { tone: theme, preference: theme })",
@@ -95,10 +106,44 @@ final class IOSShellThemeTests: XCTestCase {
                 try await Task.sleep(nanoseconds: 16_000_000)
             }
             XCTAssertEqual(controller.traitCollection.userInterfaceStyle, style)
+            // What the scene's status bar shows, not just what the controller would answer (@@@ios-status-bar-style).
+            let shown = await statusBarStyle(of: controller, becoming: style == .dark ? .lightContent : .darkContent)
+            XCTAssertEqual(shown, style == .dark ? .lightContent : .darkContent)
             var white: CGFloat = -1
             XCTAssertTrue(try XCTUnwrap(controller.view.backgroundColor).resolvedColor(with: controller.traitCollection).getWhite(&white, alpha: nil))
             XCTAssertEqual(white, level, accuracy: 0.001)
         }
+    }
+
+    /// The full-screen image viewer turns the status bar white on its black page, and leaving it gives back the theme's.
+    func testStatusBarFollowsTheImageViewerInAndOut() async throws {
+        let controller = try shellController()
+        // The theme as it stands (changing it here would set the page re-syncing it under the next test).
+        let themed: UIStatusBarStyle = controller.traitCollection.userInterfaceStyle == .dark ? .lightContent : .darkContent
+        let before = await statusBarStyle(of: controller, becoming: themed)
+        XCTAssertEqual(before, themed)
+        controller.setImageViewerActive(true)
+        let viewing = await statusBarStyle(of: controller, becoming: .lightContent)
+        XCTAssertEqual(viewing, .lightContent)
+        controller.setImageViewerActive(false)
+        let left = await statusBarStyle(of: controller, becoming: themed)
+        XCTAssertEqual(left, themed)
+    }
+
+    private func shellController() throws -> GuguViewController {
+        try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }.compactMap { $0.rootViewController as? GuguViewController }.first)
+    }
+
+    /// The style the scene's status bar shows, read until it is `expected` or 3 s pass (UIKit applies it on a later pass).
+    private func statusBarStyle(of controller: GuguViewController, becoming expected: UIStatusBarStyle) async -> UIStatusBarStyle? {
+        let deadline = ProcessInfo.processInfo.systemUptime + 3
+        var shown = controller.view.window?.windowScene?.statusBarManager?.statusBarStyle
+        while shown != expected, ProcessInfo.processInfo.systemUptime < deadline {
+            try? await Task.sleep(nanoseconds: 16_000_000)
+            shown = controller.view.window?.windowScene?.statusBarManager?.statusBarStyle
+        }
+        return shown
     }
 
     private func hasShellTone(_ controller: GuguViewController, style: UIUserInterfaceStyle, level: CGFloat) -> Bool {

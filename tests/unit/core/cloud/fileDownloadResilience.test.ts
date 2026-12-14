@@ -391,3 +391,24 @@ it.each(['Failed to fetch', 'Load failed', 'NetworkError when attempting to fetc
   value(await finish(f.cloud.managed(revision, context)))
   expect(f.committed).toHaveBeenCalledTimes(1)
 })
+
+// @@@one-retry-layer: the requests a read makes below the preview are the ones that retry a dropped line or a busy server.
+it('asks the device that keeps a file again after a busy server, under the file reads\' retry budget', async () => {
+  const { requestFileUpload } = await import('../../../../packages/core/src/cloud/fileProviders')
+  let asked = 0
+  const fetch = vi.fn<typeof globalThis.fetch>(async () => ++asked === 1
+    ? Response.json({ message: 'busy' }, { status: 503 }) : Response.json({ status: 'requested' }))
+  const endpoint = { supabaseUrl: 'https://backend.example', anonKey: 'anon', token: 'token', fetch } as never
+  const answer = requestFileUpload(endpoint, context)
+  await vi.advanceTimersByTimeAsync(1_000)
+  await expect(answer).resolves.toEqual({ status: 'requested' })
+  expect(asked).toBe(2)
+  expect(String(fetch.mock.calls[0]![0])).toBe('https://backend.example/rest/v1/rpc/file_upload_request')
+})
+
+it('counts a transfer that ran out of retries in another process (NETWORK_ERROR, no status) as the line\'s', async () => {
+  const { isTransientFileReadError } = await import('../../../../packages/core/src/cloud/fileDownloadRetry')
+  expect(isTransientFileReadError(Object.assign(new Error('Attachment cdn failed on files after 90000ms (NETWORK_ERROR): egress timeout'), { code: 'NETWORK_ERROR' }))).toBe(true)
+  expect(isTransientFileReadError(Object.assign(new Error('Attachment cdn failed (DOWNLOAD_ERROR): bad'), { code: 'DOWNLOAD_ERROR' }))).toBe(false)
+  expect(isTransientFileReadError(new Error('File has no media preview'))).toBe(false)
+})
