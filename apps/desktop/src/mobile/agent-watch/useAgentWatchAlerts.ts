@@ -56,7 +56,6 @@ export function useAgentWatchAlerts(devices: readonly Device[], { rosterRead = t
   // 设备列表按 last_seen_at 倒序:两台在线机器轮流心跳,顺序十几秒就换一次。key ❌ 带顺序,
   // 否则每换一次整套订阅拆掉重来 —— 旧写法里那正是一次次重赌「第一次列表别超时」(#6738)。
   const key = [...onlineIds].sort().join(',')
-  const knownRef = useRef<ReadonlySet<string>>(new Set())
   const ownerRef = useRef(ownerId)
   ownerRef.current = ownerId
   const retainedKey = devices.filter((device) => device.is_online || device.capabilities.host_kind === 'phone').map((device) => device.device_id).sort().join(',')
@@ -85,11 +84,12 @@ export function useAgentWatchAlerts(devices: readonly Device[], { rosterRead = t
     return () => { waits.stop(); waitsRef.current = null }
   }, [ownerId])
   useEffect(() => {
-    // Only a list that was read says a machine is gone: one not read yet is empty too.
+    // Only a list that was read says a machine is gone (one not read yet, or whose read failed, may be empty or old):
+    // every reading of a machine not on it goes, whenever that reading was taken.
     if (!rosterRead) return
     const known = new Set(deviceIds ? deviceIds.split(',') : [])
-    for (const id of knownRef.current) if (!known.has(id)) waitsRef.current?.forget(id)
-    knownRef.current = known
+    const waits = waitsRef.current
+    for (const id of waits?.read() ?? []) if (!known.has(id)) waits?.forget(id)
   }, [deviceIds, rosterRead])
 
   useEffect(() => {

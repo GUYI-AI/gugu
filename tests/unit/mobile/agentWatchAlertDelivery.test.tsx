@@ -216,6 +216,17 @@ describe('agent watch alert delivery', () => {
     expect(mocks.showNotification).not.toHaveBeenCalled()
   })
 
+  it('a machine first seen on a cached list whose refresh failed is forgotten once a read list leaves it out', async () => {
+    setVisibility('hidden')
+    await harness.render(createNode(Probe, { focus: null, devices: [device], rosterRead: false }))
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    await harness.render(createNode(Probe, { focus: null, devices: [], rosterRead: true }))
+    mocks.baseline = [{ ...session('needs_approval'), unseen: true }]
+    await harness.render(createNode(Probe, { focus: null, devices: [device] }))
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(mocks.showNotification).not.toHaveBeenCalled()
+  })
+
   it('an empty device list not read yet keeps what the machine showed', async () => {
     setVisibility('hidden')
     await mount()
