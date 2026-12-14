@@ -1,4 +1,4 @@
-import { useContext, useState, type CSSProperties, type ReactNode } from 'react'
+import { useContext, useLayoutEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { useTranslation } from 'react-i18next'
 import { UiPortalContainerProvider, useUiPopupZIndex } from '@gugu/session-ui/react/primitives'
@@ -8,16 +8,12 @@ import { PhoneViewportContext } from '@/mobile/usePhoneViewport'
 import { Dialog } from './Dialog'
 import { sheetBackdropMotion, sheetContentMotion } from './sheetMotion'
 import { SheetPopup, useBackLayer } from './sheetStack'
-import { useSheetKeyboardFollow } from './sheetKeyboardFollow'
+import { useKeyboardFollow } from '@/mobile/keyboardFollow'
 
 // 几何归 `.gg-window-layer`(tokens.css @@@window-layer):铺在 Windows 标题栏行下面,不盖住窗口外框。
-function sheetViewport(mobile: boolean, fullScreenMobile: boolean) {
-  return cn(
-    'gg-sheet-viewport window-no-drag-region gg-window-layer flex justify-center pointer-events-none',
-    // The translating viewport contains this fixed extension only during follow. It never enlarges the popup's scroll area.
-    mobile && !fullScreenMobile && 'after:fixed after:inset-x-0 after:top-full after:h-full after:bg-[var(--card)]',
-  )
-}
+const sheetLayer = (popup: HTMLElement) => popup.parentElement
+
+const sheetViewport = 'gg-sheet-viewport window-no-drag-region gg-window-layer flex justify-center pointer-events-none'
 
 // 只对读屏可见:标题与关闭按钮必须存在于无障碍树,但不占视觉空间。
 const visuallyHidden =
@@ -146,7 +142,11 @@ export function Sheet({
   // Back offers the caller an Escape step first. The sheet closes only if it goes unhandled.
   useBackLayer(() => { if (!onEscape?.()) onClose() }, open)
   const [popup, setPopup] = useState<HTMLElement | null>(null)
-  useSheetKeyboardFollow(popup, viewport)
+  // The keyboard moves the sheet's layer; the popup's own transform is its entrance. That slides a fixed distance — the
+  // sheet's height when it opened (`--gg-sheet-enter-from`, read by gg-sheet-slide-up) — so a keyboard rising
+  // mid-entrance does not re-base a `translateY(100%)` on the new height.
+  useKeyboardFollow(popup, viewport, sheetLayer)
+  useLayoutEffect(() => { popup?.style.setProperty('--gg-sheet-enter-from', `${popup.offsetHeight}px`) }, [popup])
 
   function sheetMobileStyle(): CSSProperties {
     const viewportHeight = mobile ? viewport?.viewportHeight ?? null : null
@@ -215,7 +215,7 @@ export function Sheet({
           style={backdropStyle}
         />
         <Dialog.Viewport
-          className={sheetViewport(mobile, fullScreenMobile)}
+          className={sheetViewport}
           data-sheet-mobile={mobile ? 'true' : 'false'}
           style={viewportStyle}
         >

@@ -3,12 +3,14 @@ package app.gugu.chat;
 import android.graphics.drawable.ColorDrawable;
 import android.os.Build;
 import android.view.View;
+import android.view.animation.Interpolator;
 import android.view.ViewTreeObserver;
 import android.view.Window;
 
 import androidx.core.content.ContextCompat;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsAnimationCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 
@@ -17,6 +19,9 @@ import com.getcapacitor.JSObject;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+
+import java.util.List;
+import java.util.Locale;
 
 /**
  * @@@mobile-shell-chrome - The system bars (status, navigation) are the shell's; they follow the tone the page is in.
@@ -77,6 +82,8 @@ public class MobileShellChrome extends Plugin {
     private View keyboardRoot;
     private ViewTreeObserver keyboardObserver;
     private Boolean keyboardVisible;
+    private Float keyboardInset;
+    private boolean keyboardMoving;
     private boolean destroyed;
     private final ViewTreeObserver.OnGlobalLayoutListener keyboardLayout = () -> publishKeyboard(false);
     // A floating IME can change visibility without resizing the layout.
@@ -92,6 +99,12 @@ public class MobileShellChrome extends Plugin {
         getActivity().runOnUiThread(this::observeKeyboard);
     }
 
+    // @@@keyboard-told-to-page - The keyboard never changes the WebView's size (AndroidManifest adjustNothing; Capacitor's
+    // SystemBars then keeps the IME insets from the WebView, so its visual viewport does not shrink either). A resized
+    // WebView shows its last frame, cut at the new edge, until it draws at the new size: a sheet at the old bottom
+    // vanished for 2–5 frames (#5487 mark1, the corner stamp still read the old height). The page is told how much of the
+    // WebView the keyboard will cover, how long it takes and on what curve, and leaves that space itself
+    // (mobile/usePhoneViewport.ts), so every frame is the page's own. iOS does the same (GuguViewController.swift).
     private void observeKeyboard() {
         if (destroyed) return;
         keyboardRoot = getActivity().getWindow().getDecorView();
@@ -101,19 +114,82 @@ public class MobileShellChrome extends Plugin {
             keyboardObserver = observer;
             observer.addOnGlobalLayoutListener(keyboardLayout);
             observer.addOnPreDrawListener(keyboardDraw);
+            ViewCompat.setWindowInsetsAnimationCallback(getBridge().getWebView(), keyboardMotion);
         }
         // Resume republishes even an unchanged value; the page discards signals while hidden.
         keyboardRoot.post(() -> publishKeyboard(true));
     }
 
+    // The insets an animation starts with are already its end: the page is told the end, the duration and the curve once,
+    // and moves with the keyboard on its own. Without an animation (older systems, a floating IME) the change is told
+    // when the layout sees it, with no motion.
+    private final WindowInsetsAnimationCompat.Callback keyboardMotion =
+            new WindowInsetsAnimationCompat.Callback(WindowInsetsAnimationCompat.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+        @Override
+        public void onPrepare(WindowInsetsAnimationCompat animation) {
+            if (ime(animation)) keyboardMoving = true;
+        }
+
+        @Override
+        public WindowInsetsAnimationCompat.BoundsCompat onStart(WindowInsetsAnimationCompat animation,
+                                                                WindowInsetsAnimationCompat.BoundsCompat bounds) {
+            if (ime(animation)) publishKeyboard(false, animation.getDurationMillis(), easing(animation.getInterpolator()));
+            return bounds;
+        }
+
+        @Override
+        public WindowInsetsCompat onProgress(WindowInsetsCompat insets, List<WindowInsetsAnimationCompat> running) {
+            return insets;
+        }
+
+        @Override
+        public void onEnd(WindowInsetsAnimationCompat animation) {
+            if (!ime(animation)) return;
+            keyboardMoving = false;
+            publishKeyboard(false);
+        }
+    };
+
+    private static boolean ime(WindowInsetsAnimationCompat animation) {
+        return (animation.getTypeMask() & WindowInsetsCompat.Type.ime()) != 0;
+    }
+
+    /** The interpolator as a CSS `linear()` easing, sampled; null (no interpolation) is linear. */
+    static String easing(Interpolator interpolator) {
+        if (interpolator == null) return "linear";
+        StringBuilder points = new StringBuilder("linear(");
+        for (int step = 0; step <= 24; step++) {
+            if (step > 0) points.append(", ");
+            points.append(String.format(Locale.ROOT, "%.4f", interpolator.getInterpolation(step / 24f)));
+        }
+        return points.append(")").toString();
+    }
+
     private void publishKeyboard(boolean force) {
+        // A change the running animation will tell is not told twice, as a jump, from the layout it causes.
+        if (!keyboardMoving) publishKeyboard(force, 0, "linear");
+    }
+
+    private void publishKeyboard(boolean force, long duration, String easing) {
         if (destroyed || keyboardRoot == null || getBridge() == null) return;
         WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(keyboardRoot);
-        if (insets == null) return;
+        View web = getBridge().getWebView();
+        if (insets == null || web == null) return;
         boolean visible = insets.isVisible(WindowInsetsCompat.Type.ime());
-        if (!force && keyboardVisible != null && keyboardVisible == visible) return;
+        float inset = cover(web, keyboardRoot.getHeight() - insets.getInsets(WindowInsetsCompat.Type.ime()).bottom);
+        if (!force && keyboardVisible != null && keyboardVisible == visible && keyboardInset != null && keyboardInset == inset) return;
         keyboardVisible = visible;
-        getBridge().triggerWindowJSEvent("gugu:phone-keyboard", new JSObject().put("visible", visible).toString());
+        keyboardInset = inset;
+        getBridge().triggerWindowJSEvent("gugu:phone-keyboard", new JSObject().put("visible", visible).put("inset", inset)
+                .put("duration", duration).put("easing", easing).toString());
+    }
+
+    /** CSS pixels of the WebView below the keyboard's top edge (window pixels). */
+    private static float cover(View web, int keyboardTop) {
+        int[] origin = new int[2];
+        web.getLocationInWindow(origin);
+        int below = origin[1] + web.getHeight() - keyboardTop;
+        return Math.max(0, below) / web.getResources().getDisplayMetrics().density;
     }
 
     private void removeKeyboardObservers() {
@@ -128,6 +204,7 @@ public class MobileShellChrome extends Plugin {
     protected void handleOnDestroy() {
         destroyed = true;
         removeKeyboardObservers();
+        if (getBridge() != null && getBridge().getWebView() != null) ViewCompat.setWindowInsetsAnimationCallback(getBridge().getWebView(), null);
         keyboardRoot = null;
         keyboardVisible = null;
     }

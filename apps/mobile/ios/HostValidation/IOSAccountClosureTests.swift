@@ -153,6 +153,182 @@ final class IOSShellThemeTests: XCTestCase {
         return background.resolvedColor(with: traits).getWhite(&white, alpha: nil) && abs(white - level) <= 0.001
     }
 }
+// The keyboard never resizes the web view; the page is told how much of it the keyboard covers (@@@keyboard-told-to-page).
+@MainActor
+final class IOSKeyboardShellTests: XCTestCase {
+    private func shell() throws -> (controller: GuguViewController, web: WKWebView, container: UIView, window: UIWindow) {
+        let controller = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }.compactMap { $0.rootViewController as? GuguViewController }.first)
+        let container = try XCTUnwrap(controller.view)
+        let web = try XCTUnwrap(controller.webView)
+        let window = try XCTUnwrap(container.window)
+        let home = web.url
+        addTeardownBlock { @MainActor [self] in
+            keyboard(docked(0, on: window), on: window)
+            if let home { web.load(URLRequest(url: home)) }
+        }
+        return (controller, web, container, window)
+    }
+
+    /// A keyboard about to move, as UIKit announces it: the end frame in the screen's coordinates, the screen as the object,
+    /// and the keyboard's own duration and curve.
+    private func keyboard(_ end: CGRect, on window: UIWindow, screen: AnyObject? = nil, named: Bool = true) {
+        NotificationCenter.default.post(name: UIResponder.keyboardWillChangeFrameNotification, object: named ? screen ?? window.windowScene?.screen : nil,
+                                        userInfo: [UIResponder.keyboardFrameEndUserInfoKey: end, UIResponder.keyboardAnimationDurationUserInfoKey: 0.25,
+                                                   UIResponder.keyboardAnimationCurveUserInfoKey: UInt(7)])
+    }
+
+    private func docked(_ height: CGFloat, on window: UIWindow) -> CGRect {
+        let screen = window.screen.bounds
+        return CGRect(x: 0, y: screen.maxY - height, width: screen.width, height: height)
+    }
+
+    /// How much of the web view a docked keyboard of this height covers: screen coordinates are the window's own only when
+    /// it starts at the screen's top.
+    private func cover(_ height: CGFloat, _ web: WKWebView, in window: UIWindow) -> CGFloat {
+        max(0, web.convert(web.bounds, to: window).maxY - (window.screen.bounds.maxY - height - window.frame.minY))
+    }
+
+    /// A page of the test's own, served from the app's origin: the app's navigation rules turn any other origin away.
+    private func load(_ body: String, _ web: WKWebView) async throws {
+        let home = try XCTUnwrap(web.url)
+        web.loadHTMLString("<!doctype html><html style='background:#fff'><body style='margin:0'>\(body)<script>window.ready = true</script></body></html>", baseURL: home)
+        var ready = false
+        for _ in 0..<100 where !ready {
+            try await Task.sleep(nanoseconds: 50_000_000)
+            let marked = (try? await web.evaluateJavaScript("window.ready === true")) as? Bool == true
+            ready = marked && !web.isLoading
+        }
+        XCTAssertTrue(ready, "the test page did not load")
+    }
+
+    // A resized WKWebView shows its last picture, cut at the new edge, until it draws at the new size. The web view keeps
+    // its frame through a keyboard's rise and fall; the page hears how much it covers, for how long and on what curve.
+    func testTheWebViewKeepsItsSizeAndThePageIsToldTheKeyboard() async throws {
+        let (controller, web, _, window) = try shell()
+        try await load("<script>window.told = []; addEventListener('gugu:phone-keyboard', e => told.push([e.inset, e.duration, e.easing]))</script>", web)
+        let resting = web.frame
+        keyboard(docked(336, on: window), on: window)
+        XCTAssertEqual(web.frame, resting)
+        XCTAssertNil(web.layer.animationKeys())
+        XCTAssertEqual(controller.keyboardInset, cover(336, web, in: window), accuracy: 0.5)
+        keyboard(docked(0, on: window), on: window)
+        XCTAssertEqual(web.frame, resting)
+        XCTAssertEqual(controller.keyboardInset, 0)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        let told = try XCTUnwrap(try await web.evaluateJavaScript("told") as? [[Any]])
+        XCTAssertEqual(told.count, 2)
+        XCTAssertEqual(told.first?.first as? Double ?? -1, Double(cover(336, web, in: window)), accuracy: 0.5)
+        XCTAssertGreaterThan(told.first?[1] as? Double ?? 0, 0)
+        let easing = try XCTUnwrap(told.first?[2] as? String)
+        XCTAssertTrue(easing.hasPrefix("linear(") || easing.hasPrefix("cubic-bezier("), easing)
+        XCTAssertEqual(told.last?.first as? Double, 0)
+    }
+
+    // WKWebView reveals a focused field by scrolling its own scroll view, with the keyboard's animation: the whole page
+    // slides up under the shell. The page is never scrolled.
+    func testThePageIsNeverScrolled() async throws {
+        let (_, web, _, window) = try shell()
+        try await load("<div style='height:3000px'></div>", web)
+        XCTAssertGreaterThan(web.scrollView.contentSize.height, web.scrollView.bounds.height)
+        keyboard(docked(336, on: window), on: window)
+        web.scrollView.setContentOffset(CGPoint(x: 0, y: 336), animated: true)
+        XCTAssertEqual(web.scrollView.contentOffset, .zero)
+        XCTAssertNil(web.scrollView.layer.animationKeys())
+        web.scrollView.setContentOffset(CGPoint(x: 0, y: 200), animated: false)
+        XCTAssertEqual(web.scrollView.contentOffset, .zero)
+    }
+
+    // The keyboard's curve 7 is a spring: the page gets it as points, from rest at 0 to settled at 1.
+    func testTheKeyboardsCurveReachesThePageAsItIs() throws {
+        let (_, _, container, _) = try shell()
+        let (milliseconds, easing) = GuguViewController.motion(duration: 0.25, curve: 7, in: container)
+        XCTAssertGreaterThan(milliseconds, 0)
+        if easing.hasPrefix("linear(") {
+            let points = easing.dropFirst(7).dropLast().split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+            XCTAssertEqual(points.first ?? -1, 0, accuracy: 0.001)
+            XCTAssertEqual(points.last ?? -1, 1, accuracy: 0.01)
+        } else {
+            XCTAssertTrue(easing.hasPrefix("cubic-bezier("), easing)
+        }
+        XCTAssertEqual(GuguViewController.motion(duration: 0, curve: 7, in: container).easing, "linear")
+        let spring = CASpringAnimation()
+        spring.mass = 3; spring.stiffness = 1000; spring.damping = 500
+        XCTAssertEqual(GuguViewController.spring(spring, at: 0), 0, accuracy: 0.0001)
+        XCTAssertEqual(GuguViewController.spring(spring, at: 10), 1, accuracy: 0.001)
+        spring.damping = 20
+        XCTAssertGreaterThan((0...100).map { GuguViewController.spring(spring, at: Double($0) / 100) }.max() ?? 0, 1, "an underdamped spring overshoots")
+    }
+
+    // A controller that is gone hears no keyboard.
+    func testAReleasedControllerIgnoresTheKeyboard() throws {
+        let (_, _, _, window) = try shell()
+        weak var released: GuguViewController?
+        autoreleasepool {
+            let controller = GuguViewController()
+            controller.loadViewIfNeeded()
+            released = controller
+        }
+        XCTAssertNil(released, "the controller outlived its last reference")
+        keyboard(docked(336, on: window), on: window)
+    }
+
+    // A window that does not start at the top of the screen (Stage Manager): the keyboard's screen top is not its window top.
+    func testAWindowLowerOnTheScreenIsCoveredFromTheKeyboardsScreenTop() throws {
+        let (controller, web, container, window) = try shell()
+        let original = window.frame
+        defer {
+            keyboard(docked(0, on: window), on: window)
+            window.frame = original
+        }
+        window.frame = CGRect(x: original.minX, y: original.minY + 100, width: original.width, height: original.height - 100)
+        container.layoutIfNeeded()
+        keyboard(docked(336, on: window), on: window)
+        XCTAssertEqual(controller.keyboardInset, cover(336, web, in: window), accuracy: 0.5)
+    }
+
+    // A keyboard on another screen comes and goes while this one is docked.
+    func testAKeyboardOnAnotherScreenLeavesThisOneAlone() throws {
+        let (controller, web, _, window) = try shell()
+        // Only the screen's identity counts: any object other than this window's screen names another one.
+        let other = NSObject()
+        keyboard(docked(336, on: window), on: window)
+        let covered = cover(336, web, in: window)
+        keyboard(docked(300, on: window), on: window, screen: other)
+        XCTAssertEqual(controller.keyboardInset, covered, accuracy: 0.5, "the other screen's rising keyboard was told")
+        keyboard(docked(0, on: window), on: window, screen: other)
+        XCTAssertEqual(controller.keyboardInset, covered, accuracy: 0.5, "the other screen's closing keyboard was told")
+        keyboard(docked(0, on: window), on: window)
+        XCTAssertEqual(controller.keyboardInset, 0)
+    }
+
+    // Before iOS 16.1 the notification names no screen: the keyboard is this window's.
+    func testAKeyboardThatNamesNoScreenIsThisOnes() throws {
+        let (controller, web, _, window) = try shell()
+        keyboard(docked(336, on: window), on: window, named: false)
+        XCTAssertEqual(controller.keyboardInset, cover(336, web, in: window), accuracy: 0.5)
+        keyboard(docked(0, on: window), on: window, named: false)
+        XCTAssertEqual(controller.keyboardInset, 0)
+    }
+
+    // A floating keyboard, or one in the window beside this one, covers nothing here.
+    func testAKeyboardOutsideTheWindowCoversNothing() throws {
+        let (controller, _, _, window) = try shell()
+        let screen = window.screen.bounds
+        keyboard(CGRect(x: screen.maxX + 20, y: screen.midY, width: 320, height: 260), on: window)
+        XCTAssertEqual(controller.keyboardInset, 0)
+    }
+
+    // Undocking a keyboard into a floating one mid-window: it overlaps the page but not its bottom edge.
+    func testAFloatingKeyboardOverThePageCoversNothing() throws {
+        let (controller, web, _, window) = try shell()
+        let screen = window.screen.bounds
+        keyboard(docked(336, on: window), on: window)
+        XCTAssertEqual(controller.keyboardInset, cover(336, web, in: window), accuracy: 0.5)
+        keyboard(CGRect(x: screen.midX - 160, y: screen.midY - 130, width: 320, height: 260), on: window)
+        XCTAssertEqual(controller.keyboardInset, 0)
+    }
+}
 // Explicitly opt in only on a newly created simulator; ordinary native suites never seed a login.
 @MainActor
 final class IOSChannelIdentityTests: XCTestCase {

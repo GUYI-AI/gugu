@@ -1,6 +1,8 @@
-import { useId, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useCallback, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { composerSlotClass, composerSlotInnerClass } from '@gugu/session-chat-ui/composer-layout'
 import { useMobileShell } from '@/hooks/useMobileShell'
+import { useKeyboardFollow } from '@/mobile/keyboardFollow'
+import { PhoneViewportContext } from '@/mobile/usePhoneViewport'
 import './phone-chat-dock.css'
 
 /** 底部那一摞的实测高度,挂在它所在的那一栏上;消息流末尾(MessageList)和空态占位都按它让位。 */
@@ -36,6 +38,10 @@ function dockRule(doc: Document, column: string): { sheet: CSSStyleSheet; rule: 
 export function ChatBottomDock({ reserve, inFlow, above, running = false, children }: { reserve: boolean; inFlow?: boolean; above?: ReactNode; running?: boolean; children: ReactNode }) {
   const mobile = useMobileShell()
   const ref = useRef<HTMLDivElement | null>(null)
+  const [dock, setDock] = useState<HTMLDivElement | null>(null)
+  const attach = useCallback((element: HTMLDivElement | null) => { ref.current = element; setDock(element) }, [])
+  // A falling keyboard: the dock goes down with it rather than landing under it (@@@keyboard-follow).
+  useKeyboardFollow(mobile ? dock : null, useContext(PhoneViewportContext))
   const columnId = useId()
   const hasAbove = Boolean(above)
   useLayoutEffect(() => {
@@ -73,7 +79,7 @@ export function ChatBottomDock({ reserve, inFlow, above, running = false, childr
   return (
     <>
       {reserve && !inFlow && <div aria-hidden data-chat-dock-reads="" className="h-[var(--chat-dock-h,0px)] shrink-0" />}
-      <div ref={ref} data-chat-bottom-dock="" data-phone-composer-flow={inFlow || undefined} data-running-status={running || undefined} className={`${composerSlotClass} ${inFlow ? 'relative! shrink-0' : 'absolute!'}${mobile ? ' gg-phone-chat-dock' : ''}`}>
+      <div ref={attach} data-chat-bottom-dock="" data-phone-composer-flow={inFlow || undefined} data-running-status={running || undefined} className={`${composerSlotClass} ${inFlow ? 'relative! shrink-0' : 'absolute!'}${mobile ? ' gg-phone-chat-dock' : ''}`}>
         <div className={`${composerSlotInnerClass} pb-0! pointer-events-none!`}>{above}</div>
         <div className={composerSlotInnerClass}>{children}</div>
       </div>

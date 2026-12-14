@@ -1,4 +1,11 @@
+import { Capacitor } from '@capacitor/core'
 import { createContext, useLayoutEffect, useState } from 'react'
+
+/** How the keyboard moves to where it was last told to be: the native shell's own duration (ms) and CSS easing. */
+export interface KeyboardMotion {
+  duration: number
+  easing: string
+}
 
 export interface PhoneViewport {
   /** null leaves sizing to CSS (disabled, hidden, or temporarily unmeasurable). Never zero. */
@@ -8,6 +15,8 @@ export interface PhoneViewport {
   inputFocused: boolean
   /** Android WindowInsets IME visibility; null means no current native observation. */
   keyboardVisible: boolean | null
+  /** The native keyboard's motion into the current height; null where the browser resizes the viewport itself. */
+  keyboardMotion?: KeyboardMotion | null
 }
 
 export const PhoneViewportContext = createContext<PhoneViewport | null>(null)
@@ -28,8 +37,21 @@ function positive(value: number | undefined): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0
 }
 
-function readViewport(keyboardVisible: boolean | null = null): PhoneViewport {
+/** What the native shell last said of the keyboard (@@@keyboard-told-to-page). */
+interface NativeKeyboard {
+  inset: number
+  motion: KeyboardMotion
+}
+
+function readViewport(keyboardVisible: boolean | null = null, native: NativeKeyboard | null = null): PhoneViewport {
   if (document.visibilityState === 'hidden') return INACTIVE
+  // @@@keyboard-told-to-page - In the app the keyboard never resizes the WebView: the native shell says how much of it the
+  // keyboard covers, and the page ends there. WKWebView still shrinks its visual viewport under a keyboard; it is not read.
+  if (Capacitor.isNativePlatform()) {
+    const height = window.innerHeight - (native?.inset ?? 0)
+    return { viewportHeight: positive(height) ? height : null, viewportOffsetTop: 0, inputFocused: editableFocused(), keyboardVisible,
+      keyboardMotion: native?.motion ?? null }
+  }
   const viewport = window.visualViewport
   // Pinch zoom belongs to the browser. Reflowing the shell to the zoomed rectangle would zoom it twice.
   const useVisual = viewport && viewport.scale === 1 && positive(viewport.height)
@@ -44,7 +66,7 @@ function readViewport(keyboardVisible: boolean | null = null): PhoneViewport {
 }
 
 /**
- * Phone-shell geometry, including Android adjustResize and browsers that resize only the visual viewport.
+ * Phone-shell geometry: the keyboard the native shell reports (@@@keyboard-told-to-page), or in a browser the visual viewport.
  * No screen-size or height-loss heuristic identifies a keyboard: a floating window and rotation also resize.
  * Native keyboardVisible takes precedence over inputFocused; unknown browsers can fall back to focus.
  * Pass the existing useMobileShell result so Electron and a wide desktop web view remain untouched.
@@ -55,19 +77,23 @@ export function usePhoneViewport(enabled: boolean): PhoneViewport {
     if (!enabled) return
     let live = true
     let keyboardVisible: boolean | null = null
+    let native: NativeKeyboard | null = null
     const update = () => {
       if (!live) return
       if (document.visibilityState === 'hidden') keyboardVisible = null
-      const next = readViewport(keyboardVisible)
+      const next = readViewport(keyboardVisible, native)
       setSnapshot((current) => current.viewportHeight === next.viewportHeight
         && current.viewportOffsetTop === next.viewportOffsetTop && current.inputFocused === next.inputFocused
-        && current.keyboardVisible === next.keyboardVisible ? current : next)
+        && current.keyboardVisible === next.keyboardVisible && current.keyboardMotion === next.keyboardMotion ? current : next)
     }
     const onKeyboard = (event: Event) => {
       // Capacitor.triggerWindowJSEvent copies JSON fields onto Event itself, not CustomEvent.detail.
-      const visible: unknown = (event as Event & { visible?: unknown }).visible
-      if (!live || document.visibilityState === 'hidden' || typeof visible !== 'boolean') return
-      keyboardVisible = visible
+      const { visible, inset, duration, easing } = event as Event & { visible?: unknown; inset?: unknown; duration?: unknown; easing?: unknown }
+      if (!live || document.visibilityState === 'hidden') return
+      if (typeof visible === 'boolean') keyboardVisible = visible
+      if (typeof inset === 'number' && Number.isFinite(inset) && inset >= 0) {
+        native = { inset, motion: { duration: typeof duration === 'number' && duration > 0 ? duration : 0, easing: typeof easing === 'string' ? easing : 'linear' } }
+      }
       update()
     }
     // focusout runs before document.activeElement settles; focusin handles a move to another input synchronously.

@@ -6,6 +6,13 @@ final class GuguViewController: CAPBridgeViewController {
     private var imageViewerActive = false
     private var normalBackground: UIColor?
     private var textScaleScript: WKUserScript?
+    private var documentPin: NSKeyValueObservation?
+    private var keyboardObserver: NSObjectProtocol?
+    /// The part of the web view the keyboard was last reported to cover (@@@keyboard-told-to-page).
+    private(set) var keyboardInset: CGFloat = 0
+    deinit {
+        if let keyboardObserver { NotificationCenter.default.removeObserver(keyboardObserver) }
+    }
     // @@@ios-status-bar-style - Named from this view's own appearance, not `.default`. With the system dark and Gugu light,
     // `.default` kept the system's white text through the cold-start cross-fade into the white app (Beta 1213 F58).
     override var preferredStatusBarStyle: UIStatusBarStyle {
@@ -86,6 +93,84 @@ final class GuguViewController: CAPBridgeViewController {
             content.leadingAnchor.constraint(equalTo: container.safeAreaLayoutGuide.leadingAnchor),
             content.trailingAnchor.constraint(equalTo: container.safeAreaLayoutGuide.trailingAnchor),
         ])
+        tellPageTheKeyboard()
+    }
+
+    // @@@keyboard-told-to-page - The keyboard never changes the web view's size: a resized WKWebView shows its last
+    // picture, cut at the new edge, for the frames before it draws the page at the new height (a sheet sitting at the old
+    // bottom vanishes, a gap shows the window behind). The page is told how much of it the keyboard will cover, how long
+    // the keyboard takes and on what curve, and leaves that space itself (mobile/usePhoneViewport.ts), so every frame is
+    // the page's own. Android does the same (MobileShellChrome.java).
+    // WKWebView still scrolls its own scroll view to reveal a focused field, with the keyboard's animation: the whole page
+    // slides up under the shell. The phone page never scrolls its document, so the scroll view stays at zero.
+    private func tellPageTheKeyboard() {
+        keyboardObserver = NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification, object: nil,
+                                                                  queue: .main) { [weak self] note in self?.keyboardWillChange(note) }
+        documentPin = webView?.scrollView.observe(\.contentOffset) { scroller, _ in
+            guard scroller.contentOffset != .zero else { return }
+            scroller.contentOffset = .zero
+            scroller.layer.removeAllAnimations()
+        }
+    }
+
+    private func keyboardWillChange(_ note: Notification) {
+        guard let container = view, let content = webView, let screen = container.window?.windowScene?.screen,
+              let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+        // A keyboard on another screen is not this window's. Before iOS 16.1 the notification names no screen.
+        if let named = note.object as AnyObject?, named !== screen { return }
+        // The frame is in the coordinates of this screen. Only a keyboard rising from this window's bottom edge covers the
+        // page: a floating keyboard, or one beside or below a window that does not reach the screen's bottom, covers none.
+        let over = screen.coordinateSpace.convert(end, to: container).intersection(container.bounds)
+        let docked = !over.isNull && over.height > 0 && over.maxY >= container.bounds.maxY - 0.5
+        let cover = docked ? content.frame.intersection(over) : .null
+        let inset = cover.isNull ? 0 : cover.height
+        if inset == keyboardInset { return }
+        keyboardInset = inset
+        let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0
+        let curve = note.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? UInt ?? UInt(UIView.AnimationCurve.easeInOut.rawValue)
+        let (milliseconds, easing) = Self.motion(duration: duration, curve: curve, in: container)
+        content.evaluateJavaScript("window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'),"
+            + " { inset: \(inset), duration: \(milliseconds), easing: '\(easing)' }))")
+    }
+
+    /// The keyboard's own motion as CSS: UIKit turns a curve into a Core Animation timing (curve 7, the keyboard's, is a
+    /// spring), which is read off an animation made with it rather than guessed.
+    static func motion(duration: Double, curve: UInt, in container: UIView) -> (milliseconds: Int, easing: String) {
+        guard duration > 0 else { return (0, "linear") }
+        let probe = UIView()
+        container.addSubview(probe)
+        defer { probe.removeFromSuperview() }
+        UIView.animate(withDuration: duration, delay: 0, options: UIView.AnimationOptions(rawValue: curve << 16)) { probe.alpha = 0.5 }
+        let made = probe.layer.animationKeys()?.compactMap { probe.layer.animation(forKey: $0) }.first
+        probe.layer.removeAllAnimations()
+        if let spring = made as? CASpringAnimation {
+            let settles = spring.settlingDuration
+            let steps = 24
+            let points = (0...steps).map { step in String(format: "%.4f", Self.spring(spring, at: settles * Double(step) / Double(steps))) }
+            return (Int((settles * 1000).rounded()), "linear(\(points.joined(separator: ", ")))")
+        }
+        let timing = (made as? CABasicAnimation)?.timingFunction ?? CAMediaTimingFunction(name: .easeInEaseOut)
+        var first = [Float](repeating: 0, count: 2), second = [Float](repeating: 0, count: 2)
+        timing.getControlPoint(at: 1, values: &first)
+        timing.getControlPoint(at: 2, values: &second)
+        let bezier = [first[0], first[1], second[0], second[1]].map { String(format: "%.4f", $0) }.joined(separator: ", ")
+        return (Int(((made?.duration ?? duration) * 1000).rounded()), "cubic-bezier(\(bezier))")
+    }
+
+    /// Where a spring from 0 to 1, at rest, is after `time` seconds.
+    static func spring(_ spring: CASpringAnimation, at time: Double) -> Double {
+        let mass = Double(spring.mass), stiffness = Double(spring.stiffness), damping = Double(spring.damping)
+        let natural = (stiffness / mass).squareRoot(), ratio = damping / (2 * (stiffness * mass).squareRoot())
+        let velocity = Double(spring.initialVelocity)
+        if ratio < 1 {
+            let damped = natural * (1 - ratio * ratio).squareRoot()
+            let decay = exp(-ratio * natural * time)
+            return 1 - decay * (cos(damped * time) + (ratio * natural - velocity) / damped * sin(damped * time))
+        }
+        if ratio == 1 { return 1 - exp(-natural * time) * (1 + (natural - velocity) * time) }
+        let root = natural * (ratio * ratio - 1).squareRoot()
+        let fast = -ratio * natural - root, slow = -ratio * natural + root
+        return 1 + ((velocity + slow) * exp(fast * time) - (velocity + fast) * exp(slow * time)) / (fast - slow)
     }
 
     /// Internal Beta diagnostics only; never inherit Capacitor's debug-build default in production.
