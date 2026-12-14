@@ -183,6 +183,8 @@ export function createOutbox(deps: {
   const discarding = new Set<string>()
   const activeDiscards = new Map<string, Promise<boolean>>()
   const discardDecisions = new Map<string, Set<Promise<boolean>>>()
+  // Enqueue writes still on their way to disk, by account: that account's next load reads the disk after them.
+  const enqueueWrites = new Map<string, Set<Promise<unknown>>>()
   const discardFences = new Set<string>()
   let discardWork: Promise<unknown> = Promise.resolve()
   const busy = new Set<string>()
@@ -264,6 +266,9 @@ export function createOutbox(deps: {
     // A sign-out/back into the same account must not publish a parent while its discard is committing.
     const discards = discardDecisions.get(next)
     if (discards?.size) await Promise.all(discards)
+    // Switched away and back while an enqueue was being written: read the disk once it is there (or failed).
+    const writes = enqueueWrites.get(next)
+    if (writes?.size) await Promise.allSettled([...writes])
     if (stale()) return account
     const rows = await deps.storage.list(next)
     if (stale()) return account
@@ -322,6 +327,8 @@ export function createOutbox(deps: {
       if (loading === attempt) loadFailed = true
       throw error
     })
+    // Logged above; a switch that nobody awaits leaves no unhandled rejection, and callers awaiting `loading` still see it.
+    attempt.catch(() => undefined)
     loading = attempt
   }
   const currentLoad = () => {
@@ -526,25 +533,6 @@ export function createOutbox(deps: {
     if (due) pump()
   }
 
-  /**
-   * A write that reached the disk after its account was switched away and back: that account's load may have read the
-   * disk before it. Once the load is in, the row is listed unless the load (or anything since) already has it, or the
-   * disk no longer does (sent or discarded in between).
-   */
-  async function adoptStored(owner: string, id: string): Promise<void> {
-    const gen = generation
-    if (account !== owner) return
-    await currentLoad().catch(() => undefined)
-    if (!current(gen) || items.has(id)) return
-    const row = (await deps.storage.list(owner)).find(stored => stored.id === id)
-    if (!row || row.discardFence || !current(gen) || items.has(id)) return
-    lastOrder = Math.max(lastOrder, row.order)
-    items.set(id, { ...row, rev: row.rev ?? 0 })
-    publish()
-    notify(row)
-    pump()
-  }
-
   // ── public ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
   const requireLoaded = async (): Promise<{ owner: string; gen: number }> => {
@@ -574,7 +562,14 @@ export function createOutbox(deps: {
     }
     if (discardedDependency || item.dependsOn.some(parent => discardFences.has(parent))) item = withDiscardedDependency(item)
     // Durable first: a write the disk did not take is not accepted, and nothing in memory says otherwise.
-    await persist(owner, [item])
+    const written = persist(owner, [item])
+    const writes = enqueueWrites.get(owner) ?? new Set<Promise<unknown>>()
+    enqueueWrites.set(owner, writes)
+    writes.add(written)
+    try { await written } finally {
+      writes.delete(written)
+      if (!writes.size && enqueueWrites.get(owner) === writes) enqueueWrites.delete(owner)
+    }
     const accepted = () => {
       // A UI update cannot undo a durable enqueue.
       try { options.beforePublish?.() } catch (error) {
@@ -582,10 +577,9 @@ export function createOutbox(deps: {
       }
     }
     // On disk under its own account the write is accepted, even if the account changed meanwhile: refusing it would have
-    // the caller write it again. Its account loads and sends it; if that account is already back, it is listed there.
+    // the caller write it again. That account's load waits for this write (`enqueueWrites`), so it lists and sends it.
     if (!current(gen)) {
       accepted()
-      void adoptStored(owner, id)
       return item as OutboxItem<never>
     }
     const publishItem = () => {
