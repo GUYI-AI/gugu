@@ -10,6 +10,7 @@ import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
 import '@/styles/tokens.css'
 import '@renderer/lib/stores/app-state'
+import { translateSessionMessage } from '@renderer/localization/locale-store'
 
 vi.mock('@/platform', async original => {
   const actual = await original<typeof import('@/platform')>()
@@ -26,10 +27,11 @@ it.each([{ width: 348, height: 694 }, { width: 1100, height: 800 }])('renders th
   window.addEventListener(APP_CONSENT_ANSWER_EVENT, response)
   try {
     await renderWithAppProviders(harness, <AppConsentSheet />)
+    const toolsNote = translateSessionMessage('apps.consentToolsListed')
     const ask: AppConsentEventDetail = {
       type: 'ask', requestId: 'phone-2694-f68-fixture', shown: false,
       title: '交互设计验收请求安装 DataFlow',
-      description: '来自咕咕市场\n\n读取你所在的所有对话中的文件，以及 Mac Studio 上各个智能体的文件',
+      description: `来自咕咕市场\n\n读取你所在的所有对话中的文件，以及 Mac Studio 上各个智能体的文件\n读取已保存的对话\n${toolsNote}`,
       details: { label: '详情', caption: '合成的权限说明', lines: ['fixture:read'] },
       requester: { name: '交互设计验收', agentUserId: null },
       confirmLabel: '安装', cancelLabel: '不安装',
@@ -38,6 +40,8 @@ it.each([{ width: 348, height: 694 }, { width: 1100, height: 800 }])('renders th
     expect(ask.shown).toBe(true)
     const sheet = page.getByTestId('app-consent-sheet')
     await expect.element(sheet).toBeVisible()
+    const note = sheet.getByText(toolsNote, { exact: true }).element()
+    expect(note.tagName).toBe(width === 348 ? 'P' : 'LI')
     const confirm = page.getByTestId('app-consent-confirm').element()
     const cancel = page.getByTestId('app-consent-cancel').element()
     if (width === 348) {
@@ -49,6 +53,8 @@ it.each([{ width: 348, height: 694 }, { width: 1100, height: 800 }])('renders th
       expect(getComputedStyle(confirm).backgroundColor).toBe('rgb(10, 10, 10)')
       const permission = sheet.getByText('读取你所在的所有对话中的文件，以及 Mac Studio 上各个智能体的文件', { exact: true }).element()
       expect(Number(getComputedStyle(permission).fontWeight)).toBeGreaterThanOrEqual(600)
+      expect(getComputedStyle(permission.parentElement!).listStyleType).toBe('none')
+      expect(Number.parseFloat(getComputedStyle(note).fontSize)).toBeLessThan(Number.parseFloat(getComputedStyle(permission).fontSize))
       await expect.element(sheet.getByText('来自咕咕市场', { exact: true })).toBeVisible()
     } else {
       expect(confirm.getBoundingClientRect().left).toBeGreaterThan(cancel.getBoundingClientRect().right)

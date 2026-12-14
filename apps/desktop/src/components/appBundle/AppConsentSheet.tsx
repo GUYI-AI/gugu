@@ -25,6 +25,13 @@ import '../settings/settings-content.css'
 
 type Ask = Extract<AppConsentEventDetail, { type: 'ask' }>
 
+/** The real install disclosure is the final line of a first-install ask, not another permission. */
+function phoneConsentCopy(copy: string) {
+  const tools = `\n${translateSessionMessage('apps.consentToolsListed')}`
+  const hasToolsNote = copy.endsWith(tools)
+  return { hasToolsNote, description: hasToolsNote ? `${copy.slice(0, -tools.length)}\n${tools}` : copy }
+}
+
 /** Another of the person's computers as the machine picker draws it; one this window does not follow yet, by its name alone. */
 function hostChoice(id: string, label: string): MachineChoice {
   const host = remoteHostsStore.hosts.get(id)
@@ -98,6 +105,7 @@ function InstallConsentSheet() {
   const marketSource = mobile ? translateSessionMessage('apps.consentFromMarket') : ''
   const hasMobileSource = mobile && ask.description.startsWith(`${marketSource}\n\n`)
   const permissions = hasMobileSource ? ask.description.slice(marketSource.length + 2) : ask.description
+  const copy = mobile ? phoneConsentCopy(permissions) : { description: permissions, hasToolsNote: false }
   const answer = (outcome: AppConsentAnswerDetail['outcome']) => {
     setAsks((now) => now.filter((one) => one.requestId !== ask.requestId))
     const detail: AppConsentAnswerDetail = {
@@ -141,9 +149,9 @@ function InstallConsentSheet() {
             {ask.title}
           </div>
         </div>
-        <div className="gg-phone-install-copy min-h-0 flex-1 overflow-auto text-[length:var(--font-body)] text-[var(--text-secondary)]">
+        <div className="gg-phone-install-copy min-h-0 flex-1 overflow-auto text-[length:var(--font-body)] text-[var(--text-secondary)]" data-tools-note={copy.hasToolsNote || undefined}>
           {hasMobileSource && <p className="gg-phone-install-origin">{marketSource}</p>}
-          <ConsentBody description={permissions} details={ask.details} />
+          <ConsentBody description={copy.description} details={ask.details} />
           {ask.alsoOn?.length ? (
             // owner 10-27「不关心给哪些 agent，关心给哪些设备」: one list of computers, each row the machine picker's own
             // (`MachineRow`); the only difference here is the tick. The one asked for is installed on; each other one ticked is

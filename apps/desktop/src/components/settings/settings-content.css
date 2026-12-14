@@ -324,12 +324,17 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
 [data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-feedback-title {
   font-size: var(--font-prose-phone);
   line-height: var(--lh-prose-phone);
+  letter-spacing: -.02em;
 }
-[data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-feedback-form > .gg-phone-sheet-drag-handle {
-  margin-block-end: -12px;
+[data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-feedback-form {
+  --feedback-heading-start: calc(var(--spacing-2xl) + var(--spacing-sm));
+}
+[data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-feedback-form > .gg-phone-settings-info-grip {
+  min-height: var(--feedback-heading-start);
 }
 [data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-feedback-close {
-  inset-inline-end: 32px;
+  inset-block-start: var(--feedback-heading-start);
+  inset-inline-end: 31px;
   color: var(--fg);
 }
 [data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-feedback-shots-label > span {
@@ -353,6 +358,7 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   gap: var(--spacing-xs);
 }
 [data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-feedback-description textarea {
+  min-height: 110px;
   border-color: transparent;
   padding: var(--spacing-md);
   resize: none;
@@ -371,10 +377,14 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   height: var(--control-h-touch);
 }
 [data-testid='feedback-modal'][data-sheet-mobile='true'] [data-testid='feedback-attachments'] {
-  padding-inline: 0;
+  padding: var(--spacing-lg) 0 10px;
   background: transparent;
 }
-[data-testid='feedback-modal'][data-sheet-mobile='true'] [data-testid='feedback-attachments'] > label { justify-content: space-between; }
+[data-testid='feedback-modal'][data-sheet-mobile='true'] [data-testid='feedback-attachments'] > div:last-of-type { margin-block-start: var(--spacing-xs); }
+[data-testid='feedback-modal'][data-sheet-mobile='true'] [data-testid='feedback-attachments'] > label {
+  justify-content: space-between;
+  margin-block-start: 6px;
+}
 [data-testid='feedback-modal'][data-sheet-mobile='true'] [data-testid='feedback-attachments'] > label > [data-slot='switch'] { order: 1; }
 [data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-feedback-cancel {
   align-self: flex-start;
@@ -687,9 +697,10 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   margin-block-start: -22px;
 }
 [data-settings-section='model'] .gg-settings-detail[data-mobile] [data-testid='settings-auxiliary-models'] {
-  margin-block-start: 16px;
+  margin-block-start: 17px;
 }
 [data-settings-section='model'] .gg-settings-detail[data-mobile] div[data-testid='settings-voice-input-model'] {
+  margin-block-start: -2px;
   padding-block-start: 0;
   min-height: var(--control-h-touch);
 }
@@ -697,7 +708,13 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
 div.phone-market { padding-block-start: var(--spacing-md); }
 .phone-market .phone-market-tabs { margin-bottom: 0; }
 .phone-market .phone-market-filters { gap: calc(var(--spacing-lg) + var(--spacing-xs)); }
-.phone-market .phone-market-categories [role='tablist'] { gap: var(--spacing-md); }
+.phone-market .phone-market-categories [role='tablist'] { gap: var(--spacing-sm); }
+.gg-settings-detail[data-mobile] [data-testid='phone-market-show-installed'] {
+  padding-inline: var(--spacing-xs);
+  color: var(--fg);
+  font-size: var(--font-caption);
+  line-height: var(--phone-settings-caption-leading);
+}
 .phone-market .phone-market-categories { margin-block-start: -4px; }
 .phone-market .phone-market-tabs [role='tab'][aria-selected='true'] { font-weight: var(--font-weight-medium); }
 .phone-market :is(.phone-market-tabs, .phone-market-categories) [role='tab'] {
@@ -747,7 +764,7 @@ div.phone-market { padding-block-start: var(--spacing-md); }
   position: relative;
   flex: none;
 }
-.gg-sheet-content[data-sheet-mobile=true] > .gg-phone-settings-info-grip > .gg-phone-sheet-drag-handle[data-slot='icon-button'] {
+:is(.gg-sheet-content[data-sheet-mobile=true], .gg-feedback-form) > .gg-phone-settings-info-grip > .gg-phone-sheet-drag-handle[data-slot='icon-button'] {
   position: absolute;
   inset-block-start: 0;
   inset-inline: 0;
@@ -789,8 +806,8 @@ div.phone-market { padding-block-start: var(--spacing-md); }
 
 /* F68: the exact same consent, with a floating phone sheet and an unambiguous primary action. */
 .gg-phone-install-consent {
-  gap: var(--spacing-md);
-  padding: var(--spacing-2xl) calc(var(--spacing-2xl) + var(--spacing-sm)) max(36px, env(safe-area-inset-bottom));
+  gap: var(--spacing-sm);
+  padding: var(--spacing-lg) calc(var(--spacing-2xl) + var(--spacing-sm)) max(calc(var(--spacing-2xl) + var(--spacing-sm)), env(safe-area-inset-bottom));
 }
 .gg-phone-install-consent .gg-phone-install-requester > [id],
 .gg-phone-install-consent [data-testid='app-consent-details'] > summary {
@@ -804,10 +821,21 @@ div.phone-market { padding-block-start: var(--spacing-md); }
 .gg-phone-install-consent [data-testid='app-consent-confirm'] { margin-block-start: var(--spacing-lg); }
 .gg-phone-install-consent .gg-phone-install-origin { margin-block-end: var(--spacing-sm); }
 .gg-phone-install-consent .gg-phone-install-copy > div:first-of-type {
+  max-inline-size: 255px;
   color: var(--fg);
   font-size: var(--font-prose-phone);
   line-height: var(--lh-prose-phone);
   font-weight: var(--font-weight-semibold);
+}
+.gg-phone-install-consent .gg-phone-install-copy > div:first-of-type > ul {
+  list-style: none;
+  padding-inline-start: 0 !important; /* Undo the desktop permission-list indent on phones only. */
+}
+.gg-phone-install-consent .gg-phone-install-copy[data-tools-note] > div:first-of-type > p:last-child {
+  color: var(--text-secondary);
+  font-size: var(--font-caption);
+  line-height: calc(16px * var(--text-scale, 1));
+  font-weight: var(--font-weight-regular);
 }
 .gg-phone-install-consent [data-testid='app-consent-details'] > summary {
   list-style: none;

@@ -45,11 +45,11 @@ function feedbackFieldPresentation(mobile: boolean): {
 } {
   return {
     addSize: mobile ? {} : { width: 64, height: 64, border: '1.5px dashed var(--border-strong)' },
-    description: mobile ? { minHeight: 108 } : { minHeight: 88, resize: 'vertical', padding: '9px 11px 22px', border: '1px solid var(--border-strong)' },
+    description: mobile ? {} : { minHeight: 88, resize: 'vertical', padding: '9px 11px 22px', border: '1px solid var(--border-strong)' },
     counter: mobile ? {} : { position: 'absolute', right: 10, bottom: 8 },
     titleSize: mobile ? undefined : 'var(--font-heading)',
     labelType: mobile ? {} : { fontSize: 'var(--font-body)', fontWeight: 600 },
-    requiredColor: mobile ? 'color-mix(in srgb, var(--danger-fg) 88%, var(--bg))' : 'var(--danger)',
+    requiredColor: mobile ? 'color-mix(in srgb, var(--danger-fg) 74%, var(--danger) 16%, var(--bg))' : 'var(--danger)',
   }
 }
 
@@ -220,7 +220,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
   }
 
   const fieldLabel: React.CSSProperties = { ...fields.labelType, color: 'var(--fg)', marginBottom: 6 }
-  const required = <span style={{ color: fields.requiredColor }}> *</span>
+  const required = <span style={{ color: fields.requiredColor }}>{mobile ? '*' : ' *'}</span>
 
   const screenshots = () => <>
     {/* 截图(可选,多张;粘贴或选文件;提交才上传) */}
@@ -296,16 +296,18 @@ export function FeedbackModal({ context, attachments, onClose }: {
   return (
     <Sheet onClose={handleClose} focusFrame={mobile} mobileFitContent desktopWidth="min(440px, 100%)" desktopMaxHeight="min(88vh, calc(100dvh - 32px))" testId="feedback-modal" ariaLabel={t('feedback.title')}>
       <div className="gg-feedback-form" onPaste={handlePaste} style={{ position: 'relative', padding: mobile ? '0 20px max(20px, env(safe-area-inset-bottom))' : '22px 22px 20px', display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1, overflow: 'hidden' }}>
-        {mobile && <PhoneSheetHandle onDismiss={handleClose} disabled={submitting} />}
+        {mobile && <div className="gg-phone-settings-info-grip">
+          <PhoneSheetHandle onDismiss={handleClose} disabled={submitting} />
+        </div>}
         <button
           type="button"
           onClick={handleClose}
           title={t('feedback.close')}
           aria-label={t('feedback.close')}
           className="gg-feedback-close"
-          style={{ position: 'absolute', top: 18, right: mobile ? undefined : 18, border: 'none', background: 'transparent', color: mobile ? undefined : 'var(--faint-fg)', cursor: 'pointer', padding: 0, display: 'grid', placeItems: 'center' }}
+          style={{ position: 'absolute', top: mobile ? undefined : 18, right: mobile ? undefined : 18, border: 'none', background: 'transparent', color: mobile ? undefined : 'var(--faint-fg)', cursor: 'pointer', padding: 0, display: 'grid', placeItems: 'center' }}
         >
-          {mobile ? <X size={22} /> : <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" strokeWidth="1.5"><circle cx="12" cy="12" r="10" /><path strokeLinecap="round" d="m14.5 9.5l-5 5m0-5l5 5" /></g></svg>}
+          {mobile ? <X size={23} /> : <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" strokeWidth="1.5"><circle cx="12" cy="12" r="10" /><path strokeLinecap="round" d="m14.5 9.5l-5 5m0-5l5 5" /></g></svg>}
         </button>
 
         {submitted ? (
