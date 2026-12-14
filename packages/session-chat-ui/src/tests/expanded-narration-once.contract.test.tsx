@@ -118,6 +118,18 @@ describe.each([390, 900])('expanded text appears once at width %s', width => {
     expect(toggle.querySelector('code')?.textContent).toBe(text);
   });
 
+  it('keeps code literal inside the collapsed first line while removing surrounding emphasis', async () => {
+    const text = '**Check `__init__`** and `x**2 + y**2` *here*\n\nDetails below.';
+    const v = mount([{ kind: 'thinking', id: 'code', seq: 1, segmentId: 'code', status: 'done', startedAt: 1000, text }], width, false);
+    const toggle = () => v.host.querySelector<HTMLElement>('[data-collapse-id="code"]')!;
+    await until('code summary mounts', () => !!toggle());
+    expect(toggle().textContent).toContain('Check __init__ and x**2 + y**2 here');
+    toggle().click();
+    await until('code expands', () => toggle().getAttribute('aria-expanded') === 'true');
+    expect(v.host.textContent).toContain('__init__');
+    expect(v.host.textContent).toContain('x**2 + y**2');
+  });
+
   it('drops the thinking summary when its full reasoning is expanded', async () => {
     const marker = 'THINKING-ONCE';
     const v = mount([{ kind: 'thinking', id: 'thought', seq: 1, segmentId: 'thought', status: 'done', startedAt: 1000,
