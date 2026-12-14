@@ -122,10 +122,17 @@
 }
 .gugu-auth-page[data-mobile] .gg-team-auth[data-phone-team-sign-in] .gugu-auth-form > [type='submit'][data-disabled] { opacity: .42; }
 .gugu-auth-page[data-mobile] .gg-team-auth[data-phone-team-sign-in] .gg-team-auth-mode {
-  min-height: var(--control-h-touch);
-  justify-content: flex-start;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--spacing-xs);
   margin-block-start: 0;
   line-height: calc(16px * var(--text-scale, 1));
+}
+.gugu-auth-page[data-mobile] .gg-team-auth[data-phone-team-sign-in] .gg-team-auth-mode > span {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-h-touch);
 }
 .gugu-auth-page[data-mobile] .gg-team-auth[data-phone-team-sign-in] .gg-team-auth-mode > button {
   min-height: var(--control-h-touch);
@@ -133,11 +140,4 @@
   border-inline-width: 0;
   text-decoration: underline;
   text-underline-offset: var(--spacing-xs);
-}
-.gugu-auth-page[data-mobile] .gg-team-auth[data-phone-team-sign-in] .gugu-auth-account-link {
-  position: static;
-  min-height: var(--control-h-touch);
-  margin-block-start: 2px;
-  padding-inline: 0;
-  border-inline-width: 0;
 }

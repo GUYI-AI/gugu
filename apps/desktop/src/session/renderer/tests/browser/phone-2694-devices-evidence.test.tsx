@@ -9,6 +9,7 @@ import { ServerLoginApproveHost } from '@/mobile/server-login/ServerLoginApprove
 import { decideServerLogin } from '@/mobile/server-login/serverLoginApproval'
 import { SERVER_LOGIN_APPROVE_EVENT } from '@/lib/inAppLinks'
 import { DevicesContext, type DevicesContextValue } from '@/store/devicesContext'
+import { waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import '@/i18n/registerMainCatalog'
 import '@/i18n/registerSettingsCatalog'
@@ -217,6 +218,7 @@ it('captures F67 on a simulated pending request without answering it', async () 
   await expect.element(allow).toBeEnabled()
   await vi.waitFor(() => expect(document.activeElement).toBe(request.element()))
   const panel = request.element() as HTMLElement
+  await waitForEntranceSettled(panel)
   const popupBox = panel.getBoundingClientRect()
   expect(popupBox.left).toBeCloseTo(8, 0)
   const handleMark = request.element().querySelector('.gg-phone-sheet-drag-handle > span')!
@@ -231,6 +233,8 @@ it('captures F67 on a simulated pending request without answering it', async () 
   expect(close.querySelector('svg')!.getBoundingClientRect().width).toBe(22)
   expect(getComputedStyle(allow.element()).justifyContent).toBe('flex-start')
   await expect.element(request).toHaveTextContent('macOS · arm64')
+  const system = request.element().querySelector('.gg-phone-approve-details dt')!
+  expect(system.getBoundingClientRect().top - title.getBoundingClientRect().top).toBeCloseTo(70, 0)
   await capture('F67')
   await page.elementLocator(close).click()
   await expect.element(request).not.toBeInTheDocument()

@@ -241,6 +241,10 @@ div.gg-phone-setup-body { display: flex; flex: 1 1 auto; flex-direction: column;
   margin: var(--spacing-sm);
   border-radius: calc(var(--radius-xl) + var(--spacing-xl)) !important;
 }
+[data-testid='server-login-approve'][data-sheet-mobile='true'] .gg-phone-bottom-sheet-title-row > h2 {
+  position: relative;
+  inset-block-start: -6px;
+}
 [data-testid='server-login-approve'][data-sheet-mobile='true'] > [data-approve-state] { padding-block-start: var(--spacing-sm); }
 [data-testid='server-login-approve'][data-sheet-mobile='true'] [data-approve-state='request'] { padding-block-end: 22px; }
 [data-testid='server-login-approve'][data-sheet-mobile='true'] :is(.gg-phone-approve-details, .gg-phone-approve-warning) {

@@ -147,7 +147,17 @@ it('shows an expired personal login at the F69 viewport and keeps the team login
   expect(getComputedStyle(teamSubmit).justifyContent).toBe('flex-start')
   expect(getComputedStyle(teamSubmit).opacity).toBe('0.42')
   expect(getComputedStyle(create).textDecorationLine).toBe('underline')
-  expect(personal.element().getBoundingClientRect().left).toBe(teamBox.left)
+  const textBox = (el: Element) => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect() }
+  const noTeamText = textBox(team.querySelector('.gg-team-auth-mode > span')!)
+  const createText = textBox(create)
+  const personalText = textBox(personal.element())
+  expect([noTeamText.x, createText.x, personalText.x]).toEqual([24, 24, 284])
+  expect(createText.top - noTeamText.top).toBe(48)
+  // Chromium's Range box differs slightly from the Android glyph ink measured on the draft.
+  expect(Math.abs(createText.top - 353)).toBeLessThanOrEqual(2)
+  expect(Math.abs(personalText.top - 647)).toBeLessThanOrEqual(2)
+  expect(create.getBoundingClientRect().left).toBe(teamBox.left)
+  expect(personal.element().getBoundingClientRect().right).toBe(332)
   expect(personal.element().getBoundingClientRect().top).toBeGreaterThan(create.getBoundingClientRect().top)
   if (import.meta.env.VITE_PHONE_2694_D_CAPTURE) {
     await document.fonts.ready
