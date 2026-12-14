@@ -3661,7 +3661,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     // One file is a send of one.
     expect(JSON.parse(String(request?.body))).toEqual({ files: [{
       item_id: W_FILE, chat_id: chatId, message_id: sent.message_id.slice(4),
-      sender_user_id: 'agent-1', to_user_ids: [], thread_root_id: null, caption: 'a caption',
+      sender_user_id: 'agent-1', thread_root_id: null, caption: 'a caption',
     }] })
     expect(sent).toMatchObject({ status: 'sent', file_name: 'deck.pdf', file: `gugu-file://${W_FILE}`, size_bytes: 123 })
     expect(sent).not.toHaveProperty('version')
@@ -4591,7 +4591,8 @@ describe('message_send whisper (#6835)', () => {
     replyHistory(h, [{ id: 'm1', sender_user_id: 'alice', to_user_ids: ['agent-1'], is_whisper: true }])
     const result = await send(h, { reply_to_message_id: 'msg:m1', whisper: false, file: `gugu-file://${W_FILE}` })
     expect(result.isError).not.toBe(true)
-    expect(h.shareBodies).toMatchObject([{ reply_to_message_id: 'm1', to_user_ids: [] }])
+    expect(h.shareBodies).toMatchObject([{ reply_to_message_id: 'm1' }])
+    expect(h.shareBodies[0]).not.toHaveProperty('to_user_ids')
   })
 
   test('only whisper:false makes a reply to a whisper public', async () => {

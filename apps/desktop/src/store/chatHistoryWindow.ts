@@ -20,7 +20,8 @@ export type HistoryWindow = {
   /** The last older page failed (and none has landed since): the read-back to drawn history says so (@@@underfilled-edge). */
   olderFailed: Error | null
 }
-export type FetchHistoryPage = (chatId: string, direction: Direction, cursor: number, limit: number) => Promise<MessageItem[]>
+/** `current`: the window still wants this page; once it is false the page is not read from the network. */
+export type FetchHistoryPage = (chatId: string, direction: Direction, cursor: number, limit: number, current?: () => boolean) => Promise<MessageItem[]>
 
 /** An older page's outcome is the window's olderFailed (its error, or null once one lands); other directions leave it as it was. */
 function failureAfter(direction: Direction, error: unknown, standing: Error | null): Error | null {
@@ -191,7 +192,7 @@ export class ChatHistoryWindow {
     }
   }
 
-  async restoreAnchor(fetchWindow: (chatId: string) => Promise<{ messages: MessageItem[]; hasNewer: boolean }>): Promise<boolean> {
+  async restoreAnchor(fetchWindow: (chatId: string, current: () => boolean) => Promise<{ messages: MessageItem[]; hasNewer: boolean }>): Promise<boolean> {
     const chatId = this.state.chatId
     if (!chatId) return false
     this.invalidate()
@@ -200,7 +201,7 @@ export class ChatHistoryWindow {
     this.followingTail = false
     this.publish({ ...this.state, loading: 'anchor' })
     try {
-      const result = await fetchWindow(chatId)
+      const result = await fetchWindow(chatId, current)
       if (!current()) return false
       const live = this.state
       const retained = mergeMessagesById(result.messages, live.messages.filter((row) => row.seq < 1), chatId)
@@ -229,7 +230,7 @@ export class ChatHistoryWindow {
     if (direction !== 'older') this.followingTail = false
     this.publish({ ...before, loading: direction })
     const current = () => generation === this.generation && chatId === this.state.chatId
-    const fetch = () => fetchPage(chatId, direction, cursor, direction === 'latest' ? INITIAL_PAGE : OLDER_PAGE)
+    const fetch = () => fetchPage(chatId, direction, cursor, direction === 'latest' ? INITIAL_PAGE : OLDER_PAGE, current)
     // C3 — 尾巴在拉取期间又长了，再读一次，免得「回到最新」仍停在旧尾。
     const missedTail = (page: MessageItem[]) => direction === 'latest' && !cold && this.state.latestSeen > maxMainlineSeq(page)
     try {

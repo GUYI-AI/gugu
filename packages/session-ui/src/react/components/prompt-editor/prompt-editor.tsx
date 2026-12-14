@@ -488,7 +488,13 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     ], [draftLinkPills, mentionExtension, slashExtension, submitKeymap, historyKeymap, inlineImage]);
   const editorProps = useMemo<EditorProps>(() => ({
       // Leave composition keys to the IME's native default action and skip submit keymaps.
-      handleDOMEvents: { keydown: (_view, event) => event.isComposing || event.keyCode === 229 },
+      handleDOMEvents: {
+        keydown: (_view, event) => event.isComposing || event.keyCode === 229,
+        // @@@focus-shows-selection - An edit made while the box is unfocused (a quoted file, an App's draft) moves the
+        // model's caret but not the page's, and a host's plain `element.focus()` brings the page's old caret back: typing
+        // then lands before the inserted chip. Focus shows the model's caret; a press still moves it where it lands.
+        focus: (view) => { view.focus(); return false; },
+      },
       attributes: {
         class: cx('prompt-editor-content', styles.promptEditorContentClass),
         'data-testid': inputTestId,
