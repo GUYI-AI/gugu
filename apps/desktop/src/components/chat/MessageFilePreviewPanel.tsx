@@ -56,7 +56,9 @@ interface MessageFilePreviewPanelProps {
   /** Where the video plays from once loaded: where the line stopped it. Used once: every load is told back (`onVideoLoaded`). */
   videoStartAt?: { at: number }
   /** The video's metadata loaded: its format plays here. */
-  onVideoLoaded?: () => void
+  onVideoLoaded?: (video: HTMLVideoElement) => void
+  /** The video ran out of what it has and waits for more (`waiting`): offline, that is the line's stop. */
+  onVideoWaiting?: (video: HTMLVideoElement) => void
   kind: DocumentPreviewKind
   content: string | ArrayBuffer | null
   loading: boolean
@@ -90,7 +92,7 @@ const READING_ZOOM: Partial<Record<DocumentPreviewKind, FileZoomKind>> = { markd
 export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
   const { viewerRef, file, kind, content, error, mobile = false, fill = false, selectable, annotation, folders, connection,
     onEdit, actions = [], onOpenExternal, tabbed = false, onBack, onClose, loading, loadingQuiet, loadingLabel, loadingFraction,
-    onReadAgain, unreadableAction, onOpenImage, videoUrl, videoStartAt, onVideoLoaded, onVideoError, registerHtml, at } = props
+    onReadAgain, unreadableAction, onOpenImage, videoUrl, videoStartAt, onVideoLoaded, onVideoWaiting, onVideoError, registerHtml, at } = props
   const { t } = useTranslation('messaging')
   const { translate } = useSessionMessages()
   const pane = useContext(PaneContext)?.pane, tabId = pane?.resolvedActiveTabId
@@ -167,7 +169,7 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
     // Offer a manual read again only after automatic recovery is exhausted.
     if (failure) return <div style={{ ...statusStyle, color: 'var(--danger-fg)' }}><p role="alert">{failure}</p>
       {onReadAgain ? <Button size="sm" variant="secondary" onClick={onReadAgain}>{t('chatArea.filePreview.readAgain')}</Button> : unreadable}</div>
-    if (kind === 'video') return <PreviewVideo src={videoUrl} startAt={videoStartAt} onLoaded={onVideoLoaded} onError={onVideoError} />
+    if (kind === 'video') return <PreviewVideo src={videoUrl} startAt={videoStartAt} onLoaded={onVideoLoaded} onWaiting={onVideoWaiting} onError={onVideoError} />
     if (kind === 'unsupported') return <div style={statusStyle}>{t('chatArea.filePreview.unsupported')}{unreadable}</div>
     if (typeof content !== 'string') return null
     // A picture an agent opened in a tab (open_in_tab): drawn whole, the viewer one click away for zoom.
@@ -345,10 +347,10 @@ function htmlCommentTarget({ x, y }: { x: number; y: number }, text: string, bod
   return { at: rect ?? new DOMRect(x, y, 0, 0), text, places: [] }
 }
 
-function PreviewVideo({ src, startAt, onLoaded, onError }: { src: string | undefined; startAt?: { at: number }; onLoaded?: () => void; onError?: (video: HTMLVideoElement) => void }) {
+function PreviewVideo({ src, startAt, onLoaded, onWaiting, onError }: { src: string | undefined; startAt?: { at: number }; onLoaded?: (video: HTMLVideoElement) => void; onWaiting?: (video: HTMLVideoElement) => void; onError?: (video: HTMLVideoElement) => void }) {
   const video = useRef<HTMLVideoElement>(null)
   useReleaseMediaOnUnmount(video)
   // A place is used once, and every load is told back: a renewed link later in this element keeps the place its renewal
   // restores.
-  return <video ref={video} data-testid="message-file-preview-video" src={src} onLoadedMetadata={event => { if (startAt) event.currentTarget.currentTime = startAt.at; onLoaded?.() }} onError={event => onError?.(event.currentTarget)} controls autoPlay playsInline className="block max-h-full w-full" />
+  return <video ref={video} data-testid="message-file-preview-video" src={src} onLoadedMetadata={event => { if (startAt) event.currentTarget.currentTime = startAt.at; onLoaded?.(event.currentTarget) }} onWaiting={event => onWaiting?.(event.currentTarget)} onError={event => onError?.(event.currentTarget)} controls autoPlay playsInline className="block max-h-full w-full" />
 }

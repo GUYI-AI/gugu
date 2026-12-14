@@ -303,3 +303,45 @@ it('a video on this machine that no player plays is its format, whatever the lin
     expect(harness.container.textContent).not.toContain('chatArea.filePreview.interrupted')
   } finally { link.os(true) }
 })
+
+const playing = (video: HTMLVideoElement, at: number, readyState: number) => {
+  Object.defineProperty(video, 'paused', { value: false, configurable: true })
+  Object.defineProperty(video, 'ended', { value: false, configurable: true })
+  Object.defineProperty(video, 'readyState', { value: readyState, configurable: true })
+  Object.defineProperty(video, 'currentTime', { value: at, writable: true, configurable: true })
+}
+
+it('a streamed video that runs out of what it has while offline (its range hangs without an error) says offline, and plays on from there once back', async () => {
+  await open(null, { kind: 'file', fileName: 'clip.mp4', mimeType: 'video/mp4', sizeBytes: 250_000_000, source: { kind: 'item', itemId: 'v12' } })
+  const video = harness.container.querySelector('video')!
+  await act(async () => { video.dispatchEvent(new Event('loadedmetadata')) })
+  playing(video, 33, 2)
+  await act(async () => { link.os(false); video.dispatchEvent(new Event('waiting')) })
+  await settle()
+  expect(harness.container.textContent).toContain('chatArea.filePreview.offline')
+  await act(async () => { link.os(true) })
+  await settle()
+  expect(read.videos).toBe(2) // a fresh link: the old one may have expired
+  const again = harness.container.querySelector('video')!
+  Object.defineProperty(again, 'currentTime', { value: 0, writable: true, configurable: true })
+  await act(async () => { again.dispatchEvent(new Event('loadedmetadata')) })
+  expect(again.currentTime).toBe(33)
+})
+
+it('a streamed video still stuck when the link comes back is read again from its stop; one playing on is left alone', async () => {
+  await open(null, { kind: 'file', fileName: 'clip.mp4', mimeType: 'video/mp4', sizeBytes: 250_000_000, source: { kind: 'item', itemId: 'v13' } })
+  const video = harness.container.querySelector('video')!
+  await act(async () => { video.dispatchEvent(new Event('loadedmetadata')) })
+  playing(video, 50, 4) // plenty buffered: a return changes nothing
+  await act(async () => { link.os(false); link.os(true) })
+  await settle()
+  expect(read.videos).toBe(1)
+  playing(video, 61, 2) // the line died without a word (the link never said down while it waited)
+  await act(async () => { link.os(false); link.os(true) })
+  await settle()
+  expect(read.videos).toBe(2)
+  const again = harness.container.querySelector('video')!
+  Object.defineProperty(again, 'currentTime', { value: 0, writable: true, configurable: true })
+  await act(async () => { again.dispatchEvent(new Event('loadedmetadata')) })
+  expect(again.currentTime).toBe(61)
+})
