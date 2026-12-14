@@ -17,6 +17,8 @@
 
 import { createIndexedDbHandle, type IndexedDbHandle } from '@/lib/indexedDbHandle'
 import { rendererLogger } from '@/lib/log'
+import { scheduleLegacyTimelineCleanup } from './timeline-legacy-cleanup'
+export { TIMELINE_KEY_PREFIX } from './timeline-legacy-cleanup'
 
 const log = rendererLogger('agent-watch-store')
 
@@ -183,7 +185,13 @@ export function getAgentWatchStore(factory?: IDBFactory): Promise<AgentWatchLoca
   if (opening) return opening
   const idb = factory ?? (typeof indexedDB === 'undefined' ? null : indexedDB)
   if (!idb) return opening = Promise.resolve(createMemoryStore())
-  const handle = createIndexedDbHandle(() => openDatabase(idb))
+  const handle = createIndexedDbHandle(async () => {
+    const db = await openDatabase(idb)
+    scheduleLegacyTimelineCleanup(db, (error) => {
+      log.warn({ error: String(error) }, 'legacy timeline cache cleanup stopped; resumes on open')
+    })
+    return db
+  })
   const attempt: Promise<AgentWatchLocalStore> = handle.get().then(() => createIndexedDbStore(handle), (error: unknown) => {
     if (opening === attempt) opening = null
     handle.close()

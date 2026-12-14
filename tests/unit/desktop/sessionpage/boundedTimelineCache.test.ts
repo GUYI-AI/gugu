@@ -50,7 +50,6 @@ it('rejects a whole oversized entry including metadata, invalidates old cache an
   expect((await store.read('meta', TIMELINE_INDEX_KEY))?.items).toEqual([])
   forgetInMemoryTimelines()
   expect(await hydrateCachedTimeline(key)).toBeNull()
-  expect(await store.read('timeline', 'device:session')).not.toBeNull()
 
   writeCachedTimeline(key, makeTimeline(makeTurns(1, huge)))
   expect(await hydrateCachedTimeline(key)).toBeNull()

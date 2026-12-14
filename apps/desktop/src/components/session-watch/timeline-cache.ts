@@ -2,7 +2,7 @@ import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import type { RecordCursor, Settlement } from '@gugu/session-core/session-record/contract'
 import type { AgentWatchTimeline } from './agent-watch-store'
 import { emptyAgentWatchTimeline } from './agent-watch-store'
-import { getAgentWatchStore, TIMELINE_ENTRY_BYTES, TIMELINE_KEY_BYTES, type LocalRow } from '@renderer/lib/remote-sessions/local-store'
+import { getAgentWatchStore, TIMELINE_ENTRY_BYTES, TIMELINE_KEY_BYTES, TIMELINE_KEY_PREFIX, type LocalRow } from '@renderer/lib/remote-sessions/local-store'
 import { createSelectStore, patch, type Readable, type SelectStore } from '@/lib/selectStore'
 import { onAccountChange } from '@/lib/replica'
 
@@ -51,7 +51,7 @@ type CachedEntry = {
 }
 
 function keyOf(key: TimelineCacheKey): string {
-  return `bounded:${key.deviceId}:${key.sessionId}`
+  return `${TIMELINE_KEY_PREFIX}${key.deviceId}:${key.sessionId}`
 }
 
 const memory = new Map<string, CachedEntry>()
