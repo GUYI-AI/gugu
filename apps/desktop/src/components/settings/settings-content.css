@@ -238,14 +238,25 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
 
 .gg-settings-detail[data-mobile] > div.gg-pane-header { padding-inline: var(--spacing-md) var(--spacing-xl); }
 .gg-settings-detail[data-mobile] div.gg-settings-body { padding-inline: var(--spacing-xl); }
-.gg-settings-nav-pane[data-mobile] > div.gg-settings-nav-header,
 .gg-settings-nav-pane[data-mobile] div.gg-settings-nav-body { padding-inline: var(--spacing-lg); }
+
+[data-phone-shell] .gg-settings-nav-pane[data-mobile] > div.gg-settings-nav-header {
+  height: auto;
+  min-height: var(--phone-header-height);
+  padding: var(--phone-header-inset) var(--spacing-lg);
+  gap: 0;
+}
+[data-phone-shell] .gg-settings-nav-pane[data-mobile] > .gg-settings-nav-header .gg-pane-heading-title {
+  font-size: var(--phone-name, var(--font-prose-phone));
+  line-height: var(--phone-name-line, var(--lh-prose-phone));
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: normal;
+}
 .gg-settings-nav-pane[data-mobile] div.gg-settings-identity { padding-top: var(--spacing-md); }
 .gg-settings-nav-pane[data-mobile] .gg-settings-identity-number { gap: var(--spacing-sm); }
 
 .gg-settings-detail[data-mobile] > .gg-pane-header .gg-pane-title,
 .gg-settings-detail[data-mobile] .gg-settings-row-title,
-.gg-settings-nav-pane[data-mobile] > .gg-pane-header .gg-pane-title,
 .gg-settings-nav-pane[data-mobile] .gg-settings-identity-name,
 .gg-settings-nav-pane[data-mobile] .gg-settings-nav-item .gg-list-row-title {
   font-size: var(--font-prose-phone);
