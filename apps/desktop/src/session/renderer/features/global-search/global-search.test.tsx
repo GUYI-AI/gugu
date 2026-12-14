@@ -253,7 +253,7 @@ describe('global search sender avatars', () => {
 describe('global search panel', () => {
   it('shows only a group reply destination when a search hit was sent to the owner in a group', async () => {
     remote.turns.mockResolvedValue([{ ...turn, excerpt: 'private owner group reply', activity: { kind: 'sent', id: 'send', addresses: {
-      target: { kind: 'chat', conversationId: GROUP, whisper: false, threadRootId: null }, recipients: ['user:me-1'], confirmed: true, chatKind: 'group', replyTo: null,
+      target: { kind: 'chat', conversationId: GROUP, whisper: false }, recipients: ['user:me-1'], confirmed: true, chatKind: 'group', replyTo: null,
     } } }])
     await render('private')
     expect(host.innerHTML).not.toContain('private owner group reply')

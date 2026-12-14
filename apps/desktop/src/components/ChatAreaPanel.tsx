@@ -106,7 +106,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const { toast } = useToast()
   const { t } = useTranslation('messaging')
   const activeChat = useActiveChatIdentity()
-  const { identitiesById, activeChatId, messages, loadingMessages, messageWindowReady, messageWindowCovered, messagesError, refreshMessages, sendMessage, toggleReaction, memberReadSeqs, memberJoinSeqs, deleteMessage, sendAttachments, pinChat, deleteChat, leaveGroup, setChatNotificationLevel, loadOlderMessages, messageWindow, unreadEntry, unreadOpening, jumpToUnreadEntry, loadNewerMessages, loadMessageAnchor, returnToLatestMessages, markMessageVisible, setFollowingTail, threadScope } = useChatStore('identitiesById', 'activeChatId', 'messages', 'loadingMessages', 'messageWindowReady', 'messageWindowCovered', 'messagesError', 'refreshMessages', 'sendMessage', 'toggleReaction', 'memberReadSeqs', 'memberJoinSeqs', 'deleteMessage', 'sendAttachments', 'pinChat', 'deleteChat', 'leaveGroup', 'setChatNotificationLevel', 'loadOlderMessages', 'messageWindow', 'unreadEntry', 'unreadOpening', 'jumpToUnreadEntry', 'loadNewerMessages', 'loadMessageAnchor', 'returnToLatestMessages', 'markMessageVisible', 'setFollowingTail', 'threadScope')
+  const { identitiesById, activeChatId, messages, loadingMessages, messageWindowReady, messageWindowCovered, messagesError, refreshMessages, sendMessage, toggleReaction, memberReadSeqs, memberJoinSeqs, deleteMessage, sendAttachments, pinChat, deleteChat, leaveGroup, setChatNotificationLevel, loadOlderMessages, messageWindow, unreadEntry, unreadOpening, jumpToUnreadEntry, loadNewerMessages, loadMessageAnchor, returnToLatestMessages, markMessageVisible, setFollowingTail } = useChatStore('identitiesById', 'activeChatId', 'messages', 'loadingMessages', 'messageWindowReady', 'messageWindowCovered', 'messagesError', 'refreshMessages', 'sendMessage', 'toggleReaction', 'memberReadSeqs', 'memberJoinSeqs', 'deleteMessage', 'sendAttachments', 'pinChat', 'deleteChat', 'leaveGroup', 'setChatNotificationLevel', 'loadOlderMessages', 'messageWindow', 'unreadEntry', 'unreadOpening', 'jumpToUnreadEntry', 'loadNewerMessages', 'loadMessageAnchor', 'returnToLatestMessages', 'markMessageVisible', 'setFollowingTail')
   const { user, status: authStatus } = useAuth()
   const surfaceTab = useImPageTab(imPage), surfaceVisible = surfaceTab === 'chats' && !hidden; usePresentedUnreadEntry(unreadEntry, surfaceVisible)
   const surfaceElement = useRef<HTMLDivElement>(null)
@@ -202,7 +202,6 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
 
   const topicSurface = useTopicSurface({
     chat: activeChat, messages,
-    lineSettled: !loadingMessages && !messageWindow?.hasNewer, refreshLine: refreshMessages,
     onCreateFailed: (error) => toast(t('topic.openFailed'), 'error', safeFailureLine(String((error as Error)?.message ?? error))),
   })
   const agentFlood = useAgentFloodNotice(activeChatId, messages)
@@ -252,7 +251,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
     line: { messages, messageWindow, unreadEntry, unreadOpening, setFollowingTail, loadMessageAnchor, loadOlderMessages, loadNewerMessages, returnToLatestMessages },
     chatId: activeChatId, messageIds: chatListRows.map((row) => row.message.id), listedMessages, resetKey: chatResetKey, activationKey: `${activeChatId ?? ''}#${openNonce ?? 0}`,
     viewportKey, remember: true, navigate: surfaceVisible, navigationTarget, listRef, isAtBottomRef, setFlashMessageId, flashTimerRef, onError: onHistoryError,
-  }, { accountId: user?.id, opened: messageWindowCovered, presented: surfaceVisible && tabs.chatUp && (inBlock || !tabs.infoShown) && isRoomChatSurface && !threadScope.isOpen })
+  }, { accountId: user?.id, opened: messageWindowCovered, presented: surfaceVisible && tabs.chatUp && (inBlock || !tabs.infoShown) && isRoomChatSurface })
 
   // #1708 来源消息(群右栏工作区 App 的 gugu.showMessage):不在加载段里的先按锚点载进来,再定位 + 闪烁;载不到 → fail-loud toast。
   const showMessage = useSourceMessageReveal({
@@ -278,7 +277,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
 
   const groupAgentIds = useMemo(() => groupCollabSnapshot?.agents.map((agent) => agent.id) ?? [], [groupCollabSnapshot?.agents])
   const sourceChat = useChatsWhile(activeChat?.kind === 'topic').find((chat) => chat.id === activeChat?.source_chat_id)
-  const tourChatId = !mobile && blockHost && surfaceVisible && isGroupChat && !threadScope.rootId ? activeChatId : null
+  const tourChatId = !mobile && blockHost && surfaceVisible && isGroupChat ? activeChatId : null
   const { composerGroupMembers, tourMembers } = useChatAreaRosters({ activeChat, snapshot: groupCollabSnapshot, identitiesById, tourChatId })
   // One presence subscription per agent drives headers, roster and profile cards.
   const groupAgentStatuses = useAgentDisplayStatuses(groupAgentIds)
@@ -286,17 +285,16 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const groupAgentRecentActivity = useAgentRecentActivity(groupAgentIds)
   // 群(话题)的运行 token:输入框上方那一排运行条。
   const groupRunTokens = groupRunningTokens({ agents: groupCollabSnapshot?.agents ?? [], statuses: groupAgentStatuses, identities: identitiesById, currentUserId: user?.id, recentActivity: groupAgentRecentActivity, spokeAt: latestSpokeAt(messages) })
-  // 群 thread panel 的运行中占位指示器:DM 里就是本会话那个 agent,群里挑「任一成员在跑」里的第一个来画身份(纯函数在 agentRunningStatusModels)。
+  // 运行中占位指示器:DM 里就是本会话那个 agent,群里挑「任一成员在跑」里的第一个来画身份(纯函数在 agentRunningStatusModels)。
   const activeAgentActivity = useMemo<AgentConversationActivity | null>(
     () => isRoomChatSurface
-      ? resolveGroupRunningIndicator({ chatId: activeChatId, threadRootId: threadScope.rootId, agentIds: groupAgentIds, statuses: groupAgentStatuses, identities: identitiesById })
+      ? resolveGroupRunningIndicator({ chatId: activeChatId, agentIds: groupAgentIds, statuses: groupAgentStatuses, identities: identitiesById })
       : null,
-    [isRoomChatSurface, activeChatId, groupAgentIds, groupAgentStatuses, identitiesById, threadScope.rootId],
+    [isRoomChatSurface, activeChatId, groupAgentIds, groupAgentStatuses, identitiesById],
   )
   const shownAgentStatuses = useMemo(() => shownAgent.statuses(groupAgentStatuses), [shownAgent, groupAgentStatuses])
   const messageMemberProfiles = useMessageMemberProfiles({ chat: activeChat, userId: user?.id, roster: groupCollabSnapshot, agentStatuses: shownAgentStatuses, identitiesById, messages })
 
-  // @@@1577 phase3 — canonical (chat,thread) 键单一派生(消手拼 chatId:rootId)。
   // @@@acp-stream (#966)/@@@1577 — 流式首 chunk 引导 started activity（#2115 god-file 抽取,行为不变,详见 hook 头注）。
   const { recipientFacts, deliveryWaits } = useMessageDelivery(messages, memberReadSeqs, messageMemberProfiles, memberJoinSeqs)
   const { readReceiptHandle, receiptOf } = useReadReceiptPanel({ chatId: activeChatId, messages, memberReadSeqs, memberProfiles: messageMemberProfiles, recipientFacts, deliveryWaits })
@@ -580,7 +578,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
         />
       </RunningBarSlot>}>
       {/* #2115 — 普通 ACP 回合终态失败条（运行条同槽位;重试=CAS error→pending 重排原命令,详见 Slot）。 */}
-      <AgentConversationNoticeSlot sessionpageNotices={null} failureExplained={false} chatId={activeChatId} threadRootId={threadScope.rootId} profiles={messageMemberProfiles} />
+      <AgentConversationNoticeSlot sessionpageNotices={null} failureExplained={false} chatId={activeChatId} profiles={messageMemberProfiles} />
       {/* Input area — white card with rounded border floating in gray.
           @@@multi-select (#988) — 多选态用底部批量操作条替换输入框（同槽位 + 同 --bg 外壳）。 */}
       {selectMode && (
@@ -629,7 +627,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
           mentionToInsert={mentionToInsert}
           onMentionInserted={() => setMentionToInsert(null)}
           personalStickerShelf={authStatus === 'authenticated' && !!user && !user.identityPending}
-          threadRootId={threadScope.rootId} chatId={activeChatId} hidden={!surfaceVisible || selectMode} entryActive={navigationTarget && surfaceVisible && tabs.chatUp}
+          chatId={activeChatId} hidden={!surfaceVisible || selectMode} entryActive={navigationTarget && surfaceVisible && tabs.chatUp}
           isGroupChat={isRoomChatSurface}
           groupMembers={composerGroupMembers} groupAgents={groupCollabSnapshot?.agents ?? null} currentUserId={user?.id ?? null} agentStatuses={groupAgentStatuses} messages={messages}
           whisperTarget={whisperTarget}

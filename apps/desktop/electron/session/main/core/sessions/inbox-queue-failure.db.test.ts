@@ -21,7 +21,7 @@ const row = (seq: number): AgentInboxUnreadRow => ({
   id: `00000000-0000-4000-8000-${String(seq + 10).padStart(12, '0')}`, seq, chatId: CHAT, chatKind: 'group', chatPublicId: 1, chatName: 'Group', chatCreatorUserId: HUMAN,
   clientMessageId: null, listenMode: 'active', notificationLevel: 'all', lastReadSeq: 0, senderUserId: HUMAN, senderType: 'human', senderDisplayName: 'Sender', senderGuguNumber: null,
   content: seq === 1 ? 'bad payload' : 'good payload', contentType: 'text', toUserIds: [AGENT], isWhisper: false, replyToMessageId: null, replyToSenderUserId: null, replyToContent: null,
-  threadRootId: null, isThreadRoot: false, createdAt: '2026-11-02T00:00:00Z',
+  createdAt: '2026-11-02T00:00:00Z',
 });
 
 it('persists one rejected item, discloses a terminal failure, and admits the following item through the real reader/store', async () => {

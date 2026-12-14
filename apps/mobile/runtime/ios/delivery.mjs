@@ -1,5 +1,4 @@
-import { buildAgentDeliveryEnvelope, buildAgentMentionContext, formatDeliveryTimestamp, identityShown } from '../../../../packages/core/src/local/agent/deliveryEnvelope.ts'
-import { buildThreadBootstrapBody } from '../../../../packages/core/src/local/agent/threadBootstrap.ts'
+import { buildAgentDeliveryEnvelope, buildAgentMentionContext, formatDeliveryTimestamp } from '../../../../packages/core/src/local/agent/deliveryEnvelope.ts'
 import { resolveListenModeDefault } from '../../../../packages/core/src/cloud/listenMode.ts'
 
 const fail = (code, message) => Object.assign(new Error(message), { code })
@@ -44,26 +43,15 @@ export function nativeChatDelivery(input) {
   // A server notice whispered to this agent (a reaction) has no sender; its one recipient is the agent.
   if (row.is_whisper === true && (recipients?.length !== 1 || recipients[0] === '*' || (!sender && recipients[0] !== agent))) throw fail('cloud_protocol_error', 'Private inbox message has no exact whisper pair')
   const replyId = optionalUUID(row.reply_to_message_id, 'Reply message'), replySender = optionalUUID(row.reply_to_sender_user_id, 'Reply sender')
-  const thread = optionalUUID(row.thread_root_id, 'Thread') ?? (row.is_thread_root === true ? id : null)
-  let threadContext = null
-  if (input.threadMessages != null) {
-    if (!thread || !Array.isArray(input.threadMessages)) throw fail('invalid_args', 'Thread bootstrap requires an authoritative thread')
-    const messages = input.threadMessages.map(message => {
-      if (!object(message) || typeof message.content !== 'string' || typeof message.created_at !== 'string') throw fail('cloud_protocol_error', 'Thread bootstrap row is invalid')
-      return { senderUserId: uuid(message.sender_user_id, 'Thread sender'), content: message.content, createdAt: message.created_at,
-        ...(Number.isSafeInteger(message.seq) ? { seq: message.seq } : {}) }
-    })
-    threadContext = buildThreadBootstrapBody(messages, { selfAgentUserId: agent, labelFor: id => identityShown(identities, id) ?? `user:${id}` })
-  }
   const content = row.content
   const messageContext = buildAgentMentionContext(content, recipients, identities, agent)
   const envelope = buildAgentDeliveryEnvelope({ guguUserId: agent, chatId: chat, messageId: id, seq: row.seq, senderUserId: sender,
     contentType: row.content_type, content,
     replyTo: replyId && replySender ? { messageId: replyId, senderUserId: replySender, content: typeof row.reply_to_content === 'string' ? row.reply_to_content : '' } : null,
-    threadRootId: thread, whisperTo: row.is_whisper === true ? recipients : null, viaApp: typeof row.via_app === 'string' ? row.via_app : null }, identities,
+    whisperTo: row.is_whisper === true ? recipients : null, viaApp: typeof row.via_app === 'string' ? row.via_app : null }, identities,
   { publicId: typeof row.chat_public_id === 'number' ? row.chat_public_id : null, name: typeof row.chat_name === 'string' ? row.chat_name : null, kind: row.chat_kind,
     ownDm: row.chat_kind === 'dm' && sender === owner }, formatDeliveryTimestamp(row.created_at), null,
-  { message: 'message_send' }, { listenMode: resolveListenModeDefault(row.listen_mode), messageContext, threadContext })
+  { message: 'message_send' }, { listenMode: resolveListenModeDefault(row.listen_mode), messageContext })
   return { sourceMessageId: id, seq: row.seq, chatId: chat, envelope,
-    route: { kind: 'chat', chatId: chat, sourceMessageId: id, senderUserId: sender, threadRootId: thread, whisper: row.is_whisper === true } }
+    route: { kind: 'chat', chatId: chat, sourceMessageId: id, senderUserId: sender, whisper: row.is_whisper === true } }
 }

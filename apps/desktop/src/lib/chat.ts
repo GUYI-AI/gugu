@@ -53,7 +53,6 @@ import {
 } from './chatMessageRevalidation'
 import { uploadCanonicalGroupAvatar } from './chatCanonicalStorage'
 import { writeIdempotentChatMessage } from './chatMessageWriter'
-import { requireThreadCapableChat } from './chatThreadGate'
 import { addGroupAgent, type GroupAgentJoinOutcome, groupJoinError, listMyAgentJoinRequests } from './groupAgentJoinService'
 import { currentGroupAdmin } from './groupAdmin'
 export type {
@@ -126,9 +125,6 @@ const GET_MESSAGES_SOURCES = [
   'other'
 ] as const
 type GetMessagesSource = (typeof GET_MESSAGES_SOURCES)[number]
-
-// @@@threads (#957) — 校验拼进 PostgREST .or() 过滤串的 message id 是受信 UUID(防过滤注入)。
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 // @@@history (#957) — 历史面板「文件」tab 的一条文件记录（媒体附件消息解析所得）。
 interface ChatFileItem {
@@ -209,41 +205,6 @@ export const chatService = {
     return rows
   },
 
-  /** @@@threads (#957/#2525) — 群话题 root + 回复，按 seq 正序；主线已过滤回复。 */
-  async getThreadMessages(
-    chatId: string,
-    rootId: string,
-    userId: string,
-    limit = 50
-  ): Promise<MessageItem[]> {
-    // rootId 直接拼进 PostgREST .or()，仅接受消息 UUID，非法输入 fail loud。
-    if (!UUID_RE.test(rootId)) {
-      throw new Error(`getThreadMessages: invalid thread root id ${JSON.stringify(rootId)}`)
-    }
-    await requireThreadCapableChat(chatId, 'getThreadMessages')
-    const ev = await heldMessageEv(userId, chatId)
-    const { data: msgs, error } = await chatDb
-      .from('messages_view')
-      .select(MESSAGES_VIEW_SELECT)
-      .eq('chat_id', chatId)
-      .is('deleted_at', null)
-      .not('deleted_for_user_ids', 'cs', JSON.stringify([userId]))
-      // root 本身(id=rootId, 其 thread_root_id 为 null) + 所有回复(thread_root_id=rootId)
-      .or(`id.eq.${rootId},thread_root_id.eq.${rootId}`)
-      .order('seq', { ascending: false })
-      .limit(limit)
-    if (error) throw new Error(error.message)
-    if (!msgs?.length) return []
-    return ingestFetchedMessagePage(msgs as RawMessageRow[], userId, { ev, chatId, limit, threadRootId: rootId })
-  },
-
-  /** @@@threads (#1196 Q2/#2525) — 幂等标记群话题 root；私聊由服务边界拒绝。 */
-  async markThreadRoot(chatId: string, rootId: string): Promise<void> {
-    await requireThreadCapableChat(chatId, 'markThreadRoot')
-    const { error } = await chatDb.rpc('mark_thread_root', { p_chat_id: chatId, p_root_id: rootId })
-    if (error) throw new Error(error.message)
-  },
-
   /** @@@history (#957) — 历史面板「文件」tab：会话内全部媒体附件消息（图片/文档），按 seq 倒序。
    *  messages_view 为 security_invoker → RLS 自动按成员过滤。语音附件 content 格式不同，
    *  parseAttachmentContent 返回 null 被跳过（语音不算文件）；撤回/软删的不计。 */
@@ -292,16 +253,11 @@ export const chatService = {
     opts: {
       toUserIds?: string[] | null
       replyToMessageId?: string | null
-      // @@@threads (#957/#2525) — 群话题回复；null/缺省为主线消息。
-      threadRootId?: string | null
-      // @@@threads (#1531/#2525) — 群话题 root，INSERT 时置位供 enqueue 路由。
-      isThreadRoot?: boolean
       // @@@whisper (#820) — true = 定向私密消息（仅 sender + to_user_ids 可见）。DB CHECK 要求 whisper 必定向。
       isWhisper?: boolean
       forwardedFromMessageId?: string; annotations?: import('@gugu/session-core/acp/client').TurnAnnotation[]
     } = {}
   ): Promise<MessageItem> {
-    if (opts.threadRootId != null || opts.isThreadRoot === true) await requireThreadCapableChat(chatId, 'sendMessage')
     return writeIdempotentChatMessage({
       id,
       chatId,
@@ -310,8 +266,6 @@ export const chatService = {
       content,
       contentType,
       replyToMessageId: opts.replyToMessageId ?? null,
-      threadRootId: opts.threadRootId ?? null,
-      isThreadRoot: opts.isThreadRoot ?? false,
       isWhisper: opts.isWhisper ?? false,
       forwardedFromMessageId: opts.forwardedFromMessageId, annotations: opts.annotations,
     })

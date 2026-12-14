@@ -1917,13 +1917,17 @@ export class SessionCell {
       lastCommittedReason:
         (this.transcript.history.at(-1)?.outcome as { reason?: string } | undefined)?.reason ?? null,
     });
+    // While ready, either a dispatched prompt or an agent-opened transcript with no prompt
+    // can precede the provider's running update. Keep both signals of unfinished work before
+    // settlement clears them; reported working turns already get their own terminal outcome.
+    const promptInFlight = this.machine.phase.kind === 'ready' && (this.hasInFlightPrompt || this.transcript.activeTurn !== null);
     if (abnormal) this.settleAbnormalExit(exit);
     for (const [id, request] of this.requests) request.completion.resolve(!abnormal
       ? cancelledPromptResult(this.sessionId, id)
       : acpErr.promptFailed({ name: 'ConnectionClosed', message: 'ACP process closed' }));
     this.requests.clear();
     this.promptEchoes.clear();
-    this.applyEvent({ type: 'ProcessClosed', exit, abnormal });
+    this.applyEvent({ type: 'ProcessClosed', exit, abnormal, promptInFlight });
   }
 
   private settleAbnormalExit(exit: AdapterExit): void {

@@ -50,12 +50,11 @@ function mount(props: Record<string, unknown>): Seen {
 const mounted = () => host?.querySelector('[contenteditable="true"]') != null
 
 /**
- * ProseMirror 没从 clipboardData 里解析出任何东西时(只带文件的粘贴),会走 `capturePaste`:往编辑器
- * 父节点塞一个 `left:-10000px` 的临时 contenteditable,50ms 后在**同一个回调里**先摘掉它、再 doPaste
- * 它的内容(prosemirror-view dist/index.js `capturePaste`)。它不在了 = 那一手迟到的插入已经做完。
+ * ProseMirror 的 `capturePaste`(prosemirror-view dist/index.js):粘贴没被认领、又解析不出东西时,往编辑器父节点
+ * 塞一个 `left:-10000px` 的临时 contenteditable 并把焦点挪过去,50ms 后再把它的内容 doPaste 回来。
  */
-const pasteCaptureDone = (editable: HTMLElement) =>
-  editable.parentElement?.querySelector(':scope > [style*="-10000px"]') == null
+const pasteCaptureBox = (editable: HTMLElement) =>
+  editable.parentElement?.querySelector(':scope > [style*="-10000px"]') ?? null
 
 function paste(text?: string, file?: File, html?: string) {
   const dt = new DataTransfer()
@@ -154,9 +153,10 @@ describe('composer paste (#5269)', () => {
     await until('编辑器挂载', () => mounted())
     const png = new File([new Uint8Array([137, 80, 78, 71])], 'shot.png', { type: 'image/png' })
     const { editable } = paste(undefined, png)
+    // 只带文件的粘贴由编辑器当场认领:焦点不离开编辑器。挪去捕获框的那一下,输入法正在拼的字会在那里按原样上屏、再被贴回正文。
+    expect(pasteCaptureBox(editable)).toBeNull()
+    expect(document.activeElement).toBe(editable)
     await until('图片通道收到一次', () => seen.images.length > 0)
-    // 正文那一侧不是同步终局:只带文件的粘贴会让 ProseMirror 走 capturePaste(见 pasteCaptureDone)。
-    await until('ProseMirror 的粘贴捕获收尾', () => pasteCaptureDone(editable))
 
     expect(seen.images).toHaveLength(1)
     expect(seen.images[0]!.map((f) => f.name)).toEqual(['shot.png'])

@@ -28,7 +28,6 @@ export interface EnginePidRecord {
   engineId: string
   agentUserId: string
   conversationId: string
-  threadRootId: string | null
   cwd: string
   /** launch.command(argv[0],通常 = node/Electron execPath)——仅诊断,**不**用于匹配。 */
   command: string
@@ -51,9 +50,9 @@ export function enginePidDir(): string {
   return path.join(resolveGuguHome(process.env), 'engine-pids')
 }
 
-/** 按会话隔离三元组(agent, conversation, thread)哈希出稳定文件名;写/删两侧同源。 */
-function enginePidfileName(agentUserId: string, conversationId: string, threadRootId: string | null | undefined): string {
-  const key = JSON.stringify([agentUserId, conversationId, threadRootId ?? null])
+/** 按会话(agent, conversation)哈希出稳定文件名;写/删两侧同源。 */
+function enginePidfileName(agentUserId: string, conversationId: string): string {
+  const key = JSON.stringify([agentUserId, conversationId])
   return `${createHash('sha256').update(key).digest('hex').slice(0, 40)}.json`
 }
 
@@ -77,7 +76,6 @@ export function parseEnginePidfile(text: string): EnginePidRecord | null {
     engineId: r.engineId,
     agentUserId: r.agentUserId,
     conversationId: typeof r.conversationId === 'string' ? r.conversationId : '',
-    threadRootId: typeof r.threadRootId === 'string' ? r.threadRootId : null,
     cwd: typeof r.cwd === 'string' ? r.cwd : '',
     command: typeof r.command === 'string' ? r.command : '',
     args: r.args as string[],
@@ -265,13 +263,13 @@ export function describeReapSummary(summary: ReapSummary): { info: string | null
 
 /** 引擎 spawn 后落 pidfile(atomicWriteText:tmp+rename+chmod 0600 私有语义)。best-effort,失败不该阻断引擎启动。 */
 export async function writeEnginePidfile(record: EnginePidRecord): Promise<void> {
-  const file = path.join(enginePidDir(), enginePidfileName(record.agentUserId, record.conversationId, record.threadRootId))
+  const file = path.join(enginePidDir(), enginePidfileName(record.agentUserId, record.conversationId))
   await atomicWriteText(file, JSON.stringify(record))
 }
 
 /**
  * 删自己 pidfile 前的归属校验(#2146①):磁盘上的记录是否仍是「我这个组长 pgid」。
- * 文件名 = 三元组(agent,conversation,thread)哈希 → 引擎重启/换实例时,同三元组的**新实例会覆盖写同名 pidfile**。
+ * 文件名 = (agent,conversation)哈希 → 引擎重启/换实例时,同会话的**新实例会覆盖写同名 pidfile**。
  * 老实例的 exit handler 若无条件删,就删掉了新实例的 pidfile:新实例一旦被 SIGKILL/断电孤儿化,下次启动扫不到它 →
  * 进程组永久泄漏。故删前先核 pgid 一致(仍是我这轮 spawn 的组)才删。
  */
@@ -282,15 +280,14 @@ function pidfileBelongsToPgid(rec: EnginePidRecord | null, expectedPgid: number)
 /**
  * 优雅停止/子进程确认退出时删 pidfile(下次启动就不会把已停的引擎当孤儿回收)。ENOENT 无害。
  * @param expectedPgid 传入 = **归属校验后**才删(#2146①):仅当磁盘记录的 pgid == 此值(还是我这轮 spawn 的组)才删,
- *   否则(已被同三元组新实例覆盖写)保留 → 不误删新实例的 pidfile。不传 = 无条件删(无 pid 可校验时的兼容路径)。
+ *   否则(已被同会话新实例覆盖写)保留 → 不误删新实例的 pidfile。不传 = 无条件删(无 pid 可校验时的兼容路径)。
  */
 export async function deleteEnginePidfile(
   agentUserId: string,
   conversationId: string,
-  threadRootId: string | null | undefined,
   expectedPgid?: number,
 ): Promise<void> {
-  const file = path.join(enginePidDir(), enginePidfileName(agentUserId, conversationId, threadRootId))
+  const file = path.join(enginePidDir(), enginePidfileName(agentUserId, conversationId))
   if (expectedPgid !== undefined) {
     let rec: EnginePidRecord | null = null
     try {
@@ -298,7 +295,7 @@ export async function deleteEnginePidfile(
     } catch {
       return // 读不到/不存在 → 无我方 pidfile 可删(已被新实例覆盖后清、或从未写成)
     }
-    if (!pidfileBelongsToPgid(rec, expectedPgid)) return // 已被同三元组新实例覆盖 → 那是它的 pidfile,绝不删
+    if (!pidfileBelongsToPgid(rec, expectedPgid)) return // 已被同会话新实例覆盖 → 那是它的 pidfile,绝不删
   }
   await unlink(file).catch(() => {})
 }
