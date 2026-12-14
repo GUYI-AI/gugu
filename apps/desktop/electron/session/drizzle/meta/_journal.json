@@ -491,6 +491,13 @@
       "when": 1797102609103,
       "tag": "0070_message_store_off_the_log",
       "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "6",
+      "when": 1797184578506,
+      "tag": "0071_session_prompt_receipts",
+      "breakpoints": true
     }
   ]
 }
