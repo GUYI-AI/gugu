@@ -97,8 +97,8 @@ let withdrawOpener = () => {}
 
 // Who sits in a room: the agents of the case, or me alone.
 const rostersRead = vi.fn((chatId: string): Roster => ({ chat_id: chatId, v: 1, seats: groupMock.agents.length
-  ? groupMock.agents.map(agent => ({ user_id: (agent as { id: string }).id, role: 'member', type: 'agent', listen_mode: null }))
-  : [{ user_id: 'user-1', role: 'member', type: 'human', listen_mode: null }] }))
+  ? groupMock.agents.map(agent => ({ user_id: (agent as { id: string }).id, role: 'member', type: 'agent', listen_mode: null, joined_seq: 0, last_read_seq: 0 }))
+  : [{ user_id: 'user-1', role: 'member', type: 'human', listen_mode: null, joined_seq: 0, last_read_seq: 0 }] }))
 let unbindRooms = () => {}
 beforeEach(async () => {
   unbindRooms = bindTestRosters('user-1', rostersRead, true)

@@ -74,8 +74,8 @@ describe('roster deltas (@@@roster-delta)', () => {
   it('reads a seat that came (its read, where it joined) and one that left', () => {
     expect(readConversationEvent(CHAT, 'room', { kind: 'roster', v: 4, seats: [{ ...came(A, 2, 7), joined_at: 'T', person: { display_name: 'Ann' } }, left(B)] }, B)).toEqual({ kind: 'room', room: 'roster', v: 4,
       seats: [{ user_id: A, left: false, last_read_seq: 2, joined_seq: 7, type: 'human', role: 'member', listen_mode: 'active', joined_at: 'T', person: { display_name: 'Ann' } },
-        { user_id: B, left: true, last_read_seq: 0, joined_seq: null, type: 'human', role: null, listen_mode: null, joined_at: null, person: null }] })
-    expect(readConversationEvent(CHAT, 'room', { kind: 'roster', v: 4, seats: [came(A, 0, null)] }, B)).toMatchObject({ seats: [{ joined_seq: null }] })
+        { user_id: B, left: true, type: 'human', role: null, listen_mode: null, joined_at: null, person: null }] })
+    expect(() => readConversationEvent(CHAT, 'room', { kind: 'roster', v: 4, seats: [came(A, 0, null)] }, B), 'every seat has its join point').toThrow('joined_seq')
     expect(readConversationEvent(CHAT, 'room', { kind: 'roster', v: 4 }, B)).toEqual({ kind: 'room', room: 'roster', v: 4 })
     expect(() => readConversationEvent(CHAT, 'room', { kind: 'roster', v: 4, seats: [{ user_id: A }] }, B)).toThrow('seat')
   })

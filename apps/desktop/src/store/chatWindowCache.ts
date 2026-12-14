@@ -2,7 +2,7 @@ import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { mergeMessagesById } from '@gugu/core/shared/ui/messageListModels'
 import { ChatHistoryWindow, type HistoryWindow } from './chatHistoryWindow'
 import { trimToMessageWindow } from './chatMessageWindow'
-import { moveSeats, type RosterSeat } from '../lib/sync/rosterSeats'
+import { moveSeats, type RosterSeat, type SittingSeat } from '../lib/sync/rosterSeats'
 
 export type ConversationSnapshot = {
   messageWindow: HistoryWindow
@@ -22,7 +22,7 @@ export type ConversationSnapshot = {
 export type ConversationViewport = { chatId?: string | null; passive?: boolean; owner?: ChatWindowCache; following?: boolean; window?: ChatHistoryWindow; snapshot?: ConversationSnapshot; shared?: ConversationSnapshot }
 type Listener = (rows: MessageItem[]) => void
 /** A seat of the account's roster: its join point and read where the server sends them (list_rosters' sixth and seventh). */
-type HeldSeat = { user_id: string; joined_seq?: number; last_read_seq?: number }
+type HeldSeat = { user_id: string; joined_seq: number; last_read_seq: number }
 const NO_SEED = Object.freeze({ memberReadSeqs: Object.freeze({}), memberJoinSeqs: Object.freeze({}) })
 
 /** Account data and receipts are shared; each presenter owns its history range and navigation. */
@@ -48,7 +48,7 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
   rosterSaid(chatId: string, v: number, seats?: readonly RosterSeat[]): void {
     const seed = this.readSeeds.get(chatId), at = this.seedRosters.get(chatId)
     if (!seed || this.histories.get(chatId)?.stopReading || (at !== undefined && v <= at)) return
-    const moved = (prev: Record<string, number>, value: (seat: RosterSeat) => number | null) => moveSeats(prev, seats!, this.accountId, seat => seat.left ? null : value(seat))
+    const moved = (prev: Record<string, number>, value: (seat: SittingSeat) => number) => moveSeats(prev, seats!, this.accountId, seat => seat.left ? null : value(seat))
     // Every seat the event carries takes its read and join point from the event: a seat taken again starts over (@@@seed-seat).
     if (seats && at === v - 1) this.readSeeds.set(chatId, { memberReadSeqs: moved(seed.memberReadSeqs, seat => seat.last_read_seq), memberJoinSeqs: moved(seed.memberJoinSeqs, seat => seat.joined_seq) })
     else this.readSeeds.delete(chatId)
@@ -65,15 +65,14 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
     // orders who sits, not how far they read: a read the line drew may be newer than the roster's, so a seat at the seed's
     // join point keeps the further of the two. That is safe for a rejoin at the same point too: nothing came between leaving
     // and coming back, so the old read is at most the join point, and nothing at or below it counts the seat. Any other join
-    // point is a new seat and takes the roster's read. Seats without reads (a backend before roster reads) or not held at
-    // that version: not drawn until the line writes.
+    // point is a new seat and takes the roster's read. Seats not held at that version: not drawn until the line writes.
     const seats = held?.v === known ? held.seats.filter(seat => seat.user_id !== this.accountId) : null
-    if (seats?.every(seat => seat.last_read_seq !== undefined && seat.joined_seq !== undefined)) {
+    if (seats) {
       const read = (seat: HeldSeat) => seed.memberJoinSeqs[seat.user_id] === seat.joined_seq
-        ? Math.max(seed.memberReadSeqs[seat.user_id] ?? -1, seat.last_read_seq!) : seat.last_read_seq!
+        ? Math.max(seed.memberReadSeqs[seat.user_id] ?? -1, seat.last_read_seq) : seat.last_read_seq
       this.readSeeds.set(chatId, {
         memberReadSeqs: Object.fromEntries(seats.map(seat => [seat.user_id, read(seat)])),
-        memberJoinSeqs: Object.fromEntries(seats.map(seat => [seat.user_id, seat.joined_seq!])),
+        memberJoinSeqs: Object.fromEntries(seats.map(seat => [seat.user_id, seat.joined_seq])),
       })
       this.seedRosters.set(chatId, known)
     }

@@ -15,19 +15,17 @@ export const aliasKey = (alias: Pick<Alias, 'chat_id' | 'peer_user_id'>): string
 
 export type MyList = { rows: ListRow[]; people: Identity[]; unnamed: string[]; aliases: Alias[]; revision: string }
 
-/**
- * `joined_at`: where the seat stands in the room's order (joined_at, user_id), where the server says it. `joined_seq` and
- * `last_read_seq`: the seat's join point and read, as open_chat's reads say them, where the server sends both (a join
- * point is never null by the backend's contract).
- */
+/** `joined_at`: where the seat stands in the room's order (joined_at, user_id), where the server says it. `joined_seq`, `last_read_seq`: its join point (0: taken before join points were kept) and read, as open_chat's. */
 export type RosterSeat = { user_id: string; role: GroupMemberRole | null; type: string; listen_mode: string | null; joined_at?: string
-  joined_seq?: number; last_read_seq?: number }
+  joined_seq: number; last_read_seq: number }
 export type Roster = { chat_id: string; v: number; seats: RosterSeat[] }
 /**
  * On disk: a roster as read, or only a version of a room never read. `owed`: a newer version announced and not read yet,
  * so an open after a start still has to reach it (@@@roster-floor-kept).
  */
 export type StoredRoster = (Roster & { owed?: number }) | { chat_id: string; owed: number }
+/** Seats an older build stored without join points and reads leave the room known only by its version: read when looked at. */
+export const seatsWhole = (seats: readonly RosterSeat[]): boolean => seats.every(seat => Number.isSafeInteger(seat.joined_seq) && Number.isSafeInteger(seat.last_read_seq))
 /** Whether what is on disk is a roster this build wrote. */
 export const isStoredRoster = (value: unknown): value is StoredRoster => {
   const room = value as Partial<Roster & { owed: number }> | null
@@ -43,7 +41,7 @@ export const isStoredRoster = (value: unknown): value is StoredRoster => {
 export function mergeStoredRoster(stored: unknown, next: StoredRoster): StoredRoster {
   if (!isStoredRoster(stored) || stored.chat_id !== next.chat_id) return next
   const known = (row: StoredRoster) => Math.max('v' in row ? row.v : -1, row.owed ?? -1)
-  const rosterOf = (row: StoredRoster): Roster | null => 'seats' in row ? { chat_id: row.chat_id, v: row.v, seats: row.seats } : null
+  const rosterOf = (row: StoredRoster): Roster | null => 'seats' in row && seatsWhole(row.seats) ? { chat_id: row.chat_id, v: row.v, seats: row.seats } : null
   const old = rosterOf(stored), now = rosterOf(next)
   const room = old && (!now || old.v > now.v) ? old : now
   const owed = Math.max(known(stored), known(next))
@@ -85,11 +83,9 @@ export function readRosters(data: unknown): { rooms: Roster[]; people: Identity[
       seats: list(room, 'seats', `roster of ${chatId}`).map((seat): RosterSeat => {
         if (!Array.isArray(seat) || typeof seat[0] !== 'string' || typeof seat[2] !== 'string') throw new Error(`roster of ${chatId} has a malformed seat`)
         const [user_id, role, type, listenMode, joinedAt, joinedSeq, lastRead] = seat
-        // A backend before roster reads sends five; a join point or read that is not a number is left out with the other.
-        const reads = Number.isSafeInteger(joinedSeq) && Number.isSafeInteger(lastRead)
+        if (!Number.isSafeInteger(joinedSeq) || !Number.isSafeInteger(lastRead)) throw new Error(`roster of ${chatId} has a seat without its join point and read`)
         return { user_id, role: (role ?? null) as GroupMemberRole | null, type, listen_mode: typeof listenMode === 'string' ? listenMode : null,
-          ...(typeof joinedAt === 'string' ? { joined_at: joinedAt } : {}),
-          ...(reads ? { joined_seq: joinedSeq as number, last_read_seq: lastRead as number } : {}) }
+          ...(typeof joinedAt === 'string' ? { joined_at: joinedAt } : {}), joined_seq: joinedSeq as number, last_read_seq: lastRead as number }
       }),
     }
   })

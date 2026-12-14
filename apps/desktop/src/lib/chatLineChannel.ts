@@ -66,7 +66,7 @@ function takeSeats(line: ChatLine, seats: readonly RosterSeat[], answer?: Opened
     moveSeats(prev, seats, line.userId, seat => seat.left && !answer ? null : value(seat))
   // Seats its answer covers are as the answer has them: what was said of them before (an older seat's read) is undone.
   if (answer) line.setMemberReadSeqs(prev => moved(prev, seat => answer.reads[seat.user_id]), prev => moved(prev, seat => answer.joins?.[seat.user_id]))
-  else line.setMemberReadSeqs(prev => moved(prev, seat => seat.last_read_seq), prev => moved(prev, seat => seat.joined_seq))
+  else line.setMemberReadSeqs(prev => moved(prev, seat => seat.left ? null : seat.last_read_seq), prev => moved(prev, seat => seat.left ? null : seat.joined_seq))
 }
 
 export function attachChatLine(line: ChatLine, at: ConversationConnection = connection): () => void {

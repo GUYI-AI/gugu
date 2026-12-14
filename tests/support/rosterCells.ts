@@ -7,8 +7,8 @@ import { announceRosterCells, bindRosters } from '../../apps/desktop/src/lib/ros
 /** A drawn snapshot's members as the seats of a roster cell (@@@roster-cell). */
 function seatsOf(snapshot: GroupCollabSnapshot): RosterSeat[] {
   return [
-    ...snapshot.humans.map((member): RosterSeat => ({ user_id: member.id, role: member.role, type: member.type, listen_mode: null })),
-    ...snapshot.agents.map((member): RosterSeat => ({ user_id: member.id, role: member.role, type: 'agent', listen_mode: member.listen_mode })),
+    ...snapshot.humans.map((member): RosterSeat => ({ user_id: member.id, role: member.role, type: member.type, listen_mode: null, joined_seq: 0, last_read_seq: 0 })),
+    ...snapshot.agents.map((member): RosterSeat => ({ user_id: member.id, role: member.role, type: 'agent', listen_mode: member.listen_mode, joined_seq: 0, last_read_seq: 0 })),
   ]
 }
 
@@ -38,7 +38,7 @@ export const bindMembers = (viewerId: string, rooms: Readonly<Record<string, rea
 const bindMembersOf = (viewerId: string, members: (chatId: string) => readonly string[] | undefined): () => void =>
   bindTestRosters(viewerId, (id) => {
     const seated = members(id)
-    return seated ? { chat_id: id, v: 1, seats: seated.map(user_id => ({ user_id, role: null, type: 'human', listen_mode: null })) } : null
+    return seated ? { chat_id: id, v: 1, seats: seated.map(user_id => ({ user_id, role: null, type: 'human', listen_mode: null, joined_seq: 0, last_read_seq: 0 })) } : null
   }, true)
 
 export function rosterOf(chatId: string, snapshot: GroupCollabSnapshot, v = 1): Roster {

@@ -45,7 +45,7 @@ export function openedBatch(chatId: string, viewerId: string, answer: unknown, s
     const read = record(item, `${what} read`)
     if (typeof read.user_id !== 'string' || !read.user_id) throw new Error(`${what} read requires user_id`)
     reads[read.user_id] = count(read, 'last_read_seq', `${what} read`)
-    if (read.joined_seq !== undefined && read.joined_seq !== null) joins[read.user_id] = count(read, 'joined_seq', `${what} read`)
+    joins[read.user_id] = count(read, 'joined_seq', `${what} read`)
   }
   // The newest main-stream messages through the conversation's latest seq: a full page reaches back to its oldest row,
   // a short one to the start.

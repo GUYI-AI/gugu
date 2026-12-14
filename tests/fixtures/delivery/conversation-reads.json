@@ -1,5 +1,5 @@
 {
- "note": "Backend channel samples at aa5b596 (fake ids): one open_chat answer and two events_since answers. view_v (10065de) added by hand: 0, no private change.",
+ "note": "Backend channel samples at aa5b596 (fake ids): one open_chat answer and two events_since answers. view_v (10065de) added by hand: 0, no private change. Reads carry joined_seq (0: the backfill of seats taken before join points were kept).",
  "open_chat": {
   "ev": 5,
   "room": {
@@ -23,11 +23,11 @@
    {
     "user_id": "aaaaaaaa-0000-4000-8000-000000000001",
     "last_read_seq": 0
-   },
+   , "joined_seq": 0},
    {
     "user_id": "bbbbbbbb-0000-4000-8000-000000000002",
     "last_read_seq": 2
-   }
+   , "joined_seq": 0}
   ],
   "latest": [
    {

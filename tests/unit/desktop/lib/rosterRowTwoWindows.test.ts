@@ -6,7 +6,7 @@ import { createMemoryLocalSyncDb, openLocalSyncDb, type LocalImDbAdapter } from 
 // Q1320: every window of an account writes the same database (@@@roster-row-merge). A late row from one window does not
 // lower the version another stored, nor empty its roster.
 type Row = { chat_id: string; v?: number; seats?: unknown[]; owed?: number }
-const seats = [{ user_id: 'me', role: 'owner', type: 'human', listen_mode: null }]
+const seats = [{ user_id: 'me', role: 'owner', type: 'human', listen_mode: null, joined_seq: 0, last_read_seq: 0 }]
 const full = (v: number, owed?: number): Row => ({ chat_id: 'g1', v, seats, ...(owed === undefined ? {} : { owed }) })
 const only = (owed: number): Row => ({ chat_id: 'g1', owed })
 

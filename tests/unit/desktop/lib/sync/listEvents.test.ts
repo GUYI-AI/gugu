@@ -29,21 +29,21 @@ describe('an answer counts only when it is whole', () => {
     expect(readMyList(answer).unnamed).toEqual([])
   })
   it('list_rosters: a room cut short fails the read', () => {
-    const room = { chat_id: 'g', complete: true, roster_v: 2, seats: [['u', 'owner', 'human', null]] }
+    const room = { chat_id: 'g', complete: true, roster_v: 2, seats: [['u', 'owner', 'human', null, null, 0, 0]] }
     const people = [{ id: 'u', type: 'human', display_name: 'U' }]
     expect(readRosters({ complete: true, rooms: [room], people }).rooms[0]).toMatchObject({ chat_id: 'g', v: 2, seats: [{ user_id: 'u', role: 'owner' }] })
     expect(() => readRosters({ complete: true, rooms: [{ ...room, complete: false }], people })).toThrow()
     expect(readRosters({ complete: true, rooms: [room], people: [] })).toMatchObject({ rooms: [{ chat_id: 'g' }], unnamed: ['u'] })
   })
-  // gugu-supabase #659: a seat's join point and read, as open_chat's reads. A join point is never null by the backend's
-  // contract: a seat sending one, or a malformed field, is read as from an older backend.
-  it('list_rosters: a seat with its join point and read, and one from an older backend without them', () => {
+  // gugu-supabase #659 and the backfill: a seat's join point and read, as open_chat's reads. Every seat has both (a seat
+  // taken before join points were kept has 0); one without them, or with a malformed one, fails the read.
+  it('list_rosters: a seat with its join point and read; one without them fails the read', () => {
     const seats = (...seat: unknown[][]) => readRosters({ complete: true, rooms: [{ chat_id: 'g', complete: true, roster_v: 2, seats: seat }], people: [] }).rooms[0]!.seats
     expect(seats(['u', 'member', 'human', null, 'T', 7, 9])).toEqual([
       { user_id: 'u', role: 'member', type: 'human', listen_mode: null, joined_at: 'T', joined_seq: 7, last_read_seq: 9 }])
-    expect(seats(['u', 'member', 'human', null, 'T'])).toEqual([{ user_id: 'u', role: 'member', type: 'human', listen_mode: null, joined_at: 'T' }])
-    for (const bad of [['u', 'member', 'human', null, 'T', null, 4], ['u', 'member', 'human', null, 'T', '7', 9], ['u', 'member', 'human', null, 'T', 7, null], ['u', 'member', 'human', null, 'T', 1.5, 9]])
-      expect(seats(bad)[0]).not.toHaveProperty('last_read_seq')
+    expect(seats(['u', 'member', 'human', null, 'T', 0, 0])[0]).toMatchObject({ joined_seq: 0, last_read_seq: 0 })
+    for (const bad of [['u', 'member', 'human', null, 'T'], ['u', 'member', 'human', null, 'T', null, 4], ['u', 'member', 'human', null, 'T', '7', 9], ['u', 'member', 'human', null, 'T', 7, null], ['u', 'member', 'human', null, 'T', 1.5, 9]])
+      expect(() => seats(bad)).toThrow('without its join point and read')
   })
 })
 

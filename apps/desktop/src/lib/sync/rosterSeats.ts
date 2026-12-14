@@ -6,8 +6,9 @@ import { count, record } from './wire'
  * One seat of a roster event's delta: who sits (their read position, where they joined, role, kind, listen mode; with
  * `joined_at` and `person` when they were not in the roster before the event), or who left.
  */
-export type RosterSeat = { user_id: string; left: boolean; last_read_seq: number; joined_seq: number | null; type: string
-  role: string | null; listen_mode: string | null; joined_at: string | null; person: Record<string, unknown> | null }
+type SeatFacts = { user_id: string; type: string; role: string | null; listen_mode: string | null; joined_at: string | null }
+export type SittingSeat = SeatFacts & { left: false; last_read_seq: number; joined_seq: number; person: Record<string, unknown> | null }
+export type RosterSeat = SittingSeat | (SeatFacts & { left: true; person: null })
 
 export function readRosterSeats(value: unknown, what: string): RosterSeat[] {
   if (!Array.isArray(value)) throw new Error(`${what} has malformed seats`)
@@ -16,10 +17,9 @@ export function readRosterSeats(value: unknown, what: string): RosterSeat[] {
     const seat = record(item, `${what} seat`)
     if (typeof seat.user_id !== 'string' || !seat.user_id || typeof seat.left !== 'boolean' || typeof seat.type !== 'string') throw new Error(`${what} seat requires user_id, left and type`)
     const sits = { user_id: seat.user_id, type: seat.type, role: optional(seat, 'role'), listen_mode: optional(seat, 'listen_mode'), joined_at: optional(seat, 'joined_at') }
-    if (seat.left) return { ...sits, left: true, last_read_seq: 0, joined_seq: null, person: null }
-    const joined = seat.joined_seq === null ? null : count(seat, 'joined_seq', `${what} seat`)
+    if (seat.left) return { ...sits, left: true, person: null }
     const person = seat.person === undefined ? null : record(seat.person, `${what} seat person`)
-    return { ...sits, left: false, last_read_seq: count(seat, 'last_read_seq', `${what} seat`), joined_seq: joined, person }
+    return { ...sits, left: false, last_read_seq: count(seat, 'last_read_seq', `${what} seat`), joined_seq: count(seat, 'joined_seq', `${what} seat`), person }
   })
 }
 

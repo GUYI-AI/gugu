@@ -903,7 +903,7 @@ describe('第一次打开聊天时问通知权限', () => {
 // Strengthened from #5475's cases (Dot's six, the two interleavings, a join at the first open): every frame drawn is a
 // right ring (no empty one, none held back on the ordinary path, no 0/2 → 2/3 jump) and a join or leave reads nothing.
 describe('roster deltas keep the rings current with no read', () => {
-  const came = (id: string, read = 0, joined: number | null = 2) => ({ user_id: id, type: 'human', left: false, role: 'member', listen_mode: 'active', last_read_seq: read, joined_seq: joined })
+  const came = (id: string, read = 0, joined = 2) => ({ user_id: id, type: 'human', left: false, role: 'member', listen_mode: 'active', last_read_seq: read, joined_seq: joined })
   const gone = (id: string) => ({ user_id: id, type: 'human', left: true })
   const mine = (id: string, chatId: string, seq: number) => message({ id, chat_id: chatId, seq, sender_user_id: 'user1', is_mine: true, content: id, to_user_ids: [] })
 
@@ -978,11 +978,11 @@ describe('roster deltas keep the rings current with no read', () => {
     } finally { g.harness.cleanup(); readSeqs.mockReset() }
   })
 
-  it('a member from before the server knew joins (joined_seq null) counts as always there', async () => {
+  it('a member from before the server kept join points (the backfill\'s 0) counts as always there', async () => {
     const id = 'delta-old-member'
     const g = await opened(id, [mine('m2', id, 2)], { a: 2, b: 1 })
     try {
-      await g.roster(1, [came('c', 0, null)])
+      await g.roster(1, [came('c', 0, 0)])
       expect(g.ring('m2')).toBe('1/3')
       expect(g.opens()).toBe(1)
     } finally { g.harness.cleanup(); readSeqs.mockReset() }
@@ -1440,24 +1440,30 @@ describe('roster deltas keep the rings current with no read', () => {
   // left goes at once; someone who came (a whole read has no read or join point for them) leaves it undrawn.
   // mac1 (03f65970): a whole read found a newcomer and the drawn rings went for 12.3 s; Q1320 round 3: an id that left
   // and came back kept its old seat's read (1/1 read where 0/0 was right). With roster reads (list_rosters' sixth and
-  // seventh) the seed follows seat by seat (@@@seed-seat), told by join point (every seat has one, the backend having
-  // filled the old ones); from a backend without them it is not drawn until the line writes. a and b joined at 1.
+  // seventh) the seed follows seat by seat (@@@seed-seat), told by join point: every seat has one, the backend filling a
+  // seat taken before join points were kept with 0, before any message. a and b joined at 1, unless a case says.
+  // The backfill's one-time passage: a seed drawn before it knew no join point for a and b (open_chat gave none), so the
+  // first whole read after it (0) is another join point, and a seat takes the roster's read. That read is as new as the
+  // seed's but for a read event that came after the roster was answered and before it landed: then that one member's read
+  // goes back until the line writes it again (here, the open's answer), and nothing is drawn as read that was not.
   it.each([
-    ['a leave', true, [['user1', 1, 0], ['b', 1, 1]], { b: 1 }, { b: 1 }, '0/1'],
-    ['a join after the messages', true, [['user1', 1, 0], ['a', 1, 3], ['b', 1, 1], ['c', 3, 0]], { a: 3, b: 1, c: 0 }, { a: 1, b: 1, c: 3 }, '1/2'],
-    ['a left and came back, b left', true, [['user1', 1, 0], ['a', 3, 0]], { a: 0 }, { a: 3 }, '0/0'],
-    ['a leave, from a backend without roster reads', false, [['user1', 1, 0], ['b', 1, 1]], {}, {}, '0/1'],
+    ['a leave', [['user1', 1, 0], ['b', 1, 1]], { b: 1 }, { b: 1 }, '0/1'],
+    ['a join after the messages', [['user1', 1, 0], ['a', 1, 3], ['b', 1, 1], ['c', 3, 0]], { a: 3, b: 1, c: 0 }, { a: 1, b: 1, c: 3 }, '1/2'],
+    ['a left and came back, b left', [['user1', 1, 0], ['a', 3, 0]], { a: 0 }, { a: 3 }, '0/0'],
     // Q1395: the roster version orders who sits, not reads; a's read the line drew (3) is newer than the roster's (2).
-    ['a join, and a read the roster is behind on', true, [['user1', 1, 0], ['a', 1, 2], ['b', 1, 1], ['c', 3, 0]], { a: 3, b: 1, c: 0 }, { a: 1, b: 1, c: 3 }, '1/2'],
-    ['a leave, and a read the roster is behind on', true, [['user1', 1, 0], ['a', 1, 2]], { a: 3 }, { a: 1 }, '1/1 read'],
-  ] as const)('a whole read lands with %s after a reopened window drew its seed', async (mode, reads, seats, drawn, joins, answered) => {
+    ['a join, and a read the roster is behind on', [['user1', 1, 0], ['a', 1, 2], ['b', 1, 1], ['c', 3, 0]], { a: 3, b: 1, c: 0 }, { a: 1, b: 1, c: 3 }, '1/2'],
+    ['a leave, and a read the roster is behind on', [['user1', 1, 0], ['a', 1, 2]], { a: 3 }, { a: 1 }, '1/1 read'],
+    ['the backfill: a seed with no join points, the first whole read at 0', [['user1', 0, 0], ['a', 0, 3], ['b', 0, 1]], { a: 3, b: 1 }, { a: 0, b: 0 }, '1/2', {}],
+    ['the backfill, and a read event between the roster\'s answer and its landing', [['user1', 0, 0], ['a', 0, 2], ['b', 0, 1]], { a: 2, b: 1 }, { a: 0, b: 0 }, '1/2', {}, '0/2'],
+    ['old members at 0, the roster first', [['user1', 0, 0], ['a', 0, 2], ['b', 0, 1]], { a: 3, b: 1 }, { a: 0, b: 0 }, '1/2', { a: 0, b: 0 }],
+  ] as const)('a whole read lands with %s after a reopened window drew its seed', async (mode, seats, drawn, joins, answered, openJoins?: Record<string, number>, between?: string) => {
     const { bindRosters, announceRosterCells } = await import('../../../../apps/desktop/src/lib/rosterChanges')
     let known = 0, held: ReadonlyArray<readonly [string, number, number]> = [['user1', 1, 0], ['a', 1, 3], ['b', 1, 1]]
     const unbind = bindRosters('user1', { failed: () => false, look: () => () => undefined, read: async () => null, stop: () => undefined, version: () => known,
       get: chatId => ({ chat_id: chatId, v: known, seats: held.map(([user_id, joined_seq, last_read_seq]) => ({ user_id, role: 'member' as const, type: 'human', listen_mode: null,
-        ...(reads ? { joined_seq, last_read_seq } : {}) })) }) })
-    const id = 'q-seed-follows-' + mode.split(' ').slice(0, 3).join('-')
-    const g = await opened(id, [mine('m2', id, 2), mine('m3', id, 3)], { a: 3, b: 1 }, { a: 1, b: 1 })
+        joined_seq, last_read_seq })) }) })
+    const id = 'q-seed-follows-' + mode.split(' ').slice(0, 6).join('-')
+    const g = await opened(id, [mine('m2', id, 2), mine('m3', id, 3)], { a: 3, b: 1 }, openJoins ?? { a: 1, b: 1 })
     const answer = deferred<Record<string, number>>()
     try {
       await act(async () => { select(null) })
@@ -1469,9 +1475,10 @@ describe('roster deltas keep the rings current with no read', () => {
       const frame = framesOf(id).at(-1)!
       expect(frame.memberReadSeqs).toEqual(drawn)
       expect(frame.memberJoinSeqs).toEqual(joins)
+      if (between) await vi.waitFor(() => expect(g.ring('m3'), 'that read back until the line writes it, never drawn read').toBe(between), WAIT)
       rosterV.current = 1
       joinSeqs.mockReset().mockImplementation((chatId): Record<string, number> => chatId === id ? joins : {})
-      await act(async () => { answer.resolve(Object.keys(drawn).length ? drawn : { b: 1 }); await conversationOpened('user1', id) })
+      await act(async () => { answer.resolve(between ? { a: 3, b: 1 } : Object.keys(drawn).length ? drawn : { b: 1 }); await conversationOpened('user1', id) })
       await vi.waitFor(() => expect(g.ring('m3')).toBe(answered), WAIT)
     } finally { answer.resolve({}); unbind(); g.harness.cleanup(); readSeqs.mockReset() }
   })
