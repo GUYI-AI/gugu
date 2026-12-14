@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Avatar } from '@/components/Avatar'
 import { Button } from '@/components/ui/Button'
 import { RefreshFailed } from '@/components/ui/RefreshFailed'
+import { isImeComposing } from '@/lib/ime'
 import { SearchField } from '@/components/ui/SearchField'
 import { SegmentedTabs } from '@/components/ui/SegmentedTabs'
 import { Folder } from '@/lib/icons'
@@ -125,6 +126,7 @@ function OrganizationSearch({ context, tree, phone, onPerson, onDepartment }: {
   const done = (act: () => void) => { setQuery(''); act() }
   const failed = people.state === 'error' ? people : agents.state === 'error' ? agents : null
   return <div className="gg-team-organization-search" onKeyDown={event => {
+    if (isImeComposing(event)) { event.stopPropagation(); return }
     if (event.key === 'Escape' && query) { event.stopPropagation(); setQuery('') }
     if (event.key === 'Enter' && event.target instanceof HTMLInputElement) event.currentTarget.querySelector<HTMLButtonElement>('[role=group] button')?.click()
   }}>
