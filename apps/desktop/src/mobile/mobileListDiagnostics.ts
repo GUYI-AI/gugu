@@ -1,3 +1,4 @@
+import { loadFor, loadOnce } from '@/lib/loadOnce'
 import { rendererLogger } from '@/lib/log'
 import type { SidebarTab } from '@gugu/core/shared/enums/sidebarTabModels'
 import type { ChatKind } from '@gugu/core/shared/types/chat'
@@ -35,21 +36,17 @@ type Diagnostic = { sequence: number; at: number; suppressed: number } & Observa
 function createMobileListDiagnostics(output: (entry: Diagnostic) => void = () => {}, now = Date.now) {
   let entries: Diagnostic[] = [], sequence = 0, windowAt = now(), emitted = 0, suppressed = 0
   let previous = new Map<string, ListRowFacts>(), lastCounts = '', shellSignature = ''
-  let generation = 0, queued = 0, pending = Promise.resolve(), key: Promise<CryptoKey> | undefined
-  const tokens = new Map<string, Promise<string | null>>()
+  let generation = 0, queued = 0, pending = Promise.resolve()
+  // A non-extractable random key per signed-in shell lifetime. Never stored or logged.
+  const shellKey = () => loadOnce(() => crypto.subtle.generateKey({ name: 'HMAC', hash: 'SHA-256', length: 256 }, false, ['sign']))
+  let key = shellKey()
+  const tokens = new Map<string, Promise<string>>()
   const token = (id: string) => {
-    if (!tokens.has(id) && tokens.size < 2048) {
-      const hash = async () => {
-        try {
-          // A non-extractable random key per signed-in shell lifetime. Never stored or logged.
-          key ??= crypto.subtle.generateKey({ name: 'HMAC', hash: 'SHA-256', length: 256 }, false, ['sign'])
-          const bytes = await crypto.subtle.sign('HMAC', await key, new TextEncoder().encode(id))
-          return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('')
-        } catch { return null } // No error text or unsafe unhashed fallback enters a diagnostic.
-      }
-      tokens.set(id, hash())
-    }
-    return tokens.get(id) ?? Promise.resolve(null)
+    if (!tokens.has(id) && tokens.size >= 2048) return Promise.resolve(null)
+    return loadFor(tokens, id, async () => {
+      const bytes = await crypto.subtle.sign('HMAC', await key(), new TextEncoder().encode(id))
+      return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('')
+    }).catch(() => null) // No error text or unsafe unhashed fallback enters a diagnostic.
   }
   const emit = (input: () => Observation | Promise<Observation>) => {
     const at = now()
@@ -108,7 +105,7 @@ function createMobileListDiagnostics(output: (entry: Diagnostic) => void = () =>
     recent() { return { version: 1, entries: JSON.parse(JSON.stringify(entries)) as Diagnostic[], suppressed } },
     settled() { return pending },
     reset() {
-      generation++; queued = 0; pending = Promise.resolve(); key = undefined
+      generation++; queued = 0; pending = Promise.resolve(); key = shellKey()
       entries = []; previous.clear(); tokens.clear(); lastCounts = ''; shellSignature = ''
       sequence = 0; emitted = 0; suppressed = 0; windowAt = now()
     },
