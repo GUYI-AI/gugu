@@ -383,8 +383,8 @@ div.gg-phone-setup-body { display: flex; flex: 1 1 auto; flex-direction: column;
   align-content: start;
   align-items: start;
   row-gap: 0;
-  min-height: 88px;
-  padding-block: 10px 8px;
+  min-height: 87px;
+  padding-block: 9px 8px;
   padding-inline: 20px 0;
 }
 .gg-settings-detail[data-mobile] .gg-phone-device-list .gg-device-summary[data-slot] > svg:first-child { width: 20px; height: 20px; }
@@ -421,7 +421,7 @@ div.gg-phone-setup-body { display: flex; flex: 1 1 auto; flex-direction: column;
 }
 .gg-settings-detail[data-mobile] .gg-phone-device-list .gg-device-summary[data-slot] > .gg-device-chevron {
   position: relative;
-  inset-block-start: 2px;
+  inset-block-start: 3px;
   inset-inline-end: 1px;
   width: 16px;
   height: 16px;
