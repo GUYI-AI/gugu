@@ -33,20 +33,20 @@ export function turnInputs(turn: TranscriptTurn): TurnInputs {
   return { items, before, last };
 }
 
-export function replySource(turn: TranscriptTurn, batchOwnerId?: string, options: { includeThreads?: boolean } = {}): DeliveryReadFacts | null {
+export function replySource(turn: TranscriptTurn, batchOwnerId?: string): DeliveryReadFacts | null {
   const input = turn.items.filter(item => item.kind === 'message' && item.role === 'user').at(-1);
   if (input?.kind !== 'message') return null;
-  return replySourceText(input.text, batchOwnerId, options);
+  return replySourceText(input.text, batchOwnerId);
 }
 
-function replySourceText(text: string, batchOwnerId?: string, options: { includeThreads?: boolean } = {}): DeliveryReadFacts | null {
+function replySourceText(text: string, batchOwnerId?: string): DeliveryReadFacts | null {
   const envelope = readDeliveryEnvelope(text);
   const segments = envelope?.segments ?? [];
   const sameOwnerBatch = batchOwnerId && segments.every(segment => segment.facts?.route === 'chat'
     && segment.facts.fromId === `user:${batchOwnerId}` && segment.facts.chat === segments[0]?.facts?.chat
-    && !segment.facts.thread && !segment.facts.whisperTo);
+    && !segment.facts.whisperTo);
   const facts = segments.length === 1 || sameOwnerBatch ? segments.at(-1)?.facts : null;
-  return facts?.route === 'chat' && facts.messageId && facts.chat && (options.includeThreads || !facts.thread) && !facts.whisperTo ? facts : null;
+  return facts?.route === 'chat' && facts.messageId && facts.chat && !facts.whisperTo ? facts : null;
 }
 
 export function sourceChatMatches(facts: DeliveryReadFacts, chatId: unknown): boolean {
@@ -103,8 +103,6 @@ export type AgentSendTarget =
       conversationId: string | null;
       /** The send's original address, for the host to resolve when there is no canonical source link. */
       chatId?: string;
-      /** The thread this session is bound to: a send to the delivery's own chat lands there (the server, not the agent, picks it). */
-      threadRootId: string | null;
       whisper: boolean;
       /**
        * A send back into the private chat it was answering: the other person in it, by name. The host's name for a
@@ -153,7 +151,7 @@ function chatSendTarget(args: Record<string, unknown>, item: TranscriptItem, inp
   const { peer, recipientUserId } = sendRecipient(args, source);
   return { kind: 'chat', conversationId,
     ...(!conversationId && typeof args.chat_id === 'string' ? { chatId: args.chat_id } : {}),
-    threadRootId: here && !whisper ? facts.thread : null, whisper, ...(peer ? { peer } : {}), ...(recipientUserId ? { recipientUserId } : {}) };
+    whisper, ...(peer ? { peer } : {}), ...(recipientUserId ? { recipientUserId } : {}) };
 }
 
 /** Text and file sends share a destination; a captionless file does not have `text` to parse. */

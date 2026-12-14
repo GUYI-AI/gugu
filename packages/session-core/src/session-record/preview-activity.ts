@@ -8,7 +8,7 @@ const sender = z.object({
 const addresses: z.ZodType<SendAddresses> = z.object({
   target: z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('chat'), conversationId: z.string().nullable(), chatId: z.string().optional(),
-      threadRootId: z.string().nullable(), whisper: z.boolean(), peer: z.string().optional(), recipientUserId: z.string().optional() }),
+      whisper: z.boolean(), peer: z.string().optional(), recipientUserId: z.string().optional() }),
     z.object({ kind: z.literal('session'), count: z.number() }),
   ]),
   recipients: z.array(z.string()).nullable(), recipientsExplicit: z.boolean().optional(),

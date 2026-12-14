@@ -39,7 +39,7 @@ function deliveredText(item: SendCall, file: FileGroup | undefined, source: Retu
 
 /** Keep delivered replies visible even when the process that sent them is folded. */
 export function withSentReplies(turn: TranscriptTurn, { allDestinations = false }: ReplyOptions = {}): TranscriptTurn {
-  const source = replySource(turn, undefined, { includeThreads: true });
+  const source = replySource(turn);
   const inputs = turnInputs(turn), { items } = inputs;
   const files = sentFileGroups(turn, inputs);
   if (!source && !allDestinations && !files.length) return turn;

@@ -30,15 +30,15 @@ describe('Agent reply failures, one row per answered question', () => {
     expect(projectTurnFailureMessages([first, other, reply('success', 3)])[0]!.turnFailure).toEqual({ count: 1, recovered: true })
   })
 
-  it('starts a new incident after success, while keeping threads and Agents separate', () => {
-    const rows = [failure('first', 1), failure('thread', 2, 'network', { thread_root_id: 'topic' }),
+  it('starts a new incident after success, while keeping Agents separate', () => {
+    const rows = [failure('first', 1),
       failure('other-agent', 3, 'network', { sender_user_id: 'other' }), reply('success', 4), failure('new', 5)]
     const projected = projectTurnFailureMessages(rows)
     expect(projected.map(row => [row.id, row.turnFailure])).toEqual([
-      ['first', { count: 1, recovered: true }], ['thread', { count: 1, recovered: false }],
+      ['first', { count: 1, recovered: true }],
       ['other-agent', { count: 1, recovered: false }], ['success', undefined], ['new', { count: 1, recovered: false }],
     ])
-    expect(projected[4]!.reply_to_message_id).toBe('source')
+    expect(projected[3]!.reply_to_message_id).toBe('source')
   })
 
   it('keeps each person\'s answer apart, with its quote, and recovers them all with the Agent\'s next reply', () => {
@@ -50,9 +50,9 @@ describe('Agent reply failures, one row per answered question', () => {
     expect(projectTurnFailureMessages([...rows, reply('success', 3)]).map(row => row.turnFailure?.recovered)).toEqual([true, true, undefined])
   })
 
-  it('does not recover from a pending, failed, retracted or different-thread message', () => {
+  it('does not recover from a pending, failed or retracted message', () => {
     for (const extra of [{ seq: 0 }, { local_send_state: 'failed' as const }, { local_send_state: 'sending' as const },
-      { retracted_at: '2026-12-03T00:00:00Z' }, { thread_root_id: 'other' }]) {
+      { retracted_at: '2026-12-03T00:00:00Z' }]) {
       expect(projectTurnFailureMessages([failure('f', 1), reply('not-success', 2, extra)])[0]!.turnFailure?.recovered).toBe(false)
     }
   })
