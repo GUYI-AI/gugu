@@ -2,7 +2,6 @@ import { SESSION_DETAILS_BATCH_SIZE, SESSION_PREVIEW_CONCURRENCY, type RemoteSes
 import { inArray, sql } from 'drizzle-orm';
 import { readAcpSessionSummaries } from '@main/core/acp/session-summary-reader';
 import { db } from '@main/db/client';
-import { sessions } from '@main/db/schema';
 import { familyOf, setSessionParent } from '../session-family';
 import { archiveSession } from '../archiveSession';
 import { sessionPlatformModels } from '../platform-model-selection';
