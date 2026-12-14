@@ -6,16 +6,19 @@ import { getRendererSession } from '@/lib/sessionPublication'
 
 const STORE_KEY = 'gugu.deviceFreeCredits.v1'
 
+function readRecord(): DeviceClaimRecord {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(STORE_KEY) ?? '{}')
+    return parsed && typeof parsed === 'object' ? parsed as DeviceClaimRecord : {}
+  } catch {
+    return {}
+  }
+}
+
 export const androidClaimStore: DeviceClaimStore = {
-  read: async () => {
-    try {
-      const parsed: unknown = JSON.parse(localStorage.getItem(STORE_KEY) ?? '{}')
-      return parsed && typeof parsed === 'object' ? parsed as DeviceClaimRecord : {}
-    } catch {
-      return {}
-    }
-  },
-  write: async (record) => { localStorage.setItem(STORE_KEY, JSON.stringify(record)) },
+  read: async () => readRecord(),
+  // 读-改-写在同一个同步段里:换号时两个账号的认领交错,也只改各自那一格。
+  record: async (userId, status) => { localStorage.setItem(STORE_KEY, JSON.stringify({ ...readRecord(), [userId]: status })) },
 }
 
 /** 「我的 → 账户」读这台手机给这个账号认领的结果(device_full 时提示)。 */
