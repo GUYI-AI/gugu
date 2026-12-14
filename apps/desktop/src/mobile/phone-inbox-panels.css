@@ -43,7 +43,7 @@
   font-weight: 500;
 }
 [data-phone-shell] [data-testid='agent-watch-projects'] .gg-pane-header[data-mobile] {
-  padding: 4px 8px;
+  padding: 10px 12px 4px;
   min-height: 52px;
   height: auto;
   gap: 12px;
@@ -53,11 +53,15 @@
   font-weight: 600;
   line-height: var(--phone-name-line);
 }
+[data-phone-shell] [data-testid='agent-watch-projects'] [data-testid='agent-watch-create-session'] > svg {
+  width: 22px;
+  height: 22px;
+}
 [data-phone-shell] [data-testid='agent-watch-projects'] .gg-aw-body {
   padding: 8px 20px max(32px, env(safe-area-inset-bottom));
 }
 [data-phone-shell] [data-testid='agent-watch-projects'] .gg-aw-list { padding: 0; margin: 0; }
-[data-phone-shell] [data-testid='agent-watch-projects'] .gg-aw-list > [data-slot='section-label'],
+[data-phone-shell] [data-testid='agent-watch-projects'] .gg-aw-list > [data-slot='section-label'][data-interactive],
 [data-phone-shell] [data-testid='agent-watch-projects'] .gg-aw-item {
   min-height: 48px;
   padding: 8px 0;
@@ -66,6 +70,14 @@
   line-height: var(--phone-name-line);
   font-weight: 500;
   color: var(--fg);
+}
+[data-phone-shell] [data-testid='agent-watch-projects'] .gg-aw-list > [data-slot='section-label'][data-interactive] > svg:first-child {
+  width: 20px;
+  height: 20px;
+}
+[data-phone-shell] [data-testid='agent-watch-projects'] .gg-aw-item .gg-list-row-title {
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
 }
 [data-phone-shell] [data-testid='agent-watch-projects'] :is(.gg-aw-group-count, .gg-aw-item-meta) {
   font-size: var(--phone-label);
@@ -80,6 +92,12 @@
   margin-block-end: max(8px, env(safe-area-inset-bottom));
   border-radius: 32px;
 }
+:root[data-phone-root] [data-testid='camera-permission-sheet'] .gg-camera-permission-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 22px 19px 32px;
+}
 :root[data-phone-root] [data-testid='camera-permission-sheet'] .gg-camera-permission-header {
   display: flex;
   align-items: center;
@@ -91,7 +109,10 @@
   line-height: var(--phone-label-line);
 }
 :root[data-phone-root] [data-testid='camera-permission-sheet'] .gg-camera-permission-actions {
+  display: flex;
   flex-direction: column;
+  justify-content: flex-end;
+  gap: 14px;
 }
 :root[data-phone-root] [data-testid='camera-permission-sheet'] .gg-camera-permission-actions > button {
   min-height: 44px;

@@ -69,6 +69,11 @@ it('keeps a zero-count pinned section ahead of populated phone folders', async (
   expect(harness.container.querySelectorAll('[data-testid=agent-watch-session-group][data-project-id]')).toHaveLength(2)
   const row = page.elementLocator(document.querySelector('[data-session-id=fixture-session]')!)
   await expect.element(row).toBeVisible()
+  const slot = harness.container.querySelector('[data-session-id=fixture-session]')!
+  const title = slot.querySelector('.gg-list-row-title')!
+  expect(getComputedStyle(title).fontSize).toBe('15px')
+  expect(getComputedStyle(title).lineHeight).toBe('20px')
+  expect(slot.querySelector('.gg-list-row-leading > :first-child')?.getBoundingClientRect().width).toBe(36)
   expect(innerWidth).toBe(348)
   expect(innerHeight).toBe(694)
   if (import.meta.env.VITE_PHONE_2694_A_CAPTURE) await page.screenshot({

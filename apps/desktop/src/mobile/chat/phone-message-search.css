@@ -31,8 +31,8 @@
   margin: 0;
   padding: 0 12px;
   min-height: 44px;
-  font-size: var(--phone-name);
-  line-height: var(--phone-name-line);
+  font-size: var(--phone-label);
+  line-height: var(--phone-label-line);
   font-weight: 500;
 }
 [data-phone-message-search] [data-global-search-scope='everywhere'] > [role='listbox'] {

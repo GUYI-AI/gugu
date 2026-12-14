@@ -118,7 +118,7 @@
 [data-phone-shell] .gg-phone-filters button:not([data-testid='phone-running-only']) svg { width: 16px; height: 16px; }
 @media (min-width: 331px) {
   [data-phone-shell] [data-phone-root-list='chats'] .gg-phone-filters { padding-block-end: 0; }
-  [data-phone-shell] [data-phone-root-list='chats'] .gg-phone-filters > button:not([data-testid='phone-running-only']) { min-height: 33px; }
+  [data-phone-shell] [data-phone-root-list='chats'] .gg-phone-filters > button:not([data-testid='phone-running-only']) { min-height: 33px; padding-block-start: 7px; }
 }
 [data-phone-shell] [data-phone-root-list='chats'] .gg-list-row[data-mobile] {
   min-height: 64px;
@@ -177,6 +177,7 @@
   font-size: var(--phone-label);
   line-height: var(--phone-label-line);
 }
+[data-phone-shell] [data-notification-slot='list'] [data-testid='notification-back'] { transform: translateY(-8px); }
 [data-phone-shell] [data-notification-scroll] { padding-bottom: var(--phone-nav-clearance); }
 :root[data-phone-root] :is([data-testid='phone-plus-menu'], [data-testid='phone-filter-menu']) {
   padding: 8px;

@@ -60,7 +60,7 @@ export function CameraPermissionSheet({ onClose }: { onClose: () => void }) {
       testId="camera-permission-sheet"
       ariaLabel={t('shell.cameraPermission.title')}
     >
-      <div className="gg-camera-permission-body" style={BODY_STYLE}>
+      <div className="gg-camera-permission-body" style={mobile ? undefined : BODY_STYLE}>
         <div className="gg-camera-permission-header" style={TITLE_STYLE}>
           {t('shell.cameraPermission.title')}
           {mobile ? <IconButton aria-label={translate('dialog.close')} onClick={onClose}><X size={20} /></IconButton> : null}
@@ -68,7 +68,7 @@ export function CameraPermissionSheet({ onClose }: { onClose: () => void }) {
         <div role={unreachable ? 'status' : undefined} className="gg-camera-permission-description" style={mobile ? { color: DESCRIPTION_STYLE.color } : DESCRIPTION_STYLE}>
           {t(unreachable ? 'shell.cameraPermission.unreachable' : 'shell.cameraPermission.description')}
         </div>
-        <div className="gg-camera-permission-actions" style={ACTIONS_STYLE}>
+        <div className="gg-camera-permission-actions" style={mobile ? undefined : ACTIONS_STYLE}>
           <Button variant="secondary" onClick={onClose}>{t('shell.cameraPermission.cancel')}</Button>
           <Button variant="primary" disabled={pending} onClick={() => { void turnOn() }}>
             {t('shell.cameraPermission.open')}

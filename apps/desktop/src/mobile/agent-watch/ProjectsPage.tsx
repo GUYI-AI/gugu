@@ -211,6 +211,7 @@ export const ProjectsPage = observer(function ProjectsPage({
           session={node.item.session}
           tags={tagsOf(node, section, parent)}
           depth={depth}
+          rootAvatarSize={36}
           childCount={node.children.length}
           childrenOpen={open}
           onToggleChildren={() => toggleCollapsed(node.item.id)}

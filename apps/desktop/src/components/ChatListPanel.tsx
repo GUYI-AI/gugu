@@ -677,7 +677,7 @@ export function ChatListPanel({
                 aria-label={t('chatList.create')}
                 side="bottom"
                 align="end"
-                sideOffset={4}
+                sideOffset={mobile ? 12 : 4}
                 onClick={() => { plusPicked.current = true }}
                 finalFocus={() => !plusPicked.current}
               >

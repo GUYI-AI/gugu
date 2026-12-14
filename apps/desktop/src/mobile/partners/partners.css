@@ -191,7 +191,7 @@
 
 [data-phone-shell] [data-partner-page] > div > .window-drag-region:has(> span > [data-slot='icon-button']) {
   min-height: 52px;
-  padding: 4px 12px;
+  padding: 10px 12px 4px;
   gap: 12px;
   font-size: var(--phone-name);
   line-height: var(--phone-name-line);
@@ -204,13 +204,17 @@
   min-height: 44px;
   border-radius: 50%;
 }
+[data-phone-shell] .gg-phone-add-contact-empty > div > :nth-child(2) {
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+}
 [data-phone-shell] .gg-phone-add-contact-empty > div > :last-child {
   font-size: var(--phone-label);
   line-height: var(--phone-label-line);
 }
 [data-phone-shell] .gg-phone-add-contact-account {
   display: grid;
-  margin-top: 24px;
+  margin-top: 27px;
 }
 [data-phone-shell] .gg-phone-add-contact-account > :is([data-testid='friend-search-my-id'], [data-testid='friend-search-my-qr']) {
   min-height: 48px;

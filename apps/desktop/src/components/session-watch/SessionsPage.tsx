@@ -165,6 +165,7 @@ export const SessionRow = observer(function SessionRow({
   menu,
   statusAvailable,
   phoneHost = false,
+  rootAvatarSize = 40,
 }: {
   session: SessionpageSessionSummary
   /**
@@ -182,6 +183,7 @@ export const SessionRow = observer(function SessionRow({
   menu?: { handle: SessionMenuHandle; target: SessionMenuTarget } | undefined
   statusAvailable?: boolean | undefined
   phoneHost?: boolean
+  rootAvatarSize?: number
 }) {
   const { t } = useTranslation('main')
   const { t: tFlow } = useTranslation('mobileTaskFlow')
@@ -248,7 +250,7 @@ export const SessionRow = observer(function SessionRow({
           agentId={session.agent?.userId}
           sessionId={session.conversationId}
           presentation={presentation}
-          size={depth > 0 ? 28 : 40}
+          size={depth > 0 ? 28 : rootAvatarSize}
         />
       } subtitle={
         <span className="gg-aw-item-meta">
