@@ -18,7 +18,7 @@ import { clearChatRemovalFacts, publishChatRemovalFacts } from '../chatRemovalBr
 import * as channels from '../connection'
 import { requests } from '../connection/clock'
 import { link } from '../connection/link'
-import { attachMyCopies, conversationBehind, forgetHeadGaps, isConversationCurrent, noteHeadGap } from '../conversationChannel'
+import { attachMyCopies, conversationBehind, forgetHeadGaps, isConversationCurrent, noteConversationGroup, noteHeadGap } from '../conversationChannel'
 import { imSelectors, storeConversations, storeRosters, type AccountImRepository } from '../imRepository'
 import { IdentityWriteError } from '../localSyncDb'
 import { rendererLogger } from '../log'
@@ -323,6 +323,9 @@ export function createAccountList(at: {
         const c = table.get(key)
         if (!c) continue
         inView(key)
+        // An attached topic line learns its group when my list's row brings it (@@@head-gaps); nothing is kept for others.
+        const chat = c.chat?.value
+        if (chat?.kind === 'topic' && chat.source_chat_id) noteConversationGroup(viewerId, key, chat.source_chat_id)
         // An open conversation follows its own channel; a message its list heard of that it has not is asked of it (@@@behind).
         if (c.base || c.tail.length) conversationBehind(viewerId, key, lineOf(c).latest_seq)
       }

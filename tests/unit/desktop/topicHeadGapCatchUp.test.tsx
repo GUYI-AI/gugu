@@ -27,6 +27,7 @@ const { readHeadEvent } = await import('../../../apps/desktop/src/lib/sync/listE
 const { announceTopicLineChange } = await import('../../../apps/desktop/src/lib/topicLineChanges')
 const { useChatLine } = await import('../../../apps/desktop/src/store/useChatConversation')
 const { useTopicSurface } = await import('../../../apps/desktop/src/hooks/useTopicSurface')
+const { readableTopic } = await import('../../../apps/desktop/src/lib/readableTopic')
 
 const ME = 'observer', GROUP = 'group-1', OTHER = 'group-2'
 let n = 0
@@ -65,6 +66,8 @@ function openTopic(topic: string, { open = Promise.resolve(), stands = true } = 
     land: vi.fn(async (span: Parameters<Ports['land']>[0]) => { landed.push(...span.events.map(event => event.ev)) }),
     eventsSince: vi.fn(async (ev: number) => ({ events: ev < 2 ? [readConversationEvent(topic, 'message', { ev: 2, id: 'rt-2', row: { ...row(2, topic), ev: 2 } }, ME)] : [], truncated: false })),
     read: vi.fn(), room: vi.fn(), failed: vi.fn(), current: vi.fn(),
+    // As chat.tsx looks it up when it attaches the line: my list holds no row of it; a read of the topic already held.
+    group: () => readableTopic.peekValue(topic)?.source_chat_id ?? null,
   }
   const states = new Set<(state: 'stood' | 'fell') => void>()
   const { stop } = attachConversationChannel(topic, ME, {
@@ -80,13 +83,13 @@ function openTopic(topic: string, { open = Promise.resolve(), stands = true } = 
 }
 
 /** The open line as ChatAreaPanel shows it: a topic not in my list is read by its id (readableTopic), with its topic surface. */
-async function showLine(topic: string) {
+async function showLine(topic: string, { as = topic } = {}) {
   const snapshot = { messageWindow: { messages: [], hasOlder: false, loading: null }, openSettled: true, loading: false, memberReadSeqs: {},
     activeThreadRootId: null, threadMessages: [], loadingThread: false }
   const access = { read: () => snapshot, subscribe: () => () => undefined, setFollowingTail: () => undefined, actions: () => ({}), errorOf: () => null } as never
   const group = { id: GROUP, kind: 'group' } as ChatItem
   const Line = () => {
-    const { activeChat } = useChatLine(topic, access, [group])
+    const { activeChat } = useChatLine(as, access, [group])
     useTopicSurface({ chat: activeChat, messages: [], onCreateFailed: vi.fn() })
     return null
   }
@@ -148,5 +151,46 @@ it('cold review 6325226560 P2: its socket does not stand, its open is out over H
   await pass(120_000)
   expect(line.ports.eventsSince.mock.calls).toEqual([[1]])
   expect(line.landed).toEqual([2])
+  line.stop()
+})
+
+// Cold review 6325589057: the read of the topic was told before it was held. A line attached between the two heard nothing
+// and found nothing; now the group is told once it is held, and held under the topic's own id.
+it('its line is attached after the read of the topic answered and before it is held: the gap still reads once', async () => {
+  const topic = `topic-${n++}`
+  const known = Promise.withResolvers<{ data: unknown; error: null }>()
+  topicRow.answer = known.promise
+  await showLine(topic); await pass()
+  let line: ReturnType<typeof openTopic> | null = null
+  void known.promise.then(() => { line = openTopic(topic) }) // after the read's own continuation, before the replica holds it
+  known.resolve(topicAnswer(topic))
+  await pass()
+  expect(line).not.toBeNull()
+  topicRow.answer = new Promise(() => undefined) // the gap reads the topic again (@@@watched-topic): that read is still out
+  cells().write(head(GROUP, 3))
+  await pass(120_000)
+  expect(line!.ports.eventsSince.mock.calls).toEqual([[1]])
+  line!.stop()
+})
+
+it('its line is attached after the read of the topic is held: it looks the group up, the gap reads once', async () => {
+  const topic = `topic-${n++}`
+  topicRow.answer = Promise.resolve(topicAnswer(topic))
+  await showLine(topic); await pass()
+  const line = openTopic(topic); await pass()
+  cells().write(head(GROUP, 3))
+  await pass(120_000)
+  expect(line.ports.eventsSince.mock.calls).toEqual([[1]])
+  line.stop()
+})
+
+it('the topic opened by its public id: its read is held under its id too, and its line attached later finds the group', async () => {
+  const topic = `topic-${n++}`
+  topicRow.answer = Promise.resolve(topicAnswer(topic))
+  await showLine(topic, { as: '4242' }); await pass()
+  const line = openTopic(topic); await pass()
+  cells().write(head(GROUP, 3))
+  await pass(120_000)
+  expect(line.ports.eventsSince.mock.calls).toEqual([[1]])
   line.stop()
 })
