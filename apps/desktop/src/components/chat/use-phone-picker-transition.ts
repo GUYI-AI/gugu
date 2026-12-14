@@ -2,6 +2,8 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState }
 import { PhoneViewportContext } from '@/mobile/usePhoneViewport'
 
 const DEFAULT_PICKER_HEIGHT = 296
+// A smaller inset still occupies space, but cannot fit even the heading, one emoji row and the tabs (32px each).
+const MIN_PICKER_HEIGHT = 3 * 32
 
 /** A picker fills only the part of the keyboard slot that the system IME is not occupying. */
 export function usePhonePickerTransition(enabled: boolean, panelOpen: boolean, close: () => void) {
@@ -9,7 +11,6 @@ export function usePhonePickerTransition(enabled: boolean, panelOpen: boolean, c
   const openHeight = viewport?.viewportHeight
   const frame = useRef({ width: 0, closedHeight: 0, imeVisible: false })
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  // Until the IME has been measured, the default sizes the tray only. A shorter keyboard can take over the whole slot.
   const [heights, setHeights] = useState({ pickerHeight: 0, occupiedHeight: 0 })
   const [returning, setReturning] = useState(false)
   const resetTimer = useCallback(() => {
@@ -37,14 +38,14 @@ export function usePhonePickerTransition(enabled: boolean, panelOpen: boolean, c
     const occupancy = visible || previous.imeVisible || handingOff ? Math.max(0, closed - openHeight) : 0
     frame.current = { width, closedHeight: closed, imeVisible: visible || occupancy > 0 }
     setHeights(current => {
-      const pickerHeight = visible && !panelOpen && occupancy > 0 ? occupancy : current.pickerHeight
+      const pickerHeight = visible && !panelOpen && occupancy >= MIN_PICKER_HEIGHT ? occupancy : current.pickerHeight
       return current.pickerHeight === pickerHeight && current.occupiedHeight === occupancy ? current : { pickerHeight, occupiedHeight: occupancy }
     })
   }, [enabled, openHeight, viewport?.keyboardVisible, viewport?.inputFocused, panelOpen, returning])
 
   useLayoutEffect(() => {
     const { occupiedHeight, pickerHeight } = heights
-    if (returning && occupiedHeight > 0 && occupiedHeight >= pickerHeight - 1) completeReturn()
+    if (returning && occupiedHeight >= Math.max(MIN_PICKER_HEIGHT, pickerHeight - 1)) completeReturn()
   }, [returning, heights, completeReturn])
 
   const returnToKeyboard = useCallback(() => {

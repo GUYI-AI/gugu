@@ -765,6 +765,56 @@ it.each(['attachments', 'expressions', 'editor'])('holds the tray until the firs
   expect(u.input.getBoundingClientRect().top).toBe(top + 296 - keyboard)
 })
 
+it('cancels a timed-out tray fall in the first resized frame of a late keyboard', async () => {
+  const { root } = await mount('im', 'light', true)
+  await page.viewport(375, 808)
+  const u = view(root)
+  const panel = () => root.querySelector<HTMLElement>('[data-testid="chat-composer-phone-panel"]')
+  await page.elementLocator(u.attach()).click()
+  await until('full attachment tray before the late keyboard', () => panel()?.offsetHeight === 296)
+  const top = u.input.getBoundingClientRect().top
+  await page.elementLocator(u.attach()).click()
+  await until('the no-resize timeout starts the fall', () => panel()?.dataset.phonePanelMotion === 'falls')
+  const tray = panel()!
+  const [fall] = tray.getAnimations()
+  fall.pause()
+  fall.currentTime = 50
+  expect(tray.offsetHeight).toBeGreaterThan(0)
+  expect(tray.offsetHeight).toBeLessThan(296)
+  expect(document.activeElement).toBe(u.editor)
+
+  await page.viewport(375, 521)
+  await until('the late keyboard has resized the shell', () => u.get('.gg-phone-viewport-shell').offsetHeight === 521)
+  expect.soft(u.input.getBoundingClientRect().top).toBe(top + 296 - 287)
+  expect(panel(), 'the keyboard takes the slot even during a fall').toBeNull()
+})
+
+it('never reuses an interrupted first keyboard resize as the height of either tray', async () => {
+  const { root } = await mount('im', 'light', true)
+  await page.viewport(375, 808)
+  const u = view(root)
+  const keyboard = (visible: boolean) => act(async () => { window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible })) })
+  const panel = () => root.querySelector<HTMLElement>('[data-testid="chat-composer-phone-panel"]')
+  await keyboard(false)
+  await page.elementLocator(u.attach()).click()
+  await until('full attachment tray before the interruption', () => panel()?.offsetHeight === 296)
+  await page.elementLocator(u.attach()).click()
+  await keyboard(true)
+  await page.viewport(375, 784)
+  await until('the first 24 pixels are occupied', () => u.get('.gg-phone-viewport-shell').offsetHeight === 784)
+  await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+  await keyboard(false)
+  await page.viewport(375, 808)
+  await until('the interrupted keyboard has gone', () => u.get('.gg-phone-viewport-shell').offsetHeight === 808 && !panel())
+
+  for (const key of [u.expression(), u.attach()]) {
+    await page.elementLocator(key).click()
+    await until('the requested tray opens', () => key.getAttribute('aria-expanded') === 'true' && !!panel())
+    await waitForEntranceSettled(panel()!)
+    expect.soft(panel()!.offsetHeight).toBe(296)
+  }
+})
+
 it('returns focus and releases the attachment tray even without a resize', async () => {
   const { root } = await mount('im', 'light', true)
   await page.viewport(375, 808)
