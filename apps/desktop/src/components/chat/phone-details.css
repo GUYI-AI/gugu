@@ -422,3 +422,11 @@
 .gg-phone-forward-picker .gg-share-apps-row .gg-share-apps-icon { width: 20px; height: 20px; background: transparent; }
 .gg-phone-forward-picker .gg-share-apps-row .gg-list-row-title { font-size: .9375rem; line-height: 1.25rem; }
 .gg-phone-forward-picker [data-pick-row] .gg-list-row-subtitle { font-size: .75rem; line-height: 1rem; }
+
+/* U17: these two B sheets now have the shared real grip; do not paint the old one too. */
+:is([data-testid='group-add-members-sheet'], [data-testid='chat-apps-phone-sheet'])[data-sheet-mobile='true']:has(.gg-phone-bottom-sheet-header)::before {
+  content: none;
+}
+[data-testid='chat-apps-phone-sheet'][data-sheet-mobile='true'] .gg-room-apps:has(> .gg-phone-bottom-sheet-header) {
+  padding-block: 0 12px;
+}

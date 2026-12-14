@@ -55,14 +55,6 @@
   width: min(328px, calc(100vw - 24px));
 }
 .gg-room-more[data-slot] { width: min(252px, calc(100vw - 24px)); padding: 8px; }
-.gg-room-apps-heading {
-  display: flex;
-  min-height: 44px;
-  align-items: center;
-  justify-content: space-between;
-  padding-inline: 12px;
-}
-.gg-room-apps-heading h2 { font-weight: 600; }
 .gg-room-apps [data-app-id] .gg-sidebar-launch-icon { width: 20px; height: 20px; }
 .gg-room-more .gg-menu-item, .gg-room-apps [data-app-id] {
   gap: 12px;
