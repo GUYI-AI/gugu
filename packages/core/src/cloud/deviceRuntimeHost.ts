@@ -35,7 +35,7 @@ import {
   type RuntimeAuth,
   type RuntimeAuthProvider
 } from './runtimeAuthProvider'
-import { listAgents, removeAgents, updateAgent, type LocalAgentRecord } from '../local/state/agents'
+import { listAgents, removeAgents, updateAgentIfPresent, type LocalAgentRecord } from '../local/state/agents'
 import { CLOUD_AGENT_TYPE } from '../agentTypes'
 import {
   clearLocalAgentRuntimesForOwnerChange,
@@ -1354,7 +1354,9 @@ class DeviceRuntimeLoop {
             continue
           }
           if (pending.has(agentUserId)) {
-            await updateAgent({ guguUserId: agentUserId }, { cache: { [AGENT_CLOUD_IDENTITY_STATE_CACHE_KEY]: 'ready' } }, this.env)
+            // A row can disappear while the batch is in flight. That is local to this reply, not a failed reconcile.
+            if (!await updateAgentIfPresent({ guguUserId: agentUserId },
+              () => ({ cache: { [AGENT_CLOUD_IDENTITY_STATE_CACHE_KEY]: 'ready' } }), this.env)) continue
           }
           if (presence.accountStatus === 'removed') {
             if (presence.agentUserId !== agentUserId) throw new Error('Removed presence identity does not match its batch key')

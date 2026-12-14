@@ -41,6 +41,7 @@ import {
   writeAgentName,
   removeAgents,
   updateAgent,
+  updateAgentIfPresent,
   writeAgentRuntimeSession,
 } from '@gugu/core'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
@@ -696,31 +697,33 @@ async function reuseSessionpageAgentBinding(
    * @@@no-auto-dm — 「没有私聊」是合法状态,不是待修的残缺(见 findOwnerDirectChat 的长注释与 behavior
    * conversation-list)。resume 时仍**查**一次 —— owner 后来自己开过私聊的,这一查就把锚接上;没开过就一直是 ''。
    */
-  const { directChatId, groupChatId } = resolveCachedSessionpageChats(existing)
-  // Reuse cached chats immediately; reconcile them in the background.
-  if (ownerAuth.accessToken && (groupChatId || !directChatId)) {
+  const cachedChats = resolveCachedSessionpageChats(existing)
+  if (ownerAuth.accessToken && (cachedChats.groupChatId || !cachedChats.directChatId)) {
     startReuseBackfill({
       env, accessToken: ownerAuth.accessToken, sessionId: info.sessionId, agentUserId: existing.gugu_user_id,
-      groupChatId, directChatId, afterBinding,
+      ...cachedChats, afterBinding,
     })
   }
   mark('reuse-chats-resolved')
   // A pre-cloud roster row has no stored state; its identity already landed.
   const landed = !['pending', 'failed'].includes(cacheString(existing.cache, CLOUD_STATE_CACHE_KEY))
   if (!landed) retryReusedSessionpageCloudIdentity(info, deps, ctx, ownerAuth, existing)
-  // `existing` was read before this write: only this step's keys go back (@@@cache-patch). Writing the snapshot back put
-  // 'pending' over the 'ready' an earlier start's cloud answer had recorded meanwhile, and that row was never reconciled.
-  await updateAgent({ guguUserId: existing.gugu_user_id }, {
-    ...(existing.status === 'archived' ? { status: 'idle' } : {}),
+  // Group/DM bindings belong to their writers, not to this earlier roster snapshot. Only convert legacy DM storage.
+  const updated = await updateAgentIfPresent({ guguUserId: existing.gugu_user_id }, current => ({
+    ...(existing.status === 'archived' && current.status === 'archived' ? { status: 'idle' } : {}),
     cache: {
-      [DIRECT_CHAT_CACHE_KEY]: directChatId,
-      [GROUP_CACHE_KEY]: groupChatId,
+      ...(usesLegacySessionpageDm(current) ? {
+        [DIRECT_CHAT_CACHE_KEY]: cacheString(current.cache, GROUP_CACHE_KEY),
+        [GROUP_CACHE_KEY]: '',
+      } : {}),
       [PROJECT_CACHE_KEY]: projectId,
       [PROVIDER_CACHE_KEY]: info.providerId,
       [SURFACE_CACHE_KEY]: info.surface,
       [OWNER_CACHE_KEY]: ownerUserId,
     },
-  }, env)
+  }), env)
+  if (!updated) throw new Error(`Agent '${existing.gugu_user_id}' does not exist`)
+  const directChatId = cacheString(updated.cache, DIRECT_CHAT_CACHE_KEY)
   mark('reuse-roster-updated')
   await prepareSessionpageDeliveryOwner(deliveryOwnerKind, {
     guguAgentUserId: existing.gugu_user_id,
@@ -736,7 +739,7 @@ async function reuseSessionpageAgentBinding(
   if (!info.deferProvisionedEvent) emitProvisioned(event)
   // #2347 — the roster records the chat only after the landed identity joined it. A refused or still pending join leaves
   // it empty; the session is still told the chat it was created in, as unconfirmed, with the reason a join failed.
-  const seat = birthChatSeat({ ...existing, cache: { ...(existing.cache ?? {}), [GROUP_CACHE_KEY]: groupChatId } }, birth?.chatId)
+  const seat = birthChatSeat(updated, birth?.chatId)
   return {
     guguAgentUserId: existing.gugu_user_id,
     chatId: directChatId,
@@ -745,12 +748,16 @@ async function reuseSessionpageAgentBinding(
   }
 }
 
+function usesLegacySessionpageDm(record: RosterRow): boolean {
+  // Before the direct-chat key, projectless agents stored their DM in the group field.
+  return record.cache?.[DIRECT_CHAT_CACHE_KEY] === undefined && !cacheString(record.cache, PROJECT_CACHE_KEY)
+}
+
 function resolveCachedSessionpageChats(existing: RosterRow): { directChatId: string; groupChatId: string } {
-  let directChatId = cacheString(existing.cache, DIRECT_CHAT_CACHE_KEY)
-  // Records from before the direct-chat key stored a projectless agent's DM in GROUP_CACHE_KEY.
-  const legacyDm = existing.cache?.[DIRECT_CHAT_CACHE_KEY] === undefined && !cacheString(existing.cache, PROJECT_CACHE_KEY)
-  if (!directChatId && legacyDm) directChatId = cacheString(existing.cache, GROUP_CACHE_KEY)
-  return { directChatId, groupChatId: legacyDm ? '' : cacheString(existing.cache, GROUP_CACHE_KEY) }
+  const groupChatId = cacheString(existing.cache, GROUP_CACHE_KEY)
+  return usesLegacySessionpageDm(existing)
+    ? { directChatId: groupChatId, groupChatId: '' }
+    : { directChatId: cacheString(existing.cache, DIRECT_CHAT_CACHE_KEY), groupChatId }
 }
 
 function retryReusedSessionpageCloudIdentity(
@@ -1162,13 +1169,23 @@ function startReuseBackfill(job: {
     if (!directChatId) directChatId = await findOwnerDirectChatMemoized(job.accessToken, job.agentUserId)
     if (groupChatId === job.groupChatId && directChatId === job.directChatId) return
     await job.afterBinding
-    if (!(await listAgents(job.env, { includeGuests: true })).some((a) => a.gugu_user_id === job.agentUserId)) return
-    await updateAgent({ guguUserId: job.agentUserId }, {
-      cache: { [DIRECT_CHAT_CACHE_KEY]: directChatId, [GROUP_CACHE_KEY]: groupChatId },
+    // Compare and update each key independently: a late DM lookup cannot erase a group landed in the meantime,
+    // and checking an obsolete group cannot clear a newer binding.
+    const updated = await updateAgentIfPresent({ guguUserId: job.agentUserId }, current => {
+      const cache: Record<string, unknown> = {}
+      if (directChatId !== job.directChatId && cacheString(current.cache, DIRECT_CHAT_CACHE_KEY) === job.directChatId) {
+        cache[DIRECT_CHAT_CACHE_KEY] = directChatId
+      }
+      if (groupChatId !== job.groupChatId && cacheString(current.cache, GROUP_CACHE_KEY) === job.groupChatId) {
+        cache[GROUP_CACHE_KEY] = groupChatId
+      }
+      return Object.keys(cache).length ? { cache } : null
     }, job.env)
+    if (!updated) return
     log.info(
-      { sessionId: job.sessionId, agentUserId: job.agentUserId, groupChatId, directChatId: Boolean(directChatId) },
-      '#5331 reuse backfill landed',
+      { sessionId: job.sessionId, agentUserId: job.agentUserId, groupChatId: cacheString(updated.cache, GROUP_CACHE_KEY),
+        directChatId: Boolean(cacheString(updated.cache, DIRECT_CHAT_CACHE_KEY)) },
+      '#5331 reuse backfill checked',
     )
   })()
   const tracked = work

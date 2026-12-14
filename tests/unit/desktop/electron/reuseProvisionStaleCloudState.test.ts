@@ -37,15 +37,16 @@ const OWNER = 'owner-1'
 const SESSION = 'session-stale-reuse'
 const CLOUD_STATE = 'sessionpage_cloud_identity_state'
 
-const cloudState = async (env: NodeJS.ProcessEnv) =>
-  (await listAgents(env, { includeGuests: true })).find((agent) => agent.gugu_user_id === AGENT)?.cache?.[CLOUD_STATE]
+const cloudState = async (env: NodeJS.ProcessEnv, agentId: string) =>
+  (await listAgents(env, { includeGuests: true })).find((agent) => agent.gugu_user_id === agentId)?.cache?.[CLOUD_STATE]
 
 describe('a reuse provision that read the row before a landing', () => {
-  it('leaves the landed state as landed', async () => {
+  it.each([false, true])('preserves the confirmed landing when a group joins: %s', async (joined) => {
+    const agentId = `${AGENT}-${joined}`, sessionId = `${SESSION}-${joined}`
     const env = await isolatedGuguEnv('gugu-stale-reuse-')
-    await createTestLocalAgent(env, { gugu_user_id: AGENT, name: 'Codex 2' }, {
+    await createTestLocalAgent(env, { gugu_user_id: agentId, name: 'Codex 2' }, {
       cache: {
-        emdash_session_id: SESSION,
+        emdash_session_id: sessionId,
         sessionpage_owner_user_id: OWNER,
         sessionpage_direct_chat_id: 'dm-1',
         sessionpage_group_chat_id: '',
@@ -53,7 +54,7 @@ describe('a reuse provision that read the row before a landing', () => {
       },
     })
     // A's retry answers when released; every later trip (B's own retry) never answers, so it cannot mask the result.
-    const firstAnswer = Promise.withResolvers<{ agentId: string; displayName: string; chatStatus: null }>()
+    const firstAnswer = Promise.withResolvers<{ agentId: string; displayName: string; chatStatus: string | null }>()
     let trips = 0
     const deps = {
       env,
@@ -61,18 +62,27 @@ describe('a reuse provision that read the row before a landing', () => {
       resolveDeviceId: async () => 'device-1',
       provisionOneTrip: () => (++trips === 1 ? firstAnswer.promise : new Promise<never>(() => undefined)),
     }
-    const info = { sessionId: SESSION, providerId: 'codex', surface: 'acp' as const, cwd: '/work', lifecycle: 'resume' as const, deferProvisionedEvent: true }
+    const info = { sessionId, providerId: 'codex', surface: 'acp' as const, cwd: '/work', ...(joined ? { birthGroup: { chatId: 'new-group', asTask: true } } : {}), lifecycle: 'resume' as const, deferProvisionedEvent: true }
 
     await provisionSessionpageAgentForSession(info, deps)
     expect(trips, 'A found the row minting and retried its landing').toBe(1)
 
     gate.holdNextRead = async () => {
-      firstAnswer.resolve({ agentId: AGENT, displayName: 'Codex 2', chatStatus: null })
-      while ((await cloudState(env)) !== 'ready') await new Promise((resolve) => setTimeout(resolve, 5))
+      firstAnswer.resolve({ agentId: agentId, displayName: 'Codex 2', chatStatus: joined ? 'joined' : null })
+      await vi.waitFor(async () => expect(await cloudState(env, agentId)).toBe('ready'), { timeout: 1500 })
+      if (joined) {
+        const mid = (await listAgents(env, { includeGuests: true })).find((agent) => agent.gugu_user_id === agentId)
+        expect(mid?.cache?.sessionpage_group_chat_id).toBe('new-group')
+      }
     }
-    await provisionSessionpageAgentForSession(info, deps)
+    const reused = await provisionSessionpageAgentForSession(info, deps)
     expect(gate.holdNextRead, 'B read the row before the landing was written').toBeNull()
 
-    expect(await cloudState(env)).toBe('ready')
+    expect(await cloudState(env, agentId)).toBe('ready')
+    if (joined) {
+      const after = (await listAgents(env, { includeGuests: true })).find((agent) => agent.gugu_user_id === agentId)
+      expect(after?.cache?.sessionpage_group_chat_id).toBe('new-group')
+      expect(reused?.chatContext).toMatchObject({ chatId: 'new-group', membership: 'member' })
+    }
   })
 })

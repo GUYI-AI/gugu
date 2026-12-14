@@ -231,13 +231,26 @@ export async function updateAgent(
   updates: LocalAgentUpdate,
   env: NodeJS.ProcessEnv = process.env
 ): Promise<LocalAgentRecord> {
+  const updated = await updateAgentIfPresent(selector, () => updates, env)
+  if (!updated) throw new Error(`Agent '${describeSelector(selector)}' does not exist`)
+  return updated
+}
+
+/** Compute a patch from the current row under the roster lock. No row returns null; storage errors still reject. */
+export async function updateAgentIfPresent(
+  selector: AgentSelector,
+  patch: (current: Readonly<LocalAgentRecord>) => LocalAgentUpdate | null,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<LocalAgentRecord | null> {
   const release = await acquireAgentsLock(env)
   try {
     const payload = await loadAgentsPayload(env)
     const matches = payload.agents.filter((item) => agentMatchesSelector(item, selector))
-    if (matches.length === 0) throw new Error(`Agent '${describeSelector(selector)}' does not exist`)
+    if (matches.length === 0) return null
     if (matches.length > 1) throw new Error(`agent selector is ambiguous: ${describeSelector(selector)}`)
     const agent = matches[0]!
+    const updates = patch(agent)
+    if (!updates) return agent
     for (const [key, value] of Object.entries(updates)) {
       if (value === undefined) continue
       if (key === 'agent_type') {

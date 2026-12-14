@@ -136,3 +136,51 @@ describe('roster cache writes are per key (@@@cache-patch)', () => {
     expect((await getAgent({ guguUserId: TEST_AGENT_USER_ID }, env))?.cache).toBeNull()
   })
 })
+
+test('a pending row disappearing during presence read does not block the sibling removal', async () => {
+  const { removeAgents } = await import('@gugu/core/local/state/agents')
+  const env = await isolatedGuguEnv('gugu-stale-pending-row-')
+  await stuckMintingAgent(env)
+  const other = 'other-stuck-agent'
+  await createTestLocalAgent(env, { gugu_user_id: other, name: 'Other' }, {
+    cache: { [OWNER_KEY]: USER_ID, [AGENT_CLOUD_IDENTITY_STATE_CACHE_KEY]: 'pending' },
+  })
+  const client = new MemoryRuntimeIdentityClient([], { insertError: 'insert is not used here', singleError: 'single is not used here' })
+  for (const id of [TEST_AGENT_USER_ID, other]) client.presence.set(id, {
+    status: 'presence', presence: {
+      agent_user_id: id, account_status: 'removed', desired_status: 'offline', runtime_status: 'offline',
+      activity_status: 'idle', agent_status: null, agent_status_detail: null, recent_actions: [], last_action_at: null,
+      updated_at: '2026-12-13T13:50:00.000Z',
+    },
+  })
+  const request = Promise.withResolvers<string[]>(), reply = Promise.withResolvers<void>()
+  const after = Promise.withResolvers<void>()
+  let first = true
+  const original = client.rpc.bind(client)
+  vi.spyOn(client, 'rpc').mockImplementation(async (name, args) => {
+    if (name !== 'get_agent_presence_batch') return original(name, args)
+    if (!first) { await after.promise; return original(name, args) }
+    first = false
+    request.resolve(args.p_agent_user_ids as string[])
+    await reply.promise
+    return original(name, args)
+  })
+  const warn = vi.fn()
+  const { host, onAgentRosterRemoved } = hostFor(env, client, warn)
+  host.start()
+  try {
+    const candidates = await Promise.race([request.promise, new Promise<never>((_, reject) => setTimeout(() => reject(new Error('no presence request')), 1500))])
+    expect(candidates).toEqual([TEST_AGENT_USER_ID, other])
+    await removeAgents((row) => row.gugu_user_id === TEST_AGENT_USER_ID, env)
+    reply.resolve()
+    await vi.waitFor(() => expect(warn.mock.calls.length + onAgentRosterRemoved.mock.calls.length).toBeGreaterThan(0), { timeout: 1000 })
+    expect(warn.mock.calls.flat().join(' ')).not.toContain('does not exist')
+    expect(onAgentRosterRemoved).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ gugu_user_id: other }), 'cloud-removed', expect.objectContaining({ userId: other }),
+    )
+  } finally {
+    reply.resolve()
+    after.resolve()
+    await host.stop()
+  }
+})
