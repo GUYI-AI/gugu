@@ -125,4 +125,34 @@ it('shows an expired personal login at the F69 viewport and keeps the team login
   }
   await page.getByRole('button', { name: i18n.t('loginEntry', { ns: 'team' }) }).click()
   await expect.element(page.getByRole('alert')).not.toBeInTheDocument()
+  const team = host.querySelector<HTMLElement>('[data-phone-team-sign-in]')!
+  expect(team).not.toBeNull()
+  const teamIllustration = team.querySelector('img.gugu-auth-phone-illustration')!
+  expect(teamIllustration.getAttribute('src')).toBe(illustration.getAttribute('src'))
+  const teamTitle = team.querySelector('h1')!
+  const teamHint = team.querySelector('.gugu-auth-heading p')!
+  const teamEmail = team.querySelector('label')!
+  const teamSubmit = team.querySelector<HTMLButtonElement>('button[type="submit"]')!
+  const create = team.querySelector('.gg-team-auth-mode > button')!
+  const personal = page.getByRole('button', { name: i18n.t('personalLogin', { ns: 'team' }) })
+  const teamBox = team.getBoundingClientRect()
+  expect(teamIllustration.getBoundingClientRect().left).toBe(teamBox.left)
+  expect(teamTitle.getBoundingClientRect().top - teamBox.top).toBeCloseTo(60, 0)
+  expect(teamHint.getBoundingClientRect().top - teamBox.top).toBeCloseTo(96, 0)
+  expect(teamEmail.getBoundingClientRect().top - teamBox.top).toBeCloseTo(128, 0)
+  expect(teamSubmit.getBoundingClientRect().top - teamBox.top).toBeCloseTo(216, 0)
+  expect(teamSubmit.getBoundingClientRect().height).toBe(44)
+  expect(teamSubmit.disabled).toBe(true)
+  expect(typography(teamSubmit)).toEqual(['12px', '16px'])
+  expect(getComputedStyle(teamSubmit).justifyContent).toBe('flex-start')
+  expect(getComputedStyle(teamSubmit).opacity).toBe('0.42')
+  expect(getComputedStyle(create).textDecorationLine).toBe('underline')
+  expect(personal.element().getBoundingClientRect().left).toBe(teamBox.left)
+  expect(personal.element().getBoundingClientRect().top).toBeGreaterThan(create.getBoundingClientRect().top)
+  if (import.meta.env.VITE_PHONE_2694_D_CAPTURE) {
+    await document.fonts.ready
+    await page.screenshot({ path: '__screenshots__/phone-2694-D/F69-team.png', animations: 'disabled' })
+  }
+  await personal.click()
+  await expect.element(page.getByRole('alert')).toHaveTextContent(i18n.t('auth.sessionExpired', { ns: 'main' }))
 })
