@@ -8,7 +8,6 @@ import {
   type RuntimeAuthProvider,
 } from '@gugu/core'
 import { createLogger, switchLogFileForOwner } from './lib/logger'
-import { scheduleDesktopRelaunch } from './desktop-relaunch'
 import { makeIdentityClient, supabase } from './supabase'
 import { runDueScheduledTasksForOwner } from './scheduled-tasks-runner'
 import { createDesktopDeviceCommandWakeSubscription } from './device-command-wake'
@@ -73,6 +72,8 @@ interface DeviceRuntimeStartDeps {
   /** main.ts `let serverAuth`: read where the old code read it. */
   serverAuth: () => ServerAuthProvider | null
   serverDeviceRemovedHandler: (auth: ServerAuthProvider) => (message: string) => void
+  /** Start again on another account's session data: the desktop relaunches, the server exits for its supervisor. */
+  restartForAccount: () => void
 }
 
 function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
@@ -82,7 +83,7 @@ function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
     ensureServerTunnelEndpoint, watchOwnerConnections, desktopClosureBootReady, desktopClosureHost,
     createPrimaryDeviceRpcHandlers, uploadHeldFile, heartbeatRowSources, deviceLabelOption, localCapabilitiesOnce, localDeviceId,
     createDeviceSessionpageBridge, onLocalAgentRosterRemoved, claimFreeCreditsForOwner, emdashBridge,
-    showAuthExpiredNotification, serverAuth, serverDeviceRemovedHandler,
+    showAuthExpiredNotification, serverAuth, serverDeviceRemovedHandler, restartForAccount,
   } = deps
   if (!mainWindow() && !SERVER_MODE) return
   const hostAuthProvider = desktopAuthProvider()
@@ -136,7 +137,7 @@ function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
     onOwnerEstablished: (ownerUserId) => {
       // @@@session-data-dir 每个账号一份会话数据:换成别的账号 ⇒ 重启,进它的目录(owner 已先落盘)。
       const opened = emdashBridge()?.sessionDataAccountId()
-      if (opened !== undefined && opened !== ownerUserId) return scheduleDesktopRelaunch(createLogger('relaunch'))
+      if (opened !== undefined && opened !== ownerUserId) return restartForAccount()
       switchLogFileForOwner(ownerUserId)
       void claimFreeCreditsForOwner(hostAuthProvider, ownerUserId)
       // @@@4467 上一轮退出(或中途撤销失败)没结清的平台票,在属主身份就绪时结清。会话页的平台票只由主账号签发。
