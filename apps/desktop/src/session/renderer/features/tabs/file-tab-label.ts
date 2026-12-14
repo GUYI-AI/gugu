@@ -22,11 +22,13 @@ export function fileTabLabels(tabs: readonly { path: string; title: string | nul
   return names.map((name, i) => {
     // 路径一模一样的不算对手:路径分不开它们,分开它们的是别的(diff 页签的「工作区 / 暂存」)。
     const rivals = names.flatMap((other, j) => (j !== i && other === name && tabs[j].path !== tabs[i].path ? [j] : []));
-    if (rivals.length === 0 || segments[i].length === 0) return { name };
+    if (rivals.length === 0) return { name };
     for (let k = 1; k <= segments[i].length; k++) {
       const hint = tail(i, k);
       if (rivals.every((j) => tail(j, k) !== hint)) return { name, hint };
     }
-    return { name, hint: segments[i].join('/') };
+    // A workspace path and an external absolute path may share every segment.
+    const hint = (tabs[i].path.startsWith('/') ? '/' : '') + segments[i].join('/');
+    return hint ? { name, hint } : { name };
   });
 }
