@@ -529,10 +529,12 @@ it('Lane B F27: truncates long topic names and keeps the member and leave paths 
   const leave = page.getByTestId('topic-details-leave')
   const glyph = leave.element().querySelector('svg')!.getBoundingClientRect()
   const label = leave.element().querySelector('span')!.getBoundingClientRect()
-  const pinGlyph = details.querySelector('.gg-room-pin > span > svg')!.getBoundingClientRect()
-  expect(glyph.right).toBeLessThanOrEqual(label.left)
-  expect(glyph.left).toBeCloseTo(pinGlyph.left, 1)
-  expect(getComputedStyle(leave.element()).flexDirection).toBe('row')
+  const tile = leave.element().getBoundingClientRect()
+  const text = leave.element().querySelector('span')!
+  expect([tile.x, tile.width, tile.height]).toEqual([20, 72, 52])
+  expect([glyph.width, glyph.height, glyph.x]).toEqual([20, 20, label.x])
+  expect(glyph.bottom).toBeLessThanOrEqual(label.top)
+  expect([getComputedStyle(text).fontSize, getComputedStyle(text).fontWeight]).toEqual(['12px', '500'])
   await leave.click()
   await expect.element(page.getByText(i18n.t('messaging:topic.leaveHint'))).toBeVisible()
 })
@@ -568,6 +570,27 @@ it('Lane B U20/U21: signed topic heading and creation target at 348px', async ()
   expect(f18.create).not.toHaveBeenCalled()
 })
 
+it.each([
+  ['验收：消息菜单', false],
+  ['验收：长按这条消息看菜单。', true],
+] as const)('Lane B U20: expands the topic capsule without hiding adjacent controls (%s)', async (title, truncated) => {
+  const { host } = await mount('topic', 'empty', true, 'zh-CN', 'light', false, undefined, laneBViewport, title)
+  const header = host.querySelector<HTMLElement>('[data-phone-topic-header]')!
+  const chip = header.querySelector<HTMLElement>('[data-phone-topic-capsule]')!
+  const label = chip.querySelector<HTMLElement>('.truncate')!
+  const box = chip.getBoundingClientRect()
+  const [back, create, more] = [...header.querySelectorAll<HTMLElement>('.gg-icon-btn')]
+  expect(box.width).toBeGreaterThan(124)
+  if (truncated) expect(box.width).toBe(188)
+  else expect(box.width).toBeLessThan(188)
+  expect(box.height).toBe(44)
+  expect(label.scrollWidth > label.clientWidth).toBe(truncated)
+  expect(back.getBoundingClientRect().right).toBeLessThanOrEqual(box.left)
+  expect(box.right).toBeLessThanOrEqual(create.getBoundingClientRect().left)
+  expect([create.getBoundingClientRect().left, more.getBoundingClientRect().left]).toEqual([248, 296])
+  if (truncated) await captureLaneB('U20-long-topic-header')
+})
+
 it('Lane B U21: does not create in a topic without an active group source', async () => {
   await mount('topic', 'empty', true, 'zh-CN', 'light', false, direct(), laneBViewport, '私聊话题')
   await expect.element(page.getByRole('button', { name: '新建智能体', exact: true })).not.toBeInTheDocument()
@@ -593,13 +616,22 @@ it('Lane B U22/U23/U24/U26: signed topic settings and real controls at 348px', a
   const editRect = edit.element().getBoundingClientRect()
   expect([editRect.x, editRect.width, editRect.height, edit.element().querySelector('svg')!.getBoundingClientRect().width]).toEqual([284, 36, 44, 24])
   const row = details.querySelector<HTMLElement>('[data-testid=group-settings-members]')!
+  expect(['.gg-phone-topic-members-head', '.gg-room-notification > span'].map(selector =>
+    details.querySelector(selector)!.getBoundingClientRect().y - pageTop)).toEqual([156, 328])
   const [people, arrow] = [...row.querySelectorAll('svg')].map(x => x.getBoundingClientRect())
   expect([people.x, people.width, row.querySelector('.gg-room-row-label')!.getBoundingClientRect().x, arrow.x]).toEqual([20, 20, 52, 260])
   const add = page.getByTestId('topic-add-members')
   const addRect = add.element().getBoundingClientRect()
   expect([addRect.x, addRect.width, addRect.height, add.element().querySelector('svg')!.getBoundingClientRect().width]).toEqual([284, 44, 44, 24])
   const pin = page.getByTestId(ids.chatDrawerPinSwitch)
-  const track = pin.element().querySelector('[data-slot=switch-track]')!.getBoundingClientRect()
+  const trackElement = pin.element().querySelector('[data-slot=switch-track]')!
+  const track = trackElement.getBoundingClientRect()
+  const canvas = document.createElement('canvas').getContext('2d')!
+  canvas.fillStyle = '#fff'
+  canvas.fillRect(0, 0, 1, 1)
+  canvas.fillStyle = getComputedStyle(trackElement).backgroundColor
+  canvas.fillRect(0, 0, 1, 1)
+  expect(Array.from(canvas.getImageData(0, 0, 1, 1).data)).toEqual([237, 237, 237, 255])
   const thumb = pin.element().querySelector('[data-slot=switch-thumb]')!
   expect([track.width, track.height, getComputedStyle(thumb).backgroundColor]).toEqual([44, 28, 'rgb(255, 255, 255)'])
   await expect.element(pin).toHaveAttribute('aria-checked', 'false')

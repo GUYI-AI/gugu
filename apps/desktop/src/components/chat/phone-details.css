@@ -356,10 +356,21 @@
   max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .gg-phone-topic-leave {
-  display: flex; width: 100%; min-height: 48px; align-items: center; gap: 12px; padding: 0;
-  text-align: start; color: var(--danger-fg); font-weight: var(--font-weight-medium);
-  font-size: var(--font-prose-phone); line-height: var(--lh-prose-phone);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  inline-size: fit-content;
+  min-inline-size: 72px;
+  min-block-size: 52px;
+  padding: 8px 12px;
+  border-radius: var(--radius-surface);
+  text-align: start;
+  color: var(--danger-fg);
+  font-weight: var(--font-weight-medium);
+  font-size: .75rem;
+  line-height: 1rem;
 }
+.gg-phone-topic-leave:active { background: var(--muted); }
 .gg-phone-topic-leave svg { flex: none; }
 
 /* F25: the 44 px identity row above the metadata, then 12/16 section label and 48 px actions. */
@@ -475,6 +486,9 @@
   color: var(--muted-fg);
 }
 [data-phone-details='topic'] .gg-phone-topic-name-edit .gg-phone-topic-edit-action svg { inline-size: 24px; block-size: 24px; }
+/* Move the roster up without changing the already-matched section heading. */
+[data-phone-details='topic'] .gg-room-identity { margin-block-end: 4px; }
+[data-phone-details='topic'] .gg-phone-topic-roster { padding-block-end: 10px; }
 [data-phone-details='topic'] .gg-phone-topic-members-head { gap: 8px; }
 [data-phone-details='topic'] .gg-phone-topic-members-head > .gg-room-row > svg:first-child {
   flex: none;
@@ -491,9 +505,11 @@
   background: transparent;
 }
 [data-phone-details='topic'] .gg-phone-topic-member-add svg { inline-size: 24px; block-size: 24px; }
+[data-phone-details='topic'] .gg-room-notification { padding-block-start: 4px; }
 [data-phone-details='topic'] .gg-room-pin [data-slot='switch-track'] { inline-size: 44px; block-size: 28px; }
 [data-phone-details='topic'] .gg-room-pin [data-slot='switch']:not([data-checked]) [data-slot='switch-track'] {
-  background: var(--muted);
+  /* Signed .act .switch uses the selection tint (7.5% foreground). */
+  background: var(--selected);
   box-shadow: none;
 }
 [data-phone-details='topic'] .gg-room-pin [data-slot='switch-thumb'] {

@@ -97,11 +97,13 @@ export function TopicDetailsMain({ chat, currentUserId, membersPage, onClose, on
       </div>
       {sourceName && <small>{t(source?.kind === 'dm' ? 'groupDetails.directTopicSource' : 'groupDetails.topicSource', { name: sourceName })}</small>}
     </div>
-    <div className="gg-phone-topic-members-head">
-      <SettingsNavRow title={t('group.memberList.titleTopic')} icon={<Users size={20} aria-hidden />} testId="group-settings-members" onClick={members.onOpen} />
-      <TopicAddButton chat={chat} canAdd={chat.status === 'active' && groupInviteAccess('topic', settings).showInvite} className="gg-phone-topic-member-add" />
+    <div className="gg-phone-topic-roster">
+      <div className="gg-phone-topic-members-head">
+        <SettingsNavRow title={t('group.memberList.titleTopic')} icon={<Users size={20} aria-hidden />} testId="group-settings-members" onClick={members.onOpen} />
+        <TopicAddButton chat={chat} canAdd={chat.status === 'active' && groupInviteAccess('topic', settings).showInvite} className="gg-phone-topic-member-add" />
+      </div>
+      <PhoneTopicMemberPreview ids={memberIds} viewerId={currentUserId} identities={identitiesById} />
     </div>
-    <PhoneTopicMemberPreview ids={memberIds} viewerId={currentUserId} identities={identitiesById} />
   </PhoneChatDetails>
   return (
     <DetailsPage testId="topic-details">
