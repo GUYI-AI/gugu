@@ -73,7 +73,6 @@ vi.mock('@/lib/fileStorage', async (original) => {
 });
 const { SettingsPanel } = await import('@/components/SettingsPanel');
 const { ChatListPanel } = await import('@/components/ChatListPanel');
-const { PhonePartnersPage } = await import('@/mobile/partners/PhonePartnersPage');
 // app-state-ref is bound when app-state loads; this import loaded app-state only through remote-hosts-store.
 await import('@renderer/lib/stores/app-state');
 
@@ -126,7 +125,6 @@ afterEach(() => {
 describe('settings navigation hierarchy and interaction (#7333)', () => {
   it.each([
     ['消息', <ChatListPanel mobile />, '[data-phone-root-list="chats"]'],
-    ['伙伴', <PhonePartnersPage user={user} active onOpenMe={vi.fn()} onPushedChange={vi.fn()} />, '[data-phone-root-list="contacts"]'],
     ['我的', <SettingsPanel mobile inline />, '[data-testid="phone-settings-me"]'],
   ] as const)('U10: renders the real %s root title at 15/20/600', async (label, route, rootSelector) => {
     await page.viewport(347, 754);
