@@ -4,6 +4,7 @@
 // 应用里没有更新说明的内容,也没有画它的那套东西 —— 内容的家是官网帮助中心。
 // 这里仍取一次 feed,但**不是为了拿内容**:是为了回答「这一版有没有说明」「锚点是哪个」。
 import { useEffect, useRef } from 'react'
+import { platform } from '../platform'
 import {
   decideAutoOpen,
   openReleaseNotesUrl,
@@ -21,7 +22,7 @@ interface ReleaseNotesOpener {
 }
 
 export function useReleaseNotes(): ReleaseNotesOpener {
-  const feed = useReplica(releaseNotesFeed, [])
+  const feed = useReplica(releaseNotesFeed, platform.fetchChangelog ? [] : null)
   const version = useReplica(appVersion, [])
   // feed 没取到(error)这次什么都不做,❌ 当成「没有更新说明」;版本要等平台答过,否则可能按错的版本记「看过」。
   const entries = feed.state === 'value' ? feed.value : null

@@ -1,3 +1,4 @@
+import { fetchAndroidChangelog } from './androidChangelog'
 import type { AppPlatform } from './types'
 import { createUnsupportedPlatform } from './unsupported'
 import { fileBlob } from '@gugu/core/shared/fileResolver'
@@ -25,6 +26,8 @@ async function browserDownload(blob: Blob, filename: string): Promise<{ saved: b
 
 export const webPlatform: AppPlatform = {
   ...base,
+  // Preserve the Android help feed used by the browser renderer. Native iOS has no feed.
+  fetchChangelog: fetchAndroidChangelog,
   // @@@task-web-host — 网页版有会话页:后端是无头宿主(electron/session/headless),经 WebSocket 接入。
   capabilities: { ...base.capabilities, externalFileOpen: true, sessionHost: true, modelSettings: true, clipboard: true, readingZoomMemory: true },
   writeClipboardText: writeBrowserClipboardText,

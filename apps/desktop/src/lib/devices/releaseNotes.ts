@@ -13,8 +13,6 @@
 import { platform } from '../../platform'
 import { replica } from '../replica'
 
-declare const __GUGU_CHANGELOG_URL__: string
-
 const RELEASE_NOTES_SEEN_KEY = 'gugu:releaseNotes:lastSeenVersion'
 
 /**
@@ -145,25 +143,13 @@ function parseChangelog(raw: unknown): ChangelogEntry[] {
     }))
 }
 
-/** 去官网取一次 feed;取不到就抛错(❌ 吞成 null / 空表:「这次没取到」≠「没有更新说明」)。 */
+/** A missing feed capability is not a fetch failure. Don't substitute another platform's notes. */
 async function fetchChangelog(): Promise<ChangelogEntry[]> {
-  // @@@5758 桌面端**必须由主进程去取**:渲染层的 origin 是 gugu-app://app,对站点是跨源。
-  // (2026-09-18 在同一个 scheme 下起了一个最小 Electron 实测复现:渲染层失败,主进程 net.fetch 200;
-  //  当时下载站一个 Access-Control-Allow-Origin 都不发,失败表现为 TypeError: Failed to fetch。)
-  // @@@5813 搬到官网之后那个头有了(nginx 对那一支发 `*`),但这条路仍然只走主进程:
-  // gugu-app:// 这种自定义 scheme 在跨源请求里本就是个不稳的前提,而主进程那条路不依赖任何前提。
-  const viaHost = platform.fetchChangelog
-  if (viaHost) {
-    const raw = await viaHost()
-    if (raw === null || raw === undefined) throw new Error('The host could not fetch the release notes feed')
-    return parseChangelog(raw)
-  }
-  // 没有宿主桥 = web / 移动端,它们的 origin 是普通 https,照旧自己取(烘的是 android 那一份)。
-  const url = typeof __GUGU_CHANGELOG_URL__ === 'string' ? __GUGU_CHANGELOG_URL__ : ''
-  if (!url) throw new Error('This build has no release notes feed')
-  const res = await fetch(url, { cache: 'no-cache' })
-  if (!res.ok) throw new Error(`Release notes feed: HTTP ${res.status}`)
-  return parseChangelog(await res.json())
+  const fetchFromPlatform = platform.fetchChangelog
+  if (!fetchFromPlatform) return []
+  const raw = await fetchFromPlatform()
+  if (raw === null || raw === undefined) throw new Error('The platform could not fetch the release notes feed')
+  return parseChangelog(raw)
 }
 
 /** The release notes feed (this device): read once in a while, only to know whether this version has notes and where. */

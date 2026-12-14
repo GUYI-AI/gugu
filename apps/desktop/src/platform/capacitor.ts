@@ -1,3 +1,4 @@
+import { fetchAndroidChangelog } from './androidChangelog'
 import { androidPushConfirmed, suppressAndroidLocalPushNotification } from '../mobile/android-push/androidPushState'
 import { nativeAndroidAccountClosure } from './androidAccountClosure'
 import { nativeAndroidAccountClosureV2 } from './androidAccountClosureV2'
@@ -192,6 +193,7 @@ function ensureNotificationChannels(): Promise<string> {
 
 export const capacitorPlatform: AppPlatform = {
   ...base,
+  fetchChangelog: fetchAndroidChangelog,
   accountClosure: nativeAndroidAccountClosure,
   accountClosureV2: nativeAndroidAccountClosureV2,
   textSelection: nativeTextSelection,

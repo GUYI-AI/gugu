@@ -158,7 +158,7 @@ export interface AppPlatform {
   /**
    * @@@5758 让宿主去取更新说明。渲染层的 origin(gugu-app://app)对下载站是跨源,而下载站不发
    * CORS 头 —— 渲染层自己 fetch 会被浏览器层拦掉。宿主主进程没有同源策略。
-   * 宿主答不上来就**不实现它**,调用方退回渲染层 fetch(web/移动端本来就走得通)。
+   * 每个宿主只提供它支持的发布说明来源。没有来源就不实现；调用方不借别的平台的说明。
    */
   fetchChangelog?: () => Promise<unknown>
   getAppVersion: () => Promise<string>

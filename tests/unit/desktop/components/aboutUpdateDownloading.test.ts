@@ -18,6 +18,7 @@ const updateState = vi.hoisted(() => vi.fn(async (): Promise<unknown> => ({ stat
 vi.mock('../../../../apps/desktop/src/platform', () => ({
   platform: {
     capabilities: { appUpdates: true, appVersion: false },
+    fetchChangelog: async () => [],
     checkForUpdates,
     downloadUpdate,
     updateState,
