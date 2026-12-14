@@ -5,6 +5,7 @@ import { openSessionInSessionWhenReady } from '../open-session-in-session'
 import { sessionAgentBindings } from '../stores/session-agent-bindings'
 import { sessionRegistry } from '../stores/session-registry'
 import { retainAcpChatStore } from '../acp/acp-chat-resource-manager'
+import { trackCallSurface } from './call-transition'
 import { windowCall, type WindowCall } from './window-call'
 import { replica, useReplica, valueOf } from '@/lib/replica'
 import { machineRpc } from '@/lib/sessionpageRpc'
@@ -83,10 +84,12 @@ function retainVoiceCallStore(windowOwned: boolean, store?: AcpChatStore) {
   return windowOwned && store ? retainAcpChatStore(store) : undefined
 }
 
-export function VoiceCallEntry({ sessionId, eligible, deviceId, panel, panelRef, send, store, turns }: {
+export function VoiceCallEntry({ sessionId, eligible, deviceId, agentId, agentName, panel, panelRef, send, store, turns }: {
   sessionId: string
   eligible: boolean
   deviceId: string | null
+  agentId?: string | null
+  agentName?: string
   panel?: HTMLElement | null
   panelRef?: RefObject<HTMLElement | null>
   send: (text: string, id: string) => Promise<unknown>
@@ -289,7 +292,7 @@ export function VoiceCallEntry({ sessionId, eligible, deviceId, panel, panelRef,
   const label = translate('voice.call.start')
   const desktopCall = windowOwned && eligible && activeWindowCall?.sessionId === sessionId ? activeWindowCall : null
   const mobileCall = !windowOwned && phase !== 'idle'
-  return <VoiceCallEntryView {...{ label, desktopCall, mobileCall, portalTarget, deviceId, placeMobileEntry, start, error,
+  return <VoiceCallEntryView {...{ label, desktopCall, mobileCall, portalTarget, deviceId, agentId, agentName, placeMobileEntry, start, error,
     phase, muted, level, preferences, activeDual, mode: canUseRealtime ? preferredMode : undefined, setPreferredMode,
     onMute: () => { call.current?.mute(!muted); setMuted(!muted); setLevel(0) },
     onEnd: () => call.current?.close(),
@@ -298,13 +301,15 @@ export function VoiceCallEntry({ sessionId, eligible, deviceId, panel, panelRef,
   }} />
 }
 
-function VoiceCallEntryView({ label, desktopCall, mobileCall, portalTarget, deviceId, placeMobileEntry, start, error,
+function VoiceCallEntryView({ label, desktopCall, mobileCall, portalTarget, deviceId, agentId, agentName, placeMobileEntry, start, error,
   phase, muted, level, preferences, activeDual, mode, setPreferredMode, onMute, onEnd, onPreferences, onPreview }: {
   label: string
   desktopCall: WindowCall | null
   mobileCall: boolean
   portalTarget?: HTMLElement | null
   deviceId: string | null
+  agentId?: string | null
+  agentName?: string
   placeMobileEntry: React.RefCallback<HTMLButtonElement>
   start: () => void
   error: { kind: CallError; detail?: string } | null
@@ -329,9 +334,9 @@ function VoiceCallEntryView({ label, desktopCall, mobileCall, portalTarget, devi
     </Button></Hint>
     {portalTarget && (desktopCall || mobileCall || error) && createPortal(
       <div className={`pointer-events-none absolute inset-x-2 ${deviceId ? 'top-2' : 'top-14'} z-[var(--z-float)] flex flex-col items-center gap-2`}>
-        {desktopCall && <div className="pointer-events-auto max-w-full"><VoiceCallToolbar {...desktopCall.controls} /></div>}
+        {desktopCall && <div ref={trackCallSurface} className="pointer-events-auto max-w-full"><VoiceCallToolbar {...desktopCall.controls} agentId={desktopCall.agentId} agentName={desktopCall.agentName} /></div>}
         {mobileCall && <div className="pointer-events-auto max-w-full"><VoiceCallToolbar
-          connecting={phase === 'connecting'} muted={muted} level={level} preferences={preferences} activeDual={activeDual}
+          agentId={agentId} agentName={agentName} connecting={phase === 'connecting'} muted={muted} level={level} preferences={preferences} activeDual={activeDual}
           mode={mode} onMode={setPreferredMode}
           onMute={onMute} onEnd={onEnd} onPreferences={onPreferences} onPreview={onPreview}
         /></div>}

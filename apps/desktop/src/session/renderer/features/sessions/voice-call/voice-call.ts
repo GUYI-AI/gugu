@@ -4,7 +4,7 @@ import { anySignal } from '@gugu/core/shared/anySignal'
 import type { CallSessionFailure } from './prepare-call-session'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import { realtimeVoiceChannel, realtimeVoiceEvents, type RealtimeVoiceCommand, type RealtimeVoiceEvent, type VoiceCallPreferences, type VoiceCallAudio } from '../../../../../../shared/agent-voice-call'
-import { UtteranceDetector, pcm16, wavBase64 } from './audio'
+import { RealtimeMicrophoneGate, UtteranceDetector, pcm16, wavBase64 } from './audio'
 import { readableSentences, type SpokenText } from './readable-sentences'
 import type { VoiceCallTransport } from './voice-call-transport'
 import { RealtimeTask } from './realtime-task'
@@ -75,6 +75,7 @@ export class AgentVoiceCall {
   private sampleCount = 0
   private pcmOffset = 0
   private pcmPacket = new Uint8Array(640)
+  private readonly micGate = new RealtimeMicrophoneGate()
   private readonly pcmQueue: Uint8Array[] = []
   private readonly onAudio: () => void
   private synthesisLifetime?: AbortController
@@ -273,10 +274,7 @@ export class AgentVoiceCall {
       this.pcmPacket[this.pcmOffset++] = (pcm >> 8) & 255
       this.sampleSum = this.sampleCount = 0
       if (this.pcmOffset !== this.pcmPacket.length) continue
-      // Live capture can briefly outrun IPC while the Agent is opening. Keep recent audio.
-      if (this.pcmQueue.length >= 30) this.pcmQueue.shift()
-      this.observeReportMicrophone(this.pcmPacket)
-      this.pcmQueue.push(this.pcmPacket)
+      this.queueRealtimeMicrophone(this.pcmPacket)
       this.pcmPacket = new Uint8Array(640)
       this.pcmOffset = 0
     }
@@ -331,6 +329,7 @@ export class AgentVoiceCall {
     this.realtimeStarted = false
     this.connectionGeneration++
     this.contextReportId = undefined
+    this.micGate.reset()
     this.pcmQueue.length = 0
     this.sampleSum = this.sampleCount = this.samplePhase = this.pcmOffset = 0
     this.stopAudio()
@@ -436,24 +435,24 @@ export class AgentVoiceCall {
     this.scheduleReport()
   }
 
-  private observeReportMicrophone(packet: Uint8Array): void {
-    const samples = new DataView(packet.buffer)
-    let energy = 0
-    for (let i = 0; i < packet.length; i += 2) energy += (samples.getInt16(i, true) / 32768) ** 2
-    const speaking = Math.sqrt(energy / (packet.length / 2)) >= 0.024
+  private queueRealtimeMicrophone(packet: Uint8Array): void {
+    const { packets, started, speaking } = this.micGate.push(packet)
+    if (started) this.interruptRealtimePlayback()
     if (this.reports.observeMicSpeech(speaking)) this.scheduleReport()
-    const interrupted = this.reports.confirmMicInterruption(speaking)
-    if (speaking) {
-      this.quietUntil = Math.max(this.quietUntil, performance.now() + 250)
-      if (interrupted) {
-        const wasBinary = Boolean(this.binaryAttempt)
-        this.reports.speechStarted()
-        this.resetReportAttempt()
-        this.stopAudio()
-        if (!wasBinary) this.command({ type: 'cancel-response', id: this.id })
-        this.deferReport(250)
-      }
-    }
+    if (speaking) this.quietUntil = Math.max(this.quietUntil, performance.now() + 250)
+    // Allow the 35-packet pre-roll burst plus the existing 30 live packets.
+    this.pcmQueue.push(...packets)
+    if (this.pcmQueue.length > 65) this.pcmQueue.splice(0, this.pcmQueue.length - 65)
+  }
+
+  private interruptRealtimePlayback(): void {
+    const wasBinary = Boolean(this.binaryAttempt)
+    const wasPlaying = this.playing.size > 0 || this.reports.active
+    this.reports.speechStarted()
+    if (this.reports.active) this.resetReportAttempt()
+    this.stopAudio()
+    if (!wasBinary && wasPlaying) this.command({ type: 'cancel-response', id: this.id })
+    this.deferReport(250)
   }
 
   setPreferences(preferences: VoiceCallPreferences): void { this.preferences = preferences }
@@ -464,6 +463,7 @@ export class AgentVoiceCall {
     if (muted && this.reports.active) { this.resetReportAttempt(); this.stopAudio() }
     this.scheduleReport()
     if (this.realtimeStarted) {
+      this.micGate.reset()
       this.pcmQueue.length = 0
       this.sampleSum = this.sampleCount = this.samplePhase = this.pcmOffset = 0
       this.command({ type: 'mute', id: this.id, muted })

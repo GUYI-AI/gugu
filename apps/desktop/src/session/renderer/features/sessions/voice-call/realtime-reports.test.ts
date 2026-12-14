@@ -39,18 +39,6 @@ it('releases the report gate after two seconds of silence even without a provide
   expect(reports.read()).toEqual(task)
 })
 
-it('filters brief noise during a report and detects sustained barge-in', () => {
-  const reports = new RealtimeReports()
-  reports.enqueue(task)
-  reports.begin()
-  reports.read()
-  reports.audio()
-  for (let i = 0; i < 4; i++) expect(reports.confirmMicInterruption(true)).toBe(false)
-  expect(reports.confirmMicInterruption(false)).toBe(false)
-  for (let i = 0; i < 4; i++) expect(reports.confirmMicInterruption(true)).toBe(false)
-  expect(reports.confirmMicInterruption(true)).toBe(true)
-})
-
 it('bounds retries without losing the result or blocking subsequent reports', () => {
   const reports = new RealtimeReports()
   reports.enqueue(task)

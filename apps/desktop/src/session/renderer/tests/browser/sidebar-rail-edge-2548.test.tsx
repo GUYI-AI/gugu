@@ -102,6 +102,30 @@ function dragSidebarEdge(offset: number, delta: number, whileDragging?: () => vo
   else dispatch('pointerup', start + delta, 0, document.body);
 }
 
+it('toggles the sidebar from its edge with a call in the fixed slot', async () => {
+  await page.viewport(1000, 700);
+  harness = createReactHarness();
+  await harness.render(
+    <div style={{ display: 'flex', width: '100vw', height: '100vh' }}>
+      <SessionLocalizationProvider>
+        <WorkspaceLayoutContextProvider>
+          <WorkspaceLayout leftSidebar={<LeftSidebar />} mainContent={<div />} />
+        </WorkspaceLayoutContextProvider>
+      </SessionLocalizationProvider>
+    </div>
+  );
+  const slot = document.querySelector<HTMLElement>('[data-call-slot]')!;
+  const panel = document.querySelector<HTMLElement>('[data-workspace-left-panel]')!;
+  slot.append(document.createElement('button'));
+  await expect.poll(() => slot.offsetHeight).toBeGreaterThan(0);
+  dragSidebarEdge(0, 0);
+  await expect.poll(() => panel.offsetWidth).toBe(SIDEBAR_RAIL_PX);
+  expect(slot.hasAttribute('data-compact')).toBe(true);
+  dragSidebarEdge(0, 0);
+  await expect.poll(() => panel.offsetWidth).toBeGreaterThan(SIDEBAR_RAIL_PX);
+  await expect.poll(() => slot.hasAttribute('data-compact')).toBe(false);
+});
+
 it('collapsed, the rail is one colour over its whole width and meets the surface with the expanded edge', async () => {
   await page.viewport(1000, 700);
   document.documentElement.dataset.theme = 'light';

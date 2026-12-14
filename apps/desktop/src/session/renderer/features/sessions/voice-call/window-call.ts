@@ -13,13 +13,13 @@ export type WindowCall = {
 }
 
 let current: WindowCall | null = null
-let visibleEntry: { sessionId: string; token: object } | null = null
+const visibleEntries = new Set<{ sessionId: string }>()
 const listeners = new Set<() => void>()
 function notify() { for (const listener of listeners) listener() }
 
 export const windowCall = {
   get: () => current,
-  visibleSession: () => visibleEntry?.sessionId ?? null,
+  isCallVisible: () => [...visibleEntries].some(entry => entry.sessionId === current?.sessionId),
   subscribe(listener: () => void) {
     listeners.add(listener)
     return () => { listeners.delete(listener) }
@@ -41,13 +41,11 @@ export const windowCall = {
     notify()
   },
   showEntry(sessionId: string) {
-    const token = {}
-    visibleEntry = { sessionId, token }
+    const entry = { sessionId }
+    visibleEntries.add(entry)
     notify()
     return () => {
-      if (visibleEntry?.token !== token) return
-      visibleEntry = null
-      notify()
+      if (visibleEntries.delete(entry)) notify()
     }
   },
 }

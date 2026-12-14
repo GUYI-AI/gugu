@@ -94,6 +94,7 @@ export function PanelResizeHandle({
     const { pointerId, clientX: startX } = event;
     const startSize = getSize();
     let lastX = startX;
+    let moved = false;
     const controller = new AbortController();
     activeDrag.current = controller;
 
@@ -115,11 +116,18 @@ export function PanelResizeHandle({
         return;
       }
       lastX = move.clientX;
+      if (isSidebar && !moved) {
+        if (Math.abs(lastX - startX) < 4) return;
+        moved = true;
+      }
       if (follow) follow.onMove(startSize + lastX - startX);
       else applyDelta(lastX - startX, startSize);
     }, options);
     host.addEventListener('pointerup', (up) => {
-      if (up.pointerId === pointerId) finish(up.clientX);
+      if (up.pointerId !== pointerId) return;
+      const toggle = isSidebar && !moved && Math.hypot(up.clientX - startX, up.clientY - event.clientY) < 4;
+      finish(up.clientX);
+      if (toggle) onToggle?.();
     }, options);
     host.addEventListener('pointercancel', (cancel) => {
       if (cancel.pointerId === pointerId) finish();

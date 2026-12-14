@@ -1,7 +1,7 @@
 import type { LifeView } from '@/session/shared/core/sessions/session-life'
 import { prepareCallSession } from './prepare-call-session'
 import { describe, expect, it, vi } from 'vitest'
-import { UtteranceDetector, wavBase64 } from './audio'
+import { RealtimeMicrophoneGate, UtteranceDetector, pcm16, wavBase64 } from './audio'
 import { readableSentences } from './readable-sentences'
 import { AgentVoiceCall } from './voice-call'
 import type { VoiceCallRequest } from '../../../../../../shared/agent-voice-call'
@@ -228,6 +228,96 @@ it('combines ready sentences and requests the next batch before buffered audio e
     call.close()
     vi.unstubAllGlobals()
   }
+})
+
+it.each(['dialogue', 'report'] as const)('keeps dual-mode %s playing through noise and interrupts on confirmed speech', kind => {
+  vi.stubGlobal('AudioContext', class {
+    sampleRate = 16_000
+    currentTime = 0
+    close = async () => {}
+  })
+  const call = new AgentVoiceCall({
+    sessionId: 'session', transport: { async request<T>() { return undefined as T }, subscribeAudio: () => () => {} },
+    prepare: async () => null, greeting: () => '', send: vi.fn(), error: vi.fn(), closed: vi.fn(), activity: vi.fn(),
+  })
+  const stop = vi.fn()
+  const source = { stop, disconnect() {}, onended: null } as unknown as AudioBufferSourceNode
+  const command = vi.spyOn(call as unknown as { command: (cmd: unknown) => void }, 'command').mockImplementation(() => {})
+  try {
+    call['realtimeStarted'] = true
+    call['playing'].set(source, { buffer: {} as AudioBuffer, offset: 0, start: 0 })
+    const reports = call['reports']
+    if (kind === 'report') {
+      reports.enqueue({ id: 'task', task: '检查文件', output: '完成' })
+      reports.begin()
+      reports.audio()
+      call['binaryAttempt'] = 'attempt'
+    }
+    const quiet = new Uint8Array(640)
+    let seed = 42
+    const noise = pcm16([Float32Array.from({ length: 320 }, () => {
+      seed = (Math.imul(seed, 1_664_525) + 1_013_904_223) >>> 0
+      return (seed / 2 ** 32 - 0.5) * 0.6
+    })], 16_000)
+    for (let i = 0; i < 20; i++) call['queueRealtimeMicrophone'](i < 15 ? noise : quiet)
+    expect(call['pcmQueue']).toEqual(Array(20).fill(quiet))
+    expect(stop).not.toHaveBeenCalled()
+    expect(command).not.toHaveBeenCalled()
+    const voice = pcm16([Float32Array.from({ length: 320 }, (_, i) => 0.045 * Math.sin(i * Math.PI / 40))], 16_000)
+    for (let i = 0; i < 2; i++) call['queueRealtimeMicrophone'](voice)
+    expect(stop).not.toHaveBeenCalled()
+    call['queueRealtimeMicrophone'](voice)
+    expect(stop).toHaveBeenCalledOnce()
+    expect(command).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: kind === 'report' ? 'cancel-report' : 'cancel-response' }))
+    if (kind === 'report') {
+      expect(reports.needsReport).toBe(true)
+      expect(reports.waitingForSpeechEnd).toBe(true)
+      call['handleRealtimeEvent']({ type: 'speech-end' })
+      expect(reports.waitingForSpeechEnd).toBe(false)
+      expect(reports.nextDelivery(call['userTurn'])).toMatchObject({ report: { id: 'task', output: '完成' } })
+    }
+  } finally {
+    call.close()
+    vi.unstubAllGlobals()
+  }
+})
+
+it('detects a soft short greeting across a 20 ms dip without joining separate clicks', () => {
+  const gate = new RealtimeMicrophoneGate()
+  const quiet = new Uint8Array(640)
+  const soft = pcm16([Float32Array.from({ length: 320 }, (_, i) => 0.012 * Math.sin(i * Math.PI / 40))], 16_000)
+  const click = pcm16([Float32Array.from({ length: 320 }, (_, i) => i === 30 ? 0.9 : 0)], 16_000)
+  for (const frame of [click, quiet, click, click, quiet, quiet, soft, soft, quiet, quiet]) {
+    expect(gate.push(frame).started).toBe(false)
+  }
+  for (const frame of [soft, quiet, soft]) expect(gate.push(frame).started).toBe(false)
+  expect(gate.push(soft).started).toBe(true)
+  gate.reset()
+  for (let i = 0; i < 60; i++) gate.push(new Uint8Array(640).fill(2))
+  for (let i = 0; i < 4; i++) expect(gate.push(soft).started).toBe(false)
+  for (let i = 0; i < 60; i++) gate.push(quiet)
+  expect([soft, soft, soft].map(frame => gate.push(frame).started)).toEqual([false, false, true])
+})
+
+it('releases 700 ms of pre-roll only after speech and closes the gate after a short silence', () => {
+  const gate = new RealtimeMicrophoneGate()
+  const quiet = new Uint8Array(640)
+  const softStart = pcm16([new Float32Array(320).fill(0.008)], 16_000)
+  const voice = pcm16([Float32Array.from({ length: 320 }, (_, i) => 0.045 * Math.sin(i * Math.PI / 40))], 16_000)
+  for (let i = 0; i < 45; i++) gate.push(quiet)
+  expect(gate.push(softStart).packets).toEqual([quiet])
+  for (let i = 0; i < 31; i++) gate.push(quiet)
+  for (let i = 0; i < 2; i++) expect(gate.push(voice).started).toBe(false)
+  const detected = gate.push(voice)
+  expect(detected.started).toBe(true)
+  expect(detected.packets).toHaveLength(35)
+  expect(detected.packets[0]).toBe(softStart)
+  expect(detected.packets.at(-1)).toBe(voice)
+  expect(gate.push(voice).packets[0]).toBe(voice)
+  for (let i = 0; i < 25; i++) gate.push(quiet)
+  expect(gate.push(softStart).packets).toEqual([quiet])
+  gate.reset()
+  expect(gate.push(voice).started).toBe(false)
 })
 
 describe('voice call audio', () => {

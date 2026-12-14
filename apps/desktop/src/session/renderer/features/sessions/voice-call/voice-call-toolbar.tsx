@@ -1,17 +1,95 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { Avatar } from '@/components/Avatar'
+import { useAvatarIdentity } from '@/lib/avatarIdentity'
 import { Button } from '@/components/ui/Button'
 import { DropdownMenu, DropdownMenuRadioItem } from '@/components/ui/Menu'
 import { Switch } from '@/components/ui/Switch'
 import { Hint } from '@/components/ui/Tooltip'
-import { ChevronDown, EndCall, Mic, Play, Settings, SoundWave } from '@/lib/icons'
+import { ChevronDown, ComposerMic, EndCall, Play, Settings, SoundWave } from '@/lib/icons'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import type { VoiceCallPreferences } from '../../../../../../shared/agent-voice-call'
 import { readCallSettings, updateCallSettings } from './call-settings'
 import { RealtimePromptButton } from './realtime-prompt-button'
 
+const callButtonClass = 'size-9 min-h-9 shrink-0 rounded-full max-[719px]:size-11 max-[719px]:min-h-11'
+const quietButtonClass = `${callButtonClass} border-[var(--fg)]/10`
+function CallWaveRing({ level }: { level: number }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const opacityRef = useRef(0)
+  const previousLevel = useRef(0)
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    const context = canvas?.getContext('2d')
+    if (!canvas || !context) return
+    // The call meter reports microphone RMS multiplied by ten.
+    const amplitude = Math.max(0, Math.min(1, (level - 0.09) * 1.2))
+    if (amplitude > 0) previousLevel.current = amplitude
+    const target = Math.min(1, amplitude * 4)
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const color = getComputedStyle(canvas).color
+    let frame: number
+    const draw = (timestamp: number) => {
+      const opacity = opacityRef.current + (target - opacityRef.current) * 0.24
+      opacityRef.current = opacity
+      context.setTransform(3, 0, 0, 3, 0, 0)
+      context.clearRect(0, 0, 44, 44)
+      if (Math.max(target, opacity) <= 0.008) return
+
+      drawWaveRing(context, reducedMotion.matches ? 0 : timestamp / 1_000,
+        previousLevel.current, color, opacity)
+      frame = requestAnimationFrame(draw)
+    }
+    frame = requestAnimationFrame(draw)
+    return () => cancelAnimationFrame(frame)
+  }, [level])
+
+  return <canvas ref={canvasRef} width={132} height={132} aria-hidden="true" data-call-level-ring
+    className="pointer-events-none absolute inset-0 size-full text-[#566cc2] dark:text-[#93aaff]" />
+}
+
+function drawWaveRing(context: CanvasRenderingContext2D, time: number, level: number, color: string, opacity: number) {
+  context.beginPath()
+  for (let index = 0; index <= 96; index++) {
+    const angle = index / 96 * Math.PI * 2
+    const ripple = Math.sin(angle * 5 - time * 5) * 0.65 + Math.sin(angle * 9 + time * 6) * 0.35
+    const radius = 16.4 + ripple * level * 4
+    const x = 22 + Math.cos(angle) * radius
+    const y = 22 + Math.sin(angle) * radius
+    if (index === 0) context.moveTo(x, y)
+    else context.lineTo(x, y)
+  }
+  context.closePath()
+  context.lineWidth = 1.55
+  context.lineJoin = 'round'
+  context.strokeStyle = color
+  context.globalAlpha = opacity * 0.86
+  context.stroke()
+}
+
+export function CallAvatar({ agentId, agentName, connecting, level, compact = false }: {
+  agentId?: string | null
+  agentName?: string
+  connecting: boolean
+  level: number
+  compact?: boolean
+}) {
+  const identity = useAvatarIdentity(agentId ?? '')
+  return (
+    <span data-voice-call-avatar className={`relative grid shrink-0 place-items-center ${compact ? 'size-8' : 'size-10'}`}>
+      {agentId ? <Avatar size={compact ? 'xs' : 24} seed={agentId} name={agentName ?? agentId} avatarUrl={identity?.avatar} isAgent />
+        : <span className="grid size-6 place-items-center rounded-full bg-[var(--muted)]"><SoundWave size={compact ? 14 : 16} /></span>}
+      {connecting ? <span aria-hidden="true" data-call-connecting className="pointer-events-none absolute inset-0.5 rounded-full border border-current/15 border-t-current/60 motion-safe:animate-spin" />
+        : <CallWaveRing level={level} />}
+    </span>
+  )
+}
+
 const voices = ['default', 'xiaohe', 'vivi', 'yunzhou', 'xiaotian'] as const
 
-export function VoiceCallToolbar({ connecting, muted, level, preferences, onMute, onEnd, onPreferences, onPreview, activeDual, mode, onMode }: {
+export function VoiceCallToolbar({ agentId, agentName, connecting, muted, level, preferences, onMute, onEnd, onPreferences, onPreview, activeDual, mode, onMode }: {
+  agentId?: string | null
+  agentName?: string
   activeDual: boolean
   mode?: 'single' | 'dual'
   onMode: (mode: 'single' | 'dual') => void
@@ -38,20 +116,13 @@ export function VoiceCallToolbar({ connecting, muted, level, preferences, onMute
     setNotice(activeDual ? 'nextVoice' : null)
   }
   return (
-    <section data-voice-call-toolbar aria-label={translate('voice.call.start')} className="w-max max-w-full overflow-hidden rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--card)] text-[var(--fg)] shadow-[var(--shadow-popover)]">
-      <div className="flex items-center gap-2 px-2 py-2">
-        <span className="grid size-8 shrink-0 place-items-center rounded-full bg-[var(--primary)] text-[var(--primary-fg)]"><SoundWave size={17} /></span>
-        <div className="min-w-0 px-2">
-          <span role="status" className="block truncate text-xs font-medium">{translate(connecting ? 'voice.call.connecting' : activeDual ? 'voice.call.activeDual' : 'voice.call.active')}</span>
-          <div aria-hidden="true" className="mt-1 flex h-2 items-center gap-px text-[var(--text-secondary)] motion-reduce:hidden">
-            {[0.15, 0.4, 0.6, 0.85, 1, 0.65, 0.35, 0.2].map((weight, index) => (
-              <i key={index} className="h-2 w-[2px] rounded-full bg-current transition-transform" style={{ transform: `scaleY(${0.25 + 0.75 * level * weight})` }} />
-            ))}
-          </div>
-        </div>
-        <Hint label={settingsLabel} side="bottom"><Button type="button" size="icon" variant="ghost" aria-label={settingsLabel} aria-expanded={settingsOpen} aria-controls={settingsOpen ? settingsId : undefined} disabled={connecting} onClick={() => { setSettingsOpen(!settingsOpen); setNotice(null) }}><Settings size={17} /></Button></Hint>
-        <Hint label={muteLabel} side="bottom"><Button type="button" size="icon" variant="ghost" className="relative" aria-label={muteLabel} disabled={connecting} aria-pressed={muted} onClick={onMute}><Mic size={17} />{muted && <span aria-hidden="true" className="pointer-events-none absolute h-px w-5 -rotate-45 bg-current" />}</Button></Hint>
-        <Hint label={endLabel} side="bottom"><Button type="button" size="icon" variant="danger" className="rounded-full" aria-label={endLabel} onClick={onEnd}><EndCall size={17} /></Button></Hint>
+    <section data-voice-call-toolbar aria-label={translate('voice.call.start')} className="w-max max-w-full overflow-hidden rounded-[var(--radius-xl)] border border-[var(--fg)]/8 bg-[var(--card)] text-[var(--fg)] shadow-[0_2px_7px_rgb(0_0_0/0.06)]">
+      <div className="flex items-center gap-2 px-2 py-1.5">
+        <CallAvatar agentId={agentId} agentName={agentName} connecting={connecting} level={muted ? 0 : level} />
+        <span role="status" className="sr-only">{translate(connecting ? 'voice.call.connecting' : activeDual ? 'voice.call.activeDual' : 'voice.call.active')}</span>
+        <Hint label={settingsLabel} side="bottom"><Button type="button" size="icon" variant="ghost" className={quietButtonClass} aria-label={settingsLabel} aria-expanded={settingsOpen} aria-controls={settingsOpen ? settingsId : undefined} disabled={connecting} onClick={() => { setSettingsOpen(!settingsOpen); setNotice(null) }}><Settings size={17} /></Button></Hint>
+        <Hint label={muteLabel} side="bottom"><Button type="button" size="icon" variant="ghost" className={`relative ${quietButtonClass}`} aria-label={muteLabel} disabled={connecting} aria-pressed={muted} onClick={onMute}><ComposerMic size={17} />{muted && <span aria-hidden="true" className="pointer-events-none absolute h-px w-5 -rotate-45 bg-current" />}</Button></Hint>
+        <Hint label={endLabel} side="bottom"><Button type="button" size="icon" variant="danger" className={callButtonClass} aria-label={endLabel} onClick={onEnd}><EndCall size={17} /></Button></Hint>
       </div>
       {settingsOpen && <div id={settingsId} className="w-64 max-w-full space-y-1 border-t border-[var(--border)] px-3 py-2">
         {mode && <div className="flex items-center justify-between gap-2 text-xs" role="group" aria-label={translate('voice.call.nextMode')}>

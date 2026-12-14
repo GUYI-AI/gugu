@@ -25,6 +25,7 @@ export function openRealtimeVoice(headers: Record<string, string>, voice: string
   const ready = Promise.withResolvers<void>()
   let closed = false
   let admitAudio = true
+  let responseActive = false
   const timer = setTimeout(() => finish(), 12_000)
   function finish() {
     if (closed) return
@@ -64,6 +65,13 @@ export function openRealtimeVoice(headers: Record<string, string>, voice: string
     }
   }
 
+  function cancelResponse() {
+    admitAudio = false
+    if (!responseActive) return
+    responseActive = false
+    send({ type: 'response.cancel' })
+  }
+
   socket.addEventListener('message', ({ data }) => {
     if (closed) return
     try {
@@ -72,21 +80,23 @@ export function openRealtimeVoice(headers: Record<string, string>, voice: string
       switch (event.type) {
         case 'session.created': clearTimeout(timer); ready.resolve(); break
         case 'error': case 'session.closed': finish(); break
-        case 'response.created': case 'response.output_audio.started': admitAudio = true; break
+        case 'response.created': case 'response.output_audio.started':
+          responseActive = admitAudio = true
+          break
         case 'conversation.item.input_audio_transcription.started':
-          admitAudio = false
+          cancelResponse()
           emit({ type: 'speech-start' })
-          send({ type: 'response.cancel' })
           break
         case 'conversation.item.input_audio_transcription.completed':
         case 'conversation.item.input_audio_transcription.failed':
           emit({ type: 'speech-end' })
           break
         case 'response.output_audio.done':
+          responseActive = false
           emit({ type: 'audio-end' })
           break
         case 'response.canceled':
-          admitAudio = false
+          responseActive = admitAudio = false
           emit({ type: 'interrupt' })
           break
         case 'response.output_audio.delta': emitAudio(event); break
@@ -101,10 +111,7 @@ export function openRealtimeVoice(headers: Record<string, string>, voice: string
         send({ type: 'input_audio_buffer.append', event_id: randomUUID(), audio: Buffer.from(pcm.subarray(offset, offset + 640)).toString('base64') })
       }
     },
-    cancelResponse() {
-      admitAudio = false
-      send({ type: 'response.cancel' })
-    },
+    cancelResponse,
     mute(muted: boolean) { send({ type: muted ? 'input_audio_mute.commit' : 'input_audio_unmute.commit' }) },
     result(callId: string, output: string) {
       send({ type: 'conversation.item.create', items: [{ call_id: callId, role: 'tool', content: [{ type: 'input_text', text: output }] }] })

@@ -202,7 +202,7 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
       workOwnsPermissions, workView, slash, composerDraft, attachments, annotationItems,
       receiveEditor, submit, editor, inFlight, uploads, setAttachments, changeAttachments, draftPreview,
       expressions: phoneExpressions.expressions,
-      voiceCall: onVoiceSend ? <VoiceCallEntry key={`${deviceId}/${sessionId}`} sessionId={sessionId} deviceId={deviceId}
+      voiceCall: onVoiceSend ? <VoiceCallEntry key={`${deviceId}/${sessionId}`} sessionId={sessionId} deviceId={deviceId} agentId={agentUserId} agentName={agentName}
         eligible={visibility.shown && hostReachable && !timelineUnavailable} turns={timeline.turns} panelRef={visibility.ref} send={onVoiceSend} /> : undefined },
   )
   return <SessionUiTheme theme={theme}><MessageProvider locale={resolvedLocale} translate={translateSessionMessage}>

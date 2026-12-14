@@ -1,3 +1,4 @@
+import { readShellSlots } from '@/lib/shellSlots';
 import { SidebarConversationFilters } from './sidebar-conversation-filters';
 import { observer } from 'mobx-react-lite';
 import React from 'react';
@@ -67,6 +68,10 @@ function useSidebarListPaint() {
 }
 
 /** The rail is the sidebar's attribute, written in the frame the edge lands with the layer's width, not by a re-render. */
+function setCallSlot(element: HTMLDivElement | null) {
+  readShellSlots()?.setSlot('sidebar-voice-call', element);
+}
+
 function followRail(list: HTMLElement, _progress: number, railLayout: boolean) {
   list.toggleAttribute('data-sidebar-rail', railLayout);
 }
@@ -185,6 +190,8 @@ export const LeftSidebar: React.FC = observer(function LeftSidebar() {
       <SidebarContainer className="min-h-0 w-full flex-1 border-r-0">
         <SidebarContent className="flex flex-col">
           <SidebarOneListTop collapsed={railed} onCreateAgent={handleNewSession} />
+          <div ref={setCallSlot} data-call-slot="" data-compact={railLayout || undefined}
+            className="h-0 shrink-0 overflow-hidden px-3 has-[button]:h-13 motion-safe:transition-[height] motion-safe:duration-300 motion-safe:ease-out" />
           {!railLayout && <SidebarConversationFilters />}
           {/* @@@sidebar-single-scroller — the list's one scroll container, with one content layer in it: the chat list
               (ChatListPanel, @@@sidebar-chat-window) virtualises its lines against these two. It must be a **block**: as a

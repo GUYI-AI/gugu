@@ -60,11 +60,77 @@ function hasVoicePeriod(frame: Float32Array, sampleRate: number): boolean {
 const preRollMs = 700
 const endOfSpeechPauseMs = 1_200
 
+function frameRms(frame: Float32Array): number {
+  return Math.sqrt(frame.reduce((sum, value) => sum + value * value, 0) / frame.length)
+}
+
+class SpeechOnset {
+  private loudMs = 0
+  private voicedMs = 0
+
+  reset(): void { this.loudMs = this.voicedMs = 0 }
+
+  push(frame: Float32Array, sampleRate: number, loud: boolean): boolean {
+    const ms = frame.length / sampleRate * 1000
+    this.loudMs = loud ? this.loudMs + ms : 0
+    this.voicedMs = loud && hasVoicePeriod(frame, sampleRate)
+      ? this.voicedMs + ms : Math.max(0, this.voicedMs - ms)
+    return this.loudMs >= 100 && this.voicedMs >= 55
+  }
+}
+
+const realtimePacketMs = 20
+const realtimePreRollPackets = preRollMs / realtimePacketMs
+const realtimeHangoverPackets = 500 / realtimePacketMs
+
+/** Keep the provider's stream alive without exposing unconfirmed microphone audio. */
+export class RealtimeMicrophoneGate {
+  private noiseFloor = 0.0024
+  private readonly recent: ('quiet' | 'loud' | 'voice')[] = []
+  private readonly lead: Uint8Array[] = []
+  private readonly samples = new Float32Array(320)
+  private readonly silence = new Uint8Array(640)
+  private remaining = 0
+
+  reset(): void {
+    this.noiseFloor = 0.0024
+    this.recent.length = 0
+    this.lead.length = 0
+    this.remaining = 0
+  }
+
+  push(packet: Uint8Array): { packets: Uint8Array[]; started: boolean; speaking: boolean } {
+    const view = new DataView(packet.buffer, packet.byteOffset, packet.byteLength)
+    for (let i = 0; i < this.samples.length; i++) this.samples[i] = view.getInt16(i * 2, true) / 32768
+    const rms = frameRms(this.samples)
+    const loud = rms >= Math.min(0.016, Math.max(0.006, this.noiseFloor * 2.5))
+    const voiced = loud && hasVoicePeriod(this.samples, 16_000)
+    // Follow background energy slowly, limiting the influence of isolated clicks.
+    if (!voiced) this.noiseFloor += (Math.min(rms, this.noiseFloor + 0.004, 0.016) - this.noiseFloor) * 0.05
+    if (this.remaining) {
+      this.remaining = voiced ? realtimeHangoverPackets : this.remaining - 1
+      return { packets: [packet], started: false, speaking: loud }
+    }
+    this.lead.push(packet)
+    if (this.lead.length > realtimePreRollPackets) this.lead.shift()
+    // Three audible 20 ms packets in the last four, including two pitched ones.
+    // A single dip between syllables no longer erases the start of a short word.
+    this.recent.push(voiced ? 'voice' : loud ? 'loud' : 'quiet')
+    if (this.recent.length > 4) this.recent.shift()
+    if (this.recent.filter(frame => frame !== 'quiet').length < 3 ||
+        this.recent.filter(frame => frame === 'voice').length < 2) {
+      return { packets: [this.silence], started: false, speaking: false }
+    }
+    this.recent.length = 0
+    this.remaining = realtimeHangoverPackets
+    return { packets: this.lead.splice(0), started: true, speaking: true }
+  }
+}
+
 export class UtteranceDetector {
   private frames: Float32Array[] | null = null
   private lead: Float32Array[] = []
-  private loud = 0
-  private voiced = 0
+  private readonly onset = new SpeechOnset()
   private silent = 0
   private duration = 0
 
@@ -74,19 +140,17 @@ export class UtteranceDetector {
   reset(): void {
     this.frames = null
     this.lead = []
-    this.loud = this.voiced = this.silent = this.duration = 0
+    this.onset.reset()
+    this.silent = this.duration = 0
   }
 
   push(frame: Float32Array): void {
     const ms = frame.length / this.sampleRate * 1000
-    const loud = Math.sqrt(frame.reduce((sum, value) => sum + value * value, 0) / frame.length) >= 0.016
+    const loud = frameRms(frame) >= 0.016
     if (!this.frames) {
       this.lead.push(frame)
       while (this.lead.length > Math.ceil(preRollMs / ms)) this.lead.shift()
-      this.loud = loud ? this.loud + ms : 0
-      this.voiced = loud && hasVoicePeriod(frame, this.sampleRate)
-        ? this.voiced + ms : Math.max(0, this.voiced - ms)
-      if (this.loud < 100 || this.voiced < 55) return
+      if (!this.onset.push(frame, this.sampleRate, loud)) return
       this.frames = this.lead
       this.lead = []
       this.duration = this.frames.length * ms

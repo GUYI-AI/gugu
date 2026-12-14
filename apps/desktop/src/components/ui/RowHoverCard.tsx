@@ -68,6 +68,8 @@ export function RowHoverCard({
       {/* Transparent padding bridges the gap so the pointer can walk from the row to the card. */}
       <HoverCard.Content
         anchor={anchor} side={side} align={align}
+        // Keep the rail's 16px resize strip clear of the read-only avatar preview.
+        sideOffset={card.list === 'sidebar-rail' ? 16 : undefined}
         data-row-hover-card={card.list} data-row-hover-key={rowKey} data-occludes-browser-page=""
         role="dialog" aria-label={label}
         onPointerLeave={(event) => card.leave(rowKey, event.relatedTarget)}

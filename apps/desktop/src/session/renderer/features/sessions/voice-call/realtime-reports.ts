@@ -1,5 +1,4 @@
 const maxAutomaticAttempts = 3
-const speechPacketsToInterrupt = 5 // 100 ms of consecutive microphone activity.
 const quietPacketsToEndSpeech = 100 // Two seconds of 20 ms microphone packets.
 
 export interface TaskReport {
@@ -18,7 +17,6 @@ export class RealtimeReports {
   private attempt?: { report: TaskReport; stage: 'result' | 'audio' | 'draining' }
 
   private quietPackets?: number
-  private speechPackets = 0
 
   get waitingForSpeechEnd(): boolean { return this.quietPackets !== undefined }
 
@@ -32,11 +30,6 @@ export class RealtimeReports {
     if (this.quietPackets < quietPacketsToEndSpeech) return false
     this.speechEnded()
     return true
-  }
-
-  confirmMicInterruption(speaking: boolean): boolean {
-    this.speechPackets = speaking && this.active ? this.speechPackets + 1 : 0
-    return this.speechPackets === speechPacketsToInterrupt
   }
 
   enqueue(report: TaskReport): void {
@@ -110,6 +103,5 @@ export class RealtimeReports {
 
   interrupt(): void {
     this.attempt = undefined
-    this.speechPackets = 0
   }
 }
