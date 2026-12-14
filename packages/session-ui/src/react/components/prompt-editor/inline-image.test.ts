@@ -16,6 +16,14 @@ describe('inline image markers', () => {
     ]);
   });
 
+  it('leaves a single word boundary for a run of adjacent pictures', () => {
+    const run = ['a', 'b', 'c'].map(inlineImageMarker).join(' ');
+    expect(withoutInlineImages('one  ' + run + '\ttwo')).toBe('one two');
+    expect(withoutInlineImages(run + ' two')).toBe('two');
+    expect(withoutInlineImages('one ' + run + '\r\ntwo')).toBe('one\r\ntwo');
+    expect(withoutInlineImages(run)).toBe('');
+  });
+
   it('leave the words alone when the pictures go beside them', () => {
     const m = inlineImageMarker;
     expect(withoutInlineImages(`Compare ${m('a')} with ${m('b')} please`)).toBe('Compare with please');
