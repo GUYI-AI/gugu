@@ -105,7 +105,7 @@ export function PhoneComposerSheet({ open, onClose, onBack, title, titleCount, c
         onPointerDownCapture={preservePanelComposerFocus} onMouseDownCapture={preservePanelComposerFocus}>
         {!compact && <div className="gg-phone-composer-sheet-handle" aria-hidden="true" />}
         <div className="gg-phone-composer-sheet-head">
-          {onBack && <IconButton size="lg" aria-label={t('back')} className="gg-phone-composer-sheet-back"
+          {onBack && <IconButton size="lg" aria-label={t('back')} className="gg-phone-composer-sheet-back" data-phone-page-back=""
             data-testid={`${testId}-back`}
             onPointerDown={preserveComposerFocus} onMouseDown={preserveComposerFocus} onClick={onBack}><ChevronLeft /></IconButton>}
           <Dialog.Title aria-label={titleCount === undefined ? undefined : `${title} ${titleCount}`}>{title}{titleCount !== undefined && <span className="gg-phone-composer-sheet-count">{titleCount}</span>}</Dialog.Title>
