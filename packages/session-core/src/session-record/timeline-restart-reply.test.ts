@@ -50,6 +50,9 @@ function unwrittenRecord(): SessionRecordSource {
   return { locator: { harness: 'codex', providerSessionId: 'S', roots: [] }, async start() { throw new SessionRecordNotFoundError('not written', []); }, stop() {} };
 }
 
+/** The agent's reply a turn ends with. */
+const reply = (one: TranscriptTurn) => { const last = one.items.at(-1); return last?.kind === 'message' ? last.text : undefined; };
+
 const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
 
 it('tells readers a turn stored after a restart as written, its reply whole', async () => {
@@ -69,7 +72,7 @@ it('tells readers a turn stored after a restart as written, its reply whole', as
   await settle();
 
   const shown = await timeline.getSnapshot({ limit: 50 });
-  expect(shown.turns.map((one) => one.items.at(-1)?.text)).toEqual(['R-1', 'R-2']);
+  expect(shown.turns.map(reply)).toEqual(['R-1', 'R-2']);
   const batches: TimelineAfterResult[] = [];
   timeline.subscribe(shown.cursor, (result) => batches.push(result));
 
@@ -82,5 +85,5 @@ it('tells readers a turn stored after a restart as written, its reply whole', as
   const replies = told.flatMap((patch) => patch.items.filter((item) => item.kind === 'message' && item.role === 'assistant')
     .map((item) => [patch.id, item.kind === 'message' ? item.text : '']));
   expect(replies.filter(([, text]) => text === '')).toEqual([]);
-  expect((await timeline.getSnapshot({ limit: 50 })).turns.map((one) => one.items.at(-1)?.text)).toEqual(['R-1', 'R-2', 'R-3']);
+  expect((await timeline.getSnapshot({ limit: 50 })).turns.map(reply)).toEqual(['R-1', 'R-2', 'R-3']);
 });
