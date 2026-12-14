@@ -1,0 +1,85 @@
+/* U3/U5/U6: one phone page-header ruler. The status bar is outside this row. */
+:is([data-phone-shell], :root[data-phone-root]) {
+  --phone-header-height: 52px;
+  --phone-header-hit-size: 44px;
+  --phone-header-inset: 4px;
+  --phone-header-face-size: calc(var(--phone-header-hit-size) - 2 * var(--phone-header-inset));
+  --phone-header-icon-size: 20px;
+  --phone-header-glass: var(--phone-glass, color-mix(in oklab, var(--card) 80%, transparent));
+  --phone-header-glass-shadow: var(--phone-glass-shadow, var(--shadow-lift));
+  --phone-header-blur: var(--phone-blur, blur(20px) saturate(1.4));
+}
+
+:is([data-phone-shell], :root[data-phone-root]) [data-phone-header-row],
+:is([data-phone-shell], :root[data-phone-root]) .gg-pane-header[data-mobile][data-phone-header-row] {
+  block-size: var(--phone-header-height);
+  min-block-size: var(--phone-header-height);
+  padding-block: var(--phone-header-inset);
+  align-items: center;
+}
+
+/* Header buttons only; list actions and the ✕ on bottom sheets keep their own rulers.
+   Keep the keyboard outline on the real button and the glass inside its 44px hit box. */
+:is([data-phone-shell], :root[data-phone-root]) :is(
+  [data-phone-header-round], .gg-phone-header-round,
+  :is(.gg-pane-header[data-mobile][data-phone-header-row], [data-phone-root-list] > .gg-pane-header[data-mobile]) > .gg-icon-btn,
+  :is(.gg-pane-header[data-mobile][data-phone-header-row], [data-phone-root-list] .gg-pane-header[data-mobile]) > .gg-pane-actions > .gg-icon-btn
+) {
+  position: relative;
+  isolation: isolate;
+  flex: none;
+  inline-size: var(--phone-header-hit-size);
+  block-size: var(--phone-header-hit-size);
+  min-inline-size: var(--phone-header-hit-size);
+  min-block-size: var(--phone-header-hit-size);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-capsule);
+  background: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+:is([data-phone-shell], :root[data-phone-root]) :is(
+  [data-phone-header-round], .gg-phone-header-round,
+  :is(.gg-pane-header[data-mobile][data-phone-header-row], [data-phone-root-list] > .gg-pane-header[data-mobile]) > .gg-icon-btn,
+  :is(.gg-pane-header[data-mobile][data-phone-header-row], [data-phone-root-list] .gg-pane-header[data-mobile]) > .gg-pane-actions > .gg-icon-btn
+)::before {
+  content: '';
+  position: absolute;
+  inset: var(--phone-header-inset);
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--phone-header-glass);
+  box-shadow: var(--phone-header-glass-shadow);
+  -webkit-backdrop-filter: var(--phone-header-blur);
+  backdrop-filter: var(--phone-header-blur);
+  pointer-events: none;
+}
+
+:is([data-phone-shell], :root[data-phone-root]) :is(
+  [data-phone-header-round], .gg-phone-header-round,
+  :is(.gg-pane-header[data-mobile][data-phone-header-row], [data-phone-root-list] > .gg-pane-header[data-mobile]) > .gg-icon-btn,
+  :is(.gg-pane-header[data-mobile][data-phone-header-row], [data-phone-root-list] .gg-pane-header[data-mobile]) > .gg-pane-actions > .gg-icon-btn
+) > svg {
+  inline-size: var(--phone-header-icon-size);
+  block-size: var(--phone-header-icon-size);
+}
+
+:is([data-phone-shell], :root[data-phone-root]) :is(
+  [data-phone-header-round], .gg-phone-header-round,
+  :is(.gg-pane-header[data-mobile][data-phone-header-row], [data-phone-root-list] > .gg-pane-header[data-mobile]) > .gg-icon-btn,
+  :is(.gg-pane-header[data-mobile][data-phone-header-row], [data-phone-root-list] .gg-pane-header[data-mobile]) > .gg-pane-actions > .gg-icon-btn
+)[data-mobile][data-size='sm']::after { content: none; }
+
+:is([data-phone-shell], :root[data-phone-root]) :is([data-phone-header-capsule], .gg-phone-header-capsule) {
+  box-sizing: border-box;
+  block-size: var(--phone-header-face-size);
+  min-block-size: var(--phone-header-face-size);
+  border-radius: var(--radius-capsule);
+  background: var(--phone-header-glass);
+  box-shadow: var(--phone-header-glass-shadow);
+  -webkit-backdrop-filter: var(--phone-header-blur);
+  backdrop-filter: var(--phone-header-blur);
+}
