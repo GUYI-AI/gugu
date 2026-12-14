@@ -44,7 +44,7 @@ vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({
   remoteHostsStore: {
     device: () => ({ directTerminal: true, viaTunnel: false, label: 'Remote machine' }),
     connectionState: () => 'reconnecting',
-    hosts: new Map(),
+    directory: {},
   },
 }));
 

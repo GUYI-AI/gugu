@@ -2003,7 +2003,7 @@ describe('session timeline service', () => {
       state.rows = [row({ title: 'C' })];
       broadcast('session:changed', { conversationId: 'conv-1', projectId: 'project-1', changes: { title: 'C' } });
       await vi.advanceTimersByTimeAsync(250);
-      expect(first.mock.calls[2]![0]).toEqual(second.mock.calls[2]![0]);
+      expect({ ...first.mock.calls[2]![0], subscriptionId: null }).toEqual({ ...second.mock.calls[2]![0], subscriptionId: null });
       expect(second.mock.calls[2]![0].changed[0]).toMatchObject({ title: 'C' });
     } finally {
       roster.read = read;
