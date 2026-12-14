@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { Avatar } from '@/components/Avatar'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
 import { Button } from '@/components/ui/Button'
@@ -77,10 +78,11 @@ export function CallAvatar({ agentId, agentName, connecting, level, compact = fa
   const identity = useAvatarIdentity(agentId ?? '')
   return (
     <span data-voice-call-avatar className={`relative grid shrink-0 place-items-center ${compact ? 'size-8' : 'size-10'}`}>
-      {agentId ? <Avatar size={compact ? 'xs' : 24} seed={agentId} name={agentName ?? agentId} avatarUrl={identity?.avatar} isAgent />
-        : <span className="grid size-6 place-items-center rounded-full bg-[var(--muted)]"><SoundWave size={compact ? 14 : 16} /></span>}
-      {connecting ? <span aria-hidden="true" data-call-connecting className="pointer-events-none absolute inset-0.5 rounded-full border border-current/15 border-t-current/60 motion-safe:animate-spin" />
-        : <CallWaveRing level={level} />}
+      {connecting ? <span data-call-connecting><LoadingIndicator size="inline" /></span> : <>
+        {agentId ? <Avatar size={compact ? 'xs' : 24} seed={agentId} name={agentName ?? agentId} avatarUrl={identity?.avatar} isAgent />
+          : <span className="grid size-6 place-items-center rounded-full bg-[var(--muted)]"><SoundWave size={compact ? 14 : 16} /></span>}
+        <CallWaveRing level={level} />
+      </>}
     </span>
   )
 }
@@ -117,7 +119,7 @@ export function VoiceCallToolbar({ agentId, agentName, connecting, muted, level,
   }
   return (
     <section data-voice-call-toolbar aria-label={translate('voice.call.start')} className="w-max max-w-full overflow-hidden rounded-[var(--radius-xl)] border border-[var(--fg)]/8 bg-[var(--card)] text-[var(--fg)] shadow-[0_2px_7px_rgb(0_0_0/0.06)]">
-      <div className="flex items-center gap-2 px-2 py-1.5">
+      <div className="flex items-center gap-2 px-2 py-2">
         <CallAvatar agentId={agentId} agentName={agentName} connecting={connecting} level={muted ? 0 : level} />
         <span role="status" className="sr-only">{translate(connecting ? 'voice.call.connecting' : activeDual ? 'voice.call.activeDual' : 'voice.call.active')}</span>
         <Hint label={settingsLabel} side="bottom"><Button type="button" size="icon" variant="ghost" className={quietButtonClass} aria-label={settingsLabel} aria-expanded={settingsOpen} aria-controls={settingsOpen ? settingsId : undefined} disabled={connecting} onClick={() => { setSettingsOpen(!settingsOpen); setNotice(null) }}><Settings size={17} /></Button></Hint>
