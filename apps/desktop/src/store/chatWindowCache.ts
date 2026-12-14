@@ -68,6 +68,8 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
     // point is a new seat and takes the roster's read. Seats not held at that version: not drawn until the line writes.
     const seats = held?.v === known ? held.seats.filter(seat => seat.user_id !== this.accountId) : null
     if (seats) {
+      // A member at the seed's join point has its read there too: the line writes a member's read and join point together
+      // (an open's reads, a seat event), and this account's own seat, which the line keeps out of reads, is filtered above.
       const read = (seat: HeldSeat) => seed.memberJoinSeqs[seat.user_id] === seat.joined_seq
         ? Math.max(seed.memberReadSeqs[seat.user_id], seat.last_read_seq) : seat.last_read_seq
       this.readSeeds.set(chatId, {
@@ -118,7 +120,7 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
   override delete(chatId: string): boolean {
     this.getHistory(chatId)?.reset(chatId)
     for (const viewport of this.listeners.get(chatId)?.values() ?? []) viewport.window?.reset(chatId)
-    this.patchView(chatId, { activeThreadRootId: null, threadMessages: [], loadingThread: false, memberReadSeqs: {} })
+    this.patchView(chatId, { activeThreadRootId: null, threadMessages: [], loadingThread: false, memberReadSeqs: {}, memberJoinSeqs: {} })
     this.forgetSeed(chatId)
     const deleted = super.delete(chatId)
     if (deleted) this.publish(chatId)
