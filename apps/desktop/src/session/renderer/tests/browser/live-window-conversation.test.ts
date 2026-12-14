@@ -194,6 +194,30 @@ describe('live conversation picture lifetime', () => {
       expect(s.watched).toHaveBeenCalledTimes(2);
       expect(s.transport.list).toHaveBeenCalledTimes(1);
     });
+  it.each([{ type: 'show-from-tool', kind: 'browser' }, { type: 'select-source', sourceId: 'page' }] as const)(
+    'replaces a closed watch only on explicit $type while the host still lists its source', async action => {
+      const s = setup(); s.current.setOperating(true); s.current.setVisible('chat', true);
+      await vi.waitFor(() => expect(s.watched).toHaveBeenCalledTimes(1));
+      const picture = s.current.picture('page')!; document.body.append(picture);
+      await s.paint(1);
+      const old = picture.querySelector('img')!;
+      s.end();
+      await vi.waitFor(() => expect(s.transport.list).toHaveBeenCalledTimes(2));
+      await s.current.refresh();
+      if (action.type === 'show-from-tool') s.current.model.dispatch({ type: 'reveal', shown: true });
+      expect(s.watched).toHaveBeenCalledTimes(1);
+      s.current.model.dispatch(action);
+      expect(s.watched).toHaveBeenCalledTimes(2);
+      s.current.model.dispatch(action);
+      expect(s.watched).toHaveBeenCalledTimes(2);
+      expect(s.unwatch).toHaveBeenCalledTimes(1);
+      expect(old.isConnected).toBe(true);
+      await s.paint(2);
+      expect(old.isConnected).toBe(false);
+      expect(picture.querySelector('img')?.naturalWidth).toBe(640);
+      s.current.model.dispatch(action);
+      expect(s.watched).toHaveBeenCalledTimes(2);
+    });
   it('targets only the reselected watch until it opens, then recovers the other displayed picture', async () => {
     const s = setup(), admitted = Promise.withResolvers<void>();
     vi.mocked(s.transport.list).mockResolvedValue([source,
