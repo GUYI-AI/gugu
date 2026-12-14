@@ -1386,7 +1386,7 @@ describe('pluginRegistry', () => {
     // in `GUGU_OPENCODE_FIRST_PROMPT` (+32); every other provider keeps its bytes.
     expect(bytes).toHaveLength(3304 - 136 + 620 + 237 + 86 + 163 - 114 + 76 - 6 - 2 - 4 + 16 + 32);
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(
-      'fc3d0e5464a930d4210891c8693d91ea1c1fbb66d3266e5f017c2428ee6a60dd'
+      '88fce9a4148f52a9c2b6cdfcac24ce3b2a18db4327ca01acc6bbf37efcaec9b9'
     );
   });
 

@@ -127,6 +127,7 @@ vi.mock('@main/core/agent-hooks/agent-hook-service', () => ({
   agentHookService: {
     emitAgentEvent: vi.fn(),
     getPort: vi.fn(() => 0),
+    setInputChannel: vi.fn(),
     createSource: vi.fn((ptyId: string) => ({ id: `source-${ptyId}`, token: 'token', dispose: vi.fn(), keepAcrossRestart: vi.fn() })),
     takeRestoredSource: vi.fn(() => undefined),
     on: vi.fn((name: string, listener: (input: AgentSessionUpdate) => void) => {
