@@ -290,7 +290,7 @@ function decodeImArgs(args) {
 async function fullMessageId(deps, id, chatId = null, chatLabel = chatId) {
   const seq = messageSeqOf(id)
   if (seq !== null) {
-    // The seq of a chat names one message on any of its timelines, thread replies included.
+    // The seq of a chat names one message in it.
     if (!chatId) throw new Error(`#${seq} names a message by its seq in a chat: pass that chat's chat_id, or the msg: id`)
     const [row] = await messagesAs(deps, `#${seq}`, { chatId })
     if (!row) throw new Error(`No message #${seq} you can read in chat ${chatLabel}; message_history lists messages with their seq`)
@@ -569,9 +569,10 @@ function buildMessageRow(context, {
   }
 }
 
-function messageHistoryPage(deps, chatId, { asUserId = deps.context.agentId, threadRootId = null, beforeSeq = null, aroundSeq = null, afterSeq = null, limit = 20 } = {}) {
+function messageHistoryPage(deps, chatId, { asUserId = deps.context.agentId, beforeSeq = null, aroundSeq = null, afterSeq = null, limit = 20 } = {}) {
   return deps.restRpc('message_history_as', { p_chat_id: chatId, p_as_user_id: asUserId,
-    p_thread_root_id: threadRootId, p_before_seq: beforeSeq, p_limit: limit,
+    // The main timeline, always: the backend still takes a thread root until legacy thread rows are gone.
+    p_thread_root_id: null, p_before_seq: beforeSeq, p_limit: limit,
     ...(aroundSeq !== null ? { p_around_seq: aroundSeq } : {}), ...(afterSeq !== null ? { p_after_seq: afterSeq } : {}) })
 }
 
@@ -1695,8 +1696,6 @@ async function handleMessage(args, deps) {
     assertAgentMessageText(String(args.text ?? ''), writerToolName)
   }
   let socialGroup = null
-  // 会话绑定的 thread 只属于**本会话那条线**。往别的 chat 里发(contact_friend 的社交小群、
-  // topic_invite 的话题)时照搬它,消息会落进目标线里一个不存在的 thread —— 主时间线上看不见。
   if (requestedAction === 'topic-invite') {
     if (!String(args.text ?? '').trim()) {
       throw new Error('topic_invite: text is required — the message that brings people in must say why; never send an empty one')
@@ -1940,7 +1939,6 @@ async function handleMessage(args, deps) {
     const around = args.around ? await messageAs(deps, String(args.around), { chatId, as: readAs }) : null
     if (args.around && !around) throw new Error(`message_history: around names no message you can read in chat ${args.chat_id}`)
     const rows = await messageHistoryPage(deps, chatId, { asUserId: readAs,
-      threadRootId: args.thread_root_id ? String(args.thread_root_id) : null,
       beforeSeq: seqArg(args.before_seq), aroundSeq: around ? Number(around.seq) : null, afterSeq: seqArg(args.after_seq),
       limit: clampLimit(args.limit, 20, 1, 100) })
     return JSON.stringify(withinOutputBudget(await Promise.all((rows ?? []).map((row) => withCitedCards(deps, withFolderFile(row))))))
@@ -3275,7 +3273,7 @@ function sentAttachmentFields(message) {
 
 /**
  * One file message into a chat, its caption the message's text: a folder file by reference, a file kept on this machine
- * (when it keeps what it sends) and published from it, or uploaded bytes. Who it goes to, the thread, whisper and the
+ * (when it keeps what it sends) and published from it, or uploaded bytes. Who it goes to, whisper and the
  * gates (group rules, membership, addressing) are the caller's: message_send decides them for text and file alike.
  */
 async function sendFileMessage(args, deps, { chatId, messageId, toUserIds, replyToMessageId = null, isWhisper = false, caption = '', picture }) {
@@ -3676,14 +3674,13 @@ export const TOOL_DEFS = [
   {
     name: 'message_history',
     messageRows: true,
-    description: 'Read a chat\'s main timeline, or one thread with thread_root_id. Newest first, with seq. Use at most one of before_seq, after_seq, around; omit all for the latest messages. About 8 KB per call; long messages mean fewer rows.',
+    description: 'Read a chat\'s timeline. Newest first, with seq. Use at most one of before_seq, after_seq, around; omit all for the latest messages. About 8 KB per call; long messages mean fewer rows.',
     schema: z.object({
       chat_id: chatIdSchema,
-      thread_root_id: z.string().optional().describe('The thread\'s root: its msg: id or #<seq>.'),
       limit: z.number().optional(),
       before_seq: z.number().optional().describe('Only messages with seq below this value.'),
       after_seq: z.number().optional().describe('The next messages after this seq.'),
-      around: z.string().optional().describe('A message (msg: id or #<seq>) and the messages around it, in its own thread.'),
+      around: z.string().optional().describe('A message (msg: id or #<seq>) and the messages around it.'),
     }),
     handler: (args, deps) => handleMessage({ ...args, action: 'history' }, deps),
   },
@@ -4076,7 +4073,7 @@ export async function callToolWithState(context, name, args, deps, state) {
   return dispatchTool(context, name, args, deps, state)
 }
 
-/** App widgets use the same message identity, group-rules and thread boundaries as text sends, without recipients. */
+/** App widgets use the same message identity and group-rules boundaries as text sends, without recipients. */
 export async function sendWidgetOf(context, args, content, injected = {}, state = createSessionState()) {
   if (context.forkOf !== undefined) throw new Error('widget_send is unavailable in a side chat')
   const deps = createDeps(context, injected, state)

@@ -6,7 +6,6 @@ import { rendererLogger } from '../../lib/log'
 import { acquireFilePreview, imageSize } from '../../lib/imagePreview'
 import { SEND_GROUP_MAX_FILES, type AttachmentsEndpoint } from '@gugu/core/cloud/attachmentsApi'
 import { attachmentsEndpoint, prepareChatAttachment, type PreparedChatAttachment } from '../../lib/attachmentsEndpoint'
-import { requireThreadCapableChat } from '../../lib/chatThreadGate'
 import { attachmentAttemptEndpoint, attachmentSendTiming, retryAttachmentUpload, type AttachmentSendTiming } from '../../lib/attachmentSendTiming'
 import { holdSentFile, dropSentFile } from '../../lib/sentFileCopies'
 import { chatSendFailureReason } from './chatSendFailureNotice'
@@ -26,7 +25,7 @@ function prepareAll(files: File[], endpoint: Promise<AttachmentsEndpoint>, scope
 /** What the send says beside its files, carried by the last one: the typed caption and the comments. */
 type Words = { caption?: string; annotations?: TurnAnnotation[] }
 
-function placeholderRow(file: File, dimensions: MessageItem['image_dimensions'], words: Words | undefined, args: { chatId: string; senderId: string; toUserIds: string[] | null; isWhisper?: boolean; replyToMessageId?: string | null; threadRootId?: string | null; isThreadRoot?: boolean; isSticker?: true }, sendGroup?: SendGroup) {
+function placeholderRow(file: File, dimensions: MessageItem['image_dimensions'], words: Words | undefined, args: { chatId: string; senderId: string; toUserIds: string[] | null; isWhisper?: boolean; replyToMessageId?: string | null; isSticker?: true }, sendGroup?: SendGroup) {
   const preview = acquireFilePreview(file)
   const previewUrl = preview.url
   const message: MessageItem = {
@@ -47,8 +46,8 @@ function placeholderRow(file: File, dimensions: MessageItem['image_dimensions'],
     content_type: 'attachment',
     ...(args.isSticker ? { is_sticker: true } : {}),
     reply_to_message_id: args.replyToMessageId ?? null,
-    thread_root_id: args.threadRootId ?? null,
-    is_thread_root: !!args.isThreadRoot,
+    thread_root_id: null,
+    is_thread_root: false,
     retracted_at: null,
     created_at: new Date().toISOString(),
     reactions: [],
@@ -73,8 +72,6 @@ type BatchArgs = {
   toUserIds: string[] | null
   isWhisper?: boolean
   replyToMessageId?: string | null
-  threadRootId?: string | null
-  isThreadRoot?: boolean
   isSticker?: true
   caption?: string
   annotations?: TurnAnnotation[]
@@ -108,7 +105,6 @@ function sendGroupsOf(count: number): (SendGroup | undefined)[] {
 export async function sendAttachmentBatch(args: BatchArgs): Promise<string | undefined> {
   if (!args.files.length) return undefined
   if (args.isSticker && args.files.length !== 1) throw new Error('A sticker send takes one attachment')
-  if (args.threadRootId != null || args.isThreadRoot === true) await requireThreadCapableChat(args.chatId, 'sendAttachmentBatch')
   await Promise.all(args.files.map(sniffFileMimeType))
   // The text is the message's, written under all of it: it rides on the last file, whatever kind it is.
   const captionIndex = args.files.length - 1
@@ -172,8 +168,8 @@ async function commitWhenPrepared(args: BatchArgs, file: File, row: StagedRow, p
     await args.outbox.commitAttachment(row.message, prepared, {
       message_id: row.message.id, chat_id: args.chatId, sender_user_id: args.senderId,
       file_name: file.name || 'file', content_type: resolveFileMimeType(file),
-      reply_to_message_id: args.replyToMessageId ?? null, thread_root_id: args.threadRootId ?? null,
-      is_thread_root: !!args.isThreadRoot, is_whisper: !!args.isWhisper,
+      reply_to_message_id: args.replyToMessageId ?? null, thread_root_id: null,
+      is_thread_root: false, is_whisper: !!args.isWhisper,
       // No one named: no list, as a text sends none, so a reply to your own message goes where that message went.
       ...(args.toUserIds ? { to_user_ids: args.toUserIds } : {}),
       ...(words?.caption ? { caption: words.caption } : {}),

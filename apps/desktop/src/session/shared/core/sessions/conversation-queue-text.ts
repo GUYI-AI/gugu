@@ -15,8 +15,8 @@ export function editedConversationQueueText(original: string, text: string): str
   return renderDeliveryEnvelope({
     route: 'chat', from: facts.from, fromId: facts.fromId, fromType: 'human',
     chat: facts.chat, chatKind: facts.chatKind, messageId: facts.messageId, at: facts.at,
-    sourceLink: facts.sourceLink, replyTo: facts.replyTo, thread: facts.thread,
+    sourceLink: facts.sourceLink, replyTo: facts.replyTo,
     whisperTo: facts.whisperTo, viaApp: facts.viaApp, listenMode: facts.listenMode,
-    threadContext: facts.threadContext, messageContext: facts.messageContext, content: text,
+    messageContext: facts.messageContext, content: text,
   });
 }

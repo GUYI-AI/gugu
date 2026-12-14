@@ -7,12 +7,11 @@ import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
 import type { ChatContextValue } from './chatContext'
 import { ChatHistoryWindow } from './chatHistoryWindow'
 import type { ConversationSnapshot, ConversationViewport } from './chatWindowCache'
-import { deriveThreadScope } from './threadScope'
 
 type ConversationActions = Pick<ChatContextValue,
   'sendAttachments' | 'sendMessage' | 'toggleReaction' | 'refreshMessages' | 'loadOlderMessages' | 'loadNewerMessages' |
   'loadMessageAnchor' | 'returnToLatestMessages' | 'markMessageVisible' |
-  'removeMessage' | 'deleteMessage' | 'appendMessage' | 'openThread' |
+  'removeMessage' | 'deleteMessage' | 'appendMessage' |
   'openUnreadChat' | 'jumpToUnreadEntry' | 'unreadEntry' | 'unreadOpening'>
 
 export type ChatConversationAccess = {
@@ -24,7 +23,6 @@ export type ChatConversationAccess = {
 }
 const EMPTY: ConversationSnapshot = {
   messageWindow: new ChatHistoryWindow().getSnapshot(), openSettled: false, openCovered: false, loading: false, memberReadSeqs: {}, memberJoinSeqs: {},
-  activeThreadRootId: null, threadMessages: [], loadingThread: false,
 }
 
 /** Every surface observes the account's same conversation, with account read state and a presenter-owned history window. */
@@ -38,13 +36,11 @@ export function useChatConversation(chatId: string | null, access: ChatConversat
   const read = useCallback(() => chatId ? snapshot(chatId, viewport) : EMPTY, [snapshot, chatId, viewport])
   const state = useSyncExternalStore(subscribe, read)
   const actions = useMemo(() => actionsOf(chatId, viewport), [actionsOf, chatId, viewport])
-  const { messageWindow, memberReadSeqs, memberJoinSeqs, activeThreadRootId, threadMessages, loadingThread } = state
+  const { messageWindow, memberReadSeqs, memberJoinSeqs } = state
   const { messages, hasOlder: hasMoreOlder } = messageWindow
-  const threadScope = useMemo(() => deriveThreadScope({ rootId: activeThreadRootId, messages,
-    threadMessages, loadingThread, loadingMessages: state.loading }), [activeThreadRootId, messages, threadMessages, loadingThread, state.loading])
   return { ...actions, setFollowingTail, messages, messageWindow, memberReadSeqs, memberJoinSeqs, hasMoreOlder,
     loadingOlder: messageWindow.loading === 'older', loadingMessages: state.loading, messageWindowReady: state.openSettled, messageWindowCovered: state.openCovered,
-    messagesError: access.errorOf(chatId), activeThreadRootId, threadMessages, loadingThread, threadScope }
+    messagesError: access.errorOf(chatId) }
 }
 /** A viewport resolves its chat independently of whether the viewer has an inbox row for it. */
 export function useChatLine(chatId: string | null, access: ChatConversationAccess, chats: readonly ChatItem[], passive = false) {

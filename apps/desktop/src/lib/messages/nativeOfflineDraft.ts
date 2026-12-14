@@ -55,6 +55,15 @@ export function writeNativeOfflineDraft(deviceId: string | null, sessionId: stri
   for (const listener of [...listeners]) listener()
 }
 
+// A failed send's words, back in front of what its slot holds now, under the account and device it left from.
+export function returnNativeDraft(account: string, device: string | null, session: string, text: string): void {
+  const id = draftOf(account, device ?? 'local', session)
+  const saved = readViewState<{ text?: string }>(id).text ?? ''
+  clearViewState({ ...id, persist: false })
+  writeViewState(id, { text: saved.trim() ? `${text}\n${saved}` : text, version: crypto.randomUUID() })
+  for (const listener of [...listeners]) listener()
+}
+
 // Only moving an unchanged revision redirects its acceptance, even if a different pane moved it.
 // No list of sessions or copy of the draft text: the pointer dies with the snapshots.
 type Draft = NonNullable<ReturnType<typeof nativeDraftSnapshot>>

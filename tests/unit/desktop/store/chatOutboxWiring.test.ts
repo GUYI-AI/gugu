@@ -79,7 +79,6 @@ function optimisticMessage(id: string): MessageItem {
 
 function wiringHarness(messageId: string, overrides: Partial<OutboxWiringIo> = {}) {
   let messages = [optimisticMessage(messageId)]
-  let threadMessages: MessageItem[] = []
   const toast = vi.fn<OutboxWiringIo['toast']>((title, tier) => { notify({ title, tier }) })
   const sent = vi.fn<OutboxWiringIo['sent']>()
   // @@@4439 — store 摄入 chokepoint 的替身:按 id 归并进主线(跳号重验证语义属 store 侧,
@@ -96,11 +95,7 @@ function wiringHarness(messageId: string, overrides: Partial<OutboxWiringIo> = {
     identity: () => undefined,
     chats: () => [],
     chatShown: (id) => id === 'chat-1',
-    activeThreadRootId: () => null,
     setMessagesAndCache: (updater) => { messages = updater(messages) },
-    setThreadMessages: (updater) => {
-      threadMessages = typeof updater === 'function' ? updater(threadMessages) : updater
-    },
     sent,
     toast,
     appendMessage,
@@ -124,8 +119,6 @@ function enqueueInput(id: string) {
     content: 'hello',
     toUserIds: ['agent-1'],
     replyToMessageId: null,
-    threadRootId: null,
-    isThreadRoot: false,
     isWhisper: false,
   }
 }
@@ -190,21 +183,6 @@ describe('message-owned send failure notices', () => {
     h.wiring.dispose()
   })
 
-  it('a thread reply counts as shown only while its thread is open in the shown conversation', async () => {
-    vi.useFakeTimers()
-    vi.spyOn(chatService, 'sendMessage').mockRejectedValue(new Error('offline'))
-    let openThread: string | null = 'root-other'
-    const h = wiringHarness('reply', { chatShown: () => true, activeThreadRootId: (chatId) => chatId === 'chat-1' ? openThread : null })
-    await h.wiring.enqueue({ ...enqueueInput('reply'), threadRootId: 'root-1' })
-    await vi.advanceTimersByTimeAsync(25_000)
-    expect(notices.visible.size, 'another thread is open: the failed reply is out of sight').toBe(1)
-    openThread = 'root-1'
-    await h.wiring.enqueue({ ...enqueueInput('reply-2'), threadRootId: 'root-1' })
-    await vi.advanceTimersByTimeAsync(25_000)
-    expect(notices.visible.size, 'its thread is open: the row says it').toBe(1)
-    h.wiring.dispose()
-  })
-
   it('updates a failed retry without duplicating the notice or clearing another message failure', async () => {
     vi.useFakeTimers()
     const send = vi.spyOn(chatService, 'sendMessage').mockRejectedValue(new Error('offline'))
@@ -255,8 +233,8 @@ describe('committed outbound reconciliation', () => {
       getImRepository,
       user: () => ({ id: 'owner-1', nickname: 'Owner', avatarUrl: null }),
       identity: () => undefined,
-      chats: () => [], chatShown: () => false, activeThreadRootId: () => null,
-      setMessagesAndCache: () => {}, setThreadMessages: () => {}, sent: () => {},
+      chats: () => [], chatShown: () => false,
+      setMessagesAndCache: () => {}, sent: () => {},
       toast: () => {},
       appendMessage: () => {},
     }
@@ -279,8 +257,8 @@ describe('committed outbound reconciliation', () => {
       getImRepository: () => repositoryReady.promise,
       user: () => ({ id: 'owner-1', nickname: 'Owner', avatarUrl: null }),
       identity: () => undefined,
-      chats: () => [], chatShown: () => false, activeThreadRootId: () => null,
-      setMessagesAndCache: () => {}, setThreadMessages: () => {}, sent: () => {},
+      chats: () => [], chatShown: () => false,
+      setMessagesAndCache: () => {}, sent: () => {},
       toast: () => {},
       appendMessage: () => {},
     }
@@ -440,7 +418,7 @@ describe('resolveOutboxRecipients (C2)', () => {
   const base = {
     clientMessageId: 'm', chatId: 'chat-1', senderUserId: 'owner-1', state: 'pending', attempts: 0, lastError: null,
     enqueuedAt: '2026-09-23T00:00:00.000Z', updatedAt: '2026-09-23T00:00:00.000Z',
-    payload: { content: 'x', contentType: 'text', toUserIds: null, replyToMessageId: null, threadRootId: null, isThreadRoot: false, isWhisper: false },
+    payload: { content: 'x', contentType: 'text', toUserIds: null, replyToMessageId: null, isWhisper: false },
   } satisfies OutboxRecord
   it('不需要解析的记录原样返回(同一引用 ⇒ outbox 不重复落盘)', async () => {
     const lookup = vi.fn()
@@ -468,7 +446,7 @@ it('confirms a native send whose file is gone (a restart) by reading its message
   const now = new Date().toISOString()
   // What a previous run left: the row committed for native publication, its File gone with that run.
   await f.wiring.outbox.enqueue({ clientMessageId: persisted.id, chatId: 'chat-1', senderUserId: 'owner-1',
-    payload: { content: 'native.txt', contentType: 'attachment', toUserIds: [], replyToMessageId: null, threadRootId: null, isThreadRoot: false, isWhisper: false },
+    payload: { content: 'native.txt', contentType: 'attachment', toUserIds: [], replyToMessageId: null, isWhisper: false },
     operation: { kind: 'nativeAttachment', commit: nativeCommit(persisted.id, 'native.txt') },
     state: 'pending', attempts: 0, lastError: null, enqueuedAt: now, updatedAt: now })
   await vi.waitFor(() => expect(f.appendMessage).toHaveBeenCalledWith(expect.objectContaining({ id: persisted.id, seq: 42 })))
@@ -488,7 +466,7 @@ it('publishes a native send again from its disk path after a restart when its me
   const now = new Date().toISOString()
   // What a previous run left: queued for native publication, its File gone with that run, its disk path kept.
   await f.wiring.outbox.enqueue({ clientMessageId: persisted.id, chatId: 'chat-1', senderUserId: 'owner-1',
-    payload: { content: 'native.txt', contentType: 'attachment', toUserIds: [], replyToMessageId: null, threadRootId: null, isThreadRoot: false, isWhisper: false },
+    payload: { content: 'native.txt', contentType: 'attachment', toUserIds: [], replyToMessageId: null, isWhisper: false },
     operation: { kind: 'nativeAttachment', commit: nativeCommit(persisted.id, 'native.txt'), file: onDisk },
     state: 'pending', attempts: 0, lastError: null, enqueuedAt: now, updatedAt: now })
   await vi.waitFor(() => expect(f.appendMessage).toHaveBeenCalledWith(expect.objectContaining({ id: persisted.id, seq: 42 })))
@@ -519,7 +497,7 @@ it('a file sent into a topic is recorded, once its message is confirmed, in the 
     const f = wiringHarness(id, { chats })
     const now = new Date().toISOString()
     await f.wiring.outbox.enqueue({ clientMessageId: id, chatId: 'topic-1', senderUserId: 'owner-1',
-      payload: { content: 'a.txt', contentType: 'attachment', toUserIds: [], replyToMessageId: null, threadRootId: null, isThreadRoot: false, isWhisper: false },
+      payload: { content: 'a.txt', contentType: 'attachment', toUserIds: [], replyToMessageId: null, isWhisper: false },
       operation: { kind: 'attachment', commit: { ...nativeCommit(id, 'a.txt'), chat_id: 'topic-1', staging_key: 'staged', sha256, size_bytes: 5 } },
       state: 'pending', attempts: 0, lastError: null, enqueuedAt: now, updatedAt: now })
     await vi.waitFor(() => expect(f.appendMessage).toHaveBeenCalledWith(expect.objectContaining({ id, seq: 42 })))
@@ -612,7 +590,7 @@ it('a failed upload whose bytes this run holds is resent from its own row; after
   f.wiring.dispose()
   let restored: MessageItem[] = []
   const g = createOutboxWiring({ getImRepository: () => f.repository, user: () => ({ id: 'owner-1', nickname: 'Owner', avatarUrl: null }), identity: () => undefined, chats: () => [],
-    chatShown: (id) => id === 'chat-1', activeThreadRootId: () => null, setMessagesAndCache: (updater) => { restored = updater(restored) }, setThreadMessages: () => {},
+    chatShown: (id) => id === 'chat-1', setMessagesAndCache: (updater) => { restored = updater(restored) },
     sent: f.sent, toast: f.toast, appendMessage: f.appendMessage })
   g.restoreAndWatch()
   await vi.waitFor(() => expect(restored.find(m => m.id === 'upload-1')).toMatchObject({ local_send_state: 'failed', local_send_retryable: false, local_send_error: '上传已中断，请重新选择文件。' }))

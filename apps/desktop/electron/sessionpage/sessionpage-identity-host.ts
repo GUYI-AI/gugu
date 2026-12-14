@@ -216,8 +216,11 @@ async function adoptOwnerSessionNames(deps: SessionpageIdentityHostDeps, env: No
   if (!auth) return
   const bound = agentsForOwner(await listAgents(env, { includeGuests: true }), auth.userId)
     .filter((agent) => agent.gugu_user_id && typeof agent.cache?.[SESSION_CACHE_KEY] === 'string')
-  const cloud = await loadSessionpageCanonicalAgentIdentities(auth, bound.map((agent) => agent.gugu_user_id))
-  for (const identity of cloud) await writeAgentName(identity.id, identity.display_name, 'cloud', env)
+  // @@@late-cloud-name — a local rename published while this read was on its way is newer than its answer: each name is
+  // written only over the one it was asked about.
+  const asked = new Map(bound.map((agent) => [agent.gugu_user_id, agent.name]))
+  const cloud = await loadSessionpageCanonicalAgentIdentities(auth, [...asked.keys()])
+  for (const identity of cloud) await writeAgentName(identity.id, identity.display_name, 'cloud', env, asked.get(identity.id))
 }
 
 async function publishPendingSessionNames(deps: SessionpageIdentityHostDeps, env: NodeJS.ProcessEnv): Promise<void> {

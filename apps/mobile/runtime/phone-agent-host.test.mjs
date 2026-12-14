@@ -1009,7 +1009,7 @@ test('a failed chat turn is said in the chat as the desktop says it: one system 
     assert.equal(fx.notices.length, 1)
     assert.deepEqual(onDiskAtNotice, ['failed'])
     const [notice] = fx.notices
-    assert.deepEqual(Object.keys(notice).sort(), ['chat_id', 'client_message_id', 'content', 'content_type', 'id', 'is_thread_root', 'sender_user_id', 'thread_root_id'])
+    assert.deepEqual(Object.keys(notice).sort(), ['chat_id', 'client_message_id', 'content', 'content_type', 'id', 'sender_user_id'])
     assert.equal(notice.chat_id, chatId)
     assert.equal(notice.sender_user_id, agentId)
     assert.equal(notice.content_type, 'system')

@@ -10,7 +10,7 @@ import { openConversation, refreshStoredRange, type OpenedConversation } from '.
 import { seedCacheFromDisk } from './chatDiskWindow'
 import { readMessagePage } from '../lib/messageIngest'
 import { conversationOpened, heldConversationEv, reopenConversation } from '../lib/conversationChannel'
-import { messageWindow, setMessageWindow } from '../lib/messageWindows'
+import { messageWindow } from '../lib/messageWindows'
 
 import { ChatWindowCache } from './chatWindowCache'
 import type { ChatHistoryWindow, FetchHistoryPage } from './chatHistoryWindow'
@@ -127,15 +127,4 @@ export function restoreChatHistoryAnchor(window: ChatHistoryWindow, userId: stri
     if (!messages.some((row) => row.id === messageId)) throw new Error('Saved conversation message is no longer visible')
     return { messages, hasNewer: newer.length === 20 }
   })
-}
-
-/** Paint the bounded local thread before its ordinary network revalidation. The caller owns its race guard. */
-export async function fetchThreadMessages(chatId: string, rootId: string, userId: string,
-  publishLocal: (rows: MessageItem[]) => void): Promise<MessageItem[]> {
-  const local = await readMessagePage(userId, { chatId, threadRootId: rootId, limit: 100 })
-  if (local.rows.length) {
-    setMessageWindow(userId, chatId, rootId, local.rows)
-    publishLocal(local.rows)
-  }
-  return chatService.getThreadMessages(chatId, rootId, userId, 100)
 }
