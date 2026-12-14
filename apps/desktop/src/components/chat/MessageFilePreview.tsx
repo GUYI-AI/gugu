@@ -245,9 +245,11 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
   // Actions continue to name the bytes on screen while a replacement is being read, or could not be read.
   const file = shownResource.current === resource ? read?.file ?? readingFile : openedFile
   // A generic type in the answer never chooses how the file is shown, on the first read or after it, with its name or a new
-  // one (a `clip.MP4` renamed `notes.pdf` and still generic is the same text): the opener's kind stays. Its name and freshness
-  // are taken. What is on screen keeps the kind it was read as.
-  const readingKind = revision && isGenericMime(revision.content_type) ? classifyDocumentPreview(openedFile) : classifyDocumentPreview(readingFile)
+  // one (a `clip.MP4` renamed `notes.pdf` and still generic is the same text). The same bytes keep the kind they were last
+  // shown as (a PDF refreshed as octet-stream stays a PDF); bytes never shown take the opener's. Name and freshness are
+  // taken. What is on screen keeps the kind it was read as.
+  const shownSameBytes = read?.kind !== undefined && read.file && revision && revisionSha(read.file.fileMetadata) === revision.sha256 ? read.kind : undefined
+  const readingKind = revision && isGenericMime(revision.content_type) ? shownSameBytes ?? classifyDocumentPreview(openedFile) : classifyDocumentPreview(readingFile)
   const kind = shownResource.current !== resource ? classifyDocumentPreview(openedFile) : read?.kind ?? readingKind
   // A type with no preview, of a known small size, is read once: its bytes may be text (.log, .conf, none).
   const readsUnknown = readingKind === 'unsupported' && readingFile.sizeBytes > 0 && readingFile.sizeBytes <= UNKNOWN_TEXT_MAX_BYTES

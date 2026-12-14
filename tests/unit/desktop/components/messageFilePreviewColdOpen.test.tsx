@@ -84,6 +84,21 @@ it('a generic answer under a new name keeps the shown text: no other viewer, no 
   expect(harness.container.textContent).toContain('plain words')
 })
 
+it('the same bytes refreshed with a generic type keep the kind they were shown as (6332261895)', async () => {
+  const pdf = answer('application/pdf'), generic = answer('application/octet-stream')
+  if (pdf.status === 'ready' && generic.status === 'ready') { pdf.revision.file_name = 'notes.pdf'; generic.revision.file_name = 'notes.pdf' }
+  readMetadata.mockResolvedValueOnce(pdf).mockResolvedValue(generic)
+  await open()
+  await vi.waitFor(() => expect(attachmentBytes).toHaveBeenCalledTimes(1))
+  const { chatFileMetadata } = await import('@/lib/fileMetadataReplica')
+  await act(async () => { await chatFileMetadata.fetch('shared') })
+  await vi.waitFor(() => expect(readMetadata).toHaveBeenCalledTimes(2))
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)) })
+  // Read once, as the PDF it was confirmed to be: the generic refresh reads nothing again as the opener's text.
+  expect(attachmentBytes).toHaveBeenCalledTimes(1)
+  expect(harness.container.textContent).not.toContain('plain words')
+})
+
 it('an answer that never comes holds the first read at most COLD_OPEN_TYPE_WAIT_MS, then the opener\'s file is read', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   readMetadata.mockImplementation(() => new Promise(() => {}))
