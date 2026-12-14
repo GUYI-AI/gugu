@@ -74,7 +74,7 @@ it('shows an expired personal login at the F69 viewport and keeps the team login
   </AuthContext.Provider>)
   const rootPage = page.getByTestId('login-page')
   await expect.element(rootPage).toBeVisible()
-  await expect.element(page.getByRole('alert')).toHaveTextContent(i18n.t('auth.sessionExpired'))
+  await expect.element(page.getByRole('alert')).toHaveTextContent(i18n.t('auth.sessionExpired', { ns: 'main' }))
   expect(rootPage.element().querySelector<HTMLInputElement>('input[type="email"]')!.value).toBe('')
   expect(rootPage.element().querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true)
   expect([window.innerWidth, window.innerHeight]).toEqual([348, 694])

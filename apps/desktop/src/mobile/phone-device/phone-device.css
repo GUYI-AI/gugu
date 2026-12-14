@@ -313,9 +313,12 @@ div.gg-phone-setup-body { display: flex; flex: 1 1 auto; flex-direction: column;
 /* Move the existing status dot without inventing an online state for unknown reads. */
 .gg-settings-detail[data-mobile] .gg-phone-device-list .gg-device-summary[data-slot] {
   position: relative;
-  grid-template-columns: 20px minmax(0, 1fr) auto 14px;
+  grid-template-columns: 20px minmax(0, 1fr) fit-content(40%) 14px;
+  align-content: start;
   align-items: start;
+  row-gap: 0;
   min-height: 88px;
+  padding-block: 9px;
   padding-inline: 20px 0;
 }
 .gg-settings-detail[data-mobile] .gg-phone-device-list .gg-device-summary[data-slot] > svg:first-child { width: 20px; height: 20px; }
@@ -326,14 +329,20 @@ div.gg-phone-setup-body { display: flex; flex: 1 1 auto; flex-direction: column;
   font-weight: var(--font-weight-medium);
 }
 .gg-settings-detail[data-mobile] .gg-phone-device-list .gg-device-summary[data-slot] .gg-device-identity small {
-  position: absolute;
-  inset-block-start: 48px;
-  inset-inline-start: 0;
-  max-width: 100%;
+  /* Start at the row edge, after the tallest first-line cell rather than at a fixed offset. */
+  grid-column: 1 / -1;
+  grid-row: 2;
+  margin-block-start: 19px;
+  margin-inline-start: -20px;
+  white-space: normal;
+  overflow-wrap: anywhere;
   line-height: calc(16px * var(--text-scale, 1));
 }
 .gg-settings-detail[data-mobile] .gg-phone-device-list .gg-device-summary[data-slot] .gg-recovery-status {
+  min-width: 0;
   min-height: var(--lh-prose-phone);
+  white-space: normal;
+  overflow-wrap: anywhere;
   line-height: calc(16px * var(--text-scale, 1));
 }
 .gg-settings-detail[data-mobile] .gg-phone-device-list .gg-device-summary[data-slot] .gg-recovery-status i {

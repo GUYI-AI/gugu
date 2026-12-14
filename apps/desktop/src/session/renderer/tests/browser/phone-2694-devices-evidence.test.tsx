@@ -111,7 +111,12 @@ it.each([
     expect(Math.abs(title.getBoundingClientRect().top - value.getBoundingClientRect().top)).toBeLessThanOrEqual(2)
   }
   if (flow === 'F61') {
-    await expect.element(page.getByText('Pixel 6', { exact: true })).toBeVisible()
+    const phoneName = page.getByText('Pixel 6', { exact: true })
+    await expect.element(phoneName).toBeVisible()
+    const phoneRow = phoneName.element().closest('.gg-device-summary')!
+    const phoneMeta = phoneRow.querySelector('[data-testid="settings-device-kind"]')!
+    expect(phoneMeta.getBoundingClientRect().left).toBeCloseTo(phoneRow.getBoundingClientRect().left, 0)
+    expect(phoneMeta.getBoundingClientRect().top - phoneRow.getBoundingClientRect().top).toBeCloseTo(48, 0)
     await expect.element(page.getByText('Mac Studio', { exact: true })).toBeVisible()
     await expect.element(page.getByText('Mac mini', { exact: true })).toBeVisible()
     await expect.element(page.getByText('你的咕咕', { exact: true })).toBeVisible()
@@ -148,6 +153,57 @@ it.each([
   }
 })
 
+it.each([
+  [320, 'zh-CN'], [348, 'zh-CN'],
+  [320, 'en-US'], [348, 'en-US'],
+] as const)('lays out the F61 wrapped device summary without overlap at %i px, %s and 150%% text', async (width, locale) => {
+  await page.viewport(width, 694)
+  await i18n.changeLanguage(locale)
+  const rootStyle = document.documentElement.style
+  const previousScale = rootStyle.getPropertyValue('--text-scale')
+  const previousPriority = rootStyle.getPropertyPriority('--text-scale')
+  const longName = locale === 'zh-CN' ? '用于布局验收的特别长设备名称用来确认系统说明不会覆盖多行设备名称'
+    : 'Extraordinarily long device name for checking that system metadata follows the wrapped title and status'
+  const longDevice = { ...device('long-fixture', longName, 'darwin', false), last_seen_at: new Date(Date.now() - 3_600_000).toISOString() }
+  try {
+    rootStyle.setProperty('--text-scale', '1.5')
+    await renderWithAppProviders(harness, <DevicesContext.Provider value={{ ...devicesContext, devices: [longDevice] }}>
+      <SettingsPanel mobile inline />
+    </DevicesContext.Provider>)
+    await page.getByTestId('settings-nav-devices').click()
+    await expect.element(page.getByText(longName, { exact: true })).toBeVisible()
+    const row = document.getElementById('settings-device-row-long-fixture')!
+    const summary = page.elementLocator(row.querySelector('[data-testid="settings-device-summary"]')!)
+    await expect.element(summary).toBeVisible()
+    const metadata = summary.getByTestId('settings-device-kind')
+    await expect.element(metadata).toHaveTextContent('macOS')
+    await document.fonts.ready
+    const title = summary.element().querySelector('strong')!
+    const status = summary.element().querySelector('.gg-recovery-status')!
+    const titleBox = title.getBoundingClientRect()
+    const statusBox = status.getBoundingClientRect()
+    const metaBox = metadata.element().getBoundingClientRect()
+    const rowBox = summary.element().getBoundingClientRect()
+    expect(title.textContent).toBe(longName)
+    expect(titleBox.height).toBeGreaterThan(Number.parseFloat(getComputedStyle(title).lineHeight))
+    expect(metaBox.top).toBeGreaterThanOrEqual(Math.max(titleBox.bottom, statusBox.bottom) - 0.5)
+    expect(titleBox.right).toBeLessThanOrEqual(statusBox.left + 0.5)
+    expect(metaBox.left).toBeCloseTo(rowBox.left, 0)
+    expect(metaBox.bottom).toBeLessThanOrEqual(rowBox.bottom + 0.5)
+    const metaText = document.createRange()
+    metaText.selectNodeContents(metadata.element())
+    const metadataInk = Array.from(metaText.getClientRects())
+    expect(metadataInk.length).toBeGreaterThan(0)
+    for (const ink of metadataInk) {
+      expect(ink.left).toBeGreaterThanOrEqual(Math.max(rowBox.left, 0) - 0.5)
+      expect(ink.right).toBeLessThanOrEqual(Math.min(rowBox.right, innerWidth) + 0.5)
+    }
+  } finally {
+    if (previousScale) rootStyle.setProperty('--text-scale', previousScale, previousPriority)
+    else rootStyle.removeProperty('--text-scale')
+  }
+})
+
 it('captures F67 on a simulated pending request without answering it', async () => {
   await renderWithAppProviders(harness, <ServerLoginApproveHost active onScanRoute={vi.fn()} />)
   const request = page.getByTestId('server-login-approve')
@@ -161,7 +217,7 @@ it('captures F67 on a simulated pending request without answering it', async () 
   await expect.element(allow).toBeEnabled()
   await vi.waitFor(() => expect(document.activeElement).toBe(request.element()))
   expect(request.element().getBoundingClientRect().left).toBeCloseTo(8, 0)
-  const title = request.element().querySelector('h2')!
+  const title = request.element().querySelector('.gg-phone-approve-heading h2')!
   expect(getComputedStyle(title).fontSize).toBe('15px')
   expect(title.getBoundingClientRect().height).toBeGreaterThanOrEqual(40)
   const close = request.element().querySelector('.gg-phone-approve-close')!
