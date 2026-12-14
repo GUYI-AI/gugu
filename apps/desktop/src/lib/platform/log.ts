@@ -9,7 +9,6 @@ export const RENDERER_LOG_CHANNEL = 'log:write'
 
 let warnedOnce = false
 
-type Level = 'debug' | 'info' | 'warn' | 'error'
 type Fields = Record<string, unknown>
 
 interface ElectronBridge {
@@ -42,7 +41,7 @@ interface RendererLogger {
  * 回传是 fire-and-forget:日志失败不该影响 UI 流程(❌ 抛给调用方)。
  */
 export function rendererLogger(scope: string): RendererLogger {
-  const emit = (level: Level) => (fields: Fields, msg: string): void => {
+  const emit = (level: keyof RendererLogger) => (fields: Fields, msg: string): void => {
     const api = bridge()
     if (!api) {
       const method = level === 'debug' ? console.debug : level === 'info' ? console.info : level === 'warn' ? console.warn : console.error

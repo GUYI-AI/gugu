@@ -4263,3 +4263,54 @@ it.each(['harness-not-installed', 'harness-updating'] as const)(
     } finally { await rt.dispose(); }
   },
 );
+
+
+it('reads MCP on an existing Codex cell and does not start a worker or adapter for idle sessions', async () => {
+  const h = makeAcpHarness({ providerId: 'codex' });
+  const spawn = vi.spyOn(h.fakeHost, 'spawn');
+  const rt = new AcpRuntime(h.deps);
+  try {
+    expect(await rt.readSessionMcpStatus('idle')).toEqual({ kind: 'not-running' });
+    expect(spawn).not.toHaveBeenCalled();
+    expect(h.agent.extMethod).not.toHaveBeenCalled();
+    await expect(rt.startSession(makeStartInput({ providerId: 'codex' }))).resolves.toMatchObject({ success: true });
+    h.agent.extMethod.mockResolvedValueOnce({ kind: 'ready', truncated: false, servers: [
+      { name: 'docs', runtimeStatus: 'connected', authStatus: 'unsupported' },
+      { name: 'offline', runtimeStatus: 'failed', authStatus: 'oAuth' },
+      { name: 'legacy', runtimeStatus: 'future-value', authStatus: 'notLoggedIn' },
+    ] });
+    expect(await rt.readSessionMcpStatus('conv-1')).toEqual({ kind: 'ready', truncated: false, servers: [
+      { name: 'docs', runtimeStatus: 'connected', authStatus: 'unsupported' },
+      { name: 'offline', runtimeStatus: 'failed', authStatus: 'oAuth' },
+      { name: 'legacy', runtimeStatus: null, authStatus: 'notLoggedIn' },
+    ] });
+    expect(h.agent.extMethod).toHaveBeenCalledExactlyOnceWith('_session/mcp_status', { sessionId: 'session-1' });
+    expect(spawn).toHaveBeenCalledOnce();
+  } finally {
+    await rt.dispose();
+  }
+});
+
+it('drops a late MCP status from a lost connection after the same Codex thread reconnects', async () => {
+  const h = makeAcpHarness({ providerId: 'codex' });
+  const rt = new AcpRuntime(h.deps);
+  const input = makeStartInput({ providerId: 'codex' });
+  const old = Promise.withResolvers<unknown>();
+  try {
+    await expect(rt.startSession(input)).resolves.toMatchObject({ success: true });
+    h.agent.extMethod.mockReturnValueOnce(old.promise);
+    const pending = rt.readSessionMcpStatus('conv-1');
+    expect(h.agent.extMethod).toHaveBeenCalledExactlyOnceWith('_session/mcp_status', { sessionId: 'session-1' });
+    h.lastChild.emitExit(137);
+    await untilSessionSummary(rt, 'conv-1', 'adapter lost while querying MCP', summary => summary?.lifecycle === 'lost');
+    h.agent.loadSession = vi.fn().mockResolvedValue({});
+    await expect(rt.startSession(input)).resolves.toMatchObject({ success: true, data: { providerSessionId: 'session-1' } });
+    const fresh = { kind: 'ready', servers: [], truncated: false };
+    h.agent.extMethod.mockResolvedValueOnce(fresh);
+    expect(await rt.readSessionMcpStatus('conv-1')).toEqual(fresh);
+    old.resolve({ kind: 'ready', servers: [{ name: 'old', runtimeStatus: 'connected', authStatus: null }], truncated: false });
+    expect(await pending).toEqual({ kind: 'unavailable' });
+  } finally {
+    await rt.dispose();
+  }
+});

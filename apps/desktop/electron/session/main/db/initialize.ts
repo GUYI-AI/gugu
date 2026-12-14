@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type BetterSqlite3 from 'better-sqlite3';
 import journal from '@root/drizzle/meta/_journal.json';
+import { sameHostPrompt, type HostPrompt, type PromptTurn } from '@gugu/session-core/acp/native-prompt';
 import { databaseSpace, recordDatabaseSpaceChange, type DatabaseSpace } from './space';
 
 // Vite bundles all migration SQL files at build time — no runtime path resolution needed.
@@ -90,6 +91,83 @@ export function applyMigrations(
     if (enforced) connection.pragma('foreign_keys = ON');
   }
   recordDatabaseSpaceChange(connection, pending.map(m => m.tag).join(', '), spaceBefore);
+}
+
+/** kv key prefix → receipt kind, as builds before 0071 kept them (`<prefix><session id>:<key>`). */
+const LEGACY_PROMPT_RECEIPTS = [
+  ['native-prompt:', 'prompt'], ['native-prompt-turn:', 'turns'], ['native-prompt-turn-id:', 'turn-id'], ['session-context-sent:', 'context-sent'],
+] as const;
+
+/**
+ * @@@legacy-receipts - Prompt receipts were kv keys until 0071 moved them to `session_prompt_receipts`, which goes with
+ * the session row. A failed version switch runs the previous build on this same database (0043 @@@rollback-title), and
+ * that build writes them as kv keys again. So every start adopts whatever kv receipts it finds: a session that still
+ * exists gets them in the table, kept by the same rules this build keeps them by (`mergeAdoptedReceipt`), a deleted
+ * session's are dropped. The previous build reads none of
+ * the moved ones; it falls back to the agent's own text for those prompts. A start with none to adopt costs four index
+ * range reads. What stays in kv is rebuilt into a fresh table rather than deleted row by row (~140k rows on a
+ * long-lived host: seconds against a fraction of one). Retire this with rollback to builds before 0071.
+ */
+function adoptLegacyPromptReceipts(connection: BetterSqlite3.Database): void {
+  const ranges = LEGACY_PROMPT_RECEIPTS.map(([prefix, kind]) => ({ prefix, kind, end: prefix.slice(0, -1) + String.fromCharCode(prefix.charCodeAt(prefix.length - 1) + 1) }));
+  const legacy = ranges.reduce((n, { prefix, end }) =>
+    n + (connection.prepare('SELECT count(*) AS n FROM kv WHERE key >= ? AND key < ?').get(prefix, end) as { n: number }).n, 0);
+  if (legacy === 0) return;
+  const before = databaseSpace(connection);
+  connection.transaction(() => {
+    for (const range of ranges) mergeLegacyReceipts(connection, range);
+    const adopt = connection.prepare(`INSERT OR REPLACE INTO session_prompt_receipts (session_id, kind, key, value)
+      SELECT substr(rest, 1, instr(rest, ':') - 1), ?, substr(rest, instr(rest, ':') + 1), value
+      FROM (SELECT substr(key, ?) AS rest, value FROM kv WHERE key >= ? AND key < ?)
+      WHERE instr(rest, ':') > 1 AND substr(rest, 1, instr(rest, ':') - 1) IN (SELECT id FROM sessions)`);
+    for (const { prefix, kind, end } of ranges) adopt.run(kind, prefix.length + 1, prefix, end);
+    const outside = ranges.map(() => '(key >= ? AND key < ?)').join(' OR ');
+    connection.exec(`CREATE TABLE __new_kv (key text PRIMARY KEY NOT NULL, value text NOT NULL, updated_at integer DEFAULT CURRENT_TIMESTAMP NOT NULL)`);
+    connection.prepare(`INSERT INTO __new_kv (key, value, updated_at) SELECT key, value, updated_at FROM kv WHERE NOT (${outside})`)
+      .run(...ranges.flatMap(({ prefix, end }) => [prefix, end]));
+    connection.exec('DROP TABLE kv; ALTER TABLE __new_kv RENAME TO kv; CREATE UNIQUE INDEX idx_kv_key ON kv (key);');
+  })();
+  recordDatabaseSpaceChange(connection, 'legacy prompt receipts adopted', before);
+}
+
+/**
+ * A receipt both this build and a previous one kept for the same key, merged by the rules `keepNativePromptReceipts`
+ * keeps them by — not the later write replacing the other:
+ * - the person's original words (`prompt`): unknown (null) stays unknown, and two different originals become unknown
+ *   (❌ the later one applied to both turns of the same digest);
+ * - the turns a prompt was sent in (`turns`): both lists, the table's links first, then the other's it lacks, by
+ *   (turn, opened) (❌ [t8] alone folding two turns' replies into one);
+ * - the turn of a message id, the context last sent (`turn-id`, `context-sent`): an assignment, the later write.
+ */
+function mergeAdoptedReceipt(kind: string, kept: string, legacy: string): string {
+  if (kind === 'prompt') {
+    const read = (value: string): HostPrompt | null => {
+      const parsed = JSON.parse(value) as string | HostPrompt | null;
+      return typeof parsed === 'string' ? { text: parsed } : parsed;
+    };
+    const keptPrompt = read(kept);
+    return JSON.stringify(keptPrompt === null || !sameHostPrompt(keptPrompt, read(legacy)) ? null : keptPrompt);
+  }
+  if (kind === 'turns') {
+    const merged = JSON.parse(kept) as PromptTurn[];
+    for (const link of JSON.parse(legacy) as PromptTurn[]) {
+      if (!merged.some(one => one.turn === link.turn && one.opened === link.opened)) merged.push(link);
+    }
+    return JSON.stringify(merged);
+  }
+  return legacy;
+}
+
+/** Before adoption: each legacy key that collides with a table row is rewritten to the merged value, which adoption then writes. */
+function mergeLegacyReceipts(connection: BetterSqlite3.Database, { prefix, end, kind }: { prefix: string; end: string; kind: string }): void {
+  const start = prefix.length + 1;
+  const both = connection.prepare(`SELECT kv.key AS key, kv.value AS legacy, t.value AS kept FROM kv
+    JOIN session_prompt_receipts t ON t.kind = ?
+      AND t.session_id = substr(kv.key, ?, instr(substr(kv.key, ?), ':') - 1)
+      AND t.key = substr(kv.key, ? + instr(substr(kv.key, ?), ':'))
+    WHERE kv.key >= ? AND kv.key < ?`).all(kind, start, start, start, start, prefix, end) as Array<{ key: string; legacy: string; kept: string }>;
+  const update = connection.prepare('UPDATE kv SET value = ? WHERE key = ?');
+  for (const { key, legacy, kept } of both) update.run(mergeAdoptedReceipt(kind, kept, legacy), key);
 }
 
 const SEARCH_INDEX_VERSION = '11';
@@ -249,6 +327,7 @@ export async function initializeDatabase(
   conn.exec(`DROP TRIGGER IF EXISTS session_turns_text_insert; DROP TRIGGER IF EXISTS session_turns_text_update;
     DROP TRIGGER IF EXISTS session_turns_text_delete;`);
   applyMigrations(conn, bundledMigrations());
+  adoptLegacyPromptReceipts(conn);
   ensureSearchIndex(conn);
   ensureFileIndex(conn);
   return conn;

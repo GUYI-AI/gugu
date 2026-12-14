@@ -6,7 +6,7 @@ import { log } from '@main/lib/logger';
 export type FileHit = { path: string; filename: string };
 type FileIndexStatus = 'complete' | 'stale' | 'truncated';
 export type FileIndexTruncateReason = 'maxEntries' | 'timeBudget';
-export type FileIndexMeta = {
+type FileIndexMeta = {
   rootPath: string;
   status: FileIndexStatus;
   fileCount: number;

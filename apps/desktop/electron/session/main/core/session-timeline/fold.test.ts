@@ -101,9 +101,11 @@ describe('fold off the main thread', () => {
     const { locator, checkpoint, turns } = await stage();
     await mkdir(join(checkpoint, '..'), { recursive: true });
     await writeFile(checkpoint, '{"epoch":');
-    const { timeline } = await folded({ locator, journal: null, sessionId: 'session', checkpoint, turns });
+    const { timeline, fold } = await folded({ locator, journal: null, sessionId: 'session', checkpoint, turns });
     await expect(stat(checkpoint)).rejects.toMatchObject({ code: 'ENOENT' });
     expect((await shown(timeline))).toEqual((await shown(await whole(locator))));
+    // The snapshot can read a pending segment from memory. Drain it before teardown removes the fixture directory.
+    await fold.checkpoint();
   });
 
   it('removes a checkpoint another version wrote, reads the record whole and writes it in this version', async () => {

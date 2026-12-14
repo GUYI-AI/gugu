@@ -39,6 +39,9 @@ import type {
 } from './types';
 import { classifyGitWatchEvents } from './watch/classifier';
 
+const DEFAULT_LOG_MAX_COUNT = 50;
+const REMOTE_REACHABLE_MAX_COUNT = 10_000;
+const MAX_LFS_POINTER_BYTES = 1024;
 const MAX_IMAGE_BLOB_BYTES = 10 * 1024 * 1024;
 const WATCH_DEBOUNCE_MS = 100;
 const REVALIDATE_INTERVAL_MS = 5 * 60_000;
@@ -306,7 +309,7 @@ export class GitWorktree implements IGitWorktree {
         ? Math.max(1, Math.floor(options.maxCount))
         : typeof options.limit === 'number'
           ? Math.max(1, Math.floor(options.limit))
-          : 50;
+          : DEFAULT_LOG_MAX_COUNT;
     const skip = typeof options.skip === 'number' ? Math.max(0, Math.floor(options.skip)) : 0;
     const head = options.head ? toRefString(options.head) : 'HEAD';
     const range = options.base ? `${toRefString(options.base)}..${head}` : head;
@@ -656,7 +659,7 @@ export class GitWorktree implements IGitWorktree {
 
   private async getRemoteReachableCommits(): Promise<Set<string>> {
     try {
-      const { stdout } = await this.exec.exec(['rev-list', '--remotes', '--max-count=10000']);
+      const { stdout } = await this.exec.exec(['rev-list', '--remotes', `--max-count=${REMOTE_REACHABLE_MAX_COUNT}`]);
       return new Set(
         stdout
           .split('\n')
@@ -706,6 +709,6 @@ function imageMimeForPath(filePath: string): string | null {
 }
 
 function looksLikeLfsPointer(buffer: Buffer): boolean {
-  if (buffer.length > 1024) return false;
+  if (buffer.length > MAX_LFS_POINTER_BYTES) return false;
   return buffer.subarray(0, LFS_POINTER_PREFIX.length).equals(LFS_POINTER_PREFIX);
 }

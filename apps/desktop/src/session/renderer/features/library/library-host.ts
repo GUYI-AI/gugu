@@ -5,6 +5,7 @@
 // 不认它,照旧渲染同一套控件,只是数据与动作来自另一台机器(与新建框的 remote-create-source 同一种做法)。
 // 提示词不在这里:它是账号的(`@shared/prompt-library`,owner 11-07),哪台机器看都是同一份。
 import { createContext, useContext } from 'react';
+import type { ScopedRemoteDevice } from '@renderer/features/remote-hosts/device-scope-store';
 import type { AgentInstallProgress } from '@gugu/session-core/workspace-server';
 import { events, onMachineEvent, routeMachine, rpc, rpcOn } from '@renderer/lib/ipc';
 import { TOO_OLD_CODES } from '@renderer/features/remote-hosts/connection-status';
@@ -42,7 +43,7 @@ export type LibraryAgentsRpc = {
 };
 
 /** 资源库 → MCP:咕咕自己管的那份列表与各家自己的那几台(本机 `rpc.mcpLibrary.*`,别的机器同一个控制器)。 */
-export type LibraryMcpRpc = typeof rpc.mcpLibrary;
+type LibraryMcpRpc = typeof rpc.mcpLibrary;
 /** #1800 资源库 → 技能(本机 `rpc.skillLibrary.*`,别的机器同一个控制器)。 */
 type LibrarySkillRpc = typeof rpc.skillLibrary;
 
@@ -83,12 +84,7 @@ export type LibraryGithubRpc = Pick<
   onEvent<T>(event: { name: string; _data?: T }, listener: (data: T) => void): () => void;
 };
 
-export type LibraryRemoteDevice = {
-  deviceId: string;
-  /** 「在哪跑」里这台机器的名字。 */
-  deviceLabel: string;
-  online: boolean;
-  lastSeenAt: string | null;
+export type LibraryRemoteDevice = ScopedRemoteDevice & {
   /** 咕咕 server(没有窗口)还是另一台咕咕桌面;不知道 = undefined。 */
   hostKind?: 'desktop' | 'server';
 };
