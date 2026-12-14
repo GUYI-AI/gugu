@@ -39,8 +39,23 @@ import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
 import '@/i18n/registerMessagingCatalog'
 
+const topicOriginFixture = vi.hoisted(() => ({ enabled: false }))
+vi.mock('@/lib/messageIngest', async original => {
+  const existing = await original<typeof import('@/lib/messageIngest')>()
+  return { ...existing, visibleMessageRows: (viewer: string, rows: Parameters<typeof existing.visibleMessageRows>[1]) =>
+    topicOriginFixture.enabled && rows.every(row => row.id === 'topic-source-fixture') ? Promise.resolve(rows) : existing.visibleMessageRows(viewer, rows) }
+})
+vi.mock('@/lib/identityReadAdapter', async original => {
+  const existing = await original<typeof import('@/lib/identityReadAdapter')>()
+  return { ...existing, readDisplayIdentities: (ids: readonly string[], signal?: AbortSignal) =>
+    topicOriginFixture.enabled && ids.length === 1 && ids[0] === 'source-author'
+      ? Promise.resolve([displayIdentity('source-author', { display_name: '来源作者' })]) : existing.readDisplayIdentities(ids, signal) }
+})
+
 vi.mock('@/lib/chat', async original => ({
   ...await original<object>(), ...await import('../../../../../../../tests/support/contactsChatServiceTestDouble'),
+  readAuthorizedMessageById: async (id: string) => topicOriginFixture.enabled && id === 'topic-source-fixture'
+    ? message({ id, chat_id: 'group', sender_user_id: 'source-author', content: '来源原文' }) : null,
 }))
 vi.mock('@/lib/topics', async original => ({
   ...await original<object>(),
@@ -101,6 +116,7 @@ afterEach(() => {
   harness?.cleanup()
   settings.settings = null
   settings.includeTopic = false
+  topicOriginFixture.enabled = false
   f18.enabled = false
   f18.title = ''
   f18.options.mockReset()
@@ -193,6 +209,10 @@ function fixtureViewportWidth(view: View, mobile: boolean, width?: number) {
 }
 
 const fixtureTopicTitle = (english: boolean, override?: string) => override ?? (english ? 'Colors' : '配色')
+const fixtureTopic = (group: Row, english: boolean, title?: string) => chat({
+  ...group, id: 'topic', kind: 'topic', name: fixtureTopicTitle(english, title), source_chat_id: group.id,
+  ...(topicOriginFixture.enabled && { source_message_id: 'topic-source-fixture' }),
+})
 
 async function mount(kind: Chat, view: View, mobile = true, language: 'en-US' | 'zh-CN' = 'en-US', theme: 'light' | 'dark' = 'light', members = false, source?: Row | null, dimensions?: { width: number; height: number }, topicTitle?: string) {
   const width = fixtureViewportWidth(view, mobile, dimensions?.width)
@@ -204,7 +224,7 @@ async function mount(kind: Chat, view: View, mobile = true, language: 'en-US' | 
   if (mobile) document.documentElement.setAttribute('data-phone-root', '')
   harness = createReactHarness()
   const group = chat({ id: 'group', kind: 'group', name: f18.title || (en ? 'Design' : '设计组') })
-  const active = kind === 'topic' ? chat({ ...group, id: 'topic', kind, name: fixtureTopicTitle(en, topicTitle), source_chat_id: group.id })
+  const active = kind === 'topic' ? fixtureTopic(group, en, topicTitle)
     : kind === 'dm' ? chat({ ...group, id: 'dm', kind, name: 'Alex', peer_user_id: 'reader' }) : group
   const shownRoster = dimensions && members && kind === 'group' ? profileRoster : roster
   const state = chatWindowStub()
@@ -534,6 +554,17 @@ it('Lane B F19: renders real app picker rows and returns the exact app on activa
   await apps.getByText('示例文件', { exact: true }).click()
   expect(onOpenApp).toHaveBeenCalledWith(expect.objectContaining({ extensionId: 'files-fixture' }))
   expect(onCloseApps).toHaveBeenCalledOnce()
+})
+
+it('Lane B F26: an empty phone topic shows its attributed source without adding a message row', async () => {
+  topicOriginFixture.enabled = true
+  const { host } = await mount('topic', 'empty', true, 'zh-CN', 'light', false, undefined, { width: 348, height: 694 })
+  const origin = page.getByTestId('phone-topic-origin')
+  await expect.element(origin).toHaveTextContent('原消息 · 来源作者')
+  await expect.element(origin).toHaveTextContent('来源原文')
+  expect(host.querySelectorAll('[data-msg-id]')).toHaveLength(0)
+  expect(origin.element().querySelector('button')).toBeNull()
+  await captureLaneB('F26-source')
 })
 
 it('Lane B F26/F33: shows topic action and switches the real menu to More and back', async () => {

@@ -1034,6 +1034,8 @@ export default {
     "title": "发送到"
   },
   "topic": {
+    "origin": "原消息",
+    "originBy": "原消息 · {{name}}",
     "memberSelf": "我",
     "inviteTitle": "邀请加入话题",
     "noInviteCandidates": "暂无可邀请的成员。",
