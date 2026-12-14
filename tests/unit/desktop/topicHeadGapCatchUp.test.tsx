@@ -1,26 +1,35 @@
 // @vitest-environment jsdom
 //
-// @@@doubted - cold review 6325054200: the open topic's last message was lost on its own channel and on its group's head
-// channel; the next head was another message of the group (1 → 3), and nothing more came for the topic. The gap reread
-// the topic list and left the open line behind (no events_since in 120 s). The gap now reads the open topic once.
+// @@@head-gaps - cold reviews 6325054200 and 6325226560: an open topic's last message lost on its own channel and on its
+// group's head channel is told by nothing but the gap that follows (the next head, another message of the group). The
+// topic owes one read when its group's last gap is newer than its last read sent: a gap that came before its group was
+// known, or while a read was out and its channel did not stand, is not lost.
 import { act } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { createNode, createReactHarness, renderWithAppProviders } from '../../support/testHarness'
-import { chatWindowStub } from '../../support/chatWindowStub'
 
-vi.mock('../../../apps/desktop/src/lib/supabase', () => ({ chatDb: {}, dataClient: {}, identityDb: {} }))
-// An observer: the group lists the topic, and the account's own list holds no seat in it.
+// The topic's own row, read under my RLS as one of its group's members without a seat in it (readableTopic).
+const topicRow = vi.hoisted(() => ({ answer: null as null | Promise<{ data: unknown; error: null }> }))
+vi.mock('../../../apps/desktop/src/lib/supabase', () => {
+  const query = { select: () => query, eq: () => query, abortSignal: () => query, maybeSingle: () => topicRow.answer! }
+  return { chatDb: { from: () => query }, dataClient: {}, identityDb: {} }
+})
+
+// The group's topic list (the surface reads it); this observer has no seat in the topic.
 vi.mock('../../../apps/desktop/src/lib/topics', () => ({ topicService: { listTopicsOfChat: vi.fn(async () => []) } }))
 
-const { attachConversationChannel, readConversationEvent } = await import('../../../apps/desktop/src/lib/conversationChannel')
+const channel = await import('../../../apps/desktop/src/lib/conversationChannel')
+const { attachConversationChannel, readConversationEvent } = channel
 const { createClock } = await import('../../../apps/desktop/src/lib/connection/clock')
 const { createCellTable } = await import('../../../apps/desktop/src/lib/sync/cells')
 const { readHeadEvent } = await import('../../../apps/desktop/src/lib/sync/listEvents')
 const { announceTopicLineChange } = await import('../../../apps/desktop/src/lib/topicLineChanges')
+const { useChatLine } = await import('../../../apps/desktop/src/store/useChatConversation')
 const { useTopicSurface } = await import('../../../apps/desktop/src/hooks/useTopicSurface')
 
-const ME = 'observer', GROUP = 'group-1', TOPIC = 'topic-1', OTHER = 'group-2'
+const ME = 'observer', GROUP = 'group-1', OTHER = 'group-2'
+let n = 0
 type Ports = Parameters<typeof attachConversationChannel>[3]
 
 const row = (seq: number, chatId: string) => ({
@@ -31,65 +40,113 @@ const row = (seq: number, chatId: string) => ({
   send_group_size: null, reply_to_content: null, via_webhook_name: null, client_message_id: null, reply_to_message_id: null,
   reply_to_sender_user_id: null, forwarded_from_message_id: null,
 })
-/** A message of the topic as its channel, and events_since, carry it. */
-const topicEvent = (seq: number, ev: number) => readConversationEvent(TOPIC, 'message', { ev, id: `rt-${ev}`, row: { ...row(seq, TOPIC), ev } }, ME)
-/** A head event of a group, as `chat:<group>:head` carries it: a message in the group itself (no topic). */
+/** A head event of a group, as `chat:<group>:head` carries it: a message in the group itself. */
 const head = (group: string, headSeq: number) => readHeadEvent(group, 'head', {
   chat_id: group, topic_id: null, seq: headSeq, message_id: `m-${group}-${headSeq}`, sender_user_id: 'mate', head_seq: headSeq, calls: [],
   preview: { id: `m-${group}-${headSeq}`, seq: headSeq, created_at: '2026-12-14T05:00:00Z', preview: 'hi', content_type: 'text', sender_user_id: 'mate' },
 }, ME).changes
 
-/** The open topic's own channel, standing, its first message landed (ev 1); its second (ev 2) is held back. */
-function openTopic() {
-  const listening = new Set<(state: 'stood' | 'fell') => void>()
+/** The account list's cells, wired as accountList wires them: a gap is counted, and the group's topic list read again. */
+function cells() {
+  const table = createCellTable(ME, group => { ('noteHeadGap' in channel ? channel.noteHeadGap : () => undefined)(ME, group); announceTopicLineChange(ME, group, { kind: 'all' }) })
+  table.write([{ kind: 'stood', channel: `chat:${GROUP}:head` }, { kind: 'stood', channel: `chat:${OTHER}:head` }])
+  table.write([...head(GROUP, 1), ...head(OTHER, 1)])
+  return table
+}
+
+/**
+ * The topic's channel: its open answers event 1; its message 2 (event 2) is lost on it and comes only by events_since.
+ * `open`: when the open answers; `stands`: whether its socket stands.
+ */
+function openTopic(topic: string, { open = Promise.resolve(), stands = true } = {}) {
   const landed: number[] = []
   const ports = {
-    open: vi.fn(async () => ({ ev: 1, latestSeq: 1, room: { roster: 1, settings: 1, tasks: 1, announcements: 0 } })),
+    open: vi.fn(async () => { await open; return { ev: 1, latestSeq: 1, room: { roster: 1, settings: 1, tasks: 1, announcements: 0 } } }),
     land: vi.fn(async (span: Parameters<Ports['land']>[0]) => { landed.push(...span.events.map(event => event.ev)) }),
-    eventsSince: vi.fn(async (ev: number) => ({ events: ev < 2 ? [topicEvent(2, 2)] : [], truncated: false })),
+    eventsSince: vi.fn(async (ev: number) => ({ events: ev < 2 ? [readConversationEvent(topic, 'message', { ev: 2, id: 'rt-2', row: { ...row(2, topic), ev: 2 } }, ME)] : [], truncated: false })),
     read: vi.fn(), room: vi.fn(), failed: vi.fn(), current: vi.fn(),
   }
-  const { stop } = attachConversationChannel(TOPIC, ME, {
-    listen: ((_topic: string, _event: string, _on: unknown, onState?: (state: 'stood' | 'fell') => void) => {
-      if (onState) listening.add(onState)
-      return () => { if (onState) listening.delete(onState) }
+  const states = new Set<(state: 'stood' | 'fell') => void>()
+  const { stop } = attachConversationChannel(topic, ME, {
+    listen: ((_t: string, _e: string, _on: unknown, onState?: (state: 'stood' | 'fell') => void) => {
+      if (onState) states.add(onState)
+      return () => { if (onState) states.delete(onState) }
     }) as never,
-    stands: () => true, onSettled: () => () => undefined,
+    stands: () => stands, onSettled: () => () => undefined,
     link: { breaks: () => 0, onLook: () => () => undefined }, clock: createClock(() => true),
   }, ports as unknown as Ports)
-  for (const onState of listening) onState('stood')
+  if (stands) for (const onState of states) onState('stood')
   return { ports, landed, stop }
 }
 
+/** The open line as ChatAreaPanel shows it: a topic not in my list is read by its id (readableTopic), with its topic surface. */
+async function showLine(topic: string) {
+  const snapshot = { messageWindow: { messages: [], hasOlder: false, loading: null }, openSettled: true, loading: false, memberReadSeqs: {},
+    activeThreadRootId: null, threadMessages: [], loadingThread: false }
+  const access = { read: () => snapshot, subscribe: () => () => undefined, setFollowingTail: () => undefined, actions: () => ({}), errorOf: () => null } as never
+  const group = { id: GROUP, kind: 'group' } as ChatItem
+  const Line = () => {
+    const { activeChat } = useChatLine(topic, access, [group])
+    useTopicSurface({ chat: activeChat, messages: [], onCreateFailed: vi.fn() })
+    return null
+  }
+  await renderWithAppProviders(harness, createNode(Line, {}), { auth: { id: ME } })
+}
+const topicAnswer = (topic: string) => ({ data: { id: topic, name: 'Plans', created_at: '2026-12-14T00:00:00Z', source_chat_id: GROUP, public_id: null,
+  last_message_at: null, next_message_seq: 3, pinned_message_id: null, source_message_id: 'source' }, error: null as null })
+const pass = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+
 let harness: ReturnType<typeof createReactHarness>
-beforeEach(() => { harness = createReactHarness() })
+beforeEach(() => { harness = createReactHarness(); vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }) })
 afterEach(() => { harness.cleanup(); vi.useRealTimers() })
 
 it('a gap in the group\'s head channel reads the open topic once, and its lost last message lands', async () => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
-  const topic = openTopic()
-  await vi.advanceTimersByTimeAsync(0)
-  expect(topic.landed).toEqual([])
-  expect(topic.ports.eventsSince).not.toHaveBeenCalled()
-
-  const chat: Pick<ChatItem, 'id' | 'kind' | 'source_chat_id'> = { id: TOPIC, kind: 'topic', source_chat_id: GROUP }
-  const Probe = () => { useTopicSurface({ chat, messages: [], onCreateFailed: vi.fn() }); return null }
-  await renderWithAppProviders(harness, createNode(Probe, {}), { auth: { id: ME }, chat: chatWindowStub(ME) })
-  await act(async () => { await vi.advanceTimersByTimeAsync(0) })
-
-  // The account list's cells, as accountList wires them: a gap says the group's topic list is to be read again.
-  const table = createCellTable(ME, group => announceTopicLineChange(ME, group, { kind: 'all' }))
-  table.write([{ kind: 'stood', channel: `chat:${GROUP}:head` }, { kind: 'stood', channel: `chat:${OTHER}:head` }])
-  table.write([...head(GROUP, 1), ...head(OTHER, 1)])
+  const topic = `topic-${n++}`
+  topicRow.answer = Promise.resolve(topicAnswer(topic))
+  const line = openTopic(topic)
+  await showLine(topic); await pass()
+  const table = cells()
   table.write(head(OTHER, 3)) // another group's gap: not this topic's
-  await act(async () => { await vi.advanceTimersByTimeAsync(0) })
-  expect(topic.ports.eventsSince).not.toHaveBeenCalled()
-
-  // The topic's message 2 was head 2, lost here too; the next head is an unrelated message of the group.
-  table.write(head(GROUP, 3))
+  await pass()
+  expect(line.ports.eventsSince).not.toHaveBeenCalled()
+  table.write(head(GROUP, 3)) // head 2 was the topic's message 2, lost here too; head 3 is another message of the group
   table.write(head(GROUP, 5)) // the same gap said again before its read went
-  await act(async () => { await vi.advanceTimersByTimeAsync(120_000) })
-  expect(topic.ports.eventsSince.mock.calls).toEqual([[1]])
-  expect(topic.landed).toEqual([2])
-  topic.stop()
+  await pass(120_000)
+  expect(line.ports.eventsSince.mock.calls).toEqual([[1]])
+  expect(line.landed).toEqual([2])
+  line.stop()
+})
+
+it('cold review 6325226560 P1: the group\'s only gap came before the topic\'s group was known, its open sent before it', async () => {
+  const topic = `topic-${n++}`
+  const known = Promise.withResolvers<{ data: unknown; error: null }>()
+  topicRow.answer = known.promise
+  const line = openTopic(topic)
+  await showLine(topic); await pass()
+  expect(line.ports.open).toHaveBeenCalledOnce()
+  const table = cells()
+  table.write(head(GROUP, 3))
+  await pass(1_000)
+  expect(line.ports.eventsSince).not.toHaveBeenCalled()
+  known.resolve(topicAnswer(topic)) // the topic's row: its group is known now
+  await pass(120_000)
+  expect(line.ports.eventsSince.mock.calls).toEqual([[1]])
+  expect(line.landed).toEqual([2])
+  line.stop()
+})
+
+it('cold review 6325226560 P2: its socket does not stand, its open is out over HTTP when the gap comes', async () => {
+  const topic = `topic-${n++}`
+  topicRow.answer = Promise.resolve(topicAnswer(topic))
+  const open = Promise.withResolvers<void>()
+  const line = openTopic(topic, { open: open.promise, stands: false })
+  await showLine(topic); await pass()
+  const table = cells()
+  table.write(head(GROUP, 3))
+  await pass()
+  open.resolve() // its open answers as of event 1: sent before the gap
+  await pass(120_000)
+  expect(line.ports.eventsSince.mock.calls).toEqual([[1]])
+  expect(line.landed).toEqual([2])
+  line.stop()
 })

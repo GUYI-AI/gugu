@@ -2,13 +2,10 @@
 //
 // 话题是一条真的 chat,点它就把主会话换成它(和点群、点私聊同一条路:openLinkTarget → openChatTarget)。
 // ❌ 不另开分栏/右栏 —— 纠正清单 #62「点话题 = 换主会话,不开在右侧栏」。
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { useCallback, useMemo, useRef } from 'react'
 import type { ChatItem, MessageItem, TopicSummary } from '@gugu/core/shared/types/chat'
 import { parseComposerCard } from '@gugu/core/shared/ui/agentCardModels'
 import { topicService } from '@/lib/topics'
-import { conversationDoubted } from '@/lib/conversationChannel'
-import { subscribeTopicLineChanges } from '@/lib/topicLineChanges'
-import { useAuth } from '@/store/auth'
 import { useChatStore } from '@/store/chatContext'
 import { topicsSourceChatId, useTopicsOfChat } from './useTopics'
 import { rendererLogger } from '@/lib/log'
@@ -61,16 +58,7 @@ export function useTopicSurface({ chat, messages, onCreateFailed }: UseTopicSurf
   const topics = useMemo(() => read ?? [], [read])
 
   // The topic list follows the group's head channel for every member of the group (@@@topic-lines). The open topic's
-  // messages come on its own channel, which every reader of it joins, seat or not (its catch-up is the channel's). A gap
-  // in the group's head channel may have hidden one of them, with no seq to say which: the topic reads once (@@@doubted).
-  const userId = useAuth().user?.id ?? null
-  const sourceOfTopic = topicChatId ? chat?.source_chat_id ?? null : null
-  useEffect(() => {
-    if (!userId || !topicChatId || !sourceOfTopic) return
-    return subscribeTopicLineChanges((viewerId, groupId, change) => {
-      if (viewerId === userId && groupId === sourceOfTopic && change.kind === 'all') conversationDoubted(userId, topicChatId)
-    })
-  }, [userId, topicChatId, sourceOfTopic])
+  // messages come on its own channel, which every reader of it joins, seat or not (its catch-up is the channel's).
 
   const openTopicFromMessage = useCallback(
     async (sourceMessageId: string) => {

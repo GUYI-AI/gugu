@@ -125,7 +125,7 @@ export type ConversationConnection = Pick<Channels, 'listen' | 'stands' | 'onSet
 type Attached = {
   held: () => number | null; isCurrent: () => boolean; opened: Promise<void>; roster: () => number | null
   reopen: () => Promise<boolean> | undefined; refused: (error: unknown, most?: number) => void; resume: () => void; behind: (seq: number) => void
-  doubted: () => void
+  owed: () => void
 }
 /** Each attached conversation, by viewer and chat. */
 const attached = new Map<string, Attached>()
@@ -142,8 +142,26 @@ export const conversationOpened = (viewerId: string, chatId: string): Promise<vo
 export const reopenConversation = (viewerId: string, chatId: string): Promise<boolean> | undefined => entryOf(viewerId, chatId)?.reopen()
 /** Its list knows a message as new as `seq` (@@@behind): a current conversation that has not landed it reads what it missed. */
 export const conversationBehind = (viewerId: string, chatId: string, seq: number): void => entryOf(viewerId, chatId)?.behind(seq)
-/** @@@doubted - what told of its new messages skipped some (its group's head channel had a gap): it reads once what it missed. */
-export const conversationDoubted = (viewerId: string, chatId: string): void => entryOf(viewerId, chatId)?.doubted()
+/**
+ * @@@head-gaps - a topic's messages are told on its own channel and on its group's head channel. A gap in the head
+ * channel may have hidden one the topic's channel lost too, with no seq to say which. Gaps are counted in this process;
+ * a topic read is sent at the count then. A topic whose group's last gap is newer than its last read sent owes one
+ * read (events_since from the number it holds): when the gap comes, or when its group becomes known.
+ */
+let headGaps = 0
+const lastGaps = new Map<string, number>()
+const groupsOf = new Map<string, string>()
+export function noteHeadGap(viewerId: string, groupId: string): void {
+  lastGaps.set(`${viewerId}:${groupId}`, headGaps += 1)
+  for (const [key, group] of groupsOf) if (group === groupId) attached.get(key)?.owed()
+}
+/** A topic's group (its source), as the account's list or a read of the topic says it. */
+export function noteConversationGroup(viewerId: string, chatId: string, groupId: string): void {
+  const key = `${viewerId}:${chatId}`
+  if (groupsOf.get(key) === groupId) return
+  groupsOf.set(key, groupId)
+  attached.get(key)?.owed()
+}
 /** @@@refused-event — something about this conversation was outside the contract: an open one is no longer current. */
 export const refuseConversation = (viewerId: string, chatId: string, error: unknown, most?: number): void => entryOf(viewerId, chatId)?.refused(error, most)
 /** A conversation given up on (`refuseConversation` with `most`) is read again: what it lacked can be stored now. */
@@ -158,6 +176,7 @@ const resumeConversation = (viewerId: string, chatId: string): void => entryOf(v
 export function attachConversationChannel(chatId: string, viewerId: string, at: ConversationConnection,
   ports: ConversationPorts): { stop: () => void; reopen: () => void } {
   let stopped = false
+  const key = `${viewerId}:${chatId}`
   /** Opens left on the clock for a conversation whose copies the store would not take (`refused` with `most`); null: no limit. */
   let rereads: number | null = null
   /** When its own traffic last had it opened while given up (rereads 0). */
@@ -241,6 +260,7 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
     // @@@roster-floor - an answer is taken only as of a roster no older than any this line applied or heard and could not
     // apply, nor any the account has of it (its roster cell: what an earlier line, the head channel or a stored read had).
     const atLeast = Math.max(rooms?.roster ?? -1, lacking, ports.floor?.() ?? -1)
+    sent()
     const opened = await ports.open(atLeast)
     if (stopped) return
     if (opened.room.roster < atLeast) throw new OlderAnswer(`${opened.room.roster} < ${atLeast}`)
@@ -327,6 +347,7 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
       for (const ev of [...pending.keys()]) if (ev <= held) pending.delete(ev)
       if (pending.size === 0) break
       if (filled) throw new Error(`conversation ${chatId} still has a gap after ${held} once events_since answered`)
+      sent()
       const since = await ports.eventsSince(held)
       if (stopped) return
       if (since.truncated) { if (since.room) owe(since.room.roster); pending.clear(); held = null; await open(); return }
@@ -374,6 +395,7 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
   /** Bring it current from the number held. */
   const catchUp = async () => {
     if (held === null) { await open(); return }
+    sent()
     const since = await ports.eventsSince(held)
     if (stopped || held === null) return
     if (since.truncated) { if (since.room) owe(since.room.roster); pending.clear(); held = null; await open(); return }
@@ -431,14 +453,14 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
     wanted = seq
     if (behindTimer === null) arm()
   }
-  // @@@doubted - a gap in what tells of its messages, with no seq to wait for: events_since from the number it holds, once.
-  // Asked again before that read goes, it is the same read; asked while one is out, the next one. One not yet read since
-  // its channel stood has that read coming.
-  let doubtAsked = false
-  const doubted = () => {
-    if (stopped || doubtAsked || current === false) return
-    doubtAsked = true
-    void serial(async () => { doubtAsked = false; await catchUp() })
+  // @@@head-gaps: the gap count when its last read was sent; a read owed for a gap and not sent yet covers what comes before it goes.
+  let sentAt = headGaps, owing = false
+  const sent = () => { sentAt = headGaps; owing = false }
+  const owed = () => {
+    const group = groupsOf.get(key)
+    if (stopped || owing || !group || (lastGaps.get(`${viewerId}:${group}`) ?? 0) <= sentAt) return
+    owing = true
+    void serial(catchUp)
   }
   // @@@refused-event — what it carried is not in the store: the number held no longer says it is current. As a failed
   // read: the number is dropped and the conversation is opened again on the clock.
@@ -463,8 +485,7 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
     triedOnTraffic = Date.now()
     void read()
   }
-  const key = `${viewerId}:${chatId}`
-  const entry: Attached = { held: () => held, isCurrent: () => current === true, opened, refused, resume, behind, doubted,
+  const entry: Attached = { held: () => held, isCurrent: () => current === true, opened, refused, resume, behind, owed,
     roster: () => seated, reopen: () => at.stands(topic)
     ? opened.then(() => held === null ? read().then(() => true) : false) : undefined }
   attached.set(key, entry)

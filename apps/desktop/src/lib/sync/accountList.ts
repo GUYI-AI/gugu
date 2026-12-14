@@ -18,7 +18,7 @@ import { clearChatRemovalFacts, publishChatRemovalFacts } from '../chatRemovalBr
 import * as channels from '../connection'
 import { requests } from '../connection/clock'
 import { link } from '../connection/link'
-import { attachMyCopies, conversationBehind, isConversationCurrent } from '../conversationChannel'
+import { attachMyCopies, conversationBehind, isConversationCurrent, noteConversationGroup, noteHeadGap } from '../conversationChannel'
 import { imSelectors, storeConversations, storeRosters, type AccountImRepository } from '../imRepository'
 import { IdentityWriteError } from '../localSyncDb'
 import { rendererLogger } from '../log'
@@ -200,7 +200,7 @@ export function createAccountList(at: {
 
   // ── What the channels say besides my rows ────────────────────────────────
 
-  const behind = (group: string): void => announceTopicLineChange(viewerId, group, { kind: 'all' })
+  const behind = (group: string): void => { noteHeadGap(viewerId, group); announceTopicLineChange(viewerId, group, { kind: 'all' }) }
 
   function told({ group, event, payload }: ListNotice): void {
     const raw = payload as Record<string, unknown>
@@ -323,6 +323,8 @@ export function createAccountList(at: {
         const c = table.get(key)
         if (!c) continue
         inView(key)
+        const chat = c.chat?.value
+        if (chat?.kind === 'topic' && chat.source_chat_id) noteConversationGroup(viewerId, key, chat.source_chat_id) // @@@head-gaps
         // An open conversation follows its own channel; a message its list heard of that it has not is asked of it (@@@behind).
         if (c.base || c.tail.length) conversationBehind(viewerId, key, lineOf(c).latest_seq)
       }
