@@ -5,7 +5,7 @@
 // topic owes one read when its group's last gap is newer than its last read sent: a gap that came before its group was
 // known, or while a read was out and its channel did not stand, is not lost.
 import { act } from 'react'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { createNode, createReactHarness, renderWithAppProviders } from '../../support/testHarness'
 
@@ -242,4 +242,55 @@ it.each([
   expect(line!.ports.eventsSince.mock.calls).toEqual([[1]])
   expect(line!.landed).toEqual([2])
   line!.stop()
+})
+
+// Cold review 6326119461 (a): two links opened beside each other, both done before either line attaches. Each line takes the
+// group its own link read; an opening goes when its line takes it, and another account's is never taken.
+describe('openings not yet attached', () => {
+  const shell = async (opened: string[]) => {
+    const Shell = () => {
+      useLinkNavigation({ ownerId: ME, chats: () => [], readChat: async () => undefined, openChat: (id: string) => { opened.push(id) },
+        openSender: vi.fn(), openFile: vi.fn(), openApp: vi.fn(), openOwnApp: vi.fn() } as never)
+      return null
+    }
+    await renderWithAppProviders(harness, createNode(Shell, {}), { auth: { id: ME } })
+  }
+  const link = async (topic: string, publicId: string) => {
+    topicRow.answer = Promise.resolve(topicAnswer(topic))
+    await act(async () => { await openLinkTarget({ kind: 'chat', chatId: publicId, beside: true }) })
+  }
+
+  it('two links opened beside each other before either line attaches: each line reads once for the gap', async () => {
+    const first = `topic-${n++}`, second = `topic-${n++}`, opened: string[] = []
+    await shell(opened)
+    await link(first, '5151'); await link(second, '5252')
+    expect(opened).toEqual([first, second])
+    const lines = opened.map(id => openTopic(id)); await pass() // their own reads by id fail: nothing else tells them
+    cells().write(head(GROUP, 3))
+    await pass(240_000)
+    expect(lines.map(line => line.ports.eventsSince.mock.calls)).toEqual([[[1]], [[1]]])
+    for (const line of lines) line.stop()
+  })
+
+  it('an opening goes when its line takes it: the same topic attached again without its link reads nothing for a gap', async () => {
+    const topic = `topic-${n++}`, opened: string[] = []
+    await shell(opened)
+    await link(topic, '5353')
+    openTopic(topic).stop()
+    const again = openTopic(topic); await pass()
+    cells().write(head(GROUP, 3))
+    await pass(120_000)
+    expect(again.ports.eventsSince).not.toHaveBeenCalled()
+    again.stop()
+  })
+
+  it('another account\'s opening is not this account\'s line\'s', async () => {
+    const topic = `topic-${n++}`
+    channel.noteOpeningGroup?.('someone-else', topic, GROUP)
+    const line = openTopic(topic); await pass()
+    cells().write(head(GROUP, 3))
+    await pass(120_000)
+    expect(line.ports.eventsSince).not.toHaveBeenCalled()
+    line.stop()
+  })
 })

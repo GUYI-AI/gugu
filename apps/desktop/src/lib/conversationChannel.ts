@@ -161,14 +161,14 @@ export function noteHeadGap(viewerId: string, groupId: string): void {
 /** The account's list stopped: its gaps go with it. */
 export function forgetHeadGaps(viewerId: string): void {
   for (const key of [...lastGaps.keys()]) if (key.startsWith(`${viewerId}:`)) lastGaps.delete(key)
-  if (opening?.viewerId === viewerId) opening = null
+  for (const key of [...opening.keys()]) if (key.startsWith(`${viewerId}:`)) opening.delete(key)
 }
-/** A link read a topic, by its public id perhaps, and opens it: the line it opens takes its group, once (one slot). */
-let opening: { viewerId: string; chatId: string; groupId: string } | null = null
+/** A link read a topic, by its public id perhaps, and opens it: its line takes its group when it attaches, and it goes. */
+const opening = new Map<string, string>()
 export function noteOpeningGroup(viewerId: string, chatId: string, groupId: string): void {
   const entry = entryOf(viewerId, chatId)
   if (entry) entry.grouped(groupId)
-  else opening = { viewerId, chatId, groupId }
+  else opening.set(`${viewerId}:${chatId}`, groupId)
 }
 /** An attached topic's group (its source), learned after it was attached: a read of the topic says it. */
 export const noteConversationGroup = (viewerId: string, chatId: string, groupId: string): void => entryOf(viewerId, chatId)?.grouped(groupId)
@@ -466,7 +466,8 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
   // @@@head-gaps: its group, and the gap count when its last read was sent. A read owed goes on the serial chain once; at its
   // turn it reads only if still owed (a read sent meanwhile may have covered the gap).
   let group = ports.group?.() ?? null, sentAt = headGaps, queued = false
-  if (opening?.viewerId === viewerId && opening.chatId === chatId) { group ??= opening.groupId; opening = null }
+  group ??= opening.get(key) ?? null
+  opening.delete(key)
   const sent = () => { sentAt = headGaps }
   const owes = () => group !== null && (lastGaps.get(`${viewerId}:${group}`) ?? 0) > sentAt
   const owed = () => {
