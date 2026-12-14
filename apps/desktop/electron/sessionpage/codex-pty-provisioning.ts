@@ -378,7 +378,6 @@ async function provisionAndOverrideOnce(
   // #5331 台账:codex 这条腿 spawn 前的三大发 —— 身份供给 / 能力包物化 / app-server 起 thread。
   const codexSteps: Record<string, number> = {}
 
-  // Bound by this start's identity stage (session-life-pty); read here.
   const provisioned = await awaitStartupPhase(readSessionpageAgentBinding(
     { sessionId: info.sessionId, sourceSessionId: info.sourceSessionId, providerId: info.providerId, surface: 'tui' },
     deps,

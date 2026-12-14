@@ -258,7 +258,6 @@ async function resolveSessionAddress(
       `Session-page session ${info.sessionId} declares no addressable identity on ${info.surface}`,
     )
   }
-  // An address is read, never provisioned (@@@one-provision): a session's identity is bound by its start.
   const provisioned = await readSessionpageAgentBinding(info, provisionDeps, 'agent address')
   if (!provisioned) {
     throw new Error(`Session-page router for ${info.sessionId} has no addressable identity`)

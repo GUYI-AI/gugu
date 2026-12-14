@@ -27,7 +27,7 @@ vi.mock('./session-life', async () => {
     enqueue: (input: Parameters<typeof enqueuePending>[0]) => enqueuePending(input),
     start: (sessionId: string) => { mocks.started.push(sessionId); },
     startAfterRepair: () => false,
-    awaitStartIdentity: async (sessionId: string) => { mocks.bound.push(sessionId); return 'bound'; },
+    awaitStartIdentity: (sessionId: string) => { mocks.bound.push(sessionId); return { outcome: Promise.resolve('bound'), cancel: () => {} }; },
   }) };
 });
 vi.mock('./session-service', () => ({ sessionService: { provisionWorkspace: mocks.provision, createSession: mocks.create } }));

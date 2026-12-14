@@ -32,11 +32,11 @@ export async function createAndProvision(params: CreateSessionParams) {
     ),
     created.data.admitted,
   ]);
+  const unbound = await bound(admitted.success && provisioned.stage === 'provision' && provisioned.result.success);
   if (!admitted.success) {
     await withdrawRefusedCreation(params.projectId, sessionId);
     return { stage: 'create' as const, result: admitted };
   }
-  const unbound = provisioned.stage === 'provision' && provisioned.result.success ? await bound() : null;
   return unbound ? { stage: 'provision-error' as const, message: unbound } : provisioned;
 }
 

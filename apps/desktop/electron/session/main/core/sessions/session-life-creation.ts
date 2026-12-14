@@ -94,13 +94,18 @@ export function claimIdentityCreation(agentUserId: string): () => void {
   return () => { creating.delete(agentUserId); };
 }
 
-/** @@@one-provision - Opened before a creation's start; answers why that start bound no identity (failed, 15 s) or null. */
-export function bindAtCreation(sessionId: string): () => Promise<string | null> {
+/** @@@one-provision - Opened before a creation's start; answering waits 15 s from then for its identity, else unregisters. */
+export function bindAtCreation(sessionId: string): (answering: boolean) => Promise<string | null> {
   const begun = Date.now();
-  const outcome = sessionLife().awaitStartIdentity(sessionId, 15_000).catch((error: unknown) => `failed: ${String(error)}`).then((result) => {
-    log.info('[one-provision] creation start\'s identity', { sessionId, outcome: result, ms: Date.now() - begun });
-    return result;
-  });
-  return () => outcome.then((result) => result === 'bound' || result === 'ended' ? null
-    : result === 'timeout' ? `Session ${sessionId}: its start bound no identity within 15 s` : result);
+  const { outcome, cancel } = sessionLife().awaitStartIdentity(sessionId);
+  const failed = outcome.catch((error: unknown) => `failed: ${String(error)}`);
+  return async (answering) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const result = answering ? await Promise.race([failed, new Promise<string>((resolve) => { timer = setTimeout(resolve, 15_000, 'timeout'); })]) : 'ended';
+    clearTimeout(timer);
+    if (result === 'timeout' || !answering) cancel();
+    log.info('[one-provision] creation answered', { sessionId, outcome: result, ms: Date.now() - begun });
+    return result === 'bound' || result === 'ended' ? null
+      : result === 'timeout' ? `Session ${sessionId}: its start is still binding its identity after 15 s` : result;
+  };
 }

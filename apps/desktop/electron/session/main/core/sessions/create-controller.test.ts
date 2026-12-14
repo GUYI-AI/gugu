@@ -32,11 +32,12 @@ it('creates the task, admits its initial turn, then prepares it, within one RPC'
   expect(calls.bind).toHaveBeenCalledExactlyOnceWith('new-task');
   expect(calls.bind.mock.invocationCallOrder[0]).toBeLessThan(calls.admit.mock.invocationCallOrder[0]);
   expect(calls.provision.mock.invocationCallOrder[0]).toBeLessThan(calls.waited.mock.invocationCallOrder[0]);
+  expect(calls.waited).toHaveBeenCalledExactlyOnceWith(true);
 });
 
 it('reports a start that bound no identity in time as a task to retry, not a prepared one', async () => {
-  calls.waited.mockResolvedValueOnce('Session new-task: its start bound no identity within 15 s');
-  expect(await createAndProvision(input)).toEqual({ stage: 'provision-error', message: 'Session new-task: its start bound no identity within 15 s' });
+  calls.waited.mockResolvedValueOnce('Session new-task: its start is still binding its identity after 15 s');
+  expect(await createAndProvision(input)).toEqual({ stage: 'provision-error', message: 'Session new-task: its start is still binding its identity after 15 s' });
 });
 
 it('does not prepare or admit a task which creation refused', async () => {
@@ -54,7 +55,7 @@ it('reports a preparation exception as an existing task, preserving the actual r
   // Its first turn was queued before the workspace was asked for; its start reports the workspace for itself.
   expect(calls.admit).toHaveBeenCalledExactlyOnceWith('new-task', true);
   expect(calls.restart).not.toHaveBeenCalled();
-  expect(calls.waited).not.toHaveBeenCalled();
+  expect(calls.waited).toHaveBeenCalledExactlyOnceWith(false);
 });
 
 it('tells the session its workspace is mounted, so a start that failed for want of it is tried again', async () => {
@@ -74,5 +75,5 @@ it('prepares and admits the task while its chat answers, then takes it back whol
   answer(refusal);
   expect(await pending).toEqual({ stage: 'create', result: refusal });
   expect(calls.withdraw).toHaveBeenCalledExactlyOnceWith('project', 'new-task');
-  expect(calls.waited).not.toHaveBeenCalled();
+  expect(calls.waited).toHaveBeenCalledExactlyOnceWith(false);
 });

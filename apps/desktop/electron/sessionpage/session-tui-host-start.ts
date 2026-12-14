@@ -98,7 +98,6 @@ function announced<T extends { event: Parameters<typeof emitSessionpageAgentProv
   return provisioned
 }
 
-/** The identity this start bound in its identity stage (session-life-pty); the host only reads it. */
 function tuiAgent(ctx: SessionTuiHostContext, info: SessionTuiStartInfo) {
   return readSessionpageAgentBinding(
     { sessionId: info.sessionId, sourceSessionId: info.sourceSessionId, providerId: info.providerId, surface: 'tui' },

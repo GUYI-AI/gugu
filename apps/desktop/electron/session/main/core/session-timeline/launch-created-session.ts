@@ -23,7 +23,8 @@ export async function launchCreatedSession(input: {
     { success: true; data: { workspaceId: string; path: string } } | { success: false; error: unknown }
   >;
 }): Promise<LaunchOutcome> {
-  let bound: (() => Promise<string | null>) | undefined;
+  let bound: ((answering: boolean) => Promise<string | null>) | undefined;
+  const failed = (outcome: LaunchOutcome) => { void bound?.(false); return outcome; };
   if (input.runtime === 'acp') {
     const [{ admitCreationTurns, bindAtCreation }, { getSessions }] = await Promise.all([
       import('@main/core/sessions/session-life-creation'),
@@ -38,7 +39,7 @@ export async function launchCreatedSession(input: {
     try {
       await admitCreationTurns(session);
     } catch (error) {
-      return { ok: false, code: 'session_start_failed', detail: (error as Error)?.message ?? String(error) };
+      return failed({ ok: false, code: 'session_start_failed', detail: (error as Error)?.message ?? String(error) });
     }
   }
   // The workspace is awaited here for the initiator's answer (an automation's run record, another machine's create):
@@ -47,11 +48,11 @@ export async function launchCreatedSession(input: {
   try {
     provision = await input.launchWorkspace();
   } catch (error) {
-    return { ok: false, code: 'provision_failed', detail: (error as Error)?.message ?? String(error) };
+    return failed({ ok: false, code: 'provision_failed', detail: (error as Error)?.message ?? String(error) });
   }
-  if (!provision.success) return { ok: false, code: 'provision_failed', detail: JSON.stringify(provision.error) };
+  if (!provision.success) return failed({ ok: false, code: 'provision_failed', detail: JSON.stringify(provision.error) });
 
-  const unbound = await bound?.();
+  const unbound = await bound?.(true);
   if (unbound) return { ok: false, code: 'session_start_failed', detail: unbound };
   if (bound) return { ok: true };
   const { hydrateSession } = await import('@main/core/sessions/hydrateSession');

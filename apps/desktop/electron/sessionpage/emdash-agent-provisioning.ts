@@ -567,7 +567,6 @@ export async function readSessionpageAgentBinding(
   const seat = birthChatSeat(row, (await deps.birthGroupOf?.(sessionId))?.chatId)
   return {
     guguAgentUserId: row.gugu_user_id, chatId: directChatId, ...(seat ? { chatContext: seat } : {}),
-    // Still minting: no persona yet, and no cloud row to read one from.
     ...(cloudStateByAgent.get(row.gugu_user_id) === 'pending' ? { agentIdentityFacts: { specialFocus: null } } : {}),
     event: { sessionId, agentUserId: row.gugu_user_id, displayName: row.name ?? '', chatId: directChatId },
   }
@@ -713,8 +712,7 @@ async function reuseSessionpageAgentBinding(
   mark('reuse-chats-resolved')
   // A pre-cloud roster row has no stored state; its identity already landed. Only a mint not begun here or failed is retried.
   const landed = !['pending', 'failed'].includes(cacheString(existing.cache, CLOUD_STATE_CACHE_KEY))
-  const minted = cloudStateByAgent.get(existing.gugu_user_id)
-  if (!landed && (minted ?? 'failed') === 'failed') retryReusedSessionpageCloudIdentity(info, deps, ctx, ownerAuth, existing)
+  if (!landed && (cloudStateByAgent.get(existing.gugu_user_id) ?? 'failed') === 'failed') retryReusedSessionpageCloudIdentity(info, deps, ctx, ownerAuth, existing)
   // Group/DM bindings belong to their writers, not to this earlier roster snapshot. Only convert legacy DM storage.
   const updated = await updateAgentIfPresent({ guguUserId: existing.gugu_user_id }, current => ({
     ...(existing.status === 'archived' && current.status === 'archived' ? { status: 'idle' } : {}),

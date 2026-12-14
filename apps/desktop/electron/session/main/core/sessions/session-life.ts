@@ -549,27 +549,27 @@ export class SessionLife {
     });
   }
 
-  /** Opened before a creation's start: the first run it sees passes identity ('bound'), stops or is replaced ('ended'). */
-  awaitStartIdentity(sessionId: string, ms: number): Promise<'bound' | 'ended' | 'timeout'> {
-    return new Promise((resolve, reject) => {
+  /** Opened before a creation's start: its first run passes identity ('bound'), ends ('ended') or fails it (rejects). */
+  awaitStartIdentity(sessionId: string): { outcome: Promise<'bound' | 'ended'>; cancel: () => void } {
+    let settle!: (life: Life) => boolean;
+    const outcome = new Promise<'bound' | 'ended'>((resolve, reject) => {
       let gen: Gen | null = null;
-      const done = (outcome: 'bound' | 'ended' | 'timeout' | Error) => (clearTimeout(timer), outcome instanceof Error ? reject(outcome) : resolve(outcome), true);
-      const settle = (life: Life): boolean => {
+      settle = (life) => {
         if (life.kind === 'starting' || life.kind === 'ready') {
           gen ??= life.gen;
-          if (life.gen !== gen) return done('ended');
-          return life.kind === 'ready' || life.progress.at !== 'identity' ? done('bound') : false;
+          if (life.gen !== gen) return (resolve('ended'), true);
+          return life.kind === 'ready' || life.progress.at !== 'identity' ? (resolve('bound'), true) : false;
         }
         if (life.kind === 'failed') {
-          if (life.hold.reason === 'start-failed' && life.hold.stage !== 'identity') return done('bound');
-          return done(Object.assign(new Error(life.hold.cause.message), { name: life.hold.cause.name, cause: life.hold.cause }));
+          if (life.hold.reason === 'start-failed' && life.hold.stage !== 'identity') return (resolve('bound'), true);
+          return (reject(Object.assign(new Error(life.hold.cause.message), { name: life.hold.cause.name, cause: life.hold.cause })), true);
         }
         // The creation's start may not be applied yet; a stopping run settles in what it stops into.
-        return life.kind === 'stopping' || life.kind === 'dormant' && life.hold === null && gen === null ? false : done('ended');
+        return life.kind === 'stopping' || life.kind === 'dormant' && life.hold === null && gen === null ? false : (resolve('ended'), true);
       };
-      const timer = setTimeout(() => { this.startWaiters.get(sessionId)?.delete(settle); done('timeout'); }, ms);
-      if (!settle(this.entry(sessionId).life)) (this.startWaiters.get(sessionId) ?? this.startWaiters.set(sessionId, new Set()).get(sessionId)!).add(settle);
     });
+    if (!settle(this.entry(sessionId).life)) (this.startWaiters.get(sessionId) ?? this.startWaiters.set(sessionId, new Set()).get(sessionId)!).add(settle);
+    return { outcome, cancel: () => this.settleStartWaiters(sessionId, null, settle) };
   }
 
   /** The backend is back: every session a start failure left holding rows starts again; `before` runs first for each. */
@@ -1143,10 +1143,10 @@ export class SessionLife {
     this.settleStartWaiters(sessionId, entry.life);
   }
 
-  private settleStartWaiters(sessionId: string, life: Life): void {
+  private settleStartWaiters(sessionId: string, life: Life | null, only?: (life: Life) => boolean): void {
     const waiters = this.startWaiters.get(sessionId);
     if (!waiters) return;
-    for (const settled of [...waiters]) if (settled(life)) waiters.delete(settled);
+    for (const settled of [...waiters]) if (life ? settled(life) : settled === only) waiters.delete(settled);
     if (!waiters.size) this.startWaiters.delete(sessionId);
   }
 }

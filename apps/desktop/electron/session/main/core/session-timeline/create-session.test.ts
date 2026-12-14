@@ -42,7 +42,7 @@ vi.mock('@main/core/sessions/session-life', () => ({
       return { seq: state.lifeEnqueued.length, state: 'queued' };
     },
     start: () => { state.calls.push('life.start'); },
-    awaitStartIdentity: async () => { state.calls.push('life.awaitStartIdentity'); return 'bound'; },
+    awaitStartIdentity: () => { state.calls.push('life.awaitStartIdentity'); return { outcome: Promise.resolve('bound'), cancel: () => {} }; },
   }),
 }));
 vi.mock('./start-failures', () => ({
