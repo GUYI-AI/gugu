@@ -1,4 +1,5 @@
 import type { SessionpageDeliveryTarget } from './session-injection'
+import { emdashAgentRegistry } from './emdash-agent-registry'
 import { resolveSessionpageSessionIntegration } from '@gugu/session-plugins/agents'
 
 type LocalSessionMessage = {
@@ -341,6 +342,17 @@ export const localSessionDeliveryTarget: SessionpageDeliveryTarget = {
     return owner ? { providerId: owner.providerId, surface: 'tui' } : null
   },
   tryInjectSessionMessage: internalTryInjectSessionMessage,
+  /**
+   * A terminal that takes messages through its harness's own input (`nativeInput`) gets its inbox through the session
+   * lifecycle's durable queue, as a chat-UI session does: each unit becomes one row with an id of its own and frozen
+   * source membership, so a pull that sees the same messages again finds that row instead of making a second input,
+   * and the row is read when the harness takes it. A terminal that is typed into keeps the reader's direct injection.
+   */
+  queuesInbox(sessionId) {
+    const owner = listLocalSessionDeliveryOwners().find((candidate) => candidate.sessionId === sessionId)
+    return !!owner && !!resolveSessionpageSessionIntegration(owner.providerId, 'tui').nativeInput
+  },
+  enqueueInbox: (sessionId, unit) => emdashAgentRegistry.enqueueInbox(sessionId, unit),
 }
 
 /**

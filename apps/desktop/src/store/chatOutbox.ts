@@ -12,6 +12,7 @@ import { OUTBOX_TIMEOUT_MS, OutboxRejected, OutboxTimeout, failureOf, type Outbo
 import { chatSendTimings, finishChatSendTiming } from '../lib/chatSendTiming'
 import { folderRuleSendRefusal } from '../lib/files/folderRuleRefusal'
 import { AttachmentsError } from '@gugu/core/cloud/attachmentsApi'
+import { transferBudgetFull } from '@gugu/core/cloud/transferBudget'
 
 const CHAT_MESSAGE = 'chatMessage'
 /** The failure code of a file a folder rule refused. */
@@ -89,7 +90,7 @@ export interface ChatOutbox {
   discard(clientMessageId: string): Promise<void>
   /** The account's chat writes once loaded; uploads interrupted by a restart now need their file again. */
   restore(): Promise<OutboxRecord[]>
-  pendingFor(chatId: string, threadRootId: string | null): OutboxRecord[]
+  pendingFor(chatId: string): OutboxRecord[]
   /** Resolves when confirmed; rejects when it fails or is discarded. */
   delivered(clientMessageId: string): Promise<void>
 }
@@ -123,8 +124,8 @@ export function createChatOutbox(outbox: Outbox, deps: ChatOutboxDeps): ChatOutb
       if (chatItem(id)) await outbox.discard(id)
     },
     restore: () => restoreChatOutbox(outbox, chatItem),
-    pendingFor: (chatId, threadRootId) => (outbox.items() as OutboxItem<ChatSend>[])
-      .filter((item) => item.kind === CHAT_MESSAGE && item.payload.chatId === chatId && (item.payload.payload.threadRootId ?? null) === threadRootId)
+    pendingFor: (chatId) => (outbox.items() as OutboxItem<ChatSend>[])
+      .filter((item) => item.kind === CHAT_MESSAGE && item.payload.chatId === chatId)
       .map(recordOf),
     delivered: async (id) => { await outbox.settled(id) },
   }
@@ -164,6 +165,10 @@ function registerChatMessageKind(outbox: Outbox, deps: ChatOutboxDeps): () => vo
       if (refused) return { ...failureOf(error), message: refused, code: FOLDER_RULE }
       // A folder file forwarded after it was deleted: said in words, as a forwarded message whose file is gone is.
       if (error instanceof AttachmentsError && error.code === 'workspace_item_not_found') return { ...failureOf(error), message: i18n.t('forward.fileGone', { ns: 'messaging' }) }
+      // A used-up transfer allowance (`@@@transfer-full`, a 429) is the server's refusal, not sent again on every backend
+      // answer (❌ unreachable). Kept as its code: every place that shows the row says it in the reader's words.
+      const full = transferBudgetFull(error)
+      if (full) return { reason: 'rejected', message: `${full.scope}_${full.kind}_full` }
       return failureOf(error)
     },
     blocked: (item, source) => i18n.t(source.failure?.reason === 'dependency' ? 'outbox.sourceDiscarded' : item.payload.operation?.kind === 'forward' ? 'outbox.sourceNotSent' : 'outbox.followedNotSent', { ns: 'messaging' }),

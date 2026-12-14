@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { chat, message, unread } from '../../../support/testHarness'
+import { chat, unread } from '../../../support/testHarness'
 
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({ chatDb: {}, dataClient: {}, identityDb: {} }))
 const reads = vi.hoisted(() => [] as unknown[])
@@ -9,15 +9,7 @@ vi.mock('../../../../apps/desktop/src/lib/readWriter', async (original) => ({
   writeRead: vi.fn(async (target: unknown) => { reads.push(target) }),
 }))
 
-const { markChatsRead, markLatestThreadRead } = await import('../../../../apps/desktop/src/lib/chatUnreadLocator')
-
-it('marks the highest thread sequence and skips a thread with only pending messages', () => {
-  reads.length = 0
-  markLatestThreadRead('room', 'root', [message({ seq: -1 })])
-  expect(reads).toEqual([])
-  markLatestThreadRead('room', 'root', [message({ seq: 2 }), message({ seq: 9 }), message({ seq: 5 })])
-  expect(reads).toEqual([{ kind: 'thread', chatId: 'room', rootId: 'root', seq: 9 }])
-})
+const { markChatsRead } = await import('../../../../apps/desktop/src/lib/chatUnreadLocator')
 
 describe('mark all read', () => {
   beforeEach(() => { reads.length = 0 })

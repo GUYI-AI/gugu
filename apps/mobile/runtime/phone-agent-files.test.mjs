@@ -127,7 +127,8 @@ for (const kind of ['group', 'topic']) {
       assert.equal(await reply(second, true), receipts[1])
       const shares = fx.requests.filter(([url]) => route(url) === 'share')
       const sent = shares.flatMap(([, options]) => JSON.parse(options.body).files)
-      assert.deepEqual(sent.map(file => [file.reply_to_message_id, file.thread_root_id]), targets)
+      // A reply never goes into the thread of the message it quotes: no screen shows a thread.
+      assert.deepEqual(sent.map(file => [file.reply_to_message_id, file.thread_root_id]), targets.map(([id]) => [id, null]))
       assert.equal(shares.length, targets.length)
       assert.ok(sent.every(file => file.chat_id === chatId && file.sender_user_id === agent.agentUserId))
       assert.deepEqual(sent.map(file => file.to_user_ids), targets.map(() => [ownerId]))

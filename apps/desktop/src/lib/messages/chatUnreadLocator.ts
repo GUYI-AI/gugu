@@ -1,7 +1,7 @@
-import { cloudReadTarget, nativeItemId, writeRead } from '../readWriter'
+import { nativeItemId, writeRead } from '../readWriter'
 import type { NativeUnreadTarget } from '../nativeUnreadTargets'
 import { UI_EVENTS } from '../uiEvents'
-import type { ChatItem, ChatMessagePosition, MessageItem } from '@gugu/core/shared/types/chat'
+import type { ChatItem, ChatMessagePosition } from '@gugu/core/shared/types/chat'
 import { chatHasUnread } from '@gugu/core/shared/ui/chatModels'
 import { rendererLogger } from '../log'
 import type { UnreadLocatorCommit } from '../chatUnreadLocatorWindow'
@@ -28,13 +28,6 @@ export function unreadLocatorOf(chat: Pick<ChatItem, 'id' | 'first_unread' | 'fi
     message_id: chat.first_unread.message_id, message_seq: chat.first_unread.seq,
     first_call: chat.first_call,
   }
-}
-
-export function markLatestThreadRead(chatId: string, rootId: string, messages: readonly MessageItem[]): void {
-  const latest = messages.reduce((last, { seq }) => seq > last && seq >= 0 ? seq : last, -1)
-  if (latest < 0) return
-  void writeRead(cloudReadTarget(chatId, rootId, latest))
-    .catch((err: unknown) => unreadLocatorLog.error({ error: String(err) }, 'mark thread read failed'))
 }
 
 // @@@mark-all-read — 范围内每个有未读的会话,把主线读到点击那一刻 store 里知道的最新一条
