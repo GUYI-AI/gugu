@@ -11,7 +11,7 @@ describe('fileLanguage', () => {
 
   it('does not infer an extension from an entire path segment, but preserves bare language aliases', () => {
     expect(fileLanguage('src/py')).toBeUndefined();
-    expect(fileLanguage('C:\src\TS')).toBeUndefined();
+    expect(fileLanguage('C:\\src\\TS')).toBeUndefined();
     expect(fileLanguage('py')).toBe('python');
     expect(fileLanguage('a/Dockerfile')).toBe('dockerfile');
     expect(fileLanguage('a/Makefile')).toBe('makefile');
