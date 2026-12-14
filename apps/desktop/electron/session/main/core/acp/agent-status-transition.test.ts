@@ -12,7 +12,7 @@ function summary(overrides: Partial<SessionSummary> = {}): SessionSummary {
   };
 }
 
-it('ignores an idle adapter exit after success and reports exits with pending work', () => {
+it('old host: ignores an idle adapter exit after success and reports exits with pending work', () => {
   const ready = summary();
   const lost = summary({ lifecycle: 'lost', failure: { kind: 'adapter-exit', exitCode: 1, message: 'Provider closed' } });
   expect(deriveAcpAgentStatusActions(ready, lost)).toEqual([]);
@@ -21,6 +21,31 @@ it('ignores an idle adapter exit after success and reports exits with pending wo
     ...lost, pendingPermissionCount: 1, pendingPermissionWaits: [{ requestId: 'waiting', waitKind: 'approval' }],
   });
   expect(deriveAcpAgentStatusActions(ready, potentiallyUnfinished)).toMatchObject([
+    { kind: 'event', event: { type: 'error', payload: { message: 'Provider closed' } } },
+  ]);
+});
+
+it('new host: ignores an idle adapter exit after success and reports exits with pending work', () => {
+  const ready = summary();
+  const lost = summary({
+    lifecycle: 'lost',
+    failure: { kind: 'adapter-exit', exitCode: 1, message: 'Provider closed', interruptedWork: false },
+  });
+  expect(deriveAcpAgentStatusActions(ready, lost)).toEqual([]);
+
+  const unfinished = { ...lost, failure: { kind: 'adapter-exit', exitCode: 1, message: 'Provider closed', interruptedWork: true } } as const;
+  expect(deriveAcpAgentStatusActions(ready, unfinished)).toMatchObject([
+    { kind: 'event', event: { type: 'error', payload: { message: 'Provider closed' } } },
+  ]);
+});
+
+it('reports a disconnected retry even when the previous turn had already errored', () => {
+  const priorError = summary({ lastTurnOutcome: 'errored', lastStopReason: null });
+  const lost = summary({
+    ...priorError, lifecycle: 'lost',
+    failure: { kind: 'adapter-exit', exitCode: 137, message: 'Provider closed', interruptedWork: true },
+  });
+  expect(deriveAcpAgentStatusActions(priorError, lost)).toMatchObject([
     { kind: 'event', event: { type: 'error', payload: { message: 'Provider closed' } } },
   ]);
 });

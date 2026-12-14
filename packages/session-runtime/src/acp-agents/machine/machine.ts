@@ -51,7 +51,7 @@ function phaseToLifecycle(phase: SessionPhase): SessionLifecycle {
  * 这句话会退化成一句没有任何信息的「ACP adapter exited unexpectedly」。信号在连接层
  * 一直都有,只是没走到这里(#5858)。
  */
-function adapterExitFailure(exit: AdapterExit, state: SessionMachineState): SessionFailure {
+function adapterExitFailure(exit: AdapterExit, state: SessionMachineState, promptInFlight: boolean): SessionFailure {
   const how = exit.exitCode !== null
     ? ` (code ${exit.exitCode})`
     : exit.signal
@@ -60,7 +60,7 @@ function adapterExitFailure(exit: AdapterExit, state: SessionMachineState): Sess
   return {
     kind: 'adapter-exit',
     // Capture this before ProcessClosed replaces the phase and drains permission requests.
-    interruptedWork: state.phase.kind !== 'ready' || state.pendingPermissions.length > 0
+    interruptedWork: promptInFlight || state.phase.kind !== 'ready' || state.pendingPermissions.length > 0
       || state.queuedPrompts.length > 0 || state.backgroundAgentCount > 0 || state.backgroundCommandTaskIds.length > 0,
     exitCode: exit.exitCode,
     signal: exit.signal,
@@ -145,7 +145,7 @@ export type DomainEvent =
   | { type: 'PermissionResolved'; requestId: string }
   /** A live setting was confirmed; release prompts held at the next-turn barrier. */
   | { type: 'AdmissionReady' }
-  | { type: 'ProcessClosed'; exit: AdapterExit; abnormal?: boolean };
+  | { type: 'ProcessClosed'; exit: AdapterExit; abnormal?: boolean; promptInFlight?: boolean };
 
 export type TurnOutcome = { kind: 'stopped'; stopReason: StopReason } | { kind: 'errored' };
 
@@ -461,7 +461,7 @@ function evolveActivity(
     }
 
     case 'ProcessClosed': {
-      const failure = ev.abnormal === false ? null : adapterExitFailure(ev.exit, s);
+      const failure = ev.abnormal === false ? null : adapterExitFailure(ev.exit, s, ev.promptInFlight === true);
       const drainEffects: Effect[] = s.pendingPermissions.map((p) => ({
         type: 'permissionResolved' as const,
         requestId: p.requestId,

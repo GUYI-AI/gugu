@@ -747,6 +747,57 @@ describe('SessionCell prompts', () => {
     await inFlight;
   });
 
+  it('marks an in-flight retry interrupted when the provider dies before its first work event', async () => {
+    const { cell, agent } = reportingCell();
+    const next = Promise.withResolvers<{ stopReason: 'end_turn' }>();
+    agent.prompt = vi.fn().mockRejectedValueOnce(new Error('Previous provider rejection')).mockReturnValueOnce(next.promise);
+    try {
+      await cell.prompt({ text: 'first attempt', origin: 'typed' });
+      expect(cell.sessionState.lastTurnOutcome).toBe('errored');
+      const retry = cell.prompt({ text: 'retry', origin: 'typed' });
+      await vi.waitFor(() => expect(agent.prompt).toHaveBeenCalledTimes(2));
+      expect(cell.sessionState).toMatchObject({ lifecycle: 'ready', lastTurnOutcome: 'errored' });
+      expect(cell.hasInFlightPrompt).toBe(true);
+      expect(cell.history().active?.items).toMatchObject([{ kind: 'message', role: 'user', text: 'retry' }]);
+
+      cell.processClosed({ exitCode: 137, signal: null, stderrTail: '' });
+
+      expect(cell.sessionState).toMatchObject({
+        lifecycle: 'lost', lastTurnOutcome: 'errored',
+        failure: { kind: 'adapter-exit', exitCode: 137, interruptedWork: true },
+      });
+      await expect(retry).resolves.toMatchObject({ success: false });
+    } finally {
+      next.resolve({ stopReason: 'end_turn' });
+      cell.dispose();
+    }
+  });
+
+  it('publishes the settled error before an otherwise idle transport-loss snapshot', () => {
+    const observed: { cell?: SessionCell } = {};
+    const seen: SessionCell['sessionState'][] = [];
+    const { cell } = makeCell(new FakeAcpAgent(), {
+      callbacks: { onSessionStateChanged: () => { if (observed.cell) seen.push(observed.cell.sessionState); } },
+    });
+    observed.cell = cell;
+    try {
+      cell.push({ kind: 'agent_state', source: 'agent', state: 'running' });
+      cell.push({ kind: 'message', role: 'assistant', messageId: 'started', text: 'working' });
+      expect(cell.sessionState.lifecycle).toBe('working');
+
+      cell.processClosed({ exitCode: 137, signal: null, stderrTail: '' });
+
+      const terminal = seen.filter(s => s.lastTurnOutcome === 'errored').map(s => s.lifecycle);
+      expect(terminal[0]).toBe('ready');
+      expect(terminal.at(-1)).toBe('lost');
+      expect(cell.sessionState).toMatchObject({
+        lifecycle: 'lost', lastTurnOutcome: 'errored',
+        failure: { kind: 'adapter-exit', exitCode: 137, interruptedWork: false },
+      });
+      expect(cell.history().committed.at(-1)?.outcome).toMatchObject({ kind: 'error', reason: 'process_closed' });
+    } finally { cell.dispose(); }
+  });
+
   // spec session-injection(next-tool-call 档的 mid-turn 支):同一条标准 session/prompt 立即发进
   // 当前 turn;在飞的主 RPC 拥有 turn 结算,steer RPC 无论先后结束都不 settleTurn。
   it('steers mid-turn: the second session/prompt leaves immediately and never settles the in-flight turn', async () => {
