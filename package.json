@@ -96,6 +96,7 @@
     "lint:source:user-copy-leak-check": "node scripts/checks/user-copy-leak-check.mts --root apps/desktop/src --root apps/desktop/electron --root packages --root apps/desktop/shared",
     "lint:source:check-session-shell-port": "node scripts/checks/check-session-shell-port.mjs",
     "lint:source:check-case-collisions": "node scripts/checks/check-case-collisions.mjs",
+    "lint:source:rewrite-zone": "node scripts/checks/rewrite-zone.mts",
     "lint:source:check-contract-producers": "node scripts/checks/check-contract-producers.mjs",
     "lint:source:check-supabase-client-contract": "node scripts/checks/check-supabase-client-contract.mjs",
     "lint:source:check-session-chat-ui-geometry": "node scripts/checks/check-session-chat-ui-geometry.mjs",

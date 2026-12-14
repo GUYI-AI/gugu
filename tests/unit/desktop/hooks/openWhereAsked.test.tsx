@@ -265,6 +265,25 @@ describe('opening links in the chat shell', () => {
     expect(opened.mock.calls).toEqual([[TOPIC]]);
   });
 
+  it('opens a file again after a failed chat link superseded the earlier click', async () => {
+    const pending = Promise.withResolvers<void>();
+    state.fileLookupPending = pending.promise;
+    const failure = new Error('Topic read interrupted');
+    const lookup = vi.spyOn(readableTopic, 'reread').mockRejectedValueOnce(failure);
+    try {
+      const target = { kind: 'file' as const, itemId: ITEM };
+      const first = expect(openLinkTarget(target)).rejects.toBeInstanceOf(OpenSuperseded);
+      await vi.waitFor(() => expect(state.fileLookup).toHaveBeenCalledOnce());
+      await expect(openLinkTarget({ kind: 'chat', chatId: '50000000-0000-4000-8000-000000000005' })).rejects.toMatchObject({ cause: failure });
+      state.fileLookupPending = null;
+      const retry = openLinkTarget(target, { from: { chatId: TOPIC } });
+      pending.resolve();
+      await Promise.all([first, retry]);
+      expect(state.fileLookup).toHaveBeenCalledTimes(2);
+      expect(opened.mock.calls).toEqual([[TOPIC]]);
+    } finally { lookup.mockRestore(); }
+  });
+
   it('does not open an older file when a chat navigation overtakes its reply', async () => {
     const pending = Promise.withResolvers<void>();
     state.fileLookupPending = pending.promise;

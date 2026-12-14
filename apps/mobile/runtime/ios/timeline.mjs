@@ -122,10 +122,10 @@ async function read(input) {
   for (const settlement of settlements) cached.settle(settlement)
   cached.timeline.syncQueuedPrompts(input.queuedPrompts ?? [])
   let value
-  if (method === 'snapshot') value = cached.timeline.getSnapshot({ limit: input.limit })
+  if (method === 'snapshot') value = await cached.timeline.getSnapshot({ limit: input.limit })
   else if (method === 'after') {
     if (!input.cursor || typeof input.cursor.epoch !== 'string' || !Number.isSafeInteger(input.cursor.seq) || input.cursor.seq < 0) throw fail('invalid_args', 'Timeline cursor is invalid')
-    value = cached.timeline.getAfter(input.cursor)
+    value = await cached.timeline.getAfter(input.cursor)
   } else {
     if (typeof input.beforeTurnId !== 'string') throw fail('invalid_args', 'Older timeline needs a turn ID')
     value = await cached.timeline.getOlder({ beforeTurnId: input.beforeTurnId, limit: input.limit })

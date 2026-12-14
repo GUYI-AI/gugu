@@ -1,6 +1,8 @@
 import { runInAction } from 'mobx';
 import type { HistoryPage, TranscriptTurn } from '@gugu/session-core/acp';
 import type { AcpLiveSession } from '@renderer/lib/acp/acp-live-session';
+import { readRetryDelay } from '@/components/session-watch/read-retry';
+import { rpcErrorCode } from '@/components/session-watch/session-stream';
 import { log } from '@renderer/utils/logger';
 import { resultError } from './acp-load-error';
 import type { AcpChatStore } from './acp-chat-store';
@@ -27,6 +29,19 @@ export function takeRuntimePage(store: HistoryHost, page: HistoryPage): void {
   store._olderCursor = page.nextCursor;
 }
 
+/** A short first page cannot scroll away and reach the top again. Give that read one retry while still shared. */
+async function olderTimelinePage(store: HistoryHost, feed: NonNullable<HistoryHost['_history']>, generation: number, until?: string) {
+  try {
+    return await feed.older(until);
+  } catch (error) {
+    const delay = readRetryDelay({ code: rpcErrorCode(error), attempt: 1 });
+    if (until !== undefined || delay === null) throw error;
+    await new Promise<void>(resolve => setTimeout(resolve, delay));
+    if (store._disposed || store._transcriptReleased || generation !== store._historyGeneration || !store.canLoadOlderHistory) return [];
+    return feed.older();
+  }
+}
+
 /**
  * 往上翻一页(#5381),返回**这一页**由旧到新的回合。时间线读到的页由它自己画上;侧边聊天的那页交给视图
  * `loadOlder()` 去 prepend(它会把滚动位置钉住),同时留在 store 里参与下一次合成。
@@ -40,7 +55,7 @@ export async function loadOlderHistory(store: HistoryHost, until?: string): Prom
   const generation = store._historyGeneration;
   store._loadingOlder = true;
   try {
-    if (store._history) return await store._history.older(until);
+    if (store._history) return await olderTimelinePage(store, store._history, generation, until);
     const page = await runtimeOlderPage(store, store._olderCursor as number);
     return runInAction(() => {
       if (!page || store._disposed || generation !== store._historyGeneration) return [];

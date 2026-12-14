@@ -393,7 +393,8 @@ export const AcpChatPanel = observer(function AcpChatPanel({
                   }
                 : {}),
             }
-          : null
+          // Turns before these were let go, the host's store having failed: the history is missing, not ended here.
+          : store.historyLost ? { code: 'history-unavailable', label: translate('transcript.condition.historyFailed'), detail: 'turn-store-failed' } : null
       );
     }
     const retry = { label: translate('transcript.condition.retry'), run: () => store.retry() };
@@ -539,7 +540,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       }
     })();
     return condition;
-  }, [store, store?.loadError, store?.reconcileAwaitingLink, providerId, cliAuthMethod, openAgentAccount, translate, machine, navigate, signInExpired, signInMissing, lastTurnSignIn, signInAgain, agent, connections.signIn, membershipLock, interruptedBy, restarting, birthGroup.join, birthGroup.retrying, birthGroup.retry, machineLinkLabel]);
+  }, [store, store?.loadError, store?.reconcileAwaitingLink, store?.historyLost, providerId, cliAuthMethod, openAgentAccount, translate, machine, navigate, signInExpired, signInMissing, lastTurnSignIn, signInAgain, agent, connections.signIn, membershipLock, interruptedBy, restarting, birthGroup.join, birthGroup.retrying, birthGroup.retry, machineLinkLabel]);
   useEffect(() => {
     if (!store) return;
     conditionRuns.current = condition?.actions?.map((action) => action.run) ?? [];

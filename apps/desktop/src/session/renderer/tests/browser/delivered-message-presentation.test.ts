@@ -2,13 +2,19 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { createChatContext, createChatState, createChatView, type TranscriptTurn } from '@gugu/session-chat-ui';
 import type { MessageItem } from '@gugu/core/shared/types/chat';
 import { renderDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
-import { connectDeliveredMessagePresentation } from '@renderer/lib/chat/delivered-message-presentation';
+import { followRendererSession } from '@/lib/replica';
+import { registerImageViewerHost, type ImageViewerRequest } from '@/lib/imageViewer';
+import { connectDeliveredMessagePresentation, openTranscriptImage, resolveDeliveredAttachment } from '@renderer/lib/chat/delivered-message-presentation';
 import { folderPictureSize } from '@/components/markdown/pictureBox';
 import { adoptSentFile, forgetSentFiles, holdSentFile, sentFileCopy } from '@/lib/sentFileCopies';
 import { nativeChatAppearance } from '@renderer/lib/chat/native-chat-appearance.css';
 
-const files = vi.hoisted(() => ({ metadata: (_id: string): Promise<unknown> => Promise.reject(new Error('no record read expected')) }));
-vi.mock('@/lib/fileAccess', () => ({ fileMetadata: (itemId: string) => files.metadata(itemId) }));
+const files = vi.hoisted(() => ({ resolve: vi.fn(), metadata: (_id: string): Promise<unknown> => Promise.reject(new Error('no record read expected')) }));
+vi.mock('@/lib/fileAccess', async original => ({
+  ...await original<object>(),
+  fileMetadata: (itemId: string) => files.metadata(itemId),
+  resolveFile: files.resolve, fileReader: () => ({ accountId: 'test' }), fileReadSignal: () => new AbortController().signal,
+}));
 
 const id = '11111111-2222-4333-8444-555555555555';
 const raw = renderDeliveryEnvelope({ route: 'chat', from: 'Sender', fromId: 'user:sender', messageId: `msg:${id}`, at: '', chat: 'chat', chatKind: 'dm',
@@ -173,4 +179,36 @@ it.each([true, false])('draws the original annotated message in the recipient ti
   expect(mount.mock.calls[0]![0].message).toEqual(original);
   expect(host.textContent).toContain(annotation.comment);
   expect(host.textContent).not.toContain('User Comment 1');
+});
+
+it('opens a delivered picture on the same button after its thumbnail read failed once', async () => {
+  followRendererSession('SIGNED_IN', 'test');
+  files.resolve.mockRejectedValueOnce(new Error('temporary')).mockResolvedValue({
+    status: 'ready', revision: { content_type: 'image/png' }, content: async () => new Blob(['thumb']), dispose: async () => {},
+  });
+  const opened: ImageViewerRequest[] = [];
+  const unregister = registerImageViewerHost(request => { opened.push(request); });
+  const context = createChatContext({ locale: () => 'en-US', layout: { preset: 'double', userGutter: 0, agentConversation: true } });
+  const state = createChatState(context), host = document.createElement('div');
+  document.body.append(host);
+  const stop = connectDeliveredMessagePresentation(state, async () => source('image'), vi.fn());
+  const resolveAttachment = (file: { id: string }) => resolveDeliveredAttachment(file.id);
+  const view = createChatView({ context, state, parent: host, commands: {
+    resolveAttachment, onViewAttachment: arg => openTranscriptImage(arg.attachment, arg.thumb, resolveAttachment, arg.onPreview),
+  } });
+  dispose = () => {
+    opened[0]?.items[0]?.release?.();
+    unregister(); stop(); view.dispose(); state.dispose(); context.dispose(); host.remove();
+    followRendererSession('SIGNED_OUT', null);
+  };
+  state.transcript.history.seed([turn]);
+  const button = () => host.querySelector<HTMLButtonElement>('[data-attachment-chip]');
+  await expect.poll(() => button()?.querySelector('.gg-file-row-icon')).toBeTruthy();
+  expect(files.resolve).toHaveBeenCalledOnce();
+  const original = button()!;
+  original.click();
+  await expect.poll(() => opened.length).toBe(1);
+  await expect(opened[0]!.items[0]!.preview!()).resolves.toMatch(/^blob:/);
+  expect(files.resolve).toHaveBeenCalledTimes(2);
+  expect(button()).toBe(original);
 });

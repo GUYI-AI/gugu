@@ -97,3 +97,16 @@ it('where a file is kept is asked of the resolver while the backend is reachable
   expect(unreadableHolder.mock.lastCall?.[1]).toBeDefined()
   await act(async () => { link.os(true) })
 })
+
+it('a link that came back and broke again during the read is not read again while it is still down', async () => {
+  const last = Promise.withResolvers<void>()
+  read.hold = last.promise
+  await open(Object.assign(new Error('Attachment cdn failed (NETWORK_ERROR): fetch failed'), { code: 'NETWORK_ERROR' }))
+  await act(async () => { link.os(false); link.os(true); link.os(false) })
+  await act(async () => { last.resolve() })
+  await settle()
+  expect(read.calls).toBe(1)
+  await act(async () => { link.os(true) })
+  await settle()
+  expect(read.calls).toBe(2)
+})

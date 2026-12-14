@@ -1,6 +1,8 @@
 import { callDeviceRpc } from '@/lib/deviceRpc'
+import type { DeviceRpcDeps } from '@/lib/devices/remoteSessionHost'
 import { SessionInputAdmissionError, sessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission'
 import { getCurrentAuthUserId } from '@/lib/supabase'
+import { getRendererSession } from '@/lib/sessionPublication'
 import { thisPhoneDeviceId } from '../phone-device/phoneDeviceSettings'
 import { nativeAgent, phoneAgentAvailable } from './nativeAgent'
 import { bindIOSLocalHostRoute } from '../ios-host/iosLocalHostRoute'
@@ -64,4 +66,34 @@ export async function invokePhoneHost<T>(deviceId: string, channel: string, args
   if (reply.error) throw new SessionInputAdmissionError(reply.error.message, sessionInputAdmission(reply.error), reply.error.code)
   if (!reply.result || !('value' in reply.result)) throw new Error(sessionFlowText('errors.noResult'))
   return reply.result.value
+}
+
+/**
+ * This phone's own host, when `deviceId` is it: the device RPC that a session-host window and its calls take there, over
+ * the native plugin (a host call into its session host, the Android runtime's or the iOS host's, its pushes back as
+ * `hostFrame`), ❌ a round trip through the cloud to itself. Null for any other device.
+ */
+export function localPhoneHostRoute(deviceId: string): Pick<DeviceRpcDeps, 'call' | 'subscribe' | 'waitForTunnel'> | null {
+  const ownerId = getRendererSession()?.user.id
+  if (!ownerId) return null
+  // The iOS host's route when it is the host of `deviceId`; else the Android one when this phone is.
+  const ios = bindIOSLocalHostRoute(ownerId, deviceId)
+  if (!ios && (!phoneAgentAvailable() || thisPhoneDeviceId(ownerId) !== deviceId)) return null
+  const call = (async (_deviceId: string, type: string, payload: unknown, options?: { timeoutMs?: number; signal?: AbortSignal }) =>
+    await localCall(ownerId, deviceId, crypto.randomUUID(), type, [payload], options?.timeoutMs, options?.signal, ...(ios ? [ios] : []))) as DeviceRpcDeps['call']
+  const subscribe: DeviceRpcDeps['subscribe'] = (_deviceId, listener) => {
+    const heard = (frame: { ownerId: string; payload: unknown }) => { if (frame.ownerId === ownerId) listener(frame.payload) }
+    hostFrameListeners.add(heard)
+    return () => { hostFrameListeners.delete(heard) }
+  }
+  // Heard before the window is asked open: its first frame may be pushed before the answer to the open is back.
+  return { call, subscribe, waitForTunnel: () => listenHostFrames() }
+}
+
+const hostFrameListeners = new Set<(frame: { ownerId: string; payload: unknown }) => void>()
+let hostFrames: Promise<unknown> | null = null
+function listenHostFrames(): Promise<void> {
+  hostFrames ??= nativeAgent.addListener('hostFrame', (frame) => { for (const listener of [...hostFrameListeners]) listener(frame) })
+    .catch((error: unknown) => { hostFrames = null; throw error })
+  return hostFrames.then(() => undefined)
 }

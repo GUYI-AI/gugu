@@ -31,7 +31,7 @@ const compatSchema = z.object({
 
 type CompatRelease = z.infer<typeof releaseSchema>;
 type CompatBridge = z.infer<typeof bridgeSchema>;
-export type CompatTable = z.infer<typeof compatSchema>;
+type CompatTable = z.infer<typeof compatSchema>;
 
 /** 一份配对表连同它是哪一版 `@gugu-acp/compat`(新旧按它比,不按拿到的先后)。 */
 export type VersionedCompat = { compatVersion: string; table: CompatTable };

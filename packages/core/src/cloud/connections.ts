@@ -3,6 +3,9 @@
 type ConnectionTransport = (name: string, args: Record<string, unknown>) => Promise<{
   data: unknown; error: { message: string; code?: string } | null; status?: number
 }>
+
+export const CONNECTION_RPC_TIMEOUT_MS = 10_000
+
 type ConnectionItem = {
   scopeKey: string; resourceKey: string; deviceId: string | null; revision: string
   data: Record<string, unknown>; publicMetadata: Record<string, unknown> | null

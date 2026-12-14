@@ -762,8 +762,13 @@ export async function openAppFileIn(page: DesktopFilePage, args: { ref?: unknown
   if (isChat(ref)) throw new AppFileError('invalid', "A chat's file is on no folder of this computer");
   if (!isValidOpenInAppId(args.app)) throw new AppFileError('invalid', 'Say which program, as files.openInApps lists it');
   const target = await localPathOf(page, ref, 'opening', true);
-  await (await desktopOpenIn()).openIn({ app: args.app, path: target }).catch((error: unknown) => {
+  const desktop = await desktopOpenIn();
+  await desktop.openIn({ app: args.app, path: target }).catch((error: unknown) => {
     throw new AppFileError('failed', error instanceof Error ? error.message : String(error));
+  });
+  // The program is open: failing to remember it is not failing to open (the App would offer to open it again).
+  await desktop.rememberOpenIn(args.app).catch((error: unknown) => {
+    log.warn('[app-files] could not remember the program last opened', { app: args.app, error: error instanceof Error ? error.message : String(error) });
   });
 }
 

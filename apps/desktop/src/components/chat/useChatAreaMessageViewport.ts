@@ -3,8 +3,8 @@ import { isDom } from '@shared/dom-realm'
 import { useMentionJump, type MentionJumpScope } from './useMentionJump'
 import { useMessageListViewport } from './useMessageListViewport'
 
-export function useChatAreaMessageViewport(options: Parameters<typeof useMessageListViewport>[0], mentionScope: MentionJumpScope) {
-  const viewport = useMessageListViewport(options)
+export function useChatAreaMessageViewport(options: Omit<Parameters<typeof useMessageListViewport>[0], 'presented'>, mentionScope: MentionJumpScope) {
+  const viewport = useMessageListViewport({ ...options, presented: mentionScope.presented })
   const { mentions, dismissUnread } = useMentionJump({ ...mentionScope, chatId: options.chatId,
     entry: options.line.unreadEntry, conversationOpening: options.line.unreadOpening, messages: options.line.messages, isAtBottomRef: options.isAtBottomRef, scrollerRef: viewport.scrollerRef,
     landed: !viewport.unreadNavigationPending && viewport.openLocation() !== null, onError: options.onError })
