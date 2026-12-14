@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { AddFriendContent } from '@/components/chat/chatList/PlusMenu'
+import { ChatBottomDock } from '@/components/chat/ChatBottomDock'
 import { CreateGroupChatSheet } from '@/components/CreateGroupChatModal'
 import { Sheet } from '@/components/ui/Sheet'
 import { PhoneViewportShell } from '@/mobile/PhoneViewportShell'
@@ -95,3 +96,34 @@ for (const group of [true, false]) {
     expect(box.getBoundingClientRect().bottom).toBeGreaterThan(720 - 1)
   })
 }
+
+// The chat's dock: a falling keyboard is reported before it moves, and the dock goes down with it instead of landing
+// at the bottom while the keyboard still covers it.
+it('the chat dock lands above a rising keyboard and goes down with a falling one, on its timing', async () => {
+  await page.viewport(375, 720)
+  native.on = true
+  mount(<PhoneViewportShell mobile data-phone-shell="" style={{ position: 'fixed', inset: 0, display: 'flex', flexDirection: 'column' }}>
+    <div style={{ position: 'relative', flex: 1, minHeight: 0 }}>
+      <ChatBottomDock reserve={false}><textarea aria-label="draft" /></ChatBottomDock>
+    </div>
+  </PhoneViewportShell>)
+  await until('the dock is laid out', () => document.querySelector('[data-chat-bottom-dock]') !== null)
+  const dock = document.querySelector<HTMLElement>('[data-chat-bottom-dock]')!
+  let glide: Animation | undefined
+  const animate = Element.prototype.animate
+  vi.spyOn(Element.prototype, 'animate').mockImplementation(function (this: Element, frames, options) {
+    const animation = animate.call(this, frames, options)
+    if (this === dock) { glide = animation; animation.pause(); animation.currentTime = 0 }
+    return animation
+  })
+  await keyboard(360)
+  expect(glide).toBeUndefined()
+  const up = dock.getBoundingClientRect()
+  expect(up.bottom).toBeLessThanOrEqual(720 - 360 + 1)
+  await keyboard(0)
+  expect(glide).toBeDefined()
+  expect(glide!.effect!.getTiming().duration).toBe(MOTION.duration)
+  expect(Math.abs(dock.getBoundingClientRect().bottom - up.bottom)).toBeLessThan(1)
+  glide!.finish()
+  expect(dock.getBoundingClientRect().bottom).toBeGreaterThan(720 - 1)
+})

@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core'
 import { useCallback, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { composerSlotClass, composerSlotInnerClass } from '@gugu/session-chat-ui/composer-layout'
 import { useMobileShell } from '@/hooks/useMobileShell'
@@ -40,8 +41,9 @@ export function ChatBottomDock({ reserve, inFlow, above, running = false, childr
   const ref = useRef<HTMLDivElement | null>(null)
   const [dock, setDock] = useState<HTMLDivElement | null>(null)
   const attach = useCallback((element: HTMLDivElement | null) => { ref.current = element; setDock(element) }, [])
-  // A falling keyboard: the dock goes down with it rather than landing under it (@@@keyboard-follow).
-  useKeyboardFollow(mobile ? dock : null, useContext(PhoneViewportContext))
+  // In the app a falling keyboard is reported before it moves: the dock goes down with it rather than landing under it
+  // (@@@keyboard-follow). A browser resizes the page only as the keyboard goes, and the dock lands there.
+  useKeyboardFollow(mobile && Capacitor.isNativePlatform() ? dock : null, useContext(PhoneViewportContext))
   const columnId = useId()
   const hasAbove = Boolean(above)
   useLayoutEffect(() => {
