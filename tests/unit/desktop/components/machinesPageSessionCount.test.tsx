@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Device, DeviceSessionSummary } from '@gugu/core/shared/types/chat'
 import { MachinesPage } from '@/components/session-watch/MachinesPage'
 import { DispatchMachine } from '@/components/chat/DispatchMachine'
-import { removeDeviceSessions, updateDeviceSessions } from '@renderer/lib/remote-sessions/session-directory'
+import { publishDirectoryDevices, removeDeviceSessions, updateDeviceSessions } from '@renderer/lib/remote-sessions/session-directory'
 import { setLocalePreference } from '../../../../apps/desktop/src/i18n'
 import { clickElement, createNode, createReactHarness } from '../../../support/testHarness'
 
@@ -25,15 +25,15 @@ const machine = (online: boolean, digest: DeviceSessionSummary[] | undefined): D
   capabilities: { terminals: [], runtimes: ['pi'], host_runtime_capability: 1 },
   ...(digest === undefined ? {} : { session_digest: digest }),
 } as Device)
-/** What the open session list of that machine holds now (session-list-sync, through the shared directory). */
+/** What the open session list of that machine holds now (what the directory's sync writes on each list it reads). */
 const listed = (n: number) => updateDeviceSessions(ID, {
-  projects: [], cached: false, loading: false, connected: true,
+  projects: [], cached: false, loading: false, connected: true, beforeOffline: false,
   sessions: Array.from({ length: n }, (_, i) => ({ conversationId: `live-${i}`, projectId: 'p', title: `Live ${i}`, supported: true })) as never,
 })
 
 let harness: ReturnType<typeof createReactHarness>
 beforeEach(() => { harness = createReactHarness(); setLocalePreference('en-US') })
-afterEach(() => { harness.cleanup(); removeDeviceSessions(ID) })
+afterEach(() => { harness.cleanup(); removeDeviceSessions(ID); publishDirectoryDevices([]) })
 
 const meta = () => {
   const row = document.querySelector(`[data-device-id="${ID}"]`)
@@ -87,7 +87,8 @@ async function sequence(steps: Array<() => void>): Promise<Array<number | null>>
   for (const step of steps) { step(); await harness.render(page()); seen.push(shown()) }
   return seen
 }
-const devices = (online: boolean, digest: DeviceSessionSummary[] | undefined) => () => { store.devices = [machine(online, digest)] }
+/** The account's devices as read now: what the page reads, and what the device store publishes to the directory. */
+const devices = (online: boolean, digest: DeviceSessionSummary[] | undefined) => () => { store.devices = [machine(online, digest)]; publishDirectoryDevices(store.devices) }
 const twoDigest = [entry(1), entry(2)]
 
 it('online, the link to it drops and its list is read again: the list it had until the new one comes (4, 4, 4, 3)', async () => {
@@ -109,14 +110,12 @@ it('with no digest: unknown until a list is read, then that list through the rec
   ])).toEqual([null, 4, 4, 4, 3])
 })
 
-it('offline, then online again: the digest while offline; back online the list read before it went off, until a new one (4, 2, 4, 4, 3)', async () => {
-  // As the directory's rule has it today (deviceSessionsOf): a list read before the machine went offline is drawn again
-  // when it is back, until its list is read anew. The phone's session list draws the same.
+it('offline, then online again: the digest until its list is read anew, never the list from before it went off (4, 2, 2, 2, 3)', async () => {
   expect(await sequence([
     () => { devices(true, twoDigest)(); listed(4) },
     devices(false, twoDigest),
     devices(true, twoDigest),
     () => updateDeviceSessions(ID, { loading: true }),
     () => listed(3),
-  ])).toEqual([4, 2, 4, 4, 3])
+  ])).toEqual([4, 2, 2, 2, 3])
 })

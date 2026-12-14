@@ -152,3 +152,33 @@ it('a sync keeps writing while any holder owns the directory, whichever holder s
   host.push([session('needs_user')])
   expect(liveDeviceSessions()['machine-1']?.sessions).toEqual([session('needs_user')])
 })
+
+it('a computer offline, then online again: the phone session list reads its digest until a new list, never the list from before (4, 2, 2, 3)', async () => {
+  // The rule the phone's session list reads each machine by (ProjectsPage: deviceSessionsOf), over the directory's own sync.
+  const { deviceSessionsOf, publishDirectoryDevices } = await import('../../../apps/desktop/src/session/renderer/lib/remote-sessions/session-directory')
+  const digest = (n: number) => Array.from({ length: n }, (_, i) => ({ conversationId: `digest-${i}`, projectId: 'project', title: `Digest ${i}`, supported: false }))
+  const computer = (online: boolean) => ({
+    device_id: 'computer-back', label: 'Studio', hostname: 'studio', platform: 'darwin', status: online ? 'online' : 'offline',
+    is_online: online, last_seen_at: '2026-12-14T10:00:00.000Z', capabilities: { terminals: [], runtimes: ['codex'] },
+    session_digest: digest(2),
+  }) as unknown as Parameters<typeof deviceSessionsOf>[0]
+  const host = fakeHost()
+  host.push([0, 1, 2, 3].map((i) => ({ ...session('working'), conversationId: `live-${i}` })))
+  const seen: number[] = []
+  const shown = (online: boolean) => {
+    const device = computer(online)
+    publishDirectoryDevices([device])
+    seen.push(deviceSessionsOf(device, liveDeviceSessions()).sessions.length)
+  }
+  releases.push(syncDeviceSessions('computer-back', host.client))
+  await settle()
+  shown(true)
+  shown(false)
+  shown(true)
+  host.push([0, 1, 2].map((i) => ({ ...session('working'), conversationId: `live-${i}` })))
+  await settle()
+  shown(true)
+  publishDirectoryDevices([])
+  removeDeviceSessions('computer-back')
+  expect(seen).toEqual([4, 2, 2, 3])
+})

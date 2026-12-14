@@ -31,6 +31,8 @@ export type DeviceSessions = {
   hostOnline?: boolean
   /** When the device last gave its list (a disconnected machine's header says how old its rows are). */
   listedAt?: number
+  /** Read before the machine last went offline, none read since: back online it is not what the machine has now. */
+  beforeOffline?: boolean
 }
 
 export type SessionDirectoryRow = { deviceId: string; session: SessionpageSessionSummary }
@@ -77,7 +79,7 @@ export function syncDeviceSessions(
     // Written while any holder still owns the directory: the one that started the sync may have let go.
     const write = (patch: Partial<DeviceSessions>) => { if ([...holders].some((one) => one())) updateDeviceSessions(deviceId, patch) }
     const sync = startSessionListSync(client, route, {
-      onList: ({ projects, sessions }) => write({ projects, sessions, cached: false, connected: true, listedAt: Date.now() }),
+      onList: ({ projects, sessions }) => write({ projects, sessions, cached: false, connected: true, listedAt: Date.now(), beforeOffline: false }),
       onLoading: (loading) => write({ loading }),
       onLink: (connected) => write({ connected }),
       onError: (error) => {
@@ -173,6 +175,13 @@ export function publishDirectoryDevices(devices: readonly Device[]): void {
   const state = directoryState()
   if (state.devices === devices) return
   state.devices = devices
+  // @@@before-offline - a computer seen offline: the list read before stays (whoever shows it while offline still
+  // can), marked so that back online it is not drawn as now until its list is read again (deviceSessionsOf).
+  const gone = devices.flatMap((device) => {
+    const listed = state.live[device.device_id]
+    return !device.is_online && !isPhoneDevice(device) && listed && !listed.cached && !listed.beforeOffline ? [[device.device_id, { ...listed, beforeOffline: true }] as const] : []
+  })
+  if (gone.length > 0) state.live = { ...state.live, ...Object.fromEntries(gone) }
   for (const listener of state.listeners) listener()
 }
 
@@ -232,7 +241,7 @@ export function useDeviceSessions<S>(select: (live: Readonly<Record<string, Devi
  */
 export function deviceSessionsOf(device: Device, liveSessions: Readonly<Record<string, DeviceSessions>>): DeviceSessions {
   const live = liveSessions[device.device_id]
-  if (device.is_online && live && (!live.cached || isPhoneDevice(device))) return { ...live, hostOnline: true }
+  if (device.is_online && live && ((!live.cached && !live.beforeOffline) || isPhoneDevice(device))) return { ...live, hostOnline: true }
   // 手机的目录由手机自己的记录铺(usePhoneAgentDirectory):摘要里没有 chatId(继续真实 DM 的地址),离线也照那一份。
   // 状态由行所在机器的在线信号决定,不把旧的 working 当此刻正在运行;完整 workspace 时间线仍然 unsupported。
   if (!device.is_online && isPhoneDevice(device) && live) return { ...live, cached: true, loading: false, error: null, hostOnline: false }
