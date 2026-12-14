@@ -43,3 +43,18 @@ it('keeps a known server reason actionable and the legacy diagnostic path intact
   expect(messageForUser(reason, { fallback: 'operation failed', scope: 'test' })).toBe(prior)
   expect(messageForUser(new Error('local diagnostic'))).toBe('local diagnostic')
 })
+
+it.each([
+  ['en-US', 'Could not connect. Check your network and try again.'],
+  ['zh-CN', '网络连接失败，请检查网络后重试'],
+])('recognizes wrapped and direct network failures without logging the endpoint: %s', async (locale, expected) => {
+  await i18n.changeLanguage(locale)
+  for (const kind of ['connect', 'proxy', 'proxy-auth', 'timeout', 'tls']) {
+    const line = `egress ${kind}: fixture.invalid`
+    const failure = new Error(`EgressError: ${line}`)
+    expect(messageForUser(failure, { fallback: 'operation failed', scope: 'test' })).toBe(expected)
+    expect(warn).toHaveBeenLastCalledWith({ name: 'EgressError', kind }, 'operation failed')
+    expect(messageForUser(new Error(line))).toBe(expected)
+  }
+  expect(JSON.stringify(warn.mock.calls)).not.toContain('fixture.invalid')
+})

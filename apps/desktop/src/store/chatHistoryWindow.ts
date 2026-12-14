@@ -1,6 +1,6 @@
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { mergeMessagesById } from '@gugu/core/shared/ui/messageListModels'
-import { INITIAL_PAGE, MAX_WINDOW, MESSAGE_WINDOW, OLDER_PAGE, maxMainlineSeq } from './chatMessageWindow'
+import { INITIAL_PAGE, MAX_WINDOW, MESSAGE_WINDOW, OLDER_PAGE, boundRows, drawnRowCount, maxMainlineSeq } from './chatMessageWindow'
 
 const HISTORY_START_INDEX = 100000
 type Direction = 'older' | 'newer' | 'latest'
@@ -17,8 +17,16 @@ export type HistoryWindow = {
   viewVersion: number
   newMessageCount: number
   latestSeen: number
+  /** The last older page failed (and none has landed since): the read-back to drawn history says so (@@@underfilled-edge). */
+  olderFailed: Error | null
 }
 export type FetchHistoryPage = (chatId: string, direction: Direction, cursor: number, limit: number) => Promise<MessageItem[]>
+
+/** An older page's outcome is the window's olderFailed (its error, or null once one lands); other directions leave it as it was. */
+function failureAfter(direction: Direction, error: unknown, standing: Error | null): Error | null {
+  if (direction !== 'older') return standing
+  return error === null || error instanceof Error ? error : new Error(String(error))
+}
 
 /** Keep a retained message at the same absolute virtual index in either direction. */
 function movedWindowIndex(previous: readonly Pick<MessageItem, 'id'>[], next: readonly Pick<MessageItem, 'id'>[], index: number): number {
@@ -35,19 +43,11 @@ function oldestSeq(rows: readonly MessageItem[]): number {
 }
 
 /** Pending outbox rows must retain their retry controls when persisted history is cropped. */
-function boundRows(rows: MessageItem[], limit: number, edge: 'head' | 'tail' = 'tail'): MessageItem[] {
-  const pending = rows.filter((row) => row.seq < 1)
-  const settled = rows.filter((row) => row.seq > 0)
-  const capacity = Math.max(0, limit - pending.length)
-  const kept = new Set((capacity === 0 ? [] : edge === 'head' ? settled.slice(0, capacity) : settled.slice(-capacity)).map(row => row.id))
-  return rows.filter(row => row.seq < 1 || kept.has(row.id))
-}
-
 // @@@tail-window A window at the tail stays small: mounted rows are what every style pass pays for, so a chat left open must not
 // cost more than a chat just opened. New tail rows never grow it; a window a reader widened gives one row back per arrival. A reader
 // returning to the tail keeps the rows it paged in: scrolling up again right away must not pay for laying a whole page out again.
 function tailBound(previous: readonly MessageItem[]): number {
-  return Math.max(MESSAGE_WINDOW, previous.length - 1)
+  return Math.max(MESSAGE_WINDOW, drawnRowCount(previous) - 1)
 }
 
 /** One committed row set owns its bounds and virtual indices; requests own an activation token. */
@@ -55,7 +55,7 @@ export class ChatHistoryWindow {
   constructor(readonly accountId: string | null = null) {}
   private state: HistoryWindow = {
     chatId: null, messages: [], firstItemIndex: HISTORY_START_INDEX, hasOlder: false,
-    hasNewer: false, loading: null, change: 'reset', navigation: 'reset', navigationVersion: 0, viewVersion: 0, newMessageCount: 0, latestSeen: 0,
+    hasNewer: false, loading: null, change: 'reset', navigation: 'reset', navigationVersion: 0, viewVersion: 0, newMessageCount: 0, latestSeen: 0, olderFailed: null,
   }
   private generation = 0
   private followingTail = true
@@ -84,7 +84,7 @@ export class ChatHistoryWindow {
     this.publish({ chatId, messages: bounded, firstItemIndex: HISTORY_START_INDEX,
       hasOlder: oldestSeq(bounded) > 1 && bounded.length > 0, hasNewer: false, loading: null,
       change: 'reset', navigation: 'reset', navigationVersion: this.state.navigationVersion + 1, viewVersion: this.state.viewVersion + 1, newMessageCount: 0,
-      latestSeen: Math.max(maxMainlineSeq(messages), chatId ? this.latestSeenByChat.get(chatId) ?? 0 : 0) })
+      latestSeen: Math.max(maxMainlineSeq(messages), chatId ? this.latestSeenByChat.get(chatId) ?? 0 : 0), olderFailed: null })
   }
 
   invalidate = (): void => {
@@ -243,14 +243,15 @@ export class ChatHistoryWindow {
       return true
     } catch (error) {
       if (!current()) return false
-      this.publish({ ...this.state, loading: null })
+      // Kept until an older page lands: a retry still in flight does not clear it (the request it would repeat is running).
+      this.publish({ ...this.state, loading: null, olderFailed: failureAfter(direction, error, this.state.olderFailed) })
       throw error
     }
   }
 
   private commitPage(direction: Direction, page: MessageItem[], chatId: string, cold: boolean, beforeLatest: number): void {
     const live = this.state
-    const navigation = { change: direction, navigation: direction, navigationVersion: live.navigationVersion + 1, loading: null }
+    const navigation = { change: direction, navigation: direction, navigationVersion: live.navigationVersion + 1, loading: null, olderFailed: failureAfter(direction, null, live.olderFailed) }
     const pageTail = maxMainlineSeq(page)
     const latestSeen = Math.max(live.latestSeen, pageTail)
     if (direction === 'latest') {

@@ -9,6 +9,8 @@ export interface PtyDimensions {
 }
 
 export interface Pty {
+  /** False from the moment the process is killed or has exited (no waiting for the exit callback): a write then goes nowhere. */
+  isWritable(): boolean;
   write(data: string): void;
   resize(cols: number, rows: number): void;
   kill(): void;

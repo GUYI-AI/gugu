@@ -43,6 +43,7 @@ import { cn } from '../../lib/cn'
 import { AddServerPanel, type AddServerMethod, type AddedServer } from './AddServerPanel'
 import { InlineAction } from './addServer/InlineAction'
 import { useSessionMessages } from '@/session/renderer/localization/use-session-messages'
+import { useDeviceBootNotice } from './DeviceBootNotice'
 import { DeviceRecoveryPanel, type DeviceRecoveryProps } from './DeviceRecoveryPanel'
 import { DeviceRecoveryStatus } from './DeviceRecoveryStatus'
 import { supersededBy } from '../../lib/deviceSuperseded'
@@ -513,7 +514,7 @@ function DeviceRow({
   const kind = t(`devices.kind.${model.kind}`)
   const method = ssh || connection === 'sshElsewhere' ? t('devices.addServer.method.ssh')
     : model.kind === 'server' && connection === 'cloud' ? t('devices.via.tunnel') : null
-  const bootFailures = device.capabilities.server_boot_failures ?? []
+  const bootNotice = useDeviceBootNotice(device)
   const closeDetails = () => {
     onExpand(false)
     summaryRef.current?.focus()
@@ -676,7 +677,7 @@ function DeviceRow({
   }
   const renderSummaryStatus = () => {
     const reportedStatus = describeUpdateStatus()
-    const attention = bootFailures.length > 0 || !!replacedBy
+    const attention = bootNotice !== null || !!replacedBy
     if (ssh && (!attention || recovery !== 'connected')) return <DeviceRecoveryStatus deviceId={device.device_id} state={recovery} />
     if (signInPending && !attention && !reportedStatus) return <Unknown className="w-24" />
     const availability = device.is_online ? 'connected' : 'offline'
@@ -707,12 +708,7 @@ function DeviceRow({
       onBlurCapture={event => {
         if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) focusedDetail.current = null
       }}>
-      {bootFailures.map((failure) => (
-        <div key={`${failure.operation}:${failure.taskId}`} role="alert" className="mt-1 text-[length:var(--font-caption)] text-[var(--danger-fg)]" data-testid="settings-device-boot-failure">
-          {t('devices.bootTaskFailed')}
-        </div>
-      ))}
-
+      {bootNotice}
       {replacedBy && <ReplacedHint by={replacedBy} onRemove={onRemove} />}
       {ssh ? <DeviceRecoveryPanel key={device.device_id + recovery} deviceId={device.device_id} state={recovery} name={device.label}
         version={model.version} address={sshAddress} progress={upgradePercent} onDone={closeDetails} listFacts={renderFacts()} /> : <>

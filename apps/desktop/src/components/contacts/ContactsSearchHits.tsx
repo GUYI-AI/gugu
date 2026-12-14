@@ -9,6 +9,7 @@ import type { ContactsSection } from './contactsSections'
 import { ContactGroupAvatar, Marked, SelectionCheckbox } from './ContactSearch'
 import type { AgentTreeNode } from './contactsAgentTree'
 import { AgentFamilies } from './AgentFamilies'
+import { rowKeyActivate } from './contactsPanelStyles'
 
 // 桌面通讯录搜索结果里的两种命中:设备分组里的 agent 画回它们的家族(SearchMap),人与群是行(SearchHitRow)。
 
@@ -66,7 +67,7 @@ export function SearchHitRow({ row, picked, active, onOpen }: { row: Hit; picked
       title={<Marked text={title} hits={hit.field === 'title' ? hit.hits : []} />}
       subtitle={why}
       onClick={onOpen}
-      onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); onOpen() } }}
+      onKeyDown={rowKeyActivate(onOpen)}
     />
   )
 }

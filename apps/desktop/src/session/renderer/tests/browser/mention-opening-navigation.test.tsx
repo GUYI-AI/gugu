@@ -227,17 +227,29 @@ it.each([1100,375])('mentions landing after the × still show the pill, without 
 // screen: it stays a stop until it shows above the composer (review of #5453: the pill ended with one mention never seen).
 // At 375 the composer floats over the list here; this harness's desktop frame ends the list above it.
 it.each([375])('a mention behind the composer is not seen at %i', async width=>{
-  await open(width,2,21)
+  const {entry,show,view}=await open(width,2,21,false,{opened:false})
   const cards=()=>harness.container.querySelector('[data-chat-bottom-dock]')!.lastElementChild!.getBoundingClientRect()
-  // Its bottom at the list's bottom: what shows of it is what is above the composer, less than the seen share.
-  await until('m21 behind the composer',()=>{
-    const row=rect(21)
-    if(!row){viewport().scrollTop-=200;return false}
-    const bottom=viewport().getBoundingClientRect().bottom-1
-    viewport().scrollTop+=row.bottom-bottom
-    return Math.abs(rect(21)!.bottom-bottom)<1
+  // Lay out the earlier rows under the normal pending-open gate. Passing m21 while
+  // preparing their geometry must not be part of the visibility observation.
+  await until('the earlier rows have mounted',()=>{
+    if(rect(1) && rect(21))return true
+    viewport().scrollTop=0
+    return false
   })
-  await settled();await settled()
+  // This tests composer occlusion, not offscreen size estimates. Use real
+  // layout for the preceding bodies; the target and its observer stay unchanged.
+  for(let n=1;n<21;n++){
+    const body=viewport().querySelector<HTMLElement>('[data-msg-id="m'+n+'"] [data-row-body]')!
+    body.style.contentVisibility='visible'
+  }
+  expect(readNextCalls).not.toHaveBeenCalled()
+  // Arm the observation only after placing m21 behind the composer.
+  const bottom=()=>viewport().getBoundingClientRect().bottom-1
+  viewport().scrollTop+=rect(21)!.bottom-bottom()
+  view.opened=true
+  await show(entry)
+  await until('the mention answer is drawn',()=>!!pill())
+  expect(Math.abs(rect(21)!.bottom-bottom())).toBeLessThan(1)
   const row=rect(21)!, list=viewport().getBoundingClientRect()
   expect(row.bottom).toBeLessThanOrEqual(list.bottom)
   expect(cards().top).toBeLessThan(list.bottom)

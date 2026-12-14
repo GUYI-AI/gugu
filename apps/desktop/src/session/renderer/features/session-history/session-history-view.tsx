@@ -4,6 +4,7 @@ import { useCommandProvider } from '@renderer/lib/commands/use-command-provider'
 import { MachineConnectionEmpty, MachineConnectionNotice } from '@/components/connection/MachineConnectionNotice';
 import { machineUnavailableReason, TOO_OLD_CODES } from '@renderer/features/remote-hosts/connection-status';
 import { remoteErrorCode } from '@renderer/features/remote-hosts/remote-failure-copy';
+import { isImeComposing } from '@/lib/ime';
 import { messageForUser } from '@/lib/userFacingError';
 import { observer } from 'mobx-react-lite';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -744,6 +745,7 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
 
   // 键盘:上下移光标(跨节)、回车执行这一行的动作。焦点留在搜索框里也能用。
   const handleKeyDown = (event: React.KeyboardEvent) => {
+    if (isImeComposing(event)) return;
     // Esc 退出多选(第 2 稿「退出」:Esc、底部条最左的 ×、做完任一批量动作)。
     if (event.key === 'Escape' && selecting) {
       event.preventDefault();

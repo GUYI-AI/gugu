@@ -6,6 +6,7 @@ import { translateSessionMessage } from '@/session/renderer/localization/locale-
 import { codexStartupKind, isCodexProviderStartupKind } from '@gugu/core/local/codex-startup-failure.mjs'
 import { sessionStartupFailureCopy } from '@/session/renderer/features/sessions/session-input-failure-copy'
 import { authSessionFailureCopy } from './authSessionFailureCopy'
+import { transferBudgetText } from '@/lib/files/transferBudgetText'
 
 const CONVERSATION_FAILURES = {
   GHH01: 'groupSettings.hideHistoryRetired',
@@ -71,7 +72,12 @@ export function safeErrorDiagnostic(error: unknown): { name: string; code?: stri
   }
 }
 
-export function messageForUser(error: unknown, display?: { fallback: string; scope?: string }): string {
+type ErrorDisplay = { fallback: string; scope?: string }
+
+export function messageForUser(error: unknown, display?: ErrorDisplay): string {
+  // A used-up transfer allowance is said as that wherever it surfaces (`@@@transfer-full`).
+  const full = transferBudgetText(error)
+  if (full) return full
   const code = typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string' ? error.code.toLowerCase() : ''
   const auth = isAuthError(error) || code.startsWith('auth_') || ['pgrst301', 'pgrst303'].includes(code)
     ? authSessionFailureCopy(error) : null
@@ -80,7 +86,17 @@ export function messageForUser(error: unknown, display?: { fallback: string; sco
   if (isCodexProviderStartupKind(kind)) return sessionStartupFailureCopy({ startupReason: kind }, translateSessionMessage)
   const denial = serverDenial(error)
   if (denial) return translateSessionMessage(CONVERSATION_FAILURES[denial])
+  return transportOrFallback(error, display)
+}
+
+function transportOrFallback(error: unknown, display?: ErrorDisplay): string {
   const raw = String((error as Error)?.message ?? error)
+  // PostgREST can flatten EgressError into a message. Keep only the known category, never the endpoint.
+  const egress = /^(?:EgressError: )?egress (connect|proxy|proxy-auth|tls|timeout):/.exec(raw)
+  if (egress) {
+    if (display?.scope) rendererLogger(display.scope).warn({ name: 'EgressError', kind: egress[1] }, 'operation failed')
+    return i18n.t('errors.offline', { ns: 'common' })
+  }
   if (!display) return safeFailureLine(raw)
 
   // This opt-in keeps opaque errors out of normal UI. Never log arbitrary response text, URLs, or identifiers.

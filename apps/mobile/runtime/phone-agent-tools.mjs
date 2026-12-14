@@ -94,8 +94,9 @@ export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, se
     assertStickerReuseGroup((await chatAccess.facts(id))?.kind, sourceAddress)
     const recipients = Array.isArray(args.to_user_ids) ? await Promise.all(args.to_user_ids.map(userId)) : []
     await chatAccess.beforeWrite(id, recipients)
-    const { replyToMessageId, threadRootId } = await chatAccess.replyTarget(sourceAddress, id)
-    if (threadRootId) throw new Error('message_send: reuse is only available on the main timeline')
+    const source = await chatAccess.message(sourceAddress, id, 'reuse source')
+    if (source.thread_root_id) throw new Error('message_send: reuse is only available on the main timeline')
+    const replyToMessageId = source.id
     const caption = typeof args.text === 'string' ? args.text.trim() : ''
     const messageId = stableId('phone-reuse-sticker', agent.agentUserId, job.id, callId)
     const intent = [id, replyToMessageId, recipients, caption]
@@ -123,13 +124,13 @@ export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, se
     await authorize(job.usedGroups ?? [])
     const id = await chatId(args.chat_id)
     const body = text(args.text, 'text')
-    const { replyToMessageId, threadRootId, recipients } = await chatAccess.sendTarget(args, id, userId)
+    const { replyToMessageId, recipients } = await chatAccess.sendTarget(args, id, userId)
     const notice = id === agent.chatId && (!recipients?.length || recipients.includes(store.state.ownerId)) && deviceId
       ? recordPhoneOwnerNotice(store, job, agent, deviceId, callId, body) : null
     const messageId = notice?.publicationId ?? stableId('phone-message', agent.agentUserId, job.id, callId)
-    const message = { id: messageId, chatId: id, agentUserId: agent.agentUserId, sessionId: agent.sessionId, usedGroups: [...(job.usedGroups ?? [])], permissionRequirements: structuredClone(job.permissionRequirements ?? []), toUserIds: recipients, content: body, replyToMessageId, threadRootId, isWhisper: args.whisper === true }
+    const message = { id: messageId, chatId: id, agentUserId: agent.agentUserId, sessionId: agent.sessionId, usedGroups: [...(job.usedGroups ?? [])], permissionRequirements: structuredClone(job.permissionRequirements ?? []), toUserIds: recipients, content: body, replyToMessageId, isWhisper: args.whisper === true }
     const previous = store.state.outbox[messageId]
-    if (previous && ['chatId', 'content', 'toUserIds', 'replyToMessageId', 'threadRootId', 'isWhisper'].some(key => JSON.stringify(previous[key]) !== JSON.stringify(message[key]))) throw new Error('phone message admission payload changed')
+    if (previous && ['chatId', 'content', 'toUserIds', 'replyToMessageId', 'isWhisper'].some(key => JSON.stringify(previous[key]) !== JSON.stringify(message[key]))) throw new Error('phone message admission payload changed')
     store.state.outbox[messageId] ??= { ...message, status: 'pending', createdAt: new Date().toISOString() }
     await store.save()
     if (notice) publicationQueued()
@@ -264,7 +265,7 @@ export async function deliverPhoneOutbox(cloud, store, id, authorize = async () 
   const data = await cloud.rpc('chat', 'send_message_idempotent', {
     p_message_id: message.id, p_chat_id: message.chatId, p_sender_user_id: message.agentUserId,
     p_to_user_ids: message.toUserIds, p_content: message.content, p_content_type: 'text',
-    p_reply_to_message_id: message.replyToMessageId, p_thread_root_id: message.threadRootId,
+    p_reply_to_message_id: message.replyToMessageId, p_thread_root_id: null,
     p_is_thread_root: false, p_is_whisper: message.isWhisper,
   })
   const row = rowOf(data)

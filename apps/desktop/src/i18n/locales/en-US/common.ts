@@ -114,7 +114,19 @@ export default {
     "label": "Dialog"
   },
   "errors": {
-    "offline": "Could not connect. Check your network and try again."
+    "offline": "Could not connect. Check your network and try again.",
+    "transferFull": {
+      "download": {
+        "account": "This account has used up its file download allowance for this month.",
+        "group": "This group has used up its file download allowance for this month.",
+        "global": "File downloads have reached the service's limit for this month."
+      },
+      "storage": {
+        "account": "This account has used up its file storage allowance, so the file can't be uploaded.",
+        "group": "This group's file storage is full, so the file can't be uploaded.",
+        "global": "File storage has reached the service's limit, so the file can't be uploaded."
+      }
+    }
   },
   "link": {
     "down": "Not connected",

@@ -36,6 +36,7 @@ function Thumbnail({ id, file, cache }: { id: string; file: Blob; cache: Sticker
       onVisibility = visible
       document.addEventListener('visibilitychange', visible)
       draw(0)
+      setUnavailable(false)
     }).catch(() => { if (live) setUnavailable(true) })
     let onVisibility: (() => void) | undefined
     return () => {
@@ -43,7 +44,11 @@ function Thumbnail({ id, file, cache }: { id: string; file: Blob; cache: Sticker
       if (onVisibility) document.removeEventListener('visibilitychange', onVisibility)
     }
   }, [id, file, cache])
-  return unavailable ? <span aria-hidden>□</span> : <canvas ref={canvas} width={96} height={96} aria-hidden className="aspect-square w-4/5 object-contain" />
+  // A refreshed Blob can decode before React commits the recovery. Keep its drawing target mounted.
+  return <>
+    <canvas ref={canvas} width={96} height={96} hidden={unavailable} aria-hidden className="aspect-square w-4/5 object-contain" />
+    {unavailable && <span aria-hidden>□</span>}
+  </>
 }
 
 function tileThumbnail({ id, thumbnail }: StickerTile, cache: StickerThumbnailCache) {

@@ -1,10 +1,8 @@
 import { useCallback, useMemo, useRef, useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
-import { redactAll } from '@gugu/session-shared/logger'
 import { buildRosterNameIndex } from '@gugu/core/shared/rosterNameMatching.mjs'
 import { activeMentionPicks, firstMentionedUserId, type MentionCandidate } from '@/lib/mention'
 import { composeDraftDelivery } from './composerAddress'
-import { composerCitedEditors } from '@/lib/citedFileEditors'
 import { rememberGroupMention } from '@/lib/groupMentionRecall'
 import { scheduleComposerFocus } from '@/lib/focusComposer'
 import { rendererLogger } from '@/lib/log'
@@ -33,7 +31,7 @@ type SendSubmission = {
 export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatDraftState, members: MentionCandidate[], annotationDraft: SessionAnnotations | undefined, inputRef: RefObject<HTMLElement | null>, mobile = false) {
   const { onSend, beforeSend, onSendAttachments, quoteContent, onQuoteConsumed, chatId, currentUserId, isGroupChat, disabled, disabledReason, whisperTarget, onExitWhisper, groupMembers } = props
   const { attachments, mentionTargets } = draft
-  const { writeDraft, holdDraft } = useChatStore('writeDraft', 'holdDraft')
+  const { writeDraft } = useChatStore('writeDraft')
   const { t } = useTranslation('messaging')
   const { resolvedLocale } = useLocale()
   const { toast } = useToast()
@@ -49,12 +47,12 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
     const targets = activeMentionPicks(text, mentionTargets, members)
     const delivery = composeDraftDelivery({
       text, mentionIds: targets.map(target => target.userId),
-      members, group: isGroupChat, roster: groupMembers ?? [], index: rosterNameIndex, replyId: quoteContent?.messageId,
-      chatId, sender: currentUserId, whisperId: whisperTarget?.userId, canAttach: !!onSendAttachments,
+      members, group: isGroupChat, index: rosterNameIndex, replyId: quoteContent?.messageId,
+      chatId, whisperId: whisperTarget?.userId, canAttach: !!onSendAttachments,
       attachments: attachments.map(attachment => attachment.file), annotations,
     })
     return { delivery, targets }
-  }, [mentionTargets, members, isGroupChat, groupMembers, rosterNameIndex, quoteContent?.messageId, chatId, currentUserId,
+  }, [mentionTargets, members, isGroupChat, rosterNameIndex, quoteContent?.messageId, chatId,
     whisperTarget?.userId, onSendAttachments, attachments, annotations])
   const handleSend = useCallback(async (value?: string) => {
     // Enter reaches this hook directly, including while an attachment is becoming a message.
@@ -78,24 +76,9 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
     const content = contentWithQuote(words, quoteContent)
     sendingRef.current = true
     setSending(true)
-    // Use exactly the reading shown for this file key; a first read shares the replica's in-flight lookup.
-    const readAuthors = async () => {
-      try {
-        const reading = composerCitedEditors.peek(delivery.fileIds)
-        if (reading.state !== 'unknown' && reading.error) throw reading.error
-        return reading.state === 'value' ? reading.value : await composerCitedEditors.fetch(delivery.fileIds)
-      } catch (error) {
-        const message = (error as { message?: unknown } | null)?.message
-        rendererLogger('chat/send').error({ chatId, fileCount: delivery.fileIds.length,
-          error: typeof message === 'string' ? redactAll(message).slice(0, 320) : 'Unknown file editor read failure' },
-        'cited file editors unreadable')
-        return []
-      }
-    }
     const revision = draft.revisionOf(draftChatId)
     const send = async (clearedRevision: object) => {
-      const addressed = delivery.recipients(delivery.fileIds.length ? await readAuthors() : [])
-      const sendOptions = { toUserIds: addressed.wire, replyToMessageId, ...(isWhisper ? { isWhisper: true } : {}) }
+      const sendOptions = { toUserIds: delivery.recipients.wire, replyToMessageId, ...(isWhisper ? { isWhisper: true } : {}) }
 
       const scope = JSON.stringify([currentUserId, chatId])
       const getSubmission = () => {
@@ -165,22 +148,16 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
         return () => restore(error)
       }
     }
-    let release: ((accepted: boolean) => void) | undefined
-    let accepted = false
     let rollback: (() => void) | undefined
     try {
-      if (chatId && typed && delivery.fileIds.length) release = holdDraft(chatId, typed)
       draft.clear(typed)
       rollback = await send(draft.revisionOf(draftChatId))
-      accepted = !rollback
     } finally {
       sendingRef.current = false
       setSending(false)
-      release?.(accepted)
     }
-    // The recovery copy is already on disk. Stop prefixing writes before restoring the editor.
     rollback?.()
-  }, [draft, planFor, beforeSend, chatId, draftChatId, currentUserId, attachments, members, isGroupChat, onSend, onSendAttachments, quoteContent, onQuoteConsumed, t, toast, disabled, disabledReason, whisperTarget, onExitWhisper, writeDraft, holdDraft, inputRef, mobile, annotationDraft, resolvedLocale])
+  }, [draft, planFor, beforeSend, chatId, draftChatId, currentUserId, attachments, members, isGroupChat, onSend, onSendAttachments, quoteContent, onQuoteConsumed, t, toast, disabled, disabledReason, whisperTarget, onExitWhisper, writeDraft, inputRef, mobile, annotationDraft, resolvedLocale])
 
   return { sending, handleSend, planFor }
 }

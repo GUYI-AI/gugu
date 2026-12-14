@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { page } from 'vitest/browser'
+import { page, userEvent } from 'vitest/browser'
 import { observer } from 'mobx-react-lite'
 import { SessionConversation } from '@/components/session-watch/SessionConversation'
 import { emptyAgentWatchTimeline } from '@/components/session-watch/agent-watch-store'
@@ -95,12 +95,17 @@ afterEach(() => {
 })
 
 
+// Work holds the permissions while its row shows; the key below the draft takes them while that row is folded.
+const bottomPermission = () => document.querySelector<HTMLButtonElement>('[data-slot="composer-actions-start"] > .gg-composer-permission-trigger')
+const bottomPermissionShown = () => bottomPermission()?.checkVisibility() === true
+const workShown = () => document.querySelector('[data-testid="agent-watch-create-model-device"]')?.checkVisibility() === true
+
 async function openPermissions() {
   await page.getByTestId('agent-watch-create-model-device').click()
   await expect.element(page.getByRole('button', { name: /思考强度.*超高/ })).toBeVisible()
   const drill = page.getByRole('button', { name: /权限.*完全访问/ })
   await expect.element(drill).toHaveTextContent('完全访问')
-  expect(document.querySelector('[data-slot="composer-permission-mode"]')).toBeNull()
+  expect(bottomPermissionShown()).toBe(false)
   await drill.click()
 }
 
@@ -127,7 +132,7 @@ it('moves the actual phone conversation permissions into Work and sends the orig
   await until('accepted native mode is shown in Work', () => document.querySelector('[data-dimension="permission"][data-testid="agent-watch-create-options-drill"]')?.textContent?.includes('自动接受编辑') === true)
   expect(host.set).toHaveBeenCalledTimes(1)
   expect(host.set).toHaveBeenCalledWith('mode', ':workspace')
-  expect(document.querySelector('[data-slot="composer-permission-mode"]')).toBeNull()
+  expect(bottomPermissionShown()).toBe(false)
   await page.screenshot({ path: '__screenshots__/phone-work-permission-selected.png' })
   await page.getByRole('button', { name: /思考强度.*超高/ }).click()
   await expect.element(page.getByRole('radio', { name: /超高/ })).toHaveAttribute('aria-checked', 'true')
@@ -177,7 +182,7 @@ it('carries an admitted native Auto option through Work and reflects only the ac
   await until('accepted Auto mode is shown in Work', () => document.querySelector('[data-dimension="permission"][data-testid="agent-watch-create-options-drill"]')?.textContent?.includes('替我批准') === true)
   expect(host.set).toHaveBeenCalledExactlyOnceWith('mode', 'auto-review')
   expect(host.selected).toBe('auto-review')
-  expect(document.querySelector('[data-slot="composer-permission-mode"]')).toBeNull()
+  expect(bottomPermissionShown()).toBe(false)
 })
 
 it('does not offer Auto in Work when the host excludes it', async () => {
@@ -197,4 +202,34 @@ it('retains the original mode when the host rejects Auto in Work', async () => {
   expect(host.set).toHaveBeenCalledExactlyOnceWith('mode', 'auto-review')
   expect(host.selected).toBe(':danger-full-access')
   expect(document.querySelector('[data-dimension="permission"][data-testid="agent-watch-create-options-drill"]')?.textContent).toContain('完全访问')
+})
+
+it('puts the permissions below the draft while Work is folded for editing, and gives them back to Work when cleared', async () => {
+  await mount()
+  const editor = document.querySelector<HTMLElement>('[data-slot="composer-input"] [contenteditable]')!
+  expect(workShown()).toBe(true)
+  expect(bottomPermissionShown()).toBe(false)
+  await userEvent.click(editor)
+  await until('Work folds while editing', () => !workShown())
+  await until('the permission key shows below the draft', bottomPermissionShown)
+  await userEvent.keyboard('Ready to send?')
+  await until('Send shows beside it', () => !!document.querySelector('[data-phone-draft-send]'))
+  const key = bottomPermission()!
+  expect(key.getAttribute('aria-label') ?? key.textContent).toContain('完全访问')
+  expect(key.getBoundingClientRect().top).toBeGreaterThanOrEqual(editor.getBoundingClientRect().bottom)
+  await userEvent.click(key)
+  await page.getByRole('option', { name: /自动接受编辑/ }).click()
+  await until('the accepted mode shows on the key', () => bottomPermission()?.textContent?.includes('自动接受编辑') === true)
+  expect(host.set).toHaveBeenCalledExactlyOnceWith('mode', ':workspace')
+  // Blurred with a draft: Work stays folded, the key stays.
+  editor.blur()
+  await until('blur settles', () => !editor.contains(document.activeElement))
+  expect(workShown()).toBe(false)
+  expect(bottomPermissionShown()).toBe(true)
+  // Cleared and blurred: Work comes back with the permissions, the key goes.
+  await userEvent.click(editor)
+  await userEvent.keyboard('{Control>}a{/Control}{Backspace}')
+  editor.blur()
+  await until('Work is back', workShown)
+  expect(bottomPermissionShown()).toBe(false)
 })

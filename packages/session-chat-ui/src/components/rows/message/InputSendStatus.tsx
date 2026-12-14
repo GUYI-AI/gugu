@@ -15,7 +15,7 @@ function sendLook(item: ChatMessage, status: ChatMessage['sendStatus']): 'sendin
   const marker = saidMarker({ ...item, sendStatus: status });
   return marker ? SAID_LOOK[marker.state] : inputSendLook(status);
 }
-export const inputSendStatusHeight = (item: ChatMessage): number => item.sendStatus?.state === 'awaiting-choice' || sendLook(item, item.sendStatus) === 'failed' ? INPUT_SEND_FAILURE_HEIGHT : 0;
+export const inputSendStatusHeight = (item: ChatMessage): number => item.sendStatus?.retrying || item.sendStatus?.state === 'awaiting-choice' || sendLook(item, item.sendStatus) === 'failed' ? INPUT_SEND_FAILURE_HEIGHT : 0;
 
 /** The three dots, and where on the sending ring (r 5.5 around 7.5, 7.5) each one starts as the ring unfolds into them. */
 const RECEIVE_UNFOLD_MS = 320;
@@ -58,10 +58,10 @@ export function InputSendStatus(props: { item: ChatMessage; right: number; top: 
           style={{ '--gg-unfold-x': `${dot.fromX}px`, '--gg-unfold-y': `${dot.fromY}px`, 'animation-delay': `0ms, ${RECEIVE_UNFOLD_MS + index * 140}ms` }} />)}
       </svg>
     </Show>
-    <Show when={status()?.state === 'awaiting-choice'}>
-      <div data-send-state="awaiting-choice" role="status"
+    <Show when={props.item.sendStatus?.retrying || status()?.state === 'awaiting-choice'}>
+      <div data-send-state={props.item.sendStatus?.retrying ? 'retrying' : 'awaiting-choice'} role="status"
         style={{ height: `${INPUT_SEND_FAILURE_HEIGHT}px`, 'text-align': 'right', 'font-size': '12px', color: vars.fgMuted }}>
-        {t('transcript.waitingForEngineChoice')}
+        {props.item.sendStatus?.retrying ? status()?.reason : t('transcript.waitingForEngineChoice')}
       </div>
     </Show>
     <Show when={ended()}>

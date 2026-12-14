@@ -385,7 +385,14 @@ export default {
       "manualReconnect": "Reconnect after updating the record",
       "pause": "Disconnect here"
     },
-    "bootTaskFailed": "An agent could not resume. Other agents remain available.",
+    "boot": {
+      "afterUpdate": "Couldn’t resume after the update.",
+      "status": "Couldn’t restore the session status.",
+      "model": "Couldn’t reconnect to the model.",
+      "delivery": "Couldn’t resume message delivery.",
+      "registration": "Couldn’t register the agent on this device.",
+      "open": "Open {{name}}"
+    },
     "longOffline": "Offline for a long time",
     "configurations": "Versions",
     "configurationUnknown": "Version unavailable",

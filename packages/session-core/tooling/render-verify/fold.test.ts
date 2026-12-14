@@ -57,7 +57,7 @@ async function foldCold(harness: Harness, lines: string[]): Promise<unknown[]> {
   try {
     const { source } = await stage(harness, root, lines.join('\n') + '\n', false);
     const timeline = await createSessionTimeline(source, timelineOptions(harness));
-    try { return [...timeline.getSnapshot({ limit: 200 }).turns]; } finally { timeline.dispose(); }
+    try { return [...(await timeline.getSnapshot({ limit: 200 })).turns]; } finally { timeline.dispose(); }
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -83,7 +83,7 @@ async function foldLive(harness: Harness, lines: string[], counts: number[]): Pr
         await appendFile(file, lines.slice(written, count).map((line) => line + '\n').join(''));
         written = count;
         await timeline.catchUp();
-        keys.push(timeline.getSnapshot({ limit: 200 }).turns.map((turn) => {
+        keys.push((await timeline.getSnapshot({ limit: 200 })).turns.map((turn) => {
           let key = ids.get(turn);
           if (!key) { key = `t${Object.keys(table).length}`; ids.set(turn, key); table[key] = turn; }
           return key;

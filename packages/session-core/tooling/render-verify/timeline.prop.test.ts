@@ -69,7 +69,7 @@ describe('render-verify state layer: a record read while written equals it read 
       const record = await decodeRecord(harness, path);
       expect(record.ops.length).toBeGreaterThan(0);
       const whole = await createSessionTimeline(handFedSource(record.locator, record.ops).source, timelineOptions(harness));
-      const cold = whole.getSnapshot({ limit: 500 }).turns;
+      const cold = (await whole.getSnapshot({ limit: 500 })).turns;
       whole.dispose();
       const recordOrder = userTexts(cold);
       const ops = record.ops;
@@ -86,7 +86,7 @@ describe('render-verify state layer: a record read while written equals it read 
           const fed = handFedSource(record.locator);
           const timeline = await createSessionTimeline(fed.source, timelineOptions(harness));
           try {
-            timeline.subscribe(null, () => stateRules(timeline.getSnapshot({ limit: 500 }).turns, recordOrder));
+            timeline.subscribe(null, async () => stateRules((await timeline.getSnapshot({ limit: 500 })).turns, recordOrder));
             // A record only grows at its end, so reads are a sequence; the host's queue moves on its own.
             const grown = s.scheduleSequence(reads.map((read, k) => ({ label: `read#${k} (${read.length})`, builder: async () => { fed.push(read); } })));
             const queue = queued.filter((k) => recordOrder[k]).map((k) => s.schedule(Promise.resolve(), `queue "${recordOrder[k]!.slice(0, 24)}"`)
@@ -94,7 +94,7 @@ describe('render-verify state layer: a record read while written equals it read 
             const cleared = s.schedule(Promise.resolve(), 'queue cleared').then(() => timeline.syncQueuedPrompts([]));
             await s.waitFor(Promise.all([grown.task, ...queue, cleared]));
             timeline.syncQueuedPrompts([]);
-            const live = timeline.getSnapshot({ limit: 500 }).turns;
+            const live = (await timeline.getSnapshot({ limit: 500 })).turns;
             stateRules(live, recordOrder);
             expect(comparable(live)).toEqual(comparable(cold));
           } finally { timeline.dispose(); }

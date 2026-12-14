@@ -224,9 +224,9 @@ const browserSettingsSchema = z
  */
 const resourceMonitorSettingsSchema = z.object({ enabled: z.boolean(), pageCounters: z.boolean() });
 
+/** `default`: the program last opened from 「Open in」, first in that menu. A stored `hidden` list (the old settings card) is dropped on write. */
 const openInSettingsSchema = z.object({
   default: openInAppIdSchema,
-  hidden: z.array(openInAppIdSchema),
 });
 
 /** Categories a page no longer has (ChatGPT `projects` and `memories`) may still be stored: they are dropped on read. */

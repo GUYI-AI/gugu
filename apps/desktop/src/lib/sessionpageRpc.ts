@@ -2,7 +2,7 @@ import type { RpcRouter } from '@main/rpc'
 import { observeHostClock } from './devices/hostClocks'
 import type { RemoteLibraryTransport } from '@renderer/features/apps/apps-host'
 import { SessionInputAdmissionError, sessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission'
-import { invokePhoneHost } from '../mobile/local-agent/phoneHostRpc'
+import { invokePhoneHost, localPhoneHostRoute } from '../mobile/local-agent/phoneHostRpc'
 import { rendererLogger } from '@/lib/log'
 import { FOLDED, type TimelinePages } from '@/components/session-watch/folded-pages'
 import { devicesModel, readCachedDevices } from '@/store/devicesCache'
@@ -70,6 +70,8 @@ const log = rendererLogger('mobile/agent-watch')
 const hosts = new Map<string, SessionHostClient>()
 
 function reachable(deviceId: string): boolean {
+  // This phone's own host is in this phone, network or not.
+  if (localPhoneHostRoute(deviceId)) return true
   const device = readCachedDevices().find((row) => row.device_id === deviceId)
   // A one-moment decision outside rendering (is the link worth opening now).
   const snapshot = cloudSnapshotOf(cloudComputer.peek())
@@ -95,7 +97,7 @@ function host(deviceId: string): SessionHostClient {
   }
   let client = hosts.get(deviceId)
   if (!client) {
-    client = createSessionHostClient(openPhoneSessionHostPipe(deviceId), {
+    client = createSessionHostClient(openPhoneSessionHostPipe(deviceId, () => localPhoneHostRoute(deviceId)), {
       isReachable: () => reachable(deviceId),
       peerVersion: () => readCachedDevices().find(device => device.device_id === deviceId)?.capabilities?.app_version ?? null,
       subscribeReachability: (listener) => {
@@ -161,7 +163,8 @@ function once(deviceId: string) {
   return createRPCClient<RpcRouter>(async (channel, ...args) => {
     if (!reachable(deviceId)) throw new SessionpageRpcError('unreachable', translateSessionMessage('deviceScope.unreachable', { device: deviceId.slice(0, 8) }))
     const sentAt = Date.now()
-    const reply = await callDeviceRpc<{ value: unknown; protocol?: number; now?: number }>(deviceId, SESSION_HOST_RPC.call,
+    const call = localPhoneHostRoute(deviceId)?.call ?? callDeviceRpc
+    const reply = await call<{ value: unknown; protocol?: number; now?: number }>(deviceId, SESSION_HOST_RPC.call,
       { channel, args, protocol: REMOTE_PROTOCOL_VERSION }, { timeoutMs: 12_000 })
     observeHostClock(deviceId, reply.result?.now, sentAt, Date.now())
     if (reply.error) throw new SessionpageRpcError(reply.error.code, reply.error.message)

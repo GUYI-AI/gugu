@@ -65,7 +65,10 @@ it('the actual project sidebar has no full-height border behind the inset readin
   const resize = harness.container.querySelector<HTMLElement>('[data-panel-resize-handle]')!;
   expect(resize.getAttribute('role')).toBe('separator');
   const target = resize.getBoundingClientRect();
-  expect(target.width).toBe(16);
+  // The list keeps its own last pixels: its scrollbar is drawn there, and a drag on it scrolls the list.
+  const edge = sidebar.getBoundingClientRect().right;
+  for (const x of [edge - 3.5, edge - 1]) expect(sidebar.contains(document.elementFromPoint(x, target.top + target.height / 2))).toBe(true);
+  expect(target.width).toBe(8);
   expect(resize.tabIndex).toBe(0);
 
   await userEvent.hover(resize);
@@ -77,4 +80,5 @@ it('the actual project sidebar has no full-height border behind the inset readin
   for (const x of [target.left + 1, target.right - 1]) {
     expect(document.elementFromPoint(x, target.top + target.height / 2)).toBe(resize);
   }
+  expect(target.left).toBeCloseTo(edge);
 });

@@ -28,6 +28,21 @@ final class GuguRecordingSync {
 
     private GuguRecordingSync() {}
 
+    private static boolean supported() {
+        return GuguRecordingSyncApi.supported(Build.VERSION.SDK_INT, BuildConfig.DEBUG,
+            BuildConfig.GUGU_BUILD_DISTRIBUTION, BuildConfig.GUGU_UPDATE_CHANNEL);
+    }
+
+    // Withdraw the previous opt-in on upgrade, even if the user never opens This phone.
+    static void stopIfUnsupported(Context context) {
+        if (supported()) return;
+        String owner = prefs(context).getString("owner", null);
+        if (owner == null) return;
+        try { revoke(context, owner); }
+        catch (SecurityException failed) { android.util.Log.w("GuguRecordingSync", "Could not clear recording consent"); }
+        finally { GuguAgentHostService.refreshRecordingSync(owner); }
+    }
+
     private static SharedPreferences prefs(Context context) { return context.getSharedPreferences(STORAGE, Context.MODE_PRIVATE); }
 
     private static boolean userMatches(Context context, String owner) {
@@ -64,12 +79,13 @@ final class GuguRecordingSync {
     private static boolean owned(SharedPreferences prefs, String owner) { return owner.equals(prefs.getString("owner", "")); }
 
     static Intent picker(String folder) {
+        if (!supported()) throw new SecurityException("Recording sync is unavailable");
         return new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
             .putExtra(DocumentsContract.EXTRA_INITIAL_URI, DocumentsContract.buildDocumentUri(PROVIDER, "primary:Music/" + folder(folder)));
     }
 
     static void grant(Context context, String owner, Uri uri, String folder) {
-        if (Build.VERSION.SDK_INT < 30 || !userMatches(context, owner) || uri == null || !PROVIDER.equals(uri.getAuthority())
+        if (!supported() || !userMatches(context, owner) || uri == null || !PROVIDER.equals(uri.getAuthority())
             || !DocumentsContract.isTreeUri(uri) || !("primary:Music/" + folder(folder)).equals(DocumentsContract.getTreeDocumentId(uri)))
             throw new SecurityException("Choose the specified recording directory");
         var values = prefs(context);
@@ -87,6 +103,7 @@ final class GuguRecordingSync {
     }
 
     static void begin(Context context, String owner, String target) throws Exception {
+        if (!supported()) throw new SecurityException("Recording sync is unavailable");
         var values = prefs(context);
         var uri = scopedUri(values);
         if (!userMatches(context, owner) || !owned(values, owner) || !hasLiveGrant(context, uri) || !notificationsAllowed(context)
@@ -148,15 +165,17 @@ final class GuguRecordingSync {
     }
 
     static boolean enabled(Context context, String owner) {
+        if (!supported()) return false;
         var values = prefs(context);
-        if (Build.VERSION.SDK_INT < 30 || !owned(values, owner) || !userMatches(context, owner) || !values.contains("epoch")) return false;
+        if (!owned(values, owner) || !userMatches(context, owner) || !values.contains("epoch")) return false;
         if (!hasLiveGrant(context, scopedUri(values))) { revoke(context, owner); return false; }
         return notificationsAllowed(context);
     }
 
     static JSObject status(Context context, String owner) throws Exception {
-        var reply = new JSObject().put("supported", Build.VERSION.SDK_INT >= 30).put("folder", "Recordings");
-        if (Build.VERSION.SDK_INT < 30) return reply.put("permission", false).put("notifications", false).put("enabled", false).put("configured", false);
+        boolean available = supported();
+        var reply = new JSObject().put("supported", available).put("folder", "Recordings");
+        if (!available) return reply.put("permission", false).put("notifications", false).put("enabled", false).put("configured", false);
         var values = prefs(context);
         boolean mine = owned(values, owner) && userMatches(context, owner);
         return reply.put("folder", mine ? values.getString("folder", "Recordings") : "Recordings")
@@ -167,8 +186,8 @@ final class GuguRecordingSync {
     }
 
     static JSObject configuration(Context context, String owner) {
-        var values = prefs(context);
         if (!enabled(context, owner)) return new JSObject().put("enabled", false);
+        var values = prefs(context);
         return new JSObject().put("enabled", true).put("ownerId", owner)
             .put("epoch", values.getString("epoch", "")).put("target", values.getString("target", ""))
             .put("enabledAt", values.getLong("enabledAt", 0));

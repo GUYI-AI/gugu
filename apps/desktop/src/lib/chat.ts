@@ -125,13 +125,13 @@ const GET_MESSAGES_SOURCES = [
   'rpcQuery',
   'other'
 ] as const
-export type GetMessagesSource = (typeof GET_MESSAGES_SOURCES)[number]
+type GetMessagesSource = (typeof GET_MESSAGES_SOURCES)[number]
 
 // @@@threads (#957) — 校验拼进 PostgREST .or() 过滤串的 message id 是受信 UUID(防过滤注入)。
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 // @@@history (#957) — 历史面板「文件」tab 的一条文件记录（媒体附件消息解析所得）。
-export interface ChatFileItem {
+interface ChatFileItem {
   messageId: string
   kind: AttachmentKind
   fileName: string

@@ -1,7 +1,6 @@
 import { createAccountList, type AccountList, type ListLoad } from '../lib/sync/accountList'
 import { createAccountListeners } from '../lib/account/accountLog'
 import { requests } from '../lib/connection/clock'
-import { forgetMessageAgentWakes } from '../lib/messageAgentWakes'
 import { useLocalConversationHiding } from './useLocalConversationHiding'
 import type { UnreadLocatorCommit } from '../lib/chatUnreadLocatorWindow'
 import { topicService } from '../lib/topics'
@@ -169,7 +168,6 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
       requests.done('account open')
       accountRef.current?.stop()
       accountRef.current = null
-      forgetMessageAgentWakes()
       outboxRef.current?.dispose()
       const pending = imRepositoryPromiseRef.current
       imRepositoryPromiseRef.current = null

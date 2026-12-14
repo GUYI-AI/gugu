@@ -17,11 +17,15 @@ const complete = (id, text = '给主人的回复') => ({ kind: 'complete', id, a
 const journal = store => readFile(join(store.directory, 'host.json'), 'utf8').then(JSON.parse)
 async function fixture(run) {
   const root = await mkdtemp(join(tmpdir(), 'gugu-phone-publication-'))
-  try { await run(await openPhoneAgentStore(root, owner), root) }
+  try {
+    const store = await openPhoneAgentStore(root, owner)
+    store.state.agents[agent.agentUserId] = { ...agent, deviceId, ownerId: owner, status: 'idle' }
+    await run(store, root)
+  }
   finally { await rm(root, { recursive: true, force: true }) }
 }
 function publisher(store, rpc, options = {}) {
-  return createPhoneConversationPublisher({ store, cloud: { rpc }, isReady: () => true, authorize: async () => undefined, warn: () => undefined, ...options })
+  return createPhoneConversationPublisher({ store, deviceId, cloud: { rpc }, isReady: () => true, authorize: async () => undefined, warn: () => undefined, ...options })
 }
 
 test('personal input and UUID outbox are atomic; duplicate admission retains the original message and timestamp', () => fixture(async store => {
@@ -236,5 +240,53 @@ test('a denied old reply cannot block later inputs, including admissions while t
     assert.ok(published.includes(later.personalMessages.input.publicationId))
     assert.equal(published.length, 3)
     assert.equal(store.state.conversationOutbox[job.personalMessages['revoked-reply'].publicationId].status, 'pending')
+  } finally { await pump.close() }
+}))
+
+test('a pending phone publication waits for its original live binding, even across an async reply check', () => fixture(async store => {
+  const job = await admitPhoneJob(store, input(), context)
+  job.status = 'running'
+  recordPhonePersonalReply(store, job, agent, deviceId, complete('answer'))
+  const binding = store.state.agents[agent.agentUserId]
+  const requests = []
+  const pump = publisher(store, async (_schema, _name, args) => { requests.push(args.p_message_id); return receipt(args) }, {
+    authorize: async () => { binding.ownershipError = 'no longer available' },
+  })
+  try {
+    binding.removedIdentity = { userId: agent.agentUserId, removedAt: new Date().toISOString() }
+    await pump.kick()
+    assert.deepEqual(requests, [])
+    delete binding.removedIdentity
+    binding.status = 'archived'
+    await pump.kick()
+    assert.deepEqual(requests, [])
+    binding.status = 'idle'
+    await pump.kick()
+    await pump.kick()
+    assert.deepEqual(requests, [job.personalMessages.input.publicationId])
+    assert.equal(store.state.conversationOutbox[job.personalMessages.answer.publicationId].status, 'pending')
+  } finally { await pump.close() }
+}))
+
+test('a refused publication stays pending through heartbeats without blocking the next input; auth renewal retries the same id', () => fixture(async store => {
+  const first = (await admitPhoneJob(store, input(), context)).personalMessages.input.publicationId
+  const sent = []
+  let refused = true
+  const pump = publisher(store, async (_schema, _name, args) => {
+    sent.push(args.p_message_id)
+    if (refused && args.p_message_id === first) throw Object.assign(new Error('refused'), { code: 'native_conversation_publication_denied' })
+    return receipt(args)
+  })
+  try {
+    await pump.kick()
+    const next = (await admitPhoneJob(store, input(), context)).personalMessages.input.publicationId
+    await pump.kick(); await pump.kick()
+    assert.deepEqual(sent, [first, next])
+    assert.equal((await journal(store)).conversationOutbox[first].status, 'pending')
+    refused = false
+    pump.identityChanged()
+    await pump.kick()
+    assert.deepEqual(sent, [first, next, first])
+    assert.equal((await journal(store)).conversationOutbox[first].status, 'published')
   } finally { await pump.close() }
 }))

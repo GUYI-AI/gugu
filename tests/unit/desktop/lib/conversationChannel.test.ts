@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({ chatDb: {}, dataClient: {}, identityDb: {} }))
-const { SEND_HOLD_MS, attachConversationChannel, attachMyCopies, conversationOpened, heldConversationEv, readConversationEvent, readMyCopy } = await import('../../../../apps/desktop/src/lib/conversationChannel')
+const { BEHIND_GRACE_MS, COPY_REREADS, SEND_HOLD_MS, attachConversationChannel, attachMyCopies, conversationBehind, conversationOpened, conversationRoster, heldConversationEv, readConversationEvent, readMyCopy } = await import('../../../../apps/desktop/src/lib/conversationChannel')
 const { createClock } = await import('../../../../apps/desktop/src/lib/connection/clock')
 type Connection = Parameters<typeof attachConversationChannel>[2]
 type Ports = Parameters<typeof attachConversationChannel>[3]
@@ -152,7 +152,7 @@ describe('falling behind again while an answer replays (@@@roster-delta)', () =>
     expect(r.ports.read.mock.calls).toEqual([[A, 7]])
   })
 
-  it('two rosters without seats in a row: each read waits for the answer that covers where it came', async () => {
+  it('two rosters without seats in a row: what came waits until an answer reaches the newest known (@@@caught-up)', async () => {
     const { r, answer } = held()
     r.subscribed(); await settle()
     r.emit('room', { kind: 'roster', v: 4 })
@@ -161,7 +161,7 @@ describe('falling behind again while an answer replays (@@@roster-delta)', () =>
     r.emit('room', { kind: 'roster', v: 5 })
     r.emit('read', { user_id: A, last_read_seq: 8 })
     await answer(4)
-    expect(r.ports.read.mock.calls).toEqual([[A, 7]]) // came between v4 and v5: v4's answer carries on to it
+    expect(r.ports.read).not.toHaveBeenCalled() // v5 is known by then: v4's answer lets nothing go
     expect(r.ports.open).toHaveBeenCalledTimes(3)
     await answer(5)
     expect(r.ports.read.mock.calls).toEqual([[A, 7], [A, 8]])
@@ -212,6 +212,49 @@ describe('falling behind again while an answer replays (@@@roster-delta)', () =>
     expect(r.ports.read.mock.calls).toEqual([[A, 8]])
   })
 
+  // @@@caught-up (Q1317): what came is let go only once nothing newer is known than the answer and the seats after it.
+  it('the account learns a newer roster while the open is out: the answer stands, what came stays kept, read again', async () => {
+    const { r, answer } = held()
+    let account = 3
+    ;(r.ports as { floor?: () => number }).floor = () => account
+    r.subscribed(); await settle()
+    await answer(3)
+    r.reopen(); await settle()
+    account = 4 // the head channel said v4 while the open was out; the line's own event is late
+    r.emit('read', { user_id: A, last_read_seq: 8 })
+    await answer(3)
+    expect(r.ports.read).not.toHaveBeenCalled()
+    expect(r.ports.failed).not.toHaveBeenCalled()
+    await new Promise(resolve => setTimeout(resolve, 1_100))
+    await answer(4)
+    expect(r.ports.read.mock.calls).toEqual([[A, 8]])
+  })
+
+  it('an answer and the seats after it in order reach what is known: let go at once, with no read', async () => {
+    const { r, answer } = held()
+    r.subscribed(); await settle()
+    r.emit('room', { kind: 'roster', v: 4, seats: [came(A)] })
+    r.emit('read', { user_id: A, last_read_seq: 8 })
+    await answer(3)
+    expect(r.ports.read.mock.calls).toEqual([[A, 8]])
+    expect(r.ports.open).toHaveBeenCalledTimes(1)
+  })
+
+  it('a truncated events_since keeps the version it says: the reopen\'s older answer is not taken', async () => {
+    const since = vi.fn(async () => ({ events: [], truncated: true, room: { ...ROOM, roster: 6 } }))
+    const answers: Array<(roster: number) => void> = []
+    const r = rig(undefined, since)
+    r.ports.open.mockImplementation(() => new Promise(resolve => answers.push(roster => resolve({ ev: 5, room: { ...ROOM, roster } }))))
+    r.subscribed(); await settle()
+    answers.shift()!(3); await settle(); await settle()
+    r.wake(); await settle(); await settle()
+    expect(r.ports.room.mock.calls).toContainEqual(['roster', 6, undefined])
+    expect(r.ports.open.mock.calls.at(-1)).toEqual([6])
+    r.emit('read', { user_id: A, last_read_seq: 8 })
+    answers.shift()!(4); await settle(); await settle()
+    expect(r.ports.read).not.toHaveBeenCalled()
+  })
+
   it('more than it keeps while an open is out: none of it is replayed, the conversation is read again', async () => {
     const { r, answer } = held()
     r.subscribed(); await settle()
@@ -222,6 +265,22 @@ describe('falling behind again while an answer replays (@@@roster-delta)', () =>
     await answer(3)
     r.emit('read', { user_id: A, last_read_seq: 1_002 })
     expect(r.ports.read.mock.calls).toEqual([[A, 1_002]])
+  })
+
+  // Q1320 round 3: what a closed window's seed is labelled with. An answer not taken (past the bound) must not relabel it.
+  it('the roster the members drawn are as of moves only with an answer taken or seats applied', async () => {
+    const { r, answer } = held()
+    r.subscribed(); await settle()
+    await answer(3)
+    expect(conversationRoster(B, CHAT)).toBe(3)
+    r.emit('room', { kind: 'roster', v: 4, seats: [came(A)] }); await settle()
+    expect(conversationRoster(B, CHAT)).toBe(4)
+    r.reopen(); await settle()
+    for (let seq = 1; seq <= 1_001; seq++) r.emit('read', { user_id: A, last_read_seq: seq })
+    await answer(6)
+    expect(conversationRoster(B, CHAT)).toBe(4)
+    await answer(6)
+    expect(conversationRoster(B, CHAT)).toBe(6)
   })
 
   it('a numbered gap filled by events_since also learns the roster moved', async () => {
@@ -461,6 +520,92 @@ describe('a conversation\'s channel', () => {
   })
 })
 
+// @@@behind - the list hears of a message on another channel (a group's head, my user channel). An open conversation that
+// lost it on its own channel, with nothing after it to show the gap, reads from the number it holds once the grace passed.
+describe('a message its list knows of and its own channel lost (@@@behind)', () => {
+  const run = async (body: (r: ReturnType<typeof rig>) => Promise<void>) => {
+    vi.useFakeTimers()
+    try {
+      const r = rig({ ev: 5, room: ROOM, latestSeq: 3 } as never, async () => ({ events: [readConversationEvent(CHAT, 'message', message(4, 6), B)] as never[], truncated: false }))
+      r.subscribed(); await vi.advanceTimersByTimeAsync(0)
+      try { await body(r) } finally { r.stop() }
+    } finally { vi.useRealTimers() }
+  }
+
+  it('is read from the number held once the grace passed, and not asked again', () => run(async (r) => {
+    expect(r.ports.eventsSince).not.toHaveBeenCalled()
+    conversationBehind(B, CHAT, 4)
+    await vi.advanceTimersByTimeAsync(BEHIND_GRACE_MS - 1)
+    expect(r.ports.eventsSince).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(r.ports.eventsSince.mock.calls).toEqual([[5]])
+    expect(r.landed.at(-1)).toEqual({ from: 5, to: 6, evs: [6] })
+    conversationBehind(B, CHAT, 4)
+    await vi.advanceTimersByTimeAsync(BEHIND_GRACE_MS)
+    expect(r.ports.eventsSince).toHaveBeenCalledTimes(1)
+  }))
+
+  it('its own channel brings it within the grace: nothing more is read', () => run(async (r) => {
+    conversationBehind(B, CHAT, 4)
+    await vi.advanceTimersByTimeAsync(200)
+    r.emit('message', message(4, 6))
+    await vi.advanceTimersByTimeAsync(BEHIND_GRACE_MS)
+    expect(r.landed.at(-1)).toEqual({ from: 5, to: 6, evs: [6] })
+    expect(r.ports.eventsSince).not.toHaveBeenCalled()
+  }))
+
+  it('after one its own channel brought within the grace, a later lost one is still read', () => run(async (r) => {
+    conversationBehind(B, CHAT, 4)
+    await vi.advanceTimersByTimeAsync(200)
+    r.emit('message', message(4, 6))
+    await vi.advanceTimersByTimeAsync(BEHIND_GRACE_MS)
+    conversationBehind(B, CHAT, 5)
+    await vi.advanceTimersByTimeAsync(BEHIND_GRACE_MS)
+    expect(r.ports.eventsSince.mock.calls).toEqual([[6]])
+  }))
+
+  it('two messages its own channel brings 200 ms after the list, 900 ms apart: the first landing retires its wait, nothing is read', () => run(async (r) => {
+    conversationBehind(B, CHAT, 4)
+    await vi.advanceTimersByTimeAsync(200)
+    r.emit('message', message(4, 6))
+    await vi.advanceTimersByTimeAsync(700)
+    conversationBehind(B, CHAT, 5)
+    await vi.advanceTimersByTimeAsync(200)
+    r.emit('message', message(5, 7))
+    await vi.advanceTimersByTimeAsync(BEHIND_GRACE_MS)
+    expect(r.landed.at(-1)).toEqual({ from: 6, to: 7, evs: [7] })
+    expect(r.ports.eventsSince).not.toHaveBeenCalled()
+  }))
+
+  it('hints every 900 ms on a silent channel: the first hint\'s deadline still holds, and one read asks for the newest', () => run(async (r) => {
+    conversationBehind(B, CHAT, 4)
+    await vi.advanceTimersByTimeAsync(900)
+    conversationBehind(B, CHAT, 5)
+    await vi.advanceTimersByTimeAsync(99)
+    expect(r.ports.eventsSince).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(r.ports.eventsSince.mock.calls).toEqual([[5]])
+    await vi.advanceTimersByTimeAsync(BEHIND_GRACE_MS)
+    expect(r.ports.eventsSince).toHaveBeenCalledTimes(1)
+  }))
+
+  it('a hint newer than what the read that makes it current brings is compared once it is current, and read', () => run(async (r) => {
+    r.join() // fell and stood again: not current
+    conversationBehind(B, CHAT, 5)
+    r.answer(`chat:${CHAT}`); await vi.advanceTimersByTimeAsync(0) // its read brings seq 4 and it is current
+    expect(r.ports.eventsSince.mock.calls).toEqual([[5]])
+    await vi.advanceTimersByTimeAsync(BEHIND_GRACE_MS)
+    expect(r.ports.eventsSince.mock.calls).toEqual([[5], [6]])
+  }))
+
+  it('not current (its channel fell and stands again unread): left to the read already owed, not asked twice', () => run(async (r) => {
+    r.join() // fell and stood again: not current until its wave is answered and it is read
+    conversationBehind(B, CHAT, 4)
+    await vi.advanceTimersByTimeAsync(BEHIND_GRACE_MS)
+    expect(r.ports.eventsSince).not.toHaveBeenCalled()
+  }))
+})
+
 describe('what reaches only me on user:', () => {
   it('a whisper to me and a whisper I sent are stored from their rows; a public message is the conversation channel\'s', () => {
     const whisper = row(3, 4, { is_whisper: true, to_user_ids: [B], content: 'just between us' })
@@ -492,6 +637,132 @@ describe('what reaches only me on user:', () => {
     expect(r.ports.open).toHaveBeenCalledTimes(2)
     stop()
     r.stop()
+  })
+
+  it('a copy the store could not take leaves the open conversation it names not current: opened again on its clock', async () => {
+    const r = rig()
+    r.subscribed(); await settle()
+    const bus = topicBus()
+    const ingest = vi.fn(async () => { throw new Error('Connection to Indexed Database server lost. Refresh the page to try again') })
+    const stop = attachMyCopies(B, bus.listen, ingest)
+    bus.emit(`user:${B}`, 'call', { chat_id: CHAT, ev: 4, row: row(3, 4, { is_whisper: true, to_user_ids: [B] }), reason: 'named', preview: {} })
+    await settle()
+    expect(ingest).toHaveBeenCalledTimes(1)
+    expect(heldConversationEv(B, CHAT)).toBeNull()
+    await new Promise(resolve => setTimeout(resolve, 1_100)) // the clock's first step
+    expect(r.ports.open).toHaveBeenCalledTimes(2)
+    stop()
+    r.stop()
+  })
+
+  it('a copy the store could not take re-reads its conversation at most COPY_REREADS times while its opens keep failing', async () => {
+    vi.useFakeTimers()
+    try {
+      const r = rig()
+      r.subscribed(); await vi.advanceTimersByTimeAsync(0)
+      const bus = topicBus()
+      const lost = () => new Error('Connection to Indexed Database server lost. Refresh the page to try again')
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const stop = attachMyCopies(B, bus.listen, async () => { throw lost() })
+      const before = r.ports.open.mock.calls.length
+      r.ports.open.mockImplementation(async () => { throw lost() }) // the store is gone: every open fails too
+      for (let ev = 4; ev < 8; ev++) {
+        bus.emit(`user:${B}`, 'call', { chat_id: CHAT, ev, row: row(3, ev, { is_whisper: true, to_user_ids: [B] }), reason: 'named', preview: {} })
+        await vi.advanceTimersByTimeAsync(60_000)
+      }
+      await vi.advanceTimersByTimeAsync(600_000)
+      expect(r.ports.open.mock.calls.length - before).toBe(COPY_REREADS)
+      expect(errors.mock.calls.flat().join(' ')).toContain('re-reads given up')
+      stop()
+      r.stop()
+    } finally { vi.useRealTimers() }
+  })
+
+  it('a conversation given up on is read again when a copy of its own is stored, not when another conversation\'s is', async () => {
+    vi.useFakeTimers()
+    try {
+      const r = rig()
+      r.subscribed(); await vi.advanceTimersByTimeAsync(0)
+      const bus = topicBus()
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      let refuse = true
+      const stop = attachMyCopies(B, bus.listen, async () => { if (refuse) throw new Error('Connection to Indexed Database server lost. Refresh the page to try again') })
+      const copy = (chatId: string, ev: number) => bus.emit(`user:${B}`, 'call', { chat_id: chatId, ev, row: { ...row(3, ev, { is_whisper: true, to_user_ids: [B] }), chat_id: chatId }, reason: 'named', preview: {} })
+      const opens = r.ports.open.getMockImplementation()!
+      r.ports.open.mockImplementation(async () => { throw new Error('Connection to Indexed Database server lost. Refresh the page to try again') })
+      copy(CHAT, 4)
+      await vi.advanceTimersByTimeAsync(600_000)
+      const given = r.ports.open.mock.calls.length
+      r.ports.open.mockImplementation(opens) // the store is back
+      refuse = false
+      copy('other-chat', 5)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(r.ports.open.mock.calls.length).toBe(given)
+      copy(CHAT, 6)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(r.ports.open.mock.calls.length).toBe(given + 1)
+      stop()
+      r.stop()
+    } finally { vi.useRealTimers() }
+  })
+
+  it('a conversation given up on recovers on its own traffic once the store is back, one open at a time and not on the clock', async () => {
+    vi.useFakeTimers()
+    try {
+      // The server replays what came after the open's answer (its events while the store was gone were not kept).
+      const numbered = [6, 7, 8, 9, 10, 11].map(n => readConversationEvent(CHAT, 'message', message(n + 1, n), B))
+      const r = rig(undefined, async ev => ({ truncated: false, events: numbered.filter(event => 'ev' in event && event.ev > ev) as never }))
+      r.subscribed(); await vi.advanceTimersByTimeAsync(0)
+      const bus = topicBus()
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      const lost = () => new Error('Connection to Indexed Database server lost. Refresh the page to try again')
+      const stop = attachMyCopies(B, bus.listen, async () => { throw lost() })
+      const opens = r.ports.open.getMockImplementation()!
+      r.ports.open.mockImplementation(async () => { throw lost() })
+      bus.emit(`user:${B}`, 'call', { chat_id: CHAT, ev: 4, row: row(3, 4, { is_whisper: true, to_user_ids: [B] }), reason: 'named', preview: {} })
+      await vi.advanceTimersByTimeAsync(600_000)
+      const given = r.ports.open.mock.calls.length
+      // Still gone: its traffic tries an open, at most one per 30 s, and nothing runs on the clock in between.
+      for (let seq = 7; seq < 12; seq++) { r.emit('message', message(seq, seq - 1)); await vi.advanceTimersByTimeAsync(1_000) }
+      expect(r.ports.open.mock.calls.length).toBe(given + 1)
+      await vi.advanceTimersByTimeAsync(600_000)
+      expect(r.ports.open.mock.calls.length).toBe(given + 1)
+      // Back: the next message it hears opens it, what it missed is replayed, and it is current again.
+      r.ports.open.mockImplementation(opens)
+      r.emit('message', message(12, 11))
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(r.ports.open.mock.calls.length).toBe(given + 2)
+      expect(heldConversationEv(B, CHAT)).toBe(11)
+      stop()
+      r.stop()
+    } finally { vi.useRealTimers() }
+  })
+
+  it('a conversation given up on, reopened by its traffic as of before what it missed, replays it and lands each once, in order', async () => {
+    vi.useFakeTimers()
+    try {
+      // The server's numbered events after an open as of 5: all but the last were said before it heard anything again.
+      const numbered = [6, 7, 8, 9, 10, 11].map(n => readConversationEvent(CHAT, 'message', message(n + 1, n), B))
+      const r = rig(undefined, async ev => ({ truncated: false, events: numbered.filter(event => 'ev' in event && event.ev > ev) as never }))
+      r.subscribed(); await vi.advanceTimersByTimeAsync(0)
+      const bus = topicBus()
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      const lost = () => new Error('Connection to Indexed Database server lost. Refresh the page to try again')
+      const stop = attachMyCopies(B, bus.listen, async () => { throw lost() })
+      const opens = r.ports.open.getMockImplementation()!
+      r.ports.open.mockImplementation(async () => { throw lost() })
+      bus.emit(`user:${B}`, 'call', { chat_id: CHAT, ev: 4, row: row(3, 4, { is_whisper: true, to_user_ids: [B] }), reason: 'named', preview: {} })
+      await vi.advanceTimersByTimeAsync(600_000)
+      r.landed.length = 0
+      r.ports.open.mockImplementation(opens) // the store is back; the open answers as of 5, behind the one message it hears
+      r.emit('message', message(12, 11))
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(r.ports.eventsSince.mock.calls).toEqual([[5]])
+      expect(r.landed.flatMap(span => span.evs)).toEqual([6, 7, 8, 9, 10, 11])
+      expect(heldConversationEv(B, CHAT)).toBe(11)
+      stop()
+      r.stop()
+    } finally { vi.useRealTimers() }
   })
 
   it('listens on user: for call and sent only', async () => {

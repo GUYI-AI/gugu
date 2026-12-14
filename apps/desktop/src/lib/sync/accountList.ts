@@ -10,15 +10,15 @@ import { nativePersonalPublicationChannel } from '../../session/shared/core/sess
 import { readAliasChange, readIdentityRemoval, readRevisionResourceKey, type AccountRevisionOperation } from '../account/accountEvents'
 import { followAccountEvents } from '../account/followAccountEvents'
 import { createAccountLog, headOf, PAGE, type AccountListeners } from '../account/accountLog'
-import type { Identity } from '../account/displayIdentity'
-import { readPeopleInto } from '../account/readPeopleInto'
+import { askingPeople, type Identity, type PeopleAsk } from '../account/displayIdentity'
+import { readPeopleAs } from '../account/readPeopleInto'
 import { noteAttachmentChanged, noteAttachmentChangesSkipped } from '../attachmentChanges'
 import { ownedAgents, placeOwnedAgents } from '../ownedAgents'
 import { clearChatRemovalFacts, publishChatRemovalFacts } from '../chatRemovalBridge'
 import * as channels from '../connection'
 import { requests } from '../connection/clock'
 import { link } from '../connection/link'
-import { attachMyCopies, isConversationCurrent } from '../conversationChannel'
+import { attachMyCopies, conversationBehind, isConversationCurrent } from '../conversationChannel'
 import { imSelectors, storeConversations, storeRosters, type AccountImRepository } from '../imRepository'
 import { IdentityWriteError } from '../localSyncDb'
 import { rendererLogger } from '../log'
@@ -36,7 +36,7 @@ import { announceTopicLineChange } from '../topicLineChanges'
 import { topicService } from '../topics'
 import { arrivalOf, createAlertClaims, notify, type AlertSettings } from './alerts'
 import { createCellTable } from './cells'
-import { isListed, type Conversation, type ListRow, type Preview, type Setting } from './conversation'
+import { isListed, lineOf, type Conversation, type ListRow, type Preview, type Setting } from './conversation'
 import { createInView } from './inView'
 import { forgetArchivedGroups, noteGroupArchived } from '../groups/archivedGroupsRead'
 import { aliasKey } from './listAnswers'
@@ -44,7 +44,7 @@ import { rosterKey } from './listEvents'
 import { createListRead, type Announced, type ListNotice } from './listRead'
 import { createListView } from './listView'
 import { createLocalWrites } from './localWrites'
-import { createRosters } from './rosters'
+import { createRosters, restoredRoster } from './rosters'
 import { optionalText, text } from './wire'
 
 const log = rendererLogger('sync/account')
@@ -103,19 +103,31 @@ export function createAccountList(at: {
   const claim = createAlertClaims()
   const failed = (what: string) => (error: unknown): void => { if (!stopped) log.error({ error: String(error) }, what) }
   const table = createCellTable(viewerId, group => behind(group))
-  const people = (rows: Identity[], sent?: number): Promise<void> => repository.putIdentities(rows, sent)
+  const people = (rows: Identity[], sent?: PeopleAsk): Promise<void> => repository.putIdentities(rows, sent)
 
   // ── Who is read by id ────────────────────────────────────────────────────
 
   /** People I hold whose own row changed, and those an answer named without them. */
   const owed = new Set<string>()
   let readingOwed = false
+  /** The read of owed people under way, and those it settles: contradicted by an event it was asked after, kept off `owed`. */
+  let confirming: { ids: ReadonlySet<string>; sent: number } | null = null
+  const settledBy = new Set<string>()
   function readOwed(): void {
     if (stopped || readingOwed || !owed.size || requests.waiting(PEOPLE)) return
     const ids = [...owed]
     owed.clear()
     readingOwed = true
-    readPeopleInto(repository, ids).then((rows) => {
+    askingPeople(async (sent) => {
+      confirming = { ids: new Set(ids), sent }
+      try {
+        const rows = await readPeopleAs(repository, ids, sent)
+        // One it did not answer for is read again: its answer settles nothing of them.
+        const answered = new Set(rows.map(row => row.id))
+        for (const id of settledBy) if (!answered.has(id)) owed.add(id)
+        return rows
+      } finally { confirming = null; settledBy.clear() }
+    }).then((rows) => {
       placeOwnedAgents(viewerId, ids, rows)
       if (rows.length < ids.length) log.error({ asked: ids.length, answered: rows.length }, 'people the list names have no row')
       requests.done(PEOPLE)
@@ -132,10 +144,20 @@ export function createAccountList(at: {
     for (const id of ids) if (!held[id]) owed.add(id)
     readOwed()
   }
+  /** @@@people-said - people an event carries (a roster seat, a row of my list): the repository stores the ones I do not hold
+   * and names the ones to read again by id (held and other, or an earlier-asked answer that says other). */
+  const heard = (rows: readonly Identity[]): Promise<void> => repository.putSaid(rows)
+  const stopContradicted = repository.onContradicted((said) => {
+    for (const [id, at] of said) {
+      if (confirming && confirming.sent > at && confirming.ids.has(id)) settledBy.add(id)
+      else owed.add(id)
+    }
+    readOwed()
+  })
 
   // ── What I read ──────────────────────────────────────────────────────────
 
-  const writes = createLocalWrites({ table, commit: (id, set) => commitSeatSettings(id, viewerId, set), sendRead: (id, seq, answered) => writeRead(cloudReadTarget(id, null, seq), { answered }) })
+  const writes = createLocalWrites({ table, commit: (id, set) => commitSeatSettings(id, viewerId, set), sendRead: (id, seq, answered, queued) => writeRead(cloudReadTarget(id, null, seq), { answered, queued }) })
   const inView = createInView({ onScreen: isChatOnScreen, atEnd: id => writes.readsWhole(id) || at.atEnd(id), isCurrent: id => isConversationCurrent(viewerId, id), newest: at.newest, saw: writes.saw })
 
   // ── What is drawn and stored ─────────────────────────────────────────────
@@ -232,8 +254,7 @@ export function createAccountList(at: {
   // ── Reads ────────────────────────────────────────────────────────────────
 
   const list = createListRead({
-    viewerId, table, connection: channels, link, clock: requests, people, unnamed, announce, told, behind,
-    seated: (group, { v, seats }) => rosters.seated(group, v, seats),
+    viewerId, table, connection: channels, link, clock: requests, people, heard, unnamed, announce, told, behind,
     server: {
       myList: ids => ask(chatDb.rpc('my_list', ids ? { p_chat_ids: [...ids] } : {})),
       isMember: async id => await ask(chatDb.rpc('is_member', { p_chat_id: id })) === true,
@@ -258,7 +279,7 @@ export function createAccountList(at: {
   })
 
   const rosters = createRosters({
-    table, connection: channels, link, clock: requests, unnamed,
+    table, connection: channels, link, clock: requests, unnamed, heard,
     people: (rows, sent) => people(rows, sent).catch((error: unknown) => {
       if (!(error instanceof IdentityWriteError)) throw error
       repository.snapshot() // Still open: a local cache failure does not invalidate the seats.
@@ -268,7 +289,7 @@ export function createAccountList(at: {
     read: ids => ask(chatDb.rpc('list_rosters', { p_chat_ids: [...ids] })),
     changed: ids => announceRosterCells(viewerId, ids),
     moved: changes => announceRosterChanges(viewerId, changes),
-    store: rooms => void storeRosters(repository, rooms).catch(failed('rosters could not be stored')),
+    store: rooms => storeRosters(repository, rooms).catch((error: unknown) => { failed('rosters could not be stored')(error); throw error }),
   })
 
   const accountLog = createAccountLog({
@@ -313,12 +334,21 @@ export function createAccountList(at: {
   const onPush = (): void => accountLog.wake(null)
 
   const stored = repository.snapshot()
-  table.restore(stored.chat.map(row => row.value), new Map<string, unknown>([
-    ...stored.roster.map(row => [rosterKey(row.id), row.value] as const),
-    ...stored.chat.flatMap(({ id, value, alias }) => alias === null ? [] : [[aliasKey({ chat_id: id, peer_user_id: value.peer_user_id }), alias] as const]),
+  table.restore(stored.chat.map(row => row.value), new Map<string, { value: unknown; v?: string; owed?: string }>([
+    ...stored.roster.map(({ id, value }) => [rosterKey(id), restoredRoster(value)] as const),
+    ...stored.chat.flatMap(({ id, value, alias }) => alias === null ? [] : [[aliasKey({ chat_id: id, peer_user_id: value.peer_user_id }), { value: alias }] as const]),
   ]))
   const stops = [
-    table.subscribe((keys) => { leaving(keys); for (const key of keys) if (table.get(key)) inView(key) }),
+    table.subscribe((keys) => {
+      leaving(keys)
+      for (const key of keys) {
+        const c = table.get(key)
+        if (!c) continue
+        inView(key)
+        // An open conversation follows its own channel; a message its list heard of that it has not is asked of it (@@@behind).
+        if (c.base || c.tail.length) conversationBehind(viewerId, key, lineOf(c).latest_seq)
+      }
+    }),
     at.listeners.subscribe(['agent_changed', 'friendship_changed', 'chat_meta_changed'], names, () => undefined),
     at.listeners.subscribe('message_file_changed', (operations) => {
       for (const { payload } of operations) { const id = readRevisionResourceKey(payload, 'message_file_changed').entityId; if (id) noteAttachmentChanged(id, 'account') }
@@ -377,7 +407,7 @@ export function createAccountList(at: {
       requests.done(PEOPLE)
       clearChatRemovalFacts()
       forgetArchivedGroups()
-      for (const stop of [...stops, accountLog.stop, rosters.stop, list.stop, view.stop]) stop()
+      for (const stop of [...stops, stopContradicted, accountLog.stop, rosters.stop, list.stop, view.stop, writes.stop]) stop()
     },
   }
 }

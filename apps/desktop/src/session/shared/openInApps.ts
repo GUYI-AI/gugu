@@ -741,15 +741,14 @@ export function isValidOpenInAppId(value: unknown): value is OpenInAppId {
   return typeof value === 'string' && value in OPEN_IN_APPS;
 }
 
-/** What 「Open in」 lists, the one rule of every menu that offers it: installed, not hidden in settings, the default first. */
+/** What 「Open in」 lists, the one rule of every menu that offers it: every program detected here, the last one used first. */
 export function openInMenuApps(args: {
   installed: Record<string, boolean>;
-  hidden?: readonly string[] | undefined;
   terminalEnabled: boolean;
   defaultApp?: string | null | undefined;
 }): OpenInAppConfig[] {
   const apps = Object.values(OPEN_IN_APPS).filter(
-    (app) => args.installed[app.id] && !args.hidden?.includes(app.id) && (args.terminalEnabled || !TERMINAL_OPEN_IN_APP_IDS.has(app.id))
+    (app) => args.installed[app.id] && (args.terminalEnabled || !TERMINAL_OPEN_IN_APP_IDS.has(app.id))
   );
   return [...apps.filter((app) => app.id === args.defaultApp), ...apps.filter((app) => app.id !== args.defaultApp)];
 }

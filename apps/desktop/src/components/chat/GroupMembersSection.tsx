@@ -77,7 +77,7 @@ export function GroupMembersSection({
   const { page, push, pop, canPop, attachScroll } = useSettingsPages(chatId, initialPage)
 
   const ownSettings = useGroupChatSettings(settingsState ? null : chatId, groupRoleRevision(snapshot, currentUserId))
-  const { settings, error: settingsError, setError: setSettingsError, update, setAvatarUrl } = settingsState ?? ownSettings
+  const { settings, error: settingsError, retryRead, setError: setSettingsError, update, setAvatarUrl } = settingsState ?? ownSettings
   // A shared hook outlives this panel: opening the panel reads again (ownSettings has just read on its own mount).
   const reloadShared = settingsState?.reload
   useEffect(() => { reloadShared?.() }, [reloadShared])
@@ -125,7 +125,7 @@ export function GroupMembersSection({
   const folders = useGroupFolderDetails({ chatId, page, push, t })
   const { errorLine, bodyStyle, canExit, groupName, subHead } = groupSettingsPresentation({
     actionError: folders.error ?? actionError,
-    settingsError, mobileShell, settings, viewerRole, onDissolveGroup, chat, canPop, pop, onClose,
+    settingsError, retryRead, t, mobileShell, settings, viewerRole, onDissolveGroup, chat, canPop, pop, onClose,
   })
   let content: ReactNode
   if (page === 'members') {
@@ -263,17 +263,22 @@ function useGroupTextDraft({
 }
 
 function groupSettingsPresentation({
-  actionError, settingsError, mobileShell, settings, viewerRole, onDissolveGroup, chat, canPop, pop, onClose,
+  actionError, settingsError, retryRead, t, mobileShell, settings, viewerRole, onDissolveGroup, chat, canPop, pop, onClose,
 }: Pick<ReturnType<typeof useSettingsPages>, 'canPop' | 'pop'> &
   Pick<GroupMembersSectionProps, 'onDissolveGroup' | 'chat' | 'onClose'> & {
   actionError: string | null
   settingsError: GroupChatSettingsState['error']
+  retryRead?: () => void
+  t: TFunction<'messaging'>
   mobileShell: boolean
   settings: GroupChatSettingsState['settings']
   viewerRole: GroupExitView['viewerRole']
 }) {
   const error = actionError ?? settingsError
-  const errorLine = error ? <div role="alert" style={settingsErrorStyle}>{error}</div> : null
+  const errorLine = error ? <div role="alert" style={settingsErrorStyle}>
+    {error}
+    {!actionError && retryRead && <Button variant="ghost" size="sm" onClick={retryRead}>{t('common.retry')}</Button>}
+  </div> : null
   const bodyStyle = mobileShell ? settingsMobileBodyStyle : settingsBodyStyle
   const canExit = !!settings && (viewerRole !== 'owner' || Boolean(onDissolveGroup))
   const groupName = settings?.name ?? chat.name ?? null
