@@ -13,7 +13,7 @@ import type { AgentState } from '../acp/models/agents';
 import { AcpTranscriptParser } from '../acp/reducer';
 import { toolCallName, type ToolImage, type ToolImageRef, type ToolNode } from '../acp/models/turns/tool-calls';
 import type { TranscriptItem, TranscriptTurn, TranscriptTurnOutcome } from '../acp/models/turns/turn';
-import { recentActionName } from '../acp/recent-actions';
+import { RECENT_ACTION_MAX_ENTRIES, recentActionName } from '../acp/recent-actions';
 import { upstreamSaid } from '../acp/upstream-said';
 import { redactSecrets } from '@gugu/session-shared/logger';
 import { questionAnswered, readQuestion } from './sources/question-tools';
@@ -179,7 +179,13 @@ export class TurnFold {
   private questionsAwaitingInput = new Map<string, string>();
   private changedQuestions = new Set<string>();
   private recent = new Map<string, RecentAction>();
+  /**
+   * The actions already timed of what is walked again, so that one pruned from `recent` does not come back with a later
+   * time: the turn in progress's (`seenTurn`), and the subagents' steps, which the parser holds anyway.
+   */
+  private seenTurn: string | null = null;
   private recentSeen = new Set<string>();
+  private agentSeen = new Set<string>();
   private imageOrigins = new Map<string, RecordImageRef>();
   private archivedImages = new Map<string, readonly RecordImageRef[]>();
   private readonly sent: HostPrompts;
@@ -506,7 +512,6 @@ export class TurnFold {
     // A turn not read back whole stands as its skeleton: the last good checkpoint stays, to be read on from again.
     if (this.storeFailed || this.unread === this.stored.generation || this.journal.some((one) => !one.whole)) return null;
     const { parser, images } = this.parserForCheckpoint();
-    this.prune();
     return {
       version: FOLD_CHECKPOINT_VERSION,
       resume: resume ?? null,
@@ -588,10 +593,11 @@ export class TurnFold {
     this.seenKeys = new Set(checkpoint.seenKeys);
     this.questionMap = new Map(checkpoint.questions.map((one) => [one.itemId, one]));
     this.recent = new Map(checkpoint.recentActions.map((one) => [one.id, one]));
+    this.seenTurn = checkpoint.parser.transcript.active?.id ?? null;
     this.recentSeen = new Set();
-    for (const turn of checkpoint.parser.transcript.committed) forEachAction(turn.items, (item) => this.recentSeen.add(item.id));
     forEachAction(checkpoint.parser.transcript.active?.items ?? [], (item) => this.recentSeen.add(item.id));
-    for (const agent of this.parser.agents) for (const step of agent.steps ?? []) this.recentSeen.add(step.id);
+    this.agentSeen = new Set();
+    for (const agent of this.parser.agents) for (const step of agent.steps ?? []) this.agentSeen.add(step.id);
     this.archivedImages = new Map(checkpoint.images);
   }
 
@@ -614,13 +620,14 @@ export class TurnFold {
         this.keepImageOrigins(entry.imageOrigins, event);
         // The turn an entry opens is named by the record (`RecordEntry.turn`, else its key), not by counting turns.
         this.parser.pushRecordEvent(event, at, this.lastBoundaryMessageId, { key: entry.turn ?? entry.key, opens: entry.turn !== undefined });
-        this.recordRecentActions(this.parser.activeTurn?.items ?? [], at);
+        this.recordTurnActions(at);
         this.recordSubagentActions(at);
         this.trackQuestion(event, at);
       }
       changed = true;
     }
     if (!changed) return;
+    this.pruneActions();
     this.merged = null;
     this.drain();
     this.changed({});
@@ -754,7 +761,9 @@ export class TurnFold {
     this.questionMap = new Map();
     this.questionsAwaitingInput = new Map();
     this.recent = new Map();
+    this.seenTurn = null;
     this.recentSeen = new Set();
+    this.agentSeen = new Set();
     this.imageOrigins = new Map();
     this.archivedImages = new Map();
   }
@@ -1205,10 +1214,20 @@ export class TurnFold {
 
   // ─── actions and pictures ────────────────────────────────────────────────
 
-  private recordRecentActions(items: readonly TranscriptItem[], at: number): void {
+  /** A settled turn is not walked again: the ids its actions had are forgotten with it. */
+  private recordTurnActions(at: number): void {
+    const turn = this.parser.activeTurn;
+    if ((turn?.id ?? null) !== this.seenTurn) {
+      this.seenTurn = turn?.id ?? null;
+      this.recentSeen = new Set();
+    }
+    this.recordRecentActions(turn?.items ?? [], at, this.recentSeen);
+  }
+
+  private recordRecentActions(items: readonly TranscriptItem[], at: number, seen: Set<string>): void {
     forEachAction(items, (item, name) => {
-      if (this.recentSeen.has(item.id)) return;
-      this.recentSeen.add(item.id);
+      if (seen.has(item.id)) return;
+      seen.add(item.id);
       this.recent.set(item.id, { id: item.id, name, at });
     });
   }
@@ -1216,14 +1235,15 @@ export class TurnFold {
   /** A subagent's call is an action of this session, as it was when it sat inside the launching turn. */
   private recordSubagentActions(at: number): void {
     for (const agent of this.parser.agents) {
-      for (const step of agent.steps ?? []) if (step.kind !== 'tool-group') this.recordRecentActions([step], step.at ?? at);
+      for (const step of agent.steps ?? []) if (step.kind !== 'tool-group') this.recordRecentActions([step], step.at ?? at, this.agentSeen);
     }
   }
 
-  /** Recent actions are kept to the newest the checkpoint needs: the last one, and those a snapshot can show. */
-  private prune(): void {
+  /** Recent actions are kept to the newest a snapshot can show (the last one among them): after every batch, store or none. */
+  private pruneActions(): void {
+    if (this.recent.size <= RECENT_ACTION_MAX_ENTRIES) return;
     const latest = [...this.recent.values()].sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
-    const keep = new Set(latest.slice(-64).map((one) => one.id));
+    const keep = new Set(latest.slice(-RECENT_ACTION_MAX_ENTRIES).map((one) => one.id));
     for (const id of this.recent.keys()) if (!keep.has(id)) this.recent.delete(id);
   }
 

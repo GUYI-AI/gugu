@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 
 import type { TranscriptTurn } from '../acp/models/turns/turn';
+import { RECENT_ACTION_MAX_ENTRIES } from '../acp/recent-actions';
 import type { FoldCheckpoint, SessionRecordSource, SessionTimeline, TimelineSegment, TimelineTurnStore } from './index';
 import { createSessionTimeline, TurnFold } from './index';
 import { createCodexJsonlSource } from './sources/codex-jsonl';
@@ -605,3 +606,46 @@ it('a read waiting on queued segments when the store fails ends with the turns h
   expect(again).toMatchObject({ hasOlder: false, olderLost: true });
   expect(again.turns).toEqual(expected.slice(fold.lostCount));
 });
+
+// Dot's review of #5519 (P2, third round): the actions the fold times (what the session did lately) grew with the
+// session: they were pruned only as a checkpoint was taken, which a failed store never takes, and the ids already timed
+// were never pruned at all. Store healthy or failed, they stay bounded after every batch, and show what a whole read shows.
+for (const how of ['healthy', 'failed'] as const) {
+  it(`times the session's actions in bounded state, with the store ${how}`, async () => {
+    const { root } = await stage(2000);
+    // The newest turns' actions are within the window a snapshot shows.
+    const now = () => START + 2000 * 60_000;
+    const whole = await createSessionTimeline(createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] }), {
+      sessionId: 'long', newEpoch: () => 'e', now,
+    });
+    disposers.push(() => whole.dispose());
+    const shown = await whole.getSnapshot();
+    expect(shown.recentActions!.length).toBeGreaterThan(0);
+
+    type ActionState = { recent: Map<string, unknown>; recentSeen: Set<string>; agentSeen: Set<string> };
+    const drain = (TurnFold.prototype as unknown as { drain(): void }).drain;
+    let most = { recent: 0, seen: 0 };
+    (TurnFold.prototype as unknown as { drain(): void }).drain = function (this: TurnFold) {
+      drain.call(this);
+      const state = this as unknown as ActionState;
+      most = {
+        recent: Math.max(most.recent, this.recentActions().length),
+        seen: Math.max(most.seen, state.recentSeen.size + (state.agentSeen?.size ?? 0)),
+      };
+    };
+    disposers.push(() => { (TurnFold.prototype as unknown as { drain(): void }).drain = drain; });
+    const source = () => createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] });
+    const store = how === 'healthy' ? memoryStore() : { ...memoryStore(), async write() { throw new Error('disk gone'); } };
+    const timeline = await createSessionTimeline(source(), {
+      sessionId: 'long', newEpoch: () => 'e', now, turnStore: store, onError: () => {}, reopen: () => ({ source: source(), journal: null }),
+    });
+    disposers.push(() => timeline.dispose());
+    await timeline.catchUp();
+    // One action a turn: at most the newest a snapshot shows timed, and ids remembered only for the turn still open.
+    expect(most.recent).toBeLessThanOrEqual(RECENT_ACTION_MAX_ENTRIES);
+    expect(most.seen).toBeLessThanOrEqual(1);
+    const snapshot = await timeline.getSnapshot();
+    expect({ recentActions: snapshot.recentActions, lastActionAt: snapshot.lastActionAt })
+      .toEqual({ recentActions: shown.recentActions, lastActionAt: shown.lastActionAt });
+  });
+}
