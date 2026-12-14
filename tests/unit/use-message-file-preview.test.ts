@@ -340,7 +340,7 @@ describe('useMessageFilePreview', () => {
     await act(async () => { openPreview?.(video); await Promise.resolve() })
 
     expect(container.querySelector('[data-testid="preview-content"]')).not.toBeNull()
-    expect(bytesMocks.videoAddress).toHaveBeenCalledWith(video.source)
+    expect(bytesMocks.videoAddress).toHaveBeenCalledWith(video.source, undefined)
     expect(bytesMocks.attachmentBytes).not.toHaveBeenCalled()
     expect(bytesMocks.openAttachmentInSystemApp).not.toHaveBeenCalled()
   })

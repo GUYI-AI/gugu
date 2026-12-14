@@ -11,7 +11,7 @@ import { createReactHarness } from '../../../support/testHarness'
 const t = vi.hoisted(() => (key: string) => key)
 vi.mock('react-i18next', async original => ({ ...await original<typeof import('react-i18next')>(), useTranslation: () => ({ t }) }))
 const attachmentBytes = vi.hoisted(() => vi.fn(async () => ({ status: 'ready', blob: new Blob(['not text']), link: {}, acknowledged: Promise.resolve() })))
-const videoAddress = vi.hoisted(() => vi.fn(async () => ({ url: 'https://cdn.invalid/clip', expiresAt: Date.now() + 60_000 })))
+const videoAddress = vi.hoisted(() => vi.fn(async (_source: unknown, _metadata?: unknown) => ({ url: 'https://cdn.invalid/clip', expiresAt: Date.now() + 60_000 })))
 vi.mock('@/lib/attachmentBytes', async original => ({ ...await original<object>(), attachmentBytes, videoAddress }))
 const video: FileMetadata = { status: 'ready', revision: { source: 'managed-object', item_id: 'shared', file_name: 'clip.MP4', content_type: 'video/mp4', size_bytes: 1717, sha256: 'a'.repeat(64), updated_at: 'r1' } }
 const readMetadata = vi.hoisted(() => vi.fn<() => Promise<FileMetadata>>())
@@ -40,6 +40,8 @@ it('a cold open waits for the file\'s own type, then streams the video; nothing 
   expect(attachmentBytes).not.toHaveBeenCalled(); expect(videoAddress).not.toHaveBeenCalled()
   await act(async () => { answer(video) })
   await vi.waitFor(() => expect(videoAddress).toHaveBeenCalledTimes(1))
+  // The answer it waited for goes to the read: the video's link is signed without resolving the file again.
+  expect(videoAddress).toHaveBeenCalledWith({ kind: 'item', itemId: 'shared' }, video)
   await vi.waitFor(() => expect(harness.container.querySelector('video')).not.toBeNull())
   expect(attachmentBytes).not.toHaveBeenCalled()
 })

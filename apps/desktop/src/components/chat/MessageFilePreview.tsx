@@ -176,7 +176,7 @@ async function readPreview(file: PreviewFile | HostedPreviewFile, kind: Document
   // A video whose bytes are on this machine (held, sent from here, or kept from an earlier open) plays from their address;
   // one only in the object store, from its signed link. One kept on another machine is read whole, with its progress.
   if (kind === 'video' && file.source.kind !== 'hosted' && !file.document && !sentFileCopy(file.source, revisionSha(file.fileMetadata))) {
-    const address = await videoAddress(file.source)
+    const address = await videoAddress(file.source, file.fileMetadata)
     if (address) return { content: null, ...address }
   }
   const { blob, acknowledged, updatedAt } = await previewBytes(file, { shown: true, progress })

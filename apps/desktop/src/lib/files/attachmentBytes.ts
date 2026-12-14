@@ -114,10 +114,11 @@ async function attachmentPreview(source: AttachmentSource, metadata?: FileMetada
  * Where a <video> reads a file in ranges: this machine's copy, else the object store's signed link (renewable); ❌ read
  * whole. Null: its bytes are kept only where they are read whole (another machine). The caller releases it.
  */
-export async function videoAddress(source: AttachmentSource): Promise<{
+export async function videoAddress(source: AttachmentSource, metadata?: FileMetadata): Promise<{
   videoUrl: string; expiresAt: number; renew?: () => Promise<{ videoUrl: string; expiresAt: number }>; release: () => Promise<void>
 } | null> {
-  const preview = await attachmentPreview(source)
+  // `metadata`: the file's answer the caller already holds (a preview that waited for it): not asked again.
+  const preview = await attachmentPreview(source, metadata)
   if (preview.status !== 'ready') throw new Error(preview.status)
   const here = await localAttachmentUrl(preview.revision.sha256, preview.revision.content_type).catch(async (error: unknown) => { await preview.dispose(); throw error })
   if (here) {
