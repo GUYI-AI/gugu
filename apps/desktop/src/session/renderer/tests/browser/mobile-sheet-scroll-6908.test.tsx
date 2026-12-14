@@ -125,6 +125,27 @@ it('share intake, mixed: text + 3 images + 25 files keep the text and the thumbn
 });
 
 
+it('puts a text share on the same signed preview ruler as a document', async () => {
+  await page.viewport(348, 694);
+  setLocalePreference('zh-CN');
+  document.documentElement.dataset.theme = 'light';
+  document.documentElement.setAttribute('data-phone-root', '');
+  mount(<LocalizationProvider><ShareIntakeSheet share={{
+    text: '分享内容', files: [], failures: [],
+  }} open onDone={() => {}} onClosed={() => {}} /></LocalizationProvider>);
+  await until('the text share is visible', () => !!sheet('share-intake-sheet')?.querySelector('.gg-si-text'));
+  const box = sheet('share-intake-sheet')!;
+  await until('the text share entrance finishes', () => box.getAnimations().every(animation => animation.playState === 'finished'));
+  const text = box.querySelector('.gg-si-text')!;
+  const rect = text.getBoundingClientRect();
+  expect(rect.left).toBeCloseTo(36, 0);
+  expect(rect.top).toBeCloseTo(92, 0);
+  expect(getComputedStyle(text).color).toBe(getComputedStyle(box).color);
+  if (import.meta.env.VITE_PHONE_2694_A_CAPTURE) await page.screenshot({
+    path: '__screenshots__/phone-2694-a/F66-text-348x694.png', animations: 'disabled',
+  });
+});
+
 it('shows the Android-share destination chooser without sending anything on arrival', async () => {
   await page.viewport(348, 694);
   setLocalePreference('zh-CN');
@@ -145,7 +166,7 @@ it('shows the Android-share destination chooser without sending anything on arri
   expect(preview.getBoundingClientRect().left - sheet('share-intake-sheet')!.getBoundingClientRect().left).toBeCloseTo(20, 1);
   expect(getComputedStyle(preview.querySelector('.gg-si-file')!).fontSize).toBe('12px');
   expect(getComputedStyle(preview.querySelector('.gg-si-file')!).lineHeight).toBe('16px');
-  expect(getComputedStyle(close.querySelector('svg')!).width).toBe('22px');
+  expect(getComputedStyle(close.querySelector('svg')!).width).toBe('18px');
   const row = page.elementLocator(sheet('share-intake-sheet')!.querySelector('[data-pick-row]')!);
   await expect.element(row).toBeVisible();
   expect(onDone).not.toHaveBeenCalled();

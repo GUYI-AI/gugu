@@ -274,3 +274,11 @@
   border: 0 !important;
   background: transparent !important;
 }
+
+/* F12/F13 use the shared U6 back control; the page title keeps the signed 68px inset. */
+[data-phone-shell] :is([data-partner-page='requests'], [data-partner-page='add']) [data-phone-header-row] {
+  gap: 16px;
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+  letter-spacing: -0.025em;
+}

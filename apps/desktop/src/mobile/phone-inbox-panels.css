@@ -101,6 +101,11 @@
   justify-content: space-between;
   gap: 8px;
 }
+/* F03: title and close share the same bottom-sheet header. Reserve the signed
+ * 40px title-to-copy interval without an absolute offset fixed to the viewport. */
+:root[data-phone-root] .gg-phone-bottom-sheet-header:has(+ .gg-camera-permission-body) {
+  margin-block-end: -10px;
+}
 :root[data-phone-root] .gg-camera-permission-body .gg-camera-permission-description {
   font-size: var(--phone-label);
   line-height: var(--phone-label-line);

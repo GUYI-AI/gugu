@@ -143,6 +143,8 @@ it('shows the phone scanner permission sheet with a separate cancel and enable a
   const description = sheet.querySelector('.gg-camera-permission-description')!;
   expect(getComputedStyle(description).fontSize).toBe('12px');
   expect(getComputedStyle(description).lineHeight).toBe('16px');
+  const cameraTitle = sheet.querySelector('.gg-phone-bottom-sheet-title-row h2')!;
+  expect(description.getBoundingClientRect().top - cameraTitle.getBoundingClientRect().top).toBeCloseTo(40, 0);
   await capture('F03');
   await userEvent.keyboard('{Tab}');
   expect(document.activeElement).toBe(sheet.querySelector('.gg-phone-sheet-drag-handle'));
@@ -215,7 +217,9 @@ it('confirms a phone invite directly on the existing token-gated card', async ()
   await capture('F11-invite-scan-origin');
   await capture('F14');
   await userEvent.keyboard('{Tab}');
-  expect(document.activeElement).toBe(frame.querySelector('.gg-group-invite-sheet-header button'));
+  expect(document.activeElement).toBe(frame.querySelector('.gg-phone-sheet-drag-handle'));
+  await userEvent.keyboard('{Tab}');
+  expect(document.activeElement).toBe(frame.querySelector('.gg-phone-bottom-sheet-close'));
   await card.getByRole('button', { name: /申请加入/ }).click();
   await expect.element(card).toHaveAttribute('data-state', 'pending');
   expect(inviteRpc.request).toHaveBeenCalledExactlyOnceWith(group.public_id, 'fixture-token');
@@ -239,6 +243,11 @@ it('opens existing phone request and add-contact pages from Partners', async () 
   await until('the requests page opens', () => !!document.querySelector('[data-partner-page=requests]'));
   const requests = page.elementLocator(document.querySelector('[data-partner-page=requests]')!);
   await expect.element(requests.getByRole('tab', { name: i18n.t('contacts:friendRequests.groupTab') })).toBeVisible();
+  const requestsHeader = document.querySelector('[data-partner-page="requests"] [data-phone-header-row]')!;
+  const requestsTitle = document.createRange();
+  requestsTitle.selectNode(requestsHeader.lastChild!);
+  expect(getComputedStyle(requestsHeader).fontSize).toBe('15px');
+  expect(requestsTitle.getBoundingClientRect().left).toBeCloseTo(68, 0);
   await capture('F12');
   await requests.getByRole('button', { name: i18n.t('contacts:common.back') }).click();
   await page.getByTestId('phone-partners-add').click();
@@ -246,6 +255,11 @@ it('opens existing phone request and add-contact pages from Partners', async () 
   expect(getComputedStyle(input).fontSize).toBe('15px');
   expect(getComputedStyle(input).lineHeight).toBe('20px');
   await expect.element(page.getByTestId('friend-search-my-id')).toBeVisible();
+  const addHeader = document.querySelector('[data-partner-page="add"] [data-phone-header-row]')!;
+  const addTitle = document.createRange();
+  addTitle.selectNode(addHeader.lastChild!);
+  expect(getComputedStyle(addHeader).fontSize).toBe('15px');
+  expect(addTitle.getBoundingClientRect().left).toBeCloseTo(68, 0);
   await capture('F13');
 });
 
