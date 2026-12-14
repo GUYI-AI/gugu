@@ -90,11 +90,12 @@ export type HostedPreviewFile = Omit<PreviewFile, 'source' | 'document'> & { sou
  * 预览要读的那份字节:经 lib/attachmentBytes(签名链接 + Cache Storage);条目删了就说出来。
  * shown:先显示、后核验,`acknowledged` 失败时由显示它的预览撤下;下载不走这条。progress:读到哪了(预览的进度条)。
  */
-async function previewBytes(file: PreviewFile | HostedPreviewFile, options: { shown?: true; progress?: FileProgress } = {}): Promise<{ blob: Blob; acknowledged?: Promise<void>; updatedAt?: string }> {
+/** `sha256`: the bytes read, as the read resolved them (a miss resolves the file afresh), where that is known. */
+async function previewBytes(file: PreviewFile | HostedPreviewFile, options: { shown?: true; progress?: FileProgress } = {}): Promise<{ blob: Blob; acknowledged?: Promise<void>; updatedAt?: string; sha256?: string | null }> {
   if (file.source.kind === 'hosted') return { blob: await file.source.read(options.progress) }
   // A file this device sent this run is read from here: while it uploads, and after, without downloading it back.
   const sent = file.document ? null : sentFileCopy(file.source, revisionSha(file.fileMetadata))
-  if (sent) return { blob: sent }
+  if (sent) return { blob: sent, sha256: revisionSha(file.fileMetadata) }
   if (file.document && file.source.kind === 'item') {
     const { readChatFolderText } = await import('../../lib/chatFolder')
     const document = await readChatFolderText({ id: file.source.itemId })
@@ -103,7 +104,7 @@ async function previewBytes(file: PreviewFile | HostedPreviewFile, options: { sh
   }
   const bytes = await attachmentBytes(file.source, options.shown ? 'shown' : 'full', undefined, file.document ? undefined : file.fileMetadata, options.progress)
   if (bytes.status !== 'ready') throw new Error(bytes.status)
-  return bytes
+  return { ...bytes, sha256: bytes.link.sha256 }
 }
 
 /**
@@ -111,7 +112,7 @@ async function previewBytes(file: PreviewFile | HostedPreviewFile, options: { sh
  * ranges); anything else, its bytes — as text for what is read as text. A file gone throws `gone`. The chat's preview and
  * a peek beside an App (AppPeek) read it this one way.
  */
-type PreviewRead = { content: string | ArrayBuffer | null; file?: PreviewFile | HostedPreviewFile; kind?: DocumentPreviewKind; updatedAt?: string; binary?: boolean; text?: true; acknowledged?: Promise<void>; videoUrl?: string; expiresAt?: number; renew?: () => Promise<{ videoUrl: string; expiresAt: number }>; release?: () => Promise<void>; error?: string; retryable?: boolean; transient?: true; errorStatus?: 'gone' | 'expired' | 'missing' | 'failed' }
+type PreviewRead = { content: string | ArrayBuffer | null; file?: PreviewFile | HostedPreviewFile; kind?: DocumentPreviewKind; sha256?: string | null; updatedAt?: string; binary?: boolean; text?: true; acknowledged?: Promise<void>; videoUrl?: string; expiresAt?: number; renew?: () => Promise<{ videoUrl: string; expiresAt: number }>; release?: () => Promise<void>; error?: string; retryable?: boolean; transient?: true; errorStatus?: 'gone' | 'expired' | 'missing' | 'failed' }
 class OfflinePreviewRead extends Error {
   constructor(readonly holder: NonNullable<Awaited<ReturnType<typeof unreadableHolder>>>, cause: unknown) { super(holderText(holder), { cause }) }
 }
@@ -190,19 +191,19 @@ async function readPreview(file: PreviewFile | HostedPreviewFile, kind: Document
     const address = await videoAddress(file.source)
     if (address) return { content: null, ...address }
   }
-  const { blob, acknowledged, updatedAt } = await previewBytes(file, { shown: true, progress })
+  const { blob, acknowledged, updatedAt, sha256 } = await previewBytes(file, { shown: true, progress })
   if (kind === 'image' || kind === 'video') {
     const url = URL.createObjectURL(blob), release = async () => URL.revokeObjectURL(url)
-    return kind === 'video' ? { content: null, videoUrl: url, expiresAt: Infinity, acknowledged, release } : { content: url, acknowledged, release }
+    return kind === 'video' ? { content: null, videoUrl: url, expiresAt: Infinity, acknowledged, release, sha256 } : { content: url, acknowledged, release, sha256 }
   }
   // A `.ts` / `.mts` is TypeScript or a recording whatever type it was stored with; only its bytes tell. A recording is shown
   // like any video this preview cannot play.
-  if (kind === 'text' && await isMpegTsVideo(file.fileName, blob)) return { content: null, binary: true, acknowledged }
+  if (kind === 'text' && await isMpegTsVideo(file.fileName, blob)) return { content: null, binary: true, acknowledged, sha256 }
   if (kind === 'unsupported') {
     const text = unknownFileText(await blob.arrayBuffer())
-    return text === null ? { content: null, binary: true, acknowledged } : { content: text, text: true, acknowledged }
+    return text === null ? { content: null, binary: true, acknowledged, sha256 } : { content: text, text: true, acknowledged, sha256 }
   }
-  return { content: kind === 'text' || kind === 'markdown' || kind === 'html' ? await blob.text() : await blob.arrayBuffer(), acknowledged, updatedAt }
+  return { content: kind === 'text' || kind === 'markdown' || kind === 'html' ? await blob.text() : await blob.arrayBuffer(), acknowledged, updatedAt, sha256 }
 }
 
 /** The host's preview wherever a file opens: messages, the chat's folder and an App's peek. */
@@ -246,9 +247,10 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
   const file = shownResource.current === resource ? read?.file ?? readingFile : openedFile
   // A generic type in the answer never chooses how the file is shown, on the first read or after it, with its name or a new
   // one (a `clip.MP4` renamed `notes.pdf` and still generic is the same text). The same bytes keep the kind they were last
-  // shown as (a PDF refreshed as octet-stream stays a PDF); bytes never shown take the opener's. Name and freshness are
+  // shown as (a PDF refreshed as octet-stream stays a PDF), by the digest the read received, not the projection
+  // that chose its first viewer; bytes never shown take the opener's. Name and freshness are
   // taken. What is on screen keeps the kind it was read as.
-  const shownSameBytes = read?.kind !== undefined && read.file && revision && revisionSha(read.file.fileMetadata) === revision.sha256 ? read.kind : undefined
+  const shownSameBytes = read?.kind !== undefined && revision && read.sha256 != null && read.sha256 === revision.sha256 ? read.kind : undefined
   const readingKind = revision && isGenericMime(revision.content_type) ? shownSameBytes ?? classifyDocumentPreview(openedFile) : classifyDocumentPreview(readingFile)
   const kind = shownResource.current !== resource ? classifyDocumentPreview(openedFile) : read?.kind ?? readingKind
   // A type with no preview, of a known small size, is read once: its bytes may be text (.log, .conf, none).

@@ -12,7 +12,9 @@ const t = vi.hoisted(() => (key: string) => key)
 vi.mock('react-i18next', async original => ({ ...await original<typeof import('react-i18next')>(), useTranslation: () => ({ t }) }))
 /** The type the server holds for the file: the cloud preview provider refuses a video link for any other (fileProviders). */
 const server = vi.hoisted(() => ({ type: 'video/mp4' }))
-const attachmentBytes = vi.hoisted(() => vi.fn(async () => ({ status: 'ready', blob: new Blob(['plain words']), link: {}, acknowledged: Promise.resolve() })))
+/** The bytes a whole read received, as it resolved them (a cache miss resolves the file afresh). */
+const received = vi.hoisted(() => ({ sha256: 'a'.repeat(64) }))
+const attachmentBytes = vi.hoisted(() => vi.fn(async () => ({ status: 'ready', blob: new Blob(['plain words']), link: { sha256: received.sha256 }, acknowledged: Promise.resolve() })))
 const videoAddress = vi.hoisted(() => vi.fn(async (_source: unknown) => {
   if (!server.type.startsWith('video/')) throw new Error('File has no media preview')
   return { videoUrl: 'https://cdn.invalid/clip', expiresAt: Date.now() + 60_000, release: async () => {} }
@@ -27,7 +29,7 @@ const { MessageFilePreview, COLD_OPEN_TYPE_WAIT_MS } = await import('@/component
 const { followRendererSession, queryClient } = await import('@/lib/replica')
 let harness: ReturnType<typeof createReactHarness>
 beforeEach(() => {
-  queryClient.clear(); followRendererSession('SIGNED_IN', 'preview-reader'); onlineManager.setOnline(true); server.type = 'video/mp4'
+  queryClient.clear(); followRendererSession('SIGNED_IN', 'preview-reader'); onlineManager.setOnline(true); server.type = 'video/mp4'; received.sha256 = 'a'.repeat(64)
   attachmentBytes.mockClear(); videoAddress.mockClear(); readMetadata.mockReset()
   harness = createReactHarness()
 })
@@ -96,6 +98,21 @@ it('the same bytes refreshed with a generic type keep the kind they were shown a
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)) })
   // Read once, as the PDF it was confirmed to be: the generic refresh reads nothing again as the opener's text.
   expect(attachmentBytes).toHaveBeenCalledTimes(1)
+  expect(harness.container.textContent).not.toContain('plain words')
+})
+
+it('the kind is kept by the bytes the read received, not by the answer that chose the first viewer (6332466242)', async () => {
+  // The answer names PDF A; the read, resolving afresh, receives PDF B; the refresh names B with a generic type.
+  const a = answer('application/pdf'), b = answer('application/octet-stream')
+  if (a.status === 'ready' && b.status === 'ready') { a.revision.file_name = b.revision.file_name = 'notes.pdf'; b.revision.sha256 = 'b'.repeat(64); b.revision.updated_at = 'r2' }
+  received.sha256 = 'b'.repeat(64)
+  readMetadata.mockResolvedValueOnce(a).mockResolvedValue(b)
+  await open()
+  await vi.waitFor(() => expect(attachmentBytes).toHaveBeenCalledTimes(1))
+  const { chatFileMetadata } = await import('@/lib/fileMetadataReplica')
+  await act(async () => { await chatFileMetadata.fetch('shared') })
+  await vi.waitFor(() => expect(readMetadata).toHaveBeenCalledTimes(2))
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)) })
   expect(harness.container.textContent).not.toContain('plain words')
 })
 

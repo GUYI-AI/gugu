@@ -146,7 +146,7 @@ it('a streamed video the line stopped (its link still valid) is said as the line
 
 it('a streamed video whose expired link could not be renewed over a dropped line plays on from where it stopped', async () => {
   const { videoAddress } = await import('@/lib/attachmentBytes')
-  vi.mocked(videoAddress).mockImplementationOnce(async () => { read.videos++; return { videoUrl: 'blob:expired', expiresAt: 0, renew: async () => { throw Object.assign(new Error('fetch failed'), { code: 'NETWORK_ERROR' }) }, release: async () => {} } })
+  vi.mocked(videoAddress).mockImplementationOnce(async () => { read.videos++; return { videoUrl: 'blob:expired', expiresAt: 0, renew: async () => { throw Object.assign(new Error('fetch failed'), { code: 'NETWORK_ERROR' }) }, release: async () => {}, sha256: null } })
   await open(null, { kind: 'file', fileName: 'clip.mp4', mimeType: 'video/mp4', sizeBytes: 250_000_000, source: { kind: 'item', itemId: 'v2' } })
   const video = harness.container.querySelector('video')!
   Object.defineProperty(video, 'error', { value: { code: 2 }, configurable: true })
