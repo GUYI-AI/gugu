@@ -437,12 +437,8 @@
 }
 
 /* U22–U26: signed topic settings only; ordinary group/DM and desktop use their current chrome. */
-.gg-room-page-head[data-phone-topic-settings-head] {
-  --phone-header-height: 64px;
-  --phone-header-glass: color-mix(in oklab, var(--card) 80%, transparent);
-}
+/* U6 centers the back hitbox on the shared 52px page header. */
 .gg-room-page-head[data-phone-topic-settings-head] .gg-room-page-title { transform: none; }
-.gg-room-page-head[data-phone-topic-settings-head] [data-phone-page-back] { --phone-header-inset: 0px; }
 .gg-room-page-head[data-phone-topic-settings-head] + [data-phone-details='topic'] { padding-block-start: 12px !important; }
 [data-phone-details='topic'] .gg-phone-topic-name {
   /* The 44px edit hit target fits the same 56px row as the 40px topic mark. */

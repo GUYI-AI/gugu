@@ -550,17 +550,24 @@ it('Lane B U20/U21: signed topic heading and creation target at 348px', async ()
   const create = page.getByRole('button', { name: '新建智能体', exact: true })
   const more = header.querySelector<HTMLElement>('.gg-pane-actions > .gg-icon-btn:last-child')!
   const [headY, chipRect] = [header.getBoundingClientRect().y, chip.getBoundingClientRect()]
-  expect([chipRect.x, chipRect.y - headY, chipRect.width, chipRect.height]).toEqual([112, 8, 124, 44])
+  expect([header.offsetHeight, chipRect.x, chipRect.y - headY, chipRect.width, chipRect.height]).toEqual([52, 115, 8, 118, 36])
+  const chipStyle = getComputedStyle(chip)
+  expect([chipStyle.paddingTop, chipStyle.paddingRight, chipStyle.paddingBottom, chipStyle.paddingLeft]).toEqual(['6px', '4px', '6px', '6px'])
   expect(chip.textContent).toContain('安卓体验')
   expect(chip.textContent).not.toMatch(/设计组|#/)
   const label = chip.querySelector<HTMLElement>('.truncate')!
   expect([getComputedStyle(label).fontSize, getComputedStyle(label).fontWeight]).toEqual(['15px', '600'])
   expect(chip.querySelector('[data-phone-topic-avatar] [data-group-face]')).toBeTruthy()
   const badge = chip.querySelector<HTMLElement>('[data-phone-topic-avatar]')!.getBoundingClientRect()
-  expect([badge.width, badge.height]).toEqual([28, 28])
-  for (const [element, x] of [[back, 8], [create.element(), 248], [more, 296]] as const) {
+  expect([badge.width, badge.height, badge.y + badge.height / 2 - headY]).toEqual([24, 24, 26])
+  for (const [element, x] of [[back, 8], [create.element(), 252], [more, 296]] as const) {
     const box = element.getBoundingClientRect()
-    expect([box.x, box.y - headY, box.width, box.height]).toEqual([x, 8, 44, 44])
+    expect([box.x, box.y - headY, box.width, box.height]).toEqual([x, 4, 44, 44])
+    expect(box.y + box.height / 2 - headY).toBe(26)
+    const face = getComputedStyle(element, '::before')
+    expect([face.top, face.right, face.bottom, face.left]).toEqual(['4px', '4px', '4px', '4px'])
+    const glyph = element.querySelector('svg')!.getBoundingClientRect()
+    expect([glyph.width, glyph.height]).toEqual([20, 20])
     expect(element.contains(document.elementFromPoint(box.x + 22, box.y + 22))).toBe(true)
   }
   await captureLaneB('U20-U21-topic-header')
@@ -580,14 +587,14 @@ it.each([
   const label = chip.querySelector<HTMLElement>('.truncate')!
   const box = chip.getBoundingClientRect()
   const [back, create, more] = [...header.querySelectorAll<HTMLElement>('.gg-icon-btn')]
-  expect(box.width).toBeGreaterThan(124)
+  expect(box.width).toBeGreaterThan(118)
   if (truncated) expect(box.width).toBe(188)
   else expect(box.width).toBeLessThan(188)
-  expect(box.height).toBe(44)
+  expect(box.height).toBe(36)
   expect(label.scrollWidth > label.clientWidth).toBe(truncated)
   expect(back.getBoundingClientRect().right).toBeLessThanOrEqual(box.left)
   expect(box.right).toBeLessThanOrEqual(create.getBoundingClientRect().left)
-  expect([create.getBoundingClientRect().left, more.getBoundingClientRect().left]).toEqual([248, 296])
+  expect([create.getBoundingClientRect().left, more.getBoundingClientRect().left]).toEqual([252, 296])
   if (truncated) await captureLaneB('U20-long-topic-header')
 })
 
@@ -603,12 +610,15 @@ it('Lane B U22/U23/U24/U26: signed topic settings and real controls at 348px', a
   const details = host.querySelector<HTMLElement>('[data-phone-details=topic]')!
   const header = host.querySelector<HTMLElement>('[data-phone-topic-settings-head]')!
   const back = header.querySelector<HTMLElement>('[data-phone-page-back]')!
-  expect([header.offsetHeight, back.getBoundingClientRect().y - header.getBoundingClientRect().y]).toEqual([64, 10])
-  expect(getComputedStyle(back, '::before').inset).toBe('0px')
+  const backBox = back.getBoundingClientRect()
+  const backGlyph = back.querySelector('svg')!.getBoundingClientRect()
+  expect([header.offsetHeight, backBox.width, backBox.height, backBox.y + backBox.height / 2 - header.getBoundingClientRect().y]).toEqual([52, 44, 44, 26])
+  expect(getComputedStyle(back, '::before').inset).toBe('4px')
+  expect([backGlyph.width, backGlyph.height]).toEqual([20, 20])
   expect(getComputedStyle(details).paddingBlockStart).toBe('12px')
   const pageTop = header.getBoundingClientRect().y
   expect(['.gg-room-identity small', '.gg-room-section-heading'].map(selector =>
-    details.querySelector(selector)!.getBoundingClientRect().y - pageTop)).toEqual([136, 304])
+    details.querySelector(selector)!.getBoundingClientRect().y - pageTop)).toEqual([124, 292])
   const title = details.querySelector('[data-testid=group-name-display] > div > span')!
   expect(title.getBoundingClientRect().x).toBe(76)
   expect([getComputedStyle(title).textAlign, getComputedStyle(title).fontSize, getComputedStyle(title).lineHeight, getComputedStyle(title).fontWeight]).toEqual(['start', '15px', '20px', '600'])
@@ -618,14 +628,14 @@ it('Lane B U22/U23/U24/U26: signed topic settings and real controls at 348px', a
   const row = details.querySelector<HTMLElement>('[data-testid=group-settings-members]')!
   // k-27, section-by-section from the top of the app (not including the native status bar).
   const at = (selector: string) => details.querySelector(selector)!.getBoundingClientRect().y - pageTop
-  expect(at('.gg-phone-topic-members-head'), 'member row').toBe(156)
-  expect(at('.gg-phone-topic-member-preview > li > :first-child'), 'first member avatar').toBe(216)
-  expect(at('.gg-phone-topic-member-preview > li > span[title]'), 'first member name').toBe(252)
-  expect(at('.gg-room-notification > span'), 'notification label').toBe(328)
-  expect(at('.gg-room-levels button'), 'first notification option').toBe(364)
-  expect(at('.gg-room-pin > span'), 'pin label').toBe(422)
-  expect(at('.gg-room-pin [data-slot=switch-track]'), 'pin track').toBe(418)
-  expect(at('.gg-phone-topic-leave'), 'leave tile').toBe(468)
+  expect(at('.gg-phone-topic-members-head'), 'member row').toBe(144)
+  expect(at('.gg-phone-topic-member-preview > li > :first-child'), 'first member avatar').toBe(204)
+  expect(at('.gg-phone-topic-member-preview > li > span[title]'), 'first member name').toBe(240)
+  expect(at('.gg-room-notification > span'), 'notification label').toBe(316)
+  expect(at('.gg-room-levels button'), 'first notification option').toBe(352)
+  expect(at('.gg-room-pin > span'), 'pin label').toBe(410)
+  expect(at('.gg-room-pin [data-slot=switch-track]'), 'pin track').toBe(406)
+  expect(at('.gg-phone-topic-leave'), 'leave tile').toBe(456)
   const [people, arrow] = [...row.querySelectorAll('svg')].map(x => x.getBoundingClientRect())
   expect([people.x, people.width, row.querySelector('.gg-room-row-label')!.getBoundingClientRect().x, arrow.x]).toEqual([20, 20, 52, 260])
   const add = page.getByTestId('topic-add-members')
