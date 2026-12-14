@@ -24,6 +24,17 @@ describe('chat list preview words', () => {
     expect(chatPreviewText({ ...oldRow, last_message_send_group_size: 2 })).toBe('[2 attachments]')
   })
 
+  it.each([
+    ['[left](u) [notes](<https://example.test/a)b>) [right](v)', 'left notes right'],
+    ['See [notes](<https://example.test/a(b>) before Friday) then submit', 'See notes before Friday) then submit'],
+    ['请看![图](<a ) b.png> "图 (")再确认', '请看再确认'],
+    ['[notes](<https://example.test/a)b', 'notes'],
+    ['[notes](<a)b incomplete\nKeep this) sentence', 'notes Keep this) sentence'],
+  ])('keeps parentheses inside an angle-bracket destination out of the preview: %s', (source, words) => {
+    expect(chatPreviewText({ last_message_preview: source })).toBe(words)
+    expect(markdownPlainText(source)).toBe(words)
+  })
+
   it('draws a single message as its stored preview', () => {
     expect(chatPreviewText({ last_message_preview: 'hello', last_message_notice: null, last_message_send_group_size: null })).toBe('hello')
     expect(chatPreviewText({ last_message_preview: 'a.png', last_message_notice: null, last_message_send_group_size: 1 })).toBe('a.png')

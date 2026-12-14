@@ -52,7 +52,7 @@ function AnnotationCanvas({ item, image, viewerPicture, mobile, onCancel, onDone
   }, [image, rasterKey])
   useLayoutEffect(() => {
     if (!editor.vectors.current || !colors) return
-    try { renderVectors(editor.vectors.current, editor.doc, colors, editor.hovered ?? editor.selected, editor.scale, editor.cropDraft) }
+    try { renderVectors(editor.vectors.current, editor.doc, colors, editor.selected, editor.hovered, editor.scale, editor.cropDraft) }
     catch (failure) { setRenderError(messageForUser(failure)) }
   }, [editor.doc, editor.selected, editor.hovered, editor.scale, editor.cropDraft, colors, editor.vectors])
   const textShape = editor.doc.shapes.find(shape => shape.id === editor.editingText && shape.kind === 'text')

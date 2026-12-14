@@ -69,15 +69,19 @@ const obfuscateRenderer = parseObfuscateFlag(process.env.GUGU_OBFUSCATE_RENDERER
 
 // @@@5813 更新说明的取件地址 —— 官网帮助中心里这个端的那一份。内容的家在官网,应用只是读者。
 //
-// ⚠️ 这个常量**只给 web / 手机壳用**:它们的 origin 是普通 https,站点对这一支发了
+// ⚠️ 这组地址**只给 web / 手机壳用**:它们的 origin 是普通 https,站点对这一支发了
 // Access-Control-Allow-Origin(nginx snippet gugu-landing-body.conf),渲染层自己取得到。
 // Electron 那条路一律走主进程,按 process.platform 现算地址 —— 见 updateFeeds.ts。
-// 所以这里烘的是 android:web 构建就是手机端那份产物。
+// iOS 与 Android 壳装的是同一份 web 产物(cap:sync / cap:sync:ios 都是 build:renderer),
+// 所以两端的地址都烘进去,由渲染层按运行时的 Capacitor 平台挑(releaseNotes.ts phoneChangelogUrl)。
 // 单点仍在 apps/desktop/electron/updateFeeds.json,与 electron 侧读同一个值,改域名不会漂。
 const updateFeeds = JSON.parse(
   readFileSync(fileURLToPath(new URL('./apps/desktop/electron/updateFeeds.json', import.meta.url)), 'utf-8'),
 ) as { site: string; market: string }
-const changelogUrl = new URL('help/release-notes/android/changelog.json', updateFeeds.site).toString()
+const changelogUrls = {
+  android: new URL('help/release-notes/android/changelog.json', updateFeeds.site).toString(),
+  ios: new URL('help/release-notes/ios/changelog.json', updateFeeds.site).toString(),
+}
 // The App market's base URL for the page (phoneApps.ts), baked from the same file so the renderer never imports it.
 const marketUrl = updateFeeds.market
 const buildTestNotes = process.env.GUGU_TEST_NOTES ?? ''
@@ -686,7 +690,7 @@ export default defineConfig(({ command }) => ({
     ...bakedSupabaseDefine,
     __GUGU_TIER__: JSON.stringify(guguTier),
     __APP_VERSION__: JSON.stringify(appVersion),
-    __GUGU_CHANGELOG_URL__: JSON.stringify(changelogUrl),
+    __GUGU_CHANGELOG_URLS__: JSON.stringify(changelogUrls),
     __GUGU_MARKET_URL__: JSON.stringify(marketUrl),
     __GUGU_BUILD_TAG__: JSON.stringify(buildTag),
     __GUGU_TEST_NOTES__: JSON.stringify(buildTestNotes),

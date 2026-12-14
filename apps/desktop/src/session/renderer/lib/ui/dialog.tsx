@@ -2,7 +2,6 @@ import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import * as React from 'react';
 import { UiPortalContainerProvider, useUiPopupZIndex } from '@gugu/session-ui/react/primitives';
 import { Dialog as CommonDialog } from '@/components/ui/Dialog';
-import { Button } from '@renderer/lib/ui/button';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { cn } from '@renderer/utils/utils';
 import { noteOverlayRequest } from '@/lib/localRendererDiagnostics';
@@ -15,7 +14,7 @@ function Dialog({ onOpenChange, ...props }: DialogPrimitive.Root.Props) {
   }} />;
 }
 
-function DialogPortal({ ...props }: DialogPrimitive.Portal.Props) {
+function DialogPortal(props: React.ComponentProps<typeof CommonDialog.Portal>) {
   return <CommonDialog.Portal data-slot="dialog-portal" {...props} />;
 }
 
@@ -70,18 +69,11 @@ function DialogContent({
 function DialogHeader({
   className,
   ...props
-}: React.ComponentProps<'div'> & { showCloseButton?: boolean }) {
+}: Omit<React.ComponentProps<typeof CommonDialog.Header>, 'closeLabel' | 'contentClassName'>) {
   return <CommonDialog.Header closeLabel={translateSessionMessage('common.close')} contentClassName={className} {...props} />;
 }
 
-function DialogFooter({
-  className,
-  showCloseButton = false,
-  children,
-  ...props
-}: React.ComponentProps<'div'> & {
-  showCloseButton?: boolean;
-}) {
+function DialogFooter({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div
       data-slot="dialog-footer"
@@ -90,19 +82,13 @@ function DialogFooter({
         className
       )}
       {...props}
-    >
-      {children}
-      {showCloseButton && (
-        <DialogPrimitive.Close render={<Button variant="outline" />}>Close</DialogPrimitive.Close>
-      )}
-    </div>
+    />
   );
 }
 
 function DialogTitle({ className, ...props }: React.ComponentProps<typeof CommonDialog.Title>) {
   return (
     <CommonDialog.Title
-      data-slot="dialog-title"
       // @@@type-role (Refs #6106) — 原来是 `text-xs` + tertiary-passive:比自己的 Description
       // (text-sm + muted)小一档又淡一档,层级是倒的。弹层里要有一个明显的主对象。
       className={cn('text-[length:var(--font-title)] font-medium', className)}
@@ -114,7 +100,6 @@ function DialogTitle({ className, ...props }: React.ComponentProps<typeof Common
 function DialogDescription({ className, ...props }: React.ComponentProps<typeof CommonDialog.Description>) {
   return (
     <CommonDialog.Description
-      data-slot="dialog-description"
       className={cn(
         'leading-relaxed text-[var(--text-secondary)] *:[a]:underline *:[a]:underline-offset-3 *:[a]:hover:text-foreground',
         className

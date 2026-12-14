@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto'
 import { act } from 'react'
+import * as notices from '@/lib/notices'
+import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { TimelineAfterResult, TimelineOlderResult, TimelineSnapshot } from '@gugu/session-core/session-record/contract'
 import {
@@ -130,6 +132,45 @@ it('shares an older-page request and prepends the result only once', async () =>
   expect(view.read().timeline.turns.map((turn) => turn.id)).toEqual(['older', 'tail'])
   await act(async () => { await view.read().loadOlder() })
   expect(client.fetchOlder).toHaveBeenCalledTimes(1)
+})
+
+it('reports an older-page failure separately and retires it on retry without clearing a send failure', async () => {
+  const notify = vi.spyOn(notices, 'notify').mockReturnValue('notice')
+  const dismiss = vi.spyOn(notices, 'dismissNotice').mockImplementation(() => {})
+  const { client } = wire()
+  const view = reader(client, 'older-retry')
+  client.fetchOlder.mockRejectedValueOnce(new Error('History interrupted')).mockResolvedValueOnce({
+    epoch: 'a', turns: [{ ...snapshot('a', 'older').turns[0], seq: 2 }], hasOlder: false,
+  })
+  await view.render()
+  await vi.waitFor(() => expect(view.read().link).toBe('ok'))
+  client.sendSessionText.mockRejectedValueOnce(new Error('Not sent'))
+  await act(async () => { await expect(view.read().send('Hello')).rejects.toThrow('Not sent') })
+  await act(async () => { await view.read().loadOlder() })
+  expect(view.read().actionError).toBe('Not sent')
+  expect(notify).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ tier: 'error', description: 'History interrupted' }))
+  const key = notify.mock.calls[0][0].key
+  expect(key).toBeTruthy()
+  expect(dismiss).not.toHaveBeenCalledWith(key)
+  await act(async () => { await view.read().loadOlder() })
+  expect(client.fetchOlder).toHaveBeenCalledTimes(2)
+  expect(view.read().timeline.turns.map(turn => turn.id)).toEqual(['older', 'tail'])
+  expect(dismiss).toHaveBeenCalledWith(key)
+  expect(view.read().actionError).toBe('Not sent')
+})
+
+it('says the history above is missing when the host let it go (olderLost), and keeps saying so', async () => {
+  const notify = vi.spyOn(notices, 'notify').mockReturnValue('notice')
+  const dismiss = vi.spyOn(notices, 'dismissNotice').mockImplementation(() => {})
+  const { client } = wire()
+  const view = reader(client, 'older-lost')
+  client.fetchOlder.mockResolvedValue({ epoch: 'a', turns: [], hasOlder: false, olderLost: true })
+  await view.render()
+  await vi.waitFor(() => expect(view.read().link).toBe('ok'))
+  await act(async () => { await view.read().loadOlder() })
+  expect(view.read().timeline).toMatchObject({ hasOlder: false, olderLost: true })
+  expect(notify).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ tier: 'error', title: translateSessionMessage('transcript.condition.historyFailed') }))
+  expect(dismiss).not.toHaveBeenCalled()
 })
 
 it('drops an older page queued before a new host epoch and ignores pushes from the retired epoch', async () => {

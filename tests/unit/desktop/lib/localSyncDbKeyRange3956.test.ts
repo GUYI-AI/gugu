@@ -55,7 +55,7 @@ describe('local IM cache reads and clears by account key range (#3956)', () => {
       const request = factory.open('gugu.localSync.v2')
       request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error)
     })
-    const stores = [...db.objectStoreNames].filter((name) => name !== 'retired_accounts' && name !== 'migration')
+    const stores = [...db.objectStoreNames].filter((name) => !['retired_accounts', 'migration', 'account_epochs', 'account_reclaim'].includes(name))
     expect(stores.sort()).toEqual([...IM_STORE_NAMES].sort())
     const write = db.transaction(stores, 'readwrite')
     for (const name of stores) {
@@ -68,7 +68,7 @@ describe('local IM cache reads and clears by account key range (#3956)', () => {
     await new Promise((resolve, reject) => { write.oncomplete = resolve; write.onabort = () => reject(write.error) })
     db.close()
     const adapter = await openLocalSyncDb(factory)
-    await adapter.commit([{ type: 'clearAccount', accountId: 'account-a' }])
+    await adapter.retireAccount!('account-a')
     adapter.close()
     const after = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = factory.open('gugu.localSync.v2')
@@ -81,6 +81,79 @@ describe('local IM cache reads and clears by account key range (#3956)', () => {
     })))
     after.close()
     expect(Object.fromEntries(stores.map((name, n) => [name, owners[n]]))).toEqual(Object.fromEntries(stores.map((name) => [name, ['account-ab']])))
+  })
+
+  it('pages reads, hides old rows before reclamation, and resumes an interrupted sweep without deleting the new generation', async () => {
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange)
+    const factory = new IDBFactory()
+    const original = await openLocalSyncDb(factory)
+    const padding = 'x'.repeat(2_048)
+    for (let offset = 0; offset < 1_000; offset += 100) {
+      await original.commit(Array.from({ length: 100 }, (_, index) => ({
+        type: 'put' as const, store: 'roster' as const,
+        value: { ...room('account-a', String(offset + index).padStart(4, '0')), padding },
+      })))
+    }
+    await original.commit([{ type: 'put', store: 'roster', value: room('account-ab', 'other') }])
+    const cursor = FakeObjectStore.prototype.openCursor
+    const samples: Array<{ rows: number; bytes: number; ms: number }> = []
+    const save = (sample: (typeof samples)[number], value: unknown) => {
+      sample.rows++
+      sample.bytes += new TextEncoder().encode(JSON.stringify(value)).length
+    }
+    const cursors = vi.spyOn(FakeObjectStore.prototype, 'openCursor').mockImplementation(function (this: InstanceType<typeof FakeObjectStore>, ...args: Parameters<typeof cursor>) {
+      const request = cursor.call(this, ...args)
+      if (this.name === 'roster') {
+        const sample = { rows: 0, bytes: 0, ms: 0 }, started = performance.now()
+        request.addEventListener('success', () => { if (request.result) save(sample, request.result.value) })
+        this.transaction.addEventListener('complete', () => { sample.ms = performance.now() - started; samples.push(sample) })
+      }
+      return request
+    })
+    const stale = await openLocalSyncDb(factory)
+    expect((await stale.loadAccount('account-a')).roster).toHaveLength(1_000)
+    expect(Math.max(...samples.map(sample => sample.rows))).toBeLessThanOrEqual(128)
+    expect(Math.max(...samples.map(sample => sample.bytes))).toBeLessThanOrEqual(256 * 1024 + 2_200)
+    expect(samples.reduce((sum, sample) => sum + sample.rows, 0)).toBe(1_000)
+    cursors.mockRestore()
+    const keysBefore = FakeObjectStore.prototype.getAllKeys
+    let interrupted = false
+    const keysSpy = vi.spyOn(FakeObjectStore.prototype, 'getAllKeys').mockImplementation(function (this: InstanceType<typeof FakeObjectStore>, ...args: Parameters<typeof keysBefore>) {
+      const request = keysBefore.call(this, ...args)
+      request.addEventListener('success', () => {
+        if (this.name === 'roster' && request.result.length && !interrupted) {
+          interrupted = true
+          this.transaction.abort()
+        }
+      })
+      return request
+    })
+    await original.commit([{ type: 'clearAccount', accountId: 'account-a' }])
+    expect((await original.loadAccount('account-a')).roster).toEqual([])
+    await expect(stale.commit([{ type: 'put', store: 'roster', value: room('account-a', 'late') }])).rejects.toThrow('another window')
+    await original.commit([{ type: 'put', store: 'roster', value: room('account-a', 'new') }])
+    await vi.waitFor(() => expect(interrupted).toBe(true))
+    keysSpy.mockRestore()
+    stale.close()
+    original.close()
+    const resumed = await openLocalSyncDb(factory)
+    const probe = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = factory.open('gugu.localSync.v2')
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+    await vi.waitFor(async () => {
+      const count = await new Promise<number>((resolve, reject) => {
+        const request = probe.transaction('roster').objectStore('roster').count(IDBKeyRange.bound(['account-a'], ['account-a', []]))
+        request.onsuccess = () => resolve(request.result)
+        request.onerror = () => reject(request.error)
+      })
+      expect(count).toBe(0)
+    })
+    expect(keys(await resumed.loadAccount('account-a')).roster).toEqual(['account-a/new'])
+    expect(keys(await resumed.loadAccount('account-ab')).roster).toEqual(['account-ab/other'])
+    resumed.close()
+    probe.close()
   })
 
   it('keeps an account whose id the cleared one prefixes, and lands the clear before the put queued after it', async () => {

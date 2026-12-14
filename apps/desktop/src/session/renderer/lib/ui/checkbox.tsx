@@ -3,7 +3,11 @@ import { CheckIcon, Minus } from '@/lib/icons'
 import { cn } from '@renderer/utils/utils';
 
 /** Indeterminate (some of what it stands for is on) is a dash on the checked fill, as the session history's checkbox draws it. */
-function Checkbox({ className, indeterminate, ...props }: CheckboxPrimitive.Root.Props) {
+function Checkbox({ className, indeterminate, ...props }: CheckboxPrimitive.Root.Props & {
+  checked: boolean;
+  defaultChecked?: never;
+}) {
+  const Mark = indeterminate ? Minus : CheckIcon;
   return (
     <CheckboxPrimitive.Root
       data-slot="checkbox"
@@ -18,7 +22,7 @@ function Checkbox({ className, indeterminate, ...props }: CheckboxPrimitive.Root
         data-slot="checkbox-indicator"
         className="grid place-content-center text-current transition-none [&>svg]:size-3"
       >
-        {indeterminate ? <Minus absoluteStrokeWidth strokeWidth={3} /> : <CheckIcon absoluteStrokeWidth strokeWidth={3} />}
+        <Mark absoluteStrokeWidth strokeWidth={3} />
       </CheckboxPrimitive.Indicator>
     </CheckboxPrimitive.Root>
   );

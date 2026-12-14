@@ -13,6 +13,8 @@ type SearchFieldProps = Omit<InputPrimitive.Props, 'className' | 'type'> &
   ClearAction & {
     /** 导航列(通讯录左栏)里的框:与列里的行同形 —— 胶囊、无常驻边框、浅底;聚焦时边框照常出现。 */
     variant?: 'nav'
+    type?: 'search' | 'text'
+    inputClassName?: string
     className?: string
     ref?: Ref<HTMLInputElement>
   }
@@ -22,9 +24,11 @@ export function SearchField({
   className,
   clearLabel,
   disabled,
+  inputClassName,
   onClear,
   placeholder,
   ref,
+  type = 'search',
   value,
   variant,
   ...props
@@ -51,7 +55,7 @@ export function SearchField({
       <InputPrimitive
         {...props}
         ref={ref}
-        type="search"
+        type={type}
         value={value}
         disabled={disabled}
         placeholder={placeholder}
@@ -62,10 +66,12 @@ export function SearchField({
           'text-[length:var(--font-body)] text-[var(--fg)] outline-none',
           'placeholder:text-[var(--muted-fg)]',
           'disabled:cursor-not-allowed [&::-webkit-search-cancel-button]:hidden',
+          inputClassName,
         )}
       />
       {hasClearAction ? (
         <Button
+          disabled={disabled}
           aria-label={clearLabel}
           title={clearLabel}
           variant="ghost"

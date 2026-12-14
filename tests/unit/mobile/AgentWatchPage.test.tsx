@@ -29,7 +29,7 @@ const session = {
 } satisfies SessionpageSessionSummary
 
 vi.mock('../../../apps/desktop/src/store/devicesContext', () => ({
-  useDevicesStore: vi.fn(() => ({ devices: deviceStore.devices })),
+  useDevicesStore: vi.fn(() => ({ devices: deviceStore.devices, loading: false, error: null })),
 }))
 vi.mock('../../../apps/desktop/src/mobile/agent-watch/useAgentWatchAlerts', () => ({
   useAgentWatchAlerts: vi.fn(),
@@ -107,7 +107,7 @@ beforeEach(() => {
     is_online: true,
     capabilities: { terminals: [], runtimes: [] },
   }]
-  mockedUseDevicesStore.mockImplementation(() => ({ devices: deviceStore.devices } as ReturnType<typeof useDevicesStore>))
+  mockedUseDevicesStore.mockImplementation(() => ({ devices: deviceStore.devices, loading: false, error: null } as ReturnType<typeof useDevicesStore>))
 })
 afterEach(() => {
   harness.cleanup()
@@ -272,7 +272,7 @@ describe('AgentWatchPage native back routing', () => {
 
     await harness.render(createNode(AgentWatchRoot, {}))
     expect(hook).toHaveBeenCalledTimes(1)
-    expect(hook.mock.calls[0]).toEqual([deviceStore.devices])
+    expect(hook.mock.calls[0]).toEqual([deviceStore.devices, { rosterRead: true }])
   })
 
   // #6448 页头状态读机器推来的最新一份(与列表、提醒同一份读数),❌ 停在点进来那一刻的快照。

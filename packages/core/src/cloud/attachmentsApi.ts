@@ -34,6 +34,8 @@ export interface AttachmentsEndpoint {
    * `configuredEndpoint` leaves it unset and its uploads stay one form request.
    */
   signedParts?: boolean
+  /** The owning outbox, not the object transport, budgets whole-file retries. */
+  singleFormAttempt?: boolean
 }
 
 /** This build's server (config), with `token`. */
@@ -98,7 +100,8 @@ export class AttachmentsError extends Error {
   }
 }
 
-async function call(endpoint: AttachmentsEndpoint, route: string, body: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
+/** `retrying`: a file read's request is asked again (the line or a busy server failed it): its reader says it waits. */
+async function call(endpoint: AttachmentsEndpoint, route: string, body: Record<string, unknown>, signal?: AbortSignal, retrying?: () => void): Promise<unknown> {
   signal?.throwIfAborted()
   const url = `${endpoint.supabaseUrl.replace(/\/+$/, '')}/functions/v1/attachments/${route}`
   const request = async () => {
@@ -123,7 +126,7 @@ async function call(endpoint: AttachmentsEndpoint, route: string, body: Record<s
     return json
   }
   return route === 'file-download' || route === 'file-resolve'
-    ? retryFileDownload(() => ({ stage: route === 'file-download' ? 'signature' : 'metadata', url }), request, signal)
+    ? retryFileDownload(() => ({ stage: route === 'file-download' ? 'signature' : 'metadata', url }), request, signal, retrying && (async () => retrying()))
     : request()
 }
 
@@ -193,7 +196,7 @@ async function uploadThen<T>(endpoint: AttachmentsEndpoint, file: { bytes: Uint8
       return await retryWhileOtherUploads(() => use(plan!.staging_key!), options?.signal)
     } catch (error) {
       const code = objectRefusal(error)
-      if (!code || retried.has(code)) throw error
+      if (!code || retried.has(code) || endpoint.singleFormAttempt && plan.status !== 'stored' && !plan.parts) throw error
       retried.add(code)
       // A stored answer has no permit to send under: ask again, which uploads when the bytes are gone.
       if (code === 'upload_missing') { if (plan.status === 'stored') upload.plan = undefined; continue }
@@ -486,7 +489,8 @@ async function sendAttachmentPlan(endpoint: AttachmentsEndpoint, form: Attachmen
   }
   const init = objectUploadRequest(form, file, signal)
   const attempts = { used: 0 }
-  const posted = await retryUploadRequest(() => sendAttachmentRequest(endpoint, form.url, init, size, onProgress), attempts, signal)
+  const post = () => sendAttachmentRequest(endpoint, form.url, init, size, onProgress)
+  const posted = endpoint.singleFormAttempt ? await post() : await retryUploadRequest(post, attempts, signal)
   // The final object is never overwritten. Its store refusing (OSS 409, Supabase 409 or 400 "Duplicate") goes on to
   // finish, which looks at the object itself: there and the declared size → registered; gone → upload_missing; another
   // size → upload_changed. Once finish has said the object is missing, a refusal is the store's own: said with its status.
@@ -734,7 +738,7 @@ async function storeManagedAttachment(endpoint: AttachmentsEndpoint, upload: Dec
       await uploadWithPermit(endpoint, plan, file, mayExist, partAttempts, progress => hooks.onProgress?.(progress, attempt), hooks.signal)
       return plan
     } catch (error) {
-      if (!(error instanceof AttachmentsError) || hooks.stopped?.()) throw error
+      if (!(error instanceof AttachmentsError) || hooks.stopped?.() || endpoint.singleFormAttempt && !plan.parts) throw error
       const retry = managedUploadRetry(error, upload, plan, { revalidated, reopened, rolled })
       if (retry === 'revalidate') {
         revalidated = { requestId: upload.requestId, expiresAt: plan.expires_at }

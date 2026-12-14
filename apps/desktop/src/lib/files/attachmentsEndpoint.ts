@@ -3,6 +3,7 @@ import { filePictureKey } from '../../components/markdown/pictureBox'
 // 渲染层调 attachments 函数(core 的那一份客户端,packages/core/src/cloud/attachmentsApi.ts):这个构建的服务器,登录的人现在的令牌。
 import { AttachmentsError, commitAttachment, declareAttachment, drawImagePreviews, placeAttachment, withUploadedAttachment, type AttachmentsEndpoint, type CommitArgs, type DeclaredAttachment } from '@gugu/core/cloud/attachmentsApi'
 import { attachmentsEndpoint } from '../attachmentServer'
+import { xhrAttachmentUpload } from '../attachmentUploadTransport'
 import { beginAttachmentUpload } from '../attachmentUploads'
 import { imagePreview, imageSize } from '../imagePreview'
 import { resolveFileMimeType, sniffFileMimeType } from '@gugu/core/shared/ui/attachmentModels'
@@ -146,10 +147,16 @@ export async function placeFolderFile(file: File, to: FolderFileTarget, options:
   }
   if (!item) {
     const endpoint = await attachmentsEndpoint()
-    item = await withUploadedAttachment(endpoint, { bytes: file, name, contentType: mimeType }, { chat_id: to.chatId, as: to.owner }, staging_key => {
+    const transfer = { ...endpoint, singleFormAttempt: true }
+    item = await withUploadedAttachment(transfer, { bytes: file, name, contentType: mimeType }, { chat_id: to.chatId, as: to.owner }, staging_key => {
       signal?.throwIfAborted()
       return placeAttachment(endpoint, { staging_key, chat_id: to.chatId, file_name: name, as_user_id: to.owner, content_type: mimeType })
-    }, { signal, onProgress: onProgress && (progress => onProgress(progress.loaded, progress.total ?? file.size)) }) as { id: string; filename?: unknown }
+    }, {
+      signal, onProgress: onProgress && (progress => onProgress(progress.loaded, progress.total ?? file.size)),
+      // The permit bounds the whole upload and XHR reports progress for its idle clock. Without a valid
+      // expiry keep the bounded default: once the last byte leaves, the idle clock no longer runs.
+      onPlan: plan => { transfer.upload = Number.isFinite(Date.parse(plan.expires_at ?? '')) ? xhrAttachmentUpload : endpoint.upload },
+    }) as { id: string; filename?: unknown }
   }
   const size = mimeType.startsWith('image/') ? await imageSize(file) : undefined
   if (size) rememberPictureSize(filePictureKey({ itemId: item.id }), size)

@@ -19,6 +19,7 @@ import { buildAgentForest, flattenForest, useAgentParents, type AgentTreeNode } 
 import { SearchHitRow, SearchMap, type Hit } from './ContactsSearchHits'
 import { ContactsPageFrame } from './ContactsPageFrame'
 import { ContactsGrid } from './ContactsGrid'
+import { rowKeyActivate } from './contactsPanelStyles'
 
 // Results follow the sidebar sections and keep each matching agent in its family.
 // Desktop Find focuses this field; arrow keys follow the displayed order.
@@ -118,6 +119,7 @@ export function useDesktopContactSearch({ enabled, query, onQuery, sections, peo
       lookup ? (
         <ContactsGrid className="!mt-4">
           <ListRow role="button" tabIndex={0} selected onClick={() => onSearchEveryone(lookup)}
+            onKeyDown={rowKeyActivate(() => onSearchEveryone(lookup))}
             leading={<div className="grid size-[var(--avatar-sm)] shrink-0 place-items-center text-[var(--muted-fg)]"><Search size={16} /></div>}
             title={t('panel.lookupGuguNumber', { number: lookup })} />
         </ContactsGrid>

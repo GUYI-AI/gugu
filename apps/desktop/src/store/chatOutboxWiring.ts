@@ -1,5 +1,6 @@
 import type { TurnAnnotation } from '@gugu/session-core/acp/client'
 import { messageForUser, serverDenial } from '../lib/userFacingError'
+import { transferBudgetFull } from '@gugu/core/cloud/transferBudget'
 import { openTopicChat } from '../hooks/useTopicSurface'
 import type { AppForwardFilesDetail } from '../session/shared/extensions/app-runtime-protocol'
 import { AttachmentsError, sendAttachments, type CommitArgs, type ForwardArgs, type ShareArgs } from '@gugu/core/cloud/attachmentsApi'
@@ -315,7 +316,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
         const name = chat && chatDisplayName(chat, chat.peer_user_id ? io.identity(chat.peer_user_id)?.display_name : null)
         const chatName = name || i18n.t('outbox.chatById', { ns: 'messaging', id: record.chatId })
         failureFor(record).begin().failed({ title: i18n.t('outbox.offscreenFailure', { ns: 'messaging', chatName }), tier: 'error',
-          ...(serverDenial(record.lastError) ? { description: messageForUser(record.lastError) } : {}) })
+          ...(serverDenial(record.lastError) || transferBudgetFull(record.lastError) ? { description: messageForUser(record.lastError) } : {}) })
       }
     }
   }

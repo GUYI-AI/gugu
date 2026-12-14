@@ -1193,8 +1193,9 @@ export async function markInboxRowsRead(agentUserId: string, sources: readonly A
     await settleAccepted(agentUserId, sources, deps)
     clearInboxReceiptRetry(agentUserId)
   } catch (error) {
+    // supabase-js answers a request that got no response with status 0, keeping only the transport error's text.
     const status = (error as { status?: unknown } | null)?.status
-    if ((typeof status === 'number' && status >= 500) || isTransientNetworkError(error)) {
+    if ((typeof status === 'number' && (status === 0 || status >= 500)) || isTransientNetworkError(error)) {
       retryInboxReceipt(agentUserId, error, () => kickAgentInboxPull(agentUserId, deps, 'receipt-retry'))
     }
     throw error

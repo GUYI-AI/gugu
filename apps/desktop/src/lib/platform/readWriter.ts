@@ -49,11 +49,11 @@ export async function readOwnerNotificationSnapshot(deviceId: string | null, con
  * 云端的读位进发件箱(kind `read`,id 按流):落盘即受理,写不上时本地读位不回滚(它就是事实),跨重启接着推;
  * 同一条流只留最高的那个读位(入队合并)。本机会话的读写宿主 journal,失败照抛。
  */
-export async function writeRead(target: ReadTarget, options: { answered?: boolean } = {}): Promise<void> {
+export async function writeRead(target: ReadTarget, options: { answered?: boolean; queued?: () => void } = {}): Promise<void> {
   if (target.kind === 'native') {
     const api = await nativeReadApi(target.deviceId)
     await api.sessionVisible({ conversationId: target.conversationId, itemIds: [...target.itemIds] })
     return
   }
-  await enqueueRead(target, options.answered)
+  await enqueueRead(target, options.answered, options.queued)
 }

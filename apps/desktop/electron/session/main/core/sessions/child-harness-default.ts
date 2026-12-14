@@ -9,9 +9,7 @@
 
 import { KV } from '@main/db/kv';
 
-type ChildHarnessRecord = { harness: string };
-
-const childHarnessKV = new KV<Record<string, ChildHarnessRecord>>('agent-child-harness-default');
+const childHarnessKV = new KV<Record<string, { harness: string }>>('agent-child-harness-default');
 
 /** 记下这个 agent 的子 agent 默认 harness。记不下就让建 agent 那一步失败 —— ❌ 建出一个设置丢了的 agent。 */
 export async function recordChildHarnessDefault(agentUserId: string, harness: string): Promise<void> {

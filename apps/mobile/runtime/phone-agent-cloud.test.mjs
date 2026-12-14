@@ -195,3 +195,17 @@ test('a phone clock 4 h 17 min fast refreshes the owner token once, not on every
     assert.ok((await cloud.session()).expires_at * 1000 > Date.now() + 3_000_000, 'the session handed on is on this phone’s clock')
   } finally { await cloud.close() }
 })
+
+test('only the exact native publication refusal stops ordinary delivery retries', async () => {
+  const denial = 'native_conversation_publication_denied'
+  const errors = [{ code: '42501', message: denial }, { code: '42501', message: 'other' }, { code: '500', message: denial }]
+  const cloud = createPhoneAgentCloud(config, () => undefined, async url =>
+    String(url).endsWith('/auth/v1/user') ? response({ id: ownerId }) : response(errors.shift(), 403))
+  try {
+    await cloud.start()
+    const publish = () => cloud.rpc('chat', 'publish_native_conversation_message', {})
+    await assert.rejects(publish, { code: denial })
+    await assert.rejects(publish, error => !error.code)
+    await assert.rejects(publish, error => !error.code)
+  } finally { await cloud.close() }
+})

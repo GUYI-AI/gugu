@@ -1,5 +1,6 @@
 import { agentFailureIsQuota, type AgentFailureReason } from './agentQuotaReason'
 import { turnFailureReason } from './ui/systemNotice'
+import { sliceWholeCharacters } from './unicodeSlice'
 
 /** The approved model-service failures, rendered as the Agent's own reply. */
 export const REPLY_FAILURE_REASONS = ['fiveHourQuota', 'weeklyQuota', 'monthlyQuota', 'creditsQuota', 'quota', 'rateLimited', 'modelUnavailable', 'authentication', 'network', 'timeout'] as const
@@ -41,7 +42,7 @@ const DETAIL_MAX = 2000
 export function turnFailureDetailLine(raw: string | undefined): string {
   const detail = raw?.trim()
   if (!detail) return ''
-  return DETAIL_LINE + (detail.length > DETAIL_MAX ? `${detail.slice(0, DETAIL_MAX)}…` : detail)
+  return DETAIL_LINE + (detail.length > DETAIL_MAX ? `${sliceWholeCharacters(detail, 0, DETAIL_MAX)}…` : detail)
 }
 
 export function turnFailureDetail(content: string | null | undefined): string | null {
