@@ -220,3 +220,56 @@ it('a video that never played here and fails as no source while online is still 
   expect(harness.container.textContent).not.toContain('chatArea.filePreview.offline')
   expect(harness.container.textContent).not.toContain('chatArea.filePreview.interrupted')
 })
+
+const renewing = (renew: () => Promise<{ videoUrl: string; expiresAt: number }>) => async () => {
+  const { videoAddress } = await import('@/lib/attachmentBytes')
+  vi.mocked(videoAddress).mockImplementationOnce(async () => { read.videos++; return { videoUrl: 'blob:expired', expiresAt: 0, renew, release: async () => {} } })
+}
+const failWith = async (video: HTMLVideoElement, code: number, readyState = 4) => {
+  Object.defineProperty(video, 'readyState', { value: readyState, configurable: true })
+  Object.defineProperty(video, 'error', { value: { code }, configurable: true })
+  await act(async () => { video.dispatchEvent(new Event('error')) })
+  await settle()
+}
+
+it('a link that came back between the renewed link going in and its load failing reads again at once, not on a later return', async () => {
+  await renewing(async () => ({ videoUrl: 'blob:renewed', expiresAt: Date.now() + 3_600_000 }))()
+  await open(null, { kind: 'file', fileName: 'clip.mp4', mimeType: 'video/mp4', sizeBytes: 250_000_000, source: { kind: 'item', itemId: 'v6' } })
+  const video = harness.container.querySelector('video')!
+  await act(async () => { video.dispatchEvent(new Event('loadedmetadata')) })
+  Object.defineProperty(video, 'currentTime', { value: 50, writable: true, configurable: true })
+  await act(async () => { link.os(false) })
+  await failWith(video, 2) // the expired link is renewed while offline: the renewed load begins with the line down
+  await act(async () => { link.os(true) }) // the only return, before the renewed load says it got nothing
+  await settle()
+  expect(read.videos).toBe(1)
+  await failWith(video, 4, 0)
+  expect(read.videos).toBe(2)
+})
+
+it('a renewed link whose answer no player plays, on a line that never broke, is said as a file that cannot be shown', async () => {
+  await renewing(async () => ({ videoUrl: 'blob:qtrle', expiresAt: Date.now() + 3_600_000 }))()
+  await open(null, { kind: 'file', fileName: 'clip.mp4', mimeType: 'video/mp4', sizeBytes: 250_000_000, source: { kind: 'item', itemId: 'v7' } })
+  const video = harness.container.querySelector('video')!
+  await act(async () => { video.dispatchEvent(new Event('loadedmetadata')) }) // a version that played
+  await failWith(video, 2) // renewed online
+  await failWith(video, 4, 0)
+  expect(harness.container.textContent).not.toContain('chatArea.filePreview.offline')
+  expect(harness.container.textContent).not.toContain('chatArea.filePreview.interrupted')
+})
+
+it('a renewal that answers after another file opened moves nothing of the new file', async () => {
+  let answer!: (value: { videoUrl: string; expiresAt: number }) => void
+  await renewing(() => new Promise(resolve => { answer = resolve }))()
+  await open(null, { kind: 'file', fileName: 'clip.mp4', mimeType: 'video/mp4', sizeBytes: 250_000_000, source: { kind: 'item', itemId: 'v8' } })
+  const video = harness.container.querySelector('video')!
+  Object.defineProperty(video, 'currentTime', { value: 77, writable: true, configurable: true })
+  await failWith(video, 2)
+  await open(null, { kind: 'file', fileName: 'other.mp4', mimeType: 'video/mp4', sizeBytes: 250_000_000, source: { kind: 'item', itemId: 'v9' } })
+  await act(async () => { answer({ videoUrl: 'blob:late', expiresAt: Date.now() + 3_600_000 }) })
+  await settle()
+  const other = harness.container.querySelector('video')!
+  Object.defineProperty(other, 'currentTime', { value: 0, writable: true, configurable: true })
+  await act(async () => { other.dispatchEvent(new Event('loadedmetadata')) })
+  expect(other.currentTime).toBe(0)
+})
