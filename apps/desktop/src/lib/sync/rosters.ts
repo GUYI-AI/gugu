@@ -19,6 +19,7 @@ import type { Channels } from '../connection/channels'
 import type { Clock } from '../connection/clock'
 import type { Link } from '../connection/link'
 import { rendererLogger } from '../log'
+import { AccountCacheResetError } from '../localSyncDb'
 import type { CellTable } from './cells'
 import { isListed } from './conversation'
 import { readRosters, type Roster, type RosterSeat, type StoredRoster } from './listAnswers'
@@ -159,7 +160,15 @@ export function createRosters(at: {
     at.store(rooms).then(() => {
       for (const chatId of rooms.keys()) unstored.delete(chatId)
       if (!unstored.size) { storeFailures = 0; clock.done(STORE) }
-    }, () => {
+    }, (error: unknown) => {
+      if (error instanceof AccountCacheResetError) {
+        // These cells were held before the cache reset. Read seats still being watched, rather than restoring them from memory.
+        unstored.clear()
+        storeFailures = 0
+        clock.done(STORE)
+        if (looked.size) doubt(() => true)
+        return
+      }
       for (const chatId of rooms.keys()) unstored.add(chatId)
       if (stopped || ++storeFailures >= STORE_TRIES) return
       clock.failed(STORE, () => { const again = [...unstored]; unstored.clear(); store(again) })

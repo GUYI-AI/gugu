@@ -49,6 +49,10 @@ export type LocalImDbOperation =
 
 /** An identity-only write failed after IndexedDB confirmed the owner is not retired. */
 export class IdentityWriteError extends Error {}
+/** An operation from a prior loaded generation must not be retried with that generation's rows. */
+export class AccountCacheResetError extends Error {
+  constructor() { super('Account cache was reset in another window') }
+}
 
 export interface LocalImDbAdapter {
   loadAccount(accountId: string): Promise<Record<ImStoreName, LocalImRow[]>>
@@ -744,8 +748,9 @@ function createIndexedDbAdapter(handle: IndexedDbHandle): LocalImDbAdapter {
               refused = true; abortEnqueue(new Error('Account cache changed before cleanup')); return
             }
             const loadedGeneration = loadedGenerations.get(owner)
-            if (loadedGeneration !== undefined && loadedGeneration !== epoch.generation && !cleared.has(owner)) {
-              refused = true; abortEnqueue(new Error('Account cache was reset in another window')); return
+            // A rebuild can put preserved outbox rows after its clear. It cannot transfer rows from an obsolete view.
+            if (loadedGeneration !== undefined && loadedGeneration !== epoch.generation) {
+              refused = true; abortEnqueue(new AccountCacheResetError()); return
             }
             epochs.set(owner, epoch)
             if (cleared.has(owner)) queueReclaim(transaction, owner, epoch.generation)
