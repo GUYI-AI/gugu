@@ -7,6 +7,9 @@ import { TRANSCRIPT_SOURCE_IDS, type TranscriptSource } from '@gugu/core/shared/
 import * as sessionServices from '../session-extension-services';
 import { parseRepositoryRef } from '@shared/repository-ref';
 import { sessionPageNumber, type AppSessionGroup, type AppSessionIndex } from '@shared/extensions/app-sessions';
+import { createLogger } from '../../../../foundation/lib/logger';
+
+const log = createLogger('apps/sessions');
 
 const invalid = (message: string): never => { throw Object.assign(new Error(message), { code: 'invalid' }); };
 function sourceOf(value: unknown): TranscriptSource | undefined {
@@ -54,7 +57,16 @@ export async function indexSessionsForApp(args: Record<string, unknown>): Promis
   // "not a repository" (an empty `.git`) is a plain folder; any other failure is this group's, said on it, never the index's.
   const repositoryOf = async (key: string): Promise<Pick<AppSessionGroup, 'repositoryUrl' | 'repositoryError'>> => {
     if (remotes.has(key)) return { repositoryUrl: parseRepositoryRef(remotes.get(key))?.repositoryUrl };
-    if (!isAbsolute(key) || await findRepoRoot(key) !== key) return {};
+    if (!isAbsolute(key)) return {};
+    let root: string | null;
+    try {
+      root = await findRepoRoot(key);
+    } catch (error) {
+      // Its disk could not be read this time: said on this group, never the index's failure, and read again next time.
+      log.error({ directory: key, code: (error as NodeJS.ErrnoException)?.code ?? null, error: String(error) }, 'repository root not read');
+      return { repositoryError: 'This folder could not be read just now; it is read again on the next request.' };
+    }
+    if (root !== key) return {};
     try {
       return { repositoryUrl: await (await sessionServices.fileRuntime()).repositoryOrigin(key) };
     } catch (error) {
@@ -62,7 +74,8 @@ export async function indexSessionsForApp(args: Record<string, unknown>): Promis
     }
   };
   const groupOf = async (directory: string | null): Promise<AppSessionGroup> => {
-    const group = localGroupOf(directory);
+    const { failed, ...group } = localGroupOf(directory);
+    if (failed) return { ...group, groupError: failed };
     if (!group.key) return group;
     if (!repositories.has(group.key)) repositories.set(group.key, repositoryOf(group.key));
     const { repositoryUrl, repositoryError } = await repositories.get(group.key)!;

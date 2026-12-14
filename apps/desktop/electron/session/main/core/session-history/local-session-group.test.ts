@@ -4,11 +4,12 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 // The process's descriptors, as the disk sees them: past `limit` reads in flight, a read fails with EMFILE.
-const descriptors = vi.hoisted(() => ({ inFlight: 0, most: 0, limit: Infinity }));
+const descriptors = vi.hoisted(() => ({ inFlight: 0, most: 0, limit: Infinity, failing: null as string | null }));
 vi.mock('node:fs/promises', async (original) => {
   const fs = await original<typeof import('node:fs/promises')>();
   const held = <A extends unknown[], R>(read: (...args: A) => Promise<R>) => async (...args: A): Promise<R> => {
     if (descriptors.inFlight >= descriptors.limit) throw Object.assign(new Error('EMFILE: too many open files'), { code: 'EMFILE' });
+    if (descriptors.failing && String(args[0]).startsWith(descriptors.failing)) throw Object.assign(new Error('EIO: i/o error'), { code: 'EIO' });
     descriptors.inFlight += 1;
     descriptors.most = Math.max(descriptors.most, descriptors.inFlight);
     try { return await read(...args); } finally { descriptors.inFlight -= 1; }
@@ -22,7 +23,7 @@ const { resetRepoRootCache } = await import('./repo-root');
 // 6,000 transcripts in 30 repositories × 20 folders, every third repository's folders reached through a worktree.
 
 let base: string;
-beforeEach(() => { resetRepoRootCache(); Object.assign(descriptors, { inFlight: 0, most: 0, limit: Infinity }); base = mkdtempSync(join(tmpdir(), 'session-groups-')); });
+beforeEach(() => { resetRepoRootCache(); Object.assign(descriptors, { inFlight: 0, most: 0, limit: Infinity, failing: null }); base = mkdtempSync(join(tmpdir(), 'session-groups-')); });
 afterEach(() => { rmSync(base, { recursive: true, force: true }); });
 
 function disk() {
@@ -72,5 +73,17 @@ it('600 worktrees, each its own marker, with 256 descriptors: every one grouped 
   const groupOf = await localGroupsOf([], worktrees);
   expect(worktrees.map(worktree => groupOf(worktree).key)).toEqual(worktrees.map((_, w) => realpathSync(repos[w % repos.length]!)));
   expect(descriptors.most).toBeLessThanOrEqual(16);
+});
+
+it('one folder that cannot be read (EIO) stands by itself, said; the rest group as ever, and the next request reads it again', async () => {
+  const { folders, repos } = disk();
+  const broken = folders[25]!;
+  descriptors.failing = broken;
+  const groupOf = await localGroupsOf([], folders);
+  expect(groupOf(broken)).toEqual({ key: broken, label: null, failed: 'EIO' });
+  expect(folders.filter(folder => folder !== broken).map(folder => groupOf(folder).key))
+    .toEqual(folders.filter(folder => folder !== broken).map((_, i, rest) => realpathSync(repos[Math.floor(folders.indexOf(rest[i]!) / 20)]!)));
+  descriptors.failing = null;
+  expect((await localGroupsOf([], [broken]))(broken), 'not kept: read again').toEqual({ key: realpathSync(repos[1]!), label: null });
 });
 

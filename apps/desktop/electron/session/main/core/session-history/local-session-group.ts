@@ -3,8 +3,12 @@ import { canonicalPathAsync, placeUnder, type CanonicalPath } from '@gugu/sessio
 import { isImplicitSessionHomeProjectId } from '@shared/core/projects/session-home-project';
 import { SESSION_HOME_SECTION_KEY, isSessionHomeDirectory } from '@shared/core/session-history/session-history';
 import { findRepoRoot } from './repo-root';
+import { createLogger } from '../../../../foundation/lib/logger';
 
-type LocalSessionGroup = { key: string | null; label: string | null };
+const log = createLogger('session-history/groups');
+
+/** `failed`: why this folder could not be grouped this time; it stands by itself, and the next request reads it again. */
+type LocalSessionGroup = { key: string | null; label: string | null; failed?: string };
 /** Folders grouped at once: each reads one entry at a time, so this bounds the descriptors a request holds. */
 const GROUPING_READS = 16;
 type SessionProject = { projectId: string; projectPath: CanonicalPath; projectName: string };
@@ -35,7 +39,15 @@ export async function localGroupsOf(projects: SessionProject[], directories: Ite
   const groups = new Map<string, LocalSessionGroup>();
   let next = 0;
   await Promise.all(Array.from({ length: Math.min(GROUPING_READS, named.length) }, async () => {
-    while (next < named.length) { const directory = named[next++]!; groups.set(directory, await groupOf(directory)); }
+    while (next < named.length) {
+      const directory = named[next++]!;
+      // One folder that could not be read is not the list's failure: its rows stand by themselves, said, never cached.
+      groups.set(directory, await groupOf(directory).catch((error: unknown) => {
+        const code = (error as NodeJS.ErrnoException)?.code ?? null;
+        log.error({ directory, code, error: String(error) }, 'session folder not grouped; listed by itself this time');
+        return { key: directory, label: null, failed: code ?? String(error) };
+      }));
+    }
   }));
   return (directory) => {
     if (!directory) return { key: null, label: null };

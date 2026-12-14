@@ -5,7 +5,8 @@ import type { ImportedTranscript, LocalTranscriptSession, TranscriptContext, Tra
  * `repositoryError`: this group's folder looked like a repository but git could not read it (the reason, as git said it).
  * Only this group carries it; the rest of the index is unaffected.
  */
-export type AppSessionGroup = { key: string | null; label: string | null; repositoryUrl?: string; repositoryError?: string };
+/** `groupError`: the folder could not be read to group it this time (it stands by itself); not a fact to keep. */
+export type AppSessionGroup = { key: string | null; label: string | null; repositoryUrl?: string; repositoryError?: string; groupError?: string };
 export type AppSessionIndexOptions = { project?: string; source?: TranscriptSource; offset?: number; limit?: number; device?: string; groupPaths?: string[] };
 export type AppSessionIndex = { rows: Array<LocalTranscriptSession & { group: AppSessionGroup }>; groups: Array<{ path: string; group: AppSessionGroup }>; total: number; pending: number; stale: boolean; nextOffset: number | null };
 export type AppSessionReadOptions = { filePath: string; source: TranscriptSource; offset?: number; limit?: number; view?: 'conversation' | 'context'; device?: string };

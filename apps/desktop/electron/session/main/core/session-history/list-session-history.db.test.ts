@@ -21,6 +21,8 @@ const mocks = vi.hoisted(() => ({
   repoRoots: {} as Record<string, string>,
   /** Folders asked for their repository. */
   rootAsks: 0,
+  /** A folder whose disk cannot be read this time (EIO). */
+  rootFails: null as string | null,
   remotes: {} as Record<string, string>,
   /** 目录 → git 打开它时说的错(stderr)。 */
   openErrors: {} as Record<string, string>,
@@ -52,6 +54,7 @@ vi.mock('@main/core/runtime/runtime-manager', () => ({ runtimeManager: { acquire
 vi.mock('./repo-root', () => ({
   findRepoRoot: async (directory: string) => {
     mocks.rootAsks += 1
+    if (directory === mocks.rootFails) throw Object.assign(new Error('EIO: i/o error'), { code: 'EIO' })
     const hit = Object.keys(mocks.repoRoots)
       .sort((a, b) => b.length - a.length)
       .find((prefix) => directory === prefix || directory.startsWith(`${prefix}/`));
@@ -340,6 +343,16 @@ describe('listSessionHistory', () => {
     expect(mocks.release).toHaveBeenCalledTimes(2);
     await expect(indexSessionsForApp({ groupPaths: ['relative'] })).rejects.toMatchObject({ code: 'invalid' });
   });
+
+  it('Apps: a group path whose disk cannot be read this time is said on its group; the page is still answered', async () => {
+    mocks.rootFails = '/broken'
+    mocks.localRows = [local({ providerSessionId: 'B1', cwd: '/repo/pkg' })]
+    try {
+      const index = await indexSessionsForApp({ groupPaths: ['/broken'] })
+      expect(index.groups).toEqual([{ path: '/broken', group: { key: '/broken', label: null, groupError: 'EIO' } }])
+      expect(index.rows).toHaveLength(1)
+    } finally { mocks.rootFails = null }
+  })
 
   it('Apps: a folder git calls "not a repository" is a plain folder; any other git failure stays on its own group', async () => {
     mocks.repoRoots = { '/repo': '/repo', '/empty-git': '/empty-git', '/dubious': '/dubious' };
