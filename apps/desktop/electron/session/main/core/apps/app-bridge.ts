@@ -727,7 +727,7 @@ export function unbindAppSurfaces(appId: string): void {
 }
 
 /** A chat's files a revision named, or `'all'` of them. */
-export type GroupFilesChange = { chatId: string; itemIds: readonly string[] | 'all' };
+type GroupFilesChange = { chatId: string; itemIds: readonly string[] | 'all' };
 
 /**
  * An agent's call to the App's program works on chats — their files and messages — only as that agent (170 10-19): what the

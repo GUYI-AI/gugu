@@ -72,7 +72,7 @@ function notifyResubscribed(deviceId: string, rejoin: boolean): void {
  * 换通道时,旧通道撤掉之前还要往那台机器说的一句(#625):经旧通道开的窗口,那台机器只认旧通道上的关窗 —— 不说,
  * 它要等心跳丢了(约 30 s)才收。
  */
-export type DeviceRpcFarewell = { type: string; payload: unknown }
+type DeviceRpcFarewell = { type: string; payload: unknown }
 
 /** 交接完、撤旧通道前最多等告别写出去多久;写不出去也照撤(那台机器照旧靠心跳收)。 */
 const FAREWELL_WRITE_MS = 2_000

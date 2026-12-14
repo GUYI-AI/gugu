@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { agentBeamSvg } from '@gugu/core/shared/ui/agentFace.mjs'
+import { Avatar } from './Avatar'
 import { useAvatarTheme } from '../lib/avatarTheme'
 import type { Expert } from '../lib/experts'
 import { EXPERT_FACE_COLORS } from '../assets/expert-faces/colors'
@@ -13,25 +13,31 @@ const dataUrl = (svg: string) => `data:image/svg+xml;charset=utf-8,${encodeURICo
 export function ExpertAvatar({ expert, size }: { expert: Pick<Expert, 'id' | 'slug' | 'name' | 'avatar'>; size: number }) {
   const theme = useAvatarTheme()
   const colors = expert.slug ? EXPERT_FACE_COLORS[expert.slug] : undefined
-  const [face, setFace] = useState<{ slug: string; svg: string } | null>(null)
+  const [face, setFace] = useState<{ slug: string; svg: string | null } | null>(null)
   useEffect(() => {
-    if (!expert.slug || !colors) return
+    if (expert.avatar || !expert.slug || !colors) return
     let live = true
     const slug = expert.slug
-    void loadFace(slug)?.then((svg) => { if (live) setFace({ slug, svg }) }, (error: unknown) => {
+    void Promise.resolve(loadFace(slug)).then((svg) => { if (live) setFace({ slug, svg }) }, (error: unknown) => {
+      if (live) setFace({ slug, svg: null })
       log.error({ slug, error }, 'failed to load the face')
     })
     return () => { live = false }
-  }, [expert.slug, colors])
+  }, [expert.avatar, expert.slug, colors])
   const src = useMemo(() => {
-    // Its own picture first (saved with it); then the market's face drawn from its slug; then the beam of its id.
-    if (expert.avatar) return expert.avatar
-    if (!colors) return dataUrl(agentBeamSvg(expert.id, theme))
-    return face?.slug === expert.slug ? dataUrl(expertFaceSvg(face.svg, colors[theme])) : null
-  }, [colors, expert.avatar, expert.id, expert.slug, face, theme])
-  const box = { width: size, height: size } as const
-  const blank = { ...box, background: colors?.[theme][0] }
-  return src
-    ? <img src={src} alt={expert.name} draggable={false} data-expert-avatar className="block flex-none rounded-full" style={box} />
-    : <span data-expert-avatar className="block flex-none rounded-full" style={blank} aria-label={expert.name} />
+    if (expert.avatar || !colors || !face?.svg || face.slug !== expert.slug) return expert.avatar
+    return dataUrl(expertFaceSvg(face.svg, colors[theme]))
+  }, [colors, expert.avatar, expert.slug, face, theme])
+  if (!expert.avatar && colors && face?.slug !== expert.slug) {
+    return (
+      <svg data-expert-avatar className="block flex-none" width={size} height={size} viewBox="0 0 1 1" role="img" aria-label={expert.name}>
+        <circle cx="0.5" cy="0.5" r="0.5" fill={colors[theme][0]} />
+      </svg>
+    )
+  }
+  return (
+    <div data-expert-avatar className="flex flex-none" onDragStart={event => event.preventDefault()}>
+      <Avatar name={expert.name} seed={expert.id} avatarUrl={src} isAgent size={size} />
+    </div>
+  )
 }
