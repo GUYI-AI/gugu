@@ -36,7 +36,7 @@
   [data-phone-shell] .gg-phone-inbox-title:has(> .gg-phone-link-down) { gap: 4px; }
   [data-phone-shell] .gg-phone-inbox-title > .gg-phone-link-down { min-inline-size: 8px; }
   [data-phone-shell] .gg-phone-inbox-title > .gg-phone-link-down > :first-child { flex-basis: 8px; }
-  [data-phone-shell] .gg-phone-inbox-title:has(> .gg-phone-link-down) > :first-child {
+  [data-phone-shell] .gg-phone-inbox-title > :first-child:has(+ .gg-phone-link-down) {
     flex: 0 1 auto;
     min-inline-size: 0;
     overflow: hidden;

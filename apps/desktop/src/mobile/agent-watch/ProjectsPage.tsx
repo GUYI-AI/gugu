@@ -247,8 +247,8 @@ export const ProjectsPage = observer(function ProjectsPage({
     nodes.some((node) => homeIds.has(node.item.deviceId) || onHome(node.children))
 
   return (
-    <AgentWatchScreen
-      title={<span className="gg-phone-projects-title">{t('agentWatch.projects.title')}</span>}
+    <div className="contents gg-phone-projects"><AgentWatchScreen
+      title={t('agentWatch.projects.title')}
       testId="agent-watch-projects"
       bodyRef={bodyRef}
       actions={
@@ -359,6 +359,6 @@ export const ProjectsPage = observer(function ProjectsPage({
       })}
 
       <SessionActions menu={sessionMenu} />
-    </AgentWatchScreen>
+    </AgentWatchScreen></div>
   )
 })

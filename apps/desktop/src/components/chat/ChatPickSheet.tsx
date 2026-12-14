@@ -118,7 +118,7 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
       ariaLabel={props.title}
       zIndex={props.zIndex}
     >
-      <div className="flex min-h-0 flex-1 flex-col">
+      <div className={cn("flex min-h-0 flex-1 flex-col", mobile && props.mobileSearchClear && "gg-phone-share-picker")}>
         {pickerHeader(props, mobile, t('common.close'))}
         <div className={cn('flex flex-col gap-2 !pb-2', mobile ? '!px-3' : '!px-5')}>
           {props.above}
@@ -167,7 +167,7 @@ function PickerSearch({ props, mobile, clearLabel, onKeyDown }: {
 function pickerHeader(props: ChatPickSheetProps, mobile: boolean, closeLabel: string) {
   const close = <IconButton aria-label={closeLabel} onClick={props.onClose}><X size={18} /></IconButton>
   return (
-    <div className={cn('flex items-center gap-2', mobile ? '!px-3 !pt-3 !pb-2' : '!px-5 !pt-4 !pb-3')}>
+    <div className={cn('gg-chat-picker-header flex items-center gap-2', mobile ? '!px-3 !pt-3 !pb-2' : '!px-5 !pt-4 !pb-3')}>
       {mobile ? close : null}
       <h3 className={cn('m-0 min-w-0 flex-1 truncate text-[length:var(--font-heading)] font-semibold text-[var(--fg)]', mobile && 'text-center')}>{props.title}</h3>
       {props.headerAction}
