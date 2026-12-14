@@ -97,7 +97,7 @@ final class GuguIOSInboxPump {
             sources.authorizeSession(agentId: agentId, sessionId: session, contextEpoch: epoch, extraChats: [chat]) { allowed in self.queue.async {
                 do {
                     _ = try allowed.get(); try self.require(agent, id: agentId)
-                    var projection: [String: Any] = ["ownerId": self.store.binding.ownerId, "agentUserId": agentId, "row": row]
+                    let projection: [String: Any] = ["ownerId": self.store.binding.ownerId, "agentUserId": agentId, "row": row]
                     let project: ([String: Any]) -> Void = { projection in
                         do {
                             try self.runtime.readDelivery(projection) { response in self.queue.async {
@@ -128,16 +128,7 @@ final class GuguIOSInboxPump {
                             } }
                         } catch { completion(.failure(error)) }
                     }
-                    let thread = row["thread_root_id"] as? String ?? (row["is_thread_root"] as? Bool == true ? source : nil)
-                    if let thread, let seq = row["seq"] as? Int {
-                        self.broker.perform(.chatHistory(chatId: chat, agentId: agentId, before: seq, limit: 20, thread: thread), binding: self.store.binding) { response in self.queue.async {
-                            do {
-                                try self.require(agent, id: agentId)
-                                guard let messages = try response.get() as? [[String: Any]] else { throw Self.failure("cloud_protocol_error", "Native thread history is not an array") }
-                                projection["threadMessages"] = Array(messages.reversed()); project(projection)
-                            } catch { completion(.failure(error)) }
-                        } }
-                    } else { project(projection) }
+                    project(projection)
                 } catch { completion(.failure(error)) }
             } }
         } catch { completion(.failure(error)) }

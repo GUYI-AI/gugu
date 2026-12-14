@@ -3,7 +3,7 @@ import { cdp, page, userEvent } from 'vitest/browser'
 import ComposerExpressionPicker from '@/components/chat/ComposerExpressionPicker'
 import { EmojiQuickPicker } from '@/components/chat/EmojiQuickPicker'
 import { Popover } from '@/components/ui/Popover'
-import { findComposerFluentEmoji } from '@/lib/stickers/composerFluentEmojiCatalog'
+import { composerFluentEmoji } from '@/lib/stickers/composerFluentEmojiCatalog'
 import { readExpressionPreferences } from '@/lib/stickers/expressionPreferences'
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
@@ -31,19 +31,15 @@ afterEach(async () => {
 function fixture(onPick: (emoji: string) => void) {
   return <Popover.Root open modal={false}>
     <Popover.Trigger style={{ margin: 90 }}>Emoji fixture</Popover.Trigger>
-    <ComposerExpressionPicker accountId={accountId} canStage={false} mobile={false} onClose={() => {}} onEmoji={onPick} onSticker={async () => false} />
+    <ComposerExpressionPicker accountId={accountId} mobile={false} onClose={() => {}} onEmoji={onPick} />
   </Popover.Root>
 }
 
-it('searches the one expanded catalog by Unicode and labels while retaining the original choices', () => {
-  const choices = findComposerFluentEmoji('')
+it('lists the one expanded catalog while retaining the original choices', () => {
+  const choices = composerFluentEmoji
   expect(choices).toHaveLength(103)
   expect(new Set(choices.map(({ emoji }) => emoji)).size).toBe(choices.length)
-  for (const value of ['🥲', '⏳', '❓']) expect(choices.some(({ emoji }) => emoji === value)).toBe(true)
-  for (const query of ['🎂', 'birthday cake', '生日蛋糕']) {
-    expect(findComposerFluentEmoji(query).map(({ emoji }) => emoji)).toEqual(['🎂'])
-  }
-  expect(findComposerFluentEmoji('lol').map(({ emoji }) => emoji)).toContain('😂')
+  for (const value of ['🥲', '⏳', '❓', '🎂']) expect(choices.some(({ emoji }) => emoji === value)).toBe(true)
 })
 
 it('opens with stills, previews only the hovered cell, and preserves plain Unicode recents', async () => {
@@ -53,15 +49,13 @@ it('opens with stills, previews only the hovered cell, and preserves plain Unico
   harness = createReactHarness()
   const onPick = vi.fn()
   await renderWithAppProviders(harness, fixture(onPick))
-  const search = page.getByRole('searchbox')
-  await search.fill('birthday cake')
   const cake = page.getByRole('button', { name: /add birthday cake to draft/i })
   await expect.element(cake).toBeVisible()
   expect(document.querySelector(playing)).toBeNull()
   expect(performance.getEntriesByType('resource').some(entry => entry.name.includes('.animated.webp'))).toBe(false)
   await cake.hover()
   await until('hover requests only the animated cake', () => document.querySelectorAll(playing + '[data-ready]').length === 1)
-  await search.hover()
+  await page.getByRole('tab', { name: 'Emoji', exact: true }).hover()
   await until('moving off the cell stops its animation', () => !document.querySelector(playing))
   await cake.click()
   expect(onPick).toHaveBeenCalledExactlyOnceWith('🎂')
@@ -73,9 +67,8 @@ it('follows the real keyboard focus, then honours reduced motion', async () => {
   await motion('no-preference')
   harness = createReactHarness()
   await renderWithAppProviders(harness, fixture(vi.fn()))
-  const search = page.getByRole('searchbox')
-  await search.fill('birthday cake')
-  await userEvent.keyboard('{ArrowDown}')
+  ;(page.getByRole('button', { name: /add birthday cake to draft/i }).element() as HTMLButtonElement).focus()
+  await userEvent.keyboard('{ArrowRight}')
   await until('keyboard focus requests the preview', () => !!document.querySelector(playing + '[data-ready]'))
   await motion('reduce')
   await until('reduced motion drops the animation', () => !document.querySelector(playing))
@@ -102,20 +95,17 @@ it('uses the shared picker in the phone tray with still-only entries', async () 
   await motion('no-preference')
   harness = createReactHarness()
   const onPick = vi.fn()
-  await renderWithAppProviders(harness, <ComposerExpressionPicker accountId={accountId} canStage={false} mobile
-    onClose={() => {}} onEmoji={onPick} onSticker={async () => false} />)
-  const search = page.getByRole('searchbox')
-  await search.fill('🫣')
+  await renderWithAppProviders(harness, <ComposerExpressionPicker accountId={accountId} mobile
+    onClose={() => {}} onEmoji={onPick} />)
   const peeking = page.getByRole('button', { name: /add face with peeking eye/i })
   await expect.element(peeking).toBeVisible()
-  await until('the static-only asset is decoded inside the tray', () => !!document.querySelector('[data-fluent-still][data-ready]'))
+  await until('the static-only asset is decoded inside the tray', () => !!peeking.element().querySelector('[data-fluent-still][data-ready]'))
   expect(document.querySelector(playing)).toBeNull()
   await peeking.click()
-  await search.fill('❓')
   const question = page.getByRole('button', { name: /add question/i })
   await expect.element(question).toHaveTextContent('❓')
   await until('the old question mark uses its new still-only artwork', () => {
-    const still = document.querySelector<HTMLImageElement>('[data-fluent-still][data-ready]')
+    const still = question.element().querySelector<HTMLImageElement>('[data-fluent-still][data-ready]')
     return Boolean(still?.src.includes('2753.static.webp'))
   })
   expect(document.querySelector(playing)).toBeNull()

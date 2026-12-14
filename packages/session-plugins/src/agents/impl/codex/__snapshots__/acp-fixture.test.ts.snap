@@ -212,10 +212,6 @@ exports[`Codex ACP fixture parsing > transcript 1`] = `
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 37,
-            "sha256": "224d88c58a86b69d319150d32302d7c6159a4a736769283369590badd74a09c5",
-          },
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:0:message:auto:assistant:0",
           "kind": "message",
           "role": "assistant",
@@ -245,10 +241,6 @@ exports[`Codex ACP fixture parsing > transcript 1`] = `
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 26,
-            "sha256": "24ca68fdd93b9311167027985bef8be63555d3fcfc098a6527a062556a9270f3",
-          },
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:1:message:auto:assistant:0",
           "kind": "message",
           "role": "assistant",
@@ -286,10 +278,6 @@ exports[`Codex ACP fixture parsing > transcript 1`] = `
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 107,
-            "sha256": "81c78aed9fe4a9fc687c222f4c4a456d6bfce0e4a85c0e4866c03da19ef566bd",
-          },
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:1:message:auto:assistant:1",
           "kind": "message",
           "role": "assistant",
@@ -321,10 +309,6 @@ exports[`Codex ACP fixture parsing > transcript 1`] = `
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 23,
-            "sha256": "c417a4d712a0e2a76d79d6dc0b0a15e13472e356caa2ba1beaff231dac725549",
-          },
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:2:message:auto:assistant:0",
           "kind": "message",
           "role": "assistant",
@@ -350,10 +334,6 @@ exports[`Codex ACP fixture parsing > transcript 1`] = `
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 13,
-            "sha256": "41619faab333c29f517cd75fe143c2512c7a8ca5a441875e2b720d9d1f1cab0b",
-          },
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:2:message:auto:assistant:1",
           "kind": "message",
           "role": "assistant",
@@ -382,10 +362,6 @@ exports[`Codex ACP fixture parsing > transcript 1`] = `
           "text": "Read \`packages/core/src/acp/agent-update.ts\` and \`packages/core/src/acp/session-machine.ts\`, then explain in two sentences how they relate.",
         },
         {
-          "content": {
-            "blocks": 66,
-            "sha256": "1546a779eb86dd5dca9185b80fd32a94a107fc55f93d22eb8e0459367cdd7ee0",
-          },
           "durationMs": 0,
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:3:thinking:auto:thinking:0",
           "kind": "thinking",
@@ -401,10 +377,6 @@ I think I need to form an answer after reviewing the relevant information. Using
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 22,
-            "sha256": "20060e15c21a074fae4706d4181078c834cbbd9b120e84fa93ae565e77be3da2",
-          },
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:3:message:auto:assistant:0",
           "kind": "message",
           "role": "assistant",
@@ -486,10 +458,6 @@ I think I need to form an answer after reviewing the relevant information. Using
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 29,
-            "sha256": "3025c7c0e0799f92391da5ea674e43e7eedb7f492e9a2c9586ceed4a155df5d0",
-          },
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:3:message:auto:assistant:1",
           "kind": "message",
           "role": "assistant",
@@ -519,10 +487,6 @@ I think I need to form an answer after reviewing the relevant information. Using
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 77,
-            "sha256": "c398795fd02a94181c100be3bbb37f65107a2ed0a68c9d983b9939e3fbd140f3",
-          },
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:3:message:auto:assistant:2",
           "kind": "message",
           "role": "assistant",
@@ -551,10 +515,6 @@ I think I need to form an answer after reviewing the relevant information. Using
           "text": "Make a checklist / todo plan for adding an optional \`foo: string\` field to AgentUpdate. Do NOT edit any files.",
         },
         {
-          "content": {
-            "blocks": 87,
-            "sha256": "8001c51daa29df0f62859229fb431cc7e2f17b4719001f7a560889c27f6d5cb4",
-          },
           "durationMs": 0,
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:4:thinking:auto:thinking:0",
           "kind": "thinking",
@@ -570,10 +530,6 @@ I need to respond with just a plan since the user is asking for a checklist or t
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 32,
-            "sha256": "2647b34634b8b769254b4ad7f1580b53b80c487cda0ce5341c79c4296ce6f17d",
-          },
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:4:message:auto:assistant:0",
           "kind": "message",
           "role": "assistant",
@@ -651,10 +607,6 @@ I need to respond with just a plan since the user is asking for a checklist or t
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 348,
-            "sha256": "bf1289c23cf59f5dad4a3226273052671665fcf64104f94ef4e32ed16e4ce7fc",
-          },
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:4:message:auto:assistant:1",
           "kind": "message",
           "role": "assistant",
@@ -688,10 +640,6 @@ I need to respond with just a plan since the user is asking for a checklist or t
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 19,
-            "sha256": "78e39e9369b03f008780e2693291ac477f6c14d6c66ecc89cd4169351c07e536",
-          },
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:5:message:auto:assistant:0",
           "kind": "message",
           "role": "assistant",
@@ -728,10 +676,6 @@ I need to respond with just a plan since the user is asking for a checklist or t
           "toolKind": "execute",
         },
         {
-          "content": {
-            "blocks": 81,
-            "sha256": "352e7e72145f796f540e3c2e3e2acaf70cf4bbcef72ac3fa751badb857da9fa6",
-          },
           "durationMs": 0,
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:5:thinking:auto:thinking:0",
           "kind": "thinking",
@@ -747,10 +691,6 @@ I need to mention that if the branch name is "HEAD," it might be in a detached s
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 19,
-            "sha256": "98b154a3a9f9df45db33aa95e52495cb26bb88426e33df8df23e5f8f87167a33",
-          },
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:5:message:auto:assistant:1",
           "kind": "message",
           "role": "assistant",
@@ -780,10 +720,6 @@ I need to mention that if the branch name is "HEAD," it might be in a detached s
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 21,
-            "sha256": "ec83da86055d40dbf0f16e02801642220733f436f4358df4573d8e51a764552d",
-          },
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:6:message:auto:assistant:0",
           "kind": "message",
           "role": "assistant",
@@ -808,10 +744,6 @@ I need to mention that if the branch name is "HEAD," it might be in a detached s
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 17,
-            "sha256": "8d027f1c1e9be3fc4fd70c396b0e0633ce0316497aab7de0e9c406b8748b3b6e",
-          },
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:6:message:auto:assistant:1",
           "kind": "message",
           "role": "assistant",
@@ -840,10 +772,6 @@ I need to mention that if the branch name is "HEAD," it might be in a detached s
           "text": "Create the file \`.acp-fixture-scratch/NOTES.md\` containing exactly this line: \`# ACP fixture notes\`",
         },
         {
-          "content": {
-            "blocks": 80,
-            "sha256": "2b6601098216801910af558a04b9135e183587fc1cc9cccf503d048c7d620987",
-          },
           "durationMs": 0,
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:7:thinking:auto:thinking:0",
           "kind": "thinking",
@@ -859,10 +787,6 @@ I'm thinking about how to edit a file effectively. I need to use apply_patch, bu
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 25,
-            "sha256": "f35392dd3f1266e6784162893587537d42217e2d19051c65a9d9d77b6393bc59",
-          },
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:7:message:auto:assistant:0",
           "kind": "message",
           "role": "assistant",
@@ -887,10 +811,6 @@ I'm thinking about how to edit a file effectively. I need to use apply_patch, bu
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 21,
-            "sha256": "61960d5597cbc9355406ebcb3fa993446afdc4dd2fd7cc7e13648aa09533f0ec",
-          },
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:7:message:auto:assistant:1",
           "kind": "message",
           "role": "assistant",
@@ -920,10 +840,6 @@ I'm thinking about how to edit a file effectively. I need to use apply_patch, bu
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 19,
-            "sha256": "0d5da85852c23c4652153c842e9b3d4db1b33e654867d9b5b3006234b180aa63",
-          },
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:8:message:auto:assistant:0",
           "kind": "message",
           "role": "assistant",
@@ -948,10 +864,6 @@ I'm thinking about how to edit a file effectively. I need to use apply_patch, bu
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 21,
-            "sha256": "ca89a4782864ecce161db0fdacc6924bd0359032b6a01712f369f9b933cb6575",
-          },
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:8:message:auto:assistant:1",
           "kind": "message",
           "role": "assistant",
@@ -980,10 +892,6 @@ I'm thinking about how to edit a file effectively. I need to use apply_patch, bu
           "text": "Rename \`.acp-fixture-scratch/NOTES.md\` to \`.acp-fixture-scratch/NOTES2.md\`, then delete \`.acp-fixture-scratch/NOTES2.md\`.",
         },
         {
-          "content": {
-            "blocks": 82,
-            "sha256": "f018b3a0f87bf349e4b11bed6e821b9f871e42fd31ad4797dfd33616ca92ce36",
-          },
           "durationMs": 0,
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:9:thinking:auto:thinking:0",
           "kind": "thinking",
@@ -999,10 +907,6 @@ I need to rename a file first, then possibly apply a patch. After that, I might 
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 21,
-            "sha256": "2b3539907da28e6418ef17fecc9078c564d99bdcddccf1078710883b5d7bf2bf",
-          },
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:9:message:auto:assistant:0",
           "kind": "message",
           "role": "assistant",
@@ -1010,10 +914,6 @@ I need to rename a file first, then possibly apply a patch. After that, I might 
           "text": "I’m renaming the file first, then removing the renamed file so the scratch directory ends up clean.",
         },
         {
-          "content": {
-            "blocks": 83,
-            "sha256": "4c086f4decca24b6a883047f4494934c5271cf5ac68805bb61446a0524cd6beb",
-          },
           "durationMs": 0,
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:9:thinking:auto:thinking:1",
           "kind": "thinking",
@@ -1029,10 +929,6 @@ I need to figure out if I should move content or maybe make some changes. It's l
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 28,
-            "sha256": "420fb5a65c764e48616b2597d427b7fd37defd52a59ba8efdc24d07e1fc28e3b",
-          },
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:9:message:auto:assistant:1",
           "kind": "message",
           "role": "assistant",
@@ -1057,10 +953,6 @@ I need to figure out if I should move content or maybe make some changes. It's l
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 63,
-            "sha256": "130922a751000b5af357f24600829758706360436c0f97f31218d893737705ed",
-          },
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:9:message:auto:assistant:2",
           "kind": "message",
           "role": "assistant",
@@ -1090,10 +982,6 @@ I need to figure out if I should move content or maybe make some changes. It's l
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 26,
-            "sha256": "52b34aa2f8b7bbc933725efe30df50db2ba34ed224a2901470b6c0c284f396db",
-          },
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:10:message:auto:assistant:0",
           "kind": "message",
           "role": "assistant",
@@ -1101,10 +989,6 @@ I need to figure out if I should move content or maybe make some changes. It's l
           "text": "I’m finding the Task/subagent tool first, then I’ll delegate the search and summarize the results from the files it finds.",
         },
         {
-          "content": {
-            "blocks": 86,
-            "sha256": "1356822166a0c17ed0c058476e53c0120710c7ebddddaf2d15145661c3a8f9f2",
-          },
           "durationMs": 0,
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:10:thinking:auto:thinking:0",
           "kind": "thinking",
@@ -1120,10 +1004,6 @@ I think I need to spawn an explorer and likely use one subagent for this task. I
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 32,
-            "sha256": "695759f442624177f640a0190d028fe01b2b5010022d8862365405d49cba9a1f",
-          },
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:10:message:auto:assistant:1",
           "kind": "message",
           "role": "assistant",
@@ -1159,10 +1039,6 @@ I think I need to spawn an explorer and likely use one subagent for this task. I
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 28,
-            "sha256": "c77784cae38d10c3666b3f12d12904b6198ea011c1140af8fd62618865ff8c9f",
-          },
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:10:message:auto:assistant:2",
           "kind": "message",
           "role": "assistant",
@@ -1190,10 +1066,6 @@ I think I need to spawn an explorer and likely use one subagent for this task. I
           "toolKind": "other",
         },
         {
-          "content": {
-            "blocks": 87,
-            "sha256": "5ed22f65baf0d736424240be579017d5a9d59f4aa5a3fb0328de2e5639d5482c",
-          },
           "durationMs": 0,
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:10:thinking:auto:thinking:1",
           "kind": "thinking",
@@ -1209,10 +1081,6 @@ I need to think about whether I should send a request to check the agent's statu
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 22,
-            "sha256": "030d19cf8301e5198bdb0a0f34ce4927e380ef818463d2031648cfc3ca29bb40",
-          },
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:10:message:auto:assistant:3",
           "kind": "message",
           "role": "assistant",
@@ -1240,10 +1108,6 @@ I need to think about whether I should send a request to check the agent's statu
           "toolKind": "other",
         },
         {
-          "content": {
-            "blocks": 82,
-            "sha256": "ab6c4a0446f2961c4f2111b99e7be9f5f5c3e254576b5ea134b1cb692e214fa1",
-          },
           "durationMs": 0,
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:10:thinking:auto:thinking:2",
           "kind": "thinking",
@@ -1259,10 +1123,6 @@ I need to decide if I should use send_input to ask for a complete response. Mayb
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 24,
-            "sha256": "e81668242759bdd8f15656bf0737449b7effce086b5a10090fa632b97177b0c9",
-          },
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:10:message:auto:assistant:4",
           "kind": "message",
           "role": "assistant",
@@ -1298,10 +1158,6 @@ I need to decide if I should use send_input to ask for a complete response. Mayb
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 20,
-            "sha256": "23cd5e618d5d3261d15e7c6cbc961644b0f21c43be1b4ebff5d9e1fa6cba1e4c",
-          },
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:10:message:auto:assistant:5",
           "kind": "message",
           "role": "assistant",
@@ -1329,10 +1185,6 @@ I need to decide if I should use send_input to ask for a complete response. Mayb
           "toolKind": "other",
         },
         {
-          "content": {
-            "blocks": 85,
-            "sha256": "fdd4465ce297fe2809c88b7a819150f8d634b38eeede37e8f0a024595ee35ce8",
-          },
           "durationMs": 0,
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:10:thinking:auto:thinking:3",
           "kind": "thinking",
@@ -1348,10 +1200,6 @@ It seems the subagent might be unavailable, so I'm thinking we could conduct a l
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 25,
-            "sha256": "788698f25459cb492eaa4d803ab46711f3973d3d160bd85c431905d9241362f4",
-          },
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:10:message:auto:assistant:6",
           "kind": "message",
           "role": "assistant",
@@ -1392,10 +1240,6 @@ It seems the subagent might be unavailable, so I'm thinking we could conduct a l
           "toolKind": "read",
         },
         {
-          "content": {
-            "blocks": 93,
-            "sha256": "09076c8a07f9984ed3ca2dbc51bb4b83130287aee8d79f992bb8a6698ba19593",
-          },
           "durationMs": 0,
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:10:thinking:auto:thinking:4",
           "kind": "thinking",
@@ -1411,10 +1255,6 @@ I need to filter out files containing the term "stopReason" from the output. The
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 28,
-            "sha256": "f7adeb285532c14531f666f084c623d007271e8d0cb651c70c9a3043cc8fa509",
-          },
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:10:message:auto:assistant:7",
           "kind": "message",
           "role": "assistant",
@@ -1439,10 +1279,6 @@ I need to filter out files containing the term "stopReason" from the output. The
           "toolKind": "search",
         },
         {
-          "content": {
-            "blocks": 82,
-            "sha256": "3b8103f284e2cf16216f8351ea1902c98fe055336a35dea35f544cc60e214578",
-          },
           "durationMs": 0,
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:10:thinking:auto:thinking:5",
           "kind": "thinking",
@@ -1458,10 +1294,6 @@ I need to summarize what each file does. I'm wondering if mentioning that the su
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 28,
-            "sha256": "52c5461e8d7dff5b6459edd4d68d56abcb3666cb71a6f2efa02094fabba717d1",
-          },
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:10:message:auto:assistant:8",
           "kind": "message",
           "role": "assistant",
@@ -1497,10 +1329,6 @@ I need to summarize what each file does. I'm wondering if mentioning that the su
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 727,
-            "sha256": "04eb2d83ac5cc7cab512921903dd16d475635169c94fbee74da74dacc00d8d38",
-          },
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:10:message:auto:assistant:9",
           "kind": "message",
           "role": "assistant",
@@ -1541,10 +1369,6 @@ I need to summarize what each file does. I'm wondering if mentioning that the su
           "text": "Explain the ACP session lifecycle in detail, using markdown headings for each phase and including a fenced code block showing an example sequence of events.",
         },
         {
-          "content": {
-            "blocks": 72,
-            "sha256": "3ae08a1cb68cd41eff6efa66548b7a96f67f2fe077393109ae4a17c6aad4e144",
-          },
           "durationMs": 0,
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:11:thinking:auto:thinking:0",
           "kind": "thinking",
@@ -1560,10 +1384,6 @@ I need to gather information from the files I've already read. There's no need t
         },
         {
           "at": 1577836800000,
-          "content": {
-            "blocks": 572,
-            "sha256": "c53fbae8e34c893fc9d141f1fa9cc23e3c2373dee78c2ab294edef126bd88cbb",
-          },
           "id": "019f259a-9386-7e20-9af4-b4fdcd67bdac:turn:11:message:auto:assistant:0",
           "kind": "message",
           "role": "assistant",

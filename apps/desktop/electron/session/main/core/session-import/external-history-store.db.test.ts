@@ -4,7 +4,7 @@ import { performance } from 'node:perf_hooks'
 import { fork } from '@gugu/core/local/childProcess'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { ExternalHistoryStore } from '../../../../external-import/store'
 
 it('opens persisted history after reopening, deduplicates by owner and source, and pages the transcript', () => {
@@ -39,6 +39,27 @@ it('opens persisted history after reopening, deduplicates by owner and source, a
   }
 })
 
+it('keeps whole characters at the Cursor fallback title limit after reopening', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'cursor-titles-'))
+  const store = new ExternalHistoryStore(directory)
+  const prefix = 'x'.repeat(119)
+  const content = prefix + '😀 end'
+  vi.doMock('cursor-history', () => ({
+    createSessionReadContext: () => ({ dispose: vi.fn() }),
+    getSession: async () => ({ id: 'one', messages: [{ role: 'user', content, timestamp: '2026-01-01' }] }),
+  }))
+  try {
+    const { importCursorHistoryBatch } = await import('../../../../external-import/cursor')
+    const selection = { rows: [{ sourceId: 'one', title: null }], failed: 0 }
+    const { imported } = await importCursorHistoryBatch({ owner: 'owner', selection, offset: 0, size: 1 }, store, new AbortController().signal)
+    store.close()
+    expect(store.read('owner', imported[0].sessionId, 0)).toMatchObject({ title: prefix, messages: [{ text: content }] })
+  } finally {
+    vi.doUnmock('cursor-history')
+    store.close()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
 
 it('reads during a child write transaction and sees its commit without reopening or a memory cache', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'external-history-concurrent-'))

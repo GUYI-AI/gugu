@@ -71,7 +71,7 @@ export function useStoredAgentTurnFailure(scope: StoredFailureScope | null, agen
     return listenAccount(userId, AGENT_DELIVER_CHANGED, (raw) => {
       if (!raw || typeof raw !== 'object') return
       const event = raw as Record<string, unknown>
-      if (where !== 'any-chat' && (event.chat_id !== where.chatId || (event.thread_root_id || null) !== where.threadRootId)) return
+      if (where !== 'any-chat' && (event.chat_id !== where.chatId || event.thread_root_id)) return
       if (typeof event.agent_user_id !== 'string' || (where === 'any-chat' && !ids.split(',').includes(event.agent_user_id))) return
       const settled = typeof event.id === 'string' && event.status !== 'error' ? event.id : null
       if (settled) changeDismissals((now) => {

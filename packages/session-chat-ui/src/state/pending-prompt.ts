@@ -31,8 +31,8 @@ export type PendingPrompt = {
   /** Host-owned incoming delivery, with its original envelope and sender. */
   received?: boolean;
   hostSequence?: number;
-  /** A definitive sender-side refusal is rebuilt from the outbox, never retained as a host receipt. */
-  senderRejected?: boolean;
+  /** The sender's own copy (a refusal, or an input its host does not hold yet): rebuilt from the outbox, never retained as a host receipt. */
+  fromSender?: boolean;
   /** The person's stop holds it on the host: nothing runs for it until the stop lets go (no process row). */
   stopped?: boolean;
 };

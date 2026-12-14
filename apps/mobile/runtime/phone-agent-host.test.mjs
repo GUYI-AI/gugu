@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { startPhoneAgentHost } from './phone-agent-host.mjs'
-import { openPhoneAgentStore } from './phone-agent-store.mjs'
+import { admitPhoneJob, openPhoneAgentStore } from './phone-agent-store.mjs'
 import { createPhoneTimelineRuntime } from './phone-agent-timeline.mjs'
 import { bindAgentEntry, createAgentEntry } from './agent-entry.mjs'
 import { createPhoneProvisioner } from './phone-agent-provision.mjs'
@@ -1009,7 +1009,7 @@ test('a failed chat turn is said in the chat as the desktop says it: one system 
     assert.equal(fx.notices.length, 1)
     assert.deepEqual(onDiskAtNotice, ['failed'])
     const [notice] = fx.notices
-    assert.deepEqual(Object.keys(notice).sort(), ['chat_id', 'client_message_id', 'content', 'content_type', 'id', 'is_thread_root', 'sender_user_id', 'thread_root_id'])
+    assert.deepEqual(Object.keys(notice).sort(), ['chat_id', 'client_message_id', 'content', 'content_type', 'id', 'sender_user_id'])
     assert.equal(notice.chat_id, chatId)
     assert.equal(notice.sender_user_id, agentId)
     assert.equal(notice.content_type, 'system')
@@ -2259,4 +2259,24 @@ test('a send to an archived recipient beside an active one is refused whole befo
       assert.deepEqual(Object.values(journal.jobs), [], `order ${order.join(', ')}`)
     } finally { await fx.close() }
   }
+})
+
+test('startup checks the retained phone agent before draining a pending personal message', async () => {
+  let id
+  const fx = await fixture(async () => assert.fail('must not run a model'), { prepare: async context => {
+    await seedInboxAgents(context, [agentId])
+    const store = await openPhoneAgentStore(context.root, ownerId)
+    const job = await admitPhoneJob(store, { id: randomUUID(), agentUserId: agentId, prompt: 'saved',
+      route: { kind: 'task', senderUserId: ownerId, personalAdmission: 'owner-input' } }, { agent: store.state.agents[agentId], deviceId })
+    job.status = 'done'
+    id = job.personalMessages.input.publicationId
+    await store.save()
+    context.users.splice(0, 1)
+  } })
+  try {
+    assert.match(fx.host.state().sessions[0].lastError, /历史已保留/)
+    const saved = JSON.parse(await readFile(join(fx.root, 'hosts', ownerId, 'host.json'), 'utf8'))
+    assert.equal(fx.calls.filter(([name]) => name === 'publish_native_conversation_message').length, 0)
+    assert.equal(saved.conversationOutbox[id].status, 'pending')
+  } finally { await fx.close() }
 })

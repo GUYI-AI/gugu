@@ -1,4 +1,5 @@
-import { asc, desc, eq, like } from 'drizzle-orm';
+import { asc, desc, eq } from 'drizzle-orm';
+import { kvKeyPrefix } from '@main/db/kv-key-prefix';
 import { db } from '@main/db/client';
 import { sessionModelSources, sessions, kv } from '@main/db/schema';
 import { log } from '@main/lib/logger';
@@ -62,7 +63,7 @@ export function readSourceSpansByProviderSession(): Map<string, SourceSpans> {
   for (const row of db
     .select({ key: kv.key, value: kv.value })
     .from(kv)
-    .where(like(kv.key, `${PLATFORM_MODEL_KEY_PREFIX}%`))
+    .where(kvKeyPrefix(PLATFORM_MODEL_KEY_PREFIX))
     .all()) {
     const spans = spansFor(row.key.slice(PLATFORM_MODEL_KEY_PREFIX.length));
     if (!spans) continue;

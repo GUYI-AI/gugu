@@ -67,7 +67,7 @@ export function getPlatformModelCatalogResolver(): PlatformModelCatalogResolver 
  * each with what it makes and one call's price, as the host lists them from model-access's catalog. Account-wide, so
  * harness and shape do not enter.
  */
-export type AccountToolModelsResolver = (modalities: readonly string[]) => Promise<{ models: Record<string, unknown>[]; max_price_cny: number | null }>;
+type AccountToolModelsResolver = (modalities: readonly string[]) => Promise<{ models: Record<string, unknown>[]; max_price_cny: number | null }>;
 let toolModelsResolver: AccountToolModelsResolver | null = null;
 
 export function setAccountToolModelsResolver(fn: AccountToolModelsResolver | null): void {

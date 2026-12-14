@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { xhrAttachmentUpload } from '@/lib/attachmentUploadTransport'
 import { placeFolderFile } from '@/lib/files/attachmentsEndpoint'
 
 // A file a person drops on a session page goes into the agent's DM folder the way a Files upload goes into a chat's
@@ -23,7 +24,8 @@ beforeEach(() => {
   vi.resetAllMocks()
   io.endpoint.mockResolvedValue(endpoint)
   io.upload.mockImplementation(async (_endpoint: unknown, _bytes: unknown, _scope: unknown, place: (key: string) => Promise<unknown>,
-    options: { onProgress?: (progress: { loaded: number; total: number }) => void }) => {
+    options: { onPlan?: (plan: { expires_at: string }) => void; onProgress?: (progress: { loaded: number; total: number }) => void }) => {
+    options.onPlan?.({ expires_at: new Date(Date.now() + 120_000).toISOString() })
     options.onProgress?.({ loaded: 3, total: 3 })
     return place('staged')
   })
@@ -49,6 +51,7 @@ describe('a file sent with a session turn', () => {
     vi.stubGlobal('window', { electronAPI: { invoke: io.invoke, getPathForFile: () => '' } })
     io.invoke.mockResolvedValue(null)
     const placed = await placeFolderFile(binary, to)
+    expect(io.upload.mock.calls[0]![0].upload).toBe(xhrAttachmentUpload) // byte progress, not a fixed header timeout
     expect(io.place).toHaveBeenCalledExactlyOnceWith(endpoint, { staging_key: 'staged', chat_id: 'agent-dm', file_name: 'shot.png', as_user_id: 'owner', content_type: 'image/png' })
     expect(placed).toEqual({ itemId: 'uploaded-item', name: 'shot.png' })
   })

@@ -27,8 +27,8 @@ async function read(lines: string, toolNames?: SessionRecordLocator['toolNames']
   const timeline = await createSessionTimeline(createCopilotEventsSource({ harness: 'copilot', providerSessionId: SESSION, roots: [root], ...(toolNames ? { toolNames } : {}) }),
     { sessionId: 'copilot-compaction' });
   cleanups.push(() => timeline.dispose());
-  await awaitFact('the record read', () => timeline.getSnapshot().turns.length > 0 ? true : undefined);
-  return [...timeline.getSnapshot().turns];
+  await awaitFact('the record read', async () => (await timeline.getSnapshot()).turns.length > 0 ? true : undefined);
+  return [...(await timeline.getSnapshot()).turns];
 }
 
 const compactions = (turns: readonly TranscriptTurn[]) => turns.flatMap(turn => turn.items.filter(item => item.kind === 'compaction'));

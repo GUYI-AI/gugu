@@ -222,7 +222,8 @@ export function formatRelativeTime(timestamp: number, locale: SupportedLocale, w
  * 上下文指示器、模型 tooltip 和压缩行都从这一份取,❌ 各自造一套进位规则(评审)。
  */
 export function formatTokenCount(value: number): string {
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
+  // Round in units of 100k first: 1.15 is slightly below the decimal midpoint in binary.
+  if (value >= 1_000_000) return `${(Math.round(value / 100_000) / 10).toFixed(1)}M`;
   if (value >= 1_000) {
     const thousands = Math.round(value / 1_000);
     return thousands >= 1_000 ? `${(value / 1_000_000).toFixed(1)}M` : `${thousands}k`;

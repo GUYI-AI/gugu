@@ -134,6 +134,9 @@ interface CodexAppServerRuntimeOptions {
 const trackedCodexAppServerSessions = new Set<CodexAppServerSession>()
 const deliveryLog = createLogger('sessionpage/codex-delivery')
 const CODEX_LIVE_WAIT_TIMEOUT_MS = 15_000
+// The first delivery waits for turn/started, then checks that the transport survived a separate settle window.
+const CODEX_TURN_START_TIMEOUT_MS = 8_000
+const CODEX_TURN_START_SETTLE_MS = 700
 
 // Long-running Codex turns stay valid, but a lost completion must not retain reply routing forever.
 const CODEX_TURN_COMPLETION_TIMEOUT_MS = 15 * 60_000
@@ -1819,7 +1822,6 @@ export class CodexAppServerSession {
           engineId: 'codex-app-server',
           agentUserId: this.agentKey,
           conversationId: this.sessionId,
-          threadRootId: null,
           cwd,
           command: launch.command,
           args: launch.args,
@@ -2201,10 +2203,10 @@ export class CodexAppServerSession {
     })
   }
 
-  async waitForTurnLive(turnId: string, timeoutMs = 8000): Promise<void> {
+  async waitForTurnLive(turnId: string, timeoutMs = CODEX_TURN_START_TIMEOUT_MS): Promise<void> {
     this.assertTransportOpen()
     await this.turnStarts.wait(turnId, timeoutMs)
-    await new Promise<void>((resolve) => setTimeout(resolve, 700))
+    await new Promise<void>((resolve) => setTimeout(resolve, CODEX_TURN_START_SETTLE_MS))
     this.assertTransportOpen()
   }
 
@@ -2297,7 +2299,6 @@ export class CodexAppServerSession {
           await deleteEnginePidfile(
             this.agentKey,
             this.sessionId,
-            null,
             this.pidfilePgid,
           )
         }
@@ -2447,11 +2448,6 @@ export class CodexAppServerRegistry implements SessionpageDeliveryTarget {
   deliveryKeyForSession(sessionId: string): string | null {
     return [...this.byAgent.values()]
       .find((entry) => entry.session.belongsToSession(sessionId))?.session.threadId ?? null
-  }
-
-  isSessionTurnInFlight(sessionId: string): boolean {
-    return [...this.byAgent.values()]
-      .find((entry) => entry.session.belongsToSession(sessionId))?.session.isTurnInFlight() ?? false
   }
 
   /** app-server(detachedInference)拓扑可被多家选用;注入时机按这条会话上那家的声明查。 */

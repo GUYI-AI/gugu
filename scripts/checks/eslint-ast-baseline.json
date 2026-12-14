@@ -142,7 +142,7 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/electron/mcp/gugu-im-server.mjs",
-    "count": 3
+    "count": 2
   },
   {
     "rule": "complexity",
@@ -1277,11 +1277,6 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/src/session/shared/session-permission-options.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/store/chat.tsx",
     "count": 1
   },
   {

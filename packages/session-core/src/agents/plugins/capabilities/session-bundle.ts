@@ -23,6 +23,7 @@ export type {
   AgentInjectionMode,
   HarnessSkills,
   NativeHome,
+  NativeOsHome,
   ShellEnv,
 } from './session-bundle-agent-home';
 export type { HarnessSelfUpdateControl, HarnessSessionChannelKind } from './session-bundle-self-update';
@@ -259,6 +260,7 @@ const agentConfigRootSchema = z
           !path.split(/[/\\]/).includes('..'),
         { message: 'configRoot.userPath 必须是 home 相对路径,❌ 绝对路径、❌ `..`' }
       ),
+    osHome: z.literal('profile').optional(),
     evidence: z.string().min(1),
     importGroups: z.array(z.object({
       id: z.enum(['settings', 'hooks', 'mcp', 'rules', 'skills', 'agents', 'models']),
@@ -397,6 +399,15 @@ const sessionpageTerminalInputDeclarationSchema = z.object({
   }
 });
 
+const sessionpageNativeInputDeclarationSchema = z.object({
+  channel: z.literal('harness-extension'),
+  evidence: z.string().min(1),
+}).strict().superRefine((declaration, ctx) => {
+  if (!hasCitedEvidence(declaration.evidence)) {
+    ctx.addIssue({ code: 'custom', path: ['evidence'], message: 'sessionpage native input evidence must cite a checkable source' });
+  }
+});
+
 const sessionpagePromptInputDeclarationSchema = z.object({
   multiline: z.enum(['bracketed-paste', 'plain']),
   evidence: z.string().min(1),
@@ -415,6 +426,7 @@ const sessionpageSessionIntegrationSchema = z.object({
   messageTransport: z.enum(['router', 'local-session', 'none']),
   inbound: z.enum(['deliverable', 'none']).optional(),
   terminalInput: sessionpageTerminalInputDeclarationSchema.optional(),
+  nativeInput: sessionpageNativeInputDeclarationSchema.optional(),
   promptInput: sessionpagePromptInputDeclarationSchema.optional(),
   hostAdapter: z.enum([
     'claude-rendezvous-v1',
@@ -425,6 +437,15 @@ const sessionpageSessionIntegrationSchema = z.object({
   ]).optional(),
   injection: sessionpageInjectionDeclarationSchema.optional(),
   reason: z.string().min(1).optional(),
+}).superRefine((integration, ctx) => {
+  if (!integration.nativeInput) return;
+  // The extension is the local session's input: no keystroke settings can apply, and nothing else may own delivery.
+  if (integration.messageTransport !== 'local-session' || integration.hostAdapter) {
+    ctx.addIssue({ code: 'custom', path: ['nativeInput'], message: "nativeInput is the input of a 'local-session' leg without a hostAdapter" });
+  }
+  if (integration.terminalInput || integration.promptInput) {
+    ctx.addIssue({ code: 'custom', path: ['nativeInput'], message: 'nativeInput writes nothing to the terminal: terminalInput and promptInput cannot apply' });
+  }
 });
 
 const semverSchema = z.string().regex(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/);
@@ -563,7 +584,7 @@ const sessionBundleDescriptorSchema: z.ZodType<SessionBundleDescriptor> = z.obje
   /** ⚠️ 同上:少了这一条,`configRoot` 会被 zod 静默剥掉,独立 home 会**静默**退回用户那份。 */
   configRoot: agentConfigRootSchema.optional(),
   /** ⚠️ 同上:少了这一条,`nativeHome` 会被 zod 静默剥掉,读记录的宿主就找不到这一家的配置根。 */
-  nativeHome: z.object({ envVar: z.string().min(1), userPath: z.string().min(1), evidence: z.string().min(1) }).strict().optional(),
+  nativeHome: z.object({ envVar: z.string().min(1), userPath: z.string().min(1), osHome: z.literal('profile').optional(), evidence: z.string().min(1) }).strict().optional(),
   /** ⚠️ 同上:少了这一条,`skills` 会被 zod 静默剥掉,技能目录就只剩各处自己猜。 */
   skills: z.object({
     configRoot: z.array(z.string().min(1).refine((path) => !path.startsWith('/') && !path.split('/').includes('..'))).optional(),

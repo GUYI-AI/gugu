@@ -103,6 +103,11 @@ const gugu = {
   files: {
     viewPreferences: vi.fn(async () => ({ showAppData: false })), list: vi.fn(async () => [entry]),
     onChanged: vi.fn(() => () => {}), open: vi.fn(async () => file),
+    // A chat document's type comes from its name. Model the text formats used here, not a permissive echo.
+    rename: vi.fn(async (item: typeof entry, name: string) => {
+      if (!/\.(md|txt)$/i.test(name)) throw Object.assign(new Error('A document needs a text suffix'), { code: 'invalid' })
+      return { ...item, name, contentType: name.endsWith('.txt') ? 'text/plain' : 'text/markdown' }
+    }),
     canDelete: vi.fn(async () => [true]), forward: vi.fn(async () => {}),
     download: vi.fn(async () => true), openWith: vi.fn(async () => {}),
   },
@@ -270,8 +275,92 @@ describe('markdown redesign: the real document page', () => {
     close()
   })
 
+  test.each([
+    ['stale', '思路', '思路.md'],
+    ['stale', 'notes.md', 'notes.md'],
+    ['missing', 'notes.txt', 'notes.txt'],
+  ])('Rename on a handed document commits on Enter despite a %s list row: %s', async (row, typed, saved) => {
+    gugu.files.list.mockResolvedValue(row === 'missing' ? [] : [entry])
+    $('more').click()
+    await frame()
+    await pick('Rename', 'More')
+    const input = $('doc-title').querySelector('input')!
+    const before = input.value
+    input.value = typed
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true }))
+    expect(gugu.files.rename).not.toHaveBeenCalled()
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await answered()
+    expect(gugu.files.rename).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: entry.id, name: before }), saved)
+    expect($('doc-title').querySelector('input')).toBeNull()
+    expect($('doc-title').textContent).toBe(saved)
+    expect(gugu.setTabTitle).toHaveBeenLastCalledWith(saved)
+    expect(gugu.files.list).not.toHaveBeenCalled()
+  })
+
+  test('double-clicking the document name edits it; Escape keeps the old name', async () => {
+    const title = $('doc-title')
+    const oldName = title.textContent
+    title.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+    const input = title.querySelector('input')!
+    expect(input).not.toBeNull()
+    input.value = 'no.md'
+    gugu.files.rename.mockClear()
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await answered()
+    expect(gugu.files.rename).not.toHaveBeenCalled()
+    expect(title.textContent).toBe(oldName)
+    expect(title.querySelector('input')).toBeNull()
+  })
+
+  test('a refused title can be corrected; blur applies the edit just once', async () => {
+    const title = $('doc-title')
+    title.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+    const input = title.querySelector('input')!
+    gugu.files.rename.mockRejectedValueOnce(Object.assign(new Error('taken'), { code: 'name-taken' }))
+    const entrySuffix = input.value.slice(input.value.lastIndexOf('.'))
+    input.value = 'taken.md'
+    for (let i = 0; i < 2; i++) input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await answered()
+    expect(gugu.files.rename).toHaveBeenCalledTimes(1)
+    expect($('banner').hidden).toBe(false)
+    expect(document.activeElement).toBe(input)
+    input.value = 'corrected'
+    input.dispatchEvent(new Event('input'))
+    input.blur()
+    await answered()
+    expect(gugu.files.rename).toHaveBeenCalledTimes(2)
+    const corrected = 'corrected' + entrySuffix
+    expect(title.textContent).toBe(corrected)
+    expect($('banner').hidden).toBe(true)
+    // The next edit starts with the committed name, not the original handle's cached entry.
+    title.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+    const next = title.querySelector('input')!
+    expect(next.value).toBe(corrected)
+    next.value = entry.name
+    next.blur()
+    await answered()
+    expect(title.textContent).toBe(entry.name)
+  })
+
+  test('explicit non-text suffix is left to the host, which refuses it visibly', async () => {
+    const title = $('doc-title')
+    title.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+    const input = title.querySelector('input')!
+    input.value = 'not-text.pdf'
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await answered()
+    expect(gugu.files.rename).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: entry.id }), 'not-text.pdf')
+    expect($('banner').hidden).toBe(false)
+    expect(document.activeElement).toBe(input)
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    expect(title.querySelector('input')).toBeNull()
+  })
+
   test('M7 a read-only document never offers rename, move or delete even in a writable folder', () => {
     file.readOnly = true
+    $('doc-title').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+    expect($('doc-title').querySelector('input')).toBeNull()
     $('more').click()
     // 对照 is one of a choice (side by side or not): the host draws its mark.
     expect(rowNamed('Side by side').checked).toBe(false)

@@ -14,9 +14,6 @@ export type ConversationSnapshot = {
   memberReadSeqs: Record<string, number>
   /** Where members joined, for those the server knows it of: a message at or below it is from before they came. */
   memberJoinSeqs: Record<string, number>
-  activeThreadRootId: string | null
-  threadMessages: MessageItem[]
-  loadingThread: boolean
 }
 /** `passive`: a viewport that only looks (a preview) starts the conversation's reads only when nothing is local yet. */
 export type ConversationViewport = { chatId?: string | null; passive?: boolean; owner?: ChatWindowCache; following?: boolean; window?: ChatHistoryWindow; snapshot?: ConversationSnapshot; shared?: ConversationSnapshot }
@@ -126,7 +123,7 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
   override delete(chatId: string): boolean {
     this.getHistory(chatId)?.reset(chatId)
     for (const viewport of this.listeners.get(chatId)?.values() ?? []) viewport.window?.reset(chatId)
-    this.patchView(chatId, { activeThreadRootId: null, threadMessages: [], loadingThread: false, memberReadSeqs: {} })
+    this.patchView(chatId, { memberReadSeqs: {} })
     this.forgetSeed(chatId)
     const deleted = super.delete(chatId)
     if (deleted) this.publish(chatId)
@@ -146,8 +143,6 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
   readReceipts(chatId: string): Set<string> { return this.histories.get(chatId)!.receipts }
   /** Who was read for this opening (@@@departed-person): it ends with the last surface that shows the conversation. */
   peopleRead(chatId: string): Set<string> | null { return this.isObserved(chatId) ? this.histories.get(chatId)!.peopleRead : null }
-  /** Every message the conversation shows, its open thread's too. */
-  shownRows(chatId: string): MessageItem[] { return [...this.rows(chatId), ...this.histories.get(chatId)?.view.threadMessages ?? []] }
   getHistory(chatId: string): ChatHistoryWindow | undefined { return this.histories.get(chatId)?.window }
   view(chatId: string, viewport?: ConversationViewport): ConversationSnapshot {
     const window = this.history(chatId, viewport), entry = this.histories.get(chatId)!, shared = entry.view
@@ -193,7 +188,6 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
     })
     this.histories.set(chatId, { window, stop, receipts: new Set(), peopleRead: new Set(), view: {
       messageWindow: window.getSnapshot(), openSettled: false, openCovered: false, loading: window.getSnapshot().messages.length === 0, memberReadSeqs: {}, memberJoinSeqs: {},
-      activeThreadRootId: null, threadMessages: [], loadingThread: false,
     } })
     super.set(chatId, window.getSnapshot().messages)
     return window

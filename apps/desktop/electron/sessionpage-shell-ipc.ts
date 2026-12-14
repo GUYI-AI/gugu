@@ -145,6 +145,8 @@ interface SessionpageAgentIpcDeps {
   /** Getter: a main.ts `let`, assigned when the device runtime host starts. */
   deviceRuntimeHost: () => DeviceRuntimeHost | null
   readAuth: () => Promise<RuntimeAuth | null>
+  /** The window's account log said one of my agents changed (@@@owned-agents-changed). */
+  ownedAgentsChanged: () => Promise<void>
 }
 
 /** Session readiness, platform recovery retry, the agent status feed and opening an agent's file. */
@@ -157,7 +159,9 @@ export function registerSessionpageAgentIpcHandlers(deps: SessionpageAgentIpcDep
     localDeviceId,
     deviceRuntimeHost,
     readAuth,
+    ownedAgentsChanged,
   } = deps
+  ipcMain.handle('sessionpage:owned-agents-changed', () => ownedAgentsChanged())
   ipcMain.handle('sessionpage:agent-context', async (_event, agentUserId: unknown) => {
     const target = await readSessionpageOpenTarget(requiredSessionpageAgentId(agentUserId))
     if (!target) return null

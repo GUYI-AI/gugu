@@ -1,5 +1,4 @@
-import { Worker } from 'node:worker_threads';
-import { desktopWorkerPath } from '@main/worker-manifest';
+import { startDesktopWorker } from '@main/worker-manifest';
 import type { TokenScanWorkerLike } from '../token-scan-client';
 
 /**
@@ -8,5 +7,5 @@ import type { TokenScanWorkerLike } from '../token-scan-client';
  * 单独一个文件,单测据此把它换成进程内实现。
  */
 export function spawnTokenScanWorker(): TokenScanWorkerLike {
-  return new Worker(desktopWorkerPath('usage-token-scan'), { name: 'usage-token-scan' }) as unknown as TokenScanWorkerLike;
+  return startDesktopWorker('usage-token-scan') as unknown as TokenScanWorkerLike;
 }

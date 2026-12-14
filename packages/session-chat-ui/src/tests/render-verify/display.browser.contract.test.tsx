@@ -49,8 +49,8 @@ function drawn(host: HTMLElement): Drawn[] {
 
 function scenarioOf(family: (typeof FAMILIES)[number], path: Letter[], variant: Variant, world: World, findings: Finding[]): { scenario: Scenario; watch: Parameters<typeof runScenario>[2] } {
   let written: readonly TranscriptTurn[] = [];
-  const feed: Step['apply'] = ({ state }) => {
-    const { turns, running, pending, sending } = world.snapshot();
+  // The world's timeline keeps its turns in memory (no store): its snapshot is in hand before the step's frames are read.
+  const feed: Step['apply'] = ({ state }) => void world.snapshot().then(({ turns, running, pending, sending }) => {
     const { settled, active } = splitActiveTurn(turns, running);
     batch(() => {
       applyTranscriptSnapshot(state.transcript, planHistorySync(written, settled), active);
@@ -58,7 +58,7 @@ function scenarioOf(family: (typeof FAMILIES)[number], path: Letter[], variant: 
       state.session.setPendingPrompt(sending);
       state.session.setPendingMessages(pending);
     });
-  };
+  });
   const id = `${family.name} :: ${path.join(' ')} :: ${variant.recordKeepsCutAnswer ? 'keeps' : 'drops'}/${variant.recordNamesTurn ? 'named' : 'unnamed'}`;
   const steps: Step[] = [{ note: 'start', apply: feed, frames: 6 },
     // O: the page a person opens now; the record is read again, so it is drawn a few frames later.

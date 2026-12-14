@@ -70,7 +70,7 @@ function make(which:Case) {
       if(until[n]>now()) await new Promise<void>(resolve=>setTimeout(resolve,until[n]-now()))
       note('reply',ids??'W');return ans
     },isMember:async id=>net.isMember(id),topicsOf:async id=>net.topics(id)},
-    people:async()=>{},unnamed:()=>{},whole:s=>note('whole',s),told:()=>{},announce:()=>{},behind:()=>{},decided:()=>{}})
+    people:async()=>{},heard:async()=>{},unnamed:()=>{},whole:s=>note('whole',s),told:()=>{},announce:()=>{},behind:()=>{},decided:()=>{}})
   list.start()
   const complete=()=>{const socket=server.sockets.at(-1)!; note('end',{counts,beats:socket.frames.filter(x=>x.event==='heartbeat').length,live:socket.readyState,ids:Object.keys(each).length});console.log('Q1016',which,JSON.stringify(story));list.stop()}
   return {check,calls,dates,counts,table,net,channels,owed,complete,story}

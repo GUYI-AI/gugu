@@ -76,6 +76,8 @@ export type AdapterExit = {
 export const sessionFailureSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('adapter-exit'),
+    /** Work still outstanding when the process closed, after any settled turn. Absent on older hosts. */
+    interruptedWork: z.boolean().optional(),
     exitCode: z.number().int().nullable(),
     /** 收到的终止信号(`SIGKILL` 等);进程自己 exit 时为 null。 */
     signal: z.string().nullable().optional(),

@@ -41,9 +41,34 @@ export const profileFromRow = (value: unknown): Profile => profileSchema.parse(v
 /** A full read's row: both cells must be in it. */
 export const displayIdentityFromRow = (value: unknown): DisplayIdentity => ({ ...profileSchema.parse(value), ...identitySchema.parse(value) })
 
+/** askPeople's number: no other count (a cell table's `send()`) orders people, or a later read reads as older and is dropped. */
+export type PeopleAsk = number & { readonly peopleAsk: unique symbol }
 let asks = 0
 /**
  * @@@people-read-order — taken when a read of people goes out and stored with its answer (imRepository's `putIdentities`):
  * of two answers about a person the one asked for later stays, whichever comes first. Their rows carry nothing that tells.
  */
-export const askPeople = (): number => asks += 1
+export const askPeople = (): PeopleAsk => (asks += 1) as PeopleAsk
+/** Asks whose read is under way: not yet stored, not yet given up. */
+const open = new Set<number>()
+const closed = new Set<() => void>()
+/** A read of people under one ask, open until it is stored or fails: what events said is kept while an earlier answer can land. */
+export async function askingPeople<T>(read: (sent: PeopleAsk) => Promise<T>): Promise<T> {
+  const sent = askPeople()
+  open.add(sent)
+  try { return await read(sent) } finally {
+    open.delete(sent)
+    for (const listener of closed) listener()
+  }
+}
+/** The oldest ask whose read is under way; Infinity for none. */
+export function oldestOpenAsk(): number {
+  let oldest = Infinity
+  for (const ask of open) if (ask < oldest) oldest = ask
+  return oldest
+}
+/** Hears each ask closing: stored, or given up. */
+export function onPeopleAskClosed(listener: () => void): () => void {
+  closed.add(listener)
+  return () => { closed.delete(listener) }
+}
