@@ -10,10 +10,10 @@ import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { createNode, createReactHarness, renderWithAppProviders } from '../../support/testHarness'
 
 // The topic's own row, read under my RLS as one of its group's members without a seat in it (readableTopic).
-const topicRow = vi.hoisted(() => ({ answer: null as null | Promise<{ data: unknown; error: null }> }))
-vi.mock('../../../apps/desktop/src/lib/supabase', () => {
+const topicRow = vi.hoisted(() => ({ answer: null as null | Promise<{ data: unknown; error: null | { message: string } }> }))
+vi.mock('../../../apps/desktop/src/lib/supabase', async (original) => {
   const query = { select: () => query, eq: () => query, abortSignal: () => query, maybeSingle: () => topicRow.answer! }
-  return { chatDb: { from: () => query }, dataClient: {}, identityDb: {} }
+  return { ...await original<object>(), chatDb: { from: () => query } }
 })
 
 // The group's topic list (the surface reads it); this observer has no seat in the topic.
@@ -28,6 +28,8 @@ const { announceTopicLineChange } = await import('../../../apps/desktop/src/lib/
 const { useChatLine } = await import('../../../apps/desktop/src/store/useChatConversation')
 const { useTopicSurface } = await import('../../../apps/desktop/src/hooks/useTopicSurface')
 const { readableTopic } = await import('../../../apps/desktop/src/lib/readableTopic')
+const { useLinkNavigation } = await import('../../../apps/desktop/src/hooks/useLinkNavigation')
+const { openLinkTarget } = await import('../../../apps/desktop/src/lib/guguLinks')
 
 const ME = 'observer', GROUP = 'group-1', OTHER = 'group-2'
 let n = 0
@@ -214,4 +216,30 @@ it('a read by the public id starting again does not draw an older name over the 
   await pass()
   expect(readableTopic.peekValue(topic)?.name).toBe('New name')
   preview()
+})
+
+// Cold review 6325969504: a link to its public id read the topic, group and all; its own read, by its id, then failed or
+// found no row. The group the link read is its line's: the first gap reads it once, with no read of the topic again.
+it.each([
+  ['its own read fails (503)', { data: null, error: { message: 'Service Unavailable' } }],
+  ['its own read finds no row', { data: null, error: null }],
+])('opened by a link to its public id, %s: the first gap reads it once', async (_case, own) => {
+  const topic = `topic-${n++}`
+  let line: ReturnType<typeof openTopic> | null = null
+  const Shell = () => {
+    useLinkNavigation({ ownerId: ME, chats: () => [], readChat: async () => undefined, openChat: (id: string) => { line = openTopic(id) },
+      openSender: vi.fn(), openFile: vi.fn(), openApp: vi.fn(), openOwnApp: vi.fn() } as never)
+    return null
+  }
+  await renderWithAppProviders(harness, createNode(Shell, {}), { auth: { id: ME } })
+  topicRow.answer = Promise.resolve(topicAnswer(topic)) // the link's read, by its public id
+  await act(async () => { await openLinkTarget({ kind: 'chat', chatId: '4242' }) })
+  expect(line).not.toBeNull()
+  topicRow.answer = Promise.resolve(own as { data: unknown; error: null })
+  await showLine(topic); await pass()
+  cells().write(head(GROUP, 3))
+  await pass(240_000)
+  expect(line!.ports.eventsSince.mock.calls).toEqual([[1]])
+  expect(line!.landed).toEqual([2])
+  line!.stop()
 })
