@@ -948,6 +948,57 @@ describe('#980 打开一条没在跑的会话', () => {
     expect(committedIds(store), '历史来自时间线').toEqual(['r0', 'r1']);
   });
 
+  it.each(['kept', 'released', 'lost again'])('reactivation recovers a failed running-list replacement (%s)', async mode => {
+    const { store } = storeFor({ providerId: 'claude', providerSessionId: 'old', model: 'recorded' });
+    create.mockResolvedValue({ ...liveSession(), config: replica({ modelOptions: { selected: 'live', available: [] } }) });
+    store.bootstrap();
+    await parked(store);
+    expect(store.model).toBe('recorded');
+    if (mode !== 'lost again') running.failWith = new Error('list temporarily unavailable');
+    const loseList = () => {
+      const watcher = [...running.watchers][0]!;
+      running.watchers.delete(watcher);
+      watcher.onGone();
+    };
+    loseList();
+    if (mode === 'lost again') loseList(); // The replacement is gone before its handle arrives.
+    await Promise.resolve();
+    expect(running.watchCalls).toBe(2);
+    expect(running.watchers.size).toBe(0);
+    running.failWith = null;
+    running.set(store.sessionId, 'running');
+    if (mode === 'released') store.releaseTranscript();
+
+    store.bootstrap();
+    store.bootstrap();
+    await vi.waitFor(() => expect(store.model).toBe('live'));
+    expect(running.watchCalls).toBe(3);
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(life.start).not.toHaveBeenCalled();
+    expect(host.storedReads).toBe(mode === 'released' ? 2 : 1);
+    store.dispose();
+  });
+
+  it('replaces a running list lost before the first history page arrives', async () => {
+    const history = Promise.withResolvers<StoredPage>();
+    host.storedPending = history.promise;
+    const { store } = storeFor();
+    create.mockResolvedValue(liveSession());
+    store.bootstrap();
+    await vi.waitFor(() => expect(host.storedReads).toBe(1));
+    const first = [...running.watchers][0]!;
+    running.watchers.delete(first);
+    first.onGone();
+    history.resolve(page(turn('first', 0)));
+    await parked(store);
+    running.set(store.sessionId, 'running');
+    await vi.waitFor(() => expect(store.session).not.toBeNull());
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(life.start).not.toHaveBeenCalled();
+    expect(host.storedReads).toBe(1);
+    store.dispose();
+  });
+
   it('停着时宿主把它拉起来(投递、定时):起完就挂上 —— 只附着、❌ 请宿主再起一次,不等人发一句', async () => {
     create.mockImplementation(async () => liveSession());
     const { store } = storeFor();

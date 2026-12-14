@@ -8,7 +8,7 @@ import { detectPlatform } from '@tanstack/react-hotkeys'
 import { KeyboardDispatcher } from '../../../../apps/desktop/src/session/renderer/lib/commands/keyboard-dispatcher'
 import { commandRegistry } from '../../../../apps/desktop/src/session/renderer/lib/commands/registry'
 import { ImagePreviewProvider } from '../../../../apps/desktop/src/components/ImagePreviewProvider'
-import { openImageViewer } from '../../../../apps/desktop/src/lib/imageViewer'
+import { downloadNameFor, openImageViewer } from '../../../../apps/desktop/src/lib/imageViewer'
 import { isSheetOpen } from '../../../../apps/desktop/src/components/ui/sheetStack'
 import { AUTOMATION_TEST_IDS } from '../../../../apps/desktop/src/lib/automationDom'
 import { Dialog } from '../../../../apps/desktop/src/components/ui/Dialog'
@@ -410,6 +410,46 @@ describe('ImagePreviewProvider', () => {
     expect(full).toHaveBeenCalledTimes(2)
   })
 
+  it.each(['current', 'retried', 'paged away', 'closed'])('handles a rejected holder check while the failed photo is %s', async state => {
+    const check = Promise.withResolvers<never>()
+    const holder = vi.spyOn(fileHost, 'unreadableHolder').mockReturnValue(check.promise)
+    const warnings = vi.spyOn(console, 'warn')
+    const full = vi.fn(async () => 'blob:retried').mockRejectedValueOnce(new Error('original unavailable'))
+    const toast = vi.fn()
+    await openViewer({ toast, images: [
+      { url: '', alt: 'unavailable', preview: async () => 'blob:thumbnail', full, resource: { kind: 'file', target: { kind: 'file', itemId: 'photo' } } },
+      IMAGES[1],
+    ] })
+    await waitForCondition(() => !!document.querySelector('.gg-image-viewer__read button'), 'retry button did not appear')
+    expect(holder).toHaveBeenCalledWith('photo')
+    const retry = document.querySelector<HTMLButtonElement>('.gg-image-viewer__read button')!
+    expect(full).toHaveBeenCalledOnce()
+    if (state === 'retried') {
+      await clickElement(retry)
+      await waitForCondition(() => !!document.querySelector('.pswp__img[src="blob:retried"]'), 'retry did not restore the image')
+    } else if (state === 'paged away') {
+      await clickElement(byTestId(AUTOMATION_TEST_IDS.imagePreviewNext)!)
+      await waitForCondition(() => !!byTestId(AUTOMATION_TEST_IDS.imagePreviewOverlay)?.textContent?.includes('2 / 2'), 'still on the failed slide')
+    } else if (state === 'closed') {
+      await act(async () => {
+        byTestId(AUTOMATION_TEST_IDS.imagePreviewClose)!.click()
+        await waitForCondition(() => !byTestId(AUTOMATION_TEST_IDS.imagePreviewOverlay), 'viewer did not close')
+      })
+    }
+
+    await act(async () => check.reject(new Error('holder unavailable')))
+    if (state === 'current') {
+      expect(toast).toHaveBeenCalledOnce()
+      expect(toast).toHaveBeenCalledWith(expect.any(String), 'error', 'original unavailable')
+      expect(full).toHaveBeenCalledOnce()
+      await clickElement(retry)
+      await waitForCondition(() => !!document.querySelector('.pswp__img[src="blob:retried"]'), 'manual retry failed')
+    } else expect(toast).not.toHaveBeenCalled()
+    expect(full).toHaveBeenCalledTimes(state === 'current' || state === 'retried' ? 2 : 1)
+    expect(holder).toHaveBeenCalledOnce()
+    expect(warnings.mock.calls.filter(([, fields]) => fields?.error === 'Error: holder unavailable')).toHaveLength(1)
+  })
+
   it('closing while the thumbnail is pending never loads the original or reopens the viewer', async () => {
     let finish!: (url: string) => void
     const thumbnail = new Promise<string>(resolve => { finish = resolve }), full = vi.fn()
@@ -809,6 +849,18 @@ describe('ImagePreviewProvider', () => {
       if (previousPlatform === undefined) delete document.documentElement.dataset.platform
       else document.documentElement.dataset.platform = previousPlatform
     }
+  })
+
+  it.each([
+    ['https://example.test/one.png?crop=200/300', 'one.png'],
+    ['../charts/two.png#view/2', 'two.png'],
+    ['//example.test/a%2Fb%23c.png#frame', 'a%2Fb%23c.png'],
+    ['https://example.test?size=1/2', 'image.png'],
+    ['/gallery/?size=1/2', 'image.png'],
+    ['blob:https://example.test/id', 'image.png'],
+    ['data:image/png;base64,AAAA', 'image.png'],
+  ] as const)('takes the save name only from the path of %s', (url, expected) => {
+    expect(downloadNameFor({ url }, 'image/png')).toBe(expected)
   })
 
   // @@@1892 - the image is fetched as a blob first (a cross-origin URL is never handed to a download), then saved by the

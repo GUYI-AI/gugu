@@ -1,13 +1,11 @@
-import { onlineManager } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { ComposerNotificationControl } from '@/components/chat/ComposerNotificationControl'
 import { notificationAudience } from '@/components/chat/notificationAudience'
-import { composerCitedEditors } from '@/lib/citedFileEditors'
 import { ChatMessageComposer } from '@/components/chat/ChatMessageComposer'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { readDevicePreferences, writeDevicePreferences } from '@/lib/devicePreferences'
-import { followRendererSession, queryClient } from '@/lib/replica'
+import { followRendererSession } from '@/lib/replica'
 import { ownSettings } from '@/lib/ownSettings'
 import { publishRendererSession } from '@/lib/sessionPublication'
 import { UI_EVENTS } from '@/lib/uiEvents'
@@ -17,9 +15,7 @@ import { writeThemePreference } from '@renderer/lib/theme/host-theme'
 import { groupFileLink } from '@gugu/core/shared/ui/guguLink'
 import type { Session } from '@supabase/supabase-js'
 import type { ChatMessageComposerProps } from '@/components/chat/chatComposerModels'
-import { ChatStoreProvider, useDraftAttachmentsStore, useDraftMentionsStore, useTextDraftStore } from '@/store/chatContext'
-import { chatStore, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
-import { writeComposer } from '../../../../../../../tests/support/composerEditor'
+import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import { answerRest } from '../../../../../../../tests/support/answerRest'
 import type { GroupAgentItem } from '@gugu/core/shared/types/chat'
@@ -36,7 +32,6 @@ let harness: ReturnType<typeof createReactHarness>
 let preferences: ReturnType<typeof readDevicePreferences>
 const send = vi.fn<ChatMessageComposerProps['onSend']>(async () => {})
 const attach = vi.fn<NonNullable<ChatMessageComposerProps['onSendAttachments']>>(async () => {})
-const readEditors = vi.fn<(itemId: string) => Promise<{ data: { created_by: string | null; updated_by: string | null } | null; error: Error | null }>>()
 // The explanation's "seen" is a key of the account's own `user` settings row (lib/composerNotificationIntro), which the
 // replica holds for the signed-in account: sign `user-1` in before the replica module loads.
 const account = vi.hoisted(() => (localStorage.setItem('gugu.readModel.v1.account', 'user-1'), { row: {} as Record<string, unknown>, writes: [] as unknown[] }))
@@ -57,8 +52,7 @@ vi.mock('@/lib/supabase', async original => ({
 
 function mockAudience(roster: GroupAgentItem[] | null) {
   const active = roster?.filter(agent => agent.listen_mode === 'active').map(agent => agent.id) ?? []
-  audienceRpc.mockImplementation((name: string, args: { p_to_user_ids: string[] | null; p_reply_to_message_id: string | null; p_item_id: string }) => {
-    if (name === 'workspace_get_as') return { select: () => ({ single: () => readEditors(args.p_item_id) }) }
+  audienceRpc.mockImplementation((name: string, args: { p_to_user_ids: string[] | null; p_reply_to_message_id: string | null }) => {
     if (name !== 'preview_message_notifications') throw new Error('Unexpected RPC: ' + name)
     const addressed = args.p_to_user_ids ?? (args.p_reply_to_message_id ? [members[2].id] : null)
     return Promise.resolve({ data: { directed: !!addressed, everyone: false, everyoneAccepted: false,
@@ -89,8 +83,6 @@ beforeEach(async () => {
   setLocalePreference('zh-CN'); await page.viewport(1100, 760)
   harness = createReactHarness(); harness.container.style.cssText = 'position:absolute;left:24px;top:340px;width:894px'
   send.mockClear(); attach.mockClear()
-  readEditors.mockReset()
-  readEditors.mockResolvedValue({ data: { created_by: members[2].id, updated_by: 'user-1' }, error: null })
 })
 afterEach(() => {
   harness.cleanup(); writeDevicePreferences(preferences)
@@ -361,7 +353,7 @@ const sendButton = () => page.getByRole('button', { name: '发送消息', exact:
 const rpcRecipientIds = () => audienceRpc.mock.calls.filter(([name]) => name === 'preview_message_notifications')
   .at(-1)?.[1]?.p_to_user_ids as string[] | null | undefined
 const draftCases: ReadonlyArray<{
-  id: string; edit: (draft: Draft) => unknown; addressed?: boolean; attachment?: boolean; reply?: boolean; own?: boolean; comment?: boolean
+  id: string; edit: (draft: Draft) => unknown; addressed?: boolean; attachment?: boolean; reply?: boolean; comment?: boolean
 }> = [
   { id: 'plain text', edit: () => type('Review please') },
   { id: 'structural mention', addressed: true, edit: async () => {
@@ -376,16 +368,15 @@ const draftCases: ReadonlyArray<{
     rect: { x: 0, y: 0, width: 32, height: 32 }, viewport: { width: 65, height: 48, scrollX: 0, scrollY: 0 },
     text: '', annotation: 'Check this button', screenshot: await sampleImage(),
   }) },
-  { id: 'file comment only', addressed: true, comment: true, edit: addFileComment },
-  { id: 'message comment only', addressed: true, comment: true, edit: draft => draft.add({
+  // A comment, on a file or on someone's words, addresses no one: the message goes to the group as typed.
+  { id: 'file comment only', comment: true, edit: addFileComment },
+  { id: 'message comment only', comment: true, edit: draft => draft.add({
     kind: 'message', messageId: 'quoted-2', authorId: members[2].id, authorName: members[2].name, text: 'Earlier note', annotation: 'Review this',
   }) },
-  { id: 'file comment plus text', addressed: true, comment: true, edit: async draft => { addFileComment(draft); await type('Review please') } },
-  { id: 'comment on own file', own: true, comment: true, edit: addFileComment },
+  { id: 'file comment plus text', comment: true, edit: async draft => { addFileComment(draft); await type('Review please') } },
 ]
 it.each(draftCases)('address contract: $id', async entry => {
   const draft = await beginDraft('address-matrix-' + entry.id, entry.reply ? replyQuote : undefined)
-  if (entry.own) readEditors.mockResolvedValue({ data: { created_by: 'user-1', updated_by: 'user-1' }, error: null })
   await entry.edit(draft)
   const expectedWire = entry.addressed ? [members[2].id] : []
   const expectedPreview = entry.addressed || entry.attachment ? expectedWire : null
@@ -404,172 +395,16 @@ it.each(draftCases)('address contract: $id', async entry => {
   if (entry.comment) expect(call?.[1]?.annotations).toHaveLength(1)
   if (entry.addressed) expect(visibleRecipientNames).toEqual(call?.[1]?.toUserIds?.map(id => members.find(member => member.id === id)?.name))
 })
-it('address contract: typing keeps confirmed file author visible without reading the same link again', async () => {
-  const draft = await beginDraft('address-flicker')
-  const answer = { data: { created_by: members[2].id, updated_by: 'user-1' }, error: null }
-  let settle = () => {}
-  const held = new Promise<typeof answer>(resolve => { settle = () => resolve(answer) })
-  addFileComment(draft)
-  await type('Review ')
-  await until('confirmed file author', () => displayedRecipientNames()[0] === 'Agent 2')
-  const before = readEditors.mock.calls.length
-  readEditors.mockReturnValue(held)
-  const states: (string | null)[] = []
-  const observer = new MutationObserver(() => states.push(previewNode()?.textContent ?? null))
-  observer.observe(harness.container, { childList: true, subtree: true, characterData: true })
-  try {
-    await userEvent.type(page.getByTestId('chat-composer'), 'after typing')
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-    expect(previewNode()?.textContent ?? '').toContain('只通知 Agent 2')
-    expect(states).not.toContain(null)
-    expect(readEditors.mock.calls.slice(before)).toEqual([])
-    await sendButton().click()
-    await until('same confirmed author sent', () => send.mock.calls.length === 1)
-    expect(send.mock.calls[0][1]?.toUserIds).toEqual([members[2].id])
-    expect(readEditors.mock.calls.slice(before)).toEqual([])
-  } finally { observer.disconnect(); settle() }
-})
-
 it('submits file comments through the main Send action in the phone shell', async () => {
   await page.viewport(390, 844)
   document.documentElement.setAttribute('data-phone-shell', '')
   harness.container.style.cssText = 'position:fixed;left:8px;bottom:18px;width:374px'
   const draft = await beginDraft('address-phone-comment')
   addFileComment(draft)
-  await until('phone composer shows the file author', () => displayedRecipientNames()[0] === members[2].name)
   await expect.element(sendButton()).toBeEnabled()
   await sendButton().click()
   await until('phone main action sent', () => send.mock.calls.length === 1)
-  expect(send.mock.calls[0][1]).toMatchObject({ toUserIds: [members[2].id], annotations: [expect.anything()] })
-  expect(readEditors.mock.calls).toEqual([[fileId]])
-})
-
-it('joins the pending first lookup when submitting instead of reading the same file twice', async () => {
-  const draft = await beginDraft('address-submit-pending')
-  let complete!: (value: Awaited<ReturnType<typeof readEditors>>) => void
-  readEditors.mockReturnValue(new Promise(resolve => { complete = resolve }))
-  addFileComment(draft)
-  await until('file lookup started', () => readEditors.mock.calls.length === 1)
-  await expect.element(page.getByTestId('composer-notification-status')).toHaveTextContent('正在确认收件人…')
-  try {
-    await sendButton().click()
-    expect(send).not.toHaveBeenCalled()
-    expect(readEditors).toHaveBeenCalledTimes(1)
-  } finally {
-    complete({ data: { created_by: members[2].id, updated_by: 'user-1' }, error: null })
-  }
-  await until('the pending lookup resolved the send', () => send.mock.calls.length === 1)
-  expect(send.mock.calls[0][1]?.toUserIds).toEqual([members[2].id])
-  expect(readEditors).toHaveBeenCalledTimes(1)
-})
-
-it('keeps known file authors during recheck, then exposes the old default route if that lookup fails', async () => {
-  const draft = await beginDraft('address-refetch-failed')
-  addFileComment(draft)
-  await until('the first confirmed recipient was painted', () => previewNode()?.dataset.kind === 'directed')
-  let complete!: (value: Awaited<ReturnType<typeof readEditors>>) => void
-  readEditors.mockReturnValue(new Promise(resolve => { complete = resolve }))
-  const refresh = composerCitedEditors.refresh([fileId])
-  await until('the recheck called the backend', () => readEditors.mock.calls.length === 2)
-  expect(page.getByTestId('composer-notification-status').elements()).toHaveLength(0)
-  expect(displayedRecipientNames()).toEqual([members[2].name])
-  complete({ data: null, error: new Error('synthetic denied file lookup') })
-  await refresh
-  await until('fallback audience requested', () => rpcRecipientIds() === null)
-  await expect.element(page.getByTestId('composer-notification-status')).toHaveTextContent('无法确认收件人')
-  expect(previewNode()).toBeNull()
-  await sendButton().click()
-  await until('fallback send was dispatched', () => send.mock.calls.length === 1)
-  expect(send.mock.calls[0][1]?.toUserIds).toEqual([])
-  expect(readEditors).toHaveBeenCalledTimes(2)
-})
-
-it('preserves a message-comment author when the cited file read fails', async () => {
-  const draft = await beginDraft('address-first-file-failed')
-  readEditors.mockResolvedValue({ data: null, error: new Error('synthetic denied file lookup') })
-  addFileComment(draft)
-  draft.add({
-    kind: 'message', messageId: 'quoted-3', authorId: members[3].id, authorName: members[3].name,
-    text: 'Earlier note', annotation: 'Review both',
-  })
-  await until('the remaining explicit recipients were checked', () => rpcRecipientIds()?.[0] === members[3].id)
-  await expect.element(page.getByTestId('composer-notification-status')).toHaveTextContent('无法确认收件人')
-  const diagnostic = vi.spyOn(console, 'error')
-  try {
-    await sendButton().click()
-    await until('message author received the send', () => send.mock.calls.length === 1)
-    expect(send.mock.calls[0][1]?.toUserIds).toEqual([members[3].id])
-    expect(readEditors.mock.calls).toEqual([[fileId]])
-    expect(diagnostic).toHaveBeenCalledWith('[chat/send] cited file editors unreadable',
-      { chatId: 'address-first-file-failed', fileCount: 1, error: 'synthetic denied file lookup' })
-  } finally { diagnostic.mockRestore() }
-})
-
-it('shows the approved English pending and failure copy without changing the send action', async () => {
-  setLocalePreference('en-US')
-  const draft = await beginDraft('address-english-status')
-  let complete!: (value: Awaited<ReturnType<typeof readEditors>>) => void
-  readEditors.mockReturnValue(new Promise(resolve => { complete = resolve }))
-  addFileComment(draft)
-  const status = page.getByTestId('composer-notification-status')
-  await expect.element(status).toHaveTextContent('Checking recipients…')
-  const send = page.getByRole('button', { name: 'Send message', exact: true })
-  await expect.element(send).toBeEnabled()
-  complete({ data: null, error: new Error('synthetic denied file lookup') })
-  await expect.element(status).toHaveTextContent('Couldn’t confirm recipients')
-  await expect.element(send).toBeEnabled()
-})
-
-it('does not defer an uncached cited-file send until the browser is back online', async () => {
-  const draft = await beginDraft('address-offline')
-  onlineManager.setOnline(false)
-  let settle!: (value: Awaited<ReturnType<typeof readEditors>>) => void
-  readEditors.mockReturnValue(new Promise(resolve => { settle = resolve }))
-  const reply = { data: null, error: new Error('Synthetic offline file read') }
-  const diagnostic = vi.spyOn(console, 'error')
-  try {
-    addFileComment(draft)
-    await sendButton().click()
-    expect(queryClient.getQueryState(composerCitedEditors.key([fileId])!)?.fetchStatus).toBe('fetching')
-    expect(send).not.toHaveBeenCalled()
-    settle(reply)
-    await until('failed bounded file read still allows the established send route while offline', () => send.mock.calls.length === 1)
-    expect(readEditors.mock.calls).toEqual([[fileId]])
-    expect(send.mock.calls[0][1]?.toUserIds).toEqual([])
-    expect(onlineManager.isOnline()).toBe(false)
-    expect(diagnostic).toHaveBeenCalledWith('[chat/send] cited file editors unreadable',
-      { chatId: 'address-offline', fileCount: 1, error: reply.error.message })
-  } finally { settle(reply); diagnostic.mockRestore(); onlineManager.setOnline(true) }
-})
-
-it('keeps the other chat’s draft when a file author lookup finishes after switching chats', async () => {
-  mockAudience(agents)
-  const lookup = Promise.withResolvers<Awaited<ReturnType<typeof readEditors>>>()
-  readEditors.mockReturnValue(lookup.promise)
-  function Room({ chatId }: { chatId: string }) {
-    const drafts = { ...useTextDraftStore(), ...useDraftMentionsStore(), ...useDraftAttachmentsStore() }
-    return <ChatStoreProvider value={chatStore(drafts)}><ChatMessageComposer chatId={chatId} currentUserId="user-1"
-      isGroupChat groupMembers={members} groupAgents={agents} onSend={send} /></ChatStoreProvider>
-  }
-  const open = (chatId: string) => renderWithAppProviders(harness,
-    <ThemeProvider><LocalizationProvider><Room chatId={chatId} /></LocalizationProvider></ThemeProvider>)
-  const original = `Review @[plan.md](${groupFileLink(fileId)})`
-  await open('chat-a')
-  writeComposer(page.getByTestId('chat-composer').element(), original)
-  await until('file lookup started', () => readEditors.mock.calls.length === 1)
-  await sendButton().click()
-  expect(send).not.toHaveBeenCalled()
-  await open('chat-b')
-  const input = await type('only for B')
-  expect(input.element().textContent).toBe('only for B')
-  lookup.resolve({ data: { created_by: members[2].id, updated_by: 'user-1' }, error: null })
-  await until('the original send settled', () => send.mock.calls.length === 1 && !!harness.container.querySelector('[data-sending=false]'))
-  expect(send.mock.calls[0]).toMatchObject([original, { toUserIds: [members[2].id] }])
-  expect(input.element().textContent).toBe('only for B')
-  await open('chat-a')
-  expect(input.element().textContent).toBe('')
-  await open('chat-b')
-  expect(input.element().textContent).toBe('only for B')
+  expect(send.mock.calls[0][1]).toMatchObject({ toUserIds: [], annotations: [expect.anything()] })
 })
 
 const evidence = import.meta.env.VITE_COMPOSER_ADDRESS_CAPTURE

@@ -108,7 +108,7 @@ describe('a long-running session', () => {
     // 8x the history. Work per update that grows with every message ever delivered (deliveries x messages compared)
     // shows as 8x or more; a host tick does not depend on the history at all.
     expect(rows.at(-1)!.host.fastest / Math.max(rows[0]!.host.fastest, 0.05)).toBeLessThan(3);
-    // A timeline update draws its resident turns, which grows with them; the inserts held add little to that.
+    // A timeline update draws the turns in memory, which grow with them; the inserts held add little to that.
     const bare = await timelineTicks(sizes.at(-1)!, false);
     try {
       expect(rows.at(-1)!.open.fastest / Math.max(timed(bare.tick).fastest, 0.05)).toBeLessThan(3);
@@ -139,6 +139,6 @@ it('does not recheck all the inputs on an unchanged notification or an assistant
     expect(reads).toBe(0);
     // Its real message arriving must still replace the placeholder.
     timeline.syncActiveTurn({ ...running, items: [...running.items, echo(8888)] });
-    expect(timeline.getSnapshot().turns.some(t => t.id === 'pending:' + pending.id + ':turn')).toBe(false);
+    expect((await timeline.getSnapshot()).turns.some(t => t.id === 'pending:' + pending.id + ':turn')).toBe(false);
   } finally { timeline.dispose(); }
 });

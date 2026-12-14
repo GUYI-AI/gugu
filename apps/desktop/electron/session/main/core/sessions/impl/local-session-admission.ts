@@ -1,12 +1,12 @@
 import { agentHookService } from '@main/core/agent-hooks/agent-hook-service';
-import { agentStatusWriter } from '@main/core/agent-status/agent-status-writer';
 
 /**
- * One spawn's native session acknowledgment, plus the turn activity that spawn reports afterwards.
+ * One spawn's native session acknowledgment, plus whether that spawn's engine has taken input.
  *
- * Both facts are read from their only writers: `agent:session` (hook service) is the provider's own
- * "my native session exists" edge, and `agent:status` (status writer) is the reading already written.
- * This class re-derives neither.
+ * Both are edges the hook service hands over: `agent:session` is the provider's own "my native session
+ * exists", and a `start` from this spawn means its engine began a turn, so it has taken input. That holds
+ * for a first turn given on the command line too, where the session was born `working` and the status
+ * reading never changes (so `agent:status` publishes nothing for it).
  *
  * Everything is keyed on `sourceId`, the hook credentials this spawn was started with. A ptyId and a
  * conversationId are both stable across respawns, so they cannot tell a retired generation's late
@@ -17,8 +17,10 @@ export class LocalSessionAdmission {
   private state: 'pending' | 'ready' | Error = 'pending';
   private readonly waiters = new Set<{ resolve(): void; reject(error: Error): void }>();
   private readonly stopListening: () => void;
-  private readonly stopActivity: () => void;
-  private turnInFlight = false;
+  private readonly stopInput: () => void;
+  private inputTaken = false;
+  private markInputTaken!: () => void;
+  private readonly inputTakenEdge = new Promise<void>((resolve) => { this.markInputTaken = resolve; });
 
   /**
    * @param expectedNativeSessionId the session this spawn was told to resume. A provider that comes
@@ -28,15 +30,14 @@ export class LocalSessionAdmission {
     private readonly sessionId: string,
     sourceId: string,
     expectedNativeSessionId?: string | null,
+    /** This spawn was given a first turn its engine reports with a native `start` (see `watchStartupTurn`). */
+    private readonly firstTurnReported = false,
   ) {
-    this.stopActivity = agentStatusWriter.on('agent:status', (event) => {
-      if (event.sourceId !== sourceId) return;
-      // Only `working`. Per spec hook-status-derivation `needs_user` means the agent has really
-      // stopped and is waiting for a person, and the gate's question is whether reopening would
-      // destroy provider work in flight — a prompt waiting on a human is not that. It also has no
-      // bound: counting it would defer a credential rotation until someone answers, while messages
-      // keep being accepted into a session whose lease is already dead.
-      this.turnInFlight = event.reading.status === 'working';
+    this.stopInput = agentHookService.on('agent:event', (event) => {
+      if (event.sourceId !== sourceId || event.type !== 'start' || event.payload.origin === 'subagent') return;
+      this.inputTaken = true;
+      this.markInputTaken();
+      this.stopInput();
     });
     this.stopListening = agentHookService.on('agent:session', (event) => {
       if (event.sourceId !== sourceId) return;
@@ -55,9 +56,30 @@ export class LocalSessionAdmission {
     });
   }
 
-  /** True while this spawn's own agent is mid-turn; false once it reported a terminal status. */
-  isTurnInFlight(): boolean {
-    return this.turnInFlight;
+  /**
+   * This spawn's engine reported a turn start of its own: it has taken input (a first turn given on the
+   * command line included), so keystrokes reach its prompt. Sticky.
+   */
+  hasTakenInput(): boolean {
+    return this.inputTaken;
+  }
+
+  /**
+   * Resolves at that same edge. A start can land after a message was handed over (OpenCode posts its session
+   * before its start; Qwen's SessionStart and UserPromptSubmit are separate hooks), so a write already waiting
+   * hears it instead of sitting out its deadline. Never resolves for a spawn that exits without one.
+   */
+  whenInputTaken(): Promise<void> {
+    return this.inputTakenEdge;
+  }
+
+  /**
+   * The engine still has its first turn to take. Until it does, a TUI that has drawn and gone quiet is not
+   * ready: OpenCode clears what was typed into it when it starts the turn given on its command line, so a
+   * message written then is lost — and was already counted as read.
+   */
+  awaitsFirstTurn(): boolean {
+    return this.firstTurnReported && !this.inputTaken;
   }
 
   waitUntilReady(): Promise<void> {
@@ -74,21 +96,13 @@ export class LocalSessionAdmission {
     });
   }
 
-  /**
-   * This spawn's process is gone. Its turn cannot still be running, and nothing it posts afterwards
-   * belongs to whatever replaces it.
-   */
+  /** This spawn's process is gone: nothing it posts afterwards belongs to whatever replaces it. */
   dispose(error = new Error(`Local session ${this.sessionId} exited before recovery admission`)): void {
-    this.stopActivity();
-    this.turnInFlight = false;
+    this.stopInput();
     this.failAdmission(error);
   }
 
-  /**
-   * The admission itself failed while the process is still running. Turn activity keeps being
-   * tracked: reporting a live agent as idle is the one answer that lets the gate reopen on top of
-   * a running turn.
-   */
+  /** The admission itself failed (its process may still run): its waiters hear why. */
   private failAdmission(error: Error): void {
     this.stopListening();
     this.state = error;

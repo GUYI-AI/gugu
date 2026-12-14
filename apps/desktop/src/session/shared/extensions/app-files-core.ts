@@ -155,7 +155,7 @@ type Identities = FilesPlatform['identities'];
 export type BesideDocument =
   | { kind: 'file'; file: FileHandle; contentType: string }
   | { kind: 'text'; text: string; contentType: string }
-  | { kind: 'offline'; machine: string; deviceId: string };
+  | { kind: 'offline'; machine: string; deviceId: string; itemId?: string };
 
 /** `readAtPath`'s answer (#1927): the file and its text, or which of the three ways it is not there to read. */
 type PathText = { state: 'missing' | 'unprepared' | 'unavailable' }
@@ -1702,7 +1702,7 @@ async function readBesideAppDocument(runtime: AppFileRuntime, chatId: string, pa
   const { revision } = file;
   if (revision.source === 'local' && revision.host_online === false) {
     await file.dispose();
-    return { kind: 'offline', machine: revision.host_label?.trim() ?? '', deviceId: revision.host_device_id ?? '' };
+    return { kind: 'offline', itemId: row.id, machine: revision.host_label?.trim() ?? '', deviceId: revision.host_device_id ?? '' };
   }
   return { kind: 'file', file, contentType: revision.content_type };
 }
