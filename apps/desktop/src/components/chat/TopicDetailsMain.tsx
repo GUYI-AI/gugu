@@ -86,22 +86,8 @@ export function TopicDetailsMain({ chat, currentUserId, membersPage, onClose, on
     />
   )
   const members = { topic: chat, chatId: chat.id, settings, memberIds, total, onOpen: () => setPage('members') }
-  const exit = <>
-    {confirmLeave ? (
-      <div className="mt-2 px-1">
-        <p className="mb-2 text-[length:var(--font-body)] text-[var(--text-secondary)]">{t('topic.leaveHint')}</p>
-        <div className="flex gap-2">
-          <Button variant="danger" size="sm" disabled={leaving} className="flex-1" onClick={() => { void leave() }}>{t('topic.leave')}</Button>
-          <Button variant="secondary" size="sm" disabled={leaving} className="flex-1" onClick={() => setConfirmLeave(false)}>{t('common.cancel')}</Button>
-        </div>
-      </div>
-    ) : currentUserId && onClose ? (
-      <ButtonPrimitive type="button" data-testid="topic-details-leave" className="gg-phone-topic-leave" onClick={() => setConfirmLeave(true)}>
-        <LogOut size={22} aria-hidden />{t('topic.leave')}
-      </ButtonPrimitive>
-    ) : currentUserId ? <DetailsRow icon={<LogOut />} label={t('topic.leave')} testId="topic-details-leave" danger onClick={() => setConfirmLeave(true)} /> : null}
-    {error ? <div role="alert" className="px-1 pt-2 text-[length:var(--font-caption)] text-[var(--danger-fg)]">{error}</div> : null}
-  </>
+  const exit = <TopicExitAction confirming={confirmLeave} leaving={leaving} error={error}
+    canLeave={Boolean(currentUserId)} phone={Boolean(onClose)} onConfirm={setConfirmLeave} onLeave={leave} />
   const actions = { activeChat: chat, onSetNotificationLevel, onTogglePinned }
   if (onClose) return <PhoneChatDetails {...actions} onClose={onClose} footer={exit}>
     <div className="gg-room-identity">
@@ -115,16 +101,7 @@ export function TopicDetailsMain({ chat, currentUserId, membersPage, onClose, on
       <SettingsNavRow title={t('group.memberList.titleTopic')} testId="group-settings-members" onClick={members.onOpen} />
       <TopicAddButton chat={chat} canAdd={chat.status === 'active' && groupInviteAccess('topic', settings).showInvite} size="sm" />
     </div>
-    {memberIds.length > 0 && <ul data-testid="phone-topic-member-preview" className="gg-phone-topic-member-preview">
-      {memberIds.slice(0, 5).map((id) => {
-        const person = identitiesById[id]
-        const label = id === currentUserId ? t('topic.memberSelf') : person?.display_name
-        return <li key={id}>
-          <Avatar name={person?.display_name ?? ''} avatarUrl={person?.avatar ?? null} seed={id} size={40} />
-          {label && <span title={label}>{label}</span>}
-        </li>
-      })}
-    </ul>}
+    <PhoneTopicMemberPreview ids={memberIds} viewerId={currentUserId} identities={identitiesById} />
   </PhoneChatDetails>
   return (
     <DetailsPage testId="topic-details">
@@ -136,4 +113,51 @@ export function TopicDetailsMain({ chat, currentUserId, membersPage, onClose, on
       {exit}
     </DetailsPage>
   )
+}
+
+function PhoneTopicMemberPreview({ ids, viewerId, identities }: {
+  ids: readonly string[]
+  viewerId: string | null
+  identities: Record<string, { display_name?: string | null; avatar?: string | null }>
+}) {
+  const { t } = useTranslation('messaging')
+  if (!ids.length) return null
+  return <ul data-testid="phone-topic-member-preview" className="gg-phone-topic-member-preview">
+    {ids.slice(0, 9).map((id) => {
+      const person = identities[id]
+      const label = id === viewerId ? t('topic.memberSelf') : person?.display_name
+      return <li key={id}>
+        <Avatar name={person?.display_name ?? ''} avatarUrl={person?.avatar ?? null} seed={id} size={32} />
+        {label && <span title={label}>{label}</span>}
+      </li>
+    })}
+  </ul>
+}
+
+function TopicExitAction({ confirming, leaving, error, canLeave, phone, onConfirm, onLeave }: {
+  confirming: boolean
+  leaving: boolean
+  error: string | null
+  canLeave: boolean
+  phone: boolean
+  onConfirm: (active: boolean) => void
+  onLeave: () => Promise<void>
+}) {
+  const { t } = useTranslation('messaging')
+  return <>
+    {confirming ? (
+      <div className="mt-2 px-1">
+        <p className="mb-2 text-[length:var(--font-body)] text-[var(--text-secondary)]">{t('topic.leaveHint')}</p>
+        <div className="flex gap-2">
+          <Button variant="danger" size="sm" disabled={leaving} className="flex-1" onClick={() => { void onLeave() }}>{t('topic.leave')}</Button>
+          <Button variant="secondary" size="sm" disabled={leaving} className="flex-1" onClick={() => onConfirm(false)}>{t('common.cancel')}</Button>
+        </div>
+      </div>
+    ) : canLeave && phone ? (
+      <ButtonPrimitive type="button" data-testid="topic-details-leave" className="gg-phone-topic-leave" onClick={() => onConfirm(true)}>
+        <LogOut size={22} aria-hidden />{t('topic.leave')}
+      </ButtonPrimitive>
+    ) : canLeave ? <DetailsRow icon={<LogOut />} label={t('topic.leave')} testId="topic-details-leave" danger onClick={() => onConfirm(true)} /> : null}
+    {error ? <div role="alert" className="px-1 pt-2 text-[length:var(--font-caption)] text-[var(--danger-fg)]">{error}</div> : null}
+  </>
 }

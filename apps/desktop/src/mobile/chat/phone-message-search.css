@@ -72,7 +72,7 @@
 [data-phone-conversation-search] [role='listbox'] > [data-slot='section-label']:has(+ [data-testid='global-search-quick']) {
   order: 2;
   min-height: 28px;
-  padding: 4px 20px;
+  padding: 4px 12px;
   color: var(--muted-fg);
   font-size: var(--font-caption);
   line-height: var(--lh-caption);
