@@ -1,3 +1,4 @@
+import { PhoneSheetHandle } from '@/mobile/PhoneSheetHandle'
 import { useId, useState, type ReactNode } from 'react'
 import { replica, useReplica } from '../../lib/replica'
 import { Unknown } from '../ui/Unknown'
@@ -160,6 +161,9 @@ export function FileStorageDashboard() {
       </section>
 
       {mobile && <Sheet open={rulesOpen} onClose={closeRules} mobileFitContent mobileViewportRoot dimNested focusFrame testId="file-storage-rules-sheet" titleId={rulesTitleId}>
+        <div className="gg-phone-settings-info-grip">
+          <PhoneSheetHandle onDismiss={closeRules} />
+        </div>
         <div className="gg-phone-settings-info-body">
           <div className="gg-phone-settings-info-head">
             <h2 id={rulesTitleId}>{rulesLabel}</h2>

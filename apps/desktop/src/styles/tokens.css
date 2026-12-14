@@ -462,7 +462,7 @@
   /* Overlays / scrims */
   --bg-overlay-soft: rgba(0,0,0,0.28);
   --bg-overlay-modal: rgba(0,0,0,0.56);
-  --bg-overlay-phone-sheet: rgb(0 0 0 / 18%);
+  --bg-overlay-phone-sheet: rgb(0 0 0 / 16%);
   --bg-overlay-strong: rgba(0,0,0,0.35);
 
   /* Component aliases — host primitives and the session-page skin bridge share these semantics. */
@@ -2228,17 +2228,28 @@ body.barcode-scanner-active #root {
 .gg-icon-btn[data-mobile][data-phone-page-back] {
   border: 0;
   border-radius: var(--radius-capsule);
-  background: color-mix(in srgb, var(--card) 90%, transparent);
+  background: color-mix(in srgb, var(--card) 80%, transparent);
   color: var(--fg);
-  /* WebView 113 drops the alpha from a direct color-mix() in box-shadow. */
-  --phone-page-back-ring: color-mix(in srgb, var(--fg) 2.5%, transparent);
-  --phone-page-back-shadow: color-mix(in srgb, var(--fg) 5%, transparent);
-  box-shadow: 0 0 0 1px var(--phone-page-back-ring),
-    0 1px 3px var(--phone-page-back-shadow);
+  /* Resolve these colours before applying the shadow for Android WebView 113. */
+  --phone-page-back-ring: rgb(0 0 0 / 13.3%);
+  --phone-page-back-rim-top: rgb(255 255 255 / 40%);
+  --phone-page-back-rim-bottom: rgb(37 37 37 / 8%);
+  box-shadow: 0 0 0 .5px var(--phone-page-back-ring),
+    0 3px 7.5px rgb(0 0 0 / 4%),
+    0 0 20px rgb(0 0 0 / 5%),
+    inset 0 1px 0 var(--phone-page-back-rim-top),
+    inset 0 -1px 0 var(--phone-page-back-rim-bottom);
+}
+.dark .gg-icon-btn[data-mobile][data-phone-page-back] {
+  --phone-page-back-rim-top: rgb(255 255 255 / 8%);
+  --phone-page-back-rim-bottom: rgb(255 255 255 / 12%);
+  box-shadow: var(--shadow-lift-dark),
+    inset 0 1px 0 var(--phone-page-back-rim-top),
+    inset 0 -1px 0 var(--phone-page-back-rim-bottom);
 }
 .gg-icon-btn[data-mobile][data-phone-page-back] > svg {
-  width: var(--icon-md);
-  height: var(--icon-md);
+  width: var(--icon-sm);
+  height: var(--icon-sm);
   color: var(--fg);
 }
 .gg-icon-btn[data-mobile][data-phone-page-back] > svg > path { stroke-width: 2.5; }

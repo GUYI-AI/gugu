@@ -202,8 +202,17 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
     await expect.element(rules).toHaveTextContent('1 MB');
     await vi.waitFor(() => {
       const popup = rules.element();
-      expect(popup.querySelector('.gg-phone-sheet-drag-handle')).toBeNull();
       const rulesBox = popup.getBoundingClientRect();
+      const grip = popup.querySelector('.gg-phone-sheet-drag-handle > span')!;
+      const gripBox = grip.getBoundingClientRect();
+      expect([gripBox.width, gripBox.height]).toEqual([36, 4]);
+      expect(gripBox.top - (rulesBox.top + (popup as HTMLElement).clientTop)).toBeCloseTo(12, 0);
+      const pixel = document.createElement('canvas').getContext('2d')!;
+      pixel.fillStyle = '#fff';
+      pixel.fillRect(0, 0, 1, 1);
+      pixel.fillStyle = getComputedStyle(grip).backgroundColor;
+      pixel.fillRect(0, 0, 1, 1);
+      expect([...pixel.getImageData(0, 0, 1, 1).data]).toEqual([237, 237, 237, 255]);
       expect(harness.container.contains(popup)).toBe(false);
       expect([rulesBox.left, rulesBox.right]).toEqual([8, 340]);
       expect(rulesBox.bottom).toBeCloseTo(window.innerHeight - 8, 0);
@@ -211,7 +220,7 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
       const backdrop = popup.parentElement!.parentElement!.querySelector('.gg-sheet-backdrop')!;
       const bounds = backdrop.getBoundingClientRect();
       expect([bounds.left, bounds.top, bounds.right, bounds.bottom]).toEqual([0, 0, 348, 694]);
-      expect(getComputedStyle(backdrop).backgroundColor).toBe('rgba(0, 0, 0, 0.18)');
+      expect(getComputedStyle(backdrop).backgroundColor).toBe('rgba(0, 0, 0, 0.16)');
     });
     await capture('F56-info');
     await page.getByTestId('file-storage-rules-close').click();

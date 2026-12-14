@@ -97,8 +97,17 @@ it.each([['F60', 'model', 'settings-model-pane'], ['F62', 'apps', 'phone-market'
       await expect.element(info).toHaveTextContent('语音转文字用的模型')
       await vi.waitFor(() => {
         const popup = info.element()
-        expect(popup.querySelector('.gg-phone-sheet-drag-handle')).toBeNull()
         const box = popup.getBoundingClientRect()
+        const grip = popup.querySelector('.gg-phone-sheet-drag-handle > span')!
+        const gripBox = grip.getBoundingClientRect()
+        expect([gripBox.width, gripBox.height]).toEqual([36, 4])
+        expect(gripBox.top - (box.top + (popup as HTMLElement).clientTop)).toBeCloseTo(12, 0)
+        const pixel = document.createElement('canvas').getContext('2d')!
+        pixel.fillStyle = '#fff'
+        pixel.fillRect(0, 0, 1, 1)
+        pixel.fillStyle = getComputedStyle(grip).backgroundColor
+        pixel.fillRect(0, 0, 1, 1)
+        expect([...pixel.getImageData(0, 0, 1, 1).data]).toEqual([237, 237, 237, 255])
         expect(harness.container.contains(popup)).toBe(false)
         expect([box.left, box.right]).toEqual([8, 340])
         expect(box.bottom).toBeCloseTo(window.innerHeight - 8, 0)
@@ -106,7 +115,7 @@ it.each([['F60', 'model', 'settings-model-pane'], ['F62', 'apps', 'phone-market'
         const backdrop = popup.parentElement!.parentElement!.querySelector('.gg-sheet-backdrop')!
         const bounds = backdrop.getBoundingClientRect()
         expect([bounds.left, bounds.top, bounds.right, bounds.bottom]).toEqual([0, 0, 348, 694])
-        expect(getComputedStyle(backdrop).backgroundColor).toBe('rgba(0, 0, 0, 0.18)')
+        expect(getComputedStyle(backdrop).backgroundColor).toBe('rgba(0, 0, 0, 0.16)')
       })
       await capture('F60-info')
       await page.getByTestId('voice-input-info-close').click()

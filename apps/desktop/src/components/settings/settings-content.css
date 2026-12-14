@@ -134,6 +134,8 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   font-size: var(--font-caption);
   line-height: var(--phone-settings-caption-leading);
   font-weight: var(--font-weight-semibold);
+  /* D1.5.2: .kblock > h3 inherits the draft's heading tracking. */
+  letter-spacing: -.025em;
   color: var(--muted-fg);
 }
 :is([data-settings-section='account'], [data-settings-section='general'], [data-settings-section='model'], [data-settings-section='files']) .gg-settings-detail[data-mobile] .gg-settings-group + .gg-settings-group {
@@ -236,6 +238,7 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
 .gg-settings-nav-pane[data-mobile] div.gg-settings-identity { padding-top: var(--spacing-md); }
 .gg-settings-nav-pane[data-mobile] .gg-settings-identity-number { gap: var(--spacing-sm); }
 
+.gg-settings-detail[data-mobile] > .gg-pane-header .gg-pane-title { letter-spacing: -.025em; }
 .gg-settings-detail[data-mobile] > .gg-pane-header .gg-pane-title,
 .gg-settings-detail[data-mobile] .gg-settings-row-title,
 .gg-settings-nav-pane[data-mobile] > .gg-pane-header .gg-pane-title,
@@ -262,10 +265,12 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   font-size: var(--font-caption);
   line-height: var(--phone-settings-caption-leading);
 }
+.gg-settings-detail[data-mobile] :is(#settings-language, #settings-voice-input-language) > svg { color: var(--muted-fg); }
 .gg-settings-detail[data-mobile] .gg-phone-preference-value .gg-settings-row-body { display: contents; }
 .gg-settings-detail[data-mobile] .gg-phone-preference-value .gg-settings-row-title { grid-area: body; }
 .gg-settings-detail[data-mobile] .gg-phone-preference-value .gg-settings-row-description { grid-column: 1 / -1; }
 .gg-settings-detail[data-mobile] .gg-phone-appearance .gg-settings-row-title {
+  letter-spacing: -.025em;
   font-size: var(--font-caption);
   line-height: var(--phone-settings-caption-leading);
   font-weight: var(--font-weight-semibold);
@@ -667,8 +672,25 @@ div.phone-market { padding-block-start: var(--spacing-md); }
   margin: var(--spacing-sm);
   border-radius: calc(var(--radius-control) + var(--spacing-lg)) !important; /* Sheet owns the default inline radius. */
 }
+.gg-phone-settings-info-grip {
+  position: relative;
+  flex: none;
+}
+.gg-phone-settings-info-grip > .gg-phone-sheet-drag-handle[data-slot='icon-button'] {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 0;
+  margin-inline: auto;
+  height: var(--control-h-sm);
+  min-height: var(--control-h-sm);
+}
+.gg-phone-settings-info-grip > .gg-phone-sheet-drag-handle > span {
+  width: 36px;
+  height: var(--spacing-xs);
+  background: color-mix(in srgb, var(--border-strong) 60%, transparent);
+}
 .gg-phone-settings-info-body {
-  padding: 0 var(--spacing-xl) var(--spacing-xl);
+  padding: var(--spacing-xl) var(--spacing-xl) calc(var(--spacing-xl) + var(--spacing-xs));
   min-height: 0;
   overflow: auto;
 }
