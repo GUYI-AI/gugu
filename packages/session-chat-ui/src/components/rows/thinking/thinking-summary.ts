@@ -28,11 +28,14 @@ const LEADING_MARKS = /^\s*(?:#{1,6}\s+|>\s+|[-*+]\s+|\d+[.)]\s+)/;
  * 是内容。
  */
 function stripEmphasis(text: string): string {
+  // Temporarily index code spans so emphasis may wrap them without modifying their contents.
+  const spans: string[] = [];
   return text
+    .replace(/`([^`]+)`/g, (_, code: string) => '`' + (spans.push(code) - 1) + '`')
     .replace(/\*\*(.+?)\*\*/g, '$1')
     .replace(/__(.+?)__/g, '$1')
     .replace(/(?<!\*)\*(?!\s)([^*]+?)(?<!\s)\*(?!\*)/g, '$1')
-    .replace(/`([^`]+?)`/g, '$1');
+    .replace(/`(\d+)`/g, (span, index: string) => spans[Number(index)] ?? span);
 }
 
 export function thinkingSummary(text: string | undefined): string | undefined {

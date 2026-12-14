@@ -112,6 +112,9 @@ export const AppViewLayer = observer(function AppViewLayer() {
 
 /** A slot placed by following within this long is still moving. */
 const MOVING_MS = 100;
+const PAINT_FALLBACK_MS = 3_000;
+const WIDGET_READY_TIMEOUT_MS = 10_000;
+const LOADED_WIDGET_DELAY_MS = 500;
 
 function releaseHiddenFocus(box: HTMLElement, claim?: AppViewClaim): void {
   const focused = box.ownerDocument.activeElement;
@@ -389,11 +392,11 @@ export const AppPage = observer(function AppPage({
         guestBinding.ready(element.getWebContentsId());
         guestReadyRef.current = element;
         aimAt(claimOf());
-        if (isInline && !waitsForReadyRef.current) fallback = setTimeout(painted, 3_000);
+        if (isInline && !waitsForReadyRef.current) fallback = setTimeout(painted, PAINT_FALLBACK_MS);
         else if (isInline) fallback = setTimeout(() => {
-          log.warn('Widget did not call gugu.ready() in 10s; showing it as it is', { kind, extensionId: appId });
+          log.warn(`Widget did not call gugu.ready() in ${WIDGET_READY_TIMEOUT_MS / 1_000}s; showing it as it is`, { kind, extensionId: appId });
           painted();
-        }, 10_000);
+        }, WIDGET_READY_TIMEOUT_MS);
       };
       // guest 崩了:旧的 webContents id 作废,绑定也作废。重载一次,dom-ready 会再来一遍、重新 bind;
       // ❌ 不能留着一个死 id 等下一次认领去 retarget —— 那只会换来一条 warn 和一格永远的空白。
@@ -422,7 +425,7 @@ export const AppPage = observer(function AppPage({
       element.addEventListener('did-fail-load', failed);
       // Loaded is enough for a widget (its snapshot is waiting) unless it says when it is ready; any other page shows at its
       // first contentful paint, or after 3s.
-      const load = () => { if (isInline && !waitsForReadyRef.current) frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => { loaded = setTimeout(painted, 500); }); }); };
+      const load = () => { if (isInline && !waitsForReadyRef.current) frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => { loaded = setTimeout(painted, LOADED_WIDGET_DELAY_MS); }); }); };
       element.addEventListener('did-finish-load', load);
       const signal = (event: Event) => {
         const channel = (event as Event & { channel: string }).channel;
@@ -577,7 +580,7 @@ export const AppPage = observer(function AppPage({
   const marked = unpainted && !!pageKey && !!claimOf();
   useEffect(() => {
     if (!marked) return undefined;
-    const fallback = setTimeout(() => appViewStore.pagePainted(pageKey!), 3_000);
+    const fallback = setTimeout(() => appViewStore.pagePainted(pageKey!), PAINT_FALLBACK_MS);
     return () => clearTimeout(fallback);
   }, [marked, pageKey]);
   // Not started yet, its box is still placed: the loading mark shows from the moment the page is asked for.

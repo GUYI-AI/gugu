@@ -1,10 +1,11 @@
-import { Search, X } from '@/lib/icons'
+import { SearchField } from '@/components/ui/SearchField';
 import * as React from 'react';
-import { Input } from '@renderer/lib/ui/input';
+import { isImeComposing } from '@/lib/ime';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { cn } from '@renderer/utils/utils';
 
-type SearchInputProps = Omit<React.ComponentProps<'input'>, 'value' | 'defaultValue'> & {
+type SearchInputProps = Omit<React.ComponentProps<'input'>, 'value' | 'defaultValue' | 'type'> & {
+  type?: 'search' | 'text';
   value: string;
   defaultValue?: never;
   containerClassName?: string;
@@ -13,7 +14,7 @@ type SearchInputProps = Omit<React.ComponentProps<'input'>, 'value' | 'defaultVa
 // The browser's own clear button (a thick blue cross) is hidden; a filled box shows a thin grey one that empties it
 // through the input's own change, so the owner's onChange hears it as typing.
 const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(function SearchInput(
-  { className, containerClassName, ...props },
+  { className, containerClassName, type = 'text', ...props },
   forwardedRef
 ) {
   const input = React.useRef<HTMLInputElement | null>(null);
@@ -29,18 +30,21 @@ const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(functio
     node.dispatchEvent(new Event('input', { bubbles: true }));
     node.focus();
   };
-  const filled = Boolean(props.value);
   return (
-    <div className={cn('relative flex min-w-0 items-center', containerClassName)}>
-      <Search className="pointer-events-none absolute left-2.5 size-3.5 shrink-0 text-foreground-muted" />
-      <Input className={cn('bg-[var(--em-surface-input)] pl-8 [&::-webkit-search-cancel-button]:hidden', filled && 'pr-7', className)} {...props} ref={ref} />
-      {filled ? (
-        <button type="button" disabled={props.disabled} className="absolute right-2 grid size-4 place-items-center rounded text-foreground-muted hover:text-foreground"
-          aria-label={translateSessionMessage('search.clear')} onClick={clear}>
-          <X className="size-3.5" strokeWidth={1.5} aria-hidden />
-        </button>
-      ) : null}
-    </div>
+    <SearchField
+      ref={ref}
+      type={type}
+      className={cn('h-8 bg-[var(--em-surface-input)]', containerClassName)}
+      inputClassName={className}
+      clearLabel={translateSessionMessage('search.clear')}
+      onClear={clear}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return;
+        if (isImeComposing(event)) event.stopPropagation();
+        else event.currentTarget.blur();
+      }}
+      {...props}
+    />
   );
 });
 

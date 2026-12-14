@@ -40,7 +40,7 @@ export type AgentStatusEvent =
   | { kind: 'Interrupted'; sessionId: string }
   | { kind: 'Error'; sessionId: string; reason: string };
 
-export type AgentWorkOutcome = 'done' | 'cancelled' | 'failed' | 'none';
+type AgentWorkOutcome = 'done' | 'cancelled' | 'failed' | 'none';
 
 interface AgentStatusLogReading extends AgentStatusReading {
   /** 最后一条事件是「agent 正常停下且什么都不剩」的那条边:做完未读与完成提示只跟它走。 */
