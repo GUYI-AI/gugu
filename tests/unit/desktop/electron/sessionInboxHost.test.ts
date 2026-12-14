@@ -10,7 +10,6 @@ function loadInboxWiring() {
   const record = vi.fn()
   const sessionLive = vi.fn()
   const kickAgentInboxPull = vi.fn()
-  const fetchThreadMessagesViaRest = vi.fn()
   const globals = {
     loadEmdashBridge: () => ({ sessionBootTasks: { record } }),
     getSessionpageLocalDelivery: () => ({ sessionLive }),
@@ -18,8 +17,6 @@ function loadInboxWiring() {
     kickAgentInboxPull,
     agentInboxDepsFromBridge: (deps: unknown) => deps,
     createDeviceSessionpageBridge: () => ({}),
-    resolveGuguIds: vi.fn(),
-    fetchThreadMessagesViaRest,
     createLogger: () => ({ warn: vi.fn(), info: vi.fn(), error: vi.fn() }),
     emdashAgentRegistry: { wakeOwedReads: vi.fn(), ownerGeneration: () => 0 },
     process: { env: {} },

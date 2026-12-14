@@ -26,7 +26,7 @@ vi.mock('../../../../apps/desktop/src/lib/connection', () => ({
 }))
 
 const owner = 'failure-fixture'
-const thread = { chatId: 'project-chat', threadRootId: 'thread-a' }
+const line = { chatId: 'project-chat' }
 const failure = {
   agentUserId: 'agent-a',
   commandId: 'command-a',
@@ -62,21 +62,21 @@ async function emit(payload: unknown) {
   await act(async () => listener(payload))
 }
 
-it('persists a dismissal and clears it only after settlement in the matching thread', async () => {
-  await renderWithAppProviders(harness, <Probe scope={thread} ids={['agent-b', 'agent-a', 'agent-a']} />, { auth: { id: owner } })
+it('persists a dismissal and clears it only after settlement in the main line of its chat', async () => {
+  await renderWithAppProviders(harness, <Probe scope={line} ids={['agent-b', 'agent-a', 'agent-a']} />, { auth: { id: owner } })
   await waitForCondition(() => current.failure?.commandId === failure.commandId, 'stored failure was shown')
-  expect(fixture.read).toHaveBeenCalledExactlyOnceWith(thread, ['agent-a', 'agent-b'])
+  expect(fixture.read).toHaveBeenCalledExactlyOnceWith(line, ['agent-a', 'agent-b'])
   await act(async () => current.dismiss(failure.commandId))
   expect(current.failure).toBeNull()
   expect(readAgentTurnFailureDismissals(owner)[failure.commandId]?.revision).toBe(failure.revision)
 
-  const settlement = { id: failure.commandId, status: 'done', agent_user_id: 'agent-a', chat_id: thread.chatId }
+  const settlement = { id: failure.commandId, status: 'done', agent_user_id: 'agent-a', chat_id: line.chatId }
   await emit({ ...settlement, thread_root_id: 'thread-b' })
   expect(fixture.read).toHaveBeenCalledTimes(1)
   expect(readAgentTurnFailureDismissals(owner)[failure.commandId]?.revision).toBe(failure.revision)
 
   fixture.read.mockResolvedValue({ failures: [], recovered: ['agent-a'] })
-  await emit({ ...settlement, thread_root_id: thread.threadRootId })
+  await emit(settlement)
   await waitForCondition(() => fixture.read.mock.calls.length === 2, 'matching settlement refreshed stored status')
   expect(readAgentTurnFailureDismissals(owner)).toEqual({})
 })

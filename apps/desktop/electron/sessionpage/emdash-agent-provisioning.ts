@@ -1104,8 +1104,11 @@ async function runCloudProvision(
   onMinted(minted.chatStatus)
   noteAgentName(job.ownerAuth.userId, minted.displayName, getAgentTypeLabel(job.agentType))
   await job.afterBinding
-  // The server may lift a serial past numbers used elsewhere: that is the identity's name now.
-  if (minted.displayName !== job.displayName) await writeAgentName(job.guguAgentUserId, minted.displayName, 'cloud', job.env)
+  // The server may lift a serial past numbers used elsewhere: that is the identity's name now — unless the task was
+  // renamed while the mint was on its way: that name is newer than this answer (@@@late-cloud-name).
+  if (minted.displayName !== job.displayName) {
+    await writeAgentName(job.guguAgentUserId, minted.displayName, 'cloud', job.env, job.displayName)
+  }
   // Born in a chat — admitted by the mint itself; record the seat and save the chosen folder: what reads this agent's
   // groups waits for this work (awaitSessionpageCloudIdentity), so its first session already counts that group.
   const groupChatId = await recordBirthSeat({

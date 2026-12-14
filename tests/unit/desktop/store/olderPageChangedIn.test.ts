@@ -53,7 +53,7 @@ describe('one history page read', () => {
       ? { rows: [row(2)], covered: false, ev: null }
       : { rows: page.beforeSeq ? [row(1), row(2)] : [row(3)], covered: true, ev: 40 })
     let fetched: { messages: MessageItem[]; hasNewer: boolean } | undefined
-    const window = { restoreAnchor: async (fetch: (chatId: string) => Promise<typeof fetched>) => { fetched = await fetch('c-1'); return true } }
+    const window = { restoreAnchor: async (fetch: (chatId: string, current: () => boolean) => Promise<typeof fetched>) => { fetched = await fetch('c-1', () => true); return true } }
     await restoreChatHistoryAnchor(window as never, 'me', 'm2')
     expect(fetched?.messages.map(message => message.seq)).toEqual([1, 2, 3])
     expect(chat.getMessageById).not.toHaveBeenCalled()

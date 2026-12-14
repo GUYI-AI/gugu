@@ -86,7 +86,7 @@ it.each([
   const cache = new ChatWindowCache(me); bindMessageWindows(me, cache)
   const i = first === 'ack' ? 10 : 11
   const ack = await writeIdempotentChatMessage({ id: 'm' + i, chatId: 'room', senderUserId: me, content: 'synthetic', contentType: 'text', toUserIds: null,
-    replyToMessageId: null, threadRootId: null, isWhisper: false, isThreadRoot: false },
+    replyToMessageId: null, isWhisper: false },
   { rpc: async () => ({ data: { message: raw(i), reactions: [], deliveries: [], delivery_blocks: [] }, error: null }) } as never)
   const echo = messageFromChannelRow(wire(i, { wakes: [...wakes] }), me)!
   const confirm = () => confirmSentMessage({ accountId: me } as never, { clientMessageId: 'm' + i } as never, ack)

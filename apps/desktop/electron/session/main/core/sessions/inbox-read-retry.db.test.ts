@@ -22,7 +22,7 @@ const message: AgentInboxUnreadRow = {
   id: '00000000-0000-4000-8000-000000000011', seq: 1, chatId: CHAT, chatKind: 'group', chatPublicId: 1, chatName: 'Group', chatCreatorUserId: HUMAN,
   clientMessageId: null, listenMode: 'active', notificationLevel: 'all', lastReadSeq: 0, senderUserId: HUMAN, senderType: 'human', senderDisplayName: 'Sender', senderGuguNumber: null,
   content: '@agent merged', contentType: 'text', toUserIds: [AGENT], isWhisper: false, replyToMessageId: null, replyToSenderUserId: null, replyToContent: null,
-  threadRootId: null, isThreadRoot: false, createdAt: '2026-11-05T08:26:10Z',
+  createdAt: '2026-11-05T08:26:10Z',
 };
 
 it('an accepted message whose read receipt failed says nothing in the chat, is not handed over again, and is marked read when the host wakes', async () => {

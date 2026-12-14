@@ -488,7 +488,13 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     ], [draftLinkPills, mentionExtension, slashExtension, submitKeymap, historyKeymap, inlineImage]);
   const editorProps = useMemo<EditorProps>(() => ({
       // Leave composition keys to the IME's native default action and skip submit keymaps.
-      handleDOMEvents: { keydown: (_view, event) => event.isComposing || event.keyCode === 229 },
+      handleDOMEvents: {
+        keydown: (_view, event) => event.isComposing || event.keyCode === 229,
+        // @@@focus-shows-selection - An edit made while the box is unfocused (a quoted file, an App's draft) moves the
+        // model's caret but not the page's, and a host's plain `element.focus()` brings the page's old caret back: typing
+        // then lands before the inserted chip. Focus shows the model's caret; a press still moves it where it lands.
+        focus: (view) => { view.focus(); return false; },
+      },
       attributes: {
         class: cx('prompt-editor-content', styles.promptEditorContentClass),
         'data-testid': inputTestId,
@@ -500,9 +506,12 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
       },
       // Let the host claim long text first; otherwise paste literal text and restore canonical mentions.
       // Open paragraph edges preserve inline placement, just like ProseMirror's normal text paste.
-      // File clipboard entries keep using the outer attachment handler.
+      // File clipboard entries keep using the outer attachment handler. With no text beside them, the paste is claimed
+      // here: unclaimed, ProseMirror falls back to `capturePaste`, focusing an off-screen box for 50 ms or more, and an
+      // IME composition typed meanwhile is committed there as raw letters (`zhe'ge`) and pasted into the draft.
       handlePaste: (view, event) => {
-        if (event.clipboardData?.files.length) return false;
+        const data = event.clipboardData;
+        if (data?.files.length) return !data.types.some((type) => type.startsWith('text/'));
         const text = event.clipboardData?.getData('text/plain') ?? '';
         if (!text) return false;
         if (onPasteTextRef.current?.(text) === true) return true;
@@ -598,6 +607,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
       return serializeDoc(editor.state.doc);
     },
     isEmpty() { return editor ? isEmptyPromptDocument(editor.state.doc) : true; },
+    isComposing() { return !!editor?.view.composing; },
     setText(text) {
       if (!editor) return;
       const next = editor.schema.nodeFromJSON(plainTextDoc(text, mentionProviderRef.current?.resolve));
@@ -619,8 +629,9 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
         editor.view.dispatch(editor.state.tr.insertText(text).scrollIntoView());
         return;
       }
+      // Words put in front leave the caret where the person is typing.
       editor.commands.insertContentAt(position === 'start' ? 0 : editor.state.doc.content.size,
-        plainTextDoc(text, mentionProviderRef.current?.resolve).content);
+        plainTextDoc(text, mentionProviderRef.current?.resolve).content, { updateSelection: position !== 'start' });
     },
     insertMention(item, options) {
       const chain = editor?.chain().focus();

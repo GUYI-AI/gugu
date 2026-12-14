@@ -8,7 +8,7 @@ const agent = { agentUserId: '22222222-2222-4222-8222-222222222222', sessionId: 
 const jobId = '44444444-4444-4444-8444-444444444444'
 function fixture() {
   const original = { id: jobId, agentUserId: agent.agentUserId, contextEpoch: 'epoch', status: 'interrupted', prompt: 'Check the result',
-    route: { kind: 'chat', chatId: 'group', sourceMessageId: 'source', senderUserId: ownerId, threadRootId: 'thread', whisper: true },
+    route: { kind: 'chat', chatId: 'group', sourceMessageId: 'source', senderUserId: ownerId, whisper: true },
     inputDataProof: { groups: ['calendar'] }, permissionRequirements: [{ group: 'calendar', permission: 'read' }],
     confirmationResult: { alreadyExecuted: true }, cancelRequested: true }
   const store = { state: { jobs: { [jobId]: original } }, save: async () => undefined }

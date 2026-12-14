@@ -140,10 +140,8 @@ type CommonEnvelopeFacts = {
   ref?: string | null
   /** App 的事(route `app`):怎么回,App 自己写。 */
   arrival?: string | null
-  thread?: string | null
   listenMode?: ListenMode | null
   replyTo?: { messageId: string; fromId: string; from: string | null; preview: string } | null
-  threadContext?: string | null
   annotationContext?: string | null
   /**
    * **这一条消息自己**的附加上下文（issue mention 等），不是会话级的东西。
@@ -199,7 +197,7 @@ export type DeliveryEnvelopeFacts = CommonEnvelopeFacts & {
  *   source_chat_id + chat_label → 一个 `chat`（群号优先）；`chat_kind` 留着，因为
  *   agent 无法从公开群号安全推出 DM/群
  *   recipient_scope → 从 route 推得出来；local_direct_chat_id="absent" → 专门声明「这个没有」
- *   peer_identity → 与 from_id 同值；空的 thread_root_id → 有才发
+ *   peer_identity → 与 from_id 同值
  * #4280 —— session-direct 的 `origin=<JSON>` 逐格并进来：`sender_session_id`→`from_id`、
  *   `message_id`→`msg`、`reply_route.tool`→`route` 取值 + `arrival`；`recipient_session_id`
  *   （信封就在收件人的 prompt 里）、`cardinality`/`peer_scope`（信封不规定发几条、发给谁）
@@ -222,7 +220,6 @@ export function renderDeliveryEnvelope(facts: DeliveryEnvelopeFacts): string {
     attr('chat', facts.chat),
     attr('chat_kind', facts.chatKind),
     attr('whisper_to', facts.whisperTo),
-    attr('thread', facts.thread),
     attr('msg', facts.messageId),
     attr('seq', facts.seq == null ? null : String(facts.seq)),
     attr('widget_id', facts.widgetId),
@@ -248,9 +245,6 @@ export function renderDeliveryEnvelope(facts: DeliveryEnvelopeFacts): string {
     )
   }
   if (facts.annotationContext) lines.push(`  <annotations><![CDATA[${toCdata(facts.annotationContext)}]]></annotations>`)
-  if (facts.threadContext) {
-    lines.push(`  <thread_context><![CDATA[${toCdata(facts.threadContext)}]]></thread_context>`)
-  }
   if (facts.messageContext) {
     lines.push(`  <message_context><![CDATA[${toCdata(facts.messageContext)}]]></message_context>`)
   }
@@ -301,7 +295,6 @@ export type DeliveryReadFacts = {
   viaApp: string | null
   schedule: string | null
   ref: string | null
-  thread: string | null
   messageId: string | null
   seq?: number
   at: string | null
@@ -310,7 +303,6 @@ export type DeliveryReadFacts = {
   then: string | null
   inReplyTo: string | null
   replyTo: { messageId: string; fromId: string; from: string | null; preview: string } | null
-  threadContext: string | null
   hasAnnotations?: true
   messageContext: string | null
 }
@@ -413,9 +405,9 @@ export function recoverDeliveryEnvelopes(
 
 /**
  * A delivery as a folded exchange carries it: every fact of its opening tag and which message it answered
- * (`reply_to`, without the preview), with the body cut to `bodyChars` and without the contexts beside it (thread,
- * message, group rules) or the arrival hint. Read back, the facts are the original's except `threadContext`,
- * `messageContext` and `replyTo.preview`, and the body is the original's opening. For a reader that reads the
+ * (`reply_to`, without the preview), with the body cut to `bodyChars` and without the contexts beside it (message,
+ * group rules) or the arrival hint. Read back, the facts are the original's except `messageContext`
+ * and `replyTo.preview`, and the body is the original's opening. For a reader that reads the
  * message again, whole, when the exchange is opened.
  * `null` for anything but the current envelope syntax (retired forms, text that only looks like one): those stay whole.
  */
@@ -527,7 +519,6 @@ function readSegment(envelope: XmlElement): DeliverySegment | null {
       viaApp: attr('via_app'),
       schedule: attr('schedule'),
       ref: attr('ref'),
-      thread: attr('thread'),
       messageId: attr('msg'),
       ...(/^\d+$/.test(attr('seq') ?? '') ? { seq: Number(attr('seq')) } : {}),
       ...(attr('source_link') ? { sourceLink: attr('source_link')! } : {}),
@@ -541,7 +532,6 @@ function readSegment(envelope: XmlElement): DeliverySegment | null {
         ? { messageId: replyMsg, fromId: replyFromId, from: reply.attrs.get('from') || null, preview: textOf(reply) }
         : null,
       ...(childElement(envelope, 'annotations') ? { hasAnnotations: true as const } : {}),
-      threadContext: textOf(childElement(envelope, 'thread_context')) || null,
       messageContext: textOf(childElement(envelope, 'message_context')) || null,
     },
   }
@@ -637,13 +627,11 @@ function retiredSessionDirectFacts(fields: { from: string | null; fromId: string
     viaApp: null,
     schedule: null,
     ref: null,
-    thread: null,
     listenMode: null,
     mode: null,
     then: null,
     inReplyTo: null,
     replyTo: null,
-    threadContext: null,
     messageContext: null,
   }
 }
@@ -702,7 +690,6 @@ export interface AgentDeliveryEnvelopeInput {
   annotationContext?: string | null
   content: string
   replyTo: { messageId: string; senderUserId: string; content: string } | null
-  threadRootId: string | null
   /** `is_whisper` 行的收件人（裸 user id）；不是悄悄话 = null。 */
   whisperTo?: readonly string[] | null
   /** App 代发（`gugu.dispatch`）的 App id；不是 = null。 */
@@ -791,7 +778,6 @@ export function buildAgentDeliveryEnvelope(
   },
   context: {
     listenMode?: ListenMode
-    threadContext?: string | null
     messageContext?: string
     groupRules?: { text: string | null } | null
   } = {},
@@ -861,7 +847,7 @@ function roomFacts(
   chatId: string | null,
   chatAnchor: string,
   isSessionDirect: boolean,
-): Pick<DeliveryEnvelopeFacts, 'chat' | 'sourceLink' | 'chatKind' | 'ownDm' | 'whisperTo' | 'viaApp' | 'thread'> {
+): Pick<DeliveryEnvelopeFacts, 'chat' | 'sourceLink' | 'chatKind' | 'ownDm' | 'whisperTo' | 'viaApp'> {
   return {
     chat: isSessionDirect ? null : chatAnchor,
     sourceLink: chatId ? storedMessageLink(chatId, input.messageId) : null,
@@ -870,18 +856,17 @@ function roomFacts(
     // 会话直发那条本地合成行的 is_whisper 是传输细节，不是人说的悄悄话。
     whisperTo: isSessionDirect || !input.whisperTo?.length ? null : input.whisperTo.map((id) => encodeTypedId('user', id)).join(' '),
     viaApp: isSessionDirect ? null : input.viaApp ?? null,
-    thread: isSessionDirect || !input.threadRootId ? null : encodeTypedId('msg', input.threadRootId),
   }
 }
 
-/** The context facts: listen mode, the quoted message, thread and message context, group rules, and the notice mode. */
+/** The context facts: listen mode, the quoted message, message context, group rules, and the notice mode. */
 function contextFacts(
   input: AgentDeliveryEnvelopeInput,
   guguIds: Map<string, GuguIdentity>,
   context: NonNullable<Parameters<typeof buildAgentDeliveryEnvelope>[6]>,
   isSessionDirect: boolean,
   systemSender: boolean,
-): Pick<DeliveryEnvelopeFacts, 'listenMode' | 'replyTo' | 'annotationContext' | 'threadContext' | 'messageContext' | 'groupRules' | 'mode'> {
+): Pick<DeliveryEnvelopeFacts, 'listenMode' | 'replyTo' | 'annotationContext' | 'messageContext' | 'groupRules' | 'mode'> {
   return {
     listenMode: context.listenMode ?? null,
     replyTo: input.replyTo
@@ -893,7 +878,6 @@ function contextFacts(
         }
       : null,
     annotationContext: input.annotationContext,
-    threadContext: context.threadContext ?? null,
     // #6562 通知里只有表情(库不存名字),名字从 picker 用的同一份目录补进这一条的附加上下文。
     messageContext: [context.messageContext, systemSender ? describeReactions(input.content) : undefined]
       .filter(Boolean).join('\n') || undefined,

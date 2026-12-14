@@ -510,12 +510,13 @@ export const ownerCases: readonly { name: string; run: () => Promise<void> }[] =
     r.owner.start('s'); await r.owner.quiescent('s'); assert.equal(r.owner.read('s').kind, 'ready');
     await r.owner.signOut(); assert.equal(r.records.get('s')!.hold?.reason, 'sign-out'); assert.equal(r.active.size, 0);
   } },
-  { name: 'a refetched duplicate of an accepted row retries its failed read marker without dispatching again', async run() {
+  { name: 'a duplicate of an accepted row is not dispatched again; its failed read marker is owed to the wake', async run() {
     const r = rig({ markReadFailsOnce: true }); r.session(); await r.owner.signIn('A');
     const { seq: message } = await r.send('s', 'cloud-1'); await r.owner.quiescent('s');
     assert.deepEqual(r.marked, []); assert.equal(r.failures.length, 1);
     const again = await r.owner.enqueue({ sessionId: 's', messageId: 'cloud-1', text: 'cloud-1', kind: 'ordinary' });
     assert.deepEqual(again, { seq: message, state: 'accepted' });
+    r.owner.wakeOwedReads();
     await new Promise(resolve => setTimeout(resolve, 0));
     assert.deepEqual(r.marked, [message]); assert.deepEqual(r.dispatched, [message]);
     await r.owner.signOut();

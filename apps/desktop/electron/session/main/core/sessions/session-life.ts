@@ -438,7 +438,7 @@ export class SessionLife {
 
   /**
    * The only way into the queue. A live insert comes from this account's own input or reader, so it delivers
-   * (v3.1 #8). A duplicate never starts anything: an accepted one retries its failed read marker, and a queued
+   * (v3.1 #8). A duplicate never starts anything: an accepted one leaves its receipt to @@@owed-reads, and a queued
    * one re-delivers only into ready{free}, the one state where a head must be pumped (invariant 3).
    */
   enqueue(input: EnqueuePending): { seq: Seq; state: PendingRow['state'] } {

@@ -189,13 +189,13 @@ export function MessagePreviewCard({
   const { devices } = useDevicesStore()
   const hostDeviceId = state.status === 'unavailable' ? state.hostDeviceId : undefined
   const hostLabel = hostDeviceId ? devices.find(device => device.device_id === hostDeviceId)?.label.trim() : undefined
-  const { messages, threadMessages, identitiesById } = useChatStore()
+  const { messages, identitiesById } = useChatStore()
   const identity = (id: string): (typeof identitiesById)[string] | undefined => identitiesById[id]
   const displayName = useShownAgentName({ name: rawDisplayName, createdAt: identity(token.id)?.created_at ?? undefined })
   const promptIds = (preview?.entries ?? []).flatMap((entry) =>
     entry.kind === 'prompt' && entry.messageId && activityText(entry.activity) === null ? [promptIdOf(entry.messageId)] : [],
   )
-  const lookupPrompt = usePromptMessages(promptIds, [...messages, ...threadMessages])
+  const lookupPrompt = usePromptMessages(promptIds, messages)
   const blocks = preview ? toBlocks(preview.entries, lookupPrompt, activityText) : []
   const senderIds = [...new Set(blocks.flatMap(block => {
     if (block.kind !== 'prompt' || !block.message || block.message instanceof Error) return []
