@@ -1,5 +1,27 @@
-import { createIndexedDbHandle } from '../indexedDbHandle'
+import { createIndexedDbHandle, transactionDone } from '../indexedDbHandle'
+import { OUTBOX_BATCH_BYTES, OUTBOX_BATCH_ROWS, outboxBytes } from './batches'
 import type { OutboxItem, OutboxStorage } from './core'
+
+async function readPage(db: IDBDatabase, accountId: string, after: IDBValidKey | undefined) {
+  const tx = db.transaction('items')
+  const done = transactionDone(tx)
+  const rows: OutboxItem[] = []
+  let bytes = 0
+  let next: IDBValidKey | undefined
+  const request = tx.objectStore('items').openCursor(IDBKeyRange.bound(after ?? [accountId], [accountId, []], after !== undefined))
+  request.onsuccess = () => {
+    const cursor = request.result
+    if (!cursor) return
+    const item: OutboxItem = cursor.value
+    rows.push(item)
+    bytes += outboxBytes(item)
+    // Existing values have no size index. Stop before asking for another value, never skip the crossing row.
+    if (rows.length >= OUTBOX_BATCH_ROWS || bytes >= OUTBOX_BATCH_BYTES) next = cursor.primaryKey
+    else cursor.continue()
+  }
+  await done
+  return { rows, next }
+}
 
 /**
  * Its own database: rebuilding the message cache or taking a cold snapshot never touches unsent writes.
@@ -14,26 +36,33 @@ export function openOutboxStorage(factory: IDBFactory = indexedDB): OutboxStorag
   return {
     async list(accountId) {
       const db = await handle.get()
-      return new Promise<OutboxItem[]>((resolve, reject) => {
-        const request = db.transaction('items').objectStore('items').getAll(IDBKeyRange.bound([accountId, ''], [accountId, '￿']))
-        request.onsuccess = () => resolve(request.result as OutboxItem[])
-        request.onerror = () => reject(request.error)
-      })
+      const rows: OutboxItem[] = []
+      let next: IDBValidKey | undefined
+      do {
+        const page = await readPage(db, accountId, next)
+        rows.push(...page.rows)
+        next = page.next
+      } while (next !== undefined)
+      return rows
     },
     async write(accountId, puts, removes) {
+      for (const item of puts) {
+        if (item.accountId !== accountId) throw new Error(`outbox row ${item.id} belongs to another account`)
+      }
       const db = await handle.get()
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction('items', 'readwrite')
-        tx.oncomplete = () => resolve()
-        tx.onabort = () => reject(tx.error ?? new Error('Outbox write aborted'))
-        tx.onerror = () => reject(tx.error)
-        const store = tx.objectStore('items')
-        for (const item of puts) {
-          if (item.accountId !== accountId) throw new Error(`outbox row ${item.id} belongs to another account`)
-          store.put(item)
-        }
+      const tx = db.transaction('items', 'readwrite')
+      const done = transactionDone(tx)
+      const store = tx.objectStore('items')
+      try {
+        for (const item of puts) store.put(item)
         for (const id of removes) store.delete([accountId, id])
-      })
+      } catch (error) {
+        // A synchronous DataCloneError must not commit puts already queued before it.
+        tx.abort()
+        await done.catch(() => undefined)
+        throw error
+      }
+      await done
     },
   }
 }
