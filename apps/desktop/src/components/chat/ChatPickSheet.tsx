@@ -18,6 +18,8 @@ import './phone-details.css'
 interface ChatPickSheetProps {
   title: string
   mobileLeadingTitle?: boolean
+  /** F32 treatment, opted into by the phone message-forwarding picker only. */
+  mobileForward?: boolean
   onClose: () => void
   testId: string
   /** What is offered, as `pickSections` made it. */
@@ -64,6 +66,7 @@ const TOPIC_ROW_STYLE: CSSProperties = { paddingLeft: 40 }
 export function ChatPickSheet(props: ChatPickSheetProps) {
   const { t } = useTranslation('messaging')
   const mobile = useMobileShell()
+  const forward = mobile && props.mobileForward
   const { sections, selected, query, single = false } = props
   const keys = usePickKeys(sections, query, !mobile && query.trim() !== '')
   // A chip outlives the search that hid its row.
@@ -85,13 +88,13 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
       }}
       selected={item.id === keys.active}
       mobile={mobile}
-      style={topic ? TOPIC_ROW_STYLE : undefined}
+      style={topic && !forward ? TOPIC_ROW_STYLE : undefined}
       onClick={() => props.onToggle(item.id)}
       leading={<>{!single && <SelectionCheckbox checked={checked} />}{item.face(mobile ? 'md' : 'sm')}</>}
       title={highlightText(item.name, query.trim())}
       accessory={item.badge}
       meta={item.trailing}
-      subtitle={topic ? undefined : item.hint}
+      subtitle={topic && !forward ? undefined : item.hint}
     />
   }
   const list = (
@@ -118,12 +121,19 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
       ariaLabel={props.title}
       zIndex={props.zIndex}
     >
-      <div className="flex min-h-0 flex-1 flex-col">
+      <div className={cn("flex min-h-0 flex-1 flex-col", forward && "gg-phone-forward-picker")}>
         <PickerHeader mobile={mobile} leadingTitle={leadingTitle} title={props.title} action={props.headerAction} close={close} />
         <div className={cn('flex flex-col gap-2 !pb-2', mobile ? '!px-3' : '!px-5')}>
           {props.above}
-          <SearchField value={query} onChange={(event) => props.onQuery(event.target.value)} placeholder={props.placeholder} autoFocus={!mobile} onKeyDown={keys.onKeyDown}
-            clearLabel={t('chatList.clearSearch')} onClear={() => props.onQuery('')} />
+          {forward ? (
+            <div className="gg-phone-forward-search">
+              <SearchField variant="nav" value={query} onChange={(event) => props.onQuery(event.target.value)} placeholder={props.placeholder} onKeyDown={keys.onKeyDown} />
+              <IconButton aria-label={t('chatList.clearSearch')} onClick={() => props.onQuery('')}><X size={16} /></IconButton>
+            </div>
+          ) : (
+            <SearchField value={query} onChange={(event) => props.onQuery(event.target.value)} placeholder={props.placeholder} autoFocus={!mobile} onKeyDown={keys.onKeyDown}
+              clearLabel={t('chatList.clearSearch')} onClear={() => props.onQuery('')} />
+          )}
         </div>
         {chips.length > 0 ? (
           <div className={cn('flex shrink-0 gap-2 overflow-x-auto !pb-2', mobile ? '!px-3' : '!px-5')}>

@@ -130,6 +130,7 @@ function fixturePanel({ view, kind, active, group, mobile, width, members, shown
       </>
     : view === 'forward' ? <ForwardMessageDialog chats={[group, chat({ id: 'target-a', name: '布局交流', kind: 'group' }),
       chat({ id: 'target-b', name: '样例讨论', kind: 'group' }),
+      chat({ id: 'target-topic', name: '转发的样例话题', kind: 'topic', source_chat_id: 'group' }),
       chat({ id: 'target-long-a', name: '年度财务计划讨论组甲', kind: 'group' }),
       chat({ id: 'target-long-b', name: '年度财务计划讨论组乙', kind: 'group' })]}
       ownerId="user-1" sourceChatId="group" messages={[message({ content: '这是用来核对转发的示例消息。' })]}
@@ -521,6 +522,13 @@ it('Lane B F32: selects several recipients and opens the real forwarding confirm
   const destination = sheet.getByRole('option', { name: /布局交流/ })
   await expect.element(destination).toBeVisible()
   expectSignedPhoneRowTitle(destination.element())
+  const picker = sheet.element().querySelector('.gg-phone-forward-picker')!
+  expect(picker).not.toBeNull()
+  expect(picker.querySelector('[data-slot="search-field"] > svg')!.getBoundingClientRect().width).toBe(0)
+  expect(picker.querySelector('.gg-phone-forward-search > .gg-icon-btn')).not.toBeNull()
+  await expect.element(sheet.getByRole('option', { name: /转发的样例话题/ })).toBeVisible()
+  const topicRow = sheet.element().querySelector('[data-pick-row="target-topic"]')!
+  expect(topicRow.querySelector('.gg-list-row-subtitle')?.textContent).toBe('设计组')
   await captureLaneB('F32')
   await sheet.getByTestId('forward-several').click()
   await sheet.getByRole('option', { name: /布局交流/ }).click()
