@@ -47,3 +47,11 @@ it('keeps a completed App delivery out of the sidebar without hiding a pasted ex
   expect(preview(receipt, { ...reply('done'), at: 2 })).toBe('re done');
   expect(preview(typed('example', example))).toBe(example.replaceAll('\n', ' '));
 });
+
+it('ends the 180-unit sidebar preview before a split pair without dropping a fitting emoji', () => {
+  const preview = (text: string) => personalConversationPreview(turn({ kind: 'owner' }, [user('u', text, { guguOrigin: 'manual' })]))?.text;
+  const head = '前'.repeat(179);
+  expect(preview(head + '🌿后')).toBe(head);
+  expect(preview(head.slice(1) + '🌿后')).toBe(head.slice(1) + '🌿');
+  expect(preview(head + '中后')).toBe(head + '中');
+});

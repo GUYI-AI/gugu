@@ -59,3 +59,14 @@ describe('tool row projection', () => {
     });
   });
 });
+
+it('does not split emoji at the 200-unit summary limit or truncate the request itself', () => {
+  const head = 'x'.repeat(199), text = head + '🌿end';
+  const request = (rawInput: string) => project({ ...fixture, kind: 'unknown-tool-call', name: 'check', toolKind: 'other', rawInput });
+  for (const raw of [text, JSON.stringify(text), JSON.stringify({ query: text })]) {
+    expect.soft(request(raw)).toMatchObject({ inputSummary: head, request: raw });
+  }
+  expect(request(JSON.stringify({ q: text.slice(3), page: 1 })).inputSummary).toBe('q: ' + head.slice(3));
+  expect(request(text.slice(1)).inputSummary).toBe(head.slice(1) + '🌿');
+  expect(request(head + 'a b').inputSummary).toBe(head + 'a');
+});

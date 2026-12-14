@@ -1,3 +1,4 @@
+import { sliceWholeCharacters } from '@gugu/core/shared/unicodeSlice';
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { isGuguSilence } from '@gugu/core/local/agent/silenceMarker';
 import type { ToolNode, TranscriptItem, TranscriptTurn, TranscriptTurnOutcome } from '../acp/client';
@@ -118,7 +119,8 @@ function pushItemEntries(
     // 一回合只说了 `[NO_REPLY]` = 它不回:卡片给群里的人看,❌ 把这一声推出去。还在写的那条按前缀判,免得标记一个字一个字地闪出来。
     if (isGuguSilence(item.text, { streaming: turn.outcome === undefined && item === lastItem })) return;
     const text = item.text.replace(/\s+/g, ' ').trim();
-    push({ kind: 'text', id: item.id, text: text.slice(-MESSAGE_PREVIEW_TEXT_LIMIT),
+    push({ kind: 'text', id: item.id,
+      text: sliceWholeCharacters(text, Math.max(0, text.length - MESSAGE_PREVIEW_TEXT_LIMIT), text.length),
       truncated: text.length > MESSAGE_PREVIEW_TEXT_LIMIT, at: item.at ?? null, ...activity(item) });
   } else if (isToolNode(item)) {
     push({ kind: 'tool', id: item.id, state: stateOfTool(item), count: 1 });
