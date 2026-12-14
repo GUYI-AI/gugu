@@ -140,10 +140,14 @@ async function call(endpoint: AttachmentsEndpoint, route: string, body: Record<s
 function typedByName<F extends { name: string; contentType: string }>(file: F): F {
   return { ...file, contentType: resolveAttachmentMimeType(file.name, file.contentType) }
 }
-/** A row that declares a type for a named file (`file_name`, `content_type`): typed the same way; any other row as given. */
+/**
+ * A row that names a new file's bytes (`file_name`: a commit, a place, an owner's send): its `content_type` typed the same
+ * way, declared or not (an omitted one is what the name says, ❌ left to the server, which stores octet-stream). A row
+ * with no name (a replacement keeps its own) is as given.
+ */
 function typedRow<R>(row: R): R {
   const { file_name: name, content_type: declared } = row as { file_name?: unknown; content_type?: unknown }
-  return typeof name === 'string' && name && typeof declared === 'string' ? { ...row, content_type: resolveAttachmentMimeType(name, declared) } : row
+  return typeof name === 'string' && name ? { ...row, content_type: resolveAttachmentMimeType(name, typeof declared === 'string' ? declared : undefined) } : row
 }
 
 /**
@@ -853,7 +857,8 @@ export const SEND_GROUP_MAX_FILES = 10
  */
 export async function sendAttachments<Args extends { message_id: string }>(endpoint: AttachmentsEndpoint, route: 'commit' | 'forward' | 'share',
   files: readonly Args[], signal?: AbortSignal): Promise<Record<string, unknown>[]> {
-  const answer = await call(endpoint, route, { files: files.map(typedRow) }, signal) as { messages?: (Record<string, unknown> | null)[] }
+  // A forward or share copies a stored file: its rows carry no type of their own.
+  const answer = await call(endpoint, route, { files: route === 'commit' ? files.map(typedRow) : files }, signal) as { messages?: (Record<string, unknown> | null)[] }
   return files.map((file, index) => {
     const message = answer.messages?.[index]
     if (!message) throw new AttachmentsError(route, 500, 'failed', `no message came back for ${file.message_id}`)

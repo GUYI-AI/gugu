@@ -45,16 +45,18 @@ it('a declared send is planned with the type its name says', async () => {
   expect(f.operations[0]).toMatchObject({ name: 'upload', body: { content_type: 'video/mp4' } })
 })
 
-it('a row that declares a type for a named file is typed the same way; a row without one is sent as it is', async () => {
+it('a commit or place row that names a new file is typed by it, declared or not; a forward and a nameless replacement are sent as they are', async () => {
   const f = endpointFixture()
   await sendAttachments(f.endpoint, 'commit', [{ message_id: 'm', staging_key: 'k', chat_id: 'chat', sender_user_id: 'u', file_name: 'clip.mp4', content_type: 'application/octet-stream' }])
   await sendAttachments(f.endpoint, 'forward', [{ message_id: 'm', file_name: 'clip.mp4' }])
   await placeAttachment(f.endpoint, { staging_key: 'k', chat_id: 'chat', file_name: 'notes.md', content_type: '' })
+  await placeAttachment(f.endpoint, { staging_key: 'k', chat_id: 'chat', file_name: 'clip.mp4' })
   await placeAttachment(f.endpoint, { staging_key: 'k', item_id: 'item', content_type: 'application/octet-stream' })
   expect(f.operations.map(({ body }) => (body.files as Record<string, unknown>[] | undefined)?.[0] ?? body)).toEqual([
     expect.objectContaining({ content_type: 'video/mp4' }),
     { message_id: 'm', file_name: 'clip.mp4' },
     expect.objectContaining({ content_type: 'text/markdown' }),
+    expect.objectContaining({ content_type: 'video/mp4' }),
     expect.objectContaining({ content_type: 'application/octet-stream' }),
   ])
 })
