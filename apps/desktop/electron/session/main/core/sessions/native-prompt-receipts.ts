@@ -3,6 +3,7 @@ import { indexNativePrompts, indexPromptTurns, nativePromptDigest, sameHostPromp
 import { db, type AppDb } from '@main/db/client';
 import { sessionPromptReceipts } from '@main/db/schema';
 import { and, eq } from 'drizzle-orm';
+import { readReceipt, receiptReaders } from './native-prompt-receipt-keys';
 import { sessionWasPermanentlyDeleted } from './session-tombstones';
 
 type Tx = Pick<AppDb, 'select' | 'insert'>;
@@ -18,11 +19,6 @@ const keep = (tx: Pick<AppDb, 'insert'>, sessionId: string, kind: Kind, key: str
     .onConflictDoUpdate({ target: [sessionPromptReceipts.sessionId, sessionPromptReceipts.kind, sessionPromptReceipts.key], set: { value } })
     .run();
 };
-/** Receipts kept before files were kept with them hold the words alone. */
-const read = (value: string): HostPrompt | null => {
-  const kept = JSON.parse(value) as string | HostPrompt | null;
-  return typeof kept === 'string' ? { text: kept } : kept;
-};
 
 /**
  * What the person sent with the prompts its agent recorded differently (`native-prompt.ts`): a live user message
@@ -34,7 +30,7 @@ export function keepNativePromptReceipts(sessionId: string, turn: TranscriptTurn
   if (sessionWasPermanentlyDeleted(sessionId)) return;
   for (const [digest, prompt] of indexNativePrompts(turn.items)) {
     const kept = readKept(tx, sessionId, 'prompt', digest);
-    keep(tx, sessionId, 'prompt', digest, JSON.stringify(kept !== undefined && !sameHostPrompt(read(kept), prompt) ? null : prompt));
+    keep(tx, sessionId, 'prompt', digest, JSON.stringify(kept !== undefined && !sameHostPrompt(readReceipt(kept), prompt) ? null : prompt));
   }
   // Which turn each prompt opened or joined (`@@@turn-identity`): by receipt, every turn the same words were sent in,
   // in the order they were first kept; by each message id the agent numbered in the turn (the person's or its own), the
@@ -55,16 +51,16 @@ export function keepNativePromptReceipts(sessionId: string, turn: TranscriptTurn
   }
 }
 
+const receipts = (sessionId: string) => receiptReaders((kind, key) => readKept(db, sessionId, kind, key));
+
 /** The turns a prompt with this receipt was sent in (`indexPromptTurns`), in the order they were kept; [] = none kept. */
 export function promptTurnsByReceipt(sessionId: string, digest: string): PromptTurn[] {
-  const kept = readKept(db, sessionId, 'turns', digest);
-  return kept !== undefined ? JSON.parse(kept) as PromptTurn[] : [];
+  return receipts(sessionId).promptTurns.byReceipt(digest);
 }
 
 /** The turn holding the message the agent numbered `nativeId` (the person's or its own); undefined = none kept. */
 export function promptTurnByNativeId(sessionId: string, nativeId: string): PromptTurn | undefined {
-  const kept = readKept(db, sessionId, 'turn-id', nativeId);
-  return kept !== undefined ? JSON.parse(kept) as PromptTurn : undefined;
+  return receipts(sessionId).promptTurns.byNativeId(nativeId);
 }
 
 /** The digest of the session context this agent session was last sent; undefined = none recorded. */
@@ -74,8 +70,7 @@ export function sessionContextSent(sessionId: string, providerSessionId: string)
 
 /** The host original of a recorded prompt, by its receipt: undefined = no receipt, null = cannot be told. */
 export function nativePromptReceipt(sessionId: string, digest: string): HostPrompt | null | undefined {
-  const kept = readKept(db, sessionId, 'prompt', digest);
-  return kept !== undefined ? read(kept) : undefined;
+  return receipts(sessionId).hostPrompts(digest);
 }
 
 /** The host's words for a recorded prompt's native text: undefined = no receipt, null = cannot be told. */

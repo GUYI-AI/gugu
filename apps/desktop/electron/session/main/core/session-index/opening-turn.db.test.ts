@@ -25,7 +25,10 @@ vi.mock('@main/db/path', async original => ({
 }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn() } }));
 vi.mock('../sessions/session-tombstones', () => ({ sessionWasPermanentlyDeleted: () => false }));
-vi.mock('@main/worker-manifest', () => ({ desktopWorkerPath: () => join(root, 'index.cjs') }));
+vi.mock('@main/worker-manifest', async () => {
+  const { Worker } = await import('node:worker_threads');
+  return { startDesktopWorker: (_id: string, options: object) => new Worker(join(root, 'index.cjs'), options) };
+});
 
 it('search keeps just the creation message when the first index read falls between the Codex record and journal', async ({ onTestFinished }) => {
   root = await mkdtemp(join(tmpdir(), 'opening-index-'));
@@ -77,7 +80,7 @@ it('search keeps just the creation message when the first index read falls betwe
   await journalCommittedTurn({ sessionId: 's', providerId: 'codex', source: 'live', turn: parser.history.at(-1)! });
   timeline.syncActiveTurn(null);
   await timeline.catchUp();
-  expect(timeline.getSnapshot().turns).toHaveLength(1);
+  expect((await timeline.getSnapshot()).turns).toHaveLength(1);
   unfollow();
   await stopSessionIndex();
   expect(matchSessionTurns(fixture.sqlite, text, 30, 0, 'history_search').map(hit => hit.itemId)).toEqual([messageId]);

@@ -1,5 +1,6 @@
 /** @jsxImportSource solid-js */
 import { describe, expect, it } from 'vitest';
+import { locateFindRange } from './find-highlight';
 import { createChatContext } from '@session-chat/chat-context';
 import { createChatView, type ChatView } from '@session-chat/chat-view';
 import type { ChatMessage, TranscriptTurn } from '@session-chat/model';
@@ -75,6 +76,25 @@ function expectInside(inner: DOMRect, outer: DOMRect, what: string) {
 }
 
 describe('ChatView find', () => {
+  it.each([
+    ['ΚΟΣΜΟΣ END', 'κοσμος', 'ΚΟΣΜΟΣ'],
+    ['ΚΟΣΜΟΣ END', 'ΚΟΣΜΟΣ END', 'ΚΟΣΜΟΣ END'],
+    ['Ιδού ΚΟΣΜΟ**Σ**!', 'ΚΟΣΜΟΣ', 'ΚΟΣΜΟΣ'],
+    ['İpek **ABC**𐐀!', 'abc𐐨', 'ABC𐐀'],
+  ])('highlights the original text in %s for %s', async (body, query, expected) => {
+    const m = await mount([turn('case', [msg('u', 'user', 'Test'), msg('a', 'assistant', body)])]);
+    try {
+      expect(m.view.find(query)).toEqual({ currentIndex: 1, total: 1 });
+      const row = m.row('a');
+      expect(row && locateFindRange(row, query, 0)?.toString()).toBe(expected);
+      await until('the counted match is highlighted', () => highlighted() != null);
+      expect(highlightedRow()).toBe('a');
+      expect(highlighted()?.toString()).toBe(expected);
+    } finally {
+      m.dispose();
+    }
+  });
+
   it('opens the folds a match sits behind and scrolls it in from far outside the viewport', async () => {
     const m = await mount([FOLDED, ...FILLER]);
     try {

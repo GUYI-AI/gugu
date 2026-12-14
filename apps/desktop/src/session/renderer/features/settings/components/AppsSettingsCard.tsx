@@ -5,6 +5,7 @@ import type { InstalledItem } from '@renderer/features/apps/installed/installed-
 import { useCommandProvider } from '@renderer/lib/commands/use-command-provider';
 import { useAppDetailRequest } from '@renderer/features/apps/use-app-detail-request';
 import { closeAppsDetail, currentAppsLocation, moveAppsLocation, openAppsLocation, previousAppsLocation, type AppsLocation, type AppsTab } from '@renderer/features/apps/apps-location';
+import { transferPercent } from '@/lib/files/transferPercent';
 import { messageForUser } from '@/lib/userFacingError';
 import { BookOpen, CircleAlert, Compass, Download, LayoutGrid, Plug, SquareTerminal, UserRound } from '@/lib/icons';
 import type { Expert } from '@/lib/experts';
@@ -407,7 +408,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     }
     const stopProgress = host.onEvent(marketDownloadProgressChannel, ({ extensionId: id, received, total }) => {
       if (id === appId && operation(id)?.phase && operation(id)?.phase !== 'installing') {
-        beginPending(id, 'downloading', total > 0 ? Math.min(100, Math.round(received / total * 100)) : undefined);
+        beginPending(id, 'downloading', total > 0 ? transferPercent(received, total) : undefined);
       }
     });
     try {

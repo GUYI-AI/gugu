@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { GroupFileLink } from '@gugu/core/shared/ui/guguLink'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
+import { isDownloadConnectionError } from '@gugu/core/cloud/fileDownloadRetry'
 import { isRenderableImage } from '@gugu/core/shared/imageMime.mjs'
 import { useReplica, type Reading } from '../../lib/replica'
 import { chatFileMetadata } from '../../lib/fileMetadataReplica'
@@ -83,7 +84,9 @@ export function FilePicture({ link, alt, message }: { link: GroupFileLink; alt: 
 
 export function WebPicture({ url, alt }: { url: string; alt: string }) {
   const here = useRef<HTMLSpanElement>(null)
-  const near = useNearViewport(here)
+  // Only a connection failure needs another viewport entry. A decoded picture and a definite refusal stay put.
+  const last = webPicture.peek(url)
+  const near = useNearViewport(here, true, undefined, last.state === 'error' && isDownloadConnectionError(last.error))
   const reading = useReplica(webPicture, [url], { read: near })
   const blob = reading.state === 'value' ? reading.value : null
   // The page's own handle on bytes already read (no read here): made for this blob, let go with it.

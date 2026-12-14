@@ -8,7 +8,8 @@ export function parseTimestamp(input: string | number | Date): Date | null {
   const raw = String(input).trim();
   if (!raw) return null;
 
-  const normalized = raw.includes('Z') || raw.includes('+') ? raw : raw.replace(' ', 'T') + 'Z';
+  const hasZone = raw.includes('Z') || raw.includes('+') || /-\d{2}:?\d{2}$/.test(raw);
+  const normalized = hasZone ? raw : raw.replace(' ', 'T') + 'Z';
   const d = new Date(normalized);
   return Number.isNaN(d.getTime()) ? null : d;
 }

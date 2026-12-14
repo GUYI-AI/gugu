@@ -54,6 +54,11 @@ export class TimelineFeed {
     return this.state.hasOlder;
   }
 
+  /** Turns before the oldest held cannot be read now (`TimelineSnapshot.olderLost`). */
+  get olderLost(): boolean {
+    return this.state.olderLost === true;
+  }
+
   readonly fillHeld = (itemId: string): void => this.reader?.fillHeld(itemId);
 
   /** Follows the session's stream; settles once it holds a timeline (at once when the page before held one). */

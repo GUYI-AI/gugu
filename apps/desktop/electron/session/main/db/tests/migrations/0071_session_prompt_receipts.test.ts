@@ -1,5 +1,7 @@
 import { openFixture } from '@tooling/utils/db';
 import { afterEach, describe, expect, it } from 'vitest';
+import Database from 'better-sqlite3';
+import { prepareFoldReceipts } from '../../../core/sessions/native-prompt-receipt-keys';
 import { initializeDatabase } from '../../initialize';
 
 describe('0071 session prompt receipts', () => {
@@ -35,8 +37,20 @@ describe('0071 session prompt receipts', () => {
       { key: 'native-personal-turn:["live","r1"]' },
       { key: 'session-archival:live' },
     ]);
-    // They go with the session.
-    sql.prepare("DELETE FROM sessions WHERE id = 'live'").run();
+    // A worker opening after migration must see the receipts now missing from kv, including a native ID with colons.
+    const reader = new Database(sql.name, { readonly: true, fileMustExist: true });
+    try {
+      const receipts = prepareFoldReceipts(reader);
+      const live = receipts('live');
+      expect(live.hostPrompts('d1')).toEqual({ text: 'hello' });
+      expect(live.promptTurns.byReceipt('d1')).toEqual([{ turn: 't1', opened: true }]);
+      expect(live.promptTurns.byNativeId('msg:with:colons')).toEqual({ turn: 't1', opened: true });
+      expect(receipts('gone').hostPrompts('d1')).toBeUndefined();
+      sql.prepare("DELETE FROM sessions WHERE id = 'live'").run();
+      expect(live.hostPrompts('d1')).toBeUndefined();
+      expect(live.promptTurns.byReceipt('d1')).toEqual([]);
+      expect(live.promptTurns.byNativeId('msg:with:colons')).toBeUndefined();
+    } finally { reader.close(); }
     expect(sql.prepare('SELECT count(*) AS n FROM session_prompt_receipts').get()).toEqual({ n: 0 });
   });
   // A failed version switch runs the previous build on the upgraded database (0043 @@@rollback-title): it writes receipts

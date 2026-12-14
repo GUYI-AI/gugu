@@ -138,7 +138,12 @@ describe('permanentlyDeleteSessions', () => {
     fixture.sqlite.prepare(`INSERT INTO kv (key, value, updated_at) VALUES ('session-archival-refusal:gone:m1', 'agent_archived', 0)`).run();
     fixture.sqlite.prepare(`INSERT INTO session_prompt_receipts (session_id, kind, key, value) VALUES ('gone', 'prompt', 'd1', '{"text":"hi"}'), ('gone', 'turn-id', 'm1', '{}')`).run();
     const journal = put(join(mocks.userData, 'session-journal', 'gone.jsonl'));
-    const timeline = put(join(mocks.userData, 'session-timeline-archive', 'gone.json'));
+    const timeline = [
+      put(join(mocks.userData, 'session-timeline-archive', 'gone', 'checkpoint.json')),
+      put(join(mocks.userData, 'session-timeline-archive', 'gone', 'turns', 'g', '0.json')),
+      // Left by a build before the folder per session.
+      put(join(mocks.userData, 'session-timeline-archive', 'gone.json')),
+    ];
     const managed = [
       put(join(mocks.managedRoot, 'projects', '-repo', `${provider}.jsonl`)),
       put(join(mocks.managedRoot, 'projects', '-repo', provider, 'subagents', 'a.jsonl')),
@@ -158,7 +163,7 @@ describe('permanentlyDeleteSessions', () => {
     // The host's prompt receipts go with the row.
     expect(fixture.sqlite.prepare("SELECT count(*) AS n FROM session_prompt_receipts WHERE session_id = 'gone'").get()).toEqual({ n: 0 });
     expect(fixture.sqlite.prepare("SELECT id FROM workspaces WHERE id = 'ws-own'").get()).toBeUndefined();
-    for (const file of [journal, timeline, ...managed]) expect(existsSync(file), file).toBe(false);
+    for (const file of [journal, ...timeline, ...managed]) expect(existsSync(file), file).toBe(false);
     expect(existsSync(otherSession)).toBe(true);
     expect(existsSync(usersOwn)).toBe(true);
     expect(sessionEvents._emit).toHaveBeenCalledWith('session:deleted', 'gone');

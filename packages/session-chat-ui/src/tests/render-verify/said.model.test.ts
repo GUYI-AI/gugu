@@ -125,7 +125,7 @@ type Real = {
 const kept = (ops: DecodedRecord['ops'], from: number, skip: ReadonlySet<number>) => ops.filter((_, k) => !skip.has(from + k));
 
 async function update(m: Model, r: Real): Promise<void> {
-  const turns = r.timeline.getSnapshot({ limit: 500 }).turns as unknown as TranscriptTurn[];
+  const turns = (await r.timeline.getSnapshot({ limit: 500 })).turns as unknown as TranscriptTurn[];
   const view = hostView(r.sent, m.rows);
   r.previous = projectSessionPendingDeliveries(r.previous, view, turns);
   // The runtime started every turn a prompt it sent opened: it is at most one behind, and only when the newest turn was
@@ -135,7 +135,7 @@ async function update(m: Model, r: Real): Promise<void> {
   const activeTurnId = r.turnIds[m.runtime] ?? null;
   const live = draw(turns, r.previous, r.cache, activeTurnId);
   const opened = await createSessionTimeline(handFedSource(r.record.locator, kept(r.record.ops.slice(0, m.read), 0, r.skip)).source, timelineOptions('claude'));
-  const openedTurns = opened.getSnapshot({ limit: 500 }).turns as unknown as TranscriptTurn[];
+  const openedTurns = (await opened.getSnapshot({ limit: 500 })).turns as unknown as TranscriptTurn[];
   opened.dispose();
   const cold = draw(openedTurns, projectSessionPendingDeliveries([], view, openedTurns), new WeakMap(), activeTurnId);
   const host = new Map<string, HostRow>(r.sent.flatMap((s, i) => m.rows[i] === 'none' ? [] : [[s.fact.id, m.rows[i] as HostRow]]));
@@ -255,7 +255,7 @@ class Host implements fc.AsyncCommand<Model, Real> {
 async function readWholeShape(record: DecodedRecord, skip: ReadonlySet<number>) {
   const whole = await createSessionTimeline(handFedSource(record.locator, kept(record.ops, 0, skip)).source, timelineOptions('claude'));
   try {
-    const turns = whole.getSnapshot({ limit: 500 }).turns;
+    const turns = (await whole.getSnapshot({ limit: 500 })).turns;
     return { skip, turnIds: turns.map((turn) => turn.id),
       takenIn: turns.map((turn, i) => i > 0 && (turn.items.find((item) => item.kind === 'message' && item.role === 'user') as { text: string } | undefined)?.text.trimStart().startsWith('<gugu_delivery') === true) };
   } finally { whole.dispose(); }

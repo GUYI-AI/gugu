@@ -163,7 +163,7 @@ function viewerOptions(request: ImageViewerRequest, view: ViewerWindow, mobile: 
   }
 }
 
-function wireViewer(pswp: PhotoSwipe, view: ViewerWindow, mobile: boolean, dialogLabel: string, redraw: () => void, onFileError: (item: ImageViewerItem, error: unknown) => Promise<string | null>): void {
+function wireViewer(pswp: PhotoSwipe, view: ViewerWindow, mobile: boolean, dialogLabel: string, redraw: () => void, onFileError: (error: unknown) => void): void {
   bindImageRotation(pswp)
   if (!mobile) pswp.on('zoomLevelsUpdate', ({ zoomLevels }) => { zoomLevels.min = Math.min(zoomLevels.min, zoomLevels.fit * 0.5) })
   // Every image opens whole: no ratio carries over to the next one (documents still keep theirs). A zoom to read by shows
@@ -213,7 +213,7 @@ function wireViewer(pswp: PhotoSwipe, view: ViewerWindow, mobile: boolean, dialo
         if (pswp.isDestroying || !pswp.isOpen) return
       }
       if (current && data.item.full) replace(data.original = await data.item.full(progress))
-    })().catch((error: unknown) => {
+    })().catch(async (error: unknown) => {
       if (!current || pswp.isDestroying || !pswp.isOpen) return
       log.warn({ error: String(error) }, 'image bytes unavailable')
       // An image laid out by no pixels yet (@@@thumb-is-not-the-size) says so; one over its thumbnail keeps it. Both can read again.
@@ -234,7 +234,16 @@ function wireViewer(pswp: PhotoSwipe, view: ViewerWindow, mobile: boolean, dialo
       if (index !== pswp.currIndex) return
       redraw()
       // Why it cannot read (the machine that keeps it is off, or needs an update) stays beside "Read again", not only a toast.
-      void onFileError(data.item, error).then((why) => { if (why && data.retry) { data.why = why; redraw() } })
+      const retry = data.retry
+      const target = data.item.resource?.target
+      const holder = target?.kind === 'file' ? await unreadableHolder(target.itemId).catch((cause: unknown) => {
+        log.warn({ error: String(cause) }, 'image holder check failed')
+        return null
+      }) : null
+      // The same slide may already have succeeded or offered a different retry while the holder was being checked.
+      if (data.retry !== retry || pswp.isDestroying || !pswp.isOpen || index !== pswp.currIndex) return
+      if (holder) { data.why = holderText(holder); redraw() }
+      else onFileError(error)
     })
   }
   const upgradeAround = () => {
@@ -630,14 +639,9 @@ export function ImagePreviewProvider({ children }: { children: ReactNode }) {
           if (usesPhoneFlight(isMobile, request.items[request.index])) wirePhoneFlight(pswp, request.items, request.index)
           wireViewer(pswp, view, isMobile, translate('shell.imagePreview.dialog'), () => {
             setViewer(open => open?.pswp === pswp ? { ...open } : open)
-          }, async (item, error) => {
-            const target = item.resource?.target
-            const holder = target?.kind === 'file' ? await unreadableHolder(target.itemId) : null
-            if (pswp.isDestroying || !pswp.isOpen || request.items[pswp.currIndex] !== item) return null
-            if (holder) return holderText(holder)
+          }, (error) => {
             const { t, toast } = latest.current
             toast(t('shell.imagePreview.loadFailed'), 'error', messageForUser(error))
-            return null
           })
           let unbindMenu: (() => void) | undefined
           const bindMenu = () => {
