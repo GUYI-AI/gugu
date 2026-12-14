@@ -6,7 +6,7 @@ import { eq } from 'drizzle-orm';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
 import type { AgentHomeGroupId } from '@gugu/session-core/agents/plugins';
 import {
-  AgentHomeMigrationFailure, AgentHomeSpaceError, appendAgentHomeHistory, planAgentHomeHistory, checkAgentHomeImportSpace, diffAgentHome, hasReferableSignIn, importAgentHome, readAgentHomeMarker, referenceSignIn, reimportAgentHome, resolveAgentHome,
+  AgentHomeMigrationFailure, AgentHomeSpaceError, appendAgentHomeHistory, claimWindowsProfileDiagnostic, planAgentHomeHistory, checkAgentHomeImportSpace, diffAgentHome, hasReferableSignIn, importAgentHome, readAgentHomeMarker, referenceSignIn, reimportAgentHome, resolveAgentHome,
   scanAgentHome, updateAgentHomeSource, type AgentHomeImportIssue, type AgentSignInSource,
 } from '@gugu/session-core/agents/plugins/helpers';
 import type { AgentHomeScan } from '@gugu/session-core/workspace-server/agent-config';
@@ -42,7 +42,7 @@ function homeOrDefer(providerId: string): ReturnType<typeof homeFor> {
 }
 
 function deferHome(providerId: string, error: unknown): null {
-  log.error('Could not resolve the person\'s configuration root; deferring this harness', { providerId, error: error instanceof Error ? error.name : typeof error });
+  if (claimWindowsProfileDiagnostic(error, 'log')) log.error('Could not resolve the person\'s configuration root; deferring this harness', { providerId, error: error instanceof Error ? error.name : typeof error });
   reportAgentHomeMigrationFailure(error, 'inventory');
   return null;
 }
@@ -177,20 +177,24 @@ async function prepareAutomaticImport(providerId: string): Promise<void> {
       }
       // Stage plus the reason: a system error by errno and syscall (its message names absolute user paths), the
       // importer's own errors by message (it names paths relative to the configuration root).
-      const { code, syscall } = (cause ?? {}) as NodeJS.ErrnoException;
-      log.error('Automatic harness configuration import failed', {
-        providerId,
-        stage,
-        error: cause instanceof Error ? cause.name : typeof cause,
-        code: code ?? null,
-        syscall: code ? syscall ?? null : null,
-        message: !code && cause instanceof Error ? cause.message : null,
-      });
+      if (claimWindowsProfileDiagnostic(cause, 'log')) logAutomaticImportFailure(providerId, stage, cause);
       reportAgentHomeMigrationFailure(cause, stage);
     }).finally(() => migrationPreparation.delete(providerId));
     automaticAttempts.set(providerId, pending);
   }
   await pending;
+}
+
+function logAutomaticImportFailure(providerId: string, stage: string, cause: unknown) {
+  const { code, syscall } = (cause ?? {}) as NodeJS.ErrnoException;
+  log.error('Automatic harness configuration import failed', {
+    providerId,
+    stage,
+    error: cause instanceof Error ? cause.name : typeof cause,
+    code: code ?? null,
+    syscall: code ? syscall ?? null : null,
+    message: !code && cause instanceof Error ? cause.message : null,
+  });
 }
 
 /**
@@ -370,7 +374,7 @@ type SignInNotice = Awaited<ReturnType<typeof migrateOwnedHarnessAccounts>>;
 /** A sign-in that could not be linked or copied is one to sign in to again; the configuration is imported either way. */
 function bringDeclaredSignIn(home: AgentHome) {
   return referenceSignIn(home).catch((error: unknown) => {
-    log.warn('Could not reference the terminal sign-in', { providerId: home.providerId });
+    if (claimWindowsProfileDiagnostic(error, 'log')) log.warn('Could not reference the terminal sign-in', { providerId: home.providerId });
     reportAgentHomeMigrationFailure(error, 'sign-in');
     return 'relogin' as const;
   });

@@ -2,7 +2,15 @@ import { mkdtemp, mkdir, rm, writeFile, unlink, symlink, utimes } from 'node:fs/
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-const profile = vi.hoisted(() => ({ unavailable: false }))
+const profile = vi.hoisted(() => ({ unavailable: false, warn: vi.fn() }))
+
+vi.mock('../../../../apps/desktop/electron/lib/logger', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../../apps/desktop/electron/lib/logger')>()
+  return { ...real, createLogger: (scope: string) => {
+    const logger = real.createLogger(scope)
+    return scope === 'sessionpage/local-sessions' ? { ...logger, warn: profile.warn } : logger
+  } }
+})
 
 // Codex's default root hangs off the account's profile folder on Windows (`harnessOsHome`, via `os.userInfo()`): keep it
 // on a fixture folder so no run lists the real user's ~/.codex.
@@ -15,6 +23,9 @@ vi.mock('node:os', async (importOriginal) => {
   return { ...os, default: { ...os, userInfo }, userInfo }
 })
 import { createHostLocalSessionSource, transcriptScanOptions, type HostLocalSessionSource } from '../../../../apps/desktop/electron/sessionpage/local-session-source'
+
+import { nativeDefaultRoot } from '@gugu/session-core/agents/plugins/helpers'
+import { reportAgentHomeMigrationFailure } from '../../../../apps/desktop/electron/foundation/error-summary-reporting-host'
 
 const roots: string[] = []
 const sources: HostLocalSessionSource[] = []
@@ -42,6 +53,55 @@ it('keeps the explicit and managed roots when Windows Profile resolution throws'
   expect(options.nativeHomes.codex).toEqual([native])
   expect(options.managedHomes?.codex).toEqual([join(gugu, 'agent-homes', 'codex', '.codex')])
   expect(options.nativeHomes?.['claude-code']).toEqual([join(root, 'home', '.claude')])
+})
+
+it('reports one profile outage across distinct startup checks, then reports a later outage after recovery', () => {
+  const event = Symbol.for('gugu.error-summary.agent-home-migration')
+  const report = vi.fn()
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+  const root = join(tmpdir(), 'profile-episode-fixture')
+  const explicit = join(root, 'explicit')
+  const env = { GUGU_HOME: join(root, 'gugu'), CODEX_HOME: explicit }
+  const profileSpec = { userPath: '.codex', osHome: 'profile' as const }
+  const check = (area: Parameters<typeof reportAgentHomeMigrationFailure>[1]) => {
+    try { nativeDefaultRoot(profileSpec, root) }
+    catch (error) { reportAgentHomeMigrationFailure(error, area) }
+  }
+  profile.warn.mockClear()
+  process.on(event, report)
+  try {
+    Object.defineProperty(process, 'platform', { ...platform, value: 'win32' })
+    nativeDefaultRoot(profileSpec, root)
+    profile.unavailable = true
+    expect(transcriptScanOptions(env, root).nativeHomes.codex).toEqual([explicit])
+    check('inventory')
+    check('native-history')
+    const options = transcriptScanOptions(env, root)
+    expect(options.nativeHomes.codex).toEqual([explicit])
+    expect(options.managedHomes?.codex).toEqual([join(env.GUGU_HOME, 'agent-homes', 'codex', '.codex')])
+    expect(options.nativeHomes['claude-code']).toEqual([join(root, '.claude')])
+    expect(report.mock.calls.map(([, area]) => area)).toEqual(['inventory'])
+    expect(profile.warn).toHaveBeenCalledTimes(1)
+
+    profile.unavailable = false
+    expect(transcriptScanOptions(env, root).nativeHomes.codex).toHaveLength(2)
+    profile.unavailable = true
+    check('native-history')
+    check('inventory')
+    transcriptScanOptions(env, root)
+    expect(report.mock.calls.map(([, area]) => area)).toEqual(['inventory', 'native-history'])
+    expect(profile.warn).toHaveBeenCalledTimes(2)
+    // Same ordinary error object and message must not be mistaken for an OS profile outage.
+    const other = new Error('Could not resolve the Windows account profile')
+    reportAgentHomeMigrationFailure(other, 'inventory')
+    reportAgentHomeMigrationFailure(other, 'native-history')
+    expect(report).toHaveBeenCalledTimes(4)
+  } finally {
+    profile.unavailable = false
+    nativeDefaultRoot(profileSpec, root)
+    Object.defineProperty(process, 'platform', platform)
+    process.off(event, report)
+  }
 })
 
 it('reads only an indexed source/path, pages turns, and retains the realpath boundary after indexing', async () => {

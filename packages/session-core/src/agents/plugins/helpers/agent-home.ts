@@ -1,5 +1,4 @@
 import { promises as fs } from 'node:fs';
-import { userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { agentHomeSegments, type ResolvedAgentHome } from '../capabilities/config-root';
 import type { AgentInjectionMode, AgentConfigRoot, NativeHome, NativeOsHome } from '../capabilities/session-bundle';
@@ -8,6 +7,8 @@ import type { AgentHomeProvisioner } from '../plugin-host';
 import { createLocalPluginFs } from './local-plugin-fs';
 import { readJsonConfig, writeJsonConfig, writeTomlOverlay } from './hook-config';
 import { initializeManagedAgentHome } from './agent-home-import';
+import { accountProfileDir } from './windows-profile';
+export { claimWindowsProfileDiagnostic } from './windows-profile';
 export * from './agent-home-import';
 
 /**
@@ -55,11 +56,6 @@ export function harnessOsHome(
   profileDir: () => string = accountProfileDir
 ): string {
   return spec.osHome === 'profile' && platform === 'win32' ? profileDir() : osHomeDir;
-}
-
-/** The account's profile folder; throws loudly when the account has none (e.g. a service account without a loaded profile). */
-function accountProfileDir(): string {
-  return userInfo().homedir;
 }
 
 /** A harness's own default root (`<harnessOsHome>/<userPath>`), for a reader that has no exported variable to use. */

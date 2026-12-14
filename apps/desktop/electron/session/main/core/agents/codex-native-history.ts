@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { promisify } from 'node:util';
 import { execFile } from '@gugu/core/local/childProcess';
 import type { ResolvedAgentHome } from '@gugu/session-core/agents/plugins';
-import { readAgentHomeMarker } from '@gugu/session-core/agents/plugins/helpers';
+import { claimWindowsProfileDiagnostic, readAgentHomeMarker } from '@gugu/session-core/agents/plugins/helpers';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { ensureAgentDependenciesProbed, localDependencyManager } from '@main/core/dependencies/dependency-managers';
@@ -44,7 +44,7 @@ export function startNativeCodexHistoryRelocation(home: ResolvedAgentHome | null
     log.info('Native Codex history relocation', result.counts);
   })().catch((error: unknown) => {
     if (signal.aborted) return;
-    log.error('Could not relocate native Codex history');
+    if (claimWindowsProfileDiagnostic(error, 'log')) log.error('Could not relocate native Codex history');
     reportAgentHomeMigrationFailure(error, 'native-history');
   }).finally(() => {
     attempts.delete(home.configRoot); startedAt.delete(home.configRoot);
