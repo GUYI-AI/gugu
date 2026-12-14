@@ -188,6 +188,7 @@ export function SettingsPanel({
               mobile={mobile}
               title={detailPage?.title ?? sectionTitle}
               titleLevel={mobile ? 'panel' : undefined}
+              data-phone-header-row={mobile && (activeSection === 'permissions' || activeSection === 'phone') ? '' : undefined}
               leading={mobile || detailPage ? (
                 <ModalBack label={t(detailPage || parentSection ? 'settings.back' : 'settings.backToMy')} onBack={back} />
               ) : undefined}
