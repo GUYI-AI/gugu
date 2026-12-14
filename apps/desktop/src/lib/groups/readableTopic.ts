@@ -22,11 +22,9 @@ export const readableTopic = replica({
 })
 
 // @@@head-gaps - a topic read without a seat is kept by its group's head channel: a gap there owes its line a read. Its
-// group is told once it is held (a line attached before hears it here, one attached after looks it up), by its own id: one
-// read by its public id is held under its id too.
-readableTopic.subscribe([], ({ args: [asked], reading }) => {
+// group is told once a read of it is held (a line attached before hears it here, one attached after looks it up), by the
+// topic's own id, whichever id it was read by. A topic's group never changes, so an older value tells the same.
+readableTopic.subscribe([], ({ reading }) => {
   const topic = valueOf(reading), viewer = replicaAccount().id
-  if (!topic || !viewer) return
-  if (asked !== topic.id) readableTopic.set([topic.id], topic)
-  else if (topic.source_chat_id) noteConversationGroup(viewer, topic.id, topic.source_chat_id)
+  if (topic?.source_chat_id && viewer) noteConversationGroup(viewer, topic.id, topic.source_chat_id)
 })

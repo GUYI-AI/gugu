@@ -184,13 +184,34 @@ it('its line is attached after the read of the topic is held: it looks the group
   line.stop()
 })
 
-it('the topic opened by its public id: its read is held under its id too, and its line attached later finds the group', async () => {
+it('the topic opened by its public id: its line attached after finds nothing, and the read by its id that follows tells it', async () => {
   const topic = `topic-${n++}`
   topicRow.answer = Promise.resolve(topicAnswer(topic))
-  await showLine(topic, { as: '4242' }); await pass()
+  await showLine(GROUP) // signed in, the group open
+  await readableTopic.reread('4242') // as a link opens it: read by its public id, then opened by its id
   const line = openTopic(topic); await pass()
   cells().write(head(GROUP, 3))
-  await pass(120_000)
+  await pass(1_000)
+  expect(line.ports.eventsSince).not.toHaveBeenCalled()
+  await showLine(topic); await pass(120_000) // the open line reads it by its id
   expect(line.ports.eventsSince.mock.calls).toEqual([[1]])
   line.stop()
+})
+
+// Cold review 6325770853: a read by its public id is never copied over the topic's own: its name drawn stays the newer.
+it('a read by the public id starting again does not draw an older name over the topic\'s own', async () => {
+  const topic = `topic-${n++}`
+  const named = (name: string) => ({ ...topicAnswer(topic), data: { ...topicAnswer(topic).data, name } })
+  topicRow.answer = Promise.resolve(named('Old name'))
+  await showLine(topic); await pass()
+  const preview = readableTopic.hold('4242') // a link to it, previewed by its public id
+  await pass()
+  topicRow.answer = Promise.resolve(named('New name'))
+  await readableTopic.reread(topic) // renamed: the open line's own read
+  expect(readableTopic.peekValue(topic)?.name).toBe('New name')
+  topicRow.answer = new Promise(() => undefined)
+  void readableTopic.refresh('4242') // the preview reads it again; that read is out
+  await pass()
+  expect(readableTopic.peekValue(topic)?.name).toBe('New name')
+  preview()
 })
