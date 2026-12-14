@@ -124,7 +124,8 @@ it.each([['F60', 'model', 'settings-model-pane'], ['F62', 'apps', 'phone-market'
   },
 )
 
-it('shows F64 without sending feedback or collecting real diagnostics', async () => {
+it.each(['light', 'dark'] as const)('matches F64 signed feedback geometry in %s without sending feedback', async (theme) => {
+  document.documentElement.dataset.theme = theme
   await renderWithAppProviders(harness, <FeedbackModal context={{}} attachments={{
     screenshot: null, bundle: null, items: [{ kind: 'logs', bytes: 212 }],
   }} onClose={vi.fn()} />)
@@ -137,8 +138,23 @@ it('shows F64 without sending feedback or collecting real diagnostics', async ()
     expect(popup.getBoundingClientRect().left).toBeCloseTo(8, 0)
     expect(window.innerWidth - popup.getBoundingClientRect().right).toBeCloseTo(8, 0)
     expect(document.activeElement).not.toBe(popup.querySelector('.gg-phone-sheet-drag-handle'))
-    expect(popup.querySelector('textarea')!.getBoundingClientRect().height).toBeGreaterThanOrEqual(108)
+    const title = popup.querySelector('.gg-phone-bottom-sheet-title-row > h2')!
+    const description = popup.querySelector('.gg-feedback-description-label')!
+    const shotLabel = popup.querySelector('.gg-feedback-shots-label')!
+    const textarea = popup.querySelector('textarea')!
+    const close = popup.querySelector('.gg-phone-bottom-sheet-close')!
+    const add = popup.querySelector('.gg-feedback-add-shot')!
+    const cancel = popup.querySelector('.gg-feedback-cancel')!
+    expect(description.getBoundingClientRect().top - title.getBoundingClientRect().top).toBeCloseTo(35, 0)
+    expect(shotLabel.getBoundingClientRect().height).toBeCloseTo(44, 0)
+    expect(textarea.getBoundingClientRect()).toMatchObject({ width: 292, height: 116 })
+    expect(getComputedStyle(textarea).borderTopLeftRadius).toBe('16px')
+    expect(getComputedStyle(close).borderTopLeftRadius).toBe('50%')
+    expect(getComputedStyle(add).borderTopLeftRadius).toBe('50%')
+    expect(add.getBoundingClientRect().left).toBeCloseTo(28, 0)
+    expect(cancel.getBoundingClientRect().left).toBeCloseTo(28, 0)
+    expect(cancel.getBoundingClientRect().width).toBeCloseTo(48, 0)
     expect(Number.parseFloat(getComputedStyle(popup).borderBottomLeftRadius)).toBeGreaterThan(0)
   })
-  await capture('F64')
+  await capture(theme === 'light' ? 'F64' : 'F64-dark')
 })

@@ -254,7 +254,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
           className="gg-feedback-add-shot"
           title={t('feedback.addScreenshot')}
           aria-label={t('feedback.addScreenshot')}
-          style={{ ...fields.addSize, borderRadius: 'var(--radius-control)', background: 'transparent', color: 'var(--faint-fg)', fontSize: 22, cursor: 'pointer', display: 'grid', placeItems: 'center' }}
+          style={{ ...fields.addSize, borderRadius: 'var(--feedback-control-radius, var(--radius-control))', background: 'transparent', color: 'var(--faint-fg)', fontSize: 22, cursor: 'pointer', display: 'grid', placeItems: 'center' }}
         >
           {mobile ? <Plus size={24} /> : '+'}
         </button>
@@ -334,7 +334,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
               maxLength={FEEDBACK_CONTENT_MAX}
               rows={4}
               placeholder={t('feedback.descriptionPlaceholder')}
-              style={{ ...fields.description, width: '100%', borderRadius: 'var(--radius-control)', background: 'var(--muted)', fontSize: mobile ? 'var(--font-prose-phone)' : 'var(--font-body)', lineHeight: mobile ? 'var(--lh-prose-phone)' : undefined, color: 'var(--fg)', outline: 'none', boxSizing: 'border-box', fontFamily: 'inherit' }}
+              style={{ ...fields.description, width: '100%', borderRadius: 'var(--feedback-control-radius, var(--radius-control))', background: 'var(--muted)', fontSize: mobile ? 'var(--font-prose-phone)' : 'var(--font-body)', lineHeight: mobile ? 'var(--lh-prose-phone)' : undefined, color: 'var(--fg)', outline: 'none', boxSizing: 'border-box', fontFamily: 'inherit' }}
             />
             <span className="gg-feedback-count" style={{ ...fields.counter, fontSize: 'var(--font-caption)', color: 'var(--muted-fg)' }}>
               {content.length}/{FEEDBACK_CONTENT_MAX}

@@ -337,11 +337,17 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
 [data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-feedback-shots-label > span {
   margin-inline-start: var(--spacing-sm);
 }
-[data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-feedback-add-shot {
-  transform: translateX(-5px);
+[data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-phone-bottom-sheet-title-row {
+  /* k-64: keep the close hit area, but start the form 35px below the title. */
+  block-size: 35px;
 }
-[data-testid='feedback-modal'][data-sheet-mobile='true'] [data-image-gallery] {
-  padding-block-end: 18px;
+[data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-phone-bottom-sheet-close[data-slot='icon-button'] {
+  border-radius: 50%;
+}
+[data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-feedback-shots-label {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--control-h-touch);
 }
 [data-testid='feedback-modal'][data-sheet-mobile='true'] [data-testid='feedback-attachments'] {
   line-height: var(--phone-settings-caption-leading);
@@ -355,7 +361,8 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   gap: var(--spacing-xs);
 }
 [data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-feedback-description textarea {
-  min-height: 110px;
+  min-block-size: 116px;
+  --feedback-control-radius: 16px;
   border-color: transparent;
   padding: var(--spacing-md);
   resize: none;
@@ -369,6 +376,7 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   line-height: var(--phone-settings-caption-leading);
 }
 [data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-feedback-add-shot {
+  --feedback-control-radius: 50%;
   border: none;
   width: var(--control-h-touch);
   height: var(--control-h-touch);
@@ -385,7 +393,8 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
 [data-testid='feedback-modal'][data-sheet-mobile='true'] [data-testid='feedback-attachments'] > label > [data-slot='switch'] { order: 1; }
 [data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-feedback-cancel {
   align-self: flex-start;
-  margin-inline-start: calc(-1 * var(--spacing-xs));
+  padding-inline: var(--spacing-md);
+  border-width: 0;
 }
 [data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-feedback-submit { justify-content: flex-start; }
 
