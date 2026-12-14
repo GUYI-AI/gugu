@@ -303,10 +303,9 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
   /** Where a video the line stopped was: the next video of the same file plays on from there, once (`onVideoLoaded`). */
   const [videoStartAt, setVideoStartAt] = useState<{ at: number; play: boolean }>()
   /**
-   * Whether the person has this file's video playing: the last `play` or `pause` of an element that worked (it had
-   * metadata, no error), kept across renewals and reads again. ❌ a pause the browser makes of a failing or reloading
-   * element; ❌ a snapshot at a renewal's start (a play pressed while it renews counts). A video read again from its stop
-   * plays on only if it was playing.
+   * Whether the person has this file's video playing: the last `play` or `pause` of an element with no error, kept across
+   * renewals and reads again. ❌ a pause of an element that failed; ❌ a snapshot at a renewal's start (a play or pause
+   * pressed while it renews counts). A video read again from its stop plays on only if it was playing.
    */
   const videoPlaying = useRef(true)
   const stopAt = (at: number) => setVideoStartAt({ at, play: videoPlaying.current })
@@ -436,8 +435,9 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
   }
   const videoPlayed = (video: HTMLVideoElement, playing: boolean) => {
     if (playing) { videoPlaying.current = true; return }
-    // A pause counts when the element worked: one failing or reloading (no metadata) is the browser's, not the person's.
-    if (!video.error && video.readyState >= HAVE_METADATA) videoPlaying.current = false
+    // A pause counts unless the element failed (its error is the browser's stop, not the person's). A source swap fires
+    // no pause; one pressed before the new source loaded anything is the person's too.
+    if (!video.error) videoPlaying.current = false
   }
   const videoWaiting = (video: HTMLVideoElement) => {
     shownVideo.current = video

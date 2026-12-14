@@ -387,9 +387,10 @@ it.each([true, false])('a video read again from its stop plays on only if the pe
   await act(async () => { video.dispatchEvent(new Event(wasPlaying ? 'play' : 'pause')) }) // what the person did
   await act(async () => { link.os(false) })
   await failWith(video, 2) // the expired link is renewed
-  // The renewed load got nothing: the browser pauses it, whatever was wanted; that pause is not the person's.
+  // The renewed load got nothing: a pause of the element that failed is the browser's, whatever was wanted.
   Object.defineProperty(video, 'paused', { value: true, configurable: true })
   Object.defineProperty(video, 'readyState', { value: 0, configurable: true })
+  Object.defineProperty(video, 'error', { value: { code: 4 }, configurable: true })
   await act(async () => { video.dispatchEvent(new Event('pause')) })
   await failWith(video, 4, 0)
   await act(async () => { link.os(true) })
@@ -423,4 +424,22 @@ it('a play pressed while the link renews counts: the video read again from its s
   await settle()
   expect(read.videos).toBe(2)
   expect(harness.container.querySelector('video')!.autoplay).toBe(true)
+})
+
+it('a pause pressed on the renewed source before it loaded anything (no error yet) counts: the video read again stays paused', async () => {
+  await renewing(async () => ({ videoUrl: 'blob:renewed', expiresAt: Date.now() + 3_600_000 }))()
+  await open(null, { kind: 'file', fileName: 'clip.mp4', mimeType: 'video/mp4', sizeBytes: 250_000_000, source: { kind: 'item', itemId: 'v19' } })
+  const video = harness.container.querySelector('video')!
+  await act(async () => { video.dispatchEvent(new Event('loadedmetadata')) })
+  playing(video, 0.327, 4)
+  await act(async () => { link.os(false) })
+  await failWith(video, 2) // renewed: the new source has sent nothing yet
+  Object.defineProperty(video, 'readyState', { value: 0, configurable: true })
+  Object.defineProperty(video, 'error', { value: null, configurable: true })
+  await act(async () => { video.dispatchEvent(new Event('play')); video.dispatchEvent(new Event('pause')) }) // space, space
+  await failWith(video, 4, 0)
+  await act(async () => { link.os(true) })
+  await settle()
+  expect(read.videos).toBe(2)
+  expect(harness.container.querySelector('video')!.autoplay).toBe(false)
 })
