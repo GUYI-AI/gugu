@@ -523,7 +523,9 @@ describe('who sits in a room', () => {
     })
 
     it('a retired owner cannot publish a roster', async () => {
-      await disk.retireAccount!('me')
+      // Retirement yields between reclaim batches; advance this fixture's fake clock while the same promise settles.
+      const retired = disk.retireAccount!('me')
+      await vi.waitFor(() => retired, { interval: 1 })
       await expect(rosterCell('me', 'g1')).rejects.toThrow('retired')
       expect(heldRoster('me', 'g1')).toBeUndefined()
     })
