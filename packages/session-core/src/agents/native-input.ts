@@ -17,10 +17,16 @@
  * 2. Gugu decides whether a busy agent gets it now; the extension submits what it is handed at once, steering it into
  *    the running work where the harness can (a message that has to wait for idle is held by the host, not here).
  * 3. `ok: false` is a refusal before admission: the delivery fails visibly and stays unread.
- * 4. A frame handed to a poll that never acked (the connection dropped, the harness restarted) is offered again, with
- *    the same `id`, to the next poll. The extension must make a repeat of an id it already submitted answer the same
- *    ack instead of submitting it twice.
- * 5. No poll open = the channel is not there: the host answers not-ready and the message stays unread.
+ * 4. Every message has one identity for life: the frame `id` is the host's own durable id for that delivery (a chat
+ *    message's inbox unit is a session-lifecycle row, created once with its frozen source rows; a pull that sees the
+ *    same messages again finds that row, it never makes a second one). The extension passes it to the harness as the
+ *    harness's own message id, and a repeat of an id it already submitted must answer the same ack instead of
+ *    submitting it twice.
+ * 5. A frame that was handed out and never acked has no timeout: it is offered again, with the same `id`, to each next
+ *    poll until an ack comes. If the terminal ends first, the delivery's outcome is unknown, never a refusal; the
+ *    session lifecycle reconciles it by that `id` against the harness's own record (`readNativeInputTail`): there, it
+ *    is read; absent, it stays for the person to resend.
+ * 6. No poll open within the wait = the channel is not there: the host answers not-ready and the message stays unread.
  *
  * How each harness meets it:
  *
@@ -29,7 +35,7 @@
  * | poll | `setup(ctx)` | after `session_start`, closed on `session_shutdown` |
  * | submit | `ctx.session.prompt({ sessionID, id, text, delivery: 'steer' })` | `pi.sendUserMessage(text, streaming ? { deliverAs: 'steer' } : undefined)` |
  * | ok (read) | it returns the `Inbox.User` (`session.inbox.enqueued`) | the call returns without throwing: the message is in the session's own queue |
- * | nativeId | the inbox item id (`msg_gugu` + the frame id) | none: the frame id |
+ * | nativeId | the inbox item id (`msg_gugu_` + the frame id) | none: the frame id |
  * | refusal | `prompt` rejects (conflict, invalid request, session not found) | the call throws (the extension catches it itself: pi folds extension errors into its own log) |
  * | repeat id | OpenCode returns the original item for a repeated id | the extension remembers the ids it submitted |
  * | the turn it starts | `session.inbox.delivered { inboxID }` | `message_start` (role user) |

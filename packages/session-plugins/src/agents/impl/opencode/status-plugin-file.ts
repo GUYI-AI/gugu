@@ -120,10 +120,11 @@ async function takeInput(ctx, stopped, sessionNow, input) {
     input.repoll = () => {};
     let ack;
     try {
-      // The same id again (a frame offered again after a lost ack) returns the item OpenCode already holds.
+      // The same id again (a frame offered again after a lost ack) returns the item OpenCode already holds. Gugu's id is
+      // kept whole inside it: that is how a later check of OpenCode's own records finds this message.
       const item = await ctx.session.prompt({
         sessionID: sessionNow(),
-        id: \`msg_gugu\${frame.id.replace(/[^0-9A-Za-z]/g, '')}\`,
+        id: \`msg_gugu_\${frame.id}\`,
         text: frame.text,
         delivery: 'steer',
       });

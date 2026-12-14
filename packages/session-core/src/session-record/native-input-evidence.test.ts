@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { mergeDeliveryEnvelopes, renderDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
-import { inspectNativeInputTail } from './native-input-evidence';
+import { inspectNativeInputTail, readNativeInputTail } from './native-input-evidence';
 import { WINDOW_FRAME_BYTES } from './window-cache/byte-page';
 import type { SourceSnapshot, WindowByteSource } from './window-cache/types';
 import { meteredSource } from '../../../../tests/helpers/native-history-io';
@@ -88,5 +88,52 @@ describe('native input evidence after a failed dispatch', () => {
       .toEqual({ state: 'received', nativeReceiptId: 'native-input' });
     expect((await inspectNativeInputTail(source(jsonl(claude)).api, { harness: 'claude', providerSessionId: 'other' })).find(input))
       .toEqual({ state: 'incomplete', reason: 'native_session_changed' });
+  });
+});
+
+describe('native input evidence of an OpenCode 2.x terminal', () => {
+  const sessionId = 'ses_native';
+  async function opencodeDb(rows: { messages?: [string, string][]; inbox?: [string, string][]; v1?: boolean }) {
+    const { default: Database } = await import('better-sqlite3');
+    const { mkdtempSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const { tmpdir } = await import('node:os');
+    const path = join(mkdtempSync(join(tmpdir(), 'oc-evidence-')), 'opencode.db');
+    const db = new Database(path);
+    if (rows.v1) {
+      db.exec('create table session (id text primary key)');
+      db.prepare('insert into session values (?)').run(sessionId);
+    } else {
+      db.exec('create table session_v2 (id text primary key);'
+        + 'create table session_message (id text primary key, session_id text, type text, seq integer, data text);'
+        + 'create table session_inbox (id text primary key, session_id text, type text, payload text)');
+      db.prepare('insert into session_v2 values (?)').run(sessionId);
+      (rows.messages ?? []).forEach(([id, text], seq) => db.prepare('insert into session_message values (?, ?, ?, ?, ?)')
+        .run(id, sessionId, 'user', seq, JSON.stringify({ text })));
+      for (const [id, text] of rows.inbox ?? []) db.prepare('insert into session_inbox values (?, ?, ?, ?)')
+        .run(id, sessionId, 'user', JSON.stringify({ text }));
+    }
+    db.close();
+    return { harness: 'opencode' as const, providerSessionId: sessionId, roots: [path] };
+  }
+  const rowId = '6f0e1c2a-1111-4222-8333-944455556666';
+
+  it('finds an input OpenCode took, delivered or still in its inbox, by the id the plugin gave it', async () => {
+    const delivered = await readNativeInputTail(await opencodeDb({ messages: [[`msg_gugu_${rowId}`, 'work']] }));
+    expect(delivered.find({ id: rowId, text: 'work' })).toEqual({ state: 'received', nativeReceiptId: `msg_gugu_${rowId}` });
+    const waiting = await readNativeInputTail(await opencodeDb({ inbox: [[`msg_gugu_${rowId}`, 'work']] }));
+    expect(waiting.find({ id: rowId, text: 'work' })).toEqual({ state: 'received', nativeReceiptId: `msg_gugu_${rowId}` });
+  });
+
+  it('proves absence in a session the plugin feeds, even when another message has the same words', async () => {
+    const tail = await readNativeInputTail(await opencodeDb({ messages: [['msg_gugu_00000000-0000-4000-8000-000000000001', 'work']] }));
+    expect(tail.find({ id: rowId, text: 'work' })).toEqual({ state: 'absent', reason: 'native_input_absent' });
+  });
+
+  it('claims nothing for a 1.x session or a chat-UI input it has no identity for', async () => {
+    const v1 = await readNativeInputTail(await opencodeDb({ v1: true }));
+    expect(v1.find({ id: rowId, text: 'work' })).toMatchObject({ state: 'incomplete', reason: 'native_source_unreadable' });
+    const chat = await readNativeInputTail(await opencodeDb({ messages: [['msg_01HZ', 'a person typed this']] }));
+    expect(chat.find({ id: rowId, text: 'work' })).toEqual({ state: 'incomplete', reason: 'native_input_identity_unavailable' });
   });
 });

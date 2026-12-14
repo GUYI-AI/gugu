@@ -19,8 +19,6 @@ import type { EngineInput } from './keystroke-injection';
  * next poll pulls the inbox again); a PTY that exits answers not-ready.
  */
 const MAX_WAIT_MS = 15_000;
-/** A frame the extension was handed and never acked (it is offered again to each new poll meanwhile). */
-const ACK_WAIT_MS = 60_000;
 
 type Handover = {
   frame: NativeInputFrame;
@@ -63,7 +61,9 @@ class ExtensionInputChannels implements HookInputChannel {
       this.serving = true;
     }
     this.connection(sourceId).onBack = onBack;
-    return () => this.forget(sourceId, new Error('The terminal session ended before the message was taken'));
+    // The terminal ended with a frame not acked: whether the engine took it is unknown (never a refusal). The session
+    // lifecycle reconciles it by its id against the harness's own record.
+    return () => this.forget(sourceId, new Error('The terminal session ended before it answered for this message'));
   }
 
   poll({ sourceId }: HookInputSource, nativeSessionId: string | null, held: AbortSignal): Promise<NativeInputFrame | null> {
@@ -137,15 +137,10 @@ class ExtensionInputChannels implements HookInputChannel {
     const connection = this.connection(sourceId);
     const frame: NativeInputFrame = { key: randomUUID(), id: message.id || randomUUID(), text: message.text };
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        const at = connection.queue.findIndex((handover) => handover.frame === frame);
-        if (at < 0) return;
-        connection.queue.splice(at, 1);
-        // Handed out and never answered: the engine may or may not hold it. Not a refusal, not a read.
-        reject(new Error(`The terminal's extension did not answer for this message within ${ACK_WAIT_MS / 1000} s`));
-      }, ACK_WAIT_MS);
-      const settle = (ack: NativeInputAck) => { clearTimeout(timer); resolve(ack); };
-      const fail = (error: Error) => { clearTimeout(timer); reject(error); };
+      // No timeout: a frame that was handed out and not acked is offered again to each next poll under the same id,
+      // and the harness answers a repeated id with what it already holds. Only the terminal ending settles it otherwise.
+      const settle = resolve;
+      const fail = reject;
       connection.queue.push({ frame, settle, fail });
       if (connection.queue.length === 1) connection.poll?.(frame);
     });

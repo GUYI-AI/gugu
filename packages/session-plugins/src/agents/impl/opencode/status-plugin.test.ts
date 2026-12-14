@@ -167,8 +167,8 @@ describe('OpenCode native input', () => {
       const stop = await start(host, async (input) => { prompts.push(input); return { id: input.id }; }, [], { [OPENCODE_RESUMED_SESSION_ENV]: 'ses_root' });
       await new Promise((resolve) => setTimeout(resolve, 500));
       stop();
-      expect(prompts).toEqual([{ sessionID: 'ses_root', id: 'msg_gugua1b2c3', text: 'hello', delivery: 'steer' }]);
-      expect(host.acks).toEqual([{ key: 'k1', ok: true, nativeId: 'msg_gugua1b2c3' }]);
+      expect(prompts).toEqual([{ sessionID: 'ses_root', id: 'msg_gugu_a1b2-c3', text: 'hello', delivery: 'steer' }]);
+      expect(host.acks).toEqual([{ key: 'k1', ok: true, nativeId: 'msg_gugu_a1b2-c3' }]);
     } finally {
       host.close();
     }

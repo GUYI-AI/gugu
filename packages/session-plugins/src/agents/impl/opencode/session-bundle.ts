@@ -131,6 +131,12 @@ export const opencodeSessionBundleDescriptor = {
         channel: 'harness-extension',
         evidence: 'anomalyco/opencode@d98c6c183c72 packages/plugin/src/promise/adapter.ts:711 (session.prompt), packages/protocol/src/groups/session.ts:383-402',
       },
+      // A steered prompt goes into the running work at its next step (OpenCode promotes steers at each step boundary).
+      // Measured on the busy session above: submitted while `sleep` ran, taken when the tool finished, same turn.
+      injection: {
+        timing: 'next-tool-call',
+        evidence: 'anomalyco/opencode@d98c6c183c72 packages/core/src/session/inbox.ts:66-71 (steer promoted at a step boundary mid-work)',
+      },
     },
   },
   runtimeCompatibility: {

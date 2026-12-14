@@ -82,6 +82,25 @@ describe('submitThroughExtension', () => {
     await expect(sent).resolves.toMatchObject({ status: 'accepted' });
   });
 
+  it('never times out a frame it handed out: it is offered again until an ack, and a terminal that ends leaves it unknown', async () => {
+    const target = ptyDouble();
+    const forget = extensionInputChannels.track(sourceId, vi.fn());
+    const first = poll(sourceId);
+    const sent = submitThroughExtension({ pty: target.pty, session, sourceId, message: { id: 'row-1', text: 'hello' } });
+    const frame = await first.frame;
+    let settled = false;
+    void sent.then(() => { settled = true; }, () => { settled = true; });
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(settled).toBe(false);
+    // The plugin reconnects: the same message, under the same id, so OpenCode answers it with what it already holds.
+    expect(await poll(sourceId).frame).toEqual(frame);
+    forget();
+    const outcome = await sent.then(() => null, (error: unknown) => error as Error & { deliveryRejectedBeforeAdmission?: boolean });
+    expect(outcome?.message).toBe('The terminal session ended before it answered for this message');
+    // Not a refusal: the session lifecycle keeps it as unknown and reconciles it against OpenCode's own record.
+    expect(outcome?.deliveryRejectedBeforeAdmission).toBeUndefined();
+  });
+
   it('fails visibly, unread, when the engine refuses it', async () => {
     const target = ptyDouble();
     const open = poll(sourceId);

@@ -463,7 +463,9 @@ describe('pluginRegistry', () => {
             // 见 kimi/session-bundle.ts `tuiEditorOverlay`),终端腿收得进,与其余腿同形。
             // ⚠️ 这一格是显式登记的 —— 入站轴缺席即"收得进",所以能收的那些腿一个字都不用写。
             ...(providerId === 'qoder' ? { inbound: 'none' as const } : {}),
-            ...(providerId === 'opencode' ? { nativeInput: expect.objectContaining({ channel: 'harness-extension' }) } : {}),
+            ...(providerId === 'opencode'
+              ? { nativeInput: expect.objectContaining({ channel: 'harness-extension' }), injection: expect.objectContaining({ timing: 'next-tool-call' }) }
+              : {}),
           };
       expect(provider.capabilities.sessionBundle.sessionpage['tui'], providerId).toEqual(expected);
     }
@@ -578,6 +580,7 @@ describe('pluginRegistry', () => {
           channel: 'harness-extension',
           evidence: expect.stringContaining('anomalyco/opencode@d98c6c183c72'),
         },
+        injection: { timing: 'next-tool-call', evidence: expect.stringContaining('inbox.ts:66-71') },
       },
     });
     expect(pluginRegistry.get('gemini')!.capabilities.sessionBundle.sessionpage).toEqual({
