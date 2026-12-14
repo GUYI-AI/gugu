@@ -14,8 +14,8 @@ const { ingestFetchedMessagePage } = await import('../../../../apps/desktop/src/
 
 beforeEach(() => { overlays.apply.mockClear(); ingest.page.mockClear() })
 
-it.each([undefined, 'root-1'])('a page (thread %s) is stored and shown with its reactions', async (threadRootId) => {
-  const rows = await ingestFetchedMessagePage([{ id: 'm2', seq: 2 }, { id: 'm1', seq: 1 }] as never, 'me', { ev: 7, chatId: 'c-1', limit: 30, beforeSeq: 3, threadRootId })
+it('a page is stored and shown with its reactions', async () => {
+  const rows = await ingestFetchedMessagePage([{ id: 'm2', seq: 2 }, { id: 'm1', seq: 1 }] as never, 'me', { ev: 7, chatId: 'c-1', limit: 30, beforeSeq: 3 })
   expect(overlays.apply).toHaveBeenCalledTimes(1)
   expect(rows.map(row => [row.id, row.reactions?.[0]?.emoji])).toEqual([['m1', '👍'], ['m2', '👍']])
   const [, stored, ev] = ingest.page.mock.calls[0] as unknown as [string, MessageItem[], number]

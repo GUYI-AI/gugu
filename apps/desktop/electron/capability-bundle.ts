@@ -152,8 +152,7 @@ export interface SessionPromptBlocks {
    *
    * 与 identity 的分工：identity 说「你是谁」（每个 agent 不同，查库得来），platform 说「你在哪」
    * （所有 agent 相同，编译期常量）。platform 排在最前，因为「这是个群聊、你说的话所有人看得见」
-   * 是理解后面身份与消息事实的前提。threadBootstrap 保留为兼容字段，但不再由 system prompt renderer 消费；
-   * thread 前情由 canonical message delivery 的 message-local instruction 携带。
+   * 是理解后面身份与消息事实的前提。每条消息自己的上下文由 canonical message delivery 的信封携带。
    *
    * 它是**常驻**的，不是渐进披露的 skill：「@Name 写在正文里不通知任何人」这类纪律一旦漏读就直接
    * 把事做砸，不能留「模型可能没触发它」的口子（owner 2026-08-07 拍板，代价是每会话固定花一笔）。
@@ -162,7 +161,6 @@ export interface SessionPromptBlocks {
    */
   platform?: string
   identity?: string
-  threadBootstrap?: string
 }
 
 export type CapabilityUnit = 'mcp' | 'env' | 'model' | 'promptBlocks' | 'autonomy' | 'packages'
@@ -1308,7 +1306,7 @@ function providerCapabilities(
   )
   if (ctx.surface !== 'app-server') return mapped
   // app-server 的 system-prompt native channel 是 thread-open 的 developerInstructions。
-  // platform + identity 是 session-stable，threadBootstrap 是 message-local history，不能冻结进 thread。
+  // platform + identity 是 session-stable，可以冻结进 Codex thread；message-local 的上下文走信封。
   return {
     ...mapped,
     developerInstructions: mapped.sessionPrompt,

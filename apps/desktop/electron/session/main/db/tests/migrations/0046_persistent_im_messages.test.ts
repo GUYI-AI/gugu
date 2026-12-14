@@ -192,7 +192,6 @@ describe('0046 windows over the store', () => {
 })
 
 describe('0046 network sources store before they return', () => {
-  const rootId = '11111111-1111-4111-8111-111111111111'
   const raw = (seq = 1) => ({ id: `message-${seq}`, chat_id: 'chat', seq, sender_user_id: 'account',
     content_type: 'text', content: `orchid ${seq}`, created_at: '2026-11-03T00:00:00Z' })
   let store: ReturnType<typeof createImMessageStore>
@@ -247,16 +246,10 @@ describe('0046 network sources store before they return', () => {
     expect(stored().map(row => row.id)).toEqual(['message-51'])
   })
 
-  it('e2 stores thread replies before their thread fetch returns', async () => {
-    network.rows = [{ ...raw(2), thread_root_id: rootId }]
-    expect(await chatService.getThreadMessages('chat', rootId, 'account', 100)).toHaveLength(1)
-    expect(store.page('account', { chatId: 'chat', threadRootId: rootId, limit: 100 }).rows.map(row => row.id)).toEqual(['message-2'])
-  })
-
   it('e2 stores a send acknowledgement in SQLite (the outbox removes its row only after this resolves)', async () => {
     await confirmSentMessage(repository, { clientMessageId: 'message-1', chatId: 'chat', senderUserId: 'account',
       payload: { content: 'orchid 1', contentType: 'text', toUserIds: null, replyToMessageId: null,
-        threadRootId: null, isThreadRoot: false, isWhisper: false },
+        isWhisper: false },
       state: 'sending', attempts: 0, lastError: null, enqueuedAt: '2026-11-03T00:00:00Z', updatedAt: '2026-11-03T00:00:00Z' },
     messageItemFromRow(raw(), 'account')!)
     expect(stored().map(row => row.id)).toEqual(['message-1'])

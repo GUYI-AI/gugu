@@ -8,7 +8,7 @@ const READ = 'read'
 
 function readKey(target: CloudRead): string {
   return target.kind === 'receipt' ? `read:receipt:${target.messageId}:${target.readerUserId}`
-    : target.kind === 'thread' ? `read:thread:${target.chatId}:${target.rootId}` : `read:main:${target.chatId}`
+    : `read:main:${target.chatId}`
 }
 
 /**
@@ -26,8 +26,7 @@ export const readOutboxKind: OutboxKind<CloudRead> = {
       if (error) throw new Error(error.message, { cause: error })
       return
     }
-    const streamId = target.kind === 'thread' ? `thread:${target.chatId}:${target.rootId}` : `main:${target.chatId}`
-    await markStreamRead(target.chatId, streamId, target.seq, target.kind === 'thread' ? target.rootId : null)
+    await markStreamRead(target.chatId, `main:${target.chatId}`, target.seq)
   },
 }
 
@@ -43,8 +42,8 @@ export async function enqueueRead(target: CloudRead, answered = false, queued?: 
   if (answered) await box.answered(item.id)
 }
 
-async function markStreamRead(chatId: string, streamId: string, seq: ChatSeq, threadRootId: string | null): Promise<void> {
-  const { data, error } = await chatDb.rpc('mark_stream_read', { p_chat_id: chatId, p_stream_id: streamId, p_seq: seq, p_thread_root_id: threadRootId })
+async function markStreamRead(chatId: string, streamId: string, seq: ChatSeq): Promise<void> {
+  const { data, error } = await chatDb.rpc('mark_stream_read', { p_chat_id: chatId, p_stream_id: streamId, p_seq: seq, p_thread_root_id: null })
   if (error) throw new Error(error.message, { cause: error })
   const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null
   if (!row || row.stream_id !== streamId) throw new Error(`mark_stream_read returned no state for ${streamId}`)

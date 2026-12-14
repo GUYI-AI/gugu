@@ -128,7 +128,7 @@ export function phoneChatReadTools({ agent, cloud, store }) {
     if (args.before_seq !== undefined && !Number.isSafeInteger(args.before_seq)) throw new Error('before_seq must be an integer seq returned with messages')
     const data = search
       ? await cloud.rpc('chat', 'message_search_as', { ...query, p_query: String(args.query ?? '') })
-      : await cloud.rpc('chat', 'message_history_as', { ...query, p_thread_root_id: args.thread_root_id ? await access.messageId(args.thread_root_id, id, 'thread_root_id') : null })
+      : await cloud.rpc('chat', 'message_history_as', { ...query, p_thread_root_id: null })
     if (!Array.isArray(data)) throw new Error('Message history did not return a list')
     return result(encodePhoneChatRows(data, true))
   }
@@ -163,7 +163,7 @@ export function phoneChatReadTools({ agent, cloud, store }) {
       if (unavailable.length) directory.status_unavailable = unavailable.join('; ')
       return result(encodePhoneChatRows(directory))
     } },
-    { name: 'message_history', label: 'Read message history', description: "Reads a chat's main timeline or a given thread as your own Agent identity. Page with the returned seq and before_seq; hidden history and whispers are checked by the server against your identity.", parameters: { type: 'object', required: ['chat_id'], properties: { chat_id: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 100 }, before_seq: { type: 'integer' }, thread_root_id: { type: 'string', description: 'The thread\'s root: its msg: id, its first 8+ characters, or #<seq>.' } } }, execute: (_callId, args) => history(args) },
+    { name: 'message_history', label: 'Read message history', description: "Reads a chat's timeline as your own Agent identity. Page with the returned seq and before_seq; hidden history and whispers are checked by the server against your identity.", parameters: { type: 'object', required: ['chat_id'], properties: { chat_id: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 100 }, before_seq: { type: 'integer' } } }, execute: (_callId, args) => history(args) },
     { name: 'message_search', label: 'Search messages', description: 'Searches the messages in this chat you can actually read, returning their sources and seq; page with before_seq.', parameters: { type: 'object', required: ['chat_id', 'query'], properties: { chat_id: { type: 'string' }, query: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 100 }, before_seq: { type: 'integer' } } }, execute: (_callId, args) => history(args, true) },
   ]
 }
