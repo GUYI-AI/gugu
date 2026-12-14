@@ -58,9 +58,9 @@ test('a reply quotes the replied-to message on the chat timeline, read as the ag
   await assert.rejects(access.replyTarget('#20', chat), /No message #20/)
   // A full id is read too: its author and privacy are facts of the message, never assumed.
   assert.equal(reads.filter((id) => id === onMain).length, 1)
-  // A reference that only names a message (history's thread_root_id) still needs no read for a full id.
+  // A reference that only names a message (a reply source) still needs no read for a full id.
   reads.length = 0
-  assert.equal(await access.messageId(`msg:${onMain}`, chat, 'thread_root_id'), onMain)
+  assert.equal(await access.messageId(`msg:${onMain}`, chat, 'reply_to_message_id'), onMain)
   assert.deepEqual(reads, [])
 })
 

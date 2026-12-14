@@ -5,21 +5,11 @@ import { atomicWriteText, resolveGuguHome } from '@gugu/core/local/state/paths'
 import type { HarnessSessionSurface } from '@gugu/session-core/agents/plugins'
 import type { CapabilityLoadReport, CapabilityUnit } from './capability-bundle'
 
-/** An agent in an IM chat: `conversationId` is the chat. */
-type CapabilityChatIdentity = {
-  kind: 'acp'
-  agentUserId: string
-  conversationId: string
-  threadRootId: string | null
-}
-
-/** A session on the session page. */
-type CapabilitySessionpageIdentity = {
+/** A session on the session page: the only kind of session that records a report. */
+type CapabilitySessionIdentity = {
   kind: 'sessionpage'
   sessionId: string
 }
-
-type CapabilitySessionIdentity = CapabilityChatIdentity | CapabilitySessionpageIdentity
 
 interface PersistedCapabilityLoadReport {
   version: 2
@@ -54,37 +44,14 @@ function normalizeSession(input: unknown): CapabilitySessionIdentity {
     throw new Error('capability report session is missing')
   }
   const session = input as Record<string, unknown>
-  if (session.kind === 'sessionpage') {
-    return {
-      kind: session.kind,
-      sessionId: required(session.sessionId, 'sessionId')
-    }
-  }
-  if (session.kind !== 'acp') {
+  if (session.kind !== 'sessionpage') {
     throw new Error(`capability report session kind is unsupported: ${String(session.kind)}`)
   }
-  return {
-    kind: session.kind,
-    agentUserId: required(session.agentUserId, 'agentUserId'),
-    conversationId: required(session.conversationId, 'conversationId'),
-    threadRootId:
-      session.threadRootId === null || session.threadRootId === undefined
-        ? null
-        : required(session.threadRootId, 'threadRootId')
-  }
+  return { kind: session.kind, sessionId: required(session.sessionId, 'sessionId') }
 }
 
-function sameSession(
-  actual: CapabilitySessionIdentity,
-  expected: CapabilitySessionIdentity
-): boolean {
-  if (actual.kind === 'sessionpage') return expected.kind === 'sessionpage' && actual.sessionId === expected.sessionId
-  return (
-    expected.kind === 'acp' &&
-    actual.conversationId === expected.conversationId &&
-    actual.agentUserId === expected.agentUserId &&
-    actual.threadRootId === expected.threadRootId
-  )
+function sameSession(actual: CapabilitySessionIdentity, expected: CapabilitySessionIdentity): boolean {
+  return actual.sessionId === expected.sessionId
 }
 
 function reportFile(session: CapabilitySessionIdentity, env: NodeJS.ProcessEnv): string {
@@ -205,7 +172,6 @@ function mergeHostInjectedModel(
   session: CapabilitySessionIdentity,
   report: CapabilityLoadReport,
 ): CapabilityLoadReport {
-  if (session.kind !== 'sessionpage') return report
   if (!hostInjectedModel.has(session.sessionId)) return report
   if (report.loaded.includes('model')) return report
   return {

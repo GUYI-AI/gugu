@@ -27,7 +27,6 @@ import {
   type CommandRunner,
   type CommandRunResult,
 } from '../local/terminal/commandRunner'
-import { fetchThreadMessagesViaRest } from './threadMessagesRest'
 import { isSaidInChat } from '../local/agent/agentInboxReader'
 import {
   deferDeviceCommand,
@@ -994,9 +993,6 @@ export async function runDeviceRuntimeTick(
             signal,
             reportRuntimeState: input.reportRuntimeState,
             onRuntimeStateReportError: input.onRuntimeStateReportError,
-            resolveGuguIds,
-            // @@@1379 thread bootstrap — 首进 thread 隔离 session 时拉该 thread 历史作上下文 seed。
-            fetchThreadMessages: (chatId, threadRootId) => fetchThreadMessagesViaRest(chatId, threadRootId, input.accessToken),
             commandCreatedAt: command.created_at,
           },
           env
@@ -1080,7 +1076,7 @@ export async function runDeviceRuntimeTick(
         }
         // The failure's surfaces read the command row (reply_notice + reason + error, `deviceCommands`).
         log.error(
-          { commandId: command.id, agentUserId, chatId, threadRootId: payload.thread_root_id ?? null, saidInChat: isSaidInChat(failure), err: error, ...(cause ? { cause } : {}) },
+          { commandId: command.id, agentUserId, chatId, saidInChat: isSaidInChat(failure), err: error, ...(cause ? { cause } : {}) },
           'agent.deliver failed terminally',
         )
       },

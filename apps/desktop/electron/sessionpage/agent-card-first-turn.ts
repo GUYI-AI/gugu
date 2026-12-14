@@ -107,7 +107,7 @@ async function renderGroupAgentCard(input: AgentCardFirstTurnInput, chat: AgentC
     chatId: input.chatId,
     render: {
       kind: 'envelope',
-      envelope: { guguUserId: input.agentUserId, chatId: input.chatId, messageId: input.messageId, senderUserId: input.auth.userId, replyTo: null, threadRootId: null },
+      envelope: { guguUserId: input.agentUserId, chatId: input.chatId, messageId: input.messageId, senderUserId: input.auth.userId, replyTo: null },
       identities: input.senderIdentities,
       chat: {
         publicId: room.public_id ?? null,

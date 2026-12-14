@@ -57,8 +57,6 @@ export interface OutboxRecord {
     contentType: string
     toUserIds: string[] | null
     replyToMessageId: string | null
-    threadRootId: string | null
-    isThreadRoot: boolean
     isWhisper: boolean
     /** 私聊发送时对端尚未就绪:投递前由 outbox 的 prepare 解析对端并写回 toUserIds(#1554,C2)。 */
     resolveDmPeer?: boolean
@@ -464,8 +462,7 @@ export function storeRosters(repository: AccountImRepository, rooms: ReadonlyMap
 /** The place a new row keeps in its conversation until it is confirmed (stored with its outbox write). */
 export function outboxMessagePosition(repository: AccountImRepository, record: OutboxRecord): OutboxRecord {
   if (record.preview?.local_timeline) return record
-  const root = record.payload.threadRootId ?? null
-  const rows = messageWindow(repository.accountId, record.chatId, root) ?? []
+  const rows = messageWindow(repository.accountId, record.chatId) ?? []
   return { ...record, preview: { ...record.preview, local_timeline: captureMessagePosition(rows, record.enqueuedAt) } }
 }
 

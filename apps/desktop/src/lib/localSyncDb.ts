@@ -896,8 +896,6 @@ function isLegacyOutboxPayload(value: unknown): boolean {
     && typeof value.contentType === 'string'
     && (value.toUserIds === null || (Array.isArray(value.toUserIds) && value.toUserIds.every((id: unknown) => typeof id === 'string' && id.length > 0)))
     && (value.replyToMessageId === null || typeof value.replyToMessageId === 'string')
-    && (value.threadRootId === null || typeof value.threadRootId === 'string')
-    && typeof value.isThreadRoot === 'boolean'
     && typeof value.isWhisper === 'boolean'
 }
 

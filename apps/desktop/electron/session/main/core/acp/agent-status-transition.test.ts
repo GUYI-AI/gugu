@@ -12,7 +12,7 @@ function summary(overrides: Partial<SessionSummary> = {}): SessionSummary {
   };
 }
 
-it('ignores an idle adapter exit after success and reports exits with pending work', () => {
+it('old host: ignores an idle adapter exit after success and reports exits with pending work', () => {
   const ready = summary();
   const lost = summary({ lifecycle: 'lost', failure: { kind: 'adapter-exit', exitCode: 1, message: 'Provider closed' } });
   expect(deriveAcpAgentStatusActions(ready, lost)).toEqual([]);
@@ -21,6 +21,31 @@ it('ignores an idle adapter exit after success and reports exits with pending wo
     ...lost, pendingPermissionCount: 1, pendingPermissionWaits: [{ requestId: 'waiting', waitKind: 'approval' }],
   });
   expect(deriveAcpAgentStatusActions(ready, potentiallyUnfinished)).toMatchObject([
+    { kind: 'event', event: { type: 'error', payload: { message: 'Provider closed' } } },
+  ]);
+});
+
+it('new host: ignores an idle adapter exit after success and reports exits with pending work', () => {
+  const ready = summary();
+  const lost = summary({
+    lifecycle: 'lost',
+    failure: { kind: 'adapter-exit', exitCode: 1, message: 'Provider closed', interruptedWork: false },
+  });
+  expect(deriveAcpAgentStatusActions(ready, lost)).toEqual([]);
+
+  const unfinished = { ...lost, failure: { kind: 'adapter-exit', exitCode: 1, message: 'Provider closed', interruptedWork: true } } as const;
+  expect(deriveAcpAgentStatusActions(ready, unfinished)).toMatchObject([
+    { kind: 'event', event: { type: 'error', payload: { message: 'Provider closed' } } },
+  ]);
+});
+
+it('reports a disconnected retry even when the previous turn had already errored', () => {
+  const priorError = summary({ lastTurnOutcome: 'errored', lastStopReason: null });
+  const lost = summary({
+    ...priorError, lifecycle: 'lost',
+    failure: { kind: 'adapter-exit', exitCode: 137, message: 'Provider closed', interruptedWork: true },
+  });
+  expect(deriveAcpAgentStatusActions(priorError, lost)).toMatchObject([
     { kind: 'event', event: { type: 'error', payload: { message: 'Provider closed' } } },
   ]);
 });
@@ -45,4 +70,37 @@ it('resolves vanished waits, resets a cancelled turn, then republishes surviving
     { kind: 'event', event: { type: 'background', payload: { backgroundTasks: 1 } } },
     { kind: 'event', event: { type: 'wait', payload: { waitId: 'held', waitKind: 'plan' } } },
   ]);
+});
+
+const exit = { kind: 'adapter-exit', exitCode: 7, message: 'Provider closed', interruptedWork: false } as const;
+
+it.each([
+  { lastTurnOutcome: 'none', lastStopReason: null },
+  { lastTurnOutcome: 'stopped', lastStopReason: 'cancelled' },
+  { lastTurnOutcome: 'stopped', lastStopReason: 'end_turn' },
+  { lastTurnOutcome: 'errored', lastStopReason: null },
+] as const)('does not turn an idle disconnect into a work event after $lastTurnOutcome/$lastStopReason', (last) => {
+  const lost = summary({ lifecycle: 'lost', failure: exit, ...last });
+  expect(deriveAcpAgentStatusActions(summary(last), lost)).toEqual([]);
+  expect(deriveAcpAgentStatusActions(lost, lost)).toEqual([]);
+});
+
+it('honors work interrupted between snapshots, even on a late attachment', () => {
+  const lost = summary({ lifecycle: 'lost', failure: { ...exit, interruptedWork: true } });
+  for (const previous of [undefined, summary()]) {
+    expect(deriveAcpAgentStatusActions(previous, lost)).toMatchObject([{ event: { type: 'error' } }]);
+  }
+});
+
+it('projects the real turn ending when the intermediate ready state was coalesced with a disconnect', () => {
+  const working = summary({ lifecycle: 'working', lastTurnOutcome: 'none', lastStopReason: null });
+  const lost = summary({ lifecycle: 'lost', failure: exit });
+  expect(deriveAcpAgentStatusActions(working, lost)).toMatchObject([{ event: { type: 'stop' } }]);
+  expect(deriveAcpAgentStatusActions(working, { ...lost, lastStopReason: 'cancelled' })).toMatchObject([{ kind: 'reset' }]);
+  const failed = { ...lost, lastTurnOutcome: 'errored' as const, lastStopReason: null, lastTurnError: 'Turn failed' };
+  for (const previous of [working, undefined]) {
+    expect(deriveAcpAgentStatusActions(previous, failed)).toMatchObject([
+      { event: { type: 'error', payload: { message: 'Turn failed' } } },
+    ]);
+  }
 });

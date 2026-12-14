@@ -18,6 +18,7 @@ const { imSelectors } = await import('../../../../../apps/desktop/src/lib/imRepo
 const { subscribeChatRemovals } = await import('../../../../../apps/desktop/src/lib/chatRemovalBridge')
 const { announceRoomChange, lineShown } = await import('../../../../../apps/desktop/src/lib/roomChanges')
 const { listen, listenAccount } = await import('../../../../../apps/desktop/src/lib/connection')
+const { ownedAgents } = await import('../../../../../apps/desktop/src/lib/ownedAgents')
 
 type Account = Awaited<ReturnType<typeof startAccount>>
 let disk: Awaited<ReturnType<typeof openLocalSyncDb>>
@@ -304,6 +305,56 @@ describe('the account log', () => {
     await wait(5_000)
     expect(account.row('g2')).toMatchObject({ alias: 'Two' })
     expect(counts()).toEqual({ sync_since: 1 })
+  })
+})
+
+// @@@owned-agents-changed: the main process keeps my agents' names for their tasks and follows no channel of its own.
+describe('my agents changed, as the account log says', () => {
+  const told: unknown[][] = []
+  beforeEach(() => {
+    told.length = 0
+    Object.assign(window, { electronAPI: { invoke: async (...args: unknown[]) => { if (args[0] !== 'log:write') told.push(args) }, eventOn: () => () => undefined } })
+  })
+  afterEach(async () => { Reflect.deleteProperty(window, 'electronAPI'); await ownedAgents.reset() })
+
+  it('my list read whole (a start, a return, too far behind): what the log said meanwhile is told, once', async () => {
+    await start(); await wait(1_000)
+    expect(told).toEqual([['sessionpage:owned-agents-changed']])
+  })
+
+  it('one of mine renamed: this computer\'s tasks are told once for the batch', async () => {
+    backend.myAgents.add('bot')
+    backend.people.set('bot', '数字核对')
+    await start(); await wait(1_000)
+    ownedAgents.at().set(['bot']) // My agents, as drawn
+    told.length = 0
+    logs('agent_changed', { agent_user_id: 'bot' })
+    await wait(1_000)
+    expect(told).toEqual([['sessionpage:owned-agents-changed']])
+  })
+
+  it('somebody else\'s renamed: nothing is told', async () => {
+    backend.people.set('bob', 'Robert')
+    await start(); await wait(1_000)
+    ownedAgents.at().set(['bot'])
+    told.length = 0
+    logs('agent_changed', { agent_user_id: 'bob' })
+    await wait(1_000)
+    expect(told).toEqual([])
+  })
+
+  it('one of mine not held yet (just made elsewhere) renamed: told once its read says it is mine; another\'s, never', async () => {
+    backend.myAgents.add('bot')
+    backend.people.set('bot', '数字核对'); backend.people.set('bob', 'Robert')
+    await start(); await wait(1_000)
+    ownedAgents.at().set([]) // My agents listed, neither held
+    told.length = 0
+    logs('agent_changed', { agent_user_id: 'bob' })
+    await wait(1_000)
+    expect(told).toEqual([])
+    logs('agent_changed', { agent_user_id: 'bot' })
+    await wait(1_000)
+    expect(told).toEqual([['sessionpage:owned-agents-changed']])
   })
 })
 
@@ -962,7 +1013,7 @@ describe('a message that cannot be read', () => {
     await wait(1_000)
     counts()
     const failed = vi.fn()
-    const stop = attachChatLine({ userId: 'me', chatId: 'g2', open: () => openConversation('me', 'g2'), failed, current: vi.fn(), threadRootId: () => null, setThreadMessages: vi.fn(),
+    const stop = attachChatLine({ userId: 'me', chatId: 'g2', open: () => openConversation('me', 'g2'), failed, current: vi.fn(),
       noteCommittedMessages: vi.fn(), setMemberReadSeqs: vi.fn(), readMemberReadSeqs: () => ({}) })
     const held = async (): Promise<string[]> => {
       let rows: string[] | null = null
@@ -1012,7 +1063,7 @@ describe('a network that lets HTTP through and no socket (SPEC scenario 16)', ()
     const open = async (chatId: string) => {
       let done = false
       closing.push(attachChatLine({ userId: 'me', chatId, open: () => openConversation('me', chatId).then(opened => { done = true; return opened }), failed: vi.fn(), current: vi.fn(),
-        threadRootId: () => null, setThreadMessages: vi.fn(), noteCommittedMessages: vi.fn(), setMemberReadSeqs: vi.fn(), readMemberReadSeqs: () => ({}) }))
+        noteCommittedMessages: vi.fn(), setMemberReadSeqs: vi.fn(), readMemberReadSeqs: () => ({}) }))
       await vi.waitFor(async () => { await wait(); expect(done).toBe(true) })
     }
     const held = async (chatId: string) => {
