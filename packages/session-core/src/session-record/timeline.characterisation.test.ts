@@ -103,7 +103,7 @@ it('publishes an agent question once, cancels it when missing and preserves its 
   expect(output[1]!.settlements[0]).toMatchObject({ itemId: question.itemId, state: 'cancelled', resolvedAt: 97 });
   timeline.syncPendingRequests([question]);
   expect(output).toHaveLength(2);
-  expect(timeline.getSnapshot().settlements[0]?.state).toBe('cancelled');
+  expect((await timeline.getSnapshot()).settlements[0]?.state).toBe('cancelled');
 });
 
 it('coalesces text for the same live reply and publishes a phase change immediately', async () => {
@@ -162,12 +162,12 @@ it("carries the runtime's own state whole in every snapshot and batch, its runni
   const running: TranscriptTurn = { id: 'S:turn:1', seq: 1, initiator: 'user', items: [{ kind: 'message', id: 'ask', seq: 1, role: 'user', text: 'Go' }] };
   timeline.syncActiveTurn(running);
   // No runtime reports on it yet: readers fall back to reading the turns.
-  expect(timeline.getSnapshot().runtime).toBeUndefined();
+  expect((await timeline.getSnapshot()).runtime).toBeUndefined();
   expect(output.at(-1)!.runtime).toBeUndefined();
 
   const working = { lifecycle: 'working' as const, generating: true, backgroundCommandTaskIds: ['bg-1'], backgroundAgentCount: 0 };
   timeline.syncRuntime(working);
-  expect(timeline.getSnapshot().runtime).toEqual({ ...working, activeTurnId: 'S:turn:1' });
+  expect((await timeline.getSnapshot()).runtime).toEqual({ ...working, activeTurnId: 'S:turn:1' });
   expect(output.at(-1)!.runtime).toEqual({ ...working, activeTurnId: 'S:turn:1' });
   const published = output.length;
   timeline.syncRuntime(structuredClone(working));
@@ -178,12 +178,12 @@ it("carries the runtime's own state whole in every snapshot and batch, its runni
   timeline.syncActiveTurn(null);
   timeline.syncRuntime(ready);
   expect(output.at(-1)!.runtime).toEqual({ ...ready, activeTurnId: null });
-  expect(timeline.getSnapshot().turns.map(turn => turn.id)).toEqual(['S:turn:1']);
+  expect((await timeline.getSnapshot()).turns.map(turn => turn.id)).toEqual(['S:turn:1']);
 
   // No runtime reports on it any more: the field goes, so a reader does not keep a stale reading.
   timeline.syncRuntime(null);
   expect(output.at(-1)!.runtime).toBeUndefined();
-  expect(timeline.getSnapshot().runtime).toBeUndefined();
+  expect((await timeline.getSnapshot()).runtime).toBeUndefined();
 });
 
 it("carries a start failure's words in every snapshot and batch, never its cause's stack or data", async () => {
@@ -194,11 +194,11 @@ it("carries a start failure's words in every snapshot and batch, never its cause
   timeline.syncRuntime({ lifecycle: 'lost', generating: false, backgroundAgentCount: 0, failure: {
     kind: 'start-failed', message: said, error: { type: 'spawn_failed', message: said, cause } } });
   const summary = { kind: 'start-failed', message: said, error: { type: 'spawn_failed', message: said, cause: { name: 'Error', message: said, code: 'ENOENT' } } };
-  expect(timeline.getSnapshot().runtime?.failure).toEqual(summary);
+  expect((await timeline.getSnapshot()).runtime?.failure).toEqual(summary);
   expect(output.at(-1)!.runtime?.failure).toEqual(summary);
   // An engine exit has no stack to keep out: it is carried as the runtime said it.
   const exit = { kind: 'adapter-exit' as const, exitCode: null, signal: 'SIGKILL', message: 'killed' };
   timeline.syncRuntime({ lifecycle: 'lost', generating: false, backgroundAgentCount: 0, failure: exit });
-  expect(timeline.getSnapshot().runtime?.failure).toEqual(exit);
+  expect((await timeline.getSnapshot()).runtime?.failure).toEqual(exit);
   expect(output.at(-1)!.runtime?.failure).toEqual(exit);
 });

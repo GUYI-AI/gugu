@@ -19,8 +19,8 @@ export async function readGitStatus(
     const parser = new StatusParser()
     const [, stagedRes, unstagedRes] = await Promise.all([
       runStatusZ(exec, parser, signal),
-      exec.exec(['diff', '--numstat', '--cached'], { signal }).catch(() => ({ stdout: '' })),
-      exec.exec(['diff', '--numstat'], { signal }).catch(() => ({ stdout: '' }))
+      exec.exec(['diff', '--numstat', '-z', '--cached'], { signal }).catch(() => ({ stdout: '' })),
+      exec.exec(['diff', '--numstat', '-z'], { signal }).catch(() => ({ stdout: '' }))
     ])
 
     if (parser.status.length > MAX_STATUS_FILES || parser.tooManyFiles) {

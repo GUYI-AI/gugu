@@ -93,11 +93,11 @@ import {
   type PreparedQuestionAnswer,
   type SessionWriteTarget,
 } from './write-bridge';
-import { foldedIndexSources, timelineFactory } from './record-timeline';
+import { foldedIndexSources } from './record-timeline';
 import { locateRow, readLocalProjects, readSessionRow, readSessionRows, summaryRuntime } from './session-rows';
 import { unsubscribeAll } from './subscriptions';
 import { stopAllRecordWaits } from './record-arrival';
-import { acquire, beginEntriesReset, disposeAllEntries, entries, fail, release, resetGeneration, withTimeline, type SessionTimelineResult } from './timeline-entries';
+import { acquire, beginEntriesReset, disposeAllEntries, entries, fail, release, withTimeline, type SessionTimelineResult } from './timeline-entries';
 
 /**
  * 宿主侧会话时间线服务:会话列表与摘要、选项、历史分页、文件与后台任务、整机列表订阅、写侧。
@@ -264,8 +264,8 @@ export function snapshot(input: {
   conversationId: string;
   limit?: number;
 }): Promise<SessionTimelineResult<TimelineSnapshot>> {
-  return withTimeline(input.conversationId, (timeline) =>
-    ({ ...timeline.getSnapshot(input.limit === undefined ? undefined : { limit: input.limit }), nativePublicationFailures: nativePublicationFailures(input.conversationId) }),
+  return withTimeline(input.conversationId, async (timeline) =>
+    ({ ...await timeline.getSnapshot(input.limit === undefined ? undefined : { limit: input.limit }), nativePublicationFailures: nativePublicationFailures(input.conversationId) }),
     { reader: true },
   );
 }
@@ -279,7 +279,7 @@ export function after(input: {
     // Asked for now (a revert just landed, say): the record as written by now, wherever it now is.
     await timeline.catchUp();
     const options = { terminalPatch: input.terminalPatch === true };
-    return nativePublicationResult(input.conversationId, timeline.getAfter(input.cursor, options));
+    return nativePublicationResult(input.conversationId, await timeline.getAfter(input.cursor, options));
   }, { reader: true });
 }
 
@@ -463,7 +463,7 @@ export async function recordHistoryPage(input: {
     if (input.beforeSeq !== undefined && !before) return { ok: true, value: 'no-such-turn' };
     const { turns, hasOlder } = before
       ? await timeline.getOlder({ beforeTurnId: before.id, limit: input.limit })
-      : timeline.getSnapshot({ limit: input.limit });
+      : await timeline.getSnapshot({ limit: input.limit });
     return { ok: true, value: { turns, hasOlder } };
   } catch (error) {
     return fail('timeline_failed', caughtMessage(error));
@@ -490,30 +490,32 @@ export async function revertPointStartedAt(conversationId: string, anchor: strin
 }
 
 /**
- * Every turn of the session's timeline as written by now, oldest first, a page at a time (@@@resident-turns): only the
+ * Every turn of the session's timeline as written by now, oldest first, a page at a time (@@@no-resident-turns): only the
  * page being read is held. `visit` returns false to stop. With `record`: 'no-record' when there is no record to read
- * (a stand-in, a harness without a reader); without it a stand-in's turns are read too.
+ * (a stand-in, a harness without a reader); without it a stand-in's turns are read too. With `slim`: the stored turns
+ * as `slimTurn` leaves them (messages whole, other items by their ids), slimmed on the fold thread.
  */
 export async function readTurnPages(conversationId: string, visit: (turns: readonly TranscriptTurn[]) => boolean | void,
-  options: { record?: boolean } = {}): Promise<'no-record' | undefined> {
+  options: { record?: boolean; slim?: boolean } = {}): Promise<'no-record' | undefined> {
   const acquired = await acquire(conversationId);
   if (!acquired.ok) throw new Error(acquired.error.message);
   try {
     if (options.record && acquired.value.standIn) return 'no-record';
     const timeline = acquired.value.timeline;
     await timeline.catchUp();
-    for await (const turns of timeline.pages()) if (visit(turns) === false) break;
+    for await (const turns of timeline.pages({ slim: options.slim === true })) if (visit(turns) === false) break;
     return undefined;
   } finally {
     release(acquired.value);
   }
 }
 
-/** The first turn of the session's timeline that `test` picks, the resident ones read first. */
+/** The first turn of the session's timeline that `test` picks, the newest ones (a snapshot's) read first. */
 async function findTurn(timeline: SessionTimeline, test: (turn: TranscriptTurn) => boolean): Promise<TranscriptTurn | undefined> {
-  const resident = timeline.getSnapshot({ limit: Number.MAX_SAFE_INTEGER }).turns.find(test);
-  if (resident) return resident;
-  for await (const turns of timeline.pages()) {
+  const newest = (await timeline.getSnapshot()).turns.find(test);
+  if (newest) return newest;
+  // Its person's message is what is looked for: the slim turns have it whole.
+  for await (const turns of timeline.pages({ slim: true })) {
     const found = turns.find(test);
     if (found) return found;
   }
@@ -529,42 +531,6 @@ export async function backfillSessionIndex(conversationId: string, respectRetry 
     log.warn('sessionIndex: record not found', { sessionId: conversationId, harness: location.locator.harness, roots: location.locator.roots });
   }
   return result;
-}
-
-/** The settling watch owns this reader. It cannot populate or dispose the interactive cache. */
-async function openIngestionRecord(conversationId: string, includeArchived?: boolean): Promise<SessionTimeline | null> {
-  const row = readSessionRow(conversationId, { includeArchived });
-  if (!row || !timelineFactory) return null;
-  const location = locateRow(row);
-  if (!location.supported) return null;
-  const generation = resetGeneration;
-  const timeline = await timelineFactory({ locator: location.locator, conversationId });
-  if (generation !== resetGeneration) { timeline.dispose(); return null; }
-  return timeline;
-}
-
-/**
- * A terminal reports idle before its buffered record write lands (record-backfill `settling`). Ingestion follows
- * the same live record reader until the last turn carries its outcome: `true` = it settled, `false` = `signal` ended
- * the watch first. A record that cannot be reopened fails loudly.
- */
-export async function watchRecordSettled(conversationId: string, signal: AbortSignal): Promise<boolean> {
-  const timeline = await openIngestionRecord(conversationId, true);
-  if (!timeline) throw new Error(`record unavailable for ${conversationId}`);
-  let unsubscribe = () => {};
-  try {
-    return await new Promise<boolean>((resolve) => {
-      const check = () => { if (timeline.getSnapshot({ limit: 1 }).turns.at(-1)?.outcome) resolve(true); };
-      signal.addEventListener('abort', () => resolve(false), { once: true });
-      if (signal.aborted) resolve(false);
-      unsubscribe = timeline.subscribe(timeline.getSnapshot({ limit: 1 }).cursor, check);
-      // The reader caught up while opening: an outcome that landed after the settling snapshot is already here.
-      check();
-    });
-  } finally {
-    unsubscribe();
-    timeline.dispose();
-  }
 }
 
 /**
@@ -1117,7 +1083,7 @@ async function respondQuestion(
 }
 
 function settlementOf(timeline: SessionTimeline, itemId: string): Settlement | null {
-  return timeline.getSnapshot({ limit: 1 }).settlements.find((s) => s.itemId === itemId) ?? null;
+  return timeline.getSettlements().find((s) => s.itemId === itemId) ?? null;
 }
 
 /** 测试与收尾用：拆掉所有订阅与缓存实例。 */

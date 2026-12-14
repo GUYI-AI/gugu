@@ -32,6 +32,7 @@ import {
 } from '../../session-timeline/remote-pane';
 import { requestPaneOpen } from '../session-pane-open';
 import type { SessionPaneTab } from '@gugu/session-core/session-record/contract';
+import type { SessionKey } from '../types';
 import type { SessionAction, SessionCallerContext } from './types';
 import { callerRow } from './rows';
 
@@ -214,7 +215,7 @@ function claimingTab(requestedKind: string, absolutePath: string): string {
  * 会话页没挂着时先准备它,全都一样。没有窗口的咕咕 server 上没有页签可操作 —— 说出来,❌ 干等超时。
  */
 export async function openSessionBrowserPane(
-  target: { projectId: string; sessionId: string },
+  target: SessionKey,
   url: string | undefined,
   signal?: AbortSignal,
   /** A browser tab of this session the caller named (App API `pages.acquire({ tab })`). */
@@ -246,7 +247,7 @@ export async function openSessionBrowserPane(
 }
 
 /** Close the browser tab holding this page: an App closing the page it was lent (`gugu.pages`). */
-export async function closeSessionBrowserPane(target: { projectId: string; sessionId: string }, browserId: string, signal?: AbortSignal): Promise<void> {
+export async function closeSessionBrowserPane(target: SessionKey, browserId: string, signal?: AbortSignal): Promise<void> {
   await requestPaneOpen(sessionManageTabsResultChannel, 'browser page', (requestId) => {
     events.emit(sessionManageTabsChannel, { requestId, projectId: target.projectId, sessionId: target.sessionId, browserId });
   }, signal);
@@ -394,7 +395,7 @@ export async function openAppInTab(
  * looking at stays in front. Resolves with the tab kinds it brought up.
  */
 export async function openSessionAppPagesOfApp(
-  target: { projectId: string; sessionId: string },
+  target: SessionKey,
   appId: string,
   signal?: AbortSignal,
 ): Promise<string[]> {

@@ -35,20 +35,6 @@ describe('Codex app-server startup failure boundary (#2576)', () => {
   })
 })
 describe('Codex app-server delivery acceptance', () => {
-  it('reports the registered session factual turn state per conversation (host recovery deferral)', () => {
-    const registry = new CodexAppServerRegistry()
-    const isTurnInFlight = vi.fn(() => true)
-    registry.register('agent-1', {
-      threadId: 'thread-1',
-      // 已有 threadId = 已可投递:与真会话一致,订阅即回调。
-      onThreadLive: (listener: () => void) => listener(),
-      belongsToSession: (sessionId: string) => sessionId === 'conv-1',
-      isTurnInFlight,
-    } as unknown as CodexAppServerSession, 'codex')
-    expect(registry.isSessionTurnInFlight('conv-1')).toBe(true)
-    expect(registry.isSessionTurnInFlight('conv-2')).toBe(false)
-    expect(isTurnInFlight).toHaveBeenCalledTimes(1)
-  })
   it('returns false without calling deliver when the mapped control channel is not live', async () => {
     const registry = new CodexAppServerRegistry()
     const deliver = vi.fn(async () => ({ turnId: 'turn-1' }))

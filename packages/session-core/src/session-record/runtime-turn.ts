@@ -9,7 +9,7 @@ import { ownMessageId } from '../acp/native-prompt';
  * flight, the message being written). So while the runtime has a turn in progress, the timeline shows the runtime's,
  * and the turns at the tail that it covers (`coveredBy`) step aside. The first turn from the end that it does not cover
  * stays, and so does everything before it. A turn the runtime let go of stays drawn the same way until the journal has
- * it as drawn (`withJournalTurns`), or until the runtime's turn holds its message: a prompt the agent refused is taken
+ * it as drawn (`foldJournal`), or until the runtime's turn holds its message: a prompt the agent refused is taken
  * back and sent again, and a message is in one turn.
  */
 

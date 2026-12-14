@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { replica, useReplica, type Reading } from '../../lib/replica'
 import type { CreditUsageDay, UsageDay } from '@gugu/core/shared/usage/dailyUsage'
 import { fetchCreditDays, fetchUsageDays, fetchUsageDevices, type UsageDevice } from '../../lib/usage/cloud'
@@ -26,6 +26,27 @@ export type UsageData = {
 }
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
+const todayLocal = () => localDay(new Date())
+
+// A refresh uses the existing date range. Advance the key at local midnight, or on return from sleep.
+function watchDay(notify: () => void) {
+  let timer: number
+  const check = () => {
+    window.clearTimeout(timer)
+    const now = Date.now()
+    timer = window.setTimeout(check, new Date(now).setHours(24, 0, 0, 0) - now)
+    notify()
+  }
+  check()
+  window.addEventListener('focus', check)
+  document.addEventListener('visibilitychange', check)
+  return () => {
+    window.clearTimeout(timer)
+    window.removeEventListener('focus', check)
+    document.removeEventListener('visibilitychange', check)
+  }
+}
 
 /** 近一年(热力图要满一年)的起点。 */
 function yearFrom(today: string): string {
@@ -64,7 +85,7 @@ function loadable<T>(reading: Reading<T>): Loadable<T> {
 
 /** 「活跃」页:会话/token 汇总(跨设备)与设备清单。上一次的读数先画,同步与重读在后台。 */
 export function useUsageData({ userId, deviceId, wantPreviousYear }: { userId: string | null; deviceId: string | null; wantPreviousYear: boolean }): UsageData {
-  const [today] = useState(() => localDay(new Date()))
+  const today = useSyncExternalStore(watchDay, todayLocal)
   const [syncing, setSyncing] = useState(false)
   const [syncError, setSyncError] = useState<string | null>(null)
   const from = yearFrom(today)
@@ -100,7 +121,7 @@ export function useUsageData({ userId, deviceId, wantPreviousYear }: { userId: s
 
 /** Account credit consumption is independent of the activity device filter; a billing change reads it again in place. */
 export function useCreditData(userId: string | null): { today: string; credits: Loadable<CreditUsageDay[]> } {
-  const [today] = useState(() => localDay(new Date()))
+  const today = useSyncExternalStore(watchDay, todayLocal)
   const { creditVersion, activityRevision } = useSpendingPower(userId ? { id: userId } : null)
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
   const from = yearFrom(today)

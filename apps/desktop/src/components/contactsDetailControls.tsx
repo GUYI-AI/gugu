@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import type { AgentContactTone } from './contactAgentTone'
 import { AgentContactStatusMark } from './AgentContactStatusMark'
 import { Chip } from './ui/Chip'
@@ -63,36 +63,22 @@ export function FieldRow({ label, value }: { label: string; value: ReactNode }) 
 export function IconButton({
   title,
   children,
-  disabled,
   onClick,
   touchTarget = false,
 }: {
   title: string
   children: ReactNode
-  disabled?: boolean
-  onClick?: () => void
+  onClick: () => void
   /** Expand only the mobile hit box; the icon and its visual geometry stay unchanged. */
   touchTarget?: boolean
 }) {
   return (
     <button
-      className="window-no-drag-region gg-ghost"
+      className={`window-no-drag-region gg-ghost inline-flex items-center justify-center rounded-[var(--radius-control)] ${touchTarget ? 'size-[44px]' : 'size-[28px]'}`}
       data-tone="strong"
       title={title}
       aria-label={title}
-      disabled={disabled}
       onClick={onClick}
-      style={
-        {
-          width: touchTarget ? 44 : 28,
-          height: touchTarget ? 44 : 28,
-          borderRadius: 'var(--radius-control)',
-          display: 'inline-flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          WebkitAppRegion: 'no-drag'
-        } as CSSProperties
-      }
     >
       {children}
     </button>
