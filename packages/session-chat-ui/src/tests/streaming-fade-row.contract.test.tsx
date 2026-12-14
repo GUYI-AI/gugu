@@ -60,6 +60,20 @@ async function shows(host: HTMLElement, mark: string) {
   await until(`${mark} on screen`, () => host.textContent ?? '', (text) => text.includes(mark));
 }
 
+it('shares one fade for the tail of a long text run born at the same delay', async () => {
+  const { state, host } = mount(false);
+  state.transcript.activeTurn.set(turn(FIRST));
+  await shows(host, '第一句话');
+  await untilStable('first words settle', () => host.textContent);
+  const text = 'Reading a long reply. '.repeat(50) + 'END';
+  state.transcript.activeTurn.set(turn(FIRST + text));
+  await shows(host, 'END');
+  expect(freshText(host)).toBe(text);
+  const delays = [...host.querySelectorAll<HTMLElement>('.gg-md-fresh')].map(span => span.style.getPropertyValue('--gg-md-fresh-delay'));
+  expect(delays.length).toBeGreaterThan(1);
+  expect(new Set(delays).size).toBe(delays.length);
+});
+
 for (const agentConversation of [true, false]) {
   describe(`streaming fade (${agentConversation ? 'conversation card' : 'assistant row'})`, () => {
     it('fades only the words that arrive after the row mounts', async () => {

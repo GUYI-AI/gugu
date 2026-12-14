@@ -1,3 +1,6 @@
+import { guguCatalogReasonCode } from '@gugu/session-core/session-record/contract';
+import { previousPiRecord } from './previous-pi-record';
+import { setProviderSessionId } from './set-session-id';
 import { eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
@@ -31,14 +34,31 @@ export async function stopSessionTransport(target: SessionRow, reason: SessionSt
  */
 async function stopUnattachedTmuxSession(target: SessionRow): Promise<void> {
   const ctx = new LocalExecutionContext();
-  if (!sessionsAliveInTmux(await listTmuxSessionNames(ctx)).has(target.id)) return;
-  await killTmuxSession(ctx, makeTmuxSessionName(makePtySessionId(target.projectId, target.id, target.id)));
-  await agentStatusWriter.settleSessionExited({ sessionId: target.id, projectId: target.projectId });
+  const alive = async () => sessionsAliveInTmux(await listTmuxSessionNames(ctx)).has(target.id);
+  if (!(await alive())) return;
+  const error = await killTmuxSession(ctx, makeTmuxSessionName(makePtySessionId(target.projectId, target.id, target.id)));
+  // The engine may exit between list and kill. Only a confirmed absence lets the caller record an exit.
+  if (await alive()) throw error ?? new Error('Terminal is still running after stop');
 }
 
 /** A person's stop from the task page: the one stop path, so the status writer hears it too. A side chat has no row: its entry only. */
-export async function stopSessionByPerson(sessionId: string): Promise<void> {
+export async function stopSessionByPerson(sessionId: string, confirmedVersion?: number): Promise<void> {
   const [row] = await db.select().from(sessions).where(eq(sessions.id, sessionId)).limit(1);
+  const isPi = row?.provider === 'pi' && row.runtime === 'pty';
+  if (confirmedVersion != null && !isPi) throw new Error('The terminal changed');
+  if (isPi) {
+    const life = sessionLife().read(sessionId);
+    if (life.awaitsPerson && life.failure?.message === guguCatalogReasonCode('previous-terminal')) {
+      const path = await previousPiRecord(row);
+      if (!path && confirmedVersion !== life.version) throw new Error('PiContextLoss:' + life.version);
+      if (sessionLife().read(sessionId).version !== life.version) throw new Error('The terminal changed');
+      await stopSessionTransport(row);
+      // A confirmed fresh start must not send Pi a stale --session path. Never erase a newer hook binding.
+      if (row.providerSessionId !== (path ?? sessionId)
+        && !(await setProviderSessionId(sessionId, path ?? sessionId, row.providerSessionId)).success) throw new Error('The session changed');
+      return;
+    } else if (confirmedVersion != null) throw new Error('The terminal changed');
+  }
   if (row) await stopSessionTransport(row);
   else await sessionLife().interrupt(sessionId, { k: 'interrupt', reason: 'user-stop' });
 }

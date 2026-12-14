@@ -2,6 +2,7 @@ import { heldRows, hydrateLife, OUTCOME_UNKNOWN, shouldStartAfterOutage, shouldS
 import { STAGES } from '@gugu/core/local/session-life/types';
 import { SessionInputAdmissionError } from '@gugu/core/shared/sessionInputAdmission';
 import { isSqliteBusy } from '@gugu/core/shared/sqliteBusy';
+import { guguCatalogReasonCode } from '@gugu/session-core/session-record/contract';
 import { CONTEXT_COMMAND } from '@gugu/session-core/acp/commands';
 import { toSerializedError } from '@gugu/session-shared/result';
 import { randomUUID } from 'node:crypto';
@@ -500,6 +501,12 @@ export class SessionLife {
     if (this.account === null) throw new Error('Sign in before starting this session');
     if (this.leaving) throw new Error('Sign-out is in progress; this session cannot start now');
     if (this.quitting) throw new Error('The app is quitting; this session starts after the restart');
+    // A page remount or a delivery wake isn't permission to replace a legacy terminal, even after Stop killed it.
+    const { life } = this.entry(sessionId);
+    if (origin === 'user-open' && life.kind === 'failed' && life.hold.reason === 'start-failed'
+      && life.hold.awaitsPerson && life.hold.cause.message === guguCatalogReasonCode('previous-terminal')) {
+      throw new Error(life.hold.cause.message);
+    }
     this.send(sessionId, { k: 'start', origin });
   }
 

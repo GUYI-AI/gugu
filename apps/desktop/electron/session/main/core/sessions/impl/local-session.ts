@@ -90,6 +90,7 @@ import {
   type EmdashPtySessionpageStartInfo,
 } from './emdash-pty-sessionpage-hook';
 import {
+  type EngineInput,
   injectSessionMessageWhenReady,
   injectSystemBootstrapWhenReady,
   planSystemBootstrap,
@@ -107,6 +108,9 @@ import {
 
 const DEFAULT_COLS = 80;
 const DEFAULT_ROWS = 24;
+// The first roster read is immediate. Each miss, including the last, consumes one delay.
+const ROSTER_BINDING_ATTEMPTS = 20;
+const ROSTER_BINDING_POLL_MS = 100;
 const autonomyDebugLogger = log.child({ scope: 'autonomy-debug' });
 
 class LocalSessionGenerationStaleError extends Error {
@@ -163,6 +167,11 @@ function engineExited(sessionId: string, info: PtyExitInfo, cause: Error): void 
 function preserveLocalSessionDeliveryForSession(ptySessionId: string): void {
   const parsed = parsePtySessionId(ptySessionId);
   if (parsed) replaceLiveWithOfflineForSession(parsed.leafId);
+}
+
+/** This spawn starts with a first turn, and its engine reports taking it with a native `start` hook. */
+function firstTurnReportedByStart(providerId: string, isResuming: boolean, firstTurn: string | undefined): boolean {
+  return !isResuming && Boolean(firstTurn?.trim()) && providerSupportsNativeStartHook(providerId);
 }
 
 function isSessionAppPageFirstTurn(session: Session, agentSession: SessionCommandArgs, initialPrompt: string | undefined): boolean {
@@ -277,11 +286,12 @@ export class LocalSessionProvider implements SessionProvider {
     session: Session,
     message: SessionMessage,
     beforeAdmission?: () => void,
+    engineInput?: EngineInput,
   ): Promise<{ status: 'not-ready' } | { status: 'accepted'; messageId: string }> {
     const ptySessionId = makePtySessionId(session.projectId, session.id, session.id);
     const pty = this.ptysBySession.get(ptySessionId);
     if (!pty) return { status: 'not-ready' };
-    return injectSessionMessageWhenReady({ pty, session, message, beforeAdmission });
+    return injectSessionMessageWhenReady({ pty, session, message, beforeAdmission, engineInput });
   }
 
   async startSession(
@@ -1037,7 +1047,7 @@ export class LocalSessionProvider implements SessionProvider {
 
   private openLocalSessionAdmission(
     { session, plugin, forkFromProviderSessionId }: LocalStart,
-    { agentSession, storageForkedProviderSessionId }: LocalStartPreparation,
+    { agentSession, storageForkedProviderSessionId, effectiveInitialPrompt }: LocalStartPreparation,
     hookSource: HookSource,
   ): LocalSessionAdmission | undefined {
     if (plugin.capabilities.sessionBundle.sessionpage['tui']?.messageTransport === 'local-session') {
@@ -1050,6 +1060,7 @@ export class LocalSessionProvider implements SessionProvider {
         (agentSession.isResuming && !forkFromProviderSessionId) || storageForkedProviderSessionId
           ? session.providerSessionId
           : undefined,
+        firstTurnReportedByStart(session.providerId, agentSession.isResuming, effectiveInitialPrompt),
       );
     }
     return undefined;
@@ -1262,7 +1273,7 @@ export class LocalSessionProvider implements SessionProvider {
     const { session, plugin, ptySessionId } = attempt;
     // 带着首句起的、这一家报得出回合开始:首句一进去就该有 hook 回来。一条都没有 ⇒ 屏上最后几行进日志、在会话页说出来
     // (owner 10-28 e4e174ec:没接住首句,事后只剩「找不到会话记录」)。
-    if (!agentSession.isResuming && effectiveInitialPrompt?.trim() && providerSupportsNativeStartHook(session.providerId)) {
+    if (firstTurnReportedByStart(session.providerId, agentSession.isResuming, effectiveInitialPrompt)) {
       const sourceId = hookSource.id;
       attempt.stopFirstTurnWatch = watchFirstTurnTaken({
         // 只认 harness 自己打回来的 hook:宿主替终端腿发的回合边沿也走 agent:event、带同一个 sourceId,那不算它接住了首句。
@@ -1364,7 +1375,7 @@ export class LocalSessionProvider implements SessionProvider {
     pty: Pty,
     admission: LocalSessionAdmission,
   ): Promise<void> {
-    for (let attempt = 0; attempt < 20; attempt += 1) {
+    for (let attempt = 0; attempt < ROSTER_BINDING_ATTEMPTS; attempt += 1) {
       if (this.ptysBySession.get(ptySessionId) !== pty) {
         throw new LocalSessionGenerationStaleError(
           `session-page local-session PTY became stale before identity binding for ${session.id}`,
@@ -1381,18 +1392,18 @@ export class LocalSessionProvider implements SessionProvider {
           sessionId: session.id,
           providerId: session.providerId,
           waitUntilReady: () => admission.waitUntilReady(),
-          isTurnInFlight: () => admission.isTurnInFlight(),
           sendMessage: (message, beforeAdmission) => this.sendMessage(session, {
             id: message.id,
             text: message.text,
             kind: message.kind,
-          }, beforeAdmission),
+          }, beforeAdmission, admission),
         });
         return;
       }
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await new Promise((resolve) => setTimeout(resolve, ROSTER_BINDING_POLL_MS));
     }
-    throw new Error(`session-page agent roster binding not found for ${session.id} after 2 seconds`);
+    const waitSeconds = ROSTER_BINDING_ATTEMPTS * ROSTER_BINDING_POLL_MS / 1_000;
+    throw new Error(`session-page agent roster binding not found for ${session.id} after ${waitSeconds} seconds`);
   }
 
   private detachPty(ptySessionId: string): void {
@@ -1446,9 +1457,9 @@ export class LocalSessionProvider implements SessionProvider {
     if (!current()) return false;
     if (owner?.home === 'tmux') {
       // Missing target and refused kill have the same exit code. A failed listing is not absence.
-      const stopped = await killTmuxSession(this.ctx, makeTmuxSessionName(ptySessionId));
+      const stopError = await killTmuxSession(this.ctx, makeTmuxSessionName(ptySessionId));
       if (!current()) return false;
-      if (!stopped) {
+      if (stopError) {
         const live = sessionsAliveInTmux(await listTmuxSessionNames(this.ctx));
         if (!current()) return false;
         if (live.has(sessionId)) throw new Error('Could not confirm terminal exit');

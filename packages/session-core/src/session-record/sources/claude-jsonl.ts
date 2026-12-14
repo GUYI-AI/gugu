@@ -10,7 +10,6 @@ import { claudeCompactAnchor, claudeCompactCommand, claudeCompactSummary, readCl
 
 import {
   type RecordEntry,
-  type RecordArchiveBudget,
   type RecordLineageNode,
   type SessionRecordLocator,
   type SessionRecordResume,
@@ -120,6 +119,8 @@ class ClaudeJsonlSource implements SessionRecordSource {
   private inherited = 0;
   private ownIncrement = false;
   private consumedFiles = new Map<string, number>();
+  // Read by nothing since the archive budget went; it stays while `fullRead` (a frozen legacy whole read, see
+  // scripts/checks/native-history-reads.cjs) resets it, and goes with that read.
   private consumedBytes = 0;
 
   private rememberConsumed(path: string, bytes: number): void {
@@ -255,18 +256,15 @@ class ClaudeJsonlSource implements SessionRecordSource {
     return true;
   }
 
-  async resumePoint(budget?: RecordArchiveBudget): Promise<SessionRecordResume | null> {
+  async resumePoint(): Promise<SessionRecordResume | null> {
     if (this.options?.readMode === 'snapshot') return null;
     // 存档在拆除时取,紧接着同步 stop() 把 this.reader 置空 —— await 之后只认这一刻的 reader。
     const reader = this.reader;
     if (!reader || !this.primaryPath) return null;
     this.rememberConsumed(reader.currentPath, Math.max(this.consumedFiles.get(reader.currentPath) ?? 0, reader.consumedBytes));
-    const consumedBytes = this.consumedBytes;
-    if (budget && (budget.remainingBytes -= consumedBytes) < 0) return null;
     const tail = await reader.resumePoint();
     if (!tail) return null;
     this.rememberConsumed(reader.currentPath, Math.max(this.consumedFiles.get(reader.currentPath) ?? 0, tail.lineOffset));
-    if (budget && (budget.remainingBytes -= this.consumedBytes - consumedBytes) < 0) return null;
     const data: ClaudeResumeData = {
       version: CLAUDE_RESUME_VERSION,
       primaryPath: this.primaryPath,

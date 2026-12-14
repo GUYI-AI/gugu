@@ -16,6 +16,14 @@ it('Chinese needs no word boundary; full-width and half-width forms match each o
   expect(hitLevel('apiserver 已经上线', 'api')).toBe(2)
 })
 
+it('checks whole code points around a phrase, without mistaking a surrogate for a word break', () => {
+  expect(hitLevel('𠮷API', 'api')).toBe(2)
+  expect(hitLevel('API𠮷', 'api')).toBe(2)
+  expect(hitLevel('API🚲next', 'api')).toBe(3)
+  expect(hitLevel('a𐒡', '𐒡')).toBe(2)
+  expect(hitLevel('𠮷API and API', 'api')).toBe(3)
+})
+
 it('a hit the text does not show (a stored file name) still ranks, below every level that shows', () => {
   expect(hitLevel('报告.pdf', '方案')).toBe(0)
 })

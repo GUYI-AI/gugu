@@ -74,7 +74,7 @@ export function harnessBlockReason(
  * harness ❌ 不取第一个 —— 第一个可能是没装的那家,默认选中它等于默认选中一个必失败的发送。
  * 一个能用的都没有就留 null,让页面如实说「这台机器上没有能用的 harness」。
  */
-export function defaultSelection(options: SessionpageSessionCreateOptions): CreateSelection {
+function defaultSelection(options: SessionpageSessionCreateOptions): CreateSelection {
   const usable = options.harnesses.filter(harnessUsable)
   const harness = PREFERRED_SESSION_PROVIDERS.map((id) => usable.find((h) => h.id === id)).find(Boolean) ?? usable.at(0)
   return {

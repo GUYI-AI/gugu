@@ -62,11 +62,11 @@ const autonomyViaAcpModes: Degradation = {
 export const geminiSessionBundleDescriptor = {
   injectionMode: 'runtime',
   platform: harnessPlatform,
-  // 平台令牌是适配器进程环境里的 `GEMINI_API_KEY`(三键同进同出),spawn 后换不了值 ⇒ 到期按原形态重开。
+  // `GOOGLE_GEMINI_BASE_URL` 是宿主回环中转的根(不带 /v1),`GEMINI_API_KEY` 是宿主口令,经 `x-goog-api-key` 送到中转;
+  // 网关令牌留在宿主,到期在中转上续 / 换,适配器不重开。
   credentialLifecycle: {
     'acp': {
-      delivery: 'child-process-env',
-      originalProcessRefresh: 'unsupported',
+      delivery: 'credential-proxy',
       recovery: 'reopen',
       inferenceOwner: 'provider-process',
       reopenEntry: 'host-session-reload',

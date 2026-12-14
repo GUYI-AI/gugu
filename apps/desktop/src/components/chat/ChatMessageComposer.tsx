@@ -1,5 +1,5 @@
 import { VoiceChatComposer as ChatComposer } from './VoiceChatComposer'
-import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { observer } from 'mobx-react-lite'
 import { sessionAnnotations } from '@renderer/features/sessions/annotations/session-annotations'
 import { AnnotationTray } from '@renderer/features/sessions/annotations/annotation-tray'
@@ -25,27 +25,19 @@ import { useDraftAttachmentPreview } from './useDraftAttachmentPreview'
 import { useChatDraftState, makePendingAttachment, revokeAttachmentPreviewUrls } from './useChatDraft'
 import { useChatMessageSend } from './useChatMessageSend'
 import { ComposerToolbarButton, ComposerAttachButton } from './ComposerAttachButton'
-import { PhoneAttachPanel } from './PhoneAttachPanel'
-import { PhoneGlyphSwap } from '@gugu/session-ui/react/components'
-import { PhoneComposerPanel } from './PhoneComposerPanel'
-import { usePhoneTray } from './use-phone-tray'
-import { usePhonePickerTransition } from './use-phone-picker-transition'
-import { sendsOriginal, usePhoneGroupOriginalPhotos } from './usePhoneGroupOriginalPhotos'
+import { sendsOriginal, usePhoneOriginalPhotos } from './usePhoneOriginalPhotos'
 import ExpressionPicker from './ComposerExpressionPicker'
-import { PhoneComposerExpressionButton, PhoneComposerKeyboardIcon } from './PhoneComposerExpressions'
-import { PhoneRecentPhotos } from './PhoneRecentPhotos'
-import { openRecentPhotos, useRecentPhotos } from './useRecentPhotos'
+import { usePhoneComposerTray } from './usePhoneComposerTray'
 import { warmStickerLibrary } from '@/lib/stickers/stickerLibraryReplica'
 import { compressImage, sendsCompressed, type ImageSource } from '@/lib/files/compressImage'
 import { Popover } from '../ui/Popover'
 import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
-import { Camera, Check, Image, Paperclip, PhoneChatCamera, PhoneChatCheck, PhoneChatImage, PhoneChatPaperclip, Smile } from '@/lib/icons'
+import { PhoneChatCheck, Smile } from '@/lib/icons'
 import { useComposerVerbTakeover } from './useComposerVerbTakeover'
 import { ChatComposerContextBands } from './ChatComposerContextBands'
 import { useGroupMentionProvider } from './useGroupMentionProvider'
 import type { ChatMessageComposerProps } from './chatComposerModels'
-import { AgentConversationComposer } from '@renderer/lib/chat/agent-conversation-view'
 import { useAttachmentFileSelection } from '@/hooks/useAttachmentFileSelection'
 import { useGroupMentionHint } from './useGroupMentionHint'
 import { DraftNotification } from './DraftNotification'
@@ -84,8 +76,6 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   const { resolvedLocale } = useLocale()
   const { theme } = useTheme()
   const mobile = useMobileShell()
-  const signedPhoneGroup = mobile && props.signedPhoneGroup === true
-  const AttachmentIcon = signedPhoneGroup ? PhoneChatPaperclip : Paperclip
   const draft = useChatDraftState(chatId)
   const shape = useSyncExternalStore(draft.live.subscribe, draft.live.shape)
   const hasWords = useSyncExternalStore(draft.live.subscribe, () => draftHasWords(draft.live.read()))
@@ -97,8 +87,6 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   const editorApiRef = useRef<PromptEditorRef | null>(null)
   const inputRef = useRef<HTMLElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const photoInputRef = useRef<HTMLInputElement>(null)
-  const cameraInputRef = useRef<HTMLInputElement>(null)
   const [mentionMenuOpen, setMentionMenuOpen] = useState(false)
   const inChatSlot = useInChatSlot()
   const takenOver = useComposerVerbTakeover(chatId)
@@ -110,56 +98,22 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   ))
   const { sending, handleSend, planFor } = useChatMessageSend({ ...deliveryProps, disabled, disabledReason }, draft, members, annotationDraft, inputRef, mobile)
   const canSubmit = canSubmitDraft(hasWords, attachments.length, annotationDraft?.items ?? [], !!props.onSendAttachments)
-  const [picker, setPicker] = useState<{ kind: 'attachments' | 'expressions'; scope: string } | null>(null)
-  const phonePanelId = useId()
-  const recentPhotos = useRecentPhotos(mobile ? phonePanelId : null)
   // Never deliver an in-flight sticker to another account, conversation, thread, or whisper audience.
   const shelfOwner = props.personalStickerShelf && chatId ? currentUserId : null
   const scope = JSON.stringify([currentUserId, chatId, props.threadRootId, privatePeer, quoteContent?.messageId,
     activeIds, !!props.onSendAttachments, shelfOwner])
   const expressionsEnabled = !disabled && !hidden && !takenOver && !sending
-  const activePicker = expressionsEnabled && picker?.scope === scope ? picker.kind : null
-  const expressionsOpen = activePicker === 'expressions'
-  const hasDraft = shape === 'words' || attachments.length > 0
-  const attachOpen = mobile && (signedPhoneGroup || !hasDraft) && activePicker === 'attachments'
-  const phonePanelOpen = mobile && (attachOpen || expressionsOpen)
-  const closePicker = useCallback(() => setPicker(null), [])
-  const { returnToKeyboard, cancelReturn, pickerHeight, occupiedHeight } = usePhonePickerTransition(signedPhoneGroup, phonePanelOpen, closePicker)
-  const { tray, onFallen } = usePhoneTray({ animated: signedPhoneGroup && !hidden && !takenOver, scope, keyboardUp: occupiedHeight > 0,
-    open: !phonePanelOpen ? null : attachOpen ? 'attachments' : 'expressions' })
   // The dock stays in the column until the tray has fallen, so the transcript comes down with it.
-  const trayShown = tray !== null
-  const { onPhonePanelOpenChange } = props
-  useLayoutEffect(() => {
-    onPhonePanelOpenChange?.(trayShown)
-    return () => onPhonePanelOpenChange?.(false)
-  }, [trayShown, onPhonePanelOpenChange])
-  const closeForKeyboard = signedPhoneGroup ? returnToKeyboard : closePicker
-  const openPicker = (kind: NonNullable<typeof picker>['kind']) => setPicker({ kind, scope })
-  const openKeyboard = () => {
-    closeForKeyboard()
-    // Keep focus in the trusted click, not an effect: iOS requires the original gesture for its soft keyboard.
-    focusComposer('composer-open', { mobileShell: true, target: () => inputRef.current })
-  }
-  const togglePhonePicker = (kind: NonNullable<typeof picker>['kind']) => {
-    if (activePicker === kind) { openKeyboard(); return }
-    cancelReturn()
-    inputRef.current?.blur()
-    openPicker(kind)
-    if (kind === 'attachments') void openRecentPhotos(phonePanelId)
-  }
+  const tray = usePhoneComposerTray({ mobile, enabled: expressionsEnabled, animated: !hidden && !takenOver, scope, input: inputRef, fileInput: fileInputRef,
+    onPhotos: (files, recentPhotoId) => enqueueImages(files, 'photo', recentPhotoId), onOpenChange: props.onPhonePanelOpenChange })
+  const { expressionsOpen, close: closePicker } = tray
   const liveScope = useRef<string | undefined>(undefined)
   useLayoutEffect(() => { liveScope.current = expressionsOpen ? scope : undefined; return () => { liveScope.current = undefined } }, [scope, expressionsOpen])
-  useLayoutEffect(closePicker, [scope, expressionsEnabled, closePicker])
-  useLayoutEffect(() => { if (!signedPhoneGroup && activePicker === 'attachments' && hasDraft) closePicker() }, [signedPhoneGroup, activePicker, hasDraft, closePicker])
   const warmShelfOwner = !hidden && props.onSendAttachments ? shelfOwner : null
   useEffect(() => { if (warmShelfOwner) warmStickerLibrary(warmShelfOwner) }, [warmShelfOwner])
   useImperativeHandle(props.mobileDismissRef, () => () => {
-    if (!mobile || hidden || takenOver) return
-    cancelReturn()
-    closePicker()
-    inputRef.current?.blur()
-  }, [hidden, mobile, takenOver, closePicker, cancelReturn])
+    if (mobile && !hidden && !takenOver) tray.dismiss()
+  })
   // The editor arrives after this component mounts: an entry into a conversation just opened waits for it.
   const [editorUp, setEditorUp] = useState(false)
   const receiveInput = useCallback((element: HTMLElement | null) => { inputRef.current = element; setEditorUp(!!element) }, [])
@@ -171,8 +125,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     return picked
   }, [fileSelection, setAttachments])
   const { dataDropTypes, onDataDropped, onDirectoriesDropped, invitation } = useChatSessionDrop({ chatId, isGroupChat: isGroupChat && !mobile, groupMembers, provider: mentionProvider, editorApiRef, enabled: !hidden && !disabled, attachFiles: enqueueFiles })
-  const photos = attachments.filter((item) => item.photo)
-  const { original: originalPick, currentChoice, select: selectOriginal } = usePhoneGroupOriginalPhotos(signedPhoneGroup ? JSON.stringify([currentUserId, chatId]) : null, attachments)
+  const { original: originalPick, currentChoice, select: selectOriginal } = usePhoneOriginalPhotos(JSON.stringify([currentUserId, chatId]), attachments)
   const keepCompressed = useCallback((id: string, file: File, original = false) => {
     const initial = currentChoice.current
     void compressImage(file).then((compressed) => {
@@ -191,10 +144,9 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     if (sendsCompressed('people', source)) for (const { file, id } of picked) keepCompressed(id, file)
   }, [enqueueFiles, keepCompressed])
   const toggleOriginal = () => {
-    if (signedPhoneGroup) selectOriginal(!originalPick)
+    selectOriginal(!originalPick)
     setAttachments((pending) => {
-      const enabled = signedPhoneGroup ? originalPick : sendsOriginal(pending)
-      const version = enabled ? 'compressed' : 'original'
+      const version = originalPick ? 'compressed' : 'original'
       return pending.map(item => item.photo ? { ...item, file: item.photo[version] } : item)
     })
   }
@@ -215,14 +167,6 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   useComposerEntryFocus(chatId ? 'chat:' + chatId : null, !hidden && editorUp && props.entryActive === true, () => {
     if (!disabled) focusComposer('chat-entry', { mobileShell: mobile, target: () => inputRef.current })
   })
-  // 面板占的是键盘的位置:一点输入框(键盘要起来)就收起。
-  useEffect(() => {
-    const input = inputRef.current
-    if (!phonePanelOpen || !input) return
-    const request = closeForKeyboard
-    input.addEventListener('focus', request)
-    return () => input.removeEventListener('focus', request)
-  }, [phonePanelOpen, closeForKeyboard])
   useLayoutEffect(() => registerDraftEditor(chatId ?? null, () => editorApiRef.current), [chatId, registerDraftEditor])
   useEffect(() => {
     if (!mentionToInsert) return
@@ -253,16 +197,15 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   }
   const recallMembers = members.filter((member) => !identitiesById[member.id]?.removed_at)
   const { hint, ...hintEvents } = useGroupMentionHint({ accountId: currentUserId, chatId, members: recallMembers, empty: shape === 'empty',
-    enabled: !mobile && !!isGroupChat && !props.conversation && !disabled && !sending && !hidden && !takenOver && !whisperTarget,
+    enabled: !mobile && !!isGroupChat && !disabled && !sending && !hidden && !takenOver && !whisperTarget,
     editor: editorApiRef, input: inputRef })
-  const notificationEnabled = !!isGroupChat && !props.conversation && !disabled && !sending && !hidden && !takenOver && !whisperTarget
+  const notificationEnabled = !!isGroupChat && !disabled && !sending && !hidden && !takenOver && !whisperTarget
   const editorOptions = { inputTestId: AUTOMATION_TEST_IDS.chatComposer, messageChat: chatId ?? undefined,
     inputRef: receiveInput, clearOnSubmit: false, enterBehavior: mobile ? 'newline' as const : 'submit' as const, emptyHint: hint,
     onMentionMenuOpenChange: setMentionMenuOpen }
   // `/`: the person's prompts and their Apps' (prompt-slash-items.ts, the session composer's same list) — the chat's `/` had nothing.
   const { value: prompts, overrides } = usePromptLibrary()
   const queryPrompts = useCallback(async (query: string) => promptSlashItems(prompts, overrides, translateSessionMessage('chat.prompts'), query.trim().toLowerCase()), [prompts, overrides])
-  const Composer = props.conversation ? AgentConversationComposer : ChatComposer
   const resumeDraft = () => { if (!mobile) scheduleComposerFocus('caret-move', { target: () => inputRef.current }) }
   async function sendPickerSticker(read: (signal: AbortSignal) => Promise<File>, signal: AbortSignal) {
     if (liveScope.current !== scope || signal.aborted || !delivery || !props.onSendAttachments) return false
@@ -275,8 +218,8 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     if (liveScope.current === scope) resumeDraft()
     return true
   }
-  const expressionPicker = (expressionsOpen || tray?.kind === 'expressions') &&
-    <ExpressionPicker key={`${scope}:${tray?.turn}`} mobile={mobile} inFlow={mobile} measuredSlot={signedPhoneGroup} shelfUserId={shelfOwner} accountId={currentUserId} canStage={!!props.onSendAttachments}
+  const expressionPicker = (expressionsOpen || tray.trayKind === 'expressions') &&
+    <ExpressionPicker key={`${scope}:${tray.trayTurn}`} mobile={mobile} shelfUserId={shelfOwner} accountId={currentUserId} canStage={!!props.onSendAttachments}
       onClose={closePicker}
       onEmoji={emoji => editorApiRef.current?.insertText(emoji, 'selection')}
       onPackSticker={chatId && currentUserId ? sendPickerSticker : undefined}
@@ -286,73 +229,45 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
       }, signal)} />
   return <SessionUiTheme theme={theme}>
     <MessageProvider locale={resolvedLocale} translate={translateSessionMessage}>
-      <div {...hintEvents} title={disabledReason} data-chat-composer-host="" data-mobile-group={mobile && isGroupChat || undefined} data-sending={sending} hidden={hidden || takenOver}>
+      <div {...hintEvents} title={disabledReason} data-chat-composer-host="" data-sending={sending} hidden={hidden || takenOver}>
         <input ref={fileInputRef} type="file" multiple hidden onChange={(event) => { enqueueFiles(Array.from(event.target.files ?? [])); event.target.value = '' }} />
-        {mobile && <>
-          {/* 照片 = 系统相册(只写 image/*:写多个类型时 Android 壳退回成文件选择器);拍摄 = 直接开相机。 */}
-          <input ref={photoInputRef} type="file" accept="image/*" multiple hidden onChange={(event) => { enqueueImages(Array.from(event.target.files ?? []), 'photo'); event.target.value = '' }} />
-          <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" hidden onChange={(event) => { enqueueImages(Array.from(event.target.files ?? []), 'photo'); event.target.value = '' }} />
-        </>}
+        {tray.photoInputs}
         <ChatComposerContextBands {...deliveryProps} />
         {invitation}
-        <Composer {...props.conversation} voiceButton={ComposerToolbarButton} key={chatId} voiceEnabled={!hidden && !takenOver} editorApiRef={editorApiRef} editorOptions={editorOptions} mobile={mobile}
+        <ChatComposer voiceButton={ComposerToolbarButton} key={chatId} voiceEnabled={!hidden && !takenOver} editorApiRef={editorApiRef} editorOptions={editorOptions} mobile={mobile}
           disabled={disabled} disabledPlaceholder={placeholder ?? disabledReason} canSubmit={!sending && canSubmit}
-          placeholder={props.conversation ? undefined : (whisperTarget ? t('composer.whisperPlaceholder', { name: whisperTarget.displayName }) : placeholder ?? (mobile && isGroupChat ? t('composer.mobilePlaceholder') : t('composer.placeholder')))}
-          onInputChange={setText} onSubmitWhileWorking={props.conversation ? handleSend : undefined} onSubmit={handleSend} onMentionInsert={onMentionInsert}
+          placeholder={whisperTarget ? t('composer.whisperPlaceholder', { name: whisperTarget.displayName }) : placeholder ?? (mobile ? t('composer.mobilePlaceholder') : t('composer.placeholder'))}
+          onInputChange={setText} onSubmit={handleSend} onMentionInsert={onMentionInsert}
           mentionProvider={mentionProvider} renderMentionIcon={renderMentionIcon} queryCommands={queryPrompts} onCommand={runPromptCommand} dataDropTypes={dataDropTypes} onDataDropped={onDataDropped}
-          onFilesDropped={enqueueFiles} onImageFilesDropped={enqueueImages} inlineImages={!props.conversation} onDirectoriesDropped={onDirectoriesDropped}
+          onFilesDropped={enqueueFiles} onImageFilesDropped={enqueueImages} inlineImages onDirectoriesDropped={onDirectoriesDropped}
           attachments={composerAttachments} onViewAttachment={draftPreview.open} onAttachmentsChange={(next) => { const kept = attachments.filter((file) => next.some((item) => item.id === file.id)); revokeAttachmentPreviewUrls(attachments.filter((file) => !kept.includes(file))); setAttachments(kept) }}
-          attachmentExtra={!signedPhoneGroup && photos.length || annotationDraft?.items.length ? <>
-            {!signedPhoneGroup && photos.length > 0 && <Button variant="ghost" className="gg-phone-photo-original" aria-pressed={sendsOriginal(photos)} disabled={sending} data-testid="chat-composer-original" onClick={toggleOriginal}>
-              <span className="gg-phone-photo-original-mark" aria-hidden>{sendsOriginal(photos) && <Check />}</span>
-              {t('composer.originalPhotos')}
-            </Button>}
-            {annotationConversation && annotationDraft?.items.length ? <AnnotationTray conversation={annotationConversation} onSend={() => { void handleSend() }} enabled={canSubmit && !disabled && !sending && !hidden && !takenOver} /> : null}
-          </> : null}
+          attachmentExtra={annotationConversation && annotationDraft?.items.length ? <AnnotationTray conversation={annotationConversation} onSend={() => { void handleSend() }} enabled={canSubmit && !disabled && !sending && !hidden && !takenOver} /> : null}
           onAttachmentReadOnlyChange={(id) => setAttachments((pending) => pending.map((item) => item.id === id ? { ...item, readOnly: !item.readOnly } : item))}
-          beforeSubmit={<DraftNotification key={chatId} live={draft.live} planFor={planFor} readEditors={!disabled && !hidden}
+          beforeSubmit={<DraftNotification key={chatId} live={draft.live} planFor={planFor}
             input={{enabled: notificationEnabled, chatId, members: groupMembers, agents: props.groupAgents}}
-            signedPhoneChat={signedPhoneGroup} mentionMenuOpen={mentionMenuOpen} userId={currentUserId} onMention={member => editorApiRef.current?.insertMention({
+            phone={mobile} mentionMenuOpen={mentionMenuOpen} userId={currentUserId} onMention={member => editorApiRef.current?.insertMention({
             id: member.id, label: member.name, name: member.name, role: member.type, kind: 'custom',
           })} />}
-          phoneChatActions={mobile ? {
-            signedLayout: signedPhoneGroup, roomControls: props.roomControls,
-            expressions: <PhoneComposerExpressionButton open={expressionsOpen} disabled={!expressionsEnabled} inFlow signedLayout={signedPhoneGroup}
-              controls={phonePanelOpen ? phonePanelId : undefined} onClick={() => togglePhonePicker('expressions')} />,
-            attachment: <ComposerToolbarButton title={t(attachOpen ? 'composerExpressions.keyboard' : 'composer.attach')}
-              aria-label={t(attachOpen ? 'composerExpressions.keyboard' : 'composer.attach')}
-              aria-controls={phonePanelOpen ? phonePanelId : undefined} aria-expanded={attachOpen}
-              disabled={!expressionsEnabled} data-testid="chat-composer-attach-menu" data-phone-attachment=""
-              data-phone-keyboard={attachOpen || undefined}
-              onClick={() => togglePhonePicker('attachments')}>{signedPhoneGroup ? <PhoneGlyphSwap swapped={attachOpen} main={<AttachmentIcon />} alt={<PhoneComposerKeyboardIcon signedLayout />} /> : attachOpen ? <PhoneComposerKeyboardIcon /> : <AttachmentIcon />}</ComposerToolbarButton>,
-          } : undefined}
+          phoneChatActions={mobile ? { roomControls: props.roomControls, ...tray.actions } : undefined}
           toolbarExtra={!mobile && <><ComposerAttachButton disabled={disabled} onPickFile={() => fileInputRef.current?.click()} />
-              <Popover.Root open={expressionsOpen} onOpenChange={open => { if (open && expressionsEnabled) openPicker('expressions'); else closePicker() }}>
+              <Popover.Root open={expressionsOpen} onOpenChange={open => { if (open && expressionsEnabled) tray.openExpressions(); else closePicker() }}>
                 <Popover.Trigger disabled={!expressionsEnabled} render={<IconButton shape="pill" size="md" title={t('composerExpressions.title')}
                   aria-label={t('composerExpressions.title')} data-testid="chat-composer-expressions"><Smile /></IconButton>} />
                 {expressionPicker}
               </Popover.Root></>}
           className={inChatSlot ? sessionComposerDockedWidthClassName : undefined} />
         {draftPreview.panel}
-        {tray && <PhoneComposerPanel id={phonePanelId} onClose={closePicker} motion={tray.motion} onFallen={onFallen}
-          height={!signedPhoneGroup ? undefined : tray.kind === 'attachments' && !recentPhotos.length ? 'attach-bar' : pickerHeight} occupied={occupiedHeight}>
-          {tray.kind === 'attachments' ? <PhoneAttachPanel key={tray.turn} onClose={closePicker} entries={[
-            { id: 'photos', label: t('composer.photos'), icon: signedPhoneGroup ? <PhoneChatImage /> : <Image />, onSelect: () => photoInputRef.current?.click() },
-            { id: 'camera', label: t('composer.camera'), icon: signedPhoneGroup ? <PhoneChatCamera /> : <Camera />, onSelect: () => cameraInputRef.current?.click() },
-            { id: 'file', label: t('composer.file'), icon: signedPhoneGroup ? <PhoneChatPaperclip /> : <Paperclip />, onSelect: () => fileInputRef.current?.click() },
-          ]} original={signedPhoneGroup && <Button variant="ghost" className="gg-phone-attach-original" aria-pressed={originalPick} data-testid="chat-composer-attach-original" onClick={toggleOriginal}>
+        {tray.panel({ expressions: expressionPicker,
+          original: <Button variant="ghost" className="gg-phone-attach-original" aria-pressed={originalPick} data-testid="chat-composer-attach-original" onClick={toggleOriginal}>
             <span className="gg-phone-attach-original-mark" aria-hidden>{originalPick && <PhoneChatCheck />}</span>
             {t('composer.originalPhotos')}
-          </Button>}>
-            {!hidden && !disabled && <PhoneRecentPhotos key={chatId} photos={recentPhotos} selected={new Set(attachments.flatMap(item => item.recentPhotoId ? [item.recentPhotoId] : []))}
-              onSelect={(photo, file) => enqueueImages([file], 'photo', photo.id)}
-              onRemove={(photo) => {
-                const removed = currentAttachments.current.filter(item => item.recentPhotoId === photo.id)
-                revokeAttachmentPreviewUrls(removed)
-                setAttachments(pending => pending.filter(item => item.recentPhotoId !== photo.id))
-              }} />}
-          </PhoneAttachPanel> : expressionPicker}
-        </PhoneComposerPanel>}
+          </Button>,
+          recent: !hidden && !disabled ? { key: chatId ?? '', selected: new Set(attachments.flatMap(item => item.recentPhotoId ? [item.recentPhotoId] : [])),
+            onRemove: (photo) => {
+              const removed = currentAttachments.current.filter(item => item.recentPhotoId === photo.id)
+              revokeAttachmentPreviewUrls(removed)
+              setAttachments(pending => pending.filter(item => item.recentPhotoId !== photo.id))
+            } } : undefined })}
       </div>
     </MessageProvider>
   </SessionUiTheme>

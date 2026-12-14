@@ -6,7 +6,6 @@ import type { AppSettings, AppSettingsKey } from '@shared/core/app-settings'
 import { DEFAULT_SESSION_AUTO_APPROVE } from '@shared/core/sessions/default-session-autonomy'
 import { SESSION_TITLE_DEFAULT_MODEL } from '@shared/core/sessions/session-title-namer'
 import { TERMINAL_FONT_SIZE_DEFAULT } from '@shared/core/terminals/terminal-settings'
-import type { OpenInAppId } from '@shared/openInApps'
 import { DEVICE_PREFERENCES_FACTORY } from '../../../../../shared/device-preferences'
 
 type SettingsDefaultsMap = {
@@ -56,8 +55,8 @@ const SETTINGS_DEFAULTS = {
     // @@@factory-default-open-in — 出厂默认打开方式 = 系统文件管理器(owner 2026-09-05 拍,#5038)。
     // finder 是同一项、标签与图标随平台走(访达 / 资源管理器 / 文件),三端都 alwaysAvailable,
     // 不必探测安装 —— 这才是它适合做默认的理由。
-    default: 'finder' as const,
-    hidden: [] as OpenInAppId[]
+    // 之后它记的是上次从「打开方式」打开的程序(AppService.rememberOpenIn),排在那个菜单第一。
+    default: 'finder' as const
   },
   interface: {
     autoRightSidebarBehavior: false,

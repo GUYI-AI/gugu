@@ -1,5 +1,7 @@
 import { act, createRef, type ReactNode } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
+import { readRecentPhotoFile } from '@/mobile/phone-device/recentPhotos'
+import { registerImageViewerHost, type ImageViewerItem } from '@/lib/imageViewer'
 import { cdp, page } from 'vitest/browser'
 import { ChatAreaPanel } from '@/components/ChatAreaPanel'
 import { AgentWatchScreen } from '@/components/session-watch/AgentWatchChrome'
@@ -7,6 +9,7 @@ import { SessionConversation } from '@/components/session-watch/SessionConversat
 import { emptyAgentWatchTimeline } from '@/components/session-watch/agent-watch-store'
 import { PhoneViewportShell } from '@/mobile/PhoneViewportShell'
 import { PhoneChatPage, type PhoneChatPageHandle } from '@/mobile/PhoneChatPage'
+import { PhoneComposerControl, PhoneComposerControlRow } from '@/mobile/composer/PhoneComposerControls'
 import { LocalizationProvider, getLocaleSnapshot, setLocalePreference } from '@/i18n'
 import { ThemeProvider } from '@/store/theme'
 import { readThemePreference, writeThemePreference } from '@renderer/lib/theme/host-theme'
@@ -40,9 +43,10 @@ vi.mock('@gugu/core/cloud/config', async original => ({
   ...await original<object>(), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'synthetic-key',
 }))
 let permissionName = '完全访问'
+let permissionChange: (() => void) | undefined = () => {}
 vi.mock('@/components/chat/useConversationOptions', () => ({
   useConversationOptions: () => ({
-    props: { permissionModeOptions: { full: { name: permissionName, destructive: true } }, selectedPermissionMode: 'full' },
+    props: { permissionModeOptions: { full: { name: permissionName, destructive: true } }, selectedPermissionMode: 'full', onPermissionModeChange: permissionChange },
     confirmation: null, steers: false,
   }),
 }))
@@ -117,7 +121,8 @@ async function mount(surface: 'im' | 'agent', theme: 'light' | 'dark', phone: bo
   const im = <ChatAreaPanel imPage chatId={active.id} mobile={phone} navigationTarget onBack={() => {}} />
   const agent = <AgentWatchScreen title="Codex" testId="agent-watch-timeline-page" bodyFill onBack={() => {}}>
     <SessionConversation timeline={timeline()} deviceId="wechat-fixture-host" sessionId={sessionId} agentName="Codex" agentUserId="fixture-agent" harness="codex"
-      sessionRuntime="acp" composerControls={phone ? () => null : undefined} respondingItemId={null} onRespond={vi.fn()} onSend={onAgentSend} pendingSends={[]} sending={false}
+      // The phone page's own arrangement: Work above the draft owns the permissions (SessionTimelinePage), folding while editing.
+      sessionRuntime="acp" permissionsInWork={phone} composerControls={phone ? () => <PhoneComposerControlRow><PhoneComposerControl label="Work" testId="agent-watch-create-model-device" onClick={() => {}} /></PhoneComposerControlRow> : undefined} respondingItemId={null} onRespond={vi.fn()} onSend={onAgentSend} pendingSends={[]} sending={false}
       agentWorking={false} onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} nativeRecord />
   </AgentWatchScreen>
   const phonePage = surface === 'im' ? <PhoneChatPage ref={createRef<PhoneChatPageHandle>()} mobile shown enabled desktopShown={false}
@@ -317,10 +322,8 @@ it.each(variants)('$surface/$theme: the dedicated emoji action opens the existin
   expect(u.expression().getAttribute('aria-expanded')).toBe('false')
   await page.elementLocator(u.expression()).click()
   expect(u.expression().getAttribute('aria-expanded')).toBe('true')
-  // The phone IM surface now draws the picker below its input; the agent surface still opens a sheet.
-  const picker = surface === 'im'
-    ? page.getByTestId('chat-composer-phone-panel').getByRole('region', { name: '表情与表情包', exact: true })
-    : page.getByRole('dialog', { name: '表情与表情包', exact: true })
+  // Every phone chat, an agent session too, draws the picker below its input.
+  const picker = page.getByTestId('chat-composer-phone-panel').getByRole('region', { name: '表情与表情包', exact: true })
   await expect.element(picker).toBeVisible()
   await expect.element(picker).toHaveTextContent('所有表情')
   if (captureStage) {
@@ -353,6 +356,41 @@ it.each(['im', 'agent'] as const)('desktop/%s: leaves the original composer DOM 
     await capture('desktop-' + surface + '-one')
     await page.screenshot({ element: u.get('[data-slot="composer"]'), path: '__screenshots__/phone-chat-actions/' + captureStage + '/desktop-' + surface + '-composer-one.png' })
   }
+})
+
+// A recent photo is ticked exactly while the session's draft holds the file it became: untick, the chip's ×, an edit
+// (the edited image is still that photo), a fresh pick and the send all agree with the draft.
+it('agent: a recent photo is ticked exactly while its file is in the draft', async () => {
+  const read = vi.mocked(readRecentPhotoFile).mockImplementation(async () => new File(['recent photo bytes'], 'photo-1.png', { type: 'image/png' }))
+  const { root, onAgentSend } = await mount('agent', 'light', true)
+  const u = view(root)
+  await page.elementLocator(u.attach()).click()
+  const photo = () => root.querySelector<HTMLButtonElement>('.gg-phone-recent-photo')
+  await until('the recent photo in the tray', () => !!photo())
+  const chips = () => root.querySelectorAll('[data-slot="composer-attachment"]').length
+  const ticked = (on: boolean, count: number, why: string) => until(why, () => photo()?.getAttribute('aria-pressed') === String(on) && chips() === count)
+  await page.elementLocator(photo()!).click(); await ticked(true, 1, 'picked: ticked and in the draft')
+  await page.elementLocator(photo()!).click(); await ticked(false, 0, 'unticked: out of the draft')
+  await page.elementLocator(photo()!).click(); await ticked(true, 1, 'picked again')
+  await page.elementLocator(root.querySelector<HTMLElement>('[data-slot="composer-attachment-remove"]')!).click()
+  await ticked(false, 0, 'its chip removed: the tick goes with it')
+  await page.elementLocator(photo()!).click(); await ticked(true, 1, 'picked once more, to edit')
+  const opened = vi.fn<(item: ImageViewerItem) => void>()
+  const unregister = registerImageViewerHost(({ items, index }) => opened(items[index]!))
+  try {
+    await page.elementLocator(root.querySelector<HTMLElement>('[data-slot="composer-attachment"]')!).click()
+    await act(async () => { await opened.mock.lastCall![0].replace!(new File(['edited bytes'], 'edited.png', { type: 'image/png' }), '') })
+  } finally { unregister() }
+  await ticked(true, 1, 'edited: still ticked')
+  await page.elementLocator(photo()!).click(); await ticked(false, 0, 'the edit taken back by its tile, with no original left behind')
+  expect(read).toHaveBeenCalledTimes(3)
+  await page.elementLocator(photo()!).click(); await ticked(true, 1, 'a fresh pick of the same photo')
+  await until('the photo is uploaded and Send is ready', () => !!root.querySelector('[data-slot="composer-attachment"][data-state="done"]') && u.send()?.disabled === false)
+  await page.elementLocator(u.send()).click()
+  await vi.waitFor(() => expect(onAgentSend).toHaveBeenCalledOnce())
+  await ticked(false, 0, 'sent: the draft and the tick are empty')
+  expect(read).toHaveBeenCalledTimes(4)
+  read.mockReset()
 })
 
 it('the independent send action sends accepted files or text once without removing the paperclip', async () => {
@@ -548,6 +586,9 @@ it.each([{ width: 347, theme: 'light' as const }, { width: 390, theme: 'light' a
   const toggle = u.get('[data-phone-editor-toggle]')
   const toggleX = toggle.getBoundingClientRect().x
   const compact = u.input.getBoundingClientRect()
+  const keysAtRest = () => [u.mic, u.send()].map(key => { const box = key.getBoundingClientRect(); return [box.right, box.bottom] })
+  await waitForEntranceSettled(u.get('[data-slot="composer"]'), { subtree: true })
+  const resting = keysAtRest()
   await page.elementLocator(toggle).click()
   await until('the chat editor finishes expanding', () => toggle.getAttribute('aria-expanded') === 'true' && u.get('[data-slot="composer-bar"]').getAnimations().every(animation => animation.playState === 'finished'))
   const bar = u.get('[data-slot="composer-bar"]')
@@ -557,8 +598,9 @@ it.each([{ width: 347, theme: 'light' as const }, { width: 390, theme: 'light' a
   expect(getComputedStyle(bar).borderRadius).toBe('0px')
   expect(editor.getBoundingClientRect().left).toBe(28)
   expect(toggle.getBoundingClientRect().x).toBe(toggleX)
-  expect(u.mic.getBoundingClientRect().bottom).toBe(476)
-  expect(u.send().getBoundingClientRect().right).toBe(width - 16)
+  // The keys keep their resting place in the expanded editor.
+  expect(keysAtRest()).toEqual(resting)
+  expect(u.send().getBoundingClientRect().right).toBe(width - 12)
   expect(u.get('[data-slot="composer-input"] [contenteditable]')).toBe(editor)
   expect(editor.textContent).toBe(draft)
   await page.elementLocator(toggle).click()
@@ -737,7 +779,7 @@ it.each(phones)('$surface: keeps actions below a full-width draft and above the 
   const topics = u.get('[data-testid="phone-room-topics"]')
   const agents = u.get('[data-testid="phone-room-agents"]')
   const permission = u.get<HTMLButtonElement>('.gg-composer-permission-trigger')
-  const leading = surface === 'im' ? [topics, agents] : [permission]
+  const work = () => u.get('[data-testid="agent-watch-create-model-device"]')
   const keyboard = (visible: boolean) => window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible }))
   try {
     for (const raised of [false, true]) {
@@ -750,11 +792,17 @@ it.each(phones)('$surface: keeps actions below a full-width draft and above the 
       await until('phone shell tracks the keyboard', () => u.get('[data-phone-shell]').getBoundingClientRect().height === height)
       await waitForEntranceSettled(u.get('[data-slot="composer"]'), { subtree: true })
       const input = u.input.getBoundingClientRect()
-      expect(input.width).toBe(width - (surface === 'im' ? 24 : 32))
+      expect(input.width).toBe(width - 24)
       expect(u.editor.getBoundingClientRect().width).toBe(input.width - 32)
       let edge = input.left
       const keys = [u.mic, u.expression(), u.attach(), ...(raised ? [u.send()] : [])]
       expect([...u.get('[data-slot="composer-phone-chat-tools"]').querySelectorAll(':scope > button')]).toEqual(keys)
+      // Work holds the permissions above an empty draft; while editing it folds and the key joins the row.
+      if (surface === 'agent') {
+        expect(permission.checkVisibility()).toBe(raised)
+        expect(work()?.checkVisibility() ?? false).toBe(!raised)
+      }
+      const leading = surface === 'im' ? [topics, agents] : raised ? [permission] : []
       for (const button of [...leading, ...keys]) {
         const box = button.getBoundingClientRect()
         expect(box.width).toBeGreaterThanOrEqual(44)
@@ -787,6 +835,20 @@ it.each(phones)('$surface: keeps actions below a full-width draft and above the 
   }
 })
 
+it('keeps the key below the draft when Work cannot change the permissions, even while Work shows', async () => {
+  permissionChange = undefined
+  try {
+    const { root } = await mount('agent', 'light', true)
+    const u = view(root)
+    await until('Work shows above the empty draft', () => !!u.get('[data-testid="agent-watch-create-model-device"]')?.checkVisibility())
+    const permission = u.get<HTMLButtonElement>('.gg-composer-permission-trigger')
+    expect(permission.checkVisibility()).toBe(true)
+    expect(permission.getAttribute('aria-label')).toBe('完全访问')
+  } finally {
+    permissionChange = () => {}
+  }
+})
+
 it('folds only the permission text that cannot fit beside Send, without losing its name or focus', async () => {
   const scale = document.documentElement.style.getPropertyValue('--text-scale')
   try {
@@ -804,7 +866,7 @@ it('folds only the permission text that cannot fit beside Send, without losing i
       await waitForEntranceSettled(u.get('[data-slot="composer"]'), { subtree: true })
       expect(document.activeElement).toBe(permission)
       expect(permission.getAttribute('aria-label')).toBe(permissionName)
-      expect(u.input.getBoundingClientRect().width).toBe(width - 32)
+      expect(u.input.getBoundingClientRect().width).toBe(width - 24)
       expect(permission.getBoundingClientRect().right).toBeLessThanOrEqual(u.mic.getBoundingClientRect().left)
       expect(icon.getBoundingClientRect().width > 0).toBe(width === 320)
     }

@@ -10,11 +10,11 @@ const port = vi.hoisted(() => {
     emit: (_event: 'message', message: unknown) => listeners.forEach((listener) => listener(message)), postMessage: () => {} };
 });
 const folds = vi.hoisted(() => [] as Array<{ session: string; finish(): void; written(): void; writing: boolean }>);
-vi.mock('node:worker_threads', () => ({ parentPort: port }));
+vi.mock('node:worker_threads', () => ({ parentPort: port, workerData: { database: null } }));
 vi.mock('./fold', () => ({
-  foldRecord: (request: FoldRequest) => new Promise((resolve) => {
+  openFold: (request: FoldRequest) => new Promise((resolve) => {
     const entry = { session: request.sessionId, writing: false, finish: () => {}, written: () => {} };
-    entry.finish = () => resolve({ archive: null, write: () => new Promise<void>((done) => { entry.writing = true; entry.written = done; }) });
+    entry.finish = () => resolve({ fold: { dispose: () => {} }, write: () => new Promise<void>((done) => { entry.writing = true; entry.written = done; }) });
     folds.push(entry);
   }),
 }));
@@ -23,7 +23,7 @@ beforeAll(async () => { await import('./fold-worker'); });
 
 let id = 0;
 const ask = (session: string, lane: FoldLane) => port.emit('message', { id: ++id, lane,
-  request: { sessionId: session, checkpoint: `/archive/${session}.json`, turns: `/archive/${session}.turns`, locator: { harness: 'claude', providerSessionId: session, roots: [] } } });
+  fold: { sessionId: session, checkpoint: `/archive/${session}.json`, turns: `/archive/${session}.turns`, locator: { harness: 'claude', providerSessionId: session, roots: [] }, journal: null } });
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 const runningNow = () => folds.filter((fold) => !fold.writing).map((fold) => fold.session);
 

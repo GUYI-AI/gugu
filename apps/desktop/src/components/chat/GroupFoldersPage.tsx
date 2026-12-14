@@ -1,3 +1,4 @@
+import { groupPanelError } from './groupPanelError'
 import { useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { GroupAgentItem } from '@gugu/core/shared/types/chat'
@@ -47,7 +48,7 @@ export function GroupFoldersPage({ chatId, mounts, agents, ownerId, readOnly, on
     try {
       await change()
     } catch (error) {
-      onError(error instanceof Error ? error.message : String(error))
+      onError(groupPanelError(error, 'chat/group-folders'))
     } finally {
       setBusy(false)
     }

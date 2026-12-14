@@ -5,7 +5,7 @@ import { SIDEBAR_TRAFFIC_LIGHT_POSITION } from '@shared/window-chrome-native'
 import { createLogger } from './lib/logger'
 import { join } from 'path'
 import { mainWindowSize } from './main-window-size'
-import { openMainWindowState } from './main-window-state'
+import { manageMainWindowState, openMainWindowState } from './main-window-state'
 import { setMainWindow } from './ipc-bridge'
 import { attachAuxWindows } from './aux-window'
 import { resourceMonitorWindow } from './resource-monitor-window'
@@ -124,7 +124,7 @@ function createMainWindow(loadContents: boolean, deps: MainWindowDeps): void {
       app.quit()
     }
   })
-  winState.manage(mainWindow()!)
+  manageMainWindowState(winState, mainWindow()!)
 
   // @@@ui-zoom — 每次加载回到 100%。Cmd/Ctrl +/- 仍可在本次加载内临时调整。
   // @@@ui-zoom Chromium can override webPreferences with per-origin persisted zoom (for example a saved 125%). Apply 100% again after navigation; temporary keyboard zoom still works.
