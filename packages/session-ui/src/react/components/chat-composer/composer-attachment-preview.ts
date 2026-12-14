@@ -43,11 +43,12 @@ const textualApplicationType =
  * 一个 `image/png` 的 `screenshot.log` 当文本读 —— 扩展名是用户能随手写错的那一半。
  */
 export function isTextPreviewableFile(file: { type: string; name: string }): boolean {
-  const type = file.type.trim().toLowerCase();
+  const declared = file.type.trim();
+  const type = declared.split(';', 1)[0].trim().toLowerCase();
   if (type.startsWith('text/')) return true;
   if (textualApplicationType.test(type)) return true;
   // 声明了别的**具体**类型就信它;只有「没声明」或「声明成一坨字节」时才靠扩展名猜。
-  if (type && type !== 'application/octet-stream') return false;
+  if (declared && type !== 'application/octet-stream') return false;
   return textFileExtension.test(file.name);
 }
 
