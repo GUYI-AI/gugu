@@ -33,7 +33,7 @@ export function useFindBar({
 }) {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
-  const pending = useRef<{ timer: number; query: string } | null>(null);
+  const pending = useRef<{ cancel: () => void; query: string } | null>(null);
   const [isOpen, setIsOpen] = useState(false);
   const [searchQuery, setQuery] = useState('');
   const [searchStatus, setStatus] = useState<FindStatus>(EMPTY);
@@ -47,7 +47,7 @@ export function useFindBar({
 
   const takePending = useCallback(() => {
     const queued = pending.current;
-    if (queued) window.clearTimeout(queued.timer);
+    queued?.cancel();
     pending.current = null;
     return queued?.query ?? null;
   }, []);
@@ -79,7 +79,7 @@ export function useFindBar({
         pending.current = null;
         setStatus(backend.find(next));
       }, debounceMs);
-      pending.current = { timer, query: next };
+      pending.current = { cancel: () => window.clearTimeout(timer), query: next };
     },
     [backend, debounceMs, takePending]
   );
@@ -95,16 +95,24 @@ export function useFindBar({
   );
 
   useEffect(() => {
+    if (!backend) {
+      const id = requestAnimationFrame(reset);
+      return () => cancelAnimationFrame(id);
+    }
     const { isOpen: open, searchQuery: query } = latest.current;
-    const id = requestAnimationFrame(() => {
-      if (!backend) reset();
-      else if (open && query) setStatus(backend.find(query));
-    });
+    // The handoff is a queued find too: typing, Enter or closing can supersede it before the frame.
+    if (open && query) {
+      const id = requestAnimationFrame(() => {
+        pending.current = null;
+        setStatus(backend.find(query));
+      });
+      pending.current = { cancel: () => cancelAnimationFrame(id), query };
+    }
     return () => {
-      cancelAnimationFrame(id);
-      backend?.clear();
+      takePending();
+      backend.clear();
     };
-  }, [backend, reset]);
+  }, [backend, reset, takePending]);
 
   // Focus in the commit that mounts the bar, so the very next keystroke after ⌘F already lands in it.
   useLayoutEffect(() => {
