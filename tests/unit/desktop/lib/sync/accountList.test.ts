@@ -99,7 +99,7 @@ describe('what a start, a break and a push read', () => {
       counts()
       const repaired = await start()
       expect(repaired.names()).toEqual(['g1', 'g1/a', 'g2'])
-      expect(commits).toHaveBeenCalledWith([{ type: 'delete', store: 'chat', key: ['me', 'dm1'] }])
+      expect(commits.mock.calls.filter(([ops]) => ops.some(op => op.type === 'delete'))).toEqual([[[{ type: 'delete', store: 'chat', key: ['me', 'dm1'] }], 3]])
       await wait(1_000)
       expect(counts().my_list).toBeGreaterThan(0)
       expect(repaired.row('dm1')).toEqual(original)
@@ -702,9 +702,11 @@ describe('my message as the server took it (冷审 12-12)', () => {
       await wait(1_000)
       account.account.sent({ id: 'mine-sticker', chat_id: 'dm1', seq: 1, created_at: new Date().toISOString(), sender_user_id: 'me',
         content: 'sticker.webp', content_type: 'attachment', is_sticker: true } as never)
-      await wait()
       goOffline()
-      await account.stop()
+      account.account.stop()
+      // This fixture, not the repository, owns disk. Drain the submitted write before closing its connection.
+      await account.repository.transaction(() => undefined)
+      account.repository.close()
       disk.close()
       disk = await openLocalSyncDb(factory)
       const reopened = await start()

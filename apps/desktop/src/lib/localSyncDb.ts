@@ -675,6 +675,9 @@ function createIndexedDbAdapter(handle: IndexedDbHandle): LocalImDbAdapter {
       const touched = operations.some((operation) => operation.type === 'clearAccount')
         ? [...IM_STORE_NAMES]
         : [...new Set(operations.flatMap((operation) => operation.type === 'clearAccount' ? [] : [operation.store]))]
+      const cleared = new Set(operations.flatMap(op => op.type === 'clearAccount' ? [op.accountId] : []))
+      for (const owner of cleared) assertId(owner, 'accountId')
+      const writers = new Set(writeOwners(operations))
       const db = await handle.get()
       const paged = db.objectStoreNames.contains(ACCOUNT_EPOCHS)
       const epochs = new Map<string, AccountEpoch>()
@@ -686,13 +689,12 @@ function createIndexedDbAdapter(handle: IndexedDbHandle): LocalImDbAdapter {
         enqueueError = error
         transaction.abort()
       }
-      // Requests in one transaction run in the order they were placed, so a clear's range delete lands before the
-      // replacement puts that follow it.
+      // Requests in one transaction run in order; a clear moves replacement puts to the new generation.
       const enqueue = (): void => {
         try {
           for (const operation of operations) {
             if (operation.type === 'clearAccount') {
-              assertId(operation.accountId, 'accountId')
+              if (!cleared.has(operation.accountId)) continue
               if (paged) {
                 const current = epochs.get(operation.accountId)!
                 epochs.set(operation.accountId, { ...current, generation: current.generation + 1 })
@@ -728,8 +730,7 @@ function createIndexedDbAdapter(handle: IndexedDbHandle): LocalImDbAdapter {
         }
       }
       const done = transactionDone(transaction)
-      const cleared = new Set(operations.flatMap(op => op.type === 'clearAccount' ? [op.accountId] : []))
-      const owners = [...new Set([...writeOwners(operations), ...cleared])]
+      const owners = [...new Set([...writers, ...cleared])]
       let pending = owners.length, refused = false
       if (!pending) enqueue()
       for (const owner of owners) {
@@ -737,7 +738,13 @@ function createIndexedDbAdapter(handle: IndexedDbHandle): LocalImDbAdapter {
         check.onsuccess = () => {
           if (refused) return
           if (check.result) {
-            refused = true; enqueueError = new Error('Account cache is retired'); transaction.abort(); return
+            if (writers.has(owner)) {
+              refused = true; abortEnqueue(new Error('Account cache is retired')); return
+            }
+            // A repeated clear of an already retired account is an idempotent no-op.
+            cleared.delete(owner)
+            if (--pending === 0) enqueue()
+            return
           }
           if (!paged) { if (--pending === 0) enqueue(); return }
           const read = transaction.objectStore(ACCOUNT_EPOCHS).get(owner)
