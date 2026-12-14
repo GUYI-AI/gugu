@@ -1,0 +1,204 @@
+import { createRef } from 'react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { page, userEvent } from 'vitest/browser'
+import { ChatAreaPanel } from '@/components/ChatAreaPanel'
+import { ChatSettingsPanel } from '@/components/chat/ChatSettingsPanel'
+import { ChatHeaderActions } from '@/components/chat/ChatHeaderActions'
+import { AUTOMATION_TEST_IDS as ids } from '@/lib/automationDom'
+import { formatCalendarDay } from '@/i18n/format'
+import '@/i18n/registerMainCatalog'
+import '@/i18n/registerContactsCatalog'
+import { i18n, LocalizationProvider, getLocaleSnapshot, setLocalePreference } from '@/i18n'
+import { PhoneChatPage, type PhoneChatPageHandle } from '@/mobile/PhoneChatPage'
+import { PhoneViewportShell } from '@/mobile/PhoneViewportShell'
+import { ThemeProvider } from '@/store/theme'
+import { readThemePreference, writeThemePreference } from '@renderer/lib/theme/host-theme'
+import { chat, createReactHarness, displayIdentity, message, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import { chatWindowStub } from '../../../../../../../tests/support/chatWindowStub'
+import type { ConversationSnapshot } from '@/store/chatWindowCache'
+import { until } from '../../../../../../../tests/support/awaitCondition'
+import '@gugu/session-ui/styles/global'
+import '@gugu/session-ui/theme/theme.css'
+import '@gugu/session-ui/theme/semantic.css'
+import '@gugu/session-ui/styles/base.css'
+import '@renderer/index.css'
+import '@/styles/tokens.css'
+import '@/mobile/phone-shell.css'
+import '@/mobile/phone-look.css'
+import '@/i18n/registerMessagingCatalog'
+
+vi.mock('@/lib/chat', async original => ({
+  ...await original<object>(), ...await import('../../../../../../../tests/support/contactsChatServiceTestDouble'),
+}))
+vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicService: { listTopicsOfChat: vi.fn(async () => []) } }))
+vi.mock('@gugu/core/cloud/config', async original => ({
+  ...await original<object>(), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'synthetic-key',
+}))
+vi.mock('@/hooks/useAgentFloodNotice', () => ({ useAgentFloodNotice: () => ({ noticeMessageId: null, reload: vi.fn() }) }))
+vi.mock('@/lib/messages/messageStar', async original => ({ ...await original<object>(), useMessageStarred: () => false }))
+vi.mock('@/platform', async original => {
+  const { platform, ...rest } = await original<typeof import('@/platform')>()
+  return { ...rest, platform: { ...platform, kind: 'web' } }
+})
+vi.mock('@/lib/groups/groupMounts', async original => ({
+  ...await original<object>(), useGroupMounts: () => ({ state: 'value', value: [], error: null }),
+}))
+vi.mock('@renderer/features/sidebar/inner-sidebar-scope', async original => ({ ...await original<object>(), agentHomeGroup: () => null }))
+const { roster, settings } = vi.hoisted(() => ({
+  roster: { humans: ['user-1', 'reader'].map(id => ({ id, role: 'member' as const, type: 'human' as const, account_status: null })), agents: [], sessions: [], scheduler: { chat_id: 'group', summary: null, updated_at: '2026-01-01T00:00:00Z', paused: false, queue_count: 0, blocked_count: 0 } },
+  settings: { settings: null, error: null, reload: vi.fn(), setAvatarUrl: vi.fn(), update: vi.fn(), setError: vi.fn() },
+}))
+vi.mock('@/hooks/useRoomCollab', async original => ({ ...await original<object>(), useRoomCollab: () => ({ snapshot: roster, error: null, reload: vi.fn() }) }))
+vi.mock('@/components/chat/useGroupChatSettings', async original => ({ ...await original<object>(), useGroupChatSettings: () => settings }))
+
+const originalLocale = getLocaleSnapshot().preference
+const originalTheme = readThemePreference()
+let harness: ReturnType<typeof createReactHarness>
+afterEach(() => {
+  harness?.cleanup()
+  document.documentElement.removeAttribute('data-phone-root')
+  setLocalePreference(originalLocale)
+  writeThemePreference(originalTheme)
+})
+type Chat = 'group' | 'topic' | 'dm' | 'thread'
+type View = 'details' | 'messages' | 'empty' | 'actions'
+type Row = ReturnType<typeof chat>
+function listedChats(active: Row, group: Row, source: Row | null = group) {
+  return active === group || !source ? [active] : [active, source]
+}
+const noop = () => {}
+const done = async () => {}
+async function mount(kind: Chat, view: View, mobile = true, language: 'en-US' | 'zh-CN' = 'en-US', theme: 'light' | 'dark' = 'light', members = false, source?: Row | null) {
+  const width = mobile ? view === 'actions' ? 430 : 375 : 1100
+  await page.viewport(width, 812)
+  const en = language === 'en-US'
+  writeThemePreference(theme)
+  setLocalePreference(language)
+  await i18n.changeLanguage(language)
+  if (mobile) document.documentElement.setAttribute('data-phone-root', '')
+  harness = createReactHarness()
+  const group = chat({ id: 'group', kind: 'group', name: en ? 'Design' : '设计组' })
+  const active = kind === 'topic' ? chat({ ...group, id: 'topic', kind, name: en ? 'Colors' : '配色', source_chat_id: group.id })
+    : kind === 'dm' ? chat({ ...group, id: 'dm', kind, name: 'Alex', peer_user_id: 'reader' }) : group
+  const state = chatWindowStub()
+  const created = new Date()
+  created.setHours(9, 41, 0, 0)
+  const rows = view === 'messages' ? [0, 5].map(minute => message({
+    id: 'text-' + minute, chat_id: active.id, seq: minute + 1, sender_user_id: 'reader',
+    created_at: new Date(created.getTime() + 60000 * minute).toISOString(),
+    content: minute ? en ? 'See you at ten.' : '十点见。' : en ? 'The samples arrived.' : '样品到了。',
+  })) : []
+  state.write(active.id, () => rows)
+  const snapshot = state.conversations.read(active.id)
+  const settled: ConversationSnapshot = { ...snapshot, loading: false, openSettled: true,
+    activeThreadRootId: kind === 'thread' ? 'root' : null, threadMessages: kind === 'thread' ? rows : [] }
+  const onTogglePinned = vi.fn(done)
+  const onSetNotificationLevel = vi.fn(done)
+  const panel = view === 'details' ? <ChatSettingsPanel activeChat={active} initialPage={members ? 'members' : undefined} messages={[]} mobile={mobile} currentUserId="user-1"
+    memberProfiles={roster.humans.map(person => ({ ...person, displayName: person.id === 'reader' ? 'Alex' : 'Kai', avatar: null, email: null }))}
+    groupCollabSnapshot={kind === 'dm' ? null : roster} onClose={noop} groupAgentStatuses={{}} onSetNotificationLevel={onSetNotificationLevel}
+    onTogglePinned={onTogglePinned} onReloadGroupCollab={done} onLeaveGroup={done} onDissolveGroup={done} />
+    : view === 'actions' ? <div data-chat-workspace-header="split"><div data-chat-workspace-chat-header="" style={{ width }} className="flex items-center">
+      <ChatHeaderActions mobile={mobile} room={{ snapshot: roster, settings: null, onReload: done }} isRoomChat isGroupChat={kind === 'group'} infoShown={false} showHeaderMenu={false}
+        moreButtonRef={createRef()} onSearch={noop} onOpenFolder={noop} onOpenInfo={noop} onCloseInfo={noop} onToggleHeaderMenu={noop} onCloseHeaderMenu={noop} />
+    </div></div>
+    : <div className="flex min-h-0 min-w-0 flex-[1_1_auto]"><ChatAreaPanel mobile={mobile} imPage chatId={active.id} navigationTarget onBack={noop} /></div>
+  const host = harness.container
+  host.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;background:var(--bg);color:var(--fg)'
+  await renderWithAppProviders(harness, <ThemeProvider><LocalizationProvider>
+    {mobile ? <PhoneViewportShell mobile data-phone-shell="" data-ta-scope="" data-gugu-shell-phase="active"
+      style={{ display: 'flex', width: '100vw', flexDirection: 'column', position: 'fixed', left: 0, overflow: 'hidden', background: 'var(--bg)' }}>
+      <PhoneChatPage ref={createRef<PhoneChatPageHandle>()} mobile shown enabled desktopShown={false} place={active.id} onBack={noop}>
+        {panel}
+      </PhoneChatPage>
+    </PhoneViewportShell> : panel}
+  </LocalizationProvider></ThemeProvider>, {
+    auth: { id: 'user-1', avatarUrl: '' }, contacts: {},
+    chat: { conversations: { ...state.conversations, read: () => settled },
+      activeChat: active, activeChatId: active.id, chats: listedChats(active, group, source),
+      identitiesById: { 'user-1': displayIdentity('user-1', { display_name: 'Kai' }), reader: displayIdentity('reader', { display_name: 'Alex' }) } },
+  })
+  if (view === 'messages') await until('both messages laid out', () => !!host.querySelector('[data-msg-id="text-5"][data-laid-out]'))
+  await document.fonts.ready
+  await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+  return { host, rows, onTogglePinned, onSetNotificationLevel }
+}
+
+it.each(['group', 'topic', 'dm'] as const)('shows the same phone detail controls for %s', async kind => {
+  const { host, onTogglePinned, onSetNotificationLevel } = await mount(kind, 'details')
+  const pin = host.querySelector<HTMLElement>(`[data-testid="${ids.chatDrawerPinSwitch}"]`)!
+  expect(pin).toBeTruthy()
+  expect(getComputedStyle(pin.parentElement!).paddingTop).toBe('13px')
+  await userEvent.click(pin)
+  expect(onTogglePinned).toHaveBeenCalledWith(true)
+  await userEvent.click(host.querySelector<HTMLElement>(`[data-testid="${ids.chatDrawerNotifyLevelImportant}"]`)!)
+  expect(onSetNotificationLevel).toHaveBeenCalledWith('important')
+})
+
+it.each(['group', 'topic', 'thread', 'dm'] as const)('uses the phone clock, then separates the five-minute gap in %s', async kind => {
+  const { host, rows } = await mount(kind, 'messages')
+  const label = (index: number) => formatCalendarDay(rows[index]!.created_at, { withTime: true }, 'en-US')
+  const clocks = [...host.querySelectorAll('[data-msg-id] [data-slot="chip"]')].map(el => el.textContent)
+  expect(clocks).toContain(label(1))
+  expect(clocks).not.toContain(label(0))
+})
+
+it.each(['group', 'topic', 'thread', 'dm'] as const)('shares the empty phone state in %s', async kind => {
+  const { host } = await mount(kind, 'empty')
+  expect(host.textContent).toContain(i18n.t('messaging:chatArea.mobileEmpty.title'))
+  expect(host.textContent).toContain(i18n.t('messaging:chatArea.mobileEmpty.hint'))
+  expect(!!host.querySelector('[data-testid="phone-group-empty"]')).toBe(kind === 'group' || kind === 'thread')
+})
+
+it.each(['topic', 'group'] as const)('separates visible members and apps in labeled %s phone headers', async kind => {
+  const { host } = await mount(kind, 'actions')
+  const members = host.querySelector(`[data-testid="${ids.chatHeaderMembersButton}"]`)!
+  expect(members.nextElementSibling?.matches('span.border-s')).toBe(true)
+})
+
+
+it('returns to topic details after opening the member list from there', async () => {
+  const { host } = await mount('topic', 'details')
+  const members = host.querySelector<HTMLElement>('[data-testid="group-settings-members"]')
+  expect(members).toBeTruthy()
+  await userEvent.click(members!)
+  expect(host.querySelector('[data-testid="member-list-panel"]')).toBeTruthy()
+  await userEvent.click(page.getByRole('button', { name: i18n.t('messaging:common.back'), exact: true }))
+  expect(host.querySelector('[data-testid="group-settings-members"]')).toBeTruthy()
+})
+
+it('still opens the roster directly from the topic members shortcut', async () => {
+  const { host } = await mount('topic', 'details', true, 'en-US', 'light', true)
+  expect(host.querySelector('[data-testid="member-list-panel"]')).toBeTruthy()
+  expect(host.querySelector('[data-testid="group-settings-members"]')).toBeNull()
+})
+
+const direct = (peer = 'reader', alias: string | null = null) =>
+  chat({ id: 'group', kind: 'dm', name: 'Not the peer name', peer_user_id: peer, peer_alias: alias })
+
+it.each([
+  ['en-US', direct(), 'Alex', 'From direct chat with Alex', 'Back to direct chat'],
+  ['zh-CN', direct('reader', '小周'), '小周', '来自私聊「小周」', '回到私聊'],
+  ['zh-CN', undefined, '设计组', '来自群「设计组」', '回到群'],
+  ['en-US', null, '', '', 'Back'],
+  ['zh-CN', direct('missing'), '', '', '回到私聊'],
+] as const)('names the source on desktop and phone in %s: %s', async (locale, source, name, subtitle, back) => {
+  const desktop = await mount('topic', 'details', false, locale, 'light', false, source)
+  expect(desktop.host.querySelector('[data-testid="chat-details-back-to-group"]')?.textContent).toBe(back)
+  if (subtitle) expect(desktop.host.textContent).toContain(subtitle)
+  else expect(desktop.host.textContent).not.toMatch(/来自|From |Not the peer name/)
+  harness.cleanup()
+  const phone = await mount('topic', 'empty', true, locale, 'light', false, source)
+  expect(phone.host.querySelector('[data-phone-header-source]')?.textContent ?? '').toBe(name)
+  await page.getByTestId('phone-room-topics').click()
+  await page.getByRole('menuitem', { name: back, exact: true }).click()
+})
+
+it.each(['dm', 'topic', 'group'] as const)('shows Find and separates only visible members in a desktop %s', async kind => {
+  const { host } = await mount(kind, 'empty', false)
+  const header = host.querySelector('[data-chat-area-header]')!
+  expect(header.querySelectorAll('span.border-s')).toHaveLength(kind === 'dm' ? 1 : 2)
+  await page.getByTestId(ids.chatHeaderMoreButton).click()
+  const find = page.getByTestId(ids.chatHeaderSearchButton).element()
+  expect(find.querySelector('.gg-menu-item-shortcut')?.textContent).toMatch(/F$/)
+})

@@ -15,6 +15,12 @@ export type UnreadLocator = {
   first_call: ChatMessagePosition | null
 }
 
+/**
+ * One opening of a conversation (@@@opening-calls): what the list had read of it as it opened, so the calls after that are
+ * asked of the server whether or not the list had named one yet, and the opening's generation.
+ */
+export type ConversationOpening = { chatId: string; generation: number; readThrough: number | null }
+
 export function unreadLocatorOf(chat: Pick<ChatItem, 'id' | 'first_unread' | 'first_call'> | undefined): UnreadLocator | null {
   if (!chat?.first_unread) return null
   return {
@@ -74,11 +80,13 @@ export type OpenableUnreadTarget = {
 }
 
 /**
- * The 「↑ 新消息」 entry of one opening. calls: what called on you when it opened (the list's red number): the pill shows it and
- * the locator lands on the first of those; 0 = only news. consume: ends the entry (seen, jumped to, or no longer presented);
+ * The 「↑ 新消息」 entry of one opening. calls: what called on you when it opened (the list's red number); the locator lands
+ * on the first of those; 0 = only news. generation: this opening, new on every opening of any conversation, so its calls
+ * are read for it alone (@@@opening-calls).
+ * consume: ends the entry (seen, jumped to, or no longer presented);
  * a newer entry for the chat survives it.
  */
-export type CapturedUnreadEntry = OpenableUnreadTarget & { calls: number; consume: () => void }
+export type CapturedUnreadEntry = OpenableUnreadTarget & { calls: number; generation: number; consume: () => void }
 
 export type UnreadMessageRevealRequest = {
   token: string

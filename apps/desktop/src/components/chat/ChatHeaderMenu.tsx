@@ -48,7 +48,7 @@ export function ChatHeaderMenu({
     {open && <DropdownMenu.Content data-testid={AUTOMATION_TEST_IDS.groupHeaderMenu} side="bottom" align="end" sideOffset={4}>
       {children}
       {onOpenApps && <MenuItem onClick={onOpenApps} icon={<LayoutGrid size={16} />}>{t('header.apps')}</MenuItem>}
-      <MenuItem data-testid={AUTOMATION_TEST_IDS.chatHeaderSearchButton} onClick={onSearch} icon={<Search size={16} />} shortcut={isRoomChat && !mobile && findHotkey ? formatHotkeyText(findHotkey) : undefined}>
+      <MenuItem data-testid={AUTOMATION_TEST_IDS.chatHeaderSearchButton} onClick={onSearch} icon={<Search size={16} />} shortcut={!mobile && findHotkey ? formatHotkeyText(findHotkey) : undefined}>
         {t(isRoomChat ? 'header.searchHistory' : 'header.searchChat')}
       </MenuItem>
       <MenuItem data-pane-opener="" onClick={onOpenFolder} icon={<Folder size={16} />}>{folderName}</MenuItem>

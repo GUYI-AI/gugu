@@ -47,7 +47,7 @@ export function TeamProvider({ user, children }: { user: AuthUser; children: Rea
     projectedProfile.current = read
     const profile = data.profile.profile
     if (user.nickname !== profile.name || user.email !== profile.email || user.bio !== profile.bio
-      || (user.avatarUrl ?? null) !== profile.avatar) updateUser({ ...user, nickname: profile.name,
+      || (user.avatarUrl ?? null) !== profile.avatar) updateUser(user.id, { nickname: profile.name,
       email: profile.email, bio: profile.bio, avatarUrl: profile.avatar ?? undefined })
   }, [data, failure, updateUser, user])
   const state: TeamSessionState = !teamMarked ? { status: 'personal', retry() {} }

@@ -92,7 +92,9 @@ export interface OutboxKind<P = unknown, R = unknown> {
    * Runs before each attempt, outside its deadline ("can it start" is not "did it answer"): the item to send this time
    * (a recipient resolved, a session made ready). Throwing fails the attempt like send.
    */
-  prepare?(item: OutboxItem<P>): Promise<OutboxItem<P>>
+  prepare?(item: OutboxItem<P>, signal: AbortSignal): Promise<OutboxItem<P>>
+  /** Show a recovery in flight instead of its last failure; the durable failed row still has one try per return. */
+  showRetry?: boolean
   /** What a write whose dependency failed says (default: the dependency's own words). */
   blocked?(item: OutboxItem<P>, dependency: OutboxItem): string
   /** The target cannot take writes now (its host is offline): the lane waits for kick(kind) without spending an attempt. */
@@ -148,7 +150,7 @@ export interface Outbox {
    */
   answered(id: string): Promise<void>
   /** A kind's target became ready: drain its lanes and send its unreachable failures again. */
-  kick(kind?: string): void
+  kick(kind?: string, matches?: (item: OutboxItem) => boolean): void
   /** The account whose rows are loaded, once they are. */
   loaded(): Promise<string | null>
   accountId(): string | null
@@ -190,6 +192,8 @@ export function createOutbox(deps: {
   let generation = 0
   let lastOrder = 0
   let loading: Promise<string | null> = Promise.resolve(null)
+  let loadFailed = false
+  let loadAttempt = 0
   let writes: Promise<unknown> = Promise.resolve()
   let snapshot: readonly OutboxItem[] = []
   let disposed = false
@@ -223,22 +227,30 @@ export function createOutbox(deps: {
     return persist(item.accountId, [item])
   }
 
-  async function load(next: string | null, gen: number): Promise<string | null> {
+  // A load stages what it read and publishes it once, after its write-back is on disk and only if it is still the current
+  // attempt of the current account: a failed or unconfirmed write-back publishes nothing, and the next load reads the disk.
+  async function load(next: string | null, gen: number, attempt: number): Promise<string | null> {
     if (!next) return null
     const rows = await deps.storage.list(next)
-    if (!current(gen)) return account
+    const stale = () => !current(gen) || attempt !== loadAttempt
+    if (stale()) return account
+    const staged: OutboxItem[] = []
     const restarted: OutboxItem[] = []
     for (const row of rows) {
       // A write that died in flight is sent again: the id makes the replay harmless. A start is itself a sign the target
-      // may be back, so an unreachable failure from the last run goes again too (still shown failed until confirmed).
+      // may be back, so an unreachable failure from the last run gets one more attempt.
       // A write held by a queue this build no longer has (a composer queue before its host held it) goes now: its host waits it.
       const item = row.state === 'sending' || (row.state as string) === 'held' ? { ...row, state: 'queued' as const }
         : (row.state === 'waiting' || row.state === 'failed' && row.failure?.reason === 'unreachable') && row.retryAt !== 0 ? { ...row, retryAt: 0 } : row
       if (item !== row) restarted.push(item)
-      lastOrder = Math.max(lastOrder, item.order)
-      items.set(item.id, { ...item, rev: item.rev ?? 0 })
+      staged.push({ ...item, rev: item.rev ?? 0 })
     }
     if (restarted.length) await persist(next, restarted)
+    if (stale()) return account
+    for (const item of staged) {
+      lastOrder = Math.max(lastOrder, item.order)
+      items.set(item.id, item)
+    }
     publish()
     for (const item of items.values()) notify(item)
     pump()
@@ -257,11 +269,25 @@ export function createOutbox(deps: {
     items.clear()
     lastOrder = 0
     account = next
+    // The new account's load is in place before anyone hears of the change: a reader it wakes waits on that load.
+    startLoad(next, generation)
     publish()
-    loading = load(next, generation).catch((error: unknown) => {
+  }
+
+  // A load that failed (its database was gone) fails the callers waiting on it, once; the next caller loads again.
+  function startLoad(next: string | null, gen: number): void {
+    loadFailed = false
+    loadAttempt += 1
+    const attempt: Promise<string | null> = load(next, gen, loadAttempt).catch((error: unknown) => {
       log.error({ error: String(error) }, 'outbox rows could not be loaded')
+      if (loading === attempt) loadFailed = true
       throw error
     })
+    loading = attempt
+  }
+  const currentLoad = () => {
+    if (loadFailed && !disposed) startLoad(account, generation)
+    return loading
   }
 
   // ── drain ──────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -321,7 +347,10 @@ export function createOutbox(deps: {
         await attempt(item, kind, gen)
       }
     } catch (error) {
+      // Its own disk write failed (the storage connection was lost): the lane goes again on the clock, not only when
+      // something else happens to pump it. The row keeps its id, so a write the target already took is not taken twice.
       log.error({ error: String(error), lane }, 'outbox lane stopped')
+      if (current(gen)) backoff.failed(`lane:${lane}`, pump)
     } finally {
       if (current(gen)) busy.delete(lane)
     }
@@ -330,22 +359,23 @@ export function createOutbox(deps: {
   async function fail(item: OutboxItem, failure: OutboxFailure, gen: number): Promise<void> {
     if (!current(gen) || !items.has(item.id)) return
     const failed: OutboxItem = { ...item, state: 'failed', failure, retryAt: undefined }
-    await put(failed)
-    settle(item.id, { ok: false, error: new Error(failure.message) })
+    // Failed is what it is, written down or not: whoever waits on it hears so either way.
+    try { await put(failed) } finally { settle(item.id, { ok: false, error: new Error(failure.message) }) }
   }
 
   async function attempt(item: OutboxItem, kind: OutboxKind, gen: number): Promise<void> {
     const background = item.state === 'failed'
-    // A failed write being sent again in the background keeps showing failed until it is confirmed.
-    const sending: OutboxItem = background ? { ...item, retryAt: undefined } : { ...item, state: 'sending', retryAt: undefined }
-    if (background) { items.set(item.id, sending); publish() } else await put(sending)
+    // Do not start a new on-disk retry budget for one recovery event.
+    const sending: OutboxItem = { ...item, state: background && !kind.showRetry ? 'failed' : 'sending', retryAt: undefined }
+    if (background) { items.set(item.id, sending); publish(); if (kind.showRetry) notify(sending) } else await put(sending)
+    if (!current(gen) || discarding.has(item.id) || !items.has(item.id)) return
     const controller = new AbortController(), begunAt = returns
     inflight.set(item.id, controller)
     const aborted = new Promise<never>((_, reject) => controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true }))
     aborted.catch(() => undefined)
     let timer: ReturnType<typeof setTimeout> | undefined, result: unknown, error: unknown, ok = false
     try {
-      const prepared = kind.prepare ? await Promise.race([kind.prepare(sending), aborted]) : sending
+      const prepared = kind.prepare ? await Promise.race([kind.prepare(sending, controller.signal), aborted]) : sending
       const timeoutMs = typeof kind.timeoutMs === 'function' ? kind.timeoutMs(prepared) : kind.timeoutMs === undefined ? OUTBOX_TIMEOUT_MS : kind.timeoutMs
       if (timeoutMs !== null) timer = setTimeout(() => controller.abort(new OutboxTimeout(timeoutMs / 1000)), timeoutMs)
       result = await Promise.race([Promise.resolve().then(() => kind.send(prepared, controller.signal)), aborted])
@@ -369,9 +399,12 @@ export function createOutbox(deps: {
       items.delete(item.id)
       backoff.done(item.id)
       publish()
-      await persist(item.accountId, [], [item.id])
+      // The target took it: that is settled whether or not its row could be taken off the disk yet. A removal that could
+      // not be written goes again on the clock; until it lands, a reload sends the row again under its own id, which the
+      // target takes once.
       settle(item.id, { ok: true, value: result })
       try { kind.onAck?.(sending, result) } catch (ackError) { log.error({ error: String(ackError), kind: item.kind }, 'outbox onAck failed') }
+      removeConfirmed(item.accountId, item.id, gen)
       pump() // what waited for it, in other lanes
       return
     }
@@ -381,7 +414,7 @@ export function createOutbox(deps: {
     // The link came back while it was out: it went with the old connection, and what goes on a return goes now. No try counted.
     if (failure.reason === 'unreachable' && begunAt !== returns) {
       backoff.done(item.id)
-      await put({ ...live, retryAt: 0, failure, ...(background ? {} : { state: 'waiting' as const }) })
+      await put({ ...live, retryAt: 0, failure, state: background ? 'failed' : 'waiting' })
       return
     }
     if (failure.reason !== 'unreachable' || background || attempts >= OUTBOX_MAX_ATTEMPTS) {
@@ -390,13 +423,30 @@ export function createOutbox(deps: {
       return
     }
     if (attempts === 1) { backoff.done(item.id); served.delete(item.id) } // a first try (of a newer payload, too) starts over
-    await put({ ...live, state: 'waiting', attempts, failure, retryAt: undefined })
-    if (!current(gen)) return
+    // Its turn is set before the write: a write that fails (the storage was gone) leaves it waiting in memory, and its
+    // turn still comes.
     backoff.failed(item.id, () => {
       const waiting = items.get(item.id)
       if (waiting?.state !== 'waiting') return
       items.set(item.id, { ...waiting, retryAt: 0 })
       pump()
+    })
+    await put({ ...live, state: 'waiting', attempts, failure, retryAt: undefined })
+  }
+
+  /**
+   * Take a confirmed write's row off the disk. Ids come back (a stream's read, a reaction taken back and given again): a
+   * newer write under the same id owns its row once it is queued, so the removal goes only while none is (one being
+   * enqueued is waited for), and in the one order of disk writes (persist).
+   */
+  function removeConfirmed(owner: string, id: string, gen: number): void {
+    const key = `removed:${id}`
+    // An enqueue of the id is out: whether its row replaced this one is known only once it settles (a refused one did not).
+    const turn = enqueuing.get(id)
+    if (turn) { void turn.catch(() => undefined).then(() => removeConfirmed(owner, id, gen)); return }
+    if (!current(gen) || items.has(id)) { backoff.done(key); return }
+    persist(owner, [], [id]).then(() => backoff.done(key), () => {
+      if (current(gen)) backoff.failed(key, () => removeConfirmed(owner, id, gen))
     })
   }
 
@@ -404,11 +454,13 @@ export function createOutbox(deps: {
   let returns = 0
 
   /** Recovery: everything waiting goes now, every unreachable failure goes again. */
-  function recover(kind?: string): void {
+  function recover(kind?: string, matches?: (item: OutboxItem) => boolean): void {
     if (!account) return
+    // Rows that never loaded (the storage was gone): load them first; a load that succeeds pumps them.
+    if (loadFailed) { void currentLoad().catch(() => undefined); return }
     const due: OutboxItem[] = []
     for (const item of items.values()) {
-      if (kind && item.kind !== kind) continue
+      if (kind && item.kind !== kind || matches && !matches(item)) continue
       if (item.state === 'waiting' || item.state === 'failed' && item.failure?.reason === 'unreachable' && item.retryAt !== 0) {
         backoff.done(item.id)
         served.delete(item.id)
@@ -439,7 +491,7 @@ export function createOutbox(deps: {
 
   const requireLoaded = async (): Promise<{ owner: string; gen: number }> => {
     const gen = generation
-    const owner = await loading
+    const owner = await currentLoad()
     if (!owner || !current(gen) || owner !== account) throw new Error('No account is signed in for the outbox')
     return { owner, gen }
   }
@@ -518,7 +570,7 @@ export function createOutbox(deps: {
     async retry(id) {
       const item = items.get(id)
       if (!item || item.state !== 'failed' || discarding.has(id)) return
-      await put({ ...item, state: 'queued', attempts: 0, failure: undefined, retryAt: undefined })
+      await put({ ...item, state: 'queued', attempts: 0, failure: kindOf(item)?.showRetry ? item.failure : undefined, retryAt: undefined })
       link.acted()
       pump()
     },
@@ -573,8 +625,8 @@ export function createOutbox(deps: {
         check()
       })
     },
-    kick: (kind) => recover(kind),
-    loaded: () => loading,
+    kick: recover,
+    loaded: currentLoad,
     accountId: () => account,
     dispose() {
       if (disposed) return

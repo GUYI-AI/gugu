@@ -76,7 +76,7 @@ export function navigationPart(raw: RawHost): Record<string, unknown> {
 }
 
 /** `gugu.pages`, `surfaces`, `projection` and `modal`: what the host has of each, as a page's or a program's. */
-export function viewsPart(host: GuguHost, raw: RawHost): Record<string, unknown> {
+export function viewsPart(host: GuguHost, raw: RawHost, selectionKey: (event: KeyboardEvent) => void): Record<string, unknown> {
   const api: Record<string, unknown> = {};
   if (host.program && host.pages && host.onTaskPage) api.pages = taskPagesApi(host);
   else if (host.pages) api.pages = Object.freeze({ mount: (element: HTMLElement, id: string, options?: Parameters<typeof mountTaskPage>[3]) => mountTaskPage(host, element, id, options) });
@@ -85,7 +85,7 @@ export function viewsPart(host: GuguHost, raw: RawHost): Record<string, unknown>
   else if (host.projection && host.onProjection) api.projection = {
     mount: (element: HTMLElement, id: string, options?: Parameters<typeof mountProjection>[3]) => mountProjection(host, element, id, options),
   };
-  if (raw.modal) api.modal = createModalApi(raw);
+  if (raw.modal) api.modal = createModalApi(raw, selectionKey);
   return api;
 }
 

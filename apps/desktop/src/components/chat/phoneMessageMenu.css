@@ -64,8 +64,17 @@
 .gg-phone-menu-reactions [role='group'] > :nth-child(5) { animation-delay: 88ms; }
 .gg-phone-menu-reactions [role='group'] > :nth-child(6) { animation-delay: 110ms; }
 .gg-phone-menu-reactions [role='group'] > :nth-child(7) { animation-delay: 132ms; }
-/* Its width is the shared phone menu's (phoneMenuListWidth, Menu.tsx): a fixed one cut longer labels at a large font. */
-.gg-phone-menu-list { padding: 4px; border-radius: var(--radius-surface); animation-delay: 40ms; }
+/* The actions under the bubble: cells of icon over label, at most two rows of four (owner 12-12), so the menu stays short
+   and the bubble keeps the height. Full width on a phone; a wide window keeps a phone-sized panel beside the bubble. */
+.gg-phone-menu-list { box-sizing: border-box; width: min(400px, calc(100vw - 16px)); padding: 6px; border-radius: var(--radius-surface); overflow-y: auto; overscroll-behavior: contain; animation-delay: 40ms; }
+.gg-phone-menu-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; }
+.gg-phone-menu-grid[data-one-row] { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+/* A cell is a menu row (Menu.tsx MenuItem: highlight, danger, disabled) stood on end. Unlayered, so it beats the row recipe. */
+.gg-phone-menu-cell { flex-direction: column; justify-content: flex-start; gap: 4px; min-height: 60px; padding: 9px 2px 7px; text-align: center; }
+.gg-phone-menu-cell .gg-menu-item-icon,
+.gg-phone-menu-cell .gg-menu-item-icon > svg { width: 22px; height: 22px; flex: none; }
+/* A label wraps, never cut: a phone has no hover to show the rest. A long one (Open in system browser) makes its row taller. */
+.gg-phone-menu-cell .gg-menu-item-label { flex: none; max-width: 100%; font-size: var(--font-caption); line-height: var(--lh-caption); overflow-wrap: break-word; }
 .gg-phone-menu[data-ending-style] :is(.gg-phone-menu-reactions, .gg-phone-menu-list) { animation: gg-phone-menu-leave 150ms ease-in both; }
 
 @keyframes gg-phone-menu-fade { from { opacity: 0; } }

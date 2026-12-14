@@ -134,8 +134,10 @@ function dispatchIn(event: KeyboardEvent, source: KeySource, start: HTMLElement 
  * the same listener, so the two never race; a layer does its own preventDefault when it acts.
  */
 type KeyLayer = (event: KeyboardEvent) => void;
-const layers = new Set<KeyLayer>();
-export function registerKeyLayer(layer: KeyLayer): () => void {
+const documentLayers = new WeakMap<Document, Set<KeyLayer>>();
+export function registerKeyLayer(layer: KeyLayer, doc = document): () => void {
+  const layers = documentLayers.get(doc) ?? new Set<KeyLayer>();
+  documentLayers.set(doc, layers);
   layers.add(layer);
   return () => { layers.delete(layer); };
 }
@@ -155,6 +157,14 @@ function install(): () => void {
   return () => { stopVisibility(); stopKeys(); stopSwipe?.(); };
 }
 
+/** Keys pressed in each document, counted as they arrive (a modifier held alone is not one). */
+const pressed = new WeakMap<Document, number>();
+const MODIFIER_KEY = /^(Shift|Control|Alt|AltGraph|Meta|CapsLock)$/;
+/** How many keys have been pressed in `doc`: a wait that started at one key reads whether another came after it. */
+export function keysPressed(doc: Document): number {
+  return pressed.get(doc) ?? 0;
+}
+
 /** Pop-outs own their document and its text fields. Only the main window owns the sidebar key layers. */
 export function bindDocumentKeys(doc: Document, auxiliary?: (event: KeyboardEvent, exit: Hotkey | null) => void): () => void {
   const stopContext = trackCommandContext(doc);
@@ -163,6 +173,7 @@ export function bindDocumentKeys(doc: Document, auxiliary?: (event: KeyboardEven
   let closesList = false;
   const capture = (event: KeyboardEvent) => {
     closesList = event.key === 'Escape' && !!origin(event)?.closest('[contenteditable="true"][aria-expanded="true"]');
+    if (!MODIFIER_KEY.test(event.key)) pressed.set(doc, keysPressed(doc) + 1);
     if (!auxiliary) dispatchKey(event, 'capture');
   };
   const bubble = (event: KeyboardEvent) => {
@@ -170,10 +181,8 @@ export function bindDocumentKeys(doc: Document, auxiliary?: (event: KeyboardEven
       if (!event.defaultPrevented && dispatchKey(event, 'aux')) return;
       if (!closesList && overrides?.vimNavigation && !commandRegistry.shortcutsPaused && !isImeComposing(event))
         auxiliary(event, getEffectiveHotkey('session.leaveComposer', overrides));
-      return;
-    }
-    dispatchKey(event, 'bubble');
-    if (!closesList) for (const layer of layers) layer(event);
+    } else dispatchKey(event, 'bubble');
+    if (!closesList) for (const layer of documentLayers.get(doc) ?? []) layer(event);
   };
   doc.addEventListener('keydown', capture, true);
   doc.addEventListener('keydown', bubble);

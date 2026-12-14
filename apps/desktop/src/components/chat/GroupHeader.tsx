@@ -4,7 +4,7 @@ import { useAgentDisplayStatuses } from '@/hooks/useAgentDisplayStatus'
 import { useChatStore } from '@/store/chatContext'
 import { DetailsHero } from '../details/DetailsParts'
 import { GroupAvatarControl } from './GroupAvatarEditor'
-import { GroupNameRow } from './GroupNameRow'
+import { GroupNameInlineEdit } from './GroupNameInlineEdit'
 
 /** The head of both group information surfaces: avatar (managers change it), name (managers rename it), its agents. */
 export function GroupHeader({ chat, name, settings, agents, memberIds, onRename, setAvatarUrl, onAvatarError }: {
@@ -27,7 +27,7 @@ export function GroupHeader({ chat, name, settings, agents, memberIds, onRename,
   return <div className="w-full min-w-0" data-testid="group-header">
     <DetailsHero
       avatar={<GroupAvatarControl chatId={chat.id} name={shownName} settings={settings} size={64} setAvatarUrl={setAvatarUrl} onError={onAvatarError} />}
-      name={<GroupNameRow hero chat={chat} name={name} canEdit={settings?.can_manage === true} onCommit={onRename} />}
+      name={<GroupNameInlineEdit hero name={name} canEdit={settings?.can_manage === true} onCommit={onRename} />}
       sub={agents !== null && running !== null ? t('group.header.agents', { agents, running }) : undefined} />
   </div>
 }

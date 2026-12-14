@@ -7,9 +7,12 @@ import type { ChatWindowCache } from './chatWindowCache'
 
 /** What the message store commits (messageIngest) reaches every viewport, conversations not open yet included. */
 export function bindMessageWindows(accountId: string, cache: ChatWindowCache): void {
-  publishMessageWindows(accountId, (chatId, rows, deletedIds) => {
+  publishMessageWindows(accountId, (chatId, rows, deletedIds, behind) => {
     if (!rows) cache.delete(chatId)
-    else if (!deletedIds) cache.set(chatId, rows)
+    else if (!deletedIds) {
+      if (behind) cache.leaveBehind(chatId, behind)
+      cache.set(chatId, rows)
+    }
     else if (cache.rows(chatId).some(row => deletedIds.includes(row.id))) cache.update(chatId, previous => previous.filter(row => !deletedIds.includes(row.id)))
   })
 }

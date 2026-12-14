@@ -77,7 +77,7 @@ it.each([true])('group=%s: the input composer menu bar collapses fully without m
 })
 
 // Owner 2026-11-16 13:29 supersedes the earlier attachment-only DM menu.
-it('human direct messages keep the shared paperclip inside the input and open the existing panel', async () => {
+it('human direct messages keep the shared paperclip inside the composer and open the existing panel', async () => {
   await page.viewport(390, 844); setLocalePreference('zh-CN'); document.documentElement.setAttribute('data-phone-shell', '')
   harness = createReactHarness()
   await renderWithAppProviders(harness, <LocalizationProvider><ChatBottomDock reserve={false}>
@@ -90,7 +90,10 @@ it('human direct messages keep the shared paperclip inside the input and open th
   expect(input.querySelector('[contenteditable]')?.textContent).toBe('')
   expect(harness!.container.querySelector('[data-phone-editor-toggle]')).toBeNull()
   const clip = attachment.getBoundingClientRect()
-  const box = input.getBoundingClientRect()
+  // The group's row: the paperclip sits in the composer's tool row, outside the input.
+  const box = harness.container.querySelector<HTMLElement>('[data-slot="composer"]')!.getBoundingClientRect()
+  const field = input.getBoundingClientRect()
+  expect(clip.left >= field.right || clip.top >= field.bottom, 'the paperclip is beside or under the input').toBe(true)
   expect(clip.left).toBeGreaterThanOrEqual(box.left); expect(clip.right).toBeLessThanOrEqual(box.right)
   expect(clip.top).toBeGreaterThanOrEqual(box.top); expect(clip.bottom).toBeLessThanOrEqual(box.bottom)
   await page.getByTestId('chat-composer-attach-menu').click()
@@ -111,7 +114,7 @@ it('selects and removes multiple photos inside one open panel and retains the in
   media.file.mockImplementation(async ({ name }: { name: string }) => new File(['fixture'], name, { type: 'image/png' }))
   harness = createReactHarness()
   await renderWithAppProviders(harness, <LocalizationProvider><ChatBottomDock reserve={false}>
-    <ChatMessageComposer chatId="recent-photo-test" signedPhoneGroup currentUserId="owner" onSend={vi.fn(async () => {})} onSendAttachments={vi.fn(async () => {})} />
+    <ChatMessageComposer chatId="recent-photo-test" currentUserId="owner" onSend={vi.fn(async () => {})} onSendAttachments={vi.fn(async () => {})} />
   </ChatBottomDock></LocalizationProvider>)
   const paperclip = page.getByTestId('chat-composer-attach-menu')
   await paperclip.click()
@@ -157,7 +160,7 @@ it('without photos the tray is only its action row, and takes the keyboard\'s he
   harness = createReactHarness()
   harness.container.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end'
   await renderWithAppProviders(harness, <LocalizationProvider><ChatBottomDock reserve={false}>
-    <ChatMessageComposer chatId="no-photos" signedPhoneGroup currentUserId="owner" onSend={vi.fn(async () => {})} onSendAttachments={vi.fn(async () => {})} />
+    <ChatMessageComposer chatId="no-photos" currentUserId="owner" onSend={vi.fn(async () => {})} onSendAttachments={vi.fn(async () => {})} />
   </ChatBottomDock></LocalizationProvider>)
   await page.getByTestId('chat-composer-attach-menu').click()
   const tray = () => harness!.container.querySelector('.gg-phone-composer-panel')!
@@ -188,7 +191,7 @@ it.each([
   harness = createReactHarness()
   harness.container.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column'
   await renderWithAppProviders(harness, <LocalizationProvider><ChatBottomDock reserve={false}>
-    <ChatMessageComposer chatId="photo-grid-geometry" signedPhoneGroup currentUserId="owner" onSend={vi.fn(async () => {})} onSendAttachments={vi.fn(async () => {})} />
+    <ChatMessageComposer chatId="photo-grid-geometry" currentUserId="owner" onSend={vi.fn(async () => {})} onSendAttachments={vi.fn(async () => {})} />
   </ChatBottomDock></LocalizationProvider>)
   await page.getByTestId('chat-composer-attach-menu').click()
   await until('photo grid', () => harness!.container.querySelectorAll('.gg-phone-recent-photo').length === 20)
@@ -269,7 +272,7 @@ it('the signed tray falls over 250ms with the editor, and a reopen on the way do
   harness.container.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end'
   const dismiss = { current: null as (() => void) | null }
   await renderWithAppProviders(harness, <LocalizationProvider><ChatBottomDock reserve={false} inFlow>
-    <ChatMessageComposer chatId="tray-motion" signedPhoneGroup currentUserId="owner" mobileDismissRef={dismiss} onSend={vi.fn(async () => {})} onSendAttachments={vi.fn(async () => {})} />
+    <ChatMessageComposer chatId="tray-motion" currentUserId="owner" mobileDismissRef={dismiss} onSend={vi.fn(async () => {})} onSendAttachments={vi.fn(async () => {})} />
   </ChatBottomDock></LocalizationProvider>)
   const paperclip = page.getByTestId('chat-composer-attach-menu')
   const tray = () => harness!.container.querySelector<HTMLElement>('.gg-phone-composer-panel')

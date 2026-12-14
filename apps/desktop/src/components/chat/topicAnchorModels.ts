@@ -4,8 +4,14 @@
 // 是我做的:话题名默认**截自来源消息的开头**(spec:「建立是一步」的理由之一),而锚点就挂在那条消息底下 ⇒
 // 同一句话在屏幕上连着出现两遍。名字本身没错,错的是**把它再念一遍**。
 // 所以:名字还是自动截出来的那一份时,锚点不写名字,只写「话题」;用户改过名才写名字。
-import type { MessageItem, TopicSummary } from '@gugu/core/shared/types/chat'
+import type { ChatKind, MessageItem, TopicSummary } from '@gugu/core/shared/types/chat'
+import { sliceWholeCharacters } from '@gugu/core/shared/unicodeSlice'
 import { displayAgentReferences } from '@/lib/mentionMdast'
+
+/** A topic can originate in a group or a DM. Its source may not be listed yet. */
+export function topicBackKey(kind: ChatKind | undefined) {
+  return kind === 'dm' ? 'groupDetails.backToDirect' : kind === 'group' ? 'groupDetails.backToGroup' : 'common.back'
+}
 
 /** The chat UI passes this default to create_topic and uses it to recognize an unchanged automatic name. */
 const TOPIC_NAME_CUT_LENGTH = 40
@@ -15,7 +21,7 @@ export function topicNameFromMessage(content: string | null | undefined): string
   if (firstLine.length === 0) return null
   return firstLine.length <= TOPIC_NAME_CUT_LENGTH
     ? firstLine
-    : `${firstLine.slice(0, TOPIC_NAME_CUT_LENGTH)}…`
+    : `${sliceWholeCharacters(firstLine, 0, TOPIC_NAME_CUT_LENGTH)}…`
 }
 
 /** 名字还是从来源消息截出来的那一份(= 没人改过名)。取不到来源正文时按「改过」处理,宁可多写一遍也不隐瞒。 */

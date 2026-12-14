@@ -184,6 +184,26 @@ export function claudeSessionFlagSettings(model: Pick<SessionModelCapability, 'f
   }
 }
 
+/**
+ * The relay key reaches Claude through `apiKeyHelper` when the host gives a key command (@@@relay-key-off-argv in the
+ * host): the settings document then holds the command, never the key.
+ *
+ * @@@static-key-outranks-helper — both static keys are set to '', ❌ not left out: Claude merges the user's own
+ * `~/.claude/settings.json`, and a static `ANTHROPIC_API_KEY` there outranks `apiKeyHelper`. Measured 2026-09-19 with
+ * the real `claude.exe` and the product's real settings, against a fake endpoint that records only the key's shape:
+ *
+ * | approach | key Claude sent on `/v1/messages` | the helper's? |
+ * |---|---|---|
+ * | keys left out | len=35 (the user's own static key) | no |
+ * | **keys set to ''** | len=51 | **yes** |
+ * | `--setting-sources=project,local` instead | len=35 | no |
+ *
+ * The third row is why this note exists: dropping the user source looks cleaner and does not work.
+ */
+function claudeKeyFromCommand(env: Record<string, string>, keyCommand: string | undefined): Record<string, string> {
+  return keyCommand ? { ...env, ANTHROPIC_AUTH_TOKEN: '', ANTHROPIC_API_KEY: '' } : env
+}
+
 export const platformModel: IPlatformModelBehavior = {
   declare: (input) => ({
     dialect: harnessPlatform.dialect,
@@ -202,10 +222,10 @@ export const platformModel: IPlatformModelBehavior = {
     // 用 platformAccess.relayUrl 而不是 platformProvider.baseUrl —— 后者带着 /v1。
     ...(input.platformAccess
       ? {
-        platformSettingsEnv: input.protocolEnv(
+        platformSettingsEnv: claudeKeyFromCommand(input.protocolEnv(
           input.platformAccess.relayUrl,
           input.platformAccess.contextWindow,
-        ),
+        ), input.platformAccess.tokenCommand),
       }
       : {}),
   }),
@@ -263,17 +283,21 @@ export const platformModel: IPlatformModelBehavior = {
     const settingsEnv = model.platformSettingsEnv
       ? { ...model.platformSettingsEnv, ...spawnEnv }
       : undefined
+    const settings = claudeSettingsOverride(
+      settingsEnv,
+      selectedModel,
+      model.platformModels,
+      model.contextWindow,
+      model.platformCallableRoutes,
+      sessionSettings,
+      model.autoReviewModel === null ? null : model.autoReviewModel?.trim() || CLAUDE_REVIEWER_MODEL,
+    )
+    const keyCommand = settingsEnv ? model.platformProvider?.apiKeyCommand : undefined
     return {
       spawnEnv,
-      ...claudeSettingsOverride(
-        settingsEnv,
-        selectedModel,
-        model.platformModels,
-        model.contextWindow,
-        model.platformCallableRoutes,
-        sessionSettings,
-        model.autoReviewModel === null ? null : model.autoReviewModel?.trim() || CLAUDE_REVIEWER_MODEL,
-      ),
+      ...(keyCommand && settings.settingsOverride
+        ? { settingsOverride: { ...settings.settingsOverride, apiKeyHelper: keyCommand } }
+        : settings),
     }
   },
 };

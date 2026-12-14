@@ -1,3 +1,4 @@
+import { groupPanelError } from './groupPanelError'
 import { useCallback, useState, type CSSProperties, type JSX, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { GroupAnnouncement } from '@gugu/core/shared/types/chat'
@@ -38,7 +39,7 @@ export function AnnouncementDrawer({
   const loading = reading.state === 'unknown'
   const [actionError, setError] = useState<string | null>(null)
   const readError = loading ? null : reading.error
-  const error = actionError ?? (readError ? String(readError.message ?? readError) : null)
+  const error = actionError ?? (readError ? groupPanelError(readError) : null)
 
   // Composer state
   const [composerOpen, setComposerOpen] = useState(false)
@@ -59,7 +60,7 @@ export function AnnouncementDrawer({
       setComposerOpen(false)
       await fetchAnnouncements()
     } catch (err) {
-      setPostError(String((err as Error)?.message ?? err))
+      setPostError(groupPanelError(err, 'chat/announcements'))
     } finally {
       setPosting(false)
     }
@@ -72,7 +73,7 @@ export function AnnouncementDrawer({
       await chatService.deleteAnnouncement(announcementId)
       await fetchAnnouncements()
     } catch (err) {
-      setError(String((err as Error)?.message ?? err))
+      setError(groupPanelError(err, 'chat/announcements'))
     }
   }, [fetchAnnouncements, t])
 
@@ -95,7 +96,7 @@ export function AnnouncementDrawer({
       entry.set((prev) => prev?.map((a) =>
         a.id === ann.id ? { ...a, likedByMe: ann.likedByMe, likeCount: ann.likeCount } : a,
       ))
-      setError(String((err as Error)?.message ?? err))
+      setError(groupPanelError(err, 'chat/announcements'))
     }
   }, [chatId, fetchAnnouncements])
 
@@ -112,7 +113,7 @@ export function AnnouncementDrawer({
       await chatService.setAnnouncementPinned(announcementId, nextPinned)
       await fetchAnnouncements()
     } catch (err) {
-      setError(String((err as Error)?.message ?? err))
+      setError(groupPanelError(err, 'chat/announcements'))
     }
   }, [fetchAnnouncements])
 
@@ -298,7 +299,7 @@ function AnnouncementCard({
       await onEdit(text)
       setEditing(false)
     } catch (err) {
-      setEditError(String((err as Error)?.message ?? err))
+      setEditError(groupPanelError(err, 'chat/announcements'))
     } finally {
       setSavingEdit(false)
     }

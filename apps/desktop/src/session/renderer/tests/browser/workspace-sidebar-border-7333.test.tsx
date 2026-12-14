@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { createReactHarness } from '../../../../../../../tests/support/testHarness';
 import { LeftSidebar } from '@renderer/features/sidebar/left-sidebar';
 import { WorkspaceLayout } from '@renderer/lib/layout/workspace-layout';
@@ -64,6 +64,21 @@ it('the actual project sidebar has no full-height border behind the inset readin
   expect(sidebar.getBoundingClientRect().bottom - surface.getBoundingClientRect().bottom).toBe(5);
   const resize = harness.container.querySelector<HTMLElement>('[data-panel-resize-handle]')!;
   expect(resize.getAttribute('role')).toBe('separator');
-  expect(resize.getBoundingClientRect().width).toBe(16);
+  const target = resize.getBoundingClientRect();
+  // The list keeps its own last pixels: its scrollbar is drawn there, and a drag on it scrolls the list.
+  const edge = sidebar.getBoundingClientRect().right;
+  for (const x of [edge - 3.5, edge - 1]) expect(sidebar.contains(document.elementFromPoint(x, target.top + target.height / 2))).toBe(true);
+  expect(target.width).toBe(8);
   expect(resize.tabIndex).toBe(0);
+
+  await userEvent.hover(resize);
+  const tint = resize.querySelector<HTMLElement>('[data-panel-resize-indicator]')!;
+  await expect.poll(() => getComputedStyle(tint).opacity).toBe('1');
+  const strip = tint.getBoundingClientRect();
+  expect(strip.width).toBe(4);
+  expect(strip.left + strip.width / 2).toBeCloseTo(sidebar.getBoundingClientRect().right);
+  for (const x of [target.left + 1, target.right - 1]) {
+    expect(document.elementFromPoint(x, target.top + target.height / 2)).toBe(resize);
+  }
+  expect(target.left).toBeCloseTo(edge);
 });

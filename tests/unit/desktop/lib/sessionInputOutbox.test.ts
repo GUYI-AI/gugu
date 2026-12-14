@@ -140,7 +140,7 @@ describe('native session input persistence', () => {
     expect(rows()[0]).toMatchObject({ undelivered: true, failure: { code: 'host-offline' } })
     expect(rows()[0]!.admission).toBeUndefined()
     expect(rows()).toMatchObject([{ id: input.id, text: 'retry me', undelivered: true, failure: { code: 'host-offline' } }])
-    expect(inputSendLook(senderInputDelivery(rows()[0]!))).toBe('sending')
+    expect(senderInputDelivery(rows()[0]!)).toMatchObject({ state: 'failed', retryable: true })
     // Nothing polls: no timer sends it again.
     await vi.advanceTimersByTimeAsync(120_000); await settle()
     expect(sent).toHaveLength(4)
@@ -331,12 +331,12 @@ describe('what a person sees of an input, and the host head', () => {
   const host = (seq: number, messageId: string, state: HostPendingRow['state'], over: Partial<HostPendingRow> = {}): HostPendingRow =>
     ({ seq, messageId, preview: `host ${messageId}`.slice(0, 4), text: `host ${messageId}`, kind: 'session-direct', sentAt: 0, state, failure: null, ...over })
 
-  it('a person sees three looks: refused needs them; waiting, undelivered and sending are all still being sent', () => {
+  it('a person sees three looks: refused and undelivered need them; waiting and sending are still being sent', () => {
     const looks = [sender('a', 1), sender('b', 2, { failure: { code: 'host-offline' } }),
       sender('c', 3, { failure: { code: 'no-acknowledgement' }, undelivered: true }),
       sender('d', 4, { failure: { code: 'send-failed', message: 'refused' }, admission: 'rejected' })]
       .map(input => [input.id, senderInputDelivery(input).state, inputSendLook(senderInputDelivery(input))])
-    expect(looks).toEqual([['a', 'sending', 'sending'], ['b', 'waiting', 'sending'], ['c', 'waiting', 'sending'], ['d', 'failed', 'failed']])
+    expect(looks).toEqual([['a', 'sending', 'sending'], ['b', 'waiting', 'sending'], ['c', 'failed', 'failed'], ['d', 'failed', 'failed']])
     expect((['sending', 'receiving', 'waiting', 'accepted', 'failed', 'unknown'] as const).map(state => inputSendLook({ state })))
       .toEqual(['sending', 'sending', 'sending', 'delivered', 'failed', 'failed'])
   })
@@ -363,7 +363,7 @@ describe('a turn\'s files go with it, held on this device until it is sent (hold
     const input = await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text: `look\n\n[brief.txt](${groupFileLink(held.itemId)})`, queued: false })
     expect(input).toMatchObject({ heldFiles: [{ id: held.itemId, name: 'brief.txt' }], folderChatId: 'agent-dm' })
     await settle()
-    expect(place).toHaveBeenCalledExactlyOnceWith(expect.any(File), { chatId: 'agent-dm', owner: 'owner' })
+    expect(place).toHaveBeenCalledExactlyOnceWith(expect.any(File), { chatId: 'agent-dm', owner: 'owner' }, { signal: expect.any(AbortSignal) })
     expect(sent.map(each => each.text)).toEqual([`look\n\n[brief.txt](${groupFileLink('folder-item')})`])
     expect(sentFileOf('folder-item')).not.toBeNull()
     expect(rows()).toEqual([])
@@ -379,6 +379,70 @@ describe('a turn\'s files go with it, held on this device until it is sent (hold
     await settle()
     expect(place).not.toHaveBeenCalled()
     expect(sent.map(each => each.text)).toEqual([text])
+  })
+
+  it('shows a recovering upload as retrying until it settles, with no timer on a failed recovery', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const send = vi.fn(async (_input: SessionInput) => {})
+    const { outbox } = install({ send })
+    const held = await holdTurnFile(new File(['x'], 'slow.bin'), { folderChatId: 'folder' })
+    place.mockRejectedValue(new Error('offline'))
+    const input = await enqueueSessionInput({ sessionId: 'agent', deviceId: null, queued: false, text: `[slow.bin](${groupFileLink(held.itemId)})` })
+    await settle()
+    for (const delay of [1_000, 4_000, 15_000]) { await vi.advanceTimersByTimeAsync(delay); await settle() }
+    expect(outbox.get(input.id)?.state).toBe('failed')
+    const attempt = Promise.withResolvers<never>()
+    place.mockReturnValueOnce(attempt.promise)
+    await retrySessionInputs(); await settle()
+    expect(senderInputDelivery(rows()[0]!)).toMatchObject({ state: 'sending', retrying: true })
+    await retrySessionInput(input.id)
+    attempt.reject(new Error('still offline')); await settle()
+    await vi.advanceTimersByTimeAsync(600_000); await settle()
+    expect(place).toHaveBeenCalledTimes(5)
+    expect(senderInputDelivery(rows()[0]!)).toMatchObject({ state: 'failed', retryable: true })
+    place.mockResolvedValue({ itemId: 'placed', name: 'slow.bin' })
+    await retrySessionInput(input.id); await settle()
+    expect(send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: input.id }))
+    expect(rows()).toEqual([])
+  })
+
+  it('aborts folder placement when the sender discards an in-flight input', async () => {
+    const send = vi.fn(async (_input: SessionInput) => {})
+    const { outbox } = install({ send })
+    const held = await holdTurnFile(new File(['x'], 'slow.bin'), { folderChatId: 'folder' })
+    const aborted = vi.fn()
+    place.mockImplementation((_file, _scope, options) => new Promise((_, reject) => {
+      options?.signal.addEventListener('abort', () => { aborted(); reject(options.signal.reason) }, { once: true })
+    }))
+    const input = await enqueueSessionInput({ sessionId: 'agent', deviceId: null, queued: false, text: `[slow.bin](${groupFileLink(held.itemId)})` })
+    await settle()
+    expect(place).toHaveBeenCalledOnce()
+    await outbox.discard(input.id); await settle()
+    expect(aborted).toHaveBeenCalledOnce()
+    expect(rows()).toEqual([])
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('an exhausted folder upload fails visibly before any host receipt; recovery still sends it once', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const send = vi.fn(async (_input: SessionInput) => {})
+    const { outbox } = install({ send })
+    const held = await holdTurnFile(new File(['x'], 'large.txt'), { folderChatId: 'folder' })
+    place.mockRejectedValue(new Error('upload interrupted'))
+    const input = await enqueueSessionInput({ sessionId: 'agent', deviceId: null, queued: false, text: `[large.txt](${groupFileLink(held.itemId)})` })
+    await enqueueSessionInput({ sessionId: 'agent', deviceId: null, queued: false, text: 'next' })
+    await settle()
+    expect(senderInputDelivery(rows()[0]!).state).toBe('waiting')
+    expect(send).not.toHaveBeenCalled()
+    for (const delay of [1_000, 4_000, 15_000]) { await vi.advanceTimersByTimeAsync(delay); await settle() }
+    expect(outbox.items()).toMatchObject([{ state: 'failed', attempts: 4 }])
+    expect(send.mock.calls.map(([row]) => row.text)).toEqual(['next'])
+    expect(senderInputDelivery(rows()[0]!)).toMatchObject({ state: 'failed', retryable: true })
+    expect(rows()[0]!.admission).toBeUndefined()
+    place.mockResolvedValue({ itemId: 'placed', name: 'large.txt' })
+    await retrySessionInputs(); await settle()
+    expect(send.mock.calls.map(([row]) => row.id)).toEqual([expect.any(String), input.id])
+    expect(rows()).toEqual([])
   })
 
   it('a file the folder refuses keeps the message, words and file, and sending again puts it in once', async () => {

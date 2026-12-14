@@ -4,12 +4,18 @@ import { ensureHooksInstalled } from '@main/core/agent-hooks/hook-config-service
 import { resolveLocalAgentRunContext } from '@main/core/agents/agent-run-context';
 import { spawnLocalPty } from '@main/core/pty/local-pty';
 import { spillLargePrompt } from '@main/core/sessions/spill-large-prompt';
-import { emitSessionSpawnFailure } from '@main/core/sessions/spawn-failure';
+import { emitSessionSpawnFailure, startupFailureForUser } from '@main/core/sessions/spawn-failure';
 import { recordReportedSessionModel } from '../session-reported-model';
 import { events } from '@main/lib/events';
 import type { Session } from '@shared/core/sessions/sessions';
 import { sessionStartStageChannel } from '@shared/core/sessions/sessionEvents';
 import { setEmdashPtyChatStartupEnvelope, setEmdashPtySessionpageHook } from './emdash-pty-sessionpage-hook';
+import { makeTmuxSessionName, listTmuxSessionNames, killTmuxSession } from '@main/core/pty/tmux-session-name';
+import { makePtySessionId } from '@shared/core/pty/ptySessionId';
+import { sessionPlatformModel } from '../platform-model-selection';
+import { stopSessionByPerson } from '../session-transport-stop';
+import { createSessionpagePlatformHooks } from '../../../../../sessionpage/sessionpage-platform-hooks';
+import * as platform from '../../../../../sessionpage/sessionpage-platform-model';
 import { LocalSessionProvider } from './local-session';
 
 vi.mock('@gugu/session-core/agents/plugins', async (importOriginal) => ({
@@ -23,7 +29,9 @@ vi.mock('@main/core/agents/workspace-trust', () => ({
 }));
 vi.mock('@main/core/pty/local-pty', () => ({ spawnLocalPty: vi.fn() }));
 vi.mock('@main/core/sessions/spill-large-prompt', () => ({ spillLargePrompt: vi.fn() }));
-vi.mock('@main/core/sessions/spawn-failure', () => ({ emitSessionSpawnFailure: vi.fn() }));
+vi.mock('@main/core/sessions/spawn-failure', async (original) => ({
+  ...await original<typeof import('@main/core/sessions/spawn-failure')>(), emitSessionSpawnFailure: vi.fn(),
+}));
 vi.mock('../session-reported-model', () => ({ recordReportedSessionModel: vi.fn(async () => {}) }));
 vi.mock('../platform-model-selection', () => ({ sessionPlatformModel: vi.fn(async () => null) }));
 vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn(), on: vi.fn(() => () => {}) } }));
@@ -42,8 +50,23 @@ const session: Session = {
   permissionMode: 'edit',
 };
 
-function provider() {
+vi.mock('@main/core/pty/tmux-session-name', async (original) => ({
+  ...await original<typeof import('@main/core/pty/tmux-session-name')>(),
+  listTmuxSessionNames: vi.fn(), killTmuxSession: vi.fn(), assertTmuxAvailable: vi.fn(),
+}));
+vi.mock('../session-life', () => ({ sessionLife: () => ({ interrupt: vi.fn() }) }));
+vi.mock('@main/core/agent-status/agent-status-writer', () => ({ agentStatusWriter: { settleSessionExited: vi.fn() } }));
+vi.mock('@main/db/client', () => ({
+  db: { select: () => ({ from: () => ({ where: () => ({ limit: () => [{ ...session, runtime: 'pty' }] }) }) }) },
+}));
+vi.mock('../../../../../sessionpage/sessionpage-platform-model', async (original) => ({
+  ...await original<typeof platform>(), heldPlatformModelForSession: vi.fn(), platformModelForSession: vi.fn(),
+  platformRelaySessionsRestored: vi.fn(), platformModelIsExpired: vi.fn(),
+}));
+
+function provider(tmux = false) {
   return new LocalSessionProvider({
+    tmux,
     projectId: session.projectId,
     sessionPath: '/fixtures/local-start',
     workspaceId: 'local-start-workspace',
@@ -136,4 +159,50 @@ describe('local session startup through the terminal provider', () => {
     expect(spillLargePrompt).not.toHaveBeenCalled();
     expect(spawnLocalPty).not.toHaveBeenCalled();
   });
+});
+
+it.each(['native-session', undefined])('only a manual stop lets a detached legacy terminal reopen (native ID: %s)', async (nativeId) => {
+  const pane = makeTmuxSessionName(makePtySessionId(session.projectId, session.id, session.id));
+  const panes = new Set([pane]);
+  vi.mocked(listTmuxSessionNames).mockResolvedValue(panes);
+  vi.mocked(killTmuxSession).mockImplementation(async (_, name) => { panes.delete(name); });
+  vi.mocked(sessionPlatformModel).mockResolvedValue({ modelId: 'test-model' });
+  let held: platform.SessionpagePlatformModel | null = null;
+  vi.mocked(platform.heldPlatformModelForSession).mockImplementation(() => held);
+  vi.mocked(platform.platformModelForSession).mockImplementation(async () => {
+    held = {
+      accessSessionId: 'issued', expiresAt: null, env: {}, model: 'test-model', spawnEnv: {}, clientArgs: [],
+      adapterArgs: [], settingsDocumentPath: null, platformProvider: null, contextWindow: null,
+      reasoningEfforts: null, modelCapability: null, switchableModels: [],
+    };
+    return held;
+  });
+  const hooks = createSessionpagePlatformHooks({
+    env: {}, authProvider: () => null,
+    provisionDeps: {
+      getAuth: async () => null, resolveDeviceId: async () => null,
+      provisionOneTrip: async () => { throw new Error('unexpected provisioning'); },
+    },
+  });
+  const atSpawn = new Error('stop before launching an actual engine');
+  const launches: unknown[] = [];
+  setEmdashPtySessionpageHook(async info => {
+    const result = await hooks.ptyPlatform(info);
+    launches.push([info.start, info.resumeProviderSessionId, result.reusedHeld]);
+    throw atSpawn;
+  });
+  const open = () => provider(true).startSession({ ...session, providerSessionId: nativeId }, undefined, Boolean(nativeId));
+  await expect(open()).rejects.toMatchObject({ awaitsPerson: true, message: 'gugu-models:previous-terminal' });
+  const retryError = await open().catch((error: Error) => error);
+  expect(retryError).toMatchObject({ awaitsPerson: true });
+  expect(startupFailureForUser(new Error((retryError as Error).message))).toMatchObject({ message: 'gugu-models:previous-terminal' });
+  expect(killTmuxSession).not.toHaveBeenCalled();
+  expect(platform.platformModelForSession).not.toHaveBeenCalled();
+  await stopSessionByPerson(session.id);
+  expect(killTmuxSession).toHaveBeenCalledExactlyOnceWith(expect.anything(), pane);
+  await expect(open()).rejects.toBe(atSpawn);
+  panes.add(pane);
+  await expect(open()).rejects.toBe(atSpawn);
+  expect(launches).toEqual([['fresh', nativeId, false], ['reattach', nativeId, true]]);
+  expect(platform.platformModelForSession).toHaveBeenCalledTimes(1);
 });

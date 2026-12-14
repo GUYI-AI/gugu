@@ -113,11 +113,12 @@ it.each([1100, 375])('explains a failed transfer and retries on request at %ipx'
   resolve.mockRejectedValue(Object.assign(new Error('private response'), { status: 503 }))
   await show(width, false, 0)
   const alert = () => host.container.querySelector('[role="alert"]')
-  await until('automatic retries exhausted', () => !!alert())
+  // @@@one-retry-layer: the transfer already retried a busy server; its last word is said at once.
+  await until('the transfer\'s last word is said', () => !!alert())
   const reason = alert()?.textContent
   resolve.mockResolvedValue({ status: 'ready', revision: { sha256: null, content_type: 'text/plain' },
     async *stream() { yield new TextEncoder().encode('recovered') }, dispose: async () => {} })
-  expect(resolve).toHaveBeenCalledTimes(4)
+  expect(resolve).toHaveBeenCalledTimes(1)
   await page.getByRole('button', { name: width === 375 ? '重新读取' : 'Read again' }).click()
   await until('new bytes shown', () => !!host.container.textContent?.includes('recovered'))
   expect(alert()).toBeNull()
@@ -193,10 +194,11 @@ it('shows fresh byte progress instead of the old folder error on manual retry', 
     source: { kind: 'item' as const, itemId: 'notes' } }
   await renderWithAppProviders(host, <MessageFilePreview mobile fill file={file} onClose={() => {}} />)
   const alert = () => host.container.querySelector('[role="alert"]')
-  await until('automatic retries exhausted', () => !!alert())
+  // @@@one-retry-layer: the transfer already retried a busy server; its last word is said at once.
+  await until('the transfer\'s last word is said', () => !!alert())
   const receive = transfer(size)
   await page.getByRole('button', { name: '重新读取' }).click()
-  await until('manual read started', () => resolve.mock.calls.length === 5)
+  await until('manual read started', () => resolve.mock.calls.length === 2)
   await receive(512 * 1024)
   expect(alert()).toBeNull()
   expect(loading()?.textContent).toContain('512.0 KB')

@@ -5,6 +5,7 @@ import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { AgentDetailModal } from '@renderer/features/settings/agents-page/AgentDetailModal';
 import type { RuntimeUpgradeRequirement } from '@shared/core/sessions/runtime-upgrade';
+import { stopSessionLife } from './stores/session-life-views';
 import type { SessionStartupFailure } from './stores/session-startup-failures';
 import type { GuguCatalogReason } from '@gugu/session-core/session-record/contract';
 import {
@@ -54,6 +55,54 @@ function FailureButtons({ buttons, retrying }: { buttons: GuguReasonButton[]; re
         );
       })}
     </div>
+  );
+}
+
+// Stopping is a separate user decision. Never interrupt the detached process as a side effect of retry.
+function PreviousTerminal({ failure, onRetry }: { failure: SessionStartupFailure; onRetry: () => void }) {
+  const { translate } = useSessionMessages();
+  const [state, setState] = useState<'ready' | 'stopping' | 'failed' | 'stopped' | number>('ready');
+  const busy = failure.retrying || state === 'stopping';
+  async function stop() {
+    setState('stopping');
+    try {
+      await stopSessionLife(failure.sessionId, typeof state === 'number' ? state : undefined);
+      setState('stopped');
+    } catch (error) {
+      const confirmation = /PiContextLoss:(\d+)$/.exec(String(error));
+      setState(confirmation ? Number(confirmation[1]) : 'failed');
+    }
+  }
+  if (typeof state === 'number') return (
+    <>
+      <p role="alert" className="max-w-[64ch] text-center text-sm">{translate('sessionError.previousTerminalContextLoss')}</p>
+      <div className="flex items-center gap-2">
+        <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => setState('ready')} data-testid="session-start-keep">
+          {translate('sessionError.previousTerminalKeep')}
+        </Button>
+        <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={stop} data-testid="session-start-confirm">
+          {translate('sessionError.previousTerminalConfirm')}
+        </Button>
+      </div>
+    </>
+  );
+  return (
+    <>
+      <p data-testid="session-start-failure-detail" className="max-w-[64ch] text-center text-sm">
+        {state === 'stopped' ? translate('sessionError.previousTerminalStopped') : startFailureText(failure.message, translate)}
+      </p>
+      {state === 'failed' && <p role="alert">{translate('acpFailure.stop')}</p>}
+      <div className="flex items-center gap-2">
+        {state !== 'stopped' && (
+          <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={stop} data-testid="session-start-stop">
+            {translate('palette.stopSession')}
+          </Button>
+        )}
+        <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={onRetry} data-testid="session-start-retry">
+          {translate(failure.retrying ? 'sessionError.sessionStartRetrying' : 'sessionError.sessionStartRetry')}
+        </Button>
+      </div>
+    </>
   );
 }
 
@@ -109,14 +158,16 @@ export function SessionStartFailedView({
       <p className="max-w-[32ch] text-center text-[length:var(--font-caption)] leading-normal opacity-60">
         {translate('sessionError.sessionStartFailed')}
       </p>
-      {failure.runtimeUpgrade ? (
+      {reason === 'previous-terminal' ? (
+        <PreviousTerminal key={failure.sessionId} failure={failure} onRetry={onRetry} />
+      ) : failure.runtimeUpgrade ? (
         <RuntimeUpgradeNotice requirement={failure.runtimeUpgrade} disabled={failure.retrying} onPanelClosed={onRetry} />
       ) : (
         <p data-testid="session-start-failure-detail" className="max-w-[64ch] text-center text-sm">
           {startFailureText(failure.message, translate)}
         </p>
       )}
-      <FailureButtons buttons={buttons} retrying={failure.retrying} />
+      {reason !== 'previous-terminal' && <FailureButtons buttons={buttons} retrying={failure.retrying} />}
     </div>
   );
 }

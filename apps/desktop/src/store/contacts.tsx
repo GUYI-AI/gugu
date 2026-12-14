@@ -17,7 +17,7 @@ import { readPeopleInto } from '../lib/account/readPeopleInto'
 import { managedGroupChats, type ManagedGroupJoinRequest } from '../lib/groupJoinRequests'
 import { friendRequestEntries } from '../lib/requestHistory'
 import { recordContactsRender } from '../lib/perfCounters'
-import { readAliasChange, readContactGroupChange, readIdentityRemoval, type AccountRevisionOperation } from '../lib/account/accountEvents'
+import { readAliasChange, readContactGroupChange, type AccountRevisionOperation } from '../lib/account/accountEvents'
 import { renameOwnedAgent } from '../lib/archiveOwnedAgent'
 import { i18n } from '../i18n'
 import { useTranslation } from 'react-i18next'
@@ -138,11 +138,8 @@ export function ContactsProvider({ children, active = true }: { children: React.
       const groups: Array<{ groupId: string; group: ContactGroup | null }> = []
       for (const { event, payload } of operations) {
         if (event === 'friend_requests_changed' || event === 'group_invitations_changed') { reads.add('requests'); continue }
-        if (event === 'agent_changed') {
-          // A removal: the rosters on screen that seat this identity read again (the identity cell is written from the event).
-          if (readIdentityRemoval(payload)) window.dispatchEvent(new CustomEvent(UI_EVENTS.identityInvalidated, { detail: { id: (payload as { agent_user_id: string }).agent_user_id } }))
-          continue
-        }
+        // A removal leaves its rooms by their roster events (@@@roster-delta); the identity cell is written from the event.
+        if (event === 'agent_changed') continue
         const group = readContactGroupChange(payload)
         if (group) { groups.push(group); continue }
         const alias = readAliasChange(payload)
@@ -302,7 +299,6 @@ export function ContactsProvider({ children, active = true }: { children: React.
       try {
         const rows = await readPerson(agentId)
         if (userId) placeOwnedAgents(userId, [agentId], rows)
-        window.dispatchEvent(new CustomEvent(UI_EVENTS.identityInvalidated, { detail: { id: agentId } }))
         await refreshStrictly(contactGroups)
       } catch (error) {
         rendererLogger('contacts/archive').error({ error, agentId }, 'Archived agent; refreshing contacts failed')

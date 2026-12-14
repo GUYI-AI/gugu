@@ -25,7 +25,8 @@ function rows(value: unknown, what: string): unknown[] {
   return value
 }
 
-export type OpenedConversation = { ev: number; latestSeq: number; viewV: number; room: RoomVersions; reads: Record<string, number> }
+/** `joins`: where each member joined (seq at or below it is from before), for those the server knows it of. */
+export type OpenedConversation = { ev: number; latestSeq: number; viewV: number; room: RoomVersions; reads: Record<string, number>; joins?: Record<string, number> }
 
 /** What open_chat answered, as the store writes it: every row it gave, the ranges it confirmed, the tail it read. */
 export function openedBatch(chatId: string, viewerId: string, answer: unknown, sent: readonly ImMessageRange[]):
@@ -38,13 +39,13 @@ export function openedBatch(chatId: string, viewerId: string, answer: unknown, s
   const changed = rows(raw.changed, `${what} changed`).map(row => messageFromChannelRow(row, viewerId))
   const latest = raw.latest === null ? null : rows(raw.latest, `${what} latest`).map(row => messageFromChannelRow(row, viewerId))
   for (const message of [...changed, ...latest ?? []]) if (message.chat_id !== chatId) throw new Error(`${what} has another conversation's row`)
-  const roomRaw = record(raw.room, `${what} room`)
-  const room = Object.fromEntries(ROOM_KINDS.map(kind => [kind, count(record(roomRaw[kind], `${what} room ${kind}`), 'v', `${what} room ${kind}`)])) as RoomVersions
-  const reads: Record<string, number> = {}
+  const room = roomVersions(raw.room, what)
+  const reads: Record<string, number> = {}, joins: Record<string, number> = {}
   for (const item of rows(raw.reads, `${what} reads`)) {
     const read = record(item, `${what} read`)
     if (typeof read.user_id !== 'string' || !read.user_id) throw new Error(`${what} read requires user_id`)
     reads[read.user_id] = count(read, 'last_read_seq', `${what} read`)
+    if (read.joined_seq !== undefined && read.joined_seq !== null) joins[read.user_id] = count(read, 'joined_seq', `${what} read`)
   }
   // The newest main-stream messages through the conversation's latest seq: a full page reaches back to its oldest row,
   // a short one to the start.
@@ -53,40 +54,56 @@ export function openedBatch(chatId: string, viewerId: string, answer: unknown, s
     fromSeq: latest.length < OPEN_LATEST ? 1 : Math.min(...shown.map(message => message.seq), latestSeq), toSeq: latestSeq, ev }]
   return {
     batch: { writes: [{ type: 'chatAccess', access: { chatId, viewV } }, ...[...changed, ...latest ?? []].map(channelMessageWrite)],       verified: sent.map(range => ({ ...range, ev })), ranges: tail },
-    opened: { ev, latestSeq, viewV, room, reads },
+    opened: { ev, latestSeq, viewV, room, reads, joins },
     // Everyone the rows draw (senders, replied-to authors, addressees): their identity cells (@@@identity-cell).
     people: peopleFromRows(rows(raw.people, `${what} people`)),
   }
 }
 
 /**
- * Open a conversation: one request carrying what is stored, so the answer is only what changed since. If my own view
- * of it changed since the rows were stored (@@@view-v), they go and the conversation opens as for the first time.
+ * Open a conversation: one request carrying what is stored, so the answer is only what changed since. It carries my
+ * view of the conversation too (@@@view-v): if that view changed since the rows were stored (I hid messages for myself),
+ * the server answers the conversation as if opened for the first time, and that one answer replaces the stored rows
+ * (their drop and the new rows in one write), so the list never shows them emptied, nor hidden rows a second read long.
+ * Rows stored before their view was known are read once more, from nothing, when the view turns out to differ.
  */
 export async function openConversation(viewerId: string, chatId: string): Promise<OpenedConversation> {
   const coverage = await readMessageCoverage(viewerId, chatId)
-  const opened = await openWith(viewerId, chatId, coverage.ranges)
-  if (opened.viewV === coverage.viewV) return opened
-  // The first answer's chatAccess write dropped the stale rows and coverage; read the conversation from nothing.
-  return coverage.ranges.length ? openWith(viewerId, chatId, []) : opened
+  const answer = await askOpen(viewerId, chatId, coverage.ranges, coverage.viewV)
+  if (answer.opened.viewV === coverage.viewV || coverage.viewV !== null || !coverage.ranges.length) return land(viewerId, answer)
+  return land(viewerId, await askOpen(viewerId, chatId, [], null))
 }
 
-async function openWith(viewerId: string, chatId: string, ranges: readonly ImMessageRange[]): Promise<OpenedConversation> {
+type OpenAnswer = ReturnType<typeof openedBatch> & { sent: number }
+
+async function askOpen(viewerId: string, chatId: string, ranges: readonly ImMessageRange[], viewV: number | null): Promise<OpenAnswer> {
   const stored = [...ranges].sort((a, b) => b.toSeq - a.toSeq).slice(0, OPEN_RANGES)
   const tail = Math.max(0, ...stored.filter(range => !range.threadRootId).map(range => range.toSeq))
   const sent = askPeople()
   const { data, error } = await chatDb.rpc('open_chat', { p_chat_id: chatId, p_tail_seq: tail,
-    p_ranges: stored.map(range => ({ from_seq: range.fromSeq, to_seq: range.toSeq, ev: range.ev })) })
+    p_ranges: stored.map(range => ({ from_seq: range.fromSeq, to_seq: range.toSeq, ev: range.ev })), p_view_v: viewV })
   if (error) throw new Error(error.message)
-  const { batch, opened, people } = openedBatch(chatId, viewerId, data, stored)
+  const answer = openedBatch(chatId, viewerId, data, stored)
+  // Answered from nothing: the stored ranges were not read, so it confirms none of them.
+  return { ...viewV !== null && answer.opened.viewV !== viewV ? openedBatch(chatId, viewerId, data, []) : answer, sent }
+}
+
+async function land(viewerId: string, { batch, opened, people, sent }: OpenAnswer): Promise<OpenedConversation> {
   // The people first, so the rows paint with their names (a first open no longer waits for a second read).
   if (people.length) await (await openedImRepository(viewerId)).putIdentities(people, sent)
   await ingestMessages(viewerId, batch)
   return opened
 }
 
-/** events_since's answer in the channel's shapes. */
-export function readEventsSince(chatId: string, viewerId: string, answer: unknown): { events: NumberedEvent[]; truncated: boolean } {
+function roomVersions(value: unknown, what: string): RoomVersions {
+  const raw = record(value, `${what} room`)
+  return Object.fromEntries(ROOM_KINDS.map(kind => [kind, count(record(raw[kind], `${what} room ${kind}`), 'v', `${what} room ${kind}`)])) as RoomVersions
+}
+
+type EventsSince = { events: NumberedEvent[]; truncated: boolean; room?: RoomVersions }
+
+/** events_since's answer in the channel's shapes; `room`, the versions now, where the server says them. */
+export function readEventsSince(chatId: string, viewerId: string, answer: unknown): EventsSince {
   const raw = record(answer, 'events_since answer')
   if (typeof raw.truncated !== 'boolean') throw new Error('events_since answer requires truncated')
   const events = rows(raw.events, 'events_since events').map(item => {
@@ -95,10 +112,10 @@ export function readEventsSince(chatId: string, viewerId: string, answer: unknow
     if (read.kind !== 'message' && read.kind !== 'hidden') throw new Error('events_since gives only numbered events')
     return read
   })
-  return { events, truncated: raw.truncated }
+  return { events, truncated: raw.truncated, ...(raw.room === undefined ? {} : { room: roomVersions(raw.room, 'events_since answer') }) }
 }
 
-export async function conversationEventsSince(viewerId: string, chatId: string, ev: number): Promise<{ events: NumberedEvent[]; truncated: boolean }> {
+export async function conversationEventsSince(viewerId: string, chatId: string, ev: number): Promise<EventsSince> {
   const { data, error } = await chatDb.rpc('events_since', { p_chat_id: chatId, p_ev: ev })
   if (error) throw new Error(error.message)
   return readEventsSince(chatId, viewerId, data)

@@ -6,6 +6,8 @@ function Switch({
   size = 'default',
   ...props
 }: SwitchPrimitive.Root.Props & {
+  checked: boolean;
+  defaultChecked?: never;
   size?: 'sm' | 'default';
 }) {
   return (
@@ -25,7 +27,7 @@ function Switch({
     >
       <SwitchPrimitive.Thumb
         data-slot="switch-thumb"
-        className="pointer-events-none block rounded-full bg-background-neutral/50 ring-0 transition-transform group-data-checked/switch:bg-background-3 group-data-[size=default]/switch:size-4 group-data-[size=sm]/switch:size-3 group-data-[size=default]/switch:data-checked:translate-x-[calc(100%-2px)] group-data-[size=sm]/switch:data-checked:translate-x-[calc(100%-2px)] group-data-[size=default]/switch:data-unchecked:translate-x-0 group-data-[size=sm]/switch:data-unchecked:translate-x-0"
+        className="pointer-events-none block rounded-full bg-background-neutral/50 ring-0 transition-transform group-data-checked/switch:bg-background-3 group-data-[size=default]/switch:size-4 group-data-[size=sm]/switch:size-3 data-checked:translate-x-[calc(100%-2px)] data-unchecked:translate-x-0"
       />
     </SwitchPrimitive.Root>
   );

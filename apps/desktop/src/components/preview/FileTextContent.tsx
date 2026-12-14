@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from 'react'
+import { useLayoutEffect, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useUiPortalContainer } from '@gugu/session-ui/react/primitives'
 import { Markdown } from '../markdown/Markdown'
@@ -7,9 +7,10 @@ import { useBackLayer } from '../ui/sheetStack'
 import type { AnnotationConversation } from '@/session/shared/browser-annotation'
 import { selectionMenu, type FileReference } from '@/session/shared/extensions/file-selection'
 import { useLocale } from '@/i18n'
+import { bindPreviewMathCopy } from '../../../preinstalled-apps/workspace/selection-lines.js'
 import { fileTextRange, sourceLineRange, type FileTextRange } from './file-text-range'
 import { openCommentLine } from '@renderer/features/sessions/annotations/selection-line'
-import { FileSelectionMenu } from './FileSelectionMenu'
+import { FileSelectionMenu, type AgentSelection } from './FileSelectionMenu'
 import { linesPlace, selectionCite, type SelectionCite } from './quote-preview-file'
 import { useOpenWebLink } from '@/hooks/useOpenWebLink'
 import { isDom } from '@shared/dom-realm'
@@ -17,7 +18,7 @@ import './file-text-content.css'
 
 type Selection = { range: Range; quote: FileTextRange }
 type FileTextKind = 'text' | 'markdown'
-type SelectionGesture = { selecting: boolean; anchor: number | null; dragFrom: number | null; lines: Selection | null }
+type SelectionGesture = { selecting: boolean; touchId: number | null; anchor: number | null; dragFrom: number | null; lines: Selection | null }
 
 /** Conversation, file and actions offered by the native selection menu. */
 export interface FileTextSelection {
@@ -40,9 +41,12 @@ function readFileSelection(element: HTMLDivElement, content: string, kind: FileT
 function useFileSelection(content: string, kind: FileTextKind, selectable?: FileTextSelection) {
   const root = useRef<HTMLDivElement>(null)
   const [selection, setSelection] = useState<Selection | null>(null)
-  const gesture = useRef<SelectionGesture>({ selecting: false, anchor: null, dragFrom: null, lines: null }).current
+  const gesture = useRef<SelectionGesture>({ selecting: false, touchId: null, anchor: null, dragFrom: null, lines: null }).current
   const close = () => { gesture.lines = null; setSelection(null) }
   useBackLayer(close, !!selection)
+  useEffect(() => {
+    if (kind === 'markdown' && root.current) return bindPreviewMathCopy(root.current)
+  }, [kind])
   useEffect(() => {
     const element = root.current
     if (!element || !selectable) return
@@ -55,11 +59,16 @@ function useFileSelection(content: string, kind: FileTextKind, selectable?: File
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(update)
     }
-    const end = () => { gesture.selecting = false; gesture.dragFrom = null; capture() }
+    const end = () => { gesture.selecting = false; gesture.touchId = null; gesture.dragFrom = null; capture() }
+    const clicked = (event: globalThis.MouseEvent) => {
+      if (gesture.touchId !== null && event.detail > 0 && 'pointerId' in event && gesture.touchId === event.pointerId) end()
+    }
+    doc.addEventListener('click', clicked, true)
     const listeners = Object.entries({ selectionchange: capture, pointerup: end, pointercancel: end })
     for (const [event, handler] of listeners) doc.addEventListener(event, handler)
     return () => {
       cancelAnimationFrame(frame)
+      doc.removeEventListener('click', clicked, true)
       for (const [event, handler] of listeners) doc.removeEventListener(event, handler)
     }
   }, [content, kind, selectable, gesture])
@@ -94,20 +103,23 @@ function useFileSelection(content: string, kind: FileTextKind, selectable?: File
     if (!isDom(event.target, 'Element') || !event.target.closest('.gg-file-line-number')) gesture.lines = null
     if (event.button !== 0) return
     gesture.selecting = true
+    gesture.touchId = event.pointerType === 'touch' ? event.pointerId : null
     setSelection(null)
   }
   return { root, selection, close, lineEvents, begin }
 }
 
 function renderFileSelectionMenu({ selection, root, close }: ReturnType<typeof useFileSelection>, selectable: FileTextSelection,
-  items: ReturnType<typeof selectionMenu>, container: ReturnType<typeof useUiPortalContainer>, kind: FileTextKind) {
+  items: ReturnType<typeof selectionMenu>, container: ReturnType<typeof useUiPortalContainer>, kind: FileTextKind, agent?: AgentSelection) {
   if (!selection) return null
   const { range, quote: { startLine, endLine, text } } = selection
   const { conversation, file } = selectable
   const places = [linesPlace(startLine, endLine)]
   const clearNative = () => root.current?.ownerDocument.getSelection()?.removeAllRanges()
   const cite = () => selectable.cite(selectionCite(conversation!, file!, { text, places, ...(kind === 'text' ? { code: true } : {}) }))
-  return <FileSelectionMenu items={items} text={text} container={container} onClose={close}
+  const words = kind === 'markdown' ? text : range.toString()
+  return <FileSelectionMenu items={items} text={words === text + '\n' ? text : words} container={container} onClose={close}
+    agent={agent && words.trim() ? { label: agent.label, press: () => { agent.press(words); clearNative() } } : undefined}
     anchor={() => range.collapsed ? root.current!.querySelector(`[data-file-line="${startLine}"]`)!.parentElement!.getBoundingClientRect() : range.getBoundingClientRect()}
     onCite={() => { void cite(); clearNative() }}
     onSend={() => {
@@ -116,16 +128,18 @@ function renderFileSelectionMenu({ selection, root, close }: ReturnType<typeof u
     }} />
 }
 
-export function FileTextContent({ content, kind, style, selectable }: {
+export function FileTextContent({ content, kind, style, selectable, titleSelection, onSelection, agent }: {
   content: string; kind: FileTextKind
-  style?: CSSProperties; selectable?: FileTextSelection
+  style?: CSSProperties; selectable?: FileTextSelection; titleSelection?: boolean; onSelection?: (active: boolean) => void; agent?: AgentSelection
 }) {
   const { t } = useTranslation('messaging')
   const { resolvedLocale } = useLocale()
   const openWebLink = useOpenWebLink('newTab')
   const container = useUiPortalContainer()
-  const gesture = useFileSelection(content, kind, selectable)
-  const items = useMemo(() => selectable ? selectionMenu(selectable.conversation, Boolean(selectable.file), selectable.sends, resolvedLocale) : [],
+  const gesture = useFileSelection(content, kind, titleSelection ? undefined : selectable)
+  const active = !!gesture.selection
+  useLayoutEffect(() => { onSelection?.(active) }, [active, onSelection])
+  const items = useMemo(() => selectable ? selectionMenu(selectable.conversation, Boolean(selectable.file), selectable.sends, resolvedLocale, true) : [],
     // eslint-disable-next-line react-hooks/exhaustive-deps -- by value: callers hand a new object each render
     [JSON.stringify(selectable?.conversation ?? null), Boolean(selectable?.file), selectable?.sends, resolvedLocale])
   return <>
@@ -140,6 +154,6 @@ export function FileTextContent({ content, kind, style, selectable }: {
           </div>)}
         </div> : <pre style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontFamily: 'inherit', fontSize: 'var(--font-body)', lineHeight: 1.65 }}>{content}</pre>}
     </div>
-    {selectable && renderFileSelectionMenu(gesture, selectable, items, container, kind)}
+    {selectable && !titleSelection && renderFileSelectionMenu(gesture, selectable, items, container, kind, agent)}
   </>
 }

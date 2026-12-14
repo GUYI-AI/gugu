@@ -76,7 +76,10 @@ async function render(chatId: string, mobile = true, kind: 'group' | 'dm' | 'top
       pinChat,
       activeChatId: chatId,
       activeChat: chat({ id: chatId, kind, name: '登录改版', ...(kind === 'topic' ? { source_chat_id: 'g1' } : {}) }),
-      chats: TOPICS.map((topic) => chat({ id: topic.chat_id, kind: 'topic', source_chat_id: 'g1', name: topic.name, ...topicRows[topic.chat_id] })),
+      chats: [
+        chat({ id: 'g1', kind: 'group' }),
+        ...TOPICS.map((topic) => chat({ id: topic.chat_id, kind: 'topic', source_chat_id: 'g1', name: topic.name, ...topicRows[topic.chat_id] })),
+      ],
     },
   })
   await act(async () => { await Promise.resolve() })

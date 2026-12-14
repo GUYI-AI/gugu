@@ -100,7 +100,7 @@ async function renderConversation(width: number, naturallySeen = false) {
       void navigation.jumpToUnreadEntry('long-chat', memory.scrollerRef.current).then(() => confirmed(`m${target}`), rejected)
     }
     const rowProps: MessageListRowProps = { rows, messages, mobile: width < 720, memberReadSeqs: {}, deliveryWaits: new Map(), recipientFacts: { agentIds: new Set(), wakes: new Map() }, memberProfiles: {},
-      isGroupChat: true, onReaction: noop, onQuote: noop, onForward: noop, onDelete: noop, onVisible: noop, selectMode: false,
+      isRoomChat: true, onReaction: noop, onQuote: noop, onForward: noop, onDelete: noop, onVisible: noop, selectMode: false,
       selectedIds: new Set(), onToggleSelect: noop, onEnterSelectMode: noop, flashMessageId,
       readReceiptHandle: undefined, memberProfileOpener: undefined, onOpenTopic: undefined, topicAnchors: undefined, onOpenTopicAnchor: undefined,
       agentFloodNoticeMessageId: undefined, onAgentFloodUndone: undefined, onOpenFile: undefined, onMentionMember: undefined }
@@ -135,6 +135,8 @@ describe('consumed first-unread entry', () => {
       const row = firstUnread()?.getBoundingClientRect(), bounds = view.scroller()?.getBoundingClientRect()
       return !!row && !!bounds && row.bottom > bounds.top && row.top < bounds.bottom
     })
+    // Seen is what was painted (@@@row-placement): let a frame draw it before later rows move it away.
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
     await act(async () => { view.history.update(rowsBetween(301, 360)) })
     await until('later rows have moved the already-seen target above the viewport', () => {
       const row = firstUnread()?.getBoundingClientRect(), bounds = view.scroller()?.getBoundingClientRect()

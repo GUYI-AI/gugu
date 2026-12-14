@@ -12,6 +12,7 @@ import {
   bad,
   bool,
   clampInt,
+  DEVICE_CONTROL,
   fail,
   isDate,
   MAC_PRIVACY,
@@ -500,7 +501,7 @@ async function resolveAttachments(raw: string[], ctx: FamilyContext): Promise<{ 
   if (raw.length === 0) return { ok: true, paths: [] }
   const granted = ctx.granted()
   if (!FILE_ROOTS.some((r) => granted.has(r))) {
-    return { ok: false, outcome: fail('not_granted', 'Attaching files needs a file location connected on this computer: open 咕咕 → Settings → Devices → What this computer can do, and connect the location that holds the file (Desktop / Documents / Downloads / Other locations).') }
+    return { ok: false, outcome: fail('not_granted', `Attaching files needs a file location connected on this computer: open ${DEVICE_CONTROL}, and connect the location that holds the file (Desktop / Documents / Downloads / Other locations).`) }
   }
   const paths: string[] = []
   for (const item of raw) {

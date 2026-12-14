@@ -147,7 +147,7 @@ export function platformRidesAdapterProcessEnv(
   launch: {
     spawnEnv: Record<string, string>
     settingsDocumentPath: string | null
-    platformProvider: { baseUrl: string; apiKey: string } | null
+    platformProvider: { baseUrl: string; apiKey: string; apiKeyCommand?: string } | null
     /**
      * 这家方言按协议表拿到的中转原话(宿主 `buildAcpModelCapability` 写进声明的那份)。
      * 有它时第三闸对的是**它的值**,而不是 `platformProvider.baseUrl` —— 后者是 OpenAI 面带 `/v1`
@@ -169,7 +169,8 @@ export function platformRidesAdapterProcessEnv(
   const carries = (needle: string): boolean => values.some((value) => value.includes(needle))
   const needles = launch.platformSettingsEnv && Object.keys(launch.platformSettingsEnv).length > 0
     ? Object.values(launch.platformSettingsEnv)
-    : [launch.platformProvider.baseUrl, launch.platformProvider.apiKey]
+    // A ticket-command session carries the command, not a key (its `apiKey` is empty).
+    : [launch.platformProvider.baseUrl, launch.platformProvider.apiKeyCommand ?? launch.platformProvider.apiKey]
   return needles.every(carries)
 }
 

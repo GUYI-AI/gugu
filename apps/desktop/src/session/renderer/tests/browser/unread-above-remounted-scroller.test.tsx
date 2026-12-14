@@ -10,6 +10,8 @@ import '@/styles/tokens.css'
 vi.mock('@/platform', () => import('../../../../../../../tests/support/capacitorPlatformTestDouble'))
 vi.mock('@/lib/chat', async original => ({ ...await original<object>(), ...await import('../../../../../../../tests/support/contactsChatServiceTestDouble') }))
 vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicService: { listTopicsOfChat: vi.fn(async () => []) } }))
+// The opening asks the server for its calls past what the list had read: none here.
+vi.mock('@/lib/messages/nextCalls', () => ({ NEXT_CALLS_BATCH: 20, readNextCalls: vi.fn(async () => []) }))
 
 // An opening lands at the latest message with 「↑ New messages」 for the first unread above. The tail reconcile that follows
 // replaces the window's view (a new scroller element) while the first unread keeps its place in the rows. Scrolling the new
@@ -20,14 +22,16 @@ afterEach(() => { harness?.cleanup(); harness = undefined })
 const group = chat({ id: 'group', kind: 'group', name: 'Group', ...unread(0), next_message_seq: 41 })
 const messages = Array.from({ length: 40 }, (_, i) => message({ id: `m${i + 1}`, seq: i + 1, chat_id: 'group', sender_user_id: 'sender',
   created_at: '2026-11-19T08:00:00Z', content: `Message ${i + 1}. ${'A long line in a busy group. '.repeat(i % 4 + 1)}` }))
+// Each entry is an opening of its own: a generation no other test's opening has.
+let generations = 0
 const entryOf = (consume: () => void): CapturedUnreadEntry => ({ chatId: 'group', consume, locator: {
-  message_id: 'm20', message_seq: 20, first_call: null }, calls: 0 })
+  message_id: 'm20', message_seq: 20, first_call: null }, calls: 0, generation: ++generations })
 const pill = () => harness!.container.querySelector('[data-unread-above]')
 const scroller = () => harness!.container.querySelector<HTMLElement>('[data-unread-stream-surface="main"]')!
 
 async function present(entry: CapturedUnreadEntry, viewVersion: number) {
   await renderWithAppProviders(harness!, <div style={{ height: 600, display: 'flex', flexDirection: 'column' }}><ChatAreaPanel /></div>, { chat: {
-    chats: [group], activeChat: group, activeChatId: 'group', messages, unreadEntry: entry, jumpToUnreadEntry: vi.fn(async () => {}),
+    chats: [group], activeChat: group, activeChatId: 'group', messages, unreadEntry: entry, unreadOpening: entry ? { chatId: entry.chatId, generation: entry.generation, readThrough: entry.locator.message_seq - 1 } : null, jumpToUnreadEntry: vi.fn(async () => {}),
     messageWindow: { viewVersion, hasNewer: false, hasOlder: false, loading: null, change: 'latest' } as never } })
 }
 

@@ -20,11 +20,14 @@ export function observeReadingTurn(
   let atBottom = false;
   const rows = new Set<HTMLElement>();
   const visible = new Set<HTMLElement>();
-  // The scroller's own extent, read when it scrolls or is attached — never on a text mutation (rows' geometry stays unread).
+  // The scroller's own extent, read when it scrolls, is attached, or it or its canvas changes size — never on a text
+  // mutation (rows' geometry stays unread). The end moves without a scroll (a reply growing, steps folding, the window
+  // resizing): read only on scroll, a reader left at the end by a shrink, or pushed off it by growth, kept the old turn.
   const readBottom = () => {
     atBottom = !!scroller && scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - AT_BOTTOM_SLACK;
   };
   const onScroll = () => { readBottom(); publish(); };
+  const extent = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => { if (!stopped) onScroll(); });
   const publish = () => {
     if (atBottom && lastTurn !== null) { onChange(lastTurn); return; }
     let first: HTMLElement | null = null;
@@ -39,8 +42,10 @@ export function observeReadingTurn(
     if (next !== scroller) {
       intersection?.disconnect(); rows.clear(); visible.clear();
       scroller?.removeEventListener('scroll', onScroll);
+      extent?.disconnect();
       scroller = next;
       scroller?.addEventListener('scroll', onScroll, { passive: true });
+      if (scroller) for (const box of [scroller, scroller.querySelector('[data-chat-canvas]')]) if (box) extent?.observe(box);
       readBottom();
       // Match the positive-area predicate below: threshold 0 misses a row that
       // was already intersecting with zero area exactly at the viewport edge.
@@ -69,5 +74,5 @@ export function observeReadingTurn(
   const mutation = new MutationObserver(syncRows);
   mutation.observe(host, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-item-id'] });
   syncRows();
-  return () => { stopped = true; mutation.disconnect(); intersection?.disconnect(); scroller?.removeEventListener('scroll', onScroll); rows.clear(); visible.clear(); };
+  return () => { stopped = true; mutation.disconnect(); extent?.disconnect(); intersection?.disconnect(); scroller?.removeEventListener('scroll', onScroll); rows.clear(); visible.clear(); };
 }

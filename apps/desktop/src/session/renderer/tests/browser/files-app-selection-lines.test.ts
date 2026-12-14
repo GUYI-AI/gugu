@@ -61,6 +61,9 @@ it('says a formula in a preview selection once, as its TeX', () => {
   expect(previewSelectionText(range)).toBe('上确界 $\\sup a_n$ 就是极限。');
   range.selectNodeContents(host.querySelector('.gg-md')!);
   expect(previewSelectionText(range)).toBe('上确界 $\\sup a_n$ 就是极限。$$L-\\varepsilon$$');
+  const display = host.querySelector('.katex-display .katex-html')!;
+  range.selectNodeContents(display);
+  expect(previewSelectionText(range)).toBe('$$L-\\varepsilon$$');
 });
 
 it('reads each selected word on the source line it was written on, whatever block holds it', () => {

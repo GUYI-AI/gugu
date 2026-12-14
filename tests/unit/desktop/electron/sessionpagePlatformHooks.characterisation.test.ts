@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest'
+import { HostLocaleStore, installHostLocaleStore } from '../../../../apps/desktop/electron/host-locale-store'
 import { createSessionpagePlatformHooks } from '../../../../apps/desktop/electron/sessionpage/sessionpage-platform-hooks'
 import * as credentials from '../../../../apps/desktop/electron/sessionpage/sessionpage-platform-model'
 import type { SessionpagePlatformModel } from '../../../../apps/desktop/electron/sessionpage/sessionpage-platform-model'
@@ -49,7 +50,6 @@ function fixture() {
     }
   })
   const onEnded = vi.fn()
-  const onExpired = vi.fn()
   const onResume = vi.fn()
   const hooks = createSessionpagePlatformHooks({
     env: {},
@@ -60,22 +60,21 @@ function fixture() {
       provisionOneTrip: async () => { throw new Error('Identity provisioning is outside this fixture') },
     },
     onPlatformSessionEnded: onEnded,
-    onPlatformCredentialExpired: onExpired,
     onHostResume: onResume,
   })
-  return { hooks, held, onEnded, onExpired, onResume }
+  return { hooks, held, onEnded, onResume }
 }
 
 it('keeps a newer generation on stale teardown and closes the matching generation', async () => {
   const { hooks, held, onEnded } = fixture()
   await hooks.acpPlatformModel(info('session'))
   held.set('session', generation('replacement'))
-  await hooks.release('session', 'issued-session', 'end')
+  await hooks.release('session', 'issued-session')
   expect(credentials.releasePlatformModelForSession).not.toHaveBeenCalled()
   expect(onEnded).not.toHaveBeenCalled()
   expect(hooks.targetForSession('session')).toMatchObject({ sessionId: 'session', surface: 'acp', credentialGeneration: 'replacement' })
 
-  await hooks.release('session', 'replacement', 'end')
+  await hooks.release('session', 'replacement')
   expect(onEnded).toHaveBeenCalledExactlyOnceWith('session')
   expect(credentials.releasePlatformModelForSession).toHaveBeenCalledExactlyOnceWith('session', 'replacement')
   expect(hooks.targetForSession('session')).toBeNull()
@@ -94,8 +93,8 @@ it('bulk-closes tracked ACP sessions while keeping terminal targets', async () =
   expect(hooks.targetForSession('terminal')).toMatchObject({ surface: 'tui', credentialGeneration: 'issued-terminal' })
 })
 
-it('reconciles expired tracked launches with their current generation after host resume', async () => {
-  const { hooks, held, onExpired, onResume } = fixture()
+it('resumes turn waiters without sweeping expired launches; current generation stays available for the next request', async () => {
+  const { hooks, held, onResume } = fixture()
   await hooks.acpPlatformModel(info('expired'))
   await hooks.acpPlatformModel(info('no-expiry'))
   const expiresAt = '2021-03-04T00:00:00.000Z'
@@ -104,8 +103,23 @@ it('reconciles expired tracked launches with their current generation after host
   vi.mocked(credentials.expiredPlatformModelSessions).mockReturnValue(['unknown', 'no-expiry', 'expired'])
   await hooks.onHostResume()
   expect(onResume).toHaveBeenCalledTimes(1)
-  expect(onResume.mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(credentials.expiredPlatformModelSessions).mock.invocationCallOrder[0])
-  expect(onExpired).toHaveBeenCalledExactlyOnceWith({
+  expect(credentials.expiredPlatformModelSessions).not.toHaveBeenCalled()
+  expect(hooks.targetForSession('expired')).toMatchObject({
     sessionId: 'expired', projectId: 'project', providerId: 'pi', surface: 'acp', credentialGeneration: 'latest', expiresAt,
   })
+})
+
+it.each(['qwen', 'pi', 'codebuddy', 'copilot', 'kimi', 'qoder'])('requires a person only for a pre-relay %s platform terminal', async (providerId) => {
+  installHostLocaleStore(new HostLocaleStore(() => ['en-US']))
+  const { hooks, held } = fixture()
+  const session = {
+    ...info('legacy'), providerId, baseCommand: providerId, baseArgs: [], workspaceId: 'workspace', start: 'reattach' as const,
+  }
+  await expect(hooks.ptyPlatform(session)).rejects.toMatchObject({ awaitsPerson: true })
+  expect(credentials.platformModelForSession).not.toHaveBeenCalled()
+  held.set('legacy', generation('restored'))
+  await expect(hooks.ptyPlatform(session)).resolves.toEqual({ platform: held.get('legacy'), reusedHeld: true })
+  expect(credentials.platformModelForSession).not.toHaveBeenCalled()
+  vi.mocked(credentials.platformModelForSession).mockResolvedValue({ ...generation('own'), accessSessionId: null, model: null })
+  await expect(hooks.ptyPlatform({ ...session, sessionId: 'own', platformModel: null })).resolves.toMatchObject({ reusedHeld: false })
 })

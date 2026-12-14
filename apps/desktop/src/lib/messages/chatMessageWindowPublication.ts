@@ -40,7 +40,7 @@ const inFlight = new WeakMap<AccountImRepository, Set<string>>()
  */
 export async function completeWindowIdentities(repository: AccountImRepository, chatId: string, messages: readonly MessageItem[], read: Set<string> | null): Promise<void> {
   const snapshot = repository.snapshot(), named = messageReferencedUserIds(messages)
-  const seated = new Set([repository.accountId, ...snapshot.roster.flatMap((row) => row.value.seats.map((seat) => seat.user_id)), ...snapshot.chat.map((row) => row.value.peer_user_id)])
+  const seated = new Set([repository.accountId, ...snapshot.roster.flatMap((row) => 'seats' in row.value ? row.value.seats.map((seat) => seat.user_id) : []), ...snapshot.chat.map((row) => row.value.peer_user_id)])
   const identities = imSelectors.identitiesById(snapshot), profiles = imSelectors.profilesById(snapshot)
   const departed = new Set(read ? named.filter((id) => !read.has(id) && !seated.has(id) && !identities[id]?.removed_at) : [])
   const held = (id: string) => !!identities[id] && (!!profiles[id] || !isOwnedAgent(identities[id], repository.accountId)) && !departed.has(id)

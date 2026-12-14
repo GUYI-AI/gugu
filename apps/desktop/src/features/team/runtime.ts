@@ -38,4 +38,11 @@ const teamHttpTransport: TeamTransport = async ({ endpoint, action, method, body
   throw new TeamApiError('dependency_unavailable')
 }
 
-export const teamApi = createTeamApi(teamHttpTransport)
+export const teamApi = createTeamApi(teamHttpTransport, async (name, args, signal) => {
+  const { data, error } = await dataClient.rpc(name, args)
+    .abortSignal(anySignal([...(signal ? [signal] : []), AbortSignal.timeout(30_000)]))
+  if (!error) return data
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+  const status = /^PT[45]\d\d$/.test(error.code) ? Number(error.code.slice(2)) : undefined
+  throw new TeamApiError(status ? error.hint || error.message : error.code === '42501' ? 'not_authorized' : 'dependency_unavailable', status)
+})

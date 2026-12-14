@@ -3,12 +3,12 @@ import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createNode, createReactHarness } from '../../../support/testHarness'
 import { boundsOf, editShape, newDocument } from '../../../../apps/desktop/src/components/imageAnnotate/annotateModel'
-import { useAnnotateCanvas } from '../../../../apps/desktop/src/components/imageAnnotate/useAnnotateCanvas'
+import { useAnnotateCanvas, type ViewerPicture } from '../../../../apps/desktop/src/components/imageAnnotate/useAnnotateCanvas'
 
 let editor: ReturnType<typeof useAnnotateCanvas>
 let harness: ReturnType<typeof createReactHarness>
-function Probe({ imageBounds }: { imageBounds?: () => DOMRectReadOnly | undefined }) {
-  editor = useAnnotateCanvas(newDocument(800, 600), imageBounds)
+function Probe({ viewerPicture, size = [800, 600] }: { viewerPicture?: () => ViewerPicture | undefined; size?: [number, number] }) {
+  editor = useAnnotateCanvas(newDocument(...size), viewerPicture)
   const text = editor.doc.shapes.find(shape => shape.id === editor.editingText && shape.kind === 'text')
   return <div className="ia-editor" tabIndex={0}><div ref={editor.stage} onPointerDown={editor.onPointerDown} onPointerMove={editor.onPointerMove}
     onPointerUp={editor.onPointerUp} onPointerCancel={editor.onPointerCancel}><canvas ref={editor.vectors} /></div><input aria-label="Words" />
@@ -30,16 +30,60 @@ async function pointer(type: string, x: number, y: number, id = 1) {
   await act(async () => editor.stage.current!.dispatchEvent(event))
 }
 describe('annotation canvas interaction', () => {
-  it('starts from the viewed image rectangle and keeps subsequent gestures in its existing view state', async () => {
-    const imageBounds = vi.fn(() => new DOMRect(100, 80, 800, 600))
-    await harness.render(createNode(Probe, { key: 'from-viewer', imageBounds }))
+  it('carries a picture the viewer showed in part over as it is, and keeps that view through later gestures', async () => {
+    // Zoomed in the viewer: part of it lay outside, so the editor takes the same rectangle.
+    const viewerPicture = vi.fn(() => ({ rect: new DOMRect(100, 80, 800, 600), whole: false }))
+    await harness.render(createNode(Probe, { key: 'from-viewer', viewerPicture }))
     expect(editor.scale).toBe(1)
     expect(editor.view).toEqual({ zoom: 2, x: 284, y: 214 })
-    expect(imageBounds).toHaveBeenCalledTimes(1)
+    expect(viewerPicture).toHaveBeenCalledTimes(1)
     await act(async () => editor.chooseTool('marker'))
     expect(editor.scale).toBe(1)
     expect(editor.view).toEqual({ zoom: 2, x: 284, y: 214 })
-    expect(imageBounds).toHaveBeenCalledTimes(1)
+    expect(viewerPicture).toHaveBeenCalledTimes(1)
+  })
+  it('does not force a long screenshot the viewer showed in part into the stage', async () => {
+    const rect = new DOMRect(0, 0, 390, 1171)
+    await harness.render(createNode(Probe, { key: 'long', size: [1170, 3513], viewerPicture: () => ({ rect, whole: false }) }))
+    expect(3513 * editor.scale).toBeCloseTo(1171, 5)
+    expect(editor.view.y).toBeCloseTo(585.5 - 166, 5)
+  })
+  it('keeps a whole picture that fits the stage at its size and place', async () => {
+    await harness.render(createNode(Probe, { key: 'fits', viewerPicture: () => ({ rect: new DOMRect(10, 20, 200, 150), whole: true }) }))
+    expect(editor.scale).toBeCloseTo(.25, 5)
+    expect(editor.view.x).toBeCloseTo(110 - 216, 5)
+    expect(editor.view.y).toBeCloseTo(95 - 166, 5)
+  })
+  it('shrinks a whole picture larger than the stage just enough to fit, inside the stage', async () => {
+    await harness.render(createNode(Probe, { key: 'shrink', viewerPicture: () => ({ rect: new DOMRect(0, 0, 800, 600), whole: true }) }))
+    // Stage 432×332: 800×600 shrinks to 432×324 and moves only as far as it must to sit inside.
+    expect(editor.scale * 800).toBeCloseTo(432, 5)
+    expect(editor.view.x).toBeCloseTo(0, 5)
+    expect(editor.view.y).toBeCloseTo(332 - 166 - 324 / 2, 5)
+  })
+  it('keeps a whole picture whose height exactly fits inside the stage despite float rounding', async () => {
+    // 584 × (332 / 584) is a hair over 332; the picture must still be placed inside.
+    const rect = new DOMRect(0, 0, 584 * 1170 / 3513, 584)
+    await harness.render(createNode(Probe, { key: 'exact-height', size: [1170, 3513], viewerPicture: () => ({ rect, whole: true }) }))
+    const height = 3513 * editor.scale, top = 166 + editor.view.y - height / 2
+    expect(height).toBeCloseTo(332, 5)
+    expect(top).toBeGreaterThanOrEqual(-1e-6)
+    expect(top + height).toBeLessThanOrEqual(332 + 1e-6)
+  })
+
+  it('fits a whole quarter-turned picture by its upright size (the editor draws the source upright)', async () => {
+    // A 900×1800 portrait the viewer shows turned once: a 390×195 landscape rectangle.
+    await harness.render(createNode(Probe, { key: 'turned', size: [900, 1800], viewerPicture: () => ({ rect: new DOMRect(20, 60, 390, 195), whole: true }) }))
+    const left = 216 + editor.view.x - 900 * editor.scale / 2, top = 166 + editor.view.y - 1800 * editor.scale / 2
+    expect(left).toBeGreaterThanOrEqual(-1e-6); expect(left + 900 * editor.scale).toBeLessThanOrEqual(432 + 1e-6)
+    expect(top).toBeGreaterThanOrEqual(-1e-6); expect(top + 1800 * editor.scale).toBeLessThanOrEqual(332 + 1e-6)
+  })
+  it('keeps a whole picture inside the stage when the viewer rounded its sides separately', async () => {
+    // 846×2400 drawn 298×844: width and height round differently, so neither side alone gives the scale.
+    await harness.render(createNode(Probe, { key: 'rounded', size: [846, 2400], viewerPicture: () => ({ rect: new DOMRect(46, 0, 298, 844), whole: true }) }))
+    const top = 166 + editor.view.y - 2400 * editor.scale / 2
+    expect(top).toBeGreaterThanOrEqual(-1e-6)
+    expect(top + 2400 * editor.scale).toBeLessThanOrEqual(332 + 1e-6)
   })
 
   it('creates one editable rectangle per drag, moves it, recolors it, and undoes the changes', async () => {

@@ -3,10 +3,10 @@ import { isPendingDelivery } from '@gugu/core/shared/ui/systemNotice'
 import type { ChannelMessage } from '../channelMessageRow'
 
 /**
- * @@@live-calls — the calls that land on an open conversation's channel, for the pill that steps through them. The list's first_call is
- * read when the conversation opens and the server's later calls asked for on presses; a call arriving afterwards also
- * shows on this channel, at once. The same calls as the list's: naming me, @all or replying to me, in the main line, not mine, readable by me (a whisper to me
- * is). The files of one send are one stop (`album`).
+ * @@@live-calls — the calls that land on an open conversation's channel, for the pill that steps through them. The
+ * server's calls of an opening are read when it opens (@@@opening-calls); a call arriving afterwards also shows on this
+ * channel, at once. The same calls as the list's: naming me, @all or replying to me, in the main line, not mine, readable
+ * by me (a whisper to me is). The files of one send are one stop (`album`).
  */
 export type LiveCall = { chatId: string; seq: number; album?: string }
 
@@ -29,15 +29,13 @@ export function liveCallsOf(rows: readonly ChannelMessage[], viewer: string): Li
   })
 }
 
-// A same-opening count is handed off before the list erases it. It is not a new live message.
-type OpeningCallCount = { accountId: string; chatId: string; firstSeq: number; count: number }
-const listeners = new Set<(calls: readonly LiveCall[], opening?: OpeningCallCount) => void>()
+const listeners = new Set<(calls: readonly LiveCall[]) => void>()
 
-export function watchLiveCalls(listener: (calls: readonly LiveCall[], opening?: OpeningCallCount) => void): () => void {
+export function watchLiveCalls(listener: (calls: readonly LiveCall[]) => void): () => void {
   listeners.add(listener)
   return () => { listeners.delete(listener) }
 }
 
-export function announceLiveCalls(calls: readonly LiveCall[], opening?: OpeningCallCount): void {
-  if (calls.length || opening) for (const listener of [...listeners]) listener(calls, opening)
+export function announceLiveCalls(calls: readonly LiveCall[]): void {
+  if (calls.length) for (const listener of [...listeners]) listener(calls)
 }

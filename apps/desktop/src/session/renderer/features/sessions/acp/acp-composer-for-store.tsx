@@ -13,7 +13,7 @@ import { annotationImageId, currentAnnotationImages, isAnnotationImage, prepareA
 import { useSessionInputNotice, type SessionInputNotice } from '../session-input-notice';
 import { isCodexStartupFailure, sessionStartupFailureCopy } from '../session-input-failure-copy';
 import { codexStartupKind, isCodexProviderStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
-import { readNativeOfflineDraft, writeNativeOfflineDraft } from '@/lib/nativeOfflineDraft';
+import { captureComposerDraft, keepComposerDraft } from './keep-composer-draft';
 import { useSessionInputAccount } from '@/lib/outbox/kinds/sessionInput';
 import { appendToDraft } from '@/store/chatContext';
 import { registerNativeComposer } from '@/lib/nativeComposerHandoff';
@@ -182,6 +182,8 @@ export const ComposerForStore = observer(function ComposerForStore({
         ? failureText(diagnostic, translate)
         : translate('sessionError.settingFailedRetry')), diagnostic });
   }, [translate]);
+  const inputAccount = useSessionInputAccount();
+  const draftMachine = machineRegistry.sessionOwner(store.runtimeSessionId, store.projectId);
   const sendingRef = useRef(false);
   const promptEditor = useSessionPromptEditor(store, editorApiRef);
   const { value: promptLibrary, overrides: promptOverrides } = usePromptLibrary();
@@ -219,6 +221,7 @@ export const ComposerForStore = observer(function ComposerForStore({
         fileUploads.keepOnly(new Set(retained.map(item => item.id)));
         setAttachments(retained);
         prepareAnnotationImages(annotated, fileUploads);
+        const acceptedDraft = captureComposerDraft(store, editorApiRef);
         await sendComposerInput(annotatedSend(value, annotated, locale), {
           started: onScrollToBottom,
           hasFailedAttachments: () => attachmentsRef.current.some(att => att.state === 'error'),
@@ -229,9 +232,7 @@ export const ComposerForStore = observer(function ComposerForStore({
             return deliver(composerTurnText(text, ids, id => files.get(id), translate('composer.inlineImage')), annotations, accepted);
           },
           committed: () => {
-            const editor = editorApiRef.current;
-            if (editor?.getText() === value) editor.clear();
-            if (!editor && store.draftText === value) store.setDraftText('');
+            acceptedDraft();
             // Remove the same attachments before the outbox publishes the cleared editor.
             // Otherwise reconciliation can put the images (and their spacing) back.
             annotationDraft.submitted(annotated);
@@ -334,17 +335,15 @@ export const ComposerForStore = observer(function ComposerForStore({
   });
 
   const composerShown = useContext(SurfaceShownContext);
-  const inputAccount = useSessionInputAccount();
+  useEffect(() => keepComposerDraft(store, draftMachine, inputAccount),
+    [store, draftMachine, inputAccount]);
   useEffect(() => {
     if (!composerShown) return;
-    const machine = machineRegistry.machineOf(store.runtimeSessionId);
-    const kept = readNativeOfflineDraft(machine, store.runtimeSessionId);
-    if (kept) { store.setDraftText(appendToDraft(store.draftText, kept)); writeNativeOfflineDraft(machine, store.runtimeSessionId, ''); }
     return registerNativeComposer(store.runtimeSessionId, async draft => {
       await attachFiles(draft.files ?? []);
       store.setDraftText(appendToDraft(store.draftText, draft.text));
     });
-  }, [store, composerShown, inputAccount, attachFiles]);
+  }, [store, composerShown, attachFiles]);
 
   const handleAttachmentsChange = useCallback(
     (visible: ComposerAttachment[]) => {

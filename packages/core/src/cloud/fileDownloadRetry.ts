@@ -3,11 +3,24 @@ import { isTransientNetworkError, transientNetworkErrorCode } from '../shared/ne
 import { waitForAttachmentRetry } from './attachmentDeadline'
 
 const log = coreLogger('attachment-download')
+/** How long a line that is up but does not carry is asked again. A system that says it is offline spends none of it. */
 const RETRY_WINDOW_MS = 90_000
+/**
+ * @@@offline-now - whether this process's system says it is offline, as its host tells it once (`setFileReadsOffline`: the
+ * page's link, desktop main's net.isOnline). Only a judgement, asked at a failure: it never waits. Absent: never offline.
+ */
+let offlineNow: () => boolean = () => false, askNothingOffline = false
+/**
+ * How this process knows it is offline. `before`: the probe is the process's own link, proven by every answer, so nothing
+ * is asked while it says offline (a request there can hang until a deadline). Without it the probe is a sampled reading
+ * (Electron's net.isOnline) that may lag: it only says a request that already failed at once.
+ */
+export function setFileReadsOffline(probe: () => boolean, { before = false }: { before?: boolean } = {}): void { offlineNow = probe; askNothingOffline = before }
 export function isDownloadConnectionError(error: unknown): boolean {
   if ((error as { name?: unknown } | null)?.name === 'AbortError' || typeof (error as { status?: unknown } | null)?.status === 'number') return false
-  // A terminated undici response body carries its socket cause rather than "fetch failed".
-  return isTransientNetworkError(error) || transientNetworkErrorCode(error) === 'UND_ERR_SOCKET' ||
+  // A terminated undici response body carries its socket cause rather than "fetch failed". NETWORK_ERROR: the code a
+  // FileDownloadFailure gives a connection error, which is all of it a read in another process (desktop main) hands back.
+  return isTransientNetworkError(error) || ['UND_ERR_SOCKET', 'NETWORK_ERROR', 'OFFLINE'].includes(transientNetworkErrorCode(error) ?? '') ||
     error instanceof TypeError && /failed to fetch|load failed|networkerror/i.test(error.message)
 }
 /**
@@ -24,7 +37,7 @@ export function isTransientFileReadError(error: unknown): boolean {
 const safeMessage = (error: unknown) => String(error instanceof Error ? error.message : error)
   .replace(/https?:\/\/[^\s"'<>]+/gi, url => { try { return new URL(url).host } catch { return '[URL]' } })
   .replace(/Bearer\s+\S+/gi, 'Bearer [redacted]')
-type Hop = { stage: 'metadata' | 'signature' | 'cdn' | 'oss'; url: string }
+type Hop = { stage: 'metadata' | 'signature' | 'cdn' | 'oss' | 'ssh'; url: string }
 export class FileDownloadFailure extends Error {
   readonly code: string
   readonly status?: number
@@ -41,12 +54,17 @@ export class FileDownloadFailure extends Error {
     if (typeof status === 'number') this.status = status
   }
 }
-/** Only authenticated file-read requests and the existing chunk reader use this budget. */
+/**
+ * File reads' one retry budget: authenticated file-read requests, the chunk reader, and opening this account's own device
+ * link. `prepareRetry` runs before each retry: a reader says there that it is waiting on the line (a preview's stalled).
+ */
 export async function retryFileDownload<T>(hop: () => Hop, action: () => Promise<T>, signal?: AbortSignal, prepareRetry?: () => Promise<void>): Promise<T> {
   const started = Date.now()
   for (let attempt = 0;; attempt++) {
     signal?.throwIfAborted()
     const target = hop()
+    // Offline already: nothing is asked of a line the system says is not there (a request then hangs until a deadline).
+    if (askNothingOffline && offlineNow()) throw new FileDownloadFailure(target.stage, target.url, Date.now() - started, Object.assign(new Error('offline'), { code: 'OFFLINE' }))
     try {
       const result = await action()
       signal?.throwIfAborted()
@@ -59,6 +77,8 @@ export async function retryFileDownload<T>(hop: () => Hop, action: () => Promise
       if (!retryable && typeof (error as { status?: unknown } | null)?.status === 'number') throw error
       const failure = new FileDownloadFailure(target.stage, target.url, Date.now() - started, error)
       log.warn({ stage: failure.stage, host: failure.host, elapsedMs: failure.elapsedMs, code: failure.code, status: failure.status, attempt: attempt + 1 }, 'attachment request failed')
+      // The system says it is offline: the line's failure is said at once (OFFLINE) and read again when it is back.
+      if (retryable && offlineNow()) throw new FileDownloadFailure(target.stage, target.url, Date.now() - started, Object.assign(new Error('offline'), { code: 'OFFLINE', cause: error }))
       const remaining = RETRY_WINDOW_MS - (Date.now() - started)
       if (!retryable || remaining <= 0) throw typeof failure.status === 'number' ? error : failure
       await waitForAttachmentRetry(Math.min(attempt === 0 ? 500 : 1000 * 2 ** Math.min(attempt, 4), 10_000, remaining), signal)

@@ -980,6 +980,14 @@ export class SessionManager implements InboundRouter {
         effectiveValue: openingModel,
       });
     }
+    // #5381 ④ 引擎接不上旧会话、这条是新开的 ⇒ 画一条界,在新会话收到的第一句**之前**。
+    // ⚠️ 放在 `applySessionReady()` **之前**:ready 那一刻排着的话立刻发出、开出一轮,界画在那之后就落到了第一句下面。
+    // 这时 cell 不在重放里,事件照收(ready 之前也一样):load 失败的降级先 `abandonReplay()` 过;
+    // 换路由分叉那条(源会话没了,`openPersistentFork` 设的 neverRanMissing)不给 load 目标,根本没开重放。
+    // 也只在**降级**这条路上画 —— 用户主动新建的会话没有「上面的内容」,画了是噪音。
+    if (contextResetReason !== null) {
+      record.cell.push({ kind: 'context_reset', reason: contextResetReason });
+    }
     if (loadProviderSessionId && !initialQueueAdmitted) {
       const queueResult = this.queueInitialPrompts(record);
       if (!queueResult.success) {
@@ -990,12 +998,6 @@ export class SessionManager implements InboundRouter {
     }
     record.cell.applySessionReady();
     Object.assign(record, { phase: 'ready' });
-    // #5381 ④ 引擎接不上旧会话、这条是新开的 ⇒ 在转录开头画一条界。
-    // ⚠️ 放在 `applySessionReady()` **之后**:在那之前 cell 还没进可收事件的状态。
-    // 也只在**降级**这条路上画 —— 用户主动新建的会话没有「上面的内容」,画了是噪音。
-    if (contextResetReason !== null) {
-      record.cell.push({ kind: 'context_reset', reason: contextResetReason });
-    }
     return this.finishOpeningSession(opening);
   }
 
@@ -1038,7 +1040,7 @@ export class SessionManager implements InboundRouter {
       throw new Error(`SessionManager: session ${input.sessionId} did not reach ready phase`);
     }
     // 启动期的降级一律在这里落成转录里的一行 —— **一个落点,覆盖上面每一条分支**。
-    // ⚠️ 放在 ready 之后:在那之前 cell 还没进可收事件的状态(同 context_reset 那条)。
+    // ⚠️ 放在 ready 之后:在那之前 cell 还没进可收事件的状态。
     for (const notice of [...startupNotices, ...record.announcedNotices.splice(0)]) {
       this.pushSessionNotice(record, notice);
     }

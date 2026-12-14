@@ -15,12 +15,34 @@ export const aliasKey = (alias: Pick<Alias, 'chat_id' | 'peer_user_id'>): string
 
 export type MyList = { rows: ListRow[]; people: Identity[]; unnamed: string[]; aliases: Alias[]; revision: string }
 
-export type RosterSeat = { user_id: string; role: GroupMemberRole | null; type: string; listen_mode: string | null }
+/** `joined_at`: where the seat stands in the room's order (joined_at, user_id), where the server says it. */
+export type RosterSeat = { user_id: string; role: GroupMemberRole | null; type: string; listen_mode: string | null; joined_at?: string }
 export type Roster = { chat_id: string; v: number; seats: RosterSeat[] }
+/**
+ * On disk: a roster as read, or only a version of a room never read. `owed`: a newer version announced and not read yet,
+ * so an open after a start still has to reach it (@@@roster-floor-kept).
+ */
+export type StoredRoster = (Roster & { owed?: number }) | { chat_id: string; owed: number }
 /** Whether what is on disk is a roster this build wrote. */
-export const isStoredRoster = (value: unknown): value is Roster => {
-  const room = value as Partial<Roster> | null
-  return typeof room === 'object' && typeof room?.chat_id === 'string' && typeof room.v === 'number' && Array.isArray(room.seats)
+export const isStoredRoster = (value: unknown): value is StoredRoster => {
+  const room = value as Partial<Roster & { owed: number }> | null
+  return typeof room === 'object' && typeof room?.chat_id === 'string' && (room.owed === undefined || typeof room.owed === 'number')
+    && (typeof room.v === 'number' && Array.isArray(room.seats) || room.v === undefined && room.seats === undefined && typeof room.owed === 'number')
+}
+
+/**
+ * @@@roster-row-merge - what a roster row on disk becomes when another is written over it, whoever writes it (each window
+ * of the account writes the same database): the known version (v or owed) only goes up, and a roster is never lost to a
+ * row without one. The newer roster stands; a newer version past it is owed.
+ */
+export function mergeStoredRoster(stored: unknown, next: StoredRoster): StoredRoster {
+  if (!isStoredRoster(stored) || stored.chat_id !== next.chat_id) return next
+  const known = (row: StoredRoster) => Math.max('v' in row ? row.v : -1, row.owed ?? -1)
+  const rosterOf = (row: StoredRoster): Roster | null => 'seats' in row ? { chat_id: row.chat_id, v: row.v, seats: row.seats } : null
+  const old = rosterOf(stored), now = rosterOf(next)
+  const room = old && (!now || old.v > now.v) ? old : now
+  const owed = Math.max(known(stored), known(next))
+  return room ? (owed > room.v ? { ...room, owed } : room) : { chat_id: next.chat_id, owed }
 }
 
 /** @@@unnamed - an answer's people, and whom it names without them: what names them is drawn, without their name, and they are read by id. */
@@ -57,8 +79,9 @@ export function readRosters(data: unknown): { rooms: Roster[]; people: Identity[
       chat_id: chatId, v: count(room, 'roster_v', `roster of ${chatId}`),
       seats: list(room, 'seats', `roster of ${chatId}`).map((seat): RosterSeat => {
         if (!Array.isArray(seat) || typeof seat[0] !== 'string' || typeof seat[2] !== 'string') throw new Error(`roster of ${chatId} has a malformed seat`)
-        const [user_id, role, type, listenMode] = seat
-        return { user_id, role: (role ?? null) as GroupMemberRole | null, type, listen_mode: typeof listenMode === 'string' ? listenMode : null }
+        const [user_id, role, type, listenMode, joinedAt] = seat
+        return { user_id, role: (role ?? null) as GroupMemberRole | null, type, listen_mode: typeof listenMode === 'string' ? listenMode : null,
+          ...(typeof joinedAt === 'string' ? { joined_at: joinedAt } : {}) }
       }),
     }
   })

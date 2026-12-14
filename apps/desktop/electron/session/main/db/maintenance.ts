@@ -1,5 +1,4 @@
-import { Worker } from 'node:worker_threads';
-import { desktopWorkerPath } from '../worker-manifest';
+import { startDesktopWorker } from '../worker-manifest';
 import { beginDatabaseMaintenance, databaseQuietFor, noteDatabaseActivity } from './maintenance-activity';
 import type { MaintenanceJob, MaintenanceReading, MaintenanceTarget } from './maintenance-worker';
 
@@ -7,7 +6,7 @@ export const DATABASE_IDLE_MS = 60_000;
 
 function runWorker(job: MaintenanceJob): Promise<MaintenanceReading[]> {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(desktopWorkerPath('database-maintenance'), { workerData: job, name: 'database-maintenance' });
+    const worker = startDesktopWorker('database-maintenance', { workerData: job });
     let replied = false;
     worker.once('message', (readings: MaintenanceReading[]) => { replied = true; resolve(readings); });
     worker.once('error', reject);

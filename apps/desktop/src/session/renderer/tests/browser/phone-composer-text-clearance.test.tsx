@@ -20,7 +20,20 @@ import '@/i18n/registerMessagingCatalog'
 let harness: ReturnType<typeof createReactHarness> | undefined
 afterEach(() => { harness?.cleanup(); document.documentElement.removeAttribute('data-phone-shell') })
 
-function visibleGlyphs(editor: HTMLElement, input: DOMRect) {
+/** The part of the input the editor's text can show in: the input cut by every clipping box between them. */
+function textClip(editor: HTMLElement, input: HTMLElement) {
+  let { top, bottom } = input.getBoundingClientRect()
+  for (let node: HTMLElement | null = editor; node && node !== input; node = node.parentElement) {
+    if (getComputedStyle(node).overflowY === 'visible') continue
+    const box = node.getBoundingClientRect()
+    top = Math.max(top, box.top); bottom = Math.min(bottom, box.bottom)
+  }
+  // A multi-line draft masks the input's last 48px, the band Expand sits in (phone-chat-draft.css).
+  if (getComputedStyle(input).maskImage !== 'none') bottom = Math.min(bottom, input.getBoundingClientRect().bottom - 48)
+  return { top, bottom }
+}
+
+function visibleGlyphs(editor: HTMLElement, input: { top: number; bottom: number }) {
   const boxes: DOMRect[] = [], walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT)
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     let offset = 0
@@ -36,9 +49,10 @@ function visibleGlyphs(editor: HTMLElement, input: DOMRect) {
 }
 
 const controls = [
-  { key: 'editor-toggle', selector: '[data-phone-editor-toggle]', clearance: 12 },
+  { key: 'editor-toggle', selector: '[data-phone-editor-toggle] svg', clearance: 12 },
   { key: 'microphone', selector: '[data-voice-microphone] svg', clearance: 0 },
   { key: 'expressions', selector: '[data-phone-expressions]', clearance: 12 },
+  { key: 'attachment', selector: '[data-testid="chat-composer-attach-menu"]', clearance: 12 },
   { key: 'send', selector: '[data-phone-send]', clearance: 12 },
 ]
 for (const width of [360, 390]) for (const theme of ['dark', 'light'] as const) {
@@ -50,6 +64,8 @@ for (const width of [360, 390]) for (const theme of ['dark', 'light'] as const) 
     writeThemePreference(theme); document.documentElement.setAttribute('data-phone-shell', '')
     harness = createReactHarness()
     Object.assign(harness.container.style, { position: 'fixed', inset: '0', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end' })
+    // In the chat surface, as every phone chat draws it.
+    harness.container.setAttribute('data-phone-chat-surface', '')
     await renderWithAppProviders(harness, <ThemeProvider><LocalizationProvider><ChatBottomDock reserve={false}>
       <ChatMessageComposer isGroupChat onSend={vi.fn(async () => {})} onSendAttachments={vi.fn(async () => {})} />
     </ChatBottomDock></LocalizationProvider></ThemeProvider>)
@@ -96,10 +112,9 @@ for (const width of [360, 390]) for (const theme of ['dark', 'light'] as const) 
     }
     await document.fonts.ready
     input.scrollTop = 0
-    const glyphs = visibleGlyphs(editor, input.getBoundingClientRect())
+    const glyphs = visibleGlyphs(editor, textClip(editor, input))
     expect(glyphs.length).toBeGreaterThan(0)
-    expect(composer.querySelector('[data-phone-attachment]')).toBeNull()
-    // Preserve the established Expand/Send gap; the new mic is closer, but its icon
+    // Preserve the established Expand/Send gap beside any text in a control's row; the mic is closer, but its icon
     // still cannot cross the text. The full 44px touch target is verified separately.
     for (const { key, selector, clearance } of controls) {
       lastDom = readDom()
@@ -108,9 +123,10 @@ for (const width of [360, 390]) for (const theme of ['dark', 'light'] as const) 
       expect(getComputedStyle(button).display).not.toBe('none')
       const box = button.getBoundingClientRect()
       const sameRow = glyphs.filter(glyph => glyph.top < box.bottom && glyph.bottom > box.top)
-      expect(sameRow.length, `${key} must be measured against actual text alongside it`).toBeGreaterThan(0)
-      const textRight = Math.max(...sameRow.map(glyph => glyph.right))
-      expect(box.left - textRight, JSON.stringify({ width, theme, sample, key, textRight, controlLeft: box.left })).toBeGreaterThanOrEqual(clearance)
+      if (!sameRow.length) continue
+      // The gap to the nearest glyph in the row, on whichever side of the control the text is.
+      const gap = Math.min(...sameRow.map(glyph => Math.max(box.left - glyph.right, glyph.left - box.right)))
+      expect(gap, JSON.stringify({ width, theme, sample, key, control: [box.left, box.right] })).toBeGreaterThanOrEqual(clearance)
     }
   })
 }

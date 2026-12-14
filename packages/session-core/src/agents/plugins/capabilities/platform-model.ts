@@ -1,4 +1,4 @@
-import type { PlatformCallableRoutes, SessionModelCapability } from './session-bundle'
+import type { PlatformCallableRoutes, PlatformProvider, SessionModelCapability } from './session-bundle'
 
 /**
  * 平台模型的**写法** —— 这一家怎么把「咕咕的模型 + 中转」说给自己听。声明了 `platform: supported` 的家
@@ -23,12 +23,14 @@ export interface PlatformModelInput {
   /** 调试开关:先读这次会话的环境,再读宿主进程的环境。 */
   envOverride(key: string): string | undefined;
   /** 平台会话时的 OpenAI 面中转(`<relay>/v1` + 会话令牌);BYOK / 默认 = undefined。 */
-  platformProvider: { baseUrl: string; apiKey: string } | undefined;
+  platformProvider: PlatformProvider | undefined;
   /** 平台会话时签发响应的原样几样;BYOK / 默认 = null / undefined。 */
   platformAccess:
     | {
         relayUrl: string;
         token: string;
+        /** `credential-helper` sessions: the command that prints a fresh ticket; `token` is then empty. */
+        tokenCommand?: string;
         contextWindow?: number | null;
         reasoningEfforts?: readonly string[] | null;
         callableRoutes?: PlatformCallableRoutes;

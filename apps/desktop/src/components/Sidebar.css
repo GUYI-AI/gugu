@@ -197,7 +197,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .gg-sidebar-profile-button,
   .gg-sidebar-item {
     transition-duration: 0ms;
   }

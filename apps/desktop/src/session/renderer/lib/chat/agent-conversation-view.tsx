@@ -53,7 +53,7 @@ function conversationCommands(hostCommands: ChatTranscriptProps['commands']): Tr
   return { ...hostCommands, onViewSvg: openDiagramViewer, resolveAttachment, heldAttachment: attachment => heldDeliveredAttachment(attachment.id), resolveVideo: deliveredVideo,
     // A picture opens in the shared viewer here, for every host; a file goes to its host.
     onViewAttachment: arg => arg.attachment.kind === 'file' ? hostCommands?.onViewAttachment?.(arg)
-      : openTranscriptImage(arg.attachment, arg.thumb, resolveAttachment),
+      : openTranscriptImage(arg.attachment, arg.thumb, resolveAttachment, arg.onPreview),
   };
 }
 

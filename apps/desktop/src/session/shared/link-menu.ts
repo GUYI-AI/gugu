@@ -10,13 +10,14 @@ export function isWebLink(url: string | null | undefined): url is string {
 
 /**
  * @@@link-menu — the one set of rows a right-clicked web link offers, in every menu that has a link under the pointer
- * (chat and task messages, file previews, App pages, terminals, the in-app browser's own pages): open it in Gugu's
- * browser, open it in the system browser, copy it. The message menu draws the same rows in the same order
- * (components/chat/messageActionItems.ts). Each surface says what "open in Gugu's browser" means for it.
+ * (file previews, App pages, terminals, the in-app browser's own pages; a message's are the same rows,
+ * components/chat/messageActionItems.ts): open it in Gugu's browser, open it in the system browser, copy it. A menu holds
+ * only what a click cannot do: where the link's click already opens it (`clickOpens`), there is no Open row. Each surface
+ * says what "open in Gugu's browser" means for it.
  */
-export function linkMenuEntries(labels: LinkMenuLabels, run: (action: LinkMenuAction) => void | Promise<void>): ContentMenuEntry[] {
+export function linkMenuEntries(labels: LinkMenuLabels, run: (action: LinkMenuAction) => void | Promise<void>, { clickOpens = false } = {}): ContentMenuEntry[] {
   return [
-    { id: 'open-link', label: labels.openInApp, click: () => run('open-link') },
+    ...(clickOpens ? [] : [{ id: 'open-link', label: labels.openInApp, click: () => run('open-link') }]),
     { id: 'open-link-system', label: labels.openInSystem, click: () => run('open-link-system') },
     { id: 'copy-link', label: labels.copyLink, click: () => run('copy-link') },
   ];

@@ -1,16 +1,16 @@
-/* As high as what it holds, up to a keyboard's height. */
+/* The keyboard's slot, measured: both pickers fill the same height (use-phone-picker-transition.ts). */
 .gg-phone-composer-panel {
   display: flex;
   flex-direction: column;
   flex: none;
   box-sizing: border-box;
-  max-block-size: min(21rem, 44dvh);
-  /* Bleed only the panel and its rule to the viewport edges, not the internal grid. */
+  block-size: max(0px, calc(var(--gg-phone-picker-height) - var(--gg-phone-picker-occupied)));
+  /* Bleed the panel to the viewport edges. */
   margin-inline: calc(-1 * var(--phone-chat-dock-inline-inset, 0px));
-  padding-inline: var(--phone-chat-dock-inline-inset, 0px);
   padding-bottom: env(safe-area-inset-bottom);
-  border-top: 1px solid var(--border-subtle);
   background: var(--page);
+  overflow: clip;
+  will-change: transform;
 }
 
 .gg-phone-composer-panel-scroll {
@@ -25,23 +25,14 @@
   background: transparent;
 }
 
-/* Only the signed group shares the same measured slot across both pickers. */
-.gg-phone-composer-panel[data-phone-keyboard-slot] {
-  block-size: max(0px, calc(var(--gg-phone-picker-height) - var(--gg-phone-picker-occupied)));
-  max-block-size: none;
-  border-top: 0;
-  overflow: clip;
-  padding-inline: 0;
-  will-change: transform;
-}
 /* Opened with no keyboard up, the tray rises like one: from the safe area the closed dock already left below the editor. */
-[data-phone-keyboard-slot][data-phone-panel-motion='rises'] { animation: gg-phone-panel-rise var(--transition-phone-keyboard); }
+.gg-phone-composer-panel[data-phone-panel-motion='rises'] { animation: gg-phone-panel-rise var(--transition-phone-keyboard); }
 @keyframes gg-phone-panel-rise { from { block-size: env(safe-area-inset-bottom, 0px); } }
 /* Closed, it falls the same way back to that safe area; opened again meanwhile, it turns round where it is. */
-[data-phone-keyboard-slot]:is([data-phone-panel-motion='falls'], [data-phone-panel-motion='returns']) { transition: block-size var(--transition-phone-keyboard); }
-[data-phone-keyboard-slot][data-phone-panel-motion='falls'] { block-size: env(safe-area-inset-bottom, 0px); }
-@media (prefers-reduced-motion: reduce) { [data-phone-keyboard-slot][data-phone-panel-motion] { animation: none; transition: none; } }
-[data-phone-keyboard-slot] > .gg-phone-composer-panel-scroll {
+.gg-phone-composer-panel:is([data-phone-panel-motion='falls'], [data-phone-panel-motion='returns']) { transition: block-size var(--transition-phone-keyboard); }
+.gg-phone-composer-panel[data-phone-panel-motion='falls'] { block-size: env(safe-area-inset-bottom, 0px); }
+@media (prefers-reduced-motion: reduce) { .gg-phone-composer-panel[data-phone-panel-motion] { animation: none; transition: none; } }
+.gg-phone-composer-panel > .gg-phone-composer-panel-scroll {
   flex: none;
   box-sizing: border-box;
   border-top: 1px solid var(--border-strong);
@@ -49,7 +40,7 @@
 }
 
 /* The picker can scroll its symbols and stickers without scrolling its bottom tab row. */
-[data-phone-keyboard-slot] .gg-phone-composer-panel-scroll > [data-testid='chat-composer-expression-panel'],
+.gg-phone-composer-panel-scroll > [data-testid='chat-composer-expression-panel'],
 [data-phone-flow-expression-tabs] {
   display: flex;
   flex-direction: column;

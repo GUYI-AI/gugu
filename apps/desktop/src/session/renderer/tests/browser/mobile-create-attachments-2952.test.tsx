@@ -1,3 +1,4 @@
+import { act } from 'react'
 import { createPortal } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -20,6 +21,7 @@ import { composerDrafts } from '@renderer/features/sessions/composer-drafts'
 import { mobileCreationDraftKey } from '@/mobile/agent-watch/create-session-draft'
 import type { SessionpageSessionCreateRequest } from '@gugu/session-core/session-record/contract'
 import { until } from '../../../../../../../tests/support/awaitCondition'
+import { writeComposer } from '../../../../../../../tests/support/composerEditor'
 import '@/i18n/registerMessagingCatalog'
 import '@/i18n/registerAgentsCatalog'
 import '@/i18n/registerMainCatalog'
@@ -32,7 +34,7 @@ import '@/mobile/phone-look.css'
 // Real page, Thread and input. Only account/device, the host, the folder placement and the input outbox are isolated.
 // These captures establish renderer behavior, not native picker, cloud upload or a real host admission.
 const fixture = vi.hoisted(() => ({
-  owner: 'attachment-page-owner', empty: false, offline: false, mount: vi.fn(), registerProject: vi.fn(), inspectProject: vi.fn(),
+  owner: 'attachment-page-owner', empty: false, offline: false, photos: false, photo: vi.fn(), mount: vi.fn(), registerProject: vi.fn(), inspectProject: vi.fn(),
   device: { device_id: 'attachment-device', label: 'Test device', hostname: 'fixture', platform: 'linux', status: 'online', is_online: true, last_seen_at: '2026-11-17T00:00:00Z', capabilities: { terminals: [], runtimes: ['codex'] } },
   create: vi.fn(), created: vi.fn(), close: vi.fn(), skills: vi.fn(), models: vi.fn(), chat: vi.fn(), place: vi.fn(), enqueue: vi.fn(), capture: vi.fn(),
 }))
@@ -74,6 +76,12 @@ vi.mock('@/lib/attachmentsEndpoint', () => ({ placeFolderFile: (file: File, to: 
 vi.mock('@/lib/outbox/kinds/sessionInput', async original => ({ ...(await original<object>()), enqueueSessionInput: fixture.enqueue,
   holdTurnFile: (file: File, where: { folderChatId: string }) => fixture.place(file, { chatId: where.folderChatId, owner: fixture.owner }) }))
 vi.mock('@/lib/voice/microphone', () => ({ captureMicrophone: fixture.capture }))
+// The phone's recent photos, only where a case shows them: one photo, and each pick reads a fresh file of it.
+vi.mock('@/mobile/phone-device/recentPhotos', () => ({
+  recentPhotosAvailable: () => fixture.photos, askForRecentPhotosOnce: async () => {}, readRecentPhotoThumbnail: async () => null,
+  readRecentPhotos: async () => fixture.photos ? [{ id: 'recent-1', version: '1', name: 'recent.png', mime_type: 'image/png' }] : [],
+  readRecentPhotoFile: fixture.photo,
+}))
 vi.mock('@/lib/voice/voice-models', async original => ({
   ...(await original<typeof import('@/lib/voice/voice-models')>()),
   createGatewayVoiceAccess: () => ({
@@ -119,7 +127,9 @@ const originalModels = {
 }
 beforeEach(() => {
   fixture.owner = `attachment-page-owner-${++sequence}`
-  fixture.empty = false; fixture.offline = false; fixture.mount.mockReset().mockResolvedValue(undefined)
+  fixture.empty = false; fixture.offline = false; fixture.photos = false
+  fixture.photo.mockReset().mockImplementation(async () => new File(['recent photo bytes'], 'recent.png', { type: 'image/png' }))
+  fixture.mount.mockReset().mockResolvedValue(undefined)
   for (const mock of [fixture.created, fixture.create, fixture.close, fixture.skills, fixture.chat, fixture.place, fixture.enqueue, fixture.capture]) mock.mockReset()
   fixture.inspectProject.mockReset().mockImplementation(async ({ path }) => ({
     isDirectory: true, isGitRepo: false,
@@ -138,6 +148,7 @@ afterEach(() => {
   composerDrafts.discard(mobileCreationDraftKey(fixture.owner, group.chatId))
   dismissNotice('voice-input')
   document.documentElement.removeAttribute('data-theme')
+  document.documentElement.removeAttribute('data-phone-root')
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -154,7 +165,8 @@ async function mount(theme: 'light' | 'dark', inGroup = false, needsComposer = t
   await page.viewport(width, 844); setLocalePreference('zh-CN'); writeThemePreference(theme)
   followRendererSession('SIGNED_IN', fixture.owner)
   host = document.body.appendChild(document.createElement('div')); host.dataset.phoneShell = ''; host.dataset.taScope = ''
-  // Match MainLayout's phone shell boundary; the production CreateSessionPage/ThreadComposer stay real.
+  // Match MainLayout's phone shell boundary and its root mark for sheets outside it; the production CreateSessionPage/ThreadComposer stay real.
+  document.documentElement.toggleAttribute('data-phone-root', true)
   host.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;background:var(--ta-panel-bg)'
   root = createRoot(host); render(theme, inGroup)
   const surface = () => document.querySelector<HTMLElement>('[data-testid="agent-watch-create-page"]')
@@ -200,7 +212,7 @@ it.each(['light', 'dark'] as const)('%s: the full page carries the desktop empty
 
 it.each([
   [true, '该智能体的登录已失效，请重新登录。'],
-  [false, '该 harness 在该设备上尚未登录，请在电脑上登录后重试'],
+  [false, '此设备上的引擎尚未登录，请在电脑上登录后重试'],
 ] as const)('says why the selected native model needs sign-in (expired=%s)', async (expired, message) => {
   fixture.models.mockResolvedValue({
     ...originalModels, harnessState: 'auth-required', harnessAuth: 'signed-out',
@@ -282,6 +294,81 @@ it('opening the new task model list refreshes the directory without re-probing t
   expect(fixture.models.mock.calls).toEqual([[fixture.device.device_id, 'codex', null, null]])
   expect(document.querySelector(`[data-option-id="${nativeModel}"]`)?.getAttribute('aria-checked')).toBe('true')
 })
+// The new-agent page is a phone composer like every chat's: expressions and attachments open the same tray below the draft.
+it('New task opens expressions and attachments in the chat tray, not a sheet', async () => {
+  await mount('light')
+  // The same 44px keys as every conversation's phone composer.
+  const box = (testId: string) => { const rect = host!.querySelector(`[data-testid="${testId}"]`)!.getBoundingClientRect(); return [Math.round(rect.width), Math.round(rect.height)] }
+  expect([box('chat-composer-expressions'), box('chat-composer-attach-menu')]).toEqual([[44, 44], [44, 44]])
+  const panel = () => host!.querySelector<HTMLElement>('[data-testid="chat-composer-phone-panel"]')
+  await page.getByTestId('chat-composer-expressions').click()
+  await until('the expressions in the tray', () => !!panel()?.querySelector('[data-testid="chat-composer-expression-panel"]'))
+  expect(document.querySelector('[role="dialog"]')).toBeNull()
+  await page.getByTestId('chat-composer-attach-menu').click()
+  await until('the attachments in the tray', () => !!panel()?.querySelector('[data-testid="chat-composer-attach-panel"]'))
+  expect(['photos', 'camera', 'file'].map(entry => !!panel()!.querySelector(`[data-testid="chat-composer-attach-${entry}"]`))).toEqual([true, true, true])
+})
+// Send and Expand stay exactly where they are on every frame while the editor expands and collapses again, on the page and on a group's sheet.
+it.each([false, true])('New agent (in a group: %s): Send and Expand do not move while the editor expands or collapses', async inGroup => {
+  await mount('light', inGroup)
+  const composer = document.querySelector<HTMLElement>('[data-testid="agent-watch-create-page"] [data-slot="composer"]')!
+  await act(async () => writeComposer(composer.querySelector('[contenteditable]'), 'One\nTwo\nThree'))
+  await until('Expand is offered', () => !!composer.querySelector('[data-phone-editor-toggle]'))
+  await Promise.allSettled(composer.getAnimations({ subtree: true }).map(animation => animation.finished))
+  const keys = () => ['[data-phone-send]', '[data-phone-editor-toggle]'].map(selector => composer.querySelector(selector)!.getBoundingClientRect())
+  const before = keys()
+  expect(before.map(box => [Math.round(box.width), Math.round(box.height)])).toEqual([[44, 44], [36, 40]])
+  let jump = 0
+  for (const step of ['expand', 'collapse']) {
+    await act(async () => composer.querySelector<HTMLElement>('[data-phone-editor-toggle]')!.click())
+    const started = performance.now()
+    while (performance.now() - started < 600) {
+      await new Promise(requestAnimationFrame)
+      for (const [index, box] of keys().entries()) {
+        const was = before[index]!
+        jump = Math.max(jump, Math.abs(box.left - was.left), Math.abs(box.top - was.top), Math.abs(box.right - was.right), Math.abs(box.bottom - was.bottom))
+      }
+    }
+    expect(composer.hasAttribute('data-phone-expanded'), step).toBe(step === 'expand')
+  }
+  expect(Math.round(jump * 10) / 10).toBe(0)
+})
+// A recent photo is ticked exactly while the draft holds the file it became: untick, the chip's ×, an edit (the edited
+// image is still that photo), a fresh pick and the first turn's send all agree with the draft.
+it('a recent photo on the New agent page is ticked exactly while its file is in the draft', async () => {
+  fixture.photos = true
+  await mount('dark')
+  await page.getByTestId('chat-composer-attach-menu').click()
+  const photo = () => host!.querySelector<HTMLButtonElement>('.gg-phone-recent-photo')
+  await until('the recent photo in the tray', () => !!photo())
+  const chips = () => host!.querySelectorAll('[data-slot="composer-attachment"]').length
+  const draft = () => composerDrafts.forKey(mobileCreationDraftKey(fixture.owner)).pending.map(item => item.file)
+  const ticked = (on: boolean, count: number, why: string) => until(why, () => photo()?.getAttribute('aria-pressed') === String(on) && chips() === count)
+  await page.elementLocator(photo()!).click(); await ticked(true, 1, 'picked: ticked and in the draft')
+  await page.elementLocator(photo()!).click(); await ticked(false, 0, 'unticked: out of the draft')
+  expect(draft()).toEqual([])
+  await page.elementLocator(photo()!).click(); await ticked(true, 1, 'picked again')
+  await page.elementLocator(host!.querySelector<HTMLElement>('[data-slot="composer-attachment-remove"]')!).click()
+  await ticked(false, 0, 'its chip removed: the tick goes with it')
+  await page.elementLocator(photo()!).click(); await ticked(true, 1, 'picked once more, to edit')
+  const opened = vi.fn<(item: ImageViewerItem) => void>()
+  const unregister = registerImageViewerHost(({ items, index }) => opened(items[index]!))
+  try {
+    await page.elementLocator(host!.querySelector<HTMLElement>('[data-slot="composer-attachment"]')!).click()
+    await opened.mock.lastCall![0].replace!(new File(['edited bytes'], 'edited.png', { type: 'image/png' }), '')
+  } finally { unregister() }
+  await until('the edit is in the draft', () => draft()[0]?.name === 'edited.png')
+  await ticked(true, 1, 'edited: still ticked')
+  await page.elementLocator(photo()!).click(); await ticked(false, 0, 'the edit taken back by its tile, with no original left behind')
+  expect(draft()).toEqual([])
+  await page.elementLocator(photo()!).click(); await ticked(true, 1, 'a fresh pick of the same photo')
+  const sent = draft()[0]!
+  expect(sent).toBe(await fixture.photo.mock.results.at(-1)!.value)
+  await send()
+  await until('the first turn is sent', () => fixture.created.mock.calls.length === 1)
+  expect(fixture.place).toHaveBeenCalledExactlyOnceWith(sent, expect.anything())
+  expect(fixture.photo).toHaveBeenCalledTimes(4)
+})
 it.each(['light', 'dark'] as const)('%s: New task opens its picker without a draft, retains a File and removes it without creating', async theme => {
   await mount(theme)
   const attach = host!.querySelector<HTMLElement>('[data-phone-attachment]')!
@@ -289,7 +376,8 @@ it.each(['light', 'dark'] as const)('%s: New task opens its picker without a dra
   expect(host!.querySelector('[data-testid="phone-attachment-menu"]')).toBeNull()
   expect(host!.querySelector('[contenteditable]')?.textContent).toBe('')
   const picker = host!.querySelector<HTMLInputElement>('input[type="file"]')!, click = vi.spyOn(picker, 'click').mockImplementation(() => {})
-  await page.elementLocator(attach).click(); expect(click).toHaveBeenCalledTimes(1)
+  // The chat's one tray: photos, camera and File, and File is this page's own picker.
+  await page.elementLocator(attach).click(); await page.getByTestId('chat-composer-attach-file').click(); expect(click).toHaveBeenCalledTimes(1)
   await page.screenshot({ path: `__screenshots__/owner-phone-regression/A-${theme}-create-empty.png` })
   const file = new File(['original bytes'], 'original.txt', { type: 'text/plain' })
   await choose(file)

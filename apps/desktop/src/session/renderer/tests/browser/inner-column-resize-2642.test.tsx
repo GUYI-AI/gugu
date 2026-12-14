@@ -126,13 +126,17 @@ it('the column\'s right edge has a handle like the list\'s: a 4px separator on t
   expect(handle.tabIndex).toBe(0);
   expect(width(handle)).toBe(4);
   await nextPaint();
-  expect(centreX(handle), 'it rides on the column\'s right edge').toBeCloseTo(ui.slot()!.getBoundingClientRect().right);
+  const edge = ui.slot()!.getBoundingClientRect().right;
+  // The column keeps its own last pixels: its scrollbar is drawn there, and a drag on it scrolls the column.
+  for (const x of [edge - 3.5, edge - 1]) expect(ui.column()!.contains(document.elementFromPoint(x, 400))).toBe(true);
+  expect(handle.getBoundingClientRect().left, 'it starts at the column\'s right edge').toBeCloseTo(edge);
   expect(getComputedStyle(handle).cursor).toBe('col-resize');
   const line = handle.querySelector<HTMLElement>(':scope > [data-panel-resize-indicator]')!;
   expect(getComputedStyle(handle).backgroundColor).toBe('rgba(0, 0, 0, 0)');
   expect(getComputedStyle(line).opacity).toBe('0');
   await userEvent.hover(handle);
   await expect.poll(() => getComputedStyle(line).opacity).toBe('1');
+  expect(centreX(line), 'its line is drawn on the edge').toBeCloseTo(edge);
   expect(getComputedStyle(handle).backgroundColor).toBe('rgba(0, 0, 0, 0)');
   // Real hit testing on both halves of the strip: the handle takes the pointer, not the column or the tab strip.
   const box = handle.getBoundingClientRect();

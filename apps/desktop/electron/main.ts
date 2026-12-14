@@ -68,7 +68,7 @@ import { existsSync } from 'fs'
 import { join } from 'path'
 import 'electron-updater' // load order only: used by ./update-host
 import './main-window-size' // load order only: used by ./main-window
-import './main-window-state' // load order only: used by ./main-window
+import { saveMainWindowState } from './main-window-state'
 import '@shared/extensions/app-places' // load order only: used by ./sessionpage-boot-continuation
 import './harness-catalog-probe-env' // load order only: used by ./emdash-bridge-loader
 import './updaterCache' // load order only: used by ./update-host
@@ -157,6 +157,7 @@ import { MAIN_UI_EVENTS } from '../shared/main-ui-events'
 import './sessionpage/sessionpage-identity-host' // load order only: used by ./sessionpage/desktop-identity-boot
 import './sessionpage/sessionpage-agent-mapping' // load order only: used by ./cross-machine-host
 import { settleResidualPlatformModelAccess } from './model-access'
+import { heldPlatformSessionsThatOutliveHost } from './sessionpage/sessionpage-platform-model'
 import { liveTmuxSessionIds } from './sessionpage/detached-runtime'
 import type { SessionpagePlatformHooks } from './sessionpage/sessionpage-platform-hooks'
 import './sessionpage/host-resume-test-signal' // load order only: used by ./desktop-ready-stages
@@ -848,8 +849,10 @@ const identityMigrationPause = new IdentityMigrationPause({
   owner: accountId,
   pause: async owner => { if (state.sessionLifeBooted) await bootedSessionLife().pauseForIdentityMigration(owner) },
   settle: async () => {
-    const settled = await settleResidualPlatformModelAccess(desktopAuthProvider(), liveTmuxSessionIds)
-    if (settled.failed.length || settled.adopted.length) throw new Error('Account identity migration still has unsettled model sessions')
+    const settled = await settleResidualPlatformModelAccess(desktopAuthProvider())
+    if (settled.failed.length || heldPlatformSessionsThatOutliveHost().length) {
+      throw new Error('Account identity migration still has unsettled model sessions')
+    }
   },
   resume: async owner => { if (state.sessionLifeBooted) await bootedSessionLife().resumeAfterIdentityMigration(owner) },
 })
@@ -930,7 +933,10 @@ app.on('before-quit', createRuntimeBeforeQuitHandler({
   warn: (message) => console.warn(message),
   reportPhase: reportShutdownPhase,
   stopOwnedResources: stopDesktopOwnedResources,
-  flushDurableStorage: () => session.defaultSession.flushStorageData(),
+  flushDurableStorage: () => {
+    saveMainWindowState()
+    return session.defaultSession.flushStorageData()
+  },
 }))
 
 // 崩溃/信号路径同步回收 Desktop 自己拥有的**每一条**原生腿的进程组。
@@ -1167,6 +1173,7 @@ const startDesktop = createDesktopReadyStages({
 
 const sessionpageReady = createSessionpageReadyStages({
   SERVER_MODE, accountId, readAuth, desktopAuthProvider, getSessionpageAuth, localDeviceId,
+  rendererAccountKnown: rendererAccountKnown.promise,
   getSessionpageLocalDelivery, onSessionpageSessionLive, crossMachine, localSessionPeers, deviceActionCaller,
   deviceActionsRuntime, setLocalSessionActionDispatcher, ensureSessionpageSessionReady, kickInboxForAgent,
   settleSessionLifeSources, desktopClosureHost, appPresence, notifyPasswordVault, tellRenamedAgentsSession,

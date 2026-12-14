@@ -140,14 +140,17 @@ function left(base: Base | null, read: number): { unread: Unread; exact: boolean
   return { unread: { first_unread, calls, first_call, latest_call }, exact: read < first_unread.seq || (calls === 0 && !base.preview_mine) }
 }
 
-/** One more message of the others' that I have not read. */
-function counted(unread: Unread, m: TailMessage): Unread {
+/** One more message of the others' that I have not read. Files sent at once are one call, as the server counts them:
+ * `sends` holds the sends already counted. */
+function counted(unread: Unread, m: TailMessage, sends: Set<string>): Unread {
   const here = { message_id: m.id, seq: m.seq }
   const earlier = (held: ChatMessagePosition | null) => !held || m.seq < held.seq ? here : held
   const first_unread = earlier(unread.first_unread)
   if (!m.call) return { ...unread, first_unread }
+  const again = m.send_group_id !== null && sends.has(m.send_group_id)
+  if (m.send_group_id !== null) sends.add(m.send_group_id)
   return {
-    first_unread, calls: unread.calls + 1,
+    first_unread, calls: unread.calls + (again ? 0 : 1),
     first_call: m.call === 'explicit' ? earlier(unread.first_call) : unread.first_call,
     latest_call: m.preview && m.seq > (unread.latest_call?.seq ?? 0) ? m.preview : unread.latest_call,
   }
@@ -167,10 +170,14 @@ export function lineOf(c: Pick<Conversation, 'base' | 'tail' | 'seat' | 'mine'>)
   const read = readTo(c)
   const rest = left(base, read)
   let unread = rest.unread, preview = base?.preview ?? null, latest = base?.latest_seq ?? 0
+  // A send the base already counted (its latest call) is not counted again for its files that came after it.
+  const sends = new Set<string>()
+  const counting = unread.latest_call?.send_group_id
+  if (typeof counting === 'string') sends.add(counting)
   for (const m of tail) {
     latest = Math.max(latest, m.seq)
     if (!m.whisper && m.preview && m.seq > (preview?.seq ?? 0)) preview = m.preview
-    if (!m.mine && m.seq > read && uncounted(base, m)) unread = counted(unread, m)
+    if (!m.mine && m.seq > read && uncounted(base, m)) unread = counted(unread, m, sends)
   }
   const known = readByServer(c), short = base?.short_at ?? null
   return { ...unread, preview, latest_seq: latest, exact: left(base, known).exact && (short === null || known <= short) }
@@ -243,7 +250,7 @@ function readSince(c: Conversation, row: Base, known: number): Base {
   const { latest_seq, first_unread, calls, first_call, latest_call } = lineOf({ ...c, tail: c.tail.filter(m => !uncounted(row, m)) })
   const here: Unread = { first_unread, calls, first_call, latest_call }
   const sure = latest_seq >= row.latest_seq && left(c.base, read).exact && c.base.short_at === null
-  return { ...row, ...(sure ? here : named(row, read).filter(m => m.call ? calls === 0 : !first_unread).reduce(counted, here)), short_at: sure ? null : known }
+  return { ...row, ...(sure ? here : named(row, read).filter(m => m.call ? calls === 0 : !first_unread).reduce((unread, m) => counted(unread, m, new Set()), here)), short_at: sure ? null : known }
 }
 
 /** The last message and the last call a row names, if I have not read them. */

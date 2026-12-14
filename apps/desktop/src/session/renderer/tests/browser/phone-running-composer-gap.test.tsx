@@ -180,7 +180,7 @@ it.each(['light', 'dark'])('centers +5 in the %s group running pill at 375px and
     activeChat: group, activeChatId: group.id, messages: [message({ id: 'running-count-message', chat_id: group.id, content: 'Running agents' })],
   } })
   const root = harness.container
-  const surface = root.querySelector<HTMLElement>('[data-signed-phone-group]')!
+  const surface = root.querySelector<HTMLElement>('[data-phone-chat-surface]')!
   const more = () => surface.querySelector<HTMLElement>('.rtb-more .rtb-pill')
   await until('exactly five tokens overflow', () => more()?.textContent === '+5')
   const capsule = more()!

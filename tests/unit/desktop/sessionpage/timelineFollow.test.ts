@@ -125,7 +125,7 @@ async function world(record: HarnessRecord, form: Form, seed: number) {
         return
       }
       case 'snapshot':
-        return ask(effect.run, () => page.snapshot(host.getSnapshot()), (snapshot) => ({ kind: 'snapshot', run: effect.run, snapshot }), 'loadFailed')
+        return ask(effect.run, async () => page.snapshot((await host.getSnapshot())), (snapshot) => ({ kind: 'snapshot', run: effect.run, snapshot }), 'loadFailed')
       case 'subscribe': {
         const { run, subscriptionId, cursor } = effect
         return ask(run, () => {
@@ -140,7 +140,7 @@ async function world(record: HarnessRecord, form: Form, seed: number) {
         line.push({ channel: `request-${requests++}`, push: false, run: () => { subscriptions.get(effect.subscriptionId)?.(); subscriptions.delete(effect.subscriptionId) } })
         return
       case 'after':
-        return ask(effect.run, () => page.after(host.getAfter(effect.cursor, { terminalPatch: true })),
+        return ask(effect.run, async () => page.after((await host.getAfter(effect.cursor, { terminalPatch: true }))),
           (result) => ({ kind: 'after', run: effect.run, asked: effect.cursor, result }), 'afterFailed')
       case 'timer':
         line.push({ channel: `request-${requests++}`, push: false, run: () => answer({ kind: 'retry', run: effect.run }) })
@@ -304,7 +304,7 @@ describe.each(HARNESS_RECORDS)('following the timeline of %s', (name) => {
         run.dispatch({ kind: 'start', live: true })
         for (let tick = 0; tick < 240; tick++) await run.act()
         await run.settle()
-        expectConverged(run.host, run.page.snapshot(run.host.getSnapshot({ limit: 10_000 })), run.follow().stream.timeline, true)
+        expectConverged(run.host, run.page.snapshot((await run.host.getSnapshot({ limit: 10_000 }))), run.follow().stream.timeline, true)
       } catch (error) {
         throw failedAt(seed, run.trace, error)
       } finally {
@@ -320,7 +320,7 @@ describe.each(HARNESS_RECORDS)('following the timeline of %s', (name) => {
         run.dispatch({ kind: 'start', live: true })
         for (let tick = 0; tick < 240; tick++) await run.act()
         await run.settle()
-        const truth = run.host.getSnapshot({ limit: 10_000 })
+        const truth = (await run.host.getSnapshot({ limit: 10_000 }))
         const folded = run.follow().stream.timeline
         expectConverged(run.host, truth, folded, false)
         const whole = new Map(trimSnapshotForTransport(truth).turns.map((turn) => [turn.id, turn]))

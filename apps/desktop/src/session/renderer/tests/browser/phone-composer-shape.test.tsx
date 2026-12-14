@@ -3,9 +3,15 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import { ChatMessageComposer } from '@/components/chat/ChatMessageComposer'
 import { ChatBottomDock } from '@/components/chat/ChatBottomDock'
-import { AgentConversationView } from '@renderer/lib/chat/agent-conversation-view'
+import { AgentConversationComposer, AgentConversationView } from '@renderer/lib/chat/agent-conversation-view'
 import { loadChatUi } from '@renderer/lib/chat/chat-transcript'
 import { LocalizationProvider } from '@/i18n'
+import { MessageProvider } from '@gugu/session-ui/react/components'
+import { translateSessionMessage } from '@renderer/localization/locale-store'
+import { SessionConversation } from '@/components/session-watch/SessionConversation'
+import { emptyAgentWatchTimeline } from '@/components/session-watch/agent-watch-store'
+import { publishRendererSession } from '@/lib/sessionPublication'
+import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/i18n/registerMessagingCatalog'
 import '@/styles/tokens.css'
@@ -13,11 +19,24 @@ import '@/mobile/phone-shell.css'
 import '@/session/renderer/features/apps/app-conversation.css'
 import '@/mobile/phone-look.css'
 
+// Stand-ins for the tray's two keys, at a key's size.
+const key = { boxSizing: 'border-box', width: 44, height: 44, padding: 0, border: 0 } as const
+const phoneKeys = { expressions: <button type="button" aria-label="Expressions" style={key} />, attachment: <button type="button" aria-label="Attach" style={key} /> }
+
+vi.mock('@/components/chat/useConversationOptions', () => ({ useConversationOptions: () => ({
+  props: { permissionModeOptions: { full: { name: '完全访问' } }, selectedPermissionMode: 'full', modelOptions: { default: { name: 'Default' } }, selectedModel: 'default' },
+  confirmation: null, steers: false,
+}) }))
+vi.mock('@/components/session-watch/useSessionLifeView', () => ({ useSessionLifeView: () => ({ view: null, error: null }) }))
+
+let harness: ReturnType<typeof createReactHarness> | null = null
 let root: Root | null = null
 let host: HTMLDivElement | null = null
 
 afterEach(() => {
   document.documentElement.removeAttribute('data-theme')
+  harness?.cleanup()
+  harness = null
   root?.unmount()
   host?.remove()
   root = null
@@ -81,6 +100,8 @@ it.each(['dark', 'light'] as const)('%s: the phone composer floats over messages
   host = document.body.appendChild(document.createElement('div'))
   host.setAttribute('data-phone-shell', '')
   host.setAttribute('data-ta-scope', '')
+  // A chat's surface, as every phone chat draws its composer.
+  host.setAttribute('data-phone-chat-surface', '')
   host.style.cssText = 'position:relative;width:390px;height:600px;display:flex;flex-direction:column;overflow:hidden;background:var(--ta-app-bg);color:var(--fg)'
   root = createRoot(host)
   root.render(
@@ -96,12 +117,12 @@ it.each(['dark', 'light'] as const)('%s: the phone composer floats over messages
   await until('the phone composer has mounted', () => !!host?.querySelector('[data-slot="composer"][data-mobile] [contenteditable]'))
   const dock = host.querySelector<HTMLElement>('[data-chat-bottom-dock]')!
   const input = host.querySelector<HTMLElement>('[data-slot="composer-input"]')!
-  expect(alphaOf(getComputedStyle(input).backgroundColor), 'the input itself is opaque').toBe(1)
+  // The group's card: the input's backing is the bar's own solid band, from the input's top edge down over the input.
   const bar = host.querySelector<HTMLElement>('[data-slot="composer-bar"]')!
   const band = getComputedStyle(bar, '::before')
-  expect(alphaOf(band.backgroundColor), 'the input is backed').toBeGreaterThanOrEqual(0.85)
+  expect(alphaOf(band.backgroundColor), 'the input is backed').toBe(1)
   expect(Number.parseFloat(band.top), 'the backing starts at the input, not at the rows above it').toBe(0)
-  expect(Number.parseFloat(band.height)).toBeGreaterThan(input.getBoundingClientRect().height)
+  expect(Number.parseFloat(band.height)).toBeGreaterThanOrEqual(input.getBoundingClientRect().height)
   expect(alphaOf(getComputedStyle(dock.lastElementChild!, '::before').backgroundColor), 'the dock row itself is not backed').toBe(0)
   const list = host.querySelector<HTMLElement>('[data-test-messages]')!
   expect(getComputedStyle(dock).position, 'the phone dock floats like desktop').toBe('absolute')
@@ -109,7 +130,7 @@ it.each(['dark', 'light'] as const)('%s: the phone composer floats over messages
   expect(list.getBoundingClientRect().bottom, 'messages run under the floating dock').toBe(host.getBoundingClientRect().bottom)
   await page.getByTestId('chat-composer').fill('Typed text stays readable')
   const editor = host.querySelector<HTMLElement>('[contenteditable]')!
-  expect(contrast(rgbOf(getComputedStyle(editor).color), rgbOf(getComputedStyle(input).backgroundColor)), 'the typed text reads on the input').toBeGreaterThanOrEqual(4.5)
+  expect(contrast(rgbOf(getComputedStyle(editor).color), rgbOf(band.backgroundColor)), 'the typed text reads on the input').toBeGreaterThanOrEqual(4.5)
   list.scrollTop = list.scrollHeight
   await page.screenshot({ path: `phone-composer-backing-${theme}.png` })
 })
@@ -131,7 +152,8 @@ it.each(['dark', 'light'] as const)('%s: the shared agent composer keeps phone g
       <LocalizationProvider>
         <AgentConversationView context={context} state={state} composerPlacement="bottom"
           style={{ position: 'absolute', inset: 0 }}
-          composerContent={<ChatMessageComposer onSend={vi.fn(async () => {})} isGroupChat />} />
+          composerContent={<MessageProvider locale="en-US" translate={translateSessionMessage}><AgentConversationComposer mobile phoneActions onSubmit={vi.fn()}
+            phoneChatActions={phoneKeys} /></MessageProvider>} />
       </LocalizationProvider>,
     )
     await until('the shared phone composer has mounted', () => !!host?.querySelector('[data-chat-composer-placement="bottom"] [contenteditable]'))
@@ -140,7 +162,9 @@ it.each(['dark', 'light'] as const)('%s: the shared agent composer keeps phone g
     const band = getComputedStyle(row.querySelector('[data-slot="composer-bar"]')!, '::before')
     expect(band.content, 'the shared slot backs its input').toBe('""')
     expect(alphaOf(band.backgroundColor)).toBe(1)
-    expect(Number.parseFloat(band.width), 'the backing covers the whole phone width').toBe(390)
+    // The group's card: the band is the input's own width, and the composer itself is backed against the transcript.
+    expect(Number.parseFloat(band.width), 'the backing is the input card').toBe(row.querySelector('[data-slot="composer-bar"]')!.getBoundingClientRect().width)
+    expect(alphaOf(getComputedStyle(row.querySelector('[data-slot="composer"]')!).backgroundColor), 'the composer is backed').toBe(1)
     expect(getComputedStyle(row, '::before').content, 'the rows above the input stay see-through').toBe('none')
     expect(row.getBoundingClientRect().height).toBeGreaterThan(0)
     host.removeAttribute('data-phone-shell')
@@ -159,25 +183,24 @@ it.each(['dark', 'light'] as const)('%s: the shared agent composer keeps phone g
 
 it.each([320, 390])('keeps permission, model and send controls separate on a %ipx agent composer', async (width) => {
   await page.viewport(width, 844)
-  host = document.body.appendChild(document.createElement('div'))
-  host.setAttribute('data-phone-shell', '')
-  host.style.cssText = `width:${width}px`
-  root = createRoot(host)
-  root.render(
-    <LocalizationProvider>
-      <div data-agent-conversation=""><ChatMessageComposer onSend={vi.fn(async () => {})} conversation={{
-        permissionModeOptions: { full: { name: '完全访问' } }, selectedPermissionMode: 'full',
-        modelOptions: { default: { name: 'Default' } }, selectedModel: 'default',
-      }} /></div>
-    </LocalizationProvider>,
-  )
+  publishRendererSession('SIGNED_IN', { user: { id: 'user-1' } } as never)
+  harness = createReactHarness()
+  harness.container.setAttribute('data-phone-shell', '')
+  harness.container.style.cssText = `width:${width}px;height:800px;display:flex;flex-direction:column`
+  await renderWithAppProviders(harness, <SessionConversation timeline={emptyAgentWatchTimeline()} deviceId="device"
+    sessionId="shape-session" agentName="Codex" harness="codex" sessionRuntime="acp" respondingItemId={null}
+    onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false} agentWorking={false} onStop={vi.fn()}
+    stopping={false} onLoadOlder={vi.fn()} />, { contacts: {} })
+  host = harness.container as HTMLDivElement
   await until('the agent options have mounted', () => !!host?.querySelector('[data-slot="composer-permission-mode"]'))
   const permission = host.querySelector<HTMLElement>('[data-slot="composer-permission-mode"]')!.closest('button')!
   const input = host.querySelector<HTMLElement>('[data-slot="composer-input"]')!
   const model = host.querySelector<HTMLElement>('[data-testid="composer-model-trigger"]')!
   const inputEditor = input.querySelector<HTMLElement>('[contenteditable]')!
   ;(inputEditor as HTMLElement & { editor: { commands: { setContent: (html: string) => void } } }).editor.commands.setContent('<p>第一行</p><p>第二行</p>')
-  await until('the draft turns the attachment slot into Send', () => !!host?.querySelector('[data-phone-send]'))
+  await until('the draft adds Send', () => !!host?.querySelector('[data-phone-send]'))
+  // Send grows in and the keys slide to make its room; measure the row once it has settled.
+  await until('Send has settled', () => !host?.querySelector('[data-phone-send-motion]'))
   const send = host.querySelector<HTMLElement>('[data-phone-send]')!
   const controls = [permission, send, model]
   for (const [index, control] of controls.entries()) {
@@ -193,6 +216,7 @@ it.each([320, 390])('keeps permission, model and send controls separate on a %ip
     }
   }
   const editor = input.querySelector<HTMLElement>('[contenteditable]')!.getBoundingClientRect()
-  expect(editor.right).toBeLessThanOrEqual(send.getBoundingClientRect().left)
-  expect(editor.right).toBeLessThanOrEqual(input.getBoundingClientRect().right - 44)
+  // The group's draft: the text has the input's width, and the keys with Send are the row under it.
+  expect(editor.right).toBeLessThanOrEqual(input.getBoundingClientRect().right)
+  expect(editor.bottom).toBeLessThanOrEqual(send.getBoundingClientRect().top)
 })

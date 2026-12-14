@@ -2,6 +2,7 @@ import { createContext, useState, type RefObject } from 'react'
 import type { GroupCollabSnapshot } from '@gugu/core/shared/types/chat'
 import { groupRoleRevision, useGroupChatSettings } from './useGroupChatSettings'
 import { useCommandProvider } from '@renderer/lib/commands/use-command-provider'
+import { useAuth } from '@/store/auth'
 
 export const GroupRenameContext = createContext<{ request: number } | null>(null)
 
@@ -12,7 +13,8 @@ export function useChatCommands({ chatId, isGroup, visible, surface, openSetting
   jumpToLatest: () => void
   openSettings: () => void
 }) {
-  const { settings } = useGroupChatSettings(isGroup ? chatId : null, groupRoleRevision(snapshot))
+  const { user } = useAuth()
+  const { settings } = useGroupChatSettings(isGroup ? chatId : null, groupRoleRevision(snapshot, user?.id))
   const [rename, setRename] = useState({ chatId, count: 0 })
   useCommandProvider({
     scopeId: 'session-sub',

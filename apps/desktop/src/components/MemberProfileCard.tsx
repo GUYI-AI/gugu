@@ -1,6 +1,6 @@
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { AgentDisplayStatus, GroupMemberRole, GroupMemberType, ListenMode } from '@gugu/core/shared/types/chat'
 import { LISTEN_MODES } from '@gugu/core/shared/types/chat'
 import { createContactQrPayload, createGuguQrUrl } from '@gugu/core/shared/qrPayload'
@@ -21,7 +21,7 @@ import { Hint } from './ui/Tooltip'
 import { Unknown } from './ui/Unknown'
 import { FieldList } from './contactsDetailControls'
 import { cn } from '@/lib/cn'
-import { FacemaskCircle, MessageCircle, Search, Share } from '@/lib/icons'
+import { FacemaskCircle, MessageCircle, Pencil, Search, Share } from '@/lib/icons'
 import { ProfileCardAction } from './contacts/ProfileCardAction'
 import { useContact } from '../hooks/useContact'
 import { ShareAgentModal } from './contacts/ShareAgentModal'
@@ -30,7 +30,7 @@ import { useContactsStore } from '../store/contactsContext'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { useAgentSessionEntry } from '@/components/session-watch/useAgentSessionRow'
 import type { AgentSession } from '@/session/renderer/features/sessions/stores/agent-sessions-bridge'
-import { isImeComposing } from '@/lib/ime'
+import { AliasInput } from './contacts/AliasInput'
 
 // @@@float-one-edge (Refs #6104) — 名片是浮层:圆角 xl(12) + 一层 lift,❌ 不再叠描边。
 const profileCardClass = 'gg-pop w-[284px] overflow-hidden rounded-xl bg-[var(--card)] text-[var(--fg)] shadow-[var(--shadow-lift)]'
@@ -146,37 +146,14 @@ interface MemberProfileAliasControls {
 
 function AliasField({ controls }: { controls: MemberProfileAliasControls }) {
   const { t } = useTranslation('contacts')
-  const saved = controls.alias ?? ''
-  const [draft, setDraft] = useState(saved)
-  const [saving, setSaving] = useState(false)
-
-  useEffect(() => { setDraft(controls.alias ?? '') }, [controls.alias])
-
-  const save = async () => {
-    const next = draft.trim()
-    if (next === saved || saving) return
-    setSaving(true)
-    try { await controls.onSave(next) } finally { setSaving(false) }
-  }
-
   return (
     <div className={profileFieldRowClass}>
       <span className={profileFieldLabelClass}>{t('profile.alias')}</span>
-      <input
-        data-profile-alias-input
-        value={draft}
-        disabled={saving}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={save}
-        onKeyDown={(event) => {
-          if (isImeComposing(event)) return
-          if (event.key === 'Enter') event.currentTarget.blur()
-          if (event.key === 'Escape') setDraft(saved)
-        }}
-        placeholder={t('profile.notSet')}
-        maxLength={80}
-        style={{ minWidth: 0, height: 24, border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-document)', background: 'var(--bg)', color: 'var(--fg)', fontSize: 'var(--font-caption)', padding: '0 6px', outline: 'none', fontFamily: 'inherit' }}
-      />
+      <label className="flex min-w-0 cursor-text items-center gap-1">
+        <AliasInput data-profile-alias-input alias={controls.alias} onSave={controls.onSave}
+          className="-mx-1 max-w-full px-1 [field-sizing:content] text-[length:var(--font-caption)] leading-[var(--lh-caption)] text-[var(--text-secondary)]" />
+        <Pencil aria-hidden className="size-3 shrink-0 text-[var(--faint-fg)]" />
+      </label>
     </div>
   )
 }
@@ -450,7 +427,8 @@ function profileDataFields(
       {member.email ? <DataRow field="email" label={t('profile.email')} value={member.email} /> : null}
       {!(isAgent && isGroupProfile) ? (
         <>
-          {aliasControls ? <AliasField controls={aliasControls} /> : null}
+          {/* key: one popover card shows member after member; a draft, pending save or failure belongs to one of them. */}
+          {aliasControls ? <AliasField key={member.id} controls={aliasControls} /> : null}
           {isGroupProfile ? (
             <DataRow field="role" label={t('profile.groupRole')} value={roleLabel} />
           ) : null}

@@ -99,7 +99,7 @@ it('the real room Topics and Agents entries both expose and reset their own expa
   await until('room menu mounted', () => !!harness?.container.querySelector('[data-testid="phone-room-topics"]'))
   for (const [id, title] of [['phone-room-topics', '话题'], ['phone-room-agents', '智能体']] as const) {
     direction(id, false)
-    await expect.element(page.getByTestId(id)).toHaveTextContent(title)
+    await expect.element(page.getByTestId(id)).toHaveAccessibleName(title)
     await page.getByTestId(id).click(); direction(id, true)
     await expect.element(page.getByRole('menu', { name: title, exact: true })).toBeVisible()
     await userEvent.keyboard('{Escape}')

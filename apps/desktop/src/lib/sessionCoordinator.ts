@@ -108,6 +108,13 @@ function userFromSession(session: Session): AuthUser {
   const user = session.user
   return { id: user.id, email: user.email ?? '', nickname: '', identityPending: true, accountKind: accountKindFromMetadata(user.app_metadata) }
 }
+/** The same person in the same identity generation and account kind: who they are, as read, carries over. */
+function sameIdentity(current: SessionCoordinatorSnapshot, next: Session): boolean {
+  return current.user?.id === next.user.id
+    && (current.session?.user.app_metadata?.gugu_identity_generation ?? 0) === (next.user.app_metadata?.gugu_identity_generation ?? 0)
+    && (current.session?.user.app_metadata?.gugu_account_kind ?? 'personal') === (next.user.app_metadata?.gugu_account_kind ?? 'personal')
+}
+function expired(session: Session): boolean { return (session.expires_at ?? Infinity) * 1_000 <= Date.now() }
 function sessionWork(generation: number, session: Session): Work {
   return { generation, userId: session.user.id, accessToken: session.access_token, refreshToken: session.refresh_token }
 }
@@ -120,6 +127,17 @@ export class SessionCoordinator {
   private resumeUnsubscribe: (() => void) | null = null
   private refreshTimer: ReturnType<typeof setTimeout> | null = null
   private readonly recoveredAccessTokens = new Set<string>()
+  /**
+   * Reads of who I am, numbered as they start: only the latest may land, fail or retry (an earlier one answering late
+   * neither shows its answer nor settles the latest one's retry). Someone else signed in, or nobody, moves the number on.
+   */
+  private identityReads = 0
+  /**
+   * Fields of who I am saved here, numbered in order (`saves`). A read answers with what the server held when it fetched
+   * each field: a field saved after that stays on top of its answer, one saved before is in it (a later edit elsewhere wins).
+   */
+  private saves = 0
+  private savedFields: Array<{ save: number; fields: Partial<AuthUser> }> = []
   private refreshFlight: { accessToken: string; settled: Promise<void> } | null = null
   /** A session being stored before it is handed out (acceptSession); the last one started hands out the sign-in. */
   private accepting: Promise<void> | null = null
@@ -162,7 +180,16 @@ export class SessionCoordinator {
     void this.restore()
     return () => this.stop()
   }
-  updateUser = (user: AuthUser): void => { if (this.snapshot.session?.user.id === user.id) this.setSnapshot({ ...this.snapshot, user }) }
+  /**
+   * These fields of `userId` were saved. They go onto who I am now (❌ a copy taken before the save was awaited: it can be
+   * the placeholder of a profile that has landed since), and stay on top of a read that fetched them before the save.
+   */
+  updateUser = (userId: string, fields: Partial<AuthUser>): void => {
+    const user = this.snapshot.user
+    if (this.snapshot.session?.user.id !== userId || user?.id !== userId) return
+    this.savedFields.push({ save: ++this.saves, fields })
+    this.setSnapshot({ ...this.snapshot, user: { ...user, ...fields } })
+  }
   getAccessToken(): string | null { return this.snapshot.session?.access_token ?? null }
   /**
    * #5025 「还不知道是谁」与「没人登录」必须是两个答案。
@@ -324,7 +351,7 @@ export class SessionCoordinator {
     if (current.access_token !== rejected) return current.access_token
     // 刚换来的证又被拒:再换也不会好(比如服务端时钟/签名配置本身错了),交回常规的降级重试,别换证风暴。
     if (this.recoveredAccessTokens.has(rejected)) return null
-    const next = await this.renewedFrom(rejected)
+    const next = await this.renewedFrom(rejected, true)
     if (next === null) return null
     this.recoveredAccessTokens.add(next)
     if (validate && this.snapshot.session) await this.validateSession(this.snapshot.session, this.generation)
@@ -342,15 +369,20 @@ export class SessionCoordinator {
     if (!current || current.user.id !== subjectOf(sent)) return sent
     if (current.access_token !== sent) return current.access_token
     const renewing = this.restoreFlight?.accessToken === sent || this.refreshFlight?.accessToken === sent
-    if (!renewing && (current.expires_at ?? Infinity) * 1_000 > Date.now()) return sent
-    return this.renewedFrom(sent)
+    if (!renewing && !expired(current)) return sent
+    return this.renewedFrom(sent, false)
   }
 
-  /** This sign-in's pass after the one renewal of `sent` (joined if it is out, started if not); null if there is none now. */
-  private async renewedFrom(sent: string): Promise<string | null> {
+  /**
+   * This sign-in's pass after the one renewal of `sent` (joined if it is out, started if not); null if there is none now.
+   * `refused`: the server refused `sent`, so it is spent even if this machine's clock says it is live.
+   */
+  private async renewedFrom(sent: string, refused: boolean): Promise<string | null> {
     const owner = subjectOf(sent)
-    // The flight joined may end with this very pass: the start's restore handing back the stored session as it is. Then
-    // the next turn is a refresh of its own.
+    // The flight joined may end with this very pass: the start's restore handing back the stored session as it is. A live
+    // one nobody refused goes as it is; a refused or expired one gets the next turn, a refresh of its own. ❌ Refresh a
+    // live pass: that is one more /token, and its acceptance drops the start's identity read in flight (my name stayed
+    // empty in my menu).
     for (let turn = 0; turn < 2; turn += 1) {
       // 上一次刷新(或启动恢复)失败、重试已经排上(退避中):不另起一次 —— 刷新吃 429 时那会变成每个数据请求刷一次,
       // 绕过 1/2/5/10/30 s 的退避(#6723 的风暴)。等协调器自己的重试。
@@ -363,6 +395,7 @@ export class SessionCoordinator {
       const next = this.snapshot.session
       if (!next || next.user.id !== owner) return null
       if (next.access_token !== sent) return next.access_token
+      if (!refused && !expired(next)) return sent
     }
     return null
   }
@@ -492,7 +525,7 @@ export class SessionCoordinator {
   private async acceptSession(event: string, session: Session, validate: boolean, expected?: Work, onPublished?: () => void): Promise<void> {
     if (!this.active || (expected && !this.workIsCurrent(expected, false))) { onPublished?.(); return }
     const release = this.beginAuthHandoff()
-    const generation = this.nextGeneration()
+    const generation = this.nextGeneration(sameIdentity(this.snapshot, session))
     const work = sessionWork(generation, session)
     let accepted!: () => void
     const accepting = this.accepting = new Promise<void>((resolve) => { accepted = resolve })
@@ -500,10 +533,7 @@ export class SessionCoordinator {
       try { await this.deps.commitPersistedSession(session, this.generationAbort.signal) }
       catch (error) { if (this.generationIsCurrent(generation)) this.degrade(errorOf(error, 'Session persistence failed')); throw error }
       if (!this.generationIsCurrent(generation)) return
-      const sameIdentity = this.snapshot.user?.id === session.user.id
-        && (this.snapshot.session?.user.app_metadata?.gugu_identity_generation ?? 0) === (session.user.app_metadata?.gugu_identity_generation ?? 0)
-        && (this.snapshot.session?.user.app_metadata?.gugu_account_kind ?? 'personal') === (session.user.app_metadata?.gugu_account_kind ?? 'personal')
-      const previous = sameIdentity ? this.snapshot.user : null
+      const previous = sameIdentity(this.snapshot, session) ? this.snapshot.user : null
       // #7408 Same-owner refresh keeps the generation boundary of existing data requests.
       if (previous) keepAuthSessionBoundary()
       else resetAuthSessionBoundary()
@@ -542,29 +572,70 @@ export class SessionCoordinator {
     void promise.then(clear, clear)
     return promise
   }
+  /**
+   * @@@identity-read-is-the-person's — who I am belongs to the person, not to the pass the read went out with: a renewal of
+   * the same person's pass (a new generation) does not drop it (❌ my name stayed empty in my menu for the whole run). The
+   * read lands on the current session; only someone else signed in, or nobody, ends it. A pass renewed meanwhile makes the
+   * old pass's refusal moot: the read goes again on the validate clock with the current one (❌ recover the old pass).
+   * Only the latest read (`identityReads`) acts on its answer, whichever answers first; fields saved after it went out stay.
+   */
   private async runValidation(session: Session, work: Work): Promise<void> {
+    const own = () => this.workIsCurrent(work)
+    const read = ++this.identityReads
+    /** The account email comes with the identity check (getUser); the profile with the lookup after it (hydrateUser). */
+    const checked = this.saves
+    /** The session to land on while this is still the latest read of the same person signed in; null otherwise. */
+    const latest = () => read === this.identityReads ? this.samePersonSignedIn(session) : null
+    const retry = (error: Error) => { this.degrade(error); this.retryIdentityRead(session) }
     try {
       const { data, error } = await this.deps.getUser(session.access_token)
-      if (!this.workIsCurrent(work)) return
+      if (!latest()) return
       if (error) {
+        if (!own()) { this.retryIdentityRead(session); return }
         if (isRejectedAccessToken(error) && await this.recoverRejectedAccessToken(session.access_token, true) !== null) return
         // 换证路径里可能已经换了会话(刷新成功后的新代验证、或换了号),旧会话的降级别盖到新会话上。
-        if (!this.workIsCurrent(work)) return
-        await this.authCallFailed(error, 'User validation failed', session, 'USER_EXPIRED', 'validate', work, () => this.validateSession(session, work.generation))
+        if (!own()) return
+        // #7172 the server no longer takes this sign-in ⇒ expired; anything else ⇒ read again on the validate clock.
+        if (isPermanentAuthError(error)) { await this.transitionWithoutSession('expired', 'USER_EXPIRED', session); return }
+        retry(errorOf(error, 'User validation failed'))
         return
       }
-      if (!data.user) { this.degrade(new Error('Auth user response was empty without an expiry code')); this.scheduleRetry('validate', work, () => this.validateSession(session, work.generation)); return }
-      if (data.user.id !== session.user.id) { await this.transitionWithoutSession('expired', 'USER_OWNER_DRIFT', session); return }
+      if (!data.user) { retry(new Error('Auth user response was empty without an expiry code')); return }
+      if (data.user.id !== session.user.id) { await this.transitionWithoutSession('expired', 'USER_OWNER_DRIFT', this.snapshot.session); return }
+      const looked = this.saves
       const user = await this.deps.hydrateUser(data.user, AbortSignal.timeout(PROFILE_TIMEOUT_MS))
-      if (!this.workIsCurrent(work)) return
-      if (!user) { this.degrade(new Error('Canonical identity profile is unavailable')); this.scheduleRetry('validate', work, () => this.validateSession(session, work.generation)); return }
+      const current = latest()
+      if (!current) return
+      if (!user) { retry(new Error('Canonical identity profile is unavailable')); return }
       this.resetRetry('validate')
-      this.setSnapshot({ status: this.deps.getPersistedSessionState().warning ? 'degraded' : 'authenticated', session, user, error: this.deps.getPersistedSessionState().warning })
+      // A field saved after this read fetched it stays on top of the answer; one saved before is in the answer.
+      const landed: AuthUser = { ...user }
+      for (const { save, fields } of this.savedFields) {
+        for (const [key, value] of Object.entries(fields) as Array<[keyof AuthUser, never]>) {
+          if (save > (key === 'email' ? checked : looked)) landed[key] = value
+        }
+      }
+      this.savedFields = this.savedFields.filter(({ save }) => save > checked)
+      this.setSnapshot({ status: this.deps.getPersistedSessionState().warning ? 'degraded' : 'authenticated', session: current, user: landed, error: this.deps.getPersistedSessionState().warning })
     } catch (error) {
-      if (!this.workIsCurrent(work)) return
-      this.degrade(errorOf(error, 'User hydration failed'))
-      this.scheduleRetry('validate', work, () => this.validateSession(session, work.generation))
+      if (!latest()) return
+      retry(errorOf(error, 'User hydration failed'))
     }
+  }
+  /** The session now signed in when it is the same person as `session` (its pass may have been renewed); null otherwise. */
+  private samePersonSignedIn(session: Session): Session | null {
+    const current = this.snapshot.session
+    return this.active && current && sameIdentity(this.snapshot, session) ? current : null
+  }
+  /**
+   * Reads who I am again on the validate clock, with the pass signed in when it is due (the same person's, renewed or not).
+   * One key: a failure while one waits swaps in its read and keeps the turn (connection/clock.ts `failed`), so two never run.
+   */
+  private retryIdentityRead(session: Session): void {
+    requests.failed('auth validate', () => {
+      const current = this.samePersonSignedIn(session)
+      if (current) void this.validateSession(current, this.generation)
+    })
   }
 
   /** The link is up again: an expiring session refreshes now, whatever backoff its last failure set. */
@@ -673,11 +744,14 @@ export class SessionCoordinator {
   }
   private clockOf(purpose: RetryPurpose) { return purpose === 'terminal-storage' || purpose === 'mirror' ? this.local : requests }
   private resetRetry(purpose: RetryPurpose): void { this.clockOf(purpose).done(`auth ${purpose}`) }
-  private nextGeneration(): number {
+  /** `samePerson`: the next session is the same person's (a renewed pass); who they are is still being read (runValidation). */
+  private nextGeneration(samePerson = false): number {
     this.generationAbort.abort(); this.generationAbort = new AbortController()
     this.generation += 1; this.terminalFlight = null; this.recoveryFlight = null; this.validationFlight = null
     this.local.clear()
-    for (const purpose of [...NETWORK_RETRIES, 'due']) requests.done(`auth ${purpose}`)
+    for (const purpose of [...NETWORK_RETRIES, 'due']) if (!(samePerson && purpose === 'validate')) requests.done(`auth ${purpose}`)
+    // Someone else, or nobody: reads of who I was are over, saves with them (moved on, ❌ reset: a number could come back).
+    if (!samePerson) { this.identityReads += 1; this.savedFields = [] }
     if (this.refreshTimer) clearTimeout(this.refreshTimer); this.refreshTimer = null
     return this.generation
   }

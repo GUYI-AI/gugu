@@ -57,6 +57,88 @@ async function fixture({ maxBytes = 1024, confirmSticker = false } = {}) {
   return { root, store, job, artifact, cloud, requests, async close() { await rm(root, { recursive: true }) } }
 }
 
+for (const kind of ['group', 'topic', 'dm']) {
+  test(`message_send replies in a ${kind} preserve explicit recipients and only default to a public author`, async () => {
+    const fx = await fixture()
+    try {
+      const rpc = fx.cloud.rpc, writes = []
+      const original = 'dfa78ea2-be3d-4379-abff-2e567dd84bc9'
+      let sender = ownerId
+      fx.cloud.rpc = async (schema, name, args) => {
+        if (name === 'chat_facts') return [{ kind }]
+        if (name === 'messages_by_id_as') return [{ id: original, sender_user_id: sender, chat_id: chatId, is_whisper: false }]
+        if (name === 'send_message_idempotent') {
+          writes.push(args.p_to_user_ids)
+          return [{ id: args.p_message_id }]
+        }
+        return rpc(schema, name, args)
+      }
+      const tool = phoneCommunicationTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store,
+        emit: () => {}, authorize: async () => {} }).find(item => item.name === 'message_send')
+      const reply = { chat_id: chatId, reply_to_message_id: `msg:${original}`, text: 'Noted' }
+      await tool.execute('none', { ...reply, to_user_ids: [] })
+      sender = agent.agentUserId
+      await tool.execute('self', reply)
+      await tool.execute('explicit', { ...reply, to_user_ids: [`user:${ownerId}`] })
+      sender = ownerId
+      await tool.execute('default', reply)
+      await tool.execute('file', { ...reply, file_path: fx.artifact.data.file_path })
+      const shared = JSON.parse(fx.requests.find(([url]) => url.endsWith('/share'))[1].body).files[0]
+      assert.deepEqual(writes, [[], null, [ownerId], kind === 'dm' ? null : [ownerId]])
+      assert.deepEqual(shared.to_user_ids, kind === 'dm' ? [] : [ownerId])
+    } finally { await fx.close() }
+  })
+}
+
+for (const kind of ['group', 'topic']) {
+  const first = 'dfa78ea2-be3d-4379-abff-2e567dd84bc9'
+  const second = '7aa81c46-f598-4cb4-8746-4134acbbcca0'
+  const root = '97e3ade7-cc45-4701-b19b-df3d36e9ee47'
+  for (const [scenario, firstRoot, secondRoot] of [
+    ['main to thread', null, root],
+    ['two posts in one thread', root, root],
+    ['two main posts', null, null],
+  ]) {
+    test(`file replies in a ${kind} (${scenario}) deduplicate only equivalent retries`, async t => {
+      const fx = await fixture()
+      t.after(fx.close)
+      const rpc = fx.cloud.rpc, delivered = []
+      const targets = [[first, firstRoot], [second, secondRoot]]
+      fx.cloud.rpc = async (schema, name, args) => {
+        if (name === 'chat_facts') return [{ kind }]
+        if (name === 'messages_by_id_as') {
+          assert.equal(args.p_as, agent.agentUserId)
+          assert.equal(args.p_chat_id, chatId)
+          return targets.filter(([id]) => id === args.p_id).map(([id, thread_root_id]) => ({
+            id, chat_id: chatId, sender_user_id: ownerId, is_whisper: false, thread_root_id,
+          }))
+        }
+        return rpc(schema, name, args)
+      }
+      const tool = phoneCommunicationTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store,
+        emit: event => { if (event.type === 'file_sent') delivered.push(event.messageId) }, authorize: async () => {} })
+        .find(item => item.name === 'message_send')
+      const reply = async (id, explicit) => (await tool.execute(id + explicit, {
+        chat_id: chatId, file_path: fx.artifact.data.file_path, text: 'Same caption', reply_to_message_id: `msg:${id}`,
+        ...(explicit && { to_user_ids: [`user:${ownerId}`] }),
+      })).details.message_id
+      const receipts = [await reply(first, true), await reply(second, false)]
+      assert.equal(await reply(first, false), receipts[0])
+      assert.equal(await reply(second, true), receipts[1])
+      const shares = fx.requests.filter(([url]) => route(url) === 'share')
+      const sent = shares.flatMap(([, options]) => JSON.parse(options.body).files)
+      assert.deepEqual(sent.map(file => [file.reply_to_message_id, file.thread_root_id]), targets)
+      assert.equal(shares.length, targets.length)
+      assert.ok(sent.every(file => file.chat_id === chatId && file.sender_user_id === agent.agentUserId))
+      assert.deepEqual(sent.map(file => file.to_user_ids), targets.map(() => [ownerId]))
+      assert.equal(new Set(receipts).size, targets.length)
+      assert.deepEqual(receipts, sent.map(file => `msg:${file.message_id}`))
+      assert.deepEqual(delivered, sent.map(file => file.message_id))
+      assert.deepEqual(fx.job.sent, delivered)
+    })
+  }
+}
+
 test('native chunks become an owner-scoped complete artifact and private permission proof never reaches Pi text', async () => {
   const fx = await fixture()
   try {

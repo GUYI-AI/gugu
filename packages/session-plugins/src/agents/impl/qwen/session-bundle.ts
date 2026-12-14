@@ -101,20 +101,18 @@ export const qwenSessionBundleDescriptor = {
       'QWEN_SANDBOX',
     ],
   },
-  // 平台令牌只在子进程环境里(`OPENAI_API_KEY`,两条腿同一个 `applyModelEnv`);终端腿那份 system settings
-  // 只写 `envKey` 的名字(见 `platformModelPatch`)。进程起来后换不了值 ⇒ 到期按原形态重开。
+  // 子进程环境里的 `OPENAI_BASE_URL` / `OPENAI_API_KEY` 是宿主回环中转与宿主口令(两条腿同一个 `applyModelEnv`);
+  // 终端腿那份 system settings 只写 `envKey` 的名字(见 `platformModelPatch`)。网关令牌留在宿主,到期在中转上续 / 换。
   credentialLifecycle: {
     'acp': {
-      delivery: 'child-process-env',
-      originalProcessRefresh: 'unsupported',
+      delivery: 'credential-proxy',
       recovery: 'reopen',
       inferenceOwner: 'provider-process',
       reopenEntry: 'host-session-reload',
       sourceChangeSession: 'preserve',
     },
     'tui': {
-      delivery: 'child-process-env',
-      originalProcessRefresh: 'unsupported',
+      delivery: 'credential-proxy',
       recovery: 'reopen',
       inferenceOwner: 'provider-process',
       reopenEntry: 'host-session-reload',
