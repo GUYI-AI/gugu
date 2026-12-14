@@ -408,6 +408,23 @@ it.each([['topic', 'F27'], ['dm', 'F28']] as const)('Lane B %s: shows participan
   await captureLaneB(flow)
 })
 
+it('Lane B F27: keeps the topic member navigation separate from named faces and the leave icon above its label', async () => {
+  const { host } = await mount('topic', 'details', true, 'zh-CN', 'light', false, undefined, { width: 348, height: 694 })
+  const details = host.querySelector('[data-phone-details=topic]')!
+  const members = details.querySelector('[data-testid=group-settings-members]')!
+  const preview = details.querySelector('[data-testid=phone-topic-member-preview]')!
+  expect(members.getBoundingClientRect().bottom).toBeLessThanOrEqual(preview.getBoundingClientRect().top)
+  expect([...preview.querySelectorAll('li > span[title]')].map(item => item.textContent)).toEqual(expect.arrayContaining(['我', 'Alex']))
+  const name = details.querySelector('[data-testid=group-name-display] > div > span')!
+  expect(getComputedStyle(name).whiteSpace).toBe('nowrap')
+  const leave = page.getByTestId('topic-details-leave')
+  const glyph = leave.element().querySelector('svg')!.getBoundingClientRect()
+  expect(glyph.top).toBeLessThan(leave.element().getBoundingClientRect().top + leave.element().getBoundingClientRect().height / 2)
+  expect(getComputedStyle(leave.element()).flexDirection).toBe('column')
+  await leave.click()
+  await expect.element(page.getByText(i18n.t('messaging:topic.leaveHint'))).toBeVisible()
+})
+
 it('Lane B F42: keeps the phone text document and its file actions visible at narrow width', async () => {
   const { host } = await mountLaneB('group', 'textFile')
   const preview = host.querySelector('[data-testid="message-file-preview-panel"]')!

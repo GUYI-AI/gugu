@@ -3,6 +3,10 @@ import { useTranslation } from 'react-i18next'
 import { chatDisplayName } from '@gugu/core/shared/ui/chatModels'
 import type { ChatItem, NotificationLevel } from '@gugu/core/shared/types/chat'
 import { ChevronLeft, LogOut, MessageSquare } from '@/lib/icons'
+import { Avatar } from '../Avatar'
+import { groupInviteAccess } from '@/lib/groupMemberPermissions'
+import { SettingsNavRow } from './groupSettingsUi'
+import { TopicAddButton } from './RoomCardActions'
 import { chatService } from '@/lib/chat'
 import { rendererLogger } from '@/lib/log'
 import { messageForUser } from '@/lib/userFacingError'
@@ -12,7 +16,7 @@ import { DetailsGroupTitle, DetailsHero, DetailsPage, DetailsRow } from '../deta
 import { Button } from '../ui/Button'
 import { ChatDetailsQuickActions } from './ChatDetailsQuickActions'
 import { ChatManagementActions, PhoneChatDetails } from './ChatManagementActions'
-import { GroupMembersBlock, GroupMembersRow } from './GroupInfoRows'
+import { GroupMembersBlock } from './GroupInfoRows'
 import { TopicNameEdit } from './TopicNameEdit'
 import { groupRoleRevision, useGroupChatSettings } from './useGroupChatSettings'
 import { TopicMark } from './TopicMark'
@@ -45,7 +49,8 @@ export function TopicDetailsMain({ chat, currentUserId, membersPage, onClose, on
   const [leaving, setLeaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const name = chat.name || t('topic.untitled')
-  const memberIds = useUnifiedMembers(snapshot).map((member) => member.id)
+  const roster = useUnifiedMembers(snapshot)
+  const memberIds = roster.map((member) => member.id)
   const total = snapshot ? snapshot.humans.length + snapshot.agents.length : null
 
   if (page === 'members') return onClose ? membersPage(() => setPage('main')) : (
@@ -90,19 +95,36 @@ export function TopicDetailsMain({ chat, currentUserId, membersPage, onClose, on
           <Button variant="secondary" size="sm" disabled={leaving} className="flex-1" onClick={() => setConfirmLeave(false)}>{t('common.cancel')}</Button>
         </div>
       </div>
+    ) : currentUserId && onClose ? (
+      <ButtonPrimitive type="button" data-testid="topic-details-leave" className="gg-phone-topic-leave" onClick={() => setConfirmLeave(true)}>
+        <LogOut size={22} aria-hidden />{t('topic.leave')}
+      </ButtonPrimitive>
     ) : currentUserId ? <DetailsRow icon={<LogOut />} label={t('topic.leave')} testId="topic-details-leave" danger onClick={() => setConfirmLeave(true)} /> : null}
     {error ? <div role="alert" className="px-1 pt-2 text-[length:var(--font-caption)] text-[var(--danger-fg)]">{error}</div> : null}
   </>
   const actions = { activeChat: chat, onSetNotificationLevel, onTogglePinned }
   if (onClose) return <PhoneChatDetails {...actions} onClose={onClose} footer={exit}>
     <div className="gg-room-identity">
-      <div className="gg-room-name">
+      <div className="gg-room-name gg-phone-topic-name">
         <span className="gg-room-topic-mark"><MessageSquare size={20} aria-hidden /></span>
         <TopicNameEdit hero chatId={chat.id} name={name} canEdit={settings?.can_manage === true} />
       </div>
       {sourceName && <small>{t(source?.kind === 'dm' ? 'groupDetails.directTopicSource' : 'groupDetails.topicSource', { name: sourceName })}</small>}
     </div>
-    <GroupMembersRow {...members} />
+    <div className="gg-phone-topic-members-head">
+      <SettingsNavRow title={t('group.memberList.titleTopic')} testId="group-settings-members" onClick={members.onOpen} />
+      <TopicAddButton chat={chat} canAdd={chat.status === 'active' && groupInviteAccess('topic', settings).showInvite} size="sm" />
+    </div>
+    {memberIds.length > 0 && <ul data-testid="phone-topic-member-preview" className="gg-phone-topic-member-preview">
+      {memberIds.slice(0, 5).map((id) => {
+        const person = identitiesById[id]
+        const label = id === currentUserId ? t('topic.memberSelf') : person?.display_name
+        return <li key={id}>
+          <Avatar name={person?.display_name ?? ''} avatarUrl={person?.avatar ?? null} seed={id} size={40} />
+          {label && <span title={label}>{label}</span>}
+        </li>
+      })}
+    </ul>}
   </PhoneChatDetails>
   return (
     <DetailsPage testId="topic-details">

@@ -347,3 +347,26 @@
 [data-theme='light'] [data-phone-details='group'] [data-testid='group-settings-exit'] {
   color: var(--phone-failure-ink, var(--danger-fg)) !important;
 }
+
+/* F27: topic actions and roster are separate rows; the desktop detail card is unchanged. */
+.gg-phone-topic-name [data-testid='group-name-display'] > :first-child > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gg-phone-topic-members-head { display: flex; align-items: center; min-width: 0; }
+.gg-phone-topic-members-head > [data-testid='group-settings-members'] { flex: 1; min-width: 0; }
+.gg-phone-topic-member-preview {
+  display: flex; gap: 8px; overflow-x: auto; list-style: none; margin: 0; padding: 0 8px 12px;
+}
+.gg-phone-topic-member-preview > li {
+  display: flex; flex: 0 0 68px; min-width: 0; flex-direction: column; align-items: center; gap: 4px;
+  font-size: var(--font-caption); line-height: var(--lh-caption);
+}
+.gg-phone-topic-member-preview > li > span:last-child {
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.gg-phone-topic-leave {
+  display: flex; width: 100%; flex-direction: column; align-items: center; gap: 4px; padding: 8px;
+  color: var(--danger-fg); font-size: var(--font-caption); line-height: var(--lh-caption);
+}
