@@ -173,7 +173,8 @@ test('a pending row disappearing during presence read does not block the sibling
     expect(candidates).toEqual([TEST_AGENT_USER_ID, other])
     await removeAgents((row) => row.gugu_user_id === TEST_AGENT_USER_ID, env)
     reply.resolve()
-    await vi.waitFor(() => expect(warn.mock.calls.length + onAgentRosterRemoved.mock.calls.length).toBeGreaterThan(0), { timeout: 1000 })
+    // Wait for the sibling's removal itself: an unrelated host warning (a slow tick) is not the end of this reconcile.
+    await vi.waitFor(() => expect(onAgentRosterRemoved).toHaveBeenCalled(), { timeout: 1000 })
     expect(warn.mock.calls.flat().join(' ')).not.toContain('does not exist')
     expect(onAgentRosterRemoved).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ gugu_user_id: other }), 'cloud-removed', expect.objectContaining({ userId: other }),
