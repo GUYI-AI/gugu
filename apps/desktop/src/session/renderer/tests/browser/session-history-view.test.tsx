@@ -1,5 +1,5 @@
 import { waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
-import { useRef, type ReactNode } from 'react';
+import { act, useRef, type ReactNode } from 'react';
 import { KeyboardDispatcher } from '@renderer/lib/commands/keyboard-dispatcher';
 import { useFindBar } from '@renderer/lib/ui/use-find-bar';
 import { FindBar } from '@renderer/lib/ui/find-bar';
@@ -719,6 +719,24 @@ describe('会话历史(按目录分节)核心合同', () => {
     await vi.waitFor(() =>
       expect(mocks.openLink).toHaveBeenCalledWith({ kind: 'session', sessionId: 'alpha', projectId: 'p1' })
     );
+  });
+
+  it.each([['Enter', 13], ['Enter', 229], ['ArrowUp', 38]] as const)('leaves %s (%i) to the IME without opening or importing a session', async (key, keyCode) => {
+    render();
+    await expandUntil(() => expect(screen.getByTestId('session-history-row').all()).toHaveLength(4));
+    mocks.importLocalSession.mockResolvedValue({ projectId: 'p1', sessionId: 'c1', workingDirectory: '/w', alreadyImported: false });
+    const search = screen.getByTestId('session-history-search').element() as HTMLInputElement;
+    search.focus();
+    for (const target of ['gugu:alpha', 'local:codex-1']) {
+      keydown(search, 'ArrowDown');
+      await vi.waitFor(() => expect(search.getAttribute('aria-activedescendant')).toContain(target));
+    }
+    const event = new KeyboardEvent('keydown', { key, keyCode, isComposing: keyCode !== 229, bubbles: true, cancelable: true });
+    await act(async () => { search.dispatchEvent(event); });
+    expect(mocks.importLocalSession).not.toHaveBeenCalled();
+    expect(mocks.openLink).not.toHaveBeenCalled();
+    expect(search.getAttribute('aria-activedescendant')).toContain('local:codex-1');
+    expect(event.defaultPrevented).toBe(false);
   });
 
   it('未导入的行:方向键 + 回车导入光标那条', async () => {
