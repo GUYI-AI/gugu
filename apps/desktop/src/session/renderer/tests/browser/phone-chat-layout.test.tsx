@@ -471,7 +471,11 @@ it.each([
   ['target-long-b', '年度财务计划讨论组乙'],
 ])('Lane B F32: shows the final distinguishing character for %s before sending', async (id, name) => {
   await mountLaneB('group', 'forward')
-  await page.getByTestId('forward-message-dialog').getByRole('option', { name, exact: true }).click()
+  const picker = page.getByTestId('forward-message-dialog')
+  await expect.element(picker).toBeVisible()
+  const destination = page.elementLocator(picker.element().querySelector(`[data-pick-row="${id}"]`)!)
+  await expect.element(destination).toHaveAttribute('role', 'option')
+  await destination.getByText(name, { exact: true }).click()
   const confirm = page.getByTestId('forward-confirm')
   await expect.element(confirm).toHaveFocus()
   const label = confirm.getByText(name, { exact: true })

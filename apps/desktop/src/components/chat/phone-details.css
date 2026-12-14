@@ -4,7 +4,7 @@
    generic row title. Match the surface, including sheets portalled outside it. */
 [data-phone-details] [data-member-row] .gg-list-row-title,
 [data-testid='group-add-members-sheet'][data-sheet-mobile='true'] .gg-list-row-title,
-[data-testid='forward-message-dialog'][data-sheet-mobile='true'] .gg-list-row-title {
+[data-testid='forward-message-dialog'][data-sheet-mobile='true'] [data-pick-row] .gg-list-row-title {
   font-size: var(--font-prose-phone);
   line-height: var(--lh-prose-phone);
 }
