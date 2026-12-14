@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { htmlSelections } from './html-preview-selection';
+import { HTML_SELECTION_EVENT, htmlSelections } from './html-preview-selection';
 import { useHtmlPreviewAnnotations, type HtmlPreviewAnnotationContext } from './use-html-preview-annotations';
 import { PREVIEW_LINK_MESSAGE_TYPE, PREVIEW_SCROLL_MESSAGE_TYPE, PREVIEW_RESTORE_MESSAGE_TYPE, PREVIEW_RESTORED_MESSAGE_TYPE, PREVIEW_ZOOM_MESSAGE_TYPE, PREVIEW_SET_ZOOM_MESSAGE_TYPE, PREVIEW_SELECTION_MESSAGE_TYPE } from '@/session/shared/preview/preview-link-script';
 import { isFileZoomCommand } from '@/session/shared/preview/file-zoom';
@@ -102,14 +102,15 @@ type PreviewFrameMessage = { type?: string; href?: string; x?: number; y?: numbe
 type SetPreviewZoom = ReturnType<typeof useFileZoom>['setZoom'];
 
 function updatePreviewSelection(frame: HTMLIFrameElement, message: unknown) {
-  const pick = message as { text?: unknown; rect?: Partial<DOMRect> | null };
+  const pick = message as { text?: unknown; rect?: Partial<DOMRect> | null; held?: unknown };
   const { x, y, width, height } = pick.rect ?? {};
   if (typeof pick.text === 'string' && pick.text.length > 0 && pick.text.length <= 16384
     && typeof x === 'number' && Number.isFinite(x) && typeof y === 'number' && Number.isFinite(y)
     && typeof width === 'number' && Number.isFinite(width) && width >= 0
     && typeof height === 'number' && Number.isFinite(height) && height >= 0) {
-    htmlSelections.set(frame, { text: pick.text, rect: { x, y, width, height } });
+    htmlSelections.set(frame, { text: pick.text, rect: { x, y, width, height }, held: pick.held === true });
   } else htmlSelections.delete(frame);
+  frame.dispatchEvent(new Event(HTML_SELECTION_EVENT, { bubbles: true }));
 }
 
 function handleVisibleMessage(data: PreviewFrameMessage | null, frame: HTMLIFrameElement, onLink: (href: string) => boolean,

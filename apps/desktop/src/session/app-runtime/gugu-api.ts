@@ -93,6 +93,8 @@ export interface GuguFiles {
   openTerminal(place: { workspace: string }): Promise<void>;
   /** gugu's selection menu (Copy, Cite, Comment) over a selection in an opened file; `null` takes it away. `rect` in CSS px. @since 60 */
   showSelection(selection: (Selection & { file: FileRef; rect: Box }) | null): void;
+  /** gugu's selection bar with your own buttons, over what the page picked or edits (`rect`; `null`: docked at the bottom), in place of the selection menu; a press calls `onPress(id)`; `null` takes it away. `icon` is a `<gugu-icon>` name. @since 83 */
+  showSelectionBar(bar: { rect: Box | null; items: ({ id: string; label?: string; icon?: string; title?: string; shortcut?: string; divided?: boolean } | { text: string })[]; onPress(id: string): void } | null): void;
   /** The folder's rules. @since 74 */
   rules(place: { chat: string }): Promise<AppFolderRules>;
   /** Replaces the whole text; `''` ends them. `revision`: the one `rules` answered. @since 74 */
