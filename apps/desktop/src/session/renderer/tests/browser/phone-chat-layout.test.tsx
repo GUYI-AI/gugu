@@ -616,8 +616,16 @@ it('Lane B U22/U23/U24/U26: signed topic settings and real controls at 348px', a
   const editRect = edit.element().getBoundingClientRect()
   expect([editRect.x, editRect.width, editRect.height, edit.element().querySelector('svg')!.getBoundingClientRect().width]).toEqual([284, 36, 44, 24])
   const row = details.querySelector<HTMLElement>('[data-testid=group-settings-members]')!
-  expect(['.gg-phone-topic-members-head', '.gg-room-notification > span'].map(selector =>
-    details.querySelector(selector)!.getBoundingClientRect().y - pageTop)).toEqual([156, 328])
+  // k-27, section-by-section from the top of the app (not including the native status bar).
+  const at = (selector: string) => details.querySelector(selector)!.getBoundingClientRect().y - pageTop
+  expect(at('.gg-phone-topic-members-head'), 'member row').toBe(156)
+  expect(at('.gg-phone-topic-member-preview > li > :first-child'), 'first member avatar').toBe(216)
+  expect(at('.gg-phone-topic-member-preview > li > span[title]'), 'first member name').toBe(252)
+  expect(at('.gg-room-notification > span'), 'notification label').toBe(328)
+  expect(at('.gg-room-levels button'), 'first notification option').toBe(364)
+  expect(at('.gg-room-pin > span'), 'pin label').toBe(422)
+  expect(at('.gg-room-pin [data-slot=switch-track]'), 'pin track').toBe(418)
+  expect(at('.gg-phone-topic-leave'), 'leave tile').toBe(468)
   const [people, arrow] = [...row.querySelectorAll('svg')].map(x => x.getBoundingClientRect())
   expect([people.x, people.width, row.querySelector('.gg-room-row-label')!.getBoundingClientRect().x, arrow.x]).toEqual([20, 20, 52, 260])
   const add = page.getByTestId('topic-add-members')

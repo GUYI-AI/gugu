@@ -346,7 +346,7 @@
 .gg-phone-topic-members-head { display: flex; align-items: center; min-width: 0; }
 .gg-phone-topic-members-head > .gg-room-row { flex: 1; min-width: 0; }
 .gg-phone-topic-member-preview {
-  display: flex; gap: 8px; overflow-x: auto; list-style: none; margin: 0; padding: 0 8px 12px;
+  display: flex; gap: 8px; overflow-x: auto; list-style: none; margin: 12px 0 0; padding: 0 8px;
 }
 .gg-phone-topic-member-preview > li {
   display: flex; flex: 0 0 68px; min-width: 0; flex-direction: column; align-items: center; gap: 4px;
@@ -362,6 +362,7 @@
   inline-size: fit-content;
   min-inline-size: 72px;
   min-block-size: 52px;
+  margin-block-start: 12px;
   padding: 8px 12px;
   border-radius: var(--radius-surface);
   text-align: start;
@@ -505,7 +506,7 @@
   background: transparent;
 }
 [data-phone-details='topic'] .gg-phone-topic-member-add svg { inline-size: 24px; block-size: 24px; }
-[data-phone-details='topic'] .gg-room-notification { padding-block-start: 4px; }
+[data-phone-details='topic'] .gg-room-notification { gap: 8px; padding-block-start: 4px; }
 [data-phone-details='topic'] .gg-room-pin [data-slot='switch-track'] { inline-size: 44px; block-size: 28px; }
 [data-phone-details='topic'] .gg-room-pin [data-slot='switch']:not([data-checked]) [data-slot='switch-track'] {
   /* Signed .act .switch uses the selection tint (7.5% foreground). */
