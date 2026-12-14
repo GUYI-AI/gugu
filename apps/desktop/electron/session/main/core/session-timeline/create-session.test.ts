@@ -42,7 +42,7 @@ vi.mock('@main/core/sessions/session-life', () => ({
       return { seq: state.lifeEnqueued.length, state: 'queued' };
     },
     start: () => { state.calls.push('life.start'); },
-    awaitStartIdentity: async () => { state.calls.push('life.awaitStartIdentity'); },
+    awaitStartIdentity: async () => { state.calls.push('life.awaitStartIdentity'); return 'bound'; },
   }),
 }));
 vi.mock('./start-failures', () => ({
@@ -352,7 +352,7 @@ describe('createSession:所选 harness 在这台机器上还没装', () => {
       expect(state.calls).toEqual([
         'ensureAgentInstalled',
         'prepareCreateSession',
-        ...(sessionView === 'general' ? ['life.enqueue', 'life.awaitStartIdentity'] : ['hydrateSession']),
+        ...(sessionView === 'general' ? ['life.awaitStartIdentity', 'life.enqueue'] : ['hydrateSession']),
       ]);
     });
   }

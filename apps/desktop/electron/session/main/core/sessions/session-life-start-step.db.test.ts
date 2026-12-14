@@ -113,35 +113,53 @@ it('lets a caller of startAndAwait go on once the engine is up, before its deliv
 
 it('lets a creation go on once the start it sent passed identity, the later stages still running', async () => {
   const r = rig('process'); await r.owner.signIn('A');
+  const bound = r.owner.awaitStartIdentity('s', 15_000);
   r.owner.start('s');
-  await r.owner.awaitStartIdentity('s');
+  await expect(bound).resolves.toBe('bound');
   // Answered on the way: the engine is not up yet (its process stage is held).
   expect(r.owner.read('s').kind).toBe('starting');
   r.channel.resolve();
   await r.owner.quiescent('s');
-  await r.owner.awaitStartIdentity('s');
+  await expect(r.owner.awaitStartIdentity('s', 15_000)).resolves.toBe('bound');
   await r.owner.signOut();
 });
 
 it('answers a creation with the cause when its start fails to bind the identity', async () => {
   const r = rig('identity'); await r.owner.signIn('A');
+  const bound = r.owner.awaitStartIdentity('s', 15_000);
   r.owner.start('s');
-  const bound = r.owner.awaitStartIdentity('s');
   r.channel.reject(new Error('identity unavailable'));
   await expect(bound).rejects.toThrow('identity unavailable');
   await r.owner.signOut();
 });
 
-it('never starts a session itself: a creation stopped before its answer is told so, and stays stopped', async () => {
+it('follows the run its creation sent: a stop ends it, and a later run is not followed', async () => {
   const r = rig('identity'); await r.owner.signIn('A');
+  const bound = r.owner.awaitStartIdentity('s', 15_000);
   r.owner.start('s');
-  const bound = r.owner.awaitStartIdentity('s');
+  await vi.waitFor(() => expect(r.owner.read('s').kind).toBe('starting'));
   await r.owner.interrupt('s', { k: 'interrupt', reason: 'user-stop' });
-  await expect(bound).rejects.toThrow('before its identity was bound');
+  await expect(bound).resolves.toBe('ended');
   await vi.waitFor(() => expect(r.owner.read('s').kind).toBe('dormant'));
   // The late answer (its workspace came back after the stop) sends no start.
-  await expect(r.owner.awaitStartIdentity('s')).rejects.toThrow('stopped before its identity was bound');
+  await expect(r.owner.awaitStartIdentity('s', 15_000)).resolves.toBe('ended');
   expect(r.owner.read('s').kind).toBe('dormant');
+  await r.owner.signOut();
+});
+
+it('ends a creation wait on its deadline, and when the session is deleted, leaving no waiter', async () => {
+  const r = rig('identity'); await r.owner.signIn('A');
+  const waiters = () => (r.owner as unknown as { startWaiters: Map<string, Set<unknown>> }).startWaiters.get('s')?.size ?? 0;
+  const late = r.owner.awaitStartIdentity('s', 20);
+  r.owner.start('s');
+  await expect(late).resolves.toBe('timeout');
+  expect(waiters()).toBe(0);
+  const deleted = r.owner.awaitStartIdentity('s', 15_000);
+  const deleting = r.owner.interrupt('s', { k: 'interrupt', reason: 'delete' });
+  r.channel.resolve();
+  await deleting;
+  await expect(deleted).resolves.toBe('ended');
+  expect(waiters()).toBe(0);
   await r.owner.signOut();
 });
 

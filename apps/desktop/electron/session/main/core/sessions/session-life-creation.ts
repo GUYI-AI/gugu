@@ -94,17 +94,13 @@ export function claimIdentityCreation(agentUserId: string): () => void {
   return () => { creating.delete(agentUserId); };
 }
 
-/**
- * @@@one-provision - A creation answers once its own start bound the identity (the cloud mint stays in the background):
- * its creator reads that binding next and never provisions. A stop, a delete, an account change or 15 s ends the wait;
- * a creator's read then fails loudly.
- */
-export async function bindAtCreation(sessionId: string): Promise<void> {
+/** @@@one-provision - Opened before a creation's start; answers why that start bound no identity (failed, 15 s) or null. */
+export function bindAtCreation(sessionId: string): () => Promise<string | null> {
   const begun = Date.now();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const outcome = await Promise.race([
-    sessionLife().awaitStartIdentity(sessionId).then(() => 'bound', (error: unknown) => `failed: ${String(error)}`),
-    new Promise<string>((resolve) => { timer = setTimeout(resolve, 15_000, 'timeout'); }),
-  ]).finally(() => clearTimeout(timer));
-  log.info('[one-provision] creation waited for its start\'s identity', { sessionId, outcome, ms: Date.now() - begun });
+  const outcome = sessionLife().awaitStartIdentity(sessionId, 15_000).catch((error: unknown) => `failed: ${String(error)}`).then((result) => {
+    log.info('[one-provision] creation start\'s identity', { sessionId, outcome: result, ms: Date.now() - begun });
+    return result;
+  });
+  return () => outcome.then((result) => result === 'bound' || result === 'ended' ? null
+    : result === 'timeout' ? `Session ${sessionId}: its start bound no identity within 15 s` : result);
 }

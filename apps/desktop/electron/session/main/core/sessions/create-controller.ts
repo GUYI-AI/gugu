@@ -22,6 +22,7 @@ export async function createAndProvision(params: CreateSessionParams) {
   const created = await sessionService.createSessionStartingNow(params);
   if (!created.success) return { stage: 'create' as const, result: created };
   const sessionId = params.sessionConfig.initialSession!.id;
+  const bound = bindAtCreation(sessionId);
   // Created in a chat: the workspace and the first turn go ahead while the chat answers; a refusal takes it back whole.
   const [provisioned, admitted] = await Promise.all([
     provisionWorkspace(sessionId, true).then(
@@ -35,8 +36,8 @@ export async function createAndProvision(params: CreateSessionParams) {
     await withdrawRefusedCreation(params.projectId, sessionId);
     return { stage: 'create' as const, result: admitted };
   }
-  if (provisioned.stage === 'provision' && provisioned.result.success) await bindAtCreation(sessionId);
-  return provisioned;
+  const unbound = provisioned.stage === 'provision' && provisioned.result.success ? await bound() : null;
+  return unbound ? { stage: 'provision-error' as const, message: unbound } : provisioned;
 }
 
 export const sessionCreateController = createRPCController({

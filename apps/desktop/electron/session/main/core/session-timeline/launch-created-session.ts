@@ -23,8 +23,9 @@ export async function launchCreatedSession(input: {
     { success: true; data: { workspaceId: string; path: string } } | { success: false; error: unknown }
   >;
 }): Promise<LaunchOutcome> {
+  let bound: (() => Promise<string | null>) | undefined;
   if (input.runtime === 'acp') {
-    const [{ admitCreationTurns }, { getSessions }] = await Promise.all([
+    const [{ admitCreationTurns, bindAtCreation }, { getSessions }] = await Promise.all([
       import('@main/core/sessions/session-life-creation'),
       import('@main/core/sessions/getSessions'),
     ]);
@@ -33,6 +34,7 @@ export async function launchCreatedSession(input: {
     // session-life starts it and mounts its workspace in its own stage, as a spawn's is: the creation turns are its
     // first pending rows before any wait (a stop pressed meanwhile holds them); startup progress and failure, the
     // workspace's included, are the session's own lifecycle facts from here on.
+    bound = bindAtCreation(session.id);
     try {
       await admitCreationTurns(session);
     } catch (error) {
@@ -49,8 +51,9 @@ export async function launchCreatedSession(input: {
   }
   if (!provision.success) return { ok: false, code: 'provision_failed', detail: JSON.stringify(provision.error) };
 
-  // Its creator reads the session's binding next: answer once its start bound it.
-  if (input.runtime === 'acp') return (await import('@main/core/sessions/session-life-creation')).bindAtCreation(input.sessionId).then(() => ({ ok: true }));
+  const unbound = await bound?.();
+  if (unbound) return { ok: false, code: 'session_start_failed', detail: unbound };
+  if (bound) return { ok: true };
   const { hydrateSession } = await import('@main/core/sessions/hydrateSession');
   try {
     await hydrateSession(input.projectId, input.sessionId);
