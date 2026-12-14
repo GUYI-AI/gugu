@@ -46,3 +46,36 @@ it('resolves vanished waits, resets a cancelled turn, then republishes surviving
     { kind: 'event', event: { type: 'wait', payload: { waitId: 'held', waitKind: 'plan' } } },
   ]);
 });
+
+const exit = { kind: 'adapter-exit', exitCode: 7, message: 'Provider closed', interruptedWork: false } as const;
+
+it.each([
+  { lastTurnOutcome: 'none', lastStopReason: null },
+  { lastTurnOutcome: 'stopped', lastStopReason: 'cancelled' },
+  { lastTurnOutcome: 'stopped', lastStopReason: 'end_turn' },
+  { lastTurnOutcome: 'errored', lastStopReason: null },
+] as const)('does not turn an idle disconnect into a work event after $lastTurnOutcome/$lastStopReason', (last) => {
+  const lost = summary({ lifecycle: 'lost', failure: exit, ...last });
+  expect(deriveAcpAgentStatusActions(summary(last), lost)).toEqual([]);
+  expect(deriveAcpAgentStatusActions(lost, lost)).toEqual([]);
+});
+
+it('honors work interrupted between snapshots, even on a late attachment', () => {
+  const lost = summary({ lifecycle: 'lost', failure: { ...exit, interruptedWork: true } });
+  for (const previous of [undefined, summary()]) {
+    expect(deriveAcpAgentStatusActions(previous, lost)).toMatchObject([{ event: { type: 'error' } }]);
+  }
+});
+
+it('projects the real turn ending when the intermediate ready state was coalesced with a disconnect', () => {
+  const working = summary({ lifecycle: 'working', lastTurnOutcome: 'none', lastStopReason: null });
+  const lost = summary({ lifecycle: 'lost', failure: exit });
+  expect(deriveAcpAgentStatusActions(working, lost)).toMatchObject([{ event: { type: 'stop' } }]);
+  expect(deriveAcpAgentStatusActions(working, { ...lost, lastStopReason: 'cancelled' })).toMatchObject([{ kind: 'reset' }]);
+  const failed = { ...lost, lastTurnOutcome: 'errored' as const, lastStopReason: null, lastTurnError: 'Turn failed' };
+  for (const previous of [working, undefined]) {
+    expect(deriveAcpAgentStatusActions(previous, failed)).toMatchObject([
+      { event: { type: 'error', payload: { message: 'Turn failed' } } },
+    ]);
+  }
+});
