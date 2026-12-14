@@ -89,6 +89,16 @@ it('shows real independent windows and their original update/reset times on hove
   expect(details.textContent).toContain('Test account')
 })
 
+it.each(['zh-CN', 'en-US'] as const)('names short quota windows in minutes on the row and its meters (%s)', async locale => {
+  await setLocalePreference(locale)
+  control.reading = { kind: 'windows', readAt: Date.now(), windows: [1, 15, 59, 60].map(windowMinutes => ({ windowMinutes, usedPercent: 20 })) }
+  render(true, 'codex')
+  await until('all four plan windows are shown', () => host.querySelectorAll('[role="meter"]').length === 4)
+  const labels = locale === 'zh-CN' ? ['1 分钟', '15 分钟', '59 分钟', '1 小时'] : ['1 minute', '15 minutes', '59 minutes', '1 hour']
+  expect.soft(Array.from(host.querySelectorAll('.gg-model-quota-label'), label => label.textContent)).toEqual(labels)
+  expect(Array.from(host.querySelectorAll('[role="meter"]'), meter => meter.getAttribute('aria-label'))).toEqual(labels)
+})
+
 it('draws a plan whose only window is 30 days (ChatGPT Free) instead of calling the reading a failure', async () => {
   control.monthOnly = true
   render(true, 'codex')
