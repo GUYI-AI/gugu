@@ -463,6 +463,7 @@ describe('pluginRegistry', () => {
             // 见 kimi/session-bundle.ts `tuiEditorOverlay`),终端腿收得进,与其余腿同形。
             // ⚠️ 这一格是显式登记的 —— 入站轴缺席即"收得进",所以能收的那些腿一个字都不用写。
             ...(providerId === 'qoder' ? { inbound: 'none' as const } : {}),
+            ...(providerId === 'opencode' ? { terminalInput: expect.objectContaining({ submitSeparationMs: 30 }) } : {}),
           };
       expect(provider.capabilities.sessionBundle.sessionpage['tui'], providerId).toEqual(expected);
     }
@@ -553,18 +554,27 @@ describe('pluginRegistry', () => {
         },
       },
     });
-    // 这一格只有 codex 有:没量到这条约束的家一律不声明,也就一毫秒都不多付。
+    // 这一格只有量到这条约束的家才有(codex #4525、opencode #5588):没量到的一律不声明,也就一毫秒都不多付。
     const terminalInputDeclarers = pluginRegistry.getAll()
       .filter((provider) => provider.capabilities.sessionBundle.sessionpage['tui']?.terminalInput)
       .map((provider) => provider.metadata.id);
-    expect(terminalInputDeclarers).toEqual(['codex']);
+    expect(terminalInputDeclarers).toEqual(['codex', 'opencode']);
     expect(pluginRegistry.get('opencode')!.capabilities.sessionBundle.sessionpage).toEqual({
       'acp': {
         identity: 'addressable',
         messageTransport: 'router',
         injection: { timing: 'next-tool-call', evidence: expect.stringContaining('anomalyco/opencode@a3647eb025c7') },
       },
-      'tui': { identity: 'addressable', messageTransport: 'local-session' },
+      'tui': {
+        identity: 'addressable',
+        messageTransport: 'local-session',
+        // 回车之后紧跟的输入被并进那一行(#5588)。
+        terminalInput: {
+          submitSeparationMs: 30,
+          evidence: expect.stringContaining('5588'),
+          measurement: expect.stringContaining('15ms'),
+        },
+      },
     });
     expect(pluginRegistry.get('gemini')!.capabilities.sessionBundle.sessionpage).toEqual({
       // next-tool-call 铺开第二批(2026-09-01):gemini ACP 腿升档,实测

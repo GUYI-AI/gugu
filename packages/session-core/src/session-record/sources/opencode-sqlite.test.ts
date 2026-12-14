@@ -218,7 +218,7 @@ describe('opencode sqlite 记录源', () => {
 
     it('completed 的工具 part 折成 done', async () => {
       const { timeline } = await build();
-      const tools = collectItems(timeline.getSnapshot().turns).filter(
+      const tools = collectItems((await timeline.getSnapshot()).turns).filter(
         (item): item is ToolItemView => item.kind.endsWith('-tool-call')
       );
       expect(tools).toHaveLength(1);
@@ -255,7 +255,7 @@ describe('opencode sqlite 记录源', () => {
       const { dbPath, fixture, timeline } = await build();
       const seen: TimelineAfterResult[] = [];
       disposers.push(
-        timeline.subscribe(timeline.getSnapshot().cursor, (result) => seen.push(result))
+        timeline.subscribe((await timeline.getSnapshot()).cursor, (result) => seen.push(result))
       );
 
       const writer = new Database(dbPath);
@@ -314,7 +314,7 @@ describe('opencode sqlite 记录源', () => {
       writer.close();
 
       await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
-      const texts = collectItems(timeline.getSnapshot().turns)
+      const texts = collectItems((await timeline.getSnapshot()).turns)
         .filter((item) => item.kind === 'message')
         .map((item) => item as { role: string; text: string });
       const mine = texts.find((item) => item.text.includes('这句是我说的'));
@@ -504,7 +504,7 @@ describe('mimocode 库(opencode 族)', () => {
     });
     const timeline = await createSessionTimeline(source, { sessionId: 'conv-mimocode' });
     disposers.push(() => timeline.dispose());
-    const turns = timeline.getSnapshot().turns;
+    const turns = (await timeline.getSnapshot()).turns;
     expect(turns).toHaveLength(1);
     const error = (JSON.parse(assistant.data) as { error: { data: { message: string; statusCode: number } } }).error.data;
     expect(turns[0].outcome).toMatchObject({ kind: 'error', said: `${error.message} (HTTP ${error.statusCode})` });
@@ -520,7 +520,7 @@ describe('mimocode 库(opencode 族)', () => {
     });
     const timeline = await createSessionTimeline(source, { sessionId: 'conv-mimocode-mixed' });
     disposers.push(() => timeline.dispose());
-    const turns = timeline.getSnapshot().turns;
+    const turns = (await timeline.getSnapshot()).turns;
     // 第一轮里有七步 tool-calls、中间还夹一条只有 synthetic 文本的用户消息，它们都不另起一轮。
     expect(turns).toHaveLength(2);
     for (const turn of turns) expect(turn.outcome?.kind).toBe('done');
@@ -606,7 +606,7 @@ describe('question 进结算(#7035)', () => {
       db.close();
       await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
     };
-    const settlement = () => timeline.getSnapshot().settlements.find((s) => s.itemId === CALL);
+    const settlement = async () => (await timeline.getSnapshot()).settlements.find((s) => s.itemId === CALL);
     return { timeline, write, settlement };
   }
 
@@ -614,11 +614,11 @@ describe('question 进结算(#7035)', () => {
     const { timeline, write, settlement } = await build();
     await write({ status: 'pending', input: {} }, true);
     // 阳控:此时已经认出是一道提问,只是还没有题目。
-    expect(settlement()).toMatchObject({ kind: 'question', state: 'pending' });
-    expect(settlement()?.questions).toBeUndefined();
+    expect((await settlement())).toMatchObject({ kind: 'question', state: 'pending' });
+    expect((await settlement())?.questions).toBeUndefined();
 
     await write({ status: 'running', input });
-    expect(settlement()).toMatchObject({
+    expect((await settlement())).toMatchObject({
       title: 'Which pets do you like?',
       questions: [{ question: 'Which pets do you like?', header: 'Pets', multiSelect: true, options: [{ optionId: 'Cats' }, { optionId: 'Dogs' }] }],
     });
@@ -626,7 +626,7 @@ describe('question 进结算(#7035)', () => {
 
     await write({ status: 'error', input, error: 'The user dismissed this question' });
     expect(timeline.questionOpen(CALL)).toBe(false);
-    expect(settlement()).toMatchObject({ state: 'cancelled', resultRecorded: true });
+    expect((await settlement())).toMatchObject({ state: 'cancelled', resultRecorded: true });
   });
 
   // 10-12:opencode 关掉一问是 error(上一格),答了是正常结束 ⇒ 没人在咕咕里认领时写「已在其他端回答」。
@@ -640,7 +640,7 @@ describe('question 进结算(#7035)', () => {
       output: 'User has answered your questions: "Which pets do you like?"="Cats". You can now continue with the user\'s answers in mind.',
       metadata: { answers: [['Cats']], truncated: false },
     });
-    expect(settlement()).toMatchObject({ state: 'resolved', resolvedBy: null, resultRecorded: true });
+    expect((await settlement())).toMatchObject({ state: 'resolved', resolvedBy: null, resultRecorded: true });
   });
 });
 

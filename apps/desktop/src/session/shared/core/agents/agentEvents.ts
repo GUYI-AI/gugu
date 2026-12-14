@@ -1,6 +1,6 @@
 import { defineEvent } from '@shared/lib/ipc/events';
 
-export type AgentEventType =
+type AgentEventType =
   | 'notification'
   | 'stop'
   | 'error'

@@ -69,8 +69,10 @@ export function installProgressLine(
         : formatBytes(done)
     )
   }
-  if (progress.bytesPerSecond) parts.push(`${formatBytes(progress.bytesPerSecond)}/s`)
-  if (progress.etaSeconds !== undefined) {
+  // A rate-only report has no byte count; only an explicit zero means the progress text should wait.
+  const showRate = progress.bytesDone !== 0
+  if (showRate && progress.bytesPerSecond) parts.push(`${formatBytes(progress.bytesPerSecond)}/s`)
+  if (showRate && progress.etaSeconds !== undefined) {
     parts.push(
       progress.etaSeconds >= 60
         ? translate('agentsPage.installEtaMinutes', {

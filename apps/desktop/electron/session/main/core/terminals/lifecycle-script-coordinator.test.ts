@@ -57,6 +57,10 @@ class FakePty implements Pty {
   private dataHandlers: Array<(data: string) => void> = [];
   private exitHandlers: Array<(info: PtyExitInfo) => void> = [];
 
+  isWritable(): boolean {
+    return true;
+  }
+
   write(data: string): void {
     this.writes.push(data);
     changed();
@@ -266,6 +270,7 @@ describe('runLifecycleScriptWithPolicy', () => {
 
     const ptySessionId = 'project-1:workspace-1:script-lifecycle-run';
     const pty = {
+      isWritable: () => true,
       write: vi.fn(),
       resize: vi.fn(),
       kill: vi.fn(),
@@ -383,6 +388,7 @@ describe('runLifecycleScriptWithPolicy', () => {
   it('does not record a stale stopped state when stopping an idle lifecycle prompt', async () => {
     const ptySessionId = 'project-idle:workspace-idle:script-lifecycle-run';
     const pty = {
+      isWritable: () => true,
       write: vi.fn(),
       resize: vi.fn(),
       kill: vi.fn(),

@@ -284,6 +284,54 @@ describe('TextModelRegistry', () => {
     fileMocks.readFile.mockImplementation(async () => read('in the workspace'));
   });
 
+  it('uses the queued disk change when the previous read rejects, even on immediate reopen', async () => {
+    const registry = new TextModelRegistry();
+    const inputs = ['project', 'workspace', '/ws', 'queued.md', 'markdown'] as const;
+    fileMocks.readFile.mockResolvedValueOnce({
+      success: true, data: { content: 'old', binary: false, truncated: false, totalSize: 3 },
+    });
+    const uri = await registry.registerModel(...inputs, 'disk');
+    await registry.registerModel(...inputs, 'buffer');
+    const disk = registry.toDiskUri(uri);
+    let interrupt!: (error: Error) => void;
+    let started!: () => void;
+    const reading = new Promise<void>(resolve => { started = resolve; });
+    fileMocks.readFile.mockImplementationOnce(() => new Promise<never>((_, reject) => {
+      interrupt = reject;
+      started();
+    }));
+
+    const first = registry.invalidateModel(disk);
+    await reading;
+    const changed = registry.invalidateModel(disk);
+    const resynced = registry.invalidateModel(disk);
+    interrupt(new Error('read interrupted'));
+    const results = await Promise.allSettled([first, changed, resynced]);
+
+    expect(registry.getValue(uri)).toBe('in the workspace');
+    expect(registry.getDiskValue(uri)).toBe('in the workspace');
+    expect(results.every(result => result.status === 'fulfilled')).toBe(true);
+    expect(fileMocks.readFile).toHaveBeenCalledTimes(3); // registration, interrupted, one coalesced read
+    expect(registry.isDirty(uri)).toBe(false);
+    registry.unregisterModel(uri);
+    registry.unregisterModel(disk);
+    await registry.registerModel(...inputs, 'disk');
+    await registry.registerModel(...inputs, 'buffer');
+    expect(registry.getValue(uri)).toBe('in the workspace');
+    expect(fileMocks.readFile).toHaveBeenCalledTimes(3);
+  });
+
+  it('still rejects a disk refresh with no queued change instead of retrying on its own', async () => {
+    const registry = new TextModelRegistry();
+    const uri = await registry.registerModel('project', 'workspace', '/ws', 'alone.md', 'markdown', 'disk');
+    const disk = registry.toDiskUri(uri);
+    fileMocks.readFile.mockRejectedValueOnce(new Error('read interrupted'));
+    await expect(registry.invalidateModel(disk)).rejects.toThrow('read interrupted');
+    expect(fileMocks.readFile).toHaveBeenCalledTimes(2);
+    await registry.invalidateModel(disk);
+    expect(fileMocks.readFile).toHaveBeenCalledTimes(3);
+  });
+
   it('reads once more when a file reads empty where it was not, and takes it only if it is still empty', async () => {
     const registry = new TextModelRegistry();
     const uri = await registry.registerModel('project', 'workspace', '/ws', 'empty.md', 'markdown', 'disk');

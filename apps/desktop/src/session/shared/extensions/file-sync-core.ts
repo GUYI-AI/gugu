@@ -702,7 +702,9 @@ export class FileSyncRelay {
       if (asAgent !== null) this.flushWaiting(asAgent, socket);
     } catch (error) {
       this.platform.warn('File sync: could not open the connection', { message: error instanceof Error ? error.message : String(error) });
-      if (asAgent !== null) this.flushWaiting(asAgent, null);
+      // No socket was made, so no close will tell waiting pages to reconnect. The timer below only serves orphan wills.
+      if (asAgent === null) this.tellWaiting({ t: 'down', code: 1006, reason: 'no-connection' });
+      else this.flushWaiting(asAgent, null);
       this.scheduleReconnect();
     } finally {
       this.opening.delete(identity);

@@ -46,15 +46,15 @@ export default {
       "filterClear": "清空筛选",
       "filterNoMatch": "没有名称包含「{{query}}」的项",
       "newFolder": "新建文件夹",
-      "newFolderPlaceholder": "文件夹名，回车创建",
-      "newFolderCreate": "创建",
+      "newFolderPlaceholder": "文件夹名，回车新建",
+      "newFolderCreate": "新建",
       "newFolderError": {
         "empty": "请输入文件夹名",
         "invalid": "文件夹名不能是 . 或 ..，也不能带 /",
         "exists": "已有同名项",
         "permission": "没有权限在这里新建文件夹",
         "unsupported": "该设备上的咕咕版本过旧，无法新建文件夹",
-        "unknown": "创建失败，请重试"
+        "unknown": "新建文件夹失败，请重试"
       },
       "broadRoot": "这是根目录，智能体将可以修改该设备上的所有文件。建议选择具体的文件夹。",
       "broadHome": "这是主目录，智能体将可以修改其中的所有文件。建议选择具体的文件夹。",
@@ -83,7 +83,7 @@ export default {
     "stateWord": {
       "editing": "编辑中",
       "executing": "执行中",
-      "messaging": "回群消息",
+      "messaging": "发送消息中",
       "reading": "查阅中",
       "running": "运行中",
       "searching": "检索中",
@@ -162,7 +162,7 @@ export default {
       "upload": "上传图片",
       "uploadHint": "PNG、JPEG、GIF 或 WebP，最大 5 MB"
     },
-    "profileUnread": "读不到这个智能体的资料。",
+    "profileUnread": "无法读取该智能体的资料。",
     "share": {
       "copied": "已复制",
       "copy": "复制",
