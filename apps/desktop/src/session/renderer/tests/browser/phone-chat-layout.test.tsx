@@ -403,12 +403,15 @@ it.each([
     models: [{ id: 'gpt-6', name: 'GPT-6', description: 'ChatGPT Plus', subscription: true, source: 'harness' }] })
   const { host } = await mountLaneB('group', 'messages')
   const header = host.querySelector<HTMLElement>('[data-chat-area-header]')!
-  const create = page.elementLocator(header).getByRole('button', { name: '新建智能体', exact: true })
-  expect(create.element().classList.contains('gg-room-create')).toBe(true)
-  const target = create.element().getBoundingClientRect()
+  const create = page.getByRole('button', { name: '新建智能体', exact: true })
+  const createButton = create.element()
+  expect(header.contains(createButton)).toBe(true)
+  expect(createButton.classList.contains('gg-room-create')).toBe(true)
+  const target = createButton.getBoundingClientRect()
   expect([target.width, target.height]).toEqual([44, 44])
   const heading = header.querySelector('.gg-phone-conversation-heading')!.getBoundingClientRect()
   expect(heading.right).toBeLessThanOrEqual(target.left)
+  expect(createButton.contains(document.elementFromPoint(target.x + target.width / 2, target.y + target.height / 2))).toBe(true)
   await create.click()
 
   const sheet = page.getByTestId('phone-group-agent-sheet')
