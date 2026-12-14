@@ -657,49 +657,56 @@
       "stroke": "currentColor",
       "strokeWidth": 1.7,
       "strokeLinecap": "round",
-      "strokeLinejoin": "round"
+      "strokeLinejoin": "round",
+      "className": ""
     },
     "PhoneMessageSelectText": {
       "fill": "none",
       "stroke": "currentColor",
       "strokeWidth": 1.7,
       "strokeLinecap": "round",
-      "strokeLinejoin": "round"
+      "strokeLinejoin": "round",
+      "className": ""
     },
     "PhoneMessageForward": {
       "fill": "none",
       "stroke": "currentColor",
       "strokeWidth": 1.7,
       "strokeLinecap": "round",
-      "strokeLinejoin": "round"
+      "strokeLinejoin": "round",
+      "className": ""
     },
     "PhoneMessageCopy": {
       "fill": "none",
       "stroke": "currentColor",
       "strokeWidth": 1.7,
       "strokeLinecap": "round",
-      "strokeLinejoin": "round"
+      "strokeLinejoin": "round",
+      "className": ""
     },
     "PhoneMessageDownload": {
       "fill": "none",
       "stroke": "currentColor",
       "strokeWidth": 1.7,
       "strokeLinecap": "round",
-      "strokeLinejoin": "round"
+      "strokeLinejoin": "round",
+      "className": ""
     },
     "PhoneMessageSticker": {
       "fill": "none",
       "stroke": "currentColor",
       "strokeWidth": 1.7,
       "strokeLinecap": "round",
-      "strokeLinejoin": "round"
+      "strokeLinejoin": "round",
+      "className": ""
     },
     "PhoneMessageDelete": {
       "fill": "none",
       "stroke": "currentColor",
       "strokeWidth": 1.7,
       "strokeLinecap": "round",
-      "strokeLinejoin": "round"
+      "strokeLinejoin": "round",
+      "className": ""
     }
   }
 }
