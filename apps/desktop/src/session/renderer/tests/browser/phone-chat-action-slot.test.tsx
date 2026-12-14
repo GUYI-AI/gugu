@@ -744,6 +744,26 @@ it.each([
   }
 })
 
+it.each(['attachments', 'expressions', 'editor'])('holds the tray until the first keyboard resize via %s', async route => {
+  const { root } = await mount('im', 'light', true)
+  await page.viewport(375, 808)
+  const u = view(root)
+  const key = route === 'expressions' ? u.expression() : u.attach()
+  const panel = () => root.querySelector<HTMLElement>('[data-testid="chat-composer-phone-panel"]')
+  await page.elementLocator(key).click()
+  await until('the unmeasured tray fills its slot', () => panel()?.getBoundingClientRect().height === 296)
+  const top = u.input.getBoundingClientRect().top
+
+  // The first native keyboard observation may arrive after the WebView has already shrunk.
+  await page.elementLocator(route === 'editor' ? u.editor : key).click()
+  await until('the original editor has focus', () => document.activeElement === u.editor)
+  expect(panel()?.inert, 'a falling tray would still occupy space above the IME').toBe(false)
+  await page.viewport(375, 512)
+  await until('the phone shell has resized', () => u.get('.gg-phone-viewport-shell').getBoundingClientRect().height === 512)
+  expect(u.input.getBoundingClientRect().top).toBe(top)
+  expect(panel()).toBeNull()
+})
+
 it('returns focus and releases the attachment tray even without a resize', async () => {
   const { root } = await mount('im', 'light', true)
   await page.viewport(375, 808)

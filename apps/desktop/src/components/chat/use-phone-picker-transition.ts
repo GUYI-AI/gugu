@@ -47,15 +47,12 @@ export function usePhonePickerTransition(enabled: boolean, panelOpen: boolean, c
 
   const returnToKeyboard = useCallback(() => {
     if (!enabled || !panelOpen) return
-    // No measured IME on a browser with a hardware keyboard: a trusted focus still restores the editor.
-    if (!viewport || !frame.current.width || heights.pickerHeight === MEASURED_PANEL_FALLBACK && viewport.keyboardVisible == null) {
-      completeReturn()
-      return
-    }
+    if (!viewport || !frame.current.width) return completeReturn()
+    // Android can resize before its first IME notification. Starting a fall now would keep the tray above the rising keyboard.
     setReturning(true)
     resetTimer()
     timer.current = setTimeout(completeReturn, 700)
-  }, [completeReturn, enabled, heights.pickerHeight, panelOpen, resetTimer, viewport])
+  }, [completeReturn, enabled, panelOpen, resetTimer, viewport])
   useEffect(() => resetTimer, [resetTimer])
   return { ...heights, returnToKeyboard, cancelReturn }
 }
