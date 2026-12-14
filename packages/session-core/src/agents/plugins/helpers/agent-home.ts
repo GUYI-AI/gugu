@@ -79,16 +79,25 @@ export function nativeHomeRoot(
 /**
  * 原生配置根的候选:环境变量那份在前、默认那份在后,去重。覆盖不是替换 —— 挪过家的机器上默认目录里
  * 还留着旧会话,扫记录的读者扫全部;只问「现在用哪一份」的读者取第一个。
+ * A best-effort scanner may report a missing default and keep its explicit candidate.
  */
 export function nativeHomeRoots(
   nativeHome: NativeHome,
   env: Record<string, string | undefined>,
-  osHomeDir: string
+  osHomeDir: string,
+  onDefaultUnavailable?: (error: unknown) => void,
 ): string[] {
-  const roots: string[] = [];
-  for (const root of [env[nativeHome.envVar]?.trim(), nativeDefaultRoot(nativeHome, osHomeDir)]) {
-    if (root && !roots.includes(root)) roots.push(root);
+  const override = env[nativeHome.envVar]?.trim();
+  const roots = override ? [override] : [];
+  let fallback: string;
+  try {
+    fallback = nativeDefaultRoot(nativeHome, osHomeDir);
+  } catch (error) {
+    if (!onDefaultUnavailable) throw error;
+    onDefaultUnavailable(error);
+    return roots;
   }
+  if (fallback !== override) roots.push(fallback);
   return roots;
 }
 

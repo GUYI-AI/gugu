@@ -79,7 +79,10 @@ export function transcriptScanOptions(
     const providerId = engineIdForAgentType(source)
     if (!providerId) throw new Error(`transcript source '${source}' has no engine id`)
     try {
-      nativeHomes[source] = nativeHomeRoots(requireNativeHome(providerId), env, osHomeDir)
+      nativeHomes[source] = nativeHomeRoots(requireNativeHome(providerId), env, osHomeDir, (error) => {
+        createLogger('sessionpage/local-sessions').warn({ source, error: error instanceof Error ? error.name : typeof error },
+          'Could not resolve the default configuration root; scanning the other roots')
+      })
       const bundle = pluginRegistry.get(providerId)?.capabilities.sessionBundle
       const managed = bundle && resolveAgentHome({
         providerId, injectionMode: bundle.injectionMode, configRoot: bundle.configRoot,

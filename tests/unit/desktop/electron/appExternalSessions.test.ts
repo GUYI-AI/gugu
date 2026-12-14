@@ -2,11 +2,16 @@ import { mkdtemp, mkdir, rm, writeFile, unlink, symlink, utimes } from 'node:fs/
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
+const profile = vi.hoisted(() => ({ unavailable: false }))
+
 // Codex's default root hangs off the account's profile folder on Windows (`harnessOsHome`, via `os.userInfo()`): keep it
 // on a fixture folder so no run lists the real user's ~/.codex.
 vi.mock('node:os', async (importOriginal) => {
   const os = await importOriginal<typeof import('node:os')>()
-  const userInfo = (() => ({ ...os.userInfo(), homedir: `${os.tmpdir()}/gugu-test-no-profile` })) as unknown as typeof os.userInfo
+  const userInfo = (() => {
+    if (profile.unavailable) throw new Error('synthetic delayed profile failure')
+    return { uid: 1, gid: 1, username: 'fixture', shell: null, homedir: join(os.tmpdir(), 'gugu-test-no-profile') }
+  }) as unknown as typeof os.userInfo
   return { ...os, default: { ...os, userInfo }, userInfo }
 })
 import { createHostLocalSessionSource, transcriptScanOptions, type HostLocalSessionSource } from '../../../../apps/desktop/electron/sessionpage/local-session-source'
@@ -16,6 +21,27 @@ const sources: HostLocalSessionSource[] = []
 afterEach(async () => {
   await Promise.all(sources.splice(0).map((source) => source.dispose()))
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })))
+})
+
+it('keeps the explicit and managed roots when Windows Profile resolution throws', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'app-sessions-no-profile-'))
+  roots.push(root)
+  const native = join(root, 'native')
+  const gugu = join(root, 'gugu')
+  const env = { GUGU_HOME: gugu, CODEX_HOME: native }
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+  profile.unavailable = true
+  let options: ReturnType<typeof transcriptScanOptions>
+  try {
+    Object.defineProperty(process, 'platform', { ...platform, value: 'win32' })
+    options = transcriptScanOptions(env, join(root, 'home'))
+  } finally {
+    Object.defineProperty(process, 'platform', platform)
+    profile.unavailable = false
+  }
+  expect(options.nativeHomes.codex).toEqual([native])
+  expect(options.managedHomes?.codex).toEqual([join(gugu, 'agent-homes', 'codex', '.codex')])
+  expect(options.nativeHomes?.['claude-code']).toEqual([join(root, 'home', '.claude')])
 })
 
 it('reads only an indexed source/path, pages turns, and retains the realpath boundary after indexing', async () => {

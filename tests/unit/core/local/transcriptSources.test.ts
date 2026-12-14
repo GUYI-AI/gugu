@@ -403,13 +403,14 @@ describe('扫描根来自插件的 nativeHome（B3）', () => {
     expect(unset).toEqual([old])
   })
 
-  it('一家的根算不出来(账户没有 profile 目录)时只把这一家排除在扫描外,其它照常', () => {
+  it('账户没有 profile 目录时只跳过原生默认根，托管目录和其它渠道照常', () => {
     const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
     Object.defineProperty(process, 'platform', { value: 'win32' })
     profileHome.dir = 'unavailable'
     try {
       const options = transcriptScanOptions({ GUGU_HOME: join(dir, 'gugu') }, join(dir, 'home'))
-      expect([options.nativeHomes.codex, options.managedHomes?.codex]).toEqual([[], []])
+      expect(options.nativeHomes.codex).toEqual([])
+      expect(options.managedHomes?.codex).toEqual([join(dir, 'gugu', 'agent-homes', 'codex', '.codex')])
       expect(options.nativeHomes['claude-code']).toEqual([join(dir, 'home', '.claude')])
     } finally {
       Object.defineProperty(process, 'platform', platform)

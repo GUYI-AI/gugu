@@ -37,9 +37,22 @@ function homeOrDefer(providerId: string): ReturnType<typeof homeFor> {
   try {
     return homeFor(providerId);
   } catch (error) {
-    log.error('Could not resolve the person\'s configuration root; deferring this harness', { providerId, error: error instanceof Error ? error.name : typeof error });
-    reportAgentHomeMigrationFailure(error, 'inventory');
-    return null;
+    return deferHome(providerId, error);
+  }
+}
+
+function deferHome(providerId: string, error: unknown): null {
+  log.error('Could not resolve the person\'s configuration root; deferring this harness', { providerId, error: error instanceof Error ? error.name : typeof error });
+  reportAgentHomeMigrationFailure(error, 'inventory');
+  return null;
+}
+
+/** Resolve the lazy source root at the read boundary, not while obtaining a managed home. */
+function sourceRootOrDefer(home: AgentHome): string | null {
+  try {
+    return home.userConfigRoot;
+  } catch (error) {
+    return deferHome(home.providerId, error);
   }
 }
 /**
@@ -77,7 +90,7 @@ function admitAutomaticImports(providers: ReadonlySet<string>): Promise<void> {
     const entries = [];
     for (const providerId of providers) {
       const home = homeOrDefer(providerId);
-      if (home && !await readAgentHomeMarker(home)) entries.push({ home, groups: new Set(defaultAgentHomeGroups(home.importGroups)) });
+      if (home && !await readAgentHomeMarker(home) && sourceRootOrDefer(home) !== null) entries.push({ home, groups: new Set(defaultAgentHomeGroups(home.importGroups)) });
     }
     await checkAgentHomeImportSpace(entries);
   })().catch((error: unknown) => {
@@ -238,7 +251,9 @@ async function hasFirstInstallSource(home: AgentHome): Promise<boolean> {
   if (await readAgentHomeMarker(home)) return false;
   // Detection is read-only and does not require the original CLI to remain
   // installed. An absent or empty native directory is not an import offer.
-  const entries = await readdir(home.userConfigRoot).catch((error: NodeJS.ErrnoException) => {
+  const root = sourceRootOrDefer(home);
+  if (root === null) return false;
+  const entries = await readdir(root).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return [];
     throw error;
   });
@@ -316,7 +331,7 @@ export async function scanAgentHomes(providerIds?: readonly string[], upgradedOn
     if (providerIds && !providerIds.includes(providerId)) continue;
     if (availableOnly && localDependencyManager.get(providerId as DependencyId)?.status !== 'available') continue;
     const home = homeOrDefer(providerId);
-    if (!home || (firstInstallOnly && !await hasFirstInstallSource(home))) continue;
+    if (!home || (firstInstallOnly ? !await hasFirstInstallSource(home) : sourceRootOrDefer(home) === null)) continue;
     const row = await scanResolvedAgentHome(home, providerId, plugin.metadata.name, upgradedOnly);
     if (row) rows.push(firstInstallOnly ? { ...row, signedIn: await hasTerminalSignIn(home, providerId) } : row);
   }
