@@ -55,6 +55,7 @@ vi.mock('./repo-root', () => ({
   findRepoRoot: async (directory: string) => {
     mocks.rootAsks += 1
     if (directory === mocks.rootFails) throw Object.assign(new Error('EIO: i/o error'), { code: 'EIO' })
+    if (directory === '/odd') throw new Error('an internal diagnostic, not for an App')
     const hit = Object.keys(mocks.repoRoots)
       .sort((a, b) => b.length - a.length)
       .find((prefix) => directory === prefix || directory.startsWith(`${prefix}/`));
@@ -352,6 +353,13 @@ describe('listSessionHistory', () => {
       expect(index.groups).toEqual([{ path: '/broken', group: { key: '/broken', label: null, groupError: 'EIO' } }])
       expect(index.rows).toHaveLength(1)
     } finally { mocks.rootFails = null }
+  })
+
+  it('Apps: a failure with no errno is said as "unreadable", never as the exception\'s own text', async () => {
+    mocks.localRows = [local({ providerSessionId: 'O1', cwd: '/repo/pkg' })]
+    const index = await indexSessionsForApp({ groupPaths: ['/odd'] })
+    expect(index.groups).toEqual([{ path: '/odd', group: { key: '/odd', label: null, groupError: 'unreadable' } }])
+    expect(JSON.stringify(index)).not.toContain('diagnostic')
   })
 
   it('Apps: a folder git calls "not a repository" is a plain folder; any other git failure stays on its own group', async () => {

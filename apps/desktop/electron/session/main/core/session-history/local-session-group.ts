@@ -7,7 +7,10 @@ import { createLogger } from '../../../../foundation/lib/logger';
 
 const log = createLogger('session-history/groups');
 
-/** `failed`: why this folder could not be grouped this time; it stands by itself, and the next request reads it again. */
+/**
+ * `failed`: why this folder could not be grouped this time, as its errno (`unreadable` when there is none: no exception's own
+ * text leaves this module); it stands by itself, and the next request reads it again.
+ */
 type LocalSessionGroup = { key: string | null; label: string | null; failed?: string };
 /** Folders grouped at once: each reads one entry at a time, so this bounds the descriptors a request holds. */
 const GROUPING_READS = 16;
@@ -45,7 +48,7 @@ export async function localGroupsOf(projects: SessionProject[], directories: Ite
       groups.set(directory, await groupOf(directory).catch((error: unknown) => {
         const code = (error as NodeJS.ErrnoException)?.code ?? null;
         log.error({ directory, code, error: String(error) }, 'session folder not grouped; listed by itself this time');
-        return { key: directory, label: null, failed: code ?? String(error) };
+        return { key: directory, label: null, failed: typeof code === 'string' ? code : 'unreadable' };
       }));
     }
   }));
