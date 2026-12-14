@@ -63,8 +63,10 @@ function CaptionLine({ sender, caption, query }: { sender: string; caption: { le
     <span className="flex min-w-0">
       <span className="min-w-0 shrink-[4] truncate">{sender}</span>
       <span className="shrink-0 whitespace-pre"> · </span>
-      {caption.lead && <span className="min-w-0 shrink-[4] truncate [direction:rtl]"><span dir="ltr">{caption.lead}</span></span>}
-      <span className="min-w-[50%] flex-1 truncate"><Highlighted text={caption.from} query={query} /></span>
+      {/* whitespace-pre keeps the space before the words, which a nowrap flex item would drop at its edge. */}
+      {caption.lead && <span className="min-w-0 shrink-[4] overflow-hidden text-ellipsis whitespace-pre [direction:rtl]"><span dir="ltr">{caption.lead}</span></span>}
+      {/* The caption takes its own direction, not the panel's: an English hit in a right-to-left panel, and the reverse. */}
+      <span dir="auto" className="min-w-[50%] flex-1 truncate"><Highlighted text={caption.from} query={query} /></span>
     </span>
   )
 }
