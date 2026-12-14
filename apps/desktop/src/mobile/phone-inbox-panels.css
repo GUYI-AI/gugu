@@ -1,11 +1,11 @@
 /* The sheets and menus are portalled outside the pager. Only the phone's entry points opt in. */
-:root[data-phone-root] .gg-menu:has([data-testid='conversation-row-pin']) {
+:root[data-phone-root] .gg-menu:has(.gg-phone-chat-row-menu-item) {
   padding: 8px;
   border-radius: 24px;
   background: var(--card);
   box-shadow: var(--shadow-lift);
 }
-:root[data-phone-root] .gg-menu [data-testid^='conversation-row-'] {
+:root[data-phone-root] .gg-menu .gg-phone-chat-row-menu-item {
   padding-inline: 12px;
   min-height: 48px;
   border-radius: 16px;
@@ -13,7 +13,7 @@
   font-size: var(--phone-name);
   line-height: var(--phone-name-line);
 }
-:root[data-phone-root] :is([data-testid='create-group-modal'], [data-testid='camera-permission-sheet'], [data-testid='group-join-confirm-dialog']) {
+:root[data-phone-root] :is(.gg-sheet-content:has(> :is([data-phone-group-name], [data-phone-group-members])), .gg-sheet-content:has(> .gg-camera-permission-body), .gg-sheet-content:has(> :is(.gg-group-join-confirm-body, .gg-group-invite-sheet-body))) {
   --font-title: var(--phone-name);
   --lh-title: var(--phone-name-line);
   --font-body: var(--phone-name);
@@ -22,48 +22,42 @@
   --lh-caption: var(--phone-label-line);
 }
 /* The actual heading and input specify their own typography; the sheet wrapper cannot inherit over them. */
-:root[data-phone-root] [data-testid='create-group-modal'] :is(h3, [data-slot='search-field-input'], [data-slot='field-control']),
-:root[data-phone-root] [data-testid='share-intake-sheet'] [data-slot='search-field-input'] {
+:root[data-phone-root] .gg-sheet-content:has(> :is([data-phone-group-name], [data-phone-group-members])) :is(h3, [data-slot='search-field-input'], [data-slot='field-control']),
+:root[data-phone-root] .gg-sheet-content:has(.gg-si) [data-slot='search-field-input'] {
   font-size: var(--phone-name);
   line-height: var(--phone-name-line);
 }
-:root[data-phone-root] [data-testid='create-group-modal'] [role='option'] {
+:root[data-phone-root] .gg-sheet-content:has(> :is([data-phone-group-name], [data-phone-group-members])) [role='option'] {
   min-height: 48px;
   gap: 12px;
   padding-block: 8px;
 }
-:root[data-phone-root] :is([data-testid='create-group-modal'], [data-testid='share-intake-sheet']) .gg-list-row-title {
+:root[data-phone-root] :is(.gg-sheet-content:has(> :is([data-phone-group-name], [data-phone-group-members])), .gg-sheet-content:has(.gg-si)) .gg-list-row-title {
   font-size: var(--phone-name);
   line-height: var(--phone-name-line);
   font-weight: 500;
 }
-:root[data-phone-root] [data-testid='share-intake-sheet'][data-sheet-mobile='true'] div:has(> h3) {
-  gap: 12px;
-}
-:root[data-phone-root] [data-testid='share-intake-sheet'][data-sheet-mobile='true'] h3 {
-  text-align: start;
-}
-[data-phone-shell] [data-testid='agent-watch-projects'] .gg-pane-header[data-mobile] {
+[data-phone-shell] .gg-aw:has(.gg-phone-projects-title) .gg-pane-header[data-mobile] {
   padding: 10px 12px 4px;
   min-height: 52px;
   height: auto;
   gap: 12px;
 }
-[data-phone-shell] [data-testid='agent-watch-projects'] .gg-pane-header .gg-pane-title[data-title-level] {
+[data-phone-shell] .gg-aw:has(.gg-phone-projects-title) .gg-pane-header .gg-pane-title[data-title-level] {
   font-size: var(--phone-name);
   font-weight: 600;
   line-height: var(--phone-name-line);
 }
-[data-phone-shell] [data-testid='agent-watch-projects'] [data-testid='agent-watch-create-session'] > svg {
+[data-phone-shell] .gg-aw:has(.gg-phone-projects-title) .gg-phone-project-create > svg {
   width: 22px;
   height: 22px;
 }
-[data-phone-shell] [data-testid='agent-watch-projects'] .gg-aw-body {
+[data-phone-shell] .gg-aw:has(.gg-phone-projects-title) .gg-aw-body {
   padding: 8px 20px max(32px, env(safe-area-inset-bottom));
 }
-[data-phone-shell] [data-testid='agent-watch-projects'] .gg-aw-list { padding: 0; margin: 0; }
-[data-phone-shell] [data-testid='agent-watch-projects'] .gg-aw-list > [data-slot='section-label'][data-interactive],
-[data-phone-shell] [data-testid='agent-watch-projects'] .gg-aw-item {
+[data-phone-shell] .gg-aw:has(.gg-phone-projects-title) .gg-aw-list { padding: 0; margin: 0; }
+[data-phone-shell] .gg-aw:has(.gg-phone-projects-title) .gg-aw-list > [data-slot='section-label'][data-interactive],
+[data-phone-shell] .gg-aw:has(.gg-phone-projects-title) .gg-aw-item {
   min-height: 48px;
   padding: 8px 0;
   gap: 12px;
@@ -72,68 +66,68 @@
   font-weight: 500;
   color: var(--fg);
 }
-[data-phone-shell] [data-testid='agent-watch-projects'] .gg-aw-list > [data-slot='section-label'][data-interactive] > svg:first-child {
+[data-phone-shell] .gg-aw:has(.gg-phone-projects-title) .gg-aw-list > [data-slot='section-label'][data-interactive] > svg:first-child {
   width: 20px;
   height: 20px;
 }
-[data-phone-shell] [data-testid='agent-watch-projects'] .gg-aw-item .gg-list-row-title {
+[data-phone-shell] .gg-aw:has(.gg-phone-projects-title) .gg-aw-item .gg-list-row-title {
   font-size: var(--phone-name);
   line-height: var(--phone-name-line);
 }
-[data-phone-shell] [data-testid='agent-watch-projects'] :is(.gg-aw-group-count, .gg-aw-item-meta) {
+[data-phone-shell] .gg-aw:has(.gg-phone-projects-title) :is(.gg-aw-group-count, .gg-aw-item-meta) {
   font-size: var(--phone-label);
   line-height: var(--phone-label-line);
   color: var(--muted-fg);
   font-weight: 400;
 }
 
-:root[data-phone-root] [data-testid='camera-permission-sheet'],
-:root[data-phone-root] [data-testid='group-join-confirm-dialog'] {
+:root[data-phone-root] .gg-sheet-content:has(> .gg-camera-permission-body),
+:root[data-phone-root] .gg-sheet-content:has(> :is(.gg-group-join-confirm-body, .gg-group-invite-sheet-body)) {
   margin-inline: 8px;
   margin-block-end: max(8px, env(safe-area-inset-bottom));
   border-radius: 32px;
 }
-:root[data-phone-root] [data-testid='camera-permission-sheet'] .gg-camera-permission-body {
+:root[data-phone-root] .gg-sheet-content:has(> .gg-camera-permission-body) .gg-camera-permission-body {
   display: flex;
   flex-direction: column;
   gap: 6px;
   padding: 22px 19px 32px;
 }
-:root[data-phone-root] [data-testid='camera-permission-sheet'] .gg-camera-permission-header {
+:root[data-phone-root] .gg-sheet-content:has(> .gg-camera-permission-body) .gg-camera-permission-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
-:root[data-phone-root] [data-testid='camera-permission-sheet'] .gg-camera-permission-description {
+:root[data-phone-root] .gg-sheet-content:has(> .gg-camera-permission-body) .gg-camera-permission-description {
   font-size: var(--phone-label);
   line-height: var(--phone-label-line);
 }
-:root[data-phone-root] [data-testid='camera-permission-sheet'] .gg-camera-permission-actions {
+:root[data-phone-root] .gg-sheet-content:has(> .gg-camera-permission-body) .gg-camera-permission-actions {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
   gap: 14px;
 }
-:root[data-phone-root] [data-testid='camera-permission-sheet'] .gg-camera-permission-actions > button {
+:root[data-phone-root] .gg-sheet-content:has(> .gg-camera-permission-body) .gg-camera-permission-actions > button {
   min-height: 44px;
   width: 100%;
   justify-content: flex-start;
 }
-:root[data-phone-root] [data-testid='camera-permission-sheet'] .gg-camera-permission-actions > button:first-child {
+:root[data-phone-root] .gg-sheet-content:has(> .gg-camera-permission-body) .gg-camera-permission-actions > button:first-child {
   padding-inline: 0;
   background: transparent;
   border-color: transparent;
   box-shadow: none;
 }
-:root[data-phone-root] [data-testid='camera-permission-sheet'] .gg-camera-permission-actions > button:last-child {
+:root[data-phone-root] .gg-sheet-content:has(> .gg-camera-permission-body) .gg-camera-permission-actions > button:last-child {
   border-radius: 100px;
   padding-inline: 20px;
   font-size: var(--phone-label);
   line-height: var(--phone-label-line);
 }
 
-:root[data-phone-root] [data-testid='group-join-confirm-dialog'] .gg-group-invite-sheet-header {
+:root[data-phone-root] .gg-sheet-content:has(> :is(.gg-group-join-confirm-body, .gg-group-invite-sheet-body)) .gg-group-invite-sheet-header {
   padding: 16px 20px 0;
 }
 :root[data-phone-root] .gg-phone-join-invite[data-density='list'] {
@@ -150,7 +144,7 @@
   padding-inline: 16px;
 }
 
-:root[data-phone-root] :is([data-testid='camera-permission-sheet'], [data-testid='group-join-confirm-dialog'])::before {
+:root[data-phone-root] :is(.gg-sheet-content:has(> .gg-camera-permission-body), .gg-sheet-content:has(> :is(.gg-group-join-confirm-body, .gg-group-invite-sheet-body)))::before {
   content: '';
   display: block;
   flex: none;
@@ -161,17 +155,19 @@
   background: var(--border);
 }
 
-:root[data-phone-root] [data-testid='create-group-modal'] [data-phone-group-members] > :first-child {
+:root[data-phone-root] .gg-sheet-content:has(> :is([data-phone-group-name], [data-phone-group-members])) [data-phone-group-members] > :first-child {
   gap: 12px;
   padding-block-start: 10px;
 }
-:root[data-phone-root] [data-testid='create-group-modal'] [data-phone-group-members] > :first-child > [data-slot='icon-button'] {
-  min-width: 44px;
-  min-height: 44px;
+:root[data-phone-root] .gg-sheet-content:has(> :is([data-phone-group-name], [data-phone-group-members])) [data-phone-group-members] > :first-child > [data-slot='icon-button'] {
+  min-inline-size: var(--control-h-touch);
+  min-block-size: var(--control-h-touch);
+}
+:root[data-phone-root] [data-phone-group-members] > :first-child > [data-slot='icon-button']:not([data-phone-page-back]) {
   border-radius: 50%;
 }
 
-:root[data-phone-root] [data-testid='create-group-modal']:has([data-phone-group-name]) {
+:root[data-phone-root] .gg-sheet-content:has(> [data-phone-group-name]) {
   margin-inline: 8px;
   margin-block-end: max(8px, env(safe-area-inset-bottom));
   border-radius: 32px !important;
@@ -224,10 +220,10 @@
   border-color: transparent;
   box-shadow: none;
 }
-:root[data-phone-root] [data-phone-group-name] .gg-group-name-actions > [data-testid='create-group-next'] {
+:root[data-phone-root] [data-phone-group-name] .gg-group-name-actions > .gg-group-name-next {
   padding-inline: 16px;
 }
-:root[data-phone-root] [data-phone-group-name] .gg-group-name-actions > [data-testid='create-group-next']:disabled {
+:root[data-phone-root] [data-phone-group-name] .gg-group-name-actions > .gg-group-name-next:disabled {
   opacity: 1;
   background: color-mix(in srgb, var(--fg) 38%, var(--card));
 }

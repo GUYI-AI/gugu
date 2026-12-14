@@ -24,7 +24,10 @@ import type { AgentDisplayStatus, ChatItem, NotificationLevel } from '@gugu/core
 import { resolveOrLoud } from '@gugu/core/shared/resolveOrLoud'
 import { chatIsAgent } from './chatListRowModel'
 
-// ── Chat row ───────────────────────────────────────────────────────────────────
+// ── Chat row ───────────────────────────────────────────────────
+
+// F05/F06: the draft starts the phone menu at the row inset, not the touch point.
+const PHONE_ROW_MENU_LEFT = 57
 
 /** 一列会话行共用的那一份动作:身份不随列表重渲染而换,行(memo)才认得出「我这一行没变」。 */
 export interface ChatRowActions {
@@ -152,8 +155,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
       {/* Context menu — portalled to body */}
       {menu.menuPos && (
         <ChatRowContextMenu
-          // The signed phone row menu starts at the row's inset, not wherever the finger happened to land.
-          x={mobile ? 57 : menu.menuPos.x}
+          x={mobile ? PHONE_ROW_MENU_LEFT : menu.menuPos.x}
           y={menu.menuPos.y}
           chat={chat}
           mobile={mobile}

@@ -11,7 +11,7 @@ import { nativeUnreadTargets } from '../../lib/nativeUnreadTargets'
 import { confirmOwnedAgentArchive } from '../../lib/archiveOwnedAgent'
 import { rendererLogger } from '../../lib/log'
 import { messageForUser } from '../../lib/userFacingError'
-import { EyeOffK, MoreHorizontal } from '@/lib/icons'
+import { EyeOffPhone, MoreHorizontal } from '@/lib/icons'
 import { Menu, MenuFold, MenuItem, MenuSeparator } from '../ui/Menu'
 import { menuTableIcon, menuTableLabel } from '../menuTablePresentation'
 import { showModal } from '@renderer/lib/modal/modal-provider'
@@ -89,7 +89,8 @@ export function ChatRowContextMenu({ chat, mobile = false, onPin, onUnpinFromSid
   const items = personalConversationMenu(state)
   const row = (item: typeof items[number]) => {
     const Icon = menuTableIcon(item.icon)
-    return <MenuItem key={item.id} icon={mobile && item.id === 'hide-chat' ? <EyeOffK size={20} /> : <Icon size={15} />} danger={item.danger} disabled={item.disabled}
+    return <MenuItem key={item.id} icon={mobile && item.id === 'hide-chat' ? <EyeOffPhone size={20} /> : <Icon size={15} />} danger={item.danger} disabled={item.disabled}
+      className={mobile ? 'gg-phone-chat-row-menu-item' : undefined}
       data-testid={`conversation-row-${item.id}`}
       onClick={() => { menu.onClose(); onAction(item.id) }}>{menuTableLabel(item.label)}</MenuItem>
   }

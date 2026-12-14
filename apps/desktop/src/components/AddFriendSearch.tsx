@@ -327,10 +327,10 @@ export function AddFriendSearch({
   const failure = submitted ? refreshFailure(found) : null
 
   const myAccountActions = myQr ? <>
-    <span className={cn(captionClass, 'inline-flex items-center gap-2', phoneDirectory && 'gg-phone-add-contact-id')} data-testid="friend-search-my-id">
+    <span className={cn(captionClass, 'inline-flex items-center gap-2', phoneDirectory && 'gg-phone-add-contact-id gg-phone-add-contact-account-action')} data-testid="friend-search-my-id">
       <span>{t('friendSearch.myGuguId')}</span><CopyValue value={String(me!.gugu_number)} message={t('common.copiedGuguNumber')} feedback="inline" />
     </span>
-    <Button variant="ghost" size="sm" data-testid="friend-search-my-qr" onClick={() => setShowQr(true)}><QrCode size={15} aria-hidden />{t('friendSearch.showMyQr')}</Button>
+    <Button variant="ghost" size="sm" className={phoneDirectory ? "gg-phone-add-contact-account-action" : undefined} data-testid="friend-search-my-qr" onClick={() => setShowQr(true)}><QrCode size={15} aria-hidden />{t('friendSearch.showMyQr')}</Button>
   </> : undefined
 
   let body: ReactNode

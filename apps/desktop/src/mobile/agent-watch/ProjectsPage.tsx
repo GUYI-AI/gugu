@@ -248,7 +248,7 @@ export const ProjectsPage = observer(function ProjectsPage({
 
   return (
     <AgentWatchScreen
-      title={t('agentWatch.projects.title')}
+      title={<span className="gg-phone-projects-title">{t('agentWatch.projects.title')}</span>}
       testId="agent-watch-projects"
       bodyRef={bodyRef}
       actions={
@@ -256,7 +256,7 @@ export const ProjectsPage = observer(function ProjectsPage({
           <IconButton
             size="md"
             aria-label={t('shell.newAgent')}
-            data-testid="agent-watch-create-session"
+            className="gg-phone-project-create" data-testid="agent-watch-create-session"
             onClick={onCreate}
           >
             <Plus />

@@ -181,10 +181,10 @@ it('confirms a phone invite directly on the existing token-gated card', async ()
         scanSeed={{ token: 1, route: { nav: 'group_join', publicId: group.public_id, joinToken: 'fixture-token' } }} />
     </div>
   </LocalizationProvider>, { auth: user, contacts: {} });
-  const sheet = page.getByTestId('group-join-confirm-dialog');
+  const sheet = page.getByTestId('group-invite-join-sheet');
   const card = sheet.getByTestId('group-invite-card');
   await expect.element(card).toBeVisible();
-  const frame = document.querySelector('[data-testid=group-join-confirm-dialog]')!;
+  const frame = document.querySelector('[data-testid=group-invite-join-sheet]')!;
   await until('the invitation sheet focuses the dialog frame', () => document.activeElement === frame);
   await capture('F11-invite-scan-origin');
   await capture('F14');

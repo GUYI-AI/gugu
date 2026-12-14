@@ -200,9 +200,8 @@
   margin: 0;
 }
 [data-phone-shell] [data-partner-page] > div > .window-drag-region > span > [data-slot='icon-button'] {
-  min-width: 44px;
-  min-height: 44px;
-  border-radius: 50%;
+  min-inline-size: var(--control-h-touch);
+  min-block-size: var(--control-h-touch);
 }
 [data-phone-shell] .gg-phone-add-contact-empty { margin-top: 62px; }
 [data-phone-shell] .gg-phone-add-contact-empty > div > :nth-child(2) {
@@ -217,7 +216,7 @@
   display: grid;
   margin-top: 32px;
 }
-[data-phone-shell] .gg-phone-add-contact-account > :is([data-testid='friend-search-my-id'], [data-testid='friend-search-my-qr']) {
+[data-phone-shell] .gg-phone-add-contact-account > .gg-phone-add-contact-account-action {
   min-height: 48px;
   width: 100%;
   justify-content: start;

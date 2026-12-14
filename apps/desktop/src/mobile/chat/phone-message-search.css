@@ -1,5 +1,5 @@
 /* The native phone shell also runs on wide iPads. Its chrome follows the shell, not a width breakpoint. */
-[data-phone-message-search] [data-testid='global-search'] {
+[data-phone-message-search] [data-global-search-scope] {
   height: 100%;
   min-height: 0;
   max-height: none;
@@ -8,7 +8,6 @@
 [data-phone-message-search] [data-search-close] { display: block; }
 [data-phone-message-search] [data-search-keyboard-hints] { display: none; }
 
-/* Lane A owns the root search. Leave conversation search styling to its scoped rules. */
 [data-phone-message-search] [data-global-search-scope='everywhere'] > :first-child {
   padding: 4px 8px 4px 16px;
   height: auto;
@@ -22,7 +21,7 @@
   background: var(--muted);
   border-radius: 20px;
 }
-[data-phone-message-search] [data-global-search-scope='everywhere'] [data-testid='global-search-input'] {
+[data-phone-message-search] [data-global-search-scope='everywhere'] [data-search-query] {
   min-width: 36px;
   font-size: var(--phone-name);
   line-height: var(--phone-name-line);
@@ -39,14 +38,14 @@
   padding: 4px 20px max(32px, env(safe-area-inset-bottom));
   overflow-x: hidden;
 }
-[data-phone-message-search] [data-global-search-scope='everywhere'] .gg-section-label:has(+ [data-testid='global-search-quick']) {
+[data-phone-message-search] [data-global-search-scope='everywhere'] .gg-section-label:has(+ .gg-global-search-types) {
   padding: 6px 0 0;
   color: var(--fg);
   font-size: var(--phone-name);
   line-height: var(--phone-name-line);
   font-weight: 600;
 }
-[data-phone-message-search] [data-global-search-scope='everywhere'] [data-testid='global-search-quick'] {
+[data-phone-message-search] [data-global-search-scope='everywhere'] .gg-global-search-types {
   display: flex;
   flex-direction: column;
   padding: 0;
@@ -71,12 +70,6 @@
 [data-phone-message-search] [data-global-search-scope='everywhere'] [data-quick] > span {
   color: var(--text-secondary);
 }
-[data-phone-message-search] [data-global-search-scope='everywhere'] [data-quick='link'] svg:first-child {
-  display: none;
-}
-[data-phone-message-search] [data-global-search-scope='everywhere'] [data-phone-search-link] {
-  display: block;
-}
 [data-phone-message-search] [data-global-search-scope='everywhere'] [data-quick='mention'] > span {
   box-sizing: border-box;
   border: 1.5px solid currentColor;
@@ -87,24 +80,24 @@
   height: 13px;
 }
 
-[data-phone-message-search] [data-global-search-scope='everywhere'] [data-testid='global-search-recent'] {
+[data-phone-message-search] [data-global-search-scope='everywhere'] .gg-global-search-recent {
   display: flex;
   flex-direction: column;
   padding: 8px 0 0;
 }
-[data-phone-message-search] [data-global-search-scope='everywhere'] [data-testid='global-search-recent'] > div {
+[data-phone-message-search] [data-global-search-scope='everywhere'] .gg-global-search-recent > div {
   padding: 0;
   font-size: var(--phone-label);
   line-height: var(--phone-label-line);
   color: var(--muted-fg);
 }
-[data-phone-message-search] [data-global-search-scope='everywhere'] [data-testid='global-search-recent-clear'] {
+[data-phone-message-search] [data-global-search-scope='everywhere'] .gg-global-search-recent-clear {
   min-height: 44px;
   margin: 0;
   color: var(--fg);
   font-weight: 500;
 }
-[data-phone-message-search] [data-global-search-scope='everywhere'] [data-testid='global-search-recent'] > button {
+[data-phone-message-search] [data-global-search-scope='everywhere'] .gg-global-search-recent > button {
   gap: 12px;
   min-height: 52px;
   padding: 8px 0;
@@ -114,7 +107,7 @@
   color: var(--fg);
   overflow-wrap: anywhere;
 }
-[data-phone-message-search] [data-global-search-scope='everywhere'] [data-testid='global-search-recent'] > button svg {
+[data-phone-message-search] [data-global-search-scope='everywhere'] .gg-global-search-recent > button svg {
   width: 20px;
   height: 20px;
   flex: none;

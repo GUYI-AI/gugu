@@ -5,6 +5,7 @@
 [data-phone-shell], :root[data-phone-root] {
   --phone-nav-height: 52px;
   --phone-nav-clearance: calc(var(--phone-nav-height) + 20px + env(safe-area-inset-bottom));
+  /* Owner 10-28: faint text on glass was too dim; blend 30% foreground so inactive labels stay legible. */
   --phone-nav-idle: color-mix(in srgb, var(--primary) 30%, var(--text-secondary));
   --phone-select: color-mix(in oklab, var(--fg) 7.5%, transparent);
   --phone-glass: color-mix(in oklab, var(--card) 80%, transparent);
@@ -82,6 +83,7 @@
   line-height: var(--phone-meta-line);
 }
 [data-phone-shell] [data-liquid] .gg-phone-nav-item { color: var(--pill-color) !important; }
+/* Owner 12-05 (#3310): Android can stick in hover after a tap. Only the moving capsule marks selection; mouse hover stays. */
 @media (hover: none) {
   [data-phone-shell] .gg-phone-nav-item { --hover: transparent; --press: transparent; }
 }

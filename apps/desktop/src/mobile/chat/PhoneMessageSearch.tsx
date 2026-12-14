@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link2 } from '@/lib/icons'
 import { useShellTabStore } from '@/lib/shellTab'
 import { useTranslation } from 'react-i18next'
 import { Sheet } from '@/components/ui/Sheet'
@@ -31,7 +32,7 @@ export function PhoneMessageSearch() {
   const leave = () => { shellTab.searchLeft(); close() }
   return (
     <Sheet open={open} onClose={close} fullScreenMobile testId="phone-message-search" ariaLabel={t('chatList.searchMessagesTitle')}>
-      {open ? <div className={`${sessionSkinClassName(theme)} h-full`} data-phone-message-search={mobile ? '' : undefined}><GlobalSearch sessions={false} onClose={close} onOpen={leave} /></div> : null}
+      {open ? <div className={`${sessionSkinClassName(theme)} h-full`} data-phone-message-search={mobile ? '' : undefined}><GlobalSearch sessions={false} onClose={close} onOpen={leave} rootLinkIcon={mobile ? Link2 : undefined} /></div> : null}
     </Sheet>
   )
 }

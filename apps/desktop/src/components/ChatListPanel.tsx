@@ -25,7 +25,8 @@ import { showChatOnPhone } from '@/session/renderer/app/screen-layout-actions'
 import { agentConversationOf, openOwnedAgentEntry, useOwnedAgentEntries } from '../lib/ownedAgentConversation'
 import { useHeldOrder, usePointerHold } from '../lib/heldOrder'
 import { livingActivity, matchesSidebarFilters, oneListShows, sidebarFreshLines, sidebarPinnedRows, useAgentHomes, useLiveSidebarChats } from '../lib/sidebarOneList'
-import { PhoneInboxFilters, PhoneInboxTitle, PhoneRunningFilter } from '@/mobile/PhoneInboxControls'
+import { PhoneInboxTitle, PhoneRunningFilter } from '@/mobile/PhoneInboxControls'
+import { FilterControls } from '@renderer/features/sidebar/sidebar-conversation-filters'
 import { phoneRunningRows } from '@/mobile/phoneRunningRows'
 import { PhoneSearchButton } from '@/mobile/PhoneSearchButton'
 import { mobileListDiagnostics } from '@/mobile/mobileListDiagnostics'
@@ -671,6 +672,7 @@ export function ChatListPanel({
                 <Plus />
               </DropdownMenu.Trigger>
               <DropdownMenu.Content
+                className={mobile ? 'gg-phone-plus-menu' : undefined}
                 data-testid={mobile ? 'phone-plus-menu' : undefined}
                 data-keyboard-menu={mobile && plusKeyboard ? '' : undefined}
                 onKeyDownCapture={mobile ? () => setPlusKeyboard(true) : undefined}
@@ -701,7 +703,7 @@ export function ChatListPanel({
 
       <div className="relative flex min-h-0 flex-1 flex-col">
         <NotificationListSwap active={chatsShown && !hidden}>
-          {mobile && <PhoneInboxFilters runningFilter={compactInbox ? runningFilter : null} />}
+          {mobile && <FilterControls phone extra={compactInbox ? runningFilter : null} />}
           {!mobile && (
             <SearchField
               ref={searchInputRef}

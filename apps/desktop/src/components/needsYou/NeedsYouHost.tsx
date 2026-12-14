@@ -228,7 +228,7 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
     }
     if (!key.startsWith(NOTIFICATION_LIST_SLOT_PREFIX) || !open || !active) return null
     return createPortal(list(
-      <Button size="sm" variant="ghost" className="-ml-2 gap-1 font-medium text-[var(--fg)]" data-testid="notification-back"
+      <Button size="sm" variant="ghost" className="gg-phone-notification-back -ml-2 gap-1 font-medium text-[var(--fg)]" data-testid="notification-back"
         aria-label={t('chatArea.backToList', { ns: 'messaging' })} title={t('chatArea.backToList', { ns: 'messaging' })} onClick={() => setSidebarNotificationsOpen(false)}>
         <ChevronLeft className="size-4" />{t('shell.chats', { ns: 'main' })}
       </Button>), element, key)

@@ -1,4 +1,4 @@
-import { useRef, type CSSProperties, type KeyboardEventHandler, type ReactNode } from 'react'
+import { useRef, type ChangeEvent, type CSSProperties, type KeyboardEventHandler, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
 import { X } from '@/lib/icons'
@@ -150,13 +150,17 @@ function PickerSearch({ props, mobile, clearLabel, onKeyDown }: {
   onKeyDown: KeyboardEventHandler<HTMLInputElement>
 }) {
   const clear = () => props.onQuery('')
-  const field = <SearchField value={props.query} onChange={(event) => props.onQuery(event.target.value)}
-    placeholder={props.placeholder} autoFocus={!mobile} onKeyDown={onKeyDown}
-    {...(mobile && props.mobileSearchClear ? {} : { clearLabel, onClear: clear })} />
-  if (!mobile || !props.mobileSearchClear) return field
+  const fieldProps = {
+    value: props.query,
+    onChange: (event: ChangeEvent<HTMLInputElement>) => props.onQuery(event.target.value),
+    placeholder: props.placeholder,
+    autoFocus: !mobile,
+    onKeyDown,
+  }
+  if (!mobile || !props.mobileSearchClear) return <SearchField {...fieldProps} clearLabel={clearLabel} onClear={clear} />
   return <div data-share-intake-search="">
-    {field}
-    <IconButton aria-label={clearLabel} onClick={clear} disabled={!props.query} data-testid="share-intake-search-clear"><X size={18} /></IconButton>
+    <SearchField {...fieldProps} />
+    <IconButton aria-label={clearLabel} onClick={clear} disabled={!props.query} className="gg-share-search-clear" data-testid="share-intake-search-clear"><X size={18} /></IconButton>
   </div>
 }
 

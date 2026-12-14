@@ -23,20 +23,20 @@
   gap: 8px;
 }
 [data-phone-shell] .gg-phone-inbox-title > :first-child { flex: none; }
-[data-phone-shell] .gg-phone-inbox-title > [data-testid='link-down'] {
+[data-phone-shell] .gg-phone-inbox-title > .gg-phone-link-down {
   min-inline-size: 12px;
   font-size: var(--phone-meta);
   line-height: var(--phone-label-line);
   height: var(--phone-label-line);
   color: var(--muted-fg);
 }
-[data-phone-shell] .gg-phone-inbox-title > [data-testid='link-down'] > :first-child { flex: 0 0 12px; }
+[data-phone-shell] .gg-phone-inbox-title > .gg-phone-link-down > :first-child { flex: 0 0 12px; }
 /* At the narrowest layout reserve the dot itself, not its normal 2px gutters. */
 @media (max-width: 330px) {
-  [data-phone-shell] .gg-phone-inbox-title:has(> [data-testid='link-down']) { gap: 4px; }
-  [data-phone-shell] .gg-phone-inbox-title > [data-testid='link-down'] { min-inline-size: 8px; }
-  [data-phone-shell] .gg-phone-inbox-title > [data-testid='link-down'] > :first-child { flex-basis: 8px; }
-  [data-phone-shell] .gg-phone-inbox-title:has(> [data-testid='link-down']) > :first-child {
+  [data-phone-shell] .gg-phone-inbox-title:has(> .gg-phone-link-down) { gap: 4px; }
+  [data-phone-shell] .gg-phone-inbox-title > .gg-phone-link-down { min-inline-size: 8px; }
+  [data-phone-shell] .gg-phone-inbox-title > .gg-phone-link-down > :first-child { flex-basis: 8px; }
+  [data-phone-shell] .gg-phone-inbox-title:has(> .gg-phone-link-down) > :first-child {
     flex: 0 1 auto;
     min-inline-size: 0;
     overflow: hidden;
@@ -45,8 +45,8 @@
   }
 }
 
-[data-phone-shell] .gg-phone-inbox-title > [data-testid='link-down'] > :first-child > span { background-color: var(--text-secondary); }
-[data-phone-shell] [data-testid='phone-running-only'] {
+[data-phone-shell] .gg-phone-inbox-title > .gg-phone-link-down > :first-child > span { background-color: var(--text-secondary); }
+[data-phone-shell] .gg-phone-running-only {
   flex: none;
   align-self: center;
   background: transparent;
@@ -55,7 +55,7 @@
   height: 44px;
   padding: 0;
 }
-[data-phone-shell] [data-testid='phone-running-only'] > span {
+[data-phone-shell] .gg-phone-running-only > span {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -67,7 +67,7 @@
   font-size: var(--phone-label);
   line-height: var(--phone-name-line);
 }
-[data-phone-shell] [data-testid='phone-running-only'][aria-pressed='true'] > span { background: var(--fg); color: var(--bg); }
+[data-phone-shell] .gg-phone-running-only[aria-pressed='true'] > span { background: var(--fg); color: var(--bg); }
 [data-phone-shell] [data-phone-root-list='chats'] .gg-pane-actions { gap: 0; }
 [data-phone-shell] [data-phone-root-list='chats'] .gg-pane-actions .gg-icon-btn {
   position: relative;
@@ -84,7 +84,7 @@
 }
 [data-phone-shell] [data-phone-root-list] .gg-pane-actions .gg-icon-btn svg { width: 20px; height: 20px; }
 [data-phone-shell] [data-phone-root-list] .gg-pane-actions .gg-icon-btn::before,
-[data-phone-shell] .gg-phone-filters button:not([data-testid='phone-running-only'])::before {
+[data-phone-shell] .gg-phone-filters button:not(.gg-phone-running-only)::before {
   content: '';
   position: absolute;
   inset: 4px;
@@ -107,7 +107,7 @@
   flex: none;
   padding: 0 16px 4px;
 }
-[data-phone-shell] .gg-phone-filters button:not([data-testid='phone-running-only']) {
+[data-phone-shell] .gg-phone-filters button:not(.gg-phone-running-only) {
   display: inline-flex;
   position: relative;
   align-items: center;
@@ -124,12 +124,12 @@
   border: 0;
   box-shadow: none;
 }
-[data-phone-shell] .gg-phone-filters button:not([data-testid='phone-running-only'])::before { inset: 0 0 8px; }
+[data-phone-shell] .gg-phone-filters button:not(.gg-phone-running-only)::before { inset: 0 0 8px; }
 [data-phone-shell] .gg-phone-filters button[data-filter] { font-weight: 600; padding-inline-end: 8px; }
-[data-phone-shell] .gg-phone-filters button:not([data-testid='phone-running-only']) svg { width: 16px; height: 16px; }
+[data-phone-shell] .gg-phone-filters button:not(.gg-phone-running-only) svg { width: 16px; height: 16px; }
 @media (min-width: 331px) {
   [data-phone-shell] [data-phone-root-list='chats'] .gg-phone-filters { padding-block-end: 0; }
-  [data-phone-shell] [data-phone-root-list='chats'] .gg-phone-filters > button:not([data-testid='phone-running-only']) { min-height: 33px; padding-block-start: 7px; }
+  [data-phone-shell] [data-phone-root-list='chats'] .gg-phone-filters > button:not(.gg-phone-running-only) { min-height: 33px; padding-block-start: 7px; }
 }
 [data-phone-shell] [data-phone-root-list='chats'] .gg-list-row[data-mobile] {
   min-height: 64px;
@@ -188,18 +188,18 @@
   font-size: var(--phone-label);
   line-height: var(--phone-label-line);
 }
-[data-phone-shell] [data-notification-slot='list'] [data-testid='notification-back'] { transform: translateY(-8px); }
+[data-phone-shell] [data-notification-slot='list'] .gg-phone-notification-back { transform: translateY(-8px); }
 [data-phone-shell] [data-notification-scroll] { padding-bottom: var(--phone-nav-clearance); }
-:root[data-phone-root] :is([data-testid='phone-plus-menu'], [data-testid='phone-filter-menu']) {
+:root[data-phone-root] :is(.gg-phone-plus-menu, .gg-phone-filter-menu) {
   padding: 8px;
   border-radius: 24px;
   background: var(--card);
   box-shadow: var(--shadow-lift);
 }
-:root[data-phone-root] [data-testid='phone-plus-menu'] {
+:root[data-phone-root] .gg-phone-plus-menu {
   min-width: min(252px, calc(100vw - 16px));
 }
-:root[data-phone-root] [data-testid='phone-plus-menu'] [role='menuitem'] {
+:root[data-phone-root] .gg-phone-plus-menu [role='menuitem'] {
   min-height: 44px;
   font-weight: 500;
   gap: 8px;
@@ -218,7 +218,7 @@
 }
 
 @media (hover: none) {
-  :root[data-phone-root] [data-testid='phone-plus-menu']:not([data-keyboard-menu]) [role='menuitem'][data-highlighted] {
+  :root[data-phone-root] .gg-phone-plus-menu:not([data-keyboard-menu]) [role='menuitem'][data-highlighted] {
     background-color: transparent;
   }
 }

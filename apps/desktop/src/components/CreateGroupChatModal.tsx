@@ -92,7 +92,7 @@ export function CreateGroupChatSheet({ open, onClose, onClosed, onCreated, initi
           </Field.Root>
           <div className={cn("gg-group-name-actions flex justify-end !px-5", !mobile && "gap-2 border-t border-[var(--border-subtle)] bg-[var(--page)] !pt-3 !pb-4")}>
             <Button variant="secondary" size={mobile ? 'lg' : 'md'} onClick={onClose}>{t('common.cancel')}</Button>
-            <Button variant="primary" size={mobile ? 'lg' : 'md'} disabled={!name} onClick={next} data-testid="create-group-next">{t('createGroup.next')}</Button>
+            <Button variant="primary" size={mobile ? 'lg' : 'md'} disabled={!name} onClick={next} className="gg-group-name-next" data-testid="create-group-next">{t('createGroup.next')}</Button>
           </div>
         </div>
       )}

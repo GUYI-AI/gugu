@@ -75,7 +75,7 @@ export function GroupJoinConfirmDialog({
       testId={AUTOMATION_TEST_IDS.groupJoinConfirmDialog}
       ariaLabel={t('groupInvite.confirmTitle')}
     >
-      <div
+      <div className="gg-group-join-confirm-body"
         style={{ position: 'relative', display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1, overflow: 'hidden' }}
       >
         <div style={{ padding: 20 }}>
@@ -236,7 +236,7 @@ export function GroupInviteJoinModal({
       desktopWidth="380px"
       mobileFitContent
       focusFrame={mobile}
-      testId={mobile ? AUTOMATION_TEST_IDS.groupJoinConfirmDialog : undefined}
+      testId={mobile ? "group-invite-join-sheet" : undefined}
       ariaLabel={t('groupInvite.joinTitle')}
     >
       <div className="gg-group-invite-sheet-body"
