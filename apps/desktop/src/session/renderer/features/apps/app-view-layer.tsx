@@ -487,8 +487,13 @@ export const AppPage = observer(function AppPage({
           // `look` takes it. `geometry`: followBox saw no motion (a scroll): placed from where the slot is now, hit-tested at
           // once only if something may cover what is shown of it or have stopped covering it (@@@scroll-look).
           // Placed without a hit test: a frame of a motion, or a scroll where nothing may cover what is shown of it.
-          const keepsLook = (how: 'sample' | 'moving' | 'geometry', shownAt: Box) => how === 'moving'
-            || (how === 'geometry' && !mayBeCovered(claim.element, shownAt, occludedRef.current));
+          const keepsLook = (how: 'sample' | 'moving' | 'geometry', shownAt: Box) => {
+            if (how === 'moving') return true;
+            const guest = webviewRef.current;
+            // A claim inside a raised Sheet can be above its own backdrop while the portalled guest is below it.
+            // Use the same stacking reference as report(); a point that misses the pre-placement guest is inconclusive.
+            return how === 'geometry' && guest !== null && !mayBeCovered(guest, shownAt, occludedRef.current);
+          };
           const place = (how: 'sample' | 'moving' | 'geometry' = 'sample') => {
             if (how === 'moving') {
               followedAt = performance.now();
