@@ -29,6 +29,8 @@ const shell = vi.hoisted(() => ({
   data: new Map<string, string>(),
   index: null as string | null,
   beforeWrite: vi.fn<() => Promise<void>>(),
+  beforeDiscard: vi.fn<() => Promise<void>>(),
+  beforeDataRemoval: vi.fn<() => Promise<void>>(),
   /** The forget pages opened (forget-entry.ts, one per origin), and whether they answer. */
   forgotten: [] as string[],
   forgetAnswers: true,
@@ -62,6 +64,7 @@ vi.mock('@capacitor/core', () => ({
       shell.stages.delete(stage)
     },
     async discard(args: { stage?: string; dir?: string }) {
+      await shell.beforeDiscard()
       if (args.stage) shell.stages.delete(args.stage)
       if (args.dir) shell.versions.delete(args.dir)
     },
@@ -107,6 +110,7 @@ vi.mock('@capacitor/core', () => ({
       return { entries }
     },
     async dataRemove({ app }: { app: string }) {
+      await shell.beforeDataRemoval()
       shell.dataRemoved.push(app)
       for (const key of [...shell.data.keys()]) if (key.startsWith(`${app}/`)) shell.data.delete(key)
     },
@@ -205,6 +209,8 @@ beforeEach(() => {
   shell.data.clear()
   shell.index = null
   shell.beforeWrite.mockReset()
+  shell.beforeDiscard.mockReset()
+  shell.beforeDataRemoval.mockReset()
   shell.forgotten = []
   shell.forgetAnswers = true
   shell.dataRemoved = []
@@ -473,6 +479,75 @@ describe('U3 the phone App store: install, update, uninstall, re-tag', () => {
     expect(lastList().disabled).toEqual([])
     await apps.installAttachment({ messageId: await publish('vote', '1.0.0') })
     expect(lastList().disabled).toEqual([])
+  })
+
+  it.each(['beforeDiscard', 'beforeDataRemoval'] as const)('keeps a failed cleanup retryable (%s)', async (fault) => {
+    const apps = await start()
+    const messageId = await publish('vote', '1.0.0')
+    await apps.installAttachment({ messageId })
+    await apps.data.write('vote', 'kept', 'old')
+    shell[fault].mockRejectedValueOnce(new Error('storage busy'))
+    expect(await apps.uninstall('vote')).toEqual({ success: false, error: 'storage busy' })
+    expect(index().installed.vote).toBeUndefined()
+    expect.soft(await apps.uninstall('vote')).toEqual({ success: true, data: null })
+    expect(await apps.installAttachment({ messageId })).toMatchObject({ success: true, data: { installed: true } })
+    expect(await apps.data.read('vote', 'kept')).toBeNull()
+  })
+
+  it('finishes old data removal before serving a reinstall, even after a restart', async () => {
+    const apps = await start()
+    const messageId = await publish('vote', '1.0.0')
+    await apps.installAttachment({ messageId })
+    await apps.data.write('vote', 'kept', 'old')
+    shell.beforeDataRemoval.mockRejectedValueOnce(new Error('storage busy'))
+    expect((await apps.uninstall('vote')).success).toBe(false)
+    const next = await start()
+    await next.ready()
+    expect(await next.installAttachment({ messageId })).toMatchObject({ success: true, data: { installed: true } })
+    expect(await next.data.read('vote', 'kept')).toBeNull()
+  })
+
+  it.each(['1.0.0', '2.0.0'])('leaves only the old, unchanged files when indexing %s fails after commit', async (version) => {
+    const apps = await start()
+    await apps.installAttachment({ messageId: await publish('vote', '1.0.0') })
+    const messageId = await publish('vote', version)
+    const url = cards.get(messageId)!.url
+    const zip = await JSZip.loadAsync(shell.packages.get(url)!)
+    zip.file('app.js', 'document.title = "replacement"')
+    shell.packages.set(url, await zip.generateAsync({ type: 'uint8array' }))
+    const stored = shell.index
+    shell.beforeWrite.mockRejectedValueOnce(new Error('Index write failed'))
+    expect(await apps.installAttachment({ messageId })).toEqual({ success: false, error: 'Index write failed' })
+    expect(shell.index).toBe(stored)
+    expect(shell.stages.size).toBe(0)
+    expect([...shell.versions.keys()]).toEqual(['vote@1.0.0'])
+    expect(text('vote@1.0.0', 'app.js')).toBe("document.title = '1.0.0'")
+    expect(await apps.installAttachment({ messageId })).toMatchObject({ success: true, data: { installed: true } })
+    const dir = index().installed.vote!.dir
+    expect(index().serve.vote?.root).toBe(`file:${dir}`)
+    expect(text(dir, 'app.js')).toContain('replacement')
+  })
+
+  it('keeps a reinstall out while cleanup still fails and never clears the replacement', async () => {
+    const apps = await start()
+    const messageId = await publish('vote', '1.0.0')
+    await apps.installAttachment({ messageId })
+    await apps.data.write('vote', 'kept', 'old')
+    shell.beforeDataRemoval.mockRejectedValue(new Error('storage busy'))
+    expect((await apps.uninstall('vote')).success).toBe(false)
+    const next = await start()
+    await next.ready()
+    expect(await next.installAttachment({ messageId })).toEqual({ success: false, error: 'storage busy' })
+    expect(index().serve.vote).toBeUndefined()
+    expect(shell.stages.size).toBe(0)
+    expect((await next.installAttachment({ messageId: await publish('notes', '1.0.0') })).success).toBe(true)
+    shell.beforeDataRemoval.mockReset()
+    expect((await next.installAttachment({ messageId })).success).toBe(true)
+    expect(await next.data.read('vote', 'kept')).toBeNull()
+    await next.data.write('vote', 'kept', 'new')
+    const again = await start()
+    await again.ready()
+    expect(await again.data.read('vote', 'kept')).toBe('new')
   })
 
   it('an origin that never says it forgot does not hold the uninstall up', async () => {

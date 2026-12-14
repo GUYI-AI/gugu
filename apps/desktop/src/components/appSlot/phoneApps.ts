@@ -147,6 +147,8 @@ interface Index {
    * 「自动更新」 off, or installed an older version than the market gives this phone. Uninstalling takes it off the list.
    */
   autoUpdateOff?: string[]
+  /** Directories unlisted atomically with the request to remove their files and private data. */
+  pendingRemovals?: string[]
 }
 
 /** The Apps gugu ships in this bundle (phoneAppsPlugin in vite.config.mts). */
@@ -258,8 +260,9 @@ const isIdList = (value: unknown): value is string[] | undefined => value === un
 function parseIndex(stored: string): Index {
   const parsed = JSON.parse(stored) as Partial<Index> | null
   if (!parsed || typeof parsed !== 'object' || !isIdList(parsed.disabled) || !isIdList(parsed.autoUpdateOff)) throw new Error('the App store index is not an index')
+  if (!isIdList(parsed.pendingRemovals) || parsed.pendingRemovals?.some((dir) => !/^[a-z0-9][a-z0-9-]{1,63}@[0-9A-Za-z.+-]{1,64}$/.test(dir))) throw new Error('Invalid pending App removals')
   const firstRun = firstRunRecordSchema.safeParse(parsed.firstRun)
-  return { version: 1, installed: parsed.installed ?? {}, serve: parsed.serve ?? {}, firstRun: firstRun.success ? firstRun.data : { state: 'existing' }, disabled: parsed.disabled ?? [], autoUpdateOff: parsed.autoUpdateOff ?? [] }
+  return { version: 1, installed: parsed.installed ?? {}, serve: parsed.serve ?? {}, firstRun: firstRun.success ? firstRun.data : { state: 'existing' }, disabled: parsed.disabled ?? [], autoUpdateOff: parsed.autoUpdateOff ?? [], pendingRemovals: parsed.pendingRemovals }
 }
 
 /** The Apps an index that cannot be read whole still names, to draw them (none when it is not JSON at all). */
@@ -297,6 +300,19 @@ async function save(next: Index): Promise<void> {
 async function writable(): Promise<void> {
   await ready()
   if (unreadable) throw new Error(UNREADABLE)
+}
+
+// Always under inOrder: never replay an old removal against a live installation or a shipped App.
+async function finishRemoval(dir: string): Promise<void> {
+  const id = dir.slice(0, dir.indexOf('@'))
+  if (!index.pendingRemovals?.includes(dir) || index.installed[id] || index.serve[id]) return
+  await appStore.discard({ dir })
+  await appStore.dataRemove({ app: id })
+  await save({ ...index, pendingRemovals: index.pendingRemovals.filter((entry) => entry !== dir) })
+}
+
+function pendingRemoval(id: string): string | undefined {
+  return index.pendingRemovals?.find((dir) => dir.startsWith(`${id}@`))
 }
 
 let listening = false
@@ -339,8 +355,12 @@ async function load(): Promise<void> {
     return
   }
   await save(index)
-  // What no index entry names — an older version, an install that stopped half way — goes now, before any page opens.
+  for (const dir of index.pendingRemovals ?? []) {
+    await finishRemoval(dir).catch((error: unknown) => log.warn({ dir, error: String(error) }, 'App removal remains pending'))
+  }
+  // A failed removal stays named until an explicit retry, reinstall or restart.
   const named = new Set(Object.values(index.installed).map((record) => record.dir))
+  for (const dir of index.pendingRemovals ?? []) named.add(dir)
   const { dirs } = await appStore.list()
   for (const dir of dirs) if (!named.has(dir)) await appStore.discard({ dir })
   tell()
@@ -744,13 +764,34 @@ function notOverGugusCopy(id: string, over: { manifestDigest: string } | undefin
   return null
 }
 
-/** The version lands under <id>@<version> in one rename, then the index points at it; the older one goes at the next start. */
+// Native commit replaces the destination. Keep the current bytes intact until the index points to the new ones.
+async function publishInstall(id: string, record: InstalledRecord): Promise<void> {
+  const { dir, manifest } = record
+  try {
+    await save({
+      ...index,
+      installed: { ...index.installed, [id]: record },
+      serve: { ...index.serve, [id]: { root: `file:${dir}`, csp: cspOf(manifest) } },
+    })
+  } catch (error) {
+    // A lost write receipt is ambiguous. Leave any directory still named on disk to the ordinary startup sweep.
+    try {
+      const { json } = await appStore.readIndex()
+      if (json && parseIndex(json).installed[id]?.dir !== dir) await appStore.discard({ dir })
+    } catch (cleanup) {
+      log.warn({ dir, error: String(cleanup) }, 'App files left for the next startup')
+    }
+    throw error
+  }
+}
+
+/** The version lands in one rename, then the index points at it; the older one goes at the next start. */
 async function store(
   manifest: ExtensionManifest,
   files: ReadonlyMap<string, Uint8Array>,
   meta: { publisher: Publisher; sha256: string; manifestDigest: string; origin: 'attachment' | 'market'; marketSource?: MarketCodeSource },
 ): Promise<void> {
-  const dir = `${manifest.id}@${manifest.version}`
+  let committed = false
   const stage = `stage-${hex(crypto.getRandomValues(new Uint8Array(8)).buffer)}`
   const pages: string[] = []
   const icons = await iconsOf(manifest, async (path) => files.get(path))
@@ -763,7 +804,14 @@ async function store(
       await appStore.stage({ stage, path, base64: bytesToBase64(out) })
     }
     await inOrder(async () => {
+      const pending = pendingRemoval(manifest.id)
+      if (pending) await finishRemoval(pending)
+      const versionDir = `${manifest.id}@${manifest.version}`
+      // A replacement can have the exact same version, even with different bytes.
+      const { dirs } = await appStore.list()
+      const dir = index.installed[manifest.id]?.dir === versionDir || dirs.includes(versionDir) ? `${manifest.id}@${stage}` : versionDir
       await appStore.commit({ stage, dir })
+      committed = true
       const record: InstalledRecord = {
         dir,
         manifest,
@@ -778,14 +826,10 @@ async function store(
         icons,
         appIcon,
       }
-      await save({
-        ...index,
-        installed: { ...index.installed, [manifest.id]: record },
-        serve: { ...index.serve, [manifest.id]: { root: `file:${dir}`, csp: cspOf(manifest) } },
-      })
+      await publishInstall(manifest.id, record)
     })
   } catch (error) {
-    await appStore.discard({ stage }).catch(() => undefined)
+    if (!committed) await appStore.discard({ stage }).catch(() => undefined)
     throw error
   }
   tell()
@@ -945,7 +989,12 @@ async function uninstall(id: string): Promise<Result<null>> {
     await writable()
     if (shipped.some((manifest) => manifest.id === id)) throw new Error(`"${id}" is a preinstalled App and cannot be uninstalled.`)
     const record = index.installed[id]
-    if (!record) throw new Error(`"${id}" is not installed`)
+    if (!record) {
+      const dir = pendingRemoval(id)
+      if (!dir) throw new Error(`"${id}" is not installed`)
+      await inOrder(() => finishRemoval(dir))
+      return { success: true, data: null }
+    }
     // What it kept for itself goes with it — its origin's storage and its data folder — as on the desktop
     // (摩擦单 F67: the sheet says so): a reinstall starts empty.
     await forgetOrigin(id)
@@ -958,10 +1007,10 @@ async function uninstall(id: string): Promise<Result<null>> {
       // A reinstall arrives switched on.
       const disabled = (index.disabled ?? []).filter((one) => one !== id)
       const autoUpdateOff = (index.autoUpdateOff ?? []).filter((one) => one !== id)
-      await save({ ...index, installed, serve, disabled, autoUpdateOff })
+      const pendingRemovals = [...(index.pendingRemovals ?? []), record.dir]
+      await save({ ...index, installed, serve, disabled, autoUpdateOff, pendingRemovals })
       try {
-        await appStore.discard({ dir: record.dir })
-        await appStore.dataRemove({ app: id })
+        await finishRemoval(record.dir)
       } finally {
         tell()
       }
