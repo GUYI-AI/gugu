@@ -49,6 +49,30 @@ it('not sent while the server was away: sent in the moment it is reached again (
   box.dispose()
 })
 
+it('the server back while a probe is out: that probe was refused, and the write goes when the next try reaches it', async () => {
+  let answers = true
+  const sent: number[] = []
+  const box = createOutbox({ storage: memoryStorage(), account: fakeAccount('me') })
+  box.register({ name: 'note', lane: () => 'notes', async send() {
+    if (!answers) throw new TypeError('Failed to fetch')
+    sent.push(Date.now())
+  } })
+  server.reachable = 'refuses'; answers = false
+  server.sockets.at(-1)!.drop()
+  await box.enqueue('note', { text: 'hi' }, { id: 'n1' })
+  await wait(40_000)
+  const probes = server.probes
+  while (server.probes === probes) await wait(1)
+  await wait(server.latency / 2)
+  server.reachable = 'yes'; answers = true
+  const before = tries()
+  while (tries() === before) await wait(1)
+  const reached = Date.now() + server.latency
+  await wait(server.latency)
+  expect(sent).toEqual([reached])
+  box.dispose()
+})
+
 it('a try still out when the link comes back goes with the old connection: sent again in that moment, once, and no try is counted', async () => {
   const died: Array<() => void> = []
   const times: number[] = [], taken: string[] = []
