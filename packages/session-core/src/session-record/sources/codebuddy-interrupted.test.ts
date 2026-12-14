@@ -73,7 +73,7 @@ describe('a CodeBuddy turn after an interrupted one the host saw no end of', () 
       timeline.syncActiveTurn(live('S:turn:4', '接着刚才停下的地方继续。', T0, 'u-a', 'partial'));
       await appendFile(s.file, interrupted('i-a', 'a-a', T0 + 3_000));
     }
-    await awaitFact('the interrupted turn from the record', () => texts(timeline.getSnapshot().turns).length === 1 ? true : undefined);
+    await awaitFact('the interrupted turn from the record', async () => texts((await timeline.getSnapshot()).turns).length === 1 ? true : undefined);
     if (v.priorRuntime) timeline.syncActiveTurn(null);
 
     const id = v.runtimeId ?? 'S:turn:5';
@@ -90,7 +90,7 @@ describe('a CodeBuddy turn after an interrupted one the host saw no end of', () 
     timeline.syncActiveTurn(null);
     if (v.recordLagsEnd) { await new Promise<void>(resolve => setTimeout(resolve, 50)); await writeRecord(); }
     for (let i = 0; i < 3; i += 1) { await timeline.catchUp(); await new Promise<void>(resolve => setTimeout(resolve, 30)); }
-    const shown = texts(timeline.getSnapshot().turns);
+    const shown = texts((await timeline.getSnapshot()).turns);
     expect(shown.at(-1)).toEqual(['?', 'the reply']);
   });
 });
@@ -107,8 +107,8 @@ describe('a CodeBuddy record read as what was sent', () => {
     await writeFile(s.file, lines);
     const timeline = await createSessionTimeline(createCodebuddyJsonlSource(s.locator), { sessionId: 'cb-read', ...(hostPrompts ? { hostPrompts } : {}) });
     cleanups.push(() => timeline.dispose());
-    await awaitFact('the record read', () => timeline.getSnapshot().turns.length > 0 ? true : undefined);
-    return timeline.getSnapshot().turns;
+    await awaitFact('the record read', async () => (await timeline.getSnapshot()).turns.length > 0 ? true : undefined);
+    return (await timeline.getSnapshot()).turns;
   };
 
   it('shows a stopped turn as stopped, not CodeBuddy\'s "Interrupted by user" as the agent\'s words', async () => {

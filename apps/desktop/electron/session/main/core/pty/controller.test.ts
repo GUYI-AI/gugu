@@ -68,6 +68,7 @@ const { ptyController } = await import('./controller');
 
 function makePty(write = vi.fn()) {
   return {
+    isWritable: () => true,
     write,
     resize: vi.fn(),
     kill: vi.fn(),

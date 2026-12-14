@@ -100,7 +100,7 @@ describe('预览投影', () => {
     expect(JSON.stringify(entries)).not.toContain('日志');
   });
 
-  it('同一轮里往别处发过话:照常出现,发消息工具归「回群消息」', () => {
+  it('同一轮里往别处发过话:照常出现,发消息工具归 messaging', () => {
     const preview = projectMessagePreview([
       turn(1, [user(envelope('207974')), said('我先处理两条私聊确认'), send('08d6e7bf-dm'), said('已完成:私聊回复 OK-6573')]),
     ]);
@@ -185,7 +185,7 @@ describe('预览投影', () => {
     expect(entries.length).toBeLessThanOrEqual(6);
   });
 
-  it('咕咕的发消息工具归「回群消息」,别的咕咕工具(读群规则)仍是兜底的 running', () => {
+  it('咕咕的发消息工具归 messaging,别的咕咕工具(读群规则)仍是兜底的 running', () => {
     const input = user(envelope('207974'));
     const reply = { ...(tool('unknown-tool-call') as object), title: 'gugu.message_reply', rawInput: '{"chat_id":"207974"}' } as TranscriptItem;
     const rules = { ...(tool('unknown-tool-call') as object), title: 'gugu.message_rules', rawInput: '{"chat_id":"207974"}' } as TranscriptItem;

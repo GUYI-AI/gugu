@@ -82,6 +82,16 @@ describe('#7496 left rail update entry', () => {
     expect(button()?.querySelector('[role="progressbar"]')).toBeNull()
   })
 
+  it('does not announce a complete download before the progress ring fills', async () => {
+    await harness.render(createElement(UpdateBanner, { placement: 'rail' }))
+    await fire(UI_EVENTS.updateStatus, { status: 'downloading', percent: 99.5 })
+    expect(button()?.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('99.5')
+    expect(button()?.getAttribute('aria-label')).toBe('下载新版本中… 99%')
+    await fire(UI_EVENTS.updateStatus, { status: 'downloading', percent: 100 })
+    expect(button()?.getAttribute('aria-label')).toBe('下载新版本中… 100%')
+    expect(installUpdate).not.toHaveBeenCalled()
+  })
+
   it('downloads an available update directly and offers retry after a download error', async () => {
     await harness.render(createElement(UpdateBanner, { placement: 'rail' }))
     await fire(UI_EVENTS.updateStatus, { status: 'available' })
@@ -249,6 +259,17 @@ describe('#1578 UpdateBanner (user-choice update prompt)', () => {
     await fire(UI_EVENTS.updateStatus, { status: 'downloading', percent: 87.6 })
     expect(banner()?.textContent).toContain('88%')
     expect(bar()!.style.width).toBe('88%')
+  })
+  it('keeps the floating progress bar and label below 100% until the last bytes arrive', async () => {
+    await harness.render(floating())
+    await fire(UI_EVENTS.updateStatus, { status: 'available' })
+    await act(async () => { downloadBtn()!.click() })
+    for (const [percent, label] of [[99.9, '99%'], [100, '100%']] as const) {
+      await fire(UI_EVENTS.updateStatus, { status: 'downloading', percent })
+      expect.soft(banner()?.textContent).toContain(label)
+      expect(banner()?.querySelector<HTMLElement>('[data-testid="update-download-progress-bar"]')?.style.width).toBe(label)
+      expect(installBtn()).toBeNull()
+    }
   })
   it('on update-downloaded shows 立即重启更新 and installs on click', async () => {
     await harness.render(floating())

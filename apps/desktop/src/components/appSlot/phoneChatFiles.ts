@@ -1,4 +1,4 @@
-import { contentTypeOf, tooLargeError, viewedAmongOf } from '../../session/shared/extensions/app-files-core'
+import { contentTypeOf, tooLargeError, viewedAmongOf, type PreviewFolders } from '../../session/shared/extensions/app-files-core'
 import { APP_FILE_MAX_BYTES, type AppFileUpload, type AppInChat, type AppOpenWithDetail } from '../../session/shared/extensions/app-runtime-protocol'
 import { bridgeFailure, type BridgeErrorCode, type ErrorDetail, type ExtensionHostEvent } from '../../session/shared/extensions/bridge-protocol'
 import { openerChoice, placeFor, placeLink, type FileOpenerCandidate } from '../../session/shared/extensions/file-openers'
@@ -13,8 +13,8 @@ import { frames, appsHereNow, files, type PhoneAppBinding } from './phoneHostSta
 export function chatDocumentPlace(itemId: string) {
   return files.documentPlace(itemId)
 }
-export function besideChatDocument(chatId: string, path: string) {
-  return files.besideDocument(chatId, path)
+export function besideChatDocument(chatId: string, path: string, folders: PreviewFolders) {
+  return files.besideDocument(chatId, path, folders)
 }
 
 /** Human tools save with the renderer's same workspace publisher and membership contract. */

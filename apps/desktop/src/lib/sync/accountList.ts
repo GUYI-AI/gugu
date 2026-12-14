@@ -18,7 +18,7 @@ import { clearChatRemovalFacts, publishChatRemovalFacts } from '../chatRemovalBr
 import * as channels from '../connection'
 import { requests } from '../connection/clock'
 import { link } from '../connection/link'
-import { attachMyCopies, isConversationCurrent } from '../conversationChannel'
+import { attachMyCopies, conversationBehind, isConversationCurrent } from '../conversationChannel'
 import { imSelectors, storeConversations, storeRosters, type AccountImRepository } from '../imRepository'
 import { IdentityWriteError } from '../localSyncDb'
 import { rendererLogger } from '../log'
@@ -36,7 +36,7 @@ import { announceTopicLineChange } from '../topicLineChanges'
 import { topicService } from '../topics'
 import { arrivalOf, createAlertClaims, notify, type AlertSettings } from './alerts'
 import { createCellTable } from './cells'
-import { isListed, type Conversation, type ListRow, type Preview, type Setting } from './conversation'
+import { isListed, lineOf, type Conversation, type ListRow, type Preview, type Setting } from './conversation'
 import { createInView } from './inView'
 import { forgetArchivedGroups, noteGroupArchived } from '../groups/archivedGroupsRead'
 import { aliasKey } from './listAnswers'
@@ -44,7 +44,7 @@ import { rosterKey } from './listEvents'
 import { createListRead, type Announced, type ListNotice } from './listRead'
 import { createListView } from './listView'
 import { createLocalWrites } from './localWrites'
-import { createRosters } from './rosters'
+import { createRosters, restoredRoster } from './rosters'
 import { optionalText, text } from './wire'
 
 const log = rendererLogger('sync/account')
@@ -135,7 +135,7 @@ export function createAccountList(at: {
 
   // ── What I read ──────────────────────────────────────────────────────────
 
-  const writes = createLocalWrites({ table, commit: (id, set) => commitSeatSettings(id, viewerId, set), sendRead: (id, seq, answered) => writeRead(cloudReadTarget(id, null, seq), { answered }) })
+  const writes = createLocalWrites({ table, commit: (id, set) => commitSeatSettings(id, viewerId, set), sendRead: (id, seq, answered, queued) => writeRead(cloudReadTarget(id, null, seq), { answered, queued }) })
   const inView = createInView({ onScreen: isChatOnScreen, atEnd: id => writes.readsWhole(id) || at.atEnd(id), isCurrent: id => isConversationCurrent(viewerId, id), newest: at.newest, saw: writes.saw })
 
   // ── What is drawn and stored ─────────────────────────────────────────────
@@ -233,7 +233,6 @@ export function createAccountList(at: {
 
   const list = createListRead({
     viewerId, table, connection: channels, link, clock: requests, people, unnamed, announce, told, behind,
-    seated: (group, { v, seats }) => rosters.seated(group, v, seats),
     server: {
       myList: ids => ask(chatDb.rpc('my_list', ids ? { p_chat_ids: [...ids] } : {})),
       isMember: async id => await ask(chatDb.rpc('is_member', { p_chat_id: id })) === true,
@@ -268,7 +267,7 @@ export function createAccountList(at: {
     read: ids => ask(chatDb.rpc('list_rosters', { p_chat_ids: [...ids] })),
     changed: ids => announceRosterCells(viewerId, ids),
     moved: changes => announceRosterChanges(viewerId, changes),
-    store: rooms => void storeRosters(repository, rooms).catch(failed('rosters could not be stored')),
+    store: rooms => storeRosters(repository, rooms).catch((error: unknown) => { failed('rosters could not be stored')(error); throw error }),
   })
 
   const accountLog = createAccountLog({
@@ -313,12 +312,21 @@ export function createAccountList(at: {
   const onPush = (): void => accountLog.wake(null)
 
   const stored = repository.snapshot()
-  table.restore(stored.chat.map(row => row.value), new Map<string, unknown>([
-    ...stored.roster.map(row => [rosterKey(row.id), row.value] as const),
-    ...stored.chat.flatMap(({ id, value, alias }) => alias === null ? [] : [[aliasKey({ chat_id: id, peer_user_id: value.peer_user_id }), alias] as const]),
+  table.restore(stored.chat.map(row => row.value), new Map<string, { value: unknown; v?: string; owed?: string }>([
+    ...stored.roster.map(({ id, value }) => [rosterKey(id), restoredRoster(value)] as const),
+    ...stored.chat.flatMap(({ id, value, alias }) => alias === null ? [] : [[aliasKey({ chat_id: id, peer_user_id: value.peer_user_id }), { value: alias }] as const]),
   ]))
   const stops = [
-    table.subscribe((keys) => { leaving(keys); for (const key of keys) if (table.get(key)) inView(key) }),
+    table.subscribe((keys) => {
+      leaving(keys)
+      for (const key of keys) {
+        const c = table.get(key)
+        if (!c) continue
+        inView(key)
+        // An open conversation follows its own channel; a message its list heard of that it has not is asked of it (@@@behind).
+        if (c.base || c.tail.length) conversationBehind(viewerId, key, lineOf(c).latest_seq)
+      }
+    }),
     at.listeners.subscribe(['agent_changed', 'friendship_changed', 'chat_meta_changed'], names, () => undefined),
     at.listeners.subscribe('message_file_changed', (operations) => {
       for (const { payload } of operations) { const id = readRevisionResourceKey(payload, 'message_file_changed').entityId; if (id) noteAttachmentChanged(id, 'account') }
@@ -377,7 +385,7 @@ export function createAccountList(at: {
       requests.done(PEOPLE)
       clearChatRemovalFacts()
       forgetArchivedGroups()
-      for (const stop of [...stops, accountLog.stop, rosters.stop, list.stop, view.stop]) stop()
+      for (const stop of [...stops, accountLog.stop, rosters.stop, list.stop, view.stop, writes.stop]) stop()
     },
   }
 }

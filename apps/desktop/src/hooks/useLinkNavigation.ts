@@ -75,7 +75,7 @@ function listenForLinkNavigation(readState: () => LinkNavigationState, readTrans
       if (error instanceof OpenOffline) throw error
       throw error instanceof OpenSuperseded ? error : targetError(request.target, error, readTranslate())
     }).finally(() => { if (opening?.done === done) opening = null })
-    if (file) opening = { file, done }
+    opening = file ? { file, done } : null
     void done.then(request.resolve, request.reject)
   }
   window.addEventListener(OPEN_LINK_TARGET, receive)

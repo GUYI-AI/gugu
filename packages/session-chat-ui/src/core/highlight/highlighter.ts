@@ -236,6 +236,7 @@ export function paintHighlight(code: HTMLElement, result: HighlightResult): void
       const tokens = line.map((token) => {
         const span = document.createElement('span');
         span.textContent = token.content;
+        if (token.htmlStyle?.['--shiki-light']) span.className = 'gg-md-token';
         for (const [prop, value] of Object.entries(token.htmlStyle ?? {})) span.style.setProperty(prop, value);
         return span;
       });

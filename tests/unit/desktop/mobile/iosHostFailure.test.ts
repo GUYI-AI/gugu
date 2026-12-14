@@ -40,3 +40,32 @@ test('records a coded configure rejection instead of dropping startup errors', a
   expect(report).toHaveBeenCalledExactlyOnceWith({ code: 'runtime_load_failed', message: 'Missing runtime export' })
   stop()
 })
+
+test('the next successful host event read restores the projection and local settings without a restart', async () => {
+  let wake = () => {}
+  const ready: IOSHostState = { ...binding, status: 'ready', ready: true, taskTimeline: true, sessions: [],
+    project: null, lastHeartbeatAt: null, error: null, errorCode: null }
+  const value = { enabled: false, sound: true }
+  const meta = { value, defaults: value, overrides: value }
+  const state = vi.fn(async () => ready)
+  const configure = vi.fn(async () => ready)
+  const client: IOSAgentClient = {
+    available: () => true, configure, state, call: async <T>() => ({ result: meta as T }),
+    stop: async () => {}, listen: async (_binding, changed) => { wake = changed; return async () => {} },
+  }
+  const settings = vi.spyOn(client, 'call')
+  const store = new IOSHostRuntimeStore(owner, client)
+  const stop = store.start()
+  await store.whenIdle()
+  state.mockRejectedValueOnce({ code: 'host_failed', message: 'Temporary read failure' })
+  wake()
+  await expect(store.whenIdle()).rejects.toMatchObject({ code: 'host_failed' })
+  expect(store.getSnapshot()).toMatchObject({ phase: 'failed', host: null, settings: { status: 'unknown' } })
+  wake(); await store.whenIdle()
+  expect(store.getSnapshot()).toMatchObject({ phase: 'configured', host: ready, error: null, settings: { status: 'ready', meta } })
+  wake(); await store.whenIdle()
+  expect(configure).toHaveBeenCalledOnce()
+  expect(settings).toHaveBeenCalledTimes(2)
+  expect(settings).toHaveBeenLastCalledWith(binding, expect.any(String), 'appSettings.getWithMeta', ['notifications'])
+  stop()
+})

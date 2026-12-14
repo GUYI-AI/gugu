@@ -47,11 +47,23 @@ export function recordPhonePersonalReply(store, job, agent, deviceId, event) {
   return false
 }
 
+function checkReceipt(receipt, chatId) {
+  if (receipt?.chat_id !== chatId || typeof receipt.already !== 'boolean' || typeof receipt.account_revision !== 'string' || !/^(0|[1-9][0-9]*)$/.test(receipt.account_revision)) throw new Error('invalid personal conversation publication receipt')
+}
+
 /** A separate queue from message_send: only metadata is published, never transcript bodies.
  * Save again before every request, including recovery from an earlier failed admission save. */
-export function createPhoneConversationPublisher({ store, cloud, isReady, authorize, warn, published = () => {}, retryMs = 30_000 }) {
+export function createPhoneConversationPublisher({ store, deviceId, cloud, isReady, authorize, warn, published = () => {}, retryMs = 30_000 }) {
   let closed = false, flight = null, rerun = false, timer = null
   const current = () => !closed && isReady()
+  // A later identity must never inherit an earlier publication, even after a restart.
+  let refused = new Set()
+  const bound = entry => {
+    const agent = store.state.agents[entry.agentUserId]
+    return !refused.has(entry.id) && agent?.ownerId === store.state.ownerId && agent.deviceId === deviceId && entry.deviceId === deviceId
+      && agent.agentUserId === entry.agentUserId && agent.sessionId === entry.sessionId && agent.chatId === entry.chatId
+      && !agent.removedIdentity && !agent.ownershipError && agent.status !== 'archived'
+  }
   const retry = () => {
     if (closed || timer) return
     timer = setTimeout(() => { timer = null; void publisher.kick() }, retryMs)
@@ -63,7 +75,8 @@ export function createPhoneConversationPublisher({ store, cloud, isReady, author
       rerun = false
       for (const entry of Object.values(store.state.conversationOutbox ?? {})) {
         if (!current()) return
-        if (entry.status !== 'pending' || attempted.has(entry.id)) continue
+        if (entry.status !== 'pending' || attempted.has(entry.id) || !bound(entry)) continue
+        const generation = refused
         attempted.add(entry.id)
         try {
           await store.save()
@@ -74,11 +87,12 @@ export function createPhoneConversationPublisher({ store, cloud, isReady, author
             await authorize(job.usedGroups ?? [], { sessionId: entry.sessionId, permissionRequirements: job.permissionRequirements })
           }
           if (!current()) return
+          if (!bound(entry)) continue
           const receipt = await cloud.rpc('chat', 'publish_native_conversation_message', {
             p_device_id: entry.deviceId, p_agent_user_id: entry.agentUserId, p_session_id: entry.sessionId,
             p_message_id: entry.id, p_chat_id: entry.chatId, p_occurred_at: entry.occurredAt,
           })
-          if (receipt?.chat_id !== entry.chatId || typeof receipt.already !== 'boolean' || typeof receipt.account_revision !== 'string' || !/^(0|[1-9][0-9]*)$/.test(receipt.account_revision)) throw new Error('invalid personal conversation publication receipt')
+          checkReceipt(receipt, entry.chatId)
           entry.status = 'published'; entry.receipt = receipt; delete entry.errorCode
           await store.save()
           await published(receipt)
@@ -87,7 +101,8 @@ export function createPhoneConversationPublisher({ store, cloud, isReady, author
           delete entry.receipt
           entry.errorCode = error.code ?? 'publication_unavailable'
           warn({ code: entry.errorCode, messageId: entry.id })
-          retry()
+          if (entry.errorCode === 'native_conversation_publication_denied' && generation === refused) refused.add(entry.id)
+          else retry()
           // A revoked/removed Agent must not block another task's later real message.
           // Each pending item is attempted at most once in this pump invocation.
         }
@@ -95,6 +110,7 @@ export function createPhoneConversationPublisher({ store, cloud, isReady, author
     } while (rerun && current())
   }
   const publisher = {
+    identityChanged() { refused = new Set() },
     kick() {
       if (!current()) return Promise.resolve()
       if (flight) { rerun = true; return flight }

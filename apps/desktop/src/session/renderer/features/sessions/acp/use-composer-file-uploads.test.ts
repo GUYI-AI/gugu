@@ -24,6 +24,19 @@ function composer(to = vi.fn(async () => ({ chatId: 'agent-dm', owner: 'owner' }
 }
 
 describe('session composer files', () => {
+  it('labels the whole percent reached during upload', async () => {
+    const { uploads, chips } = composer();
+    let meta: string | undefined;
+    placeFolderFile.mockReset().mockImplementation(async (file: File, _to: unknown, options: { onProgress: (sent: number, total: number) => void }) => {
+      options.onProgress(57, file.size);
+      meta = chips()[0]?.meta;
+      return { itemId: 'item-1', name: file.name };
+    });
+    const file = new File(['a'.repeat(100)], 'brief.txt');
+    await uploads.add({ id: 'chip', name: file.name, kind: 'file' }, file);
+    expect(meta).toContain('57%');
+  });
+
   it('places each dropped file into the agent DM with the shared placement; the turn links that folder file', async () => {
     const placed = { itemId: 'item-1', name: 'brief.txt' };
     placeFolderFile.mockReset().mockImplementation(async (_file: File, _to: unknown, options: { onProgress?: (sent: number, total: number) => void }) => {
@@ -51,6 +64,30 @@ describe('session composer files', () => {
     await vi.waitFor(() => expect(chips()).toEqual([expect.objectContaining({ state: 'done' })]));
     expect(uploads.failed(['chip'])).toBe(false);
     expect(await uploads.handOver(['chip'])).toEqual(new Map([['chip', expect.objectContaining({ itemId: 'item-2' })]]));
+  });
+
+  it('keeps a retryable file when the folder lookup fails during send', async () => {
+    let rejectLookup!: (error: Error) => void;
+    const location = new Promise<{ chatId: string; owner: string }>((_, reject) => { rejectLookup = reject; });
+    const { uploads, chips, to } = composer();
+    to.mockReturnValueOnce(location);
+    const file = new File(['draft'], 'brief.txt');
+    const placed = { itemId: 'item-1', name: file.name };
+    placeFolderFile.mockReset().mockResolvedValue(placed);
+    const adding = uploads.add({ id: 'chip', name: file.name, kind: 'file' }, file);
+    const sending = uploads.handOver(['chip']);
+    rejectLookup(new Error('Folder unavailable'));
+
+    await expect(sending).rejects.toThrow('Folder unavailable');
+    expect(await adding).toBe(false);
+    expect(chips()).toEqual([expect.objectContaining({ state: 'error', retryable: true })]);
+    expect(uploads.draftFile('chip')).toBe(file);
+    expect(placeFolderFile).not.toHaveBeenCalled();
+
+    uploads.retry('chip');
+    await vi.waitFor(() => expect(chips()).toEqual([expect.objectContaining({ state: 'done' })]));
+    expect(to).toHaveBeenCalledTimes(2);
+    expect(await uploads.handOver(['chip'])).toEqual(new Map([['chip', placed]]));
   });
 
   it('a send never waits for a file still going in: it stops here and goes with the turn, drawn from this device', async () => {
