@@ -126,11 +126,12 @@
   border-top-width: 0;
   padding-top: 12px;
 }
-/* Leave room to scroll the end of an overflowing draft above the transparent touch extension.
-   Exactly four lines keep their signed 156px frame and all of its text space. */
+/* Keep the overflowing compact text above the keys’ transparent hit extension.
+   Moving the scrollport (not its end padding) keeps its text and clip together.
+   The first 2px are blank top inset; the card and the 48px key band stay in flow. */
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-multiline]:not([data-phone-expanded]) [data-slot='composer-input'][data-phone-draft-overflow] {
-  padding-block-end: 2px;
-  scroll-padding-block-end: 2px;
+  position: relative;
+  inset-block-start: -2px;
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-multiline] [data-slot='composer-input'] {
   mask-image: linear-gradient(to bottom, transparent, black var(--gg-phone-draft-fade, 0px), black calc(100% - 48px), transparent calc(100% - 48px));
