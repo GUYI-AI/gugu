@@ -117,8 +117,9 @@ export function BrowserPageSurface({
     for (const type of PICTURE_ON) handle.addEventListener(type, takePicture);
     element.ownerDocument.documentElement.addEventListener('pointerenter', takePicture);
 
-    // `sample` false: followBox saw something that did not move the box (a scroll elsewhere) — placed, the last sample
-    // kept; what the scroll may have brought over the page is @@@occlusion-watch's (recheck).
+    // `sample` false: followBox saw no motion (a scroll): sampled only if the box moved since what was last sent (it may
+    // have scrolled under an open overlay); still, the last sample is kept and what the scroll may have brought over the
+    // page is @@@occlusion-watch's (recheck).
     const tick = (sample = true) => {
       if (!mounted) return;
       const now = win.performance.now();
@@ -130,7 +131,8 @@ export function BrowserPageSurface({
         rect.height > 0 &&
         box.right > 0 && // a cell at nothing is moved out of the window
         isElementVisible(element, { opacity: true });
-      if (onScreen && (coveredRef.current || (sample && now - lastOcclusionCheck >= OCCLUSION_CHECK_MS))) {
+      const moved = !lastSent.endsWith(`:${Math.round(rect.left)},${Math.round(rect.top)},${Math.round(rect.width)},${Math.round(rect.height)}`);
+      if (onScreen && (coveredRef.current || ((sample || moved) && now - lastOcclusionCheck >= OCCLUSION_CHECK_MS))) {
         lastOcclusionCheck = now;
         occluded = coveredRef.current || isBrowserPageOccluded(element, rect);
       }

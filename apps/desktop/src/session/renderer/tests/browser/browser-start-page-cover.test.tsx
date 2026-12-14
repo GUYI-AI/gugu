@@ -175,6 +175,27 @@ it('looks again when a hover paints an overlay over the page with no DOM change'
   await until('the hovered overlay over the page is reported', () => modes().at(-1) === 'occluded');
 });
 
+it('reports a page that scrolls under an overlay already open as occluded in its first report', async () => {
+  ipc.browser.mountPage.mockResolvedValue({ success: true, reused: false, ready: true, state: blank });
+  await harness.render(<>
+    <div data-slot="popover-content" style={{ position: 'fixed', left: 0, top: 0, width: 300, height: 200, background: '#000', zIndex: 10 }} />
+    <div data-testid="scroller" style={{ position: 'fixed', left: 0, top: 0, width: 400, height: 500, overflow: 'auto' }}>
+      <div style={{ height: 300 }} />
+      <div style={{ height: 200 }}>
+        <style>{'[data-browser-page] { width: 100%; height: 100%; }'}</style>
+        <BrowserPageSurface browserId="scroll-under" partition="persist:test" initialUrl="about:blank" visible onHandle={() => {}} />
+      </div>
+      <div style={{ height: 1000 }} />
+    </div>
+  </>);
+  await until('the page is shown beside the overlay', () => modes().at(-1) === 'shown');
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  ipc.browser.layoutPage.mockClear();
+  harness.container.querySelector<HTMLElement>('[data-testid="scroller"]')!.scrollTop = 250;
+  await until('the scrolled page is reported', () => modes().length > 0);
+  expect(modes()[0]).toBe('occluded');
+});
+
 it('keeps a page its own start page covers occluded even on a frame where hit testing cannot see the cover', async () => {
   // A side panel sliding in: on its first frame the start page is not yet hit-testable (here: pointer-events none),
   // so sampling alone reads the page as uncovered and the native view would show over the start page.

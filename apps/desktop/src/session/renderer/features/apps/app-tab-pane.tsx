@@ -174,11 +174,16 @@ function useAppLayoutReports(
     if (!container) return;
     // The window this pane is drawn in (a pop-out is another document of this renderer).
     const doc = container.ownerDocument;
-    // `sample` false: a scroll — the pane re-reported from where it is now (main drops an unchanged report), the last
-    // occlusion sample kept; what the scroll may have brought over it is @@@occlusion-watch's.
+    // `sample` false: a scroll — re-reported from where the pane is now (main drops an unchanged report). Moved since the
+    // last report, it is sampled at once (it may have scrolled under an open overlay); still, the last sample is kept and
+    // what the scroll may have brought over it is @@@occlusion-watch's.
     let occluded = false;
+    let reportedAt = '';
     const report = (sample = true) => {
       const box = (webviewRef.current ?? container).getBoundingClientRect();
+      const at = `${box.left},${box.top},${box.width},${box.height}`;
+      const fresh = sample || at !== reportedAt;
+      reportedAt = at;
       const width = Math.round(box.width);
       const height = Math.round(box.height);
       void rpc.extensions
@@ -188,7 +193,7 @@ function useAppLayoutReports(
           // way the user is not looking at this surface.
           ...(() => {
             const metrics = nativeAppSurfaceMetrics(webviewRef.current ?? container, container,
-              shownRef.current && doc.visibilityState === 'visible' && width > 0 && height > 0, width, height, sample ? undefined : occluded);
+              shownRef.current && doc.visibilityState === 'visible' && width > 0 && height > 0, width, height, fresh ? undefined : occluded);
             occluded = metrics.occluded ?? false;
             return metrics;
           })(),
@@ -203,7 +208,6 @@ function useAppLayoutReports(
     const observer = new ResizeObserver(look);
     observer.observe(container);
     doc.addEventListener('visibilitychange', look);
-    // ❌ a hit test per scroll: an agent streaming beside the pane scrolls many times a second.
     const scrolled = () => report(false);
     doc.addEventListener('scroll', scrolled, true);
     syncWatch();

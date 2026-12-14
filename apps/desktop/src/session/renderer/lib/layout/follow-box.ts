@@ -64,17 +64,19 @@ export function followBox(element: HTMLElement, onChange: (moving: boolean) => v
     restyled.observe(node, { attributes: true, attributeFilter: ['style', 'class', 'hidden', 'inert'] });
   }
   win.addEventListener('resize', change);
-  // A scroll anywhere fires here (capture). `moving` false: the box is where it was — the caller re-places from what it
-  // last sent (cheap) and leaves what the scroll may have brought over it to @@@occlusion-watch; ❌ a hit test per scroll
+  // A scroll anywhere fires here (capture). It is never a frame of a motion (`moving` false): the caller compares the box
+  // with what it last reported — moved: placed and hit-tested at once (it may have scrolled under an open overlay);
+  // still: placed, no hit test, what the scroll may have brought over it is @@@occlusion-watch's. ❌ a hit test per scroll
   // (#5644 A/B: 62 of 101 occlusion samples in 10 s of an agent streaming beside the box).
-  doc.addEventListener('scroll', change, true);
+  const scrolled = () => { changedAt = rectOf(); onChange(false); };
+  doc.addEventListener('scroll', scrolled, true);
   doc.addEventListener('visibilitychange', change);
   return () => {
     if (frame) win.cancelAnimationFrame(frame);
     resized.disconnect();
     restyled.disconnect();
     win.removeEventListener('resize', change);
-    doc.removeEventListener('scroll', change, true);
+    doc.removeEventListener('scroll', scrolled, true);
     doc.removeEventListener('visibilitychange', change);
   };
 }

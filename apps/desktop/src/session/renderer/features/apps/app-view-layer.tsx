@@ -484,10 +484,11 @@ export const AppPage = observer(function AppPage({
           // `sample`: place and hit-test (@@@occlusion-watch asked, the slot settled). `moving`: placed because the slot
           // moved (a frame of a panel's motion): occlusion is not sampled again — a hit test right after the motion's
           // writes lays out the whole page in that frame —, it is deferred until the slot holds still for MOVING_MS, when
-          // `look` takes it. `geometry`: followBox saw something that did not move the slot (a scroll elsewhere): the box
-          // is placed from where the slot is now, the last sample kept; the watcher looks at what may have come over it.
+          // `look` takes it. `geometry`: followBox saw no motion (a scroll): placed from where the slot is now — moved since
+          // the last placing, it is sampled at once (it may have scrolled under an open overlay); still, the last sample is
+          // kept and the watcher looks at what may have come over it.
+          let placedAt = '';
           const place = (how: 'sample' | 'moving' | 'geometry' = 'sample') => {
-            const following = how !== 'sample';
             if (how === 'moving') {
               followedAt = performance.now();
               window.clearTimeout(settled);
@@ -496,6 +497,9 @@ export const AppPage = observer(function AppPage({
             // Everything this placing reads is read before it writes (@@@place-reads-first): a read after the box's writes laid the
             // whole page out again, in every frame of a panel's motion.
             const { full, clip, origin, opacity } = boxOf(claim.element, layer);
+            const where = `${origin.left + full.left},${origin.top + full.top},${full.width},${full.height}|${clip.left},${clip.top},${clip.width},${clip.height}`;
+            const following = how === 'moving' || (how === 'geometry' && where === placedAt);
+            placedAt = where;
             const shown =
               clip.width > 0 &&
               clip.height > 0 &&
