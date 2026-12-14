@@ -90,12 +90,14 @@ type Entry = {
   state: AgentPresenceState
   listeners: Set<AgentPresenceListener>
   /**
-   * Whether this computer's command queue holds it, as asked for device `holdingFor` (null: never asked); `holdingAsked`,
-   * the device a read was last sent for to learn it (@@@presence-order: once per device, whatever that read answers).
+   * @@@presence-stay: whether this computer's command queue holds it, learned in stay `heldIn`; a read sent to learn it in
+   * stay `askedIn`. A stay is one unbroken spell on one drawn device and one local binding (`stay` counts them): another
+   * device, by a read or a push, or another binding begins the next. Asked once per stay, whatever that answers.
    */
   holding: DeviceCommandHolding | null
-  holdingFor: string | null
-  holdingAsked: string | null
+  stay: number
+  heldIn: number
+  askedIn: number
   // @@@presence-fresh - the one mark: `stale` counts the times this cell stopped being fresh (created, its channel stood
   // again, it moved device), `readOf` is the `stale` its last answered read was asked at. Fresh ⇔ equal, so a cell made
   // not fresh while a read is out stays not fresh after that read's answer.
@@ -181,8 +183,8 @@ function readAgentPresenceChanged(raw: unknown): PresenceChange | null {
  * - a read without a value (not_found, unauthorized, malformed) or a read that failed: the error, only when no push
  *   landed since it was asked. A failed read goes again on the clock.
  * After each: a desktop cell whose drawn device was not asked for its holding is read once for it, or, while a read is
- * out, when that answers (`owe`). Once per device: an answer without a value (not_found) or a failure (retried on the
- * clock) does not ask again; only another drawn device, or another local binding, does.
+ * out, when that answers (`owe`). Once per stay (@@@presence-stay): an answer without a value (not_found) or a failure
+ * (retried on the clock) does not ask again; another drawn device (away and back too) or another binding does.
  */
 function presenceChanged({ ids, presences }: PresenceChange): void {
   for (const id of ids) {
@@ -199,15 +201,16 @@ function presenceChanged({ ids, presences }: PresenceChange): void {
 
 /** Whether this computer holds it is learned only by its read (agent-status-feed:holding), for the device it asked. */
 function owe(entry: Entry): void {
-  const device = entry.state.payload?.deviceId
-  if (!desktopIpc() || device === undefined || device === entry.holdingFor || device === entry.holdingAsked || entry.reading) return
-  entry.holdingAsked = device
+  if (!desktopIpc() || !entry.state.payload?.deviceId || entry.heldIn === entry.stay || entry.askedIn === entry.stay || entry.reading) return
+  entry.askedIn = entry.stay
   noLongerFresh([entry])
 }
 
-/** The holding of the device drawn, when that device was asked. */
-const heldOf = (entry: Entry, payload: AgentPresencePayload | null): DeviceCommandHolding | null =>
-  payload && entry.holdingFor === payload.deviceId ? entry.holding : null
+/** The holding learned in this stay; none otherwise. */
+const heldOf = (entry: Entry): DeviceCommandHolding | null => entry.heldIn === entry.stay ? entry.holding : null
+
+/** The next stay (@@@presence-stay): the one entry for another drawn device and another local binding alike. */
+function nextStay(entry: Entry): void { entry.stay += 1 }
 
 let connection: Promise<typeof import('./connection')> | null = null
 /**
@@ -283,13 +286,13 @@ export function setLocalAgentStatus(agentUserId: string, local: LocalAgentStatus
   if (!entry || sameLocal(entry.local, local)) return
   const bindingChanged = entry.local?.sessionId !== local?.sessionId
   entry.local = local
-  if (bindingChanged && entry.holding !== null) { entry.holdingFor = null; entry.holdingAsked = null; owe(entry) }
+  if (bindingChanged) { nextStay(entry); owe(entry) }
   reproject(entry)
 }
 
 /** What it shows after a local fact changed (its local row, whether this computer holds it); `cleared`: its error too. */
 function reproject(entry: Entry, cleared = false): void {
-  let projected = projectState(entry.state, Date.now(), entry.local, heldOf(entry, entry.state.payload))
+  let projected = projectState(entry.state, Date.now(), entry.local, heldOf(entry))
   if (cleared && projected.error !== null) projected = { ...projected, error: null, lastUpdatedAt: Date.now() }
   if (projected === entry.state) return
   entry.state = projected
@@ -374,7 +377,7 @@ export function agentPresenceReadable(agentUserId: string): Readable<AgentPresen
 }
 
 const newCell = (agentUserId: string): Entry => ({
-  agentUserId, state: neverObservedAgentPresence(agentUserId), listeners: new Set(), holding: null, holdingFor: null, holdingAsked: null,
+  agentUserId, state: neverObservedAgentPresence(agentUserId), listeners: new Set(), holding: null, stay: 0, heldIn: -1, askedIn: -1,
   stale: 1, readOf: 0, told: 0, reading: false, seenAt: Date.now(), local: null,
 })
 
@@ -510,7 +513,7 @@ function answerFor(agentUserId: string, results: Record<string, unknown> | null)
 }
 
 async function readPresence(due: readonly Entry[]): Promise<void> {
-  const asked = due.map(entry => ({ entry, stale: entry.stale, told: entry.told })), owner = identity
+  const asked = due.map(entry => ({ entry, stale: entry.stale, told: entry.told, stay: -1 })), owner = identity
   const ids = due.map(entry => entry.agentUserId)
   let answers: Map<Entry, AgentPresencePayload | string> | null = null
   let holdings: Record<string, DeviceCommandHolding> = {}, failure = ''
@@ -522,11 +525,12 @@ async function readPresence(due: readonly Entry[]): Promise<void> {
     if (error) throw new Error(error.message)
     const results = readBatchResults(data)
     const read = new Map(due.map(entry => [entry, answerFor(entry.agentUserId, results)]))
+    for (const one of asked) one.stay = one.entry.stay // the stay its holding is asked in
     holdings = await readAgentHoldings([...read.values()].filter(answer => typeof answer !== 'string'))
     answers = read
   } catch (error) { failure = errorMessage(error) }
   if (owner !== identity) return // asked for an account since left; its cells were made anew
-  for (const { entry, stale, told } of asked) {
+  for (const { entry, stale, told, stay } of asked) {
     if (entries.get(entry.agentUserId) !== entry) continue
     entry.reading = false
     const answer = answers?.get(entry)
@@ -534,24 +538,27 @@ async function readPresence(due: readonly Entry[]): Promise<void> {
     else { requests.done(retryKey(entry)); entry.readOf = stale }
     if (answer === undefined || typeof answer === 'string') {
       if (told === entry.told) applyError(entry, answer ?? failure) // an answer, not a retry; none after a push since
-    } else landRead(entry, answer, holdings[answer.agentUserId] ?? null, { told, stale })
+    } else landRead(entry, answer, holdings[answer.agentUserId] ?? null, { told, stale, stay })
     owe(entry)
     want(entry) // changed while it was read
   }
 }
 
-/** A read's value (@@@presence-order), `asked`: the cell's counts when it was asked. */
-function landRead(entry: Entry, answer: AgentPresencePayload, holding: DeviceCommandHolding | null, asked: { told: number; stale: number }): void {
+/** A read's value (@@@presence-order), `asked`: the cell's counts when it was asked, and the stay its holding was asked in. */
+function landRead(entry: Entry, answer: AgentPresencePayload, holding: DeviceCommandHolding | null, asked: { told: number; stale: number; stay: number }): void {
   const current = entry.state.error === null || asked.told === entry.told
   const ownGeneration = asked.told === entry.told && asked.stale === entry.stale
   const revision = revisionOf(answer), drawn = revisionOf(entry.state.payload)
   const applies = current && (revision > drawn || (ownGeneration && revision === drawn))
-  if ((applies ? answer : entry.state.payload)?.deviceId === answer.deviceId) {
-    entry.holding = holding
-    entry.holdingFor = answer.deviceId
-  }
+  // Its holding was asked of this computer for its device, in the stay then: taken when that stay still is, or when this
+  // very answer begins the next one on that device (@@@presence-stay).
+  const sameStay = asked.stay === entry.stay
   if (applies) applyPayload(entry, answer)
-  else reproject(entry, current)
+  if (sameStay && entry.state.payload?.deviceId === answer.deviceId) {
+    entry.holding = holding
+    entry.heldIn = entry.stay
+  }
+  reproject(entry, current)
 }
 
 async function readAgentHoldings(payloads: readonly AgentPresencePayload[]): Promise<Record<string, DeviceCommandHolding>> {
@@ -576,10 +583,11 @@ function readBatchResults(raw: unknown): Record<string, unknown> | null {
 }
 
 function applyPayload(entry: Entry, payload: AgentPresencePayload): void {
+  if (entry.state.payload?.deviceId !== payload.deviceId) nextStay(entry) // drawn on another device
   const now = Date.now()
   const deviceOnline = computeDeviceOnline(payload)
   const reading = readingOf(payload, entry.local)
-  const presentation = presentationOf(payload, deviceOnline && heldOf(entry, payload) !== 'unheld', reading, entry.local)
+  const presentation = presentationOf(payload, deviceOnline && heldOf(entry) !== 'unheld', reading, entry.local)
   const status = displayStatusOf(presentation.tone)
   const prev = entry.state
   // Heartbeats arrive far more often than the dot actually changes. Only the derived

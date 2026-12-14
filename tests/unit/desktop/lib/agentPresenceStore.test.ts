@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   getAgentPresenceSnapshot,
+  setLocalAgentStatus,
   setPresenceBusContext,
   subscribeAgentPresence,
   subscribeAgentPresenceChanges,
@@ -14,8 +15,9 @@ import { freshLink } from '../../../support/freshLink'
 
 /*
  * @@@presence-order — one cell's transitions (agentPresenceStore.ts). State: the value drawn V (revision Rv, device Dv),
- * the error drawn E, the pushes applied T, the holding H asked for device Dh, the device a holding read was sent for Da,
- * at most one read out asked at count Ta. A read is current when no error is drawn, or Ta = T (while E is drawn every
+ * the error drawn E, the pushes applied T, at most one read out asked at count Ta. The holding side has its own order
+ * (@@@presence-stay): a stay S is one unbroken spell on one drawn device and one local binding; the holding H learned in
+ * stay Sh; a holding read sent in stay Sa. A read is current when no error is drawn, or Ta = T (while E is drawn every
  * counted push cleared or replaced it, so Ta = T is "asked no earlier than E"). Each row names the cells that pin it.
  *
  * | input | when | then | cells |
@@ -28,13 +30,15 @@ import { freshLink } from '../../../support/freshLink'
  * |  | current, r = Rv, an older generation | V stays, E cleared | read asked before the push of rev 2 (dropped, no read more); two answers at the same revision (the first) |
  * |  | current, r < Rv | V stays, E cleared | change pushed while a read is out (the read's older answer) |
  * |  | not current | V and E stay | pushed not_found not undone; not_found pushed while a read is out (rev 9) |
- * |  | d is the device drawn after the above | H := its holding, Dh := d | push lands while a read is out (holding kept); warm move; cold cell, same device |
+ * |  | d is the device drawn after the above, and S unchanged since its holding was asked (this answer may begin the next) | H := its holding, Sh := S | push lands while a read is out (holding kept); warm move; cold cell, same device |
+ * |  | S changed since its holding was asked | H not taken | a local session binds / unbinds while its holding is being asked |
+ * | drawn device becomes another (read or push, away and back too); local binding changes | always | S += 1 (H not drawn until learned again) | moved to B (asked)… back to B; a local session binds / unbinds |
  * | read not_found / unauthorized / malformed | Ta = T | E := it | settles one batched read |
  * |  | Ta < T | nothing | read answers not_found after a push of a value landed |
  * | read failed | Ta = T | E := failure; again on the clock | a read that failed is tried on the clock |
  * |  | Ta < T | E stays; again on the clock | a read that was out fails after a push landed |
- * | after each, on a desktop | Dh ≠ Dv, Da ≠ Dv | Da := Dv, then no read out: read once; a read out: decided when it answers | cold cell; not_found then first push; first push names another device; on a desktop… another device reads once |
- * |  | Dh = Dv, or Da = Dv | nothing | cold cell whose first read asked the very device; moved, every read not_found (one read) |
+ * | after each, on a desktop | Sh ≠ S, Sa ≠ S | Sa := S, then no read out: read once; a read out: decided when it answers | cold cell; not_found then first push; first push names another device; on a desktop… another device reads once; moved to B… back to B |
+ * |  | Sh = S, or Sa = S | nothing | cold cell whose first read asked the very device; moved, every read not_found (one read) |
  * | value malformed (revision not a non-negative safe integer, or none) | always | as a read or pushed result without a value | a revision that is not a non-negative safe integer |
  *
  * Rules that read, and what ends each (a rule still true after its read answers would be a loop):
@@ -44,7 +48,7 @@ import { freshLink } from '../../../support/freshLink'
  * | channel stood again | each looked-at cell, once | each read answers | the channel stands again: one batch |
  * | seat change | cells drawing an error (all, when no member is named) | each read answers | somebody takes a seat; retried at the same revision (later seat changes read nothing more) |
  * | changed while read | something made the cell not fresh while its read was out | a read answers with nothing changed meanwhile | change pushed while a read is out |
- * | holding owed (`owe`) | a desktop cell's drawn device was not asked | once per drawn device (Da, `holdingAsked`), whatever it answers; again only for another device or binding | cold cell (+1 read in 60 s); moved, every read not_found (+1, the next request stalled); its read fails (+2) |
+ * | holding owed (`owe`) | a desktop cell's holding was not learned in this stay | once per stay (`askedIn`), whatever it answers; a new stay each time the drawn device becomes another (by a read or a push, away and back too) or the local binding changes | cold cell (+1 read in 60 s); moved, every read not_found (+1, the next request stalled); its read fails (+2) |
  * | failed read | the read did not answer | its first answer; retried at 1, 2, 5, 10, 30 s (`requests`), brought forward only by the link coming back | a read that failed is tried on the clock; its read fails |
  *
  * The matrix at the end runs every start × push × answer on desktop and web and checks each cell comes to rest.
@@ -550,6 +554,73 @@ describe('a push carries each agent\'s value (@@@presence-pushed)', () => {
     away(); stop()
   })
 
+  it('moved to B (asked), its channel stands again and the read says A, then a push moves it back to B: B is asked again, once', async () => {
+    ipc.api = { invoke: vi.fn(async (_c: string, agents: Array<{ agentUserId: string; deviceId: string }>) =>
+      Object.fromEntries(agents.map(agent => [agent.agentUserId, agent.deviceId === 'device-b' ? 'unheld' : 'held']))) }
+    rpc.mockImplementation(async () => response({ 'back-to-b': running('back-to-b', 1, 'device-a') }))
+    const away = look(['back-to-b']), stop = await listening()
+    await vi.runAllTimersAsync()
+    rpc.mockImplementation(async () => response({ 'back-to-b': running('back-to-b', 2, 'device-b') }))
+    pushes(['back-to-b'], id => running(id, 2, 'device-b'))
+    await vi.advanceTimersByTimeAsync(10)
+    rpc.mockImplementation(async () => response({ 'back-to-b': running('back-to-b', 3, 'device-a') }))
+    bus.topic!.onSubscribed!(); await vi.advanceTimersByTimeAsync(10)
+    const reads = rpc.mock.calls.length
+    rpc.mockImplementationOnce(async () => response({ 'back-to-b': running('back-to-b', 4, 'device-b') }))
+    rpc.mockImplementation(() => new Promise(() => undefined)) // a second ask is not expected: held, and counted
+    pushes(['back-to-b'], id => running(id, 4, 'device-b'))
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(rpc.mock.calls.length, 'B asked once again').toBe(reads + 1)
+    expect(holdingAsked('back-to-b')).toEqual(['device-a', 'device-b', 'device-a', 'device-b'])
+    expect(getAgentPresenceSnapshot('back-to-b')?.status, 'B does not hold it: not working').not.toBe('working')
+    away(); stop()
+  })
+
+  // A holding asked in one binding is not the next binding's (@@@presence-stay): an answer that comes back after the local
+  // session bound or unbound is dropped, and the new binding is asked once.
+  const bound = (sessionId: string) => ({ sessionId, reading: { status: 'working', detail: null }, unseen: false, reviewGate: null,
+    providerBlocker: null, statusSourceFault: null, life: null }) as never
+  const holdingOut = () => {
+    const pending: Array<(holding: string) => void> = []
+    ipc.api = { invoke: vi.fn((_c: string, agents: Array<{ agentUserId: string }>) => new Promise(resolve => pending.push(holding => resolve(Object.fromEntries(agents.map(agent => [agent.agentUserId, holding])))))) }
+    return pending
+  }
+
+  it('a local session binds while its holding is being asked: the late "unheld" does not draw the new session offline', async () => {
+    const pending = holdingOut()
+    rpc.mockImplementation(echo(1, 'Here', 'this-computer'))
+    const away = look(['binding']), stop = await listening()
+    await vi.advanceTimersByTimeAsync(10)
+    expect(pending).toHaveLength(1)
+    setLocalAgentStatus('binding', bound('s-new'))
+    pending[0]!('unheld')
+    await vi.advanceTimersByTimeAsync(10)
+    expect(pending, 'the new binding is asked once').toHaveLength(2)
+    pending[1]!('held')
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(getAgentPresenceSnapshot('binding')?.status).toBe('working')
+    expect(pending).toHaveLength(2)
+    away(); stop(); setLocalAgentStatus('binding', null)
+  })
+
+  it('a local session unbinds while its holding is being asked: the late "held" does not keep it drawn working', async () => {
+    const pending = holdingOut()
+    rpc.mockImplementation(echo(1, 'Here', 'this-computer'))
+    setLocalAgentStatus('unbinding', bound('s-old'))
+    const away = look(['unbinding']), stop = await listening()
+    await vi.advanceTimersByTimeAsync(10)
+    expect(pending).toHaveLength(1)
+    setLocalAgentStatus('unbinding', null)
+    pending[0]!('held')
+    await vi.advanceTimersByTimeAsync(10)
+    expect(pending, 'asked once for no binding').toHaveLength(2)
+    pending[1]!('unheld')
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(getAgentPresenceSnapshot('unbinding')?.status).not.toBe('working')
+    expect(pending).toHaveLength(2)
+    away(); stop()
+  })
+
   it('the read for a new device\'s holding fails: it goes again on the clock, and stops at its first answer', async () => {
     ipc.api = holdingIpc('held')
     rpc.mockImplementation(echo(1))
@@ -682,7 +753,8 @@ it('an unsubscribe before the topic module loads leaves no subscription behind',
   expect(bus.unsubscribe).toHaveBeenCalledOnce()
 })
 
-// @@@presence-order: every start × push × answer, on a desktop and on the web. A read is out when the push lands; it then
+// @@@presence-order: every start × push sequence (moving away and back, the channel standing again) × answer, on a desktop
+// and on the web. A read is out when the push lands; it then
 // answers as given, and every later read answers the same (a failure: the value). Each cell must come to rest: no read in
 // the second minute, and few reads in all.
 describe('every cell comes to rest', () => {
@@ -693,6 +765,8 @@ describe('every cell comes to rest', () => {
   const pushed = {
     none: [], newer: [(id: string) => value(id, 3, 'device-1')], moved: [(id: string) => value(id, 3, 'device-2')],
     equal: [(id: string) => value(id, 2, 'device-1')], older: [(id: string) => value(id, 1, 'device-1')],
+    'moved and back': [(id: string) => value(id, 3, 'device-2'), (id: string) => value(id, 4, 'device-1')],
+    'channel stood, then moved': ['stood', (id: string) => value(id, 3, 'device-2')],
     not_found: [() => ({ status: 'not_found' })], unauthorized: [() => ({ status: 'unauthorized' })],
   } as const
   const answers = {
@@ -730,7 +804,9 @@ describe('every cell comes to rest', () => {
       else { bus.topic!.onSubscribed!(); await vi.advanceTimersByTimeAsync(0) }
     }
     expect(out, 'a read is out').not.toBeNull()
-    for (const each of pushed[push]) pushes([id], each)
+    for (const each of pushed[push] as ReadonlyArray<'stood' | ((id: string) => unknown)>) {
+      if (each === 'stood') { bus.topic!.onSubscribed!(); await vi.advanceTimersByTimeAsync(0) } else pushes([id], each)
+    }
     const answer = answers[answerKind]
     out!.resolve(answer ? response({ [id]: answer(id) }) : failed)
     const before = rpc.mock.calls.length
