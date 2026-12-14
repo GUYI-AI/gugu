@@ -387,7 +387,7 @@ describe('saved ACP text', () => {
     expect(store!.draftText).toBe('Host edit')
   })
 
-  it.each(['hidden', 'unmounted', 'new text', 'same again', 'clear and retype', 'reopened edit', 'offline edit', 'new account', 'failed'] as const)('settles only the submitted slot after switching panes: %s', async change => {
+  it.each(['hidden', 'unmounted', 'new text', 'same again', 'clear and retype', 'reopened edit', 'offline edit', 'new account', 'failed', 'typed on'] as const)('settles only the submitted slot after switching panes: %s', async change => {
     const own = withDraftAccount()
     await mountChat()
     const current = store!
@@ -411,7 +411,8 @@ describe('saved ACP text', () => {
       expect(read()).toBe('')
       await editor.fill('Send this')
       expect(current.draftSubmissionId).not.toBe(version)
-    } else flushSync(() => renderChat(false))
+    } else if (change === 'typed on') await userEvent.keyboard(' and more')
+    else flushSync(() => renderChat(false))
     if (change === 'unmounted') closeChat()
     if (change === 'reopened edit') {
       closeChat()
@@ -432,7 +433,7 @@ describe('saved ACP text', () => {
     if (change === 'offline edit') writeNativeOfflineDraft(null, id, 'Offline edit')
     finish!()
     await send.mock.results[0]!.value.catch(() => {})
-    const expected = { hidden: '', unmounted: '', 'new text': 'Keep this', 'same again': 'Send this', 'clear and retype': 'Send this', 'reopened edit': 'Send this', 'offline edit': 'Offline edit', 'new account': 'Send this', failed: 'Send this' }[change]
+    const expected = { hidden: '', unmounted: '', 'new text': 'Keep this', 'same again': 'Send this', 'clear and retype': 'Send this', 'reopened edit': 'Send this', 'offline edit': 'Offline edit', 'new account': 'Send this', failed: 'Send this', 'typed on': ' and more' }[change]
     const savedAfterAcceptance = read()
     if (change === 'new account') {
       expect(savedAfterAcceptance).toBe(expected)

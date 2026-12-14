@@ -596,6 +596,24 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     clear() {
       if (editor) clearDocument(editor);
     },
+    dropLeading(text) {
+      if (!editor) return;
+      const ed = editor;
+      const { doc } = ed.state;
+      let end = -1;
+      for (let pos = 0; pos <= doc.content.size && end < 0; pos++) if (serializeDoc(doc.cut(0, pos)) === text) end = pos;
+      if (end < 0) return;
+      // Changing the text an IME is composing in ends the composition with its raw letters: wait for it to finish.
+      const follow = ({ transaction }: { transaction: { mapping: { map(pos: number, assoc?: number): number } } }) => { end = transaction.mapping.map(end, -1); };
+      const drop = () => {
+        if (ed.isDestroyed) return;
+        if (ed.view.composing) { ed.view.dom.addEventListener('compositionend', () => setTimeout(drop), { once: true }); return; }
+        ed.off('transaction', follow);
+        if (end > 1) ed.view.dispatch(ed.state.tr.delete(1, end).setMeta('addToHistory', false).setMeta(HOST_EDIT, true));
+      };
+      ed.on('transaction', follow);
+      drop();
+    },
     getText() {
       if (!editor) return '';
       return serializeDoc(editor.state.doc);

@@ -53,16 +53,25 @@ export function keepComposerDraft(store: AcpChatStore, machine: string | null | 
 export function captureComposerDraft(store: AcpChatStore, editorRef: RefObject<PromptEditorRef | null>) {
   const editor = editorRef.current;
   const revision = store.draftSubmissionId;
+  const sent = store.draftText;
   const binding = bindings.get(store);
   const submitted = binding?.saved ?? revision;
   const account = binding?.account ?? sessionInputs().accountId;
   const id = store.runtimeSessionId;
+  // Words typed on after Enter, before the outbox accepts (often the next pinyin already composing), change the draft.
+  // Only they stay: the accepted words come off its start. Any other edit keeps the whole draft.
+  const keepLaterWords = () => {
+    if (!sent || store.draftText.length <= sent.length || !store.draftText.startsWith(sent)) return;
+    if (editor && editorRef.current === editor) editor.dropLeading(sent);
+    else projectText(store, store.draftText.slice(sent.length));
+  };
   return () => {
     const current = bindings.get(store);
     const target = binding ?? (current?.account === account ? current : undefined);
     if (target && (typeof submitted !== 'string' || target.saved) &&
-        !clearCapturedNativeDraft(target.account, target.machine, id, submitted)) return;
+        !clearCapturedNativeDraft(target.account, target.machine, id, submitted)) { keepLaterWords(); return; }
     if (revision === store.draftSubmissionId && current?.account === binding?.account) projectText(store, '');
+    else if (current?.account === binding?.account) keepLaterWords();
     if (editor && editorRef.current === editor && !store.draftText) editor.clear();
   };
 }

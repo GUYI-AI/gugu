@@ -144,6 +144,8 @@ export interface PromptEditorRef {
   focus(position?: 'start' | 'end'): void;
   /** Clear all content. */
   clear(): void;
+  /** Remove these serialized words from the start of the draft, keeping what follows; waits out an IME composition. */
+  dropLeading(text: string): void;
   /** Read the current serialized plain text. */
   getText(): string;
   /** True only for the initial empty document, including no whitespace or blank lines. */
