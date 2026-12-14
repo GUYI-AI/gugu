@@ -1,5 +1,5 @@
 {
   "repository": "GUYI-AI/gugu-supabase",
-  "ref": "1a2d7e09a3e2afdc8428fa8be8f8b490178e7807",
-  "status": "gugu-supabase#593 (my_list, list numbers and the sync model's reads) is merged into dev and deployed to devdb."
+  "ref": "55f691a415064c384289400c4560361c4dd19d38",
+  "status": "gugu-supabase#664 (no per-member account log for message events; it also contains #659) is merged into dev at 2026-12-14 12:29:51 UTC. Its devdb deployment had not been run when this pin was moved."
 }
