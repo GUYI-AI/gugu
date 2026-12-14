@@ -1,4 +1,5 @@
 import { readFile, stat } from 'node:fs/promises';
+import { isAbsentOrDenied } from '@gugu/session-core/files';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, resolve } from 'node:path';
 
@@ -21,9 +22,10 @@ async function gitEntryKind(dir: string): Promise<'dir' | 'file' | null> {
   try {
     const entry = await stat(resolve(dir, '.git'));
     return entry.isDirectory() ? 'dir' : entry.isFile() ? 'file' : null;
-  } catch {
-    // ENOENT / EACCES / 目录已删:这一级没有 .git,继续往上。
-    return null;
+  } catch (error) {
+    // ENOENT / EACCES / 目录已删:这一级没有 .git,继续往上。Out of descriptors, an I/O error: not read, thrown.
+    if (isAbsentOrDenied(error)) return null;
+    throw error;
   }
 }
 
@@ -31,8 +33,9 @@ async function rootOfGitFile(dir: string): Promise<string> {
   let text: string;
   try {
     text = await readFile(resolve(dir, '.git'), 'utf8');
-  } catch {
-    return dir;
+  } catch (error) {
+    if (isAbsentOrDenied(error)) return dir;
+    throw error;
   }
   const match = /^gitdir:\s*(.+?)\s*$/m.exec(text);
   if (!match) return dir;
@@ -53,10 +56,14 @@ export function findRepoRoot(directory: string, now: number = Date.now()): Promi
   return rootOf(resolve(directory), homedir());
 }
 
-// 一级没有自己的 .git ⇒ 它的答案就是上一级的。
+// 一级没有自己的 .git ⇒ 它的答案就是上一级的。A read that failed is no answer: it leaves the cache, to be read again.
 function rootOf(dir: string, home: string): Promise<string | null> {
   let found = cache.get(dir);
-  if (!found) cache.set(dir, found = lookUp(dir, home));
+  if (!found) {
+    const reading = found = lookUp(dir, home);
+    cache.set(dir, reading);
+    reading.catch(() => { if (cache.get(dir) === reading) cache.delete(dir); });
+  }
   return found;
 }
 

@@ -51,16 +51,26 @@ export function canonicalPath(input: string, options: { entry?: boolean } = {}):
   }
 }
 
+/**
+ * An entry that is not there, or not this process's to read: an answer about the disk. Anything else (out of descriptors,
+ * an I/O error) is a read that did not happen, and is thrown, never taken for an answer.
+ */
+export function isAbsentOrDenied(error: unknown): boolean {
+  return ['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM', 'ELOOP', 'ENAMETOOLONG'].includes((error as NodeJS.ErrnoException)?.code ?? '');
+}
+
 /** `canonicalPath` (no `entry`) without blocking: the same answer, read off the event loop (many paths in one request). */
 export async function canonicalPathAsync(input: string): Promise<CanonicalPath> {
   if (input.includes('\0') || !path.isAbsolute(input)) throw new Error(`Not an absolute path: ${input}`);
   const absolute = path.resolve(input);
-  if (await stat(absolute).then((entry) => entry.isDirectory(), () => false)) return await realpath(absolute) as CanonicalPath;
+  const isFolder = await stat(absolute).then((entry) => entry.isDirectory(), (error: unknown) => { if (isAbsentOrDenied(error)) return false; throw error; });
+  if (isFolder) return await realpath(absolute) as CanonicalPath;
   const missing: string[] = [path.basename(absolute)];
   for (let folder = path.dirname(absolute); ;) {
     try {
       return path.join(await realpath(folder), ...missing) as CanonicalPath;
-    } catch {
+    } catch (error) {
+      if (!isAbsentOrDenied(error)) throw error;
       const parent = path.dirname(folder);
       if (parent === folder) return absolute as CanonicalPath;
       missing.unshift(path.basename(folder));

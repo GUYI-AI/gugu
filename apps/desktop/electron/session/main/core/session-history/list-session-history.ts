@@ -208,7 +208,9 @@ async function collect(params: SessionHistoryParams): Promise<Collected> {
   // 本机的项目(有没有任务都算)只收**它自己那个仓库之内**的原件:项目路径是 cwd 或 cwd 的上级,且不高出 cwd 所在仓库的根
   // (不在仓库里时 = 就是 cwd 本身)。❌ 纯前缀匹配 —— 一个路径是 /Users 的项目会把它底下几千条原件全吞掉
   // (mac1 2026-09-24 读数:一节 3424 条)。
-  const localGroupOf = await localGroupsOf(localProjects, localRows.map((row) => row.directory));
+  // Only rows the directory picker can count are grouped: a source or status that rules local rows out reads no folder.
+  const pickable = (row: SessionHistoryRow) => (!params.source || row.source === params.source) && (!params.status || row.status === params.status);
+  const localGroupOf = await localGroupsOf(localProjects, localRows.filter(pickable).map((row) => row.directory));
   const sessionHomeGroup = { key: SESSION_HOME_SECTION_KEY, projectName: null };
   // 咕咕行直接认它自己的项目目录(工作区 worktree 常常不在项目路径之下,按前缀猜会猜丢);独立任务与任务工作区
   // (#609 workspace:咕咕为自己的需要记的目录,不是项目)进任务那一节。本机行按仓库 / 目录归。一个目录一节。
@@ -234,7 +236,7 @@ async function collect(params: SessionHistoryParams): Promise<Collected> {
     countsBySource[row.source] += 1;
     countsByStatus[row.status] += 1;
     // 项目下拉的候选跟着「类型 / 状态」走:默认只看咕咕会话时,❌ 把本机几千条原件的 /tmp 目录列进下拉。
-    if ((params.source && row.source !== params.source) || (params.status && row.status !== params.status)) continue;
+    if (!pickable(row)) continue;
     const group = groupOf(row);
     const entry = directoryCounts.get(group.key) ?? { projectName: group.projectName, count: 0 };
     entry.count += 1;

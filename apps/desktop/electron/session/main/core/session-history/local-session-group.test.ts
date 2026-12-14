@@ -1,15 +1,28 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, expect, it } from 'vitest';
-import { localGroupsOf } from './local-session-group';
-import { resetRepoRootCache } from './repo-root';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+// The process's descriptors, as the disk sees them: past `limit` reads in flight, a read fails with EMFILE.
+const descriptors = vi.hoisted(() => ({ inFlight: 0, most: 0, limit: Infinity }));
+vi.mock('node:fs/promises', async (original) => {
+  const fs = await original<typeof import('node:fs/promises')>();
+  const held = <A extends unknown[], R>(read: (...args: A) => Promise<R>) => async (...args: A): Promise<R> => {
+    if (descriptors.inFlight >= descriptors.limit) throw Object.assign(new Error('EMFILE: too many open files'), { code: 'EMFILE' });
+    descriptors.inFlight += 1;
+    descriptors.most = Math.max(descriptors.most, descriptors.inFlight);
+    try { return await read(...args); } finally { descriptors.inFlight -= 1; }
+  };
+  return { ...fs, stat: held(fs.stat), readFile: held(fs.readFile), realpath: held(fs.realpath) };
+});
+const { localGroupsOf } = await import('./local-session-group');
+const { resetRepoRootCache } = await import('./repo-root');
 
 // @@@groups-off-loop - the history list groups every local transcript by its folder's repository. Measured on a real disk:
 // 6,000 transcripts in 30 repositories × 20 folders, every third repository's folders reached through a worktree.
 
 let base: string;
-beforeEach(() => { resetRepoRootCache(); base = mkdtempSync(join(tmpdir(), 'session-groups-')); });
+beforeEach(() => { resetRepoRootCache(); Object.assign(descriptors, { inFlight: 0, most: 0, limit: Infinity }); base = mkdtempSync(join(tmpdir(), 'session-groups-')); });
 afterEach(() => { rmSync(base, { recursive: true, force: true }); });
 
 function disk() {
@@ -45,3 +58,19 @@ it('groups 6,000 transcripts in 600 folders by repository without holding the ev
   expect(groupOf(null)).toEqual({ key: null, label: null });
   expect(() => groupOf(join(base, 'never-asked'))).toThrow('was not grouped');
 });
+
+it('600 worktrees, each its own marker, with 256 descriptors: every one grouped to its repository, reads in flight bounded', async () => {
+  const repos = Array.from({ length: 30 }, (_, r) => join(base, `main-${r}`));
+  const worktrees = Array.from({ length: 600 }, (_, w) => {
+    const repo = repos[w % repos.length]!, worktree = join(base, `worktree-${w}`);
+    mkdirSync(join(repo, '.git', 'worktrees', `wt-${w}`), { recursive: true });
+    mkdirSync(worktree);
+    writeFileSync(join(worktree, '.git'), `gitdir: ${join(repo, '.git', 'worktrees', `wt-${w}`)}\n`);
+    return worktree;
+  });
+  descriptors.limit = 256;
+  const groupOf = await localGroupsOf([], worktrees);
+  expect(worktrees.map(worktree => groupOf(worktree).key)).toEqual(worktrees.map((_, w) => realpathSync(repos[w % repos.length]!)));
+  expect(descriptors.most).toBeLessThanOrEqual(16);
+});
+

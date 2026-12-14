@@ -5,6 +5,8 @@ import { SESSION_HOME_SECTION_KEY, isSessionHomeDirectory } from '@shared/core/s
 import { findRepoRoot } from './repo-root';
 
 type LocalSessionGroup = { key: string | null; label: string | null };
+/** Folders grouped at once: each reads one entry at a time, so this bounds the descriptors a request holds. */
+const GROUPING_READS = 16;
 type SessionProject = { projectId: string; projectPath: CanonicalPath; projectName: string };
 
 /**
@@ -30,7 +32,11 @@ export async function localGroupsOf(projects: SessionProject[], directories: Ite
       ?? { key: boundary, label: null };
   };
   const named = [...new Set([...directories].filter((directory): directory is string => !!directory))];
-  const groups = new Map(await Promise.all(named.map(async (directory) => [directory, await groupOf(directory)] as const)));
+  const groups = new Map<string, LocalSessionGroup>();
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(GROUPING_READS, named.length) }, async () => {
+    while (next < named.length) { const directory = named[next++]!; groups.set(directory, await groupOf(directory)); }
+  }));
   return (directory) => {
     if (!directory) return { key: null, label: null };
     const group = groups.get(directory);

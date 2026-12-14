@@ -19,6 +19,8 @@ const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   /** 假磁盘:目录 → 它所在 git 仓库的根(按前缀,worktree 可以映射到别处的主仓)。 */
   repoRoots: {} as Record<string, string>,
+  /** Folders asked for their repository. */
+  rootAsks: 0,
   remotes: {} as Record<string, string>,
   /** 目录 → git 打开它时说的错(stderr)。 */
   openErrors: {} as Record<string, string>,
@@ -49,6 +51,7 @@ vi.mock('@main/core/runtime/runtime-manager', () => ({ runtimeManager: { acquire
 // 仓库根的真磁盘判法由 repo-root.test.ts 钉住;这里给一张假表,只测「按仓库归节」的规则。
 vi.mock('./repo-root', () => ({
   findRepoRoot: async (directory: string) => {
+    mocks.rootAsks += 1
     const hit = Object.keys(mocks.repoRoots)
       .sort((a, b) => b.length - a.length)
       .find((prefix) => directory === prefix || directory.startsWith(`${prefix}/`));
@@ -189,6 +192,16 @@ describe('listSessionHistory', () => {
     // 按节筛:给项目路径 = 这个项目下的全部(含子目录里的本机原件)。
     expect(keys((await listSessionHistory({ directory: '/repo' })).rows)).toContain('local:/home/me/.claude/projects/x/L2.jsonl');
   });
+
+  it('a source or status that rules local rows out groups none of their folders, and still counts them', async () => {
+    const all = await listSessionHistoryDirectories({})
+    mocks.rootAsks = 0
+    const page = await listSessionHistoryDirectories({ source: 'gugu' })
+    expect(mocks.rootAsks).toBe(0)
+    expect(page.countsBySource).toEqual(all.countsBySource)
+    await listSessionHistoryDirectories({ source: 'claude-code' })
+    expect(mocks.rootAsks).toBeGreaterThan(0)
+  })
 
   it('关键词也匹配 session id / conversation id(设计同事 2026-09-23:「特色是支持基于 sessionid 的搜索」)', async () => {
     // 咕咕行:sessions.provider_session_id;本机行:原件 session id;都没有的按 conversation id。
