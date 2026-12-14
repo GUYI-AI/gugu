@@ -23,6 +23,8 @@ const state = vi.hoisted(() => ({
   fileChat: '',
   fileLookup: vi.fn(),
   fileLookupPending: null as Promise<void> | null,
+  fileLookupFails: null as Error | null,
+  fileLookupAnswer: null as unknown,
   metadata: new Map<string, unknown>(),
 }));
 vi.mock('@/lib/fileMetadataReplica', () => ({ chatFileMetadata: { peekValue: (itemId: string) => state.metadata.get(itemId) } }));
@@ -31,6 +33,8 @@ vi.mock('@/components/appSlot/appsHere', () => ({
     groupFileOpener: async (request: { itemId: string }) => {
       state.fileLookup(request);
       if (state.fileLookupPending) await state.fileLookupPending;
+      if (state.fileLookupFails) throw state.fileLookupFails;
+      if (state.fileLookupAnswer) return state.fileLookupAnswer;
       return {
         success: true,
         data: { chatId: state.fileChat, itemId: request.itemId, name: 'gradient.png', typedName: 'gradient.png', file: { contentType: 'image/png' }, choice: { kind: 'none' } },
@@ -46,7 +50,8 @@ vi.mock('@/lib/sessionConversation', () => ({
 
 const { readableTopic } = await import('@/lib/readableTopic');
 const { useLinkNavigation } = await import('@/hooks/useLinkNavigation');
-const { chatShowingFile, folderChatOf, openLinkTarget, openWithPlace, OPEN_LINK_TARGET, OpenSuperseded } = await import('@/lib/guguLinks');
+const { chatShowingFile, folderChatOf, openLinkTarget, openWithPlace, OPEN_LINK_TARGET, OpenOffline, OpenSuperseded } = await import('@/lib/guguLinks');
+const { link } = await import('@/lib/connection/link');
 const { APP_OPEN_WITH_EVENT } = await import('@/session/shared/extensions/app-runtime-protocol');
 const { applyAppHostAction } = await import('@renderer/features/apps/host-action-handlers');
 
@@ -297,6 +302,70 @@ describe('opening links in the chat shell', () => {
     });
     expect(openChat).toHaveBeenCalledWith(TOPIC, false);
     expect(opened).not.toHaveBeenCalled();
+  });
+
+  it('says an opener that could not be asked offline as offline, only for the latest request and only while offline', async () => {
+    state.fileLookupFails = new TypeError('Failed to fetch');
+    try {
+      link.os(false);
+      const before = state.fileLookup.mock.calls.length;
+      await act(async () => { await expect(openLinkTarget({ kind: 'file', itemId: ITEM }, { from: { chatId: TOPIC } })).rejects.toBeInstanceOf(OpenOffline); });
+      // The system offline already: the opener is not asked at all.
+      expect(state.fileLookup).toHaveBeenCalledTimes(before);
+      // A link down on one unanswered request, the system online: still asked (it may answer).
+      link.os(true);
+      link.socketEnded(false, link.proofs()); // no socket open: an unanswered request then counts (the suite opens one)
+      const answer = link.request();
+      answer('failed');
+      expect(link.state()).toBe('down');
+      await act(async () => { await expect(openLinkTarget({ kind: 'file', itemId: ITEM }, { from: { chatId: TOPIC } })).rejects.toBeInstanceOf(OpenOffline); });
+      expect(state.fileLookup).toHaveBeenCalledTimes(before + 1);
+      // Online when asked, offline when its answer failed: said as offline too.
+      link.os(true);
+      let pending = Promise.withResolvers<void>();
+      state.fileLookupPending = pending.promise;
+      await act(async () => {
+        const asking = openLinkTarget({ kind: 'file', itemId: ITEM }, { from: { chatId: TOPIC } });
+        const offline = expect(asking).rejects.toBeInstanceOf(OpenOffline);
+        await vi.waitFor(() => expect(state.fileLookup).toHaveBeenCalledTimes(before + 2));
+        link.os(false);
+        pending.resolve();
+        await offline;
+      });
+      // Superseded while it waited: its offline answer opens nothing.
+      link.os(true);
+      pending = Promise.withResolvers<void>();
+      state.fileLookupPending = pending.promise;
+      await act(async () => {
+        const first = openLinkTarget({ kind: 'file', itemId: ITEM }, { from: { chatId: TOPIC } });
+        const superseded = expect(first).rejects.toBeInstanceOf(OpenSuperseded);
+        await vi.waitFor(() => expect(state.fileLookup).toHaveBeenCalledTimes(before + 3));
+        await openLinkTarget({ kind: 'chat', chatId: TOPIC });
+        link.os(false);
+        pending.resolve();
+        await superseded;
+      });
+      state.fileLookupPending = null;
+      // Online, a failed opener is the failure it is.
+      link.os(true);
+      await act(async () => { await expect(openLinkTarget({ kind: 'file', itemId: ITEM }, { from: { chatId: TOPIC } })).rejects.not.toBeInstanceOf(OpenOffline); });
+    } finally { state.fileLookupFails = null; state.fileLookupPending = null; link.os(true); }
+  });
+
+  it('keeps a definite answer (not found) as that answer when the line drops as it comes', async () => {
+    const pending = Promise.withResolvers<void>();
+    state.fileLookupPending = pending.promise;
+    state.fileLookupAnswer = { success: false, error: 'File reference is unavailable', code: 'not-found' };
+    try {
+      await act(async () => {
+        const asking = openLinkTarget({ kind: 'file', itemId: ITEM }, { from: { chatId: TOPIC } });
+        const answered = expect(asking).rejects.toSatisfy((error: unknown) => !(error instanceof OpenOffline) && !(error instanceof OpenSuperseded));
+        await vi.waitFor(() => expect(state.fileLookup).toHaveBeenCalled());
+        link.os(false);
+        pending.resolve();
+        await answered;
+      });
+    } finally { state.fileLookupAnswer = null; state.fileLookupPending = null; link.os(true); }
   });
 
   it('opens a sender inside the source group or beside the current layout when requested', async () => {

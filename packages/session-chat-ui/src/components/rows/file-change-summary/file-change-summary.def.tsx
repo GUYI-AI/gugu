@@ -137,7 +137,7 @@ export const fileChangeSummaryUnitDef = defineUnit<FileChangeSummaryItem, Record
                     <span class={nameRow}>{fileLayout(file, ctx()).name.text}</span>
                     <span class={detail}><Detail text={fileLayout(file, ctx()).description.text} counts={file} /></span>
                   </span>
-                  <OutputRowEnd output={{ kind: 'file', path: file.path }} itemId={file.diffs[0].id} name={look().name} canOpen={canOpen()} fromFileChange={!!commands().onOpenFileChange} />
+                  <OutputRowEnd output={{ kind: 'file', path: file.path }} itemId={file.diffs[0].id} name={look().name} canOpen={canOpen()} />
                 </div>
               )
             }}

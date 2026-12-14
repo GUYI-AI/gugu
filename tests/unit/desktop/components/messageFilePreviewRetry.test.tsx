@@ -8,20 +8,21 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createReactHarness } from '../../../support/testHarness'
 import { link } from '@/lib/connection/link'
 
-const read = vi.hoisted(() => ({ error: new Error('unset') as unknown, calls: 0, hold: null as null | Promise<void> }))
+const read = vi.hoisted(() => ({ error: new Error('unset') as unknown, calls: 0, videos: 0, hold: null as null | Promise<void> }))
 const t = vi.hoisted(() => (key: string) => key) // one function: the preview's read effect depends on it
 vi.mock('react-i18next', async original => ({ ...await original<typeof import('react-i18next')>(), useTranslation: () => ({ t }) }))
 vi.mock('@/lib/attachmentBytes', async (original) => ({
   ...await original<object>(),
   attachmentBytes: vi.fn(async () => { read.calls++; const held = read.hold; read.hold = null; if (held) await held; throw read.error }),
+  videoAddress: vi.fn(async () => { read.videos++; return { videoUrl: `blob:video-${read.videos}`, expiresAt: Date.now() + 3_600_000, renew: async () => { throw new Error('unexpected renewal') }, release: async () => {} } }),
 }))
-const unreadableHolder = vi.hoisted(() => vi.fn(async (_itemId: string, _known?: unknown) => null))
+const unreadableHolder = vi.hoisted(() => vi.fn(async (_itemId: string) => null))
 vi.mock('@/lib/fileHost', async (original) => ({ ...await original<object>(), useHolderBack: () => undefined, unreadableHolder }))
 vi.mock('@/components/preview/file-place', () => ({ useFilePlace: () => null }))
 
 const { MessageFilePreview } = await import('@/components/chat/MessageFilePreview')
 let harness: ReturnType<typeof createReactHarness>
-beforeEach(() => { harness = createReactHarness(); read.calls = 0; unreadableHolder.mockClear() })
+beforeEach(() => { harness = createReactHarness(); read.calls = 0; read.videos = 0; unreadableHolder.mockClear() })
 afterEach(() => harness.cleanup())
 
 const settle = () => act(async () => { await new Promise(done => setTimeout(done, 50)) })
@@ -86,16 +87,13 @@ it('a chat file the line fails after the link already came back is read again at
   expect(read.calls).toBe(2)
 })
 
-it('where a file is kept is asked of the resolver while the backend is reachable, and judged without asking while it is down', async () => {
-  const dropped = () => Object.assign(new Error('The SSH connection to this machine is not available (unreachable)'), { code: 'NETWORK_ERROR' })
-  await act(async () => { link.os(true) })
-  await open(dropped())
-  expect(unreadableHolder).toHaveBeenLastCalledWith('f1', undefined)
-  harness.cleanup(); harness = createReactHarness(); unreadableHolder.mockClear()
-  await act(async () => { link.os(false) })
-  await open(dropped())
-  expect(unreadableHolder.mock.lastCall?.[1]).toBeDefined()
-  await act(async () => { link.os(true) })
+it('this computer offline is said as such, and read again when the link is back', async () => {
+  const text = await open(Object.assign(new Error('Attachment metadata failed on backend after 3ms (OFFLINE): offline'), { code: 'OFFLINE' }))
+  expect(read.calls).toBe(1)
+  expect(text).toContain('chatArea.filePreview.offline')
+  await act(async () => { link.os(false); link.os(true) })
+  await settle()
+  expect(read.calls).toBe(2)
 })
 
 it('a link that came back and broke again during the read is not read again while it is still down', async () => {
@@ -109,4 +107,77 @@ it('a link that came back and broke again during the read is not read again whil
   await act(async () => { link.os(true) })
   await settle()
   expect(read.calls).toBe(2)
+})
+
+it('a streamed video the line stopped (its link still valid) is said as the line\'s, and plays on from there once the link is back', async () => {
+  await open(null, { kind: 'file', fileName: 'clip.mp4', mimeType: 'video/mp4', sizeBytes: 250_000_000, source: { kind: 'item', itemId: 'v1' } })
+  expect(read.videos).toBe(1)
+  const video = harness.container.querySelector('video')!
+  Object.defineProperty(video, 'error', { value: { code: 2 }, configurable: true })
+  Object.defineProperty(video, 'currentTime', { value: 4.5, writable: true, configurable: true })
+  await act(async () => { video.dispatchEvent(new Event('error')) })
+  await settle()
+  expect(harness.container.textContent).toContain('chatArea.filePreview.interrupted')
+  expect(harness.container.textContent).not.toContain('attachmentView.fileUnavailable')
+  await act(async () => { link.os(false); link.os(true) })
+  await settle()
+  expect(read.videos).toBe(2)
+  const again = harness.container.querySelector('video')!
+  Object.defineProperty(again, 'currentTime', { value: 0, writable: true, configurable: true })
+  await act(async () => { again.dispatchEvent(new Event('loadedmetadata')) })
+  expect(again.currentTime).toBe(4.5)
+  // A second stop plays on from its own place, not the first one's.
+  Object.defineProperty(again, 'error', { value: { code: 2 }, configurable: true })
+  again.currentTime = 22
+  await act(async () => { again.dispatchEvent(new Event('error')) })
+  await settle()
+  await act(async () => { link.os(false); link.os(true) })
+  await settle()
+  expect(read.videos).toBe(3)
+  const third = harness.container.querySelector('video')!
+  Object.defineProperty(third, 'currentTime', { value: 0, writable: true, configurable: true })
+  await act(async () => { third.dispatchEvent(new Event('loadedmetadata')) })
+  expect(third.currentTime).toBe(22)
+  // Used once: a later load of the same element (a renewed link) is not moved by it.
+  third.currentTime = 30
+  await act(async () => { third.dispatchEvent(new Event('loadedmetadata')) })
+  expect(third.currentTime).toBe(30)
+})
+
+it('a streamed video whose expired link could not be renewed over a dropped line plays on from where it stopped', async () => {
+  const { videoAddress } = await import('@/lib/attachmentBytes')
+  vi.mocked(videoAddress).mockImplementationOnce(async () => { read.videos++; return { videoUrl: 'blob:expired', expiresAt: 0, renew: async () => { throw Object.assign(new Error('fetch failed'), { code: 'NETWORK_ERROR' }) }, release: async () => {} } })
+  await open(null, { kind: 'file', fileName: 'clip.mp4', mimeType: 'video/mp4', sizeBytes: 250_000_000, source: { kind: 'item', itemId: 'v2' } })
+  const video = harness.container.querySelector('video')!
+  Object.defineProperty(video, 'error', { value: { code: 2 }, configurable: true })
+  Object.defineProperty(video, 'currentTime', { value: 9, writable: true, configurable: true })
+  await act(async () => { video.dispatchEvent(new Event('error')) })
+  await settle()
+  await act(async () => { link.os(false); link.os(true) })
+  await settle()
+  expect(read.videos).toBe(2)
+  const again = harness.container.querySelector('video')!
+  Object.defineProperty(again, 'currentTime', { value: 0, writable: true, configurable: true })
+  await act(async () => { again.dispatchEvent(new Event('loadedmetadata')) })
+  expect(again.currentTime).toBe(9)
+})
+
+it('a video that stops again before it knew its place keeps the place it was to start from, not 0', async () => {
+  await open(null, { kind: 'file', fileName: 'clip.mp4', mimeType: 'video/mp4', sizeBytes: 250_000_000, source: { kind: 'item', itemId: 'v3' } })
+  const stop = async (video: HTMLVideoElement, at: number) => {
+    Object.defineProperty(video, 'error', { value: { code: 2 }, configurable: true })
+    Object.defineProperty(video, 'currentTime', { value: at, writable: true, configurable: true })
+    await act(async () => { video.dispatchEvent(new Event('error')) })
+    await settle()
+    await act(async () => { link.os(false); link.os(true) })
+    await settle()
+  }
+  await stop(harness.container.querySelector('video')!, 7)
+  // No metadata yet (readyState 0): it stops at 0 as the element counts, but it was to start at 7.
+  await stop(harness.container.querySelector('video')!, 0)
+  expect(read.videos).toBe(3)
+  const last = harness.container.querySelector('video')!
+  Object.defineProperty(last, 'currentTime', { value: 0, writable: true, configurable: true })
+  await act(async () => { last.dispatchEvent(new Event('loadedmetadata')) })
+  expect(last.currentTime).toBe(7)
 })

@@ -2,7 +2,6 @@ import { createElement, useCallback, useEffect, useRef, useState, useSyncExterna
 import { confirmArchive } from '@renderer/features/sessions/archive-session-flow';
 import { offerArchiveUndo } from '@renderer/features/sessions/archive-undo-toast';
 import { tellChildrenNotReached } from '@renderer/features/sessions/children-not-reached';
-import { leaveSessionView } from '@renderer/features/sessions/leave-session-view';
 import {
   PERMANENT_DELETE_BATCH_MAX,
   PERMANENT_DELETE_UNDO_MS,
@@ -392,8 +391,6 @@ export function useHistoryBulk(deps: {
           withChildren: false,
           removeSocialIdentity,
         });
-        // 归档掉正开着的那条,屏上那一块跟着收(与 archiveSessionNow 同一步)。
-        for (const ref of outcome.archived) leaveSessionView(ref.sessionId);
         return outcome;
       },
       ({ done, failed, notAttempted }) => {
