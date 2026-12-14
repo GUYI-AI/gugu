@@ -55,7 +55,7 @@ describe('local IM database upgrades', () => {
     }
     expect(rows.identity.map(row => row.id)).toEqual(['peer'])
     expect(rows.outbox.map(row => row.value)).toEqual([unsent])
-    expect((await storeNames(factory)).sort()).toEqual(['chat', 'identity', 'migration', 'outbox', 'profile', 'retired_accounts', 'roster'])
+    expect((await storeNames(factory)).sort()).toEqual(['account_epochs', 'account_reclaim', 'chat', 'identity', 'migration', 'outbox', 'profile', 'retired_accounts', 'roster'])
   })
 
   it('a row from before the unread fields shows no unread; a row that is not one is left out and the others stay', async () => {
