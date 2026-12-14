@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({ db: undefined as AppDb | undefined, root: '', 
 vi.mock('@main/db/client', () => ({ get db() { if (!mocks.db) throw new Error('Missing fixture'); return mocks.db; } }));
 vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));
 vi.mock('electron', () => ({ app: { getPath: () => mocks.root } }));
+vi.mock('@main/db/session-data-dir', () => ({ sessionDataDir: () => mocks.root }));
 vi.mock('./session-activity-source', () => ({ readCurrentTurnIdentity: async () => mocks.sourceTurn }));
 vi.mock('../activity/signals', () => ({ activitySignal: vi.fn() }));
 const { commitOwnerNotification, ownerNotificationFile } = await import('./owner-notifications');
