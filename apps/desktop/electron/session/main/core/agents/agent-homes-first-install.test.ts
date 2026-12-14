@@ -15,7 +15,7 @@ vi.mock('@gugu/session-plugins/agents', () => ({
   },
 }));
 vi.mock('@gugu/session-core/agents/plugins/helpers', () => ({
-  claimWindowsProfileDiagnostic: () => true,
+  localOsErrorFields: () => ({}),
   AgentHomeSpaceError: class extends Error {}, AgentHomeMigrationFailure: class extends Error {},
   AGENT_HISTORY_LIMIT: 4 * 1024 ** 3,
   resolveAgentHome: ({ providerId }: { providerId: string }) => {

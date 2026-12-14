@@ -8,7 +8,7 @@ import { createLocalPluginFs } from './local-plugin-fs';
 import { readJsonConfig, writeJsonConfig, writeTomlOverlay } from './hook-config';
 import { initializeManagedAgentHome } from './agent-home-import';
 import { accountProfileDir } from './windows-profile';
-export { claimWindowsProfileDiagnostic } from './windows-profile';
+export { claimWindowsProfileSummary, localOsErrorFields } from './windows-profile';
 export * from './agent-home-import';
 
 /**

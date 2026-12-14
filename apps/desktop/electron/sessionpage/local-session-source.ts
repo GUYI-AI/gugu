@@ -2,7 +2,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { createLocalSessionIndex, engineIdForAgentType, readLocalTranscript, TRANSCRIPT_SOURCE_IDS } from '@gugu/core'
 import type { LocalSessionIndex, ManagedSessions, TranscriptScanOptions, TranscriptSource } from '@gugu/core'
-import { claimWindowsProfileDiagnostic, nativeHomeRoots, resolveAgentHome } from '@gugu/session-core/agents/plugins/helpers'
+import { localOsErrorFields, nativeHomeRoots, resolveAgentHome } from '@gugu/session-core/agents/plugins/helpers'
 import { pluginRegistry, requireNativeHome } from '@gugu/session-plugins/agents'
 import type { AppSessionRead, AppSessionReadOptions } from '../../src/session/shared/extensions/app-sessions'
 import { sessionPageNumber } from '../../src/session/shared/extensions/app-sessions'
@@ -80,8 +80,7 @@ export function transcriptScanOptions(
     if (!providerId) throw new Error(`transcript source '${source}' has no engine id`)
     try {
       nativeHomes[source] = nativeHomeRoots(requireNativeHome(providerId), env, osHomeDir, (error) => {
-        if (!claimWindowsProfileDiagnostic(error, 'log')) return
-        createLogger('sessionpage/local-sessions').warn({ source, error: error instanceof Error ? error.name : typeof error },
+        createLogger('sessionpage/local-sessions').warn({ source, error: error instanceof Error ? error.name : typeof error, ...localOsErrorFields(error) },
           'Could not resolve the default configuration root; scanning the other roots')
       })
       const bundle = pluginRegistry.get(providerId)?.capabilities.sessionBundle

@@ -17,7 +17,7 @@ vi.mock('../../../../apps/desktop/electron/lib/logger', async (importOriginal) =
 vi.mock('node:os', async (importOriginal) => {
   const os = await importOriginal<typeof import('node:os')>()
   const userInfo = (() => {
-    if (profile.unavailable) throw new Error('synthetic delayed profile failure')
+    if (profile.unavailable) throw Object.assign(new Error('fixture user path'), { code: 'ENOSYS', syscall: 'uv_os_get_passwd' })
     return { uid: 1, gid: 1, username: 'fixture', shell: null, homedir: join(os.tmpdir(), 'gugu-test-no-profile') }
   }) as unknown as typeof os.userInfo
   return { ...os, default: { ...os, userInfo }, userInfo }
@@ -55,50 +55,46 @@ it('keeps the explicit and managed roots when Windows Profile resolution throws'
   expect(options.nativeHomes?.['claude-code']).toEqual([join(root, 'home', '.claude')])
 })
 
-it('reports one profile outage across distinct startup checks, then reports a later outage after recovery', () => {
+it('coalesces only the migration summary and keeps a late error with its original outage', () => {
   const event = Symbol.for('gugu.error-summary.agent-home-migration')
   const report = vi.fn()
   const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
   const root = join(tmpdir(), 'profile-episode-fixture')
-  const explicit = join(root, 'explicit')
-  const env = { GUGU_HOME: join(root, 'gugu'), CODEX_HOME: explicit }
-  const profileSpec = { userPath: '.codex', osHome: 'profile' as const }
-  const check = (area: Parameters<typeof reportAgentHomeMigrationFailure>[1]) => {
-    try { nativeDefaultRoot(profileSpec, root) }
-    catch (error) { reportAgentHomeMigrationFailure(error, area) }
+  const env = { GUGU_HOME: join(root, 'gugu'), CODEX_HOME: join(root, 'explicit') }
+  const resolve = () => nativeDefaultRoot({ userPath: '.codex', osHome: 'profile' }, root)
+  const failure = () => {
+    try { resolve() } catch (error) { return error }
+    throw new Error('expected profile failure')
   }
+  const fields = { code: 'ENOSYS', syscall: 'uv_os_get_passwd' }
   profile.warn.mockClear()
   process.on(event, report)
   try {
     Object.defineProperty(process, 'platform', { ...platform, value: 'win32' })
-    nativeDefaultRoot(profileSpec, root)
+    resolve()
     profile.unavailable = true
-    expect(transcriptScanOptions(env, root).nativeHomes.codex).toEqual([explicit])
-    check('inventory')
-    check('native-history')
-    const options = transcriptScanOptions(env, root)
-    expect(options.nativeHomes.codex).toEqual([explicit])
-    expect(options.managedHomes?.codex).toEqual([join(env.GUGU_HOME, 'agent-homes', 'codex', '.codex')])
-    expect(options.nativeHomes['claude-code']).toEqual([join(root, '.claude')])
-    expect(report.mock.calls.map(([, area]) => area)).toEqual(['inventory'])
-    expect(profile.warn).toHaveBeenCalledTimes(1)
+    reportAgentHomeMigrationFailure(failure(), 'inventory')
+    const late = failure()
+    expect.soft(late).toMatchObject(fields)
+    for (let i = 0; i < 2; i++) expect(transcriptScanOptions(env, root).nativeHomes.codex).toEqual([env.CODEX_HOME])
+    expect.soft(profile.warn).toHaveBeenCalledTimes(2)
+    expect.soft(profile.warn).toHaveBeenCalledWith(expect.objectContaining(fields), expect.any(String))
+    expect(JSON.stringify(profile.warn.mock.calls)).not.toContain('fixture user path')
 
     profile.unavailable = false
-    expect(transcriptScanOptions(env, root).nativeHomes.codex).toHaveLength(2)
+    resolve()
     profile.unavailable = true
-    check('native-history')
-    check('inventory')
-    transcriptScanOptions(env, root)
-    expect(report.mock.calls.map(([, area]) => area)).toEqual(['inventory', 'native-history'])
-    expect(profile.warn).toHaveBeenCalledTimes(2)
-    // Same ordinary error object and message must not be mistaken for an OS profile outage.
-    const other = new Error('Could not resolve the Windows account profile')
-    reportAgentHomeMigrationFailure(other, 'inventory')
-    reportAgentHomeMigrationFailure(other, 'native-history')
+    const next = failure()
+    reportAgentHomeMigrationFailure(late, 'native-history')
+    reportAgentHomeMigrationFailure(next, 'sign-in')
+    reportAgentHomeMigrationFailure(failure(), 'inventory')
+    expect(report.mock.calls.map(([, area]) => area)).toEqual(['inventory', 'sign-in'])
+    const ordinary = new Error('Could not resolve the Windows account profile')
+    for (let i = 0; i < 2; i++) reportAgentHomeMigrationFailure(ordinary, 'inventory')
     expect(report).toHaveBeenCalledTimes(4)
   } finally {
     profile.unavailable = false
-    nativeDefaultRoot(profileSpec, root)
+    resolve()
     Object.defineProperty(process, 'platform', platform)
     process.off(event, report)
   }
