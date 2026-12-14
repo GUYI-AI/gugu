@@ -28,8 +28,8 @@ describe('a pi record with a compaction', () => {
       + line({ type: 'message', id: 'a2', parentId: 'c1', timestamp: '2026-11-30T10:00:05.000Z', message: { role: 'assistant', content: [{ type: 'text', text: 'Continuing' }], stopReason: 'stop', timestamp: 5 } }));
     const timeline = await createSessionTimeline(createPiJsonlSource({ harness: 'pi', providerSessionId: SESSION, roots: [root] }), { sessionId: 'pi-compaction' });
     cleanups.push(() => timeline.dispose());
-    await awaitFact('the record read', () => timeline.getSnapshot().turns.length > 0 ? true : undefined);
-    const turns = timeline.getSnapshot().turns;
+    await awaitFact('the record read', async () => (await timeline.getSnapshot()).turns.length > 0 ? true : undefined);
+    const turns = (await timeline.getSnapshot()).turns;
     expect(turns).toHaveLength(1);
     expect(turns[0]!.items.filter(item => item.kind === 'compaction')).toEqual([expect.objectContaining({
       compactionId: 'c1', status: 'completed', preTokens: 120_000, summary: 'The parser keeps two call sites.' })]);
@@ -48,7 +48,7 @@ it('a person\'s message in a pi record is named by its entry id, the id pi-acp a
   const timeline = await createSessionTimeline(createPiJsonlSource({ harness: 'pi', providerSessionId: path, roots: [root] }), { sessionId: 'pi-session' });
   try {
     await timeline.catchUp();
-    const user = timeline.getSnapshot({}).turns[0]!.items.find(item => item.kind === 'message' && item.role === 'user');
+    const user = (await timeline.getSnapshot({})).turns[0]!.items.find(item => item.kind === 'message' && item.role === 'user');
     expect(user?.id).toMatch(/:message:e1a2b3c4$/);
   } finally { timeline.dispose(); await rm(root, { recursive: true, force: true }); }
 });

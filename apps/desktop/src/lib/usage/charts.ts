@@ -31,6 +31,10 @@ const inRange = (day: string, range: { from: string; to: string }) => day >= ran
 export function rankModels(amounts: readonly ModelAmount[], range: { from: string; to: string }, limit: number, otherLabel: string): ModelTotal[]
 export function rankModels(amounts: readonly ModelAmount<CreditAmount>[], range: { from: string; to: string }, limit: number, otherLabel: string): ModelTotal<CreditAmount>[]
 export function rankModels(amounts: readonly ModelAmount<CreditAmount>[], range: { from: string; to: string }, limit: number, otherLabel: string): ModelTotal<CreditAmount>[] {
+  return modelGroups(amounts, range, limit, otherLabel).ranked
+}
+
+function modelGroups(amounts: readonly ModelAmount<CreditAmount>[], range: { from: string; to: string }, limit: number, otherLabel: string) {
   const byModel = new Map<string, CreditAmount>()
   let unnamed: CreditAmount = 0
   for (const a of amounts) {
@@ -41,7 +45,12 @@ export function rankModels(amounts: readonly ModelAmount<CreditAmount>[], range:
   const sorted = [...byModel].sort((x, y) => -compareCreditAmounts(x[1], y[1])).map(([model, value]) => ({ model, value }))
   const head = sorted.slice(0, limit)
   const rest = sorted.slice(limit).reduce<CreditAmount>((sum, m) => addCreditAmounts(sum, m.value), unnamed)
-  return compareCreditAmounts(rest, 0) > 0 ? [...head, { model: otherLabel, value: rest }] : head
+  // A chart uses the displayed model name as its series key. Only rename the bucket, never a real model.
+  const named = new Set(head.map((m) => m.model))
+  let other = otherLabel
+  for (let n = 2; named.has(other); n++) other = `${otherLabel} (${n})`
+  if (compareCreditAmounts(rest, 0) > 0) head.push({ model: other, value: rest })
+  return { ranked: head, named, other }
 }
 
 /** 一年档按周成桶(一根柱子一周),其余按天。label 是桶起始日的「MM-DD」。 */
@@ -64,16 +73,15 @@ type StackedAmounts<A extends CreditAmount> = { points: ChartPoint<A>[]; domain:
 export function stackedPoints(amounts: readonly ModelAmount[], range: DayRange, limit: number, otherLabel: string): StackedAmounts<number>
 export function stackedPoints(amounts: readonly ModelAmount<CreditAmount>[], range: DayRange, limit: number, otherLabel: string): StackedAmounts<CreditAmount>
 export function stackedPoints(amounts: readonly ModelAmount<CreditAmount>[], range: DayRange, limit: number, otherLabel: string): StackedAmounts<CreditAmount> {
-  const ranked = rankModels(amounts, range, limit, otherLabel)
+  const { ranked, named, other } = modelGroups(amounts, range, limit, otherLabel)
   const domain = ranked.map((m) => m.model)
-  const named = new Set(domain.filter((m) => m !== otherLabel))
   const bs = buckets(range)
   const grid = bs.map(() => new Map<string, CreditAmount>())
   for (const a of amounts) {
     if (!inRange(a.day, range) || compareCreditAmounts(a.value, 0) <= 0) continue
     const index = bs.findIndex((b) => a.day >= b.start && a.day <= b.end)
     if (index < 0) continue
-    const key = a.model && named.has(a.model) ? a.model : otherLabel
+    const key = a.model && named.has(a.model) ? a.model : other
     grid[index].set(key, addCreditAmounts(grid[index].get(key) ?? 0, a.value))
   }
   const points: ChartPoint<CreditAmount>[] = []

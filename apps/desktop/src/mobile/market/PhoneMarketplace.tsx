@@ -7,12 +7,11 @@ import type { Device } from '@gugu/core/shared/types/chat'
 import type { ExtensionAppDetailLink } from '@gugu/core/shared/ui/guguLink'
 import { MobileAppsSection } from '@/components/settings/MobileAppsSection'
 import { SettingsDetailNavigation, type SettingsDetailState } from '@/components/settings/SettingsDetailNavigation'
-import { IconButton } from '@/components/ui/IconButton'
+import { ModalBack } from '@/components/ui/ModalClose'
 import { Pane, PaneHeader } from '@/components/ui/Pane'
 import { SegmentedTabs } from '@/components/ui/SegmentedTabs'
 import { Sheet } from '@/components/ui/Sheet'
 import { withoutCloudComputer } from '@/lib/cloudComputerDevice'
-import { ChevronLeft } from '@/lib/icons'
 import { queryClient } from '@/lib/replica'
 import { cloudSnapshotOf, useCloudComputer } from '@/lib/cloudComputer'
 import { useDevicesStore } from '@/store/devicesContext'
@@ -99,9 +98,7 @@ function InstalledMarket({ initialArea, devices, thisPhone, onClose }: {
   return <Sheet fullScreenMobile onClose={back} ariaLabel={t('phoneMarket.installed')} testId="phone-market-installed">
     <Pane paneRole="detail" mobile className="gg-settings-detail">
       <PaneHeader mobile titleLevel="panel" title={detail?.title ?? t('phoneMarket.installed')}
-        leading={<IconButton shape="pill" className="bg-foreground/[0.06]" size="lg" aria-label={t('settings.back')} onClick={back}>
-          <ChevronLeft />
-        </IconButton>} />
+        leading={<ModalBack label={t('settings.back')} onBack={back} />} />
       <div ref={attachScroll} className="gg-settings-body phone-market">
         {!detail && (devices.length > 0 || area === 'connectors' && thisPhone) && <div className="phone-market-device">
           {t('phoneMarket.device')}

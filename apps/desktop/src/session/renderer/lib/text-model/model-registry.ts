@@ -888,7 +888,13 @@ export class TextModelRegistry {
       try {
         do {
           turn.again = false;
-          await this.readDisk(uri, entry);
+          try {
+            await this.readDisk(uri, entry);
+          } catch (error) {
+            // A newer watch event is already waiting. A rejected read must not discard it.
+            if (!turn.again) throw error;
+            log.error('Failed to refresh editor model before a queued change', { uri, error });
+          }
         } while (turn.again);
       } finally {
         this.diskReads.delete(uri);

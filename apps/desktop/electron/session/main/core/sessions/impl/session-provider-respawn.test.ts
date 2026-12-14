@@ -388,6 +388,7 @@ function session(overrides: Partial<Session> = {}): Session {
 
 function fakePty(exitHandlers: Array<(info: PtyExitInfo) => void>): Pty {
   return {
+    isWritable: () => true,
     write: vi.fn(),
     resize: vi.fn(),
     kill: vi.fn(),

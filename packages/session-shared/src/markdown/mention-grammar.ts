@@ -5,6 +5,7 @@
  * Pure TypeScript — no remark/unified dependencies.
  */
 
+import { fileFamily } from '@gugu/core/shared/fileFamily.mjs';
 import { bracketedMention } from '@gugu/core/shared/markdownLiteral';
 
 /** Discriminator for the two inline-chip syntax forms. */
@@ -166,7 +167,13 @@ export function pillCite(words: string, pills: readonly { label: string; target:
  */
 export function fileLabelParts(label: string): { name: string; place: string } {
   const cut = / \([^()]+\)$/.exec(label)?.index ?? label.indexOf(' · ');
-  return cut > 0 ? { name: label.slice(0, cut), place: label.slice(cut) } : { name: label, place: '' };
+  if (cut <= 0) return { name: label, place: '' };
+  const name = label.slice(0, cut);
+  // A lone middle dot in “预算 · 初稿.pdf” belongs to the file. Keep a recognized name or a multi-part legacy place.
+  if (cut === label.lastIndexOf(' · ') && fileFamily(label) !== 'other' && fileFamily(name) === 'other') {
+    return { name: label, place: '' };
+  }
+  return { name, place: label.slice(cut) };
 }
 
 /**
