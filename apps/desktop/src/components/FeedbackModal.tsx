@@ -49,7 +49,7 @@ function feedbackFieldPresentation(mobile: boolean): {
     counter: mobile ? {} : { position: 'absolute', right: 10, bottom: 8 },
     titleSize: mobile ? undefined : 'var(--font-heading)',
     labelType: mobile ? {} : { fontSize: 'var(--font-body)', fontWeight: 600 },
-    requiredColor: mobile ? 'color-mix(in srgb, var(--danger-fg) 74%, var(--danger) 16%, var(--bg))' : 'var(--danger)',
+    requiredColor: mobile ? 'color-mix(in srgb, color-mix(in srgb, var(--danger-fg) 82%, var(--danger)) 90%, var(--bg))' : 'var(--danger)',
   }
 }
 

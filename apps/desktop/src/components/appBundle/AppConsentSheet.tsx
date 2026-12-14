@@ -25,11 +25,16 @@ import '../settings/settings-content.css'
 
 type Ask = Extract<AppConsentEventDetail, { type: 'ask' }>
 
-/** The real install disclosure is the final line of a first-install ask, not another permission. */
-function phoneConsentCopy(copy: string) {
+/** On a phone, the origin and tool disclosure are presented separately from the requested permissions. */
+function installConsentCopy(copy: string, mobile: boolean) {
+  if (!mobile) return { description: copy, marketSource: null, hasToolsNote: false }
+  const market = translateSessionMessage('apps.consentFromMarket')
+  const prefix = `${market}\n\n`
+  const marketSource = copy.startsWith(prefix) ? market : null
+  const permissions = marketSource ? copy.slice(prefix.length) : copy
   const tools = `\n${translateSessionMessage('apps.consentToolsListed')}`
-  const hasToolsNote = copy.endsWith(tools)
-  return { hasToolsNote, description: hasToolsNote ? `${copy.slice(0, -tools.length)}\n${tools}` : copy }
+  const hasToolsNote = permissions.endsWith(tools)
+  return { marketSource, hasToolsNote, description: hasToolsNote ? `${permissions.slice(0, -tools.length)}\n${tools}` : permissions }
 }
 
 /** Another of the person's computers as the machine picker draws it; one this window does not follow yet, by its name alone. */
@@ -102,10 +107,7 @@ function InstallConsentSheet() {
   }, [])
 
   if (!ask) return null
-  const marketSource = mobile ? translateSessionMessage('apps.consentFromMarket') : ''
-  const hasMobileSource = mobile && ask.description.startsWith(`${marketSource}\n\n`)
-  const permissions = hasMobileSource ? ask.description.slice(marketSource.length + 2) : ask.description
-  const copy = mobile ? phoneConsentCopy(permissions) : { description: permissions, hasToolsNote: false }
+  const copy = installConsentCopy(ask.description, mobile)
   const answer = (outcome: AppConsentAnswerDetail['outcome']) => {
     setAsks((now) => now.filter((one) => one.requestId !== ask.requestId))
     const detail: AppConsentAnswerDetail = {
@@ -150,7 +152,7 @@ function InstallConsentSheet() {
           </div>
         </div>
         <div className={`gg-phone-install-copy min-h-0 flex-1 overflow-auto text-[length:var(--font-body)] text-[var(--text-secondary)]${mobile ? " [&>div:first-of-type>ul]:pl-0!" : ""}`} data-tools-note={copy.hasToolsNote || undefined}>
-          {hasMobileSource && <p className="gg-phone-install-origin">{marketSource}</p>}
+          {copy.marketSource && <p className="gg-phone-install-origin">{copy.marketSource}</p>}
           <ConsentBody description={copy.description} details={ask.details} />
           {ask.alsoOn?.length ? (
             // owner 10-27「不关心给哪些 agent，关心给哪些设备」: one list of computers, each row the machine picker's own
