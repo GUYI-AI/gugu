@@ -216,7 +216,12 @@ it('captures F67 on a simulated pending request without answering it', async () 
   const allow = page.getByTestId('server-login-approve-allow')
   await expect.element(allow).toBeEnabled()
   await vi.waitFor(() => expect(document.activeElement).toBe(request.element()))
-  expect(request.element().getBoundingClientRect().left).toBeCloseTo(8, 0)
+  const popupBox = request.element().getBoundingClientRect()
+  expect(popupBox.left).toBeCloseTo(8, 0)
+  const handleMark = request.element().querySelector('.gg-phone-sheet-drag-handle > span')!
+  const handleBox = handleMark.getBoundingClientRect()
+  expect([handleBox.width, handleBox.height]).toEqual([36, 4])
+  expect(handleBox.top - popupBox.top).toBeCloseTo(12, 0)
   const title = request.element().querySelector('.gg-phone-approve-heading h2')!
   expect(getComputedStyle(title).fontSize).toBe('15px')
   expect(title.getBoundingClientRect().height).toBeGreaterThanOrEqual(40)

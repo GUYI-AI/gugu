@@ -23,6 +23,7 @@ it('loading until the request is read, then the request; allowing shows the fina
   await renderWithAppProviders(harness, createNode(ServerLoginApproveSheet, { code: 'ABCD', onDone: () => undefined }))
   await settle()
   expect(state()).toBe('request')
+  expect(document.querySelector('.gg-phone-sheet-drag-handle')).toBeNull()
   await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="server-login-approve-allow"]')!.click() })
   await settle()
   expect(state()).toBe('approved')
@@ -63,7 +64,7 @@ it('read on an earlier open, the read on this open failing: the request stays, t
 })
 
 
-it('on a phone dismisses the F67 synthetic approval without deciding it', async () => {
+it.each(['h2 + button', '.gg-phone-sheet-drag-handle'])('on a phone dismisses the F67 synthetic approval from %s without deciding it', async (selector) => {
   api.mobile = true
   api.read.mockResolvedValue({ ...request, code: 'TEST', requesterIp: '192.0.2.16' })
   const onDone = vi.fn()
@@ -73,7 +74,7 @@ it('on a phone dismisses the F67 synthetic approval without deciding it', async 
   expect(state()).toBe('request')
   const requestBody = document.querySelector('[data-approve-state="request"]')!
   expect(requestBody.querySelector('dl')?.textContent).toContain('192.0.2.16')
-  await act(async () => { requestBody.querySelector<HTMLButtonElement>('h2 + button')!.click() })
+  await act(async () => { requestBody.closest('[data-testid="server-login-approve"]')!.querySelector<HTMLButtonElement>(selector)!.click() })
   expect(onDone).toHaveBeenCalledTimes(1)
   expect(api.decide).not.toHaveBeenCalled()
   harness.cleanup()

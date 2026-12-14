@@ -13,6 +13,7 @@ import { MachineLimitNotice } from '../../components/settings/addServer/MachineL
 import { PLATFORM_NAMES } from '../../lib/deviceRowModel'
 import { rendererLogger } from '../../lib/log'
 import { replica, useReplica } from '../../lib/replica'
+import { PhoneSheetHandle } from '../PhoneSheetHandle'
 import '../phone-device/phone-device.css'
 import { decideServerLogin, readServerLoginRequest, type ServerLoginRequest, type ServerLoginState } from './serverLoginApproval'
 
@@ -66,6 +67,7 @@ export function ServerLoginApproveSheet({ code, onDone }: { code: string | null;
   const busy = view.kind === 'request' && view.busy
   return (
     <Sheet open={code !== null} focusFrame={mobile} onClose={() => { if (!busy) onDone() }} mobileFitContent desktopWidth="380px" testId="server-login-approve" ariaLabel={t('devices.approveServer.title')}>
+      {mobile && view.kind === 'request' && <PhoneSheetHandle onDismiss={onDone} disabled={busy} />}
       <div className="flex flex-col gap-3 px-5 pb-5 pt-6" data-approve-state={view.kind === 'final' ? view.state : view.kind}>
         {view.kind === 'loading' && <p className="text-[length:var(--font-body)] text-[var(--text-secondary)]">{t('devices.approveServer.loading')}</p>}
         {view.kind === 'failed' && (

@@ -137,7 +137,6 @@ div.gg-phone-setup-body { display: flex; flex: 1 1 auto; flex-direction: column;
   height: var(--control-h-touch);
   border-radius: var(--radius-capsule);
   background: color-mix(in srgb, var(--card) 90%, transparent);
-  box-shadow: var(--shadow-glass);
 }
 :is([data-settings-section='permissions'], [data-settings-section='phone']) .gg-settings-detail[data-mobile] > .gg-pane-header > [data-slot='icon-button']:first-child > svg {
   width: 22px;
@@ -164,7 +163,19 @@ div.gg-phone-setup-body { display: flex; flex: 1 1 auto; flex-direction: column;
   align-content: start;
   align-items: start;
 }
-.gg-settings-detail[data-mobile] div.gg-phone-capabilities { gap: var(--spacing-lg); }
+/* F59: align the section captions and divider without moving the permission rows. */
+.gg-settings-detail[data-mobile] div.gg-phone-capabilities { gap: 14px; }
+.gg-settings-detail[data-mobile] .gg-phone-capabilities .gg-section-label {
+  position: relative;
+  inset-block-start: 6px;
+}
+.gg-settings-detail[data-mobile] .gg-phone-capabilities .gg-settings-group + .gg-settings-group {
+  padding-block-start: 18px;
+}
+.gg-settings-detail[data-mobile] .gg-phone-capabilities .gg-settings-row-control > svg,
+.gg-settings-detail[data-mobile] .gg-phone-device-page [data-testid='phone-device-open-permissions'] .gg-settings-row-control > svg {
+  color: var(--muted-fg);
+}
 .gg-settings-detail[data-mobile] .gg-phone-capabilities .gg-settings-row .gg-settings-row-body { gap: 18px; }
 .gg-settings-detail[data-mobile] .gg-phone-capabilities .gg-settings-row .gg-settings-row-description { margin-top: 0; }
 .gg-settings-detail[data-mobile] .gg-phone-capabilities .gg-settings-row-control { min-height: var(--lh-prose-phone); }
@@ -173,7 +184,7 @@ div.gg-phone-setup-body { display: flex; flex: 1 1 auto; flex-direction: column;
   padding-block: var(--spacing-xs);
 }
 [data-settings-section='permissions'] .gg-settings-detail[data-mobile] div.gg-settings-body { padding-block-start: 10px; }
-[data-settings-section='phone'] .gg-settings-detail[data-mobile] div.gg-settings-body { padding-block-start: 18px; }
+[data-settings-section='phone'] .gg-settings-detail[data-mobile] div.gg-settings-body { padding-block-start: var(--spacing-lg); }
 .gg-settings-detail[data-mobile] div.gg-phone-device-page { gap: var(--spacing-xl); }
 .gg-settings-detail[data-mobile] .gg-phone-device-page div.gg-settings-row {
   min-height: 48px;
@@ -196,9 +207,19 @@ div.gg-phone-setup-body { display: flex; flex: 1 1 auto; flex-direction: column;
   line-height: var(--phone-device-caption-leading);
 }
 .gg-settings-detail[data-mobile] .gg-phone-recording-prerequisite { margin-block-start: -6px; }
+.gg-settings-detail[data-mobile] .gg-phone-device-page .gg-phone-recording-sync {
+  margin-block-start: calc(-1 * var(--spacing-xs));
+  padding-block-start: var(--spacing-2xl);
+}
+.gg-settings-detail[data-mobile] .gg-phone-device-page .gg-phone-recording-sync > .gg-settings-note {
+  margin-block-start: calc(-1 * var(--spacing-xs));
+}
+.gg-settings-detail[data-mobile] .gg-phone-device-page div.gg-phone-recording-choice[data-current-target] {
+  padding-block: var(--spacing-sm) 0;
+}
 .gg-settings-detail[data-mobile] .gg-phone-recording-sync + [data-settings-group='navigation'] {
   margin-block-start: -6px;
-  padding-block-start: 10px;
+  padding-block-start: var(--spacing-sm);
 }
 .gg-settings-detail[data-mobile] .gg-phone-recording-choice #phone-recording-folder {
   font-weight: var(--font-weight-regular);
@@ -215,10 +236,27 @@ div.gg-phone-setup-body { display: flex; flex: 1 1 auto; flex-direction: column;
 
 /* F67 uses the same inset surface as the phone design, leaving desktop's summary grid and buttons intact. */
 [data-testid='server-login-approve'][data-sheet-mobile='true'] {
+  position: relative;
   margin: var(--spacing-sm);
   border-radius: calc(var(--radius-xl) + var(--spacing-xl)) !important;
 }
+[data-testid='server-login-approve'][data-sheet-mobile='true'] > .gg-phone-sheet-drag-handle[data-slot='icon-button'] {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 0;
+  margin-inline: auto;
+  height: var(--control-h-sm);
+  min-height: var(--control-h-sm);
+}
+[data-testid='server-login-approve'][data-sheet-mobile='true'] > .gg-phone-sheet-drag-handle > span {
+  width: 36px;
+  height: var(--spacing-xs);
+}
+[data-testid='server-login-approve'][data-sheet-mobile='true'] [data-approve-state='request'] {
+  padding-block-end: 22px;
+}
 [data-testid='server-login-approve'][data-sheet-mobile='true'] .gg-phone-approve-heading {
+  margin-block: -2px 2px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--control-h-touch);
   column-gap: 26px;
@@ -253,12 +291,14 @@ div.gg-phone-setup-body { display: flex; flex: 1 1 auto; flex-direction: column;
   font-weight: var(--font-weight-medium);
 }
 [data-testid='server-login-approve'][data-sheet-mobile='true'] [data-testid='server-login-approve-allow'] {
+  margin-block-start: var(--spacing-xs);
   padding-inline: var(--spacing-xl);
   border-inline-width: 0;
   font-size: var(--font-caption);
   line-height: calc(16px * var(--text-scale, 1));
 }
 [data-testid='server-login-approve'][data-sheet-mobile='true'] [data-testid='server-login-approve-deny'] {
+  margin-block-start: 2px;
   padding-inline: 0;
   color: var(--fg);
   font-size: var(--font-prose-phone);
@@ -297,9 +337,29 @@ div.gg-phone-setup-body { display: flex; flex: 1 1 auto; flex-direction: column;
   color: var(--primary-fg);
   background: var(--primary);
 }
+/* Keep the established row pitch. The visible separator belongs 8px above its layout boundary. */
+.gg-settings-detail[data-mobile] .gg-phone-device-list :is(
+  .gg-settings-device-list > .gg-settings-device-row + .gg-settings-device-row,
+  .gg-settings-device-list:not(.hidden) + [data-testid='device-long-offline']
+) {
+  position: relative;
+  border-top-color: transparent;
+}
+.gg-settings-detail[data-mobile] .gg-phone-device-list :is(
+  .gg-settings-device-list > .gg-settings-device-row + .gg-settings-device-row,
+  .gg-settings-device-list:not(.hidden) + [data-testid='device-long-offline']
+)::before {
+  content: '';
+  position: absolute;
+  inset-block-start: -9px;
+  inset-inline: 0;
+  height: 1px;
+  background: var(--border-color);
+  pointer-events: none;
+}
 .gg-settings-detail[data-mobile] .gg-phone-device-list div[data-testid='device-long-offline-toggle'] {
   min-height: 40px;
-  padding-block: var(--spacing-sm);
+  padding-block: var(--spacing-xs) var(--spacing-md);
 }
 .gg-settings-detail[data-mobile] .gg-phone-device-list [data-testid='device-long-offline-toggle'] .gg-settings-row-title {
   font-size: var(--font-prose-phone);
@@ -339,6 +399,7 @@ div.gg-phone-setup-body { display: flex; flex: 1 1 auto; flex-direction: column;
   line-height: calc(16px * var(--text-scale, 1));
 }
 .gg-settings-detail[data-mobile] .gg-phone-device-list .gg-device-summary[data-slot] .gg-recovery-status {
+  margin-inline-end: 2px;
   min-width: 0;
   min-height: var(--lh-prose-phone);
   white-space: normal;
