@@ -5,7 +5,9 @@ import type {
   ResolvedCli, StageName, StageOut, WorkspaceLease,
 } from '@gugu/core/local/session-life/types';
 import { isAgentActive } from '@gugu/core/shared/agentStatus';
-import { resolveSession } from '@main/core/projects/utils';
+import { persistedWorkspacePath, resolveSession } from '@main/core/projects/utils';
+import { provisionStartIdentity, readSessionInjectionFacts } from '@main/core/acp/runtime-process/host';
+import { RETIRED_REMOTE_WORKSPACE_MESSAGE } from '@main/core/workspaces/resolve-workspace-kind';
 import { agentStatusWriter } from '@main/core/agent-status/agent-status-writer';
 import { getPlugin } from '@main/core/agents/plugin-registry';
 import { hasStatusSource } from '@shared/core/sessions/initial-agent-status';
@@ -48,8 +50,14 @@ export function createPtyLegAdapter(sessionId: string): LegAdapter {
   const known = () => { if (!row) throw new Error('terminal leg stage ran before identity'); return row; };
   const stages: { [K in StageName]: (have: Have<K>, signal: AbortSignal, gen: Gen) => Promise<StageOut[K]> } = {
     async identity(): Promise<BoundIdentity> {
-      row = await sessionRow(sessionId);
-      return { kind: 'private' };
+      const current = row = await sessionRow(sessionId);
+      const cwd = current.workspaceId ? persistedWorkspacePath(current.workspaceId) : null;
+      if (!cwd) throw new Error(RETIRED_REMOTE_WORKSPACE_MESSAGE);
+      // This start's one provision (@@@one-provision): its terminal host and every other caller read the binding.
+      const identity = await provisionStartIdentity(
+        { sessionId, sourceSessionId: current.forkedFrom?.sessionId, providerId: current.providerId, projectId: current.projectId, cwd, surface: 'tui' },
+        current.providerSessionId ? 'resume' : 'fresh', await readSessionInjectionFacts({ sessionId }));
+      return identity ? { kind: 'bound', agentUserId: identity.guguAgentUserId } : { kind: 'private' };
     },
     async workspace(): Promise<WorkspaceLease> {
       await sessionService.ensureSessionMounted(sessionId);

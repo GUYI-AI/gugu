@@ -49,7 +49,12 @@ export async function launchCreatedSession(input: {
   }
   if (!provision.success) return { ok: false, code: 'provision_failed', detail: JSON.stringify(provision.error) };
 
-  if (input.runtime === 'acp') return { ok: true };
+  if (input.runtime === 'acp') {
+    // Its creator reads the session's binding next (the agent's chat for a first turn's files): answer once it is bound.
+    const { bindAtCreation } = await import('@main/core/sessions/session-life-creation');
+    await bindAtCreation(input.sessionId);
+    return { ok: true };
+  }
   const { hydrateSession } = await import('@main/core/sessions/hydrateSession');
   try {
     await hydrateSession(input.projectId, input.sessionId);

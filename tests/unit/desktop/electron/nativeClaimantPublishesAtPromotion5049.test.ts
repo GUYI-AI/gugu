@@ -181,28 +181,6 @@ describe('native claimants publish their claim at promotion, never while booting
       }
     })
 
-    it('a reattach that prepares its own live serve again keeps it as the one owner', async () => {
-      const opencode = opencodeServeAttachSessionDelivery
-      const claim = { guguAgentUserId: AGENT, sessionId: SESSION }
-      const binding = { agentUserId: AGENT, sessionId: SESSION, providerId: 'mimocode', cwd: process.cwd(), command: 'mimo', env: {} }
-      const router = new SessionpageLocalDeliveryRouter([localSessionDeliveryTarget, opencode])
-      await prepareSessionpageDeliveryOwner('native', claim, { providerId: binding.providerId })
-      const starting = opencode.startSession(binding, null)
-      await vi.waitFor(() => expect(transport.started).toBe(1))
-      transport.releaseStart!()
-      const handle = await starting
-      promoteSessionpageDeliveryOwner(AGENT, () => opencode.register({ ...binding, nativeSessionId: handle.providerSessionId }))
-      try {
-        // Detach keeps the native transport; the PTY hook runs the host again and it prepares the same session's owner.
-        await prepareSessionpageDeliveryOwner('native', claim, { providerId: binding.providerId })
-        expect(transport.disposed).toBe(0)
-        expect(opencode.hasLiveServe(SESSION)).toBe(true)
-        expect(router.deliveryTargetFor(AGENT), 'one live owner: no offline owner beside the live serve').toBe(opencode)
-      } finally {
-        await opencode.teardownSession(SESSION)
-      }
-    })
-
     it.each(['new-conversation', 'stop'] as const)('still reaps a booting serve on %s', async (action) => {
       const opencode = opencodeServeAttachSessionDelivery
       const binding = { agentUserId: AGENT, sessionId: SESSION, providerId: 'mimocode', cwd: process.cwd(), command: 'mimo', env: {} }

@@ -40,14 +40,13 @@ export interface SessionpagePlatformAcpInfo {
   providerId: string
   cwd: string
   platformModel?: { modelId: string } | null
-  agentDisplayName?: string
 }
 import type {
   PlatformModelCatalogQuery,
   PlatformModelCatalogSnapshot,
 } from '../session/main/core/agents/platform-model-catalog-hook'
 import type { EmdashPtySessionpageStartInfo } from '../session/main/core/sessions/impl/emdash-pty-sessionpage-hook'
-import { awaitSessionpageCloudIdentity, sessionpageAgentForSession, type SessionpageProvisionDeps } from './emdash-agent-provisioning'
+import { awaitSessionpageCloudIdentity, readSessionpageAgentBinding, type SessionpageProvisionDeps } from './emdash-agent-provisioning'
 import {
   checkpointPlatformModelForSession,
   codexPlatformInjection,
@@ -123,12 +122,6 @@ interface SessionpagePlatformHooksDeps {
   authProvider: () => RuntimeAuthProvider | null
   /** ACP 腿的身份供给(#5012):选了平台模型就得先有身份才能签令牌,幂等。 */
   provisionDeps: SessionpageProvisionDeps
-  /**
-   * PTY 腿的身份供给。桌面壳这一腿多挂了 `onTurnLifecycle`(sidecar 会话的回合边界),
-   * 与 ACP 那份**不是同一个对象** —— 合成一份会悄悄改掉桌面的行为。惰性求值:它在
-   * main.ts 里定义得比本对象晚,而这一格只在钩子真被调用时才读。缺省 = ACP 那份。
-   */
-  ptyProvisionDeps?: () => SessionpageProvisionDeps
   /**
    * 这条会话的推理进程还活着吗(codex 的 app-server 这类 sidecar)。令牌绑在哪个东西的存活上是
    * 引擎的进程拓扑决定的,所以这一格由宿主回答:桌面壳问它的 provisioning,
@@ -259,19 +252,10 @@ async function resolveAcpPlatformModel(
   return await platformModelForSession({
     ...request(),
     awaitCloudIdentity: awaitSessionpageCloudIdentity,
-    ensureAgentUserId: async () => (await sessionpageAgentForSession(
-      {
-        // 运行时分叉没有身份,这里返回 null。平台额度不因此掉线 —— identitySessionId
-        // 那一格已经只读解析出来源会话的 agent,额度记在它头上。
-        sessionId: info.sessionId,
-        sourceSessionId: info.sourceSessionId,
-        providerId: info.providerId,
-        surface: 'acp',
-        cwd: info.cwd,
-        projectId: info.projectId,
-        displayName: info.agentDisplayName,
-      },
-      provisionDeps,
+    // The start's identity stage bound it (运行时分叉没有身份,这里是 null;额度记在 identitySessionId 那个来源 agent 头上)。
+    ensureAgentUserId: async () => (await readSessionpageAgentBinding(
+      { sessionId: info.sessionId, sourceSessionId: info.sourceSessionId, providerId: info.providerId, surface: 'acp' },
+      provisionDeps, 'ACP platform token',
     ))?.guguAgentUserId ?? null,
   })
 }
@@ -471,16 +455,9 @@ async function resolvePtyPlatform(context: PlatformHooksContext, info: EmdashPty
     platformModel: info.platformModel,
     onCredentialObservation: (observation) => deps.onPlatformCredentialObservation?.(info.sessionId, observation),
     awaitCloudIdentity: awaitSessionpageCloudIdentity,
-    ensureAgentUserId: async () => (await sessionpageAgentForSession(
-      {
-        sessionId: info.sessionId,
-        providerId: info.providerId,
-        surface: 'tui',
-        cwd: info.cwd,
-        projectId: info.projectId,
-        displayName: info.agentDisplayName,
-      },
-      deps.ptyProvisionDeps?.() ?? provisionDeps,
+    ensureAgentUserId: async () => (await readSessionpageAgentBinding(
+      { sessionId: info.sessionId, sourceSessionId: info.sourceSessionId, providerId: info.providerId, surface: 'tui' },
+      provisionDeps, 'terminal platform token',
     ))?.guguAgentUserId ?? null,
   }), info.providerId, 'tui', info.sessionId, info.sourceSessionId)
   trackPlatformTarget(context, info, 'tui', platform)

@@ -18,8 +18,8 @@ beforeEach(async () => {
 });
 afterEach(() => { fixture.close(); mocks.db = undefined; });
 
-/** The `channel` stage waits until the test opens it; the leg reports its steps through `report`. */
-function rig() {
+/** The `channel` stage (or `holdAt`) waits until the test opens it; the leg reports its steps through `report`. */
+function rig(holdAt: StageName = 'channel') {
   const channel = Promise.withResolvers<void>();
   let report: ((step: LegStartStep) => void) | null = null;
   const unsubscribed = vi.fn();
@@ -28,7 +28,7 @@ function rig() {
   const owner = new SessionLife({ logger: noopLogger, sessions: () => ['s'], store: () => lifeStore,
     adapter: () => ({ leg: 'acp', timing: 'next-tool-call',
       async run<K extends StageName>(at: K, _have: unknown, ctx: { gen: Gen }): Promise<StageOut[K]> {
-        if (at === 'channel') await channel.promise;
+        if (at === holdAt) await channel.promise;
         return (at === 'identity' ? { kind: 'bound', agentUserId: 'agent' }
           : at === 'channel' ? { gen: ctx.gen, timing: 'next-tool-call', nativeSession: null }
             : { at, gen: ctx.gen }) as StageOut[K];
@@ -108,6 +108,26 @@ it('lets a caller of startAndAwait go on once the engine is up, before its deliv
   expect(r.owner.read('s').kind).toBe('ready');
   // A run already up answers at once.
   await r.owner.startAndAwait('s');
+  await r.owner.signOut();
+});
+
+it('lets a creation go on once its start bound the identity, the later stages still running', async () => {
+  const r = rig('process'); await r.owner.signIn('A');
+  await r.owner.startAndAwait('s', 'user-open', 'identity');
+  // Answered on the way: the engine is not up yet (its process stage is held).
+  expect(r.owner.read('s').kind).toBe('starting');
+  await vi.waitFor(() => expect(r.owner.read('s').stage?.at).toBe('process'));
+  r.channel.resolve();
+  await r.owner.quiescent('s');
+  await r.owner.startAndAwait('s', 'user-open', 'identity');
+  await r.owner.signOut();
+});
+
+it('answers a creation with the cause when its start fails to bind the identity', async () => {
+  const r = rig('identity'); await r.owner.signIn('A');
+  const bound = r.owner.startAndAwait('s', 'user-open', 'identity');
+  r.channel.reject(new Error('identity unavailable'));
+  await expect(bound).rejects.toThrow('identity unavailable');
   await r.owner.signOut();
 });
 

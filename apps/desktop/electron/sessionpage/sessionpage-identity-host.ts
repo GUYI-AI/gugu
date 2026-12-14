@@ -32,7 +32,7 @@ import {
   isSessionpageAddressable,
   openOwnerDirectChatForAgent,
   provisionSessionpageAgentForSession,
-  sessionpageAgentForSession,
+  readSessionpageAgentBinding,
   type ProvisionedSessionpageAgent,
   type SessionpageProvisionDeps,
   type SessionpageSessionInfo,
@@ -89,8 +89,6 @@ interface SessionpageSessionStartFacts {
   lifecycle?: 'fresh' | 'fork' | 'resume'
   /** A creation in a chat, before its row exists (SessionpageSessionInfo `birthGroup`). */
   birthGroup?: BirthGroup
-  /** A creation binding the identity before its session starts (SessionpageSessionInfo `creation`). */
-  creation?: boolean
 }
 
 interface SessionpageIdentityHost extends SessionIdentityHost {
@@ -260,7 +258,8 @@ async function resolveSessionAddress(
       `Session-page session ${info.sessionId} declares no addressable identity on ${info.surface}`,
     )
   }
-  const provisioned = await sessionpageAgentForSession(info, provisionDeps)
+  // An address is read, never provisioned (@@@one-provision): a session's identity is bound by its start.
+  const provisioned = await readSessionpageAgentBinding(info, provisionDeps, 'agent address')
   if (!provisioned) {
     throw new Error(`Session-page router for ${info.sessionId} has no addressable identity`)
   }
@@ -387,7 +386,6 @@ export function createSessionpageIdentityHost(deps: SessionpageIdentityHostDeps)
         displayName: facts.displayName,
         lifecycle: facts.lifecycle,
         ...(facts.birthGroup ? { birthGroup: facts.birthGroup } : {}),
-        ...(facts.creation ? { creation: true } : {}),
       }
       return provisionSessionpageAgentForSession(info, provisionDeps)
     },

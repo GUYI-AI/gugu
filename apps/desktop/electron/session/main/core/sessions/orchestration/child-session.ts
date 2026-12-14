@@ -196,7 +196,7 @@ export async function createChildSession(input: ChildSessionInput): Promise<Sess
       async () => {
         const cwd = (await resolveWorkspace(projectId, input.workspaceId))?.path;
         if (!cwd) throw new Error(`workspace ${input.workspaceId} is unknown`);
-        const identity = await provisionStartIdentity({ sessionId, providerId: provider, projectId, cwd }, 'fresh', { agentDisplayName: title }, true);
+        const identity = await provisionStartIdentity({ sessionId, providerId: provider, projectId, cwd }, 'fresh', { agentDisplayName: title });
         if (!identity) throw new Error(`session ${sessionId} could not be given an identity`);
       },
       attach,

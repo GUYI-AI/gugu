@@ -1,10 +1,10 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { CreateSessionParams } from '@shared/core/sessions/create-session';
 
-const calls = vi.hoisted(() => ({ create: vi.fn(), provision: vi.fn(), admit: vi.fn(), restart: vi.fn(), withdraw: vi.fn() }));
+const calls = vi.hoisted(() => ({ create: vi.fn(), provision: vi.fn(), admit: vi.fn(), restart: vi.fn(), withdraw: vi.fn(), bind: vi.fn() }));
 vi.mock('./session-service', () => ({ sessionService: { createSessionStartingNow: calls.create, provisionWorkspace: calls.provision } }));
 vi.mock('./session-birth-identity', () => ({ withdrawRefusedCreation: calls.withdraw }));
-vi.mock('./session-life-creation', () => ({ admitFirstMessages: calls.admit, startAfterWorkspace: calls.restart }));
+vi.mock('./session-life-creation', () => ({ admitFirstMessages: calls.admit, startAfterWorkspace: calls.restart, bindAtCreation: calls.bind }));
 vi.mock('./name-generation/generateSessionName', () => ({ generateSessionName: vi.fn() }));
 vi.mock('./operations/getProjectWorkspaces', () => ({ getProjectWorkspaces: vi.fn() }));
 import { createAndProvision } from './create-controller';
@@ -26,6 +26,9 @@ it('creates the task, admits its initial turn, then prepares it, within one RPC'
   // The first turn is queued before the wait for the workspace: a stop pressed during that wait holds it.
   expect(calls.create.mock.invocationCallOrder[0]).toBeLessThan(calls.admit.mock.invocationCallOrder[0]);
   expect(calls.admit.mock.invocationCallOrder[0]).toBeLessThan(calls.provision.mock.invocationCallOrder[0]);
+  // It answers once its start bound the session's identity: its creator reads that binding next.
+  expect(calls.bind).toHaveBeenCalledExactlyOnceWith('new-task');
+  expect(calls.provision.mock.invocationCallOrder[0]).toBeLessThan(calls.bind.mock.invocationCallOrder[0]);
 });
 
 it('does not prepare or admit a task which creation refused', async () => {
@@ -43,6 +46,7 @@ it('reports a preparation exception as an existing task, preserving the actual r
   // Its first turn was queued before the workspace was asked for; its start reports the workspace for itself.
   expect(calls.admit).toHaveBeenCalledExactlyOnceWith('new-task');
   expect(calls.restart).not.toHaveBeenCalled();
+  expect(calls.bind).not.toHaveBeenCalled();
 });
 
 it('tells the session its workspace is mounted, so a start that failed for want of it is tried again', async () => {
@@ -62,4 +66,5 @@ it('prepares and admits the task while its chat answers, then takes it back whol
   answer(refusal);
   expect(await pending).toEqual({ stage: 'create', result: refusal });
   expect(calls.withdraw).toHaveBeenCalledExactlyOnceWith('project', 'new-task');
+  expect(calls.bind).not.toHaveBeenCalled();
 });

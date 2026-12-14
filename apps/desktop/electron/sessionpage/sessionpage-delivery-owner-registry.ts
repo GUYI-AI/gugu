@@ -71,6 +71,19 @@ function nativeOwnerHoldsSessionpageDeliveryClaim(claim: SessionpageDeliveryClai
     .some((target) => target.boundSessionIdByAgent(claim.guguAgentUserId) === claim.sessionId)
 }
 
+/**
+ * The owner this prepare would leave already holds the claim, and nothing else does: preparing again changes nothing.
+ * `emdash` is held by its ACP compatibility owner alone; the other kinds by their native channel or this conversation's
+ * offline blocker, with no ACP compatibility owner beside it (a native start prepares that one away).
+ */
+function sessionpageDeliveryClaimPrepared(ownerKind: SessionpageDeliveryOwnerKind, claim: SessionpageDeliveryClaim): boolean {
+  const agent = claim.guguAgentUserId
+  const acp = emdashAgentRegistry.boundSessionIdByAgent(agent)
+  if (ownerKind === 'emdash') return acp === claim.sessionId && nativeDeliveryClaimants().every((target) => target.boundSessionIdByAgent(agent) === null)
+  return acp === null
+    && (nativeOwnerHoldsSessionpageDeliveryClaim(claim) || localSessionDeliveryTarget.boundSessionIdByAgent(agent) === claim.sessionId)
+}
+
 // 内核角色在此登记;各 harness 的原生认领者(claude rendezvous / codex app-server / 未来新家)
 // 在各自模块里自注册。
 registerSessionpageDeliveryTarget(emdashAgentRegistry)
@@ -102,18 +115,6 @@ export function restoreSessionpageOfflineDeliveryOwner(
 }
 
 /**
- * Whether the owner `prepareSessionpageDeliveryOwner(ownerKind, claim)` put in place still holds this claim: the ACP
- * compatibility owner for `emdash`; else this conversation's offline blocker or the native channel that replaced it, which
- * is what preparing again would leave. The ACP compatibility owner never holds a native start's claim: a native start
- * prepares it away.
- */
-export function sessionpageDeliveryOwnerHolds(ownerKind: SessionpageDeliveryOwnerKind, claim: SessionpageDeliveryClaim): boolean {
-  if (ownerKind === 'emdash') return emdashAgentRegistry.boundSessionIdByAgent(claim.guguAgentUserId) === claim.sessionId
-  return [localSessionDeliveryTarget as SessionpageDeliveryTarget, ...nativeDeliveryClaimants()]
-    .some((target) => target.boundSessionIdByAgent(claim.guguAgentUserId) === claim.sessionId)
-}
-
-/**
  * Put an addressable identity behind a fail-loud owner before an async native adapter starts. The ACP
  * (`emdashAgentRegistry`) registration is also the final owner for ACP cells; for native cells it is an offline transition blocker.
  */
@@ -121,7 +122,7 @@ export async function prepareSessionpageDeliveryOwner(
   ownerKind: SessionpageDeliveryOwnerKind,
   blocker: EmdashAgentRegistration,
   options: { providerId?: string } = {},
-): Promise<void> {
+): Promise<boolean> {
   // 交接只在**属主的种类要变**的时候才发生。这条 claim 的原生控制通道已经 live,而这一趟要装的
   // 又正是原生属主(`native`)、或只是个离线占位(`none`)⇒ 什么都不变,整趟不发生:
   // 先装离线 blocker 再清 live 认领者,跑在自己身上就是把自己那条会话处置掉
@@ -135,7 +136,8 @@ export async function prepareSessionpageDeliveryOwner(
   // ⚠️ `emdash` 不在此列:那是**真的换种类**(编程腿 → 通用腿)。`switchSessionRuntime` 走的
   // `dehydrateSession` 只 detach、按契约**不处置** app-server(留着重开复用),所以到这里时
   // 原生属主还活着 —— 那一支必须照旧把它降级,并把兼容 owner 装在它自己的释放点上。
-  if (ownerKind !== 'emdash' && nativeOwnerHoldsSessionpageDeliveryClaim(blocker)) return
+  // A start that reuses its creation's binding (a creation in a chat, a spawn) finds that creation's owner in place.
+  if (sessionpageDeliveryClaimPrepared(ownerKind, blocker)) return false
   if (ownerKind === 'none') {
     if (options.providerId) {
       // Reserve local-session ownership before the PTY roster binding exists. The live PTY registration
@@ -149,7 +151,7 @@ export async function prepareSessionpageDeliveryOwner(
     // The blocker is installed before this await. Any old ACP/native owner is then removed without
     // exposing an owner=0 window; a transient duplicate is rejected by router cardinality checks.
     await releaseSessionpageDeliveryClaimsExcept(blocker)
-    return
+    return true
   }
   if (ownerKind === 'native') {
     if (!options.providerId) {
@@ -165,7 +167,7 @@ export async function prepareSessionpageDeliveryOwner(
       providerId: options.providerId,
     })
     await releaseSessionpageDeliveryClaimsExcept(blocker)
-    return
+    return true
   }
   // ownerKind === 'emdash':把 ACP 兼容 owner 装到旧认领者的**同步释放点**上。
   const agentUserId = blocker.guguAgentUserId
@@ -195,6 +197,7 @@ export async function prepareSessionpageDeliveryOwner(
   await Promise.all(asyncClaimants.map((target) =>
     target.unregisterAgent!(agentUserId, target === holder ? installCompatibilityOwner : undefined),
   ))
+  return true
 }
 
 /** Native registration and blocker removal share one synchronous turn, so no delivery can observe zero owners. */

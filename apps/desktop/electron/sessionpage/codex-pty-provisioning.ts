@@ -10,7 +10,7 @@ import { resolveSessionPermissionMode, type GuguPermissionMode } from '@gugu/ses
 import { createLogger } from '../lib/logger'
 import {
   emitSessionpageAgentProvisioned,
-  provisionSessionpageAgentForSession,
+  readSessionpageAgentBinding,
   type ProvisionedSessionpageAgent,
   type SessionpageProvisionDeps,
 } from './emdash-agent-provisioning'
@@ -68,8 +68,6 @@ interface CodexPtyStartInfo {
   cwd: string
   /** The session page project the session runs in (the roster records it as the session's address). */
   projectId?: string | null
-  /** The task's name, written at creation (session-name.ts); the identity this leg mints carries it. */
-  agentDisplayName?: string
   /** Product conversation owning this runtime-only fork; absent for ordinary PTY sessions. */
   sourceSessionId?: string
   /** Plugin-owned startup prompt for fresh delivery-bridge paths; injected through app-server before TUI attach. */
@@ -380,17 +378,11 @@ async function provisionAndOverrideOnce(
   // #5331 台账:codex 这条腿 spawn 前的三大发 —— 身份供给 / 能力包物化 / app-server 起 thread。
   const codexSteps: Record<string, number> = {}
 
-  const provisioned = await awaitStartupPhase(provisionSessionpageAgentForSession(
-    {
-      sessionId: info.sessionId,
-      providerId: info.providerId,
-      surface: 'tui',
-      cwd: info.cwd,
-      projectId: info.projectId,
-      displayName: info.agentDisplayName,
-      deferProvisionedEvent: true,
-    },
+  // Bound by this start's identity stage (session-life-pty); read here.
+  const provisioned = await awaitStartupPhase(readSessionpageAgentBinding(
+    { sessionId: info.sessionId, sourceSessionId: info.sourceSessionId, providerId: info.providerId, surface: 'tui' },
     deps,
+    'codex terminal host',
   ), signal, (ms) => { codexSteps.provisioned = ms })
   if (!provisioned) return null
 

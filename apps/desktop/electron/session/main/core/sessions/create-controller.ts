@@ -3,7 +3,7 @@ import { createRPCController } from '@shared/lib/ipc/rpc';
 import { generateSessionName } from './name-generation/generateSessionName';
 import { getProjectWorkspaces } from './operations/getProjectWorkspaces';
 import { sessionService } from './session-service';
-import { admitFirstMessages, startAfterWorkspace } from './session-life-creation';
+import { admitFirstMessages, bindAtCreation, startAfterWorkspace } from './session-life-creation';
 import { withdrawRefusedCreation } from './session-birth-identity';
 
 /**
@@ -35,6 +35,7 @@ export async function createAndProvision(params: CreateSessionParams) {
     await withdrawRefusedCreation(params.projectId, sessionId);
     return { stage: 'create' as const, result: admitted };
   }
+  if (provisioned.stage === 'provision' && provisioned.result.success) await bindAtCreation(sessionId);
   return provisioned;
 }
 

@@ -35,7 +35,6 @@ export async function bindBirthIdentity(input: {
     lifecycle: 'fresh',
     surface: input.runtime === 'acp' ? 'acp' : 'tui',
     birthGroup: input.birthGroup,
-    creation: true,
   });
   if (!identity) throw new Error(`${input.providerId} sessions have no agent identity, so they cannot be created in a chat`);
   if (!identity.admission) throw new Error(`session ${input.sessionId} is already bound, so it cannot be created in a chat`);

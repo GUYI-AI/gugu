@@ -31,7 +31,7 @@ import {
   assertSessionpageIdentityForReattach,
   emitSessionpageAgentProvisioned,
   isImplicitSessionHomeProjectId,
-  provisionSessionpageAgentForSession,
+  readSessionpageAgentBinding,
   resolveSessionpageDeliveryOwnerKind,
   type SessionpageProvisionDeps,
 } from './emdash-agent-provisioning'
@@ -58,7 +58,7 @@ import { withLoopbackNoProxy } from '@gugu/session-core/agents/agent-env'
 // the module boundary; the host returns a command override to run `codex --remote … resume <tid>`).
 // @@@2503 platformModel:composer 记在这个会话上的模型来源({modelId} = 平台;null = harness 自家模型;
 // 字段缺失 = 本决定出现之前建的存量会话 → 回退 agent 级配置)。
-export type SessionTuiStartInfo = { assertCurrentStart?: () => void; sessionId: string; start: 'fresh' | 'reattach'; providerId: string; cwd: string; projectId: string; workspaceId: string; sourceSessionId?: string; initialPrompt?: string; forkFromProviderSessionId?: string; resumeProviderSessionId?: string; forkKeepsAgent?: boolean; isResuming?: boolean; onProviderSessionId?: (providerSessionId: string) => Promise<void>; onHarnessTitle?: (title: string) => void; onProviderModel?: (modelId: string, source: 'harness' | 'gugu') => void; baseCommand: string; baseArgs: string[]; model?: string; effort?: string; fastMode?: boolean; userSettingsProvided?: boolean; permissionMode?: GuguPermissionMode; platformModel?: { modelId: string } | null; agentDisplayName?: string; mcpDisabledServers?: readonly string[]; tmuxSessionName?: string }
+export type SessionTuiStartInfo = { assertCurrentStart?: () => void; sessionId: string; start: 'fresh' | 'reattach'; providerId: string; cwd: string; projectId: string; workspaceId: string; sourceSessionId?: string; initialPrompt?: string; forkFromProviderSessionId?: string; resumeProviderSessionId?: string; forkKeepsAgent?: boolean; isResuming?: boolean; onProviderSessionId?: (providerSessionId: string) => Promise<void>; onHarnessTitle?: (title: string) => void; onProviderModel?: (modelId: string, source: 'harness' | 'gugu') => void; baseCommand: string; baseArgs: string[]; model?: string; effort?: string; fastMode?: boolean; userSettingsProvided?: boolean; permissionMode?: GuguPermissionMode; platformModel?: { modelId: string } | null; mcpDisabledServers?: readonly string[]; tmuxSessionName?: string }
 
 export type SessionTuiHostOverride = CodexPtyOverride & { releaseTerminalFiles?: () => Promise<void>; startupGate?: ReturnType<typeof guguMcpToolsListedGate> }
 
@@ -93,19 +93,17 @@ function lifecycleOf(info: SessionTuiStartInfo): 'resume' | 'fork' | 'fresh' {
   return info.resumeProviderSessionId ? 'resume' : info.forkFromProviderSessionId ? 'fork' : 'fresh'
 }
 
-function provisionTuiAgent(ctx: SessionTuiHostContext, info: SessionTuiStartInfo, deferProvisionedEvent: boolean) {
-  return provisionSessionpageAgentForSession(
-    {
-      sessionId: info.sessionId,
-      providerId: info.providerId,
-      surface: 'tui',
-      cwd: info.cwd,
-      projectId: info.projectId,
-      // spec agent-provisioning:显式命名过的会话用那个名字开户;缺席才落到「<引擎 label> <序号>」。
-      displayName: info.agentDisplayName,
-      ...(deferProvisionedEvent ? { deferProvisionedEvent: true } : {}),
-    },
+function announced<T extends { event: Parameters<typeof emitSessionpageAgentProvisioned>[0] } | null>(provisioned: T): T {
+  if (provisioned) emitSessionpageAgentProvisioned(provisioned.event)
+  return provisioned
+}
+
+/** The identity this start bound in its identity stage (session-life-pty); the host only reads it. */
+function tuiAgent(ctx: SessionTuiHostContext, info: SessionTuiStartInfo) {
+  return readSessionpageAgentBinding(
+    { sessionId: info.sessionId, sourceSessionId: info.sourceSessionId, providerId: info.providerId, surface: 'tui' },
     ctx.provisionDeps,
+    `${info.providerId} terminal host`,
   )
 }
 
@@ -137,7 +135,7 @@ async function materialize(
 // TUI 会话不在 ACP 会话清单里 → 响亮失败。这正是要的 —— ❌ 绝不能让它落回 gugu 自己的引擎,那等于
 // 另起一个进程假装是它在回话(错人)。
 const startClaudeRendezvous: HostStart = async (ctx, info, platformPromise, { step, log }) => {
-  const provisioned = await provisionTuiAgent(ctx, info, true)
+  const provisioned = await tuiAgent(ctx, info)
   step('provisioned')
   // 身份到位就必须把工具一起给它(spec ⑨「有身份就能收消息」= 身份与可达性一体)。此前这里 return null,
   // 于是 claude TUI 有咕咕号却手无寸铁:owner 问它「能给这个 session 发消息吗」,它用 Claude Code 自带的
@@ -258,20 +256,8 @@ const startClaudeRendezvous: HostStart = async (ctx, info, platformPromise, { st
 }
 
 const startDroidDaemon: HostStart = async (ctx, info, platformPromise) => {
-  const provisioned = await provisionSessionpageAgentForSession(
-    {
-      sessionId: info.sessionId,
-      providerId: info.providerId,
-      surface: 'tui',
-      cwd: info.cwd,
-      projectId: info.projectId,
-      displayName: info.agentDisplayName,
-    },
-    ctx.provisionDeps,
-  )
-  if (!provisioned?.guguAgentUserId) {
-    throw new Error(`[sessionpage] droid daemon provisioning did not create an agent for ${info.sessionId}`)
-  }
+  const provisioned = await tuiAgent(ctx, info)
+  if (!provisioned) throw new Error(`[sessionpage] droid daemon session ${info.sessionId} has no agent identity`)
   const providerSessionId = info.resumeProviderSessionId ?? info.sessionId
   const daemonEnv = await droidDaemonSessionDelivery.startSession({
     agentUserId: provisioned.guguAgentUserId,
@@ -312,7 +298,7 @@ const startDroidDaemon: HostStart = async (ctx, info, platformPromise) => {
 const startOpencodeServeAttach: HostStart = async (ctx, info, platformPromise, { step, log }) => {
   // serve 必须起好、投递 owner 必须认领,agent 才可宣告为「可投递」——否则首条消息会撞上
   // 一个 serve 还没起的 owner。与 claude-rendezvous 同一条纪律:把宣告压到最后。
-  const provisioned = await provisionTuiAgent(ctx, info, true)
+  const provisioned = await tuiAgent(ctx, info)
   if (!provisioned?.guguAgentUserId) {
     throw new Error(`[sessionpage] opencode serve provisioning did not create an agent for ${info.sessionId}`)
   }
@@ -465,7 +451,8 @@ const startOpencodeServeAttach: HostStart = async (ctx, info, platformPromise, {
 }
 
 const startProviderSessionBundle: HostStart = async (ctx, info, platformPromise) => {
-  const provisioned = await provisionTuiAgent(ctx, info, false)
+  // This host has no later readiness to wait on: the deferred "provisioned" event goes out now.
+  const provisioned = await tuiAgent(ctx, info).then(announced)
   const runtime = ctx.runtime('[sessionpage] session TUI 能力注入')
   const lifecycle = lifecycleOf(info)
   const startupPolicy = resolveSessionTuiStartupPolicy(info.providerId)

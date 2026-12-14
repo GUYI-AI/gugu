@@ -1982,7 +1982,7 @@
   {
     "rule": "test-tmp-path",
     "file": "tests/unit/desktop/electron/codexPtyModelEffort.test.ts",
-    "count": 26
+    "count": 25
   },
   {
     "rule": "test-tmp-path",

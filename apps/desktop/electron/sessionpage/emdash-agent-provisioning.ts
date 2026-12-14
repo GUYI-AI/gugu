@@ -65,7 +65,6 @@ import { events } from '@main/lib/events'
 import { sessionAgentBoundChannel } from '@shared/core/sessions/sessionEvents'
 import {
   prepareSessionpageDeliveryOwner,
-  sessionpageDeliveryOwnerHolds,
   type SessionpageDeliveryOwnerKind,
 } from './sessionpage-delivery-owner-registry'
 import { agentNameSerial, uniqueAgentDisplayName } from '@gugu/core/shared/agentDefaultName'
@@ -153,13 +152,6 @@ export interface SessionpageSessionInfo {
   projectId?: string | null
   /** Native transports can delay the UI notification until their delivery target is also registered. */
   deferProvisionedEvent?: boolean
-  /**
-   * A creation binding the identity before its session starts (a creation in a chat, a spawn that binds first). The session's
-   * next start takes this binding instead of provisioning it again: from creation to start the session is provisioned once.
-   */
-  creation?: boolean
-  /** Only the identity is wanted (sessionpageAgentForSession): a bound session is read, not provisioned again. */
-  identityOnly?: boolean
   /** Session lifecycle from the start path. 'resume' rides the background lane of the provisioning
    *  queue so a user-initiated fresh spawn never starves behind a boot-time resume flood (#4162). */
   lifecycle?: 'fresh' | 'fork' | 'resume'
@@ -554,33 +546,38 @@ async function adoptSessionpageAgentIdentityLocked(
 }
 
 /**
- * @@@one-provision - The identity of a session for a caller that only needs it (an address, a platform token, a first turn
- * landed before its terminal starts). It is decided in the provisioning queue, after the provisions queued before it: a
- * bound session's binding is read and nothing else is done; an unbound session is bound, and that binding is handed to its
- * start as a creation's is. Asking for an address used to run the whole entry: a message published at a new agent's start
- * provisioned the session again during its start, and every turn end did it twice more.
+ * @@@one-provision - The identity a session's start bound, for every caller that is not that start (its terminal host, an
+ * address, a platform token, the inbox): read from the roster, never provisioned. A session is provisioned once per start,
+ * in session-life's identity stage; a caller that finds no binding asked before that stage and says so.
  */
-export async function sessionpageAgentForSession(
-  info: SessionpageSessionInfo,
-  deps: SessionpageProvisionDeps,
-): Promise<Pick<ProvisionedSessionpageAgent, 'guguAgentUserId' | 'chatId'> | null> {
-  return provisionSessionpageAgentForSession({ ...info, identityOnly: true }, deps)
-}
-
-/**
- * A binding made before its session's start (a creation, an identity asked first), until that start takes it. A start takes
- * it only while the delivery owner its provision prepared still holds the session; released by any path since, the start
- * provisions as any start does. One never taken (a creation or an ask whose session never started) is dropped oldest first.
- */
-const bindingForStartBySession = new Map<string, ProvisionedSessionpageAgent>()
-const START_HANDOFFS_KEPT = 64
-
-function handOffToStart(sessionId: string, made: ProvisionedSessionpageAgent): void {
-  bindingForStartBySession.delete(sessionId)
-  bindingForStartBySession.set(sessionId, made)
-  for (const oldest of bindingForStartBySession.keys()) {
-    if (bindingForStartBySession.size <= START_HANDOFFS_KEPT) break
-    bindingForStartBySession.delete(oldest)
+export async function readSessionpageAgentBinding(
+  info: Pick<SessionpageSessionInfo, 'sessionId' | 'sourceSessionId' | 'providerId' | 'surface'>,
+  deps: Pick<SessionpageProvisionDeps, 'getAuth' | 'env' | 'birthGroupOf'>,
+  caller: string,
+): Promise<ProvisionedSessionpageAgent | null> {
+  const { sessionId } = info
+  // The sessions a start leaves without an identity, as the start does: a runtime fork, a surface that declares none.
+  if ((info.sourceSessionId?.trim() || sessionId) !== sessionId || !canProvisionSessionpageAgent(info.providerId, info.surface)) return null
+  const env = deps.env ?? process.env
+  const owner = (await deps.getAuth())?.userId
+  if (!owner) throw new Error(`${caller}: session ${sessionId}: owner not authenticated`)
+  const row = (await listAgents(env, { includeGuests: true })).find((agent) =>
+    cacheString(agent.cache, SESSION_CACHE_KEY) === sessionId && cacheString(agent.cache, OWNER_CACHE_KEY) === owner
+    && agent.status !== 'archived')
+  if (!row?.gugu_user_id) {
+    // An identity its owner removed stays removed (@@@4526): the session runs on without one.
+    if ((await listReapedAgentsForSession(sessionId, env, owner)).length) return null
+    throw new Error(`${caller}: session ${sessionId} has no gugu identity: only its start binds one`)
+  }
+  const { directChatId } = resolveCachedSessionpageChats(row)
+  const seat = birthChatSeat(row, (await deps.birthGroupOf?.(sessionId))?.chatId)
+  return {
+    guguAgentUserId: row.gugu_user_id,
+    chatId: directChatId,
+    ...(seat ? { chatContext: seat } : {}),
+    // Minting still: the identity has no persona yet, and the cloud has no row to read one from.
+    ...(cloudStateByAgent.get(row.gugu_user_id) === 'pending' ? { agentIdentityFacts: { specialFocus: null } } : {}),
+    event: { sessionId, agentUserId: row.gugu_user_id, displayName: row.name ?? '', chatId: directChatId },
   }
 }
 
@@ -696,33 +693,8 @@ async function provisionLockedBody(
   mark('roster-loaded', { rosterSize: roster.length })
   const existing = await resolveOwnedBindingForSession(roster, info.sessionId, ownerAuth, deps, env)
   mark('owner-binding-resolved', { found: Boolean(existing) })
-  if (existing && existing.status !== 'archived') {
-    if (info.identityOnly) return boundSessionpageAgent(info.sessionId, existing)
-    // The binding its creation (or a first identity ask) made moments ago is this start's: provisioned once from there.
-    const made = bindingForStartBySession.get(info.sessionId)
-    bindingForStartBySession.delete(info.sessionId)
-    const claim = { guguAgentUserId: existing.gugu_user_id, sessionId: info.sessionId }
-    if (made?.guguAgentUserId === existing.gugu_user_id && !info.creation && sessionpageDeliveryOwnerHolds(deliveryOwnerKind, claim)) {
-      mark('binding-taken-from-creation')
-      // What the row holds now (a direct chat opened since, the chat seat the mint landed) is what this start hands on.
-      const seat = made.chatContext ? birthChatSeat(existing, made.chatContext.chatId) : null
-      return { ...made, ...boundSessionpageAgent(info.sessionId, existing), ...(seat ? { chatContext: seat } : {}) }
-    }
-  }
   if (existing) return reuseSessionpageAgentBinding(info, deps, deliveryOwnerKind, ctx, ownerAuth, existing)
-  const made = await provisionNewSessionpageAgentBinding(info, deps, deliveryOwnerKind, ctx, ownerAuth, roster)
-  if (info.creation || info.identityOnly) handOffToStart(info.sessionId, made)
-  return made
-}
-
-/** A bound session's identity as the roster has it, for a caller that only needs it: nothing is written or prepared. */
-function boundSessionpageAgent(sessionId: string, row: RosterRow): ProvisionedSessionpageAgent {
-  const { directChatId } = resolveCachedSessionpageChats(row)
-  return {
-    guguAgentUserId: row.gugu_user_id,
-    chatId: directChatId,
-    event: { sessionId, agentUserId: row.gugu_user_id, displayName: row.name ?? '', chatId: directChatId },
-  }
+  return provisionNewSessionpageAgentBinding(info, deps, deliveryOwnerKind, ctx, ownerAuth, roster)
 }
 
 async function reuseSessionpageAgentBinding(
@@ -747,9 +719,11 @@ async function reuseSessionpageAgentBinding(
     })
   }
   mark('reuse-chats-resolved')
-  // A pre-cloud roster row has no stored state; its identity already landed.
+  // A pre-cloud roster row has no stored state; its identity already landed. The row read above can predate a landing:
+  // a mint this process began (minting, or landed since) is the row's truth, and only one that failed is asked again.
   const landed = !['pending', 'failed'].includes(cacheString(existing.cache, CLOUD_STATE_CACHE_KEY))
-  if (!landed) retryReusedSessionpageCloudIdentity(info, deps, ctx, ownerAuth, existing)
+  const minted = cloudStateByAgent.get(existing.gugu_user_id)
+  if (!landed && (minted ?? 'failed') === 'failed') retryReusedSessionpageCloudIdentity(info, deps, ctx, ownerAuth, existing)
   // Group/DM bindings belong to their writers, not to this earlier roster snapshot. Only convert legacy DM storage.
   const updated = await updateAgentIfPresent({ guguUserId: existing.gugu_user_id }, current => ({
     ...(existing.status === 'archived' && current.status === 'archived' ? { status: 'idle' } : {}),
@@ -767,11 +741,11 @@ async function reuseSessionpageAgentBinding(
   if (!updated) throw new Error(`Agent '${existing.gugu_user_id}' does not exist`)
   const directChatId = cacheString(updated.cache, DIRECT_CHAT_CACHE_KEY)
   mark('reuse-roster-updated')
-  await prepareSessionpageDeliveryOwner(deliveryOwnerKind, {
+  const prepared = await prepareSessionpageDeliveryOwner(deliveryOwnerKind, {
     guguAgentUserId: existing.gugu_user_id,
     sessionId: info.sessionId,
   }, { providerId: info.providerId })
-  mark('reuse-delivery-owner-ready')
+  mark('reuse-delivery-owner-ready', { prepared })
   const event = {
     sessionId: info.sessionId,
     agentUserId: existing.gugu_user_id,
@@ -1048,12 +1022,11 @@ function startCloudBinding(
  */
 function startCloudProvision(job: CloudProvisionJob): Promise<string | null> {
   const log = createLogger('sessionpage/provision')
-  // 同一个身份在本进程只铸一次。紧跟着的下一次启动走复用路径,名册上还是 pending 就会要求补铸:
-  // 在途的,它拿同一发(两发撞同一个 agent id ⇒ 第二发必败、重试到底、把身份标成 failed,#5331);
-  // 已落地的(它读名册在落地前、要铸在落地后),不再铸。
+  // 同一个身份只许有一发在途。❌ 少了这道闸就会并发铸两次:会话本体起了一发,平台令牌那条腿随后走
+  // 复用路径、看到状态还是 pending 又补一发,两发撞同一个 agent id ⇒ 第二发必败、重试到底、把这个
+  // 身份标成 failed,会话跟着起不来(#5331 实测:opencode + 咕咕自营模型 120 s 起不来)。
   const existing = cloudWorkByAgent.get(job.guguAgentUserId)
   if (existing) return existing.minted
-  if (cloudStateByAgent.get(job.guguAgentUserId) === 'ready') return Promise.resolve(null)
   const minted = Promise.withResolvers<string | null>()
   minted.promise.catch(() => undefined)
   const startedAt = Date.now()
@@ -1089,7 +1062,6 @@ function startCloudProvision(job: CloudProvisionJob): Promise<string | null> {
           // No cloud identity was created; withdraw the provisional binding rather than retaining it for Restore.
           await removeAgents((agent) => agent.gugu_user_id === job.guguAgentUserId, job.env)
           withdrawnIdentityBySession.set(job.sessionId, job.guguAgentUserId)
-          bindingForStartBySession.delete(job.sessionId)
         } else {
           await updateAgent({ guguUserId: job.guguAgentUserId }, {
             cache: { [CLOUD_STATE_CACHE_KEY]: 'failed' },

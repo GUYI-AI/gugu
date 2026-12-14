@@ -515,12 +515,11 @@ export async function withEmdashMcpInjection<T extends { input: { sessionId: str
 // 而积分早已按平台会话预留。首轮完全正常,只在重开时发作。
 //
 // 钩子抛错就让 startSession 抛出去:选了平台模型却签不出令牌,这条会话本来就不该开。
-/** The one identity step of an ACP start; the capability injector only consumes its result. */
+/** The one identity step of a start (ACP, or a terminal's with `surface: 'tui'`); everything else reads its binding. */
 export function provisionStartIdentity(
-  input: { sessionId: string; sourceSessionId?: string; providerId: string; projectId: string; cwd: string },
+  input: { sessionId: string; sourceSessionId?: string; providerId: string; projectId: string; cwd: string; surface?: 'tui' },
   lifecycle: 'fresh' | 'fork' | 'resume',
   facts: Pick<SessionInjectionFacts, 'agentDisplayName'>,
-  creation = false,
 ): Promise<EmdashSessionIdentity | null> {
   return getEmdashIdentityProvisioner()({
     sessionId: input.sessionId,
@@ -530,7 +529,7 @@ export function provisionStartIdentity(
     cwd: input.cwd,
     displayName: facts.agentDisplayName,
     lifecycle,
-    ...(creation ? { creation: true } : {}),
+    ...(input.surface ? { surface: input.surface, deferProvisionedEvent: true } : {}),
   });
 }
 

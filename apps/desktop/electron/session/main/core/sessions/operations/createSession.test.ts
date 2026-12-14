@@ -338,7 +338,7 @@ describe('createTask', () => {
         expect(order).toEqual(['identity', 'admitted', 'row']);
         expect(mocks.provisionIdentity).toHaveBeenCalledExactlyOnceWith({
           sessionId: 'conv-1', providerId: 'codex', projectId: 'project-1', cwd: '/work/repo', displayName: expect.any(String),
-          lifecycle: 'fresh', surface: 'tui', birthGroup: { chatId: 'chat-group-1', asTask: true }, creation: true,
+          lifecycle: 'fresh', surface: 'tui', birthGroup: { chatId: 'chat-group-1', asTask: true },
         });
       });
 

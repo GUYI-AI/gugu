@@ -107,8 +107,6 @@ export function buildDeviceSessionpageBridge(deps: DeviceSessionpageBridgeDeps) 
           agentUserId: session.agentUserId,
           displayName: session.displayName,
           chatId: session.chatId,
-          // Bound before the session starts: its start takes this binding.
-          creation: true,
         }, {
           getAuth: async () => ({
             accessToken: auth.accessToken,

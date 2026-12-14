@@ -3,6 +3,7 @@ import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import type { Session } from '@shared/core/sessions/sessions';
 import { creationMessageId } from '@shared/core/sessions/session-life';
+import { log } from '@main/lib/logger';
 import { sessionLife } from './session-life';
 import { mapSessionRowToSession } from './utils';
 import { nativePublicationContext } from './native-publication-host';
@@ -89,4 +90,17 @@ export function claimIdentityCreation(agentUserId: string): () => void {
   if (creating.has(agentUserId)) throw new Error(`agent ${agentUserId} is already being created on this device; its binding is unique`);
   creating.add(agentUserId);
   return () => { creating.delete(agentUserId); };
+}
+
+/**
+ * A creation answers once its start has bound the session's identity (@@@one-provision): its creator reads that binding
+ * next (where a first turn's files go, the agent's chat) and never provisions one. Only the identity stage is awaited;
+ * the cloud mint stays in the background. A start that fails is the session's own failure, shown on it; its creator's
+ * read then fails loudly.
+ */
+export async function bindAtCreation(sessionId: string): Promise<void> {
+  const begun = Date.now();
+  const outcome = await sessionLife().startAndAwait(sessionId, 'user-open', 'identity').then(() => 'bound', (error: unknown) =>
+    `failed: ${error instanceof Error ? error.message : String(error)}`);
+  log.info('[one-provision] creation waited for its start\'s identity', { sessionId, outcome, ms: Date.now() - begun });
 }

@@ -87,12 +87,6 @@ export interface EmdashPtySessionpageStartInfo {
    */
   platformModel?: { modelId: string } | null;
   /**
-   * spec session-graph:起这条会话的一方**显式**给的名字。宿主据此给它在咕咕通讯录里的显示名
-   * (spec agent-provisioning「命名即寻址名」);缺席 = 没人显式命名过,宿主回落到自增约定。
-   * 与 ACP 那条注入器口径逐字相同 —— 两条 surface 共用同一个 provisioning 边界,事实不能只到一条。
-   */
-  agentDisplayName?: string;
-  /**
    * 用户在 `/mcp` 里为这条会话**关掉**的那几台 MCP server(spec `mcp-session-toggle`)。
    *
    * ⚠️ 它必须走这条 PTY 契约,**不能只走 ACP 那条** —— 产品上 codex 的任务会话正是经
@@ -160,8 +154,6 @@ export interface EmdashPtyChatStartupRequest {
   projectId: string;
   workspaceId: string;
   cwd: string;
-  /** spec agent-provisioning:显式命名过就用那个名字开户(与 pty hook 同一口径)。 */
-  agentDisplayName?: string;
   /** 这条消息在云端的 exact id —— 渲染进程铸的那一个,落库与已读标记都用它。 */
   messageId: string;
   /** 用户真打的那句话(未裹信封)。 */
