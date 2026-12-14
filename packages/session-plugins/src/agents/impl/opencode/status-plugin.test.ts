@@ -112,7 +112,7 @@ describe('OpenCode status plugin', () => {
 });
 
 /** A host end of the native input: hands out `frames` to polls that name a session, records polls and acks. */
-async function inputHost(frames: { key: string; id: string; text: string }[]) {
+async function inputHost(frames: { key: string; id: string; text: string }[], options: { acksLost?: boolean } = {}) {
   const polls: (string | null)[] = [];
   const acks: unknown[] = [];
   const server = createServer((request, response) => {
@@ -124,11 +124,13 @@ async function inputHost(frames: { key: string; id: string; text: string }[]) {
     if (url.pathname === '/input') {
       const session = url.searchParams.get('session');
       polls.push(session);
-      const frame = session ? frames.shift() : undefined;
+      // A host whose acks never land offers the same frame to every next poll.
+      const frame = session ? (options.acksLost ? frames[0] : frames.shift()) : undefined;
       if (frame) response.writeHead(200).end(JSON.stringify(frame));
       else setTimeout(() => { if (!response.writableEnded) response.writeHead(204).end(); }, 200);
       return;
     }
+    if (options.acksLost) { request.socket.destroy(); return; }
     let body = '';
     request.on('data', (chunk: Buffer) => { body += chunk.toString(); });
     request.on('end', () => {
@@ -182,6 +184,20 @@ describe('OpenCode native input', () => {
       stop();
       // The session-less poll is ended by the turn start, before the host would answer it (200 ms).
       expect(host.polls).toEqual([null, 'ses_root']);
+    } finally {
+      host.close();
+    }
+  });
+
+  it('does not spin when its acks keep failing: the next poll waits as after a failed poll', async () => {
+    const host = await inputHost([{ key: 'k1', id: 'm1', text: 'hello' }], { acksLost: true });
+    const prompts: unknown[] = [];
+    try {
+      const stop = await start(host, async (input) => { prompts.push(input); return { id: input.id }; }, [], { [OPENCODE_RESUMED_SESSION_ENV]: 'ses_root' });
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      stop();
+      // Each re-offer is a prompt OpenCode runs again: one, not one per round trip.
+      expect(prompts).toHaveLength(1);
     } finally {
       host.close();
     }

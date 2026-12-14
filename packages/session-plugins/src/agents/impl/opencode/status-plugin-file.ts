@@ -140,7 +140,9 @@ async function takeInput(ctx, stopped, sessionNow, input) {
         signal: AbortSignal.timeout(5000),
       });
     } catch {
-      // The host offers the same frame to the next poll; OpenCode answers it with the same item.
+      // The host offers the same frame to the next poll; OpenCode answers it with the same item. Not at once: each offer
+      // is a prompt OpenCode runs again, so a host whose acks keep failing waits as after a failed poll.
+      if (!stopped.signal.aborted) await new Promise((resolve) => setTimeout(resolve, 500));
     }
   }
 }
