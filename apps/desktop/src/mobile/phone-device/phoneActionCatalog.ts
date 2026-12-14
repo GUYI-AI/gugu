@@ -79,7 +79,7 @@ export interface PhoneActionDefinition {
   run: (args: Record<string, unknown>) => Promise<unknown>
 }
 
-export interface PhoneCatalogContext {
+interface PhoneCatalogContext {
   /** 手机所在时区(IANA)与此刻的 UTC 偏移,写进日历动作的说明:助理在云电脑上,时区未必一样。 */
   timezone: string
   utcOffset: string
