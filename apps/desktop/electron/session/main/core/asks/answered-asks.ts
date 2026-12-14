@@ -1,4 +1,5 @@
-import { eq, inArray, like } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
+import { inChunks } from '@main/db/in-chunks';
 import type { AnsweredAsk, Settlement } from '@gugu/session-core/session-record/contract';
 import { db } from '@main/db/client';
 import { kv } from '@main/db/schema';
@@ -35,9 +36,12 @@ export function clearAnsweredAsk(sessionId: string): boolean {
   return db.delete(kv).where(eq(kv.key, `${PREFIX}${sessionId}`)).run().changes > 0;
 }
 
-/** These sessions' records (every session's when omitted) in one read, for the session list. */
-export function readAnsweredAsks(sessionIds?: readonly string[]): Map<string, AnsweredAsk> {
-  const rows = db.select({ key: kv.key, value: kv.value }).from(kv)
-    .where(sessionIds ? inArray(kv.key, sessionIds.map(id => `${PREFIX}${id}`)) : like(kv.key, `${PREFIX}%`)).all();
-  return new Map(rows.map(row => [row.key.slice(PREFIX.length), JSON.parse(row.value) as AnsweredAsk]));
+/**
+ * These sessions' records, for the session list: key lookups in slices (`inChunks`), so neither the number of listed
+ * sessions nor the number of records elsewhere on the machine sets the cost or hits SQLite's parameter limit.
+ */
+export function readAnsweredAsks(sessionIds: readonly string[]): Map<string, AnsweredAsk> {
+  const rows = inChunks(sessionIds, (chunk) => db.select({ key: kv.key, value: kv.value }).from(kv)
+    .where(inArray(kv.key, chunk.map((id) => `${PREFIX}${id}`))).all());
+  return new Map(rows.map((row) => [row.key.slice(PREFIX.length), JSON.parse(row.value) as AnsweredAsk]));
 }

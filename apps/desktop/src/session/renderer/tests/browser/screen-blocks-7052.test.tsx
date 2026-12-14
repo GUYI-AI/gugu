@@ -280,14 +280,27 @@ describe('一屏几块的骨架 (#7052)', () => {
     await until('the hovered close action reveals its own grip', () =>
       getComputedStyle(grip(keep)).opacity === '1' && getComputedStyle(grip(blockId(closed))).opacity === '0'
     );
+    const frame = grip(keep).closest<HTMLElement>('[data-screen-block]')!;
+    const other = closing.closest<HTMLElement>('[data-screen-block]')!;
+    const outline = (node: HTMLElement) => getComputedStyle(node, '::after').boxShadow;
+    const widths = blockWidths();
+    expect(outline(frame)).not.toBe('none');
+    expect(outline(other)).toBe('none');
+    await page.elementLocator(grip(keep)).hover();
+    expect(outline(frame)).not.toBe('none');
+    expect.soft(frame.hasAttribute('data-frame-hover')).toBe(true);
     const title = closing.closest('[data-screen-block]')!.querySelector<HTMLElement>('[data-chat-workspace-title]')!;
     await page.elementLocator(title).hover();
     await until('only the hovered header reveals its close action', () =>
       getComputedStyle(closing).opacity === '1' && getComputedStyle(button(keep)!).opacity === '0'
     );
+    expect(outline(frame)).toBe('none');
+    expect(outline(other)).toBe('none');
+    expect(blockWidths()).toEqual(widths);
     await page.elementLocator(closing).click();
     await until('the survivor fills the screen', () => screenLayout.order.length === 1 && !button(keep));
     expect(screenLayout.order).toEqual([keep]);
+    expect(frame.hasAttribute('data-frame-hover')).toBe(false);
   });
 
   // 只有一块时是「一格的组」,不重挂:从群里点 agent 的名字,参与者在右边分出一块,同一组从 1 格变 2 格
@@ -571,6 +584,26 @@ describe('⋮⋮ 只在并排时有;拖走 = 取消并排', () => {
     root!.render(<Grip blockId={null} content={{ kind: 'session', ...s('a'), title: 'A' }} label="grip" />);
     await nextFrames(2);
     expect(grip()).toBeNull();
+  });
+
+  it('outlines both a retained page and its block, and clears them on unmount', async () => {
+    screenLayout.show(s('a'));
+    screenLayout.showBeside(s('b'));
+    const blockId = screenLayout.blockOfSession('a')!;
+    const draw = (visible: boolean) => root!.render(
+      <div data-screen-block={blockId}><div data-screen-page={blockId} style={{ position: 'relative', height: 80, width: 200 }}>
+        {visible && <Grip blockId={blockId} content={{ kind: 'session', ...s('a'), title: 'A' }} label="grip" />}
+      </div></div>
+    );
+    draw(true);
+    await until('nested grip', () => !!grip());
+    const frames = [...host!.querySelectorAll('[data-screen-block], [data-screen-page]')];
+    const outlined = () => frames.map(frame => getComputedStyle(frame, '::after').boxShadow !== 'none');
+    await page.elementLocator(grip()!).hover();
+    expect(outlined()).toEqual([true, true]);
+    draw(false);
+    await until('grip removed', () => !grip());
+    expect(outlined()).toEqual([false, false]);
   });
 
   const dropAt = (x: number, y: number, dataTransfer: DataTransfer) => {

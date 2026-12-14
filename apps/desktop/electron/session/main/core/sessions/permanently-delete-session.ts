@@ -1,7 +1,8 @@
 import { readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { setImmediate as yieldToLoop } from 'node:timers/promises';
-import { and, eq, isNull, or, sql } from 'drizzle-orm';
+import { and, eq, isNull, or } from 'drizzle-orm';
+import { kvKeyPrefix } from '@main/db/kv-key-prefix';
 import { PURGE_HISTORY_BATCH } from '@gugu/core/cloud/agentIdentityRemoval';
 import { db } from '@main/db/client';
 import { activityEvents, activitySessionProjects, kv, projects, sessionModelSources, sessions, workspaces } from '@main/db/schema';
@@ -216,7 +217,7 @@ function deleteLocalSessionRows(sessionId: string, providerSessionId: string | n
     tx.delete(activityEvents).where(eq(activityEvents.sessionId, sessionId)).run();
     tx.delete(sessionModelSources).where(eq(sessionModelSources.sessionId, sessionId)).run();
     tx.delete(activitySessionProjects).where(eq(activitySessionProjects.sessionId, sessionId)).run();
-    tx.delete(kv).where(or(eq(kv.key, `session-archival:${sessionId}`), sql`substr(${kv.key}, 1, ${refusalPrefix.length}) = ${refusalPrefix}`)).run();
+    tx.delete(kv).where(or(eq(kv.key, `session-archival:${sessionId}`), kvKeyPrefix(refusalPrefix))).run();
     // Foreign keys take terminals, messages, session_pending (+ its source rows), the prompt receipts and the search index with it.
     tx.delete(sessions).where(eq(sessions.id, sessionId)).run();
   });

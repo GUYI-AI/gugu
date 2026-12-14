@@ -1,9 +1,22 @@
+import { mcpConfigKey } from '@gugu/session-plugins/agents/codex-mcp-config-key';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
 import { log } from '@main/lib/logger';
 import { createRPCController } from '@shared/lib/ipc/rpc';
 import { getSessions } from '@main/core/sessions/getSessions';
+import { peekAcpWorkerClient } from '@main/core/acp/runtime-process/host';
+import type { AcpMcpStatus } from '@gugu/session-core/acp';
 import { GUGU_MCP_SERVER_NAME } from '../../../../foundation/gugu-mcp-name.mjs';
 import { mcpService } from './services/McpService';
+
+async function readLiveSessionMcp(sessionId: string, providerId: string): Promise<AcpMcpStatus> {
+  if (providerId !== 'codex') return { kind: 'unsupported' };
+  try {
+    const worker = await peekAcpWorkerClient();
+    return worker ? await worker.readSessionMcpStatus({ sessionId }) : { kind: 'not-running' };
+  } catch {
+    return { kind: 'unavailable' };
+  }
+}
 
 export const createMcpController = (appLabel: (id: string) => { id: string; name: string }) => createRPCController({
   /**
@@ -20,6 +33,9 @@ export const createMcpController = (appLabel: (id: string) => { id: string; name
       const providerId = session.providerId;
       if (!providerId) return { success: false, error: `session ${sessionId} has no provider` };
       const provider = pluginRegistry.get(providerId);
+      const liveStatusSupported = providerId === 'codex' && session.runtime === 'acp';
+      const builtInWireKey = (name: string) => liveStatusSupported ? { wireKey: mcpConfigKey(name) } : {};
+      const nativeWireKey = (name: string) => liveStatusSupported ? { wireKey: name } : {};
       const toggle = provider?.capabilities?.sessionBundle?.mcpToggle;
       const dialect = toggle?.dialect ?? null;
       // 粒度缺省逐台 —— ❌ 不许缺省整组:那会让没声明的家静默多关几台。
@@ -53,9 +69,10 @@ export const createMcpController = (appLabel: (id: string) => { id: string; name
             .filter((name) => name !== GUGU_MCP_SERVER_NAME)
             .map((name) => ({
               name,
+              ...nativeWireKey(name),
               enabled: started.includes(name),
             }))
-        : configured.map((name) => ({ name, enabled: !disabled.has(name) }));
+        : configured.map((name) => ({ name, ...nativeWireKey(name), enabled: !disabled.has(name) }));
       // The built-in Gugu server is part of the same live MCP set shown by Pi's status bar,
       // but it is intentionally absent from the user-toggleable disabled set.
       // #6387 扩展交付进来的程序与技能:取会话起来那一刻记下的事实(扩展之后装卸/升级,
@@ -64,6 +81,7 @@ export const createMcpController = (appLabel: (id: string) => { id: string; name
       const delivered = session.mcpSessionExtensions;
       const appServers = (delivered?.servers ?? []).map((server) => ({
         name: server.name,
+        ...builtInWireKey(server.name),
         enabled: true,
         readOnly: true,
         extension: appLabel(server.extensionId),
@@ -77,14 +95,14 @@ export const createMcpController = (appLabel: (id: string) => { id: string; name
       // 只读:按会话关掉它们只有 Claude 认(codex / opencode 把能力包送进来的都当咕咕的),❌ 给一个在一半的家里不生效的开关。
       const fact = session.mcpSessionLibrary;
       const libraryServers = [
-        ...(fact?.delivered ?? []).map((name) => ({ name, enabled: true, readOnly: true, library: 'delivered' as const })),
+        ...(fact?.delivered ?? []).map((name) => ({ name, ...builtInWireKey(name), enabled: true, readOnly: true, library: 'delivered' as const })),
         ...(fact?.leftOut ?? [])
           .filter((item) => item.reason !== 'shadowed')
           .map((item) => ({ name: item.name, enabled: false, readOnly: true, library: item.reason, ...(item.with ? { libraryWith: item.with } : {}) })),
       ];
       const shadowed = new Set((fact?.leftOut ?? []).filter((item) => item.reason === 'shadowed').map((item) => item.name));
       const servers = [
-        { name: GUGU_MCP_SERVER_NAME, enabled: true, readOnly: true },
+        { name: GUGU_MCP_SERVER_NAME, ...builtInWireKey(GUGU_MCP_SERVER_NAME), enabled: true, readOnly: true },
         ...appServers,
         ...libraryServers,
         ...userServers.map((server) => (shadowed.has(server.name) ? { ...server, library: 'shadowed' as const } : server)),
@@ -93,11 +111,32 @@ export const createMcpController = (appLabel: (id: string) => { id: string; name
       // ❌ 不在渲染层按 providerId 再判一次(那就是第二处方言知识)。
       return {
         success: true,
-        data: { servers, skills, dialect, granularity, toggleSupported: dialect !== null, providerId },
+        data: {
+          servers, skills, dialect, granularity, toggleSupported: dialect !== null, providerId,
+          liveStatusSupported,
+        },
       };
     } catch (error) {
       log.error('Failed to build the MCP session panel:', error);
       return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  },
+
+  /** Fetch live provider status separately, once the existing panel opens. */
+  sessionMcpStatus: async (sessionId: string): Promise<AcpMcpStatus> => {
+    try {
+      const session = (await getSessions()).find((item) => item.id === sessionId);
+      if (!session?.providerId) return { kind: 'unavailable' };
+      if (session.runtime !== 'acp') return { kind: 'unsupported' };
+      return await readLiveSessionMcp(sessionId, session.providerId);
+    } catch (error) {
+      const rawName = error instanceof Error ? error.name : '';
+      const rawCode = error instanceof Error && 'code' in error ? error.code : undefined;
+      const name = /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(rawName) ? rawName : 'Error';
+      const code = typeof rawCode === 'number' && Number.isSafeInteger(rawCode) ? rawCode
+        : typeof rawCode === 'string' && /^[A-Z0-9_]{1,32}$/.test(rawCode) ? rawCode : undefined;
+      log.warn('Failed to read live MCP session status', { name, code });
+      return { kind: 'unavailable' };
     }
   },
 

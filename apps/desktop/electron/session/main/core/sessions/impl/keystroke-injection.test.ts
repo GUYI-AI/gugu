@@ -332,27 +332,25 @@ describe('injectSessionMessageWhenReady', () => {
     expect(target.write).not.toHaveBeenCalled();
   });
 
-  it('types a message after the line the person is typing, as its own submit', async () => {
+  it('keeps OpenCode\'s declared separation after a person\'s Enter before typing a message', async () => {
     const target = ptyDouble();
     recordPtyOutput(target.pty, Date.now() - 60_000);
     const type = (data: string) => writeTerminalInput({ pty: target.pty, data, submitSeparationMs: 0 });
-    for (const key of 'draft-') await type(key);
+    await type('x');
+    await type('\r');
     const accepted = injectSessionMessageWhenReady({
       pty: target.pty,
       session: session('opencode'),
-      message: { id: 'm-draft', text: 'message' },
+      message: { id: 'm-after-enter', text: 'message' },
       engineInput: engineInput(true),
     });
-    await vi.advanceTimersByTimeAsync(100);
-    expect(target.write.mock.calls.map(([data]) => data).join('|')).toBe('d|r|a|f|t|-');
-    await type('\r');
     // OpenCode reads an Enter and what follows within ~10 ms as one line (#5588): the message keeps its
-    // declared separation after the person's submit key.
+    // declared separation after the submit key.
     await vi.advanceTimersByTimeAsync(29);
-    expect(target.write.mock.calls.map(([data]) => data).join('|')).toBe('d|r|a|f|t|-|\r');
+    expect(target.write.mock.calls.map(([data]) => data).join('|')).toBe('x|\r');
     await vi.advanceTimersByTimeAsync(1);
-    expect(target.write.mock.calls.map(([data]) => data).join('|')).toBe('d|r|a|f|t|-|\r|message\r');
-    await expect(accepted).resolves.toEqual({ status: 'accepted', messageId: 'm-draft' });
+    expect(target.write.mock.calls.map(([data]) => data).join('|')).toBe('x|\r|message\r');
+    await expect(accepted).resolves.toEqual({ status: 'accepted', messageId: 'm-after-enter' });
   });
 
   it('still waits for the first byte when the PTY has produced no output at all', async () => {

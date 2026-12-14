@@ -189,7 +189,7 @@ it('repairs a corrupt legacy IndexedDB entry and follows a new input and reply',
 
   const leave = scene.open()
   await vi.waitFor(() => expect(scene.client.fetchSnapshot).toHaveBeenCalledTimes(1))
-  expect(scene.texts()).toEqual(['First request'])
+  expect(scene.texts()).toEqual([])
   expect(scene.stream().timeline.cursor).toBeNull()
   expect(scene.client.subscribeSession).not.toHaveBeenCalled()
 
@@ -210,7 +210,7 @@ it('repairs a corrupt legacy IndexedDB entry and follows a new input and reply',
   leave()
 
   // Drop the in-memory layer so the next open really uses the new IndexedDB row.
-  await vi.waitFor(async () => expect((await store.read('timeline', scene.cacheId))?.cursor).toEqual(scene.host.getCursor()))
+  await vi.waitFor(async () => expect((await store.read('timeline', `bounded:${scene.cacheId}`))?.cursor).toEqual(scene.host.getCursor()))
   const { forgetInMemoryTimelines } = await import('@/components/session-watch/timeline-cache')
   forgetInMemoryTimelines()
   scene.open()

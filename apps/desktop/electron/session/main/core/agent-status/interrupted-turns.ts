@@ -1,4 +1,5 @@
-import { eq, like } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
+import { kvKeyPrefix } from '@main/db/kv-key-prefix';
 import type { InterruptedBy } from '@shared/core/sessions/sessions';
 import { db } from '@main/db/client';
 import { kv } from '@main/db/schema';
@@ -38,5 +39,5 @@ export function clearInterruptedTurn(sessionId: string): void {
 
 /** 有没有记着的(测试用)。 */
 export function interruptedTurnKeys(): string[] {
-  return db.select({ key: kv.key }).from(kv).where(like(kv.key, `${PREFIX}%`)).all().map((row) => row.key);
+  return db.select({ key: kv.key }).from(kv).where(kvKeyPrefix(PREFIX)).all().map((row) => row.key);
 }

@@ -2,7 +2,7 @@ import { fluentEmojiAsset, type FluentEmojiAsset } from '@gugu/session-chat-ui/f
 import { graphemes } from '@shared/core/search'
 import type { ElementContent, Root } from 'hast'
 
-export type FluentTextRun = { text: string; asset?: FluentEmojiAsset }
+type FluentTextRun = { text: string; asset?: FluentEmojiAsset }
 
 /** URLs that Markdown did not promote to links are also literal, e.g. FTP URLs around an issue. */
 const bareUrl = /\b(?:[a-z][a-z0-9+.-]*:\/\/|www\.)[^\s<>]+/giu
