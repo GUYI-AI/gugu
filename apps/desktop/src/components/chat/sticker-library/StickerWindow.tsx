@@ -135,7 +135,7 @@ export function StickerWindow<Item extends StickerTile>({ items, disabled, more,
               }}
               className="w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg)] px-1 text-center text-xs" />
           </form>
-          return <Button variant="ghost" type="button" key={item?.id ?? 'add'} data-tile={index} data-library-card=""
+          return <Button variant="ghost" type="button" key={item?.id ?? 'add'} data-tile={index} data-library-card="" data-sticker-add={item ? undefined : true}
             disabled={disabled} tabIndex={index === active ? 0 : -1} onFocus={() => setFocused(index)}
             title={item?.name ?? addLabel} aria-label={item ? sendLabel(item.name) : addLabel}
             onClick={() => item ? send(item) : add?.()}
