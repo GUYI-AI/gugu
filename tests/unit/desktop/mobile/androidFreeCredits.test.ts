@@ -31,7 +31,7 @@ vi.mock('@/lib/sessionPublication', () => ({
 vi.mock('../../../../apps/desktop/src/mobile/phone-device/nativePhoneActions', () => ({ nativePhoneActions: { freeCreditsDeviceId: h.deviceId } }))
 
 const { startAndroidFreeCredits, readAndroidFreeCreditsStatus } = await import('../../../../apps/desktop/src/mobile/android-free-credits/startAndroidFreeCredits')
-const settle = () => new Promise(resolve => setTimeout(resolve, 0))
+const settle = () => new Promise(resolve => setTimeout(resolve, 20))
 
 let stop: () => void = () => {}
 beforeEach(() => {
@@ -46,7 +46,7 @@ afterEach(() => stop())
 
 it('claims once for the signed-in phone owner with the desktop device hash of ANDROID_ID', async () => {
   stop = startAndroidFreeCredits()
-  await settle()
+  await vi.waitFor(() => expect(h.refresh).toHaveBeenCalledOnce())
   expect(h.client).toHaveBeenCalledWith(expect.objectContaining({ schema: 'billing' }))
   expect(h.rpc).toHaveBeenCalledExactlyOnceWith('claim_device_free_credits', { p_device_hash: await deviceClaimHash('android-id-1') })
   expect(h.refresh).toHaveBeenCalledOnce()
@@ -60,10 +60,10 @@ it('claims once for the signed-in phone owner with the desktop device hash of AN
 
 it('claims again for the next account after a switch', async () => {
   stop = startAndroidFreeCredits()
-  await settle()
+  await vi.waitFor(() => expect(h.refresh).toHaveBeenCalledTimes(1))
   h.session = { user: { id: 'second' }, access_token: h.personalToken }
   h.listeners.forEach(listener => listener())
-  await settle()
+  await vi.waitFor(() => expect(h.refresh).toHaveBeenCalledTimes(2))
   expect(h.rpc).toHaveBeenCalledTimes(2)
   await expect(readAndroidFreeCreditsStatus('second')).resolves.toBe('granted')
 })
@@ -85,8 +85,7 @@ it('does nothing off Android, without official services, or signed out', async (
 it('records nothing when the claim fails, so the next start asks again', async () => {
   h.rpc.mockResolvedValueOnce({ data: null, error: { message: 'boom' } })
   stop = startAndroidFreeCredits()
-  await settle()
-  expect(h.warn).toHaveBeenCalledOnce()
+  await vi.waitFor(() => expect(h.warn).toHaveBeenCalledOnce())
   expect(h.refresh).not.toHaveBeenCalled()
   await expect(readAndroidFreeCreditsStatus('owner')).resolves.toBeNull()
 })
