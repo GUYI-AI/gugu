@@ -63,7 +63,8 @@ export function createSessionInboxHost({
       if (batch) batch.push(source)
       else byAgent.set(agentUserId, [source])
     }
-    const stillCurrent = async () => (await getAuth())?.userId === auth.userId
+    const generation = emdashAgentRegistry.ownerGeneration()
+    const stillCurrent = async () => emdashAgentRegistry.ownerGeneration() === generation
     for (const [agentUserId, sources] of byAgent) await settle(agentUserId, sources, { ...inboxDepsFor(auth, 'session-life'), stillCurrent })
   }
 

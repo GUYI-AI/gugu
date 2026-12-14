@@ -139,3 +139,55 @@ it('a unit typed into a terminal is kept as accepted: claimed for later pulls, a
   await until('the wake settles it', () => lifeStore.acceptedUnsettled('s'), seqs => seqs.length === 0);
   expect(read).toEqual([message.id]);
 });
+
+it('a receipt in flight across sign-out and sign-in of the same account stays owed to the new generation; a stuck one holds nobody up', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const answers = new Map<string, Array<{ resolve: () => void; reject: (error: unknown) => void }>>();
+    let inFlight = 0, most = 0, owner: boolean | null = true;
+    const life: SessionLife = new SessionLife({ logger: { info: () => {} }, sessions: () => ['s'], store: () => lifeStore, adapter: () => { throw new Error('Must not start a provider'); },
+      forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => owner === true,
+      markRead: row => new Promise<void>((resolve, reject) => {
+        inFlight += 1; most = Math.max(most, inFlight);
+        const id = row.sources[0]!.row.id, done = () => { inFlight -= 1; };
+        answers.set(id, [...answers.get(id) ?? [], { resolve: () => { done(); resolve(); }, reject: error => { done(); reject(error); } }]);
+      }),
+      letGo: async () => {}, reportFailure: async () => {}, publish: vi.fn(), removed: vi.fn(), failed: vi.fn(), now: Date.now });
+    const flush = () => vi.advanceTimersByTimeAsync(0);
+    const calls = (id: string) => answers.get(id)?.length ?? 0;
+    const last = (id: string) => answers.get(id)!.at(-1)!;
+    const accept = (id: string) => {
+      const { seq } = lifeStore.enqueue({ sessionId: 's', text: id, kind: 'inbox-batch', sources: [{ row: { ...message, id }, agentUserId: AGENT }] as never });
+      lifeStore.commit('s', [{ e: 'write-receipt', seq, receipt: { state: 'accepted', nativeReceiptId: null } }]);
+      return seq;
+    };
+    await life.signIn(HUMAN);
+    const stuck = accept('m-stuck'); void life.reconcileRead('s', stuck); await flush();
+    // Sign out and back in as the same account while it is in flight; it answers 503 afterwards.
+    await life.signOut(); await life.signIn(HUMAN); await flush();
+    last('m-stuck').reject(Object.assign(new Error('unavailable'), { status: 503 })); await flush();
+    expect(lifeStore.acceptedUnsettled('s')).toEqual([stuck]);
+    const rest = ['m-1', 'm-2', 'm-3'].map(accept);
+    // The wake of the new generation says it again, though no timer of its own was armed before.
+    life.wakeOwedReads(); await flush();
+    expect(calls('m-stuck')).toBe(2);
+    // It hangs: after a bounded wait the rest are said one at a time and settle; a settled row is not asked again.
+    expect(calls('m-1')).toBe(0);
+    await vi.advanceTimersByTimeAsync(10_000);
+    for (const id of ['m-1', 'm-2', 'm-3']) { expect(calls(id)).toBe(1); last(id).resolve(); await flush(); }
+    expect(most).toBe(2);
+    expect(lifeStore.acceptedUnsettled('s')).toEqual([stuck]);
+    for (const seq of rest) await life.reconcileRead('s', seq);
+    expect(['m-1', 'm-2', 'm-3'].map(calls)).toEqual([1, 1, 1]);
+    // The stuck one is left owed, so the sweep comes back for it; an owner not known yet keeps the sweep armed too.
+    last('m-stuck').reject(Object.assign(new Error('unavailable'), { status: 503 })); await flush();
+    owner = null;
+    await vi.advanceTimersByTimeAsync(60_000); await flush();
+    expect(calls('m-stuck')).toBe(2);
+    owner = true;
+    await vi.advanceTimersByTimeAsync(60_000); await flush();
+    expect(calls('m-stuck')).toBe(3);
+    last('m-stuck').resolve(); await flush();
+    expect(lifeStore.acceptedUnsettled('s')).toEqual([]);
+  } finally { vi.useRealTimers(); }
+});

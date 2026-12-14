@@ -144,6 +144,8 @@ interface RecoveryObservation {
 
 function same(a: Gen, b: Gen): boolean { return a.auth === b.auth && a.attempt === b.attempt; }
 const OWED_READ_SWEEP_MS = 60_000;
+/** How long the drain waits on one receipt before passing it, still in flight, to say the next. */
+const OWED_READ_WAIT_MS = 10_000;
 /** A refusal (a 4xx but 408/429, or a permission denial): saying the receipt again cannot help. */
 function refused(error: unknown): boolean {
   const { status, code } = (error ?? {}) as { status?: unknown; code?: unknown };
@@ -227,6 +229,7 @@ export class SessionLife {
   private account: string | null = null;
   private readSweep: ReturnType<typeof setTimeout> | null = null;
   private readonly readsInFlight = new Map<string, Promise<void>>();
+  private owedDrain: number | null = null;
   /** A newly installed owner has not yet resolved its first account transition. */
   private authSettled = false;
   /** The last queued auth transition; null = idle. The only fact saying whether a transition is in progress. */
@@ -428,9 +431,9 @@ export class SessionLife {
       } else if (shouldStartOnHydrate(entry.life, this.ports.store(sessionId).pending(sessionId))) {
         this.send(sessionId, { k: 'start', origin: 'retry' });
       } else this.publish(sessionId, entry);
-      for (const seq of this.ports.store(sessionId).acceptedUnsettled(sessionId)) this.reconcileRead(sessionId, seq);
       this.reconcileNativeInputs(sessionId);
     }
+    void this.drainOwedReads();
   }
 
   /**
@@ -1097,19 +1100,19 @@ export class SessionLife {
     }
   }
 
-  /** @@@owed-reads - THE ACCEPTED, UNSETTLED ROWS ARE THE ONLY LIST OF READ RECEIPTS STILL OWED. Said at acceptance and
-   * sign-in; one that fails is said again by the 60 s sweep, one at a time, never inside the delivery path. */
+  /** @@@owed-reads - THE ACCEPTED, UNSETTLED ROWS ARE THE ONLY LIST OF READ RECEIPTS STILL OWED. Said at acceptance;
+   * everything else (sign-in, a wake, the 60 s sweep after a failure) goes through the one drain of this generation. */
   reconcileRead(sessionId: string, seq: Seq): Promise<void> {
     const key = `${sessionId}\n${seq}`;
     const inFlight = this.readsInFlight.get(key);
     if (inFlight) return inFlight;
-    const row = this.ports.store(sessionId).row(sessionId, seq);
-    if (row.state !== 'accepted') return Promise.resolve();
+    const store = this.ports.store(sessionId);
+    if (!store.acceptedUnsettled(sessionId).includes(seq)) return Promise.resolve();
     const epoch = this.epoch;
-    const said = this.ports.markRead(row).then(() => this.ports.store(sessionId).settleRead(sessionId, seq), (error: unknown) => {
+    const said = this.ports.markRead(store.row(sessionId, seq)).then(() => store.settleRead(sessionId, seq), (error: unknown) => {
       this.ports.failed(sessionId, error);
-      if (epoch !== this.epoch) return;
-      if (refused(error)) this.ports.store(sessionId).settleRead(sessionId, seq);
+      // A refusal under this generation is final; anything else (or an older generation's answer) stays owed to the current one.
+      if (epoch === this.epoch && refused(error)) store.settleRead(sessionId, seq);
       else this.sweepOwedReadsLater();
     }).catch((error: unknown) => this.ports.failed(sessionId, error))
       .finally(() => this.readsInFlight.delete(key));
@@ -1125,36 +1128,51 @@ export class SessionLife {
     void this.reconcileRead(input.sessionId, seq);
   }
 
+  /** Moves at every sign-in and sign-out: work begun under one generation does nothing under the next. */
+  generation(): number { return this.epoch; }
+
   /** Any inbox kick (resume, reconnect, a message) says what is owed now. */
   wakeOwedReads(): void {
-    if (this.readSweep === null) return;
-    clearTimeout(this.readSweep);
+    if (this.readSweep !== null) clearTimeout(this.readSweep);
     this.readSweep = null;
-    void this.sweepOwedReads();
+    void this.drainOwedReads();
   }
 
   private sweepOwedReadsLater(): void {
     if (this.readSweep !== null || this.account === null) return;
     const epoch = this.epoch;
-    this.readSweep = setTimeout(() => { this.readSweep = null; if (epoch === this.epoch) void this.sweepOwedReads(); }, OWED_READ_SWEEP_MS);
+    this.readSweep = setTimeout(() => { this.readSweep = null; if (epoch === this.epoch) void this.drainOwedReads(); }, OWED_READ_SWEEP_MS);
   }
 
-  private async sweepOwedReads(): Promise<void> {
+  /** One drain per generation, one receipt at a time. A receipt already in flight, or one that does not answer within
+   * OWED_READ_WAIT_MS, is passed and left in flight; anything left
+   * owed (a failure, an owner not known yet, a receipt in flight) re-arms the sweep. */
+  private async drainOwedReads(): Promise<void> {
     const account = this.account, epoch = this.epoch;
-    if (account === null) return;
+    if (account === null || this.owedDrain === epoch) return;
+    this.owedDrain = epoch;
+    let left = false;
     try {
       for (const sessionId of this.ports.sessions()) {
         const owed = this.ports.store(sessionId).acceptedUnsettled(sessionId);
-        if (!owed.length || !await this.ports.ownedBy(sessionId, account)) continue;
+        if (!owed.length) continue;
+        if (!await this.ports.ownedBy(sessionId, account)) { left = true; continue; }
         for (const seq of owed) {
           if (epoch !== this.epoch) return;
-          await this.reconcileRead(sessionId, seq);
+          if (this.readsInFlight.has(`${sessionId}\n${seq}`)) { left = true; continue; }
+          let wait: ReturnType<typeof setTimeout> | undefined;
+          await Promise.race([this.reconcileRead(sessionId, seq), new Promise<void>(resolve => { wait = setTimeout(resolve, OWED_READ_WAIT_MS); })]);
+          clearTimeout(wait);
+          if (this.readsInFlight.has(`${sessionId}\n${seq}`)) left = true;
         }
       }
     } catch (error) {
       this.ports.failed('owed-reads', error);
-      if (epoch === this.epoch) this.sweepOwedReadsLater();
+      left = true;
+    } finally {
+      if (this.owedDrain === epoch) this.owedDrain = null;
     }
+    if (left && epoch === this.epoch) this.sweepOwedReadsLater();
   }
 
   private view(sessionId: string, entry: Omit<Entry, 'events'>): LifeView {

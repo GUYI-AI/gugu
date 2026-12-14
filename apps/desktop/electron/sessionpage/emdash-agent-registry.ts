@@ -28,6 +28,7 @@ interface EmdashDeliveryBridge {
     enqueue(input: { sessionId: string; text: string; kind: 'inbox-batch'; sources: readonly (AgentInboxSource & { agentUserId: string })[] }): { seq: number; state: 'queued' | 'dispatching' | 'accepted' | 'failed' | 'unknown' }
     recordTypedInbox(input: { sessionId: string; text: string; sources: readonly (AgentInboxSource & { agentUserId: string })[] }): void
     wakeOwedReads(): void
+    generation(): number
   }
   /** @@@4526B 宿主 ACP 通道的取消口。 */
   cancelEmdashTurn?(sessionId: string): Promise<boolean>
@@ -315,6 +316,9 @@ class EmdashAgentRegistry {
   }
 
   wakeOwedReads(): void { this.bridge?.sessionLife().wakeOwedReads() }
+
+  /** The session-life owner generation (moves at sign-in and sign-out); null before the bridge is installed. */
+  ownerGeneration(): number | null { return this.bridge?.sessionLife().generation() ?? null }
 
   /** session-life settled these inbox rows: their units complete, or fail with what the host disclosed. */
   settleInbox(rows: readonly { sessionId: string; seq: number }[], failure?: unknown): void {
