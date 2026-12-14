@@ -111,6 +111,11 @@ it('one whose changes the log tells could not be read: the return tries that one
   goOnline()
   await wait(30_000)
   expect([readSince().log, tries > 0, other.peek().state]).toEqual([0, true, 'error'])
+  // Its try at the return failed too: the clock tries it again, not only the next return.
+  const atReturn = tries
+  await wait(30_000)
+  expect(tries).toBeGreaterThan(atReturn)
+  expect(link.state()).toBe('up')
   refuses = false
   await wait(60_000)
   expect(other.peek()).toMatchObject({ state: 'value', value: 'read' })

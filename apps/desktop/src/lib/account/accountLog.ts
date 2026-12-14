@@ -131,13 +131,15 @@ export function createAccountLog(at: {
   let stoodAgain = false
   /** My list was read to go on from, and no page has come since. */
   let jumped = false
-  /** Pages read in a row, each one short of the end. */
+  /** Pages read in a row, each one short of the end; a return counts afresh. */
   let pages = 0
   /**
    * Since the link was last back: the number my list's answer said, or 'asked' while its answer has not come. null: no
    * break since the start, or one before that answer. A jump goes on from it, as long as it is past the jump's `known`.
    */
   let back: string | 'asked' | null = null
+  /** A jump that waits for my list's answer: the number that answer must be past. */
+  let past: string | null = null
   let stopped = false
 
   /** What was announced while something else was read. */
@@ -186,7 +188,7 @@ export function createAccountLog(at: {
     wake(String(BigInt(known) + 1n))
     // Back from a break, my list says where to go on from: what it said, or what it will say.
     if (back !== null && back !== 'asked' && compareVersion(back, known) > 0) { take(back); return }
-    if (back === 'asked') return
+    if (back === 'asked') { past = known; return }
     void at.readWhole().catch(() => undefined)
   }
   /** Go on from the number my list said: whatever was told before it is read again. */
@@ -206,6 +208,7 @@ export function createAccountLog(at: {
     // What could not be read before is read again now.
     at.link.onLook(() => {
       jumped = false
+      pages = 0
       clock.done(LOG)
       if (cursor !== null) back = 'asked'
       at.listeners.readFailed()
@@ -218,6 +221,10 @@ export function createAccountLog(at: {
     whole(revision: string): void {
       if (back !== null) back = revision
       if (cursor !== null) { wake(revision); return }
+      // Not past what the pages had read: going on from it would go back. My list once more, as any jump.
+      const waited = past
+      past = null
+      if (waited !== null && compareVersion(revision, waited) <= 0) { void at.readWhole().catch(() => undefined); return }
       take(revision)
     },
     stop(): void {

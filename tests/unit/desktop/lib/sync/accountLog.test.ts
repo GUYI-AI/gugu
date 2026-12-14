@@ -122,6 +122,35 @@ describe('from where it goes on', () => {
     expect(at.pages()).toHaveLength(PAGES)
   })
 
+  it('a break, too far before my list has answered, and its answer is not past what the pages read: my list once more, never backwards', async () => {
+    const at = account()
+    at.log.whole('0')
+    at.say.look(); at.server.head = PAGE * PAGES + 10
+    at.say.stood(true); at.say.settled(['gugu:user:me:events']); await pass()
+    expect(at.pages()).toHaveLength(PAGES)
+    at.log.whole(String(PAGE * (PAGES - 2))); await pass()
+    expect(at.readWhole).toHaveBeenCalledTimes(1)
+    expect(at.again).toHaveBeenCalledTimes(2)
+    expect(at.pages()).toHaveLength(PAGES)
+    announce(at); await pass()
+    expect(at.pages().at(-1)).toBe(String(PAGE * PAGES + 10))
+    expect(new Set(at.heard).size).toBe(at.heard.length)
+  })
+
+  it('a break, too far, and my list answers late: nothing is read meanwhile, and the late answer is where it goes on from', async () => {
+    const at = account()
+    at.log.whole('0')
+    at.say.look(); at.server.head = PAGE * PAGES + 10
+    at.say.stood(true); at.say.settled(['gugu:user:me:events']); await pass(600_000)
+    expect(at.pages()).toHaveLength(PAGES)
+    expect(at.readWhole).not.toHaveBeenCalled()
+    at.server.head += 5; at.log.whole(String(at.server.head)); await pass()
+    expect(at.again).toHaveBeenCalledTimes(2)
+    announce(at); await pass()
+    expect(at.pages()).toHaveLength(PAGES + 1)
+    expect(at.heard.at(-1)).toBe(at.server.head)
+  })
+
   it('a break after which the server no longer holds where it was: on from the number my list said', async () => {
     const at = account()
     at.log.whole('0')
@@ -152,6 +181,31 @@ describe('too far behind', () => {
     expect(at.readWhole).not.toHaveBeenCalled()
     expect(at.heard).toEqual(Array.from({ length: PAGE + 1 }, (_, i) => i + 1))
     expect(at.again).toHaveBeenCalledTimes(1)
+  })
+
+  it('a page that fails among them is tried again on the clock and counts on: PAGES in a row in all, then the jump', async () => {
+    const at = account()
+    at.log.whole('0')
+    const read = at.since.getMockImplementation()!
+    let fails = 1
+    at.since.mockImplementation(async (cursor) => { if (cursor === String(5 * PAGE) && fails-- > 0) throw new Error('503'); return read(cursor) })
+    announce(at, PAGE * PAGES + 1); await pass(); await pass(1_000)
+    expect(at.pages()).toEqual([...Array.from({ length: 6 }, (_, i) => String(i * PAGE)), ...Array.from({ length: PAGES - 5 }, (_, i) => String((i + 5) * PAGE))])
+    expect(at.readWhole).toHaveBeenCalledTimes(1)
+  })
+
+  it('a return in the middle of a catch-up counts its pages afresh: 5 before it and PAGES after it reach the end, with no jump', async () => {
+    const at = account()
+    at.log.whole('0')
+    const read = at.since.getMockImplementation()!, out = Promise.withResolvers<void>()
+    at.since.mockImplementation(async (cursor) => { if (cursor === String(5 * PAGE)) await out.promise; return read(cursor) })
+    announce(at, PAGE * (PAGES + 4) + 1); await pass()
+    expect(at.pages()).toHaveLength(6)
+    at.say.look(); out.resolve(); at.log.whole(String(at.server.head)); await pass()
+    expect(at.pages()).toHaveLength(5 + PAGES)
+    expect(at.readWhole).not.toHaveBeenCalled()
+    expect(at.again).toHaveBeenCalledTimes(1)
+    expect(at.heard).toHaveLength(at.server.head)
   })
 
   it('PAGES pages, none of them reaching the end: my whole list once, and on from the number it says', async () => {
