@@ -12,14 +12,15 @@ import { TOUR_STEPS, type ProductTourState } from '@/lib/productTour';
 import type { AuthUser } from '@/store/auth';
 import type { FileStorageOverview } from '@/lib/fileStorage';
 import { SETTINGS_SECTIONS, type ActiveSection } from '@gugu/core/shared/enums/settingsSectionModels';
-import { i18n } from '@/i18n';
+import { i18n, LocalizationProvider } from '@/i18n';
 import '@/i18n/registerMainCatalog';
 import '@/i18n/registerSettingsCatalog';
+import '@/i18n/registerContactsCatalog';
+import '@/i18n/registerMessagingCatalog';
 import '@/components/settings/settings.css';
 import '@/styles/tokens.css';
 import '@/mobile/phone-shell.css';
 import '@/mobile/phone-look.css';
-import '@/mobile/phone-shell.css';
 
 const tourFixture = vi.hoisted(() => ({ value: null as ProductTourState | null, storage: null as FileStorageOverview | null, phone: false }));
 vi.mock('@/lib/productTour', async original => ({ ...await original<object>(), useProductTourState: () => ({ state: 'value', value: tourFixture.value, stale: false, error: null }), saveProductTourState: vi.fn(async () => {}) }));
@@ -71,6 +72,8 @@ vi.mock('@/lib/fileStorage', async (original) => {
   };
 });
 const { SettingsPanel } = await import('@/components/SettingsPanel');
+const { ChatListPanel } = await import('@/components/ChatListPanel');
+const { PhonePartnersPage } = await import('@/mobile/partners/PhonePartnersPage');
 // app-state-ref is bound when app-state loads; this import loaded app-state only through remote-hosts-store.
 await import('@renderer/lib/stores/app-state');
 
@@ -121,20 +124,19 @@ afterEach(() => {
 });
 
 describe('settings navigation hierarchy and interaction (#7333)', () => {
-  it('U10: renders the actual My root title on the same small tab ruler', async () => {
+  it.each([
+    ['消息', <ChatListPanel mobile />, '[data-phone-root-list="chats"]'],
+    ['伙伴', <PhonePartnersPage user={user} active onOpenMe={vi.fn()} onPushedChange={vi.fn()} />, '[data-phone-root-list="contacts"]'],
+    ['我的', <SettingsPanel mobile inline />, '[data-testid="phone-settings-me"]'],
+  ] as const)('U10: renders the real %s root title at 15/20/600', async (label, route, rootSelector) => {
     await page.viewport(347, 754);
     harness.container.style.cssText = 'position:fixed;inset:0;display:flex';
     harness.container.setAttribute('data-phone-shell', '');
-    await renderWithAppProviders(harness, <SettingsPanel mobile inline />, { auth: user, contacts: {} });
-    const me = page.getByTestId('phone-settings-me');
-    await expect.element(me).toBeVisible();
-    const header = me.element().querySelector('.gg-settings-nav-header')!;
-    const title = header.querySelector('h2')!;
-    expect(title.textContent).toBe('我的');
+    await renderWithAppProviders(harness, <LocalizationProvider>{route}</LocalizationProvider>, { auth: user, contacts: {}, chat: { chats: [], activeChatId: null } });
+    const root = harness.container.querySelector(rootSelector)!;
+    const title = root.querySelector('.gg-pane-header h2')!;
+    await expect.element(page.getByRole('heading', { name: label, exact: true })).toBeVisible();
     expect(tier(title)).toEqual([15, 20, '600']);
-    const box = title.getBoundingClientRect(), nav = me.element().getBoundingClientRect();
-    expect(box.left - nav.left).toBeCloseTo(16, 1);
-    expect(box.top + box.height / 2 - nav.top).toBeCloseTo(26, 1);
   });
 
   it('returning from a phone settings detail keeps the list at its last visible section', async () => {

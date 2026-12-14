@@ -18,16 +18,6 @@
   align-items: center;
 }
 
-/* U10: Messages, Partners and My are peer tabs. Use the same small title typography, not the generic page tier. */
-:is([data-phone-shell], :root[data-phone-root]) :is(
-  :is([data-phone-root-list='chats'], [data-phone-root-list='contacts']) > .gg-pane-header[data-mobile],
-  .gg-settings-nav-header[data-mobile][data-phone-header-row]
-) .gg-pane-heading .gg-pane-heading-title[data-title-level='page'] {
-  font-size: var(--phone-name, var(--font-prose-phone));
-  line-height: var(--phone-name-line, var(--lh-prose-phone));
-  font-weight: var(--font-weight-semibold);
-}
-
 /* Header buttons only; list actions and the ✕ on bottom sheets keep their own rulers.
    Keep the keyboard outline on the real button and the glass inside its 44px hit box. */
 :is([data-phone-shell], :root[data-phone-root]) :is(
