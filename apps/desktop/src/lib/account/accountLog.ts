@@ -3,11 +3,13 @@
  * server numbers it and says each new number on the account's own topic; this holds the number it has read to, in memory,
  * and hands what was read to who asked for those events.
  *
- * - Here, a number came: one page from there. The page did not reach the end, or the server no longer holds what comes
- *   next: my whole list once, whose answer carries the number to go on from (@@@jump).
- * - After a break, or at the start: nothing is read. My list's first answer says the number; whoever is on screen reads
- *   its own present value once.
- * - Its topic stood again alone: as if a number came. With the whole connection: my list's second answer says the number.
+ * - Here, a number came: pages from there, up to PAGES of them. Still not at the end, or the server no longer holds what
+ *   comes next: my whole list once, whose answer carries the number to go on from (@@@jump).
+ * - After a break: the pages from where it was, as if a number came; my list's answer says how far there is to read. What
+ *   could not be read before is read again. Too far for PAGES: the number my list said is where to go on from.
+ * - At the start: nothing is read. My list's first answer says the number; whoever is on screen reads its own present
+ *   value once.
+ * - Its topic stood again alone: as if a number came. With the whole connection: my list's answer says the number.
  */
 import { userChannel } from '../chatChannelNames'
 import type { listenAccount } from '../connection'
@@ -22,6 +24,13 @@ import { ACCOUNT_REVISION_EVENTS, type AccountRevisionEvent, type AccountRevisio
 
 /** chat.sync_since answers at most this many rows. */
 export const PAGE = 500
+/**
+ * @@@pages - pages read in a row, none reaching the end, before jumping (@@@jump). Measured on a shared test backend
+ * (12-07): a page of 500 rows is about 19 KB and 80–110 ms, about 0.2 s on a phone link; so 8 pages are 1–2 s, read one
+ * after another in the background, holding up no conversation (my list is read on its own). Further behind than that:
+ * it jumps, and what the skipped rows said is known only to whoever reads it again (@@@told-again).
+ */
+export const PAGES = 8
 const LOG = 'account log'
 const log = rendererLogger('account/log')
 
@@ -72,6 +81,8 @@ export function createAccountListeners(clock: Clock) {
       }
     },
     resync(): void { for (const entry of [...entries]) if (entry.resync) run(entry, entry.resync) },
+    /** Of the models, those whose read failed: read again. */
+    readFailed(): void { run(models, failedModels) },
   }
 }
 
@@ -105,7 +116,7 @@ export function createAccountLog(at: {
   onSettled: Channels['onSettled']
   link: Pick<Link, 'onLook'>
   clock: Clock
-  listeners: Pick<AccountListeners, 'tell' | 'resync'>
+  listeners: Pick<AccountListeners, 'tell' | 'resync' | 'readFailed'>
   /** chat.sync_since: the rows after this number, at most PAGE. */
   since: (cursor: string) => Promise<unknown>
   /** Reads my whole list, whose answer comes back through `whole`. It keeps its own failure on the clock. */
@@ -120,6 +131,13 @@ export function createAccountLog(at: {
   let stoodAgain = false
   /** My list was read to go on from, and no page has come since. */
   let jumped = false
+  /** Pages read in a row, each one short of the end. */
+  let pages = 0
+  /**
+   * Since the link was last back: the number my list's answer said, or 'asked' while its answer has not come. null: no
+   * break since the start, or one before that answer. A jump goes on from it, as long as it is past the jump's `known`.
+   */
+  let back: string | 'asked' | null = null
   let stopped = false
 
   /** What was announced while something else was read. */
@@ -137,11 +155,14 @@ export function createAccountLog(at: {
       const { operations, hasMore } = readPage(await at.since(from), from)
       // Jumped meanwhile: my list is as of a newer number than this page began from.
       if (stopped || cursor !== from) return
-      if (hasMore) { jump(operations.at(-1)?.revision ?? from); return }
-      cursor = operations.at(-1)?.revision ?? from
+      const end = operations.at(-1)?.revision ?? from
+      if (hasMore && pages + 1 >= PAGES) { jump(end); return }
+      pages = hasMore ? pages + 1 : 0
+      cursor = end
       jumped = false
       clock.done(LOG)
       at.listeners.tell(operations)
+      if (hasMore) news = { head: null } // the next page, at once (finally)
     } catch (error) {
       if (stopped || cursor !== from) return
       if (isGap(error)) { jump(from); return }
@@ -158,11 +179,21 @@ export function createAccountLog(at: {
    * `known`. Too far behind again right after it: at the clock's next turn, not at once.
    */
   function jump(known: string): void {
+    pages = 0
     if (jumped) { jumped = false; clock.failed(LOG, () => wake(null)); return }
     jumped = true
     cursor = null
     wake(String(BigInt(known) + 1n))
+    // Back from a break, my list says where to go on from: what it said, or what it will say.
+    if (back !== null && back !== 'asked' && compareVersion(back, known) > 0) { take(back); return }
+    if (back === 'asked') return
     void at.readWhole().catch(() => undefined)
+  }
+  /** Go on from the number my list said: whatever was told before it is read again. */
+  function take(revision: string): void {
+    cursor = revision
+    at.listeners.resync()
+    wakeForNews()
   }
 
   const stops = [
@@ -171,18 +202,23 @@ export function createAccountLog(at: {
       if (stoodAgain && !topics.includes(userChannel(at.accountId))) wake(null)
       stoodAgain = false
     }),
-    // What was said from here on may have been told to nobody. The same moment reads my list.
-    at.link.onLook(() => { cursor = null; news = null; jumped = false; clock.done(LOG) }),
+    // What was said meanwhile is in the log from where it was: the same moment reads my list, whose answer says how far.
+    // What could not be read before is read again now.
+    at.link.onLook(() => {
+      jumped = false
+      clock.done(LOG)
+      if (cursor !== null) back = 'asked'
+      at.listeners.readFailed()
+    }),
   ]
   return {
     /** A number is announced by another way than the topic (a push, the desktop's main process); null: not which. */
     wake,
     /** My whole list came, as of this number. */
     whole(revision: string): void {
+      if (back !== null) back = revision
       if (cursor !== null) { wake(revision); return }
-      cursor = revision
-      at.listeners.resync()
-      wakeForNews()
+      take(revision)
     },
     stop(): void {
       stopped = true

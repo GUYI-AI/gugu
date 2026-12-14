@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createAccountListeners, createAccountLog, headOf, PAGE } from '../../../../../apps/desktop/src/lib/account/accountLog'
+import { createAccountListeners, createAccountLog, headOf, PAGE, PAGES } from '../../../../../apps/desktop/src/lib/account/accountLog'
 import { createClock } from '../../../../../apps/desktop/src/lib/connection/clock'
 
 /** The log of a server that has said `head` numbers, and one account reading it. */
@@ -63,12 +63,72 @@ describe('from where it goes on', () => {
     expect(at.heard).toEqual([1, 2, 3, 4])
   })
 
-  it('a break: the number to go on from is my list\'s, and no page is read whatever was said meanwhile', async () => {
+  it('a break with nothing said: no page, and nobody reads again', async () => {
     const at = account()
     at.log.whole('0')
-    at.say.look(); at.server.head = 10_000
-    at.log.whole('10000'); await pass(60_000)
+    at.say.look(); at.log.whole('0'); await pass(60_000)
     expect(at.pages()).toEqual([])
+    expect(at.again).toHaveBeenCalledTimes(1)
+  })
+
+  it('a break with something said: one page from where it was, heard in order; nobody reads again', async () => {
+    const at = account()
+    at.log.whole('0')
+    at.say.look(); at.server.head = 3
+    at.log.whole('3'); await pass(60_000)
+    expect(at.pages()).toEqual(['0'])
+    expect(at.heard).toEqual([1, 2, 3])
+    expect(at.again).toHaveBeenCalledTimes(1)
+    expect(at.readWhole).not.toHaveBeenCalled()
+  })
+
+  it('a break, and my list answers twice: the second answer reads nothing the first had read', async () => {
+    const at = account()
+    at.log.whole('0')
+    at.say.look(); at.server.head = 3
+    at.log.whole('3'); await pass()
+    at.log.whole('3'); await pass()
+    expect(at.pages()).toEqual(['0'])
+    at.server.head = 4; at.log.whole('4'); await pass()
+    expect(at.pages()).toEqual(['0', '3'])
+    expect(at.heard).toEqual([1, 2, 3, 4])
+  })
+
+  it('a break with more than PAGES pages said: PAGES of them, then on from the number my list said, which is not read again', async () => {
+    const at = account()
+    at.log.whole('0')
+    at.say.look(); at.server.head = PAGE * PAGES + 10
+    at.log.whole(String(at.server.head)); await pass(60_000)
+    expect(at.pages()).toEqual(Array.from({ length: PAGES }, (_, i) => String(i * PAGE)))
+    expect(at.heard).toEqual(Array.from({ length: (PAGES - 1) * PAGE }, (_, i) => i + 1))
+    expect(at.readWhole).not.toHaveBeenCalled()
+    expect(at.again).toHaveBeenCalledTimes(2)
+    announce(at); await pass()
+    expect(at.pages().at(-1)).toBe(String(PAGE * PAGES + 10))
+    expect(at.heard.at(-1)).toBe(PAGE * PAGES + 11)
+  })
+
+  it('a break, too far, before my list has answered: its answer is where to go on from, read once', async () => {
+    const at = account()
+    at.log.whole('0')
+    at.say.look(); at.server.head = PAGE * PAGES + 10
+    at.say.stood(true); at.say.settled(['gugu:user:me:events']); await pass(60_000)
+    expect(at.pages()).toHaveLength(PAGES)
+    expect(at.again).toHaveBeenCalledTimes(1)
+    at.log.whole(String(at.server.head)); await pass()
+    at.log.whole(String(at.server.head)); await pass()
+    expect(at.readWhole).not.toHaveBeenCalled()
+    expect(at.again).toHaveBeenCalledTimes(2)
+    expect(at.pages()).toHaveLength(PAGES)
+  })
+
+  it('a break after which the server no longer holds where it was: on from the number my list said', async () => {
+    const at = account()
+    at.log.whole('0')
+    at.say.look(); at.server.held = 900; at.server.head = 1_000
+    at.log.whole('1000'); await pass(60_000)
+    expect(at.pages()).toEqual(['0'])
+    expect(at.readWhole).not.toHaveBeenCalled()
     expect(at.again).toHaveBeenCalledTimes(2)
   })
 
@@ -84,16 +144,25 @@ describe('from where it goes on', () => {
 })
 
 describe('too far behind', () => {
-  it('a page that does not reach the end: my whole list once, and on from the number it says', async () => {
+  it('a page that does not reach the end: the next one at once, and all of it is heard', async () => {
     const at = account()
     at.log.whole('0')
     announce(at, PAGE + 1); await pass()
-    expect(at.pages()).toEqual(['0'])
+    expect(at.pages()).toEqual(['0', String(PAGE)])
+    expect(at.readWhole).not.toHaveBeenCalled()
+    expect(at.heard).toEqual(Array.from({ length: PAGE + 1 }, (_, i) => i + 1))
+    expect(at.again).toHaveBeenCalledTimes(1)
+  })
+
+  it('PAGES pages, none of them reaching the end: my whole list once, and on from the number it says', async () => {
+    const at = account()
+    at.log.whole('0')
+    announce(at, PAGE * PAGES + 1); await pass()
+    expect(at.pages()).toHaveLength(PAGES)
     expect(at.readWhole).toHaveBeenCalledTimes(1)
-    expect(at.heard).toEqual([])
     expect(at.again).toHaveBeenCalledTimes(2)
     announce(at); await pass()
-    expect(at.pages()).toEqual(['0', String(PAGE + 1)])
+    expect(at.pages().at(-1)).toBe(String(PAGE * PAGES + 1))
   })
 
   it('the server holds it no more: the same', async () => {

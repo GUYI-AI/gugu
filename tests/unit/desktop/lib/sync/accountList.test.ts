@@ -4,6 +4,7 @@ import { FakeSocket, server as sockets } from '../../../../support/realtimeServe
 import { IDBFactory, IDBObjectStore as FakeObjectStore, IDBKeyRange } from 'fake-indexeddb'
 import { olderDatabase, olderRow } from './olderBuild'
 import { asked, backend, counts, goOffline, goOnline, logs, push, pushOpen, resetBackend, startAccount, wait } from './account'
+import { PAGE, PAGES } from '../../../../../apps/desktop/src/lib/account/accountLog'
 
 vi.mock('../../../../../apps/desktop/src/lib/supabase', async () => (await import('./account')).supabaseMock())
 vi.mock('../../../../../apps/desktop/src/lib/readWriter', async (original) => ({
@@ -213,21 +214,23 @@ describe('what a start, a break and a push read', () => {
     stop()
   })
 
-  it.each([60_000, 3_600_000])('a break of %i ms with messages lost: the list twice, no page of the log, one join per channel, nothing missing', async (length) => {
+  // The list's second answer reads no page the first had read: 3 rows are one page, 900 two (PAGE 500). More than PAGES
+  // pages: PAGES of them, then on from where the list said, which is not read a third time.
+  it.each([[60_000, 3, 1], [60_000, 900, 2], [3_600_000, 900, 2], [60_000, PAGE * PAGES + 10, PAGES]])('a break of %i ms with messages lost and %i rows logged: the list twice, %i pages of the log from where it was, one join per channel, nothing missing', async (length, rows, pages) => {
     const account = await start()
     await wait(1_000)
     counts()
     goOffline()
     backend.server.message('g1', 'ann', true)
     backend.server.message('dm1', 'peer-of-dm1', false)
-    backend.log = 900
+    backend.log = rows
     await wait(length)
     counts() // what a wait without a network asked for is not the return's
     goOnline()
     await wait(12_000)
     expect(account.row('g1')).toMatchObject({ calls: 1 })
     expect(account.row('dm1')).toMatchObject({ calls: 1 })
-    expect(counts()).toEqual({ my_list: 2 })
+    expect(counts()).toEqual({ my_list: 2, sync_since: pages })
     expect(joins()).toEqual(['chat:g1:head', 'chat:g2:head', 'gugu:user:me:events', 'user:me'])
   })
 
