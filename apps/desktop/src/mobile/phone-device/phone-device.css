@@ -173,11 +173,9 @@ div.gg-phone-setup-body { display: flex; flex: 1 1 auto; flex-direction: column;
 .gg-settings-detail[data-mobile] .gg-phone-capabilities .gg-settings-group + .gg-settings-group {
   padding-block-start: 18px;
 }
-.gg-settings-detail[data-mobile] .gg-phone-capabilities .gg-settings-row-control > svg { color: var(--muted-fg); }
+.gg-settings-detail[data-mobile] .gg-phone-capabilities .gg-settings-row-control > svg,
 .gg-settings-detail[data-mobile] .gg-phone-device-page [data-testid='phone-device-open-permissions'] .gg-settings-row-control > svg {
-  position: relative;
-  inset-inline-start: .75px;
-  stroke: var(--muted-fg);
+  color: var(--muted-fg);
 }
 .gg-settings-detail[data-mobile] .gg-phone-capabilities .gg-settings-row .gg-settings-row-body { gap: 18px; }
 .gg-settings-detail[data-mobile] .gg-phone-capabilities .gg-settings-row .gg-settings-row-description { margin-top: 0; }
@@ -233,6 +231,11 @@ div.gg-phone-setup-body { display: flex; flex: 1 1 auto; flex-direction: column;
   font-weight: var(--font-weight-regular);
 }
 .gg-settings-detail[data-mobile] .gg-phone-recording-choice #phone-recording-folder > svg { display: none; }
+.gg-settings-detail[data-mobile] .gg-phone-recording-choice #phone-recording-desktop > svg {
+  position: relative;
+  inset-inline-start: .8px;
+  color: var(--muted-fg);
+}
 .gg-settings-detail[data-mobile] .gg-phone-recording-choice[data-current-target='false'] #phone-recording-desktop-value {
   /* Keep the name for the accessible description; render only the chooser chevron when no target is selected. */
   position: absolute;
