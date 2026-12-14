@@ -15,6 +15,7 @@ import { chatFileMetadata } from '../lib/fileMetadataReplica'
 import { SERVER_LOGIN_APPROVE_EVENT } from '../lib/inAppLinks'
 import { UI_EVENTS } from '../lib/uiEvents'
 import { readableTopic } from '../lib/readableTopic'
+import { noteOpeningGroup } from '../lib/conversationChannel'
 import { chatService } from '../lib/chat'
 import { askReveal } from './useSourceMessageReveal'
 import { resolveChatId } from '../lib/chatSummariesBridge'
@@ -313,6 +314,8 @@ async function openChatTarget(
     if (!message || message.chat_id !== chat.id || message.retracted_at) throw new UnavailableChatReference('Message reference is unavailable')
   }
   if (!isCurrent()) return
+  // Its line keeps up by its group's head channel; the group read here is the line's, whatever its own read says (@@@head-gaps).
+  if (chat.kind === 'topic' && chat.source_chat_id) noteOpeningGroup(state.ownerId, chat.id, chat.source_chat_id)
   const viewportKey = state.openChat(chat.id, target.beside === true)
   if (target.messageId) {
     revealChatWorkspaceMessage(chat.id)

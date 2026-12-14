@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream, statSync } from 'node:fs';
-import { createInterface } from 'node:readline';
+import { statSync } from 'node:fs';
 import { appendFile, mkdir, open, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { readAllLines } from '@gugu/core/local/jsonl.mjs';
 import { app } from 'electron';
 import { markHistoryReverted, type TranscriptTurn } from '@gugu/session-core/acp';
 import type { JournalLine, SessionRecordLocator } from '@gugu/session-core/session-record';
@@ -148,14 +148,11 @@ async function appendLine(sessionId: string, line: JournalLine): Promise<void> {
  * be larger than the longest string a read of the whole file may make.
  */
 async function eachLine(sessionId: string, take: (raw: string) => void): Promise<void> {
-  const stream = createReadStream(fileOf(sessionId), { encoding: 'utf8' });
   try {
-    for await (const raw of createInterface({ input: stream, crlfDelay: Infinity })) if (raw.trim()) take(raw);
+    for await (const raw of readAllLines(fileOf(sessionId))) if (raw.trim()) take(raw);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
     throw error;
-  } finally {
-    stream.destroy();
   }
 }
 
