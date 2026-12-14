@@ -238,7 +238,7 @@ describe('global search sender avatars', () => {
     await render('创建文档')
     const row = options()[0]!
     expect(row.querySelector('.gg-list-row-title')?.textContent).toBe('image (407).png')
-    expect(row.textContent).toContain('小林 · 现在在文件夹里面创建文档并重命名')
+    expect(row.textContent).toContain('小林 · …件夹里面创建文档并重命名')
   })
 
   it('keeps a file\'s name in the row when the words are deep in its caption', async () => {
@@ -247,7 +247,7 @@ describe('global search sender avatars', () => {
     await render('specificneedle')
     const row = options()[0]!
     expect(row.querySelector('.gg-list-row-title')?.textContent).toBe('important-summary.pdf')
-    expect(row.textContent).toContain('小林 · …说明。背景说明。specificneedle behind the heading')
+    expect(row.textContent).toContain('小林 · …景说明。specificneedle behind the heading')
   })
 
   it('follows the existing task-agent binding and keeps an unbound turn unchanged', async () => {

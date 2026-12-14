@@ -376,7 +376,7 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
               <ResultRow id={hit.id} testId="global-search-hit" face={<ResultAvatar hit={hit} name={sender} />}
                 title={<Highlighted text={hit.text} query={view.query} />} meta={formatWhen(hit.at)}
                 // A long sender name is cut so the caption's matched words stay on the line.
-                subtitle={hit.kind === 'message' && hit.caption ? <><span className="inline-block max-w-[10em] truncate align-bottom">{sender}</span> · <Highlighted text={hit.caption} query={view.query} /></> : sender}
+                subtitle={hit.kind === 'message' && hit.caption ? <><span className="inline-block max-w-[6em] truncate align-bottom">{sender}</span> · <Highlighted text={hit.caption} query={view.query} /></> : sender}
                 selected={isSelected} onSelect={() => { if (!isSelected) updateSearchSession({ selectedId: hit.id }) }} onOpen={(beside) => open(hit, beside)} />
             )
           }}

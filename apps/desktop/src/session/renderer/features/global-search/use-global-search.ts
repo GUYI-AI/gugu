@@ -186,7 +186,7 @@ function toMessageHit(row: MessageRow, query: string): Extract<SearchHit, { kind
   // A file's row: its name as the title, the caption under it starting just before the words, so they stay in view.
   return { kind: 'message', id: `m:${row.id}`, group: row.chat_id, chatId: row.chat_id, messageId: row.id, senderId: row.sender_user_id,
     sender: row.sender_user_id === null ? null : row.sender_name, text: excerpt(fileName ?? text, query), at: row.created_at,
-    file: row.file_item_id !== null, fileName, caption: caption === null ? null : excerpt(caption, query, 8) }
+    file: row.file_item_id !== null, fileName, caption: caption === null ? null : excerpt(caption, query, 4) }
 }
 
 function toSessionHit(hit: SessionTurnHit, me: string | null): SearchHit {
