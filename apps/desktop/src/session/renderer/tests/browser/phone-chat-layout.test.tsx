@@ -192,7 +192,9 @@ function fixtureViewportWidth(view: View, mobile: boolean, width?: number) {
   return view === 'actions' ? 430 : 375
 }
 
-async function mount(kind: Chat, view: View, mobile = true, language: 'en-US' | 'zh-CN' = 'en-US', theme: 'light' | 'dark' = 'light', members = false, source?: Row | null, dimensions?: { width: number; height: number }) {
+const fixtureTopicTitle = (english: boolean, override?: string) => override ?? (english ? 'Colors' : '配色')
+
+async function mount(kind: Chat, view: View, mobile = true, language: 'en-US' | 'zh-CN' = 'en-US', theme: 'light' | 'dark' = 'light', members = false, source?: Row | null, dimensions?: { width: number; height: number }, topicTitle?: string) {
   const width = fixtureViewportWidth(view, mobile, dimensions?.width)
   await page.viewport(width, dimensions?.height ?? 812)
   const en = language === 'en-US'
@@ -202,7 +204,7 @@ async function mount(kind: Chat, view: View, mobile = true, language: 'en-US' | 
   if (mobile) document.documentElement.setAttribute('data-phone-root', '')
   harness = createReactHarness()
   const group = chat({ id: 'group', kind: 'group', name: f18.title || (en ? 'Design' : '设计组') })
-  const active = kind === 'topic' ? chat({ ...group, id: 'topic', kind, name: en ? 'Colors' : '配色', source_chat_id: group.id })
+  const active = kind === 'topic' ? chat({ ...group, id: 'topic', kind, name: fixtureTopicTitle(en, topicTitle), source_chat_id: group.id })
     : kind === 'dm' ? chat({ ...group, id: 'dm', kind, name: 'Alex', peer_user_id: 'reader' }) : group
   const shownRoster = dimensions && members && kind === 'group' ? profileRoster : roster
   const state = chatWindowStub()
@@ -478,19 +480,27 @@ it.each([['topic', 'F27'], ['dm', 'F28']] as const)('Lane B %s: shows participan
   await captureLaneB(flow)
 })
 
-it('Lane B F27: keeps the topic member navigation separate from named faces and the leave icon above its label', async () => {
-  const { host } = await mount('topic', 'details', true, 'zh-CN', 'light', false, undefined, { width: 348, height: 694 })
+it('Lane B F27: truncates long topic names and keeps the member and leave paths separate', async () => {
+  const longTitle = '这是一个很长的话题名称，需要在手机话题设置页保留一行并使用省略号。'
+  const { host } = await mount('topic', 'details', true, 'zh-CN', 'light', false, undefined, laneBViewport, longTitle)
   const details = host.querySelector('[data-phone-details=topic]')!
   const members = details.querySelector('[data-testid=group-settings-members]')!
   const preview = details.querySelector('[data-testid=phone-topic-member-preview]')!
   expect(members.getBoundingClientRect().bottom).toBeLessThanOrEqual(preview.getBoundingClientRect().top)
   expect([...preview.querySelectorAll('li > span[title]')].map(item => item.textContent)).toEqual(expect.arrayContaining(['我', 'Alex']))
   const name = details.querySelector('[data-testid=group-name-display] > div > span')!
-  expect(getComputedStyle(name).whiteSpace).toBe('nowrap')
+  expect(name.textContent).toBe(longTitle)
+  const titleStyle = getComputedStyle(name)
+  expect([titleStyle.whiteSpace, titleStyle.textOverflow]).toEqual(['nowrap', 'ellipsis'])
+  expect(name.scrollWidth).toBeGreaterThan(name.clientWidth)
+  expect(members.querySelector('.gg-room-chevron')).not.toBeNull()
   const leave = page.getByTestId('topic-details-leave')
   const glyph = leave.element().querySelector('svg')!.getBoundingClientRect()
-  expect(glyph.top).toBeLessThan(leave.element().getBoundingClientRect().top + leave.element().getBoundingClientRect().height / 2)
-  expect(getComputedStyle(leave.element()).flexDirection).toBe('column')
+  const label = leave.element().querySelector('span')!.getBoundingClientRect()
+  const pinGlyph = details.querySelector('.gg-room-pin > span > svg')!.getBoundingClientRect()
+  expect(glyph.right).toBeLessThanOrEqual(label.left)
+  expect(glyph.left).toBeCloseTo(pinGlyph.left, 1)
+  expect(getComputedStyle(leave.element()).flexDirection).toBe('row')
   await leave.click()
   await expect.element(page.getByText(i18n.t('messaging:topic.leaveHint'))).toBeVisible()
 })

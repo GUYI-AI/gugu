@@ -369,6 +369,8 @@
 }
 
 /* F27: topic actions and roster are separate rows; the desktop detail card is unchanged. */
+.gg-phone-topic-name [data-testid='group-name-display'] { max-inline-size: 100%; }
+.gg-phone-topic-name [data-testid='group-name-display'] > :first-child { grid-template-columns: minmax(0, 1fr); }
 .gg-phone-topic-name [data-testid='group-name-display'] > :first-child > span {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -387,9 +389,11 @@
   max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .gg-phone-topic-leave {
-  display: flex; width: 100%; flex-direction: column; align-items: center; gap: 4px; padding: 8px;
-  color: var(--danger-fg); font-size: var(--font-caption); line-height: var(--lh-caption);
+  display: flex; width: 100%; min-height: 48px; align-items: center; gap: 12px; padding: 0;
+  text-align: start; color: var(--danger-fg); font-weight: var(--font-weight-medium);
+  font-size: var(--font-prose-phone); line-height: var(--lh-prose-phone);
 }
+.gg-phone-topic-leave svg { flex: none; }
 
 /* F25: the 44 px identity row above the metadata, then 12/16 section label and 48 px actions. */
 .gg-room-profile-sheet [data-phone-member-card] .gg-pop-ph { padding-block: 8px; }

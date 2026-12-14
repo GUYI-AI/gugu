@@ -155,7 +155,7 @@ function TopicExitAction({ confirming, leaving, error, canLeave, phone, onConfir
       </div>
     ) : canLeave && phone ? (
       <ButtonPrimitive type="button" data-testid="topic-details-leave" className="gg-phone-topic-leave" onClick={() => onConfirm(true)}>
-        <LogOut size={22} aria-hidden />{t('topic.leave')}
+        <LogOut size={20} aria-hidden /><span>{t('topic.leave')}</span>
       </ButtonPrimitive>
     ) : canLeave ? <DetailsRow icon={<LogOut />} label={t('topic.leave')} testId="topic-details-leave" danger onClick={() => onConfirm(true)} /> : null}
     {error ? <div role="alert" className="px-1 pt-2 text-[length:var(--font-caption)] text-[var(--danger-fg)]">{error}</div> : null}
