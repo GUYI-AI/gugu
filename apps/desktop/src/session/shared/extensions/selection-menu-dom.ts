@@ -107,7 +107,8 @@ export function drawSelectionMenu(doc: Document, items: readonly SelectionMenuIt
 }
 
 /**
- * Under the selection's box, or over it when there is no room below; kept inside the viewport sideways; hidden while the
+ * Over the selection's box, or under it when there is no room above (never over the words, nor over what is picked next
+ * below them); kept inside the viewport sideways; hidden while the
  * box is out of view. `rect: null` docks the bar at the bottom of the viewport, in the middle (a pick out of view, a finger's layout).
  * `rect` and `viewport` in the document's CSS px. Synchronous: called as the selection moves, the bar is where it is in
  * the same frame.
@@ -124,8 +125,8 @@ export function placeSelectionMenu(menu: HTMLElement, rect: { x: number; y: numb
   menu.hidden = out;
   if (out) return;
   const width = menu.offsetWidth, height = menu.offsetHeight;
-  const below = rect.y + rect.height + gap;
-  const top = below + height <= viewport.height - gap ? below : Math.max(gap, rect.y - gap - height);
+  const above = rect.y - gap - height;
+  const top = above >= gap ? above : Math.min(rect.y + rect.height + gap, viewport.height - gap - height);
   const left = Math.max(gap, Math.min(rect.x, viewport.width - width - gap));
   menu.style.top = `${top}px`;
   menu.style.left = `${left}px`;
