@@ -180,7 +180,12 @@ final class GuguViewController: CAPBridgeViewController {
     /// Where a spring from 0 to 1, at rest, is after `time` seconds.
     static func spring(_ spring: CASpringAnimation, at time: Double) -> Double {
         let mass = Double(spring.mass), stiffness = Double(spring.stiffness), damping = Double(spring.damping)
-        let natural = (stiffness / mass).squareRoot(), ratio = damping / (2 * (stiffness * mass).squareRoot())
+        let natural = (stiffness / mass).squareRoot()
+        // Core Animation overdamps a spring only when asked (allowsOverdamping, iOS 17; never before): a heavier damping moves
+        // as a critically damped one. The keyboard's curve 7 is such a spring (mass 3, stiffness 1000, damping 500, ratio
+        // 4.6): read as overdamped it is at 0.70 when Core Animation has it settled.
+        var ratio = damping / (2 * (stiffness * mass).squareRoot())
+        if !overdamps(spring) { ratio = min(ratio, 1) }
         let velocity = Double(spring.initialVelocity)
         if ratio < 1 {
             let damped = natural * (1 - ratio * ratio).squareRoot()
@@ -191,6 +196,11 @@ final class GuguViewController: CAPBridgeViewController {
         let root = natural * (ratio * ratio - 1).squareRoot()
         let fast = -ratio * natural - root, slow = -ratio * natural + root
         return 1 + ((velocity + slow) * exp(fast * time) - (velocity + fast) * exp(slow * time)) / (fast - slow)
+    }
+
+    private static func overdamps(_ spring: CASpringAnimation) -> Bool {
+        if #available(iOS 17.0, *) { return spring.allowsOverdamping }
+        return false
     }
 
     /// Internal Beta diagnostics only; never inherit Capacitor's debug-build default in production.
