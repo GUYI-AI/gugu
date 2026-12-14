@@ -217,6 +217,8 @@ export {
 // @@@2374 — <webview> 准入策略。单独导出是为了让宿主在**加载到本模块时**就能装上,
 // 不必等 bootEmdashModule 成功(它可失败,失败后宿主继续跑)。注册幂等。
 export { registerWebviewAttachPolicy } from '@main/app/webview-policy'
+// @@@session-data-dir 这个进程开着哪个账号的会话数据;换成别的账号要重启进它的目录(device-runtime-start.ts)。
+export { sessionDataAccountId } from '@main/db/session-data-dir'
 // #6615 问题 11 扩展网关给程序盖的调用方上下文(任务、工作副本),每次调用现读。
 export { callerSessionContext as emdashAgentSessionContext } from '@main/core/apps/app-programs'
 // @@@touchid-passkey 网页要选通行密钥时,对话框挂在那张网页此刻所在、看得见的咕咕窗口上(停放着 / 窗口收起 ⇒ 无)。

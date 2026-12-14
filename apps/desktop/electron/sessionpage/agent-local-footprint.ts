@@ -10,7 +10,6 @@ import {
 import {
   SESSIONPAGE_SESSION_CACHE_KEY as SESSION_CACHE_KEY,
   SESSIONPAGE_OWNER_CACHE_KEY as OWNER_CACHE_KEY,
-  SESSIONPAGE_PARKED_SESSION_CACHE_KEY as PARKED_SESSION_CACHE_KEY,
 } from '@main/core/sessionpage/sessionpage-session-agent'
 import { cacheString } from './roster-cache'
 import { emdashAgentRegistry } from './emdash-agent-registry'
@@ -49,9 +48,7 @@ export async function releaseAgentLocalFootprint(
   // 会话绑定要在摘记录**之前**读出来:记录一删,这条绑定就再也查不到了,而墓碑要靠它拒绝重新开户。
   const roster = await listAgents(env, { includeGuests: true })
   const record = roster.find((agent) => agent.gugu_user_id === agentUserId)
-  // #4277 停放行的绑定在 parked 格;它的墓碑同样要按会话记账,否则那个账号回来会重新开户。
   const sessionId = cacheString(record?.cache, SESSION_CACHE_KEY)
-    || cacheString(record?.cache, PARKED_SESSION_CACHE_KEY)
   const ownerUserId = cacheString(record?.cache, OWNER_CACHE_KEY)
   const name = input.name?.trim() || record?.name || ''
 

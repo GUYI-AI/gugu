@@ -172,7 +172,7 @@ async function archiveSessionIdentity(deps: SessionpageIdentityHostDeps, env: No
     if (!bound?.gugu_user_id && !confirmedRemoval) return null
     throw new Error('Removing the identity needs a connection; retry, or archive without removing it.')
   }
-  const agent = await localAgentForSession(sessionId, env, auth.userId, Boolean(confirmedRemoval))
+  const agent = await localAgentForSession(sessionId, env, auth.userId)
   if (confirmedRemoval) {
     if (agent?.gugu_user_id !== confirmedRemoval.userId) throw new Error('Confirmed removal no longer matches the task identity');
     const settle = await deps.beforeIdentityRemoval?.(confirmedRemoval.userId)
@@ -291,7 +291,7 @@ export function createSessionpageIdentityHost(deps: SessionpageIdentityHostDeps)
     // #5331 铸身份 + 名字去重 + 进群一次往返。
     provisionOneTrip: (input) => provisionSessionpageAgentOneTrip({ ...input, fetchImpl: egress.fetch }),
     // #4277 老名册行没记 owner 时问云端一次:identity.users 的 owner_user_id 是既有事实,RLS 下 owner
-    // 读得到自己名下的 agent 行。查询出错要抛(❌ 当「不归我」—— 那会把自己的 agent 停放掉)。
+    // 读得到自己名下的 agent 行。查询出错要抛(❌ 当「不归我」—— 那会把自己的会话当成别的账号的而拒开)。
     //
     // 这一格住在共用模块而不是各形态的接线里,是因为它**与形态无关**:它只要登录态和 identity client,
     // 两种宿主都有。留在 main.ts 就等于让网页版形态自己再接一遍 —— 而缺席这一格是**静默**的(可选字段,

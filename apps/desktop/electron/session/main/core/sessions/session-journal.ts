@@ -3,12 +3,12 @@ import { createReadStream, statSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { appendFile, mkdir, open, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { app } from 'electron';
 import { markHistoryReverted, type TranscriptTurn } from '@gugu/session-core/acp';
 import type { JournalLine, SessionRecordLocator } from '@gugu/session-core/session-record';
 import { eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
+import { sessionDataDir } from '@main/db/session-data-dir';
 import { sessionRecordHarnessForProvider } from '../session-timeline/locate';
 import { keepNativePromptReceipts } from './native-prompt-receipts';
 import { keyedSerialQueue } from './keyed-serial-queue';
@@ -29,7 +29,7 @@ import { log } from '@main/lib/logger';
 const DIRECTORY = 'session-journal';
 
 function root(): string {
-  return join(app.getPath('userData'), DIRECTORY);
+  return join(sessionDataDir(), DIRECTORY);
 }
 
 function fileOf(sessionId: string): string {
