@@ -7,7 +7,7 @@
 //   ③ 中文名只能敲汉字:支持拼音全拼、首字母与混拼(pinyin-pro 的 match)。
 import { match as matchPinyin } from 'pinyin-pro'
 import { hasDomainTail } from '@gugu/core/shared/mentionToken.mjs'
-import { foldNameKey, NAME_KEY_IGNORED, normalizeMentionKey } from '@shared/core/search'
+import { foldNameKey, normalizeMentionKey } from '@shared/core/search'
 
 interface MentionSearchable {
   name: string
@@ -41,7 +41,7 @@ export function matchText(text: string | null | undefined, query: string): TextM
   }
   if (!HAN.test(text) || !LATIN_LETTERS.test(key)) return null
   // 拼音只在命中了汉字时才算:pinyin-pro 对整串匹配,「设计评审 gugu」里的拉丁字母会被当成 g…g 首字母(owner 10-28)。
-  const pinyinHits = matchPinyin(text, query.replace(NAME_KEY_IGNORED, ''), { insensitive: true })
+  const pinyinHits = matchPinyin(text, key, { insensitive: true })
   return pinyinHits?.some((at) => HAN.test(text[at] ?? '')) ? { score: 1, hits: pinyinHits } : null
 }
 
