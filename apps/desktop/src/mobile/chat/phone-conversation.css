@@ -93,3 +93,26 @@
   font-size: .9375rem !important;
   line-height: 1.25rem !important;
 }
+
+/* U20/U21: the signed topic header differs from the ordinary group's U3 chrome. */
+[data-phone-shell] [data-phone-chat-surface] .gg-pane-header[data-mobile][data-centered][data-phone-topic-header] {
+  --phone-header-height: 60px;
+  --phone-header-inset: 8px;
+  --phone-header-face-size: 44px;
+  --phone-header-glass: color-mix(in oklab, var(--card) 80%, transparent);
+  --room-chip-gap: 4px;
+  padding: 8px;
+  gap: 4px;
+}
+[data-phone-shell] [data-phone-chat-surface] .gg-pane-header[data-mobile][data-centered][data-phone-topic-header][data-phone-topic-create] {
+  grid-template-columns: minmax(92px, 1fr) minmax(0, max-content) minmax(92px, 1fr);
+}
+[data-phone-shell] [data-phone-chat-surface] [data-phone-topic-header] > .gg-pane-actions { gap: 4px; }
+[data-phone-shell] [data-phone-chat-surface] [data-phone-topic-header] .gg-room-create { --phone-header-icon-size: 22px; }
+[data-phone-shell] [data-phone-chat-surface] [data-phone-topic-header] .gg-icon-btn { --phone-header-inset: 0px; }
+[data-phone-shell] [data-phone-chat-surface] [data-phone-topic-header] .gg-room-chip[data-phone-topic-capsule] {
+  inline-size: 124px;
+  block-size: 44px;
+  padding: 6px;
+}
+[data-phone-topic-avatar] { display: flex; }

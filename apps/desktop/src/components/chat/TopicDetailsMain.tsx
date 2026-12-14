@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { chatDisplayName } from '@gugu/core/shared/ui/chatModels'
 import type { ChatItem, NotificationLevel } from '@gugu/core/shared/types/chat'
-import { ChevronLeft, LogOut, MessageSquare } from '@/lib/icons'
+import { ChevronLeft, LogOut, MessageSquare, Users } from '@/lib/icons'
 import { Avatar } from '../Avatar'
 import { groupInviteAccess } from '@/lib/groupMemberPermissions'
 import { SettingsNavRow } from './groupSettingsUi'
@@ -93,13 +93,13 @@ export function TopicDetailsMain({ chat, currentUserId, membersPage, onClose, on
     <div className="gg-room-identity">
       <div className="gg-room-name gg-phone-topic-name">
         <span className="gg-room-topic-mark"><MessageSquare size={20} aria-hidden /></span>
-        <TopicNameEdit hero chatId={chat.id} name={name} canEdit={settings?.can_manage === true} />
+        <TopicNameEdit phoneTopic chatId={chat.id} name={name} canEdit={settings?.can_manage === true} />
       </div>
       {sourceName && <small>{t(source?.kind === 'dm' ? 'groupDetails.directTopicSource' : 'groupDetails.topicSource', { name: sourceName })}</small>}
     </div>
     <div className="gg-phone-topic-members-head">
-      <SettingsNavRow title={t('group.memberList.titleTopic')} testId="group-settings-members" onClick={members.onOpen} />
-      <TopicAddButton chat={chat} canAdd={chat.status === 'active' && groupInviteAccess('topic', settings).showInvite} size="sm" />
+      <SettingsNavRow title={t('group.memberList.titleTopic')} icon={<Users size={20} aria-hidden />} testId="group-settings-members" onClick={members.onOpen} />
+      <TopicAddButton chat={chat} canAdd={chat.status === 'active' && groupInviteAccess('topic', settings).showInvite} className="gg-phone-topic-member-add" />
     </div>
     <PhoneTopicMemberPreview ids={memberIds} viewerId={currentUserId} identities={identitiesById} />
   </PhoneChatDetails>

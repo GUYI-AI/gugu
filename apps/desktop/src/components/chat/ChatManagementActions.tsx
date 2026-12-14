@@ -29,7 +29,7 @@ export function PhoneChatDetails({ children, onClose, scrollRef, footer, ...acti
 }) {
   const { t } = useTranslation('messaging')
   return <>
-    <SettingsPageHead title={t(actions.activeChat.kind === 'group' ? 'header.groupInfoAndSettings' : 'chatArea.settings.conversation')} onClose={onClose} mobile />
+    <SettingsPageHead title={t(actions.activeChat.kind === 'group' ? 'header.groupInfoAndSettings' : 'chatArea.settings.conversation')} onClose={onClose} mobile phoneTopic={actions.activeChat.kind === 'topic'} />
     <div ref={scrollRef} data-phone-details={actions.activeChat.kind} style={settingsMobileBodyStyle}>
       {children}
       <div className="gg-room-section-heading" style={settingsSectionLabelStyle}>{t('group.settings.sectionChat')}</div>

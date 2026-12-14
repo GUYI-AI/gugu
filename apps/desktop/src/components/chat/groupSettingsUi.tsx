@@ -68,7 +68,7 @@ export function SettingsPageFrame({ page, children }: { page: string; children: 
  * 抽屉页头。一级页只有标题 + 关闭;二级页左侧多一个返回,右侧可放一个动作(如「完成」)。
  * 右栏里的群公告 / 成员名册从页头开时也用它(没有上一层:桌面只有 ⊗,手机左上返回 = 关)。
  */
-export function SettingsPageHead({ title, onBack, onClose, action, mobile }: {
+export function SettingsPageHead({ title, onBack, onClose, action, mobile, phoneTopic }: {
   /** 字符串按一行省略;其余(带计数、带改名框)由调用方自己排。 */
   title: ReactNode
   onBack?: () => void
@@ -79,6 +79,7 @@ export function SettingsPageHead({ title, onBack, onClose, action, mobile }: {
    * 外层 SettingsDrawer 不再画「← 群设置」,否则二级页会出现两个意思相反的返回。
    */
   mobile?: boolean
+  phoneTopic?: boolean
 }) {
   const { t } = useTranslation('messaging')
   // 手机上这是一整页,出口只有左上返回:二级页回一级,没有上一层的页(一级页、页头开的右栏)= 关。
@@ -86,7 +87,7 @@ export function SettingsPageHead({ title, onBack, onClose, action, mobile }: {
   const back = onBack ?? (mobile ? onClose : undefined)
   useBackLayer(back, mobile)
   return (
-    <div data-phone-header-row={mobile ? '' : undefined} className={mobile ? 'gg-room-page-head' : undefined} style={mobile ? mobileHeadStyle : onBack ? subpageHeadStyle : headStyle}>
+    <div data-phone-header-row={mobile ? '' : undefined} data-phone-topic-settings-head={mobile && phoneTopic || undefined} className={mobile ? 'gg-room-page-head' : undefined} style={mobile ? mobileHeadStyle : onBack ? subpageHeadStyle : headStyle}>
       <div className={mobile ? 'gg-room-page-title' : undefined} style={mobile ? mobileHeadTitleStyle : headTitleStyle}>
         {back ? <IconButton size={mobile ? 'lg' : 'sm'} aria-label={t('common.back')} data-phone-page-back={mobile ? '' : undefined} data-phone-header-round={mobile ? '' : undefined} onClick={back}>{mobile ? <PhoneChatChevronLeft /> : <ChevronLeft />}</IconButton> : null}
         {typeof title === 'string' ? <span style={headTitleTextStyle}>{title}</span> : title}
