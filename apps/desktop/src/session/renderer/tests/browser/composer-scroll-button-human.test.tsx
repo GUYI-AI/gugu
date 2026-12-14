@@ -31,7 +31,7 @@ it.each([
   root.render(<LocalizationProvider>
     <ChatTailNotice onClick={recover} window={{ chatId: 'controlled-layout-chat', messages: [], firstItemIndex: 0,
       hasOlder: false, hasNewer: true, loading: null, change: 'reset', navigation: 'reset', navigationVersion: 0,
-      viewVersion: 0, newMessageCount: 0, latestSeen: 0 }} />
+      viewVersion: 0, newMessageCount: 0, latestSeen: 0, olderFailed: null }} />
     <ChatBottomDock reserve={false}><ChatMessageComposer onSend={vi.fn(async () => {})} isGroupChat={group} /></ChatBottomDock>
   </LocalizationProvider>)
   await until('human composer mounted', () => !!host!.querySelector('[data-testid="chat-composer"]'))

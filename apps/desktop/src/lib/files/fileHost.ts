@@ -7,6 +7,7 @@ import { i18n } from '../../i18n'
 import '../../i18n/registerSettingsCatalog'
 import { UI_EVENTS } from '../uiEvents'
 import { fileMetadata } from '../fileAccess'
+import type { FileMetadata } from '@gugu/core/shared/fileResolver'
 import { chatFileMetadata } from '../fileMetadataReplica'
 import { useReplica } from '../replica'
 import { rendererLogger } from '../log'
@@ -40,13 +41,16 @@ export type UnreadableHolder = { machine: string; deviceId: string; itemId: stri
  * read afresh from the resolver (never a state remembered from earlier); outdated is the device list's own "Needs an update"
  * (`serverMachineNotices`), so the two say the same thing. That machine, or null.
  */
-export async function unreadableHolder(itemId: string): Promise<UnreadableHolder | null> {
-  const file = await fileMetadata(itemId).catch(() => null)
+export async function unreadableHolder(itemId: string, known?: FileMetadata): Promise<UnreadableHolder | null> {
+  // `known`: the backend's link is down, so the resolver is behind the line that failed and asking it would wait out the
+  // line's retries a second time. What the read knew of the file, and the device list as it is now, say it instead.
+  const file = known ?? await fileMetadata(itemId).catch(() => null)
   if (file?.status !== 'ready' || file.revision.source !== 'local' || !file.revision.host_device_id) return null
   const deviceId = file.revision.host_device_id
   const device = readCachedDevices().find((row) => row.device_id === deviceId)
-  const outdated = file.revision.host_online !== false && !!device && serverMachineNotices(device.capabilities).some((notice) => notice.kind === 'server-too-old')
-  if (file.revision.host_online !== false && !outdated) return null
+  const off = known && device ? !isDeviceOnline(device.status) : file.revision.host_online === false
+  const outdated = !off && !!device && serverMachineNotices(device.capabilities).some((notice) => notice.kind === 'server-too-old')
+  if (!off && !outdated) return null
   return { machine: file.revision.host_label?.trim() ?? '', deviceId, itemId, ...(outdated ? { outdated: true as const } : {}) }
 }
 
@@ -85,20 +89,30 @@ function askUntilBack(deviceId: string, waiter: Waiter): () => void {
  * When the machine a read waits on is back, what waits reads again by itself. One of this account's machines: its device
  * list sees it go from off to on. A teammate's: the resolver is asked again, for the file that waits on it.
  */
-export function useHolderBack(holder: { deviceId: string; itemId?: string } | null, onBack: () => void) {
+export function useHolderBack(holder: { deviceId: string; itemId?: string; outdated?: true } | null, onBack: () => void) {
   const { devices } = useDevicesStore()
   const back = useRef(onBack)
   useEffect(() => { back.current = onBack })
-  const seenOff = useRef(false)
-  const deviceId = holder?.deviceId ?? null, itemId = holder?.itemId
-  const mine = devices.some((device) => device.device_id === deviceId)
+  const seenOff = useRef<string | null>(null)
+  const deviceId = holder?.deviceId ?? null, itemId = holder?.itemId, outdated = holder?.outdated
+  const device = devices.find(row => row.device_id === deviceId)
+  const online = device && isDeviceOnline(device.status)
   useEffect(() => {
-    if (!deviceId || !mine) { seenOff.current = false; return }
-    const online = devices.some((device) => device.device_id === deviceId && isDeviceOnline(device.status))
-    if (!online) { seenOff.current = true; return }
-    if (seenOff.current) { seenOff.current = false; back.current() }
-  }, [devices, deviceId, mine])
-  useEffect(() => deviceId && itemId && !mine ? askUntilBack(deviceId, { itemId, back: () => back.current() }) : undefined, [deviceId, itemId, mine])
+    const returned = deviceId === seenOff.current
+    seenOff.current = online === false ? deviceId : null
+    if (!deviceId || online === false) return
+    if (online && returned) { back.current(); return }
+    if (!itemId || outdated) return
+    if (online === undefined) return askUntilBack(deviceId, { itemId, back: () => back.current() })
+    // The device may have come back before the offline answer landed. Check the same file once:
+    // the device list alone may be stale, so it cannot justify another attempt on its own.
+    let live = true
+    fileMetadata(itemId).then(file => {
+      if (live && file.status === 'ready' && file.revision.source === 'local'
+        && file.revision.host_device_id === deviceId && file.revision.host_online === true) back.current()
+    }, (error: unknown) => log.warn({ deviceId, error: String(error) }, 'whether the machine is back is unknown'))
+    return () => { live = false }
+  }, [deviceId, itemId, online, outdated])
 }
 
 export const openFileStorageSettings = () => window.dispatchEvent(new CustomEvent(UI_EVENTS.openSettings, { detail: { section: 'files' } }))

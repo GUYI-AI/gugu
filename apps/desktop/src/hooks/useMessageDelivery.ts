@@ -14,6 +14,7 @@ export function useMessageDelivery(
   messages: readonly MessageItem[],
   memberReadSeqs: Record<string, number>,
   memberProfiles: Record<string, MemberProfileCardModel> = {},
+  memberJoinSeqs?: Record<string, number>,
 ): { recipientFacts: MessageRecipientFacts; deliveryWaits: ReadonlyMap<string, HeldMessage> } {
   const mine = useMemo(() => messages
     .filter((message) => message.is_mine && message.seq > 0 && !message.retracted_at)
@@ -28,7 +29,8 @@ export function useMessageDelivery(
   )
   const agentKey = useMemo(() => Object.values(memberProfiles).filter((profile) => profile.type === 'agent').map((profile) => profile.id).sort().join(','), [memberProfiles])
   const agentIds = useMemo(() => new Set(agentKey ? agentKey.split(',') : []), [agentKey])
-  const recipientFacts = useMemo(() => ({ agentIds, wakes }), [agentIds, wakes])
+  // A member is not counted for what was sent before they joined (@@@roster-delta).
+  const recipientFacts = useMemo(() => ({ agentIds, wakes, joins: memberJoinSeqs }), [agentIds, wakes, memberJoinSeqs])
   const deliveryWaits = useMemo(() => deriveDeliveryWaits(messages, memberReadSeqs, wakes), [messages, memberReadSeqs, wakes])
   return { recipientFacts, deliveryWaits }
 }

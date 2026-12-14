@@ -385,7 +385,14 @@ export default {
       "manualReconnect": "Reconnect after updating the record",
       "pause": "Disconnect here"
     },
-    "bootTaskFailed": "An agent could not resume. Other agents remain available.",
+    "boot": {
+      "afterUpdate": "Couldn’t resume after the update.",
+      "status": "Couldn’t restore the session status.",
+      "model": "Couldn’t reconnect to the model.",
+      "delivery": "Couldn’t resume message delivery.",
+      "registration": "Couldn’t register the agent on this device.",
+      "open": "Open {{name}}"
+    },
     "longOffline": "Offline for a long time",
     "configurations": "Versions",
     "configurationUnknown": "Version unavailable",
@@ -494,7 +501,7 @@ export default {
       "back": "Devices",
       "managePermissions": "Manage permissions",
       "thisTitle": "What this computer can do",
-      "thisNote": "Only agents on this computer can use authorized tools.",
+      "thisNote": "Only agents on this computer can use authorized tools; performance readings can also be read by agents on your other devices.",
       "connected": "Connected",
       "available": "Available",
       "connect": "Connect",
@@ -561,7 +568,7 @@ export default {
         "notification": "Used to show system notifications on this computer.",
         "url": "Used to open web pages in this computer's default browser.",
         "shortcuts": "Used to list and run your Shortcuts (asks you before every run).",
-        "perf": "Used to read Gugu's own resource monitor (numbers only, no titles or content); asks you before recording a performance trace."
+        "perf": "Used to read Gugu's own resource monitor (numbers only, no titles or content) and to record a short performance trace of Gugu's main window. Once connected, agents on your other devices can also read these numbers and record a trace on this computer."
       }
     },
     "cloud": {

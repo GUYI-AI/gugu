@@ -15,14 +15,15 @@ import { appState } from '@renderer/lib/stores/app-state';
  * 入口文件在 IM 迁移账本里、有行数预算(scripts/im-architecture-migration-gate.json)—— 这也是它不在入口里显式调用的原因。
  */
 function installSessionpageHistory(w: Window): void {
+  // 后退看 index 即可；删除最后一条前进记录时 index 可能不动，修订号的低位单独记前进是否可用。
+  const revision = () => appState.history.index * 2 + Number(appState.history.canGoForward);
   installSessionpageHistoryBridge(w as unknown as SessionpageHistoryBridgeWindow, {
     canGoBack: () => appState.history.canGoBack,
     canGoForward: () => appState.history.canGoForward,
     back: () => navigateBack(appState.history.canGoBack),
     forward: () => navigateForward(appState.history.canGoForward),
-    // index 是这份 store 唯一的可观察量(entries 故意不观察);前进栈被截断时 index 也会变。
-    subscribe: (listener) => reaction(() => appState.history.index, () => listener()),
-    get: () => appState.history.index,
+    subscribe: (listener) => reaction(revision, () => listener()),
+    get: revision,
   });
 }
 

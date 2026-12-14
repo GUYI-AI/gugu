@@ -27,7 +27,7 @@ export function useTopicScopedMemberProfile(opts: {
 
   // A failed read, including lost participation, cannot confirm a topic membership.
   const topicSnapshot = roster.state === 'value' && !roster.error ? roster.value : null
-  const { settings, reload } = useGroupChatSettings(topicChatId, topicSnapshot ? groupRoleRevision(topicSnapshot) : undefined, authorityRevision)
+  const { settings, reload } = useGroupChatSettings(topicChatId, topicSnapshot ? groupRoleRevision(topicSnapshot, currentUserId) : undefined, authorityRevision)
   const topicEditControlsFor = useListenModeEditControls({
     chatId: topicChatId,
     currentUserId,

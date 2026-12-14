@@ -1,3 +1,4 @@
+import { groupPanelError } from './groupPanelError'
 import { messageForUser } from '@/lib/userFacingError';
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { replica, useEntry, useReplica } from '../../lib/replica'
@@ -32,10 +33,13 @@ function pick(source: GroupChatSettings, keys: readonly SettingsKey[]): Partial<
  *   · 失败时只把「这次写的字段」回滚到改之前 —— 不会顺带撤掉同时成功的另一项(或刚传好的头像)。
  *   同一字段被连写两次时,只有最后一次发出的那次有资格改它(per-field 序号)。
  */
-/** Settings carry the viewer's authority: re-read them when a projected role changes, not on every roster refresh. */
-export function groupRoleRevision(snapshot: GroupCollabSnapshot | null): string | undefined {
-  if (!snapshot) return undefined
-  return [...snapshot.humans, ...snapshot.agents].map((member) => `${member.id}:${member.role}`).sort().join(',')
+/**
+ * Settings carry the viewer's authority (my_role, can_manage, can_dissolve, can_archive_topic): re-read them when my own
+ * seat's role changes, not when anyone else comes, goes or changes role (@@@roster-delta).
+ */
+export function groupRoleRevision(snapshot: GroupCollabSnapshot | null, viewerId: string | null | undefined): string | undefined {
+  const role = viewerId ? snapshot?.humans.find((member) => member.id === viewerId)?.role : undefined
+  return role ? `${viewerId}:${role}` : undefined
 }
 
 // Writes in flight per chat, the per-field claim of the last write, and whether a read overlapped one (module level:
@@ -113,7 +117,7 @@ export function useGroupChatSettings(chatId: string | null, revision?: string, a
   // A write's failure belongs to the surface that wrote; a read's to every surface of the chat.
   const [writeError, setError] = useState<{ chatId: string | null; message: string } | null>(null)
   const error = writeError && writeError.chatId === chatId ? writeError.message
-    : readFailure ? t('group.settings.loadFailed', { reason: String(readFailure.message ?? readFailure) }) : null
+    : readFailure ? t('group.settings.loadFailed', { reason: groupPanelError(readFailure) }) : null
 
   // A role change re-reads in place (the first roster load is not a change); so does an authority revision.
   const seenRevision = useRef<{ chatId: string | null; revision?: string }>({ chatId })
@@ -157,7 +161,16 @@ export function useGroupChatSettings(chatId: string | null, revision?: string, a
   const reload = useCallback(() => { if (chatId) void groupSettings.refresh(chatId) }, [chatId])
   const setMessage = useCallback((message: string | null) => { setError(message === null ? null : { chatId, message }) }, [chatId])
 
-  return { settings, error, setError: setMessage, update, setAvatarUrl, reload }
+  return {
+    settings, error, setError: setMessage, update, setAvatarUrl, reload,
+    ...(readFailure && writeError?.chatId !== chatId ? { retryRead: reload } : {}),
+  }
 }
 
 export type GroupChatSettingsState = ReturnType<typeof useGroupChatSettings>
+
+/** The first non-empty line of a rules or description text: the value at the end of its row. */
+export function firstLine(text: string | null | undefined): string | null {
+  const line = text?.split('\n').find((part) => part.trim())
+  return line?.trim() || null
+}

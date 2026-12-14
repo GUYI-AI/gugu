@@ -12,6 +12,7 @@ type Picture = {
   epoch: number;
   view: Awaited<ReturnType<typeof mountProjection>> | null;
   viewPainted: boolean;
+  watchClosed: boolean;
   opening: Promise<void> | null;
   frozenView: Awaited<ReturnType<typeof mountProjection>> | null;
 };
@@ -33,7 +34,7 @@ export class LiveWindowConversation {
 
   constructor(context: LiveWindowContext, platform: 'desktop' | 'phone', private transport: LiveWindowTransport, private report: (error: unknown) => void) {
     this.context = { ...context, shown: false };
-    this.model = new LiveWindowModel(platform); this.model.activate(this.context);
+    this.model = new LiveWindowModel(platform, id => this.startPictures(id)); this.model.activate(this.context);
     this.offModel = this.model.subscribe(() => this.inputState());
   }
   getContext() { return this.context; }
@@ -54,7 +55,11 @@ export class LiveWindowConversation {
     this.operating = value;
     this.publish();
     // A turn ending does not end the picture: the person keeps watching and using it.
-    if (value && this.context.shown) void this.refresh();
+    if (value && this.context.shown) {
+      // A failed subscription on entry would miss sources created after this turn's initial list.
+      this.startObservation();
+      void this.refresh();
+    }
   }
   /**
    * The source's tab is on screen (desktop). A page tab shows the page itself, so no picture of it is drawn or streamed;
@@ -111,7 +116,7 @@ export class LiveWindowConversation {
             picture = { descriptor, source: { id: descriptor.id, kind: descriptor.type === 'task-page' ? 'browser' : 'computer',
               deviceId: this.context.deviceId, sessionId: this.context.sessionId, agentId: this.context.agentId,
               title: descriptor.title, size: descriptor.size, activity: descriptor.activity, status: 'finished' },
-              element, present: true, epoch: 0, view: null, viewPainted: false, opening: null, frozenView: null };
+              element, present: true, epoch: 0, view: null, viewPainted: false, watchClosed: false, opening: null, frozenView: null };
             this.pictures.set(descriptor.id, picture);
           }
           picture.present = true; picture.descriptor = descriptor;
@@ -142,12 +147,16 @@ export class LiveWindowConversation {
     });
     this.model.observe(this.context, sources);
   }
-  private startPictures(): void {
+  private startPictures(requestedId?: string): void {
     if (!this.context.shown || this.context.connected === false || this.disposed || this.sourceTab === 'page'
       || this.model.getSnapshot().presentation?.mode === 'closed') return;
     const displayed = new Set(this.model.getSnapshot().sources.map(source => source.id));
     for (const picture of this.pictures.values()) {
-      if (!picture.present || !displayed.has(picture.source.id) || picture.view || picture.opening) continue;
+      if (requestedId !== undefined && picture.source.id !== requestedId) continue;
+      if (!picture.present || !displayed.has(picture.source.id) || picture.opening) continue;
+      // A rejected rejoin can leave the last frame on screen. Replace it only on an explicit request.
+      if (requestedId !== undefined && picture.watchClosed && picture.view) this.freeze(picture);
+      if (picture.view) continue;
       const epoch = ++picture.epoch;
       const host = this.transport.picture(picture.descriptor, page => {
         if (this.disposed || epoch !== picture.epoch) return;
@@ -158,7 +167,7 @@ export class LiveWindowConversation {
         const next = document.createElement('div');
         next.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;visibility:hidden';
         picture.element.append(next);
-        let painted = false, closedDuringOpen = false;
+        let painted = false;
         picture.viewPainted = false;
         let mounted: Awaited<ReturnType<typeof mountProjection>>;
         try { mounted = await mountProjection(host, next, picture.descriptor.id, {
@@ -168,9 +177,9 @@ export class LiveWindowConversation {
           state: state => {
             // A browser may close before the agent finishes its surrounding turn.
             // Re-read host resources; a stopped viewer alone does not prove the source was removed.
-            if (state !== 'closed' || this.disposed || epoch !== picture.epoch) return;
-            if (picture.view) void this.refresh();
-            else closedDuringOpen = true;
+            if (this.disposed || epoch !== picture.epoch) return;
+            picture.watchClosed = state === 'closed';
+            if (picture.watchClosed && picture.view) void this.refresh();
           },
           painted: frame => {
             if (frame && !this.disposed && picture.present && this.pictures.get(picture.source.id) === picture && epoch === picture.epoch) {
@@ -195,7 +204,7 @@ export class LiveWindowConversation {
           return;
         }
         picture.view = view; this.inputState();
-        if (closedDuringOpen && epoch === picture.epoch) void this.refresh();
+        if (picture.watchClosed && epoch === picture.epoch) void this.refresh();
       })().catch((error: unknown) => { if (!this.disposed && epoch === picture.epoch) this.report(error); }).finally(() => { picture.opening = null;
         if (!this.disposed && this.context.shown && picture.present && epoch !== picture.epoch) this.startPictures();
       });

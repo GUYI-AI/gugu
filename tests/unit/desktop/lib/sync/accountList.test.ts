@@ -12,7 +12,7 @@ vi.mock('../../../../../apps/desktop/src/lib/readWriter', async (original) => ({
 
 const { publishRendererSession } = await import('../../../../../apps/desktop/src/lib/sessionPublication')
 const { createMemoryLocalSyncDb, openLocalSyncDb } = await import('../../../../../apps/desktop/src/lib/localSyncDb')
-const { lookAtRosters, heldRoster, rosterCell } = await import('../../../../../apps/desktop/src/lib/rosterChanges')
+const { lookAtRosters, heldRoster, rosterCell, rosterVersion } = await import('../../../../../apps/desktop/src/lib/rosterChanges')
 const { link } = await import('../../../../../apps/desktop/src/lib/connection/link')
 const { imSelectors } = await import('../../../../../apps/desktop/src/lib/imRepository')
 const { subscribeChatRemovals } = await import('../../../../../apps/desktop/src/lib/chatRemovalBridge')
@@ -360,6 +360,131 @@ describe('a last message that quotes another', () => {
 
 describe('who sits in a room', () => {
   const seats = (v: number, ...ids: string[]) => backend.rosters.set('g1', { v, seats: ids.map(id => [id, 'member', 'human', null]) })
+  // @@@roster-floor: every open of a conversation must answer at least the roster version the account has of it.
+  it('the account\'s roster version moves with a head event while no line is open, and a stored read survives a new start', async () => {
+    seats(1, 'me', 'ann')
+    await start(); await wait(1_000)
+    const stop = lookAtRosters(['g1'])
+    try {
+      await rosterCell('me', 'g1')
+      expect(rosterVersion('me', 'g1')).toBe(1)
+      push([{ channel: 'chat:g1:head', event: 'roster', payload: { chat_id: 'g1', v: 2, seats: [{ user_id: 'bob', type: 'human', left: false, role: 'member', listen_mode: null, last_read_seq: 0, joined_seq: 1, joined_at: '2026-12-13T05:00:09+00:00' }] } }])
+      await wait(500)
+      expect(rosterVersion('me', 'g1')).toBe(2) // applied from the head channel, no line open
+      push([{ channel: 'chat:g1:head', event: 'roster', payload: { chat_id: 'g1', v: 4 } }])
+      await wait(200)
+      expect(rosterVersion('me', 'g1')).toBe(4) // announced, not read yet: still owed by any open
+    } finally { stop() }
+    await at!.stop(); at = null
+    await start(); await wait(1_000)
+    expect(rosterVersion('me', 'g1')).toBe(4) // the stored roster, and the version owed past it
+  })
+
+  describe('the account\'s roster version never goes down (@@@roster-floor-kept)', () => {
+    const restart = async (): Promise<void> => { await at!.stop(); at = null; await start(); await wait(1_000) }
+    const heard = async (v: number): Promise<void> => { push([{ channel: 'chat:g1:head', event: 'roster', payload: { chat_id: 'g1', v } }]); await wait(200) }
+    const stored = () => at!.repository.snapshot().roster.find(row => row.id === 'g1')?.value
+    /** The next list_rosters is answered as the server had it when asked, once `answer` is called. */
+    async function readOut(): Promise<{ answer: () => Promise<void> }> {
+      const { chatDb } = await import('../../../../../apps/desktop/src/lib/supabase')
+      const rpc = chatDb.rpc.bind(chatDb)
+      let go = () => {}, asked = false
+      const gate = new Promise<void>(resolve => { go = resolve })
+      const spy = vi.spyOn(chatDb, 'rpc').mockImplementation((async (name: string, args: Record<string, unknown>) => {
+        const answer = await rpc(name as never, args as never)
+        if (name === 'list_rosters' && !asked) { asked = true; await gate }
+        return answer
+      }) as never)
+      const stop = lookAtRosters(['g1'])
+      await vi.waitFor(() => expect(asked).toBe(true))
+      return { answer: async () => { go(); await wait(500); stop(); spy.mockRestore() } }
+    }
+
+    it('a room never read: a version heard without seats survives a new start, with no seats made up', async () => {
+      seats(75, 'me', 'ann')
+      await start(); await wait(1_000)
+      await heard(76)
+      await restart()
+      expect(rosterVersion('me', 'g1')).toBe(76)
+      expect(heldRoster('me', 'g1')).toBeUndefined()
+    })
+
+    it.each(['first', 'held'] as const)('a %s read out as of 75 when 76 is heard: 76, running and after a new start', async (mode) => {
+      seats(75, 'me', 'ann')
+      await start(); await wait(1_000)
+      if (mode === 'held') { const stop = lookAtRosters(['g1']); await rosterCell('me', 'g1'); stop(); await restart() }
+      const read = await readOut()
+      await heard(76)
+      await read.answer()
+      expect(heldRoster('me', 'g1')?.v).toBe(75)
+      expect(rosterVersion('me', 'g1')).toBe(76)
+      await restart()
+      expect(rosterVersion('me', 'g1')).toBe(76)
+    })
+
+    it('kept on disk as owed, then an older whole read: stays; a read that reaches it clears what is owed', async () => {
+      seats(75, 'me', 'ann')
+      await start(); await wait(1_000)
+      const stop = lookAtRosters(['g1']); await rosterCell('me', 'g1'); stop()
+      await heard(76)
+      await restart()
+      expect(stored()).toMatchObject({ v: 75, owed: 76 })
+      await (await readOut()).answer()
+      expect(rosterVersion('me', 'g1')).toBe(76)
+      await restart()
+      expect(rosterVersion('me', 'g1')).toBe(76)
+      seats(76, 'me', 'ann', 'bob')
+      const looked = lookAtRosters(['g1']); await rosterCell('me', 'g1'); await wait(200); looked()
+      expect(rosterVersion('me', 'g1')).toBe(76)
+      expect(stored()).toEqual({ chat_id: 'g1', v: 76, seats: expect.any(Array) })
+    })
+
+    it('another window of the account writes a late row into the same database: a start still has 76 and its seats', async () => {
+      seats(76, 'me', 'ann', 'bob')
+      await start(); await wait(1_000)
+      const stop = lookAtRosters(['g1']); await rosterCell('me', 'g1'); stop()
+      await at!.repository.transaction(() => {})
+      const other = (value: unknown) => disk.commit([{ type: 'put', store: 'roster', value: { accountId: 'me', id: 'g1', value } }])
+      await other({ chat_id: 'g1', owed: 75 })
+      await other({ chat_id: 'g1', v: 75, seats: [['me', 'member', 'human', null]].map(([user_id, role, type, listen_mode]) => ({ user_id, role, type, listen_mode })) })
+      await other({ chat_id: 'g1', owed: 76 })
+      await restart()
+      expect(rosterVersion('me', 'g1')).toBe(76)
+      expect(heldRoster('me', 'g1')?.seats.map(seat => seat.user_id)).toEqual(['me', 'ann', 'bob'])
+    })
+
+    it.each(['retried on the clock', 'retried as the account stops'])('a roster write that fails is %s', async (mode) => {
+      seats(75, 'me', 'ann')
+      await start(); await wait(1_000)
+      const stop = lookAtRosters(['g1']); await rosterCell('me', 'g1'); stop()
+      await at!.repository.transaction(() => {})
+      const commit = disk.commit.bind(disk)
+      let refused = 0
+      const fault = vi.spyOn(disk, 'commit').mockImplementation(async operations => {
+        if (operations.some(operation => operation.type === 'put' && operation.store === 'roster') && refused++ === 0) throw new DOMException('cache full', 'QuotaExceededError')
+        return commit(operations)
+      })
+      try {
+        await heard(76)
+        expect(refused).toBe(1)
+        if (mode === 'retried on the clock') { await wait(2_000); expect(stored()).toMatchObject({ v: 75, owed: 76 }) }
+        await restart()
+        expect(rosterVersion('me', 'g1')).toBe(76)
+      } finally { fault.mockRestore() }
+    })
+
+    it('a stored roster is not replaced by an older whole read', async () => {
+      seats(76, 'me', 'ann', 'bob')
+      await start(); await wait(1_000)
+      const stop = lookAtRosters(['g1']); await rosterCell('me', 'g1'); stop()
+      await restart()
+      seats(75, 'me', 'ann')
+      await (await readOut()).answer()
+      expect(heldRoster('me', 'g1')?.v).toBe(76)
+      expect(rosterVersion('me', 'g1')).toBe(76)
+    })
+  })
+
   describe('roster identity storage', () => {
     beforeEach(async () => {
       vi.stubGlobal('IDBKeyRange', IDBKeyRange)
@@ -676,7 +801,7 @@ describe('a message that cannot be read', () => {
     counts()
     const failed = vi.fn()
     const stop = attachChatLine({ userId: 'me', chatId: 'g2', open: () => openConversation('me', 'g2'), failed, current: vi.fn(), threadRootId: () => null, setThreadMessages: vi.fn(),
-      noteCommittedMessages: vi.fn(), memberReadSeqsChatRef: { current: null }, setMemberReadSeqs: vi.fn(), readMemberReadSeqs: () => ({}) })
+      noteCommittedMessages: vi.fn(), setMemberReadSeqs: vi.fn(), readMemberReadSeqs: () => ({}) })
     const held = async (): Promise<string[]> => {
       let rows: string[] | null = null
       void readMessagePage('me', { chatId: 'g2', limit: 50 }).then(page => { rows = page.rows.map(row => `${row.id}${row.unreadable ? ' unreadable' : ''}`).sort((a, b) => parseInt(a.slice(1)) - parseInt(b.slice(1))) })
@@ -725,7 +850,7 @@ describe('a network that lets HTTP through and no socket (SPEC scenario 16)', ()
     const open = async (chatId: string) => {
       let done = false
       closing.push(attachChatLine({ userId: 'me', chatId, open: () => openConversation('me', chatId).then(opened => { done = true; return opened }), failed: vi.fn(), current: vi.fn(),
-        threadRootId: () => null, setThreadMessages: vi.fn(), noteCommittedMessages: vi.fn(), memberReadSeqsChatRef: { current: null }, setMemberReadSeqs: vi.fn(), readMemberReadSeqs: () => ({}) }))
+        threadRootId: () => null, setThreadMessages: vi.fn(), noteCommittedMessages: vi.fn(), setMemberReadSeqs: vi.fn(), readMemberReadSeqs: () => ({}) }))
       await vi.waitFor(async () => { await wait(); expect(done).toBe(true) })
     }
     const held = async (chatId: string) => {

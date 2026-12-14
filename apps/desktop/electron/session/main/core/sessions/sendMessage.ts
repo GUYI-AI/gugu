@@ -11,6 +11,7 @@ import { sessionDeliveryFailedChannel } from '@shared/core/sessions/sessionEvent
 import type { SessionMessageDelivery } from '@shared/core/sessions/sessions';
 import { queueNativeInput, type NativePublicationContext } from './native-publication-journal';
 import { nativePersonalInputContext } from './native-publication-host';
+import type { SessionKey } from './types';
 
 interface SendSessionMessageParams {
   projectId: string;
@@ -100,8 +101,6 @@ type AcceptedMessageReceipt = {
   sender: string;
   metadata: string | null;
 };
-
-type SessionKey = { projectId: string; sessionId: string };
 
 function readSessionRow(store: Pick<typeof db, 'select'>, params: SessionKey) {
   const [row] = store
@@ -209,7 +208,7 @@ export function recordDeliveredSessionDirectMessage(
 
 /** Record a provider-owned startup prompt that was admitted to the conversation but failed its turn receipt. */
 export function recordFailedSessionDirectMessage(
-  params: { projectId: string; sessionId: string },
+  params: SessionKey,
   message: { id: string; text: string },
   error: unknown,
 ): void {

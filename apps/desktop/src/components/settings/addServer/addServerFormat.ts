@@ -1,5 +1,6 @@
 // #6264 添加一台机器:界面上要拼的几样文字(字节、系统摘要、要复制给管理员的命令)。纯函数,单测直接测。
 import { metadataSeparator } from '@/i18n/format'
+import { transferPercent } from '@/lib/files/transferPercent'
 import type { Device } from '@gugu/core/shared/types/chat'
 import type { ServerSshInstallMachine, ServerSshInstallStep, SshConfigHost } from '../../../../shared/server-ssh-install'
 
@@ -20,7 +21,7 @@ export function formatBytes(bytes: number): string {
 /** 下载 / 上传进度:`23.4 MB / 105.3 MB · 22%`;总量未知就只写已完成的量。 */
 export function progressText(progress: NonNullable<ServerSshInstallStep['progress']>): string {
   if (progress.total && progress.total > 0) {
-    const percent = Math.min(100, Math.floor((progress.done / progress.total) * 100))
+    const percent = transferPercent(progress.done, progress.total)
     return `${formatBytes(progress.done)} / ${formatBytes(progress.total)} (${percent}%)`
   }
   return formatBytes(progress.done)

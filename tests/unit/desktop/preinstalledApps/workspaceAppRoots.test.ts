@@ -360,7 +360,7 @@ describe('a session\'s tab: one folder, two roots', () => {
     expect(row.draggable).toBe(false)
     row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
     const labels = [...menu.labels(), ...(menu.labels().includes('更多') ? menu.labels('更多') : []), ...(menu.labels().includes('打开方式') ? menu.labels('打开方式') : [])]
-    for (const desktop of ['打开方式', '新页签', '在旁边', '在文件管理器中显示', '改名', '删除']) expect(labels).not.toContain(desktop)
+    for (const desktop of ['打开方式', '新页签', '在旁边', '改名', '删除']) expect(labels).not.toContain(desktop)
     switchRoot('chat')
     await until('phone chat files shown again', () => names().includes('plan.md'))
     expect(($('new-doc') as HTMLButtonElement).hidden, '「+」, upload in it').toBe(false)

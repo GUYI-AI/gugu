@@ -150,3 +150,20 @@ it('settings progress keeps only measured text when the download total is unknow
   expect(host.querySelector('[data-testid="install-progress-track"]')).toBeNull()
   expect(host.querySelector('[data-testid="install-progress-indeterminate"]')).toBeNull()
 })
+
+it.each([
+  [0, 0],
+  [4, 0],
+  [375, 38],
+  [995, 99],
+  [1000, 100],
+  [1001, 100]
+])('keeps the measured fill and reserves 100% for a complete download (%i of 1000 bytes)', async (done, percent) => {
+  mount({ ...downloading, bytesDone: done, bytesTotal: 1000 }, () => {}, true)
+  const heading = page.getByTestId('install-progress-heading')
+  await expect.element(heading).toHaveTextContent(new RegExp('\\b' + percent + '%$'))
+  const track = page.getByTestId('install-progress-track').element().getBoundingClientRect()
+  const bar = page.getByTestId('install-progress-determinate').element().getBoundingClientRect()
+  expect(track.width).toBeGreaterThan(0)
+  expect(bar.width / track.width).toBeCloseTo(Math.min(1, done / 1000), 4)
+})

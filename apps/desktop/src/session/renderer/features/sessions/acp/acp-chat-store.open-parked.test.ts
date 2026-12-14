@@ -575,6 +575,27 @@ describe('sender custody uses the ordinary transcript row', () => {
     store.dispose();
   });
 
+  it('an upload holds the transcript slot; later ordinary and manual inputs each wait visibly once', async () => {
+    const { store } = storeFor();
+    store.bootstrap();
+    await parked(store);
+    const first = { id: 'upload', sessionId: store.runtimeSessionId, accountId: 'test-owner', deviceId: null, text: 'large', createdAt: 5000, queued: false };
+    const a = { ...first, id: 'a', text: 'later', steerIfBusy: true as const };
+    const b = { ...a, id: 'b', text: '[brief.txt](gugu-file://83f78a54-dd2e-464e-a3f2-63830653f64c)' };
+    const c = { ...first, id: 'c', text: 'manual', queued: true };
+    Object.assign(inputState(), { accountId: 'test-owner', valid: () => true, rows: [first, a, b, c] });
+    inputsChanged();
+    expect(drawnNext(store)?.id).toBe(first.id);
+    expect(store.chatState.session.state.pendingMessages.map(p => p.id)).toEqual(['a', 'b']);
+    expect(store.queuedPrompts.map(p => [p.id, p.locked])).toEqual([['c', true]]);
+    inputState().rows = [{ ...first, admission: 'rejected', failure: { code: 'send-failed', message: 'refused' } }, a, b, c];
+    inputsChanged();
+    expect(drawnNext(store)?.id).toBe(a.id);
+    expect(store.chatState.session.state.pendingMessages.map(p => p.id)).toEqual(['upload', 'b']);
+    expect(store.queuedPrompts.map(p => p.id)).toEqual(['c']);
+    store.dispose();
+  });
+
   it('keeps sender-owned input waiting in the same row: still sending (#4915), so new input queues behind it, but nothing runs to stop', async () => {
     const { store } = storeFor();
     store.bootstrap();
@@ -925,6 +946,57 @@ describe('#980 打开一条没在跑的会话', () => {
     await vi.waitFor(() => expect(store.session).not.toBeNull());
     timeline.show([turn('r0', 0), turn('r1', 1)]);
     expect(committedIds(store), '历史来自时间线').toEqual(['r0', 'r1']);
+  });
+
+  it.each(['kept', 'released', 'lost again'])('reactivation recovers a failed running-list replacement (%s)', async mode => {
+    const { store } = storeFor({ providerId: 'claude', providerSessionId: 'old', model: 'recorded' });
+    create.mockResolvedValue({ ...liveSession(), config: replica({ modelOptions: { selected: 'live', available: [] } }) });
+    store.bootstrap();
+    await parked(store);
+    expect(store.model).toBe('recorded');
+    if (mode !== 'lost again') running.failWith = new Error('list temporarily unavailable');
+    const loseList = () => {
+      const watcher = [...running.watchers][0]!;
+      running.watchers.delete(watcher);
+      watcher.onGone();
+    };
+    loseList();
+    if (mode === 'lost again') loseList(); // The replacement is gone before its handle arrives.
+    await Promise.resolve();
+    expect(running.watchCalls).toBe(2);
+    expect(running.watchers.size).toBe(0);
+    running.failWith = null;
+    running.set(store.sessionId, 'running');
+    if (mode === 'released') store.releaseTranscript();
+
+    store.bootstrap();
+    store.bootstrap();
+    await vi.waitFor(() => expect(store.model).toBe('live'));
+    expect(running.watchCalls).toBe(3);
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(life.start).not.toHaveBeenCalled();
+    expect(host.storedReads).toBe(mode === 'released' ? 2 : 1);
+    store.dispose();
+  });
+
+  it('replaces a running list lost before the first history page arrives', async () => {
+    const history = Promise.withResolvers<StoredPage>();
+    host.storedPending = history.promise;
+    const { store } = storeFor();
+    create.mockResolvedValue(liveSession());
+    store.bootstrap();
+    await vi.waitFor(() => expect(host.storedReads).toBe(1));
+    const first = [...running.watchers][0]!;
+    running.watchers.delete(first);
+    first.onGone();
+    history.resolve(page(turn('first', 0)));
+    await parked(store);
+    running.set(store.sessionId, 'running');
+    await vi.waitFor(() => expect(store.session).not.toBeNull());
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(life.start).not.toHaveBeenCalled();
+    expect(host.storedReads).toBe(1);
+    store.dispose();
   });
 
   it('停着时宿主把它拉起来(投递、定时):起完就挂上 —— 只附着、❌ 请宿主再起一次,不等人发一句', async () => {

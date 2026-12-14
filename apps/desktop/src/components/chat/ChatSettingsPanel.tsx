@@ -1,7 +1,8 @@
 import { useGroupDetailsEntryHintCompletion } from '@/lib/messages/groupDetailsEntryHint'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useChatStore } from '@/store/chatContext'
+import { useAuth } from '@/store/auth'
 import { useTranslation } from 'react-i18next'
 import type { AgentDisplayStatus, ChatItem, GroupCollabSnapshot, MessageItem, NotificationLevel } from '@gugu/core/shared/types/chat'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
@@ -15,7 +16,7 @@ import { GroupMembersSection } from './GroupMembersSection'
 import type { OpenablePage } from './useSettingsPages'
 import { MemberListPanel, type MemberListPanelProps } from './MemberListPanel'
 import { GroupAgentFloodSettings } from './GroupAgentFloodSettings'
-import { ChatManagementActions } from './ChatManagementActions'
+import { ChatManagementActions, PhoneChatDetails } from './ChatManagementActions'
 import { SettingsPageHead } from './groupSettingsUi'
 import { settingsDangerRowStyle } from './groupSettingsStyles'
 import { useCloseTopic } from './useCloseTopic'
@@ -34,9 +35,10 @@ import { useRoomCollab } from '../../hooks/useRoomCollab'
 type ChatSettingsPanelProps = ChatRightPanelBodyProps & { mobile?: boolean; visible?: boolean }
 
 export function ChatSettingsPanel({ mobile = false, visible = true, ...body }: ChatSettingsPanelProps) {
-  const { activeChat, onClose } = body
+  const { activeChat, onClose, currentUserId, onSetNotificationLevel, onTogglePinned } = body
   useGroupDetailsEntryHintCompletion(visible && activeChat.kind === 'group')
   const { t } = useTranslation('messaging')
+  const actions = { activeChat, onSetNotificationLevel, onTogglePinned }
   // A private chat with one's own agent takes webhooks as a group does; its list opens in place of these details.
   const [webhooksFor, setWebhooksFor] = useState<string | null>(null)
   const ownAgent = ownAgentPeer(activeChat, body.memberProfiles, body.currentUserId)
@@ -46,49 +48,57 @@ export function ChatSettingsPanel({ mobile = false, visible = true, ...body }: C
     </DetailsPage>
   )
   const webhookEntry = ownAgent && <DmWebhookEntry chatId={activeChat.id} onOpen={() => setWebhooksFor(activeChat.id)} />
-  // A topic is a main conversation of its own: its info page is its members (from its source line's roster).
+  // Topics open on details unless the phone explicitly requested the roster.
   if (activeChat.kind === 'topic' && activeChat.source_chat_id) {
     const sourceChatId = activeChat.source_chat_id
     const members = (back: () => void) => <TopicMembers key={activeChat.id} topic={activeChat} sourceChatId={sourceChatId} onClose={back} mobile={mobile} onWhisper={body.onWhisper} onOpenUserChat={body.onOpenUserChat} />
-    // 第 16 版:桌面上是话题的「详情」(成员页从它的成员块进);手机照旧直接是成员页。
-    if (mobile) return members(onClose)
-    return <TopicDetailsMain key={activeChat.id} chat={activeChat} currentUserId={body.currentUserId}
-      onSetNotificationLevel={body.onSetNotificationLevel} onTogglePinned={body.onTogglePinned} membersPage={members} />
+    if (mobile && body.initialPage === 'members') return members(onClose)
+    const details = <TopicDetailsMain key={activeChat.id} chat={activeChat} currentUserId={currentUserId} onClose={mobile ? onClose : undefined}
+      onSetNotificationLevel={onSetNotificationLevel} onTogglePinned={onTogglePinned} membersPage={members} />
+    return mobile ? <SettingsPanelFrame>{details}</SettingsPanelFrame> : details
   }
+  const panel = <ChatRightPanelBody {...body} />
   // 桌面上私聊的「详情」和群、话题是同一张页(DetailsPage 的边距和部件);手机照旧是带页头的整页。
   if (!mobile && activeChat.kind !== 'group') return (
     <DetailsPage testId="chat-settings-panel">
       <ChatDetailsQuickActions chatId={activeChat.id} kind={activeChat.kind} />
-      <ChatRightPanelBody {...body} details />
+      {panel}
+      <DetailsGroupTitle>{t('group.settings.sectionChat')}</DetailsGroupTitle>
+      <ChatManagementActions {...actions} appearance="details" />
       {webhookEntry}
     </DetailsPage>
   )
   return (
-    <div data-testid="chat-settings-panel" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-      {activeChat.kind === 'group' || !mobile ? null : <SettingsPageHead title={t('chatArea.settings.conversation')} onClose={onClose} mobile />}
-      <ChatRightPanelBody {...body} />
-      {webhookEntry}
-    </div>
+    <SettingsPanelFrame>
+      {activeChat.kind === 'group' ? panel : (
+        <PhoneChatDetails {...actions} onClose={onClose} footer={webhookEntry}>
+          {panel}
+        </PhoneChatDetails>
+      )}
+    </SettingsPanelFrame>
   )
+}
+
+function SettingsPanelFrame({ children }: { children: ReactNode }) {
+  return <div data-testid="chat-settings-panel" className="flex min-h-0 flex-1 flex-col overflow-y-auto">{children}</div>
 }
 
 function TopicMembers({ topic, sourceChatId, onClose, mobile, onWhisper, onOpenUserChat }: Pick<ChatRightPanelBodyProps, 'onWhisper' | 'onOpenUserChat'> & { topic: ChatItem; sourceChatId: string; onClose: () => void; mobile: boolean }) {
   const { t } = useTranslation('messaging')
   const closeTopic = useCloseTopic()
   const { snapshot, error, reload, authorityRevision } = useRoomCollab(topic.id, 'topic', sourceChatId)
-  const settings = useGroupChatSettings(topic.id, snapshot ? groupRoleRevision(snapshot) : undefined, authorityRevision)
-  return <div data-testid="chat-settings-panel" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+  const { user } = useAuth()
+  const settings = useGroupChatSettings(topic.id, snapshot ? groupRoleRevision(snapshot, user?.id) : undefined, authorityRevision)
+  return <SettingsPanelFrame>
     <MemberListPanel chatId={topic.id} chatKind="topic" topic={topic} chatName={topic.name ?? ''}
       snapshot={snapshot} error={error} onReload={reload} settingsState={settings} onWhisper={onWhisper} onOpenUserChat={onOpenUserChat}
       head={(title, action) => <SettingsPageHead title={title} action={action} mobile={mobile} onClose={mobile ? onClose : undefined} />} />
     {settings.settings?.can_archive_topic ? <div className="px-3 pb-4"><div role="button" data-testid="topic-settings-delete" style={settingsDangerRowStyle} onClick={() => closeTopic(topic.id, topic.name ?? '', onClose)}>{t('chatList.deleteTopic')}</div></div> : null}
-  </div>
+  </SettingsPanelFrame>
 }
 
 interface ChatRightPanelBodyProps {
   activeChat: ChatItem
-  /** Drawn inside the desktop 详情 page (DetailsPage): its parts and margins, ❌ the drawer's own. */
-  details?: boolean
   /** Where it opens (the members' button: their list); nothing goes back past it. */
   initialPage?: OpenablePage
   messages: MessageItem[]
@@ -112,7 +122,7 @@ interface ChatRightPanelBodyProps {
 
 // @@@right-panel-body - One right-side surface for DM + group + mobile. Members section differs by chat
 // kind (group gets the rich role-switching list, DM keeps the simple peer card), then ChatManagementActions.
-function ChatRightPanelBody({ activeChat, details = false, initialPage, onClose, onSetNotificationLevel, onTogglePinned, memberProfiles, currentUserId, onOpenUserChat, onWhisper, groupSettings, groupCollabSnapshot, groupCollabError, onReloadGroupCollab, onLeaveGroup, onDissolveGroup }: ChatRightPanelBodyProps) {
+function ChatRightPanelBody({ activeChat, initialPage, onClose, onSetNotificationLevel, onTogglePinned, memberProfiles, currentUserId, onOpenUserChat, onWhisper, groupSettings, groupCollabSnapshot, groupCollabError, onReloadGroupCollab, onLeaveGroup, onDissolveGroup }: ChatRightPanelBodyProps) {
   const { t } = useTranslation('messaging')
   const [profileCard] = useState(() => Popover.createHandle<ActiveMemberProfile>())
   const isGroupChat = activeChat.kind === 'group'
@@ -150,9 +160,8 @@ function ChatRightPanelBody({ activeChat, details = false, initialPage, onClose,
         />
       ) : (
         <>
-          {details ? <DetailsGroupTitle>{t('chatArea.settings.members')}</DetailsGroupTitle>
-            : <div style={{ fontSize: 'var(--font-caption)', lineHeight: 'var(--lh-caption)', fontWeight: 'var(--font-weight-medium)', color: 'var(--muted-fg)', padding: '12px 14px 6px', userSelect: 'none' }}>{t('chatArea.settings.members')}</div>}
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', padding: details ? '0 4px 16px' : '0 14px 10px' }}>
+          <DetailsGroupTitle>{t('chatArea.settings.members')}</DetailsGroupTitle>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', padding: '0 4px 16px' }}>
             {shownMembers.map((m, index) => (
               <div key={m.id} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px' }}>
                 <MemberProfileAvatarButton
@@ -187,15 +196,7 @@ function ChatRightPanelBody({ activeChat, details = false, initialPage, onClose,
               </div>
             )}
           </div>
-          {details ? null : <div style={{ height: '1px', background: 'var(--border-color)', flexShrink: 0, margin: '4px 0' }} />}
-          <div className={details ? 'px-1' : 'px-3'}><GroupAgentFloodSettings key={activeChat.id} chatId={activeChat.id} /></div>
-          {details ? <DetailsGroupTitle>{t('group.settings.sectionChat')}</DetailsGroupTitle> : null}
-          <ChatManagementActions
-            activeChat={activeChat}
-            appearance={details ? 'details' : undefined}
-            onSetNotificationLevel={onSetNotificationLevel}
-            onTogglePinned={onTogglePinned}
-          />
+          <div className="px-1"><GroupAgentFloodSettings key={activeChat.id} chatId={activeChat.id} /></div>
         </>
       )}
       <MemberProfileRoot handle={profileCard}>
