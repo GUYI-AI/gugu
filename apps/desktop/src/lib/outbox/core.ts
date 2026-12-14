@@ -556,12 +556,20 @@ export function createOutbox(deps: {
     if (discardedDependency || item.dependsOn.some(parent => discardFences.has(parent))) item = withDiscardedDependency(item)
     // Durable first: a write the disk did not take is not accepted, and nothing in memory says otherwise.
     await persist(owner, [item])
-    if (!current(gen)) throw new Error('The account changed before the write was queued')
-    const publishItem = () => {
+    const accepted = () => {
       // A UI update cannot undo a durable enqueue.
       try { options.beforePublish?.() } catch (error) {
         log.error({ error: String(error), kind: item.kind }, 'outbox beforePublish failed')
       }
+    }
+    // On disk under its own account the write is accepted, even if another account is shown by now: it is not listed
+    // here, and it loads and sends with its account. Refusing it would have the caller write it again.
+    if (!current(gen)) {
+      accepted()
+      return item as OutboxItem<never>
+    }
+    const publishItem = () => {
+      accepted()
       items.set(id, item)
       publish()
       notify(item)

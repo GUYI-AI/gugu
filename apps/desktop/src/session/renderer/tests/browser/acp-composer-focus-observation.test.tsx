@@ -699,11 +699,20 @@ describe('saved ACP text', () => {
     await send.returned()
     if (change === 'pane closed') {
       // The pictures were held only by the closed composer: the words come back, in front of the words typed since, alone.
+      // Until the pane opens again the saved words still mark where the later picture was; the composer drops the mark.
+      await frames(2)
+      expect(read()).toMatch(/^First message\n!\[image\]\(gugu-attachment:[^)]+\) Next words$/)
       await mountChat()
       await until('the words are back in their slot', () => lines(editor).length === 2)
       await frames(2)
-      expect({ lines: lines(editor).map(line => line?.trim()), pictures: editor.element().querySelectorAll('[data-inline-image-id]').length })
-        .toEqual({ lines: ['First message', 'Next words'], pictures: 0 })
+      expect({ lines: lines(editor).map(line => line?.trim()), pictures: editor.element().querySelectorAll('[data-inline-image-id]').length, saved: read() })
+        .toEqual({ lines: ['First message', 'Next words'], pictures: 0, saved: 'First message\n Next words' })
+      // Sent again, the words go without pictures.
+      const again = vi.spyOn(store!, 'submitPrompt').mockImplementationOnce(async (_text, _files, _id, _notes, _insert, accepted) => { accepted?.() })
+      await editor.click()
+      await userEvent.keyboard('{Enter}')
+      await until('the words went again', () => again.mock.calls.length === 1)
+      expect(again.mock.calls[0]![0]).not.toMatch(/gugu-attachment|\]\(/)
       return
     }
     await until('both drafts are in the composer', () => lines(editor).length === 2)
