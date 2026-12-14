@@ -73,13 +73,13 @@ function afterStartupGate<T>(pty: Pty, next: () => Promise<T>, onExited: () => T
  *  ① PTY 出过字、且此刻已经静了 ≥ QUIET_PERIOD_MS(`pty-output-activity.ts`,spawn 同一回合起就在记)——
  *     TUI 画完、停在输入框;
  *  ② 这一发的引擎经 hook 报过一次开轮(`EngineInput`,即 `LocalSessionAdmission`)—— 它已经收下过一次输入。
- *     首句随命令行进去(opencode `--prompt`、qwen…)而 agent 正忙时,转圈动画一直在出字,①永远不成立,
+ *     首句随命令行进去(qwen `-i`、copilot `-i`…)而 agent 正忙时,转圈动画一直在出字,①永远不成立,
  *     忙时第一条群消息就在下面那道门里等满 `MAX_WAIT_MS`(mac1 实测 15.2 s,闲时 0.2 s)。
- *     这个开轮可能**晚于**消息交到这里(OpenCode 先 post session 再 post start;Qwen 的 SessionStart 与
- *     UserPromptSubmit 是两个 hook),所以已经在下面那道门里等着的消息也要被它叫醒(`injectWhenReady`)。
+ *     这个开轮可能**晚于**消息交到这里(Qwen 的 SessionStart 与 UserPromptSubmit 是两个 hook),
+ *     所以已经在下面那道门里等着的消息也要被它叫醒(`injectWhenReady`)。
  *  ③ 反过来:这一发带着首句起、引擎报得出 start 而还没报 ⇒ ①不算数(`awaitsFirstTurn`)。TUI 画完、在收下
- *     命令行首句之前会先静一下,那时打进去的字会在它开轮时被冲掉(OpenCode 实测 3/3:消息在 +2.1–2.5 s 写进、
- *     会话 +3.1–3.6 s 才建,引擎库里没有这条,宿主却已记已读)。只等 start;`MAX_WAIT_MS` 到了 start 还没来 ⇒
+ *     命令行首句之前会先静一下,那时打进去的字会在它开轮时被冲掉(OpenCode 1.x 终端还带 `--prompt`、还收键入时
+ *     实测 3/3:消息在 +2.1–2.5 s 写进、会话 +3.1–3.6 s 才建,引擎库里没有这条,宿主却已记已读)。只等 start;`MAX_WAIT_MS` 到了 start 还没来 ⇒
  *     这条按「接收前就被拒」失败、对用户显形,❌ 不盲写(引擎可能根本没起来,写进去还会记成已读)。
  * ❌ 不缩 `MAX_WAIT_MS` / `QUIET_PERIOD_MS`:那只是把一个错的等待换成一个错的更小数字。
  */

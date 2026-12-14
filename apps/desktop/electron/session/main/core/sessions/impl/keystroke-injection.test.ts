@@ -270,7 +270,7 @@ describe('injectSessionMessageWhenReady', () => {
 
   it('wakes a message already waiting when the engine reports its turn start only afterwards', async () => {
     const target = ptyDouble();
-    // OpenCode posts its session before its start; Qwen's SessionStart and UserPromptSubmit are separate hooks.
+    // Qwen's SessionStart and UserPromptSubmit are separate hooks.
     // A message handed over between the two waits here while the spinner keeps the PTY busy.
     recordPtyOutput(target.pty, Date.now());
     const engine = engineInput(false);
@@ -292,7 +292,7 @@ describe('injectSessionMessageWhenReady', () => {
 
   it('does not take a quiet TUI for ready while the engine still has its first turn to take', async () => {
     const target = ptyDouble();
-    // OpenCode drew its TUI and went quiet before starting the turn given on its command line; what is typed
+    // The TUI drew and went quiet before starting the turn given on its command line; what is typed
     // into it then is cleared when that turn starts.
     recordPtyOutput(target.pty, Date.now() - 60_000);
     const engine = engineInput(false, true);

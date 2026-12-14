@@ -66,8 +66,8 @@ export class LocalSessionAdmission {
   }
 
   /**
-   * Resolves at that same edge. A start can land after a message was handed over (OpenCode posts its session
-   * before its start; Qwen's SessionStart and UserPromptSubmit are separate hooks), so a write already waiting
+   * Resolves at that same edge. A start can land after a message was handed over (Qwen's SessionStart and
+   * UserPromptSubmit are separate hooks), so a write already waiting
    * hears it instead of sitting out its deadline. Never resolves for a spawn that exits without one.
    */
   whenInputTaken(): Promise<void> {
@@ -76,8 +76,8 @@ export class LocalSessionAdmission {
 
   /**
    * The engine still has its first turn to take. Until it does, a TUI that has drawn and gone quiet is not
-   * ready: OpenCode clears what was typed into it when it starts the turn given on its command line, so a
-   * message written then is lost — and was already counted as read.
+   * ready: a TUI can clear what was typed into it when it starts the turn given on its command line (measured
+   * on OpenCode 1.x, when its terminal still took `--prompt` and typed messages), so a message written then is lost — and was already counted as read.
    */
   awaitsFirstTurn(): boolean {
     return this.firstTurnReported && !this.inputTaken;
