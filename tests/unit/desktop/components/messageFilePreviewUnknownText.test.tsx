@@ -3,7 +3,7 @@
 // (strict UTF-8, no NUL) are shown read-only as text; anything else, or a larger file (never read), stays "not supported".
 import { createElement, act } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { UNKNOWN_TEXT_MAX_BYTES } from '@/components/chat/documentPreview'
+import { classifyDocumentPreview, UNKNOWN_TEXT_MAX_BYTES } from '@/components/chat/documentPreview'
 import { createReactHarness } from '../../../support/testHarness'
 
 const bytes = vi.hoisted(() => ({ blob: new Blob([]) }))
@@ -43,4 +43,29 @@ it('binary bytes still say the type is not supported', async () => {
 it('a file over the cap is not read', async () => {
   expect(await open('big.log.bin', 'plain text', UNKNOWN_TEXT_MAX_BYTES + 1)).toContain('chatArea.filePreview.unsupported')
   expect(attachmentBytes).not.toHaveBeenCalled()
+})
+
+it('does not treat the entire name of an extensionless attachment as its suffix', () => {
+  const kind = (fileName: string, mimeType = 'application/octet-stream') => classifyDocumentPreview({ fileName, mimeType })
+  expect(kind('PDF')).toBe('unsupported')
+  expect(kind('PDF', 'text/plain')).toBe('text')
+  expect(kind('document', 'application/pdf')).toBe('pdf')
+  expect(kind('report.PDF')).toBe('pdf')
+  expect(kind('.json')).toBe('text')
+})
+
+it('checks the actual bytes of an extensionless file named json', async () => {
+  expect(await open('json', 'part\u0000two')).toContain('chatArea.filePreview.unsupported')
+  expect(attachmentBytes).toHaveBeenCalledOnce()
+})
+
+it('still shows an extensionless text file at the unknown-size limit', async () => {
+  expect(await open('txt', 'plain text', UNKNOWN_TEXT_MAX_BYTES)).toContain('plain text')
+  expect(attachmentBytes).toHaveBeenCalledOnce()
+})
+
+it('does not download an oversized unknown file just because it is named txt', async () => {
+  const text = await open('txt', 'plain text', UNKNOWN_TEXT_MAX_BYTES + 1)
+  expect(attachmentBytes).not.toHaveBeenCalled()
+  expect(text).toContain('chatArea.filePreview.unsupported')
 })

@@ -236,7 +236,10 @@ function wireViewer(pswp: PhotoSwipe, view: ViewerWindow, mobile: boolean, dialo
       // Why it cannot read (the machine that keeps it is off, or needs an update) stays beside "Read again", not only a toast.
       const retry = data.retry
       const target = data.item.resource?.target
-      const holder = target?.kind === 'file' ? await unreadableHolder(target.itemId) : null
+      const holder = target?.kind === 'file' ? await unreadableHolder(target.itemId).catch((cause: unknown) => {
+        log.warn({ error: String(cause) }, 'image holder check failed')
+        return null
+      }) : null
       // The same slide may already have succeeded or offered a different retry while the holder was being checked.
       if (data.retry !== retry || pswp.isDestroying || !pswp.isOpen || index !== pswp.currIndex) return
       if (holder) { data.why = holderText(holder); redraw() }
