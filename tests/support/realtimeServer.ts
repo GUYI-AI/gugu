@@ -29,20 +29,15 @@ export const server = {
 /** The socket's turns: sockets and probes. */
 export const tries = (): number => server.sockets.length + server.probes
 
-/**
- * Answered when a socket would open; refused as it would be; nothing while the network swallows. Like a socket, by the
- * server as it is when the probe is asked: one asked while it refused is refused, even if it comes back meanwhile.
- */
+/** Answered when a socket would open; refused as it would be; nothing while the network swallows. */
 export function probe(signal: AbortSignal): Promise<Response> {
   server.probes += 1
-  const refused = server.reachable === 'refuses' || server.health === 'absent'
-  const status = server.health === 'key' ? 401 : 200
   return new Promise((resolve, reject) => {
     signal.addEventListener('abort', () => reject(signal.reason), { once: true })
     if (server.reachable === 'silent' || server.cut) return
     setTimeout(() => {
-      if (refused) reject(new TypeError('Failed to fetch'))
-      else resolve(new Response(null, { status }))
+      if (server.reachable === 'refuses' || server.health === 'absent') reject(new TypeError('Failed to fetch'))
+      else resolve(new Response(null, { status: server.health === 'key' ? 401 : 200 }))
     }, server.latency)
   })
 }

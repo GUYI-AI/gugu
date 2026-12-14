@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { resetServer, server, tries } from '../../../../support/realtimeServer'
+import { resetServer, server } from '../../../../support/realtimeServer'
 import { freshLink } from '../../../../support/freshLink'
 import { fakeAccount, memoryStorage } from '../../store/chatOutboxHarness'
 
@@ -11,6 +11,7 @@ vi.mock('../../../../../apps/desktop/src/platform/desktopIpc', () => ({ desktopI
 const { publishRendererSession } = await import('../../../../../apps/desktop/src/lib/sessionPublication')
 const { followConnection, listen, stands } = await import('../../../../../apps/desktop/src/lib/connection')
 const { createOutbox } = await import('../../../../../apps/desktop/src/lib/outbox/core')
+const { link } = await import('../../../../../apps/desktop/src/lib/connection/link')
 
 const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms)
 let stop = () => {}
@@ -39,17 +40,22 @@ it('not sent while the server was away: sent in the moment it is reached again (
   await wait(40_000)
   expect(box.items()[0]?.state).toBe('failed')
 
+  // Reached again: the link comes back on whichever turn finds the server first, a socket or a probe (one asked just
+  // before the server returned may be answered after it did, as a real one can be).
+  const back: { at: number | null } = { at: null }
+  const stopBack = link.onBack(() => { back.at ??= Date.now() })
   server.reachable = 'yes'; answers = true
-  const before = tries()
-  while (tries() === before) await wait(1)
-  const reached = Date.now() + server.latency
+  const returned = Date.now()
+  while (back.at === null) await wait(1)
   await wait(server.latency)
-  expect(sent).toEqual([{ at: reached, stood: false }])
+  stopBack()
+  expect(back.at).toBeGreaterThan(returned)
+  expect(sent).toEqual([{ at: back.at, stood: false }])
   expect(box.items()).toEqual([])
   box.dispose()
 })
 
-it('the server back while a probe is out: that probe was refused, and the write goes when the next try reaches it', async () => {
+it('the server back while a probe is out: the answer of that probe is the link back, and the write goes in that moment', async () => {
   let answers = true
   const sent: number[] = []
   const box = createOutbox({ storage: memoryStorage(), account: fakeAccount('me') })
@@ -63,13 +69,18 @@ it('the server back while a probe is out: that probe was refused, and the write 
   await wait(40_000)
   const probes = server.probes
   while (server.probes === probes) await wait(1)
+  const asked = Date.now()
   await wait(server.latency / 2)
+  const back: { at: number | null } = { at: null }
+  const stopBack = link.onBack(() => { back.at ??= Date.now() })
   server.reachable = 'yes'; answers = true
-  const before = tries()
-  while (tries() === before) await wait(1)
-  const reached = Date.now() + server.latency
+  while (back.at === null) await wait(1)
   await wait(server.latency)
-  expect(sent).toEqual([reached])
+  stopBack()
+  // That probe's own answer (asked within the last millisecond step): the server it reached had come back meanwhile.
+  expect(back.at - asked).toBeGreaterThan(server.latency / 2)
+  expect(back.at - asked).toBeLessThanOrEqual(server.latency)
+  expect(sent).toEqual([back.at])
   box.dispose()
 })
 
