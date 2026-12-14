@@ -103,12 +103,14 @@ export function restoreSessionpageOfflineDeliveryOwner(
 
 /**
  * Whether the owner `prepareSessionpageDeliveryOwner(ownerKind, claim)` put in place still holds this claim: the ACP
- * compatibility owner for `emdash`; else any owner of this conversation (its offline blocker, or the native channel that
- * replaced it), which is what preparing again would leave.
+ * compatibility owner for `emdash`; else this conversation's offline blocker or the native channel that replaced it, which
+ * is what preparing again would leave. The ACP compatibility owner never holds a native start's claim: a native start
+ * prepares it away.
  */
 export function sessionpageDeliveryOwnerHolds(ownerKind: SessionpageDeliveryOwnerKind, claim: SessionpageDeliveryClaim): boolean {
   if (ownerKind === 'emdash') return emdashAgentRegistry.boundSessionIdByAgent(claim.guguAgentUserId) === claim.sessionId
-  return registeredTargets.some((target) => target.boundSessionIdByAgent(claim.guguAgentUserId) === claim.sessionId)
+  return [localSessionDeliveryTarget as SessionpageDeliveryTarget, ...nativeDeliveryClaimants()]
+    .some((target) => target.boundSessionIdByAgent(claim.guguAgentUserId) === claim.sessionId)
 }
 
 /**

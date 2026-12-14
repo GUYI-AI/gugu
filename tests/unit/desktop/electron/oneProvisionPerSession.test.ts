@@ -56,6 +56,7 @@ vi.mock('../../../../apps/desktop/electron/supabase', () => {
 const { listAgents } = await import('@gugu/core')
 const { createSessionpageIdentityHost } = await import('../../../../apps/desktop/electron/sessionpage/sessionpage-identity-host')
 const { unregisterForeignSessionpageAgents } = await import('../../../../apps/desktop/electron/sessionpage/emdash-agent-provisioning')
+const { localSessionDeliveryTarget } = await import('../../../../apps/desktop/electron/sessionpage/local-session-delivery')
 const { unregisterSessionpageDeliveryOwners } = await import('../../../../apps/desktop/electron/sessionpage/sessionpage-delivery-owner-registry')
 
 const OWNER = 'owner-one-provision'
@@ -178,6 +179,21 @@ describe('one provision per session', () => {
     const started = await identity.provisionSessionStart({ ...facts('session-fresh-row'), lifecycle: 'fresh' })
     expect(cloud.prepared, 'the handoff was taken').toBe(1)
     expect(started).toMatchObject({ guguAgentUserId: agentId, chatId: 'dm-1', event: { chatId: 'dm-1' } })
+  })
+
+  it('a native start does not take an ACP creation\'s handoff: the ACP compatibility owner does not hold its claim', async () => {
+    const env = await isolatedGuguEnv('gugu-one-provision-handoff-leg-')
+    const identity = host(env)
+    const created = await identity.provisionSessionStart({ ...facts('session-leg'), lifecycle: 'fresh', creation: true })
+    await vi.waitFor(() => expect(cloud.trips).toHaveLength(1))
+    cloud.trips[0]!.resolve({ agentId: created!.guguAgentUserId, displayName: 'Codex 1', chatStatus: null })
+    await vi.waitFor(async () => expect((await rowOf(env, created!.guguAgentUserId))?.cache?.sessionpage_cloud_identity_state).toBe('ready'))
+    // The session's terminal leg starts before its ACP start took the handoff.
+    const started = await identity.provisionSessionStart({ ...facts('session-leg'), surface: 'tui', lifecycle: 'fresh' })
+    expect(started?.guguAgentUserId).toBe(created!.guguAgentUserId)
+    expect(cloud.prepared, 'the native leg prepares its own owner').toBe(2)
+    expect(localSessionDeliveryTarget.boundSessionIdByAgent(created!.guguAgentUserId), 'its offline blocker is in place').toBe('session-leg')
+    expect(cloud.trips, 'no second mint').toHaveLength(1)
   })
 
   it('an address of a bound session reads its binding and provisions nothing', async () => {
