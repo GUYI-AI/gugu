@@ -10,7 +10,7 @@ import { subscribeMessageGone } from '@/lib/messageGone'
 import { visibleMessageRows } from '@/lib/messageIngest'
 import { chatDb } from '@/lib/supabase'
 import { rpc } from '@renderer/lib/ipc'
-import { excerpt, type SessionTurnHit, type SessionTurnIndexStatus } from '@shared/core/search'
+import { excerpt, matchRanges, type SessionTurnHit, type SessionTurnIndexStatus } from '@shared/core/search'
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
 import { readSelfIdentityBridge } from '@/lib/selfIdentityBridge'
 import { renderMentionTokens } from '@renderer/lib/chat/render-mention-tokens'
@@ -30,8 +30,8 @@ type MessageRow = { id: string; chat_id: string; sender_user_id: string | null; 
 
 export type SearchHit =
   | { kind: 'message'; id: string; group: string; chatId: string; messageId: string; senderId: string | null; sender: string | null; text: string; at: string; file: boolean; fileName: string | null
-      /** A file's caption around the words, shown under its name (null: no caption). */
-      caption: string | null }
+      /** A file's caption around the words, shown under its name, split where the words start (null: no caption). */
+      caption: { lead: string; from: string } | null }
   | { kind: 'task'; id: string; group: string; taskId: string; projectId: string; title: string; itemId: string; role: 'user' | 'assistant'; text: string; at: string; activity?: boolean }
 
 export interface SearchView {
@@ -181,12 +181,18 @@ function messageText(row: MessageRow): { text: string; fileName: string | null; 
   return { text: caption ? `${file.fileName} ${caption}` : file.fileName, fileName: file.fileName, caption }
 }
 
+/** A cut caption as the text before the words and the text from them on: the row lets the first give way first. */
+function splitAtWords(text: string, query: string): { lead: string; from: string } {
+  const at = matchRanges(text, query.trim().split(/\s+/)[0] ?? '')[0]?.start ?? 0
+  return { lead: text.slice(0, at), from: text.slice(at) }
+}
+
 function toMessageHit(row: MessageRow, query: string): Extract<SearchHit, { kind: 'message' }> {
   const { text, fileName, caption } = messageText(row)
   // A file's row: its name as the title, the caption under it starting just before the words, so they stay in view.
   return { kind: 'message', id: `m:${row.id}`, group: row.chat_id, chatId: row.chat_id, messageId: row.id, senderId: row.sender_user_id,
     sender: row.sender_user_id === null ? null : row.sender_name, text: excerpt(fileName ?? text, query), at: row.created_at,
-    file: row.file_item_id !== null, fileName, caption: caption === null ? null : excerpt(caption, query, 4) }
+    file: row.file_item_id !== null, fileName, caption: caption === null ? null : splitAtWords(excerpt(caption, query, 4), query) }
 }
 
 function toSessionHit(hit: SessionTurnHit, me: string | null): SearchHit {

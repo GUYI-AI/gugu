@@ -56,6 +56,19 @@ const ResultAvatar = observer(function ResultAvatar({ hit, name }: { hit: Search
   )
 })
 
+/** A file hit's second line: the sender, then its caption from the matched words. The caption keeps at least half the
+ *  line; when the line is short the sender name and the text before the words give way first (the latter from its start). */
+function CaptionLine({ sender, caption, query }: { sender: string; caption: { lead: string; from: string }; query: string }) {
+  return (
+    <span className="flex min-w-0">
+      <span className="min-w-0 shrink-[4] truncate">{sender}</span>
+      <span className="shrink-0 whitespace-pre"> · </span>
+      {caption.lead && <span className="min-w-0 shrink-[4] truncate [direction:rtl]"><span dir="ltr">{caption.lead}</span></span>}
+      <span className="min-w-[50%] flex-1 truncate"><Highlighted text={caption.from} query={query} /></span>
+    </span>
+  )
+}
+
 const NAMED_LIMIT = 5
 const CAPPED_COUNT_LABEL = `${SEARCH_LIMIT}+`
 /** A hit is a two-line ResultRow (title + subtitle), measured once mounted. */
@@ -375,8 +388,7 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
             return (
               <ResultRow id={hit.id} testId="global-search-hit" face={<ResultAvatar hit={hit} name={sender} />}
                 title={<Highlighted text={hit.text} query={view.query} />} meta={formatWhen(hit.at)}
-                // A long sender name is cut so the caption's matched words stay on the line.
-                subtitle={hit.kind === 'message' && hit.caption ? <><span className="inline-block max-w-[6em] truncate align-bottom">{sender}</span> · <Highlighted text={hit.caption} query={view.query} /></> : sender}
+                subtitle={hit.kind === 'message' && hit.caption ? <CaptionLine sender={sender} caption={hit.caption} query={view.query} /> : sender}
                 selected={isSelected} onSelect={() => { if (!isSelected) updateSearchSession({ selectedId: hit.id }) }} onOpen={(beside) => open(hit, beside)} />
             )
           }}
