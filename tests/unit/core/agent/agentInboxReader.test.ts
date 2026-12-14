@@ -346,7 +346,7 @@ describe('an enqueuing host (session-life)', () => {
   })
 
   // A read receipt the host writes after acceptance runs outside any pull, and the real host (session-life) does not wait
-  // for it. A network error or 5xx schedules a bounded re-pull of its own; a pull succeeding does not reset it.
+  // for it. A network error or 5xx writes the receipt again where it stands (bounded), never by pulling the row again.
   describe('a failed host read receipt', () => {
     const host = (cloud: FakeCloud, markRead: AgentInboxReaderDeps['markRead']) => {
       const accepted = new Set<string>()
@@ -371,12 +371,12 @@ describe('an enqueuing host (session-life)', () => {
       ? Object.assign(new Error('EgressError: egress connect: cloud.example'), { status: 0 })
       : Object.assign(new Error('mark_read_on_deliver failed'), { status })
 
-    it('is written by a re-pull without another message, and the row is delivered once', async () => {
+    it('is written again without another message or another pull, and the row is delivered once', async () => {
       vi.useFakeTimers()
       try {
         const cloud = cloudWith(1)
         let failNext = true
-        const { deps, delivered } = host(cloud, async (input) => {
+        const { deps, delivered, pulls } = host(cloud, async (input) => {
           if (failNext) { failNext = false; throw failing('network') }
           await cloud.markRead(input)
         })
@@ -386,20 +386,21 @@ describe('an enqueuing host (session-life)', () => {
         await vi.advanceTimersByTimeAsync(1_000)
         await vi.waitFor(() => expect(cloud.readRows.has(`${row(1).id}:${AGENT}`)).toBe(true))
         expect(delivered).toEqual([row(1).id])
+        expect(pulls()).toBe(1)
       } finally { vi.useRealTimers() }
     })
 
-    it('a receipt that keeps failing with a 5xx re-pulls a bounded number of times, even though every pull succeeds', async () => {
+    it('a receipt that keeps failing with a 5xx is written a bounded number of times, with no pull', async () => {
       vi.useFakeTimers()
       try {
         const cloud = cloudWith(1)
-        const { deps, delivered, pulls } = host(cloud, async () => { throw failing(503) })
+        let written = 0
+        const { deps, delivered, pulls } = host(cloud, async () => { written += 1; throw failing(503) })
         await pullAgentInbox(AGENT, deps)
         await vi.advanceTimersByTimeAsync(10 * 60_000)
-        // The first pull, then one re-pull per backoff round (1, 2, 4, 8, 16 s), then nothing more.
-        expect(pulls()).toBe(1 + 5)
-        await vi.advanceTimersByTimeAsync(10 * 60_000)
-        expect(pulls()).toBe(1 + 5)
+        // The first write, then one per backoff round (1, 2, 4 s), then nothing more.
+        expect(written).toBe(1 + 3)
+        expect(pulls()).toBe(1)
         expect(delivered).toEqual([row(1).id])
       } finally { vi.useRealTimers() }
     })
@@ -408,10 +409,11 @@ describe('an enqueuing host (session-life)', () => {
       vi.useFakeTimers()
       try {
         const cloud = cloudWith(1)
-        const { deps, pulls } = host(cloud, async () => { throw failing(403) })
+        let written = 0
+        const { deps, pulls } = host(cloud, async () => { written += 1; throw failing(403) })
         await pullAgentInbox(AGENT, deps)
         await vi.advanceTimersByTimeAsync(10 * 60_000)
-        expect(pulls()).toBe(1)
+        expect([written, pulls()]).toEqual([1, 1])
       } finally { vi.useRealTimers() }
     })
   })
