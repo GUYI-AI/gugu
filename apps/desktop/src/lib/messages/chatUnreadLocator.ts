@@ -6,6 +6,7 @@ import { chatHasUnread } from '@gugu/core/shared/ui/chatModels'
 import { rendererLogger } from '../log'
 import type { UnreadLocatorCommit } from '../chatUnreadLocatorWindow'
 
+const UNREAD_REVEAL_TIMEOUT_MS = 5_000
 const unreadLocatorLog = rendererLogger('chat/unread-locator')
 
 /** Where an unread opening lands: the first unread of the main line, and the first message there that calls on you. */
@@ -111,7 +112,7 @@ export function requestUnreadMessageReveal(target: OpenableUnreadTarget, isCurre
       if (error === undefined) resolve()
       else reject(error)
     }
-    const timer = window.setTimeout(() => finish(new Error(`Unread locator ${target.locator.message_id} was not rendered`)), 5000)
+    const timer = window.setTimeout(() => finish(new Error(`Unread locator ${target.locator.message_id} was not rendered`)), UNREAD_REVEAL_TIMEOUT_MS)
     const detail: UnreadMessageRevealRequest = {
       token, commit, viewport: viewport ?? 'primary',
       chatId: target.chatId,
