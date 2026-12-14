@@ -376,3 +376,26 @@ it('a wait queued behind a pause is no stop of the line\'s: the paused video sta
   expect(read.videos).toBe(1)
   expect(harness.container.querySelector('video')).toBe(video)
 })
+
+it.each([true, false])('a video read again from its stop plays on only if the person had it playing (playing=%s), whatever a failed replacement says', async (wasPlaying) => {
+  await renewing(async () => ({ videoUrl: 'blob:renewed', expiresAt: Date.now() + 3_600_000 }))()
+  await open(null, { kind: 'file', fileName: 'clip.mp4', mimeType: 'video/mp4', sizeBytes: 250_000_000, source: { kind: 'item', itemId: wasPlaying ? 'v16' : 'v17' } })
+  const video = harness.container.querySelector('video')!
+  await act(async () => { video.dispatchEvent(new Event('loadedmetadata')) })
+  playing(video, 0.33, 4)
+  Object.defineProperty(video, 'paused', { value: !wasPlaying, configurable: true })
+  await act(async () => { link.os(false) })
+  await failWith(video, 2) // its working element says what was wanted; the expired link is renewed
+  Object.defineProperty(video, 'paused', { value: true, configurable: true }) // the renewed load got nothing: paused, whatever was wanted
+  await failWith(video, 4, 0)
+  await act(async () => { link.os(true) })
+  await settle()
+  expect(read.videos).toBe(2)
+  const again = harness.container.querySelector('video')!
+  expect(again.autoplay).toBe(wasPlaying)
+  const pause = vi.spyOn(again, 'pause').mockImplementation(() => {})
+  Object.defineProperty(again, 'currentTime', { value: 0, writable: true, configurable: true })
+  await act(async () => { again.dispatchEvent(new Event('loadedmetadata')) })
+  expect(again.currentTime).toBe(0.33)
+  expect(pause).toHaveBeenCalledTimes(wasPlaying ? 0 : 1)
+})

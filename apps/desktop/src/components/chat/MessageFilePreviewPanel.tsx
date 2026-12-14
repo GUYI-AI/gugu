@@ -54,7 +54,7 @@ interface MessageFilePreviewPanelProps {
   videoUrl?: string
   onVideoError?: (video: HTMLVideoElement) => void
   /** Where the video plays from once loaded: where the line stopped it. Used once: every load is told back (`onVideoLoaded`). */
-  videoStartAt?: { at: number }
+  videoStartAt?: { at: number; play: boolean }
   /** The video's metadata loaded: its format plays here. */
   onVideoLoaded?: (video: HTMLVideoElement) => void
   /** The video ran out of what it has and waits for more (`waiting`): offline, that is the line's stop. */
@@ -347,10 +347,10 @@ function htmlCommentTarget({ x, y }: { x: number; y: number }, text: string, bod
   return { at: rect ?? new DOMRect(x, y, 0, 0), text, places: [] }
 }
 
-function PreviewVideo({ src, startAt, onLoaded, onWaiting, onError }: { src: string | undefined; startAt?: { at: number }; onLoaded?: (video: HTMLVideoElement) => void; onWaiting?: (video: HTMLVideoElement) => void; onError?: (video: HTMLVideoElement) => void }) {
+function PreviewVideo({ src, startAt, onLoaded, onWaiting, onError }: { src: string | undefined; startAt?: { at: number; play: boolean }; onLoaded?: (video: HTMLVideoElement) => void; onWaiting?: (video: HTMLVideoElement) => void; onError?: (video: HTMLVideoElement) => void }) {
   const video = useRef<HTMLVideoElement>(null)
   useReleaseMediaOnUnmount(video)
   // A place is used once, and every load is told back: a renewed link later in this element keeps the place its renewal
   // restores.
-  return <video ref={video} data-testid="message-file-preview-video" src={src} onLoadedMetadata={event => { if (startAt) event.currentTarget.currentTime = startAt.at; onLoaded?.(event.currentTarget) }} onWaiting={event => onWaiting?.(event.currentTarget)} onError={event => onError?.(event.currentTarget)} controls autoPlay playsInline className="block max-h-full w-full" />
+  return <video ref={video} data-testid="message-file-preview-video" src={src} onLoadedMetadata={event => { if (startAt) { event.currentTarget.currentTime = startAt.at; if (!startAt.play) event.currentTarget.pause() } onLoaded?.(event.currentTarget) }} onWaiting={event => onWaiting?.(event.currentTarget)} onError={event => onError?.(event.currentTarget)} controls autoPlay={startAt?.play !== false} playsInline className="block max-h-full w-full" />
 }

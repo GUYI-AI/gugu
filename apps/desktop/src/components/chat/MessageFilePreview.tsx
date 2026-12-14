@@ -301,7 +301,14 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
    */
   const unclearStop = useRef<number | null>(null)
   /** Where a video the line stopped was: the next video of the same file plays on from there, once (`onVideoLoaded`). */
-  const [videoStartAt, setVideoStartAt] = useState<{ at: number }>()
+  const [videoStartAt, setVideoStartAt] = useState<{ at: number; play: boolean }>()
+  /**
+   * Whether the person has this file's video playing, as the last element that worked said it (it had metadata): kept
+   * across renewals and reads again, ❌ taken from a replacement that failed with no bytes (it says paused whatever was
+   * wanted). A video read again from its stop plays on only if it was playing.
+   */
+  const videoPlaying = useRef(true)
+  const stopAt = (at: number) => setVideoStartAt({ at, play: videoPlaying.current })
   /** How many times the link came back during this read: a renewal compares it with its start (`@@@link-back`). */
   const linkReturns = useRef(0)
   /** The read on screen, for a renewal that ends after a newer read replaced the one it renewed. */
@@ -326,7 +333,7 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
     failedRefresh.current = null
     // Keep the same viewer mounted while its next revision loads: HTML restores its scroll in place.
     if (!currentId || shownResource.current !== resource) {
-      if (shownResource.current !== resource) setVideoStartAt(undefined)
+      if (shownResource.current !== resource) { setVideoStartAt(undefined); videoPlaying.current = true }
       setRead(null)
       void shownRelease.current?.(); shownRelease.current = undefined
     } else if (read?.error) setRead('rereading')
@@ -349,7 +356,7 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
         linkReturns.current += 1
         if (waitingOnLine.current) { waitingOnLine.current = false; setAttempt((n) => n + 1) }
         else if (stuckOnLine()) readOnFromStop(shownVideo.current!)
-        else if (unclearStop.current !== null) { setVideoStartAt({ at: unclearStop.current }); setAttempt((n) => n + 1) }
+        else if (unclearStop.current !== null) { stopAt(unclearStop.current); setAttempt((n) => n + 1) }
         else backWhileReading = true
       })
     // A read that lands after the preview closed is released below; a failure then is not read again.
@@ -422,7 +429,8 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
   }
   const readOnFromStop = (video: HTMLVideoElement) => {
     spentReturns.current = linkReturns.current
-    setVideoStartAt({ at: video.currentTime })
+    videoPlaying.current = true // stuck: it was playing
+    stopAt(video.currentTime)
     setAttempt((n) => n + 1)
   }
   const videoWaiting = (video: HTMLVideoElement) => {
@@ -430,13 +438,16 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
     // A wait queued behind a pause (or the end) is no stop of the line's: a paused video stays paused, and is not replaced.
     if (!streamed() || link.state() !== 'down' || video.paused || video.ended) return
     const current = shownRead.current
-    setVideoStartAt({ at: video.currentTime })
+    videoPlaying.current = true // waiting, not paused: it was playing
+    stopAt(video.currentTime)
     waitingOnLine.current = true
     setRead(row => row === current ? { ...row, ...previewFailure(Object.assign(new Error('video stream waits offline'), { code: 'OFFLINE' }), t) } : row)
   }
   const renewVideo = async (video: HTMLVideoElement) => {
     const current = read
     if (video.dataset.renewing) return
+    // What the person wanted is what a working element says: one with metadata (a failed replacement says paused regardless).
+    if (video.readyState >= HAVE_METADATA) videoPlaying.current = !video.paused
     // A video that stopped before its first frame's place was known (no metadata yet) is still where it was to start.
     const stoppedAt = video.readyState < HAVE_METADATA ? videoStartAt?.at ?? video.currentTime : video.currentTime
     const fail = (error?: unknown) => {
@@ -448,7 +459,7 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
       // again, so the read starts now, once for that return.
       if (failure.transient && file.source.kind !== 'hosted') {
         // Read again, it plays on from where this stop found it (each stop its own place: ❌ an earlier one's, ❌ 0).
-        setVideoStartAt({ at: stoppedAt })
+        stopAt(stoppedAt)
         if (linkReturns.current !== spentReturns.current && link.state() === 'up') { spentReturns.current = linkReturns.current; setAttempt((n) => n + 1); return }
         waitingOnLine.current = true
       }
@@ -472,16 +483,16 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
       fail(); return
     }
     video.dataset.renewing = 'true'
-    const time = stoppedAt, playing = !video.paused
+    const time = stoppedAt
     try {
       const next = await current.renew()
       // A newer read replaced the one renewed (another file, a read again): its answer moves nothing.
       if (shownRead.current !== current) return
       // Its place until the renewed link loads: a load that fails first plays on from there too (❌ 0). The line as the
       // renewed load begins is its mark.
-      setVideoStartAt({ at: time })
+      stopAt(time)
       markLoad()
-      video.addEventListener('loadedmetadata', () => { video.currentTime = time; if (playing) void video.play().catch(fail) }, { once: true })
+      video.addEventListener('loadedmetadata', () => { video.currentTime = time; if (videoPlaying.current) void video.play().catch(fail) }, { once: true })
       setRead(row => row === current ? { ...row, ...next } : row)
     } catch (error) { fail(error) } finally { delete video.dataset.renewing }
   }
