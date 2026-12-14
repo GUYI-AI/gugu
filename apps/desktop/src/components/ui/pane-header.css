@@ -17,6 +17,16 @@
   font-size: var(--font-size-xl);
   line-height: var(--lh-page);
 }
+/* U10: Messages, Partners and My are peer tabs. Use the same small title typography, not the generic page tier. */
+:is(
+  :is([data-phone-root-list='chats'], [data-phone-root-list='contacts']) > .gg-pane-header[data-mobile],
+  .gg-settings-nav-header[data-mobile][data-phone-header-row]
+) .gg-pane-heading .gg-pane-heading-title[data-title-level='page'] {
+  font-size: var(--phone-name, var(--font-prose-phone));
+  line-height: var(--phone-name-line, var(--lh-prose-phone));
+  font-weight: var(--font-weight-semibold);
+}
+
 .gg-pane-header .gg-pane-heading-subtitle {
   min-width: 0;
   color: var(--muted-fg);
