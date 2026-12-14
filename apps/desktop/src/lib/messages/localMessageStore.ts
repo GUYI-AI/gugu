@@ -31,7 +31,13 @@ const chatRange = (accountId: string, chatId: string) => IDBKeyRange.bound([acco
 
 function openDatabase(indexedDb: IDBFactory): Promise<IDBDatabase> {
   const opening = indexedDb.open(DB_NAME, 5)
+  let blocked = false
   opening.onupgradeneeded = (event) => {
+    // Rejecting on blocked does not cancel the native request. Roll back a late upgrade before touching the schema.
+    if (blocked) {
+      opening.transaction!.abort()
+      return
+    }
     const db = opening.result
     if (event.oldVersion < 1) {
       db.createObjectStore('messages', { keyPath: ['accountId', 'id'] }).createIndex('chat', ['accountId', 'chatId'])
@@ -56,7 +62,6 @@ function openDatabase(indexedDb: IDBFactory): Promise<IDBDatabase> {
     }
   }
   return new Promise((resolve, reject) => {
-    let blocked = false
     opening.onblocked = () => {
       blocked = true
       reject(new Error('Local message store upgrade is blocked by another open tab'))

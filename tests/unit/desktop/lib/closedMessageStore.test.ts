@@ -238,7 +238,7 @@ it('reads bounded sequence pages across a cold durable store, preserving overlay
   expect(getAll).not.toHaveBeenCalled()
 })
 
-it('preserves v4 history when an old connection delays the v5 index upgrade', async () => {
+it('leaves v4 unchanged after a blocked upgrade until the application explicitly retries', async () => {
   const f = fixture()
   const opening = f.factory.open('gugu.messages.v1', 4)
   opening.onupgradeneeded = () => {
@@ -263,6 +263,22 @@ it('preserves v4 history when an old connection delays the v5 index upgrade', as
     await notified
     expect(old.version).toBe(4)
   } finally { old.close() }
+  // This native v4 open queues behind the abandoned upgrade, not behind a second application request.
+  // If the abandoned request changed the physical version, the old client now gets VersionError.
+  const stillV4 = await requestResult(f.factory.open('gugu.messages.v1', 4))
+  try {
+    expect(stillV4.version).toBe(4)
+    const tx = stillV4.transaction('messages', 'readonly')
+    const done = transactionDone(tx)
+    const messages = tx.objectStore('messages')
+    expect([...messages.indexNames]).toEqual(['chat'])
+    expect(await requestResult(messages.get([f.a, 'kept-before-upgrade']))).toMatchObject({
+      message: { content: 'private cached message', seq: 1 },
+    })
+    await done
+  } finally { stillV4.close() }
+
+  // Only this intentional app retry should perform and commit the upgrade.
   expect((await store.page(f.a, { chatId: 'room', beforeSeq: 2, limit: 1 })).rows.map(row => row.id)).toEqual(['kept-before-upgrade'])
   const upgraded = await requestResult(f.factory.open('gugu.messages.v1'))
   try { expect(upgraded.version).toBe(5) } finally { upgraded.close() }
