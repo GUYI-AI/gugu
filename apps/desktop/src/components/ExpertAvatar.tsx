@@ -29,7 +29,11 @@ export function ExpertAvatar({ expert, size }: { expert: Pick<Expert, 'id' | 'sl
     return dataUrl(expertFaceSvg(face.svg, colors[theme]))
   }, [colors, expert.avatar, expert.slug, face, theme])
   if (!expert.avatar && colors && face?.slug !== expert.slug) {
-    return <span data-expert-avatar className="block flex-none rounded-full" style={{ width: size, height: size, background: colors[theme][0] }} aria-label={expert.name} />
+    return (
+      <svg data-expert-avatar className="block flex-none" width={size} height={size} viewBox="0 0 1 1" role="img" aria-label={expert.name}>
+        <circle cx="0.5" cy="0.5" r="0.5" fill={colors[theme][0]} />
+      </svg>
+    )
   }
   return (
     <div data-expert-avatar className="flex flex-none" onDragStart={event => event.preventDefault()}>

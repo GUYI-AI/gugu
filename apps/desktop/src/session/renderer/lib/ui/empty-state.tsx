@@ -18,7 +18,8 @@ export function EmptyState({ label, description, icon, action, className }: Empt
       )}
     >
       <div className="max-w-xs">
-        <PaneEmptyState captionAs="h2" caption={label} hint={description} icon={icon} action={action} />
+        <PaneEmptyState captionAs="h2" caption={label} hint={description} icon={icon} spacing="caller"
+          hintClassName="mt-1.5" action={action && <div className="mt-5">{action}</div>} />
       </div>
     </div>
   );
