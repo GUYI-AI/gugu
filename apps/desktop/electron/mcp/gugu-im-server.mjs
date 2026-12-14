@@ -590,11 +590,34 @@ const searchFilters = (args) => ({
  */
 async function replySourceOf(deps, chatId, messageId) {
   const source = await messageAs(deps, messageId, { chatId })
-  if (!source || source.id !== messageId) throw new Error(`reply source msg:${messageId} is not a message of this chat you can read`)
+  if (!source || source.id !== messageId) throw new Error(`msg:${messageId} is not a message of this chat you can read`)
   if (typeof source.is_whisper !== 'boolean' || !('thread_root_id' in source)) {
     throw new Error('messages_by_id_as must return thread_root_id and is_whisper: the database is older than this client')
   }
   return source
+}
+
+/**
+ * thread_root_id names the main-timeline message whose thread this send goes into. Each refusal says what to send instead.
+ */
+function assertThreadRoot({ kind, root, source, whisper }) {
+  const at = `thread_root_id=msg:${root.id}`
+  if (kind !== 'group') throw new Error(`message_send: only a group has threads, and this chat is a ${kind}; drop thread_root_id to send on its timeline`)
+  if (root.thread_root_id) {
+    throw new Error(`message_send: msg:${root.id} is itself in the thread of msg:${root.thread_root_id}; to send in that thread, use thread_root_id=msg:${root.thread_root_id}`)
+  }
+  if (root.is_whisper) throw new Error(`message_send: msg:${root.id} is a whisper, and a whisper has no thread; drop thread_root_id and reply to it with reply_to_message_id`)
+  if (whisper === true) throw new Error(`message_send: a whisper can only go to the main timeline; drop whisper to send in the thread (${at}), or drop thread_root_id to whisper`)
+  if (source && source.id !== root.id && source.thread_root_id !== root.id) {
+    const where = source.thread_root_id ? `in the thread of msg:${source.thread_root_id}` : 'on the main timeline'
+    throw new Error(`message_send: reply_to_message_id msg:${source.id} is ${where}, not in the thread of msg:${root.id}; quote a message of that thread, or drop one of the two`)
+  }
+}
+
+/** Where a sent message landed, as the receipt says it: a thread, or the chat's own timeline. */
+function landingOf(kind, threadRootId) {
+  if (threadRootId) return `thread msg:${threadRootId}`
+  return kind === 'topic' ? 'topic timeline' : 'main timeline'
 }
 
 function createSessionState() {
@@ -814,6 +837,7 @@ async function sendOwnerNotification(args, deps, target, recipients, file) {
   if (!deps.context.runHostAction) throw new Error('The sending native session host is unavailable; no owner notification was sent')
   if (recipients?.some(id => id !== target.owner)) throw new Error('An owner notification can address only your owner')
   if (args.reply_to_message_id) throw new Error('A proactive owner notification has no IM reply_to_message_id; omit that field')
+  if (args.thread_root_id) throw new Error('A proactive owner notification has no thread; omit thread_root_id')
   const requestId = randomUUID()
   const receipt = await deps.context.runHostAction({ action: 'owner-notify', request_id: requestId,
     agent_user_id: deps.context.agentId, text: args.text ?? '', ...(file ? { file } : {}) })
@@ -1753,14 +1777,16 @@ async function handleMessage(args, deps) {
   }
   const chatId = target.chatId
   if (args.action === 'send') {
-    // @@@reply-thread — 一条消息落在哪条线,只由它回的那条消息决定:回 thread 里的消息就进那个 thread,
-    // 其余都在主线。agent 的会话收它所有线上的消息(thread 也在内),所以 ❌ 按会话绑定一个 thread;
-    // schema 也不收 message_send 的 thread_root_id(写类不认识的键直接拒,见 createGuguImServer)。
+    // @@@reply-thread — 一条消息落在哪条线,由这次发送自己说:thread_root_id 发进那条主线消息的 thread;
+    // 不给就落在 reply_to 那条消息所在的线(回 thread 里的消息就在那个 thread,其余在主线)。reply_to 只引用,
+    // 从不开 thread。agent 的会话收它所有线上的消息(thread 也在内),所以 ❌ 按会话绑定一个 thread。
+    // 两个都给时,引用的必须是根本身或那个 thread 里的消息,否则报错,❌ 悄悄换落点。
     // #6835 悄悄话 = 标志位 + 只点一个人的 to_user_ids。合不合法(正好一人、不是自己、本 chat 成员)
     // 由库的写入口判一次(chat.enforce_whisper_rule),报错原样交给模型。这里只说库说不清的那一句:悄悄话不进 thread。
     // 回复就是带上 reply_to_message_id 的一次发送:消息挂在那条原消息下,下面三处寻址规则按它分叉。
     const replyToMessageId = String(args.reply_to_message_id ?? '').trim() || null
     const isReply = replyToMessageId !== null
+    const threadRootId = String(args.thread_root_id ?? '').trim() || null
     // @@@2083 稳定幂等键 + 单一 row 对象:insert 与「发送失败落盘」复用同一 row(零 drift),补投靠稳定
     // client_message_id 走 messages_client_dedup 去重。content 初始 = 原文,群聊 @ 一致性校验后回填修补文本。
     const row = buildMessageRow(deps.context, { id: randomUUID(), chatId, content: args.text, contentType: 'text', toUserIds: requestedRecipients, replyToMessageId, threadRootId: null })
@@ -1769,17 +1795,19 @@ async function handleMessage(args, deps) {
     let fileReceipt = null
     const attemptSend = async () => {
       // 发送边界只负责校验并写入消息。收件箱由读者在工具边界统一注入，发送工具不重复读取或消费它。
-      const [kind, memberRows, source] = await Promise.all([
+      const [kind, memberRows, source, root] = await Promise.all([
         chatKindOf(deps, chatId),
         memberRowsOfMyChat(chatId, deps),
         isReply ? replySourceOf(deps, chatId, replyToMessageId) : null,
+        threadRootId ? replySourceOf(deps, chatId, threadRootId) : null,
       ])
+      if (root) assertThreadRoot({ kind, root, source, whisper: args.whisper })
       assertStickerReuseGroup(kind, reuseSticker)
       const delivery = resolveReplyDelivery({ senderUserId: deps.context.agentId, source, toUserIds: requestedRecipients, whisper: args.whisper })
       if (!delivery) throw new Error('message_send: cannot resolve the participants of this whisper reply')
       const { isWhisper } = delivery
       let { toUserIds } = delivery
-      row.thread_root_id = source?.thread_root_id ?? null
+      row.thread_root_id = root ? root.id : source?.thread_root_id ?? null
       if (isWhisper && row.thread_root_id) {
         throw new Error(`message_send: a whisper can only go to the main timeline, and msg:${replyToMessageId} is in thread=${encodeTypedId('msg', row.thread_root_id)}; to say it in that thread, set whisper:false`)
       }
@@ -1920,7 +1948,8 @@ async function handleMessage(args, deps) {
     }
 
     // Once the write has committed, a failed receipt must never replay it through the auth retry above.
-    if (fileReceipt) return fileReceipt
+    const landing = landingOf(sentKind, row.thread_root_id)
+    if (fileReceipt) return JSON.stringify({ ...JSON.parse(fileReceipt), in: landing })
     const [delivery, flood] = await Promise.all([
       readSendReceipt(deps, chatId, row.id, requestedAction === 'send'),
       !socialGroup && (sentKind === 'group' || sentKind === 'topic') ? floodNotice(deps, chatId, sentKind) : '',
@@ -1929,7 +1958,7 @@ async function handleMessage(args, deps) {
     const success = requestedAction === 'topic-invite'
       ? `invited into the topic (id=${row.id}); the people named are participants now — keep talking with message_send and this topic's chat_id`
       // The link names the chat the message went to, as resolved here: the task timeline draws the sent message from it.
-      : `${isReply ? 'replied' : 'sent'} (id=${row.id}, link=${conversationLink(chatId, row.id)})`
+      : `${isReply ? 'replied' : 'sent'} (id=${row.id}, link=${conversationLink(chatId, row.id)}, in=${landing})`
     return success + (delivery.delivery_note ? `; ${delivery.delivery_note}` : '') + (delivery.recipient_note ? `. ${delivery.recipient_note}` : '') + flood
   }
   // 读历史 / 搜索按 **agent 自己**的可见域:MCP 拿的是主人的 JWT,直读 messages_view 判的是主人的
@@ -3566,12 +3595,13 @@ export const TOOL_DEFS = [
   {
     name: 'message_send',
     writer: true,
-    description: 'Set destination explicitly. A reply (reply_to_message_id) addresses that message\'s author unless to_user_ids says otherwise; to_user_ids: [] addresses no one. A file goes with the text as its caption: send a file the chat should look at this way; a file you only mention is a gugu-file:// link in the text. Independent, multiple distinct calls allowed. Sessions: session_message.',
+    description: 'Set destination explicitly. A reply (reply_to_message_id) addresses that message\'s author unless to_user_ids says otherwise; to_user_ids: [] addresses no one. To answer in a message\'s thread, give thread_root_id; the result\'s in says where it landed. A file goes with the text as its caption: send a file the chat should look at this way; a file you only mention is a gugu-file:// link in the text. Independent, multiple distinct calls allowed. Sessions: session_message.',
     schema: z.object({
       chat_id: chatIdSchema.describe(CHAT_ID_DESCRIPTION),
       to_user_ids: chatRecipientsSchema,
-      reply_to_message_id: z.string().min(1).optional().describe('The source message this replies to, in chat_id: its msg: id or #<seq>.'),
-      whisper: z.boolean().optional().describe('Only you and one recipient see it; no threads. Whisper replies inherit privacy; false explicitly publishes.'),
+      reply_to_message_id: z.string().min(1).optional().describe('The message this quotes, in chat_id: its msg: id or #<seq>. The reply goes where that message is (its thread, else the main timeline); it never opens a thread.'),
+      thread_root_id: z.string().min(1).optional().describe('Send in the thread of this main-timeline message (groups only): its msg: id or #<seq>. With reply_to_message_id, that message must be this root or in its thread.'),
+      whisper: z.boolean().optional().describe('Only you and one recipient see it; main timeline only. Whisper replies inherit privacy; false explicitly publishes.'),
       text: chatMessageTextSchema.optional().describe(CHAT_MESSAGE_TEXT_RULES),
       reuse_sticker_from: z.string().min(1).max(90).optional().describe(STICKER_REUSE_DESCRIPTION),
       sticker_name: z.string().min(1).max(64).optional().describe('Exact name from sticker_catalog. Sends one saved picture as an ordinary group image.'),

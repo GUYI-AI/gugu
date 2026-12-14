@@ -1365,7 +1365,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     const result = await client.callTool({ name: 'message_send', arguments: { chat_id: '101', text: 'hi', to_user_ids: ['user:alice'] } })
     const sent = h.calls.inserts[0][1] as { id: string; chat_id: string }
     expect(sent.chat_id).toBe('00000000-0000-4000-8000-000000000001')
-    expect(text(result)).toMatch(new RegExp(`^sent \\(id=msg:${sent.id}, link=gugu-chat://00000000-0000-4000-8000-000000000001/${sent.id}\\)`))
+    expect(text(result)).toMatch(new RegExp(`^sent \\(id=msg:${sent.id}, link=gugu-chat://00000000-0000-4000-8000-000000000001/${sent.id}, in=main timeline\\)`))
     await client.close()
   })
   test('message_send（成员合法）→ insert messages.text', async () => {
@@ -1404,7 +1404,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       chat_id: '00000000-0000-4000-8000-000000000001', to_user_ids: ['user:alice'], text: 'hello',
     } })
     const sent = h.calls.inserts[0][1] as { id: string; content: string }
-    expect(text(result)).toBe(`sent (id=msg:${sent.id}, link=gugu-chat://00000000-0000-4000-8000-000000000001/${sent.id})${note ? `. ${note}` : ''}`)
+    expect(text(result)).toBe(`sent (id=msg:${sent.id}, link=gugu-chat://00000000-0000-4000-8000-000000000001/${sent.id}, in=main timeline)${note ? `. ${note}` : ''}`)
     expect(reads.filter(name => ['agent_send_receipt', 'message_agent_delivery_blocks', 'get_agent_presence_batch'].includes(name))).toEqual(['agent_send_receipt'])
     expect(actions).not.toContain('devices')
     expect(actions).not.toContain('agent-status')
@@ -1440,7 +1440,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(result.isError).not.toBe(true)
     expect(h.calls.inserts).toHaveLength(1)
     const { id } = h.calls.inserts[0][1] as { id: string }
-    expect(text(result)).toBe(`sent (id=msg:${id}, link=gugu-chat://00000000-0000-4000-8000-000000000001/${id}); The message was sent, but recipient delivery could not be verified. Do not send it again.`)
+    expect(text(result)).toBe(`sent (id=msg:${id}, link=gugu-chat://00000000-0000-4000-8000-000000000001/${id}, in=main timeline); The message was sent, but recipient delivery could not be verified. Do not send it again.`)
     expect(order).toEqual(['receipt started', 'flood started', 'receipt failed'])
     await client.close()
   })
@@ -3838,19 +3838,6 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(chatResult).toEqual(expect.objectContaining({ message: expect.stringContaining('a file is at most 26214400') }))
     expect(h.calls.uploads).toHaveLength(0)
   })
-  // #1244 thread 归属由会话决定:message_send 没有 thread_root_id 这个参数。写类不认识的键直接拒、点名报回去,
-  // ❌ 静默删掉照发(那样模型以为自己指定了 thread)。
-  test.each([
-    ['send', { chat_id: '00000000-0000-4000-8000-000000000001', text: 'hi', thread_root_id: 'msg:OTHER-THREAD' }],
-    ['reply', { chat_id: '00000000-0000-4000-8000-000000000001', text: 'ok', reply_to_message_id: 'msg:m1', to_user_ids: ['user:alice'], thread_root_id: 'msg:OTHER-THREAD' }],
-  ])('%s: thread_root_id is not a parameter — refused by name, nothing written (#1244)', async (_, args) => {
-    const h = harness(['alice'])
-    const client = await connect(h.deps)
-    const r = await client.callTool({ name: 'message_send', arguments: args })
-    expect(r.isError).toBe(true)
-    expect(text(r)).toMatch(/不认识的参数 thread_root_id;合法参数:chat_id、to_user_ids、reply_to_message_id、whisper、text/)
-    expect(h.calls.inserts).toHaveLength(0)
-  })
 })
 describe('restRpc void/空 body 容忍 (#1216)', () => {
   const withFetch = async (impl: () => unknown, fn: () => Promise<void>) => {
@@ -4244,7 +4231,8 @@ describe('MCP 工具对外声明的入参 schema', () => {
     expect(JSON.stringify(lookupNumber)).toContain('user:')
     const reply = tools.find((tool) => tool.name === 'message_send')
     const replyProperties = (reply?.inputSchema as { properties?: Record<string, Record<string, unknown>> })?.properties
-    expect(replyProperties?.reply_to_message_id?.description).toContain('source message this replies to')
+    expect(replyProperties?.reply_to_message_id?.description).toContain('it never opens a thread')
+    expect(replyProperties?.thread_root_id?.description).toContain('Send in the thread of this main-timeline message')
     const sendDef = TOOL_DEFS.find((tool: { name: string }) => tool.name === 'message_send')
     const replyDef = TOOL_DEFS.find((tool: { name: string }) => tool.name === 'message_send')
     const historyDef = TOOL_DEFS.find((tool: { name: string }) => tool.name === 'message_history')
@@ -4696,6 +4684,67 @@ describe('message_send whisper (#6835)', () => {
     expect(r.isError).toBe(true)
     expect(text(r)).toMatch(/whisper can only go to the main timeline.*thread=msg:thread-1/)
     expect(h.calls.inserts).toHaveLength(0)
+  })
+
+  // thread_root_id puts the send in that message's thread; reply_to_message_id only quotes, where the quoted message is.
+  describe('thread_root_id', () => {
+    const rows = [
+      { id: 'root-1', seq: 3, sender_user_id: 'alice', to_user_ids: null, is_whisper: false, thread_root_id: null },
+      { id: 'm1', seq: 4, sender_user_id: 'alice', to_user_ids: null, is_whisper: false, thread_root_id: 'root-1' },
+      { id: 'main-2', seq: 5, sender_user_id: 'alice', to_user_ids: null, is_whisper: false, thread_root_id: null },
+      { id: 'w1', seq: 6, sender_user_id: 'alice', to_user_ids: ['agent-1'], is_whisper: true, thread_root_id: null },
+    ]
+    test('sends in the thread of a main-timeline message, by id or #seq, and says so', async () => {
+      const h = harness(['agent-1', 'alice'])
+      replyHistory(h, rows)
+      const r = await send(h, { thread_root_id: 'msg:root-1', to_user_ids: ['user:alice'] })
+      expect(text(r)).toMatch(/^sent \(id=msg:.*, in=thread msg:root-1\)/)
+      expect((await send(h, { thread_root_id: '#3', to_user_ids: ['user:alice'] })).isError).not.toBe(true)
+      expect(h.calls.inserts.map(([, row]) => row)).toEqual([
+        expect.objectContaining({ thread_root_id: 'root-1', reply_to_message_id: null }),
+        expect.objectContaining({ thread_root_id: 'root-1', reply_to_message_id: null }),
+      ])
+    })
+    test('a reply to a main-timeline message stays on the main timeline and says so', async () => {
+      const h = harness(['agent-1', 'alice'])
+      replyHistory(h, rows)
+      const r = await send(h, { reply_to_message_id: 'msg:main-2' })
+      expect(text(r)).toMatch(/^replied \(id=msg:.*, in=main timeline\)/)
+      expect(h.calls.inserts[0][1]).toMatchObject({ reply_to_message_id: 'main-2', thread_root_id: null })
+    })
+    test('with reply_to_message_id, quotes the root or a message of its thread inside the thread', async () => {
+      const h = harness(['agent-1', 'alice'])
+      replyHistory(h, rows)
+      expect((await send(h, { thread_root_id: 'msg:root-1', reply_to_message_id: 'msg:root-1' })).isError).not.toBe(true)
+      expect((await send(h, { thread_root_id: 'msg:root-1', reply_to_message_id: 'msg:m1' })).isError).not.toBe(true)
+      expect(h.calls.inserts.map(([, row]) => row)).toEqual([
+        expect.objectContaining({ thread_root_id: 'root-1', reply_to_message_id: 'root-1', to_user_ids: ['alice'] }),
+        expect.objectContaining({ thread_root_id: 'root-1', reply_to_message_id: 'm1', to_user_ids: ['alice'] }),
+      ])
+    })
+    test.each([
+      ['a root that is itself in a thread', { thread_root_id: 'msg:m1' }, /msg:m1 is itself in the thread of msg:root-1; to send in that thread, use thread_root_id=msg:root-1/],
+      ['a whisper root', { thread_root_id: 'msg:w1' }, /msg:w1 is a whisper, and a whisper has no thread/],
+      ['a whisper into a thread', { thread_root_id: 'msg:root-1', whisper: true, to_user_ids: ['user:alice'] }, /a whisper can only go to the main timeline; drop whisper to send in the thread \(thread_root_id=msg:root-1\)/],
+      ['a quote from elsewhere', { thread_root_id: 'msg:root-1', reply_to_message_id: 'msg:main-2' }, /reply_to_message_id msg:main-2 is on the main timeline, not in the thread of msg:root-1/],
+      ['a root this chat does not have', { thread_root_id: 'msg:nope' }, /msg:nope is not a message of this chat you can read/],
+    ])('refuses %s and writes nothing', async (_, args, refusal) => {
+      const h = harness(['agent-1', 'alice'])
+      replyHistory(h, rows)
+      const r = await send(h, args)
+      expect(r.isError).toBe(true)
+      expect(text(r)).toMatch(refusal)
+      expect(h.calls.inserts).toHaveLength(0)
+    })
+    test.each(['dm', 'topic'])('refuses a thread in a %s', async (kind) => {
+      const h = harness(['agent-1', 'alice'])
+      asChat(h, kind, ['agent-1', 'alice'])
+      replyHistory(h, rows)
+      const r = await send(h, { thread_root_id: 'msg:root-1', to_user_ids: ['user:alice'] })
+      expect(r.isError).toBe(true)
+      expect(text(r)).toMatch(new RegExp(`only a group has threads, and this chat is a ${kind}`))
+      expect(h.calls.inserts).toHaveLength(0)
+    })
   })
 })
 
