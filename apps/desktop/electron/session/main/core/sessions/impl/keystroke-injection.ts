@@ -2,7 +2,7 @@ import { getPlugin } from '../../agents/plugin-registry';
 import { resolveSessionpageSessionIntegration } from '@gugu/session-plugins/agents';
 import type { Pty } from '../../pty/pty';
 import { ptyOutputActivity } from '../../pty/pty-output-activity';
-import { writeWhenNoDraft } from '../../pty/terminal-input';
+import { writeHostInput } from '../../pty/terminal-input';
 import { log } from '../../../lib/logger';
 import type { Session } from '../../../../../../src/session/shared/core/sessions/sessions';
 import {
@@ -163,8 +163,8 @@ function deliveryPlan(session: Session, text: string): { error: Error } | Delive
 /**
  * Type one message: `beforeAdmission` is asked right before the first byte and again right before the submit key,
  * each time after any wait, so it answers for the moment the bytes go in.
- * The writes go through the PTY's one input entry (`terminal-input.ts`), which holds them back while the person
- * has an unsubmitted draft and keeps the whole message, submit key included, together on the PTY's input queue.
+ * The writes go through the PTY's one input entry (`terminal-input.ts`), which keeps the whole message, submit key
+ * included, together on the PTY's input queue and refuses it once the PTY no longer takes writes.
  */
 function typeMessage(
   args: { pty: Pty; session: Session; beforeAdmission?: () => void },
@@ -173,7 +173,7 @@ function typeMessage(
   const separationMs = resolveSessionpageSessionIntegration(args.session.providerId, 'tui')
     .terminalInput?.submitSeparationMs ?? 0;
   const admit = args.beforeAdmission;
-  return writeWhenNoDraft(args.pty, separationMs, async (write) => {
+  return writeHostInput(args.pty, separationMs, async (write) => {
     if (!plan.keystroke) {
       await write(`${plan.payload}${plan.submitSequence}`, admit);
       return;
