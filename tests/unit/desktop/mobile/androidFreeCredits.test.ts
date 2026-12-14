@@ -30,7 +30,8 @@ vi.mock('@/lib/sessionPublication', () => ({
 }))
 vi.mock('../../../../apps/desktop/src/mobile/phone-device/nativePhoneActions', () => ({ nativePhoneActions: { freeCreditsDeviceId: h.deviceId } }))
 
-const { startAndroidFreeCredits, readAndroidFreeCreditsStatus } = await import('../../../../apps/desktop/src/mobile/android-free-credits/startAndroidFreeCredits')
+const { startAndroidFreeCredits } = await import('../../../../apps/desktop/src/mobile/android-free-credits/startAndroidFreeCredits')
+const { readAndroidFreeCreditsStatus } = await import('../../../../apps/desktop/src/mobile/android-free-credits/androidFreeCreditsStatus')
 const settle = () => new Promise(resolve => setTimeout(resolve, 20))
 
 let stop: () => void = () => {}

@@ -1,5 +1,5 @@
 import { androidPushConfirmed, suppressAndroidLocalPushNotification } from '../mobile/android-push/androidPushState'
-import { readAndroidFreeCreditsStatus } from '../mobile/android-free-credits/startAndroidFreeCredits'
+import { readAndroidFreeCreditsStatus } from '../mobile/android-free-credits/androidFreeCreditsStatus'
 import { nativeAndroidAccountClosure } from './androidAccountClosure'
 import { nativeAndroidAccountClosureV2 } from './androidAccountClosureV2'
 import { nativePhoneAgentHostAvailable } from './phoneAgentHostCapability'

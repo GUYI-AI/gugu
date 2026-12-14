@@ -3,43 +3,17 @@
 import { Capacitor } from '@capacitor/core'
 import { officialServicesEnabled } from '@gugu/core/cloud/optionalServices'
 import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase'
-import {
-  claimDeviceFreeCredits,
-  readDeviceClaimStatus,
-  type DeviceClaimRecord,
-  type DeviceClaimStatus,
-  type DeviceClaimStore,
-} from '../../../shared/device-free-credits'
+import { claimDeviceFreeCredits } from '../../../shared/device-free-credits'
 import { authBoundedFetch } from '@/lib/authBoundedFetch'
 import { refreshSpendingPower } from '@/lib/billing'
 import { rendererLogger } from '@/lib/log'
 import { getRendererSession, observeRendererSession } from '@/lib/sessionPublication'
 import { nativePhoneActions } from '../phone-device/nativePhoneActions'
+import { androidClaimStore } from './androidFreeCreditsStatus'
 
-const STORE_KEY = 'gugu.deviceFreeCredits.v1'
 const log = rendererLogger('billing/device-claim')
 
 const available = () => Capacitor.getPlatform() === 'android' && Capacitor.isPluginAvailable('GuguPhoneActions')
-
-const localClaimStore: DeviceClaimStore = {
-  read: async () => {
-    try {
-      const parsed: unknown = JSON.parse(localStorage.getItem(STORE_KEY) ?? '{}')
-      return parsed && typeof parsed === 'object' ? parsed as DeviceClaimRecord : {}
-    } catch {
-      return {}
-    }
-  },
-  write: async (record) => { localStorage.setItem(STORE_KEY, JSON.stringify(record)) },
-}
-
-/** 「我的 → 账户」读这台手机给这个账号认领的结果(device_full 时提示)。 */
-export async function readAndroidFreeCreditsStatus(expectedUserId?: string): Promise<DeviceClaimStatus | null> {
-  const userId = getRendererSession()?.user.id
-  return userId && (expectedUserId === undefined || expectedUserId === userId)
-    ? readDeviceClaimStatus(localClaimStore, userId)
-    : null
-}
 
 export function startAndroidFreeCredits(): () => void {
   if (!available() || !officialServicesEnabled()) return () => {}
@@ -62,7 +36,7 @@ export function startAndroidFreeCredits(): () => void {
         if (error) throw new Error(error.message)
         return data
       },
-      store: localClaimStore,
+      store: androidClaimStore,
       warn: (message) => log.warn({ ownerUserId: auth.userId }, message),
     }, auth).then((status) => {
       if (status) log.info({ ownerUserId: auth.userId, status }, 'device free credits claim')
