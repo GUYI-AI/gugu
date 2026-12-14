@@ -83,7 +83,7 @@ async function answerOf(name: string, args: Record<string, unknown>): Promise<An
       return { data, error: null }
     }
     case 'list_rosters': return { data: { complete: true, people: [...new Set((args.p_chat_ids as string[]).flatMap(id => backend.rosters.get(id)?.seats.map(seat => (seat as string[])[0]!) ?? []))]
-      .map(id => ({ id, type: 'human', display_name: id })), rooms: (args.p_chat_ids as string[]).flatMap((id) => {
+      .map(id => ({ id, type: 'human', display_name: backend.people.get(id) ?? id })), rooms: (args.p_chat_ids as string[]).flatMap((id) => {
       const room = backend.rosters.get(id)
       return room ? [{ chat_id: id, complete: true, roster_v: room.v, seats: room.seats }] : []
     }) }, error: null }
