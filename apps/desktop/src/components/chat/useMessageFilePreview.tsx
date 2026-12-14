@@ -8,7 +8,7 @@ import { messageForUser } from '../../lib/userFacingError'
 import { platform } from '../../platform'
 import { Sheet } from '../ui/Sheet'
 import { useBackLayer } from '../ui/sheetStack'
-import { openLinkTarget, OpenSuperseded } from '../../lib/guguLinks'
+import { openLinkTarget, OpenOffline, OpenSuperseded } from '../../lib/guguLinks'
 import { MessageFilePreview, type PreviewFile } from './MessageFilePreview'
 import { isRenderableImage } from '@gugu/core/shared/imageMime.mjs'
 import { TrackCut } from '@renderer/features/tabs/pane-track-cut'
@@ -40,6 +40,11 @@ export function useMessageFilePreview({ mobile, visible, closeRightSurfaces, toa
   const opening = useRef(0)
   const restoreRef = useRef<(() => void) | null>(null)
   const open = useCallback((file: PreviewFile, message?: MessageItem, restore: () => void = () => {}) => {
+    const showHere = () => {
+      closeRightSurfaces()
+      restoreRef.current = restore
+      setPreview({ file, message, opening: ++opening.current })
+    }
     if (isRenderableImage(file.fileName, file.mimeType)) {
       openAttachmentImage(file.source, file.fileName, message ? { chatId: message.chat_id, messageId: message.id } : undefined)
       return
@@ -56,14 +61,15 @@ export function useMessageFilePreview({ mobile, visible, closeRightSurfaces, toa
         return openLinkTarget({ kind: 'file', itemId }, { message, restore, fileName: file.fileName })
       }).catch((error) => {
         if (error instanceof OpenSuperseded) return
+        // @@@open-offline - which App opens the file is the backend's answer; offline there is none, so the file opens in
+        // this preview, which says so and reads it once the link is back (`@@@link-back`), rather than nothing at all.
+        if (error instanceof OpenOffline) { showHere(); return }
         fileOpenLog.error({ error }, 'opening the group file failed')
         toast(downloadFailed, 'error', messageForUser(error))
       })
       return
     }
-    closeRightSurfaces()
-    restoreRef.current = restore
-    setPreview({ file, message, opening: ++opening.current })
+    showHere()
   }, [closeRightSurfaces, downloadFailed, hosted, toast, readOnly])
   const close = useCallback(() => {
     restoreRef.current = null

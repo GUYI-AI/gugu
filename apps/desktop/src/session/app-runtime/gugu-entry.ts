@@ -1,5 +1,6 @@
 // @@@engine-floor - first, so the App page's own code finds the APIs it calls on engines below them.
 import '../../lib/engine-polyfills';
+import { loadOnce } from '../../lib/loadOnce';
 import { applyThemeColors } from './theme-colors';
 import {
   APP_RUNTIME_CODEMIRROR_MODULE,
@@ -48,9 +49,8 @@ function install(): void {
   // the context from here on.
   if (raw.theme) document.documentElement.dataset.guguTheme = raw.theme;
   applyThemeColors(raw.themeColors);
-  let filesModule: Promise<FilesModule> | null = null;
   const gugu = createGugu(raw as GuguHost & Record<string, unknown>, {
-    files: () => (filesModule ??= import(/* @vite-ignore */ runtimeUrl(APP_RUNTIME_FILES_MODULE)) as Promise<FilesModule>),
+    files: loadOnce(() => import(/* @vite-ignore */ runtimeUrl(APP_RUNTIME_FILES_MODULE)) as Promise<FilesModule>),
     codemirror: () => import(/* @vite-ignore */ runtimeUrl(APP_RUNTIME_CODEMIRROR_MODULE)) as Promise<CodemirrorModule>,
     markdown: () => import(/* @vite-ignore */ runtimeUrl(APP_RUNTIME_MARKDOWN_MODULE)) as Promise<MarkdownModule>,
   });

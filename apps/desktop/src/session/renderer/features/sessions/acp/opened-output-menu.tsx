@@ -1,6 +1,4 @@
-import { messageForUser } from '@/lib/userFacingError';
 import { safeFailureLine } from '../gugu-reason';
-import { detectPlatform } from '@tanstack/react-hotkeys';
 import { useCallback, useMemo, type ReactElement } from 'react';
 import { useExternalMenuTrigger } from '@/components/ui/externalMenuTrigger';
 import type { OpenedOutput } from '@gugu/session-chat-ui';
@@ -8,47 +6,39 @@ import { openedFilePath } from '@gugu/session-chat-ui/opened-outputs';
 import type { ChatCommands } from '@renderer/lib/chat/chat-transcript';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { rpc } from '@renderer/lib/ipc';
-import { machineRegistry } from '@renderer/lib/machine-routing';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuShortcut,
 } from '@renderer/lib/ui/dropdown-menu';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { log } from '@renderer/utils/logger';
-import { reopenSessionOutput } from '../stores/open-file-in-file-editor';
-import { asProvisioned, getSessionPageStore } from '../stores/session-selectors';
-import { resolveWorkspacePath } from '../stores/workspace-path';
-import { workspaceRegistry } from '../stores/workspace-registry';
-
-const PLATFORM = detectPlatform();
-/** 与文件树右键「在访达中显示」同一个词(editor-file-tree)。 */
-const REVEAL_LABEL_KEY =
-  PLATFORM === 'mac' ? 'fileTree.revealFinder' : PLATFORM === 'windows' ? 'fileTree.revealExplorer' : 'fileTree.revealFileManager';
+import { openPathWithFailureToast, revealPathWithFailureToast } from '@renderer/lib/local-file-actions';
+import { useTranslation } from 'react-i18next';
+import { messageActionItems } from '@/components/chat/messageActionItems';
+import { sessionFilePlace } from '../stores/open-file-in-file-editor';
+import { placedFile } from '@/components/chat/messageLink';
 
 /**
- * 附件卡右边「侧边栏 ▾」那张菜单(#7193,「Open in ▾」):点整行是默认的「在侧边栏打开」
- * (对话右边并排,owner 10-15:「默认是打开在侧边栏」),这里列出全部打开方式。
+ * 附件卡右边「侧边栏 ▾」那张菜单(#7193,「Open in ▾」):点整行就是打开(在侧边栏,owner 10-15),这里只放单击做不到的事。
  *
- * 用默认应用打开 / 在访达中显示只在会话就跑在这台电脑上时给:另一台机器上的文件这台电脑开不了,
- * ❌ 摆两条点了必失败的项。复制失败原因去敏后显示并记录。
+ * 它出的行就是消息里同一个文件 / 网页链接的那几行(`messageActionItems` about 'link',@@@menu-target),只是外壳是这张下拉;
+ * 用默认应用打开 / 在访达中显示照 `placedFile` 只在这台电脑能做时给,❌ 摆点了必失败的项。复制失败原因去敏后显示并记录。
  */
 export function useOpenedOutputMenu({ projectId, sessionId }: { projectId: string; sessionId: string }): {
   commands: Pick<ChatCommands, 'outputOpenMode' | 'onOutputMenu'>;
   menu: ReactElement | null;
 } {
   const { translate } = useSessionMessages();
+  const { t } = useTranslation('messaging');
   // 「侧边栏 ▾」在 Solid 画的行里:按同一条 Trigger 规则(再点一次就关,按它不算点外面)。
-  const trigger = useExternalMenuTrigger<{ output: OpenedOutput; fromFileChange?: boolean }>();
+  const trigger = useExternalMenuTrigger<{ output: OpenedOutput }>();
   const { press } = trigger;
-  const local = machineRegistry.machineOf(projectId) === null;
 
   const commands = useMemo<Pick<ChatCommands, 'outputOpenMode' | 'onOutputMenu'>>(
     () => ({
       outputOpenMode: () => translate('transcript.outputMode.choose'),
-      onOutputMenu: ({ output, anchor, fromFileChange }) => press(anchor, { output, fromFileChange }),
+      onOutputMenu: ({ output, anchor }) => press(anchor, { output }),
     }),
     [translate, press]
   );
@@ -66,65 +56,31 @@ export function useOpenedOutputMenu({ projectId, sessionId }: { projectId: strin
     [translate]
   );
 
-  const reveal = useCallback(
-    async (path: string) => {
-      const result = await rpc.app.showItemInFolder(path).catch((error: unknown) => ({ success: false as const, error }));
-      if (!result.success) {
-        log.error({ error: result.error, path }, 'opened-output reveal failed');
-        toast({ title: translate('fileTree.showFailed'), description: messageForUser(result.error), variant: 'destructive' });
-      }
-    },
-    [translate]
-  );
-
-  const openWithApp = useCallback(
-    async (path: string) => {
-      const result = await rpc.app.openPath(path).catch((error: unknown) => ({ success: false as const, error }));
-      if (!result.success) {
-        log.error({ error: result.error, path }, 'opened-output openPath failed');
-        toast({ title: translate('transcript.outputMenu.app'), description: messageForUser(result.error), variant: 'destructive' });
-      }
-    },
-    [translate]
-  );
-
   const openInBrowser = useCallback(async (url: string) => {
     const result = await rpc.app.openExternal(url).catch((error: unknown) => ({ success: false as const, error }));
     if (result && 'success' in result && !result.success) log.error({ error: result.error, url }, 'opened-output openExternal failed');
   }, []);
 
   if (!trigger.opened) return { commands, menu: null };
-  const { value: { output, fromFileChange }, anchor } = trigger.opened;
+  const { value: { output }, anchor } = trigger.opened;
   // An Edited row names its file as the patch did, which may be relative to the working copy.
-  const provisioned = asProvisioned(getSessionPageStore(projectId, sessionId));
+  const place = sessionFilePlace(projectId, sessionId);
   const namedPath = openedFilePath(output);
-  const filePath = namedPath && resolveWorkspacePath(provisioned ? workspaceRegistry.get(projectId, provisioned.workspaceId)?.path : undefined, namedPath);
+  const file = namedPath ? placedFile(place, namedPath) : null;
+  const page = !file && output.kind === 'page' ? output.url : null;
+  const rows = messageActionItems({
+    about: 'link', isRetracted: false, content: null, linkKind: file ? 'path' : page ? 'web' : 'other',
+    ...(file ? {
+      ...(file.openWithApp ? { onOpenLinkWithApp: () => void openPathWithFailureToast(file.path, place.workspace) } : {}),
+      ...(file.reveal ? { onRevealLink: () => void revealPathWithFailureToast(file.path) } : {}),
+      onCopyLink: () => void copy(file.path, translate('fileTree.pathCopied')),
+    } : {}),
+    ...(page ? { onOpenLinkSystem: () => void openInBrowser(page), onCopyLink: () => void copy(page, translate('transcript.outputMenu.linkCopied')) } : {}),
+  }, t);
   const menu = (
     <DropdownMenu open onOpenChange={trigger.onOpenChange}>
       <DropdownMenuContent anchor={anchor} align="end" data-testid="opened-output-menu">
-        <DropdownMenuItem onClick={() => reopenSessionOutput(projectId, sessionId, output)}>
-          {translate(fromFileChange ? 'transcript.outputMenu.openFile' : 'transcript.outputMenu.side')}
-          {!fromFileChange && <DropdownMenuShortcut>{translate('transcript.outputMenu.default')}</DropdownMenuShortcut>}
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        {filePath ? (
-          <>
-            {local ? (
-              <>
-                <DropdownMenuItem onClick={() => void openWithApp(filePath)}>{translate('transcript.outputMenu.app')}</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => void reveal(filePath)}>{translate(REVEAL_LABEL_KEY)}</DropdownMenuItem>
-              </>
-            ) : null}
-            <DropdownMenuItem onClick={() => void copy(filePath, translate('fileTree.pathCopied'))}>{translate('session.copyPath')}</DropdownMenuItem>
-          </>
-        ) : output.kind === 'page' ? (
-          <>
-            <DropdownMenuItem onClick={() => void openInBrowser(output.url)}>{translate('transcript.outputMenu.browser')}</DropdownMenuItem>
-            <DropdownMenuItem onClick={() => void copy(output.url, translate('transcript.outputMenu.linkCopied'))}>
-              {translate('transcript.outputMenu.copyLink')}
-            </DropdownMenuItem>
-          </>
-        ) : null}
+        {rows.map((item) => <DropdownMenuItem key={item.key} onClick={item.onSelect}>{item.label}</DropdownMenuItem>)}
       </DropdownMenuContent>
     </DropdownMenu>
   );
