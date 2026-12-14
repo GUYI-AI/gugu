@@ -16,12 +16,14 @@ private func read(_ runtime: GuguJavaScriptRuntime, _ input: [String: Any]) thro
         let agent = UUID().uuidString.lowercased(), owner = UUID().uuidString.lowercased(), sender = UUID().uuidString.lowercased(), chat = UUID().uuidString.lowercased(), message = UUID().uuidString.lowercased(), replied = UUID().uuidString.lowercased(), thread = UUID().uuidString.lowercased()
         let rules = "Preserve privacy and original rules.\nDo not expose another chat."
         let row: [String: Any] = ["id": message, "chat_id": chat, "chat_kind": "group", "chat_public_id": 1234, "chat_name": "Synthetic group", "seq": 7, "content": "@Reader original ]]> <content> text", "content_type": "text", "sender_user_id": sender, "sender_type": "human", "sender_display_name": "Sender", "sender_gugu_number": 9876, "to_user_ids": [agent], "is_whisper": true, "listen_mode": "passive", "reply_to_message_id": replied, "reply_to_sender_user_id": sender, "reply_to_content": "Synthetic quoted source", "thread_root_id": thread, "is_thread_root": false, "created_at": "2026-11-08T00:00:00Z", "file_item_id": NSNull(), "file_blob_id": NSNull(), "client_message_id": NSNull(), "named_identities": [agent: ["display_name": "Reader", "type": "agent", "gugu_number": NSNull()]]]
-        let input: [String: Any] = ["agentUserId": agent, "ownerId": owner, "row": row, "threadMessages": [["sender_user_id": sender, "content": "Authoritative Agent-visible thread seed", "created_at": "2026-11-07T23:59:00Z"]]]
+        // A legacy row still carrying a thread root is delivered as any message of the chat: no thread fact, no thread history.
+        let input: [String: Any] = ["agentUserId": agent, "ownerId": owner, "row": row]
         let projected = try read(runtime, input), data = projected["data"] as? [String: Any], envelope = data?["envelope"] as? String ?? ""
         try require(projected["ok"] as? Bool == true && envelope.contains("<gugu_delivery") && envelope.contains("whisper_to=") && envelope.contains("<reply_to") && envelope.contains("<arrival>") && envelope.contains("message_send"), "Shared envelope lost routing/privacy/reply/return-tool facts")
-        try require(envelope.contains("Authoritative Agent-visible thread seed") && envelope.contains("user:\(agent)") && !envelope.contains("<group_rules"), "Shared thread bootstrap or mention identity was not retained")
-        try require((data?["route"] as? [String: Any])?["threadRootId"] as? String == thread && data?["sourceMessageId"] as? String == message, "Projection replaced source message/thread identity")
-        var cases = ["shared_sole_envelope_producer_preserves_privacy_reply_thread_and_mentions"]
+        try require(envelope.contains("user:\(agent)") && !envelope.contains("<group_rules"), "Shared mention identity was not retained")
+        try require(!envelope.contains("thread") && (data?["route"] as? [String: Any])?["threadRootId"] == nil, "A legacy thread root reached the delivery")
+        try require(data?["sourceMessageId"] as? String == message, "Projection replaced source message identity")
+        var cases = ["shared_sole_envelope_producer_preserves_privacy_reply_and_mentions"]
         // A server notice (a reaction, say) is a sender-less whisper to this agent: projected as an ordinary input, only for it.
         var notice = row; notice["sender_user_id"] = NSNull(); notice["sender_type"] = NSNull(); notice["content_type"] = "system"; notice["content"] = rules
         notice["reply_to_message_id"] = NSNull(); notice["reply_to_sender_user_id"] = NSNull(); notice["thread_root_id"] = NSNull()

@@ -196,5 +196,4 @@ export interface SessionAutonomyCapability {
 export interface SessionPromptBlocks {
   platform?: string;
   identity?: string;
-  threadBootstrap?: string;
 }

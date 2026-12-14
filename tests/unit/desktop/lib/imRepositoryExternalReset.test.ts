@@ -15,7 +15,7 @@ const owner = 'reset-fixture'
 const room = (id: string) => ({ chat_id: id, v: 1, seats: [] })
 const record: OutboxRecord = {
   clientMessageId: 'unsent', chatId: 'room', senderUserId: owner,
-  payload: { content: 'a local draft', contentType: 'text', toUserIds: null, replyToMessageId: null, threadRootId: null, isThreadRoot: false, isWhisper: false },
+  payload: { content: 'a local draft', contentType: 'text', toUserIds: null, replyToMessageId: null, isWhisper: false },
   state: 'pending', attempts: 0, lastError: null, enqueuedAt: '2026-12-12T00:00:00Z', updatedAt: '2026-12-12T00:00:00Z',
 }
 const ids = (rows: ReadonlyArray<{ [key: string]: unknown }>) => rows.map(row => String(row.id)).sort()

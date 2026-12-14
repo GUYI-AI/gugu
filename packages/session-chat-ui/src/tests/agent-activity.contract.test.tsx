@@ -260,7 +260,7 @@ describe('approved A2A activity', () => {
   });
   it('folds a group reply to the viewer into the same activity row, with no text and an exact source link', async () => {
     const base: ChatMessage = { ...ordinary('reply:sent:receipt'), text: 'I answered your question.',
-      sentAddresses: { target: { kind: 'chat', conversationId: 'group', whisper: false, threadRootId: null },
+      sentAddresses: { target: { kind: 'chat', conversationId: 'group', whisper: false },
         recipients: [`user:${me}`], confirmed: true, chatKind: 'group', replyTo: null } };
     const question = ordinary('The owner asks in the panel.', 'user');
     const t = await mount(800, [turn('ask', [question]), turn('reply', [base])]);
@@ -277,7 +277,7 @@ describe('approved A2A activity', () => {
   });
   it('keeps the running process in sight after a group reply to the viewer, and folds it once the turn ends', async () => {
     const reply: ChatMessage = { ...ordinary('reply:sent:receipt'), text: 'I answered your card.',
-      sentAddresses: { target: { kind: 'chat', conversationId: 'group', whisper: false, threadRootId: null },
+      sentAddresses: { target: { kind: 'chat', conversationId: 'group', whisper: false },
         recipients: [`user:${me}`], confirmed: true, chatKind: 'group', replyTo: null } };
     const card = ordinary('The owner hands over a card.', 'user');
     const t = await mount(800, [turn('in', [delivery('incoming')])]);
@@ -316,7 +316,7 @@ describe('approved A2A activity', () => {
   });
   it('keeps the run live while its last item is a group send, whoever the send names', async () => {
     const send = (id: string, recipients: string[]): ChatMessage => ({ ...ordinary(`${id}:sent:receipt`), text: `${id} text`,
-      sentAddresses: { target: { kind: 'chat', conversationId: 'group', whisper: false, threadRootId: null },
+      sentAddresses: { target: { kind: 'chat', conversationId: 'group', whisper: false },
         recipients, confirmed: true, chatKind: 'group', replyTo: null } });
     const liveLine = (t: Awaited<ReturnType<typeof mount>>) => !!t.host.querySelector('[data-slot="turn-process"][data-live="true"], [data-conversation-process][data-live="true"]');
     for (const [id, recipients] of [['to-viewer', [`user:${me}`]], ['progress', ['user:someone-else']]] as const) {
@@ -334,7 +334,7 @@ describe('approved A2A activity', () => {
     for (const [id, toUserIds] of [['group', undefined], ['peer', [peer]]] as const) {
       const t = await mount(800, [turn('in', [delivery('incoming')])]);
       const firstReply: ChatMessage = { ...ordinary(`first-${id}:sent:receipt`), text: 'Got it.',
-        sentAddresses: { target: { kind: 'chat', conversationId: 'group', whisper: false, threadRootId: null },
+        sentAddresses: { target: { kind: 'chat', conversationId: 'group', whisper: false },
           recipients: [`user:${me}`], confirmed: true, chatKind: 'group', replyTo: null } };
       const sleep = { kind: 'execute-tool-call' as const, id: `sleep-${id}`, seq: 0, toolCallId: `sleep-${id}`, title: 'Waiting for sleep',
         command: 'sleep 6', status: 'done' as const };
@@ -350,7 +350,7 @@ describe('approved A2A activity', () => {
   });
   it('joins a group reply to the viewer with adjacent agent activity in one row', async () => {
     const base: ChatMessage = { ...ordinary('reply:sent:receipt'), text: 'I answered your question.',
-      sentAddresses: { target: { kind: 'chat', conversationId: 'group', whisper: false, threadRootId: null },
+      sentAddresses: { target: { kind: 'chat', conversationId: 'group', whisper: false },
         recipients: [`user:${me}`], confirmed: true, chatKind: 'group', replyTo: null } };
     const t = await mount(800, [turn('a', [delivery('incoming')]), turn('reply', [base])]);
     expect(t.host.querySelectorAll('[data-agent-activity]')).toHaveLength(1);
@@ -358,7 +358,7 @@ describe('approved A2A activity', () => {
     expect(t.host.innerHTML).not.toContain('I answered your question.');
   });
   it('keeps the owner question and a direct send to the owner visible', async () => {
-    const target = { kind: 'chat' as const, conversationId: 'direct', whisper: false, threadRootId: null, recipientUserId: me };
+    const target = { kind: 'chat' as const, conversationId: 'direct', whisper: false, recipientUserId: me };
     const sent: ChatMessage = { ...ordinary('owner-send:sent:receipt'), text: 'The owner still sees this answer.', sentTo: target,
       sentAddresses: { target, recipients: [`user:${me}`], confirmed: true, chatKind: 'dm', replyTo: null } };
     const question = ordinary('The owner still sees this question.', 'user');

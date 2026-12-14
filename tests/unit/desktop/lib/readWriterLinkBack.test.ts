@@ -55,7 +55,7 @@ describe('a cloud read that could not be written goes out again when the link is
   it('a read still not written then waits for the next one (local is the fact)', async () => {
     vi.useFakeTimers()
     db.rpc.mockResolvedValue(offline)
-    await writeRead({ kind: 'thread', chatId: 'c', rootId: 'r', seq: chatSeq(4) })
+    await writeRead({ kind: 'main', chatId: 'c', seq: chatSeq(4) })
     await vi.advanceTimersByTimeAsync(25_000)
     const attempts = db.rpc.mock.calls.length
     back()
@@ -63,10 +63,10 @@ describe('a cloud read that could not be written goes out again when the link is
     expect(db.rpc).toHaveBeenCalledTimes(attempts + 1)
     expect(box.items()[0]).toMatchObject({ state: 'failed' })
     db.rpc.mockReset()
-    db.rpc.mockResolvedValue({ data: [{ stream_id: 'thread:c:r' }], error: null })
+    db.rpc.mockResolvedValue({ data: [{ stream_id: 'main:c' }], error: null })
     back()
     await vi.advanceTimersByTimeAsync(10)
-    expect(db.rpc).toHaveBeenCalledExactlyOnceWith('mark_stream_read', expect.objectContaining({ p_chat_id: 'c', p_thread_root_id: 'r', p_seq: 4 }))
+    expect(db.rpc).toHaveBeenCalledExactlyOnceWith('mark_stream_read', expect.objectContaining({ p_chat_id: 'c', p_thread_root_id: null, p_seq: 4 }))
     expect(box.items()).toEqual([])
   })
 
