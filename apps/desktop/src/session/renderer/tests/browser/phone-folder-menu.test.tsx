@@ -149,10 +149,49 @@ it('folders used before come first, each with its computer; another folder is on
   expect(part('phone-task-folder-card')).toBeNull()
 })
 
-it('shows the distinguishing end of same-named folders and keeps both exact choices', async () => {
-  const sameName = ['A', 'B'].map(end => `/home/me/sibling-project-folder-${end}/notes`)
+const collisionCases = [
+  {
+    kind: 'sibling parents',
+    folders: ['A', 'B'].map(letter => ({
+      path: `/home/me/sibling-project-folder-${letter}/notes`,
+      parent: `~/sibling-project-folder-${letter}`,
+      glyph: letter,
+    })),
+  },
+  {
+    kind: 'short-home aliases',
+    folders: ['alice', 'Shared', 'bob'].map(user => ({
+      path: `/Users/${user}/team/notes`,
+      parent: `…/${user}/team`,
+      glyph: user,
+    })),
+  },
+]
+
+function expectVisiblePathGlyph(textHolder: HTMLElement, path: string, glyph: string, bounds: HTMLElement) {
+  const text = [...textHolder.childNodes].find(node => node.nodeType === Node.TEXT_NODE && node.textContent?.includes(path))
+  expect(text, 'measure the path text, not the separator').toBeDefined()
+  const start = text!.textContent!.lastIndexOf(path) + path.lastIndexOf(glyph)
+  const word = document.createRange()
+  word.setStart(text!, start)
+  word.setEnd(text!, start + glyph.length)
+  expect(word.toString()).toBe(glyph)
+  const box = bounds.getBoundingClientRect()
+  const fragments = [...word.getClientRects()]
+  expect(fragments.length).toBeGreaterThan(0)
+  for (const rect of fragments) {
+    expect(rect.width).toBeGreaterThan(0)
+    expect(rect.left).toBeGreaterThanOrEqual(box.left - 1)
+    expect(rect.right).toBeLessThanOrEqual(box.right + 1)
+    expect(rect.top).toBeGreaterThanOrEqual(box.top - 1)
+    expect(rect.bottom).toBeLessThanOrEqual(box.bottom + 1)
+  }
+  expect(textHolder.scrollWidth).toBeLessThanOrEqual(textHolder.clientWidth + 1)
+}
+
+it.each(collisionCases)('$kind: shows the work location and keeps each exact choice', async ({ folders }) => {
   await open([computer('mini')], {
-    mounts: [folder('mini', '/home/me/unrelated', 1), ...sameName.map((path, index) => folder('mini', path, 2 + index))],
+    mounts: [folder('mini', '/home/me/unrelated', 1), ...folders.map(({ path }, index) => folder('mini', path, 2 + index))],
     width: 348, height: 694, locale: 'zh-CN',
   })
   expect([window.innerWidth, window.innerHeight]).toEqual([348, 694])
@@ -163,42 +202,21 @@ it('shows the distinguishing end of same-named folders and keeps both exact choi
   await expect.element(control).toHaveAccessibleName('工作位置 mini · unrelated')
   expect(part('phone-task-target-caption')?.querySelector('[data-collision-path]')).toBeNull()
   await openMenu()
-  for (const [index, path] of sameName.entries()) {
+  for (const { path, parent, glyph } of folders) {
     const row = byPath(path)
     expect(row.getAttribute('aria-checked')).toBe('false')
-    const parent = [...row.querySelectorAll('span')].find(node => !node.children.length && node.textContent?.includes('~/sibling-project-folder-'))!
-    expect(parent).toBeDefined()
-    const text = parent.firstChild!
-    const end = document.createRange()
-    end.setStart(text, text.textContent!.length - 1)
-    end.setEnd(text, text.textContent!.length)
-    const glyph = end.getBoundingClientRect()
-    const detail = parent.parentElement!.getBoundingClientRect()
-    expect(end.toString()).toBe(index === 0 ? 'A' : 'B')
-    expect(glyph.width).toBeGreaterThan(0)
-    expect(glyph.left).toBeGreaterThanOrEqual(detail.left - 1)
-    expect(glyph.right).toBeLessThanOrEqual(detail.right + 1)
-    expect(glyph.top).toBeGreaterThanOrEqual(detail.top - 1)
-    expect(glyph.bottom).toBeLessThanOrEqual(detail.bottom + 1)
-    expect(parent.scrollWidth).toBeLessThanOrEqual(parent.clientWidth + 1)
+    const text = [...row.querySelectorAll('span')].find(node => !node.children.length && node.textContent?.includes(parent))!
+    expect(text).toBeDefined()
+    expectVisiblePathGlyph(text, parent, glyph, text.parentElement!)
   }
-  for (const [index, path] of sameName.entries()) {
+  for (const { path, parent, glyph } of folders) {
     await page.elementLocator(byPath(path)).click()
-    const label = `mini · notes · ~/sibling-project-folder-${index === 0 ? 'A' : 'B'}`
+    const label = `mini · notes · ${parent}`
     await expect.element(control).toHaveAccessibleName(`工作位置 ${label}`)
     const caption = part('phone-task-target-caption')!
     const place = [...caption.children].find((item): item is HTMLElement => item instanceof HTMLElement && item.textContent === label)!
     expect(place).toBeDefined()
-    const word = document.createRange()
-    const text = place.firstChild!
-    word.setStart(text, label.length - 1)
-    word.setEnd(text, label.length)
-    const edge = word.getBoundingClientRect()
-    const box = caption.getBoundingClientRect()
-    expect(edge.width).toBeGreaterThan(0)
-    expect(edge.right).toBeLessThanOrEqual(box.right + 1)
-    expect(edge.bottom).toBeLessThanOrEqual(box.bottom + 1)
-    expect(place.scrollWidth).toBeLessThanOrEqual(place.clientWidth + 1)
+    expectVisiblePathGlyph(place, parent, glyph, caption)
     await openMenu()
     expect(rows('phone-task-folder').filter(row => row.getAttribute('aria-checked') === 'true')
       .map(row => row.dataset.optionId)).toEqual([`mini\u0000${path}`])
