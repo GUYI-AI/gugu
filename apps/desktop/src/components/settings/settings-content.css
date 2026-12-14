@@ -337,22 +337,6 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   /* The common Sheet supplies an inline top-only radius for its edge-to-edge presentation. */
   border-radius: calc(var(--radius-control) + var(--spacing-lg)) !important;
 }
-[data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-feedback-title {
-  font-size: var(--font-prose-phone);
-  line-height: var(--lh-prose-phone);
-  letter-spacing: -.02em;
-}
-[data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-feedback-form {
-  --feedback-heading-start: calc(var(--spacing-2xl) + var(--spacing-sm));
-}
-[data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-feedback-form > .gg-phone-settings-info-grip {
-  min-height: var(--feedback-heading-start);
-}
-[data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-feedback-close {
-  inset-block-start: var(--feedback-heading-start);
-  inset-inline-end: 31px;
-  color: var(--fg);
-}
 [data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-feedback-shots-label > span {
   margin-inline-start: var(--spacing-sm);
 }
@@ -776,42 +760,11 @@ div.phone-market { padding-block-start: var(--spacing-md); }
   margin: var(--spacing-sm);
   border-radius: calc(var(--radius-control) + var(--spacing-lg)) !important; /* Sheet owns the default inline radius. */
 }
-.gg-phone-settings-info-grip {
-  position: relative;
-  flex: none;
-}
-:is(.gg-sheet-content[data-sheet-mobile=true], .gg-feedback-form) > .gg-phone-settings-info-grip > .gg-phone-sheet-drag-handle[data-slot='icon-button'] {
-  position: absolute;
-  inset-block-start: 0;
-  inset-inline: 0;
-  margin-inline: auto;
-  height: var(--control-h-sm);
-  min-height: var(--control-h-sm);
-}
-.gg-phone-settings-info-grip > .gg-phone-sheet-drag-handle > span {
-  width: 36px;
-  height: var(--spacing-xs);
-  background: var(--selected);
-}
 .gg-phone-settings-info-body {
-  padding: var(--spacing-xl) var(--spacing-xl) calc(var(--spacing-xl) + var(--spacing-xs));
+  padding: 0 var(--spacing-xl) calc(var(--spacing-xl) + var(--spacing-xs));
   min-height: 0;
   overflow: auto;
 }
-.gg-phone-settings-info-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--spacing-sm);
-  margin-block-end: var(--spacing-sm);
-  color: var(--fg);
-}
-.gg-phone-settings-info-head h2 {
-  font-size: var(--font-prose-phone);
-  line-height: var(--lh-prose-phone);
-  font-weight: var(--font-weight-semibold);
-}
-.gg-phone-settings-info-head [data-slot='icon-button'] { color: var(--fg); }
 .gg-phone-settings-info-body p,
 .gg-phone-install-origin {
   font-size: var(--font-caption);
@@ -825,12 +778,10 @@ div.phone-market { padding-block-start: var(--spacing-md); }
   gap: var(--spacing-sm);
   padding: var(--spacing-lg) calc(var(--spacing-2xl) + var(--spacing-sm)) max(calc(var(--spacing-2xl) + var(--spacing-sm)), env(safe-area-inset-bottom));
 }
-.gg-phone-install-consent .gg-phone-install-requester > [id],
 .gg-phone-install-consent [data-testid='app-consent-details'] > summary {
   font-size: var(--font-prose-phone);
   line-height: var(--lh-prose-phone);
 }
-.gg-phone-install-consent .gg-phone-install-requester > [id] { font-weight: var(--font-weight-semibold); }
 .gg-phone-install-consent [data-testid='app-consent-details'] {
   margin-block-start: 0 !important; /* ConsentDetails supplies a shared !mt-2 for desktop. */
 }

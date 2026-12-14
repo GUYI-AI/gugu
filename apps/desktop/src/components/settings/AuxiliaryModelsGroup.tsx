@@ -1,7 +1,6 @@
-import { PhoneSheetHandle } from '@/mobile/PhoneSheetHandle';
+import { PhoneBottomSheetHeader } from '@/mobile/PhoneBottomSheetHeader';
 import { useEffect, useId, useState } from 'react';
-import { useTranslation } from 'react-i18next';
-import { Info, X } from '@/lib/icons';
+import { Info } from '@/lib/icons';
 import { IconButton } from '@/components/ui/IconButton';
 import { Sheet } from '@/components/ui/Sheet';
 import { platform } from '@/platform';
@@ -51,7 +50,6 @@ function VoiceOnlyAuxiliaryModelsGroup() {
 function VoiceInputModelRow() {
   const { translate } = useSessionMessages();
   const mobile = useMobileShell();
-  const { t } = useTranslation();
   const [infoOpen, setInfoOpen] = useState(false);
   const infoTitleId = useId();
   const closeInfo = () => setInfoOpen(false);
@@ -82,14 +80,8 @@ function VoiceInputModelRow() {
       }}
     </SettingValue>{mobile && <IconButton size="sm" className="gg-phone-settings-info-button" aria-label={label} data-testid="voice-input-info-open" onClick={() => setInfoOpen(true)}><Info /></IconButton>}</>} />
     {mobile && <Sheet open={infoOpen} onClose={closeInfo} mobileFitContent mobileViewportRoot dimNested focusFrame testId="voice-input-info-sheet" titleId={infoTitleId}>
-      <div className="gg-phone-settings-info-grip">
-        <PhoneSheetHandle onDismiss={closeInfo} />
-      </div>
+      <PhoneBottomSheetHeader title={label} titleId={infoTitleId} onClose={closeInfo} closeButtonProps={{ 'data-testid': 'voice-input-info-close' }} />
       <div className="gg-phone-settings-info-body">
-        <div className="gg-phone-settings-info-head">
-          <h2 id={infoTitleId}>{label}</h2>
-          <IconButton size="md" aria-label={t('dialog.close')} data-testid="voice-input-info-close" onClick={closeInfo}><X /></IconButton>
-        </div>
         <p>{hint}</p>
       </div>
     </Sheet>}

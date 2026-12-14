@@ -48,6 +48,12 @@ it.each([{ width: 348, height: 694 }, { width: 1100, height: 800 }])('renders th
       await vi.waitFor(() => expect(document.activeElement).toBe(sheet.element()))
       expect(confirm.getBoundingClientRect().top).toBeGreaterThan(cancel.getBoundingClientRect().bottom)
       const bounds = sheet.element().getBoundingClientRect()
+      const header = sheet.element().querySelector('.gg-phone-bottom-sheet-header')!
+      expect(header.querySelector('h2')?.id).toBe(sheet.element().getAttribute('aria-labelledby'))
+      const grip = header.querySelector('.gg-phone-sheet-drag-handle > span')!.getBoundingClientRect()
+      expect([grip.width, grip.height]).toEqual([36, 4])
+      expect(grip.top - bounds.top - (sheet.element() as HTMLElement).clientTop).toBeCloseTo(12, 0)
+      expect(header.querySelector('.gg-phone-bottom-sheet-close')?.getBoundingClientRect().width).toBe(44)
       expect(bounds.left).toBeCloseTo(8, 0)
       expect(width - bounds.right).toBeCloseTo(8, 0)
       expect(getComputedStyle(confirm).backgroundColor).toBe('rgb(10, 10, 10)')
@@ -59,6 +65,7 @@ it.each([{ width: 348, height: 694 }, { width: 1100, height: 800 }])('renders th
       expect(Number.parseFloat(getComputedStyle(note).fontSize)).toBeLessThan(Number.parseFloat(getComputedStyle(permission).fontSize))
       await expect.element(sheet.getByText('来自咕咕市场', { exact: true })).toBeVisible()
     } else {
+      expect(sheet.element().querySelector('.gg-phone-bottom-sheet-header')).toBeNull()
       expect(confirm.getBoundingClientRect().left).toBeGreaterThan(cancel.getBoundingClientRect().right)
       expect(confirm.getBoundingClientRect().top).toBeCloseTo(cancel.getBoundingClientRect().top)
     }

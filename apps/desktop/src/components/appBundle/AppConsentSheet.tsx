@@ -1,3 +1,4 @@
+import { PhoneBottomSheetHeader } from '@/mobile/PhoneBottomSheetHeader'
 import { useEffect, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -144,13 +145,15 @@ function InstallConsentSheet() {
   return (
     // The visible title names the sheet (`titleId`): without it the sheet adds a hidden copy, and the title is read twice.
     <Sheet onClose={() => answer('dismissed')} desktopWidth="440px" mobileFitContent={mobile} focusFrame={mobile} testId="app-consent-sheet" titleId={titleId} zIndex="var(--z-settings-modal)">
+      {mobile && <PhoneBottomSheetHeader title={ask.title} titleId={titleId} onClose={() => answer('dismissed')}
+        leading={ask.requester ? <RequesterFace requester={ask.requester} /> : undefined} />}
       <div className={mobile ? "gg-phone-install-consent flex min-h-0 flex-1 flex-col" : "flex min-h-0 flex-1 flex-col gap-3 !p-5"}>
-        <div className="gg-phone-install-requester flex items-center gap-2">
+        {!mobile && <div className="flex items-center gap-2">
           {ask.requester ? <RequesterFace requester={ask.requester} /> : null}
           <div id={titleId} className="min-w-0 text-[length:var(--font-title)] font-semibold text-[var(--fg)]">
             {ask.title}
           </div>
-        </div>
+        </div>}
         <div className={`gg-phone-install-copy min-h-0 flex-1 overflow-auto text-[length:var(--font-body)] text-[var(--text-secondary)]${mobile ? " [&>div:first-of-type>ul]:pl-0!" : ""}`} data-tools-note={copy.hasToolsNote || undefined}>
           {copy.marketSource && <p className="gg-phone-install-origin">{copy.marketSource}</p>}
           <ConsentBody description={copy.description} details={ask.details} />

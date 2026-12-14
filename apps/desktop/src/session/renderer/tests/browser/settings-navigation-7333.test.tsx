@@ -203,7 +203,9 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
     await vi.waitFor(() => {
       const popup = rules.element();
       const rulesBox = popup.getBoundingClientRect();
-      const grip = popup.querySelector('.gg-phone-sheet-drag-handle > span')!;
+      const header = popup.querySelector('.gg-phone-bottom-sheet-header')!;
+      expect(header.querySelector('h2')?.id).toBe(popup.getAttribute('aria-labelledby'));
+      const grip = header.querySelector('.gg-phone-sheet-drag-handle > span')!;
       const gripBox = grip.getBoundingClientRect();
       expect([gripBox.width, gripBox.height]).toEqual([36, 4]);
       expect(gripBox.top - (rulesBox.top + (popup as HTMLElement).clientTop)).toBeCloseTo(12, 0);

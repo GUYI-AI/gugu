@@ -1,10 +1,10 @@
-import { PhoneSheetHandle } from '@/mobile/PhoneSheetHandle'
+import { PhoneBottomSheetHeader } from '@/mobile/PhoneBottomSheetHeader'
 import { useId, useState, type ReactNode } from 'react'
 import { replica, useReplica } from '../../lib/replica'
 import { Unknown } from '../ui/Unknown'
 import { useTranslation } from 'react-i18next'
 import { formatBytes } from '@gugu/core/cloud/serverMachineHealth'
-import { Info, Monitor, X } from '@/lib/icons'
+import { Info, Monitor } from '@/lib/icons'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { IconButton } from '../ui/IconButton'
 import { Sheet } from '../ui/Sheet'
@@ -44,7 +44,6 @@ const fileStorageOverview = replica({
 
 export function FileStorageDashboard() {
   const { t } = useTranslation('settings')
-  const { t: tCommon } = useTranslation()
   const mobile = useMobileShell()
   const [rulesOpen, setRulesOpen] = useState(false)
   const rulesTitleId = useId()
@@ -161,14 +160,8 @@ export function FileStorageDashboard() {
       </section>
 
       {mobile && <Sheet open={rulesOpen} onClose={closeRules} mobileFitContent mobileViewportRoot dimNested focusFrame testId="file-storage-rules-sheet" titleId={rulesTitleId}>
-        <div className="gg-phone-settings-info-grip">
-          <PhoneSheetHandle onDismiss={closeRules} />
-        </div>
+        <PhoneBottomSheetHeader title={rulesLabel} titleId={rulesTitleId} onClose={closeRules} closeButtonProps={{ 'data-testid': 'file-storage-rules-close' }} />
         <div className="gg-phone-settings-info-body">
-          <div className="gg-phone-settings-info-head">
-            <h2 id={rulesTitleId}>{rulesLabel}</h2>
-            <IconButton size="md" aria-label={tCommon('dialog.close')} data-testid="file-storage-rules-close" onClick={closeRules}><X /></IconButton>
-          </div>
           <p>{rules}</p>
         </div>
       </Sheet>}
