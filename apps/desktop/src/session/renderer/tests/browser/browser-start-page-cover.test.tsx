@@ -189,9 +189,12 @@ it('reports a page that scrolls under an overlay already open as occluded in its
     </div>
   </>);
   await until('the page is shown beside the overlay', () => modes().at(-1) === 'shown');
-  await new Promise((resolve) => setTimeout(resolve, 300));
+  // Right after a look (within a frame of it), not after the busy interval has passed.
+  const scroller = harness.container.querySelector<HTMLElement>('[data-testid="scroller"]')!;
+  scroller.scrollTop = 10;
+  await nextFrame();
   ipc.browser.layoutPage.mockClear();
-  harness.container.querySelector<HTMLElement>('[data-testid="scroller"]')!.scrollTop = 250;
+  scroller.scrollTop = 250;
   await until('the scrolled page is reported', () => modes().length > 0);
   expect(modes()[0]).toBe('occluded');
 });

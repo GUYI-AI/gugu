@@ -132,7 +132,9 @@ export function BrowserPageSurface({
         box.right > 0 && // a cell at nothing is moved out of the window
         isElementVisible(element, { opacity: true });
       const moved = !lastSent.endsWith(`:${Math.round(rect.left)},${Math.round(rect.top)},${Math.round(rect.width)},${Math.round(rect.height)}`);
-      if (onScreen && (coveredRef.current || ((sample || moved) && now - lastOcclusionCheck >= OCCLUSION_CHECK_MS))) {
+      // Moved by a scroll since what was last sent: sampled now, whatever the last look was — its first report at the new
+      // place must carry what covers it there. Frames of a motion (`sample`) stay at one look per OCCLUSION_CHECK_MS.
+      if (onScreen && (coveredRef.current || (moved && !sample) || ((sample || moved) && now - lastOcclusionCheck >= OCCLUSION_CHECK_MS))) {
         lastOcclusionCheck = now;
         occluded = coveredRef.current || isBrowserPageOccluded(element, rect);
       }
