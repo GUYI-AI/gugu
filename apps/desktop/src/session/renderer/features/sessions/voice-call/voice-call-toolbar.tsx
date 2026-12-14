@@ -46,7 +46,7 @@ function CallWaveRing({ level }: { level: number }) {
   }, [level])
 
   return <canvas ref={canvasRef} width={132} height={132} aria-hidden="true" data-call-level-ring
-    className="pointer-events-none absolute inset-0 size-full text-[#566cc2] dark:text-[#93aaff]" />
+    className="pointer-events-none absolute inset-0 size-full text-[var(--file-blue)]" />
 }
 
 function drawWaveRing(context: CanvasRenderingContext2D, time: number, level: number, color: string, opacity: number) {
