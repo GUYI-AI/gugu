@@ -53,25 +53,28 @@ export function keepComposerDraft(store: AcpChatStore, machine: string | null | 
 export function captureComposerDraft(store: AcpChatStore, editorRef: RefObject<PromptEditorRef | null>) {
   const editor = editorRef.current;
   const revision = store.draftSubmissionId;
-  const sent = store.draftText;
   const binding = bindings.get(store);
   const submitted = binding?.saved ?? revision;
   const account = binding?.account ?? sessionInputs().accountId;
   const id = store.runtimeSessionId;
-  // Words typed on after Enter, before the outbox accepts (often the next pinyin already composing), change the draft.
-  // Only they stay: the accepted words come off its start. Any other edit keeps the whole draft.
-  const keepLaterWords = () => {
-    if (!sent || store.draftText.length <= sent.length || !store.draftText.startsWith(sent)) return;
-    if (editor && editorRef.current === editor) editor.dropLeading(sent);
-    else projectText(store, store.draftText.slice(sent.length));
-  };
+  // Words typed after Enter, before the outbox accepts (often the next pinyin already composing), change the draft's
+  // version. The sent words still come off it, unless the person edited them meanwhile; the later words stay.
+  const sent = editor?.followSent() ?? null;
+  // The editor no longer shows this draft (it changed elsewhere, as an offline writer's text in a hidden pane): keep it.
+  const keepLaterWords = () => editor?.getText() !== store.draftText ? sent?.release() : sent?.drop((rest, whole) => {
+    // The editor went first: settle the store and the saved row, unless the draft changed elsewhere since.
+    if (store.draftText !== whole || (bindings.get(store)?.account ?? sessionInputs().accountId) !== account) return;
+    projectText(store, rest);
+    if (binding && sessionInputs().valid()) writeNativeOfflineDraft(binding.machine, id, rest);
+  });
   return () => {
     const current = bindings.get(store);
     const target = binding ?? (current?.account === account ? current : undefined);
     if (target && (typeof submitted !== 'string' || target.saved) &&
         !clearCapturedNativeDraft(target.account, target.machine, id, submitted)) { keepLaterWords(); return; }
-    if (revision === store.draftSubmissionId && current?.account === binding?.account) projectText(store, '');
+    if (revision === store.draftSubmissionId && current?.account === binding?.account) { sent?.release(); projectText(store, ''); }
     else if (current?.account === binding?.account) keepLaterWords();
+    else sent?.release();
     if (editor && editorRef.current === editor && !store.draftText) editor.clear();
   };
 }

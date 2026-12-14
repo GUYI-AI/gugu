@@ -18,6 +18,7 @@ import { CONTENT_MENU_EVENT, type ContentMenuRequest } from '@gugu/session-share
 import { cx } from '@session-ui/styles/utilities/cx';
 import { EditorContent, useEditor, type Editor } from '@tiptap/react';
 import { Slice, type Node as ProseMirrorNode } from '@tiptap/pm/model';
+import type { Transaction } from '@tiptap/pm/state';
 import type { EditorProps } from '@tiptap/pm/view';
 import { StarterKit } from '@tiptap/starter-kit';
 import type { SuggestionKeyDownProps, SuggestionProps } from '@tiptap/suggestion';
@@ -238,6 +239,8 @@ function makeSuggestionRender<T>(
 
 /** A transaction the host made (clear, setText, image sync), as opposed to the person's own editing. */
 const HOST_EDIT = 'guguHostEdit';
+/** The host bringing inline images to its list: refreshed previews and dropped chips, not a change to the words. */
+const IMAGE_SYNC = 'guguImageSync';
 
 type NodeWithAttrs<A> = Omit<ProseMirrorNode, 'attrs'> & { attrs: Partial<A> };
 
@@ -596,23 +599,49 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     clear() {
       if (editor) clearDocument(editor);
     },
-    dropLeading(text) {
-      if (!editor) return;
+    followSent() {
+      if (!editor) return null;
       const ed = editor;
-      const { doc } = ed.state;
-      let end = -1;
-      for (let pos = 0; pos <= doc.content.size && end < 0; pos++) if (serializeDoc(doc.cut(0, pos)) === text) end = pos;
-      if (end < 0) return;
+      // The sent words keep their place through later edits. Any edit inside them, the person's or the host's (a restored
+      // or replaced draft), means they are no longer what was sent; only the picture sync (a preview, a chip the host
+      // lets go of) moves them without counting as a change.
+      let from = 1, to = Math.max(1, ed.state.doc.content.size - 1), touched = false, done = false;
+      let settle: ((rest: string, whole: string) => void) | null = null;
+      const remaining = () => ed.state.tr.delete(from, to);
+      const follow = ({ transaction }: { transaction: Transaction }) => {
+        for (const map of transaction.mapping.maps) {
+          if (!transaction.getMeta(IMAGE_SYNC)) map.forEach((start, end) => {
+            if (start === end ? start > from && start < to : start < to && end > from) touched = true;
+          });
+          from = map.map(from, 1); to = Math.max(from, map.map(to, -1));
+        }
+        if (touched) stop();
+      };
+      // A removal still waiting (the composition never ended) when the editor goes: the caller settles what would remain.
+      // It settles after the teardown, whose last flush of the composition reports the draft once more.
+      const destroyed = () => {
+        stop();
+        const rest = serializeDoc(remaining().doc), whole = serializeDoc(ed.state.doc), onSettle = settle;
+        if (onSettle) setTimeout(() => onSettle(rest, whole));
+      };
+      const stop = () => { done = true; ed.off('transaction', follow); ed.off('destroy', destroyed); };
       // Changing the text an IME is composing in ends the composition with its raw letters: wait for it to finish.
-      const follow = ({ transaction }: { transaction: { mapping: { map(pos: number, assoc?: number): number } } }) => { end = transaction.mapping.map(end, -1); };
       const drop = () => {
-        if (ed.isDestroyed) return;
-        if (ed.view.composing) { ed.view.dom.addEventListener('compositionend', () => setTimeout(drop), { once: true }); return; }
-        ed.off('transaction', follow);
-        if (end > 1) ed.view.dispatch(ed.state.tr.delete(1, end).setMeta('addToHistory', false).setMeta(HOST_EDIT, true));
+        if (done) return;
+        if (ed.view.composing) { setTimeout(drop, 100); return; }
+        stop();
+        if (to > from) ed.view.dispatch(remaining().setMeta('addToHistory', false).setMeta(HOST_EDIT, true));
       };
       ed.on('transaction', follow);
-      drop();
+      ed.on('destroy', destroyed);
+      return {
+        drop(onSettle) {
+          if (done) return;
+          settle = onSettle;
+          drop();
+        },
+        release: stop,
+      };
     },
     getText() {
       if (!editor) return '';
@@ -691,7 +720,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
         }
       });
       for (const range of gone.reverse()) tr.delete(range.from, range.to);
-      if (tr.docChanged) editor.view.dispatch(tr.setMeta('addToHistory', false).setMeta(HOST_EDIT, true));
+      if (tr.docChanged) editor.view.dispatch(tr.setMeta('addToHistory', false).setMeta(HOST_EDIT, true).setMeta(IMAGE_SYNC, true));
     },
     setMentionPending(id, pending) {
       if (!editor) return;

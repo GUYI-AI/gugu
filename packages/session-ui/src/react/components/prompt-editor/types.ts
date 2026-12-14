@@ -137,6 +137,12 @@ export type CommandQuery = (query: string, requery?: boolean) => Promise<Command
 
 // ── Props ─────────────────────────────────────────────────────────────────────
 
+export interface SentWords {
+  /** `whole` is the draft the editor last held, so a caller can tell whether it changed elsewhere since. */
+  drop(settle: (rest: string, whole: string) => void): void;
+  release(): void;
+}
+
 export interface PromptEditorRef {
   /** One recording: provisional tail, append-only final words, and exact pre-recording document restoration. */
   beginDictation(placement?: 'end' | 'caret'): { partial(text: string): void; append(text: string): void; restore(): void } | null;
@@ -144,8 +150,12 @@ export interface PromptEditorRef {
   focus(position?: 'start' | 'end'): void;
   /** Clear all content. */
   clear(): void;
-  /** Remove these serialized words from the start of the draft, keeping what follows; waits out an IME composition. */
-  dropLeading(text: string): void;
+  /**
+   * Follow the draft as it is now (the words a send takes). `drop` removes them later unless the person changed them
+   * or the host replaced them meanwhile, after any IME composition ends; if the editor goes while it waits, `settle`
+   * gets what would remain.
+   */
+  followSent(): SentWords | null;
   /** Read the current serialized plain text. */
   getText(): string;
   /** True only for the initial empty document, including no whitespace or blank lines. */

@@ -387,7 +387,7 @@ describe('saved ACP text', () => {
     expect(store!.draftText).toBe('Host edit')
   })
 
-  it.each(['hidden', 'unmounted', 'new text', 'same again', 'clear and retype', 'reopened edit', 'offline edit', 'new account', 'failed', 'typed on'] as const)('settles only the submitted slot after switching panes: %s', async change => {
+  it.each(['hidden', 'unmounted', 'new text', 'same again', 'clear and retype', 'reopened edit', 'offline edit', 'new account', 'failed', 'typed on', 'retyped', 'edited while composing', 'unmounted while composing'] as const)('settles only the submitted slot after switching panes: %s', async change => {
     const own = withDraftAccount()
     await mountChat()
     const current = store!
@@ -412,7 +412,13 @@ describe('saved ACP text', () => {
       await editor.fill('Send this')
       expect(current.draftSubmissionId).not.toBe(version)
     } else if (change === 'typed on') await userEvent.keyboard(' and more')
-    else flushSync(() => renderChat(false))
+    else if (change === 'retyped') {
+      await editor.fill('')
+      await editor.fill('Send this again')
+    } else if (change === 'edited while composing' || change === 'unmounted while composing') {
+      await userEvent.keyboard(' and more')
+      editor.element().dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+    } else flushSync(() => renderChat(false))
     if (change === 'unmounted') closeChat()
     if (change === 'reopened edit') {
       closeChat()
@@ -433,7 +439,19 @@ describe('saved ACP text', () => {
     if (change === 'offline edit') writeNativeOfflineDraft(null, id, 'Offline edit')
     finish!()
     await send.mock.results[0]!.value.catch(() => {})
-    const expected = { hidden: '', unmounted: '', 'new text': 'Keep this', 'same again': 'Send this', 'clear and retype': 'Send this', 'reopened edit': 'Send this', 'offline edit': 'Offline edit', 'new account': 'Send this', failed: 'Send this', 'typed on': ' and more' }[change]
+    if (change === 'edited while composing') {
+      // The person changes a sent word while the removal waits for the composition to end.
+      const tiptap = (editor.element() as HTMLElement & { editor: { view: { dispatch(tr: unknown): void }; state: { tr: { insertText(text: string, from: number, to: number): unknown } } } }).editor
+      tiptap.view.dispatch(tiptap.state.tr.insertText('t', 4, 5))
+      editor.element().dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '' }))
+      await new Promise(resolve => setTimeout(resolve, 400))
+    }
+    // The composition never ends: the pane closes first (the editor is torn down a tick after the unmount).
+    if (change === 'unmounted while composing') {
+      closeChat()
+      await new Promise(resolve => setTimeout(resolve, 100))
+    }
+    const expected = { hidden: '', unmounted: '', 'new text': 'Keep this', 'same again': 'Send this', 'clear and retype': 'Send this', 'reopened edit': 'Send this', 'offline edit': 'Offline edit', 'new account': 'Send this', failed: 'Send this', 'typed on': ' and more', retyped: 'Send this again', 'edited while composing': 'Sent this and more', 'unmounted while composing': ' and more' }[change]
     const savedAfterAcceptance = read()
     if (change === 'new account') {
       expect(savedAfterAcceptance).toBe(expected)
@@ -442,7 +460,7 @@ describe('saved ACP text', () => {
       expect(read()).toBe('')
       return
     }
-    if (change === 'unmounted') await mountChat()
+    if (change === 'unmounted' || change === 'unmounted while composing') await mountChat()
     else flushSync(() => renderChat(true))
     await frames(2)
     expect({ saved: savedAfterAcceptance, shown: editor.element().textContent }).toEqual({ saved: expected, shown: expected })
