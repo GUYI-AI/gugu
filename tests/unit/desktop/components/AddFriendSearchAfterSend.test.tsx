@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act } from 'react'
+import { act, useState, type ReactNode } from 'react'
 import { AddFriendSearch } from '../../../../apps/desktop/src/components/AddFriendSearch'
 import { HumanDmFriendshipNotice } from '../../../../apps/desktop/src/components/chat/HumanDmFriendshipNotice'
 import { i18n } from '../../../../apps/desktop/src/i18n'
 import { contactsService } from '../../../../apps/desktop/src/lib/contacts'
+import { queryClient } from '../../../../apps/desktop/src/lib/replica'
+import { ContactsContext, useContactsStore } from '../../../../apps/desktop/src/store/contactsContext'
 import { clickElement, contact, createNode, createReactHarness, displayIdentity, renderWithAppProviders, typeInto, waitForCondition } from '../../../support/testHarness'
 
 vi.mock('../../../../apps/desktop/src/lib/imRepository', async (original) => ({
@@ -15,6 +17,17 @@ vi.mock('../../../../apps/desktop/src/lib/imRepository', async (original) => ({
 let harness: ReturnType<typeof createReactHarness>
 beforeEach(() => { harness = createReactHarness() })
 afterEach(() => { harness.cleanup(); vi.useRealTimers(); vi.restoreAllMocks() })
+
+// The real store reloads pending requests after a send; this wrapper does the same, so the row reads sentRequests.
+let acceptSent: () => void = () => {}
+function PendingRequests({ children }: { children: ReactNode }) {
+  const outer = useContactsStore()
+  const [sentTo, setSentTo] = useState<string[]>([])
+  acceptSent = () => setSentTo([])
+  const sendRequest = async (userId: string) => { setSentTo((ids) => [...ids, userId]) }
+  const sentRequests = sentTo.map((receiver_id) => ({ receiver_id })) as unknown as typeof outer.sentRequests
+  return <ContactsContext.Provider value={{ ...outer, sentRequests, sendRequest }}>{children}</ContactsContext.Provider>
+}
 
 const submit = (input: HTMLInputElement) => act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
 
@@ -52,11 +65,10 @@ describe('AddFriendSearch after a request is sent', () => {
   })
 
   it('keeps the row where it was, marks it sent, and stays on the page', async () => {
-    const sendRequest = vi.fn(async () => {})
     vi.spyOn(contactsService, 'searchUsers').mockResolvedValue([contact({ id: 'bob', display_name: 'Bob' })])
     const onBack = vi.fn()
-    await renderWithAppProviders(harness, createNode(AddFriendSearch, { onBack }), {
-      contacts: { contacts: [], sentRequests: [], sendRequest },
+    await renderWithAppProviders(harness, <PendingRequests><AddFriendSearch onBack={onBack} /></PendingRequests>, {
+      contacts: { contacts: [], sentRequests: [] },
     })
 
     const input = harness.container.querySelector('input') as HTMLInputElement
@@ -70,7 +82,7 @@ describe('AddFriendSearch after a request is sent', () => {
     await clickElement(harness.container.querySelector('[data-testid="friend-request-send"]')!)
 
     await waitForCondition(() => harness.container.querySelector('[data-testid="friend-search-again"]') !== null, 'no next step after sending')
-    expect(sendRequest).toHaveBeenCalledWith('bob', '')
+    expect(harness.container.querySelector('[data-testid="friend-search-sent"]')).not.toBeNull()
     expect(onBack).not.toHaveBeenCalled()
     expect(input.value).toBe('Bob')
     expect(harness.container.querySelector('[data-testid="friend-search-result"]')?.textContent).toContain('Bob')
@@ -79,6 +91,30 @@ describe('AddFriendSearch after a request is sent', () => {
     await clickElement(harness.container.querySelector('[data-testid="friend-search-again"]')!)
     expect(input.value).toBe('')
     expect(harness.container.querySelector('[data-testid="friend-search-result"]')).toBeNull()
+  })
+
+  // Accepting removes the pending request and adds the friend; the row then says only that they are connected.
+  it('drops the request hint once the request is accepted', async () => {
+    vi.spyOn(contactsService, 'searchUsers').mockResolvedValue([contact({ id: 'bob', display_name: 'Bob' })])
+    await renderWithAppProviders(harness, <PendingRequests><AddFriendSearch /></PendingRequests>, {
+      auth: { id: 'me' },
+      contacts: { contacts: [], sentRequests: [] },
+    })
+    const input = harness.container.querySelector('input') as HTMLInputElement
+    await typeInto(input, 'Bob')
+    await submit(input)
+    await waitForCondition(() => harness.container.querySelector('[data-testid="friend-search-add"]') !== null, 'no result row')
+    await clickElement(harness.container.querySelector('[data-testid="friend-search-add"]')!)
+    await clickElement(harness.container.querySelector('[data-testid="friend-request-send"]')!)
+    await waitForCondition(() => harness.container.querySelector('[data-testid="friend-search-again"]') !== null, 'no request hint after sending')
+
+    await act(async () => {
+      acceptSent()
+      queryClient.setQueryData(['friendIds', 'me'], ['bob'])
+    })
+    await waitForCondition(() => harness.container.querySelector('[data-testid="friend-search-sent"]') === null, 'row still marked sent after accept')
+    expect(harness.container.querySelector('[data-testid="friend-search-again"]')).toBeNull()
+    expect(harness.container.querySelector('[data-testid="friend-search-result"]')?.textContent).toContain('Bob')
   })
 
   it('says a failed send in the row and keeps the note for a retry', async () => {
