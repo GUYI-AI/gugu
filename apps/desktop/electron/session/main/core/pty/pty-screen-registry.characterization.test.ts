@@ -15,7 +15,7 @@ function fakePty() {
   let sendOutput = (_data: string) => {};
   let exit = (_info: PtyExitInfo) => {};
   const pty = {
-    write: vi.fn(), resize: vi.fn(), kill: vi.fn(),
+    isWritable: () => true, write: vi.fn(), resize: vi.fn(), kill: vi.fn(),
     onData: (receive) => { sendOutput = receive; },
     onExit: (receive) => { exit = receive; },
   } satisfies Pty;

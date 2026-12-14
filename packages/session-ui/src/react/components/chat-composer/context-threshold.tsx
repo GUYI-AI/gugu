@@ -45,8 +45,11 @@ const PRESETS = [64_000, 128_000, 200_000, 300_000, 600_000, 1_000_000];
 function parseContextThreshold(text: string, minimum: number, maximum: number | undefined): number | null {
   const match = /^(\d+(?:\.\d+)?)\s*([km万]?)$/i.exec(text.trim());
   if (!match) return null;
-  const factor = { k: 1_000, m: 1_000_000, 万: 10_000 }[match[2]!.toLowerCase()] ?? 1;
-  const tokens = Number(match[1]) * factor;
+  // Shift the decimal point before conversion: 8.001 * 1000 is not an integer in binary floating point.
+  const places = { k: 3, m: 6, 万: 4 }[match[2]!.toLowerCase()] ?? 0;
+  const [whole, fraction = ''] = match[1]!.split('.');
+  if (/[1-9]/.test(fraction.slice(places))) return null;
+  const tokens = Number(whole + fraction.slice(0, places).padEnd(places, '0'));
   return Number.isSafeInteger(tokens) && tokens >= minimum && (maximum === undefined || tokens <= maximum) ? tokens : null;
 }
 

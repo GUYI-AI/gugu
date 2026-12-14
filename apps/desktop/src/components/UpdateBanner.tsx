@@ -187,6 +187,7 @@ function renderUpdateNotice(
   { failed, ready, manualInstall, downloading, title, sub }: UpdateBannerLabels,
   t: TFunction<'main'>,
 ) {
+  const busy = ready && installing !== false
   return {
     title, ongoing: true,
     icon: failed ? <AlertTriangle size={16} /> : ready || manualInstall ? <CheckCircle2 size={16} /> : <Download size={16} />,
@@ -214,34 +215,18 @@ function renderUpdateNotice(
         </div>
       )}
 
-      {/* available：用户选择「更新」(下载)/「稍后」;@@@2126 failed:显失败原因 + 重试(不静默 revert 成「可更新」诱导反复点) */}
-      {(phase === 'available' || failed) && (
-        <div style={{ display: 'flex', gap: 8 }}>
+      {/* #2126 Keep retry visible on failure. Remount actions when a download becomes an install. */}
+      {(phase === 'available' || failed || ready) && (
+        <div key={ready ? 'install' : 'download'} style={{ display: 'flex', gap: 8 }}>
           <button
             type="button"
-            data-testid={failed ? AUTOMATION_TEST_IDS.updateRetryButton : AUTOMATION_TEST_IDS.updateDownloadButton}
-            onClick={() => startDownload()}
-            style={primaryBtnStyle(false)}
+            data-testid={ready ? AUTOMATION_TEST_IDS.updateInstallButton
+              : failed ? AUTOMATION_TEST_IDS.updateRetryButton : AUTOMATION_TEST_IDS.updateDownloadButton}
+            disabled={busy}
+            onClick={ready ? install : startDownload}
+            style={primaryBtnStyle(busy)}
           >
-            {failed ? t('shell.update.retry') : t('shell.update.download')}
-          </button>
-          <button type="button" onClick={() => persistentNotices.defer('app-update')} style={laterBtnStyle}>
-            {t('shell.update.later')}
-          </button>
-        </div>
-      )}
-
-      {/* ready：一键重启更新 */}
-      {ready && (
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button
-            type="button"
-            data-testid={AUTOMATION_TEST_IDS.updateInstallButton}
-            disabled={installing !== false}
-            onClick={install}
-            style={primaryBtnStyle(installing !== false)}
-          >
-            {updateInstallLabel(installing, t)}
+            {ready ? updateInstallLabel(installing, t) : failed ? t('shell.update.retry') : t('shell.update.download')}
           </button>
           <button type="button" onClick={() => persistentNotices.defer('app-update')} style={laterBtnStyle}>
             {t('shell.update.later')}

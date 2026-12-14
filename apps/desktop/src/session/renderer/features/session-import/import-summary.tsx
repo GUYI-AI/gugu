@@ -41,7 +41,7 @@ export function ImportSummary({ outcomes }: { outcomes: ImportOutcome[] }) {
               <span className="truncate text-sm text-foreground" title={failure.row.title}>
                 {failure.row.title}
               </span>
-              <span className="text-xs text-foreground-tertiary-muted">
+              <span className="text-xs text-foreground-tertiary-muted" title={failure.row.cwd ?? undefined}>
                 {shortenPath(failure.row.cwd, translate('sessionImport.unknownDirectory'))}
               </span>
               <span className="text-xs leading-relaxed text-foreground-destructive">

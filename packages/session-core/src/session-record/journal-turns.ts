@@ -2,6 +2,9 @@ import type { TranscriptItem, TranscriptTurn } from '../acp/models/turns/turn';
 import type { SessionRecordLocator, SessionRecordSource } from './contract';
 import { coveredBy, ownIds, ranFrom, turnAnchor } from './runtime-turn';
 
+/** A turn as the fold drew it (`foldJournal`): the record's turns it was drawn from (by row), and the journal's line. */
+export type FoldedTurn = { readonly turn: TranscriptTurn; readonly rows: readonly number[]; readonly line: number | null };
+
 /**
  * A session's turns from Gugu's journal and its agent's record. The journal holds each turn its host ran, whole and as
  * drawn; what was drawn and in which order is the journal's to say, the host having seen it happen. The record gives:
@@ -13,14 +16,12 @@ import { coveredBy, ownIds, ranFrom, turnAnchor } from './runtime-turn';
  * A record turn is covered by a journaled turn (`coveredBy`) when it holds something the agent numbered in that turn, or
  * began while that turn ran. Which of its harness's ways of writing a turn the record used is never asked: a record
  * that writes one turn as several, or a message sent into a turn as a turn of its own, reads the same. Both lists keep
- * their own order, so this is a pure function of the two files, the same on every read.
+ * their own order, so this is a pure function of the two lists. Each turn drawn says what it was drawn from (`rows`, the
+ * record turns by their index in `turns`; `line`, the journal turn by its index in `journal`), so the fold can let both
+ * go together.
  */
-export function withJournalTurns(turns: readonly TranscriptTurn[], journal: readonly TranscriptTurn[],
-  recordOnly?: (uncovered: readonly TranscriptTurn[]) => void): TranscriptTurn[] {
-  if (journal.length === 0) {
-    recordOnly?.(turns);
-    return [...turns];
-  }
+export function foldJournal(turns: readonly TranscriptTurn[], journal: readonly TranscriptTurn[]): FoldedTurn[] {
+  if (journal.length === 0) return turns.map((turn, row) => ({ turn, rows: [row], line: null }));
   const byId = new Map<string, number>();
   journal.forEach((turn, index) => {
     if (!byId.has(`turn:${turn.id}`)) byId.set(`turn:${turn.id}`, index);
@@ -41,18 +42,18 @@ export function withJournalTurns(turns: readonly TranscriptTurn[], journal: read
     const ran = byStart[low - 1];
     return ran && coveredBy(ran.turn)(turn) ? ran.index : -1;
   };
-  const parts: TranscriptTurn[][] = journal.map(() => []);
-  const own: TranscriptTurn[] = [];
-  for (const turn of turns) { const index = covering(turn); if (index < 0) own.push(turn); else parts[index]!.push(turn); }
-  recordOnly?.(own);
-  const out: TranscriptTurn[] = [];
+  const parts: number[][] = journal.map(() => []);
+  const own: number[] = [];
+  turns.forEach((turn, row) => { const index = covering(turn); if (index < 0) own.push(row); else parts[index]!.push(row); });
+  const out: FoldedTurn[] = [];
   let next = 0;
-  const drawn = (index: number) => withRecord(journal[index]!, parts[index]!);
-  for (const turn of own) {
+  const drawn = (index: number): FoldedTurn => ({ turn: withRecord(journal[index]!, parts[index]!.map(row => turns[row]!)), rows: parts[index]!, line: index });
+  for (const row of own) {
+    const turn = turns[row]!;
     if (turn.startedAt !== undefined) {
       while (next < journal.length && (journal[next]!.startedAt ?? -Infinity) < turn.startedAt) out.push(drawn(next++));
     }
-    out.push(turn);
+    out.push({ turn, rows: [row], line: null });
   }
   while (next < journal.length) out.push(drawn(next++));
   return out;

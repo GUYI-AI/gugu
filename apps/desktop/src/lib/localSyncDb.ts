@@ -517,6 +517,10 @@ function createIndexedDbAdapter(handle: IndexedDbHandle): LocalImDbAdapter {
       const db = await handle.get()
       const transaction = db.transaction([...touched, RETIRED_ACCOUNTS], 'readwrite')
       let enqueueError: unknown
+      const abortEnqueue = (error: unknown) => {
+        enqueueError = error
+        transaction.abort()
+      }
       // Requests in one transaction run in the order they were placed, so a clear's range delete lands before the
       // replacement puts that follow it.
       const enqueue = (): void => {
@@ -530,7 +534,14 @@ function createIndexedDbAdapter(handle: IndexedDbHandle): LocalImDbAdapter {
               assertId(operation.value.accountId, 'row.accountId')
               const store = transaction.objectStore('roster'), value = operation.value
               const held: IDBRequest<unknown> = store.get(keyForRow('roster', value))
-              held.onsuccess = () => { store.put(mergedRoster(held.result as LocalImRow | undefined, value)) }
+              held.onsuccess = () => {
+                try {
+                  store.put(mergedRoster(held.result as LocalImRow | undefined, value))
+                } catch (error) {
+                  // An uncaught callback exception aborts with a generic AbortError and loses the write failure.
+                  abortEnqueue(error)
+                }
+              }
             } else if (operation.type === 'put') {
               assertId(operation.value.accountId, 'row.accountId')
               transaction.objectStore(operation.store).put(operation.value)
@@ -539,8 +550,7 @@ function createIndexedDbAdapter(handle: IndexedDbHandle): LocalImDbAdapter {
             }
           }
         } catch (error) {
-          enqueueError = error
-          transaction.abort()
+          abortEnqueue(error)
         }
       }
       const done = transactionDone(transaction)

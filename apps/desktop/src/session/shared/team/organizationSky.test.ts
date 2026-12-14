@@ -75,3 +75,17 @@ it('uses only the direct page for remaining visible agents', () => {
   direct.rows[1].agents = 'thousands'
   expect(skyDepartment(branch, desktop, direct, new Map(), new Map()).more).toMatchObject({ count: 70, agents: 56 })
 })
+
+it('keeps wrapped phone previews in their own branch and accounts for everyone in the overflow', () => {
+  const children = ['a', 'b', 'c'].map(id => unit(id, 'parent', 6))
+  const [parent] = skyBranches({ nodes: [unit('parent', null, 18, 0), ...children], unassigned: counts(0) }, 'none')
+  const members = new Map(children.map(child => [child.id, people(6)]))
+  for (const child of skyDepartment(parent, phone, people(0), members, new Map()).children) {
+    expect(child.preview.length).toBeGreaterThan(0)
+    expect(child.rest).not.toBeNull()
+    expect(child.preview.length + child.rest!.count).toBe(6)
+    expect(child.preview[0].star.y - 24).toBeGreaterThanOrEqual(child.y - child.height / 2)
+    expect(child.rest!.y - child.preview.at(-1)!.star.y).toBeGreaterThan(48)
+  }
+  expect(skyDepartment(parent, desktop, people(0), members, new Map()).children[0].preview).toHaveLength(6)
+})

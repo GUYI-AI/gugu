@@ -13,12 +13,12 @@ import {
   type ChatFolderPreviewCopy,
   type PreviewAnswer,
 } from '@/session/shared/preview/chat-folder-preview';
-import type { BesideDocument } from '@/session/shared/extensions/app-files-core';
+import type { BesideDocument, PreviewFolders } from '@/session/shared/extensions/app-files-core';
 import type { HtmlPreviewRegistration } from './HtmlPreviewFrame';
 import { registerHtmlPreview } from './html-preview-registration';
 
 /** The machine keeping a file the page asked for is off: which one (the page around the preview says so). */
-type BesideOffline = { machine: string; deviceId: string };
+type BesideOffline = { machine: string; deviceId: string; itemId?: string };
 
 /**
  * A chat folder's HTML document, previewed with its folder (chat-folder-preview.ts): its page's relative URLs show the
@@ -64,6 +64,7 @@ interface PhonePreview {
   csp: string;
   onOffline: (holder: BesideOffline) => void;
   beside: Map<string, Promise<BesideDocument | null>>;
+  folders: PreviewFolders;
 }
 const phonePreviews = new Map<string, PhonePreview>();
 let listening = false;
@@ -89,6 +90,7 @@ async function phonePreview(itemId: string, html: string, copy: ChatFolderPrevie
     csp: chatFolderPreviewCsp(origin),
     onOffline,
     beside: new Map(),
+    folders: new Map(),
   });
   const url = `${origin}/${encodeURIComponent(segments.at(-1) ?? '')}`;
   let revision = 0;
@@ -97,7 +99,7 @@ async function phonePreview(itemId: string, html: string, copy: ChatFolderPrevie
     url: `${url}?r=0`,
     update: async (next) => {
       const preview = phonePreviews.get(previewId);
-      if (preview) preview.html = next;
+      if (preview) { preview.html = next; preview.folders = new Map(); }
       return `${url}?r=${++revision}`;
     },
     release: () => {
@@ -127,7 +129,7 @@ async function answerFor(request: PhoneRequest): Promise<PreviewAnswer> {
   let pending = preview.beside.get(path);
   if (!pending) {
     const { besideChatDocument } = await import('../appSlot/phoneAppHost');
-    pending = besideChatDocument(preview.chatId, path);
+    pending = besideChatDocument(preview.chatId, path, preview.folders);
     preview.beside.set(path, pending);
   }
   try {
@@ -135,7 +137,8 @@ async function answerFor(request: PhoneRequest): Promise<PreviewAnswer> {
     if (found?.kind !== 'file') preview.beside.delete(path);
     // The whole file, never a piece: the WebView applies a range to an intercepted response itself (GuguPreviewOrigins.java).
     const answer = await answerBesideDocument(found, { path, range: null, copy: preview.copy, csp: preview.csp });
-    if (answer.offline) preview.onOffline(answer.offline);
+    // A teammate's machine is not in our device list. The page watches the adjacent item, never the HTML file.
+    if (found?.kind === 'offline') preview.onOffline({ machine: found.machine, deviceId: found.deviceId, itemId: found.itemId });
     return answer;
   } catch {
     preview.beside.delete(path);

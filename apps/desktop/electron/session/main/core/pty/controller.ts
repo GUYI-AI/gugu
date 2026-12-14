@@ -39,14 +39,14 @@ export const ptyController = createRPCController({
   /**
    * Send raw input data to a PTY session.
    *
-   * Resolves after the bytes are in the PTY, because a submit key may be held back briefly so the
-   * harness can still tell the text and the submit apart (see `terminal-input.ts` / #4525).
+   * Resolves after the bytes are in the PTY, because a submit key, and the write right after one, may be held
+   * back briefly so the harness can still tell the submit apart (see `terminal-input.ts` / #4525), and because a
+   * host message being typed holds the queue until it is whole.
    */
   sendInput: async (ptySessionId: string, data: string) => {
     const pty = ptySessionRegistry.get(ptySessionId);
     if (!pty) return err({ type: 'not_found' as const });
     await writeTerminalInput({
-      ptySessionId,
       pty,
       data,
       submitSeparationMs: submitSeparationMsFor(ptySessionId),
