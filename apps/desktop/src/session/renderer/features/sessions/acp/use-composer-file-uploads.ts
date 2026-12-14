@@ -5,6 +5,7 @@
  * 失败在 chip 上说、能重试,有一件失败就不发;发送时还没放完 ❌ 等:交给这一轮带着走(`handOver`)。
  */
 import { metadataSeparator } from '@/i18n/format'
+import { transferBudgetText } from '@/lib/files/transferBudgetText';
 import { transferPercent } from '@/lib/files/transferPercent';
 import type { ComposerAttachment } from '@gugu/session-ui/react/components';
 import type { LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines';
@@ -86,8 +87,10 @@ export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs
       const code = (error as { code?: string })?.code;
       const key = code === 'task_identity_missing' ? 'composer.attachmentIdentityRequired'
         : tooLarge ? 'composer.attachmentTooLarge' : 'composer.attachmentUploadFailed';
+      // A used-up transfer allowance (`@@@transfer-full`) says so, with no retry into the same refusal.
+      const full = transferBudgetText(error);
       patch(chipId, { state: 'error', progress: undefined, cancelable: undefined,
-        meta: readArgs().translate(key), retryable: !tooLarge && code !== 'task_identity_missing' });
+        meta: full ?? readArgs().translate(key), retryable: !full && !tooLarge && code !== 'task_identity_missing' });
       return false;
     });
     return upload.settled;

@@ -21,6 +21,7 @@ import { platform } from '../../platform'
 import { holderText, unreadableHolder, useHolderBack } from '../../lib/fileHost'
 import { messageForUser } from '../../lib/userFacingError'
 import { link } from '../../lib/connection/link'
+import { transferBudgetText } from '../../lib/files/transferBudgetText'
 import { onFileReadsBack } from '../../lib/fileAccess'
 import { useToast } from '../toastContext'
 import { MessageFilePreviewPanel } from './MessageFilePreviewPanel'
@@ -134,7 +135,13 @@ function unavailableReason(error: unknown, status: number | undefined, t: TFunct
   return t(previewErrorKey.failed)
 }
 
+/** A used-up transfer allowance (`@@@transfer-full`): said as that, with nothing to read again (it asks into the same refusal). */
 function failureOf(error: unknown, t: TFunction<'messaging'>): PreviewRead {
+  const full = transferBudgetText(error)
+  return full ? { content: null, errorStatus: 'failed', retryable: false, error: full } : refusalOf(error, t)
+}
+
+function refusalOf(error: unknown, t: TFunction<'messaging'>): PreviewRead {
   if (error instanceof FileReadRevokedError && (error.reason === 'access' || error.reason === 'revision')) return { content: null, errorStatus: 'failed', error: t(error.reason === 'access' ? 'attachmentView.fileNoAccess' : 'attachmentView.fileUpdated') }
   // The same bytes come again on a retry: not retryable.
   if (isFileIntegrityError(error)) return { content: null, errorStatus: 'failed', retryable: false, error: t('attachmentView.fileIntegrity') }

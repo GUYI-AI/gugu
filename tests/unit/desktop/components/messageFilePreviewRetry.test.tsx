@@ -21,6 +21,7 @@ vi.mock('@/lib/fileHost', async (original) => ({ ...await original<object>(), us
 vi.mock('@/components/preview/file-place', () => ({ useFilePlace: () => null }))
 
 const { MessageFilePreview } = await import('@/components/chat/MessageFilePreview')
+const { transferBudgetText } = await import('@/lib/files/transferBudgetText')
 let harness: ReturnType<typeof createReactHarness>
 beforeEach(() => { harness = createReactHarness(); read.calls = 0; read.videos = 0; unreadableHolder.mockClear() })
 afterEach(() => harness.cleanup())
@@ -180,6 +181,18 @@ it('a video that stops again before it knew its place keeps the place it was to 
   Object.defineProperty(last, 'currentTime', { value: 0, writable: true, configurable: true })
   await act(async () => { last.dispatchEvent(new Event('loadedmetadata')) })
   expect(last.currentTime).toBe(7)
+})
+
+it.each(['account', 'group', 'global'])('a used-up %s download allowance (429) is said as that, with nothing to read again', async (scope) => {
+  // As the server answers file-download, and as desktop main hands it back (status and code kept across IPC).
+  const text = await open(Object.assign(new Error('attachments/file-download: File transfer account download quota is exhausted'), { status: 429, code: `${scope}_download_full` }))
+  expect(read.calls).toBe(1)
+  expect(text).toContain(transferBudgetText({ code: `${scope}_download_full` })!)
+  expect(text).not.toContain('attachmentView.fileUnavailable')
+  expect(text).not.toContain('chatArea.filePreview.readAgain')
+  await act(async () => { link.os(false); link.os(true) })
+  await settle()
+  expect(read.calls).toBe(1)
 })
 
 it('a played video whose renewed link reloads into nothing while offline (MEDIA_ERR_SRC_NOT_SUPPORTED) is the line\'s, and plays on from its stop', async () => {
