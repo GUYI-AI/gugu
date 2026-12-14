@@ -94,7 +94,8 @@ export const contactRequests = replica({
   },
 })
 
-/** Friend requests already answered, both ways: only 「新的请求」 shows them, and reads them each time it opens. */
+/** Friend requests already answered, both ways: read at start (the bell keeps the ones I answered 7 days), and again each
+ * time 「新的请求」 opens. */
 export const decidedRequests = replica({
   name: 'decidedRequests',
   scope: 'account',

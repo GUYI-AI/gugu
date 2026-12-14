@@ -15,14 +15,14 @@ import { createSelectStore } from '../lib/selectStore'
 import type { ContactGroup, ContactUser, FriendRequest } from '@gugu/core/shared/types/contacts'
 import { readPeopleInto } from '../lib/account/readPeopleInto'
 import { managedGroupChats, type ManagedGroupJoinRequest } from '../lib/groupJoinRequests'
-import { friendRequestEntries } from '../lib/requestHistory'
+import { friendRequestEntries, friendRequestNotification } from '../lib/requestHistory'
 import { recordContactsRender } from '../lib/perfCounters'
 import { readAliasChange, readContactGroupChange, type AccountRevisionOperation } from '../lib/account/accountEvents'
 import { renameOwnedAgent } from '../lib/archiveOwnedAgent'
 import { i18n } from '../i18n'
 import { useTranslation } from 'react-i18next'
 import { managedJoinNotification } from '../lib/groups/groupJoinNotificationModel'
-import { setManagedJoinNotifications } from '../lib/notification-center'
+import { setRequestNotifications } from '../lib/notification-center'
 
 const NO_CONTACTS: ContactUser[] = []
 const NO_GROUPS: ContactGroup[] = []
@@ -54,7 +54,8 @@ export function ContactsProvider({ children, active = true }: { children: React.
   const ownedReading = useReplica(ownedAgents, userId ? [] : null, HELD)
   const aliasesReading = useReplica(contactAliases, userId ? [] : null, HELD)
   const groupsReading = useReplica(contactGroups, userId ? [] : null, HELD)
-  const decidedReading = useReplica(decidedRequests, userId ? [] : null, HELD)
+  // Read at start, not held: the bell lists the friend requests I answered (kept 7 days) as it lists join requests.
+  const decidedReading = useReplica(decidedRequests, userId ? [] : null)
   const requestsReading = useReplica(contactRequests, userId ? [] : null)
   // 「我在哪些群」只有一份:会话投影(chat store 的 chats)。从前这里另拉一张整表(探针 + 全部成员 + 分块 chats + 共享 agent),
   // 每来一条消息、每次已读都重拉一遍。
@@ -95,11 +96,11 @@ export function ContactsProvider({ children, active = true }: { children: React.
     if (!userId) return
     const rows = joinRequestsReading.state === 'value' && !joinRequestsReading.error ? joinRequestsReading.value : null
     if (!rows?.length) {
-      setManagedJoinNotifications(userId, rows === null ? null : [])
+      setRequestNotifications(userId, 'group-join-request', rows === null ? null : [])
       return
     }
     const groupAliases = new Map(groupChats.map(group => [group.id, group.alias]))
-    setManagedJoinNotifications(userId, rows.map(row => managedJoinNotification(
+    setRequestNotifications(userId, 'group-join-request', rows.map(row => managedJoinNotification(
       row, id => identitiesById[id]?.display_name, groupAliases.get(row.chat_id), requestCopy,
     )))
   }, [userId, joinRequestsReading, identitiesById, groupChats, requestCopy])
@@ -358,6 +359,16 @@ export function ContactsProvider({ children, active = true }: { children: React.
     deleteGroup, updateContactAlias, setAgentPublic, setAgentDesiredStatus,
     updateAgentProfile, uploadAgentAvatar, removeOwnedAgent, removeContact,
   ])
+  // 收到的好友申请进铃铛,与入群申请同一套(notification-center):待处理的计入铃铛的数字,处理过的留一行「已添加 / 已忽略」7 天。
+  // 待处理与已处理两份读数都在才算知道;任一份未知或读失败,铃铛里不列好友申请(❌ 拿旧的冒充)。
+  const receivedFriendRequests = value.friendRequests
+  const friendRequestsKnown = requestsReading.state === 'value' && !requestsReading.error && decidedReading.state === 'value' && !decidedReading.error
+  useEffect(() => {
+    if (!userId) return
+    setRequestNotifications(userId, 'friend-request', friendRequestsKnown
+      ? receivedFriendRequests.filter((entry) => entry.direction === 'received').map((entry) => friendRequestNotification(entry, requestCopy))
+      : null)
+  }, [userId, friendRequestsKnown, receivedFriendRequests, requestCopy])
   const [store] = useState(() => createSelectStore<ContactsContextValue>(value))
   store.publish(value)
   useLayoutEffect(() => { store.notify() }, [store, value])

@@ -22,7 +22,7 @@ import { useChatStore } from '../store/chatContext'
 import { chatService } from '../lib/chat'
 import { rendererLogger } from '../lib/log'
 import type { ManagedGroupJoinRequest } from '../lib/groupJoinRequests'
-import { awaitsMe, friendRequestStatusKey, type FriendRequestEntry } from '../lib/requestHistory'
+import { awaitsMe, friendRequestContext, friendRequestStatusKey, involvesAgent, type FriendRequestEntry, type RequestTab } from '../lib/requestHistory'
 import { RequestDetailSheet } from './requests/RequestDetailSheet'
 import { useBackLayer } from './ui/sheetStack'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
@@ -70,15 +70,8 @@ function FriendRequestItem({
     void action().finally(() => setLoading(false))
   }
 
-  // "申请添加 Agent：<name>" for agent receiver, "Agent 加入请求" for agent sender,
-  // "想加你为联系人" for plain human↔human requests (@@@1944 mirrors the tab bucketing below).
-  const context = direction === 'sent'
-    ? t('friendRequests.sentByMe')
-    : req.receiver?.type === 'agent'
-      ? t('friendRequests.addAgent', { name: req.receiver.display_name })
-      : req.sender?.type === 'agent'
-        ? t('friendRequests.agentJoin')
-        : t('friendRequests.wantsContact')
+  // The same words the bell's row says (lib/requestHistory).
+  const context = friendRequestContext(entry, t)
   // @@@1505 有附言显附言，否则默认文案。用 ?.trim()|| 与 ContactsPanel 口径一致（空白串也回落）。
   const note = req.message?.trim() || null
 
@@ -198,7 +191,12 @@ function GroupJoinRequestItem({ request, onDecided }: { request: ManagedGroupJoi
 const REQ_PANEL_F = 'gg-req-panel-friends'
 const REQ_PANEL_A = 'gg-req-panel-agents'
 
-export function NewFriendsPanel({ onOpenGroupChat, onBack, focusGroups }: { onOpenGroupChat?: (group: ContactGroupChat) => void; onBack?: () => void; focusGroups?: boolean }) {
+export function NewFriendsPanel({ onOpenGroupChat, onBack, focus }: {
+  onOpenGroupChat?: (group: ContactGroupChat) => void
+  onBack?: () => void
+  /** Opened from a row of the bell: the tab of that request (`token` says it again for a second click on the same tab). */
+  focus?: { tab: RequestTab; token: number } | null
+}) {
   const { t } = useTranslation('contacts')
   useBackLayer(onBack) // 手机整页:安卓返回键 = 左上返回
   const {
@@ -218,19 +216,17 @@ export function NewFriendsPanel({ onOpenGroupChat, onBack, focusGroups }: { onOp
   const readAgain = () => { void refreshRequests(); void decidedRequests.refresh() }
 
   // Tab state: 'f' = 好友 (Friends), 'a' = Agent — mirrors prototype #reqtabs data-reqtab values
-  const [activeTab, setActiveTab] = useState<'f' | 'a' | 'g'>(focusGroups ? 'g' : 'f')
+  const [activeTab, setActiveTab] = useState<RequestTab>(focus?.tab ?? 'f')
+  // Each opening from the bell says its tab again (its token), however the page drew in between.
+  const focusTab = focus?.tab, focusToken = focus?.token
+  useEffect(() => { if (focusTab) setActiveTab(focusTab) }, [focusTab, focusToken])
   // Opening 「新的请求」 reads the requests again, group join requests and the people in them with them: someone who is
   // neither a friend nor in a conversation of mine changes name or picture and nobody tells me (@@@profile-read-on-show).
   useEffect(() => { void refreshRequests() }, [refreshRequests])
   const groupPendingCount = [...groupInvitations, ...groupJoinRequests].filter((request) => request.status === 'pending').length
   const showJoinSection = groupJoinRequests.length > 0 || Boolean(groupJoinRequestsError)
 
-  // Split requests into human-friend vs agent tabs. @@@1944 a request is "Agent" when
-  // EITHER side is an agent: receiver-agent = someone asking to add your agent, sender-agent =
-  // an agent asking to join. If both sides are absent/human (data gap included), it falls into
-  // the "好友" bucket.
-  const involvesAgent = ({ request }: FriendRequestEntry) =>
-    request.receiver?.type === 'agent' || request.sender?.type === 'agent'
+  // Split requests into human-friend vs agent tabs (lib/requestHistory `involvesAgent`, the bell's row opens the same tab).
   const friendEntries = friendRequests.filter((entry) => !involvesAgent(entry))
   const agentEntries = friendRequests.filter(involvesAgent)
   const friendPendingCount = friendEntries.filter(awaitsMe).length

@@ -10,7 +10,7 @@ import { useQrScan } from '@/layouts/mainLayout/useQrScan'
 import { NeedsYouHost } from '@/components/needsYou/NeedsYouHost'
 import { SidebarOneListFoot } from '@renderer/features/sidebar/sidebar-one-list-chrome'
 import { installShellSlots } from '@/lib/shellSlots'
-import { entryOf, setManagedJoinNotifications } from '@/lib/notification-center'
+import { entryOf, setRequestNotifications } from '@/lib/notification-center'
 import { i18n } from '@/i18n'
 import { chat, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
@@ -145,7 +145,7 @@ it('the desktop bell pops its list beside itself, a menu\'s way: a row acts and 
   await until('the bell closes it', () => !shown())
 })
 
-it('opens the existing requests destination from a group join row and reads only that row', async () => {
+it('opens the existing requests destination on the tab of a join or friend request row and reads only that row', async () => {
   state.mobile = false
   await page.viewport(1000, 800)
   harness.container.style.cssText = 'position:relative;width:1000px;height:700px;display:flex;align-items:flex-end'
@@ -153,16 +153,22 @@ it('opens the existing requests destination from a group join row and reads only
   const key = 'group-join-request:join-1'
   await renderWithAppProviders(harness, <><div className="gugu-skin" style={{ width: 280 }}><SidebarOneListFoot /></div><NeedsYouHost onOpenContactRequests={openRequests} /></>)
   await act(async () => {
-    setManagedJoinNotifications('user-1', [{ requestId: 'join-1', at: Date.now(), title: 'Join requester', detail: 'Test group', outcome: null }])
+    setRequestNotifications('user-1', 'group-join-request', [{ requestId: 'join-1', at: Date.now(), title: 'Join requester', detail: 'Test group', outcome: null, tab: 'g' }])
+    setRequestNotifications('user-1', 'friend-request', [{ requestId: 'friend-1', at: Date.now(), title: 'Friend requester', detail: 'Wants to add you as a contact', outcome: null, tab: 'f' }])
   })
   const bell = page.getByTestId('notification-toggle')
   await userEvent.click(bell)
   await expect.element(page.getByRole('option', { name: /Join requester/ })).toBeVisible()
   expect(entryOf(key)?.read).toBe(false)
   await userEvent.click(page.getByRole('option', { name: /Join requester/ }))
-  expect(openRequests).toHaveBeenCalledTimes(1)
+  expect(openRequests).toHaveBeenCalledExactlyOnceWith('g')
   expect(entryOf(key)?.read).toBe(true)
   expect(entryOf('agent:host/task-1')?.read).toBe(false)
+  expect(entryOf('friend-request:friend-1')?.read).toBe(false)
+  await userEvent.click(bell)
+  await userEvent.click(page.getByRole('option', { name: /Friend requester/ }))
+  expect(openRequests).toHaveBeenLastCalledWith('f')
+  expect(entryOf('friend-request:friend-1')?.read).toBe(true)
 })
 
 
@@ -173,7 +179,7 @@ function DesktopContactsRouteHarness() {
   const { scanSeed, openScanRoute } = useQrScan(tab, setTab, toast, t)
   return <>
     <div className="gugu-skin" style={{ width: 280 }}><SidebarOneListFoot /></div>
-    <NeedsYouHost onOpenContactRequests={() => openScanRoute({ nav: 'new_requests' })} />
+    <NeedsYouHost onOpenContactRequests={(tab) => openScanRoute({ nav: 'new_requests', tab })} />
     {tab === 'contacts'
       ? <div data-contacts-modal="">
         <button onClick={() => setTab('chats')}>Close contacts fixture</button>
@@ -189,7 +195,7 @@ it('does not replay a notification request route when desktop Contacts is closed
   harness.container.style.cssText = 'position:relative;width:1100px;height:700px;display:flex;align-items:flex-end'
   await renderWithAppProviders(harness, <DesktopContactsRouteHarness />, { contacts: {} })
   await act(async () => {
-    setManagedJoinNotifications('user-1', [{ requestId: 'join-reopen', at: Date.now(), title: 'Fresh join requester', detail: 'Test group', outcome: null }])
+    setRequestNotifications('user-1', 'group-join-request', [{ requestId: 'join-reopen', at: Date.now(), title: 'Fresh join requester', detail: 'Test group', outcome: null, tab: 'g' }])
   })
   await userEvent.click(page.getByTestId('notification-toggle'))
   await userEvent.click(page.getByRole('option', { name: /Fresh join requester/ }))

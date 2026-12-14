@@ -52,7 +52,7 @@ answers.of = (name, value) => async () => {
 /** Requests since the last time, without the conversations' own. */
 const contactReads = () => { const { my_list: _list, sync_since: _log, ...rest } = counts(); return rest }
 /** What the account's two standing readers (ContactsProvider, DevicesProvider) read, each time they read. */
-const STANDING = { 'pending requests': 1, invitations: 1, devices: 1, 'cloud computer': 1 }
+const STANDING = { 'pending requests': 1, 'decided requests': 1, invitations: 1, devices: 1, 'cloud computer': 1 }
 const MANAGED = { ...STANDING, 'join requests': 1 }
 
 let account: Awaited<ReturnType<typeof startAccount>>
@@ -109,7 +109,7 @@ it('the same with a group I manage: the requests to join it too', async () => {
   expect(contactReads()).toEqual(MANAGED)
 })
 
-it('a return: each standing reader once; no contact, no group of contacts, no request already answered', async () => {
+it('a return: each standing reader once (the answered requests the bell keeps among them); no contact, no group of contacts', async () => {
   await show('nothing')
   listAnswers()
   await settled(10_000)
