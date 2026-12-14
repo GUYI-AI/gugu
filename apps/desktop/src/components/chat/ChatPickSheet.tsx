@@ -107,7 +107,7 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
   )
   const chips = single ? [] : [...selected].flatMap((id) => seen.get(id) ?? [])
   const leadingTitle = mobile && props.mobileLeadingTitle
-  const close = <IconButton aria-label={t('common.close')} onClick={props.onClose}><X size={18} /></IconButton>
+  const close = <IconButton data-phone-header-round={mobile ? '' : undefined} aria-label={t('common.close')} onClick={props.onClose}><X size={18} /></IconButton>
   return (
     <Sheet
       open={props.open}
@@ -162,7 +162,7 @@ function PickerHeader({ mobile, leadingTitle, title, action, close }: {
   close: ReactNode
 }) {
   return (
-    <div className={cn('flex items-center gap-2', mobile ? '!px-3 !pt-3 !pb-2' : '!px-5 !pt-4 !pb-3', leadingTitle && 'gg-phone-pick-header')}>
+    <div data-phone-header-row={mobile ? '' : undefined} className={cn('flex items-center gap-2', mobile ? '!px-3 shrink-0' : '!px-5 !pt-4 !pb-3', leadingTitle && 'gg-phone-pick-header')}>
       {mobile ? close : null}
       <h3 className={cn('m-0 min-w-0 flex-1 truncate text-[length:var(--font-heading)] font-semibold text-[var(--fg)]', mobile && !leadingTitle && 'text-center')}>{title}</h3>
       {action}

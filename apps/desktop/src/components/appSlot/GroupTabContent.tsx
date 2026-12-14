@@ -369,6 +369,7 @@ export const GroupTabContent = observer(function GroupTabContent({ chatId, tabId
         title={<span title={heading.tooltip}>{heading.label}</span>}
         titleLevel={phoneFolder ? 'panel' : undefined}
         className={phoneFolder ? 'gg-phone-file-head gg-phone-folder-head' : undefined}
+        data-phone-header-row={mobile ? '' : undefined}
         divider={!phoneFolder}
         // 手机上是一整页:页头和别的手机页同一档(peek 盖上来时也是这一档,一个页头)。
         {...(mobile ? { mobile: true } : {})}

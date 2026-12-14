@@ -4,16 +4,16 @@
   --font-title: .9375rem;
   --lh-title: 1.25rem;
   --font-weight-semibold: 600;
-  --room-trailing: 44px;
-  height: auto;
-  min-height: var(--phone-header-height, 52px);
-  padding: 4px 12px;
+  --room-trailing: var(--phone-header-hit-size);
+  block-size: var(--phone-header-height);
+  min-block-size: var(--phone-header-height);
+  padding: var(--phone-header-inset) 12px;
   border: 0;
   gap: 8px;
-  grid-template-columns: minmax(44px, 1fr) minmax(0, max-content) minmax(var(--room-trailing), 1fr);
+  grid-template-columns: minmax(var(--phone-header-hit-size), 1fr) minmax(0, max-content) minmax(var(--room-trailing), 1fr);
 }
 [data-phone-shell] [data-phone-chat-surface] .gg-pane-header[data-mobile][data-centered][data-chat-area-header]:has(.gg-room-create) {
-  --room-trailing: 88px;
+  --room-trailing: calc(2 * var(--phone-header-hit-size));
   --room-chip-gap: 4px;
   padding-inline: 8px;
   gap: 4px;
@@ -33,7 +33,7 @@
   padding: 6px 4px 6px 6px;
   min-width: 0;
   max-width: 100%;
-  min-height: var(--phone-header-face-size, 36px);
+  min-block-size: var(--phone-header-face-size);
   font-size: var(--font-title);
   line-height: var(--lh-title);
   font-weight: 600;
@@ -79,9 +79,7 @@
 .gg-room-shortcuts svg { width: 20px; height: 20px; }
 
 [data-phone-shell] .gg-pane-header[data-mobile].gg-phone-file-head {
-  min-height: var(--phone-header-height, 52px);
-  height: auto;
-  padding: 4px 8px;
+  padding-inline: 8px;
   gap: 8px;
 }
 .gg-phone-file-head .gg-pane-actions { gap: 8px; }

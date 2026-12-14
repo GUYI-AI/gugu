@@ -262,18 +262,7 @@
 .gg-room-profile-sheet .gg-pop-lmseg-btn { min-height: 36px; padding-inline: 12px; border-radius: 999px; }
 .gg-room-profile-sheet .gg-pop-lmseg-btn--on { background: var(--fg); color: var(--bg); }
 
-.gg-phone-pick-header { min-height: 64px; }
 .gg-phone-pick-header h3 { font-size: .9375rem; line-height: 1.25rem; }
-.gg-phone-pick-header .gg-icon-btn {
-  width: 44px;
-  height: 44px;
-  flex: none;
-  border-radius: 50%;
-  background: color-mix(in oklab, var(--card) 80%, transparent);
-  -webkit-backdrop-filter: blur(20px) saturate(1.4);
-  backdrop-filter: blur(20px) saturate(1.4);
-  box-shadow: var(--shadow-lift);
-}
 
 .gg-room-profile-sheet .gg-pop-pn { font-size: .9375rem; line-height: 1.25rem; }
 .gg-room-profile-sheet .gg-pop-pacts { gap: 0; }
@@ -392,12 +381,9 @@
 
 /* F32 only: the target picker retains the shared controls with the phone-forwarding chrome. */
 .gg-phone-forward-picker .gg-phone-pick-header {
-  min-height: 64px;
   padding-inline: 16px 20px !important;
-  padding-top: 8px !important;
 }
 .gg-phone-forward-picker .gg-phone-pick-header .gg-icon-btn { color: var(--fg); }
-.gg-phone-forward-picker .gg-phone-pick-header .gg-icon-btn svg { width: 22px; height: 22px; }
 .gg-phone-forward-picker [data-testid='forward-several'][aria-pressed='false'] {
   background: transparent;
   border-color: transparent;

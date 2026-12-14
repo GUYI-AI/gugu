@@ -25,7 +25,7 @@ const subpageHeadStyle: CSSProperties = { ...headStyle, padding: '0 16px 0 8px' 
 // @@@panel-chrome The bottom rule stays on the phone only: a pushed phone page (back arrow) separates its fixed
 // head from the scrolling page with a rule, like the conversation head and the other pushed pages; root pages have
 // none. On desktop the head sits under the tab strip, where the only line is the pane seam, so it has no rule.
-const mobileHeadStyle: CSSProperties = { ...headStyle, height: 'auto', minHeight: 'var(--phone-header-height, 52px)', padding: '4px 12px', gap: 16, fontSize: '.9375rem', lineHeight: '1.25rem' }
+const mobileHeadStyle: CSSProperties = { ...headStyle, height: 'auto', minHeight: 'var(--phone-header-height)', padding: 'var(--phone-header-inset) 12px', gap: 16, fontSize: '.9375rem', lineHeight: '1.25rem' }
 // 标题区撑满返回与动作之间:成员页的话题改名框(flex:1)要住得下。
 const headTitleStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 4, flex: 1, minWidth: 0 }
 const mobileHeadTitleStyle: CSSProperties = { ...headTitleStyle, gap: 12 }
