@@ -14,7 +14,7 @@
   gap: 8px;
   grid-template-columns: minmax(44px, 1fr) minmax(0, max-content) minmax(var(--room-trailing), 1fr);
 }
-[data-phone-shell] [data-phone-chat-surface] .gg-pane-header[data-chat-area-header]:has(.gg-room-create) {
+[data-phone-shell] [data-phone-chat-surface] .gg-pane-header[data-mobile][data-centered][data-chat-area-header]:has(.gg-room-create) {
   --room-trailing: 92px;
   --room-chip-gap: 4px;
   --room-chip-padding-end: 4px;
