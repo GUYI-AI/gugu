@@ -125,7 +125,8 @@ function fixturePanel({ view, kind, active, group, mobile, width, members, shown
       canInviteHumans={!!settings.settings?.allow_member_invite} onClose={noop} onReload={done} />
     : view === 'receipt' ? <>
       <Popover.Trigger handle={receiptHandle} payload="receipt-fixture" render={<button type="button" data-testid="message-read-receipt" style={{ margin: 28, alignSelf: 'start', height: 20 }}>已读 14</button>} />
-      <ReadReceiptPopover handle={receiptHandle} receiptOf={() => ({ readers: receiptMembers(14), unreaders: receiptMembers(2, 14) })}
+      <Popover.Trigger handle={receiptHandle} payload="all-read-fixture" render={<button type="button" data-testid="message-all-read-receipt">全部已读</button>} />
+      <ReadReceiptPopover handle={receiptHandle} receiptOf={(id) => ({ readers: receiptMembers(14), unreaders: id === 'all-read-fixture' ? [] : receiptMembers(2, 14) })}
         testId="message-read-receipt-panel" />
       </>
     : view === 'forward' ? <ForwardMessageDialog chats={[group, chat({ id: 'target-a', name: '布局交流', kind: 'group' }),
@@ -406,6 +407,11 @@ it.each([['topic', 'F27'], ['dm', 'F28']] as const)('Lane B %s: shows participan
   const details = host.querySelector(`[data-phone-details=${kind}]`)!
   expect(details.querySelectorAll('[aria-pressed]')).toHaveLength(3)
   expect(details.querySelector(`[data-testid="${ids.chatDrawerPinSwitch}"]`)).toBeTruthy()
+  if (kind === 'dm') {
+    const faces = [...details.querySelectorAll('.gg-room-faces button')]
+    expect(faces).toHaveLength(2)
+    expect(faces.map(face => face.getBoundingClientRect().width)).toEqual([32, 32])
+  }
   await captureLaneB(flow)
 })
 
@@ -592,6 +598,12 @@ it('Lane B F36: keeps the unread section reachable with a 14-reader roster', asy
   const scroller = panel.element().firstElementChild!
   scroller.scrollTop = scroller.scrollHeight
   await expect.element(panel.getByText('样例成员 16', { exact: true })).toBeVisible()
+  await page.getByTestId('message-read-receipt').click()
+  await expect.element(panel).not.toBeInTheDocument()
+  await page.getByTestId('message-all-read-receipt').click()
+  await expect.element(panel.getByText(i18n.t('messaging:message.receipt.allRead'), { exact: true })).toBeVisible()
+  await expect.element(panel.getByText(i18n.t('messaging:message.unread'), { exact: true })).not.toBeInTheDocument()
+  await expect.element(panel.getByText('14', { exact: true })).toBeVisible()
 })
 
 it('Lane B F37: opens the existing scoped conversation search', async () => {

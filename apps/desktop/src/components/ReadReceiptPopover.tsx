@@ -29,6 +29,7 @@ export interface ReadReceiptMember {
 /** 每组先给这么多人，其余收进「还有 N 位」：打开时两组的开头都在眼前，不被一组刷满。 */
 const GROUP_PREVIEW = 20
 const MAX_HEIGHT = 288
+const MOBILE_RECEIPT_BACKGROUND = 'var(--bg)'
 
 type Line =
   | { kind: 'head'; group: 'read' | 'unread' | 'all'; count: number }
@@ -119,8 +120,8 @@ function ReadReceiptList({ readers, unreaders, testId }: {
     }
     const all = line.group === 'all'
     return (
-      <SectionLabel style={{ background: 'var(--card)' }} trailing={all ? <Check size={14} aria-hidden /> : <span className="tabular-nums">{line.count}</span>}>
-        {all ? t('message.receipt.allRead') : t(line.group === 'read' ? 'message.read' : 'message.unread')}
+      <SectionLabel style={{ background: mobile ? MOBILE_RECEIPT_BACKGROUND : 'var(--card)' }} trailing={all && !mobile ? <Check size={14} aria-hidden /> : <span className="tabular-nums">{line.count}</span>}>
+        {all ? <>{t('message.receipt.allRead')}{mobile && <Check size={14} aria-hidden />}</> : t(line.group === 'read' ? 'message.read' : 'message.unread')}
       </SectionLabel>
     )
   }
@@ -147,7 +148,7 @@ function ReadReceiptList({ readers, unreaders, testId }: {
             width: mobile ? 'min(304px, calc(100vw - 24px))' : 'max-content',
             minWidth: mobile ? 0 : 200,
             maxWidth: 'min(320px, calc(100vw - 16px))',
-            background: 'var(--card)',
+            background: mobile ? MOBILE_RECEIPT_BACKGROUND : 'var(--card)',
             borderRadius: mobile ? 20 : 'var(--radius-xl)',
             boxShadow: 'var(--shadow-popover)',
             color: 'var(--fg)',
