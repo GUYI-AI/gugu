@@ -20,8 +20,8 @@ let harness: ReturnType<typeof createReactHarness>;
 afterEach(() => { harness?.cleanup(); document.documentElement.removeAttribute('data-phone-root'); });
 
 const W = 390, H = 844;
-// [气泡容器 top, 正文重复倍数]
-const cases = { 'short-top': [60, 1], 'short-middle': [400, 1], 'short-bottom': [H - 140, 1], 'tall-middle': [120, 14], 'tall-scrolled': [-200, 40] } as const;
+// [气泡容器 top, 正文重复倍数]。两个长消息都要超过视口；不能靠旧字号刚好撑到菜单的空间上限。
+const cases = { 'short-top': [60, 1], 'short-middle': [400, 1], 'short-bottom': [H - 140, 1], 'tall-middle': [120, 26], 'tall-scrolled': [-200, 40] } as const;
 
 it.each(Object.keys(cases))('phone long-press lifts the bubble with reactions above and actions below, all on screen: %s', async (name) => {
   const [top, reps] = cases[name as keyof typeof cases];
@@ -59,7 +59,11 @@ it.each(Object.keys(cases))('phone long-press lifts the bubble with reactions ab
   expect(copy.offsetHeight, 'the copy is as tall as the bubble').toBe(target.offsetHeight);
   if (name.startsWith('short')) expect(preview.height, 'a short message is shown whole').toBeGreaterThanOrEqual(b.height);
   if (name === 'short-middle') expect(Math.abs(preview.top + preview.height * 0.0175 / 1.035 - b.top), 'room to spare: lifted in place').toBeLessThan(2);
-  if (name.startsWith('tall')) expect(preview.height, 'a long message shows only the part near the finger').toBeLessThan(b.height);
+  if (name.startsWith('tall')) {
+    expect(b.height, 'the long fixture really exceeds the viewport').toBeGreaterThan(H);
+    expect(preview.height, 'a long message shows only the part near the finger').toBeLessThan(b.height);
+    expect(layer.querySelector('.gg-phone-menu-preview')!.matches('[data-clipped-top], [data-clipped-bottom]')).toBe(true);
+  }
   // A tap on the dimmed background (not on any of the three) closes it: the full-screen layer lets it through to the backdrop.
   // The layout keeps an 8px margin, so the corner is always empty (and inside Base UI's full-screen positioner).
   const hit = document.elementFromPoint(W - 2, H - 2)!;
