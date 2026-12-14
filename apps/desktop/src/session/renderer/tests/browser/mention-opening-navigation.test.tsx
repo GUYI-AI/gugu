@@ -229,10 +229,19 @@ it.each([1100,375])('mentions landing after the × still show the pill, without 
 it.each([375])('a mention behind the composer is not seen at %i', async width=>{
   await open(width,2,21)
   const cards=()=>harness.container.querySelector('[data-chat-bottom-dock]')!.lastElementChild!.getBoundingClientRect()
+  // Approaching m21 prepends earlier rows. Let them lay out with m21 still below the list:
+  // a late change above it after placement can otherwise scroll it into view and mark it seen.
+  await until('m21 is mounted',()=>{
+    if(rect(21)) return true
+    viewport().scrollTop-=200
+    return false
+  })
+  viewport().scrollTop+=rect(21)!.top-viewport().getBoundingClientRect().bottom
+  await untilStable('rows above m21 have settled',()=>[viewport().scrollTop,viewport().scrollHeight,rect(21)?.top,rect(21)?.height,cards().top])
+  expect(pill()?.textContent).toContain('2 mentions')
   // Its bottom at the list's bottom: what shows of it is what is above the composer, less than the seen share.
   await until('m21 behind the composer',()=>{
-    const row=rect(21)
-    if(!row){viewport().scrollTop-=200;return false}
+    const row=rect(21)!
     const bottom=viewport().getBoundingClientRect().bottom-1
     viewport().scrollTop+=row.bottom-bottom
     return Math.abs(rect(21)!.bottom-bottom)<1
