@@ -303,9 +303,10 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
   /** Where a video the line stopped was: the next video of the same file plays on from there, once (`onVideoLoaded`). */
   const [videoStartAt, setVideoStartAt] = useState<{ at: number; play: boolean }>()
   /**
-   * Whether the person has this file's video playing, as the last element that worked said it (it had metadata): kept
-   * across renewals and reads again, ❌ taken from a replacement that failed with no bytes (it says paused whatever was
-   * wanted). A video read again from its stop plays on only if it was playing.
+   * Whether the person has this file's video playing: the last `play` or `pause` of an element that worked (it had
+   * metadata, no error), kept across renewals and reads again. ❌ a pause the browser makes of a failing or reloading
+   * element; ❌ a snapshot at a renewal's start (a play pressed while it renews counts). A video read again from its stop
+   * plays on only if it was playing.
    */
   const videoPlaying = useRef(true)
   const stopAt = (at: number) => setVideoStartAt({ at, play: videoPlaying.current })
@@ -433,6 +434,11 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
     stopAt(video.currentTime)
     setAttempt((n) => n + 1)
   }
+  const videoPlayed = (video: HTMLVideoElement, playing: boolean) => {
+    if (playing) { videoPlaying.current = true; return }
+    // A pause counts when the element worked: one failing or reloading (no metadata) is the browser's, not the person's.
+    if (!video.error && video.readyState >= HAVE_METADATA) videoPlaying.current = false
+  }
   const videoWaiting = (video: HTMLVideoElement) => {
     shownVideo.current = video
     // A wait queued behind a pause (or the end) is no stop of the line's: a paused video stays paused, and is not replaced.
@@ -446,8 +452,6 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
   const renewVideo = async (video: HTMLVideoElement) => {
     const current = read
     if (video.dataset.renewing) return
-    // What the person wanted is what a working element says: one with metadata (a failed replacement says paused regardless).
-    if (video.readyState >= HAVE_METADATA) videoPlaying.current = !video.paused
     // A video that stopped before its first frame's place was known (no metadata yet) is still where it was to start.
     const stoppedAt = video.readyState < HAVE_METADATA ? videoStartAt?.at ?? video.currentTime : video.currentTime
     const fail = (error?: unknown) => {
@@ -549,5 +553,5 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
       sends: true,
     }
   }, [readOnly, hostedSelectable, itemId, conversationChat, file.fileName])
-  return <MessageFilePreviewPanel selectable={selectable} key={attempt} {...(file.source.kind === 'hosted' ? { folders: file.source.folders, annotation: readOnly ? undefined : file.source.annotation, unreadableAction: file.source.unreadableAction, ...(file.source.edit ? { onEdit: file.source.edit } : {}) } : {})} {...(shown === 'image' ? { onOpenImage: openInViewer } : {})} connection={connection} onReadAgain={read?.retryable && !waitingFor && file.source.kind !== 'hosted' ? readAgain : undefined} registerHtml={registerHtml} at={at} viewerRef={canQuote ? viewerRef : undefined} fill={fill} tabbed={tabbed} mobile={mobile} file={file} kind={shown} content={read?.content ?? null} videoUrl={read?.videoUrl} videoStartAt={videoStartAt} onVideoLoaded={(video) => { shownVideo.current = video; markLoad(); setVideoStartAt(undefined) }} onVideoWaiting={videoWaiting} onVideoError={renewVideo} loading={(kind !== 'unsupported' || readsUnknown) && read === null} loadingQuiet={!slow && !progress} {...progressOf(progress, file.sizeBytes, t)} error={read?.error} onBack={onBack} onClose={onClose} actions={actions} onOpenExternal={missing || file.document || (file.source.kind === 'url' && file.source.url.startsWith('blob:')) || (file.source.kind === 'hosted' ? !file.source.openExternal : shown === 'unsupported' || !platform.capabilities.externalFileOpen) ? undefined : openExternal} />
+  return <MessageFilePreviewPanel selectable={selectable} key={attempt} {...(file.source.kind === 'hosted' ? { folders: file.source.folders, annotation: readOnly ? undefined : file.source.annotation, unreadableAction: file.source.unreadableAction, ...(file.source.edit ? { onEdit: file.source.edit } : {}) } : {})} {...(shown === 'image' ? { onOpenImage: openInViewer } : {})} connection={connection} onReadAgain={read?.retryable && !waitingFor && file.source.kind !== 'hosted' ? readAgain : undefined} registerHtml={registerHtml} at={at} viewerRef={canQuote ? viewerRef : undefined} fill={fill} tabbed={tabbed} mobile={mobile} file={file} kind={shown} content={read?.content ?? null} videoUrl={read?.videoUrl} videoStartAt={videoStartAt} onVideoLoaded={(video) => { shownVideo.current = video; markLoad(); setVideoStartAt(undefined) }} onVideoWaiting={videoWaiting} onVideoPlay={videoPlayed} onVideoError={renewVideo} loading={(kind !== 'unsupported' || readsUnknown) && read === null} loadingQuiet={!slow && !progress} {...progressOf(progress, file.sizeBytes, t)} error={read?.error} onBack={onBack} onClose={onClose} actions={actions} onOpenExternal={missing || file.document || (file.source.kind === 'url' && file.source.url.startsWith('blob:')) || (file.source.kind === 'hosted' ? !file.source.openExternal : shown === 'unsupported' || !platform.capabilities.externalFileOpen) ? undefined : openExternal} />
 }

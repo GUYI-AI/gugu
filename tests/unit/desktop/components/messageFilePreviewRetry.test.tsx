@@ -384,9 +384,13 @@ it.each([true, false])('a video read again from its stop plays on only if the pe
   await act(async () => { video.dispatchEvent(new Event('loadedmetadata')) })
   playing(video, 0.33, 4)
   Object.defineProperty(video, 'paused', { value: !wasPlaying, configurable: true })
+  await act(async () => { video.dispatchEvent(new Event(wasPlaying ? 'play' : 'pause')) }) // what the person did
   await act(async () => { link.os(false) })
-  await failWith(video, 2) // its working element says what was wanted; the expired link is renewed
-  Object.defineProperty(video, 'paused', { value: true, configurable: true }) // the renewed load got nothing: paused, whatever was wanted
+  await failWith(video, 2) // the expired link is renewed
+  // The renewed load got nothing: the browser pauses it, whatever was wanted; that pause is not the person's.
+  Object.defineProperty(video, 'paused', { value: true, configurable: true })
+  Object.defineProperty(video, 'readyState', { value: 0, configurable: true })
+  await act(async () => { video.dispatchEvent(new Event('pause')) })
   await failWith(video, 4, 0)
   await act(async () => { link.os(true) })
   await settle()
@@ -398,4 +402,25 @@ it.each([true, false])('a video read again from its stop plays on only if the pe
   await act(async () => { again.dispatchEvent(new Event('loadedmetadata')) })
   expect(again.currentTime).toBe(0.33)
   expect(pause).toHaveBeenCalledTimes(wasPlaying ? 0 : 1)
+})
+
+it('a play pressed while the link renews counts: the video read again from its stop plays on', async () => {
+  let answer!: (value: { videoUrl: string; expiresAt: number }) => void
+  await renewing(() => new Promise(resolve => { answer = resolve }))()
+  await open(null, { kind: 'file', fileName: 'clip.mp4', mimeType: 'video/mp4', sizeBytes: 250_000_000, source: { kind: 'item', itemId: 'v18' } })
+  const video = harness.container.querySelector('video')!
+  await act(async () => { video.dispatchEvent(new Event('loadedmetadata')) })
+  playing(video, 0.341, 4)
+  Object.defineProperty(video, 'paused', { value: true, configurable: true })
+  await act(async () => { video.dispatchEvent(new Event('pause')) }) // paused first
+  await act(async () => { link.os(false) })
+  await failWith(video, 2) // the expired link renews; its answer is still on its way
+  await act(async () => { video.dispatchEvent(new Event('play')) }) // the person presses play meanwhile
+  await act(async () => { answer({ videoUrl: 'blob:renewed', expiresAt: Date.now() + 3_600_000 }) })
+  await settle()
+  await failWith(video, 4, 0) // the renewed load gets nothing
+  await act(async () => { link.os(true) })
+  await settle()
+  expect(read.videos).toBe(2)
+  expect(harness.container.querySelector('video')!.autoplay).toBe(true)
 })
