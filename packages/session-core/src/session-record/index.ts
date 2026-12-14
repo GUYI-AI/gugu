@@ -9,15 +9,18 @@ export * from './contract';
 export { resolveRolloutFile } from './sources/codex-jsonl';
 export { readNativeInputTail, type NativeInputTail } from './native-input-evidence';
 export { identityKeys } from './runtime-turn';
+export { slimTurn } from './slim-turn';
 export type { JournalLine } from './sources/gugu-journal';
 export { emptyRecordSource } from './journal-turns';
 
 export {
+  createFeedTimeline,
   createSessionTimeline,
-  TIMELINE_ARCHIVE_VERSION,
   type SessionTimelineDeps,
-  type TimelineArchive,
+  type TurnFeed,
 } from './timeline';
+export { FOLD_CHECKPOINT_VERSION, TurnFold, type FoldChange, type FoldCheckpoint, type TurnFoldDeps } from './turn-fold';
+export { learnable } from './host-prompts';
 
 export {
   LOCAL_PAYLOAD_BUDGET,

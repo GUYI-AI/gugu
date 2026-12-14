@@ -1,6 +1,6 @@
 import type {
-  RecordArchiveBudget,
   RecordEntry,
+  RecordLine,
   SessionRecordLocator,
   SessionRecordResume,
   SessionRecordSource,
@@ -10,8 +10,9 @@ import { locateImages } from './record-images';
 import { initialTree, keepNode, markTurn, type RecordNode, type TreeState } from './record-tree';
 import { emitJsonLines, pollInterval, SessionRecordNotWrittenError, warnOf, type SessionRecordSourceOptions } from './shared';
 import { TailReader, type TailResume } from './tail-reader';
-import { stat } from 'node:fs/promises';
+import { open, stat } from 'node:fs/promises';
 import type { CodexRecordEvents } from './codex-record-events';
+import type { TranscriptTurn } from '../../acp/models/turns/turn';
 
 /**
  * 一份只追加的 JSONL 文件的尾读源(codex、copilot):找到文件 → 整份读或接着续读点读 → 尾读。
@@ -48,6 +49,11 @@ type JsonlTailFormat<S> = {
    * `decode`, on every line; a line on an abandoned branch is then not decoded at all.
    */
   node?(record: Record<string, unknown>, state: S): RecordNode | null;
+  /**
+   * Its lines are whole committed turns, decoded without state: each such entry says where its line is
+   * (`RecordEntry.line`), and the source reads it back (`readCommitted`), so a reader need not hold the turn.
+   */
+  committedLines?: true;
 };
 
 /** The format's own state and the tree's, read and resumed together. */
@@ -180,13 +186,14 @@ class JsonlTailSource<S> {
       catchUp: () => this.catchUp(source),
       ...(adapter.awaitsRecord ? { awaiting: () => this.awaiting } : {}),
       recordPath: () => format.resolve().catch(() => null),
+      ...(adapter.committedLines ? { readCommitted: (line: RecordLine) => this.readCommitted(line) } : {}),
       async stamp() {
         const found = await format.resolve().catch(() => null);
         if (!found) return null;
         const info = await stat(found);
         return `${found}:${info.ino}:${info.size}:${info.mtimeMs}`;
       },
-      resumePoint: (budget) => this.resumePoint(budget),
+      resumePoint: () => this.resumePoint(),
       stop: () => this.stop(),
     };
     return source;
@@ -204,8 +211,14 @@ class JsonlTailSource<S> {
     if (this.record.stopped || !this.record.sink) return;
     const { format, warn } = this;
     const events = this.record.sink;
+    const committedLines = this.adapter.committedLines;
     emitJsonLines(lines, format.name, warn, (entries) => events.onEntries(entries), (record) => format.decode(record, this.record.state),
-      file ? (entries, index) => locateImages(entries, lines[index], offsets[index], file) : undefined);
+      file ? (entries, index) => {
+        locateImages(entries, lines[index], offsets[index], file);
+        if (!committedLines) return;
+        const line = { path: file, start: offsets[index]!, bytes: Buffer.byteLength(lines[index]!, 'utf8') };
+        for (const entry of entries) if (entry.committed) (entry as Extract<RecordEntry, { committed: TranscriptTurn }>).line = line;
+      } : undefined);
     if (!this.reading && format.again(this.record.state)) {
       this.again = this.whole(() => this.readAgain(events)).catch((error: unknown) => {
         if (this.adapter.watch) this.failed(error);
@@ -213,6 +226,24 @@ class JsonlTailSource<S> {
       });
     }
   };
+
+  /** The committed turn written at `line`; null when the file there no longer holds a line of this format. */
+  private async readCommitted(line: RecordLine): Promise<{ key: string; committed: TranscriptTurn } | null> {
+    const file = await open(line.path, 'r').catch(() => null);
+    if (!file) return null;
+    try {
+      const bytes = Buffer.alloc(line.bytes);
+      const { bytesRead } = await file.read(bytes, 0, line.bytes, line.start);
+      if (bytesRead !== line.bytes) return null;
+      let record: unknown;
+      try { record = JSON.parse(bytes.toString('utf8')); } catch { return null; }
+      if (!record || typeof record !== 'object') return null;
+      const entry = this.adapter.decode(record as Record<string, unknown>, this.adapter.initial())?.find((one) => one.committed);
+      return entry?.committed ? { key: entry.key, committed: entry.committed } : null;
+    } finally {
+      await file.close();
+    }
+  }
 
   private async whole(read: () => Promise<void>) {
     this.reading = true;
@@ -308,14 +339,10 @@ class JsonlTailSource<S> {
     await this.again;
   }
 
-  private async resumePoint(budget?: RecordArchiveBudget) {
+  private async resumePoint() {
     if (!this.record.reader || !this.record.path || this.options?.readMode === 'snapshot') return null;
-    // Debit before yielding/cloning; native children share this counter.
-    const consumedBytes = this.record.reader.consumedBytes + this.record.prefixBytes;
-    if (budget && (budget.remainingBytes -= consumedBytes) < 0) return null;
     const tail = await this.record.reader.resumePoint();
     if (!tail) return null;
-    if (budget && (budget.remainingBytes -= Math.max(0, tail.lineOffset + this.record.prefixBytes - consumedBytes)) < 0) return null;
     const data: ResumeData<S> = { version: this.format.resumeVersion, path: this.record.path, tail, state: structuredClone(this.record.state), ...(this.record.prefixBytes ? { prefixBytes: this.record.prefixBytes } : {}) };
     return { data, fingerprint: `${this.format.name}:${this.record.path}:${tail.ino}:${tail.size}:${tail.mtimeMs}` } satisfies SessionRecordResume;
   }
