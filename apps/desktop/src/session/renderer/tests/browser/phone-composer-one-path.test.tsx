@@ -98,6 +98,12 @@ async function readComposer(name: string) {
     draft: composer.hasAttribute('data-phone-chat-draft'),
     attachShown: shown(attach()), attachGlyph: html(attach()), expressionsGlyph: html(expressions()),
     keys: [attach(), expressions()].map(key => key && [Math.round(key.getBoundingClientRect().width), Math.round(key.getBoundingClientRect().height)]),
+    keyHits: [attach(), expressions()].map(key => {
+      if (!key) return false
+      const box = key.getBoundingClientRect()
+      return [box.top - 1.5, box.top + box.height / 2, box.bottom + 1.5]
+        .every(y => key.contains(document.elementFromPoint(box.left + box.width / 2, y)))
+    }),
     roomControlsInComposer: !!composer.querySelector('[data-testid="phone-room-composer-controls"]'),
     roomControlsOutside: !!root.querySelector('[data-chat-composer] > [data-testid="phone-room-composer-controls"], [data-chat-composer] > .gg-phone-room-controls'),
   }
@@ -168,7 +174,8 @@ it('draws one phone composer in a group, a topic, a thread, a private chat and a
   expect(group.trayWithDraft).toBe(true)
   expect(group.attachTray.original).toBe(true)
   expect(group.expressionTray.height).toBeGreaterThan(0)
-  expect(group.empty.keys).toEqual([[44, 44], [44, 44]])
+  expect(group.empty.keys).toEqual([[36, 40], [36, 40]])
+  expect(group.empty.keyHits).toEqual([true, true])
   expect(group.expandJump, 'Send and Expand move while the editor expands or collapses').toBe(0)
   for (const [name, one] of Object.entries(read)) {
     const room = name !== 'dm' && name !== 'agent'

@@ -57,7 +57,16 @@
   height: var(--phone-key-height, 40px);
   min-height: var(--phone-key-height, 40px);
   margin: 0;
+  position: relative;
 }
+/* The signed 36x40 boxes keep their painted layout and pitch. A transparent 2px extension at each
+   block edge gives the same native button a 44px hit span without competing for its neighbor's column. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-phone-chat-tools'] > button:is([data-phone-attachment], [data-phone-expressions], [data-phone-send], [data-voice-microphone])::after,
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-editor-toggle]::after {
+  content: ''; position: absolute; inset: -2px 0;
+}
+/* The Send face is inset by its border, so include that border before adding the hit extension. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send]::after { inset: -6px -2px; }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-phone-chat-tools'] > button:is([data-phone-attachment], [data-phone-expressions], [data-voice-microphone]) {
   color: var(--muted-fg);
   padding: 0;

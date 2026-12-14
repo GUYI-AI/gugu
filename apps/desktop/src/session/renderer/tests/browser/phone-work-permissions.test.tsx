@@ -204,32 +204,43 @@ it('retains the original mode when the host rejects Auto in Work', async () => {
   expect(document.querySelector('[data-dimension="permission"][data-testid="agent-watch-create-options-drill"]')?.textContent).toContain('完全访问')
 })
 
-it('puts the permissions below the draft while Work is folded for editing, and gives them back to Work when cleared', async () => {
+it('keeps one permission control in Work while editing, blurring and clearing the draft', async () => {
   await mount()
   const editor = document.querySelector<HTMLElement>('[data-slot="composer-input"] [contenteditable]')!
   expect(workShown()).toBe(true)
   expect(bottomPermissionShown()).toBe(false)
   await userEvent.click(editor)
-  await until('Work folds while editing', () => !workShown())
-  await until('the permission key shows below the draft', bottomPermissionShown)
   await userEvent.keyboard('Ready to send?')
-  await until('Send shows beside it', () => !!document.querySelector('[data-phone-draft-send]'))
-  const key = bottomPermission()!
-  expect(key.getAttribute('aria-label') ?? key.textContent).toContain('完全访问')
-  expect(key.getBoundingClientRect().top).toBeGreaterThanOrEqual(editor.getBoundingClientRect().bottom)
-  await userEvent.click(key)
-  await page.getByRole('option', { name: /自动接受编辑/ }).click()
-  await until('the accepted mode shows on the key', () => bottomPermission()?.textContent?.includes('自动接受编辑') === true)
+  await until('Send is offered for the draft', () => !!document.querySelector('[data-phone-draft-send]'))
+  expect(editor.textContent).toContain('Ready to send?')
+  expect(workShown()).toBe(true)
+  expect(bottomPermissionShown()).toBe(false)
+  const work = page.getByTestId('agent-watch-create-model-device').element()
+  expect(work.getBoundingClientRect().top).toBeGreaterThanOrEqual(editor.getBoundingClientRect().bottom)
+
+  await openPermissions()
+  await page.getByRole('radio', { name: /自动接受编辑/ }).click()
+  await until('the accepted mode shows in Work', () =>
+    document.querySelector('[data-dimension="permission"][data-testid="agent-watch-create-options-drill"]')?.textContent?.includes('自动接受编辑') === true)
   expect(host.set).toHaveBeenCalledExactlyOnceWith('mode', ':workspace')
-  // Blurred with a draft: Work stays folded, the key stays.
+  await page.getByTestId('agent-watch-create-controls-sheet-close').click()
   editor.blur()
   await until('blur settles', () => !editor.contains(document.activeElement))
-  expect(workShown()).toBe(false)
-  expect(bottomPermissionShown()).toBe(true)
-  // Cleared and blurred: Work comes back with the permissions, the key goes.
+  expect(editor.textContent).toContain('Ready to send?')
+  expect(workShown()).toBe(true)
+  expect(bottomPermissionShown()).toBe(false)
+
   await userEvent.click(editor)
   await userEvent.keyboard('{Control>}a{/Control}{Backspace}')
+  await until('the draft is empty', () => !editor.textContent?.trim())
   editor.blur()
-  await until('Work is back', workShown)
+  expect(workShown()).toBe(true)
+  expect(bottomPermissionShown()).toBe(false)
+
+  await page.getByTestId('chat-composer-expressions').click()
+  await expect.element(page.getByTestId('chat-composer-expression-panel')).toBeVisible()
+  expect(workShown()).toBe(false)
+  await userEvent.keyboard('{Escape}')
+  await until('Work returns after the picker closes', workShown)
   expect(bottomPermissionShown()).toBe(false)
 })

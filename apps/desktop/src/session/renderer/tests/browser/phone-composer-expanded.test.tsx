@@ -53,15 +53,26 @@ it.each([320, 390, 600])('%ipx: the text fills four lines above the row of all f
   expect(attachment).not.toBeNull()
   // The group's composer: the keys are a row under the input, inside the card.
   const card = host!.querySelector<HTMLElement>('[data-slot="composer-bar"]')!.getBoundingClientRect()
-  for (const control of [mic, emoji, attachment, send]) {
-    const box = control.getBoundingClientRect()
+  const controls = [mic, emoji, attachment, send]
+  const keyBounds = controls.map(control => control.getBoundingClientRect())
+  const text = editor.getBoundingClientRect()
+  const bandTop = bounds.bottom - Number.parseFloat(getComputedStyle(input).borderBottomWidth)
+  for (const [index, control] of controls.entries()) {
+    const box = keyBounds[index]!
     expect(box.left).toBeGreaterThanOrEqual(card.left)
     expect(box.right).toBeLessThanOrEqual(card.right)
-    expect(box.top).toBeGreaterThanOrEqual(bounds.bottom)
-    expect(box.bottom).toBeLessThanOrEqual(card.bottom)
-    expect(box.height).toBe(44)
+    expect(box.top - 2).toBeGreaterThanOrEqual(bandTop)
+    expect(box.top - 2).toBeGreaterThanOrEqual(text.bottom)
+    expect(box.bottom + 2).toBeLessThanOrEqual(card.bottom)
+    expect([box.width, box.height]).toEqual([36, 40])
+    if (index) expect(keyBounds[index - 1]!.right).toBeLessThanOrEqual(box.left)
+    for (const y of [box.top - 1.5, box.top + box.height / 2, box.bottom + 1.5]) {
+      expect(control.contains(document.elementFromPoint(box.left + box.width / 2, y))).toBe(true)
+    }
+    for (const x of [box.left + 0.5, box.right - 0.5]) {
+      expect(control.contains(document.elementFromPoint(x, box.top + box.height / 2)), 'horizontal hit stays in its own column').toBe(true)
+    }
   }
-  const text = editor.getBoundingClientRect()
   expect(text.left - bounds.left).toBe(16)
   expect(bounds.right - text.right).toBe(16)
   expect(getComputedStyle(input).borderBottomWidth).toBe('48px')
