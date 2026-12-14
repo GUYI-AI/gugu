@@ -2,8 +2,8 @@
 // 账号在这台设备上确立 owner(登录 / 启动时已登录 / 换号)时认领一次;一台设备最多给 5 个账号发。
 // 云端 billing.claim_device_free_credits 幂等(按账号、按设备加事务锁,free_credit_claims.user_id 唯一,礼包一号一次);
 // 本地记下结果,认领过的账号不再调。调用失败 / 旧库没有这个函数 ⇒ 记一笔警告、返回 null,由调用方决定何时再问。❌ 挡登录。
-// 桌面主进程(electron/device-free-credits-host.ts)与安卓壳(src/mobile/android-free-credits)共用这一份:
-// 两端只各给自己的硬件标识和本地记账处。
+// 桌面主进程(electron/device-free-credits-host.ts)与手机壳(src/mobile/phone-free-credits,安卓和 iOS)共用这一份:
+// 各端只给自己的硬件标识和本地记账处。
 import { teamAccountTokenHint } from './team-account-claims'
 
 export type DeviceClaimStatus = 'granted' | 'already_claimed' | 'device_full' | 'not_confirmed'

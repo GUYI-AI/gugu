@@ -40,6 +40,7 @@ final class GuguViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(GuguSharePlugin())
         bridge?.registerPluginInstance(GuguImageViewerChromePlugin())
         bridge?.registerPluginInstance(GuguShellChromePlugin())
+        bridge?.registerPluginInstance(GuguDeviceIdentityPlugin())
         installTextScale()
         NotificationCenter.default.addObserver(forName: UIContentSizeCategory.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             self?.installTextScale()
@@ -134,6 +135,27 @@ public final class GuguShellChromePlugin: CAPPlugin, CAPBridgedPlugin {
             guard let window = self.bridge?.viewController?.view.window else { call.reject("Window unavailable"); return }
             window.overrideUserInterfaceStyle = style
             call.resolve()
+        }
+    }
+}
+
+/// The device identifier for the per-device free-credit claim (startPhoneFreeCredits.ts); Android's is ANDROID_ID in
+/// GuguPhoneActionsPlugin.java. identifierForVendor stays the same across reinstalls while any app from this vendor
+/// remains on the device. The page only sends its sha256 to the cloud (shared/device-free-credits.ts).
+@objc(GuguDeviceIdentityPlugin)
+public final class GuguDeviceIdentityPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "GuguDeviceIdentityPlugin"
+    public let jsName = "GuguDeviceIdentity"
+    public let pluginMethods: [CAPPluginMethod] = [CAPPluginMethod(name: "freeCreditsDeviceId", returnType: CAPPluginReturnPromise)]
+
+    @objc public func freeCreditsDeviceId(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            // nil until the device is unlocked after a restart; the claim retries later.
+            guard let id = UIDevice.current.identifierForVendor?.uuidString else {
+                call.reject("identifierForVendor unavailable", "unavailable")
+                return
+            }
+            call.resolve(["id": id])
         }
     }
 }
