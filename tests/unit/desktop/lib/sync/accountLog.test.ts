@@ -6,6 +6,8 @@ import { createClock } from '../../../../../apps/desktop/src/lib/connection/cloc
 /** The log of a server that has said `head` numbers, and one account reading it. */
 function account(mayRun: () => boolean = () => true) {
   const server = { head: 0, held: 0, fails: 0 }
+  /** The link's breaks so far (link.breaks): one more each time it stops being up. */
+  const link = { breaks: 0 }
   const say = {} as { number: (payload: unknown) => void; stood: (again: boolean) => void; settled: (topics: readonly string[]) => void; look: () => void }
   const clock = createClock(mayRun), listeners = createAccountListeners(clock)
   const since = vi.fn(async (cursor: string): Promise<unknown> => {
@@ -20,11 +22,11 @@ function account(mayRun: () => boolean = () => true) {
     accountId: 'me', clock, listeners, since, readWhole,
     listen: (_id, _event, onEvent, onStood) => { say.number = onEvent; say.stood = onStood!; return () => undefined },
     onSettled: (listener) => { say.settled = listener; return () => undefined },
-    link: { onLook: (listener) => { say.look = listener; return () => undefined } },
+    link: { onLook: (listener) => { say.look = listener; return () => undefined }, breaks: () => link.breaks },
   })
   const heard: number[] = [], again = vi.fn()
   listeners.subscribe('friendship_changed', (operations) => { for (const { payload } of operations) heard.push((payload as { n: number }).n) }, again)
-  return { server, log, since, readWhole, heard, again, listeners, say, clock, pages: () => since.mock.calls.map(([cursor]) => cursor) }
+  return { server, link, log, since, readWhole, heard, again, listeners, say, clock, pages: () => since.mock.calls.map(([cursor]) => cursor) }
 }
 const announce = (at: ReturnType<typeof account>, by = 1) => { at.server.head += by; at.say.number({ revision: at.server.head }) }
 const pass = (ms = 0) => vi.advanceTimersByTimeAsync(ms)
@@ -92,12 +94,12 @@ describe('from where it goes on', () => {
     expect(at.readWhole).not.toHaveBeenCalled()
   })
 
-  it('a page failed as the link went: at the return its retry and the return are one page, not two', async () => {
+  it('a page failed as the link went: at the return the clock\'s retry is the return\'s page, not followed by an empty one', async () => {
     // The link's return wakes the clock first (what failed goes now), then says look: both would read from the same number.
     let up = true
     const at = account(() => up)
     at.log.whole('0')
-    up = false
+    up = false; at.link.breaks += 1
     at.server.fails = 1; announce(at); await pass(60_000)
     expect(at.pages()).toEqual(['0'])
     up = true
@@ -106,18 +108,43 @@ describe('from where it goes on', () => {
     expect(at.heard).toEqual([1])
   })
 
-  it('a page sent before the break and answered after the return: my list\'s answer reads what was said meanwhile', async () => {
-    const at = account()
+  /** A page out before the break, answered only after the return, as of the moment it was sent. */
+  function heldOverBreak(at: ReturnType<typeof account>) {
     at.log.whole('0')
     const out = Promise.withResolvers<void>(), read = at.since.getMockImplementation()!
     at.since.mockImplementationOnce(async (cursor) => { const answer = await read(cursor); await out.promise; return answer })
-    announce(at); await pass()
-    at.server.head = 3; at.say.look()
+    announce(at)
+    at.link.breaks += 1
+    at.server.head = 2 // said during the break
+    return out
+  }
+
+  it('a page sent before the break and answered after the return, my list never answering: what was said meanwhile is read at once', async () => {
+    const at = account()
+    const out = heldOverBreak(at)
+    await pass(); at.say.look()
     out.resolve(); await pass()
-    expect(at.heard).toEqual([1])
-    at.log.whole('3'); await pass()
     expect(at.pages()).toEqual(['0', '1'])
-    expect(at.heard).toEqual([1, 2, 3])
+    expect(at.heard).toEqual([1, 2])
+  })
+
+  it('the same, my list answering first with an older number: what was said meanwhile is still read', async () => {
+    const at = account()
+    const out = heldOverBreak(at)
+    await pass(); at.say.look()
+    at.log.whole('1'); out.resolve(); await pass()
+    expect(at.pages()).toEqual(['0', '1'])
+    expect(at.heard).toEqual([1, 2])
+  })
+
+  it('the same, my list answering late with the number: one page more, nothing told twice', async () => {
+    const at = account()
+    const out = heldOverBreak(at)
+    await pass(); at.say.look()
+    out.resolve(); await pass()
+    at.log.whole('2'); await pass()
+    expect(at.pages()).toEqual(['0', '1'])
+    expect(at.heard).toEqual([1, 2])
   })
 
   it('a break, and my list answers twice: the second answer reads nothing the first had read', async () => {

@@ -114,7 +114,7 @@ export function createAccountLog(at: {
   accountId: string
   listen: typeof listenAccount
   onSettled: Channels['onSettled']
-  link: Pick<Link, 'onLook'>
+  link: Pick<Link, 'onLook' | 'breaks'>
   clock: Clock
   listeners: Pick<AccountListeners, 'tell' | 'resync' | 'readFailed'>
   /** chat.sync_since: the rows after this number, at most PAGE. */
@@ -126,6 +126,8 @@ export function createAccountLog(at: {
   /** Null: my list has not said it since the last break. */
   let cursor: string | null = null
   let reading = false
+  /** The link's breaks when the page out was sent (link.breaks): sent before the last break, it may not hold what came since. */
+  let sentAt = 0
   /** What was announced and is not read yet, the highest; `head` null: not which number. */
   let news: { head: string | null } | null = null
   let stoodAgain = false
@@ -152,6 +154,7 @@ export function createAccountLog(at: {
 
   async function page(from: string): Promise<void> {
     reading = true
+    sentAt = at.link.breaks()
     news = null
     try {
       const { operations, hasMore } = readPage(await at.since(from), from)
@@ -208,15 +211,16 @@ export function createAccountLog(at: {
       stoodAgain = false
     }),
     // What was said meanwhile is in the log from where it was: read from there now, beside my list. What could not be
-    // read before is read again now. A page already out is that read: the return woke the clock first, and a page that
-    // failed before it went then; one sent before the break and answered after it is followed by my list's answer.
+    // read before is read again now. A page sent since the break is that read (the return wakes the clock before it says
+    // look, and a page that failed went again then); one sent before it is followed by one more, as my list is
+    // (listRead: a whole read from before the last break is sent again).
     at.link.onLook(() => {
       jumped = false
       pages = 0
       asking = false
       clock.done(LOG)
       at.listeners.readFailed()
-      if (cursor !== null && !reading) wake(null)
+      if (cursor !== null && (!reading || sentAt < at.link.breaks())) wake(null)
     }),
   ]
   return {
