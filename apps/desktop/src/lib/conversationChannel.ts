@@ -125,6 +125,7 @@ export type ConversationConnection = Pick<Channels, 'listen' | 'stands' | 'onSet
 type Attached = {
   held: () => number | null; isCurrent: () => boolean; opened: Promise<void>; roster: () => number | null
   reopen: () => Promise<boolean> | undefined; refused: (error: unknown, most?: number) => void; resume: () => void; behind: (seq: number) => void
+  doubted: () => void
 }
 /** Each attached conversation, by viewer and chat. */
 const attached = new Map<string, Attached>()
@@ -141,6 +142,8 @@ export const conversationOpened = (viewerId: string, chatId: string): Promise<vo
 export const reopenConversation = (viewerId: string, chatId: string): Promise<boolean> | undefined => entryOf(viewerId, chatId)?.reopen()
 /** Its list knows a message as new as `seq` (@@@behind): a current conversation that has not landed it reads what it missed. */
 export const conversationBehind = (viewerId: string, chatId: string, seq: number): void => entryOf(viewerId, chatId)?.behind(seq)
+/** @@@doubted - what told of its new messages skipped some (its group's head channel had a gap): it reads once what it missed. */
+export const conversationDoubted = (viewerId: string, chatId: string): void => entryOf(viewerId, chatId)?.doubted()
 /** @@@refused-event — something about this conversation was outside the contract: an open one is no longer current. */
 export const refuseConversation = (viewerId: string, chatId: string, error: unknown, most?: number): void => entryOf(viewerId, chatId)?.refused(error, most)
 /** A conversation given up on (`refuseConversation` with `most`) is read again: what it lacked can be stored now. */
@@ -428,6 +431,15 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
     wanted = seq
     if (behindTimer === null) arm()
   }
+  // @@@doubted - a gap in what tells of its messages, with no seq to wait for: events_since from the number it holds, once.
+  // Asked again before that read goes, it is the same read; asked while one is out, the next one. One not yet read since
+  // its channel stood has that read coming.
+  let doubtAsked = false
+  const doubted = () => {
+    if (stopped || doubtAsked || current === false) return
+    doubtAsked = true
+    void serial(async () => { doubtAsked = false; await catchUp() })
+  }
   // @@@refused-event — what it carried is not in the store: the number held no longer says it is current. As a failed
   // read: the number is dropped and the conversation is opened again on the clock.
   // `most`: a copy of it the store would not take. It is read again on the clock at most that many times, however often
@@ -452,7 +464,7 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
     void read()
   }
   const key = `${viewerId}:${chatId}`
-  const entry: Attached = { held: () => held, isCurrent: () => current === true, opened, refused, resume, behind,
+  const entry: Attached = { held: () => held, isCurrent: () => current === true, opened, refused, resume, behind, doubted,
     roster: () => seated, reopen: () => at.stands(topic)
     ? opened.then(() => held === null ? read().then(() => true) : false) : undefined }
   attached.set(key, entry)
