@@ -219,7 +219,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
     }
   }
 
-  const fieldLabel: React.CSSProperties = { ...fields.labelType, color: 'var(--fg)', marginBottom: 6 }
+  const fieldLabel: React.CSSProperties = { ...fields.labelType, color: 'var(--fg)', marginBottom: 'var(--feedback-label-gap, 6px)' }
   const required = <span style={{ color: fields.requiredColor }}>{mobile ? '*' : ' *'}</span>
 
   const screenshots = () => <>
@@ -232,7 +232,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
           : t('feedback.screenshotsOptional')}
       </span>
     </div>
-    <div data-image-gallery="" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+    <div data-image-gallery="" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 'var(--feedback-gallery-gap, 12px)' }}>
       {shots.map((s) => (
         <div key={s.id} style={{ position: 'relative', width: 64, height: 64 }}>
           <img src={s.dataUrl} alt={s.name} data-image-viewer-src={s.dataUrl} onClick={(e) => openImageFromThumb(e.currentTarget)} style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 'var(--radius-control)', border: '1px solid var(--border-strong)', cursor: 'zoom-in' }} />
@@ -327,7 +327,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
         <div style={{ overflowY: 'auto', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
           {/* 问题描述(必填,限长计数) */}
           <div className="gg-feedback-description-label" style={fieldLabel}>{t('feedback.description')}{required}</div>
-          <div className="gg-feedback-description" style={{ position: 'relative', marginBottom: 14 }}>
+          <div className="gg-feedback-description" style={{ position: 'relative', marginBottom: 'var(--feedback-description-gap, 14px)' }}>
             <textarea
               value={content}
               onChange={(e) => setContent(e.target.value)}

@@ -143,10 +143,17 @@ it.each(['light', 'dark'] as const)('matches F64 signed feedback geometry in %s 
     const shotLabel = popup.querySelector('.gg-feedback-shots-label')!
     const textarea = popup.querySelector('textarea')!
     const close = popup.querySelector('.gg-phone-bottom-sheet-close')!
+    const closeIcon = close.querySelector('svg')!
+    const details = popup.querySelector('[data-testid="feedback-attachments"] > div')!
     const add = popup.querySelector('.gg-feedback-add-shot')!
     const cancel = popup.querySelector('.gg-feedback-cancel')!
     expect(description.getBoundingClientRect().top - title.getBoundingClientRect().top).toBeCloseTo(35, 0)
+    const titleY = title.getBoundingClientRect().top
+    expect([textarea, shotLabel, add, details].map(element => Math.round(element.getBoundingClientRect().top - titleY))).toEqual([56, 196, 240, 308])
     expect(shotLabel.getBoundingClientRect().height).toBeCloseTo(44, 0)
+    const glyphBox = closeIcon.getBoundingClientRect()
+    expect(glyphBox.top + glyphBox.height / 2).toBeCloseTo(titleY + title.getBoundingClientRect().height / 2, 0)
+    expect(close.getBoundingClientRect()).toMatchObject({ width: 44, height: 44 })
     expect(textarea.getBoundingClientRect()).toMatchObject({ width: 292, height: 116 })
     expect(getComputedStyle(textarea).borderTopLeftRadius).toBe('16px')
     expect(getComputedStyle(close).borderTopLeftRadius).toBe('50%')
