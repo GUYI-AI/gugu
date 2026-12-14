@@ -104,23 +104,29 @@ function drawVectors(ctx: CanvasRenderingContext2D, doc: AnnotateDocument, color
   for (const shape of doc.shapes) drawShape(ctx, shape, colors, markers.findIndex(marker => marker.id === shape.id))
   ctx.restore()
 }
-export function renderVectors(canvas: HTMLCanvasElement, doc: AnnotateDocument, colors: AnnotateColors, selected: string | null, scale: number, cropDraft?: Box): void {
+export function renderVectors(canvas: HTMLCanvasElement, doc: AnnotateDocument, colors: AnnotateColors, selection: ReadonlySet<string>, hovered: string | null, scale: number, cropDraft?: Box): void {
   if (canvas.width !== doc.crop.width) canvas.width = doc.crop.width
   if (canvas.height !== doc.crop.height) canvas.height = doc.crop.height
   const ctx = contextOf(canvas)
   ctx.clearRect(0, 0, canvas.width, canvas.height)
   drawVectors(ctx, doc, colors)
-  const selectedShape = doc.shapes.find(shape => shape.id === selected)
-  const box = cropDraft ?? (selectedShape ? boundsOf(selectedShape) : null)
-  if (!box) return
+  if (!cropDraft && !selection.size && !hovered) return
   ctx.save(); ctx.translate(-doc.crop.x, -doc.crop.y)
+  if (cropDraft) drawOutline(ctx, cropDraft, colors, scale, true)
+  else for (const shape of doc.shapes) {
+    const selected = selection.has(shape.id)
+    if (selected || shape.id === hovered) drawOutline(ctx, boundsOf(shape), colors, scale, selected)
+  }
+  ctx.restore()
+}
+function drawOutline(ctx: CanvasRenderingContext2D, box: Box, colors: AnnotateColors, scale: number, handles: boolean) {
   ctx.strokeStyle = colors.live; ctx.lineWidth = 1.5 / scale; ctx.setLineDash([5 / scale, 4 / scale])
   ctx.strokeRect(box.x, box.y, box.width, box.height); ctx.setLineDash([])
+  if (!handles) return
   for (const [x, y] of [[box.x, box.y], [box.x + box.width, box.y], [box.x, box.y + box.height], [box.x + box.width, box.y + box.height]]) {
     ctx.fillStyle = colors.white; ctx.fillRect(x - 4 / scale, y - 4 / scale, 8 / scale, 8 / scale)
     ctx.strokeRect(x - 4 / scale, y - 4 / scale, 8 / scale, 8 / scale)
   }
-  ctx.restore()
 }
 export async function exportAnnotation(image: HTMLImageElement, doc: AnnotateDocument, colors: AnnotateColors): Promise<Blob> {
   const canvas = document.createElement('canvas')

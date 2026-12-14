@@ -67,8 +67,8 @@ export function editShape(doc: AnnotateDocument, id: string, edit: (shape: Shape
   })
   return changed ? { ...doc, shapes } : doc
 }
-export function deleteShape(doc: AnnotateDocument, id: string): AnnotateDocument {
-  const shapes = doc.shapes.filter(shape => shape.id !== id)
+export function deleteShape(doc: AnnotateDocument, id: string | ReadonlySet<string>): AnnotateDocument {
+  const shapes = doc.shapes.filter(shape => typeof id === 'string' ? shape.id !== id : !id.has(shape.id))
   return shapes.length === doc.shapes.length ? doc : { ...doc, shapes }
 }
 export const markersOf = (doc: AnnotateDocument) => doc.shapes.filter((shape): shape is Marker => shape.kind === 'marker')
