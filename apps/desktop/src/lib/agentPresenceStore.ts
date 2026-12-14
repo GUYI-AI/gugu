@@ -552,12 +552,9 @@ function landRead(entry: Entry, answer: AgentPresencePayload, holding: DeviceCom
   const applies = current && (revision > drawn || (ownGeneration && revision === drawn))
   // Its holding was asked of this computer for its device, in the stay then: taken when that stay still is, or when this
   // very answer begins the next one on that device (@@@presence-stay).
-  const sameStay = asked.stay === entry.stay
-  if (applies) applyPayload(entry, answer)
-  if (sameStay && entry.state.payload?.deviceId === answer.deviceId) {
-    entry.holding = holding
-    entry.heldIn = entry.stay
-  }
+  const takes = asked.stay === entry.stay && (applies ? answer : entry.state.payload)?.deviceId === answer.deviceId
+  if (applies) { applyPayload(entry, answer, takes ? holding : undefined); return }
+  if (takes) { entry.holding = holding; entry.heldIn = entry.stay }
   reproject(entry, current)
 }
 
@@ -582,8 +579,10 @@ function readBatchResults(raw: unknown): Record<string, unknown> | null {
   return results as Record<string, unknown>
 }
 
-function applyPayload(entry: Entry, payload: AgentPresencePayload): void {
+/** `learned`: the holding its read brought for its device, drawn with it in one notification (@@@presence-stay). */
+function applyPayload(entry: Entry, payload: AgentPresencePayload, learned?: DeviceCommandHolding | null): void {
   if (entry.state.payload?.deviceId !== payload.deviceId) nextStay(entry) // drawn on another device
+  if (learned !== undefined) { entry.holding = learned; entry.heldIn = entry.stay }
   const now = Date.now()
   const deviceOnline = computeDeviceOnline(payload)
   const reading = readingOf(payload, entry.local)

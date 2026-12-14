@@ -529,6 +529,17 @@ describe('a push carries each agent\'s value (@@@presence-pushed)', () => {
     away(); stop()
   })
 
+  it('a first read that answers running on a device this computer does not hold notifies once: its subscriber never sees working', async () => {
+    ipc.api = { invoke: vi.fn(async () => ({ 'never-working': 'unheld' })) }
+    rpc.mockImplementation(async () => response({ 'never-working': running('never-working', 1, 'this-computer') }))
+    const seen: string[] = []
+    const stop = await listening(), off = subscribeAgentPresence('never-working', state => seen.push(state.status))
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(seen.filter(status => status !== 'pending'), 'one notification with what is true').toHaveLength(1)
+    expect(seen).not.toContain('working')
+    off(); stop()
+  })
+
   it('a cold cell whose first read asked the very device the push names: no read more', async () => {
     ipc.api = holdingIpc('held')
     const stop = await listening(), { away, answer } = await firstReadOut('cold-same')
@@ -780,6 +791,12 @@ describe('every cell comes to rest on what is true', () => {
     'recent actions change with no revision, the channel stands again': { start: at(2, 'device-a'), steps: [['S', ['Read', 'Edit']], ['R'], ['X']] },
     'A, push B (asked), read A, push B': { start: at(1, 'device-a'), steps: [['C', at(2, 'device-b')], ['X'], ['H', at(3, 'device-a')], ['R'], ['X'], ['C', at(4, 'device-b')], ['X']] },
     'moved, then not_found with its push late': { start: at(1, 'device-a'), steps: [['C', at(2, 'device-b')], ['H', 'not_found'], ['X']] },
+    // Known and older than this PR (cold review 6323630366), its smallest sequences: drawn, then not_found / unauthorized
+    // by a read after the channel stands again or by a push.
+    'drawn, the channel stands again, the read says not_found': { start: at(1, 'device-a'), steps: [['H', 'not_found'], ['R'], ['X']] },
+    'drawn, not_found pushed': { start: at(1, 'device-a'), steps: [['C', 'not_found'], ['X']] },
+    'drawn, the channel stands again, the read says unauthorized': { start: at(1, 'device-a'), steps: [['H', 'unauthorized'], ['R'], ['X']] },
+    'drawn, unauthorized pushed': { start: at(1, 'device-a'), steps: [['C', 'unauthorized'], ['X']] },
     'moved, its push late, deleted before it lands': { start: at(1, 'device-a'), steps: [['H', at(2, 'device-b')], ['H', 'not_found'], ['L'], ['X'], ['X']] },
     'not_found pushed while a read is out': { start: at(1, 'device-a'), steps: [['R'], ['C', 'not_found'], ['X']] },
     'unauthorized, then visible again at the same revision': { start: at(9, 'device-a'), steps: [['C', 'unauthorized'], ['H', at(9, 'device-a')], ['R'], ['X']] },
@@ -863,7 +880,14 @@ describe('every cell comes to rest on what is true', () => {
     const freshAway = look([fresh])
     await vi.advanceTimersByTimeAsync(60_000)
     const drawn = getAgentPresenceSnapshot(id)!, truth = getAgentPresenceSnapshot(fresh)!
-    if (truth.error) expect(drawn.error?.replace(id, '<id>'), 'the same error as a cell read from nothing').toBe(truth.error.replace(fresh, '<id>'))
+    if (truth.error) {
+      expect(drawn.error?.replace(id, '<id>'), 'the same error as a cell read from nothing').toBe(truth.error.replace(fresh, '<id>'))
+      // Known and older than this PR (cold review 6323630366): under a terminal error, a cell that had a value keeps drawing
+      // it, one read from nothing is pending (applyError keeps the state drawn). Pinned here, not fixed by reading again.
+      expect(truth.status).toBe('pending')
+      if (drawn.payload) expect(drawn.status, 'known difference: a cell that had a value keeps drawing it').not.toBe('pending')
+      else expect(drawn.status).toBe('pending')
+    }
     else {
       expect({ status: drawn.status, label: drawn.presentation.label, error: drawn.error, revision: drawn.payload?.presenceRevision, actions: drawn.payload?.recentActions },
         'what a cell read from nothing draws').toEqual({ status: truth.status, label: truth.presentation.label, error: truth.error, revision: truth.payload?.presenceRevision, actions: truth.payload?.recentActions })
