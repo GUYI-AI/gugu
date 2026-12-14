@@ -102,6 +102,16 @@ export function createAccountList(at: {
   let stopped = false
   const claim = createAlertClaims()
   const failed = (what: string) => (error: unknown): void => { if (!stopped) log.error({ error: String(error) }, what) }
+  // @@@owned-agents-changed — the main process keeps its own copy of my agents' names (the tasks' names) and naming
+  // facts, and listens to no channel of its own: one word tells it to read them again. Said once for a batch that names an
+  // agent I hold as mine, once more when the read of ones it named that I did not hold says one is mine (a batch with both
+  // says it twice; the main process reads one at a time, and words said during a read fold into one more read after
+  // it), and once whenever my whole list was read (a start, a return, too far behind): what the log said meanwhile is
+  // told to nobody.
+  const ownedAgentsChanged = (): void => {
+    void desktopIpc()?.invoke('sessionpage:owned-agents-changed').catch(failed('my agents\' change could not reach this computer\'s tasks'))
+  }
+
   const table = createCellTable(viewerId, group => behind(group))
   const people = (rows: Identity[], sent?: PeopleAsk): Promise<void> => repository.putIdentities(rows, sent)
 
@@ -109,6 +119,8 @@ export function createAccountList(at: {
 
   /** People I hold whose own row changed, and those an answer named without them. */
   const owed = new Set<string>()
+  /** Of those, the ones an agent_changed named that I did not hold: mine or not is known when their row is read. */
+  const maybeMine = new Set<string>()
   let readingOwed = false
   /** The read of owed people under way, and those it settles: contradicted by an event it was asked after, kept off `owed`. */
   let confirming: { ids: ReadonlySet<string>; sent: number } | null = null
@@ -129,6 +141,9 @@ export function createAccountList(at: {
       } finally { confirming = null; settledBy.clear() }
     }).then((rows) => {
       placeOwnedAgents(viewerId, ids, rows)
+      // An agent_changed named one I did not hold: told only now that its row says it is mine (@@@owned-agents-changed).
+      if (rows.some(row => maybeMine.has(row.id) && row.type === 'agent' && row.owner_user_id === viewerId)) ownedAgentsChanged()
+      for (const id of ids) maybeMine.delete(id)
       if (rows.length < ids.length) log.error({ asked: ids.length, answered: rows.length }, 'people the list names have no row')
       requests.done(PEOPLE)
     }, (error: unknown) => {
@@ -308,6 +323,7 @@ export function createAccountList(at: {
     const held = imSelectors.identitiesById(repository.snapshot())
     const gonePeople: Identity[] = [], gone: string[] = []
     const listed = ownedAgents.isFetching() || ownedAgents.peekValue() !== undefined
+    let mine = false
     for (const { event, payload } of operations) {
       const raw = payload as Record<string, unknown>, alias = readAliasChange(payload)
       if (alias) {
@@ -317,11 +333,14 @@ export function createAccountList(at: {
       }
       if (event !== 'agent_changed') continue
       const id = text(raw, 'agent_user_id', event), person = held[id], removed_at = readIdentityRemoval(payload)
+      const known = person?.owner_user_id === viewerId || !!ownedAgents.peekValue()?.includes(id)
+      if (known) mine = true
       if (removed_at) gone.push(id)
       if (person && removed_at) gonePeople.push({ ...person, removed_at })
-      else if (!removed_at && (person || listed)) owed.add(id)
+      else if (!removed_at && (person || listed)) { owed.add(id); if (!person && !known) maybeMine.add(id) }
     }
     if (gone.length) placeOwnedAgents(viewerId, gone, [])
+    if (mine) ownedAgentsChanged()
     readOwed()
     if (gonePeople.length) await repository.putIdentities(gonePeople)
   }
@@ -349,7 +368,7 @@ export function createAccountList(at: {
         if (c.base || c.tail.length) conversationBehind(viewerId, key, lineOf(c).latest_seq)
       }
     }),
-    at.listeners.subscribe(['agent_changed', 'friendship_changed', 'chat_meta_changed'], names, () => undefined),
+    at.listeners.subscribe(['agent_changed', 'friendship_changed', 'chat_meta_changed'], names, ownedAgentsChanged),
     at.listeners.subscribe('message_file_changed', (operations) => {
       for (const { payload } of operations) { const id = readRevisionResourceKey(payload, 'message_file_changed').entityId; if (id) noteAttachmentChanged(id, 'account') }
     }, noteAttachmentChangesSkipped),
