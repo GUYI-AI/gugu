@@ -10,6 +10,8 @@ final class GuguViewController: CAPBridgeViewController {
     private var keyboardObservers: [NSObjectProtocol] = []
     /// The part of the web view the keyboard was last told to be going to cover (@@@keyboard-told-to-page).
     private(set) var keyboardInset: CGFloat = 0
+    /// Where the page was last told it ends: a move cut short leaves it short of the target.
+    private var toldInset: CGFloat = 0
     deinit {
         for observer in keyboardObservers { NotificationCenter.default.removeObserver(observer) }
     }
@@ -121,8 +123,9 @@ final class GuguViewController: CAPBridgeViewController {
 
     private func keyboardWillChange(_ note: Notification) {
         guard let container = view, let inset = keyboardCover(note) else { return }
-        if inset == keyboardInset { return }
         keyboardInset = inset
+        // Nothing to move: the page already ends there. After a move cut short, the old target is a move again.
+        if inset == toldInset { return }
         let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0
         let curve = note.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? UInt ?? UInt(UIView.AnimationCurve.easeInOut.rawValue)
         let (milliseconds, easing) = Self.motion(duration: duration, curve: curve, in: container)
@@ -135,6 +138,7 @@ final class GuguViewController: CAPBridgeViewController {
     }
 
     private func tellPage(inset: CGFloat, milliseconds: Int, easing: String, phase: String) {
+        toldInset = inset
         webView?.evaluateJavaScript("window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'),"
             + " { visible: \(inset > 0), inset: \(inset), duration: \(milliseconds), easing: '\(easing)', phase: '\(phase)' }))")
     }

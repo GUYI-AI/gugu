@@ -82,3 +82,23 @@ it('writes the covered part as one root variable, held until the last shell is g
   await h.render(null)
   expect(root.getPropertyValue('--phone-keyboard-inset')).toBe('')
 })
+
+// The product's shell mounts under the first-run page while the keyboard is already up: it starts from what the native
+// shell last said, and the root keeps the inset instead of going back to 0 until the next report.
+it('a shell mounted while the keyboard is up starts from the last report', async () => {
+  h = createReactHarness()
+  Object.defineProperty(window, 'innerHeight', { value: 720, configurable: true })
+  const root = document.documentElement.style
+  const motion = { duration: 285, easing: 'linear' }
+  let late: ReturnType<typeof usePhoneViewport> | null = null
+  function Late() { late = usePhoneViewport(true); return null }
+  function Gate({ product }: { product: boolean }) { return [createNode(Reader, { key: 'first-run' }), product ? createNode(Late, { key: 'product' }) : null] }
+  await h.render(createNode(Gate, { product: false }))
+  await act(async () => { keyboard({ visible: true, inset: 312, ...motion, phase: 'target' }) })
+  await h.render(createNode(Gate, { product: true }))
+  expect(late).toMatchObject({ viewportHeight: 408, keyboardVisible: true, keyboardMotion: motion })
+  expect(root.getPropertyValue('--phone-keyboard-inset')).toBe('312px')
+  await h.render(null)
+  await h.render(createNode(Reader, {}))
+  expect(seen).toMatchObject({ viewportHeight: 720, keyboardVisible: null, keyboardMotion: null })
+})

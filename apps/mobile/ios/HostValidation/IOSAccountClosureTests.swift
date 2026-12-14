@@ -250,6 +250,24 @@ final class IOSKeyboardShellTests: XCTestCase {
         XCTAssertEqual(told.map { $0[2] as? Bool }, [true, true, true, false, true, false])
     }
 
+    // A move cut short ends the page where the keyboard stopped; the keyboard setting off again for the old target is a
+    // move the page has to hear, not a repeat of it.
+    func testAMoveCutShortThenResumedIsToldAgain() async throws {
+        let (_, web, _, window) = try shell()
+        try await load("<script>window.told = []; addEventListener('gugu:phone-keyboard', e => told.push([e.phase, e.inset]))</script>", web)
+        let up = Double(cover(336, web, in: window)), short = Double(cover(150, web, in: window))
+        keyboard(docked(336, on: window), on: window)
+        keyboard(docked(150, on: window), on: window, ended: true)
+        keyboard(docked(336, on: window), on: window)
+        keyboard(docked(336, on: window), on: window, ended: true)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        let reply = try await web.evaluateJavaScript("told")
+        let told = try XCTUnwrap(reply as? [[Any]])
+        XCTAssertEqual(told.map { $0[0] as? String }, ["target", "interrupted", "target", "settled"])
+        XCTAssertEqual(told.map { $0[1] as? Double ?? -1 }.enumerated().map { abs($0.element - [up, short, up, up][$0.offset]) < 0.5 },
+                       Array(repeating: true, count: 4))
+    }
+
     // WKWebView reveals a focused field by scrolling its own scroll view, with the keyboard's animation: the whole page
     // slides up under the shell. The page is never scrolled.
     func testThePageIsNeverScrolled() async throws {
