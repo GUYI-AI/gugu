@@ -61,12 +61,12 @@ async function setup(name: string) {
     fetchSnapshot: vi.fn(async () => {
       await wire.snapshotGate
       if (wire.rejectSnapshot) throw Object.assign(new Error('Session history unavailable'), { code: 'session_not_found' })
-      return host.getSnapshot()
+      return (await host.getSnapshot())
     }),
     fetchOlder: vi.fn(async (_device: string, _session: string, beforeTurnId: string) => host.getOlder({ beforeTurnId })),
     fetchAfter: vi.fn(async (_device: string, _session: string, cursor: RecordCursor) => {
       await host.catchUp()
-      return host.getAfter(cursor)
+      return (await host.getAfter(cursor))
     }),
     subscribeSession: vi.fn(async (_device: string, _session: string, id: string, cursor: RecordCursor | null) => {
       subscriptions.set(id, host.subscribe(cursor, (result) => { if (wire.deliver) listeners.get(id)?.(result) }))
@@ -103,7 +103,7 @@ it('keeps an already visible Codex reply across a delayed older batch, exit and 
   const scene = await setup('old-batch')
   const leave = scene.open()
   await vi.waitFor(() => expect(scene.stream().link).toBe('ok'))
-  const stale = scene.host.getAfter({ ...scene.host.getCursor(), seq: 0 })
+  const stale = (await scene.host.getAfter({ ...scene.host.getCursor(), seq: 0 }))
 
   await scene.append(firstEnd)
   await scene.append(secondStart)
@@ -131,7 +131,7 @@ it('reconciles without a push or its ACK and keeps the last turn ended across a 
   leave()
 
   await scene.append(secondEnd)
-  const delayedEnd = scene.host.getAfter(runningCursor)
+  const delayedEnd = (await scene.host.getAfter(runningCursor))
   expect(delayedEnd.ok && delayedEnd.batch.turns.at(-1)?.outcome?.kind).toBe('done')
   // A later change advances the host without creating a new active turn.
   scene.host.syncQueuedPrompts([{ id: 'queued', text: 'Queued separately' }])
@@ -176,7 +176,7 @@ it.each([false, true])('requests a fresh snapshot after a missing batch (snapsho
 
 it('repairs a corrupt legacy IndexedDB entry and follows a new input and reply', async () => {
   const scene = await setup('legacy-cache')
-  const staleTurns = scene.host.getSnapshot().turns
+  const staleTurns = (await scene.host.getSnapshot()).turns
   await scene.append(firstEnd)
   await scene.append(secondStart + secondEnd)
   const latestCursor = scene.host.getCursor()

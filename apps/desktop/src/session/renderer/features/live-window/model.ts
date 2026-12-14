@@ -121,13 +121,12 @@ export class LiveWindowModel {
         break;
       case 'undock': if (this.platform === 'phone' && state.mode === 'docked') state.mode = 'floating'; break;
     }
-    if (JSON.stringify(before) === JSON.stringify(state)) {
-      // A failed watch leaves the picture selected. Another explicit request still means "show it".
-      if ((action.type === 'show-from-tool' || action.type === 'select-source') && state.selectedSourceId) this.reselect?.(state.selectedSourceId);
-      return;
+    if (JSON.stringify(before) !== JSON.stringify(state)) {
+      entry.presentation = state;
+      this.publish();
     }
-    entry.presentation = state;
-    this.publish();
+    // An explicit request can retry a picture even when it also changes selection or hides controls.
+    if ((action.type === 'show-from-tool' || action.type === 'select-source') && state.selectedSourceId) this.reselect?.(state.selectedSourceId);
   }
 
   clear(): void { this.entries.clear(); this.active = null; this.publish(); }

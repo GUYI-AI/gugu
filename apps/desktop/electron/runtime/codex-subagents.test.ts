@@ -97,6 +97,19 @@ describe('native Codex child-thread consumption', () => {
       .toEqual([expect.objectContaining({ toolCallId: 'grandchild', kind: 'spawn-subagent-tool-call' })]);
   });
 
+  it.each(['live', 'replay'])('does not split a surrogate pair at the prompt title limit (%s)', (via) => {
+    const r = rig();
+    const prefix = 'x'.repeat(29);
+    const prompt = prefix + '📚 details';
+    const item = { type: 'collabAgentToolCall', id: 'call', tool: 'spawnAgent', receiverThreadIds: ['child'], prompt };
+    if (via === 'live') r.send('item/completed', { threadId: 'root', item });
+    else r.controller.replayItem(item);
+    const parser = new AcpTranscriptParser({ sessionId: 'parent' });
+    apply(parser, r.updates);
+    expect(parser.agents[0]?.name).toBe(prefix + '…');
+    expect(r.updates[0]?.update).toMatchObject({ description: prompt });
+  });
+
   it('names a child by its nickname, not by its task prompt or internal path', () => {
     const r = rig();
     const longPrompt = 'Audit every permission prompt in the settings pages and report the ones that block\nsecond line';

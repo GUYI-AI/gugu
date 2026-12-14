@@ -3,14 +3,9 @@ import { indexNativePrompts, indexPromptTurns, nativePromptDigest, sameHostPromp
 import { db, type AppDb } from '@main/db/client';
 import { kv } from '@main/db/schema';
 import { eq } from 'drizzle-orm';
+import { nativeTurnKey, readReceipt as read, receiptKey as key, receiptReaders, turnKey } from './native-prompt-receipt-keys';
 
 type Tx = Pick<AppDb, 'select' | 'insert'>;
-const key = (sessionId: string, digest: string) => `native-prompt:${sessionId}:${digest}`;
-/** Receipts kept before files were kept with them hold the words alone. */
-const read = (value: string): HostPrompt | null => {
-  const kept = JSON.parse(value) as string | HostPrompt | null;
-  return typeof kept === 'string' ? { text: kept } : kept;
-};
 
 /**
  * What the person sent with the prompts its agent recorded differently (`native-prompt.ts`): a live user message
@@ -52,19 +47,16 @@ export function keepNativePromptReceipts(sessionId: string, turn: TranscriptTurn
 }
 
 const contextKey = (sessionId: string, providerSessionId: string) => `session-context-sent:${sessionId}:${providerSessionId}`;
-const turnKey = (sessionId: string, digest: string) => `native-prompt-turn:${sessionId}:${digest}`;
-const nativeTurnKey = (sessionId: string, nativeId: string) => `native-prompt-turn-id:${sessionId}:${nativeId}`;
+const kept = (id: string) => db.select({ value: kv.value }).from(kv).where(eq(kv.key, id)).get()?.value;
 
 /** The turns a prompt with this receipt was sent in (`indexPromptTurns`), in the order they were kept; [] = none kept. */
 export function promptTurnsByReceipt(sessionId: string, digest: string): PromptTurn[] {
-  const kept = db.select({ value: kv.value }).from(kv).where(eq(kv.key, turnKey(sessionId, digest))).get();
-  return kept ? JSON.parse(kept.value) as PromptTurn[] : [];
+  return receiptReaders(sessionId, kept).promptTurns.byReceipt(digest);
 }
 
 /** The turn holding the message the agent numbered `nativeId` (the person's or its own); undefined = none kept. */
 export function promptTurnByNativeId(sessionId: string, nativeId: string): PromptTurn | undefined {
-  const kept = db.select({ value: kv.value }).from(kv).where(eq(kv.key, nativeTurnKey(sessionId, nativeId))).get();
-  return kept ? JSON.parse(kept.value) as PromptTurn : undefined;
+  return receiptReaders(sessionId, kept).promptTurns.byNativeId(nativeId);
 }
 
 /** The digest of the session context this agent session was last sent; undefined = none recorded. */
@@ -74,8 +66,7 @@ export function sessionContextSent(sessionId: string, providerSessionId: string)
 
 /** The host original of a recorded prompt, by its receipt: undefined = no receipt, null = cannot be told. */
 export function nativePromptReceipt(sessionId: string, digest: string): HostPrompt | null | undefined {
-  const kept = db.select({ value: kv.value }).from(kv).where(eq(kv.key, key(sessionId, digest))).get();
-  return kept ? read(kept.value) : undefined;
+  return receiptReaders(sessionId, kept).hostPrompts(digest);
 }
 
 /** The host's words for a recorded prompt's native text: undefined = no receipt, null = cannot be told. */

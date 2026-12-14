@@ -17,7 +17,7 @@ it.each(['claude', 'codex'] as const)('settles the captured %s completion bounda
   const source = provider === 'claude' ? createClaudeJsonlSource(locator, { readMode: 'snapshot' }) : createCodexJsonlSource(locator, { readMode: 'snapshot' })
   const timeline = await createSessionTimeline(source, { sessionId: 'captured-provider' })
   try {
-    const snapshot = timeline.getSnapshot()
+    const snapshot = (await timeline.getSnapshot())
     expect(snapshot.turns.at(-1)?.outcome?.kind).toBe('done')
     expect(deriveAttention(applySnapshot(emptyAgentWatchTimeline(), snapshot))).toBe('done')
   } finally { timeline.dispose(); await rm(root, { recursive: true, force: true }) }
@@ -35,13 +35,13 @@ it('does not invent a Claude completion when the final record has no stop_reason
   const timeline = await createSessionTimeline(createClaudeJsonlSource({ harness: 'claude', providerSessionId: 'claude-final-fragments', roots: [root] },
     { readMode: 'snapshot' }), { sessionId: 'without-provider-end' })
   try {
-    const snapshot = timeline.getSnapshot()
+    const snapshot = (await timeline.getSnapshot())
     expect(snapshot.turns.at(-1)?.outcome).toBeUndefined()
     expect(deriveAttention(applySnapshot(emptyAgentWatchTimeline(), snapshot))).toBe('running')
     // Its runtime says nothing runs (the turn ended, or the process is gone): the open record turn is not taken for one.
     for (const lifecycle of ['ready', 'lost'] as const) {
       timeline.syncRuntime({ lifecycle, generating: false, backgroundCommandTaskIds: [], backgroundAgentCount: 0 })
-      const told = timeline.getSnapshot()
+      const told = (await timeline.getSnapshot())
       expect(told.runtime?.activeTurnId).toBeNull()
       expect(deriveAttention(applySnapshot(emptyAgentWatchTimeline(), told))).toBe('done')
     }

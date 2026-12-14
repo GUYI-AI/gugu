@@ -1,4 +1,8 @@
 export default {
+  "storageUnreachable": {
+    "title": "Local storage disconnected: copy anything you haven't sent, then reload (updating to iOS 26.5 or later prevents this).",
+    "reload": "Reload"
+  },
   "firstInstallImport": {
     "remoteDescription": "Import rules, skills, and MCP servers from {{machine}}",
     "title": "Import your data",

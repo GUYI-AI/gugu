@@ -89,20 +89,30 @@ function askUntilBack(deviceId: string, waiter: Waiter): () => void {
  * When the machine a read waits on is back, what waits reads again by itself. One of this account's machines: its device
  * list sees it go from off to on. A teammate's: the resolver is asked again, for the file that waits on it.
  */
-export function useHolderBack(holder: { deviceId: string; itemId?: string } | null, onBack: () => void) {
+export function useHolderBack(holder: { deviceId: string; itemId?: string; outdated?: true } | null, onBack: () => void) {
   const { devices } = useDevicesStore()
   const back = useRef(onBack)
   useEffect(() => { back.current = onBack })
-  const seenOff = useRef(false)
-  const deviceId = holder?.deviceId ?? null, itemId = holder?.itemId
-  const mine = devices.some((device) => device.device_id === deviceId)
+  const seenOff = useRef<string | null>(null)
+  const deviceId = holder?.deviceId ?? null, itemId = holder?.itemId, outdated = holder?.outdated
+  const device = devices.find(row => row.device_id === deviceId)
+  const online = device && isDeviceOnline(device.status)
   useEffect(() => {
-    if (!deviceId || !mine) { seenOff.current = false; return }
-    const online = devices.some((device) => device.device_id === deviceId && isDeviceOnline(device.status))
-    if (!online) { seenOff.current = true; return }
-    if (seenOff.current) { seenOff.current = false; back.current() }
-  }, [devices, deviceId, mine])
-  useEffect(() => deviceId && itemId && !mine ? askUntilBack(deviceId, { itemId, back: () => back.current() }) : undefined, [deviceId, itemId, mine])
+    const returned = deviceId === seenOff.current
+    seenOff.current = online === false ? deviceId : null
+    if (!deviceId || online === false) return
+    if (online && returned) { back.current(); return }
+    if (!itemId || outdated) return
+    if (online === undefined) return askUntilBack(deviceId, { itemId, back: () => back.current() })
+    // The device may have come back before the offline answer landed. Check the same file once:
+    // the device list alone may be stale, so it cannot justify another attempt on its own.
+    let live = true
+    fileMetadata(itemId).then(file => {
+      if (live && file.status === 'ready' && file.revision.source === 'local'
+        && file.revision.host_device_id === deviceId && file.revision.host_online === true) back.current()
+    }, (error: unknown) => log.warn({ deviceId, error: String(error) }, 'whether the machine is back is unknown'))
+    return () => { live = false }
+  }, [deviceId, itemId, online, outdated])
 }
 
 export const openFileStorageSettings = () => window.dispatchEvent(new CustomEvent(UI_EVENTS.openSettings, { detail: { section: 'files' } }))

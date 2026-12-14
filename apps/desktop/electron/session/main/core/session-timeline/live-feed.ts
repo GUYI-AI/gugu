@@ -92,7 +92,7 @@ function restoreAgentQuestions(entry: TimelineEntry, projectId: string): void {
   void import('../asks/human-tool-wait').then(({ restoreHumanToolResults }) => restoreHumanToolResults(entry.conversationId, projectId))
     .catch((error: unknown) => log.error('Human tool results could not be restored', { conversationId: entry.conversationId, error: String(error) }));
   const saved = new Map(readAgentQuestionRecords(entry.conversationId).map(item => [item.itemId, item]));
-  for (const item of entry.timeline.getSnapshot({ limit: 1 }).settlements) {
+  for (const item of entry.timeline.getSettlements()) {
     if (!saved.has(item.itemId) && restoredAgentQuestion(item)) { rememberAgentQuestion(entry.conversationId, item); saved.set(item.itemId, item); }
   }
   for (const settlement of saved.values()) {
@@ -112,7 +112,7 @@ function restoreAgentQuestions(entry: TimelineEntry, projectId: string): void {
 
 function withdrawOrphanHostAsks(entry: TimelineEntry): void {
   const asked = hostAsks.get(entry.conversationId);
-  for (const settlement of entry.timeline.getSnapshot({ limit: 1 }).settlements) {
+  for (const settlement of entry.timeline.getSettlements()) {
     if (settlement.state !== 'pending' || !settlement.origin) continue;
     const source = askSourceSpec(settlement.origin.source);
     // An archived request can outlive the feature that created its source.

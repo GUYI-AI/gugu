@@ -28,14 +28,21 @@ export class CodexRecordEvents {
     // today's date for resumed threads. Once located, the actual parent directory is watched as well.
     const stamp = /^[0-9a-f]{8}-[0-9a-f]{4}-7/i.test(locator.providerSessionId)
       ? Number.parseInt(locator.providerSessionId.replaceAll('-', '').slice(0, 12), 16) : Date.now();
+    const days = new Set<string>();
     for (const root of locator.roots) {
       this.targets.add(resolve(root));
       this.targets.add(dirname(resolve(root)));
       for (const at of [stamp, Date.now()]) for (const delta of [-1, 0, 1]) {
         const date = new Date(at + delta * 86_400_000).toISOString().slice(0, 10).split('-');
-        this.targets.add(join(root, ...date));
+        days.add(join(root, ...date));
       }
     }
+    for (const day of days) this.targets.add(day);
+  }
+
+  /** Re-establish the nearest ancestor before looking for a missed first file. */
+  checkFirstRollout(): void {
+    if (!this.stopped && !this.file) this.enqueue(false);
   }
 
   /** Establish native subscriptions before the caller checks the file. */
@@ -82,7 +89,8 @@ export class CodexRecordEvents {
         const locateAgain = this.locateAgain;
         this.locateAgain = false;
         await this.reconcile();
-        if (!this.stopped) await this.consume!(locateAgain);
+        // The date hints narrow the watches, never the search for a missing first rollout.
+        if (!this.stopped) await this.consume!(locateAgain || !this.file);
       }
     })().catch(error => { if (!this.stopped) { this.stop(); this.failed(error); } })
       .finally(() => { if (this.running === run) this.running = null; this.drain(); });

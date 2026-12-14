@@ -1,5 +1,7 @@
 import { type Session, type SessionMessage } from '@shared/core/sessions/sessions';
 
+export type SessionKey = { projectId: string; sessionId: string };
+
 export interface SessionProvider {
   startSession(
     session: Session,

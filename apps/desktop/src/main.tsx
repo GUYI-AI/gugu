@@ -45,6 +45,7 @@ import { isAnimationWindowVisible } from '@gugu/session-shared/animation-visibil
 import { installPerfCounterResponder } from './lib/platform/perfCounterResponder'
 import { installErrorSummaryConsent } from './lib/diagnostics/errorSummaryConsent'
 import { followConnection } from './lib/connection'
+import { installStorageUnreachableNotice } from './lib/storageUnreachableNotice'
 import { installSelectionEnd } from './lib/platform/selectionEnd'
 import { wireMainRendererViews } from './components/wire-shared-preview-views'
 
@@ -69,6 +70,7 @@ startFirstRunApps()
 installScrollbarAutoHide()
 // The OS, sleep and the person's returns, heard once for everything that depends on the link.
 followConnection()
+installStorageUnreachableNotice()
 installSelectionEnd()
 installPasswordSaveCards()
 

@@ -1,4 +1,8 @@
 export default {
+  "storageUnreachable": {
+    "title": "本机存储断开了：请先复制保存还没发出的内容，再重新加载；升级到 iOS 26.5 或以上可避免。",
+    "reload": "重新加载"
+  },
   "firstInstallImport": {
     "remoteDescription": "从 {{machine}} 导入规则、技能和 MCP 服务器",
     "title": "导入已有数据",

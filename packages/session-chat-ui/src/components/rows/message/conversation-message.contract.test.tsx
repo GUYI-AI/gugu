@@ -537,6 +537,27 @@ describe('agent-centered conversation bubbles', () => {
       expect(messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!)).toBe(32);
     } finally { view.dispose(); }
   });
+  it('keeps whole graphemes in the narration preview and the original text for expansion', async () => {
+    const view = await mount({ kind: 'message', id: 'narration', role: 'assistant', text: 'start', conversationNarration: true });
+    try {
+      for (const [prefix, tail, preview] of [
+        ['i'.repeat(158), '😀!', '…'],
+        ['i'.repeat(157), '👍🏽!', '…'],
+        ['i'.repeat(156), '🧑‍💻!', '…'],
+        ['i'.repeat(158), 'e\u0301!', '…'],
+        ['', 'a' + '\u0301'.repeat(161), '…'],
+        ['i'.repeat(157), '😀ab', '😀…'],
+        ['i'.repeat(158), '😀', '😀'],
+      ] as const) {
+        const text = prefix + tail;
+        view.update({ kind: 'message', id: 'narration', role: 'assistant', text, conversationNarration: true });
+        const row = view.host.querySelector<HTMLButtonElement>('[data-conversation-narration] button')!;
+        expect(row.textContent).toBe(prefix + preview);
+        expect(row.title).toBe(text);
+        if (text.length > 160) expect(row.getAttribute('aria-expanded')).toBe('false');
+      }
+    } finally { view.dispose(); }
+  });
   it('opens the exact group message when the sender name is clicked', async () => {
     const onOpenSender = vi.fn();
     const chat = '22222222-2222-4222-8222-222222222222';

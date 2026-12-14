@@ -15,6 +15,7 @@ import { Avatar } from '../Avatar'
 import { ListRow } from '../ui/ListRow'
 import { HeaderSearch } from '../ui/HeaderSearch'
 import { SectionLabel } from '../ui/SectionLabel'
+import { rowKeyActivate } from './contactsPanelStyles'
 
 // 手机查询时显示命中的人、Agent、群，浏览区只隐藏。桌面用 ContactsSearchPane。
 // 焦点留在搜索框，↑↓ 选行，回车打开；输入本身不会打开结果。
@@ -131,7 +132,7 @@ export function ContactSearch({ query, onQuery, mobile = false, head = () => und
       role: 'button', tabIndex: 0, mobile, 'data-search-row': index,
       selected: !mobile && index === current,
       onClick: () => { setActive(index); open(row) },
-      onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => { if (event.key === 'Enter') { event.preventDefault(); open(row) } },
+      onKeyDown: rowKeyActivate(() => open(row)),
     } as const
     const avatarSize = mobile ? 'md' : 'sm'
     if (row.kind === 'lookup') return <ListRow key="lookup" {...common}
