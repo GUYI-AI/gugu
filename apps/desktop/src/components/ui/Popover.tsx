@@ -66,6 +66,7 @@ function Popup({
     <PopoverPrimitive.Popup
       ref={useProbedRef('app-popover', ref)}
       data-slot="popover-popup"
+      data-occludes-browser-page=""
       className={cn(popoverPopup, className)}
       style={style}
       {...props}

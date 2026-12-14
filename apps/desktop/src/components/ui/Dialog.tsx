@@ -37,6 +37,7 @@ function DialogBackdrop({
   return (
     <DialogPrimitive.Backdrop
       data-slot="dialog-backdrop"
+      data-occludes-browser-page=""
       className={cn('gg-dialog-backdrop', className)}
       {...props}
     />
@@ -66,6 +67,7 @@ function DialogPopup({
     <DialogPrimitive.Popup
       ref={useProbedRef(probeOwner, ref)}
       data-slot="dialog-popup"
+      data-occludes-browser-page=""
       className={cn('gg-dialog-popup', className)}
       {...props}
     />

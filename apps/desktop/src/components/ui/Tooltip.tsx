@@ -104,6 +104,7 @@ function Popup({
     <TooltipPrimitive.Popup
       ref={useProbedRef('app-tooltip', ref)}
       data-slot="tooltip-popup"
+      data-occludes-browser-page=""
       className={cn(tooltipPopup, className)}
       {...props}
     />

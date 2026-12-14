@@ -166,7 +166,8 @@ const occlusionWatches = new WeakMap<Document, OcclusionWatch>();
  * (@@@occluder-set) coming or going at any depth — a menu closing inside its portal must give the page back at once, not up
  * to BUSY_CHECK_MS later —, a drag starting or ending, or the view's own layer gaining or losing a child (its start page).
  * ❌ any change inside a container right under `body`: the chat's hidden measuring box lives there and is written on every
- * streamed block (12-14: a look every 40 ms while an agent wrote); overlays are the marked ones.
+ * streamed block (12-14: looks down to 40 ms apart while an agent wrote); overlays are the marked ones — every overlay
+ * wrapper in components/ui marks its popup (data-slot or data-occludes-browser-page).
  * Moving with its slot, scroll and resize are the caller's (followBox).
  */
 export function watchPageOcclusion(placeholder: HTMLElement, check: () => void): () => void {

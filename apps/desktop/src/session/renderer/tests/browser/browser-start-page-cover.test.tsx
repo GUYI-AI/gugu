@@ -7,6 +7,7 @@ import { browserPageEventChannel, type BrowserPageEventType } from '@shared/even
 import { BrowserPageSurface } from '@renderer/features/browser/browser-page-surface';
 import { StandaloneBrowserPane } from '@renderer/features/browser/browser-pane';
 import { browserSessionStore } from '@renderer/features/browser/browser-session-store';
+import { Popover } from '@/components/ui/Popover';
 import '@/styles/tokens.css';
 import '@renderer/index.css';
 
@@ -182,6 +183,35 @@ it('looks at most once per busy window while a hidden box under body is written 
   }
   expect(hits.mock.calls.length).toBeLessThanOrEqual(24);
   measure.remove();
+});
+
+// The desktop overlay wrappers mark their popup, so it going away is looked at in the next frame — ❌ a close waiting
+// out the busy window its own open started (Esc on the device recovery popover: 217 ms).
+it('gives the page back in the next frames when a desktop popover closes on Escape', async () => {
+  ipc.browser.mountPage.mockResolvedValue({ success: true, reused: false, ready: true, state: blank });
+  await harness.render(<>
+    <div style={{ position: 'fixed', left: 0, top: 100, width: 600, height: 500 }}>
+      <style>{'[data-browser-page] { width: 100%; height: 100%; }'}</style>
+      <BrowserPageSurface browserId="popover" partition="persist:test" initialUrl="about:blank" visible onHandle={() => {}} />
+    </div>
+    <Popover.Root defaultOpen>
+      <Popover.Trigger style={{ position: 'fixed', left: 100, top: 40, height: 30 }}>open</Popover.Trigger>
+      <Popover.Portal><Popover.Positioner side="bottom" sideOffset={6}>
+        <Popover.Popup style={{ width: 200, height: 160, background: '#000' }}>menu</Popover.Popup>
+      </Popover.Positioner></Popover.Portal>
+    </Popover.Root>
+  </>);
+  await until('the popover over the page is reported', () => modes().at(-1) === 'occluded');
+  let removedAt = 0;
+  const gone = new MutationObserver(() => {
+    if (!removedAt && !document.querySelector('[data-slot="popover-popup"]')) removedAt = performance.now();
+  });
+  gone.observe(document.body, { subtree: true, childList: true });
+  await userEvent.keyboard('{Escape}');
+  await until('the page shows again after the popover closes', () => modes().at(-1) === 'shown');
+  gone.disconnect();
+  expect(removedAt).toBeGreaterThan(0);
+  expect(performance.now() - removedAt).toBeLessThan(100);
 });
 
 it('looks again when a hover paints an overlay over the page with no DOM change', async () => {
