@@ -550,6 +550,7 @@ export async function readSessionpageAgentBinding(
   info: Pick<SessionpageSessionInfo, 'sessionId' | 'sourceSessionId' | 'providerId' | 'surface'>,
   deps: Pick<SessionpageProvisionDeps, 'getAuth' | 'env' | 'birthGroupOf'>,
   caller: string,
+  unbound?: () => Promise<void>,
 ): Promise<ProvisionedSessionpageAgent | null> {
   const { sessionId } = info
   if ((info.sourceSessionId?.trim() || sessionId) !== sessionId || !canProvisionSessionpageAgent(info.providerId, info.surface)) return null
@@ -561,7 +562,9 @@ export async function readSessionpageAgentBinding(
     && agent.status !== 'archived')
   if (!row?.gugu_user_id) {
     if ((await listReapedAgentsForSession(sessionId, env, owner)).length) return null // removed by its owner (@@@4526)
-    throw new Error(`${caller}: session ${sessionId} has no gugu identity: only its start binds one`)
+    if (!unbound) throw new Error(`${caller}: session ${sessionId} has no gugu identity: only its start binds one`)
+    await unbound() // the address of a session no start has bound: it is started, and read again once bound
+    return readSessionpageAgentBinding(info, deps, caller)
   }
   const { directChatId } = resolveCachedSessionpageChats(row)
   const seat = birthChatSeat(row, (await deps.birthGroupOf?.(sessionId))?.chatId)

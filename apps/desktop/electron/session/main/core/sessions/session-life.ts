@@ -560,6 +560,12 @@ export class SessionLife {
     });
   }
 
+  /** Starts a session that never started (dormant, held by nothing); a stopped or failed one is left for its person. */
+  startIfNeverHeld(sessionId: string): void {
+    const { life } = this.entry(sessionId);
+    if (life.kind === 'dormant' && life.hold === null) this.start(sessionId);
+  }
+
   /** Opened before a creation's start: its first run passes identity ('bound'), ends ('ended') or fails it (rejects). */
   awaitStartIdentity(sessionId: string): { outcome: Promise<'bound' | 'ended'>; cancel: () => void } {
     let settle!: (life: Life) => boolean;

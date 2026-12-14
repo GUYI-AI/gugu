@@ -67,21 +67,3 @@ it('does not recreate an agent address for a task deleted before its pending req
   await host.flush();
   expect(open).not.toHaveBeenCalled();
 });
-
-it('asks again at once when kicked while an ask made before the session was bound is still running', async () => {
-  queueNativeConversationInbox('s', fixture.db);
-  let refuse!: (error: Error) => void;
-  const open = vi.fn()
-    .mockImplementationOnce(() => new Promise<string>((_resolve, reject) => { refuse = reject; }))
-    .mockResolvedValue('dm');
-  const failed = vi.fn();
-  host = startNativeConversationInboxHost({ open, failed });
-  await vi.waitFor(() => expect(open).toHaveBeenCalledTimes(1));
-  // The session's identity lands while that first ask still reads the unbound session.
-  host.kick();
-  refuse(new Error('agent address: session s has no gugu identity: only its start binds one'));
-  await vi.waitFor(() => expect(open).toHaveBeenCalledTimes(2));
-  await host.flush();
-  expect(failed).toHaveBeenCalledTimes(1);
-  expect(pendingNativeConversationInbox()).toEqual([]);
-});

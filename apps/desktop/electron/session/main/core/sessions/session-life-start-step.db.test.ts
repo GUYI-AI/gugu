@@ -163,6 +163,18 @@ it('drops a cancelled creation wait, and ends one when the session is deleted, l
   await r.owner.signOut();
 });
 
+it('starts a session that never started for its address, never one a person stopped', async () => {
+  const r = rig('identity'); await r.owner.signIn('A');
+  r.owner.startIfNeverHeld('s');
+  await vi.waitFor(() => expect(r.owner.read('s').kind).toBe('starting'));
+  await r.owner.interrupt('s', { k: 'interrupt', reason: 'user-stop' });
+  await vi.waitFor(() => expect(r.owner.read('s').kind).toBe('dormant'));
+  r.owner.startIfNeverHeld('s');
+  await expect(r.owner.awaitStartIdentity('s').outcome).resolves.toBe('ended');
+  expect(r.owner.read('s').kind).toBe('dormant');
+  await r.owner.signOut();
+});
+
 it('takes a delivery queued while the session started into the first turn, ahead of later ones', async () => {
   const r = rig(); await r.owner.signIn('A');
   r.owner.enqueue({ sessionId: 's', messageId: 'first', text: 'first', kind: 'ordinary' });

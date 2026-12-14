@@ -79,5 +79,5 @@ export function startNativeConversationInboxHost(deps: {
   const kick = () => { requested = true; void flush().catch(deps.failed); };
   listeners.add(kick);
   kick();
-  return { identityChanged: () => publication?.identityChanged(), kick: () => { kick(); publication?.kick(); }, flush: async () => { await flush(); await publication?.flush(); }, dispose: () => { stopped = true; publication?.dispose(); clearTimeout(retry); listeners.delete(kick); if (activeHost === token) activeHost = null; } };
+  return { identityChanged: () => publication?.identityChanged(), flush: async () => { await flush(); await publication?.flush(); }, dispose: () => { stopped = true; publication?.dispose(); clearTimeout(retry); listeners.delete(kick); if (activeHost === token) activeHost = null; } };
 }

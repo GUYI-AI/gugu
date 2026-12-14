@@ -64,8 +64,9 @@ const { registerOfflineLocalSessionDelivery } = await import('../../../../apps/d
 const OWNER = 'owner-one-provision'
 const auth = { accessToken: 'token', refreshToken: 'refresh', userId: OWNER }
 const facts = (sessionId: string) => ({ sessionId, providerId: 'codex', surface: 'acp' as const, cwd: '/work', projectId: 'project', displayName: 'Codex 1' })
-const host = (env: NodeJS.ProcessEnv) => createSessionpageIdentityHost({
-  env, getAuth: async () => auth, resolveDeviceId: async () => 'device-1', privateFolderOf: async () => null,
+const noStart = async (sessionId: string) => { throw new Error(`unexpected start of ${sessionId}`) }
+const host = (env: NodeJS.ProcessEnv, startToBind: (sessionId: string) => Promise<void> = noStart) => createSessionpageIdentityHost({
+  env, getAuth: async () => auth, resolveDeviceId: async () => 'device-1', privateFolderOf: async () => null, startToBind,
   sessionFacts: async ({ sessionId }) => facts(sessionId), listSessionFacts: async () => [],
 })
 const rowOf = async (env: NodeJS.ProcessEnv, agentId: string) =>
@@ -78,12 +79,28 @@ beforeEach(() => {
 })
 
 describe('one provision per session', () => {
-  it('an address asked before the session started fails loudly and provisions nothing', async () => {
+  it('an address asked before any start bound the session starts it and reads that start\'s binding (an import\'s first files)', async () => {
     const env = await isolatedGuguEnv('gugu-one-provision-cold-')
-    await expect(host(env).ensureAgentAddress({ projectId: 'project', sessionId: 'session-cold' }))
-      .rejects.toThrow('agent address: session session-cold has no gugu identity: only its start binds one')
+    const starts: string[] = []
+    const identity = host(env, async (sessionId) => {
+      starts.push(sessionId)
+      await identity.provisionSessionStart({ ...facts(sessionId), lifecycle: 'fresh' })
+    })
+    const address = identity.ensureAgentAddress({ projectId: 'project', sessionId: 'session-cold' })
+    await vi.waitFor(() => expect(cloud.trips, 'one mint, by the start').toHaveLength(1))
+    const [row] = await listAgents(env, { includeGuests: true })
+    cloud.trips[0]!.resolve({ agentId: row!.gugu_user_id!, displayName: 'Codex 1', chatStatus: null })
+    await expect(address).resolves.toEqual({ chatId: 'dm-1', agentUserId: row!.gugu_user_id })
+    expect(starts, 'started once, by its address').toEqual(['session-cold'])
+    expect(cloud.prepared).toBe(1)
+    expect(cloud.trips, 'one mint').toHaveLength(1)
+  })
+
+  it('an address whose start binds no identity fails with that start\'s reason and mints nothing', async () => {
+    const env = await isolatedGuguEnv('gugu-one-provision-cold-fail-')
+    const identity = host(env, async () => { throw new Error('Session session-cold: its start is still binding its identity after 15 s') })
+    await expect(identity.ensureAgentAddress({ projectId: 'project', sessionId: 'session-cold' })).rejects.toThrow('after 15 s')
     expect(cloud.trips, 'no mint').toHaveLength(0)
-    expect(cloud.prepared).toBe(0)
     expect(await listAgents(env, { includeGuests: true }), 'no row').toHaveLength(0)
   })
 

@@ -50,7 +50,7 @@ import {
 import { SESSIONPAGE_PLATFORM_CATALOG_CHANNEL, sessionpagePlatformGate } from './sessionpage-platform-catalog'
 import { SESSIONPAGE_PLATFORM_RETRY_CHANNEL } from '../../src/session/shared/core/agents/platform-model'
 import { clearPlatformIssueBackoff, sweepStalePlatformSettingsFiles } from './sessionpage-platform-model'
-import { adoptLegacySessionNames, emdashPrivateFolder, emdashSessionProvisionInput, emdashSessionpageSessionFacts, emdashBirthGroup, emdashBirthExpert, setSessionNamer, setSessionNameOwner } from '../session/main/embedded-boot'
+import { adoptLegacySessionNames, emdashPrivateFolder, emdashStartToBind, emdashSessionProvisionInput, emdashSessionpageSessionFacts, emdashBirthGroup, emdashBirthExpert, setSessionNamer, setSessionNameOwner } from '../session/main/embedded-boot'
 import type { HostIpc } from '../session/main/lib/host-ipc'
 import { log } from '../session/main/lib/logger'
 import { createLogger } from '../lib/logger'
@@ -108,6 +108,7 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
     birthGroupOf: (sessionId) => emdashBirthGroup(sessionId),
     birthExpertOf: (sessionId) => emdashBirthExpert(sessionId),
     privateFolderOf: (sessionId) => emdashPrivateFolder(sessionId),
+    startToBind: (sessionId) => emdashStartToBind(sessionId),
     sessionFacts: (target, options) => emdashSessionProvisionInput(target, options),
     listSessionFacts: () => emdashSessionpageSessionFacts(),
   })
@@ -162,7 +163,6 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
     hostIpc.broadcast(definition.name, data)
   }
   const unsubscribeProvisioned = onSessionpageAgentProvisioned((event) => {
-    nativeInbox.kick() // a first turn committed before the binding asks for its address again
     // 浏览器那头按事件定义认领(键叫 conversationId),❌ 原样转主进程这份事件(它叫 sessionId)。
     broadcast(sessionpageAgentProvisionedEvent, {
       conversationId: event.sessionId,

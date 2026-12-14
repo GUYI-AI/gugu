@@ -109,3 +109,11 @@ export function bindAtCreation(sessionId: string): (answering: boolean) => Promi
       : result === 'timeout' ? `Session ${sessionId}: its start is still binding its identity after 15 s` : result;
   };
 }
+
+/** A session asked for its address before any start bound one (an import's first files): started now, answered once bound. */
+export async function startToBind(sessionId: string): Promise<void> {
+  const answer = bindAtCreation(sessionId);
+  sessionLife().startIfNeverHeld(sessionId);
+  const unbound = await answer(true);
+  if (unbound) throw new Error(unbound);
+}

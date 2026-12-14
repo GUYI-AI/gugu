@@ -1,17 +1,18 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-const life = vi.hoisted(() => ({ resolve: (_: string) => {}, cancel: vi.fn() }));
+const life = vi.hoisted(() => ({ resolve: (_: string) => {}, cancel: vi.fn(), startIfNeverHeld: vi.fn() }));
 vi.mock('./session-life', () => ({
   sessionLife: () => ({
     awaitStartIdentity: () => ({ outcome: new Promise((resolve) => { life.resolve = resolve; }), cancel: life.cancel }),
+    startIfNeverHeld: life.startIfNeverHeld,
   }),
 }));
 vi.mock('@main/lib/logger', () => ({ log: { info: () => {} } }));
 vi.mock('@main/db/client', () => ({ db: {} }));
 
-import { bindAtCreation } from './session-life-creation';
+import { bindAtCreation, startToBind } from './session-life-creation';
 
-beforeEach(() => { vi.useFakeTimers(); life.cancel.mockClear(); });
+beforeEach(() => { vi.useFakeTimers(); life.cancel.mockClear(); life.startIfNeverHeld.mockClear(); });
 afterEach(() => { vi.useRealTimers(); });
 
 it('counts the deadline from the answer: a start bound while the workspace was still awaited answers bound', async () => {
@@ -33,4 +34,18 @@ it('answers a start still binding 15 s after the answer was asked as not bound, 
 it('unregisters the wait of a creation that owes no answer (refused, or its workspace failed)', async () => {
   await expect(bindAtCreation('s')(false)).resolves.toBeNull();
   expect(life.cancel).toHaveBeenCalledOnce();
+});
+
+it('starts a session no start has bound and answers once that start bound it', async () => {
+  const bound = startToBind('s');
+  expect(life.startIfNeverHeld).toHaveBeenCalledExactlyOnceWith('s');
+  life.resolve('bound');
+  await expect(bound).resolves.toBeUndefined();
+});
+
+it('fails with the reason its start bound no identity', async () => {
+  const bound = startToBind('s');
+  const failed = expect(bound).rejects.toThrow('its start is still binding its identity after 15 s');
+  await vi.advanceTimersByTimeAsync(15_000);
+  await failed;
 });

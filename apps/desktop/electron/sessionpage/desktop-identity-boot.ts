@@ -5,7 +5,6 @@ import type { createAccountAuth } from '../foundation/account'
 import type { installSessionIdentityEvents } from './session-identity-events'
 import { createCloudSessionNameAdopter } from './cloud-session-names'
 import { createSessionpageIdentityHost } from './sessionpage-identity-host'
-import { onSessionpageAgentProvisioned } from './emdash-agent-provisioning'
 
 type EmdashBridge = typeof import('./emdash-main-bridge')
 type IdentityHost = ReturnType<typeof createSessionpageIdentityHost>
@@ -35,6 +34,7 @@ export function installDesktopSessionIdentity(deps: DesktopSessionIdentityDeps):
     birthGroupOf: (sessionId: string) => emdash.emdashBirthGroup(sessionId),
     birthExpertOf: (sessionId: string) => emdash.emdashBirthExpert(sessionId),
     privateFolderOf: (sessionId: string) => emdash.emdashPrivateFolder(sessionId),
+    startToBind: (sessionId: string) => emdash.emdashStartToBind(sessionId),
     sessionFacts: (target, options) => emdash.emdashSessionProvisionInput(target, options),
     listSessionFacts: () => emdash.emdashSessionpageSessionFacts(),
   })
@@ -73,7 +73,6 @@ export function startSessionIdentityPublication(emdash: EmdashBridge, sessionpag
     open: async target => (await sessionpageIdentityHost.ensureAgentAddress(target)).chatId, publication: sessionpageIdentityHost.nativePublication,
     failed: error => createLogger('sessionpage/personal-inbox').warn({ error: String(error) }, 'Personal conversation address remains pending'),
   })
-  onSessionpageAgentProvisioned(() => nativeInbox.kick()) // a first turn committed before the binding asks again
 
   return { adoptSessionNames, nativeInbox }
 }
