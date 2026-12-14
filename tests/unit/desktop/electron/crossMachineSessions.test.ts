@@ -354,6 +354,52 @@ describe('doing things on another machine', () => {
     expect(actions(call)).toEqual([['dev-b', 'locate'], ['dev-b', 'get'], ['dev-b', 'locate']])
   })
 
+  it.each([
+    ['session_not_found', '这台机器上没有这条会话', true],
+    ['session_not_found', 'session not found on this machine', true],
+    ['session_action_failed', 'session not found on this machine', true],
+    ['session_action_failed', 'session not found on this machine — ask session_peers', true],
+    ['read_failed', 'session not found on this machine', false],
+    ['session_action_failed', 'diagnostic: session not found on this machine', false],
+  ] as const)('rechecks the route only for a missing session (%s: %s)', async (code, message, missing) => {
+    let moved = false
+    const { xm, call } = makeCrossMachine(async (deviceId, _type, { action }) => {
+      if (action.action === 'locate') return { result: { session_ids: deviceId === (moved ? 'new' : 'old') ? ['s'] : [] } }
+      if (!moved) {
+        moved = true
+        return { error: { code, message } }
+      }
+      return { result: { session_id: 's' } }
+    }, { listDevices: async () => [device('old', 'old', true), device('new', 'new', true)] })
+    const read = () => xm.runOnSession('s', CALLER, { action: 'get', session_id: 's' })
+    await expect(read()).rejects.toMatchObject({ code, message: expect.stringContaining(message) })
+    await expect(read()).resolves.toMatchObject({ device_id: missing ? 'new' : 'old' })
+    expect(actions(call).filter(([, verb]) => verb === 'locate')).toHaveLength(missing ? 4 : 2)
+  })
+
+  it('keeps a newer owner when a late reply reports the old owner missing', async () => {
+    const started = Promise.withResolvers<void>()
+    const late = Promise.withResolvers<{ error: { code: string; message: string } }>()
+    const { xm, call } = makeCrossMachine(async (deviceId, _type, { action }) => {
+      if (action.action === 'peers') return { result: [{ sessionId: 's' }] }
+      if (action.action === 'locate') return { result: { session_ids: [] } }
+      if (deviceId === 'old') {
+        started.resolve()
+        return late.promise
+      }
+      return { result: { session_id: 's' } }
+    }, { listDevices: async () => [device('old', 'old', true), device('new', 'new', true)] })
+    const read = () => xm.runOnSession('s', CALLER, { action: 'get', session_id: 's' })
+    await xm.runOnDevice('old', CALLER, { action: 'peers' })
+    const pending = read()
+    await started.promise
+    await xm.runOnDevice('new', CALLER, { action: 'peers' })
+    late.resolve({ error: { code: 'session_not_found', message: 'session not found on this machine' } })
+    await expect(pending).rejects.toMatchObject({ code: 'session_not_found' })
+    await expect(read()).resolves.toMatchObject({ device_id: 'new' })
+    expect(actions(call)).toEqual([['old', 'peers'], ['old', 'get'], ['new', 'peers'], ['new', 'get']])
+  })
+
   it('adds the children spawned on online machines to the local list, newest first', async () => {
     const { xm } = makeCrossMachine(async () => ({ result: [{ session_id: 'remote-child', last_active_at: '2026-09-30T03:00:00.000Z' }] }))
     const local = [{ session_id: 'local-child', last_active_at: '2026-09-30T02:00:00.000Z' }]

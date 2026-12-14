@@ -61,6 +61,7 @@ function windowSpan(window: SubscriptionUsageWindow, translate: Translate): stri
   if (window.monthly) return translate('subscriptions.window.month');
   const minutes = window.windowMinutes;
   if (minutes === undefined) return translate('subscriptions.window.other');
+  if (minutes > 0 && minutes < 60) return translate('subscriptions.window.minutes', { count: minutes });
   if (minutes === 300) return translate('subscriptions.window.fiveHour');
   if (minutes === 10_080) return translate('subscriptions.window.week');
   if (minutes % 1_440 === 0) return translate('subscriptions.window.days', { count: minutes / 1_440 });
