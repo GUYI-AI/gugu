@@ -9,7 +9,7 @@ import { createLogger } from '../lib/logger'
 /**
  * #6396 本机起号的起点:这个账号每个名字前缀在服务端已经用到几号(identity.agent_name_serials,
  * 删掉/改过名的 agent 用过的号也算)。序号只增不减,所以这份也只增不减地合并三路事实:登录时取一次、
- * 这个账号的 agent 有变动时再取一次(窗口告诉主进程,见 @@@owned-agents-changed)、本机刚发出去的号。
+ * 窗口告诉主进程「我的 agent 变了」时再取一次(@@@owned-agents-changed)、本机刚发出去的号(落后见 @@@serial-floor-lag)。
  *
  * ⚠️ 它落后了也不会发出重号 —— 服务端按自己的记录把偏低的候选往上抬(identity.provision_taskpage_agent)。
  *    这份的价值是让会话**起来时**的名字就是最终的名字,不在起来一秒后被改名。❌ 所以也不该为它挡启动链。
@@ -90,9 +90,11 @@ function refreshSerialFloors(
 }
 
 /**
- * 起名要用的账号级事实:各前缀用到几号(#6396)。两个时刻取:登录完成后先取一次;这个账号的 agent 有变动
- * (另一台设备建了 / 改了名 / 删了)时再取一次 —— 主进程自己不订频道,窗口的账号日志听到后告诉它
- * (@@@owned-agents-changed)。于是另一台刚用掉的号,本机下一条会话起来时就已经避开。起名时不现读。
+ * 起名要用的账号级事实:各前缀用到几号(#6396)。登录完成后取一次;窗口的账号日志说我已有的 agent 改了名 / 删了、
+ * 或整读了我的列表时再取一次(主进程自己不订频道,见 @@@owned-agents-changed)。起名时不现读。
+ * @@@serial-floor-lag — 另一台设备刚**建**的 agent,事件到时窗口还认不出是我的,不告诉主进程:那个号本机的底数
+ * 要到下次整读列表或登录才跟上。这期间本机起了同号的会话,服务端把名字提上去,约 1 s 后这条会话被改名 —— 已知、
+ * owner 接受过的行为。
  * **不在启动链上**:失败只是让下一条会话照旧自己去取,❌ 不该把登录或建会话拖住。
  */
 export function refreshAgentNamingFacts(auth: { accessToken: string; userId: string }): void {

@@ -324,11 +324,17 @@ export function createAccountList(at: {
       else if (!removed_at && (person || listed)) owed.add(id)
     }
     if (gone.length) placeOwnedAgents(viewerId, gone, [])
-    // @@@owned-agents-changed — the main process keeps its own copy of my agents' names (the tasks' names) and naming
-    // facts, and listens to no channel of its own: one word per batch tells it to read them again.
-    if (mine) void desktopIpc()?.invoke('sessionpage:owned-agents-changed').catch(failed('my agents\' change could not reach this computer\'s tasks'))
+    if (mine) ownedAgentsChanged()
     readOwed()
     if (gonePeople.length) await repository.putIdentities(gonePeople)
+  }
+
+  // @@@owned-agents-changed — the main process keeps its own copy of my agents' names (the tasks' names) and naming
+  // facts, and listens to no channel of its own: one word tells it to read them again. Said once per batch that names one
+  // of my agents, and once whenever my whole list was read (a start, a return, too far behind): what the log said
+  // meanwhile is told to nobody.
+  const ownedAgentsChanged = (): void => {
+    void desktopIpc()?.invoke('sessionpage:owned-agents-changed').catch(failed('my agents\' change could not reach this computer\'s tasks'))
   }
 
   const hint = (said: unknown): void => {
@@ -354,7 +360,7 @@ export function createAccountList(at: {
         if (c.base || c.tail.length) conversationBehind(viewerId, key, lineOf(c).latest_seq)
       }
     }),
-    at.listeners.subscribe(['agent_changed', 'friendship_changed', 'chat_meta_changed'], names, () => undefined),
+    at.listeners.subscribe(['agent_changed', 'friendship_changed', 'chat_meta_changed'], names, ownedAgentsChanged),
     at.listeners.subscribe('message_file_changed', (operations) => {
       for (const { payload } of operations) { const id = readRevisionResourceKey(payload, 'message_file_changed').entityId; if (id) noteAttachmentChanged(id, 'account') }
     }, noteAttachmentChangesSkipped),

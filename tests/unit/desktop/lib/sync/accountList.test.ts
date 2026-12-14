@@ -307,11 +307,17 @@ describe('my agents changed, as the account log says', () => {
   })
   afterEach(async () => { Reflect.deleteProperty(window, 'electronAPI'); await ownedAgents.reset() })
 
+  it('my list read whole (a start, a return, too far behind): what the log said meanwhile is told, once', async () => {
+    await start(); await wait(1_000)
+    expect(told).toEqual([['sessionpage:owned-agents-changed']])
+  })
+
   it('one of mine renamed: this computer\'s tasks are told once for the batch', async () => {
     backend.myAgents.add('bot')
     backend.people.set('bot', '数字核对')
     await start(); await wait(1_000)
     ownedAgents.at().set(['bot']) // My agents, as drawn
+    told.length = 0
     logs('agent_changed', { agent_user_id: 'bot' })
     await wait(1_000)
     expect(told).toEqual([['sessionpage:owned-agents-changed']])
@@ -321,6 +327,7 @@ describe('my agents changed, as the account log says', () => {
     backend.people.set('bob', 'Robert')
     await start(); await wait(1_000)
     ownedAgents.at().set(['bot'])
+    told.length = 0
     logs('agent_changed', { agent_user_id: 'bob' })
     await wait(1_000)
     expect(told).toEqual([])
