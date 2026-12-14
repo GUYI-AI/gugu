@@ -91,7 +91,7 @@ describe('trusted deletion of the separate phone message database', () => {
     expect(await store.page(f.a, { chatId: 'room', beforeSeq: 2, limit: 1 })).toMatchObject({ rows: [], covered: false })
     const upgraded = await requestResult(f.factory.open('gugu.messages.v1'))
     try {
-      expect(upgraded.version).toBe(5)
+      expect(upgraded.version).toBe(6)
       expect([...upgraded.objectStoreNames]).not.toContain('accounts')
     } finally { upgraded.close() }
     // Its access fact stays: a seat I hold keeps the history, archived or not.
@@ -279,10 +279,11 @@ it('leaves v4 unchanged after a blocked upgrade until the application explicitly
     await done
   } finally { stillV4.close() }
 
-  // Only this intentional app retry should perform and commit the upgrade.
-  expect((await store.page(f.a, { chatId: 'room', beforeSeq: 2, limit: 1 })).rows.map(row => row.id)).toEqual(['kept-before-upgrade'])
+  // Only this intentional app retry should perform and commit the upgrade; at v6 it clears the cached rows
+  // (messageCacheWakes.test.ts), so the row kept at v4 goes only now.
+  expect((await store.page(f.a, { chatId: 'room', beforeSeq: 2, limit: 1 })).rows).toEqual([])
   const upgraded = await requestResult(f.factory.open('gugu.messages.v1'))
-  try { expect(upgraded.version).toBe(5) } finally { upgraded.close() }
+  try { expect(upgraded.version).toBe(6) } finally { upgraded.close() }
 })
 
 it('rebuilds cold writer state when another writer commits between hydration and write', async () => {

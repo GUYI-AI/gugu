@@ -119,8 +119,9 @@ describe('the phone\'s message cache at v6', () => {
     const factory = new IDBFactory()
     vi.stubGlobal('indexedDB', factory); vi.stubGlobal('IDBKeyRange', IDBKeyRange)
     await v4(factory, cached)
-    open(factory).close()
-    await new Promise(resolve => setTimeout(resolve, 0))
+    const store = open(factory)
+    expect(await store.page(owner, { chatId: 'room', beforeSeq: 2, limit: 5 })).toMatchObject({ rows: [], covered: false })
+    store.close()
     expect(await upgraded(factory)).toMatchObject({ messages: [], ranges: [], tombstones: [{ messageId: 'deleted' }], access: [{ viewV: 3 }], overlays: [{ messageId: 'kept' }] })
   })
 
