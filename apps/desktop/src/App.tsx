@@ -40,6 +40,7 @@ import { teamInvitation } from './features/team/invitation'
 import { TeamInvitationHandoff } from './features/team/TeamInvitationHandoff'
 import { iosOwnerAvailable } from './mobile/ios-runtime/iosOwnerClient'
 import { startAndroidPush } from './mobile/android-push/startAndroidPush'
+import { startAndroidFreeCredits } from './mobile/android-free-credits/startAndroidFreeCredits'
 import { startIOSPush } from './mobile/ios-push/startIOSPush'
 import { startIOSOwnerPublication } from './mobile/ios-runtime/startIOSOwnerPublication'
 import { IOSHostRoot } from './mobile/ios-host/IOSHostRoot'
@@ -139,6 +140,7 @@ export default function App() {
   }, [])
   useEffect(startIOSPush, [])
   useEffect(startAndroidPush, [])
+  useEffect(startAndroidFreeCredits, [])
   useEffect(() => observeAccountClosureV2Recovery(error => {
     const code = (error as { code?: unknown } | null)?.code
     rendererLogger('account-closure/recovery').warn({ code: isAccountClosureV2ErrorCode(code) ? code : 'closure_unavailable' }, 'Original account closure remains pending')
