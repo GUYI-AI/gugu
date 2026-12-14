@@ -480,10 +480,16 @@ export const AppPage = observer(function AppPage({
             return;
           }
           let followedAt = -Infinity;
+          let settled = 0;
           // `following`: placed because the slot moved (a frame of a panel's motion): the box follows, occlusion is not
-          // sampled again — a hit test right after the motion's writes lays out the whole page in that frame.
+          // sampled again — a hit test right after the motion's writes lays out the whole page in that frame. The sample
+          // is deferred, not dropped: once the slot holds still for MOVING_MS, `look` takes it.
           const place = (following = false) => {
-            if (following) followedAt = performance.now();
+            if (following) {
+              followedAt = performance.now();
+              window.clearTimeout(settled);
+              settled = window.setTimeout(look, MOVING_MS);
+            }
             // Everything this placing reads is read before it writes (@@@place-reads-first): a read after the box's writes laid the
             // whole page out again, in every frame of a panel's motion.
             const { full, clip, origin, opacity } = boxOf(claim.element, layer);
@@ -527,12 +533,19 @@ export const AppPage = observer(function AppPage({
             const at = (b: Box): Box => ({ left: origin.left + b.left, top: origin.top + b.top, width: b.width, height: b.height });
             report(shown && ownDocument().visibilityState === 'visible', full.width, full.height, following, { page: at(full), clip: at(clip) });
           };
+          // A real sample, or, mid-motion, the same one deferred until the slot holds still (❌ a placing that keeps the
+          // last sample: it would also stretch the motion window it is waiting out).
+          function look() {
+            const wait = followedAt + MOVING_MS - performance.now();
+            window.clearTimeout(settled);
+            if (wait > 0) settled = window.setTimeout(look, wait);
+            else place();
+          }
           place();
           const stopFollowing = followBox(claim.element, place);
-          // Mid-motion a look keeps the last sample: a hit test there lays out the page in the middle of a frame the
-          // motion has written (tens of ms).
-          const stopOcclusion = watchPageOcclusion(claim.element, () => place(performance.now() - followedAt < MOVING_MS));
+          const stopOcclusion = watchPageOcclusion(claim.element, look);
           teardownRef.current = () => {
+            window.clearTimeout(settled);
             stopFollowing();
             stopOcclusion();
           };

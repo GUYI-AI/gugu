@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act } from 'react';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { createReactHarness } from '../../../../../../../tests/support/testHarness';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import { browserPageEventChannel, type BrowserPageEventType } from '@shared/events/browserEvents';
@@ -141,6 +141,22 @@ it('does not hit-test a page on screen while nothing changes', async () => {
   await until('the page shows again after the nested menu closes', () => modes().at(-1) === 'shown');
   expect(performance.now() - closedAt).toBeLessThan(150);
   portal.remove();
+});
+
+it('looks again when a hover paints an overlay over the page with no DOM change', async () => {
+  ipc.browser.mountPage.mockResolvedValue({ success: true, reused: false, ready: true, state: blank });
+  await harness.render(<>
+    <style>{'.hover-trigger { position: fixed; left: 0; top: 0; width: 40px; height: 40px } .hover-pop { display: none; position: fixed; left: 100px; top: 160px; width: 200px; height: 200px; background: #000 } .hover-trigger:hover + .hover-pop { display: block } [data-browser-page] { width: 100%; height: 100%; }'}</style>
+    <div className="hover-trigger" />
+    <div className="hover-pop" />
+    <div style={{ position: 'fixed', left: 0, top: 60, right: 0, bottom: 0 }}>
+      <BrowserPageSurface browserId="hover" partition="persist:test" initialUrl="about:blank" visible onHandle={() => {}} />
+    </div>
+  </>);
+  await until('the page is shown', () => modes().at(-1) === 'shown');
+  for (let i = 0; i < 3; i++) await nextFrame();
+  await userEvent.hover(harness.container.querySelector('.hover-trigger')!);
+  await until('the hovered overlay over the page is reported', () => modes().at(-1) === 'occluded');
 });
 
 it('keeps a page its own start page covers occluded even on a frame where hit testing cannot see the cover', async () => {

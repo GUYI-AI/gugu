@@ -43,7 +43,7 @@ const OCCLUDER_ATTRIBUTES = ['data-slot', 'role', 'data-sonner-toast', 'data-occ
  * @@@occluder-set 文档里此刻带浮层标记的元素。❌ 每次检测都按选择器扫整个文档:页签每帧(跟随移动)和页面每变一次都要问,
  * 长对话挂着十万级节点时一次扫描就是几十毫秒。这里只在第一次扫一遍,之后由
  * MutationObserver 只看新加进来的子树、被改了标记的元素。代价跟 DOM 的变化量走,不跟文档大小走。
- * 拆掉的、不再匹配的,观察者每批变化后就剔掉,读的时候再剔一次(读可能赶在这批变化的回调之前)。❌ 只在读的时候剔:
+ * 拆掉的、不再匹配的,观察者每批变化后就剔掉;读的时候只滤掉、不剔(读可能赶在这批变化的回调之前,剔了观察者就报不出「浮层走了」)。❌ 只在读的时候剔:
  * 集合只在有网页页签在屏上时才被读,没人读时它就成了唯一还拿着这些浮层的东西 —— 每开关一次看图、每个提示框、菜单、
  * 弹窗都连着整棵子树和上面的监听留下来。
  */
@@ -79,13 +79,15 @@ function trackedOccluders(doc: Document): Element[] {
     occluderSets.set(doc, tracked);
     set = tracked;
   }
-  dropStale(set);
-  return [...set];
+  // Filter, ❌ prune: the observer prunes and tells @@@occlusion-watch that an overlay went; a read that pruned first would
+  // leave it nothing to announce (a deep close then waited out BUSY_CHECK_MS).
+  return [...set].filter(isLiveOccluder);
 }
+const isLiveOccluder = (element: Element) => element.isConnected && element.matches(PAGE_OCCLUDER_SELECTOR);
 function dropStale(set: Set<Element>): boolean {
   let dropped = false;
   for (const element of set) {
-    if (element.isConnected && element.matches(PAGE_OCCLUDER_SELECTOR)) continue;
+    if (isLiveOccluder(element)) continue;
     set.delete(element);
     dropped = true;
   }
@@ -137,6 +139,9 @@ export function isBrowserPageOccluded(placeholder: HTMLElement, rect: PageRect):
   return false;
 }
 
+/** Events after which the page may be painted differently with no DOM change: a style settled, the pointer or focus moved. */
+const RESTYLED_BY = ['transitionend', 'animationend', 'pointerover', 'pointerout', 'focusin', 'focusout'] as const;
+
 /** Under a stream of changes (an agent writing into the chat beside the page), at most one look per this long. */
 const BUSY_CHECK_MS = 250;
 
@@ -150,7 +155,9 @@ const occlusionWatches = new WeakMap<Document, OcclusionWatch>();
  * (24 hit tests each), while the page changed five times in 30 s.
  *
  * What can come over a view changes the page: an element added or removed or re-marked anywhere (menus, dialogs, toasts,
- * a start page, a drag), or a style that ends its transition or animation (an overlay that only restyles itself).
+ * a start page, a drag), or a style that ends its transition or animation (an overlay that only restyles itself). What
+ * paints an overlay with no change to the page at all is the pointer or focus moving (`:hover`, `:focus-within`): those
+ * events are the change for it. ❌ a slow safety timer beside them: a second path, and the idle cost this replaced.
  * The first change after a quiet spell is looked at in the next frame; under a stream of changes, once per
  * BUSY_CHECK_MS. What is urgent is looked at in the next frame regardless: something hung on `body` or in a portal
  * container right under it (where overlays are portaled), a marked overlay (@@@occluder-set) coming or going at any depth — a menu closing inside its portal must give
@@ -193,13 +200,11 @@ export function watchPageOcclusion(placeholder: HTMLElement, check: () => void):
     occluderListeners.set(doc, listeners);
     listeners.add(overlay);
     const ended = () => schedule(false);
-    doc.addEventListener('transitionend', ended, true);
-    doc.addEventListener('animationend', ended, true);
+    for (const type of RESTYLED_BY) doc.addEventListener(type, ended, true);
     w.stop = () => {
       observer.disconnect();
       listeners.delete(overlay);
-      doc.removeEventListener('transitionend', ended, true);
-      doc.removeEventListener('animationend', ended, true);
+      for (const type of RESTYLED_BY) doc.removeEventListener(type, ended, true);
       if (w.frame) win.cancelAnimationFrame(w.frame);
       win.clearTimeout(w.timer);
     };
