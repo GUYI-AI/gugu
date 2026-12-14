@@ -13,9 +13,9 @@ export function FailedSendStatus({ reason, label, onRetry, onDiscard }: {
   const run = (action: () => void) => { setOpen(false); action() }
   return <DropdownMenu.Root open={open} onOpenChange={setOpen} modal={false}>
     <DropdownMenu.Trigger type="button" data-testid="message-send-failed" aria-label={t('message.sendStatus.failedHint')}
-      title={failureReason || undefined} className="gg-pressable"
-      style={{ display: 'inline-flex', alignItems: 'center', flexDirection: 'var(--failed-send-direction, row)',
-        justifyContent: 'var(--failed-send-justify, normal)', gap: 'var(--failed-send-gap, 4px)', border: 'none', cursor: 'pointer',
+      title={failureReason || undefined} className="gg-pressable gg-failed-send"
+      style={{ display: 'inline-flex', alignItems: 'center',
+        gap: 'var(--failed-send-gap, 4px)', border: 'none', cursor: 'pointer',
         background: 'transparent', padding: 'var(--failed-send-padding, 1px 4px)',
         minHeight: 'var(--failed-send-height, auto)', minWidth: 0, borderRadius: 'var(--failed-send-radius, var(--radius-control))',
         flexShrink: 'var(--failed-send-shrink, 0)', color: 'var(--danger-fg)',

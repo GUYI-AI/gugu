@@ -185,9 +185,9 @@
 [data-phone-chat-bubble] { -webkit-font-smoothing: auto; --gg-md-tail-room: calc(6px + var(--msg-star-space, 0px)); --gg-phone-tail-min: calc(38px + var(--msg-star-space, 0px)); }
 [data-phone-fit-text] .gg-md { --md-gap: 8px; --md-indent: 20px; --md-li-gap: 0px; }
 /* The failure control belongs to this message row, not the desktop window size. */
-[data-testid='message-send-failed']:has(~ [data-phone-chat-bubble]) {
-  --failed-send-direction: column;
-  --failed-send-justify: center;
+.gg-failed-send:has(~ [data-phone-chat-bubble]) {
+  flex-direction: column;
+  justify-content: center;
   --failed-send-gap: 2px;
   --failed-send-padding: 4px 6px;
   --failed-send-height: 44px;
