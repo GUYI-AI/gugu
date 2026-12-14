@@ -14,6 +14,7 @@ import { initializeMessages, ingestMessages, retireClosedMessageAccount } from '
 import { messageWindow } from './messageWindows'
 import { captureMessagePosition } from '@gugu/core/shared/ui/messageTimeline'
 import {
+  AccountCacheResetError,
   IM_STORE_NAMES,
   openLocalSyncDb,
   clearLegacyChatList,
@@ -228,12 +229,17 @@ function createAccountRepository(
   initial: Record<ImStoreName, LocalImRow[]>,
   ownsAdapter: boolean,
 ): AccountImRepository {
-  for (const store of IM_STORE_NAMES) {
-    if (initial[store].some(row => row.accountId !== accountId)) throw new Error(`snapshot ${store} crossed account boundary`)
+  const snapshotOf = (rows: MutableSnapshot) => {
+    for (const store of IM_STORE_NAMES) {
+      if (rows[store].some(row => row.accountId !== accountId)) throw new Error(`snapshot ${store} crossed account boundary`)
+    }
+    return freezeSnapshot(rows)
   }
-  let current = freezeSnapshot(initial)
+  let current = snapshotOf(initial)
   let closed = false
   let writeChain = Promise.resolve()
+  let generation = 0
+  let needsReload = false
   /** When what each identity and profile cell holds was asked for. */
   const asOf = { identity: new Map<string, number>(), profile: new Map<string, number>() }
   /**
@@ -268,31 +274,66 @@ function createAccountRepository(
   }
   const publish = () => { for (const subscription of subscriptions) notify(subscription) }
 
+  const reload = async () => {
+    ensureOpen()
+    const rows = await adapter.loadAccount(accountId)
+    ensureOpen()
+    current = snapshotOf(rows)
+    needsReload = false
+    publish()
+  }
+
+  const commit = async (operations: LocalImDbOperation[], next: ImRepositorySnapshot, clearSaid = false) => {
+    try { await adapter.commit(operations) } catch (error) {
+      if (error instanceof AccountCacheResetError) {
+        // Invalidate before notifying anyone: callbacks already submitted against this snapshot must not run on the new one.
+        generation++
+        needsReload = true
+        asOf.identity.clear()
+        asOf.profile.clear()
+        said.clear()
+        current = emptySnapshot()
+        publish()
+        if (!closed) await reload().catch(reason => repositoryLog.error({ error: reason }, 'account cache reload deferred'))
+      }
+      // The failed write did not commit. Recovery is for later writes, not a replay of this mutation.
+      throw error
+    }
+    current = next
+    if (clearSaid) said.clear()
+    publish()
+  }
+
+  const write = <T>(work: () => Promise<T>): Promise<T> => {
+    ensureOpen()
+    const submitted = generation
+    const run = writeChain.then(async () => {
+      if (submitted !== generation) throw new AccountCacheResetError()
+      if (needsReload) await reload()
+      return work()
+    })
+    writeChain = run.then(() => undefined, () => undefined)
+    return run
+  }
+
   const repository: AccountImRepository = {
     accountId,
     snapshot() {
       ensureOpen()
       return current
     },
-    transaction(mutate) {
-      ensureOpen()
-      const run = writeChain.then(async () => {
-        recordImTransaction()
-        const operations: LocalImDbOperation[] = []
-        const contradicted = new Map<string, number>()
-        const transaction = createTransaction(accountId, operations, current, asOf, { said, contradicted })
-        const result = await mutate(transaction)
-        validateOperations(accountId, operations)
-        const applied = applyOperations(current, operations)
-        await adapter.commit(applied.operations)
-        current = applied.snapshot
-        publish()
-        if (contradicted.size) for (const listener of contradictedListeners) listener(contradicted)
-        return result
-      })
-      writeChain = run.then(() => undefined, () => undefined)
-      return run
-    },
+    transaction: mutate => write(async () => {
+      recordImTransaction()
+      const operations: LocalImDbOperation[] = []
+      const contradicted = new Map<string, number>()
+      const transaction = createTransaction(accountId, operations, current, asOf, { said, contradicted })
+      const result = await mutate(transaction)
+      validateOperations(accountId, operations)
+      const applied = applyOperations(current, operations)
+      await commit(applied.operations, applied.snapshot)
+      if (contradicted.size) for (const listener of contradictedListeners) listener(contradicted)
+      return result
+    }),
     putIdentities(rows, sent) {
       return this.transaction((transaction) => { for (const row of rows) transaction.putIdentity(row, sent) })
     },
@@ -310,17 +351,7 @@ function createAccountRepository(
       notify(subscription)
       return () => { subscriptions.delete(subscription) }
     },
-    reset() {
-      ensureOpen()
-      const run = writeChain.then(async () => {
-        await adapter.commit([{ type: 'clearAccount', accountId }])
-        current = emptySnapshot()
-        said.clear()
-        publish()
-      })
-      writeChain = run.then(() => undefined, () => undefined)
-      return run
-    },
+    reset: () => write(() => commit([{ type: 'clearAccount', accountId }], emptySnapshot(), true)),
     close() {
       if (closed) return
       closed = true

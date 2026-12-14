@@ -766,13 +766,9 @@ export async function handleAgentStopDeviceCommand(
   }
   // 下线只清引擎运行句柄。会话 / 项目 / 主人绑定与模型选择是持久状态,清掉后
   // 搬家末尾的「下线再上线」会让助理失去寻址、任务与定时都找不到自己的会话(#7199)。
-  // 停引擎可能已经更新过名册,这里重新读取,不把 stop 之前的快照写回去。
-  const current = await findLocalAgentByGuguUserId(guguUserId, env)
-  const cache = { ...(current.cache ?? {}) }
-  delete cache.provider_session_id
-  delete cache.provider_pid
+  // 只删这两个键(@@@cache-patch):停引擎期间名册里别的键可能刚被写过,❌ 拿快照整份写回去。
   await updateAgent({ guguUserId }, {
-    cache: Object.keys(cache).length ? cache : null,
+    cache: { provider_session_id: null, provider_pid: null },
     terminal_container: null,
   }, env)
   await reportAgentRuntimeState(
