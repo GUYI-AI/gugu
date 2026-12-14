@@ -22,6 +22,7 @@ import type { ChatItem } from '@gugu/core/shared/types/chat';
 import { getLocaleSnapshot, LocalizationProvider, setLocalePreference } from '@/i18n';
 import '@/i18n/registerMessagingCatalog';
 import '@/styles/tokens.css';
+import '@/mobile/phone-look.css';
 import '@/components/session-watch/agent-watch.css';
 
 // 资料卡、申请详情、发送到页经 lib/supabase 在加载时就建客户端,没有地址会当场抛;浏览器 project 没有 guguTestEnv,这里不连网,给个假地址。
