@@ -318,21 +318,27 @@ it('fits the phone map above its legend and retains units for approximate sizes'
 })
 
 it.each([
-  { locale: 'en', width: 393, label: 'Agents you can see', lines: 2, count: '0 agents', estimate: 'Thousands of agents' },
-  { locale: 'en', width: 320, label: 'Agents you can see', lines: 2, count: '0 agents', estimate: 'Thousands of agents' },
-  { locale: 'zh-CN', width: 360, label: '你能看到的', lines: 1, count: '0 个智能体', estimate: '上千个智能体' },
-])('fits the focused label and member counts on the $locale phone sky at $width px with large text', async ({ locale, width, label, lines, count, estimate }) => {
+  { locale: 'en', width: 320, scale: 1.5, label: 'Agents you can see', lines: 2, count: '0 agents', estimate: 'Thousands of agents' },
+  { locale: 'en', width: 360, scale: 1.5, label: 'Agents you can see', lines: 2, count: '0 agents', estimate: 'Thousands of agents' },
+  { locale: 'en', width: 412, scale: 1, label: 'Agents you can see', lines: 2, count: '0 agents', estimate: 'Hundreds of agents' },
+  { locale: 'en', width: 393, scale: 1.25, label: 'Agents you can see', lines: 2, count: '0 agents', estimate: 'Thousands of agents' },
+  { locale: 'en', width: 320, scale: 1.25, label: 'Agents you can see', lines: 2, count: '0 agents', estimate: 'Thousands of agents' },
+  { locale: 'zh-CN', width: 360, scale: 1.25, label: '你能看到的', lines: 1, count: '0 个智能体', estimate: '上千个智能体' },
+])('fits the focused label and member counts on the $locale phone sky at $width px and scale $scale', async ({ locale, width, scale, label, lines, count, estimate }) => {
   await page.viewport(width, 778)
   await i18n.changeLanguage(locale)
   const base = spied(), style = document.documentElement.style, previous = style.getPropertyValue('--text-scale')
   const roster: TeamApi['roster'] = async input => {
     const data = await base.roster(input), seat = data.rows[0]
     if (input.filter.unit_ids?.[0] !== 'unit-mobile' || seat?.state !== 'active') return data
-    return { ...data, total_count: 3, rows: ['Alexandria Montgomery', 'Christopher Jenkins', 'Taylor Montgomery'].map((name, i) => ({
-      ...seat, id: seat.id + i, identity_id: seat.identity_id + i, name, agents: i < 2 ? 'thousands' : { agent_count: 0, working: 0, waiting: 0, idle: 0 },
+    const names = scale === 1.25 ? ['Alexandria Montgomery', 'Christopher Jenkins', 'Taylor Montgomery']
+      : ['Alexandria Montgomery Example', '赵Luna张小北 Montgomery Example', '南宫西门欧阳诸葛司马 Example']
+    const bucket = width === 412 ? 'hundreds' : 'thousands'
+    return { ...data, total_count: names.length, rows: names.map((name, i) => ({
+      ...seat, id: seat.id + i, identity_id: seat.identity_id + i, name, agents: i < 2 ? bucket : { agent_count: 0, working: 0, waiting: 0, idle: 0 },
     })) }
   }
-  style.setProperty('--text-scale', '1.25')
+  style.setProperty('--text-scale', String(scale))
   try {
     await mount({ ...base, roster }, <div style={{ display: 'flex', height: 778 }}><TeamMobilePage /></div>)
     const focus = async (name: string) => {
@@ -344,20 +350,169 @@ it.each([
     const department = await focus('研发部')
     const rows = [...sky().querySelectorAll<HTMLElement>('.gg-team-sky-item')]
     const avatars = sky().querySelectorAll('.gg-team-sky-person')
+    const canvas = document.createElement('canvas').getContext('2d')!
     const counts = rows.map(row => row.querySelector('i')!.textContent)
     for (const [i, row] of rows.entries()) {
       const box = row.getBoundingClientRect(), avatar = avatars[i].getBoundingClientRect()
       const name = row.querySelector('b')!, total = row.querySelector('i')!
       expect(name.clientWidth).toBeGreaterThan(0)
+      canvas.font = getComputedStyle(name).font
+      const minimum = canvas.measureText(name.textContent![0] + '…').width
+      expect(name.getBoundingClientRect().width).toBeGreaterThanOrEqual(minimum)
       expect(name.clientWidth).toBeLessThan(name.scrollWidth)
       expect(total.scrollWidth).toBeLessThanOrEqual(total.clientWidth)
       expect(total.getBoundingClientRect().right).toBeLessThanOrEqual(sky().getBoundingClientRect().right)
       expect(box.top + box.height / 2).toBeCloseTo(avatar.top + avatar.height / 2, 1)
+      const x = box.left + box.width / 2
+      for (const y of [box.top + 1, box.bottom - 1]) expect(document.elementFromPoint(x, y)?.closest('button')).toBe(row)
       if (i) expect(box.top).toBeGreaterThan(rows[i - 1].getBoundingClientRect().bottom)
     }
     const group = await focus('移动小队')
     for (const badge of [department, group]) expect(badge).toEqual({ text: label, lines, fits: true })
     expect(counts).toEqual([estimate, estimate, count])
+  } finally { style.setProperty('--text-scale', previous) }
+})
+
+it('keeps the remaining people inside the phone sky below the last member at 150%', async () => {
+  const height = 778, header = 64, people = 6
+  await page.viewport(320, height)
+  await i18n.changeLanguage('en')
+  const base = spied(), style = document.documentElement.style, previous = style.getPropertyValue('--text-scale')
+  const roster: TeamApi['roster'] = async input => {
+    const data = await base.roster(input), seat = data.rows[0]
+    if (input.filter.unit_ids?.[0] !== 'unit-mobile' || seat?.state !== 'active') return data
+    const rows = Array.from({ length: people }, (_, i) => ({
+      ...seat, id: seat.id + i, identity_id: seat.identity_id + i, name: 'Member ' + i, agents: 'thousands' as const,
+    }))
+    return { ...data, rows, total_count: rows.length }
+  }
+  style.setProperty('--text-scale', '1.5')
+  try {
+    await mount({ ...base, roster }, <div style={{ display: 'flex', height: height - header }}><TeamMobilePage /></div>)
+    await userEvent.click(word('研发部'))
+    await until('the preview settles', () => !!sky().querySelector('[data-rest]') && !sky().querySelector('[data-flying]'))
+    const members = sky().querySelectorAll('[data-member]')
+    const rest = sky().querySelector<HTMLElement>('[data-rest]')!
+    expect(members.length).toBeGreaterThan(0)
+    expect(rest.textContent).toBe(`${people - members.length} more people`)
+    expect(rest.scrollWidth).toBeLessThanOrEqual(rest.clientWidth)
+    const text = document.createRange()
+    text.selectNodeContents(rest)
+    const box = text.getBoundingClientRect()
+    expect(box.right).toBeLessThanOrEqual(sky().getBoundingClientRect().right)
+    expect(box.top).toBeGreaterThan(members[members.length - 1].getBoundingClientRect().bottom)
+    expect(box.bottom).toBeLessThan(sky().querySelector('.gg-team-canvas-legend')!.getBoundingClientRect().top)
+  } finally { style.setProperty('--text-scale', previous) }
+})
+
+async function phoneDepartments(departments: number) {
+  const base = spied(), tree = await base.departments()
+  const parent = tree.nodes.find(node => node.id === 'unit-dev')!
+  const children = Array.from({ length: departments }, (_, i) => ({
+    ...parent, id: 'child-' + i, name: 'Team ' + i, parent_id: parent.id, member_count: 6, direct_member_count: 6,
+  }))
+  const nodes = [{ ...parent, member_count: children.length * 6, direct_member_count: 0 }, ...children]
+  const roster: TeamApi['roster'] = async input => {
+    const data = await base.roster({ ...input, filter: { unit_ids: ['unit-mobile'] } })
+    const rows = Array.from({ length: 6 }, (_, i) => ({ ...data.rows[0], id: input.filter.unit_ids![0] + i }))
+    return { ...data, rows, total_count: rows.length }
+  }
+  return { ...base, roster, departments: async () => ({ ...tree, nodes, total: { ...tree.total, member_count: children.length * 6 } }) }
+}
+
+it.each(['settings', 'mobile'])('natural sky height keeps the first department clickable at 320 × 480 in %s', async host => {
+  await page.viewport(320, 480)
+  await i18n.changeLanguage('en')
+  const style = document.documentElement.style, previous = style.getPropertyValue('--text-scale')
+  style.setProperty('--text-scale', '2')
+  try {
+    const settings = host === 'settings'
+    await mount(await phoneDepartments(7), <div style={{ display: 'flex', height: settings ? 480 : 480 - 64 }}>
+      {settings ? <SettingsPanel mobile inline initialSection="team" pane="detail" /> : <TeamMobilePage />}
+    </div>)
+    await userEvent.click(word('研发部'))
+    await until('the first department settles', () => sky().querySelectorAll('[data-rest]').length === 7 && !sky().querySelector('[data-flying], .gg-team-sky-loading'))
+    await settled()
+    const canvas = sky(), bar = document.querySelector('.gg-team-mobile > .gg-team-phone-head')!.getBoundingClientRect()
+    const button = canvas.querySelector<HTMLButtonElement>('.gg-team-sky-row > .gg-team-sky-word')!
+    const box = button.getBoundingClientRect(), stage = canvas.getBoundingClientRect()
+    expect(canvas.scrollTop).toBe(0)
+    expect(box.top).toBeGreaterThanOrEqual(stage.top)
+    expect(box.bottom).toBeLessThanOrEqual(bar.top)
+    expect(stage.bottom).toBeLessThanOrEqual(bar.top)
+    const x = box.left + box.width / 2, y = box.bottom - 1
+    expect(document.elementFromPoint(x, y)?.closest('button')).toBe(button)
+    // Target the viewport so the driver cannot scroll the button out from under the bar first.
+    await userEvent.click(page.getByTestId('team-sky'), { position: { x: x - stage.left, y: y - stage.top } })
+    expect(sky().dataset.focus).toBe('child-0')
+  } finally { style.setProperty('--text-scale', previous) }
+})
+
+it.each([
+  [320, 323, 1.5, 7], [320, 533, 1.5, 7], [320, 533, 2, 7], [320, 300, 2, 7], [360, 300, 2, 7],
+  [320, 200, 2, 7], [320, 200, 2, 1], [375, 200, 2, 2], [320, 200, 1.5, 1],
+])('keeps the last department visible on a %i × %i phone sky at scale %s with %i departments', async (width, height, scale, departments) => {
+  await page.viewport(width, 778)
+  await i18n.changeLanguage('en')
+  const style = document.documentElement.style, previous = style.getPropertyValue('--text-scale')
+  style.setProperty('--text-scale', String(scale))
+  try {
+    await mount(await phoneDepartments(departments),
+      <div style={{ display: 'flex', height: 778 }}><TeamMobilePage /></div>)
+    sky().style.flex = '0 0 ' + height + 'px'
+    await userEvent.click(word('研发部'))
+    await until('all remainders are drawn', () => sky().querySelectorAll('[data-rest]').length === departments && !sky().querySelector('[data-flying]'))
+    const canvas = sky(), stage = canvas.getBoundingClientRect()
+    expect([canvas.clientWidth, canvas.clientHeight]).toEqual([width, height])
+    const buttons = [...canvas.querySelectorAll<HTMLElement>('.gg-team-sky-row > .gg-team-sky-word')]
+    const labels = [...canvas.querySelectorAll<HTMLElement>('[data-rest]')]
+    expect(buttons).toHaveLength(departments)
+    for (const label of labels) {
+      expect(label.textContent).toBe('+6')
+      expect(label.querySelector('[aria-label]')?.getAttribute('aria-label')).toBe('6 more people')
+      expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth)
+    }
+    const legend = canvas.querySelector('.gg-team-canvas-legend')!
+    const boxes = [canvas.querySelector('.gg-team-sky-focus')!, ...buttons, ...labels, legend].map(el => {
+      const box = el.getBoundingClientRect()
+      expect(box.left).toBeGreaterThanOrEqual(stage.left)
+      expect(box.right).toBeLessThanOrEqual(stage.right)
+      return box
+    })
+    for (const [i, box] of boxes.entries()) for (const other of boxes.slice(i + 1)) {
+      expect(box.right <= other.left || other.right <= box.left || box.bottom <= other.top || other.bottom <= box.top).toBe(true)
+    }
+    for (const [i, button] of buttons.entries()) {
+      button.scrollIntoView({ block: 'center' })
+      const name = button.querySelector('strong')!, bounds = name.getBoundingClientRect()
+      const digit = document.createRange()
+      digit.selectNodeContents(name)
+      digit.setStart(name.firstChild!, 'Team '.length)
+      expect(digit.toString()).toBe(String(i))
+      const ink = digit.getBoundingClientRect()
+      expect(ink.width).toBeGreaterThan(0)
+      expect(ink.left).toBeGreaterThanOrEqual(bounds.left)
+      expect(ink.right).toBeLessThanOrEqual(bounds.right)
+      expect(ink.top).toBeGreaterThanOrEqual(bounds.top)
+      expect(ink.bottom).toBeLessThanOrEqual(bounds.bottom)
+      const box = button.getBoundingClientRect(), x = box.left + box.width / 2
+      for (const y of [box.top + 1, box.bottom - 1]) expect(document.elementFromPoint(x, y)?.closest('button')).toBe(button)
+    }
+    canvas.scrollTop = canvas.scrollHeight
+    const teamBar = document.querySelector('.gg-team-mobile > .gg-team-phone-head')!
+    expect(legend.getBoundingClientRect().bottom).toBeLessThanOrEqual(Math.min(stage.bottom, teamBar.getBoundingClientRect().top))
+    const last = buttons.at(-1)!.getBoundingClientRect()
+    expect(last.top).toBeGreaterThanOrEqual(stage.top)
+    expect(last.bottom).toBeLessThan(legend.getBoundingClientRect().top)
+    expect(last.left).toBeGreaterThanOrEqual(stage.left)
+    expect(last.right).toBeLessThanOrEqual(stage.right)
+    const index = height === 323 ? 0 : departments - 1
+    if (height === 323) canvas.scrollTop = 0
+    const target = buttons[index].getBoundingClientRect()
+    await userEvent.click(page.getByRole('button', { name: new RegExp('^Team ' + index) }),
+      { position: { x: Math.floor(target.width / 2), y: Math.floor(target.height) - 1 } })
+    expect(sky().dataset.focus).toBe('child-' + index)
+    expect(sky().scrollTop).toBe(0)
   } finally { style.setProperty('--text-scale', previous) }
 })
 
