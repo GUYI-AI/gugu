@@ -1,11 +1,8 @@
-import { useEffect, useState } from 'react'
-import type { AnsweredAsk, SessionpageSessionsListResult, SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
+import type { AnsweredAsk, SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import { platform } from '@/platform'
 import { useAuth } from '@/store/auth'
 import { useDevicesStore } from '@/store/devicesContext'
 import { useLiveDeviceSessions, type DeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
-import { startSessionListSync } from '@renderer/lib/remote-sessions/session-list-sync'
-import { machineSessionListClient } from '@/session/renderer/features/remote-hosts/machine-session-list'
 import { sessionPresentation } from '@/lib/agent-wait/watch-status'
 import { usePhoneAgentDirectory } from '@/mobile/local-agent/usePhoneAgentDirectory'
 import { isPhoneDevice } from '@gugu/core/cloud/devices'
@@ -30,12 +27,15 @@ export async function markNeedsYouSessionSeen(row: Pick<NeedsYouSession, 'device
   await machineRpc(row.deviceId, row.local).sessions.markSessionSeen(row.session.conversationId)
 }
 
-type LocalSessions = { ownerId: string; deviceId: string; list: SessionpageSessionsListResult }
-
 /** A remote host's list: listed only when read live (not a cached copy, not an error); fresh once it is done loading. */
 function remoteReading(online: boolean, live: DeviceSessions | undefined): { sessions: readonly SessionpageSessionSummary[]; fresh: boolean } {
   if (!online || !live || live.cached || live.error) return { sessions: [], fresh: false }
   return { sessions: live.sessions, fresh: !live.loading }
+}
+
+/** This machine's own host (its row is the shell's local sync, useLocalSessionDirectory): the last list it gave stays listed through a reconnect or an error. */
+function localReading(live: DeviceSessions | undefined): { sessions: readonly SessionpageSessionSummary[]; fresh: boolean } {
+  return live && !live.cached ? { sessions: live.sessions, fresh: true } : { sessions: [], fresh: false }
 }
 
 function collectSession(device: Pick<Device, 'device_id' | 'label' | 'capabilities'>, here: boolean, session: SessionpageSessionSummary, rows: NeedsYouSession[]) {
@@ -57,28 +57,15 @@ export function useNeedsYouSessions(): { rows: NeedsYouSession[]; error: string 
   usePhoneAgentDirectory([...devices, ...phones])
   const directory: Readonly<Partial<Record<string, DeviceSessions>>> = useLiveDeviceSessions()
   const localId = platform.capabilities.sessionHost ? devices.find(device => device.is_current_device)?.device_id : undefined
-  const [local, setLocal] = useState<LocalSessions | null>(null)
-  const [error, setError] = useState<string | null>(null)
   const ownerId = user?.id
-  useEffect(() => {
-    if (!ownerId || !localId) return
-    const sync = startSessionListSync(machineSessionListClient, 'local', {
-      onList: list => setLocal({ ownerId, deviceId: localId, list }),
-      onError: setError,
-    })
-    const foreground = platform.subscribeAppForeground(() => sync.reconnect(), () => undefined)
-    return () => { foreground(); sync.stop() }
-  }, [ownerId, localId])
-
   const rows: NeedsYouSession[] = []
   const fresh = new Set<string>()
   if (!ownerId) return { rows, error: null, fresh }
-  const localReady = local?.ownerId === ownerId && local.deviceId === localId
   for (const device of devices) {
     const here = device.device_id === localId
-    const reading = here ? { sessions: localReady ? local!.list.sessions : [], fresh: localReady } : remoteReading(device.is_online, directory[device.device_id])
+    const reading = here ? localReading(directory[device.device_id]) : remoteReading(device.is_online, directory[device.device_id])
     if (reading.fresh) fresh.add(device.device_id)
     for (const session of reading.sessions) collectSession(device, here, session, rows)
   }
-  return { rows, error: localId ? error : null, fresh }
+  return { rows, error: localId ? directory[localId]?.error ?? null : null, fresh }
 }

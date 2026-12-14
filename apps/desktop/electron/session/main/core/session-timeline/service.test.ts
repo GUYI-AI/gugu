@@ -1975,6 +1975,44 @@ describe('session timeline service', () => {
     }
   });
 
+  it('a later subscriber whose base was read across a change gets a full list next; the others keep getting the one shared delta', async () => {
+    vi.useFakeTimers();
+    const read = roster.read;
+    try {
+      service.setSessionStatusFeed(() => () => undefined);
+      state.rows = [row({ title: 'A' })];
+      const first = vi.fn();
+      expect(await service.subscribeSessions('subs-first', first)).toMatchObject({ ok: true });
+
+      let release: () => void = () => undefined;
+      roster.read = () => new Promise((resolve) => { release = () => { void read().then(resolve); }; });
+      const second = vi.fn();
+      const pending = service.subscribeSessions('subs-second', second);
+      state.rows = [row({ title: 'B' })];
+      broadcast('session:changed', { conversationId: 'conv-1', projectId: 'project-1', changes: { title: 'B' } });
+      roster.read = read;
+      release();
+      expect(await pending).toMatchObject({ ok: true });
+      await vi.advanceTimersByTimeAsync(250);
+
+      expect(first.mock.calls.map(([event]) => Object.keys(event as object).filter((key) => key !== 'subscriptionId'))).toEqual([['full'], ['changed', 'removed']]);
+      expect(first.mock.calls[1]![0].changed[0]).toMatchObject({ title: 'B' });
+      expect(second).toHaveBeenCalledTimes(2);
+      expect(second.mock.calls[1]![0]).toMatchObject({ full: { sessions: [expect.objectContaining({ title: 'B' })] } });
+
+      state.rows = [row({ title: 'C' })];
+      broadcast('session:changed', { conversationId: 'conv-1', projectId: 'project-1', changes: { title: 'C' } });
+      await vi.advanceTimersByTimeAsync(250);
+      expect(first.mock.calls[2]![0]).toEqual(second.mock.calls[2]![0]);
+      expect(second.mock.calls[2]![0].changed[0]).toMatchObject({ title: 'C' });
+    } finally {
+      roster.read = read;
+      for (const id of ['subs-first', 'subs-second']) service.unsubscribeSessions(id);
+      service.setSessionStatusFeed(null);
+      vi.useRealTimers();
+    }
+  });
+
   it('一个订阅者送不出去:别的订阅者照收;它自己的底不前移,下一次补上;全退之后新开的订阅照常收', async () => {
     vi.useFakeTimers();
     try {

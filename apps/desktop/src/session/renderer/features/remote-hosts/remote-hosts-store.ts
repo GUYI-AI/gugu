@@ -38,12 +38,13 @@ import {
   liveDeviceSessions,
   removeDeviceSessions,
   subscribeDeviceSessions,
+  syncDeviceSessions,
   updateDeviceSessions,
   type DeviceSessions,
 } from '@/session/renderer/lib/remote-sessions/session-directory';
 import type { SessionShellPeer } from '@shared/lib/ipc/shell-port';
 import { readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge';
-import { sessionListFromDigest, startSessionListSync, type SessionListSync } from '@renderer/lib/remote-sessions/session-list-sync';
+import { sessionListFromDigest } from '@renderer/lib/remote-sessions/session-list-sync';
 import {
   IMPLICIT_SESSION_HOME_PROJECT_ID,
   IMPLICIT_SESSION_HOME_PROJECT_NAME,
@@ -61,7 +62,7 @@ import {
 import { i18n } from '@/i18n';
 import { platform } from '@/platform';
 import { agentStatusText } from '@/lib/agentStatusText';
-import { diffAlerts, statusMapOf, type AgentWatchStatusMap } from '@/lib/agent-wait/agent-watch-alerts';
+import { watchSessionWaits, type AgentWatchAlert } from '@/lib/agent-wait/agent-watch-alerts';
 import { announceAgentWait } from '@/lib/agent-wait/agent-wait-banner';
 import { fetchAppSettingValue } from '@renderer/features/settings/app-settings-client';
 import { getProjectManagerStore } from '@renderer/features/projects/stores/project-selectors';
@@ -128,12 +129,10 @@ export class RemoteHostsStore {
   /** 会话目录(与手机同一份,见 session-directory.ts):每台别的机器上有哪些会话。侧栏的远程行读它,❌ 读挂载的项目。 */
   directory: Readonly<Record<string, DeviceSessions>> = liveDeviceSessions();
   private bridge: RemoteHostsBridge | null = null;
-  /** 每台连上过的机器一份会话列表同步(这一端的目录只有这里写)。 */
-  private readonly listSyncs = new Map<string, SessionListSync>();
+  /** 每台连上过的机器在目录里的那条会话列表同步(放手用)。 */
+  private readonly listSyncs = new Map<string, () => void>();
   private readonly linkOffs = new Map<string, () => void>();
   private readonly projectPromises = new Map<string, Promise<string>>();
-  /** deviceId → its sessions' last readings, the baseline a new list is diffed against (bannerWaits). */
-  private readonly waitReadings = new Map<string, AgentWatchStatusMap>();
   private stopDevices: (() => void) | null = null;
   private started = false;
   /** #3433 reconcile 正在把名册里的机器一台台登记进来:这一轮没走完,项目表里没有的别机项目还不能判「已删」。 */
@@ -144,7 +143,7 @@ export class RemoteHostsStore {
   constructor() {
     makeAutoObservable<
       RemoteHostsStore,
-      'bridge' | 'linkOffs' | 'projectPromises' | 'waitReadings' | 'stopDevices' | 'started' | 'reconciling' | 'rosterRead' | 'listSyncs' | 'directorySessions' | 'digestSessions'
+      'bridge' | 'linkOffs' | 'projectPromises' | 'stopDevices' | 'started' | 'reconciling' | 'rosterRead' | 'listSyncs' | 'directorySessions' | 'digestSessions'
     >(this, {
       bridge: observable.ref,
       directory: observable.ref,
@@ -153,7 +152,6 @@ export class RemoteHostsStore {
       listSyncs: false,
       linkOffs: false,
       projectPromises: false,
-      waitReadings: false,
       stopDevices: false,
       started: false,
       reconciling: false,
@@ -191,6 +189,7 @@ export class RemoteHostsStore {
       { fireImmediately: true, equals: comparer.structural }
     );
     subscribeDeviceSessions(() => runInAction(() => (this.directory = liveDeviceSessions())));
+    if (platform.kind === 'electron') watchSessionWaits((deviceId, alerts) => this.bannerWaits(deviceId, alerts));
     onRemoteHostsBridgeChange(() => this.attach(findRemoteHostsBridge()));
     this.attach(findRemoteHostsBridge());
     // 名册接好后重判恢复的视图，后续并入别机项目时由 projectManager.syncMachineProjects 重判。
@@ -678,43 +677,23 @@ export class RemoteHostsStore {
   }
 
   /**
-   * 那台机器头一回连上:起它的会话列表同步(订阅 → 合增量;断过再通自己重来)。只在连上时起 —— 起同步就会去连它,
+   * 那台机器头一回连上:让目录订它的会话列表(@@@one-sync-per-device)。只在连上时订 —— 订就会去连它,
    * ❌ 对着离线的机器一遍遍连。之后一直留着,直到这台机器从名下拿掉。
    */
   private startListSync(deviceId: string): void {
     if (this.listSyncs.has(deviceId)) return;
-    this.listSyncs.set(
-      deviceId,
-      startSessionListSync(machineSessionListClient, deviceId, {
-        onList: (result) => {
-          runInAction(() => {
-            const host = this.hosts.get(deviceId);
-            if (host) host.lastSessionListAt = Date.now();
-          });
-          updateDeviceSessions(deviceId, { projects: result.projects, sessions: result.sessions, cached: false });
-          this.bannerWaits(deviceId, result.sessions);
-        },
-        onLoading: (loading) => updateDeviceSessions(deviceId, { loading }),
-        onError: (error) => {
-          updateDeviceSessions(deviceId, { error, ...(error ? { connected: false } : {}) });
-          if (error) log.warn('[machines] 读那台机器的会话列表失败', { deviceId, error });
-        },
-      })
-    );
+    this.listSyncs.set(deviceId, syncDeviceSessions(deviceId, machineSessionListClient));
   }
 
   /**
    * @@@remote-wait-banner - a session on another machine (a Gugu server above all) stopped to wait for the person: the
-   * banner a session on this desktop gets from its own host (agent-hooks/notification.ts), by the same rule (diffAlerts:
-   * shouldNotify over two readings, never on first sight) and the same switch (the `notifications` setting). That host
-   * shows a banner only on its own screen, which on a server is nobody's; the phone watches every machine itself
-   * (useAgentWatchAlerts), so this is for the desktop only.
+   * banner a session on this desktop gets from its own host (agent-hooks/notification.ts), by the same rule and switch
+   * (the `notifications` setting). That host shows a banner only on its own screen, which on a server is nobody's; the
+   * phone watches every machine itself (useAgentWatchAlerts), so this is for the desktop only. Only the machines held
+   * here: this desktop's own host banners for itself.
    */
-  private bannerWaits(deviceId: string, sessions: readonly SessionpageSessionSummary[]): void {
-    if (platform.kind !== 'electron') return;
-    const alerts = diffAlerts(this.waitReadings.get(deviceId) ?? {}, sessions, () => false);
-    this.waitReadings.set(deviceId, statusMapOf(sessions));
-    if (alerts.length === 0) return;
+  private bannerWaits(deviceId: string, alerts: readonly AgentWatchAlert[]): void {
+    if (!this.hosts.has(deviceId)) return;
     void fetchAppSettingValue('notifications').then(({ enabled, sound }) => {
       if (!enabled) return;
       for (const alert of alerts) {
@@ -726,9 +705,8 @@ export class RemoteHostsStore {
 
   /** 名下没有这台机器了(被移除 / 换了账号):它的项目、线、缓存一起收掉。 */
   private forget(deviceId: string): void {
-    this.listSyncs.get(deviceId)?.stop();
+    this.listSyncs.get(deviceId)?.();
     this.listSyncs.delete(deviceId);
-    this.waitReadings.delete(deviceId);
     removeDeviceSessions(deviceId);
     this.linkOffs.get(deviceId)?.();
     this.linkOffs.delete(deviceId);

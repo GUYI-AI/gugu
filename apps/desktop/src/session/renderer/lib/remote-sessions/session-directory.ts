@@ -6,12 +6,16 @@ import type {
   SessionpageProjectSummary,
   SessionpageSessionSummary,
 } from '@gugu/session-core/session-record/contract'
-import { sessionListFromDigest } from './session-list-sync'
+import { sessionListFromDigest, startSessionListSync, type SessionListSync, type SessionpageSessionListClient } from './session-list-sync'
 import { useSelect, type Readable } from '@/lib/selectStore'
+import { platform } from '@/platform'
+import { log } from '@renderer/utils/logger'
 
 /**
- * 跨机器的会话目录:每台机器上有哪些会话(行上带 agent 的 id)。手机与桌面共用这一份;每个端只有一个写者
- * (手机是壳根的同步 useAgentWatchAlerts,桌面是 remote-hosts-store),❌ 页面另订一份:两份订阅就是两份读数。
+ * 跨机器的会话目录:每台机器上有哪些会话(行上带 agent 的 id)。手机与桌面共用这一份。
+ * @@@one-sync-per-device - 一个窗口里每台机器只有一条会话列表订阅,由这里持有(syncDeviceSessions):谁要哪台机器
+ * (桌面壳要本机,remote-hosts-store 要连上的远端,手机看管根要在线机器)只说要,读的人一律读目录。
+ * ❌ 使用方自己起 startSessionListSync:两条订阅就是两份读数,宿主那边也多算一份。
  * 离线机器读心跳摘要,读时现算,❌ 另存。
  */
 export type DeviceSessions = {
@@ -25,6 +29,8 @@ export type DeviceSessions = {
   connected?: boolean
   /** The device's reachability; cached session readings do not supply this fact. */
   hostOnline?: boolean
+  /** When the device last gave its list (a disconnected machine's header says how old its rows are). */
+  listedAt?: number
 }
 
 export type SessionDirectoryRow = { deviceId: string; session: SessionpageSessionSummary }
@@ -34,21 +40,78 @@ const EMPTY: DeviceSessions = { projects: [], sessions: [], cached: true, loadin
 // Shell and session renderer can be separate module graphs in the same document.
 // Keep the single directory and its subscribers on that document, not in either bundle.
 type DirectoryRetry = { ownerId: string; run: () => void | Promise<void> }
-type DirectoryState = { devices: readonly Device[]; live: Readonly<Record<string, DeviceSessions>>; listeners: Set<() => void>; retries: Map<string, DirectoryRetry>; phoneReaders: number; demandListeners: Set<() => void> }
+type DeviceSync = { sync: SessionListSync; holders: number }
+type DirectoryState = { devices: readonly Device[]; live: Readonly<Record<string, DeviceSessions>>; listeners: Set<() => void>; retries: Map<string, DirectoryRetry>; syncs: Map<string, DeviceSync>; stopForeground: (() => void) | null; phoneReaders: number; demandListeners: Set<() => void> }
 const DIRECTORY_KEY = '__GUGU_SESSION_DIRECTORY__' as const
-const newDirectory = (): DirectoryState => ({ devices: [], live: {}, listeners: new Set(), retries: new Map(), phoneReaders: 0, demandListeners: new Set() })
+const newDirectory = (): DirectoryState => ({ devices: [], live: {}, listeners: new Set(), retries: new Map(), syncs: new Map(), stopForeground: null, phoneReaders: 0, demandListeners: new Set() })
 const fallback = newDirectory()
 function directoryState(): DirectoryState {
   if (typeof window === 'undefined') return fallback
   const host = window as Window & { [DIRECTORY_KEY]?: DirectoryState }
   const state = host[DIRECTORY_KEY] ??= newDirectory()
   state.retries ??= new Map()
+  state.syncs ??= new Map()
+  state.stopForeground ??= null
   state.phoneReaders ??= 0
   state.demandListeners ??= new Set()
   return state
 }
 
-/** Only the owning root can register its existing sync; pages never start another subscription. */
+/**
+ * Keep this device's session list live in the directory while the caller holds it; the last release stops the
+ * subscription. `route` is how to reach it (`'local'` for this machine's own host). `owns` guards writes from a sync
+ * whose caller no longer owns the directory (account switched before its effect cleaned up).
+ */
+export function syncDeviceSessions(
+  deviceId: string,
+  client: SessionpageSessionListClient,
+  { route = deviceId, owns = () => true }: { route?: string; owns?: () => boolean } = {},
+): () => void {
+  const state = directoryState()
+  let held = state.syncs.get(deviceId)
+  if (held) held.holders += 1
+  else {
+    const write = (patch: Partial<DeviceSessions>) => { if (owns()) updateDeviceSessions(deviceId, patch) }
+    const sync = startSessionListSync(client, route, {
+      onList: ({ projects, sessions }) => write({ projects, sessions, cached: false, connected: true, listedAt: Date.now() }),
+      onLoading: (loading) => write({ loading }),
+      onLink: (connected) => write({ connected }),
+      onError: (error) => {
+        if (error) log.warn('Session list read failed', { deviceId, error })
+        write({ error, ...(error ? { connected: false } : {}) })
+      },
+    })
+    held = { sync, holders: 1 }
+    state.syncs.set(deviceId, held)
+    if (!state.stopForeground) state.stopForeground = reconnectOnForeground()
+  }
+  const mine = held
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    mine.holders -= 1
+    if (mine.holders > 0 || state.syncs.get(deviceId) !== mine) return
+    state.syncs.delete(deviceId)
+    mine.sync.stop()
+    if (state.syncs.size === 0) { state.stopForeground?.(); state.stopForeground = null }
+  }
+}
+
+/**
+ * Back in the foreground every sync starts over (new subscription, full list; alerts compare across the gap). A
+ * backgrounded page's timers stop and the host drops a subscription whose keep-alive lapsed. Both signals are heard:
+ * web pages only get visibilitychange, and Android's background watch keeps the page "visible", so only App resume fires.
+ */
+function reconnectOnForeground(): () => void {
+  const reconnectAll = (): void => { for (const { sync } of directoryState().syncs.values()) void sync.reconnect() }
+  const onVisible = (): void => { if (document.visibilityState === 'visible') reconnectAll() }
+  document.addEventListener('visibilitychange', onVisible)
+  const stopApp = platform.subscribeAppForeground(reconnectAll, (error) => log.warn('App foreground subscription failed', { error: String(error) }))
+  return () => { document.removeEventListener('visibilitychange', onVisible); stopApp() }
+}
+
+/** A device synchronizer of another kind (phone hosts poll) registers how to retry it; subscribed devices retry their own sync. */
 export function registerDeviceSessionsRetry(ownerId: string, deviceId: string, run: DirectoryRetry['run']): () => void {
   const retries = directoryState().retries
   const entry = { ownerId, run }
@@ -58,9 +121,9 @@ export function registerDeviceSessionsRetry(ownerId: string, deviceId: string, r
 
 export async function retryPublishedDeviceSessions(deviceId: string): Promise<boolean> {
   const state = directoryState()
-  const retry = state.retries.get(deviceId)
-  if (!retry) return false
-  await retry.run()
+  const run = state.syncs.get(deviceId)?.sync.reconnect ?? state.retries.get(deviceId)?.run
+  if (!run) return false
+  await run()
   const reading = state.live[deviceId]
   return Boolean(reading && !reading.error && !reading.loading)
 }

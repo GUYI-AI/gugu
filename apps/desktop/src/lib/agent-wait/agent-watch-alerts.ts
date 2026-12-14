@@ -3,6 +3,7 @@ import type { AgentStatusView } from '@gugu/core/shared/agentStatus'
 import { presentAgentStatus, type AgentStatusLabel } from '@gugu/core/shared/agentStatusPresentation'
 import { shouldNotify } from '@gugu/core/shared/ui/notificationModels'
 import { sessionReading } from './watch-status'
+import { liveDeviceSessions, subscribeDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 
 /**
  * 「哪条会话该叫人」——纯函数，与界面、与传输都无关。
@@ -56,4 +57,31 @@ export function diffAlerts(
     alerts.push({ sessionId: session.conversationId, title: session.title, label })
   }
   return alerts
+}
+
+/**
+ * @@@one-wait-reader - The wait alerts of every device, read from the session directory (the one live list per device,
+ * see @@@one-sync-per-device): each device's list is compared with its previous reading (`diffAlerts`), only when the
+ * list itself changed (not on a loading or link patch) and only for live lists (a cached copy is not news). Who is told
+ * how stays with the caller (`deliver`): the desktop's banner, the phone's alert. ❌ A second per-writer reading.
+ */
+export function watchSessionWaits(
+  deliver: (deviceId: string, alerts: readonly AgentWatchAlert[]) => void,
+  onScreen: (deviceId: string) => (sessionId: string) => boolean = () => () => false,
+): () => void {
+  const readings = new Map<string, { sessions: readonly SessionpageSessionSummary[]; statuses: AgentWatchStatusMap }>()
+  const read = (): void => {
+    const live = liveDeviceSessions()
+    for (const id of [...readings.keys()]) if (!(id in live)) readings.delete(id)
+    for (const [deviceId, { cached, sessions }] of Object.entries(live)) {
+      const seen = readings.get(deviceId)
+      if (cached || seen?.sessions === sessions) continue
+      readings.set(deviceId, { sessions, statuses: statusMapOf(sessions) })
+      if (!seen) continue
+      const alerts = diffAlerts(seen.statuses, sessions, onScreen(deviceId))
+      if (alerts.length) deliver(deviceId, alerts)
+    }
+  }
+  read()
+  return subscribeDeviceSessions(read)
 }

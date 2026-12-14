@@ -638,28 +638,38 @@ function changesSessionList(channel: string, data: unknown): boolean {
 }
 
 /**
- * One subscriber: the list it was last sent (deltas are computed against it; null until its base is out), and whether a
- * send to it failed — then what it holds is unknown (a send can fail after reaching it), so its next push is a full list.
+ * One subscriber. `ready`: its base is out (pushes skip it until then). `needsFull`: what it holds is not the watch's
+ * last list — its base was computed across a change, or a send to it failed (a send can fail after reaching it) — so
+ * its next push is a full list. Every other ready subscriber holds exactly the watch's last list.
  */
-type SessionsSubscriber = { emit: (event: SessionpageSessionsEvent) => void; last: SessionpageSessionsListResult | null; resync: boolean };
+type SessionsSubscriber = { emit: (event: SessionpageSessionsEvent) => void; ready: boolean; needsFull: boolean };
 const sessionsSubscriptions = new Map<string, SessionsSubscriber>();
 
 /**
- * @@@one-list-per-change - Every subscriber shares one change listener, one debounce and one `listSessions()` per change;
- * each gets its own delta against what it was last sent. ❌ A listener and a full list per subscriber: N viewers made
- * every status change cost N synchronous list builds back to back on the host main thread.
+ * @@@one-list-per-change - Every subscriber shares one change listener, one debounce, one `listSessions()` and one delta
+ * per change. ❌ A listener, a full list and a delta per subscriber: N viewers (every window and phone of the owner)
+ * made every status change cost N synchronous list builds back to back on the host main thread.
  * The watch lives while anyone subscribes; its pushes run one at a time (a later list must not overtake an earlier
  * one), and changes during a push fold into one more push after it. A new watch never waits on an old watch's push.
+ * `last` is the list ready subscribers hold; `lastAt` is the change count when it was read.
  */
-type SessionsWatch = { stop: () => void; timer: ReturnType<typeof setTimeout> | null; pushing: boolean; dirty: boolean };
+type SessionsWatch = {
+  stop: () => void;
+  timer: ReturnType<typeof setTimeout> | null;
+  pushing: boolean;
+  dirty: boolean;
+  last: SessionpageSessionsListResult | null;
+  lastAt: number;
+};
 let sessionsWatch: SessionsWatch | null = null;
-/** Changes seen so far: a subscriber whose base was computed across a change asks for one more push. */
+/** Changes seen so far: a list read with no change in between is the same list. */
 let sessionsChanges = 0;
 
 async function pushSessionsOnce(watch: SessionsWatch): Promise<void> {
-  const ready = [...sessionsSubscriptions].filter(([, subscriber]) => subscriber.last);
+  const ready = [...sessionsSubscriptions].filter(([, subscriber]) => subscriber.ready);
   if (!ready.length) return;
   const startedAt = performance.now();
+  const at = sessionsChanges;
   let next: SessionpageSessionsListResult;
   try {
     next = await listSessions();
@@ -669,6 +679,9 @@ async function pushSessionsOnce(watch: SessionsWatch): Promise<void> {
     return;
   }
   if (sessionsWatch !== watch) return;
+  const delta = watch.last ? sessionListDelta(watch.last, next) : null;
+  watch.last = next;
+  watch.lastAt = at;
   log.debug('sessionTimeline: session list pushed', { subscribers: ready.length, listMs: Math.round(performance.now() - startedAt) });
   for (const [subscriptionId, subscriber] of ready) {
     if (sessionsSubscriptions.get(subscriptionId) !== subscriber) continue;
@@ -676,15 +689,11 @@ async function pushSessionsOnce(watch: SessionsWatch): Promise<void> {
     // (a delta that reached it before the send failed would otherwise leave it on a list the host never sent again).
     // ❌ The others miss the push, or the pushes stop for everyone.
     try {
-      if (subscriber.resync) subscriber.emit({ subscriptionId, full: next });
-      else {
-        const delta = sessionListDelta(subscriber.last!, next);
-        if (delta) subscriber.emit({ subscriptionId, ...delta });
-      }
-      subscriber.last = next;
-      subscriber.resync = false;
+      if (subscriber.needsFull) subscriber.emit({ subscriptionId, full: next });
+      else if (delta) subscriber.emit({ subscriptionId, ...delta });
+      subscriber.needsFull = false;
     } catch (error) {
-      subscriber.resync = true;
+      subscriber.needsFull = true;
       log.error('sessionTimeline: 会话列表推送没送到', { subscriptionId, error: String(error) });
     }
   }
@@ -727,7 +736,7 @@ function watchSessions(feed: SessionStatusFeed): void {
     feed(sessionsChanged),
     tapMainEvents((channel, data) => { if (changesSessionList(channel, data)) sessionsChanged(); }),
   ];
-  sessionsWatch = { stop: () => { for (const off of stops) off(); }, timer: null, pushing: false, dirty: false };
+  sessionsWatch = { stop: () => { for (const off of stops) off(); }, timer: null, pushing: false, dirty: false, last: null, lastAt: 0 };
 }
 
 function unwatchSessionsWhenIdle(): void {
@@ -753,9 +762,8 @@ export async function subscribeSessions(
     // 那样手机会一直等一个不会来的提醒，而屏幕上看不出任何异常。
     return fail('status_feed_missing', '宿主没有接入会话状态事实源');
   }
-  // 先登记、挂上变化来源再算底:算的那一会儿里来了变化,那次推送可能在底出来之前跑而跳过这条(last 还是 null),
-  // 所以底推出去之后补排一次。算的那一会儿里退订了,拆的就是这一条(❌ 给死掉的线留一条孤儿)。
-  const mine: SessionsSubscriber = { emit, last: null, resync: false };
+  // 先登记、挂上变化来源再算底:算的那一会儿里退订了,拆的就是这一条(❌ 给死掉的线留一条孤儿)。
+  const mine: SessionsSubscriber = { emit, ready: false, needsFull: false };
   sessionsSubscriptions.set(subscriptionId, mine);
   watchSessions(sessionStatusFeed);
   const changesBefore = sessionsChanges;
@@ -767,10 +775,18 @@ export async function subscribeSessions(
     if (sessionsSubscriptions.get(subscriptionId) === mine) unsubscribeSessions(subscriptionId);
     return fail('sessions_list_failed', `会话列表列不出来: ${error instanceof Error ? error.message : String(error)}`);
   }
-  if (sessionsSubscriptions.get(subscriptionId) !== mine) return fail('unsubscribed', '订阅在建好之前就被退掉了');
-  mine.last = base;
+  const watch = sessionsWatch;
+  if (sessionsSubscriptions.get(subscriptionId) !== mine || !watch) return fail('unsubscribed', '订阅在建好之前就被退掉了');
   emit({ subscriptionId, full: base });
-  if (sessionsChanges !== changesBefore) scheduleSessionsPush();
+  mine.ready = true;
+  // The first base becomes the watch's last list. A later base is that list when no change came between the two;
+  // otherwise the next push sends this subscriber a full list. A change during the base asks for one more push.
+  const unchanged = sessionsChanges === changesBefore;
+  if (!watch.last) {
+    watch.last = base;
+    watch.lastAt = changesBefore;
+  } else if (!unchanged || watch.lastAt !== changesBefore) mine.needsFull = true;
+  if (!unchanged || mine.needsFull) scheduleSessionsPush();
   return { ok: true, value: { subscriptionId } };
 }
 

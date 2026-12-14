@@ -5,7 +5,6 @@ export default {
   groupJoinPending: 'Agent created. Waiting for an administrator to approve the group request',
   closeSheet: 'Close panel',
   directory: {
-    deviceChanged: 'The account or device connection has changed. Reopen the list.',
     hostChanged: 'The account or phone agent host has changed. Reopen the list.',
   },
   setup: {
