@@ -94,11 +94,11 @@ async function awaitingTimeline(s: Awaited<ReturnType<typeof setup>>, sessionId:
   const timeline = await createSessionTimeline(createCodexJsonlSource(s.locator), { sessionId, onError, ...(journaled ? { journal } : {}) });
   cleanups.push(() => timeline.dispose());
   const published: string[][][] = [];
-  cleanups.push(timeline.subscribe(timeline.getSnapshot().cursor, () => published.push(texts(timeline.getSnapshot().turns))));
-  const shows = (step: string, expected: string[][]) => awaitFact(step, () =>
-    JSON.stringify(texts(timeline.getSnapshot().turns)) === JSON.stringify(expected) ? true : undefined);
-  const ended = (step: string, count: number) => awaitFact(step, () =>
-    timeline.getSnapshot().turns.filter(turn => turn.outcome?.kind === 'done').length === count ? true : undefined);
+  cleanups.push(timeline.subscribe((await timeline.getSnapshot()).cursor, async () => published.push(texts((await timeline.getSnapshot()).turns))));
+  const shows = (step: string, expected: string[][]) => awaitFact(step, async () =>
+    JSON.stringify(texts((await timeline.getSnapshot()).turns)) === JSON.stringify(expected) ? true : undefined);
+  const ended = (step: string, count: number) => awaitFact(step, async () =>
+    (await timeline.getSnapshot()).turns.filter(turn => turn.outcome?.kind === 'done').length === count ? true : undefined);
   return { timeline, published, shows, ended, commit, onError };
 }
 
@@ -170,18 +170,106 @@ describe('a Codex record not written yet', () => {
     }
     expect(notified).toBeGreaterThan(0);
     await shows('the record read after its file was created', [['Say hello.', '文件事件']]);
-    // The timeline's own housekeeping interval aside, nothing here runs on a clock.
+    // No polling loop: a missing record has only bounded startup checks.
     expect(poll.mock.calls.filter(([, ms]) => ms !== 60_000)).toEqual([]);
+  });
+
+  it('reads the first rollout without a directory notification or a later runtime update', { timeout: 30_000 }, async ({ signal }) => {
+    directoryDelivery.enabled = false;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const s = await setup(true);
+    const { timeline, published, onError } = await awaitingTimeline(s, 'codex-quiet-first');
+    const first = await timeline.getSnapshot();
+    expect(first.turns).toEqual([]);
+    await vi.advanceTimersByTimeAsync(500);
+    await s.create(meta + turnLines('turn', 'Say hello.', 'Hello.'));
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    await vi.advanceTimersByTimeAsync(500);
+    vi.useRealTimers();
+    const expected = [['Say hello.', 'Hello.']];
+    await awaitFact('first rollout delivered after startup', () => {
+      signal.throwIfAborted();
+      return published.length || undefined;
+    });
+    expect(texts((await timeline.getSnapshot()).turns)).toEqual(expected);
+    expect(published).toContainEqual(expected);
+    expect((await timeline.getSnapshot()).cursor.epoch).toBe(first.cursor.epoch);
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it.for([true, false])('recovers an off-date rollout after a missed event (hint day watched: %s)',
+    { timeout: 30_000 }, async (hintWatched, { signal }) => {
+      directoryDelivery.enabled = false;
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      vi.setSystemTime(Date.UTC(2026, 10, 30, 12));
+      const s = await setup();
+      if (hintWatched) await mkdir(dirname(s.file), { recursive: true });
+      const { timeline, published, onError } = await awaitingTimeline(s, 'codex-off-date');
+      expect(directoryDelivery.watches.some(w => w.root === dirname(s.file))).toBe(hintWatched);
+      expect((await timeline.getSnapshot()).turns).toEqual([]);
+      // A resumed thread's first visible segment can fall outside the UUID and today's hint windows.
+      const day = join(s.root, '2026', '11', '27');
+      await mkdir(day, { recursive: true });
+      await writeFile(join(day, `rollout-${THREAD}.jsonl`), meta + turnLines('turn', 'Hello?', 'Here.'));
+      await vi.advanceTimersByTimeAsync(4_000);
+      vi.useRealTimers();
+      await awaitFact('off-date rollout delivered by a startup check', () => {
+        signal.throwIfAborted();
+        return published.length || undefined;
+      });
+      expect(texts((await timeline.getSnapshot()).turns)).toEqual([['Hello?', 'Here.']]);
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+  it('locates a rollout created after its hinted day was checked but before the last probe drains',
+    { timeout: 30_000 }, async () => {
+      const { locator, file } = await setup();
+      const month = dirname(dirname(file));
+      const day = join(month, '23');
+      const rollout = join(day, `rollout-${THREAD}.jsonl`);
+      await mkdir(month, { recursive: true });
+      const read = Promise.withResolvers<string>();
+      const watched = new Set<string>();
+      const driver = new CodexRecordEvents(locator, read.reject, path => ({
+        async ready() {
+          watched.add(path);
+          // The 23rd was still missing when checked. It appears while installing the 24th's watch.
+          if (path === dirname(file)) { await mkdir(day); await writeFile(rollout, meta); }
+        },
+        async dispose() { watched.delete(path); },
+      }));
+      cleanups.push(() => driver.stop());
+      await driver.ready();
+      driver.activate(async () => { read.resolve(await readFile(rollout, 'utf8')); });
+      await mkdir(dirname(file));
+      driver.checkFirstRollout();
+      expect(await read.promise).toBe(meta);
+      expect(watched.has(day)).toBe(false);
+    });
+
+  it('stops checking for a missing rollout after startup or disposal', { timeout: 30_000 }, async () => {
+    directoryDelivery.enabled = false;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const s = await setup(true);
+    const { timeline, published } = await awaitingTimeline(s, 'codex-no-record');
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(published).toEqual([]);
+    timeline.dispose();
+    const next = await awaitingTimeline(s, 'codex-disposed');
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    next.timeline.dispose();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('shows the runtime turn at once and the journaled turn in its place, with every directory notification lost', async () => {
     directoryDelivery.enabled = false;
     const s = await setup();
     const { timeline, published, ended, commit, onError } = await awaitingTimeline(s, 'codex-live-first', true);
-    expect(timeline.getSnapshot().turns).toEqual([]);
+    expect((await timeline.getSnapshot()).turns).toEqual([]);
 
     timeline.syncActiveTurn(live('S:turn:1', 'turn', 'Reply in two parts.', 1));
-    expect(texts(timeline.getSnapshot().turns)).toEqual([['Reply in two parts.']]);
+    expect(texts((await timeline.getSnapshot()).turns)).toEqual([['Reply in two parts.']]);
 
     await s.create(meta + turnLines('turn', 'Reply in two parts.', 'First part.', 'Second part.'));
     const whole = live('S:turn:1', 'turn', 'Reply in two parts.', 1, 'First part.', 'Second part.');
@@ -190,8 +278,8 @@ describe('a Codex record not written yet', () => {
     timeline.syncActiveTurn(null);
     await ended('the turn as its host journaled it', 1);
     // One turn, under the name the runtime gave it: the record's copy of it is not drawn beside it.
-    expect(texts(timeline.getSnapshot().turns)).toEqual([['Reply in two parts.', 'First part.', 'Second part.']]);
-    expect(timeline.getSnapshot().turns[0]).toMatchObject({ id: 'S:turn:1', outcome: { kind: 'done' } });
+    expect(texts((await timeline.getSnapshot()).turns)).toEqual([['Reply in two parts.', 'First part.', 'Second part.']]);
+    expect((await timeline.getSnapshot()).turns[0]).toMatchObject({ id: 'S:turn:1', outcome: { kind: 'done' } });
     // Never no turn and never two: the runtime's turn stayed until the journal held it.
     expect(published.length).toBeGreaterThan(0);
     expect(published.filter(state => state.length !== 1)).toEqual([]);
@@ -208,18 +296,18 @@ describe('a Codex record not written yet', () => {
     // Read to now, and neither the record nor the journal has it: the turn the person saw stays.
     await timeline.catchUp();
     await new Promise<void>(resolve => setImmediate(resolve));
-    expect(texts(timeline.getSnapshot().turns)).toEqual([['Reply.', 'Done.']]);
-    expect(timeline.getSnapshot().turns[0]!.outcome).toBeUndefined();
+    expect(texts((await timeline.getSnapshot()).turns)).toEqual([['Reply.', 'Done.']]);
+    expect((await timeline.getSnapshot()).turns[0]!.outcome).toBeUndefined();
 
     // The record's copy alone changes nothing: the turn is the one its host drew.
     await s.create(meta + turnLines('turn', 'Reply.', 'Done.'));
     await timeline.catchUp();
-    expect(texts(timeline.getSnapshot().turns)).toEqual([['Reply.', 'Done.']]);
+    expect(texts((await timeline.getSnapshot()).turns)).toEqual([['Reply.', 'Done.']]);
     await commit(first);
     timeline.syncActiveTurn(live('S:turn:2', 'next', 'Next.', 2));
     await ended('the first turn from the journal', 1);
-    expect(texts(timeline.getSnapshot().turns)).toEqual([['Reply.', 'Done.'], ['Next.']]);
-    expect(timeline.getSnapshot().turns[0]).toMatchObject({ id: 'S:turn:1', outcome: { kind: 'done' } });
+    expect(texts((await timeline.getSnapshot()).turns)).toEqual([['Reply.', 'Done.'], ['Next.']]);
+    expect((await timeline.getSnapshot()).turns[0]).toMatchObject({ id: 'S:turn:1', outcome: { kind: 'done' } });
     expect(published.filter(state => state.length === 0)).toEqual([]);
   });
 
@@ -233,16 +321,16 @@ describe('a Codex record not written yet', () => {
     await commit(a);
     timeline.syncActiveTurn(null);
     await ended('the first turn journaled', 1);
-    expect(texts(timeline.getSnapshot().turns)).toEqual([['continue', 'one']]);
+    expect(texts((await timeline.getSnapshot()).turns)).toEqual([['continue', 'one']]);
     timeline.syncActiveTurn(live('S:turn:B', 'b', 'continue', 2));
-    expect(texts(timeline.getSnapshot().turns)).toEqual([['continue', 'one'], ['continue']]);
+    expect(texts((await timeline.getSnapshot()).turns)).toEqual([['continue', 'one'], ['continue']]);
     await appendFile(s.file, turnLines('b', 'continue', 'two'));
     const b = live('S:turn:B', 'b', 'continue', 2, 'two');
     timeline.syncActiveTurn(b);
     await commit(b);
     timeline.syncActiveTurn(null);
     await ended('both turns journaled', 2);
-    expect(texts(timeline.getSnapshot().turns)).toEqual([['continue', 'one'], ['continue', 'two']]);
+    expect(texts((await timeline.getSnapshot()).turns)).toEqual([['continue', 'one'], ['continue', 'two']]);
   });
 
   it('keeps the first of two turns opened by the same words when the second starts before the first was read', async () => {
@@ -265,7 +353,7 @@ describe('a Codex record not written yet', () => {
     await commit(b);
     timeline.syncActiveTurn(null);
     await ended('both turns journaled', 2);
-    expect(texts(timeline.getSnapshot().turns)).toEqual([['continue', 'one'], ['continue', 'two']]);
+    expect(texts((await timeline.getSnapshot()).turns)).toEqual([['continue', 'one'], ['continue', 'two']]);
   });
 
   it('goes on awaiting a file whose first line is still being written', async () => {
@@ -273,9 +361,9 @@ describe('a Codex record not written yet', () => {
     const s = await setup();
     await s.create(meta.slice(0, 20));
     const { timeline, shows, onError } = await awaitingTimeline(s, 'codex-partial-first-line');
-    expect(timeline.getSnapshot().turns).toEqual([]);
+    expect((await timeline.getSnapshot()).turns).toEqual([]);
     await timeline.catchUp();
-    expect(timeline.getSnapshot().turns).toEqual([]);
+    expect((await timeline.getSnapshot()).turns).toEqual([]);
     await appendFile(s.file, meta.slice(20) + turnLines('turn', 'Say hello.', 'Hello.'));
     await timeline.catchUp();
     await shows('the record read once its first line was whole', [['Say hello.', 'Hello.']]);
@@ -302,33 +390,34 @@ describe('a Codex record not written yet', () => {
     const timeline = await createSessionTimeline(createCodexJsonlSource(s.locator), { sessionId: 'codex-held-open' });
     cleanups.push(() => timeline.dispose());
     const write = line;
-    const messages = () => timeline.getSnapshot().turns.flatMap(turn => turn.items)
+    const messages = async () => (await timeline.getSnapshot()).turns.flatMap(turn => turn.items)
       .flatMap(item => item.kind === 'message' ? [item.text] : []);
-    const waitForUpdate = (step: string, ready: () => boolean) => awaitPending(step, new Promise<void>(resolve => {
-      const stop = timeline.subscribe(timeline.getSnapshot().cursor, () => {
-        if (ready()) { stop(); resolve(); }
+    const waitForUpdate = (step: string, ready: () => Promise<boolean>) => awaitPending(step, timeline.getSnapshot().then(({ cursor }) => new Promise<void>(resolve => {
+      const stop = timeline.subscribe(cursor, () => {
+        void ready().then((done) => { if (done) { stop(); resolve(); } });
       });
       cleanups.push(stop);
-    }));
+    })));
 
-    expect(messages()).toEqual([]);
-    const first = waitForUpdate('first append delivered to the timeline with the writer open', () => messages().includes('First part.'));
+    expect((await messages())).toEqual([]);
+    const first = waitForUpdate('first append delivered to the timeline with the writer open', async () => (await messages()).includes('First part.'));
     await writer.write(write('event_msg', { type: 'task_started', turn_id: 'turn' })
       + message('user', 'Reply in two parts.') + message('assistant', 'First part.'));
     await first;
-    expect(messages()).toEqual(['Reply in two parts.', 'First part.']);
+    expect((await messages())).toEqual(['Reply in two parts.', 'First part.']);
 
     const second = waitForUpdate('second append and completion delivered with the writer open',
-      () => timeline.getSnapshot().turns.at(-1)?.outcome?.kind === 'done');
+      async () => (await timeline.getSnapshot()).turns.at(-1)?.outcome?.kind === 'done');
     await writer.write(message('assistant', 'Second part.') + write('event_msg', { type: 'task_complete', turn_id: 'turn' }));
     await second;
-    expect(messages()).toEqual(['Reply in two parts.', 'First part.', 'Second part.']);
+    expect((await messages())).toEqual(['Reply in two parts.', 'First part.', 'Second part.']);
 
     // Returning to the view starts a new subscription without a cursor from this timeline.
     const returned = vi.fn();
     const stop = timeline.subscribe({ epoch: 'reopened-view', seq: 0 }, returned);
     cleanups.push(stop);
-    expect(returned).toHaveBeenCalledWith(expect.objectContaining({
+    // A reset's snapshot is read from the store: it is delivered once read.
+    await vi.waitFor(() => expect(returned).toHaveBeenCalledWith(expect.objectContaining({
       snapshot: expect.objectContaining({
         turns: [expect.objectContaining({ items: expect.arrayContaining([
           expect.objectContaining({ role: 'user', text: 'Reply in two parts.' }),
@@ -336,6 +425,6 @@ describe('a Codex record not written yet', () => {
           expect.objectContaining({ role: 'assistant', text: 'Second part.' }),
         ]), outcome: expect.objectContaining({ kind: 'done' }) })],
       }),
-    }));
+    })));
   });
 });

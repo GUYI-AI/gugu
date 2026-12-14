@@ -62,6 +62,7 @@ export function mergeMessageState(existing: MessageItem | undefined, incoming: M
     // Body-only rows (page reads, message_created revisions) carry no overlay snapshot.
     reactions: incoming.reactions ?? existing.reactions,
     delivery_blocks: incoming.delivery_blocks ?? existing.delivery_blocks,
+    wakes: incoming.wakes ?? existing.wakes,
     delivered: existing.delivered || incoming.delivered || deliveryStatus !== null,
     delivery_status: deliveryStatus,
     readers: mergeReaders(existing, incoming),
@@ -105,7 +106,7 @@ export function applyDeliveryReceipt(
 // upstream, where the map is built with `.neq('user_id', self)`).
 type MemberReadSeqs = Record<string, number>
 
-/** Agents each message wakes (chat.message_agent_wakes), decided by the server when the message was written. */
+/** Agents each message wakes (its row's `wakes`), decided by the server when the message was written. */
 export type MessageAgentWakes = ReadonlyMap<string, ReadonlySet<string>>
 
 /**

@@ -109,10 +109,9 @@ it('restores known children and reads all archive points before the source stops
   expect(existing.source.start).toHaveBeenCalledWith(expect.any(Object), existingPoint);
   expect(known.source.start).toHaveBeenCalledWith(expect.any(Object), undefined);
 
-  const budget = { remainingBytes: 1000 };
-  const archive = combined.resumePoint?.(budget);
-  expect(existing.source.resumePoint).toHaveBeenCalledWith(budget);
-  expect(known.source.resumePoint).toHaveBeenCalledWith(budget);
+  const archive = combined.resumePoint?.();
+  expect(existing.source.resumePoint).toHaveBeenCalled();
+  expect(known.source.resumePoint).toHaveBeenCalled();
   combined.stop();
   runningRead.resolve(rootPoint);
   expect(await archive).toEqual({

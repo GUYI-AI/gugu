@@ -43,11 +43,12 @@ const textualApplicationType =
  * 一个 `image/png` 的 `screenshot.log` 当文本读 —— 扩展名是用户能随手写错的那一半。
  */
 export function isTextPreviewableFile(file: { type: string; name: string }): boolean {
-  const type = file.type.trim().toLowerCase();
+  const declared = file.type.trim();
+  const type = declared.split(';', 1)[0].trim().toLowerCase();
   if (type.startsWith('text/')) return true;
   if (textualApplicationType.test(type)) return true;
   // 声明了别的**具体**类型就信它;只有「没声明」或「声明成一坨字节」时才靠扩展名猜。
-  if (type && type !== 'application/octet-stream') return false;
+  if (declared && type !== 'application/octet-stream') return false;
   return textFileExtension.test(file.name);
 }
 
@@ -67,8 +68,10 @@ export async function readAttachmentPreviewText(
   if (!isTextPreviewableFile(file)) return undefined;
   const truncated = file.size > ATTACHMENT_PREVIEW_TEXT_MAX_BYTES;
   try {
-    const slice = truncated ? file.slice(0, ATTACHMENT_PREVIEW_TEXT_MAX_BYTES) : file;
-    return { text: await slice.text(), truncated };
+    if (!truncated) return { text: await file.text(), truncated };
+    const bytes = await file.slice(0, ATTACHMENT_PREVIEW_TEXT_MAX_BYTES).arrayBuffer();
+    // Don't flush an incomplete final character as U+FFFD at the preview cutoff.
+    return { text: new TextDecoder().decode(bytes, { stream: true }), truncated };
   } catch {
     return undefined;
   }

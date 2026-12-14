@@ -93,11 +93,11 @@ import {
   type PreparedQuestionAnswer,
   type SessionWriteTarget,
 } from './write-bridge';
-import { foldedIndexSources, timelineFactory } from './record-timeline';
+import { foldedIndexSources } from './record-timeline';
 import { locateRow, readLocalProjects, readSessionRow, readSessionRows, summaryRuntime } from './session-rows';
 import { unsubscribeAll } from './subscriptions';
 import { stopAllRecordWaits } from './record-arrival';
-import { acquire, beginEntriesReset, disposeAllEntries, entries, fail, release, resetGeneration, withTimeline, type SessionTimelineResult } from './timeline-entries';
+import { acquire, beginEntriesReset, disposeAllEntries, entries, fail, release, withTimeline, type SessionTimelineResult } from './timeline-entries';
 
 /**
  * 宿主侧会话时间线服务:会话列表与摘要、选项、历史分页、文件与后台任务、整机列表订阅、写侧。
@@ -183,7 +183,8 @@ function sessionList(agents: ReadonlyMap<string, { agentId: string; chatId: stri
   const rows = readSessionRows(false, inArray(sessions.projectId, visibleProjects.map(project => project.id)), limit);
   const projectById = new Map<string, SessionpageProjectSummary>();
   const summaries: SessionpageSessionSummary[] = [];
-  const ids = limit === undefined ? undefined : rows.map(({ session }) => session.id);
+  // Only the listed rows' schedules and answers: ❌ every automation / answer on the machine (archived sessions' too) per list.
+  const ids = rows.map(({ session }) => session.id);
   const schedules = withSchedules ? schedulesBySession(listSessionSchedules(ids)) : new Map<string, SessionSchedule[]>();
   const answered = readAnsweredAsks(ids);
 
@@ -263,8 +264,8 @@ export function snapshot(input: {
   conversationId: string;
   limit?: number;
 }): Promise<SessionTimelineResult<TimelineSnapshot>> {
-  return withTimeline(input.conversationId, (timeline) =>
-    ({ ...timeline.getSnapshot(input.limit === undefined ? undefined : { limit: input.limit }), nativePublicationFailures: nativePublicationFailures(input.conversationId) }),
+  return withTimeline(input.conversationId, async (timeline) =>
+    ({ ...await timeline.getSnapshot(input.limit === undefined ? undefined : { limit: input.limit }), nativePublicationFailures: nativePublicationFailures(input.conversationId) }),
     { reader: true },
   );
 }
@@ -278,7 +279,7 @@ export function after(input: {
     // Asked for now (a revert just landed, say): the record as written by now, wherever it now is.
     await timeline.catchUp();
     const options = { terminalPatch: input.terminalPatch === true };
-    return nativePublicationResult(input.conversationId, timeline.getAfter(input.cursor, options));
+    return nativePublicationResult(input.conversationId, await timeline.getAfter(input.cursor, options));
   }, { reader: true });
 }
 
@@ -462,7 +463,7 @@ export async function recordHistoryPage(input: {
     if (input.beforeSeq !== undefined && !before) return { ok: true, value: 'no-such-turn' };
     const { turns, hasOlder } = before
       ? await timeline.getOlder({ beforeTurnId: before.id, limit: input.limit })
-      : timeline.getSnapshot({ limit: input.limit });
+      : await timeline.getSnapshot({ limit: input.limit });
     return { ok: true, value: { turns, hasOlder } };
   } catch (error) {
     return fail('timeline_failed', caughtMessage(error));
@@ -489,30 +490,32 @@ export async function revertPointStartedAt(conversationId: string, anchor: strin
 }
 
 /**
- * Every turn of the session's timeline as written by now, oldest first, a page at a time (@@@resident-turns): only the
+ * Every turn of the session's timeline as written by now, oldest first, a page at a time (@@@no-resident-turns): only the
  * page being read is held. `visit` returns false to stop. With `record`: 'no-record' when there is no record to read
- * (a stand-in, a harness without a reader); without it a stand-in's turns are read too.
+ * (a stand-in, a harness without a reader); without it a stand-in's turns are read too. With `slim`: the stored turns
+ * as `slimTurn` leaves them (messages whole, other items by their ids), slimmed on the fold thread.
  */
 export async function readTurnPages(conversationId: string, visit: (turns: readonly TranscriptTurn[]) => boolean | void,
-  options: { record?: boolean } = {}): Promise<'no-record' | undefined> {
+  options: { record?: boolean; slim?: boolean } = {}): Promise<'no-record' | undefined> {
   const acquired = await acquire(conversationId);
   if (!acquired.ok) throw new Error(acquired.error.message);
   try {
     if (options.record && acquired.value.standIn) return 'no-record';
     const timeline = acquired.value.timeline;
     await timeline.catchUp();
-    for await (const turns of timeline.pages()) if (visit(turns) === false) break;
+    for await (const turns of timeline.pages({ slim: options.slim === true })) if (visit(turns) === false) break;
     return undefined;
   } finally {
     release(acquired.value);
   }
 }
 
-/** The first turn of the session's timeline that `test` picks, the resident ones read first. */
+/** The first turn of the session's timeline that `test` picks, the newest ones (a snapshot's) read first. */
 async function findTurn(timeline: SessionTimeline, test: (turn: TranscriptTurn) => boolean): Promise<TranscriptTurn | undefined> {
-  const resident = timeline.getSnapshot({ limit: Number.MAX_SAFE_INTEGER }).turns.find(test);
-  if (resident) return resident;
-  for await (const turns of timeline.pages()) {
+  const newest = (await timeline.getSnapshot()).turns.find(test);
+  if (newest) return newest;
+  // Its person's message is what is looked for: the slim turns have it whole.
+  for await (const turns of timeline.pages({ slim: true })) {
     const found = turns.find(test);
     if (found) return found;
   }
@@ -528,42 +531,6 @@ export async function backfillSessionIndex(conversationId: string, respectRetry 
     log.warn('sessionIndex: record not found', { sessionId: conversationId, harness: location.locator.harness, roots: location.locator.roots });
   }
   return result;
-}
-
-/** The settling watch owns this reader. It cannot populate or dispose the interactive cache. */
-async function openIngestionRecord(conversationId: string, includeArchived?: boolean): Promise<SessionTimeline | null> {
-  const row = readSessionRow(conversationId, { includeArchived });
-  if (!row || !timelineFactory) return null;
-  const location = locateRow(row);
-  if (!location.supported) return null;
-  const generation = resetGeneration;
-  const timeline = await timelineFactory({ locator: location.locator, conversationId });
-  if (generation !== resetGeneration) { timeline.dispose(); return null; }
-  return timeline;
-}
-
-/**
- * A terminal reports idle before its buffered record write lands (record-backfill `settling`). Ingestion follows
- * the same live record reader until the last turn carries its outcome: `true` = it settled, `false` = `signal` ended
- * the watch first. A record that cannot be reopened fails loudly.
- */
-export async function watchRecordSettled(conversationId: string, signal: AbortSignal): Promise<boolean> {
-  const timeline = await openIngestionRecord(conversationId, true);
-  if (!timeline) throw new Error(`record unavailable for ${conversationId}`);
-  let unsubscribe = () => {};
-  try {
-    return await new Promise<boolean>((resolve) => {
-      const check = () => { if (timeline.getSnapshot({ limit: 1 }).turns.at(-1)?.outcome) resolve(true); };
-      signal.addEventListener('abort', () => resolve(false), { once: true });
-      if (signal.aborted) resolve(false);
-      unsubscribe = timeline.subscribe(timeline.getSnapshot({ limit: 1 }).cursor, check);
-      // The reader caught up while opening: an outcome that landed after the settling snapshot is already here.
-      check();
-    });
-  } finally {
-    unsubscribe();
-    timeline.dispose();
-  }
 }
 
 /**
@@ -652,8 +619,6 @@ export function setSessionStatusFeed(feed: SessionStatusFeed | null): void {
   sessionStatusFeed = feed;
 }
 
-const sessionsSubscriptions = new Map<string, { stop: () => void }>();
-
 /** 状态可能连着跳好几下（working → needs_user）；合并到一帧再推，❌ 一次变化推一份列表。 */
 const SESSIONS_PUSH_DEBOUNCE_MS = 200;
 
@@ -673,6 +638,120 @@ function changesSessionList(channel: string, data: unknown): boolean {
 }
 
 /**
+ * One subscriber. `ready`: its base is out (pushes skip it until then). `needsFull`: what it holds is not the watch's
+ * last list — its base was computed across a change, or a send to it failed (a send can fail after reaching it) — so
+ * its next push is a full list. Every other ready subscriber holds exactly the watch's last list.
+ */
+type SessionsSubscriber = { emit: (event: SessionpageSessionsEvent) => void; ready: boolean; needsFull: boolean };
+const sessionsSubscriptions = new Map<string, SessionsSubscriber>();
+
+/**
+ * @@@one-list-per-change - Every subscriber shares one change listener, one debounce, one `listSessions()` and one delta
+ * per change. ❌ A listener, a full list and a delta per subscriber: N viewers (every window and phone of the owner)
+ * made every status change cost N synchronous list builds back to back on the host main thread.
+ * The watch lives while anyone subscribes; its pushes run one at a time (a later list must not overtake an earlier
+ * one), and changes during a push fold into one more push after it. A new watch never waits on an old watch's push.
+ * `last` is the list ready subscribers hold; `lastAt` is the change count when it was read.
+ */
+type SessionsWatch = {
+  stop: () => void;
+  timer: ReturnType<typeof setTimeout> | null;
+  pushing: boolean;
+  dirty: boolean;
+  last: SessionpageSessionsListResult | null;
+  lastAt: number;
+};
+let sessionsWatch: SessionsWatch | null = null;
+/** Changes seen so far: a list read with no change in between is the same list. */
+let sessionsChanges = 0;
+
+async function pushSessionsOnce(watch: SessionsWatch): Promise<void> {
+  const waiting = [...sessionsSubscriptions.values()].filter((subscriber) => subscriber.ready).length;
+  if (!waiting) return;
+  const startedAt = performance.now();
+  const at = sessionsChanges;
+  let next: SessionpageSessionsListResult;
+  try {
+    next = await listSessions();
+  } catch (error) {
+    // 列不出来(名录读坏了)响亮记下,这一份不推;下一次变化再列。❌ 推一份缺行的冒充整份。
+    log.error('sessionTimeline: 会话列表推送列不出来', { subscribers: waiting, error: String(error) });
+    return;
+  }
+  if (sessionsWatch !== watch) return;
+  // The recipients are the subscribers ready now, as the watch moves to the new list: one that became ready during the
+  // read holds the list being replaced (or needs a full one), and must not be left behind on it.
+  const ready = [...sessionsSubscriptions].filter(([, subscriber]) => subscriber.ready);
+  const delta = watch.last ? sessionListDelta(watch.last, next) : null;
+  watch.last = next;
+  watch.lastAt = at;
+  log.debug('sessionTimeline: session list pushed', { subscribers: ready.length, listMs: Math.round(performance.now() - startedAt) });
+  for (const [subscriptionId, subscriber] of ready) {
+    if (sessionsSubscriptions.get(subscriptionId) !== subscriber) continue;
+    // One subscriber's failed send costs only that subscriber: its next push is a full list, even when nothing changed
+    // (a delta that reached it before the send failed would otherwise leave it on a list the host never sent again).
+    // ❌ The others miss the push, or the pushes stop for everyone.
+    try {
+      if (subscriber.needsFull) subscriber.emit({ subscriptionId, full: next });
+      else if (delta) subscriber.emit({ subscriptionId, ...delta });
+      subscriber.needsFull = false;
+    } catch (error) {
+      subscriber.needsFull = true;
+      log.error('sessionTimeline: 会话列表推送没送到', { subscriptionId, error: String(error) });
+    }
+  }
+}
+
+async function pushSessions(watch: SessionsWatch): Promise<void> {
+  watch.timer = null;
+  if (watch.pushing) {
+    watch.dirty = true;
+    return;
+  }
+  watch.pushing = true;
+  try {
+    do {
+      watch.dirty = false;
+      await pushSessionsOnce(watch);
+    } while (watch.dirty && sessionsWatch === watch);
+  } catch (error) {
+    log.error('sessionTimeline: 会话列表推送出错', { error: String(error) });
+  } finally {
+    watch.pushing = false;
+  }
+}
+
+function scheduleSessionsPush(): void {
+  const watch = sessionsWatch;
+  if (!watch || watch.timer) return;
+  watch.timer = setTimeout(() => void pushSessions(watch), SESSIONS_PUSH_DEBOUNCE_MS);
+  watch.timer.unref();
+}
+
+function sessionsChanged(): void {
+  sessionsChanges += 1;
+  scheduleSessionsPush();
+}
+
+function watchSessions(feed: SessionStatusFeed): void {
+  if (sessionsWatch) return;
+  const stops = [
+    feed(sessionsChanged),
+    tapMainEvents((channel, data) => { if (changesSessionList(channel, data)) sessionsChanged(); }),
+  ];
+  sessionsWatch = { stop: () => { for (const off of stops) off(); }, timer: null, pushing: false, dirty: false, last: null, lastAt: 0 };
+}
+
+function unwatchSessionsWhenIdle(): void {
+  const watch = sessionsWatch;
+  if (sessionsSubscriptions.size || !watch) return;
+  sessionsWatch = null;
+  watch.stop();
+  if (watch.timer) clearTimeout(watch.timer);
+  watch.timer = null;
+}
+
+/**
  * 整台机器的会话列表订阅。订上那一刻的整份是订阅的一部分:先算出它,算不出来就把错误照常交回(客户端的退避接住),
  * ❌ 回一个「订上了」再永远不推。算出来了就拿它当底推出去,之后只推变了的行(sessionListDelta)。
  */
@@ -686,82 +765,42 @@ export async function subscribeSessions(
     // 那样手机会一直等一个不会来的提醒，而屏幕上看不出任何异常。
     return fail('status_feed_missing', '宿主没有接入会话状态事实源');
   }
-
-  let stopped = false;
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  /** 底还没算出来时来的变化:先记下,底推出去之后补一次。 */
-  let ready = false;
-  let dirty = false;
-  /** 这条订阅上一次推出去的那份:增量就是拿它与这一份比出来的。 */
-  let last: SessionpageSessionsListResult | null = null;
-  /** 一次只算一份,按顺序推:两份交错推出去,后算的先到,客户端就合乱了。 */
-  let pushing: Promise<void> = Promise.resolve();
-  const push = (): void => {
-    timer = null;
-    pushing = pushing.then(async () => {
-      if (stopped || !last) return;
-      let next: SessionpageSessionsListResult;
-      try {
-        next = await listSessions();
-      } catch (error) {
-        // 列不出来(名录读坏了)响亮记下,这一份不推;下一次变化再列。❌ 推一份缺行的冒充整份。
-        log.error('sessionTimeline: 会话列表推送列不出来', { subscriptionId, error: String(error) });
-        return;
-      }
-      if (stopped) return;
-      const delta = sessionListDelta(last, next);
-      last = next;
-      if (delta) emit({ subscriptionId, ...delta });
-    });
-  };
-  const schedule = (): void => {
-    if (!ready) {
-      dirty = true;
-      return;
-    }
-    if (stopped || timer) return;
-    timer = setTimeout(push, SESSIONS_PUSH_DEBOUNCE_MS);
-    timer.unref();
-  };
-  // 先挂上变化来源再算底:算的那一会儿里的变化不会漏(记成 dirty,底推出去后补一次)。
-  const stops = [
-    sessionStatusFeed(schedule),
-    tapMainEvents((channel, data) => { if (changesSessionList(channel, data)) schedule(); }),
-  ];
-  const mine = {
-    stop: () => {
-      if (stopped) return;
-      stopped = true;
-      if (timer) clearTimeout(timer);
-      for (const off of stops) off();
-    },
-  };
-  // 先登记再算底:算的那一会儿里线断了 / 退订了,拆的就是这一条,回来时不再推(❌ 给死掉的线留一条孤儿)。
+  // 先登记、挂上变化来源再算底:算的那一会儿里退订了,拆的就是这一条(❌ 给死掉的线留一条孤儿)。
+  const mine: SessionsSubscriber = { emit, ready: false, needsFull: false };
   sessionsSubscriptions.set(subscriptionId, mine);
+  watchSessions(sessionStatusFeed);
+  const changesBefore = sessionsChanges;
 
+  let base: SessionpageSessionsListResult;
   try {
-    last = await listSessions();
+    base = await listSessions();
   } catch (error) {
-    mine.stop();
-    if (sessionsSubscriptions.get(subscriptionId) === mine) sessionsSubscriptions.delete(subscriptionId);
+    if (sessionsSubscriptions.get(subscriptionId) === mine) unsubscribeSessions(subscriptionId);
     return fail('sessions_list_failed', `会话列表列不出来: ${error instanceof Error ? error.message : String(error)}`);
   }
-  if (stopped) return fail('unsubscribed', '订阅在建好之前就被退掉了');
-  emit({ subscriptionId, full: last });
-  ready = true;
-  if (dirty) schedule();
+  const watch = sessionsWatch;
+  if (sessionsSubscriptions.get(subscriptionId) !== mine || !watch) return fail('unsubscribed', '订阅在建好之前就被退掉了');
+  emit({ subscriptionId, full: base });
+  mine.ready = true;
+  // The first base becomes the watch's last list. A later base is that list when no change came between the two;
+  // otherwise the next push sends this subscriber a full list. A change during the base asks for one more push.
+  const unchanged = sessionsChanges === changesBefore;
+  if (!watch.last) {
+    watch.last = base;
+    watch.lastAt = changesBefore;
+  } else if (!unchanged || watch.lastAt !== changesBefore) mine.needsFull = true;
+  if (!unchanged || mine.needsFull) scheduleSessionsPush();
   return { ok: true, value: { subscriptionId } };
 }
 
 export function unsubscribeSessions(subscriptionId: string): void {
-  const active = sessionsSubscriptions.get(subscriptionId);
-  if (!active) return;
-  sessionsSubscriptions.delete(subscriptionId);
-  active.stop();
+  if (!sessionsSubscriptions.delete(subscriptionId)) return;
+  unwatchSessionsWhenIdle();
 }
 
 export function unsubscribeAllSessions(): void {
-  for (const id of [...sessionsSubscriptions.keys()]) unsubscribeSessions(id);
+  sessionsSubscriptions.clear();
+  unwatchSessionsWhenIdle();
 }
 
 type InputAdmissionResult = SessionTimelineResult<{ accepted: 'started' | 'queued'; clientMessageId?: string; admission: 'accepted' }>;
@@ -1063,7 +1102,7 @@ async function respondQuestion(
 }
 
 function settlementOf(timeline: SessionTimeline, itemId: string): Settlement | null {
-  return timeline.getSnapshot({ limit: 1 }).settlements.find((s) => s.itemId === itemId) ?? null;
+  return timeline.getSettlements().find((s) => s.itemId === itemId) ?? null;
 }
 
 /** 测试与收尾用：拆掉所有订阅与缓存实例。 */

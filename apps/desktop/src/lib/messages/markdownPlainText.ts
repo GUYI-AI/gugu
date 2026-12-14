@@ -40,9 +40,12 @@ function replaceInlineLinks(text: string): string {
   let copied = 0;
   for (const match of text.matchAll(pattern)) {
     if (match.index < copied) continue;
-    let depth = 1;
     const start = match.index + match[0].length;
-    let end = start;
+    // Parentheses in <...> belong to the destination, not to the link's outer pair.
+    const angled = /^[ \t]*<[^>\n]*>?/.exec(text.slice(start))?.[0];
+    let end = start + (angled?.length ?? 0);
+    // A cut <... ends at the line break; a ')' in the next paragraph is ordinary text.
+    let depth = angled && !angled.endsWith('>') ? 0 : 1;
     let quote: string | null = null;
     for (; end < text.length && depth > 0; end += 1) {
       if (quote) {
@@ -56,7 +59,7 @@ function replaceInlineLinks(text: string): string {
     result += text.slice(copied, match.index) + (match[1] ? '' : match[2]);
     // If the preview cuts off the closer (or the source never had one), consume only the destination.
     // Angle-bracket destinations may contain spaces; a bare destination ends at the first whitespace.
-    copied = depth === 0 ? end : start + /^[ \t]*(?:<[^>\n]*(?:>|(?=\n|$))|\S*)/.exec(text.slice(start))![0].length;
+    copied = depth === 0 ? end : start + (angled ?? /^[ \t]*\S*/.exec(text.slice(start))![0]).length;
   }
   return result + text.slice(copied);
 }

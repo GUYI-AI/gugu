@@ -33,7 +33,7 @@ async function readLocatorStreamPage(
   locator: UnreadLocator,
   userId: string,
   page: { direction: 'anchor' | 'forward'; limit: number },
-): Promise<{ items: MessageItem[]; rowCount: number }> {
+): Promise<{ items: MessageItem[]; rowCount: number; store: (rows: MessageItem[]) => Promise<MessageItem[]> }> {
   const ascending = page.direction === 'forward'
   const scoped = streamVisibilityFilter(chatId, userId, MESSAGES_VIEW_SELECT)
   const query = ascending ? scoped.gt('seq', locator.message_seq) : scoped.lte('seq', locator.message_seq)
@@ -49,10 +49,12 @@ async function readLocatorStreamPage(
     throw new Error(`Unread locator message ${locator.message_id} is not visible in ${chatId}`)
   }
   const ordered = ascending ? items : items.reverse()
-  const stored = await ingestMessagePage(userId, ordered, ev, chatId, page.limit,
+  // Stored with its coverage only once the window's overlays landed, as an ordinary page is: a failed overlay read
+  // leaves the span uncovered, to be read again, never covered without the facts it needs.
+  const store = (overlaid: MessageItem[]) => ingestMessagePage(userId, overlaid, ev, chatId, page.limit,
     ascending ? undefined : locator.message_seq + 1, ascending ? locator.message_seq : undefined,
     null, rows.length)
-  return { items: stored, rowCount: rows.length }
+  return { items: ordered, rowCount: rows.length, store }
 }
 
 // @@@6089 read cursor 的上界（一次 1 行查询，理由见 chatUnreadLocatorWindow.ts 文件头）。
@@ -89,10 +91,12 @@ export async function getUnreadLocatorWindow(
     readStreamTailSeq(chatId, userId),
   ])
   const overlaid = await applyMessageOverlays([...anchorPage.items, ...forwardPage.items], userId)
+  const [anchorRows, forwardRows] = await Promise.all([anchorPage.store(overlaid.slice(0, anchorPage.items.length)),
+    forwardPage.store(overlaid.slice(anchorPage.items.length))])
   return {
-    ...(!anchorPage.items.some(row => row.id === locator.message_id) && { anchorHidden: true as const }),
-    anchorRows: overlaid.slice(0, anchorPage.items.length),
-    forwardRows: overlaid.slice(anchorPage.items.length),
+    ...(!anchorRows.some(row => row.id === locator.message_id) && { anchorHidden: true as const }),
+    anchorRows,
+    forwardRows,
     // limit 与「取没取满」的判定在同一处，两者不会各自漂移成两个独立默认值。
     reachedTail: forwardPage.rowCount < forwardLimit,
     tailSeq,

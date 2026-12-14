@@ -69,6 +69,8 @@ function remoteSource(size: number, key: string, cache: FileChunkCache, sign: (r
       try {
         if (!lease) await (leasing ??= sign().then(apply).finally(() => { leasing = undefined }))
       } catch (error) { interrupted = isTransientFileReadError(error); throw error }
+      // @@@kept-on-offline - a chunk the retry budget refused before asking (OFFLINE: the system said so) ends the read as
+      // interrupted too, so its finished chunks stay for the next read to resume from (❌ cleared, read again from byte 0).
       return retryFileDownload(target, async () => {
         try {
           if (!reader) {
@@ -105,9 +107,10 @@ function remoteSource(size: number, key: string, cache: FileChunkCache, sign: (r
           return bytes
         } catch (error) { if (!stop.signal.aborted) interrupted = isTransientFileReadError(error); throw error }
       }, stopping, async () => {
+        progress?.(received, size, true) // waiting on the line: said as stalled until the next bytes land
         await reset()
         if (!origin && lease?.origin_available === true) await (switching ??= sign(false, true).then(apply))
-      })
+      }).catch((error: unknown) => { if (!stop.signal.aborted && isTransientFileReadError(error)) interrupted = true; throw error })
     }
     return { first, end, chunk, reset, interrupted: () => interrupted }
   }
@@ -205,14 +208,14 @@ export function cloudFileProviders(deps: {
     context.signal?.throwIfAborted()
     const endpoint = await deps.endpoint(context)
     context.signal?.throwIfAborted()
-    return attachmentRequest(endpoint, route, body, context.signal)
+    return attachmentRequest(endpoint, route, body, context.signal, () => context.progress?.(0, 0, true))
   }
   const download = async (context: FileContext, body: Record<string, unknown>) => {
     context.signal?.throwIfAborted()
     const endpoint = await deps.endpoint(context)
     context.signal?.throwIfAborted()
     const direct = body.origin === true || session.prefersOrigin(endpoint.supabaseUrl)
-    const lease = await attachmentRequest(endpoint, 'file-download', { ...body, ...(direct ? { origin: true } : {}) }, context.signal) as Download
+    const lease = await attachmentRequest(endpoint, 'file-download', { ...body, ...(direct ? { origin: true } : {}) }, context.signal, () => context.progress?.(0, 0, true)) as Download
     return { lease, direct, scope: endpoint.supabaseUrl }
   }
   const leaseRequest = (ref: FileContext['ref'], context: FileContext, lease: Download | undefined, renew: boolean, origin: boolean) => ({

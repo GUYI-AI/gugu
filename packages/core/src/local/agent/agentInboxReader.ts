@@ -1196,9 +1196,10 @@ function stillSignedIn(era: number): void {
   if (era !== inboxReceiptEra()) throw new Error('The account signed out before the rest of this batch was said')
 }
 
+// supabase-js answers a request that got no response with status 0, keeping only the transport error's text.
 const transient = (error: unknown): boolean => {
   const status = (error as { status?: unknown } | null)?.status
-  return (typeof status === 'number' && status >= 500) || isTransientNetworkError(error)
+  return (typeof status === 'number' && (status === 0 || status >= 500)) || isTransientNetworkError(error)
 }
 
 /**

@@ -112,6 +112,11 @@ class MachineRegistry {
     }
   }
 
+  /** 这台电脑自己的(它认领过的,或固定 id 的本机那一份):`machineOf` 为 null 还可能只是没人认领。 */
+  isLocal(id: string): boolean {
+    return this.local.has(id) || this.fixedIds.includes(id);
+  }
+
   /** 那台机器被移除 / 换了账号:忘掉它的 id。 */
   forgetMachine(deviceId: string): void {
     for (const [id, owner] of [...this.owner]) if (owner === deviceId) this.owner.delete(id);

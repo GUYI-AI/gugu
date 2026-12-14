@@ -51,7 +51,7 @@ function defaultMarkRead(
       p_message_id: input.messageId,
       p_user_id: input.agentUserId
     })
-    // The HTTP status travels with the error: the reader retries only a network failure or a 5xx (agentInboxReader).
+    // The HTTP status travels with the error (0: no answer at all): the reader retries only that or a 5xx (agentInboxReader).
     if (error) throw Object.assign(new Error(error.message), { status })
   }
 }

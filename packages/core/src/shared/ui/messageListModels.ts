@@ -110,6 +110,8 @@ export function shallowEqualMessage(a: MessageItem, b: MessageItem): boolean {
     a.forwarded_from_message_id === b.forwarded_from_message_id &&
     sameRecipientIds(a.to_user_ids, b.to_user_ids) &&
     sameRecipientIds(a.readers ?? null, b.readers ?? null) &&
+    // Unknown (absent) and woke none ([]) differ: the row that says which is a change to draw.
+    sameRecipientIds(a.wakes ?? null, b.wakes ?? null) &&
     a.is_mine === b.is_mine &&
     a.delivered === b.delivered &&
     a.delivery_status === b.delivery_status &&

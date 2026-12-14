@@ -4245,6 +4245,7 @@ describe('MCP 工具对外声明的入参 schema', () => {
     const reply = tools.find((tool) => tool.name === 'message_send')
     const replyProperties = (reply?.inputSchema as { properties?: Record<string, Record<string, unknown>> })?.properties
     expect(replyProperties?.reply_to_message_id?.description).toContain('source message this replies to')
+    expect(replyProperties?.reply_to_message_id?.description).toContain('use topic_open')
     const sendDef = TOOL_DEFS.find((tool: { name: string }) => tool.name === 'message_send')
     const replyDef = TOOL_DEFS.find((tool: { name: string }) => tool.name === 'message_send')
     const historyDef = TOOL_DEFS.find((tool: { name: string }) => tool.name === 'message_history')
@@ -4620,16 +4621,16 @@ describe('message_send whisper (#6835)', () => {
     expect(text(r)).toContain('older than this client')
     expect(h.calls.inserts).toEqual([])
   })
-  // A session receives every line it is on, threads included: the source is read once by id on any timeline, and the
-  // reply goes into the source's thread (owner-reported: a reply to a thread message failed as "unavailable").
-  test('a reply to a thread message is read by id and lands in that thread', async () => {
+  // A session receives every line it is on, threads included: the source is read once by id on any timeline (owner-reported:
+  // a reply to a thread message failed as "unavailable"). The reply goes on the chat's timeline: no screen shows a thread.
+  test('a reply to a thread message is read by id and lands on the chat timeline', async () => {
     const h = harness(['agent-1', 'alice'])
     replyHistory(h, [{ id: 'm1', seq: 4, sender_user_id: 'alice', to_user_ids: null, is_whisper: false, thread_root_id: 'root-1' }])
     expect((await send(h, { reply_to_message_id: 'msg:m1', to_user_ids: ['user:alice'] })).isError).not.toBe(true)
     expect((await send(h, { reply_to_message_id: '#4', text: 'by seq', to_user_ids: ['user:alice'] })).isError).not.toBe(true)
     expect(h.calls.inserts.map(([, row]) => row)).toEqual([
-      expect.objectContaining({ reply_to_message_id: 'm1', thread_root_id: 'root-1' }),
-      expect.objectContaining({ reply_to_message_id: 'm1', thread_root_id: 'root-1' }),
+      expect.objectContaining({ reply_to_message_id: 'm1', thread_root_id: null, is_thread_root: false }),
+      expect.objectContaining({ reply_to_message_id: 'm1', thread_root_id: null, is_thread_root: false }),
     ])
     expect(h.calls.rpcs.filter(([name]) => name === 'messages_by_id_as' || name === 'message_history_as').map(([name, body]) => [name, (body as Record<string, unknown>).p_id]))
       .toEqual([['messages_by_id_as', 'm1'], ['messages_by_id_as', '#4'], ['messages_by_id_as', 'm1']])
@@ -4688,14 +4689,13 @@ describe('message_send whisper (#6835)', () => {
     expect(attempts).toEqual([expect.objectContaining({ is_whisper: true })])
   })
 
-  // 回 thread 里的消息就进那个 thread;悄悄话不进 thread —— ❌ 一声不响挪到主线,说清楚,什么也不写。
-  test('refuses a whisper reply to a thread message instead of moving it to the main line', async () => {
+  // 回旧 thread 里的消息也落在主线:悄悄话照常发在主线上。
+  test('a whisper reply to a thread message goes on the main line', async () => {
     const h = harness(['agent-1', 'alice'])
     replyHistory(h, [{ id: 'm1', sender_user_id: 'alice', to_user_ids: null, is_whisper: false, thread_root_id: 'thread-1' }])
     const r = await send(h, { whisper: true, reply_to_message_id: 'msg:m1', to_user_ids: ['user:alice'] })
-    expect(r.isError).toBe(true)
-    expect(text(r)).toMatch(/whisper can only go to the main timeline.*thread=msg:thread-1/)
-    expect(h.calls.inserts).toHaveLength(0)
+    expect(r.isError).not.toBe(true)
+    expect(h.calls.inserts[0][1]).toMatchObject({ is_whisper: true, reply_to_message_id: 'm1', thread_root_id: null })
   })
 })
 

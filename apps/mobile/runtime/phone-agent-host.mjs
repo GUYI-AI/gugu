@@ -21,6 +21,7 @@ import { openPhoneAgentStore, admitPhoneJob, phoneInboxJobId, stableId, uuid } f
 import { createPhoneConversationPublisher, isPhoneOwnerInput, recordPhonePersonalReply } from './phone-conversation-publications.mjs'
 import { stopPhoneSession } from './phone-session-stop.mjs'
 import { startPhoneAgentRpc } from './phone-agent-rpc.mjs'
+import { createPhoneSessionHost } from './phone-session-host.mjs'
 import { phoneCommunicationTools, deliverPhoneOutbox } from './phone-agent-tools.mjs'
 import { phoneCalendarEventView } from '../../desktop/src/mobile/phone-device/phoneCalendarView.ts'
 import { phoneChatReadTools } from './phone-agent-chat.mjs'
@@ -101,7 +102,10 @@ export async function startPhoneAgentHost(initialConfig, { runTurn, cancelTurn, 
   host.lastJob = lastJobOfAgent.bind(null, host)
   host.execution = readCurrentExecution.bind(null, host)
   const state = readPhoneHostState.bind(null, host)
-  host.publish = (patch = {}) => emit({ type: 'host_state', ...state(), ...patch })
+  host.timelineChanged = createTimelineChangeNotifier(host)
+  host.sessionHost = createPhoneSessionHost({ invoke: (...call) => host.invoke(...call), onChanged: host.timelineChanged.listen, warn: (message) => host.warn(message) })
+  // A job admitted, queued, started or settled changes its session's timeline too.
+  host.publish = (patch = {}) => { emit({ type: 'host_state', ...state(), ...patch }); for (const agent of host.agents?.() ?? []) host.timelineChanged(agent.sessionId) }
   host.warn = (message) => emit({ type: 'host_log', ownerId, level: 'warn', message })
   // A download interrupted and never asked for again leaves its chunks in the file cache: drop the stale ones, as the
   // desktop does at start (same function, same lifetime). A failure is reported, never a reason not to start.
@@ -204,9 +208,35 @@ function createPhoneCommandHandlers(host, createFromCommand) {
   }
 }
 
+/**
+ * The phone's timelines are pushed, not polled: a session whose timeline changed is named to the session host
+ * (`phone-session-host.mjs`), whose subscriptions read on from their cursors and push what is new. One name per session
+ * per beat: a streamed reply changes the timeline with every token.
+ */
+const TIMELINE_BEAT_MS = 100
+
+function createTimelineChangeNotifier(host) {
+  const due = new Set()
+  const listeners = new Set()
+  let timer = null
+  const changed = (sessionId) => {
+    if (host.stopped || !sessionId) return
+    due.add(sessionId)
+    timer ??= setTimeout(() => {
+      timer = null
+      const sessions = [...due]
+      due.clear()
+      for (const id of sessions) for (const listener of [...listeners]) listener(id)
+    }, TIMELINE_BEAT_MS)
+    timer.unref?.()
+  }
+  changed.listen = (listener) => { listeners.add(listener); return () => listeners.delete(listener) }
+  return changed
+}
+
 function createPhoneHostTimelines(host) {
   const { root, store } = host
-  return createPhoneTimelineRuntime({ root, store, confirmations: (agent) => host.actions?.settlements?.(agent) ?? [], authorize: async (agent) => {
+  return createPhoneTimelineRuntime({ root, store, changed: (sessionId) => host.timelineChanged(sessionId), confirmations: (agent) => host.actions?.settlements?.(agent) ?? [], authorize: async (agent) => {
     const proof = agent.dataProof ?? { groups: [], permissionRequirements: [] }
     const current = host.activeJob?.agentUserId === agent.agentUserId ? host.activeJob : null
     const inputs = Object.values(store.state.jobs).filter((job) => job.agentUserId === agent.agentUserId && (!job.contextEpoch || job.contextEpoch === agent.contextEpoch)).map((job) => job.inputDataProof).filter(Boolean)
@@ -265,7 +295,7 @@ async function restorePhoneHostAgents(host) {
 async function connectPhoneHostRpc(host, rpcFactory, provider, tick, reconcileInboxes) {
   const { ownerId, deviceId, healthErrors } = host
   let reportedConnectivity = false
-  host.rpcHost = await rpcFactory({ cloud: host.cloud, ownerId, deviceId, invoke: host.invoke, provider, onCommand: tick, warn: host.warn, onConnectivity: (connected) => {
+  host.rpcHost = await rpcFactory({ cloud: host.cloud, ownerId, deviceId, invoke: host.invoke, sessionHost: host.sessionHost, provider, onCommand: tick, warn: host.warn, onConnectivity: (connected) => {
     if (host.stopped) return
     const reconnected = connected && !host.rpcConnected
     if (!connected && (host.rpcConnected || !reportedConnectivity)) host.inboxGap++
@@ -1164,15 +1194,11 @@ function closePhoneHost(host) {
 }
 
 async function handlePhoneHostCommand(host, command) {
-  const { ownerId, emit, deviceId } = host
+  const { ownerId, deviceId } = host
   if (command.ownerId && command.ownerId !== ownerId) throw new Error('手机宿主消息的账号不匹配')
   if (command.type === 'host_stop') { await host.close(); return }
   if (command.type === 'cancel') return cancelPhoneHostJob(host, command)
-  if (command.type === 'host_call') {
-    try { emit({ type: 'host_result', ownerId, id: command.id, result: await host.invoke(command.channel, command.args, command.id, command.source === 'native-ui' ? { kind: 'native-ui', ownerId } : { kind: 'device-rpc' }) }) }
-    catch (error) { emit({ type: 'host_result', ownerId, id: command.id, error: { code: error.code ?? 'call_failed', message: error.message, admission: sessionInputAdmission(error) } }) }
-    return
-  }
+  if (command.type === 'host_call') return handlePhoneHostCall(host, command)
   if (command.type === 'configure' || command.type === 'host_start') {
     const next = command.config ?? command
     if (next.deviceId !== deviceId || next.ownerId !== ownerId) {
@@ -1192,6 +1218,18 @@ async function handlePhoneHostCommand(host, command) {
     await host.authQueue; return
   }
   throw new Error(`未知手机宿主命令 ${command.type}`)
+}
+
+async function handlePhoneHostCall(host, command) {
+  const { ownerId, emit } = host
+  // This phone's own page reads its sessions through the same session host the other devices open windows on.
+  if (command.channel?.startsWith('taskhost.')) {
+    const reply = await host.sessionHost.handle(command.channel, command.args?.[0], { owner: 'native-ui', source: { kind: 'native-ui', ownerId }, publish: (payload) => emit({ type: 'host_frame', ownerId, payload }) })
+    emit({ type: 'host_result', ownerId, id: command.id, result: reply ?? { error: { code: 'unknown_method', message: `The phone host does not support ${command.channel}` } } })
+    return
+  }
+  try { emit({ type: 'host_result', ownerId, id: command.id, result: await host.invoke(command.channel, command.args, command.id, command.source === 'native-ui' ? { kind: 'native-ui', ownerId } : { kind: 'device-rpc' }) }) }
+  catch (error) { emit({ type: 'host_result', ownerId, id: command.id, error: { code: error.code ?? 'call_failed', message: error.message, admission: sessionInputAdmission(error) } }) }
 }
 
 async function cancelPhoneHostJob(host, command) {

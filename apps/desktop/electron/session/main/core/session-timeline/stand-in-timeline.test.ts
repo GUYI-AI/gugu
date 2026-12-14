@@ -11,35 +11,35 @@ describe('the stand-in timeline names the first message as everything else does'
   const sessionId = 'conv-1'
   const firstMessage = 'Build the release notes'
 
-  const userMessageIds = (timeline: ReturnType<typeof createStandInTimeline>) =>
-    timeline.getSnapshot().turns.flatMap(turn => turn.items
+  const userMessageIds = async (timeline: ReturnType<typeof createStandInTimeline>) =>
+    (await timeline.getSnapshot()).turns.flatMap(turn => turn.items
       .filter(item => item.kind === 'message' && item.role === 'user')
       .map(item => item.id))
 
-  it('uses the id the message has everywhere else, ❌ one of its own', () => {
+  it('uses the id the message has everywhere else, ❌ one of its own', async () => {
     const id = creationMessageId({ id: sessionId, initialMessageId: undefined }, 0)
     const timeline = createStandInTimeline({ sessionId, firstMessage, firstMessageId: id, createdAt: 1 })
-    expect(userMessageIds(timeline)).toEqual([id])
+    expect((await userMessageIds(timeline))).toEqual([id])
   })
 
   // The ordinary path: nothing minted an id at the creation surface, so both sides fall back to the same one.
-  it('with no initialMessageId both sides land on <sessionId>:creation:0', () => {
+  it('with no initialMessageId both sides land on <sessionId>:creation:0', async () => {
     const fromShared = creationMessageId({ id: sessionId, initialMessageId: undefined }, 0)
     expect(fromShared).toBe(`${sessionId}:creation:0`)
     const timeline = createStandInTimeline({ sessionId, firstMessage, firstMessageId: fromShared, createdAt: 1 })
-    expect(userMessageIds(timeline)).toEqual([`${sessionId}:creation:0`])
+    expect((await userMessageIds(timeline))).toEqual([`${sessionId}:creation:0`])
   })
 
   // A creation surface that minted its own id (an Agent card) keeps it, and the stand-in follows.
-  it('an id minted at the creation surface is the one the stand-in uses', () => {
+  it('an id minted at the creation surface is the one the stand-in uses', async () => {
     const minted = creationMessageId({ id: sessionId, initialMessageId: 'minted-abc' }, 0)
     expect(minted).toBe('minted-abc')
     const timeline = createStandInTimeline({ sessionId, firstMessage, firstMessageId: minted, createdAt: 1 })
-    expect(userMessageIds(timeline)).toEqual(['minted-abc'])
+    expect((await userMessageIds(timeline))).toEqual(['minted-abc'])
   })
 
-  it('no first message is an empty transcript, as before', () => {
+  it('no first message is an empty transcript, as before', async () => {
     const timeline = createStandInTimeline({ sessionId, firstMessage: null, firstMessageId: 'unused', createdAt: 1 })
-    expect(timeline.getSnapshot().turns).toEqual([])
+    expect((await timeline.getSnapshot()).turns).toEqual([])
   })
 })

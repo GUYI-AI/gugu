@@ -5,7 +5,6 @@ import {
   shouldConfirm as shouldConfirmField,
   stopAsking,
 } from '@renderer/features/settings/interface-confirm-preference';
-import { leaveSessionView } from '@renderer/features/sessions/leave-session-view';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { showModal } from '@renderer/lib/modal/modal-provider';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
@@ -63,8 +62,7 @@ export function archiveSessionNow(args: { sessionId: string; withChildren: boole
   }
   manager.archiveSession(sessionId, { withChildren, removeSocialIdentity }).then(
     ({ archived, unreached }) => {
-      // 只在归档**真的成功**之后走 —— ❌ 把人送走再让这条会话在原处活着。
-      leaveSessionView(sessionId);
+      // 人离开它的视图由归档推送那一处做(project-sessions-store → leaveSessionView),这里只管提示。
       offerArchiveUndo(archived.length, () => undoArchive(archived), createElement(ArchivedToastHint));
       tellChildrenNotReached(unreached);
     },

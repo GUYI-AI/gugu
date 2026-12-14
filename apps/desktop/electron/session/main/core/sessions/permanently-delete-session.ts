@@ -1,7 +1,8 @@
 import { readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { setImmediate as yieldToLoop } from 'node:timers/promises';
-import { and, eq, isNull, or, sql } from 'drizzle-orm';
+import { and, eq, isNull, or } from 'drizzle-orm';
+import { kvKeyPrefix } from '@main/db/kv-key-prefix';
 import { PURGE_HISTORY_BATCH } from '@gugu/core/cloud/agentIdentityRemoval';
 import { db } from '@main/db/client';
 import { activityEvents, activitySessionProjects, kv, projects, sessionModelSources, sessions, workspaces } from '@main/db/schema';
@@ -16,7 +17,7 @@ import { publishProjectVisibility } from '../projects/operations/project-visibil
 import { dropTimelineArchive } from '../session-timeline/archive-store';
 import { viewStateService } from '../view-state/view-state-service';
 import { archiveOneLocked } from './archiveSession';
-import { sessionWasPermanentlyDeleted, tombstoneDeletedSession } from './fork-capture';
+import { sessionWasPermanentlyDeleted, tombstoneDeletedSession } from './session-tombstones';
 import { forgetSessionPlatformModel } from './platform-model-selection';
 import { serializeSessionArchival, sessionArchivalState } from './session-archival';
 import { sessionEvents } from './session-events';
@@ -185,10 +186,7 @@ async function deleteLocalSession(ref: ArchivedSessionRef): Promise<'deleted' | 
   for (const schedule of await listAgentSchedules(row.id)) {
     await automationsService.deleteAutomation(schedule.id);
   }
-  // Before the row goes: a leftover record (the user's own CLI file, a file rm could not remove) must not come back as an
-  // "external fork" — not even after a restart.
-  tombstoneDeletedSession([row.id, row.providerSessionId]);
-  deleteLocalSessionRows(row.id);
+  deleteLocalSessionRows(row.id, row.providerSessionId);
   // Lifecycle listener: the search index.
   sessionEvents._emit('session:deleted', row.id);
   await Promise.all([
@@ -209,14 +207,18 @@ async function deleteLocalSession(ref: ArchivedSessionRef): Promise<'deleted' | 
 }
 
 /** The only `.delete(sessions)` in the app (scripts/checks/check-permanent-removal.mts names this function). */
-function deleteLocalSessionRows(sessionId: string): void {
+function deleteLocalSessionRows(sessionId: string, providerSessionId: string | null): void {
   const refusalPrefix = `session-archival-refusal:${sessionId}:`;
   db.transaction((tx) => {
+    // With the row, in its transaction: a leftover record (the user's own CLI file, a file rm could not remove) must not come
+    // back as an "external fork", and nothing writes the session's journal or receipts again (`session-tombstones`) — not
+    // even after a restart. ❌ Before the transaction: a delete that fails would leave a live session closed for good.
+    tombstoneDeletedSession([sessionId, providerSessionId], tx);
     tx.delete(activityEvents).where(eq(activityEvents.sessionId, sessionId)).run();
     tx.delete(sessionModelSources).where(eq(sessionModelSources.sessionId, sessionId)).run();
     tx.delete(activitySessionProjects).where(eq(activitySessionProjects.sessionId, sessionId)).run();
-    tx.delete(kv).where(or(eq(kv.key, `session-archival:${sessionId}`), sql`substr(${kv.key}, 1, ${refusalPrefix.length}) = ${refusalPrefix}`)).run();
-    // Foreign keys take terminals, messages, session_pending (+ its source rows) and the search index with it.
+    tx.delete(kv).where(or(eq(kv.key, `session-archival:${sessionId}`), kvKeyPrefix(refusalPrefix))).run();
+    // Foreign keys take terminals, messages, session_pending (+ its source rows), the prompt receipts and the search index with it.
     tx.delete(sessions).where(eq(sessions.id, sessionId)).run();
   });
 }

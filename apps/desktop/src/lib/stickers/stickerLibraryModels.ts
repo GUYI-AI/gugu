@@ -40,11 +40,6 @@ export function trimmedStickerLabel(value: string, limit = 64): string {
     .slice(0, limit).join('')
 }
 
-export function splitStickerTags(text: string) {
-  const tags = text.split(/[，,]/u).map(tag => trimmedStickerLabel(tag, STICKER_MAX_TAG_LENGTH)).filter(Boolean)
-  return [...new Set(tags.map(tag => tag.toLowerCase()))].slice(0, STICKER_MAX_TAGS)
-}
-
 export function stickerSourceIsEligible(meta: ParsedAttachment | null | undefined) {
   return !!meta && meta.source.kind === 'item' && meta.sizeBytes >= 0 && meta.sizeBytes <= MAX_FILE_BYTES && !!attachmentFileRef(meta.source) &&
     (/^image\/(?:png|jpeg|webp|gif)$/i.test(meta.mimeType) || /\.(png|jpe?g|webp|gif)$/i.test(meta.fileName))

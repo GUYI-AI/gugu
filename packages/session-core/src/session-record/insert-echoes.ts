@@ -5,15 +5,13 @@ import { clientMessageIdOf, echoesIn, echoOf } from './inserts';
 type Message = Extract<TranscriptItem, { kind: 'message' }>;
 
 /**
- * Which standalone inputs have a user message of their own already. This only hides a
- * duplicate row; it never acknowledges a delivery. Only positive evidence survives a
- * page leaving memory. The journal names a line by key, the record by its absolute row
- * in this generation (not its seq, which moves when a journal line arrives).
+ * Which standalone inputs have a user message of their own already. This only hides a duplicate row; it never
+ * acknowledges a delivery. Only positive evidence survives a page leaving memory: what each read turn showed, by its
+ * place (`seq`), which never moves once the fold stored it.
  */
 export class InsertEchoes {
   private inputs: readonly TimelineInsert[] = [];
-  private readonly journal = new Map<string, Set<string>>();
-  private readonly record = new Map<number, Set<string>>();
+  private readonly shown = new Map<number, Set<string>>();
   private readonly counts = new Map<string, number>();
   private checked = new WeakMap<readonly TranscriptItem[], Set<string>>();
   private live: readonly Message[] = [];
@@ -29,32 +27,22 @@ export class InsertEchoes {
     return this.counts.has(id) || this.liveIds.has(id);
   }
 
-  /** Only new and revised inputs need to look back through the journal. */
-  sync(inputs: readonly TimelineInsert[], journal: ReadonlyMap<string, TranscriptTurn>): boolean {
+  /** The inputs now; evidence for one whose words changed is read again, from the turns as they are read next. */
+  sync(inputs: readonly TimelineInsert[]): boolean {
     const prior = new Map(this.inputs.map(input => [input.id, input.text]));
     const added = inputs.filter(input => prior.get(input.id) !== input.text);
     if (!added.length && prior.size === inputs.length) return false;
     this.inputs = inputs;
     this.checked = new WeakMap();
     const kept = new Set(inputs.filter(input => prior.get(input.id) === input.text).map(input => input.id));
-    this.retain(this.record, kept);
-    this.retain(this.journal, kept);
-    // Even a whole queue arriving at open costs one pass over the journal.
-    if (added.length) {
-      for (const [key, turn] of journal) {
-        for (const id of echoesIn(turn.items, added).keys()) this.add(this.journal, key, id);
-      }
+    for (const [seq, ids] of [...this.shown]) {
+      this.drop(seq);
+      const still = new Set([...ids].filter(id => kept.has(id)));
+      if (still.size) this.add(seq, still);
     }
     this.live = [];
     this.liveIds.clear();
     return true;
-  }
-
-  /** A replacement removes just this line's contribution, including when another copy survives. */
-  wrote(key: string, turn: TranscriptTurn): void {
-    if (!this.needed) return;
-    this.drop(this.journal, key);
-    for (const id of this.matches(turn)) this.add(this.journal, key, id);
   }
 
   /** Only the unadorned user messages of the running and held turns. A fresh object
@@ -72,26 +60,21 @@ export class InsertEchoes {
     for (const input of this.inputs) if (echoOf(input, users)) this.liveIds.add(input.id);
   }
 
-  /** Replace only the rows this read saw. An unseen segment supplies no negative evidence. */
-  read(from: number, to: number, turns: readonly TranscriptTurn[], rowOf: (seq: number) => number): void {
+  /** The turns at places `from`…`to` as read now: theirs replaces what was seen there. An unread place keeps its evidence. */
+  read(from: number, to: number, turns: readonly TranscriptTurn[], placeOf: (seq: number) => number): void {
     if (!this.needed) return;
     const next = new Map<number, Set<string>>();
     for (const turn of turns) {
       const ids = this.matches(turn);
-      if (ids.size) next.set(rowOf(turn.seq), ids);
+      if (ids.size) next.set(placeOf(turn.seq), ids);
     }
-    for (const [row, ids] of this.record) {
-      if (row >= from && row < to && next.get(row) !== ids) this.drop(this.record, row);
-    }
-    for (const [row, ids] of next) if (!this.record.has(row)) {
-      this.record.set(row, ids);
-      for (const id of ids) this.count(id);
-    }
+    for (const [seq, ids] of [...this.shown]) if (seq >= from && seq < to && next.get(seq) !== ids) this.drop(seq);
+    for (const [seq, ids] of next) if (!this.shown.has(seq)) this.add(seq, ids);
   }
 
-  reset(source: 'journal' | 'record'): void {
-    if (source === 'journal') this.retain(this.journal, new Set());
-    else this.retain(this.record, new Set());
+  /** A new fold: nothing seen of the old one stands. */
+  reset(): void {
+    for (const seq of [...this.shown.keys()]) this.drop(seq);
     this.checked = new WeakMap();
   }
 
@@ -101,33 +84,21 @@ export class InsertEchoes {
     return ids;
   }
 
-  private add<K>(source: Map<K, Set<string>>, key: K, id: string): void {
-    let ids = source.get(key);
-    if (!ids) source.set(key, ids = new Set());
-    if (ids.has(id)) return;
-    ids.add(id);
-    this.count(id);
+  private add(seq: number, ids: Set<string>): void {
+    this.shown.set(seq, ids);
+    for (const id of ids) {
+      const n = this.counts.get(id) ?? 0;
+      if (!n) this.changes++;
+      this.counts.set(id, n + 1);
+    }
   }
 
-  private count(id: string): void {
-    const n = this.counts.get(id) ?? 0;
-    if (!n) this.changes++;
-    this.counts.set(id, n + 1);
-  }
-
-  private drop<K>(source: Map<K, Set<string>>, key: K): void {
-    for (const id of source.get(key) ?? []) {
+  private drop(seq: number): void {
+    for (const id of this.shown.get(seq) ?? []) {
       const count = this.counts.get(id)! - 1;
       if (count) this.counts.set(id, count);
       else { this.counts.delete(id); this.changes++; }
     }
-    source.delete(key);
-  }
-
-  private retain<K>(source: Map<K, Set<string>>, kept: Set<string>): void {
-    for (const [key, ids] of [...source]) {
-      this.drop(source, key);
-      for (const id of ids) if (kept.has(id)) this.add(source, key, id);
-    }
+    this.shown.delete(seq);
   }
 }

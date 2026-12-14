@@ -13,10 +13,14 @@ import {
 import { sessionConversationTabId } from '../view/session-pane-policy';
 import { sessionPaneReady } from '../session-pane-ready';
 import { rpc } from '@renderer/lib/ipc';
+import { openPathWithFailureToast } from '@renderer/lib/local-file-actions';
+import type { LinkFilePlace } from '@/components/chat/messageLink';
+import { machineRegistry } from '@renderer/lib/machine-routing';
+import { platform } from '@/platform';
 import { homeDirectory } from '@renderer/lib/machine-paths';
 import type { OpenedOutput } from '@gugu/session-chat-ui/opened-outputs';
 import { rendererLogger } from '../../../../../lib/log';
-import { fileBaseName, isAbsolutePath, isPathInsideWorkspace, resolveWorkspacePath } from './workspace-path';
+import { expandHomeTilde, fileBaseName, isAbsolutePath, isPathInsideWorkspace, resolveWorkspacePath } from './workspace-path';
 import { workspaceRegistry } from './workspace-registry';
 import type { WorkspaceViewModel } from '@renderer/features/sessions/stores/workspace-view-model';
 import { pickSessionOpener } from '@renderer/features/apps/open-with';
@@ -48,8 +52,7 @@ async function expandHomeTildePath(filePath: string): Promise<string> {
   if (!filePath.startsWith('~/')) return filePath;
   try {
     // home 在会话内不变:the account's `homeDirectory` replica reads it once (a failed read is read again next time).
-    const home = (await homeDirectory.fetch()).replace(/[\\/]+$/, '');
-    return `${home}/${filePath.slice(2)}`;
+    return expandHomeTilde(filePath, await homeDirectory.fetch());
   } catch (error: unknown) {
     // 一次瞬时的 RPC 失败(桥没就绪等)不能污染整个会话:the reading is an error, and the next click reads again.
     sessionLog.warn({ err: String(error), filePath }, 'getHomeDirectory failed; keeping ~ path');
@@ -58,22 +61,18 @@ async function expandHomeTildePath(filePath: string): Promise<string> {
 }
 
 /**
- * 交给系统(openPath)并把失败变成用户看得见的 toast,❌ 不静默吞。
- * 文件页签里「用系统默认程序打开」也走这一条(#7191)。
+ * 一个会话的文件在哪:相对路径按它的工作区解析;`local` 只在会话就跑在这台电脑上时为真 —— 另一台机器(手机看到的
+ * 也都是)上的文件,这台电脑的访达、默认应用开不了,❌ 摆点了必失败的项。附件卡和消息里的文件链接都按它(`placedFile`)。
  */
-/**
- * `workspace`:文件在这个工作区里时带上 —— 主进程据此也放行 home 外的工作区(外接盘、/opt…,#7191)。
- * 不带就只认 home 里的路径。
- */
-export async function openPathWithFailureToast(
-  filePath: string,
-  workspace?: { projectId: string; workspaceId: string }
-): Promise<void> {
-  const result = await rpc.app.openPath(filePath, workspace);
-  if (!result.success) {
-    sessionLog.error({ err: result.error, filePath }, 'openPath failed');
-    notify({ title: translateSessionMessage('sessionError.openFileFailed', { path: fileBaseName(filePath) }), description: messageForUser(result.error), tier: 'error' });
-  }
+export function sessionFilePlace(projectId: string, sessionId: string): LinkFilePlace {
+  const workspaceId = asProvisioned(getSessionPageStore(projectId, sessionId))?.workspaceId;
+  const root = workspaceId ? workspaceRegistry.get(projectId, workspaceId)?.path : undefined;
+  return {
+    // This computer's own project, not merely one no other machine has claimed yet (`machineOf` is null for unknown too).
+    local: platform.kind === 'electron' && machineRegistry.isLocal(projectId),
+    ...(root ? { root } : {}),
+    ...(workspaceId ? { workspace: { projectId, workspaceId } } : {}),
+  };
 }
 
 /**

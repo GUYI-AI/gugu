@@ -116,14 +116,13 @@ function overviewWords(angles: number[], { x, y, r }: { x: number; y: number; r:
   return words
 }
 
-export type SkyChild = { key: string; y: number; height: number; star: SkyStar; preview: SkyPreview[]; groups?: boolean; /** Where the line for what is left over goes. */ rest: { x: number; y: number; width: number; count: number; departments: number } | null }
+export type SkyChild = { key: string; y: number; height: number; star: SkyStar; word: SkyWord; preview: SkyPreview[]; groups?: boolean; /** Where the line for what is left over goes. */ rest: { x: number; y: number; width: number; count: number; departments: number; compactSize?: number } | null }
   & ({ kind: 'department'; branch: SkyBranch } | { kind: 'person'; seat: ActiveSeat })
 export type SkyPreview = { star: SkyStar; word: SkyWord } & ({ kind: 'department'; branch: SkyBranch } | { kind: 'person'; seat: ActiveSeat } | { kind: 'agent'; agent: AgentPreview } | { kind: 'group'; group: BirthGroup; owner: ActiveSeat })
 export type SkyEdge = { key: string; end: string; path: string; length: number; small: boolean; dashed: boolean }
 export type SkyDepartment = { focus: SkyStar; children: SkyChild[]; more: { star: SkyStar; word: SkyWord; count: number; departments: number; agents: number | null } | null; edges: SkyEdge[]; stars: SkyStar[] }
 const ROWS = 7
-// A phone preview can need a name and two lines for the count, plus space between members.
-const PHONE_MEMBER_GAP = 6, PHONE_MEMBER_STEP = 3 * 16 + PHONE_MEMBER_GAP
+const PHONE_MEMBER_GAP = 6, PHONE_MEMBER_MIN_HEIGHT = 48
 
 /** The departments shown under this one and how many of its people have a place beside them; the last row says who is left. */
 export function skyRows(branch: SkyBranch, people: number): { departments: SkyBranch[]; room: number } {
@@ -166,18 +165,30 @@ function groupStar(group: BirthGroup, base: Pick<SkyStar, 'from' | 'x' | 'y'>): 
     r: clamp(2.2 + .7 * Math.log2(1 + agent_count), 2.8, 6.5), glow: 0, tone: working ? 'working' : waiting ? 'waiting' : 'idle' }
 }
 
+function departmentColumns(width: number, phone: boolean, countsOnly: boolean) {
+  const left = phone ? 64 : Math.max(96, width * .1)
+  const half = phone ? 52 : 85
+  // The focus label is 116px wide. A column of signed counts leaves room for the full middle label.
+  const clear = 58 + PHONE_MEMBER_GAP
+  const minOffset = phone && countsOnly ? clear + half : 0
+  const column = left + Math.max(minOffset, (width - left) * (phone ? .38 : .33))
+  const far = phone ? column + 62 : Math.min(column + (width - column) * .46, width - 180)
+  const start = phone ? Math.max(column - half, left + clear) : column - half, end = column + half
+  return { left, column, far, label: { x: (start + end) / 2, width: end - start, anchor: 'middle' as const } }
+}
+
 /** One department: itself on the left, a column of what is in it, and a glimpse of what each of those holds. */
 export function skyDepartment(branch: SkyBranch, { width, height, phone }: SkySize, direct: DirectPeople | undefined,
   people: ReadonlyMap<string, DirectPeople>, agents: ReadonlyMap<string, { rows: AgentPreview[]; total: number }>,
-  groups: ReadonlyMap<string, { rows: BirthGroup[]; total: number }> = new Map()): SkyDepartment {
+  groups: ReadonlyMap<string, { rows: BirthGroup[]; total: number }> = new Map(), memberHeights?: ReadonlyMap<string, number>,
+  layout?: { labelStep: number; focusBelow: number }): SkyDepartment {
+  const labelStep = layout?.labelStep ?? 0
   const total = direct?.total ?? branch.direct, { departments, room } = skyRows(branch, total), seats = direct?.rows.slice(0, Math.min(room, DEPARTMENT_CARDS)) ?? []
-  const left = phone ? 64 : Math.max(96, width * .1), column = left + (width - left) * (phone ? .38 : .33), far = phone ? column + 62 : Math.min(column + (width - column) * .46, width - 180)
-  const top = phone ? 12 : 26, bottom = height - (phone ? 104 : 48), middle = (top + bottom) / 2
-  const focus: SkyStar = { key: branch.key, x: left, y: middle, r: radius(branch.counts.agents.agent_count, 22), glow: glow(branch.counts.agents.agent_count), from: null, tone: 'star' }
+  const top = phone ? 12 : 26, available = Math.max(1, height - (phone ? 0 : 48) - top)
   const rows: ({ kind: 'department'; branch: SkyBranch } | { kind: 'person'; seat: ActiveSeat })[] =
     [...departments.map(child => ({ kind: 'department' as const, branch: child })), ...seats.map(seat => ({ kind: 'person' as const, seat }))]
   const hiddenPeople = direct ? total - seats.length : 0, hiddenDepartments = branch.children.length - departments.length, rest = hiddenPeople > 0 || hiddenDepartments > 0
-  const previewLimit = clamp(Math.floor((bottom - top) / Math.max(1, rows.length + Number(rest)) * .9 / 19), 2, 6)
+  const previewLimit = clamp(Math.floor(available / Math.max(1, rows.length + Number(rest)) * .9 / 19), 2, 6)
   // Reserve space for pending previews without exposing a partial count as a group total.
   const contents = (row: typeof rows[number], limit: number) => {
     if (row.kind === 'person') {
@@ -199,18 +210,37 @@ export function skyDepartment(branch: SkyBranch, { width, height, phone }: SkySi
   }
   const inside = rows.map(row => contents(row, previewLimit))
   const weights = rows.map((row, index) => 1.2 + Math.min(6, Math.max(row.kind === 'person' ? 2 : 1, inside[index].lines)))
-  const unit = (bottom - top) / Math.max(1, weights.reduce((sum, weight) => sum + weight, 0) + (rest ? 2.4 : 0)), edges: SkyEdge[] = [], stars = [focus]
-  let cursor = top
-  const children = rows.map((row, index): SkyChild => {
-    const tall = weights[index] * unit, y = cursor + tall / 2
+  const unit = available / Math.max(1, weights.reduce((sum, weight) => sum + weight, 0) + (rest ? 2.4 : 0))
+  // Keep preview capacity tied to the viewport. Extra space for the labels should not itself reveal more people.
+  const plans = rows.map((row, index) => {
+    const budget = weights[index] * unit
     const members = phone && row.kind === 'department' && row.branch.direct > 0
-    const capacity = Math.max(1, Math.floor((tall + PHONE_MEMBER_GAP) / PHONE_MEMBER_STEP))
-    const { items, lines, count, departments: hidden } = members && capacity < inside[index].lines ? contents(row, capacity) : inside[index]
+    // Measure the full candidate list before truncating it. A wrapped count can itself push a member into overflow.
+    const memberStep = PHONE_MEMBER_GAP + Math.max(PHONE_MEMBER_MIN_HEIGHT, ...inside[index].items.map(item =>
+      item.kind === 'person' ? memberHeights?.get(item.seat.id) ?? 0 : 0))
+    const capacity = Math.max(1, Math.floor((budget + PHONE_MEMBER_GAP) / memberStep))
+    const preview = members && capacity < inside[index].lines ? contents(row, capacity) : inside[index]
+    const height = phone ? Math.max(budget, labelStep, members ? memberStep * preview.lines : 0) : budget
+    const compact = members && !preview.departments && preview.lines === 1 && preview.count > 0
+    return { height, preview, compact, step: members ? memberStep : Math.min(40, height * .86 / Math.max(1, preview.lines)) }
+  })
+  const { left, column, far, label } = departmentColumns(width, phone, plans.every(plan => plan.compact))
+  const rowsHeight = plans.reduce((sum, plan) => sum + plan.height, 0)
+  const bottom = top + Math.max(available, rowsHeight + (rest ? unit * 2.4 : 0))
+  const focus: SkyStar = { key: branch.key, x: left, y: (top + bottom) / 2, r: radius(branch.counts.agents.agent_count, 22), glow: glow(branch.counts.agents.agent_count), from: null, tone: 'star' }
+  const edges: SkyEdge[] = [], stars = [focus]
+  // A tall focus caption can set the scroll extent. Keep the last star in the same viewport as its bottom.
+  const lastCenter = top + rowsHeight - (plans.at(-1)?.height ?? 0) / 2
+  const shift = phone && layout ? Math.max(0, Math.ceil(focus.y + layout.focusBelow) - height - lastCenter) : 0
+  let cursor = top + shift
+  const children = rows.map((row, index): SkyChild => {
+    const { height: tall, preview: { items, lines, count, departments: hidden }, compact, step } = plans[index]
+    const y = cursor + tall / 2
     cursor += tall
     const key = row.kind === 'department' ? row.branch.key : `${branch.key}/${row.seat.id}`, size = row.kind === 'department' ? row.branch.counts.agents.agent_count : 0
     const star: SkyStar = { key, x: column, y, r: row.kind === 'person' ? Math.max(11, radius(size)) : radius(size), glow: glow(size), from: focus.key, tone: 'star', ...row.kind === 'person' ? { seat: row.seat } : {} }
     stars.push(star); edges.push(skyCurve(focus, star, false))
-    const step = members ? PHONE_MEMBER_STEP : Math.min(40, tall * .86 / Math.max(1, lines)), first = y - step * (lines - 1) / 2
+    const first = y - step * (lines - 1) / 2
     const preview = items.map((item, at): SkyPreview => {
       const base = { x: far, y: first + at * step, from: key }
       const dot: SkyStar = item.kind === 'group' ? groupStar(item.group, base)
@@ -220,10 +250,17 @@ export function skyDepartment(branch: SkyBranch, { width, height, phone }: SkySi
       stars.push(dot); edges.push(skyCurve(star, dot, true))
       return { ...item, star: dot, word: { x: far + dot.r + 9, y: dot.y, anchor: 'start', width: Math.max(40, width - far - dot.r - 13) } }
     })
-    return { ...row, key, y, height: tall, star, preview, groups: inside[index].groups, rest: count + hidden > 0 ? { x: far - 4, y: first + (lines - 1) * step, width: Math.max(40, width - far), count, departments: hidden } : null }
+    // When the remainder has the only slot, keep the signed count inside that branch even at the largest text scale.
+    const compactSize = compact ? Math.max(16, tall - PHONE_MEMBER_GAP) : undefined
+    const word = { ...label, y: y + Math.max(star.r * 1.25, 13) + 14 }
+    return { ...row, key, y, height: tall, star, word, preview, groups: inside[index].groups, rest: count + hidden > 0
+      ? { x: far - 4, y: first + (lines - 1) * step, width: Math.max(40, width - far), count, departments: hidden, compactSize } : null }
   })
   if (!rest) return { focus, children, more: null, edges, stars }
-  const star: SkyStar = { key: `${branch.key}/more`, x: column, y: Math.min(bottom, Math.max(cursor + unit * 1.2, (children.at(-1)?.y ?? top) + (phone ? 62 : 72))), r: 6, glow: 0, from: focus.key, tone: 'more' }
+  const last = children.at(-1)?.y ?? top
+  const moreY = phone ? Math.max(cursor + unit * 1.2, last + Math.max(62, labelStep + 12))
+    : Math.min(bottom, Math.max(cursor + unit * 1.2, last + 72))
+  const star: SkyStar = { key: `${branch.key}/more`, x: column, y: moreY, r: 6, glow: 0, from: focus.key, tone: 'more' }
   stars.push(star); edges.push(skyCurve(focus, star, false, true))
   // A direct page counts only visible agents. Overlapping child departments cannot be added to that total.
   const hiddenAgents = direct && !hiddenDepartments ? remainingAgents(direct, seats) : null

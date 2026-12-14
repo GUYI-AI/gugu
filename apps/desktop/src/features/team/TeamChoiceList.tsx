@@ -1,12 +1,32 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { groupAvatarColorIndex } from '@gugu/core/shared/ui/groupAvatar'
+import { graphemes } from '@shared/core/search'
 import { Button } from '@/components/ui/Button'
 import { SearchField } from '@/components/ui/SearchField'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { ArrowRight } from '@/lib/icons'
 import { teamRoleLabel } from './copy'
 import type { TeamChoice } from '../../session/shared/team/types'
+
+function markedName(name: string, term: string) {
+  if (!term) return name
+  const match = name.toLocaleLowerCase().indexOf(term)
+  if (match < 0) return name
+  // Lowercasing can expand one character (İ). Map both ends back to whole graphemes in the displayed name.
+  let offset = 0
+  let start: number | undefined
+  for (const { segment, index } of graphemes.segment(name)) {
+    offset += segment.toLocaleLowerCase().length
+    if (offset <= match) continue
+    start ??= index
+    if (offset >= match + term.length) {
+      const end = index + segment.length
+      return <>{name.slice(0, start)}<mark>{name.slice(start, end)}</mark>{name.slice(end)}</>
+    }
+  }
+  return name
+}
 
 export function TeamChoiceList({ choices, busy, onChoose, onChangeEmail }: {
   choices: TeamChoice[]
@@ -47,12 +67,11 @@ export function TeamChoiceList({ choices, busy, onChoose, onChangeEmail }: {
       {shown.map(team => {
         const role = teamRoleLabel(team.role, t)
         const state = team.member_state === 'active' ? role : t(team.member_state === 'provisioning' ? 'loading' : team.member_state)
-        const index = team.team_name.toLocaleLowerCase().indexOf(term)
         return <Button key={team.team_id} type="button" variant="ghost" className="gg-team-choice-row"
           disabled={busy || entering !== null || team.member_state !== 'active'} aria-label={`${team.team_name} ${state}`} aria-busy={entering === team.team_id || undefined}
           onKeyDown={keyboard} onClick={() => { void enter(team.team_id) }}>
           <span className="gg-team-choice-avatar" data-tone={groupAvatarColorIndex(team.team_id) + 1} aria-hidden="true">{Array.from(team.team_name.trim())[0]}</span>
-          <span className="gg-team-choice-name" title={team.team_name}>{term && index >= 0 ? <>{team.team_name.slice(0, index)}<mark>{team.team_name.slice(index, index + term.length)}</mark>{team.team_name.slice(index + term.length)}</> : team.team_name}</span>
+          <span className="gg-team-choice-name" title={team.team_name}>{markedName(team.team_name, term)}</span>
           <span className="gg-team-choice-role">{state}</span>
           {entering === team.team_id && <LoadingIndicator size="inline" ariaLabel={t('loading')} />}
           <ArrowRight className="gg-team-choice-arrow" size={16} aria-hidden="true" />
