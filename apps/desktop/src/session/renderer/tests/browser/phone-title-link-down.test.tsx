@@ -1,4 +1,4 @@
-/** @@@link-down on the phone: beside the conversation list's title, smaller, on its baseline, over none of the header's buttons. */
+/** @@@link-down on the phone: beside the conversation list's title, smaller, aligned to the signed ink, over none of the header's buttons. */
 import { act } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
@@ -80,7 +80,10 @@ it.each([['zh-CN', 'light', 348], ['zh-CN', 'dark', 375], ['en-US', 'light', 375
   }
   expect(words!.right).toBeLessThanOrEqual(title.getBoundingClientRect().right + 0.5)
   expect(Math.abs(dot!.top + dot!.height / 2 - (words!.top + words!.height / 2))).toBeLessThanOrEqual(0.5)
-  expect(Math.abs(baselineOf(said.children[1]!) - baselineOf(name))).toBeLessThanOrEqual(0.5)
+  expect(baselineOf(name) - baselineOf(said.children[1]!)).toBeCloseTo(2.3, 0)
+  const ink = said.firstElementChild!.firstElementChild!.getBoundingClientRect()
+  expect(ink.width).toBeCloseTo(7.4, 1)
+  expect(ink.height).toBeCloseTo(9.1, 1)
   expect(words!.right).toBeLessThanOrEqual(button.getBoundingClientRect().left)
 })
 

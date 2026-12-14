@@ -27,13 +27,14 @@
 }
 [data-phone-shell] .gg-phone-inbox-title > :first-child { flex: none; }
 [data-phone-shell] .gg-phone-inbox-title > .gg-phone-link-down {
-  min-inline-size: 12px;
-  font-size: var(--phone-meta);
+  min-inline-size: 10px;
+  font-size: calc(var(--phone-meta) * .9);
+  transform: translateY(-2.3px);
   line-height: var(--phone-label-line);
   height: var(--phone-label-line);
   color: var(--muted-fg);
 }
-[data-phone-shell] .gg-phone-inbox-title > .gg-phone-link-down > :first-child { flex: 0 0 12px; }
+[data-phone-shell] .gg-phone-inbox-title > .gg-phone-link-down > :first-child { flex: 0 0 10px; }
 /* At the narrowest layout reserve the dot itself, not its normal 2px gutters. */
 @media (max-width: 330px) {
   [data-phone-shell] .gg-phone-inbox-title:has(> .gg-phone-link-down) { gap: 4px; }
@@ -48,7 +49,12 @@
   }
 }
 
-[data-phone-shell] .gg-phone-inbox-title > .gg-phone-link-down > :first-child > span { background-color: var(--text-secondary); }
+[data-phone-shell] .gg-phone-inbox-title > .gg-phone-link-down > :first-child > span {
+  /* The signed draft uses the ink of a text bullet. Retain a measured, non-clipping dot on narrow layouts. */
+  width: 7.4px;
+  height: 9.1px;
+  background-color: var(--text-secondary);
+}
 [data-phone-shell] .gg-phone-running-only {
   flex: none;
   align-self: center;
