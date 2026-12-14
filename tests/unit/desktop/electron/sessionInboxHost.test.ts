@@ -21,7 +21,7 @@ function loadInboxWiring() {
     resolveGuguIds: vi.fn(),
     fetchThreadMessagesViaRest,
     createLogger: () => ({ warn: vi.fn(), info: vi.fn(), error: vi.fn() }),
-    emdashAgentRegistry: { wakeOwedReads: vi.fn(), ownerGeneration: () => 0 },
+    emdashAgentRegistry: { wakeOwedReads: vi.fn() },
     process: { env: {} },
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage/inbox-host.ts', import.meta.url), 'utf8')

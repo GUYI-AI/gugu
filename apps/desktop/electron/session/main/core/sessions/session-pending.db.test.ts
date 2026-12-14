@@ -14,7 +14,7 @@ vi.mock('@main/db/client', () => ({
 
 import { eq } from 'drizzle-orm';
 import { sessions } from '@main/db/schema';
-import { enqueuePending, lifeStore } from './session-pending';
+import { claimedSessionSources, enqueuePending, lifeStore } from './session-pending';
 import { initializeDatabase } from '@main/db/initialize';
 
 const source = (messageId: string) => ({ agentUserId: 'agent', row: { id: messageId, chatId: 'chat', seq: 1 } as never });
@@ -149,12 +149,12 @@ describe('session_pending store', () => {
     expect(fixture.sqlite.prepare('SELECT count(*) AS n FROM session_pending').get()).toEqual({ n: 1 });
   });
 
-  it('a member of an accepted batch whose read marker failed comes back to that row, never a second input', () => {
-    // A two-file send went in as one input; A's read marker committed, B's threw. The next pull has only B.
+  it('an accepted batch claims its sources: the reader skips them, and a second input with any of them is loud', () => {
+    // A two-file send went in as one input; its read receipt is owed. The next pull must not hand either file again.
     const send = enqueuePending(batch('send', ['file-a', 'file-b']));
     lifeStore.commit('s', [{ e: 'write-receipt', seq: send.seq, receipt: { state: 'accepted', nativeReceiptId: 'native-send' } }]);
-    expect(enqueuePending(batch('retry-b', ['file-b']))).toEqual({ inserted: false, seq: send.seq, state: 'accepted' });
-    // Still not a way in for a new batch that only overlaps it.
+    expect([...claimedSessionSources('s', ['file-a', 'file-b', 'file-c']).keys()].sort()).toEqual(['file-a', 'file-b']);
+    expect(() => enqueuePending(batch('retry-b', ['file-b']))).toThrow(/overlaps claimed sources/);
     expect(() => enqueuePending(batch('b-and-c', ['file-b', 'file-c']))).toThrow(/overlaps claimed sources/);
     expect(fixture.sqlite.prepare('SELECT count(*) AS n FROM session_pending').get()).toEqual({ n: 1 });
   });

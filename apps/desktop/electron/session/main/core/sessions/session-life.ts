@@ -143,11 +143,8 @@ interface RecoveryObservation {
 }
 
 function same(a: Gen, b: Gen): boolean { return a.auth === b.auth && a.attempt === b.attempt; }
-/** How often owed read receipts are said again while any is owed, and how many one round says (one at a time). */
 const OWED_READ_SWEEP_MS = 60_000;
-const OWED_READS_PER_ROUND = 20;
-/** The cloud refused the receipt itself (a 4xx, a permission denial): saying it again cannot help. A timeout (408)
- * or a rate limit (429) is not a refusal. */
+/** A refusal (a 4xx but 408/429, or a permission denial): saying the receipt again cannot help. */
 function refused(error: unknown): boolean {
   const { status, code } = (error ?? {}) as { status?: unknown; code?: unknown };
   return (typeof status === 'number' && status >= 400 && status < 500 && status !== 408 && status !== 429) || code === '42501';
@@ -228,7 +225,6 @@ export class SessionLife {
   private readonly startWaiters = new Map<string, Set<(life: Life) => boolean>>();
   private epoch = 0;
   private account: string | null = null;
-  /** One timer while this account owes read receipts (`reconcileRead`), and the receipts being said right now. */
   private readSweep: ReturnType<typeof setTimeout> | null = null;
   private readonly readsInFlight = new Map<string, Promise<void>>();
   /** A newly installed owner has not yet resolved its first account transition. */
@@ -453,7 +449,6 @@ export class SessionLife {
       const entry = this.entries.get(sessionId);
       if (entry && entry.version === before) this.publish(sessionId, entry);
     }
-    else if (result.state === 'accepted') this.reconcileRead(sessionId, result.seq);
     else if (result.state === 'queued') {
       const life = this.entries.get(sessionId)?.life;
       if (life?.kind === 'ready' && life.admission.kind === 'free') this.send(sessionId, { k: 'deliver', seq: result.seq });
@@ -1102,12 +1097,8 @@ export class SessionLife {
     }
   }
 
-  /**
-   * @@@owed-reads - THE ACCEPTED, UNSETTLED ROWS ARE THE LIST OF READ RECEIPTS THIS ACCOUNT STILL OWES; NO OTHER LIST.
-   * Said when the row is accepted and again at sign-in; while any is owed, one low-frequency sweep says them again
-   * (`sweepOwedReads`, bounded per round, rescheduled until none is left), never inside the delivery path. One receipt
-   * is in flight at most once. A refusal (a 4xx other than 408/429, a permission denial) is final: logged and settled.
-   */
+  /** @@@owed-reads - THE ACCEPTED, UNSETTLED ROWS ARE THE ONLY LIST OF READ RECEIPTS STILL OWED. Said at acceptance and
+   * sign-in; one that fails is said again by the 60 s sweep, one at a time, never inside the delivery path. */
   reconcileRead(sessionId: string, seq: Seq): Promise<void> {
     const key = `${sessionId}\n${seq}`;
     const inFlight = this.readsInFlight.get(key);
@@ -1126,8 +1117,7 @@ export class SessionLife {
     return said;
   }
 
-  /** A row a terminal was typed into (no queue of its own): kept here as accepted, so the same list owes its receipt
-   * and a later pull finds it claimed instead of typing it again. */
+  /** A typed-into terminal took this unit: kept as accepted, so its receipt is owed here and no pull types it again. */
   recordTypedInbox(input: Readonly<{ sessionId: string; text: string; sources: EnqueuePending['sources'] }>): void {
     const store = this.ports.store(input.sessionId);
     const { seq } = store.enqueue({ sessionId: input.sessionId, text: input.text, kind: 'inbox-batch', sources: input.sources! });
@@ -1135,10 +1125,7 @@ export class SessionLife {
     void this.reconcileRead(input.sessionId, seq);
   }
 
-  /** Moves at every sign-in and sign-out: work begun under one generation does nothing under the next. */
-  generation(): number { return this.epoch; }
-
-  /** The host is back (resume, reconnect, a pull): what is owed is said now instead of at the next round. */
+  /** Any inbox kick (resume, reconnect, a message) says what is owed now. */
   wakeOwedReads(): void {
     if (this.readSweep === null) return;
     clearTimeout(this.readSweep);
@@ -1155,25 +1142,18 @@ export class SessionLife {
   private async sweepOwedReads(): Promise<void> {
     const account = this.account, epoch = this.epoch;
     if (account === null) return;
-    let left = false;
     try {
-      let said = 0;
       for (const sessionId of this.ports.sessions()) {
-        if (left) break;
         const owed = this.ports.store(sessionId).acceptedUnsettled(sessionId);
         if (!owed.length || !await this.ports.ownedBy(sessionId, account)) continue;
         for (const seq of owed) {
           if (epoch !== this.epoch) return;
-          if (said++ >= OWED_READS_PER_ROUND) { left = true; break; }
           await this.reconcileRead(sessionId, seq);
-          left ||= this.ports.store(sessionId).acceptedUnsettled(sessionId).includes(seq);
         }
       }
     } catch (error) {
-      left = true;
       this.ports.failed('owed-reads', error);
-    } finally {
-      if (left && epoch === this.epoch) this.sweepOwedReadsLater();
+      if (epoch === this.epoch) this.sweepOwedReadsLater();
     }
   }
 

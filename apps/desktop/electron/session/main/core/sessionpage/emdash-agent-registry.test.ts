@@ -129,7 +129,7 @@ describe('ACP inbox delivery goes into session-life', () => {
   const rig = (state: 'queued' | 'accepted' | 'failed' | 'unknown' = 'queued') => {
     let seq = 0
     const enqueue = vi.fn(() => ({ seq: ++seq, state }))
-    emdashAgentRegistry.setBridge({ sessionLife: () => ({ enqueue, recordTypedInbox: vi.fn(), wakeOwedReads: vi.fn(), generation: () => 0 }), emdashSessionSummaries: async () => [] })
+    emdashAgentRegistry.setBridge({ sessionLife: () => ({ enqueue, recordTypedInbox: vi.fn(), wakeOwedReads: vi.fn() }), emdashSessionSummaries: async () => [] })
     registerEmdashAgent({ guguAgentUserId: 'agent-1', sessionId: 'conv-1' })
     return { enqueue }
   }

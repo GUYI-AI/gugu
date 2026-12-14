@@ -57,8 +57,8 @@ it('an accepted message whose read receipt failed says nothing in the chat, is n
   expect(queued!.state).toBe('queued');
   // The busy agent takes it; writing its read receipt fails.
   lifeStore.commit('s', [{ e: 'write-receipt', seq: queued!.seq, receipt: { state: 'accepted', nativeReceiptId: 'native-1' } }]);
-  life.reconcileRead('s', queued!.seq);
-  await until('the failed read receipt leaves the row accepted and unsettled', () => lifeStore.acceptedUnsettled('s'), seqs => seqs.length === 1);
+  await life.reconcileRead('s', queued!.seq);
+  expect(lifeStore.acceptedUnsettled('s')).toHaveLength(1);
   expect(read.size).toBe(0);
   expect(postDisclosure).not.toHaveBeenCalled();
 
@@ -124,13 +124,15 @@ it('an owed read receipt is said again by the sweep with no pull and no new mess
 it('a unit typed into a terminal is kept as accepted: claimed for later pulls, and its receipt owed until it lands', async () => {
   let fails = true;
   const read: string[] = [];
+  const failed = vi.fn();
   const life: SessionLife = new SessionLife({ logger: { info: () => {} }, sessions: () => ['s'], store: () => lifeStore, adapter: () => { throw new Error('Must not start a provider'); },
     forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
     markRead: async row => { if (fails) throw Object.assign(new Error('fetch failed'), { status: 0 }); read.push(...row.sources.map(source => source.row.id)); },
-    letGo: async () => {}, reportFailure: async () => {}, publish: vi.fn(), removed: vi.fn(), failed: vi.fn(), now: Date.now });
+    letGo: async () => {}, reportFailure: async () => {}, publish: vi.fn(), removed: vi.fn(), failed, now: Date.now });
   await life.signIn(HUMAN);
   life.recordTypedInbox({ sessionId: 's', text: 'typed', sources: [{ row: message, agentUserId: AGENT }] as never });
-  await until('the failed receipt is owed', () => lifeStore.acceptedUnsettled('s'), seqs => seqs.length === 1);
+  await until('the receipt fails', () => failed.mock.calls.length, calls => calls === 1);
+  expect(lifeStore.acceptedUnsettled('s')).toHaveLength(1);
   expect(claimedSessionSources('s', [message.id]).has(message.id)).toBe(true);
   fails = false;
   life.wakeOwedReads();

@@ -79,11 +79,9 @@ function findPendingSourceBatch(tx: DrizzleTx, input: EnqueuePending): EnqueueRe
   const members = tx.select({ id: sessionPendingSource.sourceMessageId }).from(sessionPendingSource)
     .where(eq(sessionPendingSource.seq, first.seq)).all().length;
   const oneOwner = claimed.length === ids.length && claimed.every(row => row.seq === first.seq);
-  // An exact replay of the frozen batch is a duplicate, including when the reader refetches. So is part of a batch the
-  // agent already took whose read marker did not land for every member (a grouped send whose second file's marker
-  // failed): that pull comes back to the accepted row, which retries its own frozen receipts and never dispatches again.
-  const unreadPartOfAccepted = oneOwner && owner.state === 'accepted' && owner.settledAt === null && ids.length < members;
-  if (!oneOwner || (members !== ids.length && !unreadPartOfAccepted)) {
+  // An exact replay of the frozen batch is a duplicate. A reader never comes back for part of an accepted batch whose
+  // markers did not all land: its sources are claimed, and its receipts are session-life's (@@@owed-reads).
+  if (!oneOwner || members !== ids.length) {
     throw new Error(`Inbox batch overlaps claimed sources for session ${input.sessionId}`);
   }
   const frozen = metadata(owner.body).sources ?? [];
@@ -120,7 +118,7 @@ export function enqueuePending(input: EnqueuePending): EnqueueReceipt {
  * receipt is session-life's to say (@@@owed-reads), so the reader never hands it over again. Frozen batches never overlap. */
 export function claimedSessionSources(sessionId: string, sourceMessageIds: readonly string[]): ReadonlyMap<string, boolean> {
   if (!sourceMessageIds.length) return new Map();
-  return new Map(db.select({ id: sessionPendingSource.sourceMessageId, state: sessionPending.state, settledAt: sessionPending.settledAt })
+  return new Map(db.select({ id: sessionPendingSource.sourceMessageId, state: sessionPending.state })
     .from(sessionPendingSource).innerJoin(sessionPending, eq(sessionPending.seq, sessionPendingSource.seq))
     .where(and(eq(sessionPendingSource.sessionId, sessionId), inArray(sessionPendingSource.sourceMessageId, [...sourceMessageIds]))).all()
     .map(row => [row.id, row.state === 'queued' || row.state === 'dispatching']));
