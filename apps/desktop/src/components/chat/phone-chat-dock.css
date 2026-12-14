@@ -61,3 +61,10 @@
 }
 
 [data-agent-conversation] [data-slot='composer'].gg-work-permissions[data-phone-menu-row] [data-slot='composer-actions-start'] > button.gg-composer-permission-trigger { display: none; }
+
+
+/* Android U13: only the actual group composer uses a 28px rail separated by 2px. */
+:root[data-native-android] [data-phone-group-chat] .gg-phone-chat-dock {
+  --gg-phone-room-rail-height: 28px;
+  --gg-phone-room-rail-gap: 2px;
+}

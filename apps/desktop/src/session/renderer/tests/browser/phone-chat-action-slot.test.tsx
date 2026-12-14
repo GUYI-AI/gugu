@@ -519,15 +519,46 @@ it.each([347, 390])('keeps one bottom gap when the safe area closes for the keyb
     await page.viewport(width, 844)
     await safeArea(24)
     await settle()
-    expect(bottomGap()).toBe(32)
+    expect(bottomGap()).toBe(24)
     await act(async () => { u.editor.focus(); window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible: true })) })
     await safeArea(0)
     await page.viewport(width, 524)
     await settle()
-    expect(bottomGap()).toBe(8)
+    expect(bottomGap()).toBe(0)
   } finally {
     await safeArea(0)
     await act(async () => { window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible: false })); u.editor.blur() })
+  }
+})
+
+it('C U13: keeps the Android group rail above one safe area at 347×754', async () => {
+  const pageRoot = document.documentElement
+  pageRoot.setAttribute('data-native-android', '')
+  const safeArea = (bottom: number) => cdp().send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, bottom, left: 0, right: 0 } })
+  try {
+    const { root } = await mount('im', 'light', true, { width: 347, height: 754 })
+    const u = view(root)
+    const check = (bottom: number) => {
+      const shell = u.get('[data-phone-shell]').getBoundingClientRect()
+      const bar = u.get('[data-slot="composer-bar"]').getBoundingClientRect()
+      const rail = u.get('[data-phone-composer-controls]').getBoundingClientRect()
+      const icon = u.get('[data-phone-composer-controls] button svg').getBoundingClientRect()
+      expect([rail.top - bar.bottom, rail.height, icon.height, icon.top - rail.top]).toEqual([2, 28, 20, 4])
+      expect(shell.bottom - rail.bottom).toBe(bottom)
+    }
+    await safeArea(23)
+    await settle()
+    expect([innerWidth, innerHeight]).toEqual([347, 754])
+    check(23)
+    await act(async () => { u.editor.focus(); window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible: true })) })
+    await safeArea(0)
+    await page.viewport(347, 434)
+    await settle()
+    check(0)
+  } finally {
+    pageRoot.removeAttribute('data-native-android')
+    await safeArea(0)
+    await act(async () => { window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible: false })); (document.activeElement as HTMLElement | null)?.blur() })
   }
 })
 

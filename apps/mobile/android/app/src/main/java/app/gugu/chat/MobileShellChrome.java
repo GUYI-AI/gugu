@@ -1,6 +1,8 @@
 package app.gugu.chat;
 
+import android.content.pm.PackageInfo;
 import android.graphics.drawable.ColorDrawable;
+import android.net.Uri;
 import android.os.Build;
 import android.view.View;
 import android.view.ViewTreeObserver;
@@ -11,6 +13,10 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+
+import java.util.Collections;
 
 import com.getcapacitor.Plugin;
 import com.getcapacitor.JSObject;
@@ -84,7 +90,51 @@ public class MobileShellChrome extends Plugin {
 
     @Override
     public void load() {
+        installGestureViewport();
         getActivity().runOnUiThread(this::observeKeyboard);
+    }
+
+    private void installGestureViewport() {
+        if (Build.VERSION.SDK_INT < 30 || !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return;
+        PackageInfo provider = WebViewCompat.getCurrentWebViewPackage(getContext());
+        WindowInsetsCompat insets = WindowInsetsCompat.toWindowInsetsCompat(
+                getActivity().getWindowManager().getCurrentWindowMetrics().getWindowInsets());
+        var navigation = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.navigationBars());
+        var tappable = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.tappableElement());
+        var mandatory = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.mandatorySystemGestures());
+        if (!AndroidViewportPolicy.supportsCover(Build.VERSION.SDK_INT, provider == null ? null : provider.versionName,
+                navigation.bottom, navigation.left + navigation.right, tappable.left + tappable.right + tappable.bottom,
+                mandatory.bottom)) return;
+
+        // Do not set a global hint or replace SystemBars' listener: it reads this tag on page commit.
+        // At document start the parser has not created the tag. Find it once in the head, then detach.
+        String setViewport = """
+                (() => {
+                  if (window.top !== window) return;
+                  let watchedHead;
+                  const observer = new MutationObserver(apply);
+                  function apply() {
+                    const head = document.head;
+                    if (!head) return;
+                    const existing = head.querySelector('meta[name="viewport"]');
+                    if (existing) {
+                      if (!existing.content.includes('viewport-fit=cover')) existing.content += ', viewport-fit=cover';
+                      observer.disconnect();
+                      document.removeEventListener('DOMContentLoaded', stop);
+                    } else if (head !== watchedHead) {
+                      watchedHead = head;
+                      observer.disconnect();
+                      observer.observe(head, { childList: true });
+                    }
+                  }
+                  function stop() { apply(); observer.disconnect(); }
+                  observer.observe(document, { childList: true, subtree: true });
+                  document.addEventListener('DOMContentLoaded', stop, { once: true });
+                  apply();
+                })();
+                """;
+        String origin = Uri.parse(getBridge().getAppUrl()).buildUpon().path(null).fragment(null).clearQuery().build().toString();
+        WebViewCompat.addDocumentStartJavaScript(getBridge().getWebView(), setViewport, Collections.singleton(origin));
     }
 
     @Override
