@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { TOUR_GROUP_CREATED } from '@/lib/productTourTask'
 import { useTranslation } from 'react-i18next'
 import { isImeComposing } from '@/lib/ime'
+import { cn } from '@/lib/cn'
 import { X } from '@/lib/icons'
 import { useMobileShell } from '../hooks/useMobileShell'
 import { useChatStore } from '../store/chatContext'
@@ -37,6 +38,8 @@ export function CreateGroupChatSheet({ open, onClose, onClosed, onCreated, initi
   const [draft, setDraft] = useState(freshDraft)
   const [creating, setCreating] = useState(false)
   const name = draft.name.trim()
+  // The brand is only the blank phone preview, never a name in the editable draft.
+  const avatarName = mobile && !name ? t('brand.name', { ns: 'main' }) : name
 
   const create = async (ids: string[]) => {
     setCreating(true)
@@ -75,19 +78,19 @@ export function CreateGroupChatSheet({ open, onClose, onClosed, onCreated, initi
         />
       ) : (
         <div className="flex flex-col" data-phone-group-name={mobile ? '' : undefined}>
-          <div className="gg-group-name-header flex items-center gap-2 !px-5 !pt-5 !pb-2">
+          <div className={cn("gg-group-name-header flex items-center gap-2 !px-5", !mobile && "!pt-5 !pb-2")}>
             <h3 className="m-0 min-w-0 flex-1 truncate text-[length:var(--font-title)] leading-[var(--lh-title)] font-semibold text-[var(--fg)]">{t('createGroup.title')}</h3>
             <IconButton aria-label={t('common.close')} onClick={onClose}><X size={18} /></IconButton>
           </div>
-          <Field.Root className="gg-group-name-fields gap-2 !px-5 !pt-2 !pb-5">
+          <Field.Root className={cn("gg-group-name-fields gap-2 !px-5", !mobile && "!pt-2 !pb-5")}>
             {!mobile ? <Field.Label>{t('createGroup.nameLabel')}</Field.Label> : null}
             <div className={mobile ? "flex items-center gap-2" : "flex items-center gap-3"}>
-              <Avatar variant="group" seed={draft.chatId} name={name} size={mobile ? 44 : 'md'} />
+              <Avatar variant="group" seed={draft.chatId} name={avatarName} size={mobile ? 44 : 'md'} />
               {mobile ? <Field.Label>{t('createGroup.nameLabel')}</Field.Label> : groupNameInput}
             </div>
             {mobile ? groupNameInput : null}
           </Field.Root>
-          <div className="gg-group-name-actions flex justify-end gap-2 border-t border-[var(--border-subtle)] bg-[var(--page)] !px-5 !pt-3 !pb-4">
+          <div className={cn("gg-group-name-actions flex justify-end !px-5", !mobile && "gap-2 border-t border-[var(--border-subtle)] bg-[var(--page)] !pt-3 !pb-4")}>
             <Button variant="secondary" size={mobile ? 'lg' : 'md'} onClick={onClose}>{t('common.cancel')}</Button>
             <Button variant="primary" size={mobile ? 'lg' : 'md'} disabled={!name} onClick={next} data-testid="create-group-next">{t('createGroup.next')}</Button>
           </div>

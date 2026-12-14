@@ -149,4 +149,14 @@ it('shows the Android-share destination chooser without sending anything on arri
   if (import.meta.env.VITE_PHONE_2694_A_CAPTURE) await page.screenshot({
     path: `__screenshots__/phone-2694-a/F66-${innerWidth}x${innerHeight}.png`, animations: 'disabled',
   });
+  const search = page.elementLocator(sheet('share-intake-sheet')!.querySelector('[data-slot="search-field-input"]')!);
+  const clear = page.getByTestId('share-intake-search-clear');
+  await expect.element(clear).toBeDisabled();
+  await search.fill('missing conversation');
+  await expect.element(clear).toBeEnabled();
+  await clear.click();
+  await expect.element(search).toHaveValue('');
+  await expect.element(row).toBeVisible();
+  await expect.element(clear).toBeDisabled();
+  expect(onDone).not.toHaveBeenCalled();
 });

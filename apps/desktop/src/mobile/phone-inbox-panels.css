@@ -22,15 +22,10 @@
   --lh-caption: var(--phone-label-line);
 }
 /* The actual heading and input specify their own typography; the sheet wrapper cannot inherit over them. */
-:root[data-phone-root] [data-testid='create-group-modal'] :is(h3, [data-slot='search-field-input'], [data-slot='field-input']),
+:root[data-phone-root] [data-testid='create-group-modal'] :is(h3, [data-slot='search-field-input'], [data-slot='field-control']),
 :root[data-phone-root] [data-testid='share-intake-sheet'] [data-slot='search-field-input'] {
   font-size: var(--phone-name);
   line-height: var(--phone-name-line);
-}
-:root[data-phone-root] [data-testid='create-group-modal'] [data-slot='field-input'] {
-  min-height: 44px;
-  background: var(--muted);
-  border-radius: 20px;
 }
 :root[data-phone-root] [data-testid='create-group-modal'] [role='option'] {
   min-height: 48px;
@@ -168,6 +163,7 @@
 
 :root[data-phone-root] [data-testid='create-group-modal'] [data-phone-group-members] > :first-child {
   gap: 12px;
+  padding-block-start: 10px;
 }
 :root[data-phone-root] [data-testid='create-group-modal'] [data-phone-group-members] > :first-child > [data-slot='icon-button'] {
   min-width: 44px;
@@ -192,10 +188,10 @@
 }
 :root[data-phone-root] [data-phone-group-name] .gg-group-name-header {
   min-height: 48px;
-  padding-block: 2px !important;
+  padding-block: 2px;
 }
 :root[data-phone-root] [data-phone-group-name] .gg-group-name-fields {
-  padding-block: 4px 0 !important;
+  padding-block: 4px 0;
 }
 :root[data-phone-root] [data-phone-group-name] [data-slot='field-label'] {
   color: var(--fg);
@@ -203,14 +199,15 @@
   line-height: var(--phone-name-line);
   font-weight: 400;
 }
-:root[data-phone-root] [data-phone-group-name] [data-slot='field-input'] {
+:root[data-phone-root] [data-phone-group-name] [data-slot='field-control'] {
   min-height: 48px;
   border: 0;
   border-radius: 100px;
+  background: var(--hover);
 }
 :root[data-phone-root] [data-phone-group-name] .gg-group-name-actions {
   gap: 0;
-  padding-block: 16px 24px !important;
+  padding-block: 16px 24px;
   border: 0;
   background: transparent;
 }
@@ -229,4 +226,57 @@
 }
 :root[data-phone-root] [data-phone-group-name] .gg-group-name-actions > [data-testid='create-group-next'] {
   padding-inline: 16px;
+}
+:root[data-phone-root] [data-phone-group-name] .gg-group-name-actions > [data-testid='create-group-next']:disabled {
+  opacity: 1;
+  background: color-mix(in srgb, var(--fg) 38%, var(--card));
+}
+
+:root[data-phone-root] [data-phone-group-members] [data-slot='search-field'] {
+  min-height: 44px;
+  margin: 20px 8px 0;
+  width: calc(100% - 16px);
+  border-color: transparent;
+  border-radius: 100px;
+  background: var(--hover);
+}
+:root[data-phone-root] [data-phone-group-members] [data-slot='search-field']:focus-within {
+  border-color: var(--border-strong);
+}
+:root[data-phone-root] [data-phone-group-members] [data-slot='search-field'] > svg { display: none; }
+:root[data-phone-root] [data-phone-group-members] .gg-picker-sources-strip {
+  margin: 22px 8px 0;
+}
+:root[data-phone-root] [data-phone-group-members] [data-picker-source] {
+  min-height: 36px;
+  gap: 4px;
+  border-color: transparent;
+  background: transparent;
+}
+:root[data-phone-root] [data-phone-group-members] [data-picker-source][aria-checked='true'] {
+  color: var(--primary-fg);
+  background: var(--primary);
+}
+:root[data-phone-root] [data-phone-group-members] [data-picker-source][aria-checked='true'] span {
+  color: inherit;
+}
+:root[data-phone-root] [data-phone-group-members] [role='option'] {
+  min-height: 64px;
+  margin-inline: 12px;
+  padding-inline: 0;
+  border-radius: 0;
+  border-block-end: 1px solid var(--border-subtle);
+}
+:root[data-phone-root] [data-phone-group-members] [role='option'] .gg-list-row-meta {
+  align-self: center;
+}
+:root[data-phone-root] [data-phone-group-members] [role='option'] .gg-list-row-meta > span {
+  width: 13px;
+  height: 13px;
+  margin-inline-end: 0 !important;
+}
+:root[data-phone-root] [data-phone-group-members] [data-picker-confirm] {
+  border-radius: 100px;
+  font-size: var(--phone-label);
+  line-height: var(--phone-label-line);
 }

@@ -40,7 +40,7 @@
   overflow-x: hidden;
 }
 [data-phone-message-search] [data-global-search-scope='everywhere'] .gg-section-label:has(+ [data-testid='global-search-quick']) {
-  padding: 4px 0 0;
+  padding: 6px 0 0;
   color: var(--fg);
   font-size: var(--phone-name);
   line-height: var(--phone-name-line);
@@ -68,6 +68,25 @@
   background: transparent;
 }
 [data-phone-message-search] [data-global-search-scope='everywhere'] [data-quick] svg { width: 20px; height: 20px; }
+[data-phone-message-search] [data-global-search-scope='everywhere'] [data-quick] > span {
+  color: var(--text-secondary);
+}
+[data-phone-message-search] [data-global-search-scope='everywhere'] [data-quick='link'] svg:first-child {
+  display: none;
+}
+[data-phone-message-search] [data-global-search-scope='everywhere'] [data-phone-search-link] {
+  display: block;
+}
+[data-phone-message-search] [data-global-search-scope='everywhere'] [data-quick='mention'] > span {
+  box-sizing: border-box;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+}
+[data-phone-message-search] [data-global-search-scope='everywhere'] [data-quick='mention'] svg {
+  width: 13px;
+  height: 13px;
+}
+
 [data-phone-message-search] [data-global-search-scope='everywhere'] [data-testid='global-search-recent'] {
   display: flex;
   flex-direction: column;

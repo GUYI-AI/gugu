@@ -82,12 +82,12 @@
 }
 
 
-:root[data-phone-root] [data-testid='share-intake-sheet'] h3 {
+:root[data-phone-root] [data-testid='share-intake-sheet'][data-sheet-mobile='true'] h3 {
   font-size: var(--phone-name);
   line-height: var(--phone-name-line);
   font-weight: 600;
 }
-:root[data-phone-root] [data-testid='share-intake-sheet'] .gg-si-preview {
+:root[data-phone-root] [data-testid='share-intake-sheet'][data-sheet-mobile='true'] .gg-si-preview {
   padding: 12px;
   border-radius: 16px;
   border: 0;
@@ -95,13 +95,38 @@
   font-size: var(--phone-name);
   line-height: var(--phone-name-line);
 }
-:root[data-phone-root] [data-testid='share-intake-sheet'] [data-slot='search-field'] {
-  min-height: 44px;
-  background: var(--muted);
-  border-radius: 20px;
+:root[data-phone-root] [data-testid='share-intake-sheet'][data-sheet-mobile='true'] [data-share-intake-search] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-block: 16px 0;
 }
-:root[data-phone-root] [data-testid='share-intake-sheet'] [role='option'] {
-  min-height: 48px;
-  padding-block: 8px;
+:root[data-phone-root] [data-testid='share-intake-sheet'][data-sheet-mobile='true'] [data-slot='search-field'] {
+  min-height: 44px;
+  width: min(217px, calc(100% - 52px));
+  padding-inline: 16px;
+  border-color: transparent;
+  border-radius: 100px;
+  background: var(--hover);
+}
+:root[data-phone-root] [data-testid='share-intake-sheet'][data-sheet-mobile='true'] [data-slot='search-field']:focus-within {
+  border-color: var(--border-strong);
+}
+:root[data-phone-root] [data-testid='share-intake-sheet'][data-sheet-mobile='true'] [data-slot='search-field'] > svg {
+  display: none;
+}
+:root[data-phone-root] [data-testid='share-intake-sheet'][data-sheet-mobile='true'] [data-testid='share-intake-search-clear'] {
+  background: transparent;
+  color: var(--text-secondary);
+}
+:root[data-phone-root] [data-testid='share-intake-sheet'][data-sheet-mobile='true'] [role='listbox'] {
+  border-block-start: 0;
+}
+:root[data-phone-root] [data-testid='share-intake-sheet'][data-sheet-mobile='true'] [role='option'] {
+  min-height: 61px;
+  padding: 8px 0;
+  margin-inline: 12px;
   gap: 12px;
+  border-radius: 0;
+  border-block-end: 1px solid var(--border-subtle);
 }

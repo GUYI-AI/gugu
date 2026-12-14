@@ -4,7 +4,7 @@ import { GrowingList } from '@gugu/session-ui/react/growing-list'
 import { observer } from 'mobx-react-lite'
 import { SectionLabel } from '@/components/ui/SectionLabel'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
-import { AtSign, Clock, FileText, History, Image, Link, Star, Users, X } from '@/lib/icons'
+import { AtSign, Clock, FileText, History, Image, Link, Link2, Star, Users, X } from '@/lib/icons'
 import { FileMark } from '@gugu/session-ui/file-mark'
 import { useChatSummaries } from '@/lib/chatSummariesBridge'
 import { followLink } from '@/lib/guguLinks'
@@ -97,6 +97,10 @@ function useMatchingNames({ query, unresolved, scopes }: ReturnType<typeof useGl
 const filtersFoundNothing = (scopes: readonly SearchChip[]) =>
   scopes.some((chip) => chip.kind === 'type' && chip.type === 'starred') ? 'globalSearch.noStarred' : 'globalSearch.noneForFilters'
 
+function SearchLinkIcon() {
+  return <><Link size={16} /><Link2 size={16} className="hidden" data-phone-search-link="" /></>
+}
+
 const searchPanelScope = (chatId: string | null) => chatId ? 'conversation' : 'everywhere'
 
 /** Search chats and local sessions. Opening a result yields focus to it instead of returning focus to the opener. */
@@ -175,7 +179,7 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
       run: () => { updateSearchSession({ text: 'from:', selectedId: null }); inputRef.current?.focus() } },
     { key: 'date', icon: <Clock size={16} />, label: translate('globalSearch.quick.date'), scoped: true,
       run: (target) => target.parentElement?.querySelector<HTMLInputElement>('input[type=date]')?.showPicker() },
-    ...([['media', Image], ['file', FileText], ['link', Link], ['mention', AtSign], ['starred', Star]] as const)
+    ...([['media', Image], ['file', FileText], ['link', SearchLinkIcon], ['mention', AtSign], ['starred', Star]] as const)
       .map(([key, Icon]) => ({ key, icon: <Icon size={16} />, label: translate(`globalSearch.kind.${key}`), run: () => addKind(key) })),
   ]
   const recentScope = inChat ?? EVERYWHERE

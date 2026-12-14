@@ -23,10 +23,6 @@
   gap: 8px;
 }
 [data-phone-shell] .gg-phone-inbox-title > :first-child { flex: none; }
-/* Keep the whole offline dot inside the clipped heading at the smallest phone width. */
-@media (max-width: 330px) {
-  [data-phone-shell] .gg-phone-inbox-title:has(> [data-testid='link-down']) { gap: 4px; }
-}
 [data-phone-shell] .gg-phone-inbox-title > [data-testid='link-down'] {
   min-inline-size: 12px;
   font-size: var(--phone-meta);
@@ -35,6 +31,21 @@
   color: var(--muted-fg);
 }
 [data-phone-shell] .gg-phone-inbox-title > [data-testid='link-down'] > :first-child { flex: 0 0 12px; }
+/* At the narrowest layout reserve the dot itself, not its normal 2px gutters. */
+@media (max-width: 330px) {
+  [data-phone-shell] .gg-phone-inbox-title:has(> [data-testid='link-down']) { gap: 4px; }
+  [data-phone-shell] .gg-phone-inbox-title > [data-testid='link-down'] { min-inline-size: 8px; }
+  [data-phone-shell] .gg-phone-inbox-title > [data-testid='link-down'] > :first-child { flex-basis: 8px; }
+  [data-phone-shell] .gg-phone-inbox-title:has(> [data-testid='link-down']) > :first-child {
+    flex: 0 1 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+[data-phone-shell] .gg-phone-inbox-title > [data-testid='link-down'] > :first-child > span { background-color: var(--text-secondary); }
 [data-phone-shell] [data-testid='phone-running-only'] {
   flex: none;
   align-self: center;

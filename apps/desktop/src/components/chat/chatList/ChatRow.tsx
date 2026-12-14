@@ -156,6 +156,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
           x={mobile ? 57 : menu.menuPos.x}
           y={menu.menuPos.y}
           chat={chat}
+          mobile={mobile}
           onClose={menu.closeMenu}
           onPin={() => actions.pin(chat)}
           onUnpinFromSidebar={pinnedSessionId === undefined ? undefined : () => actions.unpinFromSidebar(pinnedSessionId)}

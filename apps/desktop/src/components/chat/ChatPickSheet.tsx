@@ -1,4 +1,4 @@
-import { useRef, type CSSProperties, type ReactNode } from 'react'
+import { useRef, type CSSProperties, type KeyboardEventHandler, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
 import { X } from '@/lib/icons'
@@ -54,6 +54,8 @@ interface ChatPickSheetProps {
   open?: boolean
   /** On touch entry, anchor focus on the sheet rather than its first button. */
   mobileFocusFrame?: boolean
+  /** A visible clear control next to the search pill, on phone Share Intake only. */
+  mobileSearchClear?: boolean
   onClosed?: () => void
 }
 
@@ -120,8 +122,7 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
         {pickerHeader(props, mobile, t('common.close'))}
         <div className={cn('flex flex-col gap-2 !pb-2', mobile ? '!px-3' : '!px-5')}>
           {props.above}
-          <SearchField value={query} onChange={(event) => props.onQuery(event.target.value)} placeholder={props.placeholder} autoFocus={!mobile} onKeyDown={keys.onKeyDown}
-            clearLabel={t('chatList.clearSearch')} onClear={() => props.onQuery('')} />
+          <PickerSearch props={props} mobile={mobile} clearLabel={t('chatList.clearSearch')} onKeyDown={keys.onKeyDown} />
         </div>
         {chips.length > 0 ? (
           <div className={cn('flex shrink-0 gap-2 overflow-x-auto !pb-2', mobile ? '!px-3' : '!px-5')}>
@@ -140,6 +141,23 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
       </div>
     </Sheet>
   )
+}
+
+function PickerSearch({ props, mobile, clearLabel, onKeyDown }: {
+  props: ChatPickSheetProps
+  mobile: boolean
+  clearLabel: string
+  onKeyDown: KeyboardEventHandler<HTMLInputElement>
+}) {
+  const clear = () => props.onQuery('')
+  const field = <SearchField value={props.query} onChange={(event) => props.onQuery(event.target.value)}
+    placeholder={props.placeholder} autoFocus={!mobile} onKeyDown={onKeyDown}
+    {...(mobile && props.mobileSearchClear ? {} : { clearLabel, onClear: clear })} />
+  if (!mobile || !props.mobileSearchClear) return field
+  return <div data-share-intake-search="">
+    {field}
+    <IconButton aria-label={clearLabel} onClick={clear} disabled={!props.query} data-testid="share-intake-search-clear"><X size={18} /></IconButton>
+  </div>
 }
 
 function pickerHeader(props: ChatPickSheetProps, mobile: boolean, closeLabel: string) {
