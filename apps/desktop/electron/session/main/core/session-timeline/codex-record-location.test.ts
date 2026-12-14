@@ -273,7 +273,8 @@ it('reads a two-turn record from Gugu\'s managed root when the person\'s profile
     guguHome: join(root, 'gugu'), osHomeDir: join(root, 'moved-userprofile'), sourceEnv: {} })!;
   expect(home.configRoot).toBe(managed);
   expect(() => home.userConfigRoot).toThrow(expect.toSatisfy((error: unknown) =>
-    error instanceof Error && error.name === 'WindowsProfileUnavailable' && error.cause === profile.error));
+    error instanceof Error && error.name === 'WindowsProfileUnavailable' && error.cause === profile.error
+    && error.message === 'Could not resolve the Windows account profile'));
   const location = locateSessionRecord({ provider: 'codex', providerSessionId, managedConfigRoot: managed, env: {}, homeDir: join(root, 'moved-userprofile') });
   if (!location.supported) throw new Error(location.reason);
   const timeline = await createSessionTimeline(createSessionRecordSource(location.locator, { readMode: 'snapshot' }), { sessionId: 'no-profile' });
