@@ -78,7 +78,7 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
     setSending(true)
     const revision = draft.revisionOf(draftChatId)
     const send = async (clearedRevision: object) => {
-      const sendOptions = { toUserIds: delivery.recipients.wire, replyToMessageId, ...(isWhisper ? { isWhisper: true } : {}) }
+      const sendOptions = { toUserIds: delivery.named, replyToMessageId, ...(isWhisper ? { isWhisper: true } : {}) }
 
       const scope = JSON.stringify([currentUserId, chatId])
       const getSubmission = () => {
