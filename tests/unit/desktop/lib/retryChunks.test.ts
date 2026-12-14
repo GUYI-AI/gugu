@@ -30,7 +30,14 @@ it('tries the presence listener import again for the next subscriber', async () 
 })
 
 it('loads the presence client on the next read after the import fails', async () => {
-  vi.doMock('@/lib/connection/clock', async original => ({ ...await original<object>(), requests: { done: vi.fn(), waiting: () => false, failed } }))
+  // As the clock: a key that failed waits for its turn (never comes here) until done.
+  const turns = new Set<string>()
+  const requests = {
+    done: (key: string) => { turns.delete(key) },
+    waiting: (key: string) => turns.has(key),
+    failed: (key: string) => { turns.add(key); failed() },
+  }
+  vi.doMock('@/lib/connection/clock', async original => ({ ...await original<object>(), requests }))
   const { subscribeAgentPresence } = await import('@/lib/agentPresenceStore')
   vi.doMock('@/lib/supabase', unavailable)
   const off = subscribeAgentPresence('first', vi.fn())
