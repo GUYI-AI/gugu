@@ -13,7 +13,7 @@ import { annotationImageId, currentAnnotationImages, isAnnotationImage, prepareA
 import { useSessionInputNotice, type SessionInputNotice } from '../session-input-notice';
 import { isCodexStartupFailure, sessionStartupFailureCopy } from '../session-input-failure-copy';
 import { codexStartupKind, isCodexProviderStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
-import { captureComposerDraft, keepComposerDraft } from './keep-composer-draft';
+import { keepComposerDraft, takeComposerDraft } from './keep-composer-draft';
 import { useSessionInputAccount } from '@/lib/outbox/kinds/sessionInput';
 import { appendToDraft } from '@/store/chatContext';
 import { registerNativeComposer } from '@/lib/nativeComposerHandoff';
@@ -221,25 +221,28 @@ export const ComposerForStore = observer(function ComposerForStore({
         fileUploads.keepOnly(new Set(retained.map(item => item.id)));
         setAttachments(retained);
         prepareAnnotationImages(annotated, fileUploads);
-        const acceptedDraft = captureComposerDraft(store, editorApiRef);
+        const leaving = { files: [] as ComposerAttachment[], putBack: undefined as ((attach: () => void) => void) | undefined, taken: false };
         await sendComposerInput(annotatedSend(value, annotated, locale), {
           started: onScrollToBottom,
           hasFailedAttachments: () => attachmentsRef.current.some(att => att.state === 'error'),
           attachedFiles: () => attachmentsRef.current.filter(att => fileUploads.has(att.id)).length,
           deliver: async (text, annotations, accepted) => {
-            const ids = attachmentsRef.current.map(att => att.id);
+            // The send leaves now: the words and their pictures go with it, and the composer is empty for the next draft.
+            leaving.files = attachmentsRef.current;
+            setAttachments([]);
+            leaving.putBack = takeComposerDraft(store, editorApiRef);
+            const ids = leaving.files.map(att => att.id);
             const files = await fileUploads.handOver(ids);
             return deliver(composerTurnText(text, ids, id => files.get(id), translate('composer.inlineImage')), annotations, accepted);
           },
           committed: () => {
-            acceptedDraft();
-            // Remove the same attachments before the outbox publishes the cleared editor.
-            // Otherwise reconciliation can put the images (and their spacing) back.
+            leaving.taken = true;
             annotationDraft.submitted(annotated);
-            setAttachments([]);
-            fileUploads.clear();
+            for (const att of leaving.files) fileUploads.forget(att.id);
           },
         });
+        // A send that failed hands its pictures and words back, ahead of anything added since.
+        if (leaving.putBack && !leaving.taken) leaving.putBack(() => setAttachments(current => [...leaving.files, ...current]));
         // 只在本机发起时选择跟随；等待期间的上翻优先，提交完成不再改阅读位置。
       } finally {
         sendingRef.current = false;
@@ -249,7 +252,8 @@ export const ComposerForStore = observer(function ComposerForStore({
   );
 
   const submitProviderPrompt = useCallback(
-    // The draft and quote stay in the composer until the outbox accepts the send.
+    // The words and pictures leave the composer as the send goes (a failed send puts them back); the quote stays until
+    // the outbox accepts the send.
     (value: string, insert = false) => {
       // A leading quote turns a known command into ordinary text. Leave it for the next message instead.
       const advertised = store.commands;
