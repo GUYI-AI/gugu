@@ -160,9 +160,6 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   color: var(--fg);
   font: inherit;
 }
-[data-settings-section='account'] .gg-settings-detail[data-mobile] div.gg-settings-row[data-settings-layout='field'] .gg-settings-row-title {
-  font-weight: var(--font-weight-semibold);
-}
 
 
 .gg-phone-file-label { display: none; }
@@ -207,7 +204,8 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   color: var(--bg);
 }
 [data-settings-section='files'] .gg-settings-detail[data-mobile] .gg-file-table tbody tr {
-  grid-template-columns: fit-content(60%) auto minmax(0, 1fr);
+  /* Long group names yield before the size and deletion deadline; short metadata stays together. */
+  grid-template-columns: minmax(0, max-content) max-content max-content;
   column-gap: var(--spacing-xs);
   border: 0;
 }

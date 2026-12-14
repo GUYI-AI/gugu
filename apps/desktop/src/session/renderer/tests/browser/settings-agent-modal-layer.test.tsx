@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
-import { contact, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
+import { contact, contactWithProfile, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import { AgentSettingsModal } from '@/components/agentsettings/AgentSettingsModal';
 import { AgentModelPicker } from '@/components/agentsettings/AgentModelPicker';
@@ -97,7 +97,7 @@ it.each([2000, 5100])('the real model menu can be hit and selected above Sheet %
 it('shows the F48 owner menu and F49 empty schedule with its add and back actions', async () => {
   await page.viewport(348, 694);
   await i18n.changeLanguage('zh-CN');
-  const agent = contact({ ...fixture.assistant, display_name: '交互设计验收' });
+  const agent = contactWithProfile({ ...fixture.assistant, display_name: '交互设计验收' });
   await renderWithAppProviders(harness, <AgentSettingsModal agent={agent} onClose={vi.fn()} />, {
     auth: { id: 'owner-layer' }, contacts: { contacts: [agent] },
   });

@@ -168,13 +168,13 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
     expect(name.value).toBe('settings-fixture');
     expect(name.getBoundingClientRect().width).toBeGreaterThan(290);
     expect(getComputedStyle(account.element().querySelector('.gg-settings-body')!).paddingInlineStart).toBe('20px');
-    const back = account.element().querySelector('.gg-pane-header button')!;
-    expect(Math.round(back.getBoundingClientRect().width)).toBe(44);
+    const accountBack = account.element().querySelector<HTMLButtonElement>('.gg-pane-header button')!;
+    expect(Math.round(accountBack.getBoundingClientRect().width)).toBe(44);
     expect(tier(account.element().querySelector('.gg-pane-title')!).slice(0, 2)).toEqual([15, 20]);
     expect(tier(account.element().querySelector('label[for="settings-account-name"]')!.closest('.gg-settings-row-title')!)).toEqual([15, 20, '500']);
     await capture('F55');
 
-    await userEvent.click(account.element().querySelector<HTMLButtonElement>('.gg-pane-header button')!);
+    await userEvent.click(accountBack);
     const chatId = 'storage-fixture';
     tourFixture.storage = {
       total_bytes: 119_000_000, count: 30, expiring_7d_bytes: 826_000,
@@ -223,6 +223,66 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
       name: i18n.t('settings.general.notificationsAndroidBatteryAllow', { ns: 'main' }),
     })).toBeVisible();
     await capture('F58');
+  });
+
+  it('shows both expiry deadlines beside a long group at 150% phone text size', async () => {
+    tourFixture.phone = true;
+    harness.container.setAttribute('data-phone-shell', '');
+    harness.container.style.cssText = 'position:fixed;inset:0;display:flex';
+    await page.viewport(348, 694);
+    const scaleStyle = document.documentElement.style;
+    const previousScale = scaleStyle.getPropertyValue('--text-scale');
+    const previousPriority = scaleStyle.getPropertyPriority('--text-scale');
+    const groupId = 'long-group-fixture';
+    const groupName = '一个非常长的群聊名称用来复现文件存储到期日期被省略的问题';
+    const now = Date.now();
+    tourFixture.storage = {
+      total_bytes: 118_000_000, count: 2, expiring_7d_bytes: 118_000_000,
+      classes: { temporary: { bytes: 118_000_000, count: 2 }, kept: { bytes: 0, count: 0 } },
+      groups: [{ chat_id: groupId, name: groupName, project: false, bytes: 118_000_000, count: 2 }],
+      expiring: [
+        { item_id: 'today', chat_id: groupId, expires_at: new Date(now - 60_000).toISOString(),
+          bytes: 1_000_000, class: 'temporary', file_name: '今天到期.png' },
+        { item_id: 'five-days', chat_id: groupId, expires_at: new Date(now + 4.5 * 86_400_000).toISOString(),
+          bytes: 117_000_000, class: 'temporary', file_name: '五天后到期.png' },
+      ],
+      machines: [], expiry: null,
+    };
+    try {
+      scaleStyle.setProperty('--text-scale', '1.5');
+      await renderWithAppProviders(harness, <SettingsPanel mobile inline />, {
+        auth: { ...user, id: 'settings-7333-deadlines' }, contacts: {},
+      });
+      await page.getByTestId('settings-nav-files').click();
+      const files = page.getByTestId('file-storage-files');
+      await expect.element(files).toBeVisible();
+      await document.fonts.ready;
+      const rows = Array.from(files.element().querySelectorAll('[data-testid="file-storage-file"]'));
+      expect(rows).toHaveLength(2);
+      for (const [fileName, copy] of [
+        ['今天到期.png', i18n.t('fileStorage.dashboard.today', { ns: 'settings' })],
+        ['五天后到期.png', i18n.t('fileStorage.dashboard.daysLeft', { ns: 'settings', count: 5 })],
+      ]) {
+        const row = rows.find((file) => file.textContent?.includes(fileName))!;
+        expect(row.querySelector('[data-field="group"]')?.textContent).toBe(groupName);
+        const deadline = row.querySelector<HTMLElement>('[data-field="expires"]')!;
+        expect(deadline.textContent).toBe(copy);
+        const box = deadline.getBoundingClientRect();
+        const rowBox = row.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(deadline);
+        const lineBoxes = Array.from(range.getClientRects());
+        expect(lineBoxes.length).toBeGreaterThan(0);
+        expect(deadline.scrollWidth, copy).toBeLessThanOrEqual(deadline.clientWidth + 1);
+        for (const line of lineBoxes) {
+          expect(line.left, copy).toBeGreaterThanOrEqual(Math.max(box.left, rowBox.left, 0) - 1);
+          expect(line.right, copy).toBeLessThanOrEqual(Math.min(box.right, rowBox.right, window.innerWidth) + 1);
+        }
+      }
+    } finally {
+      if (previousScale) scaleStyle.setProperty('--text-scale', previousScale, previousPriority);
+      else scaleStyle.removeProperty('--text-scale');
+    }
   });
 
   it.each([
