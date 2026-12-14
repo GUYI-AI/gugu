@@ -125,5 +125,5 @@ export function startNativeConversationPublicationHost(deps: {
   const kick = () => { requested = true; void flush().catch(deps.failed); };
   const unlisten = onNativePublicationQueued(kick);
   kick();
-  return { flush, identityChanged() { identityGeneration++; blocked.clear(); kick(); }, dispose() { stopped = true; clearTimeout(retry); unlisten(); if (currentHost === host) currentHost = null; } };
+  return { flush, kick, identityChanged() { identityGeneration++; blocked.clear(); kick(); }, dispose() { stopped = true; clearTimeout(retry); unlisten(); if (currentHost === host) currentHost = null; } };
 }

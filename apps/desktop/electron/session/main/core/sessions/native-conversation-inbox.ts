@@ -79,5 +79,6 @@ export function startNativeConversationInboxHost(deps: {
   const kick = () => { requested = true; void flush().catch(deps.failed); };
   listeners.add(kick);
   kick();
-  return { identityChanged: () => publication?.identityChanged(), flush: async () => { await flush(); await publication?.flush(); }, dispose: () => { stopped = true; publication?.dispose(); clearTimeout(retry); listeners.delete(kick); if (activeHost === token) activeHost = null; } };
+  // `kick` asks for another pass even while one runs (a pass already reading an older binding is not joined).
+  return { identityChanged: () => publication?.identityChanged(), kick: () => { kick(); publication?.kick(); }, flush: async () => { await flush(); await publication?.flush(); }, dispose: () => { stopped = true; publication?.dispose(); clearTimeout(retry); listeners.delete(kick); if (activeHost === token) activeHost = null; } };
 }

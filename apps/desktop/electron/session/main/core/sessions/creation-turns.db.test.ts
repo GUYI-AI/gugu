@@ -27,7 +27,7 @@ vi.mock('./session-life', async () => {
     enqueue: (input: Parameters<typeof enqueuePending>[0]) => enqueuePending(input),
     start: (sessionId: string) => { mocks.started.push(sessionId); },
     startAfterRepair: () => false,
-    startAndAwait: async (sessionId: string, _origin: string, until: string) => { mocks.bound.push(`${sessionId}:${until}`); },
+    awaitStartIdentity: async (sessionId: string) => { mocks.bound.push(sessionId); },
   }) };
 });
 vi.mock('./session-service', () => ({ sessionService: { provisionWorkspace: mocks.provision, createSession: mocks.create } }));
@@ -78,7 +78,7 @@ describe('creation turns: one row per creation entry, however often it is reache
     expect(rows('remote')).toEqual({ pending: [{ id: 'card-1' }], messages: [{ id: 'card-1', content: FIRST }] });
     expect(mocks.started).toEqual([]);
     // Each launch answers once its start bound the session's identity: its creator reads that binding next.
-    expect(mocks.bound).toEqual(['remote:identity', 'remote:identity']);
+    expect(mocks.bound).toEqual(['remote', 'remote']);
   });
 
   it('agent.create: a replayed create of the same bound session finds its first task queued (stable id)', async () => {

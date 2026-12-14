@@ -13,7 +13,7 @@ function setup(ownerReady: Promise<void> = Promise.resolve()) {
     ensureAgentAddress: vi.fn(async () => ({ chatId: 'chat' })),
     nativePublication: vi.fn(),
   }
-  const nativeInbox = { dispose: vi.fn() }
+  const nativeInbox = { dispose: vi.fn(), kick: vi.fn() }
   const emdash = {
     setSessionIdentityHost: vi.fn(),
     setSessionNamer: vi.fn(),
@@ -35,6 +35,7 @@ function setup(ownerReady: Promise<void> = Promise.resolve()) {
     onElectronCloudAnswer: vi.fn(),
     createCloudSessionNameAdopter: ({ adopt }: { adopt: () => Promise<void> }) => adopt,
     createLogger: () => ({ warn: vi.fn(), error: vi.fn() }),
+    onSessionpageAgentProvisioned: vi.fn<(listener: () => void) => () => void>(() => () => {}),
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage-ready-stages.ts', import.meta.url), 'utf8')
   const start = source.indexOf('    const sessionpageIdentityHost = installDesktopSessionIdentity')
@@ -80,6 +81,10 @@ describe('session identity startup wiring', () => {
     const boot = await f.installed
     expect(boot.sessionpageIdentityDeps).toBe(f.identityHost.provisionDeps)
     expect(boot.nativeInbox).toBe(f.nativeInbox)
+    // A session's identity landing asks the inbox for another pass (a new session's first turn was committed before it).
+    const [landed] = f.onSessionpageAgentProvisioned.mock.calls[0]!
+    landed()
+    expect(f.nativeInbox.kick).toHaveBeenCalledTimes(1)
     await boot.adoptSessionNames()
     expect(f.identityHost.adoptCloudNames.mock.invocationCallOrder[0]).toBeLessThan(f.emdash.adoptLegacySessionNames.mock.invocationCallOrder[0])
   })

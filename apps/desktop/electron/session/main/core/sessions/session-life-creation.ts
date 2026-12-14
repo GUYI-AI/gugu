@@ -33,11 +33,13 @@ type CreationTurns = Pick<Session, 'id' | 'initialQueue' | 'initialMessageId' | 
  * it) in that same host call, before anything else can start it. Opening the page never starts it. `initialQueue` is only read
  * while it never ran: that is what keeps a reprovision of an old task from sending its first message again.
  */
-export async function admitFirstMessages(sessionId: string): Promise<void> {
+export async function admitFirstMessages(sessionId: string, start = false): Promise<void> {
   const [row] = await db.select().from(sessions).where(eq(sessions.id, sessionId)).limit(1);
   if (!row) throw new Error(`Session not found: ${sessionId}`);
   const session = mapSessionRowToSession(row);
-  if (session.runtime === 'acp' && session.initialQueue?.length) await admitCreationTurns(session);
+  // `start`: createAndProvision starts it now, before its workspace is awaited, so a stop pressed meanwhile holds it.
+  if (session.runtime === 'acp' && (start || session.initialQueue?.length)) await admitCreationTurns(session);
+  else if (start) sessionLife().start(session.id, 'user-open');
 }
 
 /** The task page mounted the workspace: a start that failed for want of it is tried again with the rows it holds (the page's Retry). */
@@ -93,14 +95,16 @@ export function claimIdentityCreation(agentUserId: string): () => void {
 }
 
 /**
- * A creation answers once its start has bound the session's identity (@@@one-provision): its creator reads that binding
- * next (where a first turn's files go, the agent's chat) and never provisions one. Only the identity stage is awaited;
- * the cloud mint stays in the background. A start that fails is the session's own failure, shown on it; its creator's
- * read then fails loudly.
+ * @@@one-provision - A creation answers once its own start bound the identity (the cloud mint stays in the background):
+ * its creator reads that binding next and never provisions. A stop, a delete, an account change or 15 s ends the wait;
+ * a creator's read then fails loudly.
  */
 export async function bindAtCreation(sessionId: string): Promise<void> {
   const begun = Date.now();
-  const outcome = await sessionLife().startAndAwait(sessionId, 'user-open', 'identity').then(() => 'bound', (error: unknown) =>
-    `failed: ${error instanceof Error ? error.message : String(error)}`);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const outcome = await Promise.race([
+    sessionLife().awaitStartIdentity(sessionId).then(() => 'bound', (error: unknown) => `failed: ${String(error)}`),
+    new Promise<string>((resolve) => { timer = setTimeout(resolve, 15_000, 'timeout'); }),
+  ]).finally(() => clearTimeout(timer));
   log.info('[one-provision] creation waited for its start\'s identity', { sessionId, outcome, ms: Date.now() - begun });
 }

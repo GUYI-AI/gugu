@@ -451,8 +451,7 @@ const startOpencodeServeAttach: HostStart = async (ctx, info, platformPromise, {
 }
 
 const startProviderSessionBundle: HostStart = async (ctx, info, platformPromise) => {
-  // This host has no later readiness to wait on: the deferred "provisioned" event goes out now.
-  const provisioned = await tuiAgent(ctx, info).then(announced)
+  const provisioned = await tuiAgent(ctx, info).then(announced) // no later readiness to wait on: announce now
   const runtime = ctx.runtime('[sessionpage] session TUI 能力注入')
   const lifecycle = lifecycleOf(info)
   const startupPolicy = resolveSessionTuiStartupPolicy(info.providerId)

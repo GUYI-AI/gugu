@@ -53,7 +53,6 @@ export function createPtyLegAdapter(sessionId: string): LegAdapter {
       const current = row = await sessionRow(sessionId);
       const cwd = current.workspaceId ? persistedWorkspacePath(current.workspaceId) : null;
       if (!cwd) throw new Error(RETIRED_REMOTE_WORKSPACE_MESSAGE);
-      // This start's one provision (@@@one-provision): its terminal host and every other caller read the binding.
       const identity = await provisionStartIdentity(
         { sessionId, sourceSessionId: current.forkedFrom?.sessionId, providerId: current.providerId, projectId: current.projectId, cwd, surface: 'tui' },
         current.providerSessionId ? 'resume' : 'fresh', await readSessionInjectionFacts({ sessionId }));

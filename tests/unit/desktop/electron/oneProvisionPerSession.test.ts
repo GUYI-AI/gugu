@@ -57,7 +57,9 @@ const { listAgents } = await import('@gugu/core')
 const { createSessionpageIdentityHost } = await import('../../../../apps/desktop/electron/sessionpage/sessionpage-identity-host')
 const { unregisterForeignSessionpageAgents } = await import('../../../../apps/desktop/electron/sessionpage/emdash-agent-provisioning')
 const { localSessionDeliveryTarget } = await import('../../../../apps/desktop/electron/sessionpage/local-session-delivery')
-const { unregisterSessionpageDeliveryOwners } = await import('../../../../apps/desktop/electron/sessionpage/sessionpage-delivery-owner-registry')
+const { prepareSessionpageDeliveryOwner, unregisterSessionpageDeliveryOwners } = await import('../../../../apps/desktop/electron/sessionpage/sessionpage-delivery-owner-registry')
+const { emdashAgentRegistry, registerEmdashAgent } = await import('../../../../apps/desktop/electron/sessionpage/emdash-agent-registry')
+const { registerOfflineLocalSessionDelivery } = await import('../../../../apps/desktop/electron/sessionpage/local-session-delivery')
 
 const OWNER = 'owner-one-provision'
 const auth = { accessToken: 'token', refreshToken: 'refresh', userId: OWNER }
@@ -142,6 +144,19 @@ describe('one provision per session', () => {
     expect(cloud.prepared, 'the native leg prepares its own owner').toBe(2)
     expect(localSessionDeliveryTarget.boundSessionIdByAgent(created!.guguAgentUserId), 'its offline blocker is in place').toBe('session-leg')
     expect(cloud.trips, 'no second mint').toHaveLength(1)
+  })
+
+  it.each(['emdash', 'native'] as const)('a claim held by two owners at once is prepared again, not taken as prepared (%s)', async (kind) => {
+    const claim = { guguAgentUserId: `agent-dual-${kind}`, sessionId: `session-dual-${kind}` }
+    registerEmdashAgent(claim)
+    registerOfflineLocalSessionDelivery(claim.guguAgentUserId, { sessionId: claim.sessionId, providerId: 'codex' })
+    await expect(prepareSessionpageDeliveryOwner(kind, claim, { providerId: 'codex' })).resolves.toBe(true)
+    // One owner is left: the ACP compatibility owner for `emdash`, the offline blocker for a native start.
+    expect(emdashAgentRegistry.boundSessionIdByAgent(claim.guguAgentUserId)).toBe(kind === 'emdash' ? claim.sessionId : null)
+    expect(localSessionDeliveryTarget.boundSessionIdByAgent(claim.guguAgentUserId)).toBe(kind === 'emdash' ? null : claim.sessionId)
+    // That one alone: preparing again changes nothing.
+    await expect(prepareSessionpageDeliveryOwner(kind, claim, { providerId: 'codex' })).resolves.toBe(false)
+    await unregisterSessionpageDeliveryOwners(claim.guguAgentUserId)
   })
 
   it('an address of a bound session reads its binding and provisions nothing', async () => {

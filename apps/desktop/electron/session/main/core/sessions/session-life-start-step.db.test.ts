@@ -111,23 +111,37 @@ it('lets a caller of startAndAwait go on once the engine is up, before its deliv
   await r.owner.signOut();
 });
 
-it('lets a creation go on once its start bound the identity, the later stages still running', async () => {
+it('lets a creation go on once the start it sent passed identity, the later stages still running', async () => {
   const r = rig('process'); await r.owner.signIn('A');
-  await r.owner.startAndAwait('s', 'user-open', 'identity');
+  r.owner.start('s');
+  await r.owner.awaitStartIdentity('s');
   // Answered on the way: the engine is not up yet (its process stage is held).
   expect(r.owner.read('s').kind).toBe('starting');
-  await vi.waitFor(() => expect(r.owner.read('s').stage?.at).toBe('process'));
   r.channel.resolve();
   await r.owner.quiescent('s');
-  await r.owner.startAndAwait('s', 'user-open', 'identity');
+  await r.owner.awaitStartIdentity('s');
   await r.owner.signOut();
 });
 
 it('answers a creation with the cause when its start fails to bind the identity', async () => {
   const r = rig('identity'); await r.owner.signIn('A');
-  const bound = r.owner.startAndAwait('s', 'user-open', 'identity');
+  r.owner.start('s');
+  const bound = r.owner.awaitStartIdentity('s');
   r.channel.reject(new Error('identity unavailable'));
   await expect(bound).rejects.toThrow('identity unavailable');
+  await r.owner.signOut();
+});
+
+it('never starts a session itself: a creation stopped before its answer is told so, and stays stopped', async () => {
+  const r = rig('identity'); await r.owner.signIn('A');
+  r.owner.start('s');
+  const bound = r.owner.awaitStartIdentity('s');
+  await r.owner.interrupt('s', { k: 'interrupt', reason: 'user-stop' });
+  await expect(bound).rejects.toThrow('before its identity was bound');
+  await vi.waitFor(() => expect(r.owner.read('s').kind).toBe('dormant'));
+  // The late answer (its workspace came back after the stop) sends no start.
+  await expect(r.owner.awaitStartIdentity('s')).rejects.toThrow('stopped before its identity was bound');
+  expect(r.owner.read('s').kind).toBe('dormant');
   await r.owner.signOut();
 });
 

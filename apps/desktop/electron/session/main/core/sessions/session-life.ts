@@ -515,17 +515,12 @@ export class SessionLife {
    * resolves once its engine is up — only the delivery channel left to come up, or ready — and rejects with the leg's
    * cause once it fails, or once it rests or is archived without coming up. A terminal opens on its process; it does not
    * wait for the harness to take messages (a host without delivery never has that channel).
-   * `until: 'identity'` (a creation, @@@one-provision): resolves once the start's identity stage is past, so the
-   * session's binding can be read; a later stage's failure still answers that it was bound.
    */
-  startAndAwait(sessionId: string, origin: 'user-open' | 'retry' | 'reconfigure' = 'user-open', until: 'engine' | 'identity' = 'engine'): Promise<void> {
+  startAndAwait(sessionId: string, origin: 'user-open' | 'retry' | 'reconfigure' = 'user-open'): Promise<void> {
     return new Promise((resolve, reject) => {
       let started = false;
       const settle = (life: Life): boolean => {
-        const past = until === 'identity' ? life.kind === 'starting' && life.progress.at !== 'identity'
-          || life.kind === 'failed' && started && !(life.hold.reason === 'start-failed' && life.hold.stage === 'identity')
-          : life.kind === 'starting' && life.progress.at === 'channel';
-        if (past || life.kind === 'ready') { resolve(); return true; }
+        if (life.kind === 'starting' && life.progress.at === 'channel' || life.kind === 'ready') { resolve(); return true; }
         if (life.kind === 'starting' || life.kind === 'stopping') { started = true; return false; }
         if (life.kind === 'failed') {
           reject(Object.assign(new Error(life.hold.cause.message), { name: life.hold.cause.name, cause: life.hold.cause }));
@@ -551,6 +546,33 @@ export class SessionLife {
       if (life.kind === 'ready' || life.kind === 'archived' || life.kind === 'starting' || life.kind === 'stopping') {
         if (settle(life)) waiters.delete(settle);
       }
+    });
+  }
+
+  /** A creation's own start, already sent: resolves once that run's identity stage is past; a stop or another run rejects. */
+  awaitStartIdentity(sessionId: string): Promise<void> {
+    return new Promise((resolve, reject) => {
+      let gen: Gen | null = null;
+      const end = (why: string) => { reject(new Error(`Session ${sessionId} ${why} before its identity was bound`)); return true; };
+      const settle = (life: Life): boolean => {
+        if (life.kind === 'starting' || life.kind === 'ready') {
+          gen ??= life.gen;
+          if (life.gen !== gen) return end('started again');
+          if (life.kind === 'ready' || life.progress.at !== 'identity') { resolve(); return true; }
+          return false;
+        }
+        if (life.kind === 'failed') {
+          if (life.hold.reason === 'start-failed' && life.hold.stage !== 'identity') { resolve(); return true; }
+          reject(Object.assign(new Error(life.hold.cause.message), { name: life.hold.cause.name, cause: life.hold.cause }));
+          return true;
+        }
+        // The creation's start may not be applied yet; a stopping run settles in what it stops into.
+        if (life.kind === 'stopping' || life.kind === 'dormant' && life.hold === null && gen === null) return false;
+        return end(life.kind === 'archived' ? 'was archived' : 'stopped');
+      };
+      if (settle(this.entry(sessionId).life)) return;
+      const waiters = this.startWaiters.get(sessionId) ?? this.startWaiters.set(sessionId, new Set()).get(sessionId)!;
+      waiters.add(settle);
     });
   }
 

@@ -130,8 +130,7 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
     provisionDeps: identity.provisionDeps,
   })
 
-  // 会话启动即开账号:ACP 与终端都在 session-life 的 identity 阶段经这一个 provisioner 开,只落身份、不改启动参数
-  // (ACP 不注入 MCP,返回空表;PTY 不接管命令)。
+  // 会话启动即开账号:ACP 与终端都在 session-life 的 identity 阶段经这一个 provisioner 开,只落身份、不改启动参数。
   // 供给失败按 fail-loud 抛出 —— 一条没有身份的会话在网页版就是一条坏会话(owner 定的产品预期:每个会话都是一个 agent)。
   setEmdashIdentityProvisioner(request => identity.provisionSessionStart({ surface: 'acp', ...request }))
   setEmdashMcpInjector(async () => ({ mcpServers: [] }))
@@ -163,8 +162,7 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
     hostIpc.broadcast(definition.name, data)
   }
   const unsubscribeProvisioned = onSessionpageAgentProvisioned((event) => {
-    // A new session's first turn is committed before its start binds the identity: its address is asked again as it lands.
-    void nativeInbox.flush().catch((error: unknown) => log.warn('Personal conversation address remains pending', error))
+    nativeInbox.kick() // a first turn committed before the binding asks for its address again
     // 浏览器那头按事件定义认领(键叫 conversationId),❌ 原样转主进程这份事件(它叫 sessionId)。
     broadcast(sessionpageAgentProvisionedEvent, {
       conversationId: event.sessionId,

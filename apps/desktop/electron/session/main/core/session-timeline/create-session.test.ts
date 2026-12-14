@@ -42,6 +42,7 @@ vi.mock('@main/core/sessions/session-life', () => ({
       return { seq: state.lifeEnqueued.length, state: 'queued' };
     },
     start: () => { state.calls.push('life.start'); },
+    awaitStartIdentity: async () => { state.calls.push('life.awaitStartIdentity'); },
   }),
 }));
 vi.mock('./start-failures', () => ({
@@ -52,6 +53,7 @@ vi.mock('./start-failures', () => ({
 
 vi.mock('@main/lib/logger', () => ({
   log: {
+    info: () => {},
     warn: (...args: unknown[]) => {
       state.warnings.push(args[0] as Record<string, unknown>);
       state.warningCalls.push(args);
@@ -350,7 +352,7 @@ describe('createSession:所选 harness 在这台机器上还没装', () => {
       expect(state.calls).toEqual([
         'ensureAgentInstalled',
         'prepareCreateSession',
-        sessionView === 'general' ? 'life.enqueue' : 'hydrateSession',
+        ...(sessionView === 'general' ? ['life.enqueue', 'life.awaitStartIdentity'] : ['hydrateSession']),
       ]);
     });
   }

@@ -73,8 +73,7 @@ export function startSessionIdentityPublication(emdash: EmdashBridge, sessionpag
     open: async target => (await sessionpageIdentityHost.ensureAgentAddress(target)).chatId, publication: sessionpageIdentityHost.nativePublication,
     failed: error => createLogger('sessionpage/personal-inbox').warn({ error: String(error) }, 'Personal conversation address remains pending'),
   })
-  // A new session's first turn is committed before its start binds the identity: its address is asked again as it lands.
-  onSessionpageAgentProvisioned(() => { void nativeInbox.flush().catch((error: unknown) => createLogger('sessionpage/personal-inbox').warn({ error: String(error) }, 'Personal conversation address remains pending')) })
+  onSessionpageAgentProvisioned(() => nativeInbox.kick()) // a first turn committed before the binding asks again
 
   return { adoptSessionNames, nativeInbox }
 }

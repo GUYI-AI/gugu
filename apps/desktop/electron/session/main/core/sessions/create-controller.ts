@@ -10,8 +10,8 @@ import { withdrawRefusedCreation } from './session-birth-identity';
  * Admits the creation turns, then mounts the workspace for the page. The first message is queued before any wait, as a
  * spawn's is: session-life starts it and mounts the workspace in its own stage, and a stop pressed meanwhile holds it.
  */
-async function provisionWorkspace(sessionId: string) {
-  await admitFirstMessages(sessionId);
+async function provisionWorkspace(sessionId: string, start = false) {
+  await admitFirstMessages(sessionId, start);
   const result = await sessionService.provisionWorkspace(sessionId);
   if (result.success) startAfterWorkspace(sessionId);
   return result;
@@ -24,7 +24,7 @@ export async function createAndProvision(params: CreateSessionParams) {
   const sessionId = params.sessionConfig.initialSession!.id;
   // Created in a chat: the workspace and the first turn go ahead while the chat answers; a refusal takes it back whole.
   const [provisioned, admitted] = await Promise.all([
-    provisionWorkspace(sessionId).then(
+    provisionWorkspace(sessionId, true).then(
       (result) => ({ stage: 'provision' as const, result }),
       // The row exists. A retry prepares that row, rather than creating another task.
       (error: unknown) => ({ stage: 'provision-error' as const, message: error instanceof Error ? error.message : String(error) }),

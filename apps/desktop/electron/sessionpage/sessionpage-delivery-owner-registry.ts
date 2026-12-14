@@ -71,17 +71,12 @@ function nativeOwnerHoldsSessionpageDeliveryClaim(claim: SessionpageDeliveryClai
     .some((target) => target.boundSessionIdByAgent(claim.guguAgentUserId) === claim.sessionId)
 }
 
-/**
- * The owner this prepare would leave already holds the claim, and nothing else does: preparing again changes nothing.
- * `emdash` is held by its ACP compatibility owner alone; the other kinds by their native channel or this conversation's
- * offline blocker, with no ACP compatibility owner beside it (a native start prepares that one away).
- */
+/** Already prepared: a live native self-claim, or the owner this prepare leaves as the agent's sole claimant. */
 function sessionpageDeliveryClaimPrepared(ownerKind: SessionpageDeliveryOwnerKind, claim: SessionpageDeliveryClaim): boolean {
-  const agent = claim.guguAgentUserId
-  const acp = emdashAgentRegistry.boundSessionIdByAgent(agent)
-  if (ownerKind === 'emdash') return acp === claim.sessionId && nativeDeliveryClaimants().every((target) => target.boundSessionIdByAgent(agent) === null)
-  return acp === null
-    && (nativeOwnerHoldsSessionpageDeliveryClaim(claim) || localSessionDeliveryTarget.boundSessionIdByAgent(agent) === claim.sessionId)
+  if (ownerKind !== 'emdash' && nativeOwnerHoldsSessionpageDeliveryClaim(claim)) return true
+  const holders = registeredTargets.filter((target) => target.boundSessionIdByAgent(claim.guguAgentUserId) !== null)
+  const owner: SessionpageDeliveryTarget = ownerKind === 'emdash' ? emdashAgentRegistry : localSessionDeliveryTarget
+  return holders.length === 1 && holders[0] === owner && owner.boundSessionIdByAgent(claim.guguAgentUserId) === claim.sessionId
 }
 
 // 内核角色在此登记;各 harness 的原生认领者(claude rendezvous / codex app-server / 未来新家)
@@ -136,7 +131,6 @@ export async function prepareSessionpageDeliveryOwner(
   // ⚠️ `emdash` 不在此列:那是**真的换种类**(编程腿 → 通用腿)。`switchSessionRuntime` 走的
   // `dehydrateSession` 只 detach、按契约**不处置** app-server(留着重开复用),所以到这里时
   // 原生属主还活着 —— 那一支必须照旧把它降级,并把兼容 owner 装在它自己的释放点上。
-  // A start that reuses its creation's binding (a creation in a chat, a spawn) finds that creation's owner in place.
   if (sessionpageDeliveryClaimPrepared(ownerKind, blocker)) return false
   if (ownerKind === 'none') {
     if (options.providerId) {

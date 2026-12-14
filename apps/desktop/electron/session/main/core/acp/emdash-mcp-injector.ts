@@ -160,8 +160,7 @@ interface EmdashIdentityRequest {
   surface?: 'acp' | 'tui';
   /** A creation in a chat, before its row exists: the identity is minted and admitted there; its answer is `admission`. */
   birthGroup?: BirthGroup;
-  /** A terminal start: its host announces the identity once its own channel holds delivery. */
-  deferProvisionedEvent?: boolean;
+  deferProvisionedEvent?: boolean; // a terminal's host announces it once its channel holds delivery
 }
 
 /** The single ACP identity step: bind (or reuse) the session's gugu identity. Throws when it cannot. */

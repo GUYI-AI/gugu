@@ -545,18 +545,13 @@ async function adoptSessionpageAgentIdentityLocked(
   return { guguAgentUserId, chatId, displayName }
 }
 
-/**
- * @@@one-provision - The identity a session's start bound, for every caller that is not that start (its terminal host, an
- * address, a platform token, the inbox): read from the roster, never provisioned. A session is provisioned once per start,
- * in session-life's identity stage; a caller that finds no binding asked before that stage and says so.
- */
+/** @@@one-provision - The identity the session's start bound (session-life's identity stage), for every other caller: read only. */
 export async function readSessionpageAgentBinding(
   info: Pick<SessionpageSessionInfo, 'sessionId' | 'sourceSessionId' | 'providerId' | 'surface'>,
   deps: Pick<SessionpageProvisionDeps, 'getAuth' | 'env' | 'birthGroupOf'>,
   caller: string,
 ): Promise<ProvisionedSessionpageAgent | null> {
   const { sessionId } = info
-  // The sessions a start leaves without an identity, as the start does: a runtime fork, a surface that declares none.
   if ((info.sourceSessionId?.trim() || sessionId) !== sessionId || !canProvisionSessionpageAgent(info.providerId, info.surface)) return null
   const env = deps.env ?? process.env
   const owner = (await deps.getAuth())?.userId
@@ -565,17 +560,14 @@ export async function readSessionpageAgentBinding(
     cacheString(agent.cache, SESSION_CACHE_KEY) === sessionId && cacheString(agent.cache, OWNER_CACHE_KEY) === owner
     && agent.status !== 'archived')
   if (!row?.gugu_user_id) {
-    // An identity its owner removed stays removed (@@@4526): the session runs on without one.
-    if ((await listReapedAgentsForSession(sessionId, env, owner)).length) return null
+    if ((await listReapedAgentsForSession(sessionId, env, owner)).length) return null // removed by its owner (@@@4526)
     throw new Error(`${caller}: session ${sessionId} has no gugu identity: only its start binds one`)
   }
   const { directChatId } = resolveCachedSessionpageChats(row)
   const seat = birthChatSeat(row, (await deps.birthGroupOf?.(sessionId))?.chatId)
   return {
-    guguAgentUserId: row.gugu_user_id,
-    chatId: directChatId,
-    ...(seat ? { chatContext: seat } : {}),
-    // Minting still: the identity has no persona yet, and the cloud has no row to read one from.
+    guguAgentUserId: row.gugu_user_id, chatId: directChatId, ...(seat ? { chatContext: seat } : {}),
+    // Still minting: no persona yet, and no cloud row to read one from.
     ...(cloudStateByAgent.get(row.gugu_user_id) === 'pending' ? { agentIdentityFacts: { specialFocus: null } } : {}),
     event: { sessionId, agentUserId: row.gugu_user_id, displayName: row.name ?? '', chatId: directChatId },
   }
@@ -719,8 +711,7 @@ async function reuseSessionpageAgentBinding(
     })
   }
   mark('reuse-chats-resolved')
-  // A pre-cloud roster row has no stored state; its identity already landed. The row read above can predate a landing:
-  // a mint this process began (minting, or landed since) is the row's truth, and only one that failed is asked again.
+  // A pre-cloud roster row has no stored state; its identity already landed. Only a mint not begun here or failed is retried.
   const landed = !['pending', 'failed'].includes(cacheString(existing.cache, CLOUD_STATE_CACHE_KEY))
   const minted = cloudStateByAgent.get(existing.gugu_user_id)
   if (!landed && (minted ?? 'failed') === 'failed') retryReusedSessionpageCloudIdentity(info, deps, ctx, ownerAuth, existing)
