@@ -294,6 +294,12 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
   const spentReturns = useRef(0)
   /** The video element on screen, for the link's return to find one stuck on a line that died without a word. */
   const shownVideo = useRef<HTMLVideoElement | null>(null)
+  /**
+   * Where a streamed video stopped on a load that got nothing (MEDIA_ERR_SRC_NOT_SUPPORTED) the line cannot be told from
+   * (it began while the link was only in doubt): said as unavailable, and read again once on the link's next return. On a
+   * line that stays up it stays said: no return comes.
+   */
+  const unclearStop = useRef<number | null>(null)
   /** Where a video the line stopped was: the next video of the same file plays on from there, once (`onVideoLoaded`). */
   const [videoStartAt, setVideoStartAt] = useState<{ at: number }>()
   /** How many times the link came back during this read: a renewal compares it with its start (`@@@link-back`). */
@@ -336,12 +342,14 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
     waitingOnLine.current = false
     markLoad()
     spentReturns.current = linkReturns.current
+    unclearStop.current = null
     const stopBack = source.kind === 'hosted' ? () => undefined
       : onFileReadsBack(() => {
         if (!live) return
         linkReturns.current += 1
         if (waitingOnLine.current) { waitingOnLine.current = false; setAttempt((n) => n + 1) }
         else if (stuckOnLine()) readOnFromStop(shownVideo.current!)
+        else if (unclearStop.current !== null) { setVideoStartAt({ at: unclearStop.current }); setAttempt((n) => n + 1) }
         else backWhileReading = true
       })
     // A read that lands after the preview closed is released below; a failure then is not read again.
@@ -419,7 +427,8 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
   }
   const videoWaiting = (video: HTMLVideoElement) => {
     shownVideo.current = video
-    if (!streamed() || link.state() !== 'down') return
+    // A wait queued behind a pause (or the end) is no stop of the line's: a paused video stays paused, and is not replaced.
+    if (!streamed() || link.state() !== 'down' || video.paused || video.ended) return
     const current = shownRead.current
     setVideoStartAt({ at: video.currentTime })
     waitingOnLine.current = true
@@ -458,7 +467,10 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
       return
     }
     // The lease's expiry is on the backend's clock (`@@@server-clock`).
-    if (!current?.renew || serverNow() < (current.expiresAt ?? Infinity)) { fail(); return }
+    if (!current?.renew || serverNow() < (current.expiresAt ?? Infinity)) {
+      if (video.error?.code === MEDIA_ERR_SRC_NOT_SUPPORTED && current?.renew) unclearStop.current = stoppedAt
+      fail(); return
+    }
     video.dataset.renewing = 'true'
     const time = stoppedAt, playing = !video.paused
     try {

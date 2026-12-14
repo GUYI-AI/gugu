@@ -345,3 +345,34 @@ it('a streamed video still stuck when the link comes back is read again from its
   await act(async () => { again.dispatchEvent(new Event('loadedmetadata')) })
   expect(again.currentTime).toBe(61)
 })
+
+it('a streamed load that began with the link in doubt and got nothing is said unavailable, and read again once on the next return', async () => {
+  link.socketEnded(true, link.proofs()) // the link in doubt before the load begins
+  await open(null, { kind: 'file', fileName: 'clip.mp4', mimeType: 'video/mp4', sizeBytes: 250_000_000, source: { kind: 'item', itemId: 'v14' } })
+  const video = harness.container.querySelector('video')!
+  Object.defineProperty(video, 'currentTime', { value: 0, writable: true, configurable: true })
+  await failWith(video, 4, 0)
+  expect(harness.container.textContent).toContain('attachmentView.fileUnavailable')
+  expect(read.videos).toBe(1)
+  await act(async () => { link.os(true) }) // the line proven again
+  await settle()
+  expect(read.videos).toBe(2)
+  // Got nothing again on a line that stays up: it stays said, no return comes to read it again.
+  await failWith(harness.container.querySelector('video')!, 4, 0)
+  expect(read.videos).toBe(2)
+})
+
+it('a wait queued behind a pause is no stop of the line\'s: the paused video stays, and is not read again', async () => {
+  await open(null, { kind: 'file', fileName: 'clip.mp4', mimeType: 'video/mp4', sizeBytes: 250_000_000, source: { kind: 'item', itemId: 'v15' } })
+  const video = harness.container.querySelector('video')!
+  await act(async () => { video.dispatchEvent(new Event('loadedmetadata')) })
+  playing(video, 1.21, 2)
+  Object.defineProperty(video, 'paused', { value: true, configurable: true })
+  await act(async () => { link.os(false); video.dispatchEvent(new Event('waiting')) })
+  await settle()
+  expect(harness.container.textContent).not.toContain('chatArea.filePreview.offline')
+  await act(async () => { link.os(true) })
+  await settle()
+  expect(read.videos).toBe(1)
+  expect(harness.container.querySelector('video')).toBe(video)
+})
