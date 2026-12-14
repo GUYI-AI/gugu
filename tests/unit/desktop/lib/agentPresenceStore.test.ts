@@ -783,7 +783,8 @@ describe('every cell comes to rest on what is true', () => {
   // push (S), the channel standing again (R), the reads out answered (X), the next read failing (F), the local session
   // binding / unbinding while the next holding is asked (B / U).
   type Step = ['C' | 'H', Fact] | ['L'] | ['S', string[]] | ['R'] | ['X'] | ['F'] | ['B'] | ['U']
-  type Script = { start: Fact; cold?: boolean; failFirst?: boolean; steps: Step[] }
+  /** `known`: the older difference under a terminal error (cold review 6323630366): what was drawn before it stays drawn. */
+  type Script = { start: Fact; cold?: boolean; failFirst?: boolean; known?: boolean; steps: Step[] }
   const scripts: Record<string, Script> = {
     'moved, its push lands while the first read is out': { start: at(4, 'device-a'), cold: true, steps: [['C', at(5, 'device-b')], ['X']] },
     'first read not_found, then a push on this computer': { start: 'not_found', steps: [['C', at(5, 'device-b')], ['X']] },
@@ -793,10 +794,10 @@ describe('every cell comes to rest on what is true', () => {
     'moved, then not_found with its push late': { start: at(1, 'device-a'), steps: [['C', at(2, 'device-b')], ['H', 'not_found'], ['X']] },
     // Known and older than this PR (cold review 6323630366), its smallest sequences: drawn, then not_found / unauthorized
     // by a read after the channel stands again or by a push.
-    'drawn, the channel stands again, the read says not_found': { start: at(1, 'device-a'), steps: [['H', 'not_found'], ['R'], ['X']] },
-    'drawn, not_found pushed': { start: at(1, 'device-a'), steps: [['C', 'not_found'], ['X']] },
-    'drawn, the channel stands again, the read says unauthorized': { start: at(1, 'device-a'), steps: [['H', 'unauthorized'], ['R'], ['X']] },
-    'drawn, unauthorized pushed': { start: at(1, 'device-a'), steps: [['C', 'unauthorized'], ['X']] },
+    'drawn, the channel stands again, the read says not_found': { start: at(1, 'device-a'), known: true, steps: [['H', 'not_found'], ['R'], ['X']] },
+    'drawn, not_found pushed': { start: at(1, 'device-a'), known: true, steps: [['C', 'not_found'], ['X']] },
+    'drawn, the channel stands again, the read says unauthorized': { start: at(1, 'device-a'), known: true, steps: [['H', 'unauthorized'], ['R'], ['X']] },
+    'drawn, unauthorized pushed': { start: at(1, 'device-a'), known: true, steps: [['C', 'unauthorized'], ['X']] },
     'moved, its push late, deleted before it lands': { start: at(1, 'device-a'), steps: [['H', at(2, 'device-b')], ['H', 'not_found'], ['L'], ['X'], ['X']] },
     'not_found pushed while a read is out': { start: at(1, 'device-a'), steps: [['R'], ['C', 'not_found'], ['X']] },
     'unauthorized, then visible again at the same revision': { start: at(9, 'device-a'), steps: [['C', 'unauthorized'], ['H', at(9, 'device-a')], ['R'], ['X']] },
@@ -819,11 +820,26 @@ describe('every cell comes to rest on what is true', () => {
     const steps = m === 'silent' && e === 'answered' ? [...middle, ['R'] as Step, ...end] : [...middle, ...end]
     for (const bind of [false, true]) scripts[`${s1} × ${m} × ${e}${bind ? ' × bound meanwhile' : ''}`] = { ...start, steps: [...(bind ? [['B'] as Step] : []), ...steps] }
   }
+  type Cell = NonNullable<ReturnType<typeof getAgentPresenceSnapshot>>
+  const look1 = (cell: Cell | null) => ({ status: cell?.status, label: cell?.presentation.label, revision: cell?.payload?.presenceRevision })
+  /** At rest, what a cell read from nothing draws from the same final facts; under a terminal error, the known difference. */
+  function sameAsFromNothing(drawn: Cell, truth: Cell, at: { id: string; fresh: string; known?: boolean; before: ReturnType<typeof look1> }): void {
+    if (!truth.error) {
+      expect({ status: drawn.status, label: drawn.presentation.label, error: drawn.error, revision: drawn.payload?.presenceRevision, actions: drawn.payload?.recentActions },
+        'what a cell read from nothing draws').toEqual({ status: truth.status, label: truth.presentation.label, error: truth.error, revision: truth.payload?.presenceRevision, actions: truth.payload?.recentActions })
+      return
+    }
+    expect(drawn.error?.replace(at.id, '<id>'), 'the same error as a cell read from nothing').toBe(truth.error.replace(at.fresh, '<id>'))
+    // Known and older than this PR (cold review 6323630366): under a terminal error, a cell that had a value keeps drawing
+    // it, one read from nothing is pending (applyError keeps the state drawn). Pinned here, not fixed by reading again.
+    expect(truth.status).toBe('pending')
+    if (at.known) expect(look1(drawn), 'known difference: what was drawn before the error stays drawn').toEqual(at.before)
+  }
   const cases = (['desktop', 'web'] as const).flatMap(platform => Object.keys(scripts).map(name => [platform, name] as const))
   let n = 0
 
   it.each(cases)('%s: %s', async (platform, name) => {
-    const { start, cold, failFirst, steps } = scripts[name]!
+    const { start, cold, failFirst, known, steps } = scripts[name]!
     const id = `true-${n}`, fresh = `fresh-${n++}`
     const facts = new Map<string, Fact>([[id, start]])
     const out: Array<{ ids: string[]; snap: Map<string, Fact> | null; resolve: (value: unknown) => void }> = []
@@ -855,6 +871,7 @@ describe('every cell comes to rest on what is true', () => {
     const stop = await listening(), away = look([id])
     await vi.advanceTimersByTimeAsync(failFirst ? 1_100 : 0) // a failed first read is retried on the clock
     held = true
+    const before = look1(getAgentPresenceSnapshot(id)) // what was drawn before any step: kept under a known terminal error
     for (const step of steps) {
       if (step[0] === 'C' || step[0] === 'H') { facts.set(id, step[1]); if (step[0] === 'C') pushes([id], () => wire(id, step[1])); else late.push(step[1]) }
       else if (step[0] === 'L') { const fact = late.shift()!; pushes([id], () => wire(id, fact)) }
@@ -864,6 +881,10 @@ describe('every cell comes to rest on what is true', () => {
       else if (step[0] === 'F') failNext = true
       else binding = step[0] === 'B' ? 'bind' : 'unbind'
       await vi.advanceTimersByTimeAsync(0)
+    }
+    if (known && late.length) { // the error came by a read: drawn so before the late pushes land
+      expect(getAgentPresenceSnapshot(id)?.error).toBeTruthy()
+      expect(look1(getAgentPresenceSnapshot(id)), 'known difference, before the late push: what was drawn stays').toEqual(before)
     }
     held = false
     for (const fact of late.splice(0)) pushes([id], () => wire(id, fact))
@@ -879,19 +900,7 @@ describe('every cell comes to rest on what is true', () => {
     if (local) setLocalAgentStatus(fresh, local)
     const freshAway = look([fresh])
     await vi.advanceTimersByTimeAsync(60_000)
-    const drawn = getAgentPresenceSnapshot(id)!, truth = getAgentPresenceSnapshot(fresh)!
-    if (truth.error) {
-      expect(drawn.error?.replace(id, '<id>'), 'the same error as a cell read from nothing').toBe(truth.error.replace(fresh, '<id>'))
-      // Known and older than this PR (cold review 6323630366): under a terminal error, a cell that had a value keeps drawing
-      // it, one read from nothing is pending (applyError keeps the state drawn). Pinned here, not fixed by reading again.
-      expect(truth.status).toBe('pending')
-      if (drawn.payload) expect(drawn.status, 'known difference: a cell that had a value keeps drawing it').not.toBe('pending')
-      else expect(drawn.status).toBe('pending')
-    }
-    else {
-      expect({ status: drawn.status, label: drawn.presentation.label, error: drawn.error, revision: drawn.payload?.presenceRevision, actions: drawn.payload?.recentActions },
-        'what a cell read from nothing draws').toEqual({ status: truth.status, label: truth.presentation.label, error: truth.error, revision: truth.payload?.presenceRevision, actions: truth.payload?.recentActions })
-    }
+    sameAsFromNothing(getAgentPresenceSnapshot(id)!, getAgentPresenceSnapshot(fresh)!, { id, fresh, known, before })
     freshAway(); away(); stop()
     setLocalAgentStatus(id, null); setLocalAgentStatus(fresh, null)
   })
