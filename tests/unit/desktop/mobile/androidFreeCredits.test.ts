@@ -18,6 +18,7 @@ const h = vi.hoisted(() => {
     deviceId: vi.fn(async () => ({ id: 'android-id-1' })),
     refresh: vi.fn(async () => {}),
     warn: vi.fn(),
+    info: vi.fn(),
   }
 })
 vi.mock('@capacitor/core', () => ({ Capacitor: { getPlatform: () => h.platform, isPluginAvailable: () => true } }))
@@ -25,7 +26,7 @@ vi.mock('@gugu/core/cloud/optionalServices', () => ({ officialServicesEnabled: (
 vi.mock('@gugu/core/cloud/supabase', () => ({ createGuguSupabaseClient: h.client }))
 vi.mock('@/lib/authBoundedFetch', () => ({ authBoundedFetch: vi.fn() }))
 vi.mock('@/lib/billing', () => ({ refreshSpendingPower: h.refresh }))
-vi.mock('@/lib/log', () => ({ rendererLogger: () => ({ warn: h.warn, info: vi.fn() }) }))
+vi.mock('@/lib/log', () => ({ rendererLogger: () => ({ warn: h.warn, info: h.info }) }))
 vi.mock('@/lib/sessionPublication', () => ({
   getRendererSession: () => h.session,
   observeRendererSession: (listener: () => void) => {
@@ -37,8 +38,20 @@ vi.mock('../../../../apps/desktop/src/mobile/phone-device/nativePhoneActions', (
 
 const granted: RpcAnswer = { data: { status: 'granted', device_accounts: 1 }, error: null }
 const failed: RpcAnswer = { data: null, error: { message: 'fetch failed' } }
-/** Lets the claim chain (store, native id, WebCrypto digest, RPC) run; never a timer, so fake timers do not move. */
-const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve)) }
+const tick = () => new Promise(resolve => setImmediate(resolve))
+/** Waits (real clock, setImmediate) until `check` passes: the claim chain (store, native id, WebCrypto digest, RPC) takes
+ * a varying number of turns on a slow runner. Never a timer, so fake timers do not move. */
+async function until(check: () => unknown): Promise<void> {
+  const end = Date.now() + 5_000
+  for (;;) {
+    try { await check(); return } catch (error) { if (Date.now() > end) throw error }
+    await tick()
+  }
+}
+/** Lets a claim that should not happen get its chance to happen, before asserting it did not. */
+const settle = async () => { for (let i = 0; i < 200; i++) await tick() }
+/** Attempts finished so far: each ends in a warning (failed) or an info line (answered or cached). */
+const finished = () => h.warn.mock.calls.length + h.info.mock.calls.length
 const republish = () => { [...h.listeners].forEach(listener => listener()) }
 
 let module: {
@@ -71,7 +84,7 @@ afterEach(() => {
 
 it('claims once for the signed-in phone owner with the desktop device hash of ANDROID_ID', async () => {
   start()
-  await settle()
+  await until(() => expect(h.refresh).toHaveBeenCalledOnce())
   expect(h.client).toHaveBeenCalledWith(expect.objectContaining({ schema: 'billing' }))
   expect(h.rpc).toHaveBeenCalledExactlyOnceWith('claim_device_free_credits', { p_device_hash: await deviceClaimHash('android-id-1') })
   expect(h.refresh).toHaveBeenCalledOnce()
@@ -87,15 +100,13 @@ it('claims once for the signed-in phone owner with the desktop device hash of AN
 it('a failed first claim recovers without a restart, grants once and refreshes the balance', async () => {
   h.rpc.mockResolvedValueOnce(failed)
   start()
-  await settle()
-  expect(h.warn).toHaveBeenCalledOnce()
+  await until(() => expect(h.warn).toHaveBeenCalledOnce())
   expect(h.refresh).not.toHaveBeenCalled()
   await expect(module.readAndroidFreeCreditsStatus('owner')).resolves.toBeNull()
   // The network comes back: asked again in the same run.
   window.dispatchEvent(new Event('online'))
-  await settle()
+  await until(() => expect(h.refresh).toHaveBeenCalledOnce())
   expect(h.rpc).toHaveBeenCalledTimes(2)
-  expect(h.refresh).toHaveBeenCalledOnce()
   await expect(module.readAndroidFreeCreditsStatus('owner')).resolves.toBe('granted')
   republish()
   window.dispatchEvent(new Event('online'))
@@ -107,15 +118,16 @@ it('retries on its own after a failure (native id unreadable), bounded to three 
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   h.deviceId.mockRejectedValue(new Error('ANDROID_ID unavailable'))
   start()
-  await settle()
+  // Each step moves the clock only after the attempt before it has failed and set its retry.
+  await until(() => expect(finished()).toBe(1))
   expect(h.deviceId).toHaveBeenCalledTimes(1)
   await vi.advanceTimersByTimeAsync(15_000)
-  await settle()
+  await until(() => expect(finished()).toBe(2))
   expect(h.deviceId).toHaveBeenCalledTimes(2)
   await vi.advanceTimersByTimeAsync(60_000)
-  await settle()
+  await until(() => expect(finished()).toBe(3))
   await vi.advanceTimersByTimeAsync(300_000)
-  await settle()
+  await until(() => expect(finished()).toBe(4))
   expect(h.deviceId).toHaveBeenCalledTimes(4)
   // Out of tries: neither time nor triggers ask again until the next start.
   await vi.advanceTimersByTimeAsync(3_600_000)
@@ -129,14 +141,13 @@ it('retries on its own after a failure (native id unreadable), bounded to three 
 it('an already_claimed answer from the server (grant landed, reply lost) refreshes the balance; a cached one does not', async () => {
   h.rpc.mockResolvedValueOnce({ data: { status: 'already_claimed', device_accounts: 1 }, error: null })
   start()
-  await settle()
-  expect(h.refresh).toHaveBeenCalledOnce()
+  await until(() => expect(h.refresh).toHaveBeenCalledOnce())
   await expect(module.readAndroidFreeCreditsStatus('owner')).resolves.toBe('already_claimed')
   // Next start (fresh module, same storage): known locally, no request, no refresh.
   vi.resetModules()
   const again = await import('../../../../apps/desktop/src/mobile/android-free-credits/startAndroidFreeCredits')
   stops.push(again.startAndroidFreeCredits())
-  await settle()
+  await until(() => expect(finished()).toBe(2))
   expect(h.rpc).toHaveBeenCalledOnce()
   expect(h.refresh).toHaveBeenCalledOnce()
 })
@@ -145,24 +156,22 @@ it('a remount while a claim is in flight does not send a second request', async 
   let answer!: (value: RpcAnswer) => void
   h.rpc.mockImplementationOnce(() => new Promise(resolve => { answer = resolve }))
   const stop = start()
-  await settle()
-  expect(h.rpc).toHaveBeenCalledOnce()
+  await until(() => expect(h.rpc).toHaveBeenCalledOnce())
   stop()
   start()
   await settle()
   expect(h.rpc).toHaveBeenCalledOnce()
   answer(granted)
-  await settle()
-  expect(h.refresh).toHaveBeenCalledOnce()
+  await until(() => expect(h.refresh).toHaveBeenCalledOnce())
   await expect(module.readAndroidFreeCreditsStatus('owner')).resolves.toBe('granted')
 })
 
 it('claims for the next account after a switch, keeping each account its own record', async () => {
   start()
-  await settle()
+  await until(() => expect(h.refresh).toHaveBeenCalledTimes(1))
   h.session = { user: { id: 'second' }, access_token: h.personalToken }
   republish()
-  await settle()
+  await until(() => expect(h.refresh).toHaveBeenCalledTimes(2))
   expect(h.rpc).toHaveBeenCalledTimes(2)
   await expect(module.readAndroidFreeCreditsStatus('second')).resolves.toBe('granted')
   h.session = { user: { id: 'owner' }, access_token: h.personalToken }
