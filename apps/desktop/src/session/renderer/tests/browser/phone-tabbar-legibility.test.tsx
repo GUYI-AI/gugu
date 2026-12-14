@@ -124,6 +124,9 @@ it('centers each tab slot and raises the painted label to the signed baseline', 
     const label = item.querySelector<HTMLElement>(':scope > span:last-child')!
     const offset = new DOMMatrixReadOnly(getComputedStyle(label).transform).m42
     expect(offset).toBe(-5)
+    expect(label.getBoundingClientRect().height).toBe(14)
+    expect(getComputedStyle(label).lineHeight).toBe('14px')
+    expect(getComputedStyle(label).flexShrink).toBe('0')
     const above = icon.top - box.top
     const below = box.bottom - (label.getBoundingClientRect().bottom - offset)
     expect(Math.abs(above - below), `top ${above} / bottom ${below}`).toBeLessThanOrEqual(1)

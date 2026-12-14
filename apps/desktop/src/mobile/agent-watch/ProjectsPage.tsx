@@ -256,7 +256,7 @@ export const ProjectsPage = observer(function ProjectsPage({
           <IconButton
             size="md"
             aria-label={t('shell.newAgent')}
-            className="gg-phone-project-create" data-testid="agent-watch-create-session"
+            className="gg-phone-project-create" data-phone-header-round="" data-testid="agent-watch-create-session"
             onClick={onCreate}
           >
             <Plus />

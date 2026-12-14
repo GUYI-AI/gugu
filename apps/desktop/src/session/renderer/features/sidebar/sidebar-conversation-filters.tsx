@@ -74,7 +74,7 @@ export function FilterControls({ phone = false, extra }: { phone?: boolean; extr
 }
 
 function FilterTrigger({ phone, label, allLabel, showMessages }: { phone: boolean; label: string; allLabel: string; showMessages: boolean }) {
-  if (phone) return <DropdownMenu.Trigger aria-label={label}><ListTree />{showMessages && <span>{allLabel}</span>}</DropdownMenu.Trigger>;
+  if (phone) return <DropdownMenu.Trigger data-phone-filter-trigger="" aria-label={label}><ListTree />{showMessages && <span>{allLabel}</span>}</DropdownMenu.Trigger>;
   return <DropdownMenu.Trigger
     openOnHover
     delay={100}

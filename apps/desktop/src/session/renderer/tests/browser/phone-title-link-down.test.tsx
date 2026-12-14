@@ -61,6 +61,14 @@ it.each([['zh-CN', 'light', 348], ['zh-CN', 'dark', 375], ['en-US', 'light', 375
   await act(async () => link.os(false))
   // Drawn once the link has been down 2 s (@@@shown-down).
   await vi.waitFor(() => expect(harness.container.querySelector('[data-testid="link-down"]')).not.toBeNull(), { timeout: 3_000 })
+  if (width === 348) {
+    const filter = harness.container.querySelector<HTMLElement>('[data-phone-filter-trigger]')!
+    const label = filter.querySelector('span')!.getBoundingClientRect()
+    const button = filter.getBoundingClientRect()
+    const face = getComputedStyle(filter, '::before')
+    expect([button.height, face.top, face.bottom]).toEqual([33, '2.5px', '2.5px'])
+    expect(label.top + label.height / 2).toBeCloseTo(button.top + button.height / 2, 1)
+  }
   if (width === 348 && import.meta.env.VITE_PHONE_2694_A_CAPTURE) {
     expect(innerWidth).toBe(348)
     expect(innerHeight).toBe(694)

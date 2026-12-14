@@ -1,8 +1,8 @@
 /* Geometry shared by the two list roots. Detail headers, composer and desktop keep their own rulers. */
 [data-phone-shell] [data-phone-root-list] .gg-pane-header[data-mobile] {
-  min-height: 52px;
+  min-height: var(--phone-header-height);
   height: auto;
-  padding: 4px 8px;
+  padding: var(--phone-header-inset) 8px;
   gap: 0;
 }
 [data-phone-shell] [data-phone-root-list] .gg-pane-header .gg-pane-heading-title[data-title-level='page'] {
@@ -16,7 +16,7 @@
   letter-spacing: -0.02em;
 }
 [data-phone-shell] [data-phone-root-list='chats'] .gg-pane-header[data-mobile] {
-  min-height: 48px;
+  min-height: calc(var(--phone-header-height) - var(--phone-header-inset));
   padding-bottom: 0;
 }
 [data-phone-shell] .gg-phone-inbox-title {
@@ -60,8 +60,8 @@
   align-self: center;
   background: transparent;
   color: var(--fg);
-  min-width: 44px;
-  height: 44px;
+  min-width: var(--phone-header-hit-size);
+  height: var(--phone-header-hit-size);
   padding: 0;
 }
 [data-phone-shell] .gg-phone-running-only > span {
@@ -78,25 +78,10 @@
 }
 [data-phone-shell] .gg-phone-running-only[aria-pressed='true'] > span { background: var(--fg); color: var(--bg); }
 [data-phone-shell] [data-phone-root-list='chats'] .gg-pane-actions { gap: 0; }
-[data-phone-shell] [data-phone-root-list='chats'] .gg-pane-actions .gg-icon-btn {
-  position: relative;
-  isolation: isolate;
-  padding: 0;
-  width: 44px;
-  height: 44px;
-  border-radius: 100%;
-  color: var(--fg);
-  background: transparent;
-  box-shadow: none;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-[data-phone-shell] [data-phone-root-list] .gg-pane-actions .gg-icon-btn svg { width: 20px; height: 20px; }
-[data-phone-shell] [data-phone-root-list] .gg-pane-actions .gg-icon-btn::before,
+[data-phone-shell] [data-phone-root-list='chats'] .gg-pane-actions .gg-icon-btn { color: var(--fg); }
 [data-phone-shell] .gg-phone-filters button:not(.gg-phone-running-only)::before {
   content: '';
   position: absolute;
-  inset: 4px;
   z-index: -1;
   border-radius: 100px;
   background: var(--phone-glass);
@@ -138,8 +123,14 @@
 [data-phone-shell] .gg-phone-filters button:not(.gg-phone-running-only) svg { width: 16px; height: 16px; }
 @media (min-width: 331px) {
   [data-phone-shell] [data-phone-root-list='chats'] .gg-phone-filters { padding-block-end: 0; }
-  [data-phone-shell] [data-phone-root-list='chats'] .gg-phone-filters > button:not(.gg-phone-running-only) { min-height: 33px; padding-block-start: 7px; }
+  [data-phone-shell] [data-phone-root-list='chats'] .gg-phone-filters > button:not(.gg-phone-running-only, [data-phone-filter-trigger]) { min-height: 33px; padding-block-start: 7px; }
 }
+[data-phone-shell] .gg-phone-filters > button[data-phone-filter-trigger] {
+  block-size: 33px;
+  min-block-size: 33px;
+  padding-block: 0;
+}
+[data-phone-shell] .gg-phone-filters > button[data-phone-filter-trigger]::before { inset: 2.5px 0; }
 [data-phone-shell] [data-phone-root-list='chats'] .gg-list-row[data-mobile] {
   min-height: 64px;
   padding: 8px 16px;

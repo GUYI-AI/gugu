@@ -1039,6 +1039,7 @@ function renderPhoneAppSheet({
         <PaneHeader
           mobile
           divider
+          data-phone-header-row=""
           title={openedPhoneApp.name}
           leading={<RightPanelBackButton onBack={() => setOpenedPhoneApp(null)} />}
           actions={(

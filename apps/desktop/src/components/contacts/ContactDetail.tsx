@@ -409,6 +409,7 @@ export function ContactDetail({
       {/* @@@1238-top 详情列头与会话头同高同线(--pane-header-h + divider),标题走 PaneHeader 的字阶。 */}
       <PaneHeader
         divider={!phoneDirectory}
+        data-phone-header-row={mobile && phoneDirectory ? '' : undefined}
         mobile={mobile}
         title={shownName}
         leading={mobile && onBack ? <PaneBackButton label={ct('panel.backToContactList')} onBack={onBack} phonePage={phoneDirectory} /> : undefined}

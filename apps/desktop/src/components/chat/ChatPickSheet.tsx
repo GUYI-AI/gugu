@@ -185,9 +185,9 @@ function PickerSearch({ props, mobile, clearLabel, onKeyDown }: {
 
 function pickerHeader(props: ChatPickSheetProps, mobile: boolean, closeLabel: string) {
   const leadingTitle = mobile && props.mobileLeadingTitle
-  const close = <IconButton aria-label={closeLabel} onClick={props.onClose}><X size={18} /></IconButton>
+  const close = <IconButton data-phone-header-round={mobile ? '' : undefined} aria-label={closeLabel} onClick={props.onClose}><X size={18} /></IconButton>
   return (
-    <div className={cn('gg-chat-picker-header flex items-center gap-2', mobile ? '!px-3 !pt-3 !pb-2' : '!px-5 !pt-4 !pb-3', leadingTitle && 'gg-phone-pick-header')}>
+    <div data-phone-header-row={mobile ? '' : undefined} className={cn('gg-chat-picker-header flex items-center gap-2', mobile ? '!px-3 shrink-0' : '!px-5 !pt-4 !pb-3', leadingTitle && 'gg-phone-pick-header')}>
       {mobile ? close : null}
       <h3 className={cn('m-0 min-w-0 flex-1 truncate text-[length:var(--font-heading)] font-semibold text-[var(--fg)]', mobile && !leadingTitle && 'text-center')}>{props.title}</h3>
       {props.headerAction}

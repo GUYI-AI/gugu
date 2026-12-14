@@ -25,7 +25,7 @@ function ContactsLetterPicker({ present, onPick }: { present: Set<string>; onPic
       <Button size="lg" variant="secondary" className="gg-contacts-letter-trigger" aria-label={t('panel.jumpToLetter')} onClick={() => setOpen(true)}>A–Z</Button>
       {open && <Sheet onClose={() => setOpen(false)} ariaLabel={t('panel.jumpToLetter')} mobileFitContent>
         <div className="gg-contacts-letter-picker">
-          <PaneHeader mobile title={t('panel.jumpToLetter')} titleLevel="panel" leading={<IconButton size="md" aria-label={t('panel.backToContacts')} onClick={() => setOpen(false)}><ChevronLeft /></IconButton>} />
+          <PaneHeader mobile data-phone-header-row="" title={t('panel.jumpToLetter')} titleLevel="panel" leading={<IconButton size="md" aria-label={t('panel.backToContacts')} onClick={() => setOpen(false)}><ChevronLeft /></IconButton>} />
           <div className="gg-contacts-letter-grid">
             {LETTERS.map((letter) => <Button key={letter} size="lg" variant="ghost" disabled={!present.has(letter)} onClick={() => { onPick(letter); setOpen(false) }}>{letter}</Button>)}
           </div>

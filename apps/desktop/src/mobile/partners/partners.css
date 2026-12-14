@@ -90,9 +90,9 @@
   background: var(--bg);
 }
 [data-phone-shell] .gg-partner-page .gg-pane-header[data-mobile] {
-  min-height: 52px;
+  min-height: var(--phone-header-height);
   height: auto;
-  padding: 4px 8px;
+  padding: var(--phone-header-inset) 8px;
   gap: 12px;
 }
 [data-phone-shell] .gg-partner-page .gg-pane-header[data-mobile] .gg-pane-title {
@@ -197,13 +197,10 @@
 [data-phone-shell] [data-phone-directory-profile] .gg-c-cpane-alias svg { opacity: 1; }
 
 [data-phone-shell] [data-phone-directory-profile] .gg-pane-header[data-inline] {
-  padding-inline: 12px 20px;
+  padding: var(--phone-header-inset) 20px var(--phone-header-inset) 12px;
+  min-height: var(--phone-header-height);
+  height: auto;
   gap: 12px;
-}
-[data-phone-shell] [data-phone-directory-profile] .gg-pane-header[data-inline] > [data-slot='icon-button'] {
-  flex: 0 0 44px;
-  min-height: 44px;
-  border-radius: 50%;
 }
 [data-phone-shell] [data-phone-directory-profile] .gg-common-groups-label { letter-spacing: -0.025em; }
 [data-phone-shell] [data-phone-directory-profile] .gg-directory-group-row {

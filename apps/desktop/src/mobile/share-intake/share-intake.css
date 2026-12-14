@@ -91,8 +91,6 @@
 }
 :root[data-phone-root] .gg-phone-share-picker .gg-chat-picker-header {
   gap: 12px;
-  min-height: 64px;
-  padding-block: 8px !important;
 }
 :root[data-phone-root] .gg-phone-share-picker .gg-si-preview {
   /* Signed page body inset (8px) + quote margin (12px). */
@@ -148,13 +146,7 @@
 }
 
 :root[data-phone-root] .gg-phone-share-picker .gg-chat-picker-header > [data-slot='icon-button'] {
-  border-radius: 50%;
-  background: var(--card);
   color: var(--fg);
-}
-:root[data-phone-root] .gg-phone-share-picker .gg-chat-picker-header > [data-slot='icon-button'] svg {
-  width: 22px;
-  height: 22px;
 }
 :root[data-phone-root] .gg-phone-share-picker .gg-chat-picker-header > [data-slot='icon-button'] svg path { stroke-width: 1.75; }
 :root[data-phone-root] .gg-phone-share-picker .gg-share-search-clear svg {

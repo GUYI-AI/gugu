@@ -38,8 +38,8 @@
   font-weight: 500;
 }
 [data-phone-shell] .gg-phone-projects .gg-aw .gg-pane-header[data-mobile] {
-  padding: 10px 12px 4px;
-  min-height: 52px;
+  padding: var(--phone-header-inset) 12px;
+  min-height: var(--phone-header-height);
   height: auto;
   gap: 12px;
 }
@@ -49,8 +49,8 @@
   line-height: var(--phone-name-line);
 }
 [data-phone-shell] .gg-phone-projects .gg-aw .gg-phone-project-create > svg {
-  width: 22px;
-  height: 22px;
+  width: var(--phone-header-icon-size);
+  height: var(--phone-header-icon-size);
   color: var(--fg);
 }
 [data-phone-shell] .gg-phone-projects .gg-aw .gg-aw-body {
@@ -159,7 +159,8 @@
 
 :root[data-phone-root] [data-phone-group-members] > :first-child {
   gap: 12px;
-  padding-block-start: 10px;
+  padding-block: var(--phone-header-inset);
+  min-height: var(--phone-header-height);
 }
 :root[data-phone-root] [data-phone-group-members] > :first-child > [data-slot='icon-button'] {
   min-inline-size: var(--control-h-touch);

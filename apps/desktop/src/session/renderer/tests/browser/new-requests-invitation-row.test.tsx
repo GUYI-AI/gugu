@@ -84,11 +84,20 @@ it('opens the existing desktop Requests page from an outside request without cli
 });
 
 it('opens the same Requests page in the phone Partners stack', async () => {
-  await page.viewport(390, 844);
+  await page.viewport(348, 694);
+  document.documentElement.setAttribute('data-phone-root', '');
   const user = { id: 'user-1', email: 'user@example.test', nickname: 'User', gugu_number: 100000 };
   harness = createReactHarness();
   await renderWithAppProviders(harness, <PhonePartnersPage user={user} active onPushedChange={vi.fn()} scanSeed={{ route: { nav: 'new_requests' }, token: 1 }} />, { contacts: {} });
   await expect.element(page.getByRole('tab', { name: i18n.t('contacts:friendRequests.groupTab'), selected: true })).toBeInTheDocument();
+  const back = harness.container.querySelector<HTMLElement>('[data-phone-header-row] [data-phone-header-round]')!;
+  const header = back.closest('[data-phone-header-row]')!.getBoundingClientRect();
+  const hit = back.getBoundingClientRect();
+  const icon = back.querySelector('svg')!.getBoundingClientRect();
+  const face = getComputedStyle(back, '::before');
+  expect([hit.width, hit.height, icon.width, icon.height]).toEqual([44, 44, 20, 20]);
+  expect(hit.top + hit.height / 2 - header.top).toBe(26);
+  expect([face.top, face.right, face.bottom, face.left]).toEqual(['4px', '4px', '4px', '4px']);
 });
 
 
