@@ -10,7 +10,7 @@ import { BrowserKernelSettings } from './BrowserKernelSettings';
 
 /** Device-owned status, without a snapshot: installation progress must be read from the current installer. */
 const kernelStatus = replica({
-  name: 'browserKernelStatus', scope: 'device', refreshEvery: 500, refreshOnFocus: true, keep: 60_000,
+  name: 'browserKernelStatus', scope: 'device', refreshEvery: 500, keep: 60_000,
   read: () => rpc.browser.kernelStatus(),
 });
 

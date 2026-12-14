@@ -5,7 +5,9 @@
  */
 export function shortenPath(path: string | null, unknownLabel: string): string {
   if (!path) return unknownLabel;
-  const segments = path.split('/').filter(Boolean);
+  // A backslash is a valid filename character on POSIX. Normalize only Windows drive and UNC paths for display.
+  const display = /^(?:[a-z]:[\\/]|\\\\)/i.test(path) ? path.replaceAll('\\', '/') : path;
+  const segments = display.split('/').filter(Boolean);
   if (segments.length <= 2) return path;
   return `…/${segments.slice(-2).join('/')}`;
 }

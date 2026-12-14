@@ -7,6 +7,9 @@ import { replica } from '../replica'
 export const attachmentState = replica({
   name: 'attachment-state',
   scope: 'account',
+  toldBy: 'log',
+  // A session's file is named by its content: answered here. Every other source is a cloud file.
+  networkMode: (_sourceKey: string, source: AttachmentSource) => (source.kind === 'session-file' ? 'always' : 'online'),
   read: (_accountId, _sourceKey: string, source: AttachmentSource) => attachmentMetadata(source),
   keep: 5 * 60_000,
 })

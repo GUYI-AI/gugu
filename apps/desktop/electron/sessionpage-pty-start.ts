@@ -11,10 +11,10 @@ import {
   provisionSessionpageAgentForSession,
   type SessionpageProvisionDeps,
 } from './sessionpage/emdash-agent-provisioning'
-import type { CodexPtyOverride } from './sessionpage/codex-pty-provisioning'
 import {
   startSessionTuiHost,
   type SessionTuiHostContext,
+  type SessionTuiHostOverride,
   type SessionTuiStartInfo as EmdashPtySessionpageStartInfo,
 } from './sessionpage/session-tui-host-start'
 import type { SessionpagePlatformHooks } from './sessionpage/sessionpage-platform-hooks'
@@ -183,7 +183,7 @@ export interface SessionpagePtyHookDeps {
 
 export function createSessionpagePtyHook(deps: SessionpagePtyHookDeps) {
   const { autonomyDebugLogger, sessionpagePlatformHooks, sessionTuiHostContext } = deps
-  return async (info: EmdashPtySessionpageStartInfo): Promise<CodexPtyOverride | null> => {
+  return async (info: EmdashPtySessionpageStartInfo): Promise<SessionTuiHostOverride | null> => {
     if (process.env.GUGU_DEBUG_AUTONOMY === '1') {
       autonomyDebugLogger.warn({
         sessionId: info.sessionId,
@@ -204,9 +204,18 @@ export function createSessionpagePtyHook(deps: SessionpagePtyHookDeps) {
     })
     platformPromise.catch(() => undefined)
     const providerStartedAt = Date.now()
-    const overridePromise = startSessionTuiHost(sessionTuiHostContext, info, platformPromise.then((it) => it.platform))
+    const forProvider = platformPromise.then(it => it.platform)
+    forProvider.catch(() => undefined)
+    const overridePromise = startSessionTuiHost(sessionTuiHostContext, info, forProvider)
     overridePromise.catch(() => undefined)
-    const [{ platform, reusedHeld }, override] = await Promise.all([platformPromise, overridePromise])
+    const [{ platform, reusedHeld }, override] = await Promise.all([platformPromise, overridePromise]).catch(async error => {
+      // The provider can fail before the concurrent issue finishes, before local-session owns teardown.
+      const issued = await platformPromise.catch(() => null)
+      if (issued && !issued.reusedHeld && issued.platform.accessSessionId) {
+        await sessionpagePlatformHooks.release(info.sessionId, issued.platform.accessSessionId)
+      }
+      throw error
+    })
     const providerMs = Date.now() - providerStartedAt
     createLogger('sessionpage/pty-start').info({
       sessionId: info.sessionId,

@@ -9,7 +9,8 @@ import { groupAnnouncements } from '../../lib/groupAnnouncements'
 import { ChatDetailsQuickActions } from './ChatDetailsQuickActions'
 import { ChatManagementActions } from './ChatManagementActions'
 import { GroupHeader } from './GroupHeader'
-import { GroupMembersBlock } from './GroupInfoRows'
+import { GroupAliasRow, GroupMembersBlock } from './GroupInfoRows'
+import { firstLine } from './useGroupChatSettings'
 
 interface GroupDetailsMainProps {
   chat: ChatItem
@@ -36,14 +37,9 @@ interface GroupDetailsMainProps {
   errorLine: ReactNode
 }
 
-function firstLine(text: string | null | undefined): string | null {
-  const line = text?.split('\n').find((part) => part.trim())
-  return line?.trim() || null
-}
-
 /**
- * 群的「详情」首页,照第 16 版设计稿:群头像(管理员点了换、拖图片换)+ 群名(点了改)+ 设置备注;群成员块;四格快捷操作;
- * 公告 / 协作规则 / 群描述 / 群管理;「聊天」一组(通知三档、置顶、清空);最后红色的退出 / 解散。每一项都是原来那一页的同一个
+ * 群的「详情」首页,照第 16 版设计稿:群头像(管理员点了换、拖图片换)+ 群名(点了改);群成员块;四格快捷操作;
+ * 公告 / 协作规则 / 群描述 / 我的备注 / 群管理;「聊天」一组(通知三档、置顶、清空);最后红色的退出 / 解散。每一项都是原来那一页的同一个
  * 动作(GroupMembersSection 把它们交进来),这里只管画法。手机的群信息页照旧。
  */
 export function GroupDetailsMain(props: GroupDetailsMainProps) {
@@ -67,6 +63,7 @@ export function GroupDetailsMain(props: GroupDetailsMainProps) {
           end={props.folderSummary} onClick={props.onOpenFolders} />
         <DetailsRow icon={<Info />} label={t('group.settings.description')} testId="group-settings-description" chevron onClick={() => props.onOpenText('description')}
           end={settings ? firstLine(settings.description) ?? t('group.settings.descriptionUnset') : undefined} />
+        <GroupAliasRow chat={chat} />
         {props.manager && settings ? <DetailsRow icon={<Shield />} label={t('group.settings.manage')} testId="group-settings-manage" chevron onClick={() => props.onOpenPage('manage')} /> : null}
       </DetailsList>
       <DetailsGroupTitle>{t('group.settings.sectionChat')}</DetailsGroupTitle>

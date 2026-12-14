@@ -1,15 +1,19 @@
 import type { TFunction } from 'i18next'
-import { Copy, Download, ExternalLink, FolderOpen, GitFork, Image, Globe, MessageSquare, Pencil, Reply, Share, SquareCheck, Star, TextCursorInput, Trash, type IconComponent } from '@/lib/icons'
+import { AppWindow, Copy, Download, ExternalLink, FolderOpen, GitFork, Image, MessageSquare, Pencil, Reply, Share, SquareCheck, Star, TextCursorInput, Trash, type IconComponent } from '@/lib/icons'
+import { REVEAL_LABEL_KEY } from '@renderer/lib/local-file-actions'
+import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { confirmDanger } from '../../lib/confirmDanger'
 
-export type AttachmentMenu = 'file' | 'image' | 'image-only'
+/**
+ * What the menu is about (@@@menu-target, `messageMenuTarget`): the message (default), the words picked, a link, or a file —
+ * a picture's own rows, and on a phone a picture with no words, whose press is also its message's only menu.
+ */
+export type MessageMenuAbout = 'message' | 'selection' | 'link' | 'file' | 'image' | 'image-only'
 
 export type MessageActionTarget = {
-  attachmentMenu?: AttachmentMenu
+  about?: MessageMenuAbout
   isRetracted: boolean
   content: string | null
-  /** Limit the menu to handlers for the captured text selection. */
-  hasSelection?: boolean
   onReply?: () => void
   /** Quote the selected words: a reply to the message that carries only them. */
   onQuoteSelection?: () => void
@@ -18,11 +22,15 @@ export type MessageActionTarget = {
   onCopy?: (content?: string) => void
   /** 手机才有:收起菜单,在气泡上原地选字(手机长按就是菜单,平时气泡不能选字)。 */
   onSelectText?: () => void
+  /** The link under the pointer (@@@link-menu): a web page, a file named by its path, or another link (a chat's file, a message). */
+  linkKind?: 'web' | 'path' | 'other'
   onCopyLink?: () => void
-  /** The link's own click: in Gugu's browser for a web link. */
-  onOpenLink?: () => void
   /** A web link in the system browser. */
   onOpenLinkSystem?: () => void
+  /** A linked file of this computer in its default app. */
+  onOpenLinkWithApp?: () => void
+  /** A linked file of this computer shown in Finder / Explorer / the file manager. */
+  onRevealLink?: () => void
   onForward?: () => void
   /** A chat message a person can star: null while whether it is starred is being read. */
   starred?: boolean | null
@@ -38,8 +46,6 @@ export type MessageActionTarget = {
   onOpenTopic?: () => void
   /** The task timeline: quote the whole message into its composer as markdown. */
   onQuoteToComposer?: () => void
-  /** The task timeline: open the file this message carries, the way its card opens it. */
-  onOpenFile?: () => void
   /** The task timeline: edit one's own message and resend from there. */
   onEditMessage?: () => void
   /** The task timeline: fork this whole task. */
@@ -53,23 +59,18 @@ export type MessageActionItem = {
   onSelect?: () => void
   disabled?: boolean
   danger?: boolean
-  /** 桌面菜单里收进「更多」;手机长按的列表平铺,不看这一项。 */
+  /** 收进「更多」:桌面菜单的子菜单,手机长按格子里的「更多」那一格。 */
   fold?: true
 }
 
 /** 一条消息能做的事。右键 / ⋯ / 长按 / 文件预览共用,按提供的 handler 取适合当前场景的动作。 */
-export function messageActionItems(input: MessageActionTarget, t: TFunction<'messaging'>): MessageActionItem[] {
-  // A selection is copied, quoted (only the words picked) or commented on: 复制 · 引用 · 评论.
-  const target: MessageActionTarget = input.hasSelection ? {
-    isRetracted: input.isRetracted, content: input.content,
-    onCopy: input.onCopy, onQuoteSelection: input.onQuoteSelection, onQuoteToComposer: input.onQuoteToComposer, onCommentSelection: input.onCommentSelection,
-    onCopyLink: input.onCopyLink, onOpenLink: input.onOpenLink, onOpenLinkSystem: input.onOpenLinkSystem,
-  } : input
-  const hasContent = !!target.content && !target.isRetracted
+export function messageActionItems(target: MessageActionTarget, t: TFunction<'messaging'>): MessageActionItem[] {
+  // A file's or a picture's menu acts on the file: it has content though its message has no words (a task's upload).
+  const hasContent = (!!target.content || FILE_ABOUTS.has(target.about)) && !target.isRetracted
   const items: MessageActionItem[] = []
   const add = (key: string, icon: IconComponent, onSelect?: () => void,
-    flags: Pick<MessageActionItem, 'disabled' | 'danger' | 'fold'> = {}, label = `message.actions.${key}`) => {
-    if (onSelect) items.push({ key, icon, label: t(label), onSelect, ...flags })
+    flags: Pick<MessageActionItem, 'disabled' | 'danger' | 'fold'> = {}, label = t(`message.actions.${key}`)) => {
+    if (onSelect) items.push({ key, icon, label, onSelect, ...flags })
   }
   const needsMessage = { disabled: target.isRetracted }
   const needsContent = { disabled: !hasContent }
@@ -78,22 +79,22 @@ export function messageActionItems(input: MessageActionTarget, t: TFunction<'mes
   // @@@menu-order: keep frequent actions in place when a selection or link adds its own rows.
   add('reply', Reply, target.onReply, needsMessage)
   add('copy', Copy, target.onCopy, needsContent)
-  add('quoteSelection', Reply, target.onQuoteSelection, needsMessage, 'message.actions.quoteToComposer')
+  add('quoteSelection', Reply, target.onQuoteSelection, needsMessage, t('message.actions.quoteToComposer'))
   add('quoteToComposer', Reply, target.onQuoteToComposer, needsContent)
   add('comment', MessageSquare, target.onCommentSelection, needsMessage)
   add('selectText', TextCursorInput, target.onSelectText, needsContent)
-  // The link actions use the same order as the standalone link menu.
-  add('openLink', Globe, target.onOpenLink, needsMessage)
+  // A link's rows are what its click cannot do (its click opens it): the system browser, the default app, Finder, copy.
+  const path = target.linkKind === 'path'
   add('openLinkSystem', ExternalLink, target.onOpenLinkSystem, needsMessage)
-  add('copyLink', Copy, target.onCopyLink, needsMessage)
+  add('openLinkWithApp', AppWindow, target.onOpenLinkWithApp, needsMessage, translateSessionMessage('transcript.outputMenu.app'))
+  add('revealLink', FolderOpen, target.onRevealLink, needsMessage, translateSessionMessage(REVEAL_LABEL_KEY))
+  add('copyLink', Copy, target.onCopyLink, needsMessage, path ? translateSessionMessage('session.copyPath') : t('message.actions.copyLink'))
   add('forward', Share, target.onForward, needsContent)
   if (target.onStar) add(target.starred ? 'unstar' : 'star', Star, () => target.onStar!(!target.starred), { disabled: target.isRetracted || target.starred == null })
   add('openTopic', MessageSquare, target.onOpenTopic, needsMessage)
-  // Opening or saving a file is often why its message menu was opened. Keep both actions visible.
-  add('openFile', ExternalLink, target.onOpenFile, needsMessage)
-  add('download', Download, target.onDownload, needsMessage, 'chatArea.filePreview.download')
+  add('download', Download, target.onDownload, needsMessage, t('chatArea.filePreview.download'))
   add('saveSticker', Image, target.onSaveSticker, needsMessage)
-  add('showInFolder', FolderOpen, target.onShowInFolder, {}, 'chatArea.filePreview.showInFolder')
+  add('showInFolder', FolderOpen, target.onShowInFolder, {}, t('chatArea.filePreview.showInFolder'))
   add('editMessage', Pencil, target.onEditMessage)
   add('forkTask', GitFork, target.onForkSession, more)
   add('select', SquareCheck, target.onSelect, more)
@@ -102,10 +103,22 @@ export function messageActionItems(input: MessageActionTarget, t: TFunction<'mes
     void confirmDanger({ title: t('message.actions.deleteTitle'), description: t('message.actions.deleteConfirm'), confirmLabel: t('message.actions.delete') })
       .then(ok => { if (ok) target.onDelete!() })
   }, { ...more, danger: true })
-  if (!target.attachmentMenu) return items
-  // The attachment has a smaller menu, but each row (eligibility, label and handler) is the same message action.
-  const keys = target.attachmentMenu === 'file' ? ['reply', 'forward', 'download']
-    : ['reply', 'forward', 'copy', 'download', 'saveSticker']
-  if (target.attachmentMenu === 'image-only') keys.push(target.starred ? 'unstar' : 'star', 'openTopic', 'select', 'delete')
-  return keys.flatMap(key => items.find(item => item.key === key) ?? [])
+  // Each target has its own rows; each row (eligibility, label and handler) is still the one message action above.
+  if (!target.about || target.about === 'message') return items
+  return ABOUT_ROWS[target.about].flatMap(key => items.find(item => item.key === (key === 'star' && target.starred ? 'unstar' : key)) ?? [])
+}
+
+/**
+ * The rows of a menu about the words, a link (Chrome, Finder, VS Code: only the link's own), a file or a picture. A menu
+ * holds only what a click cannot do: a click opens a link or a file, so neither menu has an Open row.
+ */
+const FILE_ABOUTS: ReadonlySet<MessageMenuAbout | undefined> = new Set(['file', 'image', 'image-only'])
+
+const ABOUT_ROWS: Record<Exclude<MessageMenuAbout, 'message'>, readonly string[]> = {
+  selection: ['copy', 'quoteSelection', 'quoteToComposer', 'comment'],
+  link: ['openLinkSystem', 'openLinkWithApp', 'revealLink', 'copyLink'],
+  // A file's rows are the same in a chat and a task; Reply or Quote is the conversation's own way to answer it.
+  file: ['reply', 'quoteToComposer', 'forward', 'download'],
+  image: ['reply', 'quoteToComposer', 'forward', 'copy', 'download', 'saveSticker'],
+  'image-only': ['reply', 'quoteToComposer', 'forward', 'copy', 'download', 'saveSticker', 'star', 'openTopic', 'select', 'delete'],
 }

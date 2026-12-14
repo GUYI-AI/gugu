@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
-import { cloudReadTarget, writeRead } from '../readWriter'
 import {
   openStreamAtLocator as runOpenStreamAtLocator,
   requestUnreadMessageReveal,
@@ -8,21 +7,26 @@ import {
   type OpenableUnreadTarget,
   type UnreadLocator,
   type CapturedUnreadEntry,
+  type ConversationOpening,
 } from '../chatUnreadLocator'
 import { getUnreadLocatorWindow } from '../chatUnreadLocatorMessages'
 import { commitUnreadLocatorWindow, type UnreadLocatorCommit } from '../chatUnreadLocatorWindow'
 
 type User = { id: string }
+
+/** Openings so far, for each entry's `generation`. */
+let openings = 0
 type CancelChatOpenRef = MutableRefObject<(chatId: string, error: Error) => void>
 
 type Deps = {
   user: User | null
-  chatsRef: MutableRefObject<ChatItem[]>
+  chatsRef: { readonly current: ChatItem[] }
   activeChatIdRef: MutableRefObject<string | null>
   isChatOpen: (chatId: string) => boolean
   getMessageSnapshotEpoch: (chatId: string) => number
   setActiveChatId: (chatId: string) => void
-  loadChats: (options?: { acceptEmpty?: boolean }) => Promise<void>
+  /** I saw this conversation as far as this message. */
+  saw: (chatId: string, seq: number) => void
   cancelChatOpenRef: CancelChatOpenRef
 }
 
@@ -35,6 +39,7 @@ export function useChatUnreadStreamNavigation(deps: Deps) {
   const chatOpenWaitersRef = useRef(new Map<string, Set<{ resolve: () => void; reject: (error: Error) => void }>>())
   const locatorNavigationRef = useRef(new Map<HTMLElement | 'primary', OpenableUnreadTarget & { epoch: number }>())
   const [unreadEntries, setUnreadEntries] = useState<Partial<Record<string, CapturedUnreadEntry & { epoch: number }>>>({})
+  const [openingsByChat, setOpenings] = useState<Partial<Record<string, ConversationOpening>>>({})
   useEffect(() => () => { locatorNavigationRef.current.clear() }, [deps.user?.id])
 
   const consumeUnreadEntry = useCallback((chatId: string, locator: UnreadLocator) => {
@@ -122,8 +127,7 @@ export function useChatUnreadStreamNavigation(deps: Deps) {
         },
         // An opening that landed on a message addressed to you reads as it is seen: going back up to its first
         // unread must not read past what is still below.
-        markRead: async (currentTarget, commit) => { assertCurrent(); if (!saved?.first_call) await writeRead(cloudReadTarget(currentTarget.chatId, null, commit.readSeq)) },
-        refreshChats: () => { assertCurrent(); return deps.loadChats({ acceptEmpty: true }) },
+        markRead: (currentTarget, commit) => { assertCurrent(); if (!saved?.first_call) deps.saw(currentTarget.chatId, commit.readSeq) },
       })
     } catch (error) {
       // Switching chat or choosing the latest window cancels this navigation. A
@@ -139,11 +143,13 @@ export function useChatUnreadStreamNavigation(deps: Deps) {
   const captureUnreadEntry = useCallback((chatId: string) => {
     const chat = deps.chatsRef.current.find((row) => row.id === chatId)
     const locator = unreadLocatorOf(chat)
+    const generation = ++openings
+    setOpenings((previous) => ({ ...previous, [chatId]: { chatId, generation, readThrough: chat?.last_read_seq ?? null } }))
     if (locator && chat) {
       // Something calling on you: the pill says how many and lands on the first of them; otherwise on the first unread.
       const calls = locator.first_call ? chat.calls : 0
       const saved = locator.first_call ? { ...locator, message_id: locator.first_call.message_id, message_seq: locator.first_call.seq } : locator
-      const entry = { chatId, epoch: getMessageSnapshotEpoch(chatId), locator: saved, calls, consume: () => consumeUnreadEntry(chatId, saved) }
+      const entry = { chatId, epoch: getMessageSnapshotEpoch(chatId), locator: saved, calls, generation, consume: () => consumeUnreadEntry(chatId, saved) }
       setUnreadEntries((previous) => ({ ...previous, [chatId]: entry }))
     } else dropUnreadEntry(chatId) // an opening with nothing new has no first unread: an earlier opening's pill goes
   }, [deps.chatsRef, getMessageSnapshotEpoch, consumeUnreadEntry, dropUnreadEntry])
@@ -161,6 +167,7 @@ export function useChatUnreadStreamNavigation(deps: Deps) {
     return entry && entry.epoch === getMessageSnapshotEpoch(entry.chatId) ? entry : null
   }, [unreadEntries, getMessageSnapshotEpoch])
   const entry = entryFor(deps.activeChatIdRef.current)
+  const openingFor = useCallback((chatId: string | null) => chatId ? openingsByChat[chatId] ?? null : null, [openingsByChat])
   const jumpRef = useRef<(chatId?: string | null, viewport?: HTMLElement | null) => Promise<void>>(() => Promise.resolve())
   jumpRef.current = (chatId = deps.activeChatIdRef.current, viewport) => {
     const target = entryFor(chatId)
@@ -185,7 +192,7 @@ export function useChatUnreadStreamNavigation(deps: Deps) {
   return {
     ownsChat,
     openStreamAtLocator,
-    openUnreadChat, unreadEntry: entry, entryFor, jumpToUnreadEntry, dropUnreadEntry,
+    openUnreadChat, unreadEntry: entry, entryFor, openingFor, jumpToUnreadEntry, dropUnreadEntry,
     beginChatOpen,
     finishChatOpen,
     cancelChatOpen,

@@ -41,7 +41,6 @@ export interface ParserState {
   config: SessionConfigState;
   usage: SessionUsage | null;
   title: string | null;
-  pendingModeId: string | null;
   segment: SegmentState;
   agents: AgentState[];
   plan: SessionPlans | null;
@@ -108,7 +107,6 @@ export function initialState(): ParserState {
     config: initialSessionConfigState,
     usage: null,
     title: null,
-    pendingModeId: null,
     segment: initialSegment(),
     agents: [],
     plan: null,
@@ -1116,38 +1114,29 @@ function reducePlanRemoval(
 function reduceConfigurationEvent(s: ParserState, event: NormalizedEvent): ParserState | undefined {
   switch (event.kind) {
     case 'config': {
-      const groups = deriveConfigGroups(event.options);
-      const config: SessionConfigState = { ...s.config, ...groups };
-      if (s.pendingModeId && config.modeOptions) {
-        config.modeOptions = { ...config.modeOptions, selected: s.pendingModeId };
-      }
-      return {
-        ...s,
-        config,
-        pendingModeId: config.modeOptions ? null : s.pendingModeId,
-      };
+      return { ...s, config: { ...s.config, ...deriveConfigGroups(event.options) } };
     }
     case 'mode_selected': {
-      if (!s.config.modeOptions) return { ...s, pendingModeId: event.modeId };
+      // A selection without a list cannot be verified. The next list brings its own, newer selection.
+      if (!s.config.modeOptions) return s;
       // The permission option is another one than the agent's modes (`withDeclaredCategories`): this mode is no tier of it.
       if (s.config.modeOptions.configId && !s.config.modeOptions.available.some((mode) => mode.id === event.modeId)) return s;
       const config: SessionConfigState = {
         ...s.config,
         modeOptions: { ...s.config.modeOptions, selected: event.modeId },
       };
-      return { ...s, config, pendingModeId: null };
+      return { ...s, config };
     }
     case 'modes_state': {
       // 让位规则:`config` 事件给出的 mode 组带真 configId(unstable set_config_option 通道),
       // 稳定版 modes 只补空位 —— 两者都在时,信息更全的那组不许被覆盖。
       if (s.config.modeOptions?.configId) return s;
       if (event.availableModes.length === 0) return s;
-      const selected = s.pendingModeId ?? event.currentModeId;
       const config: SessionConfigState = {
         ...s.config,
         modeOptions: {
           configId: null,
-          selected,
+          selected: event.currentModeId,
           available: event.availableModes.map((mode) => ({
             id: mode.id,
             name: mode.name,
@@ -1156,7 +1145,7 @@ function reduceConfigurationEvent(s: ParserState, event: NormalizedEvent): Parse
           })),
         },
       };
-      return { ...s, config, pendingModeId: null };
+      return { ...s, config };
     }
     case 'commands': {
       const availableCommands = event.commands.map(({ name, description, input }): SessionCommand => ({

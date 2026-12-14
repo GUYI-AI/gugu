@@ -150,6 +150,8 @@ export function createPhoneAgentCloud(config, onSession, fetcherImpl = fetch, { 
     const { data, error, status } = await (schema === 'identity' ? identity : chat).rpc(name, args)
     if (error) {
       const failure = new Error(`${name}: ${error.message}`)
+      if (schema === 'chat' && name === 'publish_native_conversation_message'
+        && error.code === '42501' && error.message === 'native_conversation_publication_denied') failure.code = error.message
       const metadata = expressionRpcFault(schema, name, status, error)
       if (metadata) failure.expressionRpcFault = metadata
       throw failure

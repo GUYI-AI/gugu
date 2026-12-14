@@ -34,8 +34,6 @@ export type ChatSummary = {
   readonly lastMessagePreview: string | null
   /** 话题从哪个对话开出来;别的 = null。 */
   readonly sourceChatId: string | null
-  /** 成员(chat.member_user_ids);列表行没带成员的对话 = 空。 */
-  readonly memberUserIds: readonly string[]
   /** 群自己设的头像(chat.avatar);没设 = null。 */
   readonly avatar: string | null
   /** 这个对话的通知档位(chat.notification_level;没设 = 'all')。 */
@@ -52,7 +50,7 @@ const RESTORED_KEY = '__GUGU_CHAT_LIST_RESTORED__'
 
 type Summaries = ReadonlyMap<string, ChatSummary>
 type SummarySource = {
-  peer_user_id?: string | null; first_unread: ChatMessagePosition | null; calls: number; id: string; kind: string; status?: ChatStatus; hidden?: boolean; is_pinned?: boolean; name?: string | null; alias?: string | null; public_id?: number | null; last_message_at?: string | null; created_at?: string | null; last_message_preview?: string | null; source_chat_id?: string | null; member_user_ids?: readonly string[] | null; avatar?: string | null; notification_level?: 'all' | 'important' | 'none' | null
+  peer_user_id?: string | null; first_unread: ChatMessagePosition | null; calls: number; id: string; kind: string; status?: ChatStatus; hidden?: boolean; is_pinned?: boolean; name?: string | null; alias?: string | null; public_id?: number | null; last_message_at?: string | null; created_at?: string | null; last_message_preview?: string | null; source_chat_id?: string | null; avatar?: string | null; notification_level?: 'all' | 'important' | 'none' | null
 }
 /** A chat as this file tells of it, under the name it is shown by. */
 export const chatSummaryOf = memoizeByReference((chat: SummarySource, name: string | null | undefined): ChatSummary =>
@@ -70,7 +68,6 @@ export const chatSummaryOf = memoizeByReference((chat: SummarySource, name: stri
     kind: chat.kind,
     lastMessagePreview: chat.last_message_preview || null,
     sourceChatId: chat.source_chat_id || null,
-    memberUserIds: chat.member_user_ids ?? [],
     avatar: chat.avatar || null,
     notificationLevel: chat.notification_level ?? 'all',
     activityAt: chat.created_at ? chatActivityAt({ last_message_at: chat.last_message_at ?? null, created_at: chat.created_at }) : chat.last_message_at ?? null,
@@ -187,7 +184,7 @@ export function subscribeChatNames(listener: () => void): () => void {
 /** 会话页(不在渲染里):这个对话的摘要;壳还没告诉过 = null,壳的列表里没有它 = 没有过消息、不知道名字。 */
 export function readChatSummary(chatId: string): ChatSummary | null {
   const summaries = read()
-  return summaries ? (summaries.get(chatId) ?? { firstUnread: null, calls: 0, hasMessages: false, name: null, kind: null, lastMessagePreview: null, sourceChatId: null, memberUserIds: [], avatar: null, notificationLevel: 'all', activityAt: null }) : null
+  return summaries ? (summaries.get(chatId) ?? { firstUnread: null, calls: 0, hasMessages: false, name: null, kind: null, lastMessagePreview: null, sourceChatId: null, avatar: null, notificationLevel: 'all', activityAt: null }) : null
 }
 
 /** 会话页:壳那边全部对话的摘要(⌘K 面板搜对话和话题);壳还没告诉过 = 空。 */
@@ -209,6 +206,7 @@ export function publishContactSummaries(contacts: readonly ContactSummary[]): vo
   (window as unknown as Record<string, unknown>)[CONTACT_KEY] = contacts
   window.dispatchEvent(new Event(EVENT))
 }
+/** My contacts by name, those read (@@@contacts-read-on-show): a search panel reads them while one looks for a name. */
 export function useContactSummaries(): readonly ContactSummary[] {
   return useSyncExternalStore(subscribeChatSummaries,
     () => (window as unknown as Record<string, unknown>)[CONTACT_KEY] as readonly ContactSummary[] ?? NO_CONTACTS,

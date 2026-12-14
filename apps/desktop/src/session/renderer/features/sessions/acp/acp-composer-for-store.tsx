@@ -13,7 +13,7 @@ import { annotationImageId, currentAnnotationImages, isAnnotationImage, prepareA
 import { useSessionInputNotice, type SessionInputNotice } from '../session-input-notice';
 import { isCodexStartupFailure, sessionStartupFailureCopy } from '../session-input-failure-copy';
 import { codexStartupKind, isCodexProviderStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
-import { readNativeOfflineDraft, writeNativeOfflineDraft } from '@/lib/nativeOfflineDraft';
+import { captureComposerDraft, keepComposerDraft } from './keep-composer-draft';
 import { useSessionInputAccount } from '@/lib/outbox/kinds/sessionInput';
 import { appendToDraft } from '@/store/chatContext';
 import { registerNativeComposer } from '@/lib/nativeComposerHandoff';
@@ -181,6 +181,8 @@ export const ComposerForStore = observer(function ComposerForStore({
         ? failureText(diagnostic, translate)
         : translate('sessionError.settingFailedRetry')), diagnostic });
   }, [translate]);
+  const inputAccount = useSessionInputAccount();
+  const draftMachine = machineRegistry.sessionOwner(store.runtimeSessionId, store.projectId);
   const sendingRef = useRef(false);
   const promptEditor = useSessionPromptEditor(store, editorApiRef);
   const { value: promptLibrary, overrides: promptOverrides } = usePromptLibrary();
@@ -218,6 +220,7 @@ export const ComposerForStore = observer(function ComposerForStore({
         fileUploads.keepOnly(new Set(retained.map(item => item.id)));
         setAttachments(retained);
         prepareAnnotationImages(annotated, fileUploads);
+        const acceptedDraft = captureComposerDraft(store, editorApiRef);
         await sendComposerInput(annotatedSend(value, annotated, locale), {
           started: onScrollToBottom,
           hasFailedAttachments: () => attachmentsRef.current.some(att => att.state === 'error'),
@@ -228,9 +231,7 @@ export const ComposerForStore = observer(function ComposerForStore({
             return deliver(composerTurnText(text, ids, id => files.get(id), translate('composer.inlineImage')), annotations, accepted);
           },
           committed: () => {
-            const editor = editorApiRef.current;
-            if (editor?.getText() === value) editor.clear();
-            if (!editor && store.draftText === value) store.setDraftText('');
+            acceptedDraft();
             // Remove the same attachments before the outbox publishes the cleared editor.
             // Otherwise reconciliation can put the images (and their spacing) back.
             annotationDraft.submitted(annotated);
@@ -277,17 +278,15 @@ export const ComposerForStore = observer(function ComposerForStore({
     ? customReading.value.find((record) => record.id === runningCustomModel.connectionId)?.models.find(({ id }) => id === runningCustomModel.modelId)
     : undefined;
   const acceptsImages = !runningCustomModel || customModelAcceptsImages(customFeatures);
-  const hostBand = useHostAskBand(store.runtimeSessionId, hostSession, store.hostSettlements);
+  const hostBand = useHostAskBand(store.runtimeSessionId, hostSession, store.hostSettlements,
+    note => store.setDraftText(appendToDraft(store.draftText, note)));
   const resolveHostAsk = hostBand?.resolve;
   const permissionRequest =
     hostBand?.request ?? toComposerPermission(store.permissionQueue[0], translate, (id) => store.hasActiveToolCall(id), hostSession?.data.providerId);
   const permissionRequestId = permissionRequest?.requestId;
   const handleResolvePermission = useCallback(
     (optionId: string, note?: string) => {
-      if (resolveHostAsk) {
-        resolveHostAsk(optionId);
-        return;
-      }
+      if (resolveHostAsk) return resolveHostAsk(optionId, note);
       if (!permissionRequestId) return;
       return store.resolvePermission(permissionRequestId, optionId, note);
     },
@@ -335,17 +334,15 @@ export const ComposerForStore = observer(function ComposerForStore({
   });
 
   const composerShown = useContext(SurfaceShownContext);
-  const inputAccount = useSessionInputAccount();
+  useEffect(() => keepComposerDraft(store, draftMachine, inputAccount),
+    [store, draftMachine, inputAccount]);
   useEffect(() => {
     if (!composerShown) return;
-    const machine = machineRegistry.machineOf(store.runtimeSessionId);
-    const kept = readNativeOfflineDraft(machine, store.runtimeSessionId);
-    if (kept) { store.setDraftText(appendToDraft(store.draftText, kept)); writeNativeOfflineDraft(machine, store.runtimeSessionId, ''); }
     return registerNativeComposer(store.runtimeSessionId, async draft => {
       await attachFiles(draft.files ?? []);
       store.setDraftText(appendToDraft(store.draftText, draft.text));
     });
-  }, [store, composerShown, inputAccount, attachFiles]);
+  }, [store, composerShown, attachFiles]);
 
   const handleAttachmentsChange = useCallback(
     (visible: ComposerAttachment[]) => {
@@ -440,14 +437,20 @@ export const ComposerForStore = observer(function ComposerForStore({
     : null;
   const platformCatalog = usePlatformModelCatalog(providerId, 'acp', store.sessionId);
   const route = sessionBillingRoute(platformCatalog.sessionSelection);
-  const permissionGroup = usePermissionMenu({ provider: providerId, leg: 'acp', modeMap: providerPermissionModeMap, connectionKnown: route !== 'unknown',
+  // OpenCode's creation catalog includes a managed Full agent that the running session may not have loaded.
+  const [reloading, setReloading] = useState(false);
+  const awaitingReport = reloading || store.reconcileAwaitingLink || life?.kind === 'starting' || life?.kind === 'stopping';
+  const stoppedOpenCode = providerId === 'opencode' && store.stoppedWithRecord && !awaitingReport
+    && (life?.kind === 'dormant' || life?.kind === 'failed');
+  const liveOpenCode = providerId === 'opencode' && !stoppedOpenCode;
+  const permissionGroup = usePermissionMenu({ provider: liveOpenCode ? null : providerId, leg: 'acp', modeMap: providerPermissionModeMap, connectionKnown: route !== 'unknown',
     machine: machineRegistry.machineOf(store.projectId),
     model: composerSelectedOptionId({ platformModel: platformCatalog.sessionSelection?.modelId, model: store.model, customModel: runningCustomModel }) ?? null });
-  // Stopped OpenCode sessions can still record legacy edit, which now asks before edits.
-  // Show the effective tier while metadata is cold, without selecting a native row.
-  const detachedPermissionTier = providerId === 'opencode' ? store.detachedPermissionTier : null;
+  // Stopped OpenCode and Kilo sessions can still record legacy Edit, now Ask. Don't select a live row.
+  const detachedPermissionTier = stoppedOpenCode || providerId === 'kilocode' ? store.detachedPermissionTier : null;
   const sessionPermissionOptions = sessionPermissionModeOptions(
-    permissionGroup ? Object.fromEntries(permissionGroup.available.map(({ id, ...choice }) => [id, choice])) : null,
+    liveOpenCode ? (!awaitingReport && store.session?.permissionReady ? store.permissionModeOptions : null)
+      : permissionGroup ? Object.fromEntries(permissionGroup.available.map(({ id, ...choice }) => [id, choice])) : null,
     providerCapabilities?.acp.liveSettings?.permission,
     providerCapabilities?.acp.sessionModes,
   );
@@ -668,7 +671,7 @@ export const ComposerForStore = observer(function ComposerForStore({
     const setting = providerCapabilities?.acp.liveSettings?.effort;
     if (plan.kind === 'hot' && (setting?.channel === 'unsupported' || setting?.reloadRequired)) return null;
     const resolved = targetEfforts(optionId);
-    return localizeEffortOptions(resolved?.options ?? null, translate);
+    return localizeEffortOptions(resolved?.options ?? null, translate, providerId);
   };
 
   // ⚠️ 这一整段必须在 `platformCatalog` / `sessionModelOptions` **之后**:下面的 handler 把
@@ -681,7 +684,6 @@ export const ComposerForStore = observer(function ComposerForStore({
    * 里定义一次。⇒ 加一维不需要在这里加第二个 `useState`、第二个确认框、第二个 confirm 函数。
    */
   const [pendingReload, setPendingReload] = useState<RestartTarget | null>(null);
-  const [reloading, setReloading] = useState(false);
 
   /**
    * 权限这一维声明 `reload-session` 的家(dsh:档位在 spawn 那刻进进程,活进程经 ACP 改不了),以及有启动参数档
@@ -1198,7 +1200,7 @@ export const ComposerForStore = observer(function ComposerForStore({
         modelCatalogRetry={modelCatalogRetry}
         // 底部「管理模型 / 升级解锁更多模型」(#7056),三个模型菜单同一份。
         {...modelFooter}
-        effortOptions={localizeEffortOptions(sessionEffortOptions, translate)}
+        effortOptions={localizeEffortOptions(sessionEffortOptions, translate, providerId)}
         selectedEffort={store.effort ?? undefined}
         defaultEffort={detachedDefaultEffort}
         pickedEffort={pickedEffort(store.sessionId)}

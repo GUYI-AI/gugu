@@ -63,7 +63,7 @@ import { fileSync } from '@main/core/apps/file-sync';
 import { endCallsIn } from '@main/core/apps/app-program-surface';
 import { userIdFromSupabaseAccessToken } from '@gugu/core';
 import { isImplicitSessionHomeProjectId } from '@shared/core/projects/session-home-project';
-import { chatListOptionsOf, fileRefOf, folderOf, isWorkspace, openingNameOf, openingViewOf, opensAsLink, openWithIntentOf, openWithTabOf, placeKey, placeOf, sessionIdOf, sessionWorkspace, workspaceFolder, workspaceSession, workspaceTarget, type AppFileEntry, type AppFileOpened, type AppFileRef, type AppPlace, type AppWhere, type WorkspacePlace, type ChatListOptions, type PreparedChatFile } from '@shared/extensions/app-runtime-protocol';
+import { WORKSPACE_APP_ID, chatListOptionsOf, fileRefOf, folderOf, isWorkspace, openingNameOf, openingViewOf, opensAsLink, openWithIntentOf, openWithTabOf, placeKey, placeOf, sessionIdOf, sessionWorkspace, workspaceFolder, workspaceSession, workspaceTarget, type AppFileEntry, type AppFileOpened, type AppFileRef, type AppPlace, type AppWhere, type WorkspacePlace, type ChatListOptions, type PreparedChatFile } from '@shared/extensions/app-runtime-protocol';
 import { placeFor, placeLink, type FileOpenerCandidate, type OpenerChoice } from '@shared/extensions/file-openers';
 import type { FilePlace } from '@gugu/core/shared/ui/guguLink';
 import { rosterMoved, unanswered, type MemberChange } from '@shared/extensions/app-files-core';
@@ -1143,25 +1143,6 @@ function pushContext(webContentsId: number): void {
   );
 }
 
-/**
- * #1925 Each page of this App the person works is told what `gugu.bindings.surface` answers it now — after the window's
- * report of what it draws beside the App's main page changed. A page elsewhere hears `unbound`.
- */
-export async function pushBindingSurfaces(appId: string): Promise<void> {
-  const { appBindingSurface, conversationSurfaceBinding } = await import('./app-unread-bindings');
-  // Uninstalled meanwhile: its pages are gone with it.
-  if (!appsService().isInstalled(appId)) return;
-  const name = conversationSurfaceBinding(appsService().get(appId).manifest);
-  if (!name) return;
-  for (const [webContentsId, binding] of [...bindings]) {
-    if (binding.extensionId !== appId || binding.operator.kind !== 'person') continue;
-    const surface = await appBindingSurface(appId, binding, { name }).catch(() => ({ name, state: 'unbound' as const }));
-    const contents = webContents.fromId(webContentsId);
-    if (bindings.get(webContentsId) !== binding || !contents || contents.isDestroyed()) continue;
-    sendEvent(contents, { type: 'bindingSurface', surface });
-  }
-}
-
 /** Re-pushes context to every open surface and background page — used when theme or language moves. */
 export function pushContextToAllSurfaces(): void {
   for (const id of bindings.keys()) pushContext(id);
@@ -1476,7 +1457,7 @@ async function selectionMenuOf(page: SurfaceBinding, ref: AppFileRef) {
     const { localRootOf } = await import('./app-workspace-location');
     named = await localRootOf({ workspace: ref.workspace }).then(() => true, () => false);
   }
-  return selectionMenu(conversation, named, true, requireHost().presentation().locale);
+  return selectionMenu(conversation, named, true, requireHost().presentation().locale, page.extensionId === WORKSPACE_APP_ID);
 }
 
 /**
@@ -2408,7 +2389,6 @@ const dispatchHandlers: Record<ExtensionBridgeMethod, DispatchHandler> = {
   ...pageDispatchHandlers,
   ...bindingDispatchHandlers({
     thePage,
-    setPanel: (page, collapsed) => deliver(page, { kind: 'conversationPanel', collapsed }),
     watchSchedules,
   }),
 };

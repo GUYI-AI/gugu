@@ -5,7 +5,6 @@ import { appendToDraft, useChatStoreReader } from '@/store/chatContext'
 import { composeSessionDraft } from '@/lib/composeDraft'
 import { useCallback, useEffect, useRef } from 'react'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
-import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { directoryDevices, directoryRows, liveDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { APP_SHOW_SESSION_EVENT } from '@/session/shared/extensions/app-runtime-protocol'
 import { desktopIpc } from '@/platform/desktopIpc'
@@ -36,7 +35,7 @@ function isPlainSidebarOpen(mobile: boolean, place: OwnedAgentPlace | undefined,
 
 /** Ownership is checked before looking up a private timeline. An async open cannot cross an account switch. */
 export function useOwnedAgentConversationEntry(input: {
-  ownerId: string; chats: () => readonly ChatItem[]; contacts: () => readonly ContactUser[]; mobile: boolean; onOpen: () => void
+  ownerId: string; chats: () => readonly ChatItem[]; mobile: boolean; onOpen: () => void
 }): (chatId: string | undefined, peerId?: string, draft?: string | NativeComposerDraft, sourceChatId?: string, purpose?: 'resource', receipt?: OwnedAgentOpenReceipt, file?: SenderFile, place?: OwnedAgentPlace) => boolean {
   // Read at open time: subscribing here re-rendered the whole shell on every draft write and identity update.
   const readChats = useChatStoreReader()
@@ -137,6 +136,6 @@ export function useOwnedAgentConversationEntry(input: {
     return true
   }, [])
   // A retired assistant's DM is an archive read as a chat (its conversation and files stay), not a 1:1 with an agent.
-  useEffect(() => installOwnedAgentEntry({ open, owns: id => id !== current.current.assistantId && isOwnedAgent(current.current.contacts().find(contact => contact.id === id) ?? current.current.readChats().identitiesById[id], current.current.ownerId) }), [open, input.ownerId])
+  useEffect(() => installOwnedAgentEntry({ open, owns: id => id !== current.current.assistantId && isOwnedAgent(current.current.readChats().identitiesById[id], current.current.ownerId) }), [open, input.ownerId])
   return open
 }

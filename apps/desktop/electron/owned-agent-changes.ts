@@ -1,4 +1,3 @@
-import type { SubscribeOwnedAgentChanges } from '@gugu/core'
 import { isSubscribeFailure, subscribeStatusName } from '@gugu/core/cloud/deviceRpcProtocol'
 import { subscribeAuthenticatedElectronRealtimeChannel, type ElectronManagedRealtimeChannel, type ElectronRealtimeSocket } from './realtime-channel'
 
@@ -50,14 +49,4 @@ export function subscribeDesktopOwnerBroadcast<TChannel>({ supabase, warn, topic
     },
     reconnectOnStatus: isSubscribeFailure,
   }).then(unsubscribe => () => { active = false; unsubscribe() })
-}
-
-export function createDesktopOwnedAgentChangesSubscription<TChannel>({ supabase, warn }: {
-  supabase: OwnerSupabase<TChannel>
-  warn: (message: string) => void
-}): SubscribeOwnedAgentChanges {
-  return ({ ownerUserId, onChanged }) => subscribeDesktopOwnerBroadcast({
-    supabase, warn, topic: `gugu:user:${ownerUserId}:agents`, event: 'agent_changed', label: `owned-agents:${ownerUserId}`,
-    said: '[device-runtime] owned agents', onChanged,
-  })
 }

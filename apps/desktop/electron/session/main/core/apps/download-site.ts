@@ -1,5 +1,6 @@
 import { egress } from '@gugu/core/shared/egress'
 import { BUNDLE_STALL_TIMEOUT_MS } from '@shared/extensions/market';
+import type { MarketIndexRead } from '@shared/extensions/market-snapshot';
 import type { BundleDownloadOptions, MarketBackend } from './market-catalog';
 
 /**
@@ -19,20 +20,27 @@ export class DownloadSiteMarketBackend implements MarketBackend {
   }
 
   async readText(relativePath: string): Promise<string> {
-    return new TextDecoder().decode(await this.read(relativePath));
+    return new TextDecoder().decode((await this.read(relativePath)).bytes);
   }
 
-  download(relativePath: string, options: BundleDownloadOptions): Promise<Uint8Array> {
-    return this.read(relativePath, options);
+  async readIndex(etag: string | null): Promise<MarketIndexRead> {
+    const read = await this.read('index.json', undefined, etag);
+    return read && { text: new TextDecoder().decode(read.bytes), etag: read.etag };
+  }
+
+  async download(relativePath: string, options: BundleDownloadOptions): Promise<Uint8Array> {
+    return (await this.read(relativePath, options)).bytes;
   }
 
   /**
    * One file, its bytes as they come. A slow line is no failure — only nothing new for `stallMs` is (161 10-16: a limit on the
    * whole file of 30 s meant 咕咕办公's 1.09 MB never came down below ~36 kB/s, and the first-run set only ever said 「next
    * start」; owner: 「只要保证初次用户体验稳定就行」). More than the index recorded stops at once (`expectedBytes`): ❌ read it all
-   * first and compare — by then a swapped giant is in memory.
+   * first and compare — by then a swapped giant is in memory. With `etag` it asks If-None-Match: a 304 is null.
    */
-  private async read(relativePath: string, options?: BundleDownloadOptions): Promise<Uint8Array> {
+  private read(relativePath: string, options?: BundleDownloadOptions): Promise<{ bytes: Uint8Array; etag: string | null }>;
+  private read(relativePath: string, options: BundleDownloadOptions | undefined, etag: string | null): Promise<{ bytes: Uint8Array; etag: string | null } | null>;
+  private async read(relativePath: string, options?: BundleDownloadOptions, etag?: string | null): Promise<{ bytes: Uint8Array; etag: string | null } | null> {
     const controller = new AbortController();
     const stalled = () => controller.abort(new Error(`market ${relativePath}: nothing came for ${Math.round(this.stallMs / 1000)} s`));
     let timer = setTimeout(stalled, this.stallMs);
@@ -44,7 +52,9 @@ export class DownloadSiteMarketBackend implements MarketBackend {
     const aborted = new Promise<never>((_, reject) => controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true }));
     aborted.catch(() => undefined);
     try {
-      const response = await Promise.race([this.fetchFile(this.urlOf(relativePath), { signal: controller.signal }), aborted]);
+      const headers: Record<string, string> = etag ? { 'If-None-Match': etag } : {};
+      const response = await Promise.race([this.fetchFile(this.urlOf(relativePath), { signal: controller.signal, headers }), aborted]);
+      if (etag && response.status === 304) return null;
       if (!response.ok) throw new Error(`market ${relativePath}: HTTP ${response.status}`);
       if (!response.body) throw new Error(`market ${relativePath}: empty response body`);
       alive();
@@ -73,7 +83,7 @@ export class DownloadSiteMarketBackend implements MarketBackend {
         out.set(chunk, offset);
         offset += chunk.byteLength;
       }
-      return out;
+      return { bytes: out, etag: response.headers.get('etag') };
     } finally {
       clearTimeout(timer);
     }

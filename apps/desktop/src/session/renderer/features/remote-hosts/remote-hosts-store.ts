@@ -381,21 +381,23 @@ export class RemoteHostsStore {
   /**
    * 别的机器上有咕咕身份的会话(@ 弹层与侧栏身份读它),以及在线却还没读到会话列表的机器 —— 那几台
    * ❌ 当成「没有会话」,由读的一方说「没读到」。行按名册(session_peers)那一行的形状:agent id 在目录行上,
-   * 名字与咕咕号从身份缓存按 id 取,缓存里还没有的这一轮不在列、交给它补取(补到了经它的订阅再来一轮)。
+   * 名字与咕咕号从身份缓存按 id 取,归档与否从资料取;缓存里还没有身份或资料的这一轮不在列(不知道 ≠ 没归档)、交给它补取(补到之后下一次问这里才在列)。
    */
   directoryPeers(): { peers: SessionShellPeer[]; notRead: RemoteHostDevice[] } {
     const identities = readIdentityDirectoryBridge();
     const snapshot = identities?.getSnapshot() ?? null;
+    const profiles = identities?.getProfiles() ?? null;
     const missing = new Set<string>();
     const peers = [...this.hosts.keys()].flatMap((deviceId) => this.sessionsOf(deviceId).sessions.flatMap((session) => {
       const id = session.agent?.userId;
       if (!id) return [];
       const identity = snapshot?.[id];
-      if (!identity) {
+      const profile = profiles?.[id];
+      if (!identity || !profile) {
         missing.add(id);
         return [];
       }
-      return [directoryPeerOf(session, id, identity)];
+      return [directoryPeerOf(session, id, identity, profile)];
     }));
     if (missing.size) identities?.ensure([...missing]);
     const notRead = [...this.hosts.values()].flatMap(({ device }) => {

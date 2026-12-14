@@ -6,6 +6,7 @@ import { attachmentSendTiming } from '../attachmentSendTiming'
 import { xhrAttachmentUpload } from '../attachmentUploadTransport'
 import { failAttachmentUploadProgress, setAttachmentUploadProgress } from '../attachmentUploadProgress'
 import { noteAttachmentChanged } from '../attachmentChanges'
+import { requests } from '../connection/clock'
 import { rendererLogger } from '../log'
 
 const log = rendererLogger('chat/attachment-uploads')
@@ -40,6 +41,7 @@ function progress(messageId: string, value?: DeclaredUploadProgress) {
 const local = native ? null : createDeclaredUploads({
   endpoint: async () => ({ ...await (await import('../attachmentServer')).attachmentsEndpoint(), upload: xhrAttachmentUpload }),
   copyOf: async sha => (await import('../attachmentLocalCopies')).localAttachmentCopy(sha), progress, warn,
+  again: { failed: run => requests.failed('uploads', run), done: () => requests.done('uploads') },
 })
 native?.eventOn('attachments:progress', value => {
   const event = value as AttachmentProgressEvent

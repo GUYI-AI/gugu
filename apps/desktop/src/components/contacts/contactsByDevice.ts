@@ -1,6 +1,6 @@
 import type { Device } from '@gugu/core/shared/types/chat'
 import { machineKeyOf } from '@gugu/core/shared/deviceMachines'
-import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/contacts'
+import { hasProfile, type ContactGroupChat, type ContactUser } from '@gugu/core/shared/types/contacts'
 
 // #5019 通讯录按设备分段(product spec「通讯录按设备分段」):会话页会话的 agent 和群是「这台电脑上的
 // 文件夹」在社交侧的投影,归属是设备不是云。三句模型:账号有号、设备是电脑、会话是文件夹。
@@ -61,6 +61,7 @@ function sectionKeyFor(deviceId: string | null | undefined, devices: Device[]): 
 export function partitionContactsByDevice(
   agents: ContactUser[],
   groups: ContactGroupChat[],
+  rosterIds: Readonly<Record<string, readonly string[]>>,
   devices: Device[],
   currentUserId?: string | null,
 ): ContactsDevicePartition {
@@ -82,16 +83,18 @@ export function partitionContactsByDevice(
   const agentDevice = new Map<string, string | null>()
   for (const agent of agents) {
     const belongsToAnotherUser = Boolean(currentUserId && agent.owner_user_id && agent.owner_user_id !== currentUserId)
-    ensure(belongsToAnotherUser ? `${CLOUD_DEVICE_PREFIX}shared` : agent.device_id).agents.push(agent)
+    // Its profile not read yet: which machine is not known, so it stands in the 「unknown」 section until it is.
+    const deviceId = hasProfile(agent) ? agent.device_id : null
+    ensure(belongsToAnotherUser ? `${CLOUD_DEVICE_PREFIX}shared` : deviceId).agents.push(agent)
     // Only my agents place a group under a device. Somebody else's Agent remains a
     // cloud contact and must not make their shared group look like it belongs to their machine.
-    if (!belongsToAnotherUser) agentDevice.set(agent.id, agent.device_id ?? null)
+    if (!belongsToAnotherUser) agentDevice.set(agent.id, deviceId)
   }
 
   const cloudGroups: ContactGroupChat[] = []
   for (const group of groups) {
     // 群的设备 = 群里我第一个 agent 成员的设备。
-    const member = (group.member_user_ids ?? []).find((id) => agentDevice.has(id))
+    const member = (rosterIds[group.id] ?? []).find((id) => agentDevice.has(id))
     if (member === undefined) {
       cloudGroups.push(group)
       continue

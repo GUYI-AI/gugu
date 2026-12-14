@@ -7,7 +7,8 @@ import type { PromptLibrary, PromptLibraryPrompt, PromptOverride } from '@shared
  * 提示词是**账号的**(owner 11-07):一行 `user_settings`,主进程拿账号令牌读写(prompt-library/service.ts),
  * 每台电脑读同一份;断网时是这台电脑上一次读到的那份。
  * 一份模块级的读数给所有入口共用 —— 资源库页、会话和聊天输入框的 `/`、「添加上下文」、空态建议 —— 聊天输入框不在
- * 会话页的 QueryClientProvider 里,所以 ❌ react-query。窗口回到前台时过期(60 秒)就重读,别的设备的改动这样到。
+ * 会话页的 QueryClientProvider 里,所以 ❌ react-query。打开一个用到它的界面时,手里那份过了 60 秒就重读,别的设备的改动
+ * 这样到;❌ 听窗口聚焦(回到 App 什么都不读)。
  */
 const STALE_MS = 60_000;
 const NONE: PromptLibrary = { items: [], overrides: {} };
@@ -26,24 +27,19 @@ const isLatest = (request: number, account: string | null) => request === latest
 
 async function load(account: string): Promise<void> {
   const request = ++latest;
+  set({ readAt: Date.now() });
   try {
     const all = await rpc.promptLibrary.get();
-    if (isLatest(request, account)) set({ all, error: null, readAt: Date.now() });
+    if (isLatest(request, account)) set({ all, error: null });
   } catch (error) {
-    if (isLatest(request, account)) set({ error, readAt: Date.now() });
+    if (isLatest(request, account)) set({ error });
   }
 }
 
+/** A surface that uses it opens, or another person signs in. */
 function follow(account: string | null): void {
-  if (state.account === account) return;
-  set({ account, all: undefined, error: null, readAt: 0 });
-  if (account) void load(account);
-}
-
-if (typeof window !== 'undefined') {
-  window.addEventListener('focus', () => {
-    if (state.account && Date.now() - state.readAt > STALE_MS) void load(state.account);
-  });
+  if (state.account !== account) set({ account, all: undefined, error: null, readAt: 0 });
+  if (account && Date.now() - state.readAt > STALE_MS) void load(account);
 }
 
 /** Re-read now (another device or an App changed the list). */

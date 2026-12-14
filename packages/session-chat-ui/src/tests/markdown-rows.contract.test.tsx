@@ -1006,6 +1006,7 @@ describe('code coloured by paintHighlight', () => {
       ]
     })
     try {
+      expect([...code.querySelectorAll('span.gg-md-token')].map((span) => span.textContent)).toEqual(['const', 'const'])
       expect([...code.querySelectorAll('span')].map((span) => getComputedStyle(span).display)).toEqual(['inline', 'inline', 'inline', 'inline'])
       expect(Math.round(code.getBoundingClientRect().height / px(getComputedStyle(code).lineHeight))).toBe(2)
     } finally {

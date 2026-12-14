@@ -2,13 +2,14 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { i18n } from '@/i18n'
 import { TeamProvider, TeamAccessGate } from '@/features/team/context'
+import { TeamPage } from '@/features/team/TeamPage'
 import { TeamInviteDialog } from '@/features/team/TeamInviteDialog'
 import { createTeamApi, type TeamTransport } from '@/session/shared/team/api'
 import { createTeamInviteIntentStore } from '@/features/team/inviteIntentStore'
 import { mockTeamApi, teamInvitationFixture, teamInvitationCapability, teamUser, teamApiDouble } from '../../../../../../../tests/fixtures/teamEdition'
 vi.mock('@/features/team/runtime', async () => (await import('../../../../../../../tests/fixtures/teamEdition')).teamRuntimeDouble)
 import { queryClient } from '@/lib/replica'
-import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import { createReactHarness, deferred, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
@@ -23,11 +24,11 @@ beforeEach(async () => {
   for (const key of Object.keys(localStorage)) if (key.startsWith(prefix)) localStorage.removeItem(key)
 })
 afterEach(() => { harness?.cleanup(); queryClient.clear() })
-async function mount(transport: TeamTransport) {
+async function mount(transport: TeamTransport, onSaved = async () => {}) {
   const invite = createTeamApi(transport).invite, onClose = vi.fn(), fixture = mockTeamApi('admin', { invite })
   harness = createReactHarness(); teamApiDouble.current = fixture
   await renderWithAppProviders(harness, <TeamProvider user={teamUser}><TeamAccessGate>
-    <TeamInviteDialog onClose={onClose} onSaved={async () => {}} />
+    <TeamInviteDialog onClose={onClose} onSaved={onSaved} />
   </TeamAccessGate></TeamProvider>, { auth: teamUser })
   await until('the administrator invitation dialog is ready', () => !!document.querySelector('.gg-team-dialog input[type="email"]'))
   return onClose
@@ -190,4 +191,69 @@ it('shows a running request as running, never as an unconfirmed result', async (
     .toEqual([['关闭', true], ['发送邀请', true]])
   answer({ ok: true, data: teamInvitationFixture() })
   await until('the receipt is shown', () => document.querySelector('.gg-team-dialog [role=status]')?.textContent === '邮件服务器已接收，请向成员确认是否收到。')
+})
+
+
+it('invites once from the pending-tab inline email using the existing durable receipt flow', async () => {
+  const transport = vi.fn<TeamTransport>().mockResolvedValue({ ok: true, data: teamInvitationFixture() })
+  const fixture = mockTeamApi('admin', { invite: createTeamApi(transport).invite })
+  harness = createReactHarness(); teamApiDouble.current = fixture
+  await renderWithAppProviders(harness, <TeamProvider user={teamUser}><TeamAccessGate><TeamPage /></TeamAccessGate></TeamProvider>, { auth: teamUser })
+  await until('team rows load', () => harness.container.querySelectorAll('.gg-team-member').length === 3)
+  await userEvent.click(page.getByRole('tab', { name: /^待加入/ }))
+  await userEvent.fill(page.getByRole('textbox', { name: '成员邮箱', exact: true }), 'Member@example.test')
+  await userEvent.keyboard('{Enter}')
+  await until('the existing receipt is shown', () => document.querySelector('.gg-team-dialog [role=status]')?.textContent === '邮件服务器已接收，请向成员确认是否收到。')
+  expect(transport).toHaveBeenCalledOnce()
+  expect(transport.mock.calls[0][0].body?.email).toBe('Member@example.test')
+  assertNoCapabilityOutsideMemory()
+})
+
+it.each([
+  {
+    mailbox: 'accepted with a verified link', capture: 'accepted-link', canCopy: true,
+    reply: { ok: true, data: teamInvitationFixture() },
+  },
+  {
+    mailbox: 'created but mail is blocked', capture: 'blocked-without-link', canCopy: false,
+    reply: { ok: false, status: 503, error: { code: 'dependency_unavailable' }, data: {
+      operation_id: 'identity-operation-fixture', invitation_created: true,
+      delivery: { operation_id: 'mail-operation-fixture', state: 'failed', reason_code: 'recipient_not_allowed' },
+    } },
+  },
+  {
+    mailbox: 'created and the mail server refused, with a verified link', capture: 'failed-mail-with-link', canCopy: true,
+    reply: { ok: false, status: 503, error: { code: 'dependency_unavailable' }, data: {
+      ...teamInvitationFixture(), delivery: { operation_id: 'mail-operation-fixture', state: 'failed', reason_code: 'smtp_rejected' },
+    } },
+  },
+] as const)('allows closing after the receipt, without waiting for roster refresh: $mailbox', async ({ reply, canCopy, capture }) => {
+  const refresh = deferred<void>()
+  const onSaved = vi.fn(() => refresh.promise)
+  const transport = vi.fn<TeamTransport>().mockResolvedValue(reply)
+  const close = await mount(transport, onSaved)
+  const writeClipboard = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined)
+  try {
+    await submit()
+    await until('a settled invitation starts the roster refresh', () => onSaved.mock.calls.length === 1)
+    const capturePhase = import.meta.env.VITE_TEAM_INVITE_CAPTURE
+    if (capturePhase === 'before' || capturePhase === 'after') {
+      await document.fonts.ready
+      await page.screenshot({ path: `__screenshots__/5134-invite-${capture}-${capturePhase}.png` })
+    }
+    const closeButton = document.querySelector<HTMLButtonElement>('.gg-team-dialog-actions button')!
+    expect(closeButton).not.toBeDisabled()
+    const copy = page.getByRole('button', { name: '复制邀请链接', exact: true })
+    if (canCopy) {
+      await expect.element(copy).toBeEnabled()
+      await userEvent.click(copy)
+      expect(writeClipboard).toHaveBeenCalledExactlyOnceWith(teamInvitationFixture().invitation_url)
+    } else {
+      expect(copy.elements()).toHaveLength(0)
+      expect(writeClipboard).not.toHaveBeenCalled()
+    }
+    await userEvent.click(closeButton)
+    expect(close).toHaveBeenCalledOnce()
+    expect(transport).toHaveBeenCalledOnce()
+  } finally { writeClipboard.mockRestore(); refresh.resolve(undefined) }
 })

@@ -38,12 +38,11 @@ export const copilotSessionBundleDescriptor = {
     // Ambient vendor settings must not decide approvals for a Gugu session.
     denied: ['COPILOT_ALLOW_ALL', 'COPILOT_ASSISTED_APPROVAL'],
   },
-  // 平台令牌是四个 `COPILOT_PROVIDER_*` 里的 `_API_KEY`,两条腿都只在进程环境(model = process-config,
-  // 不落文件、不进 argv)。进程起来后换不了值 ⇒ 到期按原形态重开。
+  // `COPILOT_PROVIDER_BASE_URL` 指宿主回环中转、`_API_KEY` 是宿主口令(Bearer),两条腿都只在进程环境
+  // (不落文件、不进 argv);网关令牌留在宿主,到期在中转上续 / 换,进程不重开。
   credentialLifecycle: {
     'acp': {
-      delivery: 'child-process-env',
-      originalProcessRefresh: 'unsupported',
+      delivery: 'credential-proxy',
       recovery: 'reopen',
       inferenceOwner: 'provider-process',
       reopenEntry: 'host-session-reload',
@@ -58,8 +57,7 @@ export const copilotSessionBundleDescriptor = {
       sourceChangeSession: 'replace',
     },
     'tui': {
-      delivery: 'child-process-env',
-      originalProcessRefresh: 'unsupported',
+      delivery: 'credential-proxy',
       recovery: 'reopen',
       inferenceOwner: 'provider-process',
       reopenEntry: 'host-session-reload',

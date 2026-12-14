@@ -1,5 +1,6 @@
+import { useChatAreaRosters } from './chat/useChatAreaRosters'
 import { messageForUser } from '@/lib/userFacingError'
-import { notificationAudience } from './chat/notificationAudience'
+import { leftNotificationAudience, notificationAudience } from './chat/notificationAudience'
 import { PhoneConversationHeading } from '../mobile/chat/PhoneConversationHeading'
 import { PhoneGroupAgentCreation } from '../mobile/chat/PhoneNewSession'
 import { viewAnchor } from '@renderer/features/sidebar/inner-sidebar-anchor'
@@ -23,8 +24,6 @@ import { LiveForwardMessageDialog } from './chat/ForwardMessageDialog'
 import { useForwardToChats, type ForwardNote } from './chat/forwardToChats'
 import { AUTOMATION_TEST_IDS } from '../lib/automationDom'
 import { requestGroupAgentCreation, UI_EVENTS } from '../lib/uiEvents'
-import { buildGroupRosterCandidates } from '../lib/mention'
-import { topicMentionCandidates } from './chat/topicMentionModels'
 import { resolveGroupRunningIndicator } from '../lib/agentRunningStatusModels'
 import { groupRunningTokens, latestSpokeAt } from '../lib/groupRunningTokenModels'
 import { useReadReceiptPanel } from '@/hooks/useReadReceiptPanel'
@@ -44,7 +43,7 @@ import { useListenModeEditControls } from './chat/useListenModeEditControls'
 import { groupRoleRevision, useGroupChatSettings } from './chat/useGroupChatSettings'
 import { RightPanel } from './chat/RightPanel'
 import { useMessageMemberProfiles } from '../hooks/useMessageMemberProfiles'
-import { ChatMessageComposer, type ChatMessageComposerProps, type ComposerAttachAction } from './chat/ChatMessageComposer'
+import { ChatMessageComposer, type ChatMessageComposerProps } from './chat/ChatMessageComposer'
 import { ChatMessageList, type MessageListRowProps } from './chat/ChatMessageList'
 import { PinnedWidgetWindow } from './chat/PinnedWidgetWindow'
 import { useChatRows } from './chat/chatRows'
@@ -56,7 +55,6 @@ import { PhoneGroupEmpty } from '../mobile/chat/PhoneGroupEmpty'
 import { PhoneMessagesEmpty } from '../mobile/chat/PhoneMessagesEmpty'
 import { ChatHeaderActions } from './chat/ChatHeaderActions'
 import { useChatAreaMessageViewport } from './chat/useChatAreaMessageViewport'
-import { sessionComposerDockBandClassName } from '../session/renderer/features/sessions/session-composer-styles'
 import { GroupTabContent } from './appSlot/GroupTabContent'
 import { useChatOpener } from './appSlot/useChatOpener'
 import { ChatPaneContent, ChatTabPage, ChatTabPortals } from './appSlot/ChatTabHosts'
@@ -79,6 +77,7 @@ import { useChatSearch } from './chat/useChatSearch'
 import { searchInChat } from '@renderer/features/global-search/search-session'
 export { ChatNotificationLevelControl } from './chat/ChatNotificationLevelControl'
 import { ChatSettingsPanel } from './chat/ChatSettingsPanel'
+import { AwaitingNetwork } from '@/components/connection/LinkDown'
 interface ChatAreaPanelProps {
   imPage?: boolean // see useImPageTab
   /** 这块面显示哪条会话:对话页给列表选中的那条,「助理」App 给和它的私聊(#7199);不给 = 跟着那条活的线(store/chatLineScope.tsx)。 */
@@ -93,8 +92,6 @@ interface ChatAreaPanelProps {
   // chat (where activeChatId doesn't change). Used to re-trigger the scroll-window reset (collapse + bottom).
   openNonce?: number
   onBack?: () => void
-  /** #7199「助理」App 里那块:头栏只在搜索时出现(头像、搜索、设置在 App 自己那一排),输入框「和 X 聊天」+「+」;typing = 接在消息流末尾、取代运行条的「它在处理」。 */
-  chrome?: { placeholder?: string; attachGlyph: ReactNode; attachMenu?: readonly ComposerAttachAction[]; typing?: ReactNode; composerHeader?: ReactNode; hideRunningStatus?: boolean;runtimeReady?:boolean }
   /** Block tab-strip slots for actions, title, topics and right-panel tabs; absent on standalone/phone headers. */
   blockHost?: { actions: HTMLElement | null; icon: HTMLElement | null; title: HTMLElement | null; tabs: HTMLElement | null }
   onOpenUserChat?: (target: MemberProfileChatTarget) => void; onOpenSessionpageAgentFile?: (agentUserId: string, path: string) => Promise<void>
@@ -105,11 +102,11 @@ export function ChatAreaPanel({ chatId, ...surface }: ChatAreaPanelProps) {
   return chatId === undefined ? <ChatAreaSurface {...surface} /> : <ChatLineScope chatId={chatId}><ChatAreaSurface {...surface} /></ChatLineScope>
 }
 
-function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarget = false, hidden = false, mobile = false, openNonce, onBack, chrome, blockHost, onOpenUserChat }: Omit<ChatAreaPanelProps, 'chatId'>) {
+function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarget = false, hidden = false, mobile = false, openNonce, onBack, blockHost, onOpenUserChat }: Omit<ChatAreaPanelProps, 'chatId'>) {
   const { toast } = useToast()
   const { t } = useTranslation('messaging')
   const activeChat = useActiveChatIdentity()
-  const { identitiesById, activeChatId, messages, loadingMessages, messageWindowReady, messagesError, refreshMessages, sendMessage, toggleReaction, memberReadSeqs, deleteMessage, sendAttachments, pinChat, deleteChat, leaveGroup, setChatNotificationLevel, loadOlderMessages, messageWindow, unreadEntry, jumpToUnreadEntry, loadNewerMessages, loadMessageAnchor, returnToLatestMessages, markMessageVisible, setFollowingTail, threadScope } = useChatStore('identitiesById', 'activeChatId', 'messages', 'loadingMessages', 'messageWindowReady', 'messagesError', 'refreshMessages', 'sendMessage', 'toggleReaction', 'memberReadSeqs', 'deleteMessage', 'sendAttachments', 'pinChat', 'deleteChat', 'leaveGroup', 'setChatNotificationLevel', 'loadOlderMessages', 'messageWindow', 'unreadEntry', 'jumpToUnreadEntry', 'loadNewerMessages', 'loadMessageAnchor', 'returnToLatestMessages', 'markMessageVisible', 'setFollowingTail', 'threadScope')
+  const { identitiesById, activeChatId, messages, loadingMessages, messageWindowReady, messageWindowCovered, messagesError, refreshMessages, sendMessage, toggleReaction, memberReadSeqs, memberJoinSeqs, deleteMessage, sendAttachments, pinChat, deleteChat, leaveGroup, setChatNotificationLevel, loadOlderMessages, messageWindow, unreadEntry, unreadOpening, jumpToUnreadEntry, loadNewerMessages, loadMessageAnchor, returnToLatestMessages, markMessageVisible, setFollowingTail, threadScope } = useChatStore('identitiesById', 'activeChatId', 'messages', 'loadingMessages', 'messageWindowReady', 'messageWindowCovered', 'messagesError', 'refreshMessages', 'sendMessage', 'toggleReaction', 'memberReadSeqs', 'memberJoinSeqs', 'deleteMessage', 'sendAttachments', 'pinChat', 'deleteChat', 'leaveGroup', 'setChatNotificationLevel', 'loadOlderMessages', 'messageWindow', 'unreadEntry', 'unreadOpening', 'jumpToUnreadEntry', 'loadNewerMessages', 'loadMessageAnchor', 'returnToLatestMessages', 'markMessageVisible', 'setFollowingTail', 'threadScope')
   const { user, status: authStatus } = useAuth()
   const surfaceTab = useImPageTab(imPage), surfaceVisible = surfaceTab === 'chats' && !hidden; usePresentedUnreadEntry(unreadEntry, surfaceVisible)
   const surfaceElement = useRef<HTMLDivElement>(null)
@@ -128,7 +125,6 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const messageProfile = useMessageProfileCard()
   const peerIdentity = identitiesById[activeChat?.peer_user_id ?? '']
   const isGroupChat = activeChat?.kind === 'group'
-  const signedPhoneGroup = mobile && imPage && isGroupChat && !threadScope.rootId && !chrome && !blockHost
   // @@@5856 场所型会话 = 群 + 话题:都有自己的名字、成员、文件与响应档位。头栏的搜索/工作区/成员
   // 三颗按钮问的是这个,不是「是不是群」。判据的唯一真源在 @gugu/core/shared/ui/chatModels。
   const isRoomChatSurface = activeChat ? isRoomChat(activeChat.kind) : false
@@ -158,7 +154,12 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const isAtBottomRef = useRef(true)
 
   // The room's roster is a replica (hooks/useRoomCollab): null until read, its own cache, refreshed by its events.
-  const loadNotificationRules = useCallback(() => activeChatId ? notificationAudience.refresh(activeChatId) : Promise.resolve(), [activeChatId])
+  // A person leaving is taken out of who a draft would notify here (@@@roster-delta); anything else asks the server again.
+  const identitiesRef = useRef(identitiesById)
+  identitiesRef.current = identitiesById
+  const loadNotificationRules = useCallback((left: readonly string[] | null) => !activeChatId ? Promise.resolve()
+    : left?.every(id => identitiesRef.current[id]?.type === 'human') ? Promise.resolve(leftNotificationAudience(activeChatId, left))
+    : notificationAudience.refresh(activeChatId), [activeChatId])
   const { snapshot: groupCollabSnapshot, error: groupCollabError, reload: loadGroupCollab, authorityRevision } = useRoomCollab(isRoomChatSurface ? activeChatId ?? null : null, activeChat?.kind === 'topic' ? 'topic' : 'group', activeChat?.source_chat_id ?? null, openNonce, loadNotificationRules)
 
   // Reset transient state when active chat changes
@@ -247,11 +248,11 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const { rows: chatListRows, listedMessages } = useChatRows(messages, pendingAgentCards, user?.id)
   const chatResetKey = `${activeChatId ?? ''}#${openNonce ?? 0}#${messageWindow?.viewVersion ?? 0}`
   const onHistoryError = useCallback((error: unknown) => toast(messageForUser(error, { fallback: t('chatArea.loadFailedTitle'), scope: 'chat/history' }), 'error'), [toast, t])
-  const { scrollerRef, setScrollerRef, openLocation, revealMessage, onAtBottomChange, pinToBottom, followTail, emptyMessageViewport, dismissMobileComposer, phonePickerOpen, setPhonePickerOpen, onMessageAreaTap, mentions, dismissUnread } = useChatAreaMessageViewport({
-    line: { messages, messageWindow, unreadEntry, setFollowingTail, loadMessageAnchor, loadOlderMessages, loadNewerMessages, returnToLatestMessages },
+  const { scrollerRef, setScrollerRef, openLocation, revealMessage, onAtBottomChange, pinToBottom, followTail, readingBack, readBackError, retryReadBack, emptyMessageViewport, dismissMobileComposer, phonePickerOpen, setPhonePickerOpen, onMessageAreaTap, mentions, dismissUnread } = useChatAreaMessageViewport({
+    line: { messages, messageWindow, unreadEntry, unreadOpening, setFollowingTail, loadMessageAnchor, loadOlderMessages, loadNewerMessages, returnToLatestMessages },
     chatId: activeChatId, messageIds: chatListRows.map((row) => row.message.id), listedMessages, resetKey: chatResetKey, activationKey: `${activeChatId ?? ''}#${openNonce ?? 0}`,
     viewportKey, remember: true, navigate: surfaceVisible, navigationTarget, listRef, isAtBottomRef, setFlashMessageId, flashTimerRef, onError: onHistoryError,
-  }, { accountId: user?.id, presented: surfaceVisible && tabs.chatUp && (inBlock || !tabs.infoShown) && isRoomChatSurface && !threadScope.isOpen })
+  }, { accountId: user?.id, opened: messageWindowCovered, presented: surfaceVisible && tabs.chatUp && (inBlock || !tabs.infoShown) && isRoomChatSurface && !threadScope.isOpen })
 
   // #1708 来源消息(群右栏工作区 App 的 gugu.showMessage):不在加载段里的先按锚点载进来,再定位 + 闪烁;载不到 → fail-loud toast。
   const showMessage = useSourceMessageReveal({
@@ -276,11 +277,9 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   }, [toggleReaction, toast, t])
 
   const groupAgentIds = useMemo(() => groupCollabSnapshot?.agents.map((agent) => agent.id) ?? [], [groupCollabSnapshot?.agents])
-  // 主输入框能点名谁 = 这条线自己的名册;话题还能点来源线的人(被 @ 就是被拉进来,服务端触发器只认来源线成员)。
-  const roster = useMemo(() => groupCollabSnapshot ? buildGroupRosterCandidates(groupCollabSnapshot, identitiesById) : [], [groupCollabSnapshot, identitiesById])
   const sourceChat = useChatsWhile(activeChat?.kind === 'topic').find((chat) => chat.id === activeChat?.source_chat_id)
-  const composerGroupMembers = useMemo(() => activeChat?.kind !== 'topic' ? roster
-    : topicMentionCandidates(roster, sourceChat?.member_user_ids, activeChat.member_user_ids, identitiesById), [roster, activeChat?.kind, activeChat?.member_user_ids, sourceChat?.member_user_ids, identitiesById])
+  const tourChatId = !mobile && blockHost && surfaceVisible && isGroupChat && !threadScope.rootId ? activeChatId : null
+  const { composerGroupMembers, tourMembers } = useChatAreaRosters({ activeChat, snapshot: groupCollabSnapshot, identitiesById, tourChatId })
   // One presence subscription per agent drives headers, roster and profile cards.
   const groupAgentStatuses = useAgentDisplayStatuses(groupAgentIds)
   const shownAgent = useShownAgentStatus() // #7199 画头像 / 状态字用的那一份;在跑、提醒照旧读原读数
@@ -299,9 +298,9 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
 
   // @@@1577 phase3 — canonical (chat,thread) 键单一派生(消手拼 chatId:rootId)。
   // @@@acp-stream (#966)/@@@1577 — 流式首 chunk 引导 started activity（#2115 god-file 抽取,行为不变,详见 hook 头注）。
-  const { recipientFacts, deliveryWaits } = useMessageDelivery(messages, memberReadSeqs, messageMemberProfiles)
+  const { recipientFacts, deliveryWaits } = useMessageDelivery(messages, memberReadSeqs, messageMemberProfiles, memberJoinSeqs)
   const { readReceiptHandle, receiptOf } = useReadReceiptPanel({ chatId: activeChatId, messages, memberReadSeqs, memberProfiles: messageMemberProfiles, recipientFacts, deliveryWaits })
-  const groupSettings = useGroupChatSettings(isRoomChatSurface ? activeChatId : null, groupRoleRevision(groupCollabSnapshot), authorityRevision)
+  const groupSettings = useGroupChatSettings(isRoomChatSurface ? activeChatId : null, groupRoleRevision(groupCollabSnapshot, user?.id), authorityRevision)
   const messageListenEditControlsFor = useListenModeEditControls({ chatId: isRoomChatSurface ? activeChatId : null, currentUserId: user?.id ?? null, settings: groupSettings.settings, onAuthorityReload: groupSettings.reload, onReload: loadGroupCollab })
   const drawerMemberProfiles = useMemo(() => Object.values(messageMemberProfiles).filter((profile) => profile.membership !== 'former'), [messageMemberProfiles])
 
@@ -313,7 +312,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
     mobile,
     flashMessageId,
     memberReadSeqs, deliveryWaits, recipientFacts,
-    isGroupChat: isRoomChatSurface,
+    isRoomChat: isRoomChatSurface,
     memberProfiles: messageMemberProfiles,
     onReaction: handleReaction,
     readReceiptHandle,
@@ -374,7 +373,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   // 块的页签条最后那枚之后的「+」(gugu-dev#181 第 ⑥ 步);页签本身由会话页的页签引擎画(chat-tabs)。
   const blockTabs = blockHost?.tabs && activeChatId ? createPortal(<TabBarAddMenu chatId={activeChatId} />, blockHost.tabs) : null
   const isTopic = activeChat.kind === 'topic'
-  const sourceName = isTopic && sourceChat ? chatDisplayName(sourceChat, null) : null
+  const sourceName = isTopic && sourceChat ? chatDisplayName(sourceChat, identitiesById[sourceChat.peer_user_id ?? '']?.display_name) : null
   const headerActions = (
     <>
       <ChatHeaderActions
@@ -383,7 +382,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
         infoShown={tabs.infoShown}
         showHeaderMenu={showHeaderMenu}
         mobile={mobile}
-        membersInMenu={mobile && !chrome && !blockHost}
+        membersInMenu={mobile && !blockHost}
         room={isRoomChatSurface ? {
           snapshot: groupCollabSnapshot,
           settings: groupSettings.settings,
@@ -422,20 +421,20 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
       groupAgentStatuses={groupAgentStatuses}
       onReloadGroupCollab={loadGroupCollab}
       onLeaveGroup={() => leaveGroup(activeChat.id)}
-      onDissolveGroup={() => deleteChat(activeChat.id, true)}
+      onDissolveGroup={() => deleteChat(activeChat.id)}
       mobile={mobile}
     /></GroupRenameContext.Provider>
   ) : null
 
-  // 手机输入框上的话题条:群里是群的话题,话题里是来源线的话题(当前这条选中;选「群」= 回到群)。
+  // 手机输入框上的话题条:群里是群的话题,话题里是来源线的话题(当前这条选中;返回来源对话)。
   const roomId = isTopic ? activeChat.source_chat_id : activeChat.id
-  const phoneRoomControls = mobile && roomId && (isTopic || viewAnchor({ kind: 'chat', chatId: activeChat.id, chatKind: activeChat.kind })) && !chrome && !blockHost ? <PhoneRoomComposerControls belowDraft={signedPhoneGroup} keepVisibleWhileEditing key={roomId} chatId={roomId} topics={topicSurface.topics} topicsReady={topicSurface.topicsReady} topicRead={{ failed: topicSurface.topicsFailed, retry: topicSurface.reloadTopics }} current={isTopic ? { chatId: activeChat.id, name: activeChat.name ?? '' } : null} onPick={topic => openTopicChat(topic?.chat_id ?? roomId)} members={drawerMemberProfiles} roster={{ ready: groupCollabSnapshot !== null, failed: groupCollabError !== null, retry: () => { void loadGroupCollab() } }} userId={user?.id ?? null} profileOpener={messageProfile.mainOpener} onOpenAgent={onOpenUserChat} /> : null
+  const phoneRoomControls = mobile && roomId && (isTopic || viewAnchor({ kind: 'chat', chatId: activeChat.id, chatKind: activeChat.kind })) ? <PhoneRoomComposerControls key={roomId} chatId={roomId} topics={topicSurface.topics} topicsReady={topicSurface.topicsReady} topicRead={{ failed: topicSurface.topicsFailed, retry: topicSurface.reloadTopics }} current={isTopic ? { chatId: activeChat.id, name: activeChat.name ?? '' } : null} onPick={topic => openTopicChat(topic?.chat_id ?? roomId)} members={drawerMemberProfiles} roster={{ ready: groupCollabSnapshot !== null, failed: groupCollabError !== null, retry: () => { void loadGroupCollab() } }} userId={user?.id ?? null} profileOpener={messageProfile.mainOpener} onOpenAgent={onOpenUserChat} /> : null
 
   return (
     <AgentCardMentionScope chatId={activeChat.id} candidates={composerGroupMembers}
       enabled={isRoomChatSurface && authStatus === 'authenticated' && surfaceVisible && tabs.chatUp && !selectMode && !groupCollabError && !whisperTarget && (!quoteText || (!!quoteText.source && !quoteText.source.is_whisper))}
       revealComposer={mobile && tabs.infoShown ? closeInfoTab : undefined} insert={setMentionToInsert}>
-    <div ref={surfaceElement} data-chat-surface={activeChatId} data-phone-chat-surface={mobile || undefined} data-signed-phone-group={signedPhoneGroup || undefined} data-phone-picker-open={mobile && phonePickerOpen || undefined}
+    <div ref={surfaceElement} data-chat-surface={activeChatId} data-phone-chat-surface={mobile || undefined} data-phone-picker-open={mobile && phonePickerOpen || undefined}
       style={{
         flex: 1,
         minWidth: 0,
@@ -451,7 +450,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
           ChatBlockHead 把同一份标题和动作放进块头。 */}
       {blockHost && <ChatBlockHead key={activeChat.id} host={blockHost} chat={activeChat} name={shownActiveChatName} avatar={activeChatAvatar} isAgent={peerIdentity?.type === 'agent'} />}
       {blockTabs}
-      {!chrome && !blockHost && <PaneHeader
+      {!blockHost && <PaneHeader
         divider data-chat-area-header="" data-chat-context-id={activeChat.id} mobile={mobile} centered={mobile}
         style={{
           background: mobile ? 'transparent' : 'var(--bg)',
@@ -525,33 +524,34 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
       {mobile && surfaceVisible && isGroupChat && <PhoneGroupAgentCreation key={activeChat.id} chatId={activeChat.id} name={shownActiveChatName} />}
 
       {/* #7199 没读出来 ≠ 没聊过:读失败时说读不到 + 重试,❌ 往下落进首次对话欢迎页 / 「暂无消息」。 */}
-      {messagesError && !(loadingMessages && chatListRows.length === 0) && (
-        <MessageLoadFailure error={messagesError} inline={chatListRows.length > 0} newestId={messages.at(-1)?.id} onRetry={() => refreshMessages(activeChatId ?? undefined)} />
+      {/* readBackError: nothing drawn and the read back to drawn history failed (@@@underfilled-edge); its retry reads back. */}
+      {(messagesError ?? readBackError) && !(loadingMessages && chatListRows.length === 0) && (
+        <MessageLoadFailure error={(messagesError ?? readBackError)!} inline={chatListRows.length > 0} onRetry={messagesError ? () => refreshMessages(activeChatId ?? undefined) : retryReadBack} />
       )}
 
-      {chatListRows.length === 0 && (loadingMessages || !messagesError) && (
+      {chatListRows.length === 0 && (loadingMessages || !(messagesError || readBackError)) && (
         /* @@@2186 — 还在读(owner 11-23:❌ 骨架屏)或 agent 运行态(activeAgentActivity)且尚无消息:空态让位、保留空白 list 容器。这曾由
            rows 里的恒空 agentActivity 行隐式保证(它把 rows 撑成非空、让列表挂载),该行因零高刷
            console error 被移除后,契约收进这一个 rows===0 分支;不挂空 rows 的列表,
            首条消息落库 rows>0 时列表正常挂载。 */
-        loadingMessages || activeAgentActivity ? (
-          <div ref={emptyMessageViewport} data-testid={AUTOMATION_TEST_IDS.chatMessageList} role={loadingMessages ? 'status' : undefined} style={{ flex: 1, display: 'grid', placeItems: 'center', color: 'var(--text-secondary)', fontSize: 'var(--font-caption)' }}>{loadingMessages ? t('chatArea.loadingMessages') : null}</div>
+        loadingMessages || readingBack || activeAgentActivity ? (
+          <div ref={emptyMessageViewport} data-testid={AUTOMATION_TEST_IDS.chatMessageList} role={loadingMessages || readingBack ? 'status' : undefined} style={{ flex: 1, display: 'grid', placeItems: 'center', color: 'var(--text-secondary)', fontSize: 'var(--font-caption)' }}>{loadingMessages || readingBack ? <AwaitingNetwork>{t('chatArea.loadingMessages')}</AwaitingNetwork> : null}</div>
         ) : (
-          <div ref={emptyMessageViewport} style={mobile && isRoomChatSurface ? { flex: 1, display: 'grid', placeItems: 'center', padding: 16 } : { flex: 1, textAlign: 'center', color: 'var(--text-muted)', fontSize: 'var(--font-body)', padding: '40px 0' }}>
-            {mobile && isRoomChatSurface ? isGroupChat ? <PhoneGroupEmpty chatId={activeChat.id} /> : <PhoneMessagesEmpty /> : t('chatArea.noMessages')}
+          <div ref={emptyMessageViewport} style={mobile ? { flex: 1, display: 'grid', placeItems: 'center', padding: 16 } : { flex: 1, textAlign: 'center', color: 'var(--text-muted)', fontSize: 'var(--font-body)', padding: '40px 0' }}>
+            {mobile ? isGroupChat ? <PhoneGroupEmpty chatId={activeChat.id} /> : <PhoneMessagesEmpty /> : t('chatArea.noMessages')}
           </div>
         )
       )}
 
-      <ProductTourGroup chatId={!mobile && blockHost && surfaceVisible && isGroupChat && !threadScope.rootId ? activeChatId : null}
-        name={shownActiveChatName} userId={user?.id} members={activeChat?.member_user_ids} roster={groupCollabError ? null : groupCollabSnapshot} messages={messages}>
+      <ProductTourGroup chatId={tourChatId}
+        name={shownActiveChatName} userId={user?.id} members={tourMembers} roster={groupCollabError ? null : groupCollabSnapshot} messages={messages}>
       {chatListRows.length > 0 && (
         <ChatMessageList
           resetKey={chatResetKey}
           listRef={listRef}
           scrollerRef={setScrollerRef}
           rows={chatListRows}
-          rowProps={rowProps} footer={chrome?.typing}
+          rowProps={rowProps}
           initialTopMostItemIndex={openLocation()}
           followTail={followTail} mentions={mentions} unreadAbove={unreadEntry ? { messageId: unreadEntry.locator.message_id, messageSeq: unreadEntry.locator.message_seq, calls: unreadEntry.calls, onSeen: unreadEntry.consume, onDismiss: dismissUnread, onJump: () => void jumpToUnreadEntry(scrollerRef.current).catch(onHistoryError) } : null}
           onAtBottomChange={onAtBottomChange}
@@ -563,11 +563,10 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
 
       {/* @@@1506 - Agent 运行状态：输入框上方的轻量浮动文字（owner #1506：无重白板，打字时也能瞥见）。群聊列出在跑的 agent（可点 → @mention）；
           单聊是运行中/思考中（流式正文仍留消息流）。运行条那一行是固定高的一行(群、agent 私聊才有),没有底,消息从它后面滚过;运行条出现、消失不改变布局。 */}
-      <ChatBottomDock reserve={chatListRows.length === 0} inFlow={mobile && phonePickerOpen} running={isRoomChatSurface && !chrome?.hideRunningStatus && groupRunTokens.length > 0} above={isRoomChatSurface && !chrome?.hideRunningStatus && <RunningBarSlot>
-      {!chrome?.hideRunningStatus && (
-        // @@@1696 群聊运行态：横排单行「运行 token」(流光动词) + cap +N。数据 = 在跑(transient)的 agent，
-        // stateKey 由 presence recentActions 的最新 kind 派生，展示文案由 RunningTokenBar 翻译；
-        // toolCount 近似用近 5 分钟 actions.length。onTokenClick 仍 @mention。
+      <ChatBottomDock reserve={chatListRows.length === 0} inFlow={mobile && phonePickerOpen} running={isRoomChatSurface && groupRunTokens.length > 0} above={isRoomChatSurface && <RunningBarSlot>
+        {/* @@@1696 群聊运行态：横排单行「运行 token」(流光动词) + cap +N。数据 = 在跑(transient)的 agent，
+            stateKey 由 presence recentActions 的最新 kind 派生，展示文案由 RunningTokenBar 翻译；
+            toolCount 近似用近 5 分钟 actions.length。onTokenClick 仍 @mention。 */}
         <RunningTokenBar
           testId="group-agent-running-status"
           // @@@6357 悬浮 token = MessagePreview(它最近在做的事,不按 chat 过滤,#6573)。
@@ -579,14 +578,14 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
             if (agent) setMentionToInsert({ id: agent.id, name: identitiesById[agent.id]?.display_name ?? '' })
           }}
         />
-      )}</RunningBarSlot>}>
+      </RunningBarSlot>}>
       {/* #2115 — 普通 ACP 回合终态失败条（运行条同槽位;重试=CAS error→pending 重排原命令,详见 Slot）。 */}
       <AgentConversationNoticeSlot sessionpageNotices={null} failureExplained={false} chatId={activeChatId} threadRootId={threadScope.rootId} profiles={messageMemberProfiles} />
       {/* Input area — white card with rounded border floating in gray.
           @@@multi-select (#988) — 多选态用底部批量操作条替换输入框（同槽位 + 同 --bg 外壳）。 */}
       {selectMode && (
         // Desktop selection and editing use the same ACP slot frame; phone spacing stays local.
-        <div className={mobile && blockHost ? `${sessionComposerDockBandClassName} pt-3` : undefined} style={{ background: mobile ? 'transparent' : undefined, padding: mobile ? (blockHost ? undefined : '8px 8px max(8px, env(safe-area-inset-bottom))') : 0, flexShrink: 0 }}>
+        <div style={{ background: mobile ? 'transparent' : undefined, padding: mobile ? '8px 8px max(8px, env(safe-area-inset-bottom))' : 0, flexShrink: 0 }}>
           <div
             data-testid="message-select-bar"
             style={{ display: 'flex', flexWrap: mobile ? 'wrap' : undefined, alignItems: 'center', gap: 10, padding: '8px', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-surface)', background: 'var(--bg-secondary)' }}
@@ -616,16 +615,14 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
         </div>
       )}
       {/* 多选态只把输入框藏起来(和切走的面同一个 hidden),不卸载:卸载 = 编辑器拆掉再建,点「多选」/「取消」都卡一下。 */}
-        <div data-chat-composer="" hidden={selectMode} className={mobile && blockHost ? `${sessionComposerDockBandClassName} pt-3` : undefined} style={{ padding: mobile ? (blockHost ? undefined : '8px var(--phone-composer-inline-pad, 16px) var(--phone-composer-bottom-pad, max(8px, env(safe-area-inset-bottom)))') : 0, flexShrink: 0 }}>
-        {chrome?.composerHeader}{!signedPhoneGroup && phoneRoomControls}
+        <div data-chat-composer="" hidden={selectMode} style={{ padding: mobile ? '8px var(--phone-composer-inline-pad, 16px) var(--phone-composer-bottom-pad, max(8px, env(safe-area-inset-bottom)))' : 0, flexShrink: 0 }}>
         <ChatMessageComposer
-          signedPhoneGroup={signedPhoneGroup} roomControls={signedPhoneGroup && phoneRoomControls}
+          roomControls={phoneRoomControls}
           mobileDismissRef={mobile ? dismissMobileComposer : undefined}
           onPhonePanelOpenChange={mobile ? setPhonePickerOpen : undefined}
           onSend={async (content, opts) => {
             await sendMessage(content, opts)
           }}
-          placeholder={chrome?.placeholder} attachGlyph={chrome?.attachGlyph} attachMenu={chrome?.attachMenu}
           onSendAttachments={sendAttachments}
           quoteContent={quoteText}
           onQuoteConsumed={() => setQuoteText(null)}

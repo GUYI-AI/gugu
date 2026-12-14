@@ -71,7 +71,10 @@ it.each([
   await until('composer occupies its slot', () => inner.getBoundingClientRect().height >= 120);
   if (phone) {
     // The phone backs the input itself (its composer bar), not the rows above it.
-    const bar = card.appendChild(document.createElement('div'));
+    const inputs = card.appendChild(document.createElement('div'));
+    inputs.dataset.slot = 'composer-inputs';
+    inputs.style.display = 'contents';
+    const bar = inputs.appendChild(document.createElement('div'));
     bar.dataset.slot = 'composer-bar';
     bar.style.cssText = 'position:relative;height:56px';
     expect(getComputedStyle(inner, '::before').content).toBe('none');

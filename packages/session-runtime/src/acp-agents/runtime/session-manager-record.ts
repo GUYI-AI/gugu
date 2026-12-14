@@ -33,6 +33,7 @@ export type StartupNotice = {
   /** What the harness says it means (`IAcpBehavior.explainError`): a session-catalog key the row translates. */
   explanation?: { key: string; params?: Record<string, string> };
   effectiveValue?: string;
+  requestedValue?: string;
 };
 
 export type StartupSettingDimension = 'model' | 'effort' | 'fast';

@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { IDBFactory, IDBKeyRange, IDBObjectStore as FakeObjectStore } from 'fake-indexeddb'
+import { isStoredConversation } from '../../../../apps/desktop/src/lib/sync/conversation'
+import { olderRow } from './sync/olderBuild'
+import { displayIdentity } from '../../../support/testHarness'
 import { openLocalSyncDb } from '../../../../apps/desktop/src/lib/localSyncDb'
 
 // #3967: the cache moves from `gugu.localSync.v1` (indexes full of dead entries, #3956) into the index-free
@@ -17,6 +20,7 @@ const OUTBOX = {
   payload: { content: 'do not lose me', contentType: 'text', toUserIds: null, replyToMessageId: null, threadRootId: null, isThreadRoot: false, isWhisper: false },
 }
 
+const room = (accountId: string, id: string) => ({ accountId, id, value: { chat_id: id, v: 1, seats: [] } })
 const request = <T>(req: IDBRequest<T>) => new Promise<T>((resolve, reject) => { req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error) })
 const done = (transaction: IDBTransaction) => new Promise<void>((resolve, reject) => { transaction.oncomplete = () => resolve(); transaction.onabort = () => reject(transaction.error) })
 const names = async (factory: IDBFactory) => (await factory.databases()).map((entry) => entry.name).sort()
@@ -37,6 +41,8 @@ async function seedLegacy(factory: IDBFactory): Promise<void> {
   for (const accountId of ['account-a', 'account-b']) {
     write.objectStore('sync_state').put({ accountId, key: 'account-revision-cursor', value: { revision: '42' } })
     write.objectStore('membership').put({ accountId, chatId: 'chat-1', identityId: 'user-1', value: { role: 'member' } })
+    write.objectStore('identity').put({ accountId, id: 'user-1', value: displayIdentity('user-1') })
+    write.objectStore('chat').put({ accountId, id: 'chat-1', value: olderRow('chat-1') })
   }
   write.objectStore('outbox').put({ accountId: 'account-a', id: 'unsent-1', value: OUTBOX })
   write.objectStore('retired_accounts').put({ accountId: 'account-closed', protocolVersion: 2 })
@@ -57,17 +63,18 @@ async function expectCopied(factory: IDBFactory) {
   const adapter = await openLocalSyncDb(factory)
   const a = await adapter.loadAccount('account-a'), b = await adapter.loadAccount('account-b')
   expect(a.outbox.map((row) => row.value)).toEqual([OUTBOX])
-  expect(a.sync_state).toEqual([{ accountId: 'account-a', key: 'account-revision-cursor', value: { revision: '42' } }])
-  expect(b.membership).toHaveLength(1)
-  expect(a.view).toEqual([])
-  await expect(adapter.commit([{ type: 'put', store: 'sync_state', value: { accountId: 'account-closed', key: 'late', value: {} } }])).rejects.toThrow('retired')
+  expect(b.identity.map((row) => row.id)).toEqual(['user-1'])
+  // The list as the older build drew it, as this build stores it; its log, seats and views are read again.
+  expect([a, b].flatMap((rows) => rows.chat).map((row) => isStoredConversation(row.value))).toEqual([true, true])
+  expect(Object.keys(a).sort()).toEqual(['chat', 'identity', 'outbox', 'profile', 'roster'])
+  await expect(adapter.commit([{ type: 'put', store: 'roster', value: room('account-closed', 'late') }])).rejects.toThrow('retired')
   adapter.close()
 }
 
 describe('local IM cache moves into an index-free database (#3967)', () => {
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
-  it('copies every row, verifies it, then deletes the legacy database', async () => {
+  it('copies what it keeps, verifies it, then deletes the legacy database', async () => {
     vi.stubGlobal('IDBKeyRange', IDBKeyRange)
     const factory = new IDBFactory()
     await seedLegacy(factory)
@@ -147,6 +154,24 @@ describe('local IM cache moves into an index-free database (#3967)', () => {
     expect(await migrationState(factory)).toEqual({ key: 'legacy', state: 'done' })
   })
 
+  it('a successful late write through a legacy window does not cross into the verified copy', async () => {
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange)
+    const factory = new IDBFactory()
+    await seedLegacy(factory)
+    const old = await request(factory.open(LEGACY))
+    const current = await openLocalSyncDb(factory)
+    try {
+      expect(await migrationState(factory)).toEqual({ key: 'legacy', state: 'verified' })
+      const late = { ...OUTBOX, clientMessageId: 'unsent-2' }
+      const write = old.transaction('outbox', 'readwrite')
+      write.objectStore('outbox').put({ accountId: 'account-a', id: late.clientMessageId, value: late })
+      await done(write)
+      expect(await request(old.transaction('outbox').objectStore('outbox').count())).toBe(2)
+      expect((await current.loadAccount('account-a')).outbox.map(row => row.value)).toEqual([OUTBOX])
+    } finally { old.close(); current.close() }
+    await expectCopied(factory)
+  })
+
   it.each(['missing', 'rejected', 'unnamed'])('still migrates when the database list is %s', async reason => {
     vi.stubGlobal('IDBKeyRange', IDBKeyRange)
     const factory = new IDBFactory()
@@ -156,6 +181,21 @@ describe('local IM cache moves into an index-free database (#3967)', () => {
     if (reason === 'unnamed') vi.spyOn(factory, 'databases').mockResolvedValue([{ version: 6 }])
     await expectCopied(factory)
     expect(await migrationState(factory)).toEqual({ key: 'legacy', state: 'done' })
+  })
+
+  // Merge review (Q871): opened as it is and then again at the version read, another window could raise it in between.
+  it('a previous database already at the version it needs is read through the one open that found it', async () => {
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange)
+    const factory = new IDBFactory()
+    await seedLegacy(factory)
+    const opens: Array<number | undefined> = []
+    const open = factory.open.bind(factory)
+    vi.spyOn(factory, 'open').mockImplementation((name, version) => {
+      if (name === LEGACY) opens.push(version)
+      return open(name, version)
+    })
+    await expectCopied(factory)
+    expect(opens).toEqual([undefined])
   })
 
   it('two windows racing to migrate the same cache both read the unsent message', async () => {
@@ -181,8 +221,8 @@ describe('local IM cache moves into an index-free database (#3967)', () => {
     })
     const remove = vi.spyOn(factory, 'deleteDatabase')
     const adapter = await openLocalSyncDb(factory)
-    await adapter.commit([{ type: 'put', store: 'sync_state', value: { accountId: 'account-a', key: 'k', value: {} } }])
-    expect((await adapter.loadAccount('account-a')).sync_state).toHaveLength(1)
+    await adapter.commit([{ type: 'put', store: 'roster', value: room('account-a', 'k') }])
+    expect((await adapter.loadAccount('account-a')).roster).toHaveLength(1)
     adapter.close()
     expect(await names(factory)).toEqual([CURRENT])
     expect(await migrationState(factory)).toEqual({ key: 'legacy', state: 'done' })

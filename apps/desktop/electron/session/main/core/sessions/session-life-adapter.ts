@@ -69,7 +69,7 @@ export function discardable(row: PendingRow): boolean {
 
 /** It goes ahead of what waits, into the running turn or after stopping it. */
 export const isInserted = ({ message: { delivery } }: Pick<PendingRow, 'message'>): boolean =>
-  delivery?.sentNow === true || (delivery?.steerIfBusy === true && !delivery.waits);
+  delivery?.afterTurn === true || delivery?.sentNow === true || (delivery?.steerIfBusy === true && !delivery.waits);
 
 /** A `/compact` never goes into a running turn and never stops one, even sent now: it waits for that turn to end. */
 export const isCompact = ({ message }: Pick<PendingRow, 'message'>): boolean => CONTEXT_COMMAND.exec(message.text)?.[1] === 'compact';
@@ -83,7 +83,7 @@ export function pendingView(rows: readonly PendingRow[]): PendingView {
     dispatching: dispatching.map(row => row.seq),
     dispatchingInserts: dispatching.filter(row => discardable(row) && isInserted(row)).map(row => row.seq),
     inserted: queued.filter(isInserted).map(row => row.seq),
-    betweenTurns: queued.filter(isCompact).map(row => row.seq),
+    betweenTurns: queued.filter(row => row.message.delivery?.afterTurn || isCompact(row)).map(row => row.seq),
     eager: queued.filter(row => !row.message.delivery?.queue && !isHumanDmDelivery(row.message.text)).map(row => row.seq),
     editing: queued.filter(row => row.message.delivery?.queueEdit).map(row => row.seq),
     ownIds: Object.fromEntries(rows.filter(row => (row.state === 'queued' || row.state === 'dispatching') && discardable(row)).map(row => [row.seq, row.message.id])),

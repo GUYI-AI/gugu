@@ -1,3 +1,4 @@
+import { action, observable } from 'mobx';
 import type { HistoryCursor } from '@gugu/session-core/acp/client';
 import {
   agentStateSchema,
@@ -58,7 +59,8 @@ export class AcpLiveSession {
   readonly draft: ReplicaState<z.infer<typeof promptDraftSchema> | null>;
   private readonly runtimeTerminals: ReplicaState<TerminalState[]> | null;
   private disposed = false;
-  private draftStateAttached = false;
+  private readonly stateAttached = observable.box(false);
+  private readonly configAttached = observable.box(false);
   private draftSnapshotAttached = false;
   private draftReadyNotified = false;
   draftConnectionGeneration = 0;
@@ -93,16 +95,20 @@ export class AcpLiveSession {
       z.array(terminalStateSchema)
     ) : null;
     this.connectionUnsubs.push(
-      client.connection.onDisconnect(() => {
+      client.connection.onDisconnect(action(() => {
         this.draftConnectionGeneration++;
-        this.draftStateAttached = false;
+        this.stateAttached.set(false);
+        this.configAttached.set(false);
         this.draftSnapshotAttached = false;
         this.draftReadyNotified = false;
-      }),
-      this.sessionState.onChange((_state, meta) => {
-        if (meta.kind === 'seed') this.draftStateAttached = true;
+      })),
+      this.sessionState.onChange(action((_state, meta) => {
+        if (meta.kind === 'seed') this.stateAttached.set(true);
         this.notifyDraftReady();
-      }),
+      })),
+      this.config.onChange(action((_config, meta) => {
+        if (meta.kind === 'seed') this.configAttached.set(true);
+      })),
       this.draft.onChange((_draft, meta) => {
         if (meta.kind !== 'seed') return;
         this.draftSnapshotAttached = true;
@@ -111,9 +117,18 @@ export class AcpLiveSession {
     );
   }
 
-  canSyncDraft(): boolean {
-    return !this.disposed && this.draftStateAttached && this.draftSnapshotAttached
+  private get stateReady(): boolean {
+    return !this.disposed && this.stateAttached.get()
       && !['closed', 'lost', 'starting', 'replaying'].includes(this.sessionState.current().lifecycle);
+  }
+
+  // A reconnect keeps the old snapshots readable until both current seeds arrive.
+  get permissionReady(): boolean {
+    return this.stateReady && this.configAttached.get();
+  }
+
+  canSyncDraft(): boolean {
+    return this.stateReady && this.draftSnapshotAttached;
   }
 
   onDraftSyncReady(listener: () => void): Unsubscribe {

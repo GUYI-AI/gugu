@@ -1,4 +1,5 @@
 import { Input as InputPrimitive } from '@base-ui/react/input';
+import { isImeComposing } from '@/lib/ime';
 import * as React from 'react';
 import { cn } from '@renderer/utils/utils';
 
@@ -16,9 +17,9 @@ const Input = React.forwardRef<HTMLInputElement, React.ComponentProps<'input'>>(
         className
       )}
       onKeyDown={(e) => {
-        if (e.key === 'Escape') {
-          e.currentTarget.blur();
-        }
+        if (e.key !== 'Escape') return;
+        if (isImeComposing(e)) e.stopPropagation();
+        else e.currentTarget.blur();
       }}
       {...props}
     />

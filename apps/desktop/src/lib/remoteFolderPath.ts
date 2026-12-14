@@ -8,24 +8,15 @@ const WINDOWS_DRIVE = /^[A-Za-z]:[\\/]/
 
 export function pathSegments(absolutePath: string): PathSegment[] {
   if (!absolutePath) return []
-  const isHome = absolutePath.startsWith('~')
-  const trimmed = absolutePath.replace(/\/+$/, '')
-  if (isHome) {
-    const rest = trimmed.slice(1).replace(/^\/+/, '')
-    const parts = rest ? rest.split('/').filter(Boolean) : []
-    const segs: PathSegment[] = [{ label: '~', path: '~' }]
-    let acc = '~'
-    for (const part of parts) {
-      acc = acc + '/' + part
-      segs.push({ label: part, path: acc })
-    }
-    return segs
-  }
-  const parts = trimmed.split('/').filter(Boolean)
-  const segs: PathSegment[] = [{ label: '/', path: '/' }]
-  let acc = ''
+  const drive = WINDOWS_DRIVE.test(absolutePath)
+  const root = drive ? absolutePath.slice(0, 2) + '\\' : absolutePath.startsWith('~') ? '~' : '/'
+  // Only split backslashes on a drive: they can be part of a POSIX folder name.
+  const parts = drive ? absolutePath.slice(2).split(/[\\/]/) : absolutePath.slice(root === '~' ? 1 : 0).split('/')
+  const segs: PathSegment[] = [{ label: root, path: root }]
+  let acc = root
   for (const part of parts) {
-    acc = acc + '/' + part
+    if (!part) continue
+    acc = joinPath(acc, part)
     segs.push({ label: part, path: acc })
   }
   return segs

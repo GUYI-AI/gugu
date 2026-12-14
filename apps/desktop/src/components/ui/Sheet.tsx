@@ -11,7 +11,13 @@ import { SheetPopup, useBackLayer } from './sheetStack'
 import { useSheetKeyboardFollow } from './sheetKeyboardFollow'
 
 // 几何归 `.gg-window-layer`(tokens.css @@@window-layer):铺在 Windows 标题栏行下面,不盖住窗口外框。
-const sheetViewport = 'gg-window-layer flex justify-center pointer-events-none'
+function sheetViewport(mobile: boolean, fullScreenMobile: boolean) {
+  return cn(
+    'gg-sheet-viewport window-no-drag-region gg-window-layer flex justify-center pointer-events-none',
+    // The translating viewport contains this fixed extension only during follow. It never enlarges the popup's scroll area.
+    mobile && !fullScreenMobile && 'after:fixed after:inset-x-0 after:top-full after:h-full after:bg-[var(--card)]',
+  )
+}
 
 // 只对读屏可见:标题与关闭按钮必须存在于无障碍树,但不占视觉空间。
 const visuallyHidden =
@@ -209,7 +215,7 @@ export function Sheet({
           style={backdropStyle}
         />
         <Dialog.Viewport
-          className={cn('gg-sheet-viewport window-no-drag-region', sheetViewport)}
+          className={sheetViewport(mobile, fullScreenMobile)}
           data-sheet-mobile={mobile ? 'true' : 'false'}
           style={viewportStyle}
         >

@@ -4,7 +4,7 @@ import { homedir, tmpdir } from 'node:os';
 import type { ContentMenuEntry } from '@shared/content-context-menu';
 import { setSessionHostCopy } from '@main/core/host-copy';
 import { hostCatalog } from '../../../../../shared/host-localization';
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   exec: vi.fn(),
@@ -25,6 +25,8 @@ const mocks = vi.hoisted(() => ({
   // 是异步的,产品码会 await / .catch 它。mock 返回 undefined 就是拿旧同步 API 的口径当真值,
   // 会把「产品码正确处理了异步」判成失败。
   clipboardWriteText: vi.fn(async () => {}),
+  settings: {} as Record<string, unknown>,
+  settingsUpdate: vi.fn(),
 }));
 
 vi.mock('node:os', async importOriginal => {
@@ -71,6 +73,13 @@ vi.mock('@main/db/client', () => ({
 
 vi.mock('@main/db/schema', () => ({
   sshConnections: {},
+}));
+
+vi.mock('@main/core/settings/settings-service', () => ({
+  appSettingsService: {
+    get: async (key: string) => mocks.settings[key],
+    update: async (key: string, value: unknown) => { mocks.settingsUpdate(key, value); mocks.settings[key] = value; },
+  },
 }));
 
 vi.mock('@main/lib/events', () => ({
@@ -141,6 +150,25 @@ describe('AppService.saveTextFile', () => {
       title, defaultPath: join(testHome, 'downloads', defaultPath),
     }));
     expect(await readFile(filePath, 'utf8')).toBe('[1,2]');
+  });
+});
+
+describe('AppService: the program last opened from 「Open in」', () => {
+  beforeEach(() => {
+    mocks.settingsUpdate.mockClear();
+    // A row the removed Tools card wrote: its hidden list is ignored.
+    mocks.settings = { openIn: { default: 'finder', hidden: ['xcode'] }, terminal: { enabled: false } };
+  });
+
+  it('is remembered once, and heads the menu, which lists every detected program', async () => {
+    const scan = vi.spyOn(appService, 'checkInstalledApps').mockResolvedValue({ finder: true, xcode: true, antigravity: true, terminal: true });
+    onTestFinished(() => scan.mockRestore());
+    expect((await appService.openInMenu()).map((app) => app.id)).toEqual(['finder', 'xcode', 'antigravity']);
+    await appService.rememberOpenIn('antigravity');
+    await appService.rememberOpenIn('antigravity');
+    expect(mocks.settingsUpdate).toHaveBeenCalledTimes(1);
+    expect(mocks.settingsUpdate).toHaveBeenCalledWith('openIn', expect.objectContaining({ default: 'antigravity' }));
+    expect((await appService.openInMenu()).map((app) => app.id)).toEqual(['antigravity', 'finder', 'xcode']);
   });
 });
 

@@ -9,7 +9,6 @@ import type { ViewDefinition } from '@renderer/app/view-registry';
 import { SquareArrowOutUpRight, Settings } from '@/lib/icons';
 import { followLink } from '@/lib/guguLinks';
 import { openAppInWindow } from '@renderer/features/apps/app-dock';
-import { AppConversationFrame } from './app-conversation-frame';
 import { AppPagePlace } from './app-page-place';
 import { appSurfaceStore, appTabTitle } from '@renderer/features/apps/app-surface-store';
 import { LOCAL_HOST, useInstalledApps, type InstalledApps } from '@renderer/features/apps/installed-apps';
@@ -217,20 +216,12 @@ const AppMainPanel = observer(function AppMainPanel() {
       ) : (
         <>
           {error && errorDetailsShown.has(main.kind) ? <AppErrorDetails error={error} testId="app-page-error-details" onReload={() => void reloadAppPage(null, 'dock')} /> : null}
-          {/* #1925 Its main page placed beside its bound conversation: the conversation's frame, while the host may draw it. */}
-          {/* #1925 (44, 46) Elsewhere its page stands alone; a host page over it (a task, the assistant's own pages) in its place. */}
-          {placedBesideConversation(installed.value, main) ? <AppConversationFrame extensionId={main.extensionId} tabKind={main.kind} /> : <AppPagePlace tabKind={main.kind} />}
+          <AppPagePlace tabKind={main.kind} />
         </>
       )}
     </div>
   );
 });
-
-/** The App's main page — not another of its tabs — and the App declares it beside its conversation binding (#1925). */
-function placedBesideConversation(apps: InstalledApps, page: { extensionId: string; kind: string }): boolean {
-  return apps.mainTabOf(page.extensionId)?.kind === page.kind
-    && !!apps.manifestFor(page.extensionId)?.contributes.conversationSurface;
-}
 
 export const appView = {
   WrapView: AppViewWrapper,

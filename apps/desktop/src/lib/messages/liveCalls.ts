@@ -3,10 +3,10 @@ import { isPendingDelivery } from '@gugu/core/shared/ui/systemNotice'
 import type { ChannelMessage } from '../channelMessageRow'
 
 /**
- * @@@live-calls — the calls that land on an open conversation's channel, for the pill that steps through them. The list's first_call is
- * read when the conversation opens and the server's later calls asked for on presses; a call arriving afterwards also
- * shows on this channel, at once. The same calls as the list's: naming me, @all or replying to me, in the main line, not mine, readable by me (a whisper to me
- * is). The files of one send are one stop (`album`).
+ * @@@live-calls — the calls that land on an open conversation's channel, for the pill that steps through them. The
+ * server's calls of an opening are read when it opens (@@@opening-calls); a call arriving afterwards also shows on this
+ * channel, at once. The same calls as the list's: naming me, @all or replying to me, in the main line, not mine, readable
+ * by me (a whisper to me is). The files of one send are one stop (`album`).
  */
 export type LiveCall = { chatId: string; seq: number; album?: string }
 
@@ -16,11 +16,15 @@ export function callsMe(message: MessageItem, viewer: string): boolean {
     && (!!message.to_user_ids?.includes(viewer) || !!message.to_user_ids?.includes('*') || message.reply_to_sender_user_id === viewer)
 }
 
+export function callAlbum(message: MessageItem): string | undefined {
+  return message.content_type === 'attachment' && message.send_group_size && message.send_group_id
+    ? message.sender_user_id + ':' + message.send_group_id : undefined
+}
+
 export function liveCallsOf(rows: readonly ChannelMessage[], viewer: string): LiveCall[] {
   return rows.flatMap(({ message, chat_id, seq }) => {
     if (!message || !callsMe(message, viewer)) return []
-    const album = message.content_type === 'attachment' && message.send_group_size && message.send_group_id
-      ? message.sender_user_id + ':' + message.send_group_id : undefined
+    const album = callAlbum(message)
     return [{ chatId: chat_id, seq, ...(album && { album }) }]
   })
 }

@@ -45,7 +45,9 @@ type DisplayPath = {
  * What does not fit is handled downstream by the row's own ellipsis rule.
  */
 export function displayPath(path: string): DisplayPath {
-  const segments = path.split('/');
+  // Only absolute Windows paths make a backslash unambiguous; it can be part of a Unix file name.
+  const windows = /^[a-z]:[\\/]/i.test(path) || path.startsWith('\\\\');
+  const segments = windows ? path.split(/[\\/]/) : path.split('/');
   const name = segments.pop() ?? path;
   // A leading "/" produces an empty first segment; it carries no level of its own.
   const dirs = segments.filter((segment) => segment.length > 0);

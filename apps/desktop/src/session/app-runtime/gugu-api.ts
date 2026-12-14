@@ -9,7 +9,7 @@ import type { ProjectionFrame, ProjectionInput, ProjectionInputOutcome } from '@
 import type { ProjectionPresentation } from '@shared/extensions/projection-presentation';
 import type { SessionAppPageFilePayload } from '@shared/extensions/session-app-page-files';
 import type { SessionAppPagePresentation } from '@shared/extensions/session-app-page-protocol';
-import type { AppBindingSurface, AppBoundList, AppBoundRead, AppUnreadBinding } from '@shared/extensions/unread-binding';
+import type { AppBoundList, AppBoundRead, AppUnreadBinding } from '@shared/extensions/unread-binding';
 
 /**
  * `window.gugu` as an App calls it, every member on every host: its signature, the words the App guide gives it and the API
@@ -287,12 +287,6 @@ export interface GuguBindings {
   list(name: string, options?: { folder?: string }): Promise<AppBoundList>;
   /** One file's text by path, up to 20 MiB. @since 40 */
   read(name: string, path: string): Promise<AppBoundRead>;
-  /** Whether it is drawn beside this page, and your panel's state. @since 41 */
-  surface(name: string): Promise<AppBindingSurface>;
-  /** Collapses or expands your panel. @since 41 */
-  setPanel(name: string, options: { collapsed: boolean }): Promise<AppBindingSurface>;
-  /** What `surface` answers, each time it changes. @since 41 */
-  onSurface(handler: (surface: AppBindingSurface) => void): Off;
   /** That agent's schedules. @since 43 */
   schedules(name: string): Promise<AppBoundSchedules>;
   /** Makes or changes one. @since 43 */

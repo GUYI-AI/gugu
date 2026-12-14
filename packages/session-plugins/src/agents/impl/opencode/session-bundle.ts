@@ -74,7 +74,6 @@ export const opencodeSessionBundleDescriptor = {
   credentialLifecycle: {
     'acp': {
       delivery: 'credential-proxy',
-      originalProcessRefresh: 'supported',
       recovery: 'reopen',
       inferenceOwner: 'serve-process-descendants',
       reopenEntry: 'host-session-reload',
@@ -83,7 +82,6 @@ export const opencodeSessionBundleDescriptor = {
     },
     'tui': {
       delivery: 'credential-proxy',
-      originalProcessRefresh: 'supported',
       recovery: 'reopen',
       inferenceOwner: 'provider-process',
       reopenEntry: 'host-session-reload',
@@ -122,7 +120,22 @@ export const opencodeSessionBundleDescriptor = {
           + '(模型 opencode/mimo-v2.5-free)',
       },
     },
-    'tui': { identity: 'addressable', messageTransport: 'local-session' },
+    'tui': {
+      identity: 'addressable',
+      messageTransport: 'local-session',
+      // 忙时可见 TUI 读到同一次 read 里的「回车 + 下一段输入」时,下一段并进了回车要提交的那一行:
+      // 人按的回车和 1ms 后到的群消息成了**一条**排队提示(#5588)。
+      terminalInput: {
+        submitSeparationMs: 30,
+        evidence: 'https://github.com/GUYI-AI/gugu/pull/5588',
+        measurement:
+          '2026-12-13,OpenCode 1.18.25,mac1,产品实例里一个正在跑 sleep 200 的 tui 会话。直接对它的 PTY 写:'
+          + '两个字符 + 回车,隔 N ms 再写一段 bracketed paste + 回车,唯一自变量是 N,看 TUI 的排队列表:'
+          + '0/10ms 并成一条(「d10SEP-10」),15/20/25/30/100/300ms 都是两条(15/20/25 各测两次)⇒ 阈值落在 10–15ms 之间。'
+          + '30 = 在首个通过值 15ms 之上留一倍余量,与 Codex 同法。'
+          + '重测:同样扫 N;判据 keystroke-injection.test.ts 里「types a message after the line the person is typing」那一格。',
+      },
+    },
   },
   runtimeCompatibility: {
     'acp': { kind: 'semver-supported-floor', supportedFloor: '1.18.0', versionArgs: ['--version'] },

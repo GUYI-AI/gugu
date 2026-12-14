@@ -48,6 +48,15 @@ async function mount(request: () => Promise<TranscriptTurn[]>) {
   return { scroller, toTop, dots, firstRowTop, turns: () => state.transcript.history.get().length };
 }
 
+// A moving clip cuts the painted capsule out of a fixed box. Its left inset defaults to the right one.
+function paintedWidth(dot: Element) {
+  const width = dot.getBoundingClientRect().width;
+  const clip = getComputedStyle(dot).clipPath;
+  if (clip === 'none') return width;
+  const [, right = 0, , left = right] = clip.slice('inset('.length).split(' round ')[0]!.split(' ').map(Number.parseFloat);
+  return width - left - right;
+}
+
 it('shows three dots above the first row while an older page is on its way, without moving any row', async () => {
   const page = Promise.withResolvers<TranscriptTurn[]>();
   const view = await mount(() => page.promise);
@@ -71,10 +80,14 @@ it('shows three dots above the first row while an older page is on its way, with
   const widths = new Set<string>();
   for (let i = 0; i < 12; i++) {
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    widths.add(`${still ? 'still' : 'flowing'}:${Math.round([...view.dots()!.children].reduce((sum, dot) => sum + dot.getBoundingClientRect().width, 0))}`);
+    widths.add(`${still ? 'still' : 'flowing'}:${Math.round([...view.dots()!.children].reduce((sum, dot) => sum + paintedWidth(dot), 0))}`);
     await frame();
   }
   expect([...widths].filter(one => one !== 'flowing:23' && one !== 'still:15')).toEqual([]);
+  for (const animation of view.dots()!.getAnimations({ subtree: true })) {
+    const frames = (animation.effect as KeyframeEffect).getKeyframes();
+    expect(frames.some(key => 'width' in key), 'no per-frame layout for the loading dots').toBe(false);
+  }
   expect(view.firstRowTop()).toBe(before);
   page.resolve(range(1000, 1020));
   await until('the page is in history', () => view.turns() === 40);

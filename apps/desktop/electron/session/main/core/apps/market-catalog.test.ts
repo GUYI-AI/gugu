@@ -5,7 +5,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import JSZip from 'jszip';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   bundleEntryRejection,
   MARKET_PAGE_SIZE,
@@ -14,7 +14,7 @@ import {
   type MarketIndexVersion,
 } from '@shared/extensions/market';
 import { EXTENSION_API_VERSION } from '@shared/extensions/manifest';
-import type { MarketRefreshed, MarketSnapshotStore } from '@shared/extensions/market-snapshot';
+import { MARKET_INDEX_MAX_AGE_MS, type MarketIndexRead, type MarketRefreshed, type MarketSnapshotStore } from '@shared/extensions/market-snapshot';
 import { CloudAppMarket, type BundleDownloadOptions, type MarketBackend } from './market-catalog';
 
 /**
@@ -73,18 +73,23 @@ function appOf(id: string, versions: MarketIndexVersion[], extra: Partial<Market
 /** 下载站:一份目录 + 若干文件。`index.json` 每被取一次记一次,判缓存与「现取」;`down` = 这会儿连不上。 */
 class FakeSite implements MarketBackend {
   indexReads = 0;
+  /** The ETags `index.json` was asked with (null = asked without one); a matching one is answered 304. */
+  indexAsks: (string | null)[] = [];
   downloads = 0;
   down = false;
   constructor(
     public index: MarketIndex | unknown,
     private readonly files: Record<string, Uint8Array | string> = {}
   ) {}
+  readIndex(etag: string | null): Promise<MarketIndexRead> {
+    this.indexReads += 1;
+    this.indexAsks.push(etag);
+    if (this.down) return Promise.reject(new Error('market index.json: fetch failed'));
+    const text = JSON.stringify(this.index);
+    const current = `"${createHash('md5').update(text).digest('hex')}"`;
+    return Promise.resolve(etag === current ? null : { text, etag: current });
+  }
   readText(relativePath: string): Promise<string> {
-    if (relativePath === 'index.json') {
-      this.indexReads += 1;
-      if (this.down) return Promise.reject(new Error('market index.json: fetch failed'));
-      return Promise.resolve(JSON.stringify(this.index));
-    }
     const file = this.files[relativePath];
     if (typeof file !== 'string') return Promise.reject(new Error(`market ${relativePath}: HTTP 404`));
     return Promise.resolve(file);
@@ -403,6 +408,7 @@ describe('CloudExtensionMarket 手上那份目录', () => {
     clock += 60_000;
     const failed = await market.refresh();
     expect(failed).toMatchObject({ outcome: 'failed', fetchedAt: new Date(clock - 60_000).toISOString() });
+    // The failed trip counts as asked: the list right after it answers with the one in hand without asking again.
     expect((await market.list()).extensions.map((entry) => entry.manifest.id)).toEqual(['one']);
     expect(heard.map((refreshed) => refreshed.outcome)).toEqual(['changed', 'unchanged', 'failed']);
   });
@@ -431,6 +437,141 @@ describe('CloudExtensionMarket 手上那份目录', () => {
     expect((await market.refresh()).outcome).toBe('changed');
     expect((await market.list()).extensions[0]!.version).toBe('0.1.2');
     expect((await market.updatesFor(installed)).yanked).toEqual({ ext: { reason: 'bad', installable: '0.1.2' } });
+  });
+
+  // 12-12: a server nobody opened the App page on answered app_search from its start-time index for over an hour after
+  // arcade 0.1.4 was listed. Every read now asks again once the index in hand is older than the site's max-age.
+  it('读的时候旧过 max-age 就带 ETag 再问:没变是 304、照旧用手上那份;新上的一版下一次读就在', async () => {
+    const bytes = await zipOf({ 'manifest.json': '{}' });
+    const site = siteOf([appOf('one', [versionFor(bytes, 'one', '1.0.0')])]);
+    const market = marketOf(site);
+    const heard: MarketRefreshed[] = [];
+    market.onRefreshed((refreshed) => heard.push(refreshed));
+    expect((await market.entries())[0]!.version).toBe('1.0.0');
+    expect(site.indexAsks).toEqual([null]);
+    const etag = `"${createHash('md5').update(JSON.stringify(site.index)).digest('hex')}"`;
+
+    clock += MARKET_INDEX_MAX_AGE_MS - 1;
+    await market.entries();
+    expect(site.indexAsks).toEqual([null]);
+
+    clock += 1;
+    expect((await market.entries())[0]!.version).toBe('1.0.0');
+    expect(site.indexAsks).toEqual([null, etag]);
+    expect(heard.map((refreshed) => refreshed.outcome)).toEqual(['changed', 'unchanged']);
+
+    site.index = { apps: [appOf('one', [versionFor(bytes, 'one', '1.0.0'), versionFor(bytes, 'one', '1.1.0')])] };
+    await market.entries();
+    expect(site.indexReads).toBe(2);
+    clock += MARKET_INDEX_MAX_AGE_MS;
+    expect((await market.entries())[0]!.version).toBe('1.1.0');
+    expect((await market.updatesFor([{ id: 'one', version: '1.0.0' }])).updates).toMatchObject({ one: { version: '1.1.0' } });
+    expect(heard.map((refreshed) => refreshed.outcome)).toEqual(['changed', 'unchanged', 'changed']);
+  });
+
+  it('旧过 max-age 又连不上:答手上那份,报 failed;落下的那份连同 ETag 下次启动接着用', async () => {
+    const bytes = await zipOf({ 'manifest.json': '{}' });
+    const site = siteOf([appOf('one', [versionFor(bytes, 'one')])]);
+    const store = memoryStore();
+    const market = marketOf(site, '0.2.40', store);
+    await market.list();
+    const heard: MarketRefreshed[] = [];
+    market.onRefreshed((refreshed) => heard.push(refreshed));
+    site.down = true;
+    clock += MARKET_INDEX_MAX_AGE_MS;
+    expect((await market.list()).extensions.map((entry) => entry.manifest.id)).toEqual(['one']);
+    expect(heard.map((refreshed) => refreshed.outcome)).toEqual(['failed']);
+
+    site.down = false;
+    const restarted = marketOf(site, '0.2.40', store);
+    await restarted.list();
+    expect(site.indexAsks.at(-1)).toMatch(/^"[0-9a-f]{32}"$/);
+  });
+
+  it('几个读点同时发现旧过 max-age:只问一次,大家等同一趟、拿同一个结果', async () => {
+    const bytes = await zipOf({ 'manifest.json': '{}' });
+    const site = siteOf([appOf('one', [versionFor(bytes, 'one', '1.0.0')])]);
+    const market = marketOf(site);
+    await market.list();
+    site.index = { apps: [appOf('one', [versionFor(bytes, 'one', '1.0.0'), versionFor(bytes, 'one', '1.1.0')])] };
+    clock += MARKET_INDEX_MAX_AGE_MS;
+    const [entries, listing, updates, offers] = await Promise.all([
+      market.entries(), market.list(), market.updatesFor([{ id: 'one', version: '1.0.0' }]), market.offers(),
+    ]);
+    expect(site.indexReads).toBe(2);
+    expect([entries[0]!.version, listing.extensions[0]!.version, updates.updates.one?.version, offers[0]!.version]).toEqual(['1.1.0', '1.1.0', '1.1.0', '1.1.0']);
+  });
+
+  it('旧过 max-age 的那一趟没取到:原话交给 onRefreshFailure(主进程写进日志)', async () => {
+    const bytes = await zipOf({ 'manifest.json': '{}' });
+    const site = siteOf([appOf('one', [versionFor(bytes, 'one')])]);
+    const failures: unknown[] = [];
+    const market = new CloudAppMarket(site, {
+      stagingRoot: path.join(root, 'staging'), heldRoot: path.join(root, 'held'), snapshotStore: memoryStore(),
+      resolveHost: () => Promise.resolve({ platform: 'desktop' as const, appVersion: '0.2.40', apiVersionMin: EXTENSION_API_VERSION, apiVersionMax: EXTENSION_API_VERSION }),
+      now: () => clock, onRefreshFailure: (error) => failures.push(error),
+    });
+    await market.entries();
+    site.down = true;
+    clock += MARKET_INDEX_MAX_AGE_MS;
+    expect((await market.entries()).map((entry) => entry.manifest.id)).toEqual(['one']);
+    expect(failures.map((error) => (error as Error).message)).toEqual(['market index.json: fetch failed']);
+  });
+
+  it('freshen()(agent 用了一个 App):没旧过 max-age 不问;旧了问一次、变了报 changed;不等、不抛', async () => {
+    const bytes = await zipOf({ 'manifest.json': '{}' });
+    const site = siteOf([appOf('one', [versionFor(bytes, 'one', '1.0.0')])]);
+    const market = marketOf(site);
+    await market.entries();
+    const heard: MarketRefreshed[] = [];
+    market.onRefreshed((refreshed) => heard.push(refreshed));
+    market.freshen();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(site.indexReads).toBe(1);
+
+    site.index = { apps: [appOf('one', [versionFor(bytes, 'one', '1.0.0'), versionFor(bytes, 'one', '1.1.0')])] };
+    clock += MARKET_INDEX_MAX_AGE_MS;
+    market.freshen();
+    market.freshen();
+    await vi.waitFor(() => expect(heard.map((refreshed) => refreshed.outcome)).toEqual(['changed']));
+    expect(site.indexReads).toBe(2);
+    site.down = true;
+    clock += MARKET_INDEX_MAX_AGE_MS;
+    expect(() => market.freshen()).not.toThrow();
+    await vi.waitFor(() => expect(heard.map((refreshed) => refreshed.outcome)).toEqual(['changed', 'failed']));
+  });
+
+  it('刚没取到:max-age 之内连着读一次都不再问,过了才问;打开 App 页(refresh)照样去取', async () => {
+    const bytes = await zipOf({ 'manifest.json': '{}' });
+    const site = siteOf([appOf('one', [versionFor(bytes, 'one')])]);
+    const market = marketOf(site);
+    await market.entries();
+    site.down = true;
+    clock += MARKET_INDEX_MAX_AGE_MS;
+    await market.entries();
+    expect(site.indexReads).toBe(2);
+    for (let read = 0; read < 8; read += 1) {
+      clock += 1_000;
+      await market.entries();
+      market.freshen();
+    }
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(site.indexReads).toBe(2);
+    clock += MARKET_INDEX_MAX_AGE_MS - 8_000;
+    await market.entries();
+    expect(site.indexReads).toBe(3);
+    expect((await market.refresh()).outcome).toBe('failed');
+    expect(site.indexReads).toBe(4);
+  });
+
+  it('钟往回拨了:手上那份当作旧了,再问一次', async () => {
+    const bytes = await zipOf({ 'manifest.json': '{}' });
+    const site = siteOf([appOf('one', [versionFor(bytes, 'one')])]);
+    const market = marketOf(site);
+    await market.entries();
+    clock -= 1;
+    await market.entries();
+    expect(site.indexReads).toBe(2);
   });
 
   // 10-14:咕咕开着时上架的 App,app_install 说市场上没有 —— 它读的是市场页上次取的那份。

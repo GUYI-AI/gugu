@@ -116,6 +116,11 @@ export default {
   "errors": {
     "offline": "Could not connect. Check your network and try again."
   },
+  "link": {
+    "down": "Not connected",
+    "waiting": "Waiting for the network…",
+    "waitingHint": "It loads once connected"
+  },
   "relativeTime": {
     "daysAgo": "{{count}} days ago",
     "daysAgo_one": "{{count}} day ago",

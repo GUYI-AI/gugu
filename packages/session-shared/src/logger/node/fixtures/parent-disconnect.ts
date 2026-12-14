@@ -7,8 +7,7 @@ let logger = late ? undefined : initProcessLogging({ name: 'parent-disconnect-te
 function finish(): void {
   logger ??= initProcessLogging({ name: 'parent-disconnect-test' });
   if (mode !== 'backlog') {
-    // Two writes leave a queued buffer behind an asynchronous write. A single
-    // write does not exercise SonicBoom's synchronous exit-time flush loop.
+    // Both warnings must survive normal shutdown when the parent stays connected.
     logger.warn('first shutdown warning');
     logger.warn('second shutdown warning');
   }
@@ -18,10 +17,8 @@ function finish(): void {
 process.once('disconnect', finish);
 process.once('message', () => {
   if (mode !== 'backlog') return finish();
-  // The parent pauses its pipe reader first. Four MiB cannot drain into that
-  // pipe before disconnection, so these records are already queued at that point.
+  // Keep writing while the parent disconnects with unread warnings in its pipe.
   const padding = 'x'.repeat(16 * 1024);
   for (let i = 0; i < 256; i++) logger!.warn('warning queued before disconnect', { padding });
-  process.send?.('queued');
 });
 process.send?.('ready');

@@ -28,10 +28,15 @@ const MODEL = 'gugu/glm-5.2'
 const CONTEXT_WINDOW = 262_144
 
 
+/** hermes is a `credential-helper` harness: it gets a ticket command instead of a key. */
+const TICKET_COMMAND = "/bin/sh '/tmp/gugu-platform-credential-1-adapter-env.sh'"
+const accessFor = (engineId: string) => engineId === 'hermes'
+  ? { relayUrl: RELAY_ROOT, token: '', tokenCommand: TICKET_COMMAND, contextWindow: CONTEXT_WINDOW }
+  : { relayUrl: RELAY_ROOT, token: TOKEN, contextWindow: CONTEXT_WINDOW }
 interface Launch {
   spawnEnv: Record<string, string>
   settingsDocumentPath: string | null
-  platformProvider: { baseUrl: string; apiKey: string }
+  platformProvider: { baseUrl: string; apiKey: string; apiKeyCommand?: string }
   platformSettingsEnv: Readonly<Record<string, string>> | null
 }
 
@@ -46,7 +51,7 @@ function launchFor(engineId: string): {
     engineId,
     model: MODEL,
     env: {},
-    platformAccess: { relayUrl: RELAY_ROOT, token: TOKEN, contextWindow: CONTEXT_WINDOW },
+    platformAccess: accessFor(engineId),
   })
   const materialized = materializeModelCapability(capability)
   const spawnEnv = Object.fromEntries(
@@ -79,7 +84,7 @@ describe('platformRidesAdapterProcessEnv', () => {
       // 先钉住输入本身,免得下面那个 true 是「因为别的理由」为真的。
       expect(extraArgs).toEqual([])
       expect(launch.settingsDocumentPath).toBeNull()
-      expect(Object.values(launch.spawnEnv)).toEqual(expect.arrayContaining([TOKEN, RELAY_BASE_URL]))
+      expect(Object.values(launch.spawnEnv)).toEqual(expect.arrayContaining([engineId === 'hermes' ? TICKET_COMMAND : TOKEN, RELAY_BASE_URL]))
 
       expect(platformRidesAdapterProcessEnv(contract, launch)).toBe(true)
     },

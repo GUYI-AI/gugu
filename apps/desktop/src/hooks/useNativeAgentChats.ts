@@ -1,6 +1,5 @@
 import { useMemo, useRef } from 'react'
 import { replaceEqualDeep } from '@tanstack/react-query'
-import { shareRows } from '@/lib/chatProjectionAlgebra'
 import { memoizeByReference } from '@/lib/memoizeByReference'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import type { NativeAgentChat } from '@/lib/chatLineUnread'
@@ -43,7 +42,7 @@ export function useNativeAgentChats(chats: readonly ChatItem[]): NativeAgentChat
       : withNotifications
   }), [activityText])
   const shared = useRef<NativeAgentChat[]>([])
-  shared.current = shareRows(shared.current, chats.map(chat =>
+  shared.current = replaceEqualDeep(shared.current, chats.map(chat =>
     project(chat, sessionsByAgent[agentConversationOf(chat.kind, chat.peer_user_id) ?? ''])))
   return shared.current
 }

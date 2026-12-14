@@ -4,7 +4,7 @@ import type { imMessagesController } from '../../../electron/session/main/core/i
 import { createRPCClient } from '../../session/shared/lib/ipc/rpc'
 import { desktopIpc } from '../../platform/desktopIpc'
 import { createLocalMessageStore } from './localMessageStore'
-import { acceptMessageWrites, clearMessageWindows, initializeMessageWindows, messageAccountClosed, messageWindow, messageWindowGeneration, setMessageWindow } from '../messageWindows'
+import { acceptMessageWrites, clearMessageWindows, initializeMessageWindows, messageAccountClosed, messageWindow, messageWindowGeneration, messageWindowStamp, oweMessageWindow, owedMessageWindows, publishRemovals, setMessageWindow, type HeldRemovals } from '../messageWindows'
 import { MAX_WINDOW } from '../../store/chatMessageWindow'
 const commits = new Map<string, Promise<unknown>>()
 /** One store per IndexedDB factory: the page has exactly one (unit tests hand each case a fresh one). */
@@ -32,12 +32,6 @@ export async function retireClosedMessageAccount(accountId: string): Promise<voi
   clearMessageWindows(accountId)
   await commits.get(accountId)?.then(() => undefined, () => undefined)
   if (!desktopIpc()) await phoneMessages().retireAccount(accountId)
-}
-
-/** Read-only access cannot acquire either renderer write method. */
-export function localMessageQueries(): Omit<MessageStore, 'ingest' | 'clearAccount'> {
-  const { windows, page, throughRevision, coverage, hiddenIds } = store()
-  return { windows, page, throughRevision, coverage, hiddenIds }
 }
 
 /** Filter display-only network results using the same tombstones that reject late page and channel writes. */
@@ -78,8 +72,18 @@ async function commitMessages(accountId: string, batch: ImMessageBatch | 'clear'
   const accepted = await imMessages.ingest(accountId, batch)
   // Windows rebuilt since (the account opened again) were read from the store; they are not this write's to change.
   if (messageWindowGeneration(accountId) !== target.generation) return accepted
-  const reads = acceptMessageWrites(accountId, accepted)
-  await publishWindows(accountId, reads.filter(read => !read.root).map(read => read.chatId), imMessages)
+  const { reads, held } = acceptMessageWrites(accountId, accepted)
+  const main = [...new Set([...reads.filter(read => !read.root).map(read => read.chatId), ...owedMessageWindows(accountId)])]
+  // @@@commit-publication: what this commit removed goes out even when its read-back fails, and the conversations it
+  // could not read back are read again with the account's next commit, whatever that commit writes.
+  try {
+    await publishWindows(accountId, main, imMessages, held)
+  } catch (error) {
+    for (const chatId of main) oweMessageWindow(accountId, chatId, true)
+    throw error
+  } finally {
+    for (const [chatId, ids] of held) publishRemovals(accountId, chatId, ids)
+  }
   for (const { chatId, root } of reads) if (root) {
     const page = await imMessages.page(accountId, { chatId, threadRootId: root, limit: MAX_WINDOW })
     setMessageWindow(accountId, chatId, root, page.rows)
@@ -87,10 +91,33 @@ async function commitMessages(accountId: string, batch: ImMessageBatch | 'clear'
   return accepted
 }
 
-async function publishWindows(accountId: string, chatIds: string[], from = store()): Promise<void> {
+/**
+ * `held`: what the commit publishing these removed from them, published with each window (removal, then rows) and
+ * taken off the map once out. A read that a later commit to the conversation overtook is not published
+ * (@@@commit-publication): that commit publishes its own.
+ */
+async function publishWindows(accountId: string, chatIds: string[], from = store(), held?: HeldRemovals): Promise<void> {
   if (!chatIds.length) return
+  const stamps = new Map(chatIds.map(chatId => [chatId, messageWindowStamp(accountId, chatId)]))
   const rows = await from.windows(accountId, chatIds, MAX_WINDOW)
-  for (const chatId of chatIds) setMessageWindow(accountId, chatId, null, rows.filter(row => row.chat_id === chatId))
+  for (const chatId of chatIds) {
+    const window = rows.filter(row => row.chat_id === chatId)
+    const acrossHole = await startsAcrossHole(accountId, chatId, window, from)
+    if (messageWindowStamp(accountId, chatId) !== stamps.get(chatId)) continue
+    if (held?.has(chatId)) { publishRemovals(accountId, chatId, held.get(chatId)!); held.delete(chatId) }
+    setMessageWindow(accountId, chatId, null, window, acrossHole)
+    oweMessageWindow(accountId, chatId, false)
+  }
+}
+
+// @@@contiguous-window - a window starting past the newest row published before starts across a hole only when no range
+// the store covers joins the two: a burst larger than the window, or numbers thread replies took, leave none.
+async function startsAcrossHole(accountId: string, chatId: string, rows: readonly MessageItem[], from: MessageStore): Promise<boolean> {
+  const seqs = (list: readonly MessageItem[]) => list.filter(row => !row.thread_root_id && row.seq > 0).map(row => row.seq)
+  const before = Math.max(0, ...seqs(messageWindow(accountId, chatId) ?? [])), start = Math.min(...seqs(rows))
+  if (!before || start <= before + 1) return false
+  const { ranges } = await from.coverage(accountId, chatId)
+  return !ranges.some(range => !range.threadRootId && range.fromSeq <= before && range.toSeq >= start)
 }
 
 export async function prefetchMessages(accountId: string, chatIds: string[]): Promise<void> {
@@ -121,8 +148,7 @@ export async function ingestMessagePage(accountId: string, rows: MessageItem[], 
   limit: number, beforeSeq?: number, afterSeq?: number, threadRootId: string | null = null, rawCount = rows.length): Promise<MessageItem[]> {
   const fromSeq = afterSeq !== undefined ? afterSeq + 1 : rawCount < limit ? 1 : rows[0]?.seq
   const toSeq = beforeSeq !== undefined ? beforeSeq - 1 : rows[rows.length - 1]?.seq
-  const applied = await ingestMessages(accountId, { writes: rows.map(message => ({ type: 'put', message })), revisions: [],
-    ranges: fromSeq !== undefined && toSeq !== undefined && fromSeq <= toSeq
+  const applied = await ingestMessages(accountId, { writes: rows.map(message => ({ type: 'put', message })),     ranges: fromSeq !== undefined && toSeq !== undefined && fromSeq <= toSeq
       ? [{ chatId, threadRootId, fromSeq, toSeq, ev }] : [] })
   const stored = new Map(applied.flatMap(write => write.type === 'put' ? [[write.message.id, write.message] as const] : []))
   return rows.flatMap(row => stored.get(row.id) ?? [])

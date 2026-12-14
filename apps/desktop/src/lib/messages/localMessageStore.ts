@@ -14,10 +14,10 @@ function requireActiveAccount(retired: unknown) {
 }
 
 const DB_NAME = 'gugu.messages.v1'
-const STORES = ['messages', 'ranges', 'tombstones', 'access', 'accounts', 'overlays'] as const
+const STORES = ['messages', 'ranges', 'tombstones', 'access', 'overlays'] as const
 const RETIRED_ACCOUNTS = 'retired_accounts'
 type StoreName = (typeof STORES)[number]
-type MessageRecord = { accountId: string; id: string; chatId: string; claimed: string | null; message: MessageItem }
+type MessageRecord = { accountId: string; id: string; chatId: string; message: MessageItem }
 type RangeRecord = { accountId: string; chatId: string; root: string; ranges: SeqRange[] }
 type TombstoneRecord = { accountId: string; chatId: string; messageId: string }
 type OverlayRecord = { accountId: string; chatId: string; messageId: string; agentSender: AgentSender }
@@ -28,7 +28,7 @@ const accountRange = (accountId: string) => IDBKeyRange.bound([accountId], [acco
 const chatRange = (accountId: string, chatId: string) => IDBKeyRange.bound([accountId, chatId], [accountId, chatId, []])
 
 function openDatabase(indexedDb: IDBFactory): Promise<IDBDatabase> {
-  const opening = indexedDb.open(DB_NAME, 3)
+  const opening = indexedDb.open(DB_NAME, 4)
   opening.onupgradeneeded = (event) => {
     const db = opening.result
     if (event.oldVersion < 1) {
@@ -36,7 +36,6 @@ function openDatabase(indexedDb: IDBFactory): Promise<IDBDatabase> {
       db.createObjectStore('ranges', { keyPath: ['accountId', 'chatId', 'root'] })
       db.createObjectStore('tombstones', { keyPath: ['accountId', 'chatId', 'messageId'] })
       db.createObjectStore('access', { keyPath: ['accountId', 'chatId'] })
-      db.createObjectStore('accounts', { keyPath: 'accountId' })
     }
     if (event.oldVersion < 2) db.createObjectStore(RETIRED_ACCOUNTS, { keyPath: 'accountId' })
     if (event.oldVersion < 3) {
@@ -45,6 +44,9 @@ function openDatabase(indexedDb: IDBFactory): Promise<IDBDatabase> {
       if (event.oldVersion >= 1) opening.transaction!.objectStore('ranges').clear()
       db.createObjectStore('overlays', { keyPath: ['accountId', 'chatId', 'messageId'] })
     }
+    // The desktop's session migration 0068, the same step: the store no longer replays the account log, so the
+    // cursor it kept goes; every stored row, range and access fact stays.
+    if (event.oldVersion >= 1 && event.oldVersion < 4) db.deleteObjectStore('accounts')
   }
   return requestResult(opening)
 }
@@ -59,7 +61,6 @@ class AccountRows {
   readonly overlays = new Map<string, OverlayRecord>()
   readonly access = new Map<string, ChatAccessRow>()
   readonly children = new Map<string, Set<string>>()
-  through: string | null = null
   operations: Operation[] = []
 
   constructor(readonly accountId: string) {}
@@ -99,13 +100,13 @@ class AccountRows {
       transaction: body => body(),
       row: id => {
         const found = this.messages.get(id)
-        return found && { message: found.message, claimedRevision: found.claimed }
+        return found && { message: found.message }
       },
-      putRow: (message, claimed) => {
+      putRow: (message) => {
         const ids = this.chat(message.chat_id)
         const previous = this.messages.get(message.id)
         if (previous && previous.chatId !== message.chat_id) this.byChat.get(previous.chatId)?.delete(message.id)
-        const value: MessageRecord = { accountId, id: message.id, chatId: message.chat_id, claimed, message }
+        const value: MessageRecord = { accountId, id: message.id, chatId: message.chat_id, message }
         this.messages.set(message.id, value)
         ids.add(message.id)
         record({ store: 'messages', put: value })
@@ -180,15 +181,9 @@ class AccountRows {
         record({ store: 'access', put: { ...row, accountId } satisfies AccessRecord })
       },
       accessChildren: sourceChatId => [...this.children.get(sourceChatId) ?? []].flatMap(id => this.access.get(id) ?? []),
-      throughRevision: () => this.through,
-      setThroughRevision: revision => {
-        this.through = revision
-        record({ store: 'accounts', put: { accountId, through: revision } })
-      },
       clear: () => {
         // The wrapper drops this account's memory after the commit; the next use reads the emptied disk.
-        for (const store of ['messages', 'ranges', 'tombstones', 'access', 'overlays'] as const) record({ store, delete: accountRange(accountId) })
-        record({ store: 'accounts', delete: accountId })
+        for (const store of STORES) record({ store, delete: accountRange(accountId) })
       },
     }
   }
@@ -201,14 +196,9 @@ function openAccountRows(handle: ReturnType<typeof createIndexedDbHandle>, accou
   if (cached) return cached
   const opened = (async () => {
     const db = await handle.get()
-    const transaction = db.transaction(['access', 'accounts'], 'readonly')
-    const [access, progress] = await Promise.all([
-      requestResult(transaction.objectStore('access').getAll(accountRange(accountId))) as Promise<AccessRecord[]>,
-      requestResult(transaction.objectStore('accounts').get(accountId)) as Promise<{ through: string } | undefined>,
-    ])
+    const access = await requestResult(db.transaction('access', 'readonly').objectStore('access').getAll(accountRange(accountId))) as AccessRecord[]
     const rows = new AccountRows(accountId)
     for (const { accountId: _owner, ...row } of access) { rows.access.set(row.chatId, row); rows.link(row) }
-    rows.through = progress?.through ?? null
     return rows
   })()
   accounts.set(accountId, opened)
@@ -263,7 +253,7 @@ async function retireStoredAccount(handle: ReturnType<typeof createIndexedDbHand
   const done = transactionDone(transaction)
   try {
     transaction.objectStore(RETIRED_ACCOUNTS).put({ accountId, protocolVersion: 2 })
-    for (const name of STORES) transaction.objectStore(name).delete(name === 'accounts' ? accountId : accountRange(accountId))
+    for (const name of STORES) transaction.objectStore(name).delete(accountRange(accountId))
   } catch (error) { transaction.abort(); await done.catch(() => undefined); throw error }
   await done
   accounts.delete(accountId)
@@ -347,7 +337,6 @@ export function createLocalMessageStore({ indexedDb = globalThis.indexedDB }: { 
       const chats = page.ids ? await chatsOfIds(rows, page.ids) : [page.chatId!]
       return run(accountId, () => chats, current => operations(current).page(page))
     },
-    throughRevision: (accountId: string) => run(accountId, () => [], rows => rows.through),
     coverage: (accountId: string, chatId: string) => run(accountId, () => [chatId], rows => operations(rows).coverage(chatId)),
     async clearAccount(accountId: string) {
       await run(accountId, () => [], rows => operations(rows).clear(), true, true)

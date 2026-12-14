@@ -43,6 +43,7 @@ import { cn } from '../../lib/cn'
 import { AddServerPanel, type AddServerMethod, type AddedServer } from './AddServerPanel'
 import { InlineAction } from './addServer/InlineAction'
 import { useSessionMessages } from '@/session/renderer/localization/use-session-messages'
+import { useDeviceBootNotice } from './DeviceBootNotice'
 import { DeviceRecoveryPanel, type DeviceRecoveryProps } from './DeviceRecoveryPanel'
 import { DeviceRecoveryStatus } from './DeviceRecoveryStatus'
 import { supersededBy } from '../../lib/deviceSuperseded'
@@ -60,6 +61,7 @@ import { DeviceMachineArchive } from '../devices/DeviceMachineArchive'
 import { DeviceRenameField } from '../devices/DeviceRenameField'
 import { useDeviceRename } from '../../hooks/useDeviceRename'
 import { cloudSnapshotOf, useCloudComputer } from '../../lib/cloudComputer'
+import { AwaitingNetwork } from '@/components/connection/LinkDown'
 
 const log = rendererLogger('devices')
 
@@ -265,7 +267,7 @@ export function DevicesSection({
         </SettingsNote>
       )}
 
-      {loading && devices.length === 0 && <SettingsNote>{t('devices.loading')}</SettingsNote>}
+      {loading && devices.length === 0 && <AwaitingNetwork><SettingsNote>{t('devices.loading')}</SettingsNote></AwaitingNetwork>}
 
       {renderTools()}
       {(visibleActive.length > 0 || visibleArchived.length > 0) && <SettingsGroup>
@@ -274,7 +276,7 @@ export function DevicesSection({
         </div>
         <DeviceMachineArchive expanded={archiveOpen} onExpand={setArchiveOpen} count={visibleArchived.length} listClassName={DEVICE_LIST_CLASS}>{visibleArchived.map(renderRow)}</DeviceMachineArchive>
       </SettingsGroup>}
-      {!showTools && !addingServer && <SettingsNote data-testid="settings-devices-empty">{t('devices.empty.hint')}</SettingsNote>}
+      {!showTools && !addingServer && <NoOtherDevice />}
 
       {showTools && visible.length === 0 && (
         <div className="text-[length:var(--font-body)] text-[var(--muted-fg)]" data-testid="settings-devices-no-match">{t('devices.noMatch')}</div>
@@ -283,6 +285,13 @@ export function DevicesSection({
       {dialogs}
     </SettingsPage>
   )
+}
+
+/** Said only of a list that was read. */
+function NoOtherDevice() {
+  const { t } = useTranslation('settings')
+  const { loading, error } = useDevicesStore()
+  return loading || error ? null : <SettingsNote data-testid="settings-devices-empty">{t('devices.empty.hint')}</SettingsNote>
 }
 
 function AddServerButton({ onPick, defaultOpen }: {
@@ -505,7 +514,7 @@ function DeviceRow({
   const kind = t(`devices.kind.${model.kind}`)
   const method = ssh || connection === 'sshElsewhere' ? t('devices.addServer.method.ssh')
     : model.kind === 'server' && connection === 'cloud' ? t('devices.via.tunnel') : null
-  const bootFailures = device.capabilities.server_boot_failures ?? []
+  const bootNotice = useDeviceBootNotice(device)
   const closeDetails = () => {
     onExpand(false)
     summaryRef.current?.focus()
@@ -668,7 +677,7 @@ function DeviceRow({
   }
   const renderSummaryStatus = () => {
     const reportedStatus = describeUpdateStatus()
-    const attention = bootFailures.length > 0 || !!replacedBy
+    const attention = bootNotice !== null || !!replacedBy
     if (ssh && (!attention || recovery !== 'connected')) return <DeviceRecoveryStatus deviceId={device.device_id} state={recovery} />
     if (signInPending && !attention && !reportedStatus) return <Unknown className="w-24" />
     const availability = device.is_online ? 'connected' : 'offline'
@@ -699,12 +708,7 @@ function DeviceRow({
       onBlurCapture={event => {
         if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) focusedDetail.current = null
       }}>
-      {bootFailures.map((failure) => (
-        <div key={`${failure.operation}:${failure.taskId}`} role="alert" className="mt-1 text-[length:var(--font-caption)] text-[var(--danger-fg)]" data-testid="settings-device-boot-failure">
-          {t('devices.bootTaskFailed')}
-        </div>
-      ))}
-
+      {bootNotice}
       {replacedBy && <ReplacedHint by={replacedBy} onRemove={onRemove} />}
       {ssh ? <DeviceRecoveryPanel key={device.device_id + recovery} deviceId={device.device_id} state={recovery} name={device.label}
         version={model.version} address={sshAddress} progress={upgradePercent} onDone={closeDetails} listFacts={renderFacts()} /> : <>

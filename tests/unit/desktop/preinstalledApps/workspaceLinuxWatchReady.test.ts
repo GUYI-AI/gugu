@@ -19,10 +19,15 @@ vi.mock('../../../../apps/desktop/electron/session/main/lib/logger', () => ({ lo
 
 async function watchFixture() {
   const root = canonicalPath(await realpath(await mkdtemp(join(tmpdir(), 'linux-watch-contract-'))))
-  const attached = new Set<string>()
-  const service = createWatchService({ backend: nativeWatchBackend({ platform: 'linux', directory: (...args) => {
-    const directory = new DirectoryWatch(...args)
-    void directory.ready().then(() => attached.add(args[0]), () => undefined)
+  const attached = new Map<string, () => void>()
+  const service = createWatchService({ backend: nativeWatchBackend({ platform: 'linux', directory: (dir, deliver, ...rest) => {
+    const directory = new DirectoryWatch(dir, deliver, ...rest)
+    void directory.ready().then(() => attached.set(dir, () => {
+      const path = join(dir, 'landmark.txt')
+      // Only Linux can exercise inotify. Elsewhere inject its event, not the host's FSEvents latency.
+      if (process.platform === 'linux') writeFileSync(path, 'written just after acknowledgement')
+      else deliver([{ kind: 'create', path }])
+    }), () => undefined)
     return directory
   } }) })
   const files = new FilesRuntime({ watcher: service })
@@ -41,9 +46,10 @@ it('does not acknowledge a Linux file feed until the actual directory watch can 
   let stop: (() => void) | undefined
   try {
     stop = await watchFeed(fixture.root, fixture.root, () => true, rel => rel, batch => events.push(batch))
-    expect(fixture.attached.has(fixture.root)).toBe(true)
-    writeFileSync(join(fixture.root, 'landmark.txt'), 'written just after acknowledgement')
-    await until('the physical write after acknowledgement reaches the feed', () => events.some(batch =>
+    const write = fixture.attached.get(fixture.root)
+    expect(write).toBeDefined()
+    write!()
+    await until('the change after acknowledgement reaches the feed', () => events.some(batch =>
       batch.kind === 'changes' && batch.changes.some(change => change.path === 'landmark.txt')))
   } finally {
     stop?.()

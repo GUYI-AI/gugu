@@ -1,4 +1,4 @@
-import type { ContactUser } from '@gugu/core/shared/types/contacts'
+import type { ContactWithProfile } from '@gugu/core/shared/types/contacts'
 import { platform } from '../../platform'
 import { getRendererSession } from '../sessionPublication'
 import { LocalDeviceUnidentifiedError } from '../localDeviceIdentity'
@@ -7,7 +7,7 @@ import { LocalDeviceUnidentifiedError } from '../localDeviceIdentity'
  * assistant migration keep using the ordinary contacts operation directly.
  */
 export async function commitManualAgentDesiredStatus(
-  agent: Pick<ContactUser, 'owner_user_id' | 'device_id' | 'desired_status'>,
+  agent: Pick<ContactWithProfile, 'owner_user_id' | 'device_id' | 'desired_status'>,
   next: 'online' | 'offline', commit: () => Promise<void>,
 ): Promise<void> {
   const ownerId = getRendererSession()?.user.id

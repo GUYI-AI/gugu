@@ -1,6 +1,7 @@
 import { creditDecimal as cd, creditFromUnits, creditUnits } from '@gugu/core/billing/creditAmount'
 import type { AuthUser } from '../../apps/desktop/src/store/auth'
 import type { TeamApi, TeamRole, TeamSignInResult, TeamProfile, CurrentTeamContext, TeamMember, TeamInvitation } from '../../apps/desktop/src/session/shared/team/types'
+import type { Department, DepartmentSettings, RosterSeat } from '../../apps/desktop/src/session/shared/team/organization'
 import { TeamApiError } from '../../apps/desktop/src/session/shared/team/errors'
 
 /** The team runtime in a test (`vi.mock('@/features/team/runtime', …teamRuntimeDouble)`): its `teamApi` is `teamApiDouble.current`. */
@@ -46,9 +47,117 @@ export function mockTeamApi(role: TeamRole = 'member', overrides: Partial<TeamAp
   const people = teamPeople.map(person => ({ ...person, ...(person.id === 'member-lin' ? { role } : {}) }))
   const caps = people.map((person, index) => ({ member_id: person.id, cap_credits: index === 3 ? null : cd(['200', '150', '100'][index]),
     used_credits: cd(['126', '80', '24', '40'][index]), cap_revision: 17 + index, scope: teamMonth }))
+  let orgRevision = 1
+  let units: Pick<Department, 'id' | 'parent_id' | 'name' | 'leader'>[] = [{ id: 'unit-dev', parent_id: null, name: '研发部', leader: null },
+    { id: 'unit-mobile', parent_id: 'unit-dev', name: '移动小队', leader: null }, { id: 'unit-design', parent_id: null, name: '设计组', leader: null }]
+  const placement = new Map([['member-lin', ['unit-mobile']], ['member-xu', ['unit-design']]])
+  let settings: DepartmentSettings = { admins_create_root_units: false, allow_multiple_units: true }
+  const agent_counts = { agent_count: 3, working: 1, waiting: 1, idle: 1 }
+  const within = (id: string | undefined, root: string): boolean => id !== undefined && (id === root || within(units.find(unit => unit.id === id)?.parent_id ?? undefined, root))
+  const countsOf = (member_count: number) => ({ member_count, agents: { agent_count: member_count * 3, working: member_count, waiting: member_count, idle: member_count } })
+  const org = () => ({ team_id: 'team-ming', organization_revision: orgRevision })
+  const filterActive = (filter: Parameters<TeamApi['roster']>[0]['filter']) => people.filter(person => {
+    if (person.state !== 'active') return false
+    const ids = placement.get(person.id) ?? [], q = filter.query?.toLowerCase()
+    return (!filter.roles?.length || filter.roles.includes(person.role))
+      && (!(filter.unit_ids?.length || filter.include_unassigned) || (ids.length ? ids.some(id => filter.unit_ids?.some(root => within(id, root))) : Boolean(filter.include_unassigned)))
+      && (!q || person.name.toLowerCase().includes(q) || String(person.gugu_number) === q || (role !== 'member' && person.email.toLowerCase().includes(q)))
+  })
   const own = () => caps[0]
   const stop = () => own().cap_credits !== null && creditUnits(own().cap_credits!) <= creditUnits(own().used_credits) ? 'team_member_monthly_cap_reached' as const : null
   return {
+    departments: async () => ({ ...org(), total: countsOf(filterActive({}).length), unassigned: countsOf(filterActive({ include_unassigned: true }).length), settings,
+      nodes: units.map(unit => ({ ...unit, has_children: units.some(item => item.parent_id === unit.id),
+        direct_member_count: filterActive({}).filter(person => placement.get(person.id)?.includes(unit.id)).length, ...countsOf(filterActive({ unit_ids: [unit.id] }).length) })) }),
+    roster: async ({ tab, filter, page, pageSize, multipleDepartments, directOnly }) => {
+      if (role === 'member' && tab !== 'active') throw new TeamApiError('not_authorized')
+      const allActive = filterActive({}), pending = people.filter(person => person.state === 'invited' || person.state === 'provisioning')
+      const disabled = people.filter(person => person.state === 'disabled')
+      const all: RosterSeat[] = tab === 'active' ? filterActive(filter).filter(person => !multipleDepartments || (placement.get(person.id) ?? []).length > 1)
+        .filter(person => !directOnly || !filter.unit_ids || (placement.get(person.id) ?? []).includes(filter.unit_ids[0])).map(({ email, ...person }) => ({
+        ...person, state: 'active', avatar: null, identity_id: person.identity_id!, unit_ids: placement.get(person.id) ?? [],
+        agents: agent_counts, ...(role === 'member' ? {} : { email }),
+      })) : tab === 'pending' ? pending.map(person => ({ ...person, state: 'invited', invited_at: '2026-11-01T00:00:00Z',
+        invitation_expires_at: '2026-11-08T00:00:00Z', invitation_state: 'pending' })) : disabled.map(person => ({
+        ...person, state: 'disabled', avatar: null, handoff: { availability: 'unavailable' },
+      }))
+      return { ...org(), rows: all.slice((page - 1) * pageSize, page * pageSize), page, page_size: pageSize, total_count: all.length,
+        has_next: page * pageSize < all.length, tab, ...(directOnly ? { direct_agent_count: all.length * agent_counts.agent_count } : {}), tab_counts: { active: allActive.length, ...(role === 'member' ? {} : { pending: pending.length, disabled: disabled.length }) } }
+    },
+    assignMembers: async (request, revision) => {
+      if (role === 'member') throw new TeamApiError('not_authorized')
+      if (revision !== orgRevision) throw new TeamApiError('version_conflict')
+      const ids = 'member_ids' in request ? request.member_ids : filterActive(request.filter).map(person => person.id)
+      if ('expected_count' in request && ids.length !== request.expected_count) throw new TeamApiError('workspace_selection_changed')
+      let changed_count = 0
+      for (const id of ids) {
+        const before = placement.get(id) ?? [], unit = request.unit_id
+        if (request.action === 'join' && !settings.allow_multiple_units && before.length) throw new TeamApiError('workspace_multiple_units_disabled')
+        const after = request.from_unit_id ? [...new Set(before.map(item => item === request.from_unit_id ? unit! : item))] : request.action === 'join' ? [...new Set([...before, unit!])] : request.action === 'remove' ? before.filter(item => item !== unit) : unit ? [unit] : []
+        if (after.join() === before.join()) continue
+        placement.set(id, after)
+        changed_count++
+      }
+      orgRevision++
+      return { ...org(), selected_count: ids.length, changed_count }
+    },
+    changeDepartment: async ({ action, payload }, revision) => {
+      if (role === 'member') throw new TeamApiError('not_authorized')
+      if (revision !== orgRevision) throw new TeamApiError('version_conflict')
+      const unit_id = 'unit_id' in payload ? payload.unit_id : `unit-${revision}`, unit = units.find(item => item.id === unit_id)!
+      const siblings = 'name' in payload ? units.filter(item => item.parent_id === ('parent_id' in payload ? payload.parent_id : unit.parent_id) && item.id !== unit_id) : []
+      if ('name' in payload && siblings.some(item => item.name === payload.name)) throw new TeamApiError('workspace_duplicate_unit_name')
+      if (action === 'department.create') units = [...units, { id: unit_id, parent_id: payload.parent_id, name: payload.name, leader: null }]
+      else if (action === 'department.rename') unit.name = payload.name
+      else if (action === 'department.move') unit.parent_id = payload.parent_id
+      else if (action === 'department.set_leader') {
+        const person = people.find(item => item.id === payload.leader_member_id)
+        unit.leader = person ? { member_id: person.id, name: person.name } : null
+      } else {
+        units = units.filter(item => item.id !== unit_id)
+        for (const item of units) if (item.parent_id === unit_id) item.parent_id = payload.reassign.child_parent_id
+        for (const [id, ids] of placement) placement.set(id, ids.flatMap(item => item === unit_id ? payload.reassign.member_unit_id ?? [] : item))
+      }
+      orgRevision++
+      return { ...org(), unit_id }
+    },
+    searchAgents: async (query, limit) => {
+      const found = filterActive({}).map(person => ({ id: `agent-${person.id}`, name: `${person.name}的助手`, avatar: null, bucket: 'working' as const,
+        owner: { member_id: person.id, name: person.name } })).filter(agent => agent.name.includes(query))
+      return { ...org(), rows: found.slice(0, limit), total_count: found.length, total_is_estimate: false }
+    },
+    setDepartmentSettings: async (change, revision) => {
+      if (role !== 'superadmin') throw new TeamApiError('not_authorized')
+      if (revision !== orgRevision) throw new TeamApiError('version_conflict')
+      settings = { ...settings, ...change }
+      orgRevision++
+      return org()
+    },
+    memberBirthGroups: async (_memberId, page, archived) => ({ ...org(), page, page_size: archived ? 1 : 6,
+      total_count: archived ? 0 : 1, has_next: false, agent_count: archived ? 0 : 3, rows: archived ? [] : [
+        { kind: 'group', id: 'group-fixture', name: '测试群', counts: { agent_count: 2, working: 1, waiting: 1, idle: 0 } },
+      ], others: archived ? [] : [
+        { kind: 'restricted', group_count: 1, counts: { agent_count: 1, working: 0, waiting: 0, idle: 1 } },
+      ] }),
+    memberAgents: async (_memberId, _group, page, size) => ({ ...org(), page, page_size: size, total_count: 1, counts: { agent_count: 1, working: 1, waiting: 0, idle: 0 }, has_next: false, rows: [{ id: 'agent-fixture', name: '测试智能体', avatar: null, bucket: 'working' }] }),
+    memberUsageBatch: async ids => {
+      if (role === 'member') throw new TeamApiError('not_authorized')
+      return { team_id: 'team-ming', members: ids.map(id => {
+        const cap = caps.find(value => value.member_id === id)
+        if (!cap) throw new TeamApiError('workspace_member_unavailable')
+        return { ...cap }
+      }) }
+    },
+    setCapsFiltered: async input => {
+      if (role === 'member') throw new TeamApiError('not_authorized')
+      const selected = filterActive(input.filter)
+      if (selected.length !== input.expected_count) throw new TeamApiError('workspace_selection_changed')
+      for (const person of selected) {
+        const cap = caps.find(value => value.member_id === person.id)!
+        cap.cap_credits = input.cap_credits; cap.cap_revision++
+      }
+      return { team_id: 'team-ming', selected_count: selected.length }
+    },
     topupQuote: async input => ({ id: 'quote-fixture', teamId: input.teamId, credits: input.credits, discountRate: input.credits >= 1000 ? '0.90' : input.credits >= 500 ? '0.95' : '1.00',
       amountCny: (input.credits * (input.credits >= 1000 ? .9 : input.credits >= 500 ? .95 : 1) - (input.couponCode ? 50 : 0)).toFixed(2),
       couponCode: input.couponCode ?? null, couponDiscountCny: input.couponCode ? '50.00' : '0.00', expiresAt: Date.now() + 600000 }),
@@ -78,6 +187,13 @@ export function mockTeamApi(role: TeamRole = 'member', overrides: Partial<TeamAp
       records: [{ id: 'record-fixture', occurred_at: '2026-11-14T06:00:00Z', label: '模型调用', credits: cd('0.4') }], next_cursor: null }),
     summary: async () => ({ team_balance_credits: cd('1236'), unit: { version: 2, currency: 'CNY', face_value: 1 }, revision: 7,
       members: caps.map(cap => ({ ...cap })) }),
+    usageMemberPage: async (filter, page) => {
+      const members = filterActive(filter).map(person => ({ ...caps.find(cap => cap.member_id === person.id)!, name: person.name,
+        avatar: null, unit_ids: placement.get(person.id) ?? [], agents: agent_counts.agent_count }))
+        .sort((a, b) => Number(b.used_credits) - Number(a.used_credits) || a.member_id.localeCompare(b.member_id))
+      const start = (page - 1) * 10
+      return { team_id: 'team-ming', total_count: members.length, rows: members.slice(start, start + 10).map((member, i) => ({ ...member, rank: start + i + 1 })) }
+    },
     directorySummary: async input => {
       const active = people.filter(person => person.state === 'active')
       const query = input?.query?.trim().toLowerCase()

@@ -82,6 +82,9 @@ async function readSavedPicture(access, chatId, saved) {
   return { file: { name: picture.name, size: picture.size, groups: [], mime_type: picture.type, sha256: hash, artifact_id: `sticker-content:${hash}` }, bytes }
 }
 
+// Preserve the existing idempotency key for sends that aren't replies.
+const replyIdentity = (replyTo, threadRootId) => replyTo ? [replyTo, threadRootId] : []
+
 /**
  * @@@one-file-put - message_send's file_path on the phone: the same placement as the desktop's (file_put's): the file goes
  * into the chat's folder (附件 unless folder says otherwise), then the message names it by reference. Its outbox entry
@@ -93,9 +96,8 @@ export function phoneFileSender({ access, agent, job, cloud, store, authorize, e
   const place = async (args, saved) => {
     refuseFileSendArgs(args)
     const id = await access.chatId(args.chat_id)
-    const recipients = args.to_user_ids ? await Promise.all(args.to_user_ids.map(access.userId)) : []
-    await access.beforeWrite(id, recipients)
-    const { replyToMessageId: replyTo, threadRootId } = await access.replyTarget(args.reply_to_message_id, id)
+    const { replyToMessageId: replyTo, threadRootId, recipients: targets } = await access.sendTarget(args, id)
+    const recipients = targets ?? []
     const { file, bytes } = saved ? await readSavedPicture(access, id, saved) : await artifact(args.file_path)
     const groups = [...new Set([...(job.usedGroups ?? []), ...file.groups])]
     await authorize(groups, file)
@@ -104,7 +106,8 @@ export function phoneFileSender({ access, agent, job, cloud, store, authorize, e
     const folder = args.folder ?? ATTACHMENTS_FOLDER
     const sendGroup = args.sendGroup ?? null
     const messageId = saved ? stableId('phone-saved-sticker', agent.agentUserId, job.id, saved.callId)
-      : stableId('phone-file-message', agent.agentUserId, job.id, id, file.sha256, name, recipients, caption, folder, sendGroup?.id ?? '')
+      : stableId('phone-file-message', agent.agentUserId, job.id, id, file.sha256, name, recipients, caption, folder, sendGroup?.id ?? '',
+        ...replyIdentity(replyTo, threadRootId))
     store.state.fileOutbox ??= {}
     const entry = store.state.fileOutbox[messageId] ??= { id: messageId, agentUserId: agent.agentUserId, artifactId: file.artifact_id, groups, status: 'pending', chatId: id, fileName: name, folder, recipients, caption, replyToMessageId: replyTo, threadRootId, readOnly: args.read_only === true, sendGroup }
     if (saved && JSON.stringify([entry.artifactId, entry.chatId, entry.recipients, entry.caption, entry.replyToMessageId, entry.threadRootId])

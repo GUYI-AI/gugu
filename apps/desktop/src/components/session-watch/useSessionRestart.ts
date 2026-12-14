@@ -92,7 +92,7 @@ export function useSessionRestart({ deviceId, projectId, sessionId, missing, onl
       if (fresh) {
         await host.sessions.restartSession(projectId, sessionId)
         restarted.current = request
-      } else await host.sessions.lifeStart(sessionId)
+      } else await host.sessions.lifeStart(sessionId, 'retry')
     } catch (cause) {
       // Once the host has progressed, its lifecycle settles this attempt even if the RPC acknowledgement is lost.
       if (current.current === key && inFlight.current === request && observed.current !== request) {

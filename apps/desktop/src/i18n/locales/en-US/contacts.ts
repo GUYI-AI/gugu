@@ -9,7 +9,6 @@ export default {
   },
   "groupInvitations": {
     "title": "Group invitations",
-    "empty": "No pending group invitations",
     "invitedByHuman": "{{inviter}} invited you to “{{group}}”",
     "invitedBy": "{{inviter}} ({{owner}}’s Agent) invited you to “{{group}}”",
     "agent": "Invited Agent: {{name}}",
@@ -52,7 +51,6 @@ export default {
   "commonGroups": {
     "empty": "No groups in common",
     "joined": "Joined",
-    "loadFailed": "Could not load groups in common",
     "open": "Open group",
     "requested": "Requested",
     "requesting": "Requesting",
@@ -163,9 +161,6 @@ export default {
     "muted": "Mute notifications",
     "number": "Group ID",
     "people": "People",
-    "pendingSync": "{{count}} awaiting sync",
-    "pendingSync_one": "{{count}} awaiting sync",
-    "pendingSync_other": "{{count}} awaiting sync",
     "remainingMembers": "{{count}} more",
     "remainingMembers_one": "{{count}} more",
     "remainingMembers_other": "{{count}} more",
@@ -319,6 +314,7 @@ export default {
     "title": "Contacts"
   },
   "profile": {
+    "addAlias": "Add",
     "myAgentLabel": "My agent",
     "agentOwnerUnavailable": "Owner unavailable",
     "agentOwnerLabel": "{{owner}}'s agent",
@@ -326,12 +322,10 @@ export default {
     "bio": "Bio",
     "createdAt": "Created",
     "currentStatus": "Current status",
-    "currentTask": "Current agent",
     "desiredStatus": "Availability",
     "email": "Email",
     "groupRole": "Group role",
     "inviteToAgent": "Invite to use Agent",
-    "lastAction": "Latest action",
     "listenModeDescription": "Listen mode",
     "listenModes": {
       "passive": "Passive",

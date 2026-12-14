@@ -5,7 +5,6 @@ import type { GroupJoinMode } from '@gugu/core/shared/types/chat'
 import { contactsService, GroupJoinRefusedError } from '../contacts'
 import { groupJoinDenialKey } from '../groupAgentJoin'
 import { rendererLogger } from '../log'
-import { useChatStore } from '../../store/chatContext'
 
 const groupInviteLog = rendererLogger('contacts/group-invite')
 interface GroupInviteJoinGroup {
@@ -53,7 +52,6 @@ async function joinGroupByInvite(group: GroupInviteJoinGroup, rawJoinToken: stri
 }
 export function useGroupInviteJoin(): GroupInviteJoinState {
   const { t } = useTranslation('contacts')
-  const { refreshChats } = useChatStore('refreshChats')
   const [joining, setJoining] = useState(false)
   const [joinError, setJoinError] = useState<string | null>(null)
   const joiningRef = useRef(false)
@@ -75,7 +73,6 @@ export function useGroupInviteJoin(): GroupInviteJoinState {
     setJoinError(null)
     try {
       const result = await joinGroupByInvite(group, joinToken)
-      if (result.status === 'joined') await refreshChats()
       return result
     } catch (error) {
       groupInviteLog.error({ error: error instanceof Error ? error.message : String(error) }, 'join failed')
@@ -86,7 +83,7 @@ export function useGroupInviteJoin(): GroupInviteJoinState {
       joiningRef.current = false
       setJoining(false)
     }
-  }, [errorMessage, refreshChats])
+  }, [errorMessage])
   const reset = useCallback(() => setJoinError(null), [])
   return { joining, joinError, join, reset }
 }

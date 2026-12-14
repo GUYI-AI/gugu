@@ -2,6 +2,7 @@
 // 别的机器上的项目列出时 ❌ 挂(行来自会话目录),所以这一步是动手前唯一要补的。
 import { getProjectManagerStore } from '@renderer/features/projects/stores/project-selectors';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
+import type { ProjectSessionsStore } from '@renderer/features/sessions/stores/project-sessions-store';
 import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
 import { machineUnavailableLabel } from '@renderer/features/sessions/machine-unavailable-label';
 import { toast } from '@renderer/lib/hooks/use-toast';
@@ -12,6 +13,10 @@ import { log } from '@renderer/utils/logger';
 
 type PageSessions = NonNullable<ReturnType<typeof sessionRegistry.get>>;
 type ListedSession = NonNullable<ReturnType<PageSessions['sessions']['get']>>;
+
+// A failed first list does not unmount the project. Share a new read across listed rows;
+// a second click on the same row while it is being recovered must not apply a toggle twice.
+const retries = new WeakMap<ProjectSessionsStore, { read: Promise<void>; rows: Set<string> }>();
 
 function listed(sessionId: string): { session: ListedSession; manager: PageSessions } | null {
   const manager = sessionRegistry.get(sessionId);
@@ -47,15 +52,31 @@ export function withMountedSession(
   };
 
   const mountThenRun = () => {
-    void getProjectManagerStore()
-      .ensureMounted(projectId)
+    const projects = getProjectManagerStore();
+    const sessions = projects.projects.get(projectId)?.mountedProject?.sessionManager;
+    const retry = sessions?.listState === 'failed' ? sessions : null;
+    let ready: Promise<void>;
+    if (retry) {
+      let pending = retries.get(retry);
+      if (!pending) {
+        pending = { read: retry.resync().finally(() => retries.delete(retry)), rows: new Set() };
+        retries.set(retry, pending);
+      }
+      if (pending.rows.has(sessionId)) return;
+      pending.rows.add(sessionId);
+      ready = pending.read;
+    } else {
+      ready = projects.ensureMounted(projectId);
+    }
+    void ready
       .then(
         () => {
+          const project = getProjectManagerStore().projects.get(projectId);
+          if (retry && project?.mountedProject?.sessionManager !== retry) return;
           const found = listed(sessionId);
           if (found) return run(found.session, found.manager);
-          const project = getProjectManagerStore().projects.get(projectId);
           const listState = project?.mountedProject?.sessionManager.listState;
-          if (listState === 'read') {
+          if (retry || listState === 'read') {
             log.warn('A listed session is not in its mounted project', { projectId, sessionId });
             return say('session.remoteActionMissing');
           }
@@ -65,6 +86,7 @@ export function withMountedSession(
           say('session.setUpWorkspaceFailed');
         },
         (error: unknown) => {
+          if (retry && getProjectManagerStore().projects.get(projectId)?.mountedProject?.sessionManager !== retry) return;
           log.error('Failed to mount the project of a listed session', { projectId, sessionId, error });
           if (machine && machineLinkState(machine) !== 'open') return offline();
           say('session.setUpWorkspaceFailed');

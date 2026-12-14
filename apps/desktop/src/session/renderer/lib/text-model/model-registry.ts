@@ -1,3 +1,4 @@
+import { loadOnce } from '@/lib/loadOnce';
 import { log } from '@renderer/utils/logger';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { toast } from '@renderer/lib/hooks/use-toast';
@@ -18,8 +19,7 @@ import { workspaceBackend, workspaceRpc } from '@renderer/features/sessions/work
  * itself sits on every surface's startup path, the phone's included, so CodeMirror loads with the first file, not the app.
  */
 type TextModelClass = typeof import('./text-model').TextModel;
-let textModelClass: Promise<TextModelClass> | null = null;
-const loadTextModel = () => (textModelClass ??= import('./text-model').then((module) => module.TextModel));
+const loadTextModel = loadOnce(() => import('./text-model').then((module) => module.TextModel));
 
 // ---------------------------------------------------------------------------
 // Discriminated-union entry types
@@ -888,7 +888,13 @@ export class TextModelRegistry {
       try {
         do {
           turn.again = false;
-          await this.readDisk(uri, entry);
+          try {
+            await this.readDisk(uri, entry);
+          } catch (error) {
+            // A newer watch event is already waiting. A rejected read must not discard it.
+            if (!turn.again) throw error;
+            log.error('Failed to refresh editor model before a queued change', { uri, error });
+          }
         } while (turn.again);
       } finally {
         this.diskReads.delete(uri);

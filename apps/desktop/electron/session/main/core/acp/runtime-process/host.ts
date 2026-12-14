@@ -357,7 +357,7 @@ export async function acpWorkerLease(): Promise<AcpWorkerLease> {
  * ACP 运行时**如果已经起着**的 client,否则 `null` —— 不顺手把它叫起来。
  *
  * 收尾路径专用(#4467):worker 没起 ⇒ 这个界面上一条 ACP 会话都不存在 ⇒ 没有令牌、没有 0600 文档、
- * 没有续期定时器要收。这时用 `getAcpRuntimeClient()` 会**为了收尾而先起一个进程**,那是收尾自己
+ * 没有保活定时器要收。这时用 `getAcpRuntimeClient()` 会**为了收尾而先起一个进程**,那是收尾自己
  * 制造出要收的东西。
  */
 /** The raw worker client only if the worker is up (#4467: cleanup never spawns a worker to clean up). */
@@ -381,7 +381,7 @@ export async function disposeAcpRuntimeProcess(): Promise<void> {
   rendererWireDispose?.();
   rendererWireDispose = null;
   // @@@2503 承载这些 Chat UI 会话的运行时整个没了 → 它们握着的平台令牌一个消费者都没有了。
-  // 不结清的话,预留会一直占着额度窗口,而续期定时器还在替这些不存在的会话续命。
+  // 不结清的话,预留会一直占着额度窗口,直到 TTL 到期。
   // (null = 这个界面上的全部;终端会话那批不在此列,它们的进程活得好好的。)
   await releaseEmdashPlatformSession(null);
   await acpWorker.dispose();

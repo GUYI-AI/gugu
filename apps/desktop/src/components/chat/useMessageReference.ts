@@ -2,8 +2,8 @@ import { useEffect } from 'react'
 import type { MessageReferenceTarget } from '@gugu/session-shared/markdown/dialect'
 import { readMessageReference, widgetForOriginal, type WidgetOriginMessage } from '../../lib/widgetRegistry'
 import { replica, useReplica, type Replica } from '../../lib/replica'
-import { useChatStore } from '../../store/chatContext'
 import { subscribeMessageGone } from '../../lib/messageGone'
+import { subscribeRosterChanges } from '../../lib/rosterChanges'
 
 // A card or widget mounted again (back in a conversation) shows its last read in the first frame while it is read again,
 // instead of a loading frame. Kept for half an hour after nothing shows it: these are many and small.
@@ -30,7 +30,6 @@ const widgetOriginal = replica({
  */
 function useAccountRead<Q, T>(model: Replica<[Q], T>, request: Q, chatOf: (request: Q, value: T | undefined) => string | undefined,
   seqOf: (value: T | undefined) => number | null | undefined = () => undefined): T | Error | undefined {
-  const { subscribeAccountRevision } = useChatStore('subscribeAccountRevision')
   const reading = useReplica(model, [request])
   const value = reading.state === 'value' ? reading.value : undefined
   const chatId = chatOf(request, value)
@@ -38,13 +37,13 @@ function useAccountRead<Q, T>(model: Replica<[Q], T>, request: Q, chatOf: (reque
   const key = JSON.stringify(request)
   useEffect(() => {
     const refresh = () => { void model.refresh(JSON.parse(key) as Q) }
-    // Not yet known (a widget quote before its first read): any change may be its.
-    const members = subscribeAccountRevision('chat_members_changed', operations => {
-      if (!chatId || operations.some(operation => (operation.payload as { chat_id?: unknown } | null)?.chat_id === chatId)) refresh()
-    }, refresh)
+    // Who may read it moved (@@@roster-changes). Not yet known (a widget quote before its first read): any change may be its.
+    const members = subscribeRosterChanges((_viewer, changes) => {
+      if (!chatId || changes.some(change => change.chatId === chatId)) refresh()
+    })
     const gone = subscribeMessageGone((goneChat, goneSeq) => { if (seq !== null && (!chatId || (goneChat === chatId && (seq === undefined || goneSeq === undefined || goneSeq === seq)))) refresh() })
     return () => { members(); gone() }
-  }, [subscribeAccountRevision, chatId, seq, model, key])
+  }, [chatId, seq, model, key])
   return reading.state === 'error' ? reading.error : value
 }
 

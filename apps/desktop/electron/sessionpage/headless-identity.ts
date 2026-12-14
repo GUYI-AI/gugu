@@ -49,7 +49,7 @@ import {
 } from './sessionpage-platform-hooks'
 import { SESSIONPAGE_PLATFORM_CATALOG_CHANNEL, sessionpagePlatformGate } from './sessionpage-platform-catalog'
 import { SESSIONPAGE_PLATFORM_RETRY_CHANNEL } from '../../src/session/shared/core/agents/platform-model'
-import { clearPlatformIssueBackoff } from './sessionpage-platform-model'
+import { clearPlatformIssueBackoff, sweepStalePlatformSettingsFiles } from './sessionpage-platform-model'
 import { adoptLegacySessionNames, emdashPrivateFolder, emdashSessionProvisionInput, emdashSessionpageSessionFacts, emdashBirthGroup, emdashBirthExpert, setSessionNamer, setSessionNameOwner } from '../session/main/embedded-boot'
 import type { HostIpc } from '../session/main/lib/host-ipc'
 import { log } from '../session/main/lib/logger'
@@ -93,6 +93,7 @@ function registerHeadlessPlatformIpc(hostIpc: HostIpc, platform: Pick<Sessionpag
 }
 
 export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): void } {
+  void sweepStalePlatformSettingsFiles('terminal').catch(error => log.error('Terminal settings sweep failed', error))
   const auth = createSessionpageIdentityAuthStore()
   let capabilities: Promise<DeviceCapabilities> | null = null
   const identity = createSessionpageIdentityHost({
@@ -150,14 +151,13 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
     return applyPlatformToPtyLaunch(info, resolved)
   })
   setEmdashPtySessionpageTeardown(async (sessionId) => {
-    // 会话真的结束 ⇒ 结清这条会话握着的平台令牌。不撤销就一直在网关上占额度,而且续期定时器会把
-    // 「一个 TTL 之后自愈的泄漏」续成永久泄漏。
+    // 会话真的结束 ⇒ 结清这条会话握着的平台令牌。不撤销就一直在网关上占额度,直到 TTL 到期。
     await platform.release(sessionId)
   })
   setEmdashPlatformInjector((info) => platform.acpInjector(info),
     async (info) => (await platform.acpPlatformModel(info)).accessSessionId)
-  setEmdashPlatformRelease((sessionId, expectedAccessSessionId, intent) =>
-    platform.release(sessionId, expectedAccessSessionId, intent),
+  setEmdashPlatformRelease((sessionId, expectedAccessSessionId) =>
+    platform.release(sessionId, expectedAccessSessionId),
     (sessionId, generation) => platform.releaseForClosure?.(sessionId, generation)
       ?? Promise.reject(new Error('Platform closure release unavailable')))
   setEmdashPlatformCheckpoint((sessionId) => platform.checkpoint(sessionId))

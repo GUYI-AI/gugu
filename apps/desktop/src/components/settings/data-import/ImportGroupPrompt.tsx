@@ -29,10 +29,10 @@ export function ImportGroupPrompt({ source, count, onPick, onClose }: {
   const { t } = useTranslation('main')
   const messaging = useTranslation('messaging').t
   const { user } = useAuth()
-  const { chats, identitiesById } = useChatStore('chats', 'identitiesById')
+  const { chats, identitiesById, profilesById } = useChatStore('chats', 'identitiesById', 'profilesById')
   const [query, setQuery] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const groups = sendableConversations(chats.filter((chat) => chat.kind === 'group'), { ownerId: user?.id, displayName: name, identitiesById })
+  const groups = sendableConversations(chats.filter((chat) => chat.kind === 'group'), { ownerId: user?.id, displayName: name, identitiesById, profilesById })
 
   async function createGroup() {
     if (busy || !user) return

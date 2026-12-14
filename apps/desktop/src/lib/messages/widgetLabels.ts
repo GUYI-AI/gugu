@@ -6,14 +6,13 @@ import { chatDb } from '../supabase'
  * Only labels, under the viewing account's existing widget RLS; no spec or quoted body. Apart from widgetRegistry: list
  * projections import this, and must not pull in the chat service and its React graph.
  */
-export async function widgetReferenceTexts(targets: readonly MessageReferenceTarget[], signal?: AbortSignal, onRead?: () => void) {
+export async function widgetReferenceTexts(targets: readonly MessageReferenceTarget[], signal?: AbortSignal) {
   const labels = new Map<string, string>()
   await Promise.all((['widget', 'message'] as const).map(async kind => {
     const ids = [...new Set(targets.flatMap(target => target.kind === kind
       ? [target.kind === 'widget' ? target.widgetId : target.messageId] : []))]
     const column = kind === 'widget' ? 'id' : 'message_id'
     const rows = await fetchInChunks(ids, async chunk => {
-      onRead?.()
       let query = chatDb.from('widgets').select('id,chat_id,message_id,text').in(column, chunk)
       if (signal) query = query.abortSignal(signal)
       const { data, error } = await query

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { advertisedCommandItems, catalogCommandItems, groupSlashItems } from './slash-command-matching';
+import { advertisedCommandItems, catalogCommandItems, filterSlashCommands, groupSlashItems } from './slash-command-matching';
 
 // gugu-dev#1644: before an agent has a session, the `/` menu offers its harness's commands from the probed catalog, in the
 // same shape a running session's commands take (the token the agent receives, the hint of what follows).
@@ -51,4 +51,27 @@ it('groups exact advertised skills, scanned references and all prompts with one 
   ]);
   expect(all[3]).toMatchObject(plus);
   expect(all[4]?.token).toBe('Contents');
+});
+
+describe('filterSlashCommands', () => {
+  it('finds either spelling of the same title without folding distinct accents or changing the inserted text', () => {
+    const prompts = ['Cafe\u0301', 'Café', 'Cafè'].map((name) => ({
+      id: name, name, kind: 'prompt' as const, token: 'Write ' + name, behavior: 'insert' as const,
+    }));
+    for (const query of [' CAFÉ ', 'cafe\u0301']) {
+      const matches = filterSlashCommands(prompts, query);
+      expect(matches.map((item) => item.token)).toEqual(['Write Cafe\u0301', 'Write Café']);
+      expect(matches[0]).toBe(prompts[0]);
+    }
+  });
+
+  it('ranks equivalent exact names ahead of prefixes, labels and previews, keeping provider order for ties', () => {
+    const items = ['notes', 'alias', 'Café-xl', 'Cafe\u0301', 'Café'].map((name) => ({
+      id: name, name, behavior: 'insert' as const,
+      label: name === 'alias' ? 'Cafe\u0301' : name,
+      description: name === 'notes' ? 'About Cafe\u0301' : '',
+    }));
+    expect(filterSlashCommands(items, 'café').map((item) => item.name)).toEqual(['Cafe\u0301', 'Café', 'Café-xl', 'alias', 'notes']);
+    expect(filterSlashCommands(items, '')).toEqual(items);
+  });
 });

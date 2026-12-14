@@ -90,6 +90,7 @@ import {
   type EmdashPtySessionpageStartInfo,
 } from './emdash-pty-sessionpage-hook';
 import {
+  type EngineInput,
   injectSessionMessageWhenReady,
   injectSystemBootstrapWhenReady,
   planSystemBootstrap,
@@ -107,6 +108,9 @@ import {
 
 const DEFAULT_COLS = 80;
 const DEFAULT_ROWS = 24;
+// The first roster read is immediate. Each miss, including the last, consumes one delay.
+const ROSTER_BINDING_ATTEMPTS = 20;
+const ROSTER_BINDING_POLL_MS = 100;
 const autonomyDebugLogger = log.child({ scope: 'autonomy-debug' });
 
 class LocalSessionGenerationStaleError extends Error {
@@ -165,6 +169,11 @@ function preserveLocalSessionDeliveryForSession(ptySessionId: string): void {
   if (parsed) replaceLiveWithOfflineForSession(parsed.leafId);
 }
 
+/** This spawn starts with a first turn, and its engine reports taking it with a native `start` hook. */
+function firstTurnReportedByStart(providerId: string, isResuming: boolean, firstTurn: string | undefined): boolean {
+  return !isResuming && Boolean(firstTurn?.trim()) && providerSupportsNativeStartHook(providerId);
+}
+
 function isSessionAppPageFirstTurn(session: Session, agentSession: SessionCommandArgs, initialPrompt: string | undefined): boolean {
   return !agentSession.isResuming
     && session.startupOrigin === 'session-page'
@@ -197,6 +206,7 @@ type LocalStart = {
   tmuxEnabled: boolean;
   sessionpageHostLifecycleStarted: boolean;
   spawnAccepted: boolean;
+  releaseUnspawnedFiles?: () => Promise<void>;
   admission?: LocalSessionAdmission;
   hookSource?: HookSource;
   stopTrackingProviderSession?: () => void;
@@ -276,11 +286,12 @@ export class LocalSessionProvider implements SessionProvider {
     session: Session,
     message: SessionMessage,
     beforeAdmission?: () => void,
+    engineInput?: EngineInput,
   ): Promise<{ status: 'not-ready' } | { status: 'accepted'; messageId: string }> {
     const ptySessionId = makePtySessionId(session.projectId, session.id, session.id);
     const pty = this.ptysBySession.get(ptySessionId);
     if (!pty) return { status: 'not-ready' };
-    return injectSessionMessageWhenReady({ pty, session, message, beforeAdmission });
+    return injectSessionMessageWhenReady({ pty, session, message, beforeAdmission, engineInput });
   }
 
   async startSession(
@@ -390,6 +401,7 @@ export class LocalSessionProvider implements SessionProvider {
       const launch = await this.preparePtyLaunch(attempt, preparation);
       const colorEnv = await getTerminalColorEnv();
       mark('terminal-color');
+      spawnToken.assertCurrent();
       const { pty, hookSource, spawnEnv, spawnedAt, readHarnessSessionId } = this.spawnPreparedPty(
         attempt, preparation, launch, colorEnv
       );
@@ -402,6 +414,11 @@ export class LocalSessionProvider implements SessionProvider {
         }
         return;
       }
+      recordSessionProcess(session.id, {
+        home: attempt.tmuxEnabled ? 'tmux' : 'host',
+        start: launch.start,
+        releaseTerminalFiles: launch.sessionpageOverride?.releaseTerminalFiles,
+      });
       attempt.spawnAccepted = true;
       this.attachStartedPty(attempt, preparation, launch, {
         pty, hookSource, spawnEnv, spawnedAt, readHarnessSessionId,
@@ -418,6 +435,7 @@ export class LocalSessionProvider implements SessionProvider {
       this.deliverStartupTurn(attempt, preparation, pty);
     } catch (error) {
       const failedCurrentSpawn = this.failPtyStart(attempt, error);
+      await attempt.releaseUnspawnedFiles?.().catch(cause => log.error('Failed to remove unspawned files', { cause }));
       let startupError = error;
       if (attempt.sessionpageHostLifecycleStarted) {
         attempt.sessionpageHostLifecycleStarted = false;
@@ -739,6 +757,7 @@ export class LocalSessionProvider implements SessionProvider {
     const sessionpageOverride = await sessionpageHook?.(this.sessionpageStartRequest(attempt, preparation, {
       start, agentCommand, launchEffort, permissionMode,
     }));
+    if (start === 'fresh') attempt.releaseUnspawnedFiles = sessionpageOverride?.releaseTerminalFiles;
     mark('sessionpage-host');
     attempt.sessionpageHostLifecycleStarted = sessionpageHook !== null;
     // @@@2503 宿主 override 的 env **单独持有**,在 spawn env 的最后一层才合并(见下面 spawnLocalPty)。
@@ -826,7 +845,7 @@ export class LocalSessionProvider implements SessionProvider {
   }
 
   private sessionpageStartRequest(
-    { session, forkFromProviderSessionId, ptySessionId, tmuxEnabled }: LocalStart,
+    { session, forkFromProviderSessionId, ptySessionId, tmuxEnabled, spawnToken }: LocalStart,
     preparation: LocalStartPreparation,
     launch: {
       start: PtyLaunch['start'];
@@ -839,6 +858,7 @@ export class LocalSessionProvider implements SessionProvider {
     const { start, agentCommand, launchEffort, permissionMode } = launch;
     return {
         sessionId: session.id,
+        assertCurrentStart: spawnToken.assertCurrent,
         start,
         providerId: session.providerId,
         cwd: this.sessionPath,
@@ -940,6 +960,7 @@ export class LocalSessionProvider implements SessionProvider {
         shellSetup: this.shellSetup,
         tmuxEnabled,
         tmuxSessionName,
+        attachOnly: start === 'reattach',
       },
     });
 
@@ -1009,7 +1030,12 @@ export class LocalSessionProvider implements SessionProvider {
       cols: spawnSize.cols,
       rows: spawnSize.rows,
     });
-    recordSessionProcess(session.id, { home: tmuxEnabled ? 'tmux' : 'host', start });
+    attempt.releaseUnspawnedFiles = undefined;
+    const releaseTerminalFiles = sessionpageOverride?.releaseTerminalFiles;
+    // For a direct launch only PTY exit proves death, not kill() or an invalidated supervisor token.
+    if (!tmuxEnabled && releaseTerminalFiles) pty.onExit(() => {
+      void releaseTerminalFiles().catch(error => log.error('Failed to remove terminal files', { error }));
+    });
     // 宿主说「这条会话还没就绪」⇒ 门开之前写进这条 pty 的一切都等着(首句、排队的消息、用户刚发的)。
     // ⚠️ 只在这一发真的起了引擎时挂:tmux 重连只是接回一个早已就绪的会话,等不到第二次就绪信号;
     //    开了 tmux 的**首次**启动照样新起引擎,照样要等。
@@ -1021,7 +1047,7 @@ export class LocalSessionProvider implements SessionProvider {
 
   private openLocalSessionAdmission(
     { session, plugin, forkFromProviderSessionId }: LocalStart,
-    { agentSession, storageForkedProviderSessionId }: LocalStartPreparation,
+    { agentSession, storageForkedProviderSessionId, effectiveInitialPrompt }: LocalStartPreparation,
     hookSource: HookSource,
   ): LocalSessionAdmission | undefined {
     if (plugin.capabilities.sessionBundle.sessionpage['tui']?.messageTransport === 'local-session') {
@@ -1034,6 +1060,7 @@ export class LocalSessionProvider implements SessionProvider {
         (agentSession.isResuming && !forkFromProviderSessionId) || storageForkedProviderSessionId
           ? session.providerSessionId
           : undefined,
+        firstTurnReportedByStart(session.providerId, agentSession.isResuming, effectiveInitialPrompt),
       );
     }
     return undefined;
@@ -1147,6 +1174,7 @@ export class LocalSessionProvider implements SessionProvider {
       (names) => {
         if (sessionProcess(session.id) !== exited || sessionsAliveInTmux(names).has(session.id)) return;
         forgetSessionProcess(session.id);
+        void exited?.releaseTerminalFiles?.().catch(error => log.error('Failed to remove terminal files', { error }));
         // 它的 hook 凭据随它一起失效(在 tmux 里时 releaseStartupHookSource 为它留着)。
         const { hookSource } = attempt;
         if (hookSource && this.hookSourcesByPtySession.get(ptySessionId) === hookSource) {
@@ -1245,7 +1273,7 @@ export class LocalSessionProvider implements SessionProvider {
     const { session, plugin, ptySessionId } = attempt;
     // 带着首句起的、这一家报得出回合开始:首句一进去就该有 hook 回来。一条都没有 ⇒ 屏上最后几行进日志、在会话页说出来
     // (owner 10-28 e4e174ec:没接住首句,事后只剩「找不到会话记录」)。
-    if (!agentSession.isResuming && effectiveInitialPrompt?.trim() && providerSupportsNativeStartHook(session.providerId)) {
+    if (firstTurnReportedByStart(session.providerId, agentSession.isResuming, effectiveInitialPrompt)) {
       const sourceId = hookSource.id;
       attempt.stopFirstTurnWatch = watchFirstTurnTaken({
         // 只认 harness 自己打回来的 hook:宿主替终端腿发的回合边沿也走 agent:event、带同一个 sourceId,那不算它接住了首句。
@@ -1335,6 +1363,8 @@ export class LocalSessionProvider implements SessionProvider {
     // No PTY was created (or its onExit never fired), so clean up the temp file here.
     void attempt.spill?.cleanup();
     const failedCurrentSpawn = this.supervisor.failSpawn(ptySessionId, spawnToken);
+    // A superseded terminal can only roll back its own documents, never tear down the new host by id.
+    if (!failedCurrentSpawn && attempt.releaseUnspawnedFiles) attempt.sessionpageHostLifecycleStarted = false;
     if (!this.ptysBySession.has(ptySessionId)) this.restoreDeliveryAfterPtyLoss(attempt);
     return failedCurrentSpawn;
   }
@@ -1345,7 +1375,7 @@ export class LocalSessionProvider implements SessionProvider {
     pty: Pty,
     admission: LocalSessionAdmission,
   ): Promise<void> {
-    for (let attempt = 0; attempt < 20; attempt += 1) {
+    for (let attempt = 0; attempt < ROSTER_BINDING_ATTEMPTS; attempt += 1) {
       if (this.ptysBySession.get(ptySessionId) !== pty) {
         throw new LocalSessionGenerationStaleError(
           `session-page local-session PTY became stale before identity binding for ${session.id}`,
@@ -1362,18 +1392,18 @@ export class LocalSessionProvider implements SessionProvider {
           sessionId: session.id,
           providerId: session.providerId,
           waitUntilReady: () => admission.waitUntilReady(),
-          isTurnInFlight: () => admission.isTurnInFlight(),
           sendMessage: (message, beforeAdmission) => this.sendMessage(session, {
             id: message.id,
             text: message.text,
             kind: message.kind,
-          }, beforeAdmission),
+          }, beforeAdmission, admission),
         });
         return;
       }
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await new Promise((resolve) => setTimeout(resolve, ROSTER_BINDING_POLL_MS));
     }
-    throw new Error(`session-page agent roster binding not found for ${session.id} after 2 seconds`);
+    const waitSeconds = ROSTER_BINDING_ATTEMPTS * ROSTER_BINDING_POLL_MS / 1_000;
+    throw new Error(`session-page agent roster binding not found for ${session.id} after ${waitSeconds} seconds`);
   }
 
   private detachPty(ptySessionId: string): void {
@@ -1422,21 +1452,22 @@ export class LocalSessionProvider implements SessionProvider {
     return this.knownPtySessionIds.has(makePtySessionId(this.projectId, sessionId, sessionId));
   }
 
-  async stopSession(sessionId: string): Promise<void> {
-    const ptySessionId = makePtySessionId(this.projectId, sessionId, sessionId);
-    const sessionTmux = sessionProcess(sessionId)?.home === 'tmux';
-    this.detachedPtySessionIds.delete(ptySessionId);
-    this.knownPtySessionIds.delete(ptySessionId);
-    const cancelledStartInFlight = this.supervisor.cancelStart(ptySessionId);
-    log.info('LocalAgentProvider: stopSession', { ptySessionId, cancelledStartInFlight });
-    const pty = this.supervisor.stop(ptySessionId) ?? this.ptysBySession.get(ptySessionId);
-    // stopSession tears down transport only. The persisted session-page identity remains addressable until
-    // identity removal releases it, so keep an offline blocker across both the PTY-present and no-PTY races.
-    preserveLocalSessionDeliveryForSession(ptySessionId);
-    this.unregisterAndKillPty(ptySessionId, pty);
-    if (sessionTmux) {
-      await killTmuxSession(this.ctx, makeTmuxSessionName(ptySessionId));
+  private async finishStop(ptySessionId: string, sessionId: string, owner: ReturnType<typeof sessionProcess>): Promise<boolean> {
+    const current = () => sessionProcess(sessionId) === owner && !this.supervisor.hasStartInFlight(ptySessionId);
+    if (!current()) return false;
+    if (owner?.home === 'tmux') {
+      // Missing target and refused kill have the same exit code. A failed listing is not absence.
+      const stopError = await killTmuxSession(this.ctx, makeTmuxSessionName(ptySessionId));
+      if (!current()) return false;
+      if (stopError) {
+        const live = sessionsAliveInTmux(await listTmuxSessionNames(this.ctx));
+        if (!current()) return false;
+        if (live.has(sessionId)) throw new Error('Could not confirm terminal exit');
+      }
+      await owner.releaseTerminalFiles?.();
+      if (!current()) return false;
     }
+    this.knownPtySessionIds.delete(ptySessionId);
     // The agent process is gone either way now, so its hook credentials stop being valid here.
     this.hookSourcesByPtySession.get(ptySessionId)?.dispose();
     this.hookSourcesByPtySession.delete(ptySessionId);
@@ -1448,6 +1479,21 @@ export class LocalSessionProvider implements SessionProvider {
     // tab may reopen and reuse the same app-server/thread to preserve history).
     await notifyGuguPtySessionpageEnded(sessionId);
     await closeRuntimeForkOwnershipForRuntimeSession(sessionId);
+    return true;
+  }
+
+  async stopSession(sessionId: string): Promise<void> {
+    const ptySessionId = makePtySessionId(this.projectId, sessionId, sessionId);
+    const owner = sessionProcess(sessionId);
+    this.detachedPtySessionIds.delete(ptySessionId);
+    const cancelledStartInFlight = this.supervisor.cancelStart(ptySessionId);
+    log.info('LocalAgentProvider: stopSession', { ptySessionId, cancelledStartInFlight });
+    const pty = this.supervisor.stop(ptySessionId) ?? this.ptysBySession.get(ptySessionId);
+    // stopSession tears down transport only. The persisted session-page identity remains addressable until
+    // identity removal releases it, so keep an offline blocker across both the PTY-present and no-PTY races.
+    preserveLocalSessionDeliveryForSession(ptySessionId);
+    this.unregisterAndKillPty(ptySessionId, pty);
+    if (!await this.finishStop(ptySessionId, sessionId, owner)) return;
     // #6095 —— 进程是我们杀的,harness 因此打不回任何一条 stop 边沿。「这一轮在不在跑」交给它唯一的
     // 写入者(spec agent-status),**放在最后**:记下来的事实不能跑在现实前面。
     // 「还有没有运行时」❌ 不落成事实(#6546):进程在不在不是 agent 的事实,下一条消息会按原会话唤醒它。
@@ -1462,34 +1508,22 @@ export class LocalSessionProvider implements SessionProvider {
   async destroyAll(): Promise<void> {
     const ptySessionIds = Array.from(this.knownPtySessionIds);
     // 销毁 = 这些会话的属主放弃了它们:在飞的启动一并取消,否则独立进程组里的版本探针会活过应用退出(#6183)。
-    for (const ptySessionId of ptySessionIds) this.supervisor.cancelStart(ptySessionId);
-    const sessionIds = ptySessionIds.flatMap((ptySessionId) => {
-      const parsed = parsePtySessionId(ptySessionId);
-      return parsed ? [parsed.leafId] : [];
+    for (const ptySessionId of ptySessionIds) {
+      if (this.supervisor.cancelStart(ptySessionId)) this.supervisor.stop(ptySessionId);
+    }
+    const sessions = ptySessionIds.flatMap(ptySessionId => {
+      const id = parsePtySessionId(ptySessionId)?.leafId;
+      return id ? [{ ptySessionId, id, owner: sessionProcess(id) }] : [];
     });
     await this.detachAll();
-    for (const ptySessionId of ptySessionIds) this.detachedPtySessionIds.delete(ptySessionId);
-    await Promise.all(
-      ptySessionIds
-        .filter((id) => {
-          const parsed = parsePtySessionId(id);
-          return parsed !== null && sessionProcess(parsed.leafId)?.home === 'tmux';
-        })
-        .map((id) => killTmuxSession(this.ctx, makeTmuxSessionName(id)))
-    );
-    for (const ptySessionId of ptySessionIds) {
-      this.supervisor.forget(ptySessionId);
-    }
-    // destroyAll tears down transport but does not delete the persisted session-page identities. Keep every
-    // local-session blocker until identity removal (archive, permanent delete) releases the roster row.
-    await Promise.all(sessionIds.map(async (id) => {
-      await notifyGuguPtySessionpageEnded(id);
-      await closeRuntimeForkOwnershipForRuntimeSession(id);
+    // Keep the offline delivery blockers installed by detachAll. A failed kill retains only
+    // its own process and hook source for retry; let every other session settle first.
+    const results = await Promise.allSettled(sessions.map(({ ptySessionId, id, owner }) => {
+      this.detachedPtySessionIds.delete(ptySessionId);
+      return this.finishStop(ptySessionId, id, owner);
     }));
-    this.knownPtySessionIds.clear();
-    for (const source of this.hookSourcesByPtySession.values()) source.dispose();
-    this.hookSourcesByPtySession.clear();
-    for (const id of sessionIds) forgetSessionProcess(id);
+    const failures = results.flatMap(result => result.status === 'rejected' ? [result.reason] : []);
+    if (failures.length) throw new AggregateError(failures, 'Failed to stop all terminal sessions');
   }
 
   async detachAll(): Promise<void> {

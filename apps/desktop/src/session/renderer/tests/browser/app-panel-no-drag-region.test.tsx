@@ -23,11 +23,9 @@ import '@gugu/session-ui/styles/base.css';
 import '@/styles/tokens.css';
 import '@renderer/index.css';
 
-const APP = 'gugu-assistant';
-const CHAT = '33000000-0000-4000-8000-000000000003';
-const OWNER = 'u1';
+const APP = 'notes';
 vi.mock('@renderer/lib/ipc', () => {
-  const rpc = { extensions: { reportConversationSurface: async () => ({ success: true }) } };
+  const rpc = { extensions: {} };
   return { rpc, rpcOn: () => rpc, invokeOnMachine: async () => undefined, events: { on: () => () => {} }, onMachineEvent: () => () => {}, routeMachine: () => {} };
 });
 vi.mock('@renderer/lib/layout/navigation-provider', async (original) => ({
@@ -42,10 +40,7 @@ vi.mock('@renderer/features/global-search/search-session', () => ({ searchInChat
 
 const { appView } = await import('@renderer/features/apps/apps-views');
 const { WorkspaceContentLayout } = await import('@renderer/lib/layout/workspace-layout');
-const { setAppConversationPanelCollapsed } = await import('@renderer/features/apps/app-conversation-panel');
 const { installedApps } = await import('@renderer/features/apps/installed-apps');
-const { installAppConversationSurfaceBridge, publishAppConversationSurfaces } = await import('@/lib/appConversationSurfaceBridge');
-const { installShellIdentityBridge, publishShellIdentity } = await import('@/lib/shellIdentity');
 const { installShellSlots } = await import('@/lib/shellSlots');
 const { EXTENSION_API_VERSION } = await import('@shared/extensions/manifest');
 
@@ -92,7 +87,7 @@ async function drawAppPage() {
       </>
     );
   });
-  await vi.waitFor(() => expect(host.querySelector('[data-testid="app-conversation-column"]')).not.toBeNull());
+  await vi.waitFor(() => expect(host.querySelector('[data-app-page-anchor]')).not.toBeNull());
   return placeWebview();
 }
 
@@ -100,17 +95,13 @@ beforeEach(async () => {
   await page.viewport(1280, 860);
   localStorage.clear();
   installShellSlots();
-  installAppConversationSurfaceBridge();
-  installShellIdentityBridge();
   installedApps.set(['local'], {
     extensions: [{
       id: APP, name: 'Gugu', version: '1.0.0', apiVersion: EXTENSION_API_VERSION, defaultLocale: 'en', entry: 'index.html',
-      contributes: { tabs: [{ name: 'main', title: 'Gugu' }], conversationSurface: { binding: 'conversation' } },
+      contributes: { tabs: [{ name: 'main', title: 'Gugu' }] },
     }],
     invalid: [], icons: {}, appIcons: {}, disabled: [], disclosure: {}, dock: [APP],
   } as never);
-  publishShellIdentity({ ownerId: OWNER, ownerName: 'U', ownerAvatar: null, retiredAssistant: { id: 'a1', display_name: '小咕', avatar: null }, retiredAssistantState: 'found', retiredAssistantChatId: CHAT } as never);
-  publishAppConversationSurfaces({ [APP]: CHAT });
   host = document.createElement('div');
   host.className = 'emlight gugu-skin';
   host.style.cssText = 'position: relative; width: 1200px; height: 800px;';
@@ -120,16 +111,15 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await act(async () => root.unmount());
-  setAppConversationPanelCollapsed(APP, false);
   host.remove();
-  publishAppConversationSurfaces({});
   installedApps.set(['local'], { extensions: [], invalid: [], icons: {}, disabled: [], disclosure: {}, dock: [] } as never);
 });
 
 describe('no window drag region over an App\'s page', () => {
-  it('an App\'s page beside its conversation keeps the window band above it, and the band does not reach the page', async () => {
+  it('keeps the window band above the App page, and the band does not reach the page', async () => {
     const webview = await drawAppPage();
-    const panel = byTestId('app-conversation-panel').getBoundingClientRect();
+    const panel = byTestId('app-page-anchor').getBoundingClientRect();
+    expect(panel.width).toBeGreaterThan(0);
     const band = host.querySelector('[data-session-titlebar-drag-region]')!.getBoundingClientRect();
     expect(band.width, 'the title band spans the page as before').toBe(host.getBoundingClientRect().width);
     for (const region of regions().filter((r) => r.drag)) {

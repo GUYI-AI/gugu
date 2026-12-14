@@ -23,6 +23,7 @@ import { archiveRefusal, unpackedTooMuch } from '@shared/extensions/bundle-check
 import { marketEntriesFrom, marketHistoryFrom, marketListingFrom, marketMetaPath, marketUpdatesFrom, type InvalidMarketRow, type MarketListing } from '@shared/extensions/market-entries';
 import {
   marketSnapshotSource,
+  type MarketIndexRead,
   type MarketRefreshed,
   type MarketSnapshot,
   type MarketSnapshotSource,
@@ -67,8 +68,10 @@ export interface BundleDownloadOptions {
 
 /** 下载站的 `market/` 根。路径都是目录里写的相对路径。 */
 export interface MarketBackend {
-  /** 一个文本文件(`index.json`、README)。连不上、不是 2xx 都**抛**,❌ 回空串冒充「没有」。 */
+  /** 一个文本文件(README、meta)。连不上、不是 2xx 都**抛**,❌ 回空串冒充「没有」。 */
   readText(relativePath: string): Promise<string>;
+  /** `index.json`,带着手上那份的 ETag 问:没变(304)是 null。连不上、不是 2xx / 304 都抛。 */
+  readIndex(etag: string | null): Promise<MarketIndexRead>;
   /** 一个包的字节,边收边报进度、超过登记大小就断。 */
   download(relativePath: string, options: BundleDownloadOptions): Promise<Uint8Array>;
   /** 一个文件的公开地址(图标交给 `<img>` 自己取、自己缓存)。 */
@@ -153,7 +156,7 @@ export class CloudAppMarket {
     private readonly options: CloudAppMarketOptions
   ) {
     this.snapshot = marketSnapshotSource({
-      readIndex: () => backend.readText('index.json'),
+      readIndex: (etag) => backend.readIndex(etag),
       store: options.snapshotStore,
       scope: options.scope,
       onFailure: options.onRefreshFailure,
@@ -190,6 +193,14 @@ export class CloudAppMarket {
    */
   refresh(): Promise<MarketRefreshed> {
     return this.snapshot.refresh();
+  }
+
+  /**
+   * 手上那份旧过 max-age 就去问一次(和每个读点同一趟、同一个判据),不等、不抛:agent 用了一个 App 时(auto-update-apps.ts)。
+   * 没取到的原话照旧进 `onRefreshFailure`。
+   */
+  freshen(): void {
+    void this.snapshot.current().catch(() => undefined);
   }
 
   /** 每一趟去取的结果,不论谁叫的(打开页面、安装、首启):主进程据此告诉界面重读。返回退订。 */

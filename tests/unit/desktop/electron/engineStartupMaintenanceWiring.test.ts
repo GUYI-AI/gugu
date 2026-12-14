@@ -20,7 +20,7 @@ function setup() {
   const process = { env }
   const globals = {
     createReapDeps, reapResidualEngineGroupsOnce, describeReapSummary, startTmuxBackendStartupSweep,
-    removeRetiredCodexCapabilityRuns, sweepStalePlatformSettingsFiles, console, createLogger, process,
+    removeRetiredCodexCapabilityRuns, sweepStalePlatformSettingsFiles, sweepStoppedTerminalFiles: vi.fn(async () => {}), console, createLogger, process,
   }
   const helper = readFileSync(new URL('../../../../apps/desktop/electron/desktop-startup-maintenance.ts', import.meta.url), 'utf8')
   const { outputText: helperJs } = ts.transpileModule(helper, {
@@ -87,6 +87,7 @@ describe('engine startup maintenance', () => {
     expect(f.console.log).toHaveBeenCalledExactlyOnceWith('[codex-app-server] retired capability runs removed=1/2')
     await f.runStale()
     expect(f.sweepStalePlatformSettingsFiles).toHaveBeenCalledTimes(1)
+    expect(f.sweepStoppedTerminalFiles).toHaveBeenCalledTimes(1)
     const failure = new Error('storage unavailable')
     f.stale.reject(failure)
     await vi.waitFor(() => expect(f.console.error).toHaveBeenCalledExactlyOnceWith('[sessionpage] stale settings sweep failed:', failure))

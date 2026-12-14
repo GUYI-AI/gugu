@@ -25,7 +25,7 @@ import { InputSendStatus, inputSendStatusHeight } from './InputSendStatus';
 import { UserMessageCard } from './UserMessageCard';
 import { estimateUserMessage, measureUserMessage } from './user-message-metrics';
 import { DELIVERY_VARS, DeliveryCard, estimateDelivery, measureDelivery } from './DeliveryCard';
-import { messageQuestionAnswer } from '@session-chat/state/message-presentation';
+import { messageReceipt } from '@session-chat/state/message-presentation';
 import {
   HOOK_NOTICE_VARS,
   HookNoticeCard,
@@ -37,14 +37,14 @@ import {
   assistantRoot,
   footerRow,
   messageText,
-  questionAnswerRow,
+  receiptRow,
   srOnly,
 } from './message.css';
 
 export { messageFromItem, normalizeMessage } from '@session-chat/state/message-presentation';
 
 /** 主人的回答一行:高度是常量,不换行(长了截断)。 */
-const QUESTION_ANSWER_H = 24;
+const RECEIPT_H = 24;
 
 // ── Measure ───────────────────────────────────────────────────────────────────
 
@@ -57,7 +57,7 @@ export function measureMessage(item: ChatMessage, ctx: MeasureCtx, baseVars: Mes
   if (scheduled.length) return scheduled.reduce((height, part) => height + (isScheduledPrompt(part)
     ? scheduledPromptHeight([part], ctx) : measureMessage(part, ctx, baseVars)), 0);
   if (isConversationMessage(item, ctx)) return conversationMessageHeight(item, ctx, baseVars);
-  if (messageQuestionAnswer(item)) return QUESTION_ANSWER_H;
+  if (messageReceipt(item)) return RECEIPT_H;
   const vars = effectiveMessageVars(baseVars, ctx.theme.layout);
   const blocks = item.streaming
     ? ctx.caches.parseBlocksStreaming(item.id, item.text)
@@ -204,12 +204,10 @@ function MessageContent(props: { data: ChatMessage; ctx: RenderCtx; vars: Messag
 function LegacyMessageUnitRender(props: { data: ChatMessage; ctx: RenderCtx; vars: MessageVars }) {
   const translate = useChatTranslator();
   return (
-    <Show when={messageQuestionAnswer(props.data)} fallback={<MessageBodyRender data={props.data} ctx={props.ctx} vars={props.vars} />}>
+    <Show when={messageReceipt(props.data)} fallback={<MessageBodyRender data={props.data} ctx={props.ctx} vars={props.vars} />}>
       {(reading) => (
-        <div class={questionAnswerRow} data-slot="question-answer" style={{ height: `${QUESTION_ANSWER_H}px` }}>
-          {reading().answer === null
-            ? translate('transcript.questionWithdrawn')
-            : translate('transcript.questionAnswered', { answer: reading().answer ?? '' })}
+        <div class={receiptRow} data-slot={reading().kind} style={{ height: `${RECEIPT_H}px` }}>
+          {translate(reading().key, reading().values)}
         </div>
       )}
     </Show>
@@ -267,7 +265,7 @@ export const messageUnitDef = defineUnit<ChatMessage, MessageVars>({
     // Every row of a landing page is estimated at once; a measured body lays each html block out in the DOM.
     if (isConversationMessage(item, ctx)) return conversationMessageHeight(item, ctx, baseVars, estimateUserMessage);
     const vars = effectiveMessageVars(baseVars, ctx.theme.layout);
-    if (messageQuestionAnswer(item)) return QUESTION_ANSWER_H;
+    if (messageReceipt(item)) return RECEIPT_H;
     if (item.role === 'user' && item.guguDelivery) {
       return estimateDelivery(item, ctx, DELIVERY_VARS, baseVars);
     }

@@ -39,13 +39,6 @@ it('a preview\'s zoom, the automation templates fold', async () => {
   expect(left('gugu.file-content-zoom.pdf', 'emdash-automation-template-section-collapsed')).toEqual([])
 })
 
-it('an App\'s side panel', async () => {
-  await start({ 'gugu.app.notes.panel': 'closed' }, () => Promise.resolve())
-  const panel = await import('../../../apps/desktop/src/session/renderer/features/apps/app-conversation-panel')
-  expect(panel.appConversationPanelCollapsed('notes')).toBe(true)
-  expect(left('gugu.app.notes.panel')).toEqual([])
-})
-
 it('the screen layout and where Apps are placed move into the last signed-in account', async () => {
   const screen = { blocks: { b1: { kind: 'chat', chatId: 'c1' } }, layout: { block: 'b1' } }
   const { readViewState } = await start({

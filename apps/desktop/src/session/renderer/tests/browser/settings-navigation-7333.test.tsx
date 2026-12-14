@@ -45,8 +45,15 @@ await import('@renderer/lib/stores/app-state');
 
 // Apps and Phone are specific to the phone shell.
 const desktopSections = SETTINGS_SECTIONS.filter((section) => section !== 'apps' && section !== 'phone' && section !== 'connectors');
+const personalDesktopRows = [
+  'settings-nav-account', 'settings-nav-subscriptions', 'settings-nav-usage',
+  'settings-nav-general', 'settings-nav-data-import', 'settings-nav-interface', 'settings-nav-model', 'settings-nav-permissions', 'settings-nav-passwords',
+  'settings-nav-sessions', 'settings-nav-prompts', 'settings-nav-devices', 'settings-nav-browser', 'settings-nav-files',
+  'settings-nav-resource-monitor', 'settings-nav-help', 'settings-nav-about',
+];
 const nickname = '一个名称很长但仍能完整访问的验收账号';
 const user: AuthUser = { id: 'settings-7333', nickname, gugu_number: 7333, email: 'settings@example.com' };
+const teamUser: AuthUser = { ...user, accountKind: 'team_member' };
 let harness: ReturnType<typeof createReactHarness>;
 let previousTheme: string | undefined;
 function NavHost() {
@@ -203,13 +210,7 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
     const scroll = pane.querySelector<HTMLElement>('.gg-settings-nav-scroll')!;
     const rows = pane.querySelectorAll<HTMLElement>('[data-testid^="settings-nav-"]');
     expect(pane.getBoundingClientRect().width).toBe(216);
-    expect(rows).toHaveLength(17);
-    expect([...rows].map((row) => row.dataset.testid)).toEqual([
-      'settings-nav-account', 'settings-nav-subscriptions', 'settings-nav-usage',
-      'settings-nav-general', 'settings-nav-data-import', 'settings-nav-interface', 'settings-nav-model', 'settings-nav-permissions', 'settings-nav-passwords',
-      'settings-nav-sessions', 'settings-nav-prompts', 'settings-nav-devices', 'settings-nav-browser', 'settings-nav-files',
-      'settings-nav-resource-monitor', 'settings-nav-help', 'settings-nav-about',
-    ]);
+    expect([...rows].map((row) => row.dataset.testid)).toEqual(personalDesktopRows);
     expect(pane.querySelector('[data-testid="settings-nav-permissions"]')?.textContent).toBe('本机控制');
     expect(pane.querySelector('[data-testid="settings-nav-passwords"]')?.textContent).toBe('密码');
     expect(pane.querySelector('[data-testid="settings-nav-activity"]')).toBeNull();
@@ -235,18 +236,36 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
     expect(tier(identity.querySelector('.gg-settings-identity-id')!)).toEqual([12, 18, '400']);
   });
 
-  it('replaces the subscription row with Team for a team identity even with a broad section allowlist', async () => {
-    await renderWithAppProviders(harness, <SettingsNav user={{ ...user, accountKind: 'team_member' }} sections={desktopSections}
-      activeSection="team" onSelect={vi.fn()} />);
-    const rows = harness.container.querySelectorAll('[data-testid^="settings-nav-"]');
-    expect(rows).toHaveLength(17);
-    const team = harness.container.querySelector<HTMLElement>('[data-testid="settings-nav-team"]')!;
-    expect(team).not.toBeNull();
-    expect(team.getAttribute('aria-current')).toBe('page');
-    expect(harness.container.querySelector('[data-testid="settings-nav-subscriptions"]')).toBeNull();
+  it('keeps all desktop settings except Subscriptions for team accounts', async () => {
+    await renderWithAppProviders(harness, <SettingsNav user={teamUser} sections={desktopSections}
+      activeSection="usage" onSelect={vi.fn()} />);
+    const rows = harness.container.querySelectorAll<HTMLElement>('[data-testid^="settings-nav-"]');
+    expect([...rows].map((row) => row.dataset.testid)).toEqual(
+      personalDesktopRows.filter((id) => id !== 'settings-nav-subscriptions'),
+    );
+    const usage = harness.container.querySelector<HTMLElement>('[data-testid="settings-nav-usage"]')!;
+    expect(usage.getAttribute('aria-current')).toBe('page');
+    harness.container.querySelector<HTMLElement>('[data-testid="settings-nav-account"]')!.focus();
+    await userEvent.tab();
+    expect(document.activeElement).toBe(usage);
+  });
+
+  it('puts Team after Account and hides Subscriptions on phones even when both are allowed', async () => {
+    await page.viewport(412, 820);
+    const onSelect = vi.fn();
+    await renderWithAppProviders(harness, <SettingsNav mobile user={teamUser} sections={SETTINGS_SECTIONS}
+      activeSection="team" onSelect={onSelect} />);
+    const rows = harness.container.querySelectorAll<HTMLElement>('[data-testid^="settings-nav-"]');
+    expect([...rows].map((row) => row.dataset.testid)).toEqual(
+      SETTINGS_SECTIONS.filter((section) => section !== 'subscriptions').map((section) => `settings-nav-${section}`),
+    );
+    const team = page.getByTestId('settings-nav-team').element();
+    expect(team.hasAttribute('aria-current')).toBe(false);
     harness.container.querySelector<HTMLElement>('[data-testid="settings-nav-account"]')!.focus();
     await userEvent.tab();
     expect(document.activeElement).toBe(team);
+    await userEvent.keyboard('{Enter}');
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith('team');
   });
 
   it('the real navigation responds to keyboard and copy keeps the original number', async () => {

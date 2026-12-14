@@ -168,7 +168,7 @@ const plugin = definePlugin(
      *
      * ⚠️ 宿主确实还有一条推断:`agent-hook-service.ts` 的 `providerSupportsNativeStartHook()` 为假时,
      * 从 `session:input-submitted` 合成一个 start。**它没有救下任何一格** ——
-     * 咕咕投递不经过它(注入走 `keystroke-injection.ts` 的 `pty.write()` 直写,不过 `ptyController.sendInput`),
+     * 咕咕投递不经过它(注入经 `terminal-input.ts` 的 `writeWhenNoDraft` 写进 pty,不发 `session:input-submitted`),
      * 而「用户自己敲」那一格按代码**应该**经过它、实测却照样是 idle;**为什么没红我没查到底,记为未测**。
      * ⇒ 不拿它当这条义务的替代品:声明 `'start'` 顺带把那条推断路关掉,而实测它本来也没在产出可见状态。
      *

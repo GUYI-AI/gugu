@@ -28,10 +28,8 @@ vi.mock('@/components/session-watch/useAgentSessionRow', () => ({ useAgentSessio
 vi.mock('@/hooks/useAgentMessagePreview', () => ({ useAgentMessagePreview: () => ({ status: 'unavailable', error: 'record_not_found' }) }))
 
 const group = chat({ id: 'design-room', kind: 'group', name: 'Design studio' })
-const agent = (id: string): GroupAgentItem => ({ id, role: 'member', type: 'agent', account_status: null, client: 'opencode',
-  model_source: null, tools: [], permission_scope: null, current_task_id: null, current_task_title: null, last_action: null, last_active_at: null, listen_mode: 'passive' })
-const snapshot = { scheduler: { chat_id: group.id, paused: false, queue_count: 0, blocked_count: 0, summary: null, updated_at: '' },
-  humans: [{ id: 'user-1', role: 'owner', type: 'human', account_status: null }], agents: [agent('swift'), agent('tern')], sessions: [] }
+const agent = (id: string): GroupAgentItem => ({ id, role: 'member', type: 'agent', account_status: null, listen_mode: 'passive' })
+const snapshot = { humans: [{ id: 'user-1', role: 'owner', type: 'human', account_status: null }], agents: [agent('swift'), agent('tern')] }
 function running(id: string, mine: boolean) {
   return { id, name: id === 'swift' ? 'Swift' : 'Tern', avatarUrl: null, avatarSeed: id, stateKey: 'running', toolCount: 2, lastActiveAt: null, mine }
 }
@@ -195,4 +193,35 @@ it.each(desktopAppearances)('keeps equal, unclipped desktop profile actions ($lo
   expect.soft(insets[0]).toBeCloseTo(parseFloat(padding.paddingInlineStart), 0)
   expect.soft(insets[1]).toBeCloseTo(parseFloat(padding.paddingInlineEnd), 0)
   expect(overflow).toEqual([0, 0])
+})
+
+it.each(['single', 'overlap', 'bubble lifts first', 'second avatar hold', 'held', 'repeated start'])('avatar hold without pointerup: %s', async mode => {
+  await mount(true)
+  const sender = avatar('swift')
+  let row = sender.parentElement
+  while (row && !row.querySelector('[data-message-bubble]')) row = row.parentElement
+  const bubble = row!.querySelector<HTMLElement>('[data-message-bubble]')!
+  expect(bubble.closest('[data-message-sender-id]')).toBeNull()
+  const first = new Touch({ identifier: 101, target: sender })
+  const second = new Touch({ identifier: 102, target: mode === 'second avatar hold' ? sender : bubble })
+  const start = (finger: Touch, pointerId: number, held: Touch[]) => {
+    finger.target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', pointerId, isPrimary: finger === first }))
+    finger.target.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, changedTouches: [finger], touches: held, targetTouches: held.filter(t => t.target === finger.target) }))
+  }
+  const end = (finger: Touch, held: Touch[]) => finger.target.dispatchEvent(new TouchEvent('touchend', {
+    bubbles: true, cancelable: true, changedTouches: [finger], touches: held, targetTouches: held.filter(t => t.target === finger.target),
+  }))
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  await act(async () => {
+    start(first, 7, [first])
+    vi.advanceTimersByTime(120)
+    if (mode === 'repeated start') start(first, 7, [first])
+    else if (mode !== 'single' && mode !== 'held') start(second, 8, [first, second])
+    vi.advanceTimersByTime(60)
+    if (mode === 'bubble lifts first') end(second, [first])
+    else if (mode !== 'held') end(first, mode === 'single' || mode === 'repeated start' ? [] : [second])
+    vi.advanceTimersByTime(mode === 'second avatar hold' ? 441 : 321)
+  })
+  expect(draft().element().querySelectorAll('[data-mention-id="swift"]')).toHaveLength(['single', 'overlap', 'repeated start'].includes(mode) ? 0 : 1)
+  expect(send).not.toHaveBeenCalled()
 })

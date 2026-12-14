@@ -8,6 +8,7 @@ const h = vi.hoisted(() => ({
   asks: new Set<string>(),
   installs: [] as string[],
   emitted: [] as unknown[],
+  used: null as ((appId: string) => void) | null,
 }));
 
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn() } }));
@@ -31,10 +32,28 @@ vi.mock('./app-market-install', () => ({
     return { installed: true };
   },
 }));
-vi.mock('./app-bridge', () => ({ hasOpenPage: (id: string) => h.open.has(id) }));
+vi.mock('./app-bridge', () => ({ hasOpenPage: (id: string) => h.open.has(id), onLastPageClosed: () => undefined }));
+vi.mock('./app-programs', () => ({ onAppProgramUse: (listener: (appId: string) => void) => { h.used = listener; return () => undefined; } }));
 
 const offered: Record<string, string> = { kanban: '2.1.0', radar: '0.4.0' };
+type Refreshed = { outcome: 'changed' | 'unchanged'; fetchedAt: string };
+const refreshedListeners = new Set<(refreshed: Refreshed) => void>();
 const market = {
+  /** What the site lists once the index in hand goes stale: `freshen` takes it in and says changed. */
+  site: null as Record<string, string> | null,
+  freshens: 0,
+  refresh: async (): Promise<Refreshed> => ({ outcome: 'unchanged', fetchedAt: '2026-12-12T00:00:00.000Z' }),
+  freshen: () => {
+    market.freshens += 1;
+    if (!market.site) return;
+    Object.assign(offered, market.site);
+    market.site = null;
+    for (const listener of refreshedListeners) listener({ outcome: 'changed', fetchedAt: '2026-12-12T00:01:00.000Z' });
+  },
+  onRefreshed: (listener: (refreshed: Refreshed) => void) => {
+    refreshedListeners.add(listener);
+    return () => void refreshedListeners.delete(listener);
+  },
   updatesFor: async (installed: { id: string; version: string }[]) => ({
     checkedAt: '2026-11-30T00:00:00.000Z',
     updates: Object.fromEntries(installed.filter(({ id, version }) => offered[id] !== version).map(({ id }) => [id, { version: offered[id] }])),
@@ -45,7 +64,7 @@ const market = {
 };
 vi.mock('./market-catalog-root', () => ({ cloudAppMarket: () => market }));
 
-const { autoUpdateApps, autoUpdateAppsOnce, pageClosed } = await import('./auto-update-apps');
+const { autoUpdateApps, autoUpdateAppsOnce, autoUpdateAtBoot, pageClosed } = await import('./auto-update-apps');
 
 describe('autoUpdateAppsOnce', () => {
   beforeEach(() => {
@@ -86,5 +105,22 @@ describe('autoUpdateAppsOnce', () => {
     pageClosed('radar');
     await autoUpdateApps();
     expect(h.emitted).toEqual([]);
+  });
+});
+
+// 12-12: an App nobody opens the App page for — only an agent calls its tools — still comes up to the market's version.
+describe('autoUpdateAtBoot', () => {
+  it('an agent using an App asks the market (stale index → one request); a new version goes in', async () => {
+    h.installed = [{ id: 'kanban', version: '2.1.0' }, { id: 'radar', version: '0.4.0' }];
+    h.installs.length = 0;
+    autoUpdateAtBoot(true);
+    await vi.waitFor(() => expect(h.used).not.toBeNull());
+    await autoUpdateApps();
+    expect(h.installs).toEqual([]);
+
+    market.site = { kanban: '3.0.0' };
+    h.used!('kanban');
+    expect(market.freshens).toBe(1);
+    await vi.waitFor(() => expect(h.installs).toEqual(['kanban@3.0.0']));
   });
 });

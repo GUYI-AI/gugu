@@ -21,7 +21,7 @@ let harness: ReturnType<typeof createReactHarness> | undefined
 afterEach(() => { harness?.cleanup(); document.documentElement.removeAttribute('data-phone-shell') })
 
 for (const width of [320, 390]) for (const theme of ['dark', 'light'] as const) {
-  it(`${width}px ${theme}: two real text lines stay compact and controls do not overlap`, async () => {
+  it(`${width}px ${theme}: one to three text lines fit the input and the keys stay a row under it`, async () => {
     await page.viewport(width, 844)
     writeThemePreference(theme)
     document.documentElement.setAttribute('data-phone-shell', '')
@@ -38,45 +38,51 @@ for (const width of [320, 390]) for (const theme of ['dark', 'light'] as const) 
     const input = composer.querySelector<HTMLElement>('[data-slot="composer-input"]')!
     const engine = (editor as HTMLElement & { editor: { commands: { setContent: (html: string) => void } } }).editor
     const line = Number.parseFloat(getComputedStyle(editor).lineHeight)
-    // The text's inset above and below: padding plus the border the capsule draws it with (it scrolls its own text).
-    const inset = getComputedStyle(input)
-    const padding = [inset.paddingTop, inset.paddingBottom, inset.borderTopWidth, inset.borderBottomWidth].reduce((sum, value) => sum + Number.parseFloat(value), 0)
     expect(line).toBeGreaterThan(0)
+    // The text's inset above and below: padding plus the border the capsule draws it with (it scrolls its own text).
+    const inset = () => {
+      const style = getComputedStyle(input)
+      return [style.paddingTop, style.paddingBottom, style.borderTopWidth, style.borderBottomWidth].reduce((sum, value) => sum + Number.parseFloat(value), 0)
+    }
     const setLines = async (count: number) => {
       engine.commands.setContent(Array.from({ length: count }, (_, i) => `<p>第${i + 1}行</p>`).join(''))
       await until(`${count} paragraphs and line state`, () => editor.children.length === count
-        && composer.hasAttribute('data-phone-multiline') === (count > 1)
-        && composer.hasAttribute('data-phone-attachment-row') === (count > 2))
+        && composer.hasAttribute('data-phone-multiline') === (count > 1))
+    }
+    const fits = (count: number) => vi.waitFor(() => {
+      expect(Math.abs(input.getBoundingClientRect().height - (count * line + inset()))).toBeLessThanOrEqual(1)
+      expect(input.scrollHeight).toBeLessThanOrEqual(input.clientHeight + 1)
+    })
+    // The group's composer: the input holds only text (and Expand in its band once there is more than a line); the
+    // microphone, expressions, paperclip and Send are a row of 44px keys under it, whatever the draft.
+    const mic = () => composer.querySelector<HTMLElement>('[data-voice-microphone]')!
+    const keysUnder = () => {
+      const keys = [mic(), composer.querySelector<HTMLElement>('[data-phone-expressions]')!, composer.querySelector<HTMLElement>('[data-phone-attachment]')!,
+        composer.querySelector<HTMLElement>('[data-phone-send]')!].map(node => node.getBoundingClientRect())
+      const bottom = input.getBoundingClientRect().bottom
+      for (const [index, key] of keys.entries()) {
+        expect(key.height).toBe(44)
+        expect(key.top).toBeGreaterThanOrEqual(bottom)
+        expect(key.bottom).toBe(keys[0]!.bottom)
+        if (index) expect(keys[index - 1]!.right).toBeLessThanOrEqual(key.left)
+      }
     }
     await setLines(1)
+    await fits(1)
     const oneHeight = input.getBoundingClientRect().height
-    expect(Math.abs(oneHeight - (line + padding))).toBeLessThanOrEqual(1)
-    await setLines(2)
-    await vi.waitFor(() => expect(Math.abs(input.getBoundingClientRect().height - (2 * line + padding))).toBeLessThanOrEqual(1))
-    expect(input.scrollHeight).toBeLessThanOrEqual(input.clientHeight + 1)
     expect(composer.querySelector('[data-phone-editor-toggle]')).toBeNull()
-    const mic = composer.querySelector<HTMLElement>('[data-voice-microphone]')!
-    const emoji = composer.querySelector<HTMLElement>('[data-phone-expressions]')!
-    const sendButton = composer.querySelector<HTMLElement>('[data-phone-send]')!
-    const checkTargets = () => {
-      const [micBox, emojiBox, sendBox] = [mic, emoji, sendButton].map(node => node.getBoundingClientRect())
-      expect(micBox!.height).toBe(44)
-      expect(emojiBox!.height).toBe(44)
-      expect(sendBox!.height).toBe(44)
-      expect(micBox!.right).toBeLessThanOrEqual(emojiBox!.left)
-      expect(emojiBox!.right).toBeLessThanOrEqual(sendBox!.left)
-      expect(micBox!.bottom).toBe(sendBox!.bottom)
-      expect(composer.querySelector('[data-phone-attachment]')).toBeNull()
-      return sendBox!
-    }
-    checkTargets()
+    keysUnder()
+    await setLines(2)
+    await fits(2)
+    const expand = composer.querySelector<HTMLElement>('[data-phone-editor-toggle]')!
+    expect(expand.getBoundingClientRect().bottom).toBeLessThanOrEqual(input.getBoundingClientRect().bottom)
+    keysUnder()
     await page.screenshot({ element: harness.container, path: '__screenshots__/owner-phone-regression/H-shared-composer-' + width + '-' + theme + '-two-lines.png' })
     await setLines(3)
-    const expand = composer.querySelector<HTMLElement>('[data-phone-editor-toggle]')!
-    expect(expand.getBoundingClientRect().bottom).toBeLessThanOrEqual(checkTargets().top + 0.5)
-    expect(input.getBoundingClientRect().height).toBe(3 * line + padding)
+    await fits(3)
+    keysUnder()
     await setLines(2)
-    await vi.waitFor(() => expect(Math.abs(input.getBoundingClientRect().height - (2 * line + padding))).toBeLessThanOrEqual(1))
+    await fits(2)
     await setLines(1)
     await vi.waitFor(() => expect(Math.abs(input.getBoundingClientRect().height - oneHeight)).toBeLessThanOrEqual(1))
     expect(composer.querySelector('[contenteditable]'), 'line changes preserve the mounted editor').toBe(editor)

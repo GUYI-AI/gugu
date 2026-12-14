@@ -3,16 +3,15 @@ import { join } from 'node:path';
 import type { TimelineSegment, TimelineTurnStore } from '@gugu/session-core/session-record';
 
 /**
- * A session's stored turns (`TimelineTurnStore`), beside its checkpoint: `<dir>/<generation>/<segment>.json`. The fold
- * thread and the session's timeline both write here; a segment is written whole by rename, and both write the same
- * turns under the same name, so either may read it at any time.
+ * A session's stored turns (`TimelineTurnStore`), beside its checkpoint: `<dir>/<generation>/<segment>.json`. Only the
+ * fold thread writes here; a segment is written whole by rename, so a reader (the index worker) may read it at any time.
  */
 export function createTurnStore(dir: string): TimelineTurnStore {
   return {
     async write(generation, segment, data) {
       const target = join(dir, generation, `${segment}.json`);
       await mkdir(join(dir, generation), { recursive: true });
-      // Beside the target, so the rename is atomic; per thread, as two threads may write the same segment.
+      // Beside the target, so the rename is atomic.
       const tmp = `${target}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
       await writeFile(tmp, JSON.stringify(data), 'utf8');
       await rename(tmp, target);

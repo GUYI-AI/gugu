@@ -161,7 +161,7 @@ export default {
     "occupationUnset": "未选择",
     "intro": "头像、名称和简介是别人在咕咕里看到的你。",
     "avatar": "头像",
-    "logoutNote": "退出后这台设备上的咕咕回到登录页；你的数据不会删除。",
+    "logoutNote": "咕咕将在本机退出登录并返回登录页，不会删除你的数据。",
     "bio": "简介",
     "bioPlaceholder": "自我介绍（可选）",
     "email": "邮箱",
@@ -188,7 +188,7 @@ export default {
     "agentLabel": "对接的智能体",
     "agentHint": "微信消息将转给此智能体，其回复将发回微信。",
     "pickAgent": "选择智能体",
-    "noAgents": "暂无智能体。请先创建智能体，再返回此处选择。",
+    "noAgents": "暂无智能体。新建后，请返回此处选择。",
     "actionFailed": "保存失败，请重试",
     "defaultChannel": "接收提醒的应用",
     "defaultChannelHint": "主动消息也会在这里推送给你。",
@@ -385,7 +385,14 @@ export default {
       "manualReconnect": "处理后重新连接",
       "pause": "在本机断开"
     },
-    "bootTaskFailed": "有智能体恢复失败，其他智能体仍可使用。",
+    "boot": {
+      "afterUpdate": "更新后未能继续工作。",
+      "status": "未能恢复会话状态。",
+      "model": "未能重新连接模型。",
+      "delivery": "未能恢复消息投递。",
+      "registration": "未能在此设备上登记智能体。",
+      "open": "打开「{{name}}」"
+    },
     "longOffline": "长期离线",
     "configurations": "版本",
     "configurationUnknown": "版本未知",
@@ -494,7 +501,7 @@ export default {
       "back": "设备",
       "managePermissions": "前往权限设置",
       "thisTitle": "这台电脑能做的事",
-      "thisNote": "仅这台电脑上的智能体可使用已授权能力。",
+      "thisNote": "仅这台电脑上的智能体可使用已授权能力；性能读数也可由你名下其它设备上的智能体读取。",
       "connected": "已授权",
       "available": "可用",
       "connect": "连接",
@@ -561,7 +568,7 @@ export default {
         "notification": "用来在这台电脑上发送系统通知。",
         "url": "用来在这台电脑的默认浏览器中打开网页。",
         "shortcuts": "用来列出和运行你在「快捷指令」中创建的快捷指令（每次运行前需你确认）。",
-        "perf": "用来读取咕咕自身的资源监视器读数（仅数字，不含标题和内容）；录制性能记录前需你确认。"
+        "perf": "用来读取咕咕自身的资源监视器读数（仅数字，不含标题和内容），以及录一段咕咕主窗口的性能记录。连接后，你名下其它设备上的智能体也能读取这些读数、在这台电脑上录性能记录。"
       }
     },
     "cloud": {
@@ -793,8 +800,8 @@ export default {
         "serverTooOld": "该设备上的咕咕 server 版本过旧，不支持从桌面登录。",
         "versionCheckFailed": "无法读取该设备上咕咕 server 的版本，已停止。请查看详情。",
         "loginFailed": "登录未完成，请重试。",
-        "accountMismatch": "这台机器登录的是账号 {{server}}，与你当前的账号 {{current}} 不一致。如需添加，请先在该设备上退出咕咕，或换用其他系统用户。",
-        "accountMismatchUnknownCurrent": "这台机器登录的是另一个账号 {{server}}。如需添加，请先在该设备上退出咕咕，或换用其他系统用户。",
+        "accountMismatch": "目标设备已登录咕咕账号 {{server}}，与当前账号 {{current}} 不同。请先在目标设备上退出登录，或换用其他系统用户。",
+        "accountMismatchUnknownCurrent": "目标设备已登录另一个咕咕账号 {{server}}。请先在目标设备上退出登录，或换用其他系统用户。",
         "cloudUnreachable": "该设备无法连接咕咕。请放行外网 HTTPS 或配置代理后重试。",
         "machineLimit": "已达机器上限。",
         "agentsRunning": "该设备上有智能体正在运行，将在其空闲后自动更新。",

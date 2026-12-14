@@ -4,8 +4,6 @@ export default {
   "composerExpressions": {
     "keyboard": "显示键盘",
     "findStickers": "搜索表情包",
-    "findEmoji": "搜索表情",
-    "empty": "没有匹配结果",
     "all": "所有表情",
     "recent": "最近使用",
     "title": "表情与表情包",
@@ -14,7 +12,6 @@ export default {
     "pigeonPack": "鸽子表情包",
     "packSendFailed": "未能发送这张表情包。",
     "add": "将「{{name}}」加入草稿",
-    "close": "关闭",
     "loading": "载入中…"
   },
   "humanDm": { "notFriends": "对方尚未成为你的好友", "addFriend": "添加好友" },
@@ -207,7 +204,7 @@ export default {
     "backToList": "返回对话列表",
     "conversationProfile": "查看对话资料",
     "downloadFailed": "无法下载文件",
-    "filePreview": { "readAgain": "重新读取", "close": "关闭文件预览", "download": "下载", "openExternal": "外部打开", "showInFolder": "在群文件夹中显示", "showInFolderFailed": "无法在群文件夹中显示这个文件", "loading": "读取文件中…", "stalled": "文件传输暂停，恢复后将继续读取…", "rendering": "正在生成预览…", "renderFailed": "无法渲染此文件", "sheetTruncated": "表格过大，仅显示部分内容。请使用 Office 软件查看完整内容。", "openInOffice": "用 Office 软件打开", "previewLimits": "此文档过大或结构过于复杂，无法安全预览。", "unsupported": "此文件类型暂不支持内置预览，请下载或使用外部打开。", "readFailed": "读取文件失败（{{status}}）", "pdfControls": "PDF 控制", "previousPage": "上一页", "nextPage": "下一页", "zoomOut": "缩小", "zoomIn": "放大", "zoom": "缩放", "zoomReset": "恢复 100%", "pageNumber": "页码", "outline": "目录", "fitWidth": "适应宽度", "fitPage": "适应整页", "find": "查找", "findPrevious": "上一个", "findNext": "下一个", "closeFind": "关闭查找" },
+    "filePreview": { "preparing": "正在准备预览…", "retrying": "正在重新读取文件…", "serviceUnavailable": "文件服务暂时不可用。", "interrupted": "连接中断，请检查网络后重试。", "offline": "当前离线，联网后会自动继续读取。", "readAgain": "重新读取", "close": "关闭文件预览", "download": "下载", "openExternal": "外部打开", "showInFolder": "在群文件夹中显示", "showInFolderFailed": "无法在群文件夹中显示这个文件", "loading": "读取文件中…", "stalled": "文件传输暂停，恢复后将继续读取…", "rendering": "正在生成预览…", "renderFailed": "无法渲染此文件", "sheetTruncated": "表格过大，仅显示部分内容。请使用 Office 软件查看完整内容。", "openInOffice": "用 Office 软件打开", "previewLimits": "此文档过大或结构过于复杂，无法安全预览。", "unsupported": "此文件类型暂不支持内置预览，请下载或使用外部打开。", "readFailed": "读取文件失败（{{status}}）", "pdfControls": "PDF 控制", "previousPage": "上一页", "nextPage": "下一页", "zoomOut": "缩小", "zoomIn": "放大", "zoom": "缩放", "zoomReset": "恢复 100%", "pageNumber": "页码", "outline": "目录", "fitWidth": "适应宽度", "fitPage": "适应整页", "find": "查找", "findPrevious": "上一个", "findNext": "下一个", "closeFind": "关闭查找" },
     "empty": {
       "chats": "选择一个对话开始聊天",
       "contacts": "选择联系人查看详情"
@@ -329,8 +326,8 @@ export default {
     "createGroupMobile": "新建群聊",
     "disableNotifications": "关闭通知",
     "deleteFailed": "无法删除这条对话",
-    "deleteChat": "删除聊天",
-    "deleteChatConfirm": "删除和「{{name}}」的这条聊天？聊天记录将一并删除。",
+    "deleteChat": "删除对话",
+    "deleteChatConfirm": "删除与「{{name}}」的对话？聊天记录将一并删除。",
     "deleteTopic": "删除话题",
     "closeTopic": "关闭话题",
     "deleteTopicConfirm": "删除话题「{{name}}」？所有成员的列表中都将不再显示该话题。",
@@ -371,25 +368,8 @@ export default {
       "removeMemberFailed": "移除成员失败：没有权限移除该成员，或该成员已不在群内",
       "setListenModeFailed": "无法更改收听模式，设置未变更"
     },
-    "groupAction": {
-      "channelOwner": "频道群主",
-      "supervisorRoleMigrated": "迁移旧督导成员角色",
-      "topicJoined": "已加入话题",
-      "joined": "已加入群聊",
-      "roleUpdated": "群角色已更新"
-    },
     "runtimeOpen": {
       "opened": "已打开智能体运行窗口"
-    },
-    "scheduler": {
-      "paused": "自动分配已暂停，等待手动恢复",
-      "resumed": "自动分配已开启，等待队列重新分配"
-    },
-    "taskAction": {
-      "cancelled": "任务已取消",
-      "paused": "任务已暂停，等待重新进入队列",
-      "retried": "任务已重新进入执行队列",
-      "transferred": "已请求重新分配负责智能体"
     }
   },
   "common": {
@@ -423,7 +403,7 @@ export default {
 
     "fileUnavailable": "文件暂时无法打开",
     "fileIntegrity": "文件校验没通过：内容和它的校验值对不上，没有打开",
-    "fileServerOutdated": "这台机器上的咕咕版本太旧，更新后才能打开文件",
+    "fileServerOutdated": "文件所在设备的咕咕版本过旧，请先在该设备上更新咕咕。",
     "fileNoAccess": "你已无权访问这个文件",
     "fileUpdated": "文件已更新，请重新打开",
     "holderOffline": "{{machine}} 离线，上线后才能打开这个文件。",
@@ -498,7 +478,7 @@ export default {
     },
     "phoneTask": {
       "failed": {
-        "host_outdated": "{{machine}} 上的咕咕版本过旧，请更新后重新创建智能体"
+        "host_outdated": "{{machine}} 上的咕咕版本过旧，请更新后再新建智能体。"
       }
     },
     "notInGroup": "不在本群",
@@ -620,9 +600,6 @@ export default {
       "undoing": "撤回中…",
       "undone": "已撤回"
     },
-    "collab": {
-      "loadTimeout": "调度数据加载超时，请稍后重试"
-    },
     "renameTitle": "修改群名",
     "editName": "编辑群名",
     "memberFallback": {
@@ -730,8 +707,8 @@ export default {
       "disabledTag": "已停用",
       "disabledLine": "停用中，发来的消息会被拒绝",
       "lastUsed": "最近发送：{{time}}",
-      "neverUsed": "还没发过",
-      "missing": "这个 Webhook 已经不在了",
+      "neverUsed": "暂无发送记录",
+      "missing": "此 Webhook 已不存在",
       "name": "名称",
       "nameHint": "消息显示这个名字，旁边带「Webhook」标签",
       "namePlaceholder": "比如：部署告警",
@@ -782,6 +759,7 @@ export default {
       "renamed": "已改名"
     },
     "settings": {
+      "operationFailed": "操作未完成，请重试",
       "notLoaded": "群设置尚未加载完成，请稍后重试",
       "manage": "群管理",
       "qrCode": "二维码",
@@ -865,6 +843,8 @@ export default {
     "topicSummary": "话题 · {{count}} 人",
     "topicSummary_one": "话题 · {{count}} 人",
     "topicSource": "来自群「{{name}}」",
+    "directTopicSource": "来自私聊「{{name}}」",
+    "backToDirect": "回到私聊",
     "backToGroup": "回到群",
     "searchHistory": "搜索聊天记录",
     "searchChat": "搜索对话",
@@ -886,7 +866,7 @@ export default {
     "groupInfoAndSettings": "群信息与设置",
     "noApps": "本设备暂无可用的应用。",
     "announcement": "群公告",
-    "chatInfo": "会话信息",
+    "chatInfo": "对话信息",
     "memberList": "成员列表",
     "more": "更多操作",
     "searchChat": "搜索对话",
@@ -1023,6 +1003,7 @@ export default {
     "widgetUnavailable": zhCNWidgetUnavailable
   },
   "outbox": {
+    "retrying": "重试中…",
     "selectFileAgain": "上传已中断，请重新选择文件。",
     "clearWhileWorking": "智能体还在干活，完成后再发 /clear。",
     "commandWithFiles": "{{command}} 不能带图片或文件，请先移除。",

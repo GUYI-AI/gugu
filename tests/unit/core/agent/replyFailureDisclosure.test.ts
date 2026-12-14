@@ -18,6 +18,14 @@ describe('persisted group failure disclosure', () => {
     expect(turnFailureDetail(deliveryDisclosureMessage(source).content)).toBeNull()
   })
 
+  it('keeps whole characters at the error detail limit', () => {
+    const detail = (text: string) => turnFailureDetail(deliveryDisclosureMessage({ ...source, reason: 'generic', detail: text }).content)
+    const prefix = 'x'.repeat(1998)
+    expect(detail(prefix + '😀')).toBe(prefix + '😀')
+    expect(detail(prefix + '😀 tail')).toBe(prefix + '😀…')
+    expect(detail(prefix + 'x😀')).toBe(prefix + 'x…')
+  })
+
   it.each([
     ['{"error": {"message": "Unsupported parameter: x", "code": "bad"}}\ncode=-32603, codexErrorInfo=other', 'Unsupported parameter: x'],
     ['{"message": "top-level message"} trailing', 'top-level message'],

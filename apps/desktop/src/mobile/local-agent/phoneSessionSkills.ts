@@ -54,6 +54,7 @@ async function readPhoneSessionSkills(deviceId: string, sessionId: string): Prom
 export const phoneSessionSkills = replica({
   name: 'phoneTaskSkills',
   scope: 'account',
+  networkMode: 'always',
   read: (_owner: string, deviceId: string, sessionId: string) => readPhoneSessionSkills(deviceId, sessionId),
   fresh: 0,
 })

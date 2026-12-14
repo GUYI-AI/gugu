@@ -98,7 +98,7 @@ function memberPresentation(row: Record<string, unknown>) {
     name: read.text(row.name, 'member name'), role: roles.parse(row.role),
     ...(typeof identity === 'string' ? { user: `user:${identity}` } : {}),
     ...(number ? { number } : {}),
-    department: typeof row.unit_id === 'string' ? row.unit_id : null,
+    ...(row.unit_ids === undefined ? {} : { departments: read.list(row.unit_ids, 'department IDs').map(id => read.text(id, 'department ID')) }),
     ...(bucket !== undefined ? { agent_count_bucket: agentBucket.parse(bucket) } : {}),
     ...(count ? { agent_counts: { agent_count: read.revision(count.agent_count, 'agent count'), working: read.revision(count.working, 'working'),
       waiting: read.revision(count.waiting, 'waiting'), idle: read.revision(count.idle, 'idle') } } : {}),

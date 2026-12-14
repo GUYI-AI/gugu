@@ -17,6 +17,7 @@ import { publicGroupInvite } from '../../lib/groups/publicGroupInvite'
 import { Check } from '@/lib/icons'
 import { cn } from '@/lib/cn'
 import { isImeComposing } from '@/lib/ime'
+import { AwaitingNetwork } from '@/components/connection/LinkDown'
 
 const joinGroupLog = rendererLogger('contacts/join-group-by-id')
 
@@ -148,10 +149,10 @@ export function JoinGroupById({ headless }: { headless?: boolean }) {
     )
   } else if (found.state !== 'value') {
     body = slow ? (
-      <div aria-busy="true" data-testid="join-group-pending" className="mt-3 flex items-center gap-3 px-2 py-2">
+      <AwaitingNetwork><div aria-busy="true" data-testid="join-group-pending" className="mt-3 flex items-center gap-3 px-2 py-2">
         <div className="flex flex-1 flex-col gap-2"><div className="h-2.5 w-1/3 rounded-full bg-[var(--muted)]" /><div className="h-2 w-1/5 rounded-full bg-[var(--muted)]" /></div>
         <div className="h-7 w-28 rounded-[var(--radius-control)] bg-[var(--muted)]" />
-      </div>
+      </div></AwaitingNetwork>
     ) : null
   } else if (!group) {
     body = (

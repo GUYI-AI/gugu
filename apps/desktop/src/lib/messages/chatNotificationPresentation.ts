@@ -5,7 +5,7 @@
 import { isRoomChat } from '@gugu/core/shared/ui/chatModels'
 import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
 import { rendererLogger } from '@/lib/log'
-import type { DisplayIdentity } from '../displayIdentity'
+import type { Identity } from '../displayIdentity'
 import type { ChatNotificationPresentation } from '../../platform/types'
 
 const log = rendererLogger('chat-notification-presentation')
@@ -13,9 +13,9 @@ const log = rendererLogger('chat-notification-presentation')
 /** Where the faces and names come from. A face that cannot be drawn is `null`: the notification then says so. */
 export interface PresentationSources {
   /** The directory's identity for an id; `null` when it is not known (yet), a deleted account included. */
-  identity(id: string): Promise<DisplayIdentity | null>
+  identity(id: string): Promise<Identity | null>
   /** Someone's face: their picture, else their stable-id default. `null` = cannot be drawn. */
-  userFace(identity: DisplayIdentity): Promise<string | null>
+  userFace(identity: Identity): Promise<string | null>
   /** A group's (or topic's) face: its own picture, else the default group face seeded by its id. */
   groupFace(group: { id: string; name: string; avatar: string | null }): Promise<string | null>
 }
@@ -59,7 +59,7 @@ export async function presentChatMessage(
   const authorId = message.sender_user_id
   const identityOf = (id: string | null | undefined) =>
     id ? guarded('identity', () => sources.identity(id), null) : Promise.resolve(null)
-  const faceOf = (identity: DisplayIdentity | null) =>
+  const faceOf = (identity: Identity | null) =>
     identity ? guarded('face', () => sources.userFace(identity), null) : Promise.resolve(null)
 
   const author = identityOf(authorId)

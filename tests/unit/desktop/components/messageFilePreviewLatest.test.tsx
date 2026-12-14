@@ -135,7 +135,8 @@ it('keeps the shown content when new bytes fail, and retries on a recovered meta
   state.bytesError = Object.assign(new Error('temporary server failure'), { status: 503 })
   state.content = 3
   await act(async () => { await chatFileMetadata.refresh('f1') })
-  await vi.waitFor(() => expect(attachmentBytes).toHaveBeenCalledTimes(5))
+  // @@@one-retry-layer: the transfer already retried a busy server; the preview reads the replacement once.
+  await vi.waitFor(() => expect(attachmentBytes).toHaveBeenCalledTimes(2))
   expect(harness.container.textContent).toContain('body v1')
   // Let the final failed attempt settle before recovery.
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
@@ -166,4 +167,17 @@ it('takes down expired content instead of retaining it as a temporary failure', 
   await act(async () => { chatFileMetadata.set(['f1'], { status: 'expired', sha256: null }) })
   await vi.waitFor(() => expect(harness.container.textContent).toContain('attachmentView.fileExpired'))
   expect(harness.container.textContent).not.toContain('body v1')
+})
+
+it('drops the previous error without switching back to the opener while a new revision loads', async () => {
+  // @@@one-retry-layer: the transfer's last word, said at once (the preview does not read it again by itself).
+  attachmentBytes.mockRejectedValueOnce(Object.assign(new Error('temporary failure'), { status: 503 }))
+  await open()
+  await vi.waitFor(() => expect(harness.container.querySelector('[role="alert"]')).not.toBeNull())
+  await act(async () => { chatFileMetadata.set(['f1'], metadata(2)) })
+  await vi.waitFor(() => expect(state.finish).not.toBeNull())
+  expect(harness.container.querySelector('[role="alert"]')).toBeNull()
+  await act(async () => { state.finish!() })
+  await vi.waitFor(() => expect(harness.container.textContent).toContain('body v2'))
+  expect(attachmentBytes).toHaveBeenCalledTimes(2)
 })

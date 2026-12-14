@@ -175,6 +175,48 @@ it('resumes only the incomplete chunk after a stalled CDN body even when its can
   expect(f.object.mock.calls.map(([url]) => new URL(String(url)).host)).toEqual(['cdn.invalid', 'oss.invalid'])
   expect(sha(Buffer.concat([await file.read(0, 524288), await file.read(524288, bytes.length - 524288)]))).toBe(revision.sha256)
 })
+it('ends a storage body that went silent (its line dropped mid-read) and resumes the incomplete chunk from storage', async () => {
+  const f = fixture({ origin: true }), started = Date.now()
+  f.object.mockRejectedValueOnce(network())
+  f.object.mockResolvedValueOnce(new Response(new ReadableStream({ start(controller) {
+    controller.enqueue(bytes.slice(0, 524288 + 20))
+  } })))
+  const file = value(await finish(f.cloud.managed(revision, context)))
+  expect(Date.now() - started).toBeGreaterThanOrEqual(15_000)
+  expect(f.object.mock.calls.map(([url]) => new URL(String(url)).host)).toEqual(['cdn.invalid', 'oss.invalid', 'oss.invalid'])
+  expect(new Headers(f.object.mock.calls[2]?.[1]?.headers).get('Range')).toBe('bytes=524288-')
+  expect(sha(Buffer.concat([await file.read(0, 524288), await file.read(524288, bytes.length - 524288)]))).toBe(revision.sha256)
+})
+it('gives a slow but live storage line the longer wait it earned, rather than judging it dead', async () => {
+  const f = fixture({ origin: true })
+  f.object.mockRejectedValueOnce(network())
+  f.object.mockImplementation(async (_url, init) => {
+    let offset = Number(new Headers(init?.headers).get('Range')?.match(/bytes=(\d+)-/)?.[1] ?? 0)
+    return new Response(new ReadableStream({ async pull(controller) {
+      await new Promise(resolve => setTimeout(resolve, 16_000))
+      controller.enqueue(bytes.slice(offset, offset += 100_000))
+      if (offset >= bytes.length) controller.close()
+    } }), offset ? { status: 206, headers: { 'content-range': `bytes ${offset}-${bytes.length - 1}/${bytes.length}` } } : {})
+  })
+  const file = value(await finish(f.cloud.managed(revision, context)))
+  expect(f.object.mock.calls.filter(([url]) => new URL(String(url)).host === 'oss.invalid')).toHaveLength(2)
+  expect(sha(Buffer.concat([await file.read(0, 524288), await file.read(524288, bytes.length - 524288)]))).toBe(revision.sha256)
+})
+it('keeps the finished chunks of a read the system said was offline before its next chunk was asked, to resume from them', async () => {
+  const { setFileReadsOffline } = await import('../../../../packages/core/src/cloud/fileDownloadRetry')
+  let offline = false
+  setFileReadsOffline(() => offline, { before: true })
+  try {
+    const f = fixture()
+    const put = f.cache.set.bind(f.cache)
+    // The first chunk lands, then the system goes offline: the next chunk is refused before it is asked.
+    f.cache.set = (index: number, part: Uint8Array) => { offline = true; return put(index, part) }
+    f.object.mockResolvedValueOnce(new Response(new ReadableStream({ start(controller) { controller.enqueue(bytes.slice(0, 524288 + 20)) } })))
+    const failed = await finish(f.cloud.managed(revision, context))
+    expect('error' in failed && (failed.error as { code?: string }).code).toBe('OFFLINE')
+    expect(f.cache.size).toBe(1)
+  } finally { setFileReadsOffline(() => false) }
+})
 it('does not remember a caller cancellation as CDN failure', async () => {
   const f = fixture({ origin: true }), abort = new AbortController()
   f.object.mockImplementationOnce(() => new Promise(() => {}))
@@ -390,4 +432,56 @@ it.each(['Failed to fetch', 'Load failed', 'NetworkError when attempting to fetc
   const f = fixture(); f.api.mockRejectedValueOnce(new TypeError(message))
   value(await finish(f.cloud.managed(revision, context)))
   expect(f.committed).toHaveBeenCalledTimes(1)
+})
+
+// @@@one-retry-layer: the requests a read makes below the preview are the ones that retry a dropped line or a busy server.
+it('asks the device that keeps a file again after a busy server, under the file reads\' retry budget', async () => {
+  const { requestFileUpload } = await import('../../../../packages/core/src/cloud/fileProviders')
+  let asked = 0
+  const fetch = vi.fn<typeof globalThis.fetch>(async () => ++asked === 1
+    ? Response.json({ message: 'busy' }, { status: 503 }) : Response.json({ status: 'requested' }))
+  const endpoint = { supabaseUrl: 'https://backend.example', anonKey: 'anon', token: 'token', fetch } as never
+  const answer = requestFileUpload(endpoint, context)
+  await vi.advanceTimersByTimeAsync(1_000)
+  await expect(answer).resolves.toEqual({ status: 'requested' })
+  expect(asked).toBe(2)
+  expect(String(fetch.mock.calls[0]![0])).toBe('https://backend.example/rest/v1/rpc/file_upload_request')
+})
+
+it('counts a transfer that ran out of retries in another process (NETWORK_ERROR, no status) as the line\'s', async () => {
+  const { isTransientFileReadError } = await import('../../../../packages/core/src/cloud/fileDownloadRetry')
+  expect(isTransientFileReadError(Object.assign(new Error('Attachment cdn failed on files after 90000ms (NETWORK_ERROR): egress timeout'), { code: 'NETWORK_ERROR' }))).toBe(true)
+  expect(isTransientFileReadError(Object.assign(new Error('Attachment cdn failed (DOWNLOAD_ERROR): bad'), { code: 'DOWNLOAD_ERROR' }))).toBe(false)
+  expect(isTransientFileReadError(new Error('File has no media preview'))).toBe(false)
+})
+
+// @@@offline-now: a system that says it is offline spends none of the retry window; a line up but not carrying spends it.
+it('asks nothing while the system says it is offline, says a line that drops mid-read at once, and retries while online', async () => {
+  const { retryFileDownload, setFileReadsOffline, FileDownloadFailure } = await import('../../../../packages/core/src/cloud/fileDownloadRetry')
+  let offline = true
+  setFileReadsOffline(() => offline, { before: true })
+  try {
+    const failing = vi.fn(async () => { throw network() })
+    const said = vi.fn(async () => undefined)
+    await expect(retryFileDownload(() => ({ stage: 'metadata', url: 'https://backend.example' }), failing, undefined, said)).rejects.toMatchObject({ code: 'OFFLINE' })
+    expect(failing).not.toHaveBeenCalled()
+    expect(said).not.toHaveBeenCalled()
+    // Online when it was asked, offline when its line dropped: said at once, no retry.
+    offline = false
+    const drops = vi.fn(async () => { offline = true; throw network() })
+    await expect(retryFileDownload(() => ({ stage: 'metadata', url: 'https://backend.example' }), drops, undefined, said)).rejects.toMatchObject({ code: 'OFFLINE' })
+    expect(drops).toHaveBeenCalledTimes(1)
+    expect(said).not.toHaveBeenCalled()
+    offline = false
+    let attempts = 0
+    const recovers = vi.fn(async () => { if (++attempts < 3) throw network(); return 'answer' })
+    const read = retryFileDownload(() => ({ stage: 'metadata', url: 'https://backend.example' }), recovers, undefined, said)
+    await vi.advanceTimersByTimeAsync(5_000)
+    await expect(read).resolves.toBe('answer')
+    expect(said).toHaveBeenCalledTimes(2)
+    expect(FileDownloadFailure).toBeDefined()
+    // A sampled reading (main's net.isOnline) that says offline wrongly blocks nothing: a read that would succeed does.
+    setFileReadsOffline(() => true)
+    await expect(retryFileDownload(() => ({ stage: 'metadata', url: 'https://backend.example' }), async () => 'answer')).resolves.toBe('answer')
+  } finally { setFileReadsOffline(() => false) }
 })

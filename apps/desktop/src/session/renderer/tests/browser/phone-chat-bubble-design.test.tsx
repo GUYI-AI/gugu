@@ -12,6 +12,7 @@ import { chat, createReactHarness, displayIdentity, message, renderWithAppProvid
 import { chatWindowStub } from '../../../../../../../tests/support/chatWindowStub'
 import type { ConversationSnapshot } from '@/store/chatWindowCache'
 import { until } from '../../../../../../../tests/support/awaitCondition'
+import { bindMembers } from '../../../../../../../tests/support/rosterCells'
 import '@gugu/session-ui/styles/global'
 import '@gugu/session-ui/theme/theme.css'
 import '@gugu/session-ui/theme/semantic.css'
@@ -36,9 +37,12 @@ const capture = import.meta.env.VITE_MOBILE_READ_TICK_CAPTURE
 type SenderCase = { locale: 'en-US' | 'zh-CN'; names: readonly string[] }
 const words = '试样已经放到工作台上，明天上午一起检查颜色和尺寸。标签纸装在蓝色信封里，核对完请留言。'
 let harness: ReturnType<typeof createReactHarness> | undefined
+let unbindRoster: (() => void) | undefined
 
 afterEach(() => {
   harness?.cleanup()
+  unbindRoster?.()
+  unbindRoster = undefined
   document.documentElement.removeAttribute('data-phone-root')
   setLocalePreference(originalLocale)
   writeThemePreference(originalTheme)
@@ -49,7 +53,8 @@ async function mount(theme: 'light' | 'dark', width: number, longText = words.re
   writeThemePreference(theme)
   setLocalePreference(senders?.locale ?? 'zh-CN')
   harness = createReactHarness()
-  const active = chat({ id: 'receipt-layout', kind: 'group', name: '样品协调', member_user_ids: ['user-1', 'qa-reader'] })
+  const active = chat({ id: 'receipt-layout', kind: 'group', name: '样品协调' })
+  const members = ['user-1', 'qa-reader']
   const state = chatWindowStub()
   const snapshots = new WeakMap<ConversationSnapshot, ConversationSnapshot>()
   const conversations: typeof state.conversations = {
@@ -71,7 +76,9 @@ async function mount(theme: 'light' | 'dark', width: number, longText = words.re
       created_at: `2026-11-21T07:5${i}:00Z`,
     }) }
   })
-  active.member_user_ids!.push(...extra.map(row => row.id))
+  members.push(...extra.map(row => row.id))
+  // Who sits in the group comes from its roster cell (@@@roster-cell).
+  unbindRoster = bindMembers('user-1', { [active.id]: members })
   state.write(active.id, () => [
     ...extra.map(row => row.message),
     message({ id: 'incoming', chat_id: active.id, seq: 10, sender_user_id: 'qa-reader', content: '资料收到了，谢谢。', created_at: '2026-11-21T08:00:00Z' }),

@@ -5,23 +5,16 @@ import { useAgentMessagePreview } from '@/hooks/useAgentMessagePreview'
 import { createReactHarness } from '../../../support/testHarness'
 
 const preview = vi.hoisted(() => ({
-  receive: (_message: { payload?: unknown }) => {}, rpc: vi.fn(), unsubscribe: vi.fn(),
+  receive: (_payload: unknown) => {}, rpc: vi.fn(), unsubscribe: vi.fn(),
 }))
-vi.mock('@/lib/supabase', () => ({ dataClient: {
-  schema: () => ({ rpc: preview.rpc }),
-  channel: () => ({ on: (_type: string, _filter: unknown, receive: typeof preview.receive) => {
-    preview.receive = receive
-    return {}
-  } }),
-} }))
+vi.mock('@/lib/supabase', () => ({ dataClient: { schema: () => ({ rpc: preview.rpc }) } }))
 vi.mock('@/lib/agentPresenceStore', () => ({ getAgentPresenceSnapshot: () => undefined }))
-vi.mock('@/lib/realtimeChannel', () => ({
-  subscribeAuthenticatedRealtimeChannel: (create: () => unknown, _name: string, options: { onSubscribed: () => void }) => {
-    const channel = create()
-    options.onSubscribed()
-    return channel
+vi.mock('@/lib/connection', () => ({
+  listenTo: (_topic: string, _event: string, receive: typeof preview.receive, onStood: (again: boolean) => void) => {
+    preview.receive = receive
+    queueMicrotask(() => onStood(false))
+    return preview.unsubscribe
   },
-  unsubscribeAuthenticatedRealtimeChannel: preview.unsubscribe,
 }))
 
 function View({ enabled = true }: { enabled?: boolean }) {
@@ -41,7 +34,7 @@ afterEach(async () => {
 })
 
 const send = (epoch: string, rev: number, chatId = 'chat') => act(async () => {
-  preview.receive({ payload: { chatId, agentId: 'agent', rev, epoch, entries: [] } })
+  preview.receive({ chatId, agentId: 'agent', rev, epoch, entries: [] })
 })
 
 it('keeps the current subject and revision, then accepts the host’s new epoch', async () => {

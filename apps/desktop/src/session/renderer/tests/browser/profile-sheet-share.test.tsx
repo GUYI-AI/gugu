@@ -7,8 +7,9 @@ import { MemberProfileRoot, MemberProfilePopover } from '@/components/MemberProf
 import type { ActiveMemberProfile } from '@/components/memberProfileModels'
 import type { MemberProfileCardModel } from '@/components/MemberProfileCard'
 import { PhoneRoomComposerControls } from '@/mobile/chat/PhoneRoomComposerControls'
-import { chat, contact, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import { chat, contact, contactWithProfile, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
+import { answerRest } from '../../../../../../../tests/support/answerRest'
 import '@/i18n/registerMessagingCatalog'
 import '@/i18n/registerContactsCatalog'
 import '@/styles/tokens.css'
@@ -18,6 +19,7 @@ import '@/mobile/phone-look.css'
 // The phone's profile card is a bottom sheet outside its popover; a sheet the card opens (Share) is another sheet on top.
 // A press in that sheet is not a press outside the card: the card, and the sheet it opened, stay.
 const agent: MemberProfileCardModel = { id: 'my-agent', displayName: '设计助手', avatar: null, email: null, type: 'agent', ownerUserId: 'owner', role: 'member', membership: 'current', profileScope: 'group', agentStatus: 'offline' }
+answerRest({ 'rpc/get_agent_presence_batch': () => ({ results: {} }) })
 let harness: ReturnType<typeof createReactHarness> | null = null
 afterEach(() => { harness?.cleanup(); harness = null; document.documentElement.removeAttribute('data-phone-shell') })
 
@@ -39,7 +41,7 @@ it('ticking a friend in the Share sheet opened from the phone profile card keeps
   await renderWithAppProviders(harness, <LocalizationProvider><Content /></LocalizationProvider>, {
     auth: { id: 'owner' },
     chat: { chats: [chat({ id: 'room', kind: 'group' })] },
-    contacts: { contacts: [contact({ id: 'my-agent', type: 'agent', display_name: '设计助手', owner_user_id: 'owner' }), ...friends] },
+    contacts: { contacts: [contactWithProfile({ id: 'my-agent', type: 'agent', display_name: '设计助手', owner_user_id: 'owner' }), ...friends] },
   })
   await page.getByTestId('phone-room-agents').click()
   await page.getByTestId('phone-room-agent').click()

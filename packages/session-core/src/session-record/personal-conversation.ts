@@ -1,4 +1,5 @@
 import { isDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
+import { readHumanToolResult } from '@gugu/core/shared/humanToolResult';
 import type { TranscriptMessage, TranscriptTurn } from '../acp/client';
 import { messageReferenceId } from '../acp/client';
 import { hasNativeMessageText } from './native-read';
@@ -44,6 +45,7 @@ export function personalConversationPreview(turn: TranscriptTurn, activitySource
   const sources = activitySources?.(turn);
   for (const item of personalConversationMessages(turn)) {
     const at = item.at ?? (item.role === 'assistant' ? turn.endedAt : turn.startedAt);
+    if (item.role === 'user' && readHumanToolResult(item.text)) continue;
     if (!hasNativeMessageText(item) || at === undefined || !Number.isFinite(at) || !Number.isFinite(new Date(at).getTime())) continue;
     // Attachment instructions can contain private local paths.
     const text = item.attachments?.length || /\[(?:Folder file|Image attached at local path:|File at local path:)/.test(item.text) || /@\[[^\]]+\]\(/.test(item.text)

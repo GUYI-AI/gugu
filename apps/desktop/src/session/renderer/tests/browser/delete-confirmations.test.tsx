@@ -49,7 +49,7 @@ it.each([
     <SessionModalHost />
   </>, {
     shellTab: 'contacts', auth: { id: 'me' }, chat: { identitiesById: { me: displayIdentity('me', { display_name: 'Ada' }) } },
-    contacts: { deleteGroup, groups: [{ id: 'tag', name: 'Studio', owner_user_id: 'me', contactIds: [], sort_order: 0, created_at: '', updated_at: '' }] },
+    contacts: { deleteGroup, groups: [{ id: 'tag', name: 'Studio', contactIds: [], sort_order: 0 }] },
   })
   const button = page.getByRole('button', { name: trigger, exact: true })
   await expect.element(button).toBeVisible()

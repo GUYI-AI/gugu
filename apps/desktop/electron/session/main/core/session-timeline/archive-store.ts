@@ -1,5 +1,6 @@
 /**
- * Where each session's timeline checkpoint lives (one archive file per session, its stored turns beside it).
+ * Where each session's timeline checkpoint lives: one folder per session, its checkpoint (the record's and the journal's
+ * cursors) and its stored turns in it.
  *
  * Opening a session folds its record on the fold thread from the last checkpoint (`fold.ts`), which reads it, checks
  * it (version, resume point; anything off means a fold from the start) and writes the next one atomically. A
@@ -31,25 +32,39 @@ function root(): string | null {
   return rootDir;
 }
 
-function fileFor(sessionId: string): string | null {
+function folderFor(sessionId: string): string | null {
   const dir = root();
   if (!dir) return null;
-  // 会话 id 是 uuid；仍然挡一手路径穿越 —— 它会被拼进文件名。
+  // 会话 id 是 uuid；仍然挡一手路径穿越 —— 它会被拼进路径。
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(sessionId)) return null;
-  return join(dir, `${sessionId}.json`);
+  return join(dir, sessionId);
 }
-/** Where a session's archive lives; the fold thread reads and writes it there too (`fold.ts`). */
-export { fileFor as timelineArchiveFile };
 
-/** Where a session's stored turns live (`turn-store.ts`), beside its archive. */
+/** Where a session's checkpoint lives; the fold thread reads and writes it there too (`fold.ts`). */
+export function timelineArchiveFile(sessionId: string): string | null {
+  const folder = folderFor(sessionId);
+  return folder && join(folder, 'checkpoint.json');
+}
+
+/** Where a session's stored turns live (`turn-store.ts`), beside its checkpoint. */
 export function timelineTurnsDir(sessionId: string): string | null {
-  const file = fileFor(sessionId);
-  return file && file.replace(/\.json$/, '.turns');
+  const folder = folderFor(sessionId);
+  return folder && join(folder, 'turns');
+}
+
+/** The checkpoint and stored turns a build before the folder per session left beside it: derived, so removed. */
+const flatRetired = new Set<string>();
+export function retireFlatArchive(sessionId: string): Promise<void> {
+  const folder = folderFor(sessionId);
+  if (!folder || flatRetired.has(sessionId)) return Promise.resolve();
+  flatRetired.add(sessionId);
+  return Promise.all([rm(`${folder}.json`, { force: true }), rm(`${folder}.turns`, { recursive: true, force: true })]).then(() => undefined, () => undefined);
 }
 
 export async function dropTimelineArchive(sessionId: string): Promise<void> {
-  const file = fileFor(sessionId);
-  if (!file) return;
-  await rm(file, { force: true }).catch(() => {});
-  await rm(file.replace(/\.json$/, '.turns'), { recursive: true, force: true }).catch(() => {});
+  const folder = folderFor(sessionId);
+  if (!folder) return;
+  flatRetired.delete(sessionId);
+  await rm(folder, { recursive: true, force: true }).catch(() => {});
+  await retireFlatArchive(sessionId);
 }

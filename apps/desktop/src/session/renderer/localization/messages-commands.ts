@@ -17,9 +17,9 @@ export const enUSCommandMessages = Object.fromEntries(
 
 export const zhCNCommandMessages: Record<CommandCopyKey, string> = {
   'command.app.focusNextPane': '下一个区域',
-  'commandHelp.app.focusNextPane': '从左到右走：消息列表、话题、智能体、聊天、右侧栏',
+  'commandHelp.app.focusNextPane': '向右依次切换到消息列表、我的智能体、话题、聊天和右侧栏',
   'command.app.focusPreviousPane': '上一个区域',
-  'commandHelp.app.focusPreviousPane': '从右到左走：右侧栏、聊天、智能体、话题',
+  'commandHelp.app.focusPreviousPane': '向左依次切换到右侧栏、聊天、话题、我的智能体和消息列表',
   'command.chat.newDirect': '新建私聊',
   'commandHelp.chat.newDirect': '选择联系人并开始私聊',
   'command.chat.markAllRead': '全部标为已读',

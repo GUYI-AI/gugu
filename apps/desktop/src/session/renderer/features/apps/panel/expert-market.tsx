@@ -13,6 +13,7 @@ import { MarketRailList, MarketRailRow, MarketShellSlot } from './market-rail';
 import { scrollingAncestor, useFitInScroller } from './use-fit-in-scroller';
 import { ExpertFace, teamPeople, useLocalizedCatalog } from '@renderer/features/sessions/composer-expert-picker';
 import { ShelfSkeleton } from './app-skeletons';
+import { AwaitingNetwork } from '@/components/connection/LinkDown';
 
 type Kind = Expert['kind'];
 
@@ -54,7 +55,7 @@ export function ExpertMarket({ query, installedOnly, kind, onKindChange, onUse }
         <span>{translate('apps.expertsUnavailable')}</span>
         <Button type="button" variant="ghost" size="sm" onClick={retryOf(reading)}>{translate('apps.retry')}</Button>
       </div>
-    ) : <div className="mk-sec"><ShelfSkeleton label={translate('apps.loading')} /></div>;
+    ) : <div className="mk-sec"><AwaitingNetwork><ShelfSkeleton label={translate('apps.loading')} /></AwaitingNetwork></div>;
   }
 
   const cards = shown.of(kind, category);

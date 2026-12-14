@@ -24,6 +24,7 @@ const ORIGIN = 'https://board.acct.apps.gugu.invalid'
 /** The chat compose names: one the person signed in to this page is in (`composeInChat` reads it as them). */
 const CHAT = '0b000000-0000-4000-8000-0000000000b4'
 const DECK = '0c000000-0000-4000-8000-0000000000b4'
+vi.mock('../../../../apps/desktop/src/lib/connection', () => import('../../../support/quietConnection'))
 vi.mock('../../../../apps/desktop/src/session/renderer/features/apps/installed-apps', async (original) => {
   const installed = { manifests: [], icons: {}, isEnabled: () => true, manifestFor: () => ({ id: 'board', name: 'Board' }) }
   return { ...(await original<object>()), peekInstalledApps: () => installed, fetchInstalledApps: async () => installed }
@@ -53,7 +54,7 @@ vi.mock('@gugu/core/cloud/supabase', () => ({
         : name === 'file_resolve_as'
         ? { data: { status: 'ready', source: 'managed-object' }, error: null }
         : { data: [{ id: DECK, chat_id: CHAT, kind: 'file', filename: 'deck.pptx', read_only: false, parent_id: null, system_role: null, path: 'deck.pptx' }], error: null })
-    return { from: () => query, rpc }
+    return { rest: {}, from: () => query, rpc }
   },
 }))
 /**

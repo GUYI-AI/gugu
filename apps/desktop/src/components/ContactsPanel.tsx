@@ -1,4 +1,5 @@
 import { useShownAgentName } from '@/hooks/useShownAgentName'
+import { useContactsPanelReads } from './contacts/useContactsPanelReads'
 import { myAgents, peopleContacts } from './contacts/contactSelectors'
 import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { AgentSettingsModal } from './agentsettings/AgentSettingsModal'
@@ -21,7 +22,7 @@ import {
 } from '@/lib/icons'
 import { OnContactsHidden } from './contacts/OnContactsHidden'
 import { GroupNameEditor } from './contacts/GroupNameEditor'
-import { useContactsStore } from '../store/contactsContext'
+import { useContactsStore, type ContactsLoadStatus } from '../store/contactsContext'
 import { useChatStore, useStoreValueBy } from '../store/chatContext'
 import { useAuth } from '../store/auth'
 import { NewFriendsPanel } from './NewFriendsPanel'
@@ -31,7 +32,7 @@ import { IconButton } from './contactsDetailControls'
 import { CreateGroupChatSheet } from './CreateGroupChatModal'
 import { ContactsGroupSectionState } from './contacts/ContactsSectionState'
 import { ContactsSectionNav } from './contacts/ContactsDeviceSections'
-import { useContactsSections, type ContactsSection } from './contacts/contactsSections'
+import { countOf, useContactsSections, type ContactsSection } from './contacts/contactsSections'
 import { ContactsSectionPane } from './contacts/ContactsSectionPane'
 import { useDesktopContactSearch } from './contacts/ContactsSearchPane'
 import type { ContactsRowHandlers } from './contacts/ContactRows'
@@ -40,13 +41,13 @@ import { ContactsListDock } from './contacts/ContactsListDock'
 import { GroupChatDetailPane } from './contacts/GroupChatDetailPane'
 import { sortGroupsByActivity } from './contacts/groupRowFacts'
 import { useToast } from './toastContext'
-import type { ContactGroup, ContactGroupChat, ContactUser } from '@gugu/core/shared/types/contacts'
+import { hasProfile, type ContactGroup, type ContactGroupChat, type ContactUser } from '@gugu/core/shared/types/contacts'
 import { isCloudAgentMarked } from '@gugu/core/shared/enums/agentTypeModels'
 import { chatService } from '../lib/chat'
 import { AUTOMATION_TEST_IDS } from '../lib/automationDom'
 import type { QrScanRoute } from '../lib/qrScanRoute'
 import { AgentContactProfileCard, PersonContactProfileCard } from './contacts/ContactProfileCard'
-import { commonGroupForAgent, requestStateForAgent } from './contacts/agentContactRequest'
+import { requestStateForAgent } from './contacts/agentContactRequest'
 import type { ContactRowMenuActions } from './contacts/ContactRowActions'
 import { ShareAgentModal } from './contacts/ShareAgentModal'
 import { GroupInviteJoinModal } from './contacts/GroupInvite'
@@ -211,7 +212,9 @@ function ContactsNav({
   onOpenGroupChat,
   onCreateGroup,
   onRenameGroup,
-  onDeleteGroup
+  onDeleteGroup,
+  contactsStatus,
+  groupChatsStatus
 }: {
   selected: LeftSel
   mobile?: boolean
@@ -229,6 +232,8 @@ function ContactsNav({
   onCreateGroup: (name: string) => Promise<string | null>
   onRenameGroup: (groupId: string, name: string) => Promise<void>
   onDeleteGroup: (groupId: string) => Promise<void>
+  contactsStatus: ContactsLoadStatus
+  groupChatsStatus: ContactsLoadStatus
 }) {
   const [creatingGroup, setCreatingGroup] = useState(false)
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null)
@@ -243,7 +248,7 @@ function ContactsNav({
           mobile={mobile}
           icon={<Users size={mobile ? 20 : 15} />}
           label={ct('common.person')}
-          count={people.length}
+          count={countOf(people, contactsStatus)}
           active={selected === 'contacts'}
           onClick={() => onSelect('contacts')}
         />
@@ -278,14 +283,14 @@ function ContactsNav({
           mobile={mobile}
           icon={<MessageCircle size={mobile ? 20 : 15} />}
           label={ct('common.groups')}
-          count={groupChats.length}
+          count={countOf(groupChats, groupChatsStatus)}
           active={selected === 'group_chats'}
           onClick={() => onSelect('group_chats')}
         />
         <NavButton
           mobile={mobile}
           label={ct('common.agent')}
-          count={agents.length}
+          count={countOf(agents, contactsStatus)}
           active={selected === 'agent_library'}
           testId={AUTOMATION_TEST_IDS.contactsAgentNav}
           onClick={() => onSelect('agent_library')}
@@ -371,6 +376,7 @@ type GroupChatsDetailProps = {
   onGroupLeave?: (group: ContactGroupChat) => void
   groupPinned?: Map<string, boolean>
   groupNotifMuted?: Map<string, boolean>
+  groupChatsStatus: ContactsLoadStatus
 }
 
 function useGroupChatSelection(groups: ContactGroupChat[], mobile: boolean, groupPinned: GroupChatsDetailProps['groupPinned']) {
@@ -418,7 +424,7 @@ function groupChatMenu(
 }
 
 function GroupChatsDetail(props: GroupChatsDetailProps) {
-  const { groups, mobile = false, onBack, onOpenGroupChat, onCreateGroup, groupPinned } = props
+  const { groups, mobile = false, onBack, onOpenGroupChat, onCreateGroup, groupPinned, groupChatsStatus } = props
   const { visibleGroups, selectedGroup, selectedGroupId, setSelectedGroupId } = useGroupChatSelection(groups, mobile, groupPinned)
   const title = groupChatListTitle()
 
@@ -451,7 +457,7 @@ function GroupChatsDetail(props: GroupChatsDetailProps) {
               <div className={cn('overflow-hidden text-ellipsis whitespace-nowrap font-semibold text-[var(--fg)]', mobile ? 'text-xl' : 'text-base')}>
                 {title}
               </div>
-              <div className="text-xs text-[var(--muted-fg)]">{groupChatListCountLabel(visibleGroups.length)}</div>
+              <div className="text-xs text-[var(--muted-fg)]">{groupChatListCountLabel(countOf(visibleGroups, groupChatsStatus))}</div>
             </div>
           }
         />
@@ -477,7 +483,7 @@ function GroupChatsDetail(props: GroupChatsDetailProps) {
           )}
         </div>
         <div className="flex h-8 shrink-0 items-center justify-center border-t border-[var(--border)] text-[length:var(--font-body)] text-[var(--muted-fg)]">
-          {groupChatSummaryLabel(groups.length)}
+          {groupChatSummaryLabel(countOf(groups, groupChatsStatus))}
         </div>
       </Pane>
 
@@ -506,9 +512,10 @@ export const ContactsPanel = memo(function ContactsPanel({
   useTranslation('contacts')
   const {
     contacts,
-    sharedGroupAgents,
     groups,
     groupChats,
+    contactsStatus,
+    groupChatsStatus,
     pendingRequestCount,
     sentRequests,
     loadingContacts,
@@ -524,8 +531,9 @@ export const ContactsPanel = memo(function ContactsPanel({
   } = useContactsStore()
   const { user } = useAuth()
   const { toast } = useToast()
-  const { pinChat, setChatNotificationLevel, leaveGroup, refreshChats } = useChatStore('pinChat', 'setChatNotificationLevel', 'leaveGroup', 'refreshChats')
+  const { pinChat, setChatNotificationLevel, leaveGroup } = useChatStore('pinChat', 'setChatNotificationLevel', 'leaveGroup')
   const chats = useStoreValueBy((store) => store.chats, (store) => store.chats.map((c) => [c.id, c.kind, c.peer_user_id, c.is_pinned, c.notification_level]))
+  const { memberships, sharedGroupAgents } = useContactsPanelReads(groupChats)
   const [selectedNav, setSelectedNav] = useState<LeftSel>('contacts')
   const [mobilePane, setMobilePane] = useState<MobileContactsPane>('nav')
   const [query, setQuery] = useState('')
@@ -755,7 +763,7 @@ export const ContactsPanel = memo(function ContactsPanel({
       ?? null,
     [contacts, selectedContactId, sharedGroupAgents]
   )
-  const selectedShownName = useShownAgentName({ name: selectedSidebarContact ? displayName(selectedSidebarContact) : '', agentType: selectedSidebarContact?.agent_type, createdAt: selectedSidebarContact?.type === 'agent' ? selectedSidebarContact.created_at ?? undefined : undefined })
+  const selectedShownName = useShownAgentName({ name: selectedSidebarContact ? displayName(selectedSidebarContact) : '', createdAt: selectedSidebarContact?.type === 'agent' ? selectedSidebarContact.created_at ?? undefined : undefined })
   const selectedSidebarGroup = useMemo(
     () => groupChats.find((g) => g.id === selectedSidebarGroupId) ?? null,
     [groupChats, selectedSidebarGroupId]
@@ -782,7 +790,7 @@ export const ContactsPanel = memo(function ContactsPanel({
   }, 'push')
 
   const toggleContactSelection = (contact: ContactUser) => {
-    if (contact.type === 'agent' && isCloudAgentMarked(contact)) return
+    if (contact.type === 'agent' && (!hasProfile(contact) || isCloudAgentMarked(contact))) return
     setSelectedContactIds((current) => {
       const next = new Set(current)
       if (next.has(contact.id)) next.delete(contact.id)
@@ -818,7 +826,6 @@ export const ContactsPanel = memo(function ContactsPanel({
     onCreated={() => {
       setShowGroupModal(false)
       finishContactSelectionMode()
-      void refreshChats()
     }} />
   const groupInviteJoinModal = groupInviteJoin ? (
     <GroupInviteJoinModal key={groupInviteJoin.token} publicId={groupInviteJoin.publicId}
@@ -884,7 +891,7 @@ export const ContactsPanel = memo(function ContactsPanel({
       if (selectedSidebarContact) {
         const owned = isOwnedAgent(selectedSidebarContact, user?.id)
         if (selectedSidebarContact.type === 'agent') {
-          const commonGroup = commonGroupForAgent(selectedSidebarContact.id, groupChats)
+          const commonGroup = memberships.first(selectedSidebarContact.id)
           const requestState = requestStateForAgent({
             agent: selectedSidebarContact,
             currentUserId: user?.id,
@@ -1002,6 +1009,8 @@ export const ContactsPanel = memo(function ContactsPanel({
             await deleteGroup(groupId)
             if (selectedNav === `group:${groupId}`) setSelectedNav('contacts')
           }}
+          contactsStatus={contactsStatus}
+          groupChatsStatus={groupChatsStatus}
         />
       )}
 
@@ -1017,6 +1026,7 @@ export const ContactsPanel = memo(function ContactsPanel({
             onGroupToggleNotif={handleGroupToggleNotif}
             onGroupLeave={handleGroupLeave}
             groupPinned={groupPinned} groupNotifMuted={groupNotifMuted}
+            groupChatsStatus={groupChatsStatus}
           />
         ) : null
       ) : selectedNav === 'add_friend' ? (

@@ -633,6 +633,8 @@ export function buildAcpModelCapability(input: {
   platformAccess?: {
     relayUrl: string
     token: string
+    /** `credential-helper` sessions: the command that prints a fresh ticket; `token` is then empty. */
+    tokenCommand?: string
     contextWindow?: number | null
     /** The platform model's accepted reasoning levels (directory, #6447); null = the directory has none. */
     reasoningEfforts?: readonly string[] | null
@@ -667,7 +669,11 @@ export function buildAcpModelCapability(input: {
     // Every OpenAI-surface dialect addresses the relay's /v1 root; only the way each is told
     // about it differs (config flags / a config document / plain env vars).
     platformProvider: platformAccess
-      ? { baseUrl: `${platformAccess.relayUrl.replace(/\/$/, '')}/v1`, apiKey: platformAccess.token }
+      ? {
+        baseUrl: `${platformAccess.relayUrl.replace(/\/$/, '')}/v1`,
+        apiKey: platformAccess.token,
+        ...(platformAccess.tokenCommand ? { apiKeyCommand: platformAccess.tokenCommand } : {}),
+      }
       : undefined,
     platformAccess,
     platformModels: input.platformModels,

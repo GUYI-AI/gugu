@@ -1,3 +1,4 @@
+import { groupPanelError } from './groupPanelError'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { GroupChatSettings, GroupCollabSnapshot } from '@gugu/core/shared/types/chat'
@@ -73,7 +74,7 @@ export function AddGroupMembers({ chatId, snapshot, settings, canInviteHumans, h
     : requests.state !== 'value' ? undefined
     : requests.value.get(id) === 'pending' ? t('group.picker.agentRequestPending')
     : requests.value.get(id) === 'rejected' ? t('group.picker.agentRequestRejected') : undefined
-  const requestsError = requests.state === 'error' ? reasonOf(requests.error) : null
+  const requestsError = requests.state === 'error' ? groupPanelError(requests.error) : null
 
   return (
     <Sheet onClose={onClose} {...MEMBER_PICKER_SHEET} ariaLabel={t('group.picker.title')}>

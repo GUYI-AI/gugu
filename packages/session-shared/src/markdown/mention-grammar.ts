@@ -5,7 +5,8 @@
  * Pure TypeScript — no remark/unified dependencies.
  */
 
-import { markdownLiteral } from '@gugu/core/shared/markdownLiteral';
+import { fileFamily } from '@gugu/core/shared/fileFamily.mjs';
+import { bracketedMention } from '@gugu/core/shared/markdownLiteral';
 
 /** Discriminator for the two inline-chip syntax forms. */
 export type MentionSyntax = 'at-bare' | 'at-bracket';
@@ -129,12 +130,6 @@ function findClosingParen(line: string, start: number): number {
 }
 
 /**
- * Characters that require an angle-bracket URL destination in CommonMark.
- * Bare link destinations forbid spaces and unbalanced parentheses.
- */
-const NEEDS_ANGLE = /[\s()]/;
-
-/**
  * A draft's words, then its pills: a line apart, or a blank line when the words end in a `> ` quote — a quote's
  * last line would otherwise run on into the pills and take them in.
  */
@@ -172,7 +167,13 @@ export function pillCite(words: string, pills: readonly { label: string; target:
  */
 export function fileLabelParts(label: string): { name: string; place: string } {
   const cut = / \([^()]+\)$/.exec(label)?.index ?? label.indexOf(' · ');
-  return cut > 0 ? { name: label.slice(0, cut), place: label.slice(cut) } : { name: label, place: '' };
+  if (cut <= 0) return { name: label, place: '' };
+  const name = label.slice(0, cut);
+  // A lone middle dot in “预算 · 初稿.pdf” belongs to the file. Keep a recognized name or a multi-part legacy place.
+  if (cut === label.lastIndexOf(' · ') && fileFamily(label) !== 'other' && fileFamily(name) === 'other') {
+    return { name: label, place: '' };
+  }
+  return { name, place: label.slice(cut) };
 }
 
 /**
@@ -194,13 +195,8 @@ export function stringifyMention(m: {
   target?: string;
   kind: MentionKind | null;
 }): string {
-  if (m.kind === 'custom' && m.target && m.target !== m.label) {
-    const dest = NEEDS_ANGLE.test(m.target) ? `<${m.target}>` : m.target;
-    return `@[${markdownLiteral(m.label)}](${dest})`;
-  }
-  if ((m.kind === 'file' || m.kind === 'issue') && m.target) {
-    const dest = NEEDS_ANGLE.test(m.target) ? `<${m.target}>` : m.target;
-    return `@[${markdownLiteral(m.label)}](${dest})`;
+  if (m.target && (m.kind === 'file' || m.kind === 'issue' || (m.kind === 'custom' && m.target !== m.label))) {
+    return bracketedMention(m.label, m.target);
   }
   return `@${m.target ?? m.label}`;
 }

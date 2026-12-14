@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { bindMembers } from '../../../support/rosterCells'
 import { TopicInviteSheet } from '@/components/chat/RoomCardActions'
 import { publishSelfIdentity } from '@/lib/selfIdentityBridge'
 import { AppUnreadBindingSection } from '@renderer/features/apps/panel/app-unread-binding-section'
@@ -14,11 +15,12 @@ const ids = () => [...document.querySelectorAll<HTMLElement>('[data-pick-row]')]
 beforeEach(() => { ui = createReactHarness() })
 afterEach(() => { ui.cleanup(); publishSelfIdentity(null) })
 
-it('searching a topic invitation never offers existing participants or people outside the source', async () => {
+it('searching a topic invitation never offers existing participants or people outside the source', async ({ onTestFinished }) => {
   const identitiesById = Object.fromEntries(['self', 'joined', 'outside', 'can-invite'].map(id =>
     [id, displayIdentity(id, { display_name: '设计' })]))
-  const source = chat({ id: 'group', kind: 'group', member_user_ids: ['self', 'joined', 'can-invite'] })
-  const topic = chat({ id: 'topic', kind: 'topic', source_chat_id: 'group', member_user_ids: ['joined'] })
+  onTestFinished(bindMembers('self', { group: ['self', 'joined', 'can-invite'], topic: ['joined'] }))
+  const source = chat({ id: 'group', kind: 'group' })
+  const topic = chat({ id: 'topic', kind: 'topic', source_chat_id: 'group' })
   await renderWithAppProviders(ui, <TopicInviteSheet chat={topic} onClose={vi.fn()} />, {
     auth: { id: 'self' }, chat: { identitiesById, chats: [source, topic] },
   })

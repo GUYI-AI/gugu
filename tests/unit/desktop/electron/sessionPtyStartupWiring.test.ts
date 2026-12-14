@@ -124,6 +124,8 @@ describe('terminal launch options', () => {
   const merged = { ...override, args: ['--attach', '--relay'], env: { MODE: 'override', RELAY: 'enabled' } }
 
   it.each([
+    { name: 'a rejected provider after a fresh issue', reusedHeld: false, launchOverride: null, env: platform.env, expected: 'failed' },
+    { name: 'a rejected provider during reattach', reusedHeld: true, launchOverride: null, env: platform.env, expected: 'failed' },
     { name: 'held with an override', reusedHeld: true, launchOverride: override, env: platform.env, expected: merged },
     { name: 'new with an override', reusedHeld: false, launchOverride: override, env: platform.env, expected: merged },
     { name: 'held with no override', reusedHeld: true, launchOverride: null, env: platform.env, expected: null },
@@ -136,8 +138,12 @@ describe('terminal launch options', () => {
       expected: { command: 'native-tui', args: ['--resume', '--relay'], env: { ...platform.env, SESSION: 'local' } },
     },
   ])('keeps the launch contract for $name', async ({ reusedHeld, launchOverride, env, expected }) => {
-    const startSessionTuiHost = vi.fn(async () => launchOverride)
-    const platformResult = { ...platform, env }
+    const startSessionTuiHost = vi.fn(async () => {
+      if (expected === 'failed') throw new Error('provider setup failed')
+      return launchOverride
+    })
+    const release = vi.fn()
+    const platformResult = { ...platform, env, accessSessionId: 'launch' }
     const globals = {
       startSessionTuiHost,
       createLogger: () => ({ info: vi.fn() }),
@@ -152,11 +158,15 @@ describe('terminal launch options', () => {
       `${outputText}\n() => exports.createSessionpagePtyHook(options)(info)`,
       {
         exports: {}, require: () => globals, process: { env: {} },
-        options: { sessionpagePlatformHooks: { ptyPlatform: async () => ({ platform: platformResult, reusedHeld }) } },
+        options: { sessionpagePlatformHooks: { release, ptyPlatform: async () => ({ platform: platformResult, reusedHeld }) } },
         info: { sessionId: 'terminal', providerId: 'codex', baseCommand: 'native-tui', baseArgs: ['--resume'] },
       },
     )
-    await expect(run()).resolves.toEqual(expected)
+    if (expected === 'failed') {
+      await expect(run()).rejects.toThrow('provider setup failed')
+      if (!reusedHeld) expect(release).toHaveBeenCalledExactlyOnceWith('terminal', 'launch')
+      else expect(release).not.toHaveBeenCalled()
+    } else await expect(run()).resolves.toEqual(expected)
     expect(startSessionTuiHost).toHaveBeenCalledOnce()
   })
 })

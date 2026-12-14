@@ -130,6 +130,8 @@ export const clampInt = (value: number | undefined, fallback: number, min: numbe
   value === undefined ? fallback : Math.min(Math.max(min, Math.round(value)), max)
 
 /** 本地时间的写法(给 agent 看的说明里共用)。 */
+/** Where a person connects a group, turns an action back on or switches "Deny all" (the settings nav's Device control). */
+export const DEVICE_CONTROL = '咕咕 → Settings → Device control'
 export const TIME_HINT = 'ISO 8601. Without an offset it is read as this device\'s local time (see `timezone` in device_actions).'
 
 export const MAC_PRIVACY = (pane: string) => `x-apple.systempreferences:com.apple.preference.security?${pane}`

@@ -1,6 +1,6 @@
-import { useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { BookOpen, Plus } from '@/lib/icons'
+import { BookOpen, ChevronLeft, Plus } from '@/lib/icons'
 import { platform } from '@/platform'
 import { Button as MarketButton } from '@renderer/lib/ui/button'
 import { ToggleGroup, ToggleGroupItem } from '@renderer/lib/ui/toggle-group'
@@ -9,9 +9,14 @@ import { onAccountChange, replicaAccount, retryOf, useReplica } from '@/lib/repl
 import { rendererLogger } from '@/lib/log'
 import { useConfirm } from '@renderer/lib/modal/modal-surface'
 import { notify } from '@/lib/notices'
-import { MessageFilePreviewPanel } from '@/components/chat/MessageFilePreviewPanel'
+import { Markdown } from '@/components/markdown/Markdown'
+import { useFileZoom } from '@/components/preview/file-content-zoom'
+import { useOpenWebLink } from '@/hooks/useOpenWebLink'
+import { usePinchZoom } from '@/hooks/usePinchZoom'
+import { pinchZoom, DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM } from '@/session/shared/preview/pinch-zoom'
+import { MarketShellSlot } from '@renderer/features/apps/panel/market-rail'
 import { useManagementAgents } from '@renderer/lib/stores/use-agents'
-import { SHARED_SKILLS_GROUP, type LibrarySkill } from '@shared/skill-library'
+import { SHARED_SKILLS_GROUP, SKILL_FRONTMATTER, type LibrarySkill } from '@shared/skill-library'
 import type { InstalledItem } from './installed-item'
 import type { InstalledGroupHead } from './InstalledItems'
 import { libraryAppSkills, skillFile, useSkillLibrary } from './use-skill-library'
@@ -53,35 +58,42 @@ function useSkillSource(): (skill: LibrarySkill) => string {
   }
 }
 
-/**
- * One listed skill opened in place (owner msg:d64582b7): its SKILL.md, read only, in the panel a chat attachment opens in.
- * Its header is the only frame: back, the skill's name, and who it belongs to (`meta`) — ❌ a box around it (msg:7a8551fa).
- */
-export function SkillFileView({ dir, projectId, name, meta, onBack }: {
-  dir: string; projectId?: string; name: string; meta: ReactNode; onBack: () => void
-}) {
-  const { t } = useTranslation('main')
+type Opened = { skill: Pick<LibrarySkill, 'dir' | 'name' | 'description'>; meta: ReactNode }
+
+/** Open a listed skill in place, leaving navigation and closing to the existing Settings shell. */
+export function SkillFileView({ skill, projectId, meta, onBack }: Opened & { projectId?: string; onBack: () => void }) {
+  const { t } = useTranslation('messaging')
   const host = keepLibraryHost(useLibraryHost())
-  const reading = useReplica(skillFile, [host.key, dir, projectId ?? ''], { read: host.remote?.online !== false })
+  const reading = useReplica(skillFile, [host.key, skill.dir, projectId ?? ''], { read: host.remote?.online !== false })
+  const openWebLink = useOpenWebLink('newTab')
+  const body = useRef<HTMLDivElement>(null)
+  const { zoom, setZoom } = useFileZoom('markdown', body)
+  usePinchZoom(body, delta => setZoom(value => pinchZoom(value, delta, DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM)))
   return (
-    <div className="gg-installed-skill-file" data-testid="skill-file-view">
-      {reading.state === 'value' ? (
-        <MessageFilePreviewPanel fill kind="markdown" content={reading.value} loading={false}
-          file={{ fileName: name, mimeType: 'text/markdown', sizeBytes: new TextEncoder().encode(reading.value).length }}
-          connection={meta} onBack={onBack} onClose={onBack} />
-      ) : (
-        // Not read yet, or unreadable: the panel says which; size 0 is the panel's own "no size yet" (no size line while loading or failed).
-        <MessageFilePreviewPanel fill kind="markdown" content={null} loading={reading.state === 'unknown'}
-          file={{ fileName: name, mimeType: 'text/markdown', sizeBytes: 0 }}
-          error={reading.state === 'error' ? t('installedManager.skillReadFailed') : undefined}
-          onReadAgain={reading.state === 'error' ? retryOf(reading) : undefined}
-          connection={meta} onBack={onBack} onClose={onBack} />
-      )}
-    </div>
+    <article className="gg-installed-skill-file" data-testid="skill-file-view">
+      <MarketShellSlot slot="search">
+        <button type="button" className="mk-back" onClick={onBack}><ChevronLeft className="size-3.5" aria-hidden />{t('common.back')}</button>
+      </MarketShellSlot>
+      <header>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-lg font-semibold">{skill.name}</h1>
+          <div className="text-xs text-foreground-muted">{meta}</div>
+        </div>
+        <p className="mt-2 text-foreground-muted">{skill.description}</p>
+      </header>
+      <div ref={body} style={{ zoom }}>
+        {reading.state === 'value' ? (
+          <Markdown trust="chat" density="comfortable" content={reading.value.replace(SKILL_FRONTMATTER, '')} onOpenLink={openWebLink} />
+        ) : reading.state === 'error' ? (
+          <div role="alert" className="gg-installed-error">
+            {t('installedManager.skillReadFailed', { ns: 'main' })}
+            <MarketButton variant="link" size="sm" onClick={retryOf(reading)}>{t('chatArea.filePreview.readAgain')}</MarketButton>
+          </div>
+        ) : <p role="status">{t('chatArea.filePreview.loading')}</p>}
+      </div>
+    </article>
   )
 }
-
-type Opened = { dir: string; name: string; meta: ReactNode }
 
 /**
  * The 技能 section on this device (#1800, owner msg:2eed1d6f): the skills added in Gugu, which every agent here gets; the
@@ -99,12 +111,12 @@ export function InstalledSkills({ render, onOpenApp }: { render: Render; onOpenA
   const confirm = useConfirm()
   const userId = useSyncExternalStore(onAccountChange, () => replicaAccount().id)
   const confirmedReading = useShareAllConfirmed(userId)
-  if (opened) return <SkillFileView dir={opened.dir} name={opened.name} meta={opened.meta} onBack={() => setOpened(null)} />
+  if (opened) return <SkillFileView {...opened} onBack={() => setOpened(null)} />
   const reading = library.list
   if (reading.state !== 'value' || apps.state === 'unknown') {
     return render([], { loading: reading.state === 'unknown' || apps.state === 'unknown', error: reading.state === 'error' })
   }
-  const open = (skill: { dir: string; name: string }, meta: ReactNode) => () => setOpened({ dir: skill.dir, name: skill.name, meta })
+  const open = (skill: Opened['skill'], meta: ReactNode) => () => setOpened({ skill, meta })
   const added = reading.value.filter((skill) => skill.group === undefined)
   const imported = reading.value.filter((skill) => skill.group !== undefined)
   // Main list: the skills added in Gugu, each with its own switch.

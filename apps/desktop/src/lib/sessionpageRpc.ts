@@ -2,7 +2,7 @@ import type { RpcRouter } from '@main/rpc'
 import { observeHostClock } from './devices/hostClocks'
 import type { RemoteLibraryTransport } from '@renderer/features/apps/apps-host'
 import { SessionInputAdmissionError, sessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission'
-import { invokePhoneHost } from '../mobile/local-agent/phoneHostRpc'
+import { invokePhoneHost, localPhoneHostRoute } from '../mobile/local-agent/phoneHostRpc'
 import { rendererLogger } from '@/lib/log'
 import { FOLDED, type TimelinePages } from '@/components/session-watch/folded-pages'
 import { devicesModel, readCachedDevices } from '@/store/devicesCache'
@@ -56,6 +56,7 @@ import type {
 // node:fs 与 better-sqlite3(宿主侧的记录源),浏览器里首屏直接白屏 —— 实测过一次。
 import type { SessionpageSessionOptionsWithMenu } from '@main/core/session-timeline/session-model-menu'
 import { i18n } from '@/i18n/runtime'
+import { link } from '@/lib/connection/link'
 import { registerRemoteQuestionResponder } from '@/lib/questionCardRemote'
 
 /**
@@ -69,6 +70,8 @@ const log = rendererLogger('mobile/agent-watch')
 const hosts = new Map<string, SessionHostClient>()
 
 function reachable(deviceId: string): boolean {
+  // This phone's own host is in this phone, network or not.
+  if (localPhoneHostRoute(deviceId)) return true
   const device = readCachedDevices().find((row) => row.device_id === deviceId)
   // A one-moment decision outside rendering (is the link worth opening now).
   const snapshot = cloudSnapshotOf(cloudComputer.peek())
@@ -94,7 +97,7 @@ function host(deviceId: string): SessionHostClient {
   }
   let client = hosts.get(deviceId)
   if (!client) {
-    client = createSessionHostClient(openPhoneSessionHostPipe(deviceId), {
+    client = createSessionHostClient(openPhoneSessionHostPipe(deviceId, () => localPhoneHostRoute(deviceId)), {
       isReachable: () => reachable(deviceId),
       peerVersion: () => readCachedDevices().find(device => device.device_id === deviceId)?.capabilities?.app_version ?? null,
       subscribeReachability: (listener) => {
@@ -125,19 +128,14 @@ function host(deviceId: string): SessionHostClient {
 }
 
 /*
- * 网络回来 / 页面回到前台:没通着的窗口当场重开,❌ 等退避(断网期间一次次重连失败,退避已经攒到几十秒)。
- * 通着的不动:线死没死由 realtime 那层判(网络回来时问 socket 一拍心跳,见 realtimeChannel.ts),频道重订上时死了的窗口自己会关。
- * 由事件驱动,❌ 定时器、❌ 心跳(原来 keepalive 的那份职责交给这两个事件)。
+ * 链路回来 / 人回到 App:没通着的窗口当场重开,❌ 等退避(断网期间一次次重连失败,退避已经攒到几十秒)。
+ * 通着的不动:线死没死由 lib/connection 判,频道重新站住时死了的窗口自己会关。
  */
-if (typeof window !== 'undefined') {
-  const reopenClosed = () => {
-    for (const client of hosts.values()) if (client.state() !== 'open') client.reconnectNow({ automatic: true })
-  }
-  window.addEventListener('online', reopenClosed)
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') reopenClosed()
-  })
+const reopenClosed = () => {
+  for (const client of hosts.values()) if (client.state() !== 'open') client.reconnectNow({ automatic: true })
 }
+link.onBack(reopenClosed)
+link.onReturn(reopenClosed)
 
 function rpc(deviceId: string) {
   return createRPCClient<RpcRouter>((channel, ...args) => host(deviceId).api.invoke(channel, ...args))
@@ -165,7 +163,8 @@ function once(deviceId: string) {
   return createRPCClient<RpcRouter>(async (channel, ...args) => {
     if (!reachable(deviceId)) throw new SessionpageRpcError('unreachable', translateSessionMessage('deviceScope.unreachable', { device: deviceId.slice(0, 8) }))
     const sentAt = Date.now()
-    const reply = await callDeviceRpc<{ value: unknown; protocol?: number; now?: number }>(deviceId, SESSION_HOST_RPC.call,
+    const call = localPhoneHostRoute(deviceId)?.call ?? callDeviceRpc
+    const reply = await call<{ value: unknown; protocol?: number; now?: number }>(deviceId, SESSION_HOST_RPC.call,
       { channel, args, protocol: REMOTE_PROTOCOL_VERSION }, { timeoutMs: 12_000 })
     observeHostClock(deviceId, reply.result?.now, sentAt, Date.now())
     if (reply.error) throw new SessionpageRpcError(reply.error.code, reply.error.message)

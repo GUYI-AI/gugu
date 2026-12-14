@@ -1,3 +1,4 @@
+import { useRosters } from '@/lib/rosterChanges'
 import { useTranslation } from 'react-i18next'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { isRoomChat } from '@gugu/core/shared/ui/chatModels'
@@ -39,7 +40,7 @@ export function ChatConversationCard({ chat, name, avatar, isAgent, onClose, onI
   const { settings, update, setAvatarUrl } = useGroupChatSettings(room ? chat.id : null)
   const findHotkey = getEffectiveHotkey('app.find', getAppSettingValueSnapshot('keyboard'))
   const { identitiesById } = useChatStore('identitiesById')
-  const members = chat.member_user_ids
+  const members = useRosters(room ? [chat.id] : [])[chat.id]
   const addKind = chat.kind === 'topic' && chat.source_chat_id ? 'topic' : chat.kind === 'group' ? 'group' : null
   const canAdd = chat.status === 'active' && addKind !== null && groupInviteAccess(addKind, settings).showInvite
   // 设计稿名片第二行(群 / 话题):三个叠着的头像 + 「N 名成员」。私聊没有这一行。

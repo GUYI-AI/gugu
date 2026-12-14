@@ -1,5 +1,5 @@
 import type { SupportedLocale } from '@gugu/session-shared/format'
-import { subscribePrivateUserEventBus, unsubscribePrivateUserEventBus } from './realtimeChannel'
+import { listenAccount } from './connection'
 import { replica } from './replica'
 import { dataClient } from './supabase'
 
@@ -85,18 +85,13 @@ export const expertCatalog = replica({
     }
   },
   // @@@client-state-model, signal tier: experts write no account revision. Every write to the account's experts or its
-  // uses of them (any writer: its agents on any machine, the market) sends `expert_changed` to the account's bus; the
-  // catalog is read again on it, on a bus resubscription (a hint may have been missed) and on focus.
+  // uses of them (any writer: its agents on any machine, the market) sends `expert_changed` to the account's channel; the
+  // catalog is read again on it.
   fresh: Infinity,
-  refreshOnFocus: true,
+  toldBy: 'events',
   persist: { maxBytes: 256 * 1024, maxEntries: 1 },
   watch: {
-    start: (owner) => {
-      let resumed = false
-      const onSubscribed = () => { if (resumed) void expertCatalog.refresh(); resumed = true }
-      const handle = subscribePrivateUserEventBus(owner, 'expert_changed', () => { void expertCatalog.refresh() }, { onSubscribed })
-      return () => unsubscribePrivateUserEventBus(handle)
-    },
+    start: owner => listenAccount(owner, 'expert_changed', () => { void expertCatalog.refresh() }),
   },
 })
 

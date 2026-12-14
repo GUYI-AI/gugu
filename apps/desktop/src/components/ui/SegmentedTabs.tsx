@@ -1,4 +1,4 @@
-import { cva } from 'class-variance-authority'
+import { cva, type VariantProps } from 'class-variance-authority'
 import { useCallback, useId, useRef, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 import { useTranslation } from 'react-i18next'
@@ -12,7 +12,6 @@ const tabListVariants = cva('flex items-center', {
       underline: 'gap-[18px] border-b border-[var(--border-color)]',
     },
   },
-  defaultVariants: { variant: 'pill' },
 })
 
 const tabVariants = cva(
@@ -42,7 +41,6 @@ const tabVariants = cva(
         ),
       },
     },
-    defaultVariants: { variant: 'pill' },
   },
 )
 
@@ -95,7 +93,7 @@ export function SegmentedTabs<T extends string>({
   items: ReadonlyArray<SegmentedTabItem<T>>
   value: T
   onChange: (next: T) => void
-  variant?: 'pill' | 'underline'
+  variant?: NonNullable<VariantProps<typeof tabVariants>['variant']>
   ariaLabel: string
 }) {
   const { t } = useTranslation()

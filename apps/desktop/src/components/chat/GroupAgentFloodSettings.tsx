@@ -1,3 +1,4 @@
+import { AwaitingNetwork } from '@/components/connection/LinkDown';
 import { messageForUser } from '@/lib/userFacingError';
 import { useEffect, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -34,7 +35,7 @@ function TopicThresholds({ chatId }: { chatId: string }) {
     return () => { stopRoom(); stopTopics() }
   }, [chatId, selectedTopicId])
   return <>
-    {loading ? <p className="text-sm text-[var(--text-secondary)]">{t('common.loading')}</p> : null}
+    {loading ? <AwaitingNetwork><p className="text-sm text-[var(--text-secondary)]">{t('common.loading')}</p></AwaitingNetwork> : null}
     {error ? <div role="alert">
       {messageForUser(error)}
       <Button variant="ghost" size="sm" onClick={reload}>{t('common.retry')}</Button>

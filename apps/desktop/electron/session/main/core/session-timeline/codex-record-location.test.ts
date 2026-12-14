@@ -31,7 +31,7 @@ it.each([['0172', ''], ['0173', ''], ['0172', '_continuation'], ['0173', '_conti
   await writeFile(path, bytes);
   timeline.syncActiveTurn(null);
   await timeline.catchUp();
-  const messages = timeline.getSnapshot().turns.flatMap(turn => turn.items)
+  const messages = (await timeline.getSnapshot()).turns.flatMap(turn => turn.items)
     .flatMap(item => item.kind === 'message' && item.role === 'assistant' ? [item.text] : []);
   expect(messages).toContain('LATEST0316-R1 完成');
   expect(messages).toContain('LATEST0316-R2 真排队完成');
@@ -50,7 +50,7 @@ it.each([['0172', false], ['0173', false], ['0172', true], ['0173', true]])('col
   expect(location.locator.recordPath).toBeUndefined();
   const timeline = await createSessionTimeline(createSessionRecordSource(location.locator, { readMode: 'snapshot' }), { sessionId: 'legacy-cold' });
   cleanups.push(() => timeline.dispose());
-  const messages = timeline.getSnapshot().turns.flatMap(turn => turn.items)
+  const messages = (await timeline.getSnapshot()).turns.flatMap(turn => turn.items)
     .flatMap(item => item.kind === 'message' && item.role === 'assistant' ? [item.text] : []);
   expect(messages).toEqual(['LATEST0316-R1 完成', 'LATEST0316-R2 真排队完成']);
 });
@@ -68,7 +68,7 @@ it.each(['managed', 'fallback'])('preserves an unreported session lookup in the 
   if (!location.supported) throw new Error(location.reason);
   const timeline = await createSessionTimeline(createSessionRecordSource(location.locator, { readMode: 'snapshot' }), { sessionId: 'legacy-roots' });
   cleanups.push(() => timeline.dispose());
-  expect(timeline.getSnapshot().turns).toHaveLength(2);
+  expect((await timeline.getSnapshot()).turns).toHaveLength(2);
 });
 
 it('retains the original not-found error when an unreported record cannot be located', async () => {
@@ -117,7 +117,7 @@ it.each(['0172', '0173'])('follows a new segment across date directories in the 
   await writeFile(join(other, `rollout-2026-12-05T00-00-00-${providerSessionId}_newer.jsonl`), bytes.replaceAll('LATEST0316', 'WRONG_STORE'));
   await timeline.catchUp();
   expect(await source.recordPath?.()).toBe(next);
-  expect(timeline.getSnapshot().turns.flatMap(turn => turn.items).flatMap(item => item.kind === 'message' && item.role === 'assistant' ? [item.text] : []))
+  expect((await timeline.getSnapshot()).turns.flatMap(turn => turn.items).flatMap(item => item.kind === 'message' && item.role === 'assistant' ? [item.text] : []))
     .toEqual(['LATEST0316-R1 完成', 'LATEST0316-R2 真排队完成']);
 });
 
@@ -137,7 +137,7 @@ it.each(['0172', '0173'])('snapshot reads a compressed reported rollout without 
   const timeline = await createSessionTimeline(source, { sessionId: 'reported-compressed' });
   cleanups.push(() => timeline.dispose());
   expect(await source.recordPath?.()).toBe(recordPath + '.zst');
-  expect(timeline.getSnapshot().turns.flatMap(turn => turn.items).flatMap(item => item.kind === 'message' && item.role === 'assistant' ? [item.text] : []))
+  expect((await timeline.getSnapshot()).turns.flatMap(turn => turn.items).flatMap(item => item.kind === 'message' && item.role === 'assistant' ? [item.text] : []))
     .toEqual(['LATEST0316-R1 完成', 'LATEST0316-R2 真排队完成']);
 });
 
@@ -156,7 +156,7 @@ it.each([false, true])('resumes the same Codex file, but rebuilds the old projec
   const first = createSessionRecordSource(before.locator);
   cleanups.push(() => first.stop());
   await first.start({ onEntries: () => {}, onReset: () => {} });
-  const point = await first.resumePoint?.({ remainingBytes: 2 * 1024 * 1024 });
+  const point = await first.resumePoint?.();
   if (!point) throw new Error('missing Codex resume point');
   // v14 could contain the original reply verbatim. Even on the same inode it must be rebuilt.
   if (legacy) (point.data as { root: { data: { version: number } } }).root.data.version = 14;
@@ -197,7 +197,7 @@ it('reads a reported fork tail with its history_base prefix in a legacy store', 
   if (!location.supported) throw new Error(location.reason);
   const timeline = await createSessionTimeline(createSessionRecordSource(location.locator, { readMode: 'snapshot' }), { sessionId: 'fork' });
   cleanups.push(() => timeline.dispose());
-  const messages = timeline.getSnapshot().turns.flatMap(turn => turn.items)
+  const messages = (await timeline.getSnapshot()).turns.flatMap(turn => turn.items)
     .flatMap(item => item.kind === 'message' && item.role === 'assistant' ? [item.text] : []);
   expect(messages).toEqual(['LATEST0316-R1 完成', 'LATEST0316-R2 真排队完成', 'FORK2075-R1 完成', 'FORK2075-R2 真排队完成']);
 });
@@ -229,6 +229,6 @@ it('loads a subagent from a legacy store while the parent uses its reported file
   if (!location.supported) throw new Error(location.reason);
   const timeline = await createSessionTimeline(createSessionRecordSource(location.locator, { readMode: 'snapshot' }), { sessionId: 'cross-store-parent' });
   cleanups.push(() => timeline.dispose());
-  expect(timeline.getSnapshot().turns.flatMap(turn => turn.items).find(item => item.kind === 'spawn-subagent-tool-call'))
+  expect((await timeline.getSnapshot()).turns.flatMap(turn => turn.items).find(item => item.kind === 'spawn-subagent-tool-call'))
     .toMatchObject({ agentStatus: 'completed', outputText: 'CHILD_RESULT', reasoningText: 'CHILD_THOUGHT' });
 });

@@ -31,6 +31,14 @@ function subscribe(listener: () => void): () => void {
   }
 }
 
+const seen = new Set<(chatIds: readonly string[]) => void>()
+/** These conversations just came before the person: put on screen, or the app came to the front with them on it. */
+export function onChatsSeen(listener: (chatIds: readonly string[]) => void): () => void {
+  seen.add(listener)
+  const stop = subscribe(() => { if (appActive) listener([...shownByReporter.values()].map(shown => shown.chatId)) })
+  return () => { stop(); seen.delete(listener) }
+}
+
 /**
  * 「当前那一个」对话(回前台先补拉谁、搜索默认搜谁):焦点所在那扇窗里最后报的那个;哪扇都没有焦点 = 最后报的那个。
  * 「人看没看见」不用它,用 isChatOnScreen(摆着的每一个都算)。
@@ -87,6 +95,7 @@ export function useReportChatOnScreen(shown: string | null, doc: Document | null
   useEffect(() => {
     if (!shown) return
     shownByReporter.set(reporter, { chatId: shown, doc })
+    if (appActive) for (const listener of seen) listener([shown])
     return () => { shownByReporter.delete(reporter) }
   }, [reporter, shown, doc])
 }
