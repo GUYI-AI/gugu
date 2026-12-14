@@ -152,26 +152,10 @@
 [data-phone-shell] .gg-list-row-body { gap: var(--spacing-xs); }
 [data-phone-shell] :is(.gg-list-row-line, .gg-section-label) { gap: var(--spacing-sm); }
 
-/* 消息与伙伴使用同一条内缩分隔线：从实际文字起点到屏幕右缘，分组末行不画。
-   线贴行底，不额外占高度；空预览的标题仍随头像垂直居中(owner 10-26 试用反馈)。 */
+/* The phone inbox has no row dividers (k-1). Keep one-line titles centered in the row. */
 [data-phone-shell] [data-notification-original-list] [role='listbox'] > .gg-list-row > .gg-list-row-body {
-  position: relative;
   align-self: stretch;
   justify-content: center;
-}
-
-/* Drawn by the next row on its first pixel above itself, which is the previous row's last pixel (rows are positioned, the
-   later one paints on top): the same line as "a row followed by a row" without :has(), which WebView < 105 drops. */
-[data-phone-shell] [data-notification-original-list] [role='listbox'] > .gg-list-row + .gg-list-row > .gg-list-row-body::before {
-  content: '';
-  position: absolute;
-  inset-inline-start: 0;
-  inset-inline-end: calc(-1 * var(--spacing-lg));
-  top: calc(-1 * var(--spacing-sm) - 1px);
-  transform: scaleY(.5);
-  height: 1px;
-  background: var(--border-subtle);
-  pointer-events: none;
 }
 
 [data-phone-shell] .gg-pane-actions { gap: var(--spacing-xs); }

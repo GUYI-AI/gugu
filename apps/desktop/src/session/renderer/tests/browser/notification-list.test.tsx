@@ -19,6 +19,7 @@ import '@/i18n/registerMainCatalog'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
 import '@/mobile/phone-shell.css'
+import '@/mobile/phone-look.css'
 
 const state = vi.hoisted(() => ({ mobile: false }))
 const markSeen = vi.hoisted(() => vi.fn(async () => {}))
@@ -72,6 +73,9 @@ it('the phone\'s list header keeps its bell/badge inside the pane and retains ch
   const headerBox = header.getBoundingClientRect()
   const badgeBox = badge.getBoundingClientRect()
   expect(badge.textContent).toBe('99+')
+  expect(bell.getAttribute('aria-pressed')).toBe('false')
+  expect([bell.offsetWidth, bell.offsetHeight]).toEqual([44, 44])
+  expectBellFace(bell)
   expect(badgeBox.left).toBeGreaterThanOrEqual(headerBox.left)
   expect(badgeBox.right).toBeLessThanOrEqual(headerBox.right)
   expect(badgeBox.top).toBeGreaterThanOrEqual(headerBox.top)
@@ -84,6 +88,12 @@ it('the phone\'s list header keeps its bell/badge inside the pane and retains ch
   await userEvent.click(bell)
   await until('the global notification list is visible', () => !!harness.container.querySelector('[data-testid="notification-list"]'))
   expect(harness.container.querySelector('[data-notification-original-list]')).toBe(original)
+  for (const id of ['notification-back', 'notification-mark-all-read']) {
+    const pill = harness.container.querySelector<HTMLElement>(`[data-testid="${id}"]`)!
+    const face = getComputedStyle(pill, '::before')
+    expect([pill.offsetHeight, face.top, face.bottom]).toEqual([44, '4px', '4px'])
+    expect(face.boxShadow).toContain('inset')
+  }
   // Both ways back: the list's own worded button, and the bell again.
   await userEvent.click(harness.container.querySelector<HTMLButtonElement>('[data-testid="notification-back"]')!)
   await until('the back button closes the list', () => bell.getAttribute('aria-pressed') === 'false' && !harness.container.querySelector('[data-testid="notification-list"]'))
@@ -94,6 +104,12 @@ it('the phone\'s list header keeps its bell/badge inside the pane and retains ch
   expect(scroller.clientHeight).toBe(height)
   expect(scroller.scrollTop).toBe(87)
 })
+
+function expectBellFace(bell: HTMLButtonElement) {
+  const face = getComputedStyle(bell, '::before')
+  expect([face.top, face.right, face.bottom, face.left]).toEqual(['4px', '4px', '4px', '4px'])
+  expect(face.backgroundColor).not.toBe('rgba(0, 0, 0, 0)')
+}
 
 it('the desktop sidebar\'s foot keeps the bell badge inside the window', async () => {
   state.mobile = false

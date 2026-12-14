@@ -79,15 +79,16 @@
 [data-phone-shell] .gg-phone-running-only[aria-pressed='true'] > span { background: var(--fg); color: var(--bg); }
 [data-phone-shell] [data-phone-root-list='chats'] .gg-pane-actions { gap: 0; }
 [data-phone-shell] [data-phone-root-list='chats'] .gg-pane-actions .gg-icon-btn { color: var(--fg); }
-[data-phone-shell] .gg-phone-filters button:not(.gg-phone-running-only)::before {
+[data-phone-shell] .gg-phone-filters button:not(.gg-phone-running-only)::before,
+[data-phone-shell] [data-phone-notification-pill]::before {
   content: '';
   position: absolute;
   z-index: -1;
   border-radius: 100px;
-  background: var(--phone-glass);
-  box-shadow: var(--phone-glass-shadow);
-  -webkit-backdrop-filter: var(--phone-blur);
-  backdrop-filter: var(--phone-blur);
+  background: var(--phone-header-glass);
+  box-shadow: var(--phone-header-glass-shadow);
+  -webkit-backdrop-filter: var(--phone-header-blur);
+  backdrop-filter: var(--phone-header-blur);
   pointer-events: none;
 }
 [data-phone-shell] [data-phone-root-list] .gg-pane-actions .gg-icon-btn:is([data-on], [aria-expanded='true'])::before,
@@ -178,17 +179,30 @@
   top: 0;
   box-shadow: 0 0 0 1px var(--bg);
 }
-[data-phone-shell] [data-notification-slot='list'] > :first-child { padding: 2px 19px 8px; gap: 8px; }
-[data-phone-shell] [data-notification-slot='list'] > :first-child button {
-  min-height: 44px;
-  margin: 0;
-  padding-inline: 4px;
+[data-phone-shell] [data-phone-notification-controls] { padding: 0 12px; gap: 8px; }
+[data-phone-shell] [data-phone-notification-pill] {
+  position: relative;
+  isolation: isolate;
+  min-height: var(--phone-header-hit-size);
+  padding: 0 12px;
   gap: 4px;
-  border-radius: 16px;
+  border-radius: var(--radius-capsule);
   font-size: var(--phone-label);
   line-height: var(--phone-label-line);
+  color: var(--fg);
+  background: transparent;
 }
-[data-phone-shell] [data-notification-slot='list'] .gg-phone-notification-back { transform: translateY(-8px); }
+[data-phone-shell] [data-phone-notification-pill]::before {
+  inset: var(--phone-header-inset) 0;
+  box-shadow: inset 0 0 0 1px var(--border), var(--phone-header-glass-shadow);
+}
+[data-phone-shell] [data-phone-notification-pill]:active::before {
+  background: linear-gradient(var(--phone-select), var(--phone-select)), var(--phone-header-glass);
+}
+[data-phone-shell] .gg-pane-actions [data-notification-slot='toggle'] [data-phone-header-round] { color: var(--fg); }
+[data-phone-shell] .gg-pane-actions [data-notification-slot='toggle'] [data-on]::before {
+  background: linear-gradient(var(--phone-select), var(--phone-select)), var(--phone-header-glass);
+}
 [data-phone-shell] [data-notification-scroll] { padding-bottom: var(--phone-nav-clearance); }
 :root[data-phone-root] :is(.gg-phone-plus-menu, .gg-phone-filter-menu) {
   padding: 8px;

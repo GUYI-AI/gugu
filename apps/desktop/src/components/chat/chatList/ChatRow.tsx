@@ -90,6 +90,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
   const shownName = useShownAgentName({ name: displayName, createdAt: isAgentChat ? peerIdentity?.created_at ?? undefined : undefined })
   const preview = chatPreviewText(chat, latestCall, resolveLink) || (!latestCall && !isRoom && !chat.last_message_at && peerIdentity?.type === 'human' ? t('chatPreview.empty') : '')
   const newsDot = chatLineNews(chat, unreadCount)
+  // The phone pushes a separate page. Keep the current chat for navigation, not a persistent row tint.
 
   return (
     <>
@@ -100,7 +101,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
         data-join={joinPos}
         data-join-on={joinOnScreen || undefined}
         data-unread-message-id={chat.first_unread?.message_id ?? undefined}
-        selected={isActive}
+        selected={isActive && !mobile}
         pinned={chat.is_pinned}
         emphasis={unreadCount > 0 || newsDot}
         mobile={mobile}
