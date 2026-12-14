@@ -2,7 +2,8 @@ import { SquareArrowRight } from '@/lib/icons'
 import { ConnectionStatus } from '@/components/connection/ConnectionStatus'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { messageActionItems } from './messageActionItems'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { onlineManager } from '@tanstack/react-query'
 import { readOnce, refreshFailure, useReplica, useReplicaFetching, valueOf } from '../../lib/replica'
 import { chatFileMetadata } from '../../lib/fileMetadataReplica'
 import { bindFileViewerMenu } from '../preview/file-viewer-menu'
@@ -207,8 +208,17 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
   const latest = useReplica(chatFileMetadata, currentId ? [currentId] : null)
   const fetchingMetadata = useReplicaFetching(chatFileMetadata, currentId ? [currentId] : null)
   const metadata = valueOf(latest)
-  // Always start with the opener's bytes (local-first), even if a newer metadata read is already available.
-  const revision = result !== null && shownResource.current === resource && metadata?.status === 'ready' ? metadata.revision : null
+  // @@@cold-open - the first read starts with the opener's file (local-first), even if a newer metadata read is already
+  // available. An opener that knew only the message's envelope may have the wrong type: an envelope carries its bytes'
+  // type, which another name with the same bytes may have set (a shared `clip.MP4` whose bytes were first `earlier.txt`
+  // says text/plain). When that type and the file's name disagree on how it is shown, the first read waits for the file's
+  // own answer while one can come (online, react-query's line; offline the opener's file is read), so a video is streamed
+  // as a video, not read whole as text.
+  const byName = classifyDocumentPreview({ fileName: openedFile.fileName, mimeType: '' })
+  const coldOpen = currentId !== null && openedFile.fileMetadata?.status !== 'ready' && byName !== 'unsupported' && byName !== classifyDocumentPreview(openedFile)
+  const revision = (result !== null || coldOpen) && shownResource.current === resource && metadata?.status === 'ready' ? metadata.revision : null
+  const online = useSyncExternalStore(onlineManager.subscribe.bind(onlineManager), () => onlineManager.isOnline())
+  const waitingForType = coldOpen && result === null && !revision && latest.state === 'unknown' && online
   const latestFailure = refreshFailure(latest)
   const refusal = useMemo(() => metadataRefusal(metadata, latestFailure), [latestFailure, metadata])
   const readingFile = currentId && revision ? { ...openedFile, fileName: revision.file_name, mimeType: revision.content_type, sizeBytes: revision.size_bytes, fileMetadata: metadata,
@@ -310,6 +320,8 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
     setProgress(undefined)
     setSlow(false)
     const saying = setTimeout(() => { if (live) setSlow(true) }, READING_SAID_AFTER_MS)
+    // A cold open's first read starts with the file's own answer (`@@@cold-open`); until then it is only being prepared.
+    if (waitingForType) return () => { live = false; clearTimeout(saying) }
     const source = readingFile.source
     // @@@link-back - one listener for this read and what it says, from its start to the next read: no timer guesses when.
     // A return while the transfer still spends its retries is marked (`backWhileReading`); once a failure the line caused is
@@ -381,7 +393,7 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
     )
     return () => { live = false; clearTimeout(saying); stopBack() }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- source and the current record identify the bytes; attempt reads them again
-  }, [readKey, resource, contentRevision, refusal, currentId, readingKind, readingFile.document, message?.id, message?.chat_id, t, attempt, refreshAttempt])
+  }, [readKey, resource, contentRevision, refusal, currentId, readingKind, readingFile.document, message?.id, message?.chat_id, t, attempt, refreshAttempt, waitingForType])
   const renewVideo = async (video: HTMLVideoElement) => {
     const current = read
     if (video.dataset.renewing) return
