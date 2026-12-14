@@ -239,12 +239,18 @@ describe('local-session taskpage delivery owner', () => {
     expect(enqueue).toHaveBeenCalledWith('conv-opencode', { text: 'hello', agentUserId: 'agent-opencode', sources })
     expect(opencodeSend).not.toHaveBeenCalled()
 
-    // pi is typed into: the reader injects it directly, as before.
+    // pi is typed into: the reader injects it directly. A unit with cloud sources is then kept by session-life as
+    // accepted (it owes the receipt, and a later pull finds it claimed); one without sources has nothing to owe.
+    const record = vi.spyOn(emdashAgentRegistry, 'recordTypedInbox').mockReturnValue(undefined)
     expect(router.queuesInbox('agent-pi')).toBe(false)
     await expect(router.injectForAgentWithCompletion('agent-pi', { id: 'pull-2', text: 'hi' })).resolves.toBe('accepted')
-    expect(piSend).toHaveBeenCalledOnce()
+    await expect(router.injectForAgentWithCompletion('agent-pi', { id: 'pull-3', text: 'hello', sources }))
+      .resolves.toMatchObject({ verdict: 'enqueued' })
+    expect(record).toHaveBeenCalledExactlyOnceWith('conv-pi', { text: 'hello', agentUserId: 'agent-pi', sources })
+    expect(piSend).toHaveBeenCalledTimes(2)
     expect(enqueue).toHaveBeenCalledOnce()
     enqueue.mockRestore()
+    record.mockRestore()
   })
 
   it('uses the conversation-keyed owner as the only injection authority', async () => {

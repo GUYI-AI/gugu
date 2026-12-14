@@ -43,7 +43,7 @@ function defaultMarkRead(
     rpc(
       fn: 'mark_read_on_deliver',
       args: Record<string, unknown>
-    ): PromiseLike<{ error: { message: string } | null; status: number }>
+    ): PromiseLike<{ error: { message: string; code?: string } | null; status: number }>
   }
   return async (input) => {
     const { error, status } = await client.rpc('mark_read_on_deliver', {
@@ -51,7 +51,8 @@ function defaultMarkRead(
       p_message_id: input.messageId,
       p_user_id: input.agentUserId
     })
-    // The HTTP status travels with the error (0: no answer at all): the reader retries only that or a 5xx (agentInboxReader).
-    if (error) throw Object.assign(new Error(error.message), { status })
+    // The HTTP status (0: no answer at all) and the SQLSTATE travel with the error: session-life tells a refusal from a
+    // failure by them (@@@owed-reads).
+    if (error) throw Object.assign(new Error(error.message), { status, code: error.code })
   }
 }

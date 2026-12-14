@@ -1231,6 +1231,7 @@ export async function closeInboxRows(agentUserId: string, sources: readonly Agen
   // One call a row: the cloud function holds one row's lock and nothing else, so it cannot deadlock with another writer.
   const close = deps.closeRows ?? (async (input: InboxRowsClosed) => {
     for (const messageId of input.messageIds) {
+      if (deps.stillCurrent && !await deps.stillCurrent()) throw new Error('The account changed before this row was said')
       await identityRpc('agent_inbox_mark', { p_agent_user_id: input.agentUserId, p_message_id: messageId, p_what: 'closed', p_reason: input.reason }, deps.accessToken)
     }
   })

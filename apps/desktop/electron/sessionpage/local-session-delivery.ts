@@ -353,6 +353,7 @@ export const localSessionDeliveryTarget: SessionpageDeliveryTarget = {
     return !!owner && !!resolveSessionpageSessionIntegration(owner.providerId, 'tui').nativeInput
   },
   enqueueInbox: (sessionId, unit) => emdashAgentRegistry.enqueueInbox(sessionId, unit),
+  recordTypedInbox: (sessionId, unit) => emdashAgentRegistry.recordTypedInbox(sessionId, unit),
 }
 
 /**

@@ -26,6 +26,9 @@ interface EmdashDeliveryBridge {
   /** The host's session lifecycle owner: its one queue entry. */
   sessionLife(): {
     enqueue(input: { sessionId: string; text: string; kind: 'inbox-batch'; sources: readonly (AgentInboxSource & { agentUserId: string })[] }): { seq: number; state: 'queued' | 'dispatching' | 'accepted' | 'failed' | 'unknown' }
+    recordTypedInbox(input: { sessionId: string; text: string; sources: readonly (AgentInboxSource & { agentUserId: string })[] }): void
+    wakeOwedReads(): void
+    generation(): number
   }
   /** @@@4526B 宿主 ACP 通道的取消口。 */
   cancelEmdashTurn?(sessionId: string): Promise<boolean>
@@ -305,6 +308,17 @@ class EmdashAgentRegistry {
     const key = `${sessionId}:${seq}`
     return new Promise((resolve, reject) => this.inboxWaiters.set(key, [...this.inboxWaiters.get(key) ?? [], { resolve, reject }]))
   }
+
+  /** A terminal that is typed into took this unit: session-life keeps it as accepted and owes its receipt. */
+  recordTypedInbox(sessionId: string, unit: { text: string; agentUserId: string; sources: readonly AgentInboxSource[] }): void {
+    if (!this.bridge) throw new Error(`session-page delivery bridge unavailable — cannot record into ${sessionId}`)
+    this.bridge.sessionLife().recordTypedInbox({ sessionId, text: unit.text, sources: unit.sources.map((source) => ({ ...source, agentUserId: unit.agentUserId })) })
+  }
+
+  wakeOwedReads(): void { this.bridge?.sessionLife().wakeOwedReads() }
+
+  /** The session-life owner generation (moves at sign-in and sign-out); null before the bridge is installed. */
+  ownerGeneration(): number | null { return this.bridge?.sessionLife().generation() ?? null }
 
   /** session-life settled these inbox rows: their units complete, or fail with what the host disclosed. */
   settleInbox(rows: readonly { sessionId: string; seq: number }[], failure?: unknown): void {

@@ -116,14 +116,13 @@ export function enqueuePending(input: EnqueuePending): EnqueueReceipt {
   }, { behavior: 'immediate' });
 }
 
-/** Claimed sources, with whether their row is open. Exclude accepted rows still awaiting a read marker:
- * the reader may refetch the exact batch and retry the marker. Other frozen batches must never overlap. */
+/** Claimed sources, with whether their row is open. An accepted row still awaiting its read marker is claimed too: its
+ * receipt is session-life's to say (@@@owed-reads), so the reader never hands it over again. Frozen batches never overlap. */
 export function claimedSessionSources(sessionId: string, sourceMessageIds: readonly string[]): ReadonlyMap<string, boolean> {
   if (!sourceMessageIds.length) return new Map();
   return new Map(db.select({ id: sessionPendingSource.sourceMessageId, state: sessionPending.state, settledAt: sessionPending.settledAt })
     .from(sessionPendingSource).innerJoin(sessionPending, eq(sessionPending.seq, sessionPendingSource.seq))
     .where(and(eq(sessionPendingSource.sessionId, sessionId), inArray(sessionPendingSource.sourceMessageId, [...sourceMessageIds]))).all()
-    .filter(row => row.state !== 'accepted' || row.settledAt !== null)
     .map(row => [row.id, row.state === 'queued' || row.state === 'dispatching']));
 }
 

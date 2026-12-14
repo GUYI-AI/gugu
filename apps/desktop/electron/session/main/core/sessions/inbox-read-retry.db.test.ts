@@ -25,16 +25,18 @@ const message: AgentInboxUnreadRow = {
   threadRootId: null, isThreadRoot: false, createdAt: '2026-11-05T08:26:10Z',
 };
 
-it('an accepted message whose read receipt failed says nothing in the chat and is marked read by the next pull', async () => {
+it('an accepted message whose read receipt failed says nothing in the chat, is not handed over again, and is marked read when the host wakes', async () => {
   const read = new Set<string>();
   let receiptFails = true;
   const postDisclosure = vi.fn(async () => {});
+  let handed = 0;
   const deps: AgentInboxReaderDeps = {
     accessToken: 'fixture',     fetchUnread: async () => read.has(message.id) ? [] : [message],
     claimedSources: (_agent, ids) => claimedSessionSources('s', ids),
     queuesInbox: () => true,
     inject: async input => {
-      life.enqueue({ sessionId: 's', text: input.text, kind: 'inbox-batch', sources: input.sources!.map(source => ({ ...source, agentUserId: AGENT })) });
+      handed += 1;
+      lifeStore.enqueue({ sessionId: 's', text: input.text, kind: 'inbox-batch', sources: input.sources!.map(source => ({ ...source, agentUserId: AGENT })) });
       return 'enqueued';
     },
     markRead: async input => {
@@ -48,6 +50,7 @@ it('an accepted message whose read receipt failed says nothing in the chat and i
     forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
     markRead: row => markInboxRowsRead(AGENT, row.sources, deps), letGo: async () => {}, reportFailure: async () => {},
     publish: vi.fn(), removed: vi.fn(), failed: vi.fn(), now: Date.now });
+  await life.signIn(HUMAN);
 
   await pullAgentInbox(AGENT, deps);
   const [queued] = lifeStore.unaccepted('s');
@@ -59,10 +62,13 @@ it('an accepted message whose read receipt failed says nothing in the chat and i
   expect(read.size).toBe(0);
   expect(postDisclosure).not.toHaveBeenCalled();
 
-  // The next pull refetches the still-unread message; the duplicate retries the read receipt instead of being dropped.
-  receiptFails = false;
+  // The next pull sees the still-unread message claimed: it is not handed over again. The receipt is session-life's.
   await pullAgentInbox(AGENT, deps);
-  await until('the refetch writes the read receipt', () => [...read], ids => ids.length === 1);
+  expect(handed).toBe(1);
+  // The host wakes (a resume, a reconnect, any pull trigger): what is owed is said now, not at the next round.
+  receiptFails = false;
+  life.wakeOwedReads();
+  await until('the wake writes the read receipt', () => [...read], ids => ids.length === 1);
   expect([...read]).toEqual([message.id]);
   await until('the row is settled', () => lifeStore.acceptedUnsettled('s'), seqs => seqs.length === 0);
   expect(lifeStore.unaccepted('s')).toHaveLength(0);
@@ -113,4 +119,21 @@ it('an owed read receipt is said again by the sweep with no pull and no new mess
     await vi.advanceTimersByTimeAsync(10 * 60_000); await flush();
     expect(said.length).toBe(count + 1);
   } finally { vi.useRealTimers(); }
+});
+
+it('a unit typed into a terminal is kept as accepted: claimed for later pulls, and its receipt owed until it lands', async () => {
+  let fails = true;
+  const read: string[] = [];
+  const life: SessionLife = new SessionLife({ logger: { info: () => {} }, sessions: () => ['s'], store: () => lifeStore, adapter: () => { throw new Error('Must not start a provider'); },
+    forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
+    markRead: async row => { if (fails) throw Object.assign(new Error('fetch failed'), { status: 0 }); read.push(...row.sources.map(source => source.row.id)); },
+    letGo: async () => {}, reportFailure: async () => {}, publish: vi.fn(), removed: vi.fn(), failed: vi.fn(), now: Date.now });
+  await life.signIn(HUMAN);
+  life.recordTypedInbox({ sessionId: 's', text: 'typed', sources: [{ row: message, agentUserId: AGENT }] as never });
+  await until('the failed receipt is owed', () => lifeStore.acceptedUnsettled('s'), seqs => seqs.length === 1);
+  expect(claimedSessionSources('s', [message.id]).has(message.id)).toBe(true);
+  fails = false;
+  life.wakeOwedReads();
+  await until('the wake settles it', () => lifeStore.acceptedUnsettled('s'), seqs => seqs.length === 0);
+  expect(read).toEqual([message.id]);
 });

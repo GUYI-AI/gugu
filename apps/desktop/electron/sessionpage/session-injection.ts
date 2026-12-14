@@ -108,6 +108,8 @@ export interface SessionpageDeliveryTarget {
   enqueueInbox?(sessionId: string, unit: { text: string; agentUserId: string; sources: readonly AgentInboxSource[] }): Promise<void>
   /** Whether this session's inbox goes through `enqueueInbox`; absent = every session of a target that has it. */
   queuesInbox?(sessionId: string): boolean
+  /** A typed-into terminal took this unit: kept as accepted by session-life, which owes its receipt (@@@owed-reads). */
+  recordTypedInbox?(sessionId: string, unit: { text: string; agentUserId: string; sources: readonly AgentInboxSource[] }): void
 }
 
 export type SessionpageSessionMessage = {
@@ -516,7 +518,10 @@ export class SessionpageLocalDeliveryRouter {
     }
     const accepted = await this.injectIntoSession(sessionId, message, { route: 'agentInbox.injectForAgent', agentUserId })
     if (accepted === false) return 'not-live'
-    if (accepted === true) return 'accepted'
+    // Typed in: its receipt is session-life's from here (the reader does not write it inside its pull).
+    const owned = !!mappedOwner.recordTypedInbox && !!message.sources?.length
+    if (owned) mappedOwner.recordTypedInbox!(sessionId, { text: message.text, agentUserId, sources: message.sources! })
+    if (accepted === true) return owned ? { verdict: 'enqueued', completion: Promise.resolve() } : 'accepted'
     // Detached completion is deliberately outside the sender's admission contract. Consume
     // provider failures here so a rejected target turn cannot become an unhandled rejection.
     void accepted.completion.catch((error: unknown) => {
@@ -527,7 +532,7 @@ export class SessionpageLocalDeliveryRouter {
         error: error instanceof Error ? error.message : String(error),
       }, 'session-page inbox provider completion failed after admission')
     })
-    return { verdict: 'accepted', completion: accepted.completion }
+    return { verdict: owned ? 'enqueued' : 'accepted', completion: accepted.completion }
   }
 
 }

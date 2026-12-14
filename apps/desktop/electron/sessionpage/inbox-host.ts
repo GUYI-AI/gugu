@@ -4,6 +4,7 @@ import { kickAgentInboxPull, type AgentInboxReaderDeps, type AgentInboxSource } 
 import { agentInboxDepsFromBridge, resolveGuguIds as resolveGuguIdsForInbox } from '@gugu/core/local/agent/deviceCommandRuntime'
 import { createLogger } from '../lib/logger'
 import { kickInboxWhenAuthed } from './agent-inbox-kick'
+import { emdashAgentRegistry } from './emdash-agent-registry'
 import type { SessionpageLocalDeliveryRouter } from './session-injection'
 
 /** The part of a session-life pending row this reads: its inbox sources, each with the agent it was for. */
@@ -20,6 +21,8 @@ export function createSessionInboxHost({
   // #7225 登录态丢失（含续期被拒）由 kickInboxWhenAuthed 记录，不拖住触发它的启动脚步。
   // 读者入口共用，每次拉取用当时的登录态。
   function kickInboxForAgent(agentUserId: string, trigger: string, bootTaskId = ''): void {
+    // Whatever woke a pull (resume, reconnect, a message) also says the read receipts still owed, once.
+    emdashAgentRegistry.wakeOwedReads()
     void kickInboxWhenAuthed({
       agentUserId,
       trigger,
@@ -60,7 +63,8 @@ export function createSessionInboxHost({
       if (batch) batch.push(source)
       else byAgent.set(agentUserId, [source])
     }
-    const stillCurrent = async () => (await getAuth())?.userId === auth.userId
+    const generation = emdashAgentRegistry.ownerGeneration()
+    const stillCurrent = async () => emdashAgentRegistry.ownerGeneration() === generation
     for (const [agentUserId, sources] of byAgent) await settle(agentUserId, sources, { ...inboxDepsFor(auth, 'session-life'), stillCurrent })
   }
 
