@@ -31,6 +31,8 @@ type MemberReadSeqsStore = {
 type ChatLine = MemberReadSeqsStore & {
   userId: string
   chatId: string
+  /** A topic's group (its source), if known now (@@@head-gaps). */
+  group?: () => string | null
   /** The thread this line shows (null = its main timeline); only that thread's replies reach the thread view. */
   threadRootId: () => string | null
   setThreadMessages: Dispatch<SetStateAction<MessageItem[]>>
@@ -101,6 +103,7 @@ export function attachChatLine(line: ChatLine, at: ConversationConnection = conn
       openedAt = Math.max(floor, ...rows.map(row => row.seq))
     },
     eventsSince: ev => conversationEventsSince(userId, chatId, ev),
+    group: line.group,
     floor: () => rosterVersion(userId, chatId),
     ready: line.ready,
     read,

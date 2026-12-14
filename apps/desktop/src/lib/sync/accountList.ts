@@ -18,7 +18,7 @@ import { clearChatRemovalFacts, publishChatRemovalFacts } from '../chatRemovalBr
 import * as channels from '../connection'
 import { requests } from '../connection/clock'
 import { link } from '../connection/link'
-import { attachMyCopies, conversationBehind, isConversationCurrent, noteConversationGroup, noteHeadGap } from '../conversationChannel'
+import { attachMyCopies, conversationBehind, forgetHeadGaps, isConversationCurrent, noteHeadGap } from '../conversationChannel'
 import { imSelectors, storeConversations, storeRosters, type AccountImRepository } from '../imRepository'
 import { IdentityWriteError } from '../localSyncDb'
 import { rendererLogger } from '../log'
@@ -323,8 +323,6 @@ export function createAccountList(at: {
         const c = table.get(key)
         if (!c) continue
         inView(key)
-        const chat = c.chat?.value
-        if (chat?.kind === 'topic' && chat.source_chat_id) noteConversationGroup(viewerId, key, chat.source_chat_id) // @@@head-gaps
         // An open conversation follows its own channel; a message its list heard of that it has not is asked of it (@@@behind).
         if (c.base || c.tail.length) conversationBehind(viewerId, key, lineOf(c).latest_seq)
       }
@@ -364,6 +362,8 @@ export function createAccountList(at: {
       view.flush()
       return view.rows().filter(row => ids.includes(row.id))
     },
+    /** A topic's group (its source), as my list has it; null for another kind, or one it does not hold. */
+    groupOf(id: string): string | null { const chat = table.get(id)?.chat?.value; return chat?.kind === 'topic' ? chat.source_chat_id : null },
     /** One I just made, joined or opened is drawn at once; the server's `joined` for it brings its row. */
     opened(chat: Parameters<typeof firstRow>[0]): void { table.write([{ kind: 'opened', row: firstRow(chat) }]); view.flush() },
     /** My own leaving or archiving, as the server answered it. */
@@ -387,6 +387,7 @@ export function createAccountList(at: {
       requests.done(PEOPLE)
       clearChatRemovalFacts()
       forgetArchivedGroups()
+      forgetHeadGaps(viewerId)
       for (const stop of [...stops, accountLog.stop, rosters.stop, list.stop, view.stop, writes.stop]) stop()
     },
   }
