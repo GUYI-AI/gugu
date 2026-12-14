@@ -753,9 +753,12 @@ function watchHere(ctx, roots) {
   state.unwatch = watching.length ? () => watching.forEach((stop) => stop()) : null
 }
 
+const phoneChatFilePreview = (ctx = state.ctx) => Boolean(ctx?.file?.chat && ctx.viewState?.phoneChatFilePreview === true)
+
 async function applyContext(ctx) {
   const previous = state.ctx
   state.ctx = ctx
+  document.body.classList.toggle('phone-chat-text-preview', phoneChatFilePreview(ctx))
   hearOpenInApps()
   hearTerminalOffers()
   const restored = !previous || previous.file?.id !== ctx.file?.id || previous.tabId !== ctx.tabId || previous.viewState?.folder !== ctx.viewState?.folder || previous.viewState?.reveal !== ctx.viewState?.reveal ? ctx.viewState : undefined
@@ -854,7 +857,8 @@ function renderChrome() {
   $('page-back').title = back
   $('page-back').setAttribute('aria-label', back)
   // Nothing to go back to on screen (the conversation is beside it): no button that does nothing.
-  $('page-back').hidden = !state.ctx?.navigation?.canBack
+  $('page-back').hidden = !phoneChatFilePreview() && !state.ctx?.navigation?.canBack
+  renderPhoneTextActions()
   $('select-files').textContent = state.selecting || state.picked.size ? t.pickDone : t.pick
   renderTools()
   $('new-label').textContent = t.new
@@ -4492,6 +4496,24 @@ function showDocMessage(message) {
   showEntry(null)
 }
 
+function renderPhoneTextActions() {
+  const entry = phoneChatFilePreview() ? state.shown : null
+  const meta = $('phone-text-meta')
+  const extension = entry && /\.([A-Za-z0-9]{1,8})$/.exec(entry.name)?.[1]?.toUpperCase()
+  document.body.classList.toggle('phone-chat-plain-text', extension === 'TXT')
+  meta.textContent = entry ? [extension, sizeOf(entry.size)].filter(Boolean).join(' · ') : ''
+  meta.hidden = !meta.textContent
+  for (const [id, label, visible] of [
+    ['phone-text-share', state.t.forward, !!entry && canForward()],
+    ['phone-text-download', state.t.download, !!entry],
+  ]) {
+    const button = $(id)
+    button.hidden = !visible
+    button.title = label
+    button.setAttribute('aria-label', label)
+  }
+}
+
 function showEntry(entry) {
   state.shown = entry
   renderChrome()
@@ -5066,6 +5088,8 @@ function start() {
   $('rules-dialog').addEventListener('keydown', (event) => {
     if (event.key === 'Escape') closeRulesDialog()
   })
+  $('phone-text-share').onclick = () => { if (state.shown && canForward()) void forwardEntries([state.shown]) }
+  $('phone-text-download').onclick = () => { if (state.shown) void downloadEntry(state.shown) }
   $('more').onclick = () => {
     const entry = state.shown
     // 对照 (side by side) is the open text's third way to show itself: a checked item here, where the pane has room.
