@@ -89,7 +89,11 @@ final class WeChatChatHistory {
             if (listed.size() != attachments.size() || listed.size() != new java.util.HashSet<>(listed).size()) return null;
             Map<String, Integer> order = new HashMap<>();
             for (int i = 0; i < listed.size(); i++) order.put(listed.get(i), i);
-            for (ZipEntry attachment : attachments) if (!order.containsKey(baseName(attachment))) return null;
+            // ...and no two files share a name, so the two lists pair up one to one.
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (ZipEntry attachment : attachments) {
+                if (!order.containsKey(baseName(attachment)) || !seen.add(baseName(attachment))) return null;
+            }
             Collections.sort(attachments, (a, b) -> order.get(baseName(a)) - order.get(baseName(b)));
             List<ZipEntry> wanted = attachments.isEmpty() ? Collections.singletonList(transcript) : attachments;
             if (wanted.size() > budget.files) throw new IOException("the share unpacks to more than its file budget");

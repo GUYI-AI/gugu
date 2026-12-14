@@ -63,6 +63,9 @@ public class WeChatChatHistoryTest {
         // An attachment the transcript does not list, and a listed file that is missing.
         assertNull(unpack(zip(PACK, "Chat history.txt", "·[File]  a.docx", FOLDER + "b.docx", DOCX)));
         assertNull(unpack(zip(PACK, "Chat history.txt", "·[File]  a.docx\n·[File]  b.docx", FOLDER + "a.docx", DOCX)));
+        // Two files under one name against two listed names: equal counts, but not one to one.
+        assertNull(unpack(renameEntry(zip(PACK, "Chat history.txt", "·[File]  a.docx\n·[File]  b.docx",
+                FOLDER + "a.docx", DOCX, FOLDER + "c.docx", DOCX), FOLDER + "c.docx", FOLDER + "a.docx")));
         // Files but no [File] lines.
         assertNull(unpack(zip(PACK, "Chat history.txt", "hello", FOLDER + "a.docx", DOCX)));
         // An extra file at the top.
@@ -123,6 +126,23 @@ public class WeChatChatHistoryTest {
         List<String> names = new ArrayList<>();
         for (File file : files) names.add(file.getName());
         return names;
+    }
+
+    /** A zip may hold two entries under one name; ZipOutputStream refuses to write that, so rename one in place. */
+    private static File renameEntry(File zip, String from, String to) throws IOException {
+        byte[] bytes = Files.readAllBytes(zip.toPath());
+        byte[] a = from.getBytes(StandardCharsets.UTF_8), b = to.getBytes(StandardCharsets.UTF_8);
+        assertEquals(a.length, b.length);
+        int renamed = 0;
+        for (int i = 0; i + a.length <= bytes.length; i++) {
+            if (Arrays.equals(Arrays.copyOfRange(bytes, i, i + a.length), a)) {
+                System.arraycopy(b, 0, bytes, i, b.length);
+                renamed++;
+            }
+        }
+        assertEquals(2, renamed); // the local header and the central directory
+        Files.write(zip.toPath(), bytes);
+        return zip;
     }
 
     /** name, then entry name / content pairs; a String content is UTF-8 text. */
