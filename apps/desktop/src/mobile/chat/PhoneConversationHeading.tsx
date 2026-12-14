@@ -1,3 +1,4 @@
+import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
@@ -75,10 +76,10 @@ function ConversationChip({ name, label, identity, onOpen }: HeadingProps & { id
           <ChatManagementActions activeChat={chat} appearance="card"
             onSetNotificationLevel={level => setChatNotificationLevel(chat.id, level)}
             onTogglePinned={pinned => pinChat(chat.id, pinned)} />
-          <button type="button" data-testid="phone-conversation-details" className="flex w-full items-center gap-3 py-3"
+          <ButtonPrimitive type="button" data-testid="phone-conversation-details" className="flex w-full items-center gap-3 py-3"
             onClick={() => { setOpen(false); onOpen() }}>
             <Info size={20} />{t('conversationCard.details')}<ChevronRight size={16} className="ms-auto" />
-          </button>
+          </ButtonPrimitive>
         </Popover.Popup>
       </Popover.Positioner>
     </Popover.Portal>}

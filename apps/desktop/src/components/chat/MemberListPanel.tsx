@@ -319,6 +319,7 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
       <div
         data-testid="member-list-panel"
         data-chat-kind={chatKind}
+        data-phone-group-roster={mobile && chatKind === 'group' ? '' : undefined}
         style={MEMBER_LIST_PANEL_STYLE}
       >
         {memberListHeader({ head, chatId, chatKind, topic }, {

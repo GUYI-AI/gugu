@@ -1,3 +1,4 @@
+import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import { useEffect, useState, type CSSProperties, type ReactNode, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ChatItem, NotificationLevel } from '@gugu/core/shared/types/chat'
@@ -80,14 +81,14 @@ export function ChatManagementActions({ activeChat, onSetNotificationLevel, onTo
     const notify = notificationLevel !== 'none'
     return <>
       <div className="gg-room-shortcuts">
-        <button type="button" role="switch" aria-checked={notify} disabled={settingNotificationLevel}
+        <ButtonPrimitive type="button" role="switch" aria-checked={notify} disabled={settingNotificationLevel}
           onClick={() => setLevel(notify ? 'none' : 'all')}>
           {notify ? <Bell /> : <BellOff />}{t('conversationCard.notifications')}
-        </button>
-        <button type="button" role="switch" aria-checked={Boolean(activeChat.is_pinned)} disabled={pinning}
+        </ButtonPrimitive>
+        <ButtonPrimitive type="button" role="switch" aria-checked={Boolean(activeChat.is_pinned)} disabled={pinning}
           onClick={() => setPinned(!activeChat.is_pinned)}>
           <Pin />{t('chatArea.management.pin')}
-        </button>
+        </ButtonPrimitive>
       </div>
       {actionError && <div role="alert" style={errorStyle}>{actionError}</div>}
     </>
