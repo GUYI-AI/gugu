@@ -592,6 +592,14 @@ it('back closes the folder or model picker and the full group page one layer at 
   const pageBody = await mount('light', true, true, 375)
   const frame = pageBody.closest('[data-testid="phone-group-agent-sheet"]')!
   expect(frame.getAttribute('data-sheet-fullscreen')).toBe('true')
+  const header = pageBody.querySelector<HTMLElement>('[data-phone-header-row]')!
+  const back = header.querySelector<HTMLButtonElement>('button')!
+  const rowBox = header.getBoundingClientRect()
+  const buttonBox = back.getBoundingClientRect()
+  const glyph = back.querySelector('svg')!.getBoundingClientRect()
+  expect(rowBox.height).toBe(52)
+  expect([buttonBox.width, buttonBox.height, glyph.width, glyph.height]).toEqual([44, 44, 20, 20])
+  expect(buttonBox.top - rowBox.top).toBeCloseTo(4, 0)
   await page.getByTestId('agent-watch-create-folder').click()
   await expect.element(page.getByTestId('phone-task-folder-card')).toBeVisible()
   pressBack()

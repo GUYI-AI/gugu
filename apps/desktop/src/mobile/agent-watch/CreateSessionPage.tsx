@@ -195,7 +195,7 @@ export function CreateSessionPage({ agentCardGroup = null, onBack, onCreated }: 
   )
 
   if (!editingMachine) {
-    return <AgentWatchScreen title={translateSessionMessage('session.newTask')} onBack={onBack} testId="agent-watch-create-page" bodyFill>
+    return <AgentWatchScreen title={translateSessionMessage('session.newTask')} onBack={onBack} testId="agent-watch-create-page" phoneHeaderRow bodyFill>
       <AgentCreationBody testId="agent-watch-create-empty" hint={tFlow('chooseRunLocation')} draftKey={draftKey ?? ''}
         groupName={agentCardGroup?.name} prompts={[]} controls={<div className="gg-aw-create-unavailable">
           {target(false)}{place.overlay}
@@ -629,7 +629,7 @@ function CreateOnMachine({
     })
   return (
     <AgentWatchScreen title={translateSessionMessage('session.newTask')} subtitle={subtitle} actions={actions}
-      onBack={onBack} testId="agent-watch-create-page" bodyFill>
+      onBack={onBack} testId="agent-watch-create-page" phoneHeaderRow bodyFill>
       <AssistantRuntimeProvider runtime={runtime}>
         <AgentCreationBody testId="agent-watch-create-thread" hint={translateSessionMessage(agentCardGroup ? 'groupAgent.description' : 'session.newTaskHint')}
           draftKey={draftKey ?? ''} controls={controls} folderChosen={!!cwd}
