@@ -877,6 +877,20 @@ describe('conversation provider respawn state', () => {
     });
   });
 
+  it('answers not-ready and writes nothing to the PTY when a native-input terminal has no hook source yet', async () => {
+    // OpenCode's terminal declares `nativeInput`: its messages go only through the plugin, which polls with the
+    // hook source the terminal was spawned with. Without that source the message stays unread; it is never typed.
+    const provider = localProvider();
+    const item = session({ id: 'opencode-conversation', providerId: 'opencode' });
+    const pty = fakePty([]);
+    (provider as unknown as RespawnState).ptysBySession.set(makePtySessionId(item.projectId, item.id, item.id), pty);
+
+    await expect(provider.sendMessage(item, { id: 'message-no-source', text: 'hello' }))
+      .resolves.toEqual({ status: 'not-ready' });
+    expect(injectSessionMessageWhenReadyMock).not.toHaveBeenCalled();
+    expect(pty.write).not.toHaveBeenCalled();
+  });
+
   // A terminal task's first line typed on the task page is published to the owner's conversation, like the ACP leg's
   // first turn, so the task is listed as soon as it starts; lines nobody typed there are not.
   it('publishes a person\'s first task-page line once, under the creation input id', async () => {
