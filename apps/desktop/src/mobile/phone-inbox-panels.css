@@ -42,6 +42,12 @@
   line-height: var(--phone-name-line);
   font-weight: 500;
 }
+:root[data-phone-root] [data-testid='share-intake-sheet'][data-sheet-mobile='true'] div:has(> h3) {
+  gap: 12px;
+}
+:root[data-phone-root] [data-testid='share-intake-sheet'][data-sheet-mobile='true'] h3 {
+  text-align: start;
+}
 [data-phone-shell] [data-testid='agent-watch-projects'] .gg-pane-header[data-mobile] {
   padding: 10px 12px 4px;
   min-height: 52px;

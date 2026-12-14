@@ -135,6 +135,11 @@ it('shows the Android-share destination chooser without sending anything on arri
   }} open onDone={onDone} onClosed={() => {}} /></LocalizationProvider>);
   await until('a share destination is shown', () => !!sheet('share-intake-sheet')?.querySelector('[data-pick-row]'));
   await until('share picker starts on the frame, not Close', () => document.activeElement === sheet('share-intake-sheet'));
+  const title = sheet('share-intake-sheet')!.querySelector('h3')!;
+  const close = title.previousElementSibling!;
+  expect(close).toHaveAttribute('data-slot', 'icon-button');
+  expect(getComputedStyle(title).textAlign).toBe('start');
+  expect(title.getBoundingClientRect().left - close.getBoundingClientRect().right).toBeCloseTo(12, 1);
   const row = page.elementLocator(sheet('share-intake-sheet')!.querySelector('[data-pick-row]')!);
   await expect.element(row).toBeVisible();
   expect(onDone).not.toHaveBeenCalled();
