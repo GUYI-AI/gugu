@@ -232,6 +232,13 @@ describe('global search sender avatars', () => {
     expect(fileAvatar.querySelector('svg')).not.toBeNull()
   })
 
+  it('shows the caption words a file was found by, beside its name', async () => {
+    const content = '[附件] image (407).png (image/png)\n[Size] 72471\n[Kind] image\n[Caption]\n现在在文件夹里面**创建文档**并重命名的链路很有问题'
+    remote.messages.mockResolvedValue({ data: [{ ...rows[1]!, content }], error: null })
+    await render('创建文档')
+    expect(options()[0]!.textContent).toContain('image (407).png 现在在文件夹里面创建文档并重命名')
+  })
+
   it('follows the existing task-agent binding and keeps an unbound turn unchanged', async () => {
     publishIdentityDirectory({ agent: displayIdentity('agent', { type: 'agent', avatar: photo }) }, ensureIdentity)
     await render('回滚')
