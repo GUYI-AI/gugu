@@ -3,7 +3,7 @@ import { parentPort, workerData } from 'node:worker_threads';
 import type { TranscriptItem, TranscriptTurn } from '@gugu/session-core/acp';
 import type { FoldChange, TurnFold } from '@gugu/session-core/session-record';
 import type { HostTurnEnd } from '@gugu/session-core/session-record/host-turn-end';
-import { receiptReaders } from '../sessions/native-prompt-receipt-keys';
+import { prepareFoldReceipts } from '../sessions/native-prompt-receipt-keys';
 import { openFold, type FoldRequest, type OpenedFold } from './fold';
 import type { FeedCall, FeedPush, FoldMessage, FoldReply } from './fold-protocol';
 import { startable, type FoldJob, type FoldLane } from './fold-schedule';
@@ -14,8 +14,9 @@ const send = (reply: FoldReply) => port.postMessage(reply);
 
 /** The host's prompt receipts (`native-prompt-receipt-keys.ts`), read here through a connection of this thread's own. */
 const database = (workerData as { database?: string | null } | null)?.database ?? null;
-const kv = database ? new Database(database, { readonly: true, fileMustExist: true, timeout: 1000 }).prepare<[string], { value: string }>('SELECT value FROM kv WHERE key = ?') : null;
-const receipts = (sessionId: string) => kv ? receiptReaders(sessionId, (key) => kv.get(key)?.value) : {};
+const receipts = database
+  ? prepareFoldReceipts(new Database(database, { readonly: true, fileMustExist: true, timeout: 1000 }))
+  : () => ({});
 
 /** How long a live fold's checkpoint waits after a change before it is written; a fold closing writes it at once. */
 const CHECKPOINT_DELAY_MS = 30_000;

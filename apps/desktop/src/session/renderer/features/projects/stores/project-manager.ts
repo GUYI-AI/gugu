@@ -1,3 +1,4 @@
+import { loadOnce } from '@/lib/loadOnce';
 import { ensureProjectHostReady } from '@renderer/features/remote-hosts/ensure-cloud-host-ready';
 import { revalidateScreenSessions } from '@renderer/app/screen-layout-actions';
 import { err, ok } from '@gugu/session-shared';
@@ -40,7 +41,7 @@ export class ProjectManagerStore {
   private _projectMountPromises = new Map<string, Promise<void>>();
   /** ensureMounted 在等那台机器连上的项目(同一个项目只等一份)。 */
   private _awaitingLink = new Map<string, Promise<void>>();
-  private _loadPromise: Promise<void> | null = null;
+  private readonly loadProjects = loadOnce(() => this._doLoad());
   private readonly _stopEvents: Array<() => void> = [];
 
   /** `navigation`: appState.navigation, read when an event or a call needs it (appState creates it after this store). */
@@ -126,7 +127,7 @@ export class ProjectManagerStore {
   }
 
   load(): Promise<void> {
-    return this._loadPromise ??= this._doLoad();
+    return this.loadProjects();
   }
 
   async ensureProjectLoaded(projectId: string): Promise<void> {
