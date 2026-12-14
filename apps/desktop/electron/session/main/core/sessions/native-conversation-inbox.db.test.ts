@@ -103,7 +103,7 @@ it('a retry reads only its own request: another row is not read again', async ()
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   try {
     queueNativeConversationInbox('s', fixture.db);
-    const open = vi.fn(async () => { throw new Error('offline'); });
+    const open = vi.fn(async (_target: { sessionId: string }): Promise<string> => { throw new Error('offline'); });
     const failed = vi.fn();
     host = startNativeConversationInboxHost({ open, failed });
     await vi.advanceTimersByTimeAsync(0);
