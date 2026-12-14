@@ -84,6 +84,23 @@ describe('TopicAnchorCard 把「可见 / 参与 / 通知」的第三件显形', 
     expect(harness.container.querySelector('[data-testid="topic-anchor-row"]')?.getAttribute('data-topic-participant')).toBe('true')
   })
 
+  it('手机用单行摘要，并在无障碍名称中保留仅可查看', async () => {
+    const onOpen = vi.fn()
+    await harness.render(createNode(TopicAnchorCard, {
+      mobile: true, topics: [topic({ is_participant: false })], isMine: false, sourceContent: null, onOpen,
+    }))
+    const row = harness.container.querySelector<HTMLElement>('[data-testid="topic-anchor-row"]')!
+    const summary = row.querySelector('[data-testid="phone-topic-anchor-summary"]')!
+    expect(summary.textContent).toContain('7 条')
+    expect(row.querySelectorAll('svg')).toHaveLength(2)
+    expect(row.classList.contains('gg-topic-anchor')).toBe(false)
+    expect(row.textContent).not.toContain('仅可查看')
+    expect(row.getAttribute('aria-label')).toContain('仅可查看')
+    expect(row.getAttribute('data-topic-participant')).toBe('false')
+    await clickElement(row)
+    expect(onOpen).toHaveBeenCalledWith(topic({}).chat_id)
+  })
+
   it('一条来源消息长出的多条话题各渲染一行，点击回传话题 chat_id', async () => {
     const onOpen = vi.fn()
     await harness.render(
