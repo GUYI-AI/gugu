@@ -13,6 +13,7 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.activity.BackEventCompat;
 
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.PluginHandle;
 
 public class MainActivity extends BridgeActivity {
     private static final String NATIVE_BACK_EVENT = "gugu:native-back";
@@ -134,17 +135,18 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onNewIntent(Intent intent) {
-        // @@@share-intent-owner - A share (SEND, or VIEW content:// from "open with") belongs to GuguSharePlugin alone.
-        // The bridge hands every new intent to every plugin, and @capacitor/app reports any VIEW with data as an opened link,
-        // so a file shared while 咕咕 was running also reached the link handler, which could not read content:// and said so.
-        if (GuguSharePlugin.isIncoming(intent)) {
-            super.onNewIntent(new Intent(Intent.ACTION_MAIN));
-            ((GuguSharePlugin) getBridge().getPlugin("GuguShare").getInstance()).receive(intent);
-            return;
-        }
-        super.onNewIntent(intent);
+        // A share goes to GuguSharePlugin alone (ShareIntentRoute).
+        if (ShareIntentRoute.deliver(intent, GuguSharePlugin.isIncoming(intent), sharePlugin(), super::onNewIntent,
+                () -> new Intent(Intent.ACTION_MAIN))) return;
         Boolean mode = StartupShortcuts.mode(this, intent);
         if (mode != null) setStartupPolicy(mode);
+    }
+
+    /** Null while the bridge is not up (WebView startup failed; BridgeActivity left it unset). */
+    private java.util.function.Consumer<Intent> sharePlugin() {
+        if (getBridge() == null) return null;
+        PluginHandle handle = getBridge().getPlugin("GuguShare");
+        return handle == null ? null : ((GuguSharePlugin) handle.getInstance())::receive;
     }
 
     @Override
