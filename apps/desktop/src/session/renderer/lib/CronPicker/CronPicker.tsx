@@ -110,18 +110,22 @@ function TimeSegment({
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const stateRef = useRef({ value, min, max, onChange });
-  stateRef.current = { value, min, max, onChange };
+  function step(delta: number) {
+    // Step from the visible, already clamped draft. Blur must not commit it a second time.
+    setDraft(null);
+    onChange(wrapValue(draft ? Number(draft) : value, delta, min, max));
+  }
+  const stepRef = useRef(step);
+  stepRef.current = step;
 
   useEffect(() => {
     const input = inputRef.current;
     if (!input) return;
 
     function handleWheel(event: WheelEvent) {
-      if (document.activeElement !== input) return;
+      if (document.activeElement !== input || event.deltaY === 0) return;
       event.preventDefault();
-      const { value, min, max, onChange } = stateRef.current;
-      onChange(wrapValue(value, event.deltaY < 0 ? 1 : -1, min, max));
+      stepRef.current(event.deltaY < 0 ? 1 : -1);
     }
 
     // Non-passive so preventDefault works; React's onWheel is passive.
@@ -139,14 +143,9 @@ function TimeSegment({
   }
 
   function handleKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
-    if (event.key === 'ArrowUp') {
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       event.preventDefault();
-      setDraft(null);
-      onChange(wrapValue(value, 1, min, max));
-    } else if (event.key === 'ArrowDown') {
-      event.preventDefault();
-      setDraft(null);
-      onChange(wrapValue(value, -1, min, max));
+      step(event.key === 'ArrowUp' ? 1 : -1);
     } else if (event.key === 'Enter') {
       event.preventDefault();
       commit(draft);

@@ -403,7 +403,7 @@ export interface IAcpBehavior {
      * 这一家把**自己放弃的回合报成取消**:宿主没发过取消、它回 `stopReason: cancelled`,这一轮按失败结算。
      * CodeBuddy 2.187.0 对空模型流就这样回(`_meta` 也只有 `codebuddy.ai/outcome: CANCELLED`,没有一句话、
      * stderr 也没有;记录里才写了 `empty_model_response`,2026-11-30 mock 网关实测)。原因由它的记录补上
-     * (`withJournalTurns`)。
+     * (`foldJournal`)。
      */
     cancelledWithoutCancel?: boolean;
   };

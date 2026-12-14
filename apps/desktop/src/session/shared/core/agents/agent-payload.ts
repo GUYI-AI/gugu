@@ -59,7 +59,7 @@ export type {
 } from '@gugu/session-core/deps/runtime/types';
 
 /** Per-registry version shown next to each source row. Desktop-only; not part of the runtime model. */
-export type InstallSourceVersion = {
+type InstallSourceVersion = {
   version: string | null;
   outdated: boolean;
   /**
@@ -82,12 +82,12 @@ export type AgentUpdateStrategy = { kind: 'package-manager' } | { kind: 'none' }
 
 type AgentUninstallStrategy = { kind: 'package-manager' } | { kind: 'none' };
 
-export type AgentHostDependencyInfo = {
+type AgentHostDependencyInfo = {
   updates: { kind: 'supported'; update: AgentUpdateStrategy } | { kind: 'none' };
   uninstall?: AgentUninstallStrategy;
 };
 
-export type AgentModelOption = {
+type AgentModelOption = {
   name: string;
   description?: string;
   modelFeatures?: {
@@ -105,7 +105,7 @@ type AgentEffortOption = {
   description?: string;
 };
 
-export type AgentEffortCapability =
+type AgentEffortCapability =
   | { kind: 'model-catalog' }
   | { kind: 'none' }
   | {

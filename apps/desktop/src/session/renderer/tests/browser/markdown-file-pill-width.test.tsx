@@ -108,6 +108,28 @@ it.each(['dark', 'light'])('keeps a long cited name\'s place whole, right after 
   expect(gapBeforePlace(name, place!)).toBeLessThanOrEqual(parseFloat(getComputedStyle(name).fontSize));
 });
 
+it.each([
+  ['预算 · 初稿.pdf', ''],
+  ['预算 · 初稿.pdf', ' (Page 2)'],
+  ['方案.pdf', ' · 第 4 页'],
+  ['方案.pdf', ' · Line 8'],
+  ['方案.pdf', ' · 附录.csv'],
+])('draws the PDF icon for "%s" and keeps its citation "%s" separate', async (name, place) => {
+  await page.viewport(375, 812);
+  host = document.body.appendChild(document.createElement('div'));
+  root = createRoot(host);
+  const target = 'gugu-file://aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+  await act(async () => root!.render(
+    <Markdown trust="chat" content={`@[${name}${place}](${target})`} wholeNames />
+  ));
+  const pill = host.querySelector('.gg-file-pill')!;
+  expect(pill.getAttribute('href')).toBe(target);
+  expect(pill.textContent).toBe(name + place);
+  expect.soft(pill.querySelector('[data-file-icon]')?.getAttribute('data-file-icon')).toBe('pdf');
+  expect(pill.querySelector('.gg-md-mention-label')?.textContent).toBe(name);
+  expect(pill.querySelector('.gg-md-mention-place')?.textContent ?? '').toBe(place);
+});
+
 it.each([1, 1.25])('keeps a trailing comma beside a sent reference at phone scale %s', async (scale) => {
   await page.viewport(375, 812);
   host = document.createElement('div');

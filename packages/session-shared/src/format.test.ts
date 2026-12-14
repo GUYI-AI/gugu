@@ -6,6 +6,7 @@ import {
   formatDate,
   formatRelativeTime,
   formatRelativeTimeParts,
+  formatTokenCount,
   toLocalDateTimeInput,
   type RelativeTimeOptions,
   type RelativeTimeWords,
@@ -18,6 +19,12 @@ const words: RelativeTimeWords = {
 };
 const label = (offset: number, options: RelativeTimeOptions) =>
   formatRelativeTime(nowMs + offset, 'en-US', words, { ...options, nowMs });
+
+it('rounds token counts half up at decimal-million boundaries without moving the k carry', () => {
+  expect([999_499, 999_500, 999_501].map(formatTokenCount)).toEqual(['999k', '1.0M', '1.0M']);
+  expect([1_149_999, 1_150_000, 1_150_001].map(formatTokenCount)).toEqual(['1.1M', '1.2M', '1.2M']);
+  expect([1_949_999, 1_950_000, 1_950_001].map(formatTokenCount)).toEqual(['1.9M', '2.0M', '2.0M']);
+});
 
 describe('relative-time modes', () => {
   it('keeps the app elapsed thresholds and clamps future times to now', () => {

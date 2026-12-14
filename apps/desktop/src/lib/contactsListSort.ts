@@ -13,8 +13,8 @@ const PINYIN_BOUNDARIES = '阿八嚓哒妸发旮哈讥咔垃妈拿噢妑七呥�
 const pinyinCollator = new Intl.Collator('zh-Hans-CN-u-co-pinyin')
 
 export function getPinyinInitial(name: string): string {
-  if (!name) return '#'
-  const ch = name.charAt(0)
+  const [ch] = name || ''
+  if (!ch) return '#'
   if (/[A-Za-z]/.test(ch)) return ch.toUpperCase()
   if (!/\p{Script=Han}/u.test(ch)) return '#'
   for (let i = PINYIN_BOUNDARIES.length - 1; i >= 0; i -= 1) {

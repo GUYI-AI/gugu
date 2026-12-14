@@ -13,6 +13,7 @@ import { birthGroupLabel, privateGroupList } from './copy'
 import { SkyDust, SkyStars, SkyTrails, SkyFlow } from './TeamSkyDrawing'
 import { TeamReadFailed, TeamReadingState } from './TeamPrimitives'
 import { OrganizationLegend, useBranchSize, usePersonAgents, type OrganizationViewProps } from './TeamOrganizationCards'
+import { usePhoneAgentWords } from './TeamRosterParts'
 import { useSkyFlight } from './useSkyFlight'
 import './team-sky.css'
 
@@ -50,6 +51,8 @@ function DepartmentScene({ branch, scene, phone, loading, onOpen, openPerson, op
 } & OpenGroup & Pick<OrganizationViewProps, 'openPerson' | 'openMore'>) {
   const { t, i18n } = useTranslation('team'), size = useBranchSize(), agentsOf = usePersonAgents(), { focus, children, more, edges } = scene
   const number = (value: number) => new Intl.NumberFormat(i18n.resolvedLanguage).format(value)
+  const agentWords = usePhoneAgentWords()
+  const memberCount = (seat: ActiveSeat) => phone || typeof seat.agents === 'string' ? agentWords(seat.agents) : number(seat.agents.agent_count)
   const words = (counts: SkyBranch['counts']) => phone ? t('departmentPeople', { count: counts.member_count }) : size.both(counts)
   const left = (rest: { count: number; departments: number }) => !rest.departments ? t('organizationMore', { count: rest.count })
     : t(rest.count ? 'organizationMoreBoth' : 'organizationMoreDepartments', { count: rest.departments, people: rest.count })
@@ -73,9 +76,9 @@ function DepartmentScene({ branch, scene, phone, loading, onOpen, openPerson, op
           </ButtonPrimitive>
         : item.kind === 'agent'
         ? <span key={item.star.key} className="gg-team-sky-item" style={placed(item.word)}><b title={item.agent.name}>{item.agent.name}</b><i>{t(item.agent.bucket)}</i></span>
-        : <ButtonPrimitive key={item.star.key} className="gg-team-sky-item" style={placed(item.word)} onClick={press(item.kind === 'department' ? () => onOpen(item.branch.key) : seatAct(item.seat))}>
+        : <ButtonPrimitive key={item.star.key} className="gg-team-sky-item" data-member={item.kind === 'person' || undefined} style={placed(item.word)} onClick={press(item.kind === 'department' ? () => onOpen(item.branch.key) : seatAct(item.seat))}>
           <b>{item.kind === 'department' ? item.branch.name : item.seat.name}</b>
-          <i>{item.kind === 'department' ? t('departmentPeople', { count: item.branch.counts.member_count }) : typeof item.seat.agents === 'string' ? agentsOf(item.seat.agents) : number(item.seat.agents.agent_count)}</i></ButtonPrimitive>)}
+          <i>{item.kind === 'department' ? t('departmentPeople', { count: item.branch.counts.member_count }) : memberCount(item.seat)}</i></ButtonPrimitive>)}
       {child.rest && <span className="gg-team-sky-item" data-rest="" style={vars({ '--x': child.rest.x, '--y': child.rest.y, '--width': child.rest.width })}>
         {child.kind === 'department' ? left(child.rest) : child.groups ? t('skyMoreGroups', { count: child.rest.count }) : t('organizationMoreAgents', { number: number(child.rest.count) })}</span>}
     </div>)}
