@@ -263,6 +263,21 @@ describe('ProjectManagerStore project creation', () => {
     });
   });
 
+  it('shares the first project read, retries a rejection and keeps the successful read', async () => {
+    const failure = new Error('projects unavailable');
+    mocks.getProjects.mockRejectedValueOnce(failure);
+    const store = new ProjectManagerStore(() => appState.navigation);
+    try {
+      const first = store.load();
+      expect(store.load()).toBe(first);
+      await expect(first).rejects.toBe(failure);
+      const next = store.load();
+      await next;
+      expect(store.load()).toBe(next);
+      expect(mocks.getProjects).toHaveBeenCalledTimes(2);
+    } finally { store.dispose(); }
+  });
+
   it('loads and mounts a project created outside the renderer store', async () => {
     const importedProject = localProject({ id: 'imported-project' });
     mocks.getProjects.mockResolvedValueOnce([importedProject]);

@@ -1,3 +1,4 @@
+import { loadOnce } from '@/lib/loadOnce';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { messageForUser } from '@/lib/userFacingError';
 import { toast } from '@renderer/lib/hooks/use-toast';
@@ -126,18 +127,14 @@ let xterm: {
   WebLinksAddon: typeof WebLinksAddon;
   WebglAddon: typeof WebglAddon;
 } | null = null;
-let xtermLoading: Promise<void> | null = null;
-
-export function loadXterm(): Promise<void> {
-  xtermLoading ??= Promise.all([
+export const loadXterm = loadOnce(() =>
+  Promise.all([
     import('@xterm/xterm'),
     import('@xterm/addon-web-links'),
     import('@xterm/addon-webgl'),
   ]).then(([core, links, webgl]) => {
     xterm = { Terminal: core.Terminal, WebLinksAddon: links.WebLinksAddon, WebglAddon: webgl.WebglAddon };
-  });
-  return xtermLoading;
-}
+  }));
 
 // ── FrontendPty ───────────────────────────────────────────────────────────────
 
