@@ -88,10 +88,12 @@ export function usePhoneViewport(enabled: boolean): PhoneViewport {
     }
     const onKeyboard = (event: Event) => {
       // Capacitor.triggerWindowJSEvent copies JSON fields onto Event itself, not CustomEvent.detail.
-      const { visible, inset, duration, easing } = event as Event & { visible?: unknown; inset?: unknown; duration?: unknown; easing?: unknown }
+      const { visible, inset, duration, easing, phase } = event as Event & { visible?: unknown; inset?: unknown; duration?: unknown; easing?: unknown; phase?: unknown }
       if (!live || document.visibilityState === 'hidden') return
       if (typeof visible === 'boolean') keyboardVisible = visible
-      if (typeof inset === 'number' && Number.isFinite(inset) && inset >= 0) {
+      // A keyboard at rest where the page already ends ("settled" after a "target") leaves the page's own move running.
+      const arrived = phase !== 'target' && inset === native?.inset
+      if (typeof inset === 'number' && Number.isFinite(inset) && inset >= 0 && !arrived) {
         native = { inset, motion: { duration: typeof duration === 'number' && duration > 0 ? duration : 0, easing: typeof easing === 'string' ? easing : 'linear' } }
       }
       update()

@@ -40,3 +40,28 @@ it('ends the page where the native shell says the keyboard covers it, ignoring t
   await act(async () => { keyboard({ visible: false, inset: 0, duration: 0, easing: 'linear' }) })
   expect(seen).toMatchObject({ viewportHeight: 778, keyboardVisible: false, keyboardMotion: { duration: 0, easing: 'linear' } })
 })
+
+// The native shell tells where the keyboard is going, then where it came to rest. Resting where it was going changes
+// nothing, so the page's own move is not cut short; resting elsewhere ends the page there at once.
+it('a keyboard resting where it was going keeps the move; one stopped elsewhere ends the page there at once', async () => {
+  h = createReactHarness()
+  Object.defineProperty(window, 'innerHeight', { value: 778, configurable: true })
+  await h.render(createNode(Reader, {}))
+  const motion = { duration: 250, easing: 'linear(0, 1)' }
+  await act(async () => { keyboard({ visible: true, inset: 296, ...motion, phase: 'target' }) })
+  const going = seen
+  await act(async () => { keyboard({ visible: true, inset: 296, duration: 0, easing: 'linear', phase: 'settled' }) })
+  expect(seen).toBe(going)
+  await act(async () => { keyboard({ visible: false, inset: 0, ...motion, phase: 'target' }) })
+  await act(async () => { keyboard({ visible: true, inset: 128, duration: 0, easing: 'linear', phase: 'interrupted' }) })
+  expect(seen).toMatchObject({ viewportHeight: 650, keyboardVisible: true, keyboardMotion: { duration: 0, easing: 'linear' } })
+})
+
+// A report without an inset (an Android shell from before the inset was told) leaves the page at the WebView's height.
+it('a report without an inset leaves the page at the full height', async () => {
+  h = createReactHarness()
+  Object.defineProperty(window, 'innerHeight', { value: 778, configurable: true })
+  await h.render(createNode(Reader, {}))
+  await act(async () => { keyboard({ visible: true }) })
+  expect(seen).toMatchObject({ viewportHeight: 778, keyboardVisible: true, keyboardMotion: null })
+})

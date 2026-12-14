@@ -81,13 +81,11 @@ public class MobileShellChrome extends Plugin {
 
     private View keyboardRoot;
     private ViewTreeObserver keyboardObserver;
-    private Boolean keyboardVisible;
-    private Float keyboardInset;
-    private boolean keyboardMoving;
+    private final KeyboardReports keyboardReports = new KeyboardReports();
     private boolean destroyed;
-    private final ViewTreeObserver.OnGlobalLayoutListener keyboardLayout = () -> publishKeyboard(false);
+    private final ViewTreeObserver.OnGlobalLayoutListener keyboardLayout = this::keyboardLaidOut;
     // A floating IME can change visibility without resizing the layout.
-    private final ViewTreeObserver.OnPreDrawListener keyboardDraw = () -> { publishKeyboard(false); return true; };
+    private final ViewTreeObserver.OnPreDrawListener keyboardDraw = () -> { keyboardLaidOut(); return true; };
 
     @Override
     public void load() {
@@ -117,23 +115,24 @@ public class MobileShellChrome extends Plugin {
             ViewCompat.setWindowInsetsAnimationCallback(getBridge().getWebView(), keyboardMotion);
         }
         // Resume republishes even an unchanged value; the page discards signals while hidden.
-        keyboardRoot.post(() -> publishKeyboard(true));
+        keyboardRoot.post(() -> tellKeyboard(KeyboardReports::resume));
     }
 
-    // The insets an animation starts with are already its end: the page is told the end, the duration and the curve once,
-    // and moves with the keyboard on its own. Without an animation (older systems, a floating IME) the change is told
-    // when the layout sees it, with no motion.
+    // When each report is sent: KeyboardReports.
     private final WindowInsetsAnimationCompat.Callback keyboardMotion =
             new WindowInsetsAnimationCompat.Callback(WindowInsetsAnimationCompat.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
         @Override
         public void onPrepare(WindowInsetsAnimationCompat animation) {
-            if (ime(animation)) keyboardMoving = true;
+            if (ime(animation)) keyboardReports.prepare();
         }
 
         @Override
         public WindowInsetsAnimationCompat.BoundsCompat onStart(WindowInsetsAnimationCompat animation,
                                                                 WindowInsetsAnimationCompat.BoundsCompat bounds) {
-            if (ime(animation)) publishKeyboard(false, animation.getDurationMillis(), easing(animation.getInterpolator()));
+            if (ime(animation)) {
+                String curve = easing(animation.getInterpolator());
+                tellKeyboard((reports, visible, inset) -> reports.start(visible, inset, animation.getDurationMillis(), curve));
+            }
             return bounds;
         }
 
@@ -144,9 +143,7 @@ public class MobileShellChrome extends Plugin {
 
         @Override
         public void onEnd(WindowInsetsAnimationCompat animation) {
-            if (!ime(animation)) return;
-            keyboardMoving = false;
-            publishKeyboard(false);
+            if (ime(animation)) tellKeyboard(KeyboardReports::end);
         }
     };
 
@@ -165,23 +162,26 @@ public class MobileShellChrome extends Plugin {
         return points.append(")").toString();
     }
 
-    private void publishKeyboard(boolean force) {
-        // A change the running animation will tell is not told twice, as a jump, from the layout it causes.
-        if (!keyboardMoving) publishKeyboard(force, 0, "linear");
+    private void keyboardLaidOut() {
+        tellKeyboard(KeyboardReports::layout);
     }
 
-    private void publishKeyboard(boolean force, long duration, String easing) {
+    private interface KeyboardStep {
+        KeyboardReports.Report take(KeyboardReports reports, boolean visible, float inset);
+    }
+
+    private void tellKeyboard(KeyboardStep step) {
         if (destroyed || keyboardRoot == null || getBridge() == null) return;
         WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(keyboardRoot);
         View web = getBridge().getWebView();
         if (insets == null || web == null) return;
         boolean visible = insets.isVisible(WindowInsetsCompat.Type.ime());
         float inset = cover(web, keyboardRoot.getHeight() - insets.getInsets(WindowInsetsCompat.Type.ime()).bottom);
-        if (!force && keyboardVisible != null && keyboardVisible == visible && keyboardInset != null && keyboardInset == inset) return;
-        keyboardVisible = visible;
-        keyboardInset = inset;
-        getBridge().triggerWindowJSEvent("gugu:phone-keyboard", new JSObject().put("visible", visible).put("inset", inset)
-                .put("duration", duration).put("easing", easing).toString());
+        KeyboardReports.Report report = step.take(keyboardReports, visible, inset);
+        if (report == null) return;
+        getBridge().triggerWindowJSEvent("gugu:phone-keyboard", new JSObject().put("visible", report.visible)
+                .put("inset", report.inset).put("duration", report.duration).put("easing", report.easing)
+                .put("phase", report.phase).toString());
     }
 
     /** CSS pixels of the WebView below the keyboard's top edge (window pixels). */
@@ -206,7 +206,7 @@ public class MobileShellChrome extends Plugin {
         removeKeyboardObservers();
         if (getBridge() != null && getBridge().getWebView() != null) ViewCompat.setWindowInsetsAnimationCallback(getBridge().getWebView(), null);
         keyboardRoot = null;
-        keyboardVisible = null;
+        keyboardReports.forget();
     }
 
     static void applyTo(Window window, boolean dark) {

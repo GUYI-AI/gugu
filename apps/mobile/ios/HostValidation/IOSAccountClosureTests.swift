@@ -172,8 +172,9 @@ final class IOSKeyboardShellTests: XCTestCase {
 
     /// A keyboard about to move, as UIKit announces it: the end frame in the screen's coordinates, the screen as the object,
     /// and the keyboard's own duration and curve.
-    private func keyboard(_ end: CGRect, on window: UIWindow, screen: AnyObject? = nil, named: Bool = true) {
-        NotificationCenter.default.post(name: UIResponder.keyboardWillChangeFrameNotification, object: named ? screen ?? window.windowScene?.screen : nil,
+    private func keyboard(_ end: CGRect, on window: UIWindow, screen: AnyObject? = nil, named: Bool = true, ended: Bool = false) {
+        NotificationCenter.default.post(name: ended ? UIResponder.keyboardDidChangeFrameNotification : UIResponder.keyboardWillChangeFrameNotification,
+                                        object: named ? screen ?? window.windowScene?.screen : nil,
                                         userInfo: [UIResponder.keyboardFrameEndUserInfoKey: end, UIResponder.keyboardAnimationDurationUserInfoKey: 0.25,
                                                    UIResponder.keyboardAnimationCurveUserInfoKey: UInt(7)])
     }
@@ -223,6 +224,26 @@ final class IOSKeyboardShellTests: XCTestCase {
         let easing = try XCTUnwrap(told.first?[2] as? String)
         XCTAssertTrue(easing.hasPrefix("linear(") || easing.hasPrefix("cubic-bezier("), easing)
         XCTAssertEqual(told.last?.first as? Double, 0)
+    }
+
+    // The page hears where the keyboard is going, then that it got there, even when nothing changed; a move cut short by
+    // another ends interrupted where it stopped.
+    func testThePageHearsTheTargetThenWhetherTheKeyboardGotThere() async throws {
+        let (_, web, _, window) = try shell()
+        try await load("<script>window.told = []; addEventListener('gugu:phone-keyboard', e => told.push([e.phase, e.inset]))</script>", web)
+        let up = Double(cover(336, web, in: window))
+        keyboard(docked(336, on: window), on: window)
+        keyboard(docked(336, on: window), on: window, ended: true)
+        keyboard(docked(336, on: window), on: window)
+        keyboard(docked(336, on: window), on: window, ended: true)
+        keyboard(docked(0, on: window), on: window)
+        keyboard(docked(336, on: window), on: window, ended: true)
+        keyboard(docked(0, on: window), on: window, ended: true)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        let told = try XCTUnwrap(try await web.evaluateJavaScript("told") as? [[Any]])
+        XCTAssertEqual(told.map { $0[0] as? String }, ["target", "settled", "settled", "target", "interrupted", "settled"])
+        XCTAssertEqual(told.map { $0[1] as? Double ?? -1 }.enumerated().map { abs($0.element - [up, up, up, 0, up, 0][$0.offset]) < 0.5 },
+                       Array(repeating: true, count: 6))
     }
 
     // WKWebView reveals a focused field by scrolling its own scroll view, with the keyboard's animation: the whole page

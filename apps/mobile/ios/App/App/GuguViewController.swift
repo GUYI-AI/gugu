@@ -7,11 +7,11 @@ final class GuguViewController: CAPBridgeViewController {
     private var normalBackground: UIColor?
     private var textScaleScript: WKUserScript?
     private var documentPin: NSKeyValueObservation?
-    private var keyboardObserver: NSObjectProtocol?
-    /// The part of the web view the keyboard was last reported to cover (@@@keyboard-told-to-page).
+    private var keyboardObservers: [NSObjectProtocol] = []
+    /// The part of the web view the keyboard was last told to be going to cover (@@@keyboard-told-to-page).
     private(set) var keyboardInset: CGFloat = 0
     deinit {
-        if let keyboardObserver { NotificationCenter.default.removeObserver(keyboardObserver) }
+        for observer in keyboardObservers { NotificationCenter.default.removeObserver(observer) }
     }
     // @@@ios-status-bar-style - Named from this view's own appearance, not `.default`. With the system dark and Gugu light,
     // `.default` kept the system's white text through the cold-start cross-fade into the white app (Beta 1213 F58).
@@ -101,11 +101,17 @@ final class GuguViewController: CAPBridgeViewController {
     // bottom vanishes, a gap shows the window behind). The page is told how much of it the keyboard will cover, how long
     // the keyboard takes and on what curve, and leaves that space itself (mobile/usePhoneViewport.ts), so every frame is
     // the page's own. Android does the same (MobileShellChrome.java).
+    // Each report has a phase, as on Android: "target" when the keyboard is about to move, "settled" when it rests where
+    // it was going (told even when nothing changed), "interrupted" when it stopped elsewhere because another move began.
     // WKWebView still scrolls its own scroll view to reveal a focused field, with the keyboard's animation: the whole page
     // slides up under the shell. The phone page never scrolls its document, so the scroll view stays at zero.
     private func tellPageTheKeyboard() {
-        keyboardObserver = NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification, object: nil,
-                                                                  queue: .main) { [weak self] note in self?.keyboardWillChange(note) }
+        keyboardObservers = [
+            NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification, object: nil,
+                                                   queue: .main) { [weak self] note in self?.keyboardWillChange(note) },
+            NotificationCenter.default.addObserver(forName: UIResponder.keyboardDidChangeFrameNotification, object: nil,
+                                                   queue: .main) { [weak self] note in self?.keyboardDidChange(note) },
+        ]
         documentPin = webView?.scrollView.observe(\.contentOffset) { scroller, _ in
             guard scroller.contentOffset != .zero else { return }
             scroller.contentOffset = .zero
@@ -114,23 +120,37 @@ final class GuguViewController: CAPBridgeViewController {
     }
 
     private func keyboardWillChange(_ note: Notification) {
-        guard let container = view, let content = webView, let screen = container.window?.windowScene?.screen,
-              let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
-        // A keyboard on another screen is not this window's. Before iOS 16.1 the notification names no screen.
-        if let named = note.object as AnyObject?, named !== screen { return }
-        // The frame is in the coordinates of this screen. Only a keyboard rising from this window's bottom edge covers the
-        // page: a floating keyboard, or one beside or below a window that does not reach the screen's bottom, covers none.
-        let over = screen.coordinateSpace.convert(end, to: container).intersection(container.bounds)
-        let docked = !over.isNull && over.height > 0 && over.maxY >= container.bounds.maxY - 0.5
-        let cover = docked ? content.frame.intersection(over) : .null
-        let inset = cover.isNull ? 0 : cover.height
+        guard let container = view, let inset = keyboardCover(note) else { return }
         if inset == keyboardInset { return }
         keyboardInset = inset
         let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0
         let curve = note.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? UInt ?? UInt(UIView.AnimationCurve.easeInOut.rawValue)
         let (milliseconds, easing) = Self.motion(duration: duration, curve: curve, in: container)
-        content.evaluateJavaScript("window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'),"
-            + " { inset: \(inset), duration: \(milliseconds), easing: '\(easing)' }))")
+        tellPage(inset: inset, milliseconds: milliseconds, easing: easing, phase: "target")
+    }
+
+    private func keyboardDidChange(_ note: Notification) {
+        guard let inset = keyboardCover(note) else { return }
+        tellPage(inset: inset, milliseconds: 0, easing: "linear", phase: inset == keyboardInset ? "settled" : "interrupted")
+    }
+
+    private func tellPage(inset: CGFloat, milliseconds: Int, easing: String, phase: String) {
+        webView?.evaluateJavaScript("window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'),"
+            + " { inset: \(inset), duration: \(milliseconds), easing: '\(easing)', phase: '\(phase)' }))")
+    }
+
+    /// How much of the web view the keyboard's end frame covers; nil when the keyboard is not this window's.
+    private func keyboardCover(_ note: Notification) -> CGFloat? {
+        guard let container = view, let content = webView, let screen = container.window?.windowScene?.screen,
+              let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return nil }
+        // A keyboard on another screen is not this window's. Before iOS 16.1 the notification names no screen.
+        if let named = note.object as AnyObject?, named !== screen { return nil }
+        // The frame is in the coordinates of this screen. Only a keyboard rising from this window's bottom edge covers the
+        // page: a floating keyboard, or one beside or below a window that does not reach the screen's bottom, covers none.
+        let over = screen.coordinateSpace.convert(end, to: container).intersection(container.bounds)
+        let docked = !over.isNull && over.height > 0 && over.maxY >= container.bounds.maxY - 0.5
+        let cover = docked ? content.frame.intersection(over) : .null
+        return cover.isNull ? 0 : cover.height
     }
 
     /// The keyboard's own motion as CSS: UIKit turns a curve into a Core Animation timing (curve 7, the keyboard's, is a
