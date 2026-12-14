@@ -2,10 +2,9 @@ import { SquareArrowRight } from '@/lib/icons'
 import { ConnectionStatus } from '@/components/connection/ConnectionStatus'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { messageActionItems } from './messageActionItems'
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { onlineManager } from '@tanstack/react-query'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { normalizeMimeType } from '@gugu/core/shared/imageMime.mjs'
-import { readOnce, refreshFailure, useReplica, useReplicaFetching, valueOf } from '../../lib/replica'
+import { readOnce, refreshFailure, useReadsMayGo, useReplica, useReplicaFetching, valueOf } from '../../lib/replica'
 import { chatFileMetadata } from '../../lib/fileMetadataReplica'
 import { bindFileViewerMenu } from '../preview/file-viewer-menu'
 import { quoteChatFile, selectedTextQuote } from '../preview/quote-preview-file'
@@ -258,7 +257,7 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
   const coldOpen = currentId !== null && openedFile.fileMetadata?.status !== 'ready' && byName !== 'unsupported' && byName !== classifyDocumentPreview(openedFile)
   const typed = metadata?.status === 'ready' && !isGenericMime(metadata.revision.content_type)
   const revision = (result !== null || (coldOpen && typed)) && shownResource.current === resource && metadata?.status === 'ready' ? metadata.revision : null
-  const online = useSyncExternalStore(onlineManager.subscribe.bind(onlineManager), () => onlineManager.isOnline())
+  const online = useReadsMayGo()
   const [typeWaitOver, setTypeWaitOver] = useState<string | null>(null)
   const waitingForType = coldOpen && result === null && latest.state === 'unknown' && online && typeWaitOver !== resource
   useEffect(() => {
