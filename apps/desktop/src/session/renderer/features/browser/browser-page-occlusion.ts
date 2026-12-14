@@ -36,6 +36,14 @@ const PAGE_OCCLUDER_SELECTOR = [
   '[data-occludes-browser-page]',
 ].join(', ');
 
+/**
+ * Overlay popups of the shared desktop wrappers (components/ui Popover, Dialog, Tooltip): they only wake a look
+ * (@@@occlusion-watch), and whether they cover the page is the hit test's. ❌ counting them as covering by their box: a
+ * Sheet's own shell and backdrop lie under the App page it holds.
+ */
+const PAGE_WAKE_SELECTOR = [PAGE_OCCLUDER_SELECTOR,
+  ...['popover-popup', 'dialog-popup', 'dialog-backdrop', 'tooltip-popup'].map((slot) => `[data-slot="${slot}"]`)].join(', ');
+
 /** 选择器里用到的属性:它们在已有元素上被打上 / 改掉,那个元素也要进集合。 */
 const OCCLUDER_ATTRIBUTES = ['data-slot', 'role', 'data-sonner-toast', 'data-occludes-browser-page', 'data-pane-edge-preview'];
 
@@ -53,7 +61,7 @@ const occluderListeners = new WeakMap<Document, Set<() => void>>();
 function trackedOccluders(doc: Document): Element[] {
   let set = occluderSets.get(doc);
   if (!set) {
-    const tracked = new Set<Element>(doc.querySelectorAll(PAGE_OCCLUDER_SELECTOR));
+    const tracked = new Set<Element>(doc.querySelectorAll(PAGE_WAKE_SELECTOR));
     const track = (element: Element) => {
       if (tracked.has(element)) return false;
       tracked.add(element);
@@ -63,14 +71,14 @@ function trackedOccluders(doc: Document): Element[] {
       let changed = false;
       for (const record of records) {
         if (record.type === 'attributes') {
-          if ((record.target as Element).matches(PAGE_OCCLUDER_SELECTOR)) changed = track(record.target as Element) || changed;
+          if ((record.target as Element).matches(PAGE_WAKE_SELECTOR)) changed = track(record.target as Element) || changed;
           continue;
         }
         for (const node of record.addedNodes) {
           if (node.nodeType !== Node.ELEMENT_NODE) continue;
           const element = node as Element;
-          if (element.matches(PAGE_OCCLUDER_SELECTOR)) changed = track(element) || changed;
-          for (const inner of element.querySelectorAll(PAGE_OCCLUDER_SELECTOR)) changed = track(inner) || changed;
+          if (element.matches(PAGE_WAKE_SELECTOR)) changed = track(element) || changed;
+          for (const inner of element.querySelectorAll(PAGE_WAKE_SELECTOR)) changed = track(inner) || changed;
         }
       }
       changed = dropStale(tracked) || changed;
@@ -83,7 +91,7 @@ function trackedOccluders(doc: Document): Element[] {
   // leave it nothing to announce (a deep close then waited out BUSY_CHECK_MS).
   return [...set].filter(isLiveOccluder);
 }
-const isLiveOccluder = (element: Element) => element.isConnected && element.matches(PAGE_OCCLUDER_SELECTOR);
+const isLiveOccluder = (element: Element) => element.isConnected && element.matches(PAGE_WAKE_SELECTOR);
 function dropStale(set: Set<Element>): boolean {
   let dropped = false;
   for (const element of set) {
@@ -129,6 +137,7 @@ export function isBrowserPageOccluded(placeholder: HTMLElement, rect: PageRect):
     return true;
   }
   for (const element of trackedOccluders(doc)) {
+    if (!element.matches(PAGE_OCCLUDER_SELECTOR)) continue;
     // 自己里面的、以及把自己装在里面的(页签所在的那一层)都不算盖着。
     if (placeholder.contains(element) || element.contains(placeholder)) continue;
     const box = element.getBoundingClientRect();
@@ -167,7 +176,7 @@ const occlusionWatches = new WeakMap<Document, OcclusionWatch>();
  * to BUSY_CHECK_MS later —, a drag starting or ending, or the view's own layer gaining or losing a child (its start page).
  * ❌ any change inside a container right under `body`: the chat's hidden measuring box lives there and is written on every
  * streamed block (12-14: looks down to 40 ms apart while an agent wrote); overlays are the marked ones — every overlay
- * wrapper in components/ui marks its popup (data-slot or data-occludes-browser-page).
+ * wrapper in components/ui marks its popup (PAGE_WAKE_SELECTOR).
  * Moving with its slot, scroll and resize are the caller's (followBox).
  */
 export function watchPageOcclusion(placeholder: HTMLElement, check: () => void): () => void {

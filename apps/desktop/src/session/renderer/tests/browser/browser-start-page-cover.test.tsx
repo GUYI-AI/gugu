@@ -214,6 +214,32 @@ it('gives the page back in the next frames when a desktop popover closes on Esca
   expect(performance.now() - removedAt).toBeLessThan(100);
 });
 
+// An App page opened in a Sheet is drawn in its own layer above the Sheet's shell and backdrop: those overlay popups only
+// wake a look, the hit test says they lie under the page. A menu opened over it does cover it.
+it('keeps a page shown over the Sheet it opens in, and hides it under a menu opened above', async () => {
+  ipc.browser.mountPage.mockResolvedValue({ success: true, reused: false, ready: true, state: blank });
+  await harness.render(<>
+    <div data-slot="dialog-backdrop" style={{ position: 'fixed', inset: 0, zIndex: 10, background: 'rgba(0,0,0,0.3)' }} />
+    <div data-slot="dialog-popup" style={{ position: 'fixed', left: 50, top: 50, width: 700, height: 550, zIndex: 11, background: '#fff' }} />
+    <div style={{ position: 'fixed', left: 100, top: 100, width: 600, height: 400, zIndex: 12 }}>
+      <style>{'[data-browser-page] { width: 100%; height: 100%; }'}</style>
+      <BrowserPageSurface browserId="in-sheet" partition="persist:test" initialUrl="about:blank" visible onHandle={() => {}} />
+    </div>
+  </>);
+  await until('the page in the Sheet is shown', () => modes().at(-1) === 'shown');
+  for (let i = 0; i < 3; i++) await nextFrame();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(modes().at(-1)).toBe('shown');
+
+  const menu = document.createElement('div');
+  menu.setAttribute('data-slot', 'popover-popup');
+  menu.style.cssText = 'position:fixed;left:150px;top:150px;width:200px;height:160px;z-index:20;background:#000';
+  document.body.append(menu);
+  await until('the menu over the page is reported', () => modes().at(-1) === 'occluded');
+  menu.remove();
+  await until('the page shows again', () => modes().at(-1) === 'shown');
+});
+
 it('looks again when a hover paints an overlay over the page with no DOM change', async () => {
   ipc.browser.mountPage.mockResolvedValue({ success: true, reused: false, ready: true, state: blank });
   await harness.render(<>
