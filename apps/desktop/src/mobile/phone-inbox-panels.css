@@ -139,11 +139,67 @@
   background: var(--border);
 }
 
-:root[data-phone-root] [data-testid='create-group-modal'] [data-phone-direct-group] > :first-child {
+:root[data-phone-root] [data-testid='create-group-modal'] [data-phone-group-members] > :first-child {
   gap: 12px;
 }
-:root[data-phone-root] [data-testid='create-group-modal'] [data-phone-direct-group] > :first-child > [data-slot='icon-button'] {
+:root[data-phone-root] [data-testid='create-group-modal'] [data-phone-group-members] > :first-child > [data-slot='icon-button'] {
   min-width: 44px;
   min-height: 44px;
   border-radius: 50%;
+}
+
+:root[data-phone-root] [data-testid='create-group-modal']:has([data-phone-group-name]) {
+  margin-inline: 8px;
+  margin-block-end: max(8px, env(safe-area-inset-bottom));
+  border-radius: 32px !important;
+}
+:root[data-phone-root] [data-phone-group-name]::before {
+  content: '';
+  display: block;
+  align-self: center;
+  width: 36px;
+  height: 4px;
+  margin-block-start: 12px;
+  border-radius: 100px;
+  background: var(--border);
+}
+:root[data-phone-root] [data-phone-group-name] .gg-group-name-header {
+  min-height: 48px;
+  padding-block: 2px !important;
+}
+:root[data-phone-root] [data-phone-group-name] .gg-group-name-fields {
+  padding-block: 4px 0 !important;
+}
+:root[data-phone-root] [data-phone-group-name] [data-slot='field-label'] {
+  color: var(--fg);
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+  font-weight: 400;
+}
+:root[data-phone-root] [data-phone-group-name] [data-slot='field-input'] {
+  min-height: 48px;
+  border: 0;
+  border-radius: 100px;
+}
+:root[data-phone-root] [data-phone-group-name] .gg-group-name-actions {
+  gap: 0;
+  padding-block: 16px 24px !important;
+  border: 0;
+  background: transparent;
+}
+:root[data-phone-root] [data-phone-group-name] .gg-group-name-actions > button {
+  min-height: 48px;
+  padding-inline: 12px;
+  border-radius: 100px;
+  font-size: var(--phone-label);
+  line-height: var(--phone-label-line);
+  font-weight: 500;
+}
+:root[data-phone-root] [data-phone-group-name] .gg-group-name-actions > button:first-child {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+:root[data-phone-root] [data-phone-group-name] .gg-group-name-actions > [data-testid='create-group-next'] {
+  padding-inline: 16px;
 }

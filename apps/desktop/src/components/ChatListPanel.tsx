@@ -630,7 +630,7 @@ export function ChatListPanel({
         {showAddFriendModal ? <AddFriendContent onClose={() => setShowAddFriendModal(false)} /> : null}
       </Sheet>
 
-      <CreateGroupChatSheet phoneDirect={mobile} open={showGroupModal === true} onClose={() => setShowGroupModal(false)} onCreated={setShowGroupModal}
+      <CreateGroupChatSheet open={showGroupModal === true} onClose={() => setShowGroupModal(false)} onCreated={setShowGroupModal}
         onClosed={() => { if (typeof showGroupModal === 'string') { openCreatedGroup(showGroupModal); setShowGroupModal(false) } }} />
     </>
   )

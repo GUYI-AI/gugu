@@ -28,7 +28,7 @@ const alice = () => vi.waitFor(() => document.querySelector<HTMLElement>('[data-
 
 it('names the group first, keeps the picks across back, and creates a group of one under the id its face was drawn from', async () => {
   const create = vi.fn().mockResolvedValue(id), created = vi.fn()
-  await renderWithAppProviders(h, <CreateGroupChatSheet phoneDirect open onClose={vi.fn()} onCreated={created} />, { ...providers, chat: { chats: [], createGroupChat: create } })
+  await renderWithAppProviders(h, <CreateGroupChatSheet open onClose={vi.fn()} onCreated={created} />, { ...providers, chat: { chats: [], createGroupChat: create } })
   const name = () => q<HTMLInputElement>('create-group-name')
   expect(q('create-group-next').disabled).toBe(true)
   await typeInto(name(), '   ')
@@ -86,19 +86,27 @@ it('advances the guide only after the real create request succeeds, never on fai
   } finally { window.removeEventListener(TOUR_GROUP_CREATED, announced) }
 })
 
-it('opens the phone inbox picker without a name step and creates a group with the localized default', async () => {
+it('requires a nonblank phone group name and preserves picks when returning from the member picker', async () => {
   mode.mobile = true
-  const create = vi.fn().mockResolvedValue(id), created = vi.fn(), close = vi.fn()
-  await renderWithAppProviders(h, <CreateGroupChatSheet phoneDirect open onClose={close} onCreated={created} />, {
+  const create = vi.fn().mockResolvedValue(id), created = vi.fn()
+  await renderWithAppProviders(h, <CreateGroupChatSheet open onClose={vi.fn()} onCreated={created} />, {
     ...providers, chat: { chats: [], createGroupChat: create },
   })
-  expect(document.querySelector('[data-testid="create-group-name"]')).toBeNull()
-  expect(q('member-picker').hasAttribute('data-phone-direct-group')).toBe(true)
+  const name = () => q<HTMLInputElement>('create-group-name')
+  expect(name().value).toBe('')
+  expect(q('create-group-next').disabled).toBe(true)
+  await typeInto(name(), '  ')
+  expect(q('create-group-next').disabled).toBe(true)
+  await typeInto(name(), ' 手机测试群 ')
+  await clickElement(q('create-group-next'))
   expect(q('member-picker-back').hasAttribute('data-phone-page-back')).toBe(true)
+  await clickElement(await alice())
   await clickElement(q('member-picker-back'))
-  expect(close).toHaveBeenCalledTimes(1)
+  expect(name().value).toBe(' 手机测试群 ')
   expect(create).not.toHaveBeenCalled()
+  await clickElement(q('create-group-next'))
+  expect((await alice()).getAttribute('aria-selected')).toBe('true')
   await clickElement(document.querySelector<HTMLButtonElement>('[data-picker-confirm]')!)
-  expect(create).toHaveBeenCalledExactlyOnceWith('群聊', [], null, id)
+  expect(create).toHaveBeenCalledExactlyOnceWith('手机测试群', ['alice'], null, id)
   expect(created).toHaveBeenCalledExactlyOnceWith(id)
 })
