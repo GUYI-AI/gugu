@@ -164,7 +164,7 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
     {(!loading && !error || file.sizeBytes !== 0) && <div style={{ padding: '0 18px 10px', color: 'var(--text-secondary)', fontSize: 'var(--font-caption)', flexShrink: 0 }}>{formatAttachmentSize(file.sizeBytes)}{file.mimeType ? ` (${file.mimeType})` : ''}</div>}</>
   }
   function renderDocumentMenu() {
-    return !mobile && selectable && documentKinds.has(kind) ? <DocumentSelectionMenu key={selection.key} body={selectionRoot} kind={kind} content={content} selectable={selectable} agent={selection.agent} onSelection={selection.onSelection} /> : null
+    return !mobile && selectable && documentKinds.has(kind) ? <DocumentSelectionMenu key={`${selection.key}:menu`} body={selectionRoot} kind={kind} content={content} selectable={selectable} agent={selection.agent} onSelection={selection.onSelection} /> : null
   }
   function renderContent() {
     // Short local reads can finish before a loading label is useful. Keep the content area quiet until the reader exposes progress.

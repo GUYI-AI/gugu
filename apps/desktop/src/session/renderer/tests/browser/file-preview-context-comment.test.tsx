@@ -67,6 +67,8 @@ it.each(['markdown', 'html', 'docx'] as const)('opens the numbered draft editor 
     request.htmlSelectionPoint = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
     // The HTML preview offers the same floating Copy · Cite · Comment bar as Markdown.
     await until('HTML selection opens the floating menu', () => !!document.querySelector('.gugu-selection-menu [data-file-selection-action="send"]'));
+    await new Promise(resolve => setTimeout(resolve, 300));
+    expect(document.querySelectorAll('.gugu-selection-menu'), 'one menu, drawn once').toHaveLength(1);
   } else if (kind === 'docx') {
     // The right-click menu is the Word file's only selection menu: the snapshot alone has to offer Comment.
     await until('docx-preview draws the paragraph', () => !!host.querySelector('.document-preview-docx-body p'));

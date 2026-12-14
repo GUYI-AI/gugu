@@ -4714,6 +4714,8 @@ function applyMode() {
   if (mode !== 'edit' && state.current?.previewDeferred) state.current.drawPreview()
   syncBlockControls(true)
   showSyncWord()
+  // The pane a selection was in may be hidden now (reading's, once editing): its bar goes with it.
+  requestAnimationFrame(placeSelection)
 }
 
 /**
