@@ -103,9 +103,10 @@ export function createAccountList(at: {
   const claim = createAlertClaims()
   const failed = (what: string) => (error: unknown): void => { if (!stopped) log.error({ error: String(error) }, what) }
   // @@@owned-agents-changed — the main process keeps its own copy of my agents' names (the tasks' names) and naming
-  // facts, and listens to no channel of its own: one word tells it to read them again. Said once per batch that names one
-  // of my agents (one not held yet: once its read says it is mine), and once whenever my whole list was read (a
-  // start, a return, too far behind): what the log said meanwhile is told to nobody.
+  // facts, and listens to no channel of its own: one word tells it to read them again. Said once for a batch that names an
+  // agent I hold as mine, once more when the read of ones it named that I did not hold says one is mine (a batch with both
+  // says it twice; the main process shares one read between words close together), and once whenever my whole list was
+  // read (a start, a return, too far behind): what the log said meanwhile is told to nobody.
   const ownedAgentsChanged = (): void => {
     void desktopIpc()?.invoke('sessionpage:owned-agents-changed').catch(failed('my agents\' change could not reach this computer\'s tasks'))
   }
