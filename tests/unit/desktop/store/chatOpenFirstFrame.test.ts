@@ -824,6 +824,22 @@ describe('打开会话的第一帧', () => {
     }
   })
 
+  it('a page a closed pane still waited for is not read from the network', async () => {
+    const harness = await mount(createElement(ScopedProbe, { chatId: 'chatA' }))
+    let page!: Promise<void>
+    try {
+      await vi.waitFor(() => expect(chatService.getMessages).toHaveBeenCalledTimes(1), WAIT)
+      // Back to the latest page while the open is still out: the page waits for the open's answer.
+      await act(async () => { page = scopedLines.get('chatA')!.returnToLatestMessages() })
+    } finally {
+      // The pane closes: the conversation stops, which lets the page's wait go, and the window no longer wants the page.
+      harness.cleanup()
+    }
+    network.resolve()
+    await page
+    expect(chatService.getMessages).toHaveBeenCalledTimes(1)
+  })
+
   it('retains a peer arrival while a secondary cold page is pending', async () => {
     const harness = await mount(createElement(ScopedProbe, { chatId: 'chatA' }))
     try {
