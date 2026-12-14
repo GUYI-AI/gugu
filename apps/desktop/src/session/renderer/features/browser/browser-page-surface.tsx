@@ -51,7 +51,7 @@ export function BrowserPageSurface({
   const onHandleRef = useRef(onHandle);
   onHandleRef.current = onHandle;
   const initialUrlRef = useRef(initialUrl);
-  const tickRef = useRef<(() => void) | null>(null);
+  const tickRef = useRef<((sample?: boolean) => void) | null>(null);
   /** Look at once whether anything covers the page (@@@occlusion-watch asks). */
   const recheckRef = useRef<(() => void) | null>(null);
   const takenAt = useRef(''); // the size the page's picture was asked for at
@@ -117,7 +117,9 @@ export function BrowserPageSurface({
     for (const type of PICTURE_ON) handle.addEventListener(type, takePicture);
     element.ownerDocument.documentElement.addEventListener('pointerenter', takePicture);
 
-    const tick = () => {
+    // `sample` false: followBox saw something that did not move the box (a scroll elsewhere) — placed, the last sample
+    // kept; what the scroll may have brought over the page is @@@occlusion-watch's (recheck).
+    const tick = (sample = true) => {
       if (!mounted) return;
       const now = win.performance.now();
       const box = element.getBoundingClientRect();
@@ -128,7 +130,7 @@ export function BrowserPageSurface({
         rect.height > 0 &&
         box.right > 0 && // a cell at nothing is moved out of the window
         isElementVisible(element, { opacity: true });
-      if (onScreen && (coveredRef.current || now - lastOcclusionCheck >= OCCLUSION_CHECK_MS)) {
+      if (onScreen && (coveredRef.current || (sample && now - lastOcclusionCheck >= OCCLUSION_CHECK_MS))) {
         lastOcclusionCheck = now;
         occluded = coveredRef.current || isBrowserPageOccluded(element, rect);
       }
@@ -212,7 +214,7 @@ export function BrowserPageSurface({
       frame = win.requestAnimationFrame(() => { visibleRef.current = true; tickRef.current?.(); });
     });
     const stopWatching = watchPageOcclusion(ref.current!, () => recheckRef.current?.());
-    const stopFollowing = followBox(ref.current!, () => tickRef.current?.());
+    const stopFollowing = followBox(ref.current!, (moving) => tickRef.current?.(moving));
     return () => { win.cancelAnimationFrame(frame); stopWatching(); stopFollowing(); };
   }, [visible]);
 

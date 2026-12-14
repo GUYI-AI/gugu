@@ -174,7 +174,10 @@ function useAppLayoutReports(
     if (!container) return;
     // The window this pane is drawn in (a pop-out is another document of this renderer).
     const doc = container.ownerDocument;
-    const report = () => {
+    // `sample` false: a scroll — the pane re-reported from where it is now (main drops an unchanged report), the last
+    // occlusion sample kept; what the scroll may have brought over it is @@@occlusion-watch's.
+    let occluded = false;
+    const report = (sample = true) => {
       const box = (webviewRef.current ?? container).getBoundingClientRect();
       const width = Math.round(box.width);
       const height = Math.round(box.height);
@@ -183,35 +186,32 @@ function useAppLayoutReports(
           webContentsId,
           // Collapsed to nothing, or the window is not being shown at all: either
           // way the user is not looking at this surface.
-          ...nativeAppSurfaceMetrics(webviewRef.current ?? container, container,
-            shownRef.current && doc.visibilityState === 'visible' && width > 0 && height > 0, width, height),
+          ...(() => {
+            const metrics = nativeAppSurfaceMetrics(webviewRef.current ?? container, container,
+              shownRef.current && doc.visibilityState === 'visible' && width > 0 && height > 0, width, height, sample ? undefined : occluded);
+            occluded = metrics.occluded ?? false;
+            return metrics;
+          })(),
         })
         .catch((error: unknown) => {
           log.warn('Failed to report extension surface layout:', error);
         });
     };
-    reportLayoutRef.current = report;
-    report();
-    const observer = new ResizeObserver(report);
+    const look = () => report();
+    reportLayoutRef.current = look;
+    look();
+    const observer = new ResizeObserver(look);
     observer.observe(container);
-    doc.addEventListener('visibilitychange', report);
-    // A scroll that moved the pane (what a scroll may bring over it is @@@occlusion-watch's, rate-limited): ❌ report on
-    // every scroll, an agent streaming beside it scrolls many times a second and each report hit-tests the page.
-    let at = '';
-    const scrolled = () => {
-      const box = container.getBoundingClientRect();
-      const now = `${box.left},${box.top}`;
-      if (now === at) return;
-      at = now;
-      report();
-    };
+    doc.addEventListener('visibilitychange', look);
+    // ❌ a hit test per scroll: an agent streaming beside the pane scrolls many times a second.
+    const scrolled = () => report(false);
     doc.addEventListener('scroll', scrolled, true);
     syncWatch();
     layoutTeardownRef.current = () => {
       reportLayoutRef.current = null;
       observer.disconnect();
       syncWatch();
-      doc.removeEventListener('visibilitychange', report);
+      doc.removeEventListener('visibilitychange', look);
       doc.removeEventListener('scroll', scrolled, true);
     };
   }, [containerRef, webviewRef, syncWatch]);

@@ -481,11 +481,14 @@ export const AppPage = observer(function AppPage({
           }
           let followedAt = -Infinity;
           let settled = 0;
-          // `following`: placed because the slot moved (a frame of a panel's motion): the box follows, occlusion is not
-          // sampled again — a hit test right after the motion's writes lays out the whole page in that frame. The sample
-          // is deferred, not dropped: once the slot holds still for MOVING_MS, `look` takes it.
-          const place = (following = false) => {
-            if (following) {
+          // `sample`: place and hit-test (@@@occlusion-watch asked, the slot settled). `moving`: placed because the slot
+          // moved (a frame of a panel's motion): occlusion is not sampled again — a hit test right after the motion's
+          // writes lays out the whole page in that frame —, it is deferred until the slot holds still for MOVING_MS, when
+          // `look` takes it. `geometry`: followBox saw something that did not move the slot (a scroll elsewhere): the box
+          // is placed from where the slot is now, the last sample kept; the watcher looks at what may have come over it.
+          const place = (how: 'sample' | 'moving' | 'geometry' = 'sample') => {
+            const following = how !== 'sample';
+            if (how === 'moving') {
               followedAt = performance.now();
               window.clearTimeout(settled);
               settled = window.setTimeout(look, MOVING_MS);
@@ -542,7 +545,7 @@ export const AppPage = observer(function AppPage({
             else place();
           }
           place();
-          const stopFollowing = followBox(claim.element, place);
+          const stopFollowing = followBox(claim.element, (moving) => place(moving ? 'moving' : 'geometry'));
           const stopOcclusion = watchPageOcclusion(claim.element, look);
           teardownRef.current = () => {
             window.clearTimeout(settled);
