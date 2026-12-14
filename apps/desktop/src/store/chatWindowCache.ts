@@ -69,7 +69,7 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
     const seats = held?.v === known ? held.seats.filter(seat => seat.user_id !== this.accountId) : null
     if (seats) {
       const read = (seat: HeldSeat) => seed.memberJoinSeqs[seat.user_id] === seat.joined_seq
-        ? Math.max(seed.memberReadSeqs[seat.user_id] ?? -1, seat.last_read_seq) : seat.last_read_seq
+        ? Math.max(seed.memberReadSeqs[seat.user_id], seat.last_read_seq) : seat.last_read_seq
       this.readSeeds.set(chatId, {
         memberReadSeqs: Object.fromEntries(seats.map(seat => [seat.user_id, read(seat)])),
         memberJoinSeqs: Object.fromEntries(seats.map(seat => [seat.user_id, seat.joined_seq])),

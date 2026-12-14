@@ -83,7 +83,7 @@ export function readRosters(data: unknown): { rooms: Roster[]; people: Identity[
       seats: list(room, 'seats', `roster of ${chatId}`).map((seat): RosterSeat => {
         if (!Array.isArray(seat) || typeof seat[0] !== 'string' || typeof seat[2] !== 'string') throw new Error(`roster of ${chatId} has a malformed seat`)
         const [user_id, role, type, listenMode, joinedAt, joinedSeq, lastRead] = seat
-        if (!Number.isSafeInteger(joinedSeq) || !Number.isSafeInteger(lastRead)) throw new Error(`roster of ${chatId} has a seat without its join point and read`)
+        if (!Number.isSafeInteger(joinedSeq) || !Number.isSafeInteger(lastRead)) throw new Error(`roster of ${chatId} has a seat without its join point and read: ${user_id}`)
         return { user_id, role: (role ?? null) as GroupMemberRole | null, type, listen_mode: typeof listenMode === 'string' ? listenMode : null,
           ...(typeof joinedAt === 'string' ? { joined_at: joinedAt } : {}), joined_seq: joinedSeq as number, last_read_seq: lastRead as number }
       }),

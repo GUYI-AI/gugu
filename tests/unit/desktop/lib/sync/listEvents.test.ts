@@ -43,7 +43,7 @@ describe('an answer counts only when it is whole', () => {
       { user_id: 'u', role: 'member', type: 'human', listen_mode: null, joined_at: 'T', joined_seq: 7, last_read_seq: 9 }])
     expect(seats(['u', 'member', 'human', null, 'T', 0, 0])[0]).toMatchObject({ joined_seq: 0, last_read_seq: 0 })
     for (const bad of [['u', 'member', 'human', null, 'T'], ['u', 'member', 'human', null, 'T', null, 4], ['u', 'member', 'human', null, 'T', '7', 9], ['u', 'member', 'human', null, 'T', 7, null], ['u', 'member', 'human', null, 'T', 1.5, 9]])
-      expect(() => seats(bad)).toThrow('without its join point and read')
+      expect(() => seats(bad), 'said with the room and the seat').toThrow('roster of g has a seat without its join point and read: u')
   })
 })
 

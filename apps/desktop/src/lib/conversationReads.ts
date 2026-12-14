@@ -31,7 +31,7 @@ export type OpenedConversation = { ev: number; latestSeq: number; viewV: number;
 /** What open_chat answered, as the store writes it: every row it gave, the ranges it confirmed, the tail it read. */
 export function openedBatch(chatId: string, viewerId: string, answer: unknown, sent: readonly ImMessageRange[]):
   { batch: ImMessageBatch; opened: OpenedConversation; people: Identity[] } {
-  const what = 'open_chat answer'
+  const what = `open_chat answer of ${chatId}`
   const raw = record(answer, what)
   const ev = count(raw, 'ev', what)
   const latestSeq = count(raw, 'latest_seq', what)
@@ -45,7 +45,7 @@ export function openedBatch(chatId: string, viewerId: string, answer: unknown, s
     const read = record(item, `${what} read`)
     if (typeof read.user_id !== 'string' || !read.user_id) throw new Error(`${what} read requires user_id`)
     reads[read.user_id] = count(read, 'last_read_seq', `${what} read`)
-    joins[read.user_id] = count(read, 'joined_seq', `${what} read`)
+    joins[read.user_id] = count(read, 'joined_seq', `${what} read of ${read.user_id}`)
   }
   // The newest main-stream messages through the conversation's latest seq: a full page reaches back to its oldest row,
   // a short one to the start.
