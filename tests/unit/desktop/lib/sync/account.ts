@@ -146,7 +146,7 @@ export function pushOpen(chatId: string): void {
 }
 /** A row of the account log, and its number said on the account's own topic. */
 export function logs(event: string, payload: unknown): void {
-  backend.logged.push({ event, payload })
+  backend.logged[backend.log] = { event, payload } // row n at n - 1, also after `backend.log` was set past `logged`
   backend.log += 1
   push([{ channel: EVENTS, event: 'im_revision_advanced', payload: { revision: String(backend.log) } }])
 }

@@ -94,70 +94,41 @@ describe('from where it goes on', () => {
     expect(at.heard).toEqual([1, 2, 3, 4])
   })
 
-  it('a break with more than PAGES pages said: PAGES of them, then on from the number my list said, which is not read again', async () => {
+  it('a break with more than PAGES pages said: PAGES of them, then my list once more, and on from where it stands', async () => {
     const at = account()
     at.log.whole('0')
     at.say.look(); at.server.head = PAGE * PAGES + 10
     at.log.whole(String(at.server.head)); await pass(60_000)
     expect(at.pages()).toEqual(Array.from({ length: PAGES }, (_, i) => String(i * PAGE)))
     expect(at.heard).toEqual(Array.from({ length: (PAGES - 1) * PAGE }, (_, i) => i + 1))
-    expect(at.readWhole).not.toHaveBeenCalled()
+    expect(at.readWhole).toHaveBeenCalledTimes(1)
     expect(at.again).toHaveBeenCalledTimes(2)
     announce(at); await pass()
     expect(at.pages().at(-1)).toBe(String(PAGE * PAGES + 10))
     expect(at.heard.at(-1)).toBe(PAGE * PAGES + 11)
   })
 
-  it('a break, too far, before my list has answered: its answer is where to go on from, read once', async () => {
+  it('a break, too far before the return\'s list has answered: my list once more; the return\'s answers then read nothing again', async () => {
     const at = account()
     at.log.whole('0')
     at.say.look(); at.server.head = PAGE * PAGES + 10
     at.say.stood(true); at.say.settled(['gugu:user:me:events']); await pass(60_000)
     expect(at.pages()).toHaveLength(PAGES)
-    expect(at.again).toHaveBeenCalledTimes(1)
-    at.log.whole(String(at.server.head)); await pass()
-    at.log.whole(String(at.server.head)); await pass()
-    expect(at.readWhole).not.toHaveBeenCalled()
-    expect(at.again).toHaveBeenCalledTimes(2)
-    expect(at.pages()).toHaveLength(PAGES)
-  })
-
-  it('a break, too far before my list has answered, and its answer is not past what the pages read: my list once more, never backwards', async () => {
-    const at = account()
-    at.log.whole('0')
-    at.say.look(); at.server.head = PAGE * PAGES + 10
-    at.say.stood(true); at.say.settled(['gugu:user:me:events']); await pass()
-    expect(at.pages()).toHaveLength(PAGES)
-    at.log.whole(String(PAGE * (PAGES - 2))); await pass()
     expect(at.readWhole).toHaveBeenCalledTimes(1)
     expect(at.again).toHaveBeenCalledTimes(2)
-    expect(at.pages()).toHaveLength(PAGES)
-    announce(at); await pass()
-    expect(at.pages().at(-1)).toBe(String(PAGE * PAGES + 10))
-    expect(new Set(at.heard).size).toBe(at.heard.length)
-  })
-
-  it('a break, too far, and my list answers late: nothing is read meanwhile, and the late answer is where it goes on from', async () => {
-    const at = account()
-    at.log.whole('0')
-    at.say.look(); at.server.head = PAGE * PAGES + 10
-    at.say.stood(true); at.say.settled(['gugu:user:me:events']); await pass(600_000)
-    expect(at.pages()).toHaveLength(PAGES)
-    expect(at.readWhole).not.toHaveBeenCalled()
-    at.server.head += 5; at.log.whole(String(at.server.head)); await pass()
+    at.log.whole(String(at.server.head)); await pass()
+    at.log.whole(String(at.server.head)); await pass()
     expect(at.again).toHaveBeenCalledTimes(2)
-    announce(at); await pass()
-    expect(at.pages()).toHaveLength(PAGES + 1)
-    expect(at.heard.at(-1)).toBe(at.server.head)
+    expect(at.pages()).toHaveLength(PAGES)
   })
 
-  it('a break after which the server no longer holds where it was: on from the number my list said', async () => {
+  it('a break after which the server no longer holds where it was: my list once more, and on from where it stands', async () => {
     const at = account()
     at.log.whole('0')
     at.say.look(); at.server.held = 900; at.server.head = 1_000
     at.log.whole('1000'); await pass(60_000)
     expect(at.pages()).toEqual(['0'])
-    expect(at.readWhole).not.toHaveBeenCalled()
+    expect(at.readWhole).toHaveBeenCalledTimes(1)
     expect(at.again).toHaveBeenCalledTimes(2)
   })
 
@@ -243,8 +214,88 @@ describe('too far behind', () => {
     expect(at.readWhole).toHaveBeenCalledTimes(2)
     await pass(1)
     expect(at.readWhole).toHaveBeenCalledTimes(3)
-    at.say.look(); at.log.whole(String(at.server.head)); announce(at); await pass()
+    // After the break my list answers where the server stands: the log goes on from where it was, the server no longer
+    // holds that, and my list (read once more, at once) is where it goes on from.
+    at.readWhole.mockImplementation(async () => { at.log.whole(String(at.server.head)) })
+    at.say.look(); at.log.whole(String(at.server.head)); await pass()
+    announce(at); await pass()
     expect(at.heard).toEqual([1_002])
+  })
+})
+
+/**
+ * My list read as production reads it (listRead `refresh`): asked while a read is out, the same read; its answer comes
+ * before that read is over. Each read answers the number it is given here.
+ */
+function heldList(at: ReturnType<typeof account>) {
+  const out: Array<(revision: string) => void> = []
+  let current: Promise<void> | null = null
+  at.readWhole.mockImplementation(() => current ??= new Promise<void>((resolve) => out.push((revision) => {
+    at.log.whole(revision) // inside the read: a read asked for now would join this one
+    current = null
+    resolve()
+  })))
+  return { out, answer: (revision: string, which = out.length - 1) => out.splice(which, 1)[0]!(revision) }
+}
+
+describe('@@@floor: an answer of my list from before what was read', () => {
+  it('a return\'s list answers late and old, after a jump joined it: not taken, and my list is read once more on the clock', async () => {
+    const at = account(), list = heldList(at)
+    at.log.whole('0')
+    at.say.look(); void at.readWhole() // the return's read, out and held, as of 0
+    at.server.head = PAGE * PAGES + 11
+    announce(at, 0); await pass()
+    expect(at.pages()).toHaveLength(PAGES)
+    expect(at.readWhole).toHaveBeenCalledTimes(2) // the jump joined the return's read: no new one
+    expect(list.out).toHaveLength(1)
+    list.answer('0'); await pass()
+    expect(at.again).toHaveBeenCalledTimes(1)
+    await pass(1_000)
+    expect(list.out).toHaveLength(1) // a fresh read, sent once the old one was over
+    list.answer(String(at.server.head)); await pass()
+    expect(at.again).toHaveBeenCalledTimes(2)
+    announce(at); await pass()
+    expect(at.pages().at(-1)).toBe(String(PAGE * PAGES + 11))
+    expect(at.heard.at(-1)).toBe(PAGE * PAGES + 12)
+  })
+
+  it('old answers again and again: asked once per turn of the clock, never in a loop', async () => {
+    const at = account(), list = heldList(at)
+    at.log.whole('0')
+    announce(at, PAGE * PAGES + 1); await pass()
+    expect(list.out).toHaveLength(1)
+    list.answer('0'); await pass(1_000)
+    expect(at.readWhole).toHaveBeenCalledTimes(2)
+    list.answer('0'); await pass(1_999)
+    expect(at.readWhole).toHaveBeenCalledTimes(2)
+    await pass(1)
+    expect(at.readWhole).toHaveBeenCalledTimes(3)
+    expect(at.again).toHaveBeenCalledTimes(1)
+  })
+
+  it('no break: a late answer from before the jump is not taken; the jump\'s own answer is', async () => {
+    const at = account(), list = heldList(at)
+    at.log.whole('0')
+    announce(at, PAGE * PAGES + 1); await pass()
+    expect(list.out).toHaveLength(1)
+    at.log.whole('100'); await pass() // an earlier read's answer, arriving now
+    expect(at.again).toHaveBeenCalledTimes(1)
+    expect(at.pages()).toHaveLength(PAGES)
+    list.answer(String(at.server.head)); await pass()
+    expect(at.again).toHaveBeenCalledTimes(2)
+    announce(at); await pass()
+    expect(at.pages().at(-1)).toBe(String(PAGE * PAGES + 1))
+  })
+
+  it('an answer exactly at the floor is taken: on from there, nothing told twice', async () => {
+    const at = account(), list = heldList(at)
+    at.log.whole('0')
+    announce(at, PAGE * PAGES + 1); await pass()
+    list.answer(String(PAGE * PAGES)); await pass()
+    expect(at.again).toHaveBeenCalledTimes(2)
+    expect(at.pages().at(-1)).toBe(String(PAGE * PAGES))
+    expect(at.heard.at(-1)).toBe(PAGE * PAGES + 1)
+    expect(new Set(at.heard).size).toBe(at.heard.length)
   })
 })
 

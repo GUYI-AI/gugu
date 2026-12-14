@@ -6,7 +6,7 @@
  * - Here, a number came: pages from there, up to PAGES of them. Still not at the end, or the server no longer holds what
  *   comes next: my whole list once, whose answer carries the number to go on from (@@@jump).
  * - After a break: the pages from where it was, as if a number came; my list's answer says how far there is to read. What
- *   could not be read before is read again. Too far for PAGES: the number my list said is where to go on from.
+ *   could not be read before is read again.
  * - At the start: nothing is read. My list's first answer says the number; whoever is on screen reads its own present
  *   value once.
  * - Its topic stood again alone: as if a number came. With the whole connection: my list's answer says the number.
@@ -134,12 +134,12 @@ export function createAccountLog(at: {
   /** Pages read in a row, each one short of the end; a return counts afresh. */
   let pages = 0
   /**
-   * Since the link was last back: the number my list's answer said, or 'asked' while its answer has not come. null: no
-   * break since the start, or one before that answer. A jump goes on from it, as long as it is past the jump's `known`.
+   * @@@floor - jumped: what was read and told, up to here. An answer of my list from before it (one sent earlier and
+   * answered late) would go back over rows already told: it is not taken, and my list is read again at the clock's turn.
    */
-  let back: string | 'asked' | null = null
-  /** A jump that waits for my list's answer: the number that answer must be past. */
-  let past: string | null = null
+  let floor: string | null = null
+  /** An answer under the floor came: my list is asked again at the clock's turn. */
+  let asking = false
   let stopped = false
 
   /** What was announced while something else was read. */
@@ -177,22 +177,25 @@ export function createAccountLog(at: {
   }
 
   /**
-   * @@@jump - too far behind to follow: where my list stands says where to go on from, if its answer is as of later than
-   * `known`. Too far behind again right after it: at the clock's next turn, not at once.
+   * @@@jump - too far behind to follow: where my list stands says where to go on from, if its answer is not from before
+   * `known`, the rows read and told (@@@floor). Too far behind again right after it: at the clock's next turn, not at once.
    */
   function jump(known: string): void {
     pages = 0
     if (jumped) { jumped = false; clock.failed(LOG, () => wake(null)); return }
     jumped = true
     cursor = null
+    if (floor === null || compareVersion(floor, known) < 0) floor = known
     wake(String(BigInt(known) + 1n))
-    // Back from a break, my list says where to go on from: what it said, or what it will say.
-    if (back !== null && back !== 'asked' && compareVersion(back, known) > 0) { take(back); return }
-    if (back === 'asked') { past = known; return }
     void at.readWhole().catch(() => undefined)
   }
+  /** My list once more, unless an answer that could be taken came meanwhile. */
+  const askAgain = (): void => { asking = false; if (!stopped && cursor === null) void at.readWhole().catch(() => undefined) }
   /** Go on from the number my list said: whatever was told before it is read again. */
   function take(revision: string): void {
+    floor = null
+    // An answer that could be taken came before the turn: nothing is asked again, and a page may go now.
+    if (asking) { asking = false; clock.done(LOG) }
     cursor = revision
     at.listeners.resync()
     wakeForNews()
@@ -209,8 +212,8 @@ export function createAccountLog(at: {
     at.link.onLook(() => {
       jumped = false
       pages = 0
+      asking = false
       clock.done(LOG)
-      if (cursor !== null) back = 'asked'
       at.listeners.readFailed()
     }),
   ]
@@ -219,12 +222,10 @@ export function createAccountLog(at: {
     wake,
     /** My whole list came, as of this number. */
     whole(revision: string): void {
-      if (back !== null) back = revision
       if (cursor !== null) { wake(revision); return }
-      // Not past what the pages had read: going on from it would go back. My list once more, as any jump.
-      const waited = past
-      past = null
-      if (waited !== null && compareVersion(revision, waited) <= 0) { void at.readWhole().catch(() => undefined); return }
+      // @@@floor - not on from before what was told. Asked again at the clock's turn, not from inside this answer: the
+      // read it answers is still the one out until it is over, and asking now would only join it.
+      if (floor !== null && compareVersion(revision, floor) < 0) { asking = true; clock.failed(LOG, askAgain); return }
       take(revision)
     },
     stop(): void {

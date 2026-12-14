@@ -215,14 +215,16 @@ describe('what a start, a break and a push read', () => {
   })
 
   // The list's second answer reads no page the first had read: 3 rows are one page, 900 two (PAGE 500). More than PAGES
-  // pages: PAGES of them, then on from where the list said, which is not read a third time.
-  it.each([[60_000, 3, 1], [60_000, 900, 2], [3_600_000, 900, 2], [60_000, PAGE * PAGES + 10, PAGES]])('a break of %i ms with messages lost and %i rows logged: the list twice, %i pages of the log from where it was, one join per channel, nothing missing', async (length, rows, pages) => {
+  // pages: PAGES of them, then the list a third time (@@@jump), on from where it stands. The first row, a rename said in
+  // the break, reaches the list's own reader of the log in every case: that person is read again by id.
+  it.each([[60_000, 3, 1, 2], [60_000, 900, 2, 2], [3_600_000, 900, 2, 2], [60_000, PAGE * PAGES + 10, PAGES, 3]])('a break of %i ms with messages lost and %i rows logged: %i pages of the log from where it was, the list %i times, one join per channel, nothing missing', async (length, rows, pages, lists) => {
     const account = await start()
     await wait(1_000)
     counts()
     goOffline()
     backend.server.message('g1', 'ann', true)
     backend.server.message('dm1', 'peer-of-dm1', false)
+    backend.logged[0] = { event: 'agent_changed', payload: { agent_user_id: 'peer-of-dm1' } }
     backend.log = rows
     await wait(length)
     counts() // what a wait without a network asked for is not the return's
@@ -230,8 +232,42 @@ describe('what a start, a break and a push read', () => {
     await wait(12_000)
     expect(account.row('g1')).toMatchObject({ calls: 1 })
     expect(account.row('dm1')).toMatchObject({ calls: 1 })
-    expect(counts()).toEqual({ my_list: 2, sync_since: pages })
+    expect(asked.filter(({ name }) => name === 'users').map(({ ids }) => ids)).toEqual([['peer-of-dm1']])
+    expect(counts()).toEqual({ my_list: lists, sync_since: pages, users: 1 })
     expect(joins()).toEqual(['chat:g1:head', 'chat:g2:head', 'gugu:user:me:events', 'user:me'])
+  })
+
+  // @@@floor through the real list read: a jump's ask for my list joins the return's read that is out; its old answer
+  // asks again once that read is over (the clock), and a still older answer arriving later cannot take the log back.
+  it('back, the return\'s list reads held at an old number while the log is caught up past PAGES: the old answers are not taken, my list is read once more, and the log goes on', async () => {
+    const account = await start()
+    await wait(1_000)
+    goOffline()
+    await wait(60_000)
+    const holds: Array<() => void> = []
+    backend.held = holds
+    goOnline()
+    await wait(15_000)
+    expect(holds.length).toBeGreaterThan(0) // the return's list read, out as of 0
+    counts()
+    backend.log = PAGE * PAGES + 11
+    push([{ channel: 'gugu:user:me:events', event: 'im_revision_advanced', payload: { revision: String(backend.log) } }])
+    await wait(5_000)
+    expect(counts()).toEqual({ sync_since: PAGES }) // the jump joined the read that is out
+    backend.held = null
+    holds.pop()!() // only the newest old answer
+    await wait(5_000)
+    expect(counts()).toMatchObject({ my_list: 1 })
+    logs('chat_meta_changed', { chat_id: 'g2', change: 'alias', alias: 'Two' })
+    await wait(5_000)
+    expect(counts()).toMatchObject({ sync_since: 1 })
+    expect(account.row('g2')).toMatchObject({ alias: 'Two' })
+    for (const hold of holds.splice(0)) hold() // older old answers, later still
+    await wait(5_000)
+    logs('chat_meta_changed', { chat_id: 'g2', change: 'alias', alias: 'Second' })
+    await wait(5_000)
+    expect(counts()).toMatchObject({ sync_since: 1 })
+    expect(account.row('g2')).toMatchObject({ alias: 'Second' })
   })
 
   it('one group\'s channel falls and stands again: that group and its topics, in one read', async () => {
