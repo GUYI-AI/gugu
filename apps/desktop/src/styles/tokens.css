@@ -8,6 +8,7 @@
    its heading reset wins over typography utilities. */
 @layer reset, tokens, theme, base, components, recipes, utilities;
 @import './tailwind.css';
+@import './fonts/gugu-hans/gugu-hans.font-face.css';
 /* 动效层:官方 assistant-ui 的入场/退场(animate-in / fade-in / slide-in-from-*)靠这组工具类,
    它们不在 Tailwind 内置里。相对路径是因为 pnpm 严格布局下 apps/desktop 里没有这个包的软链;
    位置必须紧跟 tailwindcss —— @import 排在其它语句之后会被 PostCSS 直接判错。 */
@@ -236,7 +237,7 @@
      (见 styles/sarasa-mono.css 的抬头:「中文的脸被换掉了,我要原来那张脸」+ 多背 2.84MB)。
      两端各用各的原生脸是**要的结果**,这里修的是「由谁来点这个名」。
      ⚠️ 中文是全角,字宽恒等于字号 ⇒ 这条改动**不影响排版**(实测两端元素宽度逐像素相同)。 */
-  --font-family-system: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', 'Helvetica Neue', sans-serif;
+  --font-family-system: 'Gugu Hans', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', 'Helvetica Neue', sans-serif;
   /* @@@font-single-source (#3334) — 正文与等宽的规格各只有这一处,会话页 renderer 与
      transcript 都从这里取(见 session/renderer/index.css 的 --font-sans/--font-mono,以及
      session/renderer/lib/chat/shared-chat-context.ts 的 SESSION_CHAT_FONT_STACK)。

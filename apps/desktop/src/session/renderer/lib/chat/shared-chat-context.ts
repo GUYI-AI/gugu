@@ -7,7 +7,7 @@ import { readSelfIdentityBridge } from '@/lib/selfIdentityBridge';
 import { integrationsCatalog } from '@/components/connections/connection-replicas';
 import { LOCAL_HOST_KEY } from '@renderer/features/library/library-host';
 import { senderAvatarUrl, subscribeSenderAvatars } from './sender-avatar';
-import { SESSION_CHAT_FONT_STACK } from './font-stack';
+import { GUGU_HANS_FAMILY, SESSION_CHAT_FONT_STACK } from './font-stack';
 import { chatMentionProvider, registerIssueMentionIcons } from './chat-mention-provider';
 import { getSessionLocaleSnapshot, subscribeSessionLocale, translateSessionMessage } from '../../localization/locale-store';
 import { readChatSummary, resolveChatId, subscribeChatNames } from '@/lib/chatSummariesBridge';
@@ -21,6 +21,24 @@ const PHONE_CHAT_BODY_PX = 15;
 
 let shared: ChatContext | null = null;
 let didPreloadIssueMentionIcons = false;
+
+// Font swaps must invalidate measurements made before the same face reaches the DOM.
+function invalidateWhenGuguHansLoads(context: ChatContext): ChatContext {
+  if (typeof document === 'undefined' || !document.fonts) return context;
+  const fontSet = document.fonts;
+  const update = (event: FontFaceSetLoadEvent) => {
+    if (!event.fontfaces.some(face => face.family.replace(/['"]/g, '') === GUGU_HANS_FAMILY)) return;
+    context.sharedCaches.clearTextMeasure();
+    context.bumpEpoch();
+  };
+  fontSet.addEventListener('loadingdone', update);
+  const dispose = context.dispose.bind(context);
+  context.dispose = () => {
+    fontSet.removeEventListener('loadingdone', update);
+    dispose();
+  };
+  return context;
+}
 
 // The transcript measures text on a canvas from these numbers, so they take the system font size the same way CSS does
 // (@@@text-scale, mobile/textScale.ts). Read when a context is created; a change of the setting reloads the page.
@@ -63,7 +81,7 @@ export function initSharedChatContext(): ChatContext {
  * would restyle every other transcript in the window (the phone's delivery cards, thinking rows).
  */
 export function createSessionChatContext(phone = window.__guguFontScale !== undefined): ChatContext {
-  return createChatContext({
+  return invalidateWhenGuguHansLoads(createChatContext({
     actor: chatActor,
     folderFileSize: folderPictureSize,
     subscribeActors: subscribeSenderAvatars,
@@ -97,7 +115,7 @@ export function createSessionChatContext(phone = window.__guguFontScale !== unde
     chatName: chatDisplayName,
     chatKind: id => readChatSummary(resolveChatId(id) ?? id)?.kind ?? null,
     subscribeChatNames,
-  });
+  }));
 }
 
 /**

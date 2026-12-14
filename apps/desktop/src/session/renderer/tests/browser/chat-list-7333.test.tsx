@@ -6,7 +6,7 @@
  */
 import { chat, createNode, createReactHarness, displayIdentity, renderWithAppProviders, unread } from '../../../../../../../tests/support/testHarness';
 import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { cdp, page, userEvent } from 'vitest/browser';
 import { commandRegistry } from '@renderer/lib/commands/registry';
 import { i18n } from '@/i18n';
 import '@/i18n/registerMessagingCatalog';
@@ -134,6 +134,46 @@ describe('the IM chat list in the master\'s roles (#7333)', () => {
   it.each([false, true])('chat and topic rows are not draggable (mobile: %s)', async (mobile) => {
     const root = await renderList('grp-1', vi.fn(), mobile);
     for (const row of root.querySelectorAll<HTMLElement>('[data-chat-row]')) expect(row.draggable).toBe(false);
+  });
+
+  it('U19 uses bundled glyphs for the phone Messages heading and group name', async () => {
+    await page.viewport(347, 694);
+    const root = await renderList('grp-1', vi.fn(), true);
+    root.setAttribute('data-u19-font-fixture', '');
+    const targets = [
+      { selector: '.gg-pane-heading-title .shrink-0', text: '消息', weight: '600' },
+      { selector: '[data-chat-row="grp-1"] .gg-list-row-title', text: '周末小组', weight: '500' },
+    ];
+    const protocol = cdp();
+    await protocol.send('DOM.enable');
+    await protocol.send('CSS.enable');
+    await protocol.send('DOM.getDocument');
+    for (const { selector, text, weight } of targets) {
+      const node = root.querySelector<HTMLElement>(selector)!;
+      expect(node.textContent).toBe(text);
+      // The integration base still uses 600 for list rows; lane A owns k-1's 500 weight.
+      if (weight === '500') node.style.fontWeight = weight;
+      const style = getComputedStyle(node);
+      expect(style.fontWeight).toBe(weight);
+      expect(style.fontFamily).toMatch(/^["']?Gugu Hans/);
+      const faces = await document.fonts.load(`${weight} ${style.fontSize} "Gugu Hans"`, text);
+      expect(faces.length).toBeGreaterThan(0);
+      // The runner and the mounted component live in different documents.
+      const { searchId, resultCount } = await protocol.send('DOM.performSearch', { query: `[data-u19-font-fixture] ${selector}` });
+      try {
+        expect(resultCount).toBe(1);
+        const { nodeIds } = await protocol.send('DOM.getSearchResults', { searchId, fromIndex: 0, toIndex: 1 });
+        const { fonts } = await protocol.send('CSS.getPlatformFontsForNode', { nodeId: nodeIds[0]! });
+        expect(fonts).toEqual([expect.objectContaining({
+          familyName: expect.stringMatching(/^Gugu Hans(?: Thin)?$/),
+          postScriptName: expect.stringMatching(/^GuguHans-/),
+          isCustomFont: true,
+          glyphCount: Array.from(text).length,
+        })]);
+      } finally {
+        await protocol.send('DOM.discardSearchResults', { searchId });
+      }
+    }
   });
 
   it('mobile rows navigate without topic sub-rows, and include topic unread in the group', async () => {

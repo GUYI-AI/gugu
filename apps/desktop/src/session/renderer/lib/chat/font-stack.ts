@@ -29,8 +29,11 @@
  * -apple-system 后面)。会话页 transcript 的测量与绘制都读这一条(shared-chat-context 的 sessionChatConfig()),
  * 宿主外观(native-chat-appearance)也只引用它,❌ 再另写一条「原生」栈。
  */
+// U19: Gugu Hans is the bundled Chinese face; the original system order is the fallback.
+export const GUGU_HANS_FAMILY = 'Gugu Hans';
 export const SESSION_CHAT_FONT_STACK = {
   sans: [
+    `'${GUGU_HANS_FAMILY}'`,
     '-apple-system',
     'BlinkMacSystemFont',
     "'Segoe UI'",
