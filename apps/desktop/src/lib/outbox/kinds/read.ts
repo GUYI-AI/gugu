@@ -31,11 +31,15 @@ export const readOutboxKind: OutboxKind<CloudRead> = {
   },
 }
 
-/** Durable once enqueued; `answered`: also wait for the server's first answer (rejects if it failed; the write keeps retrying). */
-export async function enqueueRead(target: CloudRead, answered = false): Promise<void> {
+/**
+ * Durable once enqueued (`queued` is told then); `answered`: also wait for the server's first answer (rejects if it
+ * failed; the write keeps retrying).
+ */
+export async function enqueueRead(target: CloudRead, answered = false, queued?: () => void): Promise<void> {
   const box = outbox()
   ensureKind(box, readOutboxKind)
   const item = await box.enqueue(READ, target, { id: readKey(target) })
+  queued?.()
   if (answered) await box.answered(item.id)
 }
 

@@ -7,5 +7,3 @@ export const ptyExitChannel = defineEvent<{
   exitCode: number;
   signal?: number;
 }>('pty:exit');
-
-export const ptyInputChannel = defineEvent<string>('pty:input');

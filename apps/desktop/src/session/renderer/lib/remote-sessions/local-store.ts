@@ -16,6 +16,9 @@
  */
 
 import { createIndexedDbHandle, type IndexedDbHandle } from '@/lib/indexedDbHandle'
+import { rendererLogger } from '@/lib/log'
+
+const log = rendererLogger('agent-watch-store')
 
 // 名字是历史原因留下的(这个库先给手机「看会话」用,后来桌面的远程会话目录也存在这里):改名会让所有手机冷一次,
 // 又没有实际收益,❌ 改。
@@ -75,7 +78,7 @@ function openDatabase(factory: IDBFactory): Promise<IDBDatabase> {
     request.onsuccess = () => resolve(request.result)
     request.onerror = () => reject(request.error ?? new Error('indexedDB open failed'))
     // 另一个标签页卡着旧版本时 upgrade 会一直挂着。挂着比报错更糟(页面永远在等)，
-    // 所以给它一个了断，退回内存那条路。
+    // 所以给它一个了断：这次打开失败，下次再开。
     request.onblocked = () => reject(new Error('indexedDB upgrade blocked'))
   })
 }
@@ -107,17 +110,19 @@ let opening: Promise<AgentWatchLocalStore> | null = null
 /**
  * 拿本地库。整个进程共用一份连接 —— 每次读写都开一次库，光开库就比省下来的那次请求还贵。
  *
- * 打不开一律退成内存库，且**只记一次**：这条路在无痕模式下每次读写都会走到，
- * 每次都打一行日志只会把控制台淹掉。
+ * 打不开就让这一次调用失败并记一条 error，下一次调用重新打开：❌ 退成内存库后一直用到页面关掉 ——
+ * 手机从后台回来、WebKit 的存储进程刚被回收时，打不开只是一时的。
  */
 export function getAgentWatchStore(factory?: IDBFactory): Promise<AgentWatchLocalStore> {
   if (opening) return opening
   const idb = factory ?? (typeof indexedDB === 'undefined' ? null : indexedDB)
-  const handle = idb ? createIndexedDbHandle(() => openDatabase(idb)) : null
-  opening = idb
-    ? handle!.get()
-        .then(() => createIndexedDbStore(handle!))
-        .catch(() => createMemoryStore())
-    : Promise.resolve(createMemoryStore())
-  return opening
+  if (!idb) return opening = Promise.resolve(createMemoryStore())
+  const handle = createIndexedDbHandle(() => openDatabase(idb))
+  const attempt: Promise<AgentWatchLocalStore> = handle.get().then(() => createIndexedDbStore(handle), (error: unknown) => {
+    if (opening === attempt) opening = null
+    handle.close()
+    log.error({ error: String(error) }, 'agent watch local store could not be opened')
+    throw error
+  })
+  return opening = attempt
 }

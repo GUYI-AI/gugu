@@ -1,10 +1,10 @@
 import Database from 'better-sqlite3';
-import { Worker } from 'node:worker_threads';
+import type { Worker } from 'node:worker_threads';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
 import type { SessionTimeline } from '@gugu/session-core/session-record';
 import { sqlite } from '@main/db/client';
 import { resolveDatabasePath } from '@main/db/path';
-import { desktopWorkerPath } from '@main/worker-manifest';
+import { startDesktopWorker } from '@main/worker-manifest';
 import { log } from '@main/lib/logger';
 import { readIndexState, sessionIndexPath, type TurnRow } from './store';
 import type { IndexCommand, IndexReply, IndexSource } from './worker';
@@ -17,12 +17,23 @@ let indexReady = false;
 let nextId = 0;
 const waiters = new Map<number, Waiter>();
 const followers = new Set<() => void>();
+// A thread that ended (out of its heap: @@@worker-heap) is started again by the next request, after a wait that doubles
+// with each end in a row, so a read that ends it every time does not end it in a loop.
+const RESTART_MS = 1000;
+const RESTART_MAX_MS = 60_000;
+let ends = 0;
+let restartAt = 0;
 
 function startWorker(): Worker {
-  const own = new Worker(desktopWorkerPath('session-index'), { workerData: { database: resolveDatabasePath() }, name: 'session-index' });
+  const own = startDesktopWorker('session-index', { workerData: { database: resolveDatabasePath() } });
   const fail = (error: Error) => {
     if (worker !== own) return;
     worker = undefined;
+    ends += 1;
+    const wait = Math.min(RESTART_MS * 2 ** (ends - 1), RESTART_MAX_MS);
+    restartAt = Date.now() + wait;
+    log.warn('sessionIndex: worker ended; the next request starts another', {
+      error: error.message, code: (error as NodeJS.ErrnoException).code, ends, restartInMs: wait, pending: waiters.size });
     for (const waiter of waiters.values()) waiter.reject(error);
     waiters.clear();
   };
@@ -33,6 +44,7 @@ function startWorker(): Worker {
     if ('error' in reply) waiter.reject(Object.assign(new Error(reply.error), { name: reply.name }));
     else {
       indexReady = true;
+      ends = 0;
       waiter.resolve(reply.result);
     }
   });
@@ -43,6 +55,8 @@ function startWorker(): Worker {
 }
 
 async function run(command: IndexCommand): Promise<IndexResult> {
+  const wait = worker ? 0 : restartAt - Date.now();
+  if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
   const own = worker ??= startWorker();
   const id = ++nextId;
   return new Promise((resolve, reject) => {
@@ -101,7 +115,7 @@ export function lastIndexedTurn(sessionId: string): TurnRow | null {
     WHERE session_id = ? ORDER BY started_at IS NULL, started_at DESC LIMIT 1`).get(sessionId) as TurnRow | undefined ?? null;
 }
 
-export function indexSessionRecord(sessionId: string, source: IndexSource, options?: { backfill?: boolean; force?: boolean; respectRetry?: boolean }): Promise<IndexResult> {
+function indexSessionRecord(sessionId: string, source: IndexSource, options?: { backfill?: boolean; force?: boolean; respectRetry?: boolean }): Promise<IndexResult> {
   return run({ kind: 'read', sessionId, source, ...options });
 }
 
@@ -132,36 +146,42 @@ export function followSessionIndex(sessionId: string, timeline: SessionTimeline,
   let opening: string | undefined;
   const report = (error: unknown) => log.warn('sessionIndex: update failed', { sessionId, error: String(error) });
   const requestSnapshot = (force: boolean) => indexFoldedRecord(sessionId, sources, { force, backfill: true });
+  // What came since the last flush is taken at once: batches that come while a snapshot is read go to the next one.
   const flush = () => {
     timer = undefined;
-    let complete = false;
-    if (initial || reset) {
-      // Before the first journal commit a folded read sees the native name of the active turn. The live
-      // timeline already hides that alias, so it cannot publish a removal for it. Use its complete view.
-      const { turns: [first], hasOlder, runtime } = timeline.getSnapshot({ limit: 1 });
-      if (first && !hasOlder && first.id === runtime?.activeTurnId) {
-        opening = first.id;
-        changed.clear();
-        changed.set(first.id, first);
-        complete = true;
-      } else {
-        opening = undefined;
-        void requestSnapshot(reset).catch(report);
-      }
-    }
-    if (opening && changed.get(opening)?.outcome) {
-      // The closing patch can be just an outcome; retain the opening messages under the same name.
-      const first = timeline.getSnapshot().turns.find(turn => turn.id === opening);
-      if (first) changed.set(opening, first);
-      opening = undefined;
-    }
-    if (changed.size || removed.size) {
-      void run({ kind: 'update', sessionId, turns: [...changed.values()], removed: [...removed], complete }).catch(report);
-    }
+    const turns = new Map(changed);
+    const gone = new Set(removed);
+    const whole = initial || reset;
+    const force = reset;
     initial = false;
     reset = false;
     changed.clear();
     removed.clear();
+    void flushed(turns, gone, whole, force).catch(report);
+  };
+  const flushed = async (turns: Map<string, TranscriptTurn>, gone: Set<string>, whole: boolean, force: boolean) => {
+    let complete = false;
+    if (whole) {
+      // Before the first journal commit a folded read sees the native name of the active turn. The live
+      // timeline already hides that alias, so it cannot publish a removal for it. Use its complete view.
+      const { turns: [first], hasOlder, runtime } = await timeline.getSnapshot({ limit: 1 });
+      if (first && !hasOlder && first.id === runtime?.activeTurnId) {
+        opening = first.id;
+        turns.clear();
+        turns.set(first.id, first);
+        complete = true;
+      } else {
+        opening = undefined;
+        void requestSnapshot(force).catch(report);
+      }
+    }
+    if (opening && turns.get(opening)?.outcome) {
+      // The closing patch can be just an outcome; retain the opening messages under the same name.
+      const first = (await timeline.getSnapshot()).turns.find(turn => turn.id === opening);
+      if (first) turns.set(opening, first);
+      opening = undefined;
+    }
+    if (turns.size || gone.size) await run({ kind: 'update', sessionId, turns: [...turns.values()], removed: [...gone], complete });
   };
   timer = setTimeout(flush, FLUSH_MS);
   const stop = timeline.subscribe(timeline.getCursor(), result => {

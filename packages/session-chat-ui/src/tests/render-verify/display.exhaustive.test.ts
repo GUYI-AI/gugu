@@ -18,10 +18,10 @@ const sameTurn = (page: Seen[], v: Variant): Seen[] => (v.recordNamesTurn ? page
 
 const recordShape = (v: Variant) => (v.recordInsertsNextTurn ? ' [record: inserts as the next turn]' : v.recordAnswerFirst ? ' [record: answer first]' : '');
 
-function logStep(world: World, path: Letter[], letter: Letter, now: Seen[]): void {
+async function logStep(world: World, path: Letter[], letter: Letter, now: Seen[]): Promise<void> {
   if (process.env.RV_DEBUG && path.join(' ') === process.env.RV_DEBUG && JSON.stringify(world.variant) === (process.env.RV_DEBUG_VARIANT ?? JSON.stringify(world.variant))) {
     console.warn(`[debug] ${letter}: ${JSON.stringify(now)}`);
-    if (letter === 'H' || letter === 'E') console.warn(`[debug] turns: ${JSON.stringify((world.timeline.getSnapshot({ limit: 500 }).turns as TranscriptTurn[]).map((t) => ({ id: t.id, items: t.items.map((i) => i.id) })))}`);
+    if (letter === 'H' || letter === 'E') console.warn(`[debug] turns: ${JSON.stringify(((await world.timeline.getSnapshot({ limit: 500 })).turns as TranscriptTurn[]).map((t) => ({ id: t.id, items: t.items.map((i) => i.id) })))}`);
   }
 }
 
@@ -53,7 +53,7 @@ describe('render-verify: display messages × timing, exhaustive', () => {
         for (const path of paths) {
           const world = new World(variant);
           await world.start();
-          let raw: Seen[] = world.page();
+          let raw: Seen[] = await world.page();
           let before: Seen[] | null = sameTurn(raw, variant);
           const insertedAt = new Map<string, number>();
           /** The paragraph open when the turn was stopped or failed (X, Z): its mark belongs there. */
@@ -61,12 +61,12 @@ describe('render-verify: display messages × timing, exhaustive', () => {
           for (const [step, letter] of path.entries()) {
             if (letter === 'X' || letter === 'Z') closedByStop = before?.find((s) => s.open)?.paragraph;
             world.apply(letter);
-            const rawNow = world.page();
+            const rawNow = await world.page();
             const now = sameTurn(rawNow, variant);
             const rekeyed = raw.filter((b) => !rawNow.some((n) => n.id === b.id) && rawNow.some((n) => n.id !== b.id && unturned(n.id) === unturned(b.id))).map((b) => b.id);
             raw = rawNow;
             steps += 1;
-            logStep(world, path, letter, now);
+            await logStep(world, path, letter, now);
             for (const s of now) if ((s.stage || s.insert) && !insertedAt.has(s.id)) insertedAt.set(s.id, step);
             // What the hand-over (H) changes is rule 8's: the record may only add what the live stream did not have.
             const found = [...judge(before, now, insertedAt, step), ...stages(now, world.rewound ? 'none' : world.mine, world.receipted, world.mine_ids()), ...approvals(now, path.slice(0, step + 1)), ...sends(now, path.slice(0, step + 1)), ...closeReason(now, closedByStop),

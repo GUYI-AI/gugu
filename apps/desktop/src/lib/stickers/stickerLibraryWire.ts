@@ -1,7 +1,7 @@
 import { imagePixelSize } from '@gugu/core/shared/imagePixelSize'
 import { MAX_STICKER_BYTES, MAX_THUMBNAIL_BYTES, THUMB_EDGE } from './stickerLimits'
 import {
-  STICKER_MAX_COLLECTIONS, STICKER_MAX_TAGS, STICKER_PAGE_SIZE, StickerLibraryError,
+  STICKER_MAX_COLLECTIONS, STICKER_MAX_TAGS, STICKER_MAX_TAG_LENGTH, STICKER_PAGE_SIZE, StickerLibraryError,
   type StickerCollection, type StickerLibraryItem, type StickerOverview, type StickerPage, type StickerUploadResult,
 } from './stickerLibraryModels'
 
@@ -64,7 +64,7 @@ function item(value: unknown): StickerLibraryItem {
   return {
     id: id(it.id), name: text(it.name, 64), addedAt: date(it.added_at), revision: count(it.revision, 1),
     collectionId: it.collection_id === null ? null : id(it.collection_id),
-    favorite: bool(it.favorite), tags: within(it.tags, STICKER_MAX_TAGS).map(tag => text(tag, 24)),
+    favorite: bool(it.favorite), tags: within(it.tags, STICKER_MAX_TAGS).map(tag => text(tag, STICKER_MAX_TAG_LENGTH)),
     lastPickedAt: it.last_picked_at === null ? null : date(it.last_picked_at),
     thumbnail: raster(it.thumbnail_b64, it.thumbnail_type, MAX_THUMBNAIL_BYTES, THUMB_EDGE),
   }
