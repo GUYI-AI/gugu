@@ -187,8 +187,9 @@ function videoLineFailed(video: HTMLVideoElement, signed: boolean, mark: { break
   if (code === MEDIA_ERR_NETWORK) return true
   return code === MEDIA_ERR_SRC_NOT_SUPPORTED && signed && (link.state() === 'down' || mark.down || link.breaks() !== mark.breaks)
 }
-/** A read's video link still valid, or one with nothing to renew; its expiry is on the backend's clock (`@@@server-clock`). */
-const leaseLive = (row: PreviewRead | null | undefined) => !row?.renew || serverNow() < (row.expiresAt ?? Infinity)
+/** A read's video link that expired and can be renewed; its expiry is on the backend's clock (`@@@server-clock`). */
+const leaseExpired = (row: PreviewRead | null | undefined): row is PreviewRead & { renew: NonNullable<PreviewRead['renew']> } =>
+  !!row?.renew && serverNow() >= (row.expiresAt ?? Infinity)
 
 async function readPreview(file: PreviewFile | HostedPreviewFile, kind: DocumentPreviewKind, progress?: FileProgress): Promise<PreviewRead> {
   // A video whose bytes are on this machine (held, sent from here, or kept from an earlier open) plays from their address;
@@ -485,11 +486,11 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
       setRead(row => row === current ? { ...row, ...failure } : row)
     }
     const signed = !!current?.renew
-    if (leaseLive(current) && videoLineFailed(video, signed, loadMark.current)) {
+    if (!leaseExpired(current) && videoLineFailed(video, signed, loadMark.current)) {
       fail(Object.assign(new Error('video stream failed'), { code: link.state() === 'down' ? 'OFFLINE' : 'NETWORK_ERROR' }))
       return
     }
-    if (leaseLive(current)) {
+    if (!leaseExpired(current)) {
       if (signed && video.error?.code === MEDIA_ERR_SRC_NOT_SUPPORTED) unclearStop.current = stoppedAt
       fail(); return
     }
