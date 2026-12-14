@@ -72,6 +72,7 @@ import { noteAgentName } from './agent-naming'
 import { registerOfflineLocalSessionDelivery, unregisterLocalSessionDeliveryForAgent } from './local-session-delivery'
 import {
   birthChatSeat,
+  localAgentForSession,
   SESSIONPAGE_SESSION_CACHE_KEY,
   SESSIONPAGE_GROUP_CHAT_CACHE_KEY,
   SESSIONPAGE_DIRECT_CHAT_CACHE_KEY as DIRECT_CHAT_CACHE_KEY,
@@ -129,28 +130,6 @@ function rosterProjectIdFor(rawProjectId: string | null | undefined, env: NodeJS
 }
 
 export { defaultTaskAgentName, refreshAgentNamingFacts } from './agent-naming'
-
-/**
- * #5323 「这个 agent 有没有 owner 私聊」的短时记忆。
- *
- * 一次会话启动会跑**两遍**供给(ACP/PTY 钩子一遍、opencode serve/attach 这类 sidecar 再一遍;
- * `provisionSessionpageAgentForSession` 本就是幂等的)。第二遍走复用路径,而复用路径按设计要**查一次**
- * 私聊——那是给 resume 用的(owner 可能在两次会话之间自己开了私聊)。可这两遍只隔 1.4 秒,
- * 那 1.4 秒里开不出一条私聊,这一查是白白的一次云往返(真机实测 394 ms)。
- *
- * ⚠️ 只记很短一段:超过 TTL 就照旧去查,resume 的语义一个字没变。❌ 别改成进程级长缓存 ——
- * 「没有私聊」是会变的事实,记久了就把 owner 新开的私聊锚丢了。
- */
-const DIRECT_CHAT_MEMO_TTL_MS = 30_000
-const directChatMemo = new Map<string, { chatId: string; at: number }>()
-
-async function findOwnerDirectChatMemoized(accessToken: string, agentUserId: string): Promise<string> {
-  const hit = directChatMemo.get(agentUserId)
-  if (hit && Date.now() - hit.at < DIRECT_CHAT_MEMO_TTL_MS) return hit.chatId
-  const chatId = await findOwnerDirectChat(accessToken, agentUserId)
-  directChatMemo.set(agentUserId, { chatId, at: Date.now() })
-  return chatId
-}
 
 /** The slice of the session-page session-start info this module needs. */
 export interface SessionpageSessionInfo {
@@ -538,7 +517,7 @@ async function adoptSessionpageAgentIdentityLocked(
   if (!displayName) throw new Error(`session-page agent provisioning: ${guguAgentUserId} has no display name`)
   // @@@no-auto-dm — 调用方显式给了 chat(对话页建号那条路会给)就用它;否则只**查**已有私聊,查不到
   // 就是 ''(这个 agent 目前没有私聊,也不该为它凭空开一条)。
-  const chatId = info.chatId?.trim() || await findOwnerDirectChatMemoized(auth.accessToken, guguAgentUserId)
+  const chatId = info.chatId?.trim() || await findOwnerDirectChat(auth.accessToken, guguAgentUserId)
   mark('direct-chat-resolved')
   // #4277 每一行都记 owner:这个身份是拿当前账号复用的。
   // A bound identity keeps its own name; the session's pending-bind name only names a new identity.
@@ -573,7 +552,42 @@ async function adoptSessionpageAgentIdentityLocked(
  * so the provider keeps its plugin-owned startup path. Throws (fail-loud)
  * on any provisioning failure.
  */
-export async function provisionSessionpageAgentForSession(
+export function provisionSessionpageAgentForSession(
+  info: SessionpageSessionInfo,
+  deps: SessionpageProvisionDeps,
+): Promise<ProvisionedSessionpageAgent | null> {
+  const work = provisionSessionpageAgentOnce(info, deps)
+  provisionBySession.set(info.sessionId, work)
+  const settled = () => { if (provisionBySession.get(info.sessionId) === work) provisionBySession.delete(info.sessionId) }
+  work.then(settled, settled)
+  return work
+}
+
+/** The provision running for each session, for the callers that only need its identity (sessionpageAgentForSession). */
+const provisionBySession = new Map<string, Promise<ProvisionedSessionpageAgent | null>>()
+
+/**
+ * @@@one-provision - The identity of a session for a caller that only needs it (an address, a platform token): the provision
+ * running for the session, else the binding a provision stamped on the roster; it provisions only a session that has neither.
+ * Asking for an address used to run the whole provisioning entry: every message published without a chat yet, the inbox and
+ * an attachment provisioned the session again, overlapping its start and the cloud mint that start began.
+ */
+export async function sessionpageAgentForSession(
+  info: SessionpageSessionInfo,
+  deps: SessionpageProvisionDeps,
+): Promise<Pick<ProvisionedSessionpageAgent, 'guguAgentUserId' | 'chatId'> | null> {
+  const running = provisionBySession.get(info.sessionId)
+  if (running) return running
+  const ownerUserId = (await deps.getAuth())?.userId
+  const bound = ownerUserId ? await localAgentForSession(info.sessionId, deps.env ?? process.env, ownerUserId) : null
+  // Only a row this owner's provision stamped is read as is; a legacy row without an owner, or an archived one, is provisioned.
+  if (bound && bound.status !== 'archived' && cacheString(bound.cache, OWNER_CACHE_KEY) === ownerUserId) {
+    return { guguAgentUserId: bound.gugu_user_id, chatId: resolveCachedSessionpageChats(bound).directChatId }
+  }
+  return provisionSessionpageAgentForSession(info, deps)
+}
+
+async function provisionSessionpageAgentOnce(
   info: SessionpageSessionInfo,
   deps: SessionpageProvisionDeps,
 ): Promise<ProvisionedSessionpageAgent | null> {
@@ -919,8 +933,6 @@ async function provisionFreshLocalFirst(
   const displayName = uniqueAgentDisplayName(rosterNames, requested)
   noteAgentName(ownerAuth.userId, displayName, label)
   const guguAgentUserId = randomUUID()
-  // 刚铸出来的身份必然没有私聊(@@@no-auto-dm)。
-  directChatMemo.set(guguAgentUserId, { chatId: '', at: Date.now() })
   cloudStateByAgent.set(guguAgentUserId, 'pending')
   await createAgent(
     { name: displayName, agent_type: agentType, path: info.cwd || '', gugu_user_id: guguAgentUserId, prompt: '' },
@@ -1008,11 +1020,12 @@ function startCloudBinding(
  */
 function startCloudProvision(job: CloudProvisionJob): Promise<string | null> {
   const log = createLogger('sessionpage/provision')
-  // 同一个身份只许有一发在途。❌ 少了这道闸就会并发铸两次:会话本体起了一发,平台令牌那条腿随后走
-  // 复用路径、看到状态还是 pending 又补一发,两发撞同一个 agent id ⇒ 第二发必败、重试到底、把这个
-  // 身份标成 failed,会话跟着起不来(#5331 实测:opencode + 咕咕自营模型 120 s 起不来)。
+  // 同一个身份在本进程只铸一次。紧跟着的下一次启动走复用路径,名册上还是 pending 就会要求补铸:
+  // 在途的,它拿同一发(两发撞同一个 agent id ⇒ 第二发必败、重试到底、把身份标成 failed,#5331);
+  // 已落地的(它读名册在落地前、要铸在落地后),不再铸。
   const existing = cloudWorkByAgent.get(job.guguAgentUserId)
   if (existing) return existing.minted
+  if (cloudStateByAgent.get(job.guguAgentUserId) === 'ready') return Promise.resolve(null)
   const minted = Promise.withResolvers<string | null>()
   minted.promise.catch(() => undefined)
   const startedAt = Date.now()
@@ -1166,7 +1179,7 @@ function startReuseBackfill(job: {
         groupChatId = ''
       }
     }
-    if (!directChatId) directChatId = await findOwnerDirectChatMemoized(job.accessToken, job.agentUserId)
+    if (!directChatId) directChatId = await findOwnerDirectChat(job.accessToken, job.agentUserId)
     if (groupChatId === job.groupChatId && directChatId === job.directChatId) return
     await job.afterBinding
     // Compare and update each key independently: a late DM lookup cannot erase a group landed in the meantime,

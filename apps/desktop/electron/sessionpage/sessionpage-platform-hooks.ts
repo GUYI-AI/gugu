@@ -47,7 +47,7 @@ import type {
   PlatformModelCatalogSnapshot,
 } from '../session/main/core/agents/platform-model-catalog-hook'
 import type { EmdashPtySessionpageStartInfo } from '../session/main/core/sessions/impl/emdash-pty-sessionpage-hook'
-import { awaitSessionpageCloudIdentity, provisionSessionpageAgentForSession, type SessionpageProvisionDeps } from './emdash-agent-provisioning'
+import { awaitSessionpageCloudIdentity, sessionpageAgentForSession, type SessionpageProvisionDeps } from './emdash-agent-provisioning'
 import {
   checkpointPlatformModelForSession,
   codexPlatformInjection,
@@ -259,7 +259,7 @@ async function resolveAcpPlatformModel(
   return await platformModelForSession({
     ...request(),
     awaitCloudIdentity: awaitSessionpageCloudIdentity,
-    ensureAgentUserId: async () => (await provisionSessionpageAgentForSession(
+    ensureAgentUserId: async () => (await sessionpageAgentForSession(
       {
         // 运行时分叉没有身份,这里返回 null。平台额度不因此掉线 —— identitySessionId
         // 那一格已经只读解析出来源会话的 agent,额度记在它头上。
@@ -471,7 +471,7 @@ async function resolvePtyPlatform(context: PlatformHooksContext, info: EmdashPty
     platformModel: info.platformModel,
     onCredentialObservation: (observation) => deps.onPlatformCredentialObservation?.(info.sessionId, observation),
     awaitCloudIdentity: awaitSessionpageCloudIdentity,
-    ensureAgentUserId: async () => (await provisionSessionpageAgentForSession(
+    ensureAgentUserId: async () => (await sessionpageAgentForSession(
       {
         sessionId: info.sessionId,
         providerId: info.providerId,

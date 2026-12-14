@@ -32,6 +32,7 @@ import {
   isSessionpageAddressable,
   openOwnerDirectChatForAgent,
   provisionSessionpageAgentForSession,
+  sessionpageAgentForSession,
   type ProvisionedSessionpageAgent,
   type SessionpageProvisionDeps,
   type SessionpageSessionInfo,
@@ -257,7 +258,7 @@ async function resolveSessionAddress(
       `Session-page session ${info.sessionId} declares no addressable identity on ${info.surface}`,
     )
   }
-  const provisioned = await provisionSessionpageAgentForSession(info, provisionDeps)
+  const provisioned = await sessionpageAgentForSession(info, provisionDeps)
   if (!provisioned) {
     throw new Error(`Session-page router for ${info.sessionId} has no addressable identity`)
   }
