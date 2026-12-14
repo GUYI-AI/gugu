@@ -2,13 +2,13 @@ import type { SessionpageDeliveryTarget } from './session-injection'
 import { emdashAgentRegistry } from './emdash-agent-registry'
 import { resolveSessionpageSessionIntegration } from '@gugu/session-plugins/agents'
 
-export type LocalSessionMessage = {
+type LocalSessionMessage = {
   id: string
   text: string
   kind?: 'ordinary' | 'session-direct'
 }
 
-export type LocalSessionSender = (
+type LocalSessionSender = (
   message: LocalSessionMessage,
   beforeAdmission?: () => void,
 ) => Promise<{ status: 'not-ready' } | { status: 'accepted'; messageId: string }>
@@ -21,7 +21,7 @@ export type LocalSessionBinding = {
   waitUntilReady?: () => Promise<void>
 }
 
-export type OfflineLocalSessionBinding = {
+type OfflineLocalSessionBinding = {
   sessionId: string
   providerId: string
 }

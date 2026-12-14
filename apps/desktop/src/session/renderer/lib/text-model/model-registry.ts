@@ -1,3 +1,4 @@
+import { loadOnce } from '@/lib/loadOnce';
 import { log } from '@renderer/utils/logger';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { toast } from '@renderer/lib/hooks/use-toast';
@@ -10,6 +11,7 @@ import { HEAD_REF, type GitRef } from '@shared/core/git/types';
 import { gitRefToString, refsEqual } from '@shared/core/git/utils';
 import { buildModelUri, isExternalModelRoot } from './model-uri';
 import { BUFFER_DEBOUNCE_MS, diffKey, samePathKey } from './model-registry-helpers';
+import { readDiskText, type DiskTextRead } from './disk-text-read';
 import type { TextModel } from './text-model';
 import { workspaceBackend, workspaceRpc } from '@renderer/features/sessions/workspace-backend/workspace-backend';
 
@@ -18,8 +20,7 @@ import { workspaceBackend, workspaceRpc } from '@renderer/features/sessions/work
  * itself sits on every surface's startup path, the phone's included, so CodeMirror loads with the first file, not the app.
  */
 type TextModelClass = typeof import('./text-model').TextModel;
-let textModelClass: Promise<TextModelClass> | null = null;
-const loadTextModel = () => (textModelClass ??= import('./text-model').then((module) => module.TextModel));
+const loadTextModel = loadOnce(() => import('./text-model').then((module) => module.TextModel));
 
 // ---------------------------------------------------------------------------
 // Discriminated-union entry types
@@ -277,6 +278,20 @@ export class TextModelRegistry {
     }
   }
 
+  /** Acquire a disk model from an already completed replica read, without issuing a second RPC. */
+  async registerDiskFromRead(
+    projectId: string,
+    workspaceId: string,
+    root: string,
+    filePath: string,
+    language: string,
+    read: DiskTextRead,
+  ): Promise<string> {
+    const Model = await loadTextModel();
+    return this.registerDisk(Model, projectId, workspaceId, buildModelUri(root, filePath),
+      filePath, language, false, EDITOR_CONFIRM_FILE_BYTES, read);
+  }
+
   private async registerDisk(
     Model: TextModelClass,
     projectId: string,
@@ -285,7 +300,8 @@ export class TextModelRegistry {
     filePath: string,
     language: string,
     external = false,
-    maxBytes: number = EDITOR_CONFIRM_FILE_BYTES
+    maxBytes: number = EDITOR_CONFIRM_FILE_BYTES,
+    prefetched?: DiskTextRead,
   ): Promise<string> {
     const diskUri = this.toDiskUri(uri);
     const existing = this.modelMap.get(diskUri);
@@ -308,32 +324,8 @@ export class TextModelRegistry {
       // maxBytes 进 key:同一个文件「先问一句」与「仍然打开」是两次不同的读取,
       // 少了它第二次会被 dedup 缓存直接喂回第一次那个「太大」的结果(#5763)。
       const fetchKey = `${projectId}:${workspaceId}:${filePath}:disk:${external ? 'ext' : 'ws'}:${maxBytes}`;
-      type DiskFetchResult = {
-        content: string;
-        binary?: boolean;
-        truncated: boolean;
-        totalSize: number;
-      };
-      const fetchResult = await this.dedupFetch<DiskFetchResult>(fetchKey, async () => {
-          // Outside the workspace the path is absolute and only readExternalFile accepts
-          // it; both calls answer with the same shape (content / binary / truncated / size),
-          // so everything downstream — status, eviction, too-large — stays one code path.
-          const res = external
-            ? await workspaceRpc(projectId).files.readExternalFile(projectId, workspaceId, filePath, maxBytes)
-            : await workspaceRpc(projectId).files.readFile(projectId, workspaceId, filePath, maxBytes);
-          if (!res.success) {
-            const detail = 'message' in res.error ? res.error.message : JSON.stringify(res.error);
-            throw new Error(`registerModel(disk): readFile failed for ${filePath}: ${detail}`);
-          }
-          const result = res.data.content;
-          if (result === null) throw new Error(`registerModel(disk): null content for ${filePath}`);
-          return {
-            content: result,
-            binary: res.data.binary,
-            truncated: res.data.truncated,
-            totalSize: res.data.totalSize,
-          };
-      });
+      const fetchResult = prefetched ?? await this.dedupFetch(fetchKey,
+        () => readDiskText(projectId, workspaceId, filePath, external, maxBytes));
 
       // File too large to load into the editor — mark status and bail out without creating a model.
       if (fetchResult.truncated) {

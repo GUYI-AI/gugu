@@ -25,7 +25,7 @@ import './markdownPicture.css'
  * group file's record size is remembered too), else the attachment's waiting box, the picture fitted inside it. A
  * picture that cannot be read is the attachment's unavailable card, in the same box.
  */
-type Shown = { status: 'waiting' } | { status: 'ready'; url: string } | { status: 'failed' }
+type Shown = { status: 'waiting' } | { status: 'ready'; url: string } | { status: 'failed'; why?: string }
 
 function Frame({ sizeKey, shown, name, onOpen }: { sizeKey: string; shown: Shown; name: string; onOpen: (picture: HTMLImageElement) => void }) {
   const { t } = useTranslation('messaging')
@@ -46,7 +46,7 @@ function Frame({ sizeKey, shown, name, onOpen }: { sizeKey: string; shown: Shown
     )
   } else if (shown.status === 'failed') {
     const card: ParsedAttachment = { kind: 'file', fileName: name, mimeType: 'image/*', sizeBytes: 0, source: { kind: 'gone' } }
-    inside = <FileAttachmentCard file={card} details={t('attachmentView.imageUnavailable')} />
+    inside = <FileAttachmentCard file={card} details={shown.why ?? t('attachmentView.imageUnavailable')} />
   }
   return <span className={box ? 'gg-md-picture' : 'gg-md-picture gg-md-picture--waiting'} data-picture={shown.status} style={box}>{inside}</span>
 }
@@ -57,7 +57,8 @@ function fileShown(reading: Reading<FileMetadata>, file: FileMetadata | null, pi
   if (view.status === 'ready') return { status: 'ready', url: view.objectUrl }
   // An original whose cloud copy expired still has its preview: that is what is drawn.
   if (view.status === 'expired') return view.objectUrl ? { status: 'ready', url: view.objectUrl } : { status: 'failed' }
-  return view.status === 'failed' || view.status === 'gone' || view.status === 'missing' || view.status === 'unsent' ? { status: 'failed' } : { status: 'waiting' }
+  if (view.status === 'failed') return { status: 'failed', ...(view.why ? { why: view.why } : {}) }
+  return view.status === 'gone' || view.status === 'missing' || view.status === 'unsent' ? { status: 'failed' } : { status: 'waiting' }
 }
 
 export function FilePicture({ link, alt, message }: { link: GroupFileLink; alt: string; message?: MessageItem }) {

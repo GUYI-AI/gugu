@@ -1,5 +1,6 @@
 import { holdIOSImageViewerChrome } from '../platform/capacitorShellChrome'
 import { messageForUser } from '@/lib/userFacingError';
+import { transferBudgetText } from '@/lib/files/transferBudgetText';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { matchesKeyboardEvent } from '@tanstack/react-hotkeys'
@@ -221,6 +222,9 @@ function wireViewer(pswp: PhotoSwipe, view: ViewerWindow, mobile: boolean, dialo
         const content = pswp.contentLoader.getContentByIndex(index)
         if (content) { content.state = 'error'; content.displayError() }
       }
+      // A used-up transfer allowance (`@@@transfer-full`) is said beside the image, with no "Read again" into the same refusal.
+      const full = transferBudgetText(error)
+      if (full) { data.retry = undefined; data.why = full; if (index === pswp.currIndex) redraw(); return }
       data.retry = () => {
         data.retry = undefined
         data.why = undefined
@@ -410,7 +414,7 @@ function ViewerButton({ className, ...props }: ComponentProps<typeof IconButton>
 }
 
 function imageFailureLine(error: unknown): string {
-  return safeFailureLine(String((error as { message?: unknown } | null | undefined)?.message ?? error))
+  return transferBudgetText(error) ?? safeFailureLine(String((error as { message?: unknown } | null | undefined)?.message ?? error))
 }
 
 function ViewerZoomControls({ pswp, mobile }: { pswp: PhotoSwipe; mobile: boolean }) {
@@ -524,9 +528,11 @@ function ImageViewerChrome({ viewer, mobile, onEdit }: { viewer: OpenViewer; mob
     const data = slide.data as ViewerSlide
     const reading = data.item === current && !slide.content.isError()
       && (slide.content.state !== 'loaded' || (current.full && data.src !== data.original))
-    if (!data.retry && !reading) return null
-    return <div key={index} className="gg-image-viewer__read" data-preview={data.msrc && !data.fraction && !data.retry ? true : undefined} role="status">
-      {data.retry ? <>{data.why}<Button size="sm" onClick={data.retry}>{fileText('chatArea.filePreview.readAgain')}</Button></> : <>
+    // A why with no retry is final (a used-up transfer allowance, `@@@transfer-full`): said in place of "Reading file…".
+    const final = !data.retry && data.why !== undefined
+    if (!data.retry && !final && !reading) return null
+    return <div key={index} className="gg-image-viewer__read" data-preview={data.msrc && !data.fraction && !data.retry && !final ? true : undefined} role="status">
+      {data.retry ? <>{data.why}<Button size="sm" onClick={data.retry}>{fileText('chatArea.filePreview.readAgain')}</Button></> : final ? data.why : <>
         {fileText(data.stalled ? 'chatArea.filePreview.stalled' : 'chatArea.filePreview.loading')}
         {data.fraction !== undefined && <progress className="gg-progress" max={1} value={data.fraction} />}
       </>}

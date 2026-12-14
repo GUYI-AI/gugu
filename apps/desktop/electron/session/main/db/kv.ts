@@ -1,4 +1,5 @@
-import { eq, inArray, like } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
+import { kvKeyPrefix } from './kv-key-prefix';
 import { log } from '@main/lib/logger';
 import { db } from './client';
 import { kv } from './schema';
@@ -68,7 +69,7 @@ export class KV<TSchema extends Record<string, unknown>> {
 
   async clear(): Promise<void> {
     try {
-      await db.delete(kv).where(like(kv.key, `${this.namespace}:%`));
+      await db.delete(kv).where(kvKeyPrefix(`${this.namespace}:`));
     } catch (e) {
       log.error('Failed to clear KV', { namespace: this.namespace, error: e });
     }
@@ -78,7 +79,7 @@ export class KV<TSchema extends Record<string, unknown>> {
     const rows = await db
       .select()
       .from(kv)
-      .where(like(kv.key, `${this.namespace}:%`));
+      .where(kvKeyPrefix(`${this.namespace}:`));
     const result: Record<string, unknown> = {};
     for (const row of rows) {
       const shortKey = row.key.slice(this.namespace.length + 1);

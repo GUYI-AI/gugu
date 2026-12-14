@@ -1,6 +1,5 @@
 import {
   readUserSettingsConfig,
-  updateUserSettingsConfig,
   updateUserSettingsKey,
   type SettingsTableClient,
   type VersionedSettingsTableClient,
@@ -42,11 +41,6 @@ export function readOwnSettings(userId: string, scope: Scope): Promise<Record<st
 function saved(userId: string, row: GuguSettingsRow): GuguSettingsRow {
   if (held(userId)) ownSettings.set([row.scope], row.config)
   return row
-}
-
-/** Reapply an edit to the latest row (core's versioned write), then keep the saved row. */
-export async function updateOwnSettings(userId: string, scope: Scope, edit: (config: Record<string, unknown>) => Record<string, unknown>) {
-  return saved(userId, await updateUserSettingsConfig(client, userId, scope, edit))
 }
 
 /** Edit one key of the latest row, then keep the saved row. */

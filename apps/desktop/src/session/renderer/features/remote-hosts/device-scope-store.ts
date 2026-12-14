@@ -11,6 +11,14 @@ import { localMachineChoice, machineChoiceFromHost, type MachineChoice } from '.
 import type { HostConnectionState } from '@renderer/features/remote-hosts/connection-status';
 import type { RemoteHostDevice } from '@/session/shared/remote-hosts';
 
+export type ScopedRemoteDevice = {
+  deviceId: string;
+  /** 「在哪跑」里这台机器的名字。 */
+  deviceLabel: string;
+  online: boolean;
+  lastSeenAt: string | null;
+};
+
 /** 「本机」那一行的 id(本机不在 remoteHostsStore 里)。 */
 export const LOCAL_DEVICE_SCOPE = 'local';
 
