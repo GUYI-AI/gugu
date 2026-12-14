@@ -121,13 +121,14 @@ final class GuguViewController: CAPBridgeViewController {
     private func followKeyboard(_ note: Notification, rising: Bool, bottom: NSLayoutConstraint) {
         guard let container = view, let content = webView, let screen = container.window?.windowScene?.screen,
               let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+        // A keyboard on another screen is not this window's: it neither cuts the page nor gives the space back.
+        if let other = note.object as? UIScreen, other !== screen { return }
         // A keyboard that arrives where an earlier change was bound is stale: it was sent back before it got there.
         if rising { keyboardBound = end } else if end != keyboardBound { return }
-        // The frame is in the coordinates of the screen the notification names. Only the part over this window counts,
-        // and only when it rises from the window's bottom edge: a floating keyboard, or one beside or below a window
-        // that does not reach the screen's bottom, leaves the page whole. The web view already ends at the safe area.
-        let cover = (note.object as? UIScreen ?? screen) === screen
-            ? screen.coordinateSpace.convert(end, to: container).intersection(container.bounds) : .null
+        // The frame is in the coordinates of this screen. Only the part over this window counts, and only when it rises
+        // from the window's bottom edge: a floating keyboard, or one beside or below a window that does not reach the
+        // screen's bottom, leaves the page whole. The web view already ends at the safe area.
+        let cover = screen.coordinateSpace.convert(end, to: container).intersection(container.bounds)
         let docked = !cover.isNull && cover.height > 0 && cover.maxY >= container.bounds.maxY - 0.5
         let constant = docked ? -max(0, cover.height - container.safeAreaInsets.bottom) : 0
         if rising ? constant >= bottom.constant : constant == bottom.constant { return }

@@ -127,14 +127,14 @@ final class IOSKeyboardShellTests: XCTestCase {
 
     /// A keyboard change as UIKit announces it: the end frame in the screen's coordinates, with the screen as the object,
     /// first as it starts to move and then once it is there.
-    private func keyboard(_ end: CGRect, on window: UIWindow, arrived: Bool = true) {
-        keyboard(will: true, end, on: window)
-        if arrived { keyboard(will: false, end, on: window) }
+    private func keyboard(_ end: CGRect, on window: UIWindow, arrived: Bool = true, screen: UIScreen? = nil) {
+        keyboard(will: true, end, on: window, screen: screen)
+        if arrived { keyboard(will: false, end, on: window, screen: screen) }
     }
 
-    private func keyboard(will: Bool, _ end: CGRect, on window: UIWindow) {
+    private func keyboard(will: Bool, _ end: CGRect, on window: UIWindow, screen: UIScreen? = nil) {
         NotificationCenter.default.post(name: will ? UIResponder.keyboardWillChangeFrameNotification : UIResponder.keyboardDidChangeFrameNotification,
-                                        object: window.windowScene?.screen, userInfo: [UIResponder.keyboardFrameEndUserInfoKey: end])
+                                        object: screen ?? window.windowScene?.screen, userInfo: [UIResponder.keyboardFrameEndUserInfoKey: end])
     }
 
     private func docked(_ height: CGFloat, on window: UIWindow) -> CGRect {
@@ -326,6 +326,26 @@ final class IOSKeyboardShellTests: XCTestCase {
         container.layoutIfNeeded()
         keyboard(docked(336, on: window), on: window)
         XCTAssertEqual(web.convert(web.bounds, to: window).maxY, keyboardTop(336, in: window), accuracy: 0.5)
+    }
+
+    // A keyboard on another screen comes and goes while this one is docked, and in the middle of this one's close.
+    func testAKeyboardOnAnotherScreenLeavesThisOneAlone() throws {
+        let (_, web, _, window) = try shell()
+        // UIKit will not make a screen; another one only has to be a different UIScreen object. Kept, never released.
+        let other = try XCTUnwrap(class_createInstance(UIScreen.self, 0) as? UIScreen)
+        _ = Unmanaged.passRetained(other)
+        let whole = web.convert(web.bounds, to: window).maxY
+        keyboard(docked(336, on: window), on: window)
+        let top = keyboardTop(336, in: window)
+        keyboard(docked(0, on: window), on: window, screen: other)
+        keyboard(docked(300, on: window), on: window, screen: other)
+        XCTAssertEqual(web.convert(web.bounds, to: window).maxY, top, accuracy: 0.5, "the other screen's keyboard moved this page")
+        keyboard(docked(336, on: window), on: window)
+        XCTAssertEqual(web.convert(web.bounds, to: window).maxY, top, accuracy: 0.5)
+        keyboard(docked(0, on: window), on: window, arrived: false)
+        keyboard(will: true, docked(300, on: window), on: window, screen: other)
+        keyboard(will: false, docked(0, on: window), on: window)
+        XCTAssertEqual(web.convert(web.bounds, to: window).maxY, whole, accuracy: 0.5, "the other screen's keyboard kept this one's close")
     }
 
     // A floating keyboard, or one in the window beside this one, covers nothing here.
