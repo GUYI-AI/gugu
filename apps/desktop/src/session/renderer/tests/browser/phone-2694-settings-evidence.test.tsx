@@ -124,10 +124,11 @@ it.each([['F60', 'model', 'settings-model-pane'], ['F62', 'apps', 'phone-market'
   },
 )
 
-it.each(['light', 'dark'] as const)('matches F64 signed feedback geometry in %s without sending feedback', async (theme) => {
+it.each([['light', false], ['dark', false], ['light', true]] as const)(
+  'matches F64 signed feedback geometry in %s (separate logs row: %s) without sending feedback', async (theme, hasLogs) => {
   document.documentElement.dataset.theme = theme
   await renderWithAppProviders(harness, <FeedbackModal context={{}} attachments={{
-    screenshot: null, bundle: null, items: [{ kind: 'logs', bytes: 212 }],
+    screenshot: null, bundle: null, items: hasLogs ? [{ kind: 'logs', bytes: 212 }] : [],
   }} onClose={vi.fn()} />)
   const modal = page.getByTestId('feedback-modal')
   await expect.element(modal).toBeVisible()
@@ -144,12 +145,19 @@ it.each(['light', 'dark'] as const)('matches F64 signed feedback geometry in %s 
     const textarea = popup.querySelector('textarea')!
     const close = popup.querySelector('.gg-phone-bottom-sheet-close')!
     const closeIcon = close.querySelector('svg')!
-    const details = popup.querySelector('[data-testid="feedback-attachments"] > div')!
+    const detailBlock = popup.querySelector('[data-testid="feedback-attachments"]')!
+    const details = detailBlock.querySelector(':scope > div:first-child')!
+    const deviceInfo = [...detailBlock.querySelectorAll(':scope > div[data-sent]')].at(-1)!
+    const version = detailBlock.querySelector(':scope > div:last-of-type')!
+    const omit = detailBlock.querySelector(':scope > label')!
     const add = popup.querySelector('.gg-feedback-add-shot')!
     const cancel = popup.querySelector('.gg-feedback-cancel')!
     expect(description.getBoundingClientRect().top - title.getBoundingClientRect().top).toBeCloseTo(35, 0)
     const titleY = title.getBoundingClientRect().top
     expect([textarea, shotLabel, add, details].map(element => Math.round(element.getBoundingClientRect().top - titleY))).toEqual([56, 196, 240, 308])
+    expect(details.getBoundingClientRect().height).toBeCloseTo(32, 0)
+    const extraLogRow = hasLogs ? 16 : 0
+    expect([deviceInfo, version, omit.querySelector(':scope > span:last-child')!].map(element => Math.round(element.getBoundingClientRect().top - titleY))).toEqual([344, 364, 398].map(y => y + extraLogRow))
     expect(shotLabel.getBoundingClientRect().height).toBeCloseTo(44, 0)
     const glyphBox = closeIcon.getBoundingClientRect()
     expect(glyphBox.top + glyphBox.height / 2).toBeCloseTo(titleY + title.getBoundingClientRect().height / 2, 0)
@@ -163,5 +171,5 @@ it.each(['light', 'dark'] as const)('matches F64 signed feedback geometry in %s 
     expect(cancel.getBoundingClientRect().width).toBeCloseTo(48, 0)
     expect(Number.parseFloat(getComputedStyle(popup).borderBottomLeftRadius)).toBeGreaterThan(0)
   })
-  await capture(theme === 'light' ? 'F64' : 'F64-dark')
+  if (!hasLogs) await capture(theme === 'light' ? 'F64' : 'F64-dark')
 })

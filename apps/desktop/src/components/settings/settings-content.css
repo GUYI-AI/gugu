@@ -390,6 +390,7 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   padding: var(--spacing-lg) 0 10px;
   background: transparent;
 }
+[data-testid='feedback-modal'][data-sheet-mobile='true'] [data-testid='feedback-attachments'] > div:first-child { min-block-size: calc(2 * var(--phone-settings-caption-leading)); }
 [data-testid='feedback-modal'][data-sheet-mobile='true'] [data-testid='feedback-attachments'] > div:last-of-type { margin-block-start: var(--spacing-xs); }
 [data-testid='feedback-modal'][data-sheet-mobile='true'] [data-testid='feedback-attachments'] > label {
   justify-content: space-between;
