@@ -221,7 +221,7 @@ export const ComposerForStore = observer(function ComposerForStore({
         fileUploads.keepOnly(new Set(retained.map(item => item.id)));
         setAttachments(retained);
         prepareAnnotationImages(annotated, fileUploads);
-        const leaving = { files: [] as ComposerAttachment[], putBack: undefined as (() => void) | undefined, taken: false };
+        const leaving = { files: [] as ComposerAttachment[], putBack: undefined as ((attach: () => void) => void) | undefined, taken: false };
         await sendComposerInput(annotatedSend(value, annotated, locale), {
           started: onScrollToBottom,
           hasFailedAttachments: () => attachmentsRef.current.some(att => att.state === 'error'),
@@ -242,10 +242,7 @@ export const ComposerForStore = observer(function ComposerForStore({
           },
         });
         // A send that failed hands its pictures and words back, ahead of anything added since.
-        if (leaving.putBack && !leaving.taken) {
-          setAttachments(current => [...leaving.files, ...current]);
-          leaving.putBack();
-        }
+        if (leaving.putBack && !leaving.taken) leaving.putBack(() => setAttachments(current => [...leaving.files, ...current]));
         // 只在本机发起时选择跟随；等待期间的上翻优先，提交完成不再改阅读位置。
       } finally {
         sendingRef.current = false;

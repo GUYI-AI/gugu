@@ -601,6 +601,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
       return serializeDoc(editor.state.doc);
     },
     isEmpty() { return editor ? isEmptyPromptDocument(editor.state.doc) : true; },
+    isComposing() { return !!editor?.view.composing; },
     setText(text) {
       if (!editor) return;
       const next = editor.schema.nodeFromJSON(plainTextDoc(text, mentionProviderRef.current?.resolve));
@@ -622,8 +623,9 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
         editor.view.dispatch(editor.state.tr.insertText(text).scrollIntoView());
         return;
       }
+      // Words put in front leave the caret where the person is typing.
       editor.commands.insertContentAt(position === 'start' ? 0 : editor.state.doc.content.size,
-        plainTextDoc(text, mentionProviderRef.current?.resolve).content);
+        plainTextDoc(text, mentionProviderRef.current?.resolve).content, { updateSelection: position !== 'start' });
     },
     insertMention(item, options) {
       const chain = editor?.chain().focus();
