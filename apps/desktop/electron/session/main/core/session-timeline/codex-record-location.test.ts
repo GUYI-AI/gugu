@@ -12,11 +12,15 @@ const requireNativeHomeRoot = () => pluginRegistry.get('codex')!.capabilities.se
 
 // Codex's default root hangs off the account's profile folder on Windows (`harnessOsHome`, via `os.userInfo()`): keep it
 // on a fixture folder so no run reads the real user's ~/.codex.
-const profile = vi.hoisted(() => ({ unavailable: false, dir: '' }));
+const profile = vi.hoisted(() => ({
+  unavailable: false,
+  dir: '',
+  error: new Error('no profile folder for this account'),
+}));
 vi.mock('node:os', async (importOriginal) => {
   const os = await importOriginal<typeof import('node:os')>();
   const userInfo = (() => {
-    if (profile.unavailable) throw new Error('no profile folder for this account');
+    if (profile.unavailable) throw profile.error;
     return { ...os.userInfo(), homedir: profile.dir || `${os.tmpdir()}/gugu-test-no-profile` };
   }) as unknown as typeof os.userInfo;
   return { ...os, default: { ...os, userInfo }, userInfo };
@@ -268,7 +272,8 @@ it('reads a two-turn record from Gugu\'s managed root when the person\'s profile
   const home = resolveAgentHome({ providerId: 'codex', injectionMode: 'managed-config-root', configRoot: requireNativeHomeRoot(),
     guguHome: join(root, 'gugu'), osHomeDir: join(root, 'moved-userprofile'), sourceEnv: {} })!;
   expect(home.configRoot).toBe(managed);
-  expect(() => home.userConfigRoot).toThrow('no profile folder');
+  expect(() => home.userConfigRoot).toThrow(expect.toSatisfy((error: unknown) =>
+    error instanceof Error && error.name === 'WindowsProfileUnavailable' && error.cause === profile.error));
   const location = locateSessionRecord({ provider: 'codex', providerSessionId, managedConfigRoot: managed, env: {}, homeDir: join(root, 'moved-userprofile') });
   if (!location.supported) throw new Error(location.reason);
   const timeline = await createSessionTimeline(createSessionRecordSource(location.locator, { readMode: 'snapshot' }), { sessionId: 'no-profile' });
