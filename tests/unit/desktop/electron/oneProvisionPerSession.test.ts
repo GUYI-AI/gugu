@@ -55,6 +55,7 @@ vi.mock('../../../../apps/desktop/electron/supabase', () => {
 
 const { listAgents } = await import('@gugu/core')
 const { createSessionpageIdentityHost } = await import('../../../../apps/desktop/electron/sessionpage/sessionpage-identity-host')
+const { unregisterForeignSessionpageAgents } = await import('../../../../apps/desktop/electron/sessionpage/emdash-agent-provisioning')
 
 const OWNER = 'owner-one-provision'
 const auth = { accessToken: 'token', refreshToken: 'refresh', userId: OWNER }
@@ -126,6 +127,40 @@ describe('one provision per session', () => {
     // A later start provisions as every start does.
     await identity.provisionSessionStart({ ...facts(sessionId), lifecycle: 'resume' })
     expect(cloud.prepared).toBe(2)
+  })
+
+  it('a start without its creation\'s handoff (a new process) reuses the row its creation bound: one identity', async () => {
+    const env = await isolatedGuguEnv('gugu-one-provision-handoff-lost-')
+    const created = await host(env).provisionSessionStart({ ...facts('session-lost'), lifecycle: 'fresh', creation: true })
+    await vi.waitFor(() => expect(cloud.trips).toHaveLength(1))
+    cloud.trips[0]!.resolve({ agentId: created!.guguAgentUserId, displayName: 'Codex 1', chatStatus: null })
+    await vi.waitFor(async () => expect((await rowOf(env, created!.guguAgentUserId))?.cache?.sessionpage_cloud_identity_state).toBe('ready'))
+    // The handoff lives in the process that made it; the next process has only the row.
+    vi.resetModules()
+    const fresh = await import('../../../../apps/desktop/electron/sessionpage/sessionpage-identity-host')
+    const identity = fresh.createSessionpageIdentityHost({
+      env, getAuth: async () => auth, resolveDeviceId: async () => 'device-1', privateFolderOf: async () => null,
+      sessionFacts: async ({ sessionId }) => facts(sessionId), listSessionFacts: async () => [],
+    })
+    const started = await identity.provisionSessionStart({ ...facts('session-lost'), lifecycle: 'resume' })
+    expect(started?.guguAgentUserId).toBe(created!.guguAgentUserId)
+    expect(cloud.trips, 'no second mint').toHaveLength(1)
+    expect(await listAgents(env, { includeGuests: true }), 'one identity').toHaveLength(1)
+  })
+
+  it('a handoff released with its owner (another account signed in meanwhile) is not taken: the start prepares the owner again', async () => {
+    const env = await isolatedGuguEnv('gugu-one-provision-handoff-released-')
+    const identity = host(env)
+    const created = await identity.provisionSessionStart({ ...facts('session-released'), lifecycle: 'fresh', creation: true })
+    await vi.waitFor(() => expect(cloud.trips).toHaveLength(1))
+    cloud.trips[0]!.resolve({ agentId: created!.guguAgentUserId, displayName: 'Codex 1', chatStatus: null })
+    await vi.waitFor(async () => expect((await rowOf(env, created!.guguAgentUserId))?.cache?.sessionpage_cloud_identity_state).toBe('ready'))
+    // Another account's boot released this owner's delivery claims; this owner is back before the session starts.
+    expect(await unregisterForeignSessionpageAgents(env, 'another-owner')).toBe(1)
+    const started = await identity.provisionSessionStart({ ...facts('session-released'), lifecycle: 'fresh' })
+    expect(started?.guguAgentUserId).toBe(created!.guguAgentUserId)
+    expect(cloud.prepared, 'the released delivery owner is prepared again').toBe(2)
+    expect(cloud.trips, 'no second mint').toHaveLength(1)
   })
 
   it('an address of a bound session reads its binding and provisions nothing', async () => {

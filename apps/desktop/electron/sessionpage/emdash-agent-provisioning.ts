@@ -566,7 +566,10 @@ export async function sessionpageAgentForSession(
   return provisionSessionpageAgentForSession({ ...info, identityOnly: true }, deps)
 }
 
-/** A binding made before its session's start (a creation, an identity asked first), until that start takes it. */
+/**
+ * A binding made before its session's start (a creation, an identity asked first), until that start takes it. It is dropped
+ * when the provision behind it no longer stands: its identity withdrawn, or its delivery owner released for another account.
+ */
 const bindingForStartBySession = new Map<string, ProvisionedSessionpageAgent>()
 
 /**
@@ -1479,12 +1482,15 @@ export async function unregisterForeignSessionpageAgents(
   for (const agent of agentsForOwner(await listAgents(env, { includeGuests: true }), null, { includeArchived: true })) {
     if (!agent.gugu_user_id) continue
     if (agentsForOwner([agent], ownerUserId, { includeArchived: true }).length) continue
+    const sessionId = cacheString(agent.cache, SESSION_CACHE_KEY) || ''
     const release = () => {
       unregisterEmdashAgent(agent.gugu_user_id)
       unregisterLocalSessionDeliveryForAgent(agent.gugu_user_id)
+      // A handoff stands for the delivery owner its provision prepared: released here, the session's start prepares it again.
+      bindingForStartBySession.delete(sessionId)
       released++
     }
-    if (bootTasks) bootTasks.runSync('roster-release', cacheString(agent.cache, SESSION_CACHE_KEY) || '', release)
+    if (bootTasks) bootTasks.runSync('roster-release', sessionId, release)
     else release()
   }
   return released
