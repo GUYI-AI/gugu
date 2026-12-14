@@ -48,6 +48,21 @@ describe('terminal-search', () => {
     ]);
   });
 
+  it('selects all cells of wide matches and starts after wide prefixes', () => {
+    const cells = ['中', '', '文', '', ' ', 't', 'a', 'g'];
+    const line = {
+      length: cells.length,
+      translateToString: () => cells.join(''),
+      getCell: (x: number) => ({
+        getChars: () => cells[x]!,
+        getWidth: () => [2, 0, 2, 0][x] ?? 1,
+      }),
+    };
+    const buffer = { length: 1, getLine: () => line };
+    expect(collectTerminalSearchMatches(buffer, '中文')).toEqual([{ row: 0, col: 0, length: 4 }]);
+    expect(collectTerminalSearchMatches(buffer, 'tag')).toEqual([{ row: 0, col: 5, length: 3 }]);
+  });
+
   it('cycles forward and backward through matches', () => {
     const matches: TerminalSearchMatch[] = [
       { row: 0, col: 1, length: 3 },

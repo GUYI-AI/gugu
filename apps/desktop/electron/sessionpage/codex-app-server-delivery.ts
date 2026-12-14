@@ -2452,11 +2452,6 @@ export class CodexAppServerRegistry implements SessionpageDeliveryTarget {
       .find((entry) => entry.session.belongsToSession(sessionId))?.session.threadId ?? null
   }
 
-  isSessionTurnInFlight(sessionId: string): boolean {
-    return [...this.byAgent.values()]
-      .find((entry) => entry.session.belongsToSession(sessionId))?.session.isTurnInFlight() ?? false
-  }
-
   /** app-server(detachedInference)拓扑可被多家选用;注入时机按这条会话上那家的声明查。 */
   sessionProviderSurface(threadId: string): { providerId: string; surface: 'tui' } | null {
     const entry = [...this.byAgent.values()].find((candidate) => candidate.session.threadId === threadId)

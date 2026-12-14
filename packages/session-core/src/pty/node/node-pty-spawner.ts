@@ -105,9 +105,18 @@ export class NodePtyProcess implements PtyProcess {
     });
   }
 
+  /**
+   * Whether a write still reaches the process. Recorded synchronously: `kill()` and the exit both flip it at once,
+   * while the exit callback itself can come later — a caller that must know whether its bytes went in asks this
+   * right before writing, since `write` drops them silently.
+   */
+  isWritable(): boolean {
+    return !this.killed && !this.exited && !this.inputError;
+  }
+
   write(data: string): void {
     // Screen replies can already be queued when the terminal exits.
-    if (this.killed || this.exited) return;
+    if (!this.isWritable()) return;
     this.proc.write(data);
   }
 

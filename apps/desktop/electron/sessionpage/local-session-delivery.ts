@@ -18,8 +18,6 @@ export type LocalSessionBinding = {
   sendMessage: LocalSessionSender
   /** Resolves once this spawn's own native session has acknowledged itself. */
   waitUntilReady?: () => Promise<void>
-  /** True while this spawn's agent is mid-turn, as the hook service reported it. */
-  isTurnInFlight?: () => boolean
 }
 
 export type OfflineLocalSessionBinding = {
@@ -49,7 +47,6 @@ export interface LocalSessionDeliveryBridge {
   boundSessionIdByAgent(agentUserId: string): string | null
   deliveryKeyForSession(sessionId: string): string | null
   waitUntilReady?(sessionId: string): Promise<void>
-  isSessionTurnInFlight?(sessionId: string): boolean
   tryInjectSessionMessage(
     sessionId: string,
     message: LocalSessionMessage,
@@ -333,7 +330,6 @@ function listLocalSessionDeliveryOwners(): Array<{
 export const localSessionDeliveryTarget: SessionpageDeliveryTarget = {
   deliveryTargetName: 'local-session-pty',
   waitUntilReady: waitForLocalSessionAdmission,
-  isSessionTurnInFlight: isLocalSessionTurnInFlight,
   // Local-session is a legacy PTY-backed target; its transport capability remains unclassified so the
   // common inbox reader does not infer a busy-turn tier from the owner registry alone.
   boundSessionIdByAgent,
@@ -384,7 +380,6 @@ export function createLocalSessionDeliveryBridge(): LocalSessionDeliveryBridge {
     recordDeliveryFailure: recordLocalSessionDeliveryFailureForTest,
     listOwners: internalListOwners,
     waitUntilReady: waitForLocalSessionAdmission,
-    isSessionTurnInFlight: isLocalSessionTurnInFlight,
   }
 }
 
@@ -406,16 +401,4 @@ async function waitForLocalSessionAdmission(sessionId: string): Promise<void> {
   if (bindingsByAgent.get(agentUserId!) !== binding || agentsBySession.get(sessionId) !== agentUserId) {
     throw new Error(`local-session ${sessionId} owner changed during admission`)
   }
-}
-
-function isLocalSessionTurnInFlight(sessionId: string): boolean {
-  const agentUserId = agentsBySession.get(sessionId)
-  const binding = agentUserId ? bindingsByAgent.get(agentUserId) : undefined
-  // No live owner, no turn of this owner's — the same answer the app-server and serve owners give,
-  // and the only one that does not reject the coordinator's gate when a PTY exits mid-question.
-  if (!binding) return false
-  if (!binding.isTurnInFlight) {
-    throw new Error(`local-session ${sessionId} has no live turn activity source`)
-  }
-  return binding.isTurnInFlight()
 }

@@ -124,20 +124,19 @@ export class IOSHostRuntimeStore {
       this.set({ phase: 'configured', binding, host, settings: unknownSettings(), error: null })
       this.require(binding, epoch)
       const remove = await this.client.listen(binding, () => {
-        if (this.current(binding, epoch)) {
+        if (this.stopListener && this.current(binding, epoch)) {
           const run = this.readState(binding, epoch); this.flight = run; void run.catch(() => undefined)
         }
       })
       if (!this.current(binding, epoch)) { await remove(); return }
       this.stopListener = remove
-      // Read after listener installation, closing its asynchronous registration gap.
-      await this.readState(binding, epoch)
-      this.require(binding, epoch)
-      await this.loadSettings(binding, epoch)
     } catch (cause) {
       if (this.current(binding, epoch)) this.set({ ...this.state, phase: 'failed', error: iosHostFailure(cause) })
       throw cause
     }
+    // This read also covers events during registration. Only readState can
+    // tell whether a newer event has superseded its result.
+    await this.readState(binding, epoch)
   }
   private async readState(binding: IOSOwnerBinding, epoch: number): Promise<void> {
     const sequence = ++this.stateSequence
@@ -145,9 +144,16 @@ export class IOSHostRuntimeStore {
       this.require(binding, epoch)
       const host = await this.client.state(binding)
       this.require(binding, epoch)
-      if (sequence === this.stateSequence) this.set({ ...this.state, host })
+      if (sequence !== this.stateSequence) return
+      this.set({ ...this.state, phase: 'configured', host, error: null })
+      this.require(binding, epoch)
+      // Initial or withdrawn preferences only; never retry a failed settings read on every event.
+      if (this.state.settings.status === 'unknown' && !this.state.settings.error) await this.loadSettings(binding, epoch)
     } catch (cause) {
-      if (this.current(binding, epoch) && sequence === this.stateSequence) this.set({ ...this.state, phase: 'failed', host: null, settings: unknownSettings(), error: iosHostFailure(cause) })
+      if (this.current(binding, epoch) && sequence === this.stateSequence) {
+        ++this.settingsSequence
+        this.set({ ...this.state, phase: 'failed', host: null, settings: unknownSettings(), error: iosHostFailure(cause) })
+      }
       throw cause
     }
   }

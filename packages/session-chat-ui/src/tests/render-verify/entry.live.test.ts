@@ -139,7 +139,7 @@ async function recorded(harness: Harness, path: string, name: string, journaled?
   const timeline = await createSessionTimeline(handFedSource(record.locator, record.ops).source, { ...timelineOptions(harness),
     ...(root ? { ...receiptsOf(journaled!), journal: createGuguJournalSource({ harness: 'gugu', providerSessionId: session, roots: [root] } as never) } : {}) });
 
-  const turns = timeline.getSnapshot({ limit: 500 }).turns as unknown as TranscriptTurn[];
+  const turns = (await timeline.getSnapshot({ limit: 500 })).turns as unknown as TranscriptTurn[];
   timeline.dispose();
   if (root) rmSync(root, { recursive: true, force: true });
   return turns;

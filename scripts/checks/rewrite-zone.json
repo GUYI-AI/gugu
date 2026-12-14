@@ -1,0 +1,1616 @@
+{
+  "pr": 5519,
+  "zone": [
+    "packages/session-core/src/session-record/timeline.ts",
+    "packages/session-core/src/session-record/journal-turns.ts",
+    "packages/session-core/src/session-record/runtime-turn.ts",
+    "packages/session-core/src/session-record/inserts.ts",
+    "packages/session-core/src/session-record/insert-echoes.ts",
+    "packages/session-core/src/session-record/held-turn.ts",
+    "packages/session-core/src/session-record/host-prompts.ts",
+    "packages/session-core/src/session-record/host-turn-end.ts",
+    "packages/session-core/src/session-record/contract.ts#SessionRecordLocator",
+    "packages/session-core/src/session-record/contract.ts#RecordCursor",
+    "packages/session-core/src/session-record/contract.ts#RecordEntry",
+    "packages/session-core/src/session-record/contract.ts#TimelineTurnStore",
+    "packages/session-core/src/session-record/contract.ts#TimelineSegment",
+    "packages/session-core/src/session-record/contract.ts#TIMELINE_SEGMENT_TURNS",
+    "packages/session-core/src/session-record/contract.ts#SessionRecordSourceEvents",
+    "packages/session-core/src/session-record/contract.ts#SessionRecordResume",
+    "packages/session-core/src/session-record/contract.ts#RecordArchiveBudget",
+    "packages/session-core/src/session-record/contract.ts#SessionRecordSource",
+    "packages/session-core/src/session-record/contract.ts#TimelineSnapshot",
+    "packages/session-core/src/session-record/contract.ts#TimelineBatch",
+    "packages/session-core/src/session-record/contract.ts#TimelineAfterResult",
+    "packages/session-core/src/session-record/contract.ts#TimelineOlderResult",
+    "packages/session-core/src/session-record/contract.ts#SessionTimeline",
+    "packages/session-core/src/session-record/contract.ts#SessionpageSessionSnapshotRequest",
+    "packages/session-core/src/session-record/contract.ts#SessionpageSessionAfterRequest",
+    "packages/session-core/src/session-record/contract.ts#SessionpageSessionOlderRequest",
+    "packages/session-core/src/session-record/contract.ts#SessionpageSessionSubscribeRequest",
+    "packages/session-core/src/session-record/contract.ts#SessionpageSessionUnsubscribeRequest",
+    "packages/session-core/src/session-record/index.ts",
+    "packages/session-core/src/session-record/sources/jsonl-tail-source.ts",
+    "packages/session-core/src/session-record/sources/gugu-journal.ts",
+    "apps/desktop/electron/session/main/core/session-timeline/service.ts#snapshot",
+    "apps/desktop/electron/session/main/core/session-timeline/service.ts#after",
+    "apps/desktop/electron/session/main/core/session-timeline/service.ts#older",
+    "apps/desktop/electron/session/main/core/session-timeline/service.ts#RecordHistoryPage",
+    "apps/desktop/electron/session/main/core/session-timeline/service.ts#recordHistoryPage",
+    "apps/desktop/electron/session/main/core/session-timeline/service.ts#revertPointStartedAt",
+    "apps/desktop/electron/session/main/core/session-timeline/service.ts#readTurnPages",
+    "apps/desktop/electron/session/main/core/session-timeline/service.ts#findTurn",
+    "apps/desktop/electron/session/main/core/session-timeline/service.ts#backfillSessionIndex",
+    "apps/desktop/electron/session/main/core/session-timeline/service.ts#openIngestionRecord",
+    "apps/desktop/electron/session/main/core/session-timeline/service.ts#watchRecordSettled",
+    "apps/desktop/electron/session/main/core/session-timeline/service.ts#readToolImage",
+    "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts",
+    "apps/desktop/electron/session/main/core/session-timeline/record-timeline.ts",
+    "apps/desktop/electron/session/main/core/session-timeline/fold.ts",
+    "apps/desktop/electron/session/main/core/session-timeline/fold-client.ts",
+    "apps/desktop/electron/session/main/core/session-timeline/fold-worker.ts",
+    "apps/desktop/electron/session/main/core/session-timeline/subscriptions.ts",
+    "apps/desktop/electron/session/main/core/session-timeline/record-arrival.ts",
+    "apps/desktop/electron/session/main/core/session-timeline/stand-in-timeline.ts",
+    "apps/desktop/electron/session/main/core/session-timeline/timeline-entry-cache.ts",
+    "apps/desktop/electron/session/main/core/session-timeline/turn-store.ts",
+    "apps/desktop/electron/session/main/core/session-timeline/recorded-turn.ts",
+    "apps/desktop/electron/session/main/core/session-timeline/controller.ts#sessionTimelineController",
+    "apps/desktop/electron/session/main/core/session-timeline/session-rows.ts#locateRow",
+    "apps/desktop/electron/session/main/core/session-timeline/session-rows.ts#sessionRecordFile",
+    "apps/desktop/electron/session/main/core/session-timeline/session-rows.ts#journalOnly",
+    "apps/desktop/electron/session/main/core/session-timeline/session-rows.ts#recordReadable",
+    "apps/desktop/electron/session/main/core/session-timeline/session-rows.ts#indexSource",
+    "apps/desktop/electron/session/main/core/session-timeline/locate.ts#locateSessionRecord",
+    "apps/desktop/electron/session/main/core/session-timeline/locate.ts#sessionRecordHarnessForProvider",
+    "apps/desktop/electron/session/main/core/session-index/session-index.ts",
+    "apps/desktop/electron/session/main/core/session-index/worker.ts",
+    "apps/desktop/electron/session/main/core/session-index/background.ts",
+    "apps/desktop/electron/session/main/core/sessions/session-journal.ts#journalLocator",
+    "apps/desktop/electron/session/main/core/sessions/session-journal.ts#journalCommittedTurn",
+    "apps/desktop/electron/session/main/core/sessions/session-journal.ts#committedLine",
+    "apps/desktop/electron/session/main/core/sessions/session-journal.ts#recoverRunningTurn",
+    "packages/session-runtime/src/acp-agents/session/cell.ts#SessionCell.settleAgentIdle",
+    "apps/desktop/electron/session/main/core/acp/running-turns.ts#watchRunningTurns",
+    "apps/desktop/src/mobile/local-agent/phoneTimelineClient.ts",
+    "apps/desktop/src/mobile/local-agent/phoneHostRpc.ts",
+    "apps/desktop/src/mobile/local-agent/nativeAgent.ts#nativeAgent",
+    "apps/desktop/src/mobile/local-agent/nativeAgent.ts#PhoneAgentHostCall",
+    "apps/desktop/src/components/session-watch/useAgentWatchSession.ts",
+    "apps/desktop/src/lib/sessionpageRpc.ts#host",
+    "apps/desktop/src/lib/sessionpageRpc.ts#subscribeSession",
+    "apps/mobile/runtime/phone-agent-timeline.mjs",
+    "apps/mobile/runtime/phone-agent-rpc.mjs",
+    "apps/mobile/runtime/phone-agent-task-api.mjs#createPhoneTaskApi",
+    "apps/mobile/runtime/phone-agent-task-api.mjs#timelineReads",
+    "apps/mobile/runtime/phone-agent-task-api.mjs#methods"
+  ],
+  "keep": [
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#PublishedSubagent",
+      "why": "Per running subagent launch card, records the step list identity, per-step publish seq and output/reasoning textSeq that stagePublishedSubagents diffs against feed.agents; subagents are live runtime state, never stored turns, so the shape still fits."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#NO_STEPS",
+      "why": "Shared empty ToolNode list that stagePublishedSubagents uses when feed.agents gives an agent with no steps, so identity comparison against PublishedSubagent.source stays stable; independent of where settled turns live."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#DEFAULT_LIMIT",
+      "why": "Default turn count for getSnapshot/getOlder pages and the gap_too_large bound in getAfter; the reader contract (snapshot/older/after) is still served by RecordTimeline, now paging older turns from feed.segment."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#EPOCH_RUN_ID",
+      "why": "Process-unique prefix for reader cursor epochs (defaultNewEpoch); RecordTimeline still restarts seq at 0 per instance, so cursors from a previous process must still be rejected by epoch, separate from the fold store generation persisted in checkpoints."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#epochCounter",
+      "why": "Module-level counter making each RecordTimeline instance (incl. reopen after idle dispose) and each reset() take a fresh cursor epoch; still required since the per-instance seq and published maps restart while the persisted fold generation may not."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#epochRandomSuffix",
+      "why": "Adds randomUUID/Math.random suffix to EPOCH_RUN_ID so reader cursor epochs differ across processes started in the same millisecond; reader cursors (getCursor/getAfter) remain RecordTimeline-owned under the new contract."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#defaultNewEpoch",
+      "why": "Default deps.newEpoch: returns EPOCH_RUN_ID-counter for the constructor and reset(); the reader cursor epoch is still minted by RecordTimeline, distinct from TurnFold generations which survive restarts via checkpoint.epoch."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#PublishedItem",
+      "why": "Per item last published object and seq, built by stagePublishedItems and read by batchAfter to emit only changed items; it is kept only for tail turns in published, which publish() prunes once turns reach feed.storedCount."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#PublishedTurn",
+      "why": "Value of RecordTimeline.published: last published tail turn with meta/order/item seqs used by batchAfter; entries leave in publish() when turn.seq < feed.storedCount, so it no longer holds settled turns."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecentActionEntry",
+      "why": "Removed: subagent steps are timed by TurnFold now (recordSubagentActions), so recent actions have one source. The check pairs it with turn-fold.ts#RecentAction because they share the shape {id, name, at}."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#QueuedPromptText",
+      "why": "Queue entry shape that syncQueuedPrompts copies from the ACP runtime and getSnapshot/batchAfter return as queuedPrompts; queued prompts are runtime-only host state, not record or journal turns."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline",
+      "why": "The class's own text only (`class RecordTimeline implements SessionTimeline`; its members are kept or rewritten one by one). It still implements the one reader contract (snapshot/older/after + subscribe) over a TurnFeed, which is point 4."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.now",
+      "why": "Clock for settle/cancel/release resolvedAt, heldTurns until, and the recent-action window in recentActionsSnapshot; these are host-side claim and live-state timestamps that remain in RecordTimeline."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.newEpoch",
+      "why": "Holds deps.newEpoch ?? defaultNewEpoch, called in the constructor and reset() when the feed reports change.reset or a new feed.epoch; reader cursors still get a new epoch each time the fold starts over."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.defaultLimit",
+      "why": "Per-instance DEFAULT_LIMIT override read by getSnapshot, getOlder and getAfter gap_too_large; page size of the snapshot/older/after reader contract the class still implements."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.epochValue",
+      "why": "Current reader cursor epoch returned by getCursor/getSnapshot/batchAfter and compared in getAfter/getOlder/pages; replaced in reset() when the fold generation (feed.epoch) changes."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.seq",
+      "why": "Publish sequence of this timeline: advanced by publish() only when something changed, compared in getAfter (cursor_ahead) and batchAfter; the after+cursor half of the reader contract."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.parser",
+      "why": "Now TurnFold.parser: the AcpTranscriptParser folding record events; drain() restores it without the committed turns that went to the segment store and checkpoints carry its state, so it holds only unstored record turns as point 3 requires."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.seenKeys",
+      "why": "Removed from RecordTimeline: dedupe of record entries is the fold's (TurnFold.seenKeys, a new file outside the zone). The check pairs it with FoldFeed.journalKeys only because both read `new Set<string>()`."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.published",
+      "why": "Map of last published tail turns by id, read by stagePublishedTurns/batchAfter; publish() deletes entries whose turn.seq < feed.storedCount (moving them to knownSeq), so it no longer keeps settled turns in memory."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.publishedSteps",
+      "why": "Running subagents steps as last published, rebuilt from feed.agents in stagePublishedSubagents and emitted by subagentSteps; live subagent progress is runtime state not stored in segments, so it stays here."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.removed",
+      "why": "Turn id to seq at which it vanished from the tail (fork/rollback), emitted as removedTurnIds by batchAfter so pushed readers drop it; turns leaving for the store are excluded (entry.turn.seq >= stored check)."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.settlements",
+      "why": "Questions read from feed.questions() overlaid with host-only state (settle CAS claims, syncPendingRequests runtime requests); claims and runtime requests exist only on the host, so the overlay map belongs to the reader view."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.questionsAwaitingInput",
+      "why": "Now TurnFold.questionsAwaitingInput: itemId to tool name for record questions whose input arrives in a later tool_call_update (trackQuestion); recognising questions in the record is fold work, so moving it with the parser is right."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.settlementSeq",
+      "why": "Publish seq at which each settlement last changed, stamped from dirtySettlements in publish() and filtered in batchAfter, so after+cursor returns only changed settlements."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.dirtySettlements",
+      "why": "Item ids changed by putSettlement since the last publish (claims, runtime requests, foldQuestion from FoldChange.questions); publish() turns them into settlementSeq entries for the pushed batches."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.liveItemIds",
+      "why": "Item ids reported by syncPendingRequests, so only those (not record-recognised questions from feed.questions()) are cancelled when the runtime stops reporting them; runtime requests remain host-only state."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.queued",
+      "why": "Queued prompts synced from the ACP runtime by syncQueuedPrompts and returned in snapshots and batches; host-only runtime state with no record or journal counterpart."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.queuedDirty",
+      "why": "Set by syncQueuedPrompts when the queue changed, read by liveDirty() so publish() advances seq and pushes even with no turn change; part of the push path."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.inserts",
+      "why": "Host-placed inserts from syncInserts (identity checked against InsertPlaces.list()), drawn into runtime turns by withInsertsOf; messages from other sources are host-held overlay, not fold content."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.insertsRevision",
+      "why": "Bumped by syncInserts; cache key for insertedTurns and the drawn tail cache in drawnTail, so redraws happen only when inserts change."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.insertedTurns",
+      "why": "WeakMap cache of a runtime turn drawn with inserts (withInsertsOf) per insertsRevision; keyed by live turn objects only, so it holds no settled turns."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.echoes",
+      "why": "InsertEchoes tracking which own inserts already appear in turns: fed by storedPage (segments, also read by readEchoes when new undelivered inserts arrive), drawnTail (tail) and onFold (turns as they leave for the store) via echoes.read, used by hiddenInsert/currentTurns; it reads store pages lazily, never resident turns."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.liveReply",
+      "why": "Streaming reply state from syncLiveReply returned in snapshots and batches; transient live content that is never folded or stored."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.runtimeTurn",
+      "why": "The runtime turn in progress from syncActiveTurn, drawn over the feed tail in currentTurns and passed to feed.learn; point 3 says memory holds the running turn, this is it."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.endedBeforeRuntime",
+      "why": "Turn ids ended in feed.tail() when the runtime turn began (endedTurnIds), so withDrawnTurns does not treat them as copies of the runtime turn; reads only the tail."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.runtimeState",
+      "why": "Runtime reading from syncRuntime (failure trimmed by timelineFailure) returned via runtimeSnapshot; runtime-only state, never stored."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.runtimeDirty",
+      "why": "Set when runtimeState or the active turn id changes, read by liveDirty() so publish() pushes the new runtime reading to subscribers."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.heldTurns",
+      "why": "Runtime turns let go but not yet in the journal, pruned in liveTurns once feed.journaled(gugu:id@startedAt) or tookOver; bridges runtime to journal-primary without holding settled turns."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.journalTurns",
+      "why": "Now FoldFeed.turns: tail turns by id as last pushed by the fold worker, so apply() reuses unchanged turns listed in push.order without resending; rebuilt each push and never holds stored turns, unlike the old all-journal map."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.liveReplyDirty",
+      "why": "Set by syncLiveReply, read by liveDirty() so publish() pushes the live reply; cleared after each publish."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.terminals",
+      "why": "Terminal states from syncTerminals returned in snapshots and, whole or patched via terminalsAfter, in batches; runtime-only state."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.terminalsDirty",
+      "why": "Set by syncTerminals; publish() calls stampTerminals and pushes when it is set."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.publishedTerminals",
+      "why": "Per terminal id its published JSON and change seq, written by stampTerminals and read by terminalsAfter for terminalPatch subscribers."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.terminalOrder",
+      "why": "Joined terminal ids as last published; stampTerminals compares it to detect order or membership changes for terminalsAfter."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.terminalOrderSeq",
+      "why": "Publish seq of the last terminal order change, read by terminalsAfter to decide whether to send terminalIds."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.liveReplyTimer",
+      "why": "100 ms setTimeout in syncLiveReply coalescing same-thought text pushes before publish(); it throttles host pushes, it is not a timed read of any source."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.subscribers",
+      "why": "Readers registered by subscribe(), each served by deliver() at the end of publish(); the host-push channel of point 4."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.lastAt",
+      "why": "Now TurnFold.lastAt: the time of the last record entry, written by apply() and kept in the FoldCheckpoint. It times an entry with no time of its own, including a subagent step with none. Folding state belongs with the fold."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.lastBoundaryMessageId",
+      "why": "Now TurnFold.lastBoundaryMessageId: message id of the last record boundary, passed to parser.pushRecordEvent and saved in FoldCheckpoint; record folding state belongs with the fold."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.recentActionSeen",
+      "why": "Removed with RecordTimeline's subagent timing: TurnFold.recentSeen covers subagent steps as well, and is rebuilt from the checkpoint. The check pairs it with FoldFeed.journalKeys only because both read `new Set<string>()`."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.imageOrigins",
+      "why": "Now TurnFold.imageOrigins: image data to its RecordImageRef from keepImageOrigins, consumed and deleted in drain() when turns go to segments so stored pictures become refs; bounded to unstored turns."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.archivedImages",
+      "why": "Now TurnFold.archivedImages: item id to RecordImageRefs for tail pictures from the checkpoint, read by readToolImage/holdsPictures and deleted in leaveImages as turns are stored."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.lastResetReason",
+      "why": "Why the last reset() happened (source_replaced/source_unreadable from FoldChange), returned by getAfter to readers holding an old epoch instead of a generic epoch_changed."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.needsPublish",
+      "why": "Set by reset() and by storedPage() when echoes.read retires a placeholder, read by publish() to bump seq with no turn change: still needed because a reset or a store-side echo changes what readers see without changing the tail."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.suspended",
+      "why": "The text now lives as TurnFold.suspended (turn-fold.ts:176), set by read() so changed() batches a first read into one FoldChange and drain() waits; FoldFeed.waiting is unrelated (mirrors push.awaiting), so the movedTo mapping is a text-length coincidence."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.disposed",
+      "why": "Guards onFold, sync* and publish() after dispose() unsubscribed stopFeed and disposed the TurnFeed; a feed push or a live-feed sync can still arrive after close, so the flag is still the stop."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.stopHostTurnEnds",
+      "why": "Holds the unsubscribe of deps.hostTurnEnds.subscribe, whose callback forwards to feed.hostEndsChanged() (TurnFold re-reads ends; FoldFeed posts them to the fold thread); dispose() calls it. Host push into the fold, no polling."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.hostEnds",
+      "why": "As TurnFold.hostEnds it holds the host's PTY engine ends read from deps.hostTurnEnds(), applied in recordTurns() via applyHostTurnEnd: supplementing record turns with host-only end data belongs in the one fold (point 1, secondary fills fields)."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.hostEnded",
+      "why": "As TurnFold.hostEnded, a WeakMap cache record turn -> applyHostTurnEnd result in recordTurns(), reset by hostEndsChanged(); identity-keyed so it frees with the parser's turns and holds nothing settled once they drain."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.sent",
+      "why": "As TurnFold.sent, the HostPrompts built from deps.hostPrompts/promptTurns that restore() names record copies of host-sent prompts and learn() updates from the runtime turn; filling the record's turns with host-known fields is the fold's job now."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.placed",
+      "why": "Removed: RecordTimeline and TurnFold now share one `placing()` (turn-fold.ts) for the renumber cache. The check pairs it with TurnFold.hostEnded only because both are `new WeakMap<TranscriptTurn, TranscriptTurn>()`."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.writing",
+      "why": "This text now matches TurnFold.segments, the read cache segment() fills and trims to 3 entries; the in-flight role became TurnFold.writing as Map<number, Promise<TimelineSegment>>, so only the bounded store-read cache carries this line."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.writes",
+      "why": "As TurnFold.writes, the promise chain drain() appends each store.write(generation, index, segment) to and checkpoint() awaits so a checkpoint never names a segment not yet on disk (point 3: segments + checkpoint)."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.segmentCache",
+      "why": "As TurnFold.segments, segment(index) caches store reads, capped at 3 (turn-fold.ts:353) and cleared on reset/refold; getOlder/storedSeqOf re-read neighbouring segments, and the cap keeps memory bounded rather than holding settled turns."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.knownSeq",
+      "why": "The field declaration (`new Map<string, number>()`) is unchanged: getOlder reads it to place a beforeTurnId that left the tail. What changed is its writer: `knowSeq` now drops the oldest past KNOWN_SEQS (512), so it no longer grows with the session."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.epoch",
+      "why": "Returns epochValue, the reader-facing generation newEpoch() mints at construction and reset() renews when the fold's epoch changes; readers compare it with their cursor in getAfter (point 4 cursor contract)."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.getCursor",
+      "why": "Returns {epochValue, seq} of the last publish; session-index.ts:181 subscribes from it. The cursor half of the snapshot/after contract (point 4) is still this pair."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.subagentSteps",
+      "why": "Reads publishedSteps (built from feed.agents' running subagents in stagePublishedSubagents) and returns the newest TIMELINE_SUBAGENT_STEPS for a snapshot or steps with seq > after for a batch; running state only, no settled turns."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.settle",
+      "why": "Compare-and-set claim on settlements[itemId]: refuses a non-pending one, else writes a resolved Settlement keeping the question fields and publishes; host claims stay on RecordTimeline while the fold keeps only the record's own account (TurnFold.questions)."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.syncPendingRequests",
+      "why": "Host pushes the runtime's live requests (asked-sync.ts, live-feed.ts); writes pendingRequestSettlement entries and cancels liveItemIds no longer reported. Runtime-only state the fold never sees, kept beside the feed's questions."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.syncQueuedPrompts",
+      "why": "live-feed.ts and ios/timeline.mjs push the runtime queue; it stores {id,text,clientMessageId,queueEdit} in queued only when the JSON differs and publishes; the queue is live host state, never in the fold or the store."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.syncRuntime",
+      "why": "live-feed.ts:57 pushes the runtime reading; it strips the failure through timelineFailure into runtimeState, publishes when changed, and runtimeSnapshot() adds it to snapshots and batches; runtime state is never stored."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.runtimeSnapshot",
+      "why": "Returns runtimeState plus activeTurnId from runtimeTurn for getSnapshot/batchAfter; it reads only the runtime's own state and running turn, which point 3 keeps in memory."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.syncTerminals",
+      "why": "live-feed.ts:55 pushes terminal states; stored in terminals and published when their JSON changed, stamped per id by stampTerminals; terminals are live host state, not turns."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.syncLiveReply",
+      "why": "live-feed.ts:54 pushes the streaming reply; compareLiveReply decides, phase changes publish at once and same-thought text coalesces through a 100 ms one-shot liveReplyTimer: debouncing a push, not a timed read of a source."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.questionOpen",
+      "why": "Reads settlements[itemId]: true when it carries questions, no resultRecorded and is not cancelled; service.ts:1010 uses it to know the record's picker is still open, and resultRecorded still comes from the fold's questions via foldQuestion."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.cancelSettlement",
+      "why": "asks/ask.ts:143 and live-feed.ts cancel a pending claim on timeout or host loss; writes a cancelled Settlement unless already settled, then publishes. Host-side claim state, unchanged by the fold split."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.releaseSettlement",
+      "why": "service.ts:973/1016 roll back a resolved claim when delivery fails: back to pending, or cancelled if the fold already reported resultRecorded; host claim lifecycle, beside the record's account."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.keepImageOrigins",
+      "why": "As TurnFold.keepImageOrigins, called from apply() for tool_update events, it maps image data to the RecordImageRef the record entry gave, so drain()/leaveImages can store segments with pictures left in the record; that work belongs to the fold."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.putSettlement",
+      "why": "Writes settlements[itemId] and marks it in dirtySettlements so the next publish() stamps settlementSeq; the single write path for host claims, runtime requests and folded record questions."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.withInsertsOf",
+      "why": "Draws a runtime turn among host inserts via drawnWith, cached per turn by insertsRevision in insertedTurns; only runtime turns (liveTurns) pass through it, the running state RecordTimeline holds."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.liveDirty",
+      "why": "ORs queuedDirty, liveReplyDirty, terminalsDirty, runtimeDirty so publish() moves seq when only a side channel changed; those channels are host-live state that RecordTimeline still owns."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.cancelRequestsFromEndedTurns",
+      "why": "On each publish cancels pending settlements whose tool call sits in a turn with hostEnd among currentTurns() (tail + runtime); a PTY host end is applied in the fold's tail, which this still sees before the turn is stored."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.stagePublishedTurns",
+      "why": "Diffs currentTurns() (tail + runtime/insert turns) against published by identity then per item via stagePublishedItems, staging per-item seqs for batchAfter; publish() drops entries once they reach storedCount, so it covers only in-memory turns."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.stampTerminals",
+      "why": "Records per terminalId the published JSON and the seq it changed at, plus terminalOrderSeq, so terminalsAfter can send only changed terminals; serves the terminalPatch batch of the push contract."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.terminalsAfter",
+      "why": "Returns terminals whose publishedTerminals seq exceeds the cursor plus terminalIds when order changed, or nothing; used by batchAfter for terminalPatch subscribers (the phone page)."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.batchAfter",
+      "why": "Builds a TimelineBatch from published entries with touchedSeq > seq (turn meta, itemIds, changed items), removed ids, settlements, queue, live reply, terminals, subagents, runtime; published holds only tail + runtime turns now."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#forEachAction",
+      "why": "Moved to turn-fold.ts, no longer exported: walks tool items (skipping messages, thinking and notices), naming each by recentActionName. Only TurnFold reads it now (recordRecentActions, load)."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#PENDING_RESOLUTION",
+      "why": "Exported from turn-fold.ts as the pending state literal spread into TurnFold.openQuestion settlements and timeline.ts pendingRequestSettlement: one definition shared by the fold and the host claim path."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#pendingRequestSettlement",
+      "why": "Turns a runtime PendingRequest into a pending Settlement (kind, title, options, origin, host payload, questions for agent-question); syncPendingRequests is its caller, and runtime requests never come from the fold."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#compareLiveReply",
+      "why": "Classifies two SessionLiveReply values as same/continuing/changed by sourceMessageId, phase, id and text; syncLiveReply uses it to decide immediate vs coalesced publish of the live reply."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#stagePublishedItems",
+      "why": "Per item: reuses the prior PublishedItem when identical or JSON-equal, else stamps nextSeq; stagePublishedTurns uses it to send changed items only. Works on tail + runtime turns only now."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#turnMeta",
+      "why": "Returns a turn without items; stagePublishedTurns compares meta JSON to decide metaSeq. Pure helper of the per-item delta publish."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#sameOrder",
+      "why": "True when two item arrays have the same ids in order; stagePublishedTurns uses it for orderSeq so batches resend itemIds only when order changed."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#toolNameIn",
+      "why": "Exported from turn-fold.ts, finds a tool call's name by toolCallId through tool-groups; TurnFold.questionToolName and RecordTimeline.cancelRequestsFromEndedTurns both use it."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#sameImage",
+      "why": "In turn-fold.ts, checks a RecordImageRef (chars, head, tail) matches image data; visitImages uses it before replacing inline pictures with refs in segments and checkpoints, which is fold storage work."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#outcomeOf",
+      "why": "In turn-fold.ts, maps a record boundary (aborted/failed/done, credit refusals) to a TranscriptTurnOutcome that TurnFold.apply passes to parser.settleTurn; reading the record's boundaries is the fold's job."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#HOLD_TURNS",
+      "why": "Removed: no turn waits behind a running call any more (a running call is parked, `Parked`). The check pairs it with TurnFold.COVER_TURNS only because both are the number 256; that constant bounds the stored-cover list and is unrelated."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#READ_TO_TURNS",
+      "why": "Caps getOlder's 'until' read at 1024 turns, reading segments from the store until the target turn is found; bounds a store read under the older+cursor contract and holds nothing afterwards."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#findItem",
+      "why": "Exported from turn-fold.ts, finds an item by id or predicate through tool-groups; TurnFold.readToolImage/recordedCall and RecordTimeline.readToolImage use it to locate tool calls in tail or segment turns."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#forEachImage",
+      "why": "In turn-fold.ts, visits inline image data in turns; drain() uses it to move image origins of leaving turns into the segment write and delete them from imageOrigins, keeping memory free of stored turns' pictures."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#hasRunningItem",
+      "why": "In turn-fold.ts, true when any item or child has status/agentStatus running; drain() uses it to park a turn whose call still runs (`Parked`) and writeParked() to unpark it once the call has ended."
+    },
+    {
+      "block": "packages/session-core/src/session-record/timeline.ts#timelineFailure",
+      "why": "Strips a start-failed SessionFailure to type, message and cause name/message/code for TimelineFailure; syncRuntime uses it so runtime failures cross to readers without stacks or data."
+    },
+    {
+      "block": "packages/session-core/src/session-record/journal-turns.ts#supplied",
+      "why": "WeakMap from a journal turn to its withRecord result and the record parts used; foldJournal re-runs on every TurnFold.fold(), so the merged journal turn stays the same object and RecordTimeline's publish-by-identity skips it. Keys are tail turns, released when they go to the store."
+    },
+    {
+      "block": "packages/session-core/src/session-record/journal-turns.ts#withRecord",
+      "why": "Fills a journal turn from the record turns foldJournal found it covers: record tool calls under the journal's ids, the revertAnchor, terminals, and an error's detail. The journal stays primary and the record only fills fields, which is owner point 1."
+    },
+    {
+      "block": "packages/session-core/src/session-record/journal-turns.ts#emptyRecordSource",
+      "why": "A no-op SessionRecordSource for a session that has only gugu's journal. TurnFold.read/lookForRecord use it when an ACP (journalPrimary) record is not written yet, and fold.ts/record-timeline.ts use it when locator is null."
+    },
+    {
+      "block": "packages/session-core/src/session-record/runtime-turn.ts#coveredBy",
+      "why": "Says whether another turn is a copy or part of `turn` (same id, shared ownIds, or a start inside its ranFrom..endedAt window). foldJournal uses it to attach record turns to journal turns, and withoutCopiesOf uses it to let the runtime turn replace its tail copies."
+    },
+    {
+      "block": "packages/session-core/src/session-record/runtime-turn.ts#ranFrom",
+      "why": "Gives a turn's start on the agent's device (openedAt ?? startedAt). TurnFold orders journal turns, the frontier and segment ends by it, and timeline.placeAmong places undelivered messages by it. One clock, independent of which source is primary."
+    },
+    {
+      "block": "packages/session-core/src/session-record/runtime-turn.ts#withoutCopiesOf",
+      "why": "Trims tail turns that a drawn runtime turn covers, stopping at an id in `before` (endedTurnIds). withDrawnTurns calls it on feed.tail() in RecordTimeline.currentTurns, where the running turn is overlaid on the fold's tail."
+    },
+    {
+      "block": "packages/session-core/src/session-record/runtime-turn.ts#DrawnTurn",
+      "why": "Shape {turn, before, until} of a runtime turn overlaid on the fold tail. RecordTimeline.heldTurns and liveTurns hold these: the running turn, plus turns it let go of that are not yet journaled. This is the in-memory running-turn state point 3 allows."
+    },
+    {
+      "block": "packages/session-core/src/session-record/runtime-turn.ts#withDrawnTurns",
+      "why": "Returns the tail with each runtime/held turn appended in place of its covered copies. RecordTimeline.currentTurns applies it to feed.tail() only, never to stored segments, so it touches only the running part that point 3 keeps in memory."
+    },
+    {
+      "block": "packages/session-core/src/session-record/runtime-turn.ts#tookOver",
+      "why": "Says whether the running runtime turn re-ran a held turn (same id, or holds its user message id). RecordTimeline.liveTurns drops such held turns, which are never journaled. This is runtime-overlay logic the fold does not see."
+    },
+    {
+      "block": "packages/session-core/src/session-record/runtime-turn.ts#endedTurnIds",
+      "why": "Collects the ids of ended turns (outcome or endedAt). RecordTimeline.syncActiveTurn takes it from feed.tail() when a runtime turn starts, so withoutCopiesOf never hides an already-ended tail turn behind it."
+    },
+    {
+      "block": "packages/session-core/src/session-record/runtime-turn.ts#turnAnchor",
+      "why": "Reads revertAnchor from a turn's first user message. withRecord copies the record's anchor onto the journal turn, journal-skeleton keeps it, and thread.aui.tsx reads it for revert. The record fills this field into the journal-primary turn."
+    },
+    {
+      "block": "packages/session-core/src/session-record/runtime-turn.ts#ownIdsOf",
+      "why": "WeakMap cache for ownIds per turn object. ownIds is called repeatedly by coveredBy, foldJournal's byId and TurnFold.coveredByStored/drain cover on the same tail turns. Weak keys drop with turns that leave memory."
+    },
+    {
+      "block": "packages/session-core/src/session-record/runtime-turn.ts#ownIds",
+      "why": "Lists the agent-numbered ids in a turn (tool:, compaction:, message:). foldJournal indexes journal turns by them, coveredBy matches record turns, and TurnFold keeps them in StoredCover so a late record copy of a stored journal turn is not drawn twice."
+    },
+    {
+      "block": "packages/session-core/src/session-record/runtime-turn.ts#identityKeys",
+      "why": "Builds a turn's identity keys, ownIds plus receipt:<digest>. host-activity/actions.ts, committed-turn-observer.ts and the copilot/opencode sources use it to match runtime and record copies, outside the fold. Its source-neutral role did not change."
+    },
+    {
+      "block": "packages/session-core/src/session-record/runtime-turn.ts#splitActiveTurn",
+      "why": "Splits a timeline's turns into settled turns and the active one, by TimelineRuntime.activeTurnId or a missing outcome. Renderer surfaces (acp-chat-store, session-transcript-view, background-tasks) apply it to snapshot/after turns they receive. It is reader-side and unaffected by the fold."
+    },
+    {
+      "block": "packages/session-core/src/session-record/inserts.ts#PlacedInsert",
+      "why": "Records where an insert was placed: turn id, the item it follows, and that item's length then. InsertPlaces in session-inserts.ts decides it once on the host, and drawnWith/withInserts read it. The journal stores turns as drawn with it."
+    },
+    {
+      "block": "packages/session-core/src/session-record/inserts.ts#Message",
+      "why": "Local alias for the message TranscriptItem variant, used by echoOf, isEcho, clientMessageIdOf, insertItem and withInserts in inserts.ts."
+    },
+    {
+      "block": "packages/session-core/src/session-record/inserts.ts#leaves",
+      "why": "Flattens tool groups into leaf items, so placeInsert finds the last drawn leaf and `after` finds the anchor inside a group. Used only within inserts.ts for host-side insert placement."
+    },
+    {
+      "block": "packages/session-core/src/session-record/inserts.ts#placeInsert",
+      "why": "Picks an insert's anchor in the running turn: the last leaf that is not an echo of a placed insert, plus its length if it is growing text. InsertPlaces.hold calls it against the host's running turn, which is runtime state, not fold state."
+    },
+    {
+      "block": "packages/session-core/src/session-record/inserts.ts#echoOf",
+      "why": "Finds the harness's copy of an insert among items, using a cached deliveryIdentityIndex. InsertEchoes.running checks live runtime turns with it, and session-chat-ui pending-prompt.ts uses it for the page's pending prompt."
+    },
+    {
+      "block": "packages/session-core/src/session-record/inserts.ts#echoIndexes",
+      "why": "WeakMap cache of deliveryIdentityIndex per items array for echoOf (@@@identity-index). It is asked again for the same live items on every publish, and its weak keys release turns."
+    },
+    {
+      "block": "packages/session-core/src/session-record/inserts.ts#isEcho",
+      "why": "Says whether an item is the harness copy of a given insert (matchesDeliveryIdentity on id/text/clientMessageId). placeInsert uses it so an insert is never anchored after another insert's echo. This is host-side placement."
+    },
+    {
+      "block": "packages/session-core/src/session-record/inserts.ts#clientMessageIdOf",
+      "why": "Reads _meta.guguClientMessageId from a message. echoOf, isEcho, echoesIn and InsertEchoes.running use it to match a sent message to its echo."
+    },
+    {
+      "block": "packages/session-core/src/session-record/inserts.ts#insertItem",
+      "why": "Builds the user-message item for an insert (id, text, sentAt, annotations, guguClientMessageId). withInserts places it in a turn, and insertTurn wraps it as a turn of its own."
+    },
+    {
+      "block": "packages/session-core/src/session-record/inserts.ts#cutAt",
+      "why": "Splits a growing text item at the length recorded when the insert arrived, so later words become their own item below the insert. withInserts calls it via `after` when drawing a runtime turn with its inserts."
+    },
+    {
+      "block": "packages/session-core/src/session-record/inserts.ts#after",
+      "why": "Inserts rows after an anchor item, splitting the enclosing tool group; returns null if the anchor is gone. Only withInserts uses it, for host-side drawing of runtime turns, and session-inserts.turnAsDrawn draws turns this way before journaling."
+    },
+    {
+      "block": "packages/session-core/src/session-record/inserts.ts#withInserts",
+      "why": "Draws a turn with its placed inserts and drops echoes, unless an echo sits exactly where its insert stands. drawnWith calls it from RecordTimeline.withInsertsOf (live turns only) and from session-inserts.turnAsDrawn, which journals turns as drawn."
+    },
+    {
+      "block": "packages/session-core/src/session-record/inserts.ts#echoesIn",
+      "why": "Maps each insert to its echo among items through a cached deliveryInputIndex. withInserts and InsertEchoes.matches use it; the latter runs on stored pages and the tail as they are read, never on a resident history."
+    },
+    {
+      "block": "packages/session-core/src/session-record/inserts.ts#inputIndexes",
+      "why": "WeakMap cache of deliveryInputIndex per insert list for echoesIn, so each turn costs only its own messages (@@@identity-index)."
+    },
+    {
+      "block": "packages/session-core/src/session-record/inserts.ts#insertTurnId",
+      "why": "Gives an insert's own-turn id, `pending:<id>:turn`. insertTurn creates it and withoutRanInserts recognizes it, both in TurnFold.fold and RecordTimeline.drawnTail. The page's pending copy uses the same id."
+    },
+    {
+      "block": "packages/session-core/src/session-record/inserts.ts#saidIn",
+      "why": "Lists the user message ids in a turn. withoutRanInserts uses it, and RecordTimeline.drawnTail passes the live turns' saidIn so an insert's own turn steps aside once a runtime turn holds it."
+    },
+    {
+      "block": "packages/session-core/src/session-record/inserts.ts#withoutRanInserts",
+      "why": "Drops an insert's own turn (insertTurnId) when another turn, or `ranElsewhere`, holds its message. TurnFold.fold applies it to journal turns before foldJournal, and RecordTimeline.drawnTail applies it to feed.tail() with the runtime's said ids."
+    },
+    {
+      "block": "packages/session-core/src/session-record/inserts.ts#insertTurn",
+      "why": "Wraps an insert that arrived while nothing ran as a turn of its own (startedAt = sentAt). RecordTimeline.ownInsertTurn draws standalone and undelivered placeholders with it, as host-held overlay rather than settled turns."
+    },
+    {
+      "block": "packages/session-core/src/session-record/inserts.ts#HeldInsert",
+      "why": "Pairs an insert with its PlacedInsert, or null when it stands alone. InsertPlaces.list returns these, session-inserts passes them to RecordTimeline.syncInserts, and the timeline splits them into standalone, undelivered and placed."
+    },
+    {
+      "block": "packages/session-core/src/session-record/inserts.ts#InsertPlaces",
+      "why": "Per-session host registry that places each insert once against the running turn. session-inserts.ts owns it independent of any timeline, and turnAsDrawn journals ended turns as drawn with it, so the journal (the ACP primary source) carries the placement."
+    },
+    {
+      "block": "packages/session-core/src/session-record/inserts.ts#InsertPlaces.known",
+      "why": "Map id → HeldInsert plus a held flag: every insert the host placed. It is kept after delivery because drawnWith needs the placed ones to drop their echoes in later turns."
+    },
+    {
+      "block": "packages/session-core/src/session-record/inserts.ts#InsertPlaces.holding",
+      "why": "The ids the host holds now. hold() revisits only these plus newly told ids (@@@identity-index) rather than every known insert."
+    },
+    {
+      "block": "packages/session-core/src/session-record/inserts.ts#InsertPlaces.listed",
+      "why": "Memoized list() result, cleared by keep/forget. RecordTimeline.syncInserts and drawnWith's `splits` WeakMap rely on its identity staying stable while nothing changes."
+    },
+    {
+      "block": "packages/session-core/src/session-record/inserts.ts#InsertPlaces.hold",
+      "why": "Reconciles the host's current inserts and waiting ids against `known`: places new ones with placeInsert against the running turn, forgets discarded undelivered ones, and returns whether anything changed. session-inserts.hold calls it on every life view."
+    },
+    {
+      "block": "packages/session-core/src/session-record/inserts.ts#InsertPlaces.ended",
+      "why": "When a turn ends, forgets standalone inserts the host let go of; placed ones stay for re-commits and echo suppression. session-inserts.turnEnded calls it, which is a host runtime event."
+    },
+    {
+      "block": "packages/session-core/src/session-record/inserts.ts#InsertPlaces.list",
+      "why": "Returns the stable HeldInsert[] that sessionInserts/turnAsDrawn and RecordTimeline.syncInserts consume (identity equality short-circuits syncInserts)."
+    },
+    {
+      "block": "packages/session-core/src/session-record/inserts.ts#InsertPlaces.keep",
+      "why": "Stores an entry, keeps `holding` in step with entry.held, and invalidates `listed`. This is InsertPlaces' only write path besides forget."
+    },
+    {
+      "block": "packages/session-core/src/session-record/inserts.ts#InsertPlaces.forget",
+      "why": "Removes an insert from known and holding and invalidates `listed`. hold() calls it for discarded undelivered inserts, and ended() for taken standalone ones."
+    },
+    {
+      "block": "packages/session-core/src/session-record/inserts.ts#drawnWith",
+      "why": "Draws a turn with the inserts placed in it and suppresses echoes of every placed insert, caching the per-list split. RecordTimeline.withInsertsOf (runtime turns only) and session-inserts.turnAsDrawn (before journaling) call it."
+    },
+    {
+      "block": "packages/session-core/src/session-record/inserts.ts#splits",
+      "why": "WeakMap cache from a HeldInsert[] list to inserts grouped by turn plus the placed set, so drawnWith does the split once per InsertPlaces.list identity."
+    },
+    {
+      "block": "packages/session-core/src/session-record/insert-echoes.ts#Message",
+      "why": "Local alias for the message item variant. InsertEchoes.live and running use it for the runtime turns' user messages."
+    },
+    {
+      "block": "packages/session-core/src/session-record/insert-echoes.ts#InsertEchoes",
+      "why": "The class's own text only (`export class InsertEchoes`, no heritage); its members are judged one by one. It still answers which delivered inserts a turn echoes, now over stored seqs (`shown`) rather than a resident journal."
+    },
+    {
+      "block": "packages/session-core/src/session-record/insert-echoes.ts#InsertEchoes.inputs",
+      "why": "Holds the standalone/undelivered inserts RecordTimeline.syncInserts passes to sync(). matches() looks for their echoes and running() for their live copies."
+    },
+    {
+      "block": "packages/session-core/src/session-record/insert-echoes.ts#InsertEchoes.record",
+      "why": "Moved to `shown`: the same Map<number, Set<string>>, now keyed by a turn's stored seq instead of a generation row. read() fills it from storedPage and drawnTail, and it is right because seq never moves once TurnFold stored the turn."
+    },
+    {
+      "block": "packages/session-core/src/session-record/insert-echoes.ts#InsertEchoes.counts",
+      "why": "Reference counts per insert id across `shown` places. has() reads it so RecordTimeline.hiddenInsert/currentTurns hide a placeholder once any read page or the tail shows its echo."
+    },
+    {
+      "block": "packages/session-core/src/session-record/insert-echoes.ts#InsertEchoes.checked",
+      "why": "WeakMap cache of echoesIn results per items array, so re-reading the same tail/page objects in drawnTail/storedPage does not recompute matches. It is reset when inputs change."
+    },
+    {
+      "block": "packages/session-core/src/session-record/insert-echoes.ts#InsertEchoes.live",
+      "why": "The user messages of the runtime and held turns last seen by running(), compared by identity/id/text so streamed fragments do not recompute liveIds."
+    },
+    {
+      "block": "packages/session-core/src/session-record/insert-echoes.ts#InsertEchoes.liveIds",
+      "why": "Inserts echoed in the live runtime/held turns (from running()). has() ORs it with counts, because runtime turns are never in the fold's pages."
+    },
+    {
+      "block": "packages/session-core/src/session-record/insert-echoes.ts#InsertEchoes.changes",
+      "why": "A counter bumped when an id gains or loses all evidence. It is exposed as `revision` so RecordTimeline.storedPage republishes when a read segment retires a placeholder."
+    },
+    {
+      "block": "packages/session-core/src/session-record/insert-echoes.ts#InsertEchoes.revision",
+      "why": "Getter over `changes`. RecordTimeline.storedPage and onFold compare it before and after echoes.read to set needsPublish, so a retired placeholder is pushed to subscribers as removed."
+    },
+    {
+      "block": "packages/session-core/src/session-record/insert-echoes.ts#InsertEchoes.needed",
+      "why": "Short-circuits running() and read() when no standalone/undelivered inserts exist, which is the common case, so page reads cost nothing extra."
+    },
+    {
+      "block": "packages/session-core/src/session-record/insert-echoes.ts#InsertEchoes.has",
+      "why": "Says whether an insert's echo was seen on a read page/tail (counts) or in a live turn (liveIds). RecordTimeline.currentTurns and hiddenInsert use it to stop drawing that insert's own or undelivered turn."
+    },
+    {
+      "block": "packages/session-core/src/session-record/insert-echoes.ts#InsertEchoes.running",
+      "why": "Recomputes liveIds from the user messages of RecordTimeline.liveTurns(). Runtime turns are only in the timeline's memory, not in the fold's tail/segments, so this is the overlay path point 3 keeps."
+    },
+    {
+      "block": "packages/session-core/src/session-record/insert-echoes.ts#InsertEchoes.matches",
+      "why": "Echoed insert ids in one turn via echoesIn, cached per items array in `checked`. read() calls it for each turn of a stored page or the drawn tail."
+    },
+    {
+      "block": "packages/session-core/src/session-record/held-turn.ts#Held",
+      "why": "Minimal node shape (held flag, children) that turnHeld walks over items marked by transport-trim's folded form."
+    },
+    {
+      "block": "packages/session-core/src/session-record/held-turn.ts#turnHeld",
+      "why": "Says whether a page sent a turn in folded form (some item `held`). folded-pages.ts uses it to read that turn again whole through the older/after reader contract. This is the lean-page wire contract, unaffected by the fold."
+    },
+    {
+      "block": "packages/session-core/src/session-record/host-prompts.ts#HostPromptReceipts",
+      "why": "Digest → HostPrompt lookup type for the host's prompt receipts. fold-worker.ts passes receiptReaders (its own kv connection) through fold.ts Receipts into TurnFoldDeps.hostPrompts, now that the fold restores record prompts on its thread."
+    },
+    {
+      "block": "packages/session-core/src/session-record/host-prompts.ts#PromptTurnReceipts",
+      "why": "byReceipt/byNativeId lookup type for prompt→turn links. TurnFoldDeps.promptTurns (fold-worker receiptReaders) supplies it, so HostPrompts.nameOf can give record turns the runtime's turn id that foldJournal/coveredBy match on."
+    },
+    {
+      "block": "packages/session-core/src/session-record/host-prompts.ts#HostPrompts",
+      "why": "Restores a record turn's user messages to what the person sent and renames it to the runtime's turn id. TurnFold.recordTurns runs it on unsettled record turns before foldJournal, so record turns match their journal turn and pty record-primary turns show sent words."
+    },
+    {
+      "block": "packages/session-core/src/session-record/host-prompts.ts#HostPrompts.known",
+      "why": "Digest → HostPrompt (null = ambiguous). learn() fills it from the runtime turn before any receipt is stored; restoreItem reads it while a turn runs. `forget` drops a digest once TurnFold.drain stored its turns."
+    },
+    {
+      "block": "packages/session-core/src/session-record/host-prompts.ts#HostPrompts.missed",
+      "why": "Digests the receipt store had nothing for, so lookup does not ask the kv again. learn() clears an entry when the runtime later supplies that prompt. It holds only digest strings."
+    },
+    {
+      "block": "packages/session-core/src/session-record/host-prompts.ts#HostPrompts.version",
+      "why": "Counter behind `revision`. TurnFold.fold uses it in its merged-cache key, and TurnFold.learn uses it to tell whether learning changed names."
+    },
+    {
+      "block": "packages/session-core/src/session-record/host-prompts.ts#HostPrompts.changedAt",
+      "why": "Key → version at which a digest, receipt link or native id last changed (@@@named-by-keys). restore() re-examines a cached incomplete turn only when one of its keys changed."
+    },
+    {
+      "block": "packages/session-core/src/session-record/host-prompts.ts#HostPrompts.restored",
+      "why": "WeakMap from a record turn to its restored/renamed result, with completeness and lookup keys. Repeated TurnFold.fold() calls over the same parser history reuse objects, and turns that went to the store are released."
+    },
+    {
+      "block": "packages/session-core/src/session-record/host-prompts.ts#HostPrompts.linksByReceipt",
+      "why": "Receipt digest → PromptTurn links learned from runtime turns (indexPromptTurns) before the host's copy is readable. nameOf consults it with promptTurns.byReceipt."
+    },
+    {
+      "block": "packages/session-core/src/session-record/host-prompts.ts#HostPrompts.linksByNative",
+      "why": "Agent message id → PromptTurn learned from runtime turns. byNative checks it before the host store, so a record turn is named by the runtime turn holding its message."
+    },
+    {
+      "block": "packages/session-core/src/session-record/host-prompts.ts#HostPrompts.unnamed",
+      "why": "Native message ids the host store had no turn for, so byNative does not re-query promptTurns.byNativeId for every fold. It holds id strings only."
+    },
+    {
+      "block": "packages/session-core/src/session-record/host-prompts.ts#HostPrompts.joinedCache",
+      "why": "WeakMap from a turn's first part to the joined turn for adjacent same-id record parts, so joined() returns the same object across TurnFold.fold() calls and publish-by-identity holds."
+    },
+    {
+      "block": "packages/session-core/src/session-record/host-prompts.ts#HostPrompts.constructor",
+      "why": "Takes the receipts and promptTurns readers. TurnFold's constructor builds it from TurnFoldDeps.hostPrompts/promptTurns, which fold-worker.ts fills from its own kv connection."
+    },
+    {
+      "block": "packages/session-core/src/session-record/host-prompts.ts#HostPrompts.revision",
+      "why": "Exposes `version`. TurnFold.fold keys its merged cache on it (kept.sent), and TurnFold.learn calls changed({}) only when it moved."
+    },
+    {
+      "block": "packages/session-core/src/session-record/host-prompts.ts#HostPrompts.changed",
+      "why": "Bumps version and stamps changedAt for one key. learn() calls it per new digest, receipt link or native id, so restore re-names only affected turns."
+    },
+    {
+      "block": "packages/session-core/src/session-record/host-prompts.ts#HostPrompts.learn",
+      "why": "Indexes the runtime turn's sent prompts and prompt→turn links. RecordTimeline.syncActiveTurn → TurnFeed.learn (FoldFeed sends `learnable(turn)` to the fold thread) → TurnFold.learn calls it, so record copies are named by the running turn."
+    },
+    {
+      "block": "packages/session-core/src/session-record/host-prompts.ts#HostPrompts.joined",
+      "why": "Merges adjacent record turns that restore renamed to the same id (a prompt sent into a running turn), reusing joinedCache objects. It is called only from restore."
+    },
+    {
+      "block": "packages/session-core/src/session-record/host-prompts.ts#HostPrompts.nameOf",
+      "why": "Chooses the runtime turn for a record turn: first by an agent-numbered message id (byNative), else by a unique receipt link. The result lets foldJournal's byId and coveredBy attach the record turn to its journal turn."
+    },
+    {
+      "block": "packages/session-core/src/session-record/host-prompts.ts#HostPrompts.byNative",
+      "why": "Resolves an agent message id to a PromptTurn from learned links, then promptTurns.byNativeId, remembering misses in `unnamed`. nameOf uses it."
+    },
+    {
+      "block": "packages/session-core/src/session-record/host-prompts.ts#HostPrompts.restoreItem",
+      "why": "Replaces a record user message's native text with the HostPrompt sent under its receipt digest: text, files, picture sizes, annotations. It marks HOST_PROMPT_HASH and reports unknown digests for re-checking."
+    },
+    {
+      "block": "packages/session-core/src/session-record/host-prompts.ts#HostPrompts.lookup",
+      "why": "Reads a receipt by digest, memoizing it in `known`, or remembering the miss in `missed`. It no longer grows with the session: `forget` (new) drops each digest's entries once TurnFold.drain has stored its turns, so the memo holds only unstored turns."
+    },
+    {
+      "block": "packages/session-core/src/session-record/host-prompts.ts#renamed",
+      "why": "Rewrites a record turn to the runtime's turn id and referenceId, re-prefixing item ids. nameOf's link applies it, so foldJournal's `turn:<id>` match and RecordTimeline's id-keyed publishing see one turn."
+    },
+    {
+      "block": "packages/session-core/src/session-record/host-prompts.ts#joinedTurn",
+      "why": "Joins same-id adjacent parts into one turn: first part's start and seq, last part's end, items concatenated. HostPrompts.joined uses it for records that split a prompt sent mid-turn into its own turn."
+    },
+    {
+      "block": "packages/session-core/src/session-record/host-turn-end.ts#HostTurnEnd",
+      "why": "A host-observed PTY engine end (cutoff, endedAt). pty-turn-ends.ts records these, FoldRequest.hostEnds carries them to the fold thread, and the session index passes them to TurnFold.readStored."
+    },
+    {
+      "block": "packages/session-core/src/session-record/host-turn-end.ts#HostTurnEnds",
+      "why": "read() plus subscribe() over the host's PTY ends. RecordTimeline subscribes and calls feed.hostEndsChanged(), and FoldFeed/fold-client forward it to TurnFold.hostEndsChanged. This is a push, not a poll."
+    },
+    {
+      "block": "packages/session-core/src/session-record/host-turn-end.ts#applyHostTurnEnd",
+      "why": "Gives an open record turn a cancelled outcome and hostEnd at the first engine end after it started, never overriding a native outcome. TurnFold.recordTurns applies it to unsettled record turns of pty sessions, where the record is primary."
+    },
+    {
+      "block": "packages/session-core/src/session-record/contract.ts#SessionRecordLocator",
+      "why": "Where a record lives: harness, providerSessionId, candidate roots, recordPath, agentId, channelDbs, toolNames. createSessionRecordSource dispatches on it, and FoldRequest/IndexSource carry one for the record and one for the journal (harness 'gugu')."
+    },
+    {
+      "block": "packages/session-core/src/session-record/contract.ts#RecordCursor",
+      "why": "{epoch, seq}, the reader cursor of owner point 4. RecordTimeline.getCursor/getAfter/subscribe use it, sessionpageRpc.ts and timeline-follow.ts send it with sessionAfter/subscribe, and an epoch change forces a snapshot."
+    },
+    {
+      "block": "packages/session-core/src/session-record/contract.ts#TimelineTurnStore",
+      "why": "write/read of a TimelineSegment by generation and segment index. turn-store.ts implements it on disk. TurnFold.drain writes it, and TurnFold.segment/readStored read it for FoldFeed and the session index, which is the store point 3 asks for."
+    },
+    {
+      "block": "packages/session-core/src/session-record/contract.ts#TimelineSegment",
+      "why": "A stored segment's turns plus each item's record picture places. TurnFold.segmentOf/leaveImages produce it, turn-store.ts persists it, and RecordTimeline.storedPage and FoldFeed read it."
+    },
+    {
+      "block": "packages/session-core/src/session-record/contract.ts#TIMELINE_SEGMENT_TURNS",
+      "why": "64 turns per stored segment. TurnFold.drain cuts at it, RecordTimeline.getOlder/storedPage/segmentOf address pages with it, and the stored count is always a multiple of it."
+    },
+    {
+      "block": "packages/session-core/src/session-record/contract.ts#SessionRecordSourceEvents",
+      "why": "onEntries/onReset/onError callbacks a source pushes to. TurnFold.read/startRecord register them for both record and journal, and onReset leads to TurnFold.reset/refold and a FoldChange.reset that gives the timeline a new epoch."
+    },
+    {
+      "block": "packages/session-core/src/session-record/contract.ts#SessionRecordResume",
+      "why": "A source's opaque resume data plus fingerprint. FoldCheckpoint stores two of them (resume, journalResume), the record and journal cursors of point 2, and the sources validate the fingerprint before reading on."
+    },
+    {
+      "block": "packages/session-core/src/session-record/contract.ts#TimelineSnapshot",
+      "why": "The snapshot shape (cursor, turns, hasOlder, settlements, terminals, runtime) is what the reader contract hands out, unchanged. Only its terminals doc was fixed: they stay out of the fold checkpoint and the stored turns (no native-record archive exists now)."
+    },
+    {
+      "block": "packages/session-core/src/session-record/contract.ts#TimelineBatch",
+      "why": "The after/push batch shape (from, cursor, turns, removedTurnIds, settlements, terminal patch) is the contract's `after` half, unchanged. Only its terminals doc was fixed, as on TimelineSnapshot."
+    },
+    {
+      "block": "packages/session-core/src/session-record/contract.ts#TimelineAfterResult",
+      "why": "Either a batch after the cursor, or a reset with a snapshot. RecordTimeline.getAfter/deliver return it for both sessionAfter and subscribe pushes, and timeline-follow.take applies it. This is the 'after + cursor' leg of point 4."
+    },
+    {
+      "block": "packages/session-core/src/session-record/contract.ts#TimelineOlderResult",
+      "why": "{epoch, turns, hasOlder} for paging back. RecordTimeline.getOlder fills it from feed tail and TurnFeed.segment pages, and folded-pages.ts and sessionpageRpc.ts consume it. This is the 'older' leg of point 4."
+    },
+    {
+      "block": "packages/session-core/src/session-record/contract.ts#SessionpageSessionSnapshotRequest",
+      "why": "The snapshot request (conversationId, limit, trim, lean). controller.ts serves it from RecordTimeline.getSnapshot, and the phone page asks for it through sessionpageRpc.ts and phone-session-host.mjs on both phones."
+    },
+    {
+      "block": "packages/session-core/src/session-record/contract.ts#SessionpageSessionAfterRequest",
+      "why": "The cursor catch-up request. controller.sessionAfter → service.after → getAfter serves it. timeline-follow.catchUp and phone-session-host.mjs send it on (re)connect or a gap, not on a timer, so it is not polling."
+    },
+    {
+      "block": "packages/session-core/src/session-record/contract.ts#SessionpageSessionOlderRequest",
+      "why": "The page-back request with beforeTurnId/limit/until. controller.ts → RecordTimeline.getOlder reads tail and stored segments for it, and sessionpageRpc.ts and the phone hosts send it."
+    },
+    {
+      "block": "packages/session-core/src/session-record/contract.ts#SessionpageSessionSubscribeRequest",
+      "why": "The push subscription from a cursor, with terminalPatch/lean. controller.ts/subscriptions.ts attach it to RecordTimeline.subscribe, which pushes on every publish. This is the 'host pushes new content' of point 4."
+    },
+    {
+      "block": "packages/session-core/src/session-record/contract.ts#SessionpageSessionUnsubscribeRequest",
+      "why": "Ends a push subscription by subscriptionId. controller.ts sends it to subscriptions.ts, and timeline-follow's 'unsubscribe' effect uses it when a follow ends."
+    },
+    {
+      "block": "packages/session-core/src/session-record/index.ts#createSessionRecordSource",
+      "why": "Picks the source reader for locator.harness, including 'gugu' → createGuguJournalSource. fold.ts builds the fold thread's record and journal sources with it, and session-index/worker.ts builds snapshot sources only for stamp checks."
+    },
+    {
+      "block": "packages/session-core/src/session-record/sources/jsonl-tail-source.ts#Tracked",
+      "why": "Tracked<S> pairs the format state with the record-tree TreeState so tracked().decode, readAgain and resumePoint clone and resume both together; TurnFold still resumes the record and journal sources from that ResumeData.state in its checkpoint."
+    },
+    {
+      "block": "packages/session-core/src/session-record/sources/jsonl-tail-source.ts#ResumeData",
+      "why": "ResumeData is what resumePoint returns and createJsonlReadState.start reads back (version, path, TailResume, Tracked state, prefixBytes); TurnFold stores it as checkpoint.resume/journalResume so a fold reads only what each file grew since."
+    },
+    {
+      "block": "packages/session-core/src/session-record/sources/jsonl-tail-source.ts#createJsonlTailSource",
+      "why": "Builds the SessionRecordSource for every append-only JSONL format: gugu-journal.ts (the ACP primary, now with committedLines), codex-jsonl.ts, copilot-events.ts and tree-jsonl.ts; openFold feeds those sources to TurnFold as record and journal."
+    },
+    {
+      "block": "packages/session-core/src/session-record/sources/jsonl-tail-source.ts#TrackedFormat",
+      "why": "Type alias for the tracked() adapter wrapper that createJsonlReadState and JsonlTailSource read through; it names no storage or read path of its own."
+    },
+    {
+      "block": "packages/session-core/src/session-record/sources/jsonl-tail-source.ts#createJsonlReadState",
+      "why": "Holds one JSONL source's reader, path, state, sink and prefix bytes, and tails it with TailReader. Who drives the reads is the caller's option: the journal is now opened with tailDriver 'external' (fold.ts, record-timeline.ts), so no 500 ms poll, and the host's write drives catch-up (onJournalWritten)."
+    },
+    {
+      "block": "packages/session-core/src/session-record/sources/jsonl-tail-source.ts#JsonlTailSource",
+      "why": "The class turns one JSONL file into SessionRecordSource start/catchUp/stamp/resumePoint/stop and on HEAD also readCommitted for committedLines; TurnFold reads both its record and journal through it and checkpoints its resume point."
+    },
+    {
+      "block": "packages/session-core/src/session-record/sources/jsonl-tail-source.ts#JsonlTailSource.warn",
+      "why": "Holds warnOf(options), the warn sink emitJsonLines and the re-read failure path report bad lines to; openFold passes a warn that the fold worker forwards to the main thread."
+    },
+    {
+      "block": "packages/session-core/src/session-record/sources/jsonl-tail-source.ts#JsonlTailSource.format",
+      "why": "Holds tracked(adapter, seed), through which emit decodes each line and keepNode drops abandoned branches; readCommitted bypasses it only for stateless committed journal lines."
+    },
+    {
+      "block": "packages/session-core/src/session-record/sources/jsonl-tail-source.ts#JsonlTailSource.record",
+      "why": "Holds the createJsonlReadState object (reader, path, state, sink, prefixBytes) that start, catchUp, resumePoint and stop all go through; a fold still owns one per source."
+    },
+    {
+      "block": "packages/session-core/src/session-record/sources/jsonl-tail-source.ts#JsonlTailSource.seed",
+      "why": "Holds the Tracked state readAgain restarts from after a fork, returned by tracked().initial(); a fold reading a Codex/tree record with forks still needs it."
+    },
+    {
+      "block": "packages/session-core/src/session-record/sources/jsonl-tail-source.ts#JsonlTailSource.reading",
+      "why": "Flag set by whole() so emit does not start a second readAgain and catchUp waits; TurnFold.catchUp on the fold thread still calls source.catchUp during reads."
+    },
+    {
+      "block": "packages/session-core/src/session-record/sources/jsonl-tail-source.ts#JsonlTailSource.readingDone",
+      "why": "The promise of the whole read in progress, which catchUp awaits before tailing; still needed because FoldFeed.catchUp asks the fold worker to catch up at any time."
+    },
+    {
+      "block": "packages/session-core/src/session-record/sources/jsonl-tail-source.ts#JsonlTailSource.again",
+      "why": "Promise of a fork-triggered readAgain that catchUp and consumeRecordEvent await, so a caught-up fold reflects the re-read before it pushes or checkpoints."
+    },
+    {
+      "block": "packages/session-core/src/session-record/sources/jsonl-tail-source.ts#JsonlTailSource.recordEvents",
+      "why": "The CodexRecordEvents watcher created by adapter.watch for live Codex reads (event-driven, no poll); stopped in stop/failed. Fold-thread live folds of Codex records use it."
+    },
+    {
+      "block": "packages/session-core/src/session-record/sources/jsonl-tail-source.ts#JsonlTailSource.failure",
+      "why": "Holds the error failed() recorded so startWithRecordEvents throws it after readAgain; TurnFold onError then reports it, and folds surface it to FoldFeed as failed."
+    },
+    {
+      "block": "packages/session-core/src/session-record/sources/jsonl-tail-source.ts#JsonlTailSource.awaiting",
+      "why": "True while an awaitsRecord source has not found its file; exposed as source.awaiting(), which TurnFold.awaiting and fold-worker pushOf send to FoldFeed.awaiting."
+    },
+    {
+      "block": "packages/session-core/src/session-record/sources/jsonl-tail-source.ts#JsonlTailSource.constructor",
+      "why": "Wires warnOf(options), tracked(adapter, () => this.seed) and createJsonlReadState with this.emit and streamPrefixes; nothing in it stores turns, so the fold-owned source is built the same way."
+    },
+    {
+      "block": "packages/session-core/src/session-record/sources/jsonl-tail-source.ts#JsonlTailSource.failed",
+      "why": "Records the failure, stops recordEvents and the TailReader and calls sink.onError; TurnFold receives that onError and the fold worker forwards it to each feed as failed."
+    },
+    {
+      "block": "packages/session-core/src/session-record/sources/jsonl-tail-source.ts#JsonlTailSource.whole",
+      "why": "Wraps a start or readAgain in reading/readingDone so concurrent catchUp waits for it; still the barrier between TurnFold.begin/reopen and live catch-ups on the fold thread."
+    },
+    {
+      "block": "packages/session-core/src/session-record/sources/jsonl-tail-source.ts#JsonlTailSource.readAgain",
+      "why": "On a newly found fork, stops the reader, emits onReset(source_replaced) and restarts from seed; TurnFold handles that reset by refolding, so the re-read semantics of a forked record are unchanged."
+    },
+    {
+      "block": "packages/session-core/src/session-record/sources/jsonl-tail-source.ts#JsonlTailSource.streamPrefixes",
+      "why": "Reads each immutable ancestor prefix (Codex fork lineage) to its endByteOffset via TailReader.readPrefix and counts prefixBytes for resumePoint; the fold needs the whole lineage of the primary or secondary record."
+    },
+    {
+      "block": "packages/session-core/src/session-record/sources/jsonl-tail-source.ts#JsonlTailSource.startWithRecordEvents",
+      "why": "Starts the Codex event watcher, reads the record whole or from resume, includes its file and activates events; this is the record-side push driver TurnFold relies on for live Codex folds."
+    },
+    {
+      "block": "packages/session-core/src/session-record/sources/jsonl-tail-source.ts#JsonlTailSource.waitForRecordAfterError",
+      "why": "Turns SessionRecordNotWrittenError on a fresh awaitsRecord read into awaiting=true instead of failure; needed because ACP folds start before the agent writes its record (TurnFold journalPrimary fallback)."
+    },
+    {
+      "block": "packages/session-core/src/session-record/sources/jsonl-tail-source.ts#JsonlTailSource.consumeRecordEvent",
+      "why": "Handles a Codex record event: relocates via catchUp or tails the reader then awaits again; it is the event-pushed (not polled) path feeding the fold thread."
+    },
+    {
+      "block": "packages/session-core/src/session-record/sources/jsonl-tail-source.ts#JsonlTailSource.catchUp",
+      "why": "Waits for a running whole read, relocates a continuesElsewhere record (Codex revert segment) and tails to now; TurnFold.catchUp calls it on record and journal sources when FoldFeed asks."
+    },
+    {
+      "block": "packages/session-core/src/session-record/sources/jsonl-tail-source.ts#JsonlTailSource.stop",
+      "why": "Marks stopped, stops recordEvents and the TailReader and drops the sink; called when TurnFold.dispose or reopen releases a source."
+    },
+    {
+      "block": "packages/session-core/src/session-record/sources/jsonl-tail-source.ts#tracked",
+      "why": "Wraps the adapter so decode first consults record-tree keepNode/markTurn and again() reports a fresh fork; the fold depends on it to ignore abandoned branches in the primary record."
+    },
+    {
+      "block": "packages/session-core/src/session-record/sources/jsonl-tail-source.ts#JsonlTailSource.startupChecks",
+      "why": "Added on dev by #5607 after this rewrite branched: the timers of the bounded startup checks (250 ms, 1 s, 4 s) that look for a first rollout a missed directory event left unseen. The tail source reads the record the fold folds; nothing in this rewrite changes how a record is found."
+    },
+    {
+      "block": "packages/session-core/src/session-record/sources/jsonl-tail-source.ts#JsonlTailSource.clearStartupChecks",
+      "why": "Added on dev by #5607 with startupChecks: clears those timers once the record is found, on stop and on a restart. Unrelated to how the fold stores or holds turns."
+    },
+    {
+      "block": "packages/session-core/src/session-record/sources/gugu-journal.ts#JournalLine",
+      "why": "The journal line shape {id, at, turn, recorded}. session-journal.ts lineOf/appendLine writes it, and createGuguJournalSource decodes it into committed RecordEntry. The journal is the ACP primary source TurnFold folds."
+    },
+    {
+      "block": "packages/session-core/src/session-record/sources/gugu-journal.ts#resolveJournal",
+      "why": "Finds <root>/<id>.jsonl, the journal the host writes (session-journal.ts). The journal is source data like the agent's record, so it stays where users' journals already are; the folder per session holds what is derived from the two (checkpoint with both cursors, stored turns)."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/service.ts#older",
+      "why": "Rejects a missing beforeTurnId with invalid_cursor, else forwards to timeline.getOlder, which on HEAD reads stored 64-turn segments through FoldFeed.segment; this is the older leg of the reader contract."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/service.ts#RecordHistoryPage",
+      "why": "Plain result shape {turns, hasOlder} returned by recordHistoryPage to readAgentHistory callers (app-agents.ts, activity/actions.ts); it names no source or storage, so the fold redesign leaves it intact."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/service.ts#revertPointStartedAt",
+      "why": "Finds, after catchUp, the turn whose user message carries revertAnchor and returns its startedAt for boot-prepare.ts reverts; it uses findTurn over SessionTimeline pages, so stored segments are read a page at a time."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/service.ts#backfillSessionIndex",
+      "why": "Skips sessions whose entry is open (their stopIndex follows them), else calls indexFoldedRecord with foldedIndexSources(row, locateRow(row, true)); the index reads only the checkpoint and turn store the fold thread wrote, as point 3 requires."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/service.ts#readToolImage",
+      "why": "withTimeline cachedOnly then timeline.readToolImage(itemId, index), which FoldFeed forwards to the fold thread ({toolImage}); it never opens a timeline just to read a picture, so it fits the fold-thread design."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#IDLE_DISPOSE_MS",
+      "why": "60 s grace scheduleIdleDispose waits before disposing an unreferenced entry; on HEAD that keeps the FoldFeed and its fold-thread live fold open across a page refresh instead of closing and reopening the feed."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#SessionTimelineFailure",
+      "why": "Error shape {code, message, admission?} every service.ts/subscriptions.ts read returns; its codes (record_not_found, record_unreadable, timeline_unavailable) are still produced by openFailure and acquire on HEAD."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#SessionTimelineResult",
+      "why": "The {ok,value}|{ok:false,error} union all service.ts reader methods (snapshot, after, older, recordHistoryPage) return over RPC; it carries no storage or source assumption."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#fail",
+      "why": "Builds a SessionTimelineResult failure from code and message; used by acquire, standInFor, withTimeline and subscriptions on HEAD; it is pure."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#opening",
+      "why": "Map of in-flight timelineFactory promises by conversationId so concurrent acquire calls share one RecordTimeline (one epoch, one FoldFeed); still needed since each open asks the fold thread for a feed."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#resetGeneration",
+      "why": "Counter bumped by beginEntriesReset; registerOpenedTimeline compares it to dispose a timeline whose open straddled resetSessionTimelineService; the open is still async (fold-thread open), so the guard still applies."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#recordFailed",
+      "why": "Holder for the failure callback acquire passes as factory onError; on HEAD that onError is fired by FoldFeed failed() (source or fold-thread failure), and subscriptions.ts registers the handler."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#onRecordSourceFailed",
+      "why": "Registers recordFailed from subscriptions.ts, avoiding an import cycle; the fold feed's failed callback still reaches subscribers through it."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#disposeEntry",
+      "why": "Marks the entry disposed, disposes pendingWatch, calls stopIndex and timeline.dispose(), which on HEAD closes the FoldFeed (post {close}); the entry owns exactly these resources."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#scheduleIdleDispose",
+      "why": "After refs reach 0, waits IDLE_DISPOSE_MS with an unref'd timer, then removes the entry from entries and disposeEntry()s it; it is a cache-lifetime timer, not a read poll."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#knownRecordPath",
+      "why": "Returns row.config.nativeRecord.path when it belongs to the current providerSessionId; recordMoved and registerOpenedTimeline compare it to detect a forked agent record, which still changes the fold's locator for pty and ACP."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#recordMoved",
+      "why": "Compares the cached entry's recordPath/providerSessionId with the row's (via locateRow) so a model switch that forks the agent record evicts the entry; the fold is keyed by that locator for both pty and ACP."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#retainCachedEntry",
+      "why": "Increments refs on a cached TimelineEntry and clears its pending idle timer; pure refcount bookkeeping over the entries cache."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#registerOpenedTimeline",
+      "why": "Builds the TimelineEntry for an opened timeline, attaches live state (attachInteractive) and followSessionIndex with foldedIndexSources, which index only from the fold's checkpoint/store; disposes it if resetGeneration moved."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#rowCreatedAt",
+      "why": "Parses SessionRow.createdAt (SQLite UTC) to epoch ms or null for the stand-in's turn time; it touches only the session row."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#firstMessageOf",
+      "why": "Picks the first message a stand-in shows (initialQueue[0] or firstUtterance), null on a chat leg with a pending row; it reads only the session row and sessionLife pending."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#standInOutdated",
+      "why": "True when a stand-in's firstMessage differs from what firstMessageOf(row) gives now; subscriptions.ts uses it to follow when the creation turn becomes a pending row; stand-ins still exist for sessions with nothing readable."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#standInEntry",
+      "why": "Builds an uncached TimelineEntry over createStandInTimeline with creationMessageId and rowCreatedAt; used when acquire finds neither a locatable record nor a journal-only session."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#beginEntriesReset",
+      "why": "On service reset, calls dropTimelineArchive for each cached id (which removes the checkpoint and its .turns directory), bumps resetGeneration and clears opening; it clears derived fold state."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#disposeAllEntries",
+      "why": "Clears idle timers and disposeEntry()s every cached entry after subscriptions are gone in resetSessionTimelineService; it only tears down entries."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#openFailure",
+      "why": "Maps an open error to record_not_found (SessionRecordNotFoundError, still thrown by pty folds via the fold thread) or record_unreadable; acquireForReader keys the stand-in/arrival path on record_not_found."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#acquireForReader",
+      "why": "Wraps acquire: on record_not_found returns a stand-in plus notWritten and waiting=nativeRecord.path for subscriptions' record-arrival; ACP folds with journalPrimary no longer throw that, so this serves pty records."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#standInFor",
+      "why": "Reads the session row and returns standInEntry(row) or session_not_found; it is the helper acquireForReader uses."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#evict",
+      "why": "Removes an entry from entries, flags it evicted, clears its timer and disposes it when no holder remains; recordSourceFailed and recordMoved use it."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#release",
+      "why": "Decrements refs; disposes evicted entries and stand-ins at zero, else schedules idle disposal; pure lifetime bookkeeping over TimelineEntry."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts#withTimeline",
+      "why": "Acquires (acquireForReader when reader), runs use(timeline), maps throws to timeline_failed and always releases; snapshot/after/older/readToolImage all go through it."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/record-timeline.ts#foldClient",
+      "why": "Lazily-created FoldClient singleton (via client()) that every open (openFeed) and index fold (foldedIndexSources) asks; one fold thread is the design."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/record-timeline.ts#timelineFactory",
+      "why": "Current factory acquire calls, defaulting to defaultTimelineFactory (fold thread + createFeedTimeline); null makes acquire fail with timeline_unavailable."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/record-timeline.ts#setSessionTimelineFactory",
+      "why": "Replaces timelineFactory (re-exported by service.ts) so tests supply a SessionTimeline or null; a test seam unaffected by the fold redesign."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/fold-client.ts#FoldThreadError",
+      "why": "Error class for the fold thread failing (exit, OOM, shutdown) as opposed to its sources; openFeed and foldedIndexSources retry once on a new thread only for this class."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/fold-client.ts#FoldThreadError.name",
+      "why": "Sets name 'FoldThreadError' so the failure is identifiable in logs and serialized errors; FoldThreadError is still in use."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/fold-worker.ts#port",
+      "why": "Binds parentPort for the fold thread; on HEAD all open/fold/close/hostEnds/learn/call messages and pushes go through it."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/fold-worker.ts#<if (!port) throw new Error('The session >",
+      "why": "Fails loudly when fold-worker.ts is loaded outside a worker thread; the fold still runs only on startDesktopWorker('session-timeline-fold')."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/fold-worker.ts#queued",
+      "why": "Jobs waiting for startable(queued, running) from fold-schedule.ts; on HEAD jobs are live opens and index folds, serialized per checkpoint so two folds never write one store generation."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/fold-worker.ts#running",
+      "why": "Jobs currently running, given to startable() to cap width and keep one job per session; startReady removes each when its run() settles."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/subscriptions.ts#ActiveSubscription",
+      "why": "Record {conversationId, stop, fail?} per subscriptionId so unsubscribe can stop it and recordSourceFailed can fail it; it carries no timeline data."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/subscriptions.ts#subscriptions",
+      "why": "Map from subscriptionId to ActiveSubscription used by subscribe, subscribePreview, unsubscribe and recordSourceFailed; it is the push-subscription registry of point 4."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/subscriptions.ts#SESSION_STOPPED",
+      "why": "Life kinds (dormant, failed, archived) on which subscribe ends a pending record wait via stopRecordWait; still right, since a stopped session writes no record."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/subscriptions.ts#recordSourceFailed",
+      "why": "Fails every subscription of the conversation with record_watch_failed and evicts its entry; on HEAD it is reached from FoldFeed failed() when the fold's sources or thread fail, so readers reopen."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/subscriptions.ts#<onRecordSourceFailed(recordSourceFailed)>",
+      "why": "Registers recordSourceFailed as timeline-entries' failure handler at module load, the one place a fold failure reaches subscribers."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/subscriptions.ts#subscribePreview",
+      "why": "For ACP rows, notifies on onNativeMessagePreviewChanged and sessionChanged events without opening a timeline; others fall back to subscribe; event-driven push, so it fits point 4."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/subscriptions.ts#subscribe",
+      "why": "Push subscription: acquireForReader, timeline.subscribe(cursor) emitting batches, waitForRecord when a pty record is not yet written, and re-attach on providerSessionId/nativeRecordPath changes; no clock, the host pushes, as point 4 says."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/subscriptions.ts#unsubscribe",
+      "why": "Removes a subscription by id and calls its stop(); controller.ts sessionUnsubscribe uses it."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/subscriptions.ts#unsubscribeAll",
+      "why": "Unsubscribes every id when the channel drops (resetSessionTimelineService); keeps no orphan timeline references."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/record-arrival.ts#RecordArrivalEnd",
+      "why": "End states (arrived, timeout, failed, stopped) of the wait for a harness-reported record file; subscribe maps them to follow or record_not_found/record_watch_failed for pty sessions whose record is primary."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/record-arrival.ts#RECORD_WAIT_WINDOW_MS",
+      "why": "45 s window after which a record wait ends as timeout; it bounds an fs-watch wait, it does not poll."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/record-arrival.ts#MAX_WATCHES",
+      "why": "Process-wide cap (64) on open fs watches; watchTowards fails the wait past it; record-arrival.test.ts asserts it."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/record-arrival.ts#WATCH_TAKES_HOLD_MS",
+      "why": "250 ms after a watch is taken, look() runs once more to catch a write made before FSEvents started; one look per watch, not a clock."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/record-arrival.ts#Waiter",
+      "why": "Callback type for a wait's end, used by waitForRecord callers (subscriptions.ts awaitRecord)."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/record-arrival.ts#Wait",
+      "why": "Per-conversation wait state: file, waiters, the fs watches it holds, its window timer; end() closes all of them."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/record-arrival.ts#waits",
+      "why": "Map conversationId -> Wait, so several viewers share one wait per record."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/record-arrival.ts#openWatches",
+      "why": "Count of fs watches open across waits, enforced against MAX_WATCHES and logged on every watch change."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/record-arrival.ts#openRecordWatches",
+      "why": "Returns openWatches; read only by record-arrival.test.ts to assert every wait closed its watches (no production caller, checked by git grep)."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/record-arrival.ts#written",
+      "why": "True when the record file exists and its first 64 KB contain a newline, matching a record source's not-written-yet rule; pty record arrival still needs it."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/record-arrival.ts#nearestExisting",
+      "why": "Walks up from the record file to the nearest existing folder, or null at the root; watchTowards watches it."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/record-arrival.ts#end",
+      "why": "Ends a wait once: deletes it, clears its timer, closes its watches, adjusts openWatches, logs, and tells every waiter the outcome."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/record-arrival.ts#watchTowards",
+      "why": "Watches the nearest existing folder for the next path segment, descending as folders appear, ending on arrival/limit/error; event-driven, used by pty viewers waiting for the harness-reported record."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/record-arrival.ts#waitForRecord",
+      "why": "Opens or joins the one wait per conversation for an absolute reported record path and returns a leave function; subscribe calls it when acquireForReader reports notWritten."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/record-arrival.ts#stopRecordWait",
+      "why": "Ends a conversation's wait as stopped/session when its life turns dormant/failed/archived (subscriptions.ts)."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/record-arrival.ts#stopAllRecordWaits",
+      "why": "Ends every wait as stopped/reset when service.ts resets the timeline service."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/stand-in-timeline.ts#STAND_IN_EPOCH_PREFIX",
+      "why": "Prefix 'stand-in:' making a stand-in's epoch differ from any real timeline's, so a reader moving to the real one gets an epoch reset."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/stand-in-timeline.ts#StandInTimelineInput",
+      "why": "Input {sessionId, firstMessage, firstMessageId, createdAt} that standInEntry fills from the session row; no record or journal involved."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/stand-in-timeline.ts#standInTurns",
+      "why": "Builds the single done turn carrying the first user message under creationMessageId, or none; pure."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/timeline-entry-cache.ts#TimelineEntry",
+      "why": "Per-conversation cache entry: the SessionTimeline (FoldFeed-backed on HEAD), refs, idle timer, live watch, stand-in marker, stopIndex, providerSessionId/recordPath for recordMoved; it holds no turns itself."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/timeline-entry-cache.ts#entries",
+      "why": "Map conversationId -> TimelineEntry shared by timeline-entries, subscriptions, service (backfill skip) and recorded-turn; one live timeline per session."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/turn-store.ts#createTurnStore",
+      "why": "Writes a segment whole by rename and reads it whole: the store of point 3. Only its doc was wrong (two writers); the fold thread is the one writer, and the index worker reads through TurnFold.readStored."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/turn-store.ts#keepTurnGeneration",
+      "why": "Removes every generation directory except the checkpoint's; fold.ts calls it after the checkpoint is renamed into place, so the store keeps only the segments the checkpoint names."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/controller.ts#sessionTimelineController",
+      "why": "RPC table mapping sessionSnapshot/After/Older/Subscribe/Unsubscribe and the write methods onto service.ts with transport trims; the reader contract it exposes is snapshot/older/after+subscribe, as point 4 asks."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/session-rows.ts#locateRow",
+      "why": "Locates the agent's native record (managed root, connection root, nativeRecord path) as a SessionRecordLocation with tool spellings; the locator is still the pty primary source and the ACP fill-in source."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/session-rows.ts#sessionRecordFile",
+      "why": "Returns the native .jsonl path and harness for feedback-bundle.ts via recordPath() in snapshot mode; it attaches the raw record file and does not read timeline turns."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/locate.ts#locateSessionRecord",
+      "why": "Turns provider, providerSessionId, roots and reported path into a native-record locator (claude/codex/opencode families) or an unsupported reason; finding the native record is still needed for pty primary and ACP fill-in."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-timeline/locate.ts#sessionRecordHarnessForProvider",
+      "why": "Returns the record format gugu decodes for a provider, or null; used by create-session, resume-history, session-journal and journal export to know whether a native record exists, not which source is primary."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-index/session-index.ts#IndexResult",
+      "why": "Type of the reply result (ready/indexed/unchanged/missing/stale) that run() resolves with; returned by indexFoldedRecord to backfillSessionIndex and recorded-turn.ts."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-index/session-index.ts#Waiter",
+      "why": "resolve/reject pair stored per request id in waiters until the index worker replies; startWorker fail() rejects all of them when the thread ends."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-index/session-index.ts#worker",
+      "why": "The single session-index Worker thread that run() lazily starts via startDesktopWorker and fail() clears for the new backoff restart; all index writes still go through it."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-index/session-index.ts#reader",
+      "why": "Read-only better-sqlite3 handle on sessionIndexPath, opened lazily by readIndex for sessionIndexed/indexedTurnCount/lastIndexedTurn and closed by stopSessionIndex."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-index/session-index.ts#indexReady",
+      "why": "Set once the worker answered, gating readIndex so reads fall back to the main sqlite kv/table before the index file exists; reset by stopSessionIndex."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-index/session-index.ts#nextId",
+      "why": "Monotonic request id for run() messages matched by the worker reply id; unrelated to how timelines are stored."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-index/session-index.ts#waiters",
+      "why": "Map of pending request ids to Waiter, drained by replies and rejected by fail(); stopSessionIndex checks its size to flush before terminate."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-index/session-index.ts#followers",
+      "why": "Set of unfollow callbacks from followSessionIndex that stopSessionIndex runs to flush pending timeline deltas before closing the worker."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-index/session-index.ts#readIndex",
+      "why": "Returns the lazily opened read-only index database once indexReady, used by sessionIndexed, sessionIndexDue, indexedTurnCount and lastIndexedTurn; it reads index tables, not timelines."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-index/session-index.ts#removeSessionFromIndex",
+      "why": "Sends a delete command so the worker runs store.drop(sessionId); background.ts calls it on session:deleted."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-index/session-index.ts#prepareSessionIndex",
+      "why": "Sends ready once so the worker opens the index database; called by indexSessionsInBackground and recorded-turn.ts before reading indexedTurnCount."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-index/session-index.ts#stopSessionIndex",
+      "why": "Runs every follower unfollow, flushes queued commands with ready, terminates the worker and closes reader; boot-shutdown.ts runs it in the session-index phase."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-index/session-index.ts#sessionIndexed",
+      "why": "Reads readIndexState retry_at (or the legacy kv key before indexReady) to say a session is indexed; background.ts uses it to skip re-reading created sessions."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-index/session-index.ts#sessionIndexDue",
+      "why": "Reads readIndexState to pick sessions with no state or an expired retry_at; indexSessionsInBackground filters its backfill list with it."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-index/session-index.ts#indexedTurnCount",
+      "why": "Counts session_index_turns rows for a session; recorded-turn.ts uses it to decide whether a session has recorded turns after indexFoldedRecord."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-index/session-index.ts#lastIndexedTurn",
+      "why": "Reads the newest session_index_turns row (turn_id, times, outcome); agent-status/error-notice.ts uses it instead of opening a timeline, which fits settled turns living off-memory."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-index/session-index.ts#IndexSources",
+      "why": "{ plain, folded } built by foldedIndexSources: plain gives locators for the stamp check, folded asks the fold thread to fold and returns its checkpoint and turns paths, the only thing the worker reads."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-index/session-index.ts#indexFoldedRecord",
+      "why": "Asks the worker to check the stamp with sources.plain() and only on stale calls sources.folded() and indexSessionRecord, so the index reads TurnFold checkpoint+store and folds only when the record changed."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-index/session-index.ts#FLUSH_MS",
+      "why": "500 ms debounce for batching timeline subscribe deltas into one update command; it is a coalescing delay on pushed changes, not a polling interval."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-index/worker.ts#IndexCommand",
+      "why": "The index worker's commands (ready/read/delete/update). `complete` on update serves followSessionIndex's opening-turn patch, which still holds (see there)."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-index/worker.ts#IndexReply",
+      "why": "Reply shape id plus result (including stale for check) or error/name, consumed by session-index.ts startWorker; indexFoldedRecord relies on stale to fold only when needed."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-index/worker.ts#<if (!parentPort) throw new Error('Sessio>",
+      "why": "Fails loudly when worker.ts is loaded outside a worker thread; startDesktopWorker still runs it as the session-index thread."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-index/worker.ts#port",
+      "why": "parentPort captured after the guard; the message handler replies on it to session-index.ts run()."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-index/worker.ts#database",
+      "why": "The main database path from workerData (resolveDatabasePath in startWorker), used to open the index file and the read-only sessions connection."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-index/worker.ts#index",
+      "why": "openSessionIndex(database), the index database the store writes; read() also passes it to readIndexState for stamp and retry checks."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-index/worker.ts#sessions",
+      "why": "Read-only connection to the main database used only by the active statement to check a session row is live and local."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-index/worker.ts#active",
+      "why": "Prepared statement that a session is unarchived and local; read() skips backfill of inactive sessions and the update branch ignores them."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-index/worker.ts#store",
+      "why": "createSessionIndexStore(index): replace/finish fed by TurnFold.readStored pages, update by live deltas, drop on delete; it is the search projection, not a timeline copy."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-index/worker.ts#retryDelay",
+      "why": "24 h back-off written by store.failed when read() meets SessionRecordNotFoundError; sessionIndexDue honours it."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-index/worker.ts#pending",
+      "why": "Promise chain serialising commands so ready replies after earlier writes, which stopSessionIndex relies on to flush before terminate."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-index/worker.ts#<port.on('message', ({ id, command }: { i>",
+      "why": "Serializes the worker's commands: ready, read (an indexed fold from checkpoint + store), delete, and update for active sessions, with `complete` finishing the opening turn as followSessionIndex asks. Unchanged with it."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-index/background.ts#SessionIndexLogger",
+      "why": "info/error logger shape that embedded-boot.ts startSessionpageSearchBackfill passes to indexSessionsInBackground for per-session failures and the final summary."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-index/background.ts#controller",
+      "why": "AbortController of the running backfill; indexSessionsInBackground refuses to start twice and stopSessionIndexBackfill aborts it at shutdown."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-index/background.ts#unsubscribe",
+      "why": "Holds the session:created/session:deleted listener removal that stopSessionIndexBackfill calls."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-index/background.ts#indexSessionsInBackground",
+      "why": "Lists due local sessions (sessionIndexDue) and calls backfillSessionIndex, which goes through indexFoldedRecord and foldedIndexSources, so backfill reads fold checkpoint+store, one session at a time."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/session-index/background.ts#stopSessionIndexBackfill",
+      "why": "Aborts the controller and removes the session event listeners; boot-shutdown.ts calls it before stopSessionIndex."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/sessions/session-journal.ts#journalLocator",
+      "why": "Returns the gugu-harness SessionRecordLocator for <userData>/session-journal/<id>.jsonl, which foldRequest passes as FoldRequest.journal so TurnFold reads the ACP primary journal."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/sessions/session-journal.ts#journalCommittedTurn",
+      "why": "Appends the runtime-committed turn as drawn (committedLine) and removes its running copy; this is how the ACP primary source, gugu's journal, is written (running-turns.ts committed calls it)."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/sessions/session-journal.ts#recoverRunningTurn",
+      "why": "At boot reads a left .running copy from an earlier generation, appends it to the journal with outcome process_closed if its line id is absent, then deletes the copy; it repairs the ACP primary journal after a crash."
+    },
+    {
+      "block": "packages/session-runtime/src/acp-agents/session/cell.ts#SessionCell.settleAgentIdle",
+      "why": "On runtime idle sets the revert anchor and native message id on the active transcript turn, logs prompt_result and calls endWork with the settled outcome; that commit is what journalCommittedTurn writes as the ACP primary turn."
+    },
+    {
+      "block": "apps/desktop/electron/session/main/core/acp/running-turns.ts#watchRunningTurns",
+      "why": "Subscribes to each working session's activeTurn replica and writes a crash copy at most every 1 s via keepRunningTurn, and on commit calls journalCommittedTurn; it feeds the ACP primary journal, not a reader timeline."
+    },
+    {
+      "block": "apps/desktop/src/mobile/local-agent/phoneHostRpc.ts#STARTUP_READS",
+      "why": "Names the two invokePhoneHost reads (sessionCreateOptions/sessionCreateModels via fetchPhoneCreateOptions/models) that localCall retries on host_not_ready while the phone's Node host starts; startup readiness, not timeline polling."
+    },
+    {
+      "block": "apps/desktop/src/mobile/local-agent/phoneHostRpc.ts#localCall",
+      "why": "Calls nativeAgent.hostCall (or the iOS route) with timeout, abort and host_not_ready retry for STARTUP_READS; on HEAD it carries invokePhoneHost's durable calls and localPhoneHostRoute's taskhost.* frame calls (caller timeoutMs), both single requests."
+    },
+    {
+      "block": "apps/desktop/src/mobile/local-agent/phoneHostRpc.ts#invokePhoneHost",
+      "why": "Routes a durable phone request (send, create, options, queue, retry, markSessionSeen) to iOS route, this phone's native host, or taskhost.call over device RPC; the PR intends these to stay request/reply."
+    },
+    {
+      "block": "apps/desktop/src/mobile/local-agent/nativeAgent.ts#PhoneAgentHostCall",
+      "why": "Shape {ownerId, id, channel, args} of nativeAgent.hostCall, used by localCall and iosLocalHostRoute; on HEAD it also carries taskhost.* frame calls to phone-session-host."
+    },
+    {
+      "block": "apps/desktop/src/lib/sessionpageRpc.ts#subscribeSession",
+      "why": "Sends sessionTimeline.sessionSubscribe{cursor, trim, terminalPatch} over the session-host window; desktop and phone hosts then push batches from that cursor, which is the push half of the reader contract."
+    },
+    {
+      "block": "apps/mobile/runtime/phone-agent-timeline.mjs#failure",
+      "why": "Builds an Error with a code (record_unreadable, host_not_ready, invalid_args) for the phone timeline runtime, which phone-session-host turns into {ok:false,error}; pure."
+    },
+    {
+      "block": "apps/mobile/runtime/phone-agent-timeline.mjs#terminal",
+      "why": "Job statuses (done, failed, cancelled, interrupted) used to decide when a phone job's failure/interruption entry is added to its Pi timeline."
+    },
+    {
+      "block": "apps/mobile/runtime/phone-agent-timeline.mjs#permissionCodes",
+      "why": "Authorization error codes (revoked, not_granted, os_permission) that alone may hide phone records; checkAuthorization still uses it."
+    },
+    {
+      "block": "apps/mobile/runtime/phone-agent-timeline.mjs#piRecordId",
+      "why": "Extracts the Pi record id from a 'pi:<id>#' entry key to match a job's inputRecordId; the Pi JSONL record is still the phone agent's native record."
+    },
+    {
+      "block": "apps/mobile/runtime/phone-agent-timeline.mjs#hiddenNotice",
+      "why": "Notice text for the session_notice entry shown when phone data permission changed and old records are hidden; used by the hidden-timeline path."
+    },
+    {
+      "block": "apps/mobile/runtime/phone-agent-timeline.mjs#timestamp",
+      "why": "Parses a job's ISO time to epoch ms or undefined for synthesized phone input/failure entries; pure."
+    },
+    {
+      "block": "apps/mobile/runtime/phone-agent-timeline.mjs#message",
+      "why": "Builds a keyed message entry (user or assistant) for a job's input or failure not yet in the Pi record; still how the host journal fills turns the record lacks."
+    },
+    {
+      "block": "apps/mobile/runtime/phone-agent-task-api.mjs#createPhoneTaskApi",
+      "why": "Phone taskhost method dispatcher: durable send with custody, queue, retry, respond, options/model, and timeline reads via timelineReads; phone-session-host's sessionSnapshot/sessionAfter pulls are served by it."
+    },
+    {
+      "block": "apps/mobile/runtime/phone-agent-task-api.mjs#timelineReads",
+      "why": "Maps sessionSnapshot/sessionAfter/sessionOlder onto the phone timeline runtime's snapshot/after/older; phone-session-host calls these for subscribe and pull, so they are the phone's reader contract."
+    },
+    {
+      "block": "apps/mobile/runtime/phone-agent-task-api.mjs#methods",
+      "why": "Allowed sessionTimeline methods (the three reads plus queue/send/retry/respond/options/setOption/reloadModel); subscribe/unsubscribe are handled in phone-session-host.mjs before reaching here, so the set is right."
+    }
+  ],
+  "out": [
+    {
+      "file": "packages/session-core/src/session-record/sources/*-jsonl.ts, *-sqlite.ts, *-events.ts, shared.ts, record-tree.ts, record-images.ts and the other format readers",
+      "why": "Each decodes one agent's record format; the folder reads through them unchanged."
+    },
+    {
+      "file": "packages/session-core/src/session-record/sources/tail-reader.ts, jsonl-lines.ts",
+      "why": "Reading a file from a byte cursor and splitting lines: the folder's two cursors are these offsets."
+    },
+    {
+      "file": "packages/session-core/src/session-record/transport-trim.ts",
+      "why": "Shapes turns for transport; the reader contract it serves keeps its shape."
+    },
+    {
+      "file": "packages/session-core/src/session-record/live-reply.ts, live-requests.ts",
+      "why": "Running-turn state only."
+    },
+    {
+      "file": "apps/desktop/electron/session/main/core/session-timeline/fold-schedule.ts, archive-store.ts, live-feed.ts",
+      "why": "Fold lanes, archive paths and pending asks: unaffected by where turns are read."
+    },
+    {
+      "file": "apps/desktop/electron/session/main/core/session-index/store.ts",
+      "why": "Writes index rows from turns, whichever reader hands them over."
+    },
+    {
+      "file": "apps/desktop/electron/session/main/host-ws/device-session-host.ts, apps/desktop/src/session/shared/lib/ipc/session-host-device-frames.ts, apps/desktop/src/components/session-watch/host-timeline.ts",
+      "why": "The desktop host's window and frame push is the protocol the phone host adopts; reused as it is."
+    },
+    {
+      "file": "apps/mobile/runtime/ios/timeline.mjs",
+      "why": "A phone-hosted session's own folder on the phone."
+    },
+    {
+      "file": "usage-token-scan, local-session-preview",
+      "why": "Decided: they read native files but build no timeline."
+    }
+  ]
+}

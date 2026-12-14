@@ -9,6 +9,10 @@ import type { WindowByteSource } from '../window-cache/types';
 /** 核对用的首尾各取多少个字。 */
 const PROBE_CHARS = 32;
 
+const ZSTD_CHUNK_BYTES = 64 * 1024;
+const MAX_ZSTD_INPUT_BYTES = 32 * 1024 * 1024;
+const MAX_DECODED_START_BYTES = 128 * 1024 * 1024;
+
 /** V8 implements a substring as a view of its parent, so a kept probe would keep the whole picture on the heap. */
 function detached(text: string): string {
   return Buffer.from(text, 'latin1').toString('latin1');
@@ -54,7 +58,7 @@ export function locateImages(entries: RecordEntry[], line: string, lineStart: nu
 
 async function* compressedChunks(source: WindowByteSource, limit: number) {
   for (let offset = 0; offset < limit;) {
-    const chunk = Buffer.allocUnsafe(Math.min(64 * 1024, limit - offset));
+    const chunk = Buffer.allocUnsafe(Math.min(ZSTD_CHUNK_BYTES, limit - offset));
     const count = await source.read(chunk, 0, chunk.length, offset);
     if (!count) break;
     offset += count;
@@ -72,8 +76,8 @@ export async function readRecordImage(ref: RecordImageRef): Promise<string | nul
     const original = await source.snapshot();
     if (ref.path.endsWith('.zst')) {
       // Decoded offsets are sequential in a zstd archive. Keep an in-view fetch bounded.
-      if (ref.start > 128 * 1024 * 1024) return null;
-      const input = Readable.from(compressedChunks(source, Math.min(original.size, 32 * 1024 * 1024)));
+      if (ref.start > MAX_DECODED_START_BYTES) return null;
+      const input = Readable.from(compressedChunks(source, Math.min(original.size, MAX_ZSTD_INPUT_BYTES)));
       const stream = createZstdDecompress();
       input.on('error', error => stream.destroy(error));
       try {
