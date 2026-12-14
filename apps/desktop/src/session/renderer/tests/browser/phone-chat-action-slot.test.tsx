@@ -209,13 +209,17 @@ it.each([
   const u = view(root)
   const shot = (state: string) => capture(`${width}-${theme}-${state}`)
   const header = root.querySelector<HTMLElement>('[data-chat-area-header]')!
-  expect(header.getBoundingClientRect().height).toBe(48)
+  // Signed F35: a 44px circular control and 8px of space above and below.
+  const headerBox = header.getBoundingClientRect()
+  expect(headerBox.height).toBe(60)
   const heading = header.querySelector('.gg-phone-conversation-heading')!
-  expect(getComputedStyle(heading).fontSize).toBe('18px')
-  expect(getComputedStyle(heading).fontWeight).toBe('700')
+  expect(getComputedStyle(heading).fontSize).toBe('15px')
+  expect(getComputedStyle(heading).lineHeight).toBe('20px')
+  expect(heading.getBoundingClientRect().height).toBe(44)
+  expect(getComputedStyle(heading).fontWeight).toBe('600')
   expect(getComputedStyle(heading).getPropertyValue('-webkit-font-smoothing')).toBe('auto')
   const referenceIconColor = document.createElement('span')
-  referenceIconColor.style.color = 'var(--muted-fg)'
+  referenceIconColor.style.color = 'var(--fg)'
   header.append(referenceIconColor)
   const iconColor = getComputedStyle(referenceIconColor).color
   referenceIconColor.remove()
@@ -225,8 +229,9 @@ it.each([
     const box = button.getBoundingClientRect(), icon = button.querySelector('svg')!, glyph = icon.getBoundingClientRect()
     expect(box.width).toBe(44)
     expect(box.height).toBe(44)
-    expect(glyph.width).toBe(24)
-    expect(glyph.height).toBe(24)
+    expect(box.top - headerBox.top).toBe(8)
+    expect(glyph.width).toBe(22)
+    expect(glyph.height).toBe(22)
     expect(glyph.x + glyph.width / 2).toBe(box.x + box.width / 2)
     expect(glyph.y + glyph.height / 2).toBe(box.y + box.height / 2)
     expect(getComputedStyle(icon).strokeWidth).toBe('1.75px')

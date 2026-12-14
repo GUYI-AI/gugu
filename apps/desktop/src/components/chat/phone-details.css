@@ -30,7 +30,7 @@
 
 .gg-room-name { display: flex; align-items: center; gap: 8px; padding: 8px; min-width: 0; }
 .gg-room-name > :last-child { flex: 1; justify-content: flex-start; }
-.gg-room-name [data-testid='group-name-display'] { width: 100%; padding: 0; text-align: start; font-size: .9375rem; line-height: 1.25rem; }
+.gg-room-name [data-testid='group-name-display'] { width: 100%; padding: 0; text-align: start; font-size: var(--font-prose-phone); line-height: var(--lh-heading); }
 .gg-room-name [data-testid='group-name-display'] > :first-child { flex: 1; }
 .gg-room-name [data-testid='group-name-edit'] { height: 44px; width: 44px; align-items: center; justify-content: center; }
 .gg-room-name [data-testid='group-name-edit'] svg { width: 20px; height: 20px; }
@@ -59,7 +59,6 @@
   font-size: .75rem !important;
   line-height: 1rem;
 }
-[data-phone-details] .gg-room-row-end > span.line-clamp-2 { text-align: end; }
 [data-phone-details] .gg-room-chevron { flex: none; }
 .gg-room-notification { display: flex; flex-direction: column; gap: 4px; padding-block-start: 8px; }
 .gg-room-pin { display: flex; align-items: center; min-height: 48px; justify-content: space-between; gap: 12px; }

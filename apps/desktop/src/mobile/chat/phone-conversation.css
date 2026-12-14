@@ -30,10 +30,11 @@
   background: color-mix(in oklab, var(--card) 80%, transparent);
   -webkit-backdrop-filter: blur(20px) saturate(1.4);
   backdrop-filter: blur(20px) saturate(1.4);
-  box-shadow: var(--shadow-lift), inset 0 1px 0 color-mix(in oklab, var(--color-white) 40%, transparent), inset 0 -1px 0 var(--border);
+  --room-chrome-highlight: color-mix(in oklab, var(--color-white) 40%, transparent);
+  box-shadow: var(--shadow-lift), inset 0 1px 0 var(--room-chrome-highlight), inset 0 -1px 0 var(--border);
 }
 [data-theme='dark'] [data-phone-chat-surface] [data-chat-area-header] :is(.gg-room-chip, [data-slot='icon-button']) {
-  box-shadow: var(--shadow-lift), inset 0 1px 0 color-mix(in oklab, var(--color-white) 8%, transparent), inset 0 -1px 0 var(--border);
+  --room-chrome-highlight: color-mix(in oklab, var(--color-white) 8%, transparent);
 }
 [data-phone-shell] [data-phone-chat-surface] [data-chat-area-header] .gg-icon-btn[data-slot='icon-button'] {
   width: 44px;
