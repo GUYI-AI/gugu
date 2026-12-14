@@ -137,13 +137,6 @@ export type CommandQuery = (query: string, requery?: boolean) => Promise<Command
 
 // ── Props ─────────────────────────────────────────────────────────────────────
 
-export interface SentWords {
-  /** Remove the words once nothing touched them and any composition ended, if `owned` still holds at that moment. */
-  drop(owned: () => boolean): void;
-  /** Stop following (the send failed or was settled another way). */
-  release(): void;
-}
-
 export interface PromptEditorRef {
   /** One recording: provisional tail, append-only final words, and exact pre-recording document restoration. */
   beginDictation(placement?: 'end' | 'caret'): { partial(text: string): void; append(text: string): void; restore(): void } | null;
@@ -151,11 +144,6 @@ export interface PromptEditorRef {
   focus(position?: 'start' | 'end'): void;
   /** Clear all content. */
   clear(): void;
-  /**
-   * Follow the draft as it is now (the words a send takes) through later edits; any edit inside them, the person's or
-   * the host's, ends it. If the editor is torn down first, `onGone` gets what would remain and the whole draft.
-   */
-  followSent(onGone?: (rest: string, whole: string) => void): SentWords | null;
   /** Read the current serialized plain text. */
   getText(): string;
   /** True only for the initial empty document, including no whitespace or blank lines. */

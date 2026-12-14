@@ -18,7 +18,6 @@ import { CONTENT_MENU_EVENT, type ContentMenuRequest } from '@gugu/session-share
 import { cx } from '@session-ui/styles/utilities/cx';
 import { EditorContent, useEditor, type Editor } from '@tiptap/react';
 import { Slice, type Node as ProseMirrorNode } from '@tiptap/pm/model';
-import type { Transaction } from '@tiptap/pm/state';
 import type { EditorProps } from '@tiptap/pm/view';
 import { StarterKit } from '@tiptap/starter-kit';
 import type { SuggestionKeyDownProps, SuggestionProps } from '@tiptap/suggestion';
@@ -239,8 +238,6 @@ function makeSuggestionRender<T>(
 
 /** A transaction the host made (clear, setText, image sync), as opposed to the person's own editing. */
 const HOST_EDIT = 'guguHostEdit';
-/** The host bringing inline images to its list: refreshed previews and dropped chips, not a change to the words. */
-const IMAGE_SYNC = 'guguImageSync';
 
 type NodeWithAttrs<A> = Omit<ProseMirrorNode, 'attrs'> & { attrs: Partial<A> };
 
@@ -599,49 +596,6 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     clear() {
       if (editor) clearDocument(editor);
     },
-    followSent(onGone) {
-      if (!editor) return null;
-      const ed = editor;
-      // The sent words keep their place through later edits. Any edit inside them, the person's or the host's (a restored
-      // or replaced draft), means they are no longer what was sent; only the picture sync (a preview, a chip the host
-      // lets go of) moves them without counting as a change.
-      let from = 1, to = Math.max(1, ed.state.doc.content.size - 1), done = false;
-      let owned: (() => boolean) | null = null;
-      const remaining = () => ed.state.tr.delete(from, to);
-      const stop = () => { done = true; ed.off('transaction', follow); ed.off('destroy', destroyed); };
-      const follow = ({ transaction }: { transaction: Transaction }) => {
-        let touched = false;
-        for (const map of transaction.mapping.maps) {
-          if (!transaction.getMeta(IMAGE_SYNC)) map.forEach((start, end) => {
-            if (start === end ? start > from && start < to : start < to && end > from) touched = true;
-          });
-          from = map.map(from, 1); to = Math.max(from, map.map(to, -1));
-        }
-        if (touched) stop();
-      };
-      // Torn down with the words untouched: hand over what would remain, for the caller to settle on acceptance.
-      const destroyed = () => {
-        stop();
-        onGone?.(serializeDoc(remaining().doc), serializeDoc(ed.state.doc));
-      };
-      // Changing the text an IME is composing in ends the composition with its raw letters: wait for it to finish, then
-      // check again that the draft is still this editor's before removing anything.
-      const drop = () => {
-        if (done) return;
-        if (ed.view.composing) { setTimeout(drop, 100); return; }
-        stop();
-        if (to > from && owned?.()) ed.view.dispatch(remaining().setMeta('addToHistory', false).setMeta(HOST_EDIT, true));
-      };
-      ed.on('transaction', follow);
-      ed.on('destroy', destroyed);
-      return {
-        drop(isOwned) {
-          owned = isOwned;
-          drop();
-        },
-        release: () => { if (!done) stop(); },
-      };
-    },
     getText() {
       if (!editor) return '';
       return serializeDoc(editor.state.doc);
@@ -719,7 +673,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
         }
       });
       for (const range of gone.reverse()) tr.delete(range.from, range.to);
-      if (tr.docChanged) editor.view.dispatch(tr.setMeta('addToHistory', false).setMeta(HOST_EDIT, true).setMeta(IMAGE_SYNC, true));
+      if (tr.docChanged) editor.view.dispatch(tr.setMeta('addToHistory', false).setMeta(HOST_EDIT, true));
     },
     setMentionPending(id, pending) {
       if (!editor) return;
