@@ -62,6 +62,9 @@ it.each(['markdown', 'html', 'docx'] as const)('opens the numbered draft editor 
     await until('the sandboxed iframe renders', () => !!host.querySelector('iframe'));
     const frame = host.querySelector('iframe')!;
     const box = frame.getBoundingClientRect();
+    // A press this page sees on the frame whose release only the frame sees (a cross-origin frame): the frame says when
+    // its selection is still being made, so the menu does not wait for a release here.
+    frame.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
     await page.elementLocator(frame).click();
     await until('the selection arrives from the sandbox', () => !!htmlSelectionRect(frame, words));
     request.htmlSelectionPoint = { x: box.left + box.width / 2, y: box.top + box.height / 2 };

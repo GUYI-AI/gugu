@@ -366,7 +366,9 @@ function DocumentSelectionMenu({ body, kind, content, selectable, agent, onSelec
     }
     const listeners = new AbortController()
     const signal = listeners.signal
-    doc.addEventListener('pointerdown', event => { if (event.button === 0 && isDom(event.target, 'Node') && element.contains(event.target)) { held = true; setPick(null) } }, { capture: true, signal })
+    // An html page's press is its frame's (the frame tells `held`): a press here on its frame may never see its release.
+    const pressedHere = (event: PointerEvent) => kind !== 'html' && event.button === 0 && isDom(event.target, 'Node') && element.contains(event.target)
+    doc.addEventListener('pointerdown', event => { if (pressedHere(event)) { held = true; setPick(null) } }, { capture: true, signal })
     doc.addEventListener('pointerup', () => { if (held) { held = false; read() } }, { capture: true, signal })
     doc.addEventListener('selectionchange', () => { if (kind !== 'html') read() }, { signal })
     element.addEventListener(HTML_SELECTION_EVENT, read, { signal })
