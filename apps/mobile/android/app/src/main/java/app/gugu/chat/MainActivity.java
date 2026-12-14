@@ -134,6 +134,14 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onNewIntent(Intent intent) {
+        // @@@share-intent-owner - A share (SEND, or VIEW content:// from "open with") belongs to GuguSharePlugin alone.
+        // The bridge hands every new intent to every plugin, and @capacitor/app reports any VIEW with data as an opened link,
+        // so a file shared while 咕咕 was running also reached the link handler, which could not read content:// and said so.
+        if (GuguSharePlugin.isIncoming(intent)) {
+            super.onNewIntent(new Intent(Intent.ACTION_MAIN));
+            ((GuguSharePlugin) getBridge().getPlugin("GuguShare").getInstance()).receive(intent);
+            return;
+        }
         super.onNewIntent(intent);
         Boolean mode = StartupShortcuts.mode(this, intent);
         if (mode != null) setStartupPolicy(mode);
