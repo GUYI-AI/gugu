@@ -248,7 +248,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const { rows: chatListRows, listedMessages } = useChatRows(messages, pendingAgentCards, user?.id)
   const chatResetKey = `${activeChatId ?? ''}#${openNonce ?? 0}#${messageWindow?.viewVersion ?? 0}`
   const onHistoryError = useCallback((error: unknown) => toast(messageForUser(error, { fallback: t('chatArea.loadFailedTitle'), scope: 'chat/history' }), 'error'), [toast, t])
-  const { scrollerRef, setScrollerRef, openLocation, revealMessage, onAtBottomChange, pinToBottom, followTail, emptyMessageViewport, dismissMobileComposer, phonePickerOpen, setPhonePickerOpen, onMessageAreaTap, mentions, dismissUnread } = useChatAreaMessageViewport({
+  const { scrollerRef, setScrollerRef, openLocation, revealMessage, onAtBottomChange, pinToBottom, followTail, readingBack, readBackError, retryReadBack, emptyMessageViewport, dismissMobileComposer, phonePickerOpen, setPhonePickerOpen, onMessageAreaTap, mentions, dismissUnread } = useChatAreaMessageViewport({
     line: { messages, messageWindow, unreadEntry, unreadOpening, setFollowingTail, loadMessageAnchor, loadOlderMessages, loadNewerMessages, returnToLatestMessages },
     chatId: activeChatId, messageIds: chatListRows.map((row) => row.message.id), listedMessages, resetKey: chatResetKey, activationKey: `${activeChatId ?? ''}#${openNonce ?? 0}`,
     viewportKey, remember: true, navigate: surfaceVisible, navigationTarget, listRef, isAtBottomRef, setFlashMessageId, flashTimerRef, onError: onHistoryError,
@@ -524,17 +524,18 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
       {mobile && surfaceVisible && isGroupChat && <PhoneGroupAgentCreation key={activeChat.id} chatId={activeChat.id} name={shownActiveChatName} />}
 
       {/* #7199 没读出来 ≠ 没聊过:读失败时说读不到 + 重试,❌ 往下落进首次对话欢迎页 / 「暂无消息」。 */}
-      {messagesError && !(loadingMessages && chatListRows.length === 0) && (
-        <MessageLoadFailure error={messagesError} inline={chatListRows.length > 0} onRetry={() => refreshMessages(activeChatId ?? undefined)} />
+      {/* readBackError: nothing drawn and the read back to drawn history failed (@@@underfilled-edge); its retry reads back. */}
+      {(messagesError ?? readBackError) && !(loadingMessages && chatListRows.length === 0) && (
+        <MessageLoadFailure error={(messagesError ?? readBackError)!} inline={chatListRows.length > 0} onRetry={messagesError ? () => refreshMessages(activeChatId ?? undefined) : retryReadBack} />
       )}
 
-      {chatListRows.length === 0 && (loadingMessages || !messagesError) && (
+      {chatListRows.length === 0 && (loadingMessages || !(messagesError || readBackError)) && (
         /* @@@2186 — 还在读(owner 11-23:❌ 骨架屏)或 agent 运行态(activeAgentActivity)且尚无消息:空态让位、保留空白 list 容器。这曾由
            rows 里的恒空 agentActivity 行隐式保证(它把 rows 撑成非空、让列表挂载),该行因零高刷
            console error 被移除后,契约收进这一个 rows===0 分支;不挂空 rows 的列表,
            首条消息落库 rows>0 时列表正常挂载。 */
-        loadingMessages || activeAgentActivity ? (
-          <div ref={emptyMessageViewport} data-testid={AUTOMATION_TEST_IDS.chatMessageList} role={loadingMessages ? 'status' : undefined} style={{ flex: 1, display: 'grid', placeItems: 'center', color: 'var(--text-secondary)', fontSize: 'var(--font-caption)' }}>{loadingMessages ? <AwaitingNetwork>{t('chatArea.loadingMessages')}</AwaitingNetwork> : null}</div>
+        loadingMessages || readingBack || activeAgentActivity ? (
+          <div ref={emptyMessageViewport} data-testid={AUTOMATION_TEST_IDS.chatMessageList} role={loadingMessages || readingBack ? 'status' : undefined} style={{ flex: 1, display: 'grid', placeItems: 'center', color: 'var(--text-secondary)', fontSize: 'var(--font-caption)' }}>{loadingMessages || readingBack ? <AwaitingNetwork>{t('chatArea.loadingMessages')}</AwaitingNetwork> : null}</div>
         ) : (
           <div ref={emptyMessageViewport} style={mobile ? { flex: 1, display: 'grid', placeItems: 'center', padding: 16 } : { flex: 1, textAlign: 'center', color: 'var(--text-muted)', fontSize: 'var(--font-body)', padding: '40px 0' }}>
             {mobile ? isGroupChat ? <PhoneGroupEmpty chatId={activeChat.id} /> : <PhoneMessagesEmpty /> : t('chatArea.noMessages')}

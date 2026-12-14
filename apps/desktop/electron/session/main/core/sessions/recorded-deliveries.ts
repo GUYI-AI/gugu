@@ -12,7 +12,7 @@ export async function recordedDeliveryIds(sessionId: string): Promise<string[] |
   const ids = new Set<string>();
   const original = (text: string) => nativePromptOriginal(sessionId, text);
   let told = true;
-  const read = await readTurnPages(sessionId, (turns) => (told = turns.every((turn) => noteDeliveries(turn, ids, original))), { record: true });
+  const read = await readTurnPages(sessionId, (turns) => (told = turns.every((turn) => noteDeliveries(turn, ids, original))), { record: true, slim: true });
   return read === 'no-record' || !told ? null : [...ids];
 }
 

@@ -37,10 +37,22 @@ export const CONVERSATION_EXPAND_H = 24;
 /** 过程里 agent 中途说的话:一行灰字(设计稿 0 号),❌ 一个气泡。 */
 export const CONVERSATION_NARRATION_H = 32;
 
-export const conversationNarrationText = (text: string): string => {
-  const flat = text.replace(/\s+/g, ' ');
-  return flat.length > 160 ? `${flat.slice(0, 159)}…` : flat;
-};
+const NARRATION_LIMIT = 160;
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+const flatNarration = (text: string) => text.replace(/\s+/g, ' ');
+
+// Measurement needs only the limit, not the grapheme boundary for painting.
+export function narrationIsTruncated(text: string): boolean {
+  return text.length > NARRATION_LIMIT && flatNarration(text).length > NARRATION_LIMIT;
+}
+
+export function conversationNarrationText(text: string): string {
+  const flat = flatNarration(text);
+  if (flat.length <= NARRATION_LIMIT) return flat;
+  // Reserve one UTF-16 unit for the ellipsis. Back up if the first omitted unit is inside a grapheme.
+  const end = graphemes.segment(flat).containing(NARRATION_LIMIT - 1)!.index;
+  return flat.slice(0, end) + '…';
+}
 
 /**
  * 气泡下面那一行(时间、复制)画不画:没有正文不画;agent 一轮里拆出来的气泡只有收了口的最后一句画

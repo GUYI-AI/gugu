@@ -15,6 +15,7 @@ import { releaseChecks, signedFileProblems, withinScope, type FileDigest, type S
 
 export {
   firstProblem,
+  readReleaseFiles,
   MAX_RELEASE_MANIFEST_BYTES,
   RELEASE_SIGNATURE_BYTES,
   releaseProof,

@@ -1,8 +1,7 @@
-import type { VariantProps } from 'class-variance-authority';
 import { ChevronDown } from '@/lib/icons'
 import { useState, type ReactNode } from 'react';
 import { cn } from '@renderer/utils/utils';
-import { Button, type buttonVariants } from './button';
+import { Button, type ButtonProps } from './button';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -27,7 +26,7 @@ interface SplitButtonProps {
   loading?: boolean;
   loadingLabel?: string;
   icon?: ReactNode;
-  variant?: VariantProps<typeof buttonVariants>['variant'];
+  variant?: ButtonProps['variant'];
   size?: SplitButtonSize;
   className?: string;
   onValueChange?: (value: string) => void;

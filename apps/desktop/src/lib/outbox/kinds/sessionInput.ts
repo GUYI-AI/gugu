@@ -26,16 +26,16 @@ export const SESSION_INPUT = 'sessionInput'
 const HOST_ANSWER_MS = 30_000
 
 /** What is stored; the outbox keeps the id, the account, the order and the outcome. */
-export type SessionSend = Omit<SessionInput, 'id' | 'accountId' | 'failure' | 'admission' | 'undelivered'>
+export type SessionSend = Omit<SessionInput, 'id' | 'accountId' | 'failure' | 'admission' | 'undelivered' | 'retrying'>
 
 const CODES = new Set(['host-offline', 'host-not-ready', 'phone-unconfirmed', 'no-acknowledgement'])
 function failureOf(failure: OutboxFailure): SessionInputFailure {
-  return failure.code && CODES.has(failure.code) ? { code: failure.code } as SessionInputFailure : { code: 'send-failed', message: failure.message }
+  return failure.code && CODES.has(failure.code) ? { code: failure.code } as SessionInputFailure
+    : { code: 'send-failed', message: failure.message, ...(failure.reason === 'needs-file' ? { needsFile: true as const } : {}) }
 }
 
 // ── its files ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
-type PictureSize = { width: number; height: number }
 type HeldFile = NonNullable<SessionInput['heldFiles']>[number]
 /** Held files no write has taken yet (a composer's send builds its words first): the next enqueue that links one takes it. */
 const unclaimed = new Map<string, HeldFile & { folderChatId?: string }>()
@@ -55,7 +55,7 @@ export async function holdTurnFile(file: File, where: { inFolder: LinkedFolderFi
   return linked
 }
 
-function holdLocalCopy(id: string, file: Blob, size: PictureSize | undefined): void {
+function holdLocalCopy(id: string, file: Blob, size: { width: number; height: number } | undefined): void {
   const preview = acquireFilePreview(file)
   holdSentFile(id, file, preview.url, size, preview.release)
   if (size) rememberPictureSize(filePictureKey({ itemId: id }), size)
@@ -68,7 +68,7 @@ const placed = new Map<string, LinkedFolderFile>()
  * Before each attempt, outside its deadline: every held file not in the folder goes in, and the words name the folder
  * file. Its copy here is held under the folder file's id too: the host's row and the transcript draw the same bytes.
  */
-async function placeHeldFiles(item: OutboxItem<SessionSend>): Promise<OutboxItem<SessionSend>> {
+async function placeHeldFiles(item: OutboxItem<SessionSend>, signal: AbortSignal): Promise<OutboxItem<SessionSend>> {
   const { heldFiles, folderChatId, ...payload } = item.payload
   let text = payload.text
   for (const held of heldFiles ?? []) {
@@ -79,7 +79,8 @@ async function placeHeldFiles(item: OutboxItem<SessionSend>): Promise<OutboxItem
       if (!bytes) throw new OutboxRejected(i18n.t('outbox.selectFileAgain', { ns: 'messaging' }), 'needs-file')
       if (!folderChatId) throw new OutboxRejected('Session input has files and no folder')
       const { placeFolderFile } = await import('../../files/attachmentsEndpoint')
-      const put = await placeFolderFile(bytes instanceof File ? bytes : new File([bytes], held.name, { type: bytes.type }), { chatId: folderChatId, owner: item.accountId })
+      const put = await placeFolderFile(bytes instanceof File ? bytes : new File([bytes], held.name, { type: bytes.type }), { chatId: folderChatId, owner: item.accountId }, { signal })
+      signal.throwIfAborted()
       holdLocalCopy(put.itemId, bytes, sentFilePreview({ kind: 'item', itemId: held.id }, held.id)?.size)
       placed.set(held.id, put)
       file = put
@@ -99,7 +100,7 @@ function releaseHeldFiles(item: OutboxItem<SessionSend>): void {
 }
 
 const sendOf = (input: SessionInput): SessionSend => {
-  const { id: _id, accountId: _account, failure: _failure, admission: _admission, undelivered: _undelivered, ...send } = input
+  const { id: _id, accountId: _account, failure: _failure, admission: _admission, undelivered: _undelivered, retrying: _retrying, ...send } = input
   return send
 }
 
@@ -109,6 +110,7 @@ function inputOf(item: OutboxItem<SessionSend>): SessionInput {
   return {
     ...send, id: item.id, accountId: item.accountId,
     ...(item.failure ? { failure: failureOf(item.failure) } : {}),
+    ...(item.failure && item.state === 'sending' ? { retrying: true as const } : {}),
     ...(item.state === 'failed' && item.failure?.reason !== 'unreachable' ? { admission: 'rejected' as const } : {}),
     ...(item.state === 'failed' && item.failure?.reason === 'unreachable' ? { undelivered: true as const } : {}),
   }
@@ -130,6 +132,7 @@ export function sessionInputKind(deps: {
     lane: (send) => `session:${send.deviceId ?? 'local'}/${send.sessionId}`,
     timeoutMs: HOST_ANSWER_MS,
     prepare: placeHeldFiles,
+    showRetry: true,
     async send(item) {
       // A host that took the input and failed afterwards (a notification) still took it.
       try { await deps.send(inputOf(item)) } catch (error) { if (sessionInputAdmission(error) !== 'accepted') throw error }

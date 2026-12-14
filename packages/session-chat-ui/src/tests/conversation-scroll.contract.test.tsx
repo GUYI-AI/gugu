@@ -41,7 +41,8 @@ function mount(stickToBottom?: boolean) {
 describe('running process native scrolling', () => {
   it('keeps the outer tail through live step toggles and later text until the reader scrolls up', async () => {
     const { host, state, set, bottom } = mount();
-    host.style.height = '340px';
+    // Tall enough that the opened steps leave their header in view, so toggling them keeps following.
+    host.style.height = '420px';
     const button = () => host.querySelector<HTMLButtonElement>('[data-conversation-process][data-live="true"]')!;
     const outer = host.querySelector<HTMLElement>('[data-chat-scroll]')!;
     const gap = () => outer.scrollHeight - outer.clientHeight - outer.scrollTop;
@@ -79,10 +80,37 @@ describe('running process native scrolling', () => {
     expect(gap()).toBeLessThanOrEqual(1);
   });
 
-  it.each(['completed steps', 'disabled following'])('pins the clicked row for %s', async mode => {
-    const { host, state, set, complete } = mount(mode !== 'disabled following');
-    if (mode === 'disabled following') set(14);
-    else complete(14);
+  it('pins live steps whose header opening would push out of a short view, and later text leaves the reader there', async () => {
+    const { host, state, set } = mount();
+    host.style.height = '340px';
+    const button = () => host.querySelector<HTMLButtonElement>('[data-conversation-process][data-live="true"]')!;
+    const outer = host.querySelector<HTMLElement>('[data-chat-scroll]')!;
+    const settle = () => untilStable('outer scroll settles', () => [outer.scrollHeight, outer.scrollTop]);
+    const top = () => button().getBoundingClientRect().top - outer.getBoundingClientRect().top;
+    set(14);
+    await until('live steps open', () => button()?.getAttribute('aria-expanded') === 'true' && outer.scrollTop > 0);
+    await settle();
+    button().click();
+    await until('steps closed', () => button()?.getAttribute('aria-expanded') === 'false');
+    await settle();
+    expect(state.scroll.get().kind).toBe('tail');
+    button().click();
+    await until('steps opened', () => button()?.getAttribute('aria-expanded') === 'true');
+    await settle();
+    expect(state.scroll.get().kind).toBe('anchor');
+    const pinned = top();
+    expect(pinned).toBeGreaterThanOrEqual(0);
+    const before = outer.scrollHeight;
+    set(14, true);
+    await until('reply grows below', () => outer.scrollHeight > before);
+    await settle();
+    expect(state.scroll.get().kind).toBe('anchor');
+    expect(Math.abs(top() - pinned)).toBeLessThanOrEqual(1);
+  });
+
+  it('pins the clicked row when following is disabled', async () => {
+    const { host, state, set } = mount(false);
+    set(14);
     const button = () => host.querySelector<HTMLButtonElement>('[data-conversation-process]')!;
     await until('process header mounted', () => !!button());
     expect(state.scroll.get().kind).toBe('tail');

@@ -1,6 +1,7 @@
 import { useEffect, useState, type CSSProperties, type ReactNode, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Copy, Plus } from '@/lib/icons'
+import { isImeComposing } from '@/lib/ime'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { formatCalendarDay } from '@/i18n/format'
 import { Button } from '../ui/Button'
@@ -157,7 +158,7 @@ export function GroupWebhookDetail({ webhooks, destination, webhookId, head, bod
         <Field.Root>
           <Field.Input aria-label={t('group.webhooks.name')} data-testid="group-webhook-name" maxLength={GROUP_WEBHOOK_NAME_MAX}
             value={nameDraft ?? hook.name} onChange={(event) => setNameDraft(event.target.value)} onBlur={commitName}
-            onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }} />
+            onKeyDown={(event) => { if (event.key === 'Enter' && !isImeComposing(event)) event.currentTarget.blur() }} />
         </Field.Root>
         <div style={hintStyle}>{t('group.webhooks.nameHint')}</div>
 
@@ -239,7 +240,7 @@ function WebhookCreateDialog({ webhooks, destination, onClose, onCreated }: {
         <Field.Root className="mt-1">
           <Field.Label>{t('group.webhooks.name')}</Field.Label>
           <Field.Input autoFocus data-testid="group-webhook-create-name" maxLength={GROUP_WEBHOOK_NAME_MAX} placeholder={t('group.webhooks.namePlaceholder')}
-            value={name} onChange={(event) => setName(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void create() }} />
+            value={name} onChange={(event) => setName(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !isImeComposing(event)) void create() }} />
         </Field.Root>
         <div style={hintStyle}>{t('group.webhooks.createNameHint')}</div>
         {'members' in destination ? <>

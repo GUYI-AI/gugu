@@ -15,7 +15,7 @@ import { link } from './connection/link'
 import { announceMessageGone } from './messageGone'
 import { attachConversationChannel, channelMessageWrite, type ConversationConnection, type NumberedEvent, type RoomKind } from './conversationChannel'
 import { rosterVersion } from './rosterChanges'
-import type { RosterSeat } from './sync/rosterSeats'
+import { moveSeats, type RosterSeat } from './sync/rosterSeats'
 import { conversationEventsSince, refreshStoredRange, type OpenedConversation } from './conversationReads'
 import { userChannel } from './chatChannelNames'
 import { announceRoomChange, lineShown } from './roomChanges'
@@ -62,15 +62,8 @@ function takeReads(line: ChatLine, opened: OpenedConversation): void {
  * seat taken again does not keep the read of the one before), one who left is gone.
  */
 function takeSeats(line: ChatLine, seats: readonly RosterSeat[], answer?: OpenedConversation): void {
-  const moved = (prev: Record<string, number>, value: (seat: RosterSeat) => number | null | undefined) => {
-    const next = { ...prev }
-    for (const seat of seats) {
-      const now = seat.user_id === line.userId || (seat.left && !answer) ? null : value(seat)
-      if (now === null || now === undefined) delete next[seat.user_id]
-      else next[seat.user_id] = now
-    }
-    return next
-  }
+  const moved = (prev: Record<string, number>, value: (seat: RosterSeat) => number | null | undefined) =>
+    moveSeats(prev, seats, line.userId, seat => seat.left && !answer ? null : value(seat))
   // Seats its answer covers are as the answer has them: what was said of them before (an older seat's read) is undone.
   if (answer) line.setMemberReadSeqs(prev => moved(prev, seat => answer.reads[seat.user_id]), prev => moved(prev, seat => answer.joins?.[seat.user_id]))
   else line.setMemberReadSeqs(prev => moved(prev, seat => seat.last_read_seq), prev => moved(prev, seat => seat.joined_seq))
@@ -82,21 +75,22 @@ export function attachChatLine(line: ChatLine, at: ConversationConnection = conn
   // The newest seq this line has had since it first opened: a call landing above it is new while the conversation is open
   // (@@@live-calls); an edit of an older message is not.
   let openedAt: number | null = null
-  let answer: OpenedConversation | null = null
+  let answer: OpenedConversation | null = null, landed: OpenedConversation | null = null
   // A read of someone not a member (yet, or any more) is not theirs to count.
   const read = (member: string, seq: number) => {
     if (Object.hasOwn(line.readMemberReadSeqs(), member)) line.setMemberReadSeqs(prev => advanceMemberReadSeq(prev, member, seq))
   }
   const channel = attachConversationChannel(chatId, userId, at, {
-    open: async roster => {
+    open: async () => {
       const opened = await line.open()
       openedAt ??= opened.latestSeq
-      if (opened.room.roster < roster) return opened // from before a roster already heard: its reads are not who sits now
-      takeReads(line, opened)
-      answer = opened
+      return landed = opened
+    },
+    take: () => {
+      takeReads(line, landed!)
+      answer = landed
       // The version it is as of: who shows the roster reads it unless it holds that version.
-      announceRoomChange(userId, chatId, 'roster', opened.room.roster)
-      return opened
+      announceRoomChange(userId, chatId, 'roster', landed!.room.roster)
     },
     land: async span => {
       await land(line, span)

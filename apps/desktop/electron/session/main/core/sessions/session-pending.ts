@@ -73,15 +73,19 @@ function findPendingSourceBatch(tx: DrizzleTx, input: EnqueuePending): EnqueueRe
     .where(and(eq(sessionPendingSource.sessionId, input.sessionId), inArray(sessionPendingSource.sourceMessageId, ids))).all();
   const first = claimed.at(0);
   if (!first) return null;
-  // Only an exact replay of the frozen batch is a duplicate, including when the reader refetches.
-  if (claimed.length !== ids.length || claimed.some(row => row.seq !== first.seq)
-    || tx.select({ id: sessionPendingSource.sourceMessageId }).from(sessionPendingSource)
-      .where(eq(sessionPendingSource.seq, first.seq)).all().length !== ids.length) {
-    throw new Error(`Inbox batch overlaps claimed sources for session ${input.sessionId}`);
-  }
-  const owner = tx.select({ state: sessionPending.state, body: messages.metadata }).from(sessionPending)
+  const owner = tx.select({ state: sessionPending.state, settledAt: sessionPending.settledAt, body: messages.metadata }).from(sessionPending)
     .leftJoin(messages, eq(messages.id, sessionPending.messageId)).where(eq(sessionPending.seq, first.seq)).get();
   if (!owner) throw new Error('Source membership has no pending owner');
+  const members = tx.select({ id: sessionPendingSource.sourceMessageId }).from(sessionPendingSource)
+    .where(eq(sessionPendingSource.seq, first.seq)).all().length;
+  const oneOwner = claimed.length === ids.length && claimed.every(row => row.seq === first.seq);
+  // An exact replay of the frozen batch is a duplicate, including when the reader refetches. So is part of a batch the
+  // agent already took whose read marker did not land for every member (a grouped send whose second file's marker
+  // failed): that pull comes back to the accepted row, which retries its own frozen receipts and never dispatches again.
+  const unreadPartOfAccepted = oneOwner && owner.state === 'accepted' && owner.settledAt === null && ids.length < members;
+  if (!oneOwner || (members !== ids.length && !unreadPartOfAccepted)) {
+    throw new Error(`Inbox batch overlaps claimed sources for session ${input.sessionId}`);
+  }
   const frozen = metadata(owner.body).sources ?? [];
   if ((input.sources ?? []).some(source => frozen.find(member => member.row.id === source.row.id)?.row.content !== source.row.content))
     throw new Error(`Inbox source for session ${input.sessionId} conflicts with its persisted content`);

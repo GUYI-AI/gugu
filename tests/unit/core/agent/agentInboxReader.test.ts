@@ -365,7 +365,11 @@ describe('an enqueuing host (session-life)', () => {
       })
       return { deps, delivered, pulls: () => pulls }
     }
-    const failing = (status: number | 'network') => Object.assign(status === 'network' ? new TypeError('fetch failed') : new Error('mark_read_on_deliver failed'), status === 'network' ? {} : { status })
+    // What the real marker throws: supabase-js answers a request that got no response with status 0 and only the transport
+    // error's text (here the egress's own error), so the error object itself is gone.
+    const failing = (status: number | 'network') => status === 'network'
+      ? Object.assign(new Error('EgressError: egress connect: cloud.example'), { status: 0 })
+      : Object.assign(new Error('mark_read_on_deliver failed'), { status })
 
     it('is written by a re-pull without another message, and the row is delivered once', async () => {
       vi.useFakeTimers()

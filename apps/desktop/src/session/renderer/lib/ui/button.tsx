@@ -49,17 +49,15 @@ const buttonVariants = cva(
         'icon-lg': 'size-10',
       },
     },
-    defaultVariants: {
-      variant: 'default',
-      size: 'default',
-    },
   }
 );
 
-const Button = React.forwardRef<
-  HTMLButtonElement,
-  ButtonPrimitive.Props & VariantProps<typeof buttonVariants>
->(function Button({ className, variant = 'default', size = 'default', ...props }, ref) {
+export type ButtonProps = ButtonPrimitive.Props & VariantProps<typeof buttonVariants>;
+
+const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(function Button(
+  { className, variant = 'default', size = 'default', ...props },
+  ref,
+) {
   return (
     <ButtonPrimitive
       ref={ref}
@@ -71,4 +69,4 @@ const Button = React.forwardRef<
   );
 });
 
-export { Button, buttonVariants };
+export { Button };

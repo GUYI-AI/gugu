@@ -182,11 +182,16 @@ function updateBannerLabels({ phase, version, failReason }: UpdateBannerState, t
   return { ready, downloading, manualInstall, failed, title, sub }
 }
 
+function updatePercent(percent: number): number {
+  return percent >= 100 ? 100 : Math.min(99, Math.round(percent))
+}
+
 function renderUpdateNotice(
   { phase, percent, installing, startDownload, install }: UpdateBannerState,
   { failed, ready, manualInstall, downloading, title, sub }: UpdateBannerLabels,
   t: TFunction<'main'>,
 ) {
+  const busy = ready && installing !== false
   return {
     title, ongoing: true,
     icon: failed ? <AlertTriangle size={16} /> : ready || manualInstall ? <CheckCircle2 size={16} /> : <Download size={16} />,
@@ -201,7 +206,7 @@ function renderUpdateNotice(
               data-testid="update-download-progress-bar"
               style={{
                 height: '100%',
-                width: `${percent === null ? 0 : Math.round(percent)}%`,
+                width: `${percent === null ? 0 : updatePercent(percent)}%`,
                 background: 'var(--primary)',
                 // @@@4323 这里的 width 就是数据本身(下载进度),不是布局收放。保留动 width,只把时长收编回 token。
                 transition: 'width var(--transition-normal)',
@@ -209,39 +214,23 @@ function renderUpdateNotice(
             />
           </div>
           <div style={{ fontSize: 'var(--font-caption)', textAlign: 'right' }}>
-            {percent === null ? t('shell.update.preparing') : `${Math.round(percent)}%`}
+            {percent === null ? t('shell.update.preparing') : `${updatePercent(percent)}%`}
           </div>
         </div>
       )}
 
-      {/* available：用户选择「更新」(下载)/「稍后」;@@@2126 failed:显失败原因 + 重试(不静默 revert 成「可更新」诱导反复点) */}
-      {(phase === 'available' || failed) && (
-        <div style={{ display: 'flex', gap: 8 }}>
+      {/* #2126 Keep retry visible on failure. Remount actions when a download becomes an install. */}
+      {(phase === 'available' || failed || ready) && (
+        <div key={ready ? 'install' : 'download'} style={{ display: 'flex', gap: 8 }}>
           <button
             type="button"
-            data-testid={failed ? AUTOMATION_TEST_IDS.updateRetryButton : AUTOMATION_TEST_IDS.updateDownloadButton}
-            onClick={() => startDownload()}
-            style={primaryBtnStyle(false)}
+            data-testid={ready ? AUTOMATION_TEST_IDS.updateInstallButton
+              : failed ? AUTOMATION_TEST_IDS.updateRetryButton : AUTOMATION_TEST_IDS.updateDownloadButton}
+            disabled={busy}
+            onClick={ready ? install : startDownload}
+            style={primaryBtnStyle(busy)}
           >
-            {failed ? t('shell.update.retry') : t('shell.update.download')}
-          </button>
-          <button type="button" onClick={() => persistentNotices.defer('app-update')} style={laterBtnStyle}>
-            {t('shell.update.later')}
-          </button>
-        </div>
-      )}
-
-      {/* ready：一键重启更新 */}
-      {ready && (
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button
-            type="button"
-            data-testid={AUTOMATION_TEST_IDS.updateInstallButton}
-            disabled={installing !== false}
-            onClick={install}
-            style={primaryBtnStyle(installing !== false)}
-          >
-            {updateInstallLabel(installing, t)}
+            {ready ? updateInstallLabel(installing, t) : failed ? t('shell.update.retry') : t('shell.update.download')}
           </button>
           <button type="button" onClick={() => persistentNotices.defer('app-update')} style={laterBtnStyle}>
             {t('shell.update.later')}
@@ -255,7 +244,7 @@ function renderUpdateNotice(
 function renderUpdateRail(model: UpdateBannerState, labels: UpdateBannerLabels, t: TFunction<'main'>) {
   const { phase, version, percent, installing, install, startDownload } = model
   const { title, sub, failed, manualInstall, ready, downloading } = labels
-  const label = downloading ? `${title}${percent === null ? '' : ` ${Math.round(percent)}%`}`
+  const label = downloading ? `${title}${percent === null ? '' : ` ${updatePercent(percent)}%`}`
     : installing || ready ? updateInstallLabel(installing, t)
     : failed ? t('shell.update.retry') : manualInstall ? title : t('shell.update.download')
   return (

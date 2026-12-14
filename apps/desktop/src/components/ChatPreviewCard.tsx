@@ -54,7 +54,7 @@ function ChatPreviewList({ chat }: { chat: ChatItem }) {
   const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const resetKey = `${chat.id}#${line.messageWindow?.viewVersion ?? 0}`
   const viewport = useMessageListViewport({ line, chatId: chat.id, messageIds: rows.map((row) => row.message.id), listedMessages, resetKey,
-    activationKey: chat.id, viewportKey: 'chat-preview', remember: false, navigate: false, navigationTarget: false, listRef, isAtBottomRef,
+    activationKey: chat.id, viewportKey: 'chat-preview', remember: false, presented: true, navigate: false, navigationTarget: false, listRef, isAtBottomRef,
     setFlashMessageId: none, flashTimerRef, onError: (error) => toast(messageForUser(error, { fallback: t('chatArea.loadFailedTitle'), scope: 'chat/preview-history' }), 'error') })
   const memberProfiles = useMessageMemberProfiles({ chat, userId: user?.id, roster: null, agentStatuses: NO_STATUSES, identitiesById: line.identitiesById, messages: line.messages })
   const source = topicsSourceChatId(chat)
@@ -63,7 +63,8 @@ function ChatPreviewList({ chat }: { chat: ChatItem }) {
   const rowProps = useMemo(() => readOnlyRowProps({ rows, messages: listedMessages, isRoomChat: isRoomChat(chat.kind), memberProfiles, topicAnchors }),
     [chat.kind, listedMessages, memberProfiles, rows, topicAnchors])
   if (line.messagesError && rows.length === 0) return <MessageLoadFailure error={line.messagesError} inline={false} onRetry={() => line.refreshMessages(chat.id)} />
-  if (rows.length === 0) return <p className="px-4 py-3 text-[length:var(--font-caption)] text-[var(--text-secondary)]">{line.loadingMessages ? <AwaitingNetwork>{t('chatPreview.loading')}</AwaitingNetwork> : t('chatPreview.empty')}</p>
+  if (viewport.readBackError && rows.length === 0) return <MessageLoadFailure error={viewport.readBackError} inline={false} onRetry={viewport.retryReadBack} />
+  if (rows.length === 0) return <p className="px-4 py-3 text-[length:var(--font-caption)] text-[var(--text-secondary)]">{line.loadingMessages || viewport.readingBack ? <AwaitingNetwork>{t('chatPreview.loading')}</AwaitingNetwork> : t('chatPreview.empty')}</p>
   return <MessageList readOnly rows={rows} rowProps={rowProps} resetKey={resetKey} listRef={listRef} scrollerRef={viewport.setScrollerRef}
     initialTopMostItemIndex={viewport.openLocation()} followTail={viewport.followTail} onAtBottomChange={viewport.onAtBottomChange} />
 }

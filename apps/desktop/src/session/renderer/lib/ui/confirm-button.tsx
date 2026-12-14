@@ -1,13 +1,9 @@
-import type { Button as ButtonPrimitive } from '@base-ui/react/button';
-import type { VariantProps } from 'class-variance-authority';
 import { useRef } from 'react';
 import { useCommandProvider } from '@renderer/lib/commands/use-command-provider';
-import { Button, type buttonVariants } from './button';
+import { Button, type ButtonProps } from './button';
 import { BoundShortcut, useCommandAriaShortcut } from './shortcut';
 
-type ConfirmButtonProps = ButtonPrimitive.Props & VariantProps<typeof buttonVariants>;
-
-export function ConfirmButton({ disabled, children, ...props }: ConfirmButtonProps) {
+export function ConfirmButton({ disabled, children, ...props }: ButtonProps) {
   const key = useCommandAriaShortcut('app.confirm');
   const ref = useRef<HTMLButtonElement>(null);
   // The dialog this button confirms owns the key while focus is inside it, so a dialog over another confirms only itself.

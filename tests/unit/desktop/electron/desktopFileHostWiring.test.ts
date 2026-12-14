@@ -53,6 +53,9 @@ function loadFileWiring() {
     getSupabaseAnonKey: () => 'anon',
     getSupabaseUrl: () => 'https://example.test',
     subscribeBackendRecovered,
+    // @@@offline-now: main's file reads ask the system, through the egress, whether it is offline.
+    setFileReadsOffline: vi.fn(),
+    systemOnline: () => true,
     createNativeFileHost: createNativeFiles,
     registerNativeFileIpc,
     ipcMain,
@@ -142,6 +145,10 @@ describe('desktop file host wiring', () => {
     const progress = { messageId: 'message-1', sha256: 'a'.repeat(64), loaded: 1, total: 2, attempt: 1 }
     f.uploads.progress(progress)
     expect(f.liveWindow.webContents.send).toHaveBeenCalledExactlyOnceWith('attachments:progress', progress)
+    expect(f.closedWindow.webContents.send).not.toHaveBeenCalled()
+    // Main's backend answering again tells the live windows their file reads may go again.
+    f.subscribeBackendRecovered.mock.calls[1]![0]()
+    expect(f.liveWindow.webContents.send).toHaveBeenLastCalledWith('files:back')
     expect(f.closedWindow.webContents.send).not.toHaveBeenCalled()
     expect(f.quitHandlers).toHaveLength(1)
     f.quitHandlers[0]!()

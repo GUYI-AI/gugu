@@ -1,5 +1,9 @@
 import { makeIdentityClient } from '../supabase';
 import { ASSISTANT_BINDING_ARGS, ASSISTANT_BINDING_RPC, pickAssistant } from '@gugu/core/shared/retiredAssistant';
+import { SESSIONPAGE_SESSION_CACHE_KEY } from '@main/core/sessionpage/sessionpage-session-agent';
+
+const BINDING_READ_TIMEOUT_MS = 2_000;
+const BINDING_CACHE_TTL_MS = 60_000;
 
 /**
  * gugu-dev#1708 The retired personal assistant, as the main process meets it: its runtime is never started, deliveries to
@@ -8,7 +12,7 @@ import { ASSISTANT_BINDING_ARGS, ASSISTANT_BINDING_RPC, pickAssistant } from '@g
  */
 async function boundAssistantId(auth: { accessToken: string }): Promise<string | null> {
   const client = makeIdentityClient(auth.accessToken);
-  const { data, error } = await client.rpc(ASSISTANT_BINDING_RPC, ASSISTANT_BINDING_ARGS).abortSignal(AbortSignal.timeout(2000));
+  const { data, error } = await client.rpc(ASSISTANT_BINDING_RPC, ASSISTANT_BINDING_ARGS).abortSignal(AbortSignal.timeout(BINDING_READ_TIMEOUT_MS));
   if (error) throw new Error('ASSISTANT_ROLE_UNAVAILABLE');
   try { return pickAssistant(data)?.agentId ?? null; } catch { throw new Error('ASSISTANT_ROLE_UNAVAILABLE'); }
 }
@@ -18,7 +22,7 @@ let retired: { userId: string; until: number; id: Promise<string | null> } | nul
 export async function isRetiredAssistant(auth: { userId: string; accessToken: string }, agentId: string): Promise<boolean> {
   if (!retired || retired.userId !== auth.userId || retired.until <= Date.now()) {
     const id = boundAssistantId(auth)
-    const entry = { userId: auth.userId, until: Date.now() + 60_000, id }
+    const entry = { userId: auth.userId, until: Date.now() + BINDING_CACHE_TTL_MS, id }
     retired = entry
     id.catch(() => { if (retired === entry) retired = null })
   }
@@ -39,7 +43,7 @@ export async function retiredAssistantSessionBindings(
   const ids = new Set(bound ? [bound] : []);
   const found = new Set<string>();
   return roster.flatMap(record => {
-    const id = record.gugu_user_id, sessionId = record.cache?.emdash_session_id;
+    const id = record.gugu_user_id, sessionId = record.cache?.[SESSIONPAGE_SESSION_CACHE_KEY];
     if (!id || !ids.has(id) || typeof sessionId !== 'string' || !sessionId) return [];
     if (found.has(id)) throw new Error('ASSISTANT_BINDING_AMBIGUOUS');
     found.add(id);

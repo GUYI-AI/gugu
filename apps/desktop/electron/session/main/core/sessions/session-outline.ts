@@ -19,7 +19,7 @@ export async function getOutline(params: { sessionId: string; beforeTurnId: stri
       if (turn.id === params.afterTurnId) after = rows.length;
     }
     return true;
-  });
+  }, { slim: true });
   if (!found || (rows.length === 0 && after < 0)) return { turns: [] };
   // A reader that holds the outline up to `afterTurnId` asks only for what came after it (its loaded history moved on).
   // A turn this timeline does not have before `beforeTurnId` (rewound, another history): the whole outline, unmarked.

@@ -38,6 +38,7 @@ import { useStructurallyShared } from '@/hooks/useStructurallyShared'
 import { useLongPress } from '@/hooks/useLongPress'
 import { collapseSendGroups, albumMemberPosition, newestDelivered, sameAlbums } from './messageAlbum'
 import { MessageAlbumContext } from './MessageAlbumContext'
+import { useLinkHome } from './messageLink'
 import { MessageQuoteSourceContext } from './messageQuoteSource'
 
 // #1163 perf — 在父层为单条消息预算「发送/已读态」(primitive 字符串)，下传给 memo 化的 MessageBubble，
@@ -481,7 +482,6 @@ export function MessageList({
   initialTopMostItemIndex = OPEN_AT_LATEST,
   onAtBottomChange,
   followTail = true,
-  onStartReached,
   style,
   unreadAbove,
   mentions,
@@ -496,7 +496,6 @@ export function MessageList({
   initialTopMostItemIndex?: ListLanding | null // null = 落点还没定(恢复位置的锚点还在载入):先藏着,别露出最新处(#6595)
   onAtBottomChange?: (atBottom: boolean) => void
   followTail?: boolean
-  onStartReached?: () => void
   style?: CSSProperties
   /** @@@6530 这次打开时的第一条未读:在视口上方时右上角出「↑ 新消息」,点了跳过去。 */
   /** The first unread (or first call) above the viewport; calls > 0 shows their count, as the list's red number. */
@@ -510,6 +509,7 @@ export function MessageList({
 }): ReactNode {
   const accountId = useAuth().user?.id
   const scope = JSON.stringify([accountId, resetKey])
+  useLinkHome()
   const shown = useContext(SurfaceShownContext)
   // #2581 Files sent at once are drawn as one message: the rows of a send collapse into its first.
   const { rows: drawnRows, albums: freshAlbums } = useMemo(() => collapseSendGroups(allRows), [allRows])
@@ -578,7 +578,7 @@ export function MessageList({
   const [seenRows] = useState<SeenRows>(() => new Map())
   const appActive = useAppActive()
   useEffect(() => { if (appActive) for (const report of [...seenRows.values()]) report() }, [appActive, rowProps.onVisible, seenRows])
-  const { start, end } = useFlowList({ scrollerRef: ownScrollerRef, contentRef, resetKey: scope, rowIds, landing: initialTopMostItemIndex, followTail, atBottomThreshold: 80, onAtBottomChange, onStartReached, handleRef: listRef })
+  const { start, end } = useFlowList({ scrollerRef: ownScrollerRef, contentRef, resetKey: scope, rowIds, landing: initialTopMostItemIndex, followTail, atBottomThreshold: 80, onAtBottomChange, handleRef: listRef })
   // Each mounted row's place and the count are written here: as row props, every row element would re-render on each new
   // message (the count grows, and a full loaded window slides by one, which moves every row's position). Only a value that
   // changed is written: a new message under a window that does not slide moves no row's place.

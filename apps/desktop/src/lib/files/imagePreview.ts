@@ -1,4 +1,6 @@
 import { IMAGE_PREVIEW, type ScaleImage, type ScaledImage } from '../../../shared/image-preview'
+import { svgPixelSize } from '@gugu/core/shared/imagePixelSize'
+import { resolveFileMimeType } from '@gugu/core/shared/ui/attachmentModels'
 
 /**
  * An image scaled down in a renderer: upright, no wider (`fit: 'width'`) or no longer on its long edge (`fit: 'edge'`)
@@ -41,12 +43,16 @@ export function imageSize(file: Blob): Promise<ImageSize | undefined> {
 
 async function decodedSize(file: Blob): Promise<ImageSize | undefined> {
   let bitmap: ImageBitmap
-  try { bitmap = await createImageBitmap(file) } catch { return undefined }
+  try {
+    // createImageBitmap decodes no SVG: its size is the one its markup states. Known by its name as every send knows it
+    // (an .svg may come with no type, a generic one or a charset).
+    if (resolveFileMimeType(file) === 'image/svg+xml') return svgPixelSize(new Uint8Array(await file.slice(0, 4096).arrayBuffer())) ?? undefined
+    bitmap = await createImageBitmap(file)
+  } catch { return undefined }
   try { return { width: bitmap.width, height: bitmap.height } } finally { bitmap.close() }
 }
 
-type LocalSource = { url: string; holders: number }
-const localSources = new WeakMap<Blob, LocalSource>()
+const localSources = new WeakMap<Blob, { url: string; holders: number }>()
 
 /** Drafts and sent attachments share the exact selected file's display address. Each holder releases once. */
 export function acquireFilePreview(file: Blob) {

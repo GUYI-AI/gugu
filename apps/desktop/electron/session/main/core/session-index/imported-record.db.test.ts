@@ -3,9 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openFixture } from '@tooling/utils/db';
 import { afterEach, expect, it } from 'vitest';
-import { createSessionRecordSource, createSessionTimeline } from '@gugu/session-core/session-record';
+import { createSessionRecordSource, createSessionTimeline, TurnFold } from '@gugu/session-core/session-record';
 import { matchSessionTurns } from '../search/session-turn-matches';
 import { locateSessionRecord } from '../session-timeline/locate';
+import { openFold, readCheckpoint } from '../session-timeline/fold';
 import { createTurnStore } from '../session-timeline/turn-store';
 import { createSessionIndexStore, openSessionIndex, sessionIndexPath } from './store';
 
@@ -47,12 +48,15 @@ it('indexes an imported session nobody opened yet from its own record file, and 
   cleanups.push(() => rm(sessionIndexPath(fixture.sqlite.name), { force: true }));
   cleanups.push(() => index.close());
   fixture.sqlite.prepare('ATTACH DATABASE ? AS history_search').run(index.name);
-  const turns = await mkdtemp(join(root, 'turns-'));
-  const timeline = await createSessionTimeline(createSessionRecordSource(location.locator, { readMode: 'snapshot' }),
-    { sessionId: SESSION, turnStore: createTurnStore(turns) });
-  cleanups.push(() => timeline.dispose());
+  // As the index reads it: folded on the fold thread to its checkpoint and store, then read from those alone.
+  const turns = join(root, 'archive', `${SESSION}.turns`);
+  const checkpoint = join(root, 'archive', `${SESSION}.json`);
+  const { fold, write } = await openFold({ locator: location.locator, journal: null, sessionId: SESSION, checkpoint, turns }, { live: false });
+  await write();
+  fold.dispose();
   const store = createSessionIndexStore(index);
-  store.finish(SESSION, await store.replace(SESSION, timeline.pages()), 'stamp');
+  const pages = TurnFold.readStored((await readCheckpoint(checkpoint))!, { sessionId: SESSION, turnStore: createTurnStore(turns) });
+  store.finish(SESSION, await store.replace(SESSION, pages), 'stamp');
   expect(matchSessionTurns(fixture.sqlite, 'imported harbor', undefined, undefined, 'history_search')).toMatchObject([{ sessionId: SESSION }]);
 });
 

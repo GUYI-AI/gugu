@@ -1524,7 +1524,7 @@ html[data-gugu-dragging] :is(webview, iframe) {
   color: var(--fg);
 }
 /* 指着这一块的「框」(⋮⋮ 或 ×)时整块描一圈:这两颗管的都是整块。 */
-:is([data-screen-page], [data-screen-block]):has(:is([data-block-grip], .screen-block-close):hover)::after {
+:is([data-screen-page], [data-screen-block])[data-frame-hover]::after {
   content: '';
   position: absolute;
   inset: 0;

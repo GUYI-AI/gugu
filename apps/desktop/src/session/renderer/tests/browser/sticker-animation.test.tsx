@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client'
 import { expect, it, vi } from 'vitest'
 import { StickerWindow } from '@/components/chat/sticker-library/StickerWindow'
+import { StickerThumbnailCache } from '@/lib/stickers/stickerThumbnailCache'
 import { prepareSticker } from '@/lib/stickers/customStickerImage'
 import { sourceFrames } from '@/lib/stickers/stickerMotion'
 import { imagePixelSize } from '@gugu/core/shared/imagePixelSize'
@@ -65,4 +66,30 @@ it('an animated tile plays only while in view; scrolling back reuses its decoded
     expect(mounted).toBeLessThan(items.length / 2)
     expect(host.querySelector(`[data-tile="${items.length - 1}"]`)).toBeNull()
   } finally { root.unmount(); host.remove(); draw.mockRestore(); decode.mockRestore() }
+})
+
+it('draws a refreshed thumbnail after one read fails without remounting the sticker', async () => {
+  const square = new OffscreenCanvas(1, 1)
+  square.getContext('2d')!.fillRect(0, 0, 1, 1)
+  const file = await square.convertToBlob()
+  const failed = new Blob([file], { type: file.type })
+  vi.spyOn(failed, 'arrayBuffer').mockRejectedValueOnce(new Error('temporary read failure'))
+  const acquire = vi.spyOn(StickerThumbnailCache.prototype, 'acquire')
+  const host = document.body.appendChild(document.createElement('div'))
+  host.style.width = '400px'
+  const root = createRoot(host)
+  const show = (thumbnail: Blob) => root.render(<StickerWindow items={[{ id: 'same', name: 'tile', thumbnail }]}
+    loading={false} more={false} disabled={false} addLabel="Stickers" sendLabel={name => name} send={() => {}} />)
+  try {
+    show(failed)
+    await until('the first read failed', () => !!host.textContent?.includes('□'))
+    const tile = host.querySelector('[data-tile="0"]')!
+    show(file)
+    await until('the refreshed blob is requested', () => acquire.mock.calls.length === 2)
+    await acquire.mock.results[1]!.value.frames
+    expect(host.querySelector('[data-tile="0"]')).toBe(tile)
+    const canvas = tile.querySelector('canvas')
+    expect(canvas?.getContext('2d')?.getImageData(47, 47, 1, 1).data[3]).toBe(255)
+    await until('the recovered tile is displayed', () => !!canvas?.checkVisibility() && !tile.textContent?.includes('□'))
+  } finally { root.unmount(); host.remove(); acquire.mockRestore() }
 })

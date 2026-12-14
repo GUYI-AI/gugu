@@ -9,7 +9,19 @@ export type HostPromptReceipts = (digest: string) => HostPrompt | null | undefin
 export type PromptTurnReceipts = { byReceipt(digest: string): PromptTurn[]; byNativeId(nativeId: string): PromptTurn | undefined };
 
 /** Why a record's turn kept the record's own name: no prompt opened it, no turn was kept for its prompt, or several were. */
-export type TurnNameMiss = 'not-a-prompt' | 'no-receipt' | 'ambiguous';
+type TurnNameMiss = 'not-a-prompt' | 'no-receipt' | 'ambiguous';
+
+/**
+ * What `HostPrompts.learn` reads of a runtime turn: its name, its person's messages, and the messages and thoughts the
+ * agent numbered (their ids alone). A fold on another thread learns from this, not from the whole turn as it streams.
+ */
+export function learnable(turn: TranscriptTurn): TranscriptTurn {
+  const items = turn.items.flatMap((item): TranscriptItem[] => {
+    if (item.kind === 'message' && item.role === 'user') return [item];
+    return ownMessageId(item) ? [{ kind: item.kind, id: item.id, seq: item.seq, ...('role' in item ? { role: item.role } : {}), text: '' } as TranscriptItem] : [];
+  });
+  return { id: turn.id, seq: turn.seq, initiator: turn.initiator, ...(turn.referenceId ? { referenceId: turn.referenceId } : {}), items };
+}
 
 /**
  * A person's prompt as they sent it, in place of the native prompt an agent's record holds for it.
@@ -38,14 +50,28 @@ export class HostPrompts {
   private readonly linksByNative = new Map<string, PromptTurn>();
   /** Message ids the host's copy has no turn for (`byNative`). */
   private readonly unnamed = new Set<string>();
-  private readonly misses = new Map<string, TurnNameMiss>();
   private readonly joinedCache = new WeakMap<TranscriptTurn, { parts: TranscriptTurn[]; turn: TranscriptTurn }>();
 
   constructor(private readonly receipts?: HostPromptReceipts, private readonly turns?: PromptTurnReceipts) {}
 
-  /** Why the record's turn `turnId` kept the record's name, as `restore` last found; undefined = it took the runtime's. */
-  missOf(turnId: string): TurnNameMiss | undefined {
-    return this.misses.get(turnId);
+  /**
+   * The record's turns `turns` are stored (@@@no-resident-turns): what was kept to name them goes, by the digests of their
+   * prompts and the ids the agent gave their messages. A prompt sent again with the same words is named from the host's
+   * receipts, read again when it is folded.
+   */
+  forget(turns: readonly TranscriptTurn[]): void {
+    for (const turn of turns) {
+      for (const item of turn.items) {
+        if (item.kind === 'message' && item.role === 'user') {
+          const kept = item._meta?.[HOST_PROMPT_HASH];
+          const digest = typeof kept === 'string' ? kept : recordedPromptDigest(item);
+          this.known.delete(digest); this.missed.delete(digest); this.linksByReceipt.delete(digest);
+          this.changedAt.delete(`d:${digest}`); this.changedAt.delete(`r:${digest}`);
+        }
+        const native = ownMessageId(item);
+        if (native !== undefined) { this.linksByNative.delete(native); this.unnamed.delete(native); this.changedAt.delete(`n:${native}`); }
+      }
+    }
   }
 
   /** Changes whenever `restore` may name a turn differently. */
@@ -98,8 +124,6 @@ export class HostPrompts {
       // A turn not named yet can still be: by a receipt kept later, or by an id the agent gives at the end of the turn.
       if ('miss' in found && found.miss !== 'not-a-prompt') complete = false;
       const next = 'link' in found ? renamed(restored, found.link) : restored;
-      if ('miss' in found) this.misses.set(next.id, found.miss);
-      else this.misses.delete(next.id);
       this.restored.set(turn, { version: this.version, complete, keys, turn: next });
       return next;
     });

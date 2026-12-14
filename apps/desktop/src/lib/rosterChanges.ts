@@ -42,13 +42,13 @@ export function rosterCell(viewerId: string, chatId: string): Promise<Roster | n
   return now?.viewerId === viewerId ? now.rosters.read(chatId) : Promise.reject(new Error(`No rosters are held for ${viewerId}`))
 }
 
-/** A room's seats as held, for a first frame; undefined: none held. */
 /** The newest roster version the account has of this room (Rosters.version); -1: none, or no rosters held for it. */
 export function rosterVersion(viewerId: string, chatId: string): number {
   const now = bound()
   return now?.viewerId === viewerId ? now.rosters.version?.(chatId) ?? -1 : -1
 }
 
+/** A room's seats as held, for a first frame; undefined: none held. */
 export function heldRoster(viewerId: string, chatId: string): Roster | null | undefined {
   const now = bound()
   return now?.viewerId === viewerId ? now.rosters.get(chatId) : undefined
