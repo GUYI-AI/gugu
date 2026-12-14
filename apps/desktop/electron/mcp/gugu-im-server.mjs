@@ -1866,7 +1866,7 @@ async function handleMessage(args, deps) {
           throw new Error('message_send: reuse is only available for a public image on this chat’s main timeline')
         }
         const request = { p_chat_id: chatId, p_source_message_id: reuseSticker, p_message_id: row.id,
-          p_sender_user_id: deps.context.agentId, p_to_user_ids: row.to_user_ids ?? [], p_caption: row.content || null }
+          p_sender_user_id: deps.context.agentId, p_to_user_ids: row.to_user_ids, p_caption: row.content || null }
         const outcome = await commitStickerIntent(async () => {
           const rows = await deps.restRpc('sticker_reshare_as', request)
             .catch(error => { throw expressionBackendError(error, 'sticker_reshare_as') })
