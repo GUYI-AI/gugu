@@ -113,17 +113,17 @@ it('keeps the agents menu on screen above the composer while the keyboard is up 
   await until('the menu with its search', () => !!document.querySelector('[data-testid="phone-room-controls-sheet"] input'))
   const field = document.querySelector<HTMLInputElement>('[data-testid="phone-room-controls-sheet"] input')!
   field.focus()
-  // The keyboard takes the lower 336px, and the button row hides while it is up.
+  // The keyboard takes the lower 336px; the button row stays, as in the group, and the menu grows above its button.
   await page.viewport(390, 844 - 336)
   setKeyboard(true)
   await userEvent.type(field, '设计')
-  await until('the button row is hidden', () => harness!.container.querySelector<HTMLElement>('[data-phone-composer-controls]')!.hidden === true)
   await new Promise(resolve => setTimeout(resolve, 300))
+  expect(harness!.container.querySelector<HTMLElement>('[data-phone-composer-controls]')!.hidden).toBe(false)
   const menu = document.querySelector<HTMLElement>('[data-testid="phone-room-controls-sheet"]')!.getBoundingClientRect()
-  const editor = harness!.container.querySelector('[contenteditable]')!.getBoundingClientRect()
+  const button = harness!.container.querySelector('[data-testid="phone-room-agents"]')!.getBoundingClientRect()
   expect(menu.height).toBeGreaterThan(80)
   expect(menu.top).toBeGreaterThanOrEqual(0)
-  expect(menu.bottom).toBeLessThanOrEqual(editor.top)
+  expect(menu.bottom).toBeLessThanOrEqual(button.top)
   expect(menu.left).toBeGreaterThanOrEqual(8)
   expect(document.querySelectorAll('[data-testid="phone-room-agent"]')).toHaveLength(1)
   expect(field.getBoundingClientRect().top).toBeGreaterThanOrEqual(0)

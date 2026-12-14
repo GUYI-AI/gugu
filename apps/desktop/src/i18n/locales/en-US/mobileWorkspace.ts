@@ -5,7 +5,6 @@ export default {
   groupJoinPending: 'Agent created. Waiting for an administrator to approve the group request',
   closeSheet: 'Close panel',
   directory: {
-    deviceChanged: 'The account or device connection has changed. Reopen the list.',
     hostChanged: 'The account or phone agent host has changed. Reopen the list.',
   },
   setup: {
@@ -14,8 +13,6 @@ export default {
   },
   phoneDevice: {
     hostStartFailed: 'The phone agent host failed to start',
-    channelTimeout: 'Subscribing to the phone device channel timed out',
-    channelClosed: 'The phone device channel was disconnected: {{status}}',
     channelSubscribeFailed: 'Could not subscribe to the phone device channel: {{status}}',
     hostAuthChanged: 'The sign-in state of the phone agent host has changed',
     sessionMismatch: 'The agents on this phone do not match the current account or device',

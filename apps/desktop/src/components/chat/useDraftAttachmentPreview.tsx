@@ -5,10 +5,14 @@ import { workingCopyImageItem } from '@/lib/attachmentBytes'
 import { openComposerImage, openImageViewer } from '@/lib/imageViewer'
 import { Sheet } from '../ui/Sheet'
 import { MessageFilePreview, type HostedPreviewFile } from './MessageFilePreview'
+import { carryRecentPhoto } from './recentPhotoOfFile'
 
 export type DraftAttachmentReplace = (id: string, file: File, caption: string, original: File) => void | Promise<void>
 
-/** A picked file opens from the draft's own bytes, regardless of its upload state. An image edited there comes back through `replace`. */
+/**
+ * A picked file opens from the draft's own bytes, regardless of its upload state. An image edited there comes back
+ * through `replace`, still the recent photo its original was.
+ */
 export function useDraftAttachmentPreview(
   scope: string | null | undefined, visible: boolean, fileOf: (id: string) => File | undefined,
   replace?: DraftAttachmentReplace,
@@ -19,7 +23,7 @@ export function useDraftAttachmentPreview(
 
   function open(attachment: ComposerAttachment, cell?: HTMLElement) {
     const file = fileOf(attachment.id)
-    const edit = file && replace ? (edited: File, caption: string) => replace(attachment.id, edited, caption, file) : undefined
+    const edit = file && replace ? (edited: File, caption: string) => { carryRecentPhoto(file, edited); return replace(attachment.id, edited, caption, file) } : undefined
     if (openComposerImage(attachment, cell, edit)) return
     if (!file) return
     const read = async () => file

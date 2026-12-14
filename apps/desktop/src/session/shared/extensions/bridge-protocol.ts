@@ -1,5 +1,6 @@
 import type { AppFileEntry, AppFileRef, AppPlace } from './app-runtime-protocol';
 import { dispatchNeeds, dispatchNeedsGesture } from './app-dispatch-core';
+import { transferBudgetFull } from '@gugu/core/cloud/transferBudget';
 import type { ExtensionCapability } from './manifest';
 import type { AppSurfaceEvent } from './app-surface';
 import type { AgentStatusLabel, AgentStatusTone } from '@gugu/core/shared/agentStatusPresentation';
@@ -148,7 +149,7 @@ export const EXTENSION_WIDGET_IDENTITY_API_VERSION = 33;
 // them and is granted nothing): 42 `resources` / `resources:write` and their `domains`, 44 `gugu.assistant.*` and its
 // binding actions, 45 `contributes.assistantRules`, 46 `conversationSurface.header`, the host pages over the App's panel and
 // `hostPage`, 47 `gugu.voiceNote.*`, 48 `composerActions`, 49's phone binding (the binding is the desktop's
-// again), 50's resource management and voice notes, and every surface `intent`. The numbers stay; `bindings.surface` / `setPanel` / `onSurface` keep their layout and panel answer.
+// again), 50's resource management and voice notes, and every surface `intent`. The rest of API 41's binding panel retired 12-13.
 // 51: `showContextMenu` rows say `program` (an id of `files.openInApps`): the row is drawn with that program's icon.
 // Presentation only, as 38's hints: an older host draws the label alone.
 // 52 (host-links.ts): `contributes.hostLinks`, gugu's own pages an App points at (`library:prompts`, …), drawn by the host
@@ -714,12 +715,6 @@ export type ExtensionHostEvent =
   | { type: 'projection'; watchId: string; packet: import('./projection-protocol').ProjectionHostPacket }
   | { type: 'projectionSource'; event: import('./projection-protocol').ProjectionSourceEvent }
   | { type: 'context'; context: ExtensionHostContext }
-  /**
-   * #1925 What `gugu.bindings.surface(name)` would answer now, after the conversation beside the page came or went, its panel
-   * was collapsed or expanded, or a host page opened or closed over it (46). 46: once, with `intent`, after the person clicked
-   * the assistant's face and name in the host's row.
-   */
-  | { type: 'bindingSurface'; surface: import('./unread-binding').AppBindingSurface }
   | { type: 'modalFocus'; edge: 'first' | 'last' }
   /**
    * The user picked something the extension declared in its manifest.
@@ -978,12 +973,6 @@ export const BRIDGE_VERBS = {
    */
   bindingsList: { needs: 'chat:files', only: 'page' },
   bindingsRead: { needs: 'chat:files', only: 'page' },
-  /**
-   * #1925 (41): whether the bound conversation is drawn beside this page now, and its panel collapsed or not — and the
-   * page collapsing or expanding its own panel. The conversation itself is the host's; nothing of it is answered.
-   */
-  bindingsSurface: { needs: 'chat:surface', only: 'page' },
-  bindingsSurfacePanel: { needs: 'chat:surface', only: 'page' },
   /**
    * #1928 (43): the schedules of the agent the bound conversation is with — listed, heard changing (`schedulesChanged`),
    * and changed through the host's schedule store by the caller's operation id. The host finds the agent from the binding.
@@ -1291,7 +1280,7 @@ export const BRIDGE_ERRORS = {
   'content-changed': 'it changed since you read it: read again, merge, save',
   'too-large': 'over the limit: an upload 25 MB, a forward from a working copy 512 MiB, a call to another computer 1 MB, an App data file 8 MB',
   'rate-limited': 'too often: later ones go through',
-  unavailable: 'it is there, but cannot be reached or read now: try later. A call to another computer may still have run',
+  unavailable: 'it is there, but cannot be reached or read now: try later. A call to another computer may still have run. With `detail.reason` `transfer-full` a transfer allowance is used up (`detail.scope`, `detail.kind`): asking again before it resets gets the same answer, so do not retry it on your own',
   'not-installed': 'that computer has not got your App',
   'version-mismatch': 'that computer has another version of it',
   'machine-outdated': 'that computer\'s gugu is too old for the call; `detail.machine` names it, and gugu offers the update',
@@ -1302,7 +1291,10 @@ export type BridgeErrorCode = keyof typeof BRIDGE_ERRORS;
 /**
  * What a failure says beyond its code, for an App to branch on without reading the sentence: `reason` names which refusal
  * of that code it was (`invalid` → `folder`, `live-text-file`, `expected-updated-at`; `content-changed` → `replaced-since`
- * with the file's `name`, `now` and `expected`, `old-not-found`; `ambiguous` → `old-matches-many`), plus the numbers it is about.
+ * with the file's `name`, `now` and `expected`, `old-not-found`; `ambiguous` → `old-matches-many`; `unavailable` →
+ * `transfer-full`, a used-up transfer allowance, with its `scope` (account, group, global) and `kind` (download, storage):
+ * not to be retried on its own, only when the person asks again after the allowance resets),
+ * plus the numbers it is about.
  */
 export type ErrorDetail = { reason: string } & Record<string, string | number>;
 
@@ -1312,6 +1304,9 @@ export type ErrorDetail = { reason: string } & Record<string, string | number>;
  */
 export function bridgeFailure(error: unknown): { code: BridgeErrorCode; message: string; detail?: ErrorDetail } {
   const { code, detail } = (error ?? {}) as { code?: unknown; detail?: unknown };
+  // A used-up transfer allowance (`@@@transfer-full`), however deep it came: `unavailable`, with which one in its detail.
+  const full = transferBudgetFull(error);
+  if (full) return { code: 'unavailable', message: error instanceof Error ? error.message : String(error), detail: { reason: 'transfer-full', ...full } };
   return {
     code: typeof code === 'string' && Object.hasOwn(BRIDGE_ERRORS, code) ? (code as BridgeErrorCode) : 'failed',
     message: error instanceof Error ? error.message : String(error),

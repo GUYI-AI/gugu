@@ -37,7 +37,7 @@ type ChatRowContextMenuProps = {
 
 /** A chat-list row's menu (desktop right-click, phone long-press). Explicit hide callback prevents a personal menu from accidentally invoking group archival. */
 export function ChatRowContextMenu({ chat, onPin, onUnpinFromSidebar, onLeaveSplit, onOpenInWindow, onSetNotificationLevel, onHide, ...menu }: ChatRowContextMenuProps) {
-  const { chats, identitiesById } = useChatStore('chats', 'identitiesById')
+  const { chats, identitiesById, profilesById } = useChatStore('chats', 'identitiesById', 'profilesById')
   const nativeRows = directoryRows(useDirectoryDevices(), useLiveDeviceSessions())
   const { removeOwnedAgent, updateAgentProfile } = useContactsStore()
   const { t } = useTranslation('messaging')
@@ -47,7 +47,9 @@ export function ChatRowContextMenu({ chat, onPin, onUnpinFromSidebar, onLeaveSpl
   const agent = chat.kind === 'dm' && peer?.type === 'agent'
   // Rename and archive are for an agent of mine as the owned agent entry says: not the retired assistant, whose chat stays an archive to read.
   const ownedAgent = agent && isOwnedAgentPeer(peer.id) && !peer.removed_at ? peer : undefined
-  const canArchive = !!ownedAgent && !ownedAgent.session_archived_at
+  // Not read yet is not "not archived": the item waits for the profile (the contacts read brings those of my agents that are not archived).
+  const ownedProfile = ownedAgent && profilesById[ownedAgent.id]
+  const canArchive = !!ownedProfile && !ownedProfile.session_archived_at
   const name = chatDisplayName(chat, peer?.display_name)
   const scope = chatsInReadScope(chats, chat.id)
   const onAction = (action: PersonalConversationAction) => {
@@ -68,7 +70,7 @@ export function ChatRowContextMenu({ chat, onPin, onUnpinFromSidebar, onLeaveSpl
       },
     })
     // My agent's archive, through the one agent archive confirmation (lib/archiveOwnedAgent), as contacts and its settings.
-    else if (action === 'archive' && canArchive) {
+    else if (action === 'archive' && ownedAgent && canArchive) {
       void confirmOwnedAgentArchive(ownedAgent.id, name, removeOwnedAgent).then((archived) => {
         if (archived) toast(t(archived, { ns: 'contacts' }), 'success')
       }, (error: unknown) => {

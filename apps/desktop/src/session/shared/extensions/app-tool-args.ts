@@ -75,6 +75,7 @@ export const APP_INSTALL_ARGS = {
   // F15 chat_id / F40 data: the host (acp-engine-utils) does the chat's part after the install — the data file, the
   // check on it, the card. The install itself only words `next` with chat_id.
   chat_id: z.string().min(1).describe('A chat you are in; the App goes there as a card.').optional(),
+  approval_chat_id: z.string().trim().min(1).describe('With market only, ask your owner privately in this group or topic to install on this host. Sends no installer.').optional(),
   data: appInstallDataSchema.optional(),
   // D-31 Another machine of the owner's: the host asks it (installedElsewhere). device 的写法在 session_spawn 上写一次(上下文工程第一批 P5)。
   device: z.string().min(1).optional(),

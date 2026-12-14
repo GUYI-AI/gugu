@@ -77,7 +77,6 @@ const menu = () => document.querySelector<HTMLElement>('[data-testid="message-ac
 const action = (key: string) => page.getByTestId(`message-action-${key}`);
 const order = () => [...menu()!.querySelectorAll<HTMLElement>('[data-testid^="message-action-"]')].map(row => row.dataset.testid!.slice(15));
 const LIST = ['reply', 'forward', 'copy', 'download', 'saveSticker'];
-const LAST = ['star', 'openTopic', 'select', 'delete'];
 
 async function at(target: HTMLElement | null, phone = false) {
   expect(target, 'the real press target is mounted').not.toBeNull();
@@ -113,7 +112,7 @@ async function at(target: HTMLElement | null, phone = false) {
 
 it('shows only the five photo actions in the requested order', async () => {
   const host = await mount([image('image', CAPTION)]);
-  await until('photo drawn', () => !!host.querySelector('img[alt="harbor.png"]'));
+  await until('photo drawn', () => (host.querySelector<HTMLImageElement>('img[alt="harbor.png"]')?.naturalWidth ?? 0) > 0);
   await at(host.querySelector('img[alt="harbor.png"]'));
   expect(order()).toEqual(LIST);
 });
@@ -172,20 +171,32 @@ it('preserves a full text context menu with Favorite and Delete', async () => {
   await expect.element(action('delete')).toBeVisible();
 });
 
-it('preserves the full toolbar overflow on an image message', async () => {
-  const host = await mount([image('image', CAPTION)]);
+async function toolbarMenu(host: HTMLElement) {
   await userEvent.hover(page.getByTestId('message-bubble-action-target'));
   expect(host.querySelector('[data-testid="message-hover-actions"] [data-action="more"]')).not.toBeNull();
   await page.getByRole('button', { name: 'More', exact: true }).click();
   await until('real overflow menu opens', () => !!menu());
-  expect(order()).toEqual(['reply', 'copy', 'forward', 'star', 'openTopic', 'download', 'saveSticker', 'more']);
-  await userEvent.hover(action('more'));
-  await expect.element(action('select')).toBeVisible();
-  await expect.element(action('delete')).toBeVisible();
+  return order();
+}
+
+const MESSAGE = ['reply', 'copy', 'forward', 'star', 'openTopic', 'more'];
+
+it.each([
+  ['captioned', CAPTION, '.gg-md p', MESSAGE],
+  ['wordless', undefined, 'img[alt="harbor.png"]', LIST],
+] as const)('the toolbar overflow of a %s picture is the message menu', async (_kind, caption, on, pressed) => {
+  const host = await mount([image('image', caption)]);
+  await until('photo drawn', () => (host.querySelector<HTMLImageElement>('img[alt="harbor.png"]')?.naturalWidth ?? 0) > 0);
+  await at(host.querySelector<HTMLElement>(on));
+  expect(order()).toEqual(pressed);
+  await userEvent.keyboard('{Escape}');
+  await until('context menu closes', () => !menu());
+  expect(await toolbarMenu(host)).toEqual(MESSAGE);
 });
 
 it.each([
-  ['captioned', CAPTION, LIST], ['image-only', undefined, [...LIST, ...LAST]],
+  // The phone draws cells: the folded rows (multi-select, delete) wait behind 更多.
+  ['captioned', CAPTION, LIST], ['image-only', undefined, [...LIST, 'star', 'openTopic', 'more']],
 ] as const)('long-presses the %s phone photo with the correct action list', async (_kind, caption, expected) => {
   const host = await mount([image('image', caption)], true);
   const target = () => host.querySelector<HTMLElement>('img[alt="harbor.png"]');
@@ -204,6 +215,9 @@ it.each([
   } else {
     let accept!: (choice: boolean) => void;
     media.confirmDelete.mockReturnValue(new Promise(resolve => { accept = resolve; }));
+    await action('more').click();
+    await until('更多 shows the folded rows', () => order().includes('delete'));
+    expect(order()).toEqual(['more-back', 'select', 'delete']);
     await action('delete').click();
     expect(media.confirmDelete).toHaveBeenCalledOnce();
     expect(remove).not.toHaveBeenCalled();

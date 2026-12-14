@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type RefObject } from 'react'
+import { messageRowElement } from './messageAlbum'
 import { rendererLogger } from '../../lib/log'
 import { restoreLanding } from '../../lib/listLanding'
 import type { FlowListHandle, ListLanding } from '../../lib/flowList'
@@ -307,8 +308,7 @@ export function useConversationScrollMemory({
 
       let frame = 0
       let stableFrames = 0
-      const mountedRow = () => Array.from(scroller.querySelectorAll<HTMLElement>('[data-msg-id]'))
-        .find((candidate) => candidate.dataset.msgId === position.messageId)
+      const mountedRow = () => messageRowElement(scroller, position.messageId)
       const finish = () => {
         completedActivationRef.current = activationKey
         restoringActivationRef.current = null

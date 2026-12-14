@@ -9,8 +9,8 @@ export const PANEL_SNAP_RATIO = 0.5;
 
 /** 键盘调宽的步长:会话页的边与分栏的分界线(TrackCut)同一档,纯键盘用户也调得动。 */
 export const KEYBOARD_STEP_PX = 16;
-/** 命中带宽度(px)。视觉上的那条发丝线由面板自己的边框画,这一条只负责"抓得住"。 */
-const HIT_STRIP_PX = 4;
+/** Wider drag targets keep the same centered hover and focus tint as the inner sidebar. */
+const DEFAULT_STRIP_PX = 4;
 
 /** Shared horizontal resize affordance; callers own the panel's drag behavior and hit geometry. */
 export function PanelResizeSurface({ className, children, ...props }: ComponentPropsWithRef<'div'>) {
@@ -19,7 +19,12 @@ export function PanelResizeSurface({ className, children, ...props }: ComponentP
     className,
   )}>
     {children}
-    <span aria-hidden data-panel-resize-indicator="" className="pointer-events-none absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 bg-[var(--primary)] opacity-0" />
+    <span
+      aria-hidden
+      data-panel-resize-indicator=""
+      className="pointer-events-none absolute inset-0 mx-auto bg-border/60 opacity-0 transition-opacity"
+      style={{ maxWidth: DEFAULT_STRIP_PX }}
+    />
   </div>;
 }
 
@@ -54,8 +59,10 @@ interface PanelResizeHandleProps {
  * 分隔条只负责把指针位移翻译成宽度;宽度在屏上怎么走归 PanelTrack(panel-track.ts)。
  *
  * 它画在面板那一格的远端边上(PanelSlot 的 `edge`):格子每一帧画多宽,它就在那条边上,不用另外摆位。
- * **不占流内位置**(绝对定位骑在边界上):占位的话面板一开始收起它就整条消失,主区会先横跳一个把手宽再开始滑。
- * 可见的线只在 hover 时才出现。
+ * **不占流内位置**(绝对定位贴在边界外侧):占位的话面板一开始收起它就整条消失,主区会先横跳一个把手宽再开始滑。
+ * 可见的线只在 hover 时才出现,画在边界正中。
+ * @@@edge-outside — 命中带从边界往外,不伸进面板:面板自己的滚动条就画在这条边上(4px),骑在边界上的命中带
+ * 会把它盖掉一半(内层栏)甚至整条(左栏),滚动条就拖不动了。
  *
  * 收起成一列(#2548,`follow`)的面板:拖的时候整块跟手,松手才由调用方吸到近的那一态。
  */
@@ -71,7 +78,7 @@ export function PanelResizeHandle({
   ariaLabel,
   className,
   anchor,
-  hitWidth = HIT_STRIP_PX,
+  hitWidth = DEFAULT_STRIP_PX,
   isSidebar,
 }: PanelResizeHandleProps) {
   const activeDrag = useRef<AbortController | null>(null);
@@ -148,12 +155,13 @@ export function PanelResizeHandle({
       data-panel-resize-handle=""
       data-sidebar-resize-handle={isSidebar || undefined}
       className={cn(
-        // 与面板同档 z-40,靠 DOM 序压过它:同档后挂载者在上。不抬的话骑在边界上的命中带
-        // 有一半被面板盖住,能抓的只剩 2px。
+        // 与面板同档 z-40,靠 DOM 序压过旁边的主区:同档后挂载者在上。不抬的话贴在边界外的命中带被主区盖住。
         'absolute inset-y-0 z-40 touch-none outline-none',
+        // The line stays centred on the edge, which is the strip's left side.
+        '[&>[data-panel-resize-indicator]]:right-auto [&>[data-panel-resize-indicator]]:-left-0.5 [&>[data-panel-resize-indicator]]:w-1',
         className
       )}
-      style={{ width: hitWidth, right: -hitWidth / 2, anchorName: anchor } as CSSProperties}
+      style={{ width: hitWidth, right: -hitWidth, anchorName: anchor } as CSSProperties}
       onPointerDown={beginDrag}
       onKeyDown={(event) => {
         if (event.key === 'Enter' && onToggle) {

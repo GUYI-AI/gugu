@@ -48,5 +48,5 @@ export const footerRow = style({
   right: 0,
 });
 
-/** 「你回答了：X」那一行:一行、不换行,高度是常量(measure 只返回它),❌ 让它随宽度变高。 */
-export const questionAnswerRow = style({ display: 'flex', alignItems: 'center', overflow: 'hidden', whiteSpace: 'nowrap', color: vars.fgMuted });
+/** 回答和 App 操作回执:一行、不换行,高度是常量(measure 只返回它),❌ 让它随宽度变高。 */
+export const receiptRow = style({ display: 'flex', alignItems: 'center', overflow: 'hidden', whiteSpace: 'nowrap', color: vars.fgMuted });

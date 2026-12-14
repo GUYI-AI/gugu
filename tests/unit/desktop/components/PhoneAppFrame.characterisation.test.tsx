@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createReactHarness } from '../../../support/testHarness'
 import type { hostAppFrame } from '@/components/appSlot/phoneAppHost'
 import type { ChatContextValue } from '@/store/chatContext'
-import type { AccountRevisionOperation } from '@/lib/accountRevisionOperations'
+import type { AccountRevisionOperation } from '@/lib/account/accountEvents'
 import type { AppOpenWithDetail } from '@shared/extensions/app-runtime-protocol'
 
 const fixtures = vi.hoisted(() => ({
@@ -40,6 +40,7 @@ vi.mock('@/store/theme', async (original) => ({
   useTheme: () => ({ theme: 'dark' }),
 }))
 
+const { announceRosterChanges } = await import('@/lib/rosterChanges')
 const { PhoneAppFrame } = await import('@/components/appSlot/PhoneAppFrame')
 const host = {
   pageId: 1,
@@ -139,11 +140,8 @@ it('forwards workspace changes and the current chat roster, and releases the pro
   }
   await report('workspace_changed', [{ chat_id: 'chat', entity_id: 'item' }])
   expect(host.filesChanged).toHaveBeenCalledWith([{ chatId: 'chat', itemIds: ['item'] }])
-  await report('chat_members_changed', [
-    { chat_id: 'elsewhere', user_id: 'wrong-chat', tombstone: true },
-    { chat_id: 'chat', user_id: 'member', tombstone: true },
-  ])
-  expect(host.membersChanged).toHaveBeenCalledExactlyOnceWith([{ chatId: 'chat', memberId: 'member', left: true, own: false }])
+  announceRosterChanges('me', [{ chatId: 'elsewhere', memberId: 'wrong-chat', left: true }, { chatId: 'chat', memberId: 'member', left: true }])
+  expect(host.membersChanged).toHaveBeenCalledExactlyOnceWith([{ chatId: 'chat', memberId: 'member', left: true }])
   await vi.waitFor(() => expect(fixtures.onMachine).toHaveBeenCalledTimes(1))
   const deliver = fixtures.onMachine.mock.lastCall?.[2]
   deliver?.({ extensionId: 'other', server: 'service', method: 'ready' })

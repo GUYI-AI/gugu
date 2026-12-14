@@ -40,6 +40,7 @@ const h = vi.hoisted(() => {
   return { manifest, api, agentList: vi.fn(async (): Promise<unknown[]> => []), showConfirm: vi.fn(), pickFolder: vi.fn(async () => '/tmp/notes-next') };
 });
 
+vi.mock('@/lib/connection', () => import('../../../../../../../../tests/support/quietConnection'));
 vi.mock('@/lib/supabase', () => ({
   chatDb: { rpc: async () => ({ data: [], error: null }) },
   getCurrentAuthUserId: async () => 'test-account',
@@ -95,7 +96,7 @@ followRendererSession('SIGNED_IN', 'test-account');
 // What is installed, the market and an App's pages are replicas (kept for the run): each cell reads them anew, as a new
 // renderer process would.
 const MODELS = ['installedExtensions', 'marketUpdates', 'marketShelf', 'marketSearch', 'marketEntry', 'marketListing',
-  'marketVersionHistory', 'extensionRevokedPermissions', 'extensionAgentStatus', 'extensionSettings', 'appPlaces', 'extensionAgentTools',
+  'marketVersionHistory', 'extensionRevokedPermissions', 'extensionAgentStatus', 'extensionSettings', 'appGiven', 'extensionAgentTools',
   'extensionAgentSkills', 'extensionDataBytes', 'managementAgents', 'agentInstallationStatus'];
 const { appState } = await import('@renderer/lib/stores/app-state');
 const { openAppsLocation } = await import('@renderer/features/apps/apps-location');

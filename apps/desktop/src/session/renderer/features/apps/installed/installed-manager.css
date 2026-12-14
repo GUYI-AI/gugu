@@ -161,11 +161,10 @@
 .gg-installed-fold-toggle[aria-expanded='true'] .gg-installed-fold-arrow { transform: rotate(90deg); }
 .gg-installed-fold-title { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .gg-installed-fold-count { flex-shrink: 0; color: var(--text-secondary); font-size: var(--font-caption); }
-/* A skill opened in place: its SKILL.md in the attachment preview panel, the panel's header the only frame. */
-.gg-installed-skill-file {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  height: min(72vh, 760px);
+.gg-installed-skill-file { min-width: 0; overflow-wrap: anywhere; }
+.gg-installed-skill-file > header {
+  margin-bottom: var(--spacing-xl);
+  padding-bottom: var(--spacing-lg);
+  border-bottom: 1px solid var(--border);
 }
-.gg-installed-skill-meta { display: inline-flex; align-items: center; gap: var(--spacing-xs); }
+.gg-installed-skill-meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-xs); }

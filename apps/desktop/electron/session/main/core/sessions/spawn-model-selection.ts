@@ -1,3 +1,4 @@
+import { legacySubscriptionModelId } from '@gugu/core/shared/agentModelSelection';
 import { customModelRefFromOption } from '@gugu/session-core/models/custom-model';
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { platformModelIdFromOption } from '@shared/platform-model-id';
@@ -76,8 +77,9 @@ export async function resolveCreateModelChoice(
   transport: SessionRuntime,
   requestedModel: string | null | undefined,
 ): Promise<{ model: string | null; platformModel: { modelId: string } | null } | undefined> {
-  const requested = requestedModel?.trim();
-  if (!requested) return undefined;
+  const option = requestedModel?.trim();
+  if (!option) return undefined;
+  const requested = provider === 'codex' ? legacySubscriptionModelId(option) ?? option : option;
   if (!requested.startsWith('platform:') && !customModelRefFromOption(requested)) {
     const catalog = await listLocalModels(provider, { transport });
     if (isHarnessModelChoice(catalog, requested)) return { model: requested, platformModel: null };

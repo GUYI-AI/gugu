@@ -12,8 +12,8 @@ import { columnAgents, standaloneAgentAnchor } from '@renderer/features/sidebar/
 import { chatViewOf } from '@renderer/features/sidebar/inner-sidebar-scope'
 
 export function usePhoneSessionSidebar({ sessionId, entry }: { sessionId: string; entry: string | null }) {
-  const { chats: imChats, identitiesById, drafts } = useChatStore('chats', 'identitiesById', 'drafts')
-  const chats = useLiveSidebarChats(imChats, identitiesById)
+  const { chats: imChats, identitiesById, profilesById, drafts } = useChatStore('chats', 'identitiesById', 'profilesById', 'drafts')
+  const chats = useLiveSidebarChats(imChats, identitiesById, profilesById)
   const summaries = useChatSummaries()
   const devices = useDirectoryDevices()
   const live = useLiveDeviceSessions()

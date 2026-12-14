@@ -53,12 +53,11 @@ document.querySelector('#ask').addEventListener('click', () => {
 <!-- table: manifest permissions bindings -->
 - `bindings`: One conversation the person chooses for you: `[{ "name", "kind": "conversation", "actions" }]`.
 <!-- /table -->
-<!-- table: manifest contributes unreadSource conversationSurface -->
+<!-- table: manifest contributes unreadSource -->
 - `unreadSource`: `{ "binding" }`: that conversation's unread shows as a red dot on your App.
-- `conversationSurface`: `{ "binding", "placement": "side-panel" }`: your main page is the panel beside that conversation. API 41.
 <!-- /table -->
 
-Each action has its permission, agreed to and taken back on its own: `unread` `chat:unread` (always), `files` `chat:files`, `draft` `chat:draft`, `surface` `chat:surface`, `schedules` `chat:schedules`, `schedules:control` `chat:schedules:control`.
+Each action has its permission, agreed to and taken back on its own: `unread` `chat:unread` (always), `files` `chat:files`, `draft` `chat:draft`, `schedules` `chat:schedules`, `schedules:control` `chat:schedules:control`.
 The red dot follows the conversation also before your page was ever opened; opening the page marks nothing read. Your own tab's badge is apart from it. A topic cannot be chosen.
 
 ## Its files
@@ -72,18 +71,6 @@ The red dot follows the conversation also before your page was ever opened; open
 Read only, by path from the top (no `..`, no id). An entry: `{ name, path, type, contentType, size, createdAt, updatedAt }`. Every answer has a `state`: `ready`, or why not, as above; never an empty list instead.
 
 A draft is `gugu.dispatch` (`apps/agents/hand-over`). `attach: [{ file: path }]`, up to 9, puts files that `list` gave you into it (API 50).
-
-## Your page beside it
-
-With `conversationSurface`, gugu draws the conversation itself and your main page as the panel on its right.
-
-<!-- table: calls bindings.surface bindings.setPanel bindings.onSurface -->
-- `gugu.bindings.surface(name: string): AppBindingSurface` (needs `chat:surface`; a page only; API 41): Whether it is drawn beside this page, and your panel's state.
-- `gugu.bindings.setPanel(name: string, options: { collapsed: boolean }): AppBindingSurface` (needs `chat:surface`; a page only; API 41): Collapses or expands your panel.
-- `gugu.bindings.onSurface(handler: (surface: AppBindingSurface) => void): Off` (needs `chat:surface`; a page only; API 41): What `surface` answers, each time it changes.
-<!-- /table -->
-
-`{ state: 'bound', panel: { collapsed, inset } }`, or `{ state: 'unbound' }` when your page is elsewhere. gugu's button covers the panel's top right corner: make your top row `inset.top` px high, and keep `inset.right` px free.
 
 ## Its agent's schedules
 

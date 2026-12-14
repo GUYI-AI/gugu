@@ -4,7 +4,7 @@
 import { groupAvatarColorIndex, groupAvatarDefaultText, groupAvatarSvg } from '@gugu/core/shared/ui/groupAvatar'
 import type { PresentationSources } from '../chatNotificationPresentation'
 import { faceImageUrl, identityFace } from '../identityFace'
-import type { DisplayIdentity } from '../displayIdentity'
+import type { Identity } from '../displayIdentity'
 import { readIdentityDirectoryBridge } from '../identityDirectoryBridge'
 import { memberFace } from '../memberFaces'
 import { redrawImage } from '../redrawImage'
@@ -40,7 +40,7 @@ const rasterize = (src: string) => redrawImage(src, { size: FACE_PX, fit: 'cover
 const svgUri = (svg: string) => `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`
 
 /** An identity from the host's directory: at hand, else asked for and awaited (bounded). No directory = not known. */
-function identityFromDirectory(id: string): Promise<DisplayIdentity | null> {
+function identityFromDirectory(id: string): Promise<Identity | null> {
   const bridge = readIdentityDirectoryBridge()
   if (!bridge) return Promise.resolve(null)
   const read = () => bridge.getSnapshot()?.[id] ?? null

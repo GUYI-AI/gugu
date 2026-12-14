@@ -45,7 +45,6 @@ const fn = vi.hoisted(() => ({
   showChatTab: vi.fn(),
   updateFileNames: vi.fn(),
   composeWhenOpen: vi.fn(),
-  setAppConversationPanelCollapsed: vi.fn(),
   prepareSessionPane: vi.fn(),
   openFileInSessionEditor: vi.fn(),
 }));
@@ -142,7 +141,6 @@ vi.mock('@renderer/features/chats/chat-tabs/chat-layouts', () => ({
   updateFileNames: fn.updateFileNames,
 }));
 vi.mock('./compose-in-session', () => ({ composeWhenOpen: fn.composeWhenOpen }));
-vi.mock('@renderer/features/apps/app-conversation-panel', () => ({ setAppConversationPanelCollapsed: fn.setAppConversationPanelCollapsed }));
 vi.mock('@renderer/features/sessions/session-pane-ready', () => ({ prepareSessionPane: fn.prepareSessionPane }));
 vi.mock('@renderer/features/sessions/stores/open-file-in-file-editor', () => ({ openFileInSessionEditor: fn.openFileInSessionEditor }));
 // As app-install-consent.test.ts: these do not load outside the window.
@@ -436,11 +434,6 @@ describe('what a page says about itself', () => {
   it('toast is the host\'s own, the text alone', () => {
     expect(run({ kind: 'toast', text: 'Saved' })).toBeUndefined();
     expect(fn.toast).toHaveBeenCalledWith({ title: 'Saved' });
-  });
-
-  it('conversationPanel collapses the App\'s own panel', async () => {
-    await run({ kind: 'conversationPanel', collapsed: true });
-    expect(fn.setAppConversationPanelCollapsed).toHaveBeenCalledWith('notes', true);
   });
 });
 

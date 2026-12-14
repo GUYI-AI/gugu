@@ -76,7 +76,7 @@ import { clearStartFailure, recordStartFailure } from './start-failures';
  *   · **空提示词不建**:一条没有开场白的会话建出来就是个空壳,而它已经占了一个 agent 进程。
  */
 
-export type CreateSessionFailure = { code: string; message: string };
+type CreateSessionFailure = { code: string; message: string };
 export type CreateSessionResult<T> = { ok: true; value: T } | { ok: false; error: CreateSessionFailure };
 
 function fail(code: string, message: string): CreateSessionResult<never> {
@@ -128,7 +128,8 @@ function offeredSessionViews(agent: AgentPayload): SessionpageSessionView[] {
  */
 function declaredPermissionModes(agent: AgentPayload): GuguPermissionMode[] {
   const legs = offeredSessionViews(agent).map(sessionpageLegOfView);
-  return GUGU_PERMISSION_MODES.filter((mode) => mode !== 'ai-review' && (
+  // 规划由 `/plan` 进出,不在新建时的档位里。
+  return GUGU_PERMISSION_MODES.filter((mode) => mode !== 'ai-review' && (mode !== 'plan' || agent.id === 'mimocode') && (
     legs.length === 0
       ? agentSupportsPermissionMode(agent.capabilities, mode)
       : legs.every((leg) => agentSupportsPermissionMode(agent.capabilities, mode, leg))));
@@ -141,17 +142,21 @@ function declaredPermissionModes(agent: AgentPayload): GuguPermissionMode[] {
  * 两处各算一次,手机和桌面迟早会对同一台机器给出不同答案。
  * 状态**原样带过去**(`available` / `missing` / `error`);不能用的也照报,❌ 不静默过滤。
  */
-async function harnessOptions(): Promise<SessionpageHarnessOption[]> {
+export async function harnessOptions(): Promise<SessionpageHarnessOption[]> {
   const payloads = await agentPayloads();
-  return payloads.map((agent) => ({
-    id: agent.id,
-    name: agent.name,
-    status: agent.status,
-    reading: agent.reading,
-    watchable: sessionRecordHarnessForProvider(agent.id) !== null,
-    sessionViews: offeredSessionViews(agent),
-    permissionModes: declaredPermissionModes(agent),
-  }));
+  return payloads.map((agent) => {
+    const sessionViews = offeredSessionViews(agent);
+    return {
+      id: agent.id,
+      name: agent.name,
+      status: agent.status,
+      reading: agent.reading,
+      // A chat session is read from gugu's own journal when the agent keeps no record gugu reads (`opensOnJournal`).
+      watchable: sessionRecordHarnessForProvider(agent.id) !== null || sessionViews.includes('general'),
+      sessionViews,
+      permissionModes: declaredPermissionModes(agent),
+    };
+  });
 }
 
 export async function createOptions(): Promise<CreateSessionResult<SessionpageSessionCreateOptions>> {
@@ -268,7 +273,7 @@ async function readHarnessAuth(
   }
 }
 
-export interface CreateModelsDeps {
+interface CreateModelsDeps {
   /** 这家在这台机器上的登录读数(worker 的 refreshAuthStatus);读不出返回 null 或抛。 */
   readAuth: (
     providerId: string
@@ -391,6 +396,7 @@ export async function createModels(
           name: m.name,
           ...(m.description ? { description: m.description } : {}),
           source: m.source,
+          ...(m.subscription ? { subscription: true } : {}),
           ...(m.credit_multiplier !== undefined ? { credit_multiplier: m.credit_multiplier } : {}),
           ...(m.requires_membership ? { requires_membership: true } : {}),
           ...(m.hidden ? { hidden: true } : {}),
@@ -421,7 +427,7 @@ export async function createModels(
   }
 }
 
-export interface CreateSessionDeps {
+interface CreateSessionDeps {
   /** 这台机器上还没装所选 harness 时先装上;默认是云端 agent.create 用的**同一个** ensureAgentInstalled。 */
   ensureAgentInstalled: (provider: string, codexLeg?: ReturnType<typeof sessionpageLegOfView>) => Promise<void>;
 }
@@ -470,8 +476,7 @@ export async function createSession(
   return result;
 }
 
-async function rejectUndeclaredFast(request: SessionpageSessionCreateRequest, sessionView: SessionpageSessionView) {
-  const { harness, model } = request;
+async function rejectUndeclaredFast({ harness, sessionView, model }: SessionpageSessionCreateModelsRequest) {
   const modelId = model?.trim();
   if (!modelId) return fail('fast_rejected', 'Fast requires an explicit model');
   const fastCustom = customModelRefFromOption(modelId);
@@ -587,12 +592,13 @@ async function createSessionSteps(
         return failStart('model_rejected', (error as Error)?.message ?? String(error), provider, requestedPlatform);
       }
     }
-    const resolvedEffort = await resolveCreateEffort({ ...request, sessionView });
+    const selected = { ...request, sessionView, model: model ?? request.model };
+    const resolvedEffort = await resolveCreateEffort(selected);
     if (!resolvedEffort.ok) return resolvedEffort;
     const effort = resolvedEffort.value;
     if (request.fastMode !== undefined && typeof request.fastMode !== 'boolean') return fail('fast_rejected', 'Fast mode must be a boolean');
     if (request.fastMode) {
-      const fastError = await rejectUndeclaredFast(request, sessionView);
+      const fastError = await rejectUndeclaredFast(selected);
       if (fastError) return fastError;
     }
 

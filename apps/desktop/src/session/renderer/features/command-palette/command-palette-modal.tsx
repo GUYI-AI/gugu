@@ -13,7 +13,7 @@ import { COMMAND_CATEGORIES, COMMANDS } from '@shared/commands';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { getCommandIcon } from './command-icons';
 import { PALETTE_ITEM_CLASS } from './palette-item-styles';
-import { rankPaletteMatches } from './palette-rank';
+import { rankPickMatches } from '@/lib/pick/rankMatches';
 import { FIELD_INPUT_CLASS, PANEL_CLASS, PanelHints, SearchFieldRow } from '@renderer/features/global-search/search-panel-parts';
 import { GoTo } from './go-to';
 
@@ -72,7 +72,7 @@ function CommandPalette({ initialQuery, onDone, onGoTo }: { initialQuery: string
       return [{ command, title, description, group: commandCategoryLabel(def.category),
         icon: getCommandIcon(def.iconKey), hotkey: getEffectiveHotkey(id, keyboard) }];
     });
-    const ranked = rankPaletteMatches(rows, search, ({ title, description }) => [title, description]);
+    const ranked = rankPickMatches(rows, search, ({ title, description }) => [title, description]);
     const groups = Map.groupBy(ranked, row => row.group);
     if (search) return groups;
     return new Map([...COMMAND_CATEGORIES.map(commandCategoryLabel), translate('palette.commands')]

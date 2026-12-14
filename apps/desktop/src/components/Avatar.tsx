@@ -91,7 +91,7 @@ export function Avatar({
 
   // One object per face: a new `__html` object makes React write the markup again, and a press that spans that write
   // loses its click.
-  const groupFace = face.kind === 'group'
+  const groupFace = face.kind === 'group' || (variant === 'group' && !!identityKey && face.kind === 'picture' && imgFailed)
   const groupFaceMarkup = useMemo(() => (groupFace ? { __html: groupAvatarSvg({ ...groupAvatarThemeColors(groupAvatarColorIndex(identityKey)), text: groupAvatarDefaultText(name), px, label: name }) } : undefined), [groupFace, identityKey, name, px])
 
   return (

@@ -17,12 +17,14 @@ const ORIGIN = 'https://papers.acct.apps.gugu.invalid'
 const CHAT = '0b000000-0000-4000-8000-0000000000aa'
 const NOTES = '0f000000-0000-4000-8000-0000000000aa'
 const auth = vi.hoisted(() => ({ token: `h.${Buffer.from(JSON.stringify({ sub: '0a000000-0000-4000-8000-0000000000aa' })).toString('base64url')}.s` }))
+vi.mock('../../../../apps/desktop/src/lib/connection', () => import('../../../support/quietConnection'))
 vi.mock('../../../../apps/desktop/src/lib/sessionPublication', () => ({ observeRendererSession: () => () => {}, getRendererAccessToken: () => auth.token }))
 vi.mock('../../../../apps/desktop/src/lib/identityReadAdapter', () => ({ readDisplayIdentities: async () => [] }))
 vi.mock('@gugu/core/cloud/supabase', () => ({
   createGuguSupabaseClient: () => {
     const query = { select: () => query, eq: () => query, in: async () => ({ data: [], error: null }), maybeSingle: async () => ({ data: null, error: null }) }
     return {
+      rest: {},
       from: () => query,
       // The live notes file, as the person reads it by its id; theirs to delete.
       rpc: rpcQuery(async (name: string, args: Record<string, unknown>) =>

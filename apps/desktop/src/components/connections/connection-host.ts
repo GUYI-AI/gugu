@@ -1,7 +1,7 @@
-import { createConnectionClient, ConnectionError } from '@gugu/core/cloud/connections'
+import { CONNECTION_RPC_TIMEOUT_MS, createConnectionClient, ConnectionError } from '@gugu/core/cloud/connections'
 import { getRendererSession, observeRendererSession } from '@/lib/sessionPublication'
 import { identityDb } from '@/lib/supabase'
-import { subscribePrivateUserEventBus, unsubscribePrivateUserEventBus } from '@/lib/realtimeChannel'
+import { listenAccount } from '@/lib/connection'
 import { routeCache, type ConnectionBridge, type ConnectionWindow } from '@/lib/connectionBridge'
 import { createOwnerConnectionStore } from './owner-connection-store'
 import type { ConnectionMetadataSnapshot, ConnectionMetadataStore } from '@/lib/connection-metadata'
@@ -19,7 +19,7 @@ const accountId = () => getRendererSession()?.user.id ?? null
  */
 const announce = (ownerId: string | null) => window.dispatchEvent(new CustomEvent(CONNECTIONS_CHANGED,{ detail: { ownerId } }))
 const ownerConnectionClient = createConnectionClient(async (name,args) => {
-  const { data,error,status } = await identityDb.rpc(name,args).abortSignal(AbortSignal.timeout(10_000))
+  const { data,error,status } = await identityDb.rpc(name,args).abortSignal(AbortSignal.timeout(CONNECTION_RPC_TIMEOUT_MS))
   return { data,error,status }
 },accountId)
 const stores = new Map<string,ConnectionMetadataStore>()
@@ -82,11 +82,9 @@ const bridge: ConnectionBridge = {
   },
   subscribeChanges(ownerId,listener) {
     if (accountId() !== ownerId) throw new ConnectionError('account-changed','CONNECTION_ACCOUNT_CHANGED')
-    // Outside changes only: the owner's change bus and its (re)subscription. Best effort; reconnect and explicit refresh
-    // repair lost hints. ❌ This window's own announcement: a listener re-reading (`store.invalidate()`) announces, and
+    // Outside changes only: the owner's change bus. ❌ This window's own announcement: a listener re-reading (`store.invalidate()`) announces, and
     // hearing that again here was a synchronous cycle that filled the renderer's heap (#1922 D8).
-    const handle = subscribePrivateUserEventBus(ownerId,'connection_changed',listener,{ onSubscribed: listener })
-    return () => unsubscribePrivateUserEventBus(handle)
+    return listenAccount(ownerId,'connection_changed',listener)
   },
 }
 

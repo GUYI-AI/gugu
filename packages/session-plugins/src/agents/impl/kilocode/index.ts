@@ -91,6 +91,7 @@ const plugin = definePlugin(
     autoApprove: {
       kind: 'supported',
       modes: KILOCODE_PERMISSION_MODES,
+      modesExhaustive: true,
     },
     mcp: {
       kind: 'supported',
@@ -181,7 +182,6 @@ export const provider = registerPluginBehavior(plugin, {
     buildCommand: (ctx) =>
       buildStandardCommand(ctx, {
         autoApproveFlag: '--agent full-access',
-        planFlag: '--agent plan',
         readOnlyFlag: '--agent ask',
         initialPromptFlag: '--prompt',
         modelFlag: '--model',

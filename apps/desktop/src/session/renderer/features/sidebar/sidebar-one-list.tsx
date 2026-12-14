@@ -31,9 +31,10 @@ export const SidebarOneList = observer(function SidebarOneList() {
   const owner = useShellIdentity()?.ownerId;
   const directory = archived.size ? readIdentityDirectoryBridge() : undefined;
   const identities = useSyncExternalStore(listener => directory?.subscribe(listener) ?? (() => {}), () => directory?.getSnapshot());
+  const profiles = useSyncExternalStore(listener => directory?.subscribe(listener) ?? (() => {}), () => directory?.getProfiles());
   const displaced = (chatId: string, id: string | null) => {
     const agent = id ? identities?.[id] : undefined;
-    return archived.has(chatId) && isOwnedAgent(agent, owner) && !isArchivedOwnedAgent(agent, owner);
+    return archived.has(chatId) && isOwnedAgent(agent, owner) && !isArchivedOwnedAgent(agent, id ? profiles?.[id] : undefined, owner);
   };
   const filters = useSidebarFilters();
   const pins = useSidebarPinnedAgents();

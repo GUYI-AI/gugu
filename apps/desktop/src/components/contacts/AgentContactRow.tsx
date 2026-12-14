@@ -1,7 +1,7 @@
 import { memo } from 'react'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import type { AgentRowActions } from '@/hooks/useAgentRowActions'
-import type { ContactUser } from '@gugu/core/shared/types/contacts'
+import { hasProfile, type ContactUser } from '@gugu/core/shared/types/contacts'
 import { useAgentDisplayStatus } from '@/hooks/useAgentDisplayStatus'
 import { useRowContextMenu } from '@/hooks/useRowContextMenu'
 import { displayName } from '@/lib/contactsListSort'
@@ -43,7 +43,7 @@ export const AgentContactRow = memo(function AgentContactRow({
   const { tone, label: statusLabel } = useShownAgentContactStatus(contact.id, status, presence.presentation) // #7199 收回着 ≠ 不在线
   const { allowsLiveActions } = agentContactPresentation(status)
   const { menuPos, onContextMenu, closeMenu } = useRowContextMenu()
-  const shownName = useShownAgentName({ name: displayName(contact), agentType: contact.agent_type, createdAt: selectionMode ? undefined : contact.created_at ?? undefined })
+  const shownName = useShownAgentName({ name: displayName(contact), createdAt: selectionMode ? undefined : contact.created_at ?? undefined })
   const menu: ContactRowMenuActions | undefined = removeLabel === undefined ? undefined : {
     removeLabel, contact, isPinned: pinned, notifMuted,
     onStartChat: actions.onStartChat ? () => actions.onStartChat?.(contact) : undefined,
@@ -77,7 +77,7 @@ export const AgentContactRow = memo(function AgentContactRow({
         title={shownName}
         accessory={
           <>
-            {allowsLiveActions && contact.agent_public ? <Chip>{ct('panel.shared')}</Chip> : null}
+            {allowsLiveActions && hasProfile(contact) && contact.agent_public ? <Chip>{ct('panel.shared')}</Chip> : null}
           </>
         }
         meta={

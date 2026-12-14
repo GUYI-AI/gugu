@@ -30,7 +30,7 @@ let storage = memoryStorage()
 let box: Outbox
 function restart() {
   box?.dispose()
-  box = createOutbox({ storage, account: fakeAccount('me'), online: () => () => {} })
+  box = createOutbox({ storage, account: fakeAccount('me') })
   ;(globalThis as Record<string, unknown>).__GUGU_OUTBOX__ = box
 }
 const outboxRows = () => (box.items() as OutboxItem<ChatSend>[]).map(recordOf)
@@ -48,11 +48,11 @@ beforeEach(() => {
 })
 afterEach(() => { box.dispose(); delete (globalThis as Record<string, unknown>).__GUGU_OUTBOX__; vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); window.localStorage.clear() })
 function fixture(adapter = createMemoryLocalSyncDb()) {
-  const repository = openImRepository('me', { adapter, storage: window.localStorage })
+  const repository = openImRepository('me', { adapter })
   let rows: MessageItem[] = []
   const io: OutboxWiringIo = { getImRepository: () => repository, user: () => ({ id: 'me', nickname: 'Me', avatarUrl: null }),
     chats: () => [], identity: () => undefined, chatShown: (id) => id === 'destination', activeThreadRootId: () => null,
-    setMessagesAndCache: update => { rows = update(rows) }, setThreadMessages: () => {}, patchChat: vi.fn(), toast: vi.fn(),
+    setMessagesAndCache: update => { rows = update(rows) }, setThreadMessages: () => {}, sent: vi.fn(), toast: vi.fn(),
     appendMessage: row => { rows = [...rows.filter(r => r.id !== row.id), row] },
   }
   return { wiring: createOutboxWiring(io), repository, adapter, io, rows: () => rows }

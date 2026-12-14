@@ -1,4 +1,3 @@
-import { subscriptionModelOptionId } from '@gugu/session-core/models/custom-model';
 import type { ComposerModelOption } from '@gugu/session-ui/react/components';
 import type { HarnessCatalogState } from '@renderer/lib/stores/use-harness-model-catalog';
 import type { HarnessCatalogFailure } from '@main/core/agents/harness-model-catalog';
@@ -53,13 +52,13 @@ export function harnessCatalogToOptions(
         ...(model.description ? { description: model.description } : {}),
       }]))
     : state.kind === 'unsupported' ? fallback : null;
-  const accounts = Object.fromEntries((state.subscriptionGroups ?? []).flatMap(group =>
-    group.models.map(model => [subscriptionModelOptionId(group.connectionId, model.id), {
+  const accounts = Object.fromEntries((state.subscriptionGroups ?? []).filter(group => group.current).flatMap(group =>
+    group.models.map(model => [model.id, {
       name: model.name,
       ...(model.description ? { description: model.description } : {}),
       groupLabel: group.name,
       ...(group.plan ? { tag: group.plan } : {}),
-      subscriptionAccountId: group.connectionId,
+      subscription: true as const,
     }])
   ));
   const options = { ...native, ...accounts };

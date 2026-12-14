@@ -64,7 +64,7 @@ describe('a message link into another chat', () => {
         globalThis.window.dispatchEvent(new CustomEvent(UI_EVENTS.chatAsked))
       }
       const rowProps: MessageListRowProps = { rows, messages, mobile: false, memberReadSeqs: {}, deliveryWaits: new Map(), recipientFacts: { agentIds: new Set(), wakes: new Map() }, memberProfiles: {},
-        isGroupChat: true, onReaction: noop, onQuote: noop, onForward: noop, onDelete: noop, onVisible: noop, selectMode: false,
+        isRoomChat: true, onReaction: noop, onQuote: noop, onForward: noop, onDelete: noop, onVisible: noop, selectMode: false,
         selectedIds: new Set(), onToggleSelect: noop, onEnterSelectMode: noop, flashMessageId,
         readReceiptHandle: undefined, memberProfileOpener: undefined, onOpenTopic: undefined, topicAnchors: undefined, onOpenTopicAnchor: undefined,
         agentFloodNoticeMessageId: undefined, onAgentFloodUndone: undefined, onOpenFile: undefined, onMentionMember: undefined }

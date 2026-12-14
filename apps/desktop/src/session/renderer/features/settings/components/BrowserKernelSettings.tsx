@@ -7,7 +7,7 @@ import { ToggleGroup, ToggleGroupItem } from '@renderer/lib/ui/toggle-group';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import type { BrowserKernelAction, BrowserKernelStatus } from '@shared/browser-kernel';
 
-type Props = { status: BrowserKernelStatus; action(value: BrowserKernelAction): Promise<void>; openBrowserUse(): void; onError(error: unknown): void };
+type Props = { status: BrowserKernelStatus; action(value: BrowserKernelAction): Promise<void>; openComputerUse(): void; onError(error: unknown): void };
 
 const KERNEL_ERRORS = {
   download: 'browserSettings.kernelDownloadFailed',
@@ -20,20 +20,20 @@ export function browserKernelSize(bytes: number): string {
 }
 
 const PROVIDER_PROMPTS = {
-  missing: 'browserSettings.kernelNeedsBrowserUse',
-  disabled: 'browserSettings.kernelBrowserUseOff',
+  missing: 'browserSettings.kernelNeedsComputerUse',
+  disabled: 'browserSettings.kernelComputerUseOff',
   unavailable: 'browserSettings.kernelInstallFailed',
-  outdated: 'browserSettings.kernelBrowserUseOutdated',
+  outdated: 'browserSettings.kernelComputerUseOutdated',
 } as const;
 
 const downloadPercent = (status: BrowserKernelStatus) =>
   Math.min(100, Math.max(0, Math.floor(status.receivedBytes * 100 / Math.max(1, status.totalBytes))));
 
 /**
- * The initial choice asks beside the control; consent is the only action that starts a download. The Browser Use App
+ * The initial choice asks beside the control; consent is the only action that starts a download. The Computer Use App
  * downloads it: without that App (or with it turned off or too old) the same question offers to open it instead.
  */
-export function BrowserKernelSettings({ status, action, openBrowserUse, onError }: Props) {
+export function BrowserKernelSettings({ status, action, openComputerUse, onError }: Props) {
   const { translate } = useSessionMessages();
   const [consent, setConsent] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -67,7 +67,7 @@ export function BrowserKernelSettings({ status, action, openBrowserUse, onError 
           {status.installation ? standalone : <PopoverTrigger render={standalone} />}
         </ToggleGroup>
         <KernelQuestion status={status} saving={saving} dismiss={() => setConsent(false)}
-          download={() => { if (status.asset) perform({ type: 'download-and-switch', pin: status.asset.pin }); }} openBrowserUse={() => { setConsent(false); openBrowserUse(); }} />
+          download={() => { if (status.asset) perform({ type: 'download-and-switch', pin: status.asset.pin }); }} openComputerUse={() => { setConsent(false); openComputerUse(); }} />
       </Popover>
     } />
     {(pending || status.installation || status.error) && <StandaloneRow status={status} saving={saving} perform={perform} />}
@@ -75,8 +75,8 @@ export function BrowserKernelSettings({ status, action, openBrowserUse, onError 
   </>;
 }
 
-function KernelQuestion({ status, saving, dismiss, download, openBrowserUse }: {
-  status: BrowserKernelStatus; saving: boolean; dismiss(): void; download(): void; openBrowserUse(): void;
+function KernelQuestion({ status, saving, dismiss, download, openComputerUse }: {
+  status: BrowserKernelStatus; saving: boolean; dismiss(): void; download(): void; openComputerUse(): void;
 }) {
   const { translate } = useSessionMessages();
   const ready = status.provider === 'ready' && status.asset;
@@ -91,7 +91,7 @@ function KernelQuestion({ status, saving, dismiss, download, openBrowserUse }: {
       <Button variant="outline" size="sm" onClick={dismiss}>{translate('browserSettings.kernelLater')}</Button>
       {ready
         ? <Button size="sm" disabled={saving} onClick={download}>{translate('browserSettings.kernelDownloadAndSwitch')}</Button>
-        : <Button size="sm" onClick={openBrowserUse}>{translate('browserSettings.kernelOpenBrowserUse')}</Button>}
+        : <Button size="sm" onClick={openComputerUse}>{translate('browserSettings.kernelOpenComputerUse')}</Button>}
     </div>
   </PopoverContent>;
 }

@@ -15,8 +15,6 @@ import type { ProviderPermissionModeMap } from '@gugu/session-core/acp/models/pe
  *   `full-access` 取 `yolo`;`plan` 取 `plan`。`guarded`(全放行、只危险命令问)不对应咕咕任何一档,不摆。
  */
 export const ZCODE_PERMISSION_MODES = {
-  plan: { id: 'plan' },
   'read-only': { id: 'build' },
-  edit: { id: 'edit' },
   'full-access': { id: 'yolo' },
 } satisfies ProviderPermissionModeMap;

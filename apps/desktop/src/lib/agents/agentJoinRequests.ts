@@ -10,4 +10,5 @@ export const myAgentJoinRequests = replica({
   scope: 'account',
   read: (_owner: string, chatId: string) => chatService.listMyAgentJoinRequests(chatId),
   refreshJoinsRead: true,
+  toldBy: 'log',
 })

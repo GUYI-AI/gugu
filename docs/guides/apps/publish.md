@@ -45,7 +45,6 @@ Your own bundle and any host you did not name are told apart by the sandbox: loc
 - `chat:unread`: the unread mark of the one conversation the person chose for you
 - `chat:files`: that conversation's files, only read
 - `chat:draft`: a draft into that conversation's composer
-- `chat:surface`: your page drawn beside that conversation
 - `chat:schedules`: the schedules of the agent that conversation is with
 - `chat:schedules:control`: changing them; with `chat:schedules`
 - `agents:read`: the agents you started, and how they are doing

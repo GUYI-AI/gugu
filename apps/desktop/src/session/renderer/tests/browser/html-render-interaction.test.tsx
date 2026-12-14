@@ -337,8 +337,8 @@ function GroupHistory({ history, readPage }: ReturnType<typeof pagedHistory>) {
   const [resetKey, setResetKey] = useState('group-first');
   const { messages } = window;
   const rows = messages.map(msg => ({ type: 'message' as const, message: msg }));
-  const rowProps: MessageListRowProps = readOnlyRowProps({ rows, messages, isGroupChat: true, memberProfiles: {}, topicAnchors: undefined });
-  useChatHistoryPagination({ resetKey, messages, enabled: true, scroller, atBottom, window,
+  const rowProps: MessageListRowProps = readOnlyRowProps({ rows, messages, isRoomChat: true, memberProfiles: {}, topicAnchors: undefined });
+  useChatHistoryPagination({ resetKey, messages, enabled: true, shown: true, scroller, atBottom, window,
     loadOlder: async () => { await history.load('older', readPage); },
     loadNewer: async () => { await history.load('newer', readPage); },
   });

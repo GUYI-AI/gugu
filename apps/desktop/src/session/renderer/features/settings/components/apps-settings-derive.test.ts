@@ -259,11 +259,23 @@ describe('an installed App', () => {
 
   it('installedRowsOf: the matching Apps by name, a new list', () => {
     const manifests = [manifest('c', 'Notes'), manifest('a', 'Calendar'), manifest('b', 'Mail')];
+    const inventory = { manifests, isPreinstalled: () => false } as never;
     expect(installedRowsOf(null, '')).toEqual([]);
-    expect(installedRowsOf({ manifests } as never, '').map((entry) => entry.name)).toEqual(['Calendar', 'Mail', 'Notes']);
-    expect(installedRowsOf({ manifests } as never, 'mail').map((entry) => entry.id)).toEqual(['b']);
-    expect(installedRowsOf({ manifests } as never, 'zzz')).toEqual([]);
+    expect(installedRowsOf(inventory, '').map((entry) => entry.name)).toEqual(['Calendar', 'Mail', 'Notes']);
+    expect(installedRowsOf(inventory, 'mail').map((entry) => entry.id)).toEqual(['b']);
+    expect(installedRowsOf(inventory, 'zzz')).toEqual([]);
     expect(manifests.map((entry) => entry.id)).toEqual(['c', 'a', 'b']);
+  });
+
+  it('installedRowsOf filters by origin before search and keeps ordinary Apps with updates', () => {
+    const manifests = [manifest('workspace', 'Files'), manifest('local', 'Files'), manifest('notes', 'Notes')];
+    const inventory = { manifests, isPreinstalled: (id: string) => id === 'workspace' } as never;
+    const rows = installedRowsOf(inventory, '');
+    expect(rows.map(({ id }) => id)).toEqual(['local', 'notes']);
+    expect(installedRowsOf(inventory, 'Files').map(({ id }) => id)).toEqual(['local']);
+    expect(noticeOf(updates({ updates: { notes: { version: '1.1.0', releaseNotes: '' } } }), rows[1], 'en-US'))
+      .toMatchObject({ kind: 'update', version: '1.1.0' });
+    expect(manifests.map(({ id }) => id)).toEqual(['workspace', 'local', 'notes']);
   });
 
   it('pendingPermissionsIn: this App\'s switches in flight, by permission', () => {

@@ -70,7 +70,7 @@ interface AppManagePageProps {
   pendingPermissions?: readonly string[];
   agentStatus?: AppAgentStatus;
   disclosure?: AppDisclosureLevel;
-  givenApi?: Pick<AppsApi, 'appPlaces' | 'changeAppPlaces'>;
+  givenApi?: Pick<AppsApi, 'appGiven' | 'changeAppPlaces'>;
   docked?: boolean;
   /** This install's pages the person turned off (`setTabHidden`). */
   hiddenTabs?: readonly string[];

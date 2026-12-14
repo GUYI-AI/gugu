@@ -3,7 +3,7 @@ import { marketEntriesFrom, marketHistoryFrom, marketListingFrom, marketMetaPath
 import { marketSnapshotSource, type MarketRefreshed, type MarketSnapshotStore } from '../../session/shared/extensions/market-snapshot'
 import { appPlatformDeclarationProblems, requireAppPlatform, type AppPlatform } from '../../session/shared/extensions/app-platforms'
 import {
-  MAX_RELEASE_MANIFEST_BYTES, RELEASE_SIGNATURE_BYTES, releaseProof, releaseRequired, SHIPPED_RELEASE_TRUST, verifyMarketRelease,
+  readReleaseFiles, releaseProof, releaseRequired, SHIPPED_RELEASE_TRUST, verifyMarketRelease,
   type ReleaseTrustTable, type SignedRelease,
 } from '@renderer/lib/apps/release/release-trust-web'
 
@@ -58,7 +58,8 @@ export function phoneMarket(
   trust: ReleaseTrustTable = SHIPPED_RELEASE_TRUST,
 ): PhoneMarket {
   const readText = async (path: string) => new TextDecoder().decode(await read(path))
-  const snapshot = marketSnapshotSource({ readIndex: () => readText('index.json'), store, onFailure: onRefreshFailure })
+  // The page's own fetch revalidates index.json through the WebView's HTTP cache: no ETag of ours to carry.
+  const snapshot = marketSnapshotSource({ readIndex: async () => ({ text: await readText('index.json'), etag: null }), store, onFailure: onRefreshFailure })
   const index = async (fresh: boolean) => (await (fresh ? snapshot.fresh() : snapshot.current())).index
   const download = (appId: string, row: MarketIndexVersion) =>
     downloadPhoneMarketPackage(read, host, trust, appId, row)
@@ -116,8 +117,7 @@ async function readPhoneMarketRelease(read: MarketRead, host: () => MarketHost, 
   if (!releaseRequired(trust, appId)) return undefined
   if (!row.release) throw new Error(`${appId}@${row.version} is listed without the signed release gugu requires for it`)
   try {
-    const raw = await read(row.release.manifest, MAX_RELEASE_MANIFEST_BYTES)
-    const signature = await read(row.release.signature, RELEASE_SIGNATURE_BYTES)
+    const { raw, signature } = await readReleaseFiles(row.release, read)
     const release = verifyMarketRelease(
       { appId, version: row.version, keyId: row.release.keyId, raw, signature, appZip: { sha256: row.sha256, bytes: row.bytes }, appVersion: host().appVersion },
       trust,

@@ -25,6 +25,7 @@ import { useChatTranslator } from '@session-chat/localization';
 import { useCommands } from '@session-chat/components/contexts/CommandsContext';
 import type { ChatCommands } from '@session-chat/commands';
 import type { TranscriptSessionNotice } from '@gugu/session-core/acp';
+import { effortName } from '@gugu/session-core/models/effort-labels';
 import { boundaryAction, boundaryLabel, boundaryLabelShrinkable, boundaryRow, boundaryRule } from './boundary.css';
 
 /** 行高（px）。与 `compaction` / `context-reset` / 日界行同一个解剖。 */
@@ -40,8 +41,9 @@ function noticeLabel(data: TranscriptSessionNotice, translate: import('@session-
       if (data.code === 'skill-unmounted') return translate('transcript.sessionNotice.skillUnmounted', { skills: running ?? '' });
       // 推理档那一条只在 provider 确认了现在的档之后才会发出(runtime applyInitialEffort),恒带 running。
       if (data.code === 'effort-unavailable') {
-        return translate('transcript.sessionNotice.effortUnavailable', { running: running ?? '' });
+        return translate('transcript.sessionNotice.effortUnavailable', { running: running ? effortName(running, translate) : '' });
       }
+      if (data.code === 'full-access-unavailable') return translate('transcript.sessionNotice.fullAccessUnavailable');
       if (data.code === 'auto-review-unavailable') return translate('transcript.sessionNotice.autoReviewUnavailable');
       if (data.code === 'model-leaks-tool-markers') {
         return translate('transcript.sessionNotice.modelLeaksToolMarkers', { running: running ?? '' });
@@ -59,6 +61,19 @@ function noticeLabel(data: TranscriptSessionNotice, translate: import('@session-
         ? translate('transcript.sessionNotice.modelUnavailable', { running })
         : translate('transcript.sessionNotice.modelSubstituted', { running });
     }
+
+/**
+ * The hover text: what it means in the reader's language, then the raw detail. The sentence for an untaken level is
+ * this renderer's own key, fed by `requestedValue`: a row from a newer host never asks an older reader for a key it lacks.
+ */
+function noticeTitle(data: TranscriptSessionNotice, translate: import('@session-chat/localization').ChatTranslator): string {
+  if (data.code === 'effort-unavailable' && data.requestedValue) {
+    return `${translate('transcript.sessionNotice.effortNotOffered', { effort: effortName(data.requestedValue, translate) })}\n${data.detail}`;
+  }
+  return data.explanation
+    ? `${translate(data.explanation.key, data.explanation.params ?? {})}\n${data.detail}`
+    : data.detail;
+}
 
 /** The one action a notice row offers, when the host wired it (only the Auto-unavailable row has one). */
 function noticeAction(data: TranscriptSessionNotice, commands: ChatCommands | undefined): (() => void) | null {
@@ -95,9 +110,7 @@ export const sessionNoticeUnitDef = defineUnit<TranscriptSessionNotice, { rowH: 
         class={boundaryRow}
         // 排查要的是 provider 那句原文,给鼠标停留看得到,而不摊在正文里。harness 说了这是什么意思(explainError)时,
         // 那句话(按界面语言)排在原文前面 —— 那是用户自己能修好的线索。
-        title={props.data.explanation
-          ? `${rowTranslator(props.ctx.measureCtx!())(props.data.explanation.key, props.data.explanation.params ?? {})}\n${props.data.detail}`
-          : props.data.detail}
+        title={noticeTitle(props.data, rowTranslator(props.ctx.measureCtx!()))}
         style={{ height: `${Math.max(props.vars.rowH, layout().height + 6)}px` }}
       >
         <span data-slot="session-notice-rule" aria-hidden="true" class={boundaryRule} />

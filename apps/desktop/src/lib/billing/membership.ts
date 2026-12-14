@@ -8,7 +8,7 @@
 import type { CreditAmount } from '@gugu/core/billing/creditAmount'
 import type { MembershipV2 } from './v2/readers'
 
-export type MembershipTier = 'free' | 'plus' | 'pro' | 'max'
+type MembershipTier = 'free' | 'plus' | 'pro' | 'max'
 
 const TIER_KEYS: readonly string[] = ['free', 'plus', 'pro', 'max']
 

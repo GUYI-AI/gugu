@@ -12,7 +12,6 @@ import type { ProviderPermissionModeMap } from '@gugu/session-core/acp/models/pe
  *   `resolveDeclaredPermissionMode` 落到不比它更松的最近一档(`read-only` = `default`)。
  */
 export const QWEN_PERMISSION_MODES = {
-  plan: { id: 'plan' },
   'read-only': { id: 'default' },
   'full-access': { id: 'yolo' },
 } satisfies ProviderPermissionModeMap;

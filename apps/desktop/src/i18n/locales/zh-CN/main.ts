@@ -1,4 +1,8 @@
 export default {
+  "storageUnreachable": {
+    "title": "本机存储断开了：请先复制保存还没发出的内容，再重新加载；升级到 iOS 26.5 或以上可避免。",
+    "reload": "重新加载"
+  },
   "firstInstallImport": {
     "remoteDescription": "从 {{machine}} 导入规则、技能和 MCP 服务器",
     "title": "导入已有数据",
@@ -323,8 +327,8 @@ export default {
     "terminalTitle": "终端",
     "terminalSub": "习惯用命令行操作 Claude Code 或 Codex？开启后可以继续在终端里使用。",
     "terminalToggle": "启用终端",
-    "tourChoiceTitle": "建第一个智能体",
-    "tourChoiceSub": "带你建一个群，在群里说一件事，智能体就建好并开始干活。",
+    "tourChoiceTitle": "新建第一个智能体",
+    "tourChoiceSub": "先新建群聊，再在群里描述任务。咕咕会为你新建智能体并启动任务。",
     "tourChoiceStart": "开始",
     "tourChoiceSkip": "跳过导览",
     "skip": "跳过",
@@ -384,9 +388,9 @@ export default {
       "noMachines": "此账号下暂无机器。在电脑上安装咕咕并登录同一账号后，其中的文件夹将显示在此处。"
     },
     "machines": {
-      "loading": "正在读取机器…",
-      "empty": "此账号下暂无机器。在电脑上安装咕咕并登录同一账号后，该机器将显示在此处。",
-      "loadFailed": "读取机器列表失败",
+      "loading": "正在读取设备列表…",
+      "empty": "此账号下暂无设备。在电脑上安装咕咕并登录同一账号后，该设备将显示在此处。",
+      "loadFailed": "读取设备列表失败",
       "sessionCount": "{{count}} 个智能体",
       "online": "在线",
       "offline": "离线"
@@ -467,24 +471,23 @@ export default {
       "byMobile": "手机端"
     },
     "create": {
-      "pickMachine": "选择机器",
+      "pickMachine": "选择设备",
       "welcome": "在 {{machine}} 上新建智能体",
       "placeholder": "输入任务内容",
       "project": "文件夹",
-      "harness": "Harness",
+      "harness": "引擎",
       "model": "模型",
       "permission": {
         "plan": { "name": "只出方案", "desc": "仅生成方案，不执行工具" },
-        "read-only": { "name": "只读", "desc": "可读取，不可修改；执行操作前需你确认，在 harness 设置中已允许的工具除外" },
-        "edit": { "name": "可改文件", "desc": "修改文件无需确认，其他危险操作仍需确认" },
-        "ai-review": { "name": "自动模式", "desc": "需要授权时交给 AI 审查。连续被拒达到上限时会停下来请你处理。" },
-        "full-access": { "name": "全部放行", "desc": "跳过所有权限检查" }
+        "read-only": { "name": "每次询问", "desc": "改文件、跑命令前先问（harness 设置里已允许的除外）" },
+        "edit": { "name": "自动接受编辑", "desc": "自动允许改文件和文件操作，其余先问" },
+        "ai-review": { "name": "替我批准", "desc": "由审查替你批准请求；连续被拒时会请你处理。" },
+        "full-access": { "name": "完全访问", "desc": "改文件、跑命令都不问" },
+        "own": { "name": "用 harness 自己的设置", "desc": "按 harness 自己的权限设置运行" }
       },
-      "permissionDefaultHint": "未指定时使用「可改文件」",
       "effort": "推理档",
-      "effortDefaultHint": "未指定时使用引擎的默认强度",
       "permissionLabel": "权限档",
-      "lastUsedDropped": "上次使用的{{items}}在此机器上不可用，已恢复默认。",
+      "lastUsedDropped": "所选设备无法使用上次的{{items}}，已恢复默认。",
       "lastUsedJoiner": "、",
       "modelDefault": "默认",
       "modelDefaultHint": "未指定时使用该 harness 的默认模型",
@@ -494,11 +497,11 @@ export default {
       "modelGuguAllHidden": "咕咕模型已在设置中全部关闭",
       "modelHarnessState": {
         "ready": "此组暂无可选项",
-        "auth-required": "该 harness 在该设备上尚未登录，请在电脑上登录后重试",
-        "not-installed": "该设备未安装此 harness",
-        "unsupported": "此 harness 不支持读取模型列表",
+        "auth-required": "此设备上的引擎尚未登录，请在电脑上登录后重试",
+        "not-installed": "该设备未安装此引擎",
+        "unsupported": "此引擎不支持读取模型列表",
         "unknown": "该设备尚未完成检测，请稍后重试",
-        "unavailable": "此 harness 无法在该设备上启动"
+        "unavailable": "此引擎无法在该设备上启动"
       },
       "harnessStatus": {
         "not-detected": "未安装",
@@ -507,14 +510,17 @@ export default {
       },
       "blocked": {
         "loading": "正在读取此机器上的文件夹…",
-        "no_usable_harness": "此机器上没有可用的 harness。",
+        "no_usable_harness": "所选设备上没有可用的引擎。",
         "pick_harness": "请先选择可用的 harness。"
       },
       "creating": "正在该设备上创建智能体",
       "loadingOptions": "正在读取此机器的可用选项",
       "failed": "智能体创建失败",
-      "agentRuntimeMissing": "该设备上的咕咕缺少此智能体所需的组件，请更新后重试。",
       "failure": {
+        "agent-install-failed": "该设备未能安装智能体，请重试。",
+        "agent-runtime-missing": "该设备上的咕咕缺少此智能体所需的组件，请更新后重试。",
+        "machine-sign-in-required": "请先在电脑上通过 SSH 登录该设备，然后重试。",
+        "machine-outdated": "该设备上的咕咕版本过旧，请更新后重试。",
         "model-service-unreachable": "该设备无法连接咕咕模型服务。请检查网络，或改用智能体自带模型。",
         "agent-signed-out": "此智能体在该设备上未登录，请登录后重试。",
         "agent-not-found": "该设备上没有此智能体，请选择其他智能体。",
@@ -532,15 +538,6 @@ export default {
     },
     "notify": {
       "status": "{{name}} {{status}}"
-    },
-    "options": {
-      "pick": "选择{{name}}",
-      "back": "返回",
-      "unknownValue": "未知",
-      "close": "收起",
-      "title": "智能体选项",
-      "mode": "权限档",
-      "effort": "推理档"
     }
   },
   "auth": {
@@ -692,10 +689,6 @@ export default {
         "system": "跟随系统",
         "zh-CN": "简体中文"
       },
-      "chatFontSize": "字体大小",
-      "messageDensity": "消息密度",
-      "chatFontSizeOptions": {"small": "小", "standard": "标准", "large": "大", "larger": "更大", "largest": "特大"},
-      "messageDensityOptions": {"compact": "紧凑", "standard": "标准", "loose": "宽松"},
       "voiceInputLanguage": "语音输入语言",
       "voiceInputLanguageDescription": "指定语音转文字的识别语种。默认自动识别语种，中文字形跟随界面语言。",
       "voiceInputLanguageOptions": {
@@ -907,7 +900,7 @@ export default {
         "help": "帮助"
       },
       "items": {
-        "newAgent": "创建智能体",
+        "newAgent": "新建智能体",
         "settings": "设置",
         "exit": "退出",
         "undo": "撤销",
@@ -958,7 +951,7 @@ export default {
       "previous": "上一张"
     },
     "my": "我的",
-    "newAgent": "创建智能体",
+    "newAgent": "新建智能体",
     "newTask": "新建智能体",
     "sessionExpired": {
       "description": "正在自动重试。恢复连接前，无法发送消息或新建智能体。",

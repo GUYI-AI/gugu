@@ -1,6 +1,5 @@
 import {
   readUserSettingsConfig,
-  updateUserSettingsConfig,
   updateUserSettingsKey,
   type SettingsTableClient,
   type VersionedSettingsTableClient,
@@ -25,8 +24,8 @@ export const ownSettings = replica({
   scope: 'account',
   networkRead: ({ signal }, userId: string, scope: Scope) => readRow(userId, scope, signal),
   fresh: 10_000,
-  // ❌ A retry here: the data client already reads a failed request again quietly (postgrest-js, 1 s / 2 s / 4 s); a second
-  // layer multiplies how long a failure takes to be said (the account page: about 32 s instead of 4 s).
+  // ❌ A retry here: a failed read is tried again on the fetch layer's one clock (@@@one-retry-layer); a second layer
+  // multiplies how long a failure takes to be said.
   // Display values (an occupation, which hints were seen): their first frame after a restart.
   persist: { maxBytes: 1024, maxEntries: 4 },
 })
@@ -42,11 +41,6 @@ export function readOwnSettings(userId: string, scope: Scope): Promise<Record<st
 function saved(userId: string, row: GuguSettingsRow): GuguSettingsRow {
   if (held(userId)) ownSettings.set([row.scope], row.config)
   return row
-}
-
-/** Reapply an edit to the latest row (core's versioned write), then keep the saved row. */
-export async function updateOwnSettings(userId: string, scope: Scope, edit: (config: Record<string, unknown>) => Record<string, unknown>) {
-  return saved(userId, await updateUserSettingsConfig(client, userId, scope, edit))
 }
 
 /** Edit one key of the latest row, then keep the saved row. */

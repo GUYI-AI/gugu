@@ -7,6 +7,7 @@
 const ASSISTANT = '2026-12-01: the retired personal assistant’s';
 
 export const RETIRED_CAPABILITIES: Readonly<Record<string, string>> = {
+  'chat:surface': "2026-12-13: retired the personal assistant's conversation-beside-page frame; no active App in either repository uses it",
   'chat:work': `${ASSISTANT} work list (API 46)`,
   'assistant:status': `${ASSISTANT} status (API 44)`,
   'assistant:open': `${ASSISTANT} host pages (API 44)`,
@@ -19,6 +20,7 @@ export const RETIRED_CAPABILITIES: Readonly<Record<string, string>> = {
 
 /** The binding actions of the same retirements (unread-binding.ts `BINDING_ACTION_CAPABILITY`). */
 export const RETIRED_BINDING_ACTIONS: Readonly<Record<string, string>> = {
+  surface: RETIRED_CAPABILITIES['chat:surface']!,
   work: RETIRED_CAPABILITIES['chat:work']!,
   'assistant-status': RETIRED_CAPABILITIES['assistant:status']!,
   'assistant-open': RETIRED_CAPABILITIES['assistant:open']!,
@@ -29,14 +31,10 @@ export const RETIRED_BINDING_ACTIONS: Readonly<Record<string, string>> = {
   'voice-notes:manage': RETIRED_CAPABILITIES['chat:voice-notes:manage']!,
 };
 
-/**
- * Retired fields: where the field sits, which of its values retired (every value when `value` is absent), and why. A field
- * is dropped only with a listed value; with any other it stays, and the schema judges it.
- */
-export const RETIRED_FIELDS: ReadonlyArray<{ path: string; value?: string; reason: string }> = [
+/** Fields retired together with their contents. */
+export const RETIRED_FIELDS: ReadonlyArray<{ path: string; reason: string }> = [
   { path: 'contributes.assistantRules', reason: `${ASSISTANT} product rules (API 45)` },
-  { path: 'contributes.conversationSurface.header', value: 'assistant', reason: `${ASSISTANT} row above its chat (API 46)` },
-  { path: 'contributes.conversationSurface.composerActions', reason: `${ASSISTANT} composer entries, drawn only in its chat (API 48)` },
+  { path: 'contributes.conversationSurface', reason: RETIRED_CAPABILITIES['chat:surface']! },
   { path: 'permissions.bindings[].domains', reason: `${ASSISTANT} panel resource domains (API 42)` },
 ];
 
@@ -44,17 +42,16 @@ const live = (table: Readonly<Record<string, string>>) => (word: unknown) => typ
 const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 
 /** `value` without the retired field at `path` (segments; `[]` maps over an array). */
-function withoutField(value: unknown, path: readonly string[], retired: string | undefined): unknown {
+function withoutField(value: unknown, path: readonly string[]): unknown {
   const [head, ...rest] = path;
   if (head === undefined) return value;
   if (head.endsWith('[]')) {
     const key = head.slice(0, -2);
     if (!isObject(value) || !Array.isArray(value[key])) return value;
-    return { ...value, [key]: (value[key] as unknown[]).map((item) => withoutField(item, rest, retired)) };
+    return { ...value, [key]: (value[key] as unknown[]).map((item) => withoutField(item, rest)) };
   }
   if (!isObject(value) || !Object.hasOwn(value, head)) return value;
-  if (rest.length > 0) return { ...value, [head]: withoutField(value[head], rest, retired) };
-  if (retired !== undefined && value[head] !== retired) return value;
+  if (rest.length > 0) return { ...value, [head]: withoutField(value[head], rest) };
   const { [head]: _dropped, ...kept } = value;
   return kept;
 }
@@ -63,7 +60,7 @@ function withoutField(value: unknown, path: readonly string[], retired: string |
 export function withoutRetiredWords(raw: unknown): unknown {
   if (!isObject(raw)) return raw;
   let manifest: unknown = raw;
-  for (const field of RETIRED_FIELDS) manifest = withoutField(manifest, field.path.split('.'), field.value);
+  for (const field of RETIRED_FIELDS) manifest = withoutField(manifest, field.path.split('.'));
   const permissions = (manifest as { permissions?: unknown }).permissions;
   if (!isObject(permissions)) return manifest;
   const { capabilities, bindings } = permissions;

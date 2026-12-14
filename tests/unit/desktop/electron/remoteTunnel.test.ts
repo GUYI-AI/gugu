@@ -33,6 +33,7 @@ import {
 import {
   classifyOpenFailure,
   createTunnelMachines,
+  frpcSpawnProblem,
   quotedOptionPath,
   tunnelSshTarget,
   upsertKnownHost,
@@ -213,6 +214,54 @@ describe('frpc:配置、日志、进程', () => {
     child.stderr.write("[W] login to the server failed: token in login doesn't match token from configuration\n")
     await expect(result).resolves.toMatchObject({ ok: false, reason: 'rejected' })
     rejected.stop()
+  })
+
+  // GUYI-AI/gugu-dev#1342: with Windows Security blocking potentially unwanted apps, spawn(frpc.exe) throws EPERM
+  // synchronously and never emits 'error'.
+  const blockedSpawn = () => {
+    throw Object.assign(new Error('spawn EPERM'), { code: 'EPERM', errno: -4048, syscall: 'spawn' })
+  }
+
+  it('spawn blocked on the first start: reported as a spawn failure with its code, config with the relay secrets removed', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'frpc-'))
+    const configFile = path.join(dir, 'blocked.toml')
+    let runner: ReturnType<typeof startFrpc> | null = null
+    expect(() => {
+      runner = startFrpc({ binary: 'frpc.exe', configFile, config: 'x', spawnFrpc: blockedSpawn })
+    }).not.toThrow()
+    await expect(runner!.waitUp(5_000)).resolves.toMatchObject({ ok: false, reason: 'spawn', code: 'EPERM' })
+    expect(fs.existsSync(configFile)).toBe(false)
+    runner!.stop()
+  })
+
+  it('spawn blocked on a restart after frpc exited: nothing thrown out of the timer, no further restarts, config removed', async () => {
+    vi.useFakeTimers()
+    try {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'frpc-'))
+      const configFile = path.join(dir, 'restart.toml')
+      const child = new EventEmitter() as EventEmitter & { stdout: PassThrough; stderr: PassThrough; kill: () => void }
+      child.stdout = new PassThrough()
+      child.stderr = new PassThrough()
+      child.kill = () => undefined
+      let spawns = 0
+      const runner = startFrpc({
+        binary: 'frpc.exe',
+        configFile,
+        config: 'x',
+        spawnFrpc: () => {
+          spawns += 1
+          return spawns === 1 ? (child as never) : blockedSpawn()
+        },
+      })
+      child.emit('exit', 1, null)
+      expect(() => vi.advanceTimersByTime(120_000)).not.toThrow()
+      expect(spawns).toBe(2)
+      await expect(runner.waitUp(5_000)).resolves.toMatchObject({ ok: false, reason: 'spawn', code: 'EPERM' })
+      expect(fs.existsSync(configFile)).toBe(false)
+      runner.stop()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 
@@ -533,6 +582,26 @@ describe('桌面那一头:状态机', () => {
     await settle()
     expect(machines.state()).toEqual({ ready: [], problems: { d1: 'unsupported' } })
     machines.closeAll()
+  })
+
+  it('Windows Security blocks frpc (spawn throws EPERM): frpcBlocked, not "missing component"; the config with the relay secrets is gone', async () => {
+    const { deps: d } = deps({
+      startFrpc: ((input: Parameters<typeof startFrpc>[0]) =>
+        startFrpc({
+          ...input,
+          spawnFrpc: () => {
+            throw Object.assign(new Error('spawn EPERM'), { code: 'EPERM', errno: -4048, syscall: 'spawn' })
+          },
+        })) as never,
+    })
+    const machines = createTunnelMachines(d)
+    machines.want([{ deviceId: 'd1', label: 'L' }])
+    await settle()
+    expect(machines.state()).toEqual({ ready: [], problems: { d1: 'frpcBlocked' } })
+    expect(fs.readdirSync(d.stateDir()).filter((name) => name.startsWith('frpc-'))).toEqual([])
+    machines.closeAll()
+    // A missing file is still "missing component"; only the system refusing to run it is "blocked".
+    expect([frpcSpawnProblem('EPERM'), frpcSpawnProblem('EACCES'), frpcSpawnProblem('ENOENT'), frpcSpawnProblem(null)]).toEqual(['frpcBlocked', 'frpcBlocked', 'local', 'local'])
   })
 
   it('SSH 进不去:记 sshFailed;那台机器登的不是这个人:不连', async () => {

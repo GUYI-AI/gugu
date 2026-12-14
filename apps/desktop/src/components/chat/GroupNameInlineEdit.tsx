@@ -18,21 +18,15 @@ export function GroupNameInlineEdit({
   canEdit,
   onCommit,
   labels,
-  wrap = false,
   hero = false,
-  card = false,
 }: {
   name: string | null
   canEdit: boolean
   onCommit: (next: string) => Promise<void>
   /** 话题复用这个控件,但文案要说「话题」而不是「群名」(spec:界面文案中文写「话题」)。 */
   labels?: { editHint: string; placeholder: string }
-  /** 在群自己的设置页里显示全名(换行);页头这类单行位置照旧截断。 */
-  wrap?: boolean
   /** 详情页头部(第 16 版设计稿 .hero .nm):19px、点名字直接改、后面一支小铅笔。 */
   hero?: boolean
-  /** Folder fronts reserve one line for the name, pencil and alias. */
-  card?: boolean
 }) {
   const { t } = useTranslation('messaging')
   const mobile = useMobileShell()
@@ -71,19 +65,19 @@ export function GroupNameInlineEdit({
   const editor = canEdit && editing && !sheet ? (
     <InlineNameInput name={name} onCommit={onCommit} onClose={closeEditor}
       placeholder={labels?.placeholder ?? t('group.namePlaceholder')}
-      className={hero || card ? `col-start-1 row-start-1 min-w-0 justify-self-stretch leading-[var(--lh-heading)] ${card ? 'text-left' : 'text-center'}` : undefined} />
+      className={hero ? 'col-start-1 row-start-1 min-w-0 justify-self-stretch text-center leading-[var(--lh-heading)]' : undefined} />
   ) : null
   const startEditing = () => setEditing(true)
   const canStartEditing = canEdit && !editing
   const renderHero = () => (
-    <div className={`flex min-w-0 items-center ${card ? 'max-w-full' : 'justify-center'}`}>
+    <div className="flex min-w-0 items-center justify-center">
       <div data-testid={editor ? undefined : 'group-name-display'} role={canStartEditing ? 'button' : undefined} tabIndex={canStartEditing ? 0 : undefined}
         onClick={canStartEditing ? startEditing : undefined}
         onKeyDown={canStartEditing ? (event) => { if (event.key === 'Enter') startEditing() } : undefined}
-        className={`flex min-w-0 items-center [overflow-wrap:anywhere] gap-[6px] rounded-[var(--radius-document)] px-1 ${card ? 'text-left' : 'text-center'} text-[length:var(--font-heading)] leading-[var(--lh-heading)] font-semibold ${canStartEditing ? 'cursor-text hover:bg-row-hover' : ''}`}>
-        <div className={`grid min-w-0 ${card ? 'flex-1' : ''}`}>
+        className={`flex min-w-0 items-center [overflow-wrap:anywhere] gap-[6px] rounded-[var(--radius-document)] px-1 text-center text-[length:var(--font-heading)] leading-[var(--lh-heading)] font-semibold ${canStartEditing ? 'cursor-text hover:bg-row-hover' : ''}`}>
+        <div className="grid min-w-0">
           {/* Keep the wrapped name and pencil in the layout so the editor shares the same text center. */}
-          <span className={`col-start-1 row-start-1 min-w-0 ${card ? 'truncate' : ''} ${editor ? 'invisible' : ''}`} title={card ? name : undefined}>{resolveOrLoud(name, 'group details title')}</span>
+          <span className={`col-start-1 row-start-1 min-w-0 ${editor ? 'invisible' : ''}`}>{resolveOrLoud(name, 'group details title')}</span>
           {editor}
         </div>
         {canEdit ? <ButtonPrimitive data-testid="group-name-edit" aria-label={labels?.editHint ?? t('group.editName')}
@@ -100,7 +94,7 @@ export function GroupNameInlineEdit({
           fontSize: 'var(--font-heading)',
           fontWeight: 600,
           color: 'var(--fg)',
-          ...(wrap ? { overflowWrap: 'anywhere' } : { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+          overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
           minWidth: 0,
           cursor: canEdit ? 'text' : 'default',
           userSelect: canEdit ? 'none' : 'auto',
@@ -115,9 +109,9 @@ export function GroupNameInlineEdit({
       ) : null}
     </div>
   )
-  if (editor && !hero && !card) return editor
+  if (editor && !hero) return editor
   return <>
-    {hero || card ? renderHero() : nameLabel()}
+    {hero ? renderHero() : nameLabel()}
     {sheet ? <NameEditSheet title={t('group.renameTitle')} label={t('group.namePlaceholder')}
       value={name} placeholder={t('group.namePlaceholder')} onSave={onCommit} onClose={closeEditor} /> : null}
   </>

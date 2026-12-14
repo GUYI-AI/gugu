@@ -13,9 +13,10 @@ import {
   loadCodexAppServerCapabilities,
   loadSessionTuiCapabilities,
 } from '../capability-bundle'
-import { writeCapabilityLoadReport } from '../capability-report-store'
+import { noteHostInjectedModel, writeCapabilityLoadReport } from '../capability-report-store'
 import { GUGU_TERMINAL_PLATFORM_BLOCK, buildSessionpageChatContextBlock } from '../product-platform-prompt'
 import { applySessionMaterialization } from '../session-materialization'
+import { trackTerminalFiles } from './terminal-files'
 import {
   claudeRendezvousEnv,
   claudeRendezvousSock,
@@ -57,9 +58,9 @@ import { withLoopbackNoProxy } from '@gugu/session-core/agents/agent-env'
 // the module boundary; the host returns a command override to run `codex --remote … resume <tid>`).
 // @@@2503 platformModel:composer 记在这个会话上的模型来源({modelId} = 平台;null = harness 自家模型;
 // 字段缺失 = 本决定出现之前建的存量会话 → 回退 agent 级配置)。
-export type SessionTuiStartInfo = { sessionId: string; start: 'fresh' | 'reattach'; providerId: string; cwd: string; projectId: string; workspaceId: string; sourceSessionId?: string; initialPrompt?: string; forkFromProviderSessionId?: string; resumeProviderSessionId?: string; forkKeepsAgent?: boolean; isResuming?: boolean; onProviderSessionId?: (providerSessionId: string) => Promise<void>; onHarnessTitle?: (title: string) => void; onProviderModel?: (modelId: string, source: 'harness' | 'gugu') => void; baseCommand: string; baseArgs: string[]; model?: string; effort?: string; fastMode?: boolean; userSettingsProvided?: boolean; permissionMode?: GuguPermissionMode; platformModel?: { modelId: string } | null; agentDisplayName?: string; mcpDisabledServers?: readonly string[]; tmuxSessionName?: string }
+export type SessionTuiStartInfo = { assertCurrentStart?: () => void; sessionId: string; start: 'fresh' | 'reattach'; providerId: string; cwd: string; projectId: string; workspaceId: string; sourceSessionId?: string; initialPrompt?: string; forkFromProviderSessionId?: string; resumeProviderSessionId?: string; forkKeepsAgent?: boolean; isResuming?: boolean; onProviderSessionId?: (providerSessionId: string) => Promise<void>; onHarnessTitle?: (title: string) => void; onProviderModel?: (modelId: string, source: 'harness' | 'gugu') => void; baseCommand: string; baseArgs: string[]; model?: string; effort?: string; fastMode?: boolean; userSettingsProvided?: boolean; permissionMode?: GuguPermissionMode; platformModel?: { modelId: string } | null; agentDisplayName?: string; mcpDisabledServers?: readonly string[]; tmuxSessionName?: string }
 
-type SessionTuiHostOverride = CodexPtyOverride & { startupGate?: ReturnType<typeof guguMcpToolsListedGate> }
+export type SessionTuiHostOverride = CodexPtyOverride & { releaseTerminalFiles?: () => Promise<void>; startupGate?: ReturnType<typeof guguMcpToolsListedGate> }
 
 /** 宿主自己持有、各条腿都要的东西(主进程里的可变状态只经这里取,取的那一刻才读)。 */
 export interface SessionTuiHostContext {
@@ -116,11 +117,16 @@ async function materialize(
     report: Parameters<typeof writeCapabilityLoadReport>[1]
   },
   step?: (name: string) => void,
-): Promise<void> {
-  await applySessionMaterialization({ cwd: info.cwd, guguHome: guguHome ?? '', materialization: capabilities })
-  step?.('materialized')
-  await writeCapabilityLoadReport({ kind: 'sessionpage', sessionId: info.sessionId }, capabilities.report, process.env)
-  step?.('load-report-written')
+) {
+  async function write(terminal?: Parameters<typeof applySessionMaterialization>[0]['terminal']) {
+    await applySessionMaterialization({ cwd: info.cwd, guguHome: guguHome ?? '', materialization: capabilities, terminal })
+    step?.('materialized')
+    await writeCapabilityLoadReport({ kind: 'sessionpage', sessionId: info.sessionId }, capabilities.report, process.env)
+    step?.('load-report-written')
+  }
+  if (capabilities.artifacts?.some(file => file.terminalOwned)) return trackTerminalFiles(info, write)
+  await write()
+  return undefined
 }
 
 // owner 定的产品预期:会话页里的每个会话都是一个 agent、都有身份可分享 —— GUI(ACP)和 TUI 都算。
@@ -463,8 +469,11 @@ const startProviderSessionBundle: HostStart = async (ctx, info, platformPromise)
   const runtime = ctx.runtime('[sessionpage] session TUI 能力注入')
   const lifecycle = lifecycleOf(info)
   const startupPolicy = resolveSessionTuiStartupPolicy(info.providerId)
-  // 这条腿要把令牌写进 spawn env,还要按它推模型声明 ⇒ 在这里一次落地。
+  // Document-only terminals already have a lease-owned file. Pass its path, not a
+  // second model declaration that would create an untracked copy.
   const platformForBundle = await platformPromise
+  const hostSettings = platformForBundle.settingsDocumentPath
+  if (hostSettings && platformForBundle.model) await noteHostInjectedModel(info.sessionId, platformForBundle.model, process.env)
   // 自己账号选的模型;平台与连接的模型已经在 `platform.spawnEnv` 的配置文档里,❌ 再给一份。
   const ownModelInConfig = startupPolicy.configDialect && info.model && notOnPlatform(platformForBundle)
     ? { dialect: startupPolicy.configDialect, model: info.model }
@@ -477,7 +486,7 @@ const startProviderSessionBundle: HostStart = async (ctx, info, platformPromise)
     additionalEnv: { ...platformForBundle.env, ...platformForBundle.spawnEnv },
     // 这条腿上模型走这一家自己的配置文件时,`platform.spawnEnv` 里一个模型键都没有
     // (宿主刻意不发),模型声明整份从这里下去 —— 判据与理由见 `sessionBundleModelFor`。
-    model: sessionBundleModelFor(info.providerId, 'tui', platformForBundle) ?? ownModelInConfig,
+    model: hostSettings ? null : sessionBundleModelFor(info.providerId, 'tui', platformForBundle) ?? ownModelInConfig,
     promptBlocks: {
       platform: `${GUGU_TERMINAL_PLATFORM_BLOCK}${buildSessionpageChatContextBlock(provisioned?.chatContext)}`,
     },
@@ -504,7 +513,7 @@ const startProviderSessionBundle: HostStart = async (ctx, info, platformPromise)
     //    前者是 argv 里到底有没有续跑 flag。见 SessionMaterializationContext 抬头。
     { cwd: info.cwd, lifecycle, isResuming: info.isResuming === true },
   )
-  await materialize(info, bundle.env.GUGU_HOME, capabilities)
+  const releaseTerminalFiles = await materialize(info, bundle.env.GUGU_HOME, capabilities)
   createLogger('sessionpage').info(
     {
       sessionId: info.sessionId,
@@ -520,8 +529,9 @@ const startProviderSessionBundle: HostStart = async (ctx, info, platformPromise)
     : undefined
   return {
     command: info.baseCommand,
-    args: [...info.baseArgs, ...(capabilities.extraArgs ?? [])],
+    args: [...info.baseArgs, ...(capabilities.extraArgs ?? []), ...(hostSettings ? platformForBundle.clientArgs : [])],
     env: capabilities.spawnEnv,
+    ...(releaseTerminalFiles ? { releaseTerminalFiles } : {}),
     ...(startupGate ? { startupGate } : {}),
   }
 }

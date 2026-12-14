@@ -46,6 +46,13 @@ function ComposerControlRow({ children, keepVisibleWhileEditing }: { children: R
     if (next !== empty) setEmpty(next)
   }, [children, empty])
   const hidden = empty || (!keepVisibleWhileEditing && (editing || hasDraft))
+  // Tell the composer whether this row is up: when Work holds an agent chat's permissions, the key below the draft stands in
+  // for it while it is folded (phone-chat-dock.css). An attribute, not `:has()` on the composer (check-css-parses).
+  useLayoutEffect(() => {
+    const composer = hidden ? null : row.current?.closest('[data-slot="composer"]')
+    composer?.setAttribute('data-phone-menu-row', '')
+    return () => composer?.removeAttribute('data-phone-menu-row')
+  }, [hidden])
   // A shown, non-empty row is the top band of the composer stack: jump-to-latest stands above it (thread-scroll-to-bottom).
   return <div ref={row} className="gg-phone-composer-controls" data-phone-composer-controls="" data-editing={editing || undefined}
     hidden={hidden}>
@@ -64,7 +71,7 @@ export function PhoneComposerControl({ label, icon, active, dot, disabled, onCli
   const value = <span className="gg-phone-composer-control-label" title={caption ? label : undefined}>{labelContent ?? label}</span>
   const signal = dot && <span className="gg-phone-composer-control-dot" data-tone={dot} />
   return <Button ref={ref ?? buttonRef} variant="ghost" className="gg-phone-composer-control gap-1" disabled={disabled}
-    aria-label={caption ? `${caption} ${label}` : undefined} aria-haspopup={menuExpanded === undefined ? undefined : 'dialog'} aria-expanded={menuExpanded}
+    aria-label={caption ? `${caption} ${label}` : labelContent ? label : undefined} aria-haspopup={menuExpanded === undefined ? undefined : 'dialog'} aria-expanded={menuExpanded}
     data-testid={testId} data-active={active || undefined} onClick={onClick} {...trigger}>
     {(caption || menuExpanded === undefined) && icon}{value}
     {menuExpanded !== undefined && (menuArrow ?? (arrowDown

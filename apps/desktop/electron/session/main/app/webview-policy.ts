@@ -14,6 +14,7 @@ import {
 } from '@main/core/app-pages/webview';
 import { configuredAppIds, appIdForSession } from '@main/core/app-pages/partitions';
 import { log } from '@main/lib/logger';
+import { PAGE_EXIT_COMMANDS } from '@shared/extensions/host-actions';
 import { appIdFromPartition } from '@shared/extensions/partition';
 import { browserWebContentsRegistry } from '@main/core/browser/browser-webcontents-registry';
 
@@ -113,6 +114,13 @@ function handleDidAttachWebview(attached: WebContents): void {
   const appId = appIdForSession(attached.session);
   if (appId) {
     browserWebContentsRegistry.bindAppShortcuts(attached, (command) => {
+      const exit = PAGE_EXIT_COMMANDS.find((id) => id === command);
+      if (exit) {
+        void import('@main/core/app-pages/bindings')
+          .then(({ forwardPageExit }) => forwardPageExit(attached.id, exit))
+          .catch((error: unknown) => log.warn('Leaving an App page failed', { error: String(error) }));
+        return true;
+      }
       if (command !== 'app.navigateBack' && command !== 'app.navigateForward') return false;
       void import('@main/core/app-pages/bindings')
         .then(({ forwardSurfaceNavigation }) => forwardSurfaceNavigation(attached.id, command === 'app.navigateBack' ? -1 : 1))

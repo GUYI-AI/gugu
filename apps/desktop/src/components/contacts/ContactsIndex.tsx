@@ -28,6 +28,7 @@ import { useBackLayer } from '../ui/sheetStack'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { ContactsAzIndex } from './ContactsLetterPicker'
 import { SelectionCheckbox } from './ContactSearch'
+import { AwaitingNetwork } from '@/components/connection/LinkDown'
 
 const rowKeyActivate = (activate: () => void) => (event: KeyboardEvent<HTMLDivElement>) => {
   if (event.key !== 'Enter' && event.key !== ' ') return
@@ -60,7 +61,7 @@ function ContactRow({ contact, currentUserId, selected, multiSelected, selection
   const shownStatus = useShownAgentStatus().status(contact.id, status) // #7199 宿主闲时收回着:不画睡团
   const isAnotherUsersAgent = contact.type === 'agent' && Boolean(contact.owner_user_id) && contact.owner_user_id !== currentUserId
   const canSelect = selectionMode && !isAnotherUsersAgent
-  const shownName = useShownAgentName({ name: displayName(contact), agentType: contact.agent_type, createdAt: !selectionMode && contact.type === 'agent' ? contact.created_at ?? undefined : undefined })
+  const shownName = useShownAgentName({ name: displayName(contact), createdAt: !selectionMode && contact.type === 'agent' ? contact.created_at ?? undefined : undefined })
   const hasRowMenu = canOpenMenu()
   const activate = canSelect ? onToggleSelection : onSelect
   function canOpenMenu() {
@@ -132,7 +133,7 @@ export function ContactsIndex({ title, subtitle, summaryLabel, headerActions, mo
   const groups = useMemo(() => {
     if (sectionBy !== 'device') return groupContacts(contacts, (contact) => contactPinned?.get(contact.id) ?? false)
     // #5019 按设备分段:标题与桌面三段侧栏同一套文案;主段空着也保留(空态由下面的空列表分支给)。
-    return partitionContactsByDevice(contacts, [], devices, currentUserId)
+    return partitionContactsByDevice(contacts, [], {}, devices, currentUserId)
       .sections.filter((section) => section.agents.length > 0)
       .map((section) => ({
         letter: section.scope === 'local' ? t('panel.localDeviceSectionTitle')
@@ -163,7 +164,7 @@ export function ContactsIndex({ title, subtitle, summaryLabel, headerActions, mo
       titleLevel={mobile && !onBack ? 'page' : 'panel'}
       actions={selectionMode ? <Button variant="ghost" size="sm" data-testid={AUTOMATION_TEST_IDS.contactsSelectModeDoneButton} onClick={onFinishSelectionMode} className="text-[var(--primary)]">{t('panel.selectModeDone')}</Button> : headerActions}
     />
-    {loading ? <div className="grid flex-1 place-items-center"><LoadingIndicator ariaLabel={t('common.loading')} /></div> : contacts.length === 0 ? <div className="grid flex-1 place-items-center">{sectionBy === 'device' ? <ContactsAgentSectionState isEmpty onCreateAgent={onCreateAgent} align="center" /> : <ContactsPersonSectionState isEmpty onAddContact={onAddContact} align="center" />}</div> : (
+    {loading ? <div className="grid flex-1 place-items-center"><AwaitingNetwork><LoadingIndicator ariaLabel={t('common.loading')} /></AwaitingNetwork></div> : contacts.length === 0 ? <div className="grid flex-1 place-items-center">{sectionBy === 'device' ? <ContactsAgentSectionState isEmpty onCreateAgent={onCreateAgent} align="center" /> : <ContactsPersonSectionState isEmpty onAddContact={onAddContact} align="center" />}</div> : (
       <div className="relative min-h-0 flex-1">
         <GrowingList
           className={cn('h-full overflow-y-auto', showAzRail && !mobile && '!pr-6')}

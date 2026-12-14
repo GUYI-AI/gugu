@@ -1,6 +1,8 @@
-import { displayIdentityFromRow } from './displayIdentity'
+import { displayIdentityFromRow, identityFromRow, profileFromRow } from './displayIdentity'
+import { isStoredConversation } from './sync/conversation'
+import { isStoredRoster, mergeStoredRoster, type StoredRoster } from './sync/listAnswers'
+import { takeOver } from './sync/olderList'
 import { createIndexedDbHandle, requestResult, transactionDone, type IndexedDbHandle } from './indexedDbHandle'
-import { ACCOUNT_REVISION_CURSOR_KEY } from './accountRevisionCursor'
 import { rendererLogger } from './log'
 
 const cacheLog = rendererLogger('im/local-cache')
@@ -11,32 +13,30 @@ const cacheLog = rendererLogger('im/local-cache')
 // index entry by entry, undo-logged); deleting a whole database is deferred and takes milliseconds. So the live rows
 // are copied into a new database and the old one is deleted only after the copy read back identical.
 const DB_NAME = 'gugu.localSync.v2'
-// Version 2: a chat row carries the server's unread fields (first_unread, calls, first_call); an older build stored a
-// count instead. The upgrade empties the chat rows and the revision cursor (with the cursor kept, the list would take
-// the empty store as current), so the account snapshot builds them again. Everything else stays.
-const DB_VERSION = 2
+// Version 5 stores my list as its conversations' cells (sync/conversation.ts) and a room's roster as one row. The upgrade
+// keeps what only this device has (unsent messages), who people are, and the list as older builds drew it, taken over as
+// old cells (@@@older-list). Their seats and their revision log go: the server's are read again.
+const DB_VERSION = 6
+const ACCOUNT_EPOCHS = 'account_epochs'
+const ACCOUNT_RECLAIM = 'account_reclaim'
 const MIGRATION_STORE = 'migration'
 const LEGACY_DB_NAME = 'gugu.localSync.v1'
-// v4(#7290):消息行多了指向字节的列(file_item_id / file_blob_id 等)。老客户端存下的行没有这几列,
-// 新客户端照它们画会把新式附件当成「文件已删除」(安卓从旧包升上来实测,2026-10-17)。
-// ⇒ 升级时丢掉缓存的消息窗口和从它们推出来的东西:`view`(消息窗口视图、账号修订记录)与 `sync_state`(修订游标 ——
-//   游标留着,会话列表就当本机已是最新、只拿空的消息仓推可见会话,列表变空,安卓实测)。游标归零 = 冷启动那条路:
-//   重新拿一次快照,打开会话时按新的选列取消息。会话、身份、成员、在线、发件箱照留。
-// v5:消息搬进独立的消息存储(localMessageStore,和桌面 SQLite 同一份契约)。这里的 message / stream 两张表和消息窗口、
-//   到达认领、清空历史三类视图行都删掉;它们是缓存,新存储从空开始,按页和修订重新长出来。
+// v5: messages live in their own store (localMessageStore); this one's `message` and `stream` are dropped.
 // v6 adds an owner retirement tombstone. Ordinary cache clears never remove it.
 const LEGACY_SCHEMA_VERSION = 6
+// v7 adds the stores the current schema grew since (profile, roster). Only a database that keeps serving after its
+// copy failed is opened at v7; reading it for the copy never upgrades it, so a window of an older build holding it open
+// does not block the read.
+const LEGACY_SERVING_VERSION = 7
 const RETIRED_ACCOUNTS = 'retired_accounts'
 const LEGACY_CHAT_LIST_PREFIX = 'gugu.chatListCache.v2:'
 
 export const IM_STORE_NAMES = [
   'identity',
+  'profile',
   'chat',
-  'membership',
-  'presence',
+  'roster',
   'outbox',
-  'view',
-  'sync_state',
 ] as const
 
 export type ImStoreName = (typeof IM_STORE_NAMES)[number]
@@ -47,12 +47,16 @@ export type LocalImDbOperation =
   | { type: 'delete'; store: ImStoreName; key: IDBValidKey }
   | { type: 'clearAccount'; accountId: string }
 
-/** View rows of the message cache this database held before v5. */
-const MESSAGE_VIEW_PREFIXES = ['message-window:', 'message-revision:', 'history-cleared:']
+/** An identity-only write failed after IndexedDB confirmed the owner is not retired. */
+export class IdentityWriteError extends Error {}
+/** An operation from a prior loaded generation must not be retried with that generation's rows. */
+export class AccountCacheResetError extends Error {
+  constructor() { super('Account cache was reset in another window') }
+}
 
 export interface LocalImDbAdapter {
   loadAccount(accountId: string): Promise<Record<ImStoreName, LocalImRow[]>>
-  commit(operations: readonly LocalImDbOperation[]): Promise<void>
+  commit(operations: readonly LocalImDbOperation[], expectedRevision?: number): Promise<void>
   /** Trusted native deleted only: retire and clear this owner atomically. */
   retireAccount?(accountId: string): Promise<void>
   close(): void
@@ -60,12 +64,10 @@ export interface LocalImDbAdapter {
 
 const KEY_PATHS: Record<ImStoreName, string[]> = {
   identity: ['accountId', 'id'],
+  profile: ['accountId', 'id'],
   chat: ['accountId', 'id'],
-  membership: ['accountId', 'chatId', 'identityId'],
-  presence: ['accountId', 'identityId'],
+  roster: ['accountId', 'id'],
   outbox: ['accountId', 'id'],
-  view: ['accountId', 'key'],
-  sync_state: ['accountId', 'key'],
 }
 
 export async function openLocalSyncDb(indexedDb: IDBFactory = window.indexedDB): Promise<LocalImDbAdapter> {
@@ -76,7 +78,8 @@ export async function openLocalSyncDb(indexedDb: IDBFactory = window.indexedDB):
 
 type StoreRows = Record<string, unknown[]>
 type MigrationState = 'copied' | 'verified' | 'done'
-const COPIED_STORES = [...IM_STORE_NAMES, RETIRED_ACCOUNTS]
+/** What the database before this one held that is still good here. */
+const COPIED_STORES = ['identity', 'profile', 'chat', 'outbox', RETIRED_ACCOUNTS]
 
 /**
  * @@@fresh-database: open `gugu.localSync.v2`, copying `gugu.localSync.v1` into it first if it does not exist yet.
@@ -101,7 +104,9 @@ async function openCurrentDatabase(factory: IDBFactory): Promise<IDBDatabase> {
       cacheLog.error({ counts: rowCounts(copy), expected: rowCounts(source) }, 'local IM cache copy did not read back identical; keeping the previous database')
       current.close()
       await deleteDatabase(factory, DB_NAME)
-      return openLegacyDatabase(factory)
+      const serving = await openLegacyDatabase(factory, LEGACY_SERVING_VERSION)
+      if (!serving) throw new Error('Local IM database copy did not verify and the previous database is gone')
+      return serving
     }
     await writeMigrationState(current, 'verified')
     state = { state: 'verified' }
@@ -126,12 +131,21 @@ function openFreshDatabase(factory: IDBFactory, rows: StoreRows | 'empty' | null
   return new Promise((resolve, reject) => {
     const request = factory.open(DB_NAME, DB_VERSION)
     let refused = false
+    let blocked = false
     request.onupgradeneeded = (event) => {
       const transaction = request.transaction!
+      if (blocked) { transaction.abort(); return }
       const { oldVersion } = event as IDBVersionChangeEvent
-      if (oldVersion === 1) {
-        transaction.objectStore('chat').clear()
-        transaction.objectStore('sync_state').clear()
+      if (oldVersion === 5) {
+        createAccountEpochStores(request.result)
+        return
+      }
+      if (oldVersion >= 1 && oldVersion < 5) {
+        createAccountEpochStores(request.result)
+        const db = request.result
+        takeOverList(transaction.objectStore('chat'))
+        for (const name of ['presence', 'membership', 'view', 'sync_state']) if (db.objectStoreNames.contains(name)) db.deleteObjectStore(name)
+        for (const name of IM_STORE_NAMES) if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: KEY_PATHS[name] })
         return
       }
       if (oldVersion !== 0) {
@@ -146,32 +160,53 @@ function openFreshDatabase(factory: IDBFactory, rows: StoreRows | 'empty' | null
       const db = request.result
       db.createObjectStore(RETIRED_ACCOUNTS, { keyPath: 'accountId' })
       db.createObjectStore(MIGRATION_STORE, { keyPath: 'key' })
+      createAccountEpochStores(db)
       for (const name of IM_STORE_NAMES) db.createObjectStore(name, { keyPath: KEY_PATHS[name] })
       if (rows !== 'empty') {
         for (const name of COPIED_STORES) for (const row of rows[name] ?? []) transaction.objectStore(name).put(row)
       }
       transaction.objectStore(MIGRATION_STORE).put({ key: 'legacy', state: (rows === 'empty' ? 'done' : 'copied') satisfies MigrationState })
     }
-    request.onsuccess = () => resolve(request.result)
+    request.onsuccess = () => {
+      const db = request.result
+      if (blocked) { db.close(); return }
+      db.onversionchange = () => db.close()
+      resolve(db)
+    }
     request.onerror = (event) => {
       if (!refused) { reject(request.error ?? new Error('Failed to open local IM database')); return }
       event.preventDefault()
       resolve(null)
     }
-    request.onblocked = () => reject(new Error('Local IM database upgrade is blocked by another open client'))
+    request.onblocked = () => { blocked = true; reject(new Error('Local IM database upgrade is blocked by another open client')) }
   })
 }
 
 /** Every row of the previous database (opening it runs its own schema upgrades first). Reads stores, never indexes. */
 async function readLegacyRows(factory: IDBFactory): Promise<StoreRows> {
   const legacy = await openLegacyDatabase(factory)
-  try { return await readRows(legacy) } finally { legacy.close() }
+  if (!legacy) return {}
+  try {
+    const rows = await readRows(legacy)
+    return { ...rows, chat: ((rows.chat ?? []) as LocalImRow[]).flatMap(takeOver) }
+  } finally { legacy.close() }
+}
+
+/** The rows an older build drew its list from, in this build's shape. */
+function takeOverList(store: IDBObjectStore): void {
+  const read: IDBRequest<LocalImRow[]> = store.getAll()
+  read.onsuccess = () => {
+    store.clear()
+    for (const row of read.result.flatMap(takeOver)) store.put(row)
+  }
 }
 
 async function readRows(db: IDBDatabase): Promise<StoreRows> {
-  const transaction = db.transaction(COPIED_STORES, 'readonly')
+  // A legacy database below LEGACY_SERVING_VERSION lacks the newer stores: a store it does not have holds no rows.
+  const stores = COPIED_STORES.filter(name => db.objectStoreNames.contains(name))
+  const transaction = db.transaction(stores, 'readonly')
   const done = transactionDone(transaction)
-  const entries = await Promise.all(COPIED_STORES.map(async name => [name, await requestResult<unknown[]>(transaction.objectStore(name).getAll())] as const))
+  const entries = await Promise.all(stores.map(async name => [name, await requestResult<unknown[]>(transaction.objectStore(name).getAll())] as const))
   await done
   return Object.fromEntries(entries)
 }
@@ -240,47 +275,12 @@ function writeOwners(operations: readonly LocalImDbOperation[]): string[] {
   }))]
 }
 
-export function clearClosedLegacyChatList(accountId: string): void {
+/** The list an early build kept in localStorage. */
+export function clearLegacyChatList(accountId: string): void {
   assertId(accountId, 'accountId')
   const key = LEGACY_CHAT_LIST_PREFIX + accountId
   window.localStorage.removeItem(key)
-  if (window.localStorage.getItem(key) !== null) throw new Error('Closed account legacy cache remains')
-}
-
-export async function migrateLegacyChatList(
-  adapter: LocalImDbAdapter,
-  accountId: string,
-  storage: Storage = window.localStorage,
-): Promise<void> {
-  assertId(accountId, 'accountId')
-  const key = `${LEGACY_CHAT_LIST_PREFIX}${accountId}`
-  const raw = storage.getItem(key)
-  if (raw === null) return
-
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(raw)
-  } catch (error) {
-    throw new Error(`legacy chat cache ${key} is not valid JSON`, { cause: error })
-  }
-  if (!Array.isArray(parsed) || !parsed.every(isLegacyChatRow)) {
-    throw new Error(`legacy chat cache ${key} has an invalid row shape`)
-  }
-
-  const projected = parsed.slice(0, 300).map((value, order) => ({
-    accountId,
-    id: value.id,
-    order,
-    value: stripReadStateVersion(value),
-  }))
-  const before = (await adapter.loadAccount(accountId)).chat as LegacyChatProjection[]
-  await adapter.commit([
-    ...before.map((row) => ({ type: 'delete' as const, store: 'chat' as const, key: [accountId, row.id] })),
-    ...projected.map((value) => ({ type: 'put' as const, store: 'chat' as const, value })),
-  ])
-  const migrated = (await adapter.loadAccount(accountId)).chat as LegacyChatProjection[]
-  assertChatShadowEqual(projected, migrated, key)
-  storage.removeItem(key)
+  if (window.localStorage.getItem(key) !== null) throw new Error('The legacy list cache remains')
 }
 
 type MemoryStores = Record<ImStoreName, Map<string, LocalImRow>>
@@ -293,6 +293,9 @@ function cloneMemoryStores(source: MemoryStores): MemoryStores {
   return Object.fromEntries(IM_STORE_NAMES.map((name) => [name, new Map(source[name])])) as MemoryStores
 }
 
+/** A roster row written over the one stored (@@@roster-row-merge). */
+const mergedRoster = (stored: LocalImRow | undefined, row: LocalImRow): LocalImRow => ({ ...row, value: mergeStoredRoster(stored?.value, row.value as StoredRoster) })
+
 function applyMemoryOperations(stores: MemoryStores, operations: readonly LocalImDbOperation[]): void {
   for (const operation of operations) {
     if (operation.type === 'clearAccount') {
@@ -304,16 +307,51 @@ function applyMemoryOperations(stores: MemoryStores, operations: readonly LocalI
     }
     if (operation.type === 'put') {
       assertId(operation.value.accountId, 'row.accountId')
-      stores[operation.store].set(serializeKey(keyForRow(operation.store, operation.value)), cloneRow(operation.value))
+      const key = serializeKey(keyForRow(operation.store, operation.value))
+      stores[operation.store].set(key, cloneRow(operation.store === 'roster' ? mergedRoster(stores.roster.get(key), operation.value) : operation.value))
       continue
     }
     stores[operation.store].delete(serializeKey(operation.key))
   }
 }
 
-function openLegacyDatabase(indexedDb: IDBFactory): Promise<IDBDatabase> {
+/**
+ * The previous database, opened at the version it is stored at if higher than `atLeast` (one that kept serving is at v7).
+ * Its version is asked of the database itself, by opening it without one first: no list of databases, which some
+ * browsers do not have or refuse. Null: there is none; the probe that found so creates none.
+ */
+async function openLegacyDatabase(indexedDb: IDBFactory, atLeast = LEGACY_SCHEMA_VERSION): Promise<IDBDatabase | null> {
+  const opened = await openLegacyAsItIs(indexedDb)
+  // As it is, it is what is read, in this one open: another window cannot raise it between two opens.
+  if (!opened || opened.version >= atLeast) return opened
+  opened.close()
+  return openLegacyAt(indexedDb, atLeast)
+}
+
+/** The previous database at the version it is stored at, or null when there is none (the open that would create it is
+ * aborted). */
+function openLegacyAsItIs(indexedDb: IDBFactory): Promise<IDBDatabase | null> {
   return new Promise((resolve, reject) => {
-    const request = indexedDb.open(LEGACY_DB_NAME, LEGACY_SCHEMA_VERSION)
+    const request = indexedDb.open(LEGACY_DB_NAME)
+    let absent = false
+    request.onupgradeneeded = () => {
+      // Only a database that does not exist is upgraded by an open without a version: it is not made.
+      absent = true
+      request.transaction?.abort()
+    }
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = (event) => {
+      if (!absent) { reject(request.error ?? new Error('Failed to open local IM database')); return }
+      event.preventDefault()
+      resolve(null)
+    }
+    request.onblocked = () => reject(new Error('Local IM database upgrade is blocked by another open client'))
+  })
+}
+
+function openLegacyAt(indexedDb: IDBFactory, version: number): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDb.open(LEGACY_DB_NAME, version)
     let migrationError: Error | null = null
     request.onupgradeneeded = (event) => {
       const db = request.result
@@ -331,19 +369,10 @@ function openLegacyDatabase(indexedDb: IDBFactory): Promise<IDBDatabase> {
       if (oldVersion === 1 || oldVersion === 2) {
         migrateLegacyVersion(db, transaction, oldVersion, (error) => { migrationError = error })
       }
-      if (oldVersion === 3) {
-        for (const name of ['view', 'sync_state'] as const) transaction.objectStore(name).clear()
-      }
+      if (oldVersion >= 3) createNormalizedStores(db)
+      if (oldVersion >= 3 && request.result.version >= LEGACY_SERVING_VERSION) takeOverList(transaction.objectStore('chat'))
       if (oldVersion === 3 || oldVersion === 4) {
         for (const name of ['message', 'stream']) if (db.objectStoreNames.contains(name)) db.deleteObjectStore(name)
-        const cursor = transaction.objectStore('view').openCursor()
-        cursor.onsuccess = () => {
-          const current = cursor.result
-          if (!current) return
-          const key = Array.isArray(current.primaryKey) ? String(current.primaryKey[1]) : ''
-          if (MESSAGE_VIEW_PREFIXES.some(prefix => key.startsWith(prefix))) current.delete()
-          current.continue()
-        }
       }
     }
     request.onerror = () => reject(migrationError ?? request.error ?? new Error('Failed to open local IM database'))
@@ -356,9 +385,7 @@ function createNormalizedStores(db: IDBDatabase): void {
   for (const name of IM_STORE_NAMES) {
     if (db.objectStoreNames.contains(name)) continue
     // Legacy schema only: it is copied into the index-free current database and deleted (@@@fresh-database).
-    const store = db.createObjectStore(name, { keyPath: KEY_PATHS[name] })
-    store.createIndex('accountId', 'accountId')
-    if (name === 'membership') store.createIndex('accountChat', ['accountId', 'chatId'])
+    db.createObjectStore(name, { keyPath: KEY_PATHS[name] }).createIndex('accountId', 'accountId')
   }
 }
 
@@ -434,16 +461,7 @@ function normalizeLegacyRows(rows: Map<string, unknown[]>, oldVersion: 1 | 2): R
     })
     normalized.identity.push({ accountId, id, value })
   }
-  for (const raw of rows.get('roster') ?? []) {
-    if (!accountId || !isRecord(raw)) throw new Error('invalid legacy roster row')
-    normalized.membership.push({
-      accountId,
-      chatId: requiredString(raw.chatId, 'roster.chatId'),
-      identityId: requiredString(raw.userId, 'roster.userId'),
-      value: raw,
-    })
-  }
-  // Legacy message windows ('messages', 'chatCursor') are a cache the v5 message store rebuilds; they are not carried.
+  // Legacy rosters and message windows ('roster', 'messages', 'chatCursor') are a cache that is read again; they are not carried.
   for (const raw of rows.get('outbox') ?? []) {
     if (!isRecord(raw)) throw new Error('invalid legacy outbox row')
     const owner = requiredString(raw.senderUserId, 'outbox.senderUserId')
@@ -476,65 +494,243 @@ function assertNoConflictingRows(rows: Record<ImStoreName, LocalImRow[]>): void 
   }
 }
 
+const ACCOUNT_PAGE_ROWS = 128
+const ACCOUNT_PAGE_BYTES = 256 * 1024
+const encodedSize = new TextEncoder()
+
+type AccountEpoch = { generation: number; revision: number }
+type Reclaim = { accountId: string; generation: number; table: number }
+const INITIAL_EPOCH: AccountEpoch = { generation: 0, revision: 0 }
+
+function createAccountEpochStores(db: IDBDatabase): void {
+  db.createObjectStore(ACCOUNT_EPOCHS)
+  db.createObjectStore(ACCOUNT_RECLAIM, { keyPath: 'accountId' })
+}
+
+// The epoch-zero primary key is unchanged. Later epochs use an array rather than a decorated string, so no
+// valid legacy account ID can collide. The row's logical accountId is restored before validation/publication.
+function epochOwner(accountId: string, generation: number): IDBValidKey {
+  return generation === 0 ? accountId : [accountId, generation]
+}
+
+function emptyAccountRows(): Record<ImStoreName, LocalImRow[]> {
+  return Object.fromEntries(IM_STORE_NAMES.map(name => [name, []])) as unknown as Record<ImStoreName, LocalImRow[]>
+}
+
+async function readAccountPages(db: IDBDatabase, accountId: string) {
+  const paged = db.objectStoreNames.contains(ACCOUNT_EPOCHS)
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const rows = emptyAccountRows()
+    let revision: number | undefined
+    let generation: number | undefined
+    let changed = false
+    for (const name of IM_STORE_NAMES) {
+      let lastId: string | undefined
+      for (;;) {
+        const tx = db.transaction(paged ? [name, RETIRED_ACCOUNTS, ACCOUNT_EPOCHS] : [name, RETIRED_ACCOUNTS], 'readonly')
+        const done = transactionDone(tx)
+        const retired = tx.objectStore(RETIRED_ACCOUNTS).get(accountId)
+        const epoch = paged ? tx.objectStore(ACCOUNT_EPOCHS).get(accountId) : null
+        const page = new Promise<{ values: LocalImRow[]; more: boolean } | 'retired' | 'changed'>((resolve, reject) => {
+          const fetch = () => {
+            if (retired.result) { resolve('retired'); return }
+            const current = (epoch?.result as AccountEpoch | undefined) ?? INITIAL_EPOCH
+            if (revision !== undefined && current.revision !== revision) { resolve('changed'); return }
+            revision = current.revision
+            generation = current.generation
+            try {
+              const owner = epochOwner(accountId, current.generation)
+              const range = IDBKeyRange.bound(lastId === undefined ? [owner] : [owner, lastId], [owner, []], true)
+              const req = tx.objectStore(name).openCursor(range)
+              const values: LocalImRow[] = []
+              let bytes = 0
+              req.onsuccess = () => {
+                const cursor = req.result
+                if (!cursor) { resolve({ values, more: false }); return }
+                const value = cursor.value as LocalImRow
+                values.push(value)
+                // IDB cannot partially clone an old value. Include at most one indivisible crossing row.
+                try { bytes += encodedSize.encode(JSON.stringify(value)).length } catch { bytes = Infinity }
+                if (values.length === ACCOUNT_PAGE_ROWS || bytes >= ACCOUNT_PAGE_BYTES) {
+                  resolve({ values, more: true })
+                } else cursor.continue()
+              }
+              req.onerror = () => reject(req.error)
+            } catch (error) { reject(error) }
+          }
+          retired.onerror = () => reject(retired.error)
+          if (epoch) {
+            epoch.onsuccess = fetch
+            epoch.onerror = () => reject(epoch.error)
+          } else retired.onsuccess = fetch
+        })
+        const [result] = await Promise.all([page, done])
+        if (result === 'retired') return { rows: emptyAccountRows(), revision: undefined, generation: undefined }
+        if (result === 'changed') { changed = true; break }
+        const { values, more } = result
+        for (const row of values) {
+          const key = row.accountId as unknown
+          rows[name].push(Array.isArray(key) && key[0] === accountId && key[1] === generation ? { ...row, accountId } : row)
+        }
+        if (!more) break
+        lastId = values[values.length - 1]!.id as string
+      }
+      if (changed) break
+    }
+    if (!changed) return { rows, revision, generation }
+  }
+  throw new Error('Account cache changed while loading')
+}
+
+function queueReclaim(tx: IDBTransaction, accountId: string, generation: number): void {
+  const store = tx.objectStore(ACCOUNT_RECLAIM)
+  const held = store.get(accountId)
+  held.onsuccess = () => {
+    if (!held.result) store.put({ accountId, generation, table: 0 } satisfies Reclaim)
+  }
+}
+
+const yieldReclaim = () => new Promise<void>(resolve => setTimeout(resolve, 0))
+
+async function reclaimBatch(db: IDBDatabase, owner?: string): Promise<boolean> {
+  const selected = await requestResult<Reclaim[]>(db.transaction(ACCOUNT_RECLAIM).objectStore(ACCOUNT_RECLAIM).getAll(owner, 1))
+  const entry = selected[0]
+  if (!entry) return false
+  const name = IM_STORE_NAMES[entry.table]!
+  const tx = db.transaction([ACCOUNT_EPOCHS, ACCOUNT_RECLAIM, name], 'readwrite')
+  const done = transactionDone(tx)
+  const journal = tx.objectStore(ACCOUNT_RECLAIM)
+  const held = journal.get(entry.accountId)
+  held.onsuccess = () => {
+    const current = held.result as Reclaim | undefined
+    // A second tab may have advanced the same job between our pick and this write.
+    if (!current || current.generation !== entry.generation || current.table !== entry.table) return
+    const epoch = tx.objectStore(ACCOUNT_EPOCHS).get(entry.accountId)
+    epoch.onsuccess = () => {
+      if (entry.generation >= (epoch.result as AccountEpoch).generation) { journal.delete(entry.accountId); return }
+      const store = tx.objectStore(name)
+      const account = epochOwner(entry.accountId, entry.generation)
+      const keys = store.getAllKeys(IDBKeyRange.bound([account], [account, []]), ACCOUNT_PAGE_ROWS)
+      keys.onsuccess = () => {
+        for (const key of keys.result) store.delete(key)
+        if (keys.result.length === ACCOUNT_PAGE_ROWS) return
+        if (entry.table + 1 === IM_STORE_NAMES.length) journal.put({ ...entry, generation: entry.generation + 1, table: 0 })
+        else journal.put({ ...entry, table: entry.table + 1 })
+      }
+    }
+  }
+  await done
+  return true
+}
+
 function createIndexedDbAdapter(handle: IndexedDbHandle): LocalImDbAdapter {
+  let closed = false, sweeping = false, requested = false
+  const loadedGenerations = new Map<string, number>()
+  const scheduleReclaim = () => {
+    requested = true
+    if (closed || sweeping) return
+    sweeping = true
+    void (async () => {
+      do {
+        requested = false
+        await yieldReclaim()
+        if (closed) return
+        const db = await handle.get()
+        if (!db.objectStoreNames.contains(ACCOUNT_RECLAIM)) return
+        while (!closed && await reclaimBatch(db)) await yieldReclaim()
+      } while (requested && !closed)
+    })().catch(error => {
+      if (!closed) cacheLog.warn({ error }, 'local IM reclaim deferred')
+    }).finally(() => { sweeping = false })
+  }
+  scheduleReclaim()
   return {
     async loadAccount(accountId) {
       assertId(accountId, 'accountId')
       const db = await handle.get()
-      const transaction = db.transaction([...IM_STORE_NAMES, RETIRED_ACCOUNTS], 'readonly')
-      const done = transactionDone(transaction)
-      const retired = requestResult<unknown>(transaction.objectStore(RETIRED_ACCOUNTS).get(accountId))
-      const entries = await Promise.all(IM_STORE_NAMES.map(async (name) => {
-        const values = await requestResult<LocalImRow[]>(transaction.objectStore(name).getAll(accountRange(accountId)))
-        return [name, values] as const
-      }))
-      const isRetired = await retired
-      await done
-      if (isRetired) return Object.fromEntries(IM_STORE_NAMES.map(name => [name, []])) as unknown as Record<ImStoreName, LocalImRow[]>
-      const raw = Object.fromEntries(entries) as Record<ImStoreName, LocalImRow[]>
+      const { rows: raw, revision, generation } = await readAccountPages(db, accountId)
+      if (generation !== undefined) loadedGenerations.set(accountId, generation)
       // Validate user-authored data first; never discard an invalid unsent message.
       const outbox = raw.outbox.map((row) => validateCurrentRow('outbox', row, accountId))
       // @@@row-level-cache - server-derived rows are a cache: one row an older build wrote in a shape this build rejects
-      // drops that row only. Everything else stays the first frame; dropping the revision cursor makes the account snapshot
-      // rebuild the dropped rows behind it. (Discarding the whole cache emptied the list after updates until the snapshot.)
+      // drops that row only, here and in the database. The whole list is read at every start, so it comes back.
       const dropped: DroppedRow[] = []
+      const removed: LocalImDbOperation[] = []
       const rows = Object.fromEntries(IM_STORE_NAMES.map((name) => [name, name === 'outbox' ? outbox : raw[name].flatMap((row) => {
-        try { return [validateCurrentRow(name, row, accountId)] } catch (error) { dropped.push(droppedRow(name, row, error)); return [] }
+        try { return [validateCurrentRow(name, row, accountId)] } catch (error) {
+          dropped.push(droppedRow(name, row, error))
+          removed.push({ type: 'delete', store: name, key: KEY_PATHS[name].map(field => (row as unknown as Record<string, string>)[field]!) })
+          return []
+        }
       })])) as Record<ImStoreName, LocalImRow[]>
       if (dropped.length === 0) return rows
-      cacheLog.error({ accountId, count: dropped.length, dropped: dropped.slice(0, 20) }, 'dropped local IM rows this build rejects; rebuilding them from the account snapshot')
-      return { ...rows, sync_state: rows.sync_state.filter((row) => row.key !== ACCOUNT_REVISION_CURSOR_KEY) }
+      cacheLog.error({ accountId, count: dropped.length, dropped: dropped.slice(0, 20) }, 'dropped local IM rows this build rejects')
+      for (let i = 0; i < removed.length; i += ACCOUNT_PAGE_ROWS) {
+        await this.commit(removed.slice(i, i + ACCOUNT_PAGE_ROWS), revision === undefined ? undefined : revision + i / ACCOUNT_PAGE_ROWS)
+      }
+      return rows
     },
-    async commit(operations) {
+    async commit(operations, expectedRevision) {
       if (operations.length === 0) return
       const touched = operations.some((operation) => operation.type === 'clearAccount')
         ? [...IM_STORE_NAMES]
         : [...new Set(operations.flatMap((operation) => operation.type === 'clearAccount' ? [] : [operation.store]))]
+      const cleared = new Set(operations.flatMap(op => op.type === 'clearAccount' ? [op.accountId] : []))
+      for (const owner of cleared) assertId(owner, 'accountId')
+      const writers = new Set(writeOwners(operations))
       const db = await handle.get()
-      const transaction = db.transaction([...touched, RETIRED_ACCOUNTS], 'readwrite')
+      const paged = db.objectStoreNames.contains(ACCOUNT_EPOCHS)
+      const epochs = new Map<string, AccountEpoch>()
+      const transaction = db.transaction(paged ? [...touched, RETIRED_ACCOUNTS, ACCOUNT_EPOCHS, ACCOUNT_RECLAIM] : [...touched, RETIRED_ACCOUNTS], 'readwrite')
+      const ownerKey = (owner: string) => epochOwner(owner, epochs.get(owner)?.generation ?? 0)
+      const pack = (row: LocalImRow, owner: string) => ({ ...row, accountId: ownerKey(owner) })
       let enqueueError: unknown
-      // Requests in one transaction run in the order they were placed, so a clear's range delete lands before the
-      // replacement puts that follow it.
+      const abortEnqueue = (error: unknown) => {
+        enqueueError = error
+        transaction.abort()
+      }
+      // Requests in one transaction run in order; a clear moves replacement puts to the new generation.
       const enqueue = (): void => {
         try {
           for (const operation of operations) {
             if (operation.type === 'clearAccount') {
-              assertId(operation.accountId, 'accountId')
-              for (const store of IM_STORE_NAMES) deleteAccountRows(transaction.objectStore(store), operation.accountId)
+              if (!cleared.has(operation.accountId)) continue
+              if (paged) {
+                const current = epochs.get(operation.accountId)!
+                epochs.set(operation.accountId, { ...current, generation: current.generation + 1 })
+              } else for (const store of IM_STORE_NAMES) deleteAccountRows(transaction.objectStore(store), operation.accountId)
+            } else if (operation.type === 'put' && operation.store === 'roster') {
+              // Read, merge and write in this transaction: another window's write is not lowered (@@@roster-row-merge).
+              assertId(operation.value.accountId, 'row.accountId')
+              const store = transaction.objectStore('roster'), value = operation.value
+              const owner = value.accountId
+              const key = ownerKey(owner)
+              const held: IDBRequest<unknown> = store.get([key, value.id as string])
+              held.onsuccess = () => {
+                try {
+                  const heldRow = held.result as LocalImRow | undefined
+                  const merged = mergedRoster(heldRow && { ...heldRow, accountId: owner }, value)
+                  store.put({ ...merged, accountId: key })
+                } catch (error) {
+                  // An uncaught callback exception aborts with a generic AbortError and loses the write failure.
+                  abortEnqueue(error)
+                }
+              }
             } else if (operation.type === 'put') {
               assertId(operation.value.accountId, 'row.accountId')
-              transaction.objectStore(operation.store).put(operation.value)
+              transaction.objectStore(operation.store).put(pack(operation.value, operation.value.accountId))
             } else {
-              transaction.objectStore(operation.store).delete(operation.key)
+              const key = operation.key
+              transaction.objectStore(operation.store).delete(Array.isArray(key) && typeof key[0] === 'string' ? [ownerKey(key[0]), ...key.slice(1)] : key)
             }
           }
+          if (paged) for (const [owner, epoch] of epochs) transaction.objectStore(ACCOUNT_EPOCHS).put({ ...epoch, revision: epoch.revision + 1 }, owner)
         } catch (error) {
-          enqueueError = error
-          transaction.abort()
+          abortEnqueue(error)
         }
       }
       const done = transactionDone(transaction)
-      const owners = writeOwners(operations)
+      const owners = [...new Set([...writers, ...cleared])]
       let pending = owners.length, refused = false
       if (!pending) enqueue()
       for (const owner of owners) {
@@ -542,16 +738,64 @@ function createIndexedDbAdapter(handle: IndexedDbHandle): LocalImDbAdapter {
         check.onsuccess = () => {
           if (refused) return
           if (check.result) {
-            refused = true; enqueueError = new Error('Account cache is retired'); transaction.abort(); return
+            if (writers.has(owner)) {
+              refused = true; abortEnqueue(new Error('Account cache is retired')); return
+            }
+            // A repeated clear of an already retired account is an idempotent no-op.
+            cleared.delete(owner)
+            if (--pending === 0) enqueue()
+            return
           }
-          if (--pending === 0) enqueue()
+          if (!paged) { if (--pending === 0) enqueue(); return }
+          const read = transaction.objectStore(ACCOUNT_EPOCHS).get(owner)
+          read.onsuccess = () => {
+            if (refused) return
+            const epoch = (read.result as AccountEpoch | undefined) ?? INITIAL_EPOCH
+            if (expectedRevision !== undefined && expectedRevision !== epoch.revision) {
+              refused = true; abortEnqueue(new Error('Account cache changed before cleanup')); return
+            }
+            const loadedGeneration = loadedGenerations.get(owner)
+            // A rebuild can put preserved outbox rows after its clear. It cannot transfer rows from an obsolete view.
+            if (loadedGeneration !== undefined && loadedGeneration !== epoch.generation) {
+              refused = true; abortEnqueue(new AccountCacheResetError()); return
+            }
+            epochs.set(owner, epoch)
+            if (cleared.has(owner)) queueReclaim(transaction, owner, epoch.generation)
+            if (--pending === 0) enqueue()
+          }
         }
       }
-      await done.catch((error: unknown) => { throw enqueueError ?? error })
+      await done.catch((error: unknown) => {
+        const cause = enqueueError ?? error
+        if (pending || touched.length !== 1 || touched[0] !== 'identity') throw cause
+        // Keep cancellations, invalid keys and unclassified failures on the rejection path.
+        const fault = enqueueError ?? transaction.error ?? error
+        if (!(fault instanceof DOMException) || !['QuotaExceededError', 'UnknownError'].includes(fault.name)) throw cause
+        throw new IdentityWriteError(String(fault), { cause: fault })
+      })
+      if (paged && cleared.size) {
+        for (const owner of cleared) loadedGenerations.set(owner, epochs.get(owner)!.generation)
+        scheduleReclaim()
+      }
     },
     async retireAccount(accountId) {
       assertId(accountId, 'accountId')
       const db = await handle.get()
+      if (db.objectStoreNames.contains(ACCOUNT_EPOCHS)) {
+        const tx = db.transaction([RETIRED_ACCOUNTS, ACCOUNT_EPOCHS, ACCOUNT_RECLAIM], 'readwrite')
+        const done = transactionDone(tx)
+        const read = tx.objectStore(ACCOUNT_EPOCHS).get(accountId)
+        read.onsuccess = () => {
+          const current = (read.result as AccountEpoch | undefined) ?? INITIAL_EPOCH
+          tx.objectStore(RETIRED_ACCOUNTS).put({ accountId, protocolVersion: 2 })
+          tx.objectStore(ACCOUNT_EPOCHS).put({ generation: current.generation + 1, revision: current.revision + 1 }, accountId)
+          queueReclaim(tx, accountId, current.generation)
+        }
+        await done
+        while (await reclaimBatch(db, accountId)) await yieldReclaim()
+        scheduleReclaim()
+        return
+      }
       const transaction = db.transaction([...IM_STORE_NAMES, RETIRED_ACCOUNTS], 'readwrite')
       const done = transactionDone(transaction)
       try {
@@ -560,7 +804,7 @@ function createIndexedDbAdapter(handle: IndexedDbHandle): LocalImDbAdapter {
       } catch (error) { transaction.abort(); await done.catch(() => undefined); throw error }
       await done
     },
-    close: () => handle.close(),
+    close: () => { closed = true; handle.close() },
   }
 }
 
@@ -593,30 +837,6 @@ function cloneRow<T extends LocalImRow>(row: T): T {
   return structuredClone(row)
 }
 
-type LegacyChatProjection = { accountId: string; id: string; order: number; value: Record<string, unknown> }
-
-function isLegacyChatRow(value: unknown): value is Record<string, unknown> & { id: string } {
-  return isRecord(value)
-    && typeof value.id === 'string'
-    && typeof value.kind === 'string'
-    && typeof value.name === 'string'
-    && typeof value.created_at === 'string'
-}
-
-function stripReadStateVersion(value: Record<string, unknown>): Record<string, unknown> {
-  const { read_state_version: _discarded, ...projection } = value
-  return projection
-}
-
-function assertChatShadowEqual(expected: LegacyChatProjection[], actual: LegacyChatProjection[], key: string): void {
-  const canonical = (rows: LegacyChatProjection[]) => rows
-    .map((row) => ({ id: row.id, order: row.order, value: stripReadStateVersion(row.value) }))
-    .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
-  if (JSON.stringify(canonical(expected)) !== JSON.stringify(canonical(actual))) {
-    throw new Error(`legacy chat cache shadow mismatch under ${key}`)
-  }
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -640,18 +860,14 @@ function validateCurrentRow(store: ImStoreName, raw: unknown, accountId: string)
   if (!isRecord(raw) || raw.accountId !== accountId) throw new Error(`invalid current ${store} row`)
   try {
     keyForRow(store, raw as LocalImRow)
-    if (store === 'identity') {
-      const identity = displayIdentityFromRow(raw.value)
-      if (identity.id !== raw.id) throw new Error('identity relation')
-      return { ...raw, value: identity } as unknown as LocalImRow
-    } else if (store === 'presence') {
-      if (!isRecord(raw.value)) throw new Error('value')
+    if (store === 'identity' || store === 'profile') {
+      const value = store === 'identity' ? identityFromRow(raw.value) : profileFromRow(raw.value)
+      if (value.id !== raw.id) throw new Error(`${store} relation`)
+      return { ...raw, value } as unknown as LocalImRow
     } else if (store === 'chat') {
-      const value = raw.value
-      if (!isRecord(value) || value.id !== raw.id
-        || typeof value.kind !== 'string' || typeof value.name !== 'string' || typeof value.created_at !== 'string') throw new Error('chat')
-    } else if (store === 'membership') {
-      if (!isRecord(raw.value) || typeof raw.value.role !== 'string') throw new Error('membership')
+      if (!isStoredConversation(raw.value) || raw.value.id !== raw.id) throw new Error('chat')
+    } else if (store === 'roster') {
+      if (!isStoredRoster(raw.value) || raw.value.chat_id !== raw.id) throw new Error('roster')
     } else if (store === 'outbox') {
       if (!isRecord(raw.value) || raw.value.clientMessageId !== raw.id || raw.value.senderUserId !== accountId
         || typeof raw.value.chatId !== 'string' || !isLegacyOutboxPayload(raw.value.payload)

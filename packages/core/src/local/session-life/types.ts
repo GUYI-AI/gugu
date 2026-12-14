@@ -93,8 +93,7 @@ export type LifeShape =
   | Readonly<{ kind: 'starting'; gen: Gen; progress: Progress; told: Seq | null; /** The person's stop, kept through the start. */ held: UserStopHold | null }>
   /** agent: whether the agent is working (its transport's own busy/idle signal, and the rows handed to it); a waiting row
    * goes only while it is idle.
-   * hold: the person stopped a running turn; the messages it held wait for them (sent now, or deleted), as after a
-   * stopped start. It lets go once none of those rows is left. */
+   * hold: a saved session stop keeps its rows until the person sends or deletes them. */
   | Readonly<{ kind: 'ready'; gen: Gen; have: StageOut; admission: Admission; agent: 'idle' | 'busy'
     hold: UserStopHold | null }>
   | Readonly<{ kind: 'stopping'; gen: Gen | null; destination: Destination; have: Partial<StageOut> }>
@@ -135,8 +134,6 @@ export type Event =
   | InterruptEvent
   | Readonly<{ k: 'settled'; gen: Gen | null }>
   | Readonly<{ k: 'restore' }>
-  /** The person stopped the running turn: what waits for the agent now waits for them (sent now, or deleted). */
-  | Readonly<{ k: 'turn-stop' }>
   /** The person discards a queued row before it went. */
   | Readonly<{ k: 'discard-row'; seq: Seq }>
   | Readonly<{ k: 'signed-in'; userId: string }>

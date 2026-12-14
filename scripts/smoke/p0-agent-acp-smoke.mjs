@@ -183,7 +183,7 @@ async function openCreateAgentModal(page) {
     await direct.click()
   } else {
     await page.getByRole('button', { name: '新建', exact: true }).click({ position: { x: 6, y: 12 } })
-    await page.getByText('创建智能体', { exact: true }).click()
+    await page.getByText('新建智能体', { exact: true }).click()
   }
   const modal = page.locator('[data-testid="create-agent-modal"]')
   await modal.waitFor({ state: 'visible' })

@@ -1,7 +1,8 @@
 import { useCallback, useState } from 'react'
 import type { GroupCollabSnapshot } from '@gugu/core/shared/types/chat'
 import { MemberListPanel, type MemberListPanelProps } from '../../apps/desktop/src/components/chat/MemberListPanel'
-import { chatService, GroupCollabEmptyError } from '../../apps/desktop/src/lib/chat'
+import { GroupCollabEmptyError } from '../../apps/desktop/src/lib/rosterSnapshot'
+import { readRoom } from './rosterCells'
 import { ChatStoreProvider, useChatStore } from '../../apps/desktop/src/store/chatContext'
 import type { DisplayIdentity } from '../../apps/desktop/src/lib/displayIdentity'
 
@@ -13,7 +14,7 @@ export function MemberListPanelFixture(props: Omit<MemberListPanelProps, 'snapsh
   const [error, setError] = useState<MemberListPanelProps['error']>(null)
   const reload = useCallback(async () => {
     try {
-      const loaded = await chatService.getGroupCollab(props.chatId)
+      const loaded = await readRoom(props.chatId)
       setSnapshot(loaded.snapshot)
       setIdentities(Object.fromEntries(loaded.identities.map((identity) => [identity.id, identity])))
       setError(null)

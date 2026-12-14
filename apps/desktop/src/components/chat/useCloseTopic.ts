@@ -11,7 +11,7 @@ export function useCloseTopic() {
 
   return (topicId: string, name: string, onClosed?: () => void) => {
     void confirmConversationAction('delete-chat', 'topic', name).then((ok) => {
-      if (ok) void deleteChat(topicId, true).then(onClosed, (failure: unknown) => {
+      if (ok) void deleteChat(topicId).then(onClosed, (failure: unknown) => {
         toast(t('chatList.deleteFailed'), 'error', messageForUser(failure))
       })
     })

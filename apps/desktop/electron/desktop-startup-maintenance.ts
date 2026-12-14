@@ -6,6 +6,7 @@ import { removeLegacyBrowserLogins } from './lib/remove-legacy-browser-logins'
 import { removeLegacyAssistantPanelState } from './lib/remove-legacy-assistant-panel-state'
 import { removeRetiredCodexCapabilityRuns } from './sessionpage/codex-app-server-transport'
 import { sweepStalePlatformSettingsFiles } from './sessionpage/sessionpage-platform-model'
+import { sweepStoppedTerminalFiles } from './sessionpage/terminal-files'
 import { startTmuxBackendStartupSweep } from './sessionpage/tmux-backend'
 
 type StartupMaintenanceLog = { log: (message: string) => void; error(message: string, ...details: unknown[]): void }
@@ -35,6 +36,7 @@ export async function removeRetiredDesktopCodexRuns(log: StartupMaintenanceLog):
 export function sweepDesktopStartupSettings(reportError: StartupMaintenanceLog['error']): void {
   // @@@2503 Remove abandoned settings files asynchronously; live writers' settings stay in place.
   // A hard-killed process can leave a relay credential in 0600 settings. Another process of the same user can still read it until expiry.
+  void sweepStoppedTerminalFiles().catch(err => reportError('[sessionpage] terminal file sweep failed:', err))
   void sweepStalePlatformSettingsFiles().catch(err => reportError('[sessionpage] stale settings sweep failed:', err))
 }
 

@@ -1,5 +1,5 @@
 import { markdownLiteral } from './markdown-literal.js'
-import { lineNumberSelection, previewSelectionLines, previewSelectionText } from './selection-lines.js'
+import { bindPreviewMathCopy, lineNumberSelection, previewSelectionLines, previewSelectionText } from './selection-lines.js'
 /* global gugu */ // window.gugu: the platform runtime puts it on the page before this module runs.
 // 文件 (code: workspace) — the built-in App for chat and computer files: the file list, a
 // markdown source editor with a preview, and JSON files as editable text. Several people and agents edit the same
@@ -45,7 +45,6 @@ const STRINGS = {
     copyPath: '复制路径',
     copyRelativePath: '复制相对路径',
     tooLargeToCopy: '文件太大，不能复制内容',
-    revealFile: '在文件管理器中显示',
     openIn: '打开方式',
     openTerminal: '在此文件夹开终端',
     symlink: '符号链接',
@@ -308,7 +307,6 @@ const STRINGS = {
     copyPath: 'Copy path',
     copyRelativePath: 'Copy relative path',
     tooLargeToCopy: 'Too large to copy its contents',
-    revealFile: 'Show in file manager',
     openIn: 'Open in',
     openTerminal: 'Open terminal here',
     symlink: 'Symbolic link',
@@ -1148,8 +1146,8 @@ function keepLater(folders) {
 
 function showList() {
   renderList()
-  // The file on screen was renamed elsewhere: the list is the truth for its entry.
-  const fresh = state.shown && state.entries.find((e) => e.id === state.shown.id)
+  // A handed document has no folder on this page. A late folder read must not undo its rename.
+  const fresh = !state.ctx?.file && state.shown && state.entries.find((e) => e.id === state.shown.id)
   if (fresh) {
     if (state.current?.entry.id === fresh.id) state.current.entry = fresh
     if (!$('doc-title').contains(document.activeElement)) $('doc-title').textContent = fresh.name
@@ -1696,6 +1694,8 @@ function rootName() {
 function showSearch(open, focus = open) {
   $('search').hidden = !open
   $('search-toggle').setAttribute('aria-expanded', String(open))
+  // Search hides the place switch without resizing the bar. Measure again once the switch is back.
+  if (!open) fitTools($('place-switch').parentElement, $('sort-label'))
   if (focus) $('filter').focus()
 }
 
@@ -2475,8 +2475,7 @@ function fileMenuItems(target, entry, { canDelete = false, head = false } = {}) 
   const t = state.t
   const folder = isFolder(entry)
   const copy = inCopy(entry)
-  const readOnly = state.current?.entry.id === entry.id && state.current.file.readOnly
-  const writable = canWriteHere(entry) && !entry.systemRole && !readOnly
+  const writable = canRename(entry)
   const touch = !!touchPane?.matches
   const failed = (error) => showBanner(failureText(error), 'error', false, error)
   const copied = (text) => gugu.clipboard.writeText(text).then(() => showBanner(t.copied, 'info'), failed)
@@ -2490,8 +2489,8 @@ function fileMenuItems(target, entry, { canDelete = false, head = false } = {}) 
     ]),
     // Another App: a file's, not a folder's.
     ...(folder ? [] : [{ separator: true }, { text: t.anotherApp, alone: t.openWith, run: () => openInHost(entry, true) }]),
-    ...(copy && onThisComputer() && !touch ? [{ separator: true }, ...openInPrograms(entry),
-      ...(gugu.files.reveal ? [{ text: t.revealFile, run: () => gugu.files.reveal(entry).catch(failed) }] : [])] : []),
+    // The file manager is one of the programs (Finder, Explorer or Files, with its icon): it shows a file in its folder.
+    ...(copy && onThisComputer() && !touch ? [{ separator: true }, ...openInPrograms(entry)] : []),
   ]
   return [
     // Open: what a file is right-clicked for most. Left out of the open file's ⋯: it is open.
@@ -2539,7 +2538,7 @@ function removeItem(entry) {
 // of a working copy has them, and so does a project's folder itself: its row where one is picked, the top of the path, the list's empty space.
 let openInApps = []
 const onThisComputer = (copy = copyOf()) => !!copy?.root && copy.thisMachine !== false
-// Asked again with each context: settings can change the list, and main keeps the scan of what is installed.
+// Asked again with each context and after each open (the program last used comes first); main keeps the scan of what is installed.
 const hearOpenInApps = () => {
   if (!gugu.files.openInApps || !(onThisComputer() || chatFolders().some((folder) => folder.thisMachine))) return
   gugu.files.openInApps().then((apps) => { openInApps = apps }, (error) => showBanner(failureText(error), 'error', false, error))
@@ -2547,7 +2546,7 @@ const hearOpenInApps = () => {
 function openInPrograms(ref) {
   if (touchPane?.matches) return []
   const failed = (error) => showBanner(failureText(error), 'error', false, error)
-  return openInApps.map((app) => ({ text: app.label, program: app.id, run: () => gugu.files.openIn(ref, app.id).catch(failed) }))
+  return openInApps.map((app) => ({ text: app.label, program: app.id, run: () => gugu.files.openIn(ref, app.id).then(hearOpenInApps, failed) }))
 }
 const openInItems = (ref) => (openInApps.length && !touchPane?.matches ? [{ text: state.t.openIn, children: openInPrograms(ref) }] : [])
 const openInActions = (entry) => (onThisComputer() ? openInItems(entry) : [])
@@ -2606,7 +2605,29 @@ function showFileMenu(anchor, entry, items, context = {}) {
   }
 }
 
+const canRename = (entry) => canWriteHere(entry) && !entry.systemRole && !(state.current?.entry.id === entry.id && state.current.file.readOnly)
+
+// Only a plain mouse click on an editable name waits for a second click. A new gesture cancels that open.
+let openingName
+function editFileName(li, open, entry) {
+  const name = open.querySelector('.file-name')
+  const plain = (event) => !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+    && !state.selecting && !state.picked.size && !touchPane?.matches && event.pointerType !== 'touch' && canRename(entry)
+  name.onclick = (event) => {
+    if (!event.detail || !plain(event)) return
+    event.stopPropagation()
+    clearTimeout(openingName)
+    openingName = setTimeout(() => { if (name.isConnected && !state.ctx.file) pressFile(entry) }, 350)
+  }
+  name.ondblclick = (event) => {
+    if (!plain(event)) return
+    clearTimeout(openingName)
+    startRename(li, entry)
+  }
+}
+
 function fileMenu(li, open, entry) {
+  if (!isFolder(entry)) editFileName(li, open, entry)
   const show = (point) => {
     const picked = !isFolder(entry) && state.picked.size
     const context = { point, entry: picked ? null : entry, selection: picked }
@@ -2647,8 +2668,8 @@ function fileMenu(li, open, entry) {
     if (event.pointerType !== 'touch') return
     cancel()
     held = false
-    from = { x: event.clientX, y: event.clientY }
-    timer = setTimeout(() => { timer = null; if (li.isConnected) { held = true; show(from) } }, 500)
+    from = { x: event.clientX, y: event.clientY, pointerId: event.pointerId }
+    timer = setTimeout(() => { timer = null; if (li.isConnected) { held = true; show({ x: from.x, y: from.y }) } }, 500)
   })
   open.addEventListener('pointermove', (event) => {
     if (from && (Math.abs(event.clientX - from.x) > 8 || Math.abs(event.clientY - from.y) > 8)) cancel()
@@ -2656,6 +2677,7 @@ function fileMenu(li, open, entry) {
   open.addEventListener('pointerup', cancel)
   open.addEventListener('pointercancel', () => { cancel(); held = false })
   open.addEventListener('click', (event) => {
+    if (event.detail > 0 && event.pointerId === from?.pointerId) cancel()
     if (!held) return
     held = false
     event.stopImmediatePropagation()
@@ -2780,7 +2802,19 @@ function viewedWith(entry) {
   return { ...(among.length > 1 ? { among } : {}), ...(box && box.width > 0 ? { origin: { x: box.x, y: box.y, width: box.width, height: box.height } } : {}) }
 }
 
+// A chat document needs a text suffix. Keep its format for a bare stem; leave explicit names to the host.
+function documentName(name, entry) {
+  if (!name || name.includes('.')) return name
+  if (!entry) return name + '.md'
+  if (inCopy(entry) || !['text', 'json'].includes(entry.type)) return name
+  const dot = entry.name.lastIndexOf('.')
+  return name + (dot > 0 ? entry.name.slice(dot) : entry.suffix ?? '')
+}
+
 function startRename(li, entry) {
+  if (li.querySelector('.rename-input')) return
+  const heading = li === $('doc-title')
+  const handed = state.ctx.file?.id
   // Dragging in the field selects its text: the row is not dragged meanwhile.
   li.draggable = false
   const input = document.createElement('input')
@@ -2795,44 +2829,54 @@ function startRename(li, entry) {
     if (done) return
     done = true
     input.blur()
-    const name = input.value.trim()
+    const typed = input.value.trim()
+    const name = documentName(typed, entry)
+    const stillHere = () => input.isConnected && handed === state.ctx.file?.id
+    let renamed
     if (commit && name && name !== entry.name) {
       hideBanner()
       try {
-        await gugu.files.rename(entry, name)
+        renamed = await gugu.files.rename(entry, name)
       } catch (error) {
-        showBanner(error.code === 'name-taken' ? fmt(state.t.nameTaken, { name }) : failureText(error), 'error', false, error)
+        if (!stillHere()) return
+        showBanner(error.code === 'name-taken' ? fmt(state.t.nameTaken, { name: typed }) : failureText(error), 'error', false, error)
+        if (heading) {
+          done = false
+          input.setAttribute('aria-invalid', 'true')
+          input.focus()
+          return
+        }
       }
-      if (inWorkspace()) readAgain(entry)
     }
+    if (!stillHere()) return
+    if (heading) {
+      // A file opened on its own need not appear in the first page of the root folder.
+      if (state.shown?.id !== entry.id) return
+      const shown = renamed ?? state.shown
+      li.textContent = shown.name
+      if (state.current?.entry.id === entry.id) state.current.entry = shown
+      return showEntry(shown)
+    }
+    if (renamed && !inCopy(entry)) return heard({ kind: 'entries', entries: [renamed], gone: [] })
+    if (renamed) readAgain(entry)
     await refreshList()
   }
   input.onkeydown = (event) => {
+    if (event.key === 'Escape') event.stopPropagation()
+    if (event.isComposing || event.keyCode === 229) return
     if (event.key === 'Enter') finish(true)
     if (event.key === 'Escape') finish(false)
   }
-  input.onblur = () => finish(true)
+  input.oninput = () => input.removeAttribute('aria-invalid')
+  input.onblur = () => finish(!input.hasAttribute('aria-invalid'))
 }
 
-// A name not yet in the folder on screen, from a template (「新文档.md」, 「新建文件夹」): with 2, 3, … before its suffix.
+// The new folder is named immediately; a document waits for the person's name.
 function freeName(template) {
   const taken = new Set(inside(state.folder).map((e) => e.name.toLocaleLowerCase()))
   let name = template
-  for (let n = 2; taken.has(name.toLocaleLowerCase()); n++) name = template.replace(/(\.md)?$/, ` ${n}$1`)
+  for (let n = 2; taken.has(name.toLocaleLowerCase()); n++) name = `${template} ${n}`
   return name
-}
-
-async function createDoc() {
-  hideBanner()
-  try {
-    const name = freeName(state.t.newName)
-    const entry = await gugu.files.create({ chat: state.ctx.chat.id, name, ...(state.folder ? { folder: state.folder } : {}) }, '')
-    // Opened the way a click opens it, while the click that made it still counts as the person's gesture.
-    await openInHost(entry)
-    await refreshList()
-  } catch (error) {
-    showBanner(failureText(error), 'error', false, error)
-  }
 }
 
 // 子文件夹: a new folder in the one on screen, named straight away (its name field open on its row).
@@ -2850,13 +2894,16 @@ async function createFolder() {
   }
 }
 
-// New in a working copy: nothing is made until it has its name (a stray file there is a change in someone's repository).
+// New document or working copy entry: nothing is made until it has its name.
 // A row at the top with a field; Enter makes it, Esc leaves nothing. A name refused stays in the field to be changed.
 function startCreate(kind) {
   hideBanner()
   const li = Object.assign(document.createElement('li'), { className: 'file' })
   const input = Object.assign(document.createElement('input'), { className: 'rename-input' })
-  input.setAttribute('aria-label', kind === 'folder' ? state.t.newFolder : state.t.newFile)
+  const doc = kind === 'document'
+  const place = { ...rootPlace(), ...(state.folder ? { folder: state.folder } : {}) }
+  input.setAttribute('aria-label', doc ? state.t.newDoc : kind === 'folder' ? state.t.newFolder : state.t.newFile)
+  if (doc) input.placeholder = state.t.newName
   li.append(input)
   $('files-empty').hidden = true
   $('file-list').prepend(li)
@@ -2875,14 +2922,22 @@ function startCreate(kind) {
       return showBanner(state.t.invalidName, 'error')
     }
     busy = true
-    const place = { workspace: copyOf().id, ...(state.folder ? { folder: state.folder } : {}) }
+    hideBanner()
     try {
-      if (kind === 'folder') await gugu.files.mkdir({ workspace: place.workspace, path: state.folder ? `${state.folder}/${name}` : name })
-      const [entry] = kind === 'folder' ? [] : await gugu.files.upload(place, new File([], name))
+      let entry
+      if (doc) entry = await gugu.files.create({ ...place, name: documentName(name) }, '')
+      else if (kind === 'folder') await gugu.files.mkdir({ workspace: place.workspace, path: place.folder ? `${place.folder}/${name}` : name })
+      else [entry] = await gugu.files.upload(place, new File([], name))
+      if (doc && !input.isConnected) return
       input.blur()
+      if (doc) {
+        heard({ kind: 'entries', entries: [entry], gone: [] })
+        return openInHost(entry)
+      }
       await refreshList()
       if (entry) await openInHost(entry)
     } catch (error) {
+      if (!input.isConnected) return
       busy = false
       input.setAttribute('aria-invalid', 'true')
       input.focus()
@@ -2891,10 +2946,11 @@ function startCreate(kind) {
   }
   input.onkeydown = (event) => {
     event.stopPropagation()
+    if (event.isComposing || event.keyCode === 229) return
     if (event.key === 'Enter') void finish(true)
     if (event.key === 'Escape') void finish(false)
   }
-  input.onblur = () => { if (!input.hasAttribute('aria-invalid')) void finish(true) }
+  input.onblur = () => { if (doc || !input.hasAttribute('aria-invalid')) void finish(!doc) }
 }
 
 // The computer's files coming in by the page's own picker or a drop: File objects, sent in parts with real progress.
@@ -3233,8 +3289,24 @@ function bufferFile(cm, entry, initial, readOnly, source) {
   const { Transaction, StateEffect } = cm.state
   const outsideHistory = Transaction.addToHistory.of(false)
   let view = null
-  let parked = null
-  const docText = () => (view ? view.state.doc : parked?.doc)?.toString() ?? initial
+  let parked = cm.EditorState.create({ doc: initial })
+  let hasBound = false
+  const docText = () => (view?.state ?? parked).doc.toString()
+  const changed = () => { for (const listener of listeners) listener({}) }
+  // The source owns the buffer from its first read, before either view has finished loading.
+  source.attach({
+    text: docText,
+    apply(hunks) {
+      const changes = hunks.map(({ from, to, insert }) => ({ from, to, insert }))
+      if (view) view.dispatch({ changes, annotations: outsideHistory })
+      else {
+        const update = parked.update({ changes, annotations: outsideHistory })
+        parked = update.state
+        anchors.moved(update.changes)
+        changed()
+      }
+    },
+  })
   return {
     type: isMarkdownName(entry.name) ? 'text' : 'source',
     readOnly,
@@ -3255,12 +3327,14 @@ function bufferFile(cm, entry, initial, readOnly, source) {
     },
     bind(editor) {
       view = editor
-      if (parked) {
-        view.setState(parked)
-        parked = null
+      const buffer = parked
+      parked = null
+      if (hasBound) {
+        view.setState(buffer)
         return () => undefined
       }
-      view.dispatch({ changes: { from: 0, insert: initial }, annotations: outsideHistory })
+      hasBound = true
+      view.dispatch({ changes: { from: 0, insert: buffer.doc }, annotations: outsideHistory })
       view.dispatch({ effects: StateEffect.appendConfig.of([
         cm.EditorState.readOnly.of(readOnly),
         cm.EditorView.editable.of(!readOnly),
@@ -3268,22 +3342,9 @@ function bufferFile(cm, entry, initial, readOnly, source) {
           if (!update.docChanged) return
           anchors.moved(update.changes)
           source.edited()
-          for (const listener of listeners) listener({})
+          changed()
         }),
       ]) })
-      source.attach({
-        text: docText,
-        apply: (hunks) => {
-          const changes = hunks.map(({ from, to, insert }) => ({ from, to, insert }))
-          if (view) view.dispatch({ changes, annotations: outsideHistory })
-          else {
-            const update = parked.update({ changes, annotations: outsideHistory })
-            parked = update.state
-            anchors.moved(update.changes)
-            source.edited()
-          }
-        },
-      })
       return () => undefined
     },
   }
@@ -3360,13 +3421,12 @@ async function openWhole(entry, token, maxBytes, first = null) {
   current.readOnlyNote = first?.exact === false
   current.jsonApply = () => saveWhole(current)
   current.jsonDiscard = () => source.discard()
-  const stopWatching = gugu.files.onChanged(entry.workspace ? { workspace: entry.workspace, id: entry.id } : { chat: entry.chat }, (change) => {
+  current.stopWatching = gugu.files.onChanged(entry.workspace ? { workspace: entry.workspace, id: entry.id } : { chat: entry.chat }, (change) => {
     const here = change.kind === 'resync' || change.gone?.includes(entry.id) || (change.changes ?? change.entries ?? []).some((c) => (c.id ?? c.path) === entry.id)
     if (!here) return
     // Its machine is back: the save it could not take is taken now, so "cannot be reached" does not outlive the outage.
     void (change.kind === 'resync' && current.saveOwed && state.current === current ? source.retrySave() : source.refresh())
-  })
-  current.stopWatching = stopWatching
+  }, entry.workspace ? { onReady: () => source.refresh() } : undefined)
   await showWhole(current)
 }
 
@@ -3451,6 +3511,7 @@ function showSourceState(current) {
   }
   if (state.current !== current) return
   document.body.classList.toggle('json-dirty', source.dirty)
+  if (state.picks.length) requestAnimationFrame(placeSelection)
   showSyncWord()
   const note = source.deleted ? state.t.deletedHere : source.tooLarge !== null ? fmt(state.t.grewTooLarge, { size: sizeOf(source.tooLarge) }) : null
   // A failed save's words stay until a save goes through.
@@ -3597,6 +3658,7 @@ function placeSelection() {
   const bar = $('sel-bar')
   bar.hidden = !shown || picksInPreview || !state.current?.view || state.current.view.state.readOnly
   if (bar.hidden) return
+  if (touchPane?.matches) return bar.removeAttribute('style')
   // Above the selection: the host's menu opens under it.
   const gap = 6
   const above = at.top - gap - bar.offsetHeight >= gap
@@ -3610,11 +3672,14 @@ function showToHost(shown) {
   if (!gugu.files.showSelection) return
   const current = state.current
   const picked = shown && current ? state.picks.filter((pick) => pick.lines && pick.text) : []
-  gugu.files.showSelection(picked.length ? {
+  const header = $('doc-selection')
+  header.toggleAttribute('data-file-selection-header', !!touchPane?.matches)
+  const located = !document.body.classList.contains('json-dirty') && !current?.view?.composing && picked.length === state.picks.length
+  gugu.files.showSelection(shown && current && state.picks.length ? {
     file: current.entry,
-    text: picked.map((pick) => pick.text).join('\n'),
+    text: state.picks.map((pick) => pick.text).join('\n'),
     // Each range its place, as a pill's link writes lines; the host names them (「第 3–4 行」).
-    places: picked.slice(0, 8).map(({ lines: [first, last] }) => ({ at: { lines: first === last ? `${first}` : `${first}-${last}` } })),
+    places: (located ? picked : []).map(({ lines: [first, last] }) => ({ at: { lines: first === last ? `${first}` : `${first}-${last}` } })),
     ...(current.file.type === 'text' ? {} : { code: true }),
     rect: { x: shown.from.left, y: shown.from.top, width: Math.max(0, (shown.at.right ?? shown.at.left) - shown.from.left), height: Math.max(0, shown.at.bottom - shown.from.top) },
   } : null)
@@ -3636,11 +3701,12 @@ function selectionWatch(cm) {
   })
 }
 
+bindPreviewMathCopy($('preview-doc'))
 // The preview's selection is the page's own; its lines are the source lines its ends fall on (`previewSelectionLines`),
 // its words a formula's TeX once (`previewSelectionText`).
 document.addEventListener('selectionchange', () => {
   const picked = document.getSelection()
-  if (picked && !picked.isCollapsed && $('preview').contains(picked.anchorNode)) {
+  if (picked && !picked.isCollapsed && $('preview').contains(picked.anchorNode) && $('preview').contains(picked.focusNode)) {
     const range = picked.getRangeAt(picked.rangeCount - 1)
     const pick = { text: previewSelectionText(range), lines: previewSelectionLines(range) }
     showSelection([pick], () => (range.endContainer.isConnected ? ([...range.getClientRects()].at(-1) ?? range.getBoundingClientRect()) : null), true, () => range.startContainer.isConnected ? range.getClientRects()[0] ?? range.getBoundingClientRect() : null)
@@ -3649,6 +3715,9 @@ document.addEventListener('selectionchange', () => {
   }
 })
 document.addEventListener('scroll', placeSelection, true)
+for (const type of ['compositionstart', 'compositionend']) document.addEventListener(type, () => {
+  if (state.picks.length) requestAnimationFrame(placeSelection)
+})
 
 // A place as the pill a cite makes (#7238): its lines (`at`: `{ lines, h }` — h finds them again once the file changes),
 // named by them; the file's name before them is gugu's. A preview block without lines names none: it points at the file.
@@ -5023,7 +5092,7 @@ function start() {
   $('page-back').onclick = () => navigate(-1)
   // Upload is one of what 「+」 adds here (owner 11-10: no button of its own beside it).
   $('new-doc').onclick = () => toggleMenu($('new-doc'), inWorkspace() ? makeHereItems()
-    : [[state.t.newDoc, createDoc], [state.t.newFolder, createFolder], { text: state.t.upload, disabled: state.uploading, run: () => uploadFiles() },
+    : [[state.t.newDoc, () => startCreate('document')], [state.t.newFolder, createFolder], { text: state.t.upload, disabled: state.uploading, run: () => uploadFiles() },
       { separator: true }, { text: state.t.folderRules, run: () => showRulesDialog() }])
   $('empty-upload').onclick = () => (inWorkspace() ? pickUpload() : uploadFiles())
   // The computer's files dropped on the list: into the folder on screen (a folder's row takes them itself, dropOnto).
@@ -5049,6 +5118,9 @@ function start() {
   $('rules-dialog').addEventListener('keydown', (event) => {
     if (event.key === 'Escape') closeRulesDialog()
   })
+  $('doc-title').ondblclick = () => {
+    if (state.shown && canRename(state.shown)) startRename($('doc-title'), state.shown)
+  }
   $('more').onclick = () => {
     const entry = state.shown
     // 对照 (side by side) is the open text's third way to show itself: a checked item here, where the pane has room.
@@ -5057,11 +5129,13 @@ function start() {
     if (entry) showFileMenu($('more'), entry, (yes) => [...split, ...fileMenuItems($('doc-title'), entry, { canDelete: yes, head: true })], { file: touchPane?.matches && !inCopy(entry) ? entry : undefined })
   }
   document.addEventListener('pointerdown', (event) => {
+    clearTimeout(openingName)
     // A press on the control of the open menu: its click closes the menu (the host's menu may already have closed itself).
     state.menuPressed = state.menuAnchor?.contains(event.target) ? state.menuAnchor : null
     if (state.menuAnchor && !state.menuAnchor.contains(event.target)) closeMenu()
   })
   document.addEventListener('keydown', (event) => {
+    clearTimeout(openingName)
     if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key === 's' && state.current?.source) {
       event.preventDefault()
       void saveWhole(state.current)

@@ -15,9 +15,12 @@ import type { CloudAppMarket } from './market-catalog';
  * leaves an update needing consent (#L2269-L2312). The update is the one 「更新」 runs (`installExtensionFromMarket`), its
  * yes the press it would be (`return`, then `given` on these bytes): no second way to land an App.
  *
- * When: whenever the market's index comes in changed (opening the 「App」 page, an install), and once a start — no timer
- * (product spec: ❌ 轮询; gugu's own update restarts it often enough). An App with a page open is not changed under it
- * (owner 11-30): it waits for its last page to close (`pageClosed`), so the next open is the new version.
+ * When: whenever the market's index comes in changed — opening the 「App」 page, an install, once a start, and any read of
+ * an index older than its max-age (market-snapshot.ts), an agent using an App's program among them — no timer (product
+ * spec: ❌ 轮询). An App with a page open is not changed under it
+ * (owner 11-30): it waits for its last page to close (`pageClosed`), so the next open is the new version. A program call
+ * under way is not cut either: the upgrade retires the old program once its last call is answered (app-programs.ts
+ * `retireAppPrograms`), and the next call starts the new one.
  * What a pass did, and what waits for the person, goes to the window as one notice each (`appsAutoUpdatedChannel`).
  */
 
@@ -110,14 +113,15 @@ export function autoUpdateApps(): Promise<void> {
 
 /**
  * At boot, for the hosts that keep Apps — the desktop and 咕咕 server (`browserFeatures`, as first-run): the index is asked
- * for once, and every time it comes in changed a pass follows. 咕咕 server has no window to ask the index for: this is its
- * only way to get updates, and its Apps are agents' tools nobody presses 「更新」 for.
+ * for once, and every time it comes in changed a pass follows. 咕咕 server has no window to ask the index for, and its Apps
+ * are agents' tools nobody presses 「更新」 for: an agent using one is its read of the market (`onAppProgramUse`).
  */
 export function autoUpdateAtBoot(browserFeatures: boolean): void {
   if (!browserFeatures) return;
   void (async () => {
     const market = (await import('./market-catalog-root')).cloudAppMarket();
     (await import('./app-bridge')).onLastPageClosed(pageClosed);
+    (await import('./app-programs')).onAppProgramUse(() => market.freshen());
     market.onRefreshed((refreshed) => {
       if (refreshed.outcome === 'changed') void autoUpdateApps();
     });

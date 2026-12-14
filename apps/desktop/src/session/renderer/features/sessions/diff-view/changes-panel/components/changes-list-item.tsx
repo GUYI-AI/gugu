@@ -39,6 +39,7 @@ export const ChangesListItem = forwardRef<HTMLButtonElement, ChangesListItemProp
           className
         )}
         tabIndex={0}
+        data-region-row=""
         ref={ref}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') {

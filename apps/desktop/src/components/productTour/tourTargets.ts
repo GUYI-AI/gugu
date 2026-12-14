@@ -61,7 +61,7 @@ const sameRect = (a?: DOMRect | null, b?: DOMRect | null) =>
  * 一步指着的元素和它此刻的框。`find` 界面一变就重找(弹窗开合、侧栏展开、淡入淡出结束),目标换了或挪了,高亮、卡片、箭头在同一帧里跟上
  * (规范 2.3)。`pending` 为真时找不到先不算「没有」(还在出来的路上)。`key` 换了就是另一步,从头量。
  */
-export function useElementTarget<T extends Target>(key: string, find: () => T | null, options: { pending?: () => boolean } = {}): { target: T | null; rect: DOMRect | null; measured: boolean } {
+export function useElementTarget<T extends Target>(key: string, find: () => T | null, options: { pending?: () => boolean } = {}): { target: T | null; rect: DOMRect | null; reachRect?: DOMRect; measured: boolean } {
   const [measurement, setMeasurement] = useState<Measurement<T> | null>(null)
   useLayoutEffect(() => {
     let frame = 0
@@ -110,6 +110,6 @@ export function useElementTarget<T extends Target>(key: string, find: () => T | 
     }
   }, [key]) // eslint-disable-line react-hooks/exhaustive-deps -- `find` and `options` belong to `key`: a new key is the only new target
   return measurement?.key === key
-    ? { target: measurement.target, rect: measurement.rect, measured: true }
+    ? { target: measurement.target, rect: measurement.rect, reachRect: measurement.reachRect, measured: true }
     : { target: null, rect: null, measured: false }
 }

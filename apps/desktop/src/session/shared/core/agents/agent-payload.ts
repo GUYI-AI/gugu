@@ -59,7 +59,7 @@ export type {
 } from '@gugu/session-core/deps/runtime/types';
 
 /** Per-registry version shown next to each source row. Desktop-only; not part of the runtime model. */
-export type InstallSourceVersion = {
+type InstallSourceVersion = {
   version: string | null;
   outdated: boolean;
   /**
@@ -82,12 +82,12 @@ export type AgentUpdateStrategy = { kind: 'package-manager' } | { kind: 'none' }
 
 type AgentUninstallStrategy = { kind: 'package-manager' } | { kind: 'none' };
 
-export type AgentHostDependencyInfo = {
+type AgentHostDependencyInfo = {
   updates: { kind: 'supported'; update: AgentUpdateStrategy } | { kind: 'none' };
   uninstall?: AgentUninstallStrategy;
 };
 
-export type AgentModelOption = {
+type AgentModelOption = {
   name: string;
   description?: string;
   modelFeatures?: {
@@ -105,7 +105,7 @@ type AgentEffortOption = {
   description?: string;
 };
 
-export type AgentEffortCapability =
+type AgentEffortCapability =
   | { kind: 'model-catalog' }
   | { kind: 'none' }
   | {
@@ -250,6 +250,8 @@ export function agentSupportsPermissionMode(
   /** 会话跑在哪条腿;给了就只认这条腿兑现得了的档(见 `autoApprove.modes[*].legs`)。 */
   leg?: 'acp' | 'tui',
 ): boolean {
+  // 「用 agent 自己的设置」不需要声明:有权限控制的 agent 都能「什么都不下发」。
+  if (mode === 'own') return capabilities?.autoApprove.kind === 'supported';
   const entry = capabilities?.autoApprove.modes?.[mode];
   return !!entry && (!leg || !entry.legs || entry.legs.includes(leg));
 }

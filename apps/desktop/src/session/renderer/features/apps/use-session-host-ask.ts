@@ -6,7 +6,7 @@ import { appInstallAskOf } from '@shared/extensions/host-actions';
 import { deviceCapabilityAskOf } from '@shared/device-capability-ask';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { toast } from '@renderer/lib/hooks/use-toast';
-import { events, rpc, rpcOn } from '@renderer/lib/ipc';
+import { events, rpcOn } from '@renderer/lib/ipc';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { log } from '@renderer/utils/logger';
@@ -114,8 +114,9 @@ function askOf(settlements: Readonly<Record<string, Settlement>>, sources: reado
 export function useHostAskBand(
   sessionId: string | null,
   session: { status: string | null; detail: string | null } | null | undefined,
-  held?: Readonly<Record<string, Settlement>> | null,
-): { request: ComposerPermissionRequest; resolve: (optionId: string | null) => void } | null {
+  held: Readonly<Record<string, Settlement>> | null | undefined,
+  restoreNote: (text: string) => void,
+): { request: ComposerPermissionRequest; resolve: (optionId: string | null, note?: string) => Promise<void> | undefined } | null {
   const { translate } = useSessionMessages();
   const ask = useSessionHostAsk(held || sessionWaitsOnApproval(session) ? sessionId : null, HOST_APPROVALS, false, held);
   const install = appInstallAskOf(ask?.origin);
@@ -124,14 +125,17 @@ export function useHostAskBand(
   const machineId = sessionId ? machineRegistry.machineOf(sessionId) : null;
   const machine = machineId ? remoteHostsStore.device(machineId)?.label ?? machineId : undefined;
   const resolve = useCallback(
-    (optionId: string | null) => {
+    (optionId: string | null, note?: string) => {
       if (!optionId || !sessionId || !itemId || (!install && !capability)) return;
       const respond = async (answer: { optionId: string; digest?: string }) => {
-        const result = await rpc.sessionTimeline.sessionRespond({ conversationId: sessionId, itemId, kind: 'permission', by: 'desktop', ...answer });
-        if (!result.ok) throw Object.assign(new Error(result.error.message), { code: result.error.code });
+        const result = await rpcOn(machineId).sessionTimeline.sessionRespond({ conversationId: sessionId, itemId, kind: 'permission', by: 'desktop', ...answer, ...(note ? { note } : {}) });
+        if (!result.ok) {
+          if (note && result.error.code === 'note_not_sent') restoreNote(note);
+          throw Object.assign(new Error(result.error.message), { code: result.error.code });
+        }
         return result;
       };
-      void (install ? answerAppInstall({ itemId, ask: install, optionId, machine, respond }) : respond({ optionId }))
+      return (install ? answerAppInstall({ itemId, ask: install, optionId, machine, respond }) : respond({ optionId }))
         .then((result) => {
           if (answeredTooLate(result)) toast({ title: translate('apps.consentNoLongerWaiting') });
         })
@@ -144,7 +148,7 @@ export function useHostAskBand(
           toast({ title, variant: 'destructive' });
         });
     },
-    [sessionId, itemId, install, capability, machine, translate]
+    [sessionId, itemId, install, capability, machine, machineId, restoreNote, translate]
   );
   if (!ask || (!install && !capability)) return null;
   const words = install ? appInstallWords(install, translate, machine) : deviceCapabilityWords(capability!, translate, machine);
@@ -153,7 +157,6 @@ export function useHostAskBand(
     request: {
       requestId: ask.itemId,
       title: words.title,
-      statusLabel: translate('composer.awaitingApproval'),
       options: (ask.options ?? []).map((option) => ({
         optionId: option.optionId,
         name: option.name,

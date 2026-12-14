@@ -7,10 +7,7 @@ import {
 import { SUBSCRIPTION_KEEPALIVE_MS } from '@gugu/session-core/session-record/contract'
 import { dataClient } from '../lib/supabase'
 import { getAgentPresenceSnapshot } from '../lib/agentPresenceStore'
-import {
-  subscribeAuthenticatedRealtimeChannel,
-  unsubscribeAuthenticatedRealtimeChannel,
-} from '../lib/realtimeChannel'
+import { listenTo } from '../lib/connection'
 
 /**
  * MessagePreview(#6357)订阅端:卡片开着才订,节拍同手机会话页(25s 保活、宿主 90s 拆)。
@@ -123,34 +120,20 @@ export function useAgentMessagePreview(
       })
     }
 
-    const channel = subscribeAuthenticatedRealtimeChannel(
-      () =>
-        dataClient
-          .channel(messagePreviewTopic(chatId, agentId), {
-            config: { private: true, broadcast: { self: false, ack: false } },
-          })
-          .on('broadcast', { event: MESSAGE_PREVIEW_EVENT }, (message: { payload?: unknown }) => {
-            if (isPayloadFor(message.payload, chatId, agentId)) accept(message.payload)
-          }),
-      `message-preview:${chatId}:${agentId}`,
-      {
-        shouldSubscribe: () => active,
-        reconnectWhenIdle: false,
-        onSubscribed: () => {
-          if (!active) return
-          // 重连后再请求一次(幂等):断线期间宿主可能已经拆了这份。
-          void request(requested ? 'keepalive' : 'subscribe')
-          requested = true
-          if (!keepalive) keepalive = setInterval(() => void request('keepalive'), SUBSCRIPTION_KEEPALIVE_MS)
-        },
-      },
-    )
+    const stop = listenTo(messagePreviewTopic(chatId, agentId), MESSAGE_PREVIEW_EVENT, (payload) => {
+      if (isPayloadFor(payload, chatId, agentId)) accept(payload)
+    }, (again) => {
+      // 重连后再请求一次(幂等):断线期间宿主可能已经拆了这份。
+      void request(again ? 'keepalive' : 'subscribe')
+      requested = true
+      if (!keepalive) keepalive = setInterval(() => void request('keepalive'), SUBSCRIPTION_KEEPALIVE_MS)
+    })
 
     return () => {
       active = false
       clearTimeout(firstPayloadTimer)
       if (keepalive) clearInterval(keepalive)
-      unsubscribeAuthenticatedRealtimeChannel(channel)
+      stop()
       if (requested) void request('unsubscribe')
     }
   }, [subject, chatId, agentId])

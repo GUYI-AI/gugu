@@ -205,7 +205,7 @@ export async function subscribe(
     const next = changes?.providerSessionId;
     const moved = changes?.nativeRecordPath === true || (attached.entry.standIn
       ? recordReadable(input.conversationId)
-      : typeof next === 'string' && !!attached.entry.providerSessionId && next !== attached.entry.providerSessionId);
+      : next !== undefined && next !== attached.entry.providerSessionId);
     if (moved) follow();
   });
 

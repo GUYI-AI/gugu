@@ -177,7 +177,7 @@ export async function setMode(store: SettingsHost, modeId: string): Promise<Live
     }
     const setting = result.data;
     clearPending();
-    if (setting.status === 'restart_required') return { kind: 'restart-required', requestedValue: setting.requestedValue };
+    if (setting.status === 'restart_required') return { kind: 'restart-required', requestedValue: setting.requestedValue, launchPermissions: setting.launchPermissions };
     // Save the provider's applied value.
     await recordLiveSetting(store, { dimension: 'permission', modeId: setting.effectiveValue });
   } catch (error: unknown) {

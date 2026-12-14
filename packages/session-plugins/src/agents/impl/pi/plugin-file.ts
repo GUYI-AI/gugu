@@ -10,6 +10,24 @@ export const GUGU_PI_MCP_SERVERS_ENV = 'GUGU_PI_MCP_SERVERS';
  */
 export const GUGU_PI_AUTONOMY_ENV = 'GUGU_PI_AUTONOMY';
 
+/**
+ * 这条会话自己的平台中转地址,与它在 models.json 里的 provider id。
+ *
+ * models.json 在每条腿一份的配置根里(`piAgentDir`),同一个 agent 的并发会话共用;而中转地址带着**这条会话的 route**。
+ * 写进 models.json 就会被下一条会话覆盖,前一个 pi 下次 `refresh()` 读到别人的 route —— 用量记到别人头上。
+ * pi 的 `baseUrl` 不展开 `${ENV}`(`core/provider-composer.ts`),但扩展 API `registerProvider(id, { baseUrl })`
+ * 「只给 baseUrl = 覆盖已有 provider 的地址」(`core/extensions/types.ts` 的 registerProvider 注释),叠在 models.json
+ * 之上、`refresh()` 后仍在(`core/model-runtime.ts` 的 `extensionProviders`)。⇒ 地址按进程从环境里来,models.json 里那份
+ * 对所有会话都一样(`PI_PLATFORM_BASE_URL_UNSET`)。
+ */
+export const GUGU_PI_PLATFORM_BASE_URL_ENV = 'GUGU_PI_PLATFORM_BASE_URL';
+export const GUGU_PI_PLATFORM_PROVIDER_ENV = 'GUGU_PI_PLATFORM_PROVIDER';
+/**
+ * models.json 里平台 provider 的 baseUrl:与会话无关的同一个值。扩展没把真地址叠上去时,请求打到 discard 端口、当场连不上
+ * —— 响亮失败,❌ 悄悄打到别的会话的 route 上。
+ */
+export const PI_PLATFORM_BASE_URL_UNSET = 'http://127.0.0.1:9/gugu-pi-platform-base-url-is-set-by-the-gugu-extension';
+
 export const PI_EXTENSION_CONTENT = `\
 import type { ExtensionAPI, McpServerConfig } from '@earendil-works/pi-coding-agent';
 
@@ -96,6 +114,12 @@ function waitKindOfPrompt(kind: unknown): 'approval' | 'question' | 'dialog' {
 
 export default function (pi: ExtensionAPI) {
   for (const { name, ...config } of readMcpServers()) pi.registerMcpServer(name, config);
+  const platformBaseUrl = process.env.${GUGU_PI_PLATFORM_BASE_URL_ENV};
+  if (platformBaseUrl) {
+    const provider = process.env.${GUGU_PI_PLATFORM_PROVIDER_ENV};
+    if (!provider) throw new Error('Gugu Pi platform base URL is set without its provider id');
+    pi.registerProvider(provider, { baseUrl: platformBaseUrl });
+  }
   let runOutcome: RunOutcome = { kind: 'completed' };
   let promptSeq = 0;
   const openPrompts: string[] = [];

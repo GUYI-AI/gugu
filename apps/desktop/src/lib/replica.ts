@@ -1,6 +1,7 @@
-import { QueryClient, QueryObserver, focusManager, hashKey, keepPreviousData, replaceEqualDeep, useIsFetching, useQueries, useQuery, type Query, type QueryCacheNotifyEvent, type QueryFunctionContext, type QueryKey, type UseQueryResult } from '@tanstack/react-query'
+import { CancelledError, QueryClient, QueryObserver, hashKey, keepPreviousData, onlineManager, replaceEqualDeep, useIsFetching, useQueries, useQuery, type Query, type QueryCacheNotifyEvent, type QueryFunctionContext, type QueryKey, type QueryOptions, type UseQueryResult } from '@tanstack/react-query'
 import { useMemo, useRef, useSyncExternalStore } from 'react'
 import { observeRendererSession } from './sessionPublication'
+import { link } from './connection/link'
 import { recordSnapshotRefusal } from './perfCounters'
 import { replicaNetwork } from './replicaNetwork'
 import { rendererLogger } from './log'
@@ -65,6 +66,12 @@ export function retryOf(reading: Reading<unknown>): (() => void) | undefined {
 
 type Scope = 'account' | 'device'
 
+/**
+ * `log`: the account log (lib/account/accountLog). `events`: an event of the account's own channel that the log does not keep.
+ * `head`: a group's head channel; who draws the entry hears it stand again (topicLineChanges `all`) and reads it.
+ */
+type Teller = 'log' | 'events' | 'head'
+
 type Later<A extends unknown[]> = A extends unknown[] ? A : never
 
 type Definition<A extends unknown[], V> = {
@@ -90,18 +97,16 @@ type Definition<A extends unknown[], V> = {
    * out must read as "not read yet" to every reader; the restored entry is read again at once, as any restored one.
    */
   persist?: { maxBytes: number; maxEntries: number; kept?: (value: V) => V }
-  /**
-   * Read again when the window comes back to the foreground: past `fresh`, or always for a model kept current by a push
-   * (`fresh: Infinity`), whose feed may have missed what changed while the window was in the background.
-   */
-  refreshOnFocus?: boolean
+  /** What tells that its entries changed (@@@told-again), where it differs, per entry. Left out: nothing tells. */
+  toldBy?: Teller | ((...args: Later<A>) => Teller | undefined)
   /** `refresh` shares a read already on its way instead of cancelling it (for reads that are retried and polled). */
   refreshJoinsRead?: boolean
   /** Read again this often while a surface shows it (ms); a function (value, failure, arguments) decides per entry (false = not now). */
   refreshEvery?: number | ((value: NoInfer<V> | undefined, error: Error | null, ...args: Later<A>) => number | false)
   /**
-   * `always`: read even while the browser says offline — a read that goes to this device (main, the local library) fails
-   * loud instead of waiting unknown. A function decides per entry. Default: `always` for `device`, `online` for `account`.
+   * `always`: read even while the link to the backend is down, and fail loud instead of waiting unknown: what this device
+   * answers (main, the local library), and what a machine answers, whose line (ssh, this phone's own host) is another one.
+   * A function decides per entry. Default: `always` for `device`, `online` for `account`.
    */
   networkMode?: 'online' | 'always' | ((...args: Later<A>) => 'online' | 'always')
   /**
@@ -173,24 +178,69 @@ const readFromKey = async (context: QueryFunctionContext) => {
   return queryClient.getQueryData(queryKey)
 }
 
-export const queryClient: QueryClient = new QueryClient({ defaultOptions: { queries: { queryFn: readFromKey } } })
+export const queryClient: QueryClient = new QueryClient({ defaultOptions: { queries: { queryFn: readFromKey, refetchOnReconnect: false, refetchOnWindowFocus: false } } })
 
 /**
- * The app's returns to the foreground (`refreshOnFocus`): `watch(back)` calls `back` once each time the person comes back
- * to the app after having left it, and returns its stop. Installed by the app's entry (lib/foregroundReturn.ts); without
- * it, react-query's own page visibility applies. It only says "back": whether the app is in the foreground for polling
- * stays the page's visibility (a poll keeps running while another application has the focus).
+ * @@@told-again - an account's entry is current as long as what tells of its changes is not broken, and is read once when
+ * that stands again: on screen at once, elsewhere when it is next shown. Coming back to the app is no reason to read.
+ *   - nothing tells (the default): when the link is back. A value that never changes (`fresh: Infinity`) is not read again,
+ *     only a read that failed.
+ *   - `toldBy`: when that stands again, not before, or what is said in between is lost (lib/account: accountLog, followAccountEvents).
+ * What this computer or another machine answers (`networkMode: 'always'`) is no matter of the backend's link: only a failure is read again.
  */
-export function readOnReturn(watch: (back: () => void) => () => void): void {
-  focusManager.setEventListener((handleFocus) => watch(() => handleFocus()))
+export async function readToldAgain(teller: Teller | undefined, which: (query: Query) => boolean = () => true): Promise<void> {
+  const owner = account.id
+  if (!owner) return
+  const tellerOf = ({ toldBy }: Definition<unknown[], unknown>, query: Query) => typeof toldBy === 'function' ? toldBy(...query.queryKey.slice(2)) : toldBy
+  const due = (definition: Definition<unknown[], unknown>) => (query: Query): boolean => which(query) && (query.state.status === 'error'
+    || (tellerOf(definition, query) === teller && (query.options as { networkMode?: string }).networkMode !== 'always' && (teller !== undefined || definition.fresh !== Infinity)))
+  const told = [...definitions.values()].filter(({ scope, toldBy }) => scope === 'account' && (toldBy === teller || (teller === undefined && typeof toldBy === 'function')))
+  await Promise.all(told.map((definition) => refreshWhere(definition, { queryKey: [definition.name, owner], predicate: due(definition) })))
+  const failed = told.flatMap(({ name }) => queryClient.getQueryCache().findAll({ queryKey: [name, owner], type: 'active', predicate: (query) => query.state.status === 'error' }))[0]
+  if (failed) throw failed.state.error
 }
 
-/** Hear the returns `readOnReturn` reports (the same moment `refreshOnFocus` models read), for a follower outside React. */
-export function onReturn(listener: () => void): () => void {
-  return focusManager.subscribe((focused) => { if (focused) listener() })
-}
-
+// Whether a read may go out is the link's word, and nobody else's: the browser's own `online` is late or never comes when
+// the machine does not say it, while one answered request has proved the link. In doubt a read goes: its answer settles it.
+onlineManager.setEventListener((setOnline) => {
+  setOnline(link.state() !== 'down')
+  return link.onChange(() => { if (link.state() === 'down') setOnline(false) })
+})
+link.onReadAgain(() => {
+  // Those that waited for the link go now: that is their read.
+  const waited = new Set(queryClient.getQueryCache().findAll({ fetchStatus: 'paused' }))
+  onlineManager.setOnline(true)
+  // One already out was asked for while it was down, and is this return's read: unless it goes with the old connection.
+  for (const query of queryClient.getQueryCache().findAll({ fetchStatus: 'fetching', predicate: readSinceBreak })) {
+    if (query.options.networkMode !== 'always') void markReadAgain(query, true)
+  }
+  readToldAgain(undefined, (query) => !waited.has(query) && !readSinceBreak(query)).catch(() => undefined) // each reading says its own failure
+})
 queryClient.mount()
+
+/**
+ * @@@asked-for - what goes by itself waits for a link that is down. What a person asks for (a page opened, a retry, a pull)
+ * is sent once all the same: without a socket nothing else would ever find the backend answering again. Answered, the
+ * link is back; not answered, it waits with the others.
+ */
+function asked<O extends QueryOptions>(options: O): O {
+  if (link.state() !== 'down' || options.networkMode !== 'online') return options
+  const again = options.retry as (failures: number, error: Error) => boolean
+  const delay = (options.retryDelay ?? ((failures: number) => Math.min(1_000 * 2 ** failures, 30_000))) as (failures: number, error: Error) => number
+  return { ...options, networkMode: 'offlineFirst',
+    retry: (failures: number, error: Error) => link.state() === 'down' || again(failures, error),
+    retryDelay: (failures: number, error: Error) => link.state() === 'down' ? 0 : delay(failures, error) }
+}
+function ask(query: Query | undefined): void {
+  if (!query || link.state() !== 'down' || query.state.fetchStatus !== 'paused') return
+  void query.cancel({ silent: true }) // whoever waits for it gets the new one's answer
+  query.fetch(asked(query.options)).catch(() => undefined)
+}
+
+/** At which break of the link each entry's last read began: one sent since the last is not read again for the return it proved. */
+const begun = new WeakMap<Query, number>()
+const readSinceBreak = (query: Query): boolean => begun.get(query) === link.breaks() && (query.state.fetchStatus !== 'idle' || query.state.status === 'success')
+
 /**
  * The failure of a read that has no value, kept while it is read again: react-query empties `error` when the next read
  * starts, turning it back into unknown — a surface remounting on unknown would loop. An answer (or a reset) clears it.
@@ -201,15 +251,16 @@ const lastFailure = new Map<string, Error>()
  * First reads a refresh came during: read once more when their attempt answers; `done` settles when
  * that read does (what the refreshes await). Refreshes in one moment share it.
  */
-const readAgainAfter = new Map<string, { done: Promise<void>; settle: () => void }>()
+const readAgainAfter = new Map<string, { done: Promise<void>; settle: () => void; unlessRead?: boolean }>()
 
-function markReadAgain(query: Query): Promise<void> {
+/** `unlessRead`: only if that attempt fails. */
+function markReadAgain(query: Query, unlessRead = false): Promise<void> {
   let marked = readAgainAfter.get(query.queryHash)
   if (!marked) {
     let settle!: () => void
-    marked = { done: new Promise<void>((resolve) => { settle = resolve }), settle }
+    marked = { done: new Promise<void>((resolve) => { settle = resolve }), settle, unlessRead }
     readAgainAfter.set(query.queryHash, marked)
-  }
+  } else if (!unlessRead) marked.unlessRead = false
   return marked.done
 }
 
@@ -217,6 +268,7 @@ function followReadAgain(query: Query, action: string): void {
   const marked = readAgainAfter.get(query.queryHash)
   if (!marked || (action !== 'success' && action !== 'error' && action !== 'failed')) return
   readAgainAfter.delete(query.queryHash)
+  if (action === 'success' && marked.unlessRead) { marked.settle(); return }
   // An attempt that failed and waits to be retried is not waited for: the read the refresh announced runs now.
   if (action === 'failed') void query.cancel({ silent: true })
   void Promise.resolve().then(() => queryClient.refetchQueries({ queryKey: query.queryKey, exact: true }, { cancelRefetch: false }))
@@ -232,6 +284,9 @@ type ReplicaCacheEvent = { query: Query } & (
 queryClient.getQueryCache().subscribe((event: ReplicaCacheEvent) => {
   if (event.type === 'updated' && event.action.type === 'error' && event.query.state.data === undefined) lastFailure.set(event.query.queryHash, event.action.error)
   if ((event.type === 'updated' && event.action.type === 'success') || event.type === 'removed') lastFailure.delete(event.query.queryHash)
+  if (event.type === 'updated' && (event.action.type === 'fetch' || event.action.type === 'continue')) begun.set(event.query, link.breaks())
+  // Somebody begins to look at it; its own read is begun right after.
+  if (event.type === 'observerAdded' && event.query.getObserversCount() === 1) queueMicrotask(() => ask(event.query))
   if (event.type === 'updated') followReadAgain(event.query, event.action.type)
   if (event.type === 'removed') { readAgainAfter.get(event.query.queryHash)?.settle(); readAgainAfter.delete(event.query.queryHash) }
   const name = String(event.query.queryKey[0])
@@ -588,7 +643,7 @@ export type Replica<A extends unknown[], V> = {
   entries(...args: Partial<A>): Entry<A, V>[]
   /** Whether a read of this entry is on its way now (a one-moment decision, e.g. whether a change predates it). */
   isFetching(...args: A): boolean
-  /** Whether a surface shows this entry now (a read that fails for nobody needs no more work to say why). */
+  /** Whether a surface that reads this entry shows it now (a read that fails for nobody needs no more work to say why). */
   isShown(...args: A): boolean
   /** Drop what is shown for these arguments (unknown again) and read again where it is shown; never throws. */
   reset(...args: A): Promise<void>
@@ -613,9 +668,9 @@ async function refreshWhere(definition: Definition<unknown[], unknown>, filters:
   // refreshes in one moment are that one read. A later read is cancelled and read again.
   const firstReads = queryClient.getQueryCache().findAll(filters)
     .filter((query) => query.state.fetchStatus !== 'idle' && query.state.data === undefined)
-  // One waiting out a retry after a failure has no attempt on its way: read now (its awaiters get the new read's answer).
-  const backingOff = definition.refreshJoinsRead ? [] : firstReads.filter((query) => query.state.fetchFailureCount > 0)
-  const marked = firstReads.filter((query) => !backingOff.includes(query)).map(markReadAgain)
+  // One waiting out a retry, or for the link, has no attempt on its way: read now (its awaiters get the new read's answer).
+  const backingOff = definition.refreshJoinsRead ? [] : firstReads.filter((query) => query.state.fetchFailureCount > 0 || query.state.fetchStatus === 'paused')
+  const marked = firstReads.filter((query) => !backingOff.includes(query)).map((query) => markReadAgain(query))
   const restarted = backingOff.map((query) => {
     void query.cancel({ silent: true })
     return query.fetch().catch(() => undefined)
@@ -624,13 +679,20 @@ async function refreshWhere(definition: Definition<unknown[], unknown>, filters:
   await Promise.all([...restarted, ...marked])
 }
 
+/** The same, asked for by a person or by what one did (@@@asked-for). */
+function refreshAsked(...[definition, filters]: Parameters<typeof refreshWhere>): Promise<void> {
+  const done = refreshWhere(definition, filters)
+  for (const query of queryClient.getQueryCache().findAll({ ...filters, type: 'active' })) ask(query)
+  return done
+}
+
 /** One function per entry: a reading's `retry` keeps its identity across renders (a memoised child is not redrawn for it). */
 const retries = new Map<string, Retry>()
 function retryOfKey(key: QueryKey): Retry {
   const hash = hashKey(key)
   let retry = retries.get(hash)
   if (!retry) {
-    retry = () => refreshWhere(definitions.get(String(key[0]))!, { queryKey: key, exact: true })
+    retry = () => refreshAsked(definitions.get(String(key[0]))!, { queryKey: key, exact: true })
     retries.set(hash, retry)
   }
   return retry
@@ -676,12 +738,10 @@ export function replica<A extends unknown[], V>(definition: Definition<A, V>): R
     queryKey: key,
     staleTime: definition.fresh ?? 0,
     gcTime: keepOf(key),
-    retry: typeof definition.retry === 'function' ? retryPolicyOf(definition.retry, key) : definition.retry ?? false,
+    retry: mayTryAgain(definition, key),
     ...(definition.retryDelay ? { retryDelay: definition.retryDelay } : {}),
     ...(definition.refreshEvery ? { refetchInterval: refetchIntervalOf(definition.refreshEvery, key) } : {}),
-    refetchOnWindowFocus: definition.refreshOnFocus ? (definition.fresh === Infinity ? 'always' as const : true) : false,
-    networkMode: typeof definition.networkMode === 'function' ? definition.networkMode(...(key.slice(2) as Later<A>))
-      : definition.networkMode ?? (definition.scope === DEVICE ? 'always' : 'online'),
+    networkMode: networkModeOf(definition, key),
     structuralSharing: read,
   })
   const key = (...args: A): QueryKey | null => {
@@ -720,7 +780,16 @@ export function replica<A extends unknown[], V>(definition: Definition<A, V>): R
       return k ? queryClient.prefetchQuery(options(k)) : Promise.resolve()
     },
     // Async throughout: no signed-in account is a rejected read (a caller's `.catch` hears it), ❌ a throw before the promise.
-    fetch: async (...args) => queryClient.fetchQuery(options(requireKey(args))) as Promise<V>,
+    fetch: async (...args) => {
+      const k = requireKey(args), entry = () => queryClient.getQueryCache().get(hashKey(k))
+      ask(entry())
+      for (;;) {
+        try { return await queryClient.fetchQuery(asked(options(k))) as V } catch (error) {
+          // Begun anew meanwhile (a refresh, somebody who looks at it): its answer is this one's.
+          if (!(error instanceof CancelledError) || !error.silent || (entry()?.state.fetchStatus ?? 'idle') === 'idle') throw error
+        }
+      }
+    },
     set: (args, value) => { putValue(requireKey(args), value) },
     at: (...args) => {
       // Bound now: a write that answers after the account changed lands in the account that asked, ❌ in the next one.
@@ -742,7 +811,7 @@ export function replica<A extends unknown[], V>(definition: Definition<A, V>): R
     },
     isShown: (...args) => {
       const k = key(...args)
-      return !!k && (queryClient.getQueryCache().find({ queryKey: k, exact: true })?.getObserversCount() ?? 0) > 0
+      return !!k && (queryClient.getQueryCache().find({ queryKey: k, exact: true })?.isActive() ?? false)
     },
     // Hold with an observer so both feed updates and refresh reads reach the held entry.
     hold: (...args) => {
@@ -762,7 +831,7 @@ export function replica<A extends unknown[], V>(definition: Definition<A, V>): R
     },
     refresh: async (...args) => {
       const owner = ownerOf(definition.scope)
-      if (owner) await refreshWhere(definition as Definition<unknown[], unknown>, matching(definition as Definition<unknown[], unknown>, owner, args))
+      if (owner) await refreshAsked(definition as Definition<unknown[], unknown>, matching(definition as Definition<unknown[], unknown>, owner, args))
     },
     reread: async (...args) => {
       const k = requireKey(args)
@@ -804,8 +873,16 @@ function refetchIntervalOf<A extends unknown[], V>(every: number | ((value: V | 
   return typeof every === 'number' ? every
     : (query: { state: { data: unknown; error: Error | null } }) => every(query.state.data as V | undefined, query.state.error, ...(key.slice(2) as A))
 }
-function retryPolicyOf<A extends unknown[]>(retry: (failures: number, error: Error, ...args: A) => boolean, key: QueryKey) {
-  return (failures: number, error: Error) => retry(failures, error, ...(key.slice(2) as A))
+const networkModeOf = <A extends unknown[], V>({ networkMode, scope }: Definition<A, V>, key: QueryKey): 'online' | 'always' =>
+  typeof networkMode === 'function' ? networkMode(...(key.slice(2) as Later<A>)) : networkMode ?? (scope === DEVICE ? 'always' : 'online')
+
+/** The read that finds the link down is no failure of what it read, where it shows: it waits for the link with the others (@@@asked-for). */
+function mayTryAgain<A extends unknown[], V>(definition: Definition<A, V>, key: QueryKey) {
+  const { retry = false } = definition
+  const policy = typeof retry === 'function' ? (failures: number, error: Error) => retry(failures, error, ...(key.slice(2) as Later<A>)) : retry
+  if (networkModeOf(definition, key) === 'always') return policy
+  return (failures: number, error: Error) => (link.state() === 'down' && !!queryClient.getQueryCache().get(hashKey(key))?.isActive())
+    || (typeof policy === 'function' ? policy(failures, error) : policy === true || failures < Number(policy))
 }
 
 function readingOfState(state: { data: unknown; error: Error | null } | undefined, stale: boolean, key: QueryKey, previous = false): Reading<never> {
@@ -818,7 +895,8 @@ function readingOfState(state: { data: unknown; error: Error | null } | undefine
 
 const readingOf = <V>(result: UseQueryResult<V>, key: QueryKey): Reading<V> => readingOfState(result, result.isStale, key, result.isPlaceholderData)
 
-const IDLE_KEY = ['read-model:idle'] as const
+/** No subject: asks nothing, and nothing of the model is asked about it (its functions of the arguments have none to go by). */
+const IDLE: { queryKey: QueryKey } = { queryKey: ['read-model:idle'] }
 
 /**
  * The reading for these arguments; `null` = no subject (`unknown`, nothing requested). Account models read only while the session is live.
@@ -835,7 +913,7 @@ export function useReplica<A extends unknown[], V>(model: Replica<A, V>, args: A
   // new key array or retry closure each render notifies the whole cache once per redraw of every reader (gugu-dev#2315).
   // Everything in them is a function of the key, the model, or the entry's own state read when called.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the key's hash names the entry
-  const query = useMemo(() => ({ ...(model.options(k ?? IDLE_KEY) as { queryKey: QueryKey }), enabled: canRead, ...(options.keepPrevious ? { placeholderData: keepPreviousData } : {}) }), [model, hash, canRead, options.keepPrevious])
+  const query = useMemo(() => ({ ...(k ? model.options(k) as { queryKey: QueryKey } : IDLE), enabled: canRead, ...(options.keepPrevious ? { placeholderData: keepPreviousData } : {}) }), [model, hash, canRead, options.keepPrevious])
   const result = useQuery(query, queryClient) as UseQueryResult<V>
   // The same reading while nothing in it changed: a render that memoizes on it (a catalog built from it) is not redone
   // on every redraw of its component.
@@ -872,7 +950,7 @@ export function useReplicas<A extends unknown[], V>(model: Replica<A, V>, argsLi
   const hashes = keys.map((k) => (k ? hashKey(k) : '')).join('\n')
   // @@@stable-query-options, per row.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the keys' hashes name the entries
-  const queries = useMemo(() => keys.map((k) => ({ ...(model.options(k ?? IDLE_KEY) as { queryKey: QueryKey }), enabled: !!k && canRead })), [model, hashes, canRead])
+  const queries = useMemo(() => keys.map((k) => ({ ...(k ? model.options(k) as { queryKey: QueryKey } : IDLE), enabled: !!k && canRead })), [model, hashes, canRead])
   const results = useQueries({ queries }, queryClient) as UseQueryResult<V>[]
   return results.map((result, index) => (keys[index] ? readingOf(result, keys[index]!) : UNKNOWN))
 }
@@ -880,15 +958,16 @@ export function useReplicas<A extends unknown[], V>(model: Replica<A, V>, argsLi
 let readsOnce = 0
 /**
  * One read that is not kept (a file's bytes for one preview, a one-off check), retried as a model's reads are: ❌ a hand
- * loop with timers. Nothing is cached: the next call reads again.
+ * loop with timers. Nothing is cached: the next call reads again. It goes whatever the link says: somebody waits for it now,
+ * and what this device keeps needs no network.
  */
-export function readOnce<V>(read: () => Promise<V>, options: Pick<Definition<[], V>, 'retry' | 'retryDelay'> & { networkMode?: 'online' | 'always' } = {}): Promise<V> {
+export function readOnce<V>(read: () => Promise<V>, options: Pick<Definition<[], V>, 'retry' | 'retryDelay'> = {}): Promise<V> {
   return queryClient.fetchQuery({
     queryKey: ['read-model:once', ++readsOnce],
     queryFn: read,
     gcTime: 0,
     retry: options.retry ?? 0,
-    ...(options.networkMode ? { networkMode: options.networkMode } : {}),
+    networkMode: 'always',
     ...(options.retryDelay ? { retryDelay: options.retryDelay } : {}),
   })
 }

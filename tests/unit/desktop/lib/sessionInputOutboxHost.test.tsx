@@ -83,6 +83,37 @@ describe('native input shell lifecycle', () => {
     await vi.waitFor(() => expect(storage.rows.size).toBe(0))
   })
 
+  it('recovers one failed input once for its own reconnect, not every host snapshot', async () => {
+    scope.devices = [{ device_id: 'host-a', is_online: true, capabilities: {} }]
+    const sessions = [{ conversationId: 'edge', nativeInputVersion: 2 } as never]
+    updateDeviceSessions('host-a', { cached: false, connected: true, sessions })
+    scope.send.mockResolvedValue({ ok: false, error: { code: 'send_failed', message: 'offline', admission: 'uncertain' } })
+    await harness.render(<SessionInputOutboxHost accountId={scope.owner} />)
+    const input = await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'edge', text: 'again', queued: false })
+    await vi.waitFor(() => expect(core!.outbox.get(input.id)?.state).toBe('waiting'))
+    for (let count = 0; count < 3; count++) await act(kick)
+    expect(core!.outbox.get(input.id)?.state).toBe('failed')
+    await act(async () => {
+      updateDeviceSessions('elsewhere', { connected: true })
+      await settle()
+      updateDeviceSessions('host-a', { loading: true })
+      await settle()
+      scope.devices = [...scope.devices]
+      await harness.render(<SessionInputOutboxHost accountId={scope.owner} />)
+      await settle()
+    })
+    expect(scope.send).toHaveBeenCalledTimes(4)
+    await act(async () => {
+      updateDeviceSessions('host-a', { connected: false })
+      await settle()
+      updateDeviceSessions('host-a', { connected: true })
+      await settle()
+      updateDeviceSessions('host-a', { loading: false })
+      await settle()
+    })
+    expect(scope.send).toHaveBeenCalledTimes(5)
+  })
+
   it('shows a native device failure once and retries the same saved input from the notice', async () => {
     const message = 'Native personal-message device is unavailable'
     scope.send.mockResolvedValue({ ok: false, error: { code: 'send_failed', message, admission: 'uncertain' } })
@@ -142,14 +173,45 @@ describe('native input shell lifecycle', () => {
     expect(rows()).toMatchObject([{ id: inputId, text: 'keep this text for me' }])
   })
 
-  it('draws an input its host never answered as still sending (it goes again on its own), its reason in the tooltip', async () => {
+  it('names attached files in the sender queue instead of printing their link syntax', async () => {
+    Object.assign(state(), { accountId: scope.owner, valid: () => true, rows: [{ id: 'upload', accountId: scope.owner,
+      sessionId: 'task', text: 'caption\n\n[brief.txt](gugu-file://83f78a54-dd2e-464e-a3f2-63830653f64c)',
+      queued: true, failure: { code: 'send-failed', message: 'upload interrupted' } }] })
+    await harness.render(<SessionInputQueue sessionId="task" waitingForConnection />)
+    expect(harness.container.textContent).toContain('caption')
+    expect(harness.container.textContent).toContain('brief.txt')
+    expect(harness.container.textContent).not.toContain('gugu-file://')
+  })
+
+  it('shows a second failed upload outside the occupied transcript slot without repeating the first', async () => {
+    const input = { accountId: scope.owner, sessionId: 'task', queued: false, undelivered: true,
+      failure: { code: 'send-failed', message: 'upload interrupted', beforeHost: true } }
+    Object.assign(state(), { accountId: scope.owner, valid: () => true, rows: [
+      { ...input, id: 'one', text: 'first' }, { ...input, id: 'two', text: 'next' },
+    ] })
+    await harness.render(<SessionInputQueue sessionId="task" waitingForConnection inTranscript={['one']} />)
+    expect(harness.container.querySelector('[data-native-input-id="one"]')).toBeNull()
+    expect(harness.container.querySelector('[data-native-input-id="two"] [data-send-state="failed"]')).not.toBeNull()
+  })
+
+  it('draws an input its host never answered as not sent with its resend, and its files by name, never their links', async () => {
     Object.assign(state(), { accountId: scope.owner, valid: () => true, rows: [{ id: 'unanswered', accountId: scope.owner, deviceId: 'host-a', sessionId: 'red-task',
-      text: 'still mine', createdAt: 1, undelivered: true, failure: { code: 'host-offline' } }] })
+      text: 'still mine\n\n[brief.txt](gugu-file://83f78a54-dd2e-464e-a3f2-63830653f64c)', createdAt: 1, undelivered: true, failure: { code: 'host-offline' } }] })
     await harness.render(<SessionInputQueue sessionId="red-task" waitingForConnection />)
-    const ring = harness.container.querySelector('[data-native-input-id="unanswered"] [data-send-state="sending"]')
-    expect(ring).not.toBeNull()
-    expect(ring!.querySelector('title')?.textContent).toContain(':')
-    expect(harness.container.querySelector('[data-native-input-id="unanswered"] [role="alert"]')).toBeNull()
+    const row = harness.container.querySelector('[data-native-input-id="unanswered"]')!
+    expect(row.querySelector('[data-send-state="sending"]')).toBeNull()
+    expect(row.querySelector('[role="alert"] button')).not.toBeNull()
+    expect(row.textContent).toContain('still mine · brief.txt')
+    expect(row.textContent).not.toContain('gugu-file')
+  })
+
+  it('offers no resend for an input whose files are gone: they must be chosen again', async () => {
+    Object.assign(state(), { accountId: scope.owner, valid: () => true, rows: [{ id: 'gone', accountId: scope.owner, deviceId: 'host-a', sessionId: 'red-task', queued: true,
+      text: 'big one', createdAt: 1, admission: 'rejected', failure: { code: 'send-failed', message: 'choose it again', needsFile: true } }] })
+    await harness.render(<SessionInputQueue sessionId="red-task" waitingForConnection />)
+    const alert = harness.container.querySelector('[data-native-input-id="gone"] [role="alert"]')!
+    expect(alert.textContent).toContain('choose it again')
+    expect(alert.querySelector('button')).toBeNull()
   })
   it.each(['electron', 'web'])('sends to a desktop with explicit input v2 despite missing or stale heartbeat protocol (%s)', async platform => {
     scope.platform = platform

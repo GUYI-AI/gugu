@@ -9,6 +9,7 @@ import { onPanelRest, panelRest } from '@renderer/lib/layout/panel-track';
 import { PanelToggleIcon } from '@/components/PanelToggleIcon';
 import { Maximize2, Minimize2 } from '@/lib/icons';
 import { Button } from '@renderer/lib/ui/button';
+import { useShortcutTitle } from '@renderer/lib/ui/shortcut';
 import { openPanelItem } from '../chats/chat-tabs/chat-layouts';
 import { folderItem } from '../chats/chat-tabs/chat-panel-item';
 import { useCommandProvider } from '@renderer/lib/commands/use-command-provider';
@@ -115,6 +116,7 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
     };
     return onPanelRest(column, read);
   }, [divided, inCells]);
+  const shortcutTitle = useShortcutTitle();
   if (!panes || !mode) return null;
   const { chat } = panes;
   const tab = chat.pane.resolvedTabs.find(({ tabId }) => tabId === layout.primaryChatTabId);
@@ -144,18 +146,18 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
     <TabBarActionRow>
       {mode === 'empty' && <PaneProvider group={chat} passive isFocusedPane>{addTab}</PaneProvider>}
       {tabsVisible && tools && !sharedStrip && (
-        <Button size="icon-sm" variant="ghost" title={maximize} aria-label={maximize} onClick={() => layout.setChatToolLayout('full')}>
+        <Button size="icon-sm" variant="ghost" title={shortcutTitle(maximize, 'session.fullscreenTab')} aria-label={maximize} onClick={() => layout.setChatToolLayout('full')}>
           <Maximize2 className="size-3.5" />
         </Button>
       )}
       {tools && (tabsVisible || mode === 'hidden') && (
-        <Button size="icon-sm" variant="ghost" title={toggleLabel} aria-label={toggleLabel} aria-pressed={tabsVisible}
+        <Button size="icon-sm" variant="ghost" title={shortcutTitle(toggleLabel, 'session.splitPane')} aria-label={toggleLabel} aria-pressed={tabsVisible}
           onClick={() => layout.setChatToolLayout(tabsVisible ? 'hidden' : 'split')}>
           <PanelToggleIcon side="right" open={tabsVisible} className="size-3.5" />
         </Button>
       )}
       {full && (
-        <Button size="sm" variant="ghost" className="gap-1 text-xs" title={exit} aria-label={exit} onClick={() => layout.setChatToolLayout('split')}>
+        <Button size="sm" variant="ghost" className="gap-1 text-xs" title={shortcutTitle(exit, 'session.fullscreenTab')} aria-label={exit} onClick={() => layout.setChatToolLayout('split')}>
           {/* Narrow: icon only, like the tab strip's own exit (index.css), so the conversation and page tabs keep their names. */}
           <Minimize2 className="size-3.5" />{(layout.dimensions?.width ?? Infinity) >= CHAT_TOOL_COMPACT_HEADER_MAX_WIDTH_PX && exit}
         </Button>

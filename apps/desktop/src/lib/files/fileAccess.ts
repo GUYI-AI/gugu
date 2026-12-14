@@ -2,6 +2,8 @@ import { anySignal } from '@gugu/core/shared/anySignal'
 import { cloudFileProviders, filePreviewCacheKey, requestFileUpload } from '@gugu/core/cloud/fileProviders'
 import { createFileMetadataLoader } from '@gugu/core/cloud/fileMetadata'
 import { attachmentRequest } from '@gugu/core/cloud/attachmentsApi'
+import { setFileReadsOffline } from '@gugu/core/cloud/fileDownloadRetry'
+import { link } from '../connection/link'
 import { createCachedFileSink, type FileChunkCache } from '@gugu/core/shared/fileCache'
 import { createFileResolver, fileReadError, parseFileMetadata, requireFileRange, snapshotBlob, FILE_CHUNK_BYTES, type FileBytes, type FileContext, type FileMetadata, type FilePreview, type FileProviders, type FileReadFailure, type FileRevision } from '@gugu/core/shared/fileResolver'
 import { attachmentsEndpoint } from '../attachmentServer'
@@ -51,9 +53,27 @@ const chunks: FileChunkCache = {
   async put(id, index, bytes) { requireFileRange(FILE_CHUNK_BYTES, 0, bytes.length); await (await attachmentCache()).put(key(id, index), new Response(new Uint8Array(bytes), { headers: { [CHUNK_WRITTEN_AT]: String(Date.now()) } })) },
   async clear(id) { const cache = await attachmentCache(); await Promise.all((await cache.keys()).filter(request => request.url.startsWith(`${attachmentCacheOrigin}/chunks/${id}/`)).map(request => cache.delete(request))) },
 }
-const metadata = createFileMetadataLoader(async (context, refs) => attachmentRequest(await endpoint(context), 'file-resolve', { refs, as: context.actor.actorId }, context.signal))
-const native = (op: string, context: FileContext, args = {}): Promise<unknown> => window.electronAPI
-  ? window.electronAPI.invoke('files:read', { op, actor: context.actor, ref: context.ref, ...(context.reader && { reader: context.reader }), ...args }) : Promise.resolve(null)
+// @@@offline-now: the page's file reads (the web, the phone, the window's own requests) are offline when its link is down.
+setFileReadsOffline(() => link.state() === 'down', { before: true })
+/**
+ * The line is back for file reads: the link's return here, or (on the desktop) main's backend answering again, since main
+ * carries the transfer and may have judged itself offline after this page's link came back. Each says one edge only.
+ */
+export function onFileReadsBack(listener: () => void): () => void {
+  const offLink = link.onReadAgain(listener)
+  const offMain = globalThis.window?.electronAPI?.eventOn('files:back', () => listener())
+  return () => { offLink(); offMain?.() }
+}
+const metadata = createFileMetadataLoader(async (context, refs) => attachmentRequest(await endpoint(context), 'file-resolve', { refs, as: context.actor.actorId }, context.signal,
+  () => context.progress?.(0, 0, true)))
+/** A failure main hands back as a value (`fileReadFailure`) is the same error here (`fileReadError`): its kind survives IPC. */
+const native = async (op: string, context: FileContext, args = {}): Promise<unknown> => {
+  if (!window.electronAPI) return null
+  const answer = await window.electronAPI.invoke('files:read', { op, actor: context.actor, ref: context.ref, ...(context.reader && { reader: context.reader }), ...args })
+  const failed = answer && typeof answer === 'object' && !(answer instanceof Uint8Array) ? (answer as { failed?: FileReadFailure }).failed : undefined
+  if (failed) throw fileReadError(failed)
+  return answer
+}
 /** A read whose bytes the main process carries (this computer's copy, or one over the SSH link): how far it has come, while it runs. */
 async function nativeWithProgress(op: 'open' | 'ssh' | 'cloud', context: FileContext, args: Record<string, unknown>): Promise<unknown> {
   const electron = window.electronAPI
@@ -103,9 +123,7 @@ async function mainRead(op: 'cloud' | 'cloud-preview' | 'cloud-expired-preview' 
   const read = crypto.randomUUID(), cancel = () => { void native('cancel', context, { read }) }
   context.signal?.addEventListener('abort', cancel, { once: true })
   try {
-    const answer = await (op === 'cloud' ? nativeWithProgress(op, context, { ...args, read }) : native(op, context, { ...args, read })) as { failed?: FileReadFailure } & Record<string, unknown>
-    if (answer.failed) throw fileReadError(answer.failed)
-    return answer
+    return await (op === 'cloud' ? nativeWithProgress(op, context, { ...args, read }) : native(op, context, { ...args, read })) as Record<string, unknown>
   } finally { context.signal?.removeEventListener('abort', cancel) }
 }
 function mainCloudProviders(): CloudProviders {
@@ -113,7 +131,7 @@ function mainCloudProviders(): CloudProviders {
     const file = await mainRead('cloud', context, { revision }) as { id: string; size: number; url?: string; ack?: true }
     const bytes = file.url ? servedBytes(context, file as ServedFile) : nativeBytes(context, file)
     if (!file.ack) return bytes
-    const acknowledged = (native('ack', context, { id: file.id }) as Promise<{ failed?: FileReadFailure } | null>).then(answer => { if (answer?.failed) throw fileReadError(answer.failed) })
+    const acknowledged = native('ack', context, { id: file.id }).then(() => undefined)
     acknowledged.catch(() => undefined)
     return { ...bytes, acknowledged }
   }

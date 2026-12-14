@@ -4,14 +4,12 @@ import { messageForUser } from '@/lib/userFacingError'
 import { readMobileShell } from '@/hooks/useMobileShell'
 import { isImeComposing } from '@/lib/ime'
 
-/** The shared edit phase for group/topic names and personal aliases. */
-export function InlineNameInput({ name, onCommit, onClose, placeholder, allowEmpty = false, maxLength, testId, className = 'w-full' }: {
+/** The shared edit phase for group, topic and session names. */
+export function InlineNameInput({ name, onCommit, onClose, placeholder, testId, className = 'w-full' }: {
   name: string
   onCommit: (next: string) => Promise<void>
   onClose: () => void
   placeholder?: string
-  allowEmpty?: boolean
-  maxLength?: number
   testId?: string
   className?: string
 }) {
@@ -21,7 +19,7 @@ export function InlineNameInput({ name, onCommit, onClose, placeholder, allowEmp
   const commit = async () => {
     if (busy) return
     const next = draft.trim()
-    if ((!allowEmpty && !next) || next === name) { onClose(); return }
+    if (!next || next === name) { onClose(); return }
     setBusy(true)
     setFailed('')
     try {
@@ -39,7 +37,6 @@ export function InlineNameInput({ name, onCommit, onClose, placeholder, allowEmp
     className={className}
     data-testid={testId}
     value={draft}
-    maxLength={maxLength}
     onChange={(event) => setDraft(event.target.value)}
     onKeyDown={(event) => {
       if (isImeComposing(event)) return

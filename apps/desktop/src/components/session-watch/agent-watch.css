@@ -124,8 +124,8 @@
 
 /*
  * ❌ 这里原来是「会话选项面板」整套(.gg-aw-options / -head / -title / -group / -label / -choices)。
- * 2026-09-22 删(Refs #6104):零消费者 —— 选项现在住在输入框那一行的胶囊里
- * (CreateOptionsPill,用的是 .gg-aw-pill 与 .gg-aw-sheet / .gg-aw-choice 那两套)。
+ * 2026-09-22 删(Refs #6104):零消费者。后来的选项胶囊(CreateOptionsPill)也已没人渲染,
+ * 2026-12-12 连同它的 .gg-aw-pill / 抽屉头 / 摘要行样式一起删掉。
  */
 
 /* ── 审批 / 提问卡 ─────────────────────────────────────────────────── */
@@ -415,89 +415,7 @@
   min-width: 0;
   max-width: 100%;
 }
-
-/* ── 选项抽屉:下钻结构 ─────────────────────────────────────────────────────
-   尺寸逐条照 orca(mobile/src/session/MobileNativeChatSessionOptionRows.tsx 的 styles):
-   胶囊 maxWidth 180 / minHeight 28 / gap 4 / 字重 600;圆钮 36×36;radio 18×18;
-   摘要行 minHeight 48、值最宽 160。 */
-
-/* 会话选项胶囊 —— 摆在输入框那一行(orca 的 MobileNativeChatComposer 同款位置)。
-   只写当前值(模型 · 权限档),类别名在抽屉标题里;宽度吃紧时省略号收尾,❌ 不换行撑高那一行。
-   ⚠️ 2026-09-22:这一条原来也是**两份**(一份无 `.gg-aw` 前缀写着 max-width 62vw /
-   padding 3px 6px 3px 9px / 无底色,另一份带前缀把它们逐条盖掉)。已合并成一条;
-   无前缀那份的 padding 本来就被全局重置平掉,从来没生效过。 */
-.gg-aw .gg-aw-pill {
-  display: inline-flex;
-  align-items: center;
-  min-width: 0;
-  max-width: 180px;
-  min-height: 28px;
-  gap: 4px;
-  padding: 4px var(--spacing-sm);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-capsule);
-  color: var(--muted-fg);
-  font: inherit;
-  font-size: var(--font-caption);
-  line-height: var(--lh-caption);
-  font-weight: 600;
-  background: var(--card);
-  cursor: pointer;
-}
-.gg-aw .gg-aw-pill:disabled { opacity: 0.45; cursor: default; }
-.gg-aw .gg-aw-pill-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-
-/* 抽屉头:左钮 / 居中标题 / 右侧 pending 位,三格等宽好让标题真的居中。
-   整张抽屉一起滚(Sheet 的 @@@sheet-scroll),头吸在顶上:返回 / 关闭钮滚到哪儿都在。
-   负外边距吃掉抽屉内容的上、左右内距,再由自己补回来 —— 吸住时底色盖满整行,滚上去的行不会从两侧和上沿露出来,
-   没滚时的位置与原来一样。 */
-.gg-aw .gg-aw-sheet-head {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-sm);
-  margin: calc(-1 * var(--spacing-md)) calc(-1 * var(--spacing-md)) 0;
-  padding: var(--spacing-md);
-  background: var(--card);
-}
-.gg-aw .gg-aw-sheet-nav,
-.gg-aw .gg-aw-sheet-side {
-  flex: none;
-  width: 36px;
-  height: 36px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.gg-aw .gg-aw-sheet-nav {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-circle);
-  background: var(--card);
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-.gg-aw .gg-aw-sheet-nav svg { width: 18px; height: 18px; }
-/* ⚠️ 2026-09-22:这一条原来在本表里有**两份**定义 —— 上面还有一份无 `.gg-aw` 前缀的
-   (font-weight medium、不居中、不给 color)。抽屉内容本身挂着 `.gg-aw`,所以带前缀这一份
-   一直赢,那一份是死代码;留着它的后果是下一个人读到两个互相矛盾的字重。合并到这里,
-   `line-height` 是从那份带过来的。 */
-.gg-aw .gg-aw-sheet-title {
-  flex: 1;
-  min-width: 0;
-  text-align: center;
-  font-size: var(--font-body);
-  line-height: var(--lh-body);
-  font-weight: 700;
-  color: var(--fg);
-}
-/* 选项组 / 摘要组:组内靠分隔线分行(orca 的 choiceGroup / optionGroup)。
+/* 选项组:组内靠分隔线分行(orca 的 choiceGroup / optionGroup)。
    ⚠️ 2026-09-22 按 design.md 统一:去掉外层那圈描边。「一行一发丝线」在选项列表里是有
    合法先例的(Definition List),但外面再套一个描边盒就成了**盒里画格** ——
    「A card around every section, a box drawn to repair weak hierarchy」。
@@ -505,13 +423,11 @@
    放不下时整张抽屉一起滚(Sheet 的 @@@sheet-scroll),❌ 组内各自滚:组一旦是滚动容器,抽屉的 flex 列
    就能把它压扁 —— 实测 12 个项目在 360×640 上被压成两行半、在半截处切开,在下面的设置行上划不动,
    360×400 时压成 0 行(owner 10-07「超出竖直长度又没有滚动条」)。圆角用 clip 裁:它不是滚动容器,不会被压。 */
-.gg-aw .gg-aw-choice-group,
-.gg-aw .gg-aw-summary-group {
+.gg-aw .gg-aw-choice-group {
   overflow: clip;
   border-radius: var(--radius-xl);
   background: var(--card);
 }
-.gg-aw .gg-aw-summary-group { margin-top: var(--spacing-md); }
 
 :is(.gg-aw, .gg-aw-model-choices) .gg-aw-choice {
   display: flex;
@@ -577,39 +493,6 @@
 .gg-aw-model-choices .gg-aw-choice-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gg-aw-model-choices .gg-aw-choice-desc { flex-shrink: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gg-aw-model-search { position: sticky; top: 0; z-index: 1; padding: 8px; background: var(--muted); }
-
-.gg-aw .gg-aw-summary {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-sm);
-  width: 100%;
-  min-height: 48px;
-  padding: var(--spacing-sm) var(--spacing-md);
-  border: 0;
-  border-bottom: 1px solid var(--border);
-  background: transparent;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.gg-aw .gg-aw-summary:last-child { border-bottom: 0; }
-.gg-aw .gg-aw-summary:disabled { opacity: 0.5; cursor: default; }
-.gg-aw .gg-aw-summary-label {
-  flex: 1;
-  min-width: 0;
-  font-size: var(--font-body);
-  font-weight: 600;
-  color: var(--fg);
-}
-.gg-aw .gg-aw-summary-value {
-  max-width: 160px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--font-body);
-  color: var(--text-secondary);
-}
-.gg-aw .gg-aw-summary svg { flex: none; width: 16px; height: 16px; color: var(--text-muted); }
 
 /* Use the shell's actual available height: a phone keyboard can shrink it without resizing the layout viewport. */
 .gg-aw .gg-aw-thread-host.gg-aw-create-host { container: phone-new-agent / size; }

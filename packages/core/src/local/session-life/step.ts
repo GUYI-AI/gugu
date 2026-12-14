@@ -21,7 +21,7 @@ function assertNever(value: never): never {
 // Only this module seals lifecycle values. Hydration can only construct non-running states.
 function seal(value: LifeShape): Life { return value as Life }
 function unchanged(state: Life): Transition { return [state, []] }
-type RowlessEvent = Exclude<Event, { k: 'discard-row' | 'turn-stop' }>
+type RowlessEvent = Exclude<Event, { k: 'discard-row' }>
 
 function protocol(state: Life, event: Event): never { throw new LifeProtocolError(state.kind, event.k) }
 
@@ -209,13 +209,6 @@ function pump(state: Ready, q: PendingView): Transition {
   const released: Effect[] = hold === state.hold ? [] : [{ e: 'write-hold', hold: null }]
   return [seal({ ...state, hold, admission: seq === null ? { kind: 'free' } : { kind: 'awaiting', seq, idleSeen: false } }),
     seq === null ? released : [...released, { e: 'dispatch', gen: state.gen, seq, steer: state.agent !== 'idle' }]]
-}
-
-/** The person stopped the running turn: the rows waiting now wait for them (the hold a stopped start keeps). */
-function holdWaiting(state: Ready, q: PendingView): Transition {
-  const hold = userStop(q)
-  if (![...q.queued, ...q.dispatching].some(row => heldRow(hold, q, row))) return [seal(state), []]
-  return [seal({ ...state, hold }), [{ e: 'write-hold', hold }]]
 }
 
 function receiptEffects(event: ReceiptEvent, disarmInsert = false): Effect[] {
@@ -496,7 +489,6 @@ export function step(state: Life, event: Event, q: PendingView, ctx: StepContext
     if (!q.queued.includes(event.seq)) return protocol(state, event)
     return [state, [{ e: 'delete-row', seq: event.seq }]]
   }
-  if (event.k === 'turn-stop') return state.kind === 'ready' ? holdWaiting(state, q) : unchanged(state)
   if ('gen' in event) {
     if (state.kind === 'dormant' || state.kind === 'failed' || state.kind === 'archived' || !sameGen(state.gen, event.gen)) return unchanged(state)
   }

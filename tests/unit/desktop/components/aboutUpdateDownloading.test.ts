@@ -203,7 +203,7 @@ describe('按下重启更新后宿主先去下更新的一版', () => {
     await fire(UI_EVENTS.updateStatus, { status: 'downloaded' })
     const install = [...harness.container.querySelectorAll('button')].find((b) => b.textContent === '立即重启更新')!
     await act(async () => { install.click() })
-    expect(text()).toContain('检查中...')
+    expect(text()).toContain('检查中…')
     await fire(UI_EVENTS.updateStatus, downloading(30))
     expect(text()).toContain('下载新版本中…')
     expect(text()).toContain('30%')
@@ -233,7 +233,7 @@ describe('按下重启更新:宿主查 feed 那段时间横幅照实说在检查
     await fire(UI_EVENTS.updateStatus, { status: 'downloaded' })
     const install = [...harness.container.querySelectorAll('button')].find((b) => b.textContent === '立即重启更新')!
     await act(async () => { install.click() })
-    expect(text()).toContain('检查中...')
+    expect(text()).toContain('检查中…')
     expect(text()).not.toContain('正在重启')
     await act(async () => { finish() })
     expect(text()).not.toContain('正在重启')

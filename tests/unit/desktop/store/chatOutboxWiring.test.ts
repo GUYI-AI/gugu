@@ -22,7 +22,8 @@ import {
 import type { OutboxRecord } from '../../../../apps/desktop/src/lib/imRepository'
 import { setLocalePreference } from '../../../../apps/desktop/src/i18n'
 import { chat } from '../../../support/testHarness'
-import { bindBackendProbe, noteBackendAnswer } from '../../../../packages/core/src/cloud/backendReachability'
+import { freshLink } from '../../../support/freshLink'
+import { link } from '../../../../apps/desktop/src/lib/connection/link'
 const logError = vi.hoisted(() => vi.fn())
 vi.mock('../../../../apps/desktop/src/lib/log', () => ({ rendererLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: logError }) }))
 vi.mock('../../../../apps/desktop/src/lib/loading/LoadingIndicator', () => ({ LoadingIndicator: () => null }))
@@ -80,7 +81,7 @@ function wiringHarness(messageId: string, overrides: Partial<OutboxWiringIo> = {
   let messages = [optimisticMessage(messageId)]
   let threadMessages: MessageItem[] = []
   const toast = vi.fn<OutboxWiringIo['toast']>((title, tier) => { notify({ title, tier }) })
-  const patchChat = vi.fn<OutboxWiringIo['patchChat']>()
+  const sent = vi.fn<OutboxWiringIo['sent']>()
   // @@@4439 — store 摄入 chokepoint 的替身:按 id 归并进主线(跳号重验证语义属 store 侧,
   // 由 chatMessageWindow 的 seqJumpRepairCursor 纯函数测试钉住)。
   const appendMessage = vi.fn<OutboxWiringIo['appendMessage']>((message) => {
@@ -88,7 +89,6 @@ function wiringHarness(messageId: string, overrides: Partial<OutboxWiringIo> = {
   })
   const repository = openImRepository('owner-1', {
     adapter: createMemoryLocalSyncDb(),
-    storage: window.localStorage,
   })
   const io: OutboxWiringIo = {
     getImRepository: () => repository,
@@ -101,7 +101,7 @@ function wiringHarness(messageId: string, overrides: Partial<OutboxWiringIo> = {
     setThreadMessages: (updater) => {
       threadMessages = typeof updater === 'function' ? updater(threadMessages) : updater
     },
-    patchChat,
+    sent,
     toast,
     appendMessage,
     ...overrides,
@@ -110,7 +110,7 @@ function wiringHarness(messageId: string, overrides: Partial<OutboxWiringIo> = {
     repository,
     wiring: createOutboxWiring(io),
     messages: () => messages,
-    patchChat,
+    sent,
     toast,
     appendMessage,
   }
@@ -144,7 +144,8 @@ async function flushMicrotasks(rounds = 10): Promise<void> {
 let box: Outbox
 const outboxRows = () => (box.items() as OutboxItem<ChatSend>[]).map(recordOf)
 beforeEach(() => {
-  box = createOutbox({ storage: memoryStorage(), account: fakeAccount('owner-1'), online: () => () => {} })
+  freshLink()
+  box = createOutbox({ storage: memoryStorage(), account: fakeAccount('owner-1') })
   ;(globalThis as Record<string, unknown>).__GUGU_OUTBOX__ = box
 })
 afterEach(() => {
@@ -248,14 +249,14 @@ it('queues the source and explicit recipients through the existing topic service
 describe('committed outbound reconciliation', () => {
   it('stale restoreAndWatch after dispose never reacquires the repository', async () => {
     const getImRepository = vi.fn(async () => openImRepository('owner-1', {
-      adapter: createMemoryLocalSyncDb(), storage: window.localStorage,
+      adapter: createMemoryLocalSyncDb(),
     }))
     const io: OutboxWiringIo = {
       getImRepository,
       user: () => ({ id: 'owner-1', nickname: 'Owner', avatarUrl: null }),
       identity: () => undefined,
       chats: () => [], chatShown: () => false, activeThreadRootId: () => null,
-      setMessagesAndCache: () => {}, setThreadMessages: () => {}, patchChat: () => {},
+      setMessagesAndCache: () => {}, setThreadMessages: () => {}, sent: () => {},
       toast: () => {},
       appendMessage: () => {},
     }
@@ -272,14 +273,14 @@ describe('committed outbound reconciliation', () => {
   it('rejects if dispose wins before repository acquisition instead of acknowledging an absent row', async () => {
     const repositoryReady = deferred<AccountImRepository>()
     const repository = await openImRepository('owner-1', {
-      adapter: createMemoryLocalSyncDb(), storage: window.localStorage,
+      adapter: createMemoryLocalSyncDb(),
     })
     const io: OutboxWiringIo = {
       getImRepository: () => repositoryReady.promise,
       user: () => ({ id: 'owner-1', nickname: 'Owner', avatarUrl: null }),
       identity: () => undefined,
       chats: () => [], chatShown: () => false, activeThreadRootId: () => null,
-      setMessagesAndCache: () => {}, setThreadMessages: () => {}, patchChat: () => {},
+      setMessagesAndCache: () => {}, setThreadMessages: () => {}, sent: () => {},
       toast: () => {},
       appendMessage: () => {},
     }
@@ -329,15 +330,14 @@ describe('committed outbound reconciliation', () => {
     })
   })
 
-  it('summarizes reference blocks in the send acknowledgement without including inaccessible widget text', async () => {
+  it('a taken send goes to the list as the server took it, references and all', async () => {
     const row = persistedMessage('reference-preview')
     row.content = 'gugu-widget://private\n\ngugu-chat://11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222'
     vi.spyOn(chatService, 'sendMessage').mockResolvedValue(row)
     const harness = wiringHarness(row.id)
     await harness.wiring.enqueue({ ...enqueueInput(row.id), content: row.content })
-    await vi.waitFor(() => expect(harness.patchChat).toHaveBeenCalledWith('chat-1', expect.objectContaining({
-      last_message_preview: '[引用]\n\n[引用消息]',
-    })))
+    // Its line in the list is the row the server took, words and all (@@@mine-sent in the list's own tests).
+    await vi.waitFor(() => expect(harness.sent).toHaveBeenCalledExactlyOnceWith(row))
     expect(harness.messages()[0]?.content).toBe(row.content)
   })
 })
@@ -583,31 +583,17 @@ it('sends a failed row again when the backend recovers, not while it kept answer
   expect(f.messages()[0]).toMatchObject({ id: 'outage-row', local_send_state: 'failed' })
   expect(send).toHaveBeenCalledTimes(4)
   send.mockImplementation(async (_chat, _sender, _content, id) => persistedMessage(id!))
-  noteBackendAnswer(true) // the backend kept answering: no recovery edge, no resend loop
+  link.request()('answered') // the backend kept answering: not a return, no resend loop
   await vi.advanceTimersByTimeAsync(10)
   expect(send).toHaveBeenCalledTimes(4)
-  noteBackendAnswer(false)
-  noteBackendAnswer(true)
+  link.os(false)
+  link.os(true)
   await vi.advanceTimersByTimeAsync(10)
   expect(send).toHaveBeenCalledTimes(5)
   await vi.waitFor(() => expect(box.items().filter((item) => item.kind === 'chatMessage')).toEqual([])) // the read position a send advances is its own write
   f.wiring.dispose()
 })
 
-it('a send that fails asks the beat to pull now, so an outage shorter than one beat is still seen', async () => {
-  const pull = vi.fn()
-  const unbind = bindBackendProbe(pull)
-  const f = wiringHarness('probe-row')
-  vi.spyOn(chatService, 'sendMessage').mockRejectedValue(new Error('Failed to fetch'))
-  vi.useFakeTimers()
-  try {
-    await f.wiring.enqueue(enqueueInput('probe-row'))
-    await vi.advanceTimersByTimeAsync(25_000)
-  } finally { vi.useRealTimers() }
-  await vi.waitFor(() => expect(pull).toHaveBeenCalledOnce())
-  unbind()
-  f.wiring.dispose()
-})
 it('a failed upload whose bytes this run holds is resent from its own row; after a reload the file must be selected again', async () => {
   const f = wiringHarness('upload-1')
   const row = { ...optimisticMessage('upload-1'), content_type: 'attachment' as const }
@@ -627,7 +613,7 @@ it('a failed upload whose bytes this run holds is resent from its own row; after
   let restored: MessageItem[] = []
   const g = createOutboxWiring({ getImRepository: () => f.repository, user: () => ({ id: 'owner-1', nickname: 'Owner', avatarUrl: null }), identity: () => undefined, chats: () => [],
     chatShown: (id) => id === 'chat-1', activeThreadRootId: () => null, setMessagesAndCache: (updater) => { restored = updater(restored) }, setThreadMessages: () => {},
-    patchChat: f.patchChat, toast: f.toast, appendMessage: f.appendMessage })
+    sent: f.sent, toast: f.toast, appendMessage: f.appendMessage })
   g.restoreAndWatch()
   await vi.waitFor(() => expect(restored.find(m => m.id === 'upload-1')).toMatchObject({ local_send_state: 'failed', local_send_retryable: false, local_send_error: '上传已中断，请重新选择文件。' }))
   g.dispose()

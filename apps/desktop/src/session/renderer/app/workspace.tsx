@@ -2,7 +2,6 @@ import { LeftSidebar } from '@renderer/features/sidebar/left-sidebar';
 import { ScreenHomeColumn, screenColumnBeside, useHomeColumnSwitch } from '@renderer/features/sidebar/home-column';
 import { PinnedSidebarAgentsPublisher } from '@renderer/features/sidebar/sidebar-pinned-agents';
 import { SessionKeyboardNavListener } from '@renderer/features/sidebar/session-keyboard-nav-listener';
-import { SESSION_NAV_FOCUS_REGION } from '@renderer/features/sidebar/session-navigation-focus';
 import { KeyboardDispatcher } from '@renderer/lib/commands/keyboard-dispatcher';
 import { AppKeyboardShortcuts } from '@renderer/lib/components/app-keyboard-shortcuts';
 import { useTheme } from '@renderer/lib/hooks/useTheme';
@@ -64,10 +63,6 @@ export function Workspace() {
       {/* behavior session-page「键盘导航」: same visibility gate as the other document-level binders —
           a hidden task frame must not answer arrow keys aimed at the chat tab. */}
       {embedVisible && <SessionKeyboardNavListener />}
-      {/* The nav layer needs somewhere real to park focus: the sidebar list is virtualised, so the row the cursor sits on
-          may have no DOM node at all. Always mounted: inserted under the page root on each show, it re-matched the root's
-          :has() rules and restyled the whole page (~130 ms at 1000 chat rows). */}
-      <div data-region={SESSION_NAV_FOCUS_REGION} tabIndex={-1} aria-hidden="true" style={{ position: 'fixed', width: 0, height: 0, opacity: 0, outline: 'none' }} />
       {/* #2548 my agents pinned to the one list (固定到左侧栏), for the shell that draws that list. Draws nothing. */}
       <PinnedSidebarAgentsPublisher />
       <WorkspaceLayout

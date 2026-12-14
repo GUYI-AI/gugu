@@ -116,7 +116,9 @@ export function zoomLevelsFor(image: Size, panArea: Size, fit: number): { initia
 
 /** Adapt file facts (or a plain image URL) to the shared save-name contract. */
 export function downloadNameFor(item: Pick<ImageViewerItem, 'url' | 'file'>, contentType?: string): string {
-  const nameFromUrl = /^(data|blob):/.test(item.url) ? '' : item.url.split('/').pop()?.split('?')[0]
+  // A query or fragment can contain slashes. Keep escaped path characters intact.
+  const path = /^(data|blob):/.test(item.url) ? '' : item.url.split(/[?#]/, 1)[0]!
+  const nameFromUrl = path.replace(/^(?:https?:)?\/\/[^/]*/i, '').split('/').pop()
   return savedFileName({ name: item.file?.name ?? (nameFromUrl || 'image'), contentType: item.file?.contentType || contentType })
 }
 

@@ -39,37 +39,25 @@ export const imMessages = sqliteTable('im_messages', {
   toUserIds: text('to_user_ids').notNull(),
   fileItemId: text('file_item_id'),
   rest: text('rest').notNull(),
-  /** The account revision that first delivered this message: its notification claim (@@@arrival-claim). */
-  claimedRevision: text('claimed_revision'),
 }, table => ({
   key: uniqueIndex('im_messages_account_id').on(table.accountId, table.id),
   stream: index('im_messages_stream').on(table.accountId, table.chatId, table.threadRootId, table.seq),
 }));
-
-export const imMessageAccounts = sqliteTable('im_message_accounts', {
-  accountId: text('account_id').primaryKey().notNull(),
-  throughRevision: text('through_revision').notNull(),
-});
 
 /** Permanent native deletion fence; ordinary cache clearing never removes it. */
 export const imMessageRetiredAccounts = sqliteTable('im_message_retired_accounts', {
   accountId: text('account_id').primaryKey().notNull(),
 });
 
-/** Permission facts for histories, including observer topics absent from the published chat list. */
+/** Which group a topic is under and the view a conversation's rows are of, topics I hold no seat in included. */
 export const imMessageChats = sqliteTable('im_message_chats', {
   accountId: text('account_id').notNull(),
   chatId: text('chat_id').notNull(),
   sourceChatId: text('source_chat_id'),
-  ownMember: integer('own_member'),
-  membershipRevoked: integer('membership_revoked').notNull().default(0),
-  membershipRevision: text('membership_revision'),
-  chatRevision: text('chat_revision'),
-  archived: integer('archived').notNull().default(0),
   viewV: integer('view_v'),
 }, table => ({
   key: primaryKey({ columns: [table.accountId, table.chatId] }),
-  source: index('im_message_chats_source').on(table.accountId, table.sourceChatId, table.ownMember),
+  source: index('im_message_chats_source').on(table.accountId, table.sourceChatId),
 }));
 
 /** Empty message_id is an authoritative conversation departure; other rows are actual message deletions. */
@@ -662,6 +650,25 @@ export const sessionModelSources = sqliteTable(
       table.startedAt
     ),
   })
+);
+
+/**
+ * What the host kept of the prompts it sent to a session (`core/sessions/native-prompt-receipts.ts`): the person's
+ * original words by receipt digest (`prompt`), the turns a receipt was sent in (`turns`), the turn holding each message id
+ * the agent numbered (`turn-id`), and the session context last sent to an agent session (`context-sent`).
+ * They are part of the session's record: they go with the session row. ❌ Loose kv keys, which outlived a deleted session.
+ */
+export const sessionPromptReceipts = sqliteTable(
+  'session_prompt_receipts',
+  {
+    sessionId: text('session_id')
+      .notNull()
+      .references(() => sessions.id, { onDelete: 'cascade' }),
+    kind: text('kind', { enum: ['prompt', 'turns', 'turn-id', 'context-sent'] }).notNull(),
+    key: text('key').notNull(),
+    value: text('value').notNull(),
+  },
+  (table) => ({ pk: primaryKey({ columns: [table.sessionId, table.kind, table.key] }) })
 );
 
 export const usageTokenFileCache = sqliteTable('usage_token_file_cache', {

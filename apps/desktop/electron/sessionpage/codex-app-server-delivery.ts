@@ -134,6 +134,9 @@ interface CodexAppServerRuntimeOptions {
 const trackedCodexAppServerSessions = new Set<CodexAppServerSession>()
 const deliveryLog = createLogger('sessionpage/codex-delivery')
 const CODEX_LIVE_WAIT_TIMEOUT_MS = 15_000
+// The first delivery waits for turn/started, then checks that the transport survived a separate settle window.
+const CODEX_TURN_START_TIMEOUT_MS = 8_000
+const CODEX_TURN_START_SETTLE_MS = 700
 
 // Long-running Codex turns stay valid, but a lost completion must not retain reply routing forever.
 const CODEX_TURN_COMPLETION_TIMEOUT_MS = 15 * 60_000
@@ -816,7 +819,7 @@ function codexBundledCatalog(
  *   (`-a` / `-s` 是 codex TUI 的根级参数,见其 cli.rs。)
  * ⚠️ 认不出的键或非字符串值 **THROW**:悄悄丢掉一格 = 悄悄把这条会话的权限换成默认档。
  *
- * 完全访问档(`danger-full-access` 沙箱是它在这份载荷里唯一的标志 —— 只读档的 approvalPolicy 同样是 never)
+ * 完全访问档(`danger-full-access` 沙箱是它在这份载荷里唯一的标志)
  * 还带 `--dangerously-bypass-hook-trust`,与 codex 普通终端那条腿的完全访问档同一组参数(codex 插件的
  * `autoApproveFlag`)。不带它,一个还没审阅过的 hook(例如刚装的插件带的)让 TUI 在建出 thread 之前停在
  * 「Hooks need review」上:会话永远不 live,每一条投递都被拒。其余档保留审阅,那是人的决定。
@@ -2201,10 +2204,10 @@ export class CodexAppServerSession {
     })
   }
 
-  async waitForTurnLive(turnId: string, timeoutMs = 8000): Promise<void> {
+  async waitForTurnLive(turnId: string, timeoutMs = CODEX_TURN_START_TIMEOUT_MS): Promise<void> {
     this.assertTransportOpen()
     await this.turnStarts.wait(turnId, timeoutMs)
-    await new Promise<void>((resolve) => setTimeout(resolve, 700))
+    await new Promise<void>((resolve) => setTimeout(resolve, CODEX_TURN_START_SETTLE_MS))
     this.assertTransportOpen()
   }
 
@@ -2447,11 +2450,6 @@ export class CodexAppServerRegistry implements SessionpageDeliveryTarget {
   deliveryKeyForSession(sessionId: string): string | null {
     return [...this.byAgent.values()]
       .find((entry) => entry.session.belongsToSession(sessionId))?.session.threadId ?? null
-  }
-
-  isSessionTurnInFlight(sessionId: string): boolean {
-    return [...this.byAgent.values()]
-      .find((entry) => entry.session.belongsToSession(sessionId))?.session.isTurnInFlight() ?? false
   }
 
   /** app-server(detachedInference)拓扑可被多家选用;注入时机按这条会话上那家的声明查。 */

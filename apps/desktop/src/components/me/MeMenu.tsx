@@ -1,3 +1,4 @@
+import { openTeamPage } from '@/features/team/navigation'
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import { rendererLogger } from '@/lib/log'
 import { messageForUser } from '@/lib/userFacingError'
@@ -13,19 +14,19 @@ import { appState } from '../../session/renderer/lib/stores/app-state'
 import { RailAppIcon } from '../RailAppIcon'
 import { UpdateBanner } from '../UpdateBanner'
 import { AUTOMATION_TEST_IDS, type AutomationTestId } from '../../lib/automationDom'
-import { ChevronDown, ChevronRight, MessageSquare, Settings, UserRound } from '@/lib/icons'
+import { ChevronDown, ChevronRight, MessageSquare, Settings, UserRound, Users } from '@/lib/icons'
 import { cn } from '@/lib/cn'
 import { Menu, MenuItem as DropdownMenuItem, MenuSeparator } from '../ui/Menu'
 import { Popover } from '../ui/Popover'
 import { Button } from '../ui/Button'
 import { Unknown } from '../ui/Unknown'
 import { Avatar } from '../Avatar'
+import { NameOrNotConnected, NotConnectedDot } from '@/components/connection/LinkDown'
 import { useRowContextMenu } from '../../hooks/useRowContextMenu'
 import { followLink } from '../../lib/guguLinks'
 import { Hint } from '../ui/Tooltip'
 import { useTranslation } from 'react-i18next'
-import { getEffectiveHotkey, useShortcutOverrides, type CommandId } from '@renderer/lib/hooks/useKeyboardShortcuts'
-import { formatHotkeyText } from '@renderer/lib/ui/shortcut-format'
+import { useHotkeyText } from '@renderer/lib/ui/shortcut'
 import { useToast } from '../toastContext'
 import { useAuth } from '../../store/auth'
 import { useSpendingPower } from '../../lib/billing'
@@ -217,8 +218,7 @@ const MeButton = observer(function MeButton({ rail, onTabChange, pendingContacts
   const spending = useSpendingPower(team ? null : user)
   const balance = team ? team.balance : menuCredits(spending)
   // Key hints read the registry (the user's own binding, or none while it is being read) — never a literal.
-  const keyboard = useShortcutOverrides()
-  const hotkeyText = (id: CommandId) => { const hotkey = getEffectiveHotkey(id, keyboard); return hotkey ? formatHotkeyText(hotkey) : undefined }
+  const hotkeyText = useHotkeyText()
   const name = user?.nickname ?? ''
   const close = () => setOpen(false)
   const showSessions = () => onTabChange('tasks')
@@ -230,8 +230,9 @@ const MeButton = observer(function MeButton({ rail, onTabChange, pendingContacts
           <span className="relative flex">
             {face(36)}
             {pendingContactsCount > 0 && <span className="gg-sidebar-badge gg-me-trigger-badge" aria-hidden="true" />}
+            <NotConnectedDot alone={rail} />
           </span>
-          {!rail && <span className="gg-me-trigger-name">{name}</span>}
+          {!rail && <NameOrNotConnected name={name} />}
         </Popover.Trigger>
       </Hint>
       <Popover.Portal><Popover.Positioner side="top" align="start" sideOffset={8} collisionPadding={8}>
@@ -246,11 +247,12 @@ const MeButton = observer(function MeButton({ rail, onTabChange, pendingContacts
             </div>
             {team?.note && <div className="gg-me-credits-label">{team.note}</div>}
             <Button variant="secondary" className="mt-2 w-full" data-testid="sidebar-usage"
-              onClick={() => { close(); window.dispatchEvent(new CustomEvent(UI_EVENTS.openSettings, { detail: { section: team?.section ?? 'usage' } })) }}>
-              {team?.action ?? t('usagePopover.fullUsage')}
+              onClick={() => { close(); if (team) openTeamPage('usage'); else window.dispatchEvent(new CustomEvent(UI_EVENTS.openSettings, { detail: { section: 'usage' } })) }}>
+              {team ? t('team:viewUsage') : t('usagePopover.fullUsage')}
             </Button>
           </div>
           <div className="gg-me-blk">
+            {team && <MeRow icon={<Users size={19} />} label={t('team:title')} onClick={() => { close(); openTeamPage() }} />}
             <MeRow icon={<UserRound size={19} />} label={t('shell.contactsMenu')} keyHint={hotkeyText('app.goContacts')} badge={pendingContactsCount}
               testId={AUTOMATION_TEST_IDS.sidebarContactsNav} onClick={() => { close(); onTabChange('contacts') }} />
             <MeRow icon={<AppsIcon />} label={t('shell.apps')} keyHint={<ChevronRight size={14} />}

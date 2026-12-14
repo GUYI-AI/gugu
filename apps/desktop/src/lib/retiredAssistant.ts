@@ -9,17 +9,15 @@
 import { messageForUser } from '@/lib/userFacingError'
 import { useEffect, useRef } from 'react'
 import { createOptimisticDmChat } from '@gugu/core/shared/ui/chatModels'
-import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { pickAssistant } from '@gugu/core/shared/retiredAssistant'
 import { assistantBindingQuery } from './assistantBindingQuery'
 import { rendererLogger } from './log'
 import { replica, useReplica, type Reading } from './replica'
-import { subscribePrivateUserEventBus, unsubscribePrivateUserEventBus } from './realtimeChannel'
 import { chatService } from './chat'
 import type { ShellIdentity } from './shellIdentity'
 import { useAuth } from '../store/auth'
 import { useChatStore, useChatStoreSelect } from '../store/chatContext'
-import type { ContactsLoadStatus } from '../store/contactsContext'
+import { useMyAgent } from '../hooks/useContact'
 
 export { ASSISTANT_APP_ID } from '@gugu/core/shared/retiredAssistant'
 
@@ -42,28 +40,19 @@ async function readRetiredAssistant(_owner: string): Promise<RetiredAssistant> {
 }
 
 /**
- * @@@client-state-model, signal tier: the binding writes no account revision. Read again on focus, bus resubscribe and
- * `agent_changed` (store/contacts). Kept for the first frame (persist name unchanged: an existing copy stays readable).
+ * Read once a run, and neither `agent_changed` nor a return reads it again: nothing binds a retired assistant any more
+ * (the main process refuses), so the answer cannot change while the app runs. Whatever makes a new binding possible again
+ * must also tell of it here. Kept for the first frame (persist name unchanged: an existing copy stays readable).
  */
 export const retiredAssistant = replica({
   name: 'myAssistantAppBinding',
   scope: 'account',
   read: (owner: string): Promise<RetiredAssistant> => readRetiredAssistant(owner),
-  fresh: 60_000,
-  refreshOnFocus: true,
+  fresh: Infinity,
   // A network blip is not an answer: asked twice more before the reading is an error.
   retry: 2,
   // `{agentId, provisionDeviceId}`: two uuids, ~120 B.
   persist: { maxBytes: 256, maxEntries: 1 },
-  // One bus listener per account while anything shows it; only its resubscription matters (the first is not a resume).
-  watch: {
-    start: (owner) => {
-      let resumed = false
-      const onSubscribed = () => { if (resumed) void retiredAssistant.refresh(); resumed = true }
-      const handle = subscribePrivateUserEventBus(owner, 'im_revision_advanced', () => undefined, { onSubscribed })
-      return () => unsubscribePrivateUserEventBus(handle)
-    },
-  },
 })
 
 /** This account's retired assistant: unknown until read, then who it was (or none), or why it could not be read. */
@@ -78,24 +67,23 @@ export function useRetiredAssistantId(): string | null {
   return reading.state === 'value' ? reading.value.agentId : null
 }
 
-/** The contact it is (avatar, name), recognised by the binding. */
-export function useRetiredAssistantContact(contacts: readonly ContactUser[]) {
+/** The agent it is (avatar, name), recognised by the binding; `contactReading`: how reading that agent went. */
+export function useRetiredAssistantContact() {
   const reading = useRetiredAssistant()
-  const agentId = reading.state === 'value' ? reading.value.agentId : null
-  const contact = agentId ? contacts.find((c) => c.id === agentId) ?? null : null
-  return { reading, contact }
+  const { agent, reading: contactReading } = useMyAgent(reading.state === 'value' ? reading.value.agentId : null)
+  return { reading, contact: agent ?? null, contactReading }
 }
 
-/** #7408 Recognised but contacts not read: unreadable, ❌ loading forever. */
+/** #7408 Recognised but its agent could not be read: unreadable, ❌ loading forever. */
 export function retiredAssistantState(
   inContacts: boolean,
   mine: Reading<RetiredAssistant>,
-  contactsStatus: ContactsLoadStatus,
+  contact: Reading<unknown>,
 ): ShellIdentity['retiredAssistantState'] {
   if (inContacts) return 'found'
   if (mine.state === 'unknown') return 'loading'
   if (mine.state === 'error') return 'unreadable'
-  if (mine.value.agentId) return contactsStatus === 'error' ? 'unreadable' : 'loading'
+  if (mine.value.agentId) return contact.state === 'error' ? 'unreadable' : 'loading'
   // "None" kept from an earlier read whose read again failed: not known now.
   return mine.error ? 'unreadable' : 'none'
 }
@@ -119,15 +107,14 @@ export function useRetiredAssistantDm(assistantId: string | null): { chatId: str
     : null)
   const reading = useReplica(retiredAssistantDm, assistantId && !existing ? [assistantId] : null)
   const chatId = existing ?? (reading.state === 'value' ? reading.value : null)
-  const { upsertChat, refreshChats } = useChatStore('upsertChat', 'refreshChats')
+  const { upsertChat } = useChatStore('upsertChat')
   const listed = useRef<string | null>(null)
   const unlisted = !existing && assistantId && reading.state === 'value' ? reading.value : null
   useEffect(() => {
     if (!unlisted || !assistantId || listed.current === unlisted) return
     listed.current = unlisted
     upsertChat(createOptimisticDmChat(unlisted, assistantId))
-    void refreshChats()
-  }, [unlisted, assistantId, upsertChat, refreshChats])
+  }, [unlisted, assistantId, upsertChat])
   return { chatId, failed: chatId === null && reading.state === 'error' ? { error: messageForUser(reading.error) } : null }
 }
 

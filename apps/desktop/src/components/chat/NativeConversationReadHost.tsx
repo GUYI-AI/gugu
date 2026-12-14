@@ -11,9 +11,9 @@ import { useNativeDmTailRead } from '@/hooks/useNativeDmTailRead'
 
 /** Legacy IM receipts remain visible facts even after their entry opens the native task page. */
 function ReadViewport({ chat, entry, readerKey }: { chat: ChatItem; entry: NativeConversationVisibility; readerKey: string }) {
-  const { conversations, refreshChats } = useChatStore('conversations', 'refreshChats')
+  const { conversations, markRead } = useChatStore('conversations', 'markRead')
   const { messages, markMessageVisible } = useChatConversation(chat.id, conversations)
-  useNativeDmTailRead({ chat, refresh: refreshChats })
+  useNativeDmTailRead({ chat, markRead })
   const appActive = useAppActive()
   const cursor = useRef(new AgentDmReadCursor(chat.first_unread?.message_id ?? null, chat.last_read_seq, chat.first_unread?.seq ?? undefined))
   useEffect(() => {

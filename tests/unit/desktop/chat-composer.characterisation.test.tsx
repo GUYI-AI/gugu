@@ -98,7 +98,11 @@ describe('ChatComposer wiring', () => {
     const bar = node('[data-slot="composer-bar"]');
     const editor = node('[data-slot="composer-input"]');
     const toolbar = node('[data-slot="composer-toolbar"]');
-    expect(bar.parentElement).toBe(composer);
+    // The approval card hides the inputs without unmounting them: one display:contents wrapper, no box of its own.
+    const inputs = node('[data-slot="composer-inputs"]');
+    expect(inputs.parentElement).toBe(composer);
+    expect(getComputedStyle(inputs).display).toBe('contents');
+    expect(bar.parentElement).toBe(inputs);
     expect(editor.parentElement).toBe(bar);
     expect(toolbar.parentElement).toBe(bar);
     expect(node('[data-testid="editor"]').parentElement).toBe(editor);

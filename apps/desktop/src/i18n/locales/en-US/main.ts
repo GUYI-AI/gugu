@@ -1,4 +1,8 @@
 export default {
+  "storageUnreachable": {
+    "title": "Local storage disconnected: copy anything you haven't sent, then reload (updating to iOS 26.5 or later prevents this).",
+    "reload": "Reload"
+  },
   "firstInstallImport": {
     "remoteDescription": "Import rules, skills, and MCP servers from {{machine}}",
     "title": "Import your data",
@@ -492,14 +496,13 @@ export default {
       "model": "Model",
       "permission": {
         "plan": { "name": "Plan only", "desc": "Produces a plan only; does not run tools" },
-        "read-only": { "name": "Read-only", "desc": "Can read but not change; asks for confirmation before acting, except for tools allowed in the harness settings" },
-        "edit": { "name": "Can edit files", "desc": "File edits do not require confirmation; other risky actions still do" },
-        "ai-review": { "name": "Auto mode", "desc": "Send approval requests to an AI reviewer. Repeated denials can require your help." },
-        "full-access": { "name": "Full access", "desc": "Skips all permission checks" }
+        "read-only": { "name": "Ask for approval", "desc": "Asks before edits and commands the harness settings don't allow" },
+        "edit": { "name": "Accept edits", "desc": "Approves file edits and file commands; asks for the rest" },
+        "ai-review": { "name": "Approve for me", "desc": "Reviews approval requests for you. Repeated denials can require your help." },
+        "full-access": { "name": "Full access", "desc": "Never asks before edits or commands" },
+        "own": { "name": "Use the harness's own settings", "desc": "Follows the harness's own permission settings" }
       },
-      "permissionDefaultHint": "Not set: uses Can edit files",
       "effort": "Reasoning effort",
-      "effortDefaultHint": "Not set: uses the engine default",
       "permissionLabel": "Permission mode",
       "lastUsedDropped": "The last used {{items}} is not available on this machine. The default is used.",
       "lastUsedJoiner": ", ",
@@ -530,8 +533,11 @@ export default {
       "creating": "Creating the agent on the device",
       "loadingOptions": "Reading available options on this machine",
       "failed": "Could not create the agent",
-      "agentRuntimeMissing": "Gugu on the device is missing a component this agent needs. Update it and try again.",
       "failure": {
+        "agent-install-failed": "The device could not install the agent. Try again.",
+        "agent-runtime-missing": "Gugu on the device is missing a component this agent needs. Update it and try again.",
+        "machine-sign-in-required": "Sign in to the device over SSH from your computer, then try again.",
+        "machine-outdated": "The device is running an older version of Gugu. Update it and try again.",
         "model-service-unreachable": "The device cannot reach the Gugu model service. Check its network, or use the agent's own model.",
         "agent-signed-out": "This agent is not signed in on the device. Sign in and try again.",
         "agent-not-found": "The device does not have this agent. Choose another agent.",
@@ -549,15 +555,6 @@ export default {
     },
     "notify": {
       "status": "{{name}}: {{status}}"
-    },
-    "options": {
-      "pick": "Select {{name}}",
-      "back": "Back",
-      "unknownValue": "Unknown",
-      "close": "Close",
-      "title": "Agent options",
-      "mode": "Permission mode",
-      "effort": "Reasoning effort"
     }
   },
   "auth": {
@@ -709,10 +706,6 @@ export default {
         "system": "System default",
         "zh-CN": "简体中文"
       },
-      "chatFontSize": "Font size",
-      "messageDensity": "Message density",
-      "chatFontSizeOptions": {"small": "Small", "standard": "Standard", "large": "Large", "larger": "Larger", "largest": "Largest"},
-      "messageDensityOptions": {"compact": "Compact", "standard": "Standard", "loose": "Loose"},
       "voiceInputLanguage": "Voice input language",
       "voiceInputLanguageDescription": "The language speech is transcribed in. By default the spoken language is detected automatically, and Chinese is written in the script of the interface language.",
       "voiceInputLanguageOptions": {

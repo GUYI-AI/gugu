@@ -11,6 +11,7 @@ import { wireAppCloudRealtime } from './app-cloud-realtime'
 wireProvidedTools()
 wireAppCloudRealtime()
 export { injectEmdashPromptDetached } from '../session/main/core/acp/inject-prompt'
+export { resolveLocalAcpSpawnContext } from '../session/main/core/acp/transport/local-acp-process-host'
 export { setSessionIdentityHost } from '../session/main/core/sessions/session-identity-host'
 export { recordConfirmedDeviceSleep } from '../session/main/core/activity/collector'
 export { commitOwnerNotification } from '../session/main/core/sessions/owner-notifications'
@@ -160,7 +161,6 @@ export {
   setPlatformRecoveryReadyGate,
   setEmdashPlatformCheckpoint,
   setEmdashPlatformRelease,
-  withEmdashPlatformSessionRestart,
   // 模型目录第二遍探测的占位凭据注入口(实现在宿主的 harness-catalog-probe-env.ts)。
   setProbePlatformEnvResolver,
   setNativeHistoryProviderResolver,

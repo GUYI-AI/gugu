@@ -25,6 +25,8 @@ it("a webhook's targets are picked on the shared pick sheet: searched, stopped a
 
   await userEvent.fill(sheet.querySelector('input')!, '值班')
   expect(rows().map((row) => row.dataset.pickRow)).toEqual(['m0'])
+  await userEvent.fill(sheet.querySelector('input')!, 'zhiban')
+  expect(rows().map((row) => row.dataset.pickRow)).toEqual(['m0'])
   rows()[0]!.click()
   await userEvent.fill(sheet.querySelector('input')!, '')
 

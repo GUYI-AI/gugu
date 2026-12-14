@@ -84,13 +84,14 @@ export const canvas = style({
   position: 'relative',
 });
 
-// One dot lengthens while the one before it shortens, on the same curve: the three always add up to the same width,
-// so the group never shifts sideways.
-const olderPageFlow = keyframes({
-  '0%': { width: 5, opacity: 0.2, animationTimingFunction: 'cubic-bezier(0.45, 0, 0.55, 1)' },
-  '33.333%': { width: 13, opacity: 0.62, animationTimingFunction: 'cubic-bezier(0.45, 0, 0.55, 1)' },
-  '66.667%': { width: 5, opacity: 0.2 },
-  '100%': { width: 5, opacity: 0.2 },
+// The three 13px boxes overlap. Only their clips move: the outer ends stay fixed and the middle dot
+// slides between its neighbours as they hand off the extra 8px. A scale would stretch the round ends.
+const leftDot = 'inset(0 8px 0 0 round 2.5px)';
+const rightDot = 'inset(0 0 0 8px round 2.5px)';
+const olderPageFlow = (from: string, to: string) => keyframes({
+  '0%, 100%': { clipPath: from, opacity: 0.2 },
+  '33.333%': { clipPath: 'inset(0 round 2.5px)', opacity: 0.62 },
+  '66.667%': { clipPath: to, opacity: 0.2 },
 });
 
 /**
@@ -117,14 +118,18 @@ export const olderPageLoadingDot = style({
   height: 5,
   borderRadius: 2.5,
   background: vars.fg,
-  opacity: 0.2,
-  animation: `${olderPageFlow} 1500ms infinite`,
-  selectors: {
-    '&:nth-child(1)': { animationDelay: '-1500ms' },
-    '&:nth-child(2)': { animationDelay: '-1000ms' },
-    '&:nth-child(3)': { animationDelay: '-500ms' },
+  opacity: 0.34,
+  '@media': {
+    '(prefers-reduced-motion: no-preference)': {
+      width: 13,
+      marginInline: -4,
+      animation: `${olderPageFlow(leftDot, leftDot)} 1500ms cubic-bezier(0.45, 0, 0.55, 1) infinite`,
+      selectors: {
+        '&:nth-child(2)': { animationName: olderPageFlow(rightDot, leftDot), animationDelay: '-1000ms' },
+        '&:nth-child(3)': { animationName: olderPageFlow(rightDot, rightDot), animationDelay: '-500ms' },
+      },
+    },
   },
-  '@media': { '(prefers-reduced-motion: reduce)': { animation: 'none', opacity: 0.34 } },
 });
 
 /**

@@ -4,8 +4,7 @@ import { ConnectionError } from '@gugu/core/cloud/connections'
 import { rendererChatChannelsClient } from '@/lib/messages/chatChannels'
 import { connectionBridge, connectionRoute } from '@/lib/connectionBridge'
 import { refreshTag, refreshTagOn, replica, useReplica, type Reading } from '@/lib/replica'
-import { isTooOld, libraryHostOf } from '@/session/renderer/features/library/library-host'
-import type { rpc } from '@/session/renderer/lib/ipc'
+import { isTooOld, libraryHostOf, type LibraryIntegrationsRpc } from '@/session/renderer/features/library/library-host'
 import type { ConnectionMetadataSnapshot, ConnectionMetadataStore } from '@/lib/connection-metadata'
 import { connectionNeedsConfirmation } from './connection-application-status'
 import { connectionReadDelay } from '@/lib/connection-read-policy'
@@ -48,10 +47,10 @@ export const chatChannels = replica({
       throw error
     }
   },
-  refreshOnFocus: true,
+  toldBy: 'events',
   // The channel's health moves on the cloud computer and nothing pushes it here. Only a health the cloud computer says will
   // move by itself is read again: `starting` and `retrying` soon, `paused` when its pause ends. Settled (`running`,
-  // `broken`, none connected, no cloud computer) waits for focus, a surface opening, or a connection change.
+  // `broken`, none connected, no cloud computer) waits for a surface opening or a connection change.
   refreshEvery: (value) => (value && !('absent' in value) ? healthRecheck(value.channels) : false),
   // A surface opening within it is no reason to read again.
   fresh: 10_000,
@@ -81,7 +80,7 @@ export const ownerConnections = replica({
   read: (owner: string, epoch: string, deviceId: string | null): Promise<ConnectionMetadataSnapshot> =>
     connectionBridge().metadata(owner, deviceId, ownerRoute(epoch)).snapshot(),
   fresh: Infinity,
-  refreshOnFocus: true,
+  toldBy: 'events',
   refreshEvery: (value) => (value?.application.some(connectionNeedsConfirmation) ? 3_000 : 15_000),
   // After 3 failed retries the reading is an error (said once, useConnectionReadNotice); the poll keeps asking.
   retry: 3,
@@ -99,22 +98,16 @@ export function useOwnerConnectionsReading(store: ConnectionMetadataStore | unde
   return useReplica(ownerConnections, store?.authorityEpoch ? [store.authorityEpoch, store.deviceId ?? null] : null)
 }
 
-type IntegrationsRpc = typeof rpc.integrations
-type IntegrationList = Awaited<ReturnType<IntegrationsRpc['list']>>
-type ConnectionStatuses = Awaited<ReturnType<IntegrationsRpc['checkAllConnections']>>
-type ConfiguredConnections = Awaited<ReturnType<IntegrationsRpc['checkConfiguredConnections']>>
 type IntegrationAccounts =
-  | { supported: true; accounts: Awaited<ReturnType<IntegrationsRpc['accounts']>> }
+  | { supported: true; accounts: Awaited<ReturnType<LibraryIntegrationsRpc['accounts']>> }
   /** The host is older than accounts per provider (#7240): the detail draws one account. */
   | { supported: false }
-
-const hostPolled = { fresh: 30_000, refreshOnFocus: true }
 
 export const integrationsCatalog = replica({
   name: 'integrationsCatalog',
   tags: [CONNECTIONS],
   scope: 'device',
-  read: (_owner: string, hostKey: string, locale: string): Promise<IntegrationList> => libraryHostOf(hostKey).integrations.list(locale),
+  read: (_owner: string, hostKey: string, locale: string) => libraryHostOf(hostKey).integrations.list(locale),
   fresh: Infinity,
 })
 
@@ -122,15 +115,15 @@ export const integrationStatuses = replica({
   name: 'integrationStatuses',
   tags: [CONNECTIONS, CONNECTIONS_ON_HOST],
   scope: 'device',
-  read: (_owner: string, hostKey: string): Promise<ConnectionStatuses> => libraryHostOf(hostKey).integrations.checkAllConnections(),
-  ...hostPolled,
+  read: (_owner: string, hostKey: string) => libraryHostOf(hostKey).integrations.checkAllConnections(),
+  fresh: 30_000,
 })
 
 export const configuredConnections = replica({
   name: 'configuredConnections',
   tags: [CONNECTIONS, CONNECTIONS_ON_HOST],
   scope: 'device',
-  read: (_owner: string, hostKey: string): Promise<ConfiguredConnections> => libraryHostOf(hostKey).integrations.checkConfiguredConnections(),
+  read: (_owner: string, hostKey: string) => libraryHostOf(hostKey).integrations.checkConfiguredConnections(),
   fresh: Infinity,
 })
 
@@ -146,7 +139,7 @@ export const integrationAccounts = replica({
       throw error
     }
   },
-  ...hostPolled,
+  fresh: 30_000,
 })
 
 export const integrationAccountChecks = replica({
@@ -154,6 +147,6 @@ export const integrationAccountChecks = replica({
   tags: [CONNECTIONS, CONNECTIONS_ON_HOST],
   scope: 'device',
   read: (_owner: string, hostKey: string, integrationId: string) => libraryHostOf(hostKey).integrations.checkAccounts(integrationId),
-  ...hostPolled,
+  fresh: 30_000,
 })
 

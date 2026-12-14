@@ -14,6 +14,7 @@ import {
   appProgramRegistry,
   appProgramStatus,
   onAppProgramNotification,
+  onAppProgramUse,
   retireAppPrograms,
   revokeAppPrograms,
   setAppProgramStopGraceForTesting,
@@ -182,6 +183,15 @@ describe('extension programs run by gugu (#6615)', () => {
     await appProgramRegistry.call(target, { name: 'whoami' }, { signal: new AbortController().signal, sessionId: 'task-f' });
     expect(liveWindowActivity('task-f', target.extensionId)).toBe(activity);
   });
+  it('listing an App program\'s tools and calling one are each a use of that App (the market read, auto-update-apps.ts)', async () => {
+    const target = program('browser-use', 'live-window-activity');
+    const used: string[] = [];
+    onTestFinished(onAppProgramUse((appId) => used.push(appId)));
+    await appProgramRegistry.tools(target);
+    await appProgramRegistry.call(target, { name: 'whoami' }, { signal: new AbortController().signal, agent: 'user:a', sessionId: 'task-u' });
+    expect(used).toEqual(['browser-use', 'browser-use']);
+  });
+
   it('cancelling during cold startup still stops the unused program after its idle interval', async () => {
     const realConnect = Client.prototype.connect;
     const entered = Promise.withResolvers<void>();

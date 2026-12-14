@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-const mocks = vi.hoisted(() => ({ read: vi.fn(), life: { read: vi.fn(), reviseQueued: vi.fn(), discardRow: vi.fn(), takesMidReply: vi.fn(), insertWaitsBehindTurn: vi.fn(), beginInsertCancellation: vi.fn() }, client: { editQueuedPrompt: vi.fn(), deleteQueuedPrompt: vi.fn(), changeQueuePromptOrder: vi.fn(), steerQueuedPrompt: vi.fn(), cancelTurn: vi.fn() } }));
+const originalTurn = vi.hoisted(() => Symbol());
+const mocks = vi.hoisted(() => ({ read: vi.fn(), life: { busyTurn: () => originalTurn, read: vi.fn(), reviseQueued: vi.fn(), discardRow: vi.fn(), takesMidReply: vi.fn(), insertWaitsBehindTurn: vi.fn(), beginInsertCancellation: vi.fn() }, client: { editQueuedPrompt: vi.fn(), deleteQueuedPrompt: vi.fn(), changeQueuePromptOrder: vi.fn(), steerQueuedPrompt: vi.fn(), cancelTurn: vi.fn() } }));
 vi.mock('@main/core/acp/session-summary-reader', () => ({ readAcpSessionState: mocks.read }));
 vi.mock('@main/core/acp/runtime-process/host', () => ({ getAcpRuntimeClient: async () => mocks.client }));
 vi.mock('@main/core/sessions/session-life', () => ({ sessionLife: () => mocks.life }));
-import { changeConversationQueue } from './conversation-queue';
+import { changeConversationQueue, sendNowEndingTurn } from './conversation-queue';
 
 const prompt = (id: string, origin = 'manual') => ({ id, text: id, origin, hiddenContext: 'retained context', attachments: [], createdAt: 1, updatedAt: 1 });
 beforeEach(() => {
@@ -175,6 +176,19 @@ describe('messages waiting in the host queue', () => {
     await expect(changeConversationQueue('s', { kind: 'send-now', id: 'h1' })).rejects.toThrow('already went');
     await expect(changeConversationQueue('s', { kind: 'reorder', ids: ['h1', 'a'] })).rejects.toThrow('queue changed');
   });
+});
+
+it("a denial's note goes first and ends a working turn; on an idle agent nothing is stopped", async () => {
+  mocks.life.read.mockReturnValue({ pending: { items: [{ messageId: 'n1', state: 'queued' }] } });
+  await sendNowEndingTurn('s', 'n1', originalTurn);
+  expect(mocks.life.reviseQueued).not.toHaveBeenCalled();
+  expect(mocks.client.cancelTurn).toHaveBeenCalledWith({ sessionId: 's', turnId: 't1' });
+  vi.clearAllMocks();
+  await sendNowEndingTurn('s', 'already-gone', originalTurn);
+  expect(mocks.client.cancelTurn).not.toHaveBeenCalled();
+  mocks.read.mockResolvedValue({ isGenerating: false, queuedPrompts: [] });
+  await sendNowEndingTurn('s', 'n1', originalTurn);
+  expect(mocks.client.cancelTurn).not.toHaveBeenCalled();
 });
 
 // Spec agent-dm-rendering §二 (#224): what the person's stop held waits in the pending area like any waiting message.

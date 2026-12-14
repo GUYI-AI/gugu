@@ -73,7 +73,6 @@ export const harnessModelCatalog = replica({
   ...ofMachine,
   read: (_owner, machine: Machine, providerId: string, leg: SessionpageLeg) =>
     rpcOn(machine).agents.modelCatalog(providerId, leg) as Promise<AgentModelCatalogAnswer>,
-  refreshOnFocus: true,
   refreshEvery: (lookup) => (lookup?.refreshing ? 700 : false),
   // Opening a menu asks again; a read already on its way answers it (the host decides whether to probe again).
   refreshJoinsRead: true,
@@ -85,7 +84,6 @@ export const targetModelCatalog = replica({
   ...ofMachine,
   read: (_owner, machine: Machine, providerId: string, leg: SessionpageLeg, model: string) =>
     rpcOn(machine).agents.targetModelCatalog(providerId, leg, model),
-  refreshOnFocus: false,
 });
 
 export const harnessModelCredential = replica({

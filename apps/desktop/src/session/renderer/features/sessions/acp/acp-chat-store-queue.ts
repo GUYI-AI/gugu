@@ -51,7 +51,7 @@ type DisplayQueuedPrompt = QueuedPrompt & { awaitingReceipt?: true; insertCancel
 /** The host's waiting rows, in the order they go. */
 function hostedPrompts(store: QueueHost): DisplayQueuedPrompt[] {
   const view = sessionLifeView(store.runtimeSessionId);
-  return (view?.pending.items ?? []).filter(row => waitingInQueue(row)).map(row => ({
+  return (view?.pending.items ?? []).filter(row => waitingInQueue(view, row)).map(row => ({
     id: row.messageId, text: row.text, origin: 'manual' as const, createdAt: row.sentAt ?? 0, updatedAt: row.sentAt ?? 0,
     ...(row.insertCancellationRetry ? { insertCancellationRetry: true as const }
       : row.inserted ? { awaitingReceipt: true as const } : {}),

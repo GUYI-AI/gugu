@@ -25,7 +25,6 @@ import type { QueuedPrompt } from '../acp/models/prompt';
 import type { SessionFailure, SessionLifecycle } from '../acp/models/session';
 import type { SessionLiveReply } from './live-reply';
 export type { SessionLiveReply } from './live-reply';
-export type { TurnNameMiss } from './host-prompts';
 
 /**
  * D-31 (owner 10-06「怎么符合用户思维和操作路径怎么来」): an approval the host asks on an agent's behalf — not one its
@@ -47,7 +46,7 @@ export function settlementFromWire<T extends { origin?: AskOrigin }>(settlement:
   return { ...settlement, origin: { source: legacy.kind as AskSource, payload: legacy.payload } };
 }
 
-import type { TimelineArchive } from './timeline';
+import type { FoldCheckpoint } from './turn-fold';
 import type { InstallationReading } from '../host-dependencies/runtime/types';
 
 // ─── 定位一份记录 ──────────────────────────────────────────────────────────
@@ -174,23 +173,28 @@ export type RecordBoundary = { messageId?: string } & (
 export type RecordEntry =
   | { key: string; at?: number; turn?: string; committed?: never; recorded?: never; event: NormalizedEvent; boundary?: never; imageOrigins?: readonly (RecordImageRef | null)[] }
   | { key: string; at?: number; turn?: never; committed?: never; recorded?: never; boundary: RecordBoundary; event?: never; imageOrigins?: never }
-  | { key: string; at?: number; turn?: never; committed: TranscriptTurn; recorded?: true; event?: never; boundary?: never; imageOrigins?: never };
+  | { key: string; at?: number; turn?: never; committed: TranscriptTurn; recorded?: true; event?: never; boundary?: never; imageOrigins?: never; line?: RecordLine };
 // `committed`: a whole turn the record holds already folded (gugu's journal); it goes beside the folded turns, not
-// through the reducer. `recorded`: the agent's record has that turn too; only its outcome counts (`withJournalTurns`).
+// through the reducer. `recorded`: the agent's record has that turn too; only its outcome counts (`foldJournal`).
 // `turn`: this entry is the person's message that starts a turn; the record line's tree id (`record-tree.ts`), which
 // is also the turn's id. A turn a record opens otherwise takes the key of the entry that opened it.
+// `line`: where a committed turn's line is in its file, so the turn can leave memory and be read back
+// (`SessionRecordSource.readCommitted`).
+
+/** A line of a record file: its first byte and its length in bytes. */
+export type RecordLine = { readonly path: string; readonly start: number; readonly bytes: number };
 
 /**
- * Where a timeline keeps the turns that left memory (`SessionTimelineDeps.turnStore`): segments of
- * `TIMELINE_SEGMENT_TURNS` record turns, numbered by their place among the record's turns (segment `k` holds turns
- * `64k`…`64k+63`), as the reducer folded them; what only the host knows of a turn is added when it is read. A generation
- * is one read of the record from its start: a reset starts another, and an older generation's segments are never read.
+ * Where a session's fold keeps its settled turns (@@@one-fold, `TurnFold`): segments of `TIMELINE_SEGMENT_TURNS` turns
+ * as merged from the record and the journal, numbered by their place (segment `k` holds turns `64k`…`64k+63`), never
+ * changed once written. A generation is one fold from the sources' start: a reset starts another, and an older
+ * generation's segments are never read.
  */
 export interface TimelineTurnStore {
   write(generation: string, segment: number, data: TimelineSegment): Promise<void>;
   read(generation: string, segment: number): Promise<TimelineSegment>;
 }
-/** A segment's turns, their tool pictures left in the record: each item's pictures' places there (`TimelineArchive.images`). */
+/** A segment's turns, their tool pictures left in the record: each item's pictures' places there (`FoldCheckpoint.images`). */
 export type TimelineSegment = { turns: TranscriptTurn[]; images: [string, RecordImageRef[]][] };
 export const TIMELINE_SEGMENT_TURNS = 64;
 
@@ -237,9 +241,6 @@ export type SessionRecordResume = {
   readonly fingerprint: string;
 };
 
-/** Shared across native descendants; checked before copying opaque source state. */
-export type RecordArchiveBudget = { remainingBytes: number };
-
 /** Native primary-file lineage, used only to prove a fork's inherited prefix; never persisted. */
 export type RecordLineageNode = { uuid: string; parentUuid: string | null };
 
@@ -257,7 +258,7 @@ export interface SessionRecordSource {
    * 此刻的续读点。返回 null = 这一家不支持续读（或此刻还不能安全地续），
    * 外面据此退回「每次整份重读」，那是慢，不是错。
    */
-  resumePoint?(budget?: RecordArchiveBudget): Promise<SessionRecordResume | null>;
+  resumePoint?(): Promise<SessionRecordResume | null>;
   /** 立刻把尾读追到文件尾,读完(行已交给 onEntries)才返回。不支持的源没有这个口。 */
   catchUp?(): Promise<void>;
   /** The record is not written yet: the source gave no entries and reads it once `catchUp` finds it. */
@@ -268,6 +269,8 @@ export interface SessionRecordSource {
   recordPath?(): Promise<string | null>;
   /** Changes whenever the record can have grown or been replaced; null = cannot tell (always read). */
   stamp?(): Promise<string | null>;
+  /** The committed turn at `line` (`RecordEntry.line`) read back, with its key; null when that line is gone. */
+  readCommitted?(line: RecordLine): Promise<{ key: string; committed: TranscriptTurn } | null>;
 }
 
 // ─── 时间线 ───────────────────────────────────────────────────────────────
@@ -294,6 +297,8 @@ export type Settlement = {
   title?: string;
   /** 次要说明（命令行、路径、提问的补充）。 */
   detail?: string;
+  /** The requesting tool's name (`Bash`, `Edit`), for the card's question. Absent on older hosts. */
+  tool?: string;
   subject?: PermissionSubject | null;
   /** 可选项。空或缺省 ⇒ 手机不渲染可点按钮。 */
   options?: readonly SettlementOption[];
@@ -321,6 +326,8 @@ export type Settlement = {
   optionId: string | null;
   resolvedBy: string | null;
   resolvedAt: number | null;
+  /** The words the person sent with a denial (「拒绝并发送」); absent when none. */
+  note?: string;
 };
 
 export type { SettlementQuestion, QuestionAnswer } from '../../../core/src/shared/questionAnswer.ts';
@@ -420,6 +427,12 @@ export type TimelineSnapshot = {
   turns: TranscriptTurn[];
   settlements: Settlement[];
   hasOlder: boolean;
+  /**
+   * Older turns exist but cannot be read now: the session's store failed and they were let go (`TurnFeed.lostCount`).
+   * With `hasOlder` false, a reader says the history before is missing, not that the session starts here; reopening
+   * the session reads them again.
+   */
+  olderLost?: true;
   /** Shared, name-only action projection used by desktop and mobile surfaces. */
   recentActions?: string[];
   /** Newest known tool-action timestamp, including actions outside the window. */
@@ -431,7 +444,7 @@ export type TimelineSnapshot = {
   queuedPrompts?: Pick<QueuedPrompt, 'id' | 'text' | 'queueEdit' | 'clientMessageId'>[];
   /** Actual in-flight reply stage; absent on older hosts, null when no live reply is present. */
   liveReply?: SessionLiveReply | null;
-  /** Live presentation only; not serialized into the native-record archive. */
+  /** Live presentation only; not kept in the fold checkpoint or the stored turns. */
   terminals?: readonly TerminalState[];
   /** Running subagents with their calls; absent on older hosts. See `TimelineSubagent`. */
   subagents?: TimelineSubagent[];
@@ -486,7 +499,7 @@ export type TimelineBatch = {
   /** Running subagents, each with the calls changed since `from`; absent on older hosts. See `TimelineSubagent`. */
   subagents?: TimelineSubagent[];
   /**
-   * Live presentation only; not serialized into the native-record archive. Without `terminalIds`: the whole list. With
+   * Live presentation only; not kept in the fold checkpoint or the stored turns. Without `terminalIds`: the whole list. With
    * `terminalIds`: only the terminals changed since `from` (asked for with `terminalPatch`). Absent: unchanged.
    */
   terminals?: readonly TerminalState[];
@@ -514,6 +527,8 @@ export type TimelineOlderResult = {
   turns: TranscriptTurn[];
   /** 这一批之前还有没有更早的。 */
   hasOlder: boolean;
+  /** As `TimelineSnapshot.olderLost`. */
+  olderLost?: true;
 };
 
 /**
@@ -532,6 +547,7 @@ export type PendingRequest = {
   kind: 'permission' | 'question';
   title: string;
   detail?: string;
+  tool?: string;
   subject?: PermissionSubject | null;
   options: readonly SettlementOption[];
   /** Host-owned structured question, answerable on every harness. */
@@ -558,21 +574,27 @@ export interface SessionTimeline {
   getCursor(): RecordCursor;
   getRecordLineage?(): readonly RecordLineageNode[] | null;
   readToolImage?(itemId: string, index: number): Promise<import('../acp/models/turns/tool-calls').ToolImage | null>;
-  getSnapshot(options?: { limit?: number }): TimelineSnapshot;
+  /** The newest turns, the stored ones among them read from the store (@@@no-resident-turns). */
+  getSnapshot(options?: { limit?: number }): Promise<TimelineSnapshot>;
   /** 从 cursor 之后取；epoch 不对或 cursor 超前 → reset + 快照。`terminalPatch`: see `TimelineBatch.terminalIds`. */
-  getAfter(cursor: RecordCursor, options?: { terminalPatch?: boolean }): TimelineAfterResult;
+  getAfter(cursor: RecordCursor, options?: { terminalPatch?: boolean }): Promise<TimelineAfterResult>;
+  /** The questions as they stand here (the record's, with the host's claims and its runtime's requests): held in memory. */
+  getSettlements(): readonly Settlement[];
   /**
    * 取 `beforeTurnId` 之前的若干轮。那一轮不在手里这份里（已被分叉掉）时按「没有更早的」回。
    * `until`: a turn's id, or the id or reference of a message in it. The answer then goes back to that turn (the turn
    * included) whatever `limit` says, or as far as one answer goes (`hasOlder` says there is more).
    */
   getOlder(input: { beforeTurnId: string; limit?: number; until?: string }): Promise<TimelineOlderResult>;
-  /** Every turn, oldest first, a page at a time: only the page being read is held besides the resident turns. */
-  pages(): AsyncIterable<TranscriptTurn[]>;
+  /**
+   * Every turn, oldest first, a page at a time: only the page being read is held besides the turns in memory. `slim`:
+   * the stored turns as `slimTurn` leaves them, for a reader of messages and ids only.
+   */
+  pages(options?: { slim?: boolean }): AsyncIterable<TranscriptTurn[]>;
   /** 从 cursor 之后持续推；订阅那一刻先补一次缺口。 */
   subscribe(cursor: RecordCursor | null, listener: (result: TimelineAfterResult) => void, options?: { terminalPatch?: boolean }): () => void;
   /** compare-and-set：pending → resolved 只成功一次。终端提问的认领没有 optionId(答案写进终端,不记在这里)。 */
-  settle(input: { itemId: string; optionId: string | null; by: string }): SettleResult;
+  settle(input: { itemId: string; optionId: string | null; by: string; note?: string }): SettleResult;
   /** 把记录读到此刻的文件尾(读完才返回)。判「选择器还开着没有」之前先调它。 */
   catchUp(): Promise<void>;
   /** 记录里这条提问型工具调用还没有结果 = 终端里的选择器还开着。与结算状态无关:认领了也还开着。 */
@@ -624,11 +646,10 @@ export interface SessionTimeline {
   releaseSettlement(itemId: string): void;
   dispose(): void;
   /**
-   * 交出此刻的存档，供宿主存盘、下次开这条会话时直接装回来。
-   * 返回 null = 这条时间线存不了（记录源不支持续读）——那只是慢，不是错。
-   * Only the fold thread takes one (the session's checkpoint), so it has no size budget.
+   * The fold's checkpoint as it stands (@@@one-fold), for the next fold to read on from; null when the record cannot be
+   * read on from here (that is only slower).
    */
-  archive?(): Promise<TimelineArchive | null>;
+  archive?(): Promise<FoldCheckpoint | null>;
 }
 
 // ─── agent 的跨机器动作(机器 ↔ 机器)──────────────────────────────────────────────────────────────────
@@ -936,7 +957,7 @@ export type SessionpageScheduleDigest = {
  */
 /** 展示(产品词):编程 = 终端腿,通用 = 聊天腿。与桌面 composer 的 SessionView 同一套词。 */
 export type SessionpageSessionView = 'code' | 'general';
-export type SessionpagePermissionMode = 'plan' | 'read-only' | 'edit' | 'ai-review' | 'full-access';
+export type SessionpagePermissionMode = 'plan' | 'read-only' | 'edit' | 'ai-review' | 'full-access' | 'own';
 
 export type SessionpageHarnessOption = {
   id: string;
@@ -959,8 +980,8 @@ export type SessionpageHarnessOption = {
    */
   permissionModes: SessionpagePermissionMode[];
   /**
-   * 手机端读得了这家的会话记录吗(= 宿主 `locate.ts` 的 provider → 记录格式表里有它)。
-   * 装了、也能起,但读侧不认它的记录格式 ⇒ 从手机建出来的会话手机上打不开。
+   * 手机端读得了这家的会话吗:宿主 `locate.ts` 的记录格式表里有它,或它给通用展示(记录就是咕咕自己的日志)。
+   * 装了、也能起,但只有终端展示、读侧又不认它的记录格式 ⇒ 从手机建出来的会话手机上打不开。
    * 照列不藏,标出来点不动 —— 与「没装」同一条口径。
    */
   watchable: boolean;
@@ -1007,6 +1028,8 @@ export type SessionpageSessionCreateModelChoice = {
   description?: string;
   /** 谁的额度：`harness` = 用户自己的 Key；`gugu` = 咕咕平台模型，按积分计费。 */
   source: 'harness' | 'gugu';
+  /** Display a subscription plan tag from the host, without carrying an account in the option id. */
+  subscription?: true;
   credit_multiplier?: number;
   /**
    * 只有 `gugu` 条目可能有:这个用户的会员档用不了它、要开会员(#7056)。旧宿主不带 ⇒ 缺席 = 能用。
@@ -1090,6 +1113,8 @@ export type GuguCatalogReason =
   | 'not-routable'
   | 'no-identity-chat'
   | 'no-identity-terminal'
+  | 'previous-terminal'
+  | 'previous-terminal-stopped'
   | 'runtime-not-connected'
   | 'host-not-ready'
   | 'none-for-agent'
@@ -1131,7 +1156,7 @@ const LEGACY_GUGU_CATALOG_REASONS: ReadonlyArray<[string, GuguCatalogReason]> = 
 ];
 
 const GUGU_CATALOG_REASONS = new Set<GuguCatalogReason>([
-  'not-routable', 'no-identity-chat', 'no-identity-terminal', 'runtime-not-connected', 'host-not-ready',
+  'not-routable', 'no-identity-chat', 'no-identity-terminal', 'previous-terminal', 'previous-terminal-stopped', 'runtime-not-connected', 'host-not-ready',
   'none-for-agent', 'signed-out', 'service-unavailable', 'unreachable', 'membership-required', 'model-unavailable',
   'conversion-add-provider-timeout', 'conversion-switch-provider-timeout', 'conversion-listen-timeout', 'conversion-start-failed',
   'team-monthly-cap-reached', 'team-credits-exhausted', 'key-rejected', 'key-missing',
@@ -1372,7 +1397,11 @@ export type SettlementResponse =
    * without it is refused: nobody saw what it may do). Who gets its tools is the install's own rule (InstallGrant), never
    * carried with the answer.
    */
-  | { itemId: string; kind: 'permission' | 'question'; optionId: string; digest?: string }
+  | {
+      itemId: string; kind: 'permission' | 'question'; optionId: string; digest?: string;
+      /** Words sent with a denial (「拒绝并发送」): stored on the Settlement, then sent to the agent as the next message. */
+      note?: string;
+    }
   /** 终端选择器(结算带 `questions` 的提问):每题一个答案,题序与 `Settlement.questions` 一致。 */
   | { itemId: string; kind: 'question'; answers: readonly QuestionAnswer[] }
   | { itemId: string; kind: 'question'; discuss: true }

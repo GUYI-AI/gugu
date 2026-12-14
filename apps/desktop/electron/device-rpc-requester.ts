@@ -118,7 +118,7 @@ function joinElectronTopic<TChannel>(supabase: RealtimeClient<TChannel>, subscri
 
 /**
  * 咕咕云那条(#7233 协议 9):订上那台机器的共用 topic,第一问时报到,之后在自己那条上问(deviceRpcAttach)。
- * 主进程的频道那层没有 #840 的看门狗,这里开 `watchdog`:两条中任何一条 2 分钟没收到任何东西(宿主每 60 s 一条 alive)
+ * `watchdog`(#840):两条中任何一条 2 分钟没收到任何东西(宿主每 60 s 一条 alive)
  * ⇒ 两条一起重来、重新报到。
  */
 export function openCloudDeviceRpcPipe<TChannel>(input: {

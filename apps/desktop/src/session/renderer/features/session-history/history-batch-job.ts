@@ -10,7 +10,7 @@ const HISTORY_BATCH_CONCURRENCY = 5;
 
 export type BatchFailure<T> = { item: T; reason: string };
 
-type BatchJobResult<T, R> = {
+export type BatchJobResult<T, R> = {
   done: Array<{ item: T; result: R }>;
   failed: Array<BatchFailure<T>>;
   /** 停止后没轮到的。 */

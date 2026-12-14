@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GroupChatSettings } from '@gugu/core/shared/types/chat'
-import { useGroupChatSettings } from '@/components/chat/useGroupChatSettings'
+import { groupRoleRevision, useGroupChatSettings } from '@/components/chat/useGroupChatSettings'
 import { chatService } from '@/lib/chat'
 import { clickElement, createNode, createReactHarness, renderWithAppProviders, waitForCondition } from '../../../../support/testHarness'
 
@@ -71,5 +71,19 @@ describe('group settings hook', () => {
     await waitForCondition(() => settingName() === 'Next room', 'next room settings')
     expect(errorText()).toBe('')
     expect(updateSettings).not.toHaveBeenCalled()
+  })
+})
+
+// @@@roster-delta: my settings carry my authority only; others coming, going or changing role read nothing.
+describe('the settings revision', () => {
+  const room = (...seats: Array<[string, 'owner' | 'admin' | 'member']>) => ({ humans: seats.map(([id, role]) => ({ id, role })), agents: [] }) as never
+  it('moves only with my own role', () => {
+    const mine = groupRoleRevision(room(['me', 'member'], ['ann', 'owner']), 'me')
+    expect(groupRoleRevision(room(['me', 'member'], ['ann', 'owner'], ['bob', 'member']), 'me')).toBe(mine)
+    expect(groupRoleRevision(room(['me', 'member']), 'me')).toBe(mine)
+    expect(groupRoleRevision(room(['me', 'member'], ['ann', 'admin']), 'me')).toBe(mine)
+    expect(groupRoleRevision(room(['me', 'admin'], ['ann', 'owner']), 'me')).not.toBe(mine)
+    expect(groupRoleRevision(room(['ann', 'owner']), 'me')).not.toBe(mine)
+    expect(groupRoleRevision(null, 'me')).toBeUndefined()
   })
 })

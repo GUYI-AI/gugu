@@ -19,3 +19,13 @@ export function PhoneDraftTools({ send, children }: { send: ReactNode; children:
     {motion === 'leaves' && <span data-phone-send-leaving="" aria-hidden="true"><PhoneChatArrowUp /></span>}
   </div>;
 }
+
+/** Keep the label's intrinsic width even when only the icon is visible, so a wider row can restore it. */
+export function fitPhonePermission(mode: HTMLSpanElement | null) {
+  const slot = mode?.parentElement;
+  if (!mode || !slot) return;
+  const fit = new ResizeObserver(() => mode.toggleAttribute('data-icon-only', mode.clientWidth > slot.clientWidth));
+  fit.observe(mode);
+  fit.observe(slot);
+  return () => fit.disconnect();
+}

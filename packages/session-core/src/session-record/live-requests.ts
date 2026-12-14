@@ -1,7 +1,7 @@
 import { changedFilePaths } from '../acp/models/file-patch';
 import { projectToolContent } from '../acp/models/tool-payload';
 import { permissionTitle, permissionDescription, type AcpPermissionRequest } from '../acp/models/permissions';
-import { type ToolCallItem } from '../acp/models/turns/tool-calls';
+import { toolCallName, type ToolCallItem } from '../acp/models/turns/tool-calls';
 import type { PendingRequest, SettlementOption } from './contract';
 
 /**
@@ -28,7 +28,7 @@ function clip(text: string): string {
  * 光有 title（"Write"、"Bash"）不够让人在手机上判断该不该批 —— 要批的是**哪个文件**、
  * **哪条命令**。按 kind 取那一个决定性的字段，取不到就退回 provider 自己的 `inputSummary`。
  */
-function describeToolCall(toolCall: ToolCallItem): string | undefined {
+export function describeToolCall(toolCall: ToolCallItem): string | undefined {
   switch (toolCall.kind) {
     case 'execute-tool-call':
       return toolCall.command ?? toolCall.inputSummary;
@@ -67,6 +67,7 @@ export function permissionToPendingRequest(request: AcpPermissionRequest): Pendi
     kind: 'permission',
     origin: { source: 'harness-permission' },
     title,
+    ...(request.toolCall ? { tool: toolCallName(request.toolCall) } : {}),
     ...(request.subject !== undefined ? { subject: request.subject } : {}),
     ...(detail && detail !== title ? { detail: clip(detail) } : {}),
     options

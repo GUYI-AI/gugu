@@ -28,12 +28,13 @@ import { isAgentHostDevice, isPhoneDevice } from '@gugu/core/cloud/devices'
 import { useAuth } from '@/store/auth'
 import { useDevicesStore } from '@/store/devicesContext'
 import { forgetPhoneSessionCreate, readPhoneSessionCreate, rememberPhoneSessionCreate } from '../local-agent/phoneSessionCreate'
-import { AgentWatchScreen } from '../../components/session-watch/AgentWatchChrome'
+import { AgentWatchNote, AgentWatchScreen } from '../../components/session-watch/AgentWatchChrome'
 import { LiveGlyph } from '../../components/session-watch/StatusGlyph'
 import { useMachineLabel } from '../../components/session-watch/useMachineLabel'
 import { visibleMachines } from '../../components/session-watch/machine-list'
 import { createMachines, type CreateMachine } from '../../components/session-watch/create-target'
 import { CreateTarget, type CreationConfiguration } from '../../components/session-watch/CreateTarget'
+import { DeviceDirectoryRetry } from '../../components/session-watch/DeviceDirectoryRetry'
 import { PhoneHostSetupEntry } from '../../components/session-watch/PhoneHostSetupEntry'
 import { ConnectionStatus } from '@/components/connection/ConnectionStatus'
 import { connectionStateOf } from '@/components/connection/connectionState'
@@ -56,7 +57,6 @@ import { creationThinking } from '../../components/session-watch/creation-thinki
 import { creationFailureDiagnostic } from './create-failure-diagnostic'
 import { Sheet } from '@/components/ui/Sheet'
 import { useNewTaskPlace } from '../chat/usePhoneGroupTaskFolder'
-import { useSessionComposerExpressions } from '@/components/chat/useSessionComposerExpressions'
 import { AgentCreationBody } from '@renderer/features/sessions/agent-creation-body'
 import '../../components/session-watch/session-flow-catalog'
 import '../../components/session-watch/agent-watch.css'
@@ -167,6 +167,7 @@ function editingMachineFor(place: Pick<ReturnType<typeof useNewTaskPlace>, 'mach
 }
 
 export function CreateSessionPage({ agentCardGroup = null, onBack, onCreated }: CreateSessionPageProps & { agentCardGroup?: AgentCardGroup | null }) {
+  const { t } = useTranslation('main')
   const { t: tFlow } = useTranslation('mobileTaskFlow')
   const ownerId = useAuth().user?.id ?? null
   const { devices: hosts, phones, loading, error } = useDevicesStore()
@@ -197,7 +198,9 @@ export function CreateSessionPage({ agentCardGroup = null, onBack, onCreated }: 
       <AgentCreationBody testId="agent-watch-create-empty" hint={tFlow('chooseRunLocation')} draftKey={draftKey ?? ''}
         groupName={agentCardGroup?.name} prompts={[]} controls={<div className="gg-aw-create-unavailable">
           {target(false)}{place.overlay}
-          {place.unavailable && !loading && !error && <>
+          {!loading && error && devices.length === 0 ? (
+            <AgentWatchNote title={t('agentWatch.machines.loadFailed')} tone="danger"><DeviceDirectoryRetry /></AgentWatchNote>
+          ) : place.unavailable && !loading && !error && <>
             <p className="gg-aw-create-blocker" role="status" data-testid="phone-task-folder-missing">{tFlow(agentCardGroup ? 'noGroupComputer' : 'noOnlineComputer')}</p>
             <PhoneHostSetupEntry />
           </>}
@@ -416,7 +419,7 @@ function CreateOnMachine({
         // That machine's last-used set changed: the next new session there starts from it.
         void sessionCreateOptions.refresh(device.device_id)
         if (phone && !awaiting) {
-          if (!result.session?.supported || result.session.conversationId !== result.conversationId) throw Object.assign(new Error(tFlow('errors.taskRecordIncomplete')), { code: 'local_taskRecordIncomplete' })
+          if (!result.session?.supported || result.session.conversationId !== result.conversationId) throw Object.assign(new Error(tFlow('errors.sessionRecordIncomplete')), { code: 'local_taskRecordIncomplete' })
           forgetPhoneSessionCreate(ownerId!, device.device_id, request)
           if (page.active) setPhoneAttempt(null)
         }
@@ -445,9 +448,9 @@ function CreateOnMachine({
         const fallback = phone && code === 'host_call_timeout' ? tFlow('errors.createUnconfirmed')
           : code === 'local_signInToCreate' ? tFlow('errors.signInToCreate')
           : code === 'local_sendOriginalFirst' ? tFlow('errors.sendOriginalFirst')
-          : code === 'local_taskRecordIncomplete' ? tFlow('errors.taskRecordIncomplete')
-          : code === 'harness_install_failed' ? t('agentWatch.create.agentInstallFailed')
-          : code === 'harness_runtime_missing' ? t('agentWatch.create.agentRuntimeMissing')
+          : code === 'local_taskRecordIncomplete' ? tFlow('errors.sessionRecordIncomplete')
+          : code === 'harness_install_failed' ? t('agentWatch.create.failure.agent-install-failed')
+          : code === 'harness_runtime_missing' ? t('agentWatch.create.failure.agent-runtime-missing')
           : gugu ? guguReasonText(gugu, translateSessionMessage)
           : files.length ? t('agentWatch.composer.sendFailed') : t(`agentWatch.create.failure.${remoteFailureKind(code)}`)
         setCreateError(messageForUser(err, { fallback }))
@@ -459,8 +462,8 @@ function CreateOnMachine({
   })
 
   const editorApi = useRef<PromptEditorRef | null>(null)
-  // The same one row of phone actions as a group chat (owner 12-06: one input in and outside groups).
-  const expressions = useSessionComposerExpressions(editorApi, !creating, JSON.stringify([device.device_id, draftKey]))
+  // The same one composer and tray as every chat (owner 12-06: one input in and outside groups).
+  const phoneTray = { scope: JSON.stringify([device.device_id, draftKey]), enabled: !creating }
   const replaceAttachment = draftKey && attachmentAdapter && !createdAwaitingFiles.has(draftKey) && !creating
     ? async (id: string, file: File, caption: string) => {
         const composer = runtime.thread.composer
@@ -535,7 +538,7 @@ function CreateOnMachine({
     <div className="gg-aw-create-blocker" role="status" data-testid="agent-watch-create-pending">
       <div>{tFlow('pendingCreation')}</div>
       <details>
-        <summary className="min-h-[var(--control-h-touch)] cursor-pointer py-3">{tFlow('originalTask')}</summary>
+        <summary className="min-h-[var(--control-h-touch)] cursor-pointer py-3">{tFlow('originalSession')}</summary>
         <div className="max-h-32 overflow-y-auto whitespace-pre-wrap break-words">{submittedAttempt.prompt}</div>
       </details>
     </div>
@@ -625,11 +628,10 @@ function CreateOnMachine({
           draftKey={draftKey ?? ''} groupName={agentCardGroup?.name} controls={controls} folderChosen={!!cwd}
           prompts={online && draftKey ? undefined : []} onStarter={prompt => composer.setText(prompt)}>
           {overlay}
-          <ComposerExtrasProvider phoneExpressions={expressions.expressions} editorApiRef={editorApi} replaceAttachment={replaceAttachment} composer={VoiceChatComposer} beforeSubmit={beforeSubmit}
+          <ComposerExtrasProvider phoneTray={phoneTray} editorApiRef={editorApi} replaceAttachment={replaceAttachment} composer={VoiceChatComposer} beforeSubmit={beforeSubmit}
             placeholder={t('agentWatch.create.placeholder')} extras={null}>
             <ThreadComposer autoFocus={false} submitOnEnter={false} sendDisabled={folder.pickerOpen || (!canSubmit && !canAskForFolder)} />
           </ComposerExtrasProvider>
-          {expressions.panel}
         </AgentCreationBody>
       </AssistantRuntimeProvider>
     </AgentWatchScreen>

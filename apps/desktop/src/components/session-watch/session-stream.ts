@@ -24,7 +24,7 @@ import type { SessionpageTimelineClient } from './use-timeline-session'
  */
 export type TimelineStreamClient = Pick<SessionpageTimelineClient, 'pages' | 'keeps' | 'fetchSnapshot' | 'fetchAfter' | 'fetchOlder' | 'subscribeSession'
   | 'unsubscribeSession' | 'subscribeSessionEvents' | 'subscribeSessionErrors' | 'onLinkChange' | 'reconcileOnSubscribe'>
-export type FollowParams = { client: TimelineStreamClient; deviceId: string; sessionId: string; enabled: boolean }
+type FollowParams = { client: TimelineStreamClient; deviceId: string; sessionId: string; enabled: boolean }
 
 /** Where a stream's copy stays between visits: the local store for a line that keeps one, nowhere for one that does not. */
 type Copies = {

@@ -1,0 +1,106 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { resetServer, server, tries } from '../../../../support/realtimeServer'
+import { freshLink } from '../../../../support/freshLink'
+import { fakeAccount, memoryStorage } from '../../store/chatOutboxHarness'
+
+/** The outbox over the document's real connection: what was not sent goes when the link is back, before any channel stands. */
+vi.mock('../../../../../apps/desktop/src/lib/supabase', async () => (await import('../sync/account')).supabaseMock())
+vi.mock('../../../../../apps/desktop/src/platform/desktopIpc', () => ({ desktopIpc: () => undefined }))
+
+const { publishRendererSession } = await import('../../../../../apps/desktop/src/lib/sessionPublication')
+const { followConnection, listen, stands } = await import('../../../../../apps/desktop/src/lib/connection')
+const { createOutbox } = await import('../../../../../apps/desktop/src/lib/outbox/core')
+
+const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+let stop = () => {}
+beforeEach(async () => {
+  resetServer(); freshLink()
+  publishRendererSession('SIGNED_IN', { access_token: 't1', user: { id: 'me' }, expires_at: Math.floor(Date.now() / 1_000) + 360_000 } as never)
+  followConnection()
+  stop = listen('chat:1', '*', () => undefined)
+  await wait(1_000)
+})
+afterEach(async () => { stop(); await wait(2_000); vi.useRealTimers() })
+
+it('not sent while the server was away: sent in the moment it is reached again (@@@probe), with no channel answered yet', async () => {
+  let answers = true
+  const sent: { at: number; stood: boolean }[] = []
+  const box = createOutbox({ storage: memoryStorage(), account: fakeAccount('me') })
+  box.register({ name: 'note', lane: () => 'notes', async send() {
+    if (!answers) throw new TypeError('Failed to fetch')
+    sent.push({ at: Date.now(), stood: stands('chat:1') })
+  } })
+  expect(stands('chat:1')).toBe(true)
+
+  server.reachable = 'refuses'; answers = false
+  server.sockets.at(-1)!.drop()
+  await box.enqueue('note', { text: 'hi' }, { id: 'n1' })
+  await wait(40_000)
+  expect(box.items()[0]?.state).toBe('failed')
+
+  server.reachable = 'yes'; answers = true
+  const before = tries()
+  while (tries() === before) await wait(1)
+  const reached = Date.now() + server.latency
+  await wait(server.latency)
+  expect(sent).toEqual([{ at: reached, stood: false }])
+  expect(box.items()).toEqual([])
+  box.dispose()
+})
+
+it('a try still out when the link comes back goes with the old connection: sent again in that moment, once, and no try is counted', async () => {
+  const died: Array<() => void> = []
+  const times: number[] = [], taken: string[] = []
+  let swallowed = false, fails = true
+  const box = createOutbox({ storage: memoryStorage(), account: fakeAccount('me') })
+  box.register({ name: 'note', lane: () => 'notes', async send(item) {
+    times.push(Date.now())
+    if (swallowed) await new Promise((_, reject) => died.push(() => reject(new TypeError('Failed to fetch'))))
+    if (fails) throw new TypeError('Failed to fetch')
+    taken.push(item.id)
+  } })
+  server.reachable = 'refuses'
+  server.sockets.at(-1)!.drop()
+  await box.enqueue('note', { text: 'hi' }, { id: 'n1' })
+  await wait(2_000)
+  swallowed = true // the third try hangs
+  await wait(5_000)
+  expect(times).toHaveLength(3)
+
+  server.reachable = 'yes'; swallowed = false; fails = false
+  const before = server.sockets.length
+  while (server.sockets.length === before) await wait(1)
+  await wait(500)
+  expect([stands('chat:1'), times.length, box.items()[0]?.state]).toEqual([true, 3, 'sending'])
+  const at = Date.now()
+  died[0]!()
+  await wait(0)
+  expect(times.slice(3)).toEqual([at])
+  expect([taken, box.items()]).toEqual([['n1'], []])
+  await wait(60_000)
+  expect(times).toHaveLength(4)
+  box.dispose()
+})
+
+it('the same, and the backend still does not take it: the clock goes on from where it was', async () => {
+  let die = () => {}
+  const times: number[] = []
+  const box = createOutbox({ storage: memoryStorage(), account: fakeAccount('me') })
+  box.register({ name: 'note', lane: () => 'notes', async send() {
+    times.push(Date.now())
+    if (times.length === 1) await new Promise<void>(resolve => { die = resolve })
+    throw new TypeError('Failed to fetch')
+  } })
+  server.reachable = 'refuses'
+  server.sockets.at(-1)!.drop()
+  await box.enqueue('note', { text: 'hi' }, { id: 'n1' })
+  server.reachable = 'yes'
+  while (!stands('chat:1')) await wait(1)
+  const at = Date.now()
+  die()
+  await wait(40_000)
+  expect(times.slice(1).map(time => Math.round((time - at) / 1_000))).toEqual([0, 1, 5, 20])
+  expect(box.items()[0]?.state).toBe('failed')
+  box.dispose()
+})

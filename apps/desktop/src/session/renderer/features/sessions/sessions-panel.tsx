@@ -1,6 +1,10 @@
+import { thisDeviceId, useThisDeviceId } from '@/store/thisDevice';
+import { Textarea } from '@renderer/lib/ui/textarea';
+import { state as sessionInputs, subscribeSessionInputs, useSessionInputAccount } from '@/lib/outbox/kinds/sessionInput';
+import { useChatStore, useChatStoreSelect } from '@/store/chatContext';
 import { observer } from 'mobx-react-lite';
 import { useContext, useEffect, useRef, useState } from 'react';
-import { PermissionBand } from '@gugu/session-ui/react/components';
+import { ApprovalCard } from '@gugu/session-ui/react/components';
 import { useHostAskBand } from '@renderer/features/apps/use-session-host-ask';
 import { SessionHostQuestion } from '@renderer/features/apps/session-host-question';
 import { SessionPasswordRequest } from '@renderer/features/apps/session-password-request';
@@ -87,7 +91,15 @@ export const SessionsPanel = observer(function SessionsPanel() {
   // D-31 The host's ask for this agent (an App install): the band a chat-UI session shows on its composer, here under the
   // terminal — the harness's own approvals are asked in its TUI, this one is the session timeline's (125 10-06). Read only
   // while the session waits on an approval.
-  const hostBand = useHostAskBand(activeSessionStoreId, activeSession);
+  const account = useSessionInputAccount();
+  const local = useThisDeviceId();
+  const device = activeSessionStoreId && (machineRegistry.machineOf(activeSessionStoreId) ?? local);
+  const draftId = (machine: string) => `session:${machine}/${activeSessionStoreId}`;
+  const { writeDraft } = useChatStore('writeDraft');
+  const hostBand = useHostAskBand(activeSessionStoreId, activeSession, undefined, note => {
+    if (!account || !activeSessionStoreId) return;
+    withDraftDevice(account, device, machine => writeDraft(draftId(machine), { at: 'end', text: note }));
+  });
   const scheduleMachine = activeSession ? machineRegistry.machineOf(activeSession.data.projectId) : null;
   const schedules = useSessionSchedules(scheduleMachine, activeSessionStoreId ?? '', activeSession !== null);
   // 终端腿只有版本探针这一步由宿主报;`preparing-adapter` 属于聊天腿,这里不认。
@@ -305,9 +317,10 @@ export const SessionsPanel = observer(function SessionsPanel() {
             : null}
           {hostBand ? (
             <div className="px-2 pt-1" data-testid="session-terminal-host-ask">
-              <PermissionBand request={hostBand.request} onResolve={hostBand.resolve} />
+              <ApprovalCard request={hostBand.request} onResolve={hostBand.resolve} />
             </div>
           ) : null}
+          {account && device && <TerminalDraft id={draftId(device)} />}
           <SessionHostQuestion sessionId={activeSessionStoreId} session={activeSession} />
           <SessionPasswordRequest sessionId={activeSessionStoreId} session={activeSession} />
           <ContextBar
@@ -322,3 +335,33 @@ export const SessionsPanel = observer(function SessionsPanel() {
     </div>
   );
 });
+
+// A local ask can be answered before this machine identifies itself. Keep the refused note through a panel
+// switch, but never through an account switch. Observe the same device snapshot even if that panel unmounted.
+function withDraftDevice(account: string, device: string | null, restore: (id: string) => void) {
+  const current = () => sessionInputs().accountId === account && sessionInputs().valid();
+  if (!current()) return;
+  const ready = device ?? thisDeviceId.peekValue();
+  if (ready) return restore(ready);
+  const release = thisDeviceId.hold();
+  const stopDevice = thisDeviceId.subscribe([], finish);
+  const stopAccount = subscribeSessionInputs(finish);
+  function finish() {
+    const id = thisDeviceId.peekValue();
+    if (!id && current()) return;
+    stopDevice();
+    stopAccount();
+    release();
+    if (id && current()) restore(id);
+  }
+  finish();
+}
+
+// A terminal has no prompt editor. Show its timeline draft here too; never paste a rejected command into the TUI.
+function TerminalDraft({ id }: { id: string }) {
+  const { translate } = useSessionMessages();
+  const text = useChatStoreSelect(store => store.drafts[id]);
+  const { setDraft } = useChatStore('setDraft');
+  return text ? <Textarea className="max-h-32" aria-label={translate('composer.messagePlaceholder')}
+    value={text} onChange={event => setDraft(id, event.currentTarget.value)} /> : null;
+}

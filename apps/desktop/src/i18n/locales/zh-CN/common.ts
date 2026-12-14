@@ -114,7 +114,24 @@ export default {
     "label": "对话框"
   },
   "errors": {
-    "offline": "网络连接失败，请检查网络后重试"
+    "offline": "网络连接失败，请检查网络后重试",
+    "transferFull": {
+      "download": {
+        "account": "本账号本月的文件下载额度已用完。",
+        "group": "这个群本月的文件下载额度已用完。",
+        "global": "本月文件下载已达到服务上限。"
+      },
+      "storage": {
+        "account": "本账号的文件存储额度已用完，文件无法上传。",
+        "group": "这个群的文件存储已满，文件无法上传。",
+        "global": "文件存储已达到服务上限，文件无法上传。"
+      }
+    }
+  },
+  "link": {
+    "down": "未连接",
+    "waiting": "等待网络…",
+    "waitingHint": "连上后自动读取"
   },
   "relativeTime": {
     "daysAgo": "{{count}} 天前",

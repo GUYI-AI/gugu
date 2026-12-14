@@ -21,12 +21,12 @@ async function mount(width = 390, isGroupChat = false) {
   host.style.cssText = `position:fixed;bottom:0;left:0;width:${width}px;padding:8px;box-sizing:border-box`
   const send = vi.fn(async () => {})
   root = createRoot(host)
-  root.render(<LocalizationProvider><ChatMessageComposer onSend={send} isGroupChat={isGroupChat} signedPhoneGroup /></LocalizationProvider>)
+  root.render(<LocalizationProvider><ChatMessageComposer onSend={send} isGroupChat={isGroupChat} /></LocalizationProvider>)
   await until('phone editor mounted', () => !!host?.querySelector('[contenteditable]'))
   return { editor: host.querySelector<HTMLElement>('[contenteditable]')!, send }
 }
 
-it.each([320, 390, 600])('%ipx: signed chat text fills four lines above all four bottom controls', async (width) => {
+it.each([320, 390, 600])('%ipx: the text fills four lines above the row of all four keys', async (width) => {
   const { editor } = await mount(width)
   const input = host!.querySelector<HTMLElement>('[data-slot="composer-input"]')!
   expect(host!.querySelector('[data-testid="chat-composer-attach-menu"]')).not.toBeNull()
@@ -51,18 +51,20 @@ it.each([320, 390, 600])('%ipx: signed chat text fills four lines above all four
   expect(sendStyle.backgroundClip).toBe('padding-box')
   expect(send.getBoundingClientRect().width - 2 * parseFloat(sendStyle.borderLeftWidth)).toBe(32)
   expect(attachment).not.toBeNull()
+  // The group's composer: the keys are a row under the input, inside the card.
+  const card = host!.querySelector<HTMLElement>('[data-slot="composer-bar"]')!.getBoundingClientRect()
   for (const control of [mic, emoji, attachment, send]) {
     const box = control.getBoundingClientRect()
-    expect(box.left).toBeGreaterThanOrEqual(bounds.left)
-    expect(box.right).toBeLessThanOrEqual(bounds.right)
-    expect(box.bottom).toBeLessThanOrEqual(bounds.bottom)
-    expect(box.height).toBe(40)
+    expect(box.left).toBeGreaterThanOrEqual(card.left)
+    expect(box.right).toBeLessThanOrEqual(card.right)
+    expect(box.top).toBeGreaterThanOrEqual(bounds.bottom)
+    expect(box.bottom).toBeLessThanOrEqual(card.bottom)
+    expect(box.height).toBe(44)
   }
   const text = editor.getBoundingClientRect()
   expect(text.left - bounds.left).toBe(16)
   expect(bounds.right - text.right).toBe(16)
   expect(getComputedStyle(input).borderBottomWidth).toBe('48px')
-  expect(mic.getBoundingClientRect().top).toBeGreaterThanOrEqual(bounds.bottom - 48)
 })
 
 it.each(['dark', 'light'] as const)('%s: expand/collapse preserves editor identity, selection and an ongoing composition without blur', async (theme) => {

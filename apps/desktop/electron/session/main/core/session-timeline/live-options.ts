@@ -78,7 +78,7 @@ type SessionOptionsIo = {
   }): Promise<{
     success: boolean;
     /** 运行时的落定结局 —— 只有 `applied` 才写回会话记录(见 persistAppliedOption)。 */
-    data?: { status: string; effectiveValue?: string };
+    data?: { status: string; effectiveValue?: string; launchPermissions?: true };
     error?: { type: string; message?: string };
   }>;
 };
@@ -200,6 +200,10 @@ export async function setSessionOption(input: {
   const result = await ops.apply(input);
   if (!result.success) {
     throw new SessionOptionsError('set_option_failed', describeFailure(result.error));
+  }
+  // The remote options surface cannot confirm a permission restart; leave the running tier alone.
+  if (input.dimension === 'mode' && result.data?.status === 'restart_required' && result.data.launchPermissions) {
+    throw new SessionOptionsError('set_option_failed', sessionHostCopy().sessionOptions.permissionRestart);
   }
   if (result.data?.status === 'applied' && result.data.effectiveValue !== undefined) {
     await persistAppliedOption(input.conversationId, input.dimension, result.data.effectiveValue);

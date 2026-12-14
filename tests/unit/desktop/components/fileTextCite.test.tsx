@@ -152,7 +152,7 @@ it('copies each selected range on its own, as many times as asked', async () => 
     })
     await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)) })
     const buttons = document.querySelectorAll<HTMLButtonElement>('.gugu-selection-menu button')
-    expect([...buttons].map(button => button.dataset.fileSelectionAction)).toEqual(['copy'])
+    expect([...buttons].map(button => button.dataset.fileSelectionAction)).toEqual(['copy', 'cite'])
     expect(document.querySelector('.gugu-selection-menu input')).toBeNull()
     await act(async () => buttons[0].click())
     expect(copy).toHaveBeenLastCalledWith(line === 2 ? 'second' : 'third')

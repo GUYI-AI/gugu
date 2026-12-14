@@ -8,7 +8,8 @@ const TEXT_EXTENSIONS = new Set(['css', 'js', 'jsx', 'json', 'md', 'mdx', 'toml'
 export function classifyDocumentPreview(file: Pick<AttachmentMeta, 'fileName' | 'mimeType'>): DocumentPreviewKind {
   if (isRenderableImage(file.fileName, file.mimeType)) return 'image'
   const mime = file.mimeType.toLowerCase().split(';', 1)[0].trim()
-  const extension = file.fileName.toLowerCase().split('.').slice(-1)[0]
+  const dot = file.fileName.lastIndexOf('.')
+  const extension = dot < 0 ? '' : file.fileName.slice(dot + 1).toLowerCase()
   if (mime === 'application/pdf' || extension === 'pdf') return 'pdf'
   if (mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' || extension === 'docx') return 'docx'
   if (mime === 'application/vnd.openxmlformats-officedocument.presentationml.presentation' || extension === 'pptx') return 'pptx'

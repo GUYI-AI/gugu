@@ -1,12 +1,12 @@
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
 import { widgetMessagePreview } from '@gugu/core/shared/ui/widgetModels'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
-import type { DisplayIdentity } from '../../lib/displayIdentity'
+import type { Identity } from '../../lib/displayIdentity'
 import { shownMemberName } from '../../lib/memberFallbackName'
 import { quotedContentView } from '../chat/quotedContent'
 import { quoteSummary } from '../chat/quoteSummary'
 
-export function linkPillMessageSender(identity?: DisplayIdentity): string | undefined {
+export function linkPillMessageSender(identity?: Identity): string | undefined {
   return identity && shownMemberName(identity.display_name, identity.removed_at)
 }
 

@@ -29,7 +29,7 @@ export function ensurePrivateDir(dir: string, io: Pick<typeof fs, 'mkdirSync' | 
   const stat = io.lstatSync(dir)
   if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error(`${dir} 不是目录`)
   if (typeof process.getuid === 'function' && stat.uid !== process.getuid()) throw new Error(`${dir} 不属于当前用户`)
-  if ((stat.mode & 0o777) !== 0o700) io.chmodSync(dir, 0o700)
+  if (process.platform !== 'win32' && (stat.mode & 0o777) !== 0o700) io.chmodSync(dir, 0o700)
 }
 
 /** 登录态、密钥、令牌:只许本人读写(0600,也去掉可执行位)。 */
@@ -86,6 +86,8 @@ function fixServerEntry(io: TightenFs, uid: number | null, changes: PermissionCh
  * `versions/` 只收到版本目录这一层:里面是安装包原样解出来的程序,不是数据,也太大。
  */
 export function tightenServerTree(home: string, options: TightenOptions = {}): PermissionChange[] {
+  // The Windows installer sets an inheritable ACL on the private installation root.
+  if (process.platform === 'win32') return []
   const io = options.fs ?? fs
   const uid = options.uid === undefined ? (typeof process.getuid === 'function' ? process.getuid() : null) : options.uid
   let budget = options.maxEntries ?? 20_000

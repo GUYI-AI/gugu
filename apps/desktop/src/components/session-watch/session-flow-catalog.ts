@@ -6,7 +6,7 @@ registerLocaleNamespace('mobileTaskFlow', {
     phoneModelDefaultHint: '使用手机智能体的默认模型。',
     setupPhone: '设置这台手机来运行智能体',
     noHost: '开启这台手机的任务宿主，或在电脑上登录同一账号。',
-    createSession: '创建智能体',
+    createSession: '新建智能体',
     resumeGroupCreation: '继续发送时，会在原来的群里确认这次创建。',
     modelCatalogFailed: '无法读取此设备的模型，请在「工作」中重试。',
     groupCreationPendingElsewhere: '这台手机还有一项创建尚未确认，请回到原入口继续。',

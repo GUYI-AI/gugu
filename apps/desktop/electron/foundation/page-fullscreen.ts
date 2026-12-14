@@ -13,6 +13,10 @@ import { app, BrowserWindow, type WebContents } from 'electron'
  * So every window and every page that can go fullscreen carries `PAGE_FULLSCREEN_PREFERENCES` (Electron no longer
  * touches the window), and the window follows the page here, after the page's state has settled. The window is put
  * back only if it was the page that put it in fullscreen: one the person had made fullscreen stays so.
+ *
+ * On macOS the window fills the screen where it is (simple fullscreen) instead of moving to a Space of its own. That move
+ * is a ~600 ms animation cross-fading snapshots taken around the page's own switch: the fullscreen video gives way to
+ * the whole app and comes back, on the way in and on the way out.
  */
 export const PAGE_FULLSCREEN_PREFERENCES = { disableHtmlFullscreenWindowResize: true } as const
 
@@ -24,17 +28,36 @@ function windowOf(contents: WebContents): BrowserWindow | null {
   return win && !win.isDestroyed() ? win : null
 }
 
+function fill(win: BrowserWindow, on: boolean): void {
+  if (process.platform !== 'darwin') return win.setFullScreen(on)
+  // @@@simple-fullscreen-restore — leaving simple fullscreen puts the window at the frame Electron last recorded.
+  // Entering never records it (Electron 45 marks the window simple-fullscreen before asking whether it is normal), and
+  // a person resizing or zooming the window does not either: a window resized since launch came back at launch's size.
+  // setBounds records the frame the window has now, whatever its state, so leaving goes straight back to it.
+  if (on) win.setBounds(win.getBounds())
+  win.setSimpleFullScreen(on)
+}
+
 function followPage(contents: WebContents): void {
-  // A guest and its embedder both report the change; the window moves once.
+  // A guest and its embedder both report the change, the embedder first; the window moves once.
+  // Simple fullscreen swaps the window's style mask and the window stays key, but no page keeps keyboard focus: Esc
+  // reached nothing and could not leave. While the window is in it, each page that reports entering takes the focus
+  // back, so the last one (the page that is fullscreen, a guest after its embedder) holds it; the page that put the
+  // window back takes it on leaving. A window already in native fullscreen keeps its focus untouched.
   contents.on('enter-html-full-screen', () => {
     const win = windowOf(contents)
-    if (!win || filledForPage.has(win) || win.isFullScreen()) return
-    filledForPage.add(win)
-    win.setFullScreen(true)
+    if (!win) return
+    if (!filledForPage.has(win) && !win.isFullScreen()) {
+      filledForPage.add(win)
+      fill(win, true)
+    }
+    if (process.platform === 'darwin' && win.isSimpleFullScreen()) contents.focus()
   })
   contents.on('leave-html-full-screen', () => {
     const win = windowOf(contents)
-    if (win && filledForPage.delete(win)) win.setFullScreen(false)
+    if (!win || !filledForPage.delete(win)) return
+    fill(win, false)
+    if (process.platform === 'darwin') contents.focus()
   })
 }
 

@@ -1,8 +1,7 @@
-import { projectRejectedSessionInputs } from '@/lib/pendingSessionInput';
+import { projectSenderSessionInputs } from '@/lib/pendingSessionInput';
 import { messageFailureNotice, type MessageFailureAttempt } from '@/lib/messageFailureNotice';
 import { runNativeInputAction } from '@/lib/nativeInputFailureNotice';
 import type { Settlement } from '@gugu/session-core/session-record/contract';
-import { subscriptionModelOptionId, subscriptionModelRefFromOption } from '@gugu/session-core/models/custom-model';
 import type {
   ChatContext,
   ChatState,
@@ -35,7 +34,7 @@ import type {
 } from '@gugu/session-ui/react/components';
 import type { TurnAnnotation } from '@gugu/session-core/acp/client';
 import { advertisedCommandItems } from './slash-command-matching';
-import { permissionWaitKind } from '@gugu/session-core/acp/models/permissions';
+import { permissionWaitKind, type AcpPermissionRequest } from '@gugu/session-core/acp/models/permissions';
 import type { AcpStartStage, AgentState, HistoryPage, PermissionWaitKind, SessionState } from '@gugu/session-core/acp';
 import type { StageName } from '@gugu/core/local/session-life/types';
 import { isDeepEqual } from '@gugu/session-shared';
@@ -67,7 +66,7 @@ import type { SessionMessageKey } from '@renderer/localization/messages';
 import { failureReason, failureText } from '../gugu-reason';
 import { messageForUser, serverDenial } from '@/lib/account/userFacingError';
 import type { ModelSettingRejection } from '../session-config/model-setting-rejection';
-import { rpc } from '@renderer/lib/ipc';
+import { rpc, rpcOn } from '@renderer/lib/ipc';
 import { log } from '@renderer/utils/logger';
 import { sessionHasPriorContext } from '@renderer/lib/core/sessions/prior-context';
 import { sessionRegistry } from '../stores/session-registry';
@@ -105,7 +104,7 @@ const HOST_NOT_SETTLED: ReadonlySet<string> = new Set(['closed', 'lost', 'starti
  */
 type LiveSettingOutcome =
   | { kind: 'applied'; effectiveValue: string }
-  | { kind: 'restart-required'; requestedValue: string }
+  | { kind: 'restart-required'; requestedValue: string; launchPermissions?: true }
   | ModelSettingRejection
   | null;
 
@@ -148,6 +147,9 @@ type PermissionQueueItem = {
   description?: string;
   options: Array<{ optionId: string; name: string; kind: string }>;
   waitKind: PermissionWaitKind;
+  /** What the approval card shows: the call that asks, and the structured subject (a command) when there is one. */
+  toolCall?: AcpPermissionRequest['toolCall'];
+  subject?: AcpPermissionRequest['subject'];
 };
 
 export { isVisibleQueuedPrompt } from '@shared/core/sessions/visible-queued-prompt';
@@ -165,6 +167,8 @@ export class AcpChatStore {
    * no feed (a runtime view). The bands above the composer read these instead of following the timeline a second time.
    */
   hostSettlements: Readonly<Record<string, Settlement>> | null = null;
+  /** The host let go turns before the oldest held, its store having failed (`TimelineSnapshot.olderLost`). */
+  historyLost = false;
   /**
    * 一轮讲完后的对账撞上断线:那一轮原样留在屏上,等线回来再对一次账(`_refreshHistory`)。true 时消息列表末尾说
    * 「连接断了,连上后补全这一轮」。
@@ -210,6 +214,10 @@ export class AcpChatStore {
    * 顶层条数不变 ⇒ `messageCount` 不动;后台列表的步数与悬停时间线跟它走就一直停在打开会话那一刻。
    */
   transcriptRevision = 0;
+  isSettledSeed?: (text: string) => boolean;
+  get hasPendingDraft(): boolean { return this._pendingDraftRev !== null; }
+  // The host can acknowledge a local edit before the device/account needed for its durable slot arrives.
+  draftAwaitingSlot = false;
   draftText = '';
   queuedEditDraft: { id: string; text: string } | null = null;
   queueEditPending = false;
@@ -252,6 +260,7 @@ export class AcpChatStore {
   private _opening = 0;
   /** #980 停着时盯着运行时会话表的那一格:宿主把它拉起来(投递、定时、别的设备上发的那句)就挂上去。 */
   private _parkWatch: RunningSessionWatch | null = null;
+  private _parkReplacement: Promise<RunningSessionWatch> | 'retry' | null = null;
   /** 上一次失败出在「打开」那一步(读不到它在不在跑):再试一次 / 线回来时再打开一次,❌ 借机把它起起来。 */
   private _reopenOnRetry = false;
   /** @internal Also read by acp-chat-store-history.ts. */
@@ -338,6 +347,8 @@ export class AcpChatStore {
       this._seedFromTimeline();
       const settlements = this._history!.state.settlements;
       if (settlements !== this.hostSettlements) runInAction(() => { this.hostSettlements = settlements; });
+      const lost = this._history!.olderLost;
+      if (lost !== this.historyLost) runInAction(() => { this.historyLost = lost; });
     };
     const historyFailed = (error: unknown) => this._toastError('acpFailure.refreshHistory', error);
     this._history = runtimeView ? null : new TimelineFeed(sessionId, machineRegistry.machineOf(sessionId) ?? null, historyChanged, historyFailed);
@@ -360,6 +371,7 @@ export class AcpChatStore {
       modelSettingError: observable,
       historyLoading: observable,
       hostSettlements: observable.ref,
+      historyLost: observable,
       reconcileAwaitingLink: observable,
       _loadError: observable.ref,
       _lifeRetriedVersion: observable,
@@ -434,13 +446,7 @@ export class AcpChatStore {
   }
 
   get model(): string | null {
-    if (this.session) {
-      const selected = this.session.config.current().modelOptions?.selected;
-      const recorded = this._sessionRecord()?.model;
-      const subscription = subscriptionModelRefFromOption(recorded);
-      if (subscription) return selected ? subscriptionModelOptionId(subscription.connectionId, selected) : recorded ?? null;
-      return selected ?? null;
-    }
+    if (this.session) return this.session.config.current().modelOptions?.selected ?? null;
     // #6552 还在起 / #7342 停下了:下一次起就用的那个 —— 用户起动这段里选的,否则会话记录里的(宿主照它起)。
     // ❌ 停下时答 null:触发器会退回占位的「模型」,把一个记着的事实画成了不知道。
     return this.startupChoice.model ?? this._sessionRecord()?.model ?? null;
@@ -562,6 +568,8 @@ export class AcpChatStore {
         kind: option.kind,
       })),
       waitKind: permissionWaitKind(request),
+      toolCall: request.toolCall,
+      subject: request.subject,
     }));
   }
 
@@ -879,8 +887,9 @@ export class AcpChatStore {
     // A row drawn as its failed turn (`_drawQueuedTurns`) has that turn as its one owner.
     const asTurns = this.chatState.transcript.state.activeTurnSnapshot ? new Set<string>()
       : new Set(this._queuedTurnRows(view).wanted.map(item => item.rowId));
-    this._projectIncomingLifeInputs(session, sender, view, starting, asTurns);
+    // The drawn ordinary input first: every other one its host does not hold yet is drawn after it (`projectSenderSessionInputs`).
     const ordinary = this._projectOrdinaryLifeInput(session, prior, sender, view, starting);
+    this._projectIncomingLifeInputs(session, sender, view, starting, asTurns);
     const drawn = this.transcriptPendingId;
     runInAction(() => {
       if (!ordinary) this._settleDrawnLifeInput(session, view, drawn);
@@ -899,7 +908,7 @@ export class AcpChatStore {
     const turns = [...transcriptState.committedTurns, ...(transcriptState.activeTurnSnapshot ? [transcriptState.activeTurnSnapshot] : [])];
     const projections = new Set(this.failedRowIds.map(failedTurnId));
     const nativeTurns = turns.filter(turn => !projections.has(turn.id));
-    const projected = projectSessionPendingDeliveries(session.state.pendingMessages.filter(input => !input.senderRejected), projectionView, nativeTurns, starting, this.canLoadOlderHistory)
+    const projected = projectSessionPendingDeliveries(session.state.pendingMessages.filter(input => !input.fromSender), projectionView, nativeTurns, starting, this.canLoadOlderHistory)
       .filter(input => !asTurns.has(input.id));
     const unresolved = projected.filter(input => {
       if (input.delivery?.state !== 'unknown' || this._incomingHistoryResolved.has(input.id)) return false;
@@ -910,7 +919,7 @@ export class AcpChatStore {
       return true;
     });
     if (!this.historyLoading && unresolved.length && !this._incomingHistoryReading) void this._resolveIncomingHistory(unresolved);
-    const incoming = [...projected.filter(input => !unresolved.some(held => held.id === input.id)), ...projectRejectedSessionInputs(sender, nativeTurns)];
+    const incoming = [...projected.filter(input => !unresolved.some(held => held.id === input.id)), ...projectSenderSessionInputs(sender, projectionView?.pending.items ?? [], nativeTurns, session.state.pendingPrompt?.id ?? null)];
     if (!isDeepEqual(session.state.pendingMessages, incoming)) runInAction(() => {
       session.setPendingMessages(incoming);
       this._syncMessageCount();
@@ -1040,7 +1049,7 @@ export class AcpChatStore {
   }
 
   private _queuedTurnRows(view: LifeView | null) {
-    const failed = view && lifeHoldIsFailure(view.hold)
+    const failed = view && !view.awaitsPerson && lifeHoldIsFailure(view.hold)
       ? [...view.pending.items].filter(row => row.state === 'queued' || row.state === 'dispatching').sort((a, b) => a.seq - b.seq) : [];
     const wanted = failed.map(row => ({ rowId: row.messageId, turnId: failedTurnId(row.messageId), outcome: { kind: 'error', reason: 'send_failed' } as const }));
     return { failed, wanted };
@@ -1052,6 +1061,8 @@ export class AcpChatStore {
   }
 
   bootstrap(): void {
+    // Retained tabs do not open again. Retry only a refused replacement watch on activation, not the session.
+    if (this._parkReplacement === 'retry') this._replaceParkWatch();
     if (this._transcriptReleased) {
       this._reloadReleasedTranscript();
       return;
@@ -1189,7 +1200,11 @@ export class AcpChatStore {
   }
 
   retry(): void {
-    this._retry(this._reopenOnRetry ? 'open' : 'start');
+    if (this.loadError) this._retry(this._reopenOnRetry ? 'open' : 'start');
+  }
+
+  startAfterRestart(): void {
+    this._retry('start');
   }
 
   /**
@@ -1197,7 +1212,7 @@ export class AcpChatStore {
    * `start`:上一次失败出在起它的那一步(或这一下就是要起它:停着时发了一句),重新起。
    */
   private _retry(mode: 'open' | 'start'): void {
-    if (this.historyLoading || !this.loadError) return;
+    if (this.historyLoading) return;
     this._unsubs.splice(0).forEach((unsub) => unsub());
     this.session?.dispose();
     this.session = null;
@@ -1329,6 +1344,7 @@ export class AcpChatStore {
   setDraftText(text: string): void {
     this.renewDraftSubmission();
     if (text === this.draftText) return;
+    this.draftAwaitingSlot = true;
     this.draftText = text;
     this._draftRev += 1;
     this._pendingDraftRev = this._draftRev;
@@ -1381,13 +1397,23 @@ export class AcpChatStore {
 
   setFastMode(enabled: boolean): Promise<LiveSettingOutcome> { return settings.setFastMode(this, enabled); }
 
-  resolvePermission(requestId: string, optionId: string): void {
-    const session = this._requireSession('acpFailure.resolvePermission');
-    if (!session) return;
-    void session
-      .resolvePermission(requestId, optionId)
+  /**
+   * Answer a pending request the one way every end answers it: the host timeline settles it (who answered, which option,
+   * the note) and delivers the decision, so the answered record is the same whichever device answered. `note`: words sent
+   * with a denial; a note the host could not send comes back to the draft.
+   */
+  resolvePermission(requestId: string, optionId: string, note?: string): Promise<void> {
+    const sessionId = this.runtimeSessionId;
+    const waitKind = this.permissionQueue.find((request) => request.requestId === requestId)?.waitKind;
+    return rpcOn(machineRegistry.machineOf(sessionId)).sessionTimeline
+      .sessionRespond({
+        conversationId: sessionId, itemId: requestId, kind: waitKind === 'question' ? 'question' : 'permission', optionId,
+        by: 'desktop', ...(note ? { note } : {}),
+      })
       .then((result) => {
-        if (!result.success) this._toastError('acpFailure.resolvePermission', result.error);
+        if (result.ok) return;
+        if (note && result.error.code === 'note_not_sent') this.setDraftText([this.draftText.trim(), note].filter(Boolean).join('\n'));
+        this._toastError('acpFailure.resolvePermission', new Error(result.error.message));
       })
       .catch((error: unknown) => this._toastError('acpFailure.resolvePermission', error));
   }
@@ -1568,6 +1594,7 @@ export class AcpChatStore {
     this._opening += 1;
     // 会话表那份是几页共用的:别的页订着时,这边还在等的这一刻它也会响 —— 那时还没有句柄,不理。
     let watch: RunningSessionWatch | null = null;
+    let gone = false;
     let historyFailed = false;
     try {
       // 两件事并行:时间线读到就地上屏(`_openHistory`),不等「在不在跑」。
@@ -1577,7 +1604,7 @@ export class AcpChatStore {
       );
       const opened = await watchRunningSession(this.runtimeSessionId, {
         onChange: () => { if (watch) this._onRunningChange(watch); },
-        onGone: () => { if (watch) this._onRunningGone(watch); },
+        onGone: () => { gone = true; if (watch) this._onRunningGone(watch); },
       });
       watch = opened;
       const storedFailure = await storedReady;
@@ -1587,12 +1614,12 @@ export class AcpChatStore {
         opened.dispose();
         return;
       }
-      if (opened.phase() === 'running') {
+      if (!gone && opened.phase() === 'running') {
         opened.dispose();
         void this._runBootstrap({ attachOnly: true });
         return;
       }
-      this._park(opened);
+      this._park(opened, gone);
     } catch (error) {
       watch?.dispose();
       if (this._disposed || generation !== this._historyGeneration) return;
@@ -1650,7 +1677,7 @@ export class AcpChatStore {
    *  · 时间线就是屏上那份,❌「正在启动 / 正在连接」、❌ 骨架、❌ 失败那一行;输入框照常能用,下一句经 custody 交给宿主,由宿主起它。
    *  · 宿主自己把它拉起来(投递、定时、别的设备上发的那句)⇒ 跟着运行时会话表挂上去(`_onRunningChange`),❌ 等人发一句。
    */
-  private _park(watch: RunningSessionWatch): void {
+  private _park(watch: RunningSessionWatch, gone: boolean): void {
     runInAction(() => {
       this._setParkWatch(watch);
       this._closedByHost = true;
@@ -1659,12 +1686,15 @@ export class AcpChatStore {
     });
     this._loadStoredQueue((error) => log.warn('stored queue of a parked session unavailable', { sessionId: this.sessionId, error }));
     // 读表与停下之间它可能已经起完了:那一下变化已经过去,这里补看一眼。
-    this._onRunningChange(watch);
+    // A list lost while the timeline was loading has only its last, stale phase.
+    if (gone) this._onRunningGone(watch);
+    else this._onRunningChange(watch);
   }
 
   private _setParkWatch(watch: RunningSessionWatch | null): void {
     const previous = this._parkWatch;
     this._parkWatch = watch;
+    this._parkReplacement = null;
     if (previous && previous !== watch) previous.dispose();
   }
 
@@ -1682,15 +1712,23 @@ export class AcpChatStore {
   /** 会话表那份副本没了:还停着就重新订一份,❌ 就此再也等不到宿主拉起它。 */
   private _onRunningGone(watch: RunningSessionWatch): void {
     if (this._disposed || this._parkWatch !== watch) return;
-    this._parkWatch = null;
-    watch.dispose();
+    this._setParkWatch(null);
+    this._replaceParkWatch();
+  }
+
+  private _replaceParkWatch(): void {
     let next: RunningSessionWatch | null = null;
-    void watchRunningSession(this.runtimeSessionId, {
+    let gone = false;
+    const pending = watchRunningSession(this.runtimeSessionId, {
       onChange: () => { if (next) this._onRunningChange(next); },
-      onGone: () => { if (next) this._onRunningGone(next); },
-    }).then(
+      onGone: () => { gone = true; if (next) this._onRunningGone(next); },
+    });
+    this._parkReplacement = pending;
+    void pending.then(
       (watched) => {
-        if (this._disposed || this.session || this._parkWatch !== null) {
+        // A replacement can itself disappear before its handle arrives. Wait for activation instead of looping.
+        if (gone && this._parkReplacement === pending) this._parkReplacement = 'retry';
+        if (this._parkReplacement !== pending) {
           watched.dispose();
           return;
         }
@@ -1698,7 +1736,11 @@ export class AcpChatStore {
         this._setParkWatch(watched);
         this._onRunningChange(watched);
       },
-      (error: unknown) => log.warn('ACP running-session list unavailable; a host start will show on the next open', { sessionId: this.sessionId, error })
+      (error: unknown) => {
+        if (this._parkReplacement !== pending) return;
+        this._parkReplacement = 'retry';
+        log.warn('ACP running-session list unavailable; retrying on activation', { sessionId: this.sessionId, error });
+      }
     );
   }
 
@@ -2153,9 +2195,9 @@ export class AcpChatStore {
           this._syncMessageCount();
         })
       ),
-      session.draft.onChange((draft) =>
+      session.draft.onChange((draft, meta) =>
         runInAction(() => {
-          this._applyDraftSnapshot(draft);
+          this._applyDraftSnapshot(draft, meta.kind);
         })
       ),
       session.onDraftSyncReady(() => runInAction(() => this._resumeDraftSync(session)))
@@ -2196,11 +2238,12 @@ export class AcpChatStore {
     this._scheduleDraftWrite(this.draftText, this._draftRev);
   }
 
-  private _applyDraftSnapshot(draft: PromptDraft | null | undefined): void {
-    if (draft === undefined) return;
+  private _applyDraftSnapshot(draft: PromptDraft | null | undefined, kind: 'seed' | 'update' = 'seed'): void {
+    if (draft === undefined || (draft && kind === 'seed' && this.isSettledSeed?.(draft.text))) return;
     if (this._pendingDraftRev !== null && this.session && !this.session.canSyncDraft()) return;
     if (draft === null) {
-      if (this._pendingDraftRev === null) {
+      // A new host starts empty. Only a live clear, not its initial snapshot, can discard the local text.
+      if (kind === 'update' && this._pendingDraftRev === null) {
         this._draftRev += 1;
         this.draftText = '';
       }

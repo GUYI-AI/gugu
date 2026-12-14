@@ -2,9 +2,11 @@ import { normalizeHotkey, type Hotkey } from '@tanstack/hotkeys';
 import { COMMANDS, type CommandAlias, type CommandId } from './commands';
 import { detectShortcutPlatform, resolveDefaultHotkey, sharesChordIntentionally } from './shortcuts';
 
-type Overrides = Partial<Record<CommandId, string | null>>;
+export type ShortcutOverrides = Partial<Record<CommandId, string | null>> & { vimNavigation?: boolean };
+const vimCommands = new Set<CommandId>(['app.focusNextPane', 'app.focusPreviousPane', 'session.focusComposer', 'session.leaveComposer']);
+export function isVimCommand(id: CommandId): boolean { return vimCommands.has(id); }
 type Owners = Map<string, CommandId[]>;
-const defaults: Overrides = {};
+const defaults: ShortcutOverrides = {};
 const ids = Object.keys(COMMANDS) as CommandId[];
 
 function chordKey(chord: string): string {
@@ -27,18 +29,20 @@ function otherOwner(index: Owners, id: CommandId, chord: string): CommandId | un
 }
 
 /** Resolve a settings snapshot once. The recorder and dispatchers use the same normalized chords. */
-function resolveBindings(custom: Overrides) {
+function resolveBindings(custom: ShortcutOverrides) {
+  // Disabling navigation leaves its saved bindings intact without reserving their chords.
+  const enabled = custom.vimNavigation ? ids : ids.filter(id => !isVimCommand(id));
   const assigned: Owners = new Map();
   const active: Owners = new Map();
   const primary = new Map<CommandId, Hotkey>();
   const aliases = new Map<CommandId, readonly CommandAlias[]>();
   const displaced = new Map<CommandId, CommandId>();
 
-  for (const id of ids) {
+  for (const id of enabled) {
     const chord = custom[id];
     if (chord) addOwner(assigned, chord, id);
   }
-  for (const id of ids) {
+  for (const id of enabled) {
     const def = COMMANDS[id];
     const fallback = resolveDefaultHotkey(def);
     const owner = fallback && otherOwner(assigned, id, fallback);
@@ -61,10 +65,10 @@ function resolveBindings(custom: Overrides) {
 }
 
 const cache = {
-  mac: new WeakMap<Overrides, ReturnType<typeof resolveBindings>>(),
-  other: new WeakMap<Overrides, ReturnType<typeof resolveBindings>>(),
+  mac: new WeakMap<ShortcutOverrides, ReturnType<typeof resolveBindings>>(),
+  other: new WeakMap<ShortcutOverrides, ReturnType<typeof resolveBindings>>(),
 };
-function bindings(custom: Overrides = defaults) {
+function bindings(custom: ShortcutOverrides = defaults) {
   const forPlatform = cache[detectShortcutPlatform()];
   const existing = forPlatform.get(custom);
   if (existing) return existing;
@@ -73,18 +77,18 @@ function bindings(custom: Overrides = defaults) {
   return result;
 }
 
-export function getEffectiveHotkey(id: CommandId, custom?: Overrides | null): Hotkey | null {
+export function getEffectiveHotkey(id: CommandId, custom?: ShortcutOverrides | null): Hotkey | null {
   return custom === null ? null : bindings(custom).primary.get(id) ?? null;
 }
 
-export function effectiveAliases(id: CommandId, custom?: Overrides | null): readonly CommandAlias[] {
+export function effectiveAliases(id: CommandId, custom?: ShortcutOverrides | null): readonly CommandAlias[] {
   return custom === null ? [] : bindings(custom).aliases.get(id) ?? [];
 }
 
-export function shortcutConflict(id: CommandId, chord: string, custom: Overrides): CommandId | undefined {
+export function shortcutConflict(id: CommandId, chord: string, custom: ShortcutOverrides): CommandId | undefined {
   return otherOwner(bindings(custom).active, id, chord);
 }
 
-export function defaultShortcutOwner(id: CommandId, custom: Overrides): CommandId | undefined {
+export function defaultShortcutOwner(id: CommandId, custom: ShortcutOverrides): CommandId | undefined {
   return bindings(custom).displaced.get(id);
 }

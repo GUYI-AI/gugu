@@ -18,7 +18,7 @@ import { PIN_MARGIN, widgetPinWindowsOf, type PinSpot, type WidgetPinWindows } f
 const pinnedWidgets = replica({
   name: 'pinnedWidgets',
   scope: 'account',
-  read: (_owner: string, chatId: string) => pinnedWidgetIds(chatId),
+  networkRead: ({ signal }, _owner: string, chatId: string) => pinnedWidgetIds(chatId, signal),
   keep: 30 * 60_000,
 })
 

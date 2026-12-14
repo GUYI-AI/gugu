@@ -16,8 +16,10 @@
  * Archive is not destructive: it has undo and a restore in history, and it is how every task ends, so it is the last
  * top-level row. A row that says `fold` is always under 更多, however short the menu (owner 11-29: one rule, every menu the
  * same shape); a 更多 that would hold a single row shows it in place (ui/Menu MenuFold). The phone draws the same order
- * flat ({@link menuLayout}), so desktop and phone never differ in order.
+ * ({@link menuLayout}): flat rows, or the long-press message cells (PhoneMessageMenu), so desktop and phone never differ in order.
  */
+
+import type { CommandId } from './commands'
 
 /** A label in the catalog it lives in: `session` = the task page's messages, the others = that i18next namespace; `params` fill its slots. */
 export type MenuLabel = { ns: 'session' | 'messaging' | 'contacts'; key: string; params?: Readonly<Record<string, string>> }
@@ -34,6 +36,8 @@ export type MenuTableItem<A extends string> = {
   fold?: true
   danger?: true
   disabled?: boolean
+  /** The command that does the same from the keyboard, where this entry's row answers it: its current key is drawn at the row's end. */
+  command?: CommandId
 }
 
 /** Per entry, the actions it leaves out and why. A test pins that every reason is non-empty. */
@@ -61,7 +65,7 @@ export function entryItems<E extends string, A extends string>(
 
 /**
  * Where each row of a menu goes (@@@menu-order): top level, then 更多; destructive rows last of 更多. Every renderer —
- * the desktop menus and the phone's flat list, which draws `[...top, ...more]` — lays a menu out through this, so the
+ * the desktop menus, the phone's flat rows and its message cells — lays a menu out through this, so the
  * order cannot differ between them.
  */
 export function menuLayout<T extends { fold?: true; danger?: boolean }>(items: readonly T[]): { top: T[]; more: T[] } {

@@ -3,6 +3,7 @@ import {
   McpServerPanel,
   type McpServer as AssistantMcpServer,
 } from '@/components/assistant-ui/elements/mcp-server-panel';
+import type { AcpMcpStatus } from '@gugu/session-core/acp';
 import { mono } from '@/components/assistant-ui/elements/surfaces';
 import { BookOpen } from '@/lib/icons';
 import { cn } from '@/lib/utils';
@@ -14,6 +15,8 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 export interface McpSessionPanelAdapterServer {
   /** Harness configuration key, which is also the stable id sent to reload. */
   name: string;
+  /** Provider-supplied status identifier; never inferred from the display name. */
+  wireKey?: string;
   /** Whether this server was present in the running session. */
   enabled: boolean;
   /** Built-in product servers are visible but never part of the user toggle set. */
@@ -36,6 +39,7 @@ export interface McpSessionPanelAdapterSkill {
 }
 
 interface McpSessionPanelAdapterProps {
+  live?: AcpMcpStatus | { kind: 'loading' };
   open: boolean;
   onOpenChange: (open: boolean) => void;
   anchor?: HTMLElement | null;
@@ -68,6 +72,7 @@ export function McpSessionPanelAdapter({
   open,
   onOpenChange,
   anchor,
+  live,
   servers,
   skills,
   toggleSupported,
@@ -132,7 +137,7 @@ export function McpSessionPanelAdapter({
     const observer = new ResizeObserver(measure);
     observer.observe(frame);
     return () => observer.disconnect();
-  }, [frame, servers]);
+  }, [frame, servers, live]);
 
   useEffect(() => {
     if (!open) return;
@@ -174,6 +179,22 @@ export function McpSessionPanelAdapter({
   const panelClassName =
     "rounded-none border-0 bg-transparent shadow-none dark:bg-transparent pr-12 pt-0 pb-1 [&>div:first-child]:hidden [&>div>button>svg:first-child]:hidden [&>div>button>span:nth-of-type(2)]:hidden [&>div>button>span[aria-hidden]]:hidden [&>div>button>span.sr-only]:hidden [&_[data-mcp-dot=failed]]:border [&_[data-mcp-dot=failed]]:border-foreground/30 [&_[data-mcp-dot=failed]]:bg-transparent";
 
+  const heading = live?.kind === 'ready'
+    ? live.truncated ? 'partial' : live.servers.length === 0 ? 'empty' : null
+    : live?.kind;
+  const connections = live?.kind === 'ready' && live.servers.length ? live.servers : null;
+  const liveNote = (server: McpSessionPanelAdapterServer) => {
+    if (!connections || !server.enabled) return null;
+    const key = server.wireKey;
+    const matches = key === undefined ? [] : connections.filter(item => item.name === key);
+    const unique = matches.length === 1 && !servers.some(other => other !== server && other.enabled && other.wireKey === key);
+    const { runtimeStatus, authStatus } = unique ? matches[0] : { runtimeStatus: null, authStatus: null };
+    return [
+      translate(`mcpSession.runtime.${runtimeStatus ?? 'unknown'}`),
+      authStatus && authStatus !== 'unknown' && authStatus !== 'unsupported' && translate(`mcpSession.auth.${authStatus}`),
+    ].filter(Boolean).join(' · ');
+  };
+
   const rowNote = (server: McpSessionPanelAdapterServer) => {
     if (server.extension) return translate('mcpSession.fromExtension', { name: server.extension.name });
     if (server.library === 'delivered') return translate('mcpSession.fromLibrary');
@@ -182,7 +203,7 @@ export function McpSessionPanelAdapter({
     if (server.library === 'no-channel') return translate('mcpSession.libraryNoChannel', { harness: harnessName });
     if (server.library === 'no-stdio') return translate('mcpSession.libraryNoStdio');
     if (server.library === 'collides') return translate('mcpSession.libraryCollides', { name: server.libraryWith ?? '' });
-    if (server.readOnly) return translate('mcpSession.builtIn');
+    if (server.readOnly) return translate(live ? 'mcpSession.live.builtIn' : 'mcpSession.builtIn');
     if (!server.enabled) return translate('mcpSession.notInThisTask');
     return null;
   };
@@ -203,7 +224,7 @@ export function McpSessionPanelAdapter({
         anchor={viewportAnchor}
         align="center"
         sideOffset={0}
-        className="w-[min(384px,92vw)] gap-0 overflow-visible p-0"
+        className={cn('gap-0 overflow-visible p-0', live ? 'w-[min(480px,92vw)]' : 'w-[min(384px,92vw)]')}
         data-testid="mcp-session-popover"
       >
         <div ref={popupRef} className="flex flex-col">
@@ -215,10 +236,11 @@ export function McpSessionPanelAdapter({
             {/* 原件的抬头是写死的英文「Servers · N of M connected」:整行藏掉,这里按界面语言写一行同样的标题。 */}
             <div className="px-4 pt-3 pb-1">
               <span className="text-[length:var(--font-body)] font-medium">{translate('mcpSession.panelTitle')}</span>
+              {heading && <span role="status" className="ml-2 text-tiny text-foreground-muted">{translate(`mcpSession.live.${heading}`)}</span>}
             </div>
             <McpServerPanel
               servers={panelServers}
-              className={panelClassName}
+              className={cn(panelClassName, connections && '[&>div>button>span:first-of-type]:max-w-[32%]')}
               data-testid="mcp-session-panel"
             />
 
@@ -226,7 +248,7 @@ export function McpSessionPanelAdapter({
             {servers.map((server, index) => {
               const box = rowBoxes[index];
               if (!box) return null;
-              const note = rowNote(server);
+              const note = [liveNote(server), rowNote(server)].filter(Boolean).join(' · ');
               return (
                 <div
                   key={rowKey(server)}
@@ -235,7 +257,7 @@ export function McpSessionPanelAdapter({
                   data-testid={`mcp-session-row-${server.name}`}
                 >
                   {note && (
-                    <span className="pointer-events-auto max-w-[60%] truncate text-tiny text-foreground-muted" title={note}>
+                    <span className={cn('pointer-events-auto truncate text-tiny text-foreground-muted', connections && !server.readOnly ? 'max-w-[49%]' : 'max-w-[60%]')} title={note}>
                       {note}
                     </span>
                   )}

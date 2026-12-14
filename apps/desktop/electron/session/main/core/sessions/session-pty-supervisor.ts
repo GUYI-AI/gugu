@@ -6,17 +6,14 @@ type SessionSpawnToken = {
    * (显式停止会话时调用):它 abort 这个信号,仍在跑的版本探针随之被收掉,启动以「被取消」结束。
    */
   signal: AbortSignal;
+  assertCurrent: () => void;
 };
 
 type SpawnInFlight = SessionSpawnToken & { abort: AbortController };
 
-type ActiveSessionPty = {
-  pty: Pty;
-};
-
 type SessionRuntime = {
   desired: boolean;
-  active?: ActiveSessionPty;
+  active?: { pty: Pty };
   spawnInFlight?: SpawnInFlight;
 };
 
@@ -36,6 +33,10 @@ export class SessionPtySupervisor {
     const abort = new AbortController();
     const token: SpawnInFlight = {
       signal: abort.signal,
+      assertCurrent: () => {
+        abort.signal.throwIfAborted();
+        if (this.runtimesByPtySession.get(ptySessionId)?.spawnInFlight !== token) throw new Error('Stale PTY start');
+      },
       abort,
     };
     runtime.spawnInFlight = token;

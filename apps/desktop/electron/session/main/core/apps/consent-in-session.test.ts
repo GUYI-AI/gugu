@@ -23,7 +23,7 @@ const requester = { name: 'Claude 1', agentUserId: 'agent-1' };
 type Asked = {
   sessionId: string;
   request: { itemId: string; title: string; options: { optionId: string }[]; origin: { source: string; payload: { request: Record<string, unknown> } } };
-  options: { signal?: AbortSignal; refuse?: (answer: { optionId: string; digest?: string }) => string | null };
+  options: { onOpened?: () => void; signal?: AbortSignal; refuse?: (answer: { optionId: string; digest?: string }) => string | null };
 };
 type Answer = { optionId: string; by: string; digest?: string } | 'withdrawn' | 'timeout' | 'unavailable';
 
@@ -35,6 +35,7 @@ function world(options: { idle?: number; window?: (request: unknown) => Promise<
   const timeline = {
     ask: (sessionId: string, ask: Asked['request'], opts: Asked['options']) => {
       asked.push({ sessionId, request: ask, options: opts });
+      opts.onOpened?.();
       return new Promise<Answer>((resolve) => {
         answer = resolve;
         opts.signal?.addEventListener('abort', () => resolve('withdrawn'));
@@ -121,6 +122,23 @@ describe('an agent’s App install, asked as an approval in its session (D-31)',
     expect(w.responses[0]).not.toHaveProperty('digest');
   });
 
+  it('opens a private pointer to this exact Ask and accepts a single decline', async () => {
+    const w = world();
+    const post = vi.fn();
+    const destination = { chatId: 'room', agentUserId: requester.agentUserId, post };
+    const result = askInstallInSession('conv-1', request, requester, w.dependencies as never, undefined, destination);
+    await flush();
+    const { itemId, origin } = w.asked[0]!.request;
+    expect(origin.payload).toMatchObject({ approvalChatId: 'room', request: { requestId: itemId } });
+    expect(post).toHaveBeenCalledExactlyOnceWith(itemId, 'Reader', requester.name);
+    w.answer({ optionId: 'decline', by: 'desktop' });
+    await expect(result).resolves.toEqual({ outcome: 'declined' });
+    expect(w.closed).toEqual([itemId]);
+    await expect(askInstallInSession('conv-1', request, requester, w.dependencies as never, undefined,
+      { ...destination, agentUserId: 'another' })).rejects.toThrow('calling agent');
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
   it('I8 the sheet here closed (Esc, the scrim) is no answer: the ask stays in the session for another screen', async () => {
     const w = world({ window: async () => ({ outcome: 'dismissed' }) });
     const result = askInstallInSession('conv-1', request, requester, w.dependencies as never);
@@ -173,46 +191,23 @@ describe('an agent’s App install, asked as an approval in its session (D-31)',
   });
 });
 
-// The App's card is in the chat before the ask is answered (`app_install { market, chat_id }`): installing from it, on a
-// sheet that showed the same manifest, answers the agent's ask — and tells an agent whose ask had already run out.
 describe('an install agreed to on the App\'s card', () => {
   const pending = (itemId: string, request: Record<string, unknown>, source = 'app-install') =>
     [itemId, { request: { itemId, origin: { source, payload: { request } } }, answered: vi.fn(), withdraw: vi.fn(), detach: vi.fn() }] as never;
   const reader = { manifestDigest: 'digest-card', id: 'reader', name: 'Reader', version: '1.2.0' };
 
-  it('answers the asks about that manifest, as an install with its fingerprint, and leaves every other ask asked', async () => {
+  it('a shared installer cannot approve either of two live requests for the same manifest', async () => {
     const { installedFromCard } = await import('./consent-in-session');
     const { hostAsks } = await import('../asks/host-asks');
-    hostAsks.set('session-a', new Map([
-      pending('same', { manifest: { id: 'reader' }, manifestDigest: 'digest-card' }),
-      pending('newer', { manifest: { id: 'reader' }, manifestDigest: 'digest-card2' }),
-      pending('fork', { manifest: { id: 'reader' }, manifestDigest: 'digest-card', removeVariant: { name: 'mine', active: true } }),
-    ]));
-    hostAsks.set('session-b', new Map([
-      pending('other-kind', { manifestDigest: 'digest-card' }, 'device-capability'),
-      pending('same-too', { manifest: { id: 'reader' }, manifestDigest: 'digest-card' }),
-    ]));
-    const respond = vi.fn(async (_input: Record<string, unknown>) => ({ ok: true, value: { accepted: true } }));
-    const tell = vi.fn(async () => undefined);
+    const tell = vi.fn();
+    for (const id of ['session-a', 'session-b']) hostAsks.set(id, new Map([pending(id, reader)]));
     try {
-      await installedFromCard(reader, { timeline: async () => ({ ask: vi.fn(), respond }) as never, tell, now: Date.now });
+      await installedFromCard(reader, { tell, now: Date.now });
+      for (const id of ['session-a', 'session-b']) expect(hostAsks.get(id)?.get(id)?.answered).not.toHaveBeenCalled();
+      expect(tell).not.toHaveBeenCalled();
     } finally {
-      hostAsks.clear();
+      for (const id of ['session-a', 'session-b']) hostAsks.delete(id);
     }
-    expect(respond.mock.calls.map(([input]) => input)).toEqual([
-      { conversationId: 'session-a', itemId: 'same', kind: 'permission', optionId: 'install', digest: 'digest-card', by: 'card' },
-      { conversationId: 'session-b', itemId: 'same-too', kind: 'permission', optionId: 'install', digest: 'digest-card', by: 'card' },
-    ]);
-    expect(tell).not.toHaveBeenCalled();
-  });
-
-  it('reads no timeline and tells nobody when nothing waited on that manifest', async () => {
-    const { installedFromCard } = await import('./consent-in-session');
-    const timeline = vi.fn();
-    const tell = vi.fn(async () => undefined);
-    await installedFromCard({ ...reader, manifestDigest: 'digest-nobody' }, { timeline: timeline as never, tell, now: Date.now });
-    expect(timeline).not.toHaveBeenCalled();
-    expect(tell).not.toHaveBeenCalled();
   });
 
   it('tells the session whose ask ran out that the App is here now, once, and only for that manifest', async () => {
@@ -223,17 +218,14 @@ describe('an install agreed to on the App\'s card', () => {
     w.answer('timeout');
     expect(await outcome).toEqual({ outcome: 'timeout' });
     const requestId = w.asked[0]!.request.itemId;
-    const timeline = vi.fn();
     const tell = vi.fn(async (_sessionId: string, _requestId: string, _result: unknown) => undefined);
     const late = { manifestDigest: 'digest-late', id: 'reader', name: 'Reader', version: '1.2.0' };
 
-    await installedFromCard({ ...late, manifestDigest: 'digest-other' }, { timeline: timeline as never, tell, now: Date.now });
+    await installedFromCard({ ...late, manifestDigest: 'digest-other' }, { tell, now: Date.now });
     expect(tell).not.toHaveBeenCalled();
-    await installedFromCard(late, { timeline: timeline as never, tell, now: Date.now });
+    await installedFromCard(late, { tell, now: Date.now });
     expect(tell).toHaveBeenCalledExactlyOnceWith('session-late', requestId, expect.objectContaining({ installed: true, outcome: 'installed_from_card', id: 'reader', version: '1.2.0' }));
-    // Nothing was approved late: no ask was answered.
-    expect(timeline).not.toHaveBeenCalled();
-    await installedFromCard(late, { timeline: timeline as never, tell, now: Date.now });
+    await installedFromCard(late, { tell, now: Date.now });
     expect(tell).toHaveBeenCalledOnce();
   });
 
@@ -246,7 +238,7 @@ describe('an install agreed to on the App\'s card', () => {
     await outcome;
     const tell = vi.fn(async () => undefined);
     await installedFromCard({ manifestDigest: 'digest-old', id: 'reader', name: 'Reader', version: '1.2.0' },
-      { timeline: vi.fn() as never, tell, now: () => Date.now() + 25 * 60 * 60 * 1000 });
+      { tell, now: () => Date.now() + 25 * 60 * 60 * 1000 });
     expect(tell).not.toHaveBeenCalled();
   });
 });

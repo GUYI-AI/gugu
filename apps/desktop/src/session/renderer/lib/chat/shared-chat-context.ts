@@ -1,4 +1,3 @@
-import { readDevicePreferences, subscribeDevicePreferences } from '@/lib/devicePreferences';
 import { folderPictureSize } from '@/components/markdown/pictureBox';
 import { createChatContext, DEFAULT_CONFIG } from '@gugu/session-chat-ui/headless';
 import type { ChatConfig, ChatContext } from '@gugu/session-chat-ui';
@@ -15,7 +14,10 @@ import { readChatSummary, resolveChatId, subscribeChatNames } from '@/lib/chatSu
 import { chatDisplayName } from './chat-name';
 import { chatActor } from './actor-identity';
 import { billingLinksAvailable } from '@/lib/appLinks';
-import { PHONE_STANDARD_CHAT_PX, scaledChatTextPx } from '@/mobile/textScale';
+import { scaledTextPx } from '@/mobile/textScale';
+
+// 手机消息正文 15/20,与气泡的 --font-prose-phone(tokens.css)同一档。
+const PHONE_CHAT_BODY_PX = 15;
 
 let shared: ChatContext | null = null;
 let didPreloadIssueMentionIcons = false;
@@ -23,18 +25,14 @@ let didPreloadIssueMentionIcons = false;
 // The transcript measures text on a canvas from these numbers, so they take the system font size the same way CSS does
 // (@@@text-scale, mobile/textScale.ts). Read when a context is created; a change of the setting reloads the page.
 function sessionChatConfig(phone: boolean): ChatConfig {
-  const { chatFontSize } = readDevicePreferences();
-  const scale = (px: number) => scaledChatTextPx(px, chatFontSize, phone);
+  const scale = (px: number) => phone ? scaledTextPx(px) : px;
   const roles = Object.fromEntries(Object.entries(DEFAULT_CONFIG.roles).map(([name, role]) => {
-    const original = phone && name.startsWith('body') ? PHONE_STANDARD_CHAT_PX : role.size;
+    const original = phone && name.startsWith('body') ? PHONE_CHAT_BODY_PX : role.size;
     const size = scale(original);
     return [name, { ...role, size, lineHeight: role.lineHeight * (size / original) }];
   })) as ChatConfig['roles'];
   return {
     ...DEFAULT_CONFIG,
-    // Standard preserves legacy metadata and compact Markdown even with a larger phone system font.
-    metadataScale: chatFontSize === 'standard' ? 1 : scale(16) / 16,
-    proseHeadings: chatFontSize === 'standard' ? undefined : { h1: scale(24), h2: scale(20) },
     roles,
     fonts: {
       sans: [...SESSION_CHAT_FONT_STACK.sans],
@@ -65,7 +63,7 @@ export function initSharedChatContext(): ChatContext {
  * would restyle every other transcript in the window (the phone's delivery cards, thinking rows).
  */
 export function createSessionChatContext(phone = window.__guguFontScale !== undefined): ChatContext {
-  const context = createChatContext({
+  return createChatContext({
     actor: chatActor,
     folderFileSize: folderPictureSize,
     subscribeActors: subscribeSenderAvatars,
@@ -100,16 +98,6 @@ export function createSessionChatContext(phone = window.__guguFontScale !== unde
     chatKind: id => readChatSummary(resolveChatId(id) ?? id)?.kind ?? null,
     subscribeChatNames,
   });
-  let size = readDevicePreferences().chatFontSize;
-  const unsubscribe = subscribeDevicePreferences(() => {
-    const next = readDevicePreferences().chatFontSize;
-    if (next === size) return;
-    size = next;
-    context.setConfig(sessionChatConfig(phone));
-  });
-  const dispose = context.dispose;
-  context.dispose = () => { unsubscribe(); dispose(); };
-  return context;
 }
 
 /**

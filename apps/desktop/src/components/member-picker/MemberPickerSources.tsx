@@ -1,3 +1,4 @@
+import { Fragment } from 'react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
 import { Button } from '../ui/Button'
@@ -13,13 +14,15 @@ function SourceCounts({ count, picked }: Pick<Source, 'count' | 'picked'>) {
   </>
 }
 
-export function MemberPickerSources({ items, value, onChange, mobile, underline, searching }: {
+export function MemberPickerSources({ items, value, onChange, mobile, underline, searching, separatorAfter, className }: {
   items: Source[]
   value: string
   onChange: (key: string) => void
   mobile: boolean
   underline: boolean
   searching: boolean
+  separatorAfter?: string
+  className?: string
 }) {
   const { t } = useTranslation('contacts')
   if (mobile && underline) {
@@ -34,14 +37,18 @@ export function MemberPickerSources({ items, value, onChange, mobile, underline,
     </div>
   }
 
-  const buttons = items.map(({ key, label, count, picked }) => (
-    <Button key={key} variant="option" size="sm" role="radio" aria-checked={value === key} data-picker-source={key} onClick={() => onChange(key)}
-      className={cn('shrink-0 gap-2', mobile ? '!rounded-[var(--radius-capsule)]' : 'w-full justify-start !border-transparent', searching && count === 0 && 'text-[var(--muted-fg)]')}>
-      <span className={cn(!mobile && 'min-w-0 flex-1 truncate text-left')}>{label}</span>
-      <SourceCounts count={count} picked={picked} />
-    </Button>
+  const buttons = items.map(({ key, label, count, picked }, index) => (
+    <Fragment key={key}>
+      <Button variant="option" size="sm" role="radio" aria-checked={value === key} data-picker-source={key} onClick={() => onChange(key)}
+        className={cn('shrink-0 gap-2', mobile ? '!rounded-[var(--radius-capsule)]' : 'w-full justify-start !border-transparent', searching && count === 0 && 'text-[var(--muted-fg)]')}>
+        <span className={cn(!mobile && 'min-w-0 flex-1 truncate text-left')}>{label}</span>
+        <SourceCounts count={count} picked={picked} />
+      </Button>
+      {!mobile && key === separatorAfter && index < items.length - 1 &&
+        <span role="separator" className="h-px shrink-0 bg-[var(--border-subtle)]" />}
+    </Fragment>
   ))
   return mobile
     ? <div role="radiogroup" className="gg-picker-sources-strip flex shrink-0 gap-2 overflow-x-auto !px-3 !pb-2">{buttons}</div>
-    : <nav role="radiogroup" className="flex w-[178px] shrink-0 flex-col gap-1 overflow-y-auto border-r border-[var(--border-subtle)] !p-2">{buttons}</nav>
+    : <nav role="radiogroup" className={cn('flex w-[178px] shrink-0 flex-col gap-1 overflow-y-auto border-r border-[var(--border-subtle)] !p-2', className)}>{buttons}</nav>
 }

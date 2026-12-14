@@ -1,72 +1,131 @@
 import type { Pty } from './pty';
 
 /**
- * 把用户的按键写进 harness 的 stdin，并保持**一次提交是两个事件**这件事在字节上仍然看得出来。
+ * The one way input reaches an agent PTY: what a person types (`writeTerminalInput`) and what the host types for
+ * a chat message (`writeHostInput`). Both run on one queue per PTY, so neither is cut into the middle of the other
+ * and the order they were asked for is the order the harness reads.
  *
- * 终端把每一次按键当独立事件写出去，这在字节流上没有任何标记：正文和随后的回车挨得够近时，
- * harness 一次 read 就把两者一起收走。对于用回车结算 composer 的 TUI，这意味着回车可能结算的是
- * 一个还没收下正文的 composer —— 那一条提交就此消失，屏幕上不留痕迹、也没有任何错误
- * (#4525，Codex 0.147 实测)。
+ * A submit stays a separate event in the byte stream (#4525), on both sides. When a submit key and the bytes next
+ * to it arrive together, a harness can read them at once and settle the wrong composer: text right before it is
+ * lost (Codex 0.147), and text right after it joins the line it submits (OpenCode 1.18: an Enter and a chat message
+ * 1 ms later became one queued prompt). So a submit key waits until it is the harness's declared separation after
+ * the previous write, and the next write waits as long after the submit key. Other text goes out at once;
+ * harnesses that declare nothing pay nothing.
  *
- * 所以宿主在写出提交键之前，等到它与上一次写入之间至少隔开这家自己声明的间隔。
- * ⚠️ 这不是忙闲探测，也不是「等 harness 准备好」——正文照旧立即写出，只有提交键会被推迟，
- * 且只在**声明了**这条约束的 harness 上推迟；没声明的家一个毫秒都不多付
- * (见 `SessionpageTerminalInputDeclaration`)。
+ * ⚠️ This file does not know whether a person has an unsubmitted line in the TUI's composer, and must not guess it
+ * from the bytes (owner, #5588 follow-up): a host message typed while a person is mid-line still joins their line.
+ * Keeping the two apart belongs to a harness's own input channel, not to reading its terminal.
  */
 
-/** 终端上的提交键。xterm 的 Enter 发这一个字节。 */
 const SUBMIT_KEY = '\r';
 
-type SessionState = {
+type InputState = {
   lastWriteAt: number;
+  lastSubmitAt: number;
   queue: Promise<void>;
 };
 
-const inputStateByPtySession = new Map<string, SessionState>();
+const inputStates = new WeakMap<Pty, InputState>();
 
-function stateFor(ptySessionId: string): SessionState {
-  const existing = inputStateByPtySession.get(ptySessionId);
+function stateFor(pty: Pty): InputState {
+  const existing = inputStates.get(pty);
   if (existing) return existing;
-  const created: SessionState = { lastWriteAt: 0, queue: Promise.resolve() };
-  inputStateByPtySession.set(ptySessionId, created);
+  const created: InputState = { lastWriteAt: 0, lastSubmitAt: 0, queue: Promise.resolve() };
+  inputStates.set(pty, created);
   return created;
 }
 
-/** 该会话不再存在时丢掉它的状态；PTY 注销时调用。 */
-export function forgetTerminalInputSession(ptySessionId: string): void {
-  inputStateByPtySession.delete(ptySessionId);
+type Clock = { now: () => number; delay: (ms: number) => Promise<void> };
+
+const realClock: Clock = {
+  now: () => Date.now(),
+  delay: (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+};
+
+/** Hold `data` back until it is `separationMs` clear of the submit key next to it. */
+async function keepSubmitApart(state: InputState, data: string, separationMs: number, clock: Clock): Promise<void> {
+  if (separationMs <= 0) return;
+  const since = data === SUBMIT_KEY ? state.lastWriteAt : state.lastSubmitAt;
+  const elapsed = clock.now() - since;
+  if (elapsed < separationMs) await clock.delay(separationMs - elapsed);
+}
+
+function wrote(state: InputState, data: string, clock: Clock): void {
+  state.lastWriteAt = clock.now();
+  if (data.includes(SUBMIT_KEY)) state.lastSubmitAt = state.lastWriteAt;
+}
+
+/** Run `step` as the next turn on the PTY's queue; the queue goes on whether it succeeds or not. */
+function onQueue<T>(state: InputState, step: () => Promise<T>): Promise<T> {
+  const run = state.queue.then(step);
+  state.queue = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
 }
 
 /**
- * 写入一段用户输入。返回的 promise 在字节真的落进 PTY 之后 resolve，因此调用方等它就是在等
- * 写入本身；顺序由每会话一条的队列保证，被推迟的提交键不会被后来的按键越过。
+ * Write what the person typed. Resolves once the bytes are in the PTY; the per-PTY queue keeps the order, so a
+ * held-back submit key is never overtaken by later keystrokes.
  */
 export function writeTerminalInput(args: {
-  ptySessionId: string;
   pty: Pty;
   data: string;
   submitSeparationMs: number;
   now?: () => number;
   delay?: (ms: number) => Promise<void>;
 }): Promise<void> {
-  const now = args.now ?? Date.now;
-  const delay = args.delay ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-  const state = stateFor(args.ptySessionId);
-
-  const run = state.queue.then(async () => {
-    // 只有提交键需要与前一次写入分开：它是唯一一个「结算」的按键，也是唯一一个被误结算时
-    // 会让整条提交静默消失的按键。普通字符继续逐字节直写。
-    if (args.data === SUBMIT_KEY && args.submitSeparationMs > 0) {
-      const elapsed = now() - state.lastWriteAt;
-      if (elapsed < args.submitSeparationMs) await delay(args.submitSeparationMs - elapsed);
-    }
+  const clock: Clock = { now: args.now ?? realClock.now, delay: args.delay ?? realClock.delay };
+  const state = stateFor(args.pty);
+  return onQueue(state, async () => {
+    await keepSubmitApart(state, args.data, args.submitSeparationMs, clock);
     args.pty.write(args.data);
-    state.lastWriteAt = now();
+    wrote(state, args.data, clock);
   });
+}
 
-  state.queue = run.then(
-    () => undefined,
-    () => undefined,
-  );
-  return run;
+/** The PTY stopped taking writes while a message was being typed: nothing more of it is written. */
+class PtyExited extends Error {}
+
+type HostWrite = (data: string, admit?: () => void) => Promise<void>;
+
+/**
+ * Write admission for a host message: each write keeps the separation, then — after any wait, right before the
+ * bytes go in — re-checks that this same PTY still takes writes and asks `admit` at that moment. `isWritable` is the
+ * PTY's own state, set when it is killed (e.g. `detachAll`) or exits, not the exit callback, which can come later;
+ * the production wrapper drops a write to a dead process without a word, so this is the only place it is seen.
+ */
+function admittedWrite(state: InputState, pty: Pty, submitSeparationMs: number): HostWrite {
+  return async (data, admit) => {
+    await keepSubmitApart(state, data, submitSeparationMs, realClock);
+    if (!pty.isWritable()) throw new PtyExited();
+    admit?.();
+    pty.write(data);
+    wrote(state, data, realClock);
+  };
+}
+
+/**
+ * Type a message for the host. `type` owns the queue until it settles, so keystrokes the person makes meanwhile land
+ * after the whole message, its submit key included; every write goes through `admittedWrite`. Resolves `exited`,
+ * writing nothing more, when the PTY stops taking writes first — before the message or partway through it.
+ */
+export function writeHostInput(
+  pty: Pty,
+  submitSeparationMs: number,
+  type: (write: HostWrite) => Promise<void> | void,
+): Promise<'written' | 'exited'> {
+  const state = stateFor(pty);
+  const write = admittedWrite(state, pty, submitSeparationMs);
+  return onQueue(state, async (): Promise<'written' | 'exited'> => {
+    if (!pty.isWritable()) return 'exited';
+    try {
+      await type(write);
+      return 'written';
+    } catch (error) {
+      if (error instanceof PtyExited) return 'exited';
+      throw error;
+    }
+  });
 }

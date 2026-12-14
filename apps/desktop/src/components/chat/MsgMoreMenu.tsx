@@ -14,9 +14,9 @@ import { messageStickerAction, type MessageStickerSource } from './sticker-libra
 /**
  * The hover menu, bubble context menu and phone long-press menu share message actions and quick reactions.
  * 桌面:指针处(`x/y`)/ 工具条 ⋯ 的菜单(不给 x/y:画成 `DropdownMenu.Content`,放在 ⋯ 那颗 Trigger 的 Root 里)。
- * 手机长按(`lift`):同一份动作,换成「气泡浮起 + 旁边窄列表」那一层(PhoneMessageMenu)。
+ * 手机长按(`lift`):同一份动作,换成「气泡浮起 + 下面一格格图标」那一层(PhoneMessageMenu)。
  */
-export function MsgMoreMenu({ hasHoverBar, onReact, onClose, lift, attachmentMenu, isRetracted, content, hasSelection, onReply, onQuoteSelection, onCommentSelection, onCopy, onSelectText, onCopyLink, onOpenLink, onOpenLinkSystem, onForward, onDownload, stickerSource, onDelete, onSelect, onOpenTopic, onQuoteToComposer, onOpenFile, onEditMessage, onForkSession, star, x, y }: { x?: number; y?: number } & Omit<MessageActionTarget, 'onSaveSticker'> & MessageMenuCapabilities & {
+export function MsgMoreMenu({ hasHoverBar, onReact, onClose, lift, stickerSource, star, x, y, ...actions }: { x?: number; y?: number } & Omit<MessageActionTarget, 'onSaveSticker'> & MessageMenuCapabilities & {
   star?: StarMessage
   stickerSource?: MessageStickerSource
   onReact: (emoji: string) => void
@@ -30,11 +30,12 @@ export function MsgMoreMenu({ hasHoverBar, onReact, onClose, lift, attachmentMen
   const [expanded, setExpanded] = useState(false)
   const { showReactions } = messageMenuModel({ hasHoverBar })
   const { starred, onStar } = useMessageStarActions(star)
-  const items = messageActionItems({ attachmentMenu, isRetracted, content, hasSelection, onReply, onQuoteSelection, onCommentSelection, onCopy, onSelectText, onCopyLink, onOpenLink, onOpenLinkSystem, onForward, onDownload, onSaveSticker, onDelete, onSelect, onOpenTopic, onQuoteToComposer, onOpenFile, onEditMessage, onForkSession, starred, onStar }, t)
-  // The message table's layout, the same rule as every object menu (menu-table.ts @@@menu-order): the phone draws it flat.
+  const items = messageActionItems({ ...actions, onSaveSticker, starred, onStar }, t)
+  const { isRetracted } = actions
+  // The message table's layout, the same rule as every object menu (menu-table.ts @@@menu-order): the phone draws it as cells.
   const { top, more } = menuLayout(items)
   if (lift) {
-    return <PhoneMessageMenu open={lift.open} bubble={lift.bubble} touchY={lift.touchY} mine={lift.mine} items={[...top, ...more]}
+    return <PhoneMessageMenu open={lift.open} bubble={lift.bubble} touchY={lift.touchY} mine={lift.mine} top={top} more={more}
       reactionsDisabled={isRetracted || !showReactions} onReact={onReact} onClose={onClose} />
   }
   const row = (item: MessageActionItem) => (

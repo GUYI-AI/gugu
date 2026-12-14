@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { IpcMain, IpcMainInvokeEvent } from 'electron'
+import { transferBudgetFull } from '@gugu/core/cloud/transferBudget'
 import type { AttachmentDeclareRequest, createAttachmentUploadHost } from './attachmentUploadHost'
 import type { SelectedProjectFile, ProjectFileMessage } from './projectFilePublication'
 import { AttachmentsError } from '@gugu/core/cloud/attachmentsApi'
@@ -292,7 +293,11 @@ class NativeFileCapabilities {
     requireFileRevision(revision)
     if (local && JSON.stringify([local.revision.item_id, local.revision.sha256, local.revision.size_bytes]) !==
       JSON.stringify([revision.item_id, revision.sha256, revision.size_bytes])) throw new Error('Local file revision changed')
-    const file = request.op === 'ssh' ? await deps.ssh(revision, context) : await local?.open()
+    let file: FileBytes | null | undefined
+    // A read over the device link fails as a value (`fileReadFailure`), as a cloud read does: the window branches on its
+    // kind (a dropped line's NETWORK_ERROR), which an invoke error loses.
+    if (request.op === 'ssh') try { file = await deps.ssh(revision, context) } catch (error) { return { failed: fileReadFailure(error) } }
+    else file = await local?.open()
     if (!file) return null
     if (request.op === 'open') return this.served(reader, revision.sha256!, revision.content_type, file)
     try { await this.check(scope, owner, epoch) } catch (error) { await file.dispose(); throw error }
@@ -322,7 +327,8 @@ class NativeFileCapabilities {
     if (request.op !== 'read') throw new Error('Unknown file operation')
     if (entry.url) throw new Error('This file is read at its address')
     requireFileRange(entry.file.size, request.offset!, request.length!)
-    const bytes = await entry.file.read(request.offset!, request.length!)
+    let bytes: Uint8Array
+    try { bytes = await entry.file.read(request.offset!, request.length!) } catch (error) { return { failed: fileReadFailure(error) } }
     await this.check(scope, owner, entry.epoch)
     return bytes
   }
@@ -359,6 +365,9 @@ export function registerNativeFileIpc(ipc: IpcMain, host: ReturnType<typeof crea
       // keeps only an error's message: the sender is told what the rule says, as an upload's refusal tells it.
       const { hint, details } = error as { hint?: unknown; details?: unknown }
       if (hint === 'workspace_rule_denied') return { refused: { code: hint, message: (error as Error).message, details: typeof details === 'string' ? details : undefined } }
+      // So does a used-up transfer allowance (`@@@transfer-full`): the sender is told which one.
+      const full = transferBudgetFull(error)
+      if (full) return { refused: { code: `${full.scope}_${full.kind}_full`, message: (error as Error).message } }
       throw error
     }
   })

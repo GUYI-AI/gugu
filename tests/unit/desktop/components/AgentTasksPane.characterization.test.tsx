@@ -5,7 +5,7 @@ import { AgentTasksPane } from '@/components/agentsettings/AgentTasksPane'
 import type { AgentScheduledTask } from '@/lib/agentScheduledTasks'
 import { i18n } from '@/i18n'
 import '@/i18n/registerAgentsCatalog'
-import { clickElement, contact, createReactHarness, renderWithAppProviders, selectValue } from '../../../support/testHarness'
+import { clickElement, contactWithProfile, createReactHarness, renderWithAppProviders, selectValue } from '../../../support/testHarness'
 
 const service = vi.hoisted(() => ({
   list: vi.fn(),
@@ -16,7 +16,7 @@ const service = vi.hoisted(() => ({
 vi.mock('@/lib/agentScheduledTasks', () => ({ agentScheduledTaskService: service }))
 
 const owner = 'scheduled-task-owner'
-const agent = (id: string) => contact({ id, type: 'agent', owner_user_id: owner })
+const agent = (id: string) => contactWithProfile({ id, type: 'agent', owner_user_id: owner })
 const session = (agentUserId: string): AgentScheduledTask => ({
   id: 'scheduled-task',
   agentUserId,
@@ -52,7 +52,7 @@ it('keeps whitespace-only drafts unsent and refreshes the list after creating a 
   service.list.mockResolvedValueOnce([]).mockResolvedValue([created])
   service.create.mockResolvedValue(created)
   await renderWithAppProviders(harness, <AgentTasksPane agent={agent(id)} />, { auth: { id: owner } })
-  await settled(() => expect(service.list).toHaveBeenCalledWith(id))
+  await settled(() => expect(service.list).toHaveBeenCalledWith(id, expect.any(AbortSignal)))
   await clickElement(element('add')!)
   await typePrompt('   ')
   expect(element<HTMLButtonElement>('save')!.disabled).toBe(true)

@@ -21,9 +21,10 @@ export type TunnelWant = { deviceId: string; label: string }
  * 连不上的原因(界面照实说):
  *  unsupported = 那台机器的咕咕 server 太旧 / 没起远程隧道;relayDown = 那台机器连不上中转;
  *  visitorFailed = 这台电脑连不上中转;sshFailed = 中转通了、SSH 进不去;local = 这台电脑缺东西;
+ *  frpcBlocked = 这台电脑的系统不让跑 frpc(Windows 安全中心拦了);
  *  unreachable = 经咕咕云问不到它。
  */
-export type TunnelProblem = 'unsupported' | 'relayDown' | 'visitorFailed' | 'sshFailed' | 'linkRefused' | 'local' | 'unreachable'
+export type TunnelProblem = 'unsupported' | 'relayDown' | 'visitorFailed' | 'sshFailed' | 'linkRefused' | 'local' | 'frpcBlocked' | 'unreachable'
 
 export type TunnelState = { ready: string[]; problems: Record<string, TunnelProblem> }
 

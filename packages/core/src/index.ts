@@ -140,6 +140,7 @@ export {
   archiveAgents,
   restoreArchivedAgents,
   updateAgent,
+  updateAgentIfPresent,
   writeAgentName,
   type LocalAgentUpdate,
   type LocalAgentRecord
@@ -281,8 +282,7 @@ export {
   type DeviceRuntimeIdentityClient,
   type RuntimeStopHost,
   type SubscribeDeviceCommandWake,
-  type SubscribeDeviceRpc,
-  type SubscribeOwnedAgentChanges
+  type SubscribeDeviceRpc
 } from './cloud/deviceRuntimeHost'
 export { listDevices, isPhoneDevice, normalizeDeviceRow, normalizeDeviceStatus, isDeviceRemovedError, DEVICE_REMOVED_PREFIX, recentMachineLimitRefusal, type DeviceTableClient, type MachineLimitRefusalRpcClient } from './cloud/devices'
 export {

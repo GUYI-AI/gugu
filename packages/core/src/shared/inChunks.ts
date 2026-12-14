@@ -82,17 +82,3 @@ export async function fetchInChunks<Id, Row>(
   const results = await Promise.all(chunks.map((chunk) => fetchChunk(chunk)))
   return results.flat()
 }
-
-/**
- * Comparator equivalent to PostgREST `.order('<col>', { ascending: false, nullsFirst: false })`
- * for ISO-8601 timestamp columns: newest first, nulls last. Needed because per-chunk DB ordering
- * is meaningless once chunks are merged — callers re-sort the merged rows with this.
- * Same-column timestamps share one serialization format, so lexicographic compare is exact
- * (no ms-precision loss from Date.parse).
- */
-export function compareIsoDescNullsLast(a: string | null, b: string | null): number {
-  if (a === b) return 0
-  if (a == null) return 1
-  if (b == null) return -1
-  return a < b ? 1 : -1
-}

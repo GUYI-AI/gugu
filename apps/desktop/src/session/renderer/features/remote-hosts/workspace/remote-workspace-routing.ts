@@ -52,6 +52,8 @@ export function directToolsUnavailableText(
       return translate('remoteWorkspace.tunnel.linkRefused');
     case 'local':
       return translate('remoteWorkspace.tunnel.local');
+    case 'frpcBlocked':
+      return translate('remoteWorkspace.tunnel.frpcBlocked');
     case 'unreachable':
       return translate('remoteWorkspace.tunnel.unreachable');
     default:

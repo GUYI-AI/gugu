@@ -1,4 +1,5 @@
 /** Live account package identity; never substitute a pin or the installed package for a running process. */
+import { currentDirectory } from './server-boot.cjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import { accountLockHolder, type AccountLockDeps } from './server-account-lock'
@@ -26,7 +27,7 @@ export function readAccountRuntime(dataDir: string, deps: AccountLockDeps & {
   const read = deps.read ?? readText
   const pid = accountLockHolder(dataDir, deps)
   if (pid === null) return { pid: null, version: null }
-  const version = runningVersionOf(pid, read)
+  const version = process.platform === 'win32' ? null : runningVersionOf(pid, read)
   if (version) return { pid, version }
   // macOS has no /proc. Its heartbeat must belong to this live PID and still be fresh.
   try {
@@ -39,5 +40,5 @@ export function readAccountRuntime(dataDir: string, deps: AccountLockDeps & {
 }
 
 export function installedPackageVersion(home: string): string | null {
-  try { return path.basename(fs.realpathSync(path.join(home, 'current'))) } catch { return null }
+  try { return path.basename(currentDirectory(home)) } catch { return null }
 }

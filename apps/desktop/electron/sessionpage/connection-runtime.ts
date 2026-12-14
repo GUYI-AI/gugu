@@ -1,4 +1,4 @@
-import { createConnectionClient, ConnectionError, type ConnectionChange, type NativeConnectionAuthorization,type NativeConnectionAuthorizationBatch } from '@gugu/core/cloud/connections'
+import { CONNECTION_RPC_TIMEOUT_MS, createConnectionClient, ConnectionError, type ConnectionChange, type NativeConnectionAuthorization,type NativeConnectionAuthorizationBatch } from '@gugu/core/cloud/connections'
 import { createBearerSupabaseClient } from '@gugu/core/cloud/bearerSupabaseClient'
 import { withBoundedOperation } from '@gugu/core/cloud/boundedOperation'
 import type { connectionLocal } from '../session/main/core/app/connection-local'
@@ -44,7 +44,7 @@ export function createConnectionRuntime(input: {
     const rawCloud = createConnectionClient(async (name,args) => {
       const value = await auth()
       const result = await createBearerSupabaseClient(value.accessToken, 'identity')
-        .rpc(name,args).abortSignal(AbortSignal.timeout(10_000))
+        .rpc(name,args).abortSignal(AbortSignal.timeout(CONNECTION_RPC_TIMEOUT_MS))
       await auth()
       return result
     },() => disposed ? null : ownerId)
@@ -82,8 +82,9 @@ export function createConnectionRuntime(input: {
         return result.admissionId
       },
       apply: async effect => {
-        if (!route) throw new ConnectionError('route-changed','CONNECTION_ROUTE_CHANGED')
-        await routing.assert(route,true)
+        // A failed authority check forbids the effect; it is not a lost provider result.
+        if (!route) throw new ConnectionEffectRefused('CONNECTION_ROUTE_CHANGED')
+        await routing.assert(route,true).catch(() => { throw new ConnectionEffectRefused('CONNECTION_ROUTE_CHECK_FAILED') })
         if (effect.validationError) throw new ConnectionEffectRefused(effect.validationError)
         try { await input.local.applyConnection({ operation: effect.operation,data: effect.data }) }
         catch (error) {

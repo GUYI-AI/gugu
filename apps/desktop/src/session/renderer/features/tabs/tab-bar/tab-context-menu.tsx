@@ -1,6 +1,6 @@
 import { detectPlatform, type Hotkey } from '@tanstack/react-hotkeys';
 import { observer } from 'mobx-react-lite';
-import { Fragment, useContext, type ReactNode } from 'react';
+import { Fragment, useContext, useRef, type ReactNode } from 'react';
 import type { TabHost } from '@renderer/features/tabs/core/tab-host';
 import type { ResolvedTab, TabViewContext } from '@renderer/features/tabs/core/tab-provider';
 import { ExternalLink, MoreHorizontal } from '@/lib/icons';
@@ -46,6 +46,9 @@ export const TabContextMenu = observer(function TabContextMenu({
 }) {
   const { translate } = useSessionMessages();
   const keyboard = useShortcutOverrides();
+  const trigger = useRef<HTMLDivElement>(null);
+  const openedFrom = useRef<HTMLElement | null>(null);
+  const restoreAfterEscape = useRef(false);
   const workspace = useContext(ChatWorkspaceTabContext);
   const toolLayout = workspace?.role === 'tool' ? workspace.layout : undefined;
   const index = host.resolvedTabs.findIndex((t) => t.tabId === tab.tabId);
@@ -161,13 +164,22 @@ export const TabContextMenu = observer(function TabContextMenu({
     );
   }
   return (
-    <ContextMenu.Root onOpenChange={onOpenChange}>
+    <ContextMenu.Root onOpenChange={(open, details) => {
+      if (open) {
+        const doc = trigger.current?.ownerDocument;
+        const active = doc?.activeElement;
+        const ElementType = doc?.defaultView?.HTMLElement;
+        openedFrom.current = ElementType && active instanceof ElementType && trigger.current?.contains(active) ? active : null;
+      }
+      restoreAfterEscape.current = !open && details.reason === 'escape-key';
+      onOpenChange(open);
+    }}>
       {/* 这层 trigger 长在 .session-tab-slot **里面**(见 generic-tab-item.tsx 的说明),所以它必须
           把 slot 填满并允许自己被压缩:`w-full` 撑满分到的宽度,`min-w-0` 解除 flex 的自动最小尺寸
           —— 少了 min-w-0,页签标题的 min-content 会变成一道压不下去的地板,slot 缩了它也不缩,
           于是标题溢出到邻居身上。 */}
-      <ContextMenu.Trigger className="flex h-full w-full min-w-0">{children}</ContextMenu.Trigger>
-      <ContextMenu.Content finalFocus={false}>
+      <ContextMenu.Trigger ref={trigger} className="flex h-full w-full min-w-0">{children}</ContextMenu.Trigger>
+      <ContextMenu.Content finalFocus={() => restoreAfterEscape.current && openedFrom.current?.isConnected ? openedFrom.current : false}>
         {rows}
       </ContextMenu.Content>
     </ContextMenu.Root>

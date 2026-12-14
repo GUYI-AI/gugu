@@ -1,5 +1,5 @@
 import type { SupportedLocale } from '@gugu/session-shared/format'
-import { subscribePrivateUserEventBus, unsubscribePrivateUserEventBus } from './realtimeChannel'
+import { listenAccount } from './connection'
 import { replica } from './replica'
 import { dataClient } from './supabase'
 
@@ -60,12 +60,12 @@ export const expertCatalog = replica({
   // .v3: an expert gained `avatar` (.v2: `localized`); an older build's kept catalog has neither.
   name: 'expertCatalog.v3',
   scope: 'account',
-  read: async (): Promise<ExpertCatalog> => {
+  networkRead: async ({ signal }): Promise<ExpertCatalog> => {
     const [experts, uses] = await Promise.all([
       dataClient.schema('identity').from('experts')
         .select('id,slug,kind,name,profession,category,description,tags,quick_prompts,summary,avatar,team_lead_id,team_member_ids,owner_user_id,localized')
-        .order('sort_order').order('created_at'),
-      dataClient.schema('identity').from('expert_uses').select('expert_id,used_at'),
+        .order('sort_order').order('created_at').abortSignal(signal),
+      dataClient.schema('identity').from('expert_uses').select('expert_id,used_at').abortSignal(signal),
     ])
     if (experts.error) throw experts.error
     if (uses.error) throw uses.error
@@ -85,18 +85,13 @@ export const expertCatalog = replica({
     }
   },
   // @@@client-state-model, signal tier: experts write no account revision. Every write to the account's experts or its
-  // uses of them (any writer: its agents on any machine, the market) sends `expert_changed` to the account's bus; the
-  // catalog is read again on it, on a bus resubscription (a hint may have been missed) and on focus.
+  // uses of them (any writer: its agents on any machine, the market) sends `expert_changed` to the account's channel; the
+  // catalog is read again on it.
   fresh: Infinity,
-  refreshOnFocus: true,
+  toldBy: 'events',
   persist: { maxBytes: 256 * 1024, maxEntries: 1 },
   watch: {
-    start: (owner) => {
-      let resumed = false
-      const onSubscribed = () => { if (resumed) void expertCatalog.refresh(); resumed = true }
-      const handle = subscribePrivateUserEventBus(owner, 'expert_changed', () => { void expertCatalog.refresh() }, { onSubscribed })
-      return () => unsubscribePrivateUserEventBus(handle)
-    },
+    start: owner => listenAccount(owner, 'expert_changed', () => { void expertCatalog.refresh() }),
   },
 })
 

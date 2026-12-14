@@ -14,19 +14,20 @@ import { ChatAppsPicker } from './ChatAppsPicker'
 import { useChatFolderName } from './chatFolderName'
 import type { ChatKind } from '@gugu/core/shared/types/chat'
 import { chatAttention, isRoomChat } from '@gugu/core/shared/ui/chatModels'
+import { topicBackKey } from './topicAnchorModels'
 import { GroupTopicsRows, TopicAttention } from './GroupTopicsRows'
 import { topicMenuRows, useGroupTopics } from './useGroupTopics'
 
 /**
  * The 详情 page's four tiles (第 16 版设计稿 .qa): what used to sit at the far end of the chat's strip — search, its
- * folder, its Apps, a group's topics (a topic's: back to its group). On the desktop 详情 page they are the only entry for each (the group's Files row is
+ * folder, its Apps, a group's topics (a topic's: back to its source). On the desktop 详情 page they are the only entry for each (the group's Files row is
  * the phone's).
  */
-export function ChatDetailsQuickActions({ chatId, kind, sourceChatId }: {
+export function ChatDetailsQuickActions({ chatId, kind, sourceChatId, sourceKind }: {
   chatId: string
   kind: ChatKind
-  /** A topic's group: its fourth tile is 回到群 (opens the group, the same way as clicking its row). */
   sourceChatId?: string
+  sourceKind?: ChatKind
 }) {
   const { t } = useTranslation('messaging')
   const folderName = useChatFolderName()
@@ -49,8 +50,8 @@ export function ChatDetailsQuickActions({ chatId, kind, sourceChatId }: {
           <GroupTopicsRows topics={topicMenuRows(topics)} />
         </DropdownMenu.Content>
       </DropdownMenu.Root> : null}
-      {sourceChatId ? <DetailsTile icon={<ArrowLeft />} label={t('groupDetails.backToGroup')} testId="chat-details-back-to-group"
-        onClick={() => { openLinkTarget({ kind: 'chat', chatId: sourceChatId }).catch((error: unknown) => rendererLogger('chat/details').error({ error, chatId: sourceChatId }, 'open the topic\'s group failed')) }} /> : null}
+      {sourceChatId ? <DetailsTile icon={<ArrowLeft />} label={t(topicBackKey(sourceKind))} testId="chat-details-back-to-group"
+        onClick={() => { openLinkTarget({ kind: 'chat', chatId: sourceChatId }).catch((error: unknown) => rendererLogger('chat/details').error({ error, chatId: sourceChatId }, 'open the topic\'s source failed')) }} /> : null}
     </DetailsTiles>
   )
 }

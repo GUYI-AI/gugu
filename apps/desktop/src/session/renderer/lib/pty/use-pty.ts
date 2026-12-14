@@ -31,7 +31,6 @@ import {
 import { sendTerminalInput } from './send-terminal-input';
 import { getTerminalContextLink } from './terminal-context-link';
 import { openWebLink } from '@renderer/lib/open-web-link';
-import { handleTerminalKeyboardExit } from './terminal-keyboard-exit';
 import { buildTerminalFontFamily, flushTerminalWidthCache } from './terminal-font';
 import { getCellMetrics } from './xterm-cell-metrics';
 
@@ -455,17 +454,8 @@ function attachTerminalKeyboardHandling(
     // lives inside its modal and keeps its keys; non-modal popovers (hover cards) never block.
     if (terminalIsBehindModal(container)) return false;
 
-    // The way out to the session list. Checked before the app-hotkey dispatch below because
-    // that one is platform-gated (every key on macOS, tab navigation only elsewhere) and this
-    // chord has to behave the same on all three. Consuming it here also means xterm never
-    // encodes it, so the PTY sees no stray escape sequence.
-    if (handleTerminalKeyboardExit(event)) {
-      consumeTerminalKey(event);
-      return false;
-    }
-
     // xterm handles key events before TanStack's document-level hotkey listeners.
-    // Preserve terminal Ctrl sequences on non-macOS except for tab navigation.
+    // Preserve terminal Ctrl sequences on non-macOS except for tab navigation and the ways out.
     if (dispatchTerminalAppHotkey(event)) {
       consumeTerminalKey(event);
       return false;

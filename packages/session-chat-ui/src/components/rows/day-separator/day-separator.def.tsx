@@ -55,7 +55,7 @@ export const daySeparatorUnitDef = defineUnit<DaySeparatorItem, { rowH: number }
   vars: { rowH: DAY_SEPARATOR_ROW_H },
 
   measure(_data, _ctx, vars_) {
-    return Math.max(vars_.rowH, 18 * (_ctx.theme.config.metadataScale ?? 1) + 6);
+    return vars_.rowH;
   },
 
   Render(props) {
@@ -88,13 +88,12 @@ export const daySeparatorUnitDef = defineUnit<DaySeparatorItem, { rowH: number }
         role="separator"
         aria-label={translate('transcript.dayStart', { day: label() })}
         class={separatorRow}
-        style={{ height: `${Math.max(props.vars.rowH, 18 * (props.ctx.measureCtx!().theme.config.metadataScale ?? 1) + 6)}px` }}
+        style={{ height: `${props.vars.rowH}px` }}
       >
         <span data-slot="day-separator-rule" aria-hidden="true" class={separatorRule} />
         <time
           data-slot="day-separator-label"
           class={separatorLabel}
-          style={{ 'font-size': `${12 * (props.ctx.measureCtx!().theme.config.metadataScale ?? 1)}px`, 'line-height': `${18 * (props.ctx.measureCtx!().theme.config.metadataScale ?? 1)}px` }}
           dateTime={new Date(props.data.startedAt).toISOString()}
         >
           {label()}

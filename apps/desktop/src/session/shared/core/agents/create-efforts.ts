@@ -190,7 +190,7 @@ function isThinkingToggleValue(id: string): boolean {
   return THINKING_TOGGLE_VALUES.has(id.trim().toLowerCase());
 }
 
-export function pluginDeclaredEfforts(
+function pluginDeclaredEfforts(
   effortCatalog: ResolvedModelEfforts['options'] | undefined
 ): ResolvedModelEfforts | null {
   if (!effortCatalog || Object.keys(effortCatalog).length === 0) return null;

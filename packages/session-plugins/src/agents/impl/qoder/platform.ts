@@ -11,6 +11,14 @@ export const harnessPlatform = {
   wireProtocol: 'openai-chat-completions',
   dialect: 'qoder-byok-settings',
   injection: {
+    tui: {
+      // The TUI receives the run-scoped document through --settings <path>, not a key in argv.
+      credentialSinks: [{ process: 'visibleClient', carrier: 'settingsDocumentFile' }],
+      tokenLifetime: 'visibleClient',
+      tokenReuseProbe: 'none',
+      modelSlots: ['main'],
+      wired: true,
+    },
     cui: {
       /**
        * ⚠️ 这一格 `wired: false`,是**有意**的,不是忘了接。

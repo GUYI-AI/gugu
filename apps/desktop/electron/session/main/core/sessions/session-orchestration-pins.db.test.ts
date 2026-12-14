@@ -184,6 +184,17 @@ describe('a session_message with source_link (withActivitySource / rememberActiv
 });
 
 describe('resolveCreateModelChoice', () => {
+  it('checks a queued Codex create against the current catalog, never the account in the old option', async () => {
+    mocks.listLocalModels.mockResolvedValue({ models: [{ id: 'luna', source: 'harness' }] });
+    mocks.listLocalPlatformModels.mockResolvedValue({ models: [{ id: 'platform:luna' }], meta: { available: true, reason: null } });
+    const legacy = 'subscription:old-account:luna';
+    await expect(resolveCreateModelChoice('codex', 'acp', legacy)).resolves.toEqual({ model: 'luna', platformModel: null });
+    expect(mocks.listLocalModels).toHaveBeenCalledWith('codex', { transport: 'acp' });
+    mocks.listLocalModels.mockResolvedValue({ models: [] });
+    await expect(resolveCreateModelChoice('codex', 'acp', legacy)).rejects.toThrow('platform:luna');
+    await expect(resolveCreateModelChoice('claude', 'acp', legacy)).resolves.toEqual({ model: legacy, platformModel: null });
+  });
+
   it('names nothing for no id', async () => {
     await expect(resolveCreateModelChoice('codex', 'acp', undefined)).resolves.toBeUndefined();
     await expect(resolveCreateModelChoice('codex', 'acp', '   ')).resolves.toBeUndefined();

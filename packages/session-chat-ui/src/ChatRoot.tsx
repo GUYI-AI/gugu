@@ -782,7 +782,7 @@ export function ChatRoot(props: ChatRootProps) {
       const activeTurn = activeTurnWithInputs(at, pendingPrompt, pendingMessages, state().transcript.state.committedTurns);
       // Reserve the same process row from send to startup: adding it at acknowledgement scrolls a long transcript.
       const pending = [...(pendingPrompt ? [pendingPrompt] : []), ...pendingMessages];
-      const failedPending = !at && pending.length > 0 && pending.every(input => input.stopped || input.delivery?.state === 'waiting' || endedDelivery(input));
+      const failedPending = !at && pending.length > 0 && pending.every(input => input.stopped || input.delivery?.state === 'waiting' || input.delivery?.state === 'awaiting-choice' || endedDelivery(input));
       const body = activeTurn ? flattenTier([activeTurn], failedPending ? { ...ctx, active: false } : ctx, SEGMENTERS, UNIT_REGISTRY, prevKind, committedBuild()!.dayKey, lastConversationMessage(committedUnits()), trailingActivity(committedUnits()), committedUnits().at(-1)) : [];
       // A held input has no running process row, but it cannot hide the host's compression/stop/failure state.
       if (!failedPending) return body;
@@ -1344,19 +1344,20 @@ export function ChatRoot(props: ChatRootProps) {
     props.onAtBottomChange?.(value);
   };
 
-  const measureUnitAt = (ui: number): void => {
-    if (!viewShown()) return;
+  /** A row's height as its definition measures it; none for a folded activity row. */
+  const measuredHeightAt = (ui: number): number | undefined => {
     const u = units().at(ui);
-    if (!u) return;
     // A folded activity owns zero height (or its in-flight closing tween). Idle
     // prefetch must not reserve the hidden bubble's full measured height again.
-    if (u.activityFold && !viewState().isCollapsed(u.activityFold)) return;
+    if (!u || (u.activityFold && !viewState().isCollapsed(u.activityFold))) return undefined;
     const unitDef = UNIT_REGISTRY[u.kind];
-    const c = u.chrome;
-    const unitInsetX = c?.insetX ?? 0;
-    const ctx = measureContext(unitInsetX);
-    const contentH = unitDef.measure(u.data, ctx, unitDef.vars ?? {});
-    const h = unitReservedHeight(u, contentH);
+    return unitReservedHeight(u, unitDef.measure(u.data, measureContext(u.chrome?.insetX ?? 0), unitDef.vars ?? {}));
+  };
+
+  const measureUnitAt = (ui: number): void => {
+    if (!viewShown()) return;
+    const h = measuredHeightAt(ui);
+    if (h === undefined) return;
     const delta = virt.setSize(ui, h);
     if (delta !== 0) onHeightChanged(ui, delta);
   };
@@ -2026,13 +2027,49 @@ export function ChatRoot(props: ChatRootProps) {
       return true;
     };
 
+    /** Measured height of the rows from `index` on: at the tail, the rows on screen from the clicked one down. */
+    const heightFrom = (index: number) => {
+      let height = 0;
+      for (let i = index; i >= 0 && i < units().length; i++) height += measuredHeightAt(i) ?? 0;
+      return height;
+    };
+
+    const pinDisclosureRow = (itemId: string, index: number) => {
+      if (index < 0 || !scrollEl) return;
+      const offset = scrollEl.scrollTop - (virt.top(index) + padTop());
+      setAnchor({ kind: 'anchor', itemId, edge: 'top', offset });
+    };
+
+    /**
+     * Following shows the new bottom. It keeps following while the clicked header stays in that view; when opening would
+     * put the header above its top, the row is pinned and read from its head. Closing only shrinks, so it keeps following.
+     */
+    const toggleFollowing = (target: HTMLElement, id: string) => {
+      // The virtual row holding the toggle: a step, narration or delivery names an item inside a row, not a row itself.
+      const row = target.closest<HTMLElement>('[data-item-id]:not([data-process-step])')?.dataset.itemId;
+      const index = row ? unitIndexOf(row) : -1;
+      const before = heightFrom(index), bottomTop = contentH() - viewHeight(), rowTop = virt.top(index) + padTop();
+      const scrollTop = scrollEl?.scrollTop ?? 0;
+      const header = scrollEl ? scrollTop + target.getBoundingClientRect().top - scrollEl.getBoundingClientRect().top : rowTop;
+      // A disclosure that adds rows re-follows within the toggle, so the pin takes the header's place from before it.
+      viewState().toggleCollapsed(id);
+      const grown = heightFrom(index) - before;
+      if (!row || index < 0 || grown <= 0 || header >= bottomTop + grown) return;
+      // The header stays whole: one already cut by the top edge is pinned at that edge.
+      setAnchor({ kind: 'anchor', itemId: row, edge: 'top', offset: Math.min(scrollTop - rowTop, header - rowTop) });
+    };
+
     const onClick = (e: Event) => {
       const target = e.target as HTMLElement;
       if (handleUserCardClick(target)) return;
       const collapseTarget = target.closest<HTMLElement>('[data-collapse-id]');
       if (collapseTarget?.dataset.collapseId) {
         const id = collapseTarget.dataset.collapseId;
-        // Pin the row through its height tween. Namespaced toggle IDs can supply a different row anchor.
+        if (anchor().kind === 'tail' && props.stickToBottom !== false) {
+          toggleFollowing(collapseTarget, id);
+          return;
+        }
+        // Readers in history keep what they clicked. Pin the row through its height tween. Namespaced toggle IDs can supply a different row anchor.
         const anchorId = collapseTarget.dataset.collapseAnchor ?? id;
         const idx = unitIndexOf(anchorId);
         const activity = activityLaneRanges().find(lane => lane.index === idx);
@@ -2054,10 +2091,7 @@ export function ChatRoot(props: ChatRootProps) {
           viewState().toggleCollapsed(id);
           return;
         }
-        if (idx >= 0 && scrollEl) {
-          const offset = scrollEl.scrollTop - (virt.top(idx) + padTop());
-          setAnchor({ kind: 'anchor', itemId: anchorId, edge: 'top', offset });
-        }
+        pinDisclosureRow(anchorId, idx);
         viewState().toggleCollapsed(id);
         return;
       }

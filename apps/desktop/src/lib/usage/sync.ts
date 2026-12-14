@@ -7,7 +7,6 @@ import { replaceDeviceRows } from './cloud'
 export function canSyncLocalUsage(): boolean {
   return typeof platform.getLocalUsageSnapshot === 'function'
 }
-type SyncResult = UsageSyncResult
 const sync = createUsageSync({
   identity: async () => {
     const userId = await getCurrentAuthUserId()
@@ -21,6 +20,6 @@ const sync = createUsageSync({
   snapshot: request => platform.getLocalUsageSnapshot!(request),
   replaceRows: replaceDeviceRows,
 })
-export function syncLocalUsage(options: { force?: boolean } = {}): Promise<SyncResult> {
+export function syncLocalUsage(options: { force?: boolean } = {}): Promise<UsageSyncResult> {
   return canSyncLocalUsage() ? sync(options) : Promise.resolve('unsupported')
 }

@@ -35,7 +35,7 @@ import {
   type RuntimeAuth,
   type RuntimeAuthProvider
 } from './runtimeAuthProvider'
-import { listAgents, removeAgents, type LocalAgentRecord } from '../local/state/agents'
+import { listAgents, removeAgents, updateAgentIfPresent, type LocalAgentRecord } from '../local/state/agents'
 import { CLOUD_AGENT_TYPE } from '../agentTypes'
 import {
   clearLocalAgentRuntimesForOwnerChange,
@@ -45,7 +45,7 @@ import {
   type AgentRuntimeBridge,
 } from '../local/agent/deviceCommandRuntime'
 import { agentsForOwner } from '../local/state/agentOwner'
-import { agentCloudIdentityPending } from '../local/state/agentCloudIdentity'
+import { AGENT_CLOUD_IDENTITY_STATE_CACHE_KEY, agentCloudIdentityPending } from '../local/state/agentCloudIdentity'
 // @@@5912 清扫者停摆的判据取一个完整的租约 TTL —— 与库里那条 `interval '2 minutes'` 同源。
 import { DEVICE_ONLINE_STALE_MS } from '../shared/enums/deviceModels'
 import {
@@ -106,11 +106,6 @@ export type SubscribeDeviceRpc = (input: {
   deviceId: string
 }) => Promise<() => void> | (() => void)
 
-export type SubscribeOwnedAgentChanges = (input: {
-  ownerUserId: string
-  onChanged: () => Promise<void>
-}) => Promise<() => void> | (() => void)
-
 export interface DeviceRuntimeHostOptions {
   env?: NodeJS.ProcessEnv
   /** 排空跟进的间隔(上一轮取到过命令却没有一条落终态时,隔多久复查)。❌ 不是轮询周期,见 spec device-runtime。 */
@@ -165,8 +160,6 @@ export interface DeviceRuntimeHostOptions {
    */
   subscribeCommandWake?: SubscribeDeviceCommandWake
   subscribeDeviceRpc?: SubscribeDeviceRpc
-  subscribeOwnedAgentChanges?: SubscribeOwnedAgentChanges
-  onOwnedAgentsChanged?: (ownerUserId: string) => Promise<void> | void
   warn?: (message: string) => void
   // @@@auth-expired-signal - fired exactly once when the host's auth is PERMANENTLY lost (refresh
   onAuthExpired?: (message: string) => void
@@ -388,8 +381,6 @@ class DeviceRuntimeLoop {
   private commandWake: { deviceId: string; unsubscribe: () => void } | null = null
   private commandWakeEpoch = 0
   private deviceRpc: { deviceId: string; unsubscribe: () => void } | null = null
-  private ownedAgentChanges: { ownerUserId: string; unsubscribe: () => void } | null = null
-  private ownedAgentChangesEpoch = 0
   private lifecycleGeneration = 0
   private lastAuth: RuntimeAuth | null = null
   private activeOwnerUserId: string | null = null
@@ -521,16 +512,9 @@ class DeviceRuntimeLoop {
     this.deviceRpc = null
   }
 
-  private unsubscribeOwnedAgentChanges(): void {
-    this.ownedAgentChanges?.unsubscribe()
-    this.ownedAgentChanges = null
-    this.ownedAgentChangesEpoch += 1
-  }
-
   private unsubscribeOwner(): void {
     this.unsubscribeCommandWake()
     this.unsubscribeDeviceRpc()
-    this.unsubscribeOwnedAgentChanges()
   }
 
   private async establishOwnerBoundary(ownerUserId: string): Promise<void> {
@@ -594,25 +578,6 @@ class DeviceRuntimeLoop {
       return
     }
     this.deviceRpc = { deviceId, unsubscribe }
-  }
-
-  private async ensureOwnedAgentChanges(ownerUserId: string, generation: number): Promise<void> {
-    if (!this.options.subscribeOwnedAgentChanges || generation !== this.lifecycleGeneration) return
-    if (this.ownedAgentChanges?.ownerUserId === ownerUserId) return
-    this.unsubscribeOwnedAgentChanges()
-    const epoch = this.ownedAgentChangesEpoch
-    const current = () => generation === this.lifecycleGeneration && epoch === this.ownedAgentChangesEpoch && this.activeOwnerUserId === ownerUserId
-    const unsubscribe = await this.options.subscribeOwnedAgentChanges({
-      ownerUserId,
-      onChanged: async () => {
-        if (current()) await this.options.onOwnedAgentsChanged?.(ownerUserId)
-      },
-    })
-    if (!current()) {
-      unsubscribe()
-      return
-    }
-    this.ownedAgentChanges = { ownerUserId, unsubscribe }
   }
 
   // 一次「该取命令了」的请求。没有 tick 在飞就立刻跑一轮;有就排一个后续的 ——
@@ -814,7 +779,6 @@ class DeviceRuntimeLoop {
         return { skipped: true }
       }
       await this.establishOwnerBoundary(auth.userId)
-      await this.ensureOwnedAgentChanges(auth.userId, generation)
       this.lastAuth = auth
       this.lastError = null
       // @@@activity-edge (#3961/#4008) — 逐 agent 的维护与边沿发布都在 activity 的 flight 上跑(见 maintainLocalAgents),
@@ -1335,7 +1299,6 @@ class DeviceRuntimeLoop {
       )
     }
     this.stopped = false
-    // A failed backend write elsewhere in this process asks for a heartbeat now: if the backend is down, the edge arms.
     this.unbindBackendProbe = bindBackendProbe(this.scheduleHeartbeat)
     // ⚠️ 先装监督节拍再发首轮:首轮 tick 结尾的排空跟进以「监督节拍已装上」判定宿主在长跑。
     this.superviseTimer = setInterval(() => {
@@ -1371,7 +1334,11 @@ class DeviceRuntimeLoop {
   private async reconcileWithCloud(auth: RuntimeAuth, generation: number): Promise<boolean> {
     try {
       const client = this.options.makeIdentityClient(auth.accessToken)
-      const agentUserIds = await this.localPresenceAgentIds(auth.userId)
+      // Rows still marked as minting are asked too: a cloud answer about the identity (here, or removed) is proof that it
+      // landed. A row left at 'pending' (a landing whose roster write was lost) is never published or reconciled again.
+      const owned = await this.localOwnedAgents(auth.userId)
+      const pending = new Set(owned.filter(agentCloudIdentityPending).map((agent) => agent.gugu_user_id))
+      const agentUserIds = owned.map((agent) => agent.gugu_user_id)
       for (let i = 0; i < agentUserIds.length; i += 200) {
         const chunk = agentUserIds.slice(i, i + 200)
         const { data, error } = await client.rpc('get_agent_presence_batch', { p_agent_user_ids: chunk })
@@ -1383,8 +1350,15 @@ class DeviceRuntimeLoop {
           if (!row) throw new Error(`presence batch omitted ${agentUserId}`)
           const presence = row.status === 'presence' ? parseAgentPresencePayload({ presence: row.presence }) : null
           if (!presence) {
-            this.options.warn?.(`[device-runtime] presence of local agent ${agentUserId} is ${row.status}; left in the roster`)
-          } else if (presence.accountStatus === 'removed') {
+            if (!pending.has(agentUserId)) this.options.warn?.(`[device-runtime] presence of local agent ${agentUserId} is ${row.status}; left in the roster`)
+            continue
+          }
+          if (pending.has(agentUserId)) {
+            // A row can disappear while the batch is in flight. That is local to this reply, not a failed reconcile.
+            if (!await updateAgentIfPresent({ guguUserId: agentUserId },
+              () => ({ cache: { [AGENT_CLOUD_IDENTITY_STATE_CACHE_KEY]: 'ready' } }), this.env)) continue
+          }
+          if (presence.accountStatus === 'removed') {
             if (presence.agentUserId !== agentUserId) throw new Error('Removed presence identity does not match its batch key')
             // The backend removed payload uses users.removed_at as updated_at, never a local clock.
             await this.dropLocalAgentByGuguUserId(agentUserId, 'cloud-removed', { userId: agentUserId, removedAt: presence.updatedAt })
@@ -1405,12 +1379,15 @@ class DeviceRuntimeLoop {
     }
   }
 
-  // 本机要发布 presence 的 agent:有 gugu_user_id、非 cloud(cloud agent 跑在云 cage);#4277 别家账号的行留在名册里
-  // 但不归本账号;#5331 公网身份还在飞的行云端还没有,❌ 去读也 ❌ 去写。
-  private async localPresenceAgentIds(ownerUserId: string | null): Promise<string[]> {
+  // 本机的 agent:有 gugu_user_id、非 cloud(cloud agent 跑在云 cage);#4277 别家账号的行留在名册里但不归本账号。
+  private async localOwnedAgents(ownerUserId: string | null): Promise<LocalAgentRecord[]> {
     return agentsForOwner(await listAgents(this.env), ownerUserId)
-      .filter((agent) => agent.gugu_user_id && agent.agent_type !== CLOUD_AGENT_TYPE && !agentCloudIdentityPending(agent) && this.publishRuntimeState.canPublish(agent.gugu_user_id))
-      .map((agent) => agent.gugu_user_id)
+      .filter((agent) => agent.gugu_user_id && agent.agent_type !== CLOUD_AGENT_TYPE && this.publishRuntimeState.canPublish(agent.gugu_user_id))
+  }
+
+  // 要发布 presence 的:#5331 公网身份还在飞的行云端还没有,❌ 去写(对账照样读它们,见 reconcileWithCloud)。
+  private async localPresenceAgentIds(ownerUserId: string | null): Promise<string[]> {
+    return (await this.localOwnedAgents(ownerUserId)).filter((agent) => !agentCloudIdentityPending(agent)).map((agent) => agent.gugu_user_id)
   }
 
   /**

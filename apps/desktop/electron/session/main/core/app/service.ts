@@ -200,11 +200,17 @@ class AppService implements IInitializable, IDisposable {
     }
   }
 
-  /** What 「Open in」 lists for a file, in the order of the project tab's menu: installed, not hidden in settings, the default first. */
+  /** What 「Open in」 lists for a file: every program detected here, the last one used first. */
   async openInMenu(): Promise<Array<{ id: OpenInAppId; label: string }>> {
     const [installed, openIn, terminal] = await Promise.all([this.checkInstalledApps(), appSettingsService.get('openIn'), appSettingsService.get('terminal')]);
     const platform = process.platform as PlatformKey;
-    return openInMenuApps({ installed, hidden: openIn.hidden, terminalEnabled: terminal.enabled === true, defaultApp: openIn.default }).map((app) => ({ id: app.id, label: getResolvedLabel(app, platform) }));
+    return openInMenuApps({ installed, terminalEnabled: terminal.enabled === true, defaultApp: openIn.default }).map((app) => ({ id: app.id, label: getResolvedLabel(app, platform) }));
+  }
+
+  /** A program just opened from 「Open in」 heads that menu from now on. */
+  async rememberOpenIn(app: OpenInAppId): Promise<void> {
+    const openIn = await appSettingsService.get('openIn');
+    if (openIn.default !== app) await appSettingsService.update('openIn', { ...openIn, default: app });
   }
 
   /** Each check starts a process per program: pages ask often, what is installed rarely changes. */

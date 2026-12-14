@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { FileReadRevokedError, MissingFileObjectError, revisionSha, shownFileBlob, requireFileRevision, type FileHandle, type FileMetadata, type FileProgress, type FileRevision } from '@gugu/core/shared/fileResolver'
 import { attachmentFileRef, type AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
+import { transferBudgetText } from './transferBudgetText'
 import { resolveFile, fileReader, fileReadSignal, attachmentCache, attachmentCacheOrigin, putAttachment, knownFileRecord, forgetFileRecord, nativeDownload, fileMetadata, mainKeepsFiles } from '../fileAccess'
 import { fullKey, keptAttachmentCopy, localAttachmentCopy, localAttachmentUrl } from '../attachmentLocalCopies'
 import { onAccountChange, replica } from '../replica'
@@ -154,7 +155,7 @@ export function sourceKeyOf(source: AttachmentSource): string {
 /** `acknowledged`: only for 'shown' — the bytes came before the server acknowledged the read; rejecting means take them down. */
 /** `pending`: its message declared it and its sender's upload is still on its way; `unsent`: that upload did not complete. */
 /** `expired` with `thumb`: a thumbnail read of an image whose original expired, its sender's preview. */
-export type AttachmentBytes = { status: 'ready'; blob: Blob; link: FileRevision; acknowledged?: Promise<void> } | { status: 'gone' | 'missing' | 'pending' | 'unsent' } | { status: 'expired'; thumb?: Blob }
+type AttachmentBytes = { status: 'ready'; blob: Blob; link: FileRevision; acknowledged?: Promise<void> } | { status: 'gone' | 'missing' | 'pending' | 'unsent' } | { status: 'expired'; thumb?: Blob }
 type ReadBytes = Exclude<AttachmentBytes, { status: 'unsent' }> | { status: 'failed' }
 
 /** Thumbnails only display; original blobs are created exclusively from a fully verified file handle. */
@@ -312,7 +313,7 @@ export type AttachmentView =
   /** objectUrl: its preview, which outlived the original. */
   | { status: 'expired'; objectUrl?: string }
   | { status: 'missing' }
-  | { status: 'failed'; holder: UnreadableHolder | null }
+  | { status: 'failed'; holder: UnreadableHolder | null; why?: string }
   /** Its sender's upload is still on its way (the bubble keeps looking); unsent: it did not complete. */
   | { status: 'pending' }
   | { status: 'unsent' }
@@ -360,8 +361,9 @@ function listeners<T extends unknown[]>() {
 const linkListeners = listeners<[FileRevision]>()
 const readThumb = (_accountId: string, sourceKey: string, _metadataKey: string | null, source: AttachmentSource, metadata: FileMetadata | null) =>
   attachmentBytes(source, 'thumb', (link) => linkListeners.tell(sourceKey, link), metadata ?? undefined)
-const immutableThumb = replica({ name: 'attachment-thumb', scope: 'account', read: readThumb, fresh: Infinity, keep: THUMB_GC_MS })
-const liveThumb = replica({ name: 'attachment-thumb-live', scope: 'account', read: readThumb, keep: THUMB_GC_MS })
+// `always`: a thumbnail this device keeps is drawn whatever the network.
+const immutableThumb = replica({ name: 'attachment-thumb', scope: 'account', networkMode: 'always', read: readThumb, fresh: Infinity, keep: THUMB_GC_MS })
+const liveThumb = replica({ name: 'attachment-thumb-live', scope: 'account', networkMode: 'always', read: readThumb, keep: THUMB_GC_MS })
 
 /**
  * The receipt names bytes already held by the sender. The normal thumbnail read still decides their availability.
@@ -382,7 +384,7 @@ function filePresentation(source: AttachmentSource, variant: AttachmentVariant, 
   const preview = optimistic ?? local?.previewUrl
   const direct = optimistic ?? (metadata?.status === 'ready' || metadata?.status === 'pending' ? sent?.previewUrl : undefined)
   function presentation(view: AttachmentView): AttachmentView {
-    if (reading?.state === 'error') return { status: 'failed', holder: view.status === 'failed' ? view.holder : null }
+    if (reading?.state === 'error') return view.status === 'failed' ? view : { status: 'failed', holder: null }
     if (variant === 'thumb' && refused) {
       if (status === 'expired' && view.status === 'expired') return view
       return { status: status === 'failed' ? 'unsent' : status }
@@ -490,9 +492,11 @@ export function useAttachmentObjectUrl(source: AttachmentSource, variant: Attach
           if (motion) await showBytes(motion)
         } catch (error) { log.warn({ error }, 'sticker animation could not be displayed') }
       },
-      async () => {
-        const holder = source.kind === 'item' ? await unreadableHolder(source.itemId) : null
-        if (isAlive()) show({ status: 'failed', holder })
+      async (error: unknown) => {
+        // A used-up transfer allowance (`@@@transfer-full`) is why: no machine to wait for.
+        const why = transferBudgetText(error)
+        const holder = !why && source.kind === 'item' ? await unreadableHolder(source.itemId) : null
+        if (isAlive()) show({ status: 'failed', holder, ...(why ? { why } : {}) })
       },
     )
     return () => {

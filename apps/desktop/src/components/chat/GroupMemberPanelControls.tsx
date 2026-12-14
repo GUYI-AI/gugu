@@ -1,3 +1,4 @@
+import { groupPanelError } from './groupPanelError'
 import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { confirmDanger, removeOwnAgentPrompt } from '../../lib/confirmDanger'
 import { useTranslation } from 'react-i18next'
@@ -8,7 +9,7 @@ import { groupAgentDisplayStatus } from '../../lib/groupAgentStatus'
 import { useShownAgentStatus } from './useAgentsOnCloudComputer'
 import { canEditAgentListenMode, groupInviteAccess } from '../../lib/groupMemberPermissions'
 import { transferGroupOwner } from '../../lib/groupAdmin'
-import type { DisplayIdentity } from '../../lib/displayIdentity'
+import type { Identity } from '../../lib/displayIdentity'
 import { MemberProfilePopover, MemberProfileRoot } from '../MemberProfilePopover'
 import { Popover } from '../ui/Popover'
 import type { MemberProfileCardModel, MemberProfileChatTarget, MemberProfileEditControls } from '../MemberProfileCard'
@@ -33,7 +34,7 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
   chatKind: 'group' | 'topic'
   settings: GroupChatSettings | null
   snapshot: GroupCollabSnapshot | null
-  identities: Readonly<Record<string, DisplayIdentity>>
+  identities: Readonly<Record<string, Identity>>
   agentStatuses: Record<string, AgentDisplayStatus>
   currentUserId: string | null
   onReload: () => Promise<void>
@@ -71,14 +72,15 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
       await onReload()
       return true
     } catch (err) {
-      setError(String((err as { message?: unknown } | null | undefined)?.message ?? err))
+      const unavailable = t('group.memberList.transferOwnerUnavailable')
+      setError(err instanceof Error && err.message === unavailable ? unavailable : groupPanelError(err, 'chat/group-members'))
       // @@@2247 失败后按权威名册重读:删不掉的幽灵行靠 allow-shrink 自愈,没权限的成员留着、错误显示出来。
       void onReload()
       return false
     } finally {
       setBusy(false)
     }
-  }, [onReload])
+  }, [onReload, t])
 
   const canManage = useCallback((profile: MemberProfileCardModel) => (
     viewerIsManager && (!isGroup || profile.role !== 'owner') && profile.id !== currentUserId
@@ -128,7 +130,7 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
     // My own agent: it stays in the group it lives in, when that is another group I am in (agentHomeGroup).
     const home = isGroup && ownsAgent(profile) ? agentHomeGroup(profile.id, readChatSummaries() ?? new Map()) : null
     if (!(await ask(isGroup && ownsAgent(profile) ? removeOwnAgentPrompt(profile.displayName, home && home.chatId !== chatId ? home.name : null) : { title, description, confirmLabel: title }))) return
-    await runMutation(() => chatService.removeGroupMember(chatId, profile.id))
+    await runMutation(async () => { await chatService.removeGroupMember(chatId, profile.id) })
   }, [ask, chatId, isGroup, ownsAgent, runMutation, t, topicRemovalHint, topicRemovalLabel])
 
   const editControlsFor = useCallback((profile: MemberProfileCardModel): MemberProfileEditControls | undefined => {

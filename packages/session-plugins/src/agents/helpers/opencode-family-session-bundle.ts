@@ -29,6 +29,7 @@ export interface OpenCodeFamilySessionBrand {
     autonomy: SessionCapabilityBundle['autonomy'],
     mcpServers: SessionCapabilityBundle['mcpServers'],
     surface: HarnessSessionSurface,
+    harnessVersion: string | null | undefined,
   ) => Record<string, unknown>;
   /** Fields for serve's `POST /session`; only the serve/attach brands create one. */
   readonly sessionCreatePatch?: (autonomy: SessionCapabilityBundle['autonomy']) => Readonly<{ agent?: string }> | undefined;
@@ -106,7 +107,7 @@ export function materializeOpenCodeFamilySession(
   const config = merge(
     merge(
       merge(baseConfig, brand.modelConfig(bundle.model)),
-      brand.permissionConfig(bundle.autonomy, bundle.mcpServers, ctx.surface),
+      brand.permissionConfig(bundle.autonomy, bundle.mcpServers, ctx.surface, ctx.harnessVersion),
     ),
     {
       // ⚠️ 这一句**必须留在这里求值**,❌ 不许提到上面去当局部变量:它在缺 Authorization 令牌时

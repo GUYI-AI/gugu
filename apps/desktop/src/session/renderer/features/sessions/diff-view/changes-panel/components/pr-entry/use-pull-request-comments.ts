@@ -7,7 +7,7 @@ import {
   type PullRequestComment,
 } from '@shared/core/pull-requests/pull-requests';
 
-/** A pull request's comments on its host (GitHub): no push, so read again after a while and when the window returns. */
+/** A pull request's comments on its host (GitHub): no push, so read when shown and when asked for. */
 const pullRequestComments = replica({
   name: 'pullRequestComments',
   scope: 'device',
@@ -17,7 +17,6 @@ const pullRequestComments = replica({
     return response.data.comments;
   },
   fresh: 30_000,
-  refreshOnFocus: true,
 });
 
 /** `null`: it has no number on its host. */

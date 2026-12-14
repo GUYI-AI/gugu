@@ -89,7 +89,8 @@ export function createPhoneChatAccess({ agent, cloud, store }) {
     const source = await message(value, id, 'reply source')
     const threadRootId = source.thread_root_id ?? null
     if (whisper && threadRootId) throw new Error(`A whisper can only go to the main timeline, and msg:${source.id} is in thread=msg:${threadRootId}; to say it in that thread, set whisper:false`)
-    return { replyToMessageId: source.id, threadRootId }
+    const author = source.is_whisper ? null : source.sender_user_id
+    return { replyToMessageId: source.id, threadRootId, ...(author && { author }) }
   }
   const facts = async (id) => row(await cloud.rpc('chat', 'chat_facts', { p_chat_id: id, p_as_user_id: agent.agentUserId }))
   const rules = (id) => effectiveGroupRules(id, facts)
@@ -99,7 +100,16 @@ export function createPhoneChatAccess({ agent, cloud, store }) {
     const missing = (recipients ?? []).filter((uid) => !membersHere.some((member) => member.user_id === uid))
     if (missing.length) throw new Error(`Recipients not in this chat: ${missing.map((uid) => `user:${uid}`).join(', ')}. Call message_members for valid members.`)
   }
-  return { chats, chatId, userId, message, messageId, replyTarget, members, facts, rules, beforeWrite }
+  // Omission addresses the public reply's author. An explicit [] must not become a mention.
+  const sendTarget = async (args, id, resolve = userId) => {
+    let recipients = args.to_user_ids ? await Promise.all(args.to_user_ids.map(resolve)) : null
+    if (args.whisper && recipients?.length !== 1) throw new Error('A whisper must name exactly one recipient')
+    const { replyToMessageId, threadRootId, author } = await replyTarget(args.reply_to_message_id, id, args.whisper === true)
+    if (!recipients && author && author !== agent.agentUserId && ['group', 'topic'].includes((await facts(id))?.kind)) recipients = [author]
+    await beforeWrite(id, recipients)
+    return { replyToMessageId, threadRootId, recipients }
+  }
+  return { chats, chatId, userId, message, messageId, replyTarget, sendTarget, members, facts, rules, beforeWrite }
 }
 
 /** Reads always use the agent-as RPCs; the owner JWT never broadens the agent's history. */

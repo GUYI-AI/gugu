@@ -1,4 +1,4 @@
-import { defineConfig, type TestProjectInlineConfiguration } from 'vitest/config'
+import { configDefaults, defineConfig, type TestProjectInlineConfiguration } from 'vitest/config'
 import { availableParallelism, loadavg } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
@@ -184,18 +184,55 @@ const browserApi = (name: string) => browserApiPorts[name]
   ? { host: '127.0.0.1', port: browserApiPorts[name], strictPort: true }
   : { host: '127.0.0.1' }
 
-const browserOptions = (name: string) => ({
+// @@@scrollbars-shown — headless Chromium hides every scrollbar (Playwright's --hide-scrollbars), so a press or drag on
+// one cannot happen. A file that drags a real scrollbar runs in its own browser that draws them.
+const SCROLLBARS_SHOWN = ['apps/desktop/src/session/renderer/tests/browser/keyboard-regions.test.tsx']
+const scrollbarsShown = playwright({ contextOptions: { locale: 'en-US' }, launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } })
+
+// Chromium's touch emulation changes the whole page. Disabling it resets maxTouchPoints
+// but leaves (hover: hover) and (pointer: fine) false, even in the next Vitest iframe.
+// Give each file that toggles it a fresh page while keeping it in the same project and shard.
+type MouseContext = {
+  page: {
+    mouse: { move: (x: number, y: number, options?: { steps: number }) => Promise<void>; down: () => Promise<void>; up: () => Promise<void> }
+    keyboard: { press: (key: string) => Promise<void> }
+  }
+  frame: () => Promise<{ evaluate: (run: () => number) => Promise<number>; frameElement: () => Promise<{ boundingBox: () => Promise<{ x: number; y: number; width: number } | null> }> }>
+}
+const framePoint = async ({ frame }: MouseContext, x: number, y: number) => {
+  const test = await frame()
+  const box = (await (await test.frameElement()).boundingBox())!
+  const scale = box.width / await test.evaluate(() => innerWidth)
+  return [box.x + x * scale, box.y + y * scale] as const
+}
+const browserOptions = (name: string, isolated: string[] = []) => ({
   enabled: true as const,
   api: browserApi(name),
   provider: playwright({ contextOptions: { locale: 'en-US' } }),
   headless: true,
-  instances: [{ browser: 'chromium' as const, name: `${name}-chromium` }],
+  instances: [
+    { browser: 'chromium' as const, name: `${name}-chromium`, exclude: [...configDefaults.exclude, ...isolated] },
+    ...isolated.map(file => ({ browser: 'chromium' as const, name: `${name}-${file.split('/').pop()}`, include: [file], ...(SCROLLBARS_SHOWN.includes(file) ? { provider: scrollbarsShown } : {}) })),
+  ],
   // @@@pointer-park — the mouse belongs to the page, and the files of one worker run one after another in that page:
   // where one file's last `userEvent.hover` left it, the next file's rows mount under it and `:hover` reveals what a
   // test reads at rest (CI: a bubble's time/copy at opacity 1). tests/support/browser-pointer-reset.ts parks it off the
   // page before every test.
   commands: {
     parkPointer: async ({ page }: { page: { mouse: { move: (x: number, y: number) => Promise<void> } } }) => { await page.mouse.move(-1, -1) },
+    // A real press in the test's frame, which is drawn scaled: `pressMouse` presses at (x, y) of its viewport,
+    // `releaseMouse` moves there in steps and lets go. `key`, pressed right after the press or just before the release,
+    // comes with no round trip between.
+    pressMouse: async (context: MouseContext, x: number, y: number, key?: string) => {
+      await context.page.mouse.move(...await framePoint(context, x, y))
+      await context.page.mouse.down()
+      if (key) await context.page.keyboard.press(key)
+    },
+    releaseMouse: async (context: MouseContext, x: number, y: number, key?: string) => {
+      await context.page.mouse.move(...await framePoint(context, x, y), { steps: 5 })
+      if (key) await context.page.keyboard.press(key)
+      await context.page.mouse.up()
+    },
     // render-verify reports open with the code they judged (tests/render-verify/provenance.ts); git runs on this side.
     rvProvenance: async () => provenance(),
   },
@@ -503,7 +540,11 @@ export default defineConfig({
           // 串行跑。默认并行时多个测试文件共用同一个浏览器同时跑,终端那几个文件测的是
           // 字元格尺寸与 resize 时序 —— 旁边只要有个吃 CPU 的组件测试文件,它们就整片超时。
           fileParallelism: false,
-          browser: browserOptions('session-browser'),
+          browser: browserOptions('session-browser', [
+            'apps/desktop/src/session/renderer/tests/browser/workspace-block-menu-reachability-1147.test.ts',
+            'apps/desktop/src/session/renderer/tests/browser/html-render-phone-height.test.tsx',
+            ...SCROLLBARS_SHOWN,
+          ]),
           setupFiles: ['tests/support/browser-locale-reset.ts', 'tests/support/browser-replica-reset.ts', 'tests/support/browser-pointer-reset.ts', 'tests/support/browser-focus-modality.ts'],
           include: ['apps/desktop/src/session/renderer/tests/browser/**/*.test.{ts,tsx}'],
         },

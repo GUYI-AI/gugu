@@ -72,7 +72,7 @@ export type ChatCommands = {
   canDiscardSend?: (itemId: string) => boolean;
   onDiscardSend?: (itemId: string) => void;
   /** A recycled row supplies live getters; the host returns its DOM-listener cleanup. */
-  onMessageTextMount?: (target: { root: HTMLElement; menuRoot?: HTMLElement; itemId: string; message: () => ChatMessage; sender?: () => string | null; commands?: () => ChatCommands }) => void | (() => void);
+  onMessageTextMount?: (target: { root: HTMLElement; menuRoot?: HTMLElement; files?: HTMLElement; itemId: string; message: () => ChatMessage; sender?: () => string | null; commands?: () => ChatCommands }) => void | (() => void);
   /**
    * A slot for one message the agent sent to people (`ChatMessage.sentMessages`): the host draws it with the chat's
    * MessageBody inside `root` and reports the drawn size with `ChatState.session.setBodySize(message.id, …)`.
@@ -137,6 +137,8 @@ export type ChatCommands = {
     source: 'user-message' | 'tool-output';
     /** 被点的那张缩略图(文件 chip 没有)。 */
     thumb?: HTMLElement;
+    /** Reuse the viewer’s successful retry to restore the thumbnail without a separate read. */
+    onPreview?: (url: string) => void;
   }) => void;
 
   /** Fetch a tool result image from its own conversation record without loading the other media. */
@@ -263,7 +265,7 @@ export type ChatCommands = {
    * 默认是打开在侧边栏」)。不接 = 没有这枚下拉。
    */
   outputOpenMode?: (output: OpenedOutput) => string | null;
-  onOutputMenu?: (arg: { output: OpenedOutput; itemId: string; anchor: HTMLElement; fromFileChange?: boolean }) => void;
+  onOutputMenu?: (arg: { output: OpenedOutput; itemId: string; anchor: HTMLElement }) => void;
 
   /**
    * Called when the user clicks a Mermaid diagram block preview. `thumb`: the block's drawn `<svg>`, when drawn.

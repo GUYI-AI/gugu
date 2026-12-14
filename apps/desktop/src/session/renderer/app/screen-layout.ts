@@ -453,7 +453,8 @@ export class ScreenLayoutStore {
     if (this.previous && sameContent(this.previous, content)) this.previous = null;
     const at = this.blockOf(content);
     if (at) this.forget(at);
-    else this.release(content);
+    // 收起来的每一组里都拿掉它:一样东西可以同时在这屏和某个收起来的组里(从别的群加进来的智能体),❌ 只收一处。
+    while (this.parkedContents.some((block) => sameContent(block, content))) this.release(content);
   }
 
   /** 收起来的组里的每一块(读回来之后核对它们还在不在;点左栏 App 图标时它在不在某一组里)。 */
@@ -473,10 +474,13 @@ export class ScreenLayoutStore {
       return;
     }
     const layout = removePane(layoutFor(Object.keys(group.blocks), group.layout), blockId);
+    // 留下的几块仍在它们的入口下(群):点那个群还摆回它们。入口就是拿走的这一块时,入口跟它一起走(同 close)。
+    const entry = group.entry && group.entry !== contentKey(content) ? group.entry : undefined;
     this.parked.splice(index, 1, {
       layout: snapshotOf(layout),
       blocks: Object.fromEntries(rest),
       focused: group.focused === blockId ? paneOrder(layout)[0] : group.focused,
+      ...(entry ? { entry } : {}),
     });
   }
 

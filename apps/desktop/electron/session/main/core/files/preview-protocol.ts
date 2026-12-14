@@ -10,7 +10,7 @@ import { events } from '@main/lib/events';
 import { claimBeforeRequest } from '@main/core/shared/before-request';
 import { log } from '@main/lib/logger';
 import { previewHolderOfflineChannel, remotePreviewReadChannel, remotePreviewReadResultChannel } from '@shared/events/appEvents';
-import type { BesideDocument, createAppFiles } from '@shared/extensions/app-files-core';
+import type { BesideDocument, createAppFiles, PreviewFolders } from '@shared/extensions/app-files-core';
 import { answerBesideDocument, byteRange, chatFolderPreviewCsp, unavailableAnswer, type ChatFolderPreviewCopy, type PreviewAnswer } from '@shared/preview/chat-folder-preview';
 import {
   PREVIEW_SCHEME,
@@ -80,6 +80,7 @@ interface PreviewRegistration {
   failureCopy?: PreviewFailureCopy;
   /** A chat document's files already resolved, by path: one verified snapshot serves every range of a video. */
   beside?: Map<string, Promise<BesideDocument | null>>;
+  folders?: PreviewFolders;
 }
 
 /**
@@ -88,7 +89,7 @@ interface PreviewRegistration {
  */
 export type PreviewFailureCopy = { unavailable: string; outside: string; offline?: string; palette?: ChatFolderPreviewCopy['palette'] };
 
-type ReadBesideDocument = (path: string) => Promise<BesideDocument | null>;
+type ReadBesideDocument = (path: string, folders: PreviewFolders) => Promise<BesideDocument | null>;
 export type ChatPreviewFiles = Pick<ReturnType<typeof createAppFiles>, 'documentPlace' | 'besideDocument'>;
 
 /** 群正文没有文件系统根;类型和请求入口都禁止退回本地/远端文件读取。 */
@@ -195,7 +196,7 @@ export async function createChatFolderPreview(
   const url = previewUrl(previewId, root, documentPath);
   if (!url) return null;
   registry.set(previewId, {
-    source: { kind: 'chat', readBeside: (path) => besideDocument(place.chatId, path) },
+    source: { kind: 'chat', readBeside: (path, folders) => besideDocument(place.chatId, path, folders) },
     surface: 'pane', root, documentPath, documentHtml, failureCopy,
   });
   return { url, previewId };
@@ -290,6 +291,7 @@ export function setPreviewDocument(previewId: string, documentHtml: string): voi
   if (registration && !('file' in registration)) {
     registration.documentHtml = documentHtml;
     if ('root' in registration) {
+      registration.folders = undefined;
       registration.assets = new Map();
       registration.generation = (registration.generation ?? 0) + 1;
     }
@@ -611,7 +613,8 @@ async function serveBesideDocument(previewId: string, registration: PreviewRegis
   const beside = (registration.beside ??= new Map<string, Promise<BesideDocument | null>>());
   let pending = beside.get(path);
   if (!pending) {
-    pending = Promise.resolve().then(() => readBeside(path));
+    const folders = (registration.folders ??= new Map());
+    pending = Promise.resolve().then(() => readBeside(path, folders));
     beside.set(path, pending);
   }
   let answer: PreviewAnswer;

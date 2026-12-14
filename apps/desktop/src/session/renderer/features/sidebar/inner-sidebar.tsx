@@ -1,3 +1,4 @@
+import { useRosters } from '@/lib/rosterChanges';
 import { ChevronLeft, Search } from '@/lib/icons';
 import { observer } from 'mobx-react-lite';
 import { useCallback, useEffect, type ReactNode } from 'react';
@@ -83,6 +84,7 @@ export const HomeColumnBody = observer(function HomeColumnBody({ home, active, p
   const families = sidebarFamilies.get();
   // 「全部」只对那一个对话:这一列走了,它的「全部」也收回。
   const chatId = home.chatId;
+  const rosters = useRosters([chatId]);
   useEffect(() => () => { if (chatId && readInnerSidebarTopicsAll() === chatId) setInnerSidebarTopicsAll(null); }, [chatId]);
   // 换一个对话 = 新的一列(分区收起都是这一个对话的);同一个对话里切「全部 / 返回」不重建,滚动位置留着。
   return (
@@ -93,7 +95,7 @@ export const HomeColumnBody = observer(function HomeColumnBody({ home, active, p
       headActive={active}
       place={place}
       agents={myAgentsInChat(families.entries, chatScope(home, summaries))}
-      joined={myAgentsJoinedChat(families.entries, chatScope(home, summaries), new Set(summaries.get(home.chatId)?.memberUserIds ?? []))}
+      joined={myAgentsJoinedChat(families.entries, chatScope(home, summaries), new Set(rosters[home.chatId]))}
     />
   );
 });
@@ -208,7 +210,7 @@ const InnerTopicsSection = observer(function InnerTopicsSection({ chatId, place,
     [chatId, place]
   );
   return (
-    <SidebarGroup className="mb-2 flex shrink-0 flex-col" data-inner-sidebar-section="topics">
+    <SidebarGroup className="relative mb-2 flex shrink-0 flex-col" data-inner-sidebar-section="topics">
       <div className={sidebarGroupHeaderClass}>
         <span className="flex items-center gap-1">
           <SidebarGroupToggle
@@ -277,7 +279,7 @@ const InnerAgentsSection = observer(function InnerAgentsSection({ anchor, agents
     (child) => moveSessionUnder(child, null, sidebarStore.parentOf(child.sessionId))
   );
   return (
-    <SidebarGroup className="mb-2 flex shrink-0 flex-col" data-inner-sidebar-section="agents">
+    <SidebarGroup className="relative mb-2 flex shrink-0 flex-col" data-inner-sidebar-section="agents">
       <div className={sidebarGroupHeaderClass} {...unnestHere}>
         <span className="flex items-center gap-1">
           <SidebarGroupToggle

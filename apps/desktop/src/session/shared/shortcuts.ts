@@ -50,14 +50,6 @@ export const INTENTIONALLY_SHARED_CHORDS: ReadonlyArray<{
   readonly why: string;
 }> = [
   {
-    keys: ['app.closeModal', 'session.leaveComposer'],
-    why: 'Disjoint by modal state: session navigation stands down while a modal is open.',
-  },
-  {
-    keys: ['session.projectHome', 'session.backToList'],
-    why: 'Disjoint by focus layer: a keypress is either in the composer or in the nav layer.',
-  },
-  {
     keys: ['session.tabClose', 'app.closeWindow'],
     why: 'The focused pane closes its tab first; the window closes only when no pane with tabs has the focus.',
   },

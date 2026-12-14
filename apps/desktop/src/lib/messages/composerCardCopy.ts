@@ -5,6 +5,7 @@ import { i18n } from '../../i18n/runtime'
 export const composerCardCopy = {
   task: { head: 'message.agentCard.title', line: 'message.agentCard.line' },
   schedule: { head: 'message.agentCard.schedule', line: 'message.agentCard.scheduleLine' },
+  'app-install': { head: 'message.agentCard.appInstall', line: 'message.agentCard.appInstallLine' },
   question: { head: 'message.agentCard.question', line: 'message.agentCard.questionLine' },
 } as const satisfies Record<ComposerCard['type'], { head: string; line: string }>
 

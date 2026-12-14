@@ -114,6 +114,8 @@ function channelProbeBundle(
             platformProvider: {
               baseUrl: 'http://127.0.0.1:44100/native-channel-relay/v1',
               apiKey: 'native-channel-relay-token',
+              // What the host hands a `credential-helper` harness (hermes) alongside; the others ignore it.
+              apiKeyCommand: "/bin/sh '/tmp/native-channel-ticket.sh'",
             },
             // 宿主对 gemini-env 还会把协议表原话(裸 relay 根 + key)写进 platformSettingsEnv;
             // 物化器只认它、缺了就 throw(#4700:拿上面带 /v1 的 baseUrl 当 GOOGLE_GEMINI_BASE_URL
@@ -307,7 +309,8 @@ describe('pluginRegistry', () => {
     // 阳性对照:这条判据真的扫到了东西,而不是因为一个都没匹配上而平凡通过。
     expect(checked).toContain('claude:plan');
     expect(checked).toContain('codex:read-only');
-    expect(checked).toContain('opencode:plan');
+    expect(checked).toContain('qwen:read-only');
+    expect(checked).toContain('opencode:read-only');
     expect(checked).toContain('opencode:full-access');
     expect(checked).toContain('mimocode:plan');
     expect(checked).toContain('mimocode:edit');
@@ -460,6 +463,7 @@ describe('pluginRegistry', () => {
             // 见 kimi/session-bundle.ts `tuiEditorOverlay`),终端腿收得进,与其余腿同形。
             // ⚠️ 这一格是显式登记的 —— 入站轴缺席即"收得进",所以能收的那些腿一个字都不用写。
             ...(providerId === 'qoder' ? { inbound: 'none' as const } : {}),
+            ...(providerId === 'opencode' ? { terminalInput: expect.objectContaining({ submitSeparationMs: 30 }) } : {}),
           };
       expect(provider.capabilities.sessionBundle.sessionpage['tui'], providerId).toEqual(expected);
     }
@@ -550,18 +554,27 @@ describe('pluginRegistry', () => {
         },
       },
     });
-    // 这一格只有 codex 有:没量到这条约束的家一律不声明,也就一毫秒都不多付。
+    // 这一格只有量到这条约束的家才有(codex #4525、opencode #5588):没量到的一律不声明,也就一毫秒都不多付。
     const terminalInputDeclarers = pluginRegistry.getAll()
       .filter((provider) => provider.capabilities.sessionBundle.sessionpage['tui']?.terminalInput)
       .map((provider) => provider.metadata.id);
-    expect(terminalInputDeclarers).toEqual(['codex']);
+    expect(terminalInputDeclarers).toEqual(['codex', 'opencode']);
     expect(pluginRegistry.get('opencode')!.capabilities.sessionBundle.sessionpage).toEqual({
       'acp': {
         identity: 'addressable',
         messageTransport: 'router',
         injection: { timing: 'next-tool-call', evidence: expect.stringContaining('anomalyco/opencode@a3647eb025c7') },
       },
-      'tui': { identity: 'addressable', messageTransport: 'local-session' },
+      'tui': {
+        identity: 'addressable',
+        messageTransport: 'local-session',
+        // 回车之后紧跟的输入被并进那一行(#5588)。
+        terminalInput: {
+          submitSeparationMs: 30,
+          evidence: expect.stringContaining('5588'),
+          measurement: expect.stringContaining('15ms'),
+        },
+      },
     });
     expect(pluginRegistry.get('gemini')!.capabilities.sessionBundle.sessionpage).toEqual({
       // next-tool-call 铺开第二批(2026-09-01):gemini ACP 腿升档,实测
@@ -770,7 +783,7 @@ describe('pluginRegistry', () => {
     //        没有会话级落点了)。**同日补回终端腿那一格** —— `--agent-file` 一直在顶层
     //        `kimi` 命令上,当时判它「用不了」只对了一半:与 -S/-C 互斥是真的,但缺的是把
     //        `isResuming` 递到物化层(现已补),不是没法挡。协议腿那一格仍是欠账,没假装补上。
-    //      + qoder 的 model / autonomy（settings 文档 + 两个 QODER_* 变量 ⇒ 'process-config'）
+    //      + qoder 的 model@tui（'config-file'）/ autonomy（'process-config'）
     //      + kimi.promptBlocks **两格**：`@acp`='session-context'（没有系统位，同一段话
     //        以用户级载体进首轮）+ `@tui`='prompt-file-argv'（`--agent-file`）。
     //        ⚠️ 2026-08-28 一度减为一格（`KIMI_SESSION_TUI_ENABLED = false` 让 `surfaces` 不含
@@ -1362,9 +1375,12 @@ describe('pluginRegistry', () => {
     // 别家字节一个没变(mac1 量:去掉这一条后长度 4111、哈希仍是 09c624df…fa913)。
     // kiro 2026-11-08 left this snapshot with its terminal leg: the one entry goes, the others keep every byte.
     // #2815: Codex edit now explicitly sets -s workspace-write, -a on-request, and the user reviewer (+76 serialized bytes).
-    expect(bytes).toHaveLength(3304 - 136 + 620 + 237 + 86 + 163 - 114 + 76);
+    // Approval tiers as Orca: Edit is no longer offered outside Claude/Antigravity, so a recorded Edit resolves down to Ask —
+    // codex `workspace-write` → `read-only` (−6), gemini `auto_edit` → `default` (−2), codebuddy `acceptEdits` → `default` (−4),
+    // kilocode gains `"--agent","ask",` (+16); every other provider keeps its bytes.
+    expect(bytes).toHaveLength(3304 - 136 + 620 + 237 + 86 + 163 - 114 + 76 - 6 - 2 - 4 + 16);
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(
-      '42a83c4fe36c3141c885186c396fec870b1668b01f2b4d7850d87f0f2894ada8'
+      'fc3d0e5464a930d4210891c8693d91ea1c1fbb66d3266e5f017c2428ee6a60dd'
     );
   });
 

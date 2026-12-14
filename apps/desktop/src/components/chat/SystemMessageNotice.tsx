@@ -5,7 +5,7 @@ import { isPendingDelivery, parseSystemNotice } from '@gugu/core/shared/ui/syste
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { TurnFailureGroup } from '@/lib/projectTurnFailureMessages'
 import { systemNoticeText, topicOpenedParts } from '@/lib/systemNoticeText'
-import { useContactsStore } from '@/store/contactsContext'
+import { useChatStoreSelect } from '@/store/chatContext'
 import { TurnFailureCard } from './TurnFailureCard'
 import { MessageSendStatus } from './MessageSendStatus'
 import { InlineAction } from '../settings/addServer/InlineAction'
@@ -34,11 +34,10 @@ export function SystemMessageNotice({ message, senderName, onOpenTopic }: { mess
 
 function AgentReplyFailureNotice({ reason, message, senderName }: { reason: AgentFailureReason; message: NoticeMessage; senderName?: string }) {
   const { t } = useTranslation('messaging')
-  const { contacts } = useContactsStore()
-  const agent = contacts.find((contact) => contact.type === 'agent' && contact.id === message.sender_user_id)
+  const avatar = useChatStoreSelect((store) => store.identitiesById[message.sender_user_id ?? '']?.avatar)
   return (
     <TurnFailureCard reason={reason} detail={turnFailureDetail(message.content)} placement="stream" displayName={senderName ?? t('agent.fallbackName')}
-      agentId={message.sender_user_id} avatar={agent?.avatar} createdAt={message.created_at}
+      agentId={message.sender_user_id} avatar={avatar} createdAt={message.created_at}
       count={message.turnFailure?.count} recovered={message.turnFailure?.recovered} />
   )
 }

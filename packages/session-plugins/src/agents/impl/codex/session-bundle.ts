@@ -1,3 +1,4 @@
+import { mcpConfigKey } from './mcp-config-key';
 import { CONTEXT_THRESHOLD_ENV, CONTEXT_WINDOW_OVERRIDE_ENV, contextThresholdTokens, contextWindowOverride } from '@gugu/session-core/models/context-threshold';
 import { harnessPlatform } from './platform';
 import { nativeHistoryClosure, scanNativeRollouts } from './native-history-relocation';
@@ -9,7 +10,7 @@ import { deliveredPromptBlocks, renderPromptBlocks } from '../../helpers/session
 import { codexNotifyConfigValue, isLegacyCodexTrustFile, stripLegacyCodexNotify } from './hooks';
 import { CODEX_PLATFORM_PROVIDER_ID, codexPlatformProviderConfigArgs } from './platform-provider-args';
 import { codexPlatformModelFacts, GUGU_PLATFORM_MODELS_ENV } from './platform-models';
-import { CODEX_AUTONOMY_BY_MODE, CODEX_PERMISSION_MODES, type CodexPermissionMode } from './permission-modes';
+import { CODEX_AI_REVIEW_PROFILE, CODEX_AUTONOMY_BY_MODE, CODEX_PERMISSION_MODES, type CodexPermissionMode } from './permission-modes';
 
 /**
  * 物化器 → ACP 薄桥的**唯一**一格交接:这条会话要关掉的 MCP server 名字(JSON 对象片段)。
@@ -163,7 +164,8 @@ export const CODEX_GUGU_CAPABILITY_PACKAGE: CapabilityPackage = {
 const CODEX_NATIVE_HOME = {
   envVar: 'CODEX_HOME',
   userPath: '.codex',
-  evidence: 'openai/codex codex-rs find_codex_home:CODEX_HOME,否则 ~/.codex',
+  osHome: 'profile',
+  evidence: 'openai/codex codex-rs/utils/home-dir find_codex_home:CODEX_HOME,否则 dirs::home_dir()/.codex(Windows 上是 Profile 已知文件夹,不读 USERPROFILE)',
 } as const satisfies NativeHome;
 
 /**
@@ -236,7 +238,6 @@ export const codexSessionBundleDescriptor = {
   credentialLifecycle: {
     'acp': {
       delivery: 'credential-proxy',
-      originalProcessRefresh: 'supported',
       recovery: 'reopen',
       inferenceOwner: 'app-server-process-thread',
       reopenEntry: 'host-session-reload',
@@ -248,7 +249,6 @@ export const codexSessionBundleDescriptor = {
     },
     'app-server': {
       delivery: 'credential-proxy',
-      originalProcessRefresh: 'supported',
       recovery: 'reopen',
       inferenceOwner: 'app-server-process-thread',
       reopenEntry: 'host-session-reload',
@@ -572,24 +572,6 @@ function mcpSuffix(name: string): string {
   return mcpConfigKey(name).toUpperCase();
 }
 
-/**
- * MCP server 名 → codex 的**配置键**。
- *
- * 这个键不只是配置里的一行字:codex 用它当 server 的**标识**。宿主执行动态工具时要发
- * `mcpServer/tool/call { server: <键> }`,键对不上就是
- * `{"code":-32603,"message":"unknown MCP server '<名>'"}`(2026-08-20 实测原文)。
- *
- * ⚠️ 别拿工具名去推这个键:codex 暴露给模型的工具名是规范化过的,而 server 标识是**原始配置键**。
- * 两者不是一回事 —— 我按工具名反推过一次,得到的正是上面那条 -32603。改名成 `gugu` 后两者恰好
- * 同形(名字里没有需要归一的字符),但那是巧合,❌ 不能当成规则依赖。
- *
- * 薄适配器(`codex-app-server-acp.mjs` 的 `mcpConfig()`)一直用同一个消毒函数,
- * 这里与它对齐,让同一台 server 在两条 transport 上同名。
- */
-function mcpConfigKey(name: string): string {
-  return name.replace(/[^A-Za-z0-9_]/g, '_');
-}
-
 // The strings passed in -c key=value are TOML literals.
 function tomlString(value: string): string {
   return JSON.stringify(value);
@@ -643,18 +625,18 @@ function modelArgs(
   return args;
 }
 
-function codexPermissionMode(bundle: SessionCapabilityBundle): CodexPermissionMode {
+function codexPermissionMode(bundle: SessionCapabilityBundle): CodexPermissionMode | 'own' {
   const explicit = bundle.autonomy?.permissionMode;
-  if (explicit === 'read-only' || explicit === 'edit' || explicit === 'ai-review' || explicit === 'full-access') {
+  if (explicit === 'read-only' || explicit === 'ai-review' || explicit === 'full-access' || explicit === 'own') {
     return explicit;
   }
-  // `plan` is intentionally not interpreted here; its unsupported-provider fallback remains #5623's
-  // responsibility before this Codex materializer is reached. No tier declared = Codex's edit tier.
-  return 'edit';
+  // Codex has no edits-only or plan tier: those resolve down to Ask, never up. No tier declared = Ask.
+  return 'read-only';
 }
 
 function codexPermissionProfile(mode: CodexPermissionMode): string {
-  const profile = CODEX_PERMISSION_MODES[mode === 'ai-review' ? 'edit' : mode]?.id;
+  if (mode === 'ai-review') return CODEX_AI_REVIEW_PROFILE;
+  const profile = CODEX_PERMISSION_MODES[mode]?.id;
   if (!profile) throw new Error(`Codex permission mode '${mode}' has no declared native profile`);
   return profile;
 }
@@ -664,7 +646,9 @@ function codexThreadPermission(bundle: SessionCapabilityBundle): {
   threadStart: Readonly<Record<string, string>>;
 } | undefined {
   if (!bundle.autonomy) return undefined;
-  return codexThreadPermissionFor(codexPermissionMode(bundle));
+  const mode = codexPermissionMode(bundle);
+  // 「用 Codex 自己的设置」: no profile, no thread fields — the thread starts under the user's config.toml.
+  return mode === 'own' ? undefined : codexThreadPermissionFor(mode);
 }
 
 /**

@@ -14,6 +14,14 @@
     "  derived        —— 没有自有 state,值全部由下游 hook 当场派生",
     "  no-own-state   —— 只有 ref / useMemo,不承载『关于某个主体的读数』"
   ],
+  "apps/desktop/src/hooks/useContact.ts::useMyAgent": {
+    "how": "keyed-map",
+    "why": "The person's cells and the by-id read are looked up by the current id during render; useMemo depends on them."
+  },
+  "apps/desktop/src/hooks/useContact.ts::useContact": {
+    "how": "keyed-map",
+    "why": "The person's cells, whether they are my friend, and my name for them are looked up by the current id during render."
+  },
   "apps/desktop/src/hooks/useRejectedSessionInputCommands.ts::useRejectedSessionInputCommands": {
     "how": "subject-scoped",
     "why": "Actions resolve input IDs from the current session's outbox snapshot on every render. Editor state carries its input ID and is exposed only while that ID is rejected in the current session; switching sessions cannot display or edit the prior session's input."
@@ -53,6 +61,10 @@
   "apps/desktop/src/hooks/useAgentModelName.ts::useAgentModelNames": {
     "how": "keyed-map",
     "why": "#3938:没有自己的 state:结果按 agentUserId 存 map,每次都按当前 ids 在渲染期读 presence 快照;换一组 ids 就换订阅,行按自己的 id 取用,不会拿到别的 agent 的模型。"
+  },
+  "apps/desktop/src/hooks/useAgentModelName.ts::useAgentEngineTypes": {
+    "how": "keyed-map",
+    "why": "与 useAgentModelNames 同一个实现(usePresenceValues),取 agent_type:结果按 agentUserId 存 map,渲染期按当前 ids 读 presence 快照,行按自己的 id 取用。"
   },
   "apps/desktop/src/hooks/useTopics.ts::useTopicsOfChat": {
     "how": "subject-scoped",

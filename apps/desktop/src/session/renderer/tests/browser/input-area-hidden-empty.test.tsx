@@ -27,6 +27,8 @@ it.each(['en-US', 'zh-CN'] as const)('a hidden empty group composer shows its re
   await page.viewport(390, 844)
   host = document.body.appendChild(document.createElement('div'))
   host.style.cssText = 'display:none;width:370px'
+  // A phone draws every composer inside its shell.
+  host.setAttribute('data-phone-shell', '')
   root = createRoot(host)
   const render = (hidden: boolean) => root!.render(
     <LocalizationProvider>
@@ -47,15 +49,12 @@ it.each(['en-US', 'zh-CN'] as const)('a hidden empty group composer shows its re
   expect(editor.getAttribute('data-placeholder')).toBe(i18n.t('composer.mobilePlaceholder', { ns: 'messaging' }))
   expect(editor.innerText.trim()).toBe('')
   expect(scroller.scrollHeight).toBeLessThanOrEqual(scroller.clientHeight)
-  const card = host.querySelector<HTMLElement>('[data-slot="composer-bar"]')!
-  // Microphone, emoji and attachment share the right end, so the text must stop before the first of their icons.
-  // The touch targets are wider than the icons and may reach a few pixels into the empty editor.
-  const icons = [...host.querySelectorAll<SVGElement>('[data-slot="composer-actions-end"] button svg')].map(icon => icon.getBoundingClientRect())
-  const attach = host.querySelector<HTMLElement>('[data-slot="composer-actions-end"] [data-phone-attachment]')!.getBoundingClientRect()
-  expect(card.getBoundingClientRect().height).toBeLessThanOrEqual(60)
-  expect(attach.width).toBeGreaterThanOrEqual(44)
-  expect(attach.height).toBeGreaterThanOrEqual(44)
-  expect(editor.getBoundingClientRect().right).toBeLessThanOrEqual(Math.min(...icons.map(icon => icon.left)))
+  // The group's phone composer: one input line, then the 44px keys in the row under it.
+  const keys = [...host.querySelectorAll<HTMLElement>('[data-slot="composer-phone-chat-tools"] [data-phone-attachment], [data-slot="composer-phone-chat-tools"] [data-testid="chat-composer-expressions"]')].map(key => key.getBoundingClientRect())
+  expect(scroller.getBoundingClientRect().height).toBeLessThanOrEqual(60)
+  expect(keys.map(key => [Math.round(key.width), Math.round(key.height)])).toEqual([[44, 44], [44, 44]])
+  expect(Math.min(...keys.map(key => key.top))).toBeGreaterThanOrEqual(scroller.getBoundingClientRect().bottom)
+  expect(editor.getBoundingClientRect().right).toBeLessThanOrEqual(scroller.getBoundingClientRect().right)
 
   const input = page.getByTestId('chat-composer')
   await input.fill('First line\nSecond line\nThird line')
@@ -85,7 +84,7 @@ it.each(['en-US', 'zh-CN'] as const)('a hidden empty group composer shows its re
   expect(host.querySelector('[contenteditable]')).toBe(editor)
 
   await page.viewport(1280, 900)
-  await until('wide web uses the desktop composer', () => !host!.querySelector('[data-mobile-group]'))
+  await until('wide web uses the desktop composer', () => !host!.querySelector('[data-phone-capsule]'))
   expect(editor.getAttribute('data-placeholder')).toBe(i18n.t('composer.placeholder', { ns: 'messaging' }))
   const send = host.querySelector<HTMLElement>('[data-slot="composer-actions-end"] button')!
   expect(send.getBoundingClientRect().top).toBeGreaterThanOrEqual(scroller.getBoundingClientRect().bottom)

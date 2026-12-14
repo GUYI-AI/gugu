@@ -61,12 +61,12 @@ function mapTask(row: AgentScheduledTaskRow): AgentScheduledTask {
 const MIN_INTERVAL_SECONDS = 60
 
 export const agentScheduledTaskService = {
-  async list(agentUserId: string): Promise<AgentScheduledTask[]> {
+  async list(agentUserId: string, signal: AbortSignal): Promise<AgentScheduledTask[]> {
     const { data, error } = await identityDb
       .from('agent_scheduled_tasks')
       .select(TASK_COLUMNS)
       .eq('agent_user_id', agentUserId)
-      .order('created_at', { ascending: false })
+      .order('created_at', { ascending: false }).abortSignal(signal)
     if (error) throw new Error(error.message)
     return (data ?? []).map((row) => mapTask(row as AgentScheduledTaskRow))
   },

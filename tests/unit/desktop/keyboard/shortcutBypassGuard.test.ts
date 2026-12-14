@@ -14,7 +14,6 @@ import { describe, expect, it } from 'vitest'
  */
 const ALLOWED: Record<string, string> = {
   'apps/desktop/src/session/renderer/lib/commands/keyboard-dispatcher.tsx': 'the dispatcher itself',
-  'apps/desktop/src/session/renderer/lib/aux-document.ts': 'transport: hands a popped-out window\'s keys to the dispatcher',
   'apps/desktop/src/components/ContentContextMenuHost.tsx': 'an open context menu\'s own item accelerators',
   'apps/desktop/src/components/ImagePreviewProvider.tsx': 'the open image viewer\'s own keys',
   'apps/desktop/src/components/imageAnnotate/useAnnotateCanvas.ts': 'the open annotation canvas\'s own keys',
@@ -31,7 +30,6 @@ const ALLOWED: Record<string, string> = {
   'apps/desktop/src/session/app-runtime/modal.ts': 'an App modal\'s focus trap',
   'apps/desktop/src/session/renderer/app/aux-layers.ts': 'input bookkeeping: which window was last used',
   'apps/desktop/src/session/renderer/app/floating-card-keys.ts': 'typing while the floating card is up goes to its composer',
-  'apps/desktop/src/session/renderer/features/apps/panel/market-rail.tsx': 'Escape out of the Marketplace rail while it is open over the content',
   'apps/desktop/src/session/renderer/features/browser/browser-annotations.tsx': 'Escape out of an active annotation',
   'apps/desktop/src/session/renderer/features/tabs/chat-workspace-chrome.tsx': 'Escape out of a full-screen tab',
   'apps/desktop/src/session/renderer/features/tabs/tab-fullscreen.ts': 'Escape out of a full-screen tab',

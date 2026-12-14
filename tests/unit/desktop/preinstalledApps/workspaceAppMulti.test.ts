@@ -42,6 +42,7 @@ const gugu = {
     canDelete: vi.fn(async (files: unknown) => [files].flat().map((file) => (file as { canDelete?: boolean }).canDelete === true)),
     viewPreferences: vi.fn(async () => ({ showAppData: false })),
     list: vi.fn(async (place?: { folder?: string }) => listedIn(ENTRIES, place)),
+    rename: vi.fn(),
     onChanged: vi.fn(() => () => {}),
     openWith: vi.fn(async () => {}),
     download: vi.fn(async (files: unknown[]) => (Array.isArray(files) ? files.length : true)),
@@ -92,6 +93,42 @@ beforeEach(async () => {
 })
 
 describe('picking', () => {
+  test('Escape cancels F2 rename before it clears the underlying selection', async () => {
+    await select('a')
+    const file = row('a').querySelector<HTMLButtonElement>('.file-open')!
+    file.focus()
+    expect(document.activeElement).toBe(file)
+    file.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true, cancelable: true }))
+    const edit = row('a').querySelector<HTMLInputElement>('.rename-input')!
+    expect(document.activeElement).toBe(edit)
+    edit.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    await until('rename closed', () => !document.querySelector('.rename-input'))
+    expect(picked()).toEqual(['a'])
+    pressEscape()
+    expect(picked()).toEqual([])
+  })
+
+  test.each([{ isComposing: true }, { keyCode: 229 }])('F2 keeps candidate Enter and Escape inside the name (%o)', async init => {
+    await select('a')
+    row('a').querySelector('.file-open')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true }))
+    const edit = row('a').querySelector<HTMLInputElement>('.rename-input')!
+    edit.value = 'new.pdf'
+    for (const key of ['Enter', 'Escape']) {
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init })
+      edit.dispatchEvent(event)
+      expect(event.defaultPrevented).toBe(false)
+      expect(document.activeElement).toBe(edit)
+      expect(picked()).toEqual(['a'])
+      expect(gugu.files.rename).not.toHaveBeenCalled()
+    }
+    edit.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await until('rename cancelled', () => !edit.isConnected)
+    expect(gugu.files.rename).not.toHaveBeenCalled()
+    expect(picked()).toEqual(['a'])
+    pressEscape()
+    expect(picked()).toEqual([])
+  })
+
   test('Select highlights the row; a later press toggles, and Escape lets go of all', async () => {
     expect(bar().hidden).toBe(true)
     await select('a')
@@ -118,6 +155,21 @@ describe('picking', () => {
     await select('b')
     expect(picked()).toEqual([])
     expect(gugu.files.openWith).not.toHaveBeenCalled()
+  })
+
+  test('a touch click without pointerup opens the file without a late row menu', async () => {
+    touch = true
+    const before = menu.showContextMenu.mock.calls.length
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const target = row('b').querySelector('.file-open')!
+      target.dispatchEvent(Object.assign(new MouseEvent('pointerdown', { bubbles: true }), { pointerType: 'touch', pointerId: 7 }))
+      await vi.advanceTimersByTimeAsync(120)
+      target.dispatchEvent(Object.assign(new MouseEvent('click', { bubbles: true, detail: 1 }), { pointerType: 'mouse', pointerId: 7 }))
+      await vi.advanceTimersByTimeAsync(600)
+      expect(gugu.files.openWith).toHaveBeenCalledTimes(1)
+      expect(menu.showContextMenu.mock.calls).toHaveLength(before)
+    } finally { vi.useRealTimers(); await menu.dismiss() }
   })
 
   test('a long press opens the file menu; choosing Select enters selection without opening', async () => {

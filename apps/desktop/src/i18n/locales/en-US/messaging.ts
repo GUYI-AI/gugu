@@ -4,8 +4,6 @@ export default {
   "composerExpressions": {
     "keyboard": "Show keyboard",
     "findStickers": "Search stickers",
-    "findEmoji": "Search emoji",
-    "empty": "No matches",
     "all": "All emoji",
     "recent": "Recently used",
     "title": "Emoji & stickers",
@@ -14,10 +12,9 @@ export default {
     "pigeonPack": "Pigeon stickers",
     "packSendFailed": "Could not send this sticker.",
     "add": "Add {{name}} to draft",
-    "close": "Close",
     "loading": "Loading…"
   },
-  "humanDm": { "notFriends": "This person is not your friend yet.", "addFriend": "Add friend" },
+  "humanDm": { "notFriends": "This person isn’t in your contacts.", "addFriend": "Add contact" },
   "fileCite": { "selectLine": "Select line {{line}}", "line": "Line {{first}}", "lines": "Lines {{first}}–{{last}}" },
   "agent": {
     "identity": {
@@ -208,7 +205,7 @@ export default {
     "backToList": "Back to chats",
     "conversationProfile": "View chat details",
     "downloadFailed": "Could not download the file",
-    "filePreview": { "readAgain": "Read again", "close": "Close file preview", "download": "Download", "openExternal": "Open externally", "showInFolder": "Show in chat folder", "showInFolderFailed": "Could not show the file in the chat folder", "loading": "Reading file…", "stalled": "File transfer paused. Reading will resume where it stopped…", "rendering": "Rendering preview…", "renderFailed": "Could not render this file", "sheetTruncated": "This spreadsheet is too large, so only the first part is shown. Open it in an Office app to see everything.", "openInOffice": "Open in Office app", "previewLimits": "This document is too large or complex to preview safely.", "unsupported": "This file type cannot be previewed here. Download or open it externally.", "readFailed": "Could not read the file ({{status}})", "pdfControls": "PDF controls", "previousPage": "Previous page", "nextPage": "Next page", "zoomOut": "Zoom out", "zoomIn": "Zoom in", "zoom": "Zoom", "zoomReset": "Reset to 100%", "pageNumber": "Page number", "outline": "Outline", "fitWidth": "Fit width", "fitPage": "Fit page", "find": "Find", "findPrevious": "Previous match", "findNext": "Next match", "closeFind": "Close find" },
+    "filePreview": { "preparing": "Preparing preview…", "retrying": "Trying to read the file again…", "serviceUnavailable": "The file service is temporarily unavailable.", "interrupted": "The connection was interrupted. Check your network and try again.", "offline": "You're offline. The file will continue loading once you're connected.", "readAgain": "Read again", "close": "Close file preview", "download": "Download", "openExternal": "Open externally", "showInFolder": "Show in chat folder", "showInFolderFailed": "Could not show the file in the chat folder", "loading": "Reading file…", "stalled": "File transfer paused. Reading will resume where it stopped…", "rendering": "Rendering preview…", "renderFailed": "Could not render this file", "sheetTruncated": "This spreadsheet is too large, so only the first part is shown. Open it in an Office app to see everything.", "openInOffice": "Open in Office app", "previewLimits": "This document is too large or complex to preview safely.", "unsupported": "This file type cannot be previewed here. Download or open it externally.", "readFailed": "Could not read the file ({{status}})", "pdfControls": "PDF controls", "previousPage": "Previous page", "nextPage": "Next page", "zoomOut": "Zoom out", "zoomIn": "Zoom in", "zoom": "Zoom", "zoomReset": "Reset to 100%", "pageNumber": "Page number", "outline": "Outline", "fitWidth": "Fit width", "fitPage": "Fit page", "find": "Find", "findPrevious": "Previous match", "findNext": "Next match", "closeFind": "Close find" },
     "empty": {
       "chats": "Select a chat to start chatting",
       "contacts": "Select a contact to view details"
@@ -233,6 +230,13 @@ export default {
     "newMessages_one": "{{count}} new message ↓",
     "newMessages_other": "{{count}} new messages ↓",
     "unreadAbove": "↑ New messages",
+    "unreadMentionsAbove": "↑ {{count}} mentions of you",
+    "unreadMentionsAbove_one": "↑ {{count}} mention of you",
+    "unreadMentionsAbove_other": "↑ {{count}} mentions of you",
+    "unreadMentionsBelow": "↓ {{count}} mentions of you",
+    "unreadMentionsBelow_one": "↓ {{count}} mention of you",
+    "unreadMentionsBelow_other": "↓ {{count}} mentions of you",
+    "dismissUnread": "Dismiss new messages",
     "noMessages": "No messages yet. Send one to start chatting.",
     "mobileEmpty": { "title": "No messages yet", "hint": "Messages will appear here after they are sent" },
     "notificationLevel": {
@@ -365,25 +369,8 @@ export default {
       "removeMemberFailed": "Could not remove this member. You may not have permission, or the member may have already left.",
       "setListenModeFailed": "Could not change the listen mode. The setting is unchanged."
     },
-    "groupAction": {
-      "channelOwner": "Channel owner",
-      "supervisorRoleMigrated": "Migrated the previous supervisor role",
-      "topicJoined": "Joined the topic",
-      "joined": "Joined the group chat",
-      "roleUpdated": "Group role updated"
-    },
     "runtimeOpen": {
       "opened": "Agent runtime window opened"
-    },
-    "scheduler": {
-      "paused": "Automatic assignment is paused until manually resumed",
-      "resumed": "Automatic assignment is on and queued tasks will be assigned again"
-    },
-    "taskAction": {
-      "cancelled": "Task cancelled",
-      "paused": "Task paused and waiting to re-enter the queue",
-      "retried": "Task returned to the execution queue",
-      "transferred": "Requested reassignment to another Agent"
     }
   },
   "common": {
@@ -447,7 +434,6 @@ export default {
   },
   "composePick": {
     "title": "Choose where to send",
-    "chats": "Chats",
     "action": "Add to composer"
   },
   "composer": {
@@ -566,13 +552,13 @@ export default {
     "forwarding": "Forwarding…",
     "noResults": "No chats found",
     "noTargets": "No chats available for forwarding",
-    "people": "Contacts",
     "note": "Add a note",
     "preview": {
       "attachment": "[Attachment]",
       "card": "[Card]",
       "empty": "[Empty message]"
     },
+    "searchSources": "Search by name or device",
     "searchChats": "Search chats",
     "selected": "{{count}} selected",
     "selected_one": "{{count}} selected",
@@ -617,9 +603,6 @@ export default {
       "undoFailed": "Could not undo. Listen modes are unchanged. Try Undo all again.",
       "undoing": "Undoing…",
       "undone": "Undone"
-    },
-    "collab": {
-      "loadTimeout": "Collaboration data took too long to load. Try again."
     },
     "renameTitle": "Rename group",
     "editName": "Edit group name",
@@ -780,6 +763,7 @@ export default {
       "renamed": "Renamed"
     },
     "settings": {
+      "operationFailed": "Could not complete this action. Try again.",
       "notLoaded": "Group settings are still loading. Try again in a moment.",
       "manage": "Group management",
       "qrCode": "QR code",
@@ -863,6 +847,8 @@ export default {
     "topicSummary": "Topic · {{count}} people",
     "topicSummary_one": "Topic · {{count}} person",
     "topicSource": "From group “{{name}}”",
+    "directTopicSource": "From direct chat with {{name}}",
+    "backToDirect": "Back to direct chat",
     "backToGroup": "Back to group",
     "searchHistory": "Search",
     "searchChat": "Search",
@@ -990,6 +976,15 @@ export default {
       "line": "New agent: {{text}}",
       "scheduleLine": "Scheduled: {{text}}",
       "question": "Your input",
+      "appInstall": "App installation request",
+      "appInstallLine": "Install request · {{text}}",
+      "appInstallRenamed": "{{current}} (requested as {{original}})",
+      "appInstallDetail": "{{agent}} requested {{app}} on {{machine}}",
+      "appInstallClosed": "Request closed",
+      "appInstallChecking": "Checking request…",
+      "appInstallOffline": "Cannot verify this request",
+      "appInstallAccepted": "Approved",
+      "appInstallDeclined": "Declined",
       "questionLine": "Your input: {{text}}",
       "questionAnswered": "Answered: {{answer}}",
       "questionInSession": "Answer in the agent"
@@ -1012,6 +1007,7 @@ export default {
     "widgetUnavailable": enUSWidgetUnavailable
   },
   "outbox": {
+    "retrying": "Retrying…",
     "selectFileAgain": "Upload interrupted. Select the file again.",
     "clearWhileWorking": "The agent is still working. Send /clear when it has finished.",
     "commandWithFiles": "{{command}} cannot take pictures or files. Remove them first.",

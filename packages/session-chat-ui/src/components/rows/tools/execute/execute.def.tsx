@@ -160,7 +160,6 @@ function ExecuteUnitRender(props: { data: ChatExecute; ctx: RenderCtx; vars: Exe
         active={props.data.status === 'running' && !props.data.awaitingPermission}
         error={props.data.status === 'error'}
         errorTitle={props.data.error}
-        awaitingPermission={props.data.awaitingPermission}
         height={props.vars.rowH}
         trailing={
           <>

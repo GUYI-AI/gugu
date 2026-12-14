@@ -1,8 +1,10 @@
+import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { GroupFileLink } from '@gugu/core/shared/ui/guguLink'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
+import { isDownloadConnectionError } from '@gugu/core/cloud/fileDownloadRetry'
 import { isRenderableImage } from '@gugu/core/shared/imageMime.mjs'
 import { useReplica, type Reading } from '../../lib/replica'
 import { chatFileMetadata } from '../../lib/fileMetadataReplica'
@@ -23,25 +25,28 @@ import './markdownPicture.css'
  * group file's record size is remembered too), else the attachment's waiting box, the picture fitted inside it. A
  * picture that cannot be read is the attachment's unavailable card, in the same box.
  */
-type Shown = { status: 'waiting' } | { status: 'ready'; url: string } | { status: 'failed' }
+type Shown = { status: 'waiting' } | { status: 'ready'; url: string } | { status: 'failed'; why?: string }
 
 function Frame({ sizeKey, shown, name, onOpen }: { sizeKey: string; shown: Shown; name: string; onOpen: (picture: HTMLImageElement) => void }) {
   const { t } = useTranslation('messaging')
   const [box] = useState(() => pictureBox(sizeKey))
+  const image = useRef<HTMLImageElement>(null)
   let inside: ReactNode = null
   if (shown.status === 'ready') {
     inside = (
-      <img
-        src={shown.url}
-        alt={name}
-        draggable={false}
-        onLoad={(event) => rememberPictureSize(sizeKey, { width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })}
-        onClick={(event) => onOpen(event.currentTarget)}
-      />
+      <ButtonPrimitive type="button" className="gg-md-picture-open" onClick={() => { if (image.current) onOpen(image.current) }}>
+        <img
+          ref={image}
+          src={shown.url}
+          alt={name}
+          draggable={false}
+          onLoad={(event) => rememberPictureSize(sizeKey, { width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })}
+        />
+      </ButtonPrimitive>
     )
   } else if (shown.status === 'failed') {
     const card: ParsedAttachment = { kind: 'file', fileName: name, mimeType: 'image/*', sizeBytes: 0, source: { kind: 'gone' } }
-    inside = <FileAttachmentCard file={card} details={t('attachmentView.imageUnavailable')} />
+    inside = <FileAttachmentCard file={card} details={shown.why ?? t('attachmentView.imageUnavailable')} />
   }
   return <span className={box ? 'gg-md-picture' : 'gg-md-picture gg-md-picture--waiting'} data-picture={shown.status} style={box}>{inside}</span>
 }
@@ -52,7 +57,8 @@ function fileShown(reading: Reading<FileMetadata>, file: FileMetadata | null, pi
   if (view.status === 'ready') return { status: 'ready', url: view.objectUrl }
   // An original whose cloud copy expired still has its preview: that is what is drawn.
   if (view.status === 'expired') return view.objectUrl ? { status: 'ready', url: view.objectUrl } : { status: 'failed' }
-  return view.status === 'failed' || view.status === 'gone' || view.status === 'missing' || view.status === 'unsent' ? { status: 'failed' } : { status: 'waiting' }
+  if (view.status === 'failed') return { status: 'failed', ...(view.why ? { why: view.why } : {}) }
+  return view.status === 'gone' || view.status === 'missing' || view.status === 'unsent' ? { status: 'failed' } : { status: 'waiting' }
 }
 
 export function FilePicture({ link, alt, message }: { link: GroupFileLink; alt: string; message?: MessageItem }) {
@@ -79,7 +85,9 @@ export function FilePicture({ link, alt, message }: { link: GroupFileLink; alt: 
 
 export function WebPicture({ url, alt }: { url: string; alt: string }) {
   const here = useRef<HTMLSpanElement>(null)
-  const near = useNearViewport(here)
+  // Only a connection failure needs another viewport entry. A decoded picture and a definite refusal stay put.
+  const last = webPicture.peek(url)
+  const near = useNearViewport(here, true, undefined, last.state === 'error' && isDownloadConnectionError(last.error))
   const reading = useReplica(webPicture, [url], { read: near })
   const blob = reading.state === 'value' ? reading.value : null
   // The page's own handle on bytes already read (no read here): made for this blob, let go with it.

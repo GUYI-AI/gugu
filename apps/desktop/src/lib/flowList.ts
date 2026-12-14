@@ -40,7 +40,7 @@ function placeAtLanding(scroller: HTMLElement, content: HTMLElement, landing: Li
 }
 
 /**
- * 一次挂载(resetKey)的滚动行为:落点、贴底跟随、在不在底部的电平、到顶回调、命令式句柄。
+ * 一次挂载(resetKey)的滚动行为:落点、贴底跟随、在不在底部的电平、命令式句柄(往上翻页由 useChatHistoryPagination 管)。
  * scroller / content 是文档流列表的滚动容器与内容层;landing 按挂载读一次(null = 落点未定,先按最新处放)。
  */
 type Slice = { key: string | number | undefined; fromId: string | undefined; toId: string | undefined }
@@ -50,7 +50,7 @@ function firstSlice(key: Slice['key'], landing: ListLanding, ids: ReadonlyArray<
   return { key, fromId: ids[Math.min(ids.length - 1, Math.max(0, landing.index - 1))], toId: landing.index + FIRST_FRAME_ROWS >= ids.length - 1 ? undefined : ids[landing.index + FIRST_FRAME_ROWS] }
 }
 
-export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, landing, followTail, atBottomThreshold, onAtBottomChange, onStartReached, handleRef }: {
+export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, landing, followTail, atBottomThreshold, onAtBottomChange, handleRef }: {
   scrollerRef: RefObject<HTMLElement | null>
   contentRef: RefObject<HTMLElement | null>
   resetKey: string | number | undefined
@@ -60,15 +60,14 @@ export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, landing
   followTail: boolean
   atBottomThreshold: number
   onAtBottomChange?: (atBottom: boolean) => void
-  onStartReached?: () => void
   handleRef?: Ref<FlowListHandle>
 }): { start: number; end: number } {
   const atBottomRef = useRef(true)
   const reportedRef = useRef<boolean | null>(null)
   const followRef = useRef(followTail)
   followRef.current = followTail
-  const callbacksRef = useRef({ onAtBottomChange, onStartReached })
-  callbacksRef.current = { onAtBottomChange, onStartReached }
+  const callbacksRef = useRef({ onAtBottomChange })
+  callbacksRef.current = { onAtBottomChange }
 
   // 读者正看着的那一行与它离视口顶的距离;头部插行时按它放回原处。取上沿在视口里的第一行,且不取窗口第一行:
   // 前面接进消息后,原来的第一行会丢掉自己的日期/发言人头(矮三十多像素),钉它等于让它下面的内容整体上跳。
@@ -229,7 +228,7 @@ export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, landing
     observer.observe(scroller)
     const scrolled = afterPaint(() => {
       settle()
-      if (!grow(scroller) && rangeRef.current.start === 0 && scroller.scrollTop <= 120) callbacksRef.current.onStartReached?.()
+      grow(scroller)
     })
     scroller.addEventListener('scroll', scrolled.schedule, { passive: true })
     return () => { observer.disconnect(); scroller.removeEventListener('scroll', scrolled.schedule); scrolled.cancel() }

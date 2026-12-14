@@ -42,7 +42,6 @@ const CAPABILITY_MESSAGE = {
   'chat:unread': 'apps.permissionsChatUnread',
   'chat:files': 'apps.permissionsChatFiles',
   'chat:draft': 'apps.permissionsChatDraft',
-  'chat:surface': 'apps.permissionsChatSurface',
   'chat:schedules': 'apps.permissionsChatSchedules',
   'chat:schedules:control': 'apps.permissionsChatSchedulesControl',
   'agents:read': 'apps.permissionsAgentsRead',

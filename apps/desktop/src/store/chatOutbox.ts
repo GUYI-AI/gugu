@@ -12,6 +12,7 @@ import { OUTBOX_TIMEOUT_MS, OutboxRejected, OutboxTimeout, failureOf, type Outbo
 import { chatSendTimings, finishChatSendTiming } from '../lib/chatSendTiming'
 import { folderRuleSendRefusal } from '../lib/files/folderRuleRefusal'
 import { AttachmentsError } from '@gugu/core/cloud/attachmentsApi'
+import { transferBudgetFull } from '@gugu/core/cloud/transferBudget'
 
 const CHAT_MESSAGE = 'chatMessage'
 /** The failure code of a file a folder rule refused. */
@@ -158,12 +159,16 @@ function registerChatMessageKind(outbox: Outbox, deps: ChatOutboxDeps): () => vo
     },
     complete: deps.ack && ((item, delivered) => deps.ack!(recordOf(item), delivered)),
     failure: (error): OutboxFailure => {
-      if (error instanceof OutboxTimeout) return { reason: 'unreachable', message: i18n.t('outbox.deliveryTimeout', { ns: 'messaging', seconds: OUTBOX_TIMEOUT_MS / 1000 }) }
+      if (error instanceof OutboxTimeout) return { reason: 'unreachable', message: i18n.t('outbox.deliveryTimeout', { ns: 'messaging', seconds: OUTBOX_TIMEOUT_MS / 1000 }), unserved: true }
       // A file refused by a folder rule when it is committed says what the rule's author wrote, as a refused upload does.
       const refused = folderRuleSendRefusal(error)
       if (refused) return { ...failureOf(error), message: refused, code: FOLDER_RULE }
       // A folder file forwarded after it was deleted: said in words, as a forwarded message whose file is gone is.
       if (error instanceof AttachmentsError && error.code === 'workspace_item_not_found') return { ...failureOf(error), message: i18n.t('forward.fileGone', { ns: 'messaging' }) }
+      // A used-up transfer allowance (`@@@transfer-full`, a 429) is the server's refusal, not sent again on every backend
+      // answer (❌ unreachable). Kept as its code: every place that shows the row says it in the reader's words.
+      const full = transferBudgetFull(error)
+      if (full) return { reason: 'rejected', message: `${full.scope}_${full.kind}_full` }
       return failureOf(error)
     },
     blocked: (item, source) => i18n.t(source.failure?.reason === 'dependency' ? 'outbox.sourceDiscarded' : item.payload.operation?.kind === 'forward' ? 'outbox.sourceNotSent' : 'outbox.followedNotSent', { ns: 'messaging' }),

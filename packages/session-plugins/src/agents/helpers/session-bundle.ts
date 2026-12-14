@@ -9,21 +9,23 @@ import type {
   SessionMaterializationContext,
   SessionPromptBlocks,
 } from '@gugu/session-core/agents/plugins';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { sessionMcpProtocolServers } from './session-mcp';
 
 /**
- * 这次会话专属的 run-scoped 目录(`<GUGU_HOME>/runtime-sessions/<slug>/<uuid>`)—— 随目录消亡,
+ * 这次会话专属的 run-scoped 目录(`<GUGU_HOME>/runtime-sessions/<slug>/<run>`)—— 随目录消亡,
  * ❌ 不落进用户的工作区或这一家自己的配置根。拿不到 `GUGU_HOME` 就抛:那意味着调用方没给会话根,
  * 而把文件写到别处 = 在用户机器上留残留。
  */
-export function sessionRunHome(bundle: Pick<SessionCapabilityBundle, 'env'>, adapterId: string, slug: string): string {
+export function sessionRunHome(bundle: Pick<SessionCapabilityBundle, 'env'>, adapterId: string, slug: string, terminalSessionKey?: string): string {
   const guguHome = bundle.env.GUGU_HOME?.trim();
   if (!guguHome) {
     throw new Error(`${adapterId} session adapter requires bundle.env.GUGU_HOME`);
   }
-  return join(guguHome, 'runtime-sessions', slug, randomUUID());
+  // A detached terminal keeps its original argv. Its next host must find the same files without using a raw ID as a path.
+  const run = terminalSessionKey ? 'tui-' + createHash('sha256').update(terminalSessionKey).digest('hex') : randomUUID();
+  return join(guguHome, 'runtime-sessions', slug, run);
 }
 
 /**

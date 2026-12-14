@@ -1,3 +1,27 @@
+/** Windows Task Scheduler handles supervised restarts. A foreground run follows the installed channel shim. */
+export function windowsLauncher(version, channel) {
+  const suffix = channel === 'stable' ? '' : `-${channel}`
+  if (!/^[0-9][0-9A-Za-z.-]{0,63}$/.test(version) || !/^[a-z][a-z0-9-]*$/.test(channel)) throw new Error('Invalid package identity')
+  return String.raw`@echo off
+setlocal DisableDelayedExpansion
+for %%I in ("%~dp0..") do set "ROOT=%%~fI"
+set "GUGU_TASK_HOST_APP_PATH=%ROOT%\app"
+set "GUGU_TASK_HOST_VERSION=${version}"
+if not defined GUGU_SERVER_HOME set "GUGU_SERVER_HOME=%USERPROFILE%\.gugu-server${suffix}"
+if "%~1"=="" goto run
+if "%~1"=="run" goto run
+"%ROOT%\node\node.exe" "%ROOT%\app\dist-electron\server.js" %*
+exit /b %errorlevel%
+:run
+"%ROOT%\node\node.exe" --require "%ROOT%\app\dist-electron\server-boot.cjs" "%ROOT%\app\dist-electron\server.js" run
+if not "%errorlevel%"=="75" exit /b %errorlevel%
+if "%GUGU_SERVER_SUPERVISED%"=="windows-task" exit /b 75
+if exist "%GUGU_SERVER_HOME%\data\stopped" exit /b 0
+rem Chain without CALL so the foreground window follows current without growing the batch stack.
+"%GUGU_SERVER_HOME%\bin\gugu-server${suffix}.cmd" run
+`.replaceAll('\n', '\r\n')
+}
+
 /** The run preloader is shipped verbatim and runs in the same PID before any application module. */
 export function serverLauncher(version, channel) {
   const suffix = channel === 'stable' ? '' : `-${channel}`

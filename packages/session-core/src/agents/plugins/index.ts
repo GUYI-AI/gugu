@@ -228,6 +228,7 @@ export type {
   JsonMerge,
   ModelConfigDialect,
   PlatformCallableRoutes,
+  PlatformProvider,
   RetiredArtifact,
   SessionAutonomyCapability,
   SessionBundleDescriptor,

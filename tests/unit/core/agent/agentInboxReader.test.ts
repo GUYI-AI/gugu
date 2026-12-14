@@ -933,6 +933,21 @@ describe('P-E4 离线追赶:未读行逐条受理,由队列 drain 合批', () =>
     expect(disclosed).toHaveLength(1)
   })
 
+  it('a message whose comments cannot be read is failed on its own: the rest of the same read is delivered', async () => {
+    const chat = '00000000-0000-4000-8000-000000000003'
+    const raw = (seq: number, annotations: unknown) => ({ chat_id: chat, chat_kind: 'group', id: `10000000-0000-4000-8000-00000000000${seq}`, seq, content: `message ${seq}`, content_type: 'text',
+      sender_user_id: HUMAN, sender_type: 'human', sender_display_name: 'Ada', annotations, file_item_id: null, file_blob_id: null, client_message_id: null, named_identities: {}, created_at: '2026-10-16T00:00:00Z', scan_max_ingest_seq: 3 })
+    const rejected: string[] = []
+    const cloud = new FakeCloud()
+    cloud.addChat(chat, 'group')
+    const { deps, injections } = makeTerminalDeps(cloud, { postDisclosure: async (row) => { rejected.push(row.reason) },
+      fetchUnread: async () => [raw(1, null), raw(2, [{ target: null }]), raw(3, null)].map(unreadRowFromRpc) })
+
+    await expect(pullAgentInbox(AGENT, deps)).rejects.toThrow(`message 2 of conversation ${chat} cannot be read`)
+    expect(injections.map((injection) => injection.messageId)).toEqual([raw(1, null).id, raw(3, null).id])
+    expect(rejected).toEqual(['deliveryRejected'])
+  })
+
   it('a batch of only undeliverable rows injects nothing and does not claim an agent read', async () => {
     const chat = '00000000-0000-4000-8000-000000000003'
     const cloud = new FakeCloud()

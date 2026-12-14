@@ -58,7 +58,7 @@ async function play(familyName: string, variant: Variant, path: Letter[]) {
   const sessionState = observable.box({ lifecycle: 'working', activeTurnId: null as string | null, pendingPermissions: [] as unknown[], queuedPrompts: [] as unknown[] }, { deep: false });
   let version = 0;
   const push = async () => {
-    const turns = world.timelineTurns();
+    const turns = await world.timelineTurns();
     const running = world.parser.activeTurn?.id ?? null;
     const failed = world.ending === 'turn_failed';
     host.show(turns, { lifecycle: running ? 'working' : failed ? 'lost' : 'ready', activeTurnId: running, generating: !!running, backgroundCommandTaskIds: [], backgroundAgentCount: 0 } as never);

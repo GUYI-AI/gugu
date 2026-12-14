@@ -123,10 +123,7 @@ export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, se
     await authorize(job.usedGroups ?? [])
     const id = await chatId(args.chat_id)
     const body = text(args.text, 'text')
-    const recipients = Array.isArray(args.to_user_ids) ? await Promise.all(args.to_user_ids.map(userId)) : null
-    await chatAccess.beforeWrite(id, recipients)
-    if (args.whisper && recipients?.length !== 1) throw new Error('A whisper must name exactly one recipient')
-    const { replyToMessageId, threadRootId } = await chatAccess.replyTarget(args.reply_to_message_id, id, args.whisper === true)
+    const { replyToMessageId, threadRootId, recipients } = await chatAccess.sendTarget(args, id, userId)
     const notice = id === agent.chatId && (!recipients?.length || recipients.includes(store.state.ownerId)) && deviceId
       ? recordPhoneOwnerNotice(store, job, agent, deviceId, callId, body) : null
     const messageId = notice?.publicationId ?? stableId('phone-message', agent.agentUserId, job.id, callId)

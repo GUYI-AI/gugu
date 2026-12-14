@@ -5,7 +5,7 @@ import path from 'node:path';
 import { appSettingsService } from '../settings/settings-service';
 import type { BrowserKernelAction, BrowserKernelKind, BrowserKernelProvider, BrowserKernelStatus } from '@shared/browser-kernel';
 import {
-  browserUseInstaller, installStandaloneKernel, readStandaloneKernelAsset, StandaloneInstallerError,
+  engineInstaller, installStandaloneKernel, readStandaloneKernelAsset, StandaloneInstallerError,
   type StandaloneKernelAsset, type StandaloneKernelInstallation,
 } from './standalone-kernel-installer';
 import { StandaloneKernelManager } from './standalone-kernel-manager';
@@ -30,16 +30,16 @@ export class StandaloneKernelService {
     installation: () => this.installation(),
     reportRepair: error => log.warn('Standalone browser installation needs repair', { error: String(error) }),
     install: async ({ asset, signal, progress }) => {
-      const { program, digest } = browserUseInstaller();
-      if (!program) throw new Error('Install and turn on the Browser Use App to download the standalone browser');
+      const { program, digest } = engineInstaller();
+      if (!program) throw new Error('Install and turn on the Computer Use App to download the standalone browser');
       const probe = this.probe;
       if (!digest || digest !== probe?.digest || asset !== await probe.result) {
-        throw new Error('The Browser Use installer changed. Review the new download first.');
+        throw new Error('The Computer Use installer changed. Review the new download first.');
       }
       await mkdir(this.root, { recursive: true });
       const installation = await installStandaloneKernel({ program, root: this.root, asset, signal, progress,
         beforeSpawn: () => {
-          if (browserUseInstaller().digest !== digest) throw new Error('Browser Use changed before installation');
+          if (engineInstaller().digest !== digest) throw new Error('Computer Use changed before installation');
         },
       });
       await publishInstallation(this.root, installation);
@@ -89,7 +89,7 @@ export class StandaloneKernelService {
   }
 
   private async source(): Promise<{ provider: BrowserKernelProvider; asset: StandaloneKernelAsset | null }> {
-    const { provider, program, digest } = browserUseInstaller();
+    const { provider, program, digest } = engineInstaller();
     if (!program || !digest) {
       this.probe = undefined;
       return { provider, asset: null };
@@ -98,7 +98,7 @@ export class StandaloneKernelService {
       const result = readStandaloneKernelAsset(program);
       this.probe = { digest, result };
       void result.catch(error => {
-        log.warn('Browser Use installer info unavailable', { error: String(error) });
+        log.warn('Computer Use installer info unavailable', { error: String(error) });
         setTimeout(() => { if (this.probe?.result === result) this.probe = undefined; }, 10_000).unref();
       });
     }
