@@ -175,6 +175,8 @@ function MemberRow({
   // ❌ 不静默补一个「未知用户」。
   const diagnostic = identity ? null : resolveOrLoud(undefined, `member list identity ${memberId}`)
   const shownName = useShownAgentName({ name: identity?.display_name ?? diagnostic ?? '', createdAt: isAgent ? identity?.created_at ?? undefined : undefined })
+  const mobileRoleBelow = useMobileShell() && !isAgent && Boolean(roleLabel)
+  const role = roleLabel ? <span data-member-role={memberId} style={MEMBER_ROW_ROLE_STYLE}>{roleLabel}</span> : null
   const rowData = { 'data-member-row': memberId, 'data-member-kind': isAgent ? 'agent' : 'human' }
   const content = (
     <ListRowContent
@@ -183,11 +185,11 @@ function MemberRow({
       accessory={(
         <>
           <ArchivedAgentLabel status={statusBadge} />
-          {roleLabel ? <span data-member-role={memberId} style={MEMBER_ROW_ROLE_STYLE}>{roleLabel}</span> : null}
+          {!mobileRoleBelow && role}
         </>
       )}
       meta={actions ? <span style={MEMBER_ROW_ACTIONS_STYLE}>{actions}</span> : undefined}
-      subtitle={metaCells}
+      subtitle={mobileRoleBelow ? <>{role}{metaCells}</> : metaCells}
       trailing={trailing}
     />
   )

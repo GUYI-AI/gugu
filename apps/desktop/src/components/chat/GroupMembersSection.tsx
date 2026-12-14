@@ -198,7 +198,7 @@ function renderGroupMainSettings({
     <PhoneChatDetails activeChat={chat} onClose={onClose} scrollRef={scrollRef}
       onSetNotificationLevel={onSetNotificationLevel} onTogglePinned={onTogglePinned}
       footer={<>
-        {canExit ? <div style={settingsSectionLabelStyle}>{t('group.settings.sectionDanger')}</div> : null}
+        {canExit ? <div className="gg-room-section-heading" style={settingsSectionLabelStyle}>{t('group.settings.sectionDanger')}</div> : null}
         {renderGroupExit({ canExit, confirmExit, viewerRole, busy, handleExit, setConfirmExit, mobileShell, t })}
         {errorLine}
       </>}>

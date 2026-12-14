@@ -100,7 +100,14 @@
   gap: 8px;
 }
 .gg-phone-file-head .gg-pane-actions { gap: 8px; }
-.gg-phone-file-head .gg-pane-title { font-size: .9375rem; line-height: 1.25rem; font-weight: 600; }
+[data-phone-shell] .gg-pane-header.gg-phone-file-head .gg-pane-title[data-title-level],
+[data-phone-shell] .gg-pane-header.gg-phone-file-head .gg-pane-title {
+  font-size: var(--font-prose-phone);
+  line-height: var(--lh-prose-phone);
+  font-weight: 600;
+}
+.gg-phone-folder-head .gg-pane-heading { padding-inline-start: 8px; transform: translateY(-2px); }
+[data-phone-chat-surface] [data-chat-area-header] .gg-room-chip > span { transform: translateY(-2px); }
 .gg-phone-file-head .gg-pane-meta { font-size: .75rem; line-height: 1rem; }
 .gg-phone-file-head [data-slot='icon-button'],
 .gg-phone-folder-head [data-testid='group-app-slot-more'] {

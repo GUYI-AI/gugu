@@ -94,7 +94,7 @@ function PhoneMenuBody({ bubble, touchY, mine, top, more, reactionsDisabled, onR
       data-clipped-top={(layout?.clipTop ?? 0) > 0 || undefined} data-clipped-bottom={layout && origin.current && layout.clipTop + layout.preview.height < origin.current.rect.height || undefined}
       style={phoneMenuPreviewStyle(layout, origin.current?.radius)} />
     {!reactionsDisabled && (
-      <div ref={reactionsRef} className="gg-phone-menu-reactions" data-expanded={expanded || undefined}
+      <div ref={reactionsRef} className="gg-phone-menu-reactions" data-expanded={expanded || undefined} data-mine={mine || undefined}
         style={placePhoneMenuBox(layout?.reactions, { '--origin': mine ? '100% 100%' : '0 100%' } as CSSProperties)}>
         <DeferredEmojiQuickPicker menu onPick={onReact} onClose={onClose} onExpand={() => setExpanded(true)} />
       </div>

@@ -57,3 +57,29 @@
   background: transparent;
   color: var(--muted-fg);
 }
+
+
+/* The heading is informational; the member/date buttons already precede
+   type buttons in the DOM and keep their keyboard order. */
+[data-phone-conversation-search] [role='listbox']:has(> [data-testid='global-search-quick']) {
+  display: flex;
+  flex-direction: column;
+}
+[data-phone-conversation-search] [data-testid='global-search-quick'] { display: contents; }
+[data-phone-conversation-search] [role='listbox'] > :where(*) { order: 4; }
+[data-phone-conversation-search] [data-testid='global-search-quick'] > span { order: 3; }
+[data-phone-conversation-search] [data-testid='global-search-quick'] > span:has(> :is([data-quick='member'], [data-quick='date'])) { order: 1; }
+[data-phone-conversation-search] [role='listbox'] > [data-slot='section-label']:has(+ [data-testid='global-search-quick']) {
+  order: 2;
+  min-height: 28px;
+  padding: 4px 8px;
+  color: var(--fg);
+  font-size: var(--font-prose-phone);
+  line-height: var(--lh-prose-phone);
+  font-weight: 600;
+}
+[data-phone-conversation-search] [data-testid='global-search-quick'] button[data-quick] {
+  gap: 8px;
+  padding-inline: 12px;
+  font-weight: 500;
+}

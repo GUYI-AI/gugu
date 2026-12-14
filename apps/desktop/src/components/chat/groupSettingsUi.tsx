@@ -25,7 +25,7 @@ const subpageHeadStyle: CSSProperties = { ...headStyle, padding: '0 16px 0 8px' 
 // @@@panel-chrome The bottom rule stays on the phone only: a pushed phone page (back arrow) separates its fixed
 // head from the scrolling page with a rule, like the conversation head and the other pushed pages; root pages have
 // none. On desktop the head sits under the tab strip, where the only line is the pane seam, so it has no rule.
-const mobileHeadStyle: CSSProperties = { ...headStyle, height: 'auto', minHeight: 64, padding: '8px 12px', gap: 8, fontSize: '.9375rem', lineHeight: '1.25rem' }
+const mobileHeadStyle: CSSProperties = { ...headStyle, height: 'auto', minHeight: 64, padding: '8px 12px', gap: 16, fontSize: '.9375rem', lineHeight: '1.25rem' }
 // 标题区撑满返回与动作之间:成员页的话题改名框(flex:1)要住得下。
 const headTitleStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 4, flex: 1, minWidth: 0 }
 const headTitleTextStyle: CSSProperties = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
@@ -86,7 +86,7 @@ export function SettingsPageHead({ title, onBack, onClose, action, mobile }: {
   useBackLayer(back, mobile)
   return (
     <div className={mobile ? 'gg-room-page-head' : undefined} style={mobile ? mobileHeadStyle : onBack ? subpageHeadStyle : headStyle}>
-      <div style={headTitleStyle}>
+      <div className={mobile ? 'gg-room-page-title' : undefined} style={headTitleStyle}>
         {back ? <IconButton size={mobile ? 'lg' : 'sm'} aria-label={t('common.back')} data-phone-page-back={mobile ? '' : undefined} onClick={back}>{mobile ? <PhoneChatChevronLeft /> : <ChevronLeft />}</IconButton> : null}
         {typeof title === 'string' ? <span style={headTitleTextStyle}>{title}</span> : title}
       </div>

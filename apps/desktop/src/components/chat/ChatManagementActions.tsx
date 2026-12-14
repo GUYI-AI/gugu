@@ -31,7 +31,7 @@ export function PhoneChatDetails({ children, onClose, scrollRef, footer, ...acti
     <SettingsPageHead title={t(actions.activeChat.kind === 'group' ? 'header.groupInfoAndSettings' : 'chatArea.settings.conversation')} onClose={onClose} mobile />
     <div ref={scrollRef} data-phone-details={actions.activeChat.kind} style={settingsMobileBodyStyle}>
       {children}
-      <div style={settingsSectionLabelStyle}>{t('group.settings.sectionChat')}</div>
+      <div className="gg-room-section-heading" style={settingsSectionLabelStyle}>{t('group.settings.sectionChat')}</div>
       <ChatManagementActions {...actions} appearance="settings" />
       {footer}
     </div>
@@ -116,7 +116,7 @@ export function ChatManagementActions({ activeChat, onSetNotificationLevel, onTo
         />
       </div>
       <div className="gg-room-pin">
-        <span>{t('chatArea.management.pin')}</span>
+        <span><Pin size={20} aria-hidden />{t('chatArea.management.pin')}</span>
         {/* @@@3079 Switch 原语:同一套 --switch-* token、hover/focus-visible/disabled 齐全、
             prefers-reduced-motion 下自动静止。 */}
         <Switch

@@ -172,7 +172,7 @@
   width: 14px;
   height: 14px;
 }
-.gg-room-invite-actions { display: flex; align-items: center; gap: 8px; }
+.gg-room-invite-actions { display: flex; align-items: center; gap: 18px; padding-inline: 16px; margin-block-start: -2px; }
 .gg-room-invite-actions button { min-width: 56px; min-height: 48px; }
 .gg-room-invite-actions svg { width: 20px; height: 20px; }
 [data-phone-details='group'] .gg-room-member-faces {
@@ -279,3 +279,37 @@
   background: transparent;
 }
 .gg-room-profile-sheet .gg-pop-pacts svg { width: 20px; height: 20px; }
+
+
+/* Signed phone detail geometry only; the desktop continues using its shared settings styles. */
+.gg-room-page-title { transform: translateY(-2px); }
+.gg-room-identity { margin-block-end: 14px; }
+[data-phone-details='group'] [data-testid='group-alias-row'] { margin-block-start: 5px; }
+[data-phone-details='group'] [data-testid='group-alias-row'] .gg-room-row-label { font-weight: 400 !important; }
+[data-phone-details='group'] [data-testid='group-settings-manage'] { margin-block-start: 5px; }
+[data-phone-details] .gg-room-row-end { gap: 4px !important; }
+[data-phone-details] .gg-room-notification > span { font-weight: 600; }
+[data-phone-details] .gg-room-levels { gap: 6px; }
+[data-phone-details] .gg-room-pin > span { display: flex; align-items: center; gap: 12px; font-weight: 500; }
+[data-phone-details] .gg-room-pin > span > svg { color: var(--muted-fg); }
+[data-phone-details] .gg-room-section-heading,
+.gg-room-manage .gg-room-manage-section {
+  font-size: .75rem !important;
+  line-height: 1rem !important;
+  font-weight: 600 !important;
+}
+.gg-room-manage .gg-room-setting { min-height: 48px; padding-block: 0 !important; }
+.gg-room-manage [data-testid='agent-flood-threshold-row'] > div > :first-child {
+  font-size: var(--font-prose-phone) !important;
+  line-height: var(--lh-prose-phone);
+}
+[data-testid='member-list-panel'] [data-member-kind='human'] .gg-list-row-subtitle [data-member-role] { line-height: 1rem !important; }
+[data-phone-details='group'] [data-testid='group-settings-exit'] {
+  justify-content: flex-start;
+  padding-inline: 12px !important;
+  font-size: .75rem !important;
+  line-height: 1rem !important;
+}
+[data-theme='light'] [data-phone-details='group'] [data-testid='group-settings-exit'] {
+  color: color-mix(in srgb, var(--danger-solid) 75%, color-mix(in srgb, var(--danger) 56%, var(--color-white))) !important;
+}

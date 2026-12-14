@@ -93,3 +93,13 @@
   .gg-phone-menu[data-ending-style] :is(.gg-phone-menu-preview, .gg-phone-menu-reactions, .gg-phone-menu-list) { animation-name: gg-phone-menu-fade; animation-timing-function: linear; animation-direction: normal; }
   .gg-phone-menu[data-ending-style] :is(.gg-phone-menu-preview, .gg-phone-menu-reactions, .gg-phone-menu-list) { animation-direction: reverse; }
 }
+
+
+/* Move the outgoing quick strip toward the reference's left inset without affecting
+   the menu grid or the incoming/expanded strips. Positioning still clamps to viewport. */
+.gg-phone-menu-reactions[data-mine]:not([data-expanded]) { width: min(295px, calc(100vw - 16px)); }
+.gg-phone-menu-list > .gg-menu-item { padding-inline: 14px; }
+.gg-phone-menu-list > .gg-menu-item .gg-menu-item-label { font-size: .75rem; line-height: 1rem; font-weight: 500; }
+[data-theme='light'] .gg-phone-menu-list > .gg-menu-item[data-variant='danger'] {
+  color: color-mix(in srgb, var(--danger-solid) 75%, color-mix(in srgb, var(--danger) 56%, var(--color-white)));
+}
