@@ -10,7 +10,8 @@ import { log } from '@renderer/utils/logger';
 import type { BrowserWebviewElement } from '@renderer/features/browser/browser-webview-types';
 import { appSurfaceStore } from './app-surface-store';
 import { AppTabToolbar } from './app-tab-toolbar';
-import { nativeAppSurfaceMetrics, observeNativeSurfaceOcclusion } from './native-app-surface';
+import { nativeAppSurfaceMetrics } from './native-app-surface';
+import { watchPageOcclusion } from '../browser/browser-page-occlusion';
 import { bindAppPageZoom } from '@/components/preview/file-content-zoom';
 
 /**
@@ -138,6 +139,17 @@ function useAppLayoutReports(
   const shownRef = useRef(shown);
   shownRef.current = shown;
   const reportLayoutRef = useRef<(() => void) | null>(null);
+  /** Watching for what may come over it (@@@occlusion-watch): only while it is shown. */
+  const stopWatchRef = useRef<(() => void) | null>(null);
+  const syncWatch = useCallback(() => {
+    const report = reportLayoutRef.current;
+    const container = containerRef.current;
+    if (report && container && shownRef.current) stopWatchRef.current ??= watchPageOcclusion(webviewRef.current ?? container, report);
+    else {
+      stopWatchRef.current?.();
+      stopWatchRef.current = null;
+    }
+  }, [containerRef, webviewRef]);
   /** Stops the size/visibility reports when the surface goes away. */
   const layoutTeardownRef = useRef<(() => void) | null>(null);
 
@@ -184,20 +196,21 @@ function useAppLayoutReports(
     observer.observe(container);
     doc.addEventListener('visibilitychange', report);
     doc.addEventListener('scroll', report, true);
-    const stopOcclusion = observeNativeSurfaceOcclusion(report, doc);
+    syncWatch();
     layoutTeardownRef.current = () => {
       reportLayoutRef.current = null;
       observer.disconnect();
-      stopOcclusion();
+      syncWatch();
       doc.removeEventListener('visibilitychange', report);
       doc.removeEventListener('scroll', report, true);
     };
-  }, [containerRef, webviewRef]);
+  }, [containerRef, webviewRef, syncWatch]);
 
   // Same box when its page is hidden or shown again, so the observer stays quiet: report the change.
   useEffect(() => {
+    syncWatch();
     reportLayoutRef.current?.();
-  }, [shown]);
+  }, [shown, syncWatch]);
 
   return { startLayoutReports, layoutTeardownRef };
 }

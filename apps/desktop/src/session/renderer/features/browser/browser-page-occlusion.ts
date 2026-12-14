@@ -1,7 +1,7 @@
 import { isElementVisible } from '@/lib/elementVisibility'
 /**
  * #7274 页签里的网页是画在界面**之上**的独立 view(browser-page-views.ts):咕咕自己的菜单、弹窗、提示、拖拽落点
- * 压到网页那一块上时,z-index 再高也盖不住它。所以页签每隔一会儿看一眼「网页那一块上面有没有别的东西」,
+ * 压到网页那一块上时,z-index 再高也盖不住它。所以页面一变(@@@occlusion-watch)页签就看一眼「网页那一块上面有没有别的东西」,
  * 有就报 `occluded`:网页收起、占位换成一张截图,浮层照常画在上面。同 VS Code 内置浏览器的做法。
  *
  * 两种看法,缺一不可:
@@ -40,8 +40,8 @@ const PAGE_OCCLUDER_SELECTOR = [
 const OCCLUDER_ATTRIBUTES = ['data-slot', 'role', 'data-sonner-toast', 'data-occludes-browser-page', 'data-pane-edge-preview'];
 
 /**
- * @@@occluder-set 文档里此刻带浮层标记的元素。❌ 每次检测都按选择器扫整个文档:页签每帧(跟随移动)和每 250ms 都要问一次,
- * 长对话挂着十万级节点时一次扫描就是几十毫秒,开着 App 页签的长私聊连空闲都在扫。这里只在第一次扫一遍,之后由
+ * @@@occluder-set 文档里此刻带浮层标记的元素。❌ 每次检测都按选择器扫整个文档:页签每帧(跟随移动)和页面每变一次都要问,
+ * 长对话挂着十万级节点时一次扫描就是几十毫秒。这里只在第一次扫一遍,之后由
  * MutationObserver 只看新加进来的子树、被改了标记的元素。代价跟 DOM 的变化量走,不跟文档大小走。
  * 拆掉的、不再匹配的,观察者每批变化后就剔掉,读的时候再剔一次(读可能赶在这批变化的回调之前)。❌ 只在读的时候剔:
  * 集合只在有网页页签在屏上时才被读,没人读时它就成了唯一还拿着这些浮层的东西 —— 每开关一次看图、每个提示框、菜单、
@@ -120,4 +120,74 @@ export function isBrowserPageOccluded(placeholder: HTMLElement, rect: PageRect):
     return true;
   }
   return false;
+}
+
+/** Under a stream of changes (an agent writing into the chat beside the page), at most one look per this long. */
+const BUSY_CHECK_MS = 250;
+
+type OcclusionWatch = { views: Map<() => void, HTMLElement>; frame: number; timer: number; lastRun: number; stop: () => void };
+const occlusionWatches = new WeakMap<Document, OcclusionWatch>();
+
+/**
+ * @@@occlusion-watch — when to look again whether something of the page came over a native view (a browser tab's page,
+ * an App's page): one watcher per document, shared by every such view while it is on screen, and none at all while no
+ * view is. ❌ a timer per view: on the Air (12-14) one 250 ms timer per on-screen view cost the idle renderer 42 ms/s
+ * (24 hit tests each), while the page changed five times in 30 s.
+ *
+ * What can come over a view changes the page: an element added or removed or re-marked anywhere (menus, dialogs, toasts,
+ * a start page, a drag), or a style that ends its transition or animation (an overlay that only restyles itself).
+ * The first change after a quiet spell is looked at in the next frame; under a stream of changes, once per
+ * BUSY_CHECK_MS. What is urgent is looked at in the next frame regardless: something hung on `body` (where overlays are
+ * portaled), a drag starting or ending, or the view's own layer gaining or losing a child (its start page).
+ * Moving with its slot, scroll and resize are the caller's (followBox).
+ */
+export function watchPageOcclusion(placeholder: HTMLElement, check: () => void): () => void {
+  const doc = placeholder.ownerDocument;
+  const win = doc.defaultView!;
+  let watch = occlusionWatches.get(doc);
+  if (!watch) {
+    const w: OcclusionWatch = { views: new Map(), frame: 0, timer: 0, lastRun: -Infinity, stop: () => {} };
+    const run = () => {
+      w.frame = 0;
+      w.lastRun = win.performance.now();
+      for (const look of [...w.views.keys()]) look();
+    };
+    const soon = () => { if (!w.frame) w.frame = win.requestAnimationFrame(run); };
+    const schedule = (urgent: boolean) => {
+      if (w.frame) return;
+      const wait = w.lastRun + BUSY_CHECK_MS - win.performance.now();
+      if (urgent || wait <= 0) {
+        win.clearTimeout(w.timer);
+        w.timer = 0;
+        soon();
+      } else if (!w.timer) {
+        w.timer = win.setTimeout(() => { w.timer = 0; soon(); }, wait);
+      }
+    };
+    const urgent = (record: MutationRecord) => record.type === 'childList'
+      ? record.target === doc.body || [...w.views.values()].some((view) => view.parentNode === record.target)
+      : record.attributeName === 'data-gugu-dragging';
+    const observer = new MutationObserver((records) => schedule(records.some(urgent)));
+    observer.observe(doc.documentElement, { subtree: true, childList: true, attributes: true });
+    const ended = () => schedule(false);
+    doc.addEventListener('transitionend', ended, true);
+    doc.addEventListener('animationend', ended, true);
+    w.stop = () => {
+      observer.disconnect();
+      doc.removeEventListener('transitionend', ended, true);
+      doc.removeEventListener('animationend', ended, true);
+      if (w.frame) win.cancelAnimationFrame(w.frame);
+      win.clearTimeout(w.timer);
+    };
+    occlusionWatches.set(doc, w);
+    watch = w;
+  }
+  const own = watch;
+  own.views.set(check, placeholder);
+  return () => {
+    own.views.delete(check);
+    if (own.views.size > 0) return;
+    own.stop();
+    occlusionWatches.delete(doc);
+  };
 }

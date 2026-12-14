@@ -15,7 +15,8 @@ import { AppAgentStage } from './app-agent-stage';
 import { AppActivationFailure, useAppActivation } from './app-activation';
 import { AppSettingsPage } from './app-settings-page';
 import { AppGuestBinding, type AppGuestTarget } from './app-guest-binding';
-import { nativeAppSurfaceMetrics, observeNativeSurfaceOcclusion } from './native-app-surface';
+import { nativeAppSurfaceMetrics } from './native-app-surface';
+import { watchPageOcclusion } from '../browser/browser-page-occlusion';
 import { pageCorners } from './page-corners';
 import { ancestorsOf, followBox } from '@renderer/lib/layout/follow-box';
 import { tabFullscreen } from '@renderer/features/tabs/tab-fullscreen';
@@ -512,7 +513,9 @@ export const AppPage = observer(function AppPage({
             // Drawn as its slot is, fading with its panel. Hidden, only a managed page is made clear (a guest under
             // opacity 0 stops drawing).
             box.style.opacity = managed && !shown ? '0' : opacity < 1 ? String(opacity) : managed ? '1' : '';
-            box.inert = !shown;
+            // Only when it changes: setting the attribute again is a page change too (@@@occlusion-watch), and would ask for
+            // this placing again.
+            if (box.inert !== !shown) box.inert = !shown;
             const inner = innerRef.current;
             if (inner) {
               inner.style.left = `${full.left - clip.left}px`;
@@ -526,9 +529,9 @@ export const AppPage = observer(function AppPage({
           };
           place();
           const stopFollowing = followBox(claim.element, place);
-          // Mid-motion the periodic sample keeps the last one: a hit test there lays out the page in the middle of a frame
-          // the motion has written (tens of ms). The first tick after the slot settles samples again.
-          const stopOcclusion = observeNativeSurfaceOcclusion(() => place(performance.now() - followedAt < MOVING_MS), layer.ownerDocument);
+          // Mid-motion a look keeps the last sample: a hit test there lays out the page in the middle of a frame the
+          // motion has written (tens of ms).
+          const stopOcclusion = watchPageOcclusion(claim.element, () => place(performance.now() - followedAt < MOVING_MS));
           teardownRef.current = () => {
             stopFollowing();
             stopOcclusion();

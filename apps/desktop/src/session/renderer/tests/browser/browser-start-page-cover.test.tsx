@@ -12,7 +12,8 @@ import '@renderer/index.css';
 
 // The page in a browser tab is a native view drawn above the UI; whatever the UI lays over it (start page, load error)
 // only stays visible while the placeholder reports `occluded`. These guard the two ways it used to slip out:
-// the start page stepping aside for the tab's own about:blank load, and occlusion only being re-sampled on a timer.
+// the start page stepping aside for the tab's own about:blank load, and occlusion only being re-sampled on a timer
+// (now: only when the page changes, @@@occlusion-watch).
 
 const ipc = vi.hoisted(() => {
   const listeners = new Map<unknown, Set<(payload: unknown) => void>>();
@@ -89,18 +90,8 @@ it('keeps the start page over a new tab while the tab loads its own blank page',
   expect(modes()).not.toContain('shown');
 });
 
-it('re-checks occlusion as soon as a cover in the page layer is removed, not on the next sample', async () => {
-  // No frame loop and no fallback timer: only a DOM change may trigger a re-check.
-  vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(0);
-  let fallback: (() => void) | undefined;
-  const original = window.setInterval.bind(window);
-  vi.spyOn(window, 'setInterval').mockImplementation(((handler: TimerHandler, delay?: number, ...args: unknown[]) => {
-    if (delay === 250 && typeof handler === 'function') {
-      fallback = () => handler(...args);
-      return 0;
-    }
-    return original(handler, delay, ...args);
-  }) as typeof window.setInterval);
+it('re-checks occlusion as soon as a cover in the page layer is removed, with no timer', async () => {
+  const timers = vi.spyOn(window, 'setInterval');
   ipc.browser.mountPage.mockResolvedValue({ success: true, reused: false, ready: true, state: blank });
   const layer = (covered: boolean) => <div style={{ position: 'fixed', inset: 0 }}>
     <style>{'[data-browser-page] { width: 100%; height: 100%; }'}</style>
@@ -108,16 +99,35 @@ it('re-checks occlusion as soon as a cover in the page layer is removed, not on 
     {covered && <div className="absolute" style={{ position: 'absolute', inset: 0, background: '#fff' }}>start page</div>}
   </div>;
   await harness.render(layer(true));
-  await until('the page is mounted', () => ipc.browser.mountPage.mock.calls.length > 0);
-  await Promise.resolve();
-  expect(fallback).toBeDefined();
-  fallback!();
   await until('the covered page is reported occluded', () => modes().includes('occluded'));
   ipc.browser.layoutPage.mockClear();
 
   await harness.render(layer(false));
-  await Promise.resolve();
+  await nextFrame();
   expect(modes()).toEqual(['shown']);
+  expect(timers).not.toHaveBeenCalled();
+});
+
+it('does not hit-test a page on screen while nothing changes', async () => {
+  ipc.browser.mountPage.mockResolvedValue({ success: true, reused: false, ready: true, state: blank });
+  await harness.render(<div style={{ position: 'fixed', inset: 0 }}>
+    <style>{'[data-browser-page] { width: 100%; height: 100%; }'}</style>
+    <BrowserPageSurface browserId="idle" partition="persist:test" initialUrl="about:blank" visible onHandle={() => {}} />
+  </div>);
+  await until('the page is shown', () => modes().includes('shown'));
+  for (let i = 0; i < 3; i++) await nextFrame();
+  const hits = vi.spyOn(document, 'elementsFromPoint');
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  expect(hits).not.toHaveBeenCalled();
+
+  // A menu hung on body is looked at in the next frame.
+  const menu = document.createElement('div');
+  menu.style.cssText = 'position:fixed;inset:100px;background:#000';
+  document.body.append(menu);
+  await nextFrame();
+  await until('the menu over the page is reported', () => modes().at(-1) === 'occluded');
+  menu.remove();
+  await until('the page shows again', () => modes().at(-1) === 'shown');
 });
 
 it('keeps a page its own start page covers occluded even on a frame where hit testing cannot see the cover', async () => {
