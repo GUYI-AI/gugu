@@ -92,7 +92,7 @@ function PhoneMenuBody({ bubble, touchY, mine, top, more, reactionsDisabled, onR
     <div ref={frameRef} className="gg-phone-menu-frame" aria-hidden />
     <div ref={previewRef} className="gg-phone-menu-preview" aria-hidden onClick={onClose}
       data-clipped-top={(layout?.clipTop ?? 0) > 0 || undefined} data-clipped-bottom={layout && origin.current && layout.clipTop + layout.preview.height < origin.current.rect.height || undefined}
-      style={phoneMenuPreviewStyle(layout, origin.current?.radius)} />
+      style={phoneMenuPreviewStyle(layout, origin.current)} />
     {!reactionsDisabled && (
       <div ref={reactionsRef} className="gg-phone-menu-reactions" data-expanded={expanded || undefined} data-mine={mine || undefined}
         style={placePhoneMenuBox(layout?.reactions, { '--origin': mine ? '100% 100%' : '0 100%' } as CSSProperties)}>
@@ -143,8 +143,17 @@ function renderPhoneMenuRows(items: MessageActionItem[], onClose: () => void) {
 
 type PhoneMenuOrigin = { rect: Rect; radius: string }
 
-function phoneMenuPreviewStyle(layout: (PhoneMenuLayout & { from: number }) | undefined, borderRadius: string | undefined) {
-  return placePhoneMenuBox(layout?.preview, { width: layout?.preview.width, height: layout?.preview.height, borderRadius, '--lift-from': `${layout?.from ?? 0}px`, '--lift-scale': LIFT_SCALE, '--clip-top': `${-(layout?.clipTop ?? 0)}px` } as CSSProperties)
+function phoneMenuPreviewStyle(layout: (PhoneMenuLayout & { from: number }) | undefined, origin: PhoneMenuOrigin | undefined) {
+  const clipped = layout && origin && layout.preview.height < origin.rect.height
+  // Preserve the allocated height of the visible strip; scaling it vertically can undo a shallow crop.
+  return placePhoneMenuBox(layout?.preview, {
+    width: layout?.preview.width,
+    height: layout?.preview.height,
+    borderRadius: origin?.radius,
+    '--lift-from': `${layout?.from ?? 0}px`,
+    '--lift-scale': clipped ? `${LIFT_SCALE}, 1` : LIFT_SCALE,
+    '--clip-top': `${-(layout?.clipTop ?? 0)}px`,
+  } as CSSProperties)
 }
 
 function placePhoneMenuBox(box: { top: number; left: number } | undefined, extra?: CSSProperties): CSSProperties {
