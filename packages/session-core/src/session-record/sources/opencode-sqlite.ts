@@ -436,10 +436,12 @@ export function readOpenCodeUserInputs(locator: SessionRecordLocator): { id: str
     // A 1.x session's inputs are not read here: saying nothing is there would be a claim this read cannot make.
     if (table !== 'session_v2') throw new Error('an OpenCode 1.x session is not read for native inputs');
     const id = locator.providerSessionId;
-    const rows = [
-      ...db.prepare("select id, data as body from session_message where session_id = ? and type = 'user'").all(id),
-      ...db.prepare("select id, payload as body from session_inbox where session_id = ? and type = 'user'").all(id),
-    ] as { id: string; body: string }[];
+    // One statement, so one snapshot: OpenCode moves an input from its inbox to its messages in one transaction, and two
+    // reads could see it in neither (gone from the inbox by the second read, not yet in the messages at the first).
+    const rows = db.prepare(
+      "select id, data as body from session_message where session_id = ? and type = 'user' "
+        + "union all select id, payload as body from session_inbox where session_id = ? and type = 'user'"
+    ).all(id, id) as { id: string; body: string }[];
     return rows.map((row) => {
       const body = parseJson(row.body);
       return { id: row.id, text: body && typeof body.text === 'string' ? body.text : '' };

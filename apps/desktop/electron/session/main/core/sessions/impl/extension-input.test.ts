@@ -82,22 +82,50 @@ describe('submitThroughExtension', () => {
     await expect(sent).resolves.toMatchObject({ status: 'accepted' });
   });
 
-  it('never times out a frame it handed out: it is offered again until an ack, and a terminal that ends leaves it unknown', async () => {
+  it('offers a handed-out frame again, under the same id, to each next poll while it waits for its ack', async () => {
+    const target = ptyDouble();
+    const first = poll(sourceId);
+    const sent = submitThroughExtension({ pty: target.pty, session, sourceId, message: { id: 'row-1', text: 'hello' } });
+    const frame = await first.frame;
+    await vi.advanceTimersByTimeAsync(10_000);
+    // The plugin reconnects: the same message, under the same id, so OpenCode answers it with what it already holds.
+    const again = await poll(sourceId).frame;
+    expect(again).toEqual(frame);
+    extensionInputChannels.ack({ sourceId, ptyId: 'pty' }, { key: again!.key, ok: true, nativeId: 'msg_gugu_row-1' });
+    await expect(sent).resolves.toMatchObject({ status: 'accepted' });
+  });
+
+  it('settles a frame that gets no ack within the engine-input wait as unknown, never a refusal, and the next one goes on', async () => {
+    const target = ptyDouble();
+    const first = poll(sourceId);
+    const stuck = submitThroughExtension({ pty: target.pty, session, sourceId, message: { id: 'row-1', text: 'one' } });
+    const stuckFrame = await first.frame;
+    const outcome = stuck.then(() => null, (error: unknown) => error as Error & { deliveryRejectedBeforeAdmission?: boolean });
+    // Polls keep coming but no ack does (the engine hangs in its submit, or every ack is lost).
+    expect(await poll(sourceId).frame).toEqual(stuckFrame);
+    await vi.advanceTimersByTimeAsync(15_000);
+    const error = await outcome;
+    expect(error?.message).toMatch(/did not answer for this message within 15 s/);
+    // Not a refusal: the session lifecycle records it as unknown and reconciles it against OpenCode's own record.
+    expect(error?.deliveryRejectedBeforeAdmission).toBeUndefined();
+    // It no longer holds the line: the next message is the one the next poll gets, and a late ack for it is ignored.
+    const next = submitThroughExtension({ pty: target.pty, session, sourceId, message: { id: 'row-2', text: 'two' } });
+    const nextFrame = await poll(sourceId).frame;
+    expect(nextFrame).toMatchObject({ id: 'row-2' });
+    extensionInputChannels.ack({ sourceId, ptyId: 'pty' }, { key: stuckFrame!.key, ok: true, nativeId: 'late' });
+    extensionInputChannels.ack({ sourceId, ptyId: 'pty' }, { key: nextFrame!.key, ok: true, nativeId: 'msg_gugu_row-2' });
+    await expect(next).resolves.toMatchObject({ status: 'accepted', nativeReceiptId: 'msg_gugu_row-2' });
+  });
+
+  it('leaves a handed-out frame unknown when its terminal ends before the ack', async () => {
     const target = ptyDouble();
     const forget = extensionInputChannels.track(sourceId, vi.fn());
     const first = poll(sourceId);
     const sent = submitThroughExtension({ pty: target.pty, session, sourceId, message: { id: 'row-1', text: 'hello' } });
-    const frame = await first.frame;
-    let settled = false;
-    void sent.then(() => { settled = true; }, () => { settled = true; });
-    await vi.advanceTimersByTimeAsync(10 * 60_000);
-    expect(settled).toBe(false);
-    // The plugin reconnects: the same message, under the same id, so OpenCode answers it with what it already holds.
-    expect(await poll(sourceId).frame).toEqual(frame);
+    await first.frame;
     forget();
     const outcome = await sent.then(() => null, (error: unknown) => error as Error & { deliveryRejectedBeforeAdmission?: boolean });
     expect(outcome?.message).toBe('The terminal session ended before it answered for this message');
-    // Not a refusal: the session lifecycle keeps it as unknown and reconciles it against OpenCode's own record.
     expect(outcome?.deliveryRejectedBeforeAdmission).toBeUndefined();
   });
 

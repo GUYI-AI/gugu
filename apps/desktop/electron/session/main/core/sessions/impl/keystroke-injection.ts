@@ -19,7 +19,8 @@ function multilineEncodingFor(session: Session): 'bracketed-paste' | 'plain' {
 // Inject only after the TUI has produced output and stayed idle for a beat;
 // fixed delays race the agent's startup (auth, sync, model load).
 const QUIET_PERIOD_MS = 800;
-const MAX_WAIT_MS = 15_000;
+/** How long a terminal's engine is given to take a message (keys or its native input) before the host stops waiting. */
+export const MAX_WAIT_MS = 15_000;
 const readyPtys = new WeakSet<Pty>();
 
 /** This spawn's engine, as its hooks tell it: whether it has taken input yet, and the moment it does. */

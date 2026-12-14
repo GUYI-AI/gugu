@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { mergeDeliveryEnvelopes, renderDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { inspectNativeInputTail, readNativeInputTail } from './native-input-evidence';
 import { WINDOW_FRAME_BYTES } from './window-cache/byte-page';
@@ -123,6 +123,30 @@ describe('native input evidence of an OpenCode 2.x terminal', () => {
     expect(delivered.find({ id: rowId, text: 'work' })).toEqual({ state: 'received', nativeReceiptId: `msg_gugu_${rowId}` });
     const waiting = await readNativeInputTail(await opencodeDb({ inbox: [[`msg_gugu_${rowId}`, 'work']] }));
     expect(waiting.find({ id: rowId, text: 'work' })).toEqual({ state: 'received', nativeReceiptId: `msg_gugu_${rowId}` });
+  });
+
+  it('finds an input OpenCode moves from its inbox to its messages while the check reads them', async () => {
+    const locator = await opencodeDb({ messages: [['msg_gugu_00000000-0000-4000-8000-000000000001', 'earlier']], inbox: [[`msg_gugu_${rowId}`, 'work']] });
+    const { default: Database } = await import('better-sqlite3');
+    const writer = new Database(locator.roots[0]!);
+    const statement = Object.getPrototypeOf(writer.prepare('select 1'));
+    const all = statement.all;
+    // OpenCode delivers the item right after the check's first read statement: one atomic move, inbox → messages.
+    const spy = vi.spyOn(statement, 'all').mockImplementationOnce(function (this: unknown, ...args: unknown[]) {
+      const rows = all.apply(this, args);
+      writer.transaction(() => {
+        writer.prepare('delete from session_inbox where id = ?').run(`msg_gugu_${rowId}`);
+        writer.prepare('insert into session_message values (?, ?, ?, ?, ?)').run(`msg_gugu_${rowId}`, sessionId, 'user', 9, JSON.stringify({ text: 'work' }));
+      })();
+      return rows;
+    });
+    try {
+      const tail = await readNativeInputTail(locator);
+      expect(tail.find({ id: rowId, text: 'work' })).toEqual({ state: 'received', nativeReceiptId: `msg_gugu_${rowId}` });
+    } finally {
+      spy.mockRestore();
+      writer.close();
+    }
   });
 
   it('proves absence in a session the plugin feeds, even when another message has the same words', async () => {

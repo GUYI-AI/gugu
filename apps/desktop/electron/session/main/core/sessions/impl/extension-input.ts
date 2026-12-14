@@ -6,7 +6,7 @@ import { getPlugin } from '@main/core/agents/plugin-registry';
 import { log } from '@main/lib/logger';
 import type { Session } from '@shared/core/sessions/sessions';
 import type { Pty } from '../../pty/pty';
-import type { EngineInput } from './keystroke-injection';
+import { MAX_WAIT_MS, type EngineInput } from './keystroke-injection';
 
 /**
  * The host end of a terminal leg's native input (`agents/native-input.ts`): each spawn's extension holds a long poll
@@ -18,12 +18,13 @@ import type { EngineInput } from './keystroke-injection';
  * visibly; an extension that is not polling by then answers not-ready (the message stays unread, and the extension's
  * next poll pulls the inbox again); a PTY that exits answers not-ready.
  */
-const MAX_WAIT_MS = 15_000;
 
 type Handover = {
   frame: NativeInputFrame;
   settle(ack: NativeInputAck): void;
   fail(error: Error): void;
+  /** From the first handover: no ack within the engine-input wait settles it as unknown (see `handOut`). */
+  ackDeadline?: ReturnType<typeof setTimeout>;
 };
 
 type Connection = {
@@ -77,7 +78,7 @@ class ExtensionInputChannels implements HookInputChannel {
       this.polled(connection);
       const next = connection.queue[0];
       if (next) {
-        resolve(next.frame);
+        this.handOut(connection, next, resolve);
         return;
       }
       const give = (frame: NativeInputFrame) => {
@@ -112,10 +113,30 @@ class ExtensionInputChannels implements HookInputChannel {
     }
     connection.queue.shift();
     handover.settle(ack);
+    this.handNext(connection);
+  }
+
+  /** The head goes to the open poll, if there is one. */
+  private handNext(connection: Connection): void {
     const next = connection.queue[0];
-    if (next && connection.poll) {
-      connection.poll(next.frame);
-    }
+    if (next && connection.poll) this.handOut(connection, next, connection.poll);
+  }
+
+  /**
+   * Hand a frame to a poll. From its first handover it has the same wait the engine has for any input
+   * (`MAX_WAIT_MS`): an ack that has not come by then settles it as unknown — the engine may hold it, so never a
+   * refusal — and it leaves the line, so what comes after it goes on. The session lifecycle records an unknown row,
+   * starts the session again for the rows behind it, and reconciles this one by its id against the harness's record.
+   */
+  private handOut(connection: Connection, handover: Handover, give: (frame: NativeInputFrame) => void): void {
+    handover.ackDeadline ??= setTimeout(() => {
+      const at = connection.queue.indexOf(handover);
+      if (at < 0) return;
+      connection.queue.splice(at, 1);
+      handover.fail(new Error(`The terminal's extension did not answer for this message within ${MAX_WAIT_MS / 1000} s`));
+      if (at === 0) this.handNext(connection);
+    }, MAX_WAIT_MS);
+    give(handover.frame);
   }
 
   /** Wait for an open poll naming a native session, up to `deadline`. false = none came (or the PTY exited). */
@@ -137,12 +158,15 @@ class ExtensionInputChannels implements HookInputChannel {
     const connection = this.connection(sourceId);
     const frame: NativeInputFrame = { key: randomUUID(), id: message.id || randomUUID(), text: message.text };
     return new Promise((resolve, reject) => {
-      // No timeout: a frame that was handed out and not acked is offered again to each next poll under the same id,
-      // and the harness answers a repeated id with what it already holds. Only the terminal ending settles it otherwise.
-      const settle = resolve;
-      const fail = reject;
-      connection.queue.push({ frame, settle, fail });
-      if (connection.queue.length === 1) connection.poll?.(frame);
+      // A frame handed out and not acked is offered again to each next poll under the same id, and the harness answers a
+      // repeated id with what it already holds; its ack deadline (`handOut`) or the terminal ending settles it otherwise.
+      const handover: Handover = {
+        frame,
+        settle: (ack) => { clearTimeout(handover.ackDeadline); resolve(ack); },
+        fail: (error) => { clearTimeout(handover.ackDeadline); reject(error); },
+      };
+      connection.queue.push(handover);
+      if (connection.queue.length === 1) this.handNext(connection);
     });
   }
 
