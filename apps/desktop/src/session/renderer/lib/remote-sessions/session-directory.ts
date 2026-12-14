@@ -68,11 +68,14 @@ export function syncDeviceSessions(
   { route = deviceId, owns = () => true }: { route?: string; owns?: () => boolean } = {},
 ): () => void {
   const state = directoryState()
+  // Held before the sync starts: its first list can arrive before startSessionListSync returns.
+  const holder = () => owns()
   let held = state.syncs.get(deviceId)
-  if (!held) {
-    const holders = new Set<() => boolean>()
+  if (held) held.holders.add(holder)
+  else {
+    const holders = new Set([holder])
     // Written while any holder still owns the directory: the one that started the sync may have let go.
-    const write = (patch: Partial<DeviceSessions>) => { if ([...holders].some((holder) => holder())) updateDeviceSessions(deviceId, patch) }
+    const write = (patch: Partial<DeviceSessions>) => { if ([...holders].some((one) => one())) updateDeviceSessions(deviceId, patch) }
     const sync = startSessionListSync(client, route, {
       onList: ({ projects, sessions }) => write({ projects, sessions, cached: false, connected: true, listedAt: Date.now() }),
       onLoading: (loading) => write({ loading }),
@@ -87,8 +90,6 @@ export function syncDeviceSessions(
     if (!state.stopForeground) state.stopForeground = reconnectOnForeground()
   }
   const mine = held
-  const holder = () => owns()
-  mine.holders.add(holder)
   return () => {
     if (!mine.holders.delete(holder) || mine.holders.size > 0 || state.syncs.get(deviceId) !== mine) return
     state.syncs.delete(deviceId)
