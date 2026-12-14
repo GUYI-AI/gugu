@@ -193,6 +193,7 @@ export function SettingsNav({ activeSection, sections: availableSections, mobile
     <Pane paneRole="nav" mobile={mobile} className="gg-settings-nav-pane" data-testid={mobile ? "phone-settings-me" : undefined}>
       <PaneHeader
         title={navTitle}
+        titleLevel={mobile ? 'page' : undefined}
         mobile={mobile}
         className="gg-settings-nav-header"
         data-phone-header-row={mobile ? "" : undefined}

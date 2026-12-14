@@ -18,6 +18,8 @@ import '@/i18n/registerSettingsCatalog';
 import '@/components/settings/settings.css';
 import '@/styles/tokens.css';
 import '@/mobile/phone-shell.css';
+import '@/mobile/phone-look.css';
+import '@/mobile/phone-shell.css';
 
 const tourFixture = vi.hoisted(() => ({ value: null as ProductTourState | null, storage: null as FileStorageOverview | null, phone: false }));
 vi.mock('@/lib/productTour', async original => ({ ...await original<object>(), useProductTourState: () => ({ state: 'value', value: tourFixture.value, stale: false, error: null }), saveProductTourState: vi.fn(async () => {}) }));
@@ -119,6 +121,22 @@ afterEach(() => {
 });
 
 describe('settings navigation hierarchy and interaction (#7333)', () => {
+  it('U10: renders the actual My root title on the same small tab ruler', async () => {
+    await page.viewport(347, 754);
+    harness.container.style.cssText = 'position:fixed;inset:0;display:flex';
+    harness.container.setAttribute('data-phone-shell', '');
+    await renderWithAppProviders(harness, <SettingsPanel mobile inline />, { auth: user, contacts: {} });
+    const me = page.getByTestId('phone-settings-me');
+    await expect.element(me).toBeVisible();
+    const header = me.element().querySelector('.gg-settings-nav-header')!;
+    const title = header.querySelector('h2')!;
+    expect(title.textContent).toBe('我的');
+    expect(tier(title)).toEqual([15, 20, '600']);
+    const box = title.getBoundingClientRect(), nav = me.element().getBoundingClientRect();
+    expect(box.left - nav.left).toBeCloseTo(16, 1);
+    expect(box.top + box.height / 2 - nav.top).toBeCloseTo(26, 1);
+  });
+
   it('returning from a phone settings detail keeps the list at its last visible section', async () => {
     await page.viewport(360, 568);
     harness.container.style.cssText = 'position:fixed;inset:0;display:flex';
