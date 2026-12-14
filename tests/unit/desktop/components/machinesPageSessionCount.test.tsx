@@ -26,8 +26,8 @@ const machine = (online: boolean, digest: DeviceSessionSummary[] | undefined): D
   ...(digest === undefined ? {} : { session_digest: digest }),
 } as Device)
 /** What the open session list of that machine holds now (session-list-sync, through the shared directory). */
-const listed = (n: number, loading = false) => updateDeviceSessions(ID, {
-  projects: [], cached: false, loading, connected: true,
+const listed = (n: number) => updateDeviceSessions(ID, {
+  projects: [], cached: false, loading: false, connected: true,
   sessions: Array.from({ length: n }, (_, i) => ({ conversationId: `live-${i}`, projectId: 'p', title: `Live ${i}`, supported: true })) as never,
 })
 
@@ -67,9 +67,6 @@ it('neither a digest nor a list read: not known yet', async () => {
   store.devices = [machine(true, undefined)]
   await harness.render(page())
   expect(meta()).not.toMatch(/\d+ agents?/)
-  listed(0, true) // a list still being read is not known either
-  await harness.render(page())
-  expect(meta()).not.toMatch(/\d+ agents?/)
 })
 
 it('the dispatch sheet\'s machine picker shows the same count', async () => {
@@ -79,4 +76,47 @@ it('the dispatch sheet\'s machine picker shows the same count', async () => {
   await clickElement(document.querySelector<HTMLButtonElement>('[data-testid="dispatch-machine"]')!)
   expect(document.querySelector('[data-testid="dispatch-machine-picker"]')).not.toBeNull()
   expect(meta()).toContain('2 agents')
+})
+
+
+/** The count drawn now: its number, or null while it is not known. */
+const shown = (): number | null => { const m = /(\d+) agents?/.exec(meta()); return m ? Number(m[1]) : null }
+/** Each step, then what the row draws after it. */
+async function sequence(steps: Array<() => void>): Promise<Array<number | null>> {
+  const seen: Array<number | null> = []
+  for (const step of steps) { step(); await harness.render(page()); seen.push(shown()) }
+  return seen
+}
+const devices = (online: boolean, digest: DeviceSessionSummary[] | undefined) => () => { store.devices = [machine(online, digest)] }
+const twoDigest = [entry(1), entry(2)]
+
+it('online, the link to it drops and its list is read again: the list it had until the new one comes (4, 4, 4, 3)', async () => {
+  expect(await sequence([
+    () => { devices(true, twoDigest)(); listed(4) },
+    () => updateDeviceSessions(ID, { connected: false }),
+    () => updateDeviceSessions(ID, { connected: true, loading: true }),
+    () => listed(3),
+  ])).toEqual([4, 4, 4, 3])
+})
+
+it('with no digest: unknown until a list is read, then that list through the reconnect (null, 4, 4, 4, 3)', async () => {
+  expect(await sequence([
+    devices(true, undefined),
+    () => listed(4),
+    () => updateDeviceSessions(ID, { connected: false }),
+    () => updateDeviceSessions(ID, { connected: true, loading: true }),
+    () => listed(3),
+  ])).toEqual([null, 4, 4, 4, 3])
+})
+
+it('offline, then online again: the digest while offline; back online the list read before it went off, until a new one (4, 2, 4, 4, 3)', async () => {
+  // As the directory's rule has it today (deviceSessionsOf): a list read before the machine went offline is drawn again
+  // when it is back, until its list is read anew. The phone's session list draws the same.
+  expect(await sequence([
+    () => { devices(true, twoDigest)(); listed(4) },
+    devices(false, twoDigest),
+    devices(true, twoDigest),
+    () => updateDeviceSessions(ID, { loading: true }),
+    () => listed(3),
+  ])).toEqual([4, 2, 4, 4, 3])
 })

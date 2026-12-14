@@ -114,11 +114,11 @@ function MachineCard({
   const connectable = device.cloud_computer === 'asleep' || waking
   const { t: tFlow } = useTranslation('mobileTaskFlow')
   const seen = formatRelativeTime(device.last_seen_at)
-  // Online with its list read: that list; otherwise the digest it reported (deviceSessionsOf). Neither the list nor a
-  // digest (a row from the last run's snapshot, which does not keep it): the count is not known yet.
+  // The sessions this machine lists, by the directory's one rule (deviceSessionsOf): its list once read while it is online,
+  // else the digest it reported. Drawn from neither a list nor a digest (a row from the last run's snapshot, which does
+  // not keep one): the count is not known yet.
   const listed = deviceSessionsOf(device, live)
-  const fromList = listed.sessions === live[device.device_id]?.sessions && !listed.loading
-  const count = fromList || device.session_digest !== undefined ? listed.sessions.length : null
+  const count = listed.sessions === live[device.device_id]?.sessions || device.session_digest !== undefined ? listed.sessions.length : null
 
   return (
     <Button
