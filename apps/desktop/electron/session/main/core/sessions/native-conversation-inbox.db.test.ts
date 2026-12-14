@@ -98,3 +98,19 @@ it('retries each failed address 15 s after its own failure: a later failure does
     expect(asked(), 'second retried at 29 s, 15 s after its own failure').toEqual(['s', 'second', 's', 'second']);
   } finally { vi.useRealTimers(); }
 });
+
+it('a retry reads only its own request: another row is not read again', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    queueNativeConversationInbox('s', fixture.db);
+    const open = vi.fn(async () => { throw new Error('offline'); });
+    const failed = vi.fn();
+    host = startNativeConversationInboxHost({ open, failed });
+    await vi.advanceTimersByTimeAsync(0);
+    // A row the whole-inbox read would refuse: the retry of `s` never reads it.
+    fixture.sqlite.prepare('INSERT INTO kv(key,value,updated_at) VALUES(?,?,?)').run('native-conversation-inbox:second', JSON.stringify({ projectId: '' }), 1);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(open.mock.calls.map(([target]) => target.sessionId)).toEqual(['s', 's']);
+    expect(failed).toHaveBeenCalledTimes(1);
+  } finally { vi.useRealTimers(); }
+});

@@ -22,13 +22,21 @@ export function queueNativeConversationInbox(sessionId: string, source: InboxDb)
 }
 
 export function pendingNativeConversationInbox(source: InboxDb = db): Target[] {
-  return source.select({ key: kv.key, value: kv.value }).from(kv).where(kvKeyPrefix(PREFIX)).all().flatMap(row => {
-    const value = JSON.parse(row.value) as { projectId: string; chatId?: string };
-    if (typeof value.projectId !== 'string' || !value.projectId || value.chatId !== undefined && (typeof value.chatId !== 'string' || !value.chatId)) throw new Error(`Invalid native inbox request: ${row.key}`);
-    const sessionId = row.key.slice(PREFIX.length);
-    const exists = source.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, sessionId)).get();
-    return value.chatId || !exists ? [] : [{ sessionId, projectId: value.projectId }];
-  });
+  return source.select({ key: kv.key, value: kv.value }).from(kv).where(kvKeyPrefix(PREFIX)).all().flatMap(row => pendingTarget(row, source));
+}
+
+/** One session's request, still owed: read by its own key (a retry reads no other row). */
+function pendingNativeConversationTarget(sessionId: string, source: InboxDb = db): Target | undefined {
+  const row = source.select({ key: kv.key, value: kv.value }).from(kv).where(eq(kv.key, PREFIX + sessionId)).get();
+  return row ? pendingTarget(row, source)[0] : undefined;
+}
+
+function pendingTarget(row: { key: string; value: string }, source: InboxDb): Target[] {
+  const value = JSON.parse(row.value) as { projectId: string; chatId?: string };
+  if (typeof value.projectId !== 'string' || !value.projectId || value.chatId !== undefined && (typeof value.chatId !== 'string' || !value.chatId)) throw new Error(`Invalid native inbox request: ${row.key}`);
+  const sessionId = row.key.slice(PREFIX.length);
+  const exists = source.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, sessionId)).get();
+  return value.chatId || !exists ? [] : [{ sessionId, projectId: value.projectId }];
 }
 
 export function publishNativeConversationInbox(): void { for (const listener of listeners) listener(); }
@@ -75,7 +83,7 @@ export function startNativeConversationInboxHost(deps: {
   const retryOne = (sessionId: string) => {
     if (stopped) return;
     try {
-      const target = pendingNativeConversationInbox().find((pending) => pending.sessionId === sessionId);
+      const target = pendingNativeConversationTarget(sessionId);
       if (target) begin(target);
     } catch (error) { deps.failed(error); }
   };
