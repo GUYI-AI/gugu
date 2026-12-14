@@ -9,7 +9,7 @@ import { useDevicesStore } from '@/store/devicesContext'
 import { formatRelativeTime } from '@/i18n/format'
 import { AgentWatchNote, AgentWatchScreen } from './AgentWatchChrome'
 import { LiveGlyph } from './StatusGlyph'
-import { sessionListFromDigest } from '@renderer/lib/remote-sessions/session-list-sync'
+import { deviceSessionsOf, useLiveDeviceSessions, type DeviceSessions } from '@renderer/lib/remote-sessions/session-directory'
 import { useMachineLabel } from './useMachineLabel'
 import { visibleMachines, workspaceDevices } from './machine-list'
 import { DeviceDirectoryRetry } from './DeviceDirectoryRetry'
@@ -42,6 +42,8 @@ export function MachinesPage({
   // #7199 个人助理住的那台不列(规定「它住在哪」):那台不接人开的任务。
   const candidates = [...new Map([...allDevices, ...phones].map((device) => [device.device_id, device])).values()]
   const devices = visibleMachines(workspaceDevices(candidates), isHome)
+  // What each machine lists now, as the open session lists keep it: read here, never subscribed for this page.
+  const live = useLiveDeviceSessions()
 
   return (
     <AgentWatchScreen
@@ -81,6 +83,7 @@ export function MachinesPage({
             key={device.device_id}
             device={device}
             label={machineLabel(device)}
+            live={live}
             onOpen={onOpenDevice}
             disabled={!deviceAcceptsWork(device)}
           />
@@ -94,11 +97,13 @@ export function MachinesPage({
 function MachineCard({
   device,
   label,
+  live,
   onOpen,
   disabled,
 }: {
   device: Device
   label: string
+  live: Readonly<Record<string, DeviceSessions>>
   onOpen: (device: Device) => void
   /** 离线的机器:照画,但点不动 —— 它不在线就没法在它上面起进程。 */
   disabled?: boolean
@@ -109,9 +114,11 @@ function MachineCard({
   const connectable = device.cloud_computer === 'asleep' || waking
   const { t: tFlow } = useTranslation('mobileTaskFlow')
   const seen = formatRelativeTime(device.last_seen_at)
-  // No digest = this row came from the last run's snapshot, which does not keep it: the count is not known yet.
-  const count = device.session_digest === undefined ? null
-    : sessionListFromDigest(device.session_digest).sessions.length
+  // Online with its list read: that list; otherwise the digest it reported (deviceSessionsOf). Neither the list nor a
+  // digest (a row from the last run's snapshot, which does not keep it): the count is not known yet.
+  const listed = deviceSessionsOf(device, live)
+  const fromList = listed.sessions === live[device.device_id]?.sessions && !listed.loading
+  const count = fromList || device.session_digest !== undefined ? listed.sessions.length : null
 
   return (
     <Button
