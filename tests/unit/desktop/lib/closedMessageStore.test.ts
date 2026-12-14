@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { IDBFactory, IDBKeyRange, IDBObjectStore as FakeStore } from 'fake-indexeddb'
+import { IDBFactory, IDBIndex, IDBKeyRange, IDBObjectStore as FakeStore } from 'fake-indexeddb'
 import { messageItemFromRow } from '@gugu/core/cloud/messageItem'
 import type { ImMessageBatch } from '../../../../apps/desktop/src/session/shared/core/im-messages'
 import { createLocalMessageStore } from '../../../../apps/desktop/src/lib/messages/localMessageStore'
@@ -40,7 +40,7 @@ async function snapshot(factory: IDBFactory, owner: string) {
 const dataRows = (rows: Awaited<ReturnType<typeof snapshot>>) => names.flatMap(name => rows[name])
 
 describe('trusted deletion of the separate phone message database', () => {
-  // Since v5 a stored message carries its wakes; rows stored before go once (messageCacheWakes.test.ts).
+  // Since v6 a stored message carries its wakes; rows stored before go once (messageCacheWakes.test.ts).
   it('upgrades the dev v1 message database: its cached rows and coverage go, nothing is left half', async () => {
     const f = fixture(), opening = f.factory.open('gugu.messages.v1', 1)
     opening.onupgradeneeded = () => {
@@ -65,7 +65,7 @@ describe('trusted deletion of the separate phone message database', () => {
   })
 
   // The build before kept the account log's cursor in `accounts`; the new one opens it once: the cursor goes and the access
-  // fact stays. Since v5 the cached rows and their coverage go too (messageCacheWakes.test.ts).
+  // fact stays. Since v6 the cached rows and their coverage go too (messageCacheWakes.test.ts).
   it('upgrades the v3 message database in place: the log cursor goes, access stays, rows and ranges go', async () => {
     const f = fixture(), opening = f.factory.open('gugu.messages.v1', 3)
     const put = batch(f.a, 'kept').writes.find(write => write.type === 'put')!
@@ -202,4 +202,118 @@ describe('trusted deletion of the separate phone message database', () => {
     } finally { adapter.close() }
   })
 
+})
+
+
+it('reads bounded sequence pages across a cold durable store, preserving overlays and coverage', async () => {
+  const f = fixture()
+  const writer = f.open()
+  // Start the real schema, then seed more durable history than one read batch without triggering renderer retention.
+  await writer.windows(f.a, ['room'], 1)
+  const db = await requestResult(f.factory.open('gugu.messages.v1'))
+  const tx = db.transaction(['messages', 'ranges', 'overlays', 'tombstones'], 'readwrite')
+  const done = transactionDone(tx)
+  const operation = batch(f.a, 'template').writes.find(write => write.type === 'put')
+  if (operation?.type !== 'put') throw new Error('Missing message fixture')
+  for (let seq = 1; seq <= 200; seq++) {
+    const id = String(seq).padStart(3, '0')
+    const message = { ...operation.message, id, seq, content: 'x'.repeat(3072) }
+    tx.objectStore('messages').put({ accountId: f.a, id, chatId: 'room', message })
+  }
+  tx.objectStore('ranges').put({ accountId: f.a, chatId: 'room', root: '', ranges: [{ fromSeq: 1, toSeq: 200, ev: 7 }] })
+  tx.objectStore('overlays').put({ accountId: f.a, chatId: 'room', messageId: '196', agentSender: { name: 'cached name' } })
+  tx.objectStore('tombstones').put({ accountId: f.a, chatId: 'room', messageId: 'withdrawn' })
+  await done
+  db.close()
+
+  const getAll = vi.spyOn(IDBIndex.prototype, 'getAll')
+  const store = f.open()
+  const older = await store.page(f.a, { chatId: 'room', beforeSeq: 201, limit: 100 })
+  expect(older.rows.map(row => row.seq)).toEqual(Array.from({ length: 100 }, (_, i) => i + 101))
+  expect(older).toMatchObject({ covered: true, ev: 7 })
+  expect(older.rows.find(row => row.id === '196')?.agent_sender?.name).toBe('cached name')
+  const newer = await store.page(f.a, { chatId: 'room', afterSeq: 20, beforeSeq: 121, limit: 100 })
+  expect(newer.rows.map(row => row.seq)).toEqual(Array.from({ length: 100 }, (_, i) => i + 21))
+  expect(newer).toMatchObject({ covered: true, ev: 7 })
+  expect(await store.hiddenIds(f.a, [{ chat_id: 'room', id: 'withdrawn' }])).toEqual(['withdrawn'])
+  expect(getAll).not.toHaveBeenCalled()
+})
+
+it('leaves v4 unchanged after a blocked upgrade until the application explicitly retries', async () => {
+  const f = fixture()
+  const opening = f.factory.open('gugu.messages.v1', 4)
+  opening.onupgradeneeded = () => {
+    const db = opening.result
+    db.createObjectStore('messages', { keyPath: ['accountId', 'id'] }).createIndex('chat', ['accountId', 'chatId'])
+    db.createObjectStore('ranges', { keyPath: ['accountId', 'chatId', 'root'] })
+    db.createObjectStore('tombstones', { keyPath: ['accountId', 'chatId', 'messageId'] })
+    db.createObjectStore('overlays', { keyPath: ['accountId', 'chatId', 'messageId'] })
+    db.createObjectStore('access', { keyPath: ['accountId', 'chatId'] })
+    db.createObjectStore('retired_accounts', { keyPath: 'accountId' })
+    const operation = batch(f.a, 'kept-before-upgrade').writes.find(write => write.type === 'put')
+    if (operation?.type !== 'put') throw new Error('Missing message fixture')
+    opening.transaction!.objectStore('messages').put({
+      accountId: f.a, id: operation.message.id, chatId: 'room', message: operation.message,
+    })
+  }
+  const old = await requestResult(opening)
+  const notified = new Promise<void>(resolve => { old.onversionchange = () => resolve() })
+  const store = f.open()
+  try {
+    await expect(store.page(f.a, { chatId: 'room', beforeSeq: 2, limit: 1 })).rejects.toThrow('blocked by another open tab')
+    await notified
+    expect(old.version).toBe(4)
+  } finally { old.close() }
+  // This native v4 open queues behind the abandoned upgrade, not behind a second application request.
+  // If the abandoned request changed the physical version, the old client now gets VersionError.
+  const stillV4 = await requestResult(f.factory.open('gugu.messages.v1', 4))
+  try {
+    expect(stillV4.version).toBe(4)
+    const tx = stillV4.transaction('messages', 'readonly')
+    const done = transactionDone(tx)
+    const messages = tx.objectStore('messages')
+    expect([...messages.indexNames]).toEqual(['chat'])
+    expect(await requestResult(messages.get([f.a, 'kept-before-upgrade']))).toMatchObject({
+      message: { content: 'private cached message', seq: 1 },
+    })
+    await done
+  } finally { stillV4.close() }
+
+  // Only this intentional app retry should perform and commit the upgrade.
+  expect((await store.page(f.a, { chatId: 'room', beforeSeq: 2, limit: 1 })).rows.map(row => row.id)).toEqual(['kept-before-upgrade'])
+  const upgraded = await requestResult(f.factory.open('gugu.messages.v1'))
+  try { expect(upgraded.version).toBe(5) } finally { upgraded.close() }
+})
+
+it('rebuilds cold writer state when another writer commits between hydration and write', async () => {
+  const f = fixture()
+  const writer = f.open()
+  await writer.ingest(f.a, batch(f.a, 'contended'))
+  const db = await requestResult(f.factory.open('gugu.messages.v1'))
+  const seed = batch(f.a, 'contended').writes.find(write => write.type === 'put')
+  if (seed?.type !== 'put') throw new Error('Missing message fixture')
+  const original = IDBIndex.prototype.openCursor
+  let intervened: Promise<void> | undefined
+  vi.spyOn(IDBIndex.prototype, 'openCursor').mockImplementation(function (this: IDBIndex, ...args) {
+    const cursor = original.apply(this, args)
+    if (this.name === 'chat_sequence' && !intervened) cursor.addEventListener('success', () => {
+      if (intervened || !cursor.result) return
+      const tx = db.transaction(['messages', 'read_revisions'], 'readwrite')
+      intervened = transactionDone(tx)
+      tx.objectStore('messages').put({
+        accountId: f.a, id: 'contended', chatId: 'room', message: { ...seed.message, content: 'the newer body' },
+      })
+      tx.objectStore('read_revisions').put('intervening-commit', f.a)
+    }, { once: true })
+    return cursor
+  })
+  try {
+    const cold = f.open()
+    const applied = await cold.ingest(f.a, { writes: [
+      { type: 'patch', chatId: 'room', id: 'contended', fields: { delivery_status: 'read' } },
+    ] })
+    expect(intervened).toBeDefined()
+    await intervened
+    expect(applied).toMatchObject([{ type: 'put', message: { content: 'the newer body', delivery_status: 'read' } }])
+  } finally { db.close() }
 })

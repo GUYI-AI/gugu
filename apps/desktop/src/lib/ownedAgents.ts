@@ -1,4 +1,4 @@
-import { askPeople, type DisplayIdentity } from './displayIdentity'
+import { askingPeople, type DisplayIdentity } from './displayIdentity'
 import { readOwnedDisplayIdentities } from './identityReadAdapter'
 import { openedImRepository } from './imRepository'
 import { replica, type Replica } from './replica'
@@ -9,12 +9,11 @@ export const ownedAgents = replica({
   scope: 'account',
   fresh: Infinity,
   toldBy: 'log',
-  read: async (owner: string): Promise<string[]> => {
-    const sent = askPeople()
+  read: (owner: string): Promise<string[]> => askingPeople(async (sent) => {
     const agents = await readOwnedDisplayIdentities(owner)
     await (await openedImRepository(owner)).putIdentities(agents, sent)
     return agents.map((row) => row.id)
-  },
+  }),
 })
 
 /** A change told with its value goes into the value held; a read on its way may predate the change, so it is asked once more. */

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // A message row carries the agents it wakes (message_row's `wakes`), so my new message's first read ring needs no
-// further read. Rows stored before had none and nothing sends them again: the phone's message cache goes once at v5
+// further read. Rows stored before had none and nothing sends them again: the phone's message cache goes once at v6
 // (the desktop's session migration 0072), keeping tombstones, view versions and overlays; nothing unsent lives there.
 import { createElement } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -70,21 +70,80 @@ describe('a message row with its wakes', () => {
   })
 })
 
-describe('the phone\'s message cache at v5', () => {
-  function v4(factory: IDBFactory, fill: (tx: IDBTransaction) => void): Promise<void> {
-    const opening = factory.open('gugu.messages.v1', 4)
+describe('the phone\'s message cache at v6', () => {
+  /** The database as a build at v4, or at v5 (#5647: the chat sequence index and the read revisions), left it. */
+  function stored(factory: IDBFactory, version: 4 | 5, fill: (tx: IDBTransaction) => void): Promise<void> {
+    const opening = factory.open('gugu.messages.v1', version)
     opening.onupgradeneeded = () => {
       const db = opening.result
-      db.createObjectStore('messages', { keyPath: ['accountId', 'id'] }).createIndex('chat', ['accountId', 'chatId'])
+      const messages = db.createObjectStore('messages', { keyPath: ['accountId', 'id'] })
+      messages.createIndex('chat', ['accountId', 'chatId'])
       db.createObjectStore('ranges', { keyPath: ['accountId', 'chatId', 'root'] })
       db.createObjectStore('tombstones', { keyPath: ['accountId', 'chatId', 'messageId'] })
       db.createObjectStore('access', { keyPath: ['accountId', 'chatId'] })
       db.createObjectStore('retired_accounts', { keyPath: 'accountId' })
       db.createObjectStore('overlays', { keyPath: ['accountId', 'chatId', 'messageId'] })
+      if (version === 5) {
+        messages.createIndex('chat_sequence', ['accountId', 'chatId', 'message.seq', 'id'])
+        db.createObjectStore('read_revisions')
+      }
       fill(opening.transaction!)
     }
     return requestResult(opening).then(db => db.close())
   }
+  const v4 = (factory: IDBFactory, fill: (tx: IDBTransaction) => void) => stored(factory, 4, fill)
+  const cached = (tx: IDBTransaction) => {
+    tx.objectStore('messages').put({ accountId: owner, id: 'kept', chatId: 'room', message: row('kept', 1) })
+    tx.objectStore('ranges').put({ accountId: owner, chatId: 'room', root: '', ranges: [{ fromSeq: 1, toSeq: 1, ev: 4 }] })
+    tx.objectStore('tombstones').put({ accountId: owner, chatId: 'room', messageId: 'deleted' })
+    tx.objectStore('access').put({ accountId: owner, chatId: 'room', sourceChatId: null, viewV: 3 })
+    tx.objectStore('overlays').put({ accountId: owner, chatId: 'room', messageId: 'kept', agentSender: { id: 'agent-1', name: 'A' } })
+  }
+  /** What the upgrade must leave: #5647's v5 schema, tombstones, view versions and overlays; no rows, no coverage. */
+  async function upgraded(factory: IDBFactory) {
+    const db = await requestResult(factory.open('gugu.messages.v1'))
+    try {
+      expect(db.version).toBe(6)
+      expect([...db.objectStoreNames]).toContain('read_revisions')
+      const tx = db.transaction(['messages', 'ranges', 'tombstones', 'access', 'overlays', 'read_revisions'], 'readonly')
+      expect([...tx.objectStore('messages').indexNames]).toContain('chat_sequence')
+      return {
+        messages: await requestResult(tx.objectStore('messages').getAll()), ranges: await requestResult(tx.objectStore('ranges').getAll()),
+        tombstones: await requestResult(tx.objectStore('tombstones').getAll()), access: await requestResult(tx.objectStore('access').getAll()),
+        overlays: await requestResult(tx.objectStore('overlays').getAll()), revisions: await requestResult(tx.objectStore('read_revisions').getAll()),
+      }
+    } finally { db.close() }
+  }
+
+  it('v4 to v6 at once: #5647\'s v5 step runs, the cached rows and coverage go; tombstones, view versions and overlays stay', async () => {
+    const factory = new IDBFactory()
+    vi.stubGlobal('indexedDB', factory); vi.stubGlobal('IDBKeyRange', IDBKeyRange)
+    await v4(factory, cached)
+    open(factory).close()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(await upgraded(factory)).toMatchObject({ messages: [], ranges: [], tombstones: [{ messageId: 'deleted' }], access: [{ viewV: 3 }], overlays: [{ messageId: 'kept' }] })
+  })
+
+  it('v5 (with #5647\'s step) to v6: the cached rows and coverage go; its index, its store and the account\'s read revision stay', async () => {
+    const factory = new IDBFactory()
+    vi.stubGlobal('indexedDB', factory); vi.stubGlobal('IDBKeyRange', IDBKeyRange)
+    await stored(factory, 5, (tx) => { cached(tx); tx.objectStore('read_revisions').put('generation-1', owner) })
+    const store = open(factory)
+    expect(await store.page(owner, { chatId: 'room', beforeSeq: 2, limit: 5 })).toMatchObject({ rows: [], covered: false })
+    store.close()
+    expect(await upgraded(factory)).toMatchObject({ messages: [], ranges: [], tombstones: [{ messageId: 'deleted' }], access: [{ viewV: 3 }],
+      overlays: [{ messageId: 'kept' }], revisions: ['generation-1'] })
+  })
+
+  it('opened again at v6, nothing is cleared', async () => {
+    const factory = new IDBFactory()
+    vi.stubGlobal('indexedDB', factory); vi.stubGlobal('IDBKeyRange', IDBKeyRange)
+    const first = open(factory)
+    await first.ingest(owner, { writes: [{ type: 'put', message: row('after', 3, { wakes: ['agent-1'] }) }] })
+    first.close()
+    const again = open(factory)
+    expect((await again.windows(owner, ['room'], 10)).map(row => [row.id, row.wakes])).toEqual([['after', ['agent-1']]])
+  })
   const open = (factory: IDBFactory) => { const store = createLocalMessageStore({ indexedDb: factory }); stores.push(store); return store }
 
   it('rows and coverage go once; tombstones, view versions and overlays stay', async () => {
@@ -104,7 +163,7 @@ describe('the phone\'s message cache at v5', () => {
     expect((await store.windows(owner, ['room'], 10)).map(row => [row.id, row.wakes])).toEqual([['next', []]])
     const db = await requestResult(factory.open('gugu.messages.v1'))
     try {
-      expect(db.version).toBe(5)
+      expect(db.version).toBe(6)
       const tx = db.transaction(['access', 'overlays'], 'readonly')
       expect(await requestResult(tx.objectStore('access').getAll())).toMatchObject([{ chatId: 'room', viewV: 3 }])
       expect(await requestResult(tx.objectStore('overlays').getAll())).toHaveLength(1)
