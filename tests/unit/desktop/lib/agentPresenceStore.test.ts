@@ -14,25 +14,45 @@ import { freshLink } from '../../../support/freshLink'
 
 /*
  * @@@presence-order — one cell's transitions (agentPresenceStore.ts). State: the value drawn V (revision Rv, device Dv),
- * the error drawn E (set at push count Te), the pushes applied T, the holding H asked for device Dh, at most one read out
- * asked at count Ta. Each row names the cells that pin it.
+ * the error drawn E, the pushes applied T, the holding H asked for device Dh, the device a holding read was sent for Da,
+ * at most one read out asked at count Ta. A read is current when no error is drawn, or Ta = T (while E is drawn every
+ * counted push cleared or replaced it, so Ta = T is "asked no earlier than E"). Each row names the cells that pin it.
  *
  * | input | when | then | cells |
  * |---|---|---|---|
  * | pushed value r, d | r > Rv, or no V | V := it, E cleared, T += 1 | burst; change pushed while a read is out; updated_at orders nothing |
- * |  | r ≤ Rv | nothing | older value does not undo a newer one; late push of rev 4 from the old device |
- * | pushed not_found / unauthorized | always | E := it, T += 1, Te := T | removed agent's answer (not_found); unauthorized, then visible again |
- * | read value r, d | E unset or Ta ≥ Te, and r > Rv or no V | V := it, E cleared | reads every observed agent again; read answers newer than the push |
- * |  | E unset or Ta ≥ Te, r ≤ Rv | V stays, E cleared | retried at the same revision; unauthorized, then visible again; read answers the revision the push had |
- * |  | E set after it was asked (Ta < Te) | V and E stay | pushed not_found not undone; not_found pushed while a read is out (rev 9) |
+ * |  | r ≤ Rv | nothing | older value does not undo a newer one; late push of rev 4 from the old device; late rev 2 push (Edit stays) |
+ * | pushed not_found / unauthorized | always | E := it, T += 1 | removed agent's answer (not_found); unauthorized, then visible again |
+ * | read value r, d | current, r > Rv or no V | V := it, E cleared | reads every observed agent again; read answers newer than the push |
+ * |  | current, r = Rv, its own generation (nothing pushed, made not fresh or answered since it was asked) | V := it (what changes without a revision), E cleared | Read pushed at rev 2… Edit is drawn; retried at the same revision; unauthorized, then visible again; two answers at the same revision (the later) |
+ * |  | current, r = Rv, an older generation | V stays, E cleared | read asked before the push of rev 2 (dropped, no read more); two answers at the same revision (the first) |
+ * |  | current, r < Rv | V stays, E cleared | change pushed while a read is out (the read's older answer) |
+ * |  | not current | V and E stay | pushed not_found not undone; not_found pushed while a read is out (rev 9) |
  * |  | d is the device drawn after the above | H := its holding, Dh := d | push lands while a read is out (holding kept); warm move; cold cell, same device |
- * | read not_found / unauthorized / malformed | Ta = T | E := it, Te := T | settles one batched read |
+ * | read not_found / unauthorized / malformed | Ta = T | E := it | settles one batched read |
  * |  | Ta < T | nothing | read answers not_found after a push of a value landed |
  * | read failed | Ta = T | E := failure; again on the clock | a read that failed is tried on the clock |
  * |  | Ta < T | E stays; again on the clock | a read that was out fails after a push landed |
- * | after each, on a desktop | Dh ≠ Dv | no read out: read once; a read out: decided when it answers | cold cell; not_found then first push; first push names another device; on a desktop… another device reads once |
- * |  | Dh = Dv | nothing | cold cell whose first read asked the very device; on a desktop… same device asks nothing |
+ * | after each, on a desktop | Dh ≠ Dv, Da ≠ Dv | Da := Dv, then no read out: read once; a read out: decided when it answers | cold cell; not_found then first push; first push names another device; on a desktop… another device reads once |
+ * |  | Dh = Dv, or Da = Dv | nothing | cold cell whose first read asked the very device; moved, every read not_found (one read) |
  * | value malformed (revision not a non-negative safe integer, or none) | always | as a read or pushed result without a value | a revision that is not a non-negative safe integer |
+ *
+ * Rules that read, and what ends each (a rule still true after its read answers would be a loop):
+ * | rule | reads when | ends when | cells (count reads) |
+ * |---|---|---|---|
+ * | looked at | somebody looks at a cell not fresh | its read answers: fresh (readOf = stale) | looked at again: nothing |
+ * | channel stood again | each looked-at cell, once | each read answers | the channel stands again: one batch |
+ * | seat change | cells drawing an error (all, when no member is named) | each read answers | somebody takes a seat; retried at the same revision (later seat changes read nothing more) |
+ * | changed while read | something made the cell not fresh while its read was out | a read answers with nothing changed meanwhile | change pushed while a read is out |
+ * | holding owed (`owe`) | a desktop cell's drawn device was not asked | once per drawn device (Da, `holdingAsked`), whatever it answers; again only for another device or binding | cold cell (+1 read in 60 s); moved, every read not_found (+1, the next request stalled); its read fails (+2) |
+ * | failed read | the read did not answer | its first answer; retried at 1, 2, 5, 10, 30 s (`requests`), brought forward only by the link coming back | a read that failed is tried on the clock; its read fails |
+ *
+ * The matrix at the end runs every start × push × answer on desktop and web and checks each cell comes to rest.
+ *
+ * Why only the read's own generation at an equal revision: a revision N says the snapshot holds the commit that published
+ * N, or later; two answers at N are not ordered (a later row can hold an earlier observation time). A cell has one read out
+ * at a time; one asked after everything since applied is what the database says now. A greater revision proves a later
+ * commit whatever the generation; a late push of N is not greater and undoes nothing.
  */
 
 const rpc = vi.hoisted(() => vi.fn())
@@ -347,15 +367,50 @@ describe('a push carries each agent\'s value (@@@presence-pushed)', () => {
     away(); stop()
   })
 
-  it('a read that was out answers the revision the push that landed meanwhile had: what is drawn stays', async () => {
-    ipc.api = holdingIpc('held')
-    const away = look(['same-revision']), stop = await listening()
+  // Recent actions change with no revision (the 30 s trailing report pushes nothing): a current read at the drawn revision
+  // brings them, a late push of that revision does not take them back.
+  const acting = (id: string, revision: number, actions: string[]) => ({ status: 'presence', presence: { ...wirePresence(id, revision), recent_actions: actions } })
+
+  it('Read pushed at rev 2, its channel stands again, the read answers rev 2 with Edit: Edit is drawn', async () => {
+    rpc.mockImplementation(echo(1))
+    const away = look(['acting']), stop = await listening()
     await vi.runAllTimersAsync()
-    const answer = await readOut('same-revision', 'held')
-    pushes(['same-revision'], id => snapshot(id, 5, 'Pushed rev 5'))
-    answer(snapshot('same-revision', 5, 'Read rev 5'))
+    pushes(['acting'], id => acting(id, 2, ['Read']))
+    rpc.mockImplementation(async () => response({ acting: acting('acting', 2, ['Read', 'Edit']) }))
+    bus.topic!.onSubscribed!(); await vi.advanceTimersByTimeAsync(10)
+    expect(getAgentPresenceSnapshot('acting')?.payload?.recentActions).toEqual(['Read', 'Edit'])
+    pushes(['acting'], id => acting(id, 2, ['Read'])) // the rev 2 push, late
+    expect(getAgentPresenceSnapshot('acting')?.payload?.recentActions, 'a late push of the same revision undoes nothing').toEqual(['Read', 'Edit'])
+    away(); stop()
+  })
+
+  it('a read asked before the push of rev 2 landed answers rev 2: of an older generation, it is dropped', async () => {
+    ipc.api = holdingIpc('held')
+    rpc.mockImplementation(echo(1))
+    const away = look(['asked-before']), stop = await listening()
+    await vi.runAllTimersAsync()
+    const answer = await readOut('asked-before', 'held')
+    pushes(['asked-before'], id => acting(id, 2, ['Read']))
+    const reads = rpc.mock.calls.length
+    answer(acting('asked-before', 2, ['Read', 'Edit']))
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(getAgentPresenceSnapshot('asked-before')?.payload?.recentActions, 'two answers at rev 2 are not ordered: the pushed one stays').toEqual(['Read'])
+    expect(rpc.mock.calls.length, 'nothing made it not fresh: no read more').toBe(reads)
+    away(); stop()
+  })
+
+  it('two answers at the same revision: the one asked later is drawn, even where its fields look older', async () => {
+    ipc.api = holdingIpc('held')
+    rpc.mockImplementation(echo(1))
+    const away = look(['two-answers']), stop = await listening()
+    await vi.runAllTimersAsync()
+    pushes(['two-answers'], id => acting(id, 2, ['Glob']))
+    const first = await readOut('two-answers', 'held')
+    bus.topic!.onSubscribed!(); await vi.advanceTimersByTimeAsync(0) // made not fresh while the first is out
+    rpc.mockImplementation(async () => response({ 'two-answers': acting('two-answers', 2, ['Read']) }))
+    first(acting('two-answers', 2, ['Read', 'Edit']))
     await vi.advanceTimersByTimeAsync(10)
-    expect(getAgentPresenceSnapshot('same-revision')?.payload?.modelName).toBe('Pushed rev 5')
+    expect(getAgentPresenceSnapshot('two-answers')?.payload?.recentActions, 'the read asked after it is the database now').toEqual(['Read'])
     away(); stop()
   })
 
@@ -459,8 +514,10 @@ describe('a push carries each agent\'s value (@@@presence-pushed)', () => {
     const stop = await listening(), { away, answer } = await firstReadOut('cold')
     rpc.mockImplementation(async () => response({ cold: running('cold', 5, 'this-computer') }))
     pushes(['cold'], id => running(id, 5, 'this-computer'))
+    const reads = rpc.mock.calls.length
     answer(running('cold', 4, 'other-computer'))
-    await vi.advanceTimersByTimeAsync(10)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(rpc.mock.calls.length, 'one read more, for this computer, and no other').toBe(reads + 1)
     expect(holdingAsked('cold')).toEqual(['other-computer', 'this-computer'])
     expect(getAgentPresenceSnapshot('cold')?.status, 'this computer does not hold it: not drawn as working').not.toBe('working')
     away(); stop()
@@ -476,6 +533,34 @@ describe('a push carries each agent\'s value (@@@presence-pushed)', () => {
     expect(rpc.mock.calls.length).toBe(reads)
     expect(holdingAsked('cold-same')).toEqual(['this-computer'])
     expect(getAgentPresenceSnapshot('cold-same')?.status, 'held: working').toBe('working')
+    away(); stop()
+  })
+
+  it('moved to a new device, and every read answers not_found: its holding is asked by one read, not again', async () => {
+    ipc.api = holdingIpc('held')
+    rpc.mockImplementation(echo(1))
+    const away = look(['moved-gone']), stop = await listening()
+    await vi.runAllTimersAsync()
+    const reads = rpc.mock.calls.length
+    rpc.mockImplementationOnce(async () => response({ 'moved-gone': { status: 'not_found' } }))
+    rpc.mockImplementation(() => new Promise(() => undefined)) // any request more is not expected: held, and counted
+    pushes(['moved-gone'], id => snapshot(id, 2, 'Moved', 'device-2'))
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(rpc.mock.calls.length).toBe(reads + 1)
+    away(); stop()
+  })
+
+  it('the read for a new device\'s holding fails: it goes again on the clock, and stops at its first answer', async () => {
+    ipc.api = holdingIpc('held')
+    rpc.mockImplementation(echo(1))
+    const away = look(['moved-failing']), stop = await listening()
+    await vi.runAllTimersAsync()
+    const reads = rpc.mock.calls.length
+    rpc.mockImplementationOnce(async () => ({ data: null, error: { message: 'Failed to fetch' } }))
+    rpc.mockImplementation(async () => response({ 'moved-failing': { status: 'not_found' } }))
+    pushes(['moved-failing'], id => snapshot(id, 2, 'Moved', 'device-2'))
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(rpc.mock.calls.length, 'the owed read, then its one retry').toBe(reads + 2)
     away(); stop()
   })
 
@@ -596,3 +681,65 @@ it('an unsubscribe before the topic module loads leaves no subscription behind',
   expect(bus.subscribes).toBe(1)
   expect(bus.unsubscribe).toHaveBeenCalledOnce()
 })
+
+// @@@presence-order: every start × push × answer, on a desktop and on the web. A read is out when the push lands; it then
+// answers as given, and every later read answers the same (a failure: the value). Each cell must come to rest: no read in
+// the second minute, and few reads in all.
+describe('every cell comes to rest', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+  const value = (id: string, revision: number, device: string) => snapshot(id, revision, `rev ${revision} on ${device}`, device)
+  const starts = ['cold', 'drawn here', 'not_found', 'failed'] as const
+  const pushed = {
+    none: [], newer: [(id: string) => value(id, 3, 'device-1')], moved: [(id: string) => value(id, 3, 'device-2')],
+    equal: [(id: string) => value(id, 2, 'device-1')], older: [(id: string) => value(id, 1, 'device-1')],
+    not_found: [() => ({ status: 'not_found' })], unauthorized: [() => ({ status: 'unauthorized' })],
+  } as const
+  const answers = {
+    'here': (id: string) => value(id, 2, 'device-1'), 'elsewhere': (id: string) => value(id, 2, 'device-2'),
+    'newer elsewhere': (id: string) => value(id, 4, 'device-2'), not_found: () => ({ status: 'not_found' }),
+    unauthorized: () => ({ status: 'unauthorized' }), failure: null,
+  } as const
+  const cases = (['desktop', 'web'] as const).flatMap(platform => starts.flatMap(start =>
+    (Object.keys(pushed) as Array<keyof typeof pushed>).flatMap(push => (Object.keys(answers) as Array<keyof typeof answers>).map(answer => [platform, start, push, answer] as const))))
+  let n = 0
+
+  it.each(cases)('%s, %s, push %s, the read answers %s', async (platform, start, push, answerKind) => {
+    const id = `rest-${n++}`
+    ipc.api = platform === 'desktop' ? { invoke: vi.fn(async (_c: string, agents: Array<{ agentUserId: string; deviceId: string }>) =>
+      Object.fromEntries(agents.map(agent => [agent.agentUserId, agent.deviceId === 'device-1' ? 'held' : 'unheld']))) } : undefined
+    const failed = { data: null, error: { message: 'Failed to fetch' } }
+    const later = answers[answerKind] ?? answers.here
+    let out: PromiseWithResolvers<unknown> | null = null
+    let phase: 'start' | 'race' | 'later' = 'start'
+    let asked = 0
+    rpc.mockImplementation(async () => {
+      if (++asked > 20) return new Promise(() => undefined) // a loop is held here and counted, not run out of memory
+      if (phase === 'race') { phase = 'later'; out = Promise.withResolvers(); return out.promise }
+      if (phase === 'start') {
+        if (start === 'cold') { phase = 'later'; out = Promise.withResolvers(); return out.promise }
+        return start === 'drawn here' ? response({ [id]: value(id, 2, 'device-1') }) : start === 'not_found' ? response({ [id]: { status: 'not_found' } }) : failed
+      }
+      return response({ [id]: later(id) })
+    })
+    const stop = await listening(), away = look([id])
+    await vi.advanceTimersByTimeAsync(0)
+    if (start !== 'cold') {
+      phase = 'race'
+      if (start === 'failed') await vi.advanceTimersByTimeAsync(1_100) // its retry is the read out
+      else { bus.topic!.onSubscribed!(); await vi.advanceTimersByTimeAsync(0) }
+    }
+    expect(out, 'a read is out').not.toBeNull()
+    for (const each of pushed[push]) pushes([id], each)
+    const answer = answers[answerKind]
+    out!.resolve(answer ? response({ [id]: answer(id) }) : failed)
+    const before = rpc.mock.calls.length
+    await vi.advanceTimersByTimeAsync(60_000)
+    const settled = rpc.mock.calls.length
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(rpc.mock.calls.length, 'at rest: no read in the second minute').toBe(settled)
+    expect(settled - before, 'few reads after the race').toBeLessThanOrEqual(2)
+    away(); stop()
+  })
+})
+

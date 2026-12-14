@@ -89,17 +89,23 @@ type Entry = {
   agentUserId: string
   state: AgentPresenceState
   listeners: Set<AgentPresenceListener>
-  /** Whether this computer's command queue holds it, as asked for device `holdingFor` (null: never asked). */
+  /**
+   * Whether this computer's command queue holds it, as asked for device `holdingFor` (null: never asked); `holdingAsked`,
+   * the device a read was last sent for to learn it (@@@presence-order: once per device, whatever that read answers).
+   */
   holding: DeviceCommandHolding | null
   holdingFor: string | null
+  holdingAsked: string | null
   // @@@presence-fresh - the one mark: `stale` counts the times this cell stopped being fresh (created, its channel stood
   // again, it moved device), `readOf` is the `stale` its last answered read was asked at. Fresh ⇔ equal, so a cell made
   // not fresh while a read is out stays not fresh after that read's answer.
   stale: number
   readOf: number
-  /** @@@presence-order: pushes applied; `errorAt`, that count when the error drawn was set. */
+  /**
+   * @@@presence-order: pushes applied. While an error is drawn, every push counted since cleared or replaced it: a read
+   * asked at this very count is as new as the error, one asked before is older.
+   */
   told: number
-  errorAt: number
   /** In the next batch, or out: one read at a time per cell. */
   reading: boolean
   /** 最后一次有人看它的时刻:没人看的按它排淘汰先后。 */
@@ -166,21 +172,24 @@ function readAgentPresenceChanged(raw: unknown): PresenceChange | null {
  * @@@presence-order — one cell, four kinds of input (every case has a cell in agentPresenceStore.test.ts):
  * - a pushed value: applied when its revision is greater than the drawn one's (or none is drawn), clearing the error;
  *   counted (`told`). Not greater: nothing.
- * - a pushed not_found / unauthorized: the error, counted, stamped with the count (`errorAt`).
- * - a read value: current unless an error drawn was set after it was asked (a pushed not_found). Current: applied when
- *   its revision is greater, else it clears the error and the drawn value stays. Its holding is taken when it was asked
- *   for the device now drawn.
+ * - a pushed not_found / unauthorized: the error, counted.
+ * - a read value: current unless an error is drawn and a push landed since it was asked (a pushed not_found). Current:
+ *   applied when its revision is greater, clearing the error. An equal revision orders nothing between two answers: one
+ *   is applied (what changes without a revision, recent actions) only from the read's own generation, nothing pushed,
+ *   made not fresh or answered since it was asked; a cell has one read out at a time, so no later read races it. Else,
+ *   and when less, it only clears the error. Its holding is taken when it was asked for the device now drawn.
  * - a read without a value (not_found, unauthorized, malformed) or a read that failed: the error, only when no push
  *   landed since it was asked. A failed read goes again on the clock.
- * After each: a desktop cell whose drawn device was not asked for its holding is read, or, while a read is out, when it
- * answers (`owe`).
+ * After each: a desktop cell whose drawn device was not asked for its holding is read once for it, or, while a read is
+ * out, when that answers (`owe`). Once per device: an answer without a value (not_found) or a failure (retried on the
+ * clock) does not ask again; only another drawn device, or another local binding, does.
  */
 function presenceChanged({ ids, presences }: PresenceChange): void {
   for (const id of ids) {
     const entry = entries.get(id)
     if (!entry) continue
     const answer = answerFor(id, presences)
-    if (typeof answer !== 'string' && !newerPresence(entry.state.payload, answer)) continue
+    if (typeof answer !== 'string' && revisionOf(answer) <= revisionOf(entry.state.payload)) continue
     entry.told += 1
     if (typeof answer === 'string') applyError(entry, answer)
     else applyPayload(entry, answer)
@@ -190,7 +199,10 @@ function presenceChanged({ ids, presences }: PresenceChange): void {
 
 /** Whether this computer holds it is learned only by its read (agent-status-feed:holding), for the device it asked. */
 function owe(entry: Entry): void {
-  if (desktopIpc() && entry.state.payload && entry.holdingFor !== entry.state.payload.deviceId && !entry.reading) noLongerFresh([entry])
+  const device = entry.state.payload?.deviceId
+  if (!desktopIpc() || device === undefined || device === entry.holdingFor || device === entry.holdingAsked || entry.reading) return
+  entry.holdingAsked = device
+  noLongerFresh([entry])
 }
 
 /** The holding of the device drawn, when that device was asked. */
@@ -271,7 +283,7 @@ export function setLocalAgentStatus(agentUserId: string, local: LocalAgentStatus
   if (!entry || sameLocal(entry.local, local)) return
   const bindingChanged = entry.local?.sessionId !== local?.sessionId
   entry.local = local
-  if (bindingChanged && entry.holding !== null) { entry.holdingFor = null; owe(entry) }
+  if (bindingChanged && entry.holding !== null) { entry.holdingFor = null; entry.holdingAsked = null; owe(entry) }
   reproject(entry)
 }
 
@@ -362,8 +374,8 @@ export function agentPresenceReadable(agentUserId: string): Readable<AgentPresen
 }
 
 const newCell = (agentUserId: string): Entry => ({
-  agentUserId, state: neverObservedAgentPresence(agentUserId), listeners: new Set(), holding: null, holdingFor: null,
-  stale: 1, readOf: 0, told: 0, errorAt: 0, reading: false, seenAt: Date.now(), local: null,
+  agentUserId, state: neverObservedAgentPresence(agentUserId), listeners: new Set(), holding: null, holdingFor: null, holdingAsked: null,
+  stale: 1, readOf: 0, told: 0, reading: false, seenAt: Date.now(), local: null,
 })
 
 function ensureEntry(agentUserId: string): Entry {
@@ -522,19 +534,24 @@ async function readPresence(due: readonly Entry[]): Promise<void> {
     else { requests.done(retryKey(entry)); entry.readOf = stale }
     if (answer === undefined || typeof answer === 'string') {
       if (told === entry.told) applyError(entry, answer ?? failure) // an answer, not a retry; none after a push since
-    } else {
-      const current = entry.state.error === null || told >= entry.errorAt
-      const applies = current && newerPresence(entry.state.payload, answer)
-      if ((applies ? answer : entry.state.payload)?.deviceId === answer.deviceId) {
-        entry.holding = holdings[answer.agentUserId] ?? null
-        entry.holdingFor = answer.deviceId
-      }
-      if (applies) applyPayload(entry, answer)
-      else reproject(entry, current)
-    }
+    } else landRead(entry, answer, holdings[answer.agentUserId] ?? null, { told, stale })
     owe(entry)
     want(entry) // changed while it was read
   }
+}
+
+/** A read's value (@@@presence-order), `asked`: the cell's counts when it was asked. */
+function landRead(entry: Entry, answer: AgentPresencePayload, holding: DeviceCommandHolding | null, asked: { told: number; stale: number }): void {
+  const current = entry.state.error === null || asked.told === entry.told
+  const ownGeneration = asked.told === entry.told && asked.stale === entry.stale
+  const revision = revisionOf(answer), drawn = revisionOf(entry.state.payload)
+  const applies = current && (revision > drawn || (ownGeneration && revision === drawn))
+  if ((applies ? answer : entry.state.payload)?.deviceId === answer.deviceId) {
+    entry.holding = holding
+    entry.holdingFor = answer.deviceId
+  }
+  if (applies) applyPayload(entry, answer)
+  else reproject(entry, current)
 }
 
 async function readAgentHoldings(payloads: readonly AgentPresencePayload[]): Promise<Record<string, DeviceCommandHolding>> {
@@ -595,15 +612,12 @@ function applyPayload(entry: Entry, payload: AgentPresencePayload): void {
   if (changed) notify(entry)
 }
 
-/** @@@presence-revision: in commit order, a removal's too; equal keeps what is drawn (updated_at orders nothing). */
-function newerPresence(current: AgentPresencePayload | null, incoming: AgentPresencePayload): boolean {
-  return !current || incoming.presenceRevision! > current.presenceRevision!
-}
+/** @@@presence-revision: in commit order, a removal's too (updated_at orders nothing); -1 with nothing drawn. */
+const revisionOf = (payload: AgentPresencePayload | null): number => payload?.presenceRevision ?? -1
 
 function applyError(entry: Entry, message: string): void {
   // Fail loudly — do NOT silently fall back to offline. Caller sees error in state + debug summary.
   const now = Date.now()
-  entry.errorAt = entry.told
   entry.state = {
     ...entry.state,
     error: message,
