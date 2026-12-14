@@ -169,6 +169,11 @@ it.each([['light', false], ['dark', false], ['light', true]] as const)(
     const titleY = title.getBoundingClientRect().top
     expect([textarea, shotLabel, add, details].map(element => Math.round(element.getBoundingClientRect().top - titleY))).toEqual([56, 196, 240, 308])
     expect(details.getBoundingClientRect().height).toBeCloseTo(32, 0)
+    // Its one line sits in the middle of the 32px row, as signed, not at its top.
+    const heading = document.createRange()
+    heading.selectNodeContents(details)
+    const headingText = heading.getBoundingClientRect(), detailsBox = details.getBoundingClientRect()
+    expect(Math.abs(headingText.top + headingText.height / 2 - (detailsBox.top + detailsBox.height / 2))).toBeLessThan(1)
     const extraLogRow = hasLogs ? 16 : 0
     expect([deviceInfo, version, omit.querySelector(':scope > span:last-child')!].map(element => Math.round(element.getBoundingClientRect().top - titleY))).toEqual([344, 364, 398].map(y => y + extraLogRow))
     expect(shotLabel.getBoundingClientRect().height).toBeCloseTo(44, 0)
