@@ -24,8 +24,8 @@ vi.mock('framer-motion', () => ({
   AnimatePresence: ({ children }: { children: React.ReactNode }) => children,
 }))
 // Every group item uses the same opener; the message does not decide who claims it again.
-const appMocks = vi.hoisted(() => ({ openResource: vi.fn(), OpenSuperseded: class extends Error {} }))
-vi.mock('@/lib/guguLinks', () => ({ openLinkTarget: appMocks.openResource, OpenSuperseded: appMocks.OpenSuperseded }))
+const appMocks = vi.hoisted(() => ({ openResource: vi.fn(), OpenSuperseded: class extends Error {}, OpenOffline: class extends Error {} }))
+vi.mock('@/lib/guguLinks', () => ({ openLinkTarget: appMocks.openResource, OpenSuperseded: appMocks.OpenSuperseded, OpenOffline: appMocks.OpenOffline }))
 vi.mock('@/lib/attachmentBytes', () => bytesMocks)
 const platformMock = vi.hoisted(() => ({ kind: 'electron', capabilities: { externalFileOpen: true } }))
 vi.mock('@/platform', () => ({ platform: platformMock }))
@@ -174,6 +174,17 @@ describe('useMessageFilePreview', () => {
     expect(toast).toHaveBeenCalledExactlyOnceWith('无法下载文件', 'error', 'Group file unavailable')
     expect(closeRightSurfaces).not.toHaveBeenCalled()
     expect(container.querySelector('[data-testid="preview-content"]')).toBeNull()
+  })
+
+  it('opens a group file in the built-in preview when its opener could not be asked offline, and only then', async () => {
+    bytesMocks.attachmentBytes.mockResolvedValue(bytesOf(async () => 'body'))
+    const attachment = { ...file, source: { kind: 'item' as const, itemId: 'group-file' } }
+    appMocks.openResource.mockRejectedValueOnce(new appMocks.OpenOffline())
+    await act(async () => { root.render(React.createElement(Probe)) })
+    await act(async () => { openPreview?.(attachment) })
+    expect(toast).not.toHaveBeenCalled()
+    expect(closeRightSurfaces).toHaveBeenCalledOnce()
+    expect(container.querySelector('[data-testid="preview-content"]')).not.toBeNull()
   })
 
   it('shows a hosted file in its portal and restores the chat only for a handled Escape', async () => {
