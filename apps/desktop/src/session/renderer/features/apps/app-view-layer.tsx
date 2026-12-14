@@ -15,7 +15,8 @@ import { AppAgentStage } from './app-agent-stage';
 import { AppActivationFailure, useAppActivation } from './app-activation';
 import { AppSettingsPage } from './app-settings-page';
 import { AppGuestBinding, type AppGuestTarget } from './app-guest-binding';
-import { nativeAppSurfaceMetrics, observeNativeSurfaceOcclusion } from './native-app-surface';
+import { nativeAppSurfaceMetrics } from './native-app-surface';
+import { mayBeCovered, watchPageOcclusion } from '../browser/browser-page-occlusion';
 import { pageCorners } from './page-corners';
 import { ancestorsOf, followBox } from '@renderer/lib/layout/follow-box';
 import { tabFullscreen } from '@renderer/features/tabs/tab-fullscreen';
@@ -482,13 +483,30 @@ export const AppPage = observer(function AppPage({
             return;
           }
           let followedAt = -Infinity;
-          // `following`: placed because the slot moved (a frame of a panel's motion): the box follows, occlusion is not
-          // sampled again — a hit test right after the motion's writes lays out the whole page in that frame.
-          const place = (following = false) => {
-            if (following) followedAt = performance.now();
+          let settled = 0;
+          // `sample`: place and hit-test (@@@occlusion-watch asked, the slot settled). `moving`: placed because the slot
+          // moved (a frame of a panel's motion): occlusion is not sampled again — a hit test right after the motion's
+          // writes lays out the whole page in that frame —, it is deferred until the slot holds still for MOVING_MS, when
+          // `look` takes it. `geometry`: followBox saw no motion (a scroll): placed from where the slot is now, hit-tested at
+          // once only if something may cover what is shown of it or have stopped covering it (@@@scroll-look).
+          // Placed without a hit test: a frame of a motion, or a scroll where nothing may cover what is shown of it.
+          const keepsLook = (how: 'sample' | 'moving' | 'geometry', shownAt: Box) => {
+            if (how === 'moving') return true;
+            const guest = webviewRef.current;
+            // A claim inside a raised Sheet can be above its own backdrop while the portalled guest is below it.
+            // Use the same stacking reference as report(); a point that misses the pre-placement guest is inconclusive.
+            return how === 'geometry' && guest !== null && !mayBeCovered(guest, shownAt, occludedRef.current);
+          };
+          const place = (how: 'sample' | 'moving' | 'geometry' = 'sample') => {
+            if (how === 'moving') {
+              followedAt = performance.now();
+              window.clearTimeout(settled);
+              settled = window.setTimeout(look, MOVING_MS);
+            }
             // Everything this placing reads is read before it writes (@@@place-reads-first): a read after the box's writes laid the
             // whole page out again, in every frame of a panel's motion.
             const { full, clip, origin, opacity } = boxOf(claim.element, layer);
+            const following = keepsLook(how, { left: origin.left + clip.left, top: origin.top + clip.top, width: clip.width, height: clip.height });
             const shown =
               clip.width > 0 &&
               clip.height > 0 &&
@@ -515,7 +533,9 @@ export const AppPage = observer(function AppPage({
             // Drawn as its slot is, fading with its panel. Hidden, only a managed page is made clear (a guest under
             // opacity 0 stops drawing).
             box.style.opacity = managed && !shown ? '0' : opacity < 1 ? String(opacity) : managed ? '1' : '';
-            box.inert = !shown;
+            // Only when it changes: setting the attribute again is a page change too (@@@occlusion-watch), and would ask for
+            // this placing again.
+            if (box.inert !== !shown) box.inert = !shown;
             const inner = innerRef.current;
             if (inner) {
               inner.style.left = `${full.left - clip.left}px`;
@@ -527,12 +547,19 @@ export const AppPage = observer(function AppPage({
             const at = (b: Box): Box => ({ left: origin.left + b.left, top: origin.top + b.top, width: b.width, height: b.height });
             report(shown && ownDocument().visibilityState === 'visible', full.width, full.height, following, { page: at(full), clip: at(clip) });
           };
+          // A real sample, or, mid-motion, the same one deferred until the slot holds still (❌ a placing that keeps the
+          // last sample: it would also stretch the motion window it is waiting out).
+          function look() {
+            const wait = followedAt + MOVING_MS - performance.now();
+            window.clearTimeout(settled);
+            if (wait > 0) settled = window.setTimeout(look, wait);
+            else place();
+          }
           place();
-          const stopFollowing = followBox(claim.element, place);
-          // Mid-motion the periodic sample keeps the last one: a hit test there lays out the page in the middle of a frame
-          // the motion has written (tens of ms). The first tick after the slot settles samples again.
-          const stopOcclusion = observeNativeSurfaceOcclusion(() => place(performance.now() - followedAt < MOVING_MS), layer.ownerDocument);
+          const stopFollowing = followBox(claim.element, (moving) => place(moving ? 'moving' : 'geometry'));
+          const stopOcclusion = watchPageOcclusion(claim.element, look);
           teardownRef.current = () => {
+            window.clearTimeout(settled);
             stopFollowing();
             stopOcclusion();
           };

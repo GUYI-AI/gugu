@@ -10,7 +10,8 @@ import { log } from '@renderer/utils/logger';
 import type { BrowserWebviewElement } from '@renderer/features/browser/browser-webview-types';
 import { appSurfaceStore } from './app-surface-store';
 import { AppTabToolbar } from './app-tab-toolbar';
-import { nativeAppSurfaceMetrics, observeNativeSurfaceOcclusion } from './native-app-surface';
+import { nativeAppSurfaceMetrics } from './native-app-surface';
+import { mayBeCovered, watchPageOcclusion } from '../browser/browser-page-occlusion';
 import { bindAppPageZoom } from '@/components/preview/file-content-zoom';
 
 /**
@@ -138,6 +139,17 @@ function useAppLayoutReports(
   const shownRef = useRef(shown);
   shownRef.current = shown;
   const reportLayoutRef = useRef<(() => void) | null>(null);
+  /** Watching for what may come over it (@@@occlusion-watch): only while it is shown. */
+  const stopWatchRef = useRef<(() => void) | null>(null);
+  const syncWatch = useCallback(() => {
+    const report = reportLayoutRef.current;
+    const container = containerRef.current;
+    if (report && container && shownRef.current) stopWatchRef.current ??= watchPageOcclusion(webviewRef.current ?? container, report);
+    else {
+      stopWatchRef.current?.();
+      stopWatchRef.current = null;
+    }
+  }, [containerRef, webviewRef]);
   /** Stops the size/visibility reports when the surface goes away. */
   const layoutTeardownRef = useRef<(() => void) | null>(null);
 
@@ -162,42 +174,52 @@ function useAppLayoutReports(
     if (!container) return;
     // The window this pane is drawn in (a pop-out is another document of this renderer).
     const doc = container.ownerDocument;
-    const report = () => {
-      const box = (webviewRef.current ?? container).getBoundingClientRect();
+    // `sample` false: a scroll — re-reported from where the pane is now (main drops an unchanged report), hit-tested at
+    // once only if something may cover what is shown of it or have stopped covering it (@@@scroll-look).
+    let occluded = false;
+    const report = (sample = true) => {
+      const element = webviewRef.current ?? container;
+      const box = element.getBoundingClientRect();
       const width = Math.round(box.width);
       const height = Math.round(box.height);
+      // Collapsed to nothing, or the window is not being shown at all: either way the user is not looking at this surface.
+      const visible = shownRef.current && doc.visibilityState === 'visible' && width > 0 && height > 0;
+      let metrics = nativeAppSurfaceMetrics(element, container, visible, width, height, sample ? undefined : occluded);
+      const shown = metrics.clip;
+      if (!sample && metrics.visible && shown
+        && mayBeCovered(element, { left: shown.x, top: shown.y, width: shown.width, height: shown.height }, occluded)) {
+        metrics = nativeAppSurfaceMetrics(element, container, visible, width, height);
+      }
+      occluded = metrics.occluded ?? false;
       void rpc.extensions
-        .reportLayout({
-          webContentsId,
-          // Collapsed to nothing, or the window is not being shown at all: either
-          // way the user is not looking at this surface.
-          ...nativeAppSurfaceMetrics(webviewRef.current ?? container, container,
-            shownRef.current && doc.visibilityState === 'visible' && width > 0 && height > 0, width, height),
-        })
+        .reportLayout({ webContentsId, ...metrics })
         .catch((error: unknown) => {
           log.warn('Failed to report extension surface layout:', error);
         });
     };
-    reportLayoutRef.current = report;
-    report();
-    const observer = new ResizeObserver(report);
+    const look = () => report();
+    reportLayoutRef.current = look;
+    look();
+    const observer = new ResizeObserver(look);
     observer.observe(container);
-    doc.addEventListener('visibilitychange', report);
-    doc.addEventListener('scroll', report, true);
-    const stopOcclusion = observeNativeSurfaceOcclusion(report, doc);
+    doc.addEventListener('visibilitychange', look);
+    const scrolled = () => report(false);
+    doc.addEventListener('scroll', scrolled, true);
+    syncWatch();
     layoutTeardownRef.current = () => {
       reportLayoutRef.current = null;
       observer.disconnect();
-      stopOcclusion();
-      doc.removeEventListener('visibilitychange', report);
-      doc.removeEventListener('scroll', report, true);
+      syncWatch();
+      doc.removeEventListener('visibilitychange', look);
+      doc.removeEventListener('scroll', scrolled, true);
     };
-  }, [containerRef, webviewRef]);
+  }, [containerRef, webviewRef, syncWatch]);
 
   // Same box when its page is hidden or shown again, so the observer stays quiet: report the change.
   useEffect(() => {
+    syncWatch();
     reportLayoutRef.current?.();
-  }, [shown]);
+  }, [shown, syncWatch]);
 
   return { startLayoutReports, layoutTeardownRef };
 }

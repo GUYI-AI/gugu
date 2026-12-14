@@ -89,6 +89,7 @@
     "lint:source": "pnpm preflight:node && node scripts/checks/native-history-reads.cjs && node scripts/checks/check-jsonl-readline.mts && pnpm run --workspace-concurrency=8 \"/^lint:source:/\"",
     "lint:source:arch-ratchet": "node scripts/checks/arch-ratchet.mts check",
     "lint:source:eslint": "pnpm lint:eslint",
+    "lint:source:translation-keys": "vitest run --project gugu tests/unit/desktop/translationKeys.test.ts",
     "lint:source:source-ast": "node scripts/checks/source-ast.mts",
     "lint:source:console-usage-check": "node scripts/checks/console-usage-check.mts --root apps/desktop/src --root apps/desktop/electron --root apps/desktop/shared --root apps/desktop/session-tooling --root packages/core",
     "lint:source:error-outlet-check": "node scripts/checks/error-outlet-check.mjs --root apps/desktop/electron --root packages --root apps/desktop/shared",

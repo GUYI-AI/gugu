@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { IpcMain, IpcMainInvokeEvent } from 'electron'
+import { transferBudgetFull } from '@gugu/core/cloud/transferBudget'
 import type { AttachmentDeclareRequest, createAttachmentUploadHost } from './attachmentUploadHost'
 import type { SelectedProjectFile, ProjectFileMessage } from './projectFilePublication'
 import { AttachmentsError } from '@gugu/core/cloud/attachmentsApi'
@@ -364,6 +365,9 @@ export function registerNativeFileIpc(ipc: IpcMain, host: ReturnType<typeof crea
       // keeps only an error's message: the sender is told what the rule says, as an upload's refusal tells it.
       const { hint, details } = error as { hint?: unknown; details?: unknown }
       if (hint === 'workspace_rule_denied') return { refused: { code: hint, message: (error as Error).message, details: typeof details === 'string' ? details : undefined } }
+      // So does a used-up transfer allowance (`@@@transfer-full`): the sender is told which one.
+      const full = transferBudgetFull(error)
+      if (full) return { refused: { code: `${full.scope}_${full.kind}_full`, message: (error as Error).message } }
       throw error
     }
   })

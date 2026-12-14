@@ -106,6 +106,12 @@ describe('listSessionSchedules', () => {
     expect(listSessionSchedules().filter((item) => item.sessionId === OTHER.sessionId)).toHaveLength(1);
   });
 
+  it('按会话读时,id 再多也不超 SQLite 的参数上限:一次列表的会话数没有上限', async () => {
+    await runAgentScheduleAction(AGENT, { action: 'schedule_create', prompt: '看 CI', at: '2026-10-19T10:30', tz: 'Asia/Shanghai' });
+    const many = [...Array.from({ length: 40_000 }, (_, i) => `absent-${i}`), AGENT.sessionId];
+    expect(listSessionSchedules(many).map((item) => item.sessionId)).toEqual([AGENT.sessionId]);
+  });
+
   it('一次性送到了:自动关掉,不再给人看', async () => {
     const created = await runAgentScheduleAction(AGENT, { action: 'schedule_create', prompt: '看 CI', at: '2026-10-19T10:03', tz: 'Asia/Shanghai' });
     vi.setSystemTime(NOW + 3 * 60_000);
