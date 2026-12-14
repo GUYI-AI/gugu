@@ -1,3 +1,4 @@
+import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
@@ -11,6 +12,13 @@ vi.mock('@/platform', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/platform')>()
   return { ...actual, platform: { ...actual.platform, get kind() { return hostState.kind } } }
 })
+// The app, for the keyboard test only: the native shell reports the keyboard and never resizes the WebView
+// (@@@keyboard-told-to-page). Native from import time would send the session read to a storage plugin web lacks.
+const native = vi.hoisted(() => ({ on: false }))
+vi.mock('@capacitor/core', async (original) => {
+  const actual = await original<typeof import('@capacitor/core')>()
+  return { ...actual, Capacitor: { ...actual.Capacitor, isNativePlatform: () => native.on, getPlatform: () => native.on ? 'ios' : 'web' } }
+})
 vi.mock('@/lib/auth', () => ({ authService: { requestLoginOtp: vi.fn(), verifyLoginOtp: vi.fn() } }))
 vi.mock('@/lib/sessionCoordinator', () => ({ sessionCoordinator: {} }))
 const googleIdle = { phase: 'idle', busy: false }
@@ -22,7 +30,7 @@ beforeEach(async () => {
   expect(i18n.t('auth.continue', { ns: 'main' })).not.toBe('auth.continue')
   host = document.createElement('div'); document.body.append(host); root = createRoot(host)
 })
-afterEach(() => { root.unmount(); host.remove(); document.documentElement.removeAttribute('data-theme') })
+afterEach(() => { native.on = false; root.unmount(); host.remove(); document.documentElement.removeAttribute('data-theme') })
 
 for (const [width, height] of [[1180, 820], [820, 1180], [390, 844]]) {
   for (const theme of ['light', 'dark']) {
@@ -58,4 +66,22 @@ it('retains the desktop login layout at the same wide size', async () => {
   await until('the desktop login form is ready', () => !!host.querySelector('input[type="email"]'))
   expect(host.querySelector('.gugu-auth-brand')!.getBoundingClientRect().width).toBeGreaterThan(500)
   expect(host.querySelector('input')!.getBoundingClientRect().height).toBe(40)
+})
+
+// @@@phone-keyboard-inset - The login page is outside the product's shell: it ends above the keyboard itself and scrolls,
+// so Continue under the email field can be reached (iOS 390x778 with a 335 keyboard: Continue was at 441–485).
+it('the native phone login ends above the keyboard and its Continue can be scrolled above it', async () => {
+  hostState.kind = 'capacitor'
+  native.on = true
+  await page.viewport(390, 778)
+  root.render(<LoginPage />)
+  await until('the real login form is ready', () => !!host.querySelector('input[type="email"]'))
+  await act(async () => {
+    window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible: true, inset: 335, duration: 0, easing: 'linear', phase: 'settled' }))
+  })
+  const keyboardTop = 778 - 335
+  expect(host.querySelector('.gugu-auth-page')!.getBoundingClientRect().bottom).toBe(keyboardTop)
+  const submit = host.querySelector('button[type="submit"]')!
+  submit.scrollIntoView({ block: 'nearest' })
+  expect(submit.getBoundingClientRect().bottom).toBeLessThanOrEqual(keyboardTop)
 })
