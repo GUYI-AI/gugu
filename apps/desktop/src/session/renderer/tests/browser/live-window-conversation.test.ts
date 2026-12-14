@@ -37,6 +37,29 @@ function setup(descriptor: LiveWindowResourceDescriptor = source) {
 }
 
 describe('live conversation picture lifetime', () => {
+  it('discovers a page created after a new turn when observing sources failed on entry', async () => {
+    const s = setup(), off = vi.fn(), failure = new Error('source watch unavailable');
+    let changed: (() => void) | undefined;
+    vi.mocked(s.transport.list).mockResolvedValue([]);
+    vi.mocked(s.transport.observe).mockRejectedValueOnce(failure).mockImplementation(async (_, notify) => {
+      changed = notify; return off;
+    });
+    s.current.setVisible('chat', true);
+    await vi.waitFor(() => expect(s.report).toHaveBeenCalledWith(failure));
+    expect(s.transport.observe).toHaveBeenCalledTimes(1);
+    s.current.setOperating(true);
+    await vi.waitFor(() => expect(changed).toBeDefined());
+    expect(s.watched).not.toHaveBeenCalled();
+    vi.mocked(s.transport.list).mockResolvedValue([source]);
+    changed?.();
+    await vi.waitFor(() => expect(s.watched).toHaveBeenCalledTimes(1));
+    await s.paint(1);
+    expect(s.current.model.getSnapshot()).toMatchObject({ visible: true, source: { id: 'page' } });
+    s.current.setOperating(false); s.current.setOperating(true);
+    expect(s.transport.observe).toHaveBeenCalledTimes(2);
+    s.current.setVisible('chat', false);
+    expect(off).toHaveBeenCalledTimes(1);
+  });
   it('retains the decoded frame offline and removes it only on a successful host close read', async () => {
     const s = setup(); s.current.setOperating(true); s.current.setVisible('chat', true);
     await vi.waitFor(() => expect(s.watched).toHaveBeenCalledTimes(1));
