@@ -308,6 +308,7 @@ export function createAccountList(at: {
     const held = imSelectors.identitiesById(repository.snapshot())
     const gonePeople: Identity[] = [], gone: string[] = []
     const listed = ownedAgents.isFetching() || ownedAgents.peekValue() !== undefined
+    let mine = false
     for (const { event, payload } of operations) {
       const raw = payload as Record<string, unknown>, alias = readAliasChange(payload)
       if (alias) {
@@ -317,11 +318,15 @@ export function createAccountList(at: {
       }
       if (event !== 'agent_changed') continue
       const id = text(raw, 'agent_user_id', event), person = held[id], removed_at = readIdentityRemoval(payload)
+      if (person?.owner_user_id === viewerId || ownedAgents.peekValue()?.includes(id)) mine = true
       if (removed_at) gone.push(id)
       if (person && removed_at) gonePeople.push({ ...person, removed_at })
       else if (!removed_at && (person || listed)) owed.add(id)
     }
     if (gone.length) placeOwnedAgents(viewerId, gone, [])
+    // @@@owned-agents-changed — the main process keeps its own copy of my agents' names (the tasks' names) and naming
+    // facts, and listens to no channel of its own: one word per batch tells it to read them again.
+    if (mine) void desktopIpc()?.invoke('sessionpage:owned-agents-changed').catch(failed('my agents\' change could not reach this computer\'s tasks'))
     readOwed()
     if (gonePeople.length) await repository.putIdentities(gonePeople)
   }
