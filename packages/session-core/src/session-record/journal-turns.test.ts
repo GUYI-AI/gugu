@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { TranscriptTurn } from '../acp/models/turns/turn';
-import { withJournalTurns } from './journal-turns';
+import { foldJournal } from './journal-turns';
+
+/** The merged turns alone, as a reader draws them. */
+const merged = (record: readonly TranscriptTurn[], journal: readonly TranscriptTurn[]) => foldJournal(record, journal).map(({ turn }) => turn);
 
 const prompt = (turn: string, text: string) => ({ kind: 'message' as const, id: `${turn}:message:u`, seq: 0, role: 'user' as const, text });
 const reply = (turn: string, n: number, text: string) => ({ kind: 'message' as const, id: `${turn}:message:a${n}`, seq: n + 1, role: 'assistant' as const, text });
@@ -21,7 +24,7 @@ describe('a turn its host journaled as drawn', () => {
       [turn('rec-3', [reply('rec-3', 0, 'the str'), prompt('rec-3', 'write')])],
     ];
     for (const record of records) {
-      const shown = withJournalTurns(record, [runtime]);
+      const shown = merged(record, [runtime]);
       expect(shown).toHaveLength(1);
       expect(shown[0]!.id).toBe('S:turn:3');
       expect(shown[0]!.items.map(item => item.id)).toEqual(runtime.items.map(item => item.id));
@@ -34,7 +37,7 @@ describe('a turn its host journaled as drawn', () => {
     const call = (id: string, seq: number, outputText?: string) => ({ kind: 'tool', id, seq, toolCallId: 'call-1', title: 'Read', status: 'completed', ...(outputText ? { outputText } : {}) }) as unknown as TranscriptTurn['items'][number];
     const drawn = turn('S:turn:3', [prompt('S:turn:3', 'write'), call('S:turn:3:tool:call-1', 1)], { outcome: { kind: 'done' } });
     const record = [turn('rec-3', [prompt('rec-3', 'write'), call('rec-3:tool:call-1', 7, 'the whole output')])];
-    expect(withJournalTurns(record, [drawn])[0]!.items[1]).toEqual(call('S:turn:3:tool:call-1', 1, 'the whole output'));
+    expect(merged(record, [drawn])[0]!.items[1]).toEqual(call('S:turn:3:tool:call-1', 1, 'the whole output'));
   });
 
   it('takes how the turn ended from the runtime, and why from the record when the runtime could not say', () => {
@@ -45,23 +48,23 @@ describe('a turn its host journaled as drawn', () => {
     // The runtime failed it with only a generic code (CodeBuddy's `cancelled` that nobody asked for): the turn ends as the
     // parent build showed it, the record's account whole, so its row says the same words (parent = branch).
     const failed = turn('S:turn:3', [prompt('S:turn:3', 'write')], { outcome: { kind: 'error', reason: 'prompt_failed' }, endedAt: 9_000 });
-    expect(withJournalTurns(record, [failed])[0]!.outcome).toEqual(recordFailed);
+    expect(merged(record, [failed])[0]!.outcome).toEqual(recordFailed);
     // A record that says no more than the runtime: the runtime's.
     const bareRecord = [turn('rec-3', [prompt('rec-3', 'write')], { outcome: { kind: 'error', reason: 'prompt_failed' } })];
-    expect(withJournalTurns(bareRecord, [failed])[0]!.outcome).toEqual(failed.outcome);
+    expect(merged(bareRecord, [failed])[0]!.outcome).toEqual(failed.outcome);
     // A runtime error that names more than a code (a Gugu refusal) keeps its own account.
     const refused = turn('S:turn:3', [prompt('S:turn:3', 'write')], { outcome: { kind: 'error', reason: 'prompt_failed', guguReason: 'membership-required' }, endedAt: 9_000 });
-    expect(withJournalTurns(record, [refused])[0]!.outcome).toEqual(refused.outcome);
+    expect(merged(record, [refused])[0]!.outcome).toEqual(refused.outcome);
     // The runtime's word stands over the record's, error or not (turn-identity C6).
     const cancelled = turn('S:turn:3', [prompt('S:turn:3', 'write')], { outcome: { kind: 'cancelled', reason: 'cancelled' }, endedAt: 9_000 });
-    expect(withJournalTurns(record, [cancelled])[0]!.outcome).toEqual(cancelled.outcome);
+    expect(merged(record, [cancelled])[0]!.outcome).toEqual(cancelled.outcome);
     const saidOwn = turn('S:turn:3', [prompt('S:turn:3', 'write')], { outcome: { kind: 'error', reason: 'process_closed', detail: 'exit code=1' }, endedAt: 9_000 });
-    expect(withJournalTurns(record, [saidOwn])[0]!.outcome).toEqual(saidOwn.outcome);
+    expect(merged(record, [saidOwn])[0]!.outcome).toEqual(saidOwn.outcome);
   });
 
   it('is the same object on every read', () => {
     const record = [turn('rec-3', [prompt('rec-3', 'write')])];
-    expect(withJournalTurns(record, [runtime])[0]).toBe(withJournalTurns(record, [runtime])[0]);
+    expect(merged(record, [runtime])[0]).toBe(merged(record, [runtime])[0]);
   });
 });
 
@@ -82,7 +85,7 @@ describe('the record beside the journal', () => {
       turn('rec-b', [user('rec-b:message:n-3', 'delivered one\ndelivered two'), says('rec-b:message:auto:1', 'done')], { startedAt: 2_400 }),
       turn('rec-c', [call('rec-c:tool:c2', 'c2', 'whole output two')], { startedAt: 2_950, initiator: 'agent' }),
     ];
-    const shown = withJournalTurns(record, [journaled]);
+    const shown = merged(record, [journaled]);
     expect(ids(shown)).toEqual(['J:2']);
     expect(shown[0]!.items.map(item => item.id)).toEqual(journaled.items.map(item => item.id));
     expect(shown[0]!.items.map(item => 'outputText' in item ? item.outputText : undefined).filter(Boolean)).toEqual(['whole output one', 'whole output two']);
@@ -94,7 +97,7 @@ describe('the record beside the journal', () => {
     const copy = turn('rec-2', [user('rec-2:message:n-2', 'second')], { startedAt: 2_010 });
     const outside = turn('rec-cli', [user('rec-cli:message:n-3', 'typed in a terminal')], { startedAt: 3_000 });
     const later = turn('J:4', [user('m-4', 'fourth')], { startedAt: 4_000, endedAt: 4_500, outcome: { kind: 'done' } });
-    expect(ids(withJournalTurns([before, copy, outside], [journaled, later]))).toEqual(['rec-old', 'J:2', 'rec-cli', 'J:4']);
+    expect(ids(merged([before, copy, outside], [journaled, later]))).toEqual(['rec-old', 'J:2', 'rec-cli', 'J:4']);
   });
 
   it('the same words sent again after a failure are two journaled turns, each with its own record copy', () => {
@@ -102,7 +105,7 @@ describe('the record beside the journal', () => {
     const retried = turn('J:2', [user('m-2', 'go'), call('J:2:tool:c2', 'c2')], { startedAt: 2_000, endedAt: 2_500, outcome: { kind: 'done' } });
     const record = [turn('rec-1', [user('rec-1:message:n-1', 'go'), call('rec-1:tool:c1', 'c1', 'first run')], { startedAt: 1_020 }),
       turn('rec-2', [user('rec-2:message:n-2', 'go'), call('rec-2:tool:c2', 'c2', 'second run')], { startedAt: 2_020 })];
-    const shown = withJournalTurns(record, [failed, retried]);
+    const shown = merged(record, [failed, retried]);
     expect(ids(shown)).toEqual(['J:1', 'J:2']);
     expect(shown.map(one => (one.items[1] as { outputText?: string }).outputText)).toEqual(['first run', 'second run']);
     expect(shown[0]!.outcome).toEqual(failed.outcome);
@@ -111,12 +114,12 @@ describe('the record beside the journal', () => {
   it('gives a journaled turn the point a revert steps back to, from the first record turn it covers', () => {
     const journaled = turn('J:1', [user('m-1', 'go')], { startedAt: 1_000, endedAt: 1_500, outcome: { kind: 'error', reason: 'process_closed' } });
     const record = [turn('rec-1', [{ ...user('rec-1:message:n-1', 'go'), revertAnchor: 'n-1' }], { startedAt: 1_020 })];
-    expect((withJournalTurns(record, [journaled])[0]!.items[0] as { revertAnchor?: string }).revertAnchor).toBe('n-1');
+    expect((merged(record, [journaled])[0]!.items[0] as { revertAnchor?: string }).revertAnchor).toBe('n-1');
   });
 
   it('a record turn with no start that holds nothing the agent numbered in a journaled turn stays drawn', () => {
     const journaled = turn('J:1', [user('m-1', 'go')], { startedAt: 1_000, endedAt: 1_500, outcome: { kind: 'done' } });
     const record = [{ ...turn('rec-x', [user('rec-x:message:n-9', 'go')]), startedAt: undefined } as TranscriptTurn];
-    expect(ids(withJournalTurns(record, [journaled]))).toEqual(['rec-x', 'J:1']);
+    expect(ids(merged(record, [journaled]))).toEqual(['rec-x', 'J:1']);
   });
 });

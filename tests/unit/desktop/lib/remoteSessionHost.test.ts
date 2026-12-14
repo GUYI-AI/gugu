@@ -7,7 +7,8 @@ vi.mock('@/lib/deviceRpc', () => ({ callDeviceRpc: vi.fn(), subscribeDeviceRpcEv
 import { applyUpgradeEvent, sshLinkProblems } from '@/lib/sshLinkChannel'
 import { MIN_SERVER_PROTOCOL, REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/serverMachineHealth'
 import { DeviceRpcChannelError, DeviceRpcTimeoutError } from '@gugu/core/cloud/deviceRpcRequester'
-import { HEARTBEAT_REPLY_TIMEOUT_MS, openRemoteSessionHostPipe, SessionHostTooOldError, type DeviceRpcDeps } from '@/lib/remoteSessionHost'
+import { HEARTBEAT_REPLY_TIMEOUT_MS, openPhoneSessionHostPipe, openRemoteSessionHostPipe, SessionHostTooOldError, type DeviceRpcDeps } from '@/lib/remoteSessionHost'
+import { callDeviceRpc } from '@/lib/deviceRpc'
 import { createSessionHostClient, SessionHostReplyLost } from '@/session/shared/lib/ipc/session-host-client'
 import { SESSION_HOST_FRAME_EVENT, SESSION_HOST_READY_EVENT } from '@/session/shared/lib/ipc/session-host-device-frames'
 
@@ -618,3 +619,16 @@ describe('packed frames from the machine', () => {
   })
 })
 
+
+describe('a window to the host on this very phone', () => {
+  it('goes over the local route, heard before it is asked open, with nothing through the cloud', async () => {
+    const order: string[] = []
+    const device = fakeDevice((call) => { order.push(call.type); return { result: { opened: true, protocol: REMOTE_PROTOCOL_VERSION } } })
+    const route = { call: device.deps.call, subscribe: device.deps.subscribe, waitForTunnel: async () => { order.push('listening') } }
+    const pipe = await openPhoneSessionHostPipe('this-phone', () => route)({ onFrame: () => undefined, onClose: () => undefined })
+    expect(order).toEqual(['listening', 'taskhost.open'])
+    expect(device.calls[0]?.payload.protocol).toBe(REMOTE_PROTOCOL_VERSION)
+    expect(vi.mocked(callDeviceRpc)).not.toHaveBeenCalled()
+    pipe.close()
+  })
+})

@@ -1,23 +1,27 @@
 // @@@desktop-workers — the one list of worker entries. desktopWorkerPath (worker-manifest.ts) spawns them;
 // the build derives its entries from this list (scripts/build/product-build-entries.mts) and checks every
 // `file` landed in dist-electron. `entry` is relative to apps/desktop/electron/session/. An .mts with no
-// imports, so node build scripts load it as ESM too.
+// imports, so node build scripts load it as ESM too. `heapMb` marks a worker thread of the main process and caps its heap
+// (startDesktopWorker, worker-manifest.ts); the others are child processes, each with a heap of its own.
 export const desktopWorkers = {
-  'database-maintenance': { entry: 'main/db/maintenance-worker.ts', file: 'database-maintenance.js' },
+  'database-maintenance': { entry: 'main/db/maintenance-worker.ts', file: 'database-maintenance.js', heapMb: 64 },
   'codex-task-scan': { entry: 'main/core/session-import/codex-task-worker.ts', file: 'codex-task-scan.js' },
   // Claude Code's managed model policy, read once per app run (#4019): the Agent SDK it loads is too big to keep in the app.
   'claude-managed-settings': { entry: 'main/core/agents/claude-managed-settings-worker.ts', file: 'claude-managed-settings.js' },
   'cursor-import': { entry: '../external-import/cursor-worker.ts', file: 'cursor-import.js' },
-  'local-session-preview': { entry: '../sessionpage/local-session-preview-worker.ts', file: 'local-session-preview.js' },
-  'session-timeline-fold': { entry: 'main/core/session-timeline/fold-worker.ts', file: 'session-timeline-fold.js' },
+  'local-session-preview': { entry: '../sessionpage/local-session-preview-worker.ts', file: 'local-session-preview.js', heapMb: 64 },
+  // Three folds at most at a time (`fold-schedule.ts`); a fold of a 3 GB record peaks at 108–136 MB.
+  'session-timeline-fold': { entry: 'main/core/session-timeline/fold-worker.ts', file: 'session-timeline-fold.js', heapMb: 512 },
   'git-status': {
     entry: 'main/core/git/status/worker.ts',
     file: 'git-status.js',
+    heapMb: 128,
   },
-  'session-index': { entry: 'main/core/session-index/worker.ts', file: 'session-index.js' },
+  'session-index': { entry: 'main/core/session-index/worker.ts', file: 'session-index.js', heapMb: 256 },
   'task-turn-search': {
     entry: 'main/core/search/session-turn-search-worker.ts',
     file: 'task-turn-search.js',
+    heapMb: 128,
   },
   acp: {
     entry: 'main/core/acp/runtime-process/entry.ts',
@@ -36,5 +40,6 @@ export const desktopWorkers = {
   'usage-token-scan': {
     entry: 'main/core/usage/token-scan-worker/entry.ts',
     file: 'usage-token-scan.js',
+    heapMb: 256,
   },
 } as const;

@@ -634,6 +634,33 @@ describe('GitWorktree', () => {
     }
   });
 
+  it('counts edits on both sides of the index after renaming to a quoted path', async () => {
+    const repo = await makeRepo();
+    const runtime = new GitRuntime();
+    try {
+      const file = repoFile(repo, '报告.txt');
+      await execFileAsync('git', ['config', 'core.quotePath', 'true'], { cwd: repo });
+      await execFileAsync('git', ['config', 'diff.renames', 'true'], { cwd: repo });
+      await execFileAsync('git', ['mv', 'tracked.txt', '报告.txt'], { cwd: repo });
+      await writeFile(file, 'before\na\n');
+      await execFileAsync('git', ['add', '报告.txt'], { cwd: repo });
+      await writeFile(file, 'before\nb\nc\n');
+      const lease = await runtime.openWorktree(repo);
+      try {
+        await expect(lease.value.getStatus()).resolves.toMatchObject({
+          kind: 'ok', stagedAdded: 1, stagedDeleted: 0,
+          staged: [{ path: file, additions: 1, deletions: 0 }],
+          unstaged: [{ path: file, additions: 2, deletions: 1 }],
+        });
+      } finally {
+        await lease.release();
+      }
+    } finally {
+      await runtime.dispose();
+      await rm(repo, { recursive: true, force: true });
+    }
+  });
+
   it('counts untracked file additions without a trailing newline', async () => {
     const repo = await makeRepo();
     const runtime = new GitRuntime();

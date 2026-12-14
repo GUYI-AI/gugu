@@ -78,8 +78,6 @@ export interface SessionpageDeliveryTarget {
   boundSessionIdByAgent(agentUserId: string): string | null
   /** Resolve a stable product conversation id without requiring social identity provisioning. */
   deliveryKeyForSession?(sessionId: string): string | null | Promise<string | null>
-  /** Authoritative provider turn state for host recovery deferral. */
-  isSessionTurnInFlight?(sessionId: string): boolean | Promise<boolean>
   /** Recent provider tool actions owned by this session-page session. */
   recentActionsForAgent?(agentUserId: string): {
     actions: string[]

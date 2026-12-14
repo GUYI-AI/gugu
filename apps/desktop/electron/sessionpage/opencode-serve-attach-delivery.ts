@@ -178,10 +178,6 @@ export class OpencodeServeAttachSessionDelivery implements SessionpageDeliveryTa
     return serve.abort()
   }
 
-  isSessionTurnInFlight(sessionId: string): boolean {
-    return this.serves.get(sessionId)?.isTurnInFlight() ?? false
-  }
-
   releaseAgentClaim(agentUserId: string, preserveSessionId?: string): void {
     // A booting serve is released too: it is not a claim, but it IS a child process this adapter owns.
     const sessionId = [...this.bindings.values()].find((b) => b.agentUserId === agentUserId)?.sessionId

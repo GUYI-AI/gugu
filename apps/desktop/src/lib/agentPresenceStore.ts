@@ -1,3 +1,4 @@
+import { loadOnce } from './loadOnce'
 import { recordPresenceBatch } from './perfCounters'
 import { desktopIpc } from '../platform/desktopIpc'
 import { rendererLogger } from './log'
@@ -212,7 +213,7 @@ const heldOf = (entry: Entry): DeviceCommandHolding | null => entry.heldIn === e
 /** The next stay (@@@presence-stay): the one entry for another drawn device and another local binding alike. */
 function nextStay(entry: Entry): void { entry.stay += 1 }
 
-let connection: Promise<typeof import('./connection')> | null = null
+const loadConnection = loadOnce(() => import('./connection'))
 /**
  * @@@presence-after-channel - their channel was asked for, or fell, and has not been answered since: nothing is read yet.
  * Read before it stands, all would be read once more when it does. Stood, refused, not answered in time, no connection:
@@ -235,7 +236,7 @@ export function subscribeAgentPresenceChanges(userId: string): () => void {
   let stopped = false
   let unlisten: (() => void) | null = null
   channelAsked = true
-  void (connection ??= import('./connection')).then(({ listen }) => {
+  void loadConnection().then(({ listen }) => {
     if (stopped) return
     unlisten = listen(eventsChannel(userId), 'agent_presence_changed', (raw) => {
       const changed = readAgentPresenceChanged(raw)
@@ -477,7 +478,7 @@ const retryKey = (entry: Entry): string => `agent presence:${entry.agentUserId}`
 
 const batch = new Set<Entry>()
 let gathering: ReturnType<typeof setTimeout> | null = null
-let presenceClient: Promise<typeof import('./supabase')> | null = null
+const loadPresenceClient = loadOnce(() => import('./supabase'))
 
 /** A cell is read while somebody looks at it and it is not fresh: with what is asked for in the same task, or `within` this long. `looked`: somebody begins to. */
 function want(entry: Entry, within = 0, looked = false): void {
@@ -519,7 +520,7 @@ async function readPresence(due: readonly Entry[]): Promise<void> {
   let holdings: Record<string, DeviceCommandHolding> = {}, failure = ''
   try {
     // Reading presence is platform-independent; initialize browser auth only for network I/O.
-    const { dataClient } = await (presenceClient ??= import('./supabase'))
+    const { dataClient } = await loadPresenceClient()
     recordPresenceBatch(ids.length)
     const { data, error } = await dataClient.schema('identity').rpc('get_agent_presence_batch', { p_agent_user_ids: ids })
     if (error) throw new Error(error.message)
