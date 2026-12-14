@@ -139,8 +139,11 @@ export function isBrowserPageOccluded(placeholder: HTMLElement, rect: PageRect):
   return false;
 }
 
-/** Events after which the page may be painted differently with no DOM change: a style settled, the pointer or focus moved. */
-const RESTYLED_BY = ['transitionend', 'animationend', 'pointerover', 'pointerout', 'focusin', 'focusout'] as const;
+/**
+ * Events after which the page may be painted differently with no DOM change: a style settled, the pointer or focus moved,
+ * something scrolled (followBox only answers for a scroll that moved its own box).
+ */
+const RESTYLED_BY = ['transitionend', 'animationend', 'pointerover', 'pointerout', 'focusin', 'focusout', 'scroll'] as const;
 
 /** Under a stream of changes (an agent writing into the chat beside the page), at most one look per this long. */
 const BUSY_CHECK_MS = 250;

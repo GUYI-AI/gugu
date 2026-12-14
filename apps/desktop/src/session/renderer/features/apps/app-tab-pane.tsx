@@ -195,14 +195,24 @@ function useAppLayoutReports(
     const observer = new ResizeObserver(report);
     observer.observe(container);
     doc.addEventListener('visibilitychange', report);
-    doc.addEventListener('scroll', report, true);
+    // A scroll that moved the pane (what a scroll may bring over it is @@@occlusion-watch's, rate-limited): ❌ report on
+    // every scroll, an agent streaming beside it scrolls many times a second and each report hit-tests the page.
+    let at = '';
+    const scrolled = () => {
+      const box = container.getBoundingClientRect();
+      const now = `${box.left},${box.top}`;
+      if (now === at) return;
+      at = now;
+      report();
+    };
+    doc.addEventListener('scroll', scrolled, true);
     syncWatch();
     layoutTeardownRef.current = () => {
       reportLayoutRef.current = null;
       observer.disconnect();
       syncWatch();
       doc.removeEventListener('visibilitychange', report);
-      doc.removeEventListener('scroll', report, true);
+      doc.removeEventListener('scroll', scrolled, true);
     };
   }, [containerRef, webviewRef, syncWatch]);
 

@@ -120,6 +120,22 @@ it('does not hit-test a page on screen while nothing changes', async () => {
   await new Promise((resolve) => setTimeout(resolve, 1000));
   expect(hits).not.toHaveBeenCalled();
 
+  // A chat scrolling beside the page (an agent streaming): the page did not move, so at most the watcher's rate-limited
+  // looks, ❌ one hit test per scroll.
+  const chat = document.createElement('div');
+  chat.style.cssText = 'position:fixed;left:0;top:0;width:50px;height:50px;overflow:auto';
+  chat.innerHTML = '<div style="height:5000px"></div>';
+  document.body.append(chat);
+  await nextFrame();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  hits.mockClear();
+  for (let i = 1; i <= 30; i++) {
+    chat.scrollTop = i * 10;
+    await nextFrame();
+  }
+  expect(hits.mock.calls.length).toBeLessThanOrEqual(3 * 24);
+  chat.remove();
+
   // A menu hung on body is looked at in the next frame.
   const menu = document.createElement('div');
   menu.style.cssText = 'position:fixed;inset:100px;background:#000';
