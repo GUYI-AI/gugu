@@ -48,8 +48,7 @@ export function TopicDetailsMain({ chat, currentUserId, membersPage, onClose, on
   const memberIds = useUnifiedMembers(snapshot).map((member) => member.id)
   const total = snapshot ? snapshot.humans.length + snapshot.agents.length : null
 
-  if (page === 'members' && onClose) return membersPage(() => setPage('main'))
-  if (page === 'members') return (
+  if (page === 'members') return onClose ? membersPage(() => setPage('main')) : (
     <div className="flex min-h-0 flex-1 flex-col">
       <ButtonPrimitive data-testid="topic-details-back" onClick={() => setPage('main')}
         className="flex h-10 shrink-0 items-center gap-1 px-4 text-[length:var(--font-body)] text-[var(--muted-fg)] hover:text-[var(--fg)]">

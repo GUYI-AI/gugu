@@ -4,6 +4,12 @@ import { useMobileShell } from '@/hooks/useMobileShell'
 import { DropdownMenu, MenuItem } from '../ui/Menu'
 import { messageForUser } from '@/lib/userFacingError'
 
+function failureButtonTypography(mobile: boolean) {
+  return mobile
+    ? { fontSize: '.75rem', lineHeight: '1rem', fontWeight: 500 }
+    : { fontSize: 'var(--font-caption)', lineHeight: 'var(--lh-caption)' }
+}
+
 /** Shared failed-message disclosure, including the existing touch menu. */
 export function FailedSendStatus({ reason, label, onRetry, onDiscard }: {
   reason?: string | null; label?: string; onRetry?: () => void; onDiscard?: () => void
@@ -19,8 +25,7 @@ export function FailedSendStatus({ reason, label, onRetry, onDiscard }: {
       style={{ display: 'inline-flex', alignItems: 'center', flexDirection: mobile ? 'column' : undefined, justifyContent: mobile ? 'center' : undefined, gap: mobile ? 2 : 4, border: 'none', cursor: 'pointer',
         background: 'transparent', padding: mobile ? '4px 6px' : '1px 4px',
         minHeight: mobile ? 44 : undefined, minWidth: 0, borderRadius: mobile ? 16 : 'var(--radius-control)', flexShrink: mobile ? 1 : 0,
-        color: 'var(--danger-fg)', fontSize: mobile ? '.75rem' : 'var(--font-caption)',
-        lineHeight: mobile ? '1rem' : 'var(--lh-caption)', fontWeight: mobile ? 500 : undefined, whiteSpace: 'nowrap', maxWidth: '100%' }}>
+        color: 'var(--danger-fg)', ...failureButtonTypography(mobile), whiteSpace: 'nowrap', maxWidth: '100%' }}>
       <svg width={mobile ? 16 : 13} height={mobile ? 16 : 13} viewBox="0 0 15 15" fill="none" style={{ display: 'block', flexShrink: 0 }}>
         <circle cx="7.5" cy="7.5" r="6" stroke="var(--danger)" strokeWidth="1.5" />
         <path d="M7.5 4.2v3.6" stroke="var(--danger)" strokeWidth="1.5" strokeLinecap="round" />

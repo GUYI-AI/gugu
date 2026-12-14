@@ -118,22 +118,23 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
           {READING_ZOOM[kind] ? <><DropdownMenuSeparator /><ZoomMenuRow kind={READING_ZOOM[kind]} view={zoomView} /></> : null}
         </DropdownMenuContent>
       </DropdownMenu>} /> : null)()
+  function renderMobileHeader() {
+    // Mobile title metadata uses an extension and a known size. An unread size must not look like an empty file.
+    const extension = /\.([A-Za-z0-9]{1,8})$/.exec(file.fileName)?.[1]?.toUpperCase()
+    const meta = [extension, file.sizeBytes > 0 ? formatAttachmentSize(file.sizeBytes) : undefined].filter(Boolean).join(metadataSeparator())
+    return <PaneHeader mobile className="gg-phone-file-head" title={selection.buttons || <span className="gg-pane-title-stack">
+      <h2 className="gg-pane-title">{file.fileName}</h2>
+      {(meta || connection) ? <span data-testid="message-file-preview-meta" className="gg-pane-meta">
+        {meta && <span>{meta}</span>}{meta && connection ? ' ' : null}{connection}</span> : null}
+    </span>}
+      leading={<IconButton size="lg" aria-label={t(onBack ? 'common.back' : 'common.close')} data-phone-page-back={onBack ? '' : undefined} onClick={dismiss}>{onBack ? <ChevronLeft /> : <X />}</IconButton>}
+      actions={<>{!selection.buttons && actions.map(item => <IconButton key={item.key} size="lg" aria-label={item.label} title={item.label} disabled={item.disabled} onClick={item.onSelect}><item.icon /></IconButton>)}
+        {viewerRef && <MobileFileContextMenu label={translate('tabs.more')} />}</>} />
+  }
   function renderHeader() {
     // The tab already owns the file title and close action. A second header would repeat both.
     if (tabbed && !mobile) return null
-    if (mobile) {
-      // Mobile title metadata uses an extension and a known size. An unread size must not look like an empty file.
-      const extension = /\.([A-Za-z0-9]{1,8})$/.exec(file.fileName)?.[1]?.toUpperCase()
-      const meta = [extension, file.sizeBytes > 0 ? formatAttachmentSize(file.sizeBytes) : undefined].filter(Boolean).join(metadataSeparator())
-      return <PaneHeader mobile className="gg-phone-file-head" title={selection.buttons || <span className="gg-pane-title-stack">
-        <h2 className="gg-pane-title">{file.fileName}</h2>
-        {(meta || connection) ? <span data-testid="message-file-preview-meta" className="gg-pane-meta">
-          {meta && <span>{meta}</span>}{meta && connection ? ' ' : null}{connection}</span> : null}
-      </span>}
-        leading={<IconButton size="lg" aria-label={t(onBack ? 'common.back' : 'common.close')} data-phone-page-back={onBack ? '' : undefined} onClick={dismiss}>{onBack ? <ChevronLeft /> : <X />}</IconButton>}
-        actions={<>{!selection.buttons && actions.map(item => <IconButton key={item.key} size="lg" aria-label={item.label} title={item.label} disabled={item.disabled} onClick={item.onSelect}><item.icon /></IconButton>)}
-          {viewerRef && <MobileFileContextMenu label={translate('tabs.more')} />}</>} />
-    }
+    if (mobile) return renderMobileHeader()
     return <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '16px 18px 12px', borderBottom: '1px solid var(--border-subtle)', flexShrink: 0 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
         {onBack ? <IconButton size="md" aria-label={t('common.back')} onClick={onBack}><ChevronLeft size={18} /></IconButton> : <FileMark name={file.fileName} mime={file.mimeType} size={18} />}
@@ -154,11 +155,14 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
     </div>
     {(!loading && !error || file.sizeBytes !== 0) && <div style={{ padding: '0 18px 10px', color: 'var(--text-secondary)', fontSize: 'var(--font-caption)', flexShrink: 0 }}>{formatAttachmentSize(file.sizeBytes)}{file.mimeType ? ` (${file.mimeType})` : ''}</div>}</>
   }
-  function renderContent() {
+  function renderLoading() {
     // Short local reads can finish before a loading label is useful. Keep the content area quiet until the reader exposes progress.
-    if (loading) return loadingQuiet ? quietPreview : <div style={statusStyle} data-testid="message-file-preview-loading">
+    return loadingQuiet ? quietPreview : <div style={statusStyle} data-testid="message-file-preview-loading">
       {loadingLabel ?? t('chatArea.filePreview.loading')}{loadingFraction !== undefined ? <progress className="gg-progress" aria-label={loadingLabel ?? t('chatArea.filePreview.loading')} value={loadingFraction} max={1} /> : null}
     </div>
+  }
+  function renderContent() {
+    if (loading) return renderLoading()
     const unreadable = unreadableAction ? <div>{unreadableAction}</div> : null
     // Offer a manual read again only after automatic recovery is exhausted.
     if (failure) return <div style={{ ...statusStyle, color: 'var(--danger-fg)' }}><p role="alert">{failure}</p>

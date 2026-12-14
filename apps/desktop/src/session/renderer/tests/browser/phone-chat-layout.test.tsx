@@ -100,38 +100,23 @@ function listedChats(active: Row, group: Row, source: Row | null = group) {
 }
 const noop = () => {}
 const done = async () => {}
-async function mount(kind: Chat, view: View, mobile = true, language: 'en-US' | 'zh-CN' = 'en-US', theme: 'light' | 'dark' = 'light', members = false, source?: Row | null, dimensions?: { width: number; height: number }) {
-  const width = dimensions?.width ?? (mobile ? view === 'actions' ? 430 : 375 : 1100)
-  await page.viewport(width, dimensions?.height ?? 812)
-  const en = language === 'en-US'
-  writeThemePreference(theme)
-  setLocalePreference(language)
-  await i18n.changeLanguage(language)
-  if (mobile) document.documentElement.setAttribute('data-phone-root', '')
-  harness = createReactHarness()
-  const group = chat({ id: 'group', kind: 'group', name: en ? 'Design' : '设计组' })
-  const active = kind === 'topic' ? chat({ ...group, id: 'topic', kind, name: en ? 'Colors' : '配色', source_chat_id: group.id })
-    : kind === 'dm' ? chat({ ...group, id: 'dm', kind, name: 'Alex', peer_user_id: 'reader' }) : group
-  const shownRoster = dimensions && members && kind === 'group' ? profileRoster : roster
-  const state = chatWindowStub()
-  const created = new Date()
-  created.setHours(9, 41, 0, 0)
-  const rows = view === 'messages' || view === 'failure' ? [0, 5].map(minute => message({
-    id: 'text-' + minute, chat_id: active.id, seq: minute + 1, sender_user_id: dimensions && minute === 5 ? 'user-1' : 'reader', is_mine: !!dimensions && minute === 5,
-    created_at: new Date(created.getTime() + 60000 * minute).toISOString(),
-    ...(view === 'failure' && minute === 5 ? { local_send_state: 'failed' as const, local_send_retryable: true } : {}),
-    content: minute ? en ? 'See you at ten.' : '十点见。' : en ? 'The samples arrived.' : '样品到了。',
-  })) : []
-  state.write(active.id, () => rows)
-  const snapshot = state.conversations.read(active.id)
-  const settled: ConversationSnapshot = { ...snapshot, loading: false, openSettled: true,
-    activeThreadRootId: kind === 'thread' ? 'root' : null, threadMessages: kind === 'thread' ? rows : [] }
-  const onTogglePinned = vi.fn(done)
-  const onSetNotificationLevel = vi.fn(done)
-  const onOpenApp = vi.fn()
-  const onCloseApps = vi.fn()
+function fixturePanel({ view, kind, active, group, mobile, width, members, shownRoster,
+  onTogglePinned, onSetNotificationLevel, onOpenApp, onCloseApps }: {
+  view: View
+  kind: Chat
+  active: Row
+  group: Row
+  mobile: boolean
+  width: number
+  members: boolean
+  shownRoster: GroupCollabSnapshot
+  onTogglePinned: () => Promise<void>
+  onSetNotificationLevel: () => Promise<void>
+  onOpenApp: () => void
+  onCloseApps: () => void
+}) {
   const receiptHandle = Popover.createHandle<string>()
-  const panel = view === 'details' ? <ChatSettingsPanel activeChat={active} initialPage={members ? 'members' : undefined} messages={[]} mobile={mobile} currentUserId="user-1"
+  return view === 'details' ? <ChatSettingsPanel activeChat={active} initialPage={members ? 'members' : undefined} messages={[]} mobile={mobile} currentUserId="user-1"
     memberProfiles={shownRoster.humans.map(person => ({ ...person, displayName: person.id === 'reader' ? 'Alex' : 'Kai', avatar: null, email: null }))}
     groupCollabSnapshot={kind === 'dm' ? null : shownRoster} onClose={noop} groupAgentStatuses={{}} onSetNotificationLevel={onSetNotificationLevel}
     onTogglePinned={onTogglePinned} onReloadGroupCollab={done} onLeaveGroup={done} onDissolveGroup={done} />
@@ -162,6 +147,51 @@ async function mount(kind: Chat, view: View, mobile = true, language: 'en-US' | 
     </div></div>
     : <div className="flex min-h-0 min-w-0 flex-[1_1_auto]"><ChatAreaPanel mobile={mobile} imPage chatId={active.id} navigationTarget onBack={noop} />
       {view === 'search' && <PhoneMessageSearch />}</div>
+}
+
+function fixtureMessages(chatId: string, view: View, en: boolean, signedViewport: boolean) {
+  const created = new Date()
+  created.setHours(9, 41, 0, 0)
+  if (view !== 'messages' && view !== 'failure') return []
+  return [0, 5].map(minute => message({
+    id: 'text-' + minute, chat_id: chatId, seq: minute + 1, sender_user_id: signedViewport && minute === 5 ? 'user-1' : 'reader', is_mine: signedViewport && minute === 5,
+    created_at: new Date(created.getTime() + 60000 * minute).toISOString(),
+    ...(view === 'failure' && minute === 5 ? { local_send_state: 'failed' as const, local_send_retryable: true } : {}),
+    content: minute ? en ? 'See you at ten.' : '十点见。' : en ? 'The samples arrived.' : '样品到了。',
+  }))
+}
+
+function fixtureViewportWidth(view: View, mobile: boolean, width?: number) {
+  if (width !== undefined) return width
+  if (!mobile) return 1100
+  return view === 'actions' ? 430 : 375
+}
+
+async function mount(kind: Chat, view: View, mobile = true, language: 'en-US' | 'zh-CN' = 'en-US', theme: 'light' | 'dark' = 'light', members = false, source?: Row | null, dimensions?: { width: number; height: number }) {
+  const width = fixtureViewportWidth(view, mobile, dimensions?.width)
+  await page.viewport(width, dimensions?.height ?? 812)
+  const en = language === 'en-US'
+  writeThemePreference(theme)
+  setLocalePreference(language)
+  await i18n.changeLanguage(language)
+  if (mobile) document.documentElement.setAttribute('data-phone-root', '')
+  harness = createReactHarness()
+  const group = chat({ id: 'group', kind: 'group', name: en ? 'Design' : '设计组' })
+  const active = kind === 'topic' ? chat({ ...group, id: 'topic', kind, name: en ? 'Colors' : '配色', source_chat_id: group.id })
+    : kind === 'dm' ? chat({ ...group, id: 'dm', kind, name: 'Alex', peer_user_id: 'reader' }) : group
+  const shownRoster = dimensions && members && kind === 'group' ? profileRoster : roster
+  const state = chatWindowStub()
+  const rows = fixtureMessages(active.id, view, en, !!dimensions)
+  state.write(active.id, () => rows)
+  const snapshot = state.conversations.read(active.id)
+  const settled: ConversationSnapshot = { ...snapshot, loading: false, openSettled: true,
+    activeThreadRootId: kind === 'thread' ? 'root' : null, threadMessages: kind === 'thread' ? rows : [] }
+  const onTogglePinned = vi.fn(done)
+  const onSetNotificationLevel = vi.fn(done)
+  const onOpenApp = vi.fn()
+  const onCloseApps = vi.fn()
+  const panel = fixturePanel({ view, kind, active, group, mobile, width, members, shownRoster,
+    onTogglePinned, onSetNotificationLevel, onOpenApp, onCloseApps })
   const host = harness.container
   host.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;background:var(--bg);color:var(--fg)'
   await renderWithAppProviders(harness, <ThemeProvider><LocalizationProvider>

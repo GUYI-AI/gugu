@@ -124,7 +124,7 @@
   height: 100%;
   opacity: 0;
 }
-.gg-room-manage .gg-room-manage-policy:has(> select:focus-visible) {
+.gg-room-manage .gg-room-manage-policy:has(> select:focus-visible:not([data-pointer-focus])) {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }

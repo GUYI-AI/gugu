@@ -182,6 +182,11 @@ type MemberProfileCardProps = {
   fill?: boolean
 }
 
+function profileAvatarSize(phone: boolean, isSingle: boolean) {
+  if (!phone) return 56
+  return isSingle ? 64 : 44
+}
+
 export function MemberProfileCard(props: MemberProfileCardProps) {
   const { member, onOpenChat, fill = false } = props
   const { t } = useTranslation(['contacts', 'messaging'])
@@ -214,7 +219,7 @@ export function MemberProfileCard(props: MemberProfileCardProps) {
 
   // Keep the actual avatar at the card's size; badges must remain outside its bounds. One size for people and agents.
   const groupPhone = phone && !isSingle
-  const avatarSize = groupPhone ? 44 : phone ? 64 : 56
+  const avatarSize = profileAvatarSize(phone, isSingle)
   const listenHeading = t('profile.listenModeDescription')
 
   return (

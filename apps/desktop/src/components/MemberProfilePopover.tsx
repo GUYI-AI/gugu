@@ -72,6 +72,13 @@ export function MemberProfileRoot({ handle, onOpenChange, children }: {
 }
 
 /** The card layer inside a `MemberProfileRoot` (a bottom sheet on the phone). */
+function withProfileDetails(member: ActiveMemberProfile['member'], details: Pick<ActiveMemberProfile['member'], 'displayName' | 'bio' | 'email'>) {
+  const { displayName, bio, email } = details
+  return bio !== member.bio || email !== member.email || displayName !== member.displayName
+    ? { ...member, ...details }
+    : member
+}
+
 export function MemberProfilePopover({
   profile,
   onClose: _onClose,
@@ -110,9 +117,7 @@ export function MemberProfilePopover({
   const bio = held ? held.bio : isSelf ? user.bio ?? null : null
   const email = profile.member.email ?? (isSelf ? user.email : null)
   const displayName = identitiesById[profile.member.id]?.display_name ?? profile.member.displayName
-  const enrichedMember = bio !== profile.member.bio || email !== profile.member.email || displayName !== profile.member.displayName
-    ? { ...profile.member, displayName, bio, email }
-    : profile.member
+  const enrichedMember = withProfileDetails(profile.member, { displayName, bio, email })
   const shownName = useShownAgentName({ name: displayName, createdAt: profile.member.type === 'agent' ? identitiesById[profile.member.id]?.created_at ?? undefined : undefined })
   const side = profile.preferredSide ?? 'left'
   const mobile = useMobileShell()
