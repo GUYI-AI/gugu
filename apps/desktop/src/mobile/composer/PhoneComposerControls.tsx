@@ -4,6 +4,7 @@ import { Dialog } from '@/components/ui/Dialog'
 import { Button } from '@/components/ui/Button'
 import { IconButton } from '@/components/ui/IconButton'
 import { ChevronLeft, X } from '@/lib/icons'
+import { PhoneBottomSheetHeader } from '../PhoneBottomSheetHeader'
 import { useBackLayer } from '@/components/ui/sheetStack'
 import { preserveComposerFocus, preservePanelComposerFocus } from './composer-focus'
 import '../../components/session-watch/create-controls-catalog'
@@ -91,6 +92,14 @@ export function PhoneComposerSheet({ open, onClose, onBack, title, titleCount, c
       window.removeEventListener('resize', measure)
     }
   }, [open, measure])
+  const back = onBack && <IconButton size="lg" aria-label={t('back')} className="gg-phone-composer-sheet-back" data-phone-page-back=""
+    data-testid={`${testId}-back`}
+    onPointerDown={preserveComposerFocus} onMouseDown={preserveComposerFocus} onClick={onBack}><ChevronLeft /></IconButton>
+  const closeButtonProps = {
+    'data-testid': `${testId}-close`, onPointerDown: preserveComposerFocus, onMouseDown: preserveComposerFocus,
+  }
+  const heading = <>{title}{titleCount !== undefined && <span className="gg-phone-composer-sheet-count">{titleCount}</span>}</>
+  const titleLabel = titleCount === undefined ? undefined : `${title} ${titleCount}`
   return <Dialog.Root open={open} modal={false} disablePointerDismissal onOpenChange={(next, details) => {
     if (next) return
     if (details.reason === 'escape-key' && onBack) { details.cancel(); onBack(); return }
@@ -103,16 +112,13 @@ export function PhoneComposerSheet({ open, onClose, onBack, title, titleCount, c
         // Controlled opens can have no Base UI trigger metadata; start on the frame unless opened by keyboard.
         initialFocus={interaction => interaction === 'keyboard' ? true : popup.current} finalFocus={false} aria-modal={false}
         onPointerDownCapture={preservePanelComposerFocus} onMouseDownCapture={preservePanelComposerFocus}>
-        {!compact && <div className="gg-phone-composer-sheet-handle" aria-hidden="true" />}
-        <div className="gg-phone-composer-sheet-head">
-          {onBack && <IconButton size="lg" aria-label={t('back')} className="gg-phone-composer-sheet-back" data-phone-page-back=""
-            data-testid={`${testId}-back`}
-            onPointerDown={preserveComposerFocus} onMouseDown={preserveComposerFocus} onClick={onBack}><ChevronLeft /></IconButton>}
-          <Dialog.Title aria-label={titleCount === undefined ? undefined : `${title} ${titleCount}`}>{title}{titleCount !== undefined && <span className="gg-phone-composer-sheet-count">{titleCount}</span>}</Dialog.Title>
+        {compact ? <div className="gg-phone-composer-sheet-head">
+          {back}
+          <Dialog.Title aria-label={titleLabel}>{heading}</Dialog.Title>
           <IconButton size="lg" aria-label={t('close')} className="gg-phone-composer-sheet-close"
-            data-testid={`${testId}-close`}
-            onPointerDown={preserveComposerFocus} onMouseDown={preserveComposerFocus} onClick={onClose}><X /></IconButton>
-        </div>
+            onClick={onClose} {...closeButtonProps}><X /></IconButton>
+        </div> : <PhoneBottomSheetHeader leading={back} title={<Dialog.Title render={<span />} aria-label={titleLabel}>{heading}</Dialog.Title>}
+          onClose={onClose} closeLabel={t('close')} closeButtonProps={closeButtonProps} />}
         <div className="gg-phone-composer-sheet-list">{children}</div>
         {footer && <div className="gg-phone-composer-sheet-footer">{footer}</div>}
       </Dialog.Popup>

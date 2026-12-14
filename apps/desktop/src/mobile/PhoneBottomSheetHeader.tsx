@@ -1,0 +1,34 @@
+import type { ComponentProps, ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+import { IconButton } from '@/components/ui/IconButton'
+import { X } from '@/lib/icons'
+import { PhoneSheetHandle } from './PhoneSheetHandle'
+import './phone-bottom-sheet-header.css'
+
+interface PhoneBottomSheetHeaderProps {
+  title: ReactNode
+  titleId?: string
+  onClose: () => void
+  disabled?: boolean
+  closeLabel?: string
+  leading?: ReactNode
+  closeButtonProps?: Pick<ComponentProps<typeof IconButton>, 'onPointerDown' | 'onMouseDown'> & { 'data-testid'?: string }
+}
+
+/** The first child of a phone bottom sheet. The visible grip and close key share the same dismissal. */
+export function PhoneBottomSheetHeader({ title, titleId, onClose, disabled, closeLabel, leading, closeButtonProps }: PhoneBottomSheetHeaderProps) {
+  const { t } = useTranslation()
+  return (
+    <header className="gg-phone-bottom-sheet-header">
+      <PhoneSheetHandle onDismiss={onClose} disabled={disabled} />
+      <div className="gg-phone-bottom-sheet-title-row" data-leading={leading ? 'true' : undefined}>
+        {leading}
+        <h2 id={titleId}>{title}</h2>
+        <IconButton className="gg-phone-bottom-sheet-close" aria-label={closeLabel ?? t('dialog.close')}
+          disabled={disabled} onClick={onClose} {...closeButtonProps}>
+          <X size={22} />
+        </IconButton>
+      </div>
+    </header>
+  )
+}

@@ -53,7 +53,6 @@
 
 .gg-phone-composer-shade { position: fixed; z-index: var(--z-modal); background: var(--bg-overlay-soft); left: var(--phone-control-left, 0px); top: var(--phone-control-top, 0px); width: var(--phone-control-width, 100dvw); height: var(--phone-control-height, 100dvh); }
 .gg-phone-composer-sheet { position: fixed; z-index: var(--z-modal); display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding: 0; border: 0; border-radius: 20px; background: var(--muted); color: var(--fg); box-shadow: var(--shadow-menu); outline: none; animation: gg-phone-composer-sheet-in 180ms ease-out; left: var(--phone-control-left, 12px); top: var(--phone-control-top, calc(100dvh - 8px)); width: var(--phone-control-width, calc(100dvw - 24px)); max-height: var(--phone-control-max-height, 500px); transform: translateY(-100%); }
-.gg-phone-composer-sheet-handle { flex: 0 0 4px; width: 34px; margin: 8px auto 0; border-radius: 2px; background: var(--border-strong); }
 .gg-phone-composer-sheet-head { display: flex; align-items: center; justify-content: space-between; min-height: 52px; gap: 8px; padding: 0 12px 0 16px; }
 .gg-phone-composer-sheet-head > h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-body); font-weight: 500; color: var(--text-secondary); }
 .gg-phone-composer-sheet-count { margin-inline-start: 6px; font-weight: 400; color: var(--text-secondary); }
@@ -94,17 +93,6 @@
   border-radius: 32px; background: var(--bg);
   box-shadow: inset 0 0 0 1px var(--border-strong), var(--shadow-menu);
 }
-.gg-phone-task-picker .gg-phone-composer-sheet-handle {
-  width: 36px; margin-top: 11px; background: var(--border-strong);
-}
-.gg-phone-task-picker .gg-phone-composer-sheet-head {
-  min-height: 52px; padding-inline: 20px;
-}
-.gg-phone-task-picker .gg-phone-composer-sheet-head > h2 {
-  color: var(--fg); font-weight: 650;
-}
-.gg-phone-task-picker .gg-phone-composer-sheet-close::before { display: none; }
-.gg-phone-task-picker .gg-phone-composer-sheet-close > svg { width: 20px; height: 20px; }
 .gg-phone-task-picker .gg-phone-composer-sheet-list { padding-inline: 12px; }
 .gg-phone-task-picker:not(.gg-phone-place-browse) .gg-phone-composer-choice { min-height: 48px; }
 .gg-phone-task-picker .gg-phone-composer-sheet-footer { border-top: 0; padding-inline: 12px; }
@@ -122,6 +110,5 @@
 .gg-phone-place-sheet .gg-phone-composer-choice { padding-block: 4px; }
 .gg-phone-place-sheet .gg-phone-composer-search { padding-inline: 8px; }
 .gg-phone-place-browse { height: var(--phone-control-max-height, 500px); }
-.gg-phone-place-browse .gg-phone-composer-sheet-handle { margin-top: 8px; }
 .gg-phone-place-browse .gg-phone-composer-sheet-list { display: flex; flex-direction: column; overflow: hidden; padding-inline: 8px; }
 .gg-phone-place-browse ul button { gap: 10px; }

@@ -96,7 +96,7 @@ it('the phone occupation sheet preserves the custom identity draft and explicit 
   await page.getByTestId('settings-account-occupation').click();
   await expect.element(sheet).toBeVisible();
   const popup = document.querySelector('[data-testid="settings-account-occupation-sheet"]')!;
-  expect(popup.querySelector('.gg-phone-composer-sheet-handle')).not.toBeNull();
+  expect(popup.querySelector('.gg-phone-bottom-sheet-header .gg-phone-sheet-drag-handle')).not.toBeNull();
   expect(popup.querySelector('[data-option-value=""]')?.getAttribute('aria-checked')).toBe('true');
   await page.elementLocator(popup.querySelector('[data-option-value="other"]')!).click();
   const custom = page.getByTestId('settings-account-occupation-other');

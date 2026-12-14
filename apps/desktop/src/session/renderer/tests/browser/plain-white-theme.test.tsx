@@ -70,7 +70,7 @@ it('sets and reads back the phone language through the bottom sheet', async () =
     await trigger.click()
     await expect.element(sheet).toBeVisible()
     const popup = document.querySelector('[data-testid="settings-language-sheet"]')!
-    expect(popup.querySelector('.gg-phone-composer-sheet-handle')).not.toBeNull()
+    expect(popup.querySelector('.gg-phone-bottom-sheet-header .gg-phone-sheet-drag-handle')).not.toBeNull()
     expect(popup.querySelector('[data-option-value="zh-CN"]')?.getAttribute('aria-checked')).toBe('true')
     await page.elementLocator(popup.querySelector('[data-option-value="en-US"]')!).click()
     await vi.waitFor(() => expect(getLocaleSnapshot().preference).toBe('en-US'))
