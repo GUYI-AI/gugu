@@ -285,15 +285,26 @@ export function DevicesSection({
         </div>
         <DeviceMachineArchive expanded={archiveOpen} onExpand={setArchiveOpen} count={visibleArchived.length} listClassName={DEVICE_LIST_CLASS}>{visibleArchived.map(renderRow)}</DeviceMachineArchive>
       </SettingsGroup>}
-      {!addingServer && (!showTools || mobile) && <NoOtherDevice footer={showTools} />}
-
-      {showTools && visible.length === 0 && (
-        <div className="text-[length:var(--font-body)] text-[var(--muted-fg)]" data-testid="settings-devices-no-match">{t('devices.noMatch')}</div>
-      )}
+      <DeviceListMessages addingServer={Boolean(addingServer)} mobile={mobile} showTools={showTools} visibleCount={visible.length} />
 
       {dialogs}
     </SettingsPage>
   )
+}
+
+function DeviceListMessages({ addingServer, mobile, showTools, visibleCount }: {
+  addingServer: boolean
+  mobile: boolean
+  showTools: boolean
+  visibleCount: number
+}) {
+  const { t } = useTranslation('settings')
+  return <>
+    {!addingServer && (!showTools || mobile) && <NoOtherDevice footer={showTools} />}
+    {showTools && visibleCount === 0 && (
+      <div className="text-[length:var(--font-body)] text-[var(--muted-fg)]" data-testid="settings-devices-no-match">{t('devices.noMatch')}</div>
+    )}
+  </>
 }
 
 /** Said only of a list that was read. */
