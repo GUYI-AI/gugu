@@ -247,3 +247,33 @@ it('before its retries are spent, returns and served requests leave a failed loa
     expect(sent).toEqual(['from a'])
   } finally { vi.useRealTimers() }
 })
+
+it('with the last retry still waiting, a return or a served request does not take its place', async () => {
+  vi.useFakeTimers()
+  try {
+    freshLink()
+    const storage = memoryStorage()
+    storage.rows.set('a/n1', { accountId: 'a', id: 'n1', kind: 'note', lane: 'notes', order: 1, dependsOn: [], payload: { text: 'from a' }, state: 'queued', attempts: 0, rev: 0 } as never)
+    const list = storage.list
+    let broken = true
+    let reads = 0
+    storage.list = async (id) => {
+      if (id === 'a') { reads += 1; if (broken) throw new DOMException('The database connection is closing.', 'InvalidStateError') }
+      return list(id)
+    }
+    const sent: string[] = []
+    box = createOutbox({ storage, account: fakeAccount('a') })
+    box.register({ name: 'note', lane: () => 'notes', async send(item) { sent.push((item.payload as { text: string }).text) } })
+    await expect(box.loaded()).rejects.toThrow('closing')
+    await vi.advanceTimersByTimeAsync(5_010)
+    expect(reads).toBe(3)
+    link.request()('served')
+    link.appReturned()
+    await vi.advanceTimersByTimeAsync(30)
+    expect(reads).toBe(3)
+    broken = false
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(reads).toBe(4)
+    expect(sent).toEqual(['from a'])
+  } finally { vi.useRealTimers() }
+})

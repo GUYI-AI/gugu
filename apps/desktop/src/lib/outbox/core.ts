@@ -617,10 +617,11 @@ export function createOutbox(deps: {
   }
 
   const stopAccount = deps.account.onChange((next) => switchAccount(next))
-  // Only once its retries are spent (before that the timer has it), a failed load runs again when the person comes back, the link does (`recover`) or any request is
+  // Only once its retries are spent, the last one run and failed too (`loadRetries` counts each failure, so it passes the
+  // length only then; before that the timer has it), a failed load runs again when the person comes back, the link does (`recover`) or any request is
   // served: once for the current account, merged with any caller or kick, never on a timer.
   const loadAgainIfFailed = () => {
-    if (loadFailed && loadRetries >= LOAD_RETRY_MS.length && account && !disposed) void currentLoad().catch(() => undefined)
+    if (loadFailed && loadRetries > LOAD_RETRY_MS.length && account && !disposed) void currentLoad().catch(() => undefined)
   }
   const stopServed = link.onServed(() => { loadAgainIfFailed(); backendServed() })
   const stopReturn = link.onReturn(loadAgainIfFailed)
