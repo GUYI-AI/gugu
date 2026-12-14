@@ -133,7 +133,7 @@ export const opencodeSessionBundleDescriptor = {
           + '两个字符 + 回车,隔 N ms 再写一段 bracketed paste + 回车,唯一自变量是 N,看 TUI 的排队列表:'
           + '0/10ms 并成一条(「d10SEP-10」),15/20/25/30/100/300ms 都是两条(15/20/25 各测两次)⇒ 阈值落在 10–15ms 之间。'
           + '30 = 在首个通过值 15ms 之上留一倍余量,与 Codex 同法。'
-          + '重测:同样扫 N;判据 keystroke-injection.test.ts 里「keeps OpenCode's declared separation after a person's Enter」那一格。',
+          + '重测:同样扫 N;判据 keystroke-injection.test.ts 里「keeps OpenCode\'s declared separation after a person\'s Enter」那一格。',
       },
     },
   },
