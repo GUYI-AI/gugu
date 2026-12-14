@@ -540,9 +540,9 @@ export class TurnFold {
   }
 
   /**
-   * @@@written-after-dispose - Settles once no stored-turn write is in flight. After `dispose` no new write starts, but
-   * one already writing goes on (a directory made, a file renamed into it): whoever removes the store waits for this
-   * first, or the write lands in a directory being removed.
+   * @@@written-after-dispose - Settles once the stored-turn write chain is quiet. After `dispose`, a queued segment
+   * cannot enter the write loop. A segment already in that loop can still finish or retry: wait for it before
+   * removing the store, or it can recreate the directory.
    */
   async whenWritten(): Promise<void> {
     for (let seen: Promise<void> | null = null; seen !== this.writes;) {
