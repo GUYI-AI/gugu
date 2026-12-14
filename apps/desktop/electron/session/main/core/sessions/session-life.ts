@@ -143,6 +143,17 @@ interface RecoveryObservation {
 }
 
 function same(a: Gen, b: Gen): boolean { return a.auth === b.auth && a.attempt === b.attempt; }
+/** A creation's start (its run `gen`, once seen) read from `life`: bound, ended, its identity's failure, or null meanwhile. */
+function startIdentity(life: Life, gen: Gen | null): 'bound' | 'ended' | Error | null {
+  if (life.kind === 'starting' || life.kind === 'ready') {
+    if (life.gen !== gen) return 'ended';
+    return life.kind === 'ready' || life.progress.at !== 'identity' ? 'bound' : null;
+  }
+  if (life.kind === 'failed') return life.hold.reason === 'start-failed' && life.hold.stage !== 'identity' ? 'bound'
+    : Object.assign(new Error(life.hold.cause.message), { name: life.hold.cause.name, cause: life.hold.cause });
+  // The creation's start may not be applied yet; a stopping run settles in what it stops into.
+  return life.kind === 'stopping' || life.kind === 'dormant' && life.hold === null && gen === null ? null : 'ended';
+}
 function terminal(life: Life): boolean { return life.kind === 'dormant' || life.kind === 'failed' || life.kind === 'archived'; }
 /**
  * A failed or unknown row is settled: nothing sends it again and its source already heard the outcome. A person may let it
@@ -555,17 +566,10 @@ export class SessionLife {
     const outcome = new Promise<'bound' | 'ended'>((resolve, reject) => {
       let gen: Gen | null = null;
       settle = (life) => {
-        if (life.kind === 'starting' || life.kind === 'ready') {
-          gen ??= life.gen;
-          if (life.gen !== gen) return (resolve('ended'), true);
-          return life.kind === 'ready' || life.progress.at !== 'identity' ? (resolve('bound'), true) : false;
-        }
-        if (life.kind === 'failed') {
-          if (life.hold.reason === 'start-failed' && life.hold.stage !== 'identity') return (resolve('bound'), true);
-          return (reject(Object.assign(new Error(life.hold.cause.message), { name: life.hold.cause.name, cause: life.hold.cause })), true);
-        }
-        // The creation's start may not be applied yet; a stopping run settles in what it stops into.
-        return life.kind === 'stopping' || life.kind === 'dormant' && life.hold === null && gen === null ? false : (resolve('ended'), true);
+        if (life.kind === 'starting' || life.kind === 'ready') gen ??= life.gen;
+        const outcome = startIdentity(life, gen);
+        if (outcome instanceof Error) reject(outcome); else if (outcome) resolve(outcome);
+        return outcome !== null;
       };
     });
     if (!settle(this.entry(sessionId).life)) (this.startWaiters.get(sessionId) ?? this.startWaiters.set(sessionId, new Set()).get(sessionId)!).add(settle);
@@ -922,8 +926,8 @@ export class SessionLife {
       if (!startFailed) entry.step = null;
     }
     const removed = effects.some(effect => effect.e === 'remove');
-    if (removed || life.kind === 'archived') this.settleStartWaiters(sessionId, hydrateLife({ archived: true, hold: null }));
     if (removed) {
+      this.settleStartWaiters(sessionId, hydrateLife({ archived: true, hold: null }));
       oldRun?.unlisten?.();
       this.ports.store(sessionId).remove(sessionId);
       this.entries.delete(sessionId);
