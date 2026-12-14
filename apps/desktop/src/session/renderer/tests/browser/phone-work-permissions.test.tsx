@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
+import { bindDocumentKeys } from '@renderer/lib/commands/keyboard-dispatcher'
 import { page, userEvent } from 'vitest/browser'
 import { observer } from 'mobx-react-lite'
 import { SessionConversation } from '@/components/session-watch/SessionConversation'
@@ -240,7 +241,9 @@ it('keeps one permission control in Work while editing, blurring and clearing th
   await page.getByTestId('chat-composer-expressions').click()
   await expect.element(page.getByTestId('chat-composer-expression-panel')).toBeVisible()
   expect(workShown()).toBe(false)
+  const unbind = bindDocumentKeys(document)
   await userEvent.keyboard('{Escape}')
   await until('Work returns after the picker closes', workShown)
+  unbind()
   expect(bottomPermissionShown()).toBe(false)
 })

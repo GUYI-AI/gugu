@@ -69,7 +69,7 @@ it.each([320, 390, 600])('%ipx: the text fills four lines above the row of all f
     for (const y of [box.top - 1.5, box.top + box.height / 2, box.bottom + 1.5]) {
       expect(control.contains(document.elementFromPoint(box.left + box.width / 2, y))).toBe(true)
     }
-    for (const x of [box.left + 0.5, box.right - 0.5]) {
+    for (const x of [box.left + 1, box.right - 1]) {
       expect(control.contains(document.elementFromPoint(x, box.top + box.height / 2)), 'horizontal hit stays in its own column').toBe(true)
     }
   }

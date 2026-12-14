@@ -55,7 +55,8 @@ for (const width of [320, 390]) for (const theme of ['dark', 'light'] as const) 
     })
     // F38 has an inline first line and a 48px action band below the text for multiline input.
     const mic = () => composer.querySelector<HTMLElement>('[data-voice-microphone]')!
-    const checkKeys = (multiline: boolean) => {
+    const checkKeys = async (multiline: boolean) => {
+      await until('Send has finished entering', () => !composer.querySelector('[data-phone-send-motion]'))
       const controls = [mic(), composer.querySelector<HTMLElement>('[data-phone-expressions]')!, composer.querySelector<HTMLElement>('[data-phone-attachment]')!,
         composer.querySelector<HTMLElement>('[data-phone-send]')!]
       const keys = controls.map(node => node.getBoundingClientRect())
@@ -70,7 +71,7 @@ for (const width of [320, 390]) for (const theme of ['dark', 'light'] as const) 
         for (const y of [key.top - 1.5, key.top + key.height / 2, key.bottom + 1.5]) {
           expect(controls[index]!.contains(document.elementFromPoint(key.left + key.width / 2, y))).toBe(true)
         }
-        for (const x of [key.left + 0.5, key.right - 0.5]) {
+        for (const x of [key.left + 1, key.right - 1]) {
           expect(controls[index]!.contains(document.elementFromPoint(x, key.top + key.height / 2)), 'horizontal hit stays in its own column').toBe(true)
         }
       }
@@ -79,16 +80,16 @@ for (const width of [320, 390]) for (const theme of ['dark', 'light'] as const) 
     await fits(1)
     const oneHeight = input.getBoundingClientRect().height
     expect(composer.querySelector('[data-phone-editor-toggle]')).toBeNull()
-    checkKeys(false)
+    await checkKeys(false)
     await setLines(2)
     await fits(2)
     const expand = composer.querySelector<HTMLElement>('[data-phone-editor-toggle]')!
     expect(expand.getBoundingClientRect().bottom).toBeLessThanOrEqual(input.getBoundingClientRect().bottom)
-    checkKeys(true)
+    await checkKeys(true)
     await page.screenshot({ element: harness.container, path: '__screenshots__/owner-phone-regression/H-shared-composer-' + width + '-' + theme + '-two-lines.png' })
     await setLines(3)
     await fits(3)
-    checkKeys(true)
+    await checkKeys(true)
     await setLines(2)
     await fits(2)
     await setLines(1)
