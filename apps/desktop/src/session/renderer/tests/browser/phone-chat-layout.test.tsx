@@ -111,7 +111,7 @@ afterEach(() => {
   writeThemePreference(originalTheme)
 })
 type Chat = 'group' | 'topic' | 'dm' | 'thread'
-type View = 'details' | 'messages' | 'empty' | 'actions' | 'textFile' | 'apps' | 'invite' | 'failure' | 'receipt' | 'forward' | 'search' | 'gallery'
+type View = 'details' | 'messages' | 'empty' | 'actions' | 'textFile' | 'apps' | 'invite' | 'failure' | 'receipt' | 'allReadReceipt' | 'forward' | 'search' | 'gallery'
 type Row = ReturnType<typeof chat>
 function listedChats(active: Row, group: Row, source: Row | null = group) {
   return active === group || !source ? [active] : [active, source]
@@ -147,10 +147,9 @@ function fixturePanel({ view, kind, active, group, mobile, width, members, shown
     : view === 'apps' ? <ChatAppsPicker chatId={active.id} mobile={mobile} onOpen={onOpenApp} onClose={onCloseApps} anchor={createRef<HTMLButtonElement>()} />
     : view === 'invite' ? <AddGroupMembers chatId={active.id} snapshot={roster} settings={settings.settings}
       canInviteHumans={!!settings.settings?.allow_member_invite} onClose={noop} onReload={done} />
-    : view === 'receipt' ? <>
+    : view === 'receipt' || view === 'allReadReceipt' ? <>
       <Popover.Trigger handle={receiptHandle} payload="receipt-fixture" render={<button type="button" data-testid="message-read-receipt" style={{ margin: 28, alignSelf: 'start', height: 20 }}>已读 14</button>} />
-      <Popover.Trigger handle={receiptHandle} payload="all-read-fixture" render={<button type="button" data-testid="message-all-read-receipt">全部已读</button>} />
-      <ReadReceiptPopover handle={receiptHandle} receiptOf={(id) => ({ readers: receiptMembers(14), unreaders: id === 'all-read-fixture' ? [] : receiptMembers(2, 14) })}
+      <ReadReceiptPopover handle={receiptHandle} receiptOf={() => ({ readers: receiptMembers(14), unreaders: view === 'allReadReceipt' ? [] : receiptMembers(2, 14) })}
         testId="message-read-receipt-panel" />
       </>
     : view === 'forward' ? <ForwardMessageDialog chats={[group, chat({ id: 'target-a', name: '布局交流', kind: 'group' }),
@@ -661,7 +660,12 @@ it('Lane B F36: keeps the unread section reachable with a 14-reader roster', asy
   await expect.element(panel.getByText('样例成员 16', { exact: true })).toBeVisible()
   await page.getByTestId('message-read-receipt').click()
   await expect.element(panel).not.toBeInTheDocument()
-  await page.getByTestId('message-all-read-receipt').click()
+})
+
+it('Lane B F36: shows the all-read count without an unread section', async () => {
+  await mountLaneB('group', 'allReadReceipt')
+  await page.getByTestId('message-read-receipt').click()
+  const panel = page.getByTestId('message-read-receipt-panel')
   await expect.element(panel.getByText(i18n.t('messaging:message.receipt.allRead'), { exact: true })).toBeVisible()
   await expect.element(panel.getByText(i18n.t('messaging:message.unread'), { exact: true })).not.toBeInTheDocument()
   await expect.element(panel.getByText('14', { exact: true })).toBeVisible()
@@ -706,6 +710,8 @@ it('Lane B F43: fits the image controls and opens the existing gallery', async (
   await page.getByRole('button', { name: '打开单张样图' }).click()
   await expect.element(edit).toBeVisible()
   await expect.element(gallery).not.toBeInTheDocument()
+  // PhotoSwipe ignores close while opening; its non-current holders appear at openingAnimationEnd, even for a single photo.
+  await until('single-image viewer opening finished', () => Array.from(document.querySelectorAll<HTMLElement>('.gg-image-viewer .pswp__item')).filter(item => item.style.display === 'block').length >= 2)
   await page.getByTestId(ids.imagePreviewClose).click()
   await expect.element(edit).not.toBeInTheDocument()
 })
