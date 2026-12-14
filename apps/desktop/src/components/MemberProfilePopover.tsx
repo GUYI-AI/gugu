@@ -10,6 +10,8 @@ import { useContact } from '../hooks/useContact'
 import { useReadShownProfiles } from '../hooks/useReadShownProfiles'
 import { Popover } from './ui/Popover'
 import { Sheet } from './ui/Sheet'
+import { IconButton } from './ui/IconButton'
+import { X } from '@/lib/icons'
 import { useAgentCardMention } from './chat/agentCardMention'
 import { useTranslation } from 'react-i18next'
 import { useState, type ReactNode } from 'react'
@@ -70,6 +72,13 @@ export function MemberProfileRoot({ handle, onOpenChange, children }: {
 }
 
 /** The card layer inside a `MemberProfileRoot` (a bottom sheet on the phone). */
+function withProfileDetails(member: ActiveMemberProfile['member'], details: Pick<ActiveMemberProfile['member'], 'displayName' | 'bio' | 'email'>) {
+  const { displayName, bio, email } = details
+  return bio !== member.bio || email !== member.email || displayName !== member.displayName
+    ? { ...member, ...details }
+    : member
+}
+
 export function MemberProfilePopover({
   profile,
   onClose: _onClose,
@@ -108,9 +117,7 @@ export function MemberProfilePopover({
   const bio = held ? held.bio : isSelf ? user.bio ?? null : null
   const email = profile.member.email ?? (isSelf ? user.email : null)
   const displayName = identitiesById[profile.member.id]?.display_name ?? profile.member.displayName
-  const enrichedMember = bio !== profile.member.bio || email !== profile.member.email || displayName !== profile.member.displayName
-    ? { ...profile.member, displayName, bio, email }
-    : profile.member
+  const enrichedMember = withProfileDetails(profile.member, { displayName, bio, email })
   const shownName = useShownAgentName({ name: displayName, createdAt: profile.member.type === 'agent' ? identitiesById[profile.member.id]?.created_at ?? undefined : undefined })
   const side = profile.preferredSide ?? 'left'
   const mobile = useMobileShell()
@@ -123,8 +130,11 @@ export function MemberProfilePopover({
   // 手机是共用的底部面板(#6836):贴着锚点的 284 宽卡片在整行宽的成员页上左右都放不下,会整张落在屏外。
   if (mobile) {
     return (
-      <Sheet onClose={_onClose} mobileFitContent testId={testId} ariaLabel={ariaLabel}>
-        <div {...memberData}>{card}</div>
+      <Sheet onClose={_onClose} focusFrame mobileFitContent testId={testId} ariaLabel={ariaLabel}>
+        <div {...memberData} className={profile.member.profileScope === 'group' ? 'gg-room-profile-sheet' : undefined}>
+          {profile.member.profileScope === 'group' && <IconButton size="lg" className="gg-room-profile-close" aria-label={t('common.close')} onClick={_onClose}><X /></IconButton>}
+          {card}
+        </div>
       </Sheet>
     )
   }

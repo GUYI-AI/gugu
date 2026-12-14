@@ -57,7 +57,7 @@ export function ChatSettingsPanel({ mobile = false, visible = true, ...body }: C
       onSetNotificationLevel={onSetNotificationLevel} onTogglePinned={onTogglePinned} membersPage={members} />
     return mobile ? <SettingsPanelFrame>{details}</SettingsPanelFrame> : details
   }
-  const panel = <ChatRightPanelBody {...body} />
+  const panel = <ChatRightPanelBody {...body} mobile={mobile} />
   // 桌面上私聊的「详情」和群、话题是同一张页(DetailsPage 的边距和部件);手机照旧是带页头的整页。
   if (!mobile && activeChat.kind !== 'group') return (
     <DetailsPage testId="chat-settings-panel">
@@ -122,7 +122,7 @@ interface ChatRightPanelBodyProps {
 
 // @@@right-panel-body - One right-side surface for DM + group + mobile. Members section differs by chat
 // kind (group gets the rich role-switching list, DM keeps the simple peer card), then ChatManagementActions.
-function ChatRightPanelBody({ activeChat, initialPage, onClose, onSetNotificationLevel, onTogglePinned, memberProfiles, currentUserId, onOpenUserChat, onWhisper, groupSettings, groupCollabSnapshot, groupCollabError, onReloadGroupCollab, onLeaveGroup, onDissolveGroup }: ChatRightPanelBodyProps) {
+function ChatRightPanelBody({ mobile, activeChat, initialPage, onClose, onSetNotificationLevel, onTogglePinned, memberProfiles, currentUserId, onOpenUserChat, onWhisper, groupSettings, groupCollabSnapshot, groupCollabError, onReloadGroupCollab, onLeaveGroup, onDissolveGroup }: ChatSettingsPanelProps) {
   const { t } = useTranslation('messaging')
   const [profileCard] = useState(() => Popover.createHandle<ActiveMemberProfile>())
   const isGroupChat = activeChat.kind === 'group'
@@ -161,7 +161,7 @@ function ChatRightPanelBody({ activeChat, initialPage, onClose, onSetNotificatio
       ) : (
         <>
           <DetailsGroupTitle>{t('chatArea.settings.members')}</DetailsGroupTitle>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', padding: '0 4px 16px' }}>
+          <div className={mobile ? 'gg-room-faces' : undefined} style={mobile ? undefined : { display: 'flex', flexWrap: 'wrap', gap: '8px', padding: '0 4px 16px' }}>
             {shownMembers.map((m, index) => (
               <div key={m.id} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px' }}>
                 <MemberProfileAvatarButton
@@ -171,7 +171,7 @@ function ChatRightPanelBody({ activeChat, initialPage, onClose, onSetNotificatio
                   buttonSize={38}
                   profile={{ handle: profileCard, payload: { member: m, preferredSide: 'left' } }}
                 />
-                <span style={{ fontSize: '10px', color: COLOR_MUTED, maxWidth: '36px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <span style={{ fontSize: mobile ? '.75rem' : '10px', color: COLOR_MUTED, maxWidth: mobile ? '76px' : '36px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {names[index]}
                 </span>
               </div>

@@ -469,12 +469,12 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
         ) : null}
         title={<PhoneConversationHeading
           name={shownActiveChatName}
-          topic={mobile && isTopic}
-          centered={mobile}
+          identity={mobile ? { chat: activeChat, avatar: sourceChat?.peer_user_id ? identitiesById[sourceChat.peer_user_id]?.avatar ?? null : sourceChat?.avatar ?? activeChatAvatar, source: sourceChat,
+            sourceName, isAgent: (sourceChat ? identitiesById[sourceChat.peer_user_id ?? ''] : peerIdentity)?.type === 'agent' } : undefined}
           label={t('chatArea.conversationProfile')}
           onOpen={handleOpenSettingsDrawer}
         />}
-        subtitle={sourceName ? <span data-phone-header-source="">{sourceName}</span> : undefined}
+        subtitle={!mobile && sourceName ? <span data-phone-header-source="">{sourceName}</span> : undefined}
         actions={headerActions}
       />}
 

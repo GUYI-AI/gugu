@@ -154,5 +154,14 @@ for (const theme of ['light', 'dark'] as const) {
     expect(names).toHaveLength(2)
     expect(getComputedStyle(names[0]).getPropertyValue('--member-hue').trim()).toBe('200')
     expect(getComputedStyle(names[1]).getPropertyValue('--member-hue').trim()).toBe(String(memberNameHue(id)))
+    expect(getComputedStyle(names[0]).fontSize).toBe('10px')
+    expect(getComputedStyle(names[0]).lineHeight).toBe('14px')
+    expect(getComputedStyle(names[0]).fontWeight).toBe('400')
+    const phone = names[0].closest('[data-phone-chat-bubble]')!
+    expect(getComputedStyle(phone.querySelector('.gg-md')!).lineHeight).toBe('19px')
+    const time = getComputedStyle(phone.querySelector('.msg-time')!)
+    expect(time.fontSize).toBe('10px')
+    expect(time.lineHeight).toBe('14px')
+    expect(getComputedStyle(names[1]).fontWeight).toBe('600')
   })
 }

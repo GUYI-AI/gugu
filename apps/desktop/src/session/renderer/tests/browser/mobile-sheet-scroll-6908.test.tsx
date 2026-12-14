@@ -141,6 +141,11 @@ it('shows the Android-share destination chooser without sending anything on arri
   expect(close).toHaveAttribute('data-slot', 'icon-button');
   expect(getComputedStyle(title).textAlign).toBe('start');
   expect(title.getBoundingClientRect().left - close.getBoundingClientRect().right).toBeCloseTo(12, 1);
+  const preview = sheet('share-intake-sheet')!.querySelector('.gg-si-preview')!;
+  expect(preview.getBoundingClientRect().left - sheet('share-intake-sheet')!.getBoundingClientRect().left).toBeCloseTo(20, 1);
+  expect(getComputedStyle(preview.querySelector('.gg-si-file')!).fontSize).toBe('12px');
+  expect(getComputedStyle(preview.querySelector('.gg-si-file')!).lineHeight).toBe('16px');
+  expect(getComputedStyle(close.querySelector('svg')!).width).toBe('22px');
   const row = page.elementLocator(sheet('share-intake-sheet')!.querySelector('[data-pick-row]')!);
   await expect.element(row).toBeVisible();
   expect(onDone).not.toHaveBeenCalled();

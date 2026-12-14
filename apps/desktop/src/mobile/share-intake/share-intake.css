@@ -91,14 +91,22 @@
 }
 :root[data-phone-root] .gg-phone-share-picker .gg-chat-picker-header {
   gap: 12px;
+  min-height: 64px;
+  padding-block: 8px !important;
 }
 :root[data-phone-root] .gg-phone-share-picker .gg-si-preview {
+  /* Signed page body inset (8px) + quote margin (12px). */
+  margin: 20px 8px 12px;
   padding: 12px;
   border-radius: 16px;
   border: 0;
   background: var(--muted);
-  font-size: var(--phone-name);
-  line-height: var(--phone-name-line);
+  font-size: var(--phone-label);
+  line-height: var(--phone-label-line);
+}
+:root[data-phone-root] .gg-phone-share-picker .gg-si-preview :is(.gg-si-text, .gg-si-file) {
+  font-size: inherit;
+  line-height: inherit;
 }
 :root[data-phone-root] .gg-phone-share-picker [data-share-intake-search] {
   display: flex;
@@ -109,7 +117,7 @@
 }
 :root[data-phone-root] .gg-phone-share-picker [data-slot='search-field'] {
   min-height: 44px;
-  width: min(217px, calc(100% - 48px));
+  width: min(201px, calc(100% - 48px));
   padding-inline: 16px;
   border-color: transparent;
   border-radius: 100px;
@@ -123,7 +131,8 @@
 }
 :root[data-phone-root] .gg-phone-share-picker .gg-share-search-clear {
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--muted-fg);
+  opacity: 1;
 }
 :root[data-phone-root] .gg-phone-share-picker [role='listbox'] {
   border-block-start: 0;
@@ -143,7 +152,12 @@
   background: var(--card);
   color: var(--fg);
 }
-:root[data-phone-root] .gg-phone-share-picker :is(.gg-chat-picker-header > [data-slot='icon-button'], .gg-share-search-clear) svg {
+:root[data-phone-root] .gg-phone-share-picker .gg-chat-picker-header > [data-slot='icon-button'] svg {
+  width: 22px;
+  height: 22px;
+}
+:root[data-phone-root] .gg-phone-share-picker .gg-chat-picker-header > [data-slot='icon-button'] svg path { stroke-width: 1.75; }
+:root[data-phone-root] .gg-phone-share-picker .gg-share-search-clear svg {
   width: 24px;
   height: 24px;
 }

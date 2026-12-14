@@ -1038,6 +1038,7 @@ export default {
     "title": "Send to"
   },
   "topic": {
+    "memberSelf": "Me",
     "inviteTitle": "Invite to topic",
     "noInviteCandidates": "No more members are available to invite.",
     "sendInvitation": "Send invitation",

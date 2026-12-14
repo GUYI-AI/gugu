@@ -1,3 +1,4 @@
+import { groupAvatarColorIndex, groupAvatarThemeColors } from '@gugu/core/shared/ui/groupAvatar'
 import { useTranslation } from 'react-i18next'
 import { Chip } from '../ui/Chip'
 import { Button } from '../ui/Button'
@@ -74,7 +75,7 @@ export function BubbleSender({ member, displayName, senderId, replyMark, profile
     return target ? <Button variant="ghost" size="sm" className="msg-sender-name msg-sender-link" onClick={event => { event.stopPropagation(); openMessageSender(target) }}>{label}</Button> : label
   }
   return (
-    <div ref={rowRef} data-message-who="true" data-message-sender-name="true" className="msg-sender" style={{ '--member-hue': hue } as React.CSSProperties}>
+    <div ref={rowRef} data-message-who="true" data-message-sender-name="true" className="msg-sender" style={{ '--member-hue': hue, '--phone-member-ink': phoneChat && !webhook && senderId ? groupAvatarThemeColors(groupAvatarColorIndex(senderId)).color : undefined } as React.CSSProperties}>
       {senderLabel()}
       {replyMark}
       {webhook ? <Chip appearance="filled" data-message-webhook-tag="true">{t('message.webhookTag')}</Chip> : null}

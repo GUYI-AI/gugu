@@ -11,6 +11,7 @@ import { GrowingList } from '@gugu/session-ui/react/growing-list'
 import { ListRowContent } from './ui/ListRow'
 import { SectionLabel } from './ui/SectionLabel'
 import type { ReadReceiptHandle } from '@/hooks/useReadReceiptPanel'
+import { useMobileShell } from '@/hooks/useMobileShell'
 import { useTranslation } from 'react-i18next'
 
 // @@@1345 已读回执弹层：点击消息气泡的已读圆环 → 一列名单，「已读 N」在上、「未读 N」在下（与群成员列表同一种分区）。
@@ -34,14 +35,14 @@ type Line =
   | { kind: 'member'; member: ReadReceiptMember }
   | { kind: 'more'; group: 'read' | 'unread'; count: number }
 
-function MemberRow({ member }: { member: ReadReceiptMember }) {
+function MemberRow({ member, mobile }: { member: ReadReceiptMember; mobile: boolean }) {
   const identity = useAvatarIdentity(member.isAgent ? member.id : '')
   const name = useShownAgentName({ name: member.displayName, createdAt: member.isAgent ? identity?.created_at ?? undefined : undefined })
   const { t } = useTranslation('messaging')
   return (
     // 名字放不下时才截断；悬停给全名。
     <div className="gg-list-row" title={name}>
-      <ListRowContent leading={<Avatar name={name} avatarUrl={member.avatar} seed={member.id} isAgent={member.isAgent} agentStatus={member.agentStatus} size="sm" />} title={name}
+      <ListRowContent leading={<Avatar name={name} avatarUrl={member.avatar} seed={member.id} isAgent={member.isAgent} agentStatus={member.agentStatus} size={mobile ? 28 : 'sm'} />} title={name}
         subtitle={member.undelivered ? <span title={t('agent.turnFailure.undelivered')}>{t('message.sendStatus.undelivered')}</span> : undefined} />
     </div>
   )
@@ -94,6 +95,7 @@ function ReadReceiptList({ readers, unreaders, testId }: {
 }) {
   const { t } = useTranslation('messaging')
   const { t: ct } = useTranslation('contacts')
+  const mobile = useMobileShell()
   const [expanded, setExpanded] = useState<ReadonlySet<'read' | 'unread'>>(() => new Set())
   const popupRef = useRef<HTMLDivElement>(null)
   // 滚动每一帧都重画这一窗;名单只在换消息、展开时重排。
@@ -103,11 +105,11 @@ function ReadReceiptList({ readers, unreaders, testId }: {
   // 宽度跟着挂上的名字走(200–320),但滚动时只长不缩:换一窗名字时卡片不来回跳。
   useLayoutEffect(() => {
     const popup = popupRef.current
-    if (popup) popup.style.minWidth = `${Math.max(parseFloat(popup.style.minWidth) || 0, popup.offsetWidth)}px`
+    if (popup && !mobile) popup.style.minWidth = `${Math.max(parseFloat(popup.style.minWidth) || 0, popup.offsetWidth)}px`
   })
 
   const lineNode = (line: Line) => {
-    if (line.kind === 'member') return <MemberRow member={line.member} />
+    if (line.kind === 'member') return <MemberRow member={line.member} mobile={mobile} />
     if (line.kind === 'more') {
       return (
         <Button variant="ghost" size="sm" className="w-full justify-start" onClick={() => setExpanded((previous) => new Set(previous).add(line.group))}>
@@ -142,14 +144,14 @@ function ReadReceiptList({ readers, unreaders, testId }: {
           data-testid={testId}
           style={{
             // 与 AgentSharePopover / ui/Menu 同一种浮层皮:--card 底 + --shadow-popover(hairline 在投影里),❌ 再叠一圈边框。
-            width: 'max-content',
-            minWidth: 200,
+            width: mobile ? 'min(304px, calc(100vw - 24px))' : 'max-content',
+            minWidth: mobile ? 0 : 200,
             maxWidth: 'min(320px, calc(100vw - 16px))',
             background: 'var(--card)',
-            borderRadius: 'var(--radius-xl)',
+            borderRadius: mobile ? 20 : 'var(--radius-xl)',
             boxShadow: 'var(--shadow-popover)',
             color: 'var(--fg)',
-            padding: 4,
+            padding: mobile ? 8 : 4,
           }}
         >
           <GrowingList
@@ -158,7 +160,7 @@ function ReadReceiptList({ readers, unreaders, testId }: {
             estimateSize={(index) => (lines[index]!.kind === 'member' ? 48 : 28)}
             isSticky={(index) => lines[index]!.kind === 'head'}
             overscan={6}
-            scrollerStyle={{ maxHeight: MAX_HEIGHT, overscrollBehavior: 'contain' }}
+            scrollerStyle={{ maxHeight: mobile ? 'min(46dvh - 16px, var(--available-height, 46dvh) - 16px)' : MAX_HEIGHT, overscrollBehavior: 'contain' }}
             renderLine={(index) => lineNode(lines[index]!)}
           />
         </Popover.Popup>

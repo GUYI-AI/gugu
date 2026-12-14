@@ -1034,6 +1034,7 @@ export default {
     "title": "发送到"
   },
   "topic": {
+    "memberSelf": "我",
     "inviteTitle": "邀请加入话题",
     "noInviteCandidates": "暂无可邀请的成员。",
     "sendInvitation": "发送邀请",
