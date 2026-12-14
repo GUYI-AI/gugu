@@ -1,6 +1,8 @@
 /** The mounted row's range for the match: the occurrence nearest `expected` non-whitespace characters in. */
 export function locateFindRange(row: HTMLElement, query: string, expected: number, excludedClass?: string): Range | null {
-  const needle = query.replace(/\s+/gu, '').toLowerCase();
+  // Lowercase in context like ChatView.find: spaces and neighboring letters decide final sigma (Σ → ς).
+  const compact = (value: string) => value.toLowerCase().replace(/\s+/gu, '');
+  const needle = compact(query);
   const walker = row.ownerDocument.createTreeWalker(row, NodeFilter.SHOW_TEXT, {
     acceptNode(node) {
       for (let el = node.parentElement; el && el !== row; el = el.parentElement) {
@@ -9,19 +11,21 @@ export function locateFindRange(row: HTMLElement, query: string, expected: numbe
       return NodeFilter.FILTER_ACCEPT;
     },
   });
-  let text = '';
+  let source = '';
   const at: { node: Text; offset: number }[] = [];
   for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+    source += node.data;
     let offset = 0;
     for (const ch of node.data) {
       if (/\S/u.test(ch)) {
-        const lower = ch.toLowerCase();
-        text += lower;
-        for (let k = 0; k < lower.length; k++) at.push({ node, offset });
+        // Every folded UTF-16 unit (including both units of lowercase İ) maps to this source character.
+        const width = ch.toLowerCase().length;
+        for (let k = 0; k < width; k++) at.push({ node, offset });
       }
       offset += ch.length;
     }
   }
+  const text = compact(source);
   let best = -1;
   for (let i = needle ? text.indexOf(needle) : -1; i !== -1; i = text.indexOf(needle, i + 1)) {
     if (best === -1 || Math.abs(i - expected) < Math.abs(best - expected)) best = i;

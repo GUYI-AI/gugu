@@ -27,7 +27,7 @@ export class LiveWindowModel {
   private snapshot: LiveWindowSnapshot = EMPTY;
 
   readonly platform: 'desktop' | 'phone';
-  constructor(platform: 'desktop' | 'phone') { this.platform = platform; }
+  constructor(platform: 'desktop' | 'phone', private readonly reselect?: (sourceId: string) => void) { this.platform = platform; }
   getSnapshot = (): LiveWindowSnapshot => this.snapshot;
   subscribe = (listener: () => void): (() => void) => { this.listeners.add(listener); return () => this.listeners.delete(listener); };
 
@@ -102,11 +102,13 @@ export class LiveWindowModel {
       case 'close': state.mode = 'closed'; state.dismissedSourceIds = entry.sources.map(source => source.id); break;
       case 'show-from-tool': {
         const source = entry.sources.find(source => !action.kind || source.kind === action.kind);
-        if (!source) break;
+        if (!source) return;
         state.dismissedSourceIds = state.dismissedSourceIds.filter(id => id !== source.id);
         state.selectedSourceId = source.id; state.mode = 'floating'; state.controlsRevealed = false; entry.opened = true; break;
       }
-      case 'select-source': if (select(action.sourceId)) state.selectedSourceId = action.sourceId; break;
+      case 'select-source':
+        if (!select(action.sourceId)) return;
+        state.selectedSourceId = action.sourceId; break;
       case 'position': state.small = { ...action.small,
         ...(action.small.x === undefined ? {} : { x: ratio(action.small.x) }),
         ...(action.small.y === undefined ? {} : { y: ratio(action.small.y) }),
@@ -119,9 +121,12 @@ export class LiveWindowModel {
         break;
       case 'undock': if (this.platform === 'phone' && state.mode === 'docked') state.mode = 'floating'; break;
     }
-    if (JSON.stringify(before) === JSON.stringify(state)) return;
-    entry.presentation = state;
-    this.publish();
+    if (JSON.stringify(before) !== JSON.stringify(state)) {
+      entry.presentation = state;
+      this.publish();
+    }
+    // An explicit request can retry a picture even when it also changes selection or hides controls.
+    if ((action.type === 'show-from-tool' || action.type === 'select-source') && state.selectedSourceId) this.reselect?.(state.selectedSourceId);
   }
 
   clear(): void { this.entries.clear(); this.active = null; this.publish(); }

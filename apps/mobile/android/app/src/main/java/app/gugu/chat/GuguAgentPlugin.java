@@ -37,6 +37,11 @@ public class GuguAgentPlugin extends Plugin {
         plugin.notifyListeners("webAction", request);
         return true;
     }
+    /** A frame batch the phone's session host pushes to this page's window on it (`phone-session-host.mjs`). */
+    static void publishHostFrame(JSObject frame) {
+        GuguAgentPlugin plugin = active.get();
+        if (plugin != null) plugin.notifyListeners("hostFrame", frame);
+    }
     private String owner(PluginCall call) { return UUID.fromString(call.getString("ownerId", "")).toString(); }
     @PluginMethod public void resumeAfterAccountClosure(PluginCall call) {
         try {

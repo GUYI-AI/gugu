@@ -145,7 +145,7 @@ it('collapsed, the rail is one colour over its whole width and meets the surface
   expect(searchBox.right).toBeCloseTo(plusBox.left);
   expect(searchBox.top + searchBox.height / 2).toBeCloseTo(plusBox.top + plusBox.height / 2);
   expect(document.querySelector('[data-testid="sidebar-fold"]')).toBeNull();
-  expect(document.querySelector('[data-sidebar-resize-handle]')!.getBoundingClientRect().width).toBe(16);
+  expect(document.querySelector('[data-sidebar-resize-handle]')!.getBoundingClientRect().width).toBe(8);
   expect(history.getBoundingClientRect().left - scheduled.getBoundingClientRect().right).toBe(4);
   const foot = document.querySelector<HTMLElement>('[data-sidebar-foot]')!;
   expect(foot.contains(history)).toBe(true);
@@ -155,7 +155,7 @@ it('collapsed, the rail is one colour over its whole width and meets the surface
   const scroll = aside.querySelector<HTMLElement>('[data-region="sidebar-scroll"]')!;
   const openFilterHeight = filters.getBoundingClientRect().height;
   const openListTop = scroll.getBoundingClientRect().top;
-  dragSidebarEdge(-6, 120 - panel.width, () => {
+  dragSidebarEdge(-3, 120 - panel.width, () => {
     const height = filters.getBoundingClientRect().height;
     expect(height).toBeGreaterThan(0);
     expect(height).toBeLessThan(openFilterHeight);
@@ -187,7 +187,7 @@ it('collapsed, the rail is one colour over its whole width and meets the surface
   const railColor = paintedAt(rail.left + 4, y);
   for (const x of [rail.left + 34, rail.right - 12, rail.right - 3]) expect(paintedAt(x, y)).toBe(railColor);
   expect(surfaceEdge(surface)).toEqual(expandedEdge);
-  dragSidebarEdge(6, 150, undefined, 'move-after-lost-capture');
+  dragSidebarEdge(3, 150, undefined, 'move-after-lost-capture');
   await expect.poll(() => aside.getBoundingClientRect().width, { timeout: 3000 }).toBeGreaterThan(200);
   await expect.poll(() => aside.querySelector('[data-sidebar-filters]')).not.toBeNull();
 

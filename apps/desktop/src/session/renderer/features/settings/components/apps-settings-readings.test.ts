@@ -3,6 +3,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { MarketDownloadProgress } from '@shared/extensions/market';
+import { marketDownloadProgressChannel } from '@shared/extensions/marketEvents';
 import { until } from '../../../../../../../../tests/support/awaitCondition';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -35,9 +37,13 @@ const h = vi.hoisted(() => {
     marketRefresh: vi.fn(async () => ({ success: true, data: { outcome: 'unchanged', fetchedAt: '2026-10-16T01:00:00.000Z' } })),
     marketEntry: vi.fn(async () => ({ success: false, error: 'offline' })),
     setPermissionGranted: vi.fn(),
+    installFromMarket: vi.fn(),
+    marketHistory: vi.fn(answer([])),
+    marketListing: vi.fn(answer({ about: { en: 'About' }, screenshots: [] })),
   };
   const host = { key: 'remote:x', online: true, remote: true };
-  return { item, page, api, host };
+  const onEvent = vi.fn<(channel: unknown, listener: (value: MarketDownloadProgress) => void) => () => void>(() => () => undefined);
+  return { item, page, api, host, onEvent };
 });
 
 vi.mock('@/lib/connection', () => import('../../../../../../../../tests/support/quietConnection'));
@@ -54,7 +60,7 @@ vi.mock('@renderer/features/apps/register-app-tabs', () => ({ registerInstalledA
 vi.mock('@renderer/features/apps/panel/app-given-section', () => ({ AppGivenSection: () => null }));
 vi.mock('@renderer/features/library/library-host', async () => ({
   useLibraryHost: () => ({
-    extensions: { key: h.host.key, api: h.api, onEvent: () => () => undefined, local: !h.host.remote, pickFolder: vi.fn() },
+    extensions: { key: h.host.key, api: h.api, onEvent: h.onEvent, local: !h.host.remote, pickFolder: vi.fn() },
     remote: h.host.remote ? { deviceLabel: 'Studio', online: h.host.online, lastSeenAt: null, hostKind: 'desktop' } : undefined,
   }),
 }));
@@ -146,6 +152,29 @@ describe('the App page when a read fails or cannot be asked', () => {
     await expect.poll(cards, { message: 'Retry must append the next page', timeout }).toEqual(['a', 'b', 'c', 'd']);
     expect(alert()).toBeNull();
     expect(searchedPages()).toEqual([0, 1, 1]);
+  });
+
+  it('reserves 100% on the App page for the last byte of the market package', async () => {
+    const install = Promise.withResolvers<unknown>();
+    h.api.installFromMarket.mockReturnValueOnce(install.promise);
+    h.api.marketEntry.mockResolvedValueOnce({ success: true, data: h.item('one') } as never);
+    await open();
+    await act(async () => openAppsLocation({ tab: 'agents', detail: { page: 'market', extensionId: 'one' } }));
+    const button = () => document.querySelector('[data-testid="app-product-action"]')!;
+    await until('the product offers install', button, (node) => node !== null);
+    await click(button());
+    try {
+      const progress = h.onEvent.mock.calls.find(([event]) => event === marketDownloadProgressChannel)![1];
+      await act(async () => progress({ extensionId: 'one', version: '1.0.0', received: 1, total: 0 }));
+      expect(button().textContent).not.toContain('%');
+      for (const [received, percent] of [[290, 29], [995, 99], [1000, 100]] as const) {
+        await act(async () => progress({ extensionId: 'one', version: '1.0.0', received, total: 1000 }));
+        expect(button().textContent).toContain(`${percent}%`);
+        expect(button().querySelector<HTMLElement>('.mk-ring')?.style.getPropertyValue('--p')).toBe(String(percent));
+      }
+    } finally {
+      await act(async () => install.resolve({ success: true, data: { outcome: 'confirmed', id: 'one', installed: true } }));
+    }
   });
 
   it('a permission taken back, refused, and its list unreadable again: the switch goes back to what was read before', async () => {

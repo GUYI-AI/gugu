@@ -16,7 +16,7 @@ import {
   tokenComparison,
   totalsFor,
 } from '../../../../apps/desktop/src/lib/usage/derive'
-import { rankModels, tokenAmounts } from '../../../../apps/desktop/src/lib/usage/charts'
+import { rankModels, stackedPoints, tokenAmounts } from '../../../../apps/desktop/src/lib/usage/charts'
 import { snapshotToRows } from '../../../../apps/desktop/src/lib/usage/rows'
 
 function day(d: string, engine: string, over: Partial<UsageDay> = {}): UsageDay {
@@ -118,6 +118,18 @@ describe('按引擎 / 模型 / 钟点', () => {
     expect(rankModels(tokenAmounts(rows), range, 10, '其他')).toEqual([
       { model: 'gpt-5.5', value: 500 }, { model: 'claude-opus-5', value: 90 }, { model: 'claude-sonnet-5', value: 20 },
     ])
+  })
+  it('keeps a real model named Other separate from the chart remainder', () => {
+    const amounts = [
+      { day: range.from, model: 'Other', value: 100 },
+      { day: range.from, model: 'Other (2)', value: 20 },
+      { day: range.to, model: null, value: 5 },
+    ]
+    const { domain, points, total } = stackedPoints(amounts, { ...range, days: 30 }, 10, 'Other')
+    expect(domain).toEqual(['Other', 'Other (2)', 'Other (3)'])
+    expect(rankModels(amounts, range, 20, 'Other').map((row) => row.model)).toEqual(domain)
+    expect(points.filter((p) => p.value > 0).map((p) => p.value)).toEqual([100, 20, 5])
+    expect(total).toBe(125)
   })
   it('钟点按位相加,峰值取最多的那个钟点;全空时没有峰值', () => {
     const h = hourHistogram(rows, range)

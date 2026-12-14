@@ -1,4 +1,4 @@
-import { createConnectionClient, ConnectionError } from '@gugu/core/cloud/connections'
+import { CONNECTION_RPC_TIMEOUT_MS, createConnectionClient, ConnectionError } from '@gugu/core/cloud/connections'
 import { getRendererSession, observeRendererSession } from '@/lib/sessionPublication'
 import { identityDb } from '@/lib/supabase'
 import { listenAccount } from '@/lib/connection'
@@ -19,7 +19,7 @@ const accountId = () => getRendererSession()?.user.id ?? null
  */
 const announce = (ownerId: string | null) => window.dispatchEvent(new CustomEvent(CONNECTIONS_CHANGED,{ detail: { ownerId } }))
 const ownerConnectionClient = createConnectionClient(async (name,args) => {
-  const { data,error,status } = await identityDb.rpc(name,args).abortSignal(AbortSignal.timeout(10_000))
+  const { data,error,status } = await identityDb.rpc(name,args).abortSignal(AbortSignal.timeout(CONNECTION_RPC_TIMEOUT_MS))
   return { data,error,status }
 },accountId)
 const stores = new Map<string,ConnectionMetadataStore>()

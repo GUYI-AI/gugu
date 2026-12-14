@@ -15,6 +15,9 @@ import { settlePendingSends, userMessageIds, type PendingSend } from './pending-
 import { followSessionStream, newLocalId, rpcErrorCode, sessionStreamSynced } from './session-stream'
 import { initialSessionStream, sessionStreamKey, sessionStreams, type AgentWatchPhase, type TimelineLink } from './timeline-cache'
 import { useSelect } from '@/lib/selectStore'
+import { dismissNotice, notify } from '@/lib/notices'
+import { messageForUser } from '@/lib/userFacingError'
+import { translateSessionMessage } from '@renderer/localization/locale-store'
 
 /** 读写**另一台机器**上一条会话所需的那几问(手机用 sessionpage-rpc.ts 那一组;单测换成假的)。 */
 export type SessionpageTimelineClient = {
@@ -130,6 +133,12 @@ export function useTimelineSession(
   timelineRef.current = timeline
   // The stream this page follows; null between follows (no session, or the effect below not run yet).
   const stream = useRef<ReturnType<typeof followSessionStream> | null>(null)
+  // A failed page above the timeline is not a failed send. Retire only its own notice on recovery or detach.
+  const olderNotice = useRef<string | null>(null)
+  const clearOlderNotice = useCallback(() => {
+    if (olderNotice.current) dismissNotice(olderNotice.current)
+    olderNotice.current = null
+  }, [])
   const reload = useCallback(() => stream.current?.restart(), [])
 
   useEffect(() => {
@@ -138,9 +147,10 @@ export function useTimelineSession(
     stream.current = reader
     return () => {
       if (stream.current === reader) stream.current = null
+      clearOlderNotice()
       reader.detach()
     }
-  }, [client, deviceId, sessionId, enabled])
+  }, [client, deviceId, sessionId, enabled, clearOlderNotice])
 
   /*
    * 边看边存。**防抖**:一条流式消息每秒推好几次,每次都整份序列化 + 写库
@@ -159,10 +169,22 @@ export function useTimelineSession(
     if (!reader || !enabled) return
     try {
       await reader.older(until)
+      // A page that came back short of turns the host let go (`olderLost`) is no recovery: its notice stays.
+      if (stream.current === reader && !timelineRef.current.olderLost) clearOlderNotice()
     } catch (err) {
-      if (stream.current === reader) setActionError(describe(err))
+      if (stream.current !== reader) return
+      olderNotice.current ??= `timeline-older:${newLocalId()}`
+      notify({ key: olderNotice.current, tier: 'error', title: translateSessionMessage('transcript.condition.historyFailed'), description: messageForUser(err) })
     }
-  }, [enabled])
+  }, [enabled, clearOlderNotice])
+
+  // Turns above were let go by the host, its store having failed (`olderLost`): the history is missing, not ended, and
+  // says so as a failed older read does, until the session is opened again and a snapshot holds them.
+  useEffect(() => {
+    if (!timeline.olderLost) return
+    olderNotice.current ??= `timeline-older:${newLocalId()}`
+    notify({ key: olderNotice.current, tier: 'error', title: translateSessionMessage('transcript.condition.historyFailed') })
+  }, [timeline.olderLost])
 
   /*
    * 回显到了的那几句在**渲染时**就让位(派生,❌ 等下面那个 effect:那样记录里那一行与乐观那一行
